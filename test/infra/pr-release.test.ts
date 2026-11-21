@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "../..");
+
+test.skipIf(!process.env.DAFUNG_SLOW)(
+  "合入后自动提交版本，上传中断后在原草稿补齐两项资产",
+  () => {
+    const temp = mkdtempSync(join(tmpdir(), "dafung-pr-release-"));
+    try {
+      const main = join(temp, "main");
+      const delivery = join(temp, "delivery");
+      const origin = join(temp, "origin.git");
+      const bin = join(temp, "bin");
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+      const spawn = (cwd: string, ...args: string[]) => Bun.spawnSync(args, { cwd, env });
+      const run = (cwd: string, ...args: string[]) => {
+        const result = spawn(cwd, ...args);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        return result.stdout.toString().trim();
+      };
+      const rev = (cwd: string, revision: string) =>
+        run(cwd, "jj", "log", "-r", revision, "--no-graph", "-T", "commit_id");
+      mkdirSync(join(main, "scripts"), { recursive: true });
+      mkdirSync(bin);
+      const configPath = join(temp, "apk.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          buildRoot: join(temp, "build"),
+          bun: process.execPath,
+          nodeDir: bin,
+          cargoDir: bin,
+          javaHome: bin,
+          androidHome: bin,
+          ndkHome: bin,
+          keystore: process.execPath,
+          buildToolsVersion: "1.0.0",
+          certificateSha256: "f".repeat(64),
+        }),
+      );
+      for (const file of ["pr-release.ts", "release.ts", "command-log.ts"])
+        cpSync(join(ROOT, "scripts", file), join(main, "scripts", file));
+      const apkModule = readFileSync(join(ROOT, "scripts/android-apk.ts"), "utf8");
+      writeFileSync(
+        join(main, "scripts/android-apk.ts"),
+        apkModule.replace(
+          'join(homedir(), ".config", "dafung-web", "apk.json")',
+          JSON.stringify(configPath),
+        ),
+      );
+      writeFileSync(join(main, ".gitignore"), "tmp/\n");
+      writeFileSync(
+        join(main, "package.json"),
+        '{"version":"2026.11.77","scripts":{"release":"bun scripts/release.ts"}}\n',
+      );
+      // 模拟版本 PR 合入和两项构建产物，续传和发布仍走生产代码。
+      writeFileSync(
+        join(main, "scripts/pr-merge.ts"),
+        String.raw`
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const [bookmark, flag, file] = process.argv.slice(2);
+if (!/^codex\/release-2026\.11\.78-[a-f0-9]{12}$/.test(bookmark) || flag !== "--expect" || file !== "package.json") throw new Error("版本 PR 参数错误");
+const jj = (cwd, ...args) => {
+  const p = Bun.spawnSync(["jj", ...args], { cwd });
+  if (p.exitCode !== 0) throw new Error(p.stderr.toString());
+  return p.stdout.toString().trim();
+};
+const dir = process.cwd();
+const main = jj(dir, "workspace", "root", "--name", "default");
+const commit = jj(dir, "log", "-r", bookmark, "--no-graph", "-T", "commit_id");
+jj(dir, "bookmark", "move", "master", "--to", commit);
+jj(dir, "git", "push", "--bookmark", "master");
+jj(dir, "bookmark", "delete", bookmark);
+jj(dir, "new", "master");
+jj(main, "new", "master");
+const out = join(main, "tmp/release", commit);
+mkdirSync(out, { recursive: true });
+const apk = join(out, "v2026.11.78-aarch64.apk");
+const save = (path, content) => {
+  const bytes = Buffer.from(content);
+  writeFileSync(path, bytes);
+  return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+};
+writeFileSync(join(out, "prepared.json"), JSON.stringify({
+  apk: { commit, apk, version: "2026.11.78", certificateSha256: "f".repeat(64),
+    ...save(apk, "verified arm64 apk fixture") },
+  server: save(join(out, "dafung-server-v2026.11.78.tar.gz"), "server archive fixture"),
+}));
+`,
+      );
+      writeFileSync(
+        join(bin, "gh"),
+        `#!${process.execPath}
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const [verb, endpoint, ...args] = process.argv.slice(2);
+const releases = "repos/openaddr/dafung-web/releases";
+const tag = "v2026.11.78";
+const record = "tmp/fixture-remote-release.json";
+const readRecord = () => JSON.parse(readFileSync(record, "utf8"));
+const save = (release) => writeFileSync(record, JSON.stringify(release));
+if (verb === "auth" && endpoint === "status") process.exit(0);
+if (verb !== "api") throw new Error("意外的 gh 命令 " + process.argv.slice(2));
+const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
+if (endpoint === releases && method === "GET") {
+  if (existsSync(record)) console.log(JSON.stringify(readRecord()));
+} else if (endpoint === releases && method === "POST") {
+  if (existsSync(record) || !args.includes("draft=true") || !args.includes("tag_name=" + tag))
+    throw new Error("重复创建 Release 或草稿参数有误");
+  const initial = { id: 1, tag_name: tag, prerelease: false,
+    draft: true, html_url: "https://example.invalid/release", assets: [] };
+  save(initial);
+  console.log(JSON.stringify(initial));
+} else if (endpoint.startsWith("https://uploads.github.com/" + releases + "/1/assets?") && method === "POST") {
+  const remote = readRecord();
+  const name = new URL(endpoint).searchParams.get("name");
+  const apk = name === tag + "-aarch64.apk";
+  if (!remote.draft || remote.assets.some((asset) => asset.name === name))
+    throw new Error("重复上传资产");
+  if (!apk && !existsSync("tmp/fixture-upload-interrupted")) {
+    writeFileSync("tmp/fixture-upload-interrupted", "");
+    throw new Error("模拟服务端包上传中断");
+  }
+  const bytes = readFileSync(args[args.indexOf("--input") + 1]);
+  remote.assets.push({ name, size: bytes.length, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+    browser_download_url: apk ? "https://example.invalid/apk" : "https://example.invalid/server" });
+  save(remote);
+} else if (endpoint === releases + "/1" && method === "PATCH") {
+  const remote = readRecord();
+  if (!remote.draft || remote.assets.length !== 2 || !args.includes("draft=false"))
+    throw new Error("草稿发布状态有误");
+  remote.draft = false;
+  save(remote);
+  console.log(JSON.stringify(remote));
+} else throw new Error("意外的 gh 命令 " + process.argv.slice(2));
+`,
+        { mode: 0o755 },
+      );
+      run(main, "jj", "git", "init");
+      run(main, "jj", "config", "set", "--repo", "user.name", "Fixture");
+      run(main, "jj", "config", "set", "--repo", "user.email", "fixture@example.invalid");
+      run(main, "jj", "metaedit", "--update-author");
+      run(main, "jj", "describe", "-m", "功能已合入");
+      run(main, "jj", "bookmark", "set", "master");
+      run(main, "git", "init", "--bare", origin);
+      run(main, "jj", "git", "remote", "add", "origin", origin);
+      run(main, "jj", "git", "push", "--bookmark", "master");
+      const feature = rev(main, "master@origin");
+      run(main, "jj", "new", feature);
+      run(main, "jj", "workspace", "add", "--revision", feature, delivery);
+
+      const flow = [
+        process.execPath,
+        "-e",
+        `import { preparePrRelease } from "./scripts/pr-release"; preparePrRelease()("${feature}");`,
+      ];
+      const interrupted = spawn(delivery, ...flow);
+      expect(interrupted.exitCode).not.toBe(0);
+      expect(interrupted.stderr.toString()).toContain("模拟服务端包上传中断");
+      const release = rev(main, "master@origin");
+      expect(rev(main, `${release}-`)).toBe(feature);
+      expect(run(main, "jj", "diff", "-r", release, "--name-only")).toBe("package.json");
+      expect(run(main, "git", "ls-remote", "origin", "refs/tags/v2026.11.78")).toStartWith(release);
+      const remotePath = join(main, "tmp/fixture-remote-release.json");
+      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
+      const resumed = run(delivery, ...flow);
+      expect(resumed).toContain("https://example.invalid/apk");
+      expect(resumed).toContain("https://example.invalid/server");
+      expect(run(delivery, ...flow)).toContain("https://example.invalid/server");
+      expect(rev(main, "master@origin")).toBe(release);
+      const wrongPin = spawn(main, process.execPath, "run", "release", "--commit", feature);
+      expect(wrongPin.exitCode).not.toBe(0);
+      expect(wrongPin.stderr.toString()).toContain(`预期发版提交 ${feature}`);
+      const remote = JSON.parse(readFileSync(remotePath, "utf8"));
+      expect(remote.draft).toBe(false);
+      remote.assets[1].digest = "sha256:" + "0".repeat(64);
+      writeFileSync(remotePath, JSON.stringify(remote));
+      const mismatch = spawn(delivery, ...flow);
+      expect(mismatch.exitCode).not.toBe(0);
+      expect(mismatch.stderr.toString()).toContain("远端 Release 资产与本地文件不一致");
+    } finally {
+      rmSync(temp, { recursive: true });
+    }
+  },
+  30_000,
+);

@@ -1,9 +1,9 @@
 // 唯一发布入口:从固定提交构建 arm64 APK 和服务端发布包，通过同一个 GitHub Release 交付。
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { assertApkSource, buildApk, readApkConfig, withApkBuildLock } from "./android-apk";
+import { parseArgs } from "node:util";
+import { assertApkSource, buildApk, readLocalApkConfig, withApkBuildLock } from "./android-apk";
 import { reportCommandResult } from "./command-log";
 
 const REPO = "openaddr/dafung-web";
@@ -258,7 +258,7 @@ interface PreparedRelease {
 }
 
 function prepareRelease(
-  config: ReturnType<typeof readApkConfig>,
+  config: ReturnType<typeof readLocalApkConfig>,
   commit: string,
   tag: string,
   out: string,
@@ -298,17 +298,23 @@ function prepareRelease(
 }
 
 async function release(): Promise<void> {
-  const args = process.argv.slice(2);
-  const flags = new Set<string>();
-  for (const arg of args) {
-    if (["--draft", "--dry-run", "--build-only"].includes(arg) && !flags.has(arg)) {
-      flags.add(arg);
-    } else throw new Error(`未知或重复参数:${arg}`);
-  }
-  if (flags.has("--draft") && flags.has("--build-only"))
-    throw new Error("--draft 与 --build-only 不能并用");
-  const config = readApkConfig(join(homedir(), ".config", "dafung-web", "apk.json"));
-  const buildOnly = flags.has("--build-only");
+  const { values, tokens } = parseArgs({
+    options: {
+      draft: { type: "boolean" },
+      "dry-run": { type: "boolean" },
+      "build-only": { type: "boolean" },
+      commit: { type: "string" },
+    },
+    tokens: true,
+  });
+  const names = tokens.flatMap((token) => (token.kind === "option" ? [token.name] : []));
+  if (new Set(names).size !== names.length) throw new Error("发版参数不能重复");
+  const { draft = false, commit: fixedCommit, "build-only": buildOnly, "dry-run": dryRun } = values;
+  if ((draft && buildOnly) || (fixedCommit !== undefined && (buildOnly || draft)))
+    throw new Error("--draft、--build-only 与 --commit 互斥");
+  if (fixedCommit !== undefined && !/^[a-f0-9]{40}$/.test(fixedCommit))
+    throw new Error("--commit 必须是完整 commit");
+  const config = readLocalApkConfig();
   if (!buildOnly) {
     if (run(["jj", "workspace", "root"]) !== resolve(import.meta.dir, ".."))
       throw new Error("请从发布入口所在仓库根目录运行");
@@ -324,11 +330,12 @@ async function release(): Promise<void> {
     commit !== run(["jj", "log", "-r", "master@origin", "--no-graph", "-T", "commit_id"])
   )
     throw new Error("发布父提交不是最新 master@origin,先收账对齐");
+  if (fixedCommit !== undefined && commit !== fixedCommit)
+    throw new Error(`预期发版提交 ${fixedCommit}，当前主树停靠 ${commit}`);
   const pkg = JSON.parse(run(["git", "show", `${commit}:package.json`])) as { version: string };
   if (!/^\d{4}\.[1-9]\d?\.\d+$/.test(pkg.version)) throw new Error(`非法版本:${pkg.version}`);
   const tag = `v${pkg.version}`;
   const releaseOut = resolve("tmp/release", commit);
-  const draft = flags.has("--draft");
   const checkTarget = () =>
     releaseTarget(tag, commit, run, !draft && existsSync(join(releaseOut, "prepared.json")));
   if (!buildOnly) {
@@ -337,7 +344,7 @@ async function release(): Promise<void> {
   }
   const assets = buildOnly ? "arm64 APK" : "arm64 APK 与服务端发布包";
   console.log(`[release] commit=${commit} tag=${tag};${assets}`);
-  if (flags.has("--dry-run")) {
+  if (dryRun) {
     reportCommandResult(`${buildOnly ? "apk" : "release"} · 预检通过 · ${tag} · ${assets}`);
     return;
   }
