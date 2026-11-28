@@ -54,6 +54,7 @@ export function returnEscrowToSeller(g: GameEngine): void {
   const e = g.escrowTreasure;
   if (!e) return;
   g.escrowTreasure = null;
+  const buyer = g.players[e.buyerIdx];
   const seller = g.players[e.sellerIdx];
   if (!seller.isBankrupt) {
     seller.treasures.push(e.treasure);
@@ -64,16 +65,16 @@ export function returnEscrowToSeller(g: GameEngine): void {
     g.logEvent(
       "trade",
       seller.guohao,
-      `买家破产,托管珍宝「${e.treasure.name}」退回 ${seller.guohao}`,
-      `escrowReturn seller=${seller.id} buyer=${g.players[e.buyerIdx].id} treasure=${e.treasure.id}`,
+      `托管珍宝「${e.treasure.name}」退回 ${seller.guohao}，交易未成交`,
+      `escrowReturn seller=${seller.id} buyer=${buyer.id} treasure=${e.treasure.id} status=notSettled`,
     );
   } else {
     g.treasureDeck.push(e.treasure); // 卖家也已被清算出局 → 珍宝回牌堆
     g.logEvent(
       "trade",
       null,
-      `买卖双方俱已破产,托管珍宝「${e.treasure.name}」归入牌堆`,
-      `escrowReturnToDeck treasure=${e.treasure.id}`,
+      `买卖双方均已破产，托管珍宝「${e.treasure.name}」归入牌堆，交易未成交`,
+      `escrowReturnToDeck seller=${seller.id} buyer=${buyer.id} treasure=${e.treasure.id} status=notSettled`,
     );
   }
 }
@@ -115,8 +116,9 @@ export function payOrLiquidate(
  *  时机·AssetsSeized(#457):破产终局恰一派(债主视角,与 PlayerBankrupt 破产者视角
  *  成对)——珍宝在 economy.seizeBankruptAssets 内转移、名将是释放非转移,均不逐件派;
  *  无债主(归银行/销毁)无收走方,不派。 */
-function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null): void {
-  const { properties, treasures } = seizeBankruptAssets(player, creditor);
+function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null) {
+  const seized = seizeBankruptAssets(player, creditor);
+  const { properties, treasures } = seized;
   const fromSeat = g.players.indexOf(player);
   const creditorAssets =
     creditor === null
@@ -154,6 +156,7 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
       treasureCount: treasures.length,
     });
   }
+  return seized;
 }
 
 /** 破产善后:名将释放回招贤池(treasures 已转债主);锦囊手牌清入弃牌堆
@@ -212,9 +215,10 @@ function liquidateProperty(g: GameEngine, propId: string): void {
   // 变卖价 = 该等级的变卖价(地图 json valueByLevel 显式定义,#671 正名,旧称城池价值),非购入价
   const gain = sellValueOf(g.catalog.get(propId)!, h.level);
   p.cash += gain;
+  const tileIndex = g.tileIndexOfProperty(propId);
   // 城池变更留痕(ADR-0015):变卖给银行即回无主,等级维度不变
   g.propertyChanges.push({
-    tileIndex: g.tileIndexOfProperty(propId),
+    tileIndex,
     level: null,
     ownerColorIndex: null,
     levelChanged: false,
@@ -223,7 +227,7 @@ function liquidateProperty(g: GameEngine, propId: string): void {
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 变卖城池得 ${formatMoney(gain)}`,
+    `${p.guohao} 变卖城池「${g.board.at(tileIndex).name}」得 ${formatMoney(gain)}`,
     `bkSellProp player=${p.id} prop=${propId} +${gain}`,
     gain,
   );
@@ -240,6 +244,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   if (!g.assertPhase("AwaitingBankruptcySettle", "ConfirmBankruptcySettle")) return;
   const p = g.activePlayer;
   const debt = g.pendingDebt!;
+  const creditor = debt.creditor;
   const treasures = [...p.treasures];
   const properties = [...p.properties];
   const capitalId = g.board.at(p.capitalIndex).propertyId;
@@ -285,10 +290,10 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   g.treasureVisitor = null;
   p.cash -= debt.amount;
   const escrow = g.escrowTreasure; // 非空 ⟺ 本笔债即珍宝价款(玩家间债唯一入口=resolveTreasureOwner 挂起)
-  if (debt.creditor) {
-    debt.creditor.cash += debt.amount;
+  if (creditor) {
+    creditor.cash += debt.amount;
     g.dispatchMoment("CashGained", {
-      subject: g.players.indexOf(debt.creditor),
+      subject: g.players.indexOf(creditor),
       amount: debt.amount,
     }); // 时机·CashGained:被动得银(清偿收款,债主;#455 A3+A5 收款派发下沉,deliverEscrow 不再补派)
   }
@@ -301,8 +306,8 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 清偿债务 ${formatMoney(debt.amount)},转危为安`,
-    `bkConfirm player=${p.id} paid=${debt.amount}`,
+    `${p.guohao} 向 ${creditor ? creditor.guohao : "银行"} 清偿 ${formatMoney(debt.amount)}`,
+    `bkConfirm player=${p.id} paid=${debt.amount} creditor=${creditor ? creditor.id : "bank"}`,
     -debt.amount,
   );
   if (escrow) {
@@ -314,7 +319,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
     g.logEvent(
       "trade",
       seller.guohao,
-      `${seller.guohao} ${fair ? "公道买卖" : "坐地起价"}「${escrow.treasure.name}」给 ${p.guohao},售价 ${formatMoney(escrow.price)}`,
+      `${seller.guohao} ${fair ? "公道买卖" : "坐地起价"}「${escrow.treasure.name}」，实收 ${p.guohao} 支付的 ${formatMoney(escrow.price)}`,
       `treasure${fair ? "Fair" : "Premium"} owner=${seller.id} visitor=${p.id} treasure=${escrow.treasure.id} level=${escrow.treasure.level} price=${escrow.price} bankrupt=false`,
       escrow.price,
     );
@@ -323,9 +328,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   emitGameEvent(g, g.activeIndex, {
     kind: "bankruptcySettled",
     cashAfter: p.cash,
-    creditor: debt.creditor
-      ? { seat: g.players.indexOf(debt.creditor), cashAfter: debt.creditor.cash }
-      : null,
+    creditor: creditor ? { seat: g.players.indexOf(creditor), cashAfter: creditor.cash } : null,
   });
   g.turnPhase = "Land";
   g.endTurn();
@@ -336,32 +339,45 @@ export function declareBankruptcy(g: GameEngine): void {
   if (!g.assertPhase("AwaitingBankruptcySettle", "DeclareBankruptcy")) return;
   const p = g.activePlayer;
   const debt = g.pendingDebt!;
+  const creditor = debt.creditor;
   g.pendingDebt = null;
   g.treasureVisitor = null;
   // #617:破产扫账——把买家余现金整扫给债主(无债主则现金销毁)。
-  // 买家侧 bkBankrupt 的 amount 记录非零扫账金额。有债主时补卖家收款行，
-  // amount 记实收，detail.price 记谈定价。
+  // 买家和卖家各记一笔非零现金变动，资产移交与退回沿用原有日志。
   const swept = p.cash;
   const escrow = g.escrowTreasure; // 先于退宝捕获(有债主必在托管:玩家间债唯一入口=resolveTreasureOwner 挂起)
-  seizeBankruptAssetsTraced(g, p, debt.creditor);
-  finalizeBankruptcy(g, p, debt.creditor);
+  const { properties, treasures } = seizeBankruptAssetsTraced(g, p, creditor);
+  finalizeBankruptcy(g, p, creditor);
   returnEscrowToSeller(g); // 破产:未付款的托管珍宝退回卖家
+  const cityIds = properties.map(({ propertyId }) => propertyId);
+  const treasureIds = treasures.map(({ id }) => id);
+  const assets = [`余银 ${formatMoney(swept)}${creditor ? "" : "归银行"}`];
+  if (cityIds.length > 0) {
+    const cities = cityIds.map((id) => `「${g.board.at(g.tileIndexOfProperty(id)).name}」`);
+    assets.push(`城池${cities.join("、")}${creditor ? "" : "回归无主"}`);
+  }
+  if (treasures.length > 0) {
+    const names = treasures.map(({ name }) => `「${name}」`);
+    assets.push(`珍宝${names.join("、")}${creditor ? "" : "销毁"}`);
+  }
+  const disposition = creditor
+    ? `${assets.join("、")}移交给 ${creditor.guohao}`
+    : assets.join("，");
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 认破产,出局`,
-    `bkBankrupt player=${p.id} debt=${debt.amount}`,
+    `${p.guohao} 认破产出局，${disposition}`,
+    `bkBankrupt player=${p.id} debt=${debt.amount} swept=${swept} creditor=${creditor ? creditor.id : "bank"} cities=${JSON.stringify(cityIds)} treasures=${JSON.stringify(treasureIds)}`,
     swept > 0 ? -swept : undefined,
   );
   if (escrow && swept > 0) {
     const seller = g.players[escrow.sellerIdx];
-    const deal = escrow;
-    const fair = deal.price === guidePriceOf(deal.treasure.level);
+    const fair = escrow.price === guidePriceOf(escrow.treasure.level);
     g.logEvent(
       "trade",
       seller.guohao,
-      `${seller.guohao} ${fair ? "公道买卖" : "坐地起价"}「${deal.treasure.name}」给 ${p.guohao},售价 ${formatMoney(deal.price)},破产扫账实收 ${formatMoney(swept)}`,
-      `${fair ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${p.id} treasure=${deal.treasure.id} level=${deal.treasure.level} price=${deal.price} bankrupt=true`,
+      `${seller.guohao} 从 ${p.guohao} 的破产清算中实收 ${formatMoney(swept)}，「${escrow.treasure.name}」交易未成交`,
+      `${fair ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${p.id} treasure=${escrow.treasure.id} level=${escrow.treasure.level} price=${escrow.price} bankrupt=true status=notSettled received=${swept}`,
       swept,
     );
   }

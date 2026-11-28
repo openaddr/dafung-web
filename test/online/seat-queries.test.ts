@@ -120,7 +120,8 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     expect(players.map(({ queries }) => queries.hand)).toEqual([["横征暴敛"], ["识破诡计"]]);
     const initialWarlords = players[0].queries.warlords;
     expect(players[1].queries.warlords).toEqual(initialWarlords);
-    expect(initialWarlords[0]).toMatchObject({
+    // Bun 的部分匹配可能改写嵌套数组元素，先复制查询结果以隔离座位副本。
+    expect(structuredClone(initialWarlords[0])).toMatchObject({
       guohao: "蜀",
       cash: 4160,
       stamina: 71,

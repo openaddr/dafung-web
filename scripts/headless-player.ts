@@ -63,12 +63,17 @@ export class HeadlessPlayer {
     return this.interaction.view;
   }
 
+  get board() {
+    const { snapshot } = this.view;
+    if (this.map === null) throw new Error("座位尚未加载本局地图");
+    return readSeatBoard(snapshot.players, this.map);
+  }
+
   get queries() {
     const { snapshot, seat } = this.view;
-    if (this.map === null) throw new Error("座位尚未加载本局地图");
     return {
       ...readSeatDetails(snapshot.players, seat),
-      board: readSeatBoard(snapshot.players, this.map),
+      board: this.board,
       warReport: readWarReport(snapshot.log),
     };
   }

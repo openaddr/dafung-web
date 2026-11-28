@@ -213,7 +213,26 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
           creditor: { seat: 1, cashAfter: 7100 },
         }),
       );
-      const { board, warlords } = players[index].queries;
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "treasureTraded",
+          buyerSeat: 0,
+          sellerSeat: 1,
+          treasureId: "seal-1",
+          price: 3000,
+          fromReserve: true,
+        }),
+      );
+      const { board, warlords, warReport } = players[index].queries;
+      expect(warReport.map(({ brief }) => brief)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/变卖「技能书·疾行」.*200 两/),
+          expect.stringMatching(/变卖城池「汉中」.*2100 两/),
+          expect.stringMatching(/蜀 向 吴 清偿 3000 两/),
+          expect.stringMatching(/吴 .*实收.*3000 两/),
+          expect.stringMatching(/交割.*「传国玉玺」.*吴.*蜀/),
+        ]),
+      );
       const [buyer, seller] = warlords;
       expect(buyer.cash).toBe(100);
       // 清偿后的 7100 加新一轮的城池收益 90。
@@ -267,7 +286,47 @@ it("债务人确认认破产后，余款和资产归债主，托管珍宝退回�
           toSeat: 1,
         }),
       );
-      const [bankrupt, seller] = players[index].view.snapshot.players;
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "bankruptcySwept",
+          creditor: {
+            seat: 1,
+            cashAfter: 4700,
+            treasures: [
+              expect.objectContaining({ id: "skillbook-jixing" }),
+              expect.objectContaining({ id: "skillbook-jixing" }),
+            ],
+          },
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "treasureReturned",
+          seat: 1,
+          treasure: expect.objectContaining({ id: "seal-1" }),
+        }),
+      );
+      expect(events.some(({ kind }) => kind === "treasureTraded")).toBe(false);
+      const player = players[index];
+      expect(player.queries.warReport.map(({ brief }) => brief)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/蜀 .*破产.*余银 600 两.*函谷关.*汉中.*技能书·疾行.*吴/),
+          expect.stringMatching(/托管珍宝「传国玉玺」.*退回 吴.*未成交/),
+          expect.stringMatching(/吴 .*实收 600 两.*未成交/),
+        ]),
+      );
+      const {
+        log,
+        players: [bankrupt, seller],
+      } = player.view.snapshot;
+      expect(log).toContainEqual(
+        expect.objectContaining({
+          detail: expect.stringMatching(
+            /^treasureFair .*treasure=seal-1 .*price=3000 .*status=notSettled received=600/,
+          ),
+          amount: 600,
+        }),
+      );
       expect(bankrupt).toMatchObject({
         isBankrupt: true,
         cash: 0,

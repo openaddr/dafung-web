@@ -42,13 +42,12 @@ const contribution: ExtensionAuthorityContribution = {
     },
   ],
   effects: {
-    /** 来投之礼:属主立即得 params.amount 两。走引擎 grantSkillCash(浮字+cashChanged
-     *  事件流;不派发 CashGained 的防连锁口径与内置 gainCash 一致)。 */
+    /** 来投之礼:属主立即得 params.amount 两，走引擎技能银两结算。 */
     joinGift: (engine, ctx, params) => {
       const amount = params["amount"];
       if (amount === undefined)
         throw new Error(`扩展效果 joinGift 缺参数 amount(包 ${ctx.moment} 数据 bug)`);
-      engine.grantSkillCash(ctx.owner, amount);
+      engine.grantSkillCash(ctx.owner, amount, ctx);
       return true;
     },
   },

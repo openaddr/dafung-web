@@ -991,8 +991,17 @@ export function executeJinnang(
         loser.guohao,
         `二虎相争:败者 ${loser.guohao} 向 ${user.guohao} 赔 ${formatMoney(pay)}(掷 ${Math.min(aRoll, bRoll)} 点)`,
         `jinnangDuel loser=${loser.id} pay=${pay} cash=${loser.cash}`,
-        -pay,
+        pay > 0 ? -pay : undefined,
       );
+      if (pay > 0) {
+        g.logEvent(
+          "system",
+          user.guohao,
+          `${user.guohao} 收到 ${loser.guohao} 的连环计赔款 ${formatMoney(pay)}`,
+          `jinnangDuel payee=${user.id} payer=${loser.id} received=${pay}`,
+          pay,
+        );
+      }
       break;
     }
     case "peek": {

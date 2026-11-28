@@ -41,6 +41,7 @@
     "test": "bun scripts/test-lock.ts --entry test bun scripts/bun-release.ts",
     "test:slow": "DAFUNG_SLOW=1 bun scripts/test-lock.ts --entry test:slow bun scripts/bun-release.ts",
     "mcp:player": "bun scripts/mcp-player.ts",
+    "mcp:player:http": "bun scripts/mcp-player-http.ts",
     "serve": "bun apps/server/src/server.ts",
     "typecheck:scripts": "bun run --bun tsc --noEmit -p tsconfig.scripts.json",
     "tauri": "bun run --cwd apps/client tauri",

@@ -1,6 +1,8 @@
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
+import { readSeatDetails } from "@dafung/core/protocol/seat-queries";
 import {
   dispatchInbound,
   dismissedMsg,
@@ -20,13 +22,118 @@ import { OnlineClient } from "./online-client";
 
 type Reply = SubmissionResultMsg | Extract<ServerMsg, { type: "error" }>;
 
+const EVENT_PAGE_SIZE = 32;
+const RETAINED_EVENT_COUNT = 256;
+
+interface SeatEvents {
+  id: string;
+  batchesRead: number;
+  count: number;
+  recent: GameEvent[];
+}
+
 interface SeatConnection {
   socket: OnlineClient;
   host: MemoryHostEnd;
   player: HeadlessPlayer;
   playing: boolean;
-  eventCursor: number;
+  events: SeatEvents;
   sent: InboundMsg | null;
+}
+
+export class EventCursorExpired extends RoomError {
+  constructor() {
+    super(409, "事件游标已过期，请省略游标调用 observe_seat，从当前座位摘要续接");
+  }
+}
+
+function eventPage(
+  { socket, player, events: stream }: SeatConnection,
+  cursor?: string,
+  untilCursor?: string,
+) {
+  // 批可能合并许多事件。分页和过期都以席位实际收到的事件数为单位。
+  for (; stream.batchesRead < socket.batches.length; stream.batchesRead++) {
+    const { events } = socket.batches[stream.batchesRead];
+    stream.count += events.length;
+    stream.recent.push(...events.slice(-RETAINED_EVENT_COUNT));
+    if (stream.recent.length > RETAINED_EVENT_COUNT)
+      stream.recent.splice(0, stream.recent.length - RETAINED_EVENT_COUNT);
+  }
+  const { count, recent } = stream;
+  const earliest = count - recent.length;
+  const encode = (offset: number) => `${player.roomId}:${player.seat}:${stream.id}:${offset}`;
+  function decode(value: string): number {
+    const match = /^([^:]+):(\d+):([a-f0-9-]+):(\d+)$/.exec(value);
+    if (match === null) throw new RoomError(400, "事件游标格式无效");
+    const [, roomId, seat, id, position] = match;
+    if (roomId !== player.roomId || seat !== String(player.seat))
+      throw new RoomError(400, "事件游标属于其他房间或座位");
+    if (id !== stream.id) throw new EventCursorExpired();
+    const offset = Number(position);
+    if (!Number.isSafeInteger(offset) || offset > count)
+      throw new RoomError(400, "事件游标超出本席已到达范围");
+    if (offset < earliest) throw new EventCursorExpired();
+    return offset;
+  }
+
+  if (cursor === undefined && untilCursor !== undefined)
+    throw new RoomError(400, "untilEventCursor 需与 eventCursor 一起提供");
+  const from = cursor === undefined ? Math.max(earliest, count - EVENT_PAGE_SIZE) : decode(cursor);
+  const next =
+    untilCursor === undefined ? Math.min(count, from + EVENT_PAGE_SIZE) : decode(untilCursor);
+  if (next < from || next - from > EVENT_PAGE_SIZE)
+    throw new RoomError(400, "事件重读范围必须在一页内且起点不晚于终点");
+  return {
+    events: recent.slice(from - earliest, next - earliest),
+    eventFromCursor: encode(from),
+    eventCursor: encode(next),
+    hasMoreEvents: next < count,
+  };
+}
+
+/** 决策、回合与公开余额供每次观察读取。较大的沙盘、资产与对局日志各有查询入口。 */
+function decisionView({ snapshot, decisionOptions, ...interaction }: HeadlessPlayer["view"]) {
+  return {
+    ...interaction,
+    // 其余候选由对应的交互视图交付。
+    decisionOptions:
+      decisionOptions?.kind === "landDecision" || decisionOptions?.kind === "recruitment"
+        ? decisionOptions
+        : undefined,
+    snapshot: {
+      gameId: snapshot.gameId,
+      phase: snapshot.phase,
+      setupPhase: snapshot.setupPhase,
+      turnPhase: snapshot.turnPhase,
+      turnNumber: snapshot.turnNumber,
+      round: snapshot.round,
+      activeIndex: snapshot.activeIndex,
+      decisionOwner: snapshot.decisionOwner,
+      currentSetupPlayerIndex: snapshot.currentSetupPlayerIndex,
+      offeredCapitals: snapshot.offeredCapitals,
+      pendingLand: snapshot.pendingLand,
+      pendingDebt: snapshot.pendingDebt,
+      lastLandOutcome: snapshot.lastLandOutcome,
+      reaction: snapshot.reaction,
+      targetNetWorth: snapshot.targetNetWorth,
+      isOver: snapshot.isOver,
+      winner: snapshot.winner,
+      winReason: snapshot.winReason,
+      logCount: snapshot.logCount,
+      players: snapshot.players.map((player) => ({
+        id: player.id,
+        guohao: player.guohao,
+        position: player.position,
+        capitalIndex: player.capitalIndex,
+        cash: player.cash,
+        netWorth: player.netWorth,
+        stamina: player.stamina,
+        isBankrupt: player.isBankrupt,
+        jinnangHandCount: player.jinnangHandCount,
+      })),
+    },
+  };
 }
 
 /** 下行合并拍在房间变化时已排队。等该拍完成后，下一次观察即可读到副本。 */
@@ -82,8 +189,9 @@ export class McpTestRoom {
     await Promise.all([...this.connections.values()].map((connection) => this.hydrate(connection)));
   }
 
-  async reconnect(credentials: RoomSeatCredentials): Promise<void> {
+  async reconnect(credentials: RoomSeatCredentials, onAttached?: () => void): Promise<void> {
     const connection = this.connect(credentials);
+    onAttached?.();
     if (connection.socket.snapshot !== null) await this.hydrate(connection);
   }
 
@@ -100,7 +208,7 @@ export class McpTestRoom {
       host: pair.host,
       player,
       playing: false,
-      eventCursor: 0,
+      events: { id: crypto.randomUUID(), batchesRead: 0, count: 0, recent: [] },
       sent: null,
     };
     const previous = this.connections.get(seat);
@@ -146,21 +254,48 @@ export class McpTestRoom {
     this.connectedSeat(credentials).socket.close();
   }
 
-  observe(credentials: RoomSeatCredentials, details: boolean) {
+  /** 绑定本次入座的连接。重连会关闭旧端点，弱引用允许旧端点随房间释放。 */
+  captureSeatDisconnect(credentials: RoomSeatCredentials): () => void {
+    const socket = new WeakRef(this.connectedSeat(credentials).socket);
+    return () => socket.deref()?.close();
+  }
+
+  observe(credentials: RoomSeatCredentials, eventCursor?: string, untilEventCursor?: string) {
     const connection = this.connectedSeat(credentials);
     const session = this.registry.get(credentials.roomId);
     if (session === undefined) throw new Error("已认证座位缺少房间");
     const room = lobbyView(session, new Set(this.connections.keys()));
     const nowMs = this.now();
-    if (!room.started) return { room, nowMs, view: null, events: [] };
-    const player = this.playingSeat(connection);
-    const view = player.view;
-    const { events: _events, ...snapshot } = view.snapshot;
-    const batches = connection.socket.batches;
-    const events = batches.slice(connection.eventCursor).flatMap((batch) => batch.events);
-    const queries = details ? { details: player.queries } : {};
-    connection.eventCursor = batches.length;
-    return { room, nowMs, view: { ...view, snapshot }, events, ...queries };
+    const view = room.started ? decisionView(this.playingSeat(connection).view) : null;
+    return { room, nowMs, view, ...eventPage(connection, eventCursor, untilEventCursor) };
+  }
+
+  readBoard(credentials: RoomSeatCredentials) {
+    const player = this.playingSeat(this.connectedSeat(credentials));
+    return { board: player.board };
+  }
+
+  readSeatDetails(credentials: RoomSeatCredentials) {
+    const { snapshot, seat } = this.playingSeat(this.connectedSeat(credentials)).view;
+    return readSeatDetails(snapshot.players, seat);
+  }
+
+  readLog(
+    credentials: RoomSeatCredentials,
+    offset: number,
+    limit: number,
+    format: "brief" | "structured",
+  ) {
+    const { snapshot } = this.playingSeat(this.connectedSeat(credentials)).view;
+    const { gameId, log, logCount } = snapshot;
+    if (offset > logCount) throw new RoomError(400, `日志行号 ${offset} 超出末尾游标 ${logCount}`);
+    const nextOffset = Math.min(offset + limit, logCount);
+    const entries = log.slice(offset, nextOffset).map((line, index) => {
+      const { round, turn, player, category, brief, amount, ts, detail } = line;
+      const entry = { offset: offset + index, round, turn, player, category, brief, amount };
+      return format === "brief" ? entry : { ...entry, ts, detail };
+    });
+    return { gameId, offset, nextOffset, logCount, hasMore: nextOffset < logCount, entries };
   }
 
   async act(credentials: RoomSeatCredentials, intent: SeatIntent, observedPoint?: string | null) {
