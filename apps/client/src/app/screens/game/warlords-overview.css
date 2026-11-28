@@ -316,15 +316,3 @@
   padding: 2px;
   text-align: start;
 }
-.zl .zl-treasure .pile-cell-card {
-  font-size: 7.6px;
-}
-.zl-treasure-count {
-  position: absolute;
-  inset: 5px auto auto 5px;
-  padding: 1px 3px;
-  border-radius: 3px;
-  color: var(--color-paper);
-  background: var(--color-bg-deep);
-  font-size: 11px;
-}

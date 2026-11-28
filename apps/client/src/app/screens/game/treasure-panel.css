@@ -1,0 +1,59 @@
+.treasure-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100%;
+}
+
+.treasure-panel[hidden] {
+  display: none;
+}
+
+.treasure-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--match-card-width));
+  justify-content: space-between;
+  gap: 9px 4px;
+  padding: 3px 2px 5px;
+}
+
+.treasure-panel-card {
+  display: block;
+  padding: 0;
+  border-radius: 4px;
+  touch-action: manipulation;
+}
+
+.treasure-panel-card[aria-pressed="true"] {
+  outline: 2px solid var(--color-gold-bright);
+}
+
+.treasure-panel-card:focus-visible {
+  outline: 2px dashed var(--color-gold-bright);
+  outline-offset: 2px;
+}
+
+.treasure-panel-empty,
+.treasure-panel-price {
+  margin: 0;
+  color: var(--color-paper-dim);
+  font: 13px / 1.35 var(--font-wenkai);
+}
+
+.treasure-panel-price {
+  position: sticky;
+  inset-block-end: 0;
+  align-self: end;
+  margin-block-start: auto;
+  padding: 3px 6px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 3px;
+  background: var(--color-lacquer);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.treasure-panel-price span {
+  color: var(--color-paper);
+  font-variant-numeric: tabular-nums;
+}

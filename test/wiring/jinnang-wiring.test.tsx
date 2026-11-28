@@ -1159,47 +1159,37 @@ describe("手牌架内容与临时显隐", () => {
     expect(engine.players[0]!.heroes).toHaveLength(0);
   });
 
-  it("合资格技能书在自己的出牌阶段进入牌架，选将确认才消耗一册", async () => {
+  it("从珍宝页选择合资格名将，取消保留技能书，学习消耗一册", async () => {
     clock = installControlledClock();
     const book = makeSkillBook("huogong");
     const { el, engine, writeEngine } = startGame((e) => {
       giveJinnang(e, 0, []);
       giveTreasure(e, 0, [book, book]);
-      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    });
-    const rackBook = () => q(el, TESTIDS.bookUse(book.id));
-    expect(rackBook()).toBeNull();
-
-    writeEngine((e) => {
       armHero(e, 0, "zhouyu", ["yingzi"]);
       armHero(e, 0, "zhugeliang", ["huogong"]);
-      armPhase(e, { turnPhase: "Roll" });
+      armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
     });
-    expect(rackBook()).toBeNull();
-    writeEngine((e) => armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" }));
-    expect(rackBook()).toBeNull();
-    writeEngine((e) => armPhase(e, { activeIndex: 0 }));
-    expect(rackBook()).not.toBeNull();
-    expect(q(el, TESTIDS.jinnangToggle)!.textContent).toBe("锦囊");
-
     click(q(el, TESTIDS.pileTreasures)!);
-    await clock.settle();
-    const treasureModal = modalQ(TESTIDS.treasureModal)!;
-    expect(treasureModal.textContent).toContain(book.name);
-    expect(q(treasureModal, TESTIDS.bookUse(book.id))).toBeNull();
-    click(q(treasureModal, TESTIDS.modalClose)!);
-    await clock.advance(0);
+    const heldBook = () => q(el, TESTIDS.bookUse(book.id));
+    const openPicker = () => click(heldBook()!);
+    const chooseZhouYu = () => click(q(el, TESTIDS.bookLearnItem("zhouyu"))!);
+    const confirm = () => q(el, TESTIDS.bookLearnConfirm)! as HTMLButtonElement;
+    const cancel = () => click(q(el, TESTIDS.bookLearnCancel)!);
+
+    expect(heldBook()).not.toBeNull();
+    openPicker();
+    expect(confirm().disabled).toBe(true);
+    expect(q(el, TESTIDS.bookLearnItem("zhouyu"))).toBeNull();
+    cancel();
+    writeEngine((e) => armPhase(e, { activeIndex: 0 }));
 
     const deck = [...engine.jinnangDeck];
     const discard = [...engine.jinnangDiscard];
-    const openPicker = () => click(rackBook()!);
-    const chooseZhouYu = () => click(modalQ(TESTIDS.bookLearnItem("zhouyu"))!);
-    const confirm = () => modalQ(TESTIDS.bookLearnConfirm)! as HTMLButtonElement;
     openPicker();
     expect(confirm().disabled).toBe(true);
-    expect(modalQ(TESTIDS.bookLearnItem("zhugeliang"))).toBeNull();
+    expect(q(el, TESTIDS.bookLearnItem("zhugeliang"))).toBeNull();
     chooseZhouYu();
-    click(modalQ(TESTIDS.bookLearnCancel)!);
+    cancel();
     expect(engine.players[0]!.heroes[0]!.skillIds).toEqual(["yingzi"]);
     expect(engine.players[0]!.treasures).toHaveLength(2);
 
@@ -1210,7 +1200,7 @@ describe("手牌架内容与临时显隐", () => {
     click(confirm());
     expect(engine.players[0]!.heroes[0]!.skillIds).toContain("huogong");
     expect(engine.players[0]!.treasures).toEqual([book]);
-    expect(rackBook()).toBeNull();
+    expect(heldBook()).not.toBeNull();
     expect(engine.players[0]!.jinnangHand).toEqual([]);
     expect(engine.jinnangDeck).toEqual(deck);
     expect(engine.jinnangDiscard).toEqual(discard);

@@ -739,5 +739,109 @@
     "author": "对局 UI V27 原型（WebP 原字节）",
     "fetched_at": "2026-11-29",
     "review_required": false
+  },
+  "treasure:v27-skill-book": {
+    "path": "assets/treasures/v27-skill-book.webp",
+    "source": "match-ui-review-v27.html :: line 1158",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1409 A 案样张）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-duanxian": {
+    "path": "assets/treasures/v27-duanxian.webp",
+    "source": "match-ui-review-v27.html :: line 1159",
+    "license": "原入库记录为 The Met 开放获取，馆藏号待核",
+    "author": "The Metropolitan Museum of Art（原入库记录）",
+    "fetched_at": "2026-11-29",
+    "review_required": true
+  },
+  "treasure:v27-qingnang": {
+    "path": "assets/treasures/v27-qingnang.webp",
+    "source": "match-ui-review-v27.html :: line 1160",
+    "license": "CC0 1.0 (Met Open Access)",
+    "author": "The Metropolitan Museum of Art（藏品《大慈大悲救苦观世音菩萨》木刻印画，五代 947 敦煌，acc. CP5，弃左侧校色条）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-hat": {
+    "path": "assets/treasures/v27-hat.webp",
+    "source": "match-ui-review-v27.html :: line 1161",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1409 A 案样张）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-hubing": {
+    "path": "assets/treasures/v27-hubing.webp",
+    "source": "match-ui-review-v27.html :: line 1162",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1409 A 案样张）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-suoyi": {
+    "path": "assets/treasures/v27-suoyi.webp",
+    "source": "match-ui-review-v27.html :: line 1163",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1533 同底同光静物）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-edict": {
+    "path": "assets/treasures/v27-edict.webp",
+    "source": "match-ui-review-v27.html :: line 1164",
+    "license": "CC0 1.0 (Met Open Access)",
+    "author": "The Metropolitan Museum of Art（藏品 Imperial Decree，清 1806，金，acc. 06.1025）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-lychee": {
+    "path": "assets/treasures/v27-lychee.webp",
+    "source": "match-ui-review-v27.html :: line 1165",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1533 同底同光静物）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-liangce": {
+    "path": "assets/treasures/v27-liangce.webp",
+    "source": "match-ui-review-v27.html :: line 1166",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1533 同底同光静物）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-hu": {
+    "path": "assets/treasures/v27-hu.webp",
+    "source": "match-ui-review-v27.html :: line 1167",
+    "license": "CC0 1.0 (Met Open Access)",
+    "author": "The Metropolitan Museum of Art（藏品 Ritual grain serving vessel （Dou），战国 5 世纪 BCE，青铜盛粮器，acc. 16.89a， b）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-suanchou": {
+    "path": "assets/treasures/v27-suanchou.webp",
+    "source": "match-ui-review-v27.html :: line 1168",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1409 A 案样张）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-pushan": {
+    "path": "assets/treasures/v27-pushan.webp",
+    "source": "match-ui-review-v27.html :: line 1169",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1533 同底同光静物）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "treasure:v27-qingmei": {
+    "path": "assets/treasures/v27-qingmei.webp",
+    "source": "match-ui-review-v27.html :: line 1170",
+    "license": "项目生成素材，随本项目使用",
+    "author": "ImageGen（#1409 A 案样张）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
   }
 }
