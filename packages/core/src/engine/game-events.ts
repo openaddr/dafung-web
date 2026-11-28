@@ -46,7 +46,7 @@ export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   upgradeProperty: "城防升级",
   endDecision: "放弃",
   resolveHeroPick: "招募",
-  resolveTreasureOwner: "珍宝交涉",
+  resolveTreasureOwner: "珍宝交易",
   declareBankruptcy: "认破产",
   confirmBankruptcySettle: "出售并清偿",
   useJinnang: "用锦囊",

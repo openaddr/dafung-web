@@ -20,7 +20,7 @@
   gap: 6px;
   margin: 0;
   color: var(--color-paper);
-  font: 600 18px / 1.2 var(--font-brush);
+  font: 18px / 1.2 var(--font-brush);
 }
 
 .treasure-exploration-seal {

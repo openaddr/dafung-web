@@ -757,7 +757,7 @@ export function resolveBookSkill(g: GameEngine, treasureId: string, heroId: stri
   g.logEvent(
     "skill",
     p.guohao,
-    `${p.guohao} 研读「${book.name}」,「${heroById(heroId).name}」习得【${skill.name}】`,
+    `${p.guohao} 的「${heroById(heroId).name}」学习「${book.name}」，习得【${skill.name}】`,
     `skillLearn player=${p.id} hero=${heroId} skill=${book.skillId} treasure=${treasureId}`,
   );
   const slot = learnSkillInSlot(p, heroId, book.skillId);

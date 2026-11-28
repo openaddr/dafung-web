@@ -31,6 +31,7 @@ import type {
   JinnangDecisionOptions,
   LandDecisionCommand,
   PlayerCommand,
+  RecruitmentOption,
   SeatDecision,
 } from "./wire";
 
@@ -56,7 +57,7 @@ export type SeatIntent =
   | { type: "selectCapital"; tileIndex: number }
   | AutopilotCommand
   | { type: "chooseLand"; command: LandDecisionCommand["type"] }
-  | { type: "chooseRecruitment"; optionId: string }
+  | { type: "chooseRecruitment" | "selectRecruitment"; optionId: string }
   | TreasureTradeIntent
   | { type: "addBankruptcyAsset" | "removeBankruptcyAsset"; asset: BankruptcyAsset }
   | { type: "declareBankruptcy" }
@@ -108,6 +109,14 @@ export interface CapitalInteractionView {
   readonly canConfirm: boolean;
 }
 
+type RecruitmentCandidate = Extract<RecruitmentOption, { index: number }>;
+
+export interface RecruitmentInteractionView {
+  readonly options: readonly RecruitmentOption[];
+  readonly selectedCandidate: RecruitmentCandidate | null;
+  readonly canConfirm: boolean;
+}
+
 interface TreasureInteractionView {
   readonly decision: TreasureDecision;
   readonly mode: Exclude<TreasureTradeMode, "skip"> | null;
@@ -140,6 +149,7 @@ type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSe
 
 export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatInteractionState<S> {
   readonly capital: CapitalInteractionView | null;
+  readonly recruitment: RecruitmentInteractionView | null;
   readonly treasure: TreasureInteractionView | null;
   readonly bankruptcy: BankruptcyInteractionView | null;
   readonly skillChoice: SkillChoiceInteractionView | null;
@@ -221,6 +231,7 @@ function declineReaction(seat: number): PlayerCommand {
 export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> {
   private published: SeatInteractionView<S> | null = null;
   private selectedCapital: number | null = null;
+  private selectedRecruitment: RecruitmentCandidate | null = null;
   private treasureDraft: {
     mode: Exclude<TreasureTradeMode, "skip"> | null;
     treasureId: string | null;
@@ -301,6 +312,28 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         options: capitalOptions,
         selectedOption,
         canConfirm: interactive && selectedOption?.available === true,
+      };
+    }
+    const recruitmentOptions =
+      decisionPoint !== null && decisionOptions?.kind === "recruitment" && !autopilotOn
+        ? decisionOptions.options
+        : null;
+    if (newDecision || recruitmentOptions === null) this.selectedRecruitment = null;
+    let recruitment: RecruitmentInteractionView | null = null;
+    if (recruitmentOptions !== null) {
+      const selectedCandidate =
+        recruitmentOptions.find(
+          (option): option is RecruitmentCandidate =>
+            "index" in option &&
+            option.available &&
+            option.id === this.selectedRecruitment?.id &&
+            option.heroId === this.selectedRecruitment.heroId,
+        ) ?? null;
+      this.selectedRecruitment = selectedCandidate;
+      recruitment = {
+        options: recruitmentOptions,
+        selectedCandidate,
+        canConfirm: interactive && selectedCandidate !== null,
       };
     }
     const treasureDecision =
@@ -470,6 +503,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       autopilotInteractive: state.autopilotInteractive,
       reactionDeadlineAt: state.reactionDeadlineAt,
       capital,
+      recruitment,
       treasure,
       bankruptcy,
       skillChoice,
@@ -519,6 +553,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     const state = this.view;
     const {
       capital,
+      recruitment,
       treasure,
       bankruptcy,
       skillChoice,
@@ -544,6 +579,12 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (capital !== null && intent.type === "cancel") {
       if (capital.selectedOption === null) return unavailable("请先选择都城");
       this.selectedCapital = null;
+      this.publish(state);
+      return { status: "draft" };
+    }
+    if (recruitment !== null && intent.type === "cancel") {
+      if (recruitment.selectedCandidate === null) return unavailable("请先选择招募名将");
+      this.selectedRecruitment = null;
       this.publish(state);
       return { status: "draft" };
     }
@@ -589,19 +630,30 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       if (option === undefined) return unavailable("本次落格没有此城池选项");
       return option.available ? send({ type: option.command }) : unavailable(option.reason);
     }
-    if (intent.type === "chooseRecruitment") {
-      const decision = state.decisionOptions;
-      if (decision?.kind !== "recruitment") return unavailable("本席当前没有招募抉择");
-      const option = decision.options.find(({ id }) => id === intent.optionId);
+    if (
+      intent.type === "chooseRecruitment" ||
+      intent.type === "selectRecruitment" ||
+      (recruitment !== null && intent.type === "confirm")
+    ) {
+      if (recruitment === null) return unavailable("本席当前没有招募抉择");
+      const optionId = "optionId" in intent ? intent.optionId : recruitment.selectedCandidate?.id;
+      if (optionId === undefined) return unavailable("请先选择招募名将");
+      const option = recruitment.options.find(({ id }) => id === optionId);
       if (option === undefined) return unavailable("本次招募没有此选项");
       if (!option.available) return unavailable(option.reason);
+      if (intent.type === "selectRecruitment") {
+        if (!("index" in option)) return unavailable("请选择名将候选");
+        this.selectedRecruitment = option.id === recruitment.selectedCandidate?.id ? null : option;
+        this.publish(state);
+        return { status: "draft" };
+      }
       return "index" in option
         ? send({ type: "resolveHeroPick", index: option.index })
         : send({ type: "resolveHeroPick", action: option.action });
     }
     if (intent.type === "chooseTreasureMode") {
       if (treasure === null || !treasure.decision.modes.includes(intent.mode))
-        return unavailable("本次交涉没有此选项");
+        return unavailable("本次交易没有此选项");
       if (intent.mode === "skip")
         return send({ type: "resolveTreasureOwner", action: { type: "skip" } });
       this.treasureDraft = { mode: intent.mode, treasureId: treasure.selectedTreasure?.id ?? null };
@@ -613,7 +665,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         treasure === null ||
         !treasure.decision.candidates.some(({ id }) => id === intent.treasureId)
       )
-        return unavailable("本次交涉没有这件珍宝");
+        return unavailable("本次交易没有这件珍宝");
       this.treasureDraft = { mode: treasure.mode, treasureId: intent.treasureId };
       this.publish(state);
       return { status: "draft" };
@@ -804,7 +856,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       case "confirm":
         if (skillBookStudy !== null) {
           const { book, learnerHeroId } = skillBookStudy;
-          if (learnerHeroId === null) return unavailable("请先选择研读名将");
+          if (learnerHeroId === null) return unavailable("请先选择学习名将");
           this.bookDraft = null;
           this.publish(state);
           return send({ type: "useBookSkill", treasureId: book.treasureId, heroId: learnerHeroId });

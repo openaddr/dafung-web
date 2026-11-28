@@ -62,7 +62,7 @@
   border: 1px solid transparent;
   border-radius: 4px;
   color: var(--color-paper);
-  font: 600 13px / 1 var(--font-wenkai);
+  font: 13px / 1 var(--font-wenkai);
   white-space: nowrap;
   touch-action: manipulation;
 }

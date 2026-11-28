@@ -10,7 +10,7 @@
   background: var(--color-panel-hi);
   box-shadow: var(--ink-shadow-sm);
   color: var(--color-paper);
-  font: 600 13px/1 var(--font-wenkai);
+  font: 13px/1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
   touch-action: manipulation;
 }

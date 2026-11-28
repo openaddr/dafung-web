@@ -25,6 +25,7 @@ interface BankruptcyScrollProps {
   guohao: string;
   seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
+  interactive: boolean;
   onIntent: (intent: SeatIntent) => SeatIntentResult | undefined;
 }
 
@@ -50,6 +51,7 @@ function SaleCard({
   options,
   selected,
   enough,
+  interactive,
   seatBoard,
   onIntent,
 }: {
@@ -57,6 +59,7 @@ function SaleCard({
   options: readonly BankruptcySaleOption[];
   selected: readonly BankruptcyAsset[];
   enough: boolean;
+  interactive: boolean;
   seatBoard: SeatBoard;
   onIntent: BankruptcyScrollProps["onIntent"];
 }) {
@@ -119,7 +122,7 @@ function SaleCard({
             : `${option.name}，${price}`
         }
         pressed={quantity > 0}
-        disabled={enough && quantity === 0}
+        disabled={!interactive || (enough && quantity === 0)}
         onPressedChange={(pressed) => (pressed ? add() : decrease())}
       >
         {contents}
@@ -143,7 +146,7 @@ function SaleCard({
           type="button"
           aria-label={`少卖一件${option.name}`}
           data-testid={T.bankruptcyDecrease(id)}
-          disabled={quantity === 0}
+          disabled={!interactive || quantity === 0}
           onClick={decrease}
         >
           −
@@ -153,7 +156,7 @@ function SaleCard({
           type="button"
           aria-label={`多卖一件${option.name}`}
           data-testid={T.bankruptcyIncrease(id)}
-          disabled={enough || quantity === stock}
+          disabled={!interactive || enough || quantity === stock}
           onClick={add}
         >
           ＋
@@ -172,6 +175,7 @@ export function BankruptcyScroll({
     selectedValue,
     canConfirm,
   },
+  interactive,
   onIntent,
 }: BankruptcyScrollProps) {
   const [category, setCategory] = useState<BankruptcyAsset["kind"]>("property");
@@ -228,13 +232,14 @@ export function BankruptcyScroll({
                   type="button"
                   className="bankruptcy-declare"
                   data-testid={T.bankruptcyDeclare}
+                  disabled={!interactive}
                   onClick={() => setConfirmingBankruptcy(true)}
                 >
                   宣告破产
                 </Button>
                 <BannerButton
                   primary
-                  disabled={!canConfirm}
+                  disabled={!interactive || !canConfirm}
                   testid={T.bankruptcyConfirm}
                   onClick={() => onIntent({ type: "confirm" })}
                 >
@@ -258,6 +263,7 @@ export function BankruptcyScroll({
                         options={options}
                         selected={selected}
                         enough={gap <= 0}
+                        interactive={interactive}
                         seatBoard={seatBoard}
                         onIntent={onIntent}
                       />

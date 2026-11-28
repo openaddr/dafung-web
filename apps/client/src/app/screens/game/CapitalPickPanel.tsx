@@ -38,9 +38,11 @@ function CapitalPickContent({
   const { drawing, activeSeat, decision, draftOrder, draftIndex } = opening;
   const actor = seatBoard.seats[activeSeat];
   const option = decision?.view.selectedOption ?? null;
-  const peek = useDialogPeekSurface(!drawing && decision !== null);
-  const previewVisible = !drawing && !peek.hidden && option !== null;
-  useDialogStackSlot(previewVisible, false, decision?.onCancel);
+  const choosing = !drawing && decision !== null;
+  const peek = useDialogPeekSurface(choosing);
+  const visible = choosing && !peek.hidden;
+  const previewVisible = visible && option !== null;
+  useDialogStackSlot(visible, false, peek.minimize);
   const headingId = useId();
   const announcedPoint = useRef<string | null>(null);
   const visiblePoint = previewVisible && decision !== null ? decision.point : null;

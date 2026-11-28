@@ -49,6 +49,19 @@ function sameArt(a: CityScene, b: CityScene) {
   );
 }
 
+function samePaintInput(a: CityScene, b: CityScene) {
+  if (!sameArt(a, b)) return false;
+  const left = a.state;
+  const right = b.state;
+  return (
+    left.isSelectable === right.isSelectable &&
+    left.isTaken === right.isTaken &&
+    left.ownerGuohao === right.ownerGuohao &&
+    left.fireMarks === right.fireMarks &&
+    left.fireProgress === right.fireProgress
+  );
+}
+
 interface RasterCache {
   board: Board;
   fit: ViewBox;
@@ -83,9 +96,21 @@ export function CanvasBoard({
     null,
   );
   const [failure, setFailure] = useState<string>();
+  const previousPaintCities = useRef(cities);
+  const paintCities = useMemo(() => {
+    // 定位与范围高亮从实时 SVG 更新，画布和同步读数沿用值相同的绘制输入。
+    const previous = previousPaintCities.current;
+    return previous.length === cities.length &&
+      previous.every((city, index) => samePaintInput(city, cities[index]))
+      ? previous
+      : cities;
+  }, [cities]);
+  useLayoutEffect(() => {
+    previousPaintCities.current = paintCities;
+  }, [paintCities]);
   const vectorCities = useMemo(
-    () => cities.map((city) => <Tile key={city.tile.index} {...city} rasterSource />),
-    [cities],
+    () => paintCities.map((city) => <Tile key={city.tile.index} {...city} rasterSource />),
+    [paintCities],
   );
 
   useLayoutEffect(() => {
@@ -122,7 +147,7 @@ export function CanvasBoard({
         cache.current = prepared;
       }
       const art = artRef.current!;
-      const images = cities.map((city, index) => {
+      const images = paintCities.map((city, index) => {
         const previous = prepared.sprites.get(city.tile.index);
         if (previous && sameArt(previous.city, city)) return previous.bitmap;
         const source = art.children[index] as SVGGElement;
@@ -147,9 +172,9 @@ export function CanvasBoard({
       const [terrain, sprites] = await Promise.all([prepared.terrain, Promise.all(images)]);
       // 仅把最新一批完整画面提交到屏幕。
       if (disposed || ticket !== revision || canvasContext(canvas).isContextLost?.()) return;
-      paintBoard(canvas, viewport, terrain, width, height, cities, sprites);
+      paintBoard(canvas, viewport, terrain, width, height, paintCities, sprites);
       last = { width: cssWidth, height: cssHeight, dpr };
-      setPainted({ board, cities });
+      setPainted({ board, cities: paintCities });
       setFailure(undefined);
     }
 
@@ -192,7 +217,7 @@ export function CanvasBoard({
       canvas.removeEventListener("contextlost", loseContext);
       canvas.removeEventListener("contextrestored", restore);
     };
-  }, [board, cities, fit]);
+  }, [board, paintCities, fit]);
 
   const ready = failure === undefined && painted?.board === board;
   const reportedFirstPaint = useRef(false);

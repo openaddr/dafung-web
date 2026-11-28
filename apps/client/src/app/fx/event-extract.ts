@@ -926,9 +926,19 @@ export function extractBatchEvents(
         events_.push(textFloaterAtTile(state, seat, text, tokens[seat].position));
         break;
       }
-      case "jinnangRestored":
-        events_.push({ kind: "sound", event: "jinnangRestored" });
+      case "jinnangRestored": {
+        const seat = eventSeat(state.players, ev);
+        events_.push(
+          { kind: "sound", event: "jinnangRestored" },
+          textFloaterAtTile(
+            state,
+            seat,
+            `${guohaoOf(state, seat)} 的【${ev.cardId}】恢复生效`,
+            tokens[seat].position,
+          ),
+        );
         break;
+      }
       case "jinnangInflicted": {
         // 中招宣告(#385,缓兵之计):文案浮字锚中招者位置;实际跳过另有 turnSkipped
         eventSeat(state.players, ev);

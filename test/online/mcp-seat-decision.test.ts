@@ -104,6 +104,61 @@ it("只向有权选都的座位交付候选、草选和确认步骤", async () =
   }
 });
 
+it("继续等待同次招募时交付候选的选中与取消", async () => {
+  const rooms = new McpTestRooms();
+  try {
+    const { credentials: host, clockToken } = rooms.create({
+      seatCount: 2,
+      botIdx: new Set(),
+      hostConfig: { seed: 5 },
+    });
+    const room = rooms.get(host.roomId);
+    const guest = room.join();
+    rooms.pickMap(host, "guanzhong");
+    await rooms.start(host);
+    await pickCapitals(room, [host, guest]);
+    await room.advance(clockToken, AUTO_ROLL_DELAY_MS + 1);
+
+    const { decision, decisionPoint } = decisionFor(room, guest);
+    assert.equal(decision.kind, "recruitment");
+    const option = decision.options.find(
+      (candidate) => "index" in candidate && candidate.available,
+    );
+    assert.ok(option);
+    const signal = new AbortController().signal;
+    const waiter = room.seatWait(guest);
+    const wait = () =>
+      waiter.next(
+        (cursor) => {
+          const observation = room.observe(guest, cursor);
+          return { ...observation, decision: projectMcpSeatDecision(observation) };
+        },
+        { timeoutMs: 0, signal },
+      );
+    expect(await wait()).toMatchObject({ status: "decision", decision: { decisionPoint } });
+    expect(await wait()).toEqual({ status: "waiting" });
+    await act(room, guest, { type: "selectRecruitment", optionId: option.id }, "draft");
+    expect(await wait()).toMatchObject({
+      status: "decision",
+      decision: {
+        decisionPoint,
+        decision: { kind: "recruitment", selectedOptionId: option.id, canConfirm: true },
+      },
+    });
+    expect(await wait()).toEqual({ status: "waiting" });
+    await act(room, guest, { type: "cancel" }, "draft");
+    expect(await wait()).toMatchObject({
+      status: "decision",
+      decision: {
+        decisionPoint,
+        decision: { kind: "recruitment", selectedOptionId: null, canConfirm: false },
+      },
+    });
+  } finally {
+    await rooms.close();
+  }
+});
+
 it("按城格和座位查询，只交付命中的城况和可见诸侯资料", async () => {
   const rooms = new McpTestRooms();
   try {

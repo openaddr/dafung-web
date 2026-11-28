@@ -97,12 +97,20 @@ function WarlordsTable({
   );
 }
 
-function SeatSummary({ player, seatBoard }: { player: WarlordDetails; seatBoard: SeatBoard }) {
+function SeatSummary({
+  player,
+  seatBoard,
+  seat,
+}: {
+  player: WarlordDetails;
+  seatBoard: SeatBoard;
+  seat: number;
+}) {
   return (
     <dl className="zl-summary">
       <div>
         <dt>当前位于</dt>
-        <dd>【{seatBoard.cities[player.position].tile.name}】</dd>
+        <dd>【{seatBoard.cities[seatBoard.seats[seat].position].tile.name}】</dd>
       </div>
       <div>
         <dt>都城</dt>
@@ -205,7 +213,9 @@ export const WarlordsOverview = memo(function WarlordsOverview({
               treasurePrice(treasure)}
           </header>
           <RoundClose testid={TESTIDS.modalClose} />
-          {player !== null && <SeatSummary player={player} seatBoard={seatBoard} />}
+          {seat !== null && player !== null && (
+            <SeatSummary player={player} seatBoard={seatBoard} seat={seat} />
+          )}
           <ScrollArea className="zl-scroll" ref={scrollRoot}>
             {seat === null || player === null ? (
               <WarlordsTable

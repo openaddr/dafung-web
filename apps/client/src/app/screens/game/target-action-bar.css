@@ -151,7 +151,7 @@
   border: 1px solid var(--color-gold-wash);
   background: linear-gradient(var(--color-panel-hi), var(--color-lacquer));
   color: var(--color-paper);
-  font: 700 13px / 1.2 var(--font-wenkai);
+  font: 13px / 1.2 var(--font-wenkai);
   touch-action: manipulation;
 }
 

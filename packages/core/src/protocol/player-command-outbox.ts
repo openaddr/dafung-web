@@ -23,6 +23,12 @@ export class PlayerCommandOutbox {
     return this.pending.has(scope) || this.settlingPoints.get(scope) === point;
   }
 
+  /** 只查询这一步的提交和受理回执，局面可以已经推进到下一步。 */
+  decisionReceiptAt(point: string): "pending" | "accepted" | null {
+    if (this.pending.get("decision")?.point === point) return "pending";
+    return this.settlingPoints.get("decision") === point ? "accepted" : null;
+  }
+
   encode(
     cmd: PlayerCommand,
     roomId: string,

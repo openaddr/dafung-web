@@ -53,11 +53,11 @@ import { LandDecisionPanel } from "./LandDecisionPanel";
 import { TreasureExploration } from "./TreasureExploration";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
-import { reactionDiagnostics, reactionPlay } from "./reaction-play";
+import { reactionDiagnostics, useReactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
 import { WarReportDrawer } from "./WarReportDrawer";
 import { PeekModal } from "./PeekModal";
-import { DecisionScrollLayer, decisionScrollIdentity } from "./scroll/DecisionScrollLayer";
+import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
 import {
   DialogPeekContext,
   DialogPeekInspection,
@@ -232,12 +232,9 @@ function GameScreenLive({
     treasure !== null ||
     skillChoice !== null ||
     landOptions !== null ||
-    seatView.decisionOptions?.kind === "recruitment"
+    seatView.bankruptcy !== null ||
+    seatView.recruitment !== null
       ? decisionPoint
-      : decisionScrollIdentity(snapshot, viewSeat);
-  const priority =
-    !autopilotOn && (seatView.capital !== null || snapshot.decisionOwner === viewSeat)
-      ? decisionKey
       : null;
   const act = useCallback(
     (intent: SeatIntent) => controller.dispatchIntent(intent, seatView.decisionPoint),
@@ -248,10 +245,13 @@ function GameScreenLive({
     identity: reactionIdentity,
     scope: reactionScope,
     window: reaction,
-  } = reactionPlay(seatView, board, act, pending);
+    cards: reactionCards,
+    awaitingReceipt: awaitingReactionReceipt,
+  } = useReactionPlay(seatView, board, hand, act, controller, pending);
   const [responseScope, setResponseScope] = useState<string | null>(null);
   const [responseInspection, setResponseInspection] = useState<RackInspection | null>(null);
   const responding = reaction !== null && responseScope === reactionScope;
+  const waitForReaction = responding || awaitingReactionReceipt;
   const closeReaction = useCallback(() => {
     setResponseScope(null);
     setResponseInspection(null);
@@ -262,8 +262,14 @@ function GameScreenLive({
   useDialogStackSlot(responding && !connDown, false, closeReaction);
   const hasReactionEntry = reaction !== null && !connDown && !preparing;
   const panelContent = useRef<HTMLDivElement>(null);
+  const priority =
+    !waitForReaction &&
+    !autopilotOn &&
+    (seatView.capital !== null || snapshot.decisionOwner === viewSeat)
+      ? decisionKey
+      : null;
   const dialogPeek = useGameDialogPeek({
-    enabled: !gameOver,
+    enabled: !gameOver || responding,
     priority,
     responding,
     accessory: hasReactionEntry,
@@ -319,7 +325,7 @@ function GameScreenLive({
   const tradeReady =
     !preparing && !peeking && !exploringLanding && visitor !== null && !marching.has(visitor.id);
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
-  const showOwnerTrade = tradeReady && ownerTrade && dialogPeek.priorityReady;
+  const showOwnerTrade = !waitForReaction && tradeReady && ownerTrade && dialogPeek.priorityReady;
   const waitingCity =
     tradeReady && !ownerTrade && visitTileIndex !== null && viewSeat === snapshot.activeIndex
       ? seatBoard.cities[visitTileIndex]
@@ -327,7 +333,7 @@ function GameScreenLive({
   const landDecision =
     !preparing &&
     !autopilotOn &&
-    !responding &&
+    !waitForReaction &&
     !exploringLanding &&
     !marching.has(selfPlayer.id) &&
     dialogPeek.priorityReady &&
@@ -346,6 +352,7 @@ function GameScreenLive({
       ? exploration
       : null;
   const showTreasurePane = shownExploration !== null || showOwnerTrade || waitingCity !== null;
+  const quickLookAvailable = !responding && !showTreasurePane && !showLand;
   // 设置弹层与战报抽屉开合态;战报从设置内打开
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [warReportOpen, setWarReportOpen] = useState(false);
@@ -391,11 +398,7 @@ function GameScreenLive({
     quickLook.onClose();
     if (peeking) dialogPeek.restore();
   };
-  useDialogStackSlot(
-    quickLook !== null && !showTreasurePane && !showLand && !responding,
-    false,
-    closeQuickLook,
-  );
+  useDialogStackSlot(quickLook !== null && quickLookAvailable, false, closeQuickLook);
   useLayoutEffect(() => {
     if (!minimized) {
       closeInspection();
@@ -547,8 +550,9 @@ function GameScreenLive({
     return () => useFxStore.getState().setSpotlight(false);
   }, [spotlightOn]);
   const reactionAction = responding ? reaction.action : null;
+  const bankruptcyReady = shownExploration === null && !marching.has(selfPlayer.id);
   const decisionScrollInteractive =
-    interactive && !peeking && !responding && shownExploration === null;
+    interactive && !connDown && !peeking && !responding && shownExploration === null;
   const diagnosticCapital = diagnosticControl(
     !preparing && !peeking && selectableTiles !== undefined,
     !connDown && !autopilotOn && !pending,
@@ -567,7 +571,7 @@ function GameScreenLive({
     [controller, snapshot.gameId],
   );
   const diagnosticSkillChoice = diagnosticControl(
-    !preparing && !peeking && dialogPeek.priorityReady && skillChoice !== null,
+    !preparing && !peeking && !waitForReaction && dialogPeek.priorityReady && skillChoice !== null,
     decisionScrollInteractive,
   );
   const decisionScrollControl = useRef<GameDiagnosticControl>("hidden");
@@ -728,7 +732,9 @@ function GameScreenLive({
             seatBoard={tokenBoard}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
-            onTileClick={handleTileClick}
+            onTileClick={
+              quickLookAvailable || (cityTargeting && !peeking) ? handleTileClick : undefined
+            }
             cityTargetTiles={
               cityTargeting && !peeking
                 ? new Set(targets.available.map((option) => option.id))
@@ -849,13 +855,13 @@ function GameScreenLive({
               {...landDecision}
               seatBoard={seatBoard}
               actor={viewSeat}
-              interactive={decisionScrollInteractive && !connDown}
+              interactive={decisionScrollInteractive}
               onChoose={(command) => act({ type: "chooseLand", command })}
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
           {quickLook !== null && (
-            <div hidden={responding || showTreasurePane || showLand}>
+            <div hidden={!quickLookAvailable}>
               <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
             </div>
           )}
@@ -923,7 +929,7 @@ function GameScreenLive({
             >
               <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reaction.action.locked}>
                 <HandRack
-                  hand={hand}
+                  hand={reactionCards}
                   detailKey={responseInspection?.key ?? null}
                   onInspect={setResponseInspection}
                   reaction={reaction.hand}
@@ -933,13 +939,13 @@ function GameScreenLive({
           )}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
-          {!preparing && dialogPeek.priorityReady && (
+          {!preparing && !waitForReaction && dialogPeek.priorityReady && (
             <DecisionScrollLayer
               snapshot={snapshot}
               seatBoard={seatBoard}
               viewSeat={viewSeat}
               interactive={decisionScrollInteractive}
-              connectionDown={connDown}
+              bankruptcyReady={bankruptcyReady}
               decisionKey={decisionKey}
               parked={parkedDecision}
               onDecisionVisibilityChange={
@@ -953,7 +959,7 @@ function GameScreenLive({
         {!gameOver && warlordsOpen && (
           <WarlordsOverview
             warlords={warlords}
-            seatBoard={seatBoard}
+            seatBoard={tokenBoard}
             selfSeat={selfSeat}
             activeSeat={activeSeat}
             round={snapshot.round}
@@ -964,7 +970,7 @@ function GameScreenLive({
           <DialogPeekInspection.Provider value={closeWarlordsInspection}>
             <WarlordsOverview
               warlords={warlords}
-              seatBoard={seatBoard}
+              seatBoard={tokenBoard}
               selfSeat={selfSeat}
               activeSeat={activeSeat}
               round={snapshot.round}

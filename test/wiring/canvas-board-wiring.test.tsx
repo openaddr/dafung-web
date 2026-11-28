@@ -218,6 +218,39 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(1);
     expect(firstPaintReports).toStrictEqual([undefined]);
+    const highlighted = {
+      ...active,
+      state: { ...active.state, isSeatLocation: true, isSeatHolding: true },
+    };
+    const renderBoard = (scene: typeof initial) =>
+      root.render(
+        <>
+          <TileThumb city={city} />
+          <CanvasBoard
+            svgRef={svgRef}
+            board={board}
+            fit={fit}
+            cities={[scene]}
+            onFirstPaint={reportFirstPaint}
+          />
+        </>,
+      );
+    act(() => renderBoard(highlighted));
+    await act(async () => {
+      runFrames();
+      await Bun.sleep(0);
+    });
+    expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);
+    expect(cityTarget.hasAttribute("data-city-seat-holding")).toBe(true);
+    expect(visiblePaints).toBe(1);
+
+    act(() => renderBoard({ ...highlighted, state: { ...highlighted.state, isTaken: true } }));
+    await act(async () => {
+      runFrames();
+      await Bun.sleep(0);
+    });
+    expect(visiblePaints).toBe(2);
+    expect(cityDecodes).toHaveLength(2);
   } finally {
     act(() => root.unmount());
     window.requestAnimationFrame = oldRequestFrame;

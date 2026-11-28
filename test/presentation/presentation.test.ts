@@ -1221,6 +1221,10 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
       if (link < links) expect(heard()).toEqual([]);
     }
     expect(heard()).toEqual(links === 2 ? ["jinnangRestored", "中计"] : ["jinnangCountered"]);
+    const restored = sink.calls.flatMap((call) =>
+      call.op === "textFloater" && call.text.includes("恢复生效") ? [call.text] : [],
+    );
+    expect(restored).toEqual(links === 2 ? [`${e.players[0].guohao} 的【缓兵之计】恢复生效`] : []);
     expect(e.players[1].skipTurns).toBe(links === 2 ? 1 : 0);
   });
 

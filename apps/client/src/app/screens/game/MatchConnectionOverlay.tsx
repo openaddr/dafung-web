@@ -30,6 +30,7 @@ export function MatchConnectionOverlay({
           className="match-connection-overlay fixed inset-0 z-60"
           data-testid={TESTIDS.connectionBanner}
           aria-modal="true"
+          initialFocus={false}
         >
           <div className="match-connection-status">
             {!retryable && <span className="match-connection-spinner" aria-hidden="true" />}

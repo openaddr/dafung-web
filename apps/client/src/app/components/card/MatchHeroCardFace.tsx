@@ -1,4 +1,4 @@
-import { heroById } from "@dafung/core/engine/heroes";
+import { heroById, type HeroDef } from "@dafung/core/engine/heroes";
 import { Lihui } from "./HeroCardFace";
 import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
 import { MATCH_CARD_ART_ATLAS } from "./jinnang-art";
@@ -16,6 +16,16 @@ const HERO_PORTRAITS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** 对局名将沿用 V27 画稿。原型未画到的名将继续使用目录立绘。 */
+export function MatchHeroPortrait({ hero: { id, name, image } }: { hero: HeroDef }) {
+  const column = HERO_ATLAS_COLUMNS.get(id);
+  if (column === undefined) return <Lihui src={HERO_PORTRAITS.get(id) ?? image} name={name} />;
+  return (
+    <div className="match-hero-atlas">
+      <MatchCardAtlasArt src={MATCH_CARD_ART_ATLAS} alt={`${name}画像`} column={column} row={1} />
+    </div>
+  );
+}
+
 export function MatchHeroCardFace({
   heroId,
   size,
@@ -24,24 +34,12 @@ export function MatchHeroCardFace({
   size?: "standard" | "detail";
 }) {
   const hero = heroById(heroId);
-  const column = HERO_ATLAS_COLUMNS.get(heroId);
   return (
     <MatchCardFrame
       name={hero.name}
       size={size}
       className="match-card-hero"
-      art={
-        column === undefined ? (
-          <Lihui src={HERO_PORTRAITS.get(heroId) ?? hero.image} name={hero.name} />
-        ) : (
-          <MatchCardAtlasArt
-            src={MATCH_CARD_ART_ATLAS}
-            alt={`${hero.name}画像`}
-            column={column}
-            row={1}
-          />
-        )
-      }
+      art={<MatchHeroPortrait hero={hero} />}
     />
   );
 }

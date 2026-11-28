@@ -94,11 +94,15 @@ it("招将候选按席交付，断线后可确认原候选，拒绝越席和迟�
       reasonCode: "wrongSeat",
     });
 
+    expect(mover.act({ type: "selectRecruitment", optionId: picked.id })).toEqual({
+      status: "draft",
+    });
     mover.close();
     await oldSocket.waitClosed(1000);
     const socket = await connect(room, mover);
     expect(mover.view.decisionPoint).toBe(decisionPoint);
     expect(mover.view.decisionOptions).toEqual({ kind: "recruitment", options });
+    expect(mover.view.recruitment?.selectedCandidate).toEqual(picked);
     socket.sendRaw('{"type":"cmd","cmd":{"type":"resolveHeroPick","index":1},"requestId":18}');
     expect(await mover.readUntil((message) => message.type === "error", "旧招贤入口拒绝")).toEqual({
       type: "error",
@@ -113,7 +117,7 @@ it("招将候选按席交付，断线后可确认原候选，拒绝越席和迟�
     });
     expect(mover.view.decisionPoint).toBe(decisionPoint);
 
-    expect(mover.act({ type: "chooseRecruitment", optionId: picked.id })).toEqual({
+    expect(mover.act({ type: "confirm" })).toEqual({
       status: "submitted",
     });
     expect(await mover.readUntil(isReceipt, "招将回执")).toMatchObject({ outcome: "accepted" });

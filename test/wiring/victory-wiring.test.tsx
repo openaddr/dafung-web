@@ -308,9 +308,11 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   const victory = find(T.victoryScreen)!;
   expect(victory.textContent).toContain(`都城 ${capital.name}`);
   expect(find(TESTIDS.cityLedgerThumb(capital.propertyId!), victory) !== null).toBe(true);
-  expect(Array.from(victory.querySelectorAll("img"), (img) => img.getAttribute("src"))).toEqual(
-    ["simayi", "caoren", "dengai"].map((id) => heroById(id).image),
-  );
+  expect(Array.from(victory.querySelectorAll("img"), (img) => img.getAttribute("src"))).toEqual([
+    heroById("simayi").image,
+    "/assets/heroes/v27-caoren.webp",
+    "/assets/heroes/v27-dengai.webp",
+  ]);
   const restart = find<HTMLButtonElement>(T.victoryRestart)!;
   expect(restart.disabled).toBe(false);
   restart.focus();

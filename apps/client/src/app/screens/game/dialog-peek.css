@@ -73,7 +73,7 @@
   isolation: isolate;
   padding-inline: 10px;
   color: var(--color-gold-bright);
-  font: 600 15px/1.2 var(--font-wenkai);
+  font: 15px/1.2 var(--font-wenkai);
 }
 
 .game-dialog-restore::before {
