@@ -691,5 +691,53 @@
     "author": "对局 UI V27 原型（屋顶 PNG 蒙版的 Alpha 无损合图）",
     "fetched_at": "2026-11-29",
     "review_required": false
+  },
+  "jinnang:v27-card-art-atlas": {
+    "path": "assets/jinnang/v27-card-art-atlas.webp",
+    "source": "match-ui-review-v27.html :: line 343",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "jinnang:v27-ambush": {
+    "path": "assets/jinnang/v27-ambush.webp",
+    "source": "match-ui-review-v27.html :: line 1171",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "jinnang:v27-duel": {
+    "path": "assets/jinnang/v27-duel.webp",
+    "source": "match-ui-review-v27.html :: line 1172",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "jinnang:v27-delay": {
+    "path": "assets/jinnang/v27-delay.webp",
+    "source": "match-ui-review-v27.html :: line 1173",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "jinnang:v27-steal": {
+    "path": "assets/jinnang/v27-steal.webp",
+    "source": "match-ui-review-v27.html :: line 1174",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "jinnang:v27-imperial": {
+    "path": "assets/jinnang/v27-imperial.webp",
+    "source": "match-ui-review-v27.html :: line 1175",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
   }
 }

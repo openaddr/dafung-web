@@ -112,3 +112,10 @@
 - **texture:match-table-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的案几木纹 — 12572B (530×707，WebP 原字节) — 2026-11-29 · [入库图](textures/match-table-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **texture:match-cities-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四档城楼 — 139280B (480×352，WebP 原字节) — 2026-11-29 · [入库图](textures/match-cities-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **texture:match-cities-roof-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四张屋顶蒙版，Alpha 原像素无损拼合 — 2140B (480×352，WebP) — 2026-11-29 · [入库图](textures/match-cities-roof-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
+
+- **jinnang:v27-card-art-atlas** — 项目原型素材，随本项目使用 / V27 卡牌画心图集 — 102606B（WebP 原字节，原型第 343 行） — [入库图](jinnang/v27-card-art-atlas.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **jinnang:v27-ambush** — 项目原型素材，随本项目使用 / V27 半路杀出 — 5052B（WebP 原字节，原型第 1171 行） — [入库图](jinnang/v27-ambush.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **jinnang:v27-duel** — 项目原型素材，随本项目使用 / V27 连环计 — 4858B（WebP 原字节，原型第 1172 行） — [入库图](jinnang/v27-duel.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **jinnang:v27-delay** — 项目原型素材，随本项目使用 / V27 缓兵之计 — 6192B（WebP 原字节，原型第 1173 行） — [入库图](jinnang/v27-delay.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **jinnang:v27-steal** — 项目原型素材，随本项目使用 / V27 窃玉偷香 — 2910B（WebP 原字节，原型第 1174 行） — [入库图](jinnang/v27-steal.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **jinnang:v27-imperial** — 项目原型素材，随本项目使用 / V27 挟天子以令诸侯 — 5002B（WebP 原字节，原型第 1175 行） — [入库图](jinnang/v27-imperial.webp) · [原型定位](textures/README.md#v27-对局素材)
