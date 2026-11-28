@@ -1,12 +1,11 @@
 // 每个子进程只装配一个完整生产客户端;模块缓存、store、控制器、WS 与父端/另一端隔离。
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { OnlineController, type RoomJoinReply } from "@app/controllers/online";
+import { OnlineController } from "@app/controllers/online";
 import { setController } from "@app/controllers/registry";
-import { setEngine, useGameStore } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
-import { readSeatReplica } from "@dafung/core/protocol/seat-replica";
-import { cmdMsg, submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
+import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import type {
   DualClientObservation,
@@ -39,7 +38,6 @@ const urls: string[] = [];
 const receivedTypes: string[] = [];
 const events: DualClientObservation["wire"]["events"] = [];
 const errors: string[] = [];
-let decisionPoint: string | null = null;
 let lastReactionPoint: string | null = null;
 const retryDelays: number[] = [];
 const retries = new Map<number, () => void>();
@@ -56,7 +54,6 @@ let controller: OnlineController | null = new OnlineController(
         const data = JSON.parse(String(message.data)) as ServerMsg;
         receivedTypes.push(data.type);
         if (data.type === "events") events.push(...data.events);
-        if (data.type === "snapshot" || data.type === "events") decisionPoint = data.decisionPoint;
         if (data.type === "error") errors.push(data.error);
         if (data.type === "submissionResult" && data.outcome === "rejected")
           errors.push(data.reason);
@@ -89,13 +86,12 @@ let credentials: DualClientObservation["credentials"] = null;
 function observe(): DualClientObservation {
   const game = useGameStore.getState();
   const net = useNetStore.getState();
-  // 同一 JS 拍读取本端引擎与真实 store,不拿 controller.seat 冒充 net.mySeat。
+  const snapshot = controller?.seatSnapshot ?? null;
   return {
     seat: controller === null ? -1 : controller.seat,
-    hydrated:
-      controller !== null && (controller as unknown as { enteredGame: boolean }).enteredGame,
+    hydrated: snapshot !== null,
     sessionReady: controller !== null && controller.sessionReady,
-    engine: controller === null ? null : readSeatReplica(controller.engine, controller.seat),
+    snapshot,
     game: {
       snapshot: game.snapshot,
       viewSeat: game.viewSeat,
@@ -134,7 +130,6 @@ function reset(): void {
   controller?.destroy();
   controller = null;
   setController(null);
-  setEngine(null);
   useNetStore.getState().reset();
   useGameStore.getState().reset();
   credentials = null;
@@ -149,24 +144,9 @@ async function execute(operation: DualClientOperation): Promise<void> {
   if (controller === null) throw new Error(`已重置的客户端不能执行 ${operation.kind}`);
   switch (operation.kind) {
     case "createRoom": {
-      // LobbyApi 无 seed 形参,沿用本族既有最小测试缝:同一 REST 请求补 seed,
-      // 回包仍经生产 adoptRoom 灌凭证/双 store/真 WS,不扩张产品接口。
-      const seeded = controller as unknown as {
-        api: {
-          createRoom(opts: {
-            seats: number;
-            seed: number;
-            guohao?: string;
-          }): Promise<RoomJoinReply>;
-        };
-        adoptRoom(reply: RoomJoinReply): void;
-      };
-      const reply = await seeded.api.createRoom({
-        seats: operation.seats,
-        seed: operation.seed,
-        ...(operation.guohao === undefined ? {} : { guohao: operation.guohao }),
-      });
-      seeded.adoptRoom(reply);
+      const { seats, seed, guohao } = operation;
+      const opening = { seats, seed, guohao };
+      const reply = await controller.createRoom(opening);
       credentials = { roomId: reply.roomId, seatToken: reply.seatToken };
       return;
     }
@@ -181,21 +161,22 @@ async function execute(operation: DualClientOperation): Promise<void> {
     case "startGame":
       await controller.startGame();
       return;
-    case "pickCapital":
-      controller.setupPickCapital(operation.tileIndex);
-      return;
-    case "declineJinnang": {
-      const engine = controller.engine;
+    case "pickCapital": {
       if (
-        engine.phase === "Playing" &&
-        engine.turnPhase === "AwaitingJinnang" &&
-        engine.decisionOwner === controller.seat &&
-        controller.interactive
-      ) {
-        controller.dispatchCommand({ type: "useJinnang", cardId: null });
-      }
+        controller.dispatchIntent({ type: "selectCapital", tileIndex: operation.tileIndex })
+          .status !== "draft"
+      )
+        throw new Error("候选城草选失败");
+      const confirmed = controller.dispatchIntent({ type: "confirm" });
+      if (confirmed.status !== "submitted") throw new Error("都城确认失败");
       return;
     }
+    case "declineJinnang":
+      if (controller.seatSnapshot !== null && controller.seatView.jinnang?.canPass) {
+        const result = controller.dispatchIntent({ type: "pass" });
+        if (result.status !== "submitted") throw new Error("结束出牌未提交");
+      }
+      return;
     case "setAutoPilot":
       controller.setAutoPilot(operation.on);
       return;
@@ -216,29 +197,34 @@ async function execute(operation: DualClientOperation): Promise<void> {
       callback();
       return;
     }
-    case "sendCommand": {
+    case "chooseLand": {
+      const result = controller.dispatchIntent({ type: "chooseLand", command: operation.command });
+      if (result.status !== "submitted") throw new Error("城池抉择未提交");
+      return;
+    }
+    case "passReaction": {
+      const { decisionPoint, reaction } = controller.seatView;
+      if (decisionPoint === null || !reaction?.canRespond) throw new Error("本席没有反应授权");
+      lastReactionPoint = decisionPoint;
+      const result = controller.dispatchIntent({ type: "pass" }, decisionPoint);
+      if (result.status !== "submitted") throw new Error("反应应答未提交");
+      return;
+    }
+    case "repeatReaction": {
+      // 用旧窗曾下发的权限和新提交编号验证房间的迟到拒绝。
       const socket = sockets.at(-1);
-      if (!controller.sessionReady || socket === undefined || socket.readyState !== WebSocket.OPEN)
-        throw new Error("当前会话未校准,不能发送公共命令");
-      // headless 决策/反应应答沿既有传输缝,生产编码与服务器座位鉴权均保留。
-      const cmd = operation.command;
-      if (cmd.type === "respondReaction") {
-        // 用原窗已交付的标识复验同窗重复与窗后迟到的权威拒绝。
-        if (controller.seatView.reaction !== null && decisionPoint !== null) {
-          lastReactionPoint = decisionPoint;
-        }
-        const point = lastReactionPoint;
-        if (point === null) throw new Error("应答操作没有收到过决策点");
-        socket.send(
-          submissionMsg({
-            roomId: useNetStore.getState().roomId,
-            seat: controller.seat,
-            decisionPoint: point,
-            submissionId: crypto.randomUUID(),
-            cmd,
-          }),
-        );
-      } else socket.send(cmdMsg(cmd));
+      if (!controller.sessionReady || socket?.readyState !== WebSocket.OPEN)
+        throw new Error("当前会话未校准");
+      if (credentials === null || lastReactionPoint === null) throw new Error("本席未见过反应授权");
+      socket.send(
+        submissionMsg({
+          roomId: credentials.roomId,
+          seat: controller.seat,
+          decisionPoint: lastReactionPoint,
+          submissionId: crypto.randomUUID(),
+          cmd: { type: "respondReaction", seat: controller.seat, use: false },
+        }),
+      );
       return;
     }
   }

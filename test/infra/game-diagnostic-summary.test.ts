@@ -166,7 +166,7 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
         },
       };
     }),
-    { kind: "command", stage: "sent", id: 78, command: "rollAndMove", at: latestAt + 200 },
+    { kind: "command", stage: "sent", id: 78, command: "endDecision", at: latestAt + 200 },
   ];
   const game = archivedGame(
     captureOf({

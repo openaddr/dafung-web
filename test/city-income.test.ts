@@ -1,5 +1,4 @@
 import { afterEach, expect, it } from "bun:test";
-import { foldEventBatch } from "@app/net/event-fold";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -18,6 +17,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import guanzhong from "../packages/core/maps/guanzhong.json";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const { board, catalog } = loadMap(guanzhong);
 const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 90 两
@@ -96,14 +96,13 @@ it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败�
   setCash(e, 3, 29886);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
-  const replica = makeEngine();
-  replica.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+  const replica = seatReplicaForTest(e, 2);
   submit(e, { type: "endDecision" });
-  foldEventBatch(replica, JSON.parse(JSON.stringify(e.gameEvents)));
+  applySeatEventsForTest(replica, e, 2);
 
-  for (const engine of [e, replica]) {
-    expect(engine.players.map(({ cash }) => cash)).toEqual([30000, 10000, 30030, 30030]);
-    expect(engine.winner).toBe(engine.players[3]);
+  for (const state of [e.snapshot(), replica.snapshot]) {
+    expect(state.players.map(({ cash }) => cash)).toEqual([30000, 10000, 30030, 30030]);
+    expect(state.winner).toBe(state.players[3].id);
   }
   expect(
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),

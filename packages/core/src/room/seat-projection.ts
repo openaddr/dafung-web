@@ -9,7 +9,7 @@
 // 与 lobby 消息的房间字段对齐——客户端从任一消息都能直接得到完整房间态,无需手抄推断。
 // (个人项目,不考虑旧协议兼容;客户端 network-client.ts 同步改。)
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
-import type { GameSnapshot } from "../engine/snapshot";
+import { capitalChoiceOf } from "../engine/setup-flow";
 import {
   COMMAND_WARNING_REASONS,
   isLogWarning,
@@ -20,14 +20,36 @@ import type { PendingReaction, ReactionView } from "../engine/reaction-window";
 import type { GameEvent } from "../engine/game-events";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { HEROES } from "../engine/heroes";
+import { netWorth } from "../engine/networth";
 import { SKILLS } from "../engine/skills";
 import { createTreasureDeck, SKILL_BOOK_ID_PREFIX } from "../engine/treasures";
+import { bankruptcyDecisionOf } from "./bankruptcy-decisions";
+import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";
 import { reactionTimingOf } from "./reaction-deadline";
+import { recruitmentDecisionOf } from "./recruitment-decisions";
+import { heroDismissalOptionsOf, skillBookOptionsOf } from "./roster-decisions";
+import { skillChoiceDecisionOf } from "./skill-choice-decisions";
+import { treasureDecisionOf } from "./treasure-decisions";
 import type { RoomSession } from "./room";
+import { reactionChoicesForSeat } from "./reaction-decisions";
+import {
+  seatHoldingOf,
+  seatTreasureOf,
+  type SeatDecisionDetails,
+  type SeatProgress,
+  type SeatReaction,
+  type SeatSummary,
+} from "../protocol/seat-record";
 // 下行封装构造收口 wire.ts(#429):装配口只管形状与裁剪,序列化不另起炉灶。
 // (wire 对本模块/room 的引用全是 type 导入,构建期擦除,无运行时环。)
-import { encodeDownlink, eventsMsg, type GameLogMsg } from "../protocol/wire";
+import {
+  encodeDownlink,
+  eventsMsg,
+  type AutopilotDecision,
+  type DecisionOptions,
+  type GameLogMsg,
+} from "../protocol/wire";
 
 // ──────────────────────────── 纯视图(传输层与持久化都不参与)────────────────────────────
 /** 座位元数据:lobbyView/clientView 都从这里取(字段与原 server.ts 一致,客户端依赖)。
@@ -85,25 +107,19 @@ function redactReactionView(v: ReactionView, seat: number): ReactionView {
   return { ...v, queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)) };
 }
 
-/** 座位摘要保留反应窗公告与应答进度，骰流和闭窗续结算只存于权威快照。 */
-export type SeatSnapshot = Omit<GameSnapshot, "rngState" | "pendingReaction"> & {
-  pendingReaction: Omit<PendingReaction, "payload"> | null;
-};
-
-/** 应答者可回读自己的选份，其他座位只见公告与应答进度。 */
-export function projectSeatReaction(
-  pending: SeatSnapshot["pendingReaction"],
-  seat: number,
-): SeatSnapshot["pendingReaction"] {
+/** 应答者可回读自己的用牌位置与选份，其他座位只见公告与应答进度。 */
+function projectSeatReaction(pending: PendingReaction | null, seat: number): SeatReaction | null {
   if (pending === null) return null;
   return {
     seq: pending.seq,
     view: redactReactionView(pending.view, seat),
-    answers: pending.answers.map((answer) => {
-      if (answer.seat === seat) return answer;
-      const { target: _target, ...announced } = answer;
-      return announced;
-    }),
+    answers: pending.answers.map(({ seat: responder, use, cardId, target, handIndex }) => ({
+      seat: responder,
+      use,
+      ...(cardId === undefined ? {} : { cardId }),
+      ...(responder === seat && handIndex !== undefined ? { handIndex } : {}),
+      ...(responder === seat && target !== undefined ? { target: { ...target } } : {}),
+    })),
   };
 }
 
@@ -172,11 +188,10 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
               }))
           : undefined,
       };
-    case "useJinnang":
-      // 选牌、选目标与结算走同一命令。公开面只记出牌公告和玩法结果。
-      return null;
     case "useHeroSkill":
-      return { type, cancel: cmd.cancel === true ? true : undefined };
+    case "useJinnang":
+      // 选中、选目标与结算走同一命令。公开战报记录宣布和结算结果。
+      return null;
     case "useBookSkill":
       return {
         type,
@@ -229,10 +244,8 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     return { ...line, detail: line.detail.split(" heroes=")[0] };
   }
   if (line.category !== "system") return line;
-  if (line.detail.startsWith("jinnangCancel ")) return null;
-  if (line.detail.startsWith("heroSkillCancel ")) {
-    return { ...line, brief: `${line.player} 作罢主动技`, detail: line.detail.split(" skill=")[0] };
-  }
+  if (line.detail.startsWith("jinnangCancel ") || line.detail.startsWith("heroSkillCancel "))
+    return null;
   if (line.detail.startsWith("reactionWindow kind=jinnang ")) {
     const [announcement, queried] = line.detail.split(" queried=");
     const count = queried === "" ? 0 : queried.split("+").length;
@@ -284,45 +297,145 @@ export function assembleGameLogDelta(
   };
 }
 
-/** 座位可见性按 ADR-0016、ADR-0076 投影。公开面包括城池、在手珍宝、锦囊弃堆和手牌张数。
- *  决策者可见本步选项、已定目标及招贤候选。窥探牌面仅经当次事件交付。
- *  反应公告隐藏他人的询问身份，已应答座位与出牌公开，已选份供应答者本人回读。
- *  副本再发布时传入已投影的战报，保留原文及游标。 */
-export function redactSnapshotForSeat(
-  s: GameSnapshot | (SeatSnapshot & { rngState?: never }),
-  seat: number,
-  logSource: "authority" | "seat" = "authority",
-): SeatSnapshot {
-  const { rngState: _rngState, ...snapshot } = s;
-  const ownsDecision = s.decisionOwner === seat;
-  const log = logSource === "authority" ? projectGameLog(s.log) : s.log;
-  const players = s.players.map((p, i) => {
-    // 数量走引擎态 jinnangHandCount(公开信息),此处只裁内容
-    if (i === seat) return p;
-    return { ...p, jinnangHand: [] };
-  });
+/** 拍终权威确定谁在何处抉择。合并拍按最终状态发布这些公开字段。 */
+export function seatProgressOf(e: GameEngine): SeatProgress {
+  const { pendingLand, pendingDebt, treasureVisitor, lastLandOutcome } = e;
   return {
-    ...snapshot,
-    players,
-    choices: ownsDecision ? s.choices : [],
-    pendingJinnang: ownsDecision ? s.pendingJinnang : null,
-    pendingSkill: ownsDecision ? s.pendingSkill : null,
-    offeredHeroes: ownsDecision ? s.offeredHeroes : [],
-    treasureDeck: [],
-    jinnangDeck: [], // 牌序只裁不给;剩余数走引擎态 jinnangDeckCount
-    pendingReaction: projectSeatReaction(s.pendingReaction, seat),
-    reaction: s.reaction != null ? redactReactionView(s.reaction, seat) : s.reaction,
-    pendingMoment: undefined, // 续作只由权威驱动，客户端消费公开的技能选择事件。
-    pendingExtraTurn: undefined, // 客户端按回合事件推进。
-    fireWallSeq: undefined, // 分配编号由权威端负责，客户端读城损和归账事件中的编号。
-    events: redactEvents(s.events, seat, "snapshot"),
+    phase: e.phase,
+    setupPhase: e.setupPhase,
+    turnPhase: e.turnPhase,
+    decisionOwner: e.decisionOwner,
+    currentSetupPlayerIndex: e.currentSetupPlayerIndex,
+    currentDraftIndex: e.currentDraftIndex,
+    offeredCapitals: [...e.offeredCapitals],
+    pendingLand:
+      pendingLand === null ? null : { kind: pendingLand.kind, propertyId: pendingLand.propertyId },
+    pendingDebt:
+      pendingDebt === null
+        ? null
+        : { amount: pendingDebt.amount, creditor: pendingDebt.creditor?.id ?? null },
+    treasureVisitor:
+      treasureVisitor === null
+        ? null
+        : { propertyId: treasureVisitor.def.id, ownerIdx: treasureVisitor.ownerIdx },
+    lastLandOutcome:
+      lastLandOutcome === null
+        ? null
+        : {
+            kind: lastLandOutcome.kind,
+            propertyId: lastLandOutcome.property?.id ?? null,
+            amount: lastLandOutcome.amount ?? null,
+            resupply: lastLandOutcome.resupply ?? null,
+            causedBankruptcy: lastLandOutcome.causedBankruptcy ?? null,
+          },
+  };
+}
+
+function seatDecisionDetailsOf(
+  e: GameEngine,
+  seat: number,
+  decision?: DecisionOptions,
+): SeatDecisionDetails {
+  if (seat !== e.decisionOwner) return { choices: [], offeredHeroes: [] };
+  return {
+    choices: decision?.kind === "playJinnang" ? [...decision.choices] : e.choicesFor(),
+    offeredHeroes: e.offeredHeroes.map(({ def, skillIds }) => ({
+      id: def.id,
+      name: def.name,
+      image: def.image,
+      skillIds: [...skillIds],
+    })),
+  };
+}
+
+/** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
+export function projectSeatSummary(
+  e: GameEngine,
+  seat: number,
+  progress = seatProgressOf(e),
+  details = seatDecisionDetailsOf(e, seat),
+): SeatSummary {
+  const pendingReaction = projectSeatReaction(e.pendingReaction, seat);
+  const pendingJinnang = seat === progress.decisionOwner ? e.pendingJinnang : null;
+  const pendingSkill = seat === progress.decisionOwner ? e.pendingSkill : null;
+  const log = projectGameLog(e.log);
+  return {
+    ...progress,
+    ...details,
+    gameId: e.gameId,
+    turnNumber: e.turnNumber,
+    round: e.round,
+    roundAnchor: e.roundAnchor,
+    activeIndex: e.activeIndex,
+    targetNetWorth: e.targetNetWorth,
+    startingCash: e.startingCash,
+    isOver: e.isOver,
+    winner: e.winner === null ? null : e.winner.id,
+    winReason: e.winReason,
+    draftOrder: [...e.draftOrder],
+    takenCapitalIndices: [...e.takenCapitalIndices],
+    players: e.players.map((p, i) => ({
+      id: p.id,
+      name: p.guohao || p.name,
+      guohao: p.guohao,
+      colorIndex: p.colorIndex,
+      isBot: p.isBot,
+      cash: p.cash,
+      netWorth: netWorth(p),
+      isBankrupt: p.isBankrupt,
+      position: p.position,
+      capitalIndex: p.capitalIndex,
+      skipTurns: p.skipTurns,
+      resting: p.resting,
+      properties: p.properties.map(seatHoldingOf),
+      heroes: p.heroes.map(({ heroId, skillIds, lastFired, marks }) => {
+        const nonzero =
+          marks === undefined ? [] : Object.entries(marks).filter(([, value]) => value !== 0);
+        return {
+          heroId,
+          skillIds: [...skillIds],
+          lastFired: { ...lastFired },
+          ...(nonzero.length === 0 ? {} : { marks: Object.fromEntries(nonzero) }),
+        };
+      }),
+      treasures: p.treasures.map(seatTreasureOf),
+      stamina: p.stamina,
+      jinnangHand: i === seat ? [...p.jinnangHand] : [],
+      jinnangHandCount: p.jinnangHandCount,
+    })),
+    lastRoll: e.presentation.lastRoll,
+    lastMove: e.presentation.lastMove,
+    lastLandOutcomeKind: progress.lastLandOutcome?.kind ?? null,
+    lastLandOutcomeProperty: progress.lastLandOutcome?.propertyId ?? null,
+    pendingJinnang:
+      pendingJinnang === null
+        ? null
+        : {
+            cardId: pendingJinnang.cardId,
+            handIndex: pendingJinnang.handIndex,
+            stage: pendingJinnang.stage,
+            picked: [...pendingJinnang.picked],
+          },
+    pendingSkill:
+      pendingSkill === null ? null : { heroId: pendingSkill.heroId, skillId: pendingSkill.skillId },
+    ...(e.pendingSkillChoices.length === 0 ? {} : { pendingSkillChoices: e.pendingSkillChoices }),
+    pendingReaction,
+    reaction: pendingReaction === null ? null : pendingReaction.view,
+    jinnangDeckCount: e.jinnangDeckCount,
+    jinnangDiscard: [...e.jinnangDiscard],
     log,
     logCount: log.length,
   };
 }
 
 /** 大厅返回房间字段，开局后同时附上接收座位可见的局面。 */
-export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: number) {
+export function clientView(
+  r: RoomSession,
+  onlineSeats: Set<number>,
+  seat: number,
+  progress?: SeatProgress,
+  details?: SeatDecisionDetails,
+) {
   if (!r.engine) return lobbyView(r, onlineSeats);
   const base = {
     type: "snapshot" as const,
@@ -333,9 +446,7 @@ export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: numbe
     mapId: r.mapId,
     seats: seatMeta(r, onlineSeats),
   };
-  // 摘要是当前局面的锚点。最新一批事件只经事件通路交付。
-  const snapshot = { ...r.engine.snapshot(), events: [] };
-  return { ...base, ...redactSnapshotForSeat(snapshot, seat) };
+  return { ...base, ...projectSeatSummary(r.engine, seat, progress, details) };
 }
 
 // ──────────────────────────── 事件批逐座位过滤(#381,发送总口单点)────────────────────────────
@@ -370,7 +481,7 @@ export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: numbe
  *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位、张数和来源（含城格）公开。
  *    · jinnangTargetStepChanged 仅交付操作座位。
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
- *    · reactionAnswered 仅给应答者本人回读其按份应答选择的对象。
+ *    · reactionAnswered 只给持牌席回读所选份与实际扣牌位置。
  *    · reactionOpened 的 jinnang 窗——view.queriedBySeat 是 per-seat private 档(god-view
  *      全集 = 谁持识破诡计,#281/ADR-0016 同案)。裁剪口径=**身份匿名、数量保留**:
  *      接收座位在列保留自己座位,其余一律置换 ANON_SEAT。数量必须保留:折叠器
@@ -383,17 +494,23 @@ export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: numbe
  *      (viewerSeat)座位保留(窥探弹层的阅览权随事件走,快照无窥探放行),其余座位
  *      一律裁空。viewerSeat/targetSeat 本身公开(窥探动作公开:浮字/战报照记),裁的
  *      只是牌面内容;目标座位本人信息自己本就持有,零额外泄漏。 */
-export function redactEvents(
-  batch: readonly GameEvent[],
-  seat: number,
-  delivery: "events" | "snapshot" = "events",
-): GameEvent[] {
+export function redactEvents(batch: readonly GameEvent[], seat: number): GameEvent[] {
   return batch.flatMap<GameEvent>((ev) => {
     switch (ev.kind) {
+      case "gameStarted":
+        return {
+          ...ev,
+          openingAssets: ev.openingAssets.map(
+            ({ jinnangHand, jinnangHandCount, treasures }, index) =>
+              index === seat && jinnangHand !== undefined
+                ? { jinnangHandCount, jinnangHand, treasures }
+                : { jinnangHandCount, treasures },
+          ),
+        };
       case "reactionOpened":
         return { ...ev, view: redactReactionView(ev.view, seat) };
       case "peekApplied":
-        return delivery === "events" && ev.viewerSeat === seat ? ev : { ...ev, hand: [] };
+        return ev.viewerSeat === seat ? ev : { ...ev, hand: [] };
       case "jinnangDrawn": {
         if (ev.seat === seat) return ev;
         const { cardIds: _cardIds, ...publicDraw } = ev;
@@ -407,12 +524,23 @@ export function redactEvents(
         return announcement;
       }
       case "reactionAnswered": {
-        if (ev.seat === seat || ev.target === undefined) return ev;
-        const { target: _target, ...answer } = ev;
-        return answer;
+        const { handIndex, target, spentCards, ...answer } = ev;
+        return {
+          ...answer,
+          ...(ev.seat === seat && handIndex !== undefined ? { handIndex } : {}),
+          ...(ev.seat === seat && target !== undefined ? { target } : {}),
+          ...(spentCards === undefined
+            ? {}
+            : {
+                spentCards: spentCards.map((card) => {
+                  if (card.seat === seat) return card;
+                  const { handIndex: _handIndex, ...announced } = card;
+                  return announced;
+                }),
+              }),
+        };
       }
       // ── 透传族(全桌公开,原样)──
-      case "gameStarted":
       case "setupCompleted":
       case "turnEnded":
       case "turnStarted":
@@ -434,10 +562,13 @@ export function redactEvents(
       case "cashChanged":
       case "treasureGained":
       case "treasureSold":
+      case "treasureReserved":
+      case "treasureReturned":
       case "treasureTraded":
       case "treasureStolen":
       case "assetLiquidated":
       case "bankruptcySettled":
+      case "bankruptcySwept":
       case "assetTransferred":
       case "heroRecruited":
       case "playerBankrupt":
@@ -472,9 +603,60 @@ export function redactEvents(
 }
 
 // ──────────────────────────── 单拍下行装配(#431,发送总口单点执行体)────────────────────────────
+export interface SeatDecisionCursor {
+  decisionPoint: string | null;
+  autopilotDecisionPoint: string | null;
+}
+
 interface DownlinkShot {
   events: string | null;
-  decisionPoint: string | null;
+  decisionCursor: SeatDecisionCursor;
+}
+
+/** 已入座真人可以在对局期间切换本席托管，权限随实际开关转移而更新。 */
+export function autopilotDecisionOf(r: RoomSession, seat: number): AutopilotDecision | undefined {
+  const engine = r.engine;
+  if (
+    engine === null ||
+    engine.isOver ||
+    r.seats[seat]?.token == null ||
+    engine.players[seat].isBot
+  )
+    return undefined;
+  return {
+    decisionPoint: `${engine.gameId}/autopilot/${seat}/${r.autopilotRevisions[seat]}`,
+    on: r.autoPilot.has(seat),
+  };
+}
+
+function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
+  if (e.phase === "Setup") {
+    return {
+      kind: "pickCapital",
+      options: e.offeredCapitals.map((tileIndex) => {
+        const option = capitalChoiceOf(e, seat, tileIndex);
+        if (!("tileIndex" in option)) throw new Error(`选都候选 ${tileIndex}：${option.reason}`);
+        return option;
+      }),
+    };
+  }
+  if (e.turnPhase === "AwaitingJinnang") {
+    const skillBooks = skillBookOptionsOf(e);
+    return {
+      kind: "playJinnang",
+      choices: e.choicesFor(),
+      pendingJinnang: e.pendingJinnang,
+      pendingSkill: e.pendingSkill,
+      ...(skillBooks.length === 0 ? {} : { skillBooks }),
+    };
+  }
+  if (e.turnPhase === "AwaitingDecision") return landDecisionOf(e);
+  if (e.turnPhase === "AwaitingHeroPick") return recruitmentDecisionOf(e);
+  if (e.turnPhase === "AwaitingTreasureOwner") return treasureDecisionOf(e);
+  if (e.turnPhase === "AwaitingBankruptcySettle") return bankruptcyDecisionOf(e);
+  if (e.turnPhase === "AwaitingReaction") return reactionChoicesForSeat(e, seat);
+  if (e.turnPhase === "AwaitingSkillChoice") return skillChoiceDecisionOf(e);
+  return { kind: "heroDismissal" };
 }
 
 /** 单机和联机按接收座位装配同一种 JSON 下行。事件批携带当次授权，首连、重连和校准
@@ -492,7 +674,7 @@ export function assembleDownlinkShot(
   viewerSeat: number,
   batch: readonly GameEvent[],
   withSnapshot: false,
-  previousDecisionPoint?: string | null,
+  previousDecision?: SeatDecisionCursor,
 ): DownlinkShot & { snapshot: null; logCursor: null };
 export function assembleDownlinkShot(
   r: RoomSession,
@@ -500,7 +682,7 @@ export function assembleDownlinkShot(
   viewerSeat: number,
   batch: readonly GameEvent[],
   withSnapshot: boolean,
-  previousDecisionPoint?: string | null,
+  previousDecision?: SeatDecisionCursor,
 ): DownlinkShot & { snapshot: string | null; logCursor: GameLogCursor | null } {
   const e = r.engine;
   const view = e?.turnPhase === "AwaitingReaction" ? e.pendingReaction?.view : null;
@@ -512,21 +694,49 @@ export function assembleDownlinkShot(
       ? reactionTimingOf(r)
       : undefined;
   const decisionPoint = seatDecisionPointOf(r, viewerSeat);
+  let decisionOptions: DecisionOptions | undefined;
+  if (e !== null && decisionPoint !== null) {
+    const main = decisionOptionsOf(e, viewerSeat);
+    const heroDismissals =
+      e.phase === "Playing" && viewerSeat === e.activeIndex ? heroDismissalOptionsOf(e) : [];
+    decisionOptions = heroDismissals.length === 0 ? main : { ...main, heroDismissals };
+  }
+  const autopilot = autopilotDecisionOf(r, viewerSeat);
+  const decisionCursor = {
+    decisionPoint,
+    autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
+  };
+  const progress = e === null ? undefined : seatProgressOf(e);
+  const details = e === null ? undefined : seatDecisionDetailsOf(e, viewerSeat, decisionOptions);
   const visibleEvents = redactEvents(batch, viewerSeat);
   // 房间元数据可单独改变本席的操作权，例如在原反应窗内收回托管。
   const decisionChanged =
-    previousDecisionPoint !== undefined && decisionPoint !== previousDecisionPoint;
+    previousDecision !== undefined &&
+    (decisionPoint !== previousDecision.decisionPoint ||
+      decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
+  const hasEvents = visibleEvents.length > 0 || decisionChanged;
+  if (hasEvents && progress === undefined) throw new Error("未开始的房间不能发送对局事件");
   const events =
-    visibleEvents.length > 0 || decisionChanged
-      ? eventsMsg(visibleEvents, reactionTiming, decisionPoint)
+    progress !== undefined && hasEvents
+      ? eventsMsg(
+          visibleEvents,
+          progress,
+          reactionTiming,
+          decisionPoint,
+          decisionOptions,
+          autopilot,
+          details,
+        )
       : null;
-  if (!withSnapshot) return { events, decisionPoint, snapshot: null, logCursor: null };
-  const snapshot = clientView(r, onlineSeats, viewerSeat);
+  if (!withSnapshot) return { events, decisionCursor, snapshot: null, logCursor: null };
+  const snapshot = clientView(r, onlineSeats, viewerSeat, progress, details);
   return {
     events,
-    decisionPoint,
+    decisionCursor,
     snapshot: encodeDownlink(
-      snapshot.type === "snapshot" ? { ...snapshot, reactionTiming, decisionPoint } : snapshot,
+      snapshot.type === "snapshot"
+        ? { ...snapshot, reactionTiming, decisionPoint, decisionOptions, autopilot }
+        : snapshot,
     ),
     logCursor:
       snapshot.type === "snapshot"
@@ -590,7 +800,6 @@ export const CALIBRATION_BACKED_KINDS: ReadonlySet<EventKind> = new Set(
  *  不在本表重复。 */
 export const CALIBRATION_COVERAGE = {
   setupCompleted: "开局校准点:phase=Setup 全程强制全量 + gameStarted 批(finishSetup)",
-  treasureStolen: "出牌阶段窗沿:窃玉结算随 AwaitingJinnang 窗闭批,prev/settled 前后沿夹出",
 } as const satisfies {
   readonly [
     K in EventKind as (typeof EVENT_TIERS)[K]["fold"] extends "calibration-only" ? K : never

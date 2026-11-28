@@ -7,6 +7,7 @@
 // 矩阵交叉钉(#643 终验):故障型×座位控制权两条交叉——失配注入落在托管座(人类+托管,
 // 非原生 bot)仍出口①响亮终局;断链指纹落在人类可决策座位(托管已收回)不武装任何
 // 看门狗、不 abort,维持现状等玩家。
+import { submitCapitalForSetup } from "./online/room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig, VictoryReason } from "@dafung/core/engine/authority";
@@ -52,7 +53,7 @@ function makeEngine(seed = 42): GameEngine {
 }
 
 /** 终局行断言:engine 最后一行日志 = 异常终局面(final,机读含 abortReason)。 */
-function expectAbortedFinalRow(e: GameEngine, reasonPart: string): void {
+function expectAbortedFinalRow(e: Pick<GameEngine, "log">, reasonPart: string): void {
   const row = e.log[e.log.length - 1]!;
   expect(row.category).toBe("final");
   const detail = JSON.parse(row.detail) as {
@@ -177,7 +178,7 @@ async function autoPilotRoom(options?: { stallAbortMs?: number }) {
   await reg.startGame(roomId, created.token, undefined, () => MAP);
   const e = created.room.engine!;
   expect(e.phase).toBe("Setup");
-  await reg.pickCapital(roomId, 0, e.offeredCapitals[0]!); // 真人选都 → bot 接棒进 Playing,链停在真人座位
+  await submitCapitalForSetup(reg, roomId, 0, e.offeredCapitals[0]!); // 真人选都 → bot 接棒进 Playing,链停在真人座位
   expect(e.phase).toBe("Playing");
   await reg.setAutoPilot(roomId, 0, true); // 托管:链重开,第一步后停在时钟 await(2s 步进挂 ManualClock)
   return { reg, roomId, clock, e, token: created.token };
@@ -307,10 +308,10 @@ describe("出口③ WorkerClock 挂死(#642)", () => {
       clock,
     );
     try {
-      expect(c.engine.isOver).toBe(false);
+      expect(c.seatSnapshot!.isOver).toBe(false);
       expect(STALL_ABORT_MS).toBe(30_000); // 单机停摆作废窗口常量钉值(core/timings 单源)
       clock.crash("定时器线程崩溃");
-      const e = c.engine;
+      const e = c.seatSnapshot!;
       expect(e.isOver).toBe(true);
       expect(e.winReason).toBe("aborted");
       expectAbortedFinalRow(e, "时钟挂死");

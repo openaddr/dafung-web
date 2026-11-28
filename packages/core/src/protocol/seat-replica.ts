@@ -1,85 +1,102 @@
-import type { GameEngine } from "../engine/authority";
-import { SNAPSHOT_FIELDS } from "../engine/snapshot";
-import {
-  projectSeatReaction,
-  redactSnapshotForSeat,
-  type SeatSnapshot,
-} from "../room/seat-projection";
+import { foldEventBatch } from "./event-fold";
+import type { SeatSnapshot } from "./seat-record";
+import type { EventBatchMsg, GameLogMsg, ReactionTiming, SeatDecision, SnapshotMsg } from "./wire";
 
-// 骰流与反应续结算归权威所有。座位的选项和反应公告按下行保存，其余字段与存档共用读写表。
-const replicaFields = SNAPSHOT_FIELDS.filter(
-  (field) =>
-    field.key !== "rngState" &&
-    field.key !== "pendingReaction" &&
-    field.key !== "reaction" &&
-    field.key !== "choices",
-);
-type ReplicaFields = Omit<SeatSnapshot, "pendingReaction" | "reaction" | "choices">;
-
-interface SeatPresentation {
-  pendingReaction: SeatSnapshot["pendingReaction"];
-  choices: SeatSnapshot["choices"] | null;
-  /** 副本构造时只掌握地图配置，首连后采用房间实际开局参数。 */
-  roomConfig: Pick<SeatSnapshot, "targetNetWorth" | "startingCash"> | null;
+function decisionOf({ decisionPoint, decisionOptions, autopilot }: SeatDecision): SeatDecision {
+  return { decisionPoint, decisionOptions, autopilot };
 }
 
-const presentations = new WeakMap<GameEngine, SeatPresentation>();
+class SeatReplica {
+  private state: SeatSnapshot;
+  private authorization: SeatDecision;
+  private timing: ReactionTiming | undefined;
 
-/** 首连、重连、校准共用同一座位摘要，可直接从其中的已答进度接着折叠。 */
-export function hydrateSeatReplica(engine: GameEngine, snapshot: SeatSnapshot): void {
-  for (const field of replicaFields) field.write(engine, snapshot);
-  snapshot.players.forEach((player, index) => {
-    engine.players[index].name = player.name;
-  });
-  engine.pendingReaction = null;
-  engine.lastTransaction = null;
-  engine.floaters = [];
-  engine.propertyChanges = [];
-  presentations.set(engine, {
-    pendingReaction: structuredClone(snapshot.pendingReaction),
-    choices: structuredClone(snapshot.choices),
-    roomConfig: { targetNetWorth: snapshot.targetNetWorth, startingCash: snapshot.startingCash },
-  });
+  constructor(summary: SnapshotMsg) {
+    const {
+      type: _type,
+      roomId: _roomId,
+      seatCount: _seatCount,
+      host: _host,
+      started: _started,
+      mapId: _mapId,
+      seats: _seats,
+      decisionPoint: _point,
+      decisionOptions: _options,
+      autopilot: _autopilot,
+      reactionTiming,
+      ...state
+    } = structuredClone(summary);
+    this.state = { ...state, events: [] };
+    this.authorization = decisionOf(summary);
+    this.timing = reactionTiming;
+  }
+
+  get snapshot(): Readonly<SeatSnapshot> {
+    return this.state;
+  }
+
+  get decision(): Readonly<SeatDecision> {
+    return this.authorization;
+  }
+
+  get reactionTiming(): Readonly<ReactionTiming> | undefined {
+    return this.timing;
+  }
+
+  apply(frame: EventBatchMsg): void {
+    const { events, progress, decisionOptions, decisionDetails, reactionTiming } = frame;
+    const next = foldEventBatch(this.state, events);
+    const play = decisionOptions?.kind === "playJinnang" ? decisionOptions : null;
+    const reaction = progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null;
+    this.state = {
+      ...next,
+      ...progress,
+      lastLandOutcomeKind: progress.lastLandOutcome?.kind ?? null,
+      lastLandOutcomeProperty: progress.lastLandOutcome?.propertyId ?? null,
+      choices: decisionDetails === undefined ? [] : decisionDetails.choices,
+      offeredHeroes: decisionDetails === undefined ? [] : decisionDetails.offeredHeroes,
+      pendingJinnang: play === null ? null : play.pendingJinnang,
+      pendingSkill: play === null ? null : play.pendingSkill,
+      pendingReaction: reaction,
+      reaction: reaction === null ? null : reaction.view,
+    };
+    if (progress.turnPhase !== "AwaitingSkillChoice") delete this.state.pendingSkillChoices;
+    this.authorization = decisionOf(frame);
+    this.timing = reactionTiming;
+  }
+
+  appendLog({ gameId, offset, lines }: GameLogMsg): Pick<GameLogMsg, "offset" | "lines"> | null {
+    if (gameId !== this.state.gameId) throw new Error("收到非本局的日志增量");
+    const expected = this.state.log.length;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected)
+      throw new Error(`对局日志断档，预期偏移 ${expected}，收到 ${offset}`);
+    const added = lines.slice(expected - offset);
+    if (added.length === 0) return null;
+    this.state = {
+      ...this.state,
+      log: [...this.state.log, ...added],
+      logCount: expected + added.length,
+    };
+    return { offset: expected, lines: added };
+  }
 }
 
-/** 当前席位收到的公告与进度。权威引擎作输入时可指定观察座位，缺省只取公开面。 */
-export function seatReactionOf(engine: GameEngine, seat?: number): SeatSnapshot["pendingReaction"] {
-  const state = presentations.get(engine);
-  if (state === undefined) return projectSeatReaction(engine.pendingReaction, seat ?? -1);
-  return seat === undefined
-    ? state.pendingReaction
-    : projectSeatReaction(state.pendingReaction, seat);
+export type { SeatReplica };
+
+/** 首连、重连与校准都从同一座位摘要恢复。 */
+export function hydrateSeatReplica(summary: SnapshotMsg): SeatReplica {
+  return new SeatReplica(summary);
 }
 
-/** 事件折叠所需的座位表现态。按批更新选项和反应进度。 */
-export function seatPresentationForFold(engine: GameEngine): SeatPresentation {
-  const state = presentations.get(engine);
-  if (state !== undefined) return state;
-  const initial: SeatPresentation = {
-    pendingReaction: seatReactionOf(engine),
-    choices: null,
-    roomConfig: null,
-  };
-  presentations.set(engine, initial);
-  return initial;
+/** 局面和授权在同一事件拍一起推进。 */
+export function applySeatEventBatch(replica: SeatReplica, frame: EventBatchMsg): void {
+  replica.apply(frame);
 }
 
-/** 玩家读口。只有决策座位会取本步选项，尚未入座（-1）也只得到公开局面。 */
-export function readSeatReplica(engine: GameEngine, seat: number): SeatSnapshot {
-  const state = presentations.get(engine);
-  const fields = {} as Record<keyof ReplicaFields, unknown>;
-  for (const field of replicaFields) fields[field.key] = field.read(engine);
-  const pendingReaction = state === undefined ? engine.pendingReaction : state.pendingReaction;
-  const roomConfig = state?.roomConfig;
-  return redactSnapshotForSeat(
-    {
-      ...(fields as ReplicaFields),
-      ...roomConfig,
-      pendingReaction,
-      reaction: pendingReaction?.view ?? null,
-      choices: engine.decisionOwner === seat ? (state?.choices ?? engine.choicesFor()) : [],
-    },
-    seat,
-    roomConfig == null ? "authority" : "seat",
-  );
+/** 尾段按已投影的日志行号续接。重复交付的行只保留一次。 */
+export function appendSeatReplicaLog(
+  replica: SeatReplica,
+  frame: GameLogMsg,
+): Pick<GameLogMsg, "offset" | "lines"> | null {
+  return replica.appendLog(frame);
 }

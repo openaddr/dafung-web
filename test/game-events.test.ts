@@ -344,8 +344,13 @@ describe("事件流(#375):破产、招贤、珍宝交割", () => {
     expect(r).toBe("liquidating");
     e.declareBankruptcy();
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["playerBankrupt", "turnEnded", "gameOver"]);
-    expect(events[0]).toMatchObject({ kind: "playerBankrupt", seat: e.players.indexOf(mover) });
+    expect(kinds(events)).toEqual(["bankruptcySwept", "playerBankrupt", "turnEnded", "gameOver"]);
+    expect(events[0]).toMatchObject({
+      kind: "bankruptcySwept",
+      seat: e.players.indexOf(mover),
+      creditor: null,
+    });
+    expect(events[1]).toMatchObject({ kind: "playerBankrupt", seat: e.players.indexOf(mover) });
     expect(mover.isBankrupt).toBe(true);
   });
 

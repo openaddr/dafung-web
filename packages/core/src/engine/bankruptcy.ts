@@ -6,6 +6,7 @@ import { seizeBankruptAssets, sellValueOf } from "./economy";
 import { guidePriceOf } from "./treasures";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
+import { seatHoldingOf, seatTreasureOf } from "../protocol/seat-record";
 import type { Player } from "./model";
 
 /** 交割托管:买家付清价款 → 珍宝交货给买家。买家得宝(TreasureGained)/卖家售出(TreasureSold)/
@@ -13,7 +14,7 @@ import type { Player } from "./model";
  *  交割完成(此时卖家两路都已被付款);买家破产走退宝路径,不触发。
  *  卖家收款 CashGained 不在此派(#455 A3+A5 收款派发下沉):挂在 payOrLiquidate 直付收款点
  *  与 confirm 清偿收款点(creditor 视角),此处派会与通道派发双计。 */
-export function deliverEscrow(g: GameEngine): void {
+export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
   const e = g.escrowTreasure;
   if (!e) return;
   g.escrowTreasure = null;
@@ -44,6 +45,7 @@ export function deliverEscrow(g: GameEngine): void {
     sellerSeat: e.sellerIdx,
     treasureId: e.treasure.id,
     price: e.price,
+    fromReserve,
   }); // 事件流(#375):珍宝交割(交易的最终事实;买卖双方银两动账已含 price)
 }
 
@@ -55,6 +57,10 @@ export function returnEscrowToSeller(g: GameEngine): void {
   const seller = g.players[e.sellerIdx];
   if (!seller.isBankrupt) {
     seller.treasures.push(e.treasure);
+    emitGameEvent(g, e.sellerIdx, {
+      kind: "treasureReturned",
+      treasure: seatTreasureOf(e.treasure),
+    });
     g.logEvent(
       "trade",
       seller.guohao,
@@ -110,11 +116,18 @@ export function payOrLiquidate(
  *  成对)——珍宝在 economy.seizeBankruptAssets 内转移、名将是释放非转移,均不逐件派;
  *  无债主(归银行/销毁)无收走方,不派。 */
 function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null): void {
-  const moved = player.properties.map((h) => ({ propertyId: h.propertyId, level: h.level }));
-  const treasureCount = player.treasures.length;
-  seizeBankruptAssets(player, creditor);
-  const toSeat = creditor ? g.players.indexOf(creditor) : null;
-  for (const m of moved) {
+  const { properties, treasures } = seizeBankruptAssets(player, creditor);
+  const fromSeat = g.players.indexOf(player);
+  const creditorAssets =
+    creditor === null
+      ? null
+      : {
+          seat: g.players.indexOf(creditor),
+          cashAfter: creditor.cash,
+          treasures: treasures.map(seatTreasureOf),
+        };
+  const toSeat = creditorAssets === null ? null : creditorAssets.seat;
+  for (const m of properties) {
     g.propertyChanges.push({
       tileIndex: g.tileIndexOfProperty(m.propertyId),
       level: creditor === null ? null : m.level,
@@ -122,19 +135,23 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
       levelChanged: false,
       ownerChanged: true,
     });
-    emitGameEvent(g, g.players.indexOf(player), {
+    emitGameEvent(g, fromSeat, {
       kind: "assetTransferred",
       propertyId: m.propertyId,
       toSeat,
+      holding: creditor === null ? null : seatHoldingOf(m),
     });
   }
-  if (creditor) {
-    const creditorSeat = g.players.indexOf(creditor);
+  emitGameEvent(g, fromSeat, {
+    kind: "bankruptcySwept",
+    creditor: creditorAssets,
+  });
+  if (toSeat !== null) {
     g.dispatchMoment("AssetsSeized", {
-      subject: creditorSeat,
-      creditorSeat,
-      cities: moved.map((m) => m.propertyId),
-      treasureCount,
+      subject: toSeat,
+      creditorSeat: toSeat,
+      cities: properties.map((m) => m.propertyId),
+      treasureCount: treasures.length,
     });
   }
 }
@@ -275,7 +292,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
       amount: debt.amount,
     }); // 时机·CashGained:被动得银(清偿收款,债主;#455 A3+A5 收款派发下沉,deliverEscrow 不再补派)
   }
-  deliverEscrow(g); // 清算自救成功:托管珍宝交货给买家
+  deliverEscrow(g, true); // 清算自救成功:托管珍宝交货给买家
   // 时机·CashLost:被动失银(清算后清偿,#452 口径归一)——与现金直付同口径,按实付
   // 现金额派发(渔利等 CashLost 监听方三路径行为一致);破产分支为资产转移(非
   // 现金支出),不派发。

@@ -67,7 +67,6 @@ function emitLandingResolved(g: GameEngine, turnPhase: LandingResolvedBody["turn
     kind: "landingResolved",
     turnPhase,
     pendingLand: g.pendingLand,
-    pendingCityEvent: g.pendingCityEvent,
     treasureVisitor:
       g.treasureVisitor == null
         ? null

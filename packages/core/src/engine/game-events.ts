@@ -30,6 +30,12 @@ import type { CityBurning } from "./model";
 import { findHolding } from "./player";
 import { heroSlotOf } from "./roster";
 import { netWorth } from "./networth";
+import {
+  seatHoldingOf,
+  seatTreasureOf,
+  type SeatHolding,
+  type SeatTreasure,
+} from "../protocol/seat-record";
 
 /** 命令 → 中文动词(cmd 行战报 brief 用;机读 detail 为完整命令 JSON)。原属引擎壳,
  *  #1377 随壳行数锁(#325 只减不增)迁入战报词汇域;消费=authority.submitCommand
@@ -67,6 +73,12 @@ export interface GameEventBase {
 /** 对局开始(finishSetup 进入 Playing,subject=首动者)。 */
 export interface GameStartedBody {
   kind: "gameStarted";
+  jinnangDeckCount: number;
+  openingAssets: {
+    jinnangHandCount: number;
+    jinnangHand?: string[];
+    treasures: SeatTreasure[];
+  }[];
 }
 /** 开局收尾(最后一位选都落子、finishSetup 前,subject=最后落子者)。 */
 export interface SetupCompletedBody {
@@ -115,7 +127,6 @@ export interface LandingResolvedBody {
   kind: "landingResolved";
   turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner" | "AwaitingHeroPick";
   pendingLand: PendingLand | null;
-  pendingCityEvent: boolean;
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
   outcome: LandOutcomeSnapshot & { ownerSeat: number | null };
 }
@@ -132,18 +143,21 @@ export interface CapitalSelectedBody {
   tileIndex: number;
   propertyId: string;
   cost: number;
+  holding: SeatHolding;
 }
 /** 购地(决策命令成交;price=购入价)。 */
 export interface PropertyBoughtBody {
   kind: "propertyBought";
   propertyId: string;
   price: number;
+  holding: SeatHolding;
 }
 /** 城池升级(扩军/公道买卖成交两路;newLevel=变更后等级)。 */
 export interface PropertyUpgradedBody {
   kind: "propertyUpgraded";
   propertyId: string;
   newLevel: number;
+  holding: SeatHolding;
 }
 /** 城池受损后的等级、防御值、燃烧和持有期伤害排行榜；seat 为受击城主。 */
 export interface PropertyDamagedBody {
@@ -195,12 +209,23 @@ export interface CashChangedBody {
 export interface TreasureGainedBody {
   kind: "treasureGained";
   treasureId: string;
+  treasure: SeatTreasure;
 }
 /** 售宝(交涉成交卖家视角/破产变卖;amount=售价)。 */
 export interface TreasureSoldBody {
   kind: "treasureSold";
   treasureId: string;
   amount: number;
+}
+/** 挂债后卖家的一件公开持有珍宝已离手。 */
+export interface TreasureReservedBody {
+  kind: "treasureReserved";
+  treasureId: string;
+}
+/** 买家认破产后退回卖家的一件公开珍宝。 */
+export interface TreasureReturnedBody {
+  kind: "treasureReturned";
+  treasure: SeatTreasure;
 }
 /** 珍宝交割(escrow 托管完成:买家付清、珍宝交货——交易的最终事实)。 */
 export interface TreasureTradedBody {
@@ -209,6 +234,8 @@ export interface TreasureTradedBody {
   sellerSeat: number;
   treasureId: string;
   price: number;
+  /** 延后交割时，珍宝已随挂债一拍从卖家名下移出。 */
+  fromReserve: boolean;
 }
 /** 窃宝(#385 缺口 5,窃玉偷香):seat=窃方,victimSeat=失主;treasureName 随事件走
  *  (牌堆实例 id 带流水号后缀,名字不属可查表静态目录——成品字段比字符串手术干净)。 */
@@ -230,11 +257,17 @@ export interface BankruptcySettledBody {
   cashAfter: number;
   creditor: { seat: number; cashAfter: number } | null;
 }
+/** 破产扫账后债务人的现金和珍宝清空。债主收到实际余额与转入的珍宝清单。 */
+export interface BankruptcySweptBody {
+  kind: "bankruptcySwept";
+  creditor: { seat: number; cashAfter: number; treasures: SeatTreasure[] } | null;
+}
 /** 城池易主，seat 为原城主；toSeat 为接手者，null 表示回无主。 */
 export interface AssetTransferredBody {
   kind: "assetTransferred";
   propertyId: string;
   toSeat: number | null;
+  holding: SeatHolding | null;
   conquest?: CityDamageOrigin;
 }
 /** 招贤得将(三送将路经授技单点入槽;heroId=名将 id,skillIds=本次授技=权威态,
@@ -258,6 +291,7 @@ export interface SkillLearnedBody {
   heroId: string;
   skillId: string;
   treasureId: string;
+  skillIds: string[];
 }
 /** 遣散(#1147):seat=遣散者,heroId=麾下槽定位,skillIds=遣散时已学技(=同批逐册
  *  折书明细;书 id=skillbook-<skillId> 由印书单源 makeSkillBook 派生,不另携带)。
@@ -319,6 +353,7 @@ export interface ReliefSkillBody {
   skillId: string;
   skillKind: "relief";
   targetSeat: number;
+  cost: number;
 }
 export interface WarDrumSkillBody {
   kind: "heroSkillActivated";
@@ -332,7 +367,7 @@ export type JinnangDrawSource =
   | { reason: "turnStart" }
   | { reason: "cityPassed" | "cityArrived"; tileIndex: number };
 
-/** 游戏中摸锦囊入手。座位、张数和来源公开，牌面只投影给该座位。起手由开局校准同步。 */
+/** 游戏中摸锦囊入手。座位、张数和来源公开，牌面只投影给该座位。起手另随开局交付。 */
 export type JinnangDrawnBody = JinnangDrawSource & {
   kind: "jinnangDrawn";
   count: number;
@@ -386,6 +421,8 @@ export interface JinnangAnnouncedBody {
   cardId: string;
   /** 仅出牌席收到其离手前的手牌位置。反应牌随应答扣账。 */
   handIndex?: number;
+  /** 反应牌的实际消耗已随收窗应答交付。 */
+  reaction?: true;
   targetSeats: number[];
 }
 /** 回合摸牌后进入出牌阶段，或城损技能应答后收尾时的权威相位。 */
@@ -404,6 +441,8 @@ export interface ReactionAnsweredBody {
   kind: "reactionAnswered";
   use: boolean;
   cardId?: string;
+  /** 本席选用的手牌位置。 */
+  handIndex?: number;
   /** 按份应答所选对象，仅交付应答座位。 */
   target?: ReactionTarget;
   /** 最终应答随附实际离手的反应锦囊，按权威扣账顺序；此窗无人消耗时为空数组。 */
@@ -483,10 +522,13 @@ export type GameEventBody =
   | CashChangedBody
   | TreasureGainedBody
   | TreasureSoldBody
+  | TreasureReservedBody
+  | TreasureReturnedBody
   | TreasureTradedBody
   | TreasureStolenBody
   | AssetLiquidatedBody
   | BankruptcySettledBody
+  | BankruptcySweptBody
   | AssetTransferredBody
   | HeroRecruitedBody
   | PlayerBankruptBody
@@ -544,10 +586,13 @@ export const GAME_EVENT_KINDS = [
   "cashChanged",
   "treasureGained",
   "treasureSold",
+  "treasureReserved",
+  "treasureReturned",
   "treasureTraded",
   "treasureStolen",
   "assetLiquidated",
   "bankruptcySettled",
+  "bankruptcySwept",
   "assetTransferred",
   "heroRecruited",
   "playerBankrupt",
@@ -611,7 +656,15 @@ export function requireMovePath(g: GameEngine, label: string): MovePath {
 type MomentEventFactory = (g: GameEngine, ctx: MomentCtx) => GameEventBody;
 
 const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = {
-  GameStart: () => ({ kind: "gameStarted" }),
+  GameStart: (g) => ({
+    kind: "gameStarted",
+    jinnangDeckCount: g.jinnangDeckCount,
+    openingAssets: g.players.map(({ jinnangHandCount, jinnangHand, treasures }) => ({
+      jinnangHandCount,
+      jinnangHand: [...jinnangHand],
+      treasures: treasures.map(seatTreasureOf),
+    })),
+  }),
   SetupComplete: () => ({ kind: "setupCompleted" }),
   TurnEnd: () => ({ kind: "turnEnded" }),
   TurnStart: () => ({ kind: "turnStarted" }),
@@ -631,19 +684,32 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     const propertyId = requireMomentField(ctx.propertyId, "PropertyBought.propertyId");
     const def = g.catalog.get(propertyId);
     if (def == null) throw new Error(`事件产出:城 ${propertyId} 不在 catalog(数据 bug)`);
-    return { kind: "propertyBought", propertyId, price: def.purchasePrice };
+    const holding = findHolding(g.players[ctx.subject], propertyId);
+    if (holding === null) throw new Error(`事件产出:新购城池 ${propertyId} 无持有记录`);
+    return {
+      kind: "propertyBought",
+      propertyId,
+      price: def.purchasePrice,
+      holding: seatHoldingOf(holding),
+    };
   },
   PropertyUpgraded: (g, ctx) => {
     const propertyId = requireMomentField(ctx.propertyId, "PropertyUpgraded.propertyId");
-    const owner = g.findOwner(propertyId);
-    const holding = owner != null ? findHolding(owner, propertyId) : null;
+    const holding = findHolding(g.players[ctx.subject], propertyId);
     if (holding == null) throw new Error(`事件产出:城 ${propertyId} 无归属持有(数据 bug)`);
-    return { kind: "propertyUpgraded", propertyId, newLevel: holding.level };
+    return {
+      kind: "propertyUpgraded",
+      propertyId,
+      newLevel: holding.level,
+      holding: seatHoldingOf(holding),
+    };
   },
-  TreasureGained: (_g, ctx) => ({
-    kind: "treasureGained",
-    treasureId: requireMomentField(ctx.treasureId, "TreasureGained.treasureId"),
-  }),
+  TreasureGained: (g, ctx) => {
+    const treasureId = requireMomentField(ctx.treasureId, "TreasureGained.treasureId");
+    const treasure = g.players[ctx.subject].treasures.find(({ id }) => id === treasureId);
+    if (treasure === undefined) throw new Error(`事件产出:新得珍宝 ${treasureId} 不在名下`);
+    return { kind: "treasureGained", treasureId, treasure: seatTreasureOf(treasure) };
+  },
   TreasureSold: (_g, ctx) => ({
     kind: "treasureSold",
     treasureId: requireMomentField(ctx.treasureId, "TreasureSold.treasureId"),
@@ -666,6 +732,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     kind: "jinnangAnnounced",
     cardId: requireMomentField(ctx.cardId, "JinnangAnnounced.cardId"),
     ...(ctx.handIndex !== undefined ? { handIndex: ctx.handIndex } : {}),
+    ...(ctx.reaction === true ? { reaction: true } : {}),
     targetSeats: [...requireMomentField(ctx.targetSeats, "JinnangAnnounced.targetSeats")],
   }),
 };

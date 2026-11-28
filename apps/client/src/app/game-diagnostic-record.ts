@@ -1,6 +1,6 @@
 import type { LogEvent } from "@dafung/core/engine/model";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
-import type { GameSnapshot } from "@dafung/core/engine/snapshot";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { FrameDiagDump } from "./frameDiag";
 import type { GameDiagnosticTimelineDump } from "./game-diagnostic-timeline";
 import type { NetConnection } from "./store/netStore";
@@ -28,7 +28,7 @@ export interface GameDiagnosticCapture {
   capturedAt: number;
   device: { ua: string; dpr: number; viewport: { w: number; h: number } };
   client: Pick<
-    GameSnapshot,
+    SeatSnapshot,
     | "phase"
     | "setupPhase"
     | "turnPhase"
@@ -41,7 +41,7 @@ export interface GameDiagnosticCapture {
     | "lastLandOutcomeProperty"
   > &
     GameDiagnosticDecisions & {
-      choices: Pick<GameSnapshot["choices"][number], "id" | "available">[];
+      choices: Pick<SeatSnapshot["choices"][number], "id" | "available">[];
       seat: number;
       interactive: boolean;
       selfPresenting: boolean;

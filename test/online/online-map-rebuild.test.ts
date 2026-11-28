@@ -1,3 +1,5 @@
+import { seatProgressOf } from "@dafung/core/room/seat-projection";
+import { seatSummary } from "../wiring/seat-summary";
 // 换图竞速回归(#415):开局摘要可能早于取图完成。等对应地图就绪后再用它的目录恢复，
 // 后续事件按照原顺序折叠。更新换图指令到达时，过期取图作废。
 // 全程注入假取图(覆写 loadMapBundle 私有缝),零网络零浏览器。
@@ -28,11 +30,10 @@ const ZHONGYUAN: Bundle = {
   data: zhongyuanData as unknown as MapData,
 };
 
-/** 私有面访问缝(测试专用;onMessage/loadMapBundle/enteredGame 均 @app 内聚私有)。 */
+/** 无网络注入房间消息和地图加载。 */
 interface TestAccess {
   mapId: string | null;
   onMessage(msg: ServerMsg, receivedAt: number): void;
-  enteredGame: boolean;
   loadMapBundle(mapId: string): Promise<Bundle>;
 }
 
@@ -82,16 +83,7 @@ function zhongyuanRoom(): GameEngine {
 }
 
 function zhongyuanRoomSnapshot(engine: GameEngine): SnapshotMsg {
-  return {
-    type: "snapshot",
-    decisionPoint: null,
-    roomId: "TEST",
-    host: 0,
-    started: true,
-    mapId: "zhongyuan",
-    seats: [],
-    ...engine.snapshot(),
-  };
+  return seatSummary(engine, 0);
 }
 
 describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
@@ -104,6 +96,7 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
   it("开局快照先到时，等待对应地图再恢复城池并折叠后续事件", async () => {
     setSnapPin(true); // 只检查状态折叠，不留下跨测试的选都演出。
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
+    c.seat = 0;
     const gates = stubLoader(c);
     const x = c as unknown as TestAccess;
     // 大厅选图广播 → 换图重建起步(取图 await 在途)
@@ -116,43 +109,48 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     const nextCapital = authority.offeredCapitals[0]!;
     expect(authority.pickCapital(nextSeat, nextCapital).ok).toBe(true);
     x.onMessage(
-      { type: "events", decisionPoint: null, events: [...authority.gameEvents] },
+      {
+        type: "events",
+        decisionPoint: null,
+        progress: seatProgressOf(authority),
+        events: [...authority.gameEvents],
+      },
       Date.now(),
     );
     expect(c.sessionReady).toBe(false);
-    expect(x.enteredGame).toBe(false);
-    expect(c.engine.board).toBe(GUANZHONG.map.board);
-    expect(c.engine.players).toHaveLength(2);
+    expect(c.seatSnapshot).toBeNull();
+    expect(c.mapContext.board).toBe(GUANZHONG.map.board);
 
     gates.gate("zhongyuan").resolve(ZHONGYUAN);
     await drain();
     expect(c.sessionReady).toBe(true);
-    expect(x.enteredGame).toBe(true);
-    expect(c.engine.players).toHaveLength(3);
-    expect(c.engine.phase).toBe(snap.phase);
-    expect(c.engine.setupPhase).toBe(snap.setupPhase);
-    expect(c.engine.currentSetupPlayerIndex).toBe(snap.currentSetupPlayerIndex);
-    expect(c.engine.players.map((p) => p.capitalIndex)).toEqual(
+    expect(c.seatSnapshot!.players).toHaveLength(3);
+    expect(c.seatSnapshot!.phase).toBe(authority.phase);
+    expect(c.seatSnapshot!.setupPhase).toBe(authority.setupPhase);
+    expect(c.seatSnapshot!.currentSetupPlayerIndex).toBe(authority.currentSetupPlayerIndex);
+    expect(c.seatSnapshot!.players.map((p) => p.capitalIndex)).toEqual(
       authority.players.map((p) => p.capitalIndex),
     );
-    expect(c.engine.players[2]!.properties[0]?.propertyId).toBe("prop-xinye");
-    expect(c.engine.board).toBe(ZHONGYUAN.map.board);
+    expect(c.seatSnapshot!.players[2]!.properties[0]?.propertyId).toBe("prop-xinye");
+    expect(c.mapContext.board).toBe(ZHONGYUAN.map.board);
     expect(getControllerContext()?.catalog).toBe(ZHONGYUAN.map.catalog);
   });
 
   it("首条摘要自带新地图时，即使未收到大厅选图也能入局", async () => {
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
+    c.seat = 0;
     const gates = stubLoader(c);
     const x = c as unknown as TestAccess;
     x.onMessage(zhongyuanRoomSnapshot(zhongyuanRoom()), Date.now());
     gates.gate("zhongyuan").resolve(ZHONGYUAN);
     await drain();
     expect(c.sessionReady).toBe(true);
-    expect(c.engine.board).toBe(ZHONGYUAN.map.board);
+    expect(c.mapContext.board).toBe(ZHONGYUAN.map.board);
   });
 
   it("更新换图在途:过期取图落地丢弃,不回退旧图", async () => {
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
+    c.seat = 0;
     const gates = stubLoader(c);
     const x = c as unknown as TestAccess;
     // 大厅先后两次切 zhongyuan(同图重切:首次落地前 mapId 未动,第二次照样起步
@@ -160,37 +158,39 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     // board 对象身份可区分先后)
     x.onMessage(lobbyMsg("zhongyuan"), Date.now());
     x.onMessage(lobbyMsg("zhongyuan"), Date.now());
-    expect(x.mapId).toBe("guanzhong"); // 两次取图都在途,mapId 未动
+    expect(c.mapId).toBe("guanzhong"); // 两次取图都在途,mapId 未动
     const LATEST: Bundle = {
       map: loadMap(zhongyuanData),
       data: zhongyuanData as unknown as MapData,
     };
     gates.gate("zhongyuan", 1).resolve(LATEST);
     await drain();
-    expect(x.mapId).toBe("zhongyuan");
-    expect(c.engine.board).toBe(LATEST.map.board);
+    expect(c.mapId).toBe("zhongyuan");
+    expect(c.mapContext.board).toBe(LATEST.map.board);
     // 过期的首次取图后到:必须整单丢弃(不回退、不换板)
     gates.gate("zhongyuan", 0).resolve(ZHONGYUAN);
     await drain();
-    expect(x.mapId).toBe("zhongyuan");
-    expect(c.engine.board).toBe(LATEST.map.board);
+    expect(c.mapId).toBe("zhongyuan");
+    expect(c.mapContext.board).toBe(LATEST.map.board);
   });
 
-  it("开局前落地(既有语义):整换新图占位壳,等快照水合", async () => {
+  it("开局前换图只装载静态地图，等首份座位摘要", async () => {
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
+    c.seat = 0;
     const gates = stubLoader(c);
     const x = c as unknown as TestAccess;
     x.onMessage(lobbyMsg("zhongyuan"), Date.now());
-    expect(x.enteredGame).toBe(false);
+    expect(c.seatSnapshot).toBeNull();
     gates.gate("zhongyuan").resolve(ZHONGYUAN);
     await drain();
-    expect(x.mapId).toBe("zhongyuan");
-    expect(c.engine.board).toBe(ZHONGYUAN.map.board);
-    expect(c.engine.players).toHaveLength(2); // 大厅占位壳:缺省 2 座,等首帧快照重建
+    expect(c.mapId).toBe("zhongyuan");
+    expect(c.mapContext.board).toBe(ZHONGYUAN.map.board);
+    expect(c.seatSnapshot).toBeNull();
   });
 
   it("换图边界清演出会话(复审 F5,ADR-0029 §2 边界作废同族):落地拍在途行军会话统一作废", async () => {
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
+    c.seat = 0;
     const gates = stubLoader(c);
     const x = c as unknown as TestAccess;
     x.onMessage(lobbyMsg("zhongyuan"), Date.now());
@@ -211,7 +211,7 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     expect(isMarching("p-f5")).toBe(true);
     gates.gate("zhongyuan").resolve(ZHONGYUAN);
     await drain();
-    expect(x.mapId).toBe("zhongyuan");
+    expect(c.mapId).toBe("zhongyuan");
     // 会话已随换图边界作废:旧板行军不飞进新板(待播块同拍作废,共用 voidAllQueued)
     expect(isMarching("p-f5")).toBe(false);
   });

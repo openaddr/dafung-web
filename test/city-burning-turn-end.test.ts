@@ -1,9 +1,13 @@
+import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, expect, it } from "bun:test";
-import { extractBatchEvents } from "@app/fx/event-extract";
+import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { present, type PendingFireWallRewards } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import {
+  applySeatEventBatch,
+  hydrateSeatReplica,
+  type SeatReplica,
+} from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -22,9 +26,8 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
+import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import guanzhong from "../packages/core/maps/guanzhong.json";
-import { cmdMsg, eventsMsg, type InboundMsg, type EventBatchMsg } from "@dafung/core/protocol/wire";
 
 const { board, catalog } = loadMap(guanzhong);
 const CITY = "prop-jinyang";
@@ -65,14 +68,14 @@ function json<T>(data: T): T {
   return JSON.parse(JSON.stringify(data)) as T;
 }
 
-function replicaOf(g: GameEngine, seat: number): GameEngine {
-  const replica = makeEngine();
-  hydrateSeatReplica(replica, json(redactSnapshotForSeat(g.snapshot(), seat)));
-  return replica;
+function replicaOf(g: GameEngine, seat: number): SeatReplica {
+  return hydrateSeatReplica(json(seatSummary(g, seat)));
 }
 
-function receive(g: GameEngine, replica: GameEngine, seat: number): void {
-  foldEventBatch(replica, json(redactEvents(g.gameEvents, seat)));
+function receive(g: GameEngine, replica: SeatReplica, seat: number): GameEvent[] {
+  const frame = seatEventBatch(g, seat);
+  applySeatEventBatch(replica, frame);
+  return frame.events;
 }
 
 function burnPayments(events: GameEvent[]) {
@@ -90,8 +93,7 @@ function makeEngine(): GameEngine {
 }
 
 function submit(g: GameEngine, command: GameCommand): void {
-  const message = JSON.parse(cmdMsg(command)) as Extract<InboundMsg, { type: "cmd" }>;
-  g.submitCommand(message.cmd);
+  g.submitCommand(command);
 }
 
 function finishTurn(g: GameEngine): void {
@@ -125,32 +127,41 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   const replica = replicaOf(g, 1);
   const sink = createMemorySink();
   const pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
+  const cursors = createExtractCursors();
   const play = (events: GameEvent[]) =>
-    present(extractBatchEvents(replica, events), sink, { pendingFireWallRewards });
-  const downlink = (engine: GameEngine) => {
-    const batch = JSON.parse(eventsMsg(redactEvents(engine.gameEvents, 1))) as EventBatchMsg;
-    foldEventBatch(replica, batch.events);
-    return batch.events;
-  };
+    present(
+      extractBatchEvents({ board, ...replica.snapshot }, events, undefined, null, cursors),
+      sink,
+      { pendingFireWallRewards },
+    );
+  const downlink = (engine: GameEngine) => receive(engine, replica, 1);
 
   submit(g, { type: "useJinnang", cardId: "火烧连营" });
   downlink(g);
   submit(g, { type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
   const beforeChoice = downlink(g);
-  expect(replica.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.decisionOwner).toBe(1);
-  expect(replica.players[0].cash).toBe(10005);
-  expect(findHolding(replica.players[1], CITY)).toMatchObject({ level: 1, defense: 40 });
-  expect(findHolding(replica.players[1], LATER_CITY)).toMatchObject({ defense: 4 });
+  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
+  expect(replica.snapshot.decisionOwner).toBe(1);
+  expect(replica.snapshot.players[0].cash).toBe(10005);
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject({ level: 1, defense: 40 });
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
+  ).toMatchObject({ defense: 4 });
   await play(beforeChoice);
 
   const restored = makeEngine();
   restored.restoreFromSnapshot(json(g.snapshot()));
   submit(restored, { type: "respondSkillChoice", seat: 1, use: false });
   const afterChoice = downlink(restored);
-  expect(replica.turnPhase).toBe(restored.turnPhase);
-  expect(replica.findOwner(LATER_CITY)).toBe(replica.players[0]);
-  expect(replica.players[0].cash).toBe(restored.players[0].cash);
+  expect(replica.snapshot.turnPhase).toBe(restored.turnPhase);
+  expect(
+    replica.snapshot.players.find(({ properties }) =>
+      properties.some(({ propertyId }) => propertyId === LATER_CITY),
+    ),
+  ).toBe(replica.snapshot.players[0]);
+  expect(replica.snapshot.players[0].cash).toBe(restored.players[0].cash);
   const damage = beforeChoice
     .concat(afterChoice)
     .filter((event) => event.kind === "propertyDamaged");
@@ -207,7 +218,11 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
   playJinnang(g, "火烧连营", TILE);
   const sink = createMemorySink();
   const pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
-  const play = () => present(extractBatchEvents(g, g.gameEvents), sink, { pendingFireWallRewards });
+  const cursors = createExtractCursors();
+  const play = () =>
+    present(extractBatchEvents(g, g.gameEvents, undefined, null, cursors), sink, {
+      pendingFireWallRewards,
+    });
   await play();
   expect(g.decisionOwner).toBe(1);
   expect(g.findOwner(LATER_CITY)).toBe(g.players[2]);
@@ -238,10 +253,13 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   submit(g, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [TILE] });
   playJinnang(g, "缓兵之计", 2);
   const holding = () => findHolding(g.players[1], CITY);
+  giveJinnang(g, 3, ["火烧连营"]);
   const replica = replicaOf(g, 1);
   const fold = () => {
     receive(g, replica, 1);
-    expect(findHolding(replica.players[1], CITY)).toEqual(holding());
+    expect(replica.snapshot.players[1].properties).toEqual(
+      projectSeatSummary(g, 1).players[1].properties,
+    );
   };
 
   finishTurn(g);
@@ -330,21 +348,29 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
 
   finishTurn(g);
   collect();
-  expect(replica.turnPhase).toBe("AwaitingSkillChoice");
+  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
   expect(g.decisionOwner).toBe(3);
   expect(g.players[3].cash).toBe(29976);
-  expect(findHolding(replica.players[1], CITY)).toMatchObject({
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject({
     defense: 1,
     burning: { progress: 2 },
   });
 
   submit(g, { type: "respondSkillChoice", seat: 3, use: false });
   collect();
-  expect(replica.decisionOwner).toBe(0);
-  expect(replica.players[3].cash).toBe(29977);
-  expect(replica.findOwner(CITY)).toBe(replica.players[0]);
-  expect(replica.players[0].cash).toBe(29825);
-  expect(findHolding(replica.players[1], LATER_CITY)).toMatchObject({ level: 2, defense: 1 });
+  expect(replica.snapshot.decisionOwner).toBe(0);
+  expect(replica.snapshot.players[3].cash).toBe(29977);
+  expect(
+    replica.snapshot.players.find(({ properties }) =>
+      properties.some(({ propertyId }) => propertyId === CITY),
+    ),
+  ).toBe(replica.snapshot.players[0]);
+  expect(replica.snapshot.players[0].cash).toBe(29825);
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
+  ).toMatchObject({ level: 2, defense: 1 });
   expect(burnPayments(events)).toMatchObject([{ delta: 5 }, { delta: 90 }]);
 
   const restored = makeEngine();
@@ -352,14 +378,16 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   g = restored;
   replica = replicaOf(g, viewSeat);
   expect(g.decisionOwner).toBe(0);
-  expect(replica.players[0].cash).toBe(29825);
+  expect(replica.snapshot.players[0].cash).toBe(29825);
 
   submit(g, { type: "respondSkillChoice", seat: 0, use: false });
   collect();
-  expect(replica.decisionOwner).toBe(1);
-  expect(replica.players[0].cash).toBe(30005);
+  expect(replica.snapshot.decisionOwner).toBe(1);
+  expect(replica.snapshot.players[0].cash).toBe(30005);
   expect(g.winner).toBeNull();
-  expect(findHolding(replica.players[1], LATER_CITY)).toMatchObject({ level: 2, defense: 1 });
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
+  ).toMatchObject({ level: 2, defense: 1 });
   expect(events.filter(({ kind }) => kind === "roundEnded")).toHaveLength(0);
 
   const reconnectDuringCityLoss = makeEngine();
@@ -369,22 +397,26 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
 
   submit(g, { type: "respondSkillChoice", seat: 1, use: false });
   collect();
-  for (const engine of [g, replica]) {
-    expect(findHolding(engine.players[0], CITY)).toMatchObject({
-      level: 1,
-      defense: 40,
-      damageRanking: [],
-      burning: null,
-    });
-    expect(findHolding(engine.players[1], LATER_CITY)).toMatchObject({
+  for (const state of [projectSeatSummary(g, 0), replica.snapshot]) {
+    expect(state.players[0].properties.find(({ propertyId }) => propertyId === CITY)).toMatchObject(
+      {
+        level: 1,
+        defense: 40,
+        damageRanking: [],
+        burning: null,
+      },
+    );
+    expect(
+      state.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
+    ).toMatchObject({
       level: 1,
       defense: 40,
       damageRanking: [{ seat: 0, damage: 9 }],
       burning: null,
     });
-    expect(engine.players[0].cash).toBe(30064);
-    expect(engine.players[3].cash).toBe(30067);
-    expect(engine.winner).toBe(engine.players[3]);
+    expect(state.players[0].cash).toBe(30064);
+    expect(state.players[3].cash).toBe(30067);
+    expect(state.winner).toBe(state.players[3].id);
   }
   expect(burnPayments(events)).toMatchObject([
     { seat: 0, delta: 5, reason: "city-damage" },
@@ -484,10 +516,10 @@ it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
 
   submit(g, { type: "useJinnang", cardId });
   receive(g, replica, active);
-  expect(replica.turnPhase).toBe("AwaitingReaction");
+  expect(replica.snapshot.turnPhase).toBe("AwaitingReaction");
   submit(g, { type: "respondReaction", seat: next, use: false });
   receive(g, replica, active);
-  expect(replica.turnPhase).toBe("Roll");
+  expect(replica.snapshot.turnPhase).toBe("Roll");
 
   beginGameEventBatch(g);
   g.damageStamina(active, 100, null);
@@ -498,14 +530,14 @@ it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
     { kind: "turnSkipped", seat: active, round: 1, turn: 2 },
     { kind: "turnStarted", seat: next, round: 1, turn: 3 },
   ]);
-  for (const engine of [g, replica]) {
-    expect(engine).toMatchObject({ activeIndex: next, round: 1, turnNumber: 3, turnPhase: "Roll" });
-    expect(engine.players[active]).toMatchObject({
+  for (const state of [projectSeatSummary(g, 0), replica.snapshot]) {
+    expect(state).toMatchObject({ activeIndex: next, round: 1, turnNumber: 3, turnPhase: "Roll" });
+    expect(state.players[active]).toMatchObject({
       resting: true,
       skipTurns: 1,
       jinnangHandCount: 0,
     });
-    expect(engine.players[next].jinnangHandCount).toBe(2);
+    expect(state.players[next].jinnangHandCount).toBe(2);
   }
 });
 
@@ -550,10 +582,10 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
     { kind: "propertyBurningTicked", propertyId: CITY },
     { kind: "gameOver", seat: 0 },
   ]);
-  for (const engine of [g, replica]) {
-    expect(engine).toMatchObject({ round: 1, turnPhase: "GameOver", winReason: "TargetNetWorth" });
-    expect(engine.winner).toBe(engine.players[0]);
-    expect(engine.players[3].cash).toBe(29999);
+  for (const state of [projectSeatSummary(g, 0), replica.snapshot]) {
+    expect(state).toMatchObject({ round: 1, turnPhase: "GameOver", winReason: "TargetNetWorth" });
+    expect(state.winner).toBe(state.players[0].id);
+    expect(state.players[3].cash).toBe(29999);
   }
 });
 

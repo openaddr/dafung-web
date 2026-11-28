@@ -8,7 +8,7 @@ import "./styles/app.css";
 // 纯 opacity 演出原语(fx-fade-in/out、fx-breathe)单源,全屏共用一次导入
 import "./styles/motion.css";
 
-// window.__dafung 调试钩子(getEngine/snapshot/sync,重建旧 render/state.ts 的入口)
+// window.__dafung 单次辅助调试桥。
 installDebugHooks();
 
 // 扩展包装载(#378,ADR-0022):先于首帧——单机/联机同一路径,任何引擎构造前

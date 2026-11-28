@@ -1,27 +1,27 @@
-// 保密后补单测(#381,ADR-0020 决策 2 发送总口单点):三道闸——
-//   ① redactEvents 逐 kind 隐私档位:全 kind 普查(透传逐字相等 + reactionOpened
-//      jinnang 窗身份匿名保数量 + march 窗全公开透传 + peekApplied 非 viewer 裁空(#575);
-//      逐座位隐私行为详见 room.test 窥探投影)、未知 kind 当场炸(零兜底)、纯函数;
-//   ② 摘要/校准投影复活路径(clientView 带座位):guest 摘要无 host 手牌内容、有 count、
-//      牌库只见数量——冻结函数 redactSnapshotForSeat 在 open/flush 校准两处的口径锚;
-//   ③ 过滤 × 折叠咬合:过滤批折叠(god-view 批折叠为对照)在「该座位可见面」等价——
-//      询问集数量/自我成员一致、闭窗时机一致(数量保留的反证:清零会在首条应答误闭窗)、
-//      锦囊数量账在暗牌数组恒空(redacted 水合形态)下仍自洽。
-// 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
+import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
 import {
+  assembleDownlinkShot,
   assembleGameLogDelta,
   redactEvents,
   clientView,
-  redactSnapshotForSeat,
+  seatProgressOf,
+  projectSeatSummary,
 } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
 import type { RoomPersistence } from "@dafung/core/room/room-persistence";
 import type { RoomRecord } from "@dafung/core/room/room-record";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
-import { cmdMsg, dispatchInbound } from "@dafung/core/protocol/wire";
+import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import {
+  dispatchInbound,
+  submissionMsg,
+  type PlayerSubmission,
+  type PlayerSubmissionRejection,
+  type EventBatchMsg,
+  type SnapshotMsg,
+} from "@dafung/core/protocol/wire";
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import type { MovePath } from "@dafung/core/engine/board";
 import { createDice } from "@dafung/core/engine/dice";
@@ -30,19 +30,14 @@ import {
   armHero,
   armLanding,
   armPhase,
-  armReaction,
   giveJinnang,
   placePlayer,
   setCash,
   setStamina,
 } from "@dafung/core/engine/planter";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import {
-  hydrateSeatReplica,
-  readSeatReplica,
-  seatReactionOf,
-} from "@dafung/core/protocol/seat-replica";
-import { reactionQueriesSeat } from "@app/controllers/reaction";
+import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
+import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
 
 // ──────────────────────────── ① redactEvents 隐私档位 ────────────────────────────
 
@@ -65,7 +60,6 @@ function path(landIndex: number): MovePath {
 
 /** 每个透传 kind 的最小事件体(每种一条;redactEvents 只认 kind,字段面不审计)。 */
 const PASSTHROUGH_BODIES: GameEventBody[] = [
-  { kind: "gameStarted" },
   { kind: "setupCompleted" },
   { kind: "turnEnded" },
   { kind: "turnStarted" },
@@ -78,7 +72,6 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     kind: "landingResolved",
     turnPhase: "AwaitingDecision",
     pendingLand: { kind: "PropertyAvailable", propertyId: "prop-changan" },
-    pendingCityEvent: false,
     treasureVisitor: null,
     outcome: {
       kind: "PropertyAvailable",
@@ -90,9 +83,46 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     },
   },
   { kind: "capitalHalt", tileIndex: 5, path: path(5) },
-  { kind: "capitalSelected", tileIndex: 2, propertyId: "chengdu", cost: 1000 },
-  { kind: "propertyBought", propertyId: "changangan", price: 4000 },
-  { kind: "propertyUpgraded", propertyId: "luoyang", newLevel: 2 },
+  {
+    kind: "capitalSelected",
+    tileIndex: 2,
+    propertyId: "chengdu",
+    cost: 1000,
+    holding: {
+      propertyId: "chengdu",
+      group: "a",
+      level: 1,
+      defense: 40,
+      burning: null,
+      damageRanking: [],
+    },
+  },
+  {
+    kind: "propertyBought",
+    propertyId: "changan",
+    price: 4000,
+    holding: {
+      propertyId: "changan",
+      level: 1,
+      group: "a",
+      defense: 40,
+      burning: null,
+      damageRanking: [],
+    },
+  },
+  {
+    kind: "propertyUpgraded",
+    propertyId: "luoyang",
+    newLevel: 2,
+    holding: {
+      propertyId: "luoyang",
+      level: 2,
+      group: "a",
+      defense: 30,
+      burning: null,
+      damageRanking: [],
+    },
+  },
   { kind: "propertyRejected", propertyId: "xuchang", reason: "insufficient-cash" },
   {
     kind: "propertyDamaged",
@@ -106,13 +136,45 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   },
   { kind: "fireWallImpact", castSeq: 1, propertyId: "xuchang", impact: "conquest" },
   { kind: "cashChanged", delta: -200, reason: "stock", counterpartSeat: 1 },
-  { kind: "treasureGained", treasureId: "golden-seal-1" },
+  {
+    kind: "treasureGained",
+    treasureId: "golden-seal-1",
+    treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 },
+  },
   { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
-  { kind: "treasureTraded", buyerSeat: 0, sellerSeat: 1, treasureId: "golden-seal-1", price: 900 },
+  { kind: "treasureReturned", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
+  {
+    kind: "treasureTraded",
+    buyerSeat: 0,
+    sellerSeat: 1,
+    treasureId: "golden-seal-1",
+    price: 900,
+    fromReserve: false,
+  },
   { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },
   { kind: "assetLiquidated", asset: { kind: "treasure", id: "golden-seal-1" }, amount: 800 },
   { kind: "bankruptcySettled", cashAfter: 300, creditor: { seat: 1, cashAfter: 1200 } },
-  { kind: "assetTransferred", propertyId: "changangan", toSeat: 2 },
+  {
+    kind: "bankruptcySwept",
+    creditor: {
+      seat: 1,
+      cashAfter: 1200,
+      treasures: [{ id: "golden-seal-1", name: "传国玉玺", level: 1 }],
+    },
+  },
+  {
+    kind: "assetTransferred",
+    propertyId: "changan",
+    toSeat: 2,
+    holding: {
+      propertyId: "changan",
+      level: 1,
+      group: "a",
+      defense: 40,
+      burning: null,
+      damageRanking: [],
+    },
+  },
   { kind: "heroRecruited", heroId: "guanyu", skillIds: ["wusheng"] },
   { kind: "playerBankrupt", creditorSeat: 1 },
   { kind: "skillFired", heroId: "guanyu", skillId: "wusheng", moment: "TurnStart" },
@@ -313,7 +375,7 @@ async function roomAtPlaying() {
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
   const e = reg.get(roomId)!.engine!;
   for (let i = 0; i < 20 && e.phase === "Setup"; i++)
-    await reg.pickCapital(roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]);
+    await submitCapitalForSetup(reg, roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]);
   // 保证 host 手牌有内容可断言(起手 1 张之外再补)
   e.drawJinnang(0, 2);
   return { reg, roomId, token: created.token };
@@ -336,7 +398,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     // 自己恒全量
     expect(guestSummary.players[1].jinnangHand).toEqual(god.players[1].jinnangHand);
     // 牌库牌序只裁不给,剩余数照发;弃牌堆(明置)原样
-    expect(guestSummary.jinnangDeck).toEqual([]);
+    expect(guestSummary).not.toHaveProperty("jinnangDeck");
     expect(guestSummary.jinnangDeckCount).toBe(god.jinnangDeckCount);
     expect(guestSummary.jinnangDeckCount).toBeGreaterThan(0);
     expect(guestSummary.jinnangDiscard).toEqual(god.jinnangDiscard);
@@ -367,7 +429,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     game.submitCommand({ type: "respondReaction", seat: 1, use: false });
     game.submitCommand({ type: "useJinnang", cardId: null });
 
-    const snapshot = redactSnapshotForSeat(game.snapshot(), 2);
+    const snapshot = projectSeatSummary(game, 2);
     const delta = assembleGameLogDelta(
       game,
       { rawOffset: offset, publicOffset: offset },
@@ -397,44 +459,54 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     expect(authority).toContain("queried=p1");
   });
 
-  it("编号回执和座位日志给出公开的权威拒绝理由", async () => {
+  it("座位提交返回公开的权威拒绝理由并保留局面与日志", async () => {
     const { reg, roomId, token } = await roomAtPlaying();
-    const game = reg.get(roomId)!.engine!;
+    const room = reg.get(roomId)!;
+    const game = room.engine!;
 
-    async function expectWarning(
-      cmd: GameCommand,
+    async function expectSubmissionRejection(
+      cmd: PlayerSubmission["cmd"],
       requestId: number,
+      reasonCode: PlayerSubmissionRejection["reasonCode"],
       reason: string,
-      detail: string,
-    ): Promise<string> {
+    ): Promise<void> {
       const seat = game.decisionOwner;
-      const offset = game.log.length;
+      const { decisionPoint } = assembleDownlinkShot(
+        room,
+        new Set(),
+        seat,
+        [],
+        false,
+      ).decisionCursor;
+      if (decisionPoint === null) throw new Error("拒绝用例缺少决策点");
+      const submissionId = `拒绝-${requestId}`;
+      const rawOffset = game.log.length;
+      const observer = 1 - seat;
+      const publicLog = projectSeatSummary(game, observer).log;
       const receipts: unknown[] = [];
-      function unexpectedCommand(): never {
-        throw new Error("预期对局命令");
-      }
       const result = await dispatchInbound(
-        cmdMsg(cmd, requestId),
+        submissionMsg({ roomId, seat, submissionId, decisionPoint, cmd }, requestId),
         {
-          cmd: (message, report) =>
-            reg.applyCommandFromSeat(roomId, seat, message, undefined, report),
-          pickCapital: unexpectedCommand,
-          setAutoPilot: unexpectedCommand,
+          submit: (message) => reg.submitFromSeat(roomId, seat, message),
         },
         { sendCommandResult: (raw) => receipts.push(JSON.parse(raw) as unknown) },
       );
       expect(result).toEqual({ ok: true, requestId });
       expect(receipts).toEqual([
-        { type: "commandResult", requestId, outcome: "warning", reason, logOffset: offset + 1 },
+        {
+          type: "submissionResult",
+          requestId,
+          submissionId,
+          outcome: "rejected",
+          reasonCode,
+          reason,
+        },
       ]);
-      const projected = redactSnapshotForSeat(game.snapshot(), 1 - seat).log.slice(offset);
+      expect(game.log).toHaveLength(rawOffset);
+      expect(projectSeatSummary(game, observer).log).toEqual(publicLog);
       expect(
-        assembleGameLogDelta(game, { rawOffset: offset, publicOffset: offset }, 15).message?.lines,
-      ).toEqual(projected);
-      expect(projected[1]).toMatchObject({ detail: `warn: ${reason}，原文见服务器日志` });
-      expect(projected[1]).not.toHaveProperty("warning");
-      expect(game.log[offset + 1].detail).toBe(detail);
-      return JSON.stringify(projected);
+        assembleGameLogDelta(game, { rawOffset, publicOffset: publicLog.length }, 15).message,
+      ).toBeNull();
     }
 
     try {
@@ -448,26 +520,21 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       placePlayer(game, buyerSeat, game.tileIndexOfProperty(city.id));
       armPhase(game, { turnPhase: "AwaitingDecision" });
       armLanding(game, { kind: "PropertyAvailable", propertyId: city.id });
-      await expectWarning(
-        { type: "buyProperty" },
-        85,
-        "银两不足",
-        `warn: 购地 ${city.id} 失败（InsufficientFunds）`,
-      );
+      await expectSubmissionRejection({ type: "buyProperty" }, 85, "insufficientFunds", "银两不足");
       expect(game.findOwner(city.id)).toBeNull();
       expect(game.players[buyerSeat].cash).toBe(0);
-      expect(game.pendingLand).toBeNull();
-      expect(game.activeIndex).toBe(1 - buyerSeat);
-      expect(game.turnNumber).toBe(turnNumber + 1);
+      expect(game.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: city.id });
+      expect(game.activeIndex).toBe(buyerSeat);
+      expect(game.turnNumber).toBe(turnNumber);
 
       const seat = game.activeIndex;
       armHero(game, seat, "caopi", ["fangzhu"]);
       setStamina(game, seat, 30);
-      await expectWarning(
+      await expectSubmissionRejection(
         { type: "respondSkillChoice", seat, use: true, targetSeat: game.players.length },
         86,
-        "目标座位无效",
-        "warn: respondSkillChoice:目标座位无效",
+        "invalidCandidate",
+        "本次技能没有此候选目标",
       );
       expect(game.turnPhase).toBe("AwaitingSkillChoice");
       game.respondSkillChoice(seat, false);
@@ -475,13 +542,12 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       const capitalId = game.board.at(game.activePlayer.capitalIndex).propertyId;
       if (capitalId === null) throw new Error("开局后缺少都城");
       armDebt(game, game.activePlayer.cash + 1, null);
-      const projected = await expectWarning(
+      await expectSubmissionRejection(
         { type: "confirmBankruptcySettle", assets: [{ kind: "property", id: capitalId }] },
         87,
+        "invalidCandidate",
         "都城不可变卖",
-        "warn: 清偿:都城不可变卖",
       );
-      expect(projected).not.toContain(capitalId);
       expect(game.turnPhase).toBe("AwaitingBankruptcySettle");
     } finally {
       reg.dismissRoom(roomId, token);
@@ -527,19 +593,17 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     });
     game.warn("AI 无可选都城,跳过");
 
-    const projected = redactSnapshotForSeat(game.snapshot(), 1).log.slice(offset);
+    const projected = projectSeatSummary(game, 1).log.slice(offset);
     expect(
       assembleGameLogDelta(game, { rawOffset: offset, publicOffset: offset }, 10).message?.lines,
     ).toEqual(projected);
-    expect(projected).toHaveLength(game.log.length - offset);
+    expect(projected).toHaveLength(game.log.length - offset - 2);
     expect(
       projected.filter((line) => line.category === "cmd").map((line) => JSON.parse(line.detail)),
     ).toEqual([
       { type: "pickCapital", seat, tileIndex },
       { type: "resolveTreasureOwner", action: { type: "fair", treasureId: "seal-1" } },
       { type: "resolveTreasureOwner", action: { type: "premium" } },
-      { type: "useHeroSkill" },
-      { type: "useHeroSkill" },
       { type: "useBookSkill", treasureId: "skillbook-leigu", heroId: "zhangxingcai" },
       {
         type: "confirmBankruptcySettle",
@@ -575,206 +639,103 @@ function makeEngine(targetNetWorth = 30000): GameEngine {
   });
 }
 
-it("座位保留收到的选项，单次窥探不会重列选项或在座位摘要里重发牌面", () => {
-  const authority = makeEngine(45000);
-  armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  giveJinnang(authority, 0, ["连环计", "火烧连营", "连环计"]);
-  giveJinnang(authority, 1, ["识破诡计"]);
-  const summary = redactSnapshotForSeat(authority.snapshot(), 0);
-  // 无界面玩家可以接入不同的权威规则实现。本步房间只授权最右的连环计和跳过。
-  summary.choices = summary.choices.filter(
-    (option) => option.handIndex === 2 || option.id === "pass",
-  );
-  const replica = makeEngine();
-  hydrateSeatReplica(replica, summary);
-  expect(readSeatReplica(replica, 0).choices).toEqual(summary.choices);
-  const peek = ev(0, {
-    kind: "peekApplied",
-    viewerSeat: 0,
-    targetSeat: 1,
-    cardId: "军情密探",
-    hand: ["识破诡计"],
-  });
-  foldEventBatch(replica, [peek]);
-  const view = readSeatReplica(replica, 0);
-  expect(view.targetNetWorth).toBe(45000);
-  expect(view.choices).toEqual(summary.choices);
-  expect(view.events).toHaveLength(1);
-  expect(view.events[0]).toMatchObject({ kind: "peekApplied", targetSeat: 1, hand: [] });
-  expect(view.players[1].jinnangHand).toEqual([]);
-  expect(view).not.toHaveProperty("rngState");
-  expect(readSeatReplica(replica, -1).choices).toEqual([]);
-});
-
-describe("过滤批 × 折叠器咬合(#381:事件到了就是「我能看的」)", () => {
-  /** AOE 窗场景(三席:seat2 用横征暴敛,seat0/seat1 各持识破):宣布+开窗(同一结算
-   *  转移=一批)→ B 先不用(一批)→ A 识破+识破生效(应答齐闭窗续结算=一批)。
-   *  批界与引擎真实 flush 节奏一致。 */
-  function scenarioBatches(): GameEvent[][] {
-    return [
-      [
-        ev(2, { kind: "jinnangAnnounced", cardId: "横征暴敛", handIndex: 0, targetSeats: [0, 1] }),
-        ev(2, {
-          kind: "reactionOpened",
-          seq: 1,
-          view: {
-            kind: "jinnang",
-            cardId: "横征暴敛",
-            userSeat: 2,
-            targets: { kind: "seat", ids: [0, 1], requiresSelection: true },
-            queriedBySeat: [0, 1],
-            windowMs: 15000,
-          },
-        }),
-      ],
-      [ev(1, { kind: "reactionAnswered", use: false })],
-      [
-        ev(0, {
-          kind: "reactionAnswered",
-          use: true,
-          cardId: "识破诡计",
-          spentCards: [{ seat: 0, cardId: "识破诡计" }],
-        }),
-        ev(0, {
-          kind: "jinnangVoided",
-          cardId: "横征暴敛",
-          result: { kind: "share", target: { kind: "seat", id: 1 } },
-        }),
-      ],
-    ];
-  }
-
-  /** 副本对:god = god-view 水合(暗牌数组在场);filtered = redacted 水合(数组恒空,
-   *  数量账为准)。手牌状态按场景补齐。 */
-  function enginePair(hands: { p0: number; p1: number; p2: number }) {
-    const god = makeEngine();
-    god.players[0].jinnangHand = Array(hands.p0).fill("识破诡计");
-    god.players[0].jinnangHandCount = hands.p0;
-    god.players[1].jinnangHand = Array(hands.p1).fill("识破诡计");
-    god.players[1].jinnangHandCount = hands.p1;
-    god.players[2].jinnangHand = Array(hands.p2).fill("横征暴敛");
-    god.players[2].jinnangHandCount = hands.p2;
-    const filtered = makeEngine();
-    for (const p of filtered.players) {
-      p.jinnangHand = [];
-      p.jinnangHandCount = 0;
-    }
-    filtered.players[0].jinnangHandCount = hands.p0;
-    filtered.players[1].jinnangHandCount = hands.p1;
-    filtered.players[2].jinnangHandCount = hands.p2;
-    return { god, filtered };
-  }
-
-  it("viewer=1(被询问):过滤批折叠后与 god-view 折叠在可见面等价", () => {
-    const batches = scenarioBatches();
-    const { god, filtered } = enginePair({ p0: 1, p1: 1, p2: 1 });
-
-    // 开窗批后:窗挂着——询问集数量一致、自己成员一致、他人身份不见
-    foldEventBatch(god, batches[0]!);
-    foldEventBatch(filtered, redactEvents(batches[0]!, 1));
-    const godView = seatReactionOf(god)!.view;
-    const myView = seatReactionOf(filtered)!.view;
-    expect(godView.kind).toBe("jinnang");
-    expect(godView.kind === "jinnang" && godView.queriedBySeat).toEqual([0, 1]);
-    expect(myView.kind === "jinnang" && myView.queriedBySeat).toEqual([-1, 1]);
-    // 控制器可见面(reactionQueriesSeat)两视角判定一致:自己是被询问者
-    expect(reactionQueriesSeat(myView, 1)).toBe(true);
-    expect(reactionQueriesSeat(myView, 0)).toBe(false);
-    expect(reactionQueriesSeat(godView, 1)).toBe(true);
-
-    // 应答批:首条应答后窗必须仍开着(god 与 filtered 同步;清零口径会在此误闭窗)
-    foldEventBatch(god, batches[1]!);
-    foldEventBatch(filtered, redactEvents(batches[1]!, 1));
-    expect(seatReactionOf(god)).not.toBeNull();
-    expect(seatReactionOf(filtered)).not.toBeNull();
-
-    // 应答齐批:闭窗+识破生效(两视角同时;第二条应答不炸「无挂起反应窗」)
-    foldEventBatch(god, batches[2]!);
-    foldEventBatch(filtered, redactEvents(batches[2]!, 1));
-    expect(seatReactionOf(god)).toBeNull();
-    expect(seatReactionOf(filtered)).toBeNull();
-
-    // 可见面等价:弃堆/数量账(暗牌数组差异不外显)
-    expect(filtered.players[0].jinnangHandCount).toBe(god.players[0].jinnangHandCount);
-    expect(filtered.players[1].jinnangHandCount).toBe(god.players[1].jinnangHandCount);
-    expect(filtered.jinnangDiscard).toEqual(god.jinnangDiscard);
-    expect(filtered.turnPhase).toBe(god.turnPhase);
-  });
-
-  it("viewer=2(使用者,不在询问列):只匿他人身份,闭窗时机与可见面照旧", () => {
-    const batches = scenarioBatches();
-    const { god, filtered } = enginePair({ p0: 1, p1: 1, p2: 1 });
-    filtered.players[2].jinnangHand = ["横征暴敛"];
-    for (const b of batches) {
-      foldEventBatch(god, b);
-      foldEventBatch(filtered, redactEvents(b, 2));
-    }
-    // 全程无炸;窗已收;开窗批里询问集对 viewer=2 全匿(数量保留)
-    expect(seatReactionOf(filtered)).toBeNull();
-    const opened = (redactEvents(batches[0]!, 2)[1] ?? null) as Extract<
-      GameEvent,
-      { kind: "reactionOpened" }
-    > | null;
-    expect(opened?.view).toMatchObject({ queriedBySeat: [-1, -1] });
-    expect(filtered.players[2].jinnangHandCount).toBe(god.players[2].jinnangHandCount);
-    expect(filtered.jinnangDiscard).toEqual(god.jinnangDiscard);
-  });
-});
-
-// ──────────────────────────── ④ 快照投影 × 折叠咬合(#461)────────────────────────────
-describe("redactSnapshotForSeat · 快照路径查询集数量语义(#461)", () => {
-  /** 权威端的三席 AOE 窗：seat2 用横征暴敛，询问集 [0,1]。 */
-  function snapshotAtOpenWindow() {
-    const e = makeEngine();
-    armReaction(
-      e,
-      {
-        kind: "jinnang",
-        cardId: "横征暴敛",
-        userSeat: 2,
-        targets: { kind: "seat", ids: [0, 1], requiresSelection: true },
-        queriedBySeat: [0, 1],
-        windowMs: 15000,
-      },
-      { kind: "jinnang", cardId: "横征暴敛", userSeat: 2, targets: [0, 1] },
+it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
+  const { reg, roomId, token } = await roomAtPlaying();
+  const room = reg.get(roomId)!;
+  const authority = room.engine!;
+  try {
+    armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(authority, 0, ["连环计", "火烧连营", "连环计"]);
+    giveJinnang(authority, 1, ["识破诡计"]);
+    const incoming: SnapshotMsg = JSON.parse(
+      assembleDownlinkShot(room, new Set([0, 1]), 0, [], true).snapshot,
     );
-    return e.snapshot();
+    if (incoming.decisionOptions?.kind !== "playJinnang") throw new Error("缺少出牌授权");
+    // 替代权威本次只授予「连环计」右牌位和跳过。
+    const choices = incoming.choices.filter(
+      (option) => option.handIndex === 2 || option.id === "pass",
+    );
+    const decisionOptions = { ...incoming.decisionOptions, choices };
+    const replica = hydrateSeatReplica({ ...incoming, choices, decisionOptions });
+    const peek = ev(0, {
+      kind: "peekApplied",
+      viewerSeat: 0,
+      targetSeat: 1,
+      cardId: "军情密探",
+      hand: ["识破诡计"],
+    });
+    const frame: EventBatchMsg = {
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: incoming.decisionPoint,
+      decisionOptions,
+      decisionDetails: { choices, offeredHeroes: [] },
+      events: [peek],
+    };
+    expect(replica.snapshot.choices).toEqual(choices);
+    applySeatEventBatch(replica, frame);
+
+    expect(replica.snapshot.choices).toEqual(choices);
+    expect(replica.decision.decisionOptions).toEqual(decisionOptions);
+    expect(replica.snapshot.events).toMatchObject([
+      { kind: "peekApplied", targetSeat: 1, hand: [] },
+    ]);
+    expect(replica.snapshot.players[1].jinnangHand).toEqual([]);
+    expect(replica.snapshot).not.toHaveProperty("rngState");
+  } finally {
+    reg.dismissRoom(roomId, token);
   }
+});
 
-  it("被询问座位:投影保查询集数量([-1,1]),水合覆盖折叠态后首答不误闭窗", () => {
-    const mine = redactSnapshotForSeat(snapshotAtOpenWindow(), 1);
-    // 投影形状:身份匿名、数量保留(与 redactEvents 同一口径)——开窗拍校准全量快照
-    // 会无条件覆盖折叠态,查询集若被覆盖成长度 1,折叠器闭窗算术(answers 数 ≥ 查询数)
-    // 在首条应答即全员误闭窗(#461 根因:非应答端横幅提前消失)。
-    const view = mine.pendingReaction?.view;
-    expect(view?.kind).toBe("jinnang");
-    expect(view?.kind === "jinnang" && view.queriedBySeat).toEqual([-1, 1]);
-    // 公开派生载荷同口径(wire 双份同裁;客户端本地派生跟随挂起态)
-    const pub = mine.reaction;
-    expect(pub?.kind).toBe("jinnang");
-    expect(pub?.kind === "jinnang" && pub.queriedBySeat).toEqual([-1, 1]);
-    // 控制器可见面:自己仍判定被询问,他人身份不可见
-    expect(reactionQueriesSeat(mine.pendingReaction!.view, 1)).toBe(true);
-    expect(reactionQueriesSeat(mine.pendingReaction!.view, 0)).toBe(false);
+it("开局事件只给本席起手牌面，起手珍宝和手牌张数公开", async () => {
+  const { reg, roomId, token } = await roomAtPlaying();
+  const room = reg.get(roomId)!;
+  try {
+    for (const seat of [0, 1]) {
+      const frame: EventBatchMsg = JSON.parse(
+        assembleDownlinkShot(room, new Set([0, 1]), seat, room.engine!.gameEvents, false).events!,
+      );
+      const opened = frame.events.find((event) => event.kind === "gameStarted");
+      if (opened === undefined) throw new Error("缺少开局事件");
+      expect(opened.openingAssets[seat].jinnangHand).toHaveLength(
+        opened.openingAssets[seat].jinnangHandCount,
+      );
+      expect(opened.openingAssets[1 - seat]).not.toHaveProperty("jinnangHand");
+      expect(opened.openingAssets[1 - seat].jinnangHandCount).toBeGreaterThan(0);
+      expect(opened.openingAssets[1 - seat].treasures).toEqual(
+        room.engine!.players[1 - seat].treasures,
+      );
+    }
+  } finally {
+    reg.dismissRoom(roomId, token);
+  }
+});
 
-    // 咬合(校准拍真实次序=水合覆盖折叠态):首条应答后窗必须仍开着——修复前此处
-    // 挂长度 1 的查询集,host 应答批一到副本即误闭窗(非应答端横幅提前消失)。
-    const restored = makeEngine();
-    hydrateSeatReplica(restored, mine);
-    expect(readSeatReplica(restored, 1).pendingReaction).toEqual(mine.pendingReaction);
-    foldEventBatch(restored, [ev(0, { kind: "reactionAnswered", use: false })]);
-    const partlyAnswered = readSeatReplica(restored, 1);
-    expect(partlyAnswered.pendingReaction?.answers).toEqual([{ seat: 0, use: false }]);
-    const reconnected = makeEngine();
-    hydrateSeatReplica(reconnected, partlyAnswered);
-    foldEventBatch(reconnected, [ev(1, { kind: "reactionAnswered", use: false, spentCards: [] })]);
-    expect(readSeatReplica(reconnected, 1).pendingReaction).toBeNull();
-  });
+it("反应窗跨两次应答与重新水合保持逐席可见性", () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 2 });
+  giveJinnang(engine, 2, ["横征暴敛"]);
+  for (const seat of [0, 1]) giveJinnang(engine, seat, ["识破诡计"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  const mine = seatReplicaForTest(engine, 1);
+  const spectator = seatReplicaForTest(engine, 2);
+  expect(mine.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, 1] });
+  expect(reactionQueriesSeat(mine.snapshot.pendingReaction!.view, 1)).toBe(true);
+  expect(reactionQueriesSeat(mine.snapshot.pendingReaction!.view, 0)).toBe(false);
+  expect(spectator.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, -1] });
+  expect(reactionQueriesSeat(spectator.snapshot.pendingReaction!.view, 2)).toBe(false);
 
-  it("非被询问座位:全匿数量保留([-1,-1]),判定不被询问", () => {
-    const other = redactSnapshotForSeat(snapshotAtOpenWindow(), 2);
-    const view = other.pendingReaction?.view;
-    expect(view?.kind === "jinnang" && view.queriedBySeat).toEqual([-1, -1]);
-    expect(reactionQueriesSeat(other.pendingReaction!.view, 2)).toBe(false);
-  });
+  engine.submitCommand({ type: "respondReaction", seat: 0, use: false });
+  applySeatEventsForTest(mine, engine, 1);
+  applySeatEventsForTest(spectator, engine, 2);
+  expect(mine.snapshot.pendingReaction?.answers).toEqual([{ seat: 0, use: false }]);
+  expect(spectator.snapshot.pendingReaction?.answers).toEqual([{ seat: 0, use: false }]);
+  const rejoined = seatReplicaForTest(engine, 1);
+  expect(rejoined.snapshot.pendingReaction?.answers).toEqual(
+    mine.snapshot.pendingReaction?.answers,
+  );
+
+  engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
+  applySeatEventsForTest(rejoined, engine, 1);
+  expect(rejoined.snapshot.pendingReaction).toBeNull();
 });

@@ -1,16 +1,14 @@
 // 控制器一次发布座位可观察的局面和交互状态，组件订阅渲染。
-// 同时持有屏幕、交互门与提示等 UI 态;可变引擎实例另存模块引用。
+// 同时持有屏幕、交互门与提示等 UI 态。
 import { useMemo, useRef } from "react";
 import { create } from "zustand";
-import type { GameEngine } from "@dafung/core/engine/authority";
-import type { SnapshotPlayer as CoreSnapshotPlayer } from "@dafung/core/engine/snapshot";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
-import type { SeatSnapshot } from "@dafung/core/room/seat-projection";
+import type { SeatPlayer, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 // 提示 TTL 与 netStore 共用 timings.UI.hintTtlMs。
 import { UI } from "@app/fx/timings";
 
 /** core 玩家快照行,heroes 保留槽位的已授技与冷却账。 */
-export type SnapshotPlayer = CoreSnapshotPlayer;
+export type SnapshotPlayer = SeatPlayer;
 
 /** 快照里的珍宝行(serializeGame 只序列化 id/name/level/desc,不含价字段——价格由
  *  展示层 guidePriceOf(level) 等推导)。卷轴组件的 props 按此声明,避免把快照珍宝
@@ -18,36 +16,16 @@ export type SnapshotPlayer = CoreSnapshotPlayer;
 export type SnapshotTreasure = SnapshotPlayer["treasures"][number];
 
 /** 单机和联机均由控制器发布观察座位的局面。 */
-export type GameSnapshot = SeatSnapshot;
-
-// ──────────────────────────── engine 引用管理 ────────────────────────────
-// engine 是带方法/循环引用的可变实例,不属于响应式数据:
-// ① 不序列化——zustand state 若混入 engine,DevTools/persist/浅比较全被污染;
-// ② 不订阅——React 只该对"可渲染的数据"重渲,对实例本身不感兴趣;
-// ③ 全局唯一——同一时刻只存在一局,模块级单例最干净(比藏在 store 的
-//    non-reactive 字段好:不占用 store 类型,控制器可直接导入绑定)。
-let currentEngine: GameEngine | null = null;
+export type GameSnapshot = Readonly<SeatSnapshot>;
 
 // 唯一提示过期定时器,由 pushHint/reset 清理。
 let gameHintTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** 取当前引擎实例(无对局时 null)。供 UI 派生读取;对局命令由控制器上行。 */
-export function getEngine(): GameEngine | null {
-  return currentEngine;
-}
-
-/** 绑定客户端水合副本(单机开局 / 联机换图重建时调用)。 */
-export function setEngine(engine: GameEngine | null): void {
-  currentEngine = engine;
-}
-
-// ──────────────────────────── store 定义 ────────────────────────────
 
 /** 应用当前屏(setup = 首页;solo-setup = 单机配置页;lobby = 联机大厅;game = 对局)。 */
 type Screen = "setup" | "solo-setup" | "lobby" | "game";
 
 interface GameStoreState {
-  // ── 引擎数据(快照;null = 尚未开局)──
+  // ── 座位局面(null = 尚未开局)──
   snapshot: GameSnapshot | null;
   seatView: SeatInteractionView<GameSnapshot> | null;
   /** 当前快照的反应窗在本机单调时钟上的截止时刻。 */
@@ -71,8 +49,7 @@ interface GameStoreState {
   /** 短暂提示,过期由 store 统一管理;重复 push 重新计时,level 决定样式。 */
   pushHint: (hint: string | null, level?: "error" | "info") => void;
   setScreen: (screen: Screen) => void;
-  /** 测试显式重置模块单例,避免 Bun 跨文件共享状态串扰(ADR-0065)。
-   *  引擎引用另由 setEngine(null) 解绑。 */
+  /** 测试显式重置模块单例，避免 Bun 跨文件共享状态串扰(ADR-0065)。 */
   reset: () => void;
 }
 

@@ -50,7 +50,7 @@ describe("bot 步进配速接线(#730,ADR-0061)", () => {
     try {
       // seed 5 选都序 = bot1 → bot2 → 人类:构造同步段 bot1 落子后链挂起在配速定时器上
       expect(clock.delays).toContain(600);
-      expect(c.engine.currentSetupPlayerIndex).not.toBe(0); // 链未跑完:还没轮到人类
+      expect(c.seatSnapshot!.currentSetupPlayerIndex).not.toBe(0); // 链未跑完:还没轮到人类
     } finally {
       c.destroy();
     }
@@ -61,7 +61,7 @@ describe("bot 步进配速接线(#730,ADR-0061)", () => {
     const c = makeController(clock, 0);
     try {
       expect(clock.delays).not.toContain(600);
-      expect(c.engine.currentSetupPlayerIndex).toBe(0); // 两个 bot 已落子,等人类
+      expect(c.seatSnapshot!.currentSetupPlayerIndex).toBe(0); // 两个 bot 已落子,等人类
     } finally {
       c.destroy();
     }

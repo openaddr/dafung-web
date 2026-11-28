@@ -9,6 +9,7 @@ import { findHolding } from "./player";
 import { formatMoney } from "./money";
 import { canUpgrade } from "./economy";
 import { resetToFull } from "./defense";
+import { emitGameEvent } from "./game-events";
 import { heroDieFaces } from "./skills";
 import type { Player } from "./model";
 
@@ -136,7 +137,10 @@ export function resolveTreasureOwner(
     price,
   };
   const r = g.payOrLiquidate(mover, owner, price);
-  if (r === "liquidating") return; // 清算自救:escrow 挂起,confirmBankruptcySettle 里交割/记账
+  if (r === "liquidating") {
+    emitGameEvent(g, tv.ownerIdx, { kind: "treasureReserved", treasureId: treasure.id });
+    return;
+  }
   g.deliverEscrow(); // 付款到账:交货;清算中的认破产由 declareBankruptcy 退宝
   // 直付交割银两浮字由 treasureTraded 事件在 fx 面派生(买家付/卖家收)。
   if (price > 0) g.dispatchMoment("CashLost", { subject: g.players.indexOf(mover), amount: price }); // 时机·CashLost:被动失银(珍宝交涉付款,访客不可拒)

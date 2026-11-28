@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import { foldEventBatch } from "@app/net/event-fold";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -15,8 +14,8 @@ import {
   setStamina,
 } from "@dafung/core/engine/planter";
 import guanzhong from "../packages/core/maps/guanzhong.json";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
-import { cmdMsg, type InboundMsg } from "@dafung/core/protocol/wire";
+
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const { board, catalog } = loadMap(guanzhong);
 
@@ -35,24 +34,16 @@ function makeEngine(targetNetWorth = 30000): GameEngine {
 }
 
 function submit(engine: GameEngine, command: GameCommand): void {
-  const message: InboundMsg = JSON.parse(cmdMsg(command));
-  if (message.type !== "cmd") throw new Error("缺少提交命令");
-  engine.submitCommand(message.cmd);
+  engine.submitCommand(command);
 }
 
 function project(authority: GameEngine, seat: number) {
-  const replica = makeEngine();
-  replica.restoreFromSnapshot(
-    JSON.parse(JSON.stringify(redactSnapshotForSeat(authority.snapshot(), seat))),
-  );
+  const replica = seatReplicaForTest(authority, seat);
   return {
     replica,
     apply(engine: GameEngine, command: GameCommand) {
       submit(engine, command);
-      foldEventBatch(
-        replica,
-        JSON.parse(JSON.stringify(redactEvents(engine.snapshot().events, seat))),
-      );
+      applySeatEventsForTest(replica, engine, seat);
     },
   };
 }
@@ -135,8 +126,8 @@ it("Bot 即席让过识破后，事件批恢复权威与副本的出牌阶段", 
   expect(
     authority.snapshot().events.filter((event) => event.kind === "jinnangPhaseResumed"),
   ).toEqual([expect.objectContaining({ turnPhase: "AwaitingJinnang" })]);
-  expect(replica.turnPhase).toBe("AwaitingJinnang");
-  expect(replica.players[0].jinnangHandCount).toBe(1);
+  expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
+  expect(replica.snapshot.players[0].jinnangHandCount).toBe(1);
 });
 
 it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续出牌", () => {
@@ -157,10 +148,10 @@ it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续�
   apply(authority, { type: "respondReaction", seat: 1, use: false });
 
   expect(authority.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.decisionOwner).toBe(1);
-  expect(replica.players[1]).toMatchObject({ stamina: 0, resting: false, skipTurns: 0 });
-  expect(replica.players[1].properties[0].defense).toBe(2);
+  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
+  expect(replica.snapshot.decisionOwner).toBe(1);
+  expect(replica.snapshot.players[1]).toMatchObject({ stamina: 0, resting: false, skipTurns: 0 });
+  expect(replica.snapshot.players[1].properties[0].defense).toBe(2);
   expect(authority.snapshot().events.filter((event) => event.kind === "staminaChanged")).toEqual([
     expect.objectContaining({ seat: 1, delta: -6, reason: "damage" }),
   ]);
@@ -169,16 +160,16 @@ it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续�
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(authority.snapshot())));
   apply(restored, { type: "respondSkillChoice", seat: 1, use: true, targetSeat: 0 });
 
-  expect(replica.players[0]).toMatchObject({ cash: 10010, skipTurns: 1 });
-  expect(replica.players[1]).toMatchObject({ stamina: 0, resting: true, skipTurns: 2 });
-  expect(replica.players[1].properties[0]).toMatchObject({
+  expect(replica.snapshot.players[0]).toMatchObject({ cash: 10010, skipTurns: 1 });
+  expect(replica.snapshot.players[1]).toMatchObject({ stamina: 0, resting: true, skipTurns: 2 });
+  expect(replica.snapshot.players[1].properties[0]).toMatchObject({
     level: 1,
     defense: 40,
     damageRanking: [{ seat: 0, damage: 2 }],
   });
   expect(restored.activeIndex).toBe(0);
   expect(restored.turnPhase).toBe("AwaitingJinnang");
-  expect(replica.turnPhase).toBe("AwaitingJinnang");
+  expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
   expect(restored.choicesFor().find((option) => option.id === "袭扰")?.available).toBe(true);
 });
 

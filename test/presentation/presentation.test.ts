@@ -436,7 +436,14 @@ describe("事件→动效映射表(合成批)", () => {
   it("得宝、交割与破产直译表现，终局交给胜利卷轴", () => {
     const e = E();
     const gain = synth(e, [
-      { kind: "treasureGained", seat: 0, round: 1, turn: 1, treasureId: "t1" },
+      {
+        kind: "treasureGained",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        treasureId: "t1",
+        treasure: { id: "t1", name: "草帽", level: 1 },
+      },
     ]);
     const gainPos = e.board.positionOf(e.players[0].position);
     expect(gain[0]).toEqual({
@@ -461,6 +468,7 @@ describe("事件→动效映射表(合成批)", () => {
           sellerSeat: 1,
           treasureId: "t",
           price: 120,
+          fromReserve: false,
         },
       ]).map((ev) => ev.kind === "cashDelta" && [ev.amount, ev.sound]),
     ).toEqual([
@@ -506,6 +514,7 @@ describe("事件→动效映射表(合成批)", () => {
         tileIndex: cap,
         propertyId: capProp,
         cost: 100,
+        holding: e.players[0].properties[0],
       },
     ]);
     const capPos = e.board.positionOf(cap);
@@ -643,7 +652,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     )!;
     const propId = tile.propertyId!;
     // 承让方已持有(提取时刻态):宣告归属色=承让方
-    e.players[1].properties.push({
+    const holding = {
       burning: null,
       damageRanking: [],
       propertyId: propId,
@@ -651,9 +660,18 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
       level: 2,
       maxLevel: 4,
       defense: 30,
-    });
+    };
+    e.players[1].properties.push(holding);
     const taken = synth(e, [
-      { kind: "assetTransferred", seat: 0, round: 1, turn: 1, propertyId: propId, toSeat: 1 },
+      {
+        kind: "assetTransferred",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        propertyId: propId,
+        toSeat: 1,
+        holding,
+      },
     ]);
     expect(taken.map((ev) => ev.kind)).toEqual(["propertyChanged"]);
     if (taken[0].kind === "propertyChanged") {
@@ -665,7 +683,15 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     // 回无主(持有离手后提取):归属色=null
     e.players[1].properties = [];
     const released = synth(e, [
-      { kind: "assetTransferred", seat: 0, round: 1, turn: 1, propertyId: propId, toSeat: null },
+      {
+        kind: "assetTransferred",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        propertyId: propId,
+        toSeat: null,
+        holding: null,
+      },
     ]);
     if (released[0].kind === "propertyChanged") expect(released[0].ownerColorIndex).toBeNull();
     else throw new Error("assetTransferred 应产易主宣告");

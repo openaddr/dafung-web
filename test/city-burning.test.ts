@@ -1,6 +1,4 @@
 import { expect, it } from "bun:test";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -16,8 +14,10 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
-import { cmdMsg, type InboundMsg } from "@dafung/core/protocol/wire";
+
+import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
+import { seatHoldingOf } from "@dafung/core/protocol/seat-record";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
 const CITY = "prop-jinyang";
@@ -41,25 +41,22 @@ function json<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function reconnect(authority: GameEngine): GameEngine {
-  const replica = makeEngine();
-  hydrateSeatReplica(replica, json(redactSnapshotForSeat(authority.snapshot(), VIEW_SEAT)));
-  return replica;
+function reconnect(authority: GameEngine): SeatReplica {
+  return seatReplicaForTest(authority, VIEW_SEAT);
 }
 
-function submit(authority: GameEngine, replica: GameEngine, cmd: GameCommand): void {
-  const message = JSON.parse(cmdMsg(cmd)) as Extract<InboundMsg, { type: "cmd" }>;
-  authority.submitCommand(message.cmd);
-  foldEventBatch(replica, json(redactEvents(authority.gameEvents, VIEW_SEAT)));
+function submit(authority: GameEngine, replica: SeatReplica, cmd: GameCommand): void {
+  authority.submitCommand(cmd);
+  applySeatEventsForTest(replica, authority, VIEW_SEAT);
 }
 
-function castFireBlast(authority: GameEngine, replica: GameEngine): void {
+function castFireBlast(authority: GameEngine, replica: SeatReplica): void {
   const command = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
   submit(authority, replica, command);
   submit(authority, replica, { ...command, targets: [TILE] });
 }
 
-function castFireWall(authority: GameEngine, replica: GameEngine): void {
+function castFireWall(authority: GameEngine, replica: SeatReplica): void {
   const command = { type: "useJinnang", cardId: "火烧连营" } as const;
   submit(authority, replica, command);
   submit(authority, replica, { ...command, targets: [TILE] });
@@ -86,8 +83,14 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
     damageRanking: [{ seat: 0, damage: 10 }],
   };
   expect(findHolding(authority.players[1], CITY)).toMatchObject(ignition);
-  expect(findHolding(replica.players[1], CITY)).toMatchObject(ignition);
-  expect(findHolding(reconnect(authority).players[1], CITY)).toMatchObject(ignition);
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject(ignition);
+  expect(
+    reconnect(authority).snapshot.players[1].properties.find(
+      ({ propertyId }) => propertyId === CITY,
+    ),
+  ).toMatchObject(ignition);
 
   const snapshot = json(authority.snapshot());
   snapshot.players[1].properties[0].burning = { ...ignition.burning, marks: 2, progress: 1 };
@@ -105,8 +108,14 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
     damageRanking: [{ seat: 0, damage: 10 }],
   };
   expect(findHolding(authority.players[1], CITY)).toMatchObject(refreshed);
-  expect(findHolding(replica.players[1], CITY)).toMatchObject(refreshed);
-  expect(findHolding(reconnect(authority).players[1], CITY)).toMatchObject(refreshed);
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject(refreshed);
+  expect(
+    reconnect(authority).snapshot.players[1].properties.find(
+      ({ propertyId }) => propertyId === CITY,
+    ),
+  ).toMatchObject(refreshed);
 
   placePlayer(authority, 1, TILE);
   armPhase(authority, { turnPhase: "AwaitingDecision" });
@@ -116,8 +125,14 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
 
   const upgraded = { level: 2, defense: 30, burning: null, damageRanking: refreshed.damageRanking };
   expect(findHolding(authority.players[1], CITY)).toMatchObject(upgraded);
-  expect(findHolding(replica.players[1], CITY)).toMatchObject(upgraded);
-  expect(findHolding(reconnect(authority).players[1], CITY)).toMatchObject(upgraded);
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject(upgraded);
+  expect(
+    reconnect(authority).snapshot.players[1].properties.find(
+      ({ propertyId }) => propertyId === CITY,
+    ),
+  ).toMatchObject(upgraded);
 });
 
 it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并可破防灭火", () => {
@@ -165,7 +180,9 @@ it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并�
     defense: 30,
     burning: null,
   });
-  expect(replica.players[1].properties).toEqual(authority.players[1].properties);
+  expect(replica.snapshot.players[1].properties).toEqual(
+    authority.players[1].properties.map(seatHoldingOf),
+  );
   expect(authority.players[2].properties).toEqual(protectedResult.players[2].properties);
 });
 
@@ -177,9 +194,11 @@ it("施火者破产后仍是伤害来源，燃烧城被债主接收后清除异�
   submit(authority, replica, { type: "declareBankruptcy" });
 
   expect(authority.players[0].isBankrupt).toBe(true);
-  expect(replica.players[0].isBankrupt).toBe(true);
-  for (const engine of [authority, replica, reconnect(authority)]) {
-    expect(findHolding(engine.players[1], CITY)).toMatchObject({
+  expect(replica.snapshot.players[0].isBankrupt).toBe(true);
+  for (const engine of [authority, replica.snapshot, reconnect(authority).snapshot]) {
+    expect(
+      engine.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+    ).toMatchObject({
       defense: 20,
       burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
     });
@@ -190,8 +209,10 @@ it("施火者破产后仍是伤害来源，燃烧城被债主接收后清除异�
   replica = reconnect(authority);
   submit(authority, replica, { type: "declareBankruptcy" });
 
-  for (const engine of [authority, replica, reconnect(authority)]) {
-    expect(findHolding(engine.players[2], CITY)).toMatchObject({
+  for (const engine of [authority, replica.snapshot, reconnect(authority).snapshot]) {
+    expect(
+      engine.players[2].properties.find(({ propertyId }) => propertyId === CITY),
+    ).toMatchObject({
       level: 2,
       defense: 30,
       burning: null,

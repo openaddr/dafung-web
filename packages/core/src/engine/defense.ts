@@ -12,6 +12,7 @@ import {
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL } from "./constants";
 import type { PropertyDef } from "./economy";
 import { emitGameEvent } from "./game-events";
+import { seatHoldingOf } from "../protocol/seat-record";
 import { findHolding } from "./player";
 import type { CityBurning, Player, PropertyHolding } from "./model";
 
@@ -218,6 +219,7 @@ function settleCityDamage(
       kind: "assetTransferred",
       propertyId,
       toSeat: conquest.toSeat,
+      holding: newOwner === null ? null : seatHoldingOf(h),
       conquest: damageSource.kind,
     });
   }

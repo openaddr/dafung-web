@@ -25,8 +25,6 @@
 //      (ADR-0020 既定口径,范围定义非吞错);
 //   3. 折叠器不折清单与 server 侧校准集合的「同决策对账」(#431 下行装配票)以本表为
 //      对账底册:calibration-only 与 fold+calibration 的漂移窗即校准集合的消费面。
-import type { GameEngine } from "./authority";
-import type { Player } from "./model";
 import type { GameEvent, GameEventBody } from "./game-events";
 import { heroById, type HeroDef } from "./heroes";
 import { activeSkillById, type ActiveSkillDef } from "./skills";
@@ -56,7 +54,7 @@ export const EVENT_TIERS = {
   gameStarted: {
     fold: "must-fold",
     fx: "presented",
-    why: "开局批锚同步 Playing、首动者与轮次锚点，起兵主题随开局响起",
+    why: "公布首动者、轮次锚点及逐席起手资产，同批首回合摸牌与出牌接续落账",
   },
   setupCompleted: {
     fold: "calibration-only",
@@ -103,9 +101,9 @@ export const EVENT_TIERS = {
   },
   // ── 城池族 ──
   capitalSelected: {
-    fold: "fold+calibration",
+    fold: "must-fold",
     fx: "presented",
-    why: "建城入册(占都/落位/Lv1 持有);建城扣费无 cashChanged,Setup 期现金不入折叠由开局校准覆盖(#386 注记)",
+    why: "按权威成交费用扣款，应用都城、落位和初始持有期。下一组选都候选沿用开局校准",
   },
   propertyBought: {
     fold: "must-fold",
@@ -162,22 +160,32 @@ export const EVENT_TIERS = {
   treasureGained: {
     fold: "must-fold",
     fx: "presented",
-    why: "得宝入册(流水号实例 id 按静态表回溯);表现=treasure 音",
+    why: "按权威交付的珍宝记录入册，表现为得宝音效",
   },
   treasureSold: {
     fold: "fold+calibration",
     fx: "silent",
-    why: "只做出册防双计(交割价随 treasureTraded、变卖所得随 assetLiquidated);窃玉缺口级联查无略过,水合纠正",
+    why: "成交时由 treasureTraded 对账，变卖时由 assetLiquidated 对账；保留既有窗沿校准",
+  },
+  treasureReserved: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "挂债时卖家已移出一件珍宝；之后清偿交割只更新买家库存",
+  },
+  treasureReturned: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "买家破产时将托管珍宝退回仍在场的卖家，按权威记录入册",
   },
   treasureTraded: {
     fold: "must-fold",
     fx: "presented",
-    why: "escrow/visitor 收口+买卖双方按价动账(交易最终事实);托管置位半边无事件由校准覆盖",
+    why: "双方按成交价动账，直付时从卖家库存移出一件珍宝",
   },
   treasureStolen: {
-    fold: "calibration-only",
+    fold: "fold+calibration",
     fx: "presented",
-    why: "窃玉偷香转移=校准兜底五项之二:双方珍宝列表由校准覆盖,事件只宣告不折;表现=窃得浮字",
+    why: "从失主库存移出一件珍宝，窃方由得宝事件入册；表现为窃得浮字",
   },
   // ── 名将族 ──
   heroRecruited: {
@@ -188,7 +196,7 @@ export const EVENT_TIERS = {
   playerBankrupt: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "出局善后(isBankrupt/清都城/整槽释放回招贤池/清手入弃堆);现金清零/债主收款/珍宝转债主=破产清算强制全量节点不折;表现=bankrupt 音",
+    why: "破产出局清都城、名将和手牌。弃牌堆的原私有牌面由破产校准补齐，演出为破产仪式",
   },
   heroDismissed: {
     fold: "must-fold",
@@ -319,6 +327,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "清偿完成:清待偿债务与交涉,按交割及现金技能结算后的绝对余额落双方现金,避免与 treasureTraded 重复计款;表现=清偿响一次账册合拢,同次交割沿用铜钱交接",
   },
+  bankruptcySwept: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "破产者清空现金和珍宝，债主应用扫账后的余额并逐件接收珍宝",
+  },
 } as const satisfies {
   readonly [K in GameEventBody["kind"]]: EventTier;
 };
@@ -341,15 +354,15 @@ export type FxPresentedKind = {
 // ─────────────────────── 双消费器共享批上下文(#430 票项 3)───────────────────────
 /** 行动者座位契约校验(零兜底):座位型事件恒带有效 seat;null/越界=产出侧 bug,
  *  当场炸出。fold(折叠目标解析)与 extract(表现锚定)共用同一校验与文案。 */
-export function eventSeat(engine: GameEngine, ev: GameEvent): number {
-  if (ev.seat == null || ev.seat < 0 || ev.seat >= engine.players.length)
+export function eventSeat(players: readonly unknown[], ev: GameEvent): number {
+  if (ev.seat === null || !Number.isInteger(ev.seat) || ev.seat < 0 || ev.seat >= players.length)
     throw new Error(`事件消费:${ev.kind} 无有效座位(seat=${ev.seat},产出侧契约违反)`);
   return ev.seat;
 }
 
 /** 目标座位解析(零兜底):事件携带的座位越界=契约违反,当场炸出(不静默写 undefined)。 */
-export function eventSeatPlayer(engine: GameEngine, seat: number, label: string): Player {
-  const p = engine.players[seat];
+export function eventSeatPlayer<P>(players: readonly P[], seat: number, label: string): P {
+  const p = players[seat];
   if (p == null) throw new Error(`事件消费:${label} 目标座位越界 seat=${seat}(契约违反)`);
   return p;
 }

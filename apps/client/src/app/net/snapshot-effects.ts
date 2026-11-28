@@ -1,23 +1,13 @@
-// 事件批表现消费器(联机端,#385,ADR-0020 折叠切换③):联机端无本地引擎推进,
-// 演出因果来自服务端事件批下行通道(#390:{type:"events"} 消息 → netStore lastEvents
-// 暂存)。本模块持「到达序消费游标 + 表现播放队列」,在每帧快照 hydrate 后把暂存批
-// 直译为表现事件(event-extract.extractBatchEvents,与单机同一消费函数)交给
-// orchestrator.present 播放。旧版相邻快照 diff 提取(prevPos/prevCash/prevBankrupt/
-// prevProps/prevJinnangPlay.seq)已全部退役——动效因果是协议一等公民,不再猜测。
-//
-// 时序契约:服务端同一 flush 先发 events 消息、后发快照(因果在前、状态在后),WS
-// 有序,故快照处理时 netStore 暂存批恰为本 tick 的转移事件;在 hydrate 之后消费,
-// 坐标/行军路径解析基于转移后引擎态。空批 flush 无 events 消息,游标不推进即跳过。
-// 断线即丢(无排队无补发,ADR-0020 决策 4):断线时游标对齐当前到达序,重连后不补播
-// 旧演出(整局状态已由重连快照重建)。
+// 单机和联机共用事件批演出队列。局面由控制器水合或折叠后，事件批按到达序提取一次。
+// 行军锚只看折叠前的棋子位置，演出坐标在提取时定格。断线时收回旧队列，恢复摘要不补播。
 //
 // 落后即校准(#610,ADR-0029 不变量③):产出快于播放时 fxQueue 无界堆积——判档挂
 // fxQueue 出队点(present 前),混合尺(主尺=未消费批数,辅尺=批龄)分类:浅积压追帧
 // (scStage 时长除法加速,演出仍在),连续 N 批超线吸附(整块跳过未播 +
 // abandonAllMarches 清会话,棋子由声明式终态落位)。观感全静默,诊断面 =
 // console.debug + __dafung.fxCatchup。
-import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import { discardCapitalRecruitment } from "@app/fx/capital-supply-audio";
 import type { CashArrivalCue, PresentationEvent } from "@app/fx/presentation";
@@ -25,8 +15,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { createEngineSink } from "@app/fx/sinks";
 import {
   anchorMarches,
-  cityIncomeCueFor,
-  discardCityRewardCues,
+  createExtractCursors,
   extractBatchEvents,
   lastTurnStartIndex,
 } from "@app/fx/event-extract";
@@ -74,16 +63,16 @@ export class SnapshotEffects {
   private readonly fxSink = createEngineSink();
   private pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
   private victoryPreludeAbort: AbortController | null = null;
+  private cueGameId: string | null = null;
+  private cursors = createExtractCursors();
   /** 队列排空(忙→闲)回调:OnlineController 用来补一次 sync,放出被锁的 interactive。 */
   private readonly onIdle: (() => void) | null;
-  private readonly getEngine: () => GameEngine;
 
   constructor(
-    getEngine: () => GameEngine,
+    private readonly getPresentationState: () => SeatPresentationState,
     private readonly getSelfSeat: () => number | null,
     onIdle?: () => void,
   ) {
-    this.getEngine = getEngine;
     this.onIdle = onIdle ?? null;
   }
 
@@ -95,11 +84,11 @@ export class SnapshotEffects {
   /** 起签印(#188 第 1 步):本端人类座位进入 Roll 等待态时,在行军者脚下钤「签」印——
    *  服务器 ~1s 后自动起摇,骰子/行军经事件批正常播出(单机 autoRoll 同款表现,
    *  复用 sealStamped 印章通道,不新增事件类型)。纯表现,无同步语义。
-   *  到达同步点换算坐标(ADR-0029/#608):此刻读引擎态换算 x/y 进 sink,sink 侧
+   *  到达同步点换算坐标(ADR-0029/#608):此刻读取本座局面换算 x/y 进 sink,sink 侧
    *  零引擎读取。 */
   qiqian(seat: number): void {
-    const engine = this.getEngine();
-    const pos = engine.board.positionOf(engine.players[seat].position);
+    const state = this.getPresentationState();
+    const pos = state.board.positionOf(state.players[seat].position);
     this.fxSink.stampSeal(pos.x, pos.y, "签");
   }
 
@@ -129,6 +118,7 @@ export class SnapshotEffects {
   /** 换图时收回旧棋盘上的演出，保留到达序和追帧判据。 */
   voidQueuedForBoardSwap(): void {
     this.cancelQueuedPlayback();
+    this.cursors = createExtractCursors();
   }
 
   private cancelQueuedPlayback(
@@ -139,7 +129,7 @@ export class SnapshotEffects {
     this.victoryPreludeAbort?.abort();
     this.victoryPreludeAbort = null;
     this.pendingFireWallRewards = new WeakMap();
-    discardCityRewardCues(this.getEngine());
+    this.cursors.cityRewards.clear();
     dismissInFlightPresentation();
     this.fxSink.discardCashFlights(keepIncome);
     getAudio().stop("all", soundExit);
@@ -188,14 +178,17 @@ export class SnapshotEffects {
     return { pending, scroll, abort, prelude, duels: presentation.slice(cutoff), waitForIncome };
   }
 
-  /** 每帧 snapshot(hydrate)后调用:把 netStore 暂存的事件批直译为表现并入队播放。
-   *  @param prePositions hydrate 前各座位棋子位置(行军余段截短基准;联机=上一帧
-   *  快照的落位,即玩家看到的视觉位置)。 */
+  /** 直译最新事件批，以更新前的位置确定本批行军的起点。 */
   play(prePositions: ReadonlyArray<number | null>): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
     this.enqueuedBatchSeq = net.eventBatchSeq;
-    const engine = this.getEngine();
+    const state = this.getPresentationState();
+    const { gameId } = state;
+    if (this.cueGameId !== gameId) {
+      this.cueGameId = gameId;
+      this.cursors = createExtractCursors();
+    }
     const events: GameEvent[] = net.lastEvents;
     const gameOver = events.find((event) => event.kind === "gameOver");
     const victory = gameOver?.reason === "aborted" ? undefined : gameOver;
@@ -204,10 +197,16 @@ export class SnapshotEffects {
     const liveEvents = lastTurnStart > 0 ? events.slice(lastTurnStart) : events;
     // 提取与行军锚定同步完成(anchorMarches 须先于 React 渲染终态,否则棋子闪现终点
     // 再被拽回);行军 keyframes 随表现事件直传 sink(不变量①提取即定格,播放零引擎
-    // 读取)——队列期间引擎被后续快照整体 hydrate 也不影响在途序列,合并批多段行军各播各段。
-    const presentation = extractBatchEvents(engine, liveEvents, prePositions, this.getSelfSeat());
-    const gameId = engine.gameId;
-    const income = victory === undefined ? undefined : cityIncomeCueFor(engine, victory.round);
+    // 读取)——后续座位局面变化也不影响在途序列,合并批多段行军各播各段。
+    const presentation = extractBatchEvents(
+      state,
+      liveEvents,
+      prePositions,
+      this.getSelfSeat(),
+      this.cursors,
+    );
+    const cue = this.cursors.cityIncome;
+    const income = cue !== null && cue.round === victory?.round ? cue.cue : undefined;
     if (gameOver) {
       if (income !== undefined && lastTurnStart < 0) this.carryQueuedIncome(income, presentation);
       this.cancelQueuedPlayback(income, victory === undefined ? "immediate" : "fade");

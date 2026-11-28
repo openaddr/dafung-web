@@ -7,16 +7,20 @@
 // 不属协议方职责);它只做三件事:
 //   ① 缓冲下行帧并提供「等某类下行到达(带显式超时,超时当场抛)」的确定性等待原语
 //      ——测试时序竞速零容忍,任何等待必须带明确超时与失败语义,禁裸等;
-//   ② 上行只经 wire.ts 的编码单源(cmdMsg/pickCapitalMsg/autoPilotMsg),禁手拼
+//   ② 上行只经 wire.ts 的编码单源(submissionMsg),禁手拼
 //      JSON 字面量绕过协议单源(wire.ts 头注契约);
 //   ③ 观测面:最近一份 snapshot(重连摘要校准锚)、按到达序收集的 events 批、
 //      error 下行文本、以及全量下行帧归档(frames;spec 迁移的逐帧审计用)——供测试
 //      断言「按序收到下行/没有错误回报/逐帧形状合规」。
 // 等待语义:waitFor 按 FIFO 扫描缓冲,命中即取出;不命中的帧**保留在缓冲**(滤过式,
 // 照 test/online/server-cmd-error.test.ts 的 nextMessageOfType 先例),等待者先到先得。
-import type { GameCommand } from "@dafung/core/engine/authority";
-import type { EventBatchMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
-import { autoPilotMsg, cmdMsg, pickCapitalMsg } from "@dafung/core/protocol/wire";
+import type {
+  EventBatchMsg,
+  PlayerSubmission,
+  ServerMsg,
+  SnapshotMsg,
+} from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 
 /** 连接关闭信息(等待者与诊断用)。 */
 export interface CloseInfo {
@@ -40,6 +44,14 @@ export interface OnlineClientOptions {
   now?: () => number;
 }
 
+interface OpenSeatTransport {
+  readonly open: boolean;
+  send(raw: string): void;
+  close(): void;
+  onMessage(receive: (raw: string) => void): void;
+  onClose(closed: () => void): void;
+}
+
 export class OnlineClient {
   /** 最近一份 snapshot 下行(首连/重连整房摘要都会更新;重连校准锚的读取口)。 */
   snapshot: SnapshotMsg | null = null;
@@ -55,7 +67,6 @@ export class OnlineClient {
   private readonly buffer: ServerMsg[] = [];
   private readonly arrivals = new WeakMap<ServerMsg, number>();
   private readonly waiters: Waiter[] = [];
-  private readonly ws: WebSocket;
   private openFlag = false;
   private closedFlag = false;
   private readonly closedInternal: Promise<CloseInfo>;
@@ -64,17 +75,11 @@ export class OnlineClient {
   private resolveClosed: (info: CloseInfo) => void = () => {};
 
   private constructor(
-    ws: WebSocket,
+    private readonly transport: Pick<OpenSeatTransport, "send" | "close">,
     readonly url: string,
     private readonly now: () => number,
   ) {
-    this.ws = ws;
-    // 本构造只在 open 事件之后执行(connect 的 resolve 路径),开放态由此落定。
     this.openFlag = true;
-    // 处理器在构造内同步挂上(建连 open 事件的任务里完成,先于任何后续消息任务,
-    // 首帧不丢——open 摘要与后续广播之间没有可丢帧的窗口)。
-    ws.addEventListener("message", (ev) => this.ingest(ev));
-    ws.addEventListener("close", (ev) => this.onClose(ev));
     this.closedInternal = new Promise<CloseInfo>((resolve) => {
       // onClose 里 resolve;此处永不 reject(close 事件必达,bun WS 生命周期保证)。
       this.resolveClosed = resolve;
@@ -94,7 +99,11 @@ export class OnlineClient {
         "open",
         () => {
           clearTimeout(timer);
-          resolve(new OnlineClient(ws, url, options.now ?? (() => performance.now())));
+          // 在 open 任务内挂接收端，以便接收紧随连接的入座摘要。
+          const client = new OnlineClient(ws, url, options.now ?? (() => performance.now()));
+          ws.addEventListener("message", (event) => client.ingest(event.data));
+          ws.addEventListener("close", (event) => client.onClose(event));
+          resolve(client);
         },
         { once: true },
       );
@@ -107,6 +116,30 @@ export class OnlineClient {
         { once: true },
       );
     });
+  }
+
+  /** 已建立的内存座位连接也经过相同的 JSON 归档与下行等待。 */
+  static attach(
+    url: string,
+    transport: OpenSeatTransport,
+    now: () => number = () => performance.now(),
+  ): OnlineClient {
+    if (!transport.open) throw new Error("座位传输端点已关闭");
+    const onClose = () => client.onClose({ code: 0, reason: "" });
+    const client = new OnlineClient(
+      {
+        send: (raw) => transport.send(raw),
+        close: () => {
+          transport.close();
+          onClose();
+        },
+      },
+      url,
+      now,
+    );
+    transport.onMessage((raw) => client.ingest(raw));
+    transport.onClose(onClose);
+    return client;
   }
 
   get isOpen(): boolean {
@@ -189,41 +222,29 @@ export class OnlineClient {
   }
 
   // ──────────────────────────── 上行(经 wire.ts 编码单源)────────────────────────────
-  /** 对局命令(GameCommand 族;形状单源 wire.cmdMsg,禁手拼 JSON)。 */
-  sendCmd(cmd: GameCommand): void {
-    this.sendRaw(cmdMsg(cmd));
-  }
-
-  /** 选都落子(L41;wire.pickCapitalMsg)。 */
-  sendPickCapital(tileIndex: number): void {
-    this.sendRaw(pickCapitalMsg(tileIndex));
-  }
-
-  /** 自助托管开关(ADR-0028;wire.autoPilotMsg)。 */
-  sendAutoPilot(on: boolean): void {
-    this.sendRaw(autoPilotMsg(on));
+  sendSubmission(submission: PlayerSubmission, requestId?: number): void {
+    this.sendRaw(submissionMsg(submission, requestId));
   }
 
   /** 客户端主动关连(优雅挥手;硬断走 fault-proxy 的 killNow)。 */
   close(): void {
     if (this.openFlag) {
       this.openFlag = false;
-      this.ws.close();
+      this.transport.close();
     }
   }
 
   /** 发送由 wire 或 PlayerCommandOutbox 编码的原始帧；重发沿用原编号与决策点。 */
   sendRaw(text: string): void {
     if (!this.openFlag) throw new Error(`连接已不在开放态,拒绝上行:${this.url}`);
-    this.ws.send(text);
+    this.transport.send(text);
   }
 
   // ──────────────────────────── 下行泵 ────────────────────────────
   /** 一帧下行入站:形状校验(非协议形状当场炸,零兜底)→ 观测面归档 → 等待者
    *  FIFO 认领(首个命中者取走,其余继续等)→ 无人认领入缓冲。 */
-  private ingest(ev: MessageEvent): void {
+  private ingest(raw: unknown): void {
     const receivedAt = this.now();
-    const raw = ev.data;
     if (typeof raw !== "string") {
       throw new Error(`下行帧非文本(协议全文本 JSON):${String(raw).slice(0, 120)}`);
     }
@@ -259,16 +280,16 @@ export class OnlineClient {
 
   /** close 事件:关闭态落定 + 全部在等等待者当场抛(等待的帧永远不会来了,裸等
    *  到超时只会掩盖断连事实)。 */
-  private onClose(ev: CloseEvent): void {
+  private onClose({ code, reason }: CloseInfo): void {
     this.closedFlag = true;
     this.openFlag = false;
-    this.closedInfo = { code: ev.code, reason: ev.reason ?? "" };
+    this.closedInfo = { code, reason };
     this.resolveClosed(this.closedInfo);
     const waiters = [...this.waiters];
     this.waiters.length = 0;
     for (const w of waiters) {
       clearTimeout(w.timer);
-      w.reject(new Error(`连接已关闭,等待落空(${w.desc};close code=${ev.code}):${this.url}`));
+      w.reject(new Error(`连接已关闭,等待落空(${w.desc};close code=${code}):${this.url}`));
     }
   }
 }

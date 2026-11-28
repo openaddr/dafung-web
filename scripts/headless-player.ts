@@ -1,40 +1,49 @@
-import type { GameEngine } from "@dafung/core/engine/authority";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
 import { SeatInteraction, type SeatIntent } from "@dafung/core/protocol/seat-interaction";
-import { hydrateSeatReplica, readSeatReplica } from "@dafung/core/protocol/seat-replica";
-import type { ReactionTiming, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
-import { createEngine } from "@dafung/core/room/room-record";
-import type { SeatSnapshot } from "@dafung/core/room/seat-projection";
-import { loadBuiltinMapById } from "./engine-helpers";
+import {
+  readMarchRoutes,
+  readSeatBoard,
+  readSeatDetails,
+  readWarReport,
+} from "@dafung/core/protocol/seat-queries";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import {
+  appendSeatReplicaLog,
+  applySeatEventBatch,
+  hydrateSeatReplica,
+  type SeatReplica,
+} from "@dafung/core/protocol/seat-replica";
+import type { ServerMsg } from "@dafung/core/protocol/wire";
+import { createBuiltinMapLoader } from "../apps/server/src/map-files";
 import type { OnlineClient } from "./online-client";
+
+const loadMap = createBuiltinMapLoader(
+  resolve(
+    process.env.MAPS_DIR ??
+      dirname(fileURLToPath(import.meta.resolve("@dafung/core/maps/index.json"))),
+  ),
+);
 
 /** 局内玩家。connect 接受本席认证过的 WebSocket，查询和操作前按到达序应用下行。 */
 export class HeadlessPlayer {
   private socket: OnlineClient | null = null;
   private nextFrame = 0;
-  private engine: GameEngine | null = null;
-  private snapshot: SeatSnapshot | null = null;
+  private map: LoadedMap | null = null;
+  private replica: SeatReplica | null = null;
+  private latestRoutes: ReturnType<typeof readMarchRoutes> = [];
   private ready = false;
   private failure: string | null = null;
   private autoPilotOn = false;
-  private decisionPoint: string | null = null;
   private deadline: { seq: number; at: number } | null = null;
   private readonly outbox = new PlayerCommandOutbox();
   private requestId = 0;
-  private pendingRequest: number | null = null;
   private readonly interaction = new SeatInteraction<SeatSnapshot>((command, point) => {
     const socket = this.socket!;
     const requestId = ++this.requestId;
-    const frame = this.outbox.encode(
-      command,
-      this.roomId,
-      this.seat,
-      this.snapshot!.pendingJinnang?.cardId ?? null,
-      point,
-      requestId,
-    );
-    if (this.outbox.unacknowledged === null) this.pendingRequest = requestId;
+    const frame = this.outbox.encode(command, this.roomId, this.seat, point, requestId);
     socket.sendRaw(frame);
     this.publish();
   });
@@ -51,16 +60,29 @@ export class HeadlessPlayer {
 
   get view() {
     this.applyReceived();
-    if (this.ready && !this.socket!.isOpen) {
-      this.ready = false;
-      this.publish();
-    }
     return this.interaction.view;
   }
 
+  get queries() {
+    const { snapshot, seat } = this.view;
+    if (this.map === null) throw new Error("座位尚未加载本局地图");
+    return {
+      ...readSeatDetails(snapshot.players, seat),
+      board: readSeatBoard(snapshot.players, this.map),
+      warReport: readWarReport(snapshot.log),
+    };
+  }
+
+  /** 当前公开事件批中的路线。重连摘要恢复座位落点，行军事件由新到达的批交付。 */
+  get marches() {
+    this.applyReceived();
+    if (this.replica === null) throw new Error("座位尚未收到入座摘要");
+    return this.latestRoutes;
+  }
+
   act(intent: SeatIntent, observedPoint?: string | null) {
-    const currentPoint = this.view.decisionPoint;
-    return this.interaction.act(intent, observedPoint === undefined ? currentPoint : observedPoint);
+    this.applyReceived();
+    return this.interaction.act(intent, observedPoint);
   }
 
   close(): void {
@@ -78,7 +100,7 @@ export class HeadlessPlayer {
     this.socket = socket;
     this.nextFrame = 0;
     this.failure = null;
-    this.pendingRequest = null;
+    this.latestRoutes = [];
     this.deadline = null;
     this.publish();
     await this.readUntil((message) => message.type === "snapshot", "入座摘要", timeoutMs);
@@ -121,36 +143,34 @@ export class HeadlessPlayer {
       const frame = socket.frames[this.nextFrame++];
       this.receive(frame, socket.receivedAt(frame));
     }
+    if (this.ready && !socket.isOpen) {
+      this.ready = false;
+      this.publish();
+    }
   }
 
   private receive(message: ServerMsg, receivedAt: number): void {
     if (message.type === "snapshot") {
       if (message.roomId !== this.roomId) throw new Error("座位摘要与入座房间不符");
-      const reconnect = !this.ready;
-      if (this.engine === null || this.engine.gameId !== message.gameId) {
-        if (message.mapId === null) throw new Error("座位摘要缺少地图");
-        const map = loadBuiltinMapById(message.mapId);
-        this.engine = createEngine(
-          {
-            seats: message.players,
-            targetNetWorth: message.targetNetWorth,
-            startingCash: message.startingCash,
-            startingTreasures: map.startingTreasures,
-            mapId: message.mapId,
-          },
-          false,
-          map,
-        );
-      }
-      hydrateSeatReplica(this.engine, message);
-      this.ready = true;
+      if (message.mapId === null) throw new Error("座位摘要缺少地图");
+      this.map = loadMap(message.mapId);
+      this.replica = hydrateSeatReplica(message);
       this.autoPilotOn = message.seats[this.seat].autoPilot;
-      this.updateReplica(message, receivedAt, reconnect);
-      const retry = this.outbox.unacknowledged;
-      if (reconnect && retry !== null && this.socket!.isOpen) this.socket!.sendRaw(retry);
+      const reconnect = !this.ready;
+      this.ready = true;
+      this.updateDeadline(this.replica, receivedAt);
+      this.publish(reconnect);
+      if (reconnect && this.socket!.isOpen)
+        for (const retry of this.outbox.unacknowledged) this.socket!.sendRaw(retry);
     } else if (message.type === "events" && this.ready) {
-      foldEventBatch(this.engine!, message.events);
-      this.updateReplica(message, receivedAt, false);
+      if (this.replica === null) throw new Error("收到未校准的座位事件");
+      applySeatEventBatch(this.replica, message);
+      this.latestRoutes = readMarchRoutes(message.events);
+      this.updateDeadline(this.replica, receivedAt);
+      this.publish();
+    } else if (message.type === "gameLog") {
+      if (this.replica === null || !this.ready) throw new Error("收到未校准的日志增量");
+      if (appendSeatReplicaLog(this.replica, message) !== null) this.publish();
     } else if (message.type === "lobby") {
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       this.publish();
@@ -161,28 +181,14 @@ export class HeadlessPlayer {
       this.socket!.close();
       this.ready = false;
       this.publish();
-    } else if (message.type === "commandResult" || message.type === "error") {
-      if (message.requestId === this.pendingRequest) {
-        this.pendingRequest = null;
-        this.publish();
-      }
     }
   }
 
-  private updateReplica(
-    message: Pick<SnapshotMsg, "decisionPoint" | "reactionTiming">,
+  private updateDeadline(
+    { snapshot, reactionTiming: timing }: SeatReplica,
     receivedAt: number,
-    reconnect: boolean,
   ): void {
-    this.snapshot = readSeatReplica(this.engine!, this.seat);
-    if (message.decisionPoint === undefined) throw new Error("座位下行缺少决策点");
-    this.decisionPoint = message.decisionPoint;
-    this.updateDeadline(message.reactionTiming, receivedAt);
-    this.publish(reconnect);
-  }
-
-  private updateDeadline(timing: ReactionTiming | undefined, receivedAt: number): void {
-    if (timing === undefined || timing.seq !== this.snapshot!.pendingReaction?.seq) {
+    if (timing === undefined || timing.seq !== snapshot.pendingReaction?.seq) {
       this.deadline = null;
       return;
     }
@@ -194,26 +200,26 @@ export class HeadlessPlayer {
   }
 
   private publish(reconnect = false): void {
-    const snapshot = this.snapshot;
-    if (snapshot === null) return;
-    const eligible =
-      snapshot.turnPhase === "AwaitingReaction"
-        ? this.decisionPoint !== null
-        : snapshot.decisionOwner === this.seat;
+    if (this.replica === null) return;
+    const { snapshot, decision } = this.replica;
+    const { decisionPoint, autopilot } = decision;
+    const autopilotOn = autopilot === undefined ? this.autoPilotOn : autopilot.on;
     this.interaction.publish(
       {
         snapshot,
         seat: this.seat,
         interactive:
           this.ready &&
-          eligible &&
-          snapshot.phase === "Playing" &&
+          decisionPoint !== null &&
           !snapshot.players[this.seat].isBot &&
-          !this.autoPilotOn &&
-          this.pendingRequest === null &&
-          !this.outbox.waitingFor(this.decisionPoint),
-        autopilotOn: this.autoPilotOn,
-        decisionPoint: this.decisionPoint,
+          !autopilotOn &&
+          !this.outbox.waitingFor(decisionPoint),
+        autopilotOn,
+        autopilotInteractive:
+          this.ready &&
+          autopilot !== undefined &&
+          !this.outbox.waitingFor(autopilot.decisionPoint, "autopilot"),
+        ...decision,
         reactionDeadlineAt: this.deadline?.at ?? null,
       },
       { reconnect },

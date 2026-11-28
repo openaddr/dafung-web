@@ -69,7 +69,7 @@ export function recordGameDiagnosticError(
   gameId: string,
   message: string,
 ): void {
-  if (controller.engine.gameId !== gameId) return;
+  if (controller.seatSnapshot?.gameId !== gameId) return;
   let errors = recentErrors.get(controller);
   if (errors?.gameId !== gameId) {
     errors = { gameId, entries: [] };
@@ -95,7 +95,7 @@ function readScene({
   const net = useNetStore.getState();
   if (
     snapshot?.gameId !== identity.gameId ||
-    controller.engine.gameId !== identity.gameId ||
+    controller.seatSnapshot?.gameId !== identity.gameId ||
     net.roomId !== roomId
   )
     return null;
@@ -240,10 +240,9 @@ export function mountGameDiagnostics(
 ): () => void {
   const net = useNetStore.getState();
   const { roomId } = net;
-  const soloMap = controller.engine.mapId;
   const identity: GameArchiveIdentity =
     roomId === ""
-      ? { gameId, mode: "solo", mapId: soloMap === "" ? null : soloMap }
+      ? { gameId, mode: "solo", mapId: controller.mapId }
       : { gameId, mode: "online", mapId: net.mapId };
   const scope = { controller, identity, roomId, readDecisions };
   const scene = readScene(scope);
@@ -270,7 +269,7 @@ export function mountGameDiagnostics(
     );
     replayingAnchor = false;
     const unsubscribeAudio = subscribeAudioPlayback((playback) => {
-      if (controller.engine.gameId !== gameId) return;
+      if (controller.seatSnapshot?.gameId !== gameId) return;
       const { atMs, instanceId, sound } = playback;
       const event = { kind: "audio", at: atMs, instanceId, sound } as const;
       if (playback.kind === "start") timeline.record({ ...event, stage: "start" });

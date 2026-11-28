@@ -1,22 +1,11 @@
-// 联机控制器——重构后只做「协议桥」(替代旧 src/render/network-client.ts 的连接/协议部分,零 DOM):
-// - 不跑引擎,只持「只读引擎」——折叠切换⑥(#388)后状态通路 = 事件批消息(到达即
-//   foldEventBatch 折进副本);snapshot 只剩整房摘要(首连/重连)与关键节点校准,在对应
-//   地图的引擎上 restoreFromSnapshot(水合无条件覆盖折叠字段,快照=校准锚)。
-// - 连接/重连归 net/reconnecting-socket.ts,REST 大厅归 net/lobby-api.ts,
-//   事件批表现消费归 net/snapshot-effects.ts(原「一类五职责」拆分,ADR-0007 的客户端对偶;
-//   #385 起演出因果 = 服务端事件批,快照 diff 提取已退役)。
-//   本类只剩:协议消息分发、事件批折叠(#386)+快照 hydrate(水合=校准锚)、表现消费
-//   调用、registry/store 灌数、换图重建、重连清批(#388:open 时事件面归零)。
+// 联机接入房间、恢复原座和加载静态地图。局内数据经座位摘要、事件和回执推进。
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { GameCommand } from "@dafung/core/engine/authority";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { finishGameDiagnostics, recordGameDiagnosticError } from "@app/game-diagnostics";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { FetchMapSource } from "@app/map-sources";
-import { setEngine, useGameStore } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import {
   myAutoPilotOn,
   useNetStore,
@@ -25,18 +14,10 @@ import {
 } from "@app/store/netStore";
 import { LobbyApi, type RoomJoinReply } from "@app/net/lobby-api";
 import { ReconnectingSocket, type ReconnectingSocketOptions } from "@app/net/reconnecting-socket";
-import { stashEventBatch } from "@app/net/event-feed";
 // wire 协议编解码单源(#429):下行消息类型(ServerMsg)与上行编码从这里 import——
 // 依赖方向 app → scripts(local.ts import room 先例成立),双端形状只有一份。
-import {
-  autoPilotMsg,
-  pickCapitalMsg,
-  type GameLogMsg,
-  type ServerMsg,
-  type SnapshotMsg,
-} from "@dafung/core/protocol/wire";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import type { PlayerCommand, GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
+import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { setController } from "./registry";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
@@ -46,7 +27,6 @@ export type { RoomJoinReply };
 
 interface GameLogPrefix {
   identity: GameArchiveIdentity;
-  length: number;
   missing: boolean;
 }
 
@@ -63,7 +43,6 @@ interface MapLoad {
 }
 
 export class OnlineController extends GameController {
-  private _engine: GameEngine; // 只读:每次 snapshot 用 restoreFromSnapshot 重 hydrate
   private readonly api: LobbyApi;
   private sock: ReconnectingSocket | null = null;
   /** 实例权威状态,netStore.connection 只是供 UI 订阅的投影。 */
@@ -72,44 +51,23 @@ export class OnlineController extends GameController {
   private ended = false;
   private roomId: string | null = null;
   private seatToken: string | null = null;
-  private outbox = new PlayerCommandOutbox();
-  /** 归档使用独立的权威日志前缀，水合副本的日志仍由既有状态通路维护。 */
+  /** 战报与归档共用座位副本中的公开日志前缀。 */
   private gameLog: GameLogPrefix | null = null;
-  /** 当前占位引擎对应的地图 id(换图守卫:同图不重建)。 */
-  private mapId: string | null;
-  /** 当前地图(占位引擎重建用:快照座位数与占位引擎不一致时按数重建)。 */
-  private map: LoadedMap;
   seat = -1;
   protected override get mySeat(): number {
     return this.seat;
   }
   /** 当前连接最新的取图请求。快照先到时，后续下行跟随快照等待地图，保留到达次序。 */
   private mapLoad: MapLoad | null = null;
-  /** 上一帧各座位棋子位置(#385 行军锚定基准,#386 折叠前捕获口径)。#388 起表现
-   *  直译改随事件帧走(锚点就地捕获传 play),快照帧的 play 由消费游标去重不再消费
-   *  新批——本字段保留给快照帧的既有兜路(空批校准帧等),不再承载跨帧交接。 */
-  private pendingMarchAnchors: (number | null)[] | null = null;
-  /** 托管能力:联机支持(服务器 bot 代打;单机不支持)。 */
-  override readonly autopilotSupported = true;
-
   constructor(
     map: LoadedMap,
     mapId?: string | null,
     private readonly socketOptions: Omit<ReconnectingSocketOptions, "url"> = {},
   ) {
-    super();
+    super(map, mapId ?? null);
     // LobbyApi 自取 server-base 单源(#279):地址在调用时读取,大厅改址即时生效
     this.api = new LobbyApi();
-    this.mapId = mapId ?? null;
-    this.map = map;
-    // 占位引擎:board/catalog 来自真实地图,仅为渲染就位;首帧 snapshot 覆盖全部可变状态。
-    this._engine = this.makePlaceholderEngine(map);
-    setEngine(this._engine);
     this.sync();
-  }
-
-  get engine(): GameEngine {
-    return this._engine;
   }
 
   override redactDiagnosticCredentials(message: string): string {
@@ -120,8 +78,8 @@ export class OnlineController extends GameController {
     return this.connectionStatus === "open";
   }
 
-  protected override commandBlockReason(): string | null {
-    return this.sessionReady ? super.commandBlockReason() : "连接未就绪";
+  protected override commandBlockReason(command?: PlayerCommand): string | null {
+    return this.sessionReady ? super.commandBlockReason(command) : "连接未就绪";
   }
 
   private setConnectionStatus(status: NetConnection): void {
@@ -135,26 +93,12 @@ export class OnlineController extends GameController {
   }
   /** 我的座位托管中(netStore seats 广播回读,公式单源 myAutoPilotOn)。 */
   get autoPilotOn(): boolean {
-    return myAutoPilotOn(useNetStore.getState());
-  }
-
-  /** 用一张地图构建占位引擎(联机不掷本地骰,种子随意;座位数随房间,缺省 2 座)。
-   *  只读字段随地图就位(ADR-0041 起手/目标地图必配,引擎无缺省;起手珍宝同随地图,#1100)。 */
-  private makePlaceholderEngine(map: LoadedMap, seatCount = 2): GameEngine {
-    return new GameEngine(map.board, map.catalog, createDice(), {
-      seats: Array.from({ length: seatCount }, (_, i) => ({
-        name: `诸侯 ${i + 1}`,
-        isBot: i > 0,
-      })),
-      targetNetWorth: map.targetNetWorth,
-      startingCash: map.startingCash,
-      startingTreasures: map.startingTreasures,
-    });
+    return this.autopilot === undefined ? myAutoPilotOn(useNetStore.getState()) : this.autopilot.on;
   }
 
   // ─── 命令入口:发 WS,状态由服务器广播 snapshot 驱动 ───
-  dispatchCommand(cmd: GameCommand, decisionPoint = this.decisionPoint): void {
-    const reason = this.commandBlockReason();
+  protected override submitCommand(cmd: PlayerCommand, decisionPoint: string): void {
+    const reason = this.commandBlockReason(cmd);
     if (reason !== null) {
       this.observeBlockedCommand(cmd.type, reason);
       return;
@@ -167,55 +111,14 @@ export class OnlineController extends GameController {
     }
     const roomId = this.roomId;
     if (roomId === null) throw new Error("已连接的玩家缺少房间号");
-    this.pending = true;
-    // UI F3:pending 透传 netStore(HandPanel 读 netStore.pending 显示「行军中…」;
-    // 不给基类加 seam,联机/单机经同一 store 字段取态,单机恒 false)。
-    useNetStore.getState().setPending(true);
+    if (cmd.type !== "setAutoPilot") {
+      this.pending = true;
+      useNetStore.getState().setPending(true);
+    }
     this.sendObservedCommand(cmd.type, (id) => {
-      sock.send(
-        this.outbox.encode(
-          cmd,
-          roomId,
-          this.seat,
-          this.engine.pendingJinnang?.cardId ?? null,
-          decisionPoint,
-          id,
-        ),
-      );
+      sock.send(this.outbox.encode(cmd, roomId, this.seat, decisionPoint, id));
     });
     this.sync(); // 刷新 interactive(pending 期间锁操作)
-  }
-
-  /** 自助托管(spec: autopilot):发 WS 消息,生效状态从 seats 广播回读(无乐观更新)。 */
-  override setAutoPilot(on: boolean): void {
-    const sock = this.sock;
-    if (!this.sessionReady || !sock?.isOpen) {
-      this.observeBlockedCommand("autoPilot", "连接未就绪");
-      useGameStore.getState().pushHint("连接未就绪");
-      return;
-    }
-    this.sendObservedCommand("autoPilot", (id) => sock.send(autoPilotMsg(on, id)));
-  }
-
-  /** Setup(PickCapital)落子(L41 联机):发 WS {type:"pickCapital"}——轮次/候选校验
-   *  在服务器(room.pickCapital),生效靠广播快照(候选滚换/推进/进 Playing)。
-   *  与 dispatchCommand 同用 pending 防连点;托管中不发(服务器 bot 代选)。 */
-  override setupPickCapital(tileIndex: number): void {
-    const reason = this.sessionReady ? this.capitalPickBlockReason() : "连接未就绪";
-    if (reason !== null) {
-      this.observeBlockedCommand("pickCapital", reason);
-      return;
-    }
-    const sock = this.sock;
-    if (!sock?.isOpen) {
-      this.observeBlockedCommand("pickCapital", "连接未就绪");
-      useGameStore.getState().pushHint("连接未就绪");
-      return;
-    }
-    this.pending = true;
-    useNetStore.getState().setPending(true);
-    this.sendObservedCommand("pickCapital", (id) => sock.send(pickCapitalMsg(tileIndex, id)));
-    this.sync(); // pending 期间锁重复提交
   }
 
   // ─── REST(建房/加入/选图/开局;协议与旧 network-client 一致)──
@@ -256,6 +159,8 @@ export class OnlineController extends GameController {
   /** 从已收窄的入座回包取凭证并建立 WS;房间字段灌 netStore(大厅屏初渲染)。 */
   private adoptRoom(reply: RoomJoinReply): void {
     this.outbox = new PlayerCommandOutbox();
+    this.replica = null;
+    this.gameLog = null;
     this.roomId = reply.roomId;
     this.seat = reply.seat;
     this.seatToken = reply.seatToken;
@@ -290,7 +195,7 @@ export class OnlineController extends GameController {
     const previous = this.sock;
     this.sock = null;
     previous?.close();
-    this.forgetCommandRequests(this.outbox.requestId);
+    this.forgetCommandRequests(...this.outbox.requestIds);
     this.fx.dropStalledBatch();
     this.setConnectionStatus("connecting");
     this.sync();
@@ -312,7 +217,7 @@ export class OnlineController extends GameController {
       if (s === "open") {
         this.fx.resetEventFace();
       } else {
-        this.forgetCommandRequests(this.outbox.requestId);
+        this.forgetCommandRequests(...this.outbox.requestIds);
         this.fx.dropStalledBatch();
       }
       this.setConnectionStatus(s === "open" ? "calibrating" : s);
@@ -362,10 +267,6 @@ export class OnlineController extends GameController {
       this.sync();
       return;
     }
-    if (msg.type === "commandResult") {
-      this.observeCommandResult(msg, receivedAtMonotonic);
-      return;
-    }
     const load = this.mapLoad;
     if (load?.snapshot && msg.type !== "dismissed" && msg.type !== "error") {
       load.following.push({ msg, receivedAt, receivedAtMonotonic });
@@ -376,7 +277,7 @@ export class OnlineController extends GameController {
       const previousAutoPilot = this.autoPilotOn;
       this.applyRoomFields(msg);
       // 房主换图可回到已加载的图，此时撤销在途请求即可。
-      if (msg.mapId && msg.mapId !== this.mapId) void this.rebuildForMap(msg.mapId);
+      if (msg.mapId && msg.mapId !== this.loadedMapId) void this.rebuildForMap(msg.mapId);
       else this.mapLoad = null;
       // started 元数据不是对局摘要;未开局 lobby 本身就是完整房间校准。
       if (!msg.started && this.connectionStatus === "calibrating") {
@@ -387,7 +288,7 @@ export class OnlineController extends GameController {
     }
     if (msg.type === "snapshot") {
       if (msg.mapId === null) throw new Error("联机对局摘要缺少地图");
-      if (msg.mapId !== this.mapId) {
+      if (msg.mapId !== this.loadedMapId) {
         const snapshot = { msg, receivedAt, receivedAtMonotonic };
         if (load?.mapId === msg.mapId) load.snapshot = snapshot;
         else void this.rebuildForMap(msg.mapId, snapshot);
@@ -396,48 +297,24 @@ export class OnlineController extends GameController {
         return;
       }
       this.mapLoad = null;
-      if (this._engine.gameId !== msg.gameId) {
-        finishGameDiagnostics(this);
-        this.forgetCommandRequests(this.outbox.requestId);
+      const firstSummary = this.seatSnapshot === null;
+      if (!firstSummary && this.seatSnapshot?.gameId !== msg.gameId) {
+        finishGameDiagnostics(this, () => this.discardPresentation());
+        this.forgetCommandRequests(...this.outbox.requestIds);
       }
-      const { type: _t, reactionTiming, ...snap } = msg;
-      this.decisionPoint = msg.decisionPoint;
-      // 转移前各座位棋子位置(#385 行军锚定基准):hydrate 覆盖引擎态前捕获——
-      // 反应窗余段行军按「视觉停点 → 落点」截短播用(与单机 runAnimatedStep 同口径)。
-      // #386:同 tick 事件批已先行折叠推进 position,视觉停点改用折叠前捕获的锚点;
-      // 本帧无事件批(空批 flush)时引擎位置未被折叠,水合前捕获口径不变。
-      const prePositions = this.pendingMarchAnchors ?? this._engine.players.map((p) => p.position);
-      this.pendingMarchAnchors = null;
-      if (snap.players.length !== this._engine.players.length) {
-        // 座位数不一致 → 按快照座位数重建占位引擎(3+ 座联机局:restoreFromSnapshot
-        // 按 e.players[i] 原地覆盖,占位引擎恒 2 座会越界写 undefined;占位座位本就
-        // 是渲染壳,首帧快照整体覆盖,重建无信息丢失)。
-        this._engine = this.makePlaceholderEngine(this.map, snap.players.length);
-        setEngine(this._engine);
-      }
-      hydrateSeatReplica(this._engine, snap);
       this.applyRoomFields(msg);
       const recovering = this.connectionStatus === "calibrating";
-      if (recovering) this.resetReactionTiming();
-      this.observeReactionTiming(reactionTiming, receivedAtMonotonic);
+      this.acceptSeatSummary(msg, receivedAtMonotonic, recovering);
       this.setConnectionStatus("open");
       this.clearPending();
-      // 演出(#385):netStore 暂存的事件批(events 消息先于同 tick 快照到达)经
-      // SnapshotEffects 直译播放;本帧无批(空批 flush)时游标不推进,自然跳过。
-      this.fx.play(prePositions);
-      this.checkRollSeal();
       this.sync({ reconnect: recovering });
       this.anchorGameLog(msg, receivedAt, receivedAtMonotonic);
-      const retry = this.outbox.unacknowledged;
-      if (recovering && retry !== null) {
+      const retries = this.outbox.unacknowledged;
+      if (recovering && retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
-        this.sock.send(retry);
+        for (const retry of retries) this.sock.send(retry);
       }
-      // 首帧 snapshot = 开局:从大厅切到对局屏(仅切屏;数据已 sync 进 gameStore)
-      if (!this.enteredGame) {
-        this.enteredGame = true;
-        useGameStore.getState().setScreen("game");
-      }
+      if (firstSummary) useGameStore.getState().setScreen("game");
       return;
     }
     if (msg.type === "gameLog") {
@@ -445,46 +322,16 @@ export class OnlineController extends GameController {
       return;
     }
     if (msg.type === "events") {
-      // 恢复边界不折叠/暂存摘要前的旧批,也不能由 events 清 pending 提前解锁。
+      // 等待重连摘要的旧批不进入本次校准。
       if (!this.sessionReady) return;
-      // 折叠最小闭环(#386,ADR-0020 决策 1):事件批投影进本地引擎副本(现金/位置
-      // 两族,折叠器见 net/event-fold.ts),经既有 控制器发布通路重渲(界面读口
-      // 不变,不另起平行 store 切片;一次事件批一次重渲)。#388 切换后本通路是唯一
-      // 对局状态下行,快照只在整房摘要/关键节点校准到达(水合无条件覆盖全部字段)。
-      // 折叠前先捕获棋子位置当行军锚点(「转移前视觉停点」口径同快照帧)。
-      const prePositions = this._engine.players.map((p) => p.position);
-      // 首帧时序门(#423 项2):水合前(enteredGame=false)的下行批不折叠、不即刻播
-      // 演出——大厅期 clientView 对未开局房间退化为 lobby(无 players),占位壳的座位
-      // 数/目录未经首帧快照校准;开局 flush 事件批先发、校准快照后到(server.ts「因果
-      // 在前、状态在后」),对壳折叠 = 座位越界写 undefined(3 座房首帧 capitalSelected
-      // TypeError,即观察到的 PAGEERROR)或他图目录查无当场炸。批照常暂存:状态由同
-      // flush 的校准快照水合承载(ADR-0020 决策 3),表现消费游标随紧随的快照帧推进,
-      // 直译基于水合后引擎(座位/坐标可用)。门只开在水合前:重连边界服务端先排空旧批
-      // 再发摘要,摘要后批不落此窗。跳过折叠不是吞错——壳本就不是折叠目标,快照才是
-      // 该窗口内唯一状态来源。
-      const hydrated = this.enteredGame;
-      if (hydrated) {
-        this.decisionPoint = msg.decisionPoint;
-        foldEventBatch(this._engine, msg.events);
-        this.observeReactionTiming(msg.reactionTiming, receivedAtMonotonic);
-      }
-      // 表现消费(#385):批经 SnapshotEffects 直译播放。#388 起直译随事件帧走——
-      // 正常对局快照不再随转移到达,表现锁(fxPlaying=本座位演出落定,#611 改绑,
-      // L42 决策卷轴的时序门)不能等快照帧;快照帧的 play 由消费游标去重,同批不会
-      // 播两次。
-      if (msg.events.length > 0) {
-        stashEventBatch(msg.events);
-        if (hydrated) this.fx.play(prePositions);
-      }
-      // #388:命令在途锁在此解锁(旧世界靠快照回包清零;空批转移无 events 消息,由
-      // 随后的决策窗校准快照解锁——见 server.ts 校准口径)。
+      this.acceptSeatEvents(msg, receivedAtMonotonic);
       this.clearPending();
-      this.checkRollSeal();
       this.sync();
       return;
     }
     if (msg.type === "dismissed") {
-      recordGameDiagnosticError(this, this._engine.gameId, "房主已解散房间");
+      const snapshot = this.seatSnapshot;
+      if (snapshot !== null) recordGameDiagnosticError(this, snapshot.gameId, "房主已解散房间");
       this.destroy();
       useNetStore.getState().setDismissed();
       useGameStore.getState().pushHint("房主已解散房间");
@@ -511,7 +358,7 @@ export class OnlineController extends GameController {
     this.sock = null;
     sock?.close();
     this.mapLoad = null;
-    this.forgetCommandRequests(this.outbox.requestId);
+    this.forgetCommandRequests(...this.outbox.requestIds);
     this.fx.dropStalledBatch();
     this.clearPending();
     this.connectionStatus = "failed";
@@ -523,7 +370,6 @@ export class OnlineController extends GameController {
     const identity: GameArchiveIdentity = { gameId: msg.gameId, mode: "online", mapId: msg.mapId };
     this.gameLog = {
       identity,
-      length: msg.log.length,
       missing: false,
     };
     this.observeAuthorityLog({
@@ -538,35 +384,43 @@ export class OnlineController extends GameController {
 
   private appendGameLog(msg: GameLogMsg, receivedAt: number, receivedAtMonotonic: number): void {
     const prefix = this.gameLog;
-    if (!this.sessionReady || prefix === null || prefix.identity.gameId !== msg.gameId) {
+    const replica = this.replica;
+    if (
+      !this.sessionReady ||
+      replica === null ||
+      prefix === null ||
+      prefix.identity.gameId !== msg.gameId
+    ) {
       this.reportLogError("收到未校准或非本局的日志增量");
       return;
     }
     if (prefix.missing) return;
-    const expected = prefix.length;
-    if (!Number.isSafeInteger(msg.offset) || msg.offset < 0 || msg.offset > expected) {
+    let added: ReturnType<typeof appendSeatReplicaLog>;
+    try {
+      added = appendSeatReplicaLog(replica, msg);
+    } catch (error) {
       prefix.missing = true;
-      this.reportLogError(`联机日志断档，预期偏移 ${expected}，收到 ${msg.offset}`);
+      this.reportLogError((error as Error).message);
       return;
     }
-    const firstNew = expected - msg.offset;
-    if (firstNew >= msg.lines.length) return;
-    prefix.length = msg.offset + msg.lines.length;
-    const lines = firstNew === 0 ? msg.lines : msg.lines.slice(firstNew);
+    if (added === null) return;
+    const { offset, lines } = added;
     this.observeAuthorityLog({
       gameId: msg.gameId,
       at: receivedAtMonotonic,
       source: "tail",
-      offset: expected,
+      offset,
       count: lines.length,
     });
-    void archiveGameLogTail(prefix.identity, expected, lines, receivedAt).catch(
+    void archiveGameLogTail(prefix.identity, offset, lines, receivedAt).catch(
       this.reportArchiveFailure,
     );
+    this.sync();
   }
 
   private reportLogError(message: string): void {
-    recordGameDiagnosticError(this, this._engine.gameId, message);
+    const snapshot = this.seatSnapshot;
+    if (snapshot !== null) recordGameDiagnosticError(this, snapshot.gameId, message);
     console.error(`[logArchive] ${message}`);
   }
 
@@ -574,7 +428,7 @@ export class OnlineController extends GameController {
     console.error("[logArchive] 联机日志归档失败:", error);
   }
 
-  /** 对应地图的目录装入引擎后，才恢复快照并处理摘要之后的下行。 */
+  /** 地图就位后恢复座位摘要，再按原顺序处理随后到达的下行。 */
   private async rebuildForMap(
     mapId: string,
     snapshot: ReceivedMessage<SnapshotMsg> | null = null,
@@ -595,20 +449,14 @@ export class OnlineController extends GameController {
     }
     if (this.mapLoad !== load) return;
     this.mapLoad = null;
-    // 换图边界清演出(ADR-0029 §2 边界作废同族,复审 F5):棋盘几何整体更换,在途
-    // 行军会话与待播块烤的都是旧板坐标(不变量①提取即定格),换板后续播/续飞 = 棋子
-    // 在新板上走旧板轨迹、浮字锚错格——旧演出无因果意义,统一作废,棋子由新引擎的
-    // 声明式终态落位。待播块连带作废(同族语义);入队游标与判据态不动——批到达序
-    // 连续性(去重)与积压治理都跟棋盘身份正交,新图批照常消费。
+    // 换图收回旧几何上的在途演出，保持事件到达序连续。
     abandonAllMarches();
     this.fx.voidQueuedForBoardSwap();
-    this.mapId = mapId;
+    this.loadedMapId = mapId;
     this.map = map;
-    this._engine = this.makePlaceholderEngine(map, load.snapshot?.msg.players.length);
-    setEngine(this._engine);
-    // setController 对同一实例不 destroy(见 registry 守卫),只更新 MapData
     setController(this, data);
     if (load.snapshot === null) {
+      this.replica = null;
       this.sync();
       return;
     }
@@ -641,6 +489,5 @@ export class OnlineController extends GameController {
     this.outbox = new PlayerCommandOutbox();
     this.clearPending();
     this.setConnectionStatus("idle");
-    this.sync();
   }
 }

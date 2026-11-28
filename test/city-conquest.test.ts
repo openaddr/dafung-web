@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import { foldEventBatch } from "@app/net/event-fold";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -17,6 +16,7 @@ import {
   setStamina,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
 const CITY = "prop-wujun"; // 购入价 3000，两项攻陷奖励各按此计价。
@@ -56,19 +56,20 @@ it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励�
   placePlayer(e, 3, TILE);
   armHero(e, 3, "zhouyu", ["huogong"]);
   e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
-  const replica = makeEngine();
-  replica.restoreFromSnapshot(e.snapshot());
+  const replica = seatReplicaForTest(e, 3);
   e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [TILE] });
-  foldEventBatch(replica, JSON.parse(JSON.stringify(e.gameEvents)));
+  applySeatEventsForTest(replica, e, 3);
 
-  for (const engine of [e, replica]) {
-    expect(engine.findOwner(CITY)).toBe(engine.players[1]);
-    expect(engine.players[1].properties).toEqual([
+  for (const state of [e.snapshot(), replica.snapshot]) {
+    expect(
+      state.players.find((player) =>
+        player.properties.some(({ propertyId }) => propertyId === CITY),
+      ),
+    ).toBe(state.players[1]);
+    expect(state.players[1].properties).toEqual([
       expect.objectContaining({ propertyId: CITY, level: 1, defense: 40, damageRanking: [] }),
     ]);
-    expect(engine.players.map((player) => player.cash)).toEqual([
-      10120, 10120, 10000, 10215, 10000,
-    ]);
+    expect(state.players.map((player) => player.cash)).toEqual([10120, 10120, 10000, 10215, 10000]);
   }
   expect(e.gameEvents.filter((event) => event.kind === "cashChanged")).toMatchObject([
     { seat: 3, reason: "city-damage", delta: 5 },
