@@ -1,6 +1,7 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
+import { SkillReading } from "./HeroResourcePanel";
 import { TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -12,12 +13,12 @@ export interface PrimaryAction {
 }
 
 interface ActionBarProps {
-  title?: string;
   draftHidden: boolean;
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
   targetCard?: { cardId: string; handIndex: number };
+  skillCard?: { heroId: string; skillId: string };
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
@@ -48,12 +49,12 @@ export function JinnangReading({ cardId }: { cardId: string }) {
 }
 
 export function ActionBar({
-  title,
   draftHidden,
   targeting,
   detail,
   readingCardId,
   targetCard,
+  skillCard,
   primaryAction,
   cancelLabel,
   canConfirm,
@@ -72,15 +73,18 @@ export function ActionBar({
       </div>
     );
   }
-  const status = (title !== undefined || detail !== undefined) && (
+  const status = detail !== undefined && (
     <div className="match-action-copy" role="status">
-      {title !== undefined && <strong>{title}</strong>}
-      {detail !== undefined && <span>{detail}</span>}
+      <span>{detail}</span>
     </div>
   );
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
-      {targetCard === undefined ? (
+      {skillCard !== undefined ? (
+        <SkillReading {...skillCard} cooldownLeft={0}>
+          {status}
+        </SkillReading>
+      ) : targetCard === undefined ? (
         <>
           {status}
           {readingCardId !== undefined && <JinnangReading cardId={readingCardId} />}

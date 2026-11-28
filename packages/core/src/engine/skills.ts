@@ -78,6 +78,16 @@ export function isStaticSkill(skill: SkillDef): skill is StaticSkillDef {
   return !isTriggerSkill(skill) && !isActiveSkill(skill);
 }
 
+/** 冷却按每个名将槽位实际发动的轮次计算。 */
+export function skillCooldownLeft(
+  round: number,
+  lastFired: number | undefined,
+  cooldown: number,
+): number {
+  if (lastFired === undefined) return 0;
+  return Math.max(0, cooldown - (round - lastFired));
+}
+
 /** 技表(id 全局唯一由本表自证;扩展经 extension-registry 注册并入同表)。 */
 export const SKILLS: SkillDef[] = [
   // ── 被动技(时机驱动)──

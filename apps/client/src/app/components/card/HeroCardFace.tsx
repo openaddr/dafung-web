@@ -60,7 +60,7 @@ interface HeroCardFaceProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /** 金框画心立绘位(#511 B 案):object-cover 裁满画心;空路径/加载失败显「姓氏朱印」
- *  占位(#511 票面口径,显式不静默)。技能卡卡面(SkillCardFace)的载体立绘同源复用。 */
+ *  占位(#511 票面口径,显式不静默)。对局技能卡可沿用名将的目录画像。 */
 export function Lihui({ src, name }: { src: string; name: string }) {
   const [failed, setFailed] = useState(false);
   if (failed || !src) {
@@ -119,7 +119,7 @@ function SkillChips({ skillIds }: { skillIds: string[] }) {
 /** 名将卡面:画心立绘/名带/将章/技角标/技能区五件套,两档同源换装配。
  *  双输入(#786):heroId 出将定义(立绘/名带),skillIds 出实授技(技能区与
  *  技角标;招贤候选=预掷授技,#787)。出牌阶段的主动技牌已自立门户为技能卡
- *  (SkillCardFace,#818:技能为维度、名将为载体),不再复用本卡面紧凑档。
+ *  (MatchSkillCardFace，以技能为维度、名将为载体),不再复用本卡面紧凑档。
  *  children 透传到卡面末尾——不可用态的原因印条(<span className="reason">,
  *  样式见 jinnang-card.css)由消费方这样挂入(同 JinnangCardFace 口径)。 */
 export function HeroCardFace({

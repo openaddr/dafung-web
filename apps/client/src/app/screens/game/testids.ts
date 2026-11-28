@@ -45,7 +45,7 @@ export const TESTIDS = {
   jinnangToggle: "jinnang-toggle",
   /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
-  /** 名将圆钮(角标=名将数/3 上限;点开名将藏品弹层)。 */
+  /** 名将资源页签，角标显示麾下人数与上限。 */
   pileHeroes: "pile-heroes",
 
   // ── 设置弹层 ──
@@ -68,15 +68,9 @@ export const TESTIDS = {
   /** 战报按窗口渲染,此按钮放开更早历史。 */
   logEarlier: "log-earlier",
 
-  // ── 藏品弹层(PileButtons 自持)──
-  /** 两独立弹层容器(无互切页签;右上 X 关闭,关闭钮 testid 共用)。 */
-  treasureModal: "treasure-modal",
-  heroModal: "hero-modal",
-  /** 人物卷:当前麾下画像签、人物与实授技能文稿。 */
+  // ── 名将资源 ──
   heroInspectionSelect: (heroId: string) => `hero-inspection-select-${heroId}` as const,
   heroInspectionRoster: "hero-inspection-roster",
-  heroInspectionPortrait: "hero-inspection-portrait",
-  heroInspectionName: "hero-inspection-name",
   heroInspectionSkills: "hero-inspection-skills",
   heroInspectionSkill: (skillId: string) => `hero-inspection-skill-${skillId}` as const,
   heroInspectionActions: "hero-inspection-actions",
@@ -115,12 +109,11 @@ export const TESTIDS = {
   skillGlossaryPick: "skill-glossary-pick",
   /** 技能行(skillId=技 id;被点技挂 is-hl 高亮类)。 */
   skillGlossaryRow: (skillId: string) => `skill-glossary-row-${skillId}` as const,
-  /** 技名选择器,对应 HeroCardFace chips 与 SkillCardFace 主技名的 data-skill。 */
+  /** 技名选择器,对应 HeroCardFace 的技能标签。 */
   skillChip: (skillId: string) => `[data-skill="${skillId}"]` as const,
   skillChipAny: "[data-skill]" as const,
-  /** 手牌架技能卡的独立详情入口,以名将和技能定位实例。 */
-  skillCardInspect: (heroId: string, skillId: string) =>
-    `skill-card-inspect-${heroId}-${skillId}` as const,
+  skillCard: (heroId: string, skillId: string) => `skill-card-${heroId}-${skillId}` as const,
+  skillReading: "skill-reading",
 
   // ── 名下城池清单(诸侯详情城池列打开)──
   /** 弹层容器(PileShell 壳,朱印「城」;只读清单,零操作项,随快照实时重渲)。 */

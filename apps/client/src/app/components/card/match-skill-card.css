@@ -1,0 +1,28 @@
+.match-skill-cooldown-film {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-bg-deep) 43%, transparent);
+  backdrop-filter: saturate(0);
+  mask-image: conic-gradient(
+    black var(--skill-cooldown-sweep),
+    transparent var(--skill-cooldown-sweep)
+  );
+  pointer-events: none;
+}
+
+.match-skill-cooldown-rounds {
+  position: absolute;
+  z-index: 2;
+  inset: 3px 3px auto auto;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  padding: 1px 3px;
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 10px / 1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
