@@ -1,13 +1,9 @@
-// 城池详情卷轴(#33/#34/#35):
-//   - 只读查看:城名 / 地域 / 持有者(含都城等级)/ 燃烧 / 伤害排行榜 / 购入价 / 等级表
-//     (交易加成 + 变卖价或都城补给,#671)。
-//   - S10(#43):保留右上 ×(壳 44px 热区),关闭 = ×/遮罩/Esc;
-//     hideClose 只留给必须决策的卷轴(详情卷轴均放弃性,不占用)。
-//   - #35:选都模式下详情内嵌「定都于此 / 再想想」,确认才落子(整合旧 pendingCapital 确认框)。
-//   - #767 城名下显示真实格缩略图。#1417:选都先读建城费、余额与补给,再翻等级表。
+// 城池详情和选都确认共用当前城况、经济读数与等级表。
 import { memo, useId } from "react";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
+import { playerColor, rgba } from "@dafung/core/engine/theme";
+import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import { BannerShell, BannerButton } from "./BannerShell";
@@ -67,6 +63,8 @@ function CityDamageRanking({
   players: SnapshotPlayer[];
 }) {
   const titleId = useId();
+  if (entries.length === 0) return null;
+  const maxDamage = entries[0].damage;
   return (
     <section
       aria-labelledby={titleId}
@@ -75,33 +73,38 @@ function CityDamageRanking({
       <h3 id={titleId} className="m-0 bg-panel-hi/60 px-2 py-1 text-sm text-paper">
         伤害排行榜
       </h3>
-      {entries.length === 0 ? (
-        <p className="m-0 border-t border-gold/15 px-2 py-1 text-sm text-paper-dim">暂无伤害</p>
-      ) : (
-        <ol className="m-0 list-decimal border-t border-gold/15 ps-7 marker:text-paper-dim">
-          {entries.map(({ seat, damage }) => {
-            const player = players[seat];
-            if (player === undefined) throw new Error(`伤害排行榜:不存在座位 ${seat}`);
-            return (
-              <li key={seat} className="border-t border-gold/15 pe-2 py-1 text-sm first:border-t-0">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span
-                    className={
-                      player.isBankrupt
-                        ? "min-w-0 truncate text-paper-dim line-through"
-                        : "min-w-0 truncate text-paper"
-                    }
-                  >
-                    <span className="font-brush">{player.guohao}</span> {player.name}
-                  </span>
+      <ol className="m-0 list-decimal border-t border-gold/15 ps-7 marker:text-paper-dim">
+        {entries.map(({ seat, damage }) => {
+          const player = players[seat];
+          if (player === undefined) throw new Error("伤害排行榜:不存在座位 " + seat);
+          return (
+            <li key={seat} className="border-t border-gold/15 pe-2 py-1 text-sm first:border-t-0">
+              <div className="grid grid-cols-[minmax(0,auto)_1fr_auto] items-center gap-2">
+                <span
+                  className={
+                    player.isBankrupt
+                      ? "min-w-0 truncate text-paper-dim line-through"
+                      : "min-w-0 truncate text-paper"
+                  }
+                >
+                  <span className="font-brush">{player.guohao}</span> {player.name}
                   {player.isBankrupt && <span className="sr-only">已破产</span>}
-                  <span className="shrink-0 text-gold-deep tabular-nums">{damage} 点</span>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+                </span>
+                <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-panel-hi">
+                  <span
+                    className="block h-full rounded-full"
+                    style={{
+                      width: (damage / maxDamage) * 100 + "%",
+                      backgroundColor: rgba(playerColor(player.colorIndex)),
+                    }}
+                  />
+                </span>
+                <span className="shrink-0 text-gold-deep tabular-nums">{damage} 点</span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }
@@ -122,7 +125,7 @@ export const TileDetailScroll = memo(function TileDetailScroll({
   if (burning !== null) {
     const source = players[burning.sourceSeat];
     if (source === undefined) throw new Error(`城池燃烧:不存在来源座位 ${burning.sourceSeat}`);
-    burningText = `燃烧x${burning.marks}, 伤害来源[${source.guohao}]`;
+    burningText = `燃烧 ${burning.marks} 枚 · ${source.guohao}施加 · 距扣防 ${cityBurnTurnsRemaining(burning.progress)} 个实际回合`;
   }
   // #729:选都态「定都于此/再想想」钉底(壳 footer 槽);只读查看态不传 footer,
   // 槽不渲染零余白(详情内容矮,无需钉底段)。
@@ -142,16 +145,16 @@ export const TileDetailScroll = memo(function TileDetailScroll({
                 {" · "}
                 {groupLabel ? `${groupLabel} · ` : ""}
                 {owner !== null ? `${owner.guohao}持有` : "无主"}
-                {isCapital ? ` · 都城 Lv.${owner.level}` : ""}
-                {owner !== null ? (
-                  <>
-                    {" · 防御 "}
-                    <span data-testid={T.tileDetailDefense} className="text-paper">
-                      {owner.defense}/{owner.fullDefense}
-                    </span>
-                  </>
-                ) : null}
+                {isCapital ? " · 都城" : ""}
               </p>
+              {owner !== null ? (
+                <p className="m-0 mt-1 text-paper">
+                  {owner.level} 级 · 当前／最大防御{" "}
+                  <span data-testid={T.tileDetailDefense} className="tabular-nums">
+                    {owner.defense}/{owner.fullDefense}
+                  </span>
+                </p>
+              ) : null}
               {burningText !== null && <p className="m-0 mt-1 text-paper">{burningText}</p>}
             </div>
           </div>
@@ -167,7 +170,10 @@ export const TileDetailScroll = memo(function TileDetailScroll({
             </>
           ) : (
             <p className="text-center text-xs text-paper-dim">
-              购入价 {formatMoney(property.purchasePrice)}
+              购入价 {formatMoney(property.purchasePrice)} ·{" "}
+              {isCapital
+                ? `都城补给 ${formatMoney(property.resupply)}`
+                : `每轮守城收益 ${formatMoney(city.income)}`}
             </p>
           )}
         </>

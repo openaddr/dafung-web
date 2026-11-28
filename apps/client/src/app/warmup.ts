@@ -18,13 +18,15 @@
 // manifest.json 是授权台账非资产清单(含已退役路径,盘上不存在),预热不吃它。
 
 import { HEROES } from "@dafung/core/engine/heroes";
+import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { JINNANG_ART_URLS } from "@app/components/card/jinnang-art";
 import { TREASURE_ART_URLS } from "@app/components/card/treasure-art";
 
-/** 对局纹理的 URL 来自 victory.css 的竹林与 StaticLayers.tsx 的龚贤山水横带。 */
+/** 沙盘素材与终局画卷使用的纹理。 */
 const TEXTURE_URLS = [
   "/assets/textures/texture-zhulin.webp",
   "/assets/textures/texture-gongxian-shanshui.webp",
+  ...Object.values(CITY_ART_URLS),
 ];
 
 /** 可能在对局中用到的图片。 */

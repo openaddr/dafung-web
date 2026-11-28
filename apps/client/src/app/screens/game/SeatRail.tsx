@@ -6,7 +6,7 @@ import { STAMINA_MAX } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillMarksOf } from "@dafung/core/engine/roster";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { getController } from "@app/controllers/registry";
@@ -113,6 +113,7 @@ const SeatCell = memo(function SeatCell({
   // relative 容器(带 testid 的数值本体保持纯文本,e2e textContent 断言不受浮标串扰)。
   const cashFloats = useDeltaFloat(p.cash);
   const staminaFloats = useDeltaFloat(p.stamina);
+  const seal = playerSealPaint(p.colorIndex);
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
@@ -127,14 +128,17 @@ const SeatCell = memo(function SeatCell({
         (target && !target.available && !target.selected ? " unavailable" : "")
       }
       style={{
-        ["--pc" as string]: rgba(playerColor(p.colorIndex)),
-        ["--pc-seal" as string]: rgba(playerSealText(p.colorIndex)),
+        ["--pc" as string]: rgba(seal.fill),
+        ["--pc-seal" as string]: rgba(seal.ink),
       }}
     >
       {/* 首行保留国号、托管状态与银两。 */}
       <div className="l1">
         <span className="pseal">
           {p.guohao.charAt(0)}
+          <svg className="seat-seal-mark" viewBox="0 0 12 4" aria-hidden="true" focusable="false">
+            <path d={seal.mark} fill={rgba(seal.markInk)} />
+          </svg>
           {hosted && (
             <span
               className="hosted"

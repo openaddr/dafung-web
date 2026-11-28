@@ -92,40 +92,57 @@ export const Theme = {
   attrHero: hex("e2634d"), // 名将 = 朱砂(同 danger)
   attrHeroBright: hex("e07a6a"), // 名将·漆底亮档
 
-  // 玩家色(8 色,用于旌旗/边框/王旗;上限 8 人,一席一色;#509 降饱和提亮配玄墨深底。
-  // #557 归属可辨性(主线裁决):deutan 靠明度差分红绿,故青绿**提亮**而非压暗——
-  // 朱砂/青绿是 4 人局唯一红绿对(前四色),提亮后 1.69:1;松绿压明度保对鎏金 1.63;
-  // 暖金三色(赭橙/鎏金/玄茶)互距 1.35/1.62/1.2,6-8 人局不再近撞;旗面国号字是
-  // 身份主通道,8 人局鎏金/青绿 ~1.1 的 rare 场合由它兜底)
+  // V27 高区分八色，始终按房间 colorIndex 取色。第八席深梅紫。
   playerColors: [
-    hex("70a4c4"), // 石青
-    hex("e2634d"), // 朱砂(同 danger)
-    hex("98c27a"), // 青绿(#557:85b570 提亮,对朱砂 1.69:1——压暗方向数学不可达,见上)
-    hex("c28cc2"), // 紫
-    hex("cc8340"), // 赭橙(#557:d5a055 压暗向橙,离鎏金 1.35:1)
-    hex("4c9182"), // 松绿(#557:58ae9a 压明度,对鎏金 1.63:1)
-    hex("c8a95a"), // 鎏金
-    hex("9a8262"), // 玄茶(#557:b59d7c 压暗,离鎏金 1.62:1)
+    hex("083098"),
+    hex("ac333c"),
+    hex("3ca08c"),
+    hex("ce7a1a"),
+    hex("e4ce65"),
+    hex("7b5db0"),
+    hex("6fccf5"),
+    hex("5b2147"),
   ],
 
-  // 国号印印字亮档(#743 判词 B/#751 C 批):座位色小字(格上印 8.5px)直接作印字时
-  // 8 色中 6 色对印底(26% 座色混玄墨底)<4.5:1(松绿/玄茶 3.28 最低)——座位色本体
-  // 受 #557 近色链约束不可动,故印字单走一档亮变体(座色 60%+纸色 40%,attr-*-bright
-  // 同族先例):印边框仍吃座位色本体(身份锚不变),唯字提线。八色对各自印底逐一
-  // 实测 ≥4.5(WCAG 2.1 正文线;contrast-calc 通路复跑,2026-10-29):
-  //   石青 5.81 / 朱砂 5.36 / 青绿 6.13 / 紫 5.76 / 赭橙 5.62 / 松绿 5.38 / 鎏金 6.02 / 玄茶 5.42
-  // 消费通路:SeatRail 经 playerSealText() 以 --pc-seal 行内注入(同 --pc 注入先例),
-  // 不进 gen:theme token 面——印字随格走、无全局消费方。
+  // 深墨背景上的次级国号印用浅字。
   playerSealTexts: [
-    hex("a5c1cc"), // 石青·印字
-    hex("e99a85"), // 朱砂·印字
-    hex("bdd3a0"), // 青绿·印字
-    hex("d6b2cb"), // 紫·印字
-    hex("dcad7d"), // 赭橙·印字
-    hex("8fb5a4"), // 松绿·印字
-    hex("dac48c"), // 鎏金·印字
-    hex("beac91"), // 玄茶·印字
+    hex("aab8ea"),
+    hex("eda4a4"),
+    hex("9ad0bf"),
+    hex("f3bd82"),
+    hex("eee0a8"),
+    hex("c3b1e4"),
+    hex("a7def3"),
+    hex("deaecb"),
   ],
+
+  cityArt: {
+    // V27 四级屋面色阶与无主城烟灰色阶，按原图明暗映射。
+    roofs: [
+      ["37352f", "918775", "cdc4ac", "e7dfc7", "f6edda"].map(hex),
+      ["1c2c3c", "365670", "5a89a4", "7ea6ba", "abbecc"].map(hex),
+      ["322417", "7d5428", "b98b44", "d6b56a", "f0d49d"].map(hex),
+      ["2a1515", "5a2622", "863831", "ad5646", "cf8c72"].map(hex),
+    ],
+    neutral: ["41403c", "6f6d66", "939188", "adaaa0", "cdc9be"].map(hex),
+    neutralPlaque: hex("e7e1d6"),
+    neutralInk: hex("4a443a"),
+    plinth: hex("ceba94"),
+    plinthEdge: hex("b19a74"),
+    neutralPlinth: hex("b9b1a0"),
+    neutralPlinthEdge: hex("938879"),
+    plaqueEdge: hex("584332"),
+    capitalEdge: hex("f5d994"),
+    capitalOuterEdge: hex("70512e"),
+    defenseBlue: hex("264a61"),
+    defenseEmpty: hex("b1bac3"),
+    burnBase: hex("723622"),
+    burnFill: hex("bd542d"),
+    burnEdge: hex("a5492b"),
+    road: hex("eae0cc"),
+    roadEdge: hex("998264"),
+    roadArrow: hex("7c674b"),
+  },
 } as const;
 
 // ── 动效 token(R3-C1 #88):时长 + 缓动唯一源,CSS 一律 var() 消费 ──
@@ -171,10 +188,40 @@ export const Motion = {
 export const playerColor = (index: number): Rgb =>
   Theme.playerColors[index % Theme.playerColors.length];
 
-/** 国号印印字(#743 B/#751 C 批):座位色亮档,配 playerColors 同序取用——格上小印
- *  字色单源;边框/旗面等身份锚仍走 playerColor 本体(见 playerSealTexts 注记)。 */
+/** 淡化底色上的国号印用明字，席位实色底用 playerSealPaint。 */
 export const playerSealText = (index: number): Rgb =>
   Theme.playerSealTexts[index % Theme.playerSealTexts.length];
+
+// 实色席印和城匾共用纹样，坐标为 0 0 12 4。
+const playerSealMarks = [
+  { darkInk: false, mark: "M1 1h10v2H1z" },
+  {
+    darkInk: false,
+    mark: "M4.35 2a1.35 1.35 0 1 1-2.7 0 1.35 1.35 0 0 1 2.7 0m6 0a1.35 1.35 0 1 1-2.7 0 1.35 1.35 0 0 1 2.7 0",
+  },
+  { darkInk: true, mark: "M0 4l3.4-4H5L1.6 4zm4 0 3.4-4H9L5.6 4zm4 0 3.4-4H12v1.3L9.6 4z" },
+  { darkInk: true, mark: "M1 1h4v2H1zm6 0h4v2H7z" },
+  { darkInk: true, mark: "M7.65 2a1.65 1.65 0 1 1-3.3 0 1.65 1.65 0 0 1 3.3 0" },
+  {
+    darkInk: false,
+    mark: "M3.2 2a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0m4 0a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0m4 0a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0",
+  },
+  { darkInk: true, mark: "M1 0h1.6l3 4H4zm8.4 0H11L8 4H6.4z" },
+  { darkInk: false, mark: "M2 0h8v1H2zm0 3h8v1H2z" },
+] as const;
+const seatDarkInk = hex("140f0c");
+const seatLightInk = hex("fff8e8");
+const seatLightMark = hex("ffe9b8");
+
+export function playerSealPaint(index: number) {
+  const { darkInk, mark } = playerSealMarks[index % playerSealMarks.length];
+  return {
+    fill: playerColor(index),
+    ink: darkInk ? seatDarkInk : seatLightInk,
+    markInk: darkInk ? seatDarkInk : seatLightMark,
+    mark,
+  };
+}
 
 /** 玩家可选国号字池(装饰用)。 */
 export const GUOHAO_POOL = [

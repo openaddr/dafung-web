@@ -659,5 +659,37 @@
     "author": "inoshirodesign (Freesound,「singing bowl strike sound」lq ogg 预览直链)",
     "fetched_at": "2026-11-26",
     "review_required": false
+  },
+  "texture:match-board-v27": {
+    "path": "assets/textures/match-board-v27.webp",
+    "source": "match-ui-review-v27.html :: --terrain",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "texture:match-table-v27": {
+    "path": "assets/textures/match-table-v27.webp",
+    "source": "match-ui-review-v27.html :: --table-wood",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "texture:match-cities-v27": {
+    "path": "assets/textures/match-cities-v27.webp",
+    "source": "match-ui-review-v27.html :: #fort-source",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（WebP 原字节）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "texture:match-cities-roof-v27": {
+    "path": "assets/textures/match-cities-roof-v27.webp",
+    "source": "match-ui-review-v27.html :: fort-new-pigment-0-1、1-1、2-1、3-1 的 feImage",
+    "license": "项目原型素材，随本项目使用",
+    "author": "对局 UI V27 原型（屋顶 PNG 蒙版的 Alpha 无损合图）",
+    "fetched_at": "2026-11-29",
+    "review_required": false
   }
 }

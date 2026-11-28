@@ -6,7 +6,14 @@
   min-width: 0;
   min-height: 0;
   border-inline-start: 3px solid var(--color-gold-wash);
-  background: linear-gradient(100deg, var(--color-panel) 15%, var(--color-lacquer) 100%);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-bg-deep) 56%, transparent),
+      color-mix(in srgb, var(--color-lacquer) 72%, transparent) 82%
+    ),
+    var(--match-table-art) center / cover,
+    var(--color-panel);
   box-shadow: inset 3px 0 7px color-mix(in srgb, var(--color-bg-deep) 65%, transparent);
 }
 
