@@ -174,15 +174,7 @@
   border-color: var(--color-gold);
   background: var(--color-panel-hi);
 }
-.zl
-  :is(
-    .zl-seat,
-    .zl-category,
-    .zl-overview-link,
-    .zl-estate,
-    .zl-hero-portrait,
-    .zl-treasure
-  ):focus-visible {
+.zl :is(.zl-seat, .zl-category, .zl-overview-link, .zl-estate, .zl-treasure):focus-visible {
   outline: 2px solid var(--color-gold);
   outline-offset: -2px;
 }
@@ -242,57 +234,14 @@
   gap: 6px;
   padding: 3px 5px 6px 1px;
 }
-.zl-hero-portrait,
 .zl-treasure {
   border: 1px solid transparent;
   border-radius: 5px;
 }
-.zl-hero-portrait[aria-pressed="true"],
 .zl-treasure[aria-pressed="true"] {
   border-color: var(--color-gold);
   background: var(--color-panel-hi);
 }
-.zl-hero-portrait {
-  display: grid;
-  place-items: center;
-  gap: 2px;
-  width: 73px;
-  padding: 3px;
-  color: var(--color-paper);
-  background: var(--color-panel);
-  font: 14px/1.2 var(--font-wenkai);
-}
-.zl-hero-portrait .lihui {
-  display: grid;
-  aspect-ratio: 1;
-  width: 100%;
-  place-items: center;
-  overflow: hidden;
-}
-.zl-hero-portrait .lihui img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
-}
-.zl-hero-portrait .ph-hint {
-  font-size: 11px;
-}
-.zl-hero-skills {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 7px;
-}
-.zl-hero-skills > :only-child {
-  grid-column: 1 / -1;
-}
-.zl .zl-skill-card {
-  --hface-base: 7.6px;
-}
-.zl .zl-skill-card:has([aria-pressed="true"]) {
-  outline: 1px solid var(--color-gold);
-}
-.zl-skill-copy,
 .zl-treasure-effect {
   margin: 0 4px 5px 0;
   padding: 6px 7px;
@@ -300,16 +249,6 @@
   border-radius: 4px;
   background: var(--color-panel);
   font-size: 13px;
-}
-.zl-skill-copy h3,
-.zl-skill-copy p {
-  margin: 0;
-}
-.zl-skill-copy h3 {
-  color: var(--color-gold-bright);
-}
-.zl-skill-copy small {
-  color: var(--color-paper-dim);
 }
 .zl-treasure {
   position: relative;

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
-import { skillById } from "@dafung/core/engine/skills";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type {
   SeatInteractionView,
@@ -64,7 +63,11 @@ export function useJinnangPlay(
     jinnangCardOf(pendingCard.cardId).effect.kind === "fireWall"
       ? { sourceTileIndex: selectedTile, casterSeat: seat }
       : undefined;
-  const skill = jinnang.pendingSkill === null ? null : skillById(jinnang.pendingSkill.skillId);
+  const skillCard =
+    jinnang.pendingSkill ??
+    (selected !== null && isSkillOption(selected)
+      ? { heroId: selected.skillHeroId, skillId: selected.skillId }
+      : undefined);
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
   const readingCardId = selected !== null && !isSkillOption(selected) ? selected.id : undefined;
@@ -97,8 +100,8 @@ export function useJinnangPlay(
           ? `对其余 ${selected.levy.affectedSeats.length} 位诸侯各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
           : undefined;
   return {
-    hasSkillCards: options.some(isSkillOption),
     clearReading: () => setReading(null),
+    heroReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
     hand: {
       options,
       targeting: targets !== null,
@@ -112,6 +115,7 @@ export function useJinnangPlay(
           return;
         }
         if (isSkillOption(option)) {
+          if (!option.available) return;
           setReading(null);
           act({ type: "selectSkill", optionId: option.id });
           return;
@@ -135,8 +139,8 @@ export function useJinnangPlay(
     targetStep: targets,
     fireWallPreview,
     action: {
-      title: skill?.name,
       targeting: targets !== null,
+      skillCard,
       targetCard:
         pendingCard === null
           ? undefined
@@ -144,7 +148,7 @@ export function useJinnangPlay(
       detail,
       readingCardId,
       primaryAction: hasDraft ? PRIMARY_ACTION[confirmAction] : null,
-      cancelLabel: skill !== null ? "作罢" : hasDraft ? "取消" : undefined,
+      cancelLabel: hasDraft ? "取消" : undefined,
       canConfirm,
       canCancel: readingOption === undefined ? jinnang.canCancel : canSelect,
       canBack: jinnang.canBack,

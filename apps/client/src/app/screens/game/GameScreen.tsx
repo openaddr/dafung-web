@@ -29,7 +29,7 @@ import {
 import { VERSION } from "../../../version";
 import { HandRack, JinnangDetailSheet, type RackInspection } from "./HandRack";
 import { HandZone } from "./HandZone";
-import { SkillGlossaryDialog } from "./SkillGlossaryDialog";
+import { HeroResourcePanel } from "./HeroResourcePanel";
 import {
   SkillBookLearnActions,
   SkillBookLearnPanel,
@@ -340,6 +340,7 @@ function GameScreenLive({
   // null=随内容自动显隐;手动开/收只保持至下一次回合或决策窗边界。
   const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
   const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
+  const [selectedHeroId, setSelectedHeroId] = useState<string>();
   const resourceOffsets = useRef(new Map<ResourceTab, number>());
   const [rackInspection, setRackInspection] = useState<RackInspection | null>(null);
   const closeRackInspection = useCallback(() => setRackInspection(null), []);
@@ -380,7 +381,8 @@ function GameScreenLive({
   }, [minimized, closeInspection, closeWarlordsInspection]);
 
   const jinnang = useJinnangPlay(seatView, act);
-  const targets = resourceTab === "jinnang" && !responding ? (jinnang?.targetStep ?? null) : null;
+  const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "heroes";
+  const targets = resourceTab === draftTab && !responding ? (jinnang?.targetStep ?? null) : null;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
   const seatTargeting = targets?.domain === "seat";
@@ -422,6 +424,7 @@ function GameScreenLive({
 
   const { heroDismissal } = seatView;
   const treasureTabVisible = opening === null && !gameOver && resourceTab === "treasures";
+  const heroTabVisible = opening === null && !gameOver && resourceTab === "heroes";
   const bookLearning = useSkillBookLearning({
     active: treasureTabVisible,
     locked: !interactive || peeking || responding,
@@ -441,8 +444,8 @@ function GameScreenLive({
     bookLearning.cancel,
   );
   const dismissal = useMemo(
-    () => ({ view: heroDismissal, interactive, act }),
-    [heroDismissal, interactive, act],
+    () => ({ view: heroDismissal, interactive: interactive && !peeking && !responding, act }),
+    [heroDismissal, interactive, peeking, responding, act],
   );
   const readDiagnosticDecisions = useCallback(
     (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
@@ -458,7 +461,7 @@ function GameScreenLive({
   );
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
   const windowUp = jinnang !== null;
-  const hasRackContent = hand.length > 0 || jinnang?.hasSkillCards === true;
+  const hasRackContent = hand.length > 0;
   const autoRackHidden = cityTargeting || !((myTurnUp || windowUp) && hasRackContent);
   const rackHidden = rackManualHidden === null ? autoRackHidden : rackManualHidden;
   const toggleRackHidden = useCallback(
@@ -474,6 +477,8 @@ function GameScreenLive({
     if (viewport === null) throw new Error("资源页签缺少右栏正文");
     const sourceScroll = bookLearning.book === null ? viewport.scrollTop : bookLearning.cancel();
     if (sourceScroll !== null) resourceOffsets.current.set(resourceTab, sourceScroll);
+    if (resourceTab === "heroes" && heroDismissal?.armedHeroId != null)
+      act({ type: "cancelHeroDismissal" });
     if (tab === "jinnang") setRackManualHidden(false);
     setResourceTab(tab);
   };
@@ -492,17 +497,31 @@ function GameScreenLive({
     ownsJinnangPhase,
     cityTargeting,
   ]);
-  const rackBreathe = rackHidden && windowUp;
+  const rackBreathe = rackHidden && windowUp && hasRackContent;
 
   const jinnangAction =
     !peeking &&
     !responding &&
     jinnang !== null &&
-    (resourceTab === "jinnang" || jinnang.action.primaryAction === null)
+    (resourceTab === draftTab || jinnang.action.primaryAction === null)
       ? jinnang.action
       : null;
   const jinnangDraftHidden =
-    rackHidden && jinnangAction?.targeting === false && jinnangAction.primaryAction !== null;
+    resourceTab === "jinnang" &&
+    rackHidden &&
+    jinnangAction?.targeting === false &&
+    jinnangAction.primaryAction !== null;
+  const spotlightOn =
+    !showTreasurePane &&
+    quickLook === null &&
+    jinnangAction !== null &&
+    !jinnangDraftHidden &&
+    jinnang?.hand.selected?.available === true &&
+    !jinnang.hand.targeting;
+  useEffect(() => {
+    useFxStore.getState().setSpotlight(spotlightOn);
+    return () => useFxStore.getState().setSpotlight(false);
+  }, [spotlightOn]);
   const reactionAction = responding ? reaction.action : null;
   const decisionScrollInteractive =
     interactive && !peeking && !responding && shownExploration === null;
@@ -765,8 +784,8 @@ function GameScreenLive({
                   resourceTab={resourceTab}
                   rackVisible={!rackHidden}
                   breathe={rackBreathe}
+                  heroReady={jinnang?.heroReady === true}
                   onResourceTabChange={changeResourceTab}
-                  dismissal={dismissal}
                 />
               </div>
             )
@@ -813,6 +832,18 @@ function GameScreenLive({
                 onReadBook={bookLearning.openBook}
               />
             )}
+            {heroTabVisible && (
+              <HeroResourcePanel
+                heroes={selfPlayer.heroes}
+                heroId={selectedHeroId}
+                round={snapshot.round}
+                onSelectHero={setSelectedHeroId}
+                play={jinnang?.hand}
+                dismissal={dismissal}
+                hidden={jinnangAction?.skillCard !== undefined}
+                inert={peeking}
+              />
+            )}
             {!peeking && bookLearning.book !== null && (
               <SkillBookLearnPanel
                 book={bookLearning.book}
@@ -822,7 +853,7 @@ function GameScreenLive({
                 onSelect={bookLearning.selectLearner}
               />
             )}
-            {opening === null && !gameOver && !treasureTabVisible && !rackHidden && (
+            {opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden && (
               <HandZone
                 inert={peeking}
                 snapshot={snapshot}
@@ -833,8 +864,7 @@ function GameScreenLive({
                 <HandRack
                   key={`${selfSeat}:${selfPlayer.id}`}
                   hand={hand}
-                  heroes={warlords[selfSeat].heroes}
-                  detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
+                  detailKey={rackInspection?.key ?? null}
                   onInspect={setRackInspection}
                   playWindow={jinnang?.hand}
                 />
@@ -852,8 +882,7 @@ function GameScreenLive({
               <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reaction.action.locked}>
                 <HandRack
                   hand={hand}
-                  heroes={[]}
-                  detailKey={responseInspection?.kind === "jinnang" ? responseInspection.key : null}
+                  detailKey={responseInspection?.key ?? null}
                   onInspect={setResponseInspection}
                   reaction={reaction.hand}
                 />
@@ -883,6 +912,7 @@ function GameScreenLive({
             seatBoard={seatBoard}
             selfSeat={selfSeat}
             activeSeat={activeSeat}
+            round={snapshot.round}
             onClose={closeWarlords}
           />
         )}
@@ -893,21 +923,19 @@ function GameScreenLive({
               seatBoard={seatBoard}
               selfSeat={selfSeat}
               activeSeat={activeSeat}
+              round={snapshot.round}
               onClose={closeWarlordsInspection}
             />
           </DialogPeekInspection.Provider>
         )}
-        {!gameOver && rackInspection?.kind === "jinnang" && (
+        {!gameOver && rackInspection !== null && (
           <JinnangDetailSheet
             cardId={rackInspection.cardId}
             unavailableReason={rackInspection.unavailableReason}
             onClose={closeRackInspection}
           />
         )}
-        {!gameOver && rackInspection?.kind === "skill" && (
-          <SkillGlossaryDialog target={rackInspection.target} onClose={closeRackInspection} />
-        )}
-        {responding && responseInspection?.kind === "jinnang" && (
+        {responding && responseInspection !== null && (
           <JinnangDetailSheet
             cardId={responseInspection.cardId}
             unavailableReason={responseInspection.unavailableReason}

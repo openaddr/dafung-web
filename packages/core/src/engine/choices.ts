@@ -8,7 +8,7 @@ import type { GameEngine, TurnPhase } from "./authority";
 import { canUpgrade, sellValueOf } from "./economy";
 import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef, TriggerSkill } from "./skills";
-import { isActiveSkill, isTriggerSkill, skillById } from "./skills";
+import { isActiveSkill, isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import { heroById } from "./heroes";
@@ -511,14 +511,6 @@ export function activeSkillOf(
   return isActiveSkill(def) ? def : null;
 }
 
-/** 冷却剩余轮数(#188 档 3;#785 槽内账:>0 = 仍在冷却,键=active.id,同槽各技/同名技
- *  各槽各账)。 */
-function skillCooldownLeft(e: GameEngine, slot: HeroSlot, skill: ActiveSkillDef): number {
-  const last = slot.lastFired[skill.id];
-  if (last == null) return 0;
-  return Math.max(0, skill.cooldown - (e.round - last));
-}
-
 /** 出牌阶段主动技选项段(#188 档 3;#817 实例化——#815 拍板翻案 #806 去重权宜,技能卡
  *  实例卡不合并):遍历麾下槽位序×槽内已授技序(=池序),**每实例一选项**——同名技多槽
  *  (如周瑜+张星彩同授擂鼓)各出一条、各携实例(id=skill:<heroId>:<skillId>,拼接单源
@@ -536,7 +528,7 @@ function activeSkillChoices(e: GameEngine): ChoiceOption[] {
       const skill = skillById(skillId);
       if (!isActiveSkill(skill)) continue; // 槽可含多条主动技(ADR-0036 逐字表)
       // 本实例冷却自读(#785 槽内账):冷却中报本实例剩余轮数
-      const cdLeft = skillCooldownLeft(e, slot, skill);
+      const cdLeft = skillCooldownLeft(e.round, slot.lastFired[skill.id], skill.cooldown);
       let available = cdLeft === 0;
       let reason = cdLeft > 0 ? `冷却中(还差 ${cdLeft} 轮)` : undefined;
       if (available) {

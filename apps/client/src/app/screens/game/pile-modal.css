@@ -172,13 +172,6 @@
 .pile-modal .pile-cell-card {
   font-size: 7.6px;
 }
-.pile-modal .pile-book-reason {
-  font-family: var(--font-wenkai);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--color-paper-dim);
-  text-align: center;
-}
 .pile-modal .pile-price {
   /* 价签抬出渐隐带(#833):折叠下签面是决策关键数字,不被 28px 折叠提示带罩纱
      (带仍在签周提示「下面还有」,断头观感收边职责不损失) */

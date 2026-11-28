@@ -2,22 +2,16 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
-import { heroDefOf } from "@app/components/card/HeroCardFace";
-import { SkillCardFace } from "@app/components/card/SkillCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { useLongPress } from "@app/hooks/use-long-press";
-import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { getAudio } from "@app/fx/audio";
-import { useFxStore } from "@app/fx/fxStore";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import type { HeroSlotRow } from "@dafung/core/engine/snapshot";
 import type { ReactionCardOption } from "@dafung/core/protocol/reaction-choices";
-import type { SkillGlossaryTarget } from "./SkillGlossaryDialog";
 import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -179,63 +173,6 @@ function RackCard({
   );
 }
 
-type SkillOption = ChoiceOption & { skillId: string; skillHeroId: string };
-
-function SkillCard({
-  option,
-  slot,
-  selected,
-  locked,
-  onSelect,
-  onInspect,
-}: {
-  option: SkillOption;
-  slot: HeroSlotRow;
-  selected: boolean;
-  locked: boolean;
-  onSelect: (option: ChoiceOption | null) => void;
-  onInspect: (target: SkillGlossaryTarget) => void;
-}) {
-  const tap = useTapOrLongPress({
-    onTap: () => {
-      if (option.available) onSelect(selected ? null : option);
-    },
-    onLongPress: selected ? () => onSelect(null) : null,
-  });
-  const { heroId, skillIds } = slot;
-  return (
-    <div className={`skill-rack-card ${selected ? "sel" : option.available ? "usable" : "off"}`}>
-      <SkillCardFace
-        heroId={heroId}
-        skillId={option.skillId}
-        className={option.available ? (selected ? "sel" : "") : "off"}
-        inspectProps={{
-          "data-testid": TESTIDS.skillCardInspect(heroId, option.skillId),
-          "aria-label": `查看${option.label}技能详情`,
-          onClick: () =>
-            onInspect({
-              heroId,
-              poolSkillIds: heroDefOf(heroId).skillPool,
-              skillIds,
-              skillId: option.skillId,
-            }),
-        }}
-        selectProps={{
-          ...tap.props,
-          "data-testid": TESTIDS.jinnangCard(option.id),
-          "aria-label":
-            !option.available && option.reason ? `${option.label}，${option.reason}` : option.label,
-          "aria-pressed": option.available ? selected : undefined,
-          "aria-disabled": !option.available || undefined,
-          disabled: locked,
-        }}
-      >
-        {!option.available && option.reason && <span className="reason">{option.reason}</span>}
-      </SkillCardFace>
-    </div>
-  );
-}
-
 export interface HandPlayWindow {
   options: readonly ChoiceOption[];
   targeting: boolean;
@@ -252,13 +189,10 @@ export interface HandReactionWindow {
   onSelect: (handIndex: number) => void;
 }
 
-export type RackInspection =
-  | { kind: "jinnang"; key: string; cardId: string; unavailableReason?: string }
-  | { kind: "skill"; target: SkillGlossaryTarget };
+export type RackInspection = { key: string; cardId: string; unavailableReason?: string };
 
 interface HandRackProps {
   hand: readonly string[];
-  heroes: readonly HeroSlotRow[];
   playWindow?: HandPlayWindow;
   reaction?: HandReactionWindow;
   detailKey: string | null;
@@ -267,7 +201,6 @@ interface HandRackProps {
 
 export const HandRack = memo(function HandRack({
   hand,
-  heroes,
   playWindow,
   reaction,
   detailKey,
@@ -277,11 +210,6 @@ export const HandRack = memo(function HandRack({
   const cardListRef = useRef<HTMLDivElement>(null);
   const selectedHandIndex =
     playWindow === undefined ? reaction?.selection?.handIndex : playWindow.selectedHandIndex;
-  const spotlightOn = playWindow?.selected?.available === true && !targeting;
-  useEffect(() => {
-    useFxStore.getState().setSpotlight(spotlightOn);
-    return () => useFxStore.getState().setSpotlight(false);
-  }, [spotlightOn]);
   useLayoutEffect(() => {
     if (selectedHandIndex == null || targeting) return;
     cardListRef.current
@@ -290,18 +218,13 @@ export const HandRack = memo(function HandRack({
   }, [selectedHandIndex, targeting]);
 
   const cardOptions = new Map<number, ChoiceOption>();
-  const skills: SkillOption[] = [];
   if (playWindow !== undefined) {
     for (const option of playWindow.options) {
-      if (isSkillOption(option)) {
-        skills.push(option);
-      } else {
-        if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
-        cardOptions.set(option.handIndex, option);
-      }
+      if (isSkillOption(option)) continue;
+      if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
+      cardOptions.set(option.handIndex, option);
     }
   }
-  const cardCount = hand.length + skills.length;
 
   const select = (option: ChoiceOption | null) => {
     if (playWindow?.canSelect !== true) return;
@@ -312,11 +235,11 @@ export const HandRack = memo(function HandRack({
   const seenCards = new Map<string, number>();
   return (
     <section data-testid={TESTIDS.jinnangRack} aria-label="手牌架" className="stacked-hand">
-      {cardCount > 0 ? (
+      {hand.length > 0 ? (
         <div
           ref={cardListRef}
           data-testid={TESTIDS.jinnangHand}
-          className={cardCount > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
+          className={hand.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
         >
           {hand.map((cardId, handIndex) => {
             const occurrence = seenCards.get(cardId) ?? 0;
@@ -358,22 +281,7 @@ export const HandRack = memo(function HandRack({
                 locked={playWindow !== undefined && !playWindow.canSelect}
                 detailOpen={detailKey === key}
                 onSelect={onPick}
-                onInspect={() => onInspect({ kind: "jinnang", key, cardId, unavailableReason })}
-              />
-            );
-          })}
-          {skills.map((option) => {
-            const slot = heroes.find(({ heroId }) => heroId === option.skillHeroId);
-            if (slot === undefined) throw new Error(`出牌技能卡缺少名将 ${option.skillHeroId}`);
-            return (
-              <SkillCard
-                key={option.id}
-                option={option}
-                slot={slot}
-                selected={playWindow?.selected?.id === option.id}
-                locked={playWindow?.canSelect !== true}
-                onSelect={select}
-                onInspect={(target) => onInspect({ kind: "skill", target })}
+                onInspect={() => onInspect({ key, cardId, unavailableReason })}
               />
             );
           })}

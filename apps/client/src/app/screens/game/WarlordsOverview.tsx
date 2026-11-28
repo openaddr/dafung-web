@@ -133,12 +133,14 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   seatBoard,
   selfSeat,
   activeSeat,
+  round,
   onClose,
 }: {
   warlords: readonly WarlordDetails[];
   seatBoard: SeatBoard;
   selfSeat: number;
   activeSeat: number | null;
+  round: number;
   onClose: () => void;
 }) {
   const [seat, setSeat] = useState<number | null>(null);
@@ -227,6 +229,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                     <SeatHeroes
                       heroes={player.heroes}
                       heroId={heroChoices[seat]}
+                      round={round}
                       onSelect={(heroId) =>
                         setHeroChoices((choices) => ({
                           ...choices,

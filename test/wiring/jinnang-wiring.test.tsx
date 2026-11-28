@@ -35,7 +35,6 @@ import {
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { skillOptionId } from "@dafung/core/engine/choices";
 import { makeSkillBook } from "@dafung/core/engine/treasures";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
@@ -528,8 +527,9 @@ it("从最小化抉择快查城池，一次返回保存的清算选择与滚动�
 
 it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位置", async () => {
   clock = installControlledClock();
-  const { el, snap } = startGame((e) => {
+  const { el, snap, engine } = startGame((e) => {
     giveJinnang(e, 0, ["军情密探"]);
+    armHero(e, 2, "zhouyu", ["yingzi", "huogong"]);
     placePlayer(e, 2, e.board.next(e.players[2].capitalIndex));
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   });
@@ -569,7 +569,11 @@ it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位�
   expect(q(parent, TESTIDS.cityLedger)).not.toBeNull();
   viewport.scrollTop = 44;
   click(tab("名将"));
-  expect(q(parent, TESTIDS.seatHeroModal)).not.toBeNull();
+  const seatHeroes = q(parent, TESTIDS.seatHeroModal)!;
+  click(q(seatHeroes, TESTIDS.skillCard("zhouyu", "huogong"))!);
+  expect(q(seatHeroes, TESTIDS.skillReading)!.textContent).toContain("火焰伤害");
+  expect(q(seatHeroes, TESTIDS.heroDismiss("zhouyu"))).toBeNull();
+  expect(engine.pendingSkill).toBeNull();
   viewport.scrollTop = 36;
   click(nation(1));
   expect(viewport.scrollTop).toBe(0);
@@ -962,7 +966,7 @@ it("安卓点城选择火源，进入和取消都按当前决策点提交", asyn
   }
 });
 
-it("地图选择收架，可重开并保留目标，取消后仍能以同一入口发动火攻", () => {
+it("地图选择收架后可保留目标，名将页从合法敌城选目标并发动火攻", () => {
   const city = tileIndexOfProperty(MAP.board, "prop-xianyang");
   const { el, engine, snap } = startGame((e) => {
     for (let seat = 0; seat < e.players.length; seat++) {
@@ -1001,12 +1005,22 @@ it("地图选择收架，可重开并保留目标，取消后仍能以同一入�
   expect(confirm().hasAttribute("disabled")).toBe(false);
   click(q(el, TESTIDS.actionbarCancel)!);
   expect(snap().players[0].jinnangHand).toEqual(["火烧连营"]);
-  click(q(el, TESTIDS.jinnangCard(skillOptionId("zhouyu", "huogong")))!);
+  click(q(el, TESTIDS.pileHeroes)!);
+  const skill = () => q(el, TESTIDS.skillCard("zhouyu", "huogong"))!;
+  expect(skill()).not.toBeNull();
+  expect(q(el, TESTIDS.jinnangRack)).toBeNull();
+  click(skill());
   expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选目标");
   click(q(el, TESTIDS.actionbarPlay)!);
+  expect(q(el, TESTIDS.skillReading)!.textContent).toContain("火焰伤害");
+  expect(el.querySelector(TESTIDS.cityTarget(ownedSource))).toBeNull();
   click(el.querySelector(TESTIDS.cityTarget(city))!);
   expect(confirm().textContent).toBe("发动");
-  expect(q(el, TESTIDS.actionbarCancel)!.textContent).toBe("作罢");
+  click(q(el, TESTIDS.actionbarCancel)!);
+  expect(engine.players[0].heroes[0].lastFired).toEqual({});
+  click(skill());
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(el.querySelector(TESTIDS.cityTarget(city))!);
   click(confirm());
   expect(engine.gameEvents).toContainEqual(
     expect.objectContaining({
@@ -1015,6 +1029,7 @@ it("地图选择收架，可重开并保留目标，取消后仍能以同一入�
       targetTileIndex: city,
     }),
   );
+  expect(skill().getAttribute("aria-label")).toContain("冷却剩 5 轮");
   expect(snap().players[0].jinnangHand).toEqual(["火烧连营"]);
 });
 
@@ -1296,7 +1311,7 @@ describe("手牌架内容与临时显隐", () => {
     act(() => trigger.dispatchEvent(pointer("pointerup")));
   });
 
-  it("不可发动的技能仍可查看技名详情，收放手牌保留已选技能", () => {
+  it("不可发动的技能可读牌，切换资源页后仍可继续已选主动技", () => {
     const { el, engine } = startGame((e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
       armHero(e, 0, "huatuo", ["zhenji"]);
@@ -1304,35 +1319,28 @@ describe("手牌架内容与临时显隐", () => {
       setCash(e, 0, 0);
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     });
-    const unavailable = q(
-      el,
-      TESTIDS.jinnangCard(skillOptionId("huatuo", "zhenji")),
-    )! as HTMLButtonElement;
-    const available = () => q(el, TESTIDS.jinnangCard(skillOptionId("zhangxingcai", "leigu")))!;
-    expect(unavailable.textContent).toContain("银两不足");
-    expect(unavailable.getAttribute("aria-label")).toContain("华佗·赈济");
-    expect(unavailable.getAttribute("aria-label")).toContain("银两不足");
-    click(available());
-    expect(available().getAttribute("aria-pressed")).toBe("true");
-    click(unavailable);
-    expect(available().getAttribute("aria-pressed")).toBe("true");
+    const heroTab = q(el, TESTIDS.pileHeroes)!;
+    const reading = () => q(el, TESTIDS.skillReading);
+    click(heroTab);
+    const relief = q(el, TESTIDS.skillCard("huatuo", "zhenji"))!;
+    expect(relief.getAttribute("aria-label")).toContain("银两不足");
+    click(relief);
+    expect(reading()!.getAttribute("aria-label")).toContain("华佗·赈济");
+    expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
     expect(engine.pendingSkill).toBeNull();
-    const toggle = q(el, TESTIDS.jinnangToggle)! as HTMLButtonElement;
-    click(toggle);
-    expect(q(el, TESTIDS.jinnangRack)).toBeNull();
-    expect(engine.pendingSkill).toBeNull();
-    click(toggle);
-    expect(available().getAttribute("aria-pressed")).toBe("true");
-    const inspect = q(el, TESTIDS.skillCardInspect("huatuo", "zhenji"))! as HTMLButtonElement;
-    expect(inspect.getAttribute("aria-label")).toContain("赈济");
-    click(inspect);
-    expect(modalQ(TESTIDS.skillGlossary)).not.toBeNull();
-    expect(modalQ(TESTIDS.skillGlossaryRow("zhenji"))).not.toBeNull();
-    expect(available().getAttribute("aria-pressed")).toBe("true");
+
+    click(q(el, TESTIDS.heroInspectionSelect("zhangxingcai"))!);
+    click(q(el, TESTIDS.skillCard("zhangxingcai", "leigu"))!);
+    expect(reading()!.getAttribute("aria-label")).toContain("张星彩·擂鼓");
+    click(q(el, TESTIDS.jinnangToggle)!);
+    expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
+    click(heroTab);
+    expect(reading()!.getAttribute("aria-label")).toContain("张星彩·擂鼓");
+    expect(q(el, TESTIDS.actionbarPlay)!.getAttribute("disabled")).toBeNull();
     expect(engine.pendingSkill).toBeNull();
   });
 
-  it("不同名将的同名技能各自选牌并打开对应名将的全览", () => {
+  it("不同名将的同名主动技归各自的槽位", () => {
     const city = tileIndexOfProperty(MAP.board, "prop-xianyang");
     const { el } = startGame((e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
@@ -1342,16 +1350,17 @@ describe("手牌架内容与临时显隐", () => {
       grantProperty(e, 1, "prop-xianyang", 2);
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     });
-    const zhouyu = q(el, TESTIDS.jinnangCard(skillOptionId("zhouyu", "huogong")))!;
-    const zhugeliang = q(el, TESTIDS.jinnangCard(skillOptionId("zhugeliang", "huogong")))!;
-    click(zhouyu);
-    expect(zhouyu.getAttribute("aria-pressed")).toBe("true");
-    click(zhugeliang);
-    expect(zhouyu.getAttribute("aria-pressed")).toBe("false");
-    expect(zhugeliang.getAttribute("aria-pressed")).toBe("true");
-    click(q(el, TESTIDS.skillCardInspect("zhouyu", "huogong"))!);
-    expect(modalQ(TESTIDS.skillGlossary)!.textContent).toContain("周瑜");
-    expect(zhugeliang.getAttribute("aria-pressed")).toBe("true");
+    const readingName = () => q(el, TESTIDS.skillReading)!.getAttribute("aria-label");
+    click(q(el, TESTIDS.pileHeroes)!);
+    click(q(el, TESTIDS.skillCard("zhouyu", "huogong"))!);
+    expect(readingName()).toContain("周瑜·火攻");
+    click(q(el, TESTIDS.actionbarCancel)!);
+    click(q(el, TESTIDS.heroInspectionSelect("zhugeliang"))!);
+    click(q(el, TESTIDS.skillCard("zhugeliang", "huogong"))!);
+    expect(readingName()).toContain("诸葛亮·火攻");
+    expect(useGameStore.getState().seatView?.jinnang?.selectedOption?.skillHeroId).toBe(
+      "zhugeliang",
+    );
   });
 
   it("收起牌架后可结束出牌，已有的选择在重新展开后可以继续", () => {
@@ -1381,7 +1390,7 @@ describe("手牌架内容与临时显隐", () => {
     expect(engine.players[0].jinnangHand).toEqual([]);
   });
 
-  it("同一出牌窗遣散命令在途与回包都保留手动收架", async () => {
+  it("名将页遣散命令在途与回包留在同一出牌窗", () => {
     const { el, engine, snap, completeCommand } = startGame((e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
       giveJinnang(e, 0, ["横征暴敛"]);
@@ -1391,20 +1400,16 @@ describe("手牌架内容与临时显隐", () => {
     const window = () => [snap().phase, snap().turnPhase, snap().turnNumber, snap().activeIndex];
     const before = window();
     expect(snap().turnPhase).toBe("AwaitingJinnang");
-    click(q(el, TESTIDS.jinnangToggle)!);
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
     click(q(el, TESTIDS.pileHeroes)!);
-    await settle();
-    click(modalQ(TESTIDS.heroDismiss("caopi"))!);
-    click(modalQ(TESTIDS.heroDismiss("caopi"))!);
+    click(q(el, TESTIDS.heroDismiss("caopi"))!);
+    click(q(el, TESTIDS.heroDismiss("caopi"))!);
     expect(useGameStore.getState().interactive).toBe(false);
     expect(window()).toEqual(before);
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
     completeCommand();
     expect(useGameStore.getState().interactive).toBe(true);
     expect(engine.players[0].heroes).toEqual([]);
     expect(window()).toEqual(before);
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+    expect(q(el, TESTIDS.pileHeroes)?.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("内容变化即时对齐自动显隐,手动开收保留至回合或窗态边界,收架仍能应答", () => {
@@ -1450,11 +1455,13 @@ describe("手牌架内容与临时显隐", () => {
     writeEngine((e) => giveJinnang(e, 0, []));
     expect(rack() === null).toBe(true);
     writeEngine((e) => armHero(e, 0, "zhangxingcai", ["leigu"]));
-    expect(q(el, TESTIDS.jinnangCard(skillOptionId("zhangxingcai", "leigu"))) !== null).toBe(true);
+    expect(rack()).toBeNull();
+    click(q(el, TESTIDS.pileHeroes)!);
+    expect(q(el, TESTIDS.skillCard("zhangxingcai", "leigu"))).not.toBeNull();
     toggle();
     writeEngine((e) => armPhase(e, { turnPhase: "Roll" }));
     writeEngine((e) => armPhase(e, { turnPhase: "AwaitingJinnang" }));
-    expect(rack() !== null).toBe(true); // 新窗按当前主动技内容重新对齐。
+    expect(rack()).toBeNull();
     // 手动收架后仍可从右上进入应答，命令走真实反应窗。
     writeEngine((e) => {
       giveJinnang(e, 0, ["识破诡计"]);
@@ -1467,7 +1474,7 @@ describe("手牌架内容与临时显隐", () => {
     expect(q(document, TESTIDS.reactionBanner) !== null).toBe(true);
     click(q(document, TESTIDS.reactionDecline)!);
     expect(engine.pendingReaction).toBeNull();
-    // 无牌的触发技能询问只挂横幅,空架不影响应答通路。
+    // 无锦囊时仍可在待决卷处理触发技。
     writeEngine((e) => {
       giveJinnang(e, 0, []);
       armPhase(e, { activeIndex: 0, turnPhase: "Roll" });

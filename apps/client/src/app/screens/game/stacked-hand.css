@@ -25,12 +25,7 @@
   padding-inline-end: calc(var(--hand-inset) + var(--match-card-width) - var(--hand-pitch));
 }
 
-.stacked-hand-cards.overlapping > :is(.book-rack-card, .skill-rack-card) {
-  grid-column: span 2;
-}
-
-.stacked-hand-card,
-.book-rack-card {
+.stacked-hand-card {
   position: relative;
   width: var(--match-card-width);
   padding: 0;

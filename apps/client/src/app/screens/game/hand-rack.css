@@ -1,21 +1,3 @@
-.stacked-hand {
-  --hface-base: calc(var(--match-card-width) / 15);
-  min-width: 0;
-}
-
-.stacked-hand .book-rack-card > .jinnang-card {
-  font-size: var(--hface-base);
-}
-
-.stacked-hand .skill-rack-card {
-  width: var(--match-card-width);
-}
-
-.stacked-hand .skill-rack-card.sel {
-  position: relative;
-  z-index: 4;
-}
-
 .hand-rack-empty {
   padding: 2px 8px;
   color: var(--color-paper-dim);
