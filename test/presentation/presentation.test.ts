@@ -47,6 +47,7 @@ import {
   pinDice,
   placePlayer,
   setCash,
+  setStamina,
 } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
@@ -652,7 +653,7 @@ describe("事件→动效映射表(合成批)", () => {
     ]);
     expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
       "体力 −40",
-      "休整完毕,体力回满 +100",
+      "魏休整期满 · 体力 0 → 100",
       "获锦囊一封",
       "被跳过一回合",
       "周瑜 来投",
@@ -837,7 +838,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     expect(downgrade).toMatchObject([
       {
         kind: "staminaExhausted",
-        text: `体力耗竭（伤害来源：无），外敌乘虚而入，「${name}」降 1 级，卧床休整两回合`,
+        text: `体力耗竭（伤害来源：无），外敌乘虚而入，「${name}」降 1 级，卧床休整 2 回合`,
       },
     ]);
     const loss = synth(e, [
@@ -856,15 +857,30 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     expect(loss).toMatchObject([
       {
         kind: "staminaExhausted",
-        text: `体力耗竭（伤害来源：魏），外敌乘虚而入，「${name}」失守，卧床休整两回合`,
+        text: `体力耗竭（伤害来源：魏），外敌乘虚而入，「${name}」失守，卧床休整 2 回合`,
       },
     ]);
-    // 休整期满回满(reason=rest):体力浮字点明出处(既有 delta 宣告同通路)
+    // 休整期可提前被治疗，同批随后又受损。每条浮字显示发生时的前后值。
+    setStamina(e, 0, 85);
     const rest = synth(e, [
-      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 100, reason: "rest" },
+      {
+        kind: "staminaChanged",
+        seat: 0,
+        round: 2,
+        turn: 3,
+        delta: -6,
+        reason: "damage",
+        depletes: true,
+      },
+      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 25, reason: "skill" },
+      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 75, reason: "rest" },
+      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: -15, reason: "damage" },
     ]);
     expect(rest.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
-      "休整完毕,体力回满 +100",
+      "魏体力 6 → 0",
+      "体力 +25",
+      "魏休整期满 · 体力 25 → 100",
+      "体力 −15",
     ]);
   });
 

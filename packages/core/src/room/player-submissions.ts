@@ -161,7 +161,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       room,
       submission,
       "AwaitingHeroPick",
-      "本席当前无权招贤",
+      "本席当前无权招募",
     );
     if (error !== null) return error;
     const option = recruitmentDecisionOf(e!).options.find((option) =>
@@ -170,7 +170,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
         : "index" in option && option.index === cmd.index,
     );
     if (option === undefined)
-      return { reasonCode: "invalidCandidate", reason: "本次招贤没有此选项" };
+      return { reasonCode: "invalidCandidate", reason: "本次招募没有此选项" };
     return option.available ? null : { reasonCode: "invalidCandidate", reason: option.reason };
   }
   if (cmd.type === "resolveTreasureOwner") {

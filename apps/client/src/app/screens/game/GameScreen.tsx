@@ -15,7 +15,6 @@ import {
   readWarReport,
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
-import { skillById } from "@dafung/core/engine/skills";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { DiceOverlay } from "@app/fx/DiceOverlay";
 import { FxLayer } from "@app/fx/FxLayer";
@@ -39,7 +38,6 @@ import {
 import { TreasurePanel } from "./TreasurePanel";
 import { ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { ReactionCountdown } from "./ReactionCountdown";
-import { SkillChoiceBanner } from "./SkillChoiceBanner";
 import { GameTopBar } from "./GameTopBar";
 import { MatchPanel } from "./MatchPanel";
 import { MarchPanel } from "./MarchPanel";
@@ -224,10 +222,14 @@ function GameScreenLive({
   const { warlords, hand } = useMemo(() => readSeatDetails(players, selfSeat), [players, selfSeat]);
   const activeSeat = snapshot.phase === "Playing" ? snapshot.activeIndex : null;
   const gameOver = snapshot.phase === "GameOver";
+  const { skillChoice } = seatView;
   const decisionKey =
-    seatView.capital === null && treasure === null
-      ? decisionScrollIdentity(snapshot, viewSeat)
-      : decisionPoint;
+    seatView.capital !== null ||
+    treasure !== null ||
+    skillChoice !== null ||
+    seatView.decisionOptions?.kind === "recruitment"
+      ? decisionPoint
+      : decisionScrollIdentity(snapshot, viewSeat);
   const priority =
     !autopilotOn && (seatView.capital !== null || snapshot.decisionOwner === viewSeat)
       ? decisionKey
@@ -419,8 +421,7 @@ function GameScreenLive({
   }, [warReport]);
 
   const { heroDismissal } = seatView;
-  const treasureTabVisible =
-    opening === null && !gameOver && resourceTab === "treasures" && seatView.skillChoice === null;
+  const treasureTabVisible = opening === null && !gameOver && resourceTab === "treasures";
   const bookLearning = useSkillBookLearning({
     active: treasureTabVisible,
     locked: !interactive || peeking || responding,
@@ -455,33 +456,8 @@ function GameScreenLive({
     reactionIdentity,
     interactive && hasReactionEntry ? reaction.deadlineAt : null,
   );
-  const { skillChoice } = seatView;
-  const rackSkillQuestionId = skillChoice === null ? null : seatView.decisionPoint;
-  const skillBanner = (() => {
-    if (skillChoice === null || !interactive) return null;
-    const { decision, targets, canConfirm, canPass } = skillChoice;
-    const { skillId, ownerSeat, fixedTargetSeat } = decision;
-    const targetText = fixedTargetSeat === null ? "" : `,目标 ${players[fixedTargetSeat].guohao}`;
-    const text = `${players[ownerSeat].guohao}「${skillById(skillId).name}」可达发动条件${targetText}`;
-    return (
-      <SkillChoiceBanner
-        key={rackSkillQuestionId}
-        text={text}
-        seats={targets?.available.map(({ id, label }) => ({ seat: id, label })) ?? []}
-        pickedSeat={targets?.selected[0] ?? null}
-        onPickSeat={(id) => act({ type: "toggleTarget", id })}
-        confirmEnabled={canConfirm}
-        onConfirm={() => act({ type: "confirm" })}
-        declineEnabled={canPass}
-        onDecline={() => act({ type: "pass" })}
-      />
-    );
-  })();
-
-  // 自动状态实时随内容变化;灰置锦囊仍算有内容,主动技只计实际在架的卡牌段选项。
-  // 触发技继续由手牌架边缘承载。
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
-  const windowUp = jinnang !== null || skillBanner !== null;
+  const windowUp = jinnang !== null;
   const hasRackContent = hand.length > 0 || jinnang?.hasSkillCards === true;
   const autoRackHidden = cityTargeting || !((myTurnUp || windowUp) && hasRackContent);
   const rackHidden = rackManualHidden === null ? autoRackHidden : rackManualHidden;
@@ -515,11 +491,8 @@ function GameScreenLive({
     snapshot.turnNumber,
     ownsJinnangPhase,
     cityTargeting,
-    rackSkillQuestionId,
   ]);
-  // 窗态+收起的两处派生(呼吸金光/banner-only 形态,消费点见下渲染段):一次推导。
   const rackBreathe = rackHidden && windowUp;
-  const rackBannerOnly = rackHidden && skillBanner != null;
 
   const jinnangAction =
     !peeking &&
@@ -551,8 +524,8 @@ function GameScreenLive({
     [controller, snapshot.gameId],
   );
   const diagnosticSkillChoice = diagnosticControl(
-    !preparing && skillBanner !== null,
-    !peeking && interactive,
+    !preparing && !peeking && dialogPeek.priorityReady && skillChoice !== null,
+    decisionScrollInteractive,
   );
   const decisionScrollControl = useRef<GameDiagnosticControl>("hidden");
   const onDecisionVisibilityChange = useCallback(
@@ -849,29 +822,24 @@ function GameScreenLive({
                 onSelect={bookLearning.selectLearner}
               />
             )}
-            {opening === null &&
-              !gameOver &&
-              !treasureTabVisible &&
-              (!rackHidden || skillBanner !== null) && (
-                <HandZone
-                  inert={peeking}
-                  snapshot={snapshot}
-                  viewSeat={selfSeat}
-                  autopilotOn={autopilotOn}
-                  showDiceFace={hasRackContent && !rackBannerOnly}
-                >
-                  <HandRack
-                    key={`${selfSeat}:${selfPlayer.id}`}
-                    hand={hand}
-                    heroes={warlords[selfSeat].heroes}
-                    bannerOnly={rackBannerOnly}
-                    detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
-                    onInspect={setRackInspection}
-                    playWindow={jinnang?.hand}
-                    skillBanner={skillBanner}
-                  />
-                </HandZone>
-              )}
+            {opening === null && !gameOver && !treasureTabVisible && !rackHidden && (
+              <HandZone
+                inert={peeking}
+                snapshot={snapshot}
+                viewSeat={selfSeat}
+                autopilotOn={autopilotOn}
+                showDiceFace={hasRackContent}
+              >
+                <HandRack
+                  key={`${selfSeat}:${selfPlayer.id}`}
+                  hand={hand}
+                  heroes={warlords[selfSeat].heroes}
+                  detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
+                  onInspect={setRackInspection}
+                  playWindow={jinnang?.hand}
+                />
+              </HandZone>
+            )}
           </div>
           {responding && (
             <HandZone
@@ -894,7 +862,7 @@ function GameScreenLive({
           )}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
-          {!preparing && (
+          {!preparing && dialogPeek.priorityReady && (
             <DecisionScrollLayer
               snapshot={snapshot}
               seatBoard={seatBoard}

@@ -390,6 +390,38 @@
     "fetched_at": "2026-11-06",
     "review_required": true
   },
+  "hero:caopi:v27": {
+    "path": "assets/heroes/v27-caopi.webp",
+    "source": "match-ui-review-v27.html :: line 2744 (.art-caopi)。立绘沿用 hero:caopi:sgs",
+    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
+    "author": "三国杀(十周年)曹丕·经典形象 · SoniaTang。V27 原型 WebP 直接提取",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
+  "hero:caoren:v27": {
+    "path": "assets/heroes/v27-caoren.webp",
+    "source": "match-ui-review-v27.html :: line 1765 (.art-caoren)。立绘沿用 hero:caoren:sgs",
+    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
+    "author": "三国杀(十周年)曹仁-经典形象 · wiki 上传者 359366122。V27 原型 WebP 直接提取",
+    "fetched_at": "2026-11-29",
+    "review_required": true
+  },
+  "hero:dengai:v27": {
+    "path": "assets/heroes/v27-dengai.webp",
+    "source": "match-ui-review-v27.html :: line 1766 (.art-dengai)。立绘沿用 hero:dengai:sgs",
+    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
+    "author": "三国杀(十周年)邓艾-经典形象 · wiki 上传者 359366122。V27 原型 WebP 直接提取",
+    "fetched_at": "2026-11-29",
+    "review_required": true
+  },
+  "hero:zhugeliang:v27": {
+    "path": "assets/heroes/v27-zhugeliang.webp",
+    "source": "match-ui-review-v27.html :: line 1767 (.art-zhugeliang)。立绘沿用 hero:zhugeliang:composed",
+    "license": "合成自绘:底材 Public domain、字体 OFL,合成件随本项目(仅限学习与朋友间娱乐,不商用)",
+    "author": "AI 合成(#1142,2026-11-07,playwright 渲染 574×761)。V27 原型 WebP 直接提取",
+    "fetched_at": "2026-11-29",
+    "review_required": false
+  },
   "jinnang:duel": {
     "path": "assets/jinnang/duel.webp",
     "source": "https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-duel.webp",

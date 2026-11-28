@@ -232,7 +232,7 @@ describe("事件城落格链(#824)", () => {
     landActiveOn(e, 1);
     expect(e.turnPhase).toBe("AwaitingHeroPick");
     const t = testEngine(e);
-    const offerIdx = t.logText().indexOf("招贤纳士");
+    const offerIdx = t.logText().indexOf("招募");
     e.resolveHeroPick(0);
     const text = t.logText();
     const buyIdx = text.indexOf("可购");

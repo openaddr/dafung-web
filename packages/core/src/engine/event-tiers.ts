@@ -225,8 +225,8 @@ export const EVENT_TIERS = {
   },
   skillChoiceAnswered: {
     fold: "must-fold",
-    fx: "silent",
-    why: "清待决选择，折叠实际标记、跳过回合数和继续结算的相位",
+    fx: "presented",
+    why: "清待决选择并折叠标记、跳过回合数和续接相位，向全桌宣告实际应答",
   },
   skillLearned: {
     fold: "must-fold",

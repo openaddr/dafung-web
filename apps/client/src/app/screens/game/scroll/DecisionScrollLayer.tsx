@@ -7,7 +7,7 @@ import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { LandDecisionCommand } from "@dafung/core/protocol/wire";
 import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
-import { getController, getControllerContext, getControllerMap } from "@app/controllers/registry";
+import { getController, getControllerContext } from "@app/controllers/registry";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
@@ -19,6 +19,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { HeroPickScroll } from "./HeroPickScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import { BuyDecisionScroll, UpgradeDecisionScroll } from "./DecisionScrolls";
+import { SkillChoiceBanner } from "../SkillChoiceBanner";
 
 interface DecisionScrollLayerProps {
   snapshot: GameSnapshot;
@@ -82,7 +83,6 @@ export function DecisionScrollLayer({
   const seatView = useGameStore((state) => state.seatView);
   // 连接遮罩先接管输入，保留同一抉择的正文和滚动。
   const showDecision = interactive || parked || connectionDown;
-  const map = getControllerMap();
   const ctx = getControllerContext();
   // 玩家行值等复用，终榜消费稳定引用。
   const players = useStablePlayers(snapshot.players);
@@ -116,7 +116,7 @@ export function DecisionScrollLayer({
   // registry 未就绪时旧版整层直接 return null;现统一表达为 child = null——
   // hook 调用须每渲染都执行(顺序稳定),「什么都不弹」与「弹层清空」是同一份输入。
   const child = (() => {
-    if (!map || !ctx) return null;
+    if (ctx === null) return null;
     const board = ctx.board;
     const catalog = ctx.catalog;
 
@@ -209,17 +209,33 @@ export function DecisionScrollLayer({
     // JinnangScroll 组件体已随 #255 收口删除;令笺亦于 #360 退役(主动技牌归
     // HandRack 窗态消费,#818 起为 SkillCardFace 技能卡)──
 
-    // 招贤无候选时仍可求书或跳过。
+    if (seatView?.decisionPoint != null && seatView.skillChoice !== null) {
+      const { skillChoice, decisionPoint } = seatView;
+      return (
+        <SkillChoiceBanner
+          key={decisionPoint}
+          view={skillChoice}
+          interactive={interactive && !parked}
+          onIntent={(intent) => {
+            if (interactive && !parked) controller?.dispatchIntent(intent, decisionPoint);
+          }}
+        />
+      );
+    }
+
+    // 招募无候选时仍可求书或跳过。
     if (
-      showDecision &&
       seatView?.decisionPoint != null &&
-      seatView.decisionOptions?.kind === "recruitment"
+      seatView.decisionOptions?.kind === "recruitment" &&
+      !seatView.autopilotOn
     ) {
       const { decisionPoint, decisionOptions } = seatView;
       return (
         <HeroPickScroll
           key={decisionPoint}
+          tileName={board.at(players[viewSeat].position).name}
           options={decisionOptions.options}
+          interactive={interactive && !parked}
           onChoose={(optionId) => {
             if (interactive && !parked)
               controller?.dispatchIntent({ type: "chooseRecruitment", optionId }, decisionPoint);
@@ -250,7 +266,7 @@ export function DecisionScrollLayer({
     getAudio().play("scrollOpen");
   }, [decisionKey, visibleDecisionKey]);
 
-  if (!map || !ctx) return null;
+  if (ctx === null) return null;
 
   return (
     <>

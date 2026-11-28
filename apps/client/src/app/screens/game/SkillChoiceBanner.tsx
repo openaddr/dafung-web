@@ -1,81 +1,94 @@
-// 组件收口：复用动作条和 Base UI Button，触发卡从手牌架上缘展开。
-// 行殇的目标既定，放逐从候选笺点选。联机停摆超时由权威侧应答「暂不发」。
+// 组件收口：BannerShell 承接待决卷轴，目标用 Base UI Button，拍板复用 BannerButton。
 import { Button } from "@base-ui/react/button";
-import { TargetActionBar, TargetActionButton } from "./TargetActionBar";
+import { MatchHeroCardFace } from "@app/components/card/MatchHeroCardFace";
+import { skillById } from "@dafung/core/engine/skills";
+import type {
+  SeatIntent,
+  SkillChoiceInteractionView,
+} from "@dafung/core/protocol/seat-interaction";
+import { BannerButton, BannerShell } from "./scroll/BannerShell";
 import { TESTIDS } from "./testids";
 import "./skill-choice-banner.css";
 
-/** 目标候选来自本席的共享交互视图。 */
-export interface SkillChoiceSeatOption {
-  seat: number;
-  label: string;
-}
-
 interface SkillChoiceBannerProps {
-  /** 文案段(技名+发动询问;GameScreen 组装,与引擎挂问战报同款措辞)。 */
-  text: string;
-  /** 目标候选笺(放逐选人;行殇目标既定=空数组,免选)。 */
-  seats: SkillChoiceSeatOption[];
-  /** 已选目标座位(null=未选;seats 非空时未选则发动钮禁用)。 */
-  pickedSeat: number | null;
-  onPickSeat: (seat: number) => void;
-  confirmEnabled: boolean;
-  onConfirm: () => void;
-  declineEnabled: boolean;
-  onDecline: () => void;
+  view: SkillChoiceInteractionView;
+  interactive: boolean;
+  onIntent: (intent: SeatIntent) => void;
 }
 
-/** 「你可」触发卡(定位/挂载归 HandRack:架即反应窗,卡从架上缘长出)。 */
-export function SkillChoiceBanner({
-  text,
-  seats,
-  pickedSeat,
-  onPickSeat,
-  confirmEnabled,
-  onConfirm,
-  declineEnabled,
-  onDecline,
-}: SkillChoiceBannerProps) {
+export function SkillChoiceBanner({ view, interactive, onIntent }: SkillChoiceBannerProps) {
+  const { decision, targets, canConfirm, canPass } = view;
+  const { fixedTargetSeat, heroId, skillId } = decision;
+  const skill = skillById(skillId);
+  const fixedTarget =
+    fixedTargetSeat === null ? null : decision.targets.find(({ id }) => id === fixedTargetSeat);
+  if (fixedTarget === undefined)
+    throw new Error(`待决技能 ${skillId} 缺少既定目标 ${fixedTargetSeat}`);
+
   return (
-    <TargetActionBar
-      className="skill-banner"
-      testId={TESTIDS.skillChoiceBanner}
-      title={<span data-testid={TESTIDS.skillChoiceText}>{text}</span>}
-      actions={
-        <>
-          {seats.length > 0 && (
-            <div className="skill-banner-seats">
-              {seats.map(({ seat, label }) => (
-                <Button
-                  key={seat}
-                  type="button"
-                  data-testid={TESTIDS.skillChoiceSeat(seat)}
-                  className={"skill-banner-seat-chip" + (pickedSeat === seat ? " picked" : "")}
-                  aria-pressed={pickedSeat === seat}
-                  onClick={() => onPickSeat(seat)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
-          <TargetActionButton
-            data-testid={TESTIDS.skillChoiceDecline}
-            disabled={!declineEnabled}
-            onClick={onDecline}
+    <BannerShell
+      title={skill.name}
+      className="skill-choice-shell"
+      testid={TESTIDS.skillChoiceBanner}
+      footer={
+        <div className="skill-choice-actions">
+          <BannerButton
+            testid={TESTIDS.skillChoiceDecline}
+            disabled={!interactive || !canPass}
+            onClick={() => onIntent({ type: "pass" })}
           >
             暂不发
-          </TargetActionButton>
-          <TargetActionButton
-            variant="commit"
-            data-testid={TESTIDS.skillChoiceConfirm}
-            disabled={!confirmEnabled}
-            onClick={onConfirm}
+          </BannerButton>
+          <BannerButton
+            primary
+            testid={TESTIDS.skillChoiceConfirm}
+            disabled={!interactive || !canConfirm}
+            onClick={() => onIntent({ type: "confirm" })}
           >
             发动
-          </TargetActionButton>
-        </>
+          </BannerButton>
+        </div>
       }
-    />
+    >
+      <div className="skill-choice-content">
+        <MatchHeroCardFace heroId={heroId} size="detail" />
+        <div>
+          <p className="skill-choice-description" data-testid={TESTIDS.skillChoiceText}>
+            {skill.desc}
+          </p>
+          {fixedTarget !== null && (
+            <p className="skill-choice-target">
+              目标 <strong>{fixedTarget.label}</strong>
+            </p>
+          )}
+          {targets !== null && (
+            <fieldset className="skill-choice-targets">
+              <legend>
+                {targets.available.length === 0
+                  ? "暂无可选目标"
+                  : targets.selected.length === 0
+                    ? "请选择目标"
+                    : "目标"}
+              </legend>
+              <div className="skill-choice-seats">
+                {targets.available.map(({ id, label }) => (
+                  <Button
+                    key={id}
+                    type="button"
+                    data-testid={TESTIDS.skillChoiceSeat(id)}
+                    className="skill-choice-seat"
+                    aria-pressed={targets.selected.includes(id)}
+                    disabled={!interactive}
+                    onClick={() => onIntent({ type: "toggleTarget", id })}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </div>
+      </div>
+    </BannerShell>
   );
 }

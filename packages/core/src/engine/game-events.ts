@@ -8,7 +8,7 @@
 //
 // 产出两口:
 //  1. 时机映射(MOMENT_EVENT_FACTORIES):时机总线 dispatchMoment 是引擎的「转移宣告
-//     总线」——回合相位/掷骰/驻跸/购地/升级/招贤/得宝/售宝/破产/出牌宣布在派发点同步
+//     总线」——回合相位/掷骰/驻跸/购地/升级/招募/得宝/售宝/破产/出牌宣布在派发点同步
 //     产出事件。词汇表未登记的时机(BeforeMarch/PassedPlayer 等前置钩子与高频途经点)
 //     不产出;新增事件种类优先在此表加一行(加时机三步的最后一步顺带落地)。
 //  2. 显式产出(emitGameEvent):行军落格、反应窗开合、名将技能、抽锦囊、体力变更、
@@ -45,7 +45,7 @@ export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   buyProperty: "购地",
   upgradeProperty: "扩军",
   endDecision: "按兵不动",
-  resolveHeroPick: "招贤",
+  resolveHeroPick: "招募",
   resolveTreasureOwner: "珍宝交涉",
   declareBankruptcy: "认破产",
   confirmBankruptcySettle: "出售并清偿",
@@ -122,7 +122,7 @@ export interface MarchArrivedBody {
 }
 /** 落格结算落定:城池及固定事件效果落账后,权威宣告最终相位及决策载荷。
  *  行军到达只负责落位,客户端不得在效果落账前推演购地/扩军/珍宝交涉。
- *  招贤候选仍由既有 AwaitingHeroPick 校准同步,本事件只携落格公开事实。 */
+ *  招募候选仍由既有 AwaitingHeroPick 校准同步,本事件只携落格公开事实。 */
 export interface LandingResolvedBody {
   kind: "landingResolved";
   turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner" | "AwaitingHeroPick";
@@ -278,7 +278,7 @@ export interface AssetTransferredBody {
   holding: SeatHolding | null;
   conquest?: CityDamageOrigin;
 }
-/** 招贤得将(三送将路经授技单点入槽;heroId=名将 id,skillIds=本次授技=权威态,
+/** 招募得将(三送将路经授技单点入槽;heroId=名将 id,skillIds=本次授技=权威态,
  *  客户端折叠据此建槽、不得自行重掷——掷骰在权威侧,票 #787)。 */
 export interface HeroRecruitedBody {
   kind: "heroRecruited";
@@ -303,7 +303,7 @@ export interface SkillLearnedBody {
 }
 /** 遣散(#1147):seat=遣散者,heroId=麾下槽定位,skillIds=遣散时已学技(=同批逐册
  *  折书明细;书 id=skillbook-<skillId> 由印书单源 makeSkillBook 派生,不另携带)。
- *  折叠面据此整槽出麾下+招贤池划名;折书入位由同批 treasureGained 各自折(珍宝现通路
+ *  折叠面据此整槽出麾下+招募池划名;折书入位由同批 treasureGained 各自折(珍宝现通路
  *  零特判)。显式 emit(遣散域结算点,非触发时机——不进 MOMENTS、无 scope/冷却语义)。 */
 export interface HeroDismissedBody {
   kind: "heroDismissed";

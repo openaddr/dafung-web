@@ -284,7 +284,7 @@ export function BankruptcyScroll({
           {debt.creditorSeat === null
             ? "城池回到无主，珍宝销毁。"
             : `现金、城池与珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
-          名将回招贤池。
+          名将回招募池。
         </ConfirmDialog>
       )}
     </>

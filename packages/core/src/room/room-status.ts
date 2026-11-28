@@ -83,7 +83,7 @@ function promptFor(
     case "AwaitingDecision":
       return `${who} 落城:购地(buy)/扩军(upgrade)/跳过(skip)`;
     case "AwaitingHeroPick":
-      return `${who} 招贤纳士:resolveHeroPick 可选名将(index)、求书(action=seekBook)或跳过(action=skip)`;
+      return `${who} 招募:resolveHeroPick 可选名将(index)、求书(action=seekBook)或跳过(action=skip)`;
     case "AwaitingJinnang": {
       const skill = pendingSkill
         ? `;待发动技:cmd {"type":"useHeroSkill","heroId":"${pendingSkill.heroId}","skillId":"${pendingSkill.skillId}"}(或其目标段/cancel 作罢)`

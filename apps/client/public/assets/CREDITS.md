@@ -113,6 +113,11 @@
 - **texture:match-cities-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四档城楼 — 139280B (480×352，WebP 原字节) — 2026-11-29 · [入库图](textures/match-cities-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **texture:match-cities-roof-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四张屋顶蒙版，Alpha 原像素无损拼合 — 2140B (480×352，WebP) — 2026-11-29 · [入库图](textures/match-cities-roof-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
 
+- **hero:caopi:v27** — 曹丕，继承 `hero:caopi:sgs` 授权与署名 — 4426B（原型第 2744 行 WebP 原字节） · [入库图](heroes/v27-caopi.webp) · [原型定位](heroes/README.md#v27-对局立绘)
+- **hero:caoren:v27** — 曹仁，继承 `hero:caoren:sgs` 授权与署名 — 5578B（原型第 1765 行 WebP 原字节） ⚠️ review_required · [入库图](heroes/v27-caoren.webp) · [原型定位](heroes/README.md#v27-对局立绘)
+- **hero:dengai:v27** — 邓艾，继承 `hero:dengai:sgs` 授权与署名 — 7116B（原型第 1766 行 WebP 原字节） ⚠️ review_required · [入库图](heroes/v27-dengai.webp) · [原型定位](heroes/README.md#v27-对局立绘)
+- **hero:zhugeliang:v27** — 诸葛亮，继承 `hero:zhugeliang:composed` 授权与署名 — 5152B（原型第 1767 行 WebP 原字节） · [入库图](heroes/v27-zhugeliang.webp) · [原型定位](heroes/README.md#v27-对局立绘)
+
 - **jinnang:v27-card-art-atlas** — 项目原型素材，随本项目使用 / V27 卡牌画心图集 — 102606B（WebP 原字节，原型第 343 行） — [入库图](jinnang/v27-card-art-atlas.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-ambush** — 项目原型素材，随本项目使用 / V27 半路杀出 — 5052B（WebP 原字节，原型第 1171 行） — [入库图](jinnang/v27-ambush.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-duel** — 项目原型素材，随本项目使用 / V27 连环计 — 4858B（WebP 原字节，原型第 1172 行） — [入库图](jinnang/v27-duel.webp) · [原型定位](textures/README.md#v27-对局素材)
