@@ -7,12 +7,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { LandDecisionCommand } from "@dafung/core/protocol/wire";
-import {
-  useGameStore,
-  useStablePlayers,
-  type GameSnapshot,
-  type SnapshotPlayer,
-} from "@app/store/gameStore";
+import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
 import { getController, getControllerContext, getControllerMap } from "@app/controllers/registry";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
@@ -23,11 +18,9 @@ import { waitForGameArchive } from "@app/gameLogArchive";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HeroPickScroll } from "./HeroPickScroll";
-import { TileDetailScroll } from "./TileDetailScroll";
 import { TreasureVisitorScroll } from "./TreasureVisitorScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import { BuyDecisionScroll, UpgradeDecisionScroll } from "./DecisionScrolls";
-import type { TileDetailRequest } from "../useCapitalPick";
 
 interface DecisionScrollLayerProps {
   snapshot: GameSnapshot;
@@ -37,8 +30,6 @@ interface DecisionScrollLayerProps {
   connectionDown: boolean;
   decisionKey: string | null;
   parked: boolean;
-  /** 城池详情请求，选都在右栏处理。 */
-  tileDetail: TileDetailRequest | null;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
 
@@ -81,29 +72,6 @@ export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number)
   }
 }
 
-export function TileDetail({
-  seatBoard,
-  players,
-  request,
-}: {
-  seatBoard: SeatBoard;
-  players: SnapshotPlayer[];
-  request: TileDetailRequest;
-}) {
-  const { tileIndex } = request;
-  const city = seatBoard.cities[tileIndex];
-  if (city === undefined) throw new Error(`详情卷轴:棋盘没有 ${tileIndex} 格`);
-  return (
-    <TileDetailScroll
-      city={city}
-      groupLabel={groupLineLabel(city.property.group)}
-      tierLabel={tierLineLabel(city.property.tier)}
-      players={players}
-      onClose={request.onClose}
-    />
-  );
-}
-
 export function DecisionScrollLayer({
   snapshot,
   seatBoard,
@@ -112,7 +80,6 @@ export function DecisionScrollLayer({
   connectionDown,
   decisionKey,
   parked,
-  tileDetail,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
   const controller = getController();
@@ -121,7 +88,7 @@ export function DecisionScrollLayer({
   const showDecision = interactive || parked || connectionDown;
   const map = getControllerMap();
   const ctx = getControllerContext();
-  // 玩家行值等复用，详情卷轴的伤害排名与胜利终榜共享稳定引用。
+  // 玩家行值等复用，终榜消费稳定引用。
   const players = useStablePlayers(snapshot.players);
   const restarting = useRef(false);
   const victoryPreludePending = useFxStore(
@@ -178,10 +145,6 @@ export function DecisionScrollLayer({
           onRestart={restartGame}
         />
       );
-    }
-
-    if (tileDetail !== null) {
-      return <TileDetail seatBoard={seatBoard} players={players} request={tileDetail} />;
     }
 
     if (showDecision && seatView?.decisionPoint != null && seatView.bankruptcy !== null) {
@@ -309,9 +272,8 @@ export function DecisionScrollLayer({
     return null;
   })();
 
-  const scope = tileDetail === null ? decisionKey : null;
   const visibleDecision =
-    scope !== null &&
+    decisionKey !== null &&
     child !== null &&
     !parked &&
     interactive &&
@@ -338,7 +300,7 @@ export function DecisionScrollLayer({
           {child}
         </div>
       ) : (
-        <DialogPeekDecision.Provider key={scope} value={scope}>
+        <DialogPeekDecision.Provider key={decisionKey} value={decisionKey}>
           {child}
         </DialogPeekDecision.Provider>
       )}

@@ -38,6 +38,7 @@ import { MatchPanel } from "./MatchPanel";
 import { MarchPanel } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
+import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { ActionBar, JinnangReading } from "./ActionBar";
@@ -47,12 +48,12 @@ import { reactionDiagnostics, reactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
 import { WarReportDrawer } from "./WarReportDrawer";
 import { PeekModal } from "./PeekModal";
+import { DecisionScrollLayer, decisionScrollIdentity } from "./scroll/DecisionScrollLayer";
 import {
-  DecisionScrollLayer,
-  decisionScrollIdentity,
-  TileDetail,
-} from "./scroll/DecisionScrollLayer";
-import { DialogPeekContext, DialogPeekInspection } from "@app/hooks/dialog-stack";
+  DialogPeekContext,
+  DialogPeekInspection,
+  useDialogStackSlot,
+} from "@app/hooks/dialog-stack";
 import { RestoreGameDialog, useGameDialogPeek } from "./dialog-peek";
 import { useCapitalPick } from "./useCapitalPick";
 import { HintBar } from "@app/screens/shared/HintBar";
@@ -256,6 +257,26 @@ function GameScreenLive({
     inspection,
     closeInspection,
   } = useCapitalPick({ seatView, readOnly: peeking, act, preparing });
+  const quickLook = inspection ?? tileDetail;
+  const quickTileIndex = quickLook?.tileIndex ?? null;
+  const panelContent = useRef<HTMLDivElement>(null);
+  const resourceScroll = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (quickTileIndex === null && resourceScroll.current === null) return;
+    const viewport = panelContent.current;
+    if (viewport === null) throw new Error("城池快查缺少右栏正文");
+    if (quickTileIndex !== null) viewport.scrollTop = 0;
+    else if (resourceScroll.current !== null) {
+      viewport.scrollTop = resourceScroll.current;
+      resourceScroll.current = null;
+    }
+  }, [quickTileIndex]);
+  const closeQuickLook = () => {
+    if (quickLook === null) return;
+    quickLook.onClose();
+    if (peeking) dialogPeek.restore();
+  };
+  useDialogStackSlot(quickLook !== null, false, closeQuickLook);
   useLayoutEffect(() => {
     if (!peeking) {
       closeInspection();
@@ -278,6 +299,11 @@ function GameScreenLive({
     if (cityTargeting && !peeking) {
       pickTarget(tileIndex);
       return;
+    }
+    if (quickLook === null && (peeking || snapshot.phase === "Playing")) {
+      const viewport = panelContent.current;
+      if (viewport === null) throw new Error("城池快查缺少右栏正文");
+      resourceScroll.current = viewport.scrollTop;
     }
     onTileClick(tileIndex);
   };
@@ -488,6 +514,13 @@ function GameScreenLive({
         }
       : undefined;
   const panelActions = (() => {
+    if (quickLook !== null) {
+      return (
+        <CityQuickLookBack onBack={closeQuickLook}>
+          {peeking ? (parkedDecision ? "返回抉择" : "返回弹窗") : "返回锦囊"}
+        </CityQuickLookBack>
+      );
+    }
     if (jinnangAction !== null) {
       return <ActionBar {...jinnangAction} draftHidden={jinnangDraftHidden} />;
     }
@@ -593,9 +626,10 @@ function GameScreenLive({
           <HintBar hint={hint} level={hintLevel} overlayTopClass="top-[10px]" />
         </section>
         <MatchPanel
-          actions={opening === null ? panelActions : null}
+          contentRef={panelContent}
+          actions={opening === null || quickLook !== null ? panelActions : null}
           restore={
-            peeking ? (
+            peeking && quickLook === null ? (
               <RestoreGameDialog
                 decision={parkedDecision}
                 locked={restoreLocked}
@@ -608,7 +642,7 @@ function GameScreenLive({
             opening === null &&
             !gameOver && (
               <PileButtons
-                inert={peeking}
+                inert={peeking || quickLook !== null}
                 player={selfPlayer}
                 rackVisible={!rackHidden}
                 breathe={rackBreathe}
@@ -625,37 +659,42 @@ function GameScreenLive({
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
-          {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
-          {opening === null && !gameOver && (!rackHidden || skillBanner !== null) && (
-            <HandZone
-              inert={peeking}
-              snapshot={snapshot}
-              viewSeat={selfSeat}
-              autopilotOn={autopilotOn}
-              showDiceFace={hasRackContent && !rackBannerOnly}
-            >
-              <HandRack
-                key={`${selfSeat}:${selfPlayer.id}`}
-                hand={hand}
-                heroes={warlords[selfSeat].heroes}
-                bannerOnly={rackBannerOnly}
-                detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
-                onInspect={setRackInspection}
-                skillBooks={rackBooks}
-                onReadBook={
-                  interactive && !peeking
-                    ? (treasureId) => {
-                        if (act({ type: "selectSkillBook", treasureId }).status === "draft")
-                          jinnang?.clearReading();
-                      }
-                    : undefined
-                }
-                playWindow={jinnang?.hand}
-                reaction={reaction?.hand}
-                skillBanner={skillBanner}
-              />
-            </HandZone>
+          {quickLook !== null && (
+            <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
           )}
+          <div hidden={quickLook !== null}>
+            {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
+            {opening === null && !gameOver && (!rackHidden || skillBanner !== null) && (
+              <HandZone
+                inert={peeking}
+                snapshot={snapshot}
+                viewSeat={selfSeat}
+                autopilotOn={autopilotOn}
+                showDiceFace={hasRackContent && !rackBannerOnly}
+              >
+                <HandRack
+                  key={`${selfSeat}:${selfPlayer.id}`}
+                  hand={hand}
+                  heroes={warlords[selfSeat].heroes}
+                  bannerOnly={rackBannerOnly}
+                  detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
+                  onInspect={setRackInspection}
+                  skillBooks={rackBooks}
+                  onReadBook={
+                    interactive && !peeking
+                      ? (treasureId) => {
+                          if (act({ type: "selectSkillBook", treasureId }).status === "draft")
+                            jinnang?.clearReading();
+                        }
+                      : undefined
+                  }
+                  playWindow={jinnang?.hand}
+                  reaction={reaction?.hand}
+                  skillBanner={skillBanner}
+                />
+              </HandZone>
+            )}
+          </div>
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
           {!preparing && (
@@ -667,14 +706,8 @@ function GameScreenLive({
               connectionDown={connDown}
               decisionKey={decisionKey}
               parked={parkedDecision}
-              tileDetail={tileDetail}
               onDecisionVisibilityChange={opening === null ? onDecisionVisibilityChange : undefined}
             />
-          )}
-          {inspection !== null && (
-            <DialogPeekInspection.Provider value={closeInspection}>
-              <TileDetail seatBoard={seatBoard} players={players} request={inspection} />
-            </DialogPeekInspection.Provider>
           )}
         </div>
         {!gameOver && warlordsOpen && (
@@ -683,7 +716,6 @@ function GameScreenLive({
             seatBoard={seatBoard}
             selfSeat={selfSeat}
             activeSeat={activeSeat}
-            round={snapshot.round}
             onClose={closeWarlords}
           />
         )}
@@ -694,7 +726,6 @@ function GameScreenLive({
               seatBoard={seatBoard}
               selfSeat={selfSeat}
               activeSeat={activeSeat}
-              round={snapshot.round}
               onClose={closeWarlordsInspection}
             />
           </DialogPeekInspection.Provider>
