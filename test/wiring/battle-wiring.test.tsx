@@ -328,6 +328,12 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
   expect(panel.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
   expect(panel.querySelector('[aria-label="掷骰 3 点"]')).not.toBeNull();
   expect(panel.textContent).not.toContain("到达凉州");
+  click(q(el, TESTIDS.topbarOverview)!);
+  const overview = q(document, TESTIDS.warlordsOverview)!;
+  click(overview.querySelector(`[aria-label="查看${mover.guohao}的详情"]`)!);
+  expect(overview.textContent).toContain("当前位于【咸阳】");
+  expect(engine.players[1].position).toBe(13);
+  click(q(overview, TESTIDS.modalClose)!);
 
   await act(async () => {
     controller.play({ type: "respondReaction", seat: 0, use: false });

@@ -100,6 +100,10 @@ export abstract class GameController {
     return this.interaction.view;
   }
 
+  decisionReceiptAt(point: string) {
+    return this.outbox.decisionReceiptAt(point);
+  }
+
   dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     if (this.seatSnapshot === null) return { status: "unavailable", reason: "尚未收到座位局面" };
     const result = this.interaction.act(intent, observedPoint);

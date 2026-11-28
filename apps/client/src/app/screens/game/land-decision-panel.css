@@ -132,13 +132,13 @@
 
 .land-decision-controls .land-decision-minimize {
   position: relative;
-  flex: 0 0 var(--touch-target);
-  inline-size: var(--touch-target);
-  block-size: var(--touch-target);
+  flex: 0 0 var(--touch-dialog-control);
+  inline-size: var(--touch-dialog-control);
+  block-size: var(--touch-dialog-control);
   margin-inline-end: auto;
 }
 
-.land-decision-controls button:not(.land-decision-minimize) {
+.land-decision-controls button:where(:not(.land-decision-minimize)) {
   min-block-size: var(--touch-target);
   padding-inline: 7px;
   white-space: nowrap;

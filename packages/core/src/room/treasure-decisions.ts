@@ -29,7 +29,7 @@ export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
   const { def, ownerIdx } = engine.treasureVisitor!;
   const owner = engine.players[ownerIdx];
   const holding = findHolding(owner, def.id);
-  if (holding === null) throw new Error(`珍宝交涉:城 ${def.id} 不在 ${owner.guohao} 名下`);
+  if (holding === null) throw new Error(`珍宝交易时，城 ${def.id} 不在 ${owner.guohao} 名下`);
   return {
     kind: "treasureOwner",
     tileIndex: engine.tileIndexOfProperty(def.id),

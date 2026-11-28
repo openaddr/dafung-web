@@ -24,7 +24,7 @@ const seatIntent = z.discriminatedUnion("type", [
     type: z.literal("chooseLand"),
     command: z.enum(["buyProperty", "upgradeProperty", "endDecision"]),
   }),
-  z.strictObject({ type: z.literal("chooseRecruitment"), optionId: key }),
+  z.strictObject({ type: z.enum(["chooseRecruitment", "selectRecruitment"]), optionId: key }),
   z.strictObject({
     type: z.literal("chooseTreasureMode"),
     mode: z.enum(["skip", "fair", "premium"]),

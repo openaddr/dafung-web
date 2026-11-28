@@ -49,7 +49,7 @@ function MarchReport({ readout }: { readout: MarchReadout }) {
       {detail && <p className="march-detail">{detail}</p>}
       {stage === "arrived" && (readout.supply > 0 || readout.cards > 0) && (
         <div className="march-detail">
-          {readout.supply > 0 && <p>都城补给 +{formatMoney(readout.supply)} 两</p>}
+          {readout.supply > 0 && <p>都城补给 +{formatMoney(readout.supply)}</p>}
           {readout.cards > 0 && <p>摸 {readout.cards} 张锦囊</p>}
         </div>
       )}

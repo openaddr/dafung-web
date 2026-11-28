@@ -20,7 +20,7 @@
 .treasure-trade-heading h2 {
   margin: 0;
   flex-shrink: 0;
-  font: 600 18px / 1.2 var(--font-brush);
+  font: 18px / 1.2 var(--font-brush);
 }
 
 .treasure-trade-location {
@@ -91,7 +91,7 @@
   min-block-size: var(--touch-target);
   padding-inline: 5px;
   border-radius: 4px;
-  font: 600 12px / 1 var(--font-wenkai);
+  font: 12px / 1 var(--font-wenkai);
   white-space: nowrap;
   touch-action: manipulation;
 }

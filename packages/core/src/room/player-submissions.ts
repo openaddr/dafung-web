@@ -178,14 +178,14 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       room,
       submission,
       "AwaitingTreasureOwner",
-      "本席当前无权处理珍宝交涉",
+      "本席当前无权处理珍宝交易",
     );
     if (error !== null) return error;
     const { action } = cmd;
     if (action.type === "skip") return null;
     return treasureDecisionOf(e!).candidates.some(({ id }) => id === action.treasureId)
       ? null
-      : { reasonCode: "invalidCandidate", reason: "本次交涉没有这件珍宝" };
+      : { reasonCode: "invalidCandidate", reason: "本次交易没有这件珍宝" };
   }
   if (isBankruptcyDecisionCommand(cmd))
     return singleOwnerSubmissionError(

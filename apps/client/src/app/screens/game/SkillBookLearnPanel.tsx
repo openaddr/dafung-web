@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { Lihui } from "@app/components/card/HeroCardFace";
+import { MatchHeroPortrait } from "@app/components/card/MatchHeroCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { heroById } from "@dafung/core/engine/heroes";
@@ -160,7 +160,7 @@ export function SkillBookLearnPanel({
                   aria-label={`${hero.name}，可学习${skill.name}`}
                 >
                   <span className="skill-book-learner-portrait" aria-hidden="true">
-                    <Lihui src={hero.image} name={hero.name} />
+                    <MatchHeroPortrait hero={hero} />
                   </span>
                   {hero.name}
                 </Toggle>

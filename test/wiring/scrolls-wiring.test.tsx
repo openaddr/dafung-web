@@ -23,6 +23,7 @@ import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { formatMoney } from "@dafung/core/engine/money";
+import type { RecruitmentInteractionView } from "@dafung/core/protocol/seat-interaction";
 import {
   bankruptcyDecisionOf,
   isBankruptcyDecisionCommand,
@@ -164,6 +165,7 @@ function patchSeatView(patch: {
   snapshot?: GameSnapshot;
   interactive?: boolean;
   decisionOptions?: DecisionOptions;
+  recruitment?: RecruitmentInteractionView;
 }): void {
   act(() => {
     const seatView = { ...useGameStore.getState().seatView!, ...patch };
@@ -527,6 +529,42 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
   );
 });
 
+it("安卓系统返回最小化选都，未选时可恢复，已选时保留原候选", async () => {
+  using _native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
+  const listener = new tauriCore.PluginListener("app", "back-button", 0);
+  using _unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
+  using register = spyOn(tauriApp, "onBackButtonPress").mockResolvedValue(listener);
+  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
+  try {
+    const controller = new LocalController(
+      MAP,
+      { seats: SEATS.slice(0, 2), seed: SEED, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
+      roomClock,
+    );
+    setController(controller, guanzhongData);
+    const el = mount();
+    await settle();
+    expect(register).toHaveBeenCalledTimes(1);
+    act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
+    expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
+    click(docQ(TESTIDS.modalRestore)!);
+    const option = controller.seatView.capital?.options.find(({ available }) => available);
+    if (option === undefined) throw new Error("选都场景缺少合资格候选");
+    click(el.querySelector(TESTIDS.city(option.tileIndex))!);
+    await settle();
+    act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
+    expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
+    expect(controller.seatView.capital?.selectedOption).toEqual(option);
+    click(docQ(TESTIDS.modalRestore)!);
+    expect(docQ(TESTIDS.confirmCapitalOk)?.closest("[hidden]")).toBeNull();
+    expect(controller.seatView.capital?.selectedOption).toEqual(option);
+  } finally {
+    if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
+    else Object.defineProperty(navigator, "userAgent", userAgent);
+  }
+});
+
 it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
   setSnapPin(true);
   try {
@@ -565,9 +603,14 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
     expect(decision.textContent).toContain(formatMoney(1800));
     const point = controller.seatView.decisionPoint;
+    const mapCity = el.querySelector(TESTIDS.city(10))!;
+    click(mapCity);
+    expect(docQ(T.tileDetailScroll) === null).toBe(true);
     click(q(decision, TESTIDS.modalMinimize)!);
     expect(decision.hidden).toBe(true);
-    click(q(sidebar, TESTIDS.modalRestore)!);
+    click(mapCity);
+    expect(docQ(T.tileDetailScroll)).not.toBeNull();
+    click(docQ(T.scrollClose)!);
     expect(decision.hidden).toBe(false);
     expect(controller.seatView.decisionPoint).toBe(point);
     click(q(decision, TESTIDS.actionButton("buy"))!);
@@ -601,12 +644,12 @@ describe("招募", () => {
     expect(docQ(T.heroPickDecline)?.textContent).toBe("跳过");
     const seekBookButton = () => docQ(TESTIDS.actionButton("seek-book"));
     expect(seekBookButton()?.textContent).toBe("求书");
-    const { decisionOptions } = useGameStore.getState().seatView!;
-    if (decisionOptions?.kind !== "recruitment") throw new Error("接线测试缺少本席招募选项");
+    const { recruitment } = useGameStore.getState().seatView!;
+    if (recruitment === null) throw new Error("接线测试缺少本席招募选项");
     patchSeatView({
-      decisionOptions: {
-        ...decisionOptions,
-        options: decisionOptions.options.map((option) =>
+      recruitment: {
+        ...recruitment,
+        options: recruitment.options.map((option) =>
           option.id === "seekBook"
             ? { ...option, label: "暂歇求书", available: false, reason: "本次不可求书" }
             : option,
@@ -615,7 +658,7 @@ describe("招募", () => {
     });
     expect(seekBookButton()?.hasAttribute("disabled")).toBe(true);
     expect(seekBookButton()?.textContent).toBe("暂歇求书");
-    patchSeatView({ decisionOptions });
+    patchSeatView({ recruitment });
     const rows = snap().offeredHeroes;
     expect(rows).toHaveLength(3);
     const mid = rows[1]!;
@@ -682,7 +725,7 @@ describe("右栏珍宝交易", () => {
     const controller = newWiringController(engine);
     setController(controller, guanzhongData);
     act(() => controller.resync());
-    mount();
+    const el = mount();
 
     act(() => {
       engine.submitCommand({
@@ -712,6 +755,8 @@ describe("右栏珍宝交易", () => {
       await clock.advance(stageMs);
     expect(docQ(TESTIDS.treasureExploration)?.textContent).toContain("函谷关");
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+    click(el.querySelector(TESTIDS.city(10))!);
+    expect(docQ(T.tileDetailScroll) === null).toBe(true);
 
     await clock.advance(FX.treasureExplorationMs);
     expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
@@ -743,9 +788,14 @@ describe("右栏珍宝交易", () => {
     expect(quote.textContent).toContain(`+${formatMoney(guidePriceOf(3))}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
+    const mapCity = handles.el.querySelector(TESTIDS.city(10))!;
+    click(mapCity);
+    expect(docQ(T.tileDetailScroll) === null).toBe(true);
     click(docQ(TESTIDS.modalMinimize)!);
     expect(panel.hasAttribute("hidden")).toBe(true);
-    click(docQ(TESTIDS.modalRestore)!);
+    click(mapCity);
+    expect(docQ(T.tileDetailScroll)).not.toBeNull();
+    click(docQ(T.scrollClose)!);
     expect(panel.hasAttribute("hidden")).toBe(false);
     expect(shelf.scrollTop).toBe(58);
     expect(item.getAttribute("aria-pressed")).toBe("true");

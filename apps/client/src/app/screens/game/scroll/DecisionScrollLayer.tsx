@@ -21,30 +21,10 @@ interface DecisionScrollLayerProps {
   seatBoard: SeatBoard;
   viewSeat: number;
   interactive: boolean;
-  connectionDown: boolean;
+  bankruptcyReady: boolean;
   decisionKey: string | null;
   parked: boolean;
   onDecisionVisibilityChange?: (visible: boolean) => void;
-}
-
-export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number): string | null {
-  if (snapshot.phase !== "Playing") return null;
-  const identity = [
-    snapshot.gameId,
-    snapshot.turnNumber,
-    snapshot.activeIndex,
-    snapshot.decisionOwner,
-    viewSeat,
-    snapshot.turnPhase,
-  ];
-  switch (snapshot.turnPhase) {
-    case "AwaitingBankruptcySettle":
-      return JSON.stringify([...identity, snapshot.pendingDebt]);
-    case "AwaitingHeroPick":
-      return JSON.stringify([...identity, snapshot.offeredHeroes]);
-    default:
-      return null;
-  }
 }
 
 export function DecisionScrollLayer({
@@ -52,15 +32,13 @@ export function DecisionScrollLayer({
   seatBoard,
   viewSeat,
   interactive,
-  connectionDown,
+  bankruptcyReady,
   decisionKey,
   parked,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
   const controller = getController();
   const seatView = useGameStore((state) => state.seatView);
-  // 连接遮罩先接管输入，保留同一抉择的正文和滚动。
-  const showDecision = interactive || parked || connectionDown;
   // 玩家行值等复用，终榜消费稳定引用。
   const players = useStablePlayers(snapshot.players);
   const restarting = useRef(false);
@@ -114,7 +92,7 @@ export function DecisionScrollLayer({
       );
     }
 
-    if (showDecision && seatView?.decisionPoint != null && seatView.bankruptcy !== null) {
+    if (bankruptcyReady && seatView?.decisionPoint != null && seatView.bankruptcy !== null) {
       const { bankruptcy, decisionPoint } = seatView;
       return (
         <BankruptcyScroll
@@ -122,6 +100,7 @@ export function DecisionScrollLayer({
           guohao={players[viewSeat].guohao}
           seatBoard={seatBoard}
           view={bankruptcy}
+          interactive={interactive && !parked}
           onIntent={(intent) =>
             interactive && !parked ? controller?.dispatchIntent(intent, decisionPoint) : undefined
           }
@@ -146,21 +125,16 @@ export function DecisionScrollLayer({
     }
 
     // 招募无候选时仍可求书或跳过。
-    if (
-      seatView?.decisionPoint != null &&
-      seatView.decisionOptions?.kind === "recruitment" &&
-      !seatView.autopilotOn
-    ) {
-      const { decisionPoint, decisionOptions } = seatView;
+    if (seatView?.decisionPoint != null && seatView.recruitment !== null) {
+      const { decisionPoint, recruitment } = seatView;
       return (
         <HeroPickScroll
           key={decisionPoint}
           tileName={seatBoard.cities[players[viewSeat].position].tile.name}
-          options={decisionOptions.options}
+          view={recruitment}
           interactive={interactive && !parked}
-          onChoose={(optionId) => {
-            if (interactive && !parked)
-              controller?.dispatchIntent({ type: "chooseRecruitment", optionId }, decisionPoint);
+          onIntent={(intent) => {
+            if (interactive && !parked) controller?.dispatchIntent(intent, decisionPoint);
           }}
         />
       );

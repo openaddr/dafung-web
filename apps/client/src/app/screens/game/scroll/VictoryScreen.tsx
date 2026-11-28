@@ -5,7 +5,7 @@ import { heroById } from "@dafung/core/engine/heroes";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import { Lihui } from "@app/components/card/HeroCardFace";
+import { MatchHeroPortrait } from "@app/components/card/MatchHeroCardFace";
 import { useFxStore } from "@app/fx/fxStore";
 import { finishPresentation } from "@app/fx/orchestrator";
 import { UI } from "@app/fx/timings";
@@ -256,7 +256,7 @@ function VictoryScroll({
           >
             {heroes.map((hero) => (
               <figure key={hero.id} className="victory-hero">
-                <Lihui src={hero.image} name={hero.name} />
+                <MatchHeroPortrait hero={hero} />
                 <figcaption>{hero.name}</figcaption>
               </figure>
             ))}

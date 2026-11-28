@@ -152,6 +152,7 @@ function reactionWindow(window: NonNullable<Snapshot["reaction"]>) {
 function currentDecision(view: SeatView) {
   const {
     capital,
+    recruitment,
     jinnang,
     reaction,
     decisionOptions,
@@ -186,9 +187,13 @@ function currentDecision(view: SeatView) {
     const { kind, landing, options } = decisionOptions;
     return { kind, landing, options };
   }
-  if (decisionOptions?.kind === "recruitment") {
-    const { kind, options } = decisionOptions;
-    return { kind, options };
+  if (recruitment !== null) {
+    return {
+      kind: "recruitment" as const,
+      options: recruitment.options,
+      selectedOptionId: recruitment.selectedCandidate?.id ?? null,
+      canConfirm: recruitment.canConfirm,
+    };
   }
   if (treasure !== null) {
     const { decision, mode, selectedTreasure, canConfirm } = treasure;

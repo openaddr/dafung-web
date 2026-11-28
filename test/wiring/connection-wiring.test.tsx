@@ -7,9 +7,22 @@ import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import {
+  armDebt,
+  armHero,
+  armPhase,
+  giveJinnang,
+  giveTreasure,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import { makeSkillBook } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
+import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import { heroDismissalOptionsOf } from "@dafung/core/room/roster-decisions";
+import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore, type NetRoomFields } from "@app/store/netStore";
@@ -32,7 +45,7 @@ import {
   projectSeatSummary,
   seatProgressOf,
 } from "@dafung/core/room/seat-projection";
-import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
+import { encodeDownlink, type InboundMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 
 // JSON 导入使 tier 字面量拓宽;沿接线模板在地图数据边界收窄。
 const DATA = guanzhongData as MapData;
@@ -56,13 +69,14 @@ let connectionClock: ReturnType<typeof installControlledClock> | undefined;
 let closeGameArchive: (() => Promise<void>) | undefined;
 
 class BoundarySocket implements WebSocketLike {
+  readonly sent: InboundMsg[] = [];
   readyState = 0;
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
-  send(): void {
-    throw new Error("恢复接线例不应发送局内命令");
+  send(data: string): void {
+    this.sent.push(JSON.parse(data) as InboundMsg);
   }
   close(): void {
     this.readyState = 3;
@@ -337,7 +351,240 @@ function startAuthority(): GameEngine {
   return authority;
 }
 
-it("断线和校准期间保留清算正文与草选，座位摘要到达后恢复操作", async () => {
+it("反应结算事件先于回执时保留原应答与倒计时，收到匹配回执才恢复查阅", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  const authority = startAuthority();
+  while (authority.phase === "Setup") {
+    expect(
+      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+    ).toBe(true);
+  }
+  armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  giveJinnang(authority, 0, ["横征暴敛"]);
+  giveJinnang(authority, 1, ["识破诡计", "军情密探"]);
+  authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+  const seq = authority.pendingReaction?.seq;
+  if (seq === undefined) throw new Error("权威未开反应窗");
+  setupGameArchive(authority.gameId);
+  await controller.joinRoom(ROOM.roomId);
+  const socket = sockets[0];
+  const clock = installControlledClock({ monotonic: true });
+  connectionClock = clock;
+  await act(async () => {
+    socket.open();
+    socket.receive({
+      type: "snapshot",
+      ...ROOM,
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 1),
+      started: true,
+      decisionPoint: `反应/${seq}/1`,
+      decisionOptions: reactionChoicesForSeat(authority, 1),
+      reactionTiming: { seq, remainingMs: 6000 },
+    });
+    root = createRoot(container);
+    root.render(<GameScreen />);
+  });
+  await click(TESTIDS.topbarOverview);
+  const overview = control<HTMLElement>(TESTIDS.warlordsOverview);
+  const viewport = overview.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  if (viewport === null) throw new Error("诸侯详情缺少正文");
+  viewport.scrollTop = 29;
+  await click(TESTIDS.reactionEntry);
+  await click(TESTIDS.jinnangCard("识破诡计"));
+  await click(TESTIDS.reactionConfirm);
+  const sent = socket.sent.at(-1);
+  if (sent === undefined) throw new Error("客户端未发送反应应答");
+  const { cmd, submissionId } = sent.submission;
+  expect(cmd).toEqual({
+    type: "respondReaction",
+    seat: 1,
+    use: true,
+    cardId: "识破诡计",
+    handIndex: 0,
+  });
+  if (cmd.type !== "respondReaction") throw new Error("预期反应应答");
+  expect(authority.submitCommand(cmd)).toBeUndefined();
+  expect(authority.pendingReaction).toBeNull();
+  await act(async () =>
+    socket.receive({
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: null,
+      events: redactEvents(authority.gameEvents, 1),
+    }),
+  );
+  expect(controller.seatView.reaction).toBeNull();
+  expect(controller.seatView.snapshot.players[1].jinnangHand).toEqual(["军情密探"]);
+  expect(control(TESTIDS.jinnangCard("识破诡计")).getAttribute("aria-pressed")).toBe("true");
+  expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
+  await clock.advance(1100);
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
+  await act(async () =>
+    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId: "旧回执" }),
+  );
+  expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
+  await act(async () =>
+    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
+  );
+  expect(document.querySelector(`[data-testid="${TESTIDS.reactionBanner}"]`)).toBeNull();
+  expect(control(TESTIDS.warlordsOverview)).toBe(overview);
+  expect(viewport.scrollTop).toBe(29);
+});
+
+it("受理回执先于拦检结算时，原查阅在接续本席交易前保持收起", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  const authority = startAuthority();
+  while (authority.phase === "Setup") {
+    expect(
+      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+    ).toBe(true);
+  }
+  armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(authority, 0, 16);
+  grantProperty(authority, 1, "prop-hangu", 1);
+  giveJinnang(authority, 1, ["半路杀出"]);
+  giveTreasure(authority, 1, [makeSkillBook("jixing")]);
+  pinDice(authority, "march", [2]);
+  pinDice(authority, "duel", [6, 1]);
+  authority.submitCommand({ type: "rollAndMove" });
+  const seq = authority.pendingReaction?.seq;
+  if (seq === undefined) throw new Error("权威未开拦检窗");
+  setupGameArchive(authority.gameId);
+  await controller.joinRoom(ROOM.roomId);
+  const socket = sockets[0];
+  connectionClock = installControlledClock({ monotonic: true });
+  await act(async () => {
+    socket.open();
+    socket.receive({
+      type: "snapshot",
+      ...ROOM,
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 1),
+      started: true,
+      decisionPoint: `拦检/${seq}/1`,
+      decisionOptions: reactionChoicesForSeat(authority, 1),
+      reactionTiming: { seq, remainingMs: 6000 },
+    });
+    root = createRoot(container);
+    root.render(<GameScreen />);
+  });
+  await click(TESTIDS.topbarOverview);
+  const overview = control(TESTIDS.warlordsOverview);
+  await click(TESTIDS.reactionEntry);
+  await click(TESTIDS.jinnangCard("半路杀出"));
+  await click(TESTIDS.reactionConfirm);
+  const sent = socket.sent.at(-1);
+  if (sent?.submission.cmd.type !== "respondReaction") throw new Error("客户端未发送拦检应答");
+  const { cmd, submissionId } = sent.submission;
+  expect(authority.submitCommand(cmd)).toBeUndefined();
+  expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
+  await act(async () =>
+    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
+  );
+  expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
+  expect(overview.closest("[inert]") !== null).toBe(true);
+  await act(async () =>
+    socket.receive({
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: "拦检接交易",
+      decisionOptions: treasureDecisionOf(authority),
+      events: redactEvents(authority.gameEvents, 1),
+    }),
+  );
+  expect(controller.seatView.treasure?.decision.visitorSeat).toBe(0);
+  expect(document.querySelector(`[data-testid="${TESTIDS.reactionBanner}"]`) === null).toBe(true);
+  expect(overview.closest("[inert]") !== null).toBe(true);
+});
+
+it("反识破窗内的遣散先收到回执时保留倒计时，新决策点到达后仍可应答", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  const authority = startAuthority();
+  while (authority.phase === "Setup") {
+    expect(
+      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+    ).toBe(true);
+  }
+  armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  armHero(authority, 1, "zhouyu", ["yingzi"]);
+  giveJinnang(authority, 0, ["识破诡计"]);
+  giveJinnang(authority, 1, ["横征暴敛", "识破诡计"]);
+  authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+  authority.submitCommand({
+    type: "respondReaction",
+    seat: 0,
+    use: true,
+    cardId: "识破诡计",
+    handIndex: 0,
+  });
+  const initial = authority.pendingReaction;
+  if (initial?.view.kind !== "jinnang" || initial.view.counter === undefined)
+    throw new Error("权威未开反识破窗");
+  const { seq } = initial;
+  const decisionOptions = () => ({
+    ...reactionChoicesForSeat(authority, 1),
+    heroDismissals: heroDismissalOptionsOf(authority),
+  });
+  setupGameArchive(authority.gameId);
+  await controller.joinRoom(ROOM.roomId);
+  const socket = sockets[0];
+  const clock = installControlledClock({ monotonic: true });
+  connectionClock = clock;
+  await act(async () => {
+    socket.open();
+    socket.receive({
+      type: "snapshot",
+      ...ROOM,
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 1),
+      started: true,
+      decisionPoint: "反识破遣散前",
+      decisionOptions: decisionOptions(),
+      reactionTiming: { seq, remainingMs: 6000 },
+    });
+    root = createRoot(container);
+    root.render(<GameScreen />);
+  });
+  const entry = control(TESTIDS.reactionEntry);
+  expect(entry.disabled).toBe(false);
+  await click(TESTIDS.pileHeroes);
+  await click(TESTIDS.heroDismiss("zhouyu"));
+  await click(TESTIDS.heroDismiss("zhouyu"));
+  const sent = socket.sent.at(-1);
+  if (sent?.submission.cmd.type !== "dismissHero") throw new Error("客户端未发送遣散");
+  expect(entry.disabled).toBe(true);
+  const { cmd, submissionId } = sent.submission;
+  authority.submitCommand(cmd);
+  expect(authority.players[1].heroes).toEqual([]);
+  expect(authority.pendingReaction?.seq).toBe(seq);
+  await act(async () =>
+    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
+  );
+  expect(control(TESTIDS.reactionEntry)).toBe(entry);
+  await clock.advance(1100);
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
+  await act(async () =>
+    socket.receive({
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: "反识破遣散后",
+      decisionOptions: decisionOptions(),
+      reactionTiming: { seq, remainingMs: 4900 },
+      events: redactEvents(authority.gameEvents, 1),
+    }),
+  );
+  expect(control(TESTIDS.reactionEntry)).toBe(entry);
+  expect(entry.disabled).toBe(false);
+  await click(TESTIDS.reactionEntry);
+  expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
+});
+
+it("提交后断线和校准期间保留清算正文与草选，拒绝回执后恢复操作", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
@@ -381,6 +628,13 @@ it("断线和校准期间保留清算正文与草选，座位摘要到达后恢�
   originalViewport.scrollTop = 32;
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
 
+  await click(SCROLL_TESTIDS.bankruptcyConfirm);
+  const sent = sockets[0].sent.at(-1);
+  if (sent === undefined) throw new Error("客户端未发送清算提交");
+  expect(sent.submission.cmd.type).toBe("confirmBankruptcySettle");
+  expect(viewport()).toBe(originalViewport);
+  expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(true);
+
   act(() => sockets[0].disconnect());
   expect(viewport()).toBe(originalViewport);
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(true);
@@ -399,6 +653,18 @@ it("断线和校准期间保留清算正文与草选，座位摘要到达后恢�
   await act(async () => sockets[1].receive(summary));
   expect(document.querySelector(`[data-testid="${TESTIDS.connectionBanner}"]`)).toBeNull();
   expect(viewport()?.scrollTop).toBe(32);
+  expect(sockets[1].sent).toEqual([sent]);
+  expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(true);
+  await act(async () =>
+    sockets[1].receive({
+      type: "submissionResult",
+      submissionId: sent.submission.submissionId,
+      outcome: "rejected",
+      reasonCode: "invalidCandidate",
+      reason: "所选资产暂不可用",
+    }),
+  );
+  expect(viewport()).toBe(originalViewport);
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
 });
 

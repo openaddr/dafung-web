@@ -32,6 +32,25 @@ const PATTERNS: { re: RegExp; note: string }[] = [
   { re: /font-[Ww]eight\s*[:=]\s*[{"']?\s*(?:bold["']?|[5-9]00)/, note: "500–900 或 bold 声明" },
 ];
 
+// 字形、变体和字宽可出现在字重前。只匹配字号之前的字重。
+const fontStyle = String.raw`normal|italic|oblique(?:\s+[+-]?(?:\d*\.)?\d+(?:deg|grad|rad|turn))?`;
+const fontWidth = String.raw`(?:ultra-|extra-|semi-)?(?:condensed|expanded)`;
+const FONT_SHORTHAND = new RegExp(
+  String.raw`(?:^|[;{])\s*font\s*:\s*(?:(?:${fontStyle}|small-caps|${fontWidth})\s+)*(bold|[5-9]00)(?=\s)`,
+  "gim",
+);
+
+function fontShorthandWeightLines(source: string): Set<number> {
+  // 注释算空白，替换后保留文件偏移，跨行简写仍把报错指向字重所在行。
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, " "));
+  const lines = new Set<number>();
+  for (const match of css.matchAll(FONT_SHORTHAND)) {
+    const weightAt = match.index + match[0].length - match[1].length;
+    lines.add(css.slice(0, weightAt).split("\n").length);
+  }
+  return lines;
+}
+
 // 行内清理叙事标记:命中即视为历史叙事,合法保留(同 check-retired 约定)
 const EXEMPT = /(退役|拔除|清尾|规约|实锤|翻面)/;
 
@@ -46,14 +65,17 @@ type Hit = { file: string; line: number; note: string; text: string };
 const hits: Hit[] = [];
 
 for (const file of files) {
-  readFileSync(file, "utf8")
-    .split(/\r?\n/)
-    .forEach((text, i) => {
-      if (EXEMPT.test(text)) return;
-      for (const { re, note } of PATTERNS) {
-        if (re.test(text)) hits.push({ file, line: i + 1, note, text });
-      }
-    });
+  const source = readFileSync(file, "utf8");
+  const shorthandLines = file.endsWith(".css") ? fontShorthandWeightLines(source) : null;
+  source.split(/\r?\n/).forEach((text, index) => {
+    if (EXEMPT.test(text)) return;
+    const line = index + 1;
+    for (const { re, note } of PATTERNS) {
+      if (re.test(text)) hits.push({ file, line, note, text });
+    }
+    if (shorthandLines?.has(line))
+      hits.push({ file, line, note: "font 简写中的 500–900 或 bold", text });
+  });
 }
 
 if (hits.length === 0) {

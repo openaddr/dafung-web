@@ -1,8 +1,16 @@
 import { expect, it } from "bun:test";
-import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import {
+  armDebt,
+  armHeroOffer,
+  armPhase,
+  giveJinnang,
+  giveTreasure,
+  setCash,
+} from "@dafung/core/engine/planter";
 import { makeSkillBook } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import { recruitmentDecisionOf } from "@dafung/core/room/recruitment-decisions";
 import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
@@ -105,6 +113,58 @@ it("无界面座位的草选只在发起的决策点有效，重连恢复已提�
     point: "选择第二位",
   });
   expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
+});
+
+it("招募草选可再点取消，同点重连移除失效名将，换决策点时重置", () => {
+  const engine = playingEngine();
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingHeroPick" });
+  armHeroOffer(engine, ["zhouyu", "huatuo"]);
+  const seat = new SeatInteraction(() => {
+    throw new Error("招募草选不应发送指令");
+  });
+  const decisionOptions = recruitmentDecisionOf(engine);
+  const candidate = decisionOptions.options.find((option) => "index" in option && option.available);
+  if (candidate === undefined) throw new Error("招募场景缺少合资格候选");
+  const frame = {
+    snapshot: projectSeatSummary(engine, 0),
+    seat: 0,
+    interactive: true,
+    autopilotOn: false,
+    decisionPoint: "招募一",
+    decisionOptions,
+  };
+  const pick = () => seat.act({ type: "selectRecruitment", optionId: candidate.id });
+  seat.publish(frame);
+  expect(pick()).toEqual({ status: "draft" });
+  expect(seat.view.recruitment?.selectedCandidate).toEqual(candidate);
+  expect(pick()).toEqual({ status: "draft" });
+  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
+  pick();
+  expect(seat.act({ type: "cancel" })).toEqual({ status: "draft" });
+  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
+
+  pick();
+  seat.publish(
+    {
+      ...frame,
+      decisionOptions: {
+        ...decisionOptions,
+        options: decisionOptions.options.map((option) =>
+          option.id === candidate.id
+            ? { ...option, available: false, reason: "已离开候选" }
+            : option,
+        ),
+      },
+    },
+    { reconnect: true },
+  );
+  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
+  expect(pick()).toEqual({ status: "unavailable", reason: "已离开候选" });
+
+  seat.publish(frame);
+  pick();
+  seat.publish({ ...frame, decisionPoint: "招募二" });
+  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
 });
 
 it("清算摘要按当前库存保留仍可变卖的草选数量", () => {

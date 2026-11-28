@@ -1,10 +1,12 @@
 // 组件收口：BannerShell 与 BannerButton 承接拍板，整张候选卡复用 SelectableFaceButton。
-import { useState } from "react";
 import { MatchHeroCardFace } from "@app/components/card/MatchHeroCardFace";
 import { SelectableFaceButton } from "@app/components/card/SelectableFaceButton";
 import { heroById } from "@dafung/core/engine/heroes";
 import { skillById } from "@dafung/core/engine/skills";
-import type { RecruitmentOption } from "@dafung/core/protocol/wire";
+import type {
+  RecruitmentInteractionView,
+  SeatIntent,
+} from "@dafung/core/protocol/seat-interaction";
 import { TESTIDS } from "../testids";
 import { BannerButton, BannerShell } from "./BannerShell";
 import { SCROLL_TESTIDS as T } from "./testids";
@@ -12,15 +14,18 @@ import "./recruitment-scroll.css";
 
 interface HeroPickScrollProps {
   tileName: string;
-  options: readonly RecruitmentOption[];
+  view: RecruitmentInteractionView;
   interactive: boolean;
-  onChoose: (optionId: string) => void;
+  onIntent: (intent: SeatIntent) => void;
 }
 
-export function HeroPickScroll({ tileName, options, interactive, onChoose }: HeroPickScrollProps) {
-  const [pickedId, setPickedId] = useState<string | null>(null);
+export function HeroPickScroll({
+  tileName,
+  view: { options, selectedCandidate, canConfirm },
+  interactive,
+  onIntent,
+}: HeroPickScrollProps) {
   const candidates = options.filter((option) => "index" in option);
-  const picked = candidates.find(({ id, available }) => id === pickedId && available);
   const otherActions = options.filter((option) => "action" in option).reverse();
 
   return (
@@ -38,7 +43,7 @@ export function HeroPickScroll({ tileName, options, interactive, onChoose }: Her
               testid={
                 option.action === "seekBook" ? TESTIDS.actionButton("seek-book") : T.heroPickDecline
               }
-              onClick={() => onChoose(option.id)}
+              onClick={() => onIntent({ type: "chooseRecruitment", optionId: option.id })}
             >
               {option.label}
             </BannerButton>
@@ -46,10 +51,8 @@ export function HeroPickScroll({ tileName, options, interactive, onChoose }: Her
           <BannerButton
             primary
             testid={TESTIDS.actionButton("recruit")}
-            disabled={!interactive || picked === undefined}
-            onClick={() => {
-              if (picked !== undefined) onChoose(picked.id);
-            }}
+            disabled={!interactive || !canConfirm}
+            onClick={() => onIntent({ type: "confirm" })}
           >
             收为麾下
           </BannerButton>
@@ -66,9 +69,9 @@ export function HeroPickScroll({ tileName, options, interactive, onChoose }: Her
                 key={id}
                 data-testid={T.heroPickOption(index)}
                 disabled={!interactive || !available}
-                aria-pressed={picked?.id === id}
+                aria-pressed={selectedCandidate?.id === id}
                 className="recruitment-option"
-                onClick={() => setPickedId(pickedId === id ? null : id)}
+                onClick={() => onIntent({ type: "selectRecruitment", optionId: id })}
               >
                 <MatchHeroCardFace heroId={heroId} size="detail" />
                 <span className="recruitment-grants">
@@ -81,14 +84,17 @@ export function HeroPickScroll({ tileName, options, interactive, onChoose }: Her
               </SelectableFaceButton>
             ))}
           </div>
-          {picked !== undefined && (
+          {selectedCandidate !== null && (
             <div className="recruitment-reading">
-              <h3>{picked.label} · 技能池</h3>
+              <h3>{selectedCandidate.label} · 技能池</h3>
               <dl>
-                {heroById(picked.heroId).skillPool.map((id) => {
+                {heroById(selectedCandidate.heroId).skillPool.map((id) => {
                   const { name, desc } = skillById(id);
                   return (
-                    <div key={id} data-granted={picked.skillIds.includes(id) || undefined}>
+                    <div
+                      key={id}
+                      data-granted={selectedCandidate.skillIds.includes(id) || undefined}
+                    >
                       <dt>{name}</dt>
                       <dd>{desc}</dd>
                     </div>

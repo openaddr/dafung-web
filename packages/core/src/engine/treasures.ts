@@ -216,7 +216,7 @@ export function makeSkillBook(skillId: string): TreasureDef {
     id: `${SKILL_BOOK_ID_PREFIX}${skillId}`,
     name: `技能书·${skill.name}`,
     level: SKILL_BOOK_LEVEL,
-    desc: `研读可令麾下习得【${skill.name}】`,
+    desc: `合资格的麾下名将可使用此书学习【${skill.name}】`,
     kind: "book",
     skillId,
   };

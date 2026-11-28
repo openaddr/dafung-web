@@ -1,4 +1,5 @@
 import type { Board } from "@dafung/core/engine/board";
+import type { GameController } from "@app/controllers/controller";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import type { GameSnapshot } from "@app/store/gameStore";
@@ -9,6 +10,7 @@ import type {
 } from "@dafung/core/protocol/seat-interaction";
 import type { GameDiagnosticDecisions } from "@app/game-diagnostic-record";
 import { getAudio } from "@app/fx/audio";
+import { useLayoutEffect, useState } from "react";
 
 function reactionAnnouncement(
   view: ReactionView,
@@ -63,11 +65,47 @@ export function reactionDiagnostics(
   };
 }
 
-export function reactionPlay(
+export function useReactionPlay(
+  seatView: SeatInteractionView<GameSnapshot>,
+  board: Board,
+  hand: readonly string[],
+  act: (intent: SeatIntent) => SeatIntentResult,
+  controller: GameController,
+  pending: boolean,
+) {
+  const [submitted, setSubmitted] = useState<{
+    point: string;
+    view: typeof seatView;
+    hand: typeof hand;
+  } | null>(null);
+  const { decisionPoint } = seatView;
+  const receipt = submitted === null ? null : controller.decisionReceiptAt(submitted.point);
+  // 事件与回执都可能先到。原窗仍有效时，受理回执也要等到权威应答或换步。
+  const retained =
+    submitted !== null &&
+    (receipt === "pending" ||
+      (receipt === "accepted" &&
+        decisionPoint === submitted.point &&
+        seatView.reaction?.answered === false))
+      ? submitted
+      : null;
+  useLayoutEffect(() => {
+    if (submitted !== null && retained === null) setSubmitted(null);
+  }, [submitted, retained]);
+
+  const play = reactionPlay(retained?.view ?? seatView, board, act, pending, () => {
+    if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
+      setSubmitted({ point: decisionPoint, view: seatView, hand });
+  });
+  return { ...play, cards: retained?.hand ?? hand, awaitingReceipt: retained !== null };
+}
+
+function reactionPlay(
   { snapshot, seat, autopilotOn, reaction: choices }: SeatInteractionView<GameSnapshot>,
   board: Board,
   act: (intent: SeatIntent) => SeatIntentResult,
   pending: boolean,
+  onSubmit: () => void,
 ) {
   const seq = choices?.asked ? choices.seq : null;
   // 已答仍是同一权威窗。提醒的身份跟窗号走，可操作范围另看是否已答。
@@ -87,7 +125,7 @@ export function reactionPlay(
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
     if (!canAnswer()) return;
     getAudio().stop("reaction", "fade");
-    act({ type });
+    if (act({ type }).status === "submitted") onSubmit();
   };
 
   return {
