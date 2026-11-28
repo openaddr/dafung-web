@@ -131,9 +131,7 @@ export interface SkillChoiceInteractionView {
 
 type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSeat>> & {
   readonly playable: readonly ReactionCardOption[];
-  readonly shares: TargetStep | null;
   readonly selectedCard: ReactionCardOption | null;
-  readonly targets: (TargetStep & ReturnType<typeof targetSelection>) | null;
   readonly canRespond: boolean;
   readonly canConfirm: boolean;
   readonly muted: boolean;
@@ -283,8 +281,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         this.armedHeroId = null;
     }
     if (newDecision || reactionDecision === null || muted) this.reactionCard = null;
-    if (newDecision || (!open && skillDecision === null && (reactionDecision === null || muted)))
-      this.targetDraft = null;
+    if (newDecision || (!open && skillDecision === null)) this.targetDraft = null;
     const capitalOptions =
       decisionPoint !== null && decisionOptions?.kind === "pickCapital" && !autopilotOn
         ? decisionOptions.options
@@ -435,11 +432,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
               ({ handIndex, cardId }) => handIndex === chosen.handIndex && cardId === chosen.cardId,
             ) ?? null);
       this.reactionCard = selectedCard;
-      const shares = reactionDecision?.shares ?? null;
-      const targets =
-        selectedCard === null || shares === null
-          ? null
-          : { ...shares, ...targetSelection(shares, this.targetDraft) };
       const canRespond =
         reactionDecision !== null &&
         reactionStatus.asked &&
@@ -448,12 +440,9 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       reaction = {
         ...reactionStatus,
         playable,
-        shares,
         selectedCard,
-        targets,
         canRespond,
-        canConfirm:
-          canRespond && !muted && selectedCard !== null && (targets === null || targets.canConfirm),
+        canConfirm: canRespond && !muted && selectedCard !== null,
         muted: reactionStatus.asked && muted,
         deadlineAt: state.reactionDeadlineAt ?? null,
       };
@@ -621,43 +610,29 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     if (reaction !== null) {
       if (!reaction.canRespond || reaction.muted) return unavailable("本席当前不能应答此反应窗");
-      const { selectedCard, targets } = reaction;
+      const { selectedCard } = reaction;
       switch (intent.type) {
         case "selectCard": {
           const choice = reaction.playable.find(({ handIndex }) => handIndex === intent.handIndex);
           if (choice === undefined) return unavailable("本席没有此反应锦囊选项");
           this.reactionCard = selectedCard?.handIndex === choice.handIndex ? null : choice;
-          this.targetDraft = null;
           this.publish(state);
           return { status: "draft" };
-        }
-        case "toggleTarget": {
-          if (targets === null) return unavailable("本次应答无需选择对象");
-          this.targetDraft = toggleTarget(targets, targets.selected, intent.id);
-          this.publish(state);
-          return this.targetDraft.unavailableReason === undefined
-            ? { status: "draft" }
-            : unavailable(this.targetDraft.unavailableReason);
         }
         case "cancel":
           if (selectedCard === null) return unavailable("尚未选择反应锦囊");
           this.reactionCard = null;
-          this.targetDraft = null;
           this.publish(state);
           return { status: "draft" };
         case "pass":
           return send(declineReaction(state.seat));
         case "confirm":
           if (selectedCard === null) return unavailable("请先选择反应锦囊");
-          if (!reaction.canConfirm) return unavailable("请先选择一份");
           return send({
             type: "respondReaction",
             seat: state.seat,
             use: true,
             ...selectedCard,
-            ...(targets === null
-              ? {}
-              : { target: { kind: targets.domain, id: targets.selected[0] } }),
           });
         default:
           return unavailable("当前处于反应窗");

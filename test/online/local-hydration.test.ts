@@ -81,20 +81,16 @@ function answerLevy(player: LevySeat) {
   const { reaction } = snapshot;
   expect(reaction).toMatchObject({
     cardId: "横征暴敛",
-    targets: { kind: "seat", ids: [0], requiresSelection: true },
+    targets: { kind: "seat", ids: [0] },
   });
   expect(decisionOptions).toMatchObject({
     kind: "respondReaction",
     playable: [{ cardId: "识破诡计", handIndex: 0 }],
-    shares: { domain: "seat", candidates: [{ id: 0, label: "魏" }] },
   });
   expect(snapshot.players[0].jinnangHand[0]).toBe("识破诡计");
   expect(snapshot.players[1].jinnangHand).toEqual([]);
   expect(snapshot.players[1].jinnangHandCount).toBeGreaterThan(0);
   expect(player.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
-  expect(player.act({ type: "toggleTarget", id: -1 }).status).toBe("unavailable");
-  expect(player.view.snapshot.reaction).toEqual(reaction);
-  expect(player.act({ type: "toggleTarget", id: 0 }).status).toBe("draft");
   expect(player.act({ type: "confirm" }).status).toBe("submitted");
   return { ...levySeatState(view), decisionOptions };
 }
@@ -190,7 +186,7 @@ async function onlineLevy() {
       expect.objectContaining({
         kind: "jinnangVoided",
         seat: 0,
-        result: { kind: "share", target: { kind: "seat", id: 0 } },
+        result: { kind: "whole", userSeat: 1, verdict: "voided" },
       }),
     );
     return { capital, opened, settled: levySeatState(player.view) };
@@ -401,7 +397,7 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
     expect(engine.pendingReaction?.view.windowMs).toBe(30_000);
     expect(replica().snapshot.pendingReaction?.view).toMatchObject({
       kind: "jinnang",
-      targets: { kind: "seat", ids: [1], requiresSelection: false },
+      targets: { kind: "seat", ids: [1] },
       windowMs: 30_000,
     });
     const events = messages.flatMap((msg) => (msg.type === "events" ? msg.events : []));
@@ -415,11 +411,11 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
       handIndex: 0,
     } as const;
     const priorLog = records.get(room.roomId)!.snapshot!.log;
-    const rejected = await sendCommand({ ...respond, target: { kind: "seat", id: 1 } }, 1);
+    const rejected = await sendCommand({ ...respond, handIndex: 1 }, 1);
     expect(rejected).toEqual({
       ok: false,
       reason: "rejected",
-      message: "respondReaction:本次应答无需选择对象",
+      message: "respondReaction:所选反应锦囊不在该位置",
     });
     const persisted = records.get(room.roomId)!;
     expect(persisted.snapshot!.log).toEqual(priorLog);
@@ -428,7 +424,7 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
       result: {
         outcome: "rejected",
         reasonCode: "invalidCandidate",
-        reason: "respondReaction:本次应答无需选择对象",
+        reason: "respondReaction:所选反应锦囊不在该位置",
       },
     });
     expect(messages).toEqual([]);

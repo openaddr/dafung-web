@@ -268,13 +268,12 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "reactionAnswered": {
         const pending = next.pendingReaction;
         if (pending === null) throw new Error("事件消费:反应应答缺少开窗公告");
-        const { use, cardId, handIndex, target, spentCards } = event;
+        const { use, cardId, handIndex, spentCards } = event;
         pending.answers.push({
           seat: eventSeat(players, event),
           use,
           ...(cardId === undefined ? {} : { cardId }),
           ...(handIndex === undefined ? {} : { handIndex }),
-          ...(target === undefined ? {} : { target }),
         });
         if (spentCards !== undefined) {
           for (const card of spentCards)

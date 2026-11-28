@@ -27,12 +27,7 @@ import { jinnangCardOf } from "./jinnang";
 // bot 即席应答策略(botReactionDecision)由域模块直接消费——bot 对 game 仅 type 依赖,无运行时环。
 // (#323:域外挂点 openReactionWindow 的私有壳委托随移动结算域迁出而删——调用点
 // marchTraverse 进了 movement-flow.ts,改直调已导出的自由函数,壳内只留 respondReaction。)
-import {
-  respondReaction,
-  type PendingReaction,
-  type ReactionAnswer,
-  type ReactionTarget,
-} from "./reaction-window";
+import { respondReaction, type PendingReaction, type ReactionAnswer } from "./reaction-window";
 // 锦囊+主动技+效果执行域(#319,ADR-0019):出牌阶段决策/出牌/效果结算在 jinnang-execution.ts,
 // 壳内同名公共方法薄委托转发;reaction-window 续结算经壳上 executeJinnang/settleJinnangExit 回调;
 // 载荷类型(PendingJinnang/PendingHeroSkill)随域走(#326,ADR-0019)。
@@ -180,7 +175,7 @@ export type GameCommand =
   // 反应窗应答(#281,ADR-0017):被询问座位对当前反应窗表态。seat 必须显式携带——反应窗
   // 天然多属主,decisionOwner 归属不适用(pickCapital 同款:seat 随命令过网/进日志,
   // 重放据此复现)。use=false=「不用」(超时兜底在权威侧代发的也是这条普通命令);
-  // use=true 时 cardId 是打出的反应锦囊。须选份时携带 target，种类和编号均须与公告相符。
+  // use=true 时以 cardId 和 handIndex 指定要打出的反应锦囊。
   | ({ type: "respondReaction" } & ReactionAnswer)
   // 「你可」应答(#1377):seat 必须等于挂问属主(seat 随命令过网/进日志,重放据此复现);
   // use=false=暂不发(标记保留);use=true 放逐必带 targetSeat,行殇目标既定(载荷自带)。
@@ -583,14 +578,8 @@ export class GameEngine {
   //    marchTraverse 进了 movement-flow.ts,与锦囊执行(#319)同款改直调已导出的自由函数。
 
   /** 反应窗应答(#281 公共入口,UI/bot 驱动器/联机/超时代发同走):薄委托。 */
-  respondReaction(
-    seat: number,
-    use: boolean,
-    cardId?: string,
-    target?: ReactionTarget,
-    handIndex?: number,
-  ): string | void {
-    return respondReaction(this, seat, use, cardId, target, handIndex);
+  respondReaction(seat: number, use: boolean, cardId?: string, handIndex?: number): string | void {
+    return respondReaction(this, seat, use, cardId, handIndex);
   }
 
   /** 「你可」应答(#1377 公共入口,UI/bot 驱动器/托管代驾同走):薄委托 → choices.respondSkillChoice。 */
@@ -741,7 +730,7 @@ export class GameEngine {
         `${responder.guohao} 提交命令:${CMD_BRIEF[cmd.type]}`,
         JSON.stringify(cmd),
       );
-      return this.respondReaction(cmd.seat, cmd.use, cmd.cardId, cmd.target, cmd.handIndex);
+      return this.respondReaction(cmd.seat, cmd.use, cmd.cardId, cmd.handIndex);
     }
     const issuer = this.players[this.decisionOwner];
     this.logEvent(
@@ -931,9 +920,8 @@ export class GameEngine {
     userSeat: number,
     def: ReturnType<typeof jinnangCardOf>,
     targets: number[],
-    exempt?: ReadonlySet<number>,
   ): void {
-    executeJinnang(this, user, userSeat, def, targets, exempt);
+    executeJinnang(this, user, userSeat, def, targets);
   }
 
   /** 体力夹紧至 0~100，返回落账值。实际损耗派发 StaminaLoss，包括归零一击。 */

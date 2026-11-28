@@ -143,8 +143,7 @@ async function finishExit(query: () => Element | null, label: string): Promise<v
   expect(query() == null, label).toBe(true);
 }
 
-/** 火烧连营窗种植(识破应答/不用路径/降噪口三例共用的反应窗形):userSeat=bot 真打出
- *  形，公告要求点选受击城，被询问仅自机。 */
+/** 火烧连营反应窗种植，公告受击城，向本座询问。 */
 function huoshaoWindow(userSeat: number, cityTile: number): PlantOp[] {
   return [
     {
@@ -153,7 +152,7 @@ function huoshaoWindow(userSeat: number, cityTile: number): PlantOp[] {
         kind: "jinnang",
         cardId: "火烧连营",
         userSeat,
-        targets: { kind: "city", ids: [cityTile], requiresSelection: true },
+        targets: { kind: "city", ids: [cityTile] },
         queriedBySeat: [0],
         windowMs: 30000,
       },
@@ -164,8 +163,8 @@ function huoshaoWindow(userSeat: number, cityTile: number): PlantOp[] {
 
 /** 受击城选址(接线种植地形约束):取「无主且 tileIndex<4」的首座城。无主=多窗判词
  *  需要(免烧行「无主,免于火焰」);上界 4 为既有断言的城名锚稳定保留——历史约束
- *  (planter 公开面把城格当座位断言、城格须 <席位数)已随 #1389/#1395 城份
- *  域感知改走棋盘界,不再生效。exclude=已入用的城(多窗不重城)。 */
+ *  (planter 公开面把城格当座位断言、城格须 <席位数)现已按棋盘边界校验。
+ *  exclude=已入用的城(多窗不重城)。 */
 function plantableCityTile(
   engine: GameEngine,
   exclude: ReadonlySet<string> = new Set(),
@@ -290,7 +289,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("火烧开窗即报受击城；地图选城可取消，手牌开收后仍能按同一窗出牌", async () => {
+  it("火烧开窗即报受击城，选牌可撤回，手牌开收后仍从原牌位出牌", async () => {
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "火烧连营", "识破诡计"] },
       { kind: "giveJinnang", seat: 1, cards: [] },
@@ -306,7 +305,6 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const timer = () => q(el, TESTIDS.reactionTimer);
     const confirm = () => q(el, TESTIDS.reactionConfirm)!;
     const toggleRack = () => click(q(el, TESTIDS.jinnangToggle)!);
-    const pickCity = () => click(el.querySelector(TESTIDS.cityTarget(tileIndex))!);
     const counters = () =>
       el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
 
@@ -327,24 +325,16 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const openedDeadline = useGameStore.getState().reactionDeadlineAt;
 
     click(counters()[1]);
+    expect(confirm().hasAttribute("disabled")).toBe(false);
+    click(counters()[1]);
+    expect(confirm().hasAttribute("disabled")).toBe(true);
+    click(counters()[1]);
+    toggleRack();
     expect(q(el, TESTIDS.jinnangRack)).toBeNull();
     expect(banner()!.textContent).toContain("已选 识破诡计");
-    expect(banner()!.textContent).toContain("在地图上选一座城保护");
-    expect(confirm().hasAttribute("disabled")).toBe(true);
-    pickCity();
-    expect(el.querySelector(TESTIDS.cityTargetPicked(tileIndex))).not.toBeNull();
-    expect(banner()!.textContent).toContain(`保护 ${cityName}`);
-    expect(banner()!.textContent).toContain("已选 识破诡计");
-    expect(confirm().hasAttribute("disabled")).toBe(false);
-    pickCity();
-    expect(el.querySelector(TESTIDS.cityTargetPicked(tileIndex))).toBeNull();
-    expect(confirm().hasAttribute("disabled")).toBe(true);
-    pickCity();
     toggleRack();
     expect(counters()[0].getAttribute("aria-pressed")).toBe("false");
     expect(counters()[1].getAttribute("aria-pressed")).toBe("true");
-    toggleRack();
-    expect(el.querySelector(TESTIDS.cityTargetPicked(tileIndex))).not.toBeNull();
     expect(banner()!.textContent).toContain(`受击城 ${cityName}`);
     expect(timer() === openedTimer).toBe(true);
     expect(useGameStore.getState().reactionDeadlineAt).toBe(openedDeadline);
@@ -352,16 +342,13 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     click(confirm());
     await finishExit(banner, "识破出牌后收窗");
     expect(snap().players[0].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
-    expect(engine.log.map((line) => line.detail).join("\n")).toContain(
-      `use=1 card=识破诡计 share=${tileIndex}`,
-    );
     const holding = engine
       .findOwner(propertyId)!
       .properties.find((h) => h.propertyId === propertyId)!;
     expect(holding.defense).toBe(30);
   });
 
-  it("横征开窗先报受影响人数，改选席位后只保护最后选中的诸侯", async () => {
+  it("横征开窗显示受影响人数，选中识破即取消全部收支", async () => {
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
       { kind: "giveJinnang", seat: 1, cards: [] },
@@ -376,7 +363,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
         kind: "jinnang",
         cardId: "横征暴敛",
         userSeat: 1,
-        targets: { kind: "seat", ids: [0, 2, 3], requiresSelection: true },
+        targets: { kind: "seat", ids: [0, 2, 3] },
         queriedBySeat: [0],
         windowMs: 30000,
       },
@@ -385,22 +372,10 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const banner = () => q(el, TESTIDS.reactionBanner);
     expect(banner()!.textContent).toContain("影响 3 位诸侯");
     click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
-    const unaffectedSeat = q(el, TESTIDS.seatTarget(1))!;
-    expect(unaffectedSeat.getAttribute("aria-label")).toContain("不在本次影响范围");
-    click(unaffectedSeat);
-    expect(banner()!.textContent).toContain("不在本次影响范围");
-    expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(true);
-    click(q(el, TESTIDS.seatTarget(0))!);
-    click(q(el, TESTIDS.seatTarget(2))!);
-    expect(banner()!.textContent).toContain(`保护 ${engine.players[2].guohao}`);
+    expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
     click(q(el, TESTIDS.reactionConfirm)!);
     await finishExit(banner, "横征应答后收窗");
-    expect(snap().players.map((p) => p.cash)).toEqual([
-      cash[0] - 200,
-      cash[1] + 400,
-      cash[2],
-      cash[3] - 200,
-    ]);
+    expect(snap().players.map((p) => p.cash)).toEqual(cash);
   });
 
   // ── ④军情密探目标段两步(react-jinnang-use 例 4 迁入)──

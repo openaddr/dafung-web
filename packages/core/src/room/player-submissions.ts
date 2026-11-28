@@ -153,11 +153,6 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       return { reasonCode: "staleDecisionPoint", reason: "原反应窗已结束或本席已应答" };
     if (e?.turnPhase !== "AwaitingReaction" || reactionTimingOf(room).remainingMs === 0)
       return { reasonCode: "staleDecisionPoint", reason: "原反应窗已结束" };
-    if (
-      !cmd.use &&
-      (cmd.cardId !== undefined || cmd.handIndex !== undefined || cmd.target !== undefined)
-    )
-      return { reasonCode: "invalidCandidate", reason: "选择不用时不能指定反应牌或对象" };
     const reason = reactionAnswerError(e, e.pendingReaction!, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }

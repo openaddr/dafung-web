@@ -107,7 +107,7 @@ function privacyBatch(): GameEvent[] {
         kind: "jinnang",
         cardId: "横征暴敛",
         userSeat: 2,
-        targets: { kind: "seat", ids: [0, 1], requiresSelection: true },
+        targets: { kind: "seat", ids: [0, 1] },
         queriedBySeat: [0, 1],
         windowMs: 15000,
       },
@@ -255,7 +255,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
     }
   });
 
-  it("反应公告和已应答座位公开，本席选份回读与权威续结算分开", async () => {
+  it("反应公告和应答进度公开，所选牌位只发给应答席", async () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying(3);
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -264,14 +264,12 @@ describe("assembleDownlinkShot · 座位下行", () => {
       giveJinnang(engine, 2, ["识破诡计"]);
       await submit(0, "横征暴敛", { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
       const beforeAnswer = [summary(1), summary(2)];
-      const target = { kind: "seat", id: 2 } as const;
       await submit(1, "应答", {
         type: "respondReaction",
         seat: 1,
         use: true,
         cardId: "识破诡计",
         handIndex: 0,
-        target,
       });
       for (const seat of [1, 2]) {
         const shot = assembleDownlinkShot(
@@ -288,12 +286,11 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect(batch.decisionPoint).toBe(snapshot.decisionPoint);
         const answer = { seat: 1, use: true, cardId: "识破诡计" };
         expect(snapshot.pendingReaction).not.toHaveProperty("payload");
-        const visibleAnswer = seat === 1 ? { ...answer, handIndex: 0, target } : answer;
+        const visibleAnswer = seat === 1 ? { ...answer, handIndex: 0 } : answer;
         expect(snapshot.pendingReaction?.answers).toEqual([visibleAnswer]);
         const event = batch.events.find((entry) => entry.kind === "reactionAnswered");
         expect(event).toMatchObject(visibleAnswer);
         if (seat === 2) {
-          expect(event).not.toHaveProperty("target");
           expect(event).not.toHaveProperty("handIndex");
         }
 
@@ -305,7 +302,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
           cardId: "横征暴敛",
           targets: { kind: "seat", ids: [1, 2] },
         });
-        expect(snapshot.log.some(({ detail }) => detail.includes("share=2"))).toBe(false);
+        expect(
+          snapshot.log.find(({ detail }) => detail.includes('"type":"respondReaction"'))?.detail,
+        ).toBe('{"type":"respondReaction","use":true}');
       }
     } finally {
       reg.dismissRoom(roomId, token);
@@ -700,7 +699,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   {
     kind: "jinnangVoided",
     cardId: "横征暴敛",
-    result: { kind: "share", target: { kind: "seat", id: 1 } },
+    result: { kind: "whole", userSeat: 1, verdict: "voided" },
   },
   { kind: "jinnangRestored", cardId: "横征暴敛" },
   { kind: "jinnangInflicted", cardId: "缓兵之计", targetSeat: 1 },
@@ -712,7 +711,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
       kind: "jinnang",
       cardId: "横征暴敛",
       userSeat: 2,
-      targets: { kind: "seat", ids: [0, 1], requiresSelection: true },
+      targets: { kind: "seat", ids: [0, 1] },
       queriedBySeat: [0, 1],
       windowMs: 15000,
     },

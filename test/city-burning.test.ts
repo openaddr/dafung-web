@@ -135,7 +135,7 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
   ).toMatchObject(upgraded);
 });
 
-it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并可破防灭火", () => {
+it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   const authority = armFireBlast(3);
   castFireBlast(authority, reconnect(authority));
   setDefense(authority, 1, CITY, 8);
@@ -150,7 +150,6 @@ it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并�
     seat: 1,
     use: true,
     cardId: "识破诡计",
-    target: { kind: "city", id: 1 },
   });
   const protectedResult = makeEngine();
   protectedResult.restoreFromSnapshot(json(authority.snapshot()));
@@ -165,8 +164,8 @@ it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并�
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
   });
   expect(findHolding(protectedResult.players[2], "prop-youzhou")).toMatchObject({
-    defense: 32,
-    burning: { sourceSeat: 2, marks: 3 },
+    defense: 40,
+    burning: null,
   });
 
   submit(authority, replica, {
@@ -183,7 +182,10 @@ it("识破保护已有燃烧的单城，反识破恢复该城的本次扣防并�
   expect(replica.snapshot.players[1].properties).toEqual(
     authority.players[1].properties.map(seatHoldingOf),
   );
-  expect(authority.players[2].properties).toEqual(protectedResult.players[2].properties);
+  expect(findHolding(authority.players[2], "prop-youzhou")).toMatchObject({
+    defense: 32,
+    burning: { sourceSeat: 2, marks: 3 },
+  });
 });
 
 it("施火者破产后仍是伤害来源，燃烧城被债主接收后清除异常", () => {

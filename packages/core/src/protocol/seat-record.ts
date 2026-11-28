@@ -7,7 +7,7 @@ import type { GameEvent } from "../engine/game-events";
 import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { CityBurning, LogEvent } from "../engine/model";
 import type { LandOutcomeKind, PendingLand } from "../engine/movement-flow";
-import type { ReactionTarget, ReactionView } from "../engine/reaction-window";
+import type { ReactionView } from "../engine/reaction-window";
 
 export interface SeatHolding {
   propertyId: string;
@@ -103,9 +103,8 @@ export interface SeatReactionAnswer {
   seat: number;
   use: boolean;
   cardId?: string;
-  /** 用牌位置和选份只回给应答席。 */
+  /** 用牌位置只回给应答席。 */
   handIndex?: number;
-  target?: ReactionTarget;
 }
 
 export interface SeatReaction {

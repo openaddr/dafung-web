@@ -2,13 +2,7 @@
 // 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
 import type { GameEngine, TurnPhase } from "./authority";
 import type { Player } from "./model";
-import {
-  REACTION_EXPECT,
-  reactionTargetSeat,
-  type JinnangReactionView,
-  type ReactionAnswer,
-  type ReactionTarget,
-} from "./reaction-window";
+import { REACTION_EXPECT, type JinnangReactionView, type ReactionAnswer } from "./reaction-window";
 import { jinnangCardOf } from "./jinnang";
 import {
   activeSkillOf,
@@ -143,7 +137,7 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
   }
 }
 
-/** 反应窗决策按公告要求携带被护城格或座位。 */
+/** 反应窗用牌决策只携带所选锦囊及其牌位。 */
 type ReactionDecision = Omit<ReactionAnswer, "seat">;
 
 /** 识破估损常数与推导(#281 bot 口径,#299 对表去写死):只影响 bot 出牌倾向,不影响引擎语义。
@@ -158,39 +152,41 @@ const EST_SKIP_TURN_LOSS = 200;
 /** 每点非致耗竭伤害的识破估值。 */
 const EST_STAMINA_DAMAGE_PER_POINT = 5;
 
-/** 火烧连营单城火烧估损(#1389):seat 名下 tileIndex 这座城的火焰损失——等级高于 1 级时估为降一级
- *  的变卖价差;1 级非都城=整城变卖价;1 级都城=0(打空即停免疫,
- *  不可失 #226 同口径)。城不在 seat 名下=状态机 bug,响亮炸(零兜底)。 */
-function cityFireLossEstimate(engine: GameEngine, seat: number, tileIndex: number): number {
-  const propId = engine.board.at(tileIndex).propertyId;
-  if (propId == null) throw new Error(`bot 估损:格 ${tileIndex} 无城(份清单损坏,状态机 bug)`); // 零兜底
-  const me = engine.players[seat];
-  const h = me.properties.find((x) => x.propertyId === propId);
-  if (h == null) throw new Error(`bot 估损:城 ${propId} 不在座位 ${seat} 名下(状态机 bug)`); // 零兜底
-  const cd = engine.catalog.get(propId);
-  if (!cd) throw new Error(`bot 估损:城 ${propId} 不在 catalog(数据 bug)`); // 零兜底
-  if (h.level > INITIAL_CITY_LEVEL) return sellValueOf(cd, h.level) - sellValueOf(cd, h.level - 1);
-  return tileIndex === me.capitalIndex ? 0 : sellValueOf(cd, h.level);
+/** 火烧连营按公告中可受击的城估值。护己取己城总损失，救己计扣去会误伤的己城。 */
+function fireWallCounterValue(
+  engine: GameEngine,
+  tiles: readonly number[],
+  player: Player,
+  restoring: boolean,
+): number {
+  let total = 0;
+  for (const tileIndex of tiles) {
+    const propertyId = engine.board.at(tileIndex).propertyId;
+    if (propertyId === null) throw new Error(`bot 估损:格 ${tileIndex} 无城`);
+    const owner = engine.findOwner(propertyId);
+    if (owner === null) throw new Error(`bot 估损:受击城 ${propertyId} 无主`);
+    if (owner !== player && !restoring) continue;
+    const holding = owner.properties.find((holding) => holding.propertyId === propertyId);
+    if (holding === undefined) throw new Error(`bot 估损:城 ${propertyId} 不在 ${owner.id} 名下`);
+    const city = engine.catalog.get(propertyId);
+    if (city === null) throw new Error(`bot 估损:城 ${propertyId} 不在 catalog`);
+    const { level } = holding;
+    const value =
+      level > INITIAL_CITY_LEVEL
+        ? sellValueOf(city, level) - sellValueOf(city, level - 1)
+        : tileIndex === owner.capitalIndex
+          ? 0
+          : sellValueOf(city, level);
+    total += restoring && owner === player ? -value : value;
+  }
+  return total;
 }
 
-/** 被公告锦囊落在 seat 头上的估损(#281 净值贪心,确定性不掷骰):火烧连营(#1389
- *  城指向域)=被保护城份(shareTile)的单城估损,缺 shareTile=决策链 bug;
- *  横征暴敛=200(上限现金);缓兵之计=跳回合常数;连环计=被卷入拼点期望损失;
- *  窃玉=最便宜珍宝指导价;军情密探=0(bot 拿情报无用);求贤令=0(不损他人)。 */
-function counterLossEstimate(
-  engine: GameEngine,
-  seat: number,
-  cardId: string,
-  shareTile?: number,
-): number {
+/** 按各锦囊效果估算一席损失，沿用 bot 的牌值底价。 */
+function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): number {
   const def = jinnangCardOf(cardId);
   const me = engine.players[seat];
   switch (def.effect.kind) {
-    case "fireWall":
-      // #1389 溅射化:识破免单城,估损=所护城份的火烧损失(份由 counterHarmOf 择定)
-      if (shareTile == null)
-        throw new Error(`counterLossEstimate:火烧连营缺被保护城份(决策链 bug)`); // 零兜底
-      return cityFireLossEstimate(engine, seat, shareTile);
     case "levyAll":
       return Math.min(def.effect.amount, me.cash);
     case "skipTurn":
@@ -214,53 +210,37 @@ function counterLossEstimate(
     case "peek":
     case "grantHero":
       return 0;
+    case "fireWall":
     case "counter":
     case "ambush":
-      // 反应锦囊不落他人头上(counter 只在非反应锦囊的公告窗评估)
-      throw new Error(`反应锦囊【${cardId}】不应进入识破估损(counterLossEstimate 数据 bug)`);
+      throw new Error(`锦囊【${cardId}】的公告缺少可估值的座位范围`);
   }
 }
 
-/** 根计的估损视点与公告中的对象。 */
-interface CounterHarm {
-  estimateSeat: number;
-  rootCardId: string;
-  target?: ReactionTarget;
-}
+/** 按根计公告估算取消整张或恢复整张的价值。 */
+function counterValue(engine: GameEngine, view: JinnangReactionView, seat: number): number {
+  const { counter, targets } = view;
+  if (counter?.negatesRoot && counter.rootUserSeat !== seat) return 0;
+  const restoring = counter?.negatesRoot === true;
+  if (targets.kind === "city")
+    return fireWallCounterValue(engine, targets.ids, engine.players[seat], restoring);
 
-/** 只按权威公告估算根计的损益。反识破可救己计，也可护根计恢复后再次受击的己份。 */
-function counterHarmOf(
-  engine: GameEngine,
-  view: JinnangReactionView,
-  seat: number,
-): CounterHarm | null {
-  const { kind, ids } = view.targets;
-  const rootCardId = view.counter === undefined ? view.cardId : view.counter.rootCardId;
-  if (view.counter?.protects) {
-    if (view.counter.rootUserSeat !== seat) return null;
-    // 救己计的估损取争夺对象上的效果，连环计沿用全计估值。
-    if (ids.length !== 1) return { estimateSeat: seat, rootCardId };
-    const target = { kind, id: ids[0] };
-    return { estimateSeat: reactionTargetSeat(engine, target), rootCardId, target };
-  }
-  if (kind === "city") {
-    const mine = ids
-      .map((id) => ({ kind, id }))
-      .filter((target) => reactionTargetSeat(engine, target) === seat)
-      .map((target) => ({ target, loss: cityFireLossEstimate(engine, seat, target.id) }))
-      .sort((a, b) => b.loss - a.loss || a.target.id - b.target.id);
-    if (mine.length === 0) return null;
-    return { estimateSeat: seat, rootCardId, target: mine[0].target };
-  }
-  if (!ids.includes(seat)) return null;
-  return { estimateSeat: seat, rootCardId, target: { kind, id: seat } };
+  const cardId = counter === undefined ? view.cardId : counter.rootCardId;
+  if (!restoring) return targets.ids.includes(seat) ? counterLossEstimate(engine, seat, cardId) : 0;
+  if (jinnangCardOf(cardId).effect.kind === "levyAll")
+    return targets.ids.reduce(
+      (sum, target) => sum + counterLossEstimate(engine, target, cardId),
+      0,
+    );
+  const estimateSeat = targets.ids.length === 1 ? targets.ids[0] : seat;
+  return counterLossEstimate(engine, estimateSeat, cardId);
 }
 
 /** 反应窗决策(#281,#571 泛化):纯函数,不掷骰不改状态,确定性(引擎即席代答、驱动器
  *  代发与重放同一路径)。托管/接管代驾与 bot 座位同走本决策(#580 行为单源,无任何
  *  代驾特殊分支)。
  *  - 识破诡计:bot 只护己利——公告伤我利才考虑,净值贪心(估损 > 牌值底价才出):
- *    根窗拆攻我份的锦囊(#281 现状),链环救被拆的己计/护被反的己份(#571);
+ *    根窗拆对自身不利的锦囊，链环可恢复己计或再次取消会伤及自身的对手锦囊。
  *    替他人拆招是人玩家专属政局玩法,bot 不做。
  *  - 半路杀出:确定性启发——行人现金全场第一(严格大于其余存活者)才拦,否则不拦。 */
 export function botReactionDecision(engine: GameEngine, seat: number): ReactionDecision {
@@ -278,19 +258,7 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
     return richest ? play : { use: false };
   }
   // 识破诡计:只护己利(#571)
-  const harm = counterHarmOf(engine, pr.view, seat);
-  if (harm == null) return { use: false };
-  const { estimateSeat, rootCardId, target } = harm;
-  if (
-    counterLossEstimate(
-      engine,
-      estimateSeat,
-      rootCardId,
-      target?.kind === "city" ? target.id : undefined,
-    ) <= EST_COUNTER_CARD_VALUE
-  )
-    return { use: false };
-  return pr.view.targets.requiresSelection ? { ...play, target } : play;
+  return counterValue(engine, pr.view, seat) > EST_COUNTER_CARD_VALUE ? play : { use: false };
 }
 
 /** 「你可」待决决策(#1377,与 botReactionDecision 同形制:纯函数、不掷骰、确定性,

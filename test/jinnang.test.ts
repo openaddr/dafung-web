@@ -1042,7 +1042,7 @@ describe("军情密探·窥探(#575 即时一次性)", () => {
     expect(e.log.some((l) => l.brief.includes("至下回合"))).toBe(false); // 时窗口径随 #575 删除
   });
 
-  it("被识破不产出 peekApplied(识破只护份,窥探从未发生)", () => {
+  it("军情密探被识破后不产出窥探事件", () => {
     const e = makeEngine(42);
     finishSetup(e);
     e.resolveJinnang(null);

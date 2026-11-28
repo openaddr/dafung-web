@@ -1,4 +1,4 @@
-// 反应窗全回路单测(#281,ADR-0017):识破自保/AOE 按份拆/连环计缺角作废+座位序/
+// 反应窗全回路单测(#281,ADR-0017):整张识破/反识破/同窗座次/
 // 拦检平局与拦停/bot 即席代答口径/越权拒绝/快照往返/出牌指示线留痕。
 // 缝约定同 test/jinnang.test.ts:只测引擎公共面(构造/公共方法/snapshot/log/presentation)。
 import { describe, it, expect } from "bun:test";
@@ -151,7 +151,7 @@ function marchUp(opts: { ownerCards: string[]; ownerTreasure?: boolean; ownerBot
 
 describe("识破诡计(JinnangAnnounced 反应窗)", () => {
   /** 火烧连营打向 victim 都城的布场(#1389 城指向):都城 Lv3(满防 20),前方 1、2 格
-   *  清成无主(份清单=受击城=[都城格],断言面单一份不掺邻城)。 */
+   *  清成无主，实际受击范围仅都城。 */
   function burnCapitalUp(seed = 42) {
     const e = prepared(seed);
     const user = e.activePlayer;
@@ -178,7 +178,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     return { e, user, userSeat, victimSeat, victim, capTile: victim.capitalIndex };
   }
 
-  it("识破自保生效:火烧连营指定城→识破免单城→该城完全不受此次伤害(城防原样,双牌皆耗)", () => {
+  it("火烧连营被识破后城防不变，两张已打出的锦囊都扣除", () => {
     const { e, user, userSeat, victimSeat, victim, capTile } = burnCapitalUp();
     armUser(e, userSeat, ["火烧连营"]);
     setHand(e, victimSeat, ["识破诡计"]);
@@ -189,18 +189,18 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat,
-      targets: { kind: "city", ids: [capTile], requiresSelection: true },
+      targets: { kind: "city", ids: [capTile] },
       queriedBySeat: [victimSeat],
       windowMs: 30_000, // 权威开窗时长随 view 走
     });
     expect(e.pendingReaction!.seq).toBeGreaterThan(0); // #284:窗实例号单调分配
     expect(victim.properties[0].level).toBe(3); // 挂起中未结算
-    e.respondReaction(victimSeat, true, "识破诡计", { kind: "city", id: capTile }); // 免单城:被保护份=城格
-    // 结算:识破生效,这一城免烧(完全不受此次伤害,含溅射账)
+    e.respondReaction(victimSeat, true, "识破诡计");
+    // 识破生效，城池不受本次锦囊影响。
     expect(e.pendingReaction).toBeNull();
     expect(victim.properties[0].level).toBe(3); // 城防原样
     expect(victim.properties[0].defense).toBe(20);
-    expect(user.jinnangHand).toEqual([]); // 火烧连营已耗(识破只护份,不退牌)
+    expect(user.jinnangHand).toEqual([]); // 火烧连营已扣除
     expect(victim.jinnangHand).toEqual([]); // 识破诡计已耗
     expect(e.jinnangDiscard).toContain("火烧连营");
     expect(e.jinnangDiscard).toContain("识破诡计");
@@ -221,77 +221,28 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("识破拆份(#1389):免一城、余两城照烧;识破份错(非受击城)被拒", () => {
-    const e = prepared(42, SEATS3);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    const others = [0, 1, 2].filter((i) => i !== userSeat);
-    const [victimSeat, holderSeat] = others;
-    const victim = e.players[victimSeat];
-    const capId = e.board.at(victim.capitalIndex)?.propertyId;
-    victim.properties = [
-      {
-        burning: null,
-        damageRanking: [],
-        propertyId: capId!,
-        group: "a",
-        level: 3,
-        maxLevel: 4,
-        defense: 20,
-      },
-    ];
-    // 中心=受害者都城;前方 1 格=holder 的城(第二份受击城);前方 2 格清成无主
-    const at = (off: number) => e.board.at((victim.capitalIndex + off) % e.board.count);
-    const sideTile = at(1);
-    const farTile = at(2);
-    for (const p of e.players)
-      p.properties = p.properties.filter(
-        (h) => h.propertyId !== sideTile.propertyId && h.propertyId !== farTile.propertyId,
-      );
-    grantProperty(e, holderSeat, sideTile.propertyId!, 3); // 满防 20
-    setHand(e, holderSeat, ["识破诡计"]);
-    armUser(e, userSeat, ["火烧连营"]);
-    e.resolveJinnang("火烧连营");
-    e.resolveJinnang("火烧连营", [victim.capitalIndex]);
-    expect([...jinnangView(e).targets.ids].sort()).toEqual(
-      [victim.capitalIndex, sideTile.index].sort(),
-    );
-    // 份错:非受击城的 tileIndex 拒绝(不占应答名额)
-    e.respondReaction(holderSeat, true, "识破诡计", { kind: "city", id: farTile.index });
-    expect(e.pendingReaction!.answers).toEqual([]);
-    // 免一城(side 城),余一城(都城)照烧
-    e.respondReaction(holderSeat, true, "识破诡计", { kind: "city", id: sideTile.index });
-    expect(e.pendingReaction).toBeNull();
-    expect(
-      e.players[holderSeat].properties.find((h) => h.propertyId === sideTile.propertyId)!.defense,
-    ).toBe(20); // 免烧
-    expect(victim.properties[0].defense).toBe(12); // 照烧:扣防
-    expect(e.log.some((l) => l.detail.includes(`share=tile#${sideTile.index}`))).toBe(true);
-  });
-
-  it("AOE 按份拆(多持牌者各拆各份):横征暴敛各持牌者各保一份,征不到银", () => {
+  it("一张识破取消横征暴敛所有收支，未被询问的座位也免征", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
     armUser(e, userSeat, ["横征暴敛"]);
-    for (const seat of others) {
-      setHand(e, seat, ["识破诡计"]);
-      e.players[seat].cash = 500;
-    }
+    const [responder, observer] = others;
+    setHand(e, responder, ["识破诡计"]);
+    setHand(e, observer, []);
+    for (const seat of others) e.players[seat].cash = 500;
     e.resolveJinnang("横征暴敛"); // 全体域:宣布即入窗
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect([...jinnangView(e).targets.ids].sort()).toEqual([...others].sort());
     const userCashBefore = user.cash;
-    for (const seat of others)
-      e.respondReaction(seat, true, "识破诡计", { kind: "seat", id: seat }); // 各保各份
+    e.respondReaction(responder, true, "识破诡计");
     expect(e.pendingReaction).toBeNull();
-    for (const seat of others) expect(e.players[seat].cash).toBe(500); // 各份失效
+    for (const seat of others) expect(e.players[seat].cash).toBe(500);
     expect(user.cash).toBe(userCashBefore); // 征不到银(无进账)
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("AOE 同份多张识破:座位序第一张进链,其余原样退回不消耗(替他人拆招同份);链环被不用则站住(#571)", () => {
+  it("横征暴敛同窗两席用牌时按座次扣牌，链环无人反识破后整张失效", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
@@ -303,17 +254,17 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e.players[low].cash = 500;
     e.players[high].cash = 500;
     e.resolveJinnang("横征暴敛");
-    // 两张都拆 low 那份:座位序 low 进反识破链,high 原样收回
-    e.respondReaction(high, true, "识破诡计", { kind: "seat", id: low });
-    e.respondReaction(low, true, "识破诡计", { kind: "seat", id: low });
+    // 高席先提交，座次在前的低席实际出牌。
+    e.respondReaction(high, true, "识破诡计");
+    e.respondReaction(low, true, "识破诡计");
     // #571:low 的识破进链环窗,high(持收回的第二张)被询问反识破,不用 → low 站住
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect(jinnangView(e).cardId).toBe("识破诡计");
     expect(jinnangView(e).userSeat).toBe(low);
     e.respondReaction(high, false);
     expect(e.pendingReaction).toBeNull();
-    expect(e.players[low].cash).toBe(500); // low 的份被保下
-    expect(e.players[high].cash).toBe(300); // high 照缴 200(他的识破去保 low 了)
+    expect(e.players[low].cash).toBe(500);
+    expect(e.players[high].cash).toBe(500);
     expect(e.players[low].jinnangHand).toEqual([]); // 生效者耗牌
     expect(e.players[high].jinnangHand).toEqual(["识破诡计"]); // 被顶替者原样退回,链窗不用仍留手
     expect(e.log.some((l) => l.detail.includes("reactionCounterReturn"))).toBe(true);
@@ -335,7 +286,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e.resolveJinnang("连环计", [b]); // two-b → 宣布 → 窗
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect([...jinnangView(e).targets.ids].sort()).toEqual([a, b].sort());
-    e.respondReaction(b, true, "识破诡计"); // 连环计整计作废，无需选份
+    e.respondReaction(b, true, "识破诡计");
     e.respondReaction(a, true, "识破诡计");
     // #571:座位序 a 的识破进链环窗,b(被顶替收回的第二张)被询问反识破,不用 → a 站住
     expect(e.turnPhase).toBe("AwaitingReaction");
@@ -349,14 +300,14 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("respondReaction 越权/重复/错牌/份错拒绝,不占应答名额;挂起态随快照往返并续答收窗", () => {
+  it("respondReaction 越权/重复/错牌/错牌位拒绝,不占应答名额;挂起态随快照往返并续答收窗", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
     const [x, y] = others;
     armUser(e, userSeat, ["火烧连营"]);
-    setHand(e, x, ["识破诡计"]);
+    setHand(e, x, ["识破诡计", "火烧连营"]);
     setHand(e, y, ["识破诡计"]);
     const capId = e.board.at(e.players[x].capitalIndex)?.propertyId;
     e.players[x].properties = [
@@ -375,13 +326,13 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e.resolveJinnang("火烧连营", [capTile]); // 城指向:中心=x 都城(#1389);双持牌者同窗:queried=[x,y]
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect(e.pendingReaction!.answers).toEqual([]);
-    e.respondReaction(userSeat, true, "识破诡计", { kind: "city", id: capTile }); // 越权:使用者非被询问者
+    e.respondReaction(userSeat, true, "识破诡计"); // 越权:使用者非被询问者
     expect(e.pendingReaction!.answers).toEqual([]);
-    e.respondReaction(x, true, "火烧连营"); // 错牌:非反应牌
+    e.respondReaction(x, true, "火烧连营", 1); // 持有的牌不适用本窗
     expect(e.pendingReaction!.answers).toEqual([]);
-    e.respondReaction(x, true, "识破诡计", { kind: "seat", id: userSeat }); // 窗只接受城格
+    e.respondReaction(x, true, "识破诡计", 1); // 持牌位置不符
     expect(e.pendingReaction!.answers).toEqual([]);
-    e.respondReaction(x, true, "识破诡计", { kind: "city", id: capTile }); // x 生效应答(免 x 都城这一城)
+    e.respondReaction(x, true, "识破诡计");
     expect(e.pendingReaction!.answers.length).toBe(1);
     e.respondReaction(x, false); // 重复应答:拒绝
     expect(e.pendingReaction!.answers.length).toBe(1);
@@ -393,10 +344,8 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     expect(e2.turnPhase).toBe("AwaitingReaction");
     expect(e2.pendingReaction).toEqual(e.pendingReaction);
     expect(e2.snapshot().reaction).toEqual(snap.reaction);
-    // 恢复端续答收窗:y 也拆同一城份(被 x 座位序占住→原样退回),x 的识破进反识破链环
-    // (#571),y 持收回的第二张被询问;y 先用(W2 生效=救计,x 的识破作废)再反悔路径
-    // 不测——此处走不用:x 站住,城防原样
-    e2.respondReaction(y, true, "识破诡计", { kind: "city", id: capTile });
+    // 恢复后按座次扣 x 的牌，y 用原牌进入反识破窗并选择不出。
+    e2.respondReaction(y, true, "识破诡计");
     expect(e2.turnPhase).toBe("AwaitingReaction"); // #571:链环窗挂起(询问 y)
     expect(e2.pendingReaction?.view.kind === "jinnang" && e2.pendingReaction.view.cardId).toBe(
       "识破诡计",
@@ -404,7 +353,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e2.respondReaction(y, false);
     expect(e2.pendingReaction).toBeNull();
     expect(e2.players[x].properties[0].level).toBe(3);
-    expect(e2.players[x].properties[0].defense).toBe(20); // 识破站住:这一城免烧
+    expect(e2.players[x].properties[0].defense).toBe(20);
   });
 });
 
@@ -759,7 +708,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
     const e = armCounterWindow(SEATS3, {
       cardId: "横征暴敛",
       userSeat: 0,
-      targets: { kind: "seat", ids: [1, 2], requiresSelection: true },
+      targets: { kind: "seat", ids: [1, 2] },
     });
     setHand(e, 1, ["识破诡计"]);
     e.players[1].cash = 500;
@@ -767,17 +716,16 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
       use: true,
       cardId: "识破诡计",
       handIndex: 0,
-      target: { kind: "seat", id: 1 },
     });
-    // 城指向域(#1389):份=受击城——份城不在我名下不拆;我名下受击城择估损最高一城护
+    // 只有己城受击才值得出牌。
     const e2 = armCounterWindow(SEATS3, {
       cardId: "火烧连营",
       userSeat: 0,
-      targets: { kind: "city", ids: [2], requiresSelection: true },
+      targets: { kind: "city", ids: [2] },
     });
     const tile2 = e2.board.at(2).propertyId!;
     for (const p of e2.players) p.properties = p.properties.filter((h) => h.propertyId !== tile2);
-    grantProperty(e2, 2, tile2, 2); // 份城归 seat2:seat1 无涉 → 不拆
+    grantProperty(e2, 2, tile2, 2); // 受击城归 seat2
     setHand(e2, 1, ["识破诡计"]);
     expect(botReactionDecision(e2, 1)).toEqual({ use: false });
     const freeTile = e2.board.tiles.find(
@@ -789,7 +737,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
     const e3 = armCounterWindow(SEATS3, {
       cardId: "火烧连营",
       userSeat: 0,
-      targets: { kind: "city", ids: [freeTile.index], requiresSelection: true },
+      targets: { kind: "city", ids: [freeTile.index] },
     });
     grantProperty(e3, 1, freeTile.propertyId!, 3);
     setHand(e3, 1, ["识破诡计"]);
@@ -797,7 +745,6 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
       use: true,
       cardId: "识破诡计",
       handIndex: 0,
-      target: { kind: "city", id: freeTile.index },
     });
   });
 
@@ -805,7 +752,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
     const e = armCounterWindow(SEATS3, {
       cardId: "军情密探",
       userSeat: 0,
-      targets: { kind: "seat", ids: [1], requiresSelection: false },
+      targets: { kind: "seat", ids: [1] },
     });
     setHand(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
@@ -849,7 +796,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
 
 // ── 反识破链(识破可被识破,#571/ADR-0060)───────────────────────────────────
 describe("反识破链(#571/ADR-0060)", () => {
-  /** 火烧连营打向 victim 都城、victim 识破免此城进链环的双窗布场,返回引擎与座位。 */
+  /** 火烧连营被城主识破后进入反识破窗,返回引擎与座位。 */
   function burnWithCounter(seed = 42) {
     const e = prepared(seed);
     const user = e.activePlayer;
@@ -877,7 +824,7 @@ describe("反识破链(#571/ADR-0060)", () => {
     }
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [victim.capitalIndex]); // 城指向:中心=都城(#1389),根窗挂起
-    e.respondReaction(victimSeat, true, "识破诡计", { kind: "city", id: victim.capitalIndex }); // victim 拆 → 链环窗挂起
+    e.respondReaction(victimSeat, true, "识破诡计"); // victim 拆 → 链环窗挂起
     return { e, userSeat, victimSeat, victim, capTile: victim.capitalIndex };
   }
 
@@ -888,8 +835,8 @@ describe("反识破链(#571/ADR-0060)", () => {
     expect(jinnangView(e).windowMs).toBe(30_000);
     expect(jinnangView(e).userSeat).toBe(victimSeat);
     expect(e.players[victimSeat].jinnangHand).toEqual([]); // 宣布环已扣账
-    e.respondReaction(userSeat, true, "识破诡计"); // 救计(链环应答不带份)
-    expect(e.pendingReaction).toBeNull(); // victim 空手无人可反:站住(protects=false)→ 计恢复
+    e.respondReaction(userSeat, true, "识破诡计"); // 救计
+    expect(e.pendingReaction).toBeNull(); // victim 空手无人可反:站住(negatesRoot=false)→ 计恢复
     expect(victim.properties[0].defense).toBe(12); // 火烧照常结算:8 点火焰伤害扣防
     expect(e.players[userSeat].jinnangHand).toEqual([]); // 火烧+救计识破皆耗
     expect(e.players[victimSeat].jinnangHand).toEqual([]); // 被反识破也不回手
@@ -897,7 +844,7 @@ describe("反识破链(#571/ADR-0060)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("链中快照往返:counter 载荷(根上下文/protects)保真,恢复端续答收链", () => {
+  it("链中快照往返:counter 载荷(根上下文/negatesRoot)保真,恢复端续答收链", () => {
     const { e, userSeat, victimSeat } = burnWithCounter();
     const snap = e.snapshot();
     const e2 = makeEngine(1);
@@ -908,7 +855,7 @@ describe("反识破链(#571/ADR-0060)", () => {
     expect(e2.players[victimSeat].properties[0].defense).toBe(12); // 恢复端结算落到恢复引擎的对象上
   });
 
-  it("AOE 护招被拆:第三者反识破拆掉保护→该份恢复受击,两牌皆耗", () => {
+  it("第三席反识破后横征暴敛恢复全部收支，两张识破都扣除", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
@@ -921,24 +868,24 @@ describe("反识破链(#571/ADR-0060)", () => {
     e.players[y].cash = 500;
     const userCashBefore = user.cash;
     e.resolveJinnang("横征暴敛");
-    e.respondReaction(x, true, "识破诡计", { kind: "seat", id: x }); // x 自保
+    e.respondReaction(x, true, "识破诡计"); // x 自保
     e.respondReaction(y, false); // y 根窗不用
     expect(e.turnPhase).toBe("AwaitingReaction"); // x 的保护进链环窗,y 被询问
     e.respondReaction(y, true, "识破诡计"); // y 反识破:拆 x 的保护(拉偏架)
-    expect(e.pendingReaction).toBeNull(); // 双方空手:站住(protects=false)→ x 份恢复受击
+    expect(e.pendingReaction).toBeNull(); // 双方空手:站住(negatesRoot=false)→ 横征暴敛恢复
     expect(e.players[x].cash).toBe(300); // x 照缴 200
-    expect(e.players[y].cash).toBe(300); // y 本就未保护,照缴
+    expect(e.players[y].cash).toBe(300);
     expect(user.cash).toBe(userCashBefore + 400);
     expect(e.players[x].jinnangHand).toEqual([]);
     expect(e.players[y].jinnangHand).toEqual([]);
   });
 });
-// ── 反识破链环 bot 决策(#571/ADR-0060:只护己利——救被拆的己计/护被反的己份)──
+// ── 反识破链环 bot 决策 ──
 describe("botReactionDecision 链环口径(#571)", () => {
   /** 构造 bot 反识破决策所读的链环窗态。 */
   function armChainWindow(
     seats: SeatConfig[],
-    opts: { rootUserSeat: number; rootCardId: string; targetSeat: number; protects: boolean },
+    opts: { rootUserSeat: number; rootCardId: string; targetSeats: number[]; negatesRoot: boolean },
   ) {
     const e = makeEngine(42, seats);
     finishSetup(e);
@@ -948,11 +895,11 @@ describe("botReactionDecision 链环口径(#571)", () => {
         kind: "jinnang",
         cardId: "识破诡计",
         userSeat: 2,
-        targets: { kind: "seat", ids: [opts.targetSeat], requiresSelection: false },
+        targets: { kind: "seat", ids: opts.targetSeats },
         counter: {
           rootCardId: opts.rootCardId,
           rootUserSeat: opts.rootUserSeat,
-          protects: opts.protects,
+          negatesRoot: opts.negatesRoot,
         },
         queriedBySeat: [],
         windowMs: REACTION_WINDOW_MS.jinnang,
@@ -962,70 +909,69 @@ describe("botReactionDecision 链环口径(#571)", () => {
         userSeat: 2,
         cardId: "识破诡计",
         root: { userSeat: opts.rootUserSeat, cardId: opts.rootCardId, targets: [] },
-        negated: [],
-        protects: opts.protects,
-        upcoming: [],
-        target: { kind: "seat", id: opts.targetSeat },
+        negatesRoot: opts.negatesRoot,
       },
     );
     return e;
   }
 
-  it("救计:protects=true 且我是链根使用者→净值划算就反(链环应答不带份)", () => {
+  it("原出牌 bot 按全部贡赋估算恢复横征暴敛", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 1,
       rootCardId: "横征暴敛",
-      targetSeat: 2,
-      protects: true,
+      targetSeats: [0, 2],
+      negatesRoot: true,
     });
     setHand(e, 1, ["识破诡计"]);
-    e.players[2].cash = 500; // 争夺份现金充足:效果幅度 200 > 底价
+    e.players[0].cash = 60;
+    e.players[2].cash = 60;
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
   });
 
-  it("别人的计被拆不救:protects=true 且链根非我 → 不用", () => {
+  it("别人的计被拆不救:negatesRoot=true 且链根非我 → 不用", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
       rootCardId: "横征暴敛",
-      targetSeat: 2,
-      protects: true,
+      targetSeats: [1, 2],
+      negatesRoot: true,
     });
     setHand(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
-  it("护份:protects=false 且争夺份是我(保护将被拆)→ 净值划算就反", () => {
+  it("有实际损失的 bot 可以再次取消已经恢复的横征暴敛", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
       rootCardId: "横征暴敛",
-      targetSeat: 1,
-      protects: false,
+      targetSeats: [1, 2],
+      negatesRoot: false,
     });
     setHand(e, 1, ["识破诡计"]);
     e.players[1].cash = 500;
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
   });
 
-  it("拆的是别人的保护:protects=false 且争夺份非我 → 不用", () => {
+  it("根计恢复后没有受到影响的 bot 放弃应答", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
-      rootCardId: "横征暴敛",
-      targetSeat: 2,
-      protects: false,
+      rootCardId: "缓兵之计",
+      targetSeats: [2],
+      negatesRoot: false,
     });
     setHand(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
-  it("净值贪心照旧:救计效果幅度不抵底价不反(争夺份穷到征不到银)", () => {
+  it("恢复横征暴敛所得不足牌值时放弃", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 1,
       rootCardId: "横征暴敛",
-      targetSeat: 2,
-      protects: true,
+      targetSeats: [0, 2],
+      negatesRoot: true,
     });
     setHand(e, 1, ["识破诡计"]);
-    e.players[2].cash = 50; // 效果幅度 min(200,50)=50 < 底价 100
+    e.players[0].cash = 20;
+    e.players[2].cash = 50;
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 });

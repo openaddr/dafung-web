@@ -1,4 +1,5 @@
 import type { Board } from "@dafung/core/engine/board";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type {
@@ -22,19 +23,20 @@ function reactionAnnouncement(
     };
   }
   const text = `${user} 用「${view.cardId}」`;
-  const { kind, ids, requiresSelection } = view.targets;
+  const { kind, ids } = view.targets;
   const label = kind === "city" ? cityName : seatLabel;
   if (view.counter != null) {
-    const { rootCardId, rootUserSeat, protects } = view.counter;
+    const { rootCardId, rootUserSeat, negatesRoot } = view.counter;
     const objects = ids.map(label).join("、");
     const root = `${seatLabel(rootUserSeat)} 的「${rootCardId}」`;
     return {
       text,
-      range: `${protects ? "拆解" : "恢复"} ${root}${objects ? ` · ${objects}` : ""}`,
+      range: `${negatesRoot ? "识破" : "恢复"} ${root}${objects ? ` · ${objects}` : ""}`,
     };
   }
   if (kind === "city") return { text, range: `受击城 ${ids.map(label).join("、")}` };
-  if (requiresSelection) return { text, range: `影响 ${ids.length} 位诸侯` };
+  if (jinnangCardOf(view.cardId).targetDomain === "all-others")
+    return { text, range: `影响 ${ids.length} 位诸侯` };
   return {
     text,
     range:
@@ -78,7 +80,7 @@ export function reactionPlay(
     return { identity, scope, window: null };
   const reaction = snapshot.reaction;
   if (reaction === null) throw new Error(`反应窗 ${seq} 缺少公告`);
-  const { deadlineAt, selectedCard, targets, canRespond, canConfirm } = choices;
+  const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (deadlineAt === null) throw new Error(`反应窗 ${seq} 缺少截止时刻`);
 
   const seatLabel = (seat: number) => snapshot.players[seat].guohao;
@@ -106,23 +108,10 @@ export function reactionPlay(
             getAudio().play("jinnangSelect");
         },
       },
-      targetStep: targets,
+      targetStep: null,
       action: {
         ...notice,
-        selection:
-          selectedCard === null
-            ? null
-            : {
-                cardId: selectedCard.cardId,
-                target:
-                  targets === null
-                    ? null
-                    : {
-                        domain: targets.domain,
-                        selectedLabel: targets.selectedLabels[0] ?? null,
-                      },
-              },
-        unavailableReason: targets?.unavailableReason,
+        selection: selectedCard,
         durationMs: reaction.windowMs,
         deadlineAt,
         confirmEnabled: canConfirm,

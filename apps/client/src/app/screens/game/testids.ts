@@ -188,7 +188,7 @@ export const TESTIDS = {
   reactionStep: "reaction-step",
   /** 反应窗倒计时。 */
   reactionTimer: "reaction-timer",
-  /** 「出牌」确认钮，按份牌须先确定保护对象。 */
+  /** 「出牌」确认钮，选中可用反应锦囊即可提交。 */
   reactionConfirm: "reaction-confirm",
   /** 「不出」立即应答钮。 */
   reactionDecline: "reaction-decline",

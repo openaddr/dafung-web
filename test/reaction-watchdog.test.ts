@@ -3,7 +3,7 @@
 // e2e 迁入无头层(原承载:e2e/react-reaction.spec.ts「超时兜底」+ e2e/react-reaction-online
 // .spec.ts「超时代发」「断线座位」)。落点=registry 直驱(先例 test/online/room.test.ts 停摆
 // 看门狗例):ManualClock 手泵零墙钟,断言语义等价——reaction-decline 观测行、
-// reactionRespond use=0 对局日志行、结算(份额失效/城防降级)、窗收续推。
+// reactionRespond use=0 对局日志行、锦囊效果及收窗后的推进。
 // 断线座位同文件(同族):markSeatOffline 是 WS close 的房间编排入口,看门狗武装
 // 判定不区分在线/离线(离线冻结座位同样武装,断线者超时即「不用」,ADR-0017 后果节)
 // ——真 WS 关闭的传输面接线归 protocol-online(ADR-0055 场景),不在本文件重复。
@@ -113,7 +113,7 @@ async function playingRoom(clock: ManualClock, seed = 42) {
 }
 
 describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)", () => {
-  it("窗内不应答:超时到点代发「不用」——份额失效结算照走、窗收、链续推", async () => {
+  it("反应窗超时代答不出，横征暴敛全额结算并收窗", async () => {
     const clock = new ManualClock();
     const { reg, roomId, events, e, guestToken } = await playingRoom(clock);
     // 布场:seat0(真人)出横征暴敛(全体域,宣布即入窗,无目标段);seat1 持识破诡计
@@ -171,8 +171,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     expect(
       e.log.some((l) => l.detail.includes("reactionRespond") && l.detail.includes("use=0")),
     ).toBe(true);
-    // 结算照走:代发「不用」= 不打识破(被询问份照缴,与 e2e 超时代发 paid 全缴同语义),
-    // 未被询问的份额也照常执行——两份各缴 200 归出牌者
+    // 无人打出识破，两个座位各缴 200 两。
     expect(e.players[1].cash).toBe(guestCashBefore - 200); // 被询问但不用 → 照缴
     expect(e.players[2].cash).toBe(botCashBefore - 200);
     expect(e.players[0].cash).toBe(userCashBefore + 400);

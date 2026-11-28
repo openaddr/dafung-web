@@ -265,7 +265,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       );
       expect(responseAudit.map((line) => line.detail)).toEqual([
         `reactionRespond seat=${next.snapshot.players[1].id} use=1 card=识破诡计`,
-        `reactionRespond seat=${next.snapshot.players[2].id} use=0 card=- share=-`,
+        `reactionRespond seat=${next.snapshot.players[2].id} use=0 card=-`,
       ]);
       expect(await submit(afterCounter.peer, counter)).toEqual(receipt);
       expect(await submit(next.peer, late)).toEqual(rejected);

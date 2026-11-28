@@ -288,7 +288,7 @@ export const EVENT_TIERS = {
   jinnangVoided: {
     fold: "declarative",
     fx: "presented",
-    why: "份、整计或链环作废宣告，反应锦囊已随最终应答扣账；识破线和浮字直读结算对象，份或整计作废随判词发声",
+    why: "整张锦囊或链环作废宣告，反应锦囊已随最终应答扣账；识破线和浮字直读结算对象",
   },
   jinnangRestored: {
     fold: "declarative",

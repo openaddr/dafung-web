@@ -90,7 +90,7 @@ it("无界面座位的草选只在发起的决策点有效，重连恢复已提�
   expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
 });
 
-it("无界面被询问座位只能用公告份额识破，其他座位不能代答", () => {
+it("受询席选中反应牌位即可识破，其他座位不能代答", () => {
   const engine = playingEngine();
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
@@ -123,12 +123,10 @@ it("无界面被询问座位只能用公告份额识破，其他座位不能代�
     canRespond: true,
     deadlineAt: 4150,
     playable: [{ cardId: "识破诡计", handIndex: 0 }],
-    shares: { domain: "seat", candidates: [{ id: 1 }, { id: 2 }] },
   });
-  expect(seat.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
   expect(seat.act({ type: "confirm" }).status).toBe("unavailable");
   expect(submitted).toHaveLength(0);
-  expect(seat.act({ type: "toggleTarget", id: 2 }).status).toBe("draft");
+  expect(seat.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
   expect(seat.act({ type: "confirm" }).status).toBe("submitted");
   expect(submitted).toEqual([
     {
@@ -137,7 +135,6 @@ it("无界面被询问座位只能用公告份额识破，其他座位不能代�
       use: true,
       cardId: "识破诡计",
       handIndex: 0,
-      target: { kind: "seat", id: 2 },
     },
   ]);
 });

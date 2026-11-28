@@ -40,9 +40,9 @@ import { grantHeroOrBooks } from "./recruitment";
 import { isSkillBook } from "./treasures";
 import { skillById, type ActiveSkillDef } from "./skills";
 import {
+  counterResponders,
   openReactionWindow,
   resolveDuel,
-  REACTION_EXPECT,
   type JinnangReactionView,
   type ReactionPayload,
   type ReactionViewSeed,
@@ -380,7 +380,7 @@ function settleJinnangPlay(
   handIndex: number,
   targets: number[],
 ): void {
-  consumeJinnangCard(g, user, def.id, handIndex); // 出牌即扣账:被识破也不回手(识破只护份)
+  consumeJinnangCard(g, user, def.id, handIndex); // 出牌即扣账，被识破也不回手。
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
   if (def.targetDomain === "one-city") {
@@ -393,7 +393,7 @@ function settleJinnangPlay(
       if (!immune) cityIds.push(tileIndex);
     }
     announcedSeats = [...owners].sort((a, b) => a - b);
-    reactionTargets = { kind: "city", ids: cityIds, requiresSelection: true };
+    reactionTargets = { kind: "city", ids: cityIds };
   } else {
     const levyAll = def.targetDomain === "all-others";
     announcedSeats = levyAll
@@ -401,7 +401,7 @@ function settleJinnangPlay(
       : def.targetDomain === "self"
         ? [userSeat]
         : [...targets];
-    reactionTargets = { kind: "seat", ids: announcedSeats, requiresSelection: levyAll };
+    reactionTargets = { kind: "seat", ids: announcedSeats };
   }
   // 出牌宣告走 JinnangAnnounced 时机产事件:fx 面=出牌指示线+文案浮字(#719 死写删除)
   g.dispatchMoment("JinnangAnnounced", {
@@ -410,20 +410,8 @@ function settleJinnangPlay(
     handIndex,
     targetSeats: announcedSeats,
   }); // 时机·JinnangAnnounced:锦囊宣布、结算前(识破诡计反应窗挂点)
-  const queried = g
-    .alivePlayers()
-    .map((p) => g.players.indexOf(p))
-    .filter(
-      (seat) =>
-        seat !== userSeat &&
-        g.players[seat].jinnangHand.some(
-          (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT.jinnang,
-        ),
-    );
-  if (
-    queried.length === 0 ||
-    (reactionTargets.requiresSelection && reactionTargets.ids.length === 0)
-  ) {
+  const queried = counterResponders(g, userSeat);
+  if (queried.length === 0 || reactionTargets.ids.length === 0) {
     executeJinnang(g, user, userSeat, def, targets);
     settleJinnangExit(g);
     return;
@@ -785,8 +773,6 @@ export function resolveBookSkill(g: GameEngine, treasureId: string, heroId: stri
 
 /** 锦囊效果执行(#122):牌已在手牌段扣账(消耗/弃堆/名额);此处只做结算。
  *  targets:one/two-others=被指定座位;one-city(#1389)=[中心城 tileIndex];all-others=空(自行遍历)。
- *  exempt(#281):识破按份豁免集——横征暴敛 AOE 用=座位集、火烧连营城指向域用=受击城
- *  tileIndex 集(一份=一座城);其余计忽略。
  *  出牌公开事件(浮字/指示线,fx 面按 jinnangAnnounced 事件派生)已在宣布点(settleJinnangPlay)落账。 */
 export function executeJinnang(
   g: GameEngine,
@@ -794,7 +780,6 @@ export function executeJinnang(
   userSeat: number,
   def: ReturnType<typeof jinnangCardOf>,
   targets: number[],
-  exempt?: ReadonlySet<number>,
 ): void {
   switch (def.effect.kind) {
     case "extraTurn":
@@ -822,17 +807,12 @@ export function executeJinnang(
       );
       break;
     case "levyAll": {
-      // 横征暴敛:全体其他玩家各付 amount(上限=现金,不清算);被识破豁免的份跳过(#281)
+      // 横征暴敛：其余存活诸侯各付 amount，上限为各自现金。
       const amount = def.effect.amount;
       let gained = 0;
       let payers = 0;
-      let spared = 0;
       for (const seat of otherLivingSeats(g, userSeat)) {
         const t = g.players[seat];
-        if (exempt?.has(seat)) {
-          spared++;
-          continue;
-        }
         const pay = Math.min(amount, t.cash);
         t.cash -= pay;
         gained += pay;
@@ -860,8 +840,8 @@ export function executeJinnang(
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【横征暴敛】:${payers} 家缴纳 ${formatMoney(gained)}${spared ? `,${spared} 份被识破免征` : ""}`,
-        `jinnangUse player=${user.id} card=${def.id} gained=${gained} payers=${payers} spared=${spared}`,
+        `${user.guohao} 使用锦囊【横征暴敛】:${payers} 家缴纳 ${formatMoney(gained)}`,
+        `jinnangUse player=${user.id} card=${def.id} gained=${gained} payers=${payers}`,
         gained,
       );
       break;
@@ -891,7 +871,7 @@ export function executeJinnang(
       break;
     }
     case "fireWall":
-      fireWallStrike(g, userSeat, def, targets, exempt);
+      fireWallStrike(g, userSeat, def, targets);
       break;
     case "staminaDamage": {
       const [target] = targets;
@@ -1042,13 +1022,12 @@ export function executeJinnang(
   }
 }
 
-/** 固定火源、格序和识破豁免，逐城结清后按下一城届时的归属处理。 */
+/** 固定火源与格序，逐城结清后按下一城届时的归属处理。 */
 function fireWallStrike(
   g: GameEngine,
   userSeat: number,
   def: ReturnType<typeof jinnangCardOf>,
   targets: number[],
-  exempt?: ReadonlySet<number>,
 ): void {
   if (def.effect.kind !== "fireWall")
     throw new Error(`fireWallStrike:锦囊【${def.id}】非 fireWall 效果(分派 bug)`); // 零兜底
@@ -1056,9 +1035,10 @@ function fireWallStrike(
   const centerTile = g.board.at(center);
   if (centerTile.propertyId == null)
     throw new Error(`火烧连营火源格 ${center} 无城(候选清单只出城格,状态机 bug)`); // 零兜底
-  const remainingCities = fireWallSplashCities(g, center)
-    .filter(({ tileIndex }) => !exempt?.has(tileIndex))
-    .map(({ propertyId, tileIndex }) => ({ propertyId, tileIndex }));
+  const remainingCities = fireWallSplashCities(g, center).map(({ propertyId, tileIndex }) => ({
+    propertyId,
+    tileIndex,
+  }));
   const castSeq = g.fireWallSeq === undefined ? 1 : g.fireWallSeq + 1;
   g.fireWallSeq = castSeq;
   settleFireWallCities(g, {

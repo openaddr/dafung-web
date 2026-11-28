@@ -349,13 +349,10 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     Number.isSafeInteger(cmd.seat) &&
     typeof cmd.use === "boolean" &&
     (cmd.use
-      ? typeof cmd.cardId === "string" && Number.isSafeInteger(cmd.handIndex)
-      : (cmd.cardId === undefined || typeof cmd.cardId === "string") &&
-        (cmd.handIndex === undefined || Number.isSafeInteger(cmd.handIndex))) &&
-    (cmd.target === undefined ||
-      (isRecord(cmd.target) &&
-        (cmd.target.kind === "city" || cmd.target.kind === "seat") &&
-        Number.isSafeInteger(cmd.target.id)))
+      ? typeof cmd.cardId === "string" &&
+        Number.isSafeInteger(cmd.handIndex) &&
+        Object.keys(cmd).length === 5
+      : Object.keys(cmd).length === 3)
   );
 }
 

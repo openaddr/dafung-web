@@ -13,7 +13,7 @@
 // 截短——与单机 remainingMarchPath 同一公式;对不上的路径不播动画、不做 diff 重建。
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
-import { tileAtIndex, tileIndexOfProperty } from "@dafung/core/engine/board";
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import type { CityDamageImpact, CityRewardReceipt } from "@dafung/core/engine/city-damage";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
@@ -729,7 +729,8 @@ export function extractBatchEvents(
           followsCounterResult || hasImmediateResolution(events, i, selfSeat)
             ? undefined
             : "jinnangAnnounce";
-        const targets = ev.targetSeats
+        // 识破的指示线由实际结算事件发出。
+        const targets = (ev.reaction === true ? [] : ev.targetSeats)
           .filter((s) => s !== seat)
           .map((s) => {
             eventSeatPlayer(state.players, s, "jinnangAnnounced.targetSeats");
@@ -823,30 +824,16 @@ export function extractBatchEvents(
         const seat = eventSeat(state.players, ev);
         const { cardId, result } = ev;
         if (result.kind !== "counter") events_.push({ kind: "sound", event: "jinnangCountered" });
-        const target =
-          result.kind === "share" ? result.target : { kind: "seat" as const, id: result.userSeat };
-        let targetName: string;
-        let to: BoardPos;
-        if (target.kind === "city") {
-          const city = tileAtIndex(state.board, target.id);
-          targetName = `「${city.name}」`;
-          to = city.position;
-        } else {
-          targetName = eventSeatPlayer(state.players, target.id, "jinnangVoided").guohao;
-          to = tokenAnchor(target.id);
-        }
-        if (target.kind === "city" || target.id !== seat) {
-          events_.push(jinnangLines(tokens[seat].id, cardId, tokenAnchor(seat), [to]));
-        }
+        const { userSeat } = result;
+        const targetName = eventSeatPlayer(state.players, userSeat, "jinnangVoided").guohao;
+        events_.push(
+          jinnangLines(tokens[seat].id, cardId, tokenAnchor(seat), [tokenAnchor(userSeat)]),
+        );
         const responder = guohaoOf(state, seat);
-        let text: string;
-        if (result.kind === "share") {
-          text = `${responder} 识破,${targetName} 免于【${cardId}】`;
-        } else if (result.kind === "counter") {
-          text = `${responder} 反识破,${targetName} 的【${cardId}】作废`;
-        } else {
-          text = `${responder} 识破!【${cardId}】${result.verdict === "voided" ? "作废" : "落空"}`;
-        }
+        const text =
+          result.kind === "counter"
+            ? `${responder} 反识破,${targetName} 的【${cardId}】作废`
+            : `${responder} 识破!${targetName} 的【${cardId}】${result.verdict === "voided" ? "作废" : "落空"}`;
         events_.push(textFloaterAtTile(state, seat, text, tokens[seat].position));
         break;
       }
