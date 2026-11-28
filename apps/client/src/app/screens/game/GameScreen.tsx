@@ -198,6 +198,11 @@ function GameScreenLive({
     seatView.capital === null ? decisionScrollIdentity(snapshot, viewSeat) : seatView.decisionPoint;
   const [warlordsOpen, setWarlordsOpen] = useState(false);
   const [warlordsInspection, setWarlordsInspection] = useState(false);
+  const [locatedSeat, setLocatedSeat] = useState<number>();
+  const locateSeat = useCallback(
+    (seat: number) => setLocatedSeat((current) => (current === seat ? undefined : seat)),
+    [],
+  );
   const openWarlords = useCallback(() => {
     if (peeking) setWarlordsInspection(true);
     else setWarlordsOpen(true);
@@ -251,9 +256,10 @@ function GameScreenLive({
     window: reaction,
   } = reactionPlay(seatView, board, act);
   const targets = jinnang?.targetStep ?? reaction?.targetStep ?? null;
-  const pickTarget = (id: number) => act({ type: "toggleTarget", id });
+  const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
   const seatTargeting = targets?.domain === "seat";
+  const visibleLocatedSeat = !seatTargeting || peeking ? locatedSeat : undefined;
   const handleTileClick = (tileIndex: number) => {
     if (cityTargeting && !peeking) {
       pickTarget(tileIndex);
@@ -515,7 +521,8 @@ function GameScreenLive({
             selfSeat={selfSeat}
             activeSeat={opening?.drawing === false ? opening.activeSeat : activeSeat}
             winner={snapshot.isOver ? snapshot.winner : null}
-            onInspectSeat={openWarlords}
+            locatedSeat={visibleLocatedSeat}
+            onLocateSeat={locateSeat}
             targets={seatTargets}
           />
         </GameTopBar>
@@ -534,17 +541,28 @@ function GameScreenLive({
             cityPickedTileIndex={
               cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
             }
+            fireWallPreview={peeking ? undefined : jinnang?.fireWallPreview}
+            locatedSeat={visibleLocatedSeat}
             candidateTiles={offeredCapitals ?? undefined}
             pawnTargets={
-              seatTargeting && !peeking
+              seatTargeting && !peeking && seatView.decisionPoint !== null
                 ? {
+                    scope: seatView.decisionPoint,
                     available: new Set(
                       targets.available.map((option) => seatBoard.seats[option.id].id),
                     ),
-                    selected: new Set(targets.selected.map((seat) => seatBoard.seats[seat].id)),
+                    selected: new Set(
+                      [
+                        ...targets.selected,
+                        ...(targets.firstSeat === undefined ? [] : [targets.firstSeat.id]),
+                      ].map((seat) => seatBoard.seats[seat].id),
+                    ),
                     locked: !interactive,
-                    onPick: (id) =>
-                      pickTarget(seatBoard.seats.findIndex((player) => player.id === id)),
+                    onPick: (id) => {
+                      const seat = seatBoard.seats.findIndex((player) => player.id === id);
+                      if (seat < 0) throw new Error(`找不到棋子 ${id} 的座位`);
+                      pickTarget(seat);
+                    },
                   }
                 : undefined
             }

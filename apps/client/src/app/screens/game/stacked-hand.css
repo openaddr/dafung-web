@@ -113,6 +113,27 @@
   outline-offset: 2px;
 }
 
+.match-target-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.match-target-card > .match-card-frame {
+  outline: 1px solid var(--color-gold-bright);
+}
+
+.match-target-card-copy {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.match-target-card-copy .match-card-reading {
+  max-block-size: min(5.4em, 22dvh);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stacked-hand-card > .match-card-frame {
     transition: none;

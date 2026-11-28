@@ -25,36 +25,10 @@
   opacity: 0.68;
 }
 
-.game-layout .seat.picked {
+.game-layout .seat.picked,
+.game-layout .seat.located {
   border-color: var(--color-gold-bright);
   outline: 1px solid var(--color-gold-bright);
   outline-offset: -2px;
   background: color-mix(in srgb, var(--color-gold) 18%, var(--color-panel));
-}
-
-.game-layout .seat.picked::before,
-.game-layout .seat.picked::after {
-  content: "";
-  position: absolute;
-  z-index: 2;
-  top: 50%;
-  pointer-events: none;
-}
-
-.game-layout .seat.picked::before {
-  right: -5px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--color-gold-bright);
-  transform: translateY(-50%);
-}
-
-.game-layout .seat.picked::after {
-  right: -1.5px;
-  width: 7px;
-  height: 4px;
-  border-left: 1.5px solid var(--color-bg-deep);
-  border-bottom: 1.5px solid var(--color-bg-deep);
-  transform: translateY(-65%) rotate(-45deg);
 }

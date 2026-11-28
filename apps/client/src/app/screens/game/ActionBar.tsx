@@ -1,8 +1,10 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
+import "./stacked-hand.css";
 
 export interface PrimaryAction {
   label: string;
@@ -15,6 +17,7 @@ interface ActionBarProps {
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
+  targetCard?: { cardId: string; handIndex: number };
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
@@ -50,6 +53,7 @@ export function ActionBar({
   targeting,
   detail,
   readingCardId,
+  targetCard,
   primaryAction,
   cancelLabel,
   canConfirm,
@@ -68,15 +72,34 @@ export function ActionBar({
       </div>
     );
   }
+  const status = (title !== undefined || detail !== undefined) && (
+    <div className="match-action-copy" role="status">
+      {title !== undefined && <strong>{title}</strong>}
+      {detail !== undefined && <span>{detail}</span>}
+    </div>
+  );
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
-      {(title !== undefined || detail !== undefined) && (
-        <div className="match-action-copy" role="status">
-          {title !== undefined && <strong>{title}</strong>}
-          {detail !== undefined && <span>{detail}</span>}
+      {targetCard === undefined ? (
+        <>
+          {status}
+          {readingCardId !== undefined && <JinnangReading cardId={readingCardId} />}
+        </>
+      ) : (
+        <div className="match-target-card">
+          <MatchJinnangCardFace
+            cardId={targetCard.cardId}
+            size="detail"
+            data-hand-index={targetCard.handIndex}
+            role="group"
+            aria-label={`${targetCard.cardId}，手牌第 ${targetCard.handIndex + 1} 张`}
+          />
+          <div className="match-target-card-copy">
+            {status}
+            <JinnangReading cardId={targetCard.cardId} />
+          </div>
         </div>
       )}
-      {readingCardId !== undefined && <JinnangReading cardId={readingCardId} />}
       <div className="match-card-action-buttons">
         {onBack !== undefined && (
           <TargetActionButton

@@ -18,6 +18,9 @@ export interface TileVisualState {
   capitalCandidateOrder: number | null;
   isCityTarget: boolean;
   isCityPicked: boolean;
+  isSeatLocation: boolean;
+  isSeatHolding: boolean;
+  firePreview: "range" | "affected" | "own" | null;
   /** 这些读数来自当前持有记录，无主城无盾、无火。 */
   defense: number | null;
   fireMarks: number;
@@ -51,6 +54,9 @@ export function citySceneOf({ tile, property, owner, capital }: SeatCity): CityS
       capitalCandidateOrder: null,
       isCityTarget: false,
       isCityPicked: false,
+      isSeatLocation: false,
+      isSeatHolding: false,
+      firePreview: null,
       defense: owner?.defense ?? null,
       fireMarks: owner?.burning?.marks ?? 0,
       fireProgress: owner?.burning?.progress ?? 0,
@@ -62,9 +68,17 @@ export function cityBurnTurnsRemaining(progress: number): number {
   return CITY_BURN_TURNS - progress;
 }
 
-export function cityAccessibleDescription({ tile, tier, state }: CityScene): string {
+export function cityAccessibleDescription(
+  { tile, tier, state }: CityScene,
+  { isSeatLocation, isCityPicked, firePreview }: TileVisualState = state,
+): string {
   const parts = [Theme.cityTierNames[tier]];
   if (tile.event !== undefined) parts.push(CITY_EVENTS[tile.event].name);
+  if (isSeatLocation) parts.push("当前所选棋子所在城");
+  if (firePreview !== null && isCityPicked) parts.push("火源");
+  if (firePreview === "range") parts.push("在火烧范围内，免伤");
+  if (firePreview === "affected") parts.push("将受火焰伤害");
+  if (firePreview === "own") parts.push("己城将受火焰伤害");
   if (state.level === null) return [...parts, "无主"].join("，");
   const capital = state.capitalColorIndex !== null;
   parts.push(

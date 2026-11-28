@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useId } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import {
@@ -38,6 +38,8 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   onTileClick?: (index: number) => void;
 }) {
   const focused = paintedCities.some(({ state }) => state.isSelectable);
+  const ownFirePattern = useId();
+  const hasOwnFirePreview = cities.some(({ state }) => state.firePreview === "own");
   return (
     <g
       id="bv-tiles"
@@ -46,6 +48,19 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         if (target) onTileClick?.(Number(target.getAttribute("data-tile")));
       }}
     >
+      {hasOwnFirePreview && (
+        <defs>
+          <pattern
+            id={ownFirePattern}
+            width={10}
+            height={10}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(35)"
+          >
+            <path className="bv-city-fire-stripe" d="M 0 0 V 10" />
+          </pattern>
+        </defs>
+      )}
       {cities.map((city, index) => {
         const { tile, state } = city;
         const painted = paintedCities[index];
@@ -59,9 +74,13 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-name={tile.name}
             data-city-target={state.isCityTarget || undefined}
             data-city-target-selected={state.isCityPicked || undefined}
+            data-city-seat-location={state.isSeatLocation || undefined}
+            data-city-seat-holding={state.isSeatHolding || undefined}
+            data-city-fire={state.firePreview ?? undefined}
+            data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
             role={onTileClick ? "button" : undefined}
             aria-label={tile.name}
-            aria-description={cityAccessibleDescription(painted ?? city)}
+            aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={onTileClick ? 0 : undefined}
             transform={cityTransform(tile.position)}
@@ -78,6 +97,31 @@ export const BoardCityTargets = memo(function BoardCityTargets({
               fill="transparent"
               stroke={rgba(Theme.goldBright)}
             />
+            {(state.isCityTarget ||
+              state.isSeatLocation ||
+              state.isSeatHolding ||
+              state.firePreview !== null) && (
+              <g aria-hidden="true" pointerEvents="none">
+                {(state.isCityTarget || state.isSeatHolding) && (
+                  <ellipse className="bv-city-choice-edge" cy={16} rx={61} ry={15} />
+                )}
+                {state.isSeatLocation && (
+                  <ellipse className="bv-city-location-edge" cy={16} rx={65} ry={19} />
+                )}
+                {state.firePreview !== null && (
+                  <ellipse
+                    className="bv-city-fire-edge"
+                    cy={16}
+                    rx={62}
+                    ry={16}
+                    fill={state.firePreview === "own" ? `url(#${ownFirePattern})` : "none"}
+                  />
+                )}
+                {state.isCityPicked && state.firePreview !== null && (
+                  <ellipse className="bv-city-fire-source" cy={16} rx={68} ry={22} />
+                )}
+              </g>
+            )}
             {painted ? (
               <g
                 aria-hidden="true"

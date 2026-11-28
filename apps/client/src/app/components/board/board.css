@@ -46,6 +46,60 @@
 .bv-city-target:focus-visible .bv-city-press {
   stroke-opacity: 1;
 }
+.bv-city-choice-edge,
+.bv-city-location-edge,
+.bv-city-fire-source {
+  fill: none;
+  stroke: var(--color-gold-bright);
+}
+.bv-city-choice-edge {
+  stroke-width: 2.5;
+  stroke-opacity: 0.65;
+  stroke-dasharray: 5 3;
+}
+[data-city-seat-holding] .bv-city-choice-edge {
+  stroke: var(--color-gold);
+  stroke-width: 3.5;
+  stroke-opacity: 1;
+  stroke-dasharray: none;
+}
+[data-city-target-selected] .bv-city-choice-edge,
+.bv-city-location-edge {
+  stroke-width: 4.5;
+  stroke-opacity: 1;
+  stroke-dasharray: none;
+}
+.bv-city-fire-edge {
+  stroke: var(--color-danger);
+  stroke-width: 3.5;
+}
+[data-city-fire="range"] .bv-city-fire-edge {
+  stroke-opacity: 0.84;
+  stroke-dasharray: 7 5;
+}
+[data-city-fire="affected"] .bv-city-fire-edge {
+  fill: color-mix(in srgb, var(--color-danger) 25%, transparent);
+}
+.bv-city-fire-stripe {
+  stroke: var(--color-danger);
+  stroke-width: 6;
+  stroke-opacity: 0.65;
+}
+.bv-city-fire-source {
+  stroke-width: 4;
+}
+.bv-seat-location {
+  position: absolute;
+  inset: auto auto 6px 8px;
+  padding: 3px 7px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 4px;
+  margin: 0;
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 13px / 1.2 var(--font-wenkai);
+  pointer-events: none;
+}
 .bv-raster-error {
   position: absolute;
   inset: 25% 12% auto;
@@ -76,99 +130,152 @@
   will-change: transform;
 }
 
-/* ── 棋子(旌旗,ADR-0042 HTML 版)──
-   每棋子一个合成器提升的包装 div:CSS transform 定位 + transition 平滑过渡
-   (useMarch 命令式 style.transform 逐段行军,机制同旧 board.ts setTokenPosition,
-   宿主从 SVG <g> 迁 div——HTML transform 过渡由合成器插值,主线程只在段边界参与)。
-   盒尺寸/负 margin = TokenLayer TOKEN_ART_BOX(旗面+双环缩放后并集+2 安全边)同源
-   单值,盒中心即棋子锚点;氛围层对位 spec 量的就是本盒。 */
+/* 棋子外层的 transform 由声明式落位或行军接管，圆棋和环跟随同一锚点。 */
 .bv-token {
   position: absolute;
   left: 0;
   top: 0;
-  width: 121px;
-  height: 142px;
-  margin-left: -49px;
-  margin-top: -93px;
-  /* 声明式定位的短过渡:时长归 --dur-med;linear 保留(位移匀速,见下行军缓动注释);
-     will-change 把每枚棋子提升为独立合成层——行军过渡零主线程逐帧参与。 */
   transition: transform var(--dur-med) linear;
   will-change: transform;
   pointer-events: none;
 }
-.bv-token-target {
+.bv-token.bv-token-marching {
+  transition-timing-function: var(--ease-sine);
+}
+.bv-token[data-pawn-focused],
+.bv-token[data-pawn-picked] {
+  z-index: 1;
+}
+.bv-pawn,
+.bv-token-target,
+.bv-pawn-group-trigger {
   position: absolute;
-  top: 50%;
-  left: 50%;
+  top: 0;
+  left: 0;
   translate: -50% -50%;
-  width: max(100%, calc(var(--touch-target) / var(--bv-world-scale)));
-  height: max(100%, calc(var(--touch-target) / var(--bv-world-scale)));
+}
+.bv-pawn {
+  width: var(--pawn-diameter);
+  height: var(--pawn-diameter);
+  transform-origin: center bottom;
+}
+.bv-pawn-disc {
+  display: grid;
+  place-items: center;
+  width: var(--pawn-diameter);
+  height: var(--pawn-diameter);
+  padding: 7%;
+  border: max(1px, calc(var(--pawn-diameter) * 0.044)) solid var(--color-paper);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 32% 20%,
+    color-mix(in srgb, var(--pawn-fill) 78%, var(--color-paper)),
+    var(--pawn-fill) 76%
+  );
+  color: var(--pawn-ink);
+  box-shadow: var(--ink-shadow-sm);
+  font: calc(var(--pawn-diameter) * 0.48) / 1 var(--font-brush);
+  white-space: nowrap;
+}
+.bv-pawn-disc[data-name-length="long"] {
+  font-size: calc(var(--pawn-diameter) * 0.34);
+}
+.bv-token[data-pawn-unavailable] .bv-pawn-disc {
+  filter: saturate(0.5) brightness(0.82);
+}
+.bv-token[data-pawn-focused] .bv-pawn-disc,
+.bv-token[data-pawn-picked] .bv-pawn-disc {
+  border-color: var(--color-gold-bright);
+  box-shadow:
+    0 0 0 8px var(--color-gold-bright),
+    0 0 28px 8px var(--color-gold);
+}
+.bv-token-target-ring,
+.bv-token-ring-rotor {
+  position: absolute;
+  inset: -13px;
+  border: 5px dashed var(--color-gold-bright);
+  border-radius: 50%;
+}
+.bv-token[data-pawn-picked] .bv-token-target-ring {
+  border-style: solid;
+  animation: none;
+}
+.bv-token-target,
+.bv-pawn-group-trigger {
+  width: max(
+    var(--pawn-group-width, var(--pawn-diameter)),
+    calc(var(--touch-target) / var(--bv-world-scale))
+  );
+  height: max(
+    var(--pawn-group-height, var(--pawn-diameter)),
+    calc(var(--touch-target) / var(--bv-world-scale))
+  );
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: transparent;
   pointer-events: auto;
   touch-action: manipulation;
 }
-.bv-token-art {
-  display: block;
-  overflow: visible; /* 描边/旗面出 viewBox 不裁切 */
+.bv-token-target {
+  border-radius: 50%;
 }
-.bv-token-flag {
-  /* #512 阴影向字面量收口:阴影色 = bgDeep token 的透明档(color-mix),不再散落黑值。
-     本件只在行军换装期渲染(ADR-0039,静止期旗面归氛围层),静态零动画。 */
-  filter: drop-shadow(0 2px 2px color-mix(in srgb, var(--color-bg-deep) 45%, transparent));
+.bv-pawn-group-trigger {
+  z-index: 2;
+  border-radius: 15px;
 }
-
-/* ── #30 行军中棋子强调 ──
-   行军接管(skipTokenIds / marchPos 路径)期间:
-   - 旗子金边拖影:drop-shadow 金晕(金 = --color-gold token 的表现色,样式内收口,
-     不散落硬编码);
-   - 落脚指示环(TokenLayer 挂 .bv-token-ring-rotor HTML 转子):旋转 + 呼吸,
-     圆心即棋子当前段坐标,行进中随棋子平移,读作「正在动」。
-   S6(#39) 行军缓动:逐段 linear 的接缝顿挫改 easeInOutSine(--ease-sine)——段内两端缓、
-   中段快,段尾速度趋零,与 segSlackMs 归零(timings.MARCH)配合后段间无缝衔接,终点仍有
-   落定感;非行军的声明式定位(落格/槽位微调)保持 .bv-token 的 linear 短过渡。
-   架构体检 B 批合成器化:转子原为 mini-svg 内圆的 CSS 旋转——SVG 子元素进不了
-   合成器,行军全程逐帧重绘环盒(最大持续主线程 paint 源);现环绘住在转子 div
-   (HTML transform/opacity 自动提升),rotate+opacity 双动画全合成器插值,主线程
-   行军期零逐帧参与。转子挂载由 React 随 marching 增删(TokenLayer),CSS 不再管显隐。 */
-.bv-token.bv-token-marching {
-  transition-timing-function: var(--ease-sine);
+.bv-token-target:focus-visible,
+.bv-pawn-group-trigger:focus-visible {
+  outline: 6px dashed var(--color-gold-bright);
+}
+.bv-pawn-picker-positioner {
+  z-index: 12;
+}
+.bv-pawn-picker {
+  display: grid;
+  grid-template-columns: repeat(4, var(--touch-primary));
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 6px;
+  background: var(--color-panel);
+  box-shadow: var(--ink-shadow-lg);
+}
+.bv-pawn-picker-button {
+  --pawn-diameter: 29px;
+  display: grid;
+  place-items: center;
+  width: var(--touch-primary);
+  height: var(--touch-primary);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--color-panel-hi);
+  touch-action: manipulation;
+}
+.bv-pawn-picker-button[aria-pressed="true"] {
+  border-color: var(--color-gold);
+  background: color-mix(in srgb, var(--color-gold) 18%, var(--color-panel));
+}
+.bv-pawn-picker-button:disabled {
+  opacity: 0.48;
+}
+.bv-pawn-picker-button:focus-visible {
+  outline: 2px dashed var(--color-gold-bright);
+  outline-offset: -2px;
 }
 .bv-token-ring-rotor {
-  position: absolute;
-  pointer-events: none;
-  /* 旋转以环自身中心为轴(rotor 几何由 TokenLayer 按 TOKEN_SCALE 推导,锚点=棋子锚);
-     特例:0.9s 刻意快于 --dur-ambient 系——行军强调要「正在动」的急迫感,落进任何
-     --dur-* 档都会读成常驻呼吸;linear 保留(连续旋转,与原单 keyframes 同口径)。 */
   animation:
     bv-march-ring-rotor 0.9s linear infinite,
     fx-breathe 0.9s linear infinite;
-  /* 呼吸参数(motion.css fx-breathe):0/100% 档 0.95、50% 档 0.55(反峰,行军环暗一下) */
   --breath-lo: 0.95;
   --breath-hi: 0.55;
-}
-.bv-token-ring-art {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible; /* 描边出 viewBox 不裁切,同 .bv-token-art 口径 */
-}
-.bv-token.bv-token-marching .bv-token-flag {
-  /* 金边拖影(#512 收口 token):金 = --color-gold 的表现色,集中此处一条注释说明;
-     阴影同上走 bgDeep 透明档 */
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-gold) 95%, transparent))
-    drop-shadow(0 2px 2px color-mix(in srgb, var(--color-bg-deep) 45%, transparent));
 }
 @keyframes bv-march-ring-rotor {
   to {
     transform: rotate(360deg);
   }
 }
-
-/* ── L47 自机微光圈已迁氛围层(.bv-amb-mine-halo,ADR-0039):常驻呼吸动画随之,
-   此处无残留;行军接管期微光随换装暂隐,行军金环强调接管。 */
 
 /* 扩军或降级就地闪过城基，平时由屋面色阶读等级。 */
 .bv-city-level-flash {

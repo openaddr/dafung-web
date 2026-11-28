@@ -86,9 +86,9 @@ const SEATS: SeatConfig[] = [
 ];
 
 /** 通过公共命令开局。各用例自行种植所需手牌与相位。 */
-function seedPlayingEngine(): GameEngine {
+function seedPlayingEngine(seats = SEATS): GameEngine {
   const e = new GameEngine(MAP.board, MAP.catalog, createDice(SEED), {
-    seats: SEATS,
+    seats,
     targetNetWorth: MAP.targetNetWorth,
     startingCash: MAP.startingCash,
     startingTreasures: MAP.startingTreasures,
@@ -128,6 +128,7 @@ function startGame(
   plant: (e: GameEngine) => void,
   deferCommands = false,
   content?: React.ReactElement,
+  seats?: SeatConfig[],
 ): {
   el: HTMLElement;
   engine: GameEngine;
@@ -135,7 +136,7 @@ function startGame(
   snap: () => GameSnapshot;
   completeCommand: () => void;
 } {
-  const e = seedPlayingEngine();
+  const e = seedPlayingEngine(seats);
   plant(e);
   const c = newWiringController(e, deferCommands);
   setController(c);
@@ -354,7 +355,7 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   expect(snap().jinnangDiscard).toContain("求贤令");
 });
 
-it("选中锦囊直接显示全文，换选更新正文，进入目标段收起正文", () => {
+it("选中锦囊直接显示全文，换选更新正文，进入目标段保留完整牌面与牌文", () => {
   const { el, snap } = startGame((e) => {
     giveJinnang(e, 0, ["火烧连营", "军情密探"]);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -366,17 +367,78 @@ it("选中锦囊直接显示全文，换选更新正文，进入目标段收起�
   expect(text()?.textContent).toContain(jinnangCardOf("军情密探").text);
   expect(snap().players[0].jinnangHand).toEqual(["火烧连营", "军情密探"]);
   click(q(el, TESTIDS.actionbarPlay)!);
-  expect(text()).toBeNull();
+  const action = q(el, TESTIDS.actionbar)!;
+  expect(action.textContent).toContain("请选择目标");
+  expect(text()?.textContent).toContain(jinnangCardOf("军情密探").text);
+  expect(action.querySelector('[data-size="detail"]')?.textContent).toContain("军情密探");
+  expect(q(el, TESTIDS.actionbarTarget)?.textContent).toBe("确定");
 });
 
-it("任一席位打开全员详情，查档关闭回到全员，选目标时席位仍只接选择", async () => {
+it("八席同城以棋子群选席，顶部席位可以撤销相同草选", async () => {
+  const seats = Array.from({ length: 8 }, (_, i): SeatConfig => ({
+    name: `座 ${i + 1}`,
+    isBot: i !== 0,
+  }));
+  const together = 13;
+  const { el, snap } = startGame(
+    (e) => {
+      for (let seat = 0; seat < seats.length; seat++) {
+        placePlayer(e, seat, together);
+        giveJinnang(e, seat, seat === 0 ? ["军情密探"] : []);
+      }
+      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    },
+    false,
+    undefined,
+    seats,
+  );
+  click(q(el, TESTIDS.jinnangCard("军情密探"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const trigger = el.querySelector('button[aria-label="选择同城的 8 位诸侯"]');
+  expect(trigger).not.toBeNull();
+  click(trigger!);
+  await settle();
+  const picker = document.querySelector('[aria-label="同城诸侯"]')!;
+  const option = (seat: number) => q(picker, TESTIDS.pawnTarget(snap().players[seat].id))!;
+  expect(option(0).hasAttribute("disabled")).toBe(true);
+  click(option(7));
+  const target = () => useGameStore.getState().seatView?.jinnang?.targets?.selected;
+  expect(target()).toEqual([7]);
+  const topSeat = q(el, TESTIDS.seatTarget(7))!;
+  expect(topSeat.getAttribute("aria-pressed")).toBe("true");
+  expect(q(el, TESTIDS.actionbarTarget)?.hasAttribute("disabled")).toBe(false);
+  click(topSeat);
+  expect(target()).toEqual([]);
+  expect(snap().players[0].jinnangHand).toEqual(["军情密探"]);
+});
+
+it("顶部席位定位沙盘，独立详情入口保留查档返回，目标段席位点选", async () => {
   clock = installControlledClock();
   const { el, snap } = startGame((e) => {
     giveJinnang(e, 0, ["军情密探"]);
+    placePlayer(e, 2, e.board.next(e.players[2].capitalIndex));
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   });
   const overview = () => q(document, TESTIDS.warlordsOverview);
-  click(q(el, TESTIDS.seatOverview(2))!);
+  const player = snap().players[2];
+  const locate = q(el, TESTIDS.seatLocate(2))!;
+  click(locate);
+  expect(locate.getAttribute("aria-pressed")).toBe("true");
+  expect(overview()).toBeNull();
+  expect(
+    el
+      .querySelector(`[data-token-player="${player.id}"][data-pawn-focused]`)
+      ?.getAttribute("data-pawn-tile"),
+  ).toBe(String(player.position));
+  expect(
+    el.querySelector(TESTIDS.city(player.position))?.hasAttribute("data-city-seat-location"),
+  ).toBe(true);
+  expect(
+    el.querySelector(TESTIDS.city(player.capitalIndex))?.hasAttribute("data-city-seat-holding"),
+  ).toBe(true);
+  click(locate);
+  expect(locate.getAttribute("aria-pressed")).toBe("false");
+  click(q(el, TESTIDS.topbarOverview)!);
   for (const [seat, player] of snap().players.entries()) {
     expect(q(overview()!, TESTIDS.warlordsHand(seat))?.textContent).toBe(
       String(player.jinnangHandCount),
@@ -407,7 +469,7 @@ it("任一席位打开全员详情，查档关闭回到全员，选目标时席�
 
   click(q(el, TESTIDS.jinnangCard("军情密探"))!);
   click(q(el, TESTIDS.actionbarPlay)!);
-  expect(q(el, TESTIDS.seatOverview(1))).toBeNull();
+  expect(q(el, TESTIDS.seatLocate(1))).toBeNull();
   const target = q(el, TESTIDS.seatTarget(1))!;
   click(target);
   expect(target.getAttribute("aria-pressed")).toBe("true");
@@ -622,6 +684,7 @@ it("联机右侧连环计在命令在途和返回改选时逐张高亮，最终�
     const confirm = () => q(el, TESTIDS.actionbarTarget)!;
     const seat = (index: number) => q(el, TESTIDS.seatTarget(index))!;
     const pawn = (index: number) => q(el, TESTIDS.pawnTarget(snap().players[index].id));
+    const face = () => q(el, TESTIDS.actionbar)?.querySelector('[data-size="detail"]');
     const twins = () => [
       ...el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("连环计")}"]`),
     ];
@@ -637,6 +700,8 @@ it("联机右侧连环计在命令在途和返回改选时逐张高亮，最终�
       (s) => s.interactive && s.seatView?.jinnang?.stage === "two-a",
     );
     expect(played()).toEqual([false, true]);
+    expect(face()?.getAttribute("data-hand-index")).toBe("2");
+    expect(confirm().textContent).toBe("下一步");
     click(seat(0));
     expect(q(el, TESTIDS.actionbar)?.textContent).toContain("不能指定自己");
     expect(pawn(0)).toBeNull();
@@ -668,7 +733,10 @@ it("联机右侧连环计在命令在途和返回改选时逐张高亮，最终�
       "吴获确认为第一位",
       (s) => s.interactive && s.seatView?.jinnang?.targets?.firstSeat?.id === 1,
     );
-    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("已选 吴");
+    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("第一位 吴");
+    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("请选择目标");
+    expect(face()?.getAttribute("data-hand-index")).toBe("2");
+    expect(ring(1).closest("[data-pawn-picked]")).not.toBeNull();
     expect(seat(1).getAttribute("aria-label")).toContain("已选为第一位");
     expect(pawn(1)).toBeNull();
     click(seat(2));
@@ -696,7 +764,7 @@ it("联机右侧连环计在命令在途和返回改选时逐张高亮，最终�
     expect(confirm().hasAttribute("disabled")).toBe(true);
     expect(snap().players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
     click(pawn(1)!);
-    expect(confirm().textContent).toBe("出牌");
+    expect(confirm().textContent).toBe("确定");
     click(confirm());
     expect(confirm().hasAttribute("disabled")).toBe(true);
     await waitForGameState(
@@ -782,6 +850,19 @@ it("地图选择收架，可重开并保留目标，取消后仍能以同一入�
   )!;
   click(el.querySelector(TESTIDS.cityTarget(unowned.index))!);
   expect(q(el, TESTIDS.actionbar)!.textContent).toContain(`${unowned.name}(无主,作火源自身免伤)`);
+  const ownedSource = snap().players[0].capitalIndex;
+  const source = el.querySelector(TESTIDS.cityTarget(ownedSource))!;
+  const defenseBefore = snap().players[0].properties.map(({ defense }) => defense);
+  click(source);
+  expect(source.getAttribute("data-city-fire")).toBe("own");
+  expect(source.hasAttribute("data-city-fire-source")).toBe(true);
+  expect(
+    el.querySelector(TESTIDS.city(MAP.board.next(ownedSource)))?.hasAttribute("data-city-fire"),
+  ).toBe(true);
+  expect(snap().players[0].properties.map(({ defense }) => defense)).toEqual(defenseBefore);
+  click(source);
+  expect(source.hasAttribute("data-city-fire")).toBe(false);
+  expect(confirm().hasAttribute("disabled")).toBe(true);
   click(el.querySelector(TESTIDS.cityTarget(city))!);
   click(q(el, TESTIDS.jinnangToggle)!);
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
