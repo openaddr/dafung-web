@@ -17,6 +17,7 @@ import { ReconnectingSocket, type ReconnectingSocketOptions } from "@app/net/rec
 // wire 协议编解码单源(#429):下行消息类型(ServerMsg)与上行编码从这里 import——
 // 依赖方向 app → scripts(local.ts import room 先例成立),双端形状只有一份。
 import type { PlayerCommand, GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
+import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-interaction";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { setController } from "./registry";
@@ -76,6 +77,11 @@ export class OnlineController extends GameController {
   /** 当前连接已用权威摘要(未开局时为 lobby)完成校准。 */
   get sessionReady(): boolean {
     return this.connectionStatus === "open";
+  }
+
+  override dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
+    if (!this.sessionReady) return { status: "unavailable", reason: "连接未就绪" };
+    return super.dispatchIntent(intent, observedPoint);
   }
 
   protected override commandBlockReason(command?: PlayerCommand): string | null {
@@ -305,12 +311,14 @@ export class OnlineController extends GameController {
       this.applyRoomFields(msg);
       const recovering = this.connectionStatus === "calibrating";
       this.acceptSeatSummary(msg, receivedAtMonotonic, recovering);
-      this.setConnectionStatus("open");
+      const retries = recovering ? this.outbox.unacknowledged : [];
       this.clearPending();
+      // 先发布校准后的座位视图，再撤掉连接遮罩。
+      this.connectionStatus = "open";
       this.sync({ reconnect: recovering });
+      useNetStore.getState().setConnection("open");
       this.anchorGameLog(msg, receivedAt, receivedAtMonotonic);
-      const retries = this.outbox.unacknowledged;
-      if (recovering && retries.length > 0) {
+      if (retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
         for (const retry of retries) this.sock.send(retry);
       }

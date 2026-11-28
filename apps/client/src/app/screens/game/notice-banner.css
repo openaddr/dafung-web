@@ -17,6 +17,6 @@
 
 .game-layout .notice-slot .dice-sign-anchor {
   position: absolute;
-  inset-block-start: calc(8px + var(--conn-h));
+  inset-block-start: 8px;
   inset-inline-start: 50%;
 }

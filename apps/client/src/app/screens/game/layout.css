@@ -21,17 +21,6 @@
   overflow: hidden;
 }
 
-.match-connection {
-  position: absolute;
-  inset: calc(var(--safe-top) + var(--match-header-height)) 0 0;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.match-connection > * {
-  pointer-events: auto;
-}
-
 .game-layout .topbar {
   position: relative;
   z-index: 6;

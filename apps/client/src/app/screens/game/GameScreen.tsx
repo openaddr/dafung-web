@@ -54,11 +54,8 @@ import { DialogPeekContext, DialogPeekInspection } from "@app/hooks/dialog-stack
 import { RestoreGameDialog, useGameDialogPeek } from "./dialog-peek";
 import { useCapitalPick } from "./useCapitalPick";
 import { HintBar } from "@app/screens/shared/HintBar";
-import {
-  ConnectionBanner,
-  CONN_BANNER_BODY_H,
-  useConnDown,
-} from "@app/screens/shared/ConnectionBanner";
+import { useConnDown } from "@app/screens/shared/ConnectionBanner";
+import { MatchConnectionOverlay } from "./MatchConnectionOverlay";
 import { TESTIDS } from "./testids";
 import "./layout.css";
 
@@ -503,10 +500,7 @@ function GameScreenLive({
   const game = (
     <>
       <DiceOverlay />
-      <div
-        className="game-layout"
-        style={{ ["--conn-h" as string]: connDown ? `${CONN_BANNER_BODY_H}px` : "0px" }}
-      >
+      <div className="game-layout" inert={connDown}>
         <GameTopBar
           round={snapshot.round}
           targetNetWorth={snapshot.targetNetWorth}
@@ -633,9 +627,6 @@ function GameScreenLive({
             </HandZone>
           )}
         </MatchPanel>
-        <div className="match-connection">
-          <ConnectionBanner onReconnect={reconnect} onExit={goHome} />
-        </div>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
           {!preparing && (
             <DecisionScrollLayer
@@ -643,6 +634,7 @@ function GameScreenLive({
               seatBoard={seatBoard}
               viewSeat={viewSeat}
               interactive={decisionScrollInteractive}
+              connectionDown={connDown}
               decisionKey={decisionKey}
               parked={parkedDecision}
               tileDetail={tileDetail}
@@ -716,6 +708,7 @@ function GameScreenLive({
         {!preparing && !gameOver && <PeekModal selfSeat={selfSeat} />}
         <RotateHintOverlay />
       </div>
+      {connDown && <MatchConnectionOverlay onReconnect={reconnect} onExit={goHome} />}
     </>
   );
   return <DialogPeekContext.Provider value={dialogPeek.context}>{game}</DialogPeekContext.Provider>;
