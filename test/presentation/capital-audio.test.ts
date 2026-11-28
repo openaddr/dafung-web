@@ -47,7 +47,7 @@ function marchToCapital(die: number, resupply = guanzhongData.resupply, stamina 
   const events = extractBatchEvents(engine, engine.gameEvents, prePositions);
   const sink = createEngineSink();
   anchorMarches(events, sink);
-  return { play: () => present(events, sink), engine, player };
+  return { play: () => present(events, sink), player };
 }
 
 function arriveSupplyCoin(playerId: string) {
@@ -61,9 +61,8 @@ it("路过己都城先随驻跸条带响门闩，再由归账铜钱合鸣银两�
   const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     const sounds = recordAudio();
-    const { play, engine, player } = marchToCapital(3);
+    const { play, player } = marchToCapital(3);
     expect(player.stamina).toBe(75);
-    expect(engine.turnPhase).not.toBe("AwaitingHeroPick");
     const playback = play();
     await clock.tickAsync(0);
     expect(sounds).toEqual(["haltLatch"]);
@@ -81,9 +80,8 @@ it("路过己都城先随驻跸条带响门闩，再由归账铜钱合鸣银两�
 
 it("正落己都城时，银两与回体只在归账时发出一组补给声", async () => {
   const sounds = recordAudio();
-  const { play, engine, player } = marchToCapital(1);
+  const { play, player } = marchToCapital(1);
   expect(player.stamina).toBe(75);
-  expect(engine.turnPhase).toBe("AwaitingHeroPick");
   await play();
   expect(sounds).toEqual([]);
   arriveSupplyCoin(player.id);

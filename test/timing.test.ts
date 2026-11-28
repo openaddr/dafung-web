@@ -952,13 +952,13 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     expect(mover.properties.find((h) => h.propertyId === def.id)!.level).toBe(2);
   });
 
-  it("HeroRecruited:招贤选定名将后派发(subject=招贤者,ctx.heroId);落都城补给另派 CashGained", () => {
+  it("HeroRecruited:招贤城选定名将后派发(subject=招贤者,ctx.heroId)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
-    const { supply } = e.capitalSupplyOf(mover);
+    const tile = e.board.tiles.find((t) => t.event === "hero" && landPathClear(e, t.index))!;
     const entries = recordMomentCtx(e);
-    landActiveOn(e, mover.capitalIndex); // 恰落自己都城:补给 + 招贤纳士
+    landActiveOn(e, tile.index);
     expect(e.turnPhase).toBe("AwaitingHeroPick");
     const hid = e.offeredHeroes[0].def.id;
     e.resolveHeroPick(0);
@@ -966,6 +966,15 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     expect(hr).toHaveLength(1);
     expect(hr[0].ctx).toEqual({ subject: e.players.indexOf(mover), heroId: hid });
     expect(mover.heroes.some((h) => h.heroId === hid)).toBe(true);
+  });
+
+  it("CashGained:正落己都城补给派发(subject=诸侯,amount=补给银两)", () => {
+    const e = makeEngine(1);
+    finishSetup(e);
+    const mover = e.activePlayer;
+    const { supply } = e.capitalSupplyOf(mover);
+    const entries = recordMomentCtx(e);
+    landActiveOn(e, mover.capitalIndex);
     const cg = entries.filter((x) => x.moment === "CashGained");
     expect(cg).toHaveLength(1);
     expect(cg[0].ctx).toMatchObject({ subject: e.players.indexOf(mover), amount: supply }); // 落都城补给

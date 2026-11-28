@@ -15,7 +15,6 @@ import {
 } from "@app/store/gameStore";
 import { getController, getControllerContext, getControllerMap } from "@app/controllers/registry";
 import { getAudio } from "@app/fx/audio";
-import { playRecruitmentAfterSupply } from "@app/fx/capital-supply-audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { gameArchiveFailureText } from "@app/game-diagnostic-record";
@@ -340,30 +339,12 @@ export function DecisionScrollLayer({
   // 同一抉择可短暂收起、失去操作权或被详情盖住，展纸声跟首次呈现走。
   const announcedDecision = useRef<string | null>(null);
   const visibleDecisionKey = visibleDecision ? decisionKey : null;
-  const currentDecision = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    currentDecision.current = visibleDecisionKey;
-    return () => {
-      currentDecision.current = null;
-    };
-  }, [visibleDecisionKey]);
-  const { gameId, turnNumber, turnPhase } = snapshot;
-  const playerId = players[viewSeat]?.id;
   useEffect(() => {
     if (decisionKey === null) announcedDecision.current = null;
     if (visibleDecisionKey === null || announcedDecision.current === visibleDecisionKey) return;
     announcedDecision.current = visibleDecisionKey;
-    const audio = getAudio();
-    if (turnPhase === "AwaitingHeroPick") {
-      if (playerId === undefined) throw new Error("招贤展开时缺少当前座位");
-      const play = audio.defer("scrollOpen");
-      playRecruitmentAfterSupply({ gameId, turn: turnNumber, playerId }, () => {
-        if (currentDecision.current === visibleDecisionKey) play();
-      });
-    } else {
-      audio.play("scrollOpen");
-    }
-  }, [decisionKey, visibleDecisionKey, gameId, turnNumber, turnPhase, playerId]);
+    getAudio().play("scrollOpen");
+  }, [decisionKey, visibleDecisionKey]);
 
   if (!map || !ctx) return null;
 

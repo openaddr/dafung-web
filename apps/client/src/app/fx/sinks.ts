@@ -7,7 +7,6 @@
 //      present() 的播放顺序与内容,不碰 DOM/音频/store。
 import { playerColor, rgba } from "@dafung/core/engine/theme";
 import { getAudio, type SoundEvent } from "./audio";
-import { finishCapitalSupply } from "./capital-supply-audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { fallTokenFlag, shakeDesk } from "./desk";
 import { useFxStore } from "./fxStore";
@@ -179,7 +178,6 @@ export function createEngineSink(): EngineSink {
             const waiter = arrivalWaiters.get(cue);
             (waiter?.play ?? play)();
             waiter?.finish();
-            if (cue.capitalRecruitment !== undefined) finishCapitalSupply(cue.capitalRecruitment);
           }
           cues.clear();
         };

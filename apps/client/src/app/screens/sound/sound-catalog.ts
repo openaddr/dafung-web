@@ -29,7 +29,7 @@ const rows: Record<SoundEvent, SoundRow> = {
   scrollOpen: {
     group: "opening",
     label: "卷轴展开",
-    when: "首次打开新抉择。正落都城时，等补给声收尾",
+    when: "首次打开新抉择",
   },
   lobbyJoined: { group: "opening", label: "入房软木扣", when: "建房或入房后，首次房间校准完成" },
   reconnectFailure: { group: "opening", label: "重连提示", when: "连接恢复失败，出现恢复操作" },

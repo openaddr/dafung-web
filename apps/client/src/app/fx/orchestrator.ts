@@ -16,7 +16,6 @@
 import type { MovePath } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
 import { diceApi, finishDiceOverlay } from "./DiceOverlay";
-import { discardCapitalRecruitment, finishCapitalSupply } from "./capital-supply-audio";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
@@ -50,7 +49,6 @@ export function finishPresentation(): void {
 
 /** 收回仍在场的签面及等待错位的指示线。 */
 export function dismissInFlightPresentation(): void {
-  discardCapitalRecruitment();
   finishDiceOverlay();
   finishDuelSigns();
   for (const timer of delayedLineTimers) clearTimeout(timer);
@@ -176,7 +174,6 @@ export async function present(
         const spawn = () => {
           if (ev.sound !== undefined) sink.playSound(ev.sound);
           sink.spawnTextFloater(ev.x, ev.y, ev.text, ev.skill);
-          if (ev.capitalRecruitment !== undefined) finishCapitalSupply(ev.capitalRecruitment);
         };
         if (deferSync) deferred.push(spawn);
         else spawn();

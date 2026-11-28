@@ -1,4 +1,4 @@
-// 招贤纳士由落己都城或招贤城开启。一次机会可选将、求书或跳过。
+// 招贤城落格时开启一次招贤，可选将、求书或跳过。
 import type { GameEngine } from "./authority";
 import type { Player } from "./model";
 import { HERO_CAPACITY } from "./constants";
@@ -106,7 +106,7 @@ function seekSkillBook(g: GameEngine, mover: Player): void {
   );
 }
 
-/** 招贤机会只能结算一次。招贤城续行交易链,己都城结算后结束回合。 */
+/** 招贤机会只能结算一次。招贤城的固定事件结清后继续交易链。 */
 export function resolveHeroPick(g: GameEngine, pick: HeroPick): void {
   if (!g.assertPhase("AwaitingHeroPick", "ResolveHeroPick")) return;
   const mover = g.activePlayer;

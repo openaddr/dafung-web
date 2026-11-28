@@ -31,12 +31,10 @@ import type {
   SeatPresentationState,
 } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/tokenSlots";
-import { stageCapitalRecruitment } from "./capital-supply-audio";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
 import type { SoundEvent } from "./sound-clips";
 import type {
-  CapitalRecruitmentCue,
   CashArrivalCue,
   CashPresentationEvent,
   CityDamageSound,
@@ -211,23 +209,6 @@ function cashChangeSound(
     cursors.cityIncome = { round: ev.round, cue: { event: "coin" } };
   }
   return cursors.cityIncome.cue;
-}
-
-function capitalRecruitmentCue(
-  events: readonly GameEvent[],
-  supply: GameEvent,
-  gameId: string,
-  playerId: string,
-): CapitalRecruitmentCue | undefined {
-  const recruits = events.some(
-    (ev) =>
-      ev.kind === "landingResolved" &&
-      ev.outcome.kind === "OwnProperty" &&
-      ev.turnPhase === "AwaitingHeroPick" &&
-      ev.seat === supply.seat &&
-      ev.turn === supply.turn,
-  );
-  return recruits ? { gameId, turn: supply.turn, playerId } : undefined;
 }
 
 function fireWallRewardCue(cursors: ExtractCursors, castSeq: number): CashArrivalCue {
@@ -625,10 +606,6 @@ export function extractBatchEvents(
           ev.reason === "supply",
           waiting ? undefined : cashChangeSound(ev, cursors),
         );
-        if (cash.kind === "supplyRain" && typeof cash.sound === "object") {
-          const capitalRecruitment = capitalRecruitmentCue(events, ev, state.gameId, cash.playerId);
-          if (capitalRecruitment !== undefined) cash.sound = { ...cash.sound, capitalRecruitment };
-        }
         if (waiting) cash.beforeFireWallImpact = fireWallRewardCue(cursors, fireWall.castSeq);
         events_.push(cash);
         break;
@@ -975,19 +952,16 @@ export function extractBatchEvents(
             : ev.delta < 0
               ? "staminaHit"
               : "staminaRecover";
-        const recovery = textFloater(
-          state,
-          seat,
-          ev.reason === "rest"
-            ? `休整完毕,体力回满 ${signed(ev.delta)}`
-            : `体力 ${signed(ev.delta)}`,
-          sound,
+        events_.push(
+          textFloater(
+            state,
+            seat,
+            ev.reason === "rest"
+              ? `休整完毕,体力回满 ${signed(ev.delta)}`
+              : `体力 ${signed(ev.delta)}`,
+            sound,
+          ),
         );
-        if (ev.reason === "supply" && sound === "staminaRecover") {
-          const cue = capitalRecruitmentCue(events, ev, state.gameId, recovery.playerId);
-          if (cue !== undefined) recovery.capitalRecruitment = cue;
-        }
-        events_.push(recovery);
         break;
       }
       case "exhaustionResolved": {
@@ -1077,11 +1051,5 @@ export function anchorMarches(events: PresentationEvent[], sink: FxSink): void {
   openMarchBatch();
   for (const ev of events) {
     if (ev.kind === "tokenMoved") sink.marchBegin(ev.playerId, ev.keyframes, ev.start);
-    if (ev.kind === "textFloat" && ev.capitalRecruitment !== undefined) {
-      stageCapitalRecruitment(ev.capitalRecruitment);
-    }
-    if (ev.kind === "supplyRain" && typeof ev.sound === "object" && ev.sound.capitalRecruitment) {
-      stageCapitalRecruitment(ev.sound.capitalRecruitment);
-    }
   }
 }

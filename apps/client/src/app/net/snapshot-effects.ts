@@ -9,7 +9,6 @@
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
-import { discardCapitalRecruitment } from "@app/fx/capital-supply-audio";
 import type { CashArrivalCue, PresentationEvent } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import { createEngineSink } from "@app/fx/sinks";
@@ -305,7 +304,6 @@ export class SnapshotEffects {
     this.queued.delete(chunk);
     this.pendingFireWallRewards = new WeakMap();
     this.fxSink.discardCashFlights();
-    discardCapitalRecruitment();
     getAudio().stop("presentation", "fade");
     abandonAllMarches();
   }

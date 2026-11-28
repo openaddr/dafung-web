@@ -50,25 +50,6 @@ function landOn(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "rollAndMove" });
 }
 
-it("满编正落己都城仍可求书，选求书前不送书且结算后换回合", () => {
-  const engine = startGame();
-  const seat = engine.activeIndex;
-  const mover = engine.activePlayer;
-  armHero(engine, seat, "zhouyu");
-  armHero(engine, seat, "zhugeliang");
-  armHero(engine, seat, "caopi");
-
-  landOn(engine, mover.capitalIndex);
-  expect(engine.turnPhase).toBe("AwaitingHeroPick");
-  expect(engine.offeredHeroes).toEqual([]);
-  expect(mover.treasures).toEqual([]);
-
-  engine.dice.setRngState(7);
-  engine.submitCommand({ type: "resolveHeroPick", action: "seekBook" });
-  expect(mover.treasures.filter(isSkillBook).map((book) => book.skillId)).toEqual(["jixing"]);
-  expect(engine.activeIndex).toBe(1 - seat);
-});
-
 it("名将池招空后，尚无名将的诸侯仍可在招贤城求书", () => {
   const engine = startGame(4);
   for (const [index] of HEROES.entries()) {

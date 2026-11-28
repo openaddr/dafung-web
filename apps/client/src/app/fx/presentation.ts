@@ -40,14 +40,6 @@ export type SkillFloatTone = { kind: "cast"; colorIndex: number } | { kind: "tag
 /** 同一结算的铜钱共用一个 cue 对象，先抵达者认领声音。 */
 export interface CashArrivalCue {
   readonly event: "coin" | "cashTransfer";
-  readonly capitalRecruitment?: CapitalRecruitmentCue;
-}
-
-/** 正落己都城后，同一对局、回合和诸侯的招贤展纸接在补给声之后。 */
-export interface CapitalRecruitmentCue {
-  readonly gameId: string;
-  readonly turn: number;
-  readonly playerId: string;
 }
 
 export type CityDamageSound = "cityHit" | "cityBreach" | "cityConquest";
@@ -91,8 +83,6 @@ export type PresentationEvent =
       /** 棋盘文案，如「城已满级,按兵不动」。 */
       text: string;
       sound?: SoundEvent;
-      /** 无银两时，以补给回体的浮字声作为同一次招贤的前拍。 */
-      capitalRecruitment?: CapitalRecruitmentCue;
       x: number;
       y: number;
       atTile: number | null;
