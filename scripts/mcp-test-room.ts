@@ -18,9 +18,15 @@ import { lobbyView } from "@dafung/core/room/seat-projection";
 import { createClock } from "@sinonjs/fake-timers";
 import { createMemorySocketPair, type MemoryHostEnd } from "../apps/client/src/app/net/transport";
 import { HeadlessPlayer } from "./headless-player";
+import type { McpSeatDecision } from "./mcp-seat-decision";
+import { McpSeatWait } from "./mcp-seat-wait";
 import { OnlineClient } from "./online-client";
 
 type Reply = SubmissionResultMsg | Extract<ServerMsg, { type: "error" }>;
+export type McpSeatNotice = Extract<
+  GameEvent,
+  { kind: "peekApplied" | "treasureTraded" | "bankruptcySettled" | "bankruptcySwept" }
+>;
 
 const EVENT_PAGE_SIZE = 32;
 const RETAINED_EVENT_COUNT = 256;
@@ -38,6 +44,7 @@ interface SeatConnection {
   player: HeadlessPlayer;
   playing: boolean;
   events: SeatEvents;
+  wait: McpSeatWait<McpSeatDecision, McpSeatNotice>;
   sent: InboundMsg | null;
 }
 
@@ -209,6 +216,7 @@ export class McpTestRoom {
       player,
       playing: false,
       events: { id: crypto.randomUUID(), batchesRead: 0, count: 0, recent: [] },
+      wait: new McpSeatWait(),
       sent: null,
     };
     const previous = this.connections.get(seat);
@@ -260,6 +268,10 @@ export class McpTestRoom {
     return () => socket.deref()?.close();
   }
 
+  seatWait(credentials: RoomSeatCredentials): McpSeatWait<McpSeatDecision, McpSeatNotice> {
+    return this.connectedSeat(credentials).wait;
+  }
+
   observe(credentials: RoomSeatCredentials, eventCursor?: string, untilEventCursor?: string) {
     const connection = this.connectedSeat(credentials);
     const session = this.registry.get(credentials.roomId);
@@ -270,14 +282,31 @@ export class McpTestRoom {
     return { room, nowMs, view, ...eventPage(connection, eventCursor, untilEventCursor) };
   }
 
-  readBoard(credentials: RoomSeatCredentials) {
-    const player = this.playingSeat(this.connectedSeat(credentials));
-    return { board: player.board };
+  readBoard(credentials: RoomSeatCredentials, tileIndices?: readonly number[]) {
+    const { board } = this.playingSeat(this.connectedSeat(credentials));
+    if (tileIndices === undefined) return { board };
+    const requested = new Set(tileIndices);
+    for (const tileIndex of requested) {
+      if (
+        !Number.isSafeInteger(tileIndex) ||
+        tileIndex < 0 ||
+        board.cities[tileIndex] === undefined
+      )
+        throw new RoomError(400, `当前沙盘没有城格 ${tileIndex}`);
+    }
+    return {
+      board: { ...board, cities: board.cities.filter(({ tile }) => requested.has(tile.index)) },
+    };
   }
 
-  readSeatDetails(credentials: RoomSeatCredentials) {
+  readSeatDetails(credentials: RoomSeatCredentials, targetSeat?: number) {
     const { snapshot, seat } = this.playingSeat(this.connectedSeat(credentials)).view;
-    return readSeatDetails(snapshot.players, seat);
+    const details = readSeatDetails(snapshot.players, seat);
+    if (targetSeat === undefined) return details;
+    const target = details.warlords[targetSeat];
+    if (!Number.isSafeInteger(targetSeat) || targetSeat < 0 || target === undefined)
+      throw new RoomError(400, `当前对局没有座位 ${targetSeat}`);
+    return { warlords: [target], hand: targetSeat === seat ? details.hand : [] };
   }
 
   readLog(

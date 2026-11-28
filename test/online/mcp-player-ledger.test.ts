@@ -37,14 +37,14 @@ function expectCashLedger(
 const settlements = [
   {
     seed: 11,
-    turn: 64,
+    turn: 133,
     label: "变卖清偿",
     assets: [
-      { kind: "treasure", id: "pushan-21" },
+      { kind: "treasure", id: "doudai-28" },
       { kind: "property", id: "prop-linzi" },
     ],
   },
-  { seed: 3, turn: 47, label: "认破产", assets: [] },
+  { seed: 11, turn: 133, label: "认破产", assets: [] },
 ] as const;
 
 // 两局都走完选都、托管和终局，定向验证时才运行。

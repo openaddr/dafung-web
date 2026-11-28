@@ -75,8 +75,8 @@ export async function serveMcpPlayerHttp(port = PORT) {
             { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } },
             { status: 404 },
           );
-        // MCP 的 GET 事件流可以一直等到下一次请求。
-        if (req.method === "GET") server.timeout(req, 0);
+        // GET 事件流和 POST 工具等待由 MCP 自己管理时限。
+        if (req.method === "GET" || req.method === "POST") server.timeout(req, 0);
         return transport.handleRequest(req);
       },
     });
