@@ -71,13 +71,11 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   ]);
   applySeatEventsForTest(replica, e, observer);
   const fx = extractBatchEvents({ ...replica.snapshot, board: MAP.board }, events, prePositions);
-  const supply = fx
-    .filter((event) => event.kind === "textFloat")
-    .filter((event) => event.text === "获锦囊一封");
-  expect(supply.map((event) => event.atTile)).toEqual([14, 15, 16]);
-  const march = fx.findIndex((event) => event.kind === "tokenMoved");
-  expect(march).toBeGreaterThanOrEqual(0);
-  expect(march).toBeLessThan(fx.indexOf(supply[0]));
+  const march = fx.find((event) => event.kind === "tokenMoved");
+  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([undefined, 14, 15]);
+  expect(fx).toContainEqual(
+    expect.objectContaining({ kind: "textFloat", text: "获锦囊一封", atTile: 16 }),
+  );
   expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: before.length + 3,
@@ -110,14 +108,12 @@ it.each([
   expect(e.turnPhase).toBe("AwaitingReaction");
   const opening: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, owner)));
   applySeatEventsForTest(beforeMarch, e, owner);
-  const supply = extractBatchEvents(
+  const march = extractBatchEvents(
     { ...beforeMarch.snapshot, board: MAP.board },
     opening,
     prePositions,
-  )
-    .filter((event) => event.kind === "textFloat")
-    .filter((event) => event.text === "获锦囊一封");
-  expect(supply.map((event) => event.atTile)).toEqual([14]);
+  ).find((event) => event.kind === "tokenMoved");
+  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([undefined, 14]);
   expect(seatReplicaForTest(e, seat).snapshot.players[seat].jinnangHand).toEqual([
     ...before,
     cards[0],

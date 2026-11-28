@@ -19,6 +19,7 @@ import { skillById } from "@dafung/core/engine/skills";
 import { DiceOverlay } from "@app/fx/DiceOverlay";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
+import { marchInspectionOf } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
 import {
   checkpointGameDiagnostics,
@@ -34,6 +35,7 @@ import { ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { SkillChoiceBanner } from "./SkillChoiceBanner";
 import { GameTopBar } from "./GameTopBar";
 import { MatchPanel } from "./MatchPanel";
+import { MarchPanel } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { PileButtons } from "./PileButtons";
@@ -187,6 +189,18 @@ function GameScreenLive({
   const players = useStablePlayers(snapshot.players);
   const seatBoard = useMemo(() => readSeatBoard(players, map), [players, map]);
   const { board } = map;
+  const inspectionMarch = marchInspectionOf(snapshot);
+  const inspectionSeat = inspectionMarch?.seat;
+  const inspectionTile = inspectionMarch?.tileIndex;
+  const tokenBoard = useMemo(() => {
+    if (inspectionSeat === undefined || inspectionTile === undefined) return seatBoard;
+    return {
+      ...seatBoard,
+      seats: seatBoard.seats.map((seat, index) =>
+        index === inspectionSeat ? { ...seat, position: inspectionTile } : seat,
+      ),
+    };
+  }, [seatBoard, inspectionSeat, inspectionTile]);
   // 挂载时已入座;座位缺位表示快照与座位表不一致,直取使接线错误暴露。
   const selfPlayer = players[selfSeat];
   const { warlords, hand } = useMemo(() => readSeatDetails(players, selfSeat), [players, selfSeat]);
@@ -493,13 +507,6 @@ function GameScreenLive({
         </>
       );
     }
-    if (!peeking && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll") {
-      return (
-        <p className="match-action-copy" role="status">
-          自动掷骰行军…
-        </p>
-      );
-    }
     return null;
   })();
 
@@ -529,7 +536,7 @@ function GameScreenLive({
         <section id="board-wrap" className="board-area" aria-label="沙盘">
           <BoardView
             board={board}
-            seatBoard={seatBoard}
+            seatBoard={tokenBoard}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={handleTileClick}
@@ -566,7 +573,11 @@ function GameScreenLive({
                   }
                 : undefined
             }
-            activeTileIndex={activeSeat === null ? null : seatBoard.seats[activeSeat].position}
+            activeTileIndex={
+              activeSeat === null || marching.has(tokenBoard.seats[activeSeat].id)
+                ? null
+                : tokenBoard.seats[activeSeat].position
+            }
             activePlayerId={activeSeat === null ? undefined : seatBoard.seats[activeSeat].id}
             isSetupPhase={snapshot.phase === "Setup"}
             skipTokenIds={marching}
@@ -614,6 +625,7 @@ function GameScreenLive({
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
+          {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
           {opening === null && !gameOver && (!rackHidden || skillBanner !== null) && (
             <HandZone
               inert={peeking}

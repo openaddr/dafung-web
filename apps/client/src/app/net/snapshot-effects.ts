@@ -9,7 +9,12 @@
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
-import type { CashArrivalCue, PresentationEvent } from "@app/fx/presentation";
+import type {
+  CashArrivalCue,
+  MarchInspection,
+  MarchReadout,
+  PresentationEvent,
+} from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import { createEngineSink } from "@app/fx/sinks";
 import {
@@ -178,7 +183,10 @@ export class SnapshotEffects {
   }
 
   /** 直译最新事件批，以更新前的位置确定本批行军的起点。 */
-  play(prePositions: ReadonlyArray<number | null>): void {
+  play(
+    prePositions: ReadonlyArray<number | null>,
+    previousInspection: MarchInspection | null = null,
+  ): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
     this.enqueuedBatchSeq = net.eventBatchSeq;
@@ -203,6 +211,7 @@ export class SnapshotEffects {
       prePositions,
       this.getSelfSeat(),
       this.cursors,
+      previousInspection,
     );
     const cue = this.cursors.cityIncome;
     const income = cue !== null && cue.round === victory?.round ? cue.cue : undefined;
@@ -306,5 +315,10 @@ export class SnapshotEffects {
     this.fxSink.discardCashFlights();
     getAudio().stop("presentation", "fade");
     abandonAllMarches();
+    let readout: MarchReadout | null = null;
+    for (const event of chunk.events) {
+      if (event.kind === "marchReadout") readout = event.readout;
+    }
+    useFxStore.getState().setMarchReadout(readout);
   }
 }

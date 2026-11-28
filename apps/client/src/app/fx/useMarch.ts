@@ -5,9 +5,8 @@
 // transform,连棋盘对象都不摸(FxSink 签名已编译期禁引擎)。
 // 单写者(ADR-0029 不变量②/#609):每枚棋子的视觉位置同一时刻只有一个写入者,归属
 // 单位 = per-id 行军会话(sessions:棋子 id → 会话)。会话持令牌与待播段队列:
-//   - 同批(anchorMarches 同一轮 openMarchBatch)内同 id 重复锚定 = 同会话追加段,
-//     顺序播(#608 后每段本就是成品坐标序列,相邻段起终点天然衔接);
-//   - 跨批新锚 = 顶替:旧会话令牌随 Map 覆写作废,旧动画在段边界因身份比对失败
+//   - 同批或同一次行军的拦检余段：追加进同一会话，保留已在播放的驿道。
+//   - 跨批新行军 = 顶替:旧会话令牌随 Map 覆写作废,旧动画在段边界因身份比对失败
 //     自终止,新会话直切到自己的出发槽位(禁 glide);
 //   - 边界(abandonMarch/abandonAllMarches/resetFx)按 id 作废会话。
 // 介质与接管机制(与旧版一致):React 版棋子由 TokenLayer 声明式渲染(ADR-0042 起
@@ -24,7 +23,7 @@ import type { BoardPos } from "@dafung/core/engine/board";
 import { useFxStore } from "./fxStore";
 import { getAudio } from "./audio";
 import { delay, FX, MARCH, nextFrame } from "./timings";
-import type { MarchSegmentFrames, MarchStart } from "./presentation";
+import type { MarchCues, MarchSegmentFrames, MarchStart } from "./presentation";
 import { LINE_PAINT, pathEffectBox, placeEffectViewport } from "./effect-viewport";
 
 /** 行军接管中的棋子当前坐标(逻辑系)。只在 beginMarch/帧推进时写入,被 TokenLayer 读取。 */
@@ -36,6 +35,7 @@ export const marchPos = new Map<string, { x: number; y: number }>();
  *  不挂墙钟(ADR-0029 §2)。 */
 interface MarchSession {
   batch: number;
+  turn: number | undefined;
   segments: Array<readonly MarchSegmentFrames[]>;
   startTile: number | undefined;
 }
@@ -117,19 +117,28 @@ function releaseTokenCut(moverId: string): void {
 
 /** 命令提交后、sync 渲染前调用(生产入口 = anchorMarches 经 sink.marchBegin):把
  *  mover 放进接管集并锚在提取时烤好的出发槽位。
- *  会话语义(#609):同批重复锚定 = 追加段(锚点不覆写——旧「有锚即覆写」正是同批
- *  双预塞错接起点的病根);跨批 = 顶替(旧会话作废,新会话首帧直切)。 */
+ *  同批或同一次行军的拦检余段继续排队。新批开启另一场行军时直切到新起点。 */
 export function beginMarch(
   moverId: string,
   keyframes: readonly MarchSegmentFrames[],
   start: MarchStart,
 ): void {
   const existing = sessions.get(moverId);
-  if (existing != null && existing.batch === marchBatch) {
-    existing.segments.push(keyframes); // 同批多段:段队列衔接
+  if (
+    existing != null &&
+    (existing.batch === marchBatch || (start.turn !== undefined && existing.turn === start.turn))
+  ) {
+    existing.batch = marchBatch;
+    existing.turn = start.turn;
+    existing.segments.push(keyframes);
     return;
   }
-  sessions.set(moverId, { batch: marchBatch, segments: [keyframes], startTile: start.tileIndex });
+  sessions.set(moverId, {
+    batch: marchBatch,
+    turn: start.turn,
+    segments: [keyframes],
+    startTile: start.tileIndex,
+  });
   marchPos.set(moverId, { ...start.position });
   cutTokenTo(moverId, start.position);
   useFxStore.getState().addMarching(moverId);
@@ -178,6 +187,7 @@ function highlightSegment(flow: readonly BoardPos[]): void {
 export async function animateMove(
   moverId: string,
   keyframes: readonly MarchSegmentFrames[],
+  cues?: MarchCues,
 ): Promise<void> {
   const session = sessions.get(moverId);
   if (session == null || !session.segments.includes(keyframes)) return;
@@ -196,6 +206,10 @@ export async function animateMove(
   // 无 DOM 运行时(bun 单测):无渲染面可写,段簿记照走真实收尾语义。
   if (typeof document === "undefined") {
     depart();
+    for (const [index, segment] of keyframes.entries()) {
+      cues?.depart(segment);
+      cues?.arrive(index);
+    }
     endIfLast();
     return;
   }
@@ -224,7 +238,8 @@ export async function animateMove(
     return alive() && token.isConnected;
   };
 
-  for (const seg of keyframes) {
+  for (const [index, seg] of keyframes.entries()) {
+    cues?.depart(seg);
     for (let i = 1; i < seg.points.length; i++) {
       if (!(await step(seg.points[i].x, seg.points[i].y))) {
         endMarch(moverId, session); // 会话已死→幂等空转;节点失联→无接管可交接,收会话
@@ -232,6 +247,7 @@ export async function animateMove(
       }
     }
     highlightSegment(seg.flow);
+    cues?.arrive(index);
   }
 
   token.style.transitionDuration = "";

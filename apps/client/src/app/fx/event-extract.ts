@@ -7,10 +7,8 @@
 // 坐标口径:提取期将事件指定的棋盘格或玩家当前位置换算为逻辑坐标;行军/印章/落格
 // 脉冲的播放几何同样在提取拍算死(不变量①提取即定格,
 // ADR-0029/#608:tokenMoved 全烤 keyframes、印章与落格脉冲自带坐标),播放期零读
-// 可变引擎态。行军路径(#385):marchArrived/capitalHalt 事件
-// 自带 MovePath 摘要,marchEvent 按事件内路径播——合并批(联机单 tick 多转移)多段
-// 行军各播各段,不再依赖引擎 lastMove 单槽;反应窗续走的余段用转移前位置(prePositions)
-// 截短——与单机 remainingMarchPath 同一公式;对不上的路径不播动画、不做 diff 重建。
+// 可变引擎态。落格用事件自带路径，拦检用开窗城格与单环驿道定格已走前缀；
+// 后续行军段从该城续走。每段分别定格，合并批不依赖快照的 lastMove。
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
@@ -26,10 +24,7 @@ import {
   heroDefOf,
   type FxPresentedKind,
 } from "@dafung/core/engine/event-tiers";
-import type {
-  SeatPresentationPlayer,
-  SeatPresentationState,
-} from "@dafung/core/protocol/seat-record";
+import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/tokenSlots";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
@@ -40,6 +35,11 @@ import type {
   CityDamageSound,
   DuelSide,
   FxSink,
+  MarchCityDraw,
+  MarchDuelResult,
+  MarchInspection,
+  MarchMoving,
+  MarchRoll,
   MarchSegmentFrames,
   MarchStart,
   PresentationEvent,
@@ -49,6 +49,8 @@ import type {
 
 /** 归账线索随同一次对局的演出消费跨批保存。 */
 interface ExtractCursors {
+  marchRoll: (MarchRoll & { from: number }) | null;
+  marchInspection: { seat: number; turn: number; tileIndex: number } | null;
   /** 归账音按末尾一拨持城收益的轮次跨批续接。 */
   cityIncome: { round: number; cue: CashArrivalCue } | null;
   cityRewards: Map<string, CashArrivalCue>;
@@ -57,7 +59,13 @@ interface ExtractCursors {
 }
 
 export function createExtractCursors(): ExtractCursors {
-  return { cityIncome: null, cityRewards: new Map(), fireWallReward: null };
+  return {
+    marchRoll: null,
+    marchInspection: null,
+    cityIncome: null,
+    cityRewards: new Map(),
+    fireWallReward: null,
+  };
 }
 
 const CITY_DAMAGE_SOUND: Record<CityDamageImpact, CityDamageSound> = {
@@ -289,31 +297,26 @@ function sealEvent(
 }
 
 // ─────────────────────── 行军路径解析 ───────────────────────
-/** 提取拍烤制行军逐帧坐标(不变量①提取即定格,ADR-0029/#608):整条行走序列在此
- *  算死——每段「起点中心 → 终点」的坐标数组(#928/ADR-0044 驿道恒直线,无途经点)
- *  + 驿道流光折线,播放器纯哑渲染、零读引擎。槽位偏移按批终占用算,公式与 TokenLayer
- *  声明式分组同源(tokenSlots 单源)。只烤几何不烤时长——段时长由 useMarch 按
- *  timings.MARCH 现算(保 scStage 缩放)。isLast 以批终落位为准(批内近似,ADR-0029
- *  §1 绊线:同座位批内多段位移机制化时须重审)——中间段不止槽,相邻段起终点严丝合缝。 */
+/** 逐帧坐标在提取拍定格，末格用棋子层同一套槽位公式。 */
 function bakeMarchKeyframes(
-  state: SeatPresentationState,
-  player: SeatPresentationPlayer,
+  board: SeatPresentationState["board"],
   remainder: MovePath,
+  slot: BoardPos,
+  draws: readonly MarchCityDraw[],
 ): MarchSegmentFrames[] {
-  const board = state.board;
-  const slot = tokenSlotOffset(state.players, player);
   const segments: MarchSegmentFrames[] = [];
   let prev = remainder.from;
-  for (const tile of remainder.traversed) {
-    const isLast = tile === player.position;
+  for (const [index, tile] of remainder.traversed.entries()) {
+    const isLast = index === remainder.traversed.length - 1;
     const center = board.positionOf(tile);
     const end = isLast ? { x: center.x + slot.x, y: center.y + slot.y } : center;
+    const cityDraw = draws.find(({ tileIndex }) => tileIndex === prev);
     segments.push({
       points: [board.positionOf(prev), end],
       flow: [board.positionOf(prev), center],
+      ...(cityDraw === undefined ? {} : { cityDraw }),
     });
     prev = tile;
-    if (isLast) break;
   }
   return segments;
 }
@@ -330,12 +333,15 @@ function marchEvent(
   seat: number,
   ev: { tileIndex: number; path: MovePath },
   start: MarchStart | null,
+  slot: BoardPos,
+  draws: readonly MarchCityDraw[],
+  moving: MarchMoving | undefined,
 ): PresentationEvent | null {
   const player = state.players[seat];
   const path = ev.path;
   if (path.landIndex !== ev.tileIndex) return null; // 对不上:不播动画,不重建 diff
   // 落点比较用事件自带字段(#597 Q3 零成本修正:旧实现取批终 player.position)
-  if (start === null || start.tileIndex === ev.tileIndex) return null;
+  if (start === null) return null;
   const onPath = path.from === start.tileIndex || path.traversed.includes(start.tileIndex);
   if (!onPath) return null;
   const remainder = remainingMarchPath(path, start.tileIndex, ev.tileIndex);
@@ -343,37 +349,10 @@ function marchEvent(
   return {
     kind: "tokenMoved",
     playerId: player.id,
-    start,
-    keyframes: bakeMarchKeyframes(state, player, remainder),
+    start: moving === undefined ? start : { ...start, turn: moving.turn },
+    keyframes: bakeMarchKeyframes(state.board, remainder, slot, draws),
+    ...(moving === undefined ? {} : { march: moving }),
   };
-}
-
-/** 行军落位表现(落格 marchArrived / 驻跸 capitalHalt 共用):行军动画 +
- *  驻跸印章与文案。驻跸两态(途经必停 / 恰落己都城)按规则都结算驻跸补给,凡
- *  落点=己都城即盖「驻」章出文案(恰落态无 capitalHalt 事件,由落点字段直读);
- *  补给铜钱雨由随后的 cashChanged(reason="supply") 事件自产,压轴。
- *  announce(S7):插在行军与驻章之间的全屏宣告(都城停横幅),present 串行 await
- *  时序=行军 → 宣告 → 驻章。 */
-function arrivalPresentation(
-  state: SeatPresentationState,
-  seat: number,
-  ev: { tileIndex: number; path: MovePath },
-  start: MarchStart | null,
-  halted: boolean,
-  passedCityDraws: readonly PresentationEvent[],
-  announce?: PresentationEvent,
-): PresentationEvent[] {
-  const out: PresentationEvent[] = [];
-  const march = marchEvent(state, seat, ev, start);
-  if (march) out.push(march);
-  out.push(...passedCityDraws);
-  if (announce) out.push(announce);
-  // 恰落己都城与路过必停共用驻章。门闩随驻跸条带，补给声随实际回体或银两抵达。
-  if (halted || ev.tileIndex === state.players[seat].capitalIndex) {
-    out.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
-    out.push(textFloater(state, seat, "驻跸补给"));
-  }
-  return out;
 }
 
 /** 耗竭宣告使用归零一击的来源、降级和失城清单，城名按棋盘查得。 */
@@ -452,19 +431,16 @@ export function extractBatchEvents(
   prePositions?: ReadonlyArray<number | null>,
   selfSeat: number | null = null,
   cursors = createExtractCursors(),
+  previousInspection: MarchInspection | null = null,
 ): PresentationEvent[] {
   // 批内预处理:横幅只在最后一个 turnStarted 弹(联机合并 tick 多回合链接时只报终态,
   // 与旧快照级横幅去重同观感;单机批恒 ≤1 个 turnStarted,不受影响)。
   const lastTurnStartIdx = lastTurnStartIndex(events);
   const events_: PresentationEvent[] = [];
-  const passedCityDraws: PresentationEvent[] = [];
+  const passedCityDraws: (MarchCityDraw & { seat: number })[] = [];
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
-  const finishMarchDraws = () => {
-    const draws = passedCityDraws.splice(0);
-    arrivalDrawCovered = draws.includes(drawSound);
-    return draws;
-  };
+  let marchDuel: MarchDuelResult | null = null;
   const foldedBooks = new Set<string>();
   const transferSounds = treasureTransferSounds(events);
   const deliveries = events.filter((ev) => ev.kind === "treasureTraded");
@@ -473,11 +449,23 @@ export function extractBatchEvents(
       (deal) => deal.buyerSeat === seat && deal.turn === ev.turn && deal.round === ev.round,
     );
   const pre = (seat: number): number | null => prePositions?.[seat] ?? null;
+  if (previousInspection !== null) {
+    const { seat, turn, tileIndex, die } = previousInspection;
+    const from = pre(seat);
+    if (from === null) throw new Error("拦检摘要缺少本次行军起点");
+    cursors.marchInspection = { seat, turn, tileIndex };
+    cursors.marchRoll = { seat, turn, die, from };
+  }
   const tokens = state.players.map(({ id, position, isBankrupt }, seat) => ({
     id,
     position: pre(seat) ?? position,
     isBankrupt,
   }));
+  const pendingInspection =
+    cursors.marchInspection?.turn === events[0]?.turn ? cursors.marchInspection : null;
+  if (pendingInspection !== null) {
+    tokens[pendingInspection.seat].position = pendingInspection.tileIndex;
+  }
   for (const ev of events) {
     // 本批稍后破产的棋子在那之前仍占槽。
     if (ev.kind === "playerBankrupt") tokens[eventSeat(state.players, ev)].isBankrupt = false;
@@ -489,7 +477,52 @@ export function extractBatchEvents(
     return { x: center.x + slot.x, y: center.y + slot.y };
   };
   const marchStart = (seat: number): MarchStart | null =>
-    pre(seat) === null ? null : { tileIndex: tokens[seat].position, position: tokenAnchor(seat) };
+    pre(seat) === null && pendingInspection?.seat !== seat
+      ? null
+      : { tileIndex: tokens[seat].position, position: tokenAnchor(seat) };
+  const board = state.board;
+  const rollFor = (seat: number, turn: number) => {
+    const roll = cursors.marchRoll;
+    return roll?.seat === seat && roll.turn === turn ? roll : null;
+  };
+  const marchActor = ({ seat, turn, die }: MarchRoll) => {
+    const { guohao, colorIndex } = state.players[seat];
+    return { seat, turn, die, guohao, colorIndex };
+  };
+  const moving = (roll: MarchRoll, walked: number): MarchMoving => ({
+    ...marchActor(roll),
+    stage: "moving",
+    walked,
+    duel: marchDuel === "stopped" ? null : marchDuel,
+  });
+  const showPassedDraws = (draws: typeof passedCityDraws) => {
+    for (const { seat, audible, count, tileIndex } of draws) {
+      if (audible) events_.push(drawSound);
+      events_.push(textFloaterAtTile(state, seat, `锦囊 +${count}`, tileIndex));
+    }
+  };
+  const moveToken = (seat: number, ev: { tileIndex: number; path: MovePath }, turn: number) => {
+    const start = marchStart(seat);
+    tokens[seat].position = ev.tileIndex;
+    const draws = passedCityDraws.splice(0);
+    arrivalDrawCovered = draws.some(({ audible }) => audible);
+    const roll = rollFor(seat, turn);
+    const walked =
+      start === null || start.tileIndex === ev.path.from
+        ? 0
+        : ev.path.traversed.indexOf(start.tileIndex) + 1;
+    const march = marchEvent(
+      state,
+      seat,
+      ev,
+      start,
+      tokenSlotOffset(tokens, tokens[seat]),
+      draws,
+      roll === null ? undefined : moving(roll, walked),
+    );
+    if (march === null) showPassedDraws(draws);
+    else events_.push(march);
+  };
 
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
@@ -499,34 +532,57 @@ export function extractBatchEvents(
         break;
       case "diceRolled": {
         // 掷骰签单节拍(#927,统一原则):不再区分 bot/人类速度档,点数直译。
-        events_.push({ kind: "diceRolled", die: ev.die });
-        break;
-      }
-      case "marchArrived": {
         const seat = eventSeat(state.players, ev);
-        events_.push(
-          ...arrivalPresentation(state, seat, ev, marchStart(seat), false, finishMarchDraws()),
-        );
-        tokens[seat].position = ev.tileIndex;
+        const roll = { seat, turn: ev.turn, die: ev.die, from: tokens[seat].position };
+        cursors.marchRoll = roll;
+        marchDuel = null;
+        events_.push({ kind: "diceRolled", die: ev.die, march: moving(roll, 0) });
         break;
       }
+      case "marchArrived":
       case "capitalHalt": {
-        // 驻跸必停:引擎此态不发 marchArrived,行军动画由本事件的落点+路径字段直读
-        // (#385:截断到都城的路径随事件走);都城停全屏宣告(S7)插行军与驻章之间,
-        // 补给铜钱雨由随后 cashChanged(reason="supply") 压轴。
         const seat = eventSeat(state.players, ev);
-        events_.push(
-          ...arrivalPresentation(
-            state,
-            seat,
-            ev,
-            marchStart(seat),
-            true,
-            finishMarchDraws(),
-            haltBannerEvent(state, seat, ev.tileIndex),
-          ),
-        );
-        tokens[seat].position = ev.tileIndex;
+        moveToken(seat, ev, ev.turn);
+        const capitalHalt = ev.kind === "capitalHalt";
+        const ownCapital = capitalHalt || ev.tileIndex === state.players[seat].capitalIndex;
+        const roll = rollFor(seat, ev.turn);
+        if (roll !== null) {
+          let supply = 0;
+          let cards = 0;
+          for (let j = i + 1; j < events.length; j++) {
+            const result = events[j];
+            if (result.turn !== ev.turn || result.kind === "turnEnded") break;
+            if (result.seat !== seat) continue;
+            if (ownCapital && result.kind === "cashChanged" && result.reason === "supply") {
+              supply += result.delta;
+            }
+            if (
+              result.kind === "jinnangDrawn" &&
+              result.reason === "cityArrived" &&
+              result.tileIndex === ev.tileIndex
+            )
+              cards += result.count;
+          }
+          events_.push({
+            kind: "marchReadout",
+            readout: {
+              ...marchActor(roll),
+              stage: "arrived",
+              cityName: board.at(ev.tileIndex).name,
+              duel: marchDuel,
+              capitalHalt,
+              supply,
+              cards,
+            },
+          });
+        }
+        if (capitalHalt) events_.push(haltBannerEvent(state, seat, ev.tileIndex));
+        if (ownCapital) {
+          events_.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
+          events_.push(textFloaterAtTile(state, seat, "驻跸补给", ev.tileIndex));
+        }
+        cursors.marchInspection = null;
+        cursors.marchRoll = null;
         break;
       }
       case "capitalSelected": {
@@ -864,7 +920,28 @@ export function extractBatchEvents(
         break;
       }
       case "reactionOpened": {
-        if (ev.view.kind === "march") events_.push(...passedCityDraws.splice(0));
+        if (ev.view.kind === "march") {
+          const { userSeat: seat, tileIndex } = ev.view;
+          const roll = rollFor(seat, ev.turn);
+          const from = roll === null ? tokens[seat].position : roll.from;
+          const path = board.computePath(
+            from,
+            board.forwardDistance(from, tileIndex),
+            state.players[seat].capitalIndex,
+          );
+          moveToken(seat, { path, tileIndex }, ev.turn);
+          cursors.marchInspection = { seat, turn: ev.turn, tileIndex };
+          if (roll !== null)
+            events_.push({
+              kind: "marchReadout",
+              readout: {
+                ...marchActor(roll),
+                stage: "inspection",
+                cityName: board.at(tileIndex).name,
+              },
+            });
+          marchDuel = null;
+        }
         events_.push({ kind: "reactionOpened" });
         break;
       }
@@ -879,6 +956,8 @@ export function extractBatchEvents(
         const mover = duel.sides.find((side) => side.seat !== seat);
         if (mover === undefined) throw new Error("reactionAnswered:拦检拼点缺行人");
         eventSeatPlayer(state.players, mover.seat, "拦检行人");
+        marchDuel =
+          duel.winnerSeat === seat ? "stopped" : duel.winnerSeat === null ? "tie" : "escaped";
         events_.push(
           jinnangLines(tokens[seat].id, ev.cardId, tokenAnchor(seat), [tokenAnchor(mover.seat)]),
         );
@@ -971,9 +1050,13 @@ export function extractBatchEvents(
           if (ownDraw) events_.push(drawSound);
           events_.push(textFloater(state, seat, text));
         } else if (ev.reason === "cityPassed") {
-          // 经过事件早于本段落位，等本段行军播放完成或开拦检窗时再显示。
-          if (ownDraw && !passedCityDraws.includes(drawSound)) passedCityDraws.push(drawSound);
-          passedCityDraws.push(textFloaterAtTile(state, seat, text, ev.tileIndex));
+          passedCityDraws.push({
+            seat,
+            tileIndex: ev.tileIndex,
+            count: ev.count,
+            audible: ownDraw && !passedCityDraws.some(({ audible }) => audible),
+            ...board.positionOf(ev.tileIndex),
+          });
         } else {
           // 到达己城的摸牌仍属于本段，若前面的经过已经入声，只补这一城的浮字。
           if (ownDraw && !arrivalDrawCovered) events_.push(drawSound);
@@ -998,6 +1081,8 @@ export function extractBatchEvents(
         break;
       }
       case "turnStarted": {
+        cursors.marchInspection = null;
+        cursors.marchRoll = null;
         if (i === lastTurnStartIdx) {
           const seat = eventSeat(state.players, ev);
           const p = state.players[seat];
@@ -1025,7 +1110,7 @@ export function extractBatchEvents(
     }
   }
 
-  events_.push(...passedCityDraws);
+  showPassedDraws(passedCityDraws);
   return events_;
 }
 

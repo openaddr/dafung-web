@@ -1,22 +1,25 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
-import { seatSummary } from "./seat-summary";
+import { seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 // bun 测试进程无 Vite define:GameScreen 全图经 SettingsDialog 触达 version.ts,其
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
+import { marchStartTile } from "@app/fx/useMarch";
+import { waitForGameArchive } from "@app/gameLogArchive";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { targetCandidates } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
+import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
@@ -34,7 +37,10 @@ let GameScreen: GameScreenModule["GameScreen"];
 let setController: RegistryModule["setController"];
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
-type WiringController = GameControllerClass & { resync(remainingMs?: number): void };
+type WiringController = GameControllerClass & {
+  resync(remainingMs?: number): void;
+  play(command: GameCommand): void;
+};
 let newWiringController: (e: GameEngine) => WiringController;
 
 const guanzhongData = rawGuanzhongData as MapData; // JSON 导入 tier 丢字面量,cast 同 map-storage-wiring #1316 形
@@ -74,6 +80,8 @@ function seedPlayingEngine(): GameEngine {
 let container: HTMLElement | null = null;
 let root: Root | null = null;
 let clock: ReturnType<typeof installControlledClock>;
+const indexedDb = new IDBFactory();
+let originalIndexedDb: PropertyDescriptor | undefined;
 
 /** act() 内挂 GameScreen;卸载统一走 afterEach。 */
 function mount(): HTMLElement {
@@ -181,6 +189,8 @@ function plantableCityTile(
 
 beforeAll(async () => {
   ensureHappyDom();
+  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   // 环境缝(matchMedia stub 同族,#1284 配方):happy-dom 无排版引擎,底板 svg
   // clientWidth/Height 恒 0——boardHost 的 commit 拍真值断言(ensureBoardPxPerUnit,
   // 零兜底设计)当场炸;document.fonts.ready 同缺席。给中性真值(844×390 标准档)
@@ -217,6 +227,12 @@ beforeAll(async () => {
         throw new Error(`接线场景不接受 ${cmd.type}`);
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
       this.resync();
+    }
+
+    play(command: GameCommand): void {
+      this.e.submitCommand(command);
+      this.acceptSeatEvents(seatEventBatch(this.e, this.mySeat), performance.now());
+      this.sync();
     }
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
     resync(remainingMs?: number): void {
@@ -260,6 +276,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await settle();
+  const gameId = useGameStore.getState().snapshot?.gameId;
   if (root != null) {
     act(() => root!.unmount());
     root = null;
@@ -271,13 +288,52 @@ afterEach(async () => {
   useNetStore.getState().reset();
   useFxStore.getState().resetFx();
   clock.restore();
+  if (gameId !== undefined) await waitForGameArchive(gameId);
 });
 
 afterAll(async () => {
   // 排干 React 调度器余拍(模板同款):release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await Bun.sleep(0);
+  for (const { name } of await indexedDb.databases()) {
+    if (name === undefined) throw new Error("测试归档库无名称");
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDb.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  }
+  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
+  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
+});
+
+it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走余段", async () => {
+  const engine = seedPlayingEngine();
+  const mover = engine.players[1];
+  for (const op of [
+    { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+    { kind: "placePlayer", seat: 1, position: 13 },
+    { kind: "grantProperty", seat: 0, propertyId: "prop-xianyang", level: 1 },
+    { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
+    { kind: "pinDice", channel: "march", values: [3] },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  engine.submitCommand({ type: "rollAndMove" });
+  const controller = newWiringController(engine);
+  setController(controller, guanzhongData);
+  act(() => controller.resync());
+  const el = mount();
+  const panel = el.querySelector('aside[aria-label="对局操作"]')!;
+  expect(panel.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
+  expect(panel.querySelector('[aria-label="掷骰 3 点"]')).not.toBeNull();
+  expect(panel.textContent).not.toContain("到达凉州");
+
+  await act(async () => {
+    controller.play({ type: "respondReaction", seat: 0, use: false });
+    expect(marchStartTile(mover.id)).toBe(15);
+  });
+  expect(engine.players[1].position).toBe(16);
 });
 
 it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
