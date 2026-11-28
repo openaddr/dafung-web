@@ -38,8 +38,8 @@ import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { PileButtons } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
-import { ActionBar } from "./ActionBar";
-import { jinnangPlay } from "./jinnang-play";
+import { ActionBar, JinnangReading } from "./ActionBar";
+import { useJinnangPlay } from "./jinnang-play";
 import { reactionDiagnostics, reactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
 import { WarReportDrawer } from "./WarReportDrawer";
@@ -238,7 +238,7 @@ function GameScreenLive({
     }
   }, [peeking, closeInspection, closeWarlordsInspection]);
 
-  const jinnang = jinnangPlay(seatView, act);
+  const jinnang = useJinnangPlay(seatView, act);
   const {
     identity: reactionIdentity,
     scope: reactionScope,
@@ -476,13 +476,18 @@ function GameScreenLive({
     }
     if (reactionAction !== null) {
       return (
-        <ReactionBanner
-          key={reactionScope}
-          {...reactionAction}
-          rackHidden={rackHidden}
-          locked={seatView.reaction?.canRespond !== true}
-          onLockChange={preparing ? undefined : onReactionLockChange}
-        />
+        <>
+          {!rackHidden && reaction?.hand.selection != null && (
+            <JinnangReading cardId={reaction.hand.selection.cardId} />
+          )}
+          <ReactionBanner
+            key={reactionScope}
+            {...reactionAction}
+            rackHidden={rackHidden}
+            locked={seatView.reaction?.canRespond !== true}
+            onLockChange={preparing ? undefined : onReactionLockChange}
+          />
+        </>
       );
     }
     if (!peeking && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll") {
@@ -615,10 +620,13 @@ function GameScreenLive({
                 skillBooks={rackBooks}
                 onReadBook={
                   interactive && !peeking
-                    ? (treasureId) => act({ type: "selectSkillBook", treasureId })
+                    ? (treasureId) => {
+                        if (act({ type: "selectSkillBook", treasureId }).status === "draft")
+                          jinnang?.clearReading();
+                      }
                     : undefined
                 }
-                junshi={jinnang?.hand}
+                playWindow={jinnang?.hand}
                 reaction={reaction?.hand}
                 skillBanner={skillBanner}
               />
@@ -675,7 +683,11 @@ function GameScreenLive({
           </DialogPeekInspection.Provider>
         )}
         {!gameOver && rackInspection?.kind === "jinnang" && (
-          <JinnangDetailSheet cardId={rackInspection.cardId} onClose={closeRackInspection} />
+          <JinnangDetailSheet
+            cardId={rackInspection.cardId}
+            unavailableReason={rackInspection.unavailableReason}
+            onClose={closeRackInspection}
+          />
         )}
         {!gameOver && rackInspection?.kind === "skill" && (
           <SkillGlossaryDialog target={rackInspection.target} onClose={closeRackInspection} />

@@ -1,9 +1,16 @@
+import { useState } from "react";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
+import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
 import type { GameSnapshot } from "@app/store/gameStore";
-import type { SeatInteractionView, SeatIntent } from "@dafung/core/protocol/seat-interaction";
+import type {
+  SeatInteractionView,
+  SeatIntent,
+  SeatIntentResult,
+} from "@dafung/core/protocol/seat-interaction";
 
+export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
 const PRIMARY_ACTION = {
   selectTargets: { label: "选目标", variant: "primary" },
   nextTarget: { label: "下一步", variant: "primary" },
@@ -11,48 +18,108 @@ const PRIMARY_ACTION = {
   useSkill: { label: "发动", variant: "commit" },
 } as const;
 
+interface ReadingDraft {
+  gameId: string;
+  seat: number;
+  decisionPoint: string;
+  cardId: string;
+  handIndex: number;
+}
+
+export function jinnangUnavailableReason(option: ChoiceOption): string {
+  if (isReactionCard(jinnangCardOf(option.id))) return JINNANG_WRONG_PHASE;
+  if (option.reason === undefined) throw new Error(`锦囊选项 ${option.id} 缺少不可用原因`);
+  return option.reason;
+}
+
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
-export function jinnangPlay(
+export function useJinnangPlay(
   view: SeatInteractionView<GameSnapshot>,
-  act: (intent: SeatIntent) => void,
+  act: (intent: SeatIntent) => SeatIntentResult,
 ) {
-  const { jinnang } = view;
+  const [reading, setReading] = useState<ReadingDraft | null>(null);
+  const { jinnang, interactive, seat, decisionPoint, snapshot } = view;
   if (jinnang === null) return null;
-  const { options, selectedOption: selected, targets, stage, canConfirm } = jinnang;
+  const { options, selectedOption, targets, stage, canConfirm } = jinnang;
+  const readingOption =
+    reading !== null &&
+    reading.gameId === snapshot.gameId &&
+    reading.seat === seat &&
+    reading.decisionPoint === decisionPoint &&
+    selectedOption === null
+      ? options.find(
+          (option) =>
+            !option.available &&
+            option.id === reading.cardId &&
+            option.handIndex === reading.handIndex,
+        )
+      : undefined;
+  const selected = selectedOption ?? readingOption ?? null;
   const pendingCard = jinnang.pendingJinnang;
   const skill = jinnang.pendingSkill === null ? null : skillById(jinnang.pendingSkill.skillId);
+  const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
+  const readingCardId =
+    targets === null && selected !== null && !isSkillOption(selected) ? selected.id : undefined;
+  const confirmAction = readingCardId === undefined ? jinnang.confirmAction : "playCard";
+  const cancel = () => {
+    if (readingOption !== undefined) setReading(null);
+    else act({ type: "cancel" });
+  };
   const detail =
-    targets !== null
-      ? [
-          targets.domain === "city"
-            ? "选城"
-            : stage === "two-a"
-              ? "选第一位诸侯"
-              : stage === "two-b"
-                ? "选第二位诸侯"
-                : "选诸侯",
-          ...(targets.selectedLabels.length > 0
-            ? [`已选 ${targets.selectedLabels.join("、")}`]
-            : []),
-          ...(targets.unavailableReason === undefined ? [] : [targets.unavailableReason]),
-        ].join(" · ")
-      : selected?.levy !== undefined
-        ? `对其余 ${selected.levy.affectedSeats.length} 位诸侯各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
-        : undefined;
+    readingOption !== undefined
+      ? jinnangUnavailableReason(readingOption)
+      : targets !== null
+        ? [
+            targets.domain === "city"
+              ? "选城"
+              : stage === "two-a"
+                ? "选第一位诸侯"
+                : stage === "two-b"
+                  ? "选第二位诸侯"
+                  : "选诸侯",
+            ...(targets.selectedLabels.length > 0
+              ? [`已选 ${targets.selectedLabels.join("、")}`]
+              : []),
+            ...(targets.unavailableReason === undefined ? [] : [targets.unavailableReason]),
+          ].join(" · ")
+        : selected?.levy !== undefined
+          ? `对其余 ${selected.levy.affectedSeats.length} 位诸侯各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
+          : undefined;
   return {
     hasSkillCards: options.some(isSkillOption),
+    clearReading: () => setReading(null),
     hand: {
       options,
       targeting: targets !== null,
       selected,
-      selectedHandIndex: jinnang.selectedHandIndex,
+      selectedHandIndex: readingOption?.handIndex ?? jinnang.selectedHandIndex,
+      canSelect,
       onSelect(option: ChoiceOption | null) {
-        if (option === null) act({ type: "cancel" });
-        else if (isSkillOption(option)) act({ type: "selectSkill", optionId: option.id });
-        else if (option.handIndex !== undefined)
+        if (!canSelect) return;
+        if (option === null) {
+          cancel();
+          return;
+        }
+        if (isSkillOption(option)) {
+          setReading(null);
+          act({ type: "selectSkill", optionId: option.id });
+          return;
+        }
+        if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
+        if (option.available) {
+          setReading(null);
           act({ type: "selectCard", handIndex: option.handIndex });
-        else throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
+          return;
+        }
+        if (selectedOption !== null && act({ type: "cancel" }).status !== "draft") return;
+        setReading({
+          gameId: snapshot.gameId,
+          seat,
+          decisionPoint,
+          cardId: option.id,
+          handIndex: option.handIndex,
+        });
       },
     },
     targetStep: targets,
@@ -60,16 +127,19 @@ export function jinnangPlay(
       title: pendingCard?.cardId ?? skill?.name,
       targeting: targets !== null,
       detail,
-      primaryAction: hasDraft ? PRIMARY_ACTION[jinnang.confirmAction] : null,
+      readingCardId,
+      primaryAction: hasDraft ? PRIMARY_ACTION[confirmAction] : null,
       cancelLabel:
         skill !== null ? "作罢" : pendingCard !== null ? "取消选牌" : hasDraft ? "取消" : undefined,
       canConfirm,
-      canCancel: jinnang.canCancel,
+      canCancel: readingOption === undefined ? jinnang.canCancel : canSelect,
       canBack: jinnang.canBack,
       canPass: jinnang.canPass,
-      onPlay: () => act({ type: "confirm" }),
+      onPlay: () => {
+        if (canConfirm) act({ type: "confirm" });
+      },
       onPass: () => act({ type: "pass" }),
-      onCancel: () => act({ type: "cancel" }),
+      onCancel: cancel,
       onBack: stage === "two-b" ? () => act({ type: "back" }) : undefined,
     },
   };

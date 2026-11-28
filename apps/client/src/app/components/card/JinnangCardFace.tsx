@@ -11,7 +11,7 @@
 //
 // frameTone 是二期珍宝变体预留的品级框色通道(DESIGN §4.5「品级框色」),
 // 一期消费方不传(默认 none=基线墨框)。
-import type { HTMLAttributes, ReactElement } from "react";
+import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   jinnangAliasSplit,
@@ -21,22 +21,34 @@ import {
   type FrameTone,
   type JinnangFaceSize,
 } from "./jinnang-face-data";
-import { JINNANG_INK_ART } from "./ink-art/jinnang-huaxin";
 import { JINNANG_STORY_ART } from "./jinnang-art";
+import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
 import "./jinnang-card.css";
 
 /** 牌面和详情按同一目录 id 取画心，画框裁切由各处样式负责。 */
 function JinnangArt({ cardId }: { cardId: string }) {
   const story = JINNANG_STORY_ART.get(cardId);
-  if (story) {
-    return <img className="jinnang-story-art" src={story.src} alt={story.alt} draggable={false} />;
-  }
-  const ink = JINNANG_INK_ART.get(cardId);
-  if (!ink) throw new Error(`锦囊缺少画心:${cardId}`);
+  if (story === undefined) throw new Error(`锦囊缺少画心:${cardId}`);
+  if ("column" in story) return <MatchCardAtlasArt {...story} />;
+  return <img className="jinnang-story-art" src={story.src} alt={story.alt} draggable={false} />;
+}
+
+type MatchJinnangCardFaceProps = Omit<
+  ComponentProps<typeof MatchCardFrame>,
+  "name" | "art" | "corner"
+> & {
+  cardId: string;
+};
+
+export function MatchJinnangCardFace({ cardId, ...props }: MatchJinnangCardFaceProps) {
+  const card = jinnangCardOf(cardId);
   return (
-    <svg viewBox="0 0 100 70" role="img" aria-label={ink.label}>
-      {ink.paths}
-    </svg>
+    <MatchCardFrame
+      {...props}
+      name={card.id}
+      art={<JinnangArt cardId={card.id} />}
+      corner={card.tags.map((tag) => JINNANG_FAMILY[tag].label).join("·")}
+    />
   );
 }
 
@@ -180,13 +192,19 @@ export function JinnangCardBack({
 
 interface JinnangCardDetailProps {
   cardId: string;
+  presentation?: "catalog" | "match";
   className?: string;
+  unavailableReason?: string;
 }
 
 /** 详情内容面板的画心与全文并列，外层弹窗仍负责滚动、触达和关闭。 */
-export function JinnangCardDetail({ cardId, className }: JinnangCardDetailProps) {
+export function JinnangCardDetail({
+  cardId,
+  presentation = "catalog",
+  className,
+  unavailableReason,
+}: JinnangCardDetailProps) {
   const def = jinnangCardOf(cardId);
-  const fam = JINNANG_FAMILY[def.tags[0]];
   return (
     <div className={["jinnang-detail", className ?? ""].filter(Boolean).join(" ")}>
       <div className="dt-ming">{def.id}</div>
@@ -201,10 +219,17 @@ export function JinnangCardDetail({ cardId, className }: JinnangCardDetailProps)
         </span>
       </div>
       <div className="dt-body">
-        <div className="dt-art" style={{ ["--fam" as string]: `var(${fam.token})` }}>
-          <JinnangArt cardId={def.id} />
+        {presentation === "match" ? (
+          <MatchJinnangCardFace cardId={def.id} size="detail" />
+        ) : (
+          <div className="dt-art">
+            <JinnangArt cardId={def.id} />
+          </div>
+        )}
+        <div>
+          <p className="dt-text">{def.text}</p>
+          {unavailableReason !== undefined && <p className="dt-reason">{unavailableReason}</p>}
         </div>
-        <p className="dt-text">{def.text}</p>
       </div>
     </div>
   );

@@ -1,6 +1,8 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
+import "./hand-rack.css";
 
 export interface PrimaryAction {
   label: string;
@@ -12,6 +14,7 @@ interface ActionBarProps {
   draftHidden: boolean;
   targeting: boolean;
   detail?: string;
+  readingCardId?: string;
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
@@ -24,11 +27,29 @@ interface ActionBarProps {
   onBack?: () => void;
 }
 
+/** 牌文跟随固定动作区，选牌时无需移动手牌行。 */
+export function JinnangReading({ cardId }: { cardId: string }) {
+  const card = jinnangCardOf(cardId);
+  return (
+    <div
+      key={cardId}
+      className="match-card-reading"
+      data-testid={TESTIDS.selectedJinnangText}
+      role="region"
+      aria-label={`${card.id}牌文`}
+      tabIndex={0}
+    >
+      {card.text}
+    </div>
+  );
+}
+
 export function ActionBar({
   title,
   draftHidden,
   targeting,
   detail,
+  readingCardId,
   primaryAction,
   cancelLabel,
   canConfirm,
@@ -55,6 +76,7 @@ export function ActionBar({
           {detail !== undefined && <span>{detail}</span>}
         </div>
       )}
+      {readingCardId !== undefined && <JinnangReading cardId={readingCardId} />}
       <div className="match-card-action-buttons">
         {onBack !== undefined && (
           <TargetActionButton

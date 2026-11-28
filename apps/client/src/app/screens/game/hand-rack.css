@@ -1,300 +1,42 @@
-/* 底部手牌架(#238 一期 T3;#700 全浮层骨架改形:透明浮置)。牌行沿用竖笺形制，
-   空架使用底缘小提示(#1519)。layout.css .handzone 承担容器与居中。
-   选择器收口在 .hand-rack 作用域下防全局串扰(同 jinnang-card.css 口径);动效时长/
-   缓动走 --dur-* 与 --ease-* token(tokens.css 单源,reduced-motion 由 app.css M-4
-   全局兜层承担;唯 animation-delay 不归兜层管,发牌级联的 delay 归零在本文件兜
-   ——见下方 media query)。
-   【注意:注释内禁写「星号紧跟斜杠」的字符组合(如 --dur-星-斜杠--ease)——
-   那等于提前闭合注释,把后续真规则吞进垃圾选择器整块丢弃(本文件首版实证翻车)。】
-
-   裸色豁免登记(#510 玄墨鎏金后存留;漆木渐变两端已收口 token,墨影 rgba(43,35,23,·)
-   已退役——深底上改中性黑影):
-   - rgba(217,185,92,·):漆金高光/描边(--color-lacquer-gold 的 rgba 形式,app.css
-     控件种同先例);
-   - rgba(0,0,0,·):漆木上的中性黑影(架口内阴影/落影),非墨影语义。
-
-   尺寸:容器 font-size 即 em 基(基准 8px,与 .jinnang-card 的 standard 档同值);
-   牌面经 `.hand-rack .jinnang-card { font-size: inherit }` 吃容器 em 基(只读
-   card/ 目录,不改组件,特异性压过档类默认 8px)。短横屏降档(#238 已决事项
-   「剩余实现层微调」):media query 里把容器 em 基降到 6.4px → 牌面 96×128,
-   一处变量全架缩放。 */
-
-/* 名将技能卡(#818):出牌阶段态技能卡用 SkillCardFace 单技装配(#360 起的
-   HeroCardFace 紧凑档旧形随 #818 退役),卡面样式单源 card/hero-card.css;
-   卡基经 --hface-base 随架体 em 基走,声明见下方 .hand-rack 与短横屏断点。 */
-
-.hand-rack {
-  position: relative; /* 反应窗横幅的定位上下文(reaction-banner.css) */
-  font-size: 8px; /* em 基:牌面共用,短横屏降档只改这一处 */
-  --hface-base: 8px; /* 名将卡面(HeroCardFace)卡基,随架体 em 基三档同步(#360) */
-  flex: 1 1 auto; /* 吃满手牌区剩余宽(签面驻左端,架体居右),叠加压缩在此宽内算步距 */
+.stacked-hand {
+  --hface-base: calc(var(--match-card-width) / 15);
   min-width: 0;
-  display: flex;
-  gap: 3em;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0 2.5em 0.5em; /* 两侧呼吸位;下 0.5em 笺脚签的贴底气口(容器底距在 .handzone) */
 }
 
-/* ── 手牌行:≤3 张全展(gap 3em,一期形态);≥4 张挂 .many 叠加压缩(#254,见下)── */
-.skill-rack-card {
-  flex: 0 0 auto;
-  width: 15em;
-  display: flex;
-  justify-content: center;
+.stacked-hand .book-rack-card > .jinnang-card {
+  font-size: var(--hface-base);
 }
 
-.hand-rack-hand {
-  display: flex;
-  gap: 3em;
-  align-items: flex-end;
-  justify-content: center;
+.stacked-hand .skill-rack-card {
+  width: var(--match-card-width);
 }
 
-/* wrapper 始终挂载，常态不产布局盒、不重挂牌钮。全展才接管自身空白命中与原生
-   pan-x；宿主测量预算固定视口宽，max-content 内容不反撑整个页面。 */
-.hand-rack-viewport {
-  display: contents;
-}
-.hand-rack.spread-all .hand-rack-viewport {
-  display: block;
-  width: var(--rack-avail);
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  touch-action: pan-x;
-  pointer-events: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold-wash) transparent;
-}
-.hand-rack.spread-all .hand-rack-hand {
-  width: max-content;
-  gap: 3em;
-  justify-content: flex-start;
-  padding: 3em 2em 2em;
-}
-.hand-rack.spread-all .hand-rack-hand > :where(button, .skill-rack-card) {
-  flex: 0 0 auto;
-  width: 15em;
-  display: flex;
-  justify-content: center;
-  margin-left: 0;
-}
-/* 技能卡选中时放大，给画心和首末牌留出滚动空间。 */
-.hand-rack.spread-all.junshi .hand-rack-hand:has(> .skill-rack-card.sel) {
-  padding-top: calc(20em * (var(--card-selected-scale) - 1) + 4em);
-  /* 末牌也能滚到阅读中线，避开既有右侧拍板钮；选中结束即还原紧凑尾缘。 */
-  padding-right: calc(var(--rack-avail) / 2);
-}
-.hand-rack.spread-all.junshi .hand-rack-hand > .skill-rack-card.sel {
-  width: calc(15em * var(--card-selected-scale) + 2em);
-}
-/* 牌面吃容器 em 基(standard 档默认 8px 被覆盖,降档时随容器走) */
-.hand-rack .jinnang-card {
-  font-size: inherit;
-}
-
-/* 可点:点/长按出详情(交互语义在弹层壳,牌面本体仍是纯展示) */
-.hand-rack-hand .jinnang-card {
-  /* 长按出详情:掐掉触屏长按的系统选中/呼出菜单,别和详情弹层打架 */
-  user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: manipulation;
-}
-
-/* 空架提示贴在棋盘底缘，触摸仍交给城格。 */
-.hand-rack-empty {
-  pointer-events: none;
-  padding: 2px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-gold) 35%, transparent);
-  border-radius: 999px;
-  background: var(--color-panel);
-  color: var(--color-paper-dim);
-  font: 13px/16px var(--font-wenkai);
-  white-space: nowrap;
-}
-
-/* ── 短横屏降档(Android 短横屏 844×390 一类):em 基 8→6.4px(牌面 96×128),
-   架体 chrome 全 em 随之收紧 ── */
-/* 断点串 JS 侧单源:src/app/hooks/use-media-query.ts SHORT_LANDSCAPE_QUERY */
-@media (orientation: landscape) and (max-height: 500px) {
-  .hand-rack {
-    font-size: 6.4px;
-    --hface-base: 6.4px;
-  }
-  /* 笺脚提档(#841 刀①):矮横屏档笺脚 1.32em×6.4px≈8.4px 踩可读红线(牌面唯一
-     效果正文),本档单独提至 1.5em≈9.6px(#556 定稿预期 10px 的可读下限兑现)。
-     作用域锁手牌行——架内还挂着反应横幅 mini 签面(1.3px em 基,#860 提级选择器
-     守着),架级字号变化不得波及;画心 min-height 让位吸收,2 行截断口径不变。 */
-  .hand-rack .hand-rack-hand .jiao {
-    font-size: 1.5em;
-  }
-}
-
-/* ── 发牌入场(#239 T4):新牌挂载即上滑淡入落架(一次性演出;CSS animation 只在
-   元素挂载播一次,快照重渲染 key 稳定不重播);错峰 60ms 拍 = --dur-instant 的
-   0.75 倍(scroll.css 入场级联同拍),发三张按手牌序逐张落架。动画不改命中,
-   入场期间牌可点(不阻塞交互)。音效 jinnangDraw 同帧起步(HandRack RackCard)。 ── */
-@keyframes rack-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-.hand-rack-hand > :where(button, .skill-rack-card) {
-  animation: rack-card-in var(--dur-med) var(--ease-out)
-    calc(var(--i, 0) * var(--dur-instant) * 0.75) backwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hand-rack-hand > :where(button, .skill-rack-card) {
-    /* app.css M-4 全局兜层只压 animation-duration,不重置 delay——backwards 首帧
-       透明,不归零会「先空白再逐张弹现」。delay 归零口径同 scroll.css 兜层先例。 */
-    animation-delay: 0ms;
-  }
-}
-
-/* ── 按压反馈(#239 T4):0.97 + --dur-instant。app.css #97 全局按压是 0.98 且
-   特异度更低,按任务口径在此覆写;与入场动画不打架——动画进行中 transform 归
-   keyframe 管(--dur-med 内),落定后交还 :active。 ── */
-.hand-rack-hand > :where(button, .skill-rack-card):not(:disabled):active {
-  transform: scale(0.97);
-  transition: transform var(--dur-instant) var(--ease-out);
-}
-
-/* ── 焦点圈(#239 T4 走查修正):app.css S2 全局圈是墨虚线,落在漆木架底上近不可见
-   (墨 #2b2317 对漆木 #332a1e ≈ 1.3:1)——架上牌钮焦点圈改鎏金虚线
-   (金 #c8a13a 对漆木 ≈ 5.5:1,达标可见),与出牌阶段金虚线焦点语言同族。 ── */
-.hand-rack-hand > :where(button, .skill-rack-card):focus-visible,
-.skill-rack-card button:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: 3px;
-}
-.skill-rack-card button:focus-visible {
-  outline-offset: -2px;
-}
-
-/* ── 长按微光(#768):按住 300ms(判定窗 500ms 的 60% 拍,时长单源 HandRack
-   PRESS_GLOW_MS)起牌面微上浮 2px+金晕渐显(color-mix 60% = opacity 0.6 档)——
-   长按进度的体感提示,零文字。类由 RackCard 按 charging/held 挂摘;渐显渐撤的
-   transition 由 jinnang-card.css 基座既有 box-shadow/transform --dur-med 承担,
-   此处只写目标态。仅常态架挂(窗态长按语义是取消选中,不挂进度光);
-   落影黑沿用本文件裸色豁免登记(中性黑影)。 ── */
-.hand-rack:not(.junshi)
-  .hand-rack-hand
-  > :where(button, .skill-rack-card).press-glow
-  .jinnang-card {
-  transform: translateY(-2px);
-  box-shadow:
-    0 0.35em 0.9em rgba(0, 0, 0, 0.4),
-    0 0 0 1px color-mix(in srgb, var(--color-gold) 60%, transparent),
-    0 0 1.4em color-mix(in srgb, var(--color-gold) 60%, transparent);
-}
-
-/* ── 叠加压缩(#254,手牌无上限 #250):≥4 张挂 .many,负 margin 叠牌——每张露
-   --jn-step 窥条、末张全宽。步距由 HandRack.tsx 测量计算(拍板公式
-   spacing = min(卡宽+3em,(可用宽−卡宽)/(n−1)),可用宽=架 content box,卡宽=15×em 基),
-   本文件只消费;margin 里的卡宽差用 15em 表达(与变量同 em 基,降档自动随动),
-   视觉基线 tmp/prototype-layout.html .rack-cards.many(--peek/--cw 的自适应版)。 ── */
-.hand-rack-hand.many {
-  gap: 0;
-}
-.hand-rack-hand.many > :where(button, .skill-rack-card) + :where(button, .skill-rack-card) {
-  margin-left: calc(var(--jn-step) - 15em);
-}
-.hand-rack:not(.spread-all) .hand-rack-hand.many > .skill-rack-card + .skill-rack-card {
-  margin-left: calc(var(--skill-step) - 15em);
-}
-
-/* ── 出牌阶段态(#256:旧弹窗退役,架即出牌面;原型 .playable 口径)──
-   .junshi 挂架体(HandRack junshi 载荷在场)。状态语义:
-   - 可出=.usable 上浮+实金 hairline 金边+微光晕(#556 静态常驻,#841 刀②提显著);
-   - 选中=.sel 金描边；技能卡放大，锦囊全文在独立正文区。
-   - 不可用=.off 下沉置灰(disabled,原因印条 .reason 由牌面 children 承担,文案
-     单源 choices);
-   - 目标段=.played 已出计牌金描边上浮+「已出牌 · 待择目标」印条,其余 .off 灰置;
-   - 选中放大牌占中不遮动作钮:右让归动作条(layout.css .actionbar.right-shift)。 ── */
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card) {
+.stacked-hand .skill-rack-card.sel {
   position: relative;
-  transition: transform var(--dur-fast) var(--ease-out);
+  z-index: 4;
 }
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).usable {
-  transform: translateY(-0.9em);
-  /* 可出金边(#556 兑现 HandRack.tsx「金边上浮」承诺;#841 刀②提显著):实金
-     hairline 100%+微光晕静态常驻——原 color-mix 60% 弱档与灰置 .off 显著性倒挂
-     (审计 R3 P2-3),上浮 -0.6em 加深至 -0.9em(§4.6 状态用边/色/位移表达,
-     不加标牌、不呼吸);钮层 p-0 贴牌缘,圈即牌廓 */
-  box-shadow:
-    0 0 0 1px var(--color-gold-bright),
-    0 0 0.9em color-mix(in srgb, var(--color-gold-bright) 40%, transparent);
-}
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).sel,
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).off,
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).played {
-  transform: none;
-}
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).sel,
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).played {
-  z-index: 8;
-}
-.hand-rack.junshi .hand-rack-hand > button.sel .jinnang-card {
-  outline: 0.3em solid var(--color-gold-bright);
-  outline-offset: 0.15em;
-  transform: translateY(-0.6em);
-}
-.rack-selection {
-  position: absolute;
-  z-index: 9;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  translate: -50% 0;
-  display: flex;
-  flex-direction: column;
-  width: min(460px, calc(100dvw - var(--safe-left) - var(--safe-right) - 180px));
-  max-height: min(152px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 226px));
-  border: 1px solid color-mix(in srgb, var(--color-gold) 50%, transparent);
-  border-radius: 8px;
-  background: var(--color-panel);
-  box-shadow: var(--ink-shadow-sm);
-  pointer-events: auto;
-}
-.rack-selection-name {
-  padding: 6px 12px 3px;
-  color: var(--color-gold);
-  font: 18px/1.1 var(--font-brush);
-}
-.rack-selection-scroll {
-  min-height: 0;
-}
-.rack-selection-scroll [data-slot="scroll-area-viewport"] {
-  overscroll-behavior-y: contain;
-}
-.rack-selection p {
-  margin: 0;
-  padding: 0 14px 8px 12px;
-  color: var(--color-paper);
-  font: 15px/1.45 var(--font-wenkai);
-}
-/* 已出计牌(目标段):本体常色(进行时不是废牌),金描边上浮,不放大(原型目标态
-   口径);「已出牌 · 待择目标」印条由牌面 children .reason 承担(组件侧)。 */
-.hand-rack.junshi .hand-rack-hand > :where(button, .skill-rack-card).played .jinnang-card {
-  transform: translateY(-0.8em);
-  outline: 0.25em solid var(--color-gold);
-  outline-offset: 0.12em;
-}
-/* 窗态可见焦点圈:架体钮层金虚线(既有 .hand-rack-hand > :where(button, .skill-rack-card):focus-visible
-   规则已覆盖,窗态不改口径)。 */
 
-/* ── 矮屏规范·体部内滚+钉头(#708,弹层族一处口径):壳夹高(视口−64px)后
-   滚动归体部 scroll-area(壳自身 overflow-hidden,组件侧);牌名行 sticky 钉住,
-   原下边距改内衬铺底(钉住带底色盖住滚过内容,不露缝);面板侧边内衬是排版留白,
-   滚过内容只在牌名列内滑动,钉住带无需横扩(横向扩会撞 scroll-area 视口的
-   overflow:scroll 出横向滚)。 ── */
+.hand-rack-empty {
+  padding: 2px 8px;
+  color: var(--color-paper-dim);
+  font: 13px / 1.3 var(--font-wenkai);
+}
+
+.match-card-reading {
+  max-block-size: min(4.2em, 16dvh);
+  padding: 2px 5px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  color: var(--color-paper);
+  font: 13px / 1.4 var(--font-wenkai);
+  scrollbar-width: thin;
+}
+
 .jinnang-detail-sheet .jinnang-detail-scroll {
   flex: 1 1 auto;
   min-height: 0;
 }
+
 .jinnang-detail-sheet .dt-ming {
   position: sticky;
   top: 0;
@@ -305,82 +47,10 @@
   box-shadow: 0 8px 10px -9px rgba(0, 0, 0, 0.5);
 }
 
-/* 详情壳抓手上条(窄屏抽屉形态;居中面板不挂,由组件按形态渲染):漆金细条
-   (#510:墨影把手在深底上近隐形) */
 .jinnang-detail-grab {
   width: 44px;
   height: 5px;
+  margin: 0 auto 14px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--color-lacquer-gold) 40%, transparent);
-  margin: 0 auto 14px;
 }
-
-/* ── 架尾计数章(#751 C2,触屏全显通路):.many 压缩态常驻,点按=全展检视
-   (再点/点外即收,逻辑在 HandRack.tsx)。锚位:架右缘、抬出三圆钮区——pilebtns 在
-   两档各探进手牌区右缘 ~48/72px,贴地绝对定位会被锦囊钮盖住点不到(实拍取证);
-   bottom 8.5em 两档(6.4/9.6px 基)均越过钮区上界。章=漆木小圆章 + 文楷计数
-   (数字=信息,§4.6 例外);全展中(.on)金边点亮=状态表达。
-   36px 圆章居中叠加普通触区。 ── */
-.rack-spread-badge {
-  position: absolute;
-  right: 0.5em;
-  bottom: 8.5em;
-  z-index: 9;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--color-lacquer) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 45%, transparent);
-  color: var(--color-lacquer-gold);
-  font-family: var(--font-wenkai);
-  font-size: 14px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-.rack-spread-badge::after {
-  content: "";
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  translate: -50% -50%;
-}
-.rack-spread-badge.on {
-  border-color: var(--color-gold-bright);
-  box-shadow:
-    0 0 0 1.5px var(--color-gold),
-    0 0 10px color-mix(in srgb, var(--color-gold) 40%, transparent);
-}
-.rack-spread-badge:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: 2px;
-}
-
-/* ── 出牌窗可用牌金圈脉冲一拍(#751 B1):未选牌点按「出牌」时,架上可用牌金圈
-   亮一拍回落(seat-selglow 同族状态语言,一次性不呼吸;.nudge 类由 HandRack 按
-   nudgePulse 计数挂摘)。usable 常驻金边是落点,脉冲从金边起伏(0%/100% 随
-   #841 刀②的 100% 实金基线同步,脉冲首末帧不塌回弱档)。 ── */
-.hand-rack.junshi .hand-rack-hand.nudge > :where(button, .skill-rack-card).usable .jinnang-card {
-  animation: usable-ring-once var(--dur-med) var(--ease-out);
-}
-@keyframes usable-ring-once {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px var(--color-gold-bright);
-  }
-  45% {
-    box-shadow:
-      0 0 0 3px var(--color-gold-bright),
-      0 0 14px rgba(200, 161, 58, 0.55);
-  }
-}
-
-/* ── 名将技能卡:出牌阶段态用 SkillCardFace 单技装配,立绘在上、
-   将名和技名分列底签左右;技能描述和固定冷却周期归技能全览,不可用原因留在卡面。样式单源
-   card/hero-card.css;卡基经 --hface-base 随架体 em 基走,15u×20u 与锦囊同格。 ── */
