@@ -47,11 +47,12 @@ export function finishPresentation(): void {
   dismissInFlightPresentation();
 }
 
-/** 收回仍在场的签面及等待错位的指示线。 */
+/** 收回仍在场的签面、探宝及等待错位的指示线。 */
 export function dismissInFlightPresentation(): void {
   useFxStore.getState().setMarchReadout(null);
   finishDiceOverlay();
   finishDuelSigns();
+  useFxStore.getState().dismissTreasureExploration();
   for (const timer of delayedLineTimers) clearTimeout(timer);
   delayedLineTimers.clear();
 }
@@ -237,6 +238,9 @@ export async function present(
         // 知会槽播短门闩，条带的编排窗之后续接补给。
         sink.showHaltBanner(ev);
         await delay(FX.haltHoldMs);
+        break;
+      case "treasureExploration":
+        await sink.showTreasureExploration(ev);
         break;
       case "bankruptCeremony":
         // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币,三音随拍),await 到收口。

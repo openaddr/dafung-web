@@ -12,13 +12,17 @@ import { resetToFull } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { heroDieFaces } from "./skills";
 import type { Player } from "./model";
+import { seatTreasureOf } from "../protocol/seat-record";
 
 /** 抽珍宝并拼点判定(珍宝城落格固定事件位,#825 自 ADR-0024 链尾挂件迁来:探宝先于
  *  交易链,链中清算/破产不再抑制探宝——本函数结算完即返,回合收口与交易链续跑归调用方
  *  (movement-flow `resolveCityEvent` 经壳上 g.drawTreasureAt 薄委托消费,解毕续跑交易链)。
- *  sourceName=来源名(城名)。牌堆空:宣告「已被搜刮一空」即返(事件沉默,交易链照常)。 */
+ *  牌堆空时宣告「已被搜刮一空」，交易链照常。 */
 export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string): void {
+  const seat = g.players.indexOf(mover);
+  const tileIndex = mover.position;
   if (g.treasureDeck.length === 0) {
+    emitGameEvent(g, seat, { kind: "treasureExplored", tileIndex, outcome: { kind: "empty" } });
     g.logEvent(
       "system",
       mover.guohao,
@@ -33,11 +37,12 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
   const guidePrice = guidePriceOf(treasure.level);
   // 拼点:掷双骰(面数随探索者,#1390——持英姿者各 7 面,heroDieFaces 查询口单源),
   // roll ≥ 等级 即得宝
-  const faces = heroDieFaces(g, g.players.indexOf(mover));
+  const faces = heroDieFaces(g, seat);
   const d1 = 1 + Math.floor(g.dice.nextFloat() * faces);
   const d2 = 1 + Math.floor(g.dice.nextFloat() * faces);
   const roll = d1 + d2;
-  if (roll >= treasure.level) {
+  const gained = roll >= treasure.level;
+  if (gained) {
     // 成功:获得珍宝(宣告走 treasureGained 事件:fx 面=金「得」印+treasure 音;得宝是
     // 资产入册非现金收付,#617——不推金额浮字,指导价只入机读战报)
     mover.treasures.push(treasure);
@@ -49,7 +54,7 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
       `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${roll} d1=${d1} d2=${d2} value=${guidePrice}`,
     );
     g.dispatchMoment("TreasureGained", {
-      subject: g.players.indexOf(mover),
+      subject: seat,
       treasureId: treasure.id,
     }); // 时机·TreasureGained:拼点得宝(两挂点之一,另一处在 escrow 交割)
   } else {
@@ -62,6 +67,15 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
       `treasureMiss player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${roll} d1=${d1} d2=${d2}`,
     );
   }
+  emitGameEvent(g, seat, {
+    kind: "treasureExplored",
+    tileIndex,
+    outcome: {
+      kind: gained ? "gained" : "missed",
+      treasure: seatTreasureOf(treasure),
+      dice: [d1, d2],
+    },
+  });
 }
 
 /** 城主抉择:公道买卖(指导价,玩家间付银)/ 坐地起价(加价出售,玩家间付银)/ 跳过。

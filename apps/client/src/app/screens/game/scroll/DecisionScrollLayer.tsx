@@ -3,7 +3,6 @@
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CityTier } from "@dafung/core/engine/economy";
-import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { LandDecisionCommand } from "@dafung/core/protocol/wire";
@@ -18,7 +17,6 @@ import { waitForGameArchive } from "@app/gameLogArchive";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HeroPickScroll } from "./HeroPickScroll";
-import { TreasureVisitorScroll } from "./TreasureVisitorScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import { BuyDecisionScroll, UpgradeDecisionScroll } from "./DecisionScrolls";
 
@@ -61,8 +59,6 @@ export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number)
   switch (snapshot.turnPhase) {
     case "AwaitingBankruptcySettle":
       return JSON.stringify([...identity, snapshot.pendingDebt]);
-    case "AwaitingTreasureOwner":
-      return JSON.stringify([...identity, snapshot.treasureVisitor]);
     case "AwaitingDecision":
       return JSON.stringify([...identity, snapshot.pendingLand]);
     case "AwaitingHeroPick":
@@ -158,43 +154,6 @@ export function DecisionScrollLayer({
           onIntent={(intent) =>
             interactive && !parked ? controller?.dispatchIntent(intent, decisionPoint) : undefined
           }
-        />
-      );
-    }
-
-    if (showDecision && seatView?.decisionPoint != null && seatView.treasure !== null) {
-      const { treasure, decisionPoint } = seatView;
-      const { decision, mode, selectedTreasure } = treasure;
-      const enabled = interactive && !parked;
-      return (
-        <TreasureVisitorScroll
-          role="owner"
-          ownerGuohao={players[viewSeat].guohao}
-          visitorGuohao={players[decision.visitorSeat].guohao}
-          tileName={board.at(decision.tileIndex).name}
-          decision={decision}
-          mode={mode}
-          selectedTreasure={selectedTreasure}
-          interactive={enabled}
-          canConfirm={enabled && treasure.canConfirm}
-          onIntent={(intent) => {
-            if (enabled || intent.type === "cancel")
-              controller?.dispatchIntent(intent, decisionPoint);
-          }}
-        />
-      );
-    }
-    // 访客等待反馈随公开落格事实即时显示。
-    if (snapshot.turnPhase === "AwaitingTreasureOwner" && viewSeat === snapshot.activeIndex) {
-      const { ownerIdx, propertyId } = snapshot.treasureVisitor!;
-      const owner = players[ownerIdx];
-      return (
-        <TreasureVisitorScroll
-          role="visitor"
-          ownerGuohao={owner.guohao}
-          visitorGuohao={players[viewSeat].guohao}
-          tileName={board.at(tileIndexOfProperty(board, propertyId)).name}
-          treasureCount={owner.treasures.length}
         />
       );
     }

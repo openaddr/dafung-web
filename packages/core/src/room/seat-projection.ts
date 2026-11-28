@@ -459,7 +459,7 @@ export function clientView(
  *    · 城池族 propertyBought/propertyUpgraded/propertyRejected/exhaustionResolved/
  *      assetTransferred/assetLiquidated;
  *    · 金钱族 cashChanged(delta/reason/counterpartSeat 皆公开结算);
- *    · 珍宝族 treasureGained/treasureSold/treasureTraded/treasureStolen——名字是明置
+ *    · 珍宝族 treasureExplored/treasureGained/treasureSold/treasureTraded/treasureStolen——名字是明置
  *      信息:珍宝列表随快照全员可见(ADR-0016「珍宝不裁」),引擎战报公开记名
  *      (jinnang-execution stealTreasure 的 logEvent),窃宝动作本就公开、被窃珍宝对
  *      失主并非未知(失主清点自己公开列表即知丢哪件);
@@ -555,6 +555,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "propertyBurningTicked":
       case "propertyRejected":
       case "cashChanged":
+      case "treasureExplored":
       case "treasureGained":
       case "treasureSold":
       case "treasureReserved":

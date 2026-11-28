@@ -50,9 +50,7 @@ const KIND_META = {
   },
 } as const;
 
-/** 弹层壳参数:题名/朱印小章/副题/容器 testid 显式传入——藏品弹层(KIND_META 给
- *  默认值)与交易选宝弹层(TreasurePickModal,标题随交涉口径/变卖自救语境)共用
- *  同一壳,不复制第二套壳皮。 */
+/** 藏品和详情弹层共用，题名、朱印小章、副题和容器 testid 分别传入。 */
 interface PileShellProps {
   title: string;
   /** 题名右落的朱印小章单字(宝/将/交/变)。 */
@@ -63,10 +61,9 @@ interface PileShellProps {
   testid: string;
   /** 可达名(缺省=题名;藏品弹层传「题名 · 国号」保持既有口径)。 */
   ariaLabel?: string;
-  /** 附加类(treasure-pick 选宝态样式挂点);基壳类恒带。 */
+  /** 附加类与基壳类共存。 */
   className?: string;
-  /** 钉底操作行(#708 矮屏规范,可选):恒钉在壳内下缘,不随体部滚动——交易选宝
-   *  的成交/变卖行由此传入;只读弹层不传即无操作行。 */
+  /** 可交互详情的操作行在壳内下缘固定。 */
   footer?: ReactNode;
   onClose: () => void;
   children: ReactNode;
@@ -133,9 +130,7 @@ export function PileShell({
   );
 }
 
-/** 藏品弹层计数条(R2 残余收口):pile-zone 三行 markup 的单源小件,七处消费
- *  (PileModal 珍宝/名将、SeatAttrModals 名将/珍宝、CityLedgerModal、
- *  SkillBookLearnModal、TreasurePickModal)。 */
+/** 藏品弹层共用的计数条。 */
 export function PileZone({ children }: { children: ReactNode }) {
   return (
     <div className="pile-zone">

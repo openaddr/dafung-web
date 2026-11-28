@@ -598,6 +598,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   { kind: "propertyBurningTicked", propertyId: "xuchang", marks: 3 },
   { kind: "cashChanged", delta: -200, reason: "stock", counterpartSeat: 1 },
+  { kind: "treasureExplored", tileIndex: 17, outcome: { kind: "empty" } },
   {
     kind: "treasureGained",
     treasureId: "golden-seal-1",

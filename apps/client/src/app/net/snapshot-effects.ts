@@ -14,6 +14,7 @@ import type {
   MarchInspection,
   MarchReadout,
   PresentationEvent,
+  TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import { createEngineSink } from "@app/fx/sinks";
@@ -40,6 +41,7 @@ interface QueuedChunk {
   /** 入队时刻(校准辅尺基准:批龄 = 出队时刻 − 本值)。 */
   readonly enqueuedAt: number;
   readonly events: PresentationEvent[];
+  readonly explorations: readonly TreasureExplorationEvent[];
   /** 生命周期边界统一作废旧演出，出队或事件之间检查。 */
   voided: boolean;
 }
@@ -135,9 +137,11 @@ export class SnapshotEffects {
     this.pendingFireWallRewards = new WeakMap();
     this.cursors.cityRewards.clear();
     dismissInFlightPresentation();
+    const fx = useFxStore.getState();
+    fx.settleTreasureExplorations(Array.from(this.queued).flatMap((chunk) => chunk.explorations));
     this.fxSink.discardCashFlights(keepIncome);
     getAudio().stop("all", soundExit);
-    useFxStore.getState().setVictoryPresentation(null);
+    fx.setVictoryPresentation(null);
   }
 
   private carryQueuedIncome(income: CashArrivalCue, presentation: PresentationEvent[]): void {
@@ -224,19 +228,21 @@ export class SnapshotEffects {
     if (gameOver?.reason === "aborted" || (victory === undefined && presentation.length === 0))
       return;
     const finale = victory === undefined ? null : this.stageVictory(gameId, presentation, income);
-    anchorMarches(presentation, this.fxSink);
     const chunk: QueuedChunk = {
       batchSeq: net.eventBatchSeq,
       enqueuedAt: nowMs(),
       events: presentation,
+      explorations: presentation.filter((event) => event.kind === "treasureExploration"),
       voided: false,
     };
     this.queued.add(chunk);
     this.pendingChunks++;
+    useFxStore.getState().queueTreasureExplorations(chunk.explorations);
     const settle = (completed: boolean) => {
       this.queued.delete(chunk);
       this.pendingChunks--;
       const fx = useFxStore.getState();
+      fx.settleTreasureExplorations(chunk.explorations);
       if (finale !== null) {
         finale.abort.abort();
         if (this.victoryPreludeAbort === finale.abort) this.victoryPreludeAbort = null;
@@ -279,6 +285,8 @@ export class SnapshotEffects {
           console.error("[SnapshotEffects] 表现播放异常:", err);
         },
       );
+    // 行军锚定可同步触发局面发布，先登记同批探宝。
+    anchorMarches(presentation, this.fxSink);
   }
 
   /** 出队点判档(#610 落地挂点,present 前):瞬空钉住(#1254)一律走吸附档;其余按
@@ -319,6 +327,8 @@ export class SnapshotEffects {
     for (const event of chunk.events) {
       if (event.kind === "marchReadout") readout = event.readout;
     }
-    useFxStore.getState().setMarchReadout(readout);
+    const fx = useFxStore.getState();
+    fx.setMarchReadout(readout);
+    fx.settleTreasureExplorations(chunk.explorations);
   }
 }

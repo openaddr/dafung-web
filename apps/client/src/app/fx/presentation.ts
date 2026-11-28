@@ -13,6 +13,7 @@ import type { BoardPos } from "@dafung/core/engine/board";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
+import type { TreasureExploredBody } from "@dafung/core/engine/game-events";
 import { DUEL } from "./timings";
 
 /** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
@@ -122,6 +123,18 @@ export interface CashPresentationEvent {
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
 export type SealSound = "stamp" | "buy" | "treasure" | "treasureStolen" | "bookSetDown" | null;
 
+export interface TreasureExplorationEvent {
+  kind: "treasureExploration";
+  gameId: string;
+  turn: number;
+  seat: number;
+  tileIndex: number;
+  guohao: string;
+  colorIndex: number;
+  cityName: string;
+  outcome: TreasureExploredBody["outcome"];
+}
+
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
  *  调用收口;新增表现 = 加判别分支,而不是在控制器里另起内联链。 */
 export type PresentationEvent =
@@ -141,6 +154,7 @@ export type PresentationEvent =
     }
   | { kind: "marchReadout"; readout: MarchReadout }
   | CashPresentationEvent
+  | TreasureExplorationEvent
   | {
       kind: "textFloat";
       playerId: string;
@@ -330,6 +344,7 @@ export interface FxSink {
   showDuelSigns(ev: DuelSignsEvent): Promise<void>;
   /** 都城必停的条带经 fxStore 下发。 */
   showHaltBanner(ev: Extract<PresentationEvent, { kind: "haltBanner" }>): void;
+  showTreasureExploration(ev: TreasureExplorationEvent): Promise<void>;
   /** 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币),await 到仪式收口。 */
   bankruptCeremony(ev: Extract<PresentationEvent, { kind: "bankruptCeremony" }>): Promise<void>;
   /** 出牌指示线(#281 P2-E):一段「使用者→目标」墨线端点(棋盘逻辑坐标),

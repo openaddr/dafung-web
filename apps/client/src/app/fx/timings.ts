@@ -138,6 +138,10 @@ export const FX = {
   get textFloaterMs() {
     return scStage(3200);
   },
+  /** 行军抵达后留给全席阅读探宝珍宝与双骰。 */
+  get treasureExplorationMs() {
+    return scStage(1700);
+  },
   get coinMs() {
     return scStage(1500);
   },

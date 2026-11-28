@@ -24,6 +24,7 @@ import type {
   PropertyChangedEvent,
   SealSound,
   SkillFloatTone,
+  TreasureExplorationEvent,
 } from "./presentation";
 
 /** 印章视觉上抬(格中心 → 印面锚点的静态偏移):表现几何常量,非引擎态。 */
@@ -105,6 +106,9 @@ export function createEngineSink(): EngineSink {
           ev.cityName,
           getAudio().defer("haltLatch"),
         );
+    },
+    showTreasureExploration(ev) {
+      return useFxStore.getState().showTreasureExploration(ev);
     },
     async bankruptCeremony(ev) {
       const { blotAtMs, coinsAtMs, settleMs, coinCount } = CEREMONY;
@@ -226,7 +230,8 @@ type FxSinkCall =
       ownerChanged: boolean;
     }
   | ({ op: "cashFly" } & CashFlyEvent)
-  | { op: "burningPulse"; tileIndex: number; marks: number };
+  | { op: "burningPulse"; tileIndex: number; marks: number }
+  | { op: "treasureExploration"; event: TreasureExplorationEvent };
 
 /** 测试 sink:录制所有调用;march/dice/签面/仪式立即 resolve(不测 DOM 细节,只测事件语义与时序)。 */
 export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
@@ -284,6 +289,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
         colorIndex: ev.colorIndex,
         cityName: ev.cityName,
       });
+    },
+    async showTreasureExploration(event) {
+      calls.push({ op: "treasureExploration", event });
     },
     async bankruptCeremony(ev) {
       calls.push({ op: "bankruptCeremony", playerId: ev.playerId, x: ev.x, y: ev.y });

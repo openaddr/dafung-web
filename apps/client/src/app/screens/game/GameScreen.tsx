@@ -16,6 +16,7 @@ import {
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
 import { skillById } from "@dafung/core/engine/skills";
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { DiceOverlay } from "@app/fx/DiceOverlay";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
@@ -48,6 +49,8 @@ import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { ActionBar, JinnangReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
+import { TreasureExploration } from "./TreasureExploration";
+import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
 import { reactionDiagnostics, reactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
@@ -173,7 +176,15 @@ function GameScreenLive({
   map: SeatBoardMap;
   controller: GameController;
 }) {
-  const { snapshot, interactive, seat: viewSeat, autopilotOn, ownsJinnangPhase } = seatView;
+  const {
+    snapshot,
+    interactive,
+    seat: viewSeat,
+    autopilotOn,
+    ownsJinnangPhase,
+    treasure,
+    decisionPoint,
+  } = seatView;
   // 本座位动作在途(「行军中…」提示源):与 interactive 同拍由控制器写入,
   // WaitingBar 与按钮同源消费——亮一起亮、灰一起灰。
   const selfPresenting = useGameStore((s) => s.selfPresenting);
@@ -215,7 +226,9 @@ function GameScreenLive({
   const dialogPeek = useGameDialogPeek(!gameOver);
   const { peeking } = dialogPeek;
   const decisionKey =
-    seatView.capital === null ? decisionScrollIdentity(snapshot, viewSeat) : seatView.decisionPoint;
+    seatView.capital === null && treasure === null
+      ? decisionScrollIdentity(snapshot, viewSeat)
+      : decisionPoint;
   const [warlordsOpen, setWarlordsOpen] = useState(false);
   const [warlordsInspection, setWarlordsInspection] = useState(false);
   const [locatedSeat, setLocatedSeat] = useState<number>();
@@ -234,6 +247,38 @@ function GameScreenLive({
   // 行军接管的棋子:fxStore.marching → BoardView.skipTokenIds,
   // 行军期间 React 声明式定位让位给 useMarch 的逐段命令式动画。
   const marching = useFxStore((s) => s.marching);
+  const exploration = useFxStore((s) => s.treasureExploration);
+  const visit = snapshot.turnPhase === "AwaitingTreasureOwner" ? snapshot.treasureVisitor : null;
+  const visitTileIndex = visit === null ? null : tileIndexOfProperty(board, visit.propertyId);
+  const exploringVisit = useFxStore((s) =>
+    s.pendingTreasureExplorations.some(
+      (event) =>
+        event.gameId === snapshot.gameId &&
+        event.turn === snapshot.turnNumber &&
+        event.seat === snapshot.activeIndex &&
+        event.tileIndex === visitTileIndex,
+    ),
+  );
+  if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
+    throw new Error("珍宝交易缺少落格城池及城主");
+  const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
+  const tradeReady =
+    !preparing && !peeking && !exploringVisit && visitor !== null && !marching.has(visitor.id);
+  const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
+  const showOwnerTrade = tradeReady && ownerTrade;
+  const waitingCity =
+    tradeReady && !ownerTrade && visitTileIndex !== null && viewSeat === snapshot.activeIndex
+      ? seatBoard.cities[visitTileIndex]
+      : null;
+  const shownExploration =
+    exploration?.gameId === snapshot.gameId &&
+    !preparing &&
+    !gameOver &&
+    !showOwnerTrade &&
+    waitingCity === null
+      ? exploration
+      : null;
+  const showTreasurePane = shownExploration !== null || showOwnerTrade || waitingCity !== null;
   // 设置弹层与战报抽屉开合态;战报从设置内打开
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [warReportOpen, setWarReportOpen] = useState(false);
@@ -283,7 +328,7 @@ function GameScreenLive({
     quickLook.onClose();
     if (peeking) dialogPeek.restore();
   };
-  useDialogStackSlot(quickLook !== null, false, closeQuickLook);
+  useDialogStackSlot(quickLook !== null && !showTreasurePane, false, closeQuickLook);
   useLayoutEffect(() => {
     if (!peeking) {
       closeInspection();
@@ -355,7 +400,7 @@ function GameScreenLive({
     contentRef: panelContent,
   });
   useDialogStackSlot(
-    !peeking && quickLook === null && bookLearning.book !== null,
+    !peeking && quickLook === null && !showTreasurePane && bookLearning.book !== null,
     false,
     bookLearning.cancel,
   );
@@ -452,7 +497,7 @@ function GameScreenLive({
     rackHidden && jinnangAction?.targeting === false && jinnangAction.primaryAction !== null;
   const reactionAction = !peeking && reaction !== null ? reaction.action : null;
   const showReactionAction = reactionAction != null;
-  const decisionScrollInteractive = interactive && !peeking;
+  const decisionScrollInteractive = interactive && !peeking && shownExploration === null;
   const diagnosticCapital = diagnosticControl(
     !preparing && !peeking && selectableTiles !== undefined,
     !connDown && !autopilotOn && !controller.diagnosticInteraction.pending,
@@ -673,7 +718,9 @@ function GameScreenLive({
         </section>
         <MatchPanel
           contentRef={panelContent}
-          actions={opening === null || quickLook !== null ? panelActions : null}
+          actions={
+            !showTreasurePane && (opening === null || quickLook !== null) ? panelActions : null
+          }
           restore={
             peeking && quickLook === null ? (
               <RestoreGameDialog
@@ -687,18 +734,39 @@ function GameScreenLive({
           resources={
             opening === null &&
             !gameOver && (
-              <PileButtons
-                inert={peeking || quickLook !== null}
-                player={selfPlayer}
-                resourceTab={resourceTab}
-                rackVisible={!rackHidden}
-                breathe={rackBreathe}
-                onResourceTabChange={changeResourceTab}
-                dismissal={dismissal}
-              />
+              <div hidden={showTreasurePane}>
+                <PileButtons
+                  inert={peeking || quickLook !== null}
+                  player={selfPlayer}
+                  resourceTab={resourceTab}
+                  rackVisible={!rackHidden}
+                  breathe={rackBreathe}
+                  onResourceTabChange={changeResourceTab}
+                  dismissal={dismissal}
+                />
+              </div>
             )
           }
         >
+          {shownExploration !== null && (
+            <TreasureExploration event={shownExploration} selfSeat={selfSeat} />
+          )}
+          {ownerTrade && (
+            <TreasureTradePanel
+              key={decisionPoint}
+              point={decisionPoint}
+              city={seatBoard.cities[treasure.decision.tileIndex]}
+              visitor={seatBoard.seats[treasure.decision.visitorSeat]}
+              view={treasure}
+              open={showOwnerTrade}
+              interactive={interactive}
+              onIntent={act}
+              onDecisionVisibilityChange={onDecisionVisibilityChange}
+            />
+          )}
+          {waitingCity !== null && visitor !== null && (
+            <TreasureTradeWaiting city={waitingCity} visitor={visitor} />
+          )}
           {opening !== null && !preparing && (
             <CapitalPickPanel
               opening={opening}
@@ -706,10 +774,10 @@ function GameScreenLive({
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
-          {quickLook !== null && (
+          {quickLook !== null && !showTreasurePane && (
             <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
           )}
-          <div hidden={quickLook !== null}>
+          <div hidden={quickLook !== null || showTreasurePane}>
             {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
             {opening === null && !gameOver && resourceTab === "treasures" && (
               <TreasurePanel
@@ -764,7 +832,9 @@ function GameScreenLive({
               connectionDown={connDown}
               decisionKey={decisionKey}
               parked={parkedDecision}
-              onDecisionVisibilityChange={opening === null ? onDecisionVisibilityChange : undefined}
+              onDecisionVisibilityChange={
+                opening === null && !ownerTrade ? onDecisionVisibilityChange : undefined
+              }
             />
           )}
         </div>

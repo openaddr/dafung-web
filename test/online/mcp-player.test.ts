@@ -386,7 +386,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       }),
     ).toMatchObject({ receipt: { outcome: "accepted" } });
 
-    // 这段已知种子到 20 秒时刚好从第三页起保留 256 件新到事件。
+    // 先读出足够多的页面，推进房间后同时检查过期游标与仍在保留区的续读游标。
     await tick(18_000);
     const first = await observe(opening.eventCursor);
     const second = await observe(first.eventCursor);
@@ -412,16 +412,20 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       resync: "observe_seat",
     });
 
-    let page = await observe(second.eventCursor);
-    expect(page.events).toEqual(third.events);
-    for (let pageIndex = 0; pageIndex < 8; pageIndex++) {
+    let page = await observe(third.eventCursor);
+    expect(page.events).toEqual(caughtUp.events.slice(96, 128));
+    const retainedEvents = [...page.events];
+    for (let pageIndex = 1; pageIndex < 8 && page.hasMoreEvents; pageIndex++) {
       expect(page.events).toHaveLength(32);
-      expect(page.hasMoreEvents).toBe(pageIndex < 7);
-      if (page.hasMoreEvents) page = await observe(page.eventCursor);
+      const previousCursor = page.eventCursor;
+      page = await observe(previousCursor);
+      expect(page.eventFromCursor).toBe(previousCursor);
+      retainedEvents.push(...page.events);
     }
+    expect(page.hasMoreEvents).toBe(false);
     const current = await observe();
     expect(current.view?.snapshot.turnNumber).toBe(21);
-    expect(current.events).toEqual(page.events);
+    expect(current.events).toEqual(retainedEvents.slice(-current.events.length));
     expect(current.eventCursor).toBe(page.eventCursor);
     const resumed = await recovering.observe();
     expect(resumed.events).toEqual(current.events);
