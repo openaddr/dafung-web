@@ -1,0 +1,71 @@
+.reaction-countdown {
+  position: relative;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--touch-primary);
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 6px;
+  background: var(--color-panel-hi);
+  box-shadow: var(--ink-shadow-sm);
+  color: var(--color-paper);
+  font: 600 13px/1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+
+.reaction-countdown:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -3px;
+}
+
+.reaction-countdown-round {
+  color: var(--color-gold-wash);
+  font-size: 11px;
+}
+
+.reaction-countdown-time {
+  position: relative;
+  padding-block-end: 4px;
+}
+
+.reaction-countdown-time::before,
+.reaction-countdown-time::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 1px;
+  content: "";
+}
+
+.reaction-countdown-time::before {
+  background: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.reaction-countdown-time::after {
+  transform: scaleX(var(--reaction-left));
+  transform-origin: left;
+  background: currentColor;
+}
+
+.reaction-countdown[data-urgent] {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 35%, var(--color-panel));
+}
+
+.match-goal[data-reaction] {
+  position: relative;
+  min-width: var(--match-reaction-width);
+}
+
+.match-goal > .reaction-countdown {
+  position: absolute;
+  inset: 50% 0 auto;
+  translate: 0 -50%;
+}
+
+.game-dialog-accessory,
+.match-goal[data-reaction] {
+  --match-reaction-width: 78px;
+}

@@ -4,19 +4,40 @@ import { isTauri, type PluginListener } from "@tauri-apps/api/core";
 import { useGameStore } from "@app/store/gameStore";
 import {
   createContext,
+  useCallback,
   useContext,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from "react";
 
 /** 活跃弹层栈(模块级,数组即计数器;槽位=Symbol 实例身份,挂载/卸载严格配对)。 */
-const stack: { slot: symbol; order: number; portal: boolean; back?: () => void }[] = [];
+const stack: {
+  slot: symbol;
+  order: number;
+  portal: boolean;
+  accessory: RefObject<HTMLElement | null>;
+  back?: () => void;
+}[] = [];
 const listeners = new Set<() => void>();
 let nextOrder = 0;
 let releaseBackListener: (() => void) | null = null;
+
+function notifyStack() {
+  for (const notify of listeners) notify();
+}
+
+function subscribeStack(notify: () => void) {
+  listeners.add(notify);
+  return () => listeners.delete(notify);
+}
+
+export function useDialogAccessoryHost() {
+  return useSyncExternalStore(subscribeStack, () => stack.at(-1)?.accessory.current ?? null);
+}
 
 function syncAndroidBackListener() {
   if (!stack.some((entry) => entry.back !== undefined)) {
@@ -52,6 +73,11 @@ function syncAndroidBackListener() {
  *  上层遮罩首帧即减淡档,不闪全档(遮罩无入场动画,整帧跳变可见)。 */
 export function useDialogStackSlot(active: boolean, portal = true, onBack?: () => void) {
   const back = useRef(onBack);
+  const accessory = useRef<HTMLElement | null>(null);
+  const attachAccessory = useCallback((element: HTMLElement | null) => {
+    accessory.current = element;
+    notifyStack();
+  }, []);
   useLayoutEffect(() => {
     back.current = onBack;
   }, [onBack]);
@@ -71,6 +97,7 @@ export function useDialogStackSlot(active: boolean, portal = true, onBack?: () =
       slot,
       order: order.current,
       portal,
+      accessory,
       back: handlesBack ? () => back.current?.() : undefined,
     });
     syncAndroidBackListener();
@@ -83,7 +110,7 @@ export function useDialogStackSlot(active: boolean, portal = true, onBack?: () =
       );
     };
     listeners.add(sync);
-    for (const notify of listeners) notify();
+    notifyStack();
     return () => {
       const i = stack.findIndex((entry) => entry.slot === slot);
       if (i < 0) throw new Error("弹层开栈:卸载时槽位不在栈内(挂载/卸载配对破坏)");
@@ -91,21 +118,23 @@ export function useDialogStackSlot(active: boolean, portal = true, onBack?: () =
       syncAndroidBackListener();
       listeners.delete(sync);
       // 上层收走后,新的上层(或独层)遮罩回全档——存活实例同步复位
-      for (const notify of listeners) notify();
+      notifyStack();
     };
   }, [active, portal, slot, handlesBack]);
-  return position;
+  return { ...position, attachAccessory };
 }
 
 export interface DialogPeekSurface {
   id: string;
   decision: string | null;
   element: RefObject<HTMLElement | null>;
+  inspection: boolean;
 }
 
 export const DialogPeekContext = createContext<{
   enabled: boolean;
   hidden: ReadonlyMap<string, DialogPeekSurface> | null;
+  accessory: boolean;
   register: (surface: DialogPeekSurface) => () => void;
   minimize: (id: string) => void;
 } | null>(null);
@@ -121,13 +150,17 @@ export function useDialogPeekSurface(active: boolean) {
   const element = useRef<HTMLElement | null>(null);
   const register = context?.register;
   const enabled = active && context?.enabled === true;
+  const inspection = dismissInspection !== null;
   useLayoutEffect(() => {
-    if (!enabled || dismissInspection !== null || register == null) return;
-    return register({ id, decision, element });
-  }, [enabled, dismissInspection, register, id, decision]);
+    if (!enabled || register == null) return;
+    return register({ id, decision, element, inspection });
+  }, [enabled, inspection, register, id, decision]);
 
   return {
     element,
+    inGame: context !== null,
+    inspection,
+    accessory: context?.accessory === true,
     hidden: context?.hidden?.has(id) === true,
     minimize: enabled ? (dismissInspection ?? (() => context.minimize(id))) : undefined,
   };

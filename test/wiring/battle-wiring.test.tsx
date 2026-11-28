@@ -345,7 +345,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("火烧开窗即报受击城，选牌可撤回，手牌开收后仍从原牌位出牌", async () => {
+  it("火烧经倒计时进入可见受击城，返回再进入仍从原牌位出牌", async () => {
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "火烧连营", "识破诡计"] },
       { kind: "giveJinnang", seat: 1, cards: [] },
@@ -360,21 +360,18 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const banner = () => q(el, TESTIDS.reactionBanner);
     const timer = () => q(el, TESTIDS.reactionTimer);
     const confirm = () => q(el, TESTIDS.reactionConfirm)!;
-    const toggleRack = () => click(q(el, TESTIDS.jinnangToggle)!);
+    const toggleReaction = () => click(q(el, TESTIDS.reactionEntry)!);
     const counters = () =>
       el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
 
+    expect(banner() === null).toBe(true);
+    toggleReaction();
     expect(banner()!.textContent).toContain(`${engine.players[1].guohao} 用「火烧连营」`);
     expect(banner()!.textContent).toContain(`受击城 ${cityName}`);
     expect(q(el, TESTIDS.reactionMute)!.textContent).toBe("本回合不再询问");
     expect(q(el, TESTIDS.reactionDecline)!.textContent).toBe("不出");
     expect(confirm().textContent).toBe("出牌");
     expect(confirm().hasAttribute("disabled")).toBe(true);
-    expect(q(el, TESTIDS.reactionStep) == null).toBe(true);
-    toggleRack();
-    expect(q(el, TESTIDS.jinnangRack)).toBeNull();
-    expect(q(el, TESTIDS.reactionStep) == null).toBe(true);
-    toggleRack();
     const openedTimer = timer();
     expect(Number(openedTimer!.textContent)).toBeGreaterThan(0);
     expect(Number(openedTimer!.textContent)).toBeLessThanOrEqual(4);
@@ -385,10 +382,10 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     click(counters()[1]);
     expect(confirm().hasAttribute("disabled")).toBe(true);
     click(counters()[1]);
-    toggleRack();
+    toggleReaction();
     expect(q(el, TESTIDS.jinnangRack)).toBeNull();
-    expect(banner()!.textContent).toContain("已选 识破诡计");
-    toggleRack();
+    expect(banner() === null).toBe(true);
+    toggleReaction();
     expect(counters()[0].getAttribute("aria-pressed")).toBe("false");
     expect(counters()[1].getAttribute("aria-pressed")).toBe("true");
     expect(banner()!.textContent).toContain(`受击城 ${cityName}`);
@@ -426,6 +423,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
       payload: { kind: "jinnang", userSeat: 1, cardId: "横征暴敛", targets: [] },
     });
     const banner = () => q(el, TESTIDS.reactionBanner);
+    click(q(el, TESTIDS.reactionEntry)!);
     expect(banner()!.textContent).toContain("影响 3 位诸侯");
     click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
     expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);

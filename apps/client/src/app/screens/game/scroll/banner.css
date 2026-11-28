@@ -4,11 +4,8 @@
    --dur-* 与 --ease-*(tokens.css 单源,core/theme.ts 配色/动效双单源)。
 
    裸色豁免登记(沿 reaction-banner.css 同款口径):rgba(43,35,23,·)=墨影族(阴影,
-   非描边);rgba(217,185,92,·)=--color-lacquer-gold/--color-gold 通道、
-   rgba(30,23,12,·)=全应用遮罩墨纱族(ui/dialog|sheet 同值;三档色值 rgb 三元组
-   单源 hooks/use-dialog-drag 的 OVERLAY_TINT*(常态 0.42/拖离 0.15/叠层档 alpha
-   单源 app.css --mask-dim-stacked))——皆既有 token 的
-   rgba alpha 写法(CSS 无法对 hex var 直接调 alpha),非新色。 */
+   非描边)，rgba(217,185,92,·) 是 --color-lacquer-gold/--color-gold 通道。
+   遮罩沿用 hooks/use-dialog-drag 的常态及叠层色。 */
 
 /* ── 遮罩:沿用旧 #scroll-layer 定位栈语义(挂载容器 pointer-events-none,
    遮罩自身必须显式开启,否则点击穿透到棋盘);#239 T4 窄短横屏升格 fixed 口径保留 ── */

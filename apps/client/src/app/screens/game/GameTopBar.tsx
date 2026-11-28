@@ -1,7 +1,9 @@
 // 组件收口：设置与诸侯详情使用 Base UI Button。
 import { Button } from "@base-ui/react/button";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
+import { useDialogAccessoryHost } from "@app/hooks/dialog-stack";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
 
@@ -10,6 +12,7 @@ interface GameTopBarProps {
   round: number;
   targetNetWorth: number;
   overviewOpen: boolean;
+  reactionEntry: ReactElement | null;
   onOpenOverview: () => void;
   warUnread: number;
   onOpenSettings: () => void;
@@ -25,7 +28,9 @@ export function GameTopBar({
   settingsDisabled,
   overviewOpen,
   onOpenOverview,
+  reactionEntry,
 }: GameTopBarProps) {
+  const accessory = useDialogAccessoryHost();
   return (
     <header className="topbar" data-testid={TESTIDS.topBar}>
       <div className="topbtns">
@@ -56,11 +61,19 @@ export function GameTopBar({
         </Button>
       </div>
       {children}
-      <div className="match-goal">
-        <span className="match-round">第 {round} 轮</span>
-        <span className="match-goal-value">
-          <span>目标</span> <strong>{formatMoney(targetNetWorth)}</strong>
-        </span>
+      <div className="match-goal" data-reaction={reactionEntry !== null || undefined}>
+        {reactionEntry === null ? (
+          <>
+            <span className="match-round">第 {round} 轮</span>
+            <span className="match-goal-value">
+              <span>目标</span> <strong>{formatMoney(targetNetWorth)}</strong>
+            </span>
+          </>
+        ) : accessory === null ? (
+          reactionEntry
+        ) : (
+          createPortal(reactionEntry, accessory)
+        )}
       </div>
     </header>
   );

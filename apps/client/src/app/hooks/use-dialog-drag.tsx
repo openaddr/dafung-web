@@ -230,12 +230,12 @@ export function useDialogDrag({ popupRef, resetKey }: DialogDragOptions): Dialog
   };
 }
 
-const DialogDragContext = createContext<DialogDragState | null>(null);
+const DialogDragContext = createContext<{ state: DialogDragState; enabled: boolean } | null>(null);
 
 /** 取所在弹窗的拖拽原语;不在 DialogContent 子树内使用 = 接线 bug,当场炸(零兜底)。
  *  注意 context 只向下游流:壳组件本体(PileShell 等,它们渲染 DialogContent)在
  *  provider 上游,不能直接消费——把手一律经 <DialogDragHandle> 消费。 */
-function useDialogDragContext(): DialogDragState {
+function useDialogDragContext() {
   const handle = useContext(DialogDragContext);
   if (handle == null) throw new Error("DialogDragHandle:不在 DialogContent 子树内(接线 bug)");
   return handle;
@@ -262,11 +262,16 @@ export function DialogDragHandle({
   HTMLAttributes<HTMLElement>,
   "style" | "ref" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel"
 >) {
-  const { handleProps } = useDialogDragContext();
-  // handleProps 在前(事件/触屏隔离归原语),调用方附加 props 与 testid 在后
+  const { state, enabled } = useDialogDragContext();
+  if (!enabled && children == null) return null;
   const Tag = as;
   return (
-    <Tag {...handleProps} {...rest} data-testid={testid} className={className}>
+    <Tag
+      {...(enabled ? state.handleProps : {})}
+      {...rest}
+      data-testid={enabled ? testid : undefined}
+      className={className}
+    >
       {children}
     </Tag>
   );
@@ -276,10 +281,16 @@ export function DialogDragHandle({
  *  <DialogDragHandle> 消费(见上)。 */
 export function DialogDragProvider({
   value,
+  enabled,
   children,
 }: {
   value: DialogDragState;
+  enabled: boolean;
   children: ReactNode;
 }) {
-  return <DialogDragContext.Provider value={value}>{children}</DialogDragContext.Provider>;
+  return (
+    <DialogDragContext.Provider value={{ state: value, enabled }}>
+      {children}
+    </DialogDragContext.Provider>
+  );
 }

@@ -31,6 +31,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setBot,
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
@@ -71,7 +72,10 @@ let present: OrchestratorModule["present"];
 let createEngineSink: SinksModule["createEngineSink"];
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
-type WiringController = GameControllerClass & { resync(): void; completeCommand(): void };
+type WiringController = GameControllerClass & {
+  resync(): void;
+  completeCommand(rejection?: string): void;
+};
 let newWiringController: (e: GameEngine, deferCommands: boolean) => WiringController;
 
 const MAP = loadMap(guanzhongData);
@@ -135,7 +139,7 @@ function startGame(
   engine: GameEngine;
   writeEngine: (write: (e: GameEngine) => void) => void;
   snap: () => GameSnapshot;
-  completeCommand: () => void;
+  completeCommand: (rejection?: string) => void;
 } {
   const e = seedPlayingEngine(seats);
   plant(e);
@@ -155,7 +159,7 @@ function startGame(
       });
     },
     snap: () => useGameStore.getState().snapshot!,
-    completeCommand: () => act(() => c.completeCommand()),
+    completeCommand: (rejection) => act(() => c.completeCommand(rejection)),
   };
 }
 
@@ -252,6 +256,10 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   const sounded = () => reminders.map(({ source }) => source);
   const remainingWindow = () => snap().reaction!.windowMs;
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  const entry = () => q(el, TESTIDS.reactionEntry)!;
+  const firstDeadline = useGameStore.getState().reactionDeadlineAt;
+  expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
+  click(entry());
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
   expect(sounded()).toEqual([opening]);
   await advance(remainingWindow() - 3001);
@@ -269,6 +277,9 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   completeCommand();
   // 原出牌者即时反识破。只有回到本座的后续窗再响一次。
   expect(snap().reaction?.cardId).toBe("识破诡计");
+  expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
+  expect(useGameStore.getState().reactionDeadlineAt).toBeGreaterThan(firstDeadline!);
+  click(entry());
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
   expect(sounded()).toEqual([opening, late, opening]);
   await advance(48);
@@ -290,10 +301,46 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
     expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
     await advance(1000);
     expect(sounded()).toEqual([opening, late, opening]);
+    const deadline = useGameStore.getState().reactionDeadlineAt!;
+    await advance(deadline - performance.now());
+    expect(q(el, TESTIDS.reactionTimer)?.textContent).toBe("0");
+    expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(true);
+    expect(q(el, TESTIDS.reactionBanner)?.textContent).toContain("等待房间结算");
+    writeEngine((e) => e.respondReaction(0, false));
+    expect(q(el, TESTIDS.reactionEntry)).toBeNull();
   } finally {
     if (visibility === undefined) Reflect.deleteProperty(document, "visibilityState");
     else Object.defineProperty(document, "visibilityState", visibility);
   }
+});
+
+it("应答在途保留操作现场，拒绝后可重交，权威确认本席已答就回查阅", () => {
+  const { el, writeEngine, snap, completeCommand } = startGame((e) => {
+    for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
+    giveJinnang(e, 0, ["识破诡计"]);
+    giveJinnang(e, 1, ["横征暴敛"]);
+    giveJinnang(e, 2, ["识破诡计"]);
+    setBot(e, 2, false);
+    armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  }, true);
+  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  const seq = snap().pendingReaction!.seq;
+  const deadline = useGameStore.getState().reactionDeadlineAt;
+  click(q(el, TESTIDS.reactionEntry)!);
+  const decline = () => q(el, TESTIDS.reactionDecline) as HTMLButtonElement;
+  click(decline());
+  expect(decline().disabled).toBe(true);
+  expect(q(el, TESTIDS.reactionBanner)?.textContent).toContain("正在提交");
+  completeCommand("房间拒绝了本次应答");
+  expect(el.querySelector('[role="alert"]')?.textContent).toBe("房间拒绝了本次应答");
+  expect(decline().disabled).toBe(false);
+  expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
+
+  click(decline());
+  completeCommand();
+  expect(snap().pendingReaction).toMatchObject({ seq, answers: [{ seat: 0, use: false }] });
+  expect(q(el, TESTIDS.reactionEntry) === null).toBe(true);
+  expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
 });
 
 it("锦囊详情显示功能标签和牌面效果，不提示已取消的出牌限制", async () => {
@@ -1061,12 +1108,18 @@ beforeAll(async () => {
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
       this.resync(); // 权威应答开启新窗时，截止时刻随当前窗同步。
     }
-    completeCommand(): void {
+    completeCommand(rejection?: string): void {
       if (this.pendingCommand == null) throw new Error("接线测试:没有待回包命令");
-      this.e.submitCommand(this.pendingCommand);
+      const command = this.pendingCommand;
       this.pendingCommand = null;
       this.pending = false;
-      this.resync();
+      if (rejection === undefined) {
+        this.e.submitCommand(command);
+        this.resync();
+      } else {
+        useGameStore.getState().pushHint(rejection);
+        this.sync();
+      }
     }
     // 测试侧重灌口(protected sync 的公开面;直写引擎后调)。
     resync(): void {
@@ -1402,7 +1455,7 @@ describe("手牌架内容与临时显隐", () => {
     writeEngine((e) => armPhase(e, { turnPhase: "Roll" }));
     writeEngine((e) => armPhase(e, { turnPhase: "AwaitingJinnang" }));
     expect(rack() !== null).toBe(true); // 新窗按当前主动技内容重新对齐。
-    // 反应横幅在手动收架后仍可“不用”,命令走真实反应窗。
+    // 手动收架后仍可从右上进入应答，命令走真实反应窗。
     writeEngine((e) => {
       giveJinnang(e, 0, ["识破诡计"]);
       giveJinnang(e, 1, ["横征暴敛"]);
@@ -1410,6 +1463,7 @@ describe("手牌架内容与临时显隐", () => {
       e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
     });
     toggle();
+    click(q(el, TESTIDS.reactionEntry)!);
     expect(q(document, TESTIDS.reactionBanner) !== null).toBe(true);
     click(q(document, TESTIDS.reactionDecline)!);
     expect(engine.pendingReaction).toBeNull();

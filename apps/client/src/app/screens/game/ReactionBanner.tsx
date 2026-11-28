@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getAudio } from "@app/fx/audio";
 import { TargetActionBar, TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
@@ -8,18 +8,18 @@ interface ReactionBannerProps {
   text: string;
   range: string;
   selection: { cardId: string } | null;
-  rackHidden: boolean;
-  durationMs: number;
   deadlineAt: number;
   confirmEnabled: boolean;
   locked: boolean;
+  pending: boolean;
+  error: string | null;
   onLockChange?: (locked: boolean) => void;
   onConfirm: () => void;
+  onCancel: () => void;
   onDecline: () => void;
   onMute: () => void;
 }
 
-const ARC_R = 15;
 const REACTION_REMINDER_LEAD_MS = 3000;
 
 /** 跟本座的实际问询计时。作用域保留到权威换窗，重连和暂锁时撤掉在途提醒。 */
@@ -85,83 +85,59 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
   }, [scope, answerDeadlineAt]);
 }
 
-/** 倒计时从当前窗已过的时刻开始。 */
 export function ReactionBanner({
   text,
   range,
   selection,
-  rackHidden,
-  durationMs,
   deadlineAt,
   confirmEnabled,
   locked,
+  pending,
+  error,
   onLockChange,
   onConfirm,
+  onCancel,
   onDecline,
   onMute,
 }: ReactionBannerProps) {
-  const elapsedMs = useMemo(
-    () => Math.min(durationMs, Math.max(0, durationMs - (deadlineAt - performance.now()))),
-    [deadlineAt, durationMs],
-  );
-  const [seconds, setSeconds] = useState(() => Math.ceil((durationMs - elapsedMs) / 1000));
+  const [expired, setExpired] = useState(() => deadlineAt <= performance.now());
   useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>;
-    const beat = () => {
-      const remain = Math.max(0, deadlineAt - performance.now());
-      const secs = Math.ceil(remain / 1000);
-      setSeconds(secs);
-      if (secs > 0) timeout = setTimeout(beat, Math.max(1, remain - (secs - 1) * 1000));
-    };
-    beat();
+    const remaining = deadlineAt - performance.now();
+    setExpired(remaining <= 0);
+    if (remaining <= 0) return;
+    const timeout = setTimeout(() => setExpired(true), remaining);
     return () => clearTimeout(timeout);
   }, [deadlineAt]);
-  const disabled = locked || seconds === 0;
-  useLayoutEffect(() => {
-    onLockChange?.(disabled);
-  }, [disabled, onLockChange]);
-
-  const step = rackHidden && selection !== null ? `已选 ${selection.cardId}` : null;
+  const disabled = locked || expired;
+  useLayoutEffect(() => onLockChange?.(disabled), [disabled, onLockChange]);
 
   return (
     <TargetActionBar
       className="reaction-action-bar"
       testId={TESTIDS.reactionBanner}
-      leading={
-        <span
-          className={"reaction-timerbox" + (seconds <= 5 ? " danger" : "")}
-          data-testid={TESTIDS.reactionTimer}
-          style={{
-            ["--reaction-dur" as string]: `${durationMs}ms`,
-            ["--reaction-delay" as string]: `${-elapsedMs}ms`,
-          }}
-        >
-          <svg className="reaction-timer" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
-            <circle className="track" cx="18" cy="18" r={ARC_R} />
-            <circle className="arc" cx="18" cy="18" r={ARC_R} />
-          </svg>
-          <span className="reaction-timer-num">{seconds}</span>
-        </span>
-      }
       title={<span data-testid={TESTIDS.reactionText}>{text}</span>}
       detail={
         <>
           <div className="reaction-range">{range}</div>
-          {step != null && <div data-testid={TESTIDS.reactionStep}>{step}</div>}
+          {pending ? (
+            <span role="status">正在提交…</span>
+          ) : error !== null ? (
+            <span role="alert">{error}</span>
+          ) : expired ? (
+            <span role="status">等待房间结算…</span>
+          ) : null}
         </>
       }
       actions={
         <>
-          <div className="reaction-mute-group">
-            <TargetActionButton
-              className="reaction-mute"
-              data-testid={TESTIDS.reactionMute}
-              disabled={disabled}
-              onClick={onMute}
-            >
-              本回合不再询问
-            </TargetActionButton>
-          </div>
+          <TargetActionButton
+            className="reaction-mute"
+            data-testid={TESTIDS.reactionMute}
+            disabled={disabled}
+            onClick={onMute}
+          >
+            本回合不再询问
+          </TargetActionButton>
           <TargetActionButton
             data-testid={TESTIDS.reactionDecline}
             disabled={disabled}
@@ -169,6 +145,11 @@ export function ReactionBanner({
           >
             不出
           </TargetActionButton>
+          {selection !== null && (
+            <TargetActionButton disabled={disabled} onClick={onCancel}>
+              取消
+            </TargetActionButton>
+          )}
           <TargetActionButton
             data-testid={TESTIDS.reactionConfirm}
             variant="commit"

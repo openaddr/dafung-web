@@ -106,8 +106,12 @@ function DialogContent({
   children,
   overlayProps,
   ref: contentRef,
+  initialFocus,
+  finalFocus,
+  render,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Popup> & {
+}: Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, "style"> & {
+  style?: React.CSSProperties;
   /** 透传给内部遮罩(DialogOverlay)。非模态弹层(modal="trap-focus")需要遮罩
    *  pointer-events 放行底层交互——必须走内联 style:banner.css 等未分层规则里的
    *  pointer-events:auto 恒压过 utilities 层的 pointer-events-none 类。 */
@@ -116,17 +120,42 @@ function DialogContent({
   const peek = useDialogMinimize();
   const hidden = peek?.hidden === true;
   const minimize = peek?.minimize;
+  const showMinimize = minimize !== undefined && peek?.inspection === false;
   // 题名拖动(#674):拖拽原语住本件,弹窗本体即变量宿主;消费方 ref(如
   // ConfirmDialog 的 popupRef)与本件内部 ref 组合,不覆盖。
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const drag = useDialogDrag({ popupRef });
   // 叠层开栈(#767):本件挂载即活弹层入栈(Portal 随 open 挂载,卸载=关闭出栈),
   // 栈深>1 且本层为上层 → 遮罩消费减淡档 --mask-dim-stacked。
-  const { stacked } = useDialogStackSlot(
+  const { stacked, attachAccessory } = useDialogStackSlot(
     peek?.active === true && !hidden,
     true,
     peek?.closeFromBack,
   );
+  const setPanel = (node: HTMLDivElement | null) => {
+    popupRef.current = node;
+    if (peek !== null) peek.element.current = node;
+    if (typeof contentRef === "function") contentRef(node);
+    else if (contentRef != null) contentRef.current = node;
+  };
+  const panel = {
+    "data-slot": "dialog-content",
+    "data-peek-available": showMinimize || undefined,
+    className: cn(
+      "paper-skin fixed top-1/2 left-1/2 z-50 flex max-h-[86dvh] translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))] flex-col rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo px-6 py-5 text-paper shadow-[var(--ink-shadow-sm)]",
+      className,
+    ),
+    ...props,
+    ref: setPanel,
+    inert: hidden || props.inert,
+  };
+  const body = (
+    <DialogDragProvider value={drag} enabled={peek?.inGame !== true}>
+      {children}
+      {showMinimize && <DialogMinimize onClick={minimize} />}
+    </DialogDragProvider>
+  );
+  const focus = { initialFocus, finalFocus: hidden ? (false as const) : finalFocus, render };
   return (
     <DialogPrimitive.Portal keepMounted={hidden || minimize !== undefined} hidden={hidden}>
       <DialogOverlay
@@ -135,33 +164,23 @@ function DialogContent({
         dimmed={drag.dimmed}
         stacked={stacked}
       />
-      <DialogPrimitive.Popup
-        data-slot="dialog-content"
-        data-peek-available={minimize !== undefined || undefined}
-        ref={(node: HTMLDivElement | null) => {
-          popupRef.current = node;
-          if (peek !== null) peek.element.current = node;
-          if (typeof contentRef === "function") contentRef(node);
-          else if (contentRef != null) contentRef.current = node;
-        }}
-        className={cn(
-          // S9 深底适配:墨发丝边(rgba(43,35,23,·))在玄墨深底上隐形,收口为漆金发丝边
-          // (gold/30 = --color-gold 的 alpha 写法);纸面渐变已是 S3 深底 token,不动。
-          // 居中位移消费 --drag-x/--drag-y(#674,变量由题名拖动命令式写入,缺省 0px =
-          // 原居中);消费方以同组 translate-x/y-* 类经 twMerge 改写(贴底抽屉/宏中距)。
-          // paper-skin(#845/P1-A4):Portal 挂 body 罩不到 #app 材质膜,纸面自带颗粒+晕影。
-          "paper-skin fixed top-1/2 left-1/2 z-50 flex max-h-[86dvh] translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))] flex-col rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo px-6 py-5 text-paper shadow-[var(--ink-shadow-sm)]",
-          className,
-        )}
-        {...props}
-        inert={hidden || props.inert}
-        finalFocus={hidden ? false : props.finalFocus}
-      >
-        <DialogDragProvider value={drag}>
-          {children}
-          {minimize !== undefined && <DialogMinimize onClick={minimize} />}
-        </DialogDragProvider>
-      </DialogPrimitive.Popup>
+      {peek?.inGame ? (
+        <DialogPrimitive.Popup
+          className="game-dialog-focus"
+          aria-label={props["aria-label"]}
+          inert={panel.inert}
+          {...focus}
+        >
+          <div {...panel}>{body}</div>
+          {peek.accessory && !hidden && (
+            <div ref={attachAccessory} className="game-dialog-accessory" />
+          )}
+        </DialogPrimitive.Popup>
+      ) : (
+        <DialogPrimitive.Popup {...panel} {...focus}>
+          {body}
+        </DialogPrimitive.Popup>
+      )}
     </DialogPrimitive.Portal>
   );
 }

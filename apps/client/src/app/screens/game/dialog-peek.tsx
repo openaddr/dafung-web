@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@base-ui/react/button";
 import type { DialogPeekSurface } from "@app/hooks/dialog-stack";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
 import "./dialog-peek.css";
 
+const scrollViewport = '[data-slot="scroll-area-viewport"], [data-peek-scroll]';
+
 function rememberScroll(surface: HTMLElement) {
-  const offsets = Array.from(
-    surface.querySelectorAll<HTMLElement>('[data-slot="scroll-area-viewport"], [data-peek-scroll]'),
-    (element) => ({ element, top: element.scrollTop, left: element.scrollLeft }),
-  );
+  const viewports = Array.from(surface.querySelectorAll<HTMLElement>(scrollViewport));
+  if (surface.matches(scrollViewport)) viewports.unshift(surface);
+  const offsets = viewports.map((element) => ({
+    element,
+    top: element.scrollTop,
+    left: element.scrollLeft,
+  }));
   return () => {
     for (const { element, top, left } of offsets) {
       element.scrollTop = top;
@@ -22,16 +27,55 @@ interface HiddenDialog extends DialogPeekSurface {
   restoreScroll: () => void;
 }
 
-export function useGameDialogPeek(enabled: boolean) {
+type Dialogs = ReadonlyMap<string, HiddenDialog>;
+
+function saveDialogs(
+  dialogs: Iterable<DialogPeekSurface>,
+  include: (dialog: DialogPeekSurface) => boolean,
+) {
+  const saved = new Map<string, HiddenDialog>();
+  for (const dialog of dialogs) {
+    if (dialog.element.current !== null && include(dialog)) {
+      saved.set(dialog.id, { ...dialog, restoreScroll: rememberScroll(dialog.element.current) });
+    }
+  }
+  return saved;
+}
+
+function restoreDialogs(dialogs: Dialogs) {
+  for (const { restoreScroll } of dialogs.values()) restoreScroll();
+}
+
+interface Reading {
+  dialogs: Dialogs;
+  restorePanel: (() => void) | null;
+}
+
+export function useGameDialogPeek({
+  enabled,
+  priority,
+  responding,
+  accessory,
+  panelRef,
+}: {
+  enabled: boolean;
+  priority: string | null;
+  responding: boolean;
+  accessory: boolean;
+  panelRef: RefObject<HTMLElement | null>;
+}) {
   const surfaces = useRef(new Map<string, DialogPeekSurface>());
-  const [session, setSession] = useState<ReadonlyMap<string, HiddenDialog> | null>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
+  const [session, setSession] = useState<Dialogs | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
+  const returnFocus = useRef(new Map<string, HTMLElement>());
   const afterRestore = useRef<(() => void) | null>(null);
+  const restoreReading = useRef<Reading | null>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const register = useCallback((surface: DialogPeekSurface) => {
     surfaces.current.set(surface.id, surface);
     return () => {
       surfaces.current.delete(surface.id);
+      returnFocus.current.delete(surface.id);
       setSession((current) => {
         if (current === null || !current.has(surface.id)) return current;
         const remaining = new Map(current);
@@ -40,6 +84,33 @@ export function useGameDialogPeek(enabled: boolean) {
       });
     };
   }, []);
+
+  // 反应与紧接着的本席抉择共用同一份查阅位置。抉择最小化时，可另开沙盘查阅。
+  const suspendReading = useCallback(() => {
+    if (reading !== null) return;
+    const dialogs = saveDialogs(
+      surfaces.current.values(),
+      (entry) => entry.decision === null && session?.has(entry.id) !== true,
+    );
+    const panel = panelRef.current;
+    setReading({ dialogs, restorePanel: panel === null ? null : rememberScroll(panel) });
+  }, [panelRef, reading, session]);
+  useLayoutEffect(() => {
+    if (enabled && (responding || priority !== null)) {
+      suspendReading();
+    } else if (reading !== null) {
+      if (enabled) restoreReading.current = reading;
+      setReading(null);
+    }
+  }, [enabled, priority, reading, responding, suspendReading]);
+  useLayoutEffect(() => {
+    if (reading !== null || restoreReading.current === null) return;
+    const saved = restoreReading.current;
+    restoreReading.current = null;
+    restoreDialogs(saved.dialogs);
+    saved.restorePanel?.();
+  }, [reading]);
+
   const minimize = useCallback(
     (id: string) => {
       const surface = surfaces.current.get(id);
@@ -51,49 +122,63 @@ export function useGameDialogPeek(enabled: boolean) {
           ? activeElement
           : panel?.querySelector<HTMLElement>(`[data-testid="${TESTIDS.modalMinimize}"]`);
       const hidden = new Map(session);
-      for (const entry of surfaces.current.values()) {
-        if (!hidden.has(entry.id) && entry.element.current !== null) {
-          hidden.set(entry.id, {
-            ...entry,
-            restoreScroll: rememberScroll(entry.element.current),
-          });
-        }
-      }
-      returnFocus.current = focusTarget ?? null;
+      const visible = saveDialogs(
+        surfaces.current.values(),
+        (entry) =>
+          !entry.inspection && !hidden.has(entry.id) && reading?.dialogs.has(entry.id) !== true,
+      );
+      for (const [key, entry] of visible) hidden.set(key, entry);
+      if (focusTarget != null) returnFocus.current.set(surface.id, focusTarget);
       setSession(hidden);
     },
-    [session],
+    [reading, session],
   );
-  const peeking = enabled && session !== null;
-  const decision = peeking
-    ? (Array.from(session.values()).find((entry) => entry.decision !== null)?.decision ?? null)
-    : null;
-  useEffect(() => {
+  const restoredDialogs = useMemo(() => {
+    if (session === null || priority === null) return session;
+    const decisions = new Map(
+      Array.from(session).filter(([, entry]) => entry.decision === priority),
+    );
+    return decisions.size === 0 ? null : decisions;
+  }, [priority, session]);
+  const peeking = enabled && restoredDialogs !== null && !responding;
+  useLayoutEffect(() => {
     if (peeking) {
       restoreButton.current?.focus({ preventScroll: true });
     } else {
       afterRestore.current?.();
       afterRestore.current = null;
-      returnFocus.current = null;
     }
   }, [peeking]);
+  const hidden = useMemo(() => {
+    if (reading === null) return session;
+    return new Map([...reading.dialogs, ...(session ?? [])]);
+  }, [reading, session]);
 
   return {
     context: useMemo(
-      () => ({ enabled, hidden: session, register, minimize }),
-      [enabled, session, register, minimize],
+      () => ({ enabled, hidden, accessory, register, minimize }),
+      [enabled, hidden, accessory, register, minimize],
     ),
     peeking,
-    decision,
+    minimized: session !== null,
+    priorityReady: priority === null || reading !== null,
     restoreButton,
+    suspendReading,
     restore: () => {
-      if (session === null) return;
-      const focusTarget = returnFocus.current;
+      if (restoredDialogs === null || session === null) return;
+      let focusTarget: HTMLElement | undefined;
+      for (const id of restoredDialogs.keys()) {
+        const target = returnFocus.current.get(id);
+        if (target !== undefined) focusTarget = target;
+        returnFocus.current.delete(id);
+      }
       afterRestore.current = () => {
-        for (const entry of session.values()) entry.restoreScroll();
+        restoreDialogs(restoredDialogs);
         if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
       };
-      setSession(null);
+      const remaining = new Map(session);
+      for (const id of restoredDialogs.keys()) remaining.delete(id);
+      setSession(remaining.size === 0 ? null : remaining);
     },
   };
 }

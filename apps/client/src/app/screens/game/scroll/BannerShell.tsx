@@ -2,11 +2,7 @@
 // 全屏宣告横幅壳(S9 #515:卷轴壳退役后的决策弹层制式,#492 决议②「漆金横幅+朱印题」)。
 // ADR-0013 机制零改动:选项集≥2⇔弹层、choices 快照消费、命令路由全在原层,本件只换壳——
 // 深墨横幅带(漆木 #332a1e 系)+漆金描边+金印题(印章漆金化,#492 决议①)+正文井(纸色正文)。
-// 拖拽(ADR-0031 翻案):横幅决策弹窗支持题名行拖动——「边看边掂量」需要把弹层拖到
-// 一旁看盘面,旧判词「横幅是宣告件,无常驻需求」废止。拖拽逻辑单源在
-// hooks/use-dialog-drag(与 ui/dialog 底件系同一份),本壳只接三处:题行挂把手、
-// 壳体 transform 消费 --drag-x/--drag-y、遮罩随拖离中心减淡(色值单源在 hook)。
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 // #174:焦点陷阱收编为 shared/DialogFocusScope(2026-09-12 起为自研实现,无第三方依赖)
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 // #846 正文井内滚换 ui/scroll-area 底件(#708 现成件):keepMounted 漆金轨道 +
@@ -15,13 +11,7 @@ import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { Button } from "@base-ui/react/button";
 import "./banner.css";
-// 题名拖动(#674,ADR-0031):原语单源与遮罩色值单源都在 hook 文件
-import {
-  OVERLAY_TINT,
-  OVERLAY_TINT_DIMMED,
-  OVERLAY_TINT_STACKED,
-  useDialogDrag,
-} from "@app/hooks/use-dialog-drag";
+import { OVERLAY_TINT, OVERLAY_TINT_STACKED } from "@app/hooks/use-dialog-drag";
 // 叠层开栈(#767):同帧多弹层时上层遮罩减淡,计数器单源在 hook 文件
 import { useDialogPeekSurface, useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { DialogControlIcon, DialogMinimize } from "@app/components/ui/dialog-controls";
@@ -95,38 +85,23 @@ export function BannerShell({
   bodyKey,
   className,
 }: BannerShellProps) {
-  // 题名拖动(#674):壳体即变量宿主;题名更替 = 内容换新(#90 内容身份由题名承载),
-  // 位置随 resetKey 回中心。
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const drag = useDialogDrag({ popupRef: shellRef, resetKey: title });
   // 叠层开栈(#767):栈深>1 且本层为上层时
   // 遮罩消费减淡档 --mask-dim-stacked(alpha 单源 app.css,rgb 三元组与两档同族)。
   const peek = useDialogPeekSurface(true);
-  const onBack = onClose ?? (fullHeight ? peek.minimize : undefined);
-  const { stacked, frontmost } = useDialogStackSlot(!peek.hidden, false, onBack);
+  const onBack = onClose ?? peek.minimize;
+  const { stacked, frontmost, attachAccessory } = useDialogStackSlot(!peek.hidden, false, onBack);
 
   const shellBody = (
     <div
       ref={(node) => {
-        shellRef.current = node;
         peek.element.current = node;
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
       data-testid={testid ?? T.scrollShell}
       className={`banner-card banner-shell relative flex flex-col ${
-        fullHeight
-          ? "h-full w-full"
-          : "max-h-[86dvh] w-[clamp(480px,72vw,640px)] translate-x-[var(--drag-x,0px)] translate-y-[var(--drag-y,0px)] px-6 py-4"
+        fullHeight ? "h-full w-full" : "max-h-[86dvh] w-[clamp(480px,72vw,640px)] px-6 py-4"
       } ${className ?? ""}`}
     >
-      {/* 题行:金印 + 笔书题名,兼拖动把手(#674):把手事件与触屏隔离由
-          handleProps 承担;行内 X 钮自带豁免(起点命中按钮不启动拖)。题印漆金化:
-          漆底金字,朱砂保留给危险/破产语义与按钮;题名金字(漆金题)对漆底 ≥8:1。 */}
       <div
-        {...(fullHeight ? undefined : drag.handleProps)}
-        data-testid={fullHeight ? undefined : TESTIDS.modalDragHandle}
         data-banner-heading={peek.minimize !== undefined || onClose !== undefined || undefined}
         data-peek-close={peek.minimize !== undefined && onClose !== undefined ? true : undefined}
         className="banner-heading relative mb-1 flex shrink-0 items-center justify-center gap-2.5 border-b border-[rgba(217,185,92,0.35)] px-1 pb-2 pt-0.5"
@@ -184,34 +159,32 @@ export function BannerShell({
 
   // 原地保留正文树。最小化时遮罩退出命中，横幅退出焦点栈。
   return (
-    <div
-      className={`banner-overlay ${fullHeight ? "fixed" : "absolute"} inset-0 z-30 flex items-center justify-center`}
-      data-testid={peek.minimize !== undefined ? TESTIDS.modalBackdrop : undefined}
-      hidden={peek.hidden}
-      aria-hidden={peek.hidden || undefined}
-      inert={peek.hidden || undefined}
-      // 遮罩两档减淡(#674 拖离 + #767 叠层):拖离减淡(0.15)强于叠层减淡(0.28),
-      // 两者同时命中取更强;色值单源在 hook 文件
-      style={{
-        backgroundColor: drag.dimmed
-          ? OVERLAY_TINT_DIMMED
-          : stacked
-            ? OVERLAY_TINT_STACKED
-            : OVERLAY_TINT,
-      }}
-      onClick={(e) => {
-        if (e.target !== e.currentTarget || peek.hidden || !frontmost) return;
-        if (peek.minimize !== undefined) peek.minimize();
-        else onClose?.();
-      }}
+    <DialogFocusScope
+      asChild
+      active={!peek.hidden && frontmost}
+      restoreOnClose={!peek.hidden && frontmost}
     >
-      <DialogFocusScope
-        asChild
-        active={!peek.hidden && frontmost}
-        restoreOnClose={!peek.hidden && frontmost}
+      <div
+        className={`banner-overlay ${fullHeight ? "fixed" : "absolute"} inset-0 z-30 flex items-center justify-center`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-testid={peek.minimize !== undefined ? TESTIDS.modalBackdrop : undefined}
+        hidden={peek.hidden}
+        aria-hidden={peek.hidden || undefined}
+        inert={peek.hidden || undefined}
+        style={{ backgroundColor: stacked ? OVERLAY_TINT_STACKED : OVERLAY_TINT }}
+        onClick={(e) => {
+          if (e.target !== e.currentTarget || peek.hidden || !frontmost) return;
+          if (peek.minimize !== undefined) peek.minimize();
+          else onClose?.();
+        }}
       >
         {shellBody}
-      </DialogFocusScope>
-    </div>
+        {peek.accessory && !peek.hidden && (
+          <div ref={attachAccessory} className="game-dialog-accessory" />
+        )}
+      </div>
+    </DialogFocusScope>
   );
 }
