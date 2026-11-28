@@ -38,14 +38,16 @@ interface BannerShellProps {
   footer?: ReactNode;
   /** 决策所需的读数，固定在滚动井上方。 */
   summary?: ReactNode;
+  /** 与题名同列的读数和分类入口。 */
+  headingAside?: ReactNode;
   /** 可放弃的弹层提供关闭钮。 */
   onClose?: () => void;
   /** 外层容器上的 data-testid(各决策弹层用自己的 id;e2e 契约:scroll-* 前缀保留)。 */
   testid?: string;
-  /** 破产清算的资产网格使用较宽的横幅。 */
-  wide?: boolean;
+  /** 全高抉择固定居中，系统返回时最小化。 */
+  fullHeight?: boolean;
   /** 分页内容换页时重置正文的滚动位置。 */
-  bodyKey?: number;
+  bodyKey?: string;
   className?: string;
 }
 
@@ -86,9 +88,10 @@ export function BannerShell({
   children,
   footer,
   summary,
+  headingAside,
   onClose,
   testid,
-  wide,
+  fullHeight,
   bodyKey,
   className,
 }: BannerShellProps) {
@@ -99,7 +102,8 @@ export function BannerShell({
   // 叠层开栈(#767):栈深>1 且本层为上层时
   // 遮罩消费减淡档 --mask-dim-stacked(alpha 单源 app.css,rgb 三元组与两档同族)。
   const peek = useDialogPeekSurface(true);
-  const { stacked, frontmost } = useDialogStackSlot(!peek.hidden, false, onClose);
+  const onBack = onClose ?? (fullHeight ? peek.minimize : undefined);
+  const { stacked, frontmost } = useDialogStackSlot(!peek.hidden, false, onBack);
 
   const shellBody = (
     <div
@@ -111,19 +115,21 @@ export function BannerShell({
       aria-modal="true"
       aria-label={title}
       data-testid={testid ?? T.scrollShell}
-      className={`banner-card banner-shell relative flex max-h-[86dvh] ${
-        wide ? "w-[clamp(540px,80vw,700px)]" : "w-[clamp(480px,72vw,640px)]"
-      } translate-x-[var(--drag-x,0px)] translate-y-[var(--drag-y,0px)] flex-col px-6 py-4 ${className ?? ""}`}
+      className={`banner-card banner-shell relative flex flex-col ${
+        fullHeight
+          ? "h-full w-full"
+          : "max-h-[86dvh] w-[clamp(480px,72vw,640px)] translate-x-[var(--drag-x,0px)] translate-y-[var(--drag-y,0px)] px-6 py-4"
+      } ${className ?? ""}`}
     >
       {/* 题行:金印 + 笔书题名,兼拖动把手(#674):把手事件与触屏隔离由
           handleProps 承担;行内 X 钮自带豁免(起点命中按钮不启动拖)。题印漆金化:
           漆底金字,朱砂保留给危险/破产语义与按钮;题名金字(漆金题)对漆底 ≥8:1。 */}
       <div
-        {...drag.handleProps}
-        data-testid={TESTIDS.modalDragHandle}
+        {...(fullHeight ? undefined : drag.handleProps)}
+        data-testid={fullHeight ? undefined : TESTIDS.modalDragHandle}
         data-banner-heading={peek.minimize !== undefined || onClose !== undefined || undefined}
         data-peek-close={peek.minimize !== undefined && onClose !== undefined ? true : undefined}
-        className="relative mb-1 flex shrink-0 items-center justify-center gap-2.5 border-b border-[rgba(217,185,92,0.35)] px-1 pb-2 pt-0.5"
+        className="banner-heading relative mb-1 flex shrink-0 items-center justify-center gap-2.5 border-b border-[rgba(217,185,92,0.35)] px-1 pb-2 pt-0.5"
       >
         {/* 题印投影 rgba(43,35,23,·) 为裸色:墨影族阴影豁免,登记本体见同域 banner.css 头注 */}
         <span
@@ -139,6 +145,7 @@ export function BannerShell({
         >
           {title}
         </h2>
+        {headingAside}
         {onClose && (
           <Button
             type="button"
@@ -160,7 +167,7 @@ export function BannerShell({
           长内容(破产清单等)横屏也不溢出;内衬 px-3/py-3 随内容走(挂井内包裹层,
           视口缘的渐隐带才贴得住内容断头处,观感口径同 pile-body 内容 margin)。 */}
       {summary != null && <div className="banner-summary">{summary}</div>}
-      <ScrollArea key={bodyKey} className="banner-body min-h-0">
+      <ScrollArea key={bodyKey} className={`banner-body min-h-0 ${fullHeight ? "flex-1" : ""}`}>
         <div className="banner-body-content px-3 py-3">{children}</div>
       </ScrollArea>
       {/* #729 footer 槽:正文井之后的钉底段。shrink-0 + 壳体 flex-col 限高链
@@ -168,7 +175,7 @@ export function BannerShell({
           压缩内滚,钮组不随内容滚走;发丝分隔线与题行 border-b 同色对称(#729 拍板),
           水平内衬 px-3 与正文井对齐。 */}
       {footer != null && (
-        <div className="mt-1 shrink-0 border-t border-[rgba(217,185,92,0.35)] px-3 pt-1">
+        <div className="banner-footer mt-1 shrink-0 border-t border-[rgba(217,185,92,0.35)] px-3 pt-1">
           {footer}
         </div>
       )}
@@ -178,7 +185,7 @@ export function BannerShell({
   // 原地保留正文树。最小化时遮罩退出命中，横幅退出焦点栈。
   return (
     <div
-      className={`banner-overlay absolute inset-0 z-30 flex items-center justify-center`}
+      className={`banner-overlay ${fullHeight ? "fixed" : "absolute"} inset-0 z-30 flex items-center justify-center`}
       data-testid={peek.minimize !== undefined ? TESTIDS.modalBackdrop : undefined}
       hidden={peek.hidden}
       aria-hidden={peek.hidden || undefined}

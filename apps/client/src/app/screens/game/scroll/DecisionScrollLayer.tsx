@@ -187,6 +187,7 @@ export function DecisionScrollLayer({
         <BankruptcyScroll
           key={decisionPoint}
           guohao={players[viewSeat].guohao}
+          seatBoard={seatBoard}
           view={bankruptcy}
           onIntent={(intent) =>
             interactive && !parked ? controller?.dispatchIntent(intent, decisionPoint) : undefined
