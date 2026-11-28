@@ -18,7 +18,7 @@ import type { ChoiceOption, PendingSkillChoice } from "./choices";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
-import type { ReactionCardSpend, ReactionTarget, ReactionView } from "./reaction-window";
+import type { ReactionCardSpend, ReactionView } from "./reaction-window";
 import type { MovePath } from "./board";
 import type {
   CityDamageEntry,
@@ -436,16 +436,14 @@ export interface ReactionOpenedBody {
   seq: number;
   view: ReactionView;
 }
-/** 反应窗应答(use=false=「不用」;cardId=打出的反应牌,仅 use 时携带)。 */
+/** 反应窗应答。选择用牌时携带所选锦囊。 */
 export interface ReactionAnsweredBody {
   kind: "reactionAnswered";
   use: boolean;
   cardId?: string;
   /** 本席选用的手牌位置。 */
   handIndex?: number;
-  /** 按份应答所选对象，仅交付应答座位。 */
-  target?: ReactionTarget;
-  /** 最终应答随附实际离手的反应锦囊，按权威扣账顺序；此窗无人消耗时为空数组。 */
+  /** 最终应答随附实际离手的反应锦囊。此窗无人出牌时为空数组。 */
   spentCards?: ReactionCardSpend[];
 }
 /** 拦检失败(#385 缺口 5):拼点平/负,【半路杀出】白耗,行人照常续走——seat=城主
@@ -469,11 +467,10 @@ export interface JinnangVoidedBody {
   kind: "jinnangVoided";
   cardId: string;
   result:
-    | { kind: "share"; target: ReactionTarget }
     | { kind: "whole"; userSeat: number; verdict: "voided" | "failed" }
     | { kind: "counter"; userSeat: number };
 }
-/** 反识破使整计或其中一份恢复，随根计实际执行发出。seat=原锦囊使用者。 */
+/** 反识破使根锦囊恢复，随实际执行发出。seat=原锦囊使用者。 */
 export interface JinnangRestoredBody {
   kind: "jinnangRestored";
   cardId: string;

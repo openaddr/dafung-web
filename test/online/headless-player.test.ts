@@ -233,7 +233,6 @@ it.each(["截止前手答", "到期代答"] as const)(
       canRespond: true,
       playable: [{ cardId: "识破诡计", handIndex: 0 }],
       deadlineAt: deadline,
-      shares: null,
     });
     expect(wu.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
     await room.advance(749);

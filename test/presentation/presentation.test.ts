@@ -1185,7 +1185,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(events.some((ev) => ev.kind === "jinnangPlayed")).toBe(false);
   });
 
-  it("识破按份保护指向诸侯棋子，判词报免于", () => {
+  it("整张识破指向原出牌者的棋子，判词公布识破者与被拆的锦囊", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const events = synth(e, [
@@ -1195,7 +1195,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
         round: 1,
         turn: 1,
         cardId: "横征暴敛",
-        result: { kind: "share", target: { kind: "seat", id: 0 } },
+        result: { kind: "whole", userSeat: 0, verdict: "voided" },
       },
     ]);
     const play = events.find((ev) => ev.kind === "jinnangPlayed");
@@ -1212,7 +1212,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
       });
     }
     const text = events.find((ev) => ev.kind === "textFloat");
-    if (text?.kind === "textFloat") expect(text.text).toContain("免于【横征暴敛】");
+    expect(text).toMatchObject({
+      text: `${e.players[1].guohao} 识破!${e.players[0].guohao} 的【横征暴敛】作废`,
+    });
   });
 
   it("present 播放:jinnangPlayed 每段线一次 spawnJinnangLine(memorySink 逐段录制)", async () => {

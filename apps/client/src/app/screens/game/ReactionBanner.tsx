@@ -1,18 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getAudio } from "@app/fx/audio";
 import { TargetActionBar, TargetActionButton } from "./TargetActionBar";
-import type { TargetStep } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "./testids";
 import "./reaction-banner.css";
 
 interface ReactionBannerProps {
   text: string;
   range: string;
-  selection: {
-    cardId: string;
-    target: { domain: TargetStep["domain"]; selectedLabel: string | null } | null;
-  } | null;
-  unavailableReason?: string;
+  selection: { cardId: string } | null;
   rackHidden: boolean;
   durationMs: number;
   deadlineAt: number;
@@ -95,7 +90,6 @@ export function ReactionBanner({
   text,
   range,
   selection,
-  unavailableReason,
   rackHidden,
   durationMs,
   deadlineAt,
@@ -127,22 +121,7 @@ export function ReactionBanner({
     onLockChange?.(disabled);
   }, [disabled, onLockChange]);
 
-  let step = unavailableReason ?? null;
-  if (step === null && selection !== null) {
-    const { cardId, target } = selection;
-    const pickedCard = `已选 ${cardId}`;
-    if (target === null) {
-      step = pickedCard;
-    } else {
-      const prompt =
-        target.selectedLabel !== null
-          ? `保护 ${target.selectedLabel}`
-          : target.domain === "city"
-            ? "在地图上选一座城保护"
-            : "在右侧席位区选一位诸侯保护";
-      step = rackHidden ? `${pickedCard} · ${prompt}` : prompt;
-    }
-  }
+  const step = rackHidden && selection !== null ? `已选 ${selection.cardId}` : null;
 
   return (
     <TargetActionBar

@@ -1,6 +1,5 @@
 import type { ReactionView } from "../engine/reaction-window";
 import type { SeatSnapshot } from "./seat-record";
-import type { TargetStep } from "./target-selection";
 
 export type ReactionSeatSnapshot = Pick<
   SeatSnapshot,
@@ -15,7 +14,6 @@ export interface ReactionCardOption {
 export interface ReactionDecision {
   kind: "respondReaction";
   playable: readonly ReactionCardOption[];
-  shares: TargetStep | null;
 }
 
 export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {

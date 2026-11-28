@@ -1001,7 +1001,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
           use: true,
           cardId: "识破诡计",
           handIndex: 0,
-          target: { kind: "city", id: e.players[victimSeat].capitalIndex },
         },
       }),
     ).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
@@ -1365,9 +1364,14 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
     const cmdRow = e.log.find(
       (l) => l.category === "cmd" && l.detail.includes('"type":"respondReaction"'),
     );
-    expect(cmdRow?.detail).toContain('"use":true');
-    expect(cmdRow?.detail).toContain('"cardId":"识破诡计"');
-    expect(JSON.parse(cmdRow!.detail).target).toEqual({ kind: "seat", id: 1 });
+    if (cmdRow === undefined) throw new Error("缺少托管应答命令");
+    expect(JSON.parse(cmdRow.detail)).toEqual({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "识破诡计",
+      handIndex: 0,
+    });
   });
 
   // 手泵两座托管到终局，核对事件批收敛和重连摘要的终局结果（#580、ADR-0020）。

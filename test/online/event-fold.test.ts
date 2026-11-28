@@ -96,7 +96,7 @@ function loneTokenPosition(tile: number) {
   return { x: center.x + slot.x, y: center.y + slot.y };
 }
 
-describe("反应窗选份与出牌宣布的联机契约", () => {
+describe("反应窗与出牌宣布的联机契约", () => {
   function apply(authority: GameEngine, replica: SeatReplica, command: GameCommand) {
     return submitAndFold(authority, replica, 1, command);
   }
@@ -133,7 +133,7 @@ describe("反应窗选份与出牌宣布的联机契约", () => {
     );
   });
 
-  it("同主两城各可点选，错种类、错编号和漏选保留应答机会，出牌线指向城主棋子", () => {
+  it("同主两城只指向城主棋子一次，整张识破指向原用计者", () => {
     const authority = makeEngine();
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["火烧连营"]);
@@ -149,7 +149,7 @@ describe("反应窗选份与出牌宣布的联机契约", () => {
     apply(authority, replica, use);
     const announce = apply(authority, replica, { ...use, targets: [1] });
     expect(replica.snapshot.reaction).toMatchObject({
-      targets: { kind: "city", ids: [1, 2], requiresSelection: true },
+      targets: { kind: "city", ids: [1, 2] },
     });
     expect(seatReplicaForTest(authority, 1).snapshot.reaction).toEqual(replica.snapshot.reaction);
     expect(announce[0]).toMatchObject({ kind: "jinnangAnnounced", targetSeats: [1] });
@@ -160,47 +160,32 @@ describe("反应窗选份与出牌宣布的联机契约", () => {
     ).toMatchObject({ lines: [{ x1: from.x, y1: from.y, x2: to.x, y2: to.y }] });
     expect(replica.snapshot.players[1].cash).toBe(10010);
 
-    const counter = { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" } as const;
-    for (const invalid of [
-      { target: { kind: "seat", id: 1 } },
-      { target: { kind: "city", id: 9 } },
-      { target: 1 },
-      { shareSeat: 1 },
-      {},
-    ]) {
-      const cmd = { ...counter, ...invalid } as GameCommand;
-      expect(authority.submitCommand(cmd)).toBe("respondReaction:识破【火烧连营】须指定合法的城格");
-      expect(authority.gameEvents).toEqual([]);
-    }
-    expect(seatReplicaForTest(authority, 1).snapshot.reaction).toEqual(replica.snapshot.reaction);
-
-    const openWindow = JSON.parse(JSON.stringify(authority.snapshot()));
-    apply(authority, replica, { ...counter, target: { kind: "city", id: 1 } });
-    expect(replica.snapshot.players[1].properties.map(({ defense }) => defense)).toEqual([20, 12]);
-
-    authority.restoreFromSnapshot(openWindow);
-    const resumed = seatReplicaForTest(authority, 1);
-    const settled = apply(authority, resumed, { ...counter, target: { kind: "city", id: 2 } });
-    expect(resumed.snapshot.players[1].properties.map(({ defense }) => defense)).toEqual([12, 20]);
+    const settled = apply(authority, replica, {
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "识破诡计",
+      handIndex: 0,
+    });
+    expect(replica.snapshot.players[1].properties.map(({ defense }) => defense)).toEqual([20, 20]);
     expect(settled).toContainEqual(
       expect.objectContaining({
         kind: "jinnangVoided",
         seat: 1,
         cardId: "火烧连营",
-        result: { kind: "share", target: { kind: "city", id: 2 } },
+        result: { kind: "whole", userSeat: 0, verdict: "voided" },
       }),
     );
-    const city = MAP.board.positionOf(2);
-    expect(extractBatchEvents(fxView(resumed), settled)).toContainEqual(
+    expect(extractBatchEvents(fxView(replica), settled)).toContainEqual(
       expect.objectContaining({
         kind: "jinnangPlayed",
         cardId: "火烧连营",
-        lines: [{ x1: to.x, y1: to.y, x2: city.x, y2: city.y }],
+        lines: [{ x1: to.x, y1: to.y, x2: from.x, y2: from.y }],
       }),
     );
   });
 
-  it("火烧连营零份仍扣牌并触发处变不惊，直接结算", () => {
+  it("火烧连营无受击城时照常扣牌并触发处变不惊，直接结算", () => {
     const authority = makeEngine();
     finishSetupLeavingCitiesUnowned(authority);
     const victim = authority.players[1];
@@ -247,8 +232,8 @@ describe("反应窗选份与出牌宣布的联机契约", () => {
     const pending = JSON.parse(JSON.stringify(authority.snapshot()));
     const restored = seatReplicaForTest(authority, 1);
     expect(restored.snapshot.reaction).toMatchObject({
-      targets: { kind: "seat", ids: [1, 2], requiresSelection: false },
-      counter: { rootCardId: "连环计", rootUserSeat: 0, protects: true },
+      targets: { kind: "seat", ids: [1, 2] },
+      counter: { rootCardId: "连环计", rootUserSeat: 0, negatesRoot: true },
     });
     const plan = loneTokenPosition(4);
     const responder = loneTokenPosition(9);
@@ -500,7 +485,7 @@ describe("额外回合的联机命令与事件批", () => {
     });
   });
 
-  it("一份恢复后另有反识破窗时，存档续答随根计实际发银公布恢复", () => {
+  it("反识破之后还有可应答者时，存档续答在链终才公布恢复并发银", () => {
     const seats = ["魏", "蜀", "吴", "汉"].map((guohao) => ({
       name: guohao,
       guohao,
@@ -512,41 +497,37 @@ describe("额外回合的联机命令与事件批", () => {
     for (const seat of [1, 2, 3]) giveJinnang(authority, seat, ["识破诡计"]);
     const replica = seatReplicaForTest(authority, 0);
     const submit = (command: GameCommand) => submitAndFold(authority, replica, 0, command);
-    const counter = (seat: number, protectedSeat?: number) =>
+    const counter = (seat: number) =>
       submit({
         type: "respondReaction",
         seat,
         use: true,
         cardId: "识破诡计",
-        ...(protectedSeat === undefined ? {} : { target: { kind: "seat", id: protectedSeat } }),
       });
-    const decline = () => submit({ type: "respondReaction", seat: 3, use: false });
+    const decline = (seat: number) => submit({ type: "respondReaction", seat, use: false });
 
     submit({ type: "useJinnang", cardId: "横征暴敛" });
-    counter(1, 1);
-    counter(2, 2);
-    decline();
+    counter(1);
+    decline(2);
+    decline(3);
     counter(0);
-    decline();
-    const beforeLast = decline();
-    expect(authority.pendingReaction?.view.userSeat).toBe(2);
+    decline(2);
+    const beforeLast = decline(3);
+    expect(authority.pendingReaction?.view.userSeat).toBe(0);
     expect(beforeLast.map(({ kind }) => kind)).not.toContain("jinnangRestored");
     expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10000, 10000, 10000, 10000]);
 
     const saved = JSON.parse(JSON.stringify(authority.snapshot()));
     authority = makeEngine(7, seats);
     authority.restoreFromSnapshot(saved);
-    const result = decline();
+    decline(2);
+    const result = decline(3);
     const firstCash = result.findIndex(({ kind }) => kind === "cashChanged");
     expect(result.slice(firstCash - 2, firstCash)).toMatchObject([
-      {
-        kind: "jinnangVoided",
-        cardId: "横征暴敛",
-        result: { kind: "share", target: { kind: "seat", id: 2 } },
-      },
+      { kind: "reactionAnswered", seat: 3, use: false, spentCards: [] },
       { kind: "jinnangRestored", cardId: "横征暴敛", seat: 0 },
     ]);
-    expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10400, 9800, 10000, 9800]);
+    expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10600, 9800, 9800, 9800]);
     expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual(
       authority.players.map(({ cash }) => cash),
     );
@@ -828,7 +809,7 @@ describe("折叠投影器 · 金钱族相邻回填", () => {
 });
 
 describe("折叠投影器 · 锦囊族", () => {
-  it("真实下行跨批保留反识破争夺城，最终折叠两座受击城和即时奖励", () => {
+  it("反识破跨批保留根计范围，最终折叠两座受击城和即时奖励", () => {
     const authority = makeEngine();
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["火烧连营", "识破诡计"]);
@@ -845,7 +826,7 @@ describe("折叠投影器 · 锦囊族", () => {
     submit({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
     expect(replica.snapshot.reaction).toMatchObject({
       cardId: "火烧连营",
-      targets: { kind: "city", ids: [1, 2], requiresSelection: true },
+      targets: { kind: "city", ids: [1, 2] },
       queriedBySeat: [1],
     });
     submit({
@@ -853,13 +834,12 @@ describe("折叠投影器 · 锦囊族", () => {
       seat: 1,
       use: true,
       cardId: "识破诡计",
-      target: { kind: "city", id: 2 },
     });
     expect(replica.snapshot.reaction).toMatchObject({
       cardId: "识破诡计",
-      targets: { kind: "city", ids: [2], requiresSelection: false },
+      targets: { kind: "city", ids: [1, 2] },
       queriedBySeat: [-1],
-      counter: { rootCardId: "火烧连营", rootUserSeat: 0, protects: true },
+      counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });
     const recovered = seatReplicaForTest(authority, 1);
     expect(recovered.snapshot.reaction).toEqual(replica.snapshot.reaction);

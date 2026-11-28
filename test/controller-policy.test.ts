@@ -110,7 +110,7 @@ function jinnangView(queriedBySeat: number[]): ReactionView {
     kind: "jinnang",
     cardId: "card-fake",
     userSeat: 1,
-    targets: { kind: "seat", ids: [0], requiresSelection: false },
+    targets: { kind: "seat", ids: [0] },
     queriedBySeat,
     windowMs: 8000,
   };

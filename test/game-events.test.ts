@@ -10,7 +10,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { HEROES } from "@dafung/core/engine/heroes";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -234,7 +233,7 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
     expect(user.jinnangHand.length).toBe(0); // 出牌扣账(留下的相位视新将主动技而定,非本测主题)
   });
 
-  it("识破窗全程:jinnangAnnounced → reactionOpened → reactionAnswered → jinnangVoided(AOE 份被保)", () => {
+  it("识破横征暴敛时，事件公开实际打出的识破、作废的锦囊和两位诸侯", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
@@ -248,7 +247,7 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
     beginGameEventBatch(e);
     e.resolveJinnang("横征暴敛"); // AOE:开识破窗等应答
     expect(phaseOf(e)).toBe("AwaitingReaction");
-    e.respondReaction(otherSeat, true, "识破诡计", { kind: "seat", id: otherSeat }); // 保自己那份
+    e.respondReaction(otherSeat, true, "识破诡计");
     const events = e.snapshot().events;
     // #571 反识破链:识破打出也公开宣布——链环 jinnangAnnounced(识破诡计)插在
     // 应答与判定之间;无人可反不开第二窗,链即终,jinnangVoided 判定落账
@@ -271,7 +270,7 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
         kind: "jinnang",
         cardId: "横征暴敛",
         queriedBySeat: [otherSeat],
-        targets: { kind: "seat", ids: [otherSeat], requiresSelection: true },
+        targets: { kind: "seat", ids: [otherSeat] },
       },
     });
     expect(events[2]).toMatchObject({
@@ -285,15 +284,14 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
       kind: "jinnangAnnounced",
       seat: otherSeat,
       cardId: "识破诡计",
-      targetSeats: [otherSeat],
+      targetSeats: [userSeat],
     });
     expect(events[4]).toMatchObject({
       kind: "jinnangVoided",
       seat: otherSeat,
       cardId: "横征暴敛",
-      result: { kind: "share", target: { kind: "seat", id: otherSeat } },
+      result: { kind: "whole", userSeat, verdict: "voided" },
     });
-    expect(jinnangCardOf("横征暴敛").effect.kind).toBe("levyAll"); // 词汇对照:被保份免征,无银两动账
     expect(phaseOf(e)).toBe("Roll");
   });
 });

@@ -224,7 +224,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   {
     kind: "jinnangVoided",
     cardId: "横征暴敛",
-    result: { kind: "share", target: { kind: "seat", id: 1 } },
+    result: { kind: "whole", userSeat: 1, verdict: "voided" },
   },
   { kind: "jinnangRestored", cardId: "横征暴敛" },
   { kind: "jinnangInflicted", cardId: "缓兵之计", targetSeat: 1 },
@@ -249,7 +249,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
         kind: "jinnang",
         cardId: "横征暴敛",
         userSeat: 3,
-        targets: { kind: "seat", ids: [0, 1, 2], requiresSelection: true },
+        targets: { kind: "seat", ids: [0, 1, 2] },
         queriedBySeat: [0, 1, 2],
         windowMs: 15000,
       },
@@ -258,7 +258,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
     expect(view1).toMatchObject({
       seq: 1,
       view: {
-        targets: { kind: "seat", ids: [0, 1, 2], requiresSelection: true },
+        targets: { kind: "seat", ids: [0, 1, 2] },
         queriedBySeat: [-1, 1, -1],
       },
     });
@@ -275,7 +275,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
             kind: "jinnang",
             cardId: "缓兵之计",
             userSeat: 3,
-            targets: { kind: "seat", ids: [1], requiresSelection: false },
+            targets: { kind: "seat", ids: [1] },
             queriedBySeat: [1],
             windowMs: 15000,
           },
@@ -325,7 +325,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
           kind: "jinnang",
           cardId: "横征暴敛",
           userSeat: 0,
-          targets: { kind: "seat", ids: [1, 2], requiresSelection: true },
+          targets: { kind: "seat", ids: [1, 2] },
           queriedBySeat: [1, 2],
           windowMs: 15000,
         },
@@ -424,7 +424,6 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       seat: 1,
       use: true,
       cardId: "半路杀出",
-      target: { kind: "seat", id: 2 },
     });
     game.submitCommand({ type: "respondReaction", seat: 1, use: false });
     game.submitCommand({ type: "useJinnang", cardId: null });

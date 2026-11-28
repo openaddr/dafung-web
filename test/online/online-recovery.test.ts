@@ -523,7 +523,7 @@ describe("OnlineController 原座恢复", () => {
     expect(useGameStore.getState().interactive).toBe(false);
   });
 
-  it("错误选份仅释放对应应答，原窗可立即重答", async () => {
+  it("错误牌位只解除对应应答的提交锁，原窗可立即重答", async () => {
     const engine = authority();
     armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
     giveJinnang(engine, 0, ["横征暴敛"]);
@@ -537,7 +537,7 @@ describe("OnlineController 原座恢复", () => {
     hydrate(socket, engine);
     const reaction = controller.seatView.snapshot.reaction;
     expect(reaction).toMatchObject({
-      targets: { kind: "seat", ids: [1], requiresSelection: true },
+      targets: { kind: "seat", ids: [1] },
     });
     const latest = () => JSON.parse(socket.sent.at(-1)!) as Extract<InboundMsg, { type: "submit" }>;
     const observations: GameControllerDiagnosticEvent[] = [];
@@ -546,7 +546,6 @@ describe("OnlineController 原座恢复", () => {
       observations.filter((event) => event.kind === "command" && event.stage === "result");
 
     expect(controller.dispatchIntent({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
-    expect(controller.dispatchIntent({ type: "toggleTarget", id: 1 }).status).toBe("draft");
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     expect(useNetStore.getState().pending).toBe(true);
     socket.receive({ type: "error", error: "另一条消息失败" });
@@ -559,14 +558,16 @@ describe("OnlineController 原座恢复", () => {
       submissionId: latest().submission.submissionId,
       outcome: "rejected",
       reasonCode: "invalidCandidate",
-      reason: "错份",
+      reason: "所选反应锦囊不在该位置",
       requestId,
     } as const;
     socket.receive(rejectedFrame);
     expect(useNetStore.getState().pending).toBe(false);
     expect(useGameStore.getState().interactive).toBe(true);
     expect(controller.seatView.snapshot.reaction).toEqual(reaction);
-    expect(outcomes()).toMatchObject([{ id: requestId, outcome: "rejected", reason: "错份" }]);
+    expect(outcomes()).toMatchObject([
+      { id: requestId, outcome: "rejected", reason: "所选反应锦囊不在该位置" },
+    ]);
 
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     socket.receive(rejectedFrame);

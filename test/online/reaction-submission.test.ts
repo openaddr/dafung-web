@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import {
   armHero,
+  armPhase,
   giveJinnang,
   grantProperty,
   pinDice,
@@ -40,7 +41,7 @@ async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
   );
 }
 
-it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，重复应答只取原回执", async () => {
+it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征暴敛全部收支", async () => {
   const twoCounters = ["识破诡计", "火烧连营", "识破诡计"];
   const room = await openHeadlessTestRoom(twoCounters, (game) => {
     giveJinnang(game, 0, ["横征暴敛", ...twoCounters]);
@@ -58,21 +59,20 @@ it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，�
   ]);
 
   await playLevy(shu, wu, wei);
-  expect(shu.view.reaction).toMatchObject({ playable: [], shares: null, canRespond: false });
+  expect(shu.view.reaction).toMatchObject({ playable: [], canRespond: false });
   expect(shu.view.decisionOptions).toBeUndefined();
+  expect(shu.view.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, -1] });
+  expect(wu.view.snapshot.reaction).toMatchObject({ queriedBySeat: [1, -1] });
   expect(wu.view.reaction).toMatchObject({
     playable: [
       { cardId: "识破诡计", handIndex: 0 },
       { cardId: "识破诡计", handIndex: 2 },
     ],
-    shares: {
-      domain: "seat",
-      candidates: [
-        { id: 1, label: "吴" },
-        { id: 2, label: "魏" },
-      ],
-    },
   });
+  const rootSeq = wu.view.reaction?.seq;
+  const rootDeadline = room.now() + 1000;
+  expect(wu.view.reaction?.deadlineAt).toBe(rootDeadline);
+  expect(wei.view.reaction?.deadlineAt).toBe(rootDeadline);
   const cash = wu.view.snapshot.players.map((player) => player.cash);
   const submission = {
     roomId: room.id,
@@ -85,7 +85,6 @@ it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，�
       use: true,
       cardId: "识破诡计",
       handIndex: 2,
-      target: { kind: "seat", id: 1 },
     },
   } as const;
   const receiptFor = (id: string) => (message: ServerMsg) =>
@@ -102,6 +101,10 @@ it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，�
     reasonCode: "invalidCandidate",
   });
   expect(wei.view.decisionPoint).toBe(submission.decisionPoint);
+  const legacyCmd = { ...submission.cmd, target: { kind: "seat", id: 1 } };
+  weiWire.sendRaw(submissionMsg({ ...submission, submissionId: "旧选份字段", cmd: legacyCmd }));
+  await wei.readUntil((message) => message.type === "error", "旧选份命令被协议拒绝");
+  expect(wei.view.decisionPoint).toBe(submission.decisionPoint);
   const firstPlay = submissionMsg(submission);
   weiWire.sendRaw(firstPlay);
   const firstReceipt = await wei.readUntil(receiptFor(submission.submissionId), "魏的首次回执");
@@ -111,18 +114,18 @@ it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，�
     "handIndex",
   );
   expect(wei.view.snapshot.pendingReaction?.answers).toMatchObject([
-    { seat: 2, use: true, handIndex: 2, target: { kind: "seat", id: 1 } },
+    { seat: 2, use: true, handIndex: 2 },
   ]);
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(twoCounters);
 
+  await room.advance(125);
   await wu.connect(await room.socket(1));
+  expect(wu.view.reaction?.deadlineAt).toBe(rootDeadline);
   expect(wu.view.snapshot.pendingReaction?.answers).toEqual([
     { seat: 2, use: true, cardId: "识破诡计" },
   ]);
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
-  expect(wu.view.reaction).toMatchObject({ selectedCard: { handIndex: 2 }, canConfirm: false });
-  expect(wu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
-  expect(wu.view.reaction).toMatchObject({ targets: { selected: [1] }, canConfirm: true });
+  expect(wu.view.reaction).toMatchObject({ selectedCard: { handIndex: 2 }, canConfirm: true });
   expect(wu.view.snapshot.players[1].jinnangHand).toEqual(twoCounters);
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const [publicClose, ownClose] = await Promise.all([
@@ -145,28 +148,163 @@ it("按份识破及反识破保留选中牌的位置，同份依座次扣牌，�
   expect(wu.view.snapshot.players[1].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
   expect(shu.view.snapshot.players[1]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(twoCounters);
+  for (const peer of [shu, wei]) {
+    expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual(cash);
+    expect(peer.view.reaction?.seq).not.toBe(rootSeq);
+    expect(peer.view.reaction?.deadlineAt).toBe(room.now() + 1000);
+  }
   weiWire.sendRaw(firstPlay);
   expect(await wei.readUntil(receiptFor(submission.submissionId), "原应答的重发回执")).toEqual(
     firstReceipt,
   );
   expect(wei.view.reaction).toMatchObject({ canRespond: true, answered: false });
 
-  expect(shu.view.reaction).toMatchObject({ shares: null, canRespond: true });
+  expect(shu.view.reaction).toMatchObject({ canRespond: true });
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   await wei.readUntil(answerFrame(0), "蜀反识破，魏尚待应答");
   expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await Promise.all([shu, wu, wei].map((peer) => peer.readUntil(answerFrame(2), "反识破续窗")));
+  const continued = await Promise.all(
+    [shu, wu, wei].map((peer) => peer.readUntil(answerFrame(2), "反识破续窗")),
+  );
+  for (const frame of continued) {
+    expect(frame.events).toContainEqual(
+      expect.objectContaining({
+        kind: "jinnangVoided",
+        seat: 0,
+        cardId: "识破诡计",
+        result: { kind: "counter", userSeat: 1 },
+      }),
+    );
+  }
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
   expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
   await wei.readUntil(answerFrame(1), "续窗吴已不出");
   expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await wu.readUntil(eventFrame("jinnangRestored"), "反识破恢复受争夺的一份");
-  expect(wu.view.snapshot.players.map((player) => player.cash)).toEqual([
-    cash[0] + 400,
-    cash[1] - 200,
-    cash[2] - 200,
-  ]);
+  await Promise.all(
+    [shu, wu, wei].map((peer) =>
+      peer.readUntil(eventFrame("jinnangRestored"), "反识破恢复横征暴敛"),
+    ),
+  );
+  for (const peer of [shu, wu, wei]) {
+    expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual([
+      cash[0] + 400,
+      cash[1] - 200,
+      cash[2] - 200,
+    ]);
+    expect(peer.view.snapshot.pendingDebt).toBeNull();
+    expect(peer.view.snapshot.turnPhase).toBe("AwaitingJinnang");
+    expect(peer.view.reaction).toBeNull();
+  }
+});
+
+it.each([
+  ["取消整张并保留既有燃烧", false],
+  ["反识破恢复整张的扣防与续火", true],
+] as const)("火烧连营%s，两席按权威结果同步", async (_description, restore) => {
+  const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
+    grantProperty(game, 1, "prop-jinyang", 1);
+    grantProperty(game, 0, "prop-liaodong", 1);
+    armHero(game, 2, "zhouyu", ["huogong"]);
+    placePlayer(game, 2, 1);
+    armPhase(game, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
+    const fire = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+    expect(game.submitCommand(fire)).toBeUndefined();
+    expect(game.submitCommand({ ...fire, targets: [1] })).toBeUndefined();
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(game, 0, restore ? ["火烧连营", "识破诡计"] : ["火烧连营"]);
+  });
+  openRooms.push(room);
+  const shu = new HeadlessPlayer(room.id, 0);
+  const wu = new HeadlessPlayer(room.id, 1);
+  const peers = [shu, wu];
+  await Promise.all(peers.map(async (peer) => peer.connect(await room.socket(peer.seat))));
+  const holdings = (peer: HeadlessPlayer) =>
+    ["prop-jinyang", "prop-youzhou", "prop-liaodong"].map((id) => {
+      const holding = peer.view.snapshot.players
+        .flatMap(({ properties }) => properties)
+        .find(({ propertyId }) => propertyId === id);
+      if (holding === undefined) throw new Error(`场景缺少火烧连营的城池 ${id}`);
+      return holding;
+    });
+  const before = holdings(wu);
+  expect(before[0].burning).toMatchObject({ sourceSeat: 2, marks: 3 });
+  expect(holdings(shu)).toEqual(before);
+
+  expect(shu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+  expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+  let accepted = false;
+  await shu.readUntil(
+    (message) => {
+      if (message.type === "submissionResult") {
+        expect(message).toMatchObject({ outcome: "accepted" });
+        accepted = true;
+      }
+      return accepted && shu.view.jinnang?.stage === "one";
+    },
+    "蜀进入火源选择",
+    1_000,
+  );
+  expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+  expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+  await Promise.all(peers.map((peer) => peer.readUntil(eventFrame("reactionOpened"), "火烧开窗")));
+  expect(wu.view.snapshot.reaction).toMatchObject({
+    targets: { kind: "city", ids: [1, 2, 3] },
+  });
+  expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+  expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+
+  if (restore) {
+    await Promise.all(peers.map((peer) => peer.readUntil(answerFrame(1), "吴扣牌并开反识破窗")));
+    expect(shu.view.snapshot.reaction).toMatchObject({
+      userSeat: 1,
+      counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
+    });
+    expect(holdings(shu)).toEqual(before);
+    expect(shu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+    expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+  }
+  const frames = await Promise.all(
+    peers.map((peer) =>
+      peer.readUntil(eventFrame(restore ? "jinnangRestored" : "jinnangVoided"), "火烧结算"),
+    ),
+  );
+  for (const [index, frame] of frames.entries()) {
+    const peer = peers[index];
+    expect(frame.events).toContainEqual(
+      expect.objectContaining(
+        restore
+          ? {
+              kind: "jinnangVoided",
+              seat: 0,
+              cardId: "识破诡计",
+              result: { kind: "counter", userSeat: 1 },
+            }
+          : {
+              kind: "jinnangVoided",
+              seat: 1,
+              cardId: "火烧连营",
+              result: { kind: "whole", userSeat: 0, verdict: "voided" },
+            },
+      ),
+    );
+    expect(frame.events.filter((event) => event.kind === "propertyDamaged")).toHaveLength(
+      restore ? 3 : 0,
+    );
+    if (restore) {
+      expect(holdings(peer).map(({ defense }) => defense)).toEqual(
+        before.map(({ defense }) => defense - 8),
+      );
+      expect(holdings(peer).map(({ burning }) => burning?.sourceSeat)).toEqual([0, 0, 0]);
+    } else {
+      expect(holdings(peer)).toEqual(before);
+    }
+    expect(peer.view.snapshot.players.map(({ jinnangHandCount }) => jinnangHandCount)).toEqual([
+      0, 0, 0,
+    ]);
+    expect(peer.view.snapshot.turnPhase).toBe("Roll");
+    expect(peer.view.snapshot.pendingDebt).toBeNull();
+  }
 });
 
 it("行动席在反识破窗遣散名将后仍能应答，同窗其他席沿用原授权和期限", async () => {
@@ -190,7 +328,6 @@ it("行动席在反识破窗遣散名将后仍能应答，同窗其他席沿用�
   expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
   await wu.readUntil(answerFrame(2), "魏不用识破横征暴敛");
   expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-  expect(wu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const [opened] = await Promise.all(
     [actor, wei].map((player) => player.readUntil(eventFrame("reactionOpened"), "反识破窗")),
@@ -261,7 +398,7 @@ it("拦检沿用按张应答，拼点获胜时行人停在拦检城", async () =
   await shu.readUntil(eventFrame("jinnangPhaseResumed"), "蜀结束出牌");
   await room.advance(AUTO_ROLL_DELAY_MS);
   await wu.readUntil(eventFrame("reactionOpened"), "吴收到咸阳拦检窗");
-  expect(wu.view.reaction).toMatchObject({ kind: "march", shares: null, canRespond: true });
+  expect(wu.view.reaction).toMatchObject({ kind: "march", canRespond: true });
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   await Promise.all(

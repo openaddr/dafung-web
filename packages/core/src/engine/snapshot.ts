@@ -227,10 +227,7 @@ function clonePendingReaction(
           tileIndex: pr.view.tileIndex,
           windowMs: pr.view.windowMs,
         };
-  const answers: import("./reaction-window").ReactionAnswer[] = pr.answers.map((a) => ({
-    ...a,
-    ...(a.target === undefined ? {} : { target: { ...a.target } }),
-  }));
+  const answers = pr.answers.map((answer) => ({ ...answer }));
   const payload: import("./reaction-window").ReactionPayload =
     pr.payload.kind === "jinnang"
       ? {
@@ -241,15 +238,11 @@ function clonePendingReaction(
         }
       : pr.payload.kind === "counter"
         ? {
-            // 反识破链环(#571,ADR-0060):根上下文/豁免集/兄弟链逐字段克隆
             kind: "counter",
             userSeat: pr.payload.userSeat,
             cardId: pr.payload.cardId,
             root: { ...pr.payload.root, targets: [...pr.payload.root.targets] },
-            negated: [...pr.payload.negated],
-            protects: pr.payload.protects,
-            upcoming: pr.payload.upcoming.map((u) => ({ ...u, target: { ...u.target } })),
-            ...(pr.payload.target === undefined ? {} : { target: { ...pr.payload.target } }),
+            negatesRoot: pr.payload.negatesRoot,
           }
         : {
             kind: "march",

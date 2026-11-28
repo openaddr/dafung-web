@@ -143,7 +143,7 @@ export interface MomentCtx {
   handIndex?: number;
   /** 此次宣布来自反应窗，扣牌已由收窗记录。 */
   reaction?: true;
-  /** 目标座位集(JinnangAnnounced:全体域=受影响全员,自身域=[使用者];其余时机不带)。 */
+  /** 公告指向的座位。识破指向当前被拆锦囊的使用者。 */
   targetSeats?: number[];
   /** 跳回合缘由(TurnSkipImposed):jinnang=缓兵之计 / exhaustion=体力耗竭善后 /
    *  xingshang=行殇追加(#1377;行殇过滤只认 exhaustion,本笔不复触发行殇,防递归)。 */

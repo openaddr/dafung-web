@@ -107,18 +107,17 @@ function redactReactionView(v: ReactionView, seat: number): ReactionView {
   return { ...v, queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)) };
 }
 
-/** 应答者可回读自己的用牌位置与选份，其他座位只见公告与应答进度。 */
+/** 应答者可回读自己的用牌位置，其他座位只见公告与应答进度。 */
 function projectSeatReaction(pending: PendingReaction | null, seat: number): SeatReaction | null {
   if (pending === null) return null;
   return {
     seq: pending.seq,
     view: redactReactionView(pending.view, seat),
-    answers: pending.answers.map(({ seat: responder, use, cardId, target, handIndex }) => ({
+    answers: pending.answers.map(({ seat: responder, use, cardId, handIndex }) => ({
       seat: responder,
       use,
       ...(cardId === undefined ? {} : { cardId }),
       ...(responder === seat && handIndex !== undefined ? { handIndex } : {}),
-      ...(responder === seat && target !== undefined ? { target: { ...target } } : {}),
     })),
   };
 }
@@ -250,9 +249,6 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     const [announcement, queried] = line.detail.split(" queried=");
     const count = queried === "" ? 0 : queried.split("+").length;
     return { ...line, detail: `${announcement} queriedCount=${count}` };
-  }
-  if (line.detail.startsWith("reactionRespond ") && line.detail.includes(" use=1 ")) {
-    return { ...line, detail: line.detail.split(" share=")[0] };
   }
   if (isLogWarning(line)) {
     const reason = `${publicLogWarningReason(line)}，原文见服务器日志`;
@@ -481,7 +477,7 @@ export function clientView(
  *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位、张数和来源（含城格）公开。
  *    · jinnangTargetStepChanged 仅交付操作座位。
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
- *    · reactionAnswered 只给持牌席回读所选份与实际扣牌位置。
+ *    · reactionAnswered 只给持牌席回读自己的应答牌位与实际扣牌位置。
  *    · reactionOpened 的 jinnang 窗——view.queriedBySeat 是 per-seat private 档(god-view
  *      全集 = 谁持识破诡计,#281/ADR-0016 同案)。裁剪口径=**身份匿名、数量保留**:
  *      接收座位在列保留自己座位,其余一律置换 ANON_SEAT。数量必须保留:折叠器
@@ -524,11 +520,10 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
         return announcement;
       }
       case "reactionAnswered": {
-        const { handIndex, target, spentCards, ...answer } = ev;
+        const { handIndex, spentCards, ...answer } = ev;
         return {
           ...answer,
           ...(ev.seat === seat && handIndex !== undefined ? { handIndex } : {}),
-          ...(ev.seat === seat && target !== undefined ? { target } : {}),
           ...(spentCards === undefined
             ? {}
             : {

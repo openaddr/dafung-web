@@ -901,8 +901,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         await Bun.sleep(10);
         details = recordLog();
       }
-      expect(answeredBy(details, 0)).toEqual(["reactionRespond seat=p0 use=0 card=- share=-"]);
-      expect(answeredBy(details, 1)).toEqual(["reactionRespond seat=p1 use=0 card=- share=-"]);
+      expect(answeredBy(details, 0)).toEqual(["reactionRespond seat=p0 use=0 card=-"]);
+      expect(answeredBy(details, 1)).toEqual(["reactionRespond seat=p1 use=0 card=-"]);
       expect(
         details.some((detail) => detail.includes("jinnangUse") && detail.includes(announcedCard)),
       ).toBe(true);

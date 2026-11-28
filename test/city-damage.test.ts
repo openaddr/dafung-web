@@ -64,7 +64,7 @@ it("火攻即时发银，同一城主升降级后保留伤害，相同点数按�
   expect(e.players.map((p) => p.cash)).toEqual([10050, 10000, 10050]);
 });
 
-it("火烧连营在识破保护的城之外结算，己城仅扣防，敌城伤害发银", () => {
+it("火烧连营无人出牌应答时，己城仅扣防，敌城伤害发银", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(e, 1, "prop-jinyang", 1);
@@ -78,14 +78,12 @@ it("火烧连营在识破保护的城之外结算，己城仅扣防，敌城伤�
   e.submitCommand({
     type: "respondReaction",
     seat: 1,
-    use: true,
-    cardId: "识破诡计",
-    target: { kind: "city", id: 1 },
+    use: false,
   });
 
   expect(findHolding(e.players[1], "prop-jinyang")).toMatchObject({
-    defense: 40,
-    damageRanking: [],
+    defense: 32,
+    damageRanking: [{ seat: 0, damage: 8 }],
   });
   expect(findHolding(e.players[0], "prop-youzhou")).toMatchObject({
     defense: 32,
@@ -95,5 +93,5 @@ it("火烧连营在识破保护的城之外结算，己城仅扣防，敌城伤�
     defense: 32,
     damageRanking: [{ seat: 0, damage: 8 }],
   });
-  expect(e.players.map((p) => p.cash)).toEqual([10040, 10000, 10000]);
+  expect(e.players.map((p) => p.cash)).toEqual([10080, 10000, 10000]);
 });

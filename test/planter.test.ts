@@ -292,7 +292,7 @@ describe("armReaction(挂反应载荷,裸写形)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat: 1,
-      targets: { kind: "city", ids: [0], requiresSelection: true },
+      targets: { kind: "city", ids: [0] },
       queriedBySeat: [0],
       windowMs: 30000,
     };
@@ -310,13 +310,13 @@ describe("armReaction(挂反应载荷,裸写形)", () => {
     expect(e.pendingReaction!.seq).toBe(2);
   });
 
-  it("view 公开面越界当场炸(使用者座位/城指向域城份格/被询问座位;城格按棋盘界)", () => {
+  it("反应公告的使用者、受击城格或受询座位越界时拒绝种植", () => {
     const e = makeEngine();
     const badUser: ReactionView = {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat: 9,
-      targets: { kind: "city", ids: [0], requiresSelection: true },
+      targets: { kind: "city", ids: [0] },
       queriedBySeat: [0],
       windowMs: 1000,
     };
@@ -332,7 +332,7 @@ describe("armReaction(挂反应载荷,裸写形)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat: 1,
-      targets: { kind: "city", ids: [28], requiresSelection: true }, // 城指向域(#1389):关中图 28 格,[28]=城份格越界,响亮炸
+      targets: { kind: "city", ids: [28] }, // 关中图共 28 格。
       queriedBySeat: [0],
       windowMs: 1000,
     };
@@ -554,7 +554,7 @@ describe("applyPlant(桥 plant(op) 分发单源)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat: 1,
-      targets: { kind: "city", ids: [0], requiresSelection: true },
+      targets: { kind: "city", ids: [0] },
       queriedBySeat: [0],
       windowMs: 30000,
     };

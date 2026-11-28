@@ -301,7 +301,6 @@ it("权威时钟到期但回调未执行时拒绝首次应答，原回执不变�
     use: true,
     cardId: "识破诡计",
     handIndex: 0,
-    target: { kind: "seat", id: 2 },
   });
   now = 999;
   const accepted = await registry.submitFromSeat(roomId, 1, acceptedBefore);

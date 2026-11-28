@@ -40,7 +40,7 @@ export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set(
   "levyAll", // T3:指向他人四牌
   "stealTreasure",
   "staminaDamage",
-  "fireWall", // #1389 T3 棒1:火烧连营溅射化(城指向/前方溅射/识破按城拆份)
+  "fireWall", // 火烧连营选择火源，按前方范围溅射。
   "skipTurn",
   "extraTurn",
   "duel", // T4:连环计二虎竞食
@@ -302,11 +302,10 @@ export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
   return out;
 }
 
-/** 火烧连营溅射受击清单(#1389 结算/识破份共用谓词):火源=中心 tileIndex,受击面=
+/** 火烧连营溅射清单，供结算、公告和 bot 决策。火源=中心 tileIndex,受击面=
  *  中心 + 前方距离 1、2 格上的城(#1386 前方距离谓词;是城才溅——全城池制下恒为城,
- *  propertyId null 的半成品格不入)。「一份=一座受击城」:识破份清单、火烧结算、
- *  bot 打分同读此口。immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
- *  (defense.applyCityDamage 吸收),不算受击份(bot 不计命中),但仍在溅射面内
+ *  propertyId null 的半成品格不入)。immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
+ *  (defense.applyCityDamage 吸收),仍在溅射面内
  *  (挨了打只是被吸收,果分战报照记)。按距火源的顺序处理。 */
 export interface FireWallBurnCity {
   tileIndex: number;

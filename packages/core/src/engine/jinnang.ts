@@ -6,7 +6,7 @@ export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
 /** 目标域:由牌面固定(GLOSSARY.md 锦囊条)。two-others=两步目标段(语义见下
  *  TARGET_DOMAIN_STAGES 声明表——新 two-others 牌自动获得两步流,#1067);
  *  one-city(#1389)= 城指向单选:目标=任意一座城(tileIndex 提交,无距离限制;
- *  无主城/己城皆可选),候选谓词单源 choices.fireWallCenterTargets,识破按城拆份;
+ *  无主城/己城皆可选),候选谓词单源 choices.fireWallCenterTargets;
  *  reaction(#281)= 纯反应牌:无手动目标段,不经出牌阶段目标校验,只在反应窗打出。 */
 export type JinnangTargetDomain =
   | "self"
@@ -60,7 +60,7 @@ export const TARGET_DOMAIN_STAGES: Record<JinnangTargetDomain, TargetDomainFlow>
 /** 效果数据(T1 只携带不执行;执行在 T2 自身域/T3 指向他人/T4 拼点窥探逐票落地;
  *  #281 反应牌(counter/ambush)在反应窗结算,不经 executeJinnang 常规通道)。 */
 export type JinnangEffect =
-  | { kind: "counter" } // 识破诡计(反应):被公告锦囊的那一份对目标失效;识破亦可被识破(反识破链,ADR-0060)
+  | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城,城主打出与之拼点拦停
   | { kind: "grantHero"; fallbackCash: number } // 求贤令:招贤一枚,名将尽折现
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
@@ -159,7 +159,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "他人锦囊指定任意目标时,可在反应窗打出:此计对那一份失效。识破亦可被识破。",
+    text: "他人宣布锦囊时，可在反应窗打出，使整张锦囊失效。识破亦可被识破。",
     effect: { kind: "counter" },
   },
   {
