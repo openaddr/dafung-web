@@ -14,6 +14,7 @@ import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { TreasureExploredBody } from "@dafung/core/engine/game-events";
+import type { CitySettlementReadout } from "./city-settlement";
 import { DUEL } from "./timings";
 
 /** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
@@ -153,12 +154,13 @@ export type PresentationEvent =
       march?: MarchMoving;
     }
   | { kind: "marchReadout"; readout: MarchReadout }
+  | { kind: "citySettlement"; readout: CitySettlementReadout | null }
   | CashPresentationEvent
   | TreasureExplorationEvent
   | {
       kind: "textFloat";
       playerId: string;
-      /** 棋盘文案，如「城已满级,按兵不动」。 */
+      /** 棋盘文案，如「城池已满级」。 */
       text: string;
       sound?: SoundEvent;
       x: number;
@@ -326,6 +328,7 @@ export interface FxSink {
     cues: MarchCues,
   ): Promise<void>;
   setMarchReadout(readout: MarchReadout): void;
+  setCitySettlement(readout: CitySettlementReadout | null): void;
   /** 浮动金额(coins=true 时附带补给铜钱雨)。 */
   spawnFloater(x: number, y: number, amount: number, coins: boolean): void;
   /** 文案浮字(无金额的小字提示,风格对齐浮动金额);skill=#850 技能演出档

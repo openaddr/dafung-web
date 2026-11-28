@@ -1,13 +1,9 @@
 // 决策卷轴使用座位视图和地图目录，玩家选择交给控制器。
-// Wave3(候选5):不再 import getEngine 摸活引擎,城名/地产定义经 getControllerContext。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CityTier } from "@dafung/core/engine/economy";
-import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import type { LandDecisionCommand } from "@dafung/core/protocol/wire";
 import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
-import { getController, getControllerContext } from "@app/controllers/registry";
+import { getController } from "@app/controllers/registry";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
@@ -18,7 +14,6 @@ import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HeroPickScroll } from "./HeroPickScroll";
 import { VictoryScreen } from "./VictoryScreen";
-import { BuyDecisionScroll, UpgradeDecisionScroll } from "./DecisionScrolls";
 import { SkillChoiceBanner } from "../SkillChoiceBanner";
 
 interface DecisionScrollLayerProps {
@@ -30,21 +25,6 @@ interface DecisionScrollLayerProps {
   decisionKey: string | null;
   parked: boolean;
   onDecisionVisibilityChange?: (visible: boolean) => void;
-}
-
-// 地域行标签单源(#828 区域单源化):区名=分组名,唯一源 Theme.groupNames——
-// 自由文本 region 字段已随 schema 退役(#823),详情/购地卷轴的地域行都经此一行。
-// 未知分组字母(自定义图)无分组名,落空串(纯 UI 空态,调用方按空省略该段)。
-function groupLineLabel(group: string | undefined): string {
-  return group != null ? (Theme.groupNames[group] ?? "") : "";
-}
-
-// 城池档位行名(ADR-0042 决策 6 + DESIGN §4.8 名词纪律):详情/购地/扩军三卷轴
-// 城名旁缀两字档位名(「名城」式,不加前缀/定位语/解释),唯一源 Theme.cityTierNames
-// (#828 同款单源化:显示名在本层算成成品,卷轴只收字符串);tier 逐城必配且
-// loadMap 白名单校验,查表必中,无未知值分支。板上不立文字牌(棋盘呈现归 T2 票)。
-function tierLineLabel(tier: CityTier): string {
-  return Theme.cityTierNames[tier];
 }
 
 export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number): string | null {
@@ -60,8 +40,6 @@ export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number)
   switch (snapshot.turnPhase) {
     case "AwaitingBankruptcySettle":
       return JSON.stringify([...identity, snapshot.pendingDebt]);
-    case "AwaitingDecision":
-      return JSON.stringify([...identity, snapshot.pendingLand]);
     case "AwaitingHeroPick":
       return JSON.stringify([...identity, snapshot.offeredHeroes]);
     default:
@@ -83,7 +61,6 @@ export function DecisionScrollLayer({
   const seatView = useGameStore((state) => state.seatView);
   // 连接遮罩先接管输入，保留同一抉择的正文和滚动。
   const showDecision = interactive || parked || connectionDown;
-  const ctx = getControllerContext();
   // 玩家行值等复用，终榜消费稳定引用。
   const players = useStablePlayers(snapshot.players);
   const restarting = useRef(false);
@@ -112,14 +89,8 @@ export function DecisionScrollLayer({
     })();
   }, [snapshot.gameId]);
 
-  // 当前相位的抉择或详情。
-  // registry 未就绪时旧版整层直接 return null;现统一表达为 child = null——
-  // hook 调用须每渲染都执行(顺序稳定),「什么都不弹」与「弹层清空」是同一份输入。
+  // 当前相位的抉择和终局由对局页传入的座位视图决定。
   const child = (() => {
-    if (ctx === null) return null;
-    const board = ctx.board;
-    const catalog = ctx.catalog;
-
     if (snapshot.phase === "GameOver") {
       if (snapshot.winReason === "aborted") {
         return <VictoryScreen key={snapshot.gameId} winReason="aborted" onRestart={restartGame} />;
@@ -158,52 +129,6 @@ export function DecisionScrollLayer({
       );
     }
 
-    if (
-      showDecision &&
-      seatView?.decisionPoint != null &&
-      seatView.decisionOptions?.kind === "landDecision"
-    ) {
-      const {
-        decisionPoint,
-        decisionOptions: { landing, options },
-      } = seatView;
-      const p = players[viewSeat];
-      const tile = board.at(landing.tileIndex);
-      const def = catalog.get(landing.propertyId);
-      if (def == null) throw new Error(`购地/扩军卷轴:目录无城池 ${landing.propertyId}`);
-      const choose = (command: LandDecisionCommand["type"]) => {
-        if (interactive && !parked)
-          controller?.dispatchIntent({ type: "chooseLand", command }, decisionPoint);
-      };
-      if (landing.kind === "PropertyAvailable") {
-        return (
-          <BuyDecisionScroll
-            tileName={tile.name}
-            groupLabel={groupLineLabel(def.group)}
-            tierLabel={tierLineLabel(def.tier)}
-            property={def}
-            cash={p.cash}
-            options={options}
-            onChoose={choose}
-          />
-        );
-      }
-      const holding = p.properties.find((h) => h.propertyId === landing.propertyId);
-      if (holding == null) throw new Error(`扩军卷轴:决策方未持有城池 ${landing.propertyId}`);
-      return (
-        <UpgradeDecisionScroll
-          tileName={tile.name}
-          tierLabel={tierLineLabel(def.tier)}
-          level={holding.level}
-          defense={holding.defense}
-          property={def}
-          isCapital={p.capitalIndex === landing.tileIndex}
-          options={options}
-          onChoose={choose}
-        />
-      );
-    }
-
     // 出牌阶段由 GameScreen 的锦囊与名将页承接。待决触发技使用卷轴。
 
     if (seatView?.decisionPoint != null && seatView.skillChoice !== null) {
@@ -230,7 +155,7 @@ export function DecisionScrollLayer({
       return (
         <HeroPickScroll
           key={decisionPoint}
-          tileName={board.at(players[viewSeat].position).name}
+          tileName={seatBoard.cities[players[viewSeat].position].tile.name}
           options={decisionOptions.options}
           interactive={interactive && !parked}
           onChoose={(optionId) => {
@@ -262,8 +187,6 @@ export function DecisionScrollLayer({
     announcedDecision.current = visibleDecisionKey;
     getAudio().play("scrollOpen");
   }, [decisionKey, visibleDecisionKey]);
-
-  if (ctx === null) return null;
 
   return (
     <>

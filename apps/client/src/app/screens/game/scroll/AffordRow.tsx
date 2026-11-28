@@ -1,27 +1,23 @@
 import { formatMoney } from "@dafung/core/engine/money";
 
-/** 固定显示原有银两、费用和结算后余额或差额。 */
-export function AffordRow({ cash, need }: { cash: number; need: number }) {
-  const diff = cash - need;
+export function AffordRow({ cash, cost, income }: { cash: number; cost: number; income: number }) {
+  const after = cash - cost;
   return (
-    <div className="flex flex-wrap items-baseline justify-center gap-x-4 font-wenkai">
-      <span className="text-xs text-paper-dim">
-        持有 <b className="font-normal text-[20px] text-paper tabular-nums">{formatMoney(cash)}</b>
-      </span>
-      <span className="text-xs text-paper-dim">
-        购入价{" "}
-        <b className="font-normal text-[20px] text-paper tabular-nums">{formatMoney(need)}</b>
-      </span>
-      <span className="text-xs text-paper-dim">
-        {diff >= 0 ? "余额" : "还差"}{" "}
-        <b
-          className={
-            "font-normal text-[20px] tabular-nums " + (diff >= 0 ? "text-attr-cash" : "text-danger")
-          }
-        >
-          {formatMoney(Math.abs(diff))}
-        </b>
-      </span>
-    </div>
+    <dl className="land-decision-numbers">
+      <div>
+        <dt>购价</dt>
+        <dd>{formatMoney(cost)}</dd>
+      </div>
+      <div>
+        <dt>{after >= 0 ? "买后现金" : "还差"}</dt>
+        <dd className={after >= 0 ? "text-attr-cash" : "text-danger"}>
+          {after >= 0 ? `${cash} → ${formatMoney(after)}` : formatMoney(-after)}
+        </dd>
+      </div>
+      <div>
+        <dt>每轮守城收益</dt>
+        <dd className="text-attr-cash">+{formatMoney(income)}</dd>
+      </div>
+    </dl>
   );
 }

@@ -226,6 +226,9 @@ export const TESTIDS = {
   /** 「请横屏」提示层常驻 DOM,显隐由 layout.css 媒询决定。 */
   rotateHint: "rotate-hint",
 
+  landDecision: "land-decision",
+  citySettlement: "city-settlement",
+
   // ── 选都确认 ──
   /** 详情卷轴选都模式的「定都于此」按钮。 */
   confirmCapitalOk: "confirm-capital-ok",

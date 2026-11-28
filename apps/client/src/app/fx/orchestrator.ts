@@ -50,6 +50,7 @@ export function finishPresentation(): void {
 /** 收回仍在场的签面、探宝及等待错位的指示线。 */
 export function dismissInFlightPresentation(): void {
   useFxStore.getState().setMarchReadout(null);
+  useFxStore.getState().setCitySettlement(null);
   finishDiceOverlay();
   finishDuelSigns();
   useFxStore.getState().dismissTreasureExploration();
@@ -129,7 +130,9 @@ export async function present(
     // ③ 本事件的同步件是否延后:overlay 事件本身也按真计——紧随其开幕的冲账飞行
     // 会整段画在幕下,一并延后到收场。
     const deferSync = ev.kind === "diceRolled" || ev.kind === "duelSigns" || overlayAheadFrom(i);
-    if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain") flushFlies(deferSync);
+    if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain" && ev.kind !== "citySettlement") {
+      flushFlies(deferSync);
+    }
     switch (ev.kind) {
       case "diceRolled":
         // ③ overlay 挂摘置位:roll() 的 Promise 在 overlay 移除后才 resolve,
@@ -160,6 +163,12 @@ export async function present(
           },
         });
         break;
+      case "citySettlement": {
+        const show = () => sink.setCitySettlement(ev.readout);
+        if (deferSync) deferred.push(show);
+        else show();
+        break;
+      }
       case "marchReadout":
         sink.setMarchReadout(ev.readout);
         break;

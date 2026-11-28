@@ -148,7 +148,8 @@ function settleCityDamage(
       );
     return { outcome: { kind: "absorbed", propertyId, tileIndex }, impact: null, rewards: [] };
   }
-  const actualDamage = Math.min(damage, h.defense);
+  const { level: previousLevel, defense: previousDefense } = h;
+  const actualDamage = Math.min(damage, previousDefense);
   h.defense -= actualDamage;
   const breached = h.defense === 0;
   if (breached) {
@@ -192,6 +193,8 @@ function settleCityDamage(
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDamaged",
     propertyId,
+    previousLevel,
+    previousDefense,
     level: h.level,
     defense: h.defense,
     impact,

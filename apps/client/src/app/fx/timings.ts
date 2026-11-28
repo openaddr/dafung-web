@@ -142,6 +142,8 @@ export const FX = {
   get treasureExplorationMs() {
     return scStage(1700);
   },
+  /** 右栏逐城结算的阅读时间。 */
+  citySettlementMs: 7200,
   get coinMs() {
     return scStage(1500);
   },

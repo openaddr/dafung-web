@@ -1,0 +1,212 @@
+// 组件收口：右栏原位抉择，复用 Base UI 按钮、折叠和对局弹层返回栈。
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { Button } from "@base-ui/react/button";
+import { Collapsible } from "@base-ui/react/collapsible";
+import { DialogControlIcon } from "@app/components/ui/dialog-controls";
+import { getAudio } from "@app/fx/audio";
+import {
+  DialogPeekDecision,
+  useDialogPeekSurface,
+  useDialogStackSlot,
+} from "@app/hooks/dialog-stack";
+import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
+import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { cityTradeTermsOf, sellValueOf } from "@dafung/core/engine/economy";
+import { formatMoney } from "@dafung/core/engine/money";
+import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
+import type { DecisionOptions, LandDecisionCommand } from "@dafung/core/protocol/wire";
+import { AffordRow } from "./scroll/AffordRow";
+import { ValueTable } from "./scroll/ValueTable";
+import { TESTIDS } from "./testids";
+import { TileThumb } from "./TileThumb";
+import "./land-decision-panel.css";
+
+interface LandDecisionPanelProps {
+  point: string;
+  decision: Extract<DecisionOptions, { kind: "landDecision" }>;
+  seatBoard: SeatBoard;
+  actor: number;
+  interactive: boolean;
+  onChoose: (command: LandDecisionCommand["type"]) => void;
+  onDecisionVisibilityChange: (visible: boolean) => void;
+}
+
+export function LandDecisionPanel(props: LandDecisionPanelProps) {
+  return (
+    <DialogPeekDecision.Provider value={props.point}>
+      <LandDecisionContent {...props} />
+    </DialogPeekDecision.Provider>
+  );
+}
+
+function LandDecisionContent({
+  decision: { landing, options },
+  seatBoard,
+  actor,
+  interactive,
+  onChoose,
+  onDecisionVisibilityChange,
+}: LandDecisionPanelProps) {
+  const peek = useDialogPeekSurface(true);
+  const headingId = useId();
+  const announced = useRef(false);
+  useDialogStackSlot(!peek.hidden, false, peek.minimize);
+  useLayoutEffect(() => {
+    onDecisionVisibilityChange(!peek.hidden && interactive);
+  }, [onDecisionVisibilityChange, peek.hidden, interactive]);
+  useEffect(() => {
+    if (peek.hidden || announced.current) return;
+    announced.current = true;
+    getAudio().play("scrollOpen");
+  }, [peek.hidden]);
+
+  const city = seatBoard.cities[landing.tileIndex];
+  if (city?.property.id !== landing.propertyId) {
+    throw new Error(`城池抉择：落点与权威城池 ${landing.propertyId} 不一致`);
+  }
+  const buying = landing.kind === "PropertyAvailable";
+  const command = buying ? "buyProperty" : "upgradeProperty";
+  const apply = options.find((option) => option.command === command);
+  const skip = options.find((option) => option.command === "endDecision");
+  if (apply === undefined || skip === undefined) throw new Error("城池抉择：缺少权威选项");
+  if (buying && city.owner !== null) throw new Error("购地抉择：落点已有城主");
+  const upgradeOwner = buying ? null : city.owner;
+  if (!buying && upgradeOwner?.seat !== actor) throw new Error("城防升级：城主与抉择席不一致");
+  const nextLevel = buying
+    ? INITIAL_CITY_LEVEL
+    : apply.available && upgradeOwner !== null
+      ? upgradeOwner.level + 1
+      : undefined;
+  const label = buying ? "购地" : "城防升级";
+
+  return (
+    <section
+      ref={peek.element}
+      className="land-decision-panel"
+      data-testid={TESTIDS.landDecision}
+      aria-labelledby={headingId}
+      hidden={peek.hidden}
+    >
+      <header className="land-decision-heading">
+        <h2 id={headingId}>{city.tile.name}</h2>
+        <p>{label}</p>
+      </header>
+      <div className="land-decision-body" data-peek-scroll="">
+        {buying ? (
+          <div className="land-decision-purchase">
+            <TileThumb city={city} className="land-decision-thumb" />
+            <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
+          </div>
+        ) : (
+          upgradeOwner !== null &&
+          nextLevel !== undefined && (
+            <UpgradeComparison city={city} owner={upgradeOwner} nextLevel={nextLevel} />
+          )
+        )}
+        {!apply.available && <p className="land-decision-rejection">{apply.reason}</p>}
+        <Collapsible.Root className="land-decision-values">
+          <Collapsible.Trigger className="note-btn">各级数据</Collapsible.Trigger>
+          <Collapsible.Panel>
+            <ValueTable
+              property={city.property}
+              second={city.capital !== null ? "supply" : "sell"}
+              highlight={
+                nextLevel === undefined
+                  ? undefined
+                  : { level: nextLevel, label: buying ? "购入档" : "升级后" }
+              }
+            />
+          </Collapsible.Panel>
+        </Collapsible.Root>
+      </div>
+      <footer className="land-decision-controls">
+        {peek.minimize !== undefined && (
+          <Button
+            type="button"
+            className="dialog-control land-decision-minimize"
+            aria-label={`最小化${label}`}
+            data-testid={TESTIDS.modalMinimize}
+            onClick={peek.minimize}
+          >
+            <DialogControlIcon name="minus" />
+          </Button>
+        )}
+        <Button
+          type="button"
+          className="note-btn"
+          data-testid={TESTIDS.actionButton("skip")}
+          disabled={!interactive || !skip.available}
+          onClick={() => onChoose(skip.command)}
+        >
+          {skip.label}
+        </Button>
+        <Button
+          type="button"
+          className="ink-btn"
+          data-testid={TESTIDS.actionButton(buying ? "buy" : "upgrade")}
+          disabled={!interactive || !apply.available}
+          onClick={() => onChoose(apply.command)}
+        >
+          {apply.label}
+        </Button>
+      </footer>
+    </section>
+  );
+}
+
+function UpgradeComparison({
+  city,
+  owner,
+  nextLevel,
+}: {
+  city: SeatCity;
+  owner: NonNullable<SeatCity["owner"]>;
+  nextLevel: number;
+}) {
+  const nextDefense = fullDefenseOf(nextLevel);
+  const nextTrade = cityTradeTermsOf(city.property, nextLevel);
+  return (
+    <>
+      <div className="land-decision-comparison">
+        <figure>
+          <TileThumb city={city} className="land-decision-thumb" />
+          <figcaption>
+            {owner.level} 级 · 防御 {owner.defense}/{owner.fullDefense}
+          </figcaption>
+        </figure>
+        <span className="land-decision-arrow" aria-label="升级为">
+          →
+        </span>
+        <figure>
+          <TileThumb
+            city={{
+              ...city,
+              owner: { ...owner, level: nextLevel, defense: nextDefense, burning: null },
+            }}
+            className="land-decision-thumb"
+          />
+          <figcaption>
+            {nextLevel} 级 · 防御 {nextDefense}/{nextDefense}
+          </figcaption>
+        </figure>
+      </div>
+      <dl className="land-decision-numbers">
+        <div>
+          <dt>交易加成</dt>
+          <dd>
+            ×{owner.trade.multiplier} +{owner.trade.addition} → ×{nextTrade.multiplier} +
+            {formatMoney(nextTrade.addition)}
+          </dd>
+        </div>
+        {city.capital === null && (
+          <div>
+            <dt>变卖价</dt>
+            <dd>
+              {owner.sellValue} → {formatMoney(sellValueOf(city.property, nextLevel))}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </>
+  );
+}

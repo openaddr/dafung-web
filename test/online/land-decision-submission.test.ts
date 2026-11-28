@@ -98,7 +98,7 @@ async function observeNextTurn(
   }
 }
 
-it("无界面玩家经真实房间购地、免费扩军和不取，重发原购买只扣一次", async () => {
+it("无界面玩家经真实房间购地、城防升级和放弃，重发原购买只扣一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 6500, 1));
   const buyer = new HeadlessPlayer(room.id, 0);
   const general = new HeadlessPlayer(room.id, 1);
@@ -177,8 +177,8 @@ it("无界面玩家经真实房间购地、免费扩军和不取，重发原购�
       kind: "landDecision",
       landing: { kind: "OwnProperty", propertyId: "prop-ziwu", tileIndex: 18 },
       options: [
-        { command: "upgradeProperty", label: "扩军(免费)", available: true, cost: 0 },
-        { command: "endDecision", label: "按兵不动", available: true, cost: 0 },
+        { command: "upgradeProperty", label: "城防升级", available: true, cost: 0 },
+        { command: "endDecision", label: "放弃", available: true, cost: 0 },
       ],
     });
     const generalCash = general.view.snapshot.players[1].cash;
@@ -213,7 +213,7 @@ it("无界面玩家经真实房间购地、免费扩军和不取，重发原购�
   }
 });
 
-it("银两不足自动不取，己城满级自动按兵不动，均直接换席", async () => {
+it("银两不足自动不取，己城满级自动结束，均直接换席", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 2999, 4));
   const buyer = new HeadlessPlayer(room.id, 0);
   const general = new HeadlessPlayer(room.id, 1);

@@ -71,8 +71,8 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "回合翻页+开账清场;出牌阶段挂起(AwaitingJinnang)不可知,水合纠正;表现=批末位 turnBanner",
   },
-  roundStarted: { fold: "must-fold", fx: "silent", why: "轮次锚点主体(roundAnchor)" },
-  roundEnded: { fold: "must-fold", fx: "silent", why: "轮次锚点主体(roundAnchor)" },
+  roundStarted: { fold: "must-fold", fx: "presented", why: "确认上一轮守城收益结算结束" },
+  roundEnded: { fold: "must-fold", fx: "presented", why: "打开当轮守城收益结算读数" },
   gameOver: {
     fold: "must-fold",
     fx: "silent",
@@ -138,7 +138,7 @@ export const EVENT_TIERS = {
   propertyRejected: {
     fold: "declarative",
     fx: "presented",
-    why: "ADR-0013 自动按兵不动的宣告:零状态转移,相位由同批 turnStarted 收场;表现=按 reason 派生文案浮字",
+    why: "银两不足或城池满级时报告权威跳过原因，回合收场随 turnStarted 结算",
   },
   exhaustionResolved: {
     fold: "must-fold",

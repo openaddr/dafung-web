@@ -27,7 +27,7 @@ export function planCityIncome(g: GameEngine): CityIncome[] {
       const tileIndex = tileIndexOfProperty(g.board, propertyId);
       if (tileIndex === player.capitalIndex) continue;
       const property = g.catalog.get(propertyId);
-      if (property == null) throw new Error(`持城收益:城 ${propertyId} 不在目录`);
+      if (property == null) throw new Error(`守城收益:城 ${propertyId} 不在目录`);
       payments.push({ seat, propertyId, tileIndex, amount: cityIncomeOf(property) });
     }
   }
@@ -46,7 +46,7 @@ export function awardCityIncome(
     {
       amount,
       reason: "city-income",
-      description: `得「${g.board.at(tileIndex).name}」持城收益`,
+      description: `得「${g.board.at(tileIndex).name}」守城收益`,
       audit: "cityIncome",
     },
     continuation,

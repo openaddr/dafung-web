@@ -7,6 +7,7 @@
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { FX } from "./timings";
+import type { CitySettlementReadout } from "./city-settlement";
 import type { MarchReadout, SkillFloatTone, TreasureExplorationEvent } from "./presentation";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -230,6 +231,7 @@ interface FxState {
   marching: ReadonlySet<string>;
   /** 右栏按播放中的实际行军段更新，落点短暂停留。 */
   marchReadout: MarchReadout | null;
+  citySettlement: CitySettlementReadout | null;
   /** 城池宣告记录(ADR-0015),key = tileIndex。 */
   announces: ReadonlyMap<number, TileAnnounce>;
   /** 到期拍短暂显示消耗前的实心火焰，按城池格记录。 */
@@ -301,6 +303,7 @@ interface FxState {
   addMarching(id: string): void;
   removeMarching(id: string): void;
   setMarchReadout(readout: MarchReadout | null): void;
+  setCitySettlement(readout: CitySettlementReadout | null): void;
   /** 城池宣告(ADR-0015):由 FxSink.announceTileChange 调用(触发源是播放器/sink,
    *  不是 Tile 自身 diff)。levelChanged/ownerChanged 各自推进对应维度的 nonce。 */
   announceTileChange(
@@ -331,6 +334,7 @@ export const useFxStore = create<FxState>()(
     peek: null,
     marching: new Set<string>(),
     marchReadout: null,
+    citySettlement: null,
     announces: new Map<number, TileAnnounce>(),
     burningPulses: new Map(),
     ownFlashes: [],
@@ -547,6 +551,15 @@ export const useFxStore = create<FxState>()(
       }
     },
 
+    setCitySettlement(readout) {
+      set({ citySettlement: readout });
+      if (readout !== null) {
+        setTimeout(() => {
+          if (get().citySettlement === readout) set({ citySettlement: null });
+        }, FX.citySettlementMs);
+      }
+    },
+
     announceTileChange(tileIndex, levelChanged, ownerChanged, ownerColorIndex) {
       set((s) => {
         const prev = s.announces.get(tileIndex) ?? { level: 0, owner: 0, ownerColorIndex: null };
@@ -597,6 +610,7 @@ export const useFxStore = create<FxState>()(
         peek: null,
         marching: new Set<string>(),
         marchReadout: null,
+        citySettlement: null,
         announces: new Map(),
         burningPulses: new Map(),
         ownFlashes: [],
