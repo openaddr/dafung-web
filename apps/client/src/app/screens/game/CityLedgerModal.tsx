@@ -1,99 +1,60 @@
-import { memo } from "react";
+// 组件收口:诸侯详情的城池正文，城池卡用 Base UI Button 与共用 TileThumb。
+import { Button } from "@base-ui/react/button";
+import { cityAccessibleDescription, citySceneOf } from "@app/components/board/city-scene";
+import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 import { formatMoney } from "@dafung/core/engine/money";
-import { Theme } from "@dafung/core/engine/theme";
 import type { OwnedSeatCity } from "@dafung/core/protocol/seat-queries";
-import { PileShell } from "./PileModal";
+import { TileThumb } from "./TileThumb";
 import { TESTIDS } from "./testids";
 
-const GRID_COLS =
-  "grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_repeat(3,minmax(0,1fr))] items-center";
-
-export const CityLedgerModal = memo(function CityLedgerModal({
-  guohao,
+export function CityLedger({
   rows,
-  self,
-  onClose,
+  onInspectCity,
 }: {
-  guohao: string;
   rows: readonly OwnedSeatCity[];
-  /** 自看口径(目标=屏前真人):标题转「本方名下城池」。 */
-  self: boolean;
-  onClose: () => void;
+  onInspectCity: (tileIndex: number) => void;
 }) {
-  const title = self ? "本方名下城池" : `${guohao}名下城池`;
   return (
-    <PileShell
-      title={title}
-      seal="城"
-      sub={`${rows.length} 座`}
-      testid={TESTIDS.cityLedger}
-      onClose={onClose}
-    >
-      {rows.length > 0 ? (
-        <>
-          <div
-            className={
-              GRID_COLS +
-              " city-ledger-head sticky top-0 z-[1] gap-2 border-b border-gold/25 bg-panel py-2 font-brush text-paper"
-            }
-          >
-            <span>城名</span>
-            <span>等级 / 防御</span>
-            <span className="text-right">购入价</span>
-            <span className="text-right">变卖价</span>
-            <span className="text-right">交易加成</span>
-          </div>
-          {rows.map(({ owner, tile, property }) => {
-            const { multiplier, addition } = owner.trade;
+    <div data-testid={TESTIDS.cityLedger}>
+      {rows.length === 0 ? (
+        <div className="zl-empty" data-testid={TESTIDS.cityLedgerEmpty}>
+          <SealEmpty char="城" note="名下暂无城池" title="名下暂无城池" />
+        </div>
+      ) : (
+        <div className="zl-estates">
+          {rows.map((city) => {
+            const { tile, owner, property, capital, income } = city;
+            const isCapital = capital?.seat === owner.seat;
             return (
-              <div
+              <Button
                 key={property.id}
+                type="button"
+                className="zl-estate"
                 data-testid={TESTIDS.cityLedgerRow(property.id)}
-                className={
-                  GRID_COLS +
-                  " city-ledger-row gap-2 border-t border-gold/15 py-1.5 first:border-t-0"
-                }
-                role="group"
-                aria-label={`棋盘第 ${tile.index} 格`}
+                data-capital={isCapital || undefined}
+                aria-label={`查看${tile.name}，${cityAccessibleDescription(citySceneOf(city))}`}
+                aria-haspopup="dialog"
+                onClick={() => onInspectCity(tile.index)}
               >
-                {/* 城池档位两字名(ADR-0042 决策 6 + DESIGN §4.8):小字缀在城名格内,
-                    不加第六列(844×390 挤);唯一源 Theme.cityTierNames,零兜底直查
-                    (tier 逐城必配)。 */}
-                <span className="font-wenkai text-paper">
-                  {tile.name}
-                  <span className="ml-1 text-[11.5px] text-paper-dim">
-                    {Theme.cityTierNames[property.tier]}
+                <TileThumb city={city} className="zl-estate-thumb" />
+                <span className="zl-estate-facts">
+                  <span>{owner.level} 级</span>
+                  <span>
+                    <small>{isCapital ? "都城补给" : "每轮守城收益"}</small>
+                    <strong>{formatMoney(isCapital ? property.resupply : income)}</strong>
                   </span>
+                  {!isCapital && (
+                    <span>
+                      <small>变卖价</small>
+                      <strong>{formatMoney(owner.sellValue)}</strong>
+                    </span>
+                  )}
                 </span>
-                <span className="tabular-nums">
-                  {owner.level} 级
-                  <span className="block text-sm text-defense-shield">
-                    {owner.defense}/{owner.fullDefense}
-                  </span>
-                </span>
-                <span className="text-right text-paper tabular-nums">
-                  {formatMoney(property.purchasePrice)}
-                </span>
-                <span className="text-right text-paper tabular-nums">
-                  {formatMoney(owner.sellValue)}
-                </span>
-                <span className="text-right text-paper tabular-nums">
-                  ×{multiplier} +{formatMoney(addition)}
-                </span>
-              </div>
+              </Button>
             );
           })}
-        </>
-      ) : (
-        <div className="flex justify-center py-10">
-          <span
-            data-testid={TESTIDS.cityLedgerEmpty}
-            className="inline-block -rotate-3 rounded-md border-2 border-lacquer-gold/35 px-8 py-5 font-brush text-[26px] tracking-[0.3em] text-paper-dim opacity-75"
-          >
-            名下暂无城池
-          </span>
         </div>
       )}
-    </PileShell>
+    </div>
   );
-});
+}

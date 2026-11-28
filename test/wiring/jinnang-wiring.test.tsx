@@ -23,6 +23,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { JINNANG_DECK_LIST, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   armBankrupt,
+  armDebt,
   armHero,
   armPhase,
   giveJinnang,
@@ -412,7 +413,73 @@ it("八席同城以棋子群选席，顶部席位可以撤销相同草选", asyn
   expect(snap().players[0].jinnangHand).toEqual(["军情密探"]);
 });
 
-it("顶部席位定位沙盘，独立详情入口保留查档返回，目标段席位点选", async () => {
+it("连续快查两座城，一次返回原锦囊和右栏滚动位置", () => {
+  const { el } = startGame((e) => {
+    giveJinnang(e, 0, ["火烧连营", "军情密探"]);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  });
+  click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
+  const right = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
+  const city = (index: number) => el.querySelector(TESTIDS.city(index))!;
+  const detail = () => q(el, SCROLL_TESTIDS.tileDetailScroll);
+  right.scrollTop = 82;
+  click(city(1));
+  expect(q(detail()!, SCROLL_TESTIDS.scrollTitle)?.textContent).toBe(MAP.board.at(1).name);
+  right.scrollTop = 31;
+  click(city(3));
+  expect(q(detail()!, SCROLL_TESTIDS.scrollTitle)?.textContent).toBe(MAP.board.at(3).name);
+  expect(right.scrollTop).toBe(0);
+  click(q(el, SCROLL_TESTIDS.scrollClose)!);
+  expect(detail()).toBeNull();
+  expect(q(el, TESTIDS.selectedJinnangText)?.textContent).toContain(jinnangCardOf("火烧连营").text);
+  expect(right.scrollTop).toBe(82);
+});
+
+it("从最小化抉择快查城池，一次返回保存的清算选择与滚动位置", async () => {
+  const previousServer = getServerBase();
+  const room = await openHeadlessTestRoom([], (e) => {
+    setCash(e, 0, 0);
+    giveTreasure(e, 0, [makeSkillBook("jixing")]);
+    armDebt(e, 1000, null);
+  });
+  try {
+    const el = await mountOnlineJinnang(
+      room,
+      (s) => s.interactive && s.seatView?.bankruptcy != null,
+    );
+    const decision = () => q(el, SCROLL_TESTIDS.bankruptcyScroll)!;
+    const tab = [...decision().querySelectorAll('[role="tab"]')].find(
+      (button) => button.textContent === "珍宝",
+    );
+    if (tab === undefined) throw new Error("清算缺少珍宝分类");
+    click(tab);
+    const asset = q(decision(), SCROLL_TESTIDS.bankruptcyAsset("treasure", "skillbook-jixing"))!;
+    const viewport = asset.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    click(asset);
+    viewport.scrollTop = 52;
+    click(q(decision(), TESTIDS.modalMinimize)!);
+    await settle();
+    expect(decision().closest("[hidden]")).not.toBeNull();
+    click(el.querySelector(TESTIDS.city(1))!);
+    click(el.querySelector(TESTIDS.city(3))!);
+    const right = el.querySelector("[data-peek-scroll]")!;
+    const detail = q(right, SCROLL_TESTIDS.tileDetailScroll);
+    expect(detail).not.toBeNull();
+    click(q(el, SCROLL_TESTIDS.scrollClose)!);
+    await settle();
+    expect(decision().closest("[hidden]")).toBeNull();
+    expect(asset.getAttribute("aria-pressed")).toBe("true");
+    expect(viewport.scrollTop).toBe(52);
+  } finally {
+    setServerBase(previousServer);
+    await act(async () => {
+      setController(null);
+      await room.close();
+    });
+  }
+});
+
+it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位置", async () => {
   clock = installControlledClock();
   const { el, snap } = startGame((e) => {
     giveJinnang(e, 0, ["军情密探"]);
@@ -447,24 +514,33 @@ it("顶部席位定位沙盘，独立详情入口保留查档返回，目标段�
   const parent = overview()!;
   const viewport = parent.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   viewport.scrollTop = 72;
-  for (const [entry, modal] of [
-    [TESTIDS.warlordsCities(2), TESTIDS.cityLedger],
-    [TESTIDS.warlordsHeroes(2), TESTIDS.seatHeroModal],
-    [TESTIDS.warlordsGems(2), TESTIDS.seatGemModal],
-  ]) {
-    click(q(parent, entry)!);
-    expect(overview() === parent).toBe(true);
-    expect(parent.hasAttribute("data-nested-dialog-open")).toBe(true);
-    const detail = q(document, modal)!;
-    click(q(detail, TESTIDS.modalClose)!);
-    await clock.advance(0);
-    expect(q(document, modal)).toBeNull();
-    expect(overview() === parent).toBe(true);
-    expect(viewport.scrollTop).toBe(72);
-  }
-  click(q(parent, TESTIDS.warlordsGems(2))!);
+  const nation = (seat: number) =>
+    parent.querySelector(`[aria-label="查看${snap().players[seat].guohao}的详情"]`)!;
+  const tab = (name: string) =>
+    [...parent.querySelectorAll('[role="tab"]')].find((button) => button.textContent === name)!;
+  click(nation(2));
+  expect(q(parent, TESTIDS.cityLedger)).not.toBeNull();
+  viewport.scrollTop = 44;
+  click(tab("名将"));
+  expect(q(parent, TESTIDS.seatHeroModal)).not.toBeNull();
+  viewport.scrollTop = 36;
+  click(nation(1));
+  expect(viewport.scrollTop).toBe(0);
+  click(nation(2));
+  expect(viewport.scrollTop).toBe(36);
+  click(tab("城池"));
+  expect(viewport.scrollTop).toBe(44);
+
+  const city = snap().players[2].properties[0].propertyId;
+  click(q(parent, TESTIDS.cityLedgerRow(city))!);
+  expect(q(document, SCROLL_TESTIDS.tileDetailScroll)).not.toBeNull();
+  click(q(document, SCROLL_TESTIDS.scrollClose)!);
+  expect(q(document, SCROLL_TESTIDS.tileDetailScroll)).toBeNull();
+  expect(viewport.scrollTop).toBe(44);
+  click([...parent.querySelectorAll("button")].find((button) => button.textContent === "总览")!);
+  expect(overview()).toBe(parent);
+  expect(viewport.scrollTop).toBe(72);
   click(q(parent, TESTIDS.modalClose)!);
-  expect(q(document, TESTIDS.seatGemModal)).toBeNull();
   await clock.advance(0);
 
   click(q(el, TESTIDS.jinnangCard("军情密探"))!);
@@ -476,7 +552,7 @@ it("顶部席位定位沙盘，独立详情入口保留查档返回，目标段�
   expect(overview()).toBeNull();
 });
 
-it("安卓系统返回先关闭分项，再关闭诸侯详情", async () => {
+it("安卓系统返回从城池退到城池分类、诸侯总览，最后退回对局", async () => {
   using _native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
   const listener = new tauriCore.PluginListener("app", "back-button", 0);
   using unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
@@ -485,18 +561,26 @@ it("安卓系统返回先关闭分项，再关闭诸侯详情", async () => {
   Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
   clock = installControlledClock();
   try {
-    const { el } = startGame((e) => armPhase(e, { activeIndex: 0, turnPhase: "Roll" }));
+    const { el, snap } = startGame((e) => armPhase(e, { activeIndex: 0, turnPhase: "Roll" }));
     click(q(el, TESTIDS.topbarOverview)!);
     const overview = () => q(document, TESTIDS.warlordsOverview);
-    click(q(overview()!, TESTIDS.warlordsCities(0))!);
+    click(overview()!.querySelector(`[aria-label="查看${snap().players[0].guohao}的详情"]`)!);
+    const city = snap().players[0].properties[0].propertyId;
+    click(q(overview()!, TESTIDS.cityLedgerRow(city))!);
     expect(register).toHaveBeenCalledTimes(1);
     const pressBack = register.mock.calls[0][0];
 
     act(() => pressBack({ canGoBack: false }));
     await clock.advance(0);
-    expect(q(document, TESTIDS.cityLedger)).toBeNull();
+    expect(q(document, SCROLL_TESTIDS.tileDetailScroll)).toBeNull();
+    expect(q(document, TESTIDS.cityLedger)).not.toBeNull();
     expect(overview()).not.toBeNull();
     expect(unregister).not.toHaveBeenCalled();
+
+    act(() => pressBack({ canGoBack: false }));
+    await clock.advance(0);
+    expect(q(document, TESTIDS.cityLedger)).toBeNull();
+    expect(overview()).not.toBeNull();
 
     act(() => pressBack({ canGoBack: false }));
     await clock.advance(0);
@@ -528,7 +612,11 @@ async function waitForGameState(
   });
 }
 
-async function mountOnlineJinnang(room: Awaited<ReturnType<typeof openHeadlessTestRoom>>) {
+async function mountOnlineJinnang(
+  room: Awaited<ReturnType<typeof openHeadlessTestRoom>>,
+  ready: (state: ReturnType<typeof useGameStore.getState>) => boolean = (s) =>
+    s.interactive && s.seatView?.jinnang?.stage === "hand",
+) {
   setServerBase("http://android-room.test");
   const join = async (input: Parameters<typeof fetch>[0]) => {
     expect(new URL(String(input)).pathname).toBe("/room/join");
@@ -547,10 +635,7 @@ async function mountOnlineJinnang(room: Awaited<ReturnType<typeof openHeadlessTe
   });
   setController(controller, guanzhongData as MapData);
   await controller.joinRoom(room.id);
-  await waitForGameState(
-    "入座后的出牌阶段",
-    (s) => s.interactive && s.seatView?.jinnang?.stage === "hand",
-  );
+  await waitForGameState("入座后的可操作局面", ready);
   return mount();
 }
 
@@ -655,10 +740,10 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(q(detail, SCROLL_TESTIDS.tileDetailDefense)?.textContent).toBe(
       `${city.owner!.defense}/${city.owner!.fullDefense}`,
     );
-    expect(detail.textContent).toContain(`购入价 ${city.property.purchasePrice} 两`);
-    click(q(detail, SCROLL_TESTIDS.scrollClose)!);
+    expect(detail.textContent).toMatch(new RegExp(`购入价\\s*${city.property.purchasePrice} 两`));
+    click(q(el, SCROLL_TESTIDS.scrollClose)!);
     click(q(el, TESTIDS.topbarOverview)!);
-    click(q(document, TESTIDS.warlordsCities(0))!);
+    click(q(document, TESTIDS.warlordsOverview)!.querySelector('[aria-label="查看蜀的详情"]')!);
     const ledger = q(document, TESTIDS.cityLedgerRow(city.property.id))!;
     expect(ledger.textContent).toContain(`${city.owner!.level} 级`);
     expect(ledger.textContent).toContain(`${city.owner!.sellValue} 两`);
@@ -1353,12 +1438,7 @@ describe("手牌架内容与临时显隐", () => {
 });
 
 describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批T1)", () => {
-  // ── ③主路径(react-jinnang-peek 例 1 迁入)──
-  // 出牌四击链全真(点牌→「出牌」→点席位→「出」),打出命令走 WiringController 真命
-  // 令口;弹层由真 peekApplied 事件批经表现消费腿(头注专节)驱动——关闭走内容区点击
-  // (「点击任意处关闭」口径,closePeek 同步清 store,零定时器;遮罩/Esc 路归底件,
-  // 退场协议已由模板族他例覆盖)。
-  it("军情密探只在本座实际打开窥探弹层时响一次，关闭即逝", async () => {
+  it("军情密探只向窥方打开本次牌列和单张锦囊，返回保留牌列", async () => {
     using media = recordMediaPlayback();
     const { el, engine, writeEngine } = startGame(
       (e) => {
@@ -1403,8 +1483,18 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     // 死代码台账立案面;类型面已无此键,按 Record 探针读)
     const rawSnap = useGameStore.getState().snapshot as unknown as Record<string, unknown>;
     expect(rawSnap.jinnangPeeks).toBeUndefined();
-    // 关闭:点击弹层内容区任意处 → closePeek 清 store → 弹层即卸
-    click(modal.querySelector(".peek-body")!);
+    const list = modal.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    list.scrollTop = 44;
+    click(q(modal, TESTIDS.peekCard("火烧连营"))!);
+    await settle();
+    const reading = modalQ(TESTIDS.jinnangDetail);
+    expect(reading?.textContent).toContain(jinnangCardOf("火烧连营").text);
+    click(reading!.querySelector('[aria-label="返回锦囊"]')!);
+    await settle();
+    expect(modalQ(TESTIDS.jinnangDetail)).toBeNull();
+    expect(modalQ(TESTIDS.peekModal)).toBe(modal);
+    expect(list.scrollTop).toBe(44);
+    click(q(modal, TESTIDS.modalClose)!);
     await settle();
     // 无残留:关闭即清,零复现(窥探无任何客户端状态,引擎零账本)
     expect(modalQ(TESTIDS.peekModal)).toBeNull();

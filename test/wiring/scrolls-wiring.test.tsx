@@ -775,12 +775,9 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     click(el.querySelector(TESTIDS.city(0))!);
     await settle();
     expect(docQ(T.tileDetailScroll)).not.toBeNull();
-    click(q(docQ(T.tileDetailScroll)!, TESTIDS.modalMinimize)!);
+    click(docQ(T.scrollClose)!);
     await settle();
     expect(docQ(T.tileDetailScroll)).toBeNull();
-
-    click(docQ(TESTIDS.modalRestore)!);
-    await settle();
     expect(docQ(T.bankruptcyScroll)?.closest("[hidden]") == null).toBe(true);
     expect(assetViewport()?.scrollTop).toBe(32);
     expect(asset().getAttribute("aria-pressed")).toBe("true");
@@ -968,7 +965,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
 });
 
 it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢复战报滚动", async () => {
-  const { el } = startGame();
+  const { el, snap } = startGame();
   click(q(el, TESTIDS.settingsButton)!);
   await settle();
   const settings = docQ(TESTIDS.settingsDialog)!;
@@ -989,10 +986,15 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   click(q(el, TESTIDS.topbarOverview)!);
   await settle();
   const overview = docQ(TESTIDS.warlordsOverview)!;
-  click(q(overview, TESTIDS.warlordsCities(0))!);
+  const seat = snap().players[0];
+  click(overview.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
+  click(q(overview, TESTIDS.cityLedgerRow(seat.properties[0].propertyId))!);
   await settle();
-  click(q(docQ(TESTIDS.cityLedger)!, TESTIDS.modalClose)!);
-  await finishExit(() => docQ(TESTIDS.cityLedger), "查阅分项关闭");
+  click(docQ(T.scrollClose)!);
+  await finishExit(() => docQ(T.tileDetailScroll), "关闭单城资料");
+  click(q(overview, TESTIDS.modalClose)!);
+  await settle();
+  expect(docQ(TESTIDS.cityLedger)).toBeNull();
   expect(docQ(TESTIDS.warlordsOverview) === overview).toBe(true);
 
   click(q(overview, TESTIDS.modalClose)!);

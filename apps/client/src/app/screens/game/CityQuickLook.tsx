@@ -1,0 +1,184 @@
+// 组件收口:城池快查的正文为只读，返回走 Base UI Button，诸侯详情的子层复用 ui/dialog。
+import type { ReactNode } from "react";
+import { Button } from "@base-ui/react/button";
+import { CITY_EVENTS, cityBurnTurnsRemaining } from "@app/components/board/city-scene";
+import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { ScrollArea } from "@app/components/ui/scroll-area";
+import { DialogPeekContext } from "@app/hooks/dialog-stack";
+import { RoundClose } from "@app/screens/shared/RoundClose";
+import { Sym } from "@app/screens/shared/Sym";
+import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
+import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
+import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { formatMoney } from "@dafung/core/engine/money";
+import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
+import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
+import { TileThumb } from "./TileThumb";
+import { ValueTable } from "./scroll/ValueTable";
+import { SCROLL_TESTIDS } from "./scroll/testids";
+import "./city-quick-look.css";
+
+function CityDamageRanking({
+  entries,
+  seats,
+}: {
+  entries: readonly CityDamageEntry[];
+  seats: readonly BoardSeat[];
+}) {
+  if (entries.length === 0) return null;
+  const maxDamage = entries[0].damage;
+  return (
+    <section className="city-quick-damage">
+      <h3>伤害排行榜</h3>
+      <ol>
+        {entries.map(({ seat, damage }) => (
+          <li key={seat}>
+            <span className={seats[seat].isBankrupt ? "line-through" : undefined}>
+              {seats[seat].guohao}
+              {seats[seat].isBankrupt && <span className="sr-only">已破产</span>}
+            </span>
+            <span className="city-quick-damage-track" aria-hidden="true">
+              <i
+                style={{
+                  width: `${(damage / maxDamage) * 100}%`,
+                  backgroundColor: rgba(playerColor(seats[seat].colorIndex)),
+                }}
+              />
+            </span>
+            <strong>{damage} 点</strong>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+type CityQuickLookProps = {
+  city: SeatCity;
+  seats: readonly BoardSeat[];
+};
+
+export function CityQuickLook({ city, seats }: CityQuickLookProps) {
+  const { tile, property, owner, capital } = city;
+  const isCapital = owner !== null && capital?.seat === owner.seat;
+  const burning = owner === null ? null : owner.burning;
+  const level = owner === null ? INITIAL_CITY_LEVEL : owner.level;
+  const fullDefense = owner === null ? fullDefenseOf(level) : owner.fullDefense;
+  const defense = owner === null ? fullDefense : owner.defense;
+  const ownership = owner === null ? "无主" : `${owner.guohao}${isCapital ? "都城" : "持有"}`;
+  return (
+    <article className="city-quick" data-testid={SCROLL_TESTIDS.tileDetailScroll}>
+      <header className="city-quick-header">
+        <TileThumb city={city} className="city-quick-thumb" />
+        <div>
+          <h2 data-testid={SCROLL_TESTIDS.scrollTitle}>{tile.name}</h2>
+          <p>
+            {Theme.cityTierNames[property.tier]} · {ownership}
+            {tile.event !== undefined && ` · ${CITY_EVENTS[tile.event].name}`}
+          </p>
+        </div>
+      </header>
+      <dl className="city-quick-facts">
+        <div>
+          <dt>{owner === null ? "进驻后等级" : "等级"}</dt>
+          <dd>{level} 级</dd>
+        </div>
+        <div>
+          <dt>{owner === null ? "进驻后防御" : "当前／最大防御"}</dt>
+          <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
+            {defense}/{fullDefense}
+          </dd>
+        </div>
+      </dl>
+      {burning !== null && (
+        <p className="city-quick-burning">
+          <span aria-hidden="true">
+            🔥×{burning.marks}　{seats[burning.sourceSeat].guohao}
+          </span>
+          <span className="sr-only">
+            燃烧 {burning.marks} 层，{seats[burning.sourceSeat].guohao}施加，
+            {cityBurnTurnsRemaining(burning.progress)} 个实际回合后扣防
+          </span>
+        </p>
+      )}
+      {owner !== null && <CityDamageRanking entries={owner.damageRanking} seats={seats} />}
+      <dl className="city-quick-facts">
+        <div>
+          <dt>购入价</dt>
+          <dd>{formatMoney(property.purchasePrice)}</dd>
+        </div>
+        <div>
+          <dt>{isCapital ? "都城补给" : "每轮守城收益"}</dt>
+          <dd>{formatMoney(isCapital ? property.resupply : city.income)}</dd>
+        </div>
+        {owner !== null && !isCapital && (
+          <div>
+            <dt>变卖价</dt>
+            <dd>{formatMoney(owner.sellValue)}</dd>
+          </div>
+        )}
+        {owner !== null && (
+          <div>
+            <dt>交易加成</dt>
+            <dd>
+              ×{owner.trade.multiplier} +{formatMoney(owner.trade.addition)}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <ValueTable
+        property={property}
+        second={isCapital ? "supply" : "sell"}
+        highlight={owner === null ? undefined : { level, label: "当前" }}
+      />
+    </article>
+  );
+}
+
+export function CityQuickLookBack({
+  onBack,
+  children,
+}: {
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      className="city-quick-back note-btn"
+      data-testid={SCROLL_TESTIDS.scrollClose}
+      onClick={onBack}
+    >
+      <Sym name="back" size={17} />
+      {children}
+    </Button>
+  );
+}
+
+export function CityQuickLookDialog({
+  city,
+  seats,
+  onClose,
+}: CityQuickLookProps & { onClose: () => void }) {
+  return (
+    <DialogPeekContext.Provider value={null}>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent className="city-quick-dialog" initialFocus={false}>
+          <DialogTitle className="sr-only">{city.tile.name}</DialogTitle>
+          <RoundClose />
+          <ScrollArea className="city-quick-dialog-body">
+            <CityQuickLook city={city} seats={seats} />
+          </ScrollArea>
+          <footer className="city-quick-dialog-footer">
+            <CityQuickLookBack onBack={onClose}>返回诸侯详情</CityQuickLookBack>
+          </footer>
+        </DialogContent>
+      </Dialog>
+    </DialogPeekContext.Provider>
+  );
+}
