@@ -1,0 +1,150 @@
+.match-panel {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 3px solid var(--color-gold-wash);
+  background: linear-gradient(100deg, var(--color-panel) 15%, var(--color-lacquer) 100%);
+  box-shadow: inset 3px 0 7px color-mix(in srgb, var(--color-bg-deep) 65%, transparent);
+}
+
+.match-panel-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 8px;
+}
+
+.match-panel-footer {
+  padding: 6px 8px 8px;
+}
+
+.match-panel .game-dialog-restore {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  justify-content: center;
+}
+
+.match-panel .game-dialog-restore::before {
+  inset: 0;
+}
+
+.match-panel .pilebtns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  gap: 4px;
+  padding: 3px 6px;
+  border-top: 1px solid var(--color-gold-wash);
+  background: linear-gradient(var(--color-lacquer), var(--color-panel));
+}
+
+.match-panel .gbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: var(--touch-primary);
+  min-width: 0;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--color-paper);
+  font: 600 13px / 1 var(--font-wenkai);
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.match-panel .gbtn:is([aria-pressed="true"], [aria-expanded="true"], .breathe) {
+  border-color: var(--color-gold-wash);
+  background: color-mix(in srgb, var(--color-gold) 14%, transparent);
+}
+
+.match-panel .gbtn.breathe {
+  animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
+}
+
+.match-panel .gbtn:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -2px;
+}
+
+.match-panel .gbtn .cnt {
+  color: var(--color-paper-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-panel .handzone {
+  display: grid;
+  gap: 4px;
+}
+
+.match-panel .hand-rack {
+  --hface-base: 4.2px;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  font-size: var(--hface-base);
+}
+
+.match-panel .hand-rack .rack-selection {
+  position: static;
+  translate: none;
+  width: 100%;
+  max-height: 7rem;
+}
+
+.match-panel .hand-rack:not(.spread-all) .hand-rack-hand {
+  width: 100%;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 2px;
+}
+
+.match-panel
+  .hand-rack:not(.spread-all)
+  .hand-rack-hand.many
+  > :is(button, .skill-rack-card)
+  + :is(button, .skill-rack-card) {
+  margin-left: 0;
+}
+
+.match-panel .rack-spread-badge {
+  position: static;
+  translate: none;
+}
+
+.match-panel .diceseal {
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  justify-self: start;
+  border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 40%, transparent);
+  border-radius: 5px;
+  background: var(--color-lacquer);
+  color: var(--color-lacquer-gold);
+  font: 16px / 1 var(--font-brush);
+}
+
+.match-panel .diceseal.await {
+  border-color: var(--color-gold-bright);
+  animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .match-panel .diceseal.await,
+  .match-panel .gbtn.breathe {
+    animation: none;
+  }
+}

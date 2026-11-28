@@ -1,9 +1,5 @@
-// 组件收口细则见 docs/design/组件收口.md。
-// 对局屏:全幅棋盘、顶左设置/详情、顶中知会槽、席位格列、底缘手牌区与右下三圆钮。
-// 本屏持有设置/战报开合态,战报入口在设置内;PileButtons 自持珍宝/名将藏品弹层。
-// 出牌阶段与反应窗提供选牌、目标与命令，HandRack、动作条及 SeatRail/BoardView 接线。
-// 触发技在手牌架边缘呈现。
-// gameStore.snapshot 驱动渲染,useCapitalPick 持有选都/详情流程,棋盘取景恒为地图总览。
+// 顶栏、左侧沙盘、右侧资源与操作共享同一局的座位视图。
+// 地图与席位的点击统一交给玩家意图，弹层沿用局内返回栈。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BoardView } from "@app/components/board/BoardView";
 import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
@@ -37,6 +33,7 @@ import { SkillBookLearnModal } from "./SkillBookLearnModal";
 import { ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { SkillChoiceBanner } from "./SkillChoiceBanner";
 import { GameTopBar } from "./GameTopBar";
+import { MatchPanel } from "./MatchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { PileButtons } from "./PileButtons";
@@ -62,6 +59,7 @@ import {
   useConnDown,
 } from "@app/screens/shared/ConnectionBanner";
 import { TESTIDS } from "./testids";
+import "./layout.css";
 
 function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";
@@ -184,7 +182,7 @@ function GameScreenLive({
   // 布尔(zustand 按 Object.is 比对),联机每条事件批(座位广播/重连进度/
   // eventBatchSeq 递增)不再触发整屏重渲。
   const online = useNetStore((s) => s.roomId !== "");
-  // 断线横幅与知会槽/hint/选都提示共用顶中区域,--conn-h 统一下发让位偏移。
+  // 连接状态与座位权限同时驱动诊断和状态提示。
   const connDown = useConnDown();
   const selfSeat = viewSeat;
   // 内容不变时复用座位状态和查询结果，供沙盘和查阅弹层共用。
@@ -317,14 +315,6 @@ function GameScreenLive({
     reactionIdentity,
     interactive && !connDown && !preparing && !peeking ? (reaction?.deadlineAt ?? null) : null,
   );
-  const noticeOccupied = jinnang != null || reaction != null;
-  useLayoutEffect(() => {
-    const { setNoticeSlotOccupied } = useFxStore.getState();
-    setNoticeSlotOccupied(noticeOccupied);
-    return () => setNoticeSlotOccupied(false);
-  }, [noticeOccupied]);
-  const [playNudge, setPlayNudge] = useState(0);
-
   const { skillChoice } = seatView;
   const rackSkillQuestionId = skillChoice === null ? null : seatView.decisionPoint;
   const skillBanner = (() => {
@@ -351,7 +341,7 @@ function GameScreenLive({
   // 自动状态实时随内容变化;灰置锦囊仍算有内容,主动技只计实际在架的卡牌段选项。
   // 触发技继续由手牌架边缘承载；锦囊反应条独立置顶。
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
-  const windowUp = noticeOccupied || skillBanner != null;
+  const windowUp = jinnang !== null || reaction !== null || skillBanner !== null;
   const hasRackContent = hand.length > 0 || jinnang?.hasSkillCards === true || rackBooks.length > 0;
   const autoRackHidden = cityTargeting || !((myTurnUp || windowUp) && hasRackContent);
   const rackHidden = rackManualHidden === null ? autoRackHidden : rackManualHidden;
@@ -385,8 +375,9 @@ function GameScreenLive({
     return `「${cur.guohao}」正在定都(尚余 ${pending} 人)…`;
   })();
 
-  const jinnangAction = !peeking && jinnang != null ? jinnang.action : null;
-  const jinnangActionCollapsed = rackHidden && jinnang?.targetStep === null;
+  const jinnangAction = !peeking && jinnang !== null ? jinnang.action : null;
+  const jinnangDraftHidden =
+    rackHidden && jinnangAction?.targeting === false && jinnangAction.primaryAction !== null;
   const reactionAction = !peeking && reaction !== null ? reaction.action : null;
   const showReactionAction = reactionAction != null;
   const decisionScrollInteractive = interactive && !peeking;
@@ -395,7 +386,7 @@ function GameScreenLive({
     !connDown && !autopilotOn && !controller.diagnosticInteraction.pending,
   );
   const diagnosticJinnang = diagnosticControl(
-    !preparing && jinnangAction != null && !jinnangActionCollapsed,
+    !preparing && jinnangAction !== null && !jinnangDraftHidden,
     interactive,
   );
   const reactionControl = useRef<GameDiagnosticControl>("hidden");
@@ -453,41 +444,96 @@ function GameScreenLive({
     snapshot.decisionOwner === viewSeat &&
     !interactive;
 
+  const seatTargets =
+    seatTargeting && !peeking
+      ? {
+          bySeat: new Map(
+            players.map((_, seat) => {
+              const candidate = targets.candidates.find((choice) => choice.id === seat);
+              const firstPick = targets.firstSeat?.id === seat;
+              return [
+                seat,
+                {
+                  available: candidate?.available === true,
+                  selected: firstPick || targets.selected.includes(seat),
+                  reason: firstPick
+                    ? "已选为第一位，点「上一步」可更改"
+                    : candidate == null
+                      ? "不在本次影响范围"
+                      : candidate.reason,
+                },
+              ];
+            }),
+          ),
+          locked: !interactive,
+          onPick: pickTarget,
+          onUnavailable: pickTarget,
+        }
+      : undefined;
+  const panelActions = (() => {
+    if (jinnangAction !== null) {
+      return <ActionBar {...jinnangAction} draftHidden={jinnangDraftHidden} />;
+    }
+    if (reactionAction !== null) {
+      return (
+        <ReactionBanner
+          key={reactionScope}
+          {...reactionAction}
+          rackHidden={rackHidden}
+          locked={seatView.reaction?.canRespond !== true}
+          onLockChange={preparing ? undefined : onReactionLockChange}
+        />
+      );
+    }
+    if (!peeking && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll") {
+      return (
+        <p className="match-action-copy" role="status">
+          自动掷骰行军…
+        </p>
+      );
+    }
+    return null;
+  })();
+
   const game = (
     <>
       <DiceOverlay />
       <div
-        className="game-layout relative h-full w-full overflow-hidden bg-bg text-paper"
-        /* 断线让位:--conn-h = 断线横幅体高(在场)/0(不在场),知会槽
-            (notice-banner.css)与下方 +8/+56 hint 行按同一变量整列下移。恒置
-            (0px 也在)——消费方无兜底回退,变量缺失即布局坏出来。 */
+        className="game-layout"
         style={{ ["--conn-h" as string]: connDown ? `${CONN_BANNER_BODY_H}px` : "0px" }}
       >
-        {/* 棋盘区全幅垫底(id="board-wrap":FxLayer 的逻辑坐标→容器像素换算锚点)。
-          computeFitView 推导总览 viewBox,preserveAspectRatio meet 使整盘等比适配容器。 */}
-        <div id="board-wrap" className="board-area">
-          {/* 断线横幅:z-20 压过 hint,断线是对局中优先级最高的状态反馈 */}
-          <ConnectionBanner onReconnect={reconnect} onExit={goHome} />
+        <GameTopBar
+          round={snapshot.round}
+          targetNetWorth={snapshot.targetNetWorth}
+          warUnread={warUnread}
+          onOpenSettings={openSettings}
+          settingsDisabled={peeking}
+          overviewOpen={peeking ? warlordsInspection : warlordsOpen}
+          onOpenOverview={openWarlords}
+        >
+          <SeatRail
+            warlords={warlords}
+            selfSeat={selfSeat}
+            activeSeat={activeSeat}
+            winner={snapshot.isOver ? snapshot.winner : null}
+            onInspectSeat={openWarlords}
+            targets={seatTargets}
+          />
+        </GameTopBar>
+        <section id="board-wrap" className="board-area" aria-label="沙盘">
           <BoardView
             board={board}
             seatBoard={seatBoard}
             onFirstPaint={onFirstPaint}
-            /* 视角玩家 id 透传——自己棋子加玩家色微光圈(棋盘侧「我是谁」锚点) */
             viewSeat={selfPlayer.id}
-            /* 点格相位路由(Playing 详情 / Setup 选都 / 灰城 hint)在 useCapitalPick;
-               城目标段在窗时改选格路由
-               (候选格=选格,handleTileClick) */
             onTileClick={handleTileClick}
             selectableTiles={peeking ? undefined : selectableTiles}
-            /* 目标段选城:候选金环呼吸(选都 crown 同通路)+ 选中实金停持环;
-               候选集/选中格从快照 choices 城选项派生,非城域恒 undefined/null */
             cityTargetTiles={
               cityTargeting && !peeking
                 ? new Set(targets.available.map((option) => option.id))
                 : undefined
             }
             cityPickedTileIndex={cityTargeting && !peeking ? (targets.selected[0] ?? null) : null}
-            /* 候选集全座位透传——非决策席也见静态金圈与壹贰叁序号印 */
             candidateTiles={offeredCapitals ?? undefined}
             pawnTargets={
               seatTargeting && !peeking
@@ -503,72 +549,109 @@ function GameScreenLive({
                 : undefined
             }
             activeTileIndex={activeSeat === null ? null : seatBoard.seats[activeSeat].position}
-            /* 当前回合方:活跃棋子金呼吸环(与常驻回合胶囊双锚点「谁在打」) */
             activePlayerId={activeSeat === null ? undefined : seatBoard.seats[activeSeat].id}
             isSetupPhase={snapshot.phase === "Setup"}
             skipTokenIds={marching}
           />
-          {/* 浮字/铜钱雨/印章由表现 store 驱动;知会内容由 NoticeBanner 承载。 */}
           <FxLayer />
-          {setupHint && (
-            // 选都期知会槽为空,引导驻顶中 +8 行;统一 hint 在第二行,断线时同随 --conn-h 下移。
-            <div
-              data-testid={TESTIDS.hint}
-              className="pointer-events-none absolute top-[calc(var(--safe-top)+8px+var(--conn-h))] left-1/2 -translate-x-1/2 rounded-[3px] border border-lacquer-gold/30 bg-panel/95 px-4 py-1 font-title text-lg shadow-sm"
-            >
+          <NoticeBanner
+            snapshot={snapshot}
+            interactive={interactive}
+            selfPresenting={selfPresenting}
+            viewSeat={viewSeat}
+            online={online}
+          />
+          {setupHint !== null && (
+            <div data-testid={TESTIDS.hint} className="match-setup-hint">
               {setupHint}
             </div>
           )}
-          {/* hint 驻第二行,与知会槽同随 --conn-h 下移。 */}
           <HintBar
             hint={hint}
             level={hintLevel}
-            overlayTopClass="top-[calc(var(--safe-top)+56px+var(--conn-h))]"
+            overlayTopClass={setupHint === null ? "top-[10px]" : "top-[46px]"}
           />
-          {/* 决策卷轴路由:按相位弹招贤/珍宝/破产/胜利/城池详情。
-            容器 pointer-events-none:无弹层时不挡棋盘;各弹层自带遮罩(z-30)接管交互。
-            选都/详情流程只下发一个窄 props(tileDetail,状态机在 useCapitalPick)。 */}
-          <div id="scroll-layer" className="pointer-events-none absolute inset-0">
-            {!preparing && (
-              <DecisionScrollLayer
-                snapshot={snapshot}
-                seatBoard={seatBoard}
-                viewSeat={viewSeat}
-                interactive={decisionScrollInteractive}
-                decisionKey={decisionKey}
-                parked={parkedDecision}
-                tileDetail={tileDetail}
-                onDecisionVisibilityChange={onDecisionVisibilityChange}
+        </section>
+        <MatchPanel
+          actions={panelActions}
+          restore={
+            peeking ? (
+              <RestoreGameDialog
+                decision={parkedDecision}
+                locked={restoreLocked}
+                buttonRef={dialogPeek.restoreButton}
+                onRestore={dialogPeek.restore}
               />
-            )}
-            {inspection !== null && (
-              <DialogPeekInspection.Provider value={closeInspection}>
-                <TileDetail
-                  seatBoard={seatBoard}
-                  players={players}
-                  viewSeat={viewSeat}
-                  request={inspection}
-                />
-              </DialogPeekInspection.Provider>
-            )}
-          </div>
+            ) : null
+          }
+          resources={
+            !gameOver && (
+              <PileButtons
+                inert={peeking}
+                player={selfPlayer}
+                rackVisible={!rackHidden}
+                breathe={rackBreathe}
+                onToggleRack={toggleRackHidden}
+                dismissal={dismissal}
+              />
+            )
+          }
+        >
+          {!gameOver && (!rackHidden || skillBanner !== null) && (
+            <HandZone
+              inert={peeking}
+              snapshot={snapshot}
+              viewSeat={selfSeat}
+              autopilotOn={autopilotOn}
+              showDiceFace={hasRackContent && !rackBannerOnly}
+            >
+              <HandRack
+                key={`${selfSeat}:${selfPlayer.id}`}
+                hand={hand}
+                heroes={warlords[selfSeat].heroes}
+                bannerOnly={rackBannerOnly}
+                detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
+                onInspect={setRackInspection}
+                skillBooks={rackBooks}
+                onReadBook={
+                  interactive && !peeking
+                    ? (treasureId) => act({ type: "selectSkillBook", treasureId })
+                    : undefined
+                }
+                junshi={jinnang?.hand}
+                reaction={reaction?.hand}
+                skillBanner={skillBanner}
+              />
+            </HandZone>
+          )}
+        </MatchPanel>
+        <div className="match-connection">
+          <ConnectionBanner onReconnect={reconnect} onExit={goHome} />
         </div>
-        {/* 顶左设置/详情两钮,顶中留给知会槽。 */}
-        <GameTopBar
-          warUnread={warUnread}
-          onOpenSettings={openSettings}
-          settingsDisabled={peeking}
-          overviewOpen={peeking ? warlordsInspection : warlordsOpen}
-          onOpenOverview={openWarlords}
-        />
-        {peeking && (
-          <RestoreGameDialog
-            decision={parkedDecision}
-            locked={restoreLocked}
-            buttonRef={dialogPeek.restoreButton}
-            onRestore={dialogPeek.restore}
-          />
-        )}
+        <div id="scroll-layer" className="pointer-events-none absolute inset-0">
+          {!preparing && (
+            <DecisionScrollLayer
+              snapshot={snapshot}
+              seatBoard={seatBoard}
+              viewSeat={viewSeat}
+              interactive={decisionScrollInteractive}
+              decisionKey={decisionKey}
+              parked={parkedDecision}
+              tileDetail={tileDetail}
+              onDecisionVisibilityChange={onDecisionVisibilityChange}
+            />
+          )}
+          {inspection !== null && (
+            <DialogPeekInspection.Provider value={closeInspection}>
+              <TileDetail
+                seatBoard={seatBoard}
+                players={players}
+                viewSeat={viewSeat}
+                request={inspection}
+              />
+            </DialogPeekInspection.Provider>
+          )}
+        </div>
         {!gameOver && warlordsOpen && (
           <WarlordsOverview
             warlords={warlords}
@@ -591,80 +674,6 @@ function GameScreenLive({
             />
           </DialogPeekInspection.Provider>
         )}
-        {/* 顶中知会槽承载回合胶囊/都城停条带/等待条,瞬态知会优先,由 fxStore 槽泵排队互斥。 */}
-        <NoticeBanner
-          occupied={noticeOccupied}
-          snapshot={snapshot}
-          interactive={interactive}
-          selfPresenting={selfPresenting}
-          viewSeat={viewSeat}
-          online={online}
-        />
-        <SeatRail
-          warlords={warlords}
-          selfSeat={selfSeat}
-          activeSeat={activeSeat}
-          winner={snapshot.isOver ? snapshot.winner : null}
-          onOpenOverview={openWarlords}
-          targets={
-            seatTargeting && !peeking
-              ? {
-                  bySeat: new Map(
-                    players.map((_, seat) => {
-                      const candidate = targets.candidates.find((choice) => choice.id === seat);
-                      const firstPick = targets.firstSeat?.id === seat;
-                      return [
-                        seat,
-                        {
-                          available: candidate?.available === true,
-                          selected: firstPick || targets.selected.includes(seat),
-                          reason: firstPick
-                            ? "已选为第一位，点「上一步」可更改"
-                            : candidate == null
-                              ? "不在本次影响范围"
-                              : candidate.reason,
-                        },
-                      ];
-                    }),
-                  ),
-                  locked: !interactive,
-                  onPick: pickTarget,
-                  onUnavailable: pickTarget,
-                }
-              : undefined
-          }
-        />
-        {/* 收架时仅待决触发技保留手牌区入口。 */}
-        {!gameOver && (!rackHidden || skillBanner != null) && (
-          <HandZone
-            inert={peeking}
-            snapshot={snapshot}
-            player={selfPlayer}
-            autopilotOn={autopilotOn}
-            showDiceFace={hasRackContent && !rackBannerOnly}
-            children={
-              <HandRack
-                key={`${selfSeat}:${selfPlayer.id}`}
-                hand={hand}
-                heroes={warlords[selfSeat].heroes}
-                nudgePulse={playNudge}
-                bannerOnly={rackBannerOnly}
-                detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
-                onInspect={setRackInspection}
-                skillBooks={rackBooks}
-                onReadBook={
-                  interactive && !peeking
-                    ? (treasureId) => act({ type: "selectSkillBook", treasureId })
-                    : undefined
-                }
-                junshi={jinnang?.hand}
-                reaction={reaction?.hand}
-                skillBanner={skillBanner}
-              />
-            }
-          />
-        )}
-        {/* 详情跟随对局，跨过回合边界自动收架后仍可继续查阅。 */}
         {!gameOver && rackInspection?.kind === "jinnang" && (
           <JinnangDetailSheet cardId={rackInspection.cardId} onClose={closeRackInspection} />
         )}
@@ -684,19 +693,6 @@ function GameScreenLive({
             onClose={() => act({ type: "cancel" })}
           />
         )}
-        {/* 锦囊钮控制牌架显隐,收架且有决策窗时呼吸提示;珍宝/名将弹层由 PileButtons 自持。 */}
-        {!gameOver && (
-          <PileButtons
-            inert={peeking}
-            player={selfPlayer}
-            rackVisible={!rackHidden}
-            breathe={rackBreathe}
-            nudgePulse={rackHidden ? playNudge : undefined}
-            onToggleRack={toggleRackHidden}
-            dismissal={dismissal}
-          />
-        )}
-        {/* 设置弹层提供战报、托管、音效、诊断与回主页等入口。 */}
         {!gameOver && settingsOpen && (
           <SettingsDialog
             onClose={closeSettings}
@@ -710,27 +706,7 @@ function GameScreenLive({
             onCaptureDiagnostic={checkpointGameDiagnostics}
           />
         )}
-        {jinnangAction != null && (
-          <ActionBar
-            {...jinnangAction}
-            collapsed={jinnangActionCollapsed}
-            locked={!interactive}
-            onBlockedAttempt={() => setPlayNudge((n) => n + 1)}
-          />
-        )}
-        {reactionAction != null && (
-          <ReactionBanner
-            key={reactionScope}
-            {...reactionAction}
-            rackHidden={rackHidden}
-            locked={seatView.reaction?.canRespond !== true}
-            onLockChange={preparing ? undefined : onReactionLockChange}
-          />
-        )}
-        {/* 窥探弹层:军情密探即时窥探的 viewer-only 演出——开关态单源 fxStore
-          (peekApplied 表现事件驱动,关闭即清),组件按 viewerSeat===本座自门。 */}
         {!preparing && !gameOver && <PeekModal selfSeat={selfSeat} />}
-        {/* 竖屏手机「请横屏」提示层:常驻 DOM,显隐在 layout.css 媒询。 */}
         <RotateHintOverlay />
       </div>
     </>

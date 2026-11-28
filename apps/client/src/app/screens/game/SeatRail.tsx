@@ -1,14 +1,5 @@
-// 席位格首行显示国号和银两，次行显示体力、城池和锦囊张数。
-// 国号印旁的三角标指示回合方，席位格边框和勾表达目标状态。
-// 自机用左金条，出局降透明度；托管由国号印右侧齿轮标识。
-// 列几何(拍板口径):列宽 96 固定、格间距 2px、列 y8 起排;格高=clamp(30,(可用高−14)/8,38),
-// 可用高=视口高−顶距 8−钮区 54(#700 右下三圆钮上缘;落地前该 54px 仅作格高预算),
-// 矮横屏 390/375/320 三档高全部零滚动——式样落 layout.css,组件零断点分支。
-// 无席位目标段时，点任一席位格打开同一份诸侯详情；托管开关在设置内。
-// 选席时点候选格选中或取消，点不可选格在动作条显示原因。
-// 变化反馈(#495):全员现金/体力浮标(useDeltaFloat/DeltaFloats 共享单源),自机格
-// 同锚现金主数/体力条——仪表条已随 #700 退役,自机跳变反馈归席位格(评审 #697 收口;
-// 旧「#700 前双挂浮两遍」随仪表条本体不复存在)。
+// 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
+// 顶栏按座次展示国号、银两和体力。
 import { memo } from "react";
 import { Button } from "@base-ui/react/button";
 import { STAMINA_MAX } from "@dafung/core/engine/constants";
@@ -72,7 +63,7 @@ interface SeatCellProps {
   winner: boolean;
   hosted: boolean;
   target?: SeatTargetSlot;
-  onOpenOverview?: () => void;
+  onInspectSeat?: (seat: number) => void;
 }
 
 /** 只比较席位格展示的数据。位置和其他席位的资产变化可以独立更新。 */
@@ -91,7 +82,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.active === b.active &&
     a.winner === b.winner &&
     a.hosted === b.hosted &&
-    a.onOpenOverview === b.onOpenOverview &&
+    a.onInspectSeat === b.onInspectSeat &&
     a.target?.available === b.target?.available &&
     a.target?.selected === b.target?.selected &&
     a.target?.reason === b.target?.reason &&
@@ -110,7 +101,7 @@ const SeatCell = memo(function SeatCell({
   winner,
   hosted,
   target,
-  onOpenOverview,
+  onInspectSeat,
 }: SeatCellProps) {
   const seatLabel = active ? `${p.guohao} · 当前回合` : p.guohao;
   if (target?.available === false && target.reason == null)
@@ -123,7 +114,7 @@ const SeatCell = memo(function SeatCell({
   const cashFloats = useDeltaFloat(p.cash);
   const staminaFloats = useDeltaFloat(p.stamina);
   return (
-    <div
+    <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
       className={
         "seat" +
@@ -142,25 +133,24 @@ const SeatCell = memo(function SeatCell({
     >
       {/* 首行保留国号、托管状态与银两。 */}
       <div className="l1">
-        <span className="pseal">{p.guohao.charAt(0)}</span>
-        {/* 托管常驻微标(#770):AI 代打是持续状态,齿轮=代打隐喻(§4.6 撤文字
-            可辨,role=img 补读屏名;视觉不加文字)。纯展示,开关在设置弹层。 */}
-        {hosted && (
-          <span
-            className="hosted"
-            data-testid={TESTIDS.seatHosted(seat)}
-            role="img"
-            aria-label="托管中"
-          >
-            {/* 齿轮 8×8:中环+八向齿(Sym settings 同族微缩,方 viewBox 内联) */}
-            <svg viewBox="0 0 16 16" width={8} height={8} aria-hidden="true" focusable="false">
-              <g stroke="currentColor" strokeWidth={1.8} fill="none" strokeLinecap="round">
-                <circle cx="8" cy="8" r="2.6" />
-                <path d="M8 1.6 V3.6 M8 12.4 V14.4 M1.6 8 H3.6 M12.4 8 H14.4 M3.5 3.5 L4.9 4.9 M11.1 11.1 L12.5 12.5 M12.5 3.5 L11.1 4.9 M4.9 11.1 L3.5 12.5" />
-              </g>
-            </svg>
-          </span>
-        )}
+        <span className="pseal">
+          {p.guohao.charAt(0)}
+          {hosted && (
+            <span
+              className="hosted"
+              data-testid={TESTIDS.seatHosted(seat)}
+              role="img"
+              aria-label="托管中"
+            >
+              <svg viewBox="0 0 16 16" width={8} height={8} aria-hidden="true" focusable="false">
+                <g stroke="currentColor" strokeWidth={1.8} fill="none" strokeLinecap="round">
+                  <circle cx="8" cy="8" r="2.6" />
+                  <path d="M8 1.6 V3.6 M8 12.4 V14.4 M1.6 8 H3.6 M12.4 8 H14.4 M3.5 3.5 L4.9 4.9 M11.1 11.1 L12.5 12.5 M12.5 3.5 L11.1 4.9 M4.9 11.1 L3.5 12.5" />
+                </g>
+              </svg>
+            </span>
+          )}
+        </span>
         {/* 现金主数:无千分位省「两」(格上口径)。testid 挂内层纯数 span,浮标在
             外层 relative 容器——textContent 不受串扰 */}
         <span className="cash relative">
@@ -190,7 +180,7 @@ const SeatCell = memo(function SeatCell({
           />
         </span>
         <span
-          className="ai ai-city"
+          className="ai"
           data-testid={TESTIDS.seatAttr(seat, "city")}
           aria-label={`城池 ${p.properties.length}`}
         >
@@ -224,14 +214,15 @@ const SeatCell = memo(function SeatCell({
           />
         </span>
       )}
-      {onOpenOverview && (
+      {onInspectSeat && (
         <Button
           type="button"
           data-testid={TESTIDS.seatOverview(seat)}
           className="seat-target"
           aria-haspopup="dialog"
-          aria-label={`诸侯详情 · ${seatLabel}`}
-          onClick={onOpenOverview}
+          aria-current={active || undefined}
+          aria-label={`诸侯详情 · ${seatLabel}，现金 ${p.cash} 两，体力 ${p.stamina}/${STAMINA_MAX}，城池 ${p.properties.length} 座，锦囊 ${p.jinnangHandCount} 张`}
+          onClick={() => onInspectSeat(seat)}
         />
       )}
       {target && (
@@ -250,7 +241,7 @@ const SeatCell = memo(function SeatCell({
           }}
         />
       )}
-    </div>
+    </li>
   );
 }, seatCellEqual);
 
@@ -260,7 +251,7 @@ interface SeatRailProps {
   selfSeat: number;
   activeSeat: number | null;
   winner: string | null;
-  onOpenOverview: () => void;
+  onInspectSeat: (seat: number) => void;
   targets?: {
     bySeat: Map<number, SeatTargetState>;
     locked?: boolean;
@@ -274,7 +265,7 @@ export function SeatRail({
   selfSeat,
   activeSeat,
   winner,
-  onOpenOverview,
+  onInspectSeat,
   targets,
 }: SeatRailProps) {
   // 托管常驻微标(#770)每席位取值,与 useAutopilotOn 同一双源分式:
@@ -300,22 +291,25 @@ export function SeatRail({
   };
 
   return (
-    <div data-testid={TESTIDS.seatRail} aria-label="诸侯席位" className="seat-rail">
-      <div className="seatcol">
-        {warlords.map((p, seat) => (
-          <SeatCell
-            key={p.id}
-            p={p}
-            seat={seat}
-            self={seat === selfSeat}
-            active={seat === activeSeat}
-            winner={winner === p.id}
-            hosted={hosted(seat)}
-            target={targetSlot(seat)}
-            onOpenOverview={targets == null ? onOpenOverview : undefined}
-          />
-        ))}
-      </div>
-    </div>
+    <ol
+      data-testid={TESTIDS.seatRail}
+      aria-label="诸侯席位"
+      className="seat-rail"
+      style={{ ["--seat-count" as string]: warlords.length }}
+    >
+      {warlords.map((p, seat) => (
+        <SeatCell
+          key={p.id}
+          p={p}
+          seat={seat}
+          self={seat === selfSeat}
+          active={seat === activeSeat}
+          winner={winner === p.id}
+          hosted={hosted(seat)}
+          target={targetSlot(seat)}
+          onInspectSeat={targets == null ? onInspectSeat : undefined}
+        />
+      ))}
+    </ol>
   );
 }
