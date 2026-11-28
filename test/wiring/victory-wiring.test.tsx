@@ -183,6 +183,20 @@ function find<T extends Element = HTMLElement>(id: string, scope: ParentNode = h
   return scope.querySelector<T>(`[data-testid="${id}"]`);
 }
 
+async function expectRestart(restart: HTMLButtonElement, gameId: string) {
+  const reload = spyOn(location, "reload").mockImplementation(() => {});
+  try {
+    await act(async () => {
+      restart.click();
+      await waitForGameArchive(gameId);
+      await Bun.sleep(0);
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    reload.mockRestore();
+  }
+}
+
 function observeSounds(): SoundEvent[] {
   const sounds: SoundEvent[] = [];
   const soundsByUrl = new Map(
@@ -286,9 +300,9 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(rows[0].textContent).toContain("蜀");
   expect(rows[0].textContent).toContain("32000 两");
   expect(rows[1].textContent).toContain("东魏");
-  expect(find(T.victorySub)?.textContent).toContain("蜀称帝");
-  expect(find(T.victoryInfo)?.textContent).toContain("富甲天下");
-  expect(find(T.victoryInfo)?.textContent).toContain("32000 两");
+  expect(find(T.victoryTitle)?.textContent).toBe("蜀获胜");
+  expect(find(T.victoryInfo)?.textContent).toContain("身价达标");
+  expect(find(T.victoryInfo)?.textContent).toContain("终局现金 32000 两");
   expect(find(T.victoryInfo)?.textContent).toContain("第 1 轮");
   const capital = engine.board.at(engine.players[1].capitalIndex);
   const victory = find(T.victoryScreen)!;
@@ -301,17 +315,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(restart.disabled).toBe(false);
   restart.focus();
   expect(document.activeElement === restart).toBe(true);
-  const reload = spyOn(location, "reload").mockImplementation(() => {});
-  try {
-    await act(async () => {
-      restart.click();
-      await waitForGameArchive(engine.gameId);
-      await Bun.sleep(0);
-    });
-    expect(reload).toHaveBeenCalledTimes(1);
-  } finally {
-    reload.mockRestore();
-  }
+  await expectRestart(restart, engine.gameId);
 });
 
 it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
@@ -325,7 +329,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   // 晋阳和下邳分别到账 54、90 两，到账后方三家并列。
   setCash(engine, 0, engine.targetNetWorth - 54);
   setCash(engine, 1, engine.targetNetWorth - 90);
-  pinDice(engine, "duel", [5, 4, 5, 6, 2]);
+  pinDice(engine, "duel", [5, 4, 5, 6, 6, 2, 5]);
   const controller = mount(engine);
   const sounds = observeSounds();
   setSnapPin(true);
@@ -370,12 +374,23 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   expect(sign(1)).toBeNull();
 
   await reachVerdict(2);
-  expect(signTexts(0, 2)).toEqual(["魏六", "吴二"]);
-  expect(sounds.slice(-4)).toEqual(["duelClash", "diceLand", "diceLand", "verdictChimeWin"]);
+  expect(signTexts(0, 2)).toEqual(["魏六", "吴六"]);
+  expect(sign(1)).toBeNull();
+  expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
+  await clock.advance(DUEL.holdMs);
+  await clock.advance(DUEL.fadeOutMs);
+  expect(find(T.victoryScreen)).toBeNull();
+
+  await reachVerdict(2);
+  expect(signTexts(0, 2)).toEqual(["魏二", "吴五"]);
+  expect(sounds.slice(-4)).toEqual(["duelClash", "diceLand", "diceLand", "verdictChimeLose"]);
   await clock.advance(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   const rows = Array.from(find(T.victoryStandings)!.querySelectorAll("li"));
-  expect(rows[0].textContent).toContain("胜者 魏");
+  expect(rows.filter((row) => row.textContent?.includes("胜者"))).toEqual([rows[0]]);
+  expect(rows[0].textContent).toContain("吴");
+  expect(find(T.victoryTitle)?.textContent).toBe("吴获胜");
+  expect(find(T.victoryInfo)?.textContent).toContain("决胜拼点获胜");
   expect(sounds.at(-1)).toBe("victoryDrum");
   finishVictorySeal();
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
@@ -575,7 +590,9 @@ it("减少动态效果时，作废面板保留独立的 1.8 秒出口", async ()
   await clock.advance(1799);
   expect(find(T.victoryRestart) !== null).toBe(false);
   await clock.advance(1);
-  expect(find<HTMLButtonElement>(T.victoryRestart)?.disabled).toBe(false);
+  const restart = find<HTMLButtonElement>(T.victoryRestart)!;
+  expect(restart.disabled).toBe(false);
   expect(find(T.victoryStandings) !== null).toBe(false);
   expect(sounds).toEqual([]);
+  await expectRestart(restart, engine.gameId);
 });

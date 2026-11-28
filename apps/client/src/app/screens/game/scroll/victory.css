@@ -1,22 +1,17 @@
-/* #1541 胜者画卷与终榜。终榜和再战由同一组件节拍亮出。 */
+/* 终局竹影、胜者画卷与终榜。终榜和再战由同一组件节拍亮出。 */
 
 .victory-anim-overlay {
+  --victory-ink: url("/assets/textures/texture-zhulin.webp");
   pointer-events: auto;
   animation: fx-fade-in var(--dur-reveal) var(--ease-out);
   background:
     linear-gradient(
-      to top,
-      color-mix(in srgb, var(--color-bg-deep) 38%, transparent) 0%,
-      color-mix(in srgb, var(--color-bg-deep) 84%, transparent) 26%,
-      color-mix(in srgb, var(--color-bg-deep) 96%, transparent) 42%
+      95deg,
+      var(--color-panel),
+      color-mix(in srgb, var(--color-panel-hi) 88%, transparent) 68%,
+      color-mix(in srgb, var(--color-bg-deep) 93%, transparent)
     ),
-    url("/assets/textures/texture-zhulin.webp") center bottom / 100% auto no-repeat,
-    radial-gradient(
-      circle,
-      color-mix(in srgb, var(--color-bg) 78%, transparent),
-      color-mix(in srgb, var(--color-bg-deep) 94%, transparent)
-    );
-  background-blend-mode: normal, screen, normal;
+    var(--victory-ink) center 59% / cover no-repeat var(--color-bg);
 }
 
 .victory-fireworks {
@@ -70,54 +65,6 @@
     0 0 28px 10px currentColor;
 }
 
-/* ── 胜利标题:金色辉光呼吸 + 弹跳入场 ──
-   架构体检 A 批:辉光呼吸原为 text-shadow 逐帧插值——大字号大光斑(60/100px)
-   主线程逐帧重绘整题字带;改为基态谷值影钉死 + 峰值影叠 ::after 复制题字
-   (content: attr(data-text),字号/字距/颜色全继承,几何逐字重合)只动 opacity
-   (合成器插值)。aria-label 显式给名,::after 复制字不进读屏名。 ── */
-@keyframes victory-glow {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@keyframes victory-bounce-in {
-  0% {
-    transform: scale(0.2);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.15);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-.victory-anim-title {
-  position: relative;
-  text-shadow:
-    0 0 30px var(--color-gold-bright),
-    0 4px 10px rgb(0 0 0 / 0.6);
-  animation: victory-bounce-in var(--dur-reveal) var(--ease-out-back);
-}
-.victory-anim-title::after {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  text-shadow:
-    0 0 60px var(--color-gold-bright),
-    0 0 100px var(--color-gold),
-    0 4px 10px rgb(0 0 0 / 0.6);
-  opacity: 0;
-  animation: victory-glow var(--dur-ambient) var(--ease-sine) infinite;
-}
-
 @keyframes victory-fade-up {
   from {
     opacity: 0;
@@ -129,181 +76,167 @@
   }
 }
 
-/* 阶梯淡入(backwards:delay 期间保持 from 态,不可见)。
-   每拍入场时长归 --dur-slow(大件入场单拍);阶梯节奏由下方 animation-delay 承担 */
 .victory-step {
   animation: victory-fade-up var(--dur-slow) var(--ease-out) backwards;
 }
-/* 称帝和战果分别在第 2、3 拍亮出。终榜由组件在第 4 拍挂载。 */
 .victory-step-sub {
-  animation-delay: 0.3s;
+  animation-delay: calc(var(--dur-reveal) / 2);
 }
 .victory-step-info {
-  animation-delay: 0.6s;
+  animation-delay: var(--dur-reveal);
 }
 
-/* 称帝朱印到位时接落印声和短角句。 */
+/* 落印时接短角句，减少动态效果时保留音效时点。 */
 @keyframes victory-stamp-in {
-  0% {
-    opacity: 0;
-    transform: var(--victory-stamp-start, scale(1.8) translateY(-4px));
+  from {
+    opacity: var(--victory-stamp-opacity);
+    transform: var(--victory-stamp-start);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: none;
   }
-}
-
-/* 作废面板沿用原出口节拍。 */
-.victory-step-btn {
-  animation: victory-fade-up var(--dur-slow) var(--ease-out);
 }
 
 .victory-layout {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 44px;
-  gap: 18px;
+  grid-template-rows: minmax(0, 1fr) var(--touch-primary);
+  gap: 8px;
   width: min(100%, 1120px);
   height: 100%;
   margin-inline: auto;
-  padding: max(22px, var(--safe-top)) max(28px, var(--safe-right)) max(16px, var(--safe-bottom))
-    max(28px, var(--safe-left));
+  padding: max(15px, var(--safe-top)) max(18px, var(--safe-right)) max(11px, var(--safe-bottom))
+    max(18px, var(--safe-left));
   color: var(--color-paper);
-}
-.victory-layout::before {
-  content: "";
-  position: absolute;
-  inset: 8px 9px;
-  border: 1px solid color-mix(in srgb, var(--color-gold) 35%, transparent);
-  border-radius: 8px;
-  pointer-events: none;
 }
 .victory-body {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1.21fr) minmax(0, 0.91fr);
   gap: 16px;
-  overflow-y: auto;
-}
-.victory-scroll,
-.victory-standings {
-  min-height: 252px;
-  border: 1px solid color-mix(in srgb, var(--color-gold) 48%, transparent);
-  border-radius: 8px;
-  background: var(--color-panel);
-  box-shadow: var(--ink-shadow-sm);
+  min-height: 0;
 }
 .victory-scroll {
+  --victory-paper: color-mix(in srgb, var(--color-paper) 84%, var(--color-gold-bright));
+  --victory-paper-ink: color-mix(in srgb, var(--color-bg-deep) 74%, var(--color-road-side));
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  padding: 6px;
-  background: linear-gradient(160deg, var(--color-panel-hi), var(--color-lacquer));
-}
-.victory-art {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 0 10px;
-  padding: 8px 12px 6px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 4px;
+  min-height: 0;
+  padding: 10px 15px 9px;
+  border: 1px solid var(--color-road-main);
+  border-block: 3px double var(--color-road-main);
+  border-radius: 3px;
+  color: var(--victory-paper-ink);
   background:
     linear-gradient(
-      to bottom,
-      var(--color-panel-hi),
-      color-mix(in srgb, var(--color-bg-deep) 74%, transparent) 60%
+      179deg,
+      var(--victory-paper) 4%,
+      color-mix(in srgb, var(--victory-paper) 83%, transparent) 32%,
+      color-mix(in srgb, var(--victory-paper) 92%, transparent) 64%,
+      color-mix(in srgb, var(--color-paper-dim), var(--color-gold-bright))
     ),
-    url("/assets/textures/texture-gongxian-shanshui.webp") center / cover;
-  border: 1px solid color-mix(in srgb, var(--color-gold) 20%, transparent);
-  border-radius: 4px 4px 0 0;
+    var(--victory-ink) center 55% / cover no-repeat var(--victory-paper);
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--color-gold-deep) 27%, transparent),
+    var(--ink-shadow-sm);
 }
-.victory-identity {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 1;
-  align-self: start;
-}
-.victory-identity h1 {
-  margin: 0;
-  color: var(--color-gold-bright);
-  font-size: clamp(22px, 4.5vw, 40px);
-  line-height: 1.12;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-}
-.victory-emperor {
+.victory-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 3px;
-}
-.victory-emperor p {
+  gap: 9px;
   margin: 0;
-  font-size: clamp(19px, 3.2vw, 28px);
-  line-height: 1.1;
+  font-size: clamp(25px, 4.3vw, 36px);
+  line-height: 1.08;
+  letter-spacing: 0.05em;
+}
+.victory-seal {
+  display: grid;
+  place-items: center;
+  min-inline-size: 20px;
+  block-size: 20px;
+  padding-inline: 3px;
+  border: 1px solid var(--victory-seat-color);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--victory-seat-color) 26%, var(--color-bg));
+  font-family: var(--font-brush);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: normal;
   white-space: nowrap;
 }
 .victory-stamp-seal {
+  --victory-stamp-opacity: 0;
+  --victory-stamp-start: scale(1.8) translateY(-4px);
+  min-inline-size: 39px;
+  block-size: 42px;
+  padding-inline: 5px;
+  border: 2px solid var(--color-gold-deep);
+  box-shadow: var(--ink-shadow-sm);
+  font-size: 24px;
+  animation: victory-stamp-in var(--dur-fast) var(--ease-out-back)
+    calc(var(--dur-reveal) - var(--dur-fast)) backwards;
+}
+.victory-art {
   display: grid;
-  flex: 0 0 26px;
-  block-size: 26px;
-  place-items: center;
-  border: 2px solid var(--color-danger);
-  border-radius: 2px;
-  color: var(--color-danger);
-  font-size: 18px;
-  line-height: 1;
-  rotate: -6deg;
-  animation: victory-stamp-in var(--dur-fast) var(--ease-out-back) 0.45s backwards;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 11px;
+  min-height: 0;
+}
+.victory-art.has-heroes {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .victory-capital {
-  grid-area: 1 / 2 / span 2;
   display: grid;
-  min-height: 0;
   grid-template-rows: minmax(0, 1fr) auto;
   place-items: center;
+  align-self: stretch;
+  min-height: 0;
   margin: 0;
-  color: var(--color-gold);
-  font-size: 16px;
-  line-height: 1.25;
+  font-size: 13px;
+  line-height: 1.2;
   text-align: center;
 }
 p.victory-capital {
   grid-template-rows: 1fr;
 }
-.victory-art.has-heroes .victory-capital {
-  grid-area: 2 / 1;
-  border-inline-end: 1px solid color-mix(in srgb, var(--color-gold) 22%, transparent);
-}
-.victory-capital .city-ledger-thumb {
+.victory-city {
   width: 100%;
   height: 100%;
-  max-height: 198px;
-  overflow: visible;
+  min-height: 0;
+  filter: drop-shadow(0 5px 4px color-mix(in srgb, var(--victory-paper-ink) 30%, transparent));
 }
-.victory-art.has-heroes .city-ledger-thumb {
-  max-height: 124px;
+.victory-capital figcaption {
+  padding-block: 4px 7px;
+  color: color-mix(in srgb, var(--victory-paper-ink) 80%, var(--color-road-main));
+}
+.victory-capital figcaption span {
+  color: var(--victory-paper-ink);
 }
 .victory-heroes {
-  grid-area: 1 / 2 / span 2;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 5px;
-  min-height: 0;
-  padding-block: 10px 4px;
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  padding-bottom: 8px;
 }
 .victory-hero {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  min-height: 0;
+  align-items: start;
+  gap: 3px;
+  width: clamp(32px, min(7.4vw, 16vh), 63px);
   margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-gold-deep);
+  padding: 3px;
+  border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
-  background: var(--color-bg-deep);
+  background: var(--color-panel-hi);
+  box-shadow: var(--ink-shadow-sm);
+  color: var(--color-paper);
   text-align: center;
 }
 .victory-hero .lihui {
-  height: 100%;
+  width: 100%;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
 }
 .victory-hero .lihui img {
@@ -316,109 +249,122 @@ p.victory-capital {
 .victory-hero .is-ph {
   display: grid;
   place-content: center;
-  gap: 4px;
+  gap: 2px;
   color: var(--color-danger);
-  font-size: 12px;
+  font-size: 9px;
+  line-height: 1.15;
 }
 .victory-hero .ph-xiang {
   font-family: var(--font-brush);
-  font-size: 26px;
+  font-size: 18px;
 }
 .victory-hero figcaption {
-  padding: 3px 2px;
-  font-size: clamp(12px, 1.9vw, 16px);
+  font-size: clamp(9px, 1.5vw, 12px);
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 .victory-facts {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 2px 10px;
-  padding: 6px 10px 0;
-  font-size: clamp(13px, 1.85vw, 16px);
-  line-height: 1.25;
+  gap: 3px 9px;
+  padding-block: 6px 1px;
+  border-top: 1px solid color-mix(in srgb, var(--color-road-main) 57%, transparent);
+  font-size: 12px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
-.victory-facts p {
-  margin: 0;
-  color: var(--color-paper-dim);
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-.victory-facts p span {
-  padding-inline-start: 5px;
-  color: var(--color-gold-bright);
-  font-size: 1.45em;
-}
-.victory-standings {
-  padding: 7px 14px 10px;
-}
-.victory-standings-head {
+.victory-balance,
+.victory-cause {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  padding: 0 3px 2px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-gold) 32%, transparent);
-  color: var(--color-paper-dim);
-  font-size: 13px;
-}
-.victory-standings-head h2 {
+  gap: 7px;
   margin: 0;
+  white-space: nowrap;
+}
+.victory-balance span {
+  font-size: clamp(17px, 2.7vw, 22px);
+}
+.victory-standings {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 11px 8px;
+  border: 1px solid color-mix(in srgb, var(--color-gold-wash) 55%, transparent);
+  border-radius: 4px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-panel-hi) 89%, transparent),
+    color-mix(in srgb, var(--color-panel) 92%, transparent)
+  );
+}
+.victory-standings h2 {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-gold) 36%, transparent);
   color: var(--color-gold-bright);
-  font-size: 20px;
-  line-height: 24px;
-  letter-spacing: 0.12em;
+  font-family: var(--font-brush);
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: 0.08em;
 }
 .victory-ranks {
   display: grid;
+  grid-auto-rows: minmax(24px, 40px);
+  align-content: start;
   gap: 3px;
+  min-height: 0;
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-gold-wash) transparent;
   list-style: none;
   font-variant-numeric: tabular-nums;
 }
 .victory-rank {
   display: grid;
-  grid-template-columns: 1.35em minmax(max-content, 1fr) max-content max-content;
+  grid-template-columns: 1.35em max-content minmax(0, 1fr) max-content;
   align-items: center;
-  column-gap: 8px;
-  min-height: 26px;
-  padding-inline: 9px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: var(--color-bg);
-  font-size: clamp(14px, 1.9vw, 17px);
-  line-height: 1.25;
+  column-gap: 7px;
+  padding-inline: 7px;
+  border: 1px solid color-mix(in srgb, var(--color-gold-wash) 27%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-gold-wash) 10%, transparent);
+  font-size: clamp(12px, 1.6vw, 15px);
+  line-height: 1.2;
 }
-.victory-rank.is-winner {
+.victory-rank[data-winner="true"] {
   border-color: var(--color-gold-deep);
-  background: var(--color-panel-hi);
-  color: var(--color-gold-bright);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-road-side) 52%, var(--color-panel)),
+    color-mix(in srgb, var(--color-road-side) 25%, var(--color-panel))
+  );
+  color: var(--color-paper);
+}
+.victory-rank[data-bankrupt="true"] {
+  color: var(--color-paper-dim);
+}
+.victory-rank[data-bankrupt="true"] .victory-seal {
+  filter: saturate(0.38);
+}
+.victory-rank[data-bankrupt="true"] .victory-rank-status {
+  color: var(--color-danger);
 }
 .victory-rank-order {
   color: var(--color-paper-dim);
   text-align: center;
 }
-.victory-rank-name {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+.victory-rank-status {
   white-space: nowrap;
-}
-.victory-rank-name i {
-  width: 3px;
-  height: 1em;
-  border-radius: 1px;
-}
-.victory-rank-bankrupt {
-  color: var(--color-danger);
-  font-size: 0.82em;
 }
 .victory-rank-money {
   grid-column: 4;
-  min-width: 6em;
+  font-size: 1.1em;
   text-align: end;
   white-space: nowrap;
 }
@@ -426,77 +372,72 @@ p.victory-capital {
   display: flex;
   justify-content: center;
 }
-.victory-restart button {
-  width: min(164px, 100%);
-  min-height: 44px;
-  font-size: 22px;
+.victory-restart .ink-btn {
+  min-inline-size: 136px;
+  min-block-size: var(--touch-primary);
+  padding-block: 5px;
+  border-color: var(--color-gold-deep);
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-road-side) 70%, var(--color-panel)),
+    color-mix(in srgb, var(--color-road-side) 32%, var(--color-panel))
+  );
+  color: var(--color-paper);
+  font-size: 17px;
+  line-height: 1.2;
+  animation: victory-fade-up var(--dur-slow) var(--ease-out);
+}
+.victory-restart .ink-btn:active {
+  background: color-mix(in srgb, var(--color-road-side) 38%, var(--color-panel));
+}
+.victory-aborted {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.victory-aborted h1 {
+  margin: 0;
+  color: color-mix(in srgb, var(--color-danger) 52%, var(--color-paper));
+  font-size: clamp(29px, 6vw, 49px);
+  line-height: 1.12;
+  letter-spacing: 0.14em;
+}
+.victory-aborted p {
+  margin: 0;
+  color: var(--color-paper-dim);
+  font-size: 15px;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 700px) {
   .victory-layout {
-    padding-inline: max(14px, var(--safe-left)) max(14px, var(--safe-right));
+    padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(10px, var(--safe-bottom))
+      max(12px, var(--safe-left));
   }
-  .victory-body,
-  .victory-art {
-    gap: 8px;
+  .victory-body {
+    gap: 10px;
+  }
+  .victory-scroll {
+    padding: 9px 11px 8px;
   }
   .victory-art,
-  .victory-standings {
-    padding-inline: 7px;
-  }
-  .victory-emperor {
-    gap: 4px;
-  }
-  .victory-stamp-seal {
-    flex-basis: 20px;
-    block-size: 20px;
-    font-size: 14px;
-  }
   .victory-rank {
-    column-gap: 4px;
-    padding-inline: 4px;
+    gap: 6px;
   }
-}
-
-@media (max-height: 370px) {
-  .victory-layout {
-    gap: 10px;
-    padding-block: max(14px, var(--safe-top)) max(13px, var(--safe-bottom));
-  }
-  .victory-scroll,
   .victory-standings {
-    min-height: 232px;
-  }
-  .victory-ranks {
-    gap: 2px;
-  }
-  .victory-rank {
-    min-height: 22px;
-  }
-}
-
-@media (max-width: 560px) {
-  .victory-identity h1 {
-    font-size: clamp(18px, 4.2vw, 24px);
+    gap: 5px;
+    padding: 9px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .victory-anim-overlay,
-  .victory-anim-title,
   .victory-step,
-  .victory-step-btn {
+  .victory-restart .ink-btn {
     animation: none;
   }
   .victory-stamp-seal {
+    --victory-stamp-opacity: 1;
     --victory-stamp-start: none;
-    animation-timing-function: step-end;
-  }
-  .victory-anim-title {
-    text-shadow: none;
-  }
-  .victory-anim-title::after,
-  .victory-fireworks {
-    display: none;
   }
 }
