@@ -33,11 +33,13 @@ export interface CapitalPickPresentation {
 export function useCapitalPick({
   seatView,
   readOnly,
+  keepInspection,
   act,
   preparing,
 }: {
   seatView: SeatInteractionView<GameSnapshot>;
   readOnly: boolean;
+  keepInspection: boolean;
   act: (intent: SeatIntent) => SeatIntentResult;
   preparing?: boolean;
 }) {
@@ -124,7 +126,7 @@ export function useCapitalPick({
         ? { tileIndex: detailTile, onClose: () => setDetailTile(null) }
         : null,
     inspection:
-      readOnly && inspectionTile !== null
+      (readOnly || keepInspection) && inspectionTile !== null
         ? { tileIndex: inspectionTile, onClose: closeInspection }
         : null,
     closeInspection,

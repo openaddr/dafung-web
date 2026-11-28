@@ -4,7 +4,7 @@ import { Button } from "@base-ui/react/button";
 import { CITY_EVENTS, cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { DialogPeekContext } from "@app/hooks/dialog-stack";
+import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
 import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
@@ -161,7 +161,7 @@ export function CityQuickLookDialog({
   onClose,
 }: CityQuickLookProps & { onClose: () => void }) {
   return (
-    <DialogPeekContext.Provider value={null}>
+    <DialogPeekInspection.Provider value={onClose}>
       <Dialog
         open
         onOpenChange={(open) => {
@@ -179,6 +179,6 @@ export function CityQuickLookDialog({
           </footer>
         </DialogContent>
       </Dialog>
-    </DialogPeekContext.Provider>
+    </DialogPeekInspection.Provider>
   );
 }

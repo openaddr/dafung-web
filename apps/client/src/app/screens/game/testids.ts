@@ -189,12 +189,12 @@ export const TESTIDS = {
   duelVerdict: "duel-verdict",
 
   // ── 反应窗 ──
-  /** 顶部反应动作条，仅在本座待应答时呈现。 */
+  /** 顶栏右上入口，仅本席有真实应答窗时呈现。 */
+  reactionEntry: "reaction-entry",
+  /** 进入应答后的右栏动作条。 */
   reactionBanner: "reaction-banner",
   /** 反应窗的来者和事件名称。 */
   reactionText: "reaction-text",
-  /** 当前反应所需的步骤或已选目标。 */
-  reactionStep: "reaction-step",
   /** 反应窗倒计时。 */
   reactionTimer: "reaction-timer",
   /** 「出牌」确认钮，选中可用反应锦囊即可提交。 */

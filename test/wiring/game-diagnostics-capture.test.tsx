@@ -396,10 +396,11 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   act(() => {
     socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
   });
-  const decline = document.querySelector<HTMLButtonElement>(
-    `[data-testid="${TESTIDS.reactionDecline}"]`,
-  );
-  expect(decline?.disabled).toBe(false);
+  const decline = () =>
+    document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.reactionDecline}"]`);
+  expect(decline()).toBeNull();
+  act(() => clickTestId(TESTIDS.reactionEntry));
+  expect(decline()?.disabled).toBe(false);
   await checkpointGameDiagnostics(authority.gameId);
   const client = (await loadArchivedGame(authority.gameId))?.capture?.client;
   expect(client).toMatchObject({
@@ -422,7 +423,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
     socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
   });
   act(() => clickTestId(TESTIDS.reactionMute));
-  expect(document.querySelector(`[data-testid="${TESTIDS.reactionDecline}"]`)).toBeNull();
+  expect(decline()?.disabled).toBe(true);
   await checkpointGameDiagnostics(authority.gameId);
   const capture = (await loadArchivedGame(authority.gameId))?.capture;
   expect(capture?.client).toMatchObject({
@@ -452,7 +453,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   expect(reactionControls.filter((state, index) => state !== reactionControls[index - 1])).toEqual([
     "hidden",
     "available",
-    "hidden",
+    "locked",
   ]);
 });
 
@@ -466,12 +467,12 @@ it("反应倒计时禁用实际按钮时立即采集入口锁定", async () => {
     snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }),
   );
   mountGame();
-  const decline = document.querySelector<HTMLButtonElement>(
-    `[data-testid="${TESTIDS.reactionDecline}"]`,
+  const entry = document.querySelector<HTMLButtonElement>(
+    `[data-testid="${TESTIDS.reactionEntry}"]`,
   );
-  expect(decline?.disabled).toBe(false);
+  expect(entry?.disabled).toBe(false);
   await controlledClock.advance(pending.view.windowMs);
-  expect(decline?.disabled).toBe(true);
+  expect(entry?.disabled).toBe(true);
   await checkpointGameDiagnostics(authority.gameId);
   const expired = (await loadArchivedGame(authority.gameId))?.capture;
   expect(expired?.timeline?.events).toContainEqual(

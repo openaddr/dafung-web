@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@app/components
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore, type PeekFx } from "@app/fx/fxStore";
-import { DialogPeekContext } from "@app/hooks/dialog-stack";
+import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { TESTIDS } from "./testids";
 import "./peek-modal.css";
@@ -31,24 +31,26 @@ function PeekDialog({
   children: ReactNode;
 }) {
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="peek-window" initialFocus={false} data-testid={testid}>
-        <header className="peek-heading">
-          <DialogTitle className="peek-title">{title}</DialogTitle>
-          {subtitle !== undefined && <p>{subtitle}</p>}
-        </header>
-        <RoundClose testid={TESTIDS.modalClose} />
-        <ScrollArea className="peek-scroll" data-testid={TESTIDS.modalScrollBody}>
-          {children}
-        </ScrollArea>
-        <footer className="peek-actions">{footer}</footer>
-      </DialogContent>
-    </Dialog>
+    <DialogPeekInspection.Provider value={onClose}>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent className="peek-window" initialFocus={false} data-testid={testid}>
+          <header className="peek-heading">
+            <DialogTitle className="peek-title">{title}</DialogTitle>
+            {subtitle !== undefined && <p>{subtitle}</p>}
+          </header>
+          <RoundClose testid={TESTIDS.modalClose} />
+          <ScrollArea className="peek-scroll" data-testid={TESTIDS.modalScrollBody}>
+            {children}
+          </ScrollArea>
+          <footer className="peek-actions">{footer}</footer>
+        </DialogContent>
+      </Dialog>
+    </DialogPeekInspection.Provider>
   );
 }
 
@@ -123,9 +125,5 @@ export function PeekModal({ selfSeat }: { selfSeat: number }) {
     getAudio().play("jinnangPeek");
   }, [peek]);
   if (peek === null) return null;
-  return (
-    <DialogPeekContext.Provider value={null}>
-      <PeekHand key={peek.id} peek={peek} onClose={closePeek} />
-    </DialogPeekContext.Provider>
-  );
+  return <PeekHand key={peek.id} peek={peek} onClose={closePeek} />;
 }

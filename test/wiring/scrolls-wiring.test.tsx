@@ -33,6 +33,7 @@ import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { guidePriceOf, makeSkillBook } from "@dafung/core/engine/treasures";
 import type { DecisionOptions } from "@dafung/core/protocol/wire";
 import { recruitmentDecisionOf } from "@dafung/core/room/recruitment-decisions";
+import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { skillBookOptionsOf } from "@dafung/core/room/roster-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { IDBFactory } from "fake-indexeddb";
@@ -285,7 +286,13 @@ beforeAll(async () => {
     }
     private readDecision(): SeatDecision {
       let decision: SeatDecision = { decisionPoint: null };
-      if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
+      const reaction = this.e.pendingReaction;
+      if (reaction?.view.kind === "march" && reaction.view.ownerSeat === this.mySeat) {
+        decision = {
+          decisionPoint: `反应-${reaction.seq}`,
+          decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
+        };
+      } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
         decision = {
           decisionPoint: `出牌-${this.e.turnNumber}`,
           decisionOptions: {
@@ -1035,7 +1042,11 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   const report = () => docQ(TESTIDS.logDrawer)!;
   const list = () => report().querySelector("ul")!;
   list().scrollTop = 72;
-  click(q(report().parentElement!, TESTIDS.modalBackdrop)!);
+  click(
+    docQ(TESTIDS.logDrawer)!
+      .closest("[data-base-ui-portal]")!
+      .querySelector('[data-slot="dialog-overlay"]')!,
+  );
   await settle();
   expect(report().closest("[hidden]")).not.toBeNull();
   expect(settings.closest("[hidden]")).not.toBeNull();
@@ -1086,13 +1097,99 @@ it("对局诊断关闭后回到同一个设置弹层", async () => {
   expect(docQ(TESTIDS.settingsDialog) === settings).toBe(true);
 });
 
-it("从战报看局面时收到交涉抉择，恢复后才显示", async () => {
+it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成本席珍宝报价再回战报", async () => {
+  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
+  using _isTauri = spyOn(tauriCore, "isTauri").mockReturnValue(true);
+  using register = spyOn(tauriApp, "onBackButtonPress").mockResolvedValue({
+    unregister: async () => {},
+  } as Awaited<ReturnType<typeof tauriApp.onBackButtonPress>>);
+  try {
+    const { el, engine, writeEngine, snap } = startGame([
+      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+      { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
+      { kind: "giveTreasureFromDeck", seat: 0, count: 1 },
+      { kind: "setCash", seat: 1, cash: 5000 },
+    ]);
+    const owned = new Set(
+      engine.players.flatMap((player) => player.properties.map(({ propertyId }) => propertyId)),
+    );
+    const city = engine.board.tiles.find(
+      ({ propertyId }) => propertyId !== null && !owned.has(propertyId),
+    )!;
+    const start = (city.index + engine.board.tiles.length - 1) % engine.board.tiles.length;
+    writeEngine((game) => {
+      applyPlant(game, { kind: "grantProperty", seat: 0, propertyId: city.propertyId!, level: 1 });
+      applyPlant(game, { kind: "placePlayer", seat: 1, position: start });
+      applyPlant(game, { kind: "pinDice", channel: "march", values: [2] });
+      applyPlant(game, { kind: "pinDice", channel: "duel", values: [5, 3] });
+    });
+
+    click(q(el, TESTIDS.settingsButton)!);
+    await settle();
+    click(docQ(TESTIDS.settingsWarReport)!);
+    await settle();
+    const report = docQ(TESTIDS.logDrawer)!;
+    const list = report.querySelector("ul")!;
+    list.scrollTop = 72;
+    writeEngine((game) => game.rollAndMove());
+    expect(snap().turnPhase).toBe("AwaitingReaction");
+
+    const entry = () => docQ(TESTIDS.reactionEntry);
+    expect(entry()?.closest('[role="dialog"]')?.contains(list)).toBe(true);
+    expect(entry()?.closest('[aria-hidden="true"]') === null).toBe(true);
+    expect(docQ(TESTIDS.reactionBanner) === null).toBe(true);
+    const deadline = useGameStore.getState().reactionDeadlineAt;
+    click(entry()!);
+    expect(report.closest("[hidden]") !== null).toBe(true);
+    expect(docQ(TESTIDS.reactionDecline) !== null).toBe(true);
+    const pressBack = () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
+    pressBack();
+    expect(report.closest("[hidden]") === null).toBe(true);
+    expect(list.scrollTop).toBe(72);
+    expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
+    click(entry()!);
+    click(q(el, TESTIDS.jinnangCard("半路杀出"))!);
+    click(docQ(TESTIDS.reactionConfirm)!);
+    await settle();
+
+    expect(snap().players[1].position).toBe(city.index);
+    expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
+    expect(snap().decisionOwner).toBe(0);
+    expect(entry() === null).toBe(true);
+    expect(report.closest("[hidden]") !== null).toBe(true);
+    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
+    pressBack();
+    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") !== null).toBe(true);
+    click(docQ(TESTIDS.modalRestore)!);
+    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    const [treasure] = snap().players[0].treasures;
+    click(docQ(TESTIDS.treasureTradeItem(treasure.id))!);
+    click(docQ(TESTIDS.treasureTradeConfirm)!);
+    await settle();
+    expect(snap().turnPhase).not.toBe("AwaitingTreasureOwner");
+    expect(snap().players[1].treasures.some(({ id }) => id === treasure.id)).toBe(true);
+    expect(docQ(TESTIDS.logDrawer) === report).toBe(true);
+    expect(report.closest("[hidden]") === null).toBe(true);
+    expect(list.scrollTop).toBe(72);
+  } finally {
+    if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
+    else Object.defineProperty(navigator, "userAgent", userAgent);
+  }
+});
+
+it("从最小化的战报查图时收到本席抉择，优先打开抉择，完成后仍可恢复战报", async () => {
   const game = startGame([{ kind: "armPhase", activeIndex: 1 }]);
   click(q(game.el, TESTIDS.settingsButton)!);
   await settle();
   click(docQ(TESTIDS.settingsWarReport)!);
   await settle();
-  click(q(docQ(TESTIDS.logDrawer)!.parentElement!, TESTIDS.modalBackdrop)!);
+  click(
+    docQ(TESTIDS.logDrawer)!
+      .closest("[data-base-ui-portal]")!
+      .querySelector('[data-slot="dialog-overlay"]')!,
+  );
   await settle();
 
   const commands = () => game.engine.log.filter((line) => line.category === "cmd").length;
@@ -1100,13 +1197,15 @@ it("从战报看局面时收到交涉抉择，恢复后才显示", async () => {
   plantTrade(game);
   await settle();
   expect(game.snap().turnPhase).toBe("AwaitingTreasureOwner");
-  expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
-  expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+  expect(docQ(TESTIDS.modalRestore) === null).toBe(true);
+  expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
   expect(commands()).toBe(before);
 
+  click(docQ(TESTIDS.treasureTradeSkip)!);
+  expect(docQ(TESTIDS.modalRestore) !== null).toBe(true);
   click(docQ(TESTIDS.modalRestore)!);
   await settle();
-  expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
+  expect(docQ(TESTIDS.logDrawer)?.closest("[hidden]") === null).toBe(true);
 });
 
 it("看局面时换到下一座位，手牌架自动收起后仍能返回牌面详情", async () => {
