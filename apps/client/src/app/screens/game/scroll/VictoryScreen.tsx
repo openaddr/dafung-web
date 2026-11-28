@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { VictoryReason } from "@dafung/core/engine/authority";
 import { heroById } from "@dafung/core/engine/heroes";
 import { formatMoney } from "@dafung/core/engine/money";
-import { rgba, playerColor } from "@dafung/core/engine/theme";
+import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { Lihui } from "@app/components/card/HeroCardFace";
 import { useFxStore } from "@app/fx/fxStore";
@@ -156,44 +156,122 @@ function VictoryCapital({ winner, seatBoard }: Pick<VictoryResult, "winner" | "s
   }
   return (
     <figure className="victory-capital">
-      <TileThumb city={city} />
-      <figcaption>都城 {city.tile.name}</figcaption>
+      <TileThumb city={city} className="victory-city" />
+      <figcaption>
+        都城 <span>{city.tile.name}</span>
+      </figcaption>
     </figure>
   );
 }
 
+function sealColors(colorIndex: number) {
+  return {
+    ["--victory-seat-color" as string]: rgba(playerColor(colorIndex)),
+    color: rgba(playerSealText(colorIndex)),
+  };
+}
+
 function VictoryStandings({ players, winner }: Pick<VictoryResult, "players" | "winner">) {
   const standings = [...players].sort(
-    (a, b) => b.netWorth - a.netWorth || Number(b.id === winner.id) - Number(a.id === winner.id),
+    (a, b) => b.cash - a.cash || Number(b.id === winner.id) - Number(a.id === winner.id),
   );
   return (
     <section className="victory-standings" aria-label="终榜" data-testid={T.victoryStandings}>
-      <header className="victory-standings-head">
-        <h2>终榜</h2>
-        <span>身价</span>
-      </header>
+      <h2>终榜</h2>
       <ol className="victory-ranks" role="list">
-        {standings.map((seat, rank) => (
-          <li
-            key={seat.id}
-            className={seat.id === winner.id ? "victory-rank is-winner" : "victory-rank"}
-          >
-            <span className="victory-rank-order" aria-hidden="true">
-              {rank + 1}
-            </span>
-            <span className="victory-rank-name">
-              <i
-                aria-hidden="true"
-                style={{ backgroundColor: rgba(playerColor(seat.colorIndex)) }}
-              />
-              {seat.id === winner.id && <span className="sr-only">胜者 </span>}
-              {seat.guohao}
-            </span>
-            {seat.isBankrupt && <span className="victory-rank-bankrupt">破产</span>}
-            <span className="victory-rank-money">{formatMoney(seat.netWorth)}</span>
-          </li>
-        ))}
+        {standings.map((seat, rank) => {
+          const won = seat.id === winner.id;
+          return (
+            <li
+              key={seat.id}
+              className="victory-rank"
+              data-winner={won}
+              data-bankrupt={seat.isBankrupt}
+            >
+              <span className="victory-rank-order" aria-hidden="true">
+                {rank + 1}
+              </span>
+              <span className="victory-seal" style={sealColors(seat.colorIndex)}>
+                {seat.guohao}
+              </span>
+              {won && <span className="victory-rank-status">胜者</span>}
+              {seat.isBankrupt && <span className="victory-rank-status">破产</span>}
+              <span className="victory-rank-money">{formatMoney(seat.cash)}</span>
+            </li>
+          );
+        })}
       </ol>
+    </section>
+  );
+}
+
+function victoryCause({ winReason, winner, players }: VictoryResult): string {
+  if (winReason === "LastStanding") return "群雄尽灭";
+  // 判胜后保留结束时的现金。即使只恢复终局摘要，也能识别本次是否经过判胜拼点。
+  return players.some(
+    (seat) => seat.id !== winner.id && !seat.isBankrupt && seat.cash === winner.cash,
+  )
+    ? "决胜拼点获胜"
+    : "身价达标";
+}
+
+function VictoryScroll({
+  result,
+  onSealLanded,
+}: {
+  result: VictoryResult;
+  onSealLanded: () => void;
+}) {
+  const { winner, seatBoard, round } = result;
+  const heroes = winner.heroes.map(({ heroId }) => heroById(heroId));
+  return (
+    <section className="victory-scroll" aria-label="胜者画卷">
+      <h1 data-testid={T.victoryTitle} className="victory-heading font-brush">
+        <span
+          className="victory-seal victory-stamp-seal"
+          data-testid={T.victorySeal}
+          style={sealColors(winner.colorIndex)}
+          onAnimationEnd={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              event.animationName === "victory-stamp-in"
+            ) {
+              onSealLanded();
+            }
+          }}
+        >
+          {winner.guohao}
+        </span>
+        <span className="victory-step victory-step-sub" data-testid={T.victorySub}>
+          获胜
+        </span>
+      </h1>
+      <div className={heroes.length === 0 ? "victory-art" : "victory-art has-heroes"}>
+        <VictoryCapital winner={winner} seatBoard={seatBoard} />
+        {heroes.length > 0 && (
+          <div
+            className="victory-heroes victory-step victory-step-sub"
+            role="group"
+            aria-label="胜者名将"
+          >
+            {heroes.map((hero) => (
+              <figure key={hero.id} className="victory-hero">
+                <Lihui src={hero.image} name={hero.name} />
+                <figcaption>{hero.name}</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+      </div>
+      <div data-testid={T.victoryInfo} className="victory-facts victory-step victory-step-info">
+        <p className="victory-balance">
+          终局现金 <span>{formatMoney(winner.cash)}</span>
+        </p>
+        <p className="victory-cause">
+          <span>{victoryCause(result)}</span>
+          <span>第 {round} 轮</span>
+        </p>
+      </div>
     </section>
   );
 }
@@ -228,47 +306,6 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
     presentation.playDrum();
   }, [gameId]);
 
-  if (props.winReason === "aborted") {
-    return (
-      <DialogFocusScope asChild>
-        <div
-          data-testid={T.victoryScreen}
-          role="dialog"
-          aria-modal="true"
-          aria-label="终局"
-          className="victory-anim-overlay fixed inset-0 z-40 flex flex-col items-center justify-center"
-        >
-          <h1
-            data-testid={T.victoryAbortedTitle}
-            className="victory-step m-0 font-title text-danger"
-            style={{
-              fontSize: "clamp(40px, 11vw, 80px)",
-              letterSpacing: "clamp(6px, 2.5vw, 20px)",
-            }}
-          >
-            对局作废
-          </h1>
-          <div
-            data-testid={T.victoryAbortedNote}
-            className="victory-step victory-step-info mt-4 text-base"
-            style={{ color: "rgba(255, 240, 200, 0.85)" }}
-          >
-            内部错误导致对局终止,详情见对局日志
-          </div>
-          <div className="victory-step-btn mt-6">
-            {showActions && (
-              <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
-                再战一局
-              </BannerButton>
-            )}
-          </div>
-        </div>
-      </DialogFocusScope>
-    );
-  }
-
-  const { winner, players, round, winReason, onRestart } = props;
-  const heroes = winner.heroes.map(({ heroId }) => heroById(heroId));
   return (
     <DialogFocusScope asChild>
       <div
@@ -278,75 +315,33 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
         aria-label="终局"
         className="victory-anim-overlay fixed inset-0 z-40"
       >
-        {!reducedMotion && <VictoryFireworks />}
+        {!aborted && !reducedMotion && <VictoryFireworks />}
         <div className="victory-layout">
-          <div className="victory-body">
-            <section className="victory-scroll">
-              <div className={heroes.length === 0 ? "victory-art" : "victory-art has-heroes"}>
-                <header className="victory-identity">
-                  <h1
-                    data-testid={T.victoryTitle}
-                    data-text="天下归一"
-                    aria-label="天下归一"
-                    className="victory-anim-title font-title"
-                  >
-                    天下归一
-                  </h1>
-                  <div className="victory-emperor">
-                    <p
-                      data-testid={T.victorySub}
-                      className="victory-step victory-step-sub font-brush"
-                      style={{ color: rgba(playerColor(winner.colorIndex)) }}
-                    >
-                      {winner.guohao}称帝
-                    </p>
-                    <span
-                      className="victory-stamp-seal font-title"
-                      data-testid={T.victorySeal}
-                      aria-hidden="true"
-                      onAnimationEnd={(event) => {
-                        if (
-                          event.target !== event.currentTarget ||
-                          event.animationName !== "victory-stamp-in"
-                        )
-                          return;
-                        const play = playTheme.current;
-                        playTheme.current = null;
-                        play?.();
-                      }}
-                    >
-                      {Array.from(winner.guohao)[0]}
-                    </span>
-                  </div>
-                </header>
-                <VictoryCapital winner={winner} seatBoard={props.seatBoard} />
-                {heroes.length > 0 && (
-                  <div className="victory-heroes victory-step victory-step-sub">
-                    {heroes.map((hero) => (
-                      <figure key={hero.id} className="victory-hero">
-                        <Lihui src={hero.image} name={hero.name} />
-                        <figcaption>{hero.name}</figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div
-                data-testid={T.victoryInfo}
-                className="victory-facts victory-step victory-step-info"
-              >
-                <p>
-                  终局身价 <span>{formatMoney(winner.netWorth)}</span>
-                </p>
-                <span>{winReason === "LastStanding" ? "群雄尽灭" : "富甲天下"}</span>
-                <span>第 {round} 轮</span>
-              </div>
+          {props.winReason === "aborted" ? (
+            <section className="victory-aborted">
+              <h1 data-testid={T.victoryAbortedTitle} className="victory-step font-brush">
+                对局作废
+              </h1>
+              <p data-testid={T.victoryAbortedNote} className="victory-step victory-step-info">
+                本局胜负未分。详情见对局日志。
+              </p>
             </section>
-            {showActions && <VictoryStandings players={players} winner={winner} />}
-          </div>
+          ) : (
+            <div className="victory-body">
+              <VictoryScroll
+                result={props}
+                onSealLanded={() => {
+                  const play = playTheme.current;
+                  playTheme.current = null;
+                  play?.();
+                }}
+              />
+              {showActions && <VictoryStandings players={props.players} winner={props.winner} />}
+            </div>
+          )}
           <footer className="victory-restart">
             {showActions && (
-              <BannerButton primary testid={T.victoryRestart} onClick={onRestart}>
+              <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
                 再战一局
               </BannerButton>
             )}
