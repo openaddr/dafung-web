@@ -308,9 +308,10 @@ describe("反应窗与出牌宣布的联机契约", () => {
     expect(replica.snapshot.players[0].position).toBe(6);
 
     const center = MAP.board.positionOf(4);
-    const left = center.x - 26;
-    const right = center.x + 26;
-    const y = center.y + 6;
+    const left = center.x + TOKEN_SLOT_OFFSETS[0].x;
+    const right = center.x + TOKEN_SLOT_OFFSETS[1].x;
+    const y = center.y + TOKEN_SLOT_OFFSETS[0].y;
+    expect(left).toBeLessThan(right);
     const effects = extractBatchEvents(fxView(replica), events, prePositions);
     expect(
       effects.filter((event) => event.kind === "jinnangPlayed" || event.kind === "tokenMoved"),

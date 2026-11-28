@@ -6,7 +6,7 @@
 // 此处计算结果随之变化——与 timing 框架同构,无需改引擎流程。
 import type { GameEngine, TurnPhase } from "./authority";
 import { canUpgrade, sellValueOf } from "./economy";
-import { tileIndexOfProperty } from "./board";
+import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef, TriggerSkill } from "./skills";
 import { isActiveSkill, isTriggerSkill, skillById } from "./skills";
 import { findHolding } from "./player";
@@ -317,12 +317,23 @@ export interface FireWallBurnCity {
   immune: boolean; // 有主打空都城:伤害被吸收(1 级都城打空即停免疫,#1386)
 }
 
+/** 火源与前方溅射按统一规则给出，沙盘预览和实际结算沿相同城格顺序。 */
+export function fireWallSplashTiles(board: Board, centerTileIndex: number) {
+  const forward = (tile: TileDef) => board.forwardDistance(centerTileIndex, tile.index);
+  return board.tiles
+    .filter(
+      (tile): tile is TileDef & { propertyId: string } =>
+        tile.propertyId !== null && forward(tile) <= FIRE_WALL_RANGE,
+    )
+    .sort((a, b) => forward(a) - forward(b) || a.index - b.index);
+}
+
+export function isFireWallCityImmune(level: number, defense: number, isCapital: boolean): boolean {
+  return isCapital && level === INITIAL_CITY_LEVEL && defense === 0;
+}
+
 export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): FireWallBurnCity[] {
-  const out: FireWallBurnCity[] = [];
-  for (const tile of e.board.tiles) {
-    if (tile.propertyId == null) continue;
-    const forward = e.board.forwardDistance(centerTileIndex, tile.index);
-    if (forward > FIRE_WALL_RANGE) continue;
+  return fireWallSplashTiles(e.board, centerTileIndex).map((tile) => {
     const owner = e.findOwner(tile.propertyId);
     const holding = owner == null ? null : findHolding(owner, tile.propertyId);
     if (owner != null && holding == null)
@@ -330,10 +341,12 @@ export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): Fi
     const ownerSeat = owner == null ? null : e.players.indexOf(owner);
     const immune =
       holding != null &&
-      holding.level === INITIAL_CITY_LEVEL &&
-      holding.defense === 0 &&
-      tile.propertyId === e.board.at(owner!.capitalIndex)?.propertyId;
-    out.push({
+      isFireWallCityImmune(
+        holding.level,
+        holding.defense,
+        tile.propertyId === e.board.at(owner!.capitalIndex).propertyId,
+      );
+    return {
       tileIndex: tile.index,
       propertyId: tile.propertyId,
       name: tile.name,
@@ -341,12 +354,7 @@ export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): Fi
       level: holding == null ? null : holding.level,
       defense: holding == null ? null : holding.defense,
       immune,
-    });
-  }
-  return out.sort((a, b) => {
-    const fa = e.board.forwardDistance(centerTileIndex, a.tileIndex);
-    const fb = e.board.forwardDistance(centerTileIndex, b.tileIndex);
-    return fa - fb || a.tileIndex - b.tileIndex;
+    };
   });
 }
 

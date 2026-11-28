@@ -1,30 +1,25 @@
-// 棋盘氛围层(ADR-0039):状态驱动常驻装饰的 HTML 合成层——都城光晕/旌旗/
+// 棋盘氛围层(ADR-0039):状态驱动常驻装饰的 HTML 合成层——都城光晕/
 // 自机微光/回合方金环。动画只走 transform/opacity(Blink 对 HTML 元素的可合成
 // 属性走合成器线程,主线程零逐帧参与),与棋盘 SVG 分野——SVG 子元素逐帧变动令整张
 // SVG 每帧重算(layout+restyle),是低端 WebView 掉帧根因(ADR-0039 归因)。
 //
-// 行军换装:行军接管期(skipTokenIds 在册)该棋子的旗/微光/金环暂隐——行军强调已有
+// 行军接管期(skipTokenIds 在册)该棋子的微光/金环暂隐——行军强调已有
 // 金边拖影+落脚指示环(#30),落定即回(同一响应式 marching 集,无逐帧同步)。
-// 旌旗缓倒仪式(desk.ts fallTokenFlag)改查 [data-amb-flag],一次性动画照挂本层节点。
 //
 // 落点 = TokenLayer 同源槽位公式(computeTokenSlots,单源不复制 #608);层容器
 // transform 由 boardHost.useBoardMatrixSync 自持同步(ADR-0042 起:RO/viewBox
 // MutationObserver/fonts.ready;#946 平移缩放退役后 viewBox 恒 computeFitView
 // 总览定格、仅换图变化,同步只剩挂载/容器尺寸/换图/字体就绪几个事件拍)。
-// 层内 z 序(DOM 序,复刻原 SVG 绘制序):光晕 → 自机微光 → 回合金环 → 旌旗。
 import { memo, useRef, type ReactNode } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import { TILE_SCALE } from "./city-scene";
-import { FlagShapes } from "./flagArt";
 import { useBoardMatrixSync } from "./boardHost";
-import { TOKEN_CROWD_SCALE, TOKEN_SCALE, computeTokenSlots, type TokenSlot } from "./tokenSlots";
+import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
 import "./ambient.css";
 
-/** 锚壳小件(C10 收口):bv-amb-anchor 落点 + 定形盒负半边回中 + scale 放大——
- *  选都脉冲/都城光晕(140,TILE_SCALE)与自机微光/金环(48/44,TOKEN_SCALE·挤档)
- *  四处同构壳,旌旗除外(origin=旗杆底的特形,见 FLAG_BOX)。 */
+/** 将城池或棋子的独立光晕盒定位到世界坐标。 */
 function AmbAnchor({
   x,
   y,
@@ -58,43 +53,6 @@ function AmbAnchor({
   );
 }
 
-/** 旗面 SVG 盒(旗面局部坐标):锚点(0,0)= 旗杆底,盒内位置 (10,40)
- *  (ambient.css transform-origin 同值);盒含摇曳 ±1.5° 摆幅余量。 */
-const FLAG_BOX = { x: -10, y: -40, w: 44, h: 54 } as const;
-
-function AmbientFlag({ slot }: { slot: TokenSlot }) {
-  const p = slot.player;
-  return (
-    <div
-      className="bv-amb-anchor"
-      style={{ left: slot.x, top: slot.y, opacity: slot.opacity }}
-      data-amb-flag={p.id}
-    >
-      <div
-        className="bv-amb-fit"
-        style={{
-          width: FLAG_BOX.w,
-          height: FLAG_BOX.h,
-          marginLeft: FLAG_BOX.x,
-          marginTop: FLAG_BOX.y,
-          transformOrigin: `${-FLAG_BOX.x}px ${-FLAG_BOX.y}px`,
-          transform: `scale(${TOKEN_SCALE * (slot.crowded ? TOKEN_CROWD_SCALE : 1)})`,
-        }}
-      >
-        {/* 旗面形制单源 flagArt(与行军换装期棋子层静态旗同源,防美术漂移) */}
-        <svg
-          className="bv-amb-flag"
-          width={FLAG_BOX.w}
-          height={FLAG_BOX.h}
-          viewBox={`${FLAG_BOX.x} ${FLAG_BOX.y} ${FLAG_BOX.w} ${FLAG_BOX.h}`}
-        >
-          <FlagShapes p={p} />
-        </svg>
-      </div>
-    </div>
-  );
-}
-
 interface AmbientLayerProps {
   board: Board;
   players: BoardPlayer[];
@@ -104,7 +62,7 @@ interface AmbientLayerProps {
   activePlayerId?: string;
   /** L47:本地视角玩家 id(自己棋子玩家色微光圈)。 */
   mineId?: string;
-  /** 行军动画接管中的玩家 id(换装:该棋子的旗/微光/金环暂隐)。 */
+  /** 行军动画接管中的玩家 id。 */
   skipTokenIds?: ReadonlySet<string>;
   /** 选都期本地可选集(架构体检 B 批:候选脉冲出底板,金盘+描边金环呼吸挂本层)。 */
   selectableTiles?: ReadonlySet<number>;
@@ -138,7 +96,7 @@ export const AmbientLayer = memo(function AmbientLayer({
   });
   // 行军换装:接管中的棋子装饰暂隐(#30 行军强调补位);未选都(opacity 0)不渲染。
   const resting = slots.filter((s) => !s.marching && s.opacity > 0);
-  const activeSlot = resting.find((s) => s.player.id === activePlayerId);
+  const activeSlot = resting.find((s) => s.active);
 
   return (
     <div className="bv-ambient" ref={rootRef} aria-hidden="true">
@@ -225,11 +183,11 @@ export const AmbientLayer = memo(function AmbientLayer({
             x={s.x}
             y={s.y}
             size={48}
-            scale={TOKEN_SCALE * (s.crowded ? TOKEN_CROWD_SCALE : 1)}
+            scale={(pawnDiameter(s.crowded) + 20) / 40}
             opacity={s.opacity}
           >
             <svg className="bv-amb-mine-halo" width={48} height={48} viewBox="-24 -24 48 48">
-              <circle r={15} fill="none" stroke={rgba(c, 0.6)} strokeWidth={3.5} />
+              <circle r={18} fill="none" stroke={rgba(c, 0.6)} strokeWidth={1.5} />
               <circle r={20} fill="none" stroke={rgba(c, 0.32)} strokeWidth={1.5} />
             </svg>
           </AmbAnchor>
@@ -241,17 +199,13 @@ export const AmbientLayer = memo(function AmbientLayer({
           x={activeSlot.x}
           y={activeSlot.y}
           size={44}
-          scale={TOKEN_SCALE * (activeSlot.crowded ? TOKEN_CROWD_SCALE : 1)}
+          scale={(pawnDiameter(activeSlot.crowded) + 29) / 36}
         >
           <svg className="bv-amb-token-ring" width={44} height={44} viewBox="-22 -22 44 44">
             <circle r={18} fill="none" stroke={rgba(Theme.goldBright, 0.9)} strokeWidth={1.5} />
           </svg>
         </AmbAnchor>
       )}
-      {/* 旌旗(原 TokenLayer TokenFlag 逐笔搬迁;z 序最顶,与原旗在 token 内最顶一致) */}
-      {resting.map((s) => (
-        <AmbientFlag key={`flag-${s.player.id}`} slot={s} />
-      ))}
     </div>
   );
 });

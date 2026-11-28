@@ -1,6 +1,7 @@
 // 棋盘装配：底板 Canvas，触达和燃烧走轻量 SVG，棋子与特效走独立宿主。
 import { useMemo, useRef } from "react";
 import type { Board } from "@dafung/core/engine/board";
+import { fireWallSplashTiles, isFireWallCityImmune } from "@dafung/core/engine/choices";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeFitView } from "./board-viewport";
@@ -41,6 +42,10 @@ interface BoardViewProps {
   skipTokenIds?: ReadonlySet<string>;
   /** 目标段的候选棋子、草选与点按动作。 */
   pawnTargets?: PawnTargets;
+  /** 顶部席位在沙盘上的定位。 */
+  locatedSeat?: number;
+  /** 权威目标段中的火源草选与施放席位。 */
+  fireWallPreview?: { sourceTileIndex: number; casterSeat: number };
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
   activePlayerId?: string;
   className?: string;
@@ -73,22 +78,36 @@ export function BoardView({
   isSetupPhase = false,
   skipTokenIds,
   pawnTargets,
+  locatedSeat,
+  fireWallPreview,
   activePlayerId,
   className,
 }: BoardViewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  // 目标段选城(#1388 T2)两路候选集:全集(selectableFull)供格态 isSelectable——
-  // 选中格保持 bv-selectable 类,聚焦压暗(:has 规则的 :not(.bv-selectable) 例外)
-  // 不吃它;呼吸 crown 出列集(targetCrowns)=全集摘选中格,实金停持环即位(Tile)。
   const selectableFull = cityTargetTiles ?? selectableTiles;
-  const targetCrowns = useMemo(() => {
-    if (cityTargetTiles == null) return selectableTiles;
-    if (cityPickedTileIndex == null || !cityTargetTiles.has(cityPickedTileIndex))
-      return cityTargetTiles;
-    const minus = new Set(cityTargetTiles);
-    minus.delete(cityPickedTileIndex);
-    return minus;
-  }, [cityTargetTiles, cityPickedTileIndex, selectableTiles]);
+  const locatedPlayer = locatedSeat === undefined ? undefined : seatBoard.seats[locatedSeat];
+  const selectedPawns = pawnTargets?.selected;
+  const seatLocations = useMemo(() => {
+    const indexes = new Set<number>();
+    for (const player of seatBoard.seats) {
+      const tracked = player === locatedPlayer || selectedPawns?.has(player.id);
+      if (!tracked || skipTokenIds?.has(player.id) || (isSetupPhase && player.capitalIndex < 0))
+        continue;
+      indexes.add(player.position);
+    }
+    return indexes;
+  }, [seatBoard.seats, locatedPlayer, selectedPawns, skipTokenIds, isSetupPhase]);
+  const sourceTileIndex = fireWallPreview?.sourceTileIndex;
+  const casterSeat = fireWallPreview?.casterSeat;
+  const fireTiles = useMemo(
+    () =>
+      new Set(
+        sourceTileIndex === undefined
+          ? []
+          : fireWallSplashTiles(board, sourceTileIndex).map(({ index }) => index),
+      ),
+    [board, sourceTileIndex],
+  );
   // ADR-0027:总览视口按当图城池包围盒动态推导(不再硬编码 FIT_VIEW),地图引用不变
   // 则视口不变;#946 取景恒定格于此——viewBox 由 React 声明式下发(底板 svg 同一
   // fitBox 落 DOM,宿主矩阵同源见 boardHost),拖动/滚轮/捏合全形态删,无第二写入者。
@@ -108,6 +127,17 @@ export function BoardView({
     const previous = previousCities.current;
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
+      const { owner, capital } = seatCity;
+      let firePreview: TileVisualState["firePreview"] = null;
+      if (fireTiles.has(tile.index)) {
+        firePreview =
+          owner === null ||
+          isFireWallCityImmune(owner.level, owner.defense, capital?.seat === owner.seat)
+            ? "range"
+            : owner.seat === casterSeat
+              ? "own"
+              : "affected";
+      }
       const state: TileVisualState = {
         ...holding,
         isActive: activeTileIndex === tile.index,
@@ -116,6 +146,9 @@ export function BoardView({
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         isCityPicked: cityPickedTileIndex === tile.index,
+        isSeatLocation: seatLocations.has(tile.index),
+        isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
+        firePreview,
       };
       const stable = previous[index];
       return stable?.tile === tile && stable.tier === tier && tileStateEqual(stable.state, state)
@@ -134,6 +167,10 @@ export function BoardView({
     candidateOrder,
     cityTargetTiles,
     cityPickedTileIndex,
+    locatedSeat,
+    seatLocations,
+    casterSeat,
+    fireTiles,
   ]);
 
   // 氛围层的光晕落点与城格都读同一个座位查询。
@@ -153,18 +190,14 @@ export function BoardView({
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
       />
-      {/* 棋子层(HTML 宿主,ADR-0042):每棋子一个合成器提升的包装 div(transform
-          过渡走合成器)+ mini-svg 旗面/环原绘;宿主矩阵与底板 viewBox 同拍跟随。 */}
+      {/* 棋子 HTML 宿主与底板 viewBox 同拍，外层 transform 由行军逐段接管。 */}
       <TokenLayer
         board={board}
         players={seatBoard.seats}
         setupUnselected={isSetupPhase}
         skipTokenIds={skipTokenIds}
-        /* L47:视角玩家 id → 自己棋子玩家色微光圈 */
-        mineId={viewSeat}
         targets={pawnTargets}
-        /* #762 当前回合方:棋子金呼吸环(与常驻回合胶囊双锚点「谁在打」) */
-        activeId={activePlayerId}
+        focusedId={locatedPlayer?.id}
         svgRef={svgRef}
       />
       {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
@@ -182,11 +215,15 @@ export function BoardView({
         activePlayerId={activePlayerId}
         mineId={viewSeat}
         skipTokenIds={skipTokenIds}
-        /* 呼吸 crown 集(#1388 T2 目标段选城并入:候选出列选中格停持;选都期即原集) */
-        selectableTiles={targetCrowns}
+        selectableTiles={selectableTiles}
         setupUnselected={isSetupPhase}
         svgRef={svgRef}
       />
+      {locatedPlayer !== undefined && seatLocations.has(locatedPlayer.position) && (
+        <p className="bv-seat-location" role="status">
+          {locatedPlayer.guohao} · {board.at(locatedPlayer.position).name}
+        </p>
+      )}
     </div>
   );
 }

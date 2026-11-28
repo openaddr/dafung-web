@@ -62,8 +62,9 @@ interface SeatCellProps {
   active: boolean;
   winner: boolean;
   hosted: boolean;
+  located: boolean;
   target?: SeatTargetSlot;
-  onInspectSeat?: (seat: number) => void;
+  onLocateSeat?: (seat: number) => void;
 }
 
 /** 只比较席位格展示的数据。位置和其他席位的资产变化可以独立更新。 */
@@ -82,7 +83,8 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.active === b.active &&
     a.winner === b.winner &&
     a.hosted === b.hosted &&
-    a.onInspectSeat === b.onInspectSeat &&
+    a.located === b.located &&
+    a.onLocateSeat === b.onLocateSeat &&
     a.target?.available === b.target?.available &&
     a.target?.selected === b.target?.selected &&
     a.target?.reason === b.target?.reason &&
@@ -92,7 +94,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
   );
 }
 
-/** 单张席位格。目标段选席时优先处理目标，其余时间作为诸侯详情入口。 */
+/** 单张席位格。目标段点选目标，其余时间在沙盘定位。 */
 const SeatCell = memo(function SeatCell({
   p,
   seat,
@@ -100,8 +102,9 @@ const SeatCell = memo(function SeatCell({
   active,
   winner,
   hosted,
+  located,
   target,
-  onInspectSeat,
+  onLocateSeat,
 }: SeatCellProps) {
   const seatLabel = active ? `${p.guohao} · 当前回合` : p.guohao;
   if (target?.available === false && target.reason == null)
@@ -123,6 +126,7 @@ const SeatCell = memo(function SeatCell({
         (active ? " active" : "") +
         (winner ? " won" : "") +
         (p.isBankrupt ? " bankrupt" : "") +
+        (located ? " located" : "") +
         (target?.available ? " candidate" : "") +
         (target?.selected ? " picked" : "") +
         (target && !target.available && !target.selected ? " unavailable" : "")
@@ -218,15 +222,15 @@ const SeatCell = memo(function SeatCell({
           />
         </span>
       )}
-      {onInspectSeat && (
+      {onLocateSeat && (
         <Button
           type="button"
-          data-testid={TESTIDS.seatOverview(seat)}
+          data-testid={TESTIDS.seatLocate(seat)}
           className="seat-target"
-          aria-haspopup="dialog"
           aria-current={active || undefined}
-          aria-label={`诸侯详情 · ${seatLabel}，现金 ${p.cash} 两，体力 ${p.stamina}/${STAMINA_MAX}，城池 ${p.properties.length} 座，锦囊 ${p.jinnangHandCount} 张`}
-          onClick={() => onInspectSeat(seat)}
+          aria-pressed={located}
+          aria-label={`沙盘定位 · ${seatLabel}，现金 ${p.cash} 两，体力 ${p.stamina}/${STAMINA_MAX}，城池 ${p.properties.length} 座，锦囊 ${p.jinnangHandCount} 张`}
+          onClick={() => onLocateSeat(seat)}
         />
       )}
       {target && (
@@ -255,7 +259,8 @@ interface SeatRailProps {
   selfSeat: number;
   activeSeat: number | null;
   winner: string | null;
-  onInspectSeat: (seat: number) => void;
+  locatedSeat?: number;
+  onLocateSeat: (seat: number) => void;
   targets?: {
     bySeat: Map<number, SeatTargetState>;
     locked?: boolean;
@@ -269,7 +274,8 @@ export function SeatRail({
   selfSeat,
   activeSeat,
   winner,
-  onInspectSeat,
+  locatedSeat,
+  onLocateSeat,
   targets,
 }: SeatRailProps) {
   // 托管常驻微标(#770)每席位取值,与 useAutopilotOn 同一双源分式:
@@ -310,8 +316,9 @@ export function SeatRail({
           active={seat === activeSeat}
           winner={winner === p.id}
           hosted={hosted(seat)}
+          located={targets == null && locatedSeat === seat}
           target={targetSlot(seat)}
-          onInspectSeat={targets == null ? onInspectSeat : undefined}
+          onLocateSeat={targets == null ? onLocateSeat : undefined}
         />
       ))}
     </ol>

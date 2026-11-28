@@ -16,8 +16,7 @@
   height: 0;
 }
 
-/* 定形盒:原尺寸盒负 margin 对锚 + scale 放大(TOKEN_SCALE/TILE_SCALE 内联注入,
-   缩放绕锚点:居中件盒心=锚点,旗面件显式 origin=旗杆底) */
+/* 定形盒以盒心为锚点缩放。 */
 .bv-amb-fit {
   position: absolute;
   left: 0;
@@ -33,10 +32,9 @@
 
 .bv-amb-capital-glow,
 .bv-amb-mine-halo,
-.bv-amb-token-ring,
-.bv-amb-flag {
+.bv-amb-token-ring {
   display: block;
-  overflow: visible; /* 摇曳/呼吸摆幅出盒不裁切 */
+  overflow: visible;
 }
 
 /* 都城光晕(原 Tile 内 bv-pulse-glow 脉动原样):渐变亮心被城台形 mask 挖孔,
@@ -50,21 +48,6 @@
 .bv-amb-mine-halo {
   --breath-hi: 0.85;
   animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
-}
-
-/* 旌旗摇曳(原 board.css bv-flag-sway 原样;origin=旗杆底,锚盒内 (10,40)) */
-.bv-amb-flag {
-  transform-origin: 10px 40px;
-  animation: bv-flag-sway var(--dur-ambient) var(--ease-sine) infinite;
-}
-@keyframes bv-flag-sway {
-  0%,
-  100% {
-    transform: rotate(-1.5deg);
-  }
-  50% {
-    transform: rotate(1.5deg);
-  }
 }
 
 /* 回合方金呼吸环(原 layout.css bv-token-active-breath,#762/#840 形体化参数原样:
@@ -103,8 +86,7 @@
   animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
 }
 
-/* ── M-9 降耗:reduced-motion 全量静止(语义与原 SVG 版一致,选择器随层更新):
-   旗停摇/环停转;呼吸类钉呼吸中程,静态可辨不停摆。 ── */
+/* 减少动态效果时，光晕停在可辨的静态档。 */
 @media (prefers-reduced-motion: reduce) {
   .bv-amb-capital-glow,
   .bv-amb-mine-halo {
@@ -123,8 +105,5 @@
   }
   .bv-amb-select-ring {
     opacity: 0.9; /* 原选都脉冲 RM 静态口径(pick-ring) */
-  }
-  .bv-amb-flag {
-    animation: none;
   }
 }

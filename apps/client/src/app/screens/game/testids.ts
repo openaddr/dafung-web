@@ -130,13 +130,13 @@ export const TESTIDS = {
   actionbarPlay: "actionbar-play",
   /** 卡牌段「不出」,牌不消耗。 */
   actionbarPass: "actionbar-pass",
-  /** 目标段主按钮「下一步」「出牌」或「发动」。 */
+  /** 目标段主按钮「下一步」「确定」或「发动」。 */
   actionbarTarget: "actionbar-target",
   actionbarPrevious: "actionbar-previous",
-  /** 目标段「取消选牌」。 */
+  /** 目标段「取消」或「作罢」。 */
   actionbarCancel: "actionbar-cancel",
-  /** 空闲席位格上的全员详情入口。 */
-  seatOverview: (seat: number) => `seat-overview-${seat}` as const,
+  /** 席位格上的沙盘定位入口。 */
+  seatLocate: (seat: number) => `seat-locate-${seat}` as const,
   /** 目标段席位按钮(含自机);首点选中、再点取消,打出经动作条确认。 */
   seatTarget: (seat: number) => `seat-target-${seat}` as const,
   /** 沙盘上对应已高亮棋子的目标按钮。 */

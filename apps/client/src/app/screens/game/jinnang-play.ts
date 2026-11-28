@@ -14,6 +14,7 @@ export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
 const PRIMARY_ACTION = {
   selectTargets: { label: "选目标", variant: "primary" },
   nextTarget: { label: "下一步", variant: "primary" },
+  confirmTarget: { label: "确定", variant: "commit" },
   playCard: { label: "出牌", variant: "commit" },
   useSkill: { label: "发动", variant: "commit" },
 } as const;
@@ -56,12 +57,23 @@ export function useJinnangPlay(
       : undefined;
   const selected = selectedOption ?? readingOption ?? null;
   const pendingCard = jinnang.pendingJinnang;
+  const selectedTile = targets?.domain === "city" ? targets.selected[0] : undefined;
+  const fireWallPreview =
+    pendingCard !== null &&
+    selectedTile !== undefined &&
+    jinnangCardOf(pendingCard.cardId).effect.kind === "fireWall"
+      ? { sourceTileIndex: selectedTile, casterSeat: seat }
+      : undefined;
   const skill = jinnang.pendingSkill === null ? null : skillById(jinnang.pendingSkill.skillId);
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
-  const readingCardId =
-    targets === null && selected !== null && !isSkillOption(selected) ? selected.id : undefined;
-  const confirmAction = readingCardId === undefined ? jinnang.confirmAction : "playCard";
+  const readingCardId = selected !== null && !isSkillOption(selected) ? selected.id : undefined;
+  const confirmAction =
+    pendingCard !== null && stage !== "two-a"
+      ? "confirmTarget"
+      : readingCardId === undefined
+        ? jinnang.confirmAction
+        : "playCard";
   const cancel = () => {
     if (readingOption !== undefined) setReading(null);
     else act({ type: "cancel" });
@@ -71,18 +83,16 @@ export function useJinnangPlay(
       ? jinnangUnavailableReason(readingOption)
       : targets !== null
         ? [
-            targets.domain === "city"
-              ? "选城"
-              : stage === "two-a"
-                ? "选第一位诸侯"
-                : stage === "two-b"
-                  ? "选第二位诸侯"
-                  : "选诸侯",
-            ...(targets.selectedLabels.length > 0
-              ? [`已选 ${targets.selectedLabels.join("、")}`]
-              : []),
-            ...(targets.unavailableReason === undefined ? [] : [targets.unavailableReason]),
-          ].join(" · ")
+            targets.selected.length === 0 ? "请选择目标" : null,
+            ...targets.selectedLabels.map((label, index) =>
+              stage === "two-a" || stage === "two-b"
+                ? `第${index === 0 ? "一" : "二"}位 ${label}`
+                : label,
+            ),
+            targets.unavailableReason,
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : selected?.levy !== undefined
           ? `对其余 ${selected.levy.affectedSeats.length} 位诸侯各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
           : undefined;
@@ -123,14 +133,18 @@ export function useJinnangPlay(
       },
     },
     targetStep: targets,
+    fireWallPreview,
     action: {
-      title: pendingCard?.cardId ?? skill?.name,
+      title: skill?.name,
       targeting: targets !== null,
+      targetCard:
+        pendingCard === null
+          ? undefined
+          : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
       detail,
       readingCardId,
       primaryAction: hasDraft ? PRIMARY_ACTION[confirmAction] : null,
-      cancelLabel:
-        skill !== null ? "作罢" : pendingCard !== null ? "取消选牌" : hasDraft ? "取消" : undefined,
+      cancelLabel: skill !== null ? "作罢" : hasDraft ? "取消" : undefined,
       canConfirm,
       canCancel: readingOption === undefined ? jinnang.canCancel : canSelect,
       canBack: jinnang.canBack,
