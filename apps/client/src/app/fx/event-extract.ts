@@ -26,6 +26,7 @@ import {
 } from "@dafung/core/engine/event-tiers";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/tokenSlots";
+import { collectCitySettlement, createCitySettlementCursor } from "./city-settlement";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
 import type { SoundEvent } from "./sound-clips";
@@ -54,6 +55,7 @@ interface ExtractCursors {
   /** 归账音按末尾一拨持城收益的轮次跨批续接。 */
   cityIncome: { round: number; cue: CashArrivalCue } | null;
   cityRewards: Map<string, CashArrivalCue>;
+  citySettlement: ReturnType<typeof createCitySettlementCursor>;
   /** 已抵达的入账按这一张牌去重，演出作废时仍保留它的身份。 */
   fireWallReward: { castSeq: number; cue: CashArrivalCue } | null;
 }
@@ -64,6 +66,7 @@ export function createExtractCursors(): ExtractCursors {
     marchInspection: null,
     cityIncome: null,
     cityRewards: new Map(),
+    citySettlement: createCitySettlementCursor(),
     fireWallReward: null,
   };
 }
@@ -527,9 +530,20 @@ export function extractBatchEvents(
     else events_.push(march);
   };
 
+  let settlementAt = -1;
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
+    const previousSettlement = cursors.citySettlement.readout;
+    collectCitySettlement(
+      cursors.citySettlement,
+      state,
+      ev,
+      settlementAt >= 0 && previousSettlement !== null,
+    );
     switch (ev.kind) {
+      case "roundEnded":
+      case "roundStarted":
+        break;
       case "gameStarted":
         events_.push({ kind: "sound", event: "gameStart" });
         break;
@@ -651,7 +665,7 @@ export function extractBatchEvents(
       }
       case "propertyRejected": {
         if (ev.reason === "maxed") {
-          events_.push(textFloater(state, eventSeat(state.players, ev), "城已满级,按兵不动"));
+          events_.push(textFloater(state, eventSeat(state.players, ev), "城池已满级"));
         }
         break;
       }
@@ -1138,8 +1152,18 @@ export function extractBatchEvents(
         break;
       }
     }
+    if (cursors.citySettlement.readout !== previousSettlement) settlementAt = events_.length;
   }
 
+  if (settlementAt >= 0) {
+    const victoryDuel = events_.findIndex(
+      (event) => event.kind === "duelSigns" && event.forVictory,
+    );
+    events_.splice(victoryDuel < 0 ? settlementAt : Math.min(settlementAt, victoryDuel), 0, {
+      kind: "citySettlement",
+      readout: cursors.citySettlement.readout,
+    });
+  }
   showPassedDraws(passedCityDraws);
   return events_;
 }

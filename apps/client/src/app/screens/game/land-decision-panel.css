@@ -1,0 +1,149 @@
+.land-decision-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100%;
+  min-block-size: 0;
+  color: var(--color-paper);
+  font-family: var(--font-wenkai);
+}
+
+.land-decision-panel[hidden] {
+  display: none;
+}
+
+.land-decision-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 0 4px 5px;
+  border-block-end: 1px solid var(--color-gold-wash);
+}
+
+.land-decision-heading h2 {
+  margin: 0;
+  color: var(--color-lacquer-gold);
+  font: 18px / 1.3 var(--font-title);
+}
+
+.land-decision-heading p {
+  margin: 0;
+  color: var(--color-paper-dim);
+  font-size: 13px;
+}
+
+.land-decision-body {
+  min-block-size: 0;
+  padding: 5px 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.land-decision-purchase {
+  display: grid;
+  grid-template-columns: minmax(36px, 26%) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.land-decision-thumb {
+  inline-size: min(100%, 76px);
+  block-size: auto;
+  margin-inline: auto;
+}
+
+.land-decision-numbers {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.land-decision-numbers > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-panel-hi) 75%, transparent);
+}
+
+.land-decision-numbers dt {
+  color: var(--color-paper-dim);
+  font-size: 12px;
+}
+
+.land-decision-numbers dd {
+  margin: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.land-decision-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  padding-block-end: 5px;
+  text-align: center;
+}
+
+.land-decision-comparison figure {
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.land-decision-comparison figcaption {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.land-decision-arrow {
+  color: var(--color-gold);
+}
+
+.land-decision-rejection {
+  margin: 6px 0;
+  color: var(--color-danger);
+  font-size: 13px;
+}
+
+.land-decision-values {
+  margin-block-start: 7px;
+}
+
+.land-decision-values > button {
+  min-block-size: var(--touch-target);
+  padding: 0 8px;
+  margin-block-end: 5px;
+}
+
+.land-decision-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--color-gold-wash);
+}
+
+.land-decision-controls .land-decision-minimize {
+  position: relative;
+  flex: 0 0 var(--touch-target);
+  inline-size: var(--touch-target);
+  block-size: var(--touch-target);
+  margin-inline-end: auto;
+}
+
+.land-decision-controls button:not(.land-decision-minimize) {
+  min-block-size: var(--touch-target);
+  padding-inline: 7px;
+  white-space: nowrap;
+}
+
+.land-decision-controls .ink-btn {
+  min-block-size: var(--touch-primary);
+}

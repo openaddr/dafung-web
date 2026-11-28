@@ -81,7 +81,7 @@ function promptFor(
     case "Roll":
       return `${who} 的回合:行军(roll)`;
     case "AwaitingDecision":
-      return `${who} 落城:购地(buy)/扩军(upgrade)/跳过(skip)`;
+      return `${who} 落城:购地(buy)/城防升级(upgrade)/放弃(skip)`;
     case "AwaitingHeroPick":
       return `${who} 招募:resolveHeroPick 可选名将(index)、求书(action=seekBook)或跳过(action=skip)`;
     case "AwaitingJinnang": {

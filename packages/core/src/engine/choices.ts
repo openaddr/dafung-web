@@ -84,8 +84,7 @@ export interface ChoiceOption {
   heroPick?: HeroPick;
 }
 
-/** AwaitingDecision(购地/扩军,按 pendingLand 分流;spec #107 C2 决策载荷分离)。
- *  skip = 默认行为(不取/按兵不动),永远可用。 */
+/** 按权威落格载荷生成购地或城防升级选项。跳过始终可用。 */
 function decisionChoices(e: GameEngine): ChoiceOption[] {
   const pending = e.pendingLand;
   const p = e.activePlayer;
@@ -108,15 +107,15 @@ function decisionChoices(e: GameEngine): ChoiceOption[] {
     return [
       {
         id: "upgrade",
-        label: "扩军(免费)",
+        label: "城防升级",
         available: holding != null && canUpgrade(holding),
         reason: "已满级",
       },
-      { id: "skip", label: "按兵不动", available: true },
+      { id: "skip", label: "放弃", available: true },
     ];
   }
   // 非决策性 pendingLand(理论上到不了):仅剩默认行为
-  return [{ id: "skip", label: "按兵不动", available: true }];
+  return [{ id: "skip", label: "放弃", available: true }];
 }
 
 /** AwaitingTreasureOwner(城主三选,天然 ≥2,永不自动执行;registry 供 bot/未来技能消费)。 */

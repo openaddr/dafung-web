@@ -88,6 +88,8 @@ export function awardCityReward(
       };
     }
     event.cityReward = cityReward;
+  } else if (continuation?.kind === "cityIncome") {
+    event.cityIncomePropertyId = propertyId;
   }
   emitGameEvent(g, seat, event);
   g.logEvent(

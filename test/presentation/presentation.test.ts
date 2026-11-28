@@ -685,13 +685,21 @@ describe("事件→动效映射表(合成批)", () => {
 describe("事件→动效映射表(#385 缺口闭合)", () => {
   const E = () => makeEngine(7);
 
-  it("propertyRejected(maxed) 显示「城已满级,按兵不动」浮字", () => {
+  it("propertyRejected(maxed) 说明城池已满级", () => {
     const e = E();
     const out = synth(e, [
-      { kind: "propertyRejected", seat: 0, round: 1, turn: 1, propertyId: "x", reason: "maxed" },
+      {
+        kind: "propertyRejected",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        propertyId: "prop-jinyang",
+        reason: "maxed",
+      },
     ]);
-    expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
-      "城已满级,按兵不动",
+    expect(out.find((event) => event.kind === "textFloat")?.text).toBe("城池已满级");
+    expect(out.find((event) => event.kind === "citySettlement")?.readout?.rows).toMatchObject([
+      { tileIndex: 1, change: "城池已满级" },
     ]);
   });
 
@@ -1449,10 +1457,10 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
   it("textFloat → spawnTextFloater(无金额文案小字,ADR-0013)", async () => {
     const sink = createMemorySink();
     await present(
-      [{ kind: "textFloat", playerId: "p1", text: "城已满级,按兵不动", x: 5, y: 6, atTile: null }],
+      [{ kind: "textFloat", playerId: "p1", text: "城池已满级", x: 5, y: 6, atTile: null }],
       sink,
     );
-    expect(sink.calls).toEqual([{ op: "textFloater", x: 5, y: 6, text: "城已满级,按兵不动" }]);
+    expect(sink.calls).toEqual([{ op: "textFloater", x: 5, y: 6, text: "城池已满级" }]);
   });
 
   it("propertyChanged → announceTile(ADR-0015 城池宣告经 sink 直通)", async () => {

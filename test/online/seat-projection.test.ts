@@ -127,6 +127,8 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   {
     kind: "propertyDamaged",
     propertyId: "xuchang",
+    previousLevel: 1,
+    previousDefense: 40,
     level: 1,
     defense: 32,
     impact: "hit",

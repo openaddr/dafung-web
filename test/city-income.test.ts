@@ -1,3 +1,4 @@
+import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
@@ -185,6 +186,7 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   grantProperty(e, anchor, eligibleCities[0], 1);
   grantProperty(e, later, eligibleCities[1], 1);
   const cashBefore = e.players.map(({ cash }) => cash);
+  const cursors = createExtractCursors();
 
   for (const [seat] of e.players.entries()) giveJinnang(e, seat, []);
   setJinnangPiles(e, ["横征暴敛"], []);
@@ -205,15 +207,32 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
     skills.map(({ id }) => id),
   );
   armPhase(e, { turnPhase: "AwaitingDecision" });
+  const replica = seatReplicaForTest(e, anchor);
+  const readSettlement = (engine: GameEngine) => {
+    applySeatEventsForTest(replica, engine, anchor);
+    return extractBatchEvents(
+      { board, ...replica.snapshot },
+      replica.snapshot.events,
+      undefined,
+      null,
+      cursors,
+    ).find((event) => event.kind === "citySettlement")?.readout;
+  };
   submit(e, { type: "endDecision" });
   expect(e.turnPhase).toBe("AwaitingSkillChoice");
   expect(e.players.map(({ cash }) => cash)).toEqual(cashBefore);
   expect(e.gameEvents.filter((ev) => ev.kind === "roundEnded")).toHaveLength(1);
+  expect(readSettlement(e)?.rounds.at(-1)).toEqual({ number: 1, complete: false, cash: [] });
 
   submit(e, { type: "respondSkillChoice", seat: anchor, use: false });
   expect(e.turnPhase).toBe("AwaitingSkillChoice");
   expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 54);
   expect(e.players[later].cash).toBe(cashBefore[later]);
+  expect(readSettlement(e)?.rounds.at(-1)).toEqual({
+    number: 1,
+    complete: false,
+    cash: [{ seat: anchor, amount: 54, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) }],
+  });
 
   const restored = makeEngine();
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
@@ -223,6 +242,14 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   expect(restored.round).toBe(2);
   expect(restored.activeIndex).toBe(later);
   expect(restored.players[anchor].skipTurns).toBe(0);
+  expect(readSettlement(restored)?.rounds.at(-1)).toEqual({
+    number: 1,
+    complete: true,
+    cash: [
+      { seat: anchor, amount: 54, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) },
+      { seat: later, amount: 54, tileIndex: tileIndexOfProperty(board, eligibleCities[1]) },
+    ],
+  });
   expect(restored.gameEvents.map((ev) => ev.kind)).toEqual([
     "skillChoiceAnswered",
     "cashChanged",

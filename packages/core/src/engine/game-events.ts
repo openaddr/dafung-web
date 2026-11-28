@@ -43,8 +43,8 @@ import {
 export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   rollAndMove: "行军",
   buyProperty: "购地",
-  upgradeProperty: "扩军",
-  endDecision: "按兵不动",
+  upgradeProperty: "城防升级",
+  endDecision: "放弃",
   resolveHeroPick: "招募",
   resolveTreasureOwner: "珍宝交涉",
   declareBankruptcy: "认破产",
@@ -159,10 +159,12 @@ export interface PropertyUpgradedBody {
   newLevel: number;
   holding: SeatHolding;
 }
-/** 城池受损后的等级、防御值、燃烧和持有期伤害排行榜；seat 为受击城主。 */
+/** 实际扣防前后的等级和防御，及扣防后的持有状态。seat 为受击城主。 */
 export interface PropertyDamagedBody {
   kind: "propertyDamaged";
   propertyId: string;
+  previousLevel: number;
+  previousDefense: number;
   level: number;
   defense: number;
   impact: CityDamageImpact;
@@ -204,6 +206,8 @@ export interface CashChangedBody {
   reason: string;
   counterpartSeat?: number;
   cityReward?: CityRewardReceipt;
+  /** 轮末守城收益所属的城池，接收者随 seat。 */
+  cityIncomePropertyId?: string;
 }
 /** 珍宝城公开探宝结算。获得珍宝仍由 treasureGained 落账。 */
 export interface TreasureExploredBody {

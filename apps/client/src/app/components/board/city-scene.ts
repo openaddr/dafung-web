@@ -39,7 +39,14 @@ export const CITY_EVENTS: Record<TileEvent, { mark: string; name: string }> = {
   market: { mark: "市", name: "商市" },
 };
 
-export function citySceneOf({ tile, property, owner, capital }: SeatCity): CityScene {
+export type CitySceneSource = Pick<SeatCity, "tile" | "property" | "capital"> & {
+  readonly owner: Pick<
+    NonNullable<SeatCity["owner"]>,
+    "guohao" | "colorIndex" | "level" | "defense" | "burning"
+  > | null;
+};
+
+export function citySceneOf({ tile, property, owner, capital }: CitySceneSource): CityScene {
   return {
     tile,
     tier: property.tier,

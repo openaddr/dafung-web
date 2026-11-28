@@ -11,10 +11,6 @@ export const SCROLL_TESTIDS = {
   heroPickOption: (index: number) => `scroll-hero-pick-option-${index}` as const,
   heroPickDecline: "scroll-hero-pick-decline",
 
-  // ── 常规决策卷轴(购地/扩军;按钮沿用上层 action-* testid)──
-  buyScroll: "scroll-buy",
-  upgradeScroll: "scroll-upgrade",
-
   // (scroll-jinnang* 族已随旧弹窗退役删除,#256/#255:放行点迁 actionbar-pass,
   //  选项/确认 testid 族由 HandRack 的 jinnang-card-* 与动作条 actionbar-* 承担。)
 

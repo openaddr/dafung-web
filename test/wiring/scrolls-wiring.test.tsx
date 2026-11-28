@@ -527,7 +527,7 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
   );
 });
 
-it("购地卷轴按座位选项报价，点击后经单机房间扣款进驻", async () => {
+it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
   setSnapPin(true);
   try {
     const controller = new LocalController(
@@ -561,8 +561,16 @@ it("购地卷轴按座位选项报价，点击后经单机房间扣款进驻", a
         lastLandOutcomeProperty: null,
       },
     });
-    expect(q(el, T.buyScroll)?.textContent).toContain(formatMoney(1800));
-    click(q(el, TESTIDS.actionButton("buy"))!);
+    const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
+    const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
+    expect(decision.textContent).toContain(formatMoney(1800));
+    const point = controller.seatView.decisionPoint;
+    click(q(decision, TESTIDS.modalMinimize)!);
+    expect(decision.hidden).toBe(true);
+    click(q(sidebar, TESTIDS.modalRestore)!);
+    expect(decision.hidden).toBe(false);
+    expect(controller.seatView.decisionPoint).toBe(point);
+    click(q(decision, TESTIDS.actionButton("buy"))!);
     await settle();
     const settled = controller.seatView.snapshot;
     expect(settled.players[0].cash).toBe(snapshot.players[0].cash - 1800);
@@ -570,7 +578,8 @@ it("购地卷轴按座位选项报价，点击后经单机房间扣款进驻", a
       expect.objectContaining({ propertyId: "prop-lushui", level: 1, defense: 40 }),
     );
     expect(settled.activeIndex).toBe(1);
-    await finishExit(() => q(el, T.buyScroll), "成交后收起购地卷轴");
+    expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
+    expect(q(sidebar, TESTIDS.citySettlement)?.textContent).toContain("购地完成");
   } finally {
     setSnapPin(false);
   }

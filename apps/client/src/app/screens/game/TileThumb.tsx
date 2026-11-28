@@ -1,10 +1,9 @@
-import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import { Tile } from "@app/components/board/Tile";
-import { CITY_ART_BOX, citySceneOf } from "@app/components/board/city-scene";
+import { CITY_ART_BOX, citySceneOf, type CitySceneSource } from "@app/components/board/city-scene";
 import { cn } from "@app/utils/cn";
 import { TESTIDS } from "./testids";
 
-export function TileThumb({ city, className }: { city: SeatCity; className?: string }) {
+export function TileThumb({ city, className }: { city: CitySceneSource; className?: string }) {
   const { x, y, w, h } = CITY_ART_BOX;
   return (
     <svg

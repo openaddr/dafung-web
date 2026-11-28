@@ -128,12 +128,17 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   const sink = createMemorySink();
   const pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
   const cursors = createExtractCursors();
-  const play = (events: GameEvent[]) =>
-    present(
-      extractBatchEvents({ board, ...replica.snapshot }, events, undefined, null, cursors),
-      sink,
-      { pendingFireWallRewards },
+  const play = async (events: GameEvent[]) => {
+    const presentation = extractBatchEvents(
+      { board, ...replica.snapshot },
+      events,
+      undefined,
+      null,
+      cursors,
     );
+    await present(presentation, sink, { pendingFireWallRewards });
+    return presentation.find((event) => event.kind === "citySettlement")?.readout;
+  };
   const downlink = (engine: GameEngine) => receive(engine, replica, 1);
 
   submit(g, { type: "useJinnang", cardId: "火烧连营" });
@@ -149,7 +154,14 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   expect(
     replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
   ).toMatchObject({ defense: 4 });
-  await play(beforeChoice);
+  expect((await play(beforeChoice))?.rows).toMatchObject([
+    {
+      tileIndex: TILE,
+      change: "2 → 1 级",
+      holding: { seat: 1, level: 1, defense: 40 },
+      cash: [{ seat: 0, amount: 5, kind: "damage" }],
+    },
+  ]);
 
   const restored = makeEngine();
   restored.restoreFromSnapshot(json(g.snapshot()));
@@ -176,7 +188,25 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   ]);
   expect(sink.calls.filter(({ op }) => op === "sound" || op === "cashFly")).toEqual([]);
 
-  await play(afterChoice);
+  expect((await play(afterChoice))?.rows).toMatchObject([
+    { tileIndex: TILE, change: "2 → 1 级", holding: { seat: 1, defense: 40 } },
+    {
+      tileIndex: 2,
+      change: "被攻陷，魏成为新城主",
+      holding: { seat: 0, level: 1, defense: 40 },
+      cash: [
+        { seat: 0, amount: 20, kind: "damage" },
+        { seat: 0, amount: 90, kind: "conquest" },
+        { seat: 0, amount: 180, kind: "pool" },
+      ],
+    },
+    {
+      tileIndex: 3,
+      change: "防御 40 → 32",
+      holding: { seat: 2, defense: 32, burning: { marks: 3 } },
+      cash: [{ seat: 0, amount: 40, kind: "damage" }],
+    },
+  ]);
   expect(
     sink.calls.filter(
       (call) =>
@@ -291,6 +321,17 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
 
   for (let i = 0; i < 6; i++) finishTurn(g);
   expect(holding()).toMatchObject({ defense: 19, burning: null });
+  const lastBurn = extractBatchEvents(g, g.gameEvents).find(
+    (event) => event.kind === "citySettlement",
+  )?.readout;
+  expect(lastBurn?.rows).toMatchObject([
+    {
+      tileIndex: TILE,
+      change: "燃烧结束，防御 20 → 19",
+      holding: { seat: 1, defense: 19, burning: null },
+      cash: [{ seat: 3, amount: 5, kind: "damage" }],
+    },
+  ]);
 });
 
 it("多城到期等回合结束选择、逐城发银和失城选择，重连后按新城主发轮末收入并判胜", () => {

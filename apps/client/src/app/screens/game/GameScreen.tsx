@@ -48,6 +48,8 @@ import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { ActionBar, JinnangReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
+import { CitySettlementPanel } from "./CitySettlementPanel";
+import { LandDecisionPanel } from "./LandDecisionPanel";
 import { TreasureExploration } from "./TreasureExploration";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
@@ -223,10 +225,13 @@ function GameScreenLive({
   const activeSeat = snapshot.phase === "Playing" ? snapshot.activeIndex : null;
   const gameOver = snapshot.phase === "GameOver";
   const { skillChoice } = seatView;
+  const landOptions =
+    seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
   const decisionKey =
     seatView.capital !== null ||
     treasure !== null ||
     skillChoice !== null ||
+    landOptions !== null ||
     seatView.decisionOptions?.kind === "recruitment"
       ? decisionPoint
       : decisionScrollIdentity(snapshot, viewSeat);
@@ -298,31 +303,45 @@ function GameScreenLive({
   const exploration = useFxStore((s) => s.treasureExploration);
   const visit = snapshot.turnPhase === "AwaitingTreasureOwner" ? snapshot.treasureVisitor : null;
   const visitTileIndex = visit === null ? null : tileIndexOfProperty(board, visit.propertyId);
-  const exploringVisit = useFxStore((s) =>
+  const landingTileIndex = landOptions === null ? visitTileIndex : landOptions.landing.tileIndex;
+  const exploringLanding = useFxStore((s) =>
     s.pendingTreasureExplorations.some(
       (event) =>
         event.gameId === snapshot.gameId &&
         event.turn === snapshot.turnNumber &&
         event.seat === snapshot.activeIndex &&
-        event.tileIndex === visitTileIndex,
+        event.tileIndex === landingTileIndex,
     ),
   );
   if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
     throw new Error("珍宝交易缺少落格城池及城主");
   const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
   const tradeReady =
-    !preparing && !peeking && !exploringVisit && visitor !== null && !marching.has(visitor.id);
+    !preparing && !peeking && !exploringLanding && visitor !== null && !marching.has(visitor.id);
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
   const showOwnerTrade = tradeReady && ownerTrade && dialogPeek.priorityReady;
   const waitingCity =
     tradeReady && !ownerTrade && visitTileIndex !== null && viewSeat === snapshot.activeIndex
       ? seatBoard.cities[visitTileIndex]
       : null;
+  const landDecision =
+    !preparing &&
+    !autopilotOn &&
+    !responding &&
+    !exploringLanding &&
+    !marching.has(selfPlayer.id) &&
+    dialogPeek.priorityReady &&
+    decisionPoint !== null &&
+    landOptions !== null
+      ? { point: decisionPoint, decision: landOptions }
+      : null;
+  const showLand = landDecision !== null && !parkedDecision;
   const shownExploration =
     exploration?.gameId === snapshot.gameId &&
     !preparing &&
     !gameOver &&
     !showOwnerTrade &&
+    !showLand &&
     waitingCity === null
       ? exploration
       : null;
@@ -372,7 +391,11 @@ function GameScreenLive({
     quickLook.onClose();
     if (peeking) dialogPeek.restore();
   };
-  useDialogStackSlot(quickLook !== null && !showTreasurePane && !responding, false, closeQuickLook);
+  useDialogStackSlot(
+    quickLook !== null && !showTreasurePane && !showLand && !responding,
+    false,
+    closeQuickLook,
+  );
   useLayoutEffect(() => {
     if (!minimized) {
       closeInspection();
@@ -439,6 +462,7 @@ function GameScreenLive({
       !responding &&
       quickLook === null &&
       !showTreasurePane &&
+      !showLand &&
       bookLearning.book !== null,
     false,
     bookLearning.cancel,
@@ -760,7 +784,9 @@ function GameScreenLive({
         <MatchPanel
           contentRef={panelContent}
           actions={
-            (responding || !showTreasurePane) && (opening === null || quickLook !== null)
+            !showLand &&
+            (responding || !showTreasurePane) &&
+            (opening === null || quickLook !== null)
               ? panelActions
               : null
           }
@@ -777,7 +803,7 @@ function GameScreenLive({
           resources={
             opening === null &&
             !gameOver && (
-              <div hidden={responding || showTreasurePane}>
+              <div hidden={responding || showTreasurePane || showLand}>
                 <PileButtons
                   inert={peeking || responding || quickLook !== null}
                   player={selfPlayer}
@@ -817,13 +843,29 @@ function GameScreenLive({
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
+          {landDecision !== null && (
+            <LandDecisionPanel
+              key={landDecision.point}
+              {...landDecision}
+              seatBoard={seatBoard}
+              actor={viewSeat}
+              interactive={decisionScrollInteractive && !connDown}
+              onChoose={(command) => act({ type: "chooseLand", command })}
+              onDecisionVisibilityChange={onDecisionVisibilityChange}
+            />
+          )}
           {quickLook !== null && (
-            <div hidden={responding || showTreasurePane}>
+            <div hidden={responding || showTreasurePane || showLand}>
               <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
             </div>
           )}
-          <div hidden={responding || quickLook !== null || showTreasurePane}>
-            {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
+          <div hidden={responding || quickLook !== null || showTreasurePane || showLand}>
+            {opening === null && !preparing && (
+              <>
+                <MarchPanel snapshot={snapshot} board={board} />
+                <CitySettlementPanel seatBoard={seatBoard} />
+              </>
+            )}
             {opening === null && !gameOver && resourceTab === "treasures" && (
               <TreasurePanel
                 treasures={selfPlayer.treasures}
@@ -901,7 +943,9 @@ function GameScreenLive({
               decisionKey={decisionKey}
               parked={parkedDecision}
               onDecisionVisibilityChange={
-                opening === null && !ownerTrade ? onDecisionVisibilityChange : undefined
+                opening === null && !ownerTrade && landDecision === null
+                  ? onDecisionVisibilityChange
+                  : undefined
               }
             />
           )}

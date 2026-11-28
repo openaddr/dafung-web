@@ -302,7 +302,7 @@ export function buyProperty(g: GameEngine): void {
   g.endTurn();
 }
 
-/** 扩军(决策命令):免费升一级,留痕(ADR-0015,等级维度)+ 战报。 */
+/** 城防升级免费升一级，记录实际升级结果。 */
 export function upgradeProperty(g: GameEngine): void {
   if (!g.assertPhase("AwaitingDecision", "UpgradeProperty")) return;
   const def = pendingLandDef(g);
@@ -320,24 +320,24 @@ export function upgradeProperty(g: GameEngine): void {
     g.logEvent(
       "upgrade",
       g.activePlayer.guohao,
-      `${g.activePlayer.guohao} 扩军「${g.tileName(def)}」至 Lv.${r.newLevel}(免费)`,
+      `${g.activePlayer.guohao} 将「${g.tileName(def)}」升至 ${r.newLevel} 级`,
       `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
     );
     g.dispatchMoment("PropertyUpgraded", { subject: g.activeIndex, propertyId: def.id }); // 时机·PropertyUpgraded:扩军成功(两挂点之一,另一处在公道买卖成交)
   } else {
-    g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `扩军 ${def.id} 失败（${r.status}）`);
+    g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `城防升级 ${def.id} 失败（${r.status}）`);
   }
   // 交易链终端(升成/拒升):交易处理完后结束回合(探宝已在落格先行,#825)
   g.endTurn();
 }
 
-/** 按兵不动(决策命令):放弃购地/扩军,交易链终端收口结束回合(探宝已在落格先行,#825)。 */
+/** 放弃购地或城防升级，结束回合。 */
 export function endDecision(g: GameEngine): void {
   if (!g.assertPhase("AwaitingDecision", "EndDecision")) return;
   g.logEvent(
     "system",
     g.activePlayer.guohao,
-    `${g.activePlayer.guohao} 按兵不动`,
+    `${g.activePlayer.guohao} 放弃本次城池操作`,
     `skip player=${g.activePlayer.id}`,
   );
   g.endTurn();
@@ -450,14 +450,14 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
     return;
   }
   if (owner === mover) {
-    // 己城扩军。ADR-0013:满级时仅剩「按兵不动」假选择 → 自动执行(战报+浮字)。
+    // 到达己城可免费升级。满级时自动结束回合（ADR-0013）。
     g.pendingLand = { kind: "OwnProperty", propertyId: def.id };
     g.lastLandOutcome = { kind: "OwnProperty", property: def, owner };
     if (enterDecisionPhase(g)) {
       g.logEvent(
         "upgrade",
         mover.guohao,
-        `${mover.guohao} 至己城 ${tile.name},可扩军(免费)`,
+        `${mover.guohao} 到达己城「${tile.name}」，可免费城防升级`,
         `own player=${mover.id} prop=${def.id}`,
       );
     }
@@ -526,21 +526,20 @@ function enterDecisionPhase(g: GameEngine): boolean {
       `skipAvailable player=${p.id} prop=${def.id} price=${def.purchasePrice} cash=${p.cash}`,
     );
   } else if (def != null) {
-    // 扩军不可行(城已满级):默认行为=按兵不动
+    // 城池已满级，自动结束回合。
     emitGameEvent(g, g.players.indexOf(p), {
       kind: "propertyRejected",
       propertyId: def.id,
       reason: "maxed",
-    }); // 事件流(#385):按兵不动(城已满级)
+    });
     g.logEvent(
       "upgrade",
       p.guohao,
-      `${p.guohao} 至己城 ${tile.name},城已满级,按兵不动`,
+      `${p.guohao} 到达己城「${tile.name}」，城池已满级`,
       `skipMaxed player=${p.id} prop=${def.id} cash=${p.cash}`,
     );
   } else {
-    // 无待决策地产:默认行为=按兵不动(与 endDecision 同款战报)
-    g.logEvent("system", p.guohao, `${p.guohao} 按兵不动`, `skip player=${p.id}`);
+    g.logEvent("system", p.guohao, `${p.guohao} 放弃本次城池操作`, `skip player=${p.id}`);
   }
   // 自动拒绝终端(买不起/城满级):交易链收口结束回合(探宝已在落格先行 #825)
   g.endTurn();

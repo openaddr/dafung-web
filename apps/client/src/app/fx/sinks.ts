@@ -65,6 +65,9 @@ export function createEngineSink(): EngineSink {
     setMarchReadout(readout) {
       useFxStore.getState().setMarchReadout(readout);
     },
+    setCitySettlement(readout) {
+      useFxStore.getState().setCitySettlement(readout);
+    },
     spawnFloater(x, y, amount, coins) {
       useFxStore.getState().spawnFloater(x, y, amount, coins);
     },
@@ -231,7 +234,8 @@ type FxSinkCall =
     }
   | ({ op: "cashFly" } & CashFlyEvent)
   | { op: "burningPulse"; tileIndex: number; marks: number }
-  | { op: "treasureExploration"; event: TreasureExplorationEvent };
+  | { op: "treasureExploration"; event: TreasureExplorationEvent }
+  | { op: "citySettlement"; readout: Parameters<FxSink["setCitySettlement"]>[0] };
 
 /** 测试 sink:录制所有调用;march/dice/签面/仪式立即 resolve(不测 DOM 细节,只测事件语义与时序)。 */
 export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
@@ -256,6 +260,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     setMarchReadout(readout) {
       calls.push({ op: "marchReadout", readout });
+    },
+    setCitySettlement(readout) {
+      calls.push({ op: "citySettlement", readout });
     },
     spawnFloater(x, y, amount, coins) {
       calls.push({ op: "floater", x, y, amount, coins });

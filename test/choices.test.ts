@@ -187,7 +187,7 @@ describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)"
     ).toBe(true); // 文案浮字由 fx 按 reason 派生(见 presentation.test)
   });
 
-  it("满级己城:自动按兵不动 + 战报「城已满级,按兵不动」+ 宣告事件(reason=maxed,不再弹假选择)", () => {
+  it("满级己城自动结束，战报和事件写明城池已满级", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const me = e.activePlayer;
@@ -212,7 +212,7 @@ describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)"
     expect(e.log.some((ev) => ev.detail.includes("skipMaxed") && ev.detail.includes(def.id))).toBe(
       true,
     );
-    expect(e.log.some((ev) => ev.brief.includes("城已满级,按兵不动"))).toBe(true);
+    expect(e.log.some((ev) => ev.brief.includes("城池已满级"))).toBe(true);
     expect(
       e.snapshot().events.some((ev) => ev.kind === "propertyRejected" && ev.reason === "maxed"),
     ).toBe(true);

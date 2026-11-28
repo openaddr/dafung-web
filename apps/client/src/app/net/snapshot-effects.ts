@@ -16,6 +16,7 @@ import type {
   PresentationEvent,
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
+import { createCitySettlementCursor } from "@app/fx/city-settlement";
 import { useFxStore } from "@app/fx/fxStore";
 import { createEngineSink } from "@app/fx/sinks";
 import {
@@ -136,6 +137,7 @@ export class SnapshotEffects {
     this.victoryPreludeAbort = null;
     this.pendingFireWallRewards = new WeakMap();
     this.cursors.cityRewards.clear();
+    this.cursors.citySettlement = createCitySettlementCursor();
     dismissInFlightPresentation();
     const fx = useFxStore.getState();
     fx.settleTreasureExplorations(Array.from(this.queued).flatMap((chunk) => chunk.explorations));
@@ -324,10 +326,11 @@ export class SnapshotEffects {
     getAudio().stop("presentation", "fade");
     abandonAllMarches();
     let readout: MarchReadout | null = null;
+    const fx = useFxStore.getState();
     for (const event of chunk.events) {
       if (event.kind === "marchReadout") readout = event.readout;
+      if (event.kind === "citySettlement") fx.setCitySettlement(event.readout);
     }
-    const fx = useFxStore.getState();
     fx.setMarchReadout(readout);
     fx.settleTreasureExplorations(chunk.explorations);
   }
