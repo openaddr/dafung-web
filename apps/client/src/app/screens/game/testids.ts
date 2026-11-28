@@ -204,10 +204,10 @@ export const TESTIDS = {
   /** 降噪口「本回合不再询问」(点下即对当前窗应答不出,同回合后续询问静默代发)。 */
   reactionMute: "reaction-mute",
 
-  // ── 「你可」选择闸触发卡 ──
-  /** 触发卡横幅(从手牌架上缘长出,反应窗同形;仅待决属主座位渲染)。 */
+  // ── 「你可」待决触发技 ──
+  /** 本席待决技能窗。 */
   skillChoiceBanner: "skill-choice-banner",
-  /** 触发卡文案(「X「放逐」可达发动条件…」)。 */
+  /** 技能原文。 */
   skillChoiceText: "skill-choice-text",
   /** 发动确认墨钮(放逐=选定目标后可用;行殇=目标既定恒可用)。 */
   skillChoiceConfirm: "skill-choice-confirm",

@@ -35,7 +35,7 @@ export interface CityScene {
 
 export const CITY_EVENTS: Record<TileEvent, { mark: string; name: string }> = {
   treasure: { mark: "宝", name: "探宝" },
-  hero: { mark: "将", name: "招贤" },
+  hero: { mark: "募", name: "招募" },
   market: { mark: "市", name: "商市" },
 };
 

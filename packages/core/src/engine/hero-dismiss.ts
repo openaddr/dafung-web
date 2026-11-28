@@ -71,7 +71,7 @@ export function dismissHero(g: GameEngine, heroId: string): void {
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 遣散「${hero.name}」回招贤池,已学技折成 ${slot.skillIds.length} 册技能书`,
+    `${p.guohao} 遣散「${hero.name}」回招募池,已学技折成 ${slot.skillIds.length} 册技能书`,
     `dismissHero player=${p.id} hero=${heroId} skills=${slot.skillIds.join("|")}`,
   );
   // 已学技逐册折书(机制环单源 roster.foldSkillBookIntoTreasures,评审 S1 与位满印书共环;

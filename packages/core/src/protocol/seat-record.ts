@@ -180,7 +180,14 @@ export interface SeatSnapshot extends SeatSummary {
 export type SeatPresentationPlayer = Readonly<
   Pick<
     SeatPlayer,
-    "id" | "position" | "guohao" | "colorIndex" | "capitalIndex" | "isBankrupt" | "properties"
+    | "id"
+    | "position"
+    | "guohao"
+    | "colorIndex"
+    | "capitalIndex"
+    | "isBankrupt"
+    | "properties"
+    | "stamina"
   >
 >;
 

@@ -591,9 +591,9 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     if (intent.type === "chooseRecruitment") {
       const decision = state.decisionOptions;
-      if (decision?.kind !== "recruitment") return unavailable("本席当前没有招贤抉择");
+      if (decision?.kind !== "recruitment") return unavailable("本席当前没有招募抉择");
       const option = decision.options.find(({ id }) => id === intent.optionId);
-      if (option === undefined) return unavailable("本次招贤没有此选项");
+      if (option === undefined) return unavailable("本次招募没有此选项");
       if (!option.available) return unavailable(option.reason);
       return "index" in option
         ? send({ type: "resolveHeroPick", index: option.index })

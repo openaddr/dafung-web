@@ -12,7 +12,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { DUEL, FX, UI } from "@app/fx/timings";
+import { DUEL, FX } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -22,13 +22,12 @@ import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { heroById } from "@dafung/core/engine/heroes";
 import { formatMoney } from "@dafung/core/engine/money";
 import {
   bankruptcyDecisionOf,
   isBankruptcyDecisionCommand,
 } from "@dafung/core/room/bankruptcy-decisions";
-import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
+import { applyPlant, pinDice, placePlayer, type PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { guidePriceOf, makeSkillBook } from "@dafung/core/engine/treasures";
 import type { DecisionOptions } from "@dafung/core/protocol/wire";
@@ -305,7 +304,7 @@ beforeAll(async () => {
         };
       } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingHeroPick") {
         decision = {
-          decisionPoint: `招贤-${this.e.turnNumber}`,
+          decisionPoint: `招募-${this.e.turnNumber}`,
           decisionOptions: recruitmentDecisionOf(this.e),
         };
       } else if (
@@ -577,25 +576,24 @@ it("购地卷轴按座位选项报价，点击后经单机房间扣款进驻", a
   }
 });
 
-describe("招贤卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
-  // ── ①先看后选拍板(react-scrolls 招贤例迁入)──
-  // 断言面:tryRecruitHero 公共方法真掷候选(候选行=引擎真产物,非伪造 offeredHeroes,
-  // e2e callEngine 同语义)→招贤卷轴同时提供求书和跳过→
-  // 预掷明牌 chips≥1 →点候选技名 chip=开技能全览(池全貌逐技在列+未授灰置+看将不发
-  // 命令)→关框→点卡体=开详情弹框(拍板唯一入口,「收为麾下」在场)→拍板→钤印节拍
-  // 后卷轴收场、候选清空。钤印与幽灵退场各按生产时长推进,不轮询真实业务延时。
-  it("三选一:预掷明牌 chips+全览池对照,点卡/技名开全览先看后选,弹框拍板收将", async () => {
+describe("招募", () => {
+  it("点卡预览，确认后才收为麾下并保留预掷授技", async () => {
     const { el, engine, writeEngine, snap } = startGame([
-      { kind: "armPhase", activeIndex: 0 }, // 候选拍板归活跃方(resolveHeroPick 授 activePlayer)
+      { kind: "armPhase", activeIndex: 0, turnPhase: "Roll" },
     ]);
-    writeEngine((e) => e.tryRecruitHero(e.players[0]));
+    const recruitCity = MAP.board.tiles.find(({ event }) => event === "hero")!;
+    writeEngine((e) => {
+      placePlayer(e, 0, recruitCity.index - 1);
+      pinDice(e, "march", [1]);
+      e.submitCommand({ type: "rollAndMove" });
+    });
     const scroll = () => docQ(T.heroPickScroll);
     expect(scroll()).not.toBeNull();
     expect(docQ(T.heroPickDecline)?.textContent).toBe("跳过");
     const seekBookButton = () => docQ(TESTIDS.actionButton("seek-book"));
     expect(seekBookButton()?.textContent).toBe("求书");
     const { decisionOptions } = useGameStore.getState().seatView!;
-    if (decisionOptions?.kind !== "recruitment") throw new Error("接线测试缺少本席招贤选项");
+    if (decisionOptions?.kind !== "recruitment") throw new Error("接线测试缺少本席招募选项");
     patchSeatView({
       decisionOptions: {
         ...decisionOptions,
@@ -611,41 +609,25 @@ describe("招贤卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     patchSeatView({ decisionOptions });
     const rows = snap().offeredHeroes;
     expect(rows).toHaveLength(3);
-    for (let i = 0; i < rows.length; i++) {
-      expect(rows[i]!.skillIds.length).toBeGreaterThanOrEqual(1); // 至少一技(预掷明牌)
-      const option = q(el, T.heroPickOption(i));
-      if (option == null) throw new Error(`接线测试:候选行 ${i} 缺席(卷轴陈列断)`);
-      expect(option.querySelectorAll("[data-skill]")).toHaveLength(rows[i]!.skillIds.length);
-    }
-    // 先看后选(2026-11-01 拍板):点候选将技名 chip=开技能全览弹框,池全貌+未授灰置,
-    // 不触发选将(候选不清空、招贤层仍在);浏览语境无「收为麾下」拍板钮
     const mid = rows[1]!;
-    const chip = q(el, T.heroPickOption(1))!.querySelector("[data-skill]");
-    if (chip == null) throw new Error("接线测试:候选技名 chip 缺席(预掷明牌陈列断)");
-    click(chip);
-    await settle();
-    const glossary = docQ(TESTIDS.skillGlossary);
-    if (glossary == null) throw new Error("接线测试:技能全览弹框未挂载(点技名通路断)");
-    const pool = heroById(mid.id).skillPool;
-    for (const id of pool) expect(docQ(TESTIDS.skillGlossaryRow(id))).not.toBeNull(); // 池全貌逐技在列
-    expect(glossary.querySelectorAll(".skg-row.is-off")).toHaveLength(
-      pool.length - mid.skillIds.length,
-    ); // 未授灰置
-    expect(scroll()).not.toBeNull();
-    expect(snap().offeredHeroes).toHaveLength(3); // 看将不发命令
-    click(docQ(TESTIDS.modalClose)!);
-    await finishExit(() => docQ(TESTIDS.skillGlossary), "技能全览应随退场协议卸载");
-    // 点卡体同开详情弹框(拍板唯一入口):拍板钮在场 →「收为麾下」→钤印节拍后卷轴
-    // 收场、候选清空
-    click(q(el, T.heroPickOption(1))!);
-    await settle();
-    const pick = docQ(TESTIDS.skillGlossaryPick);
-    if (pick == null) throw new Error("接线测试:拍板钮缺席(招贤语境 onPick 通路断)");
-    click(pick);
-    await clock.advance(UI.pickSealMs);
-    await finishExit(scroll, "招贤卷轴应随拍板收场(钤印节拍+幽灵帧走完)");
-    expect(snap().offeredHeroes).toHaveLength(0); // 候选清空
-    expect(engine.players[0].heroes.some((h) => h.heroId === mid.id)).toBe(true); // 入麾下
+    const candidate = q(el, T.heroPickOption(1))!;
+    const confirm = () => docQ(TESTIDS.actionButton("recruit"));
+    expect(confirm()?.hasAttribute("disabled")).toBe(true);
+    expect(
+      Array.from(candidate.querySelectorAll("[data-skill]"), (skill) =>
+        skill.getAttribute("data-skill"),
+      ),
+    ).toEqual(mid.skillIds);
+    click(candidate);
+    expect(candidate.getAttribute("aria-pressed")).toBe("true");
+    expect(snap().offeredHeroes).toHaveLength(3);
+    expect(engine.players[0].heroes.find((hero) => hero.heroId === mid.id)).toBeUndefined();
+    click(confirm()!);
+    await finishExit(scroll, "招募卷轴应随权威拍板收场");
+    expect(snap().offeredHeroes).toEqual([]);
+    expect(engine.players[0].heroes.find((hero) => hero.heroId === mid.id)?.skillIds).toEqual(
+      mid.skillIds,
+    );
   });
 });
 

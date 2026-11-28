@@ -366,7 +366,7 @@ function exhaustionTextOf(
     ...ev.lostPropertyIds.map((id) => `「${tileNameOfProperty(state, id)}」失守`),
   ];
   const damage = cities.length > 0 ? `，外敌乘虚而入，${cities.join("、")}` : "";
-  return `体力耗竭（伤害来源：${source}）${damage}，卧床休整两回合`;
+  return `体力耗竭（伤害来源：${source}）${damage}，卧床休整 ${ev.restTurns} 回合`;
 }
 
 /** 只让当前出牌或主动技的即时结果接声。合并下行的下一动作不抢本动作的宣布。 */
@@ -466,9 +466,12 @@ export function extractBatchEvents(
   if (pendingInspection !== null) {
     tokens[pendingInspection.seat].position = pendingInspection.tileIndex;
   }
+  // 用批末公开读数扣除本批各实际增减，恢复批首体力。逐项播放时再向前推进。
+  const staminaBySeat = state.players.map(({ stamina }) => stamina);
   for (const ev of events) {
     // 本批稍后破产的棋子在那之前仍占槽。
     if (ev.kind === "playerBankrupt") tokens[eventSeat(state.players, ev)].isBankrupt = false;
+    if (ev.kind === "staminaChanged") staminaBySeat[eventSeat(state.players, ev)] -= ev.delta;
   }
   const tokenAnchor = (seat: number): BoardPos => {
     const token = tokens[seat];
@@ -888,7 +891,7 @@ export function extractBatchEvents(
           foldedBooks.add(treasureGainKey(ev, seat, `${SKILL_BOOK_ID_PREFIX}${skillId}`));
         }
         events_.push(
-          textFloater(state, seat, `遣散「${heroDefOf(ev.heroId).name}」,回招贤池`, "bookSetDown"),
+          textFloater(state, seat, `遣散「${heroDefOf(ev.heroId).name}」,回招募池`, "bookSetDown"),
         );
         break;
       }
@@ -1011,12 +1014,25 @@ export function extractBatchEvents(
         });
         break;
       }
+      case "skillChoiceAnswered": {
+        const seat = eventSeat(state.players, ev);
+        const owner = guohaoOf(state, seat);
+        const skill = skillById(ev.skillId).name;
+        let text = `${owner}暂不发「${skill}」`;
+        if (ev.targetSeat !== null) {
+          if (ev.skipTurns === null) throw new Error("技能发动事件缺少目标跳过回合数");
+          const target = eventSeatPlayer(state.players, ev.targetSeat, ev.kind);
+          text = `${owner}发动「${skill}」 · ${target.guohao}待跳过 ${ev.skipTurns} 回合`;
+        }
+        events_.push(textFloaterAtTile(state, seat, text, tokens[seat].position));
+        break;
+      }
       case "staminaChanged": {
         const seat = eventSeat(state.players, ev);
-        // #568 病 A:零实际差=无变化无演出(满体力时不浮「体力 +0」;
-        // 发射点不设守卫——事件语义=宣告实际差,含 0,守卫单点在表现层折算处)。
-        // reason=rest=休整期满回满,文案点明出处;其余=delta 宣告。
         if (ev.delta === 0) break;
+        const before = staminaBySeat[seat];
+        const after = before + ev.delta;
+        staminaBySeat[seat] = after;
         const cashCoversSupply =
           ev.reason === "supply" &&
           events.some(
@@ -1034,16 +1050,14 @@ export function extractBatchEvents(
             : ev.delta < 0
               ? "staminaHit"
               : "staminaRecover";
-        events_.push(
-          textFloater(
-            state,
-            seat,
-            ev.reason === "rest"
-              ? `休整完毕,体力回满 ${signed(ev.delta)}`
-              : `体力 ${signed(ev.delta)}`,
-            sound,
-          ),
-        );
+        const guohao = guohaoOf(state, seat);
+        const text =
+          ev.reason === "rest"
+            ? `${guohao}休整期满 · 体力 ${before} → ${after}`
+            : ev.depletes
+              ? `${guohao}体力 ${before} → ${after}`
+              : `体力 ${signed(ev.delta)}`;
+        events_.push(textFloaterAtTile(state, seat, text, tokens[seat].position, sound));
         break;
       }
       case "exhaustionResolved": {

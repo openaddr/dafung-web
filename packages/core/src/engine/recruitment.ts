@@ -1,4 +1,4 @@
-// 招贤城落格时开启一次招贤，可选将、求书或跳过。
+// 招募城落格时开启一次招募，可选将、求书或跳过。
 import type { GameEngine } from "./authority";
 import type { Player } from "./model";
 import { HERO_CAPACITY } from "./constants";
@@ -14,7 +14,7 @@ import {
 import { shuffle } from "./dice";
 import { SKILLS } from "./skills";
 
-/** 招贤候选行(#787,ADR-0036 预掷明牌):候选将定义 + 生成时掷定的授技子集(按池序)。
+/** 招募候选行(#787,ADR-0036 预掷明牌):候选将定义 + 生成时掷定的授技子集(按池序)。
  *  卡面亮预掷结果再选将——授技结果直接影响选将决策;resolveHeroPick 落定沿用此结果,
  *  不得重掷(卡面亮的=实际入麾下的)。纯数据,随快照走(决策窗校准快照下行)。 */
 export interface HeroOffer {
@@ -25,7 +25,7 @@ export interface HeroOffer {
 export type HeroPick = { index: number } | { action: "seekBook" | "skip" };
 
 /** 位满印书(#1146,spec #1144 拆票 B):该次预掷授技各印一册技能书按普通珍宝入位——
- *  不再得将、不占招贤池、零折现(位满分叉的账面位移:原先「满编折现」路由本路接替,
+ *  不再得将、不占招募池、零折现(位满分叉的账面位移:原先「满编折现」路由本路接替,
  *  「名将已尽」折现不变,两语义互斥)。战报逐册一行(书名携技名,audit 键 hero/skill/
  *  treasure);入位宣告走 TreasureGained 时机产 treasureGained 事件(书走珍宝实例现
  *  通路,fold/表现零特判)。机制环单源=roster.foldSkillBookIntoTreasures(评审 S1,
@@ -81,7 +81,7 @@ export function tryRecruitHero(g: GameEngine, mover: Player): void {
   g.logEvent(
     "setup",
     mover.guohao,
-    `${mover.guohao} 招贤纳士`,
+    `${mover.guohao} 招募`,
     `offerHeroes player=${mover.id} count=${g.offeredHeroes.length} heroes=${g.offeredHeroes.map((h) => h.def.id).join("|")}`,
   );
 }
@@ -106,7 +106,7 @@ function seekSkillBook(g: GameEngine, mover: Player): void {
   );
 }
 
-/** 招贤机会只能结算一次。招贤城的固定事件结清后继续交易链。 */
+/** 招募机会只能结算一次。招募城的固定事件结清后继续交易链。 */
 export function resolveHeroPick(g: GameEngine, pick: HeroPick): void {
   if (!g.assertPhase("AwaitingHeroPick", "ResolveHeroPick")) return;
   const mover = g.activePlayer;
@@ -119,21 +119,21 @@ export function resolveHeroPick(g: GameEngine, pick: HeroPick): void {
         g.logEvent(
           "setup",
           mover.guohao,
-          `${mover.guohao} 跳过招贤`,
+          `${mover.guohao} 跳过招募`,
           `skipHero player=${mover.id}`,
         );
         break;
       default:
-        throw new Error("无效的招贤操作");
+        throw new Error("无效的招募操作");
     }
   } else {
     const offer = Number.isInteger(pick.index) ? g.offeredHeroes[pick.index] : undefined;
-    if (offer == null) throw new Error("无此招贤候选");
+    if (offer == null) throw new Error("无此招募候选");
     g.logEvent(
       "setup",
       mover.guohao,
       // 浮字文案=已授技口径(#787):授预掷子集的技名串,不再拼接全池被动 desc
-      `${mover.guohao} 招贤纳士,得「${offer.def.name}」,授${grantedNamesLine(offer.skillIds)}`,
+      `${mover.guohao} 招募「${offer.def.name}」，授${grantedNamesLine(offer.skillIds)}`,
       `pickHero player=${mover.id} hero=${offer.def.id} skills=${offer.skillIds.join("|")}`,
     );
     // 预掷沿用(#787 契约):候选行上的授技结果原样入槽,此处不重掷

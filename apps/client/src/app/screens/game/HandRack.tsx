@@ -1,5 +1,5 @@
 // 组件收口：牌架按实际牌位排列，单张锦囊用 Base UI Button 传递手势。
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { heroDefOf } from "@app/components/card/HeroCardFace";
@@ -261,8 +261,6 @@ interface HandRackProps {
   heroes: readonly HeroSlotRow[];
   playWindow?: HandPlayWindow;
   reaction?: HandReactionWindow;
-  skillBanner?: ReactNode;
-  bannerOnly?: boolean;
   detailKey: string | null;
   onInspect: (inspection: RackInspection) => void;
 }
@@ -272,8 +270,6 @@ export const HandRack = memo(function HandRack({
   heroes,
   playWindow,
   reaction,
-  skillBanner,
-  bannerOnly = false,
   detailKey,
   onInspect,
 }: HandRackProps) {
@@ -316,77 +312,75 @@ export const HandRack = memo(function HandRack({
   const seenCards = new Map<string, number>();
   return (
     <section data-testid={TESTIDS.jinnangRack} aria-label="手牌架" className="stacked-hand">
-      {skillBanner}
-      {!bannerOnly &&
-        (cardCount > 0 ? (
-          <div
-            ref={cardListRef}
-            data-testid={TESTIDS.jinnangHand}
-            className={cardCount > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
-          >
-            {hand.map((cardId, handIndex) => {
-              const occurrence = seenCards.get(cardId) ?? 0;
-              seenCards.set(cardId, occurrence + 1);
-              const key = `${cardId}:${occurrence}`;
-              const option = cardOptions.get(handIndex);
-              if (playWindow !== undefined && !targeting && option?.id !== cardId)
-                throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
-              const reactive = reaction?.playable.some(
-                (entry) => entry.handIndex === handIndex && entry.cardId === cardId,
-              );
-              const selected = selectedHandIndex === handIndex;
-              const state = targeting
-                ? "target"
-                : option !== undefined
-                  ? option.available
-                    ? "available"
-                    : "unavailable"
-                  : reactive
-                    ? "reaction"
-                    : "inspect";
-              const unavailableReason =
-                state === "inspect"
-                  ? JINNANG_WRONG_PHASE
-                  : option !== undefined && !option.available
-                    ? jinnangUnavailableReason(option)
-                    : undefined;
-              let onPick: (() => void) | undefined;
-              if (option !== undefined) onPick = () => select(selected ? null : option);
-              else if (reactive && reaction !== undefined)
-                onPick = () => reaction.onSelect(handIndex);
-              return (
-                <RackCard
-                  key={key}
-                  cardId={cardId}
-                  handIndex={handIndex}
-                  state={state}
-                  selected={selected}
-                  locked={playWindow !== undefined && !playWindow.canSelect}
-                  detailOpen={detailKey === key}
-                  onSelect={onPick}
-                  onInspect={() => onInspect({ kind: "jinnang", key, cardId, unavailableReason })}
-                />
-              );
-            })}
-            {skills.map((option) => {
-              const slot = heroes.find(({ heroId }) => heroId === option.skillHeroId);
-              if (slot === undefined) throw new Error(`出牌技能卡缺少名将 ${option.skillHeroId}`);
-              return (
-                <SkillCard
-                  key={option.id}
-                  option={option}
-                  slot={slot}
-                  selected={playWindow?.selected?.id === option.id}
-                  locked={playWindow?.canSelect !== true}
-                  onSelect={select}
-                  onInspect={(target) => onInspect({ kind: "skill", target })}
-                />
-              );
-            })}
-          </div>
-        ) : (
-          <p className="hand-rack-empty">暂无锦囊</p>
-        ))}
+      {cardCount > 0 ? (
+        <div
+          ref={cardListRef}
+          data-testid={TESTIDS.jinnangHand}
+          className={cardCount > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
+        >
+          {hand.map((cardId, handIndex) => {
+            const occurrence = seenCards.get(cardId) ?? 0;
+            seenCards.set(cardId, occurrence + 1);
+            const key = `${cardId}:${occurrence}`;
+            const option = cardOptions.get(handIndex);
+            if (playWindow !== undefined && !targeting && option?.id !== cardId)
+              throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
+            const reactive = reaction?.playable.some(
+              (entry) => entry.handIndex === handIndex && entry.cardId === cardId,
+            );
+            const selected = selectedHandIndex === handIndex;
+            const state = targeting
+              ? "target"
+              : option !== undefined
+                ? option.available
+                  ? "available"
+                  : "unavailable"
+                : reactive
+                  ? "reaction"
+                  : "inspect";
+            const unavailableReason =
+              state === "inspect"
+                ? JINNANG_WRONG_PHASE
+                : option !== undefined && !option.available
+                  ? jinnangUnavailableReason(option)
+                  : undefined;
+            let onPick: (() => void) | undefined;
+            if (option !== undefined) onPick = () => select(selected ? null : option);
+            else if (reactive && reaction !== undefined)
+              onPick = () => reaction.onSelect(handIndex);
+            return (
+              <RackCard
+                key={key}
+                cardId={cardId}
+                handIndex={handIndex}
+                state={state}
+                selected={selected}
+                locked={playWindow !== undefined && !playWindow.canSelect}
+                detailOpen={detailKey === key}
+                onSelect={onPick}
+                onInspect={() => onInspect({ kind: "jinnang", key, cardId, unavailableReason })}
+              />
+            );
+          })}
+          {skills.map((option) => {
+            const slot = heroes.find(({ heroId }) => heroId === option.skillHeroId);
+            if (slot === undefined) throw new Error(`出牌技能卡缺少名将 ${option.skillHeroId}`);
+            return (
+              <SkillCard
+                key={option.id}
+                option={option}
+                slot={slot}
+                selected={playWindow?.selected?.id === option.id}
+                locked={playWindow?.canSelect !== true}
+                onSelect={select}
+                onInspect={(target) => onInspect({ kind: "skill", target })}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <p className="hand-rack-empty">暂无锦囊</p>
+      )}
     </section>
   );
 });
