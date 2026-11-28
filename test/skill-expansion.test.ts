@@ -8,8 +8,17 @@ import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
 import { armHero } from "@dafung/core/engine/testing";
-import { giveTreasure } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  armVisitor,
+  giveTreasure,
+  grantProperty,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -218,6 +227,78 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       treasureId: otherTreasure.id,
     });
     expect(e.players[meSeat].cash).toBe(cash0 + 100);
+  });
+
+  it("清偿交割在公开战报逐席记录技能入账，渔利的触发款与实得金额各自可读", () => {
+    const e = prepared(11, SEATS3);
+    const tradeCity = "prop-xianyang";
+    const offered = TREASURES.find((treasure) => treasure.id === "edict")!;
+    const liquidation = TREASURES.find((treasure) => treasure.id === "duanxian")!;
+    arm(e, 0, "mizhu", "delongwangshu");
+    arm(e, 2, "zhugeliang", "yuli");
+    setCash(e, 0, 1000);
+    setCash(e, 1, 9000);
+    setCash(e, 2, 9000);
+    giveTreasure(e, 0, [liquidation]);
+    giveTreasure(e, 1, [offered]);
+    grantProperty(e, 1, tradeCity, 1);
+    placePlayer(e, 0, AT(tradeCity));
+    armVisitor(e, tradeCity, 1);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingTreasureOwner" });
+    const logOffset = e.log.length;
+
+    e.submitCommand({
+      type: "resolveTreasureOwner",
+      action: { type: "premium", treasureId: offered.id },
+    });
+    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
+    e.submitCommand({
+      type: "confirmBankruptcySettle",
+      assets: [{ kind: "treasure", id: liquidation.id }],
+    });
+
+    expect(e.players.map((player) => player.cash)).toEqual([300, 11400, 9050]);
+    expect(e.gameEvents).toContainEqual(
+      expect.objectContaining({ kind: "treasureTraded", price: 2400, fromReserve: true }),
+    );
+    expect(
+      e.gameEvents.filter((event) => event.kind === "cashChanged" && event.reason === "skill"),
+    ).toMatchObject([
+      { seat: 0, delta: 100 },
+      { seat: 2, delta: 50 },
+    ]);
+    const publicLog = projectGameLog(e.log, logOffset);
+    const trigger = publicLog.find((line) => line.detail.startsWith("skillFire owner=p2 "));
+    expect(trigger?.detail).toContain("moment=CashLost subject=p0 die=- amount=2400 ");
+    expect(trigger?.amount).toBeUndefined();
+    const cashRows = publicLog.filter((line) => line.detail.startsWith("skillCash "));
+    expect(cashRows).toMatchObject([
+      {
+        player: "魏",
+        detail:
+          "skillCash owner=p0 seat=0 hero=mizhu skill=delongwangshu moment=TreasureGained delta=100 cashAfter=300",
+        amount: 100,
+      },
+      {
+        player: "吴",
+        detail:
+          "skillCash owner=p2 seat=2 hero=zhugeliang skill=yuli moment=CashLost delta=50 cashAfter=9050",
+        amount: 50,
+      },
+    ]);
+    const cashBySeat = e.players.map(({ guohao }) =>
+      publicLog.reduce(
+        (total, line) => (line.player === guohao ? total + (line.amount ?? 0) : total),
+        0,
+      ),
+    );
+    expect(cashBySeat).toEqual([-700, 2400, 50]);
+    expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/得陇望蜀.*获得 100 两/),
+        expect.stringMatching(/渔利.*获得 50 两/),
+      ]),
+    );
   });
 
   it("玉碎:失宝 +80 两;他人失宝不触发(scope self)", () => {

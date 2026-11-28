@@ -427,7 +427,15 @@ describe("锦囊使用回路(T2)", () => {
   });
 });
 
-import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  grantProperty,
+  pinDice,
+  setCash,
+  setDefense,
+} from "@dafung/core/engine/planter";
+import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 
 // ──────────────────────────── 目标段与指向他人(T3)────────────────────────────
 describe("锦囊目标段(T3)", () => {
@@ -817,7 +825,7 @@ describe("连环计·二虎竞食(T4)", () => {
     expect(e.activePlayer.jinnangHand).toEqual([]); // 已消耗
     // 结算:读战报的骰点,断言三态之一的钱流不变量
     const duel = e.log.filter((l) => l.detail.includes("jinnangDuel"));
-    expect(duel.length).toBeGreaterThanOrEqual(1); // 结果行(胜负两条或平局一条)
+    expect(duel.length).toBeGreaterThanOrEqual(1); // 至少有拼点结果
     const winnerLine = duel.find((l) => l.detail.includes("winner="));
     const loserLine = duel.find((l) => l.detail.includes("loser="));
     if (winnerLine && loserLine) {
@@ -829,6 +837,55 @@ describe("连环计·二虎竞食(T4)", () => {
       expect(duel.some((l) => l.detail.includes("tie"))).toBe(true); // 平局作废
     }
   });
+
+  it.each<{ loserCash: number; balances: number[]; payments: [string, number][] }>([
+    {
+      loserCash: 900,
+      balances: [10400, 500, 10300],
+      payments: [
+        ["秦", -400],
+        ["魏", 400],
+      ],
+    },
+    {
+      loserCash: 125,
+      balances: [10125, 0, 10300],
+      payments: [
+        ["秦", -125],
+        ["魏", 125],
+      ],
+    },
+    { loserCash: 0, balances: [10000, 0, 10300], payments: [] },
+  ])(
+    "秦有 $loserCash 两时，连环计公开日志与座位余额按实赔对账",
+    ({ loserCash, balances, payments }) => {
+      const seats = ["魏", "秦", "蜀"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
+      const e = makeEngine(11, seats);
+      finishSetup(e);
+      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      giveJinnang(e, 0, ["连环计"]);
+      giveJinnang(e, 1, []);
+      giveJinnang(e, 2, []);
+      setCash(e, 0, 10000);
+      setCash(e, 1, loserCash);
+      setCash(e, 2, 10000);
+      pinDice(e, "duel", [2, 6]);
+
+      const play = { type: "useJinnang", cardId: "连环计", handIndex: 0 } as const;
+      e.submitCommand(play);
+      e.submitCommand({ ...play, targets: [1] });
+      const logOffset = projectSeatSummary(e, 1).log.length;
+      e.submitCommand({ ...play, targets: [2] });
+
+      const summary = projectSeatSummary(e, 1);
+      const amounts = summary.log
+        .slice(logOffset)
+        .filter((line) => line.amount !== undefined)
+        .map(({ player, amount }) => [player, amount]);
+      expect(summary.players.map((player) => player.cash)).toEqual(balances);
+      expect(amounts).toEqual([["蜀", 300], ...payments]);
+    },
+  );
 
   it("两人局连环计灰置「对手不足」(可用目标 <2)", () => {
     const e = makeEngine(42);

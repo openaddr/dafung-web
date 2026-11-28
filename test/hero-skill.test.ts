@@ -15,6 +15,7 @@ import { hasUsableJinnang, isSkillOption, skillOptionId } from "@dafung/core/eng
 import { botAct, heroSkillIntent } from "@dafung/core/engine/bot";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { armPhase, grantProperty, placePlayer, setDefense } from "@dafung/core/engine/planter";
+import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -208,10 +209,14 @@ describe("主动技结算(#188 档 3)", () => {
     const hua = armSkill(e, "huatuo", "zhenji");
     hua.cash = 1000;
     e.players[1].stamina = 90;
+    const logOffset = e.log.length;
     e.resolveHeroSkill("huatuo", "zhenji"); // 入目标段
     e.resolveHeroSkill("huatuo", "zhenji", [1]); // 提交目标
     expect(hua.cash).toBe(900); // 付 100
     expect(e.players[1].stamina).toBe(100); // 90 + 30 → clamp 100
+    const cashRows = projectGameLog(e.log, logOffset).filter((line) => line.amount !== undefined);
+    expect(cashRows).toMatchObject([{ player: hua.guohao, amount: -100 }]);
+    expect(cashRows[0].detail).toContain(`heroRelief owner=${hua.id} skill=zhenji`);
   });
 
   it("擂鼓:本回合掷骰步数 +2(骰面不变),行军后清零;快照往返:冷却/目标段/加成保真", () => {

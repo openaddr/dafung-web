@@ -11,6 +11,7 @@ import type { TreasureDef } from "./treasures";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import { startMoment, type MomentContinuation, type PendingMoment } from "./moment-stages";
+import { grantSkillCash, type EffectCtx } from "./effects";
 import {
   computeChoices,
   respondSkillChoice,
@@ -796,14 +797,9 @@ export class GameEngine {
     return b;
   }
 
-  /** 效果注册表专用通道:技能得银(+现金;skill 战报由派发器统一记录)。
-   *  防连锁:此处【不】派发 CashGained——CashGained 仅在经济结算点(补给/事件得款/交涉收款)派发,
-   *  效果层收益不递归(技能给钱再触发得银技能会指数放大技能链,框架层禁止;见 docs/explanation/时机框架.md)。
-   *  浮字由 cashChanged(reason=skill) 事件在 fx 面派生(#719 死写删除)。 */
-  grantSkillCash(seat: number, amount: number): void {
-    const p = this.players[seat];
-    p.cash += amount;
-    emitGameEvent(this, seat, { kind: "cashChanged", delta: amount, reason: "skill" }); // 事件流(#385):技能得银(被动技击发口;不派发 CashGained 的防连锁口径不变)
+  /** 效果注册表专用通道，技能银两变动不派发得银、失银时机。 */
+  grantSkillCash(seat: number, amount: number, ctx: EffectCtx): void {
+    grantSkillCash(this, seat, amount, ctx);
   }
 
   /** 在所在规则节点派发前、时、后三阶段。可暂停的规则点须声明续接操作。 */

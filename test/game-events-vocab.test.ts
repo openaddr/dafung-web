@@ -542,14 +542,33 @@ describe("事件流(#385 缺口 5):拦检失败/中招/窃宝/技得银", () => 
     expect(user.treasures.map((x) => x.id)).toEqual(["seal-1"]);
   });
 
-  it("被动技得银:grantSkillCash 产出 cashChanged(reason=skill),浮字与金额同口径", () => {
+  it("技能银两变动的事件和日志记录相同方向，零差额无银两日志", () => {
     const e = makeEngine(3);
     finishSetup(e);
     beginGameEventBatch(e);
-    e.grantSkillCash(0, 50);
-    const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["cashChanged"]);
-    expect(events[0]).toMatchObject({ kind: "cashChanged", seat: 0, delta: 50, reason: "skill" });
+    const logOffset = e.log.length;
+    const ctx = {
+      moment: "CashLost" as const,
+      subject: 1,
+      owner: 0,
+      slotHeroId: "zhugeliang",
+      skillId: "yuli",
+    };
+    e.grantSkillCash(0, 50, ctx);
+    e.grantSkillCash(1, -20, ctx);
+    e.grantSkillCash(1, 0, ctx);
+
+    expect(e.snapshot().events).toMatchObject([
+      { kind: "cashChanged", seat: 0, delta: 50, reason: "skill" },
+      { kind: "cashChanged", seat: 1, delta: -20, reason: "skill" },
+      { kind: "cashChanged", seat: 1, delta: 0, reason: "skill" },
+    ]);
+    const cashRows = e.log.slice(logOffset);
+    expect(cashRows).toMatchObject([
+      { player: e.players[0].guohao, amount: 50 },
+      { player: e.players[1].guohao, amount: -20 },
+    ]);
+    expect(cashRows[1].detail).toContain("skillCash owner=p0 seat=1");
   });
 });
 

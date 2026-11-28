@@ -206,6 +206,9 @@ it("袭扰触发放逐时按阶段停在应答，重连后续跑其余技能与�
   expect(restored.players[1].stamina).toBe(35);
   expect(restored.players[1].cash).toBe(10031);
   expect(
+    restored.log.filter((line) => line.detail.startsWith("skillCash ")).map((line) => line.amount),
+  ).toEqual([7, 11, 13]);
+  expect(
     restored.snapshot().events.flatMap((ev) => (ev.kind === "skillFired" ? [ev.skillId] : [])),
   ).toEqual(["stamina-loss-during", "stamina-loss-after"]);
   expect(restored.players[0].skipTurns).toBe(1);

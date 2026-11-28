@@ -306,7 +306,7 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   expect(g.activeIndex).toBe(3);
 
   const turnBefore = grantTestSkill("test-burn-turn-before", "TurnEnd", "before", (engine, ctx) => {
-    engine.grantSkillCash(ctx.owner, 1);
+    engine.grantSkillCash(ctx.owner, 1, ctx);
     return true;
   });
   const turnChoice = grantTestSkill(
@@ -316,7 +316,7 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
     defineChoiceEffect("TurnEnd", offerChoice),
   );
   const turnAfter = grantTestSkill("test-burn-turn-after", "TurnEnd", "after", (engine, ctx) => {
-    engine.grantSkillCash(ctx.owner, 1);
+    engine.grantSkillCash(ctx.owner, 1, ctx);
     return true;
   });
   const gainChoice = grantTestSkill(
