@@ -20,7 +20,10 @@ const rules: Array<[RegExp, string[]]> = [
   ],
   [/^scripts\/.+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
   [/^scripts\/headless-(?:lobby|player)\.ts$/, ["test:protocol"]],
-  [/^scripts\/mcp-(?:player(?:-http|-tools)?|test-room|test-rooms)\.ts$/, []],
+  [
+    /^scripts\/mcp-(?:player(?:-http|-tools)?|test-room|test-rooms|seat-(?:client|decision|wait))\.ts$/,
+    [],
+  ],
   [/^scripts\/rule-docs\.ts$/, ["check:rule-docs"]],
   [/\.md$|^scripts\/check-retired-phrases\.ts$/, ["check:retired"]],
   [

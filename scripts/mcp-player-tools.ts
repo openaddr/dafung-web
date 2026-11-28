@@ -1,11 +1,14 @@
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "@dafung/core/engine/constants";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerSubmission } from "@dafung/core/protocol/wire";
 import { RoomError } from "@dafung/core/room/room";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { EventCursorExpired } from "./mcp-test-room";
+import { projectMcpSeatDecision, type McpSeatDecision } from "./mcp-seat-decision";
+import { MAX_MCP_SEAT_WAIT_MS, type McpSeatWaitResult } from "./mcp-seat-wait";
+import { EventCursorExpired, type McpSeatNotice } from "./mcp-test-room";
 import type { McpTestRooms } from "./mcp-test-rooms";
 
 const DEFAULT_LOG_PAGE_SIZE = 32;
@@ -78,12 +81,46 @@ const createRoomInput = z
     },
   );
 
-function toolResult(data: Record<string, unknown>, isError = false): CallToolResult {
+function toolResult(data: object, isError = false): CallToolResult {
   return {
     content: [{ type: "text", text: JSON.stringify(data) }],
-    structuredContent: data,
     isError,
   };
+}
+
+async function reply(action: () => object | Promise<object>): Promise<CallToolResult> {
+  try {
+    return toolResult(await action());
+  } catch (error) {
+    return toolResult(
+      {
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof RoomError ? { status: error.status } : {}),
+        ...(error instanceof EventCursorExpired
+          ? { reasonCode: "eventCursorExpired", resync: "observe_seat" }
+          : {}),
+      },
+      true,
+    );
+  }
+}
+
+export type McpSeatDecisionReply = McpSeatWaitResult<McpSeatDecision, McpSeatNotice>;
+
+function seatNotices(events: readonly GameEvent[], seat: number): McpSeatNotice[] {
+  return events.filter((event): event is McpSeatNotice => {
+    switch (event.kind) {
+      case "peekApplied":
+        return event.viewerSeat === seat;
+      case "treasureTraded":
+        return event.buyerSeat === seat || event.sellerSeat === seat;
+      case "bankruptcySettled":
+      case "bankruptcySwept":
+        return event.seat === seat || event.creditor?.seat === seat;
+      default:
+        return false;
+    }
+  });
 }
 
 interface McpPlayerSession {
@@ -107,25 +144,14 @@ export function createMcpPlayerServer(rooms: McpTestRooms, session?: McpPlayerSe
     inputSchema: z.ZodType<Input>,
     action: (input: Input) => Record<string, unknown> | Promise<Record<string, unknown>>,
   ): void {
-    server.registerTool(name, { description, inputSchema }, async (input) => {
-      try {
-        return await rooms.run(async () => {
+    server.registerTool(name, { description, inputSchema }, (input) =>
+      reply(() =>
+        rooms.run(() => {
           session?.assertOpen();
-          return toolResult(await action(input));
-        });
-      } catch (error) {
-        return toolResult(
-          {
-            error: error instanceof Error ? error.message : String(error),
-            ...(error instanceof RoomError ? { status: error.status } : {}),
-            ...(error instanceof EventCursorExpired
-              ? { reasonCode: "eventCursorExpired", resync: "observe_seat" }
-              : {}),
-          },
-          true,
-        );
-      }
-    });
+          return action(input);
+        }),
+      ),
+    );
   }
 
   register("list_maps", "列出可选地图及地图编号。", z.strictObject({}), () => ({
@@ -184,17 +210,62 @@ export function createMcpPlayerServer(rooms: McpTestRooms, session?: McpPlayerSe
     }),
     (input) => rooms.get(input.roomId).observe(input, input.eventCursor, input.untilEventCursor),
   );
+  server.registerTool(
+    "wait_for_decision",
+    {
+      description: `等待本席新的抉择、候选或权限变化、应答窗口、重要通知或终局。自动续读事件，等待上限 ${MAX_MCP_SEAT_WAIT_MS} 毫秒。timeoutMs 为 0 时即时检查。使用当前 decisionPoint 操作，permissions.decisionPoint 为 null 时丢弃旧抉择。`,
+      inputSchema: z.strictObject({
+        ...credentials,
+        timeoutMs: index.max(MAX_MCP_SEAT_WAIT_MS).default(MAX_MCP_SEAT_WAIT_MS),
+      }),
+    },
+    (input, { mcpReq: { signal } }) =>
+      reply(async () => {
+        const roomForRead = () => {
+          signal.throwIfAborted();
+          session?.assertOpen();
+          return rooms.get(input.roomId);
+        };
+        const waiter = roomForRead().seatWait(input);
+        return waiter.next(
+          (eventCursor, readSignal) =>
+            rooms.run(() => {
+              readSignal.throwIfAborted();
+              const room = roomForRead();
+              if (room.seatWait(input) !== waiter)
+                throw new RoomError(409, "本席连接已更换，请重新等待当前抉择");
+              let observation;
+              let eventGap: true | undefined;
+              try {
+                observation = room.observe(input, eventCursor);
+              } catch (error) {
+                if (!(error instanceof EventCursorExpired)) throw error;
+                observation = room.observe(input);
+                eventGap = true;
+              }
+              return {
+                decision: projectMcpSeatDecision(observation),
+                eventCursor: observation.eventCursor,
+                hasMoreEvents: observation.hasMoreEvents,
+                notices: seatNotices(observation.events, input.seat),
+                eventGap,
+              };
+            }),
+          { timeoutMs: input.timeoutMs, signal },
+        );
+      }),
+  );
   register(
     "read_board",
-    "读取本席所见沙盘、城格和城池归属。",
-    z.strictObject(credentials),
-    (input) => rooms.get(input.roomId).readBoard(input),
+    "读取本席所见沙盘和城池归属。传入 tileIndices 只读指定城格。",
+    z.strictObject({ ...credentials, tileIndices: z.array(index).min(1).optional() }),
+    (input) => rooms.get(input.roomId).readBoard(input, input.tileIndices),
   );
   register(
     "read_seat_details",
-    "读取诸侯公开资料和本席手牌。",
-    z.strictObject(credentials),
-    (input) => rooms.get(input.roomId).readSeatDetails(input),
+    "读取诸侯公开资料和本席手牌。传入 targetSeat 只读该座位。",
+    z.strictObject({ ...credentials, targetSeat: index.optional() }),
+    (input) => rooms.get(input.roomId).readSeatDetails(input, input.targetSeat),
   );
   register(
     "read_log",

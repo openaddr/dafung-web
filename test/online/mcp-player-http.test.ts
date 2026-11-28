@@ -1,29 +1,16 @@
 import { expect, it } from "bun:test";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
-import type { SeatIntent, SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
-import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import type { PlayerSubmission, SubmissionResultMsg } from "@dafung/core/protocol/wire";
-import type { LobbyView } from "@dafung/core/room/seat-projection";
+import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { serveMcpPlayerHttp } from "../../scripts/mcp-player-http";
+import {
+  McpSeatClient,
+  readMcpToolResult,
+  type McpSeatIntentResult,
+} from "../../scripts/mcp-seat-client";
 
 const timeout = { timeout: 3_000 };
-
-type SeatView = Pick<
-  SeatInteractionView<SeatSnapshot>,
-  "capital" | "decisionPoint" | "jinnang" | "reaction"
-> & {
-  snapshot: Pick<SeatSnapshot, "phase" | "turnPhase" | "winner" | "winReason">;
-};
-
-interface Observation {
-  room: LobbyView;
-  nowMs: number;
-  view: SeatView | null;
-  events: readonly GameEvent[];
-}
 
 function session(url: URL) {
   const client = new Client({ name: "dafung-player-http-test", version: "1.0.0" });
@@ -31,54 +18,33 @@ function session(url: URL) {
   const request = (name: string, args: Record<string, unknown>) =>
     client.callTool({ name, arguments: args }, timeout);
   return {
+    client,
     transport,
     connect: () => client.connect(transport, timeout),
     close: () => client.close(),
-    request,
     async call<T>(name: string, args: Record<string, unknown>) {
-      const result = await request(name, args);
-      if (result.isError || result.structuredContent === undefined)
-        throw new Error(`${name}: ${JSON.stringify(result.content)}`);
-      return result.structuredContent as T;
+      return readMcpToolResult<T>(name, await request(name, args));
     },
   };
 }
 
-function player(client: ReturnType<typeof session>, credentials: RoomSeatCredentials) {
-  return {
-    async observe() {
-      const result = await client.call<Observation>("observe_seat", { ...credentials });
-      const { view } = result;
-      if (view === null) throw new Error(`座位 ${credentials.seat} 尚未收到开局摘要`);
-      return { ...result, view };
-    },
-    act(intent: SeatIntent, observedPoint: string | null) {
-      return client.call<{
-        status: string;
-        receipt?: SubmissionResultMsg;
-        submission?: PlayerSubmission;
-      }>("act_as_seat", { ...credentials, intent, observedPoint });
-    },
-    async submit(submission: PlayerSubmission) {
-      const { receipt } = await client.call<{ receipt: SubmissionResultMsg }>("submit_as_seat", {
-        ...credentials,
-        submission,
-      });
-      return receipt;
-    },
-  };
+async function observe(seat: McpSeatClient) {
+  const result = await seat.observe();
+  const { view } = result;
+  if (view === null) throw new Error("座位尚未收到开局摘要");
+  return { ...result, view };
 }
 
-async function chooseCapital(seat: ReturnType<typeof player>) {
-  const { view } = await seat.observe();
+async function chooseCapital(seat: McpSeatClient) {
+  const { view } = await observe(seat);
   const candidate = view.capital?.options.find(({ available }) => available);
   if (candidate === undefined || view.decisionPoint === null)
     throw new Error("缺少本席选都候选或决策点");
   await seat.act({ type: "selectCapital", tileIndex: candidate.tileIndex }, view.decisionPoint);
-  const { submission, receipt } = await seat.act({ type: "confirm" }, view.decisionPoint);
-  if (submission === undefined || receipt === undefined) throw new Error("选都缺少提交或回执");
-  expect(receipt.outcome).toBe("accepted");
-  return { submission, receipt };
+  const result = await seat.act({ type: "confirm" }, view.decisionPoint);
+  if (result.status !== "submitted") throw new Error("选都缺少提交或回执");
+  expect(result.receipt.outcome).toBe("accepted");
+  return result;
 }
 
 it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进反应超时、起摇和终局", async () => {
@@ -107,50 +73,83 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     expect(guestCredentials).toMatchObject({ roomId, seat: 1 });
     await hostClient.call("pick_map", { ...hostCredentials, mapId: "guanzhong" });
     await hostClient.call("start_game", { ...hostCredentials });
-    const host = player(hostClient, hostCredentials);
-    const capital = await chooseCapital(player(guestClient, guestCredentials));
-    expect(await host.submit(capital.submission)).toMatchObject({
-      outcome: "rejected",
-      reasonCode: "wrongSeat",
-    });
+    const host = new McpSeatClient(hostClient.client, hostCredentials, timeout);
+    const guest = new McpSeatClient(guestClient.client, guestCredentials, timeout);
+    const capital = await chooseCapital(guest);
+    const { submissionId } = capital.submission;
+    const beforeDisconnect = await observe(guest);
+    const map = await guest.readMap();
+    expect(map).toHaveLength(28);
+    expect(map[0]).not.toHaveProperty("owner");
+    const { receipt: foreign } = await hostClient.call<{ receipt: SubmissionResultMsg }>(
+      "submit_as_seat",
+      { ...hostCredentials, submission: capital.submission },
+    );
+    expect(foreign).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
 
     await guestClient.transport.terminateSession();
     await guestClient.close();
+    expect(await guest.readMap()).toEqual(map);
     const closedSession = await fetch(http.url, {
       headers: { "Mcp-Session-Id": guestSessionId, Accept: "text/event-stream" },
     });
     expect(closedSession.status).toBe(404);
-    expect((await host.observe()).room.seats[1].online).toBe(false);
+    expect((await observe(host)).room.seats[1].online).toBe(false);
 
     await resumedClient.connect();
     expect(resumedClient.transport.sessionId).not.toBe(guestSessionId);
-    expect(await resumedClient.request("observe_seat", { ...guestCredentials })).toMatchObject({
-      isError: true,
-      structuredContent: { status: 409 },
-    });
+    await expect(resumedClient.call("observe_seat", { ...guestCredentials })).rejects.toMatchObject(
+      { status: 409 },
+    );
     await chooseCapital(host);
-    expect(
-      await resumedClient.request("reconnect_seat", {
+    await expect(
+      resumedClient.call("reconnect_seat", {
         ...guestCredentials,
         seatToken: hostCredentials.seatToken,
       }),
-    ).toMatchObject({ isError: true, structuredContent: { status: 401 } });
-    await resumedClient.call("reconnect_seat", { ...guestCredentials });
-    const guest = player(resumedClient, guestCredentials);
-    const { view: opening } = await guest.observe();
+    ).rejects.toMatchObject({ status: 401 });
+    const lostReply = new Error("MCP 回包在送达座位客户端之前丢失");
+    let dropLandReply = false;
+    let lostSubmissionId: string | undefined;
+    let landAttempts = 0;
+    const rejoined = await guest.reconnect({
+      async callTool(request, options) {
+        const reply = await resumedClient.client.callTool(request, options);
+        if (dropLandReply && request.name === "act_as_seat") {
+          landAttempts++;
+          if (landAttempts === 1) {
+            const result = readMcpToolResult<McpSeatIntentResult>(request.name, reply);
+            if (result.status !== "submitted") throw new Error("服务端未生成购城提交");
+            lostSubmissionId = result.submission.submissionId;
+            throw lostReply;
+          }
+        }
+        return reply;
+      },
+    });
+    expect(rejoined.eventCursor).not.toBe(beforeDisconnect.eventCursor);
+    expect(rejoined.events).toEqual([]);
+    expect(rejoined.eventGap).toBeNull();
+    const { view: opening } = rejoined;
+    if (opening === null) throw new Error("客席重连缺少开局摘要");
     const levy = opening.jinnang?.options.find(
       ({ id, available }) => id === "横征暴敛" && available,
     );
     if (levy?.handIndex === undefined || opening.decisionPoint === null)
       throw new Error("缺少客席首回合出牌决策");
+    const { hand } = await guest.readSeatDetails();
+    expect(hand?.[levy.handIndex]).toBe("横征暴敛");
     const { requestId: _requestId, ...originalReceipt } = capital.receipt;
-    expect(await guest.submit(capital.submission)).toEqual(originalReceipt);
+    expect(await guest.retrySubmission(submissionId)).toEqual(originalReceipt);
+    expect((await observe(guest)).view.snapshot.players[1].cash).toBe(
+      opening.snapshot.players[1].cash,
+    );
 
     await guest.act({ type: "selectCard", handIndex: levy.handIndex }, opening.decisionPoint);
     expect(await guest.act({ type: "confirm" }, opening.decisionPoint)).toMatchObject({
       receipt: { outcome: "accepted" },
     });
-    const { view: responding, nowMs } = await host.observe();
+    const { view: responding, nowMs } = await observe(host);
     expect(responding.reaction).toMatchObject({
       kind: "jinnang",
       canRespond: true,
@@ -158,19 +157,33 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     });
     const deadlineAt = responding.reaction?.deadlineAt;
     if (deadlineAt === null || deadlineAt === undefined) throw new Error("反应窗缺少限期");
-    expect(
-      await resumedClient.request("advance_room_clock", {
+    const autopilot = responding.autopilot;
+    if (autopilot === undefined) throw new Error("反应席缺少托管权限");
+    expect(await host.waitForDecision(0)).toMatchObject({
+      status: "decision",
+      decision: {
+        decisionPoint: responding.decisionPoint,
+        decision: { kind: "respondReaction", deadlineAt },
+      },
+    });
+    await expect(
+      resumedClient.call("advance_room_clock", {
         roomId,
         clockToken: guestCredentials.seatToken,
         ms: deadlineAt - nowMs,
       }),
-    ).toMatchObject({ isError: true, structuredContent: { status: 403 } });
+    ).rejects.toMatchObject({ status: 403 });
     const advance = (ms: number) =>
       hostClient.call("advance_room_clock", { roomId, clockToken, ms });
     await advance(deadlineAt - nowMs - 1);
-    expect((await host.observe()).view.reaction).toMatchObject({ canRespond: true, deadlineAt });
+    expect((await observe(host)).view.reaction).toMatchObject({ canRespond: true, deadlineAt });
     await advance(1);
-    const { view: afterReaction, events } = await guest.observe();
+    expect(await host.waitForDecision(0)).toEqual({
+      status: "notice",
+      permissions: { decisionPoint: null, autopilot },
+    });
+    expect(await host.waitForDecision(0)).toEqual({ status: "waiting" });
+    const { view: afterReaction, events } = await observe(guest);
     expect(afterReaction.reaction).toBeNull();
     expect(events.find(({ kind }) => kind === "reactionAnswered")).toMatchObject({
       seat: 0,
@@ -181,30 +194,47 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
       receipt: { outcome: "accepted" },
     });
     await advance(AUTO_ROLL_DELAY_MS - 1);
-    expect((await guest.observe()).view.snapshot.turnPhase).toBe("Roll");
+    expect((await observe(guest)).view.snapshot.turnPhase).toBe("Roll");
     await advance(1);
-    const { view: landing } = await guest.observe();
-    expect(
-      await guest.act({ type: "chooseLand", command: "buyProperty" }, landing.decisionPoint),
-    ).toMatchObject({ receipt: { outcome: "accepted" } });
+    const { view: landing } = await observe(guest);
+    dropLandReply = true;
+    await expect(
+      guest.act({ type: "chooseLand", command: "buyProperty" }, landing.decisionPoint),
+    ).rejects.toBe(lostReply);
+    expect(landAttempts).toBe(1);
+    if (lostSubmissionId === undefined) throw new Error("服务端未生成购城提交");
+    await expect(guest.retrySubmission(lostSubmissionId)).rejects.toThrow("未保存原提交");
 
-    const guestEnd = await guest.observe();
+    const guestEnd = await observe(guest);
     expect(guestEnd.events.find(({ kind }) => kind === "propertyBought")).toMatchObject({
       propertyId: "prop-jiange",
       seat: 1,
     });
-    for (const { view } of [await host.observe(), guestEnd]) {
+    const { board } = await guest.readBoard();
+    expect(board.cities.find(({ property }) => property.id === "prop-jiange")?.owner?.seat).toBe(1);
+    for (const { view } of [await observe(host), guestEnd]) {
       expect(view.snapshot).toMatchObject({
         phase: "GameOver",
         winner: "p0",
         winReason: "TargetNetWorth",
       });
     }
+    if (!("logOffset" in originalReceipt)) throw new Error("选都回执缺少日志行号");
+    const log = await guest.readReceiptLog(submissionId);
+    expect(log.offset).toBe(originalReceipt.logOffset);
+    expect(log.entries).toHaveLength(8);
+    expect(log.entries[0]).toMatchObject({ offset: originalReceipt.logOffset, category: "cmd" });
+    expect(log.entries[0]).not.toHaveProperty("detail");
 
     await hostClient.call("reconnect_seat", { ...guestCredentials });
-    await guest.observe();
+    const newStream = await observe(guest);
+    expect(newStream.eventGap).toEqual({
+      reasonCode: "eventCursorExpired",
+      afterCursor: guestEnd.eventCursor,
+      resumedAtCursor: newStream.eventFromCursor,
+    });
     await resumedClient.transport.terminateSession();
-    expect((await host.observe()).room.seats[1].online).toBe(true);
+    expect((await observe(host)).room.seats[1].online).toBe(true);
   } finally {
     await Promise.all([
       hostClient.close(),

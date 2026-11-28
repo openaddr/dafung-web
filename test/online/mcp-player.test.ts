@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { createMcpPlayerServer } from "../../scripts/mcp-player-tools";
+import { McpSeatClient, McpToolError, readMcpToolResult } from "../../scripts/mcp-seat-client";
 import type { McpTestRoom } from "../../scripts/mcp-test-room";
 import { McpTestRooms } from "../../scripts/mcp-test-rooms";
 
@@ -20,10 +21,7 @@ const timeout = { timeout: 3_000 };
 
 function toolCaller(mcp: Client) {
   return async function call<T>(name: string, args: Record<string, unknown>) {
-    const response = await mcp.callTool({ name, arguments: args }, timeout);
-    if (response.isError || response.structuredContent === undefined)
-      throw new Error(`${name}: ${JSON.stringify(response.content)}`);
-    return response.structuredContent as T;
+    return readMcpToolResult<T>(name, await mcp.callTool({ name, arguments: args }, timeout));
   };
 }
 
@@ -106,7 +104,10 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     await session.connect();
     const { tools } = await mcp.listTools({}, timeout);
     expect(tools.map(({ name }) => name)).toContain("act_as_seat");
-    expect(await call("list_maps", {})).toMatchObject({
+    const maps = await mcp.callTool({ name: "list_maps", arguments: {} }, timeout);
+    expect(maps.content).toEqual([{ type: "text", text: expect.any(String) }]);
+    expect(maps.structuredContent).toBeUndefined();
+    expect(readMcpToolResult("list_maps", maps)).toMatchObject({
       maps: expect.arrayContaining([expect.objectContaining({ id: "guanzhong" })]),
     });
     const { credentials: host, clockToken } = await call<{
@@ -129,7 +130,10 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
       },
       timeout,
     );
-    expect(notHost).toMatchObject({ isError: true, structuredContent: { status: 403 } });
+    expect(notHost.isError).toBe(true);
+    expect(notHost.content).toEqual([{ type: "text", text: expect.any(String) }]);
+    expect(notHost.structuredContent).toBeUndefined();
+    expect(() => readMcpToolResult("pick_map", notHost)).toThrow(McpToolError);
     await call("pick_map", { ...host, mapId: "guanzhong" });
     await call("start_game", { ...host });
 
@@ -200,38 +204,20 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         });
         const current = await observe(actor);
         expect(current.eventCursor).toEqual(expect.any(String));
-        const foreignCursor = await mcp.callTool(
-          {
-            name: "observe_seat",
-            arguments: { ...observer, eventCursor: current.eventCursor },
-          },
-          timeout,
-        );
-        expect(foreignCursor).toMatchObject({ isError: true, structuredContent: { status: 400 } });
+        await expect(
+          call("observe_seat", { ...observer, eventCursor: current.eventCursor }),
+        ).rejects.toMatchObject({ status: 400 });
         await call("disconnect_seat", { ...actor });
-        const wrongToken = await mcp.callTool(
-          {
-            name: "reconnect_seat",
-            arguments: { ...actor, seatToken: observer.seatToken },
-          },
-          timeout,
-        );
-        expect(wrongToken).toMatchObject({ isError: true, structuredContent: { status: 401 } });
+        await expect(
+          call("reconnect_seat", { ...actor, seatToken: observer.seatToken }),
+        ).rejects.toMatchObject({ status: 401 });
         await call("reconnect_seat", { ...actor });
-        const expiredCursor = await mcp.callTool(
-          {
-            name: "observe_seat",
-            arguments: { ...actor, eventCursor: current.eventCursor },
-          },
-          timeout,
-        );
-        expect(expiredCursor).toMatchObject({
-          isError: true,
-          structuredContent: {
-            status: 409,
-            reasonCode: "eventCursorExpired",
-            resync: "observe_seat",
-          },
+        await expect(
+          call("observe_seat", { ...actor, eventCursor: current.eventCursor }),
+        ).rejects.toMatchObject({
+          status: 409,
+          reasonCode: "eventCursorExpired",
+          resync: "observe_seat",
         });
         const rejoined = await observe(actor);
         expect(rejoined.events).toEqual([]);
@@ -272,14 +258,9 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     expect(await act(guest, { type: "pass" }, afterLevy.decisionPoint)).toMatchObject({
       receipt: { outcome: "accepted" },
     });
-    const deniedClock = await mcp.callTool(
-      {
-        name: "advance_room_clock",
-        arguments: { roomId, clockToken: guest.seatToken, ms: AUTO_ROLL_DELAY_MS },
-      },
-      timeout,
-    );
-    expect(deniedClock).toMatchObject({ isError: true, structuredContent: { status: 403 } });
+    await expect(
+      call("advance_room_clock", { roomId, clockToken: guest.seatToken, ms: AUTO_ROLL_DELAY_MS }),
+    ).rejects.toMatchObject({ status: 403 });
     await call("advance_room_clock", { roomId, clockToken, ms: AUTO_ROLL_DELAY_MS - 1 });
     const beforeMarch = await observe(guest);
     expect(beforeMarch.view.snapshot.turnPhase).toBe("Roll");
@@ -347,6 +328,34 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
   expect(closed).toEqual({ protocolErrors: [], filesAfterClose: [] });
 }, 10_000);
 
+it("MCP 座位结果缺少有效的文本或等待结果时显式报错", async () => {
+  expect(() =>
+    readMcpToolResult("observe_seat", { content: [], structuredContent: { view: null } }),
+  ).toThrow("缺少 MCP 文本负载");
+  expect(() =>
+    readMcpToolResult("observe_seat", { content: [{ type: "text", text: "{" }] }),
+  ).toThrow("MCP 文本负载的 JSON 无效");
+  expect(() =>
+    readMcpToolResult("observe_seat", { content: [{ type: "text", text: "[]" }] }),
+  ).toThrow("MCP 文本负载必须是 JSON 对象");
+
+  for (const payload of [
+    {},
+    { status: "decision", decision: { status: "gameOver" } },
+    { status: "decision", decision: { status: "decision" } },
+  ]) {
+    const seat = new McpSeatClient(
+      {
+        async callTool() {
+          return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+        },
+      },
+      { roomId: "test-room", seat: 0, seatToken: "test-token" },
+    );
+    await expect(seat.waitForDecision(0)).rejects.toThrow("wait_for_decision: 等待结果无效");
+  }
+});
+
 it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", async () => {
   const session = stdioPlayer();
   const { call, mcp } = session;
@@ -363,7 +372,10 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       call("advance_room_clock", { roomId: host.roomId, clockToken, ms });
     await call("pick_map", { ...host, mapId: "guanzhong" });
     await call("start_game", host);
-    const opening = await observe();
+    const catchingUp = new McpSeatClient(mcp, host, timeout);
+    const recovering = new McpSeatClient(mcp, host, timeout);
+    const opening = await catchingUp.observe();
+    await recovering.observe();
     const observedPoint = opening.view?.autopilot?.decisionPoint;
     if (observedPoint === undefined) throw new Error("种子 11 缺少托管授权");
     expect(
@@ -381,14 +393,23 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     const third = await observe(second.eventCursor);
     expect(second.events).toHaveLength(32);
     expect(second.hasMoreEvents).toBe(true);
+    const [caughtUp, following] = await Promise.all([catchingUp.observe(), catchingUp.observe()]);
+    expect(caughtUp.eventGap).toBeNull();
+    expect(caughtUp.eventFromCursor).toBe(opening.eventCursor);
+    expect(caughtUp.events.slice(0, 96)).toEqual([
+      ...first.events,
+      ...second.events,
+      ...third.events,
+    ]);
+    expect(caughtUp.events.length).toBeGreaterThan(96);
+    expect(following).toMatchObject({ events: [], eventCursor: caughtUp.eventCursor });
     await tick(2_000);
-    const outdated = await mcp.callTool(
-      { name: "observe_seat", arguments: { ...host, eventCursor: first.eventCursor } },
-      timeout,
-    );
-    expect(outdated).toMatchObject({
-      isError: true,
-      structuredContent: { status: 409, reasonCode: "eventCursorExpired", resync: "observe_seat" },
+    await expect(
+      call("observe_seat", { ...host, eventCursor: first.eventCursor }),
+    ).rejects.toMatchObject({
+      status: 409,
+      reasonCode: "eventCursorExpired",
+      resync: "observe_seat",
     });
 
     let page = await observe(second.eventCursor);
@@ -402,7 +423,19 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     expect(current.view?.snapshot.turnNumber).toBe(21);
     expect(current.events).toEqual(page.events);
     expect(current.eventCursor).toBe(page.eventCursor);
-    expect((await observe(current.eventCursor)).events).toEqual([]);
+    const resumed = await recovering.observe();
+    expect(resumed.events).toEqual(current.events);
+    expect(resumed.eventGap).toEqual({
+      reasonCode: "eventCursorExpired",
+      afterCursor: opening.eventCursor,
+      resumedAtCursor: current.eventFromCursor,
+    });
+    expect(await recovering.observe()).toMatchObject({ events: [], eventGap: null });
+    await call("disconnect_seat", host);
+    await expect(recovering.observe()).rejects.toMatchObject({
+      status: 409,
+      reasonCode: undefined,
+    });
   } finally {
     closed = await session.close();
   }
@@ -444,9 +477,7 @@ it("MCP 会话关闭后，另一会话仍可入座及解散同一间测试房", 
     });
     expect(guest).toMatchObject({ roomId, seat: 1 });
     expect(await call<{ roomId: string }>("dismiss_room", { ...host })).toEqual({ roomId });
-    expect(
-      await second.client.callTool({ name: "observe_seat", arguments: { ...guest } }, timeout),
-    ).toMatchObject({ isError: true, structuredContent: { status: 404 } });
+    await expect(call("observe_seat", guest)).rejects.toMatchObject({ status: 404 });
   } finally {
     await Promise.all([first.close(), second.close()]);
     await rooms.close();
