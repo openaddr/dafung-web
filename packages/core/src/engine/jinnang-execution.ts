@@ -33,6 +33,7 @@ import {
   learnSkillInSlot,
   rollGrantedSkills,
   skillBookLearners,
+  skillBookStudyBlocked,
   type HeroSlot,
 } from "./roster";
 import { grantHeroOrBooks } from "./recruitment";
@@ -150,7 +151,7 @@ function reshuffleDiscardIntoDeck(g: GameEngine, seat: number): void {
   emitGameEvent(g, seat, { kind: "jinnangReshuffled", count: deck.length });
 }
 
-/** 游戏中摸牌走同一牌堆与结算，再发实际张数及仅持牌者可见的牌面。起手由开局校准同步。 */
+/** 游戏中摸牌走同一牌堆与结算，再发实际张数及仅持牌者可见的牌面。起手随开局事件交付。 */
 export function drawJinnangTraced(
   g: GameEngine,
   seat: number,
@@ -315,6 +316,7 @@ export function resolveJinnang(
   if (cardId == null) {
     g.logEvent("system", p.guohao, `${p.guohao} 锦囊今不用`, `jinnangPass player=${p.id}`);
     g.turnPhase = "Roll";
+    emitGameEvent(g, userSeat, { kind: "jinnangPhaseResumed", turnPhase: "Roll" });
     return;
   }
   // 只给牌名的既有命令按从左到右的顺序出第一张同名牌。
@@ -558,6 +560,7 @@ function fireHeroSkill(
   targets: number[],
 ): void {
   const user = g.players[userSeat];
+  const reliefCost = skill.params?.cost;
   slot.lastFired[skill.id] = g.round;
   // 施展宣告走 heroSkillActivated 事件(fx 面文案浮字,#719 死写删除;heroId=槽定位,
   // 折叠按槽记账,同名技多槽不串账)。事件体按目标域判别(#1388 T2,#585 口径:漏传
@@ -580,12 +583,14 @@ function fireHeroSkill(
   } else if (skill.kind === "relief") {
     const seat = targets[0];
     if (seat === undefined) throw new Error("赈济宣告缺目标座位(目标段载荷缺失,状态机 bug)"); // 零兜底
+    if (reliefCost === undefined) throw new Error("赈济缺少支出参数");
     emitGameEvent(g, userSeat, {
       kind: "heroSkillActivated",
       heroId: slot.heroId,
       skillId: skill.id,
       skillKind: "relief",
       targetSeat: seat,
+      cost: reliefCost,
     });
   } else {
     emitGameEvent(g, userSeat, {
@@ -614,11 +619,10 @@ function fireHeroSkill(
       fireBlastOnCity(g, user, skill, targets[0]);
       break;
     case "relief": {
-      const cost = skill.params?.cost;
       const stamina = skill.params?.stamina;
-      if (cost === undefined || stamina === undefined)
+      if (reliefCost === undefined || stamina === undefined)
         throw new Error(`赈济参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
-      user.cash -= cost; // 可用性已保证 cash ≥ cost(费用浮字不另发:施展文案+HUD 现金+战报承载,#719)
+      user.cash -= reliefCost; // 费用浮字不另发，由施展文案、现金与战报体现。
       const seat = targets[0];
       const target = g.players[seat];
       const staminaBefore = target.stamina;
@@ -633,9 +637,9 @@ function fireHeroSkill(
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 【${skill.name}】:付 ${formatMoney(cost)},${target.guohao} 体力 ${signedGained}(现 ${after})`,
-        `heroRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${cost} stamina=${stamina} staminaNow=${after}`,
-        -cost,
+        `${user.guohao} 【${skill.name}】:付 ${formatMoney(reliefCost)},${target.guohao} 体力 ${signedGained}(现 ${after})`,
+        `heroRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${reliefCost} stamina=${stamina} staminaNow=${after}`,
+        -reliefCost,
       );
       break;
     }
@@ -732,7 +736,7 @@ export function settleJinnangExit(g: GameEngine, cancelledTwoStepTargets = false
  *  目标段子状态(pendingJinnang/pendingSkill)在场时=跨子状态误用,警告拒绝。 */
 export function resolveBookSkill(g: GameEngine, treasureId: string, heroId: string): void {
   if (!g.assertPhase("AwaitingJinnang", "resolveBookSkill")) return;
-  if (g.pendingJinnang || g.pendingSkill) {
+  if (skillBookStudyBlocked(g)) {
     g.warnCommand("targetStepMismatch", `目标段内收到用书命令:${treasureId}`);
     return;
   }
@@ -768,12 +772,13 @@ export function resolveBookSkill(g: GameEngine, treasureId: string, heroId: stri
     `${p.guohao} 研读「${book.name}」,「${heroById(heroId).name}」习得【${skill.name}】`,
     `skillLearn player=${p.id} hero=${heroId} skill=${book.skillId} treasure=${treasureId}`,
   );
-  learnSkillInSlot(p, heroId, book.skillId);
+  const slot = learnSkillInSlot(p, heroId, book.skillId);
   emitGameEvent(g, g.players.indexOf(p), {
     kind: "skillLearned",
     heroId,
     skillId: book.skillId,
     treasureId,
+    skillIds: [...slot.skillIds],
   }); // 事件流(#1146):用书学技(fold 面:槽入技+书出册)
   settleJinnangExit(g);
 }

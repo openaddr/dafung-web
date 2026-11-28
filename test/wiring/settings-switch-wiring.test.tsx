@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, expect, it } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
 import { TESTIDS } from "@app/screens/game/testids";
-import { setEngine, useGameStore } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { IDBFactory } from "fake-indexeddb";
@@ -77,10 +77,11 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
       roomClock,
     );
     setController(controller, data);
-    controller.setupPickCapital(controller.engine.offeredCapitals[0]);
+    const tileIndex = controller.seatView.capital!.options[0].tileIndex;
+    controller.dispatchIntent({ type: "selectCapital", tileIndex });
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     await clock.settle();
     expect(controller.interactive).toBe(true);
-    using setAutoPilot = spyOn(controller, "setAutoPilot");
 
     const noop = () => {};
     await act(async () => {
@@ -101,14 +102,13 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
 
     act(() => findSwitchLabel(autopilot).click());
     await clock.settle();
-    expect(setAutoPilot.mock.calls).toEqual([[true]]);
     expect(controller.autoPilotOn).toBe(true);
     expect(autopilot.getAttribute("aria-checked")).toBe("true");
     expect(controller.interactive).toBe(false);
+    expect(controller.seatView.autopilotInteractive).toBe(true);
 
     act(() => autopilot.click());
     await clock.settle();
-    expect(setAutoPilot.mock.calls).toEqual([[true], [false]]);
     expect(controller.autoPilotOn).toBe(false);
     expect(autopilot.getAttribute("aria-checked")).toBe("false");
     expect(controller.interactive).toBe(true);
@@ -118,7 +118,6 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
     container.remove();
     const gameId = useGameStore.getState().snapshot?.gameId;
     setController(null);
-    setEngine(null);
     useGameStore.getState().reset();
     useNetStore.getState().reset();
     resetFxOrchestration();

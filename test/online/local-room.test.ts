@@ -1,7 +1,7 @@
 // 单机通路单测(#398 单机统一 B):LocalController = 进程内房间编排(scripts/room.ts
 // RoomRegistry)+ MemorySocket 内存双工。断言面:
 //   ① 构造即经房间编排就位(startGame 同步段建引擎 + bot 选都驱动到人类);
-//   ② 命令真的走内存双工上行(setupPickCapital → room.pickCapital 生效),
+//   ② 命令真的走内存双工上行(选都提交 → room.submitFromSeat 生效),
 //      下行拍(events 先行)驱动 netStore 暂存通道与 store 快照;
 //   ③ 托管上行经房间 driveBots 代打推进对局;
 //   ④ 单机不启用联机读口(netStore 房间字段恒空,useCapitalPick/ConnectionBanner
@@ -26,7 +26,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** seed 1:人类先手(ADR-0027 换图重钉:候选采样吃坐标,seed 7 先手漂成 bot),
  * 构造返回即停在人类选都三选一。 */
-function makeController(): LocalController {
+function makeController(mapId = "guanzhong"): LocalController {
   return new LocalController(MAP, {
     seats: [
       { name: "诸侯1", isBot: false, guohao: "魏" },
@@ -34,36 +34,44 @@ function makeController(): LocalController {
       { name: "诸侯3", isBot: true },
     ],
     seed: 1,
-    mapId: "guanzhong",
+    mapId,
     botStepMs: 0, // bun 单测预算按 0ms bot 连锁书写(#730 配速不进既有用例)
   });
 }
 
+function chooseCapital(c: LocalController): void {
+  const tileIndex = c.seatView.capital!.options[0].tileIndex;
+  c.dispatchIntent({ type: "selectCapital", tileIndex });
+  expect(c.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+}
+
 describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
-  it("开局:构造即经房间编排就位(引擎在 Setup 等人类选都,bot 选都已被房间驱动)", () => {
-    const c = makeController();
+  it("内存房间用编辑器传入的静态地图开局，首份摘要给出本席选都", () => {
+    const c = makeController("");
     try {
-      const e = c.engine;
+      expect(c.mapId).toBeNull();
+      expect(c.mapContext.board).toBe(MAP.board);
+      const e = c.seatSnapshot!;
       expect(e.phase).toBe("Setup");
       expect(e.setupPhase).toBe("PickCapital");
       expect(e.currentSetupPlayerIndex).toBe(0); // 人类先手:构造同步段 bot 无都可选
       expect(e.offeredCapitals.length).toBe(3);
       expect(useGameStore.getState().snapshot?.phase).toBe("Setup");
       expect(c.viewSeat).toBe(0);
-      expect(c.interactive).toBe(false); // Setup 非决策交互态(选都走 setupPickCapital)
+      expect(c.interactive).toBe(true);
+      expect(c.seatView.capital?.options).toHaveLength(3);
     } finally {
       c.destroy();
     }
   }, 20_000);
 
-  it("选都走内存双工:上行进 room.pickCapital,下行拍推进到 Playing 并驱动事件通道", async () => {
+  it("选都走内存双工:上行进 room.submitFromSeat,下行拍推进到 Playing 并驱动事件通道", async () => {
     const c = makeController();
     try {
-      const tile = c.engine.offeredCapitals[0]!;
-      c.setupPickCapital(tile);
+      chooseCapital(c);
       // 内存双工命令同步生效(无网络时延),下行拍经 setTimeout(0) 合并——等一拍
       await sleep(100);
-      expect(c.engine.phase).toBe("Playing");
+      expect(c.seatSnapshot!.phase).toBe("Playing");
       expect(useGameStore.getState().snapshot?.phase).toBe("Playing");
       expect(useNetStore.getState().eventBatchSeq).toBeGreaterThan(0); // events 通道已驱动
       // #611 交互锁解绑(ADR-0029 §4):interactive 改绑「本座位演出落定」——选都批
@@ -86,18 +94,18 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
     async () => {
       const c = makeController();
       try {
-        c.setupPickCapital(c.engine.offeredCapitals[0]!);
+        chooseCapital(c);
         await sleep(100);
         expect(c.autoPilotOn).toBe(false);
         c.setAutoPilot(true);
         await sleep(100);
         expect(c.autoPilotOn).toBe(true);
         // 代打推进:setAutoPilot 即接 driveBots(座位受控,无看门狗等待),轮次前进
-        const turn0 = c.engine.turnNumber;
+        const turn0 = c.seatSnapshot!.turnNumber;
         let advanced = false;
         for (let i = 0; i < 100 && !advanced; i++) {
           await sleep(100);
-          advanced = c.engine.turnNumber > turn0 || c.engine.isOver;
+          advanced = c.seatSnapshot!.turnNumber > turn0 || c.seatSnapshot!.isOver;
         }
         expect(advanced).toBe(true);
       } finally {
@@ -110,7 +118,7 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
   it("单机不启用联机读口:netStore 房间字段恒空(大厅/断线横幅/联机选都分支不被激活)", async () => {
     const c = makeController();
     try {
-      c.setupPickCapital(c.engine.offeredCapitals[0]!);
+      chooseCapital(c);
       await sleep(100);
       const net = useNetStore.getState();
       expect(net.roomId).toBe("");
@@ -123,14 +131,14 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
 
   it("销毁:进程内房间解散,在途看门狗随房清撤(销毁后对局不再自行推进)", async () => {
     const c = makeController();
-    c.setupPickCapital(c.engine.offeredCapitals[0]!);
+    chooseCapital(c);
     await sleep(100);
-    expect(c.engine.phase).toBe("Playing");
+    expect(c.seatSnapshot!.phase).toBe("Playing");
     c.destroy();
     // 人类 Roll 等待态的 #188 自动起摇看门狗已随 dismissRoom 撤表:对局停摆即正确
-    const turn = c.engine.turnNumber;
+    const turn = c.seatSnapshot!.turnNumber;
     await sleep(1500); // 大于 AUTO_ROLL_DELAY_MS(1s):若看门狗未被清,此处必推进
-    expect(c.engine.turnNumber).toBe(turn);
+    expect(c.seatSnapshot!.turnNumber).toBe(turn);
     expect(useNetStore.getState().eventBatchSeq).toBe(0); // 事件面已归零(destroy)
   }, 20_000);
 });

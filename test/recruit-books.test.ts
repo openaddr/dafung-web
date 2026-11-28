@@ -7,17 +7,8 @@ import { createDice } from "@dafung/core/engine/dice";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { armHero, armPhase, pinDice, placePlayer } from "@dafung/core/engine/planter";
 import { isSkillBook } from "@dafung/core/engine/treasures";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
-import {
-  cmdMsg,
-  dispatchInbound,
-  eventsMsg,
-  type InboundOps,
-  type ServerMsg,
-} from "@dafung/core/protocol/wire";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const map = loadMap(guanzhongData);
 const recruitCity = map.board.tiles.find((tile) => tile.event === "hero")!;
@@ -110,7 +101,7 @@ it("有候选时可跳过招贤并续行城池交易", () => {
 it.each([
   [1635, "fangzhu"], // 略低于 0.5，再取可学池前半。重复计入火攻会改变抽中结果。
   [98, "jixing"], // 略高于 0.5，再取其他池首位。
-])("招贤城求书重放骰流并用珍宝事件续行交易（骰态 %i）", async (rngState, skillId) => {
+])("招贤城求书重放骰流并用珍宝事件续行交易（骰态 %i）", (rngState, skillId) => {
   const engine = startGame();
   const seat = engine.activeIndex;
   armHero(engine, seat, "zhouyu", ["yingzi"]);
@@ -121,38 +112,24 @@ it.each([
   engine.dice.setRngState(rngState);
   const recovered = makeEngine();
   recovered.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
-  const replica = makeEngine();
-  hydrateSeatReplica(replica, redactSnapshotForSeat(engine.snapshot(), 1 - seat));
+  const replica = seatReplicaForTest(engine, 1 - seat);
 
-  const ops: InboundOps = {
-    cmd: (cmd) => engine.submitCommand(cmd),
-    pickCapital: () => {
-      throw new Error("场景未提交选都命令");
-    },
-    setAutoPilot: () => {
-      throw new Error("场景未提交托管命令");
-    },
-  };
-  const invalid = await dispatchInbound(cmdMsg({ type: "resolveHeroPick", index: 0 }), ops);
-  expect(invalid).toMatchObject({ ok: false, reason: "rejected" });
+  expect(() => engine.submitCommand({ type: "resolveHeroPick", index: 0 })).toThrow();
   expect(engine.turnPhase).toBe("AwaitingHeroPick");
   const seekBook = { type: "resolveHeroPick", action: "seekBook" } as const;
-  expect(await dispatchInbound(cmdMsg(seekBook), ops)).toEqual({ ok: true });
+  expect(engine.submitCommand(seekBook)).toBeUndefined();
   recovered.submitCommand(seekBook);
-  const downlink = JSON.parse(eventsMsg(redactEvents(engine.gameEvents, 1 - seat))) as Extract<
-    ServerMsg,
-    { type: "events" }
-  >;
-  foldEventBatch(replica, downlink.events);
+  applySeatEventsForTest(replica, engine, 1 - seat);
 
-  for (const game of [engine, recovered, replica]) {
+  for (const game of [engine, recovered, replica.snapshot]) {
     expect(game.players[seat]!.treasures.filter(isSkillBook).map((book) => book.skillId)).toEqual([
       skillId,
     ]);
     expect(game.turnPhase).toBe("AwaitingDecision");
-    expect(game.pendingCityEvent).toBe(false);
     expect(game.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: "prop-wolong" });
   }
+  expect(engine.pendingCityEvent).toBe(false);
+  expect(recovered.pendingCityEvent).toBe(false);
   expect(recovered.snapshot().rngState).toBe(engine.snapshot().rngState);
 });
 

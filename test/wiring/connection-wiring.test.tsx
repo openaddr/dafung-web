@@ -24,7 +24,11 @@ import pkg from "../../package.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import maps from "../../packages/core/maps/index.json";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
+import {
+  redactEvents,
+  projectSeatSummary,
+  seatProgressOf,
+} from "@dafung/core/room/seat-projection";
 import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
 
 // JSON 导入使 tier 字面量拓宽;沿接线模板在地图数据边界收窄。
@@ -355,7 +359,8 @@ it("原座重连的同窗按新的权威截止时刻提醒一次", async () => {
     type: "snapshot",
     decisionPoint: authority.pendingReaction ? `window/${authority.pendingReaction.seq}/1` : null,
     ...ROOM,
-    ...redactSnapshotForSeat(authority.snapshot(), 1),
+    seatCount: authority.players.length,
+    ...projectSeatSummary(authority, 1),
     started: true,
   });
   await act(async () => {
@@ -371,6 +376,7 @@ it("原座重连的同窗按新的权威截止时刻提醒一次", async () => {
   act(() => {
     sockets[0].receive({
       type: "events",
+      progress: seatProgressOf(authority),
       decisionPoint: null,
       events: redactEvents(authority.gameEvents, 1),
       reactionTiming: timing(5000),
@@ -453,7 +459,8 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
       type: "snapshot",
       decisionPoint: null,
       ...ROOM,
-      ...redactSnapshotForSeat(authority.snapshot(), 0),
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 0),
       started: true,
     });
   });

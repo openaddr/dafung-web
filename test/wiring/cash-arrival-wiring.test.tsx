@@ -5,12 +5,13 @@ import { FxLayer } from "@app/fx/FxLayer";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { stashEventBatch } from "@app/net/event-feed";
-import { foldEventBatch } from "@app/net/event-fold";
+import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatSummary } from "@dafung/core/protocol/seat-record";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
@@ -26,11 +27,11 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { eventsMsg, type EventBatchMsg } from "@dafung/core/protocol/wire";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
+import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
+import { seatEventBatch, seatSummary } from "./seat-summary";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
@@ -47,12 +48,15 @@ function makeEngine(): GameEngine {
   });
 }
 
-function mountPresentation(engine: GameEngine) {
+function mountPresentation(source: { board: GameEngine["board"]; read: () => SeatSummary }) {
   const clock = installControlledClock({ monotonic: true });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const effects = new SnapshotEffects(
-    () => engine,
+    () => {
+      const { gameId, round, players } = source.read();
+      return { board: source.board, gameId, round, players };
+    },
     () => null,
   );
   const played: Array<string | null> = [];
@@ -71,11 +75,11 @@ function mountPresentation(engine: GameEngine) {
   });
   setAudio(new MediaAudioPlayer());
   act(() => {
-    useGameStore.setState({ snapshot: engine.snapshot() });
+    useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
     root.render(
       <>
         <svg id="board" />
-        {engine.players.map((player, seat) => (
+        {source.read().players.map((player, seat) => (
           <span key={player.id} data-testid={TESTIDS.seatCash(seat)} />
         ))}
         <FxLayer />
@@ -93,8 +97,8 @@ function mountPresentation(engine: GameEngine) {
     async present(events: GameEvent[]) {
       await act(async () => {
         stashEventBatch(events);
-        effects.play(engine.players.map((player) => player.position));
-        useGameStore.setState({ snapshot: engine.snapshot() });
+        effects.play(source.read().players.map((player) => player.position));
+        useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
       });
     },
     disconnect() {
@@ -147,7 +151,10 @@ it("轮末持城收益分两批播，第一枚铜钱抵达才响，同一轮只�
   const engine = makeEngine();
   grantProperty(engine, 0, "prop-youzhou", 1);
   grantProperty(engine, 1, "prop-xiapi", 1);
-  using view = mountPresentation(engine);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
 
   const incomes = closeRound(engine);
   expect(incomes.map((event) => event.delta)).toEqual([54, 90]);
@@ -171,7 +178,10 @@ it.each(["断线", "吸附", "换图"] as const)(
   async (boundary) => {
     const engine = makeEngine();
     grantProperty(engine, 0, "prop-youzhou", 1);
-    using view = mountPresentation(engine);
+    using view = mountPresentation({
+      board: engine.board,
+      read: () => projectSeatSummary(engine, 0),
+    });
 
     await view.present(closeRound(engine));
     const coin = cashFly(0);
@@ -196,7 +206,10 @@ it.each(["断线", "吸附", "换图"] as const)(
 it("吸附让已响的归账短声渐出，同时丢掉过时的归账", async () => {
   const engine = makeEngine();
   grantProperty(engine, 0, "prop-youzhou", 1);
-  using view = mountPresentation(engine);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
   await view.present(closeRound(engine));
   finishCashFly(cashFly(0));
   const [coin] = view.active;
@@ -257,7 +270,10 @@ it.each([false, true])(
     setDefense(engine, 1, "prop-jinyang", 4);
     grantProperty(engine, 1, "prop-youzhou", 2);
     giveJinnang(engine, 0, ["火烧连营"]);
-    using view = mountPresentation(engine);
+    using view = mountPresentation({
+      board: engine.board,
+      read: () => projectSeatSummary(engine, 0),
+    });
     const conquest = soundClipUrl(SOUND_CLIPS.cityConquest);
     const coinSound = soundClipUrl(SOUND_CLIPS.coin);
 
@@ -300,24 +316,19 @@ it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单�
   }
   grantProperty(authority, 1, "prop-liaodong", 1);
 
-  const replica = makeEngine();
   const rehydrate = () =>
-    replica.restoreFromSnapshot(
-      JSON.parse(JSON.stringify(redactSnapshotForSeat(authority.snapshot(), observer))),
-    );
-  rehydrate();
-  using view = mountPresentation(replica);
+    hydrateSeatReplica(JSON.parse(JSON.stringify(seatSummary(authority, observer))));
+  let replica = rehydrate();
+  using view = mountPresentation({ board: authority.board, read: () => replica.snapshot });
   const restartAuthority = () => {
     const saved = JSON.parse(JSON.stringify(authority.snapshot()));
     authority = makeEngine();
     authority.restoreFromSnapshot(saved);
   };
   const deliver = async () => {
-    const { events } = JSON.parse(
-      eventsMsg(redactEvents(authority.gameEvents, observer)),
-    ) as EventBatchMsg;
-    foldEventBatch(replica, events);
-    await view.present(events);
+    const frame = seatEventBatch(authority, observer);
+    applySeatEventBatch(replica, frame);
+    await view.present(frame.events);
   };
   const coinSound = soundClipUrl(SOUND_CLIPS.coin);
   const sounds = () => view.played.filter((sound) => sound === coinSound);
@@ -332,7 +343,7 @@ it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单�
 
   castFireWall(authority, 1);
   expect(authority.turnPhase).toBe("AwaitingSkillChoice");
-  rehydrate();
+  replica = rehydrate();
   restartAuthority();
 
   authority.submitCommand({ type: "respondSkillChoice", seat: 1, use: false });
@@ -370,7 +381,10 @@ it("珍宝托管时只播公道买卖的升级声，清偿后由卖家归账响�
   armVisitor(engine, city.propertyId, seller);
   armPhase(engine, { activeIndex: buyer, turnPhase: "AwaitingTreasureOwner" });
   setCash(engine, buyer, 0);
-  using view = mountPresentation(engine);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
 
   engine.submitCommand({
     type: "resolveTreasureOwner",

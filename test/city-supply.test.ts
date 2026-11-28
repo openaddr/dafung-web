@@ -12,11 +12,10 @@ import {
   setStamina,
 } from "@dafung/core/engine/planter";
 import { extractBatchEvents } from "@app/fx/event-extract";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
-import { cmdMsg, type InboundMsg } from "@dafung/core/protocol/wire";
+import { redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
+
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
 
@@ -43,17 +42,7 @@ function prepared(): GameEngine {
 }
 
 function submit(e: GameEngine, command: GameCommand): void {
-  const message = JSON.parse(cmdMsg(command)) as Extract<InboundMsg, { type: "cmd" }>;
-  e.submitCommand(message.cmd);
-}
-
-function restore(e: GameEngine, seat: number): GameEngine {
-  const replica = makeEngine();
-  hydrateSeatReplica(
-    replica,
-    JSON.parse(JSON.stringify(redactSnapshotForSeat(e.snapshot(), seat))),
-  );
-  return replica;
+  e.submitCommand(command);
 }
 
 it("从己城出发，实际经过两座己城、到达另一座己城各摸一张", () => {
@@ -68,8 +57,8 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   const before = [...mover.jinnangHand];
   const drawn = e.jinnangDeck.slice(-3).reverse();
   const observer = 1 - seat;
-  const replica = restore(e, observer);
-  const prePositions = replica.players.map((player) => player.position);
+  const replica = seatReplicaForTest(e, observer);
+  const prePositions = replica.snapshot.players.map((player) => player.position);
 
   submit(e, { type: "rollAndMove" });
 
@@ -80,8 +69,8 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
     { seat, count: 1, reason: "cityPassed", tileIndex: 15 },
     { seat, count: 1, reason: "cityArrived", tileIndex: 16 },
   ]);
-  foldEventBatch(replica, events);
-  const fx = extractBatchEvents(replica, events, prePositions);
+  applySeatEventsForTest(replica, e, observer);
+  const fx = extractBatchEvents({ ...replica.snapshot, board: MAP.board }, events, prePositions);
   const supply = fx
     .filter((event) => event.kind === "textFloat")
     .filter((event) => event.text === "获锦囊一封");
@@ -89,7 +78,7 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   const march = fx.findIndex((event) => event.kind === "tokenMoved");
   expect(march).toBeGreaterThanOrEqual(0);
   expect(march).toBeLessThan(fx.indexOf(supply[0]));
-  expect(replica.players[seat]).toMatchObject({
+  expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: before.length + 3,
   });
@@ -113,32 +102,39 @@ it.each([
   pinDice(e, "march", [5]);
   const before = [...e.activePlayer.jinnangHand];
   const cards = e.jinnangDeck.slice(-3).reverse();
-  const beforeMarch = restore(e, owner);
-  const prePositions = beforeMarch.players.map((player) => player.position);
+  const beforeMarch = seatReplicaForTest(e, owner);
+  const prePositions = beforeMarch.snapshot.players.map((player) => player.position);
 
   submit(e, { type: "rollAndMove" });
 
   expect(e.turnPhase).toBe("AwaitingReaction");
   const opening: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, owner)));
-  foldEventBatch(beforeMarch, opening);
-  const supply = extractBatchEvents(beforeMarch, opening, prePositions)
+  applySeatEventsForTest(beforeMarch, e, owner);
+  const supply = extractBatchEvents(
+    { ...beforeMarch.snapshot, board: MAP.board },
+    opening,
+    prePositions,
+  )
     .filter((event) => event.kind === "textFloat")
     .filter((event) => event.text === "获锦囊一封");
   expect(supply.map((event) => event.atTile)).toEqual([14]);
-  expect(restore(e, seat).players[seat].jinnangHand).toEqual([...before, cards[0]]);
-  expect(restore(e, owner).players[seat]).toMatchObject({
+  expect(seatReplicaForTest(e, seat).snapshot.players[seat].jinnangHand).toEqual([
+    ...before,
+    cards[0],
+  ]);
+  expect(seatReplicaForTest(e, owner).snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: before.length + 1,
   });
   const resumed = makeEngine();
   resumed.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
-  const replica = restore(resumed, owner);
+  const replica = seatReplicaForTest(resumed, owner);
   pinDice(resumed, "duel", [ownerRoll, 4]);
   submit(resumed, { type: "respondReaction", seat: owner, use: true, cardId: "半路杀出" });
-  foldEventBatch(replica, JSON.parse(JSON.stringify(redactEvents(resumed.gameEvents, owner))));
+  applySeatEventsForTest(replica, resumed, owner);
 
   expect(resumed.players[seat].jinnangHand).toEqual([...before, ...cards.slice(0, drawn)]);
-  expect(replica.players[seat]).toMatchObject({
+  expect(replica.snapshot.players[seat]).toMatchObject({
     position: landing,
     jinnangHand: [],
     jinnangHandCount: before.length + drawn,
@@ -183,10 +179,10 @@ it.each([
   const handSize = mover.jinnangHandCount;
   const cash = mover.cash;
   const observer = 1 - seat;
-  const replica = restore(e, observer);
+  const replica = seatReplicaForTest(e, observer);
 
   submit(e, { type: "rollAndMove" });
-  foldEventBatch(replica, JSON.parse(JSON.stringify(redactEvents(e.gameEvents, observer))));
+  applySeatEventsForTest(replica, e, observer);
 
   expect(mover).toMatchObject({
     position: capital,
@@ -194,7 +190,7 @@ it.each([
     cash: cash + 1000,
     jinnangHandCount: handSize + 1,
   });
-  expect(replica.players[seat]).toMatchObject({
+  expect(replica.snapshot.players[seat]).toMatchObject({
     position: capital,
     stamina: after,
     cash: cash + 1000,
@@ -208,7 +204,7 @@ it.each([
     e.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
   ).toMatchObject([{ count: 1, reason: "cityArrived" }]);
   expect(e.activeIndex).toBe(turnEnds ? observer : seat);
-  expect(replica.activeIndex).toBe(e.activeIndex);
-  expect(replica.turnPhase).toBe(e.turnPhase);
+  expect(replica.snapshot.activeIndex).toBe(e.activeIndex);
+  expect(replica.snapshot.turnPhase).toBe(e.turnPhase);
   if (!turnEnds) expect(e.turnPhase).toBe("AwaitingHeroPick");
 });

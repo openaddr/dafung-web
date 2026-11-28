@@ -8,6 +8,7 @@
 // 实测 8.0s(2026-10-30)——按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
 // 其余两例轻,常驻默认池。
+import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +19,8 @@ import type { RoomPersistence } from "@dafung/core/room/room-persistence";
 import type { RoomRecord } from "@dafung/core/room/room-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
+import { armLanding, armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
+import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import { MAP } from "../../scripts/engine-helpers";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 
@@ -87,7 +90,7 @@ async function playingRoom(reg: RoomRegistry): Promise<string> {
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
   const e = () => reg.get(roomId)!.engine!;
   for (let i = 0; i < 20 && e().phase === "Setup"; i++) {
-    await reg.pickCapital(roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
+    await submitCapitalForSetup(reg, roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
   }
   expect(e().phase).toBe("Playing");
   return roomId;
@@ -278,6 +281,67 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     }
   });
 
+  it("恢复真人提交后的交接点会继续原生 bot 出牌，原座重发取得原回执", async () => {
+    const persistence = new InMemoryPersistence();
+    const registry = new RoomRegistry(persistence, undefined, undefined, {
+      clock: new ManualClock(),
+    });
+    const { room, token } = registry.createRoom({
+      seatCount: 2,
+      botIdx: new Set([1]),
+      hostConfig: { seed: 42 },
+    });
+    const { roomId } = room;
+    registry.setMap(roomId, "guanzhong", token, VALID_MAP_IDS);
+    await registry.startGame(roomId, token, undefined, testMapProvider);
+    const engine = room.engine!;
+    while (engine.phase === "Setup") {
+      await submitCapitalForSetup(registry, roomId, 0, engine.offeredCapitals[0]);
+    }
+    const city = engine.board.tiles.find(
+      ({ propertyId }) => propertyId != null && engine.findOwner(propertyId) === null,
+    );
+    if (city?.propertyId == null) throw new Error("测试地图缺少无主城");
+    armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingDecision" });
+    armLanding(engine, { kind: "PropertyAvailable", propertyId: city.propertyId });
+    giveJinnang(engine, 0, []);
+    giveJinnang(engine, 1, ["横征暴敛"]);
+    setJinnangPiles(engine, [], []);
+
+    const decisionPoint = seatDecisionPointOf(room, 0);
+    if (decisionPoint === null) throw new Error("真人座位缺少落格授权");
+    const submission = {
+      roomId,
+      seat: 0,
+      decisionPoint,
+      submissionId: "真人放弃购城",
+      cmd: { type: "endDecision" },
+    } as const;
+    const atHandoff = new InMemoryPersistence();
+    const accepted = await registry.submitFromSeat(roomId, 0, submission, () => {
+      if (atHandoff.exists(roomId)) return;
+      const saved = persistence.load(roomId);
+      if (saved === null) throw new Error("向原生 bot 交接前未保存真人提交");
+      atHandoff.save(structuredClone(saved));
+    });
+    expect(accepted.outcome).toBe("accepted");
+    expect(atHandoff.load(roomId)).toMatchObject({
+      autoPilot: [],
+      snapshot: { activeIndex: 1, turnPhase: "AwaitingJinnang" },
+    });
+
+    const clock = new ManualClock();
+    const rebooted = new RoomRegistry(atHandoff, undefined, undefined, { clock, botStepMs: 1 });
+    expect(rebooted.restoreAll(testMapProvider)).toBe(1);
+    const restored = rebooted.get(roomId)!.engine!;
+    expect(restored.turnPhase).toBe("AwaitingJinnang");
+    clock.fireAll();
+    expect(restored.turnPhase).toBe("Roll");
+    expect(restored.jinnangDiscard).toEqual(["横征暴敛"]);
+    expect(rebooted.validateSeat(roomId, 0, token)).toBe(true);
+    expect(await rebooted.submitFromSeat(roomId, 0, submission)).toEqual(accepted);
+  });
+
   it("损坏文件跳过:坏 JSON 走 persistence 跳过通道;结构损坏跳过并移除;好房间照常恢复", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const dir = tmpDir("corrupt");
@@ -333,7 +397,12 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     const e1 = () => reg1.get(roomId)!.engine!;
     // host 选都 → 服务器驱动余下 bot 座位接棒,直到停下(必有非空事件批)
     for (let i = 0; i < 20 && e1().phase === "Setup"; i++) {
-      await reg1.pickCapital(roomId, e1().currentSetupPlayerIndex, e1().offeredCapitals[0]!);
+      await submitCapitalForSetup(
+        reg1,
+        roomId,
+        e1().currentSetupPlayerIndex,
+        e1().offeredCapitals[0]!,
+      );
     }
     const batchAtCrash = e1().gameEvents;
     expect(batchAtCrash.length).toBeGreaterThan(0);

@@ -1,3 +1,4 @@
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
@@ -16,10 +17,6 @@ import {
   setStamina,
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
-import { cmdMsg, type InboundMsg } from "@dafung/core/protocol/wire";
 import guanzhong from "../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
@@ -131,8 +128,7 @@ function makeEngine(seed: number): GameEngine {
 }
 
 function submit(engine: GameEngine, command: GameCommand): void {
-  const message = JSON.parse(cmdMsg(command)) as Extract<InboundMsg, { type: "cmd" }>;
-  engine.submitCommand(message.cmd);
+  engine.submitCommand(command);
 }
 
 function prepareStaminaAttack(stamina: number): GameEngine {
@@ -153,14 +149,13 @@ function playStaminaAttack(engine: GameEngine): void {
 
 it("尚未达到发动条件的放逐标记随袭扰事件更新", () => {
   const authority = prepareStaminaAttack(100);
-  const replica = makeEngine(0);
-  hydrateSeatReplica(replica, redactSnapshotForSeat(authority.snapshot(), 1));
+  const replica = seatReplicaForTest(authority, 1);
 
   playStaminaAttack(authority);
-  foldEventBatch(replica, JSON.parse(JSON.stringify(redactEvents(authority.snapshot().events, 1))));
+  applySeatEventsForTest(replica, authority, 1);
 
-  expect(replica.turnPhase).toBe("Roll");
-  expect(replica.players[1].heroes[0].marks).toEqual({ fangzhu: 10 });
+  expect(replica.snapshot.turnPhase).toBe("Roll");
+  expect(replica.snapshot.players[1].heroes[0].marks).toEqual({ fangzhu: 10 });
 });
 
 it("有无来源的直接体力伤害均更新放逐标记并同步每次掉体力", () => {
@@ -227,16 +222,8 @@ it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回�
   SKILLS.push(restAfter);
   armHero(engine, 0, "simayi", ["taoguangyanghui", restAfter.id]);
   armHero(engine, 1, "caopi", ["xingshang"]);
-  const replica = makeEngine(0);
-  hydrateSeatReplica(
-    replica,
-    JSON.parse(JSON.stringify(redactSnapshotForSeat(engine.snapshot(), 1))),
-  );
-  const receive = (authority: GameEngine) =>
-    foldEventBatch(
-      replica,
-      JSON.parse(JSON.stringify(redactEvents(authority.snapshot().events, 1))),
-    );
+  const replica = seatReplicaForTest(engine, 1);
+  const receive = (authority: GameEngine) => applySeatEventsForTest(replica, authority, 1);
 
   beginGameEventBatch(engine);
   engine.damageStamina(0, 10, null);
@@ -244,10 +231,10 @@ it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回�
   expect(engine.snapshot().events.map((event) => event.kind)).toContain("exhaustionResolved");
   expect(engine.snapshot().events.map((event) => event.kind)).not.toContain("turnEnded");
   expect(engine.players[0].cash).toBe(10100); // 耗竭休整一笔的韬光养晦 +100
-  expect(replica.players[0].cash).toBe(10100);
-  expect(replica.players[0].skipTurns).toBe(2);
-  expect(replica.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.decisionOwner).toBe(1);
+  expect(replica.snapshot.players[0].cash).toBe(10100);
+  expect(replica.snapshot.players[0].skipTurns).toBe(2);
+  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
+  expect(replica.snapshot.decisionOwner).toBe(1);
 
   const restored = makeEngine(0);
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
@@ -267,11 +254,11 @@ it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回�
   ]);
   expect(restored.players[0].cash).toBe(10226);
   expect(restored.players[0].skipTurns).toBe(3);
-  expect(replica.players[0].cash).toBe(10226);
-  expect(replica.players[0].skipTurns).toBe(3);
-  expect(replica.turnPhase).toBe(restored.turnPhase);
-  expect(replica.activeIndex).toBe(1);
-  expect(replica.pendingSkillChoices).toHaveLength(0);
+  expect(replica.snapshot.players[0].cash).toBe(10226);
+  expect(replica.snapshot.players[0].skipTurns).toBe(3);
+  expect(replica.snapshot.turnPhase).toBe(restored.turnPhase);
+  expect(replica.snapshot.activeIndex).toBe(1);
+  expect(replica.snapshot.pendingSkillChoices).toBeUndefined();
 });
 
 it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座己城", () => {
@@ -286,14 +273,10 @@ it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座�
   armCityDamageChoice(authority, 1);
   armHero(authority, 0, "simayi", ["taoguangyanghui"]);
 
-  const replica = makeEngine(0);
-  hydrateSeatReplica(
-    replica,
-    JSON.parse(JSON.stringify(redactSnapshotForSeat(authority.snapshot(), 1))),
-  );
+  const replica = seatReplicaForTest(authority, 1);
   const apply = (engine: GameEngine, command: GameCommand) => {
     submit(engine, command);
-    foldEventBatch(replica, JSON.parse(JSON.stringify(redactEvents(engine.snapshot().events, 1))));
+    applySeatEventsForTest(replica, engine, 1);
   };
 
   apply(authority, { type: "useJinnang", cardId: "火烧连营" });
@@ -308,11 +291,14 @@ it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座�
   apply(authority, { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
 
   expect(authority.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.decisionOwner).toBe(1);
-  expect(replica.players[1].properties[0]).toMatchObject({ level: 2, defense: fullDefenseOf(2) });
-  expect(replica.players[1].cash).toBe(10007);
-  expect(replica.players[0].properties[0]).toMatchObject({ level: 3, defense: 1 });
+  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
+  expect(replica.snapshot.decisionOwner).toBe(1);
+  expect(replica.snapshot.players[1].properties[0]).toMatchObject({
+    level: 2,
+    defense: fullDefenseOf(2),
+  });
+  expect(replica.snapshot.players[1].cash).toBe(10007);
+  expect(replica.snapshot.players[0].properties[0]).toMatchObject({ level: 3, defense: 1 });
   const cashBeforeChoice = authority.players[0].cash;
 
   const restored = makeEngine(0);
@@ -327,12 +313,15 @@ it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座�
       return [];
     }),
   ).toEqual(["taoguangyanghui", cityAfter.id, "prop-youzhou"]);
-  expect(replica.players[0].cash).toBe(cashBeforeChoice + 100);
-  expect(replica.players[1].cash).toBe(10018);
-  expect(replica.players[0].skipTurns).toBe(1);
-  expect(replica.players[0].properties[0]).toMatchObject({ level: 2, defense: fullDefenseOf(2) });
+  expect(replica.snapshot.players[0].cash).toBe(cashBeforeChoice + 100);
+  expect(replica.snapshot.players[1].cash).toBe(10018);
+  expect(replica.snapshot.players[0].skipTurns).toBe(1);
+  expect(replica.snapshot.players[0].properties[0]).toMatchObject({
+    level: 2,
+    defense: fullDefenseOf(2),
+  });
   expect(restored.turnPhase).toBe("Roll");
-  expect(replica.turnPhase).toBe("Roll");
+  expect(replica.snapshot.turnPhase).toBe("Roll");
 });
 
 it("火烧连营的即时奖励触发选择，恢复后发完其余银两并烧下一座城", () => {

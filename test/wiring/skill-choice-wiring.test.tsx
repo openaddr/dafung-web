@@ -1,3 +1,5 @@
+import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import { seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 // bun 测试进程无 Vite define:GameScreen 全图经 SettingsDialog 触达 version.ts(模板
@@ -6,12 +8,13 @@ import { useFxStore } from "@app/fx/fxStore";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
+import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { heroSlotOf, skillMarksOf } from "@dafung/core/engine/roster";
+import { skillChoiceDecisionOf } from "@dafung/core/room/skill-choice-decisions";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
@@ -140,21 +143,38 @@ beforeAll(async () => {
   setController = registryMod.setController;
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
+    private decisionRevision = 0;
+
     constructor(private readonly e: GameEngine) {
-      super();
-    }
-    override get engine(): GameEngine {
-      return this.e;
+      super(e);
     }
     protected override get mySeat(): number {
       return 0;
     }
 
-    override dispatchCommand(cmd: GameCommand): void {
+    protected override submitCommand(cmd: PlayerCommand, decisionPoint: string): void {
+      if (cmd.type === "pickCapital" || cmd.type === "setAutoPilot")
+        throw new Error(`接线场景不接受 ${cmd.type}`);
+      if (
+        cmd.type === "respondSkillChoice" &&
+        (decisionPoint === undefined || decisionPoint !== this.seatView.decisionPoint)
+      )
+        throw new Error("触发卡未提交原决策点");
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
-      this.sync(); // 基类状态桥:与生产同一出口(snapshot/interactive 同拍刷新)
+      this.resync();
     }
     resync(): void {
+      const summary = seatSummary(
+        this.e,
+        this.mySeat,
+        this.e.turnPhase === "AwaitingSkillChoice" && this.e.decisionOwner === this.mySeat
+          ? {
+              decisionPoint: String(++this.decisionRevision),
+              decisionOptions: skillChoiceDecisionOf(this.e),
+            }
+          : { decisionPoint: null },
+      );
+      this.acceptSeatSummary(summary, performance.now());
       this.sync();
     }
   }
@@ -225,9 +245,12 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     const confirm = () => q(document, TESTIDS.skillChoiceConfirm)!;
     expect(confirm().hasAttribute("disabled")).toBe(true);
     click(chip(2));
+    const selected = () => useGameStore.getState().seatView?.skillChoice?.targets?.selected;
+    expect(selected()).toEqual([2]);
     expect(hasClass(chip(2), "picked")).toBe(true);
     expect(confirm().hasAttribute("disabled")).toBe(false);
     click(chip(2));
+    expect(selected()).toEqual([]);
     expect(hasClass(chip(2), "picked")).toBe(false);
     expect(confirm().hasAttribute("disabled")).toBe(true);
     // 选定发动后，选择窗收起，目标增加一次罚跳，标记归零。

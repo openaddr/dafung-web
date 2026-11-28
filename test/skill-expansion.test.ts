@@ -8,6 +8,8 @@ import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
 import { armHero } from "@dafung/core/engine/testing";
+import { giveTreasure } from "@dafung/core/engine/planter";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -203,13 +205,17 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
   it("得陇望蜀:得宝 +100 两;他人得宝不触发(scope self)", () => {
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
+    const otherSeat = (meSeat + 1) % e.players.length;
     arm(e, meSeat, "mizhu", "delongwangshu");
     const cash0 = e.players[meSeat].cash;
-    e.dispatchMoment("TreasureGained", { subject: meSeat, treasureId: "t1" });
+    const [myTreasure, otherTreasure] = TREASURES;
+    giveTreasure(e, meSeat, [myTreasure]);
+    e.dispatchMoment("TreasureGained", { subject: meSeat, treasureId: myTreasure.id });
     expect(e.players[meSeat].cash).toBe(cash0 + 100);
+    giveTreasure(e, otherSeat, [otherTreasure]);
     e.dispatchMoment("TreasureGained", {
-      subject: (meSeat + 1) % e.players.length,
-      treasureId: "t1",
+      subject: otherSeat,
+      treasureId: otherTreasure.id,
     });
     expect(e.players[meSeat].cash).toBe(cash0 + 100);
   });

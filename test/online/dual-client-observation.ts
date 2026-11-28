@@ -2,8 +2,8 @@
 // 对局传输仍经 OnlineController → ReconnectingSocket → 真实 WebSocket。
 import type { useGameStore } from "@app/store/gameStore";
 import type { useNetStore } from "@app/store/netStore";
-import type { SeatSnapshot } from "@dafung/core/room/seat-projection";
-import type { GameCommand } from "@dafung/core/engine/authority";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { LandDecisionCommand } from "@dafung/core/protocol/wire";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 
 export type DualClientRetryMode = "automatic" | "held" | "exhausted";
@@ -12,8 +12,10 @@ export interface DualClientObservation {
   seat: number;
   hydrated: boolean;
   sessionReady: boolean;
-  engine: SeatSnapshot | null;
-  game: Pick<ReturnType<typeof useGameStore.getState>, "snapshot" | "viewSeat" | "screen" | "hint">;
+  snapshot: SeatSnapshot | null;
+  game: Pick<ReturnType<typeof useGameStore.getState>, "viewSeat" | "screen" | "hint"> & {
+    snapshot: SeatSnapshot | null;
+  };
   net: Pick<
     ReturnType<typeof useNetStore.getState>,
     | "roomId"
@@ -54,7 +56,8 @@ export type DualClientOperation =
   | { kind: "reconnect" }
   | { kind: "advanceReconnect" }
   | { kind: "setAutoPilot"; on: boolean }
-  | { kind: "sendCommand"; command: GameCommand }
+  | { kind: "chooseLand"; command: LandDecisionCommand["type"] }
+  | { kind: "passReaction" | "repeatReaction" }
   | { kind: "reset" };
 
 export interface DualClientRequest {

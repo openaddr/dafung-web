@@ -4,11 +4,10 @@ import { extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
 import { FX } from "@app/fx/timings";
-import { foldEventBatch } from "@app/net/event-fold";
+import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
   armHero,
   armPhase,
@@ -18,7 +17,7 @@ import {
   setDefense,
   setStamina,
 } from "@dafung/core/engine/planter";
-import { redactEvents, redactSnapshotForSeat } from "@dafung/core/room/seat-projection";
+import { seatEventBatch, seatSummary } from "../wiring/seat-summary";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
@@ -82,15 +81,12 @@ it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城�
   grantProperty(engine, 1, "prop-jinyang", 2);
   grantProperty(engine, 1, "prop-youzhou", 1);
 
-  const replica = makeEngine();
-  replica.restoreFromSnapshot(
-    JSON.parse(JSON.stringify(redactSnapshotForSeat(engine.snapshot(), 0))),
-  );
+  const replica = hydrateSeatReplica(seatSummary(engine, 0));
   const apply = (command: GameCommand) => {
     engine.submitCommand(command);
-    const batch: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(engine.gameEvents, 0)));
-    foldEventBatch(replica, batch);
-    return extractBatchEvents(replica, batch);
+    const batch = seatEventBatch(engine, 0);
+    applySeatEventBatch(replica, batch);
+    return extractBatchEvents({ board, ...replica.snapshot }, batch.events);
   };
 
   apply({ type: "useJinnang", cardId: "袭扰" });

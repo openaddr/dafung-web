@@ -3,18 +3,17 @@
 // ②上行 dispatch 的错误回报是返回值的一部分(badJson/unknownShape/rejected 三类),
 // 任何失败都不抛出到传输层之外(非法命令→错误回报值,#428 口径的 codec 侧对偶)。
 import { describe, it, expect } from "bun:test";
-import type { GameCommand } from "@dafung/core/engine/authority";
+import type { SeatProgress } from "@dafung/core/protocol/seat-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
-  autoPilotMsg,
-  cmdMsg,
   dispatchInbound,
   dismissedMsg,
   encodeDownlink,
   errorMsg,
   eventsMsg,
-  pickCapitalMsg,
+  submissionMsg,
   type InboundOps,
+  type PlayerSubmission,
   type ServerMsg,
 } from "@dafung/core/protocol/wire";
 
@@ -28,32 +27,49 @@ function sampleEvent(): GameEvent {
     tileIndex: 0,
     propertyId: "prop-changan",
     cost: 2000,
+    holding: {
+      propertyId: "prop-changan",
+      group: "a",
+      level: 1,
+      defense: 40,
+      burning: null,
+      damageRanking: [],
+    },
   };
 }
 
-/** 不触达即失败的 ops(每个分发测试按需覆写)。 */
-function noCallOps(): InboundOps & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    cmd: () => {
-      calls.push("cmd");
-    },
-    pickCapital: () => {
-      calls.push("pickCapital");
-    },
-    setAutoPilot: () => {
-      calls.push("setAutoPilot");
-    },
-  };
-}
+const progress: SeatProgress = {
+  phase: "Setup",
+  setupPhase: "PickCapital",
+  turnPhase: "Roll",
+  decisionOwner: 0,
+  currentSetupPlayerIndex: 1,
+  currentDraftIndex: 1,
+  offeredCapitals: [2, 3],
+  pendingLand: null,
+  pendingDebt: null,
+  treasureVisitor: null,
+  lastLandOutcome: null,
+};
+
+const noCallOps: InboundOps = {
+  submit: () => {
+    throw new Error("无效上行不应触达房间");
+  },
+};
+const noReply = {
+  sendCommandResult: () => {
+    throw new Error("解析失败不应发送座位回执");
+  },
+};
 
 describe("wire 下行构造(#429 形状单源)", () => {
   it("events/error/dismissed 三构造:JSON 文本解出即线上形状", () => {
     const ev = sampleEvent();
-    expect(JSON.parse(eventsMsg([ev]))).toEqual({
+    expect(JSON.parse(eventsMsg([ev], progress))).toEqual({
       type: "events",
       events: [ev],
+      progress,
       decisionPoint: null,
     });
     expect(JSON.parse(errorMsg("非法命令"))).toEqual({ type: "error", error: "非法命令" });
@@ -63,78 +79,84 @@ describe("wire 下行构造(#429 形状单源)", () => {
   it("encodeDownlink:任意 ServerMsg 成员原样序列化(lobby/snapshot 由 seat-projection 产出,编解码只管封装)", () => {
     const msg: ServerMsg = { type: "dismissed", roomId: "XYZ" };
     expect(JSON.parse(encodeDownlink(msg))).toEqual({ type: "dismissed", roomId: "XYZ" });
-    const batch: ServerMsg = { type: "events", events: [sampleEvent()], decisionPoint: null };
+    const batch: ServerMsg = {
+      type: "events",
+      events: [sampleEvent()],
+      progress,
+      decisionPoint: null,
+    };
     expect(JSON.parse(encodeDownlink(batch))).toEqual(batch);
   });
 });
 
 describe("wire 上行 dispatch(#429 错误回报=返回值)", () => {
-  it("编码→分发 round-trip:三族消息各达其 op,载荷原样", async () => {
+  const submission: PlayerSubmission = {
+    roomId: "ABCD",
+    seat: 0,
+    decisionPoint: "capital-step",
+    submissionId: "confirm",
+    cmd: { type: "pickCapital", tileIndex: 3 },
+  };
+  const autopilot: PlayerSubmission = {
+    roomId: "ABCD",
+    seat: 0,
+    decisionPoint: "autopilot-step",
+    submissionId: "enable-autopilot",
+    cmd: { type: "setAutoPilot", on: true },
+  };
+
+  it("座位提交从编码到分发保留载荷和回执编号", async () => {
     const seen: unknown[] = [];
+    const results: ServerMsg[] = [];
     const ops: InboundOps = {
-      cmd: (cmd) => {
-        seen.push(cmd);
-      },
-      pickCapital: (tileIndex) => {
-        seen.push(tileIndex);
-      },
-      setAutoPilot: (on) => {
-        seen.push({ on });
+      submit: async (input) => {
+        seen.push(input);
+        return { outcome: "accepted" };
       },
     };
-    const cmd = { type: "respondReaction", seat: 0, use: false } as GameCommand;
-    expect(await dispatchInbound(cmdMsg(cmd), ops)).toEqual({ ok: true });
-    expect(await dispatchInbound(pickCapitalMsg(3), ops)).toEqual({ ok: true });
-    expect(await dispatchInbound(autoPilotMsg(true), ops)).toEqual({ ok: true });
-    expect(seen).toEqual([cmd, 3, { on: true }]);
+    expect(
+      await dispatchInbound(submissionMsg(submission, 8), ops, {
+        sendCommandResult: (frame) => results.push(JSON.parse(frame)),
+      }),
+    ).toEqual({ ok: true, requestId: 8 });
+    expect(
+      await dispatchInbound(submissionMsg(autopilot, 9), ops, {
+        sendCommandResult: (frame) => results.push(JSON.parse(frame)),
+      }),
+    ).toEqual({ ok: true, requestId: 9 });
+    expect(results).toEqual([
+      { type: "submissionResult", outcome: "accepted", submissionId: "confirm", requestId: 8 },
+      {
+        type: "submissionResult",
+        outcome: "accepted",
+        submissionId: "enable-autopilot",
+        requestId: 9,
+      },
+    ]);
+    expect(seen).toEqual([submission, autopilot]);
   });
 
-  it("已编号的三族命令都带回各自的处理回执", async () => {
-    const ops = noCallOps();
-    expect(await dispatchInbound(cmdMsg({ type: "rollAndMove" }, 7), ops)).toEqual({
-      ok: true,
-      requestId: 7,
-    });
-    expect(await dispatchInbound(pickCapitalMsg(3, 8), ops)).toEqual({
-      ok: true,
-      requestId: 8,
-    });
+  it("托管提交保存失败保留诊断请求号", async () => {
     expect(
-      await dispatchInbound(autoPilotMsg(true, 9), {
-        ...ops,
-        setAutoPilot: () => Promise.reject(new Error("对局未开始,不可托管")),
-      }),
+      await dispatchInbound(
+        submissionMsg(autopilot, 9),
+        { submit: () => Promise.reject(new Error("房间保存失败")) },
+        noReply,
+      ),
     ).toEqual({
       ok: false,
       reason: "rejected",
-      message: "对局未开始,不可托管",
+      message: "房间保存失败",
       requestId: 9,
     });
   });
 
-  it("入向归一(#580):autoPilot 只收 on——带冗余 speed 的报文按 {on} 接受(非兼容代码,字段不参与形状)", async () => {
-    const seen: { on: boolean }[] = [];
-    const ops: InboundOps = {
-      cmd: () => {},
-      pickCapital: () => {},
-      setAutoPilot: (on) => {
-        seen.push({ on });
-      },
-    };
-    await dispatchInbound(JSON.stringify({ type: "autoPilot", on: true }), ops);
-    await dispatchInbound(JSON.stringify({ type: "autoPilot", on: false, speed: "slow" }), ops);
-    expect(seen).toEqual([{ on: true }, { on: false }]);
-  });
-
   it("badJson:JSON 解析失败归 badJson,ops 不被触达", async () => {
-    const ops = noCallOps();
-    const r = await dispatchInbound("not-json{", ops);
+    const r = await dispatchInbound("not-json{", noCallOps, noReply);
     expect(r).toEqual({ ok: false, reason: "badJson", message: "bad json" });
-    expect(ops.calls).toEqual([]);
   });
 
   it("unknownShape:形状不符逐字分类(缺字段/错类型/未知 type/非对象),缺省文案 + 可覆写", async () => {
-    const ops = noCallOps();
     const shapes = [
       "{}",
       "null",
@@ -144,70 +166,50 @@ describe("wire 上行 dispatch(#429 错误回报=返回值)", () => {
       JSON.stringify({ type: "bogus" }),
       JSON.stringify({ type: "cmd" }), // 缺 cmd
       JSON.stringify({ type: "cmd", cmd: null }),
-      JSON.stringify({ type: "pickCapital" }), // 缺 tileIndex
-      JSON.stringify({ type: "pickCapital", tileIndex: "3" }),
-      JSON.stringify({ type: "autoPilot" }), // 缺 on
-      JSON.stringify({ type: "autoPilot", on: "yes" }),
+      JSON.stringify({ type: "cmd", cmd: { type: "buyProperty" }, requestId: 3 }),
+      JSON.stringify({
+        type: "submit",
+        submission: { ...submission, cmd: { type: "rollAndMove" } },
+      }),
+      JSON.stringify({ type: "pickCapital", tileIndex: 3 }), // 裸选都形状已退役
+      submissionMsg({ ...submission, cmd: { type: "pickCapital", tileIndex: 1.5 } }),
+      JSON.stringify({ type: "autoPilot", on: true }), // 裸托管形状已退役
+      JSON.stringify({
+        type: "submit",
+        submission: { ...autopilot, cmd: { type: "setAutoPilot", on: "yes" } },
+      }),
     ];
     for (const raw of shapes) {
-      expect(await dispatchInbound(raw, ops)).toEqual({
+      expect(await dispatchInbound(raw, noCallOps, noReply)).toEqual({
         ok: false,
         reason: "unknownShape",
-        message: "expected {type:'cmd',cmd:...}",
+        message: "expected {type:'submit',submission:...}",
       });
     }
-    expect(ops.calls).toEqual([]);
     // WS 面按房间状态覆写文案(对局未开始引导),分类不变
-    const r = await dispatchInbound("{}", ops, { unknownShapeText: "对局未开始" });
+    const r = await dispatchInbound("{}", noCallOps, {
+      ...noReply,
+      unknownShapeText: "对局未开始",
+    });
     expect(r).toEqual({ ok: false, reason: "unknownShape", message: "对局未开始" });
   });
 
-  it("rejected:ops 同步抛错/异步拒绝都归入返回值,文本原样;非 Error 抛出物 String 化", async () => {
-    const boom = new Error("座位非法");
-    const r1 = await dispatchInbound(cmdMsg({ type: "rollAndMove" } as GameCommand), {
-      cmd: () => {
-        throw boom;
-      },
-      pickCapital: () => {},
-      setAutoPilot: () => {},
-    });
-    expect(r1).toEqual({ ok: false, reason: "rejected", message: "座位非法" });
-
-    const r2 = await dispatchInbound(pickCapitalMsg(1), {
-      cmd: () => {},
-      pickCapital: () => Promise.reject(new Error("非选都阶段")),
-      setAutoPilot: () => {},
-    });
-    expect(r2).toEqual({ ok: false, reason: "rejected", message: "非选都阶段" });
-
-    const r3 = await dispatchInbound(autoPilotMsg(false), {
-      cmd: () => {},
-      pickCapital: () => {},
-      setAutoPilot: () => {
-        throw "纯字符串异常"; // eslint-disable-line no-throw-literal
-      },
-    });
-    expect(r3).toEqual({ ok: false, reason: "rejected", message: "纯字符串异常" });
-  });
-
-  it("非法命令注入(#428 口径对偶):引擎形 op 抛 TypeError → rejected 返回值,不炸调用方", async () => {
-    // 模拟 respondReaction 携带越界 seat:players[99] 取 undefined 抛 TypeError
-    const r = await dispatchInbound(
-      cmdMsg({ type: "respondReaction", seat: 99, use: false } as GameCommand),
+  it("房间裁决抛错归入传输错误，保留关联请求", async () => {
+    const reason = new TypeError("房间当前状态异常");
+    const result = await dispatchInbound(
+      submissionMsg(submission, 6),
       {
-        cmd: (cmd) => {
-          const players = [{}, {}] as unknown[];
-          const p = (players as { guohao?: string }[])[(cmd as { seat: number }).seat];
-          if (!p)
-            throw new TypeError(
-              `Cannot read properties of undefined (seat=${(cmd as { seat: number }).seat})`,
-            );
+        submit: () => {
+          throw reason;
         },
-        pickCapital: () => {},
-        setAutoPilot: () => {},
       },
+      noReply,
     );
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toBe("rejected");
+    expect(result).toEqual({
+      ok: false,
+      reason: "rejected",
+      message: "房间当前状态异常",
+      requestId: 6,
+    });
   });
 });

@@ -6,13 +6,12 @@ import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { CEREMONY, setCatchupScale } from "@app/fx/timings";
-import { foldEventBatch } from "@app/net/event-fold";
+import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { armDebt, giveTreasure, grantProperty, setCash } from "@dafung/core/engine/planter";
-import { eventsMsg, type EventBatchMsg } from "@dafung/core/protocol/wire";
-import { redactEvents } from "@dafung/core/room/seat-projection";
+import { seatEventBatch, seatSummary } from "../wiring/seat-summary";
 import mapData from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "../wiring/controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "../wiring/happy-dom-register";
@@ -52,30 +51,34 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
   setCash(engine, seat, 0);
   armDebt(engine, 1000, null);
 
-  const replica = makeEngine();
-  replica.restoreFromSnapshot(engine.snapshot());
+  const replica = hydrateSeatReplica(seatSummary(engine, 1 - seat));
   const playCommand = async (command: GameCommand) => {
-    const positions = replica.players.map((player) => player.position);
+    const positions = replica.snapshot.players.map((player) => player.position);
     engine.submitCommand(command);
-    const { events } = JSON.parse(
-      eventsMsg(redactEvents(engine.gameEvents, 1 - seat)),
-    ) as EventBatchMsg;
-    foldEventBatch(replica, events);
+    const batch = seatEventBatch(engine, 1 - seat);
+    applySeatEventBatch(replica, batch);
     const sink = createMemorySink();
-    await present(extractBatchEvents(replica, events, positions), sink);
+    await present(
+      extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions),
+      sink,
+    );
     return sink.calls;
   };
 
   const asset = { kind: "treasure", id: treasure.id } as const;
   expect(await playCommand({ type: "confirmBankruptcySettle", assets: [asset] })).toEqual([]);
-  expect(replica.pendingDebt?.amount).toBe(1000);
+  expect(replica.snapshot.pendingDebt?.amount).toBe(1000);
 
   const calls = await playCommand({
     type: "confirmBankruptcySettle",
     assets: [asset, { kind: "property", id: city }],
   });
-  expect(replica.pendingDebt).toBeNull();
-  expect(replica.findOwner(city)).toBeNull();
+  expect(replica.snapshot.pendingDebt).toBeNull();
+  expect(
+    replica.snapshot.players.flatMap(({ properties }) =>
+      properties.map(({ propertyId }) => propertyId),
+    ),
+  ).not.toContain(city);
   expect(calls.filter((call) => call.op === "announceTile")).toHaveLength(1);
   expect(calls.filter((call) => call.op === "bankruptCeremony")).toEqual([]);
   expect(

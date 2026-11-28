@@ -1,48 +1,37 @@
-import { jinnangCardOf } from "../engine/jinnang";
-import {
-  REACTION_EXPECT,
-  reactionQueriedOf,
-  type PendingReaction,
-  type ReactionTarget,
-  type ReactionView,
-} from "../engine/reaction-window";
-import type { GameSnapshot } from "../engine/snapshot";
+import type { ReactionView } from "../engine/reaction-window";
+import type { SeatSnapshot } from "./seat-record";
+import type { TargetStep } from "./target-selection";
 
 export type ReactionSeatSnapshot = Pick<
-  GameSnapshot,
-  "phase" | "turnPhase" | "reaction" | "players"
-> & {
-  pendingReaction: Pick<PendingReaction, "seq" | "view" | "answers"> | null;
-};
+  SeatSnapshot,
+  "phase" | "turnPhase" | "reaction" | "pendingReaction"
+>;
 
-export type ReactionIntent = { type: "respondReaction" } & (
-  | { use: false }
-  | { use: true; cardId: string; target?: ReactionTarget }
-);
-
-export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
-  return seat >= 0 && reactionQueriedOf(view).includes(seat);
+export interface ReactionCardOption {
+  handIndex: number;
+  cardId: string;
 }
 
-/** 从座位公告和自己的牌推得本席的应答选项。 */
-export function reactionChoicesForSeat(snapshot: ReactionSeatSnapshot, seat: number) {
-  const { phase, turnPhase, reaction, pendingReaction, players } = snapshot;
+export interface ReactionDecision {
+  kind: "respondReaction";
+  playable: readonly ReactionCardOption[];
+  shares: TargetStep | null;
+}
+
+export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
+  return (
+    seat >= 0 &&
+    (view.kind === "march" ? view.ownerSeat === seat : view.queriedBySeat.includes(seat))
+  );
+}
+
+/** 公告与已答进度随逐席事件推进。 */
+export function reactionStatusForSeat(snapshot: ReactionSeatSnapshot, seat: number) {
+  const { phase, turnPhase, reaction, pendingReaction } = snapshot;
   if (phase !== "Playing" || turnPhase !== "AwaitingReaction") return null;
   if (reaction === null || pendingReaction === null)
     throw new Error("AwaitingReaction 相位缺少挂起反应窗");
   const asked = reactionQueriesSeat(reaction, seat);
   const answered = pendingReaction.answers.some((answer) => answer.seat === seat);
-  const playable =
-    asked && !answered
-      ? players[seat].jinnangHand.filter(
-          (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT[reaction.kind],
-        )
-      : [];
-  return {
-    kind: reaction.kind,
-    asked,
-    answered,
-    playable,
-    targets: reaction.kind === "jinnang" ? reaction.targets : null,
-  };
+  return { kind: reaction.kind, seq: pendingReaction.seq, asked, answered };
 }

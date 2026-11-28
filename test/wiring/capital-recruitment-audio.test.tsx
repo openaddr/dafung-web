@@ -1,3 +1,5 @@
+import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import { seatSummary } from "./seat-summary";
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { FxLayer } from "@app/fx/FxLayer";
@@ -12,6 +14,8 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { armPhase, pinDice, placePlayer } from "@dafung/core/engine/planter";
+import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
+import { recruitmentDecisionOf } from "@dafung/core/room/recruitment-decisions";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
@@ -50,14 +54,32 @@ it.each(["继续招贤", "归账后断线", "归账后跳过"])(
 
     class CapitalController extends GameController {
       protected readonly mySeat = seat;
-      get engine() {
-        return engine;
+      constructor() {
+        super({ board, catalog });
       }
-      dispatchCommand(command: GameCommand): void {
-        const pre = engine.players.map((player) => player.position);
+      protected override submitCommand(command: PlayerCommand, decisionPoint: string): void {
+        if (command.type === "pickCapital" || command.type === "setAutoPilot")
+          throw new Error(`接线场景不接受 ${command.type}`);
+        if (decisionPoint !== this.seatView.decisionPoint)
+          throw new Error("卷轴未提交原招贤决策点");
+        this.advanceAuthority(command);
+      }
+      advanceAuthority(command: GameCommand): void {
         engine.submitCommand(command);
         stashEventBatch(engine.gameEvents);
-        this.fx.play(pre);
+        this.publishSeat();
+      }
+      publishSeat(): void {
+        this.acceptSeatSummary(
+          seatSummary(
+            engine,
+            seat,
+            engine.turnPhase === "AwaitingHeroPick"
+              ? { decisionPoint: "招贤", decisionOptions: recruitmentDecisionOf(engine) }
+              : { decisionPoint: null },
+          ),
+          performance.now(),
+        );
         this.sync();
       }
     }
@@ -75,6 +97,7 @@ it.each(["继续招贤", "归账后断线", "归账后跳过"])(
           <FxLayer />
           <DecisionScrollLayer
             snapshot={snapshot}
+            seatBoard={readSeatBoard(snapshot.players, { board, catalog })}
             viewSeat={seat}
             interactive={interactive}
             decisionKey={decisionScrollIdentity(snapshot, seat)}
@@ -88,7 +111,7 @@ it.each(["继续招贤", "归账后断线", "归账后跳过"])(
     const clock = installControlledClock();
     const controller = new CapitalController();
     setController(controller, mapData as MapData);
-    controller.sync();
+    controller.publishSeat();
     const sounds = recordAudio();
     const cues = () => sounds.filter((sound) => sound === "coin" || sound === "scrollOpen");
     const host = document.body.appendChild(document.createElement("div"));
@@ -98,7 +121,7 @@ it.each(["继续招贤", "归账后断线", "归账后跳过"])(
       Object.defineProperty(document.getElementById("board"), "getScreenCTM", {
         value: () => new DOMMatrix(),
       });
-      await act(async () => controller.dispatchCommand({ type: "rollAndMove" }));
+      await act(async () => controller.advanceAuthority({ type: "rollAndMove" }));
       await act(nextFrame);
       const find = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
       const skip = find(SCROLL_TESTIDS.heroPickDecline);

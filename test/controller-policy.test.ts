@@ -1,5 +1,6 @@
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { describe, it, expect } from "bun:test";
-import type { EnginePhase, GameEngine, TurnPhase } from "@dafung/core/engine/authority";
+import type { EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import { loadMap, type LoadedMap, type MapData } from "@dafung/core/engine/board-loader";
 import { GameController } from "@app/controllers/controller";
@@ -15,7 +16,7 @@ const GUANZHONG: { map: LoadedMap; data: MapData } = {
 
 /** 策略探针:基类公式的一切子类输入(座位/锁)显式注入,直读 interactive 断言。
  *  fxPlaying 缺省不注入(= 走基类生产实现:本座位 id → useMarch 行军会话查询口,
- *  #611),显式传布尔才覆写——演出锁的「读数怎么来」与「公式怎么消费」分开钉。 */
+ *  #611),显式传布尔才覆写。 */
 class PolicyProbe extends GameController {
   private readonly p: {
     mySeat: number;
@@ -23,14 +24,21 @@ class PolicyProbe extends GameController {
     fxPlaying?: boolean;
   };
   constructor(
-    private readonly fakeEngine: GameEngine,
+    private snapshot: SeatSnapshot | null,
     p: { mySeat: number; autoPilot?: boolean; fxPlaying?: boolean },
   ) {
-    super();
+    super(GUANZHONG.map);
     this.p = { autoPilot: false, ...p };
   }
-  get engine(): GameEngine {
-    return this.fakeEngine;
+  override get seatSnapshot(): SeatSnapshot | null {
+    return this.snapshot;
+  }
+  setSnapshot(snapshot: SeatSnapshot): void {
+    this.snapshot = snapshot;
+  }
+  private point: string | null = null;
+  protected override get decisionPoint(): string | null {
+    return this.point;
   }
   get viewSeat(): number {
     return this.p.mySeat;
@@ -48,10 +56,7 @@ class PolicyProbe extends GameController {
     this.pending = v;
   }
   setDecisionPoint(point: string | null): void {
-    this.decisionPoint = point;
-  }
-  markEntered(): void {
-    this.enteredGame = true;
+    this.point = point;
   }
   get presenting(): boolean {
     return this.selfPresenting;
@@ -60,7 +65,7 @@ class PolicyProbe extends GameController {
   override get autoPilotOn(): boolean {
     return this.p.autoPilot;
   }
-  dispatchCommand(): void {
+  protected override submitCommand(): void {
     throw new Error("探针不发命令");
   }
 }
@@ -80,13 +85,13 @@ const TURN_PHASES: TurnPhase[] = [
 
 /** 策略公式读数所需的引擎面(相位/决策方/挂起反应窗/座位表);其余字段公式不读。
  *  座位表缺省带 id(#611:演出锁生产读数走 players[mySeat].id → 行军会话口)。 */
-function fakeEngine(o: {
+function fakeSnapshot(o: {
   phase?: EnginePhase;
   turnPhase?: TurnPhase;
   decisionOwner?: number;
   pendingReaction?: { view: ReactionView } | null;
   players?: { isBot: boolean; id?: string }[];
-}): GameEngine {
+}): SeatSnapshot {
   return {
     phase: o.phase ?? "Playing",
     turnPhase: o.turnPhase ?? "Roll",
@@ -97,7 +102,7 @@ function fakeEngine(o: {
       { isBot: false, id: "p1" },
       { isBot: true, id: "p2" },
     ],
-  } as unknown as GameEngine;
+  } as unknown as SeatSnapshot;
 }
 
 function jinnangView(queriedBySeat: number[]): ReactionView {
@@ -125,14 +130,14 @@ function marchView(ownerSeat: number): ReactionView {
 describe("控制器交互策略公式(#433 canAct 单源)", () => {
   it("相位判定:Playing × turnPhase 全集 × 锁全关 × 我的(人类)决策——除 AwaitingReaction 例外分支外恒可操作", () => {
     for (const turnPhase of TURN_PHASES) {
-      const probe = new PolicyProbe(fakeEngine({ turnPhase }), { mySeat: 0 });
+      const probe = new PolicyProbe(fakeSnapshot({ turnPhase }), { mySeat: 0 });
       expect(probe.interactive).toBe(turnPhase !== "AwaitingReaction");
     }
   });
 
   it("相位判定:非 Playing(Setup/GameOver)恒不可操作——决策方轮到本端也不放行", () => {
     for (const phase of ["Setup", "GameOver"] as const) {
-      const probe = new PolicyProbe(fakeEngine({ phase, decisionOwner: 0 }), {
+      const probe = new PolicyProbe(fakeSnapshot({ phase, decisionOwner: 0 }), {
         mySeat: 0,
         fxPlaying: true,
       });
@@ -145,7 +150,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
       for (const pending of [false, true]) {
         for (const autoPilot of [false, true]) {
           for (const fxPlaying of [false, true]) {
-            const probe = new PolicyProbe(fakeEngine({ turnPhase, decisionOwner: 0 }), {
+            const probe = new PolicyProbe(fakeSnapshot({ turnPhase, decisionOwner: 0 }), {
               mySeat: 0,
               autoPilot,
               fxPlaying,
@@ -178,7 +183,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
   ];
   const sessionProbe = (): PolicyProbe =>
     new PolicyProbe(
-      fakeEngine({
+      fakeSnapshot({
         turnPhase: "AwaitingDecision",
         decisionOwner: 0,
         players: [
@@ -210,13 +215,10 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
   });
 
   it("第四座收到首帧前没有本席演出，完整座位表就位后仍检查错位", () => {
-    const probe = new PolicyProbe(
-      fakeEngine({ decisionOwner: 3, players: [{ isBot: false, id: "p1" }] }),
-      { mySeat: 3 },
-    );
+    const probe = new PolicyProbe(null, { mySeat: 3 });
     expect(probe.presenting).toBe(false);
-    probe.markEntered();
-    expect(() => probe.presenting).toThrow("不在引擎座位表");
+    probe.setSnapshot(fakeSnapshot({ players: [{ isBot: false, id: "p1" }] }));
+    expect(() => probe.presenting).toThrow("不在摘要座位表");
   });
 
   it("只有当前决策方的真人座位可操作", () => {
@@ -227,7 +229,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
       [2, 2, false],
     ] as const) {
       const probe = new PolicyProbe(
-        fakeEngine({ turnPhase: "AwaitingDecision", decisionOwner: owner, players }),
+        fakeSnapshot({ turnPhase: "AwaitingDecision", decisionOwner: owner, players }),
         { mySeat },
       );
       expect(probe.interactive).toBe(expected);
@@ -251,7 +253,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
         for (const pending of [false, true]) {
           // 反应窗里仍可应答他人回合，行军演出由独立通路控制。
           const probe = new PolicyProbe(
-            fakeEngine({
+            fakeSnapshot({
               turnPhase: "AwaitingReaction",
               decisionOwner: 1,
               players: [{ isBot: false }, { isBot: true }],
@@ -272,9 +274,10 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
 });
 
 describe("OnlineController 参数面(#433 薄测:参数怎么取)", () => {
-  it("未入座(mySeat=-1)+ 占位壳 Setup:不可操作;策略公式消费联机参数(座位=入座分配)", () => {
+  it("未入座时没有座位局面和操作权", () => {
     const c = new OnlineController(GUANZHONG.map, "guanzhong");
     expect(c.viewSeat).toBe(-1);
+    expect(c.seatSnapshot).toBeNull();
     expect(c.interactive).toBe(false);
     c.destroy();
   });

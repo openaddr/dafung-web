@@ -1,6 +1,6 @@
 // window.__dafung 调试桥声明;实现在 controllers/registry.ts 的 installDebugHooks。
 // 仅 dev 构建或显式预置 E2E_DEBUG_BRIDGE_KEY 时挂载;单次辅助边界见 ADR-0065。
-import type { GameEngine, TurnPhase } from "@dafung/core/engine/authority";
+import type { TurnPhase } from "@dafung/core/engine/authority";
 import type { HeroDef } from "@dafung/core/engine/heroes";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import type { GameSnapshot } from "@app/store/gameStore";
@@ -15,25 +15,20 @@ declare global {
       playPresentation: (events: PresentationEvent[]) => Promise<void>;
       /** 帧诊读取口(ADR-0047 消费面;scripts/frame-probe.ts 消费,只读不启停)。 */
       frameDiag: () => FrameDiagDump | null;
-      /** 当前引擎实例(null = 未开局)。 */
-      getEngine: () => GameEngine | null;
-      /** 绑定/解绑引擎(调试恢复用)。 */
-      setEngine: (e: GameEngine | null) => void;
-      /** 当前 zustand store 里的快照。 */
+      /** 当前座位水合的局面。 */
       snapshot: () => GameSnapshot | null;
-      /** 手动从引擎重灌快照到 store。 */
+      /** 重新发布本席的座位视图。 */
       sync: () => void;
       /** 名将目录全量 HeroDef(含扩展包注册者;种植招贤候选用)。 */
       heroDefs: () => HeroDef[];
-      /** 转发 core/planter.applyPlant,只种植不重灌。
-       *  调用方须写前等演出排空,写后经 controller().sync() 刷 UI 并再次等排空。 */
+      /** 种植单机房间局面，经正常座位摘要同步。 */
       plant: (op: PlantOp) => void;
       /** 当前控制器(交互入口)。 */
       controller: () => GameController | null;
       /** 加载地图、创建 LocalController、注册并切屏,再经 setupPickCapital 选都。
        *  默认值与单机准备共用，显式 seats 须为合法对局人数。 */
       seedSolo: (opts?: { seed?: number; mapId?: string; seats?: number }) => Promise<void>;
-      /** seedSolo 开局后冻结房间时钟,经公共命令推进到目标回合的稳定停靠态后解冻。
+      /** seedSolo 开局后经玩家入口和房间时钟推进到目标回合的稳定停靠态。
        *  afterFirstRoll 要求首掷已发生;应答/停靠规则见 registry.ts answerAtHumanStop/driveToRound。
        *  演出排空由调用方等待。 */
       seedSoloToRound: (opts: {

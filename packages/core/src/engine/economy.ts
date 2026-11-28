@@ -91,7 +91,11 @@ export function settleDebt(player: Player, creditor: Player | null, amount: numb
 
 /** 实际破产的资产处置:余现金整扫债主,城池与珍宝转债主;无债主则归银行/销毁。
  *  清算中明确认破产也使用此口,不受玩家现金是否足额影响。名将回池由清算域善后。 */
-export function seizeBankruptAssets(player: Player, creditor: Player | null): void {
+export function seizeBankruptAssets(
+  player: Player,
+  creditor: Player | null,
+): Pick<Player, "properties" | "treasures"> {
+  const seized = { properties: player.properties, treasures: player.treasures };
   if (creditor) creditor.cash += player.cash;
   player.cash = 0;
   if (creditor) {
@@ -102,4 +106,5 @@ export function seizeBankruptAssets(player: Player, creditor: Player | null): vo
   player.properties = [];
   player.treasures = [];
   player.isBankrupt = true;
+  return seized;
 }

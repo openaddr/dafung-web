@@ -4,10 +4,10 @@ import type { GameControllerDiagnosticEvent } from "@app/controllers/controller"
 import { LocalController } from "@app/controllers/local";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
-import { setEngine, useGameStore } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import { MAP } from "../../scripts/engine-helpers";
 
-it("单机内存线上记录拦截、拒绝和成功，成功回执独立于状态拍", async () => {
+it("单机座位意图的受理回执先于选都结果，非法草选不提交", async () => {
   const originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   const clock = createWorkerClock();
@@ -26,60 +26,29 @@ it("单机内存线上记录拦截、拒绝和成功，成功回执独立于状�
     clock,
   );
   const events: GameControllerDiagnosticEvent[] = [];
+  const { gameId } = controller.seatSnapshot!;
   try {
-    controller.subscribeDiagnostics((event) => events.push(event));
-    const { gameId } = controller.engine;
-    const capital = controller.engine.offeredCapitals[0];
+    controller.subscribeDiagnostics((event) => {
+      if (event.kind === "command") events.push(event);
+    });
+    const tileIndex = controller.seatView.capital!.options[0].tileIndex;
+    expect(controller.dispatchIntent({ type: "selectCapital", tileIndex: -1 })).toEqual({
+      status: "unavailable",
+      reason: "本席没有此候选城",
+    });
+    expect(events).toEqual([]);
 
-    controller.dispatchCommand({ type: "rollAndMove" });
+    const logOffset = controller.seatSnapshot!.log.length;
+    expect(controller.dispatchIntent({ type: "selectCapital", tileIndex }).status).toBe("draft");
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+    await Promise.resolve(); // 回执先到，状态批仍在合并。
     expect(events).toEqual([
       {
         kind: "command",
-        stage: "blocked",
+        stage: "sent",
         gameId,
-        command: "rollAndMove",
+        command: "pickCapital",
         id: 1,
-        at: expect.any(Number),
-        reason: "对局未处于进行阶段",
-      },
-    ]);
-
-    controller.setupPickCapital(-1);
-    expect(controller.diagnosticInteraction.pending).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useGameStore.getState().hint).toBe("非本轮候选城");
-    expect(controller.diagnosticInteraction.pending).toBe(false);
-    expect(events.slice(1)).toEqual([
-      {
-        kind: "command",
-        stage: "sent",
-        gameId,
-        command: "pickCapital",
-        id: 2,
-        at: expect.any(Number),
-      },
-      {
-        kind: "command",
-        stage: "result",
-        outcome: "rejected",
-        gameId,
-        command: "pickCapital",
-        id: 2,
-        at: expect.any(Number),
-        reason: "非本轮候选城",
-      },
-    ]);
-
-    const logOffset = controller.engine.log.length;
-    controller.setupPickCapital(capital);
-    await Promise.resolve(); // 回执先到，状态批还在合并拍。
-    expect(events.slice(3)).toEqual([
-      {
-        kind: "command",
-        stage: "sent",
-        gameId,
-        command: "pickCapital",
-        id: 3,
         at: expect.any(Number),
       },
       {
@@ -88,22 +57,20 @@ it("单机内存线上记录拦截、拒绝和成功，成功回执独立于状�
         outcome: "accepted",
         gameId,
         command: "pickCapital",
-        id: 3,
+        id: 1,
         at: expect.any(Number),
         logOffset,
       },
     ]);
     expect(controller.diagnosticInteraction.pending).toBe(true);
-    expect(controller.engine.players[0].capitalIndex).not.toBe(capital);
+    expect(controller.seatSnapshot!.players[0].capitalIndex).toBe(-1);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(controller.engine.players[0].capitalIndex).toBe(capital);
+    expect(controller.seatSnapshot!.players[0].capitalIndex).toBe(tileIndex);
     expect(controller.diagnosticInteraction.pending).toBe(false);
-    expect(events.map(({ at }) => at)).toEqual(events.map(({ at }) => at).sort((a, b) => a - b));
   } finally {
     controller.destroy();
-    setEngine(null);
     useGameStore.getState().reset();
-    await waitForGameArchive(controller.engine.gameId);
+    await waitForGameArchive(gameId);
     if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
     else Reflect.deleteProperty(globalThis, "indexedDB");
   }

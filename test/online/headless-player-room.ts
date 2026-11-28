@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { submitCapitalForSetup } from "./room-capitals";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
 import { dispatchInbound, errorMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
@@ -10,8 +12,70 @@ import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import { OnlineClient } from "../../scripts/online-client";
 
+/** 独立进程加载生产服务，使用临时端口和专用数据目录。 */
+export async function startProductionRoomServer(options?: { botStepMs: number }) {
+  const root = join(import.meta.dir, "..", "..");
+  const work = mkdtempSync(join(tmpdir(), "dafung-production-room-"));
+  const extensions = join(work, "extensions");
+  mkdirSync(extensions);
+  const listening = Promise.withResolvers<number>();
+  const server = Bun.spawn(
+    [
+      process.execPath,
+      "--eval",
+      `import { engineServer } from "./apps/server/src/server";
+       process.on("disconnect", () => process.exit(0));
+       process.send(engineServer.port);`,
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: "0",
+        ROOMS_DIR: join(work, "rooms"),
+        LOGS_DIR: join(work, "logs"),
+        EXTENSIONS_DIR: extensions,
+        MAPS_DIR: join(root, "packages", "core", "maps"),
+        DECISION_TIMEOUT_MS: "0",
+        RETENTION_WINDOW_MS: "0",
+        ...(options === undefined ? {} : { E2E_BOT_STEP_MS: String(options.botStepMs) }),
+      },
+      stdout: "ignore",
+      stderr: "pipe",
+      ipc: (port: number) => listening.resolve(port),
+    },
+  );
+  const stderr = new Response(server.stderr).text();
+  const close = async () => {
+    if (server.exitCode === null) server.kill();
+    await Promise.all([server.exited, stderr]);
+    rmSync(work, { recursive: true, force: true });
+  };
+  const timeout = Promise.withResolvers<never>();
+  const timer = setTimeout(() => timeout.reject(new Error("测试服务未在 5 秒内就绪")), 5_000);
+  try {
+    const port = await Promise.race([
+      listening.promise,
+      server.exited.then(async (code) => {
+        throw new Error(`测试服务提前退出(${code})\n${await stderr}`);
+      }),
+      timeout.promise,
+    ]);
+    return { base: `http://127.0.0.1:${port}`, close };
+  } catch (error) {
+    await close();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
-export async function openHeadlessTestRoom(guestHand: string[] = []) {
+export async function openHeadlessTestRoom(
+  guestHand: string[] = [],
+  prepare?: (engine: GameEngine) => void,
+) {
   const directory = mkdtempSync(join(tmpdir(), "dafung-headless-"));
   let time = createClock(10_000);
   const now = () => time.now;
@@ -49,12 +113,18 @@ export async function openHeadlessTestRoom(guestHand: string[] = []) {
   await registry.startGame(id, token, undefined, () => MAP);
   const engine = room.engine!;
   while (engine.phase === "Setup")
-    await registry.pickCapital(id, engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
+    await submitCapitalForSetup(
+      registry,
+      id,
+      engine.currentSetupPlayerIndex,
+      engine.offeredCapitals[0],
+    );
   giveJinnang(engine, 0, ["连环计", "火烧连营", "连环计"]);
   giveJinnang(engine, 1, guestHand);
   giveJinnang(engine, 2, []);
   pinDice(engine, "duel", [6, 1]);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+  prepare?.(engine);
 
   let holdReceipt: ((result: SubmissionResultMsg) => void) | null = null;
   type Connection = { seat: number; token: string; registry: RoomRegistry };
@@ -91,9 +161,6 @@ export async function openHeadlessTestRoom(guestHand: string[] = []) {
           String(raw),
           {
             submit: (submission) => registry.submitFromSeat(id, seat, submission, broadcast),
-            cmd: (cmd, report) => registry.applyCommandFromSeat(id, seat, cmd, broadcast, report),
-            pickCapital: (tile, report) => registry.pickCapital(id, seat, tile, broadcast, report),
-            setAutoPilot: (on, report) => registry.setAutoPilot(id, seat, on, broadcast, report),
           },
           {
             sendCommandResult(frame) {
@@ -148,7 +215,12 @@ export async function openHeadlessTestRoom(guestHand: string[] = []) {
       for (const peer of seats.values()) peer.close();
       time = createClock(time.now);
       registry = makeRegistry();
-      if (registry.restoreAll(() => MAP) !== 1) throw new Error("测试房重启后未恢复原房间");
+      const restored = registry.restoreAll(
+        () => MAP,
+        undefined,
+        (room) => registry.transportBroadcast(room.roomId),
+      );
+      if (restored !== 1) throw new Error("测试房重启后未恢复原房间");
     },
     async close() {
       await server.stop(true);

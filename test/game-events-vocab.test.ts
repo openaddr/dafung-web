@@ -269,7 +269,7 @@ describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat"
     beginGameEventBatch(e1);
     expect(e1.payOrLiquidate(mover1, null, 200)).toBe("liquidating");
     e1.declareBankruptcy();
-    expect(e1.snapshot().events[0]).toMatchObject({
+    expect(e1.snapshot().events.find(({ kind }) => kind === "playerBankrupt")).toMatchObject({
       kind: "playerBankrupt",
       seat: e1.players.indexOf(mover1),
       creditorSeat: null,
@@ -284,7 +284,7 @@ describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat"
     beginGameEventBatch(e2);
     expect(e2.payOrLiquidate(mover2, e2.players[creditorSeat], 200)).toBe("liquidating");
     e2.declareBankruptcy();
-    expect(e2.snapshot().events[0]).toMatchObject({
+    expect(e2.snapshot().events.find(({ kind }) => kind === "playerBankrupt")).toMatchObject({
       kind: "playerBankrupt",
       seat: e2.players.indexOf(mover2),
       creditorSeat,
@@ -345,7 +345,7 @@ describe("事件流(#385 缺口 1):购地被拒/按兵不动 propertyRejected", 
 });
 
 describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", () => {
-  it("破产清算:都城转债主,产出 [assetTransferred, playerBankrupt],toSeat=债主座位", () => {
+  it("破产清算先移交都城和现金，再宣告出局", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
@@ -357,7 +357,13 @@ describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", (
     expect(e.payOrLiquidate(mover, e.players[creditorSeat], 200)).toBe("liquidating");
     e.declareBankruptcy();
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["assetTransferred", "playerBankrupt", "turnEnded", "gameOver"]);
+    expect(kinds(events)).toEqual([
+      "assetTransferred",
+      "bankruptcySwept",
+      "playerBankrupt",
+      "turnEnded",
+      "gameOver",
+    ]);
     expect(events[0]).toMatchObject({
       kind: "assetTransferred",
       seat,

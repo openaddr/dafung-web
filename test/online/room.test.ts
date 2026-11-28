@@ -6,6 +6,7 @@
 // (bun run test:slow),默认池 skip(skip 行可见)——托管全程骑局到终局 7.5s /
 // 观测事件开局托管 7.4s / 托管可撤销 7.3s / 托管单节拍不瞬通 7.2s / 托管单节拍节奏
 // 3.0s(实测 2026-10-30);其余 68 例轻,常驻默认池。
+import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
@@ -13,14 +14,13 @@ import type { RoomClock, SeatEndpoint } from "@dafung/core/room/room";
 import {
   lobbyView,
   clientView,
-  redactSnapshotForSeat,
+  projectSeatSummary,
   redactEvents,
   CALIBRATION_WINDOWS,
   CALIBRATION_EVENT_KINDS,
 } from "@dafung/core/room/seat-projection";
 import { resolveGuohaoClash } from "@dafung/core/engine/guohao";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
-import { GameEngine } from "@dafung/core/engine/authority";
 import {
   armHero,
   armPhase,
@@ -30,9 +30,11 @@ import {
   setStamina,
 } from "@dafung/core/engine/planter";
 import { heroSlotOf, skillMarksOf } from "@dafung/core/engine/roster";
-import { createDice } from "@dafung/core/engine/dice";
-import { foldEventBatch } from "@dafung/core/protocol/event-fold";
-import { hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import {
+  appendSeatReplicaLog,
+  applySeatEventBatch,
+  hydrateSeatReplica,
+} from "@dafung/core/protocol/seat-replica";
 import type { RoomPersistence } from "@dafung/core/room/room-persistence";
 import type { RoomRecord } from "@dafung/core/room/room-record";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
@@ -139,7 +141,7 @@ async function pickAllHumanCapitals(reg: RoomRegistry, roomId: string): Promise<
   for (let i = 0; i < 20 && e.phase === "Setup"; i++) {
     const cur = e.currentSetupPlayerIndex;
     if (cur < 0) break;
-    await reg.pickCapital(roomId, cur, e.offeredCapitals[0]);
+    await submitCapitalForSetup(reg, roomId, cur, e.offeredCapitals[0]);
   }
 }
 
@@ -176,7 +178,7 @@ async function playingRoom(
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
   const e = () => reg.get(roomId)!.engine!;
   for (let i = 0; i < 20 && e().phase === "Setup"; i++)
-    await reg.pickCapital(roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
+    await submitCapitalForSetup(reg, roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
   expect(e().phase).toBe("Playing");
   return { roomId, token: created.token, guestToken };
 }
@@ -297,46 +299,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   });
 });
 
-describe("RoomRegistry · 真人选都 pickCapital(L41)", () => {
-  it("非本轮候选城 → 400 且状态不变", async () => {
-    const { reg, roomId } = await startRoom();
-    const e = reg.get(roomId)!.engine!;
-    const cur = e.currentSetupPlayerIndex;
-    // 选一座「可作都城但不在三候选里」的城(快照契约:候选外一律拒)
-    const unoffered = e.board.tiles.find(
-      (t) =>
-        t.isCapitalEligible &&
-        !e.offeredCapitals.includes(t.index) &&
-        !e.takenCapitalIndices.has(t.index),
-    )!;
-    expect(unoffered).toBeTruthy();
-    const before = e.currentDraftIndex;
-    await expectRoomError(() => reg.pickCapital(roomId, cur, unoffered.index), 400);
-    expect(e.currentDraftIndex).toBe(before);
-    expect(e.players[cur].capitalIndex).toBe(-1);
-  });
-
-  it("未轮到该座位 → 403 且状态不变", async () => {
-    const { reg, roomId } = await startRoom({ seats: 3, bot: [2] });
-    const e = reg.get(roomId)!.engine!;
-    const cur = e.currentSetupPlayerIndex;
-    // 另一个真人座位(非当前选都位)提交
-    const other = e.players.findIndex((p, i) => i !== cur && !p.isBot);
-    expect(other).toBeGreaterThanOrEqual(0);
-    await expectRoomError(() => reg.pickCapital(roomId, other, e.offeredCapitals[0]), 403);
-    expect(e.players[other].capitalIndex).toBe(-1);
-  });
-
-  it("对局未开始 → 409;房间不存在 → 404;非选都阶段 → 409", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
-    const { room } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
-    await expectRoomError(() => reg.pickCapital(room.roomId, 0, 0), 409); // 未开局
-    await expectRoomError(() => reg.pickCapital("NOPE", 0, 0), 404);
-    const { reg: reg2, roomId } = await startRoom({ seats: 2, bot: [1] });
-    await pickAllHumanCapitals(reg2, roomId);
-    await expectRoomError(() => reg2.pickCapital(roomId, 0, 0), 409); // 已进 Playing
-  });
-
+describe("RoomRegistry · 真人选都提交", () => {
   it("候选内落子:扣建城费/定都/推进下一位(候选滚换)", async () => {
     const { reg, roomId } = await startRoom({ seats: 3, bot: [2] });
     const e = reg.get(roomId)!.engine!;
@@ -345,7 +308,7 @@ describe("RoomRegistry · 真人选都 pickCapital(L41)", () => {
     const buildCost = e.catalog.get(e.board.at(tileIdx).propertyId)!.buildCost;
     const cashBefore = e.players[cur].cash;
     let calls = 0;
-    await reg.pickCapital(roomId, cur, tileIdx, () => {
+    await submitCapitalForSetup(reg, roomId, cur, tileIdx, () => {
       calls++;
     });
     expect(calls).toBeGreaterThanOrEqual(1); // onUpdate 直播保留
@@ -371,7 +334,7 @@ describe("RoomRegistry · 真人选都 pickCapital(L41)", () => {
       const e = room.engine!;
       expect(e.phase).toBe("Setup");
       expect(e.currentSetupPlayerIndex).toBe(0); // 固定种子让房主先选、先行动
-      await reg.pickCapital(roomId, 0, e.offeredCapitals[0]);
+      await submitCapitalForSetup(reg, roomId, 0, e.offeredCapitals[0]);
       expect(e.phase).toBe("Playing");
       expect(e.activeIndex).toBe(0);
       expect(e.players.filter((p) => p.isBot)).toHaveLength(seatCount - 1);
@@ -936,7 +899,7 @@ describe("RoomRegistry · 命令 + onUpdate 直播", () => {
   });
 });
 
-describe("RoomRegistry · cmd 提交者座位校验(#454)", () => {
+describe("RoomRegistry · 提交者座位校验", () => {
   /** 火烧连营以另一席的都城为中心，由房间命令打开识破窗并登记时限。 */
   async function openCounterWindow(reg: RoomRegistry, roomId: string) {
     const e = reg.get(roomId)!.engine!;
@@ -961,77 +924,98 @@ describe("RoomRegistry · cmd 提交者座位校验(#454)", () => {
     return { e, userSeat, victimSeat };
   }
 
-  it("非决策归属座位发命令 → 403,引擎不动", async () => {
+  it("非行动座位借用决策点提交遣散，名册和行动权保持", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
     await pickAllHumanCapitals(reg, roomId);
-    const e = reg.get(roomId)!.engine!;
-    const owner = e.decisionOwner;
+    const room = reg.get(roomId)!;
+    const e = room.engine!;
+    const owner = e.activeIndex;
     const other = owner === 0 ? 1 : 0;
-    await expectRoomError(
-      () => reg.applyCommandFromSeat(roomId, other, { type: "rollAndMove" }),
-      403,
-    );
-    expect(e.decisionOwner).toBe(owner); // 引擎状态未动
+    armHero(e, owner, "huatuo", ["zhenji"]);
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    const decisionPoint = seatDecisionPointOf(room, owner);
+    if (decisionPoint === null) throw new Error("行动座位缺少出牌授权");
+    expect(
+      await reg.submitFromSeat(roomId, other, {
+        roomId,
+        seat: other,
+        submissionId: "越席遣散",
+        decisionPoint,
+        cmd: { type: "dismissHero", heroId: "huatuo" },
+      }),
+    ).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
+    expect(e.decisionOwner).toBe(owner);
+    expect(e.players[owner].heroes.map(({ heroId }) => heroId)).toEqual(["huatuo"]);
   });
 
-  it("决策归属座位放行:rollAndMove 正常起摇", async () => {
-    const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
-    const e = reg.get(roomId)!.engine!;
-    await reg.applyCommandFromSeat(roomId, e.decisionOwner, { type: "rollAndMove" });
-    // 命令已达引擎:cmd 流记行(每回合开头都是锦囊相位,turnPhase 值会循环回原值,不作断言)
-    expect(e.log.some((l) => l.category === "cmd" && l.detail.includes('"rollAndMove"'))).toBe(
-      true,
-    );
-  });
-
-  it("Setup 期非当前选都位发命令 → 403", async () => {
+  it("选都授权不可提交遣散", async () => {
     const { reg, roomId } = await startRoom({ seats: 2, bot: [] });
-    const e = reg.get(roomId)!.engine!;
-    const cur = e.currentSetupPlayerIndex;
-    const other = cur === 0 ? 1 : 0;
-    await expectRoomError(
-      () => reg.applyCommandFromSeat(roomId, other, { type: "rollAndMove" }),
-      403,
-    );
+    const room = reg.get(roomId)!;
+    const e = room.engine!;
+    const seat = e.currentSetupPlayerIndex;
+    const decisionPoint = seatDecisionPointOf(room, seat);
+    if (decisionPoint === null) throw new Error("选都座位缺少授权");
+    expect(
+      await reg.submitFromSeat(roomId, seat, {
+        roomId,
+        seat,
+        submissionId: "选都期遣散",
+        decisionPoint,
+        cmd: { type: "dismissHero", heroId: "huatuo" },
+      }),
+    ).toMatchObject({ outcome: "rejected", reasonCode: "staleDecisionPoint" });
+    expect(e.currentSetupPlayerIndex).toBe(seat);
   });
 
-  it("无身份座位(-1/越界)发命令 → 400", async () => {
+  it("无身份或越界座位提交收到 wrongSeat", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
     await pickAllHumanCapitals(reg, roomId);
-    await expectRoomError(() => reg.applyCommandFromSeat(roomId, -1, { type: "rollAndMove" }), 400);
-    await expectRoomError(() => reg.applyCommandFromSeat(roomId, 9, { type: "rollAndMove" }), 400);
+    for (const seat of [-1, 9]) {
+      expect(
+        await reg.submitFromSeat(roomId, seat, {
+          roomId,
+          seat,
+          submissionId: "无座位",
+          decisionPoint: "已失效",
+          cmd: { type: "endDecision" },
+        }),
+      ).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
+    }
   });
 
-  it("反应窗:非被询问座位替他人应答 → 403,窗不动(#445 Bug3 实锤面)", async () => {
+  it("非受询席不能替答或自行加入反应窗", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
     await pickAllHumanCapitals(reg, roomId);
     const { e, victimSeat } = await openCounterWindow(reg, roomId);
     const outsider = 1 - victimSeat;
-    // 圈外座位伪造受害者应答(替打识破):拒,窗与牌都不动
-    await expectRoomError(
-      () =>
-        reg.applyCommandFromSeat(roomId, outsider, {
+    const decisionPoint = seatDecisionPointOf(reg.get(roomId)!, victimSeat)!;
+    expect(
+      await reg.submitFromSeat(roomId, outsider, {
+        roomId,
+        seat: outsider,
+        submissionId: "越席应答",
+        decisionPoint,
+        cmd: {
           type: "respondReaction",
           seat: victimSeat,
           use: true,
           cardId: "识破诡计",
+          handIndex: 0,
           target: { kind: "city", id: e.players[victimSeat].capitalIndex },
-        }),
-      403,
-    );
+        },
+      }),
+    ).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
     expect(e.pendingReaction).not.toBeNull(); // 窗未被伪造应答收走
     expect(e.players[victimSeat].jinnangHand).toEqual(["识破诡计"]); // 牌未被冒用
-    // 圈外座位以自己名义应答(非被询问者):同样拒
-    await expectRoomError(
-      () =>
-        reg.applyCommandFromSeat(roomId, outsider, {
-          type: "respondReaction",
-          seat: outsider,
-          use: false,
-        }),
-      403,
-    );
+    expect(
+      await reg.submitFromSeat(roomId, outsider, {
+        roomId,
+        seat: outsider,
+        submissionId: "未受询",
+        decisionPoint,
+        cmd: { type: "respondReaction", seat: outsider, use: false },
+      }),
+    ).toMatchObject({ outcome: "rejected", reasonCode: "staleDecisionPoint" });
     expect(e.pendingReaction).not.toBeNull();
   });
 
@@ -1052,15 +1036,20 @@ describe("RoomRegistry · cmd 提交者座位校验(#454)", () => {
     expect(e.turnPhase).toBe("Roll"); // 结算收卷(同 reaction-window.test 口径)
   });
 
-  it("无反应窗时 respondReaction → 403(无人被询问=无归属)", async () => {
+  it("空窗应答收到原反应窗已结束的回执", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
     await pickAllHumanCapitals(reg, roomId);
     const e = reg.get(roomId)!.engine!;
     expect(e.pendingReaction).toBeNull();
-    await expectRoomError(
-      () => reg.applyCommandFromSeat(roomId, 0, { type: "respondReaction", seat: 0, use: false }),
-      403,
-    );
+    expect(
+      await reg.submitFromSeat(roomId, 0, {
+        roomId,
+        seat: 0,
+        submissionId: "空窗",
+        decisionPoint: "已结束",
+        cmd: { type: "respondReaction", seat: 0, use: false },
+      }),
+    ).toMatchObject({ outcome: "rejected", reasonCode: "staleDecisionPoint" });
   });
 });
 
@@ -1179,7 +1168,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
     await reg.startGame(roomId, created.token, undefined, testMapProvider);
     const e = reg.get(roomId)!.engine!;
     for (let i = 0; i < 20 && e.phase === "Setup"; i++)
-      await reg.pickCapital(roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]!);
+      await submitCapitalForSetup(reg, roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]!);
     expect(e.phase).toBe("Playing");
     // 注:decisionTimeoutMs>0 时链尾常驻武装 #118,不做事后时钟排干(排干即代开托管,
     // 旧行为的既有例);残留挂表由下一次链首 clear(bot-driver 链首撤 stall/autoRoll)
@@ -1240,7 +1229,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
   });
 });
 
-describe("锦囊暗牌投影(ADR-0016 · redactSnapshotForSeat)", () => {
+describe("座位摘要的锦囊暗牌投影", () => {
   /** 开一局已发手牌的房:发牌在选都完成时(finishSetup),故须走到 Playing。 */
   async function roomWithHands() {
     const r = await setupStartedRoom({ seats: 3, bot: [2] });
@@ -1253,8 +1242,8 @@ describe("锦囊暗牌投影(ADR-0016 · redactSnapshotForSeat)", () => {
 
   it("本人手牌原样;他人 → 内容清空 + jinnangHandCount 数量", async () => {
     const { reg, roomId } = await roomWithHands();
-    const snap = reg.get(roomId)!.engine!.snapshot();
-    const view0 = redactSnapshotForSeat(snap, 0);
+    const snap = reg.get(roomId)!.engine!;
+    const view0 = projectSeatSummary(snap, 0);
     expect(view0.players[0].jinnangHand).toEqual(snap.players[0].jinnangHand);
     expect(view0.players[1].jinnangHand).toEqual([]);
     expect(view0.players[1].jinnangHandCount).toBe(snap.players[1].jinnangHand.length);
@@ -1264,9 +1253,9 @@ describe("锦囊暗牌投影(ADR-0016 · redactSnapshotForSeat)", () => {
 
   it("牌库牌序只给数量;弃牌堆(明置)原样", async () => {
     const { reg, roomId } = await roomWithHands();
-    const snap = reg.get(roomId)!.engine!.snapshot();
-    const view = redactSnapshotForSeat(snap, 1);
-    expect(view.jinnangDeck).toEqual([]);
+    const snap = reg.get(roomId)!.engine!;
+    const view = projectSeatSummary(snap, 1);
+    expect(view).not.toHaveProperty("jinnangDeck");
     expect(view.jinnangDeckCount).toBe(snap.jinnangDeck.length);
     expect(view.jinnangDiscard).toEqual(snap.jinnangDiscard);
   });
@@ -1281,7 +1270,7 @@ describe("锦囊暗牌投影(ADR-0016 · redactSnapshotForSeat)", () => {
     // 行内只有手牌数,无牌名(引擎源头保证,另测);投影原样携带
     expect(drawRows.every((l) => !JINNANG_CARDS.some((c) => l.brief.includes(c.id)))).toBe(true);
     const before = JSON.stringify(snap);
-    const view = redactSnapshotForSeat(snap, 0);
+    const view = projectSeatSummary(e, 0);
     expect(view.log.length).toBe(snap.log.length);
     expect(JSON.stringify(snap)).toBe(before); // 未改输入
   });
@@ -1296,7 +1285,7 @@ describe("锦囊暗牌投影(ADR-0016 · redactSnapshotForSeat)", () => {
     const p1god = (god.players as { jinnangHand: string[] }[])[1];
     expect(p1view.jinnangHand).toEqual([]);
     expect(p1view.jinnangHandCount).toBe(p1god.jinnangHand.length);
-    expect((view0.jinnangDeck as string[]).length).toBe(0);
+    expect(view0).not.toHaveProperty("jinnangDeck");
     expect((god.jinnangDeck as string[]).length).toBeGreaterThan(0);
     // lobby 态:未开局房间照旧
     const created = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
@@ -1331,9 +1320,8 @@ describe("窥探投影(ADR-0016 · #575 即时窥探)", () => {
     expect(forViewer).toMatchObject({ hand }); // 窥方保留内容
     expect(forThird).toMatchObject({ hand: [] }); // 第三者裁空
     // 快照恒无窥探放行(#575 持续窗口退役):viewer 视角他人手牌照旧 count-only
-    const snap = e.snapshot();
-    const view0 = redactSnapshotForSeat(snap, 0);
-    const view2 = redactSnapshotForSeat(snap, 2);
+    const view0 = projectSeatSummary(e, 0);
+    const view2 = projectSeatSummary(e, 2);
     expect(view0.players[1].jinnangHand).toEqual([]); // 被窥者内容不再随快照放行
     expect(view0.players[2].jinnangHand).toEqual([]);
     expect(view2.players[0].jinnangHand).toEqual([]); // 阅览事件未开放第三方手牌
@@ -1432,19 +1420,26 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
       for (const f of feeds) {
         const snaps = f.msgs.filter((m) => m.type === "snapshot");
         const batches = f.msgs.filter((m) => m.type === "events");
+        const stateFrames = f.msgs.filter((m) => m.type === "events" || m.type === "snapshot");
         expect(
-          f.msgs.every((m) => m.type === "snapshot" || m.type === "events" || m.type === "lobby"),
+          f.msgs.every(
+            (m) =>
+              m.type === "snapshot" ||
+              m.type === "events" ||
+              m.type === "lobby" ||
+              m.type === "gameLog",
+          ),
         ).toBe(true);
-        for (const [index, msg] of f.msgs.entries()) {
+        for (const [index, msg] of stateFrames.entries()) {
           if (
             msg.type === "events" &&
             msg.events.some((ev) => CALIBRATION_EVENT_KINDS.has(ev.kind))
           )
-            expect(f.msgs[index + 1]?.type, "校准节点的事件批随发快照").toBe("snapshot");
+            expect(stateFrames[index + 1]?.type, "校准节点的事件批随发快照").toBe("snapshot");
         }
         expect(
-          f.msgs.some(
-            (msg, index) => msg.type === "events" && f.msgs[index + 1]?.type === "events",
+          stateFrames.some(
+            (msg, index) => msg.type === "events" && stateFrames[index + 1]?.type === "events",
           ),
           "局中存在无需快照的事件批",
         ).toBe(true);
@@ -1459,20 +1454,16 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
         const first = f.msgs[0];
         if (first?.type !== "snapshot") throw new Error("端点缺少首连快照");
-        const replica = new GameEngine(MAP.board, MAP.catalog, createDice(42), {
-          seats: [
-            { name: "座 1", isBot: false },
-            { name: "座 2", isBot: false },
-          ],
-          targetNetWorth: MAP.targetNetWorth,
-          startingCash: MAP.startingCash,
-          startingTreasures: 0,
-        });
-        hydrateSeatReplica(replica, first);
-        for (const batch of batches) foldEventBatch(replica, batch.events);
-        expect(replica.isOver).toBe(true);
-        expect(replica.phase).toBe("GameOver");
-        expect(replica.winner?.id, "事件批副本与权威胜者一致").toBe(winner.id);
+        let replica = hydrateSeatReplica(first);
+        for (const message of f.msgs.slice(1)) {
+          if (message.type === "snapshot") replica = hydrateSeatReplica(message);
+          else if (message.type === "events") applySeatEventBatch(replica, message);
+          else if (message.type === "gameLog") appendSeatReplicaLog(replica, message);
+        }
+        expect(replica.snapshot.isOver).toBe(true);
+        expect(replica.snapshot.phase).toBe("GameOver");
+        expect(replica.snapshot.winner, "事件批副本与权威胜者一致").toBe(winner.id);
+        expect(replica.snapshot.log).toEqual(projectSeatSummary(e, f.seat).log);
 
         const reconnect: ServerMsg[] = [];
         reg.disconnectSeat(roomId, f.seat);

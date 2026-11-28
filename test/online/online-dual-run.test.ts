@@ -5,7 +5,7 @@
 // 装配与收摊:PORT=0/专属临时目录/零扩展/关闭决策看门狗;固定 seed 经既有
 // REST/adoptRoom 缝布场。每例先解散房间,再两端 destroy/reset/断 IPC/有界等退出;
 // suite stop(true)、还原 env、清临时目录。失败同样清理,不以 reset 促成收敛。
-// 健康/恢复的公开状态均读两端引擎与各自 store 四向对账,私密手牌和询问集逐端核对。
+// 健康/恢复的公开状态读取两端座位摘要与各自 store 对账,私密手牌和询问集逐端核对。
 // 恢复仅在 guest 的公开 socketFactory/timer/random 边界控制真 WS 与退避回调,
 // 不替换 socket 语义或全局时钟。稳定读数停在固定种子的注册真人门,零弃试重跑。
 // 反应窗 seed9092/魏 的既有谱验证生产默认宽窗(长于本例总超时),每次有效手答/拒重复均
@@ -19,8 +19,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MovePath } from "@dafung/core/engine/board";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
-import type { SeatSnapshot } from "@dafung/core/room/seat-projection";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { NetSeatMeta } from "@app/store/netStore";
+import { HeadlessPlayer } from "../../scripts/headless-player";
+import { OnlineClient } from "../../scripts/online-client";
 import { DualClientProcess } from "./dual-client-process";
 import type { DualClientObservation, DualClientRetryMode } from "./dual-client-observation";
 
@@ -37,7 +39,7 @@ function setEnv(key: string, value: string | undefined): void {
 let roomId = "";
 let hostToken = "";
 
-// ─── 公开投影(收敛面):引擎 Player 与快照 SnapshotPlayer 的结构公共面白名单 ───
+// 公共字段在双方座位摘要及游戏状态中应一致。
 interface PlayerRowLike {
   id: string;
   name: string;
@@ -90,9 +92,7 @@ interface PublicProjection {
 function publicPlayerOf(p: PlayerRowLike): PublicPlayerRow {
   return {
     id: p.id,
-    // 展示名与 serializeGame 同规则派生(guohao 优先,beginCapitalSelection 定国号后快照行即国号;
-    // restore 不回写 live name——客户端引擎 live 名恒占位名,直接比 name 必假红)
-    name: p.guohao !== "" ? p.guohao : p.name,
+    name: p.name,
     isBot: p.isBot,
     cash: p.cash,
     position: p.position,
@@ -228,8 +228,8 @@ async function startIsolatedPair(
       (view) =>
         view.sessionReady &&
         view.hydrated &&
-        view.engine!.phase === "Setup" &&
-        view.engine!.setupPhase === "PickCapital",
+        view.snapshot!.phase === "Setup" &&
+        view.snapshot!.setupPhase === "PickCapital",
     ),
   );
 }
@@ -239,26 +239,27 @@ async function finishIsolatedSetup(pair: IsolatedPair): Promise<ClientPair> {
     const views = await pair.wait("轮到本端选都", (current) =>
       current.some(
         (view) =>
-          view.engine!.phase === "Setup" &&
-          view.engine!.setupPhase === "PickCapital" &&
-          view.engine!.currentSetupPlayerIndex === view.net.mySeat,
+          view.snapshot!.phase === "Setup" &&
+          view.snapshot!.setupPhase === "PickCapital" &&
+          view.snapshot!.currentSetupPlayerIndex === view.net.mySeat,
       ),
     );
     const seat = views.findIndex(
-      (view) => view.engine!.currentSetupPlayerIndex === view.net.mySeat,
+      (view) => view.snapshot!.currentSetupPlayerIndex === view.net.mySeat,
     );
-    const tileIndex = views[seat].engine!.offeredCapitals[0];
+    const tileIndex = views[seat].snapshot!.offeredCapitals[0];
     if (tileIndex === undefined) throw new Error(`座位 ${seat} 没有选都候选`);
     await pair.clients[seat].request({ kind: "pickCapital", tileIndex });
     await pair.wait(`座位 ${seat} 选都落账`, (current) =>
       current.every(
-        (view) => view.engine!.phase === "Playing" || view.engine!.currentSetupPlayerIndex !== seat,
+        (view) =>
+          view.snapshot!.phase === "Playing" || view.snapshot!.currentSetupPlayerIndex !== seat,
       ),
     );
   }
   return pair.wait("双端进 Playing", (current) =>
     current.every(
-      (view) => view.engine!.phase === "Playing" && view.game.snapshot!.phase === "Playing",
+      (view) => view.snapshot!.phase === "Playing" && view.game.snapshot!.phase === "Playing",
     ),
   );
 }
@@ -269,23 +270,23 @@ async function firstPlayingDecision(pair: IsolatedPair): Promise<ClientPair> {
   for (;;) {
     const views = await pair.read();
     const projections = views.flatMap((view) => [
-      snapshotProjection(view.engine!),
+      snapshotProjection(view.snapshot!),
       snapshotProjection(view.game.snapshot!),
     ]);
     if (
       views.every(
         (view) =>
-          view.engine!.lastRoll !== null &&
-          view.engine!.lastMove !== null &&
-          view.engine!.choices.length > 0 === (view.engine!.decisionOwner === view.seat),
+          view.snapshot!.lastRoll !== null &&
+          view.snapshot!.lastMove !== null &&
+          view.snapshot!.choices.length > 0 === (view.snapshot!.decisionOwner === view.seat),
       ) &&
-      views.some((view) => view.engine!.choices.length > 0) &&
+      views.some((view) => view.snapshot!.choices.length > 0) &&
       projections.every((view) => sameProjection(projections[0], view))
     )
       return views;
     if (Date.now() > deadline) throw new Error(`首掷后真人决策门未收敛\n${JSON.stringify(views)}`);
     for (const [seat, view] of views.entries()) {
-      if (view.engine!.lastRoll === null || view.engine!.lastMove === null)
+      if (view.snapshot!.lastRoll === null || view.snapshot!.lastMove === null)
         await pair.clients[seat].request({ kind: "declineJinnang" });
     }
     await Bun.sleep(10);
@@ -305,7 +306,7 @@ function assertPrivateHands(pair: ClientPair): void {
   for (const [seat, view] of pair.entries()) {
     const players = view.game.snapshot!.players;
     expect(players.map((player) => player.jinnangHand)).toEqual(
-      view.engine!.players.map((player) => player.jinnangHand),
+      view.snapshot!.players.map((player) => player.jinnangHand),
     );
     for (const [owner, player] of players.entries()) {
       if (owner === seat) {
@@ -317,9 +318,9 @@ function assertPrivateHands(pair: ClientPair): void {
 }
 
 function assertFourProjections(pair: ClientPair): PublicProjection {
-  const expected = snapshotProjection(pair[0].engine!);
+  const expected = snapshotProjection(pair[0].snapshot!);
   for (const view of pair) {
-    expect(snapshotProjection(view.engine!)).toEqual(expected);
+    expect(snapshotProjection(view.snapshot!)).toEqual(expected);
     expect(snapshotProjection(view.game.snapshot!)).toEqual(expected);
   }
   return expected;
@@ -355,6 +356,105 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     }
   }, 15_000);
 
+  it("两个无界面玩家从真房本席选项定都，双席观察各自起点与满防", async () => {
+    async function post(path: string, body: unknown) {
+      const res = await fetch(`${serverBase}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const reply = (await res.json()) as {
+        ok: true;
+        roomId: string;
+        seat: number;
+        seatToken: string;
+      };
+      expect(reply.ok).toBe(true);
+      return reply;
+    }
+    const host = await post("/room/new", { seats: 2, seed: 1 });
+    roomId = host.roomId;
+    hostToken = host.seatToken;
+    const players = [new HeadlessPlayer(roomId, 0), new HeadlessPlayer(roomId, 1)];
+    const sockets: OnlineClient[] = [];
+    try {
+      const guest = await post("/room/join", { roomId });
+      await post("/room/map", { roomId, seatToken: hostToken, mapId: "guanzhong" });
+      await post("/room/start", { roomId, seatToken: hostToken });
+      for (const { seat, seatToken } of [host, guest]) {
+        const url = new URL("/ws", serverBase.replace(/^http/, "ws"));
+        url.search = new URLSearchParams({
+          room: roomId,
+          seat: String(seat),
+          token: seatToken,
+        }).toString();
+        sockets[seat] = await OnlineClient.connect(url.toString());
+        await players[seat].connect(sockets[seat]);
+      }
+
+      const capitals: number[] = [];
+      for (let draft = 0; draft < 2; draft++) {
+        const actor = players.find((player) => player.view.capital !== null)!;
+        const observer = players[1 - actor.seat];
+        expect(observer.view.capital).toBeNull();
+        expect(observer.view.snapshot.offeredCapitals).toEqual(actor.view.snapshot.offeredCapitals);
+        const option = actor.view.capital!.options.find((candidate) => candidate.available)!;
+        const before = actor.view.snapshot.players[actor.seat].cash;
+        expect(actor.act({ type: "selectCapital", tileIndex: option.tileIndex })).toEqual({
+          status: "draft",
+        });
+        expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
+        expect(
+          await sockets[actor.seat].waitFor(
+            (msg) => msg.type === "submissionResult",
+            "选都回执",
+            5000,
+          ),
+        ).toMatchObject({
+          outcome: "accepted",
+        });
+        capitals[actor.seat] = option.tileIndex;
+        for (const viewer of players) {
+          const event = await viewer.readUntil(
+            (msg) =>
+              msg.type === "events" &&
+              msg.events.some((ev) => ev.kind === "capitalSelected" && ev.seat === actor.seat),
+            "公开建都事件",
+          );
+          expect(event).toMatchObject({
+            events: expect.arrayContaining([
+              expect.objectContaining({
+                kind: "capitalSelected",
+                tileIndex: option.tileIndex,
+                cost: option.cost,
+              }),
+            ]),
+          });
+          await viewer.readUntil(
+            (msg) => msg.type === "snapshot" && msg.currentDraftIndex === draft + 1,
+            "建都后的座位摘要",
+          );
+          expect(viewer.view.snapshot.players[actor.seat]).toMatchObject({
+            capitalIndex: option.tileIndex,
+            position: option.tileIndex,
+            cash: before - option.cost,
+            properties: [{ level: 1, defense: 40 }],
+          });
+        }
+      }
+      for (const { view } of players) {
+        expect(view.snapshot.phase).toBe("Playing");
+        expect(view.snapshot.players.map((player) => player.position)).toEqual(capitals);
+      }
+    } finally {
+      try {
+        await dismissCurrentRoom("无界面选都例收摊");
+      } finally {
+        for (const player of players) player.close();
+      }
+    }
+  });
+
   // 守住完整客户端隔离与事件折算;固定 seed,本体预算为首掷生产延迟加进程装配。
   // 红证明:原共享装配在 guest 入座后,host 的 netStore.mySeat 实测由 0 变成 1。
   it("双栈真 WS 对跑:建房→入座→选图→开局→双端选都→事件折算推进,每端 store 独立收敛", async () => {
@@ -386,17 +486,17 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       await a.request({ kind: "pickMap", mapId: "guanzhong" });
       await a.request({ kind: "startGame" });
       await wait("两端首帧摘要水合进 Setup", (pair) =>
-        pair.every((v) => v.hydrated && v.engine!.phase === "Setup"),
+        pair.every((v) => v.hydrated && v.snapshot!.phase === "Setup"),
       );
       const playing = await finishIsolatedSetup(pair);
-      // 私密内容只和本端引擎对账,另一端看到的是空手牌内容与公开手牌数。
+      // 凭本座摘要看自己的锦囊，其他座位只见手牌张数。
       const assertPrivateView = (pair: ClientPair): void => {
         for (const [seat, endpoint] of pair.entries()) {
-          const live = endpoint.engine!.players;
+          const live = endpoint.snapshot!.players;
           const projected = endpoint.game.snapshot!.players;
           expect(
             projected.map((p) => p.jinnangHand),
-            `端 ${seat} 引擎↔本端 store 私密投影`,
+            `端 ${seat} 座位摘要与本端 store 私密数据`,
           ).toEqual(live.map((p) => p.jinnangHand));
           expect(projected[seat].jinnangHand.length).toBeGreaterThan(0);
           expect(projected[seat].jinnangHand).toHaveLength(projected[seat].jinnangHandCount);
@@ -410,9 +510,9 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertPrivateView(playing);
 
       const final = await firstPlayingDecision(pair);
-      const view = snapshotProjection(final[0].engine!);
+      const view = snapshotProjection(final[0].snapshot!);
       expect(snapshotProjection(final[0].game.snapshot!)).toEqual(view);
-      expect(snapshotProjection(final[1].engine!)).toEqual(view);
+      expect(snapshotProjection(final[1].snapshot!)).toEqual(view);
       expect(snapshotProjection(final[1].game.snapshot!)).toEqual(view);
       expect(view.phase).toBe("Playing");
       expect(view.turnNumber).toBeGreaterThanOrEqual(1);
@@ -456,17 +556,17 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     await withIsolatedPair("exhausted", async (pair) => {
       const [, guest] = pair.clients;
       let views = await startIsolatedPair(pair, 2, 1);
-      if (views[1].engine!.currentSetupPlayerIndex === 1) {
+      if (views[1].snapshot!.currentSetupPlayerIndex === 1) {
         await guest.request({
           kind: "pickCapital",
-          tileIndex: Math.min(...views[1].engine!.offeredCapitals),
+          tileIndex: Math.min(...views[1].snapshot!.offeredCapitals),
         });
         views = await pair.wait("guest 选都后停在 host 真人门", (current) =>
-          current.every((view) => view.engine!.currentSetupPlayerIndex === 0),
+          current.every((view) => view.snapshot!.currentSetupPlayerIndex === 0),
         );
       }
-      expect(views[0].engine!.currentSetupPlayerIndex).toBe(0);
-      expect(views[1].engine!.currentSetupPlayerIndex).toBe(0);
+      expect(views[0].snapshot!.currentSetupPlayerIndex).toBe(0);
+      expect(views[1].snapshot!.currentSetupPlayerIndex).toBe(0);
       assertLocalSeats(views);
       const readServerGuest = async (): Promise<NetSeatMeta> => {
         const response = await fetch(`${serverBase}/room/debug?room=${roomId}`);
@@ -482,8 +582,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       );
       expect(await readServerGuest()).toMatchObject({ seat: 1, online: true, autoPilot: true });
       const before = assertFourProjections(views);
-      const offered = views[0].engine!.offeredCapitals;
-      expect(views[1].engine!.offeredCapitals).toEqual(offered);
+      const offered = views[0].snapshot!.offeredCapitals;
+      expect(views[1].snapshot!.offeredCapitals).toEqual(offered);
       expect(views[1].wire.urls).toHaveLength(1);
       expect(views[1].wire.readyStates).toEqual([WebSocket.OPEN]);
 
@@ -505,7 +605,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       expect(views[1].net.pending).toBe(false);
       expect(views[1].wire.readyStates).toEqual([WebSocket.CLOSED]);
       expect(await readServerGuest()).toMatchObject({ online: false, autoPilot: true });
-      expect(snapshotProjection(views[1].engine!)).toEqual(before);
+      expect(snapshotProjection(views[1].snapshot!)).toEqual(before);
       expect(snapshotProjection(views[1].game.snapshot!)).toEqual(before);
       const originalUrl = views[1].wire.urls[0]!;
       const originalCredentials = views[1].credentials!;
@@ -528,13 +628,13 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       expect(recoveredUrl.searchParams.get("token")).toBe(originalCredentials.seatToken);
       expect(assertFourProjections(views)).toEqual(before);
       for (const view of views) {
-        expect(view.engine!.currentSetupPlayerIndex).toBe(0);
-        expect(view.engine!.offeredCapitals).toEqual(offered);
-        expect(view.engine!.setupPhase).toBe("PickCapital");
+        expect(view.snapshot!.currentSetupPlayerIndex).toBe(0);
+        expect(view.snapshot!.offeredCapitals).toEqual(offered);
+        expect(view.snapshot!.setupPhase).toBe("PickCapital");
         expect(view.net.pending).toBe(false);
         expect(view.net.connectionFailure).toBeNull();
         expect(view.game.snapshot!.players.map((player) => player.jinnangHand)).toEqual(
-          view.engine!.players.map((player) => player.jinnangHand),
+          view.snapshot!.players.map((player) => player.jinnangHand),
         );
       }
       expect(await readServerGuest()).toMatchObject({ seat: 1, online: true, autoPilot: true });
@@ -544,7 +644,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       );
       expect(await readServerGuest()).toMatchObject({ online: true, autoPilot: false });
       expect(assertFourProjections(views)).toEqual(before);
-      expect(views[1].engine!.offeredCapitals).toEqual(offered);
+      expect(views[1].snapshot!.offeredCapitals).toEqual(offered);
     });
   }, 15_000);
 
@@ -560,8 +660,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertPrivateHands(views);
       const before = assertFourProjections(views);
       expect(before.turnPhase).toBe("AwaitingDecision");
-      expect(views[0].engine!.decisionOwner).toBe(1);
-      expect(views[1].engine!.decisionOwner).toBe(1);
+      expect(views[0].snapshot!.decisionOwner).toBe(1);
+      expect(views[1].snapshot!.decisionOwner).toBe(1);
       const ownHands = views.map((view, seat) => view.game.snapshot!.players[seat].jinnangHand);
       const hostSeq = views[0].net.eventBatchSeq;
       expect(views[1].net.eventBatchSeq).toBeGreaterThan(0);
@@ -619,23 +719,22 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         expect(view.net.pending).toBe(false);
         expect(view.net.connectionFailure).toBeNull();
       }
-      // 固定 seed 4 首门为 guest 的购地决策,恢复后仅由 guest 放行一次。
-      // 传输面直派沿用 #1297 的 headless 输入锁边界,生产编码与服务器鉴权照走。
+      // 固定 seed 4 首门为 guest 的购地决策，原座恢复后经生产交互提交不取。
       const turn = before.turnNumber;
       const eventsBeforeContinuation = views[1].wire.events.length;
-      await guest.request({ kind: "sendCommand", command: { type: "endDecision" } });
+      await guest.request({ kind: "chooseLand", command: "endDecision" });
       views = await pair.wait("恢复后 guest 应答经服务器推进新回合", (current) =>
-        current.every((view) => view.engine!.turnNumber > turn),
+        current.every((view) => view.snapshot!.turnNumber > turn),
       );
       views = await pair.wait("新回合四向公开投影收敛", (current) => {
         const projected = current.flatMap((view) => [
-          snapshotProjection(view.engine!),
+          snapshotProjection(view.snapshot!),
           snapshotProjection(view.game.snapshot!),
         ]);
         return projected.every((view) => sameProjection(projected[0], view));
       });
-      expect(views[0].engine!.turnNumber).toBeGreaterThan(turn);
-      expect(views[1].engine!.turnNumber).toBeGreaterThan(turn);
+      expect(views[0].snapshot!.turnNumber).toBeGreaterThan(turn);
+      expect(views[1].snapshot!.turnNumber).toBeGreaterThan(turn);
       expect(views[1].net.eventBatchSeq).toBeGreaterThan(0);
       expect(
         // turnStarted 首部在回次自增前盖章;新增事件片段证明续流,新回次另由状态断言。
@@ -660,21 +759,22 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       let views = await pair.wait("连环计双人类反应窗", (current) =>
         current.every(
           (view) =>
-            view.engine!.reaction?.kind === "jinnang" && view.engine!.reaction.cardId === "连环计",
+            view.snapshot!.reaction?.kind === "jinnang" &&
+            view.snapshot!.reaction.cardId === "连环计",
         ),
       );
       assertLocalSeats(views);
       assertPrivateHands(views);
       assertFourProjections(views);
-      const announcedCard = views[0].engine!.reaction!.cardId;
-      const seq = views[0].engine!.pendingReaction!.seq;
+      const announcedCard = views[0].snapshot!.reaction!.cardId;
+      const seq = views[0].snapshot!.pendingReaction!.seq;
       const guestHintBefore = views[1].game.hint;
       const ownHands = views.map((view, seat) => view.game.snapshot!.players[seat].jinnangHand);
       const eventOffsets = views.map((view) => view.wire.events.length);
       for (const [seat, view] of views.entries()) {
         expect(view.net.connection).toBe("open");
         expect(view.wire.errors).toEqual([]);
-        for (const snapshot of [view.engine!, view.game.snapshot!]) {
+        for (const snapshot of [view.snapshot!, view.game.snapshot!]) {
           expect(snapshot.pendingReaction!.seq).toBe(seq);
           expect(snapshot.pendingReaction!.answers).toEqual([]);
           const reaction = snapshot.reaction;
@@ -689,18 +789,15 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         if (opened?.view.kind !== "jinnang") throw new Error("缺少真实锦囊开窗事件");
         expect(opened.view.queriedBySeat).toEqual(seat === 0 ? [0, -1] : [-1, 1]);
       }
-      await host.request({
-        kind: "sendCommand",
-        command: { type: "respondReaction", seat: 0, use: false },
-      });
+      await host.request({ kind: "passReaction" });
       views = await pair.wait("host 有效应答在两端事件与挂起窗恰记一次", (current) =>
         current.every(
           (view) =>
             view.wire.events.filter(
               (event) => event.kind === "reactionAnswered" && event.seat === 0,
             ).length === 1 &&
-            view.engine!.pendingReaction?.seq === seq &&
-            view.engine!.pendingReaction.answers.length === 1,
+            view.snapshot!.pendingReaction?.seq === seq &&
+            view.snapshot!.pendingReaction.answers.length === 1,
         ),
       );
       const assertHostAnsweredOnce = (current: ClientPair): void => {
@@ -710,7 +807,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
               .filter((event) => event.kind === "reactionAnswered")
               .map((event) => ({ seat: event.seat, use: event.use })),
           ).toEqual([{ seat: 0, use: false }]);
-          for (const snapshot of [view.engine!, view.game.snapshot!]) {
+          for (const snapshot of [view.snapshot!, view.game.snapshot!]) {
             expect(snapshot.pendingReaction!.seq).toBe(seq);
             expect(snapshot.pendingReaction!.answers).toEqual([{ seat: 0, use: false }]);
             expect(snapshot.turnPhase).toBe("AwaitingReaction");
@@ -721,10 +818,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         }
       };
       assertHostAnsweredOnce(views);
-      await host.request({
-        kind: "sendCommand",
-        command: { type: "respondReaction", seat: 0, use: false },
-      });
+      await host.request({ kind: "repeatReaction" });
       views = await pair.wait(
         "同窗重复应答收到生产 error",
         (current) => current[0].wire.errors.length === 1,
@@ -737,26 +831,20 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertFourProjections(views);
       assertPrivateHands(views);
 
-      await guest.request({
-        kind: "sendCommand",
-        command: { type: "respondReaction", seat: 1, use: false },
-      });
+      await guest.request({ kind: "passReaction" });
       views = await pair.wait("guest 有效应答与连环计结算事件到两端", (current) =>
         current.every(
           (view) =>
-            view.engine!.pendingReaction === null &&
-            view.engine!.turnPhase !== "AwaitingReaction" &&
+            view.snapshot!.pendingReaction === null &&
+            view.snapshot!.turnPhase !== "AwaitingReaction" &&
             view.wire.events.filter((event) => event.kind === "reactionAnswered").length === 2 &&
             view.wire.events.some((event) => event.kind === "duelResolved"),
         ),
       );
-      await host.request({
-        kind: "sendCommand",
-        command: { type: "respondReaction", seat: 0, use: false },
-      });
+      await host.request({ kind: "repeatReaction" });
       views = await pair.wait("窗后重复仍明确拒绝且四向公开收敛", (current) => {
         const projected = current.flatMap((view) => [
-          snapshotProjection(view.engine!),
+          snapshotProjection(view.snapshot!),
           snapshotProjection(view.game.snapshot!),
         ]);
         return (
@@ -776,7 +864,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           { seat: 0, use: false },
           { seat: 1, use: false },
         ]);
-        expect(view.engine!.reaction).toBeNull();
+        expect(view.snapshot!.reaction).toBeNull();
         expect(view.game.snapshot!.reaction).toBeNull();
         const drawnAfterWindow = view.wire.events.slice(eventOffsets[seat]).flatMap((event) => {
           if (event.kind !== "jinnangDrawn") return [];
