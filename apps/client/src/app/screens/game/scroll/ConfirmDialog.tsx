@@ -11,10 +11,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import "./banner.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@app/components/ui/dialog";
-import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { BannerButton } from "./BannerShell";
 import { SCROLL_TESTIDS as T } from "./testids";
-import { TESTIDS } from "../testids";
 
 interface ConfirmDialogProps {
   title: string;
@@ -120,17 +118,12 @@ export function ConfirmDialog({
           style: backdropBlocks ? undefined : { pointerEvents: "none" },
         }}
         className={
-          "banner-card banner-shell inset-0 m-auto h-max w-max translate-x-[var(--drag-x,0px)] translate-y-[var(--drag-y,0px)] max-w-[400px] px-7 py-5" +
+          "banner-card banner-shell inset-0 m-auto h-max w-max max-w-[400px] translate-x-0 translate-y-0 px-7 py-5" +
           (backdropBlocks ? "" : " pointer-events-auto")
         }
       >
         <DialogTitle data-testid={T.scrollTitle} className="mb-2 text-center text-xl">
-          {/* 题名行兼拖动把手(#674):题名元素已挂 scroll-title 契约,把手是题名内
-              的块级 span(DialogDragHandle 消费 DialogContent 下发的原语;句语内容
-              合法,可达名仍归 h2 单节点)。 */}
-          <DialogDragHandle as="span" className="block" testid={TESTIDS.modalDragHandle}>
-            {title}
-          </DialogDragHandle>
+          {title}
         </DialogTitle>
         <div>
           {/* W2 包E(审计 A5):正文是动态 children(地图名/城名等),字族迁 wenkai 不落小薇。

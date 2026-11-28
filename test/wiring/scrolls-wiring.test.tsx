@@ -2,7 +2,9 @@ import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import type { SeatDecision } from "@dafung/core/protocol/wire";
 import { seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import * as tauriApp from "@tauri-apps/api/app";
+import * as tauriCore from "@tauri-apps/api/core";
 // bun 测试进程无 Vite define:GameScreen 全图经 SettingsDialog 触达 version.ts,其
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
@@ -736,6 +738,14 @@ describe("珍宝交涉(自 react-scrolls 迁入,#1317 批T3)", () => {
 });
 
 describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
+  const assetTab = (label: "城池" | "珍宝") => {
+    const tab = [...docQ(T.bankruptcyScroll)!.querySelectorAll('[role="tab"]')].find(
+      (element) => element.textContent === label,
+    );
+    if (tab === undefined) throw new Error(`清算缺少${label}分类`);
+    return tab;
+  };
+
   it("点空白让出棋盘，查城后恢复清算预选且全程无命令", async () => {
     const { el, engine, snap, plant } = startGame([
       { kind: "armPhase", activeIndex: 0 },
@@ -746,6 +756,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     plant({ kind: "armDebt", amount: 1000, creditor: null });
     await settle();
     expect(sounds).toEqual(["scrollOpen"]);
+    click(assetTab("珍宝"));
 
     const commands = engine.log.filter((line) => line.category === "cmd").length;
     const asset = () => docQ(T.bankruptcyAsset("treasure", "skillbook-jixing"))!;
@@ -844,31 +855,64 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(snap().pendingDebt).toBeNull();
   });
 
-  // 关键接线:预选/数量/翻页不提交,最后有序逐件明细只提交一次清偿。
-  it("清算跨页预选保留实物顺序,重复珍宝数量可减到零,足额后只允许减选", async () => {
+  it("安卓返回先退出破产确认，再最小化清算", async () => {
+    using _native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
+    const listener = new tauriCore.PluginListener("app", "back-button", 0);
+    using unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
+    using register = spyOn(tauriApp, "onBackButtonPress").mockResolvedValue(listener);
+    const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
+    try {
+      const { snap } = startGame([
+        { kind: "armPhase", activeIndex: 0 },
+        { kind: "setCash", seat: 0, cash: 0 },
+        { kind: "armDebt", amount: 100, creditor: null },
+      ]);
+      await settle();
+      click(docQ(T.bankruptcyDeclare)!);
+      await settle();
+      const pressBack = register.mock.calls[0][0];
+      act(() => pressBack({ canGoBack: false }));
+      await settle();
+      expect(docQ(T.confirmDialog)).toBeNull();
+      expect(docQ(T.bankruptcyScroll)?.closest("[hidden]") == null).toBe(true);
+      expect(unregister).not.toHaveBeenCalled();
+
+      act(() => pressBack({ canGoBack: false }));
+      await settle();
+      expect(docQ(T.bankruptcyScroll)?.closest("[hidden]") != null).toBe(true);
+      expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
+      expect(snap().pendingDebt?.amount).toBe(100);
+    } finally {
+      if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
+      else Object.defineProperty(navigator, "userAgent", userAgent);
+    }
+  });
+
+  it("切换清算分类保留实物草选，按原顺序提交一次清偿", async () => {
     const { plant, snap, engine } = startGame();
+    const propertyId = "prop-hanzhong";
     const treasures = [
       makeSkillBook("jixing"),
       makeSkillBook("jixing"),
       { id: "qingnang-10", name: "青囊书残卷", level: 5 },
       { id: "qingnang-11", name: "青囊书残卷", level: 5 },
-      { id: "hat-12", name: "草帽", level: 1 },
-      { id: "hu-13", name: "小斛", level: 3 },
-      { id: "lychee-14", name: "新鲜的荔枝", level: 9 },
-      { id: "seal-15", name: "传国玉玺", level: 10 },
-      { id: "edict-16", name: "带血的诏书", level: 9 },
     ];
+    plant({ kind: "grantProperty", seat: 0, propertyId, level: 1 });
     plant({ kind: "giveTreasure", seat: 0, treasures });
     plant({ kind: "setCash", seat: 0, cash: 100 });
     plant({ kind: "armPhase", activeIndex: 0 });
-    plant({ kind: "armDebt", amount: 1000, creditor: null });
+    plant({ kind: "armDebt", amount: 2200, creditor: null });
     const commandCount = engine.log.filter((line) => line.category === "cmd").length;
+    const cityCard = () => docQ(T.bankruptcyAsset("property", propertyId))!;
+    expect(cityCard()).not.toBeNull();
+    click(assetTab("珍宝"));
     const bookQuantity = () => docQ(T.bankruptcyQuantity("skillbook-jixing"))!;
     const viewportSelector = '[data-slot="scroll-area-viewport"]';
     const viewport = bookQuantity().closest<HTMLElement>(viewportSelector);
     expect(viewport !== null).toBe(true);
     expect(docQ(T.bankruptcyDebt)!.closest(viewportSelector) === null).toBe(true);
-    expect(docQ(T.bankruptcyNext)!.closest(viewportSelector) === null).toBe(true);
+    expect(assetTab("珍宝").closest(viewportSelector) === null).toBe(true);
     expect(docQ(T.bankruptcyConfirm)!.closest(viewportSelector) === null).toBe(true);
     click(docQ(T.bankruptcyIncrease("skillbook-jixing"))!);
     expect(bookQuantity().textContent).toBe("1");
@@ -877,24 +921,24 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     click(docQ(T.bankruptcyIncrease("qingnang"))!);
     click(docQ(T.bankruptcyIncrease("skillbook-jixing"))!);
     click(docQ(T.bankruptcyIncrease("qingnang"))!);
+    click(docQ(T.bankruptcyDecrease("qingnang"))!);
+    expect((docQ(T.bankruptcyConfirm) as HTMLButtonElement).disabled).toBe(true);
+    viewport!.scrollTop = 32;
+    click(assetTab("城池"));
+    expect(cityCard().closest<HTMLElement>(viewportSelector)?.scrollTop).toBe(0);
+    click(cityCard());
+    click(assetTab("珍宝"));
     expect((docQ(T.bankruptcyIncrease("skillbook-jixing")) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    click(docQ(T.bankruptcyDecrease("qingnang"))!);
-    viewport!.scrollTop = 32;
-    click(docQ(T.bankruptcyNext)!);
-    expect(
-      docQ(T.bankruptcyAsset("treasure", "edict"))!.closest<HTMLElement>(viewportSelector)
-        ?.scrollTop,
-    ).toBe(0);
-    click(docQ(T.bankruptcyAsset("treasure", "edict"))!);
-    click(docQ(T.bankruptcyPrevious)!);
     expect(docQ(T.bankruptcyQuantity("qingnang"))!.textContent).toBe("1");
     expect(bookQuantity().textContent).toBe("1");
+    click(assetTab("城池"));
+    expect(cityCard().getAttribute("aria-pressed")).toBe("true");
     expect(useGameStore.getState().seatView?.bankruptcy?.selected).toEqual([
       { kind: "treasure", id: "qingnang-10" },
       { kind: "treasure", id: "skillbook-jixing" },
-      { kind: "treasure", id: "edict-16" },
+      { kind: "property", id: propertyId },
     ]);
     expect(engine.log.filter((line) => line.category === "cmd")).toHaveLength(commandCount);
     expect(snap().players[0].cash).toBe(100);
@@ -909,11 +953,15 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
         assets: [
           { kind: "treasure", id: "qingnang-10" },
           { kind: "treasure", id: "skillbook-jixing" },
-          { kind: "treasure", id: "edict-16" },
+          { kind: "property", id: propertyId },
         ],
       },
     ]);
     expect(snap().pendingDebt).toBeNull();
+    expect(snap().players[0].cash).toBe(200);
+    expect(snap().players[0].properties.some((holding) => holding.propertyId === propertyId)).toBe(
+      false,
+    );
     expect(snap().players[0].treasures.map((t) => t.id)).toContain("qingnang-11");
     expect(snap().players[0].treasures.filter((t) => t.id === "skillbook-jixing")).toHaveLength(1);
   });

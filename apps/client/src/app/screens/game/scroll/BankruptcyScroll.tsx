@@ -1,7 +1,7 @@
-// 组件收口:BannerShell 沿用焦点/拖动语义;预选用 Base UI Toggle,数量与翻页用 Button。
-// 草选和最终提交由座位交互处理，卷轴负责分页与确认框。
-import { useState } from "react";
+// 组件收口:BannerShell 管弹层焦点和最小化，分类用 Base UI Tabs，预选用 Toggle，数量用 Button。
+import { useState, type ReactElement } from "react";
 import { Button } from "@base-ui/react/button";
+import { Tabs } from "@base-ui/react/tabs";
 import { Toggle } from "@base-ui/react/toggle";
 import type { BankruptcyAsset } from "@dafung/core/engine/bankruptcy";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -10,42 +10,162 @@ import type {
   SeatIntent,
   SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
+import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decisions";
 import { TreasureArt } from "@app/components/card/TreasureArt";
 import { treasureArtId } from "@app/components/card/treasure-art";
 import { getAudio } from "@app/fx/audio";
-import { cn } from "@app/utils/cn";
-import { Sym } from "@app/screens/shared/Sym";
-import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
+import { TileThumb } from "../TileThumb";
 import { BannerShell, BannerButton } from "./BannerShell";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
+import "./bankruptcy-scroll.css";
 
 interface BankruptcyScrollProps {
   guohao: string;
+  seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
   onIntent: (intent: SeatIntent) => SeatIntentResult | undefined;
 }
 
-type SaleGroup = BankruptcySaleOption & { key: string; groupId: string; ids: string[] };
-const PAGE_SIZE = 6;
+const categories = [
+  { kind: "property", label: "城池" },
+  { kind: "treasure", label: "珍宝" },
+] as const;
 
-function groupSales(assets: readonly BankruptcySaleOption[]): SaleGroup[] {
-  const groups = new Map<string, SaleGroup>();
+function groupSales(assets: readonly BankruptcySaleOption[], kind: BankruptcyAsset["kind"]) {
+  const groups = new Map<string, BankruptcySaleOption[]>();
   for (const option of assets) {
-    // 同款珍宝共用一个数量器，草选仍逐件引用权威选项的 id。
-    const groupId = option.kind === "treasure" ? treasureArtId(option.id) : option.id;
-    const key = `${option.kind}:${groupId}`;
-    const ids = Array.from({ length: option.maxQuantity }, () => option.id);
-    const existing = groups.get(key);
-    if (existing === undefined) groups.set(key, { ...option, key, groupId, ids });
-    else existing.ids.push(...ids);
+    if (option.kind !== kind) continue;
+    const id = option.kind === "treasure" ? treasureArtId(option.id) : option.id;
+    const group = groups.get(id);
+    if (group === undefined) groups.set(id, [option]);
+    else group.push(option);
   }
-  return [...groups.values()];
+  return groups;
+}
+
+function SaleCard({
+  id,
+  options,
+  selected,
+  enough,
+  seatBoard,
+  onIntent,
+}: {
+  id: string;
+  options: readonly BankruptcySaleOption[];
+  selected: readonly BankruptcyAsset[];
+  enough: boolean;
+  seatBoard: SeatBoard;
+  onIntent: BankruptcyScrollProps["onIntent"];
+}) {
+  const [option] = options;
+  // 同款珍宝只合并显示，草选与提交仍逐件引用权威选项的 id。
+  const picked = selected.filter(
+    (asset) => asset.kind === option.kind && options.some(({ id }) => id === asset.id),
+  );
+  const quantity = picked.length;
+  const stock = options.reduce((total, { maxQuantity }) => total + maxQuantity, 0);
+  const add = () => {
+    const next = options.find(
+      ({ id, maxQuantity }) => picked.filter((asset) => asset.id === id).length < maxQuantity,
+    );
+    if (next === undefined) throw new Error(`已选完可变卖资产 ${id}`);
+    const result = onIntent({
+      type: "addBankruptcyAsset",
+      asset: { kind: next.kind, id: next.id },
+    });
+    if (result?.status === "draft") getAudio().play("jinnangSelect");
+  };
+  const decrease = () => {
+    const asset = picked.at(-1);
+    if (asset === undefined) throw new Error(`清算草选缺少资产 ${id}`);
+    onIntent({ type: "removeBankruptcyAsset", asset });
+  };
+  let face: ReactElement;
+  if (option.kind === "property") {
+    const city = seatBoard.cities.find(({ property }) => property.id === option.id);
+    if (city === undefined || city.owner === null) throw new Error(`清算城池 ${id} 缺少持有信息`);
+    face = <TileThumb city={city} className="bankruptcy-city-art" />;
+  } else {
+    face = (
+      <>
+        <TreasureArt treasure={{ id: option.id, ...option.treasure }} />
+        <span className="bankruptcy-treasure-name">{option.name}</span>
+      </>
+    );
+  }
+  const price = formatMoney(option.price);
+  const contents = (
+    <>
+      {face}
+      <span className="bankruptcy-price">
+        {price}
+        {stock > 1 && "/件"}
+      </span>
+    </>
+  );
+  const testid = T.bankruptcyAsset(option.kind, id);
+  if (stock === 1) {
+    return (
+      <Toggle
+        type="button"
+        data-testid={testid}
+        className="bankruptcy-card"
+        aria-label={
+          option.kind === "property"
+            ? `${option.name}，${option.level}级，${price}`
+            : `${option.name}，${price}`
+        }
+        pressed={quantity > 0}
+        disabled={enough && quantity === 0}
+        onPressedChange={(pressed) => (pressed ? add() : decrease())}
+      >
+        {contents}
+      </Toggle>
+    );
+  }
+  return (
+    <div data-testid={testid} className="bankruptcy-stack">
+      <div className="bankruptcy-card" data-selected={quantity > 0 || undefined}>
+        {contents}
+        <span className="bankruptcy-stock" aria-hidden="true">
+          ×{stock}
+        </span>
+      </div>
+      <div
+        role="group"
+        aria-label={`${option.name}变卖数量，共 ${stock} 件`}
+        className="bankruptcy-stepper"
+      >
+        <Button
+          type="button"
+          aria-label={`少卖一件${option.name}`}
+          data-testid={T.bankruptcyDecrease(id)}
+          disabled={quantity === 0}
+          onClick={decrease}
+        >
+          −
+        </Button>
+        <output data-testid={T.bankruptcyQuantity(id)}>{quantity}</output>
+        <Button
+          type="button"
+          aria-label={`多卖一件${option.name}`}
+          data-testid={T.bankruptcyIncrease(id)}
+          disabled={enough || quantity === stock}
+          onClick={add}
+        >
+          ＋
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function BankruptcyScroll({
   guohao,
+  seatBoard,
   view: {
     decision: { cash, debt, assets },
     selected,
@@ -54,196 +174,105 @@ export function BankruptcyScroll({
   },
   onIntent,
 }: BankruptcyScrollProps) {
-  const [page, setPage] = useState(0);
+  const [category, setCategory] = useState<BankruptcyAsset["kind"]>("property");
   const [confirmingBankruptcy, setConfirmingBankruptcy] = useState(false);
-  const groups = groupSales(assets);
-  const owe = Math.max(0, debt.amount - cash);
-  const enough = selectedValue >= owe;
-  const totalValue = assets.reduce((sum, option) => sum + option.price * option.maxQuantity, 0);
-  const pageCount = Math.max(1, Math.ceil(groups.length / PAGE_SIZE));
-  const belongsToGroup = (asset: BankruptcyAsset, group: SaleGroup) =>
-    asset.kind === group.kind && group.ids.includes(asset.id);
-  const add = (group: SaleGroup, quantity: number) => {
-    const result = onIntent({
-      type: "addBankruptcyAsset",
-      asset: { kind: group.kind, id: group.ids[quantity] },
-    });
-    if (result?.status === "draft") getAudio().play("jinnangSelect");
-  };
-  const decrease = (group: SaleGroup) => {
-    // 只撤回本组最后加选的一件，保留其他组与剩余实物的顺序。
-    const asset = [...selected].reverse().find((candidate) => belongsToGroup(candidate, group));
-    if (asset === undefined) throw new Error(`变卖草选缺少 ${group.key}`);
-    onIntent({ type: "removeBankruptcyAsset", asset });
-  };
+  const groups = groupSales(assets, category);
+  const gap = debt.amount - cash - selectedValue;
+  const maximum = assets.reduce((sum, { price, maxQuantity }) => sum + price * maxQuantity, 0);
+  const shortfall = debt.amount - cash - maximum;
   return (
     <>
-      <BannerShell
-        title={`${guohao}·变卖自救`}
-        testid={T.bankruptcyScroll}
-        wide
-        bodyKey={page}
-        className="bankruptcy-shell"
-        summary={
-          <div className="bankruptcy-catalog-head">
-            <div data-testid={T.bankruptcyDebt} className="bankruptcy-account">
-              <span>
-                现钱 {formatMoney(cash)} · 债务 {formatMoney(debt.amount)}
-              </span>
-              {groups.length > 0 && totalValue < owe && (
-                <small>全部变卖仍差 {formatMoney(owe - totalValue)}</small>
-              )}
-            </div>
-            <div className="bankruptcy-pages">
-              <Button
-                aria-label="上一页"
-                data-testid={T.bankruptcyPrevious}
-                disabled={page === 0}
-                onClick={() => setPage(page - 1)}
-              >
-                <Sym name="back" size={16} />
-              </Button>
-              <span data-testid={T.bankruptcyPage}>
-                {page + 1} / {pageCount}
-              </span>
-              <Button
-                aria-label="下一页"
-                data-testid={T.bankruptcyNext}
-                disabled={page + 1 === pageCount}
-                onClick={() => setPage(page + 1)}
-              >
-                <Sym name="back" size={16} />
-              </Button>
-            </div>
-          </div>
-        }
-        footer={
-          <div className="bankruptcy-footer">
-            <div
-              className="bankruptcy-totals"
-              data-testid={T.bankruptcyProgress}
-              aria-live="polite"
-            >
-              <div>
-                <span>已选</span>
-                <strong>{formatMoney(selectedValue)}</strong>
-              </div>
-              <div data-enough={enough || undefined}>
-                <span>{enough ? "超出" : "还差"}</span>
-                <strong>{formatMoney(Math.abs(owe - selectedValue))}</strong>
-              </div>
-            </div>
-            <div className="bankruptcy-actions">
-              <BannerButton
-                testid={T.bankruptcyDeclare}
-                onClick={() => setConfirmingBankruptcy(true)}
-              >
-                认破产
-              </BannerButton>
-              <BannerButton
-                primary
-                disabled={!canConfirm}
-                testid={T.bankruptcyConfirm}
-                onClick={() => onIntent({ type: "confirm" })}
-              >
-                出售并清偿
-              </BannerButton>
-            </div>
-          </div>
-        }
+      <Tabs.Root
+        value={category}
+        onValueChange={(kind) => {
+          if (kind !== "property" && kind !== "treasure") throw new Error("清算资产分类无效");
+          setCategory(kind);
+        }}
       >
-        {groups.length === 0 ? (
-          <div className="bankruptcy-empty">
-            <SealEmpty char="无" note="没有可变卖珍宝或非都城城池" title="没有可变卖资产" />
-            <p>名将不能变卖,认破产需再次确认。</p>
-          </div>
-        ) : (
-          <div className="bankruptcy-grid">
-            {groups.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((group) => {
-              const quantity = selected.filter((asset) => belongsToGroup(asset, group)).length;
-              const id = group.groupId;
-              const duplicate = group.ids.length > 1;
-              const art =
-                group.kind === "treasure" ? (
-                  <TreasureArt
-                    treasure={{ id: group.id, ...group.treasure }}
-                    className="bankruptcy-art"
-                  />
-                ) : (
-                  <svg
-                    className="bankruptcy-art"
-                    viewBox="0 0 40 48"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 21 20 8l17 13H3Zm4 0v22h26V21M3 43h34M16 43V29h8v14M11 26v5m18-5v5M12 15V8h16v7" />
-                  </svg>
-                );
-              const contents = (
-                <>
-                  {art}
-                  <span className="bankruptcy-asset-copy">
-                    <span className="bankruptcy-asset-name">{group.name}</span>
-                    <span className="bankruptcy-asset-price">
-                      {formatMoney(group.price)}
-                      {duplicate && <small>/件</small>}
-                    </span>
-                    {group.kind === "property" && <small>Lv.{group.level}</small>}
+        <BannerShell
+          title="破产清算"
+          testid={T.bankruptcyScroll}
+          fullHeight
+          bodyKey={category}
+          className="bankruptcy-shell"
+          headingAside={
+            <div className="bankruptcy-summary">
+              <div data-testid={T.bankruptcyDebt} className="bankruptcy-account">
+                <span>需付 {formatMoney(debt.amount)}</span>
+                <span>现金 {formatMoney(cash)}</span>
+              </div>
+              <Tabs.List aria-label="可变卖资产" className="bankruptcy-tabs">
+                {categories.map(({ kind, label }) => (
+                  <Tabs.Tab key={kind} value={kind}>
+                    {label}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            </div>
+          }
+          footer={
+            <div className="bankruptcy-footer">
+              <div data-testid={T.bankruptcyProgress} role="status" className="bankruptcy-totals">
+                <div className="bankruptcy-funds">
+                  <span>已选 {formatMoney(selectedValue)}</span>
+                  <span className="bankruptcy-gap" data-shortfall={gap > 0 || undefined}>
+                    {gap === 0
+                      ? "已凑足"
+                      : `${gap > 0 ? "还差" : "超出"} ${formatMoney(Math.abs(gap))}`}
                   </span>
-                </>
-              );
-              return duplicate ? (
-                <div
-                  key={group.key}
-                  data-testid={T.bankruptcyAsset(group.kind, id)}
-                  data-selected={quantity > 0 || undefined}
-                  className="bankruptcy-asset bankruptcy-duplicate"
-                >
-                  {contents}
-                  <span className="bankruptcy-stock">共{group.ids.length}件</span>
-                  <div className="bankruptcy-stepper" aria-label={`${group.name}数量`}>
-                    <Button
-                      aria-label={`减少${group.name}`}
-                      data-testid={T.bankruptcyDecrease(id)}
-                      disabled={quantity === 0}
-                      onClick={() => decrease(group)}
-                    >
-                      −
-                    </Button>
-                    <output data-testid={T.bankruptcyQuantity(id)}>{quantity}</output>
-                    <Button
-                      aria-label={`增加${group.name}`}
-                      data-testid={T.bankruptcyIncrease(id)}
-                      disabled={enough || quantity === group.ids.length}
-                      onClick={() => add(group, quantity)}
-                    >
-                      +
-                    </Button>
-                  </div>
                 </div>
-              ) : (
-                <Toggle
-                  key={group.key}
-                  data-testid={T.bankruptcyAsset(group.kind, id)}
-                  pressed={quantity > 0}
-                  disabled={enough && quantity === 0}
-                  onPressedChange={(pressed) => (pressed ? add(group, 0) : decrease(group))}
-                  className={cn("bankruptcy-asset", quantity > 0 && "bankruptcy-selected")}
+                {shortfall > 0 && <small>全部变卖仍差 {formatMoney(shortfall)}</small>}
+              </div>
+              <div className="bankruptcy-actions">
+                <Button
+                  type="button"
+                  className="bankruptcy-declare"
+                  data-testid={T.bankruptcyDeclare}
+                  onClick={() => setConfirmingBankruptcy(true)}
                 >
-                  {contents}
-                </Toggle>
-              );
-            })}
-          </div>
-        )}
-      </BannerShell>
+                  宣告破产
+                </Button>
+                <BannerButton
+                  primary
+                  disabled={!canConfirm}
+                  testid={T.bankruptcyConfirm}
+                  onClick={() => onIntent({ type: "confirm" })}
+                >
+                  出售并清偿
+                </BannerButton>
+              </div>
+            </div>
+          }
+        >
+          {categories.map(({ kind, label }) => (
+            <Tabs.Panel key={kind} value={kind} keepMounted>
+              {kind === category &&
+                (groups.size === 0 ? (
+                  <p className="bankruptcy-empty">暂无可变卖{label}。</p>
+                ) : (
+                  <div className={`bankruptcy-grid bankruptcy-${kind}-grid`}>
+                    {[...groups].map(([id, options]) => (
+                      <SaleCard
+                        key={id}
+                        id={id}
+                        options={options}
+                        selected={selected}
+                        enough={gap <= 0}
+                        seatBoard={seatBoard}
+                        onIntent={onIntent}
+                      />
+                    ))}
+                  </div>
+                ))}
+            </Tabs.Panel>
+          ))}
+        </BannerShell>
+      </Tabs.Root>
       {confirmingBankruptcy && (
         <ConfirmDialog
           danger
-          title="确认认破产?"
-          confirmLabel="确认认破产"
+          title="宣告破产"
+          confirmLabel="确认破产"
           cancelLabel="返回清算"
           onCancel={() => setConfirmingBankruptcy(false)}
           onConfirm={() => {
@@ -251,7 +280,11 @@ export function BankruptcyScroll({
             onIntent({ type: "declareBankruptcy" });
           }}
         >
-          认破产后立即出局。现金、城池与珍宝按债主关系清算,名将回招贤池,不换银也不折书。
+          {guohao}将退出本局。
+          {debt.creditorSeat === null
+            ? "城池回到无主，珍宝销毁。"
+            : `现金、城池与珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
+          名将回招贤池。
         </ConfirmDialog>
       )}
     </>

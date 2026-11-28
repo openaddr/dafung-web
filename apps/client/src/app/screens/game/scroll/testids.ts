@@ -37,9 +37,6 @@ export const SCROLL_TESTIDS = {
   bankruptcyIncrease: (id: string) => `scroll-bankruptcy-increase-${id}` as const,
   bankruptcyDecrease: (id: string) => `scroll-bankruptcy-decrease-${id}` as const,
   bankruptcyQuantity: (id: string) => `scroll-bankruptcy-quantity-${id}` as const,
-  bankruptcyPage: "scroll-bankruptcy-page",
-  bankruptcyPrevious: "scroll-bankruptcy-previous",
-  bankruptcyNext: "scroll-bankruptcy-next",
   bankruptcyConfirm: "scroll-bankruptcy-confirm",
   bankruptcyDeclare: "scroll-bankruptcy-declare",
 
