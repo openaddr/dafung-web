@@ -39,6 +39,7 @@ import { WarlordsOverview } from "./WarlordsOverview";
 import { PileButtons } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { ActionBar, JinnangReading } from "./ActionBar";
+import { CapitalPickPanel } from "./CapitalPickPanel";
 import { useJinnangPlay } from "./jinnang-play";
 import { reactionDiagnostics, reactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
@@ -229,8 +230,16 @@ function GameScreenLive({
     (intent: SeatIntent) => controller.dispatchIntent(intent, seatView.decisionPoint),
     [controller, seatView.decisionPoint],
   );
-  const { offeredCapitals, selectableTiles, onTileClick, tileDetail, inspection, closeInspection } =
-    useCapitalPick({ seatView, readOnly: peeking, act });
+  const {
+    opening,
+    offeredCapitals,
+    selectableTiles,
+    selectedCapitalTile,
+    onTileClick,
+    tileDetail,
+    inspection,
+    closeInspection,
+  } = useCapitalPick({ seatView, readOnly: peeking, act, preparing });
   useLayoutEffect(() => {
     if (!peeking) {
       closeInspection();
@@ -365,15 +374,6 @@ function GameScreenLive({
   // 窗态+收起的两处派生(呼吸金光/banner-only 形态,消费点见下渲染段):一次推导。
   const rackBreathe = rackHidden && windowUp;
   const rackBannerOnly = rackHidden && skillBanner != null;
-
-  // 选都引导区分当前行动者与本座,剩余人数按 capitalIndex < 0 统计(与 TokenLayer 同口径)。
-  const setupHint = (() => {
-    if (snapshot.phase !== "Setup" || snapshot.setupPhase !== "PickCapital") return null;
-    const cur = snapshot.players[snapshot.currentSetupPlayerIndex];
-    const pending = snapshot.players.filter((p) => p.capitalIndex < 0).length;
-    if (seatView.capital !== null) return `轮到你定都:点选一座候选城(余 ${pending} 人未定)`;
-    return `「${cur.guohao}」正在定都(尚余 ${pending} 人)…`;
-  })();
 
   const jinnangAction = !peeking && jinnang !== null ? jinnang.action : null;
   const jinnangDraftHidden =
@@ -519,7 +519,7 @@ function GameScreenLive({
           <SeatRail
             warlords={warlords}
             selfSeat={selfSeat}
-            activeSeat={activeSeat}
+            activeSeat={opening?.drawing === false ? opening.activeSeat : activeSeat}
             winner={snapshot.isOver ? snapshot.winner : null}
             onInspectSeat={openWarlords}
             targets={seatTargets}
@@ -532,13 +532,14 @@ function GameScreenLive({
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={handleTileClick}
-            selectableTiles={peeking ? undefined : selectableTiles}
             cityTargetTiles={
               cityTargeting && !peeking
                 ? new Set(targets.available.map((option) => option.id))
-                : undefined
+                : selectableTiles
             }
-            cityPickedTileIndex={cityTargeting && !peeking ? (targets.selected[0] ?? null) : null}
+            cityPickedTileIndex={
+              cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
+            }
             candidateTiles={offeredCapitals ?? undefined}
             pawnTargets={
               seatTargeting && !peeking
@@ -566,19 +567,10 @@ function GameScreenLive({
             viewSeat={viewSeat}
             online={online}
           />
-          {setupHint !== null && (
-            <div data-testid={TESTIDS.hint} className="match-setup-hint">
-              {setupHint}
-            </div>
-          )}
-          <HintBar
-            hint={hint}
-            level={hintLevel}
-            overlayTopClass={setupHint === null ? "top-[10px]" : "top-[46px]"}
-          />
+          <HintBar hint={hint} level={hintLevel} overlayTopClass="top-[10px]" />
         </section>
         <MatchPanel
-          actions={panelActions}
+          actions={opening === null ? panelActions : null}
           restore={
             peeking ? (
               <RestoreGameDialog
@@ -590,6 +582,7 @@ function GameScreenLive({
             ) : null
           }
           resources={
+            opening === null &&
             !gameOver && (
               <PileButtons
                 inert={peeking}
@@ -602,7 +595,14 @@ function GameScreenLive({
             )
           }
         >
-          {!gameOver && (!rackHidden || skillBanner !== null) && (
+          {opening !== null && !preparing && (
+            <CapitalPickPanel
+              opening={opening}
+              seatBoard={seatBoard}
+              onDecisionVisibilityChange={onDecisionVisibilityChange}
+            />
+          )}
+          {opening === null && !gameOver && (!rackHidden || skillBanner !== null) && (
             <HandZone
               inert={peeking}
               snapshot={snapshot}
@@ -646,17 +646,12 @@ function GameScreenLive({
               decisionKey={decisionKey}
               parked={parkedDecision}
               tileDetail={tileDetail}
-              onDecisionVisibilityChange={onDecisionVisibilityChange}
+              onDecisionVisibilityChange={opening === null ? onDecisionVisibilityChange : undefined}
             />
           )}
           {inspection !== null && (
             <DialogPeekInspection.Provider value={closeInspection}>
-              <TileDetail
-                seatBoard={seatBoard}
-                players={players}
-                viewSeat={viewSeat}
-                request={inspection}
-              />
+              <TileDetail seatBoard={seatBoard} players={players} request={inspection} />
             </DialogPeekInspection.Provider>
           )}
         </div>

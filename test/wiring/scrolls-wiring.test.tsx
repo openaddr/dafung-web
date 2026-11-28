@@ -40,6 +40,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
+import rawZhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -107,12 +108,12 @@ const roomClock: WorkerClock = {
 };
 
 /** act() 内挂 GameScreen;卸载统一走 afterEach。 */
-function mount(): HTMLElement {
+function mount(preparing?: boolean): HTMLElement {
   container = document.createElement("div");
   document.body.appendChild(container);
   act(() => {
     root = createRoot(container!);
-    root.render(<GameScreen />);
+    root.render(<GameScreen preparing={preparing} />);
   });
   return container;
 }
@@ -358,7 +359,7 @@ afterAll(async () => {
 });
 
 it.each(["no-preference", "reduce"] as const)(
-  "定都卷轴首次展纸，筑章实际钤定只响一次（%s）",
+  "按权威顺序开签，右栏草选可恢复和取消，确认才迁入并钤一次筑章（%s）",
   async (motion) => {
     const device = (window as unknown as HappyDomWindow).happyDOM.settings.device;
     device.prefersReducedMotion = motion;
@@ -369,32 +370,65 @@ it.each(["no-preference", "reduce"] as const)(
         roomClock,
       );
       setController(controller, guanzhongData);
-      const el = mount();
+      const el = mount(true);
       const { capital, snapshot } = controller.seatView;
       const option = capital!.options.find((candidate) => candidate.available)!;
       const city = el.querySelector(TESTIDS.city(option.tileIndex))!;
       const sounds = recordAudio();
+      const panel = el.querySelector('aside[aria-label="对局操作"]')!;
+      const title = () => panel.querySelector("h2")?.textContent;
+      const shownOrder = () =>
+        Array.from(
+          panel.querySelectorAll('ol[aria-label="选都顺序"] > li'),
+          (entry) => entry.textContent,
+        );
+      const order = snapshot.draftOrder.map((seat) => snapshot.players[seat].guohao);
+
+      act(() => root!.render(<GameScreen preparing={false} />));
+      if (motion === "no-preference") {
+        expect(title()).toBe("抽签");
+        expect(shownOrder()).toEqual(order);
+        click(city);
+        expect(controller.seatView.capital?.selectedOption).toBeNull();
+        await clock.advance(1300);
+      }
+      expect(title()).toBe("选择都城");
+      expect(shownOrder()).toEqual(order);
 
       click(city);
       expect(sounds).toEqual(["scrollOpen"]);
-      expect(docQ(T.tileDetailScroll)!.textContent).toContain(formatMoney(option.cost));
-      click(q(docQ(T.tileDetailScroll)!, TESTIDS.modalMinimize)!);
+      expect(city.getAttribute("aria-pressed")).toBe("true");
+      expect(panel.textContent).toContain(formatMoney(option.cost));
+      expect(panel.textContent).toContain(formatMoney(snapshot.players[0].cash - option.cost));
+      expect(panel.textContent).toContain(
+        formatMoney(MAP.catalog.get(option.propertyId)!.resupply),
+      );
+      expect(docQ(T.tileDetailScroll) === null).toBe(true);
+      click(q(panel, TESTIDS.modalMinimize)!);
       await settle();
       expect(controller.seatView.capital?.selectedOption).toEqual(option);
-      expect(docQ(T.tileDetailScroll)?.closest("[hidden]") != null).toBe(true);
+      expect(q(panel, TESTIDS.confirmCapitalOk)?.closest("[hidden]") != null).toBe(true);
       click(docQ(TESTIDS.modalRestore)!);
       await settle();
       click(docQ(TESTIDS.confirmCapitalCancel)!);
+      await settle();
       expect(controller.seatView.capital?.selectedOption).toBeNull();
-      expect(controller.seatView.snapshot.players[0].capitalIndex).toBe(-1);
+      expect(city.getAttribute("aria-pressed")).toBe("false");
+      expect(controller.seatView.snapshot.players[0]).toMatchObject({
+        capitalIndex: -1,
+        cash: snapshot.players[0].cash,
+      });
       click(city);
       expect(sounds).toEqual(["scrollOpen"]);
       click(docQ(TESTIDS.confirmCapitalOk)!);
 
       await settle();
       const settled = controller.seatView.snapshot.players[0];
-      expect(settled.capitalIndex).toBe(option.tileIndex);
-      expect(settled.cash).toBe(snapshot.players[0].cash - option.cost);
+      expect(settled).toMatchObject({
+        capitalIndex: option.tileIndex,
+        position: option.tileIndex,
+        cash: snapshot.players[0].cash - option.cost,
+      });
       const seal = q(el, TESTIDS.fxSeal("筑"));
       if (!seal) throw new Error("定都后缺少筑章");
       if (motion === "no-preference") {
@@ -415,6 +449,55 @@ it.each(["no-preference", "reduce"] as const)(
     }
   },
 );
+
+it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八枚棋子各自入都", async () => {
+  const mapData = rawZhongyuanData as MapData;
+  const map = loadMap(mapData);
+  const seats = Array.from({ length: 8 }, (_, seat) => ({
+    name: `座 ${seat + 1}`,
+    isBot: seat !== 0,
+    guohao: seat === 0 ? "魏" : undefined,
+  }));
+  const controller = new LocalController(
+    map,
+    { seats, seed: 7, mapId: "zhongyuan", botStepMs: BOT_STEP_MS },
+    roomClock,
+  );
+  setController(controller, mapData);
+  const el = mount();
+  const panel = el.querySelector('aside[aria-label="对局操作"]')!;
+  const observing = controller.seatView.snapshot;
+  const actor = observing.players[observing.currentSetupPlayerIndex];
+  expect(observing.draftOrder.at(-1)).toBe(0);
+  expect(panel.querySelector("h2")?.textContent).toBe(`「${actor.guohao}」正在选择都城`);
+  expect(panel.querySelector('[aria-current="step"]')?.textContent).toBe(actor.guohao);
+  expect(q(panel, TESTIDS.confirmCapitalOk) === null).toBe(true);
+
+  for (let i = observing.currentDraftIndex; i < 7; i++) await clock.advance(BOT_STEP_MS);
+  await settle();
+  const { capital, snapshot } = controller.seatView;
+  expect(snapshot.currentSetupPlayerIndex).toBe(0);
+  expect(panel.querySelector('[aria-current="step"]')?.textContent).toBe("魏");
+  expect(capital?.options).toHaveLength(1);
+  const [option] = capital!.options;
+  click(el.querySelector(TESTIDS.city(option.tileIndex))!);
+  click(q(panel, TESTIDS.confirmCapitalOk)!);
+  await settle();
+
+  const settled = controller.seatView.snapshot;
+  expect(settled.phase).toBe("Playing");
+  expect(settled.players[0]).toMatchObject({
+    capitalIndex: option.tileIndex,
+    position: option.tileIndex,
+    cash: map.startingCash - option.cost,
+  });
+  expect(settled.players.map((player) => player.position)).toEqual(
+    settled.players.map((player) => player.capitalIndex),
+  );
+  expect(new Set(settled.players.map((player) => player.capitalIndex))).toEqual(
+    new Set(map.board.tiles.map((tile) => tile.index)),
+  );
+});
 
 it("购地卷轴按座位选项报价，点击后经单机房间扣款进驻", async () => {
   setSnapPin(true);

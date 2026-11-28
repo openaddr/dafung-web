@@ -32,21 +32,6 @@
   pointer-events: auto;
 }
 
-.match-setup-hint {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: 50%;
-  translate: -50% 0;
-  padding: 4px 10px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 4px;
-  background: var(--color-panel);
-  color: var(--color-paper);
-  font: 15px / 1.3 var(--font-wenkai);
-  text-align: center;
-  pointer-events: none;
-}
-
 .game-layout .topbar {
   position: relative;
   z-index: 6;

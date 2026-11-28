@@ -48,7 +48,7 @@ export function BuyDecisionScroll({
             {tileName} · {tierLabel}
             {groupLabel ? ` · ${groupLabel}` : ""} · 每轮收益 {formatMoney(cityIncomeOf(property))}
           </p>
-          <AffordRow cash={cash} need={buy.cost} purpose="purchase" />
+          <AffordRow cash={cash} need={buy.cost} />
           {!buy.available && <p className="text-center text-sm text-danger">{buy.reason}</p>}
         </>
       }
