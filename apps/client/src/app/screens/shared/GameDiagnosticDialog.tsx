@@ -149,10 +149,13 @@ export function GameDiagnosticDialog({ current, onClose, onBack }: GameDiagnosti
     >
       <DialogContent
         data-testid={GAME_DIAG_TID.dialog}
+        data-current-diagnostics={current !== undefined || undefined}
         initialFocus={false}
         className="w-[min(92vw,520px)] gap-2.5 px-5 pt-3 pb-4"
       >
-        <DialogDragHandle aria-hidden="true" className="absolute inset-x-0 top-0 h-11" />
+        {current === undefined && (
+          <DialogDragHandle aria-hidden="true" className="absolute inset-x-0 top-0 h-11" />
+        )}
         <DialogTitle data-dialog-heading className="shrink-0 min-h-10 pr-12">
           对局诊断
         </DialogTitle>

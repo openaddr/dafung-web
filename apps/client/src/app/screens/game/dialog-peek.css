@@ -24,7 +24,6 @@
 
 .pile-modal[data-peek-available] .pile-head,
 .zl[data-peek-available] .zl-head,
-.settings-dialog[data-peek-available] .setheading,
 [data-peek-available] > [data-slot="sheet-header"],
 [data-peek-available] [data-dialog-heading] {
   min-height: var(--touch-dialog-control);

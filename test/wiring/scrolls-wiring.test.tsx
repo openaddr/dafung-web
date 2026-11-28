@@ -841,6 +841,8 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   click(q(el, TESTIDS.settingsButton)!);
   await settle();
   const settings = docQ(TESTIDS.settingsDialog)!;
+  const settingsOptions = settings.querySelector<HTMLElement>("[data-peek-scroll]")!;
+  settingsOptions.scrollTop = 24;
   click(q(settings, TESTIDS.settingsWarReport)!);
   await settle();
 
@@ -868,10 +870,15 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   await settle();
   expect(report().closest("[hidden]")).toBeNull();
   expect(list().scrollTop).toBe(72);
-  click(report().querySelector('[data-slot="sheet-close"]')!);
+  const returnToSettings = Array.from(report().querySelectorAll("button")).find(
+    (button) => button.textContent === "返回设置",
+  );
+  expect(returnToSettings).toBeDefined();
+  click(returnToSettings!);
   await settle();
   expect(docQ(TESTIDS.logDrawer)).toBeNull();
   expect(docQ(TESTIDS.settingsDialog) === settings).toBe(true);
+  expect(settingsOptions.scrollTop).toBe(24);
 });
 
 it("对局诊断关闭后回到同一个设置弹层", async () => {

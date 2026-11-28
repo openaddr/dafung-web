@@ -1,24 +1,8 @@
-// 组件收口:已收口——底件 ui/dialog+ADR-0031 拖动把手+Base UI Switch,挂载不夺焦;含「托管」开关行(细则 docs/design/组件收口.md)
-// 设置弹层(#700 全浮层骨架,原型席位侧列(临时件已佚) ⑥设置弹层 判决移植):
-// 顶左齿轮点开的降级入口收口件——音效 / 托管 / 演出加速 / 战报› / 对局诊断 / 版本 / 回到主页。
-// 壳走 ui/dialog 底件(Base UI:焦点陷阱/Esc/点外关闭白拿,不自写交互语义)+
-// ADR-0031 题名拖动(DialogDragHandle 把手);挂载不夺焦(ScrollShell 先例)。
-// 入口降级对账(旧顶栏/仪表条退役 → 本弹层承接):
-//   - 静音钮 → 音效开关(Base UI Switch 原语,接 AudioProvider 单通道静音账本;
-//     现役音频系统只有音效一个通道、无配乐,原型「音乐」行无真实承载,不落假开关);
-//   - 战报把手 → 战报› 行(抽屉本体保留,数据照记,入口降级);
-//   - 版本角标 → 版本行(发版号直读 VERSION);
-//   - 回到主页行:弃局离屏(销毁控制器释放 WS/时钟,回 setup)——本行是新增出口;
-//     #745 高1 起接现成 ConfirmDialog 二次确认(文案写明弃局/退房后果;#836 起
-//     确认框走 danger 变体,不可逆侧不再吃墨钮主行动)。
-//   - 演出加速行:信息展示「标准」(原型原样;演出提速目前只有追帧自动档,无用户
-//     档位基建,不落假切换钮)。
-// 托管开关使用本席控制权限和权威回读，沿用音效开关形制。
+// 设置使用 ui/dialog 与 Base UI 开关。托管开关取本席权限及权威回读。
 import { Button } from "@base-ui/react/button";
 import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { Switch } from "@app/components/ui/switch";
-import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { useAudio } from "@app/fx/AudioProvider";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -32,7 +16,7 @@ import { RoundClose } from "@app/screens/shared/RoundClose";
 import { ConfirmDialog } from "./scroll/ConfirmDialog";
 import { VERSION } from "../../../version";
 import { TESTIDS } from "./testids";
-import "./layout.css";
+import "./settings-dialog.css";
 
 interface SettingsDialogProps {
   onClose: () => void;
@@ -59,7 +43,7 @@ function SettingsSwitchRow({
   const controlId = useId();
   const labelId = `${controlId}-label`;
   return (
-    <div className="setrow setrow-switch">
+    <div className="settings-row settings-control settings-switch">
       <label id={labelId} htmlFor={controlId}>
         {label}
       </label>
@@ -88,8 +72,6 @@ export const SettingsDialog = memo(function SettingsDialog({
   const controller = getController();
   const autopilot = useGameStore((s) => s.seatView?.autopilot);
   const canChangeAutopilot = useGameStore((s) => s.seatView?.autopilotInteractive === true);
-  // 回到主页弃局确认(#745 高1):弹层内唯一不可逆动作,裸奔退役——点行先落确认框,
-  // 确认文案写明后果(单机=对局进度丢弃;联机=并退出房间);取消则设置弹层原样保留。
   const roomId = useNetStore((s) => s.roomId);
   const [confirmHome, setConfirmHome] = useState(false);
   const gameId = useGameStore((s) => s.snapshot?.gameId);
@@ -105,33 +87,13 @@ export const SettingsDialog = memo(function SettingsDialog({
     >
       <DialogContent
         data-testid={TESTIDS.settingsDialog}
-        /* 挂载不夺焦(ScrollShell 先例):设置是低频只读弹层,焦点留在触发钮,Esc 直关 */
         initialFocus={false}
-        aria-label="设置"
-        className="settings-dialog w-[270px] max-w-[92vw] gap-0 rounded-[10px] px-4 pt-0 pb-2"
+        className="settings-panel settings-dialog"
       >
-        {/* 题名行拖动把手(ADR-0031):透明条覆盖题名行一带。 */}
-        <DialogDragHandle
-          aria-hidden="true"
-          className="absolute inset-x-0 top-0 z-0 h-[40px]"
-          testid={TESTIDS.modalDragHandle}
-        />
-        {/* 题名行(#836 制式归家,与 BannerShell 家族同语):漆金小章(题印漆金化
-            #492 决议①同材质——漆底金字渐变,这里按 270px 紧凑壳缩到 20px 档)+
-            题名升 font-title 18px(家族 26/27px 的紧凑方言,退役 15px 素面板档);
-            章影 rgba(43,35,23,·) 为墨影族阴影豁免,同 BannerShell 题印登记。 */}
-        {/* 刻意不定位(不挂 relative):题名行保持 static,压在上方透明把手条
-            (absolute z-0)之下,题行一带的拖拽命中归把手(ADR-0031)。 */}
-        <div className="setheading flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="flex h-[20px] w-[20px] flex-none rotate-[-4deg] items-center justify-center rounded-[3px] bg-gradient-to-b from-gold-bright to-gold-deep font-title text-[13px] leading-none text-lacquer shadow-[0_1px_3px_rgba(43,35,23,0.5)]"
-          >
-            设
-          </span>
-          <DialogTitle className="font-title text-[18px] tracking-[2px]">设置</DialogTitle>
-        </div>
-        <div className="min-h-0 overflow-y-auto" data-peek-scroll>
+        <header className="settings-panel-heading" data-dialog-heading>
+          <DialogTitle className="settings-panel-title">设置</DialogTitle>
+        </header>
+        <div className="settings-options" data-peek-scroll>
           {audio && (
             <SettingsSwitchRow
               label="音效"
@@ -149,25 +111,18 @@ export const SettingsDialog = memo(function SettingsDialog({
               onCheckedChange={(next) => controller.setAutoPilot(next, autopilot.decisionPoint)}
             />
           )}
-          {/* 演出加速:信息展示(原型原样「标准」;用户档位切换无基建,不落假钮) */}
-          <div className="setrow">
-            演出加速
-            <i className="setval">标准</i>
-          </div>
-          {/* 战报抽屉叠在设置上。 */}
-          <button
-            type="button"
+          <Button
             data-testid={TESTIDS.settingsWarReport}
-            className="setrow setrow-btn"
+            className="settings-row settings-control settings-action"
             onClick={onOpenWarReport}
           >
             战报
-            <Sym name="expand" size={11} className="rotate-[-90deg] text-gold" />
-          </button>
+            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
+          </Button>
           {gameId !== undefined && onCaptureDiagnostic !== undefined && (
             <Button
               data-testid={TESTIDS.settingsDiagnostic}
-              className="setrow setrow-btn"
+              className="settings-row settings-control settings-action"
               onClick={() => {
                 // 从点击拍发起一次采集，诊断面板等它完成再读摘要。
                 const captureError = Promise.resolve()
@@ -179,32 +134,23 @@ export const SettingsDialog = memo(function SettingsDialog({
                 setDiagnostic({ gameId, captureError });
               }}
             >
-              <span className="font-brush">对局诊断</span>
-              <Sym name="expand" size={11} className="rotate-[-90deg] text-gold" />
+              对局诊断
+              <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
             </Button>
           )}
-          {/* 版本:发版号(单源 package.json 构建期注入) */}
-          <div className="setrow">
-            版本
-            <i className="setval">{VERSION}</i>
-          </div>
-          {/* 回到主页:弃局离屏(控制器销毁;联机即退出房间)——行先落确认框(#745 高1),
-            行文字/chevron 转 danger 朱砂,与「战报」普通行一眼区分(danger 语义已
-            有承担,不新造色)。 */}
-          <button
-            type="button"
+          <Button
             data-testid={TESTIDS.settingsHome}
-            className="setrow setrow-btn setrow-danger"
+            className="settings-row settings-control settings-action settings-leave"
             onClick={() => setConfirmHome(true)}
           >
             回到主页
-            <Sym name="expand" size={11} className="rotate-[-90deg] text-danger" />
-          </button>
+            <Sym name="expand" size={13} className="rotate-[-90deg]" />
+          </Button>
+          <div className="settings-row settings-version">
+            <span>版本</span>
+            <span>{VERSION}</span>
+          </div>
         </div>
-        {/* 弃局确认(#745 高1,#836 danger 归位):现成 ConfirmDialog 接力(禁新造
-            组件),按钮全称,文案写明后果——单机=进度丢弃,联机=并退出房间。
-            #836:danger 变体——「弃局回主页」(不可逆)转朱砂警示钮,不再吃墨钮
-            主行动;「继续对局」升墨钮主行动(DESIGN §4.2 朱=权险)。 */}
         {confirmHome && (
           <ConfirmDialog
             title="弃局回到主页?"
@@ -221,8 +167,6 @@ export const SettingsDialog = memo(function SettingsDialog({
             {roomId !== "" ? "将退出房间。" : "本局进度将丢弃。"}
           </ConfirmDialog>
         )}
-        {/* 可达名兜底出口:× 关闭钮(原型无,模态弹层出口口径同城池详情/锦囊详情);
-            制式单源 shared/RoundClose(C8)。 */}
         <RoundClose />
       </DialogContent>
       {warReport}
