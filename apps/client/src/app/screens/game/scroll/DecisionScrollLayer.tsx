@@ -36,8 +36,7 @@ interface DecisionScrollLayerProps {
   interactive: boolean;
   decisionKey: string | null;
   parked: boolean;
-  /** 城池详情/选都确认流程(spec #107 C5 下沉:状态机在 useCapitalPick,本层只按
-   *  请求渲染,不再收 4 个流程 props)。null = 不弹。 */
+  /** 城池详情请求，选都在右栏处理。 */
   tileDetail: TileDetailRequest | null;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
@@ -84,12 +83,10 @@ export function decisionScrollIdentity(snapshot: GameSnapshot, viewSeat: number)
 export function TileDetail({
   seatBoard,
   players,
-  viewSeat,
   request,
 }: {
   seatBoard: SeatBoard;
   players: SnapshotPlayer[];
-  viewSeat: number;
   request: TileDetailRequest;
 }) {
   const { tileIndex } = request;
@@ -101,18 +98,6 @@ export function TileDetail({
       groupLabel={groupLineLabel(city.property.group)}
       tierLabel={tierLineLabel(city.property.tier)}
       players={players}
-      context={
-        request.pickCapital
-          ? {
-              kind: "capital",
-              cash: seatBoard.seats[viewSeat].cash,
-              cost: request.option.cost,
-              canConfirm: request.canConfirm,
-              reason: request.option.available ? null : request.option.reason,
-              onConfirm: request.onConfirmCapital,
-            }
-          : { kind: "view" }
-      }
       onClose={request.onClose}
     />
   );
@@ -193,14 +178,7 @@ export function DecisionScrollLayer({
     }
 
     if (tileDetail !== null) {
-      return (
-        <TileDetail
-          seatBoard={seatBoard}
-          players={players}
-          viewSeat={viewSeat}
-          request={tileDetail}
-        />
-      );
+      return <TileDetail seatBoard={seatBoard} players={players} request={tileDetail} />;
     }
 
     if (showDecision && seatView?.decisionPoint != null && seatView.bankruptcy !== null) {
@@ -327,12 +305,13 @@ export function DecisionScrollLayer({
     return null;
   })();
 
-  const scope = tileDetail !== null && !tileDetail.pickCapital ? null : decisionKey;
+  const scope = tileDetail === null ? decisionKey : null;
   const visibleDecision =
     scope !== null &&
     child !== null &&
     !parked &&
-    (tileDetail?.pickCapital === true || (interactive && viewSeat === snapshot.decisionOwner));
+    interactive &&
+    viewSeat === snapshot.decisionOwner;
   useLayoutEffect(() => {
     onDecisionVisibilityChange?.(visibleDecision);
   }, [onDecisionVisibilityChange, visibleDecision]);

@@ -1,0 +1,210 @@
+.capital-pick-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  block-size: 100%;
+  min-block-size: 0;
+  font-family: var(--font-wenkai);
+}
+
+.capital-pick-panel[hidden] {
+  display: none;
+}
+
+.capital-pick-body {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.capital-pick-body h2 {
+  margin: 0;
+  padding-block-end: 5px;
+  color: var(--color-lacquer-gold);
+  border-bottom: 1px solid var(--color-gold-wash);
+  font: 18px / 1.3 var(--font-title);
+}
+
+.capital-pick-order {
+  display: grid;
+  grid-template-columns: repeat(var(--capital-draw-places), minmax(0, 1fr));
+  gap: 4px;
+  max-inline-size: 248px;
+  margin: 0;
+  padding: 9px 2px;
+  list-style: none;
+}
+
+.capital-pick-order li {
+  display: grid;
+  min-inline-size: 0;
+  place-items: center;
+}
+
+.capital-pick-seal {
+  display: grid;
+  inline-size: 100%;
+  max-inline-size: 30px;
+  block-size: 25px;
+  place-content: center;
+  border: 1px solid var(--capital-seat);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--capital-seat) 26%, var(--color-bg));
+  color: var(--capital-seat-text);
+  font: clamp(10px, 1.55vw, 13px) / 1 var(--font-title);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.capital-pick-order li[aria-current="step"] .capital-pick-seal {
+  outline: 1px solid var(--color-gold-bright);
+  outline-offset: 1px;
+}
+
+.capital-pick-order li[data-complete] .capital-pick-seal {
+  border-color: color-mix(in srgb, var(--capital-seat) 55%, var(--color-bg));
+}
+
+.capital-pick-order[data-drawing] li {
+  block-size: 47px;
+  perspective: 250px;
+}
+
+.capital-pick-slip {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  transform-style: preserve-3d;
+  animation: capital-pick-flip var(--capital-draw-speed) cubic-bezier(0.38, 0.1, 0.32, 1)
+    var(--capital-draw-delay) both;
+}
+
+.capital-pick-back,
+.capital-pick-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px var(--color-lacquer),
+    var(--ink-shadow-sm);
+  backface-visibility: hidden;
+}
+
+.capital-pick-back {
+  background: repeating-linear-gradient(
+    132deg,
+    var(--color-panel-hi) 0 4px,
+    var(--color-lacquer) 4px 6px
+  );
+}
+
+.capital-pick-back::before {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  rotate: 45deg;
+  border: 1px solid var(--color-gold-deep);
+  background: var(--color-lacquer);
+}
+
+.capital-pick-face {
+  padding: 2px;
+  transform: rotateY(180deg);
+  background: var(--color-paper-dim);
+}
+
+@keyframes capital-pick-flip {
+  to {
+    transform: rotateY(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capital-pick-slip {
+    animation: none;
+    transform: rotateY(180deg);
+  }
+}
+
+.capital-pick-hint,
+.capital-pick-error {
+  margin: 4px 0;
+  color: var(--color-paper-dim);
+  font-size: 13px;
+}
+
+.capital-pick-error {
+  color: var(--color-danger);
+}
+
+.capital-pick-city {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.capital-pick-thumb {
+  inline-size: 66px;
+  block-size: 56px;
+}
+
+.capital-pick-city h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 19px / 1.2 var(--font-title);
+}
+
+.capital-pick-costs {
+  display: grid;
+  margin: 0;
+  font-size: 14px;
+}
+
+.capital-pick-costs > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.capital-pick-costs dt {
+  color: var(--color-paper-dim);
+}
+
+.capital-pick-costs dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.capital-pick-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-block-start: 6px;
+}
+
+.capital-pick-controls .capital-pick-minimize {
+  position: static;
+  flex: none;
+}
+
+.capital-pick-controls :is(.capital-pick-cancel, .capital-pick-confirm) {
+  padding-inline: 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.capital-pick-cancel {
+  min-block-size: var(--touch-dialog-control);
+  min-inline-size: var(--touch-dialog-control);
+}
+
+.capital-pick-confirm {
+  flex: 1;
+  min-block-size: var(--touch-primary);
+}
