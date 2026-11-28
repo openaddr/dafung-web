@@ -126,7 +126,7 @@ function peekDie(e: GameEngine): number {
 }
 
 /** 挪位后掷骰,恰好落在 targetTile(通过真实掷骰和行军命令)。
- *  落点/途经不得是自己都城——都城通路(补给+招贤/驻跸)是另一条分流,不属本票落格链。 */
+ *  落点/途经不得是自己都城——都城补给通路是另一条分流,不属本票落格链。 */
 function landActiveOn(e: GameEngine, targetTile: number): void {
   const p = e.activePlayer;
   if (targetTile === p.capitalIndex) throw new Error(`场景无效:落点是自己都城`);

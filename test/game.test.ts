@@ -8,6 +8,7 @@ import { netWorth } from "@dafung/core/engine/networth";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { botAct } from "@dafung/core/engine/bot";
 import { testEngine, armHero } from "@dafung/core/engine/testing";
+import { pinDice } from "@dafung/core/engine/planter";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
  *  pass 不掷骰,骰流与断言不受扰。 */
 function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
@@ -269,45 +270,20 @@ describe("经过都城必停(无驻跸/继续抉择)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    // 放到都城前一格:任意掷骰(die>=1)必经都城;die=1 恰落都城,其余必停
     testEngine(e).placeActive((p.capitalIndex - 1 + e.board.count) % e.board.count);
+    pinDice(e, "march", [3]);
     const cash0 = p.cash;
     const nextIdx = e.players.findIndex((x) => x !== p);
     passJinnang(e).rollAndMove();
-    const die = e.presentation.lastRoll!.die;
-    expect(p.position).toBe(p.capitalIndex); // 停在都城(必停或恰落,都不前进)
-    expect(p.cash).toBe(cash0 + e.capitalSupplyOf(p).supply); // 驻跸/落都城补给
-    if (die > 1) {
-      // 必停路径结束当前回合，下家摸牌后进入相应阶段。
-      expect(["Roll", "AwaitingJinnang"]).toContain(e.turnPhase);
-      expect(e.activeIndex).toBe(nextIdx);
-      expect(e.log.some((ev) => ev.category === "halt" && ev.brief.includes("军至都城"))).toBe(
-        true,
-      );
-      expect(e.log.some((ev) => ev.detail.includes("awaitingHalt"))).toBe(false);
-      // lastMove 截断到都城:行军动画止步都城,不展示被放弃的剩余步数
-      const mv = e.presentation.lastMove!;
-      expect(mv.landIndex).toBe(p.capitalIndex);
-      expect(mv.traversed[mv.traversed.length - 1]).toBe(p.capitalIndex);
-    } else {
-      // 落点恰是都城:行为不变(补给 + 招贤纳士三选一,回合未直接结束)
-      expect(e.turnPhase as string).toBe("AwaitingHeroPick");
-    }
-  });
 
-  it("落点恰是都城:行为不变(补给 + 招贤纳士三选一)", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const p = e.activePlayer;
-    // 直接落格到都城(绕开掷骰的确定性):resolveLanding 走「恰落都城」分支
-    testEngine(e).landActiveAt(p.capitalIndex);
-    const supply = e.capitalSupplyOf(p).supply;
-    expect(p.cash).toBeGreaterThanOrEqual(supply); // 已补给
-    expect(e.turnPhase as string).toBe("AwaitingHeroPick"); // 触发招贤(必停分支不触发)
-    expect(e.log.some((ev) => ev.category === "supply" && ev.brief.includes("都城补给"))).toBe(
-      true,
-    );
-    expect(e.log.some((ev) => ev.category === "halt")).toBe(false);
+    expect(p.position).toBe(p.capitalIndex);
+    expect(p.cash).toBe(cash0 + e.capitalSupplyOf(p).supply);
+    expect(["Roll", "AwaitingJinnang"]).toContain(e.turnPhase);
+    expect(e.activeIndex).toBe(nextIdx);
+    expect(e.log.some((ev) => ev.category === "halt" && ev.brief.includes("军至都城"))).toBe(true);
+    const mv = e.presentation.lastMove!;
+    expect(mv.landIndex).toBe(p.capitalIndex);
+    expect(mv.traversed).toEqual([p.capitalIndex]);
   });
 
   it("bot 适配:经过都城时 rollAndMove 直接结算必停,bot 驱动序列无中间卡点", () => {

@@ -189,23 +189,25 @@ describe("事件流(#375):掷骰行军与购地", () => {
 });
 
 describe("事件流(#375):金钱变更", () => {
-  it("落己都城补给产出 cashChanged(reason=supply),招贤相位挂起不收尾", () => {
+  it("落己都城先发补给，再交棒给下一个诸侯", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const t = testEngine(e);
     const mover = e.activePlayer;
+    const seat = e.activeIndex;
     t.placeActive(mover.capitalIndex);
     beginGameEventBatch(e);
     t.land();
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["cashChanged", "landingResolved"]);
     expect(events[0]).toMatchObject({
       kind: "cashChanged",
-      seat: e.players.indexOf(mover),
+      seat,
       reason: "supply",
       delta: e.capitalSupplyOf(mover).supply,
     });
-    expect(phaseOf(e)).toBe("AwaitingHeroPick");
+    expect(events).toContainEqual(expect.objectContaining({ kind: "turnStarted", seat: 1 - seat }));
+    expect(kinds(events)).not.toContain("landingResolved");
+    expect(e.activeIndex).toBe(1 - seat);
   });
 });
 
@@ -354,19 +356,19 @@ describe("事件流(#375):破产、招贤、珍宝交割", () => {
     expect(mover.isBankrupt).toBe(true);
   });
 
-  it("招贤选定产出 [heroRecruited, turnEnded, turnStarted],heroId=所选候选", () => {
+  it("招贤城选定名将后先宣告入麾下，再挂起城池交易决策", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const t = testEngine(e);
     const mover = e.activePlayer;
-    t.placeActive(mover.capitalIndex);
-    t.land(); // 己都城:补给 + 三选一
+    const recruitCity = MAP.board.tiles.find((tile) => tile.event === "hero")!;
+    t.landActiveAt(recruitCity.index);
     expect(phaseOf(e)).toBe("AwaitingHeroPick");
     beginGameEventBatch(e);
     const expectedHeroId = e.offeredHeroes[0].def.id;
     e.resolveHeroPick(0);
     const events = e.snapshot().events;
-    expect(kinds(events).slice(0, 3)).toEqual(["heroRecruited", "turnEnded", "turnStarted"]);
+    expect(kinds(events)).toEqual(["heroRecruited", "landingResolved"]);
     expect(events[0]).toMatchObject({
       kind: "heroRecruited",
       seat: e.players.indexOf(mover),

@@ -164,10 +164,10 @@ it("南徐按普通城购入，本次到达不摸牌，下次到达己城摸一�
 });
 
 it.each([
-  { mode: "正落", steps: 1, before: 39, after: 70, turnEnds: false },
-  { mode: "必停", steps: 2, before: 40, after: 70, turnEnds: true },
-  { mode: "满体力正落", steps: 1, before: 100, after: 100, turnEnds: false },
-])("己都城 $mode 按实际恢复量和到达结算补给", ({ steps, before, after, turnEnds }) => {
+  { mode: "正落", steps: 1, before: 39, after: 70 },
+  { mode: "必停", steps: 2, before: 40, after: 70 },
+  { mode: "满体力正落", steps: 1, before: 100, after: 100 },
+])("己都城 $mode 摸牌补给后直接换回合", ({ steps, before, after }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
@@ -203,8 +203,8 @@ it.each([
   expect(
     e.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
   ).toMatchObject([{ count: 1, reason: "cityArrived" }]);
-  expect(e.activeIndex).toBe(turnEnds ? observer : seat);
+  expect(e.activeIndex).toBe(observer);
+  expect(e.offeredHeroes).toEqual([]);
   expect(replica.snapshot.activeIndex).toBe(e.activeIndex);
   expect(replica.snapshot.turnPhase).toBe(e.turnPhase);
-  if (!turnEnds) expect(e.turnPhase).toBe("AwaitingHeroPick");
 });

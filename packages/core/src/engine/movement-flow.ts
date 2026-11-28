@@ -166,7 +166,7 @@ export function marchTraverse(
         tileIndex: mover.capitalIndex,
       }); // 时机·CapitalHalt:必停都城(AfterMarch 后、落格结算处)
       drawOwnCityArrivalSupply(g, mover, tIdx);
-      finishCapitalHalt(g, mover);
+      finishCapitalArrival(g, mover, "halt");
       return "halted";
     }
     // ③ 半路杀出只拦检将要经过的他人城池。
@@ -231,10 +231,10 @@ function drawOwnCityArrivalSupply(g: GameEngine, mover: Player, tileIndex: numbe
   }
 }
 
-/** 驻跸截断结算：补给后结束回合。 */
-function finishCapitalHalt(g: GameEngine, mover: Player): void {
+/** 到达己都城：补给后结束回合。 */
+function finishCapitalArrival(g: GameEngine, mover: Player, cause: "land" | "halt"): void {
   g.turnPhase = "Land";
-  const supply = applyResupply(g, mover, "halt");
+  const supply = applyResupply(g, mover, cause);
   g.lastLandOutcome = { kind: "OwnProperty", resupply: supply };
   g.endTurn();
 }
@@ -343,18 +343,11 @@ export function endDecision(g: GameEngine): void {
   g.endTurn();
 }
 
-/** 正落己都城时补给并招贤；其他城池先结算固定事件(若有)，再走城池交易链。
- *  购地、扩军、按兵不动或珍宝交涉各自收完后结束回合。珍宝城的探宝先于交易链(#825)。 */
+/** 自己的都城先按补给规则结算；其他城池先处理固定事件，再走交易链。 */
 export function resolveLanding(g: GameEngine): void {
   const mover = g.activePlayer;
-  // 落点恰为自己都城:补给 + 招贤纳士(都城特化先于固定事件与城池结算:事件化的
-  // 都城落格补给+招贤、不触发其他固定事件,途经必停照旧驻跸)
   if (mover.capitalIndex === mover.position) {
-    const supply = applyResupply(g, mover);
-    g.lastLandOutcome = { kind: "OwnProperty", resupply: supply };
-    g.turnPhase = "Land";
-    g.tryRecruitHero(mover);
-    emitLandingResolved(g, "AwaitingHeroPick");
+    finishCapitalArrival(g, mover, "land");
     return;
   }
   const tile = g.board.at(mover.position);
@@ -567,7 +560,7 @@ export function capitalSupplyOf(g: GameEngine, player: Player): { supply: number
 
 /** 都城补给 = 地图 resupply(固定值,不随城池等级) + 恢复已损失体力。
  *  cause="halt"(经过必停)战报写「军至都城 X,驻跸补给(+N)」;"land"(落点恰为都城)维持原补给文案。 */
-function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt" = "land"): number {
+function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt"): number {
   const { supply, level } = capitalSupplyOf(g, mover);
   const seat = g.players.indexOf(mover);
   if (supply > 0) {
