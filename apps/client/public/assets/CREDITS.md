@@ -107,3 +107,8 @@
 - **audio:ceramic-tap** — CC0 / that_Finn (Freesound) — 10152B (ogg;「Light ceramic cling」lq 预览) — [source](https://freesound.org/s/706536/) — 2026-11-26
 - **audio:horn-note** — CC0 / sgossner (Freesound) — 68771B (ogg;「F Horn - sustain - C4 (MOHorn_sus_C3_v2_1.wav)」lq 预览) — [source](https://freesound.org/s/373255/) — 2026-11-26
 - **audio:singing-bowl** — CC0 / inoshirodesign (Freesound) — 55161B (ogg;「singing bowl strike sound」lq 预览) — [source](https://freesound.org/s/271370/) — 2026-11-26
+
+- **texture:match-board-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的沙盘地形 — 20152B (1180×590，WebP 原字节) — 2026-11-29 · [入库图](textures/match-board-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **texture:match-table-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的案几木纹 — 12572B (530×707，WebP 原字节) — 2026-11-29 · [入库图](textures/match-table-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **texture:match-cities-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四档城楼 — 139280B (480×352，WebP 原字节) — 2026-11-29 · [入库图](textures/match-cities-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **texture:match-cities-roof-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四张屋顶蒙版，Alpha 原像素无损拼合 — 2140B (480×352，WebP) — 2026-11-29 · [入库图](textures/match-cities-roof-v27.webp) · [原型定位](textures/README.md#v27-对局素材)

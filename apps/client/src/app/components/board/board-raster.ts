@@ -1,3 +1,4 @@
+import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox } from "./city-art";
 import { CITY_ART_BOX, TILE_SCALE, cityOpacity, type CityScene } from "./city-scene";
 import type { ViewBox, fitBoardViewport } from "./board-viewport";
 
@@ -48,6 +49,25 @@ async function rasterize(svg: SVGSVGElement, width: number, height: number) {
   }
 }
 
+// 被序列化的 SVG 只能读取内嵌图片，地形与建筑图册按路径共用一次加载。
+async function inlineRasterImages(source: SVGSVGElement) {
+  await Promise.all(
+    Array.from(source.querySelectorAll("image, feImage"), async (element) => {
+      const href = element.getAttribute("href");
+      if (href === null) throw new Error("棋盘图稿缺少素材路径");
+      let data = sceneImages.get(href);
+      if (data === undefined) {
+        data = inlineImage(href).catch((error) => {
+          sceneImages.delete(href);
+          throw error;
+        });
+        sceneImages.set(href, data);
+      }
+      element.setAttribute("href", await data);
+    }),
+  );
+}
+
 export async function rasterizeTerrain(
   source: SVGGElement,
   viewport: ReturnType<typeof fitBoardViewport>,
@@ -62,22 +82,29 @@ export async function rasterizeTerrain(
     h: viewport.height / scale,
   };
   const svg = pictureDocument(box, width, height);
-  const terrain = source.cloneNode(true) as SVGGElement;
-  terrain.removeAttribute("display");
-  // SVG 图片上下文只读内嵌素材。重取景时复用同一山水带。
-  await Promise.all(
-    Array.from(terrain.querySelectorAll("image"), async (image) => {
-      const href = image.getAttribute("href");
-      if (!href) throw new Error("棋盘远山缺少素材路径");
-      let data = sceneImages.get(href);
-      if (!data) {
-        data = inlineImage(href);
-        sceneImages.set(href, data);
-      }
-      image.setAttribute("href", await data);
-    }),
-  );
-  svg.append(terrain);
+  const image = document.createElementNS(SVG_NS, "image");
+  image.setAttribute("href", CITY_ART_URLS.terrain);
+  image.setAttribute("x", String(box.x));
+  image.setAttribute("y", String(box.y));
+  image.setAttribute("width", String(box.w));
+  image.setAttribute("height", String(box.h));
+  image.setAttribute("preserveAspectRatio", "none");
+  const roads = source.cloneNode(true) as SVGGElement;
+  roads.removeAttribute("display");
+  svg.append(image, roads);
+  await inlineRasterImages(svg);
+  return rasterize(svg, width, height);
+}
+
+/** 建筑底片按档位和等级栅格化一次，棋盘缩放和同外观的城池共享。 */
+export async function rasterizeBuilding(source: SVGSVGElement) {
+  const svg = source.cloneNode(true) as SVGSVGElement;
+  const { width, height } = CITY_ART_CELL;
+  svg.removeAttribute("x");
+  svg.removeAttribute("y");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  await inlineRasterImages(svg);
   return rasterize(svg, width, height);
 }
 
@@ -116,19 +143,24 @@ function readGlyphs(source: SVGGElement) {
   });
 }
 
-export async function rasterizeCity(source: SVGGElement, defs: SVGDefsElement, scale: number) {
+export async function rasterizeCity(
+  source: SVGGElement,
+  building: Promise<HTMLCanvasElement>,
+  level: number | null,
+  scale: number,
+) {
   const box = CITY_ART_BOX;
   const width = Math.ceil(box.w * scale);
   const height = Math.ceil(box.h * scale);
   const svg = pictureDocument(box, width, height);
   const city = source.cloneNode(true) as SVGGElement;
-  city.removeAttribute("transform");
-  city.querySelectorAll("text").forEach((node) => node.remove());
-  svg.append(defs.cloneNode(true), city);
+  city.querySelectorAll("text, [data-city-building]").forEach((node) => node.remove());
+  svg.append(city);
   // 字形由主文档的字体绘制，复用现役字体和 Unicode 子集。
   const glyphs = readGlyphs(source);
-  const [bitmap] = await Promise.all([
+  const [bitmap, facade] = await Promise.all([
     rasterize(svg, width, height),
+    building,
     Promise.all(glyphs.map(({ font, text }) => document.fonts.load(font, text))),
   ]);
   const context = canvasContext(bitmap);
@@ -155,6 +187,10 @@ export async function rasterizeCity(source: SVGGElement, defs: SVGDefsElement, s
     context.fillText(glyph.text, glyph.x, glyph.y);
     context.restore();
   }
+  const placement = cityBuildingBox(level);
+  context.globalCompositeOperation = "destination-over";
+  context.drawImage(facade, placement.x, placement.y, placement.width, placement.height);
+  context.globalCompositeOperation = "source-over";
   return bitmap;
 }
 

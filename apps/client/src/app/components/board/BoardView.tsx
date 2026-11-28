@@ -1,4 +1,4 @@
-// 棋盘装配：底板 Canvas，触达和等级徽记走轻量 SVG，棋子与特效走独立宿主。
+// 棋盘装配：底板 Canvas，触达和燃烧走轻量 SVG，棋子与特效走独立宿主。
 import { useMemo, useRef } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -6,7 +6,7 @@ import { AmbientLayer } from "./AmbientLayer";
 import { computeFitView } from "./board-viewport";
 import { CanvasBoard } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
-import type { CityScene, TileVisualState } from "./city-scene";
+import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene";
 import { TokenLayer, type PawnTargets } from "./TokenLayer";
 import { BoardFxLayer } from "@app/fx/FxLayer";
 import "./board.css";
@@ -106,29 +106,21 @@ export function BoardView({
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
-    const next = seatBoard.cities.map(({ tile, property, owner, capital }, index) => {
+    const next = seatBoard.cities.map((seatCity, index) => {
+      const { tile, tier, state: holding } = citySceneOf(seatCity);
       const state: TileVisualState = {
-        ownerColorIndex: owner?.colorIndex ?? null,
-        ownerGuohao: owner?.guohao ?? null,
-        level: owner?.level ?? null,
-        capitalColorIndex: capital?.colorIndex ?? null,
-        capitalGuohao: capital?.guohao ?? null,
+        ...holding,
         isActive: activeTileIndex === tile.index,
-        isTaken: isSetupPhase && capital !== null,
+        isTaken: isSetupPhase && seatCity.capital !== null,
         isSelectable: selectableFull?.has(tile.index) ?? false,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         isCityPicked: cityPickedTileIndex === tile.index,
-        defense: owner?.defense ?? null,
-        fireMarks: owner?.burning?.marks ?? 0,
-        fireProgress: owner?.burning?.progress ?? 0,
       };
       const stable = previous[index];
-      return stable?.tile === tile &&
-        stable.tier === property.tier &&
-        tileStateEqual(stable.state, state)
+      return stable?.tile === tile && stable.tier === tier && tileStateEqual(stable.state, state)
         ? stable
-        : { tile, tier: property.tier, state };
+        : { tile, tier, state };
     });
     if (previous.length === next.length && next.every((city, index) => city === previous[index]))
       return previous;

@@ -1,16 +1,6 @@
 /* 棋盘组件专属样式(与 tokens.css 同级;移植自 src/render/style.css 的棋盘段落)。
    Tailwind 类无法表达的部分(keyframes / SVG 子选择器 / 伪动画)集中在此。 */
 
-/* 都城光晕(ADR-0039):棋盘侧常驻脉动已迁氛围层(.bv-amb-capital-glow,合成器
-   动画);本件只剩 TileThumb 缩略图渲染的静态晕(showGlow=true 缺省),钉原呼吸
-   中程 0.6——缩略图小件不脉冲,reduced-motion 语义天然满足。 */
-.bv-capital-glow {
-  opacity: 0.6;
-}
-/* 「轮到谁」活跃虚线环已退役(2026-11-01 #966:曾由 #75 迁氛围层
-   .bv-amb-tile-ring,后整体移除);轮到谁的棋盘态表达只剩 Tile bv-tile-border
-   金描边 + 氛围层回合方金呼吸环。 */
-
 .bv-stack {
   position: relative;
   width: 100%;
@@ -180,37 +170,27 @@
 /* ── L47 自机微光圈已迁氛围层(.bv-amb-mine-halo,ADR-0039):常驻呼吸动画随之,
    此处无残留;行军接管期微光随换装暂隐,行军金环强调接管。 */
 
-/* ── #96 城池升级可读瞬间(ADR-0015 宣告动效:一次性出场动画,播完即静,非 infinite)──
-   触发源 = 表现事件流:引擎结算留痕 → propertyChanged 事件 → present → FxSink.
-   announceTileChange → fxStore.announces 宣告 nonce → Tile 以 nonce 为 React key 重挂
-   重播一次。Tile 自身不做 props diff 自触发(R3 的 key={level}/上一值钩子已删);
-   「何时播」归播放器,CSS 只承担「怎么播」(keyframes 本体在此)。
-   等级徽记按宣告 nonce 重播一次。易主流光由 FxLayer 的 mini-svg 渲染。 */
-.bv-level-badge-grow {
+/* 扩军或降级就地闪过城基，平时由屋面色阶读等级。 */
+.bv-city-level-flash {
+  opacity: 0;
   transform-box: fill-box;
   transform-origin: center;
-  animation: bv-level-badge-grow var(--dur-med) var(--ease-out-back) backwards;
+  animation: bv-city-level-flash var(--dur-med) var(--ease-out);
 }
-@keyframes bv-level-badge-grow {
+@keyframes bv-city-level-flash {
   from {
-    scale: 0.6;
-    opacity: 0;
+    scale: 0.88;
+    opacity: 1;
   }
   to {
-    scale: 1;
-    opacity: 1;
+    scale: 1.08;
+    opacity: 0;
   }
 }
 
-/* ── M-9 降耗:用户偏好减弱动态时,停用本文件的装饰动画。
-   常驻 infinite 已全数迁氛围层(ADR-0039:旗摇/都城晕/活跃环/自机微光/回合金环,
-   ambient.css 有自己的 M-9 段);此处只余阶段性动画:
-   行军金环(接管期,HTML 转子)/#96 一次性出场(等级徽记;易主流光已随迁层出本文件)。
-   选都候选脉冲已迁氛围层(架构体检 B 批,RM 静态口径随迁 ambient.css);
-   等级徽记以默认 scale 1 全形静置。 */
 @media (prefers-reduced-motion: reduce) {
   .bv-token-ring-rotor,
-  .bv-level-badge-grow {
+  .bv-city-level-flash {
     animation: none;
   }
 }

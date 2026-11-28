@@ -2,24 +2,26 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { fitBoardViewport, type ViewBox } from "./board-viewport";
 import { TILE_SCALE, type CityScene } from "./city-scene";
-import { canvasContext, paintBoard, rasterizeCity, rasterizeTerrain } from "./board-raster";
-import { CityDefs, RoadsLayer, TerrainDefs, TerrainLayer } from "./StaticLayers";
+import {
+  canvasContext,
+  paintBoard,
+  rasterizeBuilding,
+  rasterizeCity,
+  rasterizeTerrain,
+} from "./board-raster";
+import { CityDefs, RoadsLayer } from "./StaticLayers";
 import { Tile } from "./Tile";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 const TerrainArt = memo(function TerrainArt({
   terrainRef,
-  fit,
   board,
 }: {
   terrainRef: React.RefObject<SVGGElement | null>;
-  fit: ViewBox;
   board: Board;
 }) {
   return (
     <g ref={terrainRef} display="none" aria-hidden="true">
-      <TerrainDefs fit={fit} />
-      <TerrainLayer fit={fit} />
       <RoadsLayer board={board} />
     </g>
   );
@@ -33,14 +35,12 @@ interface CitySprite {
 function sameArt(a: CityScene, b: CityScene) {
   if (a.tile !== b.tile || a.tier !== b.tier) return false;
   if (a.state === b.state) return true;
-  // 等级徽记在演出层更新，防御盾填充也取当前等级。压暗和灰化在合成时应用。
+  // 火焰走独立读数层，压暗和灰化在合成时应用。
   const left = a.state;
   const right = b.state;
   return (
     left.ownerColorIndex === right.ownerColorIndex &&
-    left.ownerGuohao === right.ownerGuohao &&
     left.capitalColorIndex === right.capitalColorIndex &&
-    left.capitalGuohao === right.capitalGuohao &&
     left.isActive === right.isActive &&
     left.capitalCandidateOrder === right.capitalCandidateOrder &&
     left.defense === right.defense &&
@@ -51,6 +51,7 @@ function sameArt(a: CityScene, b: CityScene) {
 
 interface RasterCache {
   board: Board;
+  fit: ViewBox;
   width: number;
   height: number;
   sprites: Map<number, CitySprite>;
@@ -77,6 +78,7 @@ export function CanvasBoard({
   const terrainRef = useRef<SVGGElement>(null);
   const artRef = useRef<SVGGElement>(null);
   const cache = useRef<RasterCache | null>(null);
+  const buildings = useRef(new Map<string, Promise<HTMLCanvasElement>>());
   const [painted, setPainted] = useState<{ board: Board; cities: readonly CityScene[] } | null>(
     null,
   );
@@ -88,7 +90,6 @@ export function CanvasBoard({
 
   useLayoutEffect(() => {
     const deck = deckRef.current!;
-    const svg = svgRef.current!;
     const canvas = canvasRef.current!;
     let revision = 0;
     let disposed = false;
@@ -104,9 +105,15 @@ export function CanvasBoard({
       const width = Math.round(cssWidth * dpr);
       const height = Math.round(cssHeight * dpr);
       let prepared = cache.current;
-      if (prepared?.board !== board || prepared.width !== width || prepared.height !== height) {
+      if (
+        prepared?.board !== board ||
+        prepared.fit !== fit ||
+        prepared.width !== width ||
+        prepared.height !== height
+      ) {
         prepared = {
           board,
+          fit,
           width,
           height,
           sprites: new Map(),
@@ -115,14 +122,25 @@ export function CanvasBoard({
         cache.current = prepared;
       }
       const art = artRef.current!;
-      const defs = svg.querySelector<SVGDefsElement>(":scope > defs")!;
       const images = cities.map((city, index) => {
         const previous = prepared.sprites.get(city.tile.index);
         if (previous && sameArt(previous.city, city)) return previous.bitmap;
         const source = art.children[index] as SVGGElement;
         if (source.getAttribute("data-city-art") !== String(city.tile.index))
           throw new Error("城池贴图与盘面状态顺序不一致");
-        const bitmap = rasterizeCity(source, defs, viewport.scale * dpr * TILE_SCALE);
+        const level = city.state.level;
+        const key = city.tier + ":" + level;
+        let building = buildings.current.get(key);
+        if (building === undefined) {
+          const facade = source.querySelector<SVGSVGElement>("[data-city-building]");
+          if (facade === null) throw new Error("城池贴图缺少城楼图稿 " + city.tile.index);
+          building = rasterizeBuilding(facade).catch((error) => {
+            buildings.current.delete(key);
+            throw error;
+          });
+          buildings.current.set(key, building);
+        }
+        const bitmap = rasterizeCity(source, building, level, viewport.scale * dpr * TILE_SCALE);
         prepared.sprites.set(city.tile.index, { city, bitmap });
         return bitmap;
       });
@@ -174,7 +192,7 @@ export function CanvasBoard({
       canvas.removeEventListener("contextlost", loseContext);
       canvas.removeEventListener("contextrestored", restore);
     };
-  }, [svgRef, board, cities, fit]);
+  }, [board, cities, fit]);
 
   const ready = failure === undefined && painted?.board === board;
   const reportedFirstPaint = useRef(false);
@@ -198,7 +216,7 @@ export function CanvasBoard({
         className="bv-city-input"
       >
         <CityDefs />
-        <TerrainArt terrainRef={terrainRef} fit={fit} board={board} />
+        <TerrainArt terrainRef={terrainRef} board={board} />
         <g ref={artRef} display="none" aria-hidden="true">
           {vectorCities}
         </g>

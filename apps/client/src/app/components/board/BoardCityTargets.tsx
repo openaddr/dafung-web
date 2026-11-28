@@ -1,14 +1,32 @@
 import { memo } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
+import { useFxStore } from "@app/fx/fxStore";
 import {
   CITY_FRAME,
   CITY_HIT_RADIUS,
+  cityAccessibleDescription,
   cityOpacity,
   cityTransform,
   type CityScene,
 } from "./city-scene";
-import { CityLevelBadge } from "./Tile";
 import { BoardCityBurning } from "./CityBurningBadge";
+
+function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
+  const change = useFxStore((state) => state.announces.get(tileIndex)?.level);
+  if (change === undefined || change === 0) return null;
+  return (
+    <ellipse
+      key={change}
+      className="bv-city-level-flash"
+      cy={16}
+      rx={61}
+      ry={15}
+      fill="none"
+      stroke={rgba(Theme.goldBright)}
+      strokeWidth={4}
+    />
+  );
+}
 
 export const BoardCityTargets = memo(function BoardCityTargets({
   cities,
@@ -43,6 +61,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-city-target-selected={state.isCityPicked || undefined}
             role={onTileClick ? "button" : undefined}
             aria-label={tile.name}
+            aria-description={cityAccessibleDescription(painted ?? city)}
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={onTileClick ? 0 : undefined}
             transform={cityTransform(tile.position)}
@@ -60,10 +79,13 @@ export const BoardCityTargets = memo(function BoardCityTargets({
               stroke={rgba(Theme.goldBright)}
             />
             {painted ? (
-              <g aria-hidden="true" pointerEvents="none" opacity={cityOpacity(painted, focused)}>
-                {painted.state.level !== null ? (
-                  <CityLevelBadge tileIndex={tile.index} level={painted.state.level} />
-                ) : null}
+              <g
+                aria-hidden="true"
+                pointerEvents="none"
+                data-level={painted.state.level === null ? undefined : painted.state.level}
+                opacity={cityOpacity(painted, focused)}
+              >
+                <CityLevelFlash tileIndex={tile.index} />
                 <BoardCityBurning
                   tileIndex={tile.index}
                   marks={painted.state.fireMarks}

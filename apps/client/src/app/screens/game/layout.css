@@ -182,14 +182,20 @@
   position: relative;
   flex: none;
   display: grid;
+  grid-template-rows: 1fr 3px;
   place-items: center;
   width: clamp(14px, 2.3vw, 20px);
   height: 18px;
   border-radius: 3px;
   border: 1px solid var(--pc);
-  background: color-mix(in srgb, var(--pc) 26%, var(--color-bg));
+  background: var(--pc);
   color: var(--pc-seal);
   font: 11px / 1 var(--font-title);
+}
+
+.game-layout .seat-seal-mark {
+  width: 10px;
+  height: 3px;
 }
 
 .game-layout .seat.self .pseal {
