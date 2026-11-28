@@ -21,6 +21,7 @@ export function jinnangPlay(
   const { options, selectedOption: selected, targets, stage, canConfirm } = jinnang;
   const pendingCard = jinnang.pendingJinnang;
   const skill = jinnang.pendingSkill === null ? null : skillById(jinnang.pendingSkill.skillId);
+  const hasDraft = selected !== null || targets !== null;
   const detail =
     targets !== null
       ? [
@@ -56,13 +57,19 @@ export function jinnangPlay(
     },
     targetStep: targets,
     action: {
-      title: pendingCard?.cardId ?? skill?.name ?? selected?.label ?? "出牌阶段",
+      title: pendingCard?.cardId ?? skill?.name,
+      targeting: targets !== null,
       detail,
-      primaryAction: PRIMARY_ACTION[jinnang.confirmAction],
-      cancelLabel: skill !== null ? "作罢" : pendingCard !== null ? "取消选牌" : undefined,
+      primaryAction: hasDraft ? PRIMARY_ACTION[jinnang.confirmAction] : null,
+      cancelLabel:
+        skill !== null ? "作罢" : pendingCard !== null ? "取消选牌" : hasDraft ? "取消" : undefined,
       canConfirm,
+      canCancel: jinnang.canCancel,
+      canBack: jinnang.canBack,
+      canPass: jinnang.canPass,
       onPlay: () => act({ type: "confirm" }),
-      onPass: () => act({ type: targets === null ? "pass" : "cancel" }),
+      onPass: () => act({ type: "pass" }),
+      onCancel: () => act({ type: "cancel" }),
       onBack: stage === "two-b" ? () => act({ type: "back" }) : undefined,
     },
   };

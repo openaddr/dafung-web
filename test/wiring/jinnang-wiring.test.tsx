@@ -486,6 +486,8 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     );
     expect(state().snapshot?.players[0].jinnangHand).toEqual(["横征暴敛", "识破诡计"]);
 
+    click(q(el, TESTIDS.jinnangToggle)!);
+    expect(q(el, TESTIDS.jinnangRack)).toBeNull();
     click(q(el, TESTIDS.actionbarPass)!);
     await waitForGameState("结束出牌事件", (s) => s.snapshot?.turnPhase === "Roll");
     expect(state().seatView?.decisionPoint).toBeNull();
@@ -1098,7 +1100,7 @@ describe("手牌架内容与临时显隐", () => {
     expect(zhugeliang.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("卡牌段收架只留阶段提示，展开后恢复选择并继续出牌", () => {
+  it("收起牌架后可结束出牌，已有的选择在重新展开后可以继续", () => {
     const { el, engine } = startGame((e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
       giveJinnang(e, 0, ["横征暴敛"]);
@@ -1108,12 +1110,11 @@ describe("手牌架内容与临时显隐", () => {
     const card = () => q(el, TESTIDS.jinnangCard("横征暴敛"))!;
     const expectCollapsed = () => {
       expect(q(el, TESTIDS.jinnangRack)).toBeNull();
-      expect(q(el, TESTIDS.actionbar)!.textContent).toBe("出牌阶段");
-      expect(q(el, TESTIDS.actionbarPass)).toBeNull();
       expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
     };
     toggle();
     expectCollapsed();
+    expect(q(el, TESTIDS.actionbarPass)?.hasAttribute("disabled")).toBe(false);
     toggle();
     expect(q(el, TESTIDS.actionbarPass)).not.toBeNull();
     click(card());

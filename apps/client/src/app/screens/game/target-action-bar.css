@@ -16,12 +16,12 @@
   pointer-events: none;
 }
 
-.game-layout > .target-action-bar {
-  top: calc(var(--safe-top) + var(--conn-h));
-  left: calc(var(--safe-left) + 92px);
-  right: calc(var(--safe-right) + 112px);
-  z-index: 7;
-  max-width: min(570px, calc(100% - var(--safe-left) - var(--safe-right) - 204px));
+.match-panel .target-action-bar {
+  --action-panel-inset: 4px;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  padding-inline: 6px;
 }
 
 /* 单行主触区 44px，底板内收后可见 28px。 */
@@ -34,19 +34,6 @@
   border: 1px solid color-mix(in srgb, var(--color-gold) 48%, transparent);
   border-radius: 4px;
   box-shadow: var(--ink-shadow-sm);
-}
-
-.target-action-phase {
-  --action-panel-inset: 0px;
-  min-height: 0;
-  margin-block-start: 6px;
-  padding: 3px 10px;
-  font: 13px / 1.25 var(--font-wenkai);
-}
-
-/* 保留掷骰签的常驻几何锚，顶中知会内容随动作条让位。 */
-.notice-slot[data-occupied] > :not(.dice-sign-anchor) {
-  visibility: hidden;
 }
 
 .target-action-info {
@@ -129,17 +116,54 @@
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .target-action-button.bump {
-    animation: target-action-bump 0.4s var(--ease-out);
-  }
+.match-card-actions {
+  display: grid;
+  gap: 6px;
 }
 
-@keyframes target-action-bump {
-  25% {
-    transform: translateX(-3px);
-  }
-  50% {
-    transform: translateX(3px);
-  }
+.match-action-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  max-height: 6em;
+  overflow-y: auto;
+  margin: 0;
+  color: var(--color-paper-dim);
+  font: 13px / 1.35 var(--font-wenkai);
+  overflow-wrap: anywhere;
+}
+
+.match-action-copy strong {
+  color: var(--color-paper);
+}
+
+.match-card-action-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 5px;
+}
+
+.match-card-action-buttons .target-action-button {
+  min-width: 0;
+  padding-inline: 2px;
+  border: 1px solid var(--color-gold-wash);
+  background: linear-gradient(var(--color-panel-hi), var(--color-lacquer));
+  color: var(--color-paper);
+  font: 700 13px / 1.2 var(--font-wenkai);
+  touch-action: manipulation;
+}
+
+.match-card-action-buttons
+  .target-action-button:is([data-variant="primary"], [data-variant="commit"]) {
+  border-color: color-mix(in srgb, var(--color-danger) 60%, var(--color-gold-wash));
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-danger) 72%, var(--color-panel)),
+    color-mix(in srgb, var(--color-danger) 42%, var(--color-panel))
+  );
+}
+
+.match-card-action-buttons .target-action-button::after {
+  content: none;
 }

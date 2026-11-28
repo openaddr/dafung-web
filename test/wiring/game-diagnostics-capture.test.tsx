@@ -594,10 +594,11 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   const initialSocket = sockets[0]!;
   initialSocket.receive(snapshotOf(authority));
   mountGame();
-  const passButton = `[data-testid="${TESTIDS.actionbarPass}"]`;
-  expect(document.querySelector(passButton)).not.toBeNull();
+  const passButton = () =>
+    document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.actionbarPass}"]`);
+  expect(passButton()?.disabled).toBe(false);
   act(() => clickTestId(TESTIDS.jinnangToggle));
-  expect(document.querySelector(passButton)).toBeNull();
+  expect(passButton()?.disabled).toBe(false);
   act(() => clickTestId(TESTIDS.jinnangToggle));
   await act(async () => getAudio().play("marchStart"));
   Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
@@ -615,7 +616,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
     backgroundTimeline?.events.flatMap((event) =>
       event.kind === "state" && event.changes.controls ? [event.changes.controls.jinnang] : [],
     ),
-  ).toEqual(["hidden", "available"]);
+  ).toEqual([]);
   const march = backgroundTimeline?.events
     .filter((event) => event.kind === "audio")
     .filter((event) => event.sound === "marchStart");

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { TargetActionBar, TargetActionButton } from "./TargetActionBar";
+// 组件收口：拍板按钮使用 TargetActionButton。
+import { TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
 
 export interface PrimaryAction {
@@ -8,88 +8,92 @@ export interface PrimaryAction {
 }
 
 interface ActionBarProps {
-  title: string;
-  collapsed: boolean;
+  title?: string;
+  draftHidden: boolean;
+  targeting: boolean;
   detail?: string;
-  primaryAction: PrimaryAction;
+  primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
-  locked: boolean;
+  canCancel: boolean;
+  canBack: boolean;
+  canPass: boolean;
   onPlay: () => void;
   onPass: () => void;
+  onCancel: () => void;
   onBack?: () => void;
-  onBlockedAttempt: () => void;
 }
 
 export function ActionBar({
   title,
-  collapsed,
+  draftHidden,
+  targeting,
   detail,
   primaryAction,
   cancelLabel,
   canConfirm,
-  locked,
+  canCancel,
+  canBack,
+  canPass,
   onPlay,
   onPass,
+  onCancel,
   onBack,
-  onBlockedAttempt,
 }: ActionBarProps) {
-  const targeting = cancelLabel != null;
-  const [bump, setBump] = useState(false);
-  if (collapsed) {
+  if (draftHidden) {
     return (
-      <div
-        data-testid={TESTIDS.actionbar}
-        className="target-action-bar target-action-phase"
-        aria-live="polite"
-      >
+      <div data-testid={TESTIDS.actionbar} className="match-action-copy" role="status">
         出牌阶段
       </div>
     );
   }
   return (
-    <TargetActionBar
-      testId={TESTIDS.actionbar}
-      title={title}
-      detail={detail}
-      actions={
-        <>
-          {onBack != null && (
-            <TargetActionButton
-              data-testid={TESTIDS.actionbarPrevious}
-              disabled={locked}
-              onClick={onBack}
-            >
-              上一步
-            </TargetActionButton>
-          )}
+    <div data-testid={TESTIDS.actionbar} className="match-card-actions">
+      {(title !== undefined || detail !== undefined) && (
+        <div className="match-action-copy" role="status">
+          {title !== undefined && <strong>{title}</strong>}
+          {detail !== undefined && <span>{detail}</span>}
+        </div>
+      )}
+      <div className="match-card-action-buttons">
+        {onBack !== undefined && (
           <TargetActionButton
-            data-testid={targeting ? TESTIDS.actionbarCancel : TESTIDS.actionbarPass}
-            disabled={locked}
+            data-testid={TESTIDS.actionbarPrevious}
+            disabled={!canBack}
+            onClick={onBack}
+          >
+            上一步
+          </TargetActionButton>
+        )}
+        {cancelLabel !== undefined && (
+          <TargetActionButton
+            data-testid={TESTIDS.actionbarCancel}
+            disabled={!canCancel}
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </TargetActionButton>
+        )}
+        {primaryAction === null ? (
+          <TargetActionButton
+            variant="commit"
+            data-testid={TESTIDS.actionbarPass}
+            disabled={!canPass}
             onClick={onPass}
           >
-            {cancelLabel ?? "不出"}
+            结束出牌
           </TargetActionButton>
+        ) : (
           <TargetActionButton
             variant={primaryAction.variant}
             data-testid={targeting ? TESTIDS.actionbarTarget : TESTIDS.actionbarPlay}
-            className={bump ? "bump" : undefined}
-            disabled={locked || (targeting && !canConfirm)}
-            aria-disabled={!canConfirm || undefined}
-            onAnimationEnd={() => setBump(false)}
-            onClick={() => {
-              if (canConfirm) {
-                onPlay();
-              } else {
-                setBump(true);
-                onBlockedAttempt();
-              }
-            }}
+            disabled={!canConfirm}
+            onClick={onPlay}
           >
             {primaryAction.label}
           </TargetActionButton>
-        </>
-      }
-    />
+        )}
+      </div>
+    </div>
   );
 }

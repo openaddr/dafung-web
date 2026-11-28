@@ -1,35 +1,331 @@
-/* 对局屏全浮层布局(#700 骨架)——从原型席位侧列(临时件已佚) ①全屏语境/④顶钮
-   左移对账/⑥设置弹层 三节判决忠实移植:顶部浮层(顶左两钮;「N 轮」chip 已退役
-   #853,轮次归回合胶囊)/
-   右缘席位格列(#698 重形:96×38 双行席位格)/ 底缘透明手牌区(签面驻左端)/
-   右下三圆钮;旧顶部条与底部仪表条(.dash)退役。
-   所有规则作用域在 .game-layout 下防全局串扰(设置弹层经 Portal 挂 body,
-   .setrow 系裸排前缀防串扰,同 war-* 先例);
-   #510 玄墨鎏金:色一律 var(--color-*) 或其 color-mix/rgba alpha 形式
-   (裸色豁免登记见下);尺寸/字号/间距/动画曲线以原型为准,勿自由发挥。
+/* 顶栏跨两列。安全区由屏根下发，左侧取景和右栏正文分别测量。 */
+.game-layout {
+  --match-header-height: 52px;
+  position: relative;
+  display: grid;
+  grid-template:
+    var(--match-header-height) minmax(0, 1fr)
+    / minmax(0, 1fr) clamp(246px, 34%, 284px);
+  inline-size: 100%;
+  block-size: 100%;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  overflow: hidden;
+  background: var(--color-panel);
+  color: var(--color-paper);
+}
 
-   裸色豁免登记(#510 深色化后存留;发丝线群/#4a3f2c/朱印白字已按 #509 残留必修收口):
-   - rgba(217,185,92,·):漆金高光/描边(--color-lacquer-gold 的 rgba 形式,CSS 无法对
-     hex var 直接调 alpha 的既定写法;可调 alpha 处一律 color-mix);
-   - rgba(200,161,58,·)/rgba(212,175,55,·):金圈系(--color-gold / 原型定稿金,活跃
-     光效/候选呼吸/胜者金环的原型定稿值);
-   - rgba(138,106,28,·):金圈外投墨金影(原型定稿,金影语义非墨影);
-   - rgba(0,0,0,·):深墨底上的中性黑影,投影非色板(fx.css 同规)。
+.game-layout .board-area {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
 
-   玄墨鎏金新约定(#510,#509 残留必修收口口径,S9 卷轴同用):
-   - 朱印深底 = color-mix(in srgb, var(--color-danger) 62%, var(--color-bg-deep)):
-     danger 值换血后偏亮,印面纸色字对原值仅 ≈2.9:1;混深底后 ≥5:1,朱砂语义不变;
-   - 墨发丝线 rgba(43,35,23,·) 全数退役:深底上近隐形,分隔/描边改漆金细线
-     (color-mix 漆金/鎏金),落影改中性黑。
+.match-connection {
+  position: absolute;
+  inset: calc(var(--safe-top) + var(--match-header-height)) 0 0;
+  z-index: 20;
+  pointer-events: none;
+}
 
-   与原型的实装级偏差(功能/规则要求,非视觉自由发挥):
-   - 新文案字体走 font-wenkai/font-brush(DESIGN.md §4.3 字体安全规约,原型的小薇禁新用);
-   - 三圆钮计数角标字级 8→10px、底色按 #510 朱印深底+纸字约定(对齐 deck-orn-badge
-     角标族现役制式,原型的 danger 实底+白字在深底上不达读线);
-   - 手牌区右缘内收 104px(席位条 96+8 让位口径):叠加压缩的手牌行不得相侵席位格。
+.match-connection > * {
+  pointer-events: auto;
+}
 
-   【注意:注释内禁写「星号紧跟斜杠」的字符组合——等于提前闭合注释
-   (hand-rack.css 首版实证翻车)。】 */
+.match-setup-hint {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  padding: 4px 10px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 4px;
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 15px / 1.3 var(--font-wenkai);
+  text-align: center;
+  pointer-events: none;
+}
+
+.game-layout .topbar {
+  position: relative;
+  z-index: 6;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(4px, 0.9vw, 8px);
+  padding-inline: clamp(5px, 1vw, 10px);
+  border-bottom: 1px solid var(--color-gold-wash);
+  background: color-mix(in srgb, var(--color-paper) 91%, var(--color-paper-dim));
+  color: var(--color-panel);
+}
+
+.game-layout .topbtns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.game-layout .tbtn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--touch-target) + 2px);
+  height: calc(var(--touch-target) + 2px);
+  border-radius: 6px;
+  padding: 0;
+  color: var(--color-paper);
+  isolation: isolate;
+  touch-action: manipulation;
+}
+
+.game-layout .tbtn::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 6px;
+  background: linear-gradient(var(--color-panel-hi), var(--color-panel));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-panel) 26%, transparent);
+}
+
+.game-layout .tbtn:is(:active, [aria-expanded="true"])::before {
+  border-color: var(--color-gold-deep);
+  background: var(--color-lacquer);
+}
+
+.game-layout .tbtn:disabled {
+  opacity: 0.5;
+}
+
+.game-layout .tbtn:focus-visible,
+.game-layout .seat-target:focus-visible {
+  outline: 2px dashed var(--color-gold-wash);
+  outline-offset: -2px;
+}
+
+.match-goal {
+  display: grid;
+  justify-items: end;
+  align-content: center;
+  min-height: var(--touch-primary);
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--color-gold-wash) 58%, transparent);
+  color: var(--color-panel);
+  white-space: nowrap;
+  font-family: var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.match-round,
+.match-goal-value {
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.match-goal-value strong {
+  font-size: clamp(13px, 1.8vw, 16px);
+}
+
+.game-layout .seat-rail {
+  display: grid;
+  grid-template-columns: repeat(var(--seat-count), minmax(0, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-layout .seat {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: stretch;
+  gap: 1px;
+  min-width: 0;
+  min-height: var(--touch-primary);
+  padding: 1px clamp(1px, 0.45vw, 5px);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-family: var(--font-wenkai);
+}
+
+.game-layout .seat + .seat {
+  border-inline-start-color: color-mix(in srgb, var(--color-gold-wash) 30%, transparent);
+}
+
+.game-layout .seat.active {
+  border-color: var(--pc);
+  background: color-mix(in srgb, var(--pc) 16%, var(--color-paper));
+}
+
+.game-layout .seat.bankrupt {
+  opacity: 0.58;
+  filter: grayscale(1);
+}
+
+.game-layout .seat.won {
+  border-color: var(--color-gold-deep);
+  box-shadow: inset 0 0 0 1px var(--color-gold);
+}
+
+.game-layout .seat .l1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1px;
+}
+
+.game-layout .seat .pseal {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: clamp(14px, 2.3vw, 20px);
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid var(--pc);
+  background: color-mix(in srgb, var(--pc) 26%, var(--color-bg));
+  color: var(--pc-seal);
+  font: 11px / 1 var(--font-title);
+}
+
+.game-layout .seat.self .pseal {
+  box-shadow:
+    0 0 0 1px var(--color-paper),
+    0 0 0 2px var(--pc);
+}
+
+.game-layout .seat.active .l1 .pseal::before {
+  inset: 0 auto auto 0;
+  width: 4px;
+  height: 5px;
+  transform: none;
+}
+
+.game-layout .seat .hosted {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -3px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  color: var(--color-paper);
+  background: var(--color-panel);
+}
+
+.game-layout .seat .cash {
+  white-space: nowrap;
+  font-size: clamp(9px, 1.4vw, 12px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-layout .seat .l2 {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: stretch;
+  gap: 1px 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-layout .seat .seat-stamina {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.game-layout .seat .strack {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-gold-wash) 35%, transparent);
+  overflow: hidden;
+}
+
+.game-layout .seat .strack i {
+  display: block;
+  height: 100%;
+  background: var(--color-success);
+}
+
+.game-layout .seat .strack.low i {
+  background: var(--color-danger);
+}
+
+.game-layout .seat .ai {
+  white-space: nowrap;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.game-layout .seat .ai-tag {
+  font-style: normal;
+  margin-inline-end: 1px;
+}
+
+.game-layout .seat:is(.picked, .unavailable) {
+  color: var(--color-paper);
+}
+
+.game-layout .seat .skmark {
+  position: absolute;
+  inset: auto 3px 0;
+  height: 2px;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, var(--color-panel) 30%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.game-layout .seat .skmark i {
+  display: block;
+  height: 100%;
+  background: var(--color-gold-deep);
+}
+
+.game-layout .seat .skmark.ready i {
+  background: var(--color-gold);
+  --breath-lo: 0.55;
+  animation: fx-breathe calc(var(--dur-med) * 2) var(--ease-sine) infinite;
+}
+
+.game-layout .seat-target {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+@media (orientation: landscape) and (max-width: 620px) {
+  .game-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(205px, 38%, 246px);
+  }
+
+  .game-layout .seat-rail {
+    grid-template-columns: repeat(var(--seat-count), minmax(var(--touch-target), 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-layout .seat .skmark.ready i,
+  .game-layout .tbtn .war-unread-dot {
+    animation: none;
+  }
+}
 
 /* ── G-3/16/21 等待状态条(WaitingBar.tsx)的 waiting-dots:原宿主 panels.css 随侧栏
    退役组件(#255)删除,仍在消费的省略号呼吸迁入本文件;活跃卡呼吸(active-card-breath)
@@ -162,8 +458,8 @@
    谷值加深(opacity 0.55→0.4 / scale 0.9→0.7,峰值不动——摆幅加大,呼吸更可感)。 ── */
 .game-layout .tbtn .war-unread-dot {
   position: absolute;
-  top: -2px;
-  right: -2px;
+  top: 3px;
+  right: 3px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -183,485 +479,6 @@
     opacity: 1;
     transform: scale(1.15);
   }
-}
-
-/* ── 棋盘区:全幅垫底(仪表条退役,下缘不再让位;手牌区/浮层全透明压在棋盘上)── */
-.game-layout .board-area {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-/* ADR-0027 满格总览铺满后,右列城池铭牌正对右缘席位格列:取景右让 = 席位条实际宽
-   标定(96 格宽 + 8 右距 = 104px 口径,#700 校准旧 128px 死值)。:has 随 SeatRail
-   实际渲染的列开合。 */
-.game-layout .board-area:has(~ .seat-rail .seatcol) {
-  right: calc(var(--safe-right) + 104px);
-}
-
-/* ── 顶部浮层(#700 顶钮左移;#732 顶左行序重排):顶左一行 = 设置/详情两钮
-   (32×32 避 safe-area),顶中让给知会横幅槽(NoticeBanner);「N 轮」chip 已
-   退役(#853,轮次唯一落回合胶囊)── */
-.game-layout .topbar {
-  position: absolute;
-  top: calc(var(--safe-top) + 8px);
-  left: calc(var(--safe-left) + 8px);
-  right: calc(var(--safe-right) + 8px);
-  z-index: 6;
-  pointer-events: none; /* 容器不挡棋盘拖拽,钮自身放行 */
-}
-.game-layout .topbtns {
-  /* 两个 32px 钮面各有 40px 触区，10px 视觉间距留出 2px 可透传的间隔。 */
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.game-layout .tbtn {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-paper) 16%, transparent);
-  color: var(--color-paper-dim);
-  padding: 0;
-  pointer-events: auto;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-/* 触区从钮面中心量取，包含钮面边框。 */
-.game-layout .tbtn::after {
-  content: "";
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  translate: -50% -50%;
-}
-.game-layout .tbtn:disabled {
-  opacity: 0.45;
-}
-.game-layout .tbtn:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: 2px;
-}
-/* 「N 轮」chip 样式已随元素退役(#853):#731 拍板时 #762 回合胶囊尚未诞生,
-   胶囊上线后双通道同屏说一件事——轮次唯一落 .turn-capsule(notice-banner.css)。 */
-
-/* ── 席位格列(#698 席位条重形):右缘单列 96×38 双行席位格,一人一格(自机入列)──
-   原型席位侧列(临时件已佚) ①②③ 判决移植:几何/字号/间距以原型为准,色一律现役
-   token(原型 --g* 对射:gbg→bg、gink→ink、ginkdim→ink-dim、ggold→gold、gsuccess→
-   success、gdanger→danger、gcash/gcity/gem→attr-*;格底 rgba(36,29,19,.92)=
-   paper-lo)。列层几何=视觉列(#743 判词 H:#751 C 批收成与 .seatcol 同几何,自身
-   透明不吃事件),格/浮签触发元自持 pointer-events。 */
-/* 列层几何=视觉列(#743 判词 H/#751 C 批):原 inset:0 全视口包围盒是工程卫生
-   缺口(e2e/取证管线按元素 bbox 裁切会得全屏帧)——收成与 .seatcol 同几何,
-   testid/z-index/事件通路全不变,弹层经 Portal 出 body 不受连坐。 */
-.game-layout {
-  --pile-button-size: var(--touch-primary);
-}
-.game-layout .seat-rail {
-  position: absolute;
-  top: calc(var(--safe-top) + 8px);
-  right: calc(var(--safe-right) + 8px);
-  bottom: calc(var(--safe-bottom) + var(--pile-button-size) + 10px);
-  width: 96px;
-  z-index: 4;
-  pointer-events: none;
-}
-.game-layout .seat-rail .seat {
-  pointer-events: auto;
-}
-/* 列:宽 96 固定、格间距 2px、y8 起排(安全区让位沿用 --safe-*);列区可用高=
-   视口扣除安全区、顶距 8px 与钮区预算(钮高 + 10px 底距)。#751 C 批:列层收成同几何后本层改 inset:0 填满
-   列层——偏移只在列层记一次,双层各记会二倍扣减(e2e 满编 8 席格高断言实锤)。 */
-.game-layout .seatcol {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* 格:高=clamp(30,(可用高−14)/8,38)——14=7 道格间距,满编 8 席恰好铺满列区,
-   390/375/320 三档矮横屏全部零滚动(拍板口径);高视口档与矮横屏档共用结构,断点零分支。 */
-.game-layout .seat {
-  position: relative;
-  box-sizing: border-box;
-  flex: 0 0 auto;
-  height: clamp(30px, calc((100% - 14px) / 8), 38px);
-  background: color-mix(in srgb, var(--color-paper-lo) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-paper) 16%, transparent);
-  border-radius: 5px;
-  padding: 2px 5px 1px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-}
-.game-layout .seat .l1 {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-/* 国号印(座位色制式,原型 .pseal):玩家色经 --pc 注入,印面=座位色字 on 26% 混底;
-   字符居中=line-height 钉死。印字吃 --pc-seal 亮档(#743 判词 B/#751 C 批:座位色
-   本体作 8.5px 小字 6/8 色 <4.5:1,松绿/玄茶 3.28——座色受 #557 近色链不可动,
-   印字单走亮变体,单源 core/theme.ts playerSealTexts,八色逐一 ≥5.3 实测);印边框
-   仍吃 --pc 本体(身份锚)。 */
-.game-layout .seat .pseal {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 3px;
-  font-family: var(--font-title);
-  font-size: 8.5px;
-  line-height: 1;
-  background: color-mix(in srgb, var(--pc) 26%, var(--color-bg));
-  border: 1px solid var(--pc);
-  color: var(--pc-seal);
-}
-/* 托管齿轮是状态提示，开关在设置弹层。 */
-.game-layout .seat .hosted {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-gold-wash);
-}
-.game-layout .seat .cash {
-  margin-inline-start: auto;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--color-attr-cash);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.game-layout .seat .seat-stamina {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  font-size: 10px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.game-layout .seat .strack {
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--color-paper) 40%, transparent);
-  overflow: hidden;
-}
-.game-layout .seat .strack i {
-  display: block;
-  height: 100%;
-  background: var(--color-success);
-}
-.game-layout .seat .strack.low i {
-  background: var(--color-danger);
-}
-/* 放逐标记进度轨(#1378):格底缘 2px 金色进度(攒怒中在场)——状态表达 §4.6,
-   进度即状态不落文字标牌(数值/名词在 aria-label);满档(待决窗问挂起中)转
-   亮金呼吸(fx-breathe 谷值 0.55,亮度只升不降语义;reduced-motion 退静态亮金)。 */
-.game-layout .seat .skmark {
-  position: absolute;
-  inset-inline: 3px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 1px 1px 0 0;
-  background: color-mix(in srgb, var(--color-paper) 30%, transparent);
-  overflow: hidden;
-  pointer-events: none;
-}
-.game-layout .seat .skmark i {
-  display: block;
-  height: 100%;
-  background: var(--color-gold);
-}
-.game-layout .seat .skmark.ready i {
-  background: var(--color-gold-bright);
-  --breath-lo: 0.55;
-  animation: fx-breathe calc(var(--dur-med) * 2) var(--ease-sine) infinite;
-}
-/* 第二行给体力轨分配余宽，让城池和锦囊张数保留完整读数。 */
-.game-layout .seat .l2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 5px;
-}
-.game-layout .seat .ai-city {
-  padding-inline-start: 4px;
-  border-inline-start: 1px solid var(--hairline);
-}
-.game-layout .seat .ai {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  font-size: 10px;
-  line-height: 1;
-  color: var(--color-paper);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-/* 汉字标识(题字字体 9px,≥国号印 8.5 档):数字是信息、标识退后一档
-   (#751 C 批口径),纸色 72% 混底与计数拉开主从——汉字本身即账目分隔,
-   靠明暗差辨标识/数值,不靠气口(账内 gap 归零,见上预算)。 */
-.game-layout .seat .ai .ai-tag {
-  font-family: var(--font-title);
-  font-size: 9px;
-  color: color-mix(in srgb, var(--color-paper) 72%, transparent);
-}
-/* 破产:整格降透明+印灰(原型 .is-bankrupt;旧划名随国号名行退役——格上已无名) */
-.game-layout .seat.bankrupt {
-  opacity: 0.45;
-}
-.game-layout .seat.bankrupt .pseal {
-  filter: grayscale(1);
-}
-/* 自机:金描边+左金条+金渐变,无「你」字(§4.6;rgba(217,185,92,·) 裸色豁免见文件头) */
-.game-layout .seat.self {
-  border-color: rgba(217, 185, 92, 0.6);
-  background: linear-gradient(
-    90deg,
-    rgba(217, 185, 92, 0.17),
-    color-mix(in srgb, var(--color-paper-lo) 92%, transparent) 46%
-  );
-  box-shadow: inset 3px 0 0 var(--color-gold);
-}
-/* 终局胜者:金色双环(DESIGN §4.6——撤掉文字状态仍可辨则不加文字:胜者身份由
-   金环+终局横幅承载,无「胜」字章;终局时活跃光效已停,两态不并立)。 */
-.game-layout .seat.won {
-  border-color: var(--color-gold);
-  box-shadow:
-    0 0 0 2px var(--color-gold),
-    0 0 12px rgba(200, 161, 58, 0.45);
-}
-
-/* ── 底缘透明手牌区(#700,原型 ①handzone 判决移植):左端签面 + 手牌架,透明
-   居中浮置;右缘内收 104px(席位条让位,叠加压缩手牌行不相侵席位格)。
-   容器不吃事件(不挡棋盘拖拽),签面/牌钮自持 pointer-events。 ── */
-.game-layout .handzone {
-  position: absolute;
-  left: 0;
-  right: calc(var(--safe-right) + 104px);
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 10px;
-  padding-bottom: calc(var(--safe-bottom) + 8px);
-  pointer-events: none;
-}
-.game-layout .handzone > * {
-  pointer-events: auto;
-}
-/* 架体透明区不挡棋盘(#700 回归修复):.hand-rack 挂 .handzone > * 的 auto 后,
-   空手牌态(选都期)的架体盒子(牌高 160px+ 级)整片压进棋盘下缘——选都候选城
-   落点在架下时 Playwright hit-target 永不过(e2e/react-war-report seed49 实锤),
-   真人也点不到候选城。架体容器降 none,真交互件(牌卡钮/反应窗横幅)自持放行;
-   签面 Tip 与弹层(挂 body portal)不在本块管辖。
-   签面归组(#840 ④,审计 R2 P2-1「签面孤儿位贴视口左缘,与手牌架断联」):架体
-   弃 hand-rack.css 的 flex:1 1 auto 全宽吃满(3 类特异度压过),改 hug 内容
-   flex:0 1 auto——牌行 ≤3 张全展时架体收拢到牌行实宽,签面与牌行合成一组随
-   handzone justify-content:center 居中;≥4 张叠加压缩态本就近乎吃满,hug 后
-   架宽=压缩行实宽,HandRack 的可用宽测量(RO 量架 content box)随之收敛:
-   step 由全宽算出 → 负 margin 行实宽 ≤ 全宽 → 架体收拢到行宽 → 重测 step 不变,
-   不振荡。 */
-.game-layout .handzone .hand-rack {
-  pointer-events: none;
-  flex: 0 1 auto;
-}
-/* 「你可」触发卡在场时使用全宽(#1378):触发卡横幅
-   left/right:0 + max-width:100% 锚架体盒(skill-choice-banner.css)——hug 窄架
-   会把发动询问长文案挤成竖排字气球。 */
-.game-layout .handzone .hand-rack:has(> .skill-banner) {
-  flex: 1 1 auto;
-}
-.game-layout .handzone .hand-rack button {
-  pointer-events: auto;
-}
-/* 签面(原仪表条「签」徽章平移,testid dice-face 不变;原型 .diceseal 制式):
-   驻手牌区左端组内(与架体的组距 = handzone gap 10 + 自身 margin 4;#840 ④ 起
-   架体 hug 内容,签面与牌行同组居中,不再孤儿位贴视口左缘);待起摇(#530)转
-   「待」浅印 + 呼吸金边(.await,自 game-hud.css 并入)——UI 状态变化承载
-   (DESIGN §4.6)。 */
-.game-layout .diceseal {
-  flex: none;
-  align-self: flex-end;
-  margin: 0 4px 4px 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
-  background: var(--color-lacquer);
-  border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 40%, transparent);
-  color: var(--color-lacquer-gold);
-  display: grid;
-  place-items: center;
-  font-family: var(--font-brush);
-  font-size: 14px;
-  line-height: 1;
-  user-select: none;
-}
-.game-layout .diceseal.await {
-  animation: sign-await-breathe var(--dur-ambient) var(--ease-sine) infinite;
-}
-@keyframes sign-await-breathe {
-  0%,
-  100% {
-    border-color: color-mix(in srgb, var(--color-gold) 30%, transparent);
-    color: color-mix(in srgb, var(--color-paper-dim) 72%, transparent);
-  }
-  50% {
-    border-color: var(--color-gold-bright);
-    color: var(--color-paper);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  /* 呼吸降级为静态待起摇态(边色/字色取呼吸中间拍),同 reaction-banner 显式口径 */
-  .game-layout .diceseal.await {
-    animation: none;
-    border-color: color-mix(in srgb, var(--color-gold-bright) 60%, transparent);
-    color: var(--color-paper);
-  }
-  /* 放逐标记满档呼吸退静态亮金(#1378,进度色变仍承状态) */
-  .game-layout .seat .skmark.ready i {
-    animation: none;
-  }
-}
-
-/* ── 右下三圆钮(#700,原型 ①gembtns 判决移植):锦囊(手牌显隐开关,亮=显示)/
-   珍宝 / 名将,44px 圆 + 计数角标(名将含上限 x/3;高视口档舒展 52px,见文件尾);
-   圆钮上缘与席位列区下界共用钮高、底距和安全区。 ── */
-.game-layout .pilebtns {
-  position: absolute;
-  right: calc(var(--safe-right) + 8px);
-  bottom: calc(var(--safe-bottom) + 10px);
-  z-index: 7;
-  display: flex;
-  gap: 6px;
-  /* 容器不吃事件(#882 收官仲裁实锤:选都候选城砖落在钮区之下时,容器盒拦指针
-     令选城不可点,quickStart 族竞速假挂同根)——同 handzone #700 先例:容器
-     none,钮自持放行。 */
-  pointer-events: none;
-}
-.game-layout .pilebtns .gbtn {
-  pointer-events: auto;
-}
-.game-layout .gbtn {
-  position: relative;
-  width: var(--pile-button-size);
-  height: var(--pile-button-size);
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--color-panel) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-paper) 18%, transparent);
-  font-family: var(--font-wenkai);
-  font-size: 11px;
-  line-height: 1.1;
-  color: var(--color-paper);
-  text-align: center;
-  padding: 0;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-/* 锦囊开关亮态(.on = 手牌显示中):原型 gbtn.on 金描边 + 金晕 */
-.game-layout .gbtn.on {
-  border-color: var(--color-gold);
-  color: var(--color-gold);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-gold) 40%, transparent),
-    0 0 10px color-mix(in srgb, var(--color-gold) 30%, transparent);
-}
-/* ── 锦囊钮呼吸金光(.breathe,#1006):窗态在场且架已收起——「有活决策被收起来
-   了」的状态表达(§4.6 状态语言,零文字)。节奏与横幅危急档 2Hz 呼吸脉动同拍
-   (calc(var(--dur-med)*2)=500ms 周期,--ease-sine,动效 token 单源 tokens.css);
-   亮度正向脉冲(谷值不暗于基线,同 #834 危急档出盒口径),墨金系辉光走
-   --color-gold 通道。非窗态不挂本类;与 .on 互斥(收起态无亮描边,呼吸即状态)。 ── */
-.game-layout .gbtn.breathe {
-  animation: gbtn-breathe calc(var(--dur-med) * 2) var(--ease-sine) infinite;
-}
-@keyframes gbtn-breathe {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-gold) 0%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--color-gold) 55%, transparent),
-      0 0 12px color-mix(in srgb, var(--color-gold) 45%, transparent);
-  }
-}
-/* ── 锦囊钮一次性脉冲(.nudge,#1006 脉冲重定向,#751 B1 事件):收起态点「出牌」
-   未选牌——原架牌金圈脉冲(usable-ring-once)的目标在暗处,改落本钮闪一拍。
-   .nudge 由 PileButtons 按 nudgePulse 计数挂摘(700ms 后摘,动画完即净,连点重置
-   不叠影);架在场时 GameScreen 不接线,架牌脉冲照旧。节奏同 usable-ring-once
-   (45% 峰值金环 + 辉光)。 ── */
-.game-layout .pilebtns .gbtn.nudge {
-  animation: gbtn-nudge-once var(--dur-med) var(--ease-out);
-}
-@keyframes gbtn-nudge-once {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-gold-bright) 0%, transparent);
-  }
-  45% {
-    box-shadow:
-      0 0 0 3px var(--color-gold-bright),
-      0 0 14px color-mix(in srgb, var(--color-gold) 55%, transparent);
-  }
-}
-/* 呼吸降级(reduced-motion):退动效但状态保留——静态金晕取呼吸中间拍,
-   同 diceseal.await / reaction-banner 显式口径(app.css M-4 全局兜层压时长对
-   infinite 呼吸会高频闪,须显式关)。一次性脉冲无需登记:有限次动画吃 M-4
-   兜层即净。 */
-@media (prefers-reduced-motion: reduce) {
-  .game-layout .gbtn.breathe {
-    animation: none;
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--color-gold) 45%, transparent),
-      0 0 10px color-mix(in srgb, var(--color-gold) 35%, transparent);
-  }
-}
-.game-layout .gbtn:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: 2px;
-}
-/* 计数角标:右上悬垂朱砂圆印(#510 朱印深底+纸字约定,deck-orn-badge 角标族制式;
-   名将 = x/3 带上限)。 */
-.game-layout .gbtn .cnt {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3.5px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--color-danger) 62%, var(--color-bg-deep));
-  color: var(--color-paper);
-  font-style: normal;
-  font-family: var(--font-wenkai);
-  font-size: 10px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px color-mix(in srgb, var(--color-paper) 55%, transparent);
-  display: grid;
-  place-items: center;
 }
 
 /* ── 设置弹层(#700,原型 ⑥pop/setrow 判决移植;经 Portal 挂 body,选择器裸排,
@@ -739,22 +556,6 @@
   color: var(--color-paper-dim);
   font-variant-numeric: tabular-nums;
 }
-.game-layout .seat-target {
-  position: absolute;
-  /* 38px 席位的边框内高为 36px，上下各扩 2px 吃满两格间距。 */
-  inset: -2px 0;
-  z-index: 3;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 0;
-}
-/* 焦点圈内收(.seat overflow:hidden 会裁掉外扩圈) */
-.game-layout .seat-target:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: -4px;
-}
-
 /* ── 棋盘 token 候选呼吸(#256):席位是身份,棋盘是地理,双锚点(原型 .tok.target
    虚线金环 pulse 移植;SVG 环缩放须 transform-box: fill-box)。 ── */
 .game-layout .bv-token-target-ring {
@@ -787,30 +588,6 @@
   }
 }
 
-/* ══ 对局屏形态分档(#703 收口;#680 拍板:同构模板一套,同一套布局)══
-   同构模板以移动横屏为基准档,按视口分两档(ADR-0018 修订 + ADR-0032):
-   A 矮横屏档(orientation: landscape + max-height: 500px,Android 844×390 一类):
-     全浮层紧凑档,允许重排。
-     手牌架 em 基降档(8→6.4px)是 hand-rack.css 既有断点的事;
-   B 高视口档(其余一切横屏):布局零重排,密度/字号随视口舒展——手牌卡与三圆钮
-     适度放大,棋盘取景右让 104px 居中净空;
-   C 竖屏不做布局,只出「请横屏」提示层(portrait + max-width: 700px + pointer: coarse)。 */
-
-/* ── B 高视口档(其余一切横屏,#703 校准):密度舒展,布局零重排──
-   手牌卡 em 基 8→9.6px，三圆钮 44→52px，席位列区下界随钮区增至 62px。 */
-@media (orientation: landscape) and (min-height: 501px) {
-  .game-layout .handzone .hand-rack {
-    font-size: 9.6px;
-    --hface-base: 9.6px; /* 名将卡面卡基随槽位 em 基(#360,hand-rack.css 同款) */
-  }
-  .game-layout {
-    --pile-button-size: 52px;
-  }
-  .game-layout .gbtn {
-    font-size: 12px;
-  }
-}
-
 /* ── C 竖屏手机「请横屏」提示层(#276 纠偏定案:移动端只做横屏形态,
    竖屏不做游戏布局)── 常驻 DOM(RotateHintOverlay,GameScreen 挂),显隐全在
    CSS:竖屏 + 窄幅 + 粗指针时全屏接管挡住对局。漆木渐变/漆金字同 .dash 既有族(#510 收口 token)。 */
@@ -840,11 +617,13 @@
     text-indent: 0.25em;
     pointer-events: auto;
   }
-  /* 竖放手机 + 顺时针弧箭头,往复转 90° 示意转向(慢循环;reduced-motion 由
-     app.css M-4 全局兜层压停,静态图形仍可读) */
   .game-layout .rotate-hint svg {
     width: 56px;
     height: 56px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-layout .rotate-hint svg {
     animation: rotate-hint-turn 2.6s ease-in-out infinite;
   }
 }
