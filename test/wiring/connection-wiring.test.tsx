@@ -7,13 +7,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore, type NetRoomFields } from "@app/store/netStore";
 import { useFxStore } from "@app/fx/fxStore";
 import { setAudio } from "@app/fx/audio";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
+import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { LID } from "@app/screens/lobby/testids";
 import { TID } from "@app/screens/setup/testids";
@@ -287,7 +290,7 @@ async function mountLobby(
 
 function control<T extends HTMLElement = HTMLButtonElement>(id: string): T {
   const element = document.querySelector<T>(`[data-testid="${id}"]`);
-  if (element === null) throw new Error(`缺少联机大厅控件 ${id}`);
+  if (element === null) throw new Error(`缺少联机控件 ${id}`);
   return element;
 }
 
@@ -333,6 +336,71 @@ function startAuthority(): GameEngine {
   authority.beginCapitalSelection();
   return authority;
 }
+
+it("断线和校准期间保留清算正文与草选，座位摘要到达后恢复操作", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  const authority = startAuthority();
+  while (authority.phase === "Setup") {
+    expect(
+      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+    ).toBe(true);
+  }
+  armPhase(authority, { activeIndex: 1 });
+  giveTreasure(authority, 1, [makeSkillBook("jixing")]);
+  setCash(authority, 1, 500);
+  armDebt(authority, 600, 0);
+  setupGameArchive(authority.gameId);
+  const summary = {
+    type: "snapshot" as const,
+    ...ROOM,
+    seatCount: authority.players.length,
+    ...projectSeatSummary(authority, 1),
+    started: true,
+    decisionPoint: "清算一",
+    decisionOptions: bankruptcyDecisionOf(authority),
+  };
+  await controller.joinRoom(ROOM.roomId);
+  await act(async () => {
+    sockets[0].open();
+    sockets[0].receive(summary);
+    root = createRoot(container);
+    root.render(<GameScreen />);
+  });
+
+  const treasureTab = [
+    ...control(SCROLL_TESTIDS.bankruptcyScroll).querySelectorAll('[role="tab"]'),
+  ].find((tab) => tab.textContent === "珍宝");
+  if (treasureTab === undefined) throw new Error("清算缺少珍宝分类");
+  await act(async () => treasureTab.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const asset = SCROLL_TESTIDS.bankruptcyAsset("treasure", "skillbook-jixing");
+  const viewport = () => control(asset).closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  await click(asset);
+  const originalViewport = viewport();
+  if (originalViewport === null) throw new Error("清算没有可滚动正文");
+  originalViewport.scrollTop = 32;
+  expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
+
+  act(() => sockets[0].disconnect());
+  expect(viewport()).toBe(originalViewport);
+  expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(true);
+  await click(TESTIDS.connectionRetry);
+  act(() => {
+    sockets[1].open();
+    sockets[1].lobby({ ...ROOM, started: true });
+  });
+  expect(control<HTMLElement>(TESTIDS.connectionBanner).getAttribute("aria-modal")).toBe("true");
+  expect(control<HTMLElement>(TESTIDS.connectionBanner).textContent).toContain("正在重新连接…");
+  expect(controller.sessionReady).toBe(false);
+  expect(controller.seatView.bankruptcy?.selected).toEqual([
+    { kind: "treasure", id: "skillbook-jixing" },
+  ]);
+
+  await act(async () => sockets[1].receive(summary));
+  expect(document.querySelector(`[data-testid="${TESTIDS.connectionBanner}"]`)).toBeNull();
+  expect(viewport()?.scrollTop).toBe(32);
+  expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
+});
 
 it("原座重连的同窗按新的权威截止时刻提醒一次", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;

@@ -94,11 +94,10 @@ it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法�
   expect(shu.view.jinnang).toMatchObject({
     stage: "two-a",
     selectedHandIndex: 2,
-    canConfirm: false,
-    targets: { selected: [] },
+    canConfirm: true,
+    targets: { selected: [1] },
   });
   expectPrivateStep(shu, wu);
-  shu.act({ type: "toggleTarget", id: 1 });
   await submitStep(shu, wu, { type: "confirm" }, "two-b");
   const oldPoint = shu.view.decisionPoint!;
   const late = submissionMsg({
@@ -117,7 +116,8 @@ it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法�
     stage: "two-b",
     selectedHandIndex: 2,
     canBack: true,
-    targets: { firstSeat: { id: 1, label: "吴" }, selected: [] },
+    canConfirm: true,
+    targets: { firstSeat: { id: 1, label: "吴" }, selected: [2] },
   });
   expectPrivateStep(shu, wu);
   await submitStep(shu, wu, { type: "back" }, "two-a");

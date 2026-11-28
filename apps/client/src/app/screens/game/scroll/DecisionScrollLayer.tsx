@@ -34,6 +34,7 @@ interface DecisionScrollLayerProps {
   seatBoard: SeatBoard;
   viewSeat: number;
   interactive: boolean;
+  connectionDown: boolean;
   decisionKey: string | null;
   parked: boolean;
   /** 城池详情请求，选都在右栏处理。 */
@@ -108,6 +109,7 @@ export function DecisionScrollLayer({
   seatBoard,
   viewSeat,
   interactive,
+  connectionDown,
   decisionKey,
   parked,
   tileDetail,
@@ -115,7 +117,8 @@ export function DecisionScrollLayer({
 }: DecisionScrollLayerProps) {
   const controller = getController();
   const seatView = useGameStore((state) => state.seatView);
-  const showDecision = interactive || parked;
+  // 连接遮罩先接管输入，保留同一抉择的正文和滚动。
+  const showDecision = interactive || parked || connectionDown;
   const map = getControllerMap();
   const ctx = getControllerContext();
   // 玩家行值等复用，详情卷轴的伤害排名与胜利终榜共享稳定引用。

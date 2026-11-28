@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
@@ -78,16 +80,69 @@ it("无界面座位的草选只在发起的决策点有效，重连恢复已提�
     stage: "two-b",
     selectedHandIndex: 2,
     canBack: true,
-    canConfirm: false,
-    targets: { selected: [], firstSeat: { id: 2, label: "魏" } },
+    canConfirm: true,
+    targets: { selected: [1], firstSeat: { id: 2, label: "魏" } },
   });
   expect(delivered).toHaveLength(2);
+  seat.publish(
+    {
+      ...second,
+      decisionOptions: {
+        ...second.decisionOptions,
+        choices: second.decisionOptions.choices.map((choice) =>
+          choice.targetSeat === 1 ? { ...choice, available: false, reason: "目标失效" } : choice,
+        ),
+      },
+    },
+    { reconnect: true },
+  );
+  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
+  seat.publish(second);
+  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
   seat.act({ type: "cancel" });
   expect(delivered.at(-1)).toEqual({
     command: { type: "useJinnang", cardId: "连环计", handIndex: 2, cancel: true },
     point: "选择第二位",
   });
   expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
+});
+
+it("清算摘要按当前库存保留仍可变卖的草选数量", () => {
+  const engine = playingEngine();
+  armPhase(engine, { activeIndex: 0 });
+  setCash(engine, 0, 100);
+  armDebt(engine, 1000, null);
+  const book = makeSkillBook("jixing");
+  const otherBook = makeSkillBook("huogong");
+  giveTreasure(engine, 0, [book, book, otherBook]);
+  const seat = new SeatInteraction(() => {
+    throw new Error("清算草选不应发送指令");
+  });
+  const publish = (reconnect: boolean) =>
+    seat.publish(
+      {
+        snapshot: projectSeatSummary(engine, 0),
+        seat: 0,
+        interactive: true,
+        autopilotOn: false,
+        decisionPoint: "本次清算",
+        decisionOptions: bankruptcyDecisionOf(engine),
+      },
+      { reconnect },
+    );
+  publish(false);
+  for (const { id } of [book, otherBook, book])
+    expect(seat.act({ type: "addBankruptcyAsset", asset: { kind: "treasure", id } })).toEqual({
+      status: "draft",
+    });
+
+  giveTreasure(engine, 0, [book]);
+  publish(true);
+  expect(seat.view.bankruptcy).toMatchObject({
+    selected: [{ kind: "treasure", id: "skillbook-jixing" }],
+    selectedValue: 200,
+    canConfirm: false,
+  });
 });
 
 it("受询席选中反应牌位即可识破，其他座位不能代答", () => {

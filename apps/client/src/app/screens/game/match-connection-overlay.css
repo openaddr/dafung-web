@@ -1,0 +1,37 @@
+.match-connection-overlay {
+  display: grid;
+  place-items: center;
+  padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom))
+    max(12px, var(--safe-left));
+  background: color-mix(in srgb, var(--color-panel) 86%, transparent);
+  color: var(--color-paper);
+  font: 16px / 1.5 var(--font-wenkai);
+  text-align: center;
+}
+
+.match-connection-status {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.match-connection-spinner {
+  inline-size: 34px;
+  block-size: 34px;
+  border: 3px solid color-mix(in srgb, var(--color-gold) 30%, transparent);
+  border-block-start-color: var(--color-gold-bright);
+  border-radius: 50%;
+  animation: match-connection-spin 820ms linear infinite;
+}
+
+@keyframes match-connection-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .match-connection-spinner {
+    animation: none;
+  }
+}

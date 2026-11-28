@@ -247,8 +247,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     const reactionStatus = reactionStatusForSeat(snapshot, seat);
     const ownsJinnangPhase = decisionOptions?.kind === "playJinnang" && decisionPoint !== null;
     const open = ownsJinnangPhase && !autopilotOn;
+    // 重连用权威选项校验草稿，只有原决策点结束或换局换座才整份重置。
     const newDecision =
-      reconnect ||
       previous === null ||
       previous.decisionPoint !== decisionPoint ||
       previous.seat !== seat ||
@@ -282,6 +282,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     if (newDecision || reactionDecision === null || muted) this.reactionCard = null;
     if (newDecision || (!open && skillDecision === null)) this.targetDraft = null;
+    else if (reconnect && this.targetDraft !== null)
+      this.targetDraft = { ids: this.targetDraft.ids };
     const capitalOptions =
       decisionPoint !== null && decisionOptions?.kind === "pickCapital" && !autopilotOn
         ? decisionOptions.options
@@ -290,7 +292,10 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     let capital: CapitalInteractionView | null = null;
     if (capitalOptions !== null) {
       const selectedOption =
-        capitalOptions.find(({ tileIndex }) => tileIndex === this.selectedCapital) ?? null;
+        capitalOptions.find(
+          ({ tileIndex, available }) =>
+            tileIndex === this.selectedCapital && (!reconnect || available),
+        ) ?? null;
       this.selectedCapital = selectedOption === null ? null : selectedOption.tileIndex;
       capital = {
         options: capitalOptions,
@@ -305,11 +310,18 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (newDecision || treasureDecision === null) this.treasureDraft = null;
     let treasure: TreasureInteractionView | null = null;
     if (treasureDecision !== null) {
+      const draft = this.treasureDraft;
+      const mode =
+        draft !== null && treasureDecision.modes.includes(draft.mode) ? draft.mode : null;
       const selectedTreasure =
-        treasureDecision.candidates.find(({ id }) => id === this.treasureDraft?.treasureId) ?? null;
+        mode === null
+          ? null
+          : (treasureDecision.candidates.find(({ id }) => id === draft?.treasureId) ?? null);
+      this.treasureDraft =
+        mode === null ? null : { mode, treasureId: selectedTreasure?.id ?? null };
       treasure = {
         decision: treasureDecision,
-        mode: this.treasureDraft?.mode ?? null,
+        mode,
         selectedTreasure,
         canConfirm: interactive && selectedTreasure !== null,
       };
@@ -321,19 +333,24 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (newDecision || bankruptcyDecision === null) this.selectedBankruptcyAssets = [];
     let bankruptcy: BankruptcyInteractionView | null = null;
     if (bankruptcyDecision !== null) {
-      const selectedValue = this.selectedBankruptcyAssets.reduce((sum, asset) => {
-        const option = bankruptcyDecision.assets.find((candidate) =>
-          sameBankruptcyAsset(candidate, asset),
-        );
-        if (option === undefined) throw new Error(`清算草选缺少资产 ${asset.id}`);
-        return sum + option.price;
-      }, 0);
+      const { assets, cash, debt } = bankruptcyDecision;
+      const quantities = new Map<BankruptcyAsset, number>();
+      let selectedValue = 0;
+      this.selectedBankruptcyAssets = this.selectedBankruptcyAssets.filter((asset) => {
+        if (cash + selectedValue >= debt.amount) return false;
+        const option = assets.find((candidate) => sameBankruptcyAsset(candidate, asset));
+        if (option === undefined) return false;
+        const quantity = quantities.get(option) ?? 0;
+        if (quantity >= option.maxQuantity) return false;
+        quantities.set(option, quantity + 1);
+        selectedValue += option.price;
+        return true;
+      });
       bankruptcy = {
         decision: bankruptcyDecision,
         selected: this.selectedBankruptcyAssets,
         selectedValue,
-        canConfirm:
-          interactive && bankruptcyDecision.cash + selectedValue >= bankruptcyDecision.debt.amount,
+        canConfirm: interactive && cash + selectedValue >= debt.amount,
       };
     }
     let jinnang: JinnangInteractionView | null = null;
@@ -341,9 +358,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (open) {
       const { choices, pendingJinnang, pendingSkill } = decisionOptions;
       const skillBooks = decisionOptions.skillBooks ?? [];
-      const step = currentTargets(decisionOptions, snapshot.players);
-      const targets =
-        step === null ? null : { ...step, ...targetSelection(step, this.targetDraft) };
+      const targets = this.applyTargetDraft(currentTargets(decisionOptions, snapshot.players));
       const options = targets === null ? choices.filter((option) => option.id !== "pass") : [];
       const selection = this.selected;
       const selectedOption =
@@ -404,10 +419,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         ...SINGLE_TARGET,
         candidates: skillDecision.targets,
       };
-      const targets =
-        skillDecision.fixedTargetSeat === null
-          ? { ...step, ...targetSelection(step, this.targetDraft) }
-          : null;
+      const targets = this.applyTargetDraft(skillDecision.fixedTargetSeat === null ? step : null);
       const canFire =
         targets === null
           ? step.candidates.some(
@@ -473,6 +485,17 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (reaction?.muted && reaction.canRespond && decisionPoint !== null)
       this.passMutedReaction(decisionPoint);
     return this.published;
+  }
+
+  private applyTargetDraft(step: TargetStep | null): JinnangInteractionView["targets"] {
+    if (step === null) {
+      this.targetDraft = null;
+      return null;
+    }
+    const selection = targetSelection(step, this.targetDraft);
+    if (this.targetDraft !== null)
+      this.targetDraft = { ...this.targetDraft, ids: selection.selected };
+    return { ...step, ...selection };
   }
 
   private passMutedReaction(point: string): void {

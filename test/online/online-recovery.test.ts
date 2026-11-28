@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, setCash } from "@dafung/core/engine/planter";
+import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
@@ -163,8 +164,9 @@ function hydrate(
     ? {
         kind: "pickCapital",
         options: engine.offeredCapitals.map((tileIndex) => {
-          const property = engine.catalog.get(engine.board.at(tileIndex).propertyId)!;
-          return { tileIndex, propertyId: property.id, cost: property.buildCost, available: true };
+          const option = capitalChoiceOf(engine, controller.seat, tileIndex);
+          if (!("tileIndex" in option)) throw new Error(option.reason);
+          return option;
         }),
       }
     : playingJinnang
@@ -466,6 +468,55 @@ describe("OnlineController 原座恢复", () => {
       },
       requestId: expect.any(Number),
     });
+  });
+
+  it("校准期间锁住选都草稿，摘要保留仍能建都的候选", async () => {
+    const engine = authority();
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const first = sockets[0]!;
+    first.open();
+    hydrate(first, engine);
+    const tileIndex = engine.offeredCapitals[0];
+    expect(controller.dispatchIntent({ type: "selectCapital", tileIndex })).toEqual({
+      status: "draft",
+    });
+
+    first.disconnect();
+    controller.reconnect();
+    const second = sockets[1]!;
+    second.open();
+    expect(controller.dispatchIntent({ type: "cancel" })).toEqual({
+      status: "unavailable",
+      reason: "连接未就绪",
+    });
+    hydrate(second, engine);
+    expect(controller.seatView.capital).toMatchObject({
+      selectedOption: { tileIndex },
+      canConfirm: true,
+    });
+
+    second.disconnect();
+    controller.reconnect();
+    const third = sockets[2]!;
+    third.open();
+    setCash(engine, controller.seat, 0);
+    const openings: (typeof controller.seatView.capital)[] = [];
+    const unsubscribe = useNetStore.subscribe((state, previous) => {
+      if (state.connection === "open" && previous.connection !== "open") {
+        openings.push(controller.seatView.capital);
+      }
+    });
+    try {
+      hydrate(third, engine);
+    } finally {
+      unsubscribe();
+    }
+    expect(
+      controller.seatView.capital?.options.find((option) => option.tileIndex === tileIndex),
+    ).toMatchObject({ available: false, reason: "建城费不足" });
+    expect(openings).toMatchObject([{ selectedOption: null, canConfirm: false }]);
+    expect(third.sent).toEqual([]);
   });
 
   it("托管受问席凭授权更新恢复手答，已答后等另一席时关闭交互", async () => {

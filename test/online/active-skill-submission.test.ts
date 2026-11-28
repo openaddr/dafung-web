@@ -120,7 +120,8 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.view.decisionPoint).toBe(targetPoint);
     expect(actor.view.jinnang).toMatchObject({
       pendingSkill: { heroId: "huatuo", skillId: "zhenji" },
-      targets: { selected: [] },
+      targets: { selected: [2] },
+      canConfirm: true,
     });
 
     const confirm = { ...relief, targets: [1] };

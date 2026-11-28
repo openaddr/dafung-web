@@ -32,7 +32,7 @@ async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "can
   }, "座位锦囊回执和下一步选项");
 }
 
-it("按牌位提交军情密探，取消或拒绝保留手牌，只有窥探当次向出牌座位交付牌面", async () => {
+it("军情密探同一步重连保留目标草选，按原牌位提交且窥探牌面只交付本席", async () => {
   const hand = ["军情密探", "缓兵之计", "军情密探"];
   const hiddenHand = ["求贤令", "窃玉偷香"];
   const room = await openHeadlessTestRoom(hiddenHand, (engine) => giveJinnang(engine, 0, hand));
@@ -79,8 +79,8 @@ it("按牌位提交军情密探，取消或拒绝保留手牌，只有窥探当�
     expect(actor.view.decisionPoint).toBe(point);
     expect(actor.view.jinnang).toMatchObject({
       selectedHandIndex: 2,
-      canConfirm: false,
-      targets: { selected: [] },
+      canConfirm: true,
+      targets: { selected: [1] },
     });
     expect(actor.view.snapshot.players[1]).toMatchObject({
       jinnangHand: [],
