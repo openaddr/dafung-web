@@ -35,7 +35,11 @@ type TreasureVisit = {
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
 
-function prepareTreasureVisit(engine: GameEngine, visitorCash: number): void {
+function prepareTreasureVisit(
+  engine: GameEngine,
+  visitorCash: number,
+  city: "hanzhong" | "hangu",
+): void {
   const treasure = (id: string) => ({
     ...TREASURES.find((item) => item.id === id)!,
     id: `${id}-0`,
@@ -44,9 +48,9 @@ function prepareTreasureVisit(engine: GameEngine, visitorCash: number): void {
   giveTreasure(engine, 1, []);
   setCash(engine, 0, 3000);
   setCash(engine, 1, visitorCash);
-  grantProperty(engine, 0, "prop-hanzhong", 1);
-  setDefense(engine, 0, "prop-hanzhong", 7);
-  placePlayer(engine, 1, 12);
+  grantProperty(engine, 0, `prop-${city}`, 1);
+  setDefense(engine, 0, `prop-${city}`, 7);
+  placePlayer(engine, 1, city === "hangu" ? 16 : 12);
   giveJinnang(engine, 0, []);
   giveJinnang(engine, 1, ["军情密探"]);
   setJinnangPiles(engine, [], []);
@@ -57,9 +61,10 @@ function prepareTreasureVisit(engine: GameEngine, visitorCash: number): void {
 async function withTreasureVisit(
   check: (visit: TreasureVisit) => Promise<void>,
   visitorCash = 6500,
+  city: "hanzhong" | "hangu" = "hanzhong",
 ): Promise<void> {
   const room = await openHeadlessTestRoom([], (engine) =>
-    prepareTreasureVisit(engine, visitorCash),
+    prepareTreasureVisit(engine, visitorCash, city),
   );
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const visitor = players[1];
@@ -255,4 +260,101 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
       expect.objectContaining({ propertyId: "prop-hanzhong", level: 2, defense: 30 }),
     );
   }, 200);
+});
+
+it("全席看到函谷关未得珍宝的真实双骰，同一笔成交重发只交割一次", async () => {
+  await withTreasureVisit(
+    async ({ room, players, sockets, landings }) => {
+      const [owner] = players;
+      const [ownerSocket] = sockets;
+      for (const [seat, landing] of landings.entries()) {
+        expect(
+          landing.events.filter(({ kind }) =>
+            ["treasureExplored", "landingResolved"].includes(kind),
+          ),
+        ).toMatchObject([
+          {
+            kind: "treasureExplored",
+            seat: 1,
+            tileIndex: 17,
+            outcome: {
+              kind: "missed",
+              treasure: { id: "seal-1", name: "传国玉玺", level: 10 },
+              dice: [6, 2],
+            },
+          },
+          { kind: "landingResolved", turnPhase: "AwaitingTreasureOwner" },
+        ]);
+        expect(players[seat].view.snapshot.players[1].treasures).toEqual([]);
+      }
+      expect(landings[0].decisionOptions).toMatchObject({
+        kind: "treasureOwner",
+        tileIndex: 17,
+        fairUpgradesCity: true,
+      });
+      for (const landing of landings.slice(1)) expect(landing.decisionOptions).toBeUndefined();
+
+      const decisionPoint = landings[0].decisionPoint!;
+      expect(owner.act({ type: "selectTreasure", treasureId: "edict-0" })).toEqual({
+        status: "draft",
+      });
+      expect(owner.view.treasure?.canConfirm).toBe(false);
+      expect(owner.act({ type: "chooseTreasureMode", mode: "premium" })).toEqual({
+        status: "draft",
+      });
+      owner.close();
+      await ownerSocket.waitClosed(1000);
+      const returningSocket = await room.socket(owner.seat);
+      await owner.connect(returningSocket);
+      expect(owner.view.treasure).toMatchObject({
+        mode: "premium",
+        selectedTreasure: { id: "edict-0", premiumPrice: 2300 },
+        canConfirm: true,
+      });
+      expect(owner.act({ type: "chooseTreasureMode", mode: "fair" })).toEqual({ status: "draft" });
+      expect(owner.view.treasure?.selectedTreasure?.id).toBe("edict-0");
+      expect(owner.act({ type: "confirm" })).toEqual({ status: "submitted" });
+      const receipt = await owner.readUntil(isReceipt, "成交回执");
+      expect(receipt.outcome).toBe("accepted");
+      returningSocket.sendRaw(
+        submissionMsg(
+          {
+            roomId: room.id,
+            seat: owner.seat,
+            submissionId: receipt.submissionId,
+            decisionPoint,
+            cmd: { type: "resolveTreasureOwner", action: { type: "fair", treasureId: "edict-0" } },
+          },
+          receipt.requestId,
+        ),
+      );
+      expect(await owner.readUntil(isReceipt, "重发原成交回执")).toEqual(receipt);
+      await room.advance(1);
+      for (const player of players) {
+        const settled = await player.readUntil(
+          (message): message is EventBatchMsg =>
+            message.type === "events" && message.events.some(({ kind }) => kind === "turnStarted"),
+          "成交后换席",
+        );
+        expect(settled.events.filter(({ kind }) => kind === "treasureTraded")).toEqual([
+          expect.objectContaining({
+            buyerSeat: 1,
+            sellerSeat: 0,
+            treasureId: "edict-0",
+            price: 2200,
+          }),
+        ]);
+        const [seller, buyer] = player.view.snapshot.players;
+        expect(seller.cash).toBe(5200);
+        expect(buyer.cash).toBe(4300);
+        expect(buyer.treasures.map(({ id }) => id)).toEqual(["edict-0"]);
+        expect(seller.treasures.map(({ id }) => id)).toEqual(["hat-0"]);
+        expect(seller.properties).toContainEqual(
+          expect.objectContaining({ propertyId: "prop-hangu", level: 2 }),
+        );
+      }
+    },
+    6500,
+    "hangu",
+  );
 });

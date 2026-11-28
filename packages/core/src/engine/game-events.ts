@@ -205,6 +205,14 @@ export interface CashChangedBody {
   counterpartSeat?: number;
   cityReward?: CityRewardReceipt;
 }
+/** 珍宝城公开探宝结算。获得珍宝仍由 treasureGained 落账。 */
+export interface TreasureExploredBody {
+  kind: "treasureExplored";
+  tileIndex: number;
+  outcome:
+    | { kind: "empty" }
+    | { kind: "gained" | "missed"; treasure: SeatTreasure; dice: [number, number] };
+}
 /** 得宝(拼点探宝/交割收货)。 */
 export interface TreasureGainedBody {
   kind: "treasureGained";
@@ -517,6 +525,7 @@ export type GameEventBody =
   | PropertyBurningTickedBody
   | PropertyRejectedBody
   | CashChangedBody
+  | TreasureExploredBody
   | TreasureGainedBody
   | TreasureSoldBody
   | TreasureReservedBody
@@ -581,6 +590,7 @@ export const GAME_EVENT_KINDS = [
   "propertyBurningTicked",
   "propertyRejected",
   "cashChanged",
+  "treasureExplored",
   "treasureGained",
   "treasureSold",
   "treasureReserved",

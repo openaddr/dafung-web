@@ -1,6 +1,6 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import type { SeatDecision } from "@dafung/core/protocol/wire";
-import { seatSummary } from "./seat-summary";
+import { seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as tauriApp from "@tauri-apps/api/app";
@@ -12,8 +12,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { UI } from "@app/fx/timings";
-import { SHORT_LANDSCAPE_QUERY } from "@app/hooks/use-media-query";
+import { DUEL, FX, UI } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -59,7 +58,7 @@ let LocalController: typeof import("@app/controllers/local").LocalController;
 let originalIndexedDb: PropertyDescriptor | undefined;
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
-type WiringController = GameControllerClass & { resync(): void };
+type WiringController = GameControllerClass & { resync(): void; receiveEvents(): void };
 let newWiringController: (e: GameEngine) => WiringController;
 
 const guanzhongData = rawGuanzhongData as MapData; // JSON 导入 tier 丢字面量,cast 同 map-storage-wiring #1316 形
@@ -284,8 +283,7 @@ beforeAll(async () => {
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
       this.resync();
     }
-    // 测试侧重灌口(protected sync 的公开面;种植后调)。
-    resync(): void {
+    private readDecision(): SeatDecision {
       let decision: SeatDecision = { decisionPoint: null };
       if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
         decision = {
@@ -321,7 +319,29 @@ beforeAll(async () => {
           decisionOptions,
         };
       }
-      this.acceptSeatSummary(seatSummary(this.e, this.mySeat, decision), performance.now());
+      return decision;
+    }
+
+    // 测试侧重灌口(protected sync 的公开面;种植后调)。
+    resync(): void {
+      const reaction = this.e.pendingReaction;
+      this.acceptSeatSummary(
+        seatSummary(
+          this.e,
+          this.mySeat,
+          this.readDecision(),
+          reaction === null
+            ? undefined
+            : { seq: reaction.seq, remainingMs: reaction.view.windowMs },
+        ),
+        performance.now(),
+      );
+      this.sync();
+    }
+
+    receiveEvents(): void {
+      const frame = seatEventBatch(this.e, this.mySeat);
+      this.acceptSeatEvents({ ...frame, ...this.readDecision() }, performance.now());
       this.sync();
     }
   }
@@ -646,53 +666,94 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
   expect(findRow("旧战报 0") === oldRow).toBe(true);
 });
 
-describe("珍宝交涉(自 react-scrolls 迁入,#1317 批T3)", () => {
-  it("公道买卖：预选后一次成交提交交易命令", async () => {
-    // 宽裕横屏仍须在固定操作区显示城池结果,而不是随选宝网格滚走。
-    expect(window.innerWidth).toBeGreaterThan(window.innerHeight);
-    expect(window.matchMedia(SHORT_LANDSCAPE_QUERY).matches).toBe(false);
+describe("右栏珍宝交易", () => {
+  it("访客被拦停在函谷关，城主读完探宝结果才可交涉", async () => {
+    const engine = seedEngine();
+    for (const op of [
+      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+      { kind: "placePlayer", seat: 1, position: 16 },
+      { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
+      { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
+      { kind: "giveTreasure", seat: 0, treasures: [makeSkillBook("jixing")] },
+      { kind: "pinDice", channel: "march", values: [2] },
+      { kind: "pinDice", channel: "duel", values: [6, 1] },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    engine.submitCommand({ type: "rollAndMove" });
+    expect(engine.turnPhase).toBe("AwaitingReaction");
+    const controller = newWiringController(engine);
+    setController(controller, guanzhongData);
+    act(() => controller.resync());
+    mount();
+
+    act(() => {
+      engine.submitCommand({
+        type: "respondReaction",
+        seat: 0,
+        use: true,
+        cardId: "半路杀出",
+        handIndex: 0,
+      });
+      controller.receiveEvents();
+    });
+    await settle();
+    expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingTreasureOwner");
+    expect(docQ(TESTIDS.duelOverlay) !== null).toBe(true);
+    expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
+    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+
+    for (const stageMs of [
+      DUEL.curtainMs,
+      DUEL.windupMs,
+      DUEL.shakeMs,
+      DUEL.clackGapMs,
+      DUEL.verdictMs,
+      DUEL.holdMs,
+      DUEL.fadeOutMs,
+    ])
+      await clock.advance(stageMs);
+    expect(docQ(TESTIDS.treasureExploration)?.textContent).toContain("函谷关");
+    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+
+    await clock.advance(FX.treasureExplorationMs);
+    expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
+    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
+    expect(docQ(TESTIDS.treasureTradeSkip)?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
     const handles = startGame();
     const sounds = recordAudio();
     const propertyId = plantTrade(handles);
     const { engine, snap } = handles;
     const cityName = engine.board.tiles.find((tile) => tile.propertyId === propertyId)!.name;
-    const cityOutcome = `${cityName} +1 级`;
-    expect(docQ(T.treasureScroll)).not.toBeNull();
-    expect(docQ(T.treasureModeFair)!.textContent).toBe("公道买卖");
-    expect(docQ(T.treasureModePremium)!.textContent).toBe("坐地起价");
-    click(docQ(T.treasureModeFair)!);
-    expect(useGameStore.getState().seatView?.treasure?.mode).toBe("fair");
-    expect(sounds).toEqual(["scrollOpen"]);
-    const pick = () => docQ(T.treasurePick);
-    expect(pick()).not.toBeNull();
-    expect(pick()!.textContent).toContain(`成交后${cityOutcome}`);
-    expect(pick()!.textContent!.split(cityOutcome)).toHaveLength(2);
-    const item = () => docQ(T.treasureItem("seal"))!;
-    expect(item()).not.toBeNull();
-    // 价签:未选=指导价;指导价单源 core/treasures(不写第二事实源)
-    expect(item().textContent).toContain(`指导价 ${formatMoney(guidePriceOf(3))}`);
-    const confirm = () => docQ(T.treasureConfirm)!;
-    const actionArea = () => q(pick()!, TESTIDS.modalFooter)!;
-    expect(actionArea()).not.toBeNull();
-    expect(q(pick()!, TESTIDS.modalScrollBody)!.contains(actionArea())).toBe(false);
-    expect(actionArea().textContent).toContain(cityOutcome);
-    expect(confirm().hasAttribute("disabled")).toBe(true); // 未预选不可成交
-    // 点选=金描边上浮:aria-pressed 翻真 + 价签转「成交 · 至 N 两」
-    click(item());
-    click(item());
-    expect(useGameStore.getState().seatView?.treasure?.selectedTreasure?.id).toBe("seal");
+    const cityOutcome = `成交后 · [${cityName}]升至 2 级`;
+    const panel = docQ(TESTIDS.treasureTrade)!;
+    const shelf = panel.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    const item = docQ(TESTIDS.treasureTradeItem("seal"))!;
+    const confirm = docQ(TESTIDS.treasureTradeConfirm)!;
+    const quote = panel.querySelector("output")!;
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    click(item);
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    click(docQ(TESTIDS.treasureTradeMode("premium"))!);
+    expect(quote.textContent).not.toContain("升至");
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(sounds).toEqual(["scrollOpen", "jinnangSelect"]);
-    expect(item().getAttribute("aria-pressed")).toBe("true");
-    expect(item().textContent).toContain(`成交 · 至 ${formatMoney(guidePriceOf(3))}`);
-    expect(actionArea().querySelector('[aria-live="polite"]')!.textContent).toBe(
-      `卖出 传国玉玺 · 入账 ${formatMoney(guidePriceOf(3))}`,
-    );
-    expect(pick()!.textContent!.split(cityOutcome)).toHaveLength(2);
-    expect(actionArea().contains(confirm())).toBe(true);
-    expect(actionArea().textContent).toContain(cityOutcome);
+    expect(quote.textContent).toContain(cityOutcome);
+    expect(quote.textContent).toContain(`+${formatMoney(guidePriceOf(3))}`);
+    expect(shelf.contains(confirm)).toBe(false);
+    shelf.scrollTop = 58;
+    click(docQ(TESTIDS.modalMinimize)!);
+    expect(panel.hasAttribute("hidden")).toBe(true);
+    click(docQ(TESTIDS.modalRestore)!);
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    expect(shelf.scrollTop).toBe(58);
+    expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
     const logLenBefore = engine.log.length;
-    click(confirm());
+    click(confirm);
     const cmdLine = engine.log
       .slice(logLenBefore)
       .find((l) => l.category === "cmd" && l.detail.includes("resolveTreasureOwner"));
@@ -703,10 +764,8 @@ describe("珍宝交涉(自 react-scrolls 迁入,#1317 批T3)", () => {
     });
     expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)!.level).toBe(2);
     expect(snap().players[1].treasures.some((t) => t.id === "seal")).toBe(true);
-    // 层随结算收口(幽灵帧 210ms 走完;命令留痕已被钉住,层收跟拍不吃竞速)
     await clock.advance(0);
-    expect(pick() === null, "选宝层应随结算收口").toBe(true);
-    expect(docQ(T.treasureScroll) === null, "交涉卷轴应随结算收场").toBe(true);
+    expect(docQ(TESTIDS.treasureTrade)).toBeNull();
   });
 
   it("满级城公道交易仅预览入账，成交后维持满级", () => {
@@ -715,16 +774,14 @@ describe("珍宝交涉(自 react-scrolls 迁入,#1317 批T3)", () => {
     const { engine, snap } = handles;
     const maxLevel = engine.catalog.get(propertyId)!.maxLevel;
 
-    click(docQ(T.treasureModeFair)!);
-    const pick = docQ(T.treasurePick)!;
-    click(docQ(T.treasureItem("seal"))!);
-    const summary = pick.querySelector('[aria-live="polite"]')!.textContent!;
-    expect(summary).toBe(`卖出 传国玉玺 · 入账 ${formatMoney(guidePriceOf(3))}`);
-    expect(pick.textContent).not.toContain("+1 级");
-    expect(pick.textContent).not.toContain("满级");
+    click(docQ(TESTIDS.treasureTradeItem("seal"))!);
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    const quote = docQ(TESTIDS.treasureTrade)!.querySelector("output")!;
+    expect(quote.textContent).toContain(`+${formatMoney(guidePriceOf(3))}`);
+    expect(quote.textContent).not.toContain("升至");
 
     const logLenBefore = engine.log.length;
-    click(docQ(T.treasureConfirm)!);
+    click(docQ(TESTIDS.treasureTradeConfirm)!);
     const cmdLine = engine.log.slice(logLenBefore).find((line) => line.category === "cmd");
     expect(JSON.parse(cmdLine!.detail)).toEqual({
       type: "resolveTreasureOwner",
@@ -1044,12 +1101,12 @@ it("从战报看局面时收到交涉抉择，恢复后才显示", async () => {
   await settle();
   expect(game.snap().turnPhase).toBe("AwaitingTreasureOwner");
   expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
-  expect(docQ(T.treasureScroll) === null).toBe(true);
+  expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
   expect(commands()).toBe(before);
 
   click(docQ(TESTIDS.modalRestore)!);
   await settle();
-  expect(docQ(T.treasureScroll)).not.toBeNull();
+  expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
 });
 
 it("看局面时换到下一座位，手牌架自动收起后仍能返回牌面详情", async () => {

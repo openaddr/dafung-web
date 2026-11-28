@@ -666,6 +666,22 @@ export function extractBatchEvents(
         events_.push(cash);
         break;
       }
+      case "treasureExplored": {
+        const seat = eventSeat(state.players, ev);
+        const { guohao, colorIndex } = state.players[seat];
+        events_.push({
+          kind: "treasureExploration",
+          gameId: state.gameId,
+          turn: ev.turn,
+          seat,
+          tileIndex: ev.tileIndex,
+          guohao,
+          colorIndex,
+          cityName: state.board.at(ev.tileIndex).name,
+          outcome: ev.outcome,
+        });
+        break;
+      }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
         const folded = foldedBooks.delete(treasureGainKey(ev, seat, ev.treasureId));

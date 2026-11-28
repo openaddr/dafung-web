@@ -157,6 +157,11 @@ export const EVENT_TIERS = {
     why: "被动经济结算逐条累加(delta 带符号)+落格表现态相邻回填(supply 金额/tax/stock 破产标记)",
   },
   // ── 珍宝族 ──
+  treasureExplored: {
+    fold: "declarative",
+    fx: "presented",
+    why: "公开落格探宝的两枚骰点和得失，珍宝入册仍由 treasureGained 落账",
+  },
   treasureGained: {
     fold: "must-fold",
     fx: "presented",

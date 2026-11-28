@@ -29,6 +29,15 @@ export const TESTIDS = {
   /** 手牌区容器(签面 + 锦囊手牌架;锦囊开关收起时不挂载)。 */
   handZone: "hand-zone",
 
+  // ── 右栏探宝与珍宝交易 ──
+  treasureExploration: "treasure-exploration",
+  treasureTrade: "treasure-trade",
+  treasureTradeWaiting: "treasure-trade-waiting",
+  treasureTradeItem: (id: string) => `treasure-trade-item-${id}` as const,
+  treasureTradeMode: (mode: "fair" | "premium") => `treasure-trade-mode-${mode}` as const,
+  treasureTradeConfirm: "treasure-trade-confirm",
+  treasureTradeSkip: "treasure-trade-skip",
+
   // ── 右下三圆钮 ──
   /** 三圆钮容器(坐姿渲染)。 */
   pileButtons: "pile-buttons",

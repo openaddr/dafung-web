@@ -222,7 +222,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
   private published: SeatInteractionView<S> | null = null;
   private selectedCapital: number | null = null;
   private treasureDraft: {
-    mode: Exclude<TreasureTradeMode, "skip">;
+    mode: Exclude<TreasureTradeMode, "skip"> | null;
     treasureId: string | null;
   } | null = null;
   private selected: ChoiceOption | null = null;
@@ -312,18 +312,18 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (treasureDecision !== null) {
       const draft = this.treasureDraft;
       const mode =
-        draft !== null && treasureDecision.modes.includes(draft.mode) ? draft.mode : null;
+        draft?.mode != null && treasureDecision.modes.includes(draft.mode) ? draft.mode : null;
       const selectedTreasure =
-        mode === null
-          ? null
-          : (treasureDecision.candidates.find(({ id }) => id === draft?.treasureId) ?? null);
+        treasureDecision.candidates.find(({ id }) => id === draft?.treasureId) ?? null;
       this.treasureDraft =
-        mode === null ? null : { mode, treasureId: selectedTreasure?.id ?? null };
+        mode === null && selectedTreasure === null
+          ? null
+          : { mode, treasureId: selectedTreasure?.id ?? null };
       treasure = {
         decision: treasureDecision,
         mode,
         selectedTreasure,
-        canConfirm: interactive && selectedTreasure !== null,
+        canConfirm: interactive && mode !== null && selectedTreasure !== null,
       };
     }
     const bankruptcyDecision =
@@ -547,7 +547,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.publish(state);
       return { status: "draft" };
     }
-    if (treasure?.mode != null && (intent.type === "cancel" || intent.type === "back")) {
+    if (this.treasureDraft !== null && (intent.type === "cancel" || intent.type === "back")) {
       this.treasureDraft = null;
       this.publish(state);
       return { status: "draft" };
@@ -604,13 +604,15 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         return unavailable("本次交涉没有此选项");
       if (intent.mode === "skip")
         return send({ type: "resolveTreasureOwner", action: { type: "skip" } });
-      this.treasureDraft = { mode: intent.mode, treasureId: null };
+      this.treasureDraft = { mode: intent.mode, treasureId: treasure.selectedTreasure?.id ?? null };
       this.publish(state);
       return { status: "draft" };
     }
     if (intent.type === "selectTreasure") {
-      if (treasure?.mode == null) return unavailable("请先选择交易方式");
-      if (!treasure.decision.candidates.some(({ id }) => id === intent.treasureId))
+      if (
+        treasure === null ||
+        !treasure.decision.candidates.some(({ id }) => id === intent.treasureId)
+      )
         return unavailable("本次交涉没有这件珍宝");
       this.treasureDraft = { mode: treasure.mode, treasureId: intent.treasureId };
       this.publish(state);

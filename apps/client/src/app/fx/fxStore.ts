@@ -7,7 +7,7 @@
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { FX } from "./timings";
-import type { MarchReadout, SkillFloatTone } from "./presentation";
+import type { MarchReadout, SkillFloatTone, TreasureExplorationEvent } from "./presentation";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
 const SUPPLY_COINS = 6;
@@ -179,6 +179,7 @@ export interface OwnFlashFx {
 
 let nextId = 1;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+let finishTreasureExploration: (() => void) | undefined;
 const clearNoticeTimer = () => {
   clearTimeout(noticeTimer);
   noticeTimer = undefined;
@@ -208,6 +209,9 @@ interface FxState {
   seals: SealFx[];
   /** 顶中知会横幅槽(#732):当前展示的知会件(null=槽空,等待条可回归)。 */
   notice: NoticeFx | null;
+  treasureExploration: TreasureExplorationEvent | null;
+  /** 落格探宝入队即登记，结果读完或演出作废时释放。 */
+  pendingTreasureExplorations: readonly TreasureExplorationEvent[];
   /** 知会排队(#732):同槽互斥——展示中的知会播完(时长到)才从队首取下一条。 */
   noticeQueue: Array<NoticeFx & { onShow?: () => void }>;
   noticeSlotOccupied: boolean;
@@ -268,6 +272,10 @@ interface FxState {
   closePeek(): void;
   /** 都城停条带(#732 降格):入知会队列,槽空即播;号角/震屏校准在 sink 侧。 */
   showHaltBanner(guohao: string, color: string, cityName: string, onShow?: () => void): void;
+  queueTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
+  settleTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
+  showTreasureExploration(event: TreasureExplorationEvent): Promise<void>;
+  dismissTreasureExploration(): void;
   /** 金圈一拍(技能施展定音,#850)。 */
   spawnPulse(x: number, y: number): void;
   /** 破产仪式墨渍晕开(S7)。 */
@@ -314,6 +322,8 @@ export const useFxStore = create<FxState>()(
     floaters: [],
     seals: [],
     notice: null,
+    treasureExploration: null,
+    pendingTreasureExplorations: [],
     noticeQueue: [],
     noticeSlotOccupied: false,
     turnCapsule: null,
@@ -400,6 +410,41 @@ export const useFxStore = create<FxState>()(
         noticeQueue: [...s.noticeQueue, { kind: "halt", id, guohao, color, cityName, onShow }],
       }));
       pumpNotice();
+    },
+
+    queueTreasureExplorations(events) {
+      if (events.length === 0) return;
+      set((s) => ({ pendingTreasureExplorations: [...s.pendingTreasureExplorations, ...events] }));
+    },
+
+    settleTreasureExplorations(events) {
+      if (events.length === 0) return;
+      set((s) => {
+        const remaining = s.pendingTreasureExplorations.filter((event) => !events.includes(event));
+        return remaining.length === s.pendingTreasureExplorations.length
+          ? s
+          : { pendingTreasureExplorations: remaining };
+      });
+    },
+
+    showTreasureExploration(event) {
+      finishTreasureExploration?.();
+      return new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          finishTreasureExploration = undefined;
+          set({ treasureExploration: null });
+          get().settleTreasureExplorations([event]);
+          resolve();
+        };
+        const timer = setTimeout(finish, FX.treasureExplorationMs);
+        finishTreasureExploration = finish;
+        set({ treasureExploration: event });
+      });
+    },
+
+    dismissTreasureExploration() {
+      finishTreasureExploration?.();
     },
 
     spawnPulse(x, y) {
@@ -539,10 +584,13 @@ export const useFxStore = create<FxState>()(
 
     resetFx() {
       clearNoticeTimer();
+      finishTreasureExploration?.();
       set({
         floaters: [],
         seals: [],
         notice: null,
+        treasureExploration: null,
+        pendingTreasureExplorations: [],
         noticeQueue: [],
         turnCapsule: null,
         jinnangLines: [],

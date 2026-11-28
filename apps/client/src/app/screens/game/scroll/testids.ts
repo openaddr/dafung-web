@@ -18,16 +18,6 @@ export const SCROLL_TESTIDS = {
   // (scroll-jinnang* 族已随旧弹窗退役删除,#256/#255:放行点迁 actionbar-pass,
   //  选项/确认 testid 族由 HandRack 的 jinnang-card-* 与动作条 actionbar-* 承担。)
 
-  treasureScroll: "scroll-treasure",
-  treasureModeFair: "scroll-treasure-mode-fair",
-  treasureModePremium: "scroll-treasure-mode-premium",
-  treasureSkip: "scroll-treasure-skip",
-  treasureItem: (treasureId: string) => `scroll-treasure-item-${treasureId}` as const,
-  treasureBack: "scroll-treasure-back",
-  // ── 交涉选宝弹层(#362):模式选定后的点选弹层 + 成交钮 ──
-  treasurePick: "scroll-treasure-pick",
-  treasureConfirm: "scroll-treasure-confirm",
-
   bankruptcyScroll: "scroll-bankruptcy",
   bankruptcyDebt: "scroll-bankruptcy-debt",
   bankruptcyProgress: "scroll-bankruptcy-progress",
