@@ -1,30 +1,35 @@
-// 组件收口：资源入口使用 Base UI Button，珍宝和名将沿用 PileModal。
+// 组件收口：资源入口使用 Base UI Button，名将沿用 PileModal。
 import { Button } from "@base-ui/react/button";
 import { memo, useState } from "react";
 import { HERO_CAPACITY } from "@dafung/core/engine/constants";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import type { HeroDismissalControls } from "./HeroInspectionModal";
-import { PileModal, type PileModalKind } from "./PileModal";
+import { PileModal } from "./PileModal";
 import { TESTIDS } from "./testids";
+
+export type ResourceTab = "jinnang" | "treasures" | "heroes";
 
 interface PileButtonsProps {
   inert: boolean;
   player: SnapshotPlayer;
+  resourceTab: ResourceTab;
   rackVisible: boolean;
   breathe: boolean;
-  onToggleRack: () => void;
+  onResourceTabChange: (tab: ResourceTab) => void;
   dismissal: HeroDismissalControls;
 }
 
 export const PileButtons = memo(function PileButtons({
   inert,
   player,
+  resourceTab,
   rackVisible,
   breathe,
-  onToggleRack,
+  onResourceTabChange,
   dismissal,
 }: PileButtonsProps) {
-  const [pileModal, setPileModal] = useState<PileModalKind | null>(null);
+  const [heroesOpen, setHeroesOpen] = useState(false);
+  const handShown = resourceTab === "jinnang" && rackVisible;
   const handCount = player.jinnangHandCount;
   const treasureCount = player.treasures.length;
   const heroCount = player.heroes.length;
@@ -41,9 +46,9 @@ export const PileButtons = memo(function PileButtons({
         <Button
           type="button"
           data-testid={TESTIDS.jinnangToggle}
-          aria-label={`${rackVisible ? "收起" : "显示"}锦囊手牌，${handCount} 张`}
-          aria-pressed={rackVisible}
-          onClick={onToggleRack}
+          aria-label={`${handShown ? "收起" : "显示"}锦囊手牌，${handCount} 张`}
+          aria-pressed={handShown}
+          onClick={() => onResourceTabChange("jinnang")}
           className={"gbtn" + (breathe ? " breathe" : "")}
         >
           锦囊
@@ -56,10 +61,9 @@ export const PileButtons = memo(function PileButtons({
         <Button
           type="button"
           data-testid={TESTIDS.pileTreasures}
-          aria-label={`珍宝 ${treasureCount}`}
-          aria-haspopup="dialog"
-          aria-expanded={pileModal === "treasures"}
-          onClick={() => setPileModal("treasures")}
+          aria-label={`珍宝，${treasureCount} 件`}
+          aria-pressed={resourceTab === "treasures"}
+          onClick={() => onResourceTabChange("treasures")}
           className="gbtn"
         >
           珍宝
@@ -74,8 +78,8 @@ export const PileButtons = memo(function PileButtons({
           data-testid={TESTIDS.pileHeroes}
           aria-label={`名将 ${heroCount}/${HERO_CAPACITY}`}
           aria-haspopup="dialog"
-          aria-expanded={pileModal === "heroes"}
-          onClick={() => setPileModal("heroes")}
+          aria-expanded={heroesOpen}
+          onClick={() => setHeroesOpen(true)}
           className="gbtn"
         >
           名将
@@ -86,12 +90,12 @@ export const PileButtons = memo(function PileButtons({
           )}
         </Button>
       </div>
-      {pileModal !== null && (
+      {heroesOpen && (
         <PileModal
-          kind={pileModal}
+          kind="heroes"
           player={player}
           dismissal={dismissal}
-          onClose={() => setPileModal(null)}
+          onClose={() => setHeroesOpen(false)}
         />
       )}
     </>

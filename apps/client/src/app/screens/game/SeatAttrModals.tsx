@@ -8,7 +8,7 @@ import { heroById } from "@dafung/core/engine/heroes";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
 import { isSkillBook } from "@dafung/core/engine/treasures";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
-import { treasureFace } from "./PileModal";
+import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { TESTIDS } from "./testids";
 
 type Hero = WarlordDetails["heroes"][number];
@@ -147,8 +147,7 @@ export function SeatTreasures({
                 aria-pressed={treasure.name === selected.name}
                 onClick={() => onSelect(treasure.name)}
               >
-                {treasureFace(treasure)}
-                {count > 1 && <span className="zl-treasure-count">×{count}</span>}
+                <TreasureCardFace treasure={treasure} quantity={count} />
               </Button>
             ))}
           </div>

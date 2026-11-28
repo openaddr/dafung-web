@@ -1075,7 +1075,7 @@ it("看局面时换到下一座位，手牌架自动收起后仍能返回牌面�
   expect(detail.closest("[hidden]") === null).toBe(true);
 });
 
-it("研读选将在临时锁定后可恢复，出牌阶段结束时撤下恢复入口", async () => {
+it("珍宝页的学习选将保留临时锁定前的草选，结束出牌后不可提交", async () => {
   const book = makeSkillBook("huogong");
   const { el, engine, plant } = startGame([
     { kind: "armHero", seat: 0, heroId: "zhouyu", skillIds: ["yingzi"] },
@@ -1083,34 +1083,33 @@ it("研读选将在临时锁定后可恢复，出牌阶段结束时撤下恢复�
     { kind: "giveTreasure", seat: 0, treasures: [book] },
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
   ]);
+  click(q(el, TESTIDS.pileTreasures)!);
   click(q(el, TESTIDS.bookUse(book.id))!);
   await settle();
-  const learn = () => docQ(TESTIDS.bookLearnModal);
-  const sheet = learn()!;
-  const pick = q(sheet, TESTIDS.bookLearnItem("zhouyu")) as HTMLButtonElement;
-  const confirm = q(sheet, TESTIDS.bookLearnConfirm) as HTMLButtonElement;
+  const learn = () => q(el, TESTIDS.bookLearnPanel);
+  const panel = learn()!;
+  const pick = q(panel, TESTIDS.bookLearnItem("zhouyu")) as HTMLButtonElement;
+  const confirm = q(el, TESTIDS.bookLearnConfirm) as HTMLButtonElement;
   click(pick);
   expect(confirm.disabled).toBe(false);
-  const minimize = () => click(q(sheet, TESTIDS.modalMinimize)!);
-  minimize();
-  await settle();
-
   patchSeatView({ interactive: false });
-  click(docQ(TESTIDS.modalRestore)!);
   await settle();
-  expect(learn() === sheet).toBe(true);
+  expect(learn()).toBe(panel);
   expect(pick.disabled).toBe(true);
   expect(pick.getAttribute("aria-pressed")).toBe("true");
   expect(confirm.disabled).toBe(true);
   click(confirm);
   expect(engine.players[0].heroes[0].skillIds).toEqual(["yingzi"]);
 
-  minimize();
+  patchSeatView({ interactive: true });
   await settle();
+  expect(confirm.disabled).toBe(false);
 
   plant({ kind: "armPhase", activeIndex: 1, turnPhase: "Roll" });
   await settle();
-  expect(docQ(TESTIDS.modalRestore)).toBeNull();
-  expect(learn() === null).toBe(true);
+  expect(q(panel, TESTIDS.bookLearnItem("zhouyu"))).toBeNull();
+  expect(confirm.disabled).toBe(true);
+  click(q(el, TESTIDS.bookLearnCancel)!);
+  expect(learn()).toBeNull();
   expect(engine.players[0].treasures.map((treasure) => treasure.id)).toContain(book.id);
 });

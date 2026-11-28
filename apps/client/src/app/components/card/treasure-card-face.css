@@ -1,0 +1,37 @@
+.match-treasure-card .match-card-frame-corner {
+  inset-inline-end: 2px;
+  display: flex;
+  justify-content: space-between;
+  padding: 0;
+  background: none;
+}
+
+.match-treasure-card .match-card-frame-corner > span {
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: var(--card-ink);
+  white-space: nowrap;
+}
+
+.match-treasure-quantity {
+  font-variant-numeric: tabular-nums;
+}
+
+.match-treasure-inscription {
+  position: absolute;
+  inset: 12% 18% auto auto;
+  padding: 1px;
+  background: var(--card-paper);
+  color: var(--card-ink);
+  font: 9px / 1 var(--font-brush);
+  writing-mode: vertical-rl;
+}
+
+.match-treasure-card[data-size="detail"] .match-treasure-inscription {
+  font-size: 12px;
+}
+
+.match-treasure-catalog-art {
+  position: absolute;
+  inset: 0;
+}

@@ -30,7 +30,12 @@ import { VERSION } from "../../../version";
 import { HandRack, JinnangDetailSheet, type RackInspection } from "./HandRack";
 import { HandZone } from "./HandZone";
 import { SkillGlossaryDialog } from "./SkillGlossaryDialog";
-import { SkillBookLearnModal } from "./SkillBookLearnModal";
+import {
+  SkillBookLearnActions,
+  SkillBookLearnPanel,
+  useSkillBookLearning,
+} from "./SkillBookLearnPanel";
+import { TreasurePanel } from "./TreasurePanel";
 import { ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { SkillChoiceBanner } from "./SkillChoiceBanner";
 import { GameTopBar } from "./GameTopBar";
@@ -39,7 +44,7 @@ import { MarchPanel } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
-import { PileButtons } from "./PileButtons";
+import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { ActionBar, JinnangReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
@@ -241,6 +246,8 @@ function GameScreenLive({
   }, [warReport, warReadOffset]);
   // null=随内容自动显隐;手动开/收只保持至下一次回合或决策窗边界。
   const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
+  const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
+  const resourceOffsets = useRef(new Map<ResourceTab, number>());
   const [rackInspection, setRackInspection] = useState<RackInspection | null>(null);
   const closeRackInspection = useCallback(() => setRackInspection(null), []);
   const act = useCallback(
@@ -290,7 +297,8 @@ function GameScreenLive({
     scope: reactionScope,
     window: reaction,
   } = reactionPlay(seatView, board, act);
-  const targets = jinnang?.targetStep ?? reaction?.targetStep ?? null;
+  const targets =
+    (resourceTab === "jinnang" ? jinnang?.targetStep : null) ?? reaction?.targetStep ?? null;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
   const seatTargeting = targets?.domain === "seat";
@@ -330,31 +338,31 @@ function GameScreenLive({
     setWarReportOpen(true);
   }, [warReport]);
 
-  const { skillBookStudy, heroDismissal } = seatView;
-  const bookOptions = seatView.jinnang?.skillBooks;
-  const rackBooks = useMemo(() => {
-    if (bookOptions === undefined) return [];
-    const available = new Set(
-      bookOptions.filter(({ available }) => available).map(({ treasureId }) => treasureId),
-    );
-    return selfPlayer.treasures.filter(({ id }) => available.has(id));
-  }, [bookOptions, selfPlayer.treasures]);
+  const { heroDismissal } = seatView;
+  const treasureTabVisible =
+    opening === null &&
+    !gameOver &&
+    resourceTab === "treasures" &&
+    reaction === null &&
+    seatView.skillChoice === null;
+  const bookLearning = useSkillBookLearning({
+    active: treasureTabVisible,
+    locked: !interactive || peeking,
+    treasures: selfPlayer.treasures,
+    view: seatView,
+    act,
+    onStudyStarted: () => jinnang?.clearReading(),
+    contentRef: panelContent,
+  });
+  useDialogStackSlot(
+    !peeking && quickLook === null && bookLearning.book !== null,
+    false,
+    bookLearning.cancel,
+  );
   const dismissal = useMemo(
     () => ({ view: heroDismissal, interactive, act }),
     [heroDismissal, interactive, act],
   );
-  const bookToRead = (() => {
-    if (skillBookStudy === null) return null;
-    const { treasureId, learnerHeroIds } = skillBookStudy.book;
-    const book = rackBooks.find(({ id }) => id === treasureId);
-    if (book === undefined) throw new Error(`研读选项缺少本席技能书 ${treasureId}`);
-    const learners = learnerHeroIds.map((heroId) => {
-      const slot = selfPlayer.heroes.find((hero) => hero.heroId === heroId);
-      if (slot === undefined) throw new Error(`研读选项缺少本席名将 ${heroId}`);
-      return slot;
-    });
-    return { name: book.name, learners };
-  })();
   const readDiagnosticDecisions = useCallback(
     (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
       capitalChoices:
@@ -394,13 +402,29 @@ function GameScreenLive({
   // 触发技继续由手牌架边缘承载；锦囊反应条独立置顶。
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
   const windowUp = jinnang !== null || reaction !== null || skillBanner !== null;
-  const hasRackContent = hand.length > 0 || jinnang?.hasSkillCards === true || rackBooks.length > 0;
+  const hasRackContent = hand.length > 0 || jinnang?.hasSkillCards === true;
   const autoRackHidden = cityTargeting || !((myTurnUp || windowUp) && hasRackContent);
   const rackHidden = rackManualHidden === null ? autoRackHidden : rackManualHidden;
   const toggleRackHidden = useCallback(
     () => setRackManualHidden((manual) => !(manual === null ? autoRackHidden : manual)),
     [autoRackHidden],
   );
+  const changeResourceTab = (tab: ResourceTab) => {
+    if (tab === resourceTab) {
+      if (tab === "jinnang") toggleRackHidden();
+      return;
+    }
+    const viewport = panelContent.current;
+    if (viewport === null) throw new Error("资源页签缺少右栏正文");
+    const sourceScroll = bookLearning.book === null ? viewport.scrollTop : bookLearning.cancel();
+    if (sourceScroll !== null) resourceOffsets.current.set(resourceTab, sourceScroll);
+    if (tab === "jinnang") setRackManualHidden(false);
+    setResourceTab(tab);
+  };
+  useLayoutEffect(() => {
+    const viewport = panelContent.current;
+    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceTab) ?? 0;
+  }, [resourceTab]);
   // 只在回合/本座实际窗态边界撤销手动控制;命令在途的交互锁不算关窗。
   useEffect(() => {
     setRackManualHidden(null);
@@ -418,7 +442,12 @@ function GameScreenLive({
   const rackBreathe = rackHidden && windowUp;
   const rackBannerOnly = rackHidden && skillBanner != null;
 
-  const jinnangAction = !peeking && jinnang !== null ? jinnang.action : null;
+  const jinnangAction =
+    !peeking &&
+    jinnang !== null &&
+    (resourceTab === "jinnang" || jinnang.action.primaryAction === null)
+      ? jinnang.action
+      : null;
   const jinnangDraftHidden =
     rackHidden && jinnangAction?.targeting === false && jinnangAction.primaryAction !== null;
   const reactionAction = !peeking && reaction !== null ? reaction.action : null;
@@ -517,8 +546,25 @@ function GameScreenLive({
     if (quickLook !== null) {
       return (
         <CityQuickLookBack onBack={closeQuickLook}>
-          {peeking ? (parkedDecision ? "返回抉择" : "返回弹窗") : "返回锦囊"}
+          {peeking
+            ? parkedDecision
+              ? "返回抉择"
+              : "返回弹窗"
+            : resourceTab === "treasures"
+              ? "返回珍宝"
+              : resourceTab === "heroes"
+                ? "返回名将"
+                : "返回锦囊"}
         </CityQuickLookBack>
+      );
+    }
+    if (!peeking && bookLearning.book !== null) {
+      return (
+        <SkillBookLearnActions
+          canConfirm={bookLearning.canConfirm}
+          onConfirm={bookLearning.confirm}
+          onCancel={bookLearning.cancel}
+        />
       );
     }
     if (jinnangAction !== null) {
@@ -581,7 +627,7 @@ function GameScreenLive({
             cityPickedTileIndex={
               cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
             }
-            fireWallPreview={peeking ? undefined : jinnang?.fireWallPreview}
+            fireWallPreview={cityTargeting && !peeking ? jinnang?.fireWallPreview : undefined}
             locatedSeat={visibleLocatedSeat}
             candidateTiles={offeredCapitals ?? undefined}
             pawnTargets={
@@ -644,9 +690,10 @@ function GameScreenLive({
               <PileButtons
                 inert={peeking || quickLook !== null}
                 player={selfPlayer}
+                resourceTab={resourceTab}
                 rackVisible={!rackHidden}
                 breathe={rackBreathe}
-                onToggleRack={toggleRackHidden}
+                onResourceTabChange={changeResourceTab}
                 dismissal={dismissal}
               />
             )
@@ -664,36 +711,47 @@ function GameScreenLive({
           )}
           <div hidden={quickLook !== null}>
             {opening === null && !preparing && <MarchPanel snapshot={snapshot} board={board} />}
-            {opening === null && !gameOver && (!rackHidden || skillBanner !== null) && (
-              <HandZone
+            {opening === null && !gameOver && resourceTab === "treasures" && (
+              <TreasurePanel
+                treasures={selfPlayer.treasures}
+                hidden={!treasureTabVisible || bookLearning.book !== null}
                 inert={peeking}
-                snapshot={snapshot}
-                viewSeat={selfSeat}
-                autopilotOn={autopilotOn}
-                showDiceFace={hasRackContent && !rackBannerOnly}
-              >
-                <HandRack
-                  key={`${selfSeat}:${selfPlayer.id}`}
-                  hand={hand}
-                  heroes={warlords[selfSeat].heroes}
-                  bannerOnly={rackBannerOnly}
-                  detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
-                  onInspect={setRackInspection}
-                  skillBooks={rackBooks}
-                  onReadBook={
-                    interactive && !peeking
-                      ? (treasureId) => {
-                          if (act({ type: "selectSkillBook", treasureId }).status === "draft")
-                            jinnang?.clearReading();
-                        }
-                      : undefined
-                  }
-                  playWindow={jinnang?.hand}
-                  reaction={reaction?.hand}
-                  skillBanner={skillBanner}
-                />
-              </HandZone>
+                onReadBook={bookLearning.openBook}
+              />
             )}
+            {!peeking && bookLearning.book !== null && (
+              <SkillBookLearnPanel
+                book={bookLearning.book}
+                learnerHeroIds={bookLearning.learnerHeroIds}
+                learnerHeroId={bookLearning.learnerHeroId}
+                unavailableReason={bookLearning.unavailableReason}
+                onSelect={bookLearning.selectLearner}
+              />
+            )}
+            {opening === null &&
+              !gameOver &&
+              !treasureTabVisible &&
+              (!rackHidden || skillBanner !== null) && (
+                <HandZone
+                  inert={peeking}
+                  snapshot={snapshot}
+                  viewSeat={selfSeat}
+                  autopilotOn={autopilotOn}
+                  showDiceFace={hasRackContent && !rackBannerOnly}
+                >
+                  <HandRack
+                    key={`${selfSeat}:${selfPlayer.id}`}
+                    hand={hand}
+                    heroes={warlords[selfSeat].heroes}
+                    bannerOnly={rackBannerOnly}
+                    detailKey={rackInspection?.kind === "jinnang" ? rackInspection.key : null}
+                    onInspect={setRackInspection}
+                    playWindow={jinnang?.hand}
+                    reaction={reaction?.hand}
+                    skillBanner={skillBanner}
+                  />
+                </HandZone>
+              )}
           </div>
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
@@ -739,19 +797,6 @@ function GameScreenLive({
         )}
         {!gameOver && rackInspection?.kind === "skill" && (
           <SkillGlossaryDialog target={rackInspection.target} onClose={closeRackInspection} />
-        )}
-        {bookToRead !== null && skillBookStudy !== null && (
-          <SkillBookLearnModal
-            bookName={bookToRead.name}
-            skillId={skillBookStudy.book.skillId}
-            learners={bookToRead.learners}
-            learnerHeroId={skillBookStudy.learnerHeroId}
-            locked={!interactive || peeking}
-            canConfirm={skillBookStudy.canConfirm}
-            onSelect={(heroId) => act({ type: "selectBookLearner", heroId })}
-            onConfirm={() => act({ type: "confirm" })}
-            onClose={() => act({ type: "cancel" })}
-          />
         )}
         {!gameOver && settingsOpen && (
           <SettingsDialog

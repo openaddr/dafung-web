@@ -1,14 +1,9 @@
 // 组件收口：牌架按实际牌位排列，单张锦囊用 Base UI Button 传递手势。
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
-import {
-  JinnangCardDetail,
-  MatchJinnangCardFace,
-  TreasureCardFace,
-} from "@app/components/card/JinnangCardFace";
+import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { heroDefOf } from "@app/components/card/HeroCardFace";
 import { SkillCardFace } from "@app/components/card/SkillCardFace";
-import { TreasureArt } from "@app/components/card/TreasureArt";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
@@ -21,7 +16,6 @@ import { useFxStore } from "@app/fx/fxStore";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import type { HeroSlotRow } from "@dafung/core/engine/snapshot";
-import type { TreasureDef } from "@dafung/core/engine/treasures";
 import type { ReactionCardOption } from "@dafung/core/protocol/reaction-choices";
 import type { SkillGlossaryTarget } from "./SkillGlossaryDialog";
 import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
@@ -266,8 +260,6 @@ interface HandRackProps {
   hand: readonly string[];
   heroes: readonly HeroSlotRow[];
   playWindow?: HandPlayWindow;
-  skillBooks: readonly TreasureDef[];
-  onReadBook?: (bookId: string) => void;
   reaction?: HandReactionWindow;
   skillBanner?: ReactNode;
   bannerOnly?: boolean;
@@ -279,8 +271,6 @@ export const HandRack = memo(function HandRack({
   hand,
   heroes,
   playWindow,
-  skillBooks,
-  onReadBook,
   reaction,
   skillBanner,
   bannerOnly = false,
@@ -315,7 +305,7 @@ export const HandRack = memo(function HandRack({
       }
     }
   }
-  const cardCount = hand.length + skillBooks.length + skills.length;
+  const cardCount = hand.length + skills.length;
 
   const select = (option: ChoiceOption | null) => {
     if (playWindow?.canSelect !== true) return;
@@ -378,31 +368,6 @@ export const HandRack = memo(function HandRack({
                 />
               );
             })}
-            {skillBooks.map((book, index) => (
-              <Button
-                key={`${book.id}:${index}`}
-                type="button"
-                data-testid={TESTIDS.bookUse(book.id)}
-                aria-label={`研读${book.name}`}
-                aria-haspopup="dialog"
-                className="book-rack-card"
-                disabled={onReadBook === undefined}
-                onClick={
-                  onReadBook &&
-                  (() => {
-                    getAudio().play("jinnangSelect");
-                    onReadBook(book.id);
-                  })
-                }
-              >
-                <TreasureCardFace
-                  name={book.name}
-                  level={book.level}
-                  desc={book.desc}
-                  art={<TreasureArt treasure={book} />}
-                />
-              </Button>
-            ))}
             {skills.map((option) => {
               const slot = heroes.find(({ heroId }) => heroId === option.skillHeroId);
               if (slot === undefined) throw new Error(`出牌技能卡缺少名将 ${option.skillHeroId}`);

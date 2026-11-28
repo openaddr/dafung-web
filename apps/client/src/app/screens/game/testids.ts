@@ -34,7 +34,7 @@ export const TESTIDS = {
   pileButtons: "pile-buttons",
   /** 锦囊圆钮,临时切换手牌区显隐;回合/窗态变化时由 GameScreen 重新同步。 */
   jinnangToggle: "jinnang-toggle",
-  /** 珍宝圆钮(角标=珍宝数;点开珍宝藏品弹层)。 */
+  /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
   /** 名将圆钮(角标=名将数/3 上限;点开名将藏品弹层)。 */
   pileHeroes: "pile-heroes",
@@ -71,12 +71,12 @@ export const TESTIDS = {
   heroInspectionSkills: "hero-inspection-skills",
   heroInspectionSkill: (skillId: string) => `hero-inspection-skill-${skillId}` as const,
   heroInspectionActions: "hero-inspection-actions",
-  /** 手牌架上的可研读技能书。 */
+  /** 珍宝页上可打开的技能书。 */
   bookUse: (treasureId: string) => `book-use-${treasureId}` as const,
   /** 名将遣散钮(heroId=麾下将 id):己方回合可用,二段确认。 */
   heroDismiss: (heroId: string) => `hero-dismiss-${heroId}` as const,
-  /** 研读弹窗容器与可学者按钮(heroId=麾下将 id)。 */
-  bookLearnModal: "book-learn-modal",
+  /** 珍宝页的技能书详情及学习名将按钮。 */
+  bookLearnPanel: "book-learn-panel",
   bookLearnItem: (heroId: string) => `book-learn-${heroId}` as const,
   bookLearnConfirm: "book-learn-confirm",
   bookLearnCancel: "book-learn-cancel",

@@ -119,3 +119,17 @@
 - **jinnang:v27-delay** — 项目原型素材，随本项目使用 / V27 缓兵之计 — 6192B（WebP 原字节，原型第 1173 行） — [入库图](jinnang/v27-delay.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-steal** — 项目原型素材，随本项目使用 / V27 窃玉偷香 — 2910B（WebP 原字节，原型第 1174 行） — [入库图](jinnang/v27-steal.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-imperial** — 项目原型素材，随本项目使用 / V27 挟天子以令诸侯 — 5002B（WebP 原字节，原型第 1175 行） — [入库图](jinnang/v27-imperial.webp) · [原型定位](textures/README.md#v27-对局素材)
+
+- **treasure:v27-skill-book** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 808B（126×126，V27 原型第 1158 行 WebP 原字节） — 技能书 · [入库图](treasures/v27-skill-book.webp) · [既有画稿](treasures/skill-book.webp)
+- **treasure:v27-duanxian** — 原入库记录为 The Met 开放获取，馆藏号待核 / The Metropolitan Museum of Art（原入库记录） — 638B（94×126，V27 原型第 1159 行 WebP 原字节） — 断弦琴 · [入库图](treasures/v27-duanxian.webp) · [既有画稿](treasures/treasure-duanxian.webp) ⚠️ review_required
+- **treasure:v27-qingnang** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art（藏品《大慈大悲救苦观世音菩萨》木刻印画，五代 947 敦煌，acc. CP5，弃左侧校色条） — 1020B（85×126，V27 原型第 1160 行 WebP 原字节） — 青囊书残卷 · [入库图](treasures/v27-qingnang.webp) · [既有画稿](treasures/treasure-qingnang.webp)
+- **treasure:v27-hat** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 1498B（126×126，V27 原型第 1161 行 WebP 原字节） — 草帽 · [入库图](treasures/v27-hat.webp) · [既有画稿](treasures/treasure-hat.webp)
+- **treasure:v27-hubing** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 1722B（126×126，V27 原型第 1162 行 WebP 原字节） — 胡饼 · [入库图](treasures/v27-hubing.webp) · [既有画稿](treasures/treasure-hubing.webp)
+- **treasure:v27-suoyi** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 2594B（126×126，V27 原型第 1163 行 WebP 原字节） — 蓑衣 · [入库图](treasures/v27-suoyi.webp) · [既有画稿](treasures/treasure-suoyi.webp)
+- **treasure:v27-edict** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art（藏品 Imperial Decree，清 1806，金，acc. 06.1025） — 4802B（139×126，V27 原型第 1164 行 WebP 原字节） — 带血的诏书 · [入库图](treasures/v27-edict.webp) · [既有画稿](treasures/treasure-edict.webp)
+- **treasure:v27-lychee** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 1274B（126×126，V27 原型第 1165 行 WebP 原字节） — 新鲜的荔枝 · [入库图](treasures/v27-lychee.webp) · [既有画稿](treasures/treasure-lychee.webp)
+- **treasure:v27-liangce** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 1818B（126×126，V27 原型第 1166 行 WebP 原字节） — 粮册 · [入库图](treasures/v27-liangce.webp) · [既有画稿](treasures/treasure-liangce.webp)
+- **treasure:v27-hu** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art（藏品 Ritual grain serving vessel （Dou），战国 5 世纪 BCE，青铜盛粮器，acc. 16.89a， b） — 1540B（168×126，V27 原型第 1167 行 WebP 原字节） — 小斛 · [入库图](treasures/v27-hu.webp) · [既有画稿](treasures/treasure-hu.webp)
+- **treasure:v27-suanchou** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 1096B（126×126，V27 原型第 1168 行 WebP 原字节） — 算筹 · [入库图](treasures/v27-suanchou.webp) · [既有画稿](treasures/treasure-suanchou.webp)
+- **treasure:v27-pushan** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 1660B（126×126，V27 原型第 1169 行 WebP 原字节） — 蒲扇 · [入库图](treasures/v27-pushan.webp) · [既有画稿](treasures/treasure-pushan.webp)
+- **treasure:v27-qingmei** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 822B（126×126，V27 原型第 1170 行 WebP 原字节） — 青梅 · [入库图](treasures/v27-qingmei.webp) · [既有画稿](treasures/treasure-qingmei.webp)
