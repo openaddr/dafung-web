@@ -1,0 +1,107 @@
+.settings-panel,
+[data-current-diagnostics] {
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom)) / 2);
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+  width: min(
+    var(--settings-panel-width),
+    calc(100dvw - var(--safe-left) - var(--safe-right) - 24px)
+  );
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 20px);
+  overflow: hidden;
+  padding: 0 12px 8px;
+  border-top: 4px solid var(--color-gold-wash);
+  border-radius: 8px;
+  box-shadow: var(--ink-shadow-lg);
+}
+
+.settings-panel-heading,
+[data-current-diagnostics] > [data-dialog-heading] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: calc(var(--touch-dialog-control) + 4px);
+  padding-inline: 6px var(--touch-dialog-control);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.settings-panel-title,
+[data-current-diagnostics] > [data-dialog-heading] {
+  color: var(--color-gold);
+  font-size: 19px;
+  line-height: 1.2;
+}
+
+.settings-dialog {
+  --settings-panel-width: 380px;
+}
+
+[data-current-diagnostics] {
+  --settings-panel-width: 520px;
+}
+
+.settings-options {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-height: 0;
+  padding: 7px 0 2px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding-inline: 10px;
+}
+
+.settings-control {
+  min-height: max(46px, var(--touch-target));
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--color-panel);
+  font: 16px/1.2 var(--font-brush);
+  text-align: start;
+}
+
+.settings-switch {
+  position: relative;
+}
+
+/* 整行标签承接点按，开关仍可独立操作。 */
+.settings-switch > label::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.settings-switch [data-slot="switch"]::after {
+  content: none;
+}
+
+.settings-switch:has([data-disabled]) > label {
+  color: var(--color-paper-dim);
+}
+
+.settings-action:active {
+  background: var(--color-panel-hi);
+}
+
+.settings-action:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -2px;
+}
+
+.settings-leave {
+  color: var(--color-danger);
+}
+
+.settings-version {
+  min-height: 24px;
+  color: var(--color-paper-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

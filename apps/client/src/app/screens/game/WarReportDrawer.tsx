@@ -1,16 +1,14 @@
-// 战报条目和公开行号由座位查询提供，抽屉按最新优先呈现。
+// 战报条目和公开行号由座位查询提供，战报按最新优先呈现。
 // 用户离开列表顶部后保留浏览范围，新条目插在上方，旧条目沿公开行号保留身份。
+import { Button } from "@base-ui/react/button";
 import { memo, useState } from "react";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
 import type { WarReportEntry, WarlordDetails } from "@dafung/core/protocol/seat-queries";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@app/components/ui/sheet";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { RoundClose } from "@app/screens/shared/RoundClose";
 import { TESTIDS } from "./testids";
+import "./settings-dialog.css";
+import "./war-report.css";
 
 /** 战报每次加载的条数。 */
 const WAR_WINDOW = 100;
@@ -47,17 +45,15 @@ export const WarReportDrawer = memo(function WarReportDrawer({
   };
 
   return (
-    <Sheet open onOpenChange={(next) => !next && onClose()}>
-      <SheetContent
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
         data-testid={TESTIDS.logDrawer}
-        side="right"
-        aria-label="战报"
-        className="w-[21rem]"
+        initialFocus={false}
+        className="settings-panel war-report-dialog"
       >
-        <SheetHeader>
-          <SheetTitle>战报</SheetTitle>
-          <SheetDescription>对局事件史,新在上。</SheetDescription>
-        </SheetHeader>
+        <header className="settings-panel-heading" data-dialog-heading>
+          <DialogTitle className="settings-panel-title">战报</DialogTitle>
+        </header>
         {entries.length === 0 ? (
           // 空态(#768 空态器物化):空白笺+虚线格——「一行小字」退役,一张待墨的
           // 空笺(三道虚线空行)表达「尚无战况」;语义走 role=status,视觉零文字。
@@ -77,31 +73,33 @@ export const WarReportDrawer = memo(function WarReportDrawer({
           >
             {entries.map((e, i) => {
               const actorColor = e.player ? colorByGuohao.get(e.player) : undefined;
-              // 回合分组锚(#556):倒序呈现下组首=该轮最新一条。仅组首显轮签,
-              // 其余条目轮签位留空(列宽不塌);组首与上条的轮界由 .war-head
-              // 上缘加重 hairline 承担(layout.css),首条无上界。
               const roundHead = i === 0 || entries[i - 1].round !== e.round;
               return (
-                <li key={e.offset} className={"war-item" + (roundHead && i > 0 ? " war-head" : "")}>
-                  {actorColor && <i className="war-color" style={{ background: actorColor }} />}
-                  <span className="war-round">{roundHead ? `轮${e.round}` : ""}</span>
+                <li key={e.offset} className="war-item" data-round-start={roundHead || undefined}>
+                  {actorColor && (
+                    <i
+                      className="war-color"
+                      aria-hidden="true"
+                      style={{ background: actorColor }}
+                    />
+                  )}
+                  <span className="war-round">{roundHead ? `第 ${e.round} 轮` : ""}</span>
                   <span className="war-brief">{e.brief}</span>
                 </li>
               );
             })}
           </ul>
         )}
-        {visibleStart > 0 && (
-          <button
-            type="button"
-            data-testid={TESTIDS.logEarlier}
-            onClick={loadEarlier}
-            className="war-earlier"
-          >
-            加载更早
-          </button>
-        )}
-      </SheetContent>
-    </Sheet>
+        <footer className="war-footer">
+          {visibleStart > 0 && (
+            <Button data-testid={TESTIDS.logEarlier} onClick={loadEarlier} className="note-btn">
+              加载更早
+            </Button>
+          )}
+          <DialogClose className="note-btn">返回设置</DialogClose>
+        </footer>
+        <RoundClose testid={TESTIDS.modalClose} />
+      </DialogContent>
+    </Dialog>
   );
 });

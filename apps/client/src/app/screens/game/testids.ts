@@ -44,7 +44,7 @@ export const TESTIDS = {
   settingsDialog: "settings-dialog",
   /** 音效开关(Base UI Switch;开=有声,接原 AudioProvider 单通道静音账本)。 */
   settingsSfx: "settings-sfx",
-  /** 战报入口行,打开战报抽屉。 */
+  /** 设置内的战报入口。 */
   settingsWarReport: "settings-war-report",
   settingsDiagnostic: "settings-diagnostic",
   /** 回到主页行(弃局离屏:销毁控制器回 setup)。 */
@@ -54,7 +54,7 @@ export const TESTIDS = {
   /** 属性浮签内容件(Tip 组件的 Popup;长按/聚焦同签)。 */
   attrTip: "attr-tip",
 
-  // ── 战报抽屉(设置内打开)──
+  // ── 战报弹窗──
   logDrawer: "log-drawer",
   /** 战报按窗口渲染,此按钮放开更早历史。 */
   logEarlier: "log-earlier",
