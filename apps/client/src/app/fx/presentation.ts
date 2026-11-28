@@ -11,6 +11,7 @@
 // atTile 仅保留语义信息供测试断言。
 import type { BoardPos } from "@dafung/core/engine/board";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import { DUEL } from "./timings";
 
@@ -24,12 +25,72 @@ export interface MarchSegmentFrames {
   /** 驿道流光折线(格中心系,与 points 同途经、终点不含槽位偏移),逐段一次性
    *  下发 CSS 自走(#bv-flow 层,M 首 L 余)。 */
   flow: BoardPos[];
+  /** 本段从己城继续前进时，该城实际摸到的牌。 */
+  cityDraw?: MarchCityDraw;
+}
+
+export interface MarchCityDraw extends BoardPos {
+  tileIndex: number;
+  count: number;
+  audible: boolean;
+}
+
+export interface MarchRoll {
+  seat: number;
+  turn: number;
+  die: number;
+}
+
+export interface MarchInspection extends MarchRoll {
+  tileIndex: number;
+}
+
+/** 摘要可恢复仍在等答的拦检。权威位置字段在行军结束时才结算。 */
+export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): MarchInspection | null {
+  if (snapshot?.turnPhase !== "AwaitingReaction" || snapshot.reaction?.kind !== "march")
+    return null;
+  if (snapshot.lastRoll === null) throw new Error("拦检摘要缺少本次行军骰点");
+  return {
+    seat: snapshot.reaction.userSeat,
+    turn: snapshot.turnNumber,
+    die: snapshot.lastRoll.die,
+    tileIndex: snapshot.reaction.tileIndex,
+  };
+}
+
+export type MarchDuelResult = "stopped" | "tie" | "escaped";
+
+type MarchActor = MarchRoll & { guohao: string; colorIndex: number };
+
+export type MarchMoving = MarchActor & {
+  stage: "moving";
+  walked: number;
+  duel: "tie" | "escaped" | null;
+};
+
+export type MarchReadout =
+  | MarchMoving
+  | (MarchActor & { stage: "inspection"; cityName: string })
+  | (MarchActor & {
+      stage: "arrived";
+      cityName: string;
+      duel: MarchDuelResult | null;
+      capitalHalt: boolean;
+      supply: number;
+      cards: number;
+    });
+
+export interface MarchCues {
+  depart(segment: MarchSegmentFrames): void;
+  arrive(segmentIndex: number): void;
 }
 
 /** 行军播出前棋子停留的格与槽位坐标。 */
 export interface MarchStart {
   tileIndex: number;
   position: BoardPos;
+  /** 拦检放行可以分批到达，同一回合的行军继续沿原会话播放。 */
+  turn?: number;
 }
 
 /** 技能浮字档(#850 技能演出补课):cast=主动技施展(浮字升档,玩家色随件烤定);
@@ -67,6 +128,7 @@ export type PresentationEvent =
   | {
       kind: "diceRolled";
       die: number;
+      march?: MarchMoving;
     }
   | {
       kind: "tokenMoved";
@@ -75,7 +137,9 @@ export type PresentationEvent =
       /** 整条行走序列(提取拍烤死,ADR-0029 不变量①):每段起点中心→终点(驿道恒直线
        *  #928/ADR-0044,无途经点;末段含落格槽位偏移)。播放器纯哑渲染,连棋盘对象都不摸。 */
       keyframes: MarchSegmentFrames[];
+      march?: MarchMoving;
     }
+  | { kind: "marchReadout"; readout: MarchReadout }
   | CashPresentationEvent
   | {
       kind: "textFloat";
@@ -242,7 +306,12 @@ export interface FxSink {
   /** 同步把棋子锚在烤好的出发槽位，必须先于 React 渲染终态。 */
   marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart): void;
   /** 行军动画(异步):逐帧消费烤好的 keyframes 写 transform(哑渲染,零引擎读取)。 */
-  marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[]): Promise<void>;
+  marchToken(
+    playerId: string,
+    keyframes: readonly MarchSegmentFrames[],
+    cues: MarchCues,
+  ): Promise<void>;
+  setMarchReadout(readout: MarchReadout): void;
   /** 浮动金额(coins=true 时附带补给铜钱雨)。 */
   spawnFloater(x: number, y: number, amount: number, coins: boolean): void;
   /** 文案浮字(无金额的小字提示,风格对齐浮动金额);skill=#850 技能演出档

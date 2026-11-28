@@ -15,6 +15,7 @@ import type { GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { finishGameDiagnostics, observeGameDiagnosticState } from "@app/game-diagnostics";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
+import { marchInspectionOf } from "@app/fx/presentation";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { stashEventBatch } from "@app/net/event-feed";
 import { isMarching } from "@app/fx/useMarch";
@@ -123,12 +124,14 @@ export abstract class GameController {
       if (msg.events.length > 0) stashEventBatch(msg.events);
       return;
     }
-    const prePositions = this.replica.snapshot.players.map(({ position }) => position);
+    const before = this.replica.snapshot;
+    const prePositions = before.players.map(({ position }) => position);
+    const previousInspection = marchInspectionOf(before);
     applySeatEventBatch(this.replica, msg);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
       stashEventBatch(msg.events);
-      this.fx.play(prePositions);
+      this.fx.play(prePositions, previousInspection);
     }
     this.checkRollSeal(true);
   }

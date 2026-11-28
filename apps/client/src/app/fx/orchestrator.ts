@@ -49,6 +49,7 @@ export function finishPresentation(): void {
 
 /** 收回仍在场的签面及等待错位的指示线。 */
 export function dismissInFlightPresentation(): void {
+  useFxStore.getState().setMarchReadout(null);
   finishDiceOverlay();
   finishDuelSigns();
   for (const timer of delayedLineTimers) clearTimeout(timer);
@@ -134,6 +135,7 @@ export async function present(
         // 置位窗恰 = 掷骰签在场的挂→摘全程(fxStore.overlayActive)。
         useFxStore.getState().setOverlayActive(true);
         try {
+          if (ev.march !== undefined) sink.setMarchReadout(ev.march);
           await sink.rollDice(ev.die);
         } finally {
           useFxStore.getState().setOverlayActive(false);
@@ -142,7 +144,23 @@ export async function present(
         break;
       case "tokenMoved":
         // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
-        await sink.marchToken(ev.playerId, ev.keyframes);
+        if (ev.march !== undefined) sink.setMarchReadout(ev.march);
+        await sink.marchToken(ev.playerId, ev.keyframes, {
+          depart({ cityDraw }) {
+            if (cityDraw === undefined || !canPlay()) return;
+            const { x, y, count, audible } = cityDraw;
+            if (audible) sink.playSound("jinnangDraw");
+            sink.spawnTextFloater(x, y, `锦囊 +${count}`);
+          },
+          arrive(index) {
+            if (ev.march !== undefined && canPlay()) {
+              sink.setMarchReadout({ ...ev.march, walked: ev.march.walked + index + 1 });
+            }
+          },
+        });
+        break;
+      case "marchReadout":
+        sink.setMarchReadout(ev.readout);
         break;
       case "cashDelta":
       case "supplyRain": {
@@ -317,7 +335,7 @@ export async function animateDice(die: number): Promise<void> {
 }
 
 /** 反应窗续结算的余段行军路径(#281 拦停/续走):拦检窗挂起时视觉棋子停在
- *  挂起点(途经城前一格),续结算(拦停/放行)后事件内路径自原起点重算——直接
+ *  拦检城格,续结算(拦停/放行)后事件内路径自原起点重算——直接
  *  播会把棋子拽回起点重走全程。本函数把事件路径截短为「挂起点 → 落点」余段,
  *  event-extract.marchEvent 据此产出余段 tokenMoved(路径随表现事件直传 sink,
  *  #385 起不再注入引擎 lastMove),复用既有 beginMarch/animateMove 通道平滑补走。
@@ -327,10 +345,10 @@ export function remainingMarchPath(
   fromPos: number,
   landIndex: number,
 ): MovePath | null {
-  const i = path.traversed.indexOf(fromPos); // -1 = 棋子仍在起点(traversed 不含起点)
+  const i = fromPos === path.from ? -1 : path.traversed.indexOf(fromPos);
   if (i < 0 && path.from !== fromPos)
     throw new Error(`remainingMarchPath:挂起点 #${fromPos} 不在重算路径上(状态机 bug)`);
-  if (i >= 0 && i >= path.traversed.length - 1) return null; // 挂起点即落点:无余段
+  if (i >= 0 && fromPos === landIndex) return null; // 拦检止步后已经站在落点
   const rest = path.traversed.slice(i + 1);
   const stop = rest.indexOf(landIndex); // 链式窗(下一城再挂起)时截到本次落点为止
   const traversed = stop >= 0 ? rest.slice(0, stop + 1) : rest;

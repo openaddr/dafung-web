@@ -1,0 +1,40 @@
+.march-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  margin-block-end: 8px;
+  padding: 8px;
+  border: 1px solid var(--color-gold-wash);
+  border-inline-start: 3px solid var(--march-seat);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-panel) 92%, transparent);
+  color: var(--color-paper);
+  font: 14px / 1.35 var(--font-wenkai);
+}
+
+.march-title {
+  color: var(--color-paper);
+}
+
+.march-detail {
+  grid-column: 1;
+  color: var(--color-paper-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.march-die {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 36px;
+  padding: 3px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 3px;
+  background: var(--color-paper);
+  color: var(--color-lacquer);
+  font: 23px / 1 var(--font-brush);
+}

@@ -17,6 +17,8 @@ import type {
   CashFlyEvent,
   DuelSide,
   FxSink,
+  MarchCues,
+  MarchReadout,
   MarchSegmentFrames,
   MarchStart,
   PropertyChangedEvent,
@@ -56,8 +58,11 @@ export function createEngineSink(): EngineSink {
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart) {
       beginMarch(playerId, keyframes, start);
     },
-    marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[]) {
-      return animateMove(playerId, keyframes);
+    marchToken(playerId, keyframes, cues) {
+      return animateMove(playerId, keyframes, cues);
+    },
+    setMarchReadout(readout) {
+      useFxStore.getState().setMarchReadout(readout);
     },
     spawnFloater(x, y, amount, coins) {
       useFxStore.getState().spawnFloater(x, y, amount, coins);
@@ -194,6 +199,7 @@ type FxSinkCall =
   | { op: "dice"; die: number }
   | { op: "marchBegin"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "march"; playerId: string; keyframes: MarchSegmentFrames[] }
+  | { op: "marchReadout"; readout: MarchReadout }
   | { op: "floater"; x: number; y: number; amount: number; coins: boolean }
   | { op: "textFloater"; x: number; y: number; text: string; skill?: SkillFloatTone }
   | { op: "announceTurn"; guohao: string; colorIndex: number; round: number }
@@ -236,8 +242,15 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[]) {
       calls.push({ op: "marchBegin", playerId, keyframes: [...keyframes] });
     },
-    async marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[]) {
+    async marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[], cues: MarchCues) {
       calls.push({ op: "march", playerId, keyframes: [...keyframes] });
+      for (const [index, segment] of keyframes.entries()) {
+        cues.depart(segment);
+        cues.arrive(index);
+      }
+    },
+    setMarchReadout(readout) {
+      calls.push({ op: "marchReadout", readout });
     },
     spawnFloater(x, y, amount, coins) {
       calls.push({ op: "floater", x, y, amount, coins });

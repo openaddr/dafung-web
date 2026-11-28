@@ -1,7 +1,7 @@
 // 组件收口:保留现实现(语义达标,动到时才评估收口)(细则 docs/design/组件收口.md)
 // G-3/16/21 统一等待状态条:本地玩家非交互时,按「谁在拖节奏」给出过程反馈。
-//   - bot 行动 →「运筹中…」(X7 #26:GameScreen 底部「运筹中…」角标已删,本条是唯一等待反馈)
-//   - 联机轮到远端人类掷骰 →「静候『魏』落子…」
+//   - bot 行动 →「运筹中…」
+//   - 联机等远端人类操作 →「静候『魏』落子…」
 //   - 决策类相位(Awaiting* 系)轮到非本地玩家 →「『魏』正在抉择…」;
 //     破产清算相位 →「『魏』正在变卖家产…」(G-21 债权人可见对方变卖抵债)
 // X7 #26:同一等待超过 8 秒追加「(已候 N 秒)」——静态省略号在联机长等待下等于没反馈。
@@ -26,8 +26,7 @@ export interface WaitingBarProps {
   snapshot: GameSnapshot;
   /** 此刻本地玩家能否操作(false = 本地在等别人)。 */
   interactive: boolean;
-  /** 本座位动作在途(#611 提示统一,与 interactive 同拍由控制器写入):命令回音
-   *  或本座位行军会话未落定——轮到我、按钮灰时的等待文案来源,与按钮同源。 */
+  /** 本席提交的动作在途。行军由右栏提示。 */
   selfPresenting: boolean;
   /** 本地视角座位(联机=自己分到的座位;单机=当前活跃人类座位)。 */
   viewSeat: number;
@@ -59,6 +58,7 @@ function waitingText(
   hideOwnerName = false,
 ): string | null {
   if (interactive || snapshot.phase !== "Playing") return null;
+  if (snapshot.turnPhase === "Roll" || snapshot.reaction?.kind === "march") return null;
   // 决策归属座位(单源:engine.decisionOwner 经快照透出——珍宝交涉=城主(可能 ≠ 访客),
   // 其余相位 = activeIndex;UI 不再复读推导,spec #107 C1)。
   const owner = snapshot.players[snapshot.decisionOwner];
@@ -68,16 +68,12 @@ function waitingText(
     hideOwnerName && snapshot.decisionOwner === snapshot.activeIndex ? "" : `「${owner.guohao}」`;
   if (owner.isBot) return "运筹中…";
   if (online && snapshot.decisionOwner !== viewSeat) {
-    // 联机远端人类:掷骰阶段=静候落子;决策相位=正在抉择(破产清算单独措辞)。
+    // 决策相位显示具体等待对象，破产清算单列。
     if (snapshot.turnPhase === "AwaitingBankruptcySettle") return `${name}正在变卖家产…`;
     if (DECISION_PHASES.has(snapshot.turnPhase)) return `${name}正在抉择…`;
     return `静候${name}落子…`;
   }
-  // #611 提示统一(ADR-0029 §4):轮到我、非 bot,而按钮仍灰 = 自我侧动作在途
-  // (命令回音/本座位行军会话)——与按钮同源派生量(selfPresenting),亮一起亮、
-  // 灰一起灰,消灭「提示消失按钮仍灰」。托管不在此列(自我侧无动作,恒 false)。
-  if (selfPresenting && snapshot.decisionOwner === viewSeat) return "行军中…";
-  return null;
+  return selfPresenting && snapshot.decisionOwner === viewSeat ? "处理中…" : null;
 }
 
 export function WaitingBar({

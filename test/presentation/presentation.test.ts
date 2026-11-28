@@ -13,14 +13,23 @@ import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { anchorMarches, extractBatchEvents } from "../../apps/client/src/app/fx/event-extract";
+import {
+  anchorMarches,
+  createExtractCursors,
+  extractBatchEvents,
+} from "../../apps/client/src/app/fx/event-extract";
 import {
   finishPresentation,
   present,
   resetFxOrchestration,
 } from "../../apps/client/src/app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "../../apps/client/src/app/fx/sinks";
-import { abandonMarch, animateMove, marchPos } from "../../apps/client/src/app/fx/useMarch";
+import {
+  abandonMarch,
+  animateMove,
+  marchPos,
+  marchStartTile,
+} from "../../apps/client/src/app/fx/useMarch";
 import { useFxStore } from "../../apps/client/src/app/fx/fxStore";
 import {
   isBlowout,
@@ -94,7 +103,66 @@ beforeEach(() => {
 
 // ─────────────── 事件批直译:引擎真实转移批 ───────────────
 describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
-  it("本座实际经过及抵达己城的连续摸牌在落位后合响一次", async () => {
+  it.each([
+    { result: "止步", rolls: [6, 4], destination: 15, resumed: [], duel: "stopped" },
+    { result: "平局继续", rolls: [4, 4], destination: 16, resumed: [16], duel: "tie" },
+    { result: "落败继续", rolls: [2, 4], destination: 16, resumed: [16], duel: "escaped" },
+  ])("途经己城后暂驻咸阳，拦检 $result 时只走实际余段", async (scene) => {
+    const e = makeEngine(42);
+    finishSetup(e);
+    const mover = e.activeIndex;
+    const owner = 1 - mover;
+    grantProperty(e, mover, "prop-jieting", 1);
+    grantProperty(e, owner, "prop-xianyang", 1);
+    giveJinnang(e, owner, ["半路杀出"]);
+    placePlayer(e, mover, 13); // 汉中 → 街亭（己城）→ 咸阳（拦检）→ 凉州。
+    pinDice(e, "march", [3]);
+    pinDice(e, "duel", [...scene.rolls]);
+    const cursors = createExtractCursors();
+    const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
+      const pre = e.players.map(({ position }) => position);
+      e.submitCommand(command);
+      return extractBatchEvents(e, e.gameEvents, pre, mover, cursors);
+    };
+    const roadEnds = (events: PresentationEvent[]) =>
+      events.flatMap((event) =>
+        event.kind === "tokenMoved" ? event.keyframes.map(({ flow }) => flow.at(-1)) : [],
+      );
+
+    const opening = step({ type: "rollAndMove" });
+    expect(e.turnPhase).toBe("AwaitingReaction");
+    expect(roadEnds(opening)).toEqual([e.board.positionOf(14), e.board.positionOf(15)]);
+    const engineSink = createEngineSink();
+    anchorMarches(opening, engineSink);
+    const sink = createMemorySink();
+    await present(opening, sink);
+    expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)).toMatchObject({
+      readout: { stage: "inspection", cityName: "咸阳", seat: mover, die: 3 },
+    });
+    expect(sink.calls).toContainEqual({
+      op: "textFloater",
+      ...e.board.positionOf(14),
+      text: "锦囊 +1",
+    });
+
+    const resolution = step({
+      type: "respondReaction",
+      seat: owner,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+    });
+    anchorMarches(resolution, engineSink);
+    expect(marchStartTile(e.players[mover].id)).toBe(13);
+    expect(roadEnds(resolution)).toEqual(scene.resumed.map((tile) => e.board.positionOf(tile)));
+    expect(e.players[mover].position).toBe(scene.destination);
+    await present(resolution, sink);
+    expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)).toMatchObject({
+      readout: { stage: "arrived", cityName: e.board.at(scene.destination).name, duel: scene.duel },
+    });
+  });
+
+  it("本座连续经过与到达己城摸牌合响一次，其他席也能看见对应城格提示", async () => {
     const e = makeEngine(42);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -122,9 +190,10 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it("rollAndMove:掷骰事件带头(die=引擎 lastRoll),行军紧随;事件顺序=骰子→行军→浮字", () => {
     const e = makeEngine(7);
     finishSetup(e);
+    const seat = e.activeIndex;
     const events = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
     const die = e.presentation.lastRoll!.die;
-    expect(events[0]).toEqual({ kind: "diceRolled", die });
+    expect(events[0]).toMatchObject({ kind: "diceRolled", die, march: { seat } });
     if (e.presentation.lastMove) {
       expect(events[1].kind).toBe("tokenMoved");
       if (events[1].kind === "tokenMoved") {
@@ -141,50 +210,36 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(ks.indexOf("diceRolled")).toBe(0);
   });
 
-  it("必停都城:capitalHalt 事件自带行军(引擎此态不发 marchArrived),lastMove 截断到都城", () => {
-    const e = makeEngine(7);
+  it.each([
+    { route: "恰落", die: 1, capitalHalt: false },
+    { route: "必停", die: 3, capitalHalt: true },
+  ])("己都城 $route 按实际结算报告摸牌和补给", ({ die, capitalHalt }) => {
+    const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
-    const p = e.activePlayer;
-    testEngine(e).placeActive((p.capitalIndex - 2 + e.board.count) % e.board.count); // 距都城 2 步:die>=3 必停
+    const seat = e.activeIndex;
+    const { capitalIndex } = e.activePlayer;
+    placePlayer(e, seat, (capitalIndex - 1 + e.board.count) % e.board.count);
+    pinDice(e, "march", [die]);
     const events = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
-    expect(events[0].kind).toBe("diceRolled");
-    if (e.presentation.lastRoll!.die >= 3) {
-      expect(p.position).toBe(p.capitalIndex);
-      const march = events.find((ev) => ev.kind === "tokenMoved");
-      expect(march).toBeDefined();
-      if (march?.kind === "tokenMoved") {
-        // lastMove 截断到都城:末段流光终点=都城中心(几何提取拍烤死)
-        const kf = march.keyframes;
-        expect(kf[kf.length - 1].flow[kf[kf.length - 1].flow.length - 1]).toEqual(
-          e.board.positionOf(p.capitalIndex),
-        );
-      }
-      // 驻跸三件套顺序:行军 → 驻章 → 文案 → 补给铜钱雨(先盖章再铜钱雨)
-      const ks = kinds(events);
-      expect(ks).toContain("supplyRain");
-      expect(ks.indexOf("tokenMoved")).toBeLessThan(ks.indexOf("sealStamped"));
-      expect(ks.indexOf("sealStamped")).toBeLessThan(ks.indexOf("textFloat"));
-      expect(ks.indexOf("textFloat")).toBeLessThan(ks.indexOf("supplyRain"));
-    }
-  });
-
-  it("恰落己都城:无 capitalHalt 事件,驻跸章/文案由落点=己都城直读", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const p = e.activePlayer;
-    testEngine(e).placeActive((p.capitalIndex - 1 + e.board.count) % e.board.count); // 恰需 1 步落都城
-    const events = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
-    if (e.presentation.lastRoll!.die !== 1) return; // 未恰落(落点结算路径不同):不作断言
-    expect(p.position).toBe(p.capitalIndex);
-    const seal = events.find((ev) => ev.kind === "sealStamped");
-    expect(seal).toBeDefined();
-    if (seal?.kind === "sealStamped") {
-      expect(seal.char).toBe("驻");
-      expect(seal.tileIndex).toBe(p.capitalIndex);
-    }
-    const text = events.find((ev) => ev.kind === "textFloat");
-    expect(text).toBeDefined();
-    if (text?.kind === "textFloat") expect(text.text).toBe("驻跸补给");
+    const march = events.find((event) => event.kind === "tokenMoved");
+    expect(march?.keyframes.map((road) => road.flow.at(-1))).toEqual([
+      e.board.positionOf(capitalIndex),
+    ]);
+    expect(events.find((event) => event.kind === "marchReadout")).toMatchObject({
+      readout: {
+        stage: "arrived",
+        cityName: e.board.at(capitalIndex).name,
+        capitalHalt,
+        cards: 1,
+        supply: 1000,
+        die,
+        seat,
+      },
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: "sealStamped", tileIndex: capitalIndex, char: "驻" }),
+    );
+    expect(e.activeIndex).not.toBe(seat);
   });
 
   it("买城成功时声音贴据章，易主宣告后显示价款", () => {
