@@ -1,5 +1,5 @@
-/* 右栏正文负责纵向滚动。左右留白归牌架，保证末张不会切在滚动条下。 */
-.match-panel-content:has(.stacked-hand-cards) {
+/* 右栏正文负责纵向滚动。可见的牌架接管左右留白，给末张牌留出空间。 */
+.match-panel-content:has(> :not([hidden]) .stacked-hand-cards) {
   padding-inline: 0;
 }
 
