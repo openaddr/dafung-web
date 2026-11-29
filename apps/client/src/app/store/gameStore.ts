@@ -91,12 +91,6 @@ export const useGameStore = create<GameStoreState>((set) => ({
 // ──────────────────────────── 派生选择器 ────────────────────────────
 // 纯函数 + useGameStore 订阅:不进 store(避免双份真源),组件按需选用。
 
-/** 本地视角玩家(对局屏挂载期恒有解:快照就位且已入座;唯二消费方门卫见 GameScreenLive)。 */
-export function useLocalPlayer(): SnapshotPlayer {
-  // `!` = 挂载门卫的类型面(无快照不进对局屏);座位缺位 = 接线 bug,下游取字段当场炸出。
-  return useGameStore((s) => s.snapshot!.players[s.viewSeat]);
-}
-
 /** 玩家行值等:键循环逐字段比,嵌套数组(properties/heroes/
  *  treasures)逐项两级浅等——嵌套元素皆扁平记录({propertyId,level}/{heroId,…}/
  *  {id,name,level,desc})或原始值(jinnangHand),两级全覆盖;键循环而非手抄字段表,

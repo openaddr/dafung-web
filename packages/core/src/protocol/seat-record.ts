@@ -5,8 +5,9 @@ import type { CityDamageEntry } from "../engine/city-damage";
 import type { DiceRoll } from "../engine/dice";
 import type { GameEvent } from "../engine/game-events";
 import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
-import type { CityBurning, LogEvent } from "../engine/model";
+import type { CityBurning, LogEvent, Player } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
+import { netWorth } from "../engine/networth";
 import type { ReactionView } from "../engine/reaction-window";
 
 export interface SeatHolding {
@@ -18,6 +19,7 @@ export interface SeatHolding {
   damageRanking: readonly CityDamageEntry[];
 }
 
+/** 麾下槽位保存已授技能和冷却账，展示信息按 heroId 回查。 */
 export interface SeatHero {
   heroId: string;
   skillIds: string[];
@@ -77,8 +79,8 @@ export function seatTreasureOf({
   };
 }
 
-/** 诸侯的公开资料。本席另收自己的锦囊手牌，其他座位的手牌只有张数。 */
-export interface SeatPlayer {
+/** 权威存档和座位摘要共用的诸侯资料。 */
+export interface PublicPlayerRecord {
   id: string;
   name: string;
   guohao: string;
@@ -95,8 +97,43 @@ export interface SeatPlayer {
   heroes: SeatHero[];
   treasures: SeatTreasure[];
   stamina: number;
+}
+
+/** 本席另收自己的锦囊手牌，其他座位的手牌只有张数。 */
+export interface SeatPlayer extends PublicPlayerRecord {
   jinnangHand: string[];
   jinnangHandCount: number;
+}
+
+export function publicPlayerRecordOf(player: Player): PublicPlayerRecord {
+  return {
+    id: player.id,
+    name: player.guohao || player.name,
+    guohao: player.guohao,
+    colorIndex: player.colorIndex,
+    isBot: player.isBot,
+    cash: player.cash,
+    netWorth: netWorth(player),
+    isBankrupt: player.isBankrupt,
+    position: player.position,
+    capitalIndex: player.capitalIndex,
+    skipTurns: player.skipTurns,
+    resting: player.resting,
+    properties: player.properties.map(seatHoldingOf),
+    heroes: player.heroes.map(({ heroId, skillIds, lastFired, marks }) => {
+      // 技能标记全零与未启技的空容器使用同一序列化形状。
+      const nonzero =
+        marks === undefined ? [] : Object.entries(marks).filter(([, value]) => value !== 0);
+      return {
+        heroId,
+        skillIds: [...skillIds],
+        lastFired: { ...lastFired },
+        ...(nonzero.length === 0 ? {} : { marks: Object.fromEntries(nonzero) }),
+      };
+    }),
+    treasures: player.treasures.map(seatTreasureOf),
+    stamina: player.stamina,
+  };
 }
 
 export interface SeatReactionAnswer {
@@ -107,6 +144,7 @@ export interface SeatReactionAnswer {
   handIndex?: number;
 }
 
+/** 本席可见的反应窗公告与应答进度。 */
 export interface SeatReaction {
   seq: number;
   view: ReactionView;
@@ -155,7 +193,6 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   pendingSkill: PendingHeroSkill | null;
   pendingSkillChoices?: PendingSkillChoice[];
   pendingReaction: SeatReaction | null;
-  reaction: ReactionView | null;
   jinnangDeckCount: number;
   jinnangDiscard: string[];
   log: LogEvent[];

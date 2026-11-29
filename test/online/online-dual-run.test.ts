@@ -757,17 +757,16 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       await startIsolatedPair(pair, 3, 6602, "魏");
       await finishIsolatedSetup(pair);
       let views = await pair.wait("连环计双人类反应窗", (current) =>
-        current.every(
-          (view) =>
-            view.snapshot!.reaction?.kind === "jinnang" &&
-            view.snapshot!.reaction.cardId === "连环计",
-        ),
+        current.every(({ snapshot }) => {
+          const reaction = snapshot?.pendingReaction?.view;
+          return reaction?.kind === "jinnang" && reaction.cardId === "连环计";
+        }),
       );
       assertLocalSeats(views);
       assertPrivateHands(views);
       assertFourProjections(views);
-      const announcedCard = views[0].snapshot!.reaction!.cardId;
-      const seq = views[0].snapshot!.pendingReaction!.seq;
+      const { seq, view: root } = views[0].snapshot!.pendingReaction!;
+      const announcedCard = root.cardId;
       const guestHintBefore = views[1].game.hint;
       const ownHands = views.map((view, seat) => view.game.snapshot!.players[seat].jinnangHand);
       const eventOffsets = views.map((view) => view.wire.events.length);
@@ -775,14 +774,14 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         expect(view.net.connection).toBe("open");
         expect(view.wire.errors).toEqual([]);
         for (const snapshot of [view.snapshot!, view.game.snapshot!]) {
-          expect(snapshot.pendingReaction!.seq).toBe(seq);
-          expect(snapshot.pendingReaction!.answers).toEqual([]);
-          const reaction = snapshot.reaction;
-          if (reaction === null || reaction.kind !== "jinnang")
+          const pending = snapshot.pendingReaction;
+          if (pending === null || pending.view.kind !== "jinnang")
             throw new Error("本座缺少锦囊反应窗");
+          const { view: reaction } = pending;
+          expect(pending.seq).toBe(seq);
+          expect(pending.answers).toEqual([]);
           expect(reaction.windowMs).toBe(30_000);
           expect(reaction.queriedBySeat).toEqual(seat === 0 ? [0, -1] : [-1, 1]);
-          expect(snapshot.pendingReaction!.view).toEqual(reaction);
         }
         expect(view.wire.events.filter((event) => event.kind === "reactionAnswered")).toEqual([]);
         const opened = view.wire.events.find((event) => event.kind === "reactionOpened");
@@ -811,7 +810,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
             expect(snapshot.pendingReaction!.seq).toBe(seq);
             expect(snapshot.pendingReaction!.answers).toEqual([{ seat: 0, use: false }]);
             expect(snapshot.turnPhase).toBe("AwaitingReaction");
-            expect(snapshot.reaction).toMatchObject({
+            expect(snapshot.pendingReaction!.view).toMatchObject({
               queriedBySeat: seat === 0 ? [0, -1] : [-1, 1],
             });
           }
@@ -864,8 +863,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           { seat: 0, use: false },
           { seat: 1, use: false },
         ]);
-        expect(view.snapshot!.reaction).toBeNull();
-        expect(view.game.snapshot!.reaction).toBeNull();
+        expect(view.snapshot!.pendingReaction).toBeNull();
+        expect(view.game.snapshot!.pendingReaction).toBeNull();
         const drawnAfterWindow = view.wire.events.slice(eventOffsets[seat]).flatMap((event) => {
           if (event.kind !== "jinnangDrawn") return [];
           if (event.seat === seat) {

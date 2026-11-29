@@ -431,7 +431,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const def = jinnangCardOf(cardId);
     const implemented = JINNANG_LIVE_EFFECTS.has(def.effect.kind);
     // 纯反应牌(#281):不经出牌阶段,恒灰置「唯反应」——持唯反应牌不进「出牌阶段」
-    // (hasUsableJinnang 由此不计纯反应牌);只在反应窗(snapshot.reaction)打出。
+    // (hasUsableJinnang 由此不计纯反应牌);只在反应窗打出。
     const reactionOnly = isReactionCard(def);
     // 连环计需要两名有效目标:候选不足即灰置「对手不足」(T4);单目标域(#477)同样
     // 预检——一名有效目标都没有时牌不可名标,放行只会窥空(窃玉=对手无珍宝,密探/缓兵

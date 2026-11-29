@@ -46,19 +46,16 @@ import {
   errorMsg,
 } from "@dafung/core/protocol/wire";
 import { RoomRegistry, RoomError, type RoomEvent, type RoomSession } from "@dafung/core/room/room";
-// 纯视图已拆 seat-projection.ts(模块治理 10/11 #327):投影函数直引,编排仍在 ./room。
-// #431 起逐座位下行只经 assembleDownlinkShot 装配单口(redaction 必经步),校准触发
-// 登记(CALIBRATION_*)同居该模块;eventsMsg 随 events 直发退役出本文件。
 import {
   assembleDownlinkShot,
   assembleGameLogDelta,
-  CALIBRATION_BACKED_KINDS,
-  CALIBRATION_EVENT_KINDS,
-  CALIBRATION_WINDOWS,
   INITIAL_GAME_LOG_CURSOR,
   isPrivateJinnangStepBatch,
   lobbyView,
+  prepareDownlinkShot,
   seatMeta,
+  shouldCalibrate,
+  type DownlinkShot,
   type GameLogCursor,
   type SeatDecisionCursor,
 } from "@dafung/core/room/seat-projection";
@@ -235,33 +232,12 @@ function recordEvent(roomId: string, ev: Record<string, unknown>, includeInDebug
   if (tail.length > TAIL_MAX) tail.shift();
   eventTail.set(roomId, tail);
 }
-// ──────────────────────────── 全量下行三类状态(#388 折叠切换⑥,ADR-0020 终局形态)────────────────────────────
-// 同步模型切换落定:正常对局不再按转移广播逐步快照,事件批消息(#390)是唯一对局状态
-// 通路。全量下行只剩三类(ADR-0020 决策 2/3/6),#381 起全部按接收座位投影(保密后补,
-// #431 起逐座位下行只经 seat-projection 的 assembleDownlinkShot 装配单口,redaction
-// 是装配必经步):
-//   ① 首连/重连整房摘要 —— WS open 时按接收座位取该座位的
-//      redactSnapshotForSeat 投影(他人锦囊手牌/牌库序/反应窗询问集不出网);
-//   ② 关键节点校准 —— flush 时按引擎公开结算态判定(触发登记=CALIBRATION_*,
-//      seat-projection),每座位各发
-//      各的 per-seat 投影(同 ①):开局(Setup 三段式全程 + finishSetup 批:开局发牌/
-//      牌库洗序/Setup 字段只发生在此)、破产清算批（校准弃牌堆的原私有牌面）、决策窗
-//      (出牌、招贤和破产清算)的进入、停留和退出。
-//      招贤候选及出牌目标草稿等字段由校准摘要补齐。
-//   ③ 房间生命周期消息 —— lobby 形状的房间元数据(座位在线/房主/托管),指纹变化
-//      才发(对局中掉线/托管开关等不再搭逐步快照车);dismissed 不变(元数据全公开,
-//      无 per-seat 面)。
-// 判定全部读引擎 phase/turnPhase/当前批事件 kind,零启发式;检测不到即不校准(漂移纯
-// 信任,ADR-0020 决策 5),不静默兜底。
-// 事件批累积/去重/排空/合并拍归共享通道单源(#411,scripts/event-batch.ts):
-// 单机传输面(room.ts transportBroadcast)用同一份批语义,双端行为零变化。
+
+// ──────────────────────────── 房间下行(ADR-0020)────────────────────────────
 const eventBatches = new EventBatchChannel();
-// 校准触发登记(#388 判定口径,#431 归口):CALIBRATION_WINDOWS/CALIBRATION_EVENT_KINDS
-// 类型化单源迁居 seat-projection(与装配口同居;phase/kind 改名=编译红,覆盖对账见
-// 同模块 CALIBRATION_COVERAGE),本文件只保留 flush 侧的相位基线记录。
-/** 上次下发的房间元数据指纹(lobby 形状 JSON):变化才发 ③,防元数据变更无车可搭。 */
+/** 房间元数据指纹变化时随校准摘要交付，或独立发送 lobby。 */
 const lastRoomMeta = new Map<string, string>();
-/** 上次 flush/open 时引擎结算 turnPhase:决策窗退出检测(退出批无相位事件,如「今不用」)。 */
+/** 上次拍终或连接建立时的相位，用于识别决策窗闭沿。 */
 const settledTurnPhase = new Map<string, TurnPhase | null>();
 
 function recordObservedRoomEvent(roomId: string, event: RoomEvent): void {
@@ -311,10 +287,12 @@ function onlineSeatsOf(roomId: string): Set<number> {
   return set;
 }
 
-function sendSeatSummary(room: RoomSession, online: Set<number>, ws: SeatSocket): void {
-  const shot = assembleDownlinkShot(room, online, ws.data.seat, [], true);
+function sendDownlinkShot(ws: SeatSocket, shot: DownlinkShot): void {
   // Bun.send 的 0 表示丢弃，-1 表示已排队。游标随已接受的下行推进。
-  if (ws.send(shot.snapshot) !== 0) {
+  if (shot.events !== null && ws.send(shot.events) !== 0) {
+    ws.data.decisions = shot.decisionCursor;
+  }
+  if (shot.snapshot !== null && ws.readyState === WebSocket.OPEN && ws.send(shot.snapshot) !== 0) {
     ws.data.logCursor = shot.logCursor;
     ws.data.decisions = shot.decisionCursor;
   }
@@ -325,107 +303,37 @@ function sendGameLog(ws: SeatSocket, engine: GameEngine, capturedAt: number): vo
   if (message === null || ws.send(encodeDownlink(message)) !== 0) ws.data.logCursor = next;
 }
 
-// ──────────────────────────── 事件批下行通道(#390,#388 起为唯一对局状态通路)────────────────────────────
-// 每次编排转移(submitCommand/botAct/开局驱动)后 onUpdate→broadcast;引擎当前批
-// (engine.gameEvents,#375)以「数组引用换新」为界——beginGameEventBatch 弃批建新数组,
-// 同一转移的重复通知(托管开关/终态推送等不触碰引擎的广播)引用不变,不重收。
-// 节奏口径:挂进 flush 节奏——本 tick 内各转移的批按发生序拼接,flush 时每座位各发
-// 一份 redactEvents 过滤批(#381,ADR-0020 决策 2 保密后补)后清空;不逐转移直发,
-// 理由同旧快照合并:托管 bot 链单 tick 多转移,逐转移直发重蹈 WS 背压覆辙。
-// 断线即丢(无排队无补发,ADR-0020 决策 4;重连=整房摘要,见 open 处理器)。
-// 批语义本体(累积/去重/拼接/幂等排空/合并拍)在共享通道 scripts/event-batch.ts(#411)。
-/** 广播(#388 折叠切换⑥):读 Room 当前状态 + 算 onlineSeats,flush 时按序发——
- *  1. 事件批消息(#390):本 tick 每座位各一份过滤批，本席决策权变化时也可单独下发；
- *  2. 关键节点校准快照(②):判定口径见顶部「全量下行三类」——每座位各发各的 per-seat
- *     投影,自带房间字段(元数据随车,指纹同步更新);
- *  3. 房间元数据消息(③):非校准 flush 且元数据指纹变化时补发 lobby 形状一条
- *     (对局中掉线/托管开关等不再搭快照车)。
- *  非校准拍另发已连接座位尚未获得的日志尾段(诊断归档)。日志可独立于事件批增长。
- *  「最新者胜」合并:本 tick 内只标记脏座位,setTimeout(0) 统一 flush——bot 局
- *  的零延迟连锁落在一个同步 tick 里,合并后每 tick 至多一批事件+至多一份校准快照。
- *  人类节奏的流程(每次命令一个 tick)行为不变;托管的步间 await 天然分 tick,
- *  事件逐批直播保留。 */
-const dirtySeats = new Map<string, Set<number>>();
+/** 本 tick 的通知由共享事件通道按发生顺序累积，统一排一次下行。 */
 function broadcast(roomId: string): void {
   const room = registry.get(roomId);
   if (!room) return;
-  eventBatches.accumulate(roomId, room.engine?.gameEvents); // #390:转移事件批入累积器,随本 tick flush 下发
-  let seats = dirtySeats.get(roomId);
-  if (!seats) {
-    seats = new Set();
-    dirtySeats.set(roomId, seats);
-  }
-  for (const seat of socketsOf(roomId).keys()) seats.add(seat);
+  eventBatches.accumulate(roomId, room.engine?.gameEvents);
   eventBatches.schedule(roomId, () => flushRoom(roomId));
 }
 
-/** flush 单体(#388):定时器到点与首连/重连摘要前的强制排空共用。幂等——事件批
- *  累积器排空后,重复调用不产 events 消息(pending 为空直接返回)。 */
+/** 定时拍与连线前排空共用。先发事件，再发摘要或房间元数据及日志尾段。 */
 function flushRoom(roomId: string): void {
-  const pending = dirtySeats.get(roomId);
-  dirtySeats.delete(roomId);
-  const batch = eventBatches.drain(roomId) ?? []; // #411:幂等排空归共享通道
+  const batch = eventBatches.drain(roomId) ?? [];
   const r = registry.get(roomId);
-  if (!pending || !r) return;
+  if (!r) return;
   const online = onlineSeatsOf(roomId);
-  // 校准判定(#388):读引擎公开结算态,零启发式;prev=上次 flush/open 的结算相位
-  // (决策窗退出批无相位事件,如锦囊「今不用」,靠前后沿夹出)。先于装配求值:它
-  // 决定每拍是否随发 ②(快照含全量 log,非校准拍不白付 O(log) 序列化)。
-  // #529 闭沿限流:每个窗闭沿都是独立 flush(托管步进让闭沿彼此错拍),闭沿校准只在批为空批
-  // (纯收尾拍)或含校准兜底 kind(窃玉偷香等折叠面不精确折、状态靠校准覆盖的结算)
-  // 时落全量——普通 kind 结算批折叠精确,事件批即事实,快照不再随车;否则全量快照
-  // 会随每次出牌闭沿跟发,退化成逐步广播(ADR-0020「快照不再作为逐步同步单元」)。
   const e = r.engine;
-  const settled = e?.turnPhase ?? null;
   const prev = settledTurnPhase.get(roomId) ?? null;
-  settledTurnPhase.set(roomId, settled);
-  const closeEdgeBatch =
-    batch.length === 0 || batch.some((ev) => CALIBRATION_BACKED_KINDS.has(ev.kind));
-  const calibrate =
-    e != null &&
-    (e.phase === "Setup" ||
-      batch.some((ev) => CALIBRATION_EVENT_KINDS.has(ev.kind)) ||
-      (settled != null &&
-        CALIBRATION_WINDOWS.has(settled) &&
-        !isPrivateJinnangStepBatch(prev, settled, batch)) ||
-      (prev != null && CALIBRATION_WINDOWS.has(prev) && closeEdgeBatch));
-  // 逐座位单拍下行(#431 装配单口):事件批消息(#390)因果在前、状态在后;校准拍
-  // 摘要随车(每座位各发各的 redactSnapshotForSeat 投影,#381:god-view 退役)。
-  // redaction 在装配内必经(#381 保密后补,未知 kind 当场炸),本文件不再直呼
-  // redactEvents/clientView。摘要半边只在校准
-  // 拍构造(快照含全量 log,非校准拍不白付 O(log) 序列化)。序列化成本×座位数可接受
-  // ——六人局事件批远小于全量快照。
-  if (batch.length > 0 || !calibrate) {
-    for (const ws of socketsOf(roomId).values()) {
-      if (ws.readyState !== WebSocket.OPEN) continue;
-      const previousDecision = calibrate ? undefined : ws.data.decisions;
-      const shot = assembleDownlinkShot(r, online, ws.data.seat, batch, false, previousDecision);
-      if (shot.events !== null && ws.send(shot.events) !== 0) {
-        ws.data.decisions = shot.decisionCursor;
-      }
-    }
-  }
+  settledTurnPhase.set(roomId, e?.turnPhase ?? null);
+  const withSnapshot = shouldCalibrate(e, prev, batch);
   const metaJson = encodeDownlink(lobbyView(r, online));
-  if (calibrate) {
-    // 关键节点校准(②):每座位一份纯摘要拍,自带房间字段,元数据指纹随车更新
-    for (const ws of socketsOf(roomId).values()) {
-      if (ws.readyState === WebSocket.OPEN) sendSeatSummary(r, online, ws);
-    }
-    lastRoomMeta.set(roomId, metaJson);
-    return;
-  }
-  if (lastRoomMeta.get(roomId) !== metaJson) {
-    // 房间元数据消息(③):lobby 形状,指纹变化才发
-    lastRoomMeta.set(roomId, metaJson);
-    for (const ws of socketsOf(roomId).values()) {
-      if (ws.readyState === WebSocket.OPEN) ws.send(metaJson);
-    }
-  }
-  if (e) {
-    const capturedAt = Date.now();
-    for (const ws of socketsOf(roomId).values()) {
-      if (ws.readyState === WebSocket.OPEN) sendGameLog(ws, e, capturedAt);
-    }
+  const metaChanged = lastRoomMeta.get(roomId) !== metaJson;
+  lastRoomMeta.set(roomId, metaJson);
+  if (online.size === 0) return;
+  const capturedAt = Date.now();
+  const assembleForSeat = prepareDownlinkShot(r, online, batch, withSnapshot);
+  for (const ws of socketsOf(roomId).values()) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    const shot = assembleForSeat(ws.data.seat, ws.data.decisions);
+    sendDownlinkShot(ws, shot);
+    if (shot.snapshot !== null || ws.readyState !== WebSocket.OPEN) continue;
+    if (metaChanged) ws.send(metaJson);
+    if (e !== null && ws.readyState === WebSocket.OPEN) sendGameLog(ws, e, capturedAt);
   }
 }
 
@@ -727,15 +635,11 @@ export const engineServer = Bun.serve<WsSeat>({
       // 到达,重连端会「摘要(已含该批状态)+ 事件批(同批)」各收一次——事件折叠非幂等
       // (现金/入册双计),必须先排空给旧连接、再发摘要。排空时新 socket 尚未注册,
       // 天然收不到这份事件;之后注册、发摘要(保证 ⊇ 累积器全部内容)。
-      eventBatches.cancelScheduled(roomId); // 已排定的定时 flush 由本次同步 flush 接手
-      flushRoom(roomId);
+      if (eventBatches.cancelScheduled(roomId)) flushRoom(roomId);
       socketsOf(roomId).set(seat, ws);
       recordEvent(roomId, { ev: "ws-open", seat });
-      // 首连/重连整房摘要(①,#388/ADR-0020 决策 4):经装配单口取该座位的
-      // redactSnapshotForSeat 投影(#381 保密后补,他人锦囊手牌/牌库序/反应窗询问集
-      // 不出网);重连语义=整房摘要水合,断线期间事件不补发(无 seq/ack,决策 4)。
-      // 批已强制排空(上方 flushRoom),此处纯摘要拍:batch=[],withSnapshot 恒真。
-      sendSeatSummary(room, onlineSeatsOf(roomId), ws);
+      const shot = assembleDownlinkShot(room, onlineSeatsOf(roomId), seat, [], true);
+      sendDownlinkShot(ws, shot);
       settledTurnPhase.set(roomId, room.engine?.turnPhase ?? null);
       // 在线集变化通知他人:flush 按元数据指纹差异补发 lobby(③);结算相位基线已登记
       broadcast(roomId);

@@ -3,9 +3,9 @@
 // 冻结真人座位不驱动。registry 经 DriveBotsHost 注入 observe/persist/applyCommand 与
 // 看门狗组;本模块零 WS/fs。
 import { botAct, botReactionDecision, BOT_ATTENDED_PHASES } from "../engine/bot";
-import type { GameEngine } from "../engine/authority";
 import type { GameCommand } from "../engine/authority";
-import type { ReactionView } from "../engine/reaction-window";
+import { decisionSeatOf } from "../engine/decision-seat";
+import { reactionQueriedOf } from "../engine/reaction-window";
 // AUTOPILOT_STEP_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTOPILOT_STEP_MS } from "../engine/timings";
 import type { RoomClock, RoomBotStopReason, RoomEvent, RoomSession } from "./room";
@@ -25,19 +25,6 @@ type UpdateFn = (room: RoomSession) => void;
 function stepDelayMs(r: RoomSession, seat: number, botStepMs: number): number {
   if (r.engine?.players[seat]?.isBot === true) return botStepMs;
   return r.autoPilot.has(seat) ? AUTOPILOT_STEP_MS : 0;
-}
-
-/** 当前决策点归属座位:Setup·PickCapital=当前选都位,Playing=decisionOwner(珍宝
- *  交涉=城主)。-1 = 无归属(Setup 收尾瞬态),不可驱动。 */
-export function decisionSeatOf(e: GameEngine): number {
-  return e.phase === "Setup" ? e.currentSetupPlayerIndex : e.decisionOwner;
-}
-
-/** 反应窗被询问座位集(#281):与引擎 reactionQueriedOf 同一公式的传输层镜像——
- *  jinnang 窗=queriedBySeat,march 窗=[城主]。多座位可同时被询问(AOE),故不适用
- *  单一 decisionOwner 语义。客户端消费方为 controllers/reaction.ts。 */
-export function reactionQueriedSeats(view: ReactionView): number[] {
-  return view.kind === "jinnang" ? view.queriedBySeat : [view.ownerSeat];
 }
 
 /** 驱动宿主:registry 注入的房间侧操作(bot-driver 不反向 import registry;
@@ -110,7 +97,7 @@ export async function driveBots(
         if (e.phase === "Playing" && e.turnPhase === "AwaitingReaction") {
           const pending = e.pendingReaction;
           if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的反应窗`);
-          for (const seat of reactionQueriedSeats(pending.view)) {
+          for (const seat of reactionQueriedOf(pending.view)) {
             const current = e.pendingReaction;
             if (current?.seq !== pending.seq || reactionTimingOf(r).remainingMs === 0) break;
             if (current.answers.some((a) => a.seat === seat)) continue; // 已应答
@@ -131,7 +118,7 @@ export async function driveBots(
           if (e.turnPhase !== "AwaitingReaction" || current?.seq !== pending.seq) continue;
           if (
             reactionTimingOf(r).remainingMs === 0 ||
-            reactionQueriedSeats(current.view).some(
+            reactionQueriedOf(current.view).some(
               (s) => !current.answers.some((a) => a.seat === s) && !seatControlled(r, s),
             )
           ) {

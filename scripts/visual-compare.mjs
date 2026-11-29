@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { chromium } from "playwright";
-import { preview } from "vite";
+import { previewClient } from "../apps/client/src/vite-preview.mjs";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 
 const PORT_TRUTH = 4330;
@@ -120,11 +120,8 @@ const outDir = join(cwd, "tmp", "visual-compare", tag);
 mkdirSync(outDir, { recursive: true });
 
 console.log(`[visual-compare] 起服:真值 :${PORT_TRUTH} / 当前 :${PORT_CURRENT}`);
-const serverTruth = await preview({ root: wt, preview: { port: PORT_TRUTH, strictPort: true } });
-const serverCurrent = await preview({
-  root: cwd,
-  preview: { port: PORT_CURRENT, strictPort: true },
-});
+const serverTruth = await previewClient(wt, PORT_TRUTH);
+const serverCurrent = await previewClient(cwd, PORT_CURRENT);
 
 const browser = await chromium.launch({
   ...(process.platform === "win32" && { channel: "msedge" }),

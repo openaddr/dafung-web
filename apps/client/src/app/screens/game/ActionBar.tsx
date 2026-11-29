@@ -2,7 +2,7 @@
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { SkillReading } from "./HeroResourcePanel";
-import { TargetActionButton } from "./TargetActionBar";
+import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
 import "./stacked-hand.css";

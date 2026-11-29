@@ -62,7 +62,7 @@ function chooseFirstCapital(player: LevySeat): number {
 }
 
 function levySeatState({ snapshot }: LevySeat["view"]) {
-  const { players, reaction, jinnangDiscard, turnPhase } = snapshot;
+  const { players, pendingReaction, jinnangDiscard, turnPhase } = snapshot;
   return {
     players: players.map(({ cash, jinnangHand, jinnangHandCount }) => ({
       cash,
@@ -71,15 +71,14 @@ function levySeatState({ snapshot }: LevySeat["view"]) {
     })),
     jinnangDiscard,
     turnPhase,
-    reaction: reaction === null ? null : { ...reaction, windowMs: undefined },
+    reaction: pendingReaction === null ? null : { ...pendingReaction.view, windowMs: undefined },
   };
 }
 
 function answerLevy(player: LevySeat) {
   const { view } = player;
   const { decisionOptions, snapshot } = view;
-  const { reaction } = snapshot;
-  expect(reaction).toMatchObject({
+  expect(snapshot.pendingReaction?.view).toMatchObject({
     cardId: "横征暴敛",
     targets: { kind: "seat", ids: [0] },
   });

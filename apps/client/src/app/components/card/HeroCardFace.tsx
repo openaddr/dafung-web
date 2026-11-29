@@ -2,16 +2,9 @@
 // 名将与技能分别按目录 ID 查询。画像缺失时显示姓氏朱印。
 // 对局名将与技能牌面共用 Lihui 立绘组件。
 import { useState, type HTMLAttributes } from "react";
-import { HEROES, type HeroDef } from "@dafung/core/engine/heroes";
+import { heroById } from "@dafung/core/engine/heroes";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
 import "./hero-card.css";
-
-/** 按名将 id 查目录(目录外 id = 数据 bug,抛错不兜底)。 */
-export function heroDefOf(heroId: string): HeroDef {
-  const def = HEROES.find((h) => h.id === heroId);
-  if (!def) throw new Error(`名将目录外 id:${heroId}(core/heroes.ts HEROES 无此 id)`);
-  return def;
-}
 
 type HeroCardFaceSize = "detail" | "compact" | "pick";
 
@@ -92,7 +85,7 @@ export function HeroCardFace({
   children,
   ...rest
 }: HeroCardFaceProps) {
-  const def = heroDefOf(heroId);
+  const def = heroById(heroId);
   const ji = skillIds.length;
   const classes = [
     "hface",

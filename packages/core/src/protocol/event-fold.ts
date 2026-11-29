@@ -345,6 +345,5 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
     }
   }
   for (const player of players) player.netWorth = netWorth(player);
-  next.reaction = next.pendingReaction === null ? null : next.pendingReaction.view;
   return next;
 }

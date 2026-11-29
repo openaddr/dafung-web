@@ -12,8 +12,7 @@ import { describe, it, expect } from "bun:test";
 import { RoomRegistry } from "@dafung/core/room/room";
 import type { RoomClock } from "@dafung/core/room/room";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { MAP } from "../scripts/engine-helpers";
 
@@ -21,26 +20,7 @@ import { MAP } from "../scripts/engine-helpers";
 const VALID_MAP_IDS = new Set(["guanzhong", "zhongyuan"]);
 const testMapProvider = (_id: string): LoadedMap => MAP;
 
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
-/** 手动时钟(同 test/online/room.test.ts):定时全挂表,fireAll 手动泵,零真实等待。 */
+/** 按绝对时间推进的手动时钟，用于验证反应窗到期。 */
 class ManualClock implements RoomClock {
   private time = 10_000;
   private readonly pending = new Map<unknown, { cb: () => void; at: number }>();
@@ -85,7 +65,7 @@ const macroTick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 async function playingRoom(clock: ManualClock, seed = 42) {
   const events: Record<string, unknown>[] = [];
   const reg = new RoomRegistry(
-    new InMemoryPersistence(),
+    new MemoryRoomPersistence(),
     (_roomId, event) => events.push(event as Record<string, unknown>),
     undefined,
     { clock },

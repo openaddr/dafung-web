@@ -3,7 +3,7 @@
 // 损坏文件跳过(坏 JSON 走 persistence 层「跳过+console.warn」通道,结构损坏走
 // room 层 hydrate 抛错→跳过并移除)。另有 #388 恢复播种(seenBatches/settledTurnPhase)
 // 与恢复路径的咬合测试。全程 FileRoomPersistence 真落盘(worktree tmp/ 下,用后即清),
-// 定时一律注入 ManualClock,零真实等待。
+// 定时一律注入 ManualRoomClock,零真实等待。
 // 慢例池(测试管线提速批):两条整局续跑恢复例——进行中对局恢复实测 14.8s / 已终局恢复
 // 实测 8.0s(2026-10-30)——按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
@@ -13,9 +13,10 @@ import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomClock, RoomLogSink, RoomSession } from "@dafung/core/room/room";
+import type { RoomLogSink, RoomSession } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
+import { ManualRoomClock } from "../infra/manual-room-clock";
 import type { RoomRecord } from "@dafung/core/room/room-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
@@ -30,47 +31,6 @@ const itSlow = it.skipIf(!process.env.DAFUNG_SLOW);
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const testMapProvider = (_id: string): LoadedMap => MAP;
 const VALID_MAP_IDS = new Set(["guanzhong"]);
-
-/** 手动时钟(测试注入):定时全部挂表,fireAll 手动推进。 */
-class ManualClock implements RoomClock {
-  private readonly pending = new Map<unknown, () => void>();
-  private seq = 0;
-  setTimeout(cb: () => void, _ms: number): unknown {
-    const id = ++this.seq;
-    this.pending.set(id, cb);
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle);
-  }
-  fireAll(): void {
-    const cbs = [...this.pending.values()];
-    this.pending.clear();
-    for (const cb of cbs) cb();
-  }
-  get size(): number {
-    return this.pending.size;
-  }
-}
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
 
 let dirSeq = 0;
 function tmpDir(label: string): string {
@@ -97,13 +57,13 @@ async function playingRoom(reg: RoomRegistry): Promise<string> {
 }
 
 /** 托管全场后经注入时钟泵到终局:fireAll 推进 guard 续链/看门狗,直到 GameOver。
- *  #580 泵法:托管链 2s/步全部经 ManualClock 定时,fireAll 逐拍放行,步间延续
+ *  #580 泵法:托管链 2s/步全部经 ManualRoomClock 定时,fireAll 逐拍放行,步间延续
  *  (microtask)在 sleep(2) 的宏任务间隙跑完——setAutoPilot 已 fire-and-forget,
  *  全程零 await 整链,与生产「命令步间落地」同一通路。 */
 async function pumpToGameOver(
   reg: RoomRegistry,
   roomId: string,
-  clock: ManualClock,
+  clock: ManualRoomClock,
 ): Promise<void> {
   const e = () => reg.get(roomId)!.engine!;
   for (let i = 0; i < 4000 && e().phase !== "GameOver"; i++) {
@@ -130,7 +90,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       const dir1 = tmpDir("mid");
       let dir2: string | null = null;
       try {
-        const clock1 = new ManualClock();
+        const clock1 = new ManualRoomClock();
         const reg1 = new RoomRegistry(new FileRoomPersistence(dir1), undefined, undefined, {
           clock: clock1,
         });
@@ -148,7 +108,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         dir2 = tmpDir("restored");
         const persistence2 = new FileRoomPersistence(dir2);
         persistence2.save(rec);
-        const clock2 = new ManualClock();
+        const clock2 = new ManualRoomClock();
         const reg2 = new RoomRegistry(persistence2, undefined, undefined, {
           clock: clock2,
         });
@@ -180,7 +140,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     async () => {
       const dir = tmpDir("final");
       try {
-        const clock = new ManualClock();
+        const clock = new ManualRoomClock();
         const reg1 = new RoomRegistry(new FileRoomPersistence(dir), undefined, undefined, {
           clock,
         });
@@ -205,7 +165,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
 
   it("开局和房间状态先保存，托管保存失败后可在重启房间续写日志", async () => {
     const dir = tmpDir("room-log");
-    const clock = new ManualClock();
+    const clock = new ManualRoomClock();
     const persistence = new FileRoomPersistence(dir);
     let archived: GameSnapshot["log"] = [];
     const snapshotsAtArchive: (GameSnapshot["log"] | undefined)[] = [];
@@ -258,7 +218,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       ({ engine }) => {
         archived = [...engine!.log];
       },
-      { clock: new ManualClock() },
+      { clock: new ManualRoomClock() },
     );
     try {
       const roomId = await playingRoom(registry);
@@ -282,9 +242,9 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
   });
 
   it("恢复真人提交后的交接点会继续原生 bot 出牌，原座重发取得原回执", async () => {
-    const persistence = new InMemoryPersistence();
+    const persistence = new MemoryRoomPersistence();
     const registry = new RoomRegistry(persistence, undefined, undefined, {
-      clock: new ManualClock(),
+      clock: new ManualRoomClock(),
     });
     const { room, token } = registry.createRoom({
       seatCount: 2,
@@ -317,7 +277,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       submissionId: "真人放弃购城",
       cmd: { type: "endDecision" },
     } as const;
-    const atHandoff = new InMemoryPersistence();
+    const atHandoff = new MemoryRoomPersistence();
     const accepted = await registry.submitFromSeat(roomId, 0, submission, () => {
       if (atHandoff.exists(roomId)) return;
       const saved = persistence.load(roomId);
@@ -330,7 +290,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       snapshot: { activeIndex: 1, turnPhase: "AwaitingJinnang" },
     });
 
-    const clock = new ManualClock();
+    const clock = new ManualRoomClock();
     const rebooted = new RoomRegistry(atHandoff, undefined, undefined, { clock, botStepMs: 1 });
     expect(rebooted.restoreAll(testMapProvider)).toBe(1);
     const restored = rebooted.get(roomId)!.engine!;
@@ -383,8 +343,8 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
   });
 
   it("#388 恢复播种咬合:恢复批基线按引用去重,重启后旧批不重发;新转移只追加新批", async () => {
-    const persistence = new InMemoryPersistence(); // 播种语义与介质无关,内存表聚焦引用契约
-    const clock1 = new ManualClock();
+    const persistence = new MemoryRoomPersistence(); // 播种语义与介质无关,内存表聚焦引用契约
+    const clock1 = new ManualRoomClock();
     const reg1 = new RoomRegistry(persistence, undefined, undefined, { clock: clock1 });
     const created = reg1.createRoom({
       seatCount: 2,

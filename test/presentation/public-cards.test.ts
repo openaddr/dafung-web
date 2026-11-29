@@ -87,7 +87,7 @@ it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", (
       0,
       undefined,
       null,
-      previous.reaction,
+      previous.pendingReaction?.view,
     ).filter(({ kind }) => kind === "publicCards");
   };
 
@@ -158,7 +158,7 @@ it("拼点前亮实际半路杀出，签面收场后报拦停地点和结果", a
     0,
     undefined,
     null,
-    before.reaction,
+    before.pendingReaction?.view,
   );
   const atDuel: unknown[] = [];
   const sink = createMemorySink();
@@ -221,7 +221,7 @@ it.each(["播放", "吸附", "重连"] as const)(
       fx.play(
         before.players.map(({ position }) => position),
         marchInspectionOf({ ...before, events: [] }),
-        before.reaction,
+        before.pendingReaction?.view,
       );
     }
     const visible = () => {
@@ -336,7 +336,7 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     fx.play(
       before.players.map(({ position }) => position),
       null,
-      before.reaction,
+      before.pendingReaction?.view,
     );
   }
   try {
@@ -393,7 +393,7 @@ it("丢弃积压时撤下旧牌，仍在等答的反识破可从摘要恢复", a
     fx.play(
       before.players.map(({ position }) => position),
       null,
-      before.reaction,
+      before.pendingReaction?.view,
     );
   };
   try {
@@ -449,7 +449,7 @@ it("同回合两张横征依次亮牌和结算，再亮出第二张的识破", a
       fx.play(
         before.players.map(({ position }) => position),
         null,
-        before.reaction,
+        before.pendingReaction?.view,
       );
     }
     expect(game.pendingReaction?.view).toMatchObject({ cardId: "识破诡计", userSeat: 1 });

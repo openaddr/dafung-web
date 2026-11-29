@@ -10,7 +10,13 @@ import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine, armHero } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { grantProperty, setDefense } from "@dafung/core/engine/planter";
+import {
+  giveJinnang,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setDefense,
+} from "@dafung/core/engine/planter";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -401,80 +407,65 @@ describe("事件流(#385 缺口 3):行军路径随事件 marchArrived.path", () 
     expect(march.path.traversed).toHaveLength(die);
   });
 
-  it("驻跸必停:capitalHalt 路径截断到都城(时机映射表从引擎 lastMove 取)", () => {
+  it("途经己方都城时，capitalHalt 将行军路径截断到都城", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    const t = testEngine(e);
-    const p = e.activePlayer;
-    t.placeActive((p.capitalIndex - 2 + e.board.count) % e.board.count); // 距都城 2 步:die>=3 必停
+    const seat = e.activeIndex;
+    const { capitalIndex } = e.activePlayer;
+    const { count } = e.board;
+    const from = (capitalIndex - 2 + count) % count;
+    const beforeCapital = (from + 1) % count;
+    placePlayer(e, seat, from);
+    pinDice(e, "march", [3]);
+
     beginGameEventBatch(e);
     e.rollAndMove();
     const events = e.snapshot().events;
-    if (e.presentation.lastRoll!.die < 3) return; // 未必停(骰面相关):不作断言
-    const halt = events.find(
-      (ev): ev is Extract<GameEvent, { kind: "capitalHalt" }> => ev.kind === "capitalHalt",
-    );
-    expect(halt).toBeDefined();
-    expect(halt!.path.landIndex).toBe(p.capitalIndex);
-    expect(halt!.path.traversed[halt!.path.traversed.length - 1]).toBe(p.capitalIndex);
+    expect(events.find(({ kind }) => kind === "diceRolled")).toMatchObject({ seat, die: 3 });
+    expect(events.find(({ kind }) => kind === "capitalHalt")).toMatchObject({
+      seat,
+      tileIndex: capitalIndex,
+      path: { from, landIndex: capitalIndex, traversed: [beforeCapital, capitalIndex] },
+    });
   });
 });
 
 describe("事件流(#385 缺口 5):拦检失败/中招/窃宝/技得银", () => {
-  it("拦检失败:拼点平/负产出 reactionFailed(点数与拦检城随事件;拦停成功则无)", () => {
+  it("拦检拼点落败时，reactionFailed 携带城主座位、拦检城和双方点数", () => {
     const e = makeEngine(3);
     finishSetup(e);
-    const t = testEngine(e);
-    const mover = e.activePlayer;
-    const moverSeat = e.players.indexOf(mover);
-    const ownerSeat = moverSeat === 0 ? 1 : 0;
-    const owner = e.players[ownerSeat];
-    const tile = MAP.board.tiles.find((x) => {
-      if (x.event != null || x.propertyId == null) return false; // 普通城(#826 全城池制)
-      if (x.index === mover.capitalIndex || x.index === owner.capitalIndex) return false;
-      const prev = MAP.board.at((x.index - 1 + MAP.board.count) % MAP.board.count);
-      return (
-        prev.event == null && (prev.propertyId == null || e.findOwner(prev.propertyId) == null)
-      );
-    });
-    expect(tile).toBeDefined();
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: tile!.propertyId!,
-      group: "g",
-      level: 1,
-      maxLevel: 4,
-      defense: 40,
-    });
-    owner.jinnangHand = ["半路杀出"];
-    owner.jinnangHandCount = 1;
-    t.place(moverSeat, (tile!.index - 1 + MAP.board.count) % MAP.board.count); // 前一格起行:必经城主城
+    const moverSeat = e.activeIndex;
+    const ownerSeat = 1 - moverSeat;
+    const propertyId = "prop-changan";
+    const tileIndex = e.board.tiles.findIndex((tile) => tile.propertyId === propertyId);
+    expect(tileIndex).toBeGreaterThanOrEqual(0);
+    expect(e.findOwner(propertyId)).toBeNull();
+    grantProperty(e, ownerSeat, propertyId, 1);
+    giveJinnang(e, ownerSeat, ["半路杀出"]);
+    placePlayer(e, moverSeat, (tileIndex - 1 + e.board.count) % e.board.count);
+    pinDice(e, "march", [2]);
+    pinDice(e, "duel", [3, 5]);
+
     beginGameEventBatch(e);
     e.rollAndMove();
-    if (e.turnPhase !== "AwaitingReaction") return; // 未开窗(骰步相关落点差异):不作断言
-    // 拼点预言:同种子探针骰续掷两把 = 城主/行人点数(resolveDuel 共用公共拼点)
-    const probe = createDice(e.dice.getRngState());
-    const aRoll = probe.rollDie();
-    const bRoll = probe.rollDie();
-    const expectFail = aRoll <= bRoll; // 平/负=城主拦检失败
+    expect(e.snapshot().events.find(({ kind }) => kind === "reactionOpened")).toMatchObject({
+      view: { kind: "march", userSeat: moverSeat, ownerSeat, tileIndex },
+    });
+
     beginGameEventBatch(e);
     e.respondReaction(ownerSeat, true, "半路杀出");
     const events = e.snapshot().events;
     expect(events[0]).toMatchObject({ kind: "reactionAnswered", seat: ownerSeat, use: true });
-    const fail = events.find(
-      (ev): ev is Extract<GameEvent, { kind: "reactionFailed" }> => ev.kind === "reactionFailed",
-    );
-    expect(fail != null).toBe(expectFail);
-    if (fail != null) {
-      expect(fail).toMatchObject({
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "reactionFailed",
         seat: ownerSeat,
         windowKind: "march",
-        tileIndex: tile!.index,
-        aRoll,
-        bRoll,
-      });
-    }
+        tileIndex,
+        aRoll: 3,
+        bRoll: 5,
+      }),
+    );
   });
 
   it("缓兵之计中招:产出 [jinnangAnnounced, jinnangInflicted],targetSeat=中招者", () => {

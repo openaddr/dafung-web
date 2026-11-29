@@ -732,7 +732,7 @@ describe("右栏珍宝交易", () => {
     setController(controller, guanzhongData);
     act(() => controller.resync());
     const el = mount();
-    const inspection = controller.seatView.snapshot.reaction;
+    const inspection = controller.seatView.snapshot.pendingReaction?.view;
     if (inspection?.kind !== "march") throw new Error("函谷关缺少拦检窗");
 
     act(() => {

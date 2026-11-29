@@ -9,9 +9,8 @@
 import { submitCapitalForSetup } from "../online/room-capitals";
 import { describe, it, expect } from "bun:test";
 import { createWorkerClock, latestWorkerClock } from "../../apps/client/src/app/net/worker-clock";
-import type { RoomClock } from "@dafung/core/room/room";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
+import { ManualRoomClock } from "./manual-room-clock";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
 
@@ -27,51 +26,10 @@ describe("createWorkerClock(真实 Worker)", () => {
   });
 });
 
-/** 手动时钟(测试注入):定时全部挂表,fireAll 手动推进——接线断言零真实等待。 */
-class ManualClock implements RoomClock {
-  private readonly pending = new Map<unknown, () => void>();
-  private seq = 0;
-  setTimeout(cb: () => void, _ms: number): unknown {
-    const id = ++this.seq;
-    this.pending.set(id, cb);
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle);
-  }
-  fireAll(): void {
-    const cbs = [...this.pending.values()];
-    this.pending.clear();
-    for (const cb of cbs) cb();
-  }
-  get size(): number {
-    return this.pending.size;
-  }
-}
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
 describe("RoomRegistry clock 注入(#399:编排节拍经注入时钟)", () => {
   it("#188 自动起摇看门狗走注入时钟:手动 fireAll 即代发 rollAndMove,对局推进", async () => {
-    const clock = new ManualClock();
-    const reg = new RoomRegistry(new InMemoryPersistence(), undefined, undefined, { clock });
+    const clock = new ManualRoomClock();
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
     const created = reg.createRoom({
       seatCount: 2,
       botIdx: new Set([1]),

@@ -61,8 +61,8 @@ it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征�
   await playLevy(shu, wu, wei);
   expect(shu.view.reaction).toMatchObject({ playable: [], canRespond: false });
   expect(shu.view.decisionOptions).toBeUndefined();
-  expect(shu.view.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, -1] });
-  expect(wu.view.snapshot.reaction).toMatchObject({ queriedBySeat: [1, -1] });
+  expect(shu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [-1, -1] });
+  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [1, -1] });
   expect(wu.view.reaction).toMatchObject({
     playable: [
       { cardId: "识破诡计", handIndex: 0 },
@@ -246,7 +246,7 @@ it.each([
   expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   await Promise.all(peers.map((peer) => peer.readUntil(eventFrame("reactionOpened"), "火烧开窗")));
-  expect(wu.view.snapshot.reaction).toMatchObject({
+  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({
     targets: { kind: "city", ids: [1, 2, 3] },
   });
   expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
@@ -254,7 +254,7 @@ it.each([
 
   if (restore) {
     await Promise.all(peers.map((peer) => peer.readUntil(answerFrame(1), "吴扣牌并开反识破窗")));
-    expect(shu.view.snapshot.reaction).toMatchObject({
+    expect(shu.view.snapshot.pendingReaction?.view).toMatchObject({
       userSeat: 1,
       counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });

@@ -149,10 +149,12 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const use = { type: "useJinnang", cardId: "火烧连营" } as const;
     apply(authority, replica, use);
     const announce = apply(authority, replica, { ...use, targets: [1] });
-    expect(replica.snapshot.reaction).toMatchObject({
+    expect(replica.snapshot.pendingReaction?.view).toMatchObject({
       targets: { kind: "city", ids: [1, 2] },
     });
-    expect(seatReplicaForTest(authority, 1).snapshot.reaction).toEqual(replica.snapshot.reaction);
+    expect(seatReplicaForTest(authority, 1).snapshot.pendingReaction?.view).toEqual(
+      replica.snapshot.pendingReaction?.view,
+    );
     expect(announce[0]).toMatchObject({ kind: "jinnangAnnounced", targetSeats: [1] });
     const from = loneTokenPosition(4);
     const to = loneTokenPosition(9);
@@ -215,7 +217,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     expect(replica.snapshot.players[1].cash).toBe(before + 10);
     expect(replica.snapshot.players[1].jinnangHand).toEqual(["识破诡计"]);
     expect(replica.snapshot.jinnangDiscard.at(-1)).toBe("火烧连营");
-    expect(replica.snapshot.reaction).toBeNull();
+    expect(replica.snapshot.pendingReaction).toBeNull();
     expect(replica.snapshot.turnPhase).toBe("Roll");
   });
 
@@ -239,7 +241,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
 
     const pending = JSON.parse(JSON.stringify(authority.snapshot()));
     const restored = seatReplicaForTest(authority, 1);
-    expect(restored.snapshot.reaction).toMatchObject({
+    expect(restored.snapshot.pendingReaction?.view).toMatchObject({
       targets: { kind: "seat", ids: [1, 2] },
       counter: { rootCardId: "连环计", rootUserSeat: 0, negatesRoot: true },
     });
@@ -809,7 +811,7 @@ describe("折叠投影器 · 城池族", () => {
       return withoutCities;
     });
     expect(() => extractBatchEvents(fxView(replica), incomplete)).toThrow("缺少受击城格");
-    expect(replica.snapshot.reaction).toBeNull();
+    expect(replica.snapshot.pendingReaction).toBeNull();
     expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
       { seat: 0, reason: "city-damage", delta: 5 },
       { seat: 0, reason: "city-damage", delta: 5 },
@@ -912,7 +914,7 @@ describe("折叠投影器 · 锦囊族", () => {
       negatesRoot: true,
       countered: { seat: 0, cardId: "识破诡计" },
     });
-    expect(replica.snapshot.reaction).toEqual(published);
+    expect(replica.snapshot.pendingReaction?.view).toEqual(published);
 
     const active = authority.pendingReaction?.view;
     const saved = authority.snapshot();
@@ -923,7 +925,7 @@ describe("折叠投影器 · 锦囊族", () => {
     expect(savedView.counter?.countered).not.toBe(active.counter?.countered);
     const restored = makeEngine(7, seats);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(saved)));
-    expect(seatReplicaForTest(restored, 2).snapshot.reaction).toEqual(published);
+    expect(seatReplicaForTest(restored, 2).snapshot.pendingReaction?.view).toEqual(published);
   });
 
   it("反识破跨批保留根计范围，最终折叠两座受击城和即时奖励", () => {
@@ -941,7 +943,8 @@ describe("折叠投影器 · 锦囊族", () => {
 
     submit({ type: "useJinnang", cardId: "火烧连营" });
     submit({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
-    expect(replica.snapshot.reaction).toMatchObject({
+    expect(replica.snapshot).not.toHaveProperty("reaction");
+    expect(replica.snapshot.pendingReaction?.view).toMatchObject({
       cardId: "火烧连营",
       targets: { kind: "city", ids: [1, 2] },
       queriedBySeat: [1],
@@ -952,15 +955,14 @@ describe("折叠投影器 · 锦囊族", () => {
       use: true,
       cardId: "识破诡计",
     });
-    expect(replica.snapshot.reaction).toMatchObject({
+    expect(replica.snapshot.pendingReaction?.view).toMatchObject({
       cardId: "识破诡计",
       targets: { kind: "city", ids: [1, 2] },
       queriedBySeat: [-1],
       counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });
     const recovered = seatReplicaForTest(authority, 1);
-    expect(recovered.snapshot.reaction).toEqual(replica.snapshot.reaction);
-    expect(recovered.snapshot.pendingReaction?.seq).toBe(replica.snapshot.pendingReaction?.seq);
+    expect(recovered.snapshot.pendingReaction).toEqual(replica.snapshot.pendingReaction);
     expect(
       replica.snapshot.events.find((event) => event.kind === "reactionOpened")?.view,
     ).toMatchObject({

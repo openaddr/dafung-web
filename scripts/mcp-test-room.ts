@@ -122,7 +122,7 @@ function decisionView({ snapshot, decisionOptions, ...interaction }: HeadlessPla
       pendingLand: snapshot.pendingLand,
       pendingDebt: snapshot.pendingDebt,
       lastLandOutcome: snapshot.lastLandOutcome,
-      reaction: snapshot.reaction,
+      reaction: snapshot.pendingReaction === null ? null : snapshot.pendingReaction.view,
       targetNetWorth: snapshot.targetNetWorth,
       isOver: snapshot.isOver,
       winner: snapshot.winner,

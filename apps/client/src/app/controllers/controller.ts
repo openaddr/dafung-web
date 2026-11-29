@@ -135,7 +135,7 @@ export abstract class GameController {
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
       stashEventBatch(msg.events);
-      this.fx.play(prePositions, previousInspection, before.reaction);
+      this.fx.play(prePositions, previousInspection, before.pendingReaction?.view);
     }
     this.checkRollSeal(true);
   }

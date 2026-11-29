@@ -2,7 +2,7 @@ import { GameEngine, type TurnPhase } from "../engine/authority";
 import { checkpointDicePins } from "../engine/dice";
 import { heroDismissalBlock, heroDismissalWindowBlock } from "../engine/hero-dismiss";
 import { isLogWarning } from "../engine/model";
-import { reactionAnswerError } from "../engine/reaction-window";
+import { reactionAnswerError, reactionQueriedOf } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import type { GameSnapshot } from "../engine/snapshot";
 import {
@@ -12,7 +12,6 @@ import {
 } from "../protocol/wire";
 import { activeSkillSubmissionError } from "./active-skill-decisions";
 import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
-import { reactionQueriedSeats } from "./bot-driver";
 import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
 import { recruitmentDecisionOf } from "./recruitment-decisions";
@@ -71,7 +70,7 @@ export function seatDecisionPointOf(room: RoomSession, seat: number): string | n
   if (e.turnPhase === "AwaitingReaction") {
     const pending = e.pendingReaction!;
     if (
-      !reactionQueriedSeats(pending.view).includes(seat) ||
+      !reactionQueriedOf(pending.view).includes(seat) ||
       pending.answers.some((a) => a.seat === seat)
     )
       return null;

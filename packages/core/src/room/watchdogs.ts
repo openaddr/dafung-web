@@ -12,10 +12,11 @@
 // 「到点动作」;行为(超时时长/触发动作/清理时机)与拆分前逐一对齐,由 room.test.ts
 // 与同种子对拍兜底。registry 经 WatchdogHost 注入房间侧操作;本模块零 WS/HTTP/fs 依赖。
 import type { GameCommand } from "../engine/authority";
+import { decisionSeatOf } from "../engine/decision-seat";
+import { reactionQueriedOf } from "../engine/reaction-window";
 // AUTO_ROLL_DELAY_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTO_ROLL_DELAY_MS } from "../engine/timings";
 import type { RoomClock, RoomEvent, RoomSession } from "./room";
-import { decisionSeatOf, reactionQueriedSeats } from "./bot-driver";
 import { reactionTimingOf } from "./reaction-deadline";
 import { seatControlled } from "./seat-projection";
 
@@ -138,7 +139,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         if (!host.isCurrentRoom(r) || !e || e.isOver || e.phase !== "Playing") return;
         if (e.turnPhase !== "AwaitingReaction" || e.pendingReaction == null) return;
         const pr = e.pendingReaction;
-        if (!reactionQueriedSeats(pr.view).includes(seat)) return;
+        if (!reactionQueriedOf(pr.view).includes(seat)) return;
         if (pr.answers.some((a) => a.seat === seat)) return;
         if (reactionTimingOf(r).remainingMs > 0) {
           reactionWait.arm(r, seat, onUpdate);
@@ -157,7 +158,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
       if (e?.turnPhase !== "AwaitingReaction") return;
       const pending = e.pendingReaction;
       if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的反应窗`);
-      for (const seat of reactionQueriedSeats(pending.view)) {
+      for (const seat of reactionQueriedOf(pending.view)) {
         if (pending.answers.some((a) => a.seat === seat)) {
           reactionWait.disarm(r.roomId, seat);
         } else {

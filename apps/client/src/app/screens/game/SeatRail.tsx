@@ -17,7 +17,7 @@ import "./seat-target.css";
 
 /** 体力色条转朱砂的濒耗竭线(原 SeatPopModal 单源迁本件,#1097 弹层退役;
  *  格上血条与诸侯详情体力条同规)。 */
-export const STAMINA_LOW = 30;
+const STAMINA_LOW = 30;
 
 /** 放逐标记阈值(#1378)读技表单源(core/skills fangzhu params;技表数据 bug
  *  当场炸出,不兜底)。 */

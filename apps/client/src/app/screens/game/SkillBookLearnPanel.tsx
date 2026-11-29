@@ -15,7 +15,7 @@ import type {
   SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
 import { JINNANG_WRONG_PHASE } from "./jinnang-play";
-import { TargetActionButton } from "./TargetActionBar";
+import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./skill-book-learn.css";
 

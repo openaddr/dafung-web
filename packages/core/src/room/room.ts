@@ -9,7 +9,9 @@
 // 设计见 docs/adr/0007-room-module-extraction.md;语义不变量见 ADR-0001/0002/0004/0005。
 import type { GameCommand, GameEngine, SeatConfig, TurnPhase } from "../engine/authority";
 import { isSingleCjk, MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "../engine/constants";
+import { decisionSeatOf } from "../engine/decision-seat";
 import { isLogWarning } from "../engine/model";
+import { reactionQueriedOf } from "../engine/reaction-window";
 // 国号重名前缀算法(E7/#19)下沉 core:大厅客户端用同一纯函数做重名预告,开局定稿同源
 import { resolveGuohaoClash } from "../engine/guohao";
 import type { LoadedMap } from "../engine/board-loader";
@@ -21,20 +23,16 @@ import {
   assembleDownlinkShot,
   autopilotDecisionOf,
   assembleGameLogDelta,
-  CALIBRATION_BACKED_KINDS,
-  CALIBRATION_EVENT_KINDS,
-  CALIBRATION_WINDOWS,
   INITIAL_GAME_LOG_CURSOR,
-  isPrivateJinnangStepBatch,
   lobbyView,
+  prepareDownlinkShot,
   projectGameLog,
   seatControlled,
+  shouldCalibrate,
   type GameLogCursor,
   type SeatDecisionCursor,
 } from "./seat-projection";
-// wire 协议编解码单源(#429):单机传输面下行装配已收口 seat-projection 的
-// assembleDownlinkShot 单口(#431,内用 wire 构造函数);元数据指纹仅复用 wire 序列化。
-// 本模块只管排空、校准判定与节流后的发送。
+// seat-projection 统一判定校准并装配下行。此处管理批次、端点与发送游标。
 import {
   encodeDownlink,
   type PlayerSubmission,
@@ -47,12 +45,7 @@ import {
   type RoomSubmissions,
   type StagedEngineChange,
 } from "./player-submissions";
-import {
-  decisionSeatOf,
-  driveBots as driveBotsSession,
-  reactionQueriedSeats,
-  type DriveBotsHost,
-} from "./bot-driver";
+import { driveBots as driveBotsSession, type DriveBotsHost } from "./bot-driver";
 import {
   deriveReactionDeadline,
   installReactionDeadline,
@@ -427,7 +420,7 @@ export class RoomRegistry {
     this.watchdogs.syncReaction(room, onUpdate);
     if (
       reactionTimingOf(room).remainingMs > 0 &&
-      reactionQueriedSeats(pending.view).some(
+      reactionQueriedOf(pending.view).some(
         (seat) => seatControlled(room, seat) && !pending.answers.some((a) => a.seat === seat),
       )
     ) {
@@ -958,9 +951,7 @@ export class RoomRegistry {
     this.batches.schedule(roomId, () => this.flushTransport(roomId));
   }
 
-  /** 自动下行复用 server.ts 的校准窗/节点/闭沿口径;事件先发、校准摘要随后。
-   *  共享触发登记由 seat-projection 的 CALIBRATION_* 提供。
-   *  异常终局通过 forceSnapshot 立即发完整状态。 */
+  /** 事件先发，校准摘要随后。异常终局通过 forceSnapshot 立即发完整状态。 */
   private flushTransport(roomId: string, forceSnapshot = false): void {
     const room = this.rooms.get(roomId);
     const eps = this.seatEndpoints.get(roomId);
@@ -968,32 +959,19 @@ export class RoomRegistry {
       this.batches.drain(roomId);
       return;
     }
-    const events = this.batches.drain(roomId);
+    const batch = this.batches.drain(roomId) ?? [];
     const e = room.engine;
-    const settled = e?.turnPhase ?? null;
     const prev = this.settledTurnPhase.get(roomId) ?? null;
-    this.settledTurnPhase.set(roomId, settled);
-    const batch = events ?? [];
-    const closeEdgeBatch =
-      batch.length === 0 || batch.some((event) => CALIBRATION_BACKED_KINDS.has(event.kind));
-    const calibrate =
-      e != null &&
-      (e.phase === "Setup" ||
-        batch.some((event) => CALIBRATION_EVENT_KINDS.has(event.kind)) ||
-        (settled != null &&
-          CALIBRATION_WINDOWS.has(settled) &&
-          !isPrivateJinnangStepBatch(prev, settled, batch)) ||
-        (prev != null && CALIBRATION_WINDOWS.has(prev) && closeEdgeBatch));
-    const withSnapshot = forceSnapshot || calibrate;
+    this.settledTurnPhase.set(roomId, e?.turnPhase ?? null);
+    const withSnapshot = forceSnapshot || shouldCalibrate(e, prev, batch);
     const online = this.transportOnlineSeats(roomId);
     const metaJson = encodeDownlink(lobbyView(room, online));
     const metaChanged = this.lastRoomMeta.get(roomId) !== metaJson;
     const capturedAt = Date.now();
+    const assembleForSeat = prepareDownlinkShot(room, online, batch, withSnapshot);
     for (const [seat, ep] of eps) {
       if (!ep.open) continue;
-      const shot = withSnapshot
-        ? assembleDownlinkShot(room, online, seat, batch, true)
-        : assembleDownlinkShot(room, online, seat, batch, false, this.seatDecisions.get(ep));
+      const shot = assembleForSeat(seat, this.seatDecisions.get(ep));
       if (shot.events !== null || shot.snapshot !== null)
         this.seatDecisions.set(ep, shot.decisionCursor);
       if (shot.events !== null) ep.send(shot.events);

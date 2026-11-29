@@ -18,79 +18,30 @@
 // 退出码:引擎抛错 = 发现 bug,逐 seed 报告且进程非零;回合上限未终局 = 平衡发现
 // (响亮上报,不算工具故障)。两者都看「终局率」行。
 import { resolve } from "node:path";
-import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
 import { SKILLS, isTriggerSkill } from "@dafung/core/engine/skills";
-import { driveToEnd } from "./whole-game";
+import { driveToEnd, wholeGameConfig } from "./whole-game";
 import { netWorth } from "@dafung/core/engine/networth";
 import { formatMoney } from "@dafung/core/engine/money";
-import type { SeatConfig } from "@dafung/core/engine/authority";
-import {
-  autoSetup,
-  builtinMapCatalog,
-  createEngine,
-  loadBuiltinMapById,
-  type GameConfig,
-} from "./engine-helpers";
+import { autoSetup, createEngine } from "./engine-helpers";
+import { parseBatchOptions } from "./sim-options";
 
 // 扩展包装载(#412,与 cli.ts/server.ts 同口径):坏包当场炸;空目录 = 合法零包。
 await loadExtensionPackages(resolve(process.env.EXTENSIONS_DIR ?? "./packages/core/extensions"));
 
-// ── 参数(严格解析:非法当场抛,零兜底)──
-function intValue(raw: string, label: string): number {
-  if (!/^-?\d+$/.test(raw)) throw new Error(`${label} 必须为整数,收到:${raw}`);
-  return parseInt(raw, 10);
-}
-const argv = process.argv.slice(2);
-const positionals: string[] = [];
-const flags = new Map<string, string>();
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  if (a.startsWith("--")) {
-    const key = a.slice(2);
-    if (key === "verbose") {
-      flags.set(key, "true");
-      continue;
-    }
-    if (key !== "map" && key !== "seats") throw new Error(`未知旗标 ${a}`);
-    const v = argv[i + 1];
-    if (v === undefined || v.startsWith("--")) throw new Error(`旗标 ${a} 缺值`);
-    flags.set(key, v);
-    i++;
-  } else {
-    positionals.push(a);
-  }
-}
-const N = positionals.length > 0 ? intValue(positionals[0], "局数") : 50;
-if (N <= 0) throw new Error(`局数必须为正整数,收到:${N}`);
-const SEED0 = positionals.length > 1 ? intValue(positionals[1], "起始 seed") : 1000;
-// 地图:--map 显式给定,缺省 = 清单首项(清单空/格式坏由 parseCatalog 当场抛,零兜底)
-const mapId = flags.get("map") ?? builtinMapCatalog()[0].id;
-const map = loadBuiltinMapById(mapId);
-const seatsRaw = flags.get("seats");
-const SEATS_N = seatsRaw !== undefined ? intValue(seatsRaw, "--seats") : STANDARD_SEAT_COUNT;
-if (SEATS_N < MIN_SEAT_COUNT || SEATS_N > MAX_SEAT_COUNT)
-  throw new Error(`--seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，收到 ${SEATS_N}`);
+const {
+  gameCount: N,
+  startSeed: SEED0,
+  lastSeed,
+  mapId,
+  mapName,
+  map,
+  seats,
+  verbose,
+} = parseBatchOptions(process.argv.slice(2));
 
 /** 回合上限，按全桌回合编号。触顶时报未终局。 */
 const TURN_CAP = 3000;
-
-// ── 座位与构造参数(全 bot;guohao 留空由 beginCapitalSelection 从字池分配,与 cli new 同口径)──
-const seats: SeatConfig[] = Array.from({ length: SEATS_N }, (_, i) => ({
-  name: `诸侯 ${i + 1}`,
-  isBot: true,
-}));
-function newEngine(seed: number) {
-  const config: GameConfig = {
-    seats,
-    targetNetWorth: map.targetNetWorth,
-    startingCash: map.startingCash,
-    startingTreasures: map.startingTreasures,
-    seed,
-    mapId,
-  };
-  return createEngine(config, true, map);
-}
 
 // ── 单局统计载体 ──
 interface GameStat {
@@ -120,7 +71,7 @@ interface GameStat {
 /** 跑一局到终局(或回合上限)。引擎抛错原样上抛 = 发现 bug,由批循环逐 seed 收账;
  *  相位守卫/无进展/僵死巡检在 driveToEnd 内(整局循环单源,#1161)。 */
 function runOne(seed: number): GameStat {
-  const e = newEngine(seed);
+  const e = createEngine(wholeGameConfig({ map, mapId, seed, seats }), true, map);
   autoSetup(e);
   const stat: GameStat = {
     seed,
@@ -185,7 +136,7 @@ for (let i = 0; i < N; i++) {
   try {
     const s = runOne(seed);
     stats.push(s);
-    if (flags.has("verbose") || !s.finished)
+    if (verbose || !s.finished)
       console.error(
         `[${i + 1}/${N}] seed=${seed} ${s.finished ? `终局 ${s.rounds} 轮(${s.winReason})` : "未终局(触回合上限)"}`,
       );
@@ -211,12 +162,11 @@ const avg = (arr: number[]) => (arr.length > 0 ? arr.reduce((a, b) => a + b, 0) 
 const num = (v: number) => v.toLocaleString("en-US");
 
 console.log(`═══ sim-batch:${N} 局全 bot 自对弈 ═══`);
-const mapEntry = builtinMapCatalog().find((e) => e.id === mapId);
 console.log(
-  `地图:${mapEntry ? mapEntry.name : mapId}(共 ${map.board.count} 格) 目标身价 ${formatMoney(map.targetNetWorth)} 起手 ${formatMoney(map.startingCash)}`,
+  `地图:${mapName}(共 ${map.board.count} 格) 目标身价 ${formatMoney(map.targetNetWorth)} 起手 ${formatMoney(map.startingCash)}`,
 );
 
-console.log(`座位:${SEATS_N} bot · 种子:${SEED0}–${SEED0 + N - 1}`);
+console.log(`座位:${seats.length} bot · 种子:${SEED0}–${lastSeed}`);
 
 // ── 对局面 ──
 console.log(`\n── 对局面 ──`);

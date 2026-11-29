@@ -5,52 +5,10 @@
 // 窗口期冻结停摆语义不变(ADR-0002 默认冻结)。InMemory 持久化,零 fs / 零 WS。
 import { describe, it, expect } from "bun:test";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomClock } from "@dafung/core/room/room";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
+import { ManualRoomClock } from "../infra/manual-room-clock";
 import { MAP } from "../../scripts/engine-helpers";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-
-/** 手动时钟(测试注入):定时全部挂表,fireAll 手动推进——接线断言零真实等待。 */
-class ManualClock implements RoomClock {
-  private readonly pending = new Map<unknown, () => void>();
-  private seq = 0;
-  setTimeout(cb: () => void, _ms: number): unknown {
-    const id = ++this.seq;
-    this.pending.set(id, cb);
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle);
-  }
-  fireAll(): void {
-    const cbs = [...this.pending.values()];
-    this.pending.clear();
-    for (const cb of cbs) cb();
-  }
-  get size(): number {
-    return this.pending.size;
-  }
-}
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const testMapProvider = (_id: string): LoadedMap => MAP;
@@ -59,9 +17,9 @@ const VALID_MAP_IDS = new Set(["guanzhong"]);
 /** 收集型观察者 + 注入手册时钟的 registry:保留窗到点全靠 fireAll 手动推进。 */
 function observedWith(opts: { retentionWindowMs: number }) {
   const events: Record<string, unknown>[] = [];
-  const clock = new ManualClock();
+  const clock = new ManualRoomClock();
   const reg = new RoomRegistry(
-    new InMemoryPersistence(),
+    new MemoryRoomPersistence(),
     (_roomId, event) => events.push(event as Record<string, unknown>),
     undefined,
     { ...opts, clock },
@@ -104,7 +62,7 @@ describe("RoomRegistry · 掉线座位保留窗(#380)", () => {
 
   it("retentionWindowMs=0(缺省)→ 不武装、到期无托管(历史纯冻结行为)", async () => {
     const events: Record<string, unknown>[] = [];
-    const reg = new RoomRegistry(new InMemoryPersistence(), (_roomId, event) =>
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), (_roomId, event) =>
       events.push(event as Record<string, unknown>),
     );
     const { roomId } = await startedRoom(reg, 3, [2]);

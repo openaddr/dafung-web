@@ -6,50 +6,19 @@
 // 用法:bun scripts/sim-digest.ts <seed> [--map <id>] [--seats <人数>] [--json <path>]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
-import { builtinMapCatalog, loadBuiltinMapById } from "./engine-helpers";
+import { parseDigestOptions } from "./sim-options";
 import { runWholeGame } from "./whole-game";
-import type { SeatConfig } from "@dafung/core/engine/authority";
 
-// ── 参数(严格解析:非法当场抛,零兜底)──
-function intValue(raw: string, label: string): number {
-  if (!/^-?\d+$/.test(raw)) throw new Error(`${label} 必须为整数,收到:${raw}`);
-  return parseInt(raw, 10);
-}
-const argv = process.argv.slice(2);
-const positionals: string[] = [];
-const flags = new Map<string, string>();
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  if (a.startsWith("--")) {
-    const key = a.slice(2);
-    if (key !== "map" && key !== "seats" && key !== "json") throw new Error(`未知旗标 ${a}`);
-    const v = argv[i + 1];
-    if (v === undefined || v.startsWith("--")) throw new Error(`旗标 ${a} 缺值`);
-    flags.set(key, v);
-    i++;
-  } else {
-    positionals.push(a);
-  }
-}
-if (positionals.length !== 1)
-  throw new Error(
-    `用法:bun scripts/sim-digest.ts <seed> [--map <id>] [--seats <人数>] [--json <path>]`,
-  );
-const SEED = intValue(positionals[0], "seed");
-const mapId = flags.get("map") ?? builtinMapCatalog()[0].id;
-const map = loadBuiltinMapById(mapId);
-const seatsRaw = flags.get("seats");
-const SEATS_N = seatsRaw !== undefined ? intValue(seatsRaw, "--seats") : STANDARD_SEAT_COUNT;
-if (SEATS_N < MIN_SEAT_COUNT || SEATS_N > MAX_SEAT_COUNT)
-  throw new Error(`--seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，收到 ${SEATS_N}`);
-const JSON_OUT = flags.get("json");
+const {
+  map,
+  mapId,
+  seats,
+  seed: SEED,
+  jsonOut: JSON_OUT,
+} = parseDigestOptions(process.argv.slice(2));
+const SEATS_N = seats.length;
 
 // ── 跑局 + 计时 ──
-const seats: SeatConfig[] = Array.from({ length: SEATS_N }, (_, i) => ({
-  name: `诸侯 ${i + 1}`,
-  isBot: true,
-}));
 const t0 = performance.now();
 const result = runWholeGame({
   map,

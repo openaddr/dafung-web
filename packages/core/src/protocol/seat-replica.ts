@@ -47,7 +47,6 @@ class SeatReplica {
     const { events, progress, decisionOptions, decisionDetails, reactionTiming } = frame;
     const next = foldEventBatch(this.state, events);
     const play = decisionOptions?.kind === "playJinnang" ? decisionOptions : null;
-    const reaction = progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null;
     this.state = {
       ...next,
       ...progress,
@@ -55,8 +54,7 @@ class SeatReplica {
       offeredHeroes: decisionDetails === undefined ? [] : decisionDetails.offeredHeroes,
       pendingJinnang: play === null ? null : play.pendingJinnang,
       pendingSkill: play === null ? null : play.pendingSkill,
-      pendingReaction: reaction,
-      reaction: reaction === null ? null : reaction.view,
+      pendingReaction: progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null,
     };
     if (progress.turnPhase !== "AwaitingSkillChoice") delete this.state.pendingSkillChoices;
     this.authorization = decisionOf(frame);

@@ -348,7 +348,6 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e2.restoreFromSnapshot(snap);
     expect(e2.turnPhase).toBe("AwaitingReaction");
     expect(e2.pendingReaction).toEqual(e.pendingReaction);
-    expect(e2.snapshot().reaction).toEqual(snap.reaction);
     // 恢复后按座次扣 x 的牌，横征暴敛作废。
     e2.respondReaction(y, true, "识破诡计");
     expect(e2.pendingReaction).toBeNull();
@@ -373,6 +372,7 @@ describe("半路杀出(MarchPassedCity 反应窗)", () => {
     e.rollAndMove();
     expect(e.turnPhase).toBe("AwaitingReaction");
     const snapshot = JSON.parse(JSON.stringify(e.snapshot())) as ReturnType<GameEngine["snapshot"]>;
+    expect(snapshot).not.toHaveProperty("reaction");
     const restored = makeEngine(123);
     restored.restoreFromSnapshot(snapshot);
     beginGameEventBatch(restored);
