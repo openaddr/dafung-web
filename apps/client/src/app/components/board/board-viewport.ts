@@ -8,7 +8,8 @@ export interface ViewBox {
 }
 
 const PAD_SIDE = 180;
-const PAD_TOP = 220;
+// 沙盘的上沿留给亮牌，地形仍铺满画幅。所有演出共用同一取景。
+const PAD_TOP = 580;
 const PAD_BOTTOM = 180;
 const BREATH = 1.04;
 

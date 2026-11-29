@@ -828,7 +828,7 @@ function GameScreenLive({
             <HintBar
               hint={hint}
               level={hintLevel}
-              overlayTopClass="top-[var(--match-announce-space)]"
+              overlayTopClass="top-[var(--match-announce-height)]"
             />
           )}
         </section>
