@@ -71,7 +71,7 @@ it("没有应答窗的锦囊仍从实际席位亮出，短停后收牌", async (
 
 it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", () => {
   const game = match(false, true);
-  giveJinnang(game, 0, ["横征暴敛"]);
+  giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
   giveJinnang(game, 1, ["识破诡计", "识破诡计"]);
   giveJinnang(game, 2, ["识破诡计"]);
   expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
@@ -106,27 +106,29 @@ it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", (
     negatesRoot: true,
     stage: "waiting",
   });
-  expect(play(2)).toMatchObject([
+  expect(play(0)).toMatchObject([
     {
       enter: "response",
       table: {
         root: { seat: 0 },
         countered: { seat: 1, cardId: "识破诡计" },
-        response: { seat: 2 },
+        response: { seat: 0 },
         negatesRoot: false,
         stage: "waiting",
       },
     },
   ]);
-  expect(game.players[2].jinnangHand).toEqual([]);
+  expect(game.players[0].jinnangHand).toEqual([]);
+  expect(game.players[2].jinnangHand).toEqual(["识破诡计"]);
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toMatchObject({
     root: { seat: 0, cardId: "横征暴敛" },
     countered: { seat: 1, cardId: "识破诡计" },
-    response: { seat: 2, cardId: "识破诡计" },
+    response: { seat: 0, cardId: "识破诡计" },
     negatesRoot: false,
     stage: "waiting",
   });
   expect(game.respondReaction(1, false)).toBeUndefined();
+  expect(game.players[0].cash).toBe(10400);
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 

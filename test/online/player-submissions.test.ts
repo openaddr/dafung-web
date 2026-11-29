@@ -479,8 +479,9 @@ it("受问席提交收回托管后取回原反应窗授权与剩余时间", asyn
   }
 });
 
-it("各受问席独立作答；同席进入下一轮识破后首次迟到的原应答保留牌和新窗机会", async () => {
+it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留手牌和新窗机会", async () => {
   const { room, roomId, registry, engine } = await playingRoom();
+  giveJinnang(engine, 0, ["军情密探", "连环计"]);
   giveJinnang(engine, 1, ["识破诡计"]);
   giveJinnang(engine, 2, ["识破诡计"]);
   const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
@@ -525,6 +526,12 @@ it("各受问席独立作答；同席进入下一轮识破后首次迟到的原�
   expect(seatDecisionPointOf(room, 1)).toBeNull();
   expect(seatDecisionPointOf(room, 2)).toBe(decline.decisionPoint);
   expect((await registry.submitFromSeat(roomId, 2, decline)).outcome).toBe("accepted");
+  expect(engine.pendingReaction).toBeNull();
+  const peek = { type: "useJinnang", cardId: "军情密探", handIndex: 0 } as const;
+  for (const [step, targets] of [undefined, [2]].entries()) {
+    const play = submission(room, 0, `军情密探步骤${step}`, { ...peek, targets });
+    expect((await registry.submitFromSeat(roomId, 0, play)).outcome).toBe("accepted");
+  }
   const next = submission(room, 2, "新窗不用", { type: "respondReaction", seat: 2, use: false });
   expect(next.decisionPoint).not.toBe(late.decisionPoint);
   expect(await registry.submitFromSeat(roomId, 2, late)).toMatchObject({

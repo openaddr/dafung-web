@@ -240,7 +240,6 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
  *  代驾特殊分支)。
  *  - 识破诡计:bot 只护己利——公告伤我利才考虑,净值贪心(估损 > 牌值底价才出):
  *    根窗拆对自身不利的锦囊，链环可恢复己计或再次取消会伤及自身的对手锦囊。
- *    替他人拆招是人玩家专属政局玩法,bot 不做。
  *  - 半路杀出:确定性启发——行人现金全场第一(严格大于其余存活者)才拦,否则不拦。 */
 export function botReactionDecision(engine: GameEngine, seat: number): ReactionDecision {
   const pr = engine.pendingReaction;

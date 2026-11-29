@@ -579,9 +579,6 @@ it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
 
   submit(g, { type: "useJinnang", cardId });
   receive(g, replica, active);
-  expect(replica.snapshot.turnPhase).toBe("AwaitingReaction");
-  submit(g, { type: "respondReaction", seat: next, use: false });
-  receive(g, replica, active);
   expect(replica.snapshot.turnPhase).toBe("Roll");
 
   beginGameEventBatch(g);

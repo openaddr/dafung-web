@@ -196,7 +196,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
   }
 });
 
-it("连环计保留已定目标和返回步骤，仅让受询且未跳过反应的座位应答", async () => {
+it("连环计保留已定目标和返回步骤，只有被锦囊指向的持牌席可以应答", async () => {
   const rooms = new McpTestRooms();
   try {
     const { credentials: host, clockToken } = rooms.create({
@@ -279,7 +279,7 @@ it("连环计保留已定目标和返回步骤，仅让受询且未跳过反应�
       canConfirm: true,
       canCancel: true,
     });
-    await act(room, respondent, { type: "muteReactions" });
+    await act(room, respondent, { type: "pass" });
 
     await act(room, host, { type: "selectCard", handIndex: 0 }, "draft");
     await act(room, host, { type: "confirm" });
@@ -287,7 +287,7 @@ it("连环计保留已定目标和返回步骤，仅让受询且未跳过反应�
     await act(room, host, { type: "confirm" });
     expect(projectMcpSeatDecision(room.observe(respondent))).toMatchObject({
       status: "waiting",
-      turnPhase: "AwaitingReaction",
+      turnPhase: "Roll",
       decisionPoint: null,
     });
   } finally {

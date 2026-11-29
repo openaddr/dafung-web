@@ -49,7 +49,7 @@ export interface JinnangReactionView {
   targets: { kind: "city" | "seat"; ids: number[] };
   /** 当前识破站住时，根计作废或恢复。 */
   counter?: JinnangCounterView;
-  /** [per-seat private] 被询问座位集(持识破诡计者,使用者除外;god-view 全集,投影见类型头注释)。 */
+  /** [per-seat private] 被询问座位集(符合应答资格的持牌目标;god-view 全集,投影见类型头注释)。 */
   queriedBySeat: number[];
   /** 开窗时长(毫秒,#284):引擎开窗时查 `constants.ts` `REACTION_WINDOW_MS` 写入,
    *  随 view 走——客户端横幅/倒计时投影读此字段,不再各自引常量表(单源收口;
@@ -168,14 +168,19 @@ export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]
   march: "ambush",
 };
 
-/** 原锦囊与反识破沿用同一套应答资格。 */
-export function counterResponders(g: GameEngine, announcerSeat: number): number[] {
+/** 只询问此牌针对的、仍在场并持有识破的其他诸侯。 */
+export function counterResponders(
+  g: GameEngine,
+  announcerSeat: number,
+  targetSeats: readonly number[],
+): number[] {
   return g
     .alivePlayers()
     .map((player) => g.players.indexOf(player))
     .filter(
       (seat) =>
         seat !== announcerSeat &&
+        targetSeats.includes(seat) &&
         g.players[seat].jinnangHand.some(
           (cardId) => jinnangCardOf(cardId).effect.kind === REACTION_EXPECT.jinnang,
         ),
@@ -229,7 +234,7 @@ export function openReactionWindow(
   if (g.pendingReaction === pr) g.turnPhase = "AwaitingReaction";
 }
 
-/** 反应窗被询问座位集(view 单源:jinnang=queriedBySeat 持识破者全集;march=[城主])。
+/** 反应窗被询问座位集(view 单源:jinnang=queriedBySeat;march=[城主])。
  *  同式镜像:packages/core/src/room/bot-driver.ts reactionQueriedSeats(传输层,#331 自 room.ts 挪入)、
  *  src/app/controllers/reaction.ts(app 层单源,react-local/online/Banner 消费)——三层注释互指。 */
 export function reactionQueriedOf(view: ReactionView): number[] {
@@ -378,7 +383,7 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
   announceCounterLink(g, play, payload, view.targets);
 }
 
-/** 反识破逐环沿用根计影响范围，只询问本环出牌者之外的持牌诸侯。 */
+/** 反识破公告沿用根计影响范围，应答资格按本张识破针对的座位决定。 */
 function announceCounterLink(
   g: GameEngine,
   { seat, cardId }: ReactionPlay,
@@ -393,6 +398,7 @@ function announceCounterLink(
   const root = { userSeat: rootUserSeat, cardId: rootCardId, targets: rootTargets };
   const negatesRoot = previous.kind === "jinnang" || !previous.negatesRoot;
   const counteredSeat = previous.userSeat;
+  const targetSeats = [counteredSeat];
   const responder = g.players[seat];
   const countered = g.players[counteredSeat];
   g.logEvent(
@@ -405,11 +411,11 @@ function announceCounterLink(
     subject: seat,
     cardId,
     reaction: true,
-    targetSeats: [counteredSeat],
+    targetSeats,
   });
 
   const payload = { kind: "counter", userSeat: seat, cardId, root, negatesRoot } as const;
-  const queried = counterResponders(g, seat);
+  const queried = counterResponders(g, seat, targetSeats);
   if (queried.length === 0) {
     settleCounterStands(g, payload);
     return;
