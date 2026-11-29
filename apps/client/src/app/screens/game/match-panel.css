@@ -1,4 +1,5 @@
 .match-panel {
+  --match-panel-control-inset: 16px;
   position: relative;
   z-index: 4;
   display: flex;
@@ -88,7 +89,7 @@
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  min-block-size: calc(var(--touch-primary) + 20px);
+  min-block-size: calc(var(--touch-primary) + var(--match-panel-control-inset) + 12px);
 }
 
 .match-panel .game-dialog-restore {
@@ -112,9 +113,17 @@
   background: linear-gradient(var(--color-match-wood-surface), var(--color-match-wood-shade));
 }
 
+.match-panel-content,
+.match-panel-footer,
+.match-panel .pilebtns {
+  padding-inline-end: var(--match-panel-control-inset);
+  padding-block-end: var(--match-panel-control-inset);
+}
+
 .match-panel .gbtn {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 3px;

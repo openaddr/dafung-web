@@ -193,9 +193,8 @@
 }
 
 .capital-pick-controls :is(.capital-pick-cancel, .capital-pick-confirm) {
-  padding-inline: 8px;
+  padding-inline: 3px;
   border-radius: 4px;
-  white-space: nowrap;
   touch-action: manipulation;
 }
 
@@ -207,4 +206,5 @@
 .capital-pick-confirm {
   flex: 1;
   min-block-size: var(--touch-primary);
+  min-inline-size: var(--touch-primary);
 }
