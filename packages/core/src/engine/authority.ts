@@ -51,7 +51,6 @@ import {
   type BankruptcyAsset,
   deliverEscrow,
   payOrLiquidate,
-  returnEscrowToSeller,
 } from "./bankruptcy";
 // 珍宝+城主交涉域(#322,ADR-0019):抽宝拼点(珍宝城落格固定事件位,#825)、
 // 城主交涉(escrow 托管)在 treasure-flow.ts,壳内同名方法薄委托转发;与数据表
@@ -94,6 +93,7 @@ import {
   abortGame,
   CMD_BRIEF,
   type GameEvent,
+  type MarchArrivedBody,
 } from "./game-events";
 import { formatMoney } from "./money";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STAMINA_MAX, STARTING_STAMINA } from "./constants";
@@ -565,13 +565,17 @@ export class GameEngine {
 
   /** 行军落格收尾:薄委托 → movement-flow.settleMarchLanding
    *  (reaction-window 拦检续走经此回调)。 */
-  settleMarchLanding(mover: Player, landIndex: number): void {
-    settleMarchLanding(this, mover, landIndex);
+  settleMarchLanding(
+    mover: Player,
+    landIndex: number,
+    interceptedBy?: MarchArrivedBody["interceptedBy"],
+  ): void {
+    settleMarchLanding(this, mover, landIndex, interceptedBy);
   }
 
   // ──────────────────────────── 反应窗(#281,ADR-0017)────────────────────────────
   // 域逻辑在 reaction-window.ts(ADR-0019 委托式拆分,#318):开窗/应答/识破窗结算/
-  // 拦检窗结算/拦停止步/续走/拼点均为自由函数,首参接引擎实例。壳内仅留:
+  // 拦检窗结算/拦停止步/续走均为自由函数,首参接引擎实例。壳内仅留:
   //  - 公共方法 respondReaction 薄委托(外部 importer 无感);
   //  - 域外挂点 openReactionWindow 私有薄委托已随 #323 移动结算域迁出而删:唯一调用点
   //    marchTraverse 进了 movement-flow.ts,与锦囊执行(#319)同款改直调已导出的自由函数。
@@ -643,8 +647,7 @@ export class GameEngine {
   // ──────────────────────────── 珍宝交涉(公道买卖/坐地起价) ────────────────────────────
   // 域逻辑在 treasure-flow.ts(#322,ADR-0019 委托式拆分):抽宝拼点(drawTreasureAt)
   // 与城主交涉(resolveTreasureOwner)均为自由函数,首参接引擎实例;
-  // 与数据表 treasures.ts 分层(流程≠数据)。escrow 托管两步经 bankruptcy.ts 的壳上薄委托
-  // g.deliverEscrow/g.returnEscrowToSeller 往返消费。壳内仅留同名方法薄委托:公共入口
+  // 与数据表 treasures.ts 分层(流程≠数据)。托管珍宝的交割经 g.deliverEscrow 委托。
   // resolveTreasureOwner(UI/bot/联机经 submitCommand 分发)+ 抽宝拼点(落格固定事件位,
   // movement-flow resolveCityEvent 消费,#825);交易链终端一律 endTurn,链尾探宝钩子
   // 已随 #825 迁移拆除(finishTradeChain 退役)。
@@ -666,7 +669,7 @@ export class GameEngine {
   }
 
   // ──────────────── 破产清算(变卖资产自救)+ 交割托管(#321,ADR-0019)────────────────
-  // 域逻辑在 bankruptcy.ts(#321):escrow 交割/退回(deliverEscrow/returnEscrowToSeller)、
+  // 域逻辑在 bankruptcy.ts(#321):托管交割及归回牌堆、
   // 付款或清算(payOrLiquidate)、破产资产留痕(seizeBankruptAssetsTraced)、
   // 破产善后(finalizeBankruptcy)、整批出售并清偿(confirmBankruptcySettle)与认破产
   // (declareBankruptcy)均为自由函数,首参接引擎实例;与 economy.ts 分层(清算
@@ -676,11 +679,6 @@ export class GameEngine {
    *  (#321 去私有化 ADR-0019 条款 3:escrow 挂起后的交割/退还两步,壳与域双向消费)。 */
   deliverEscrow(): void {
     deliverEscrow(this, false);
-  }
-
-  /** 交割托管:买家破产 → 未付款的托管珍宝退回卖家。薄委托 → bankruptcy.returnEscrowToSeller。 */
-  returnEscrowToSeller(): void {
-    returnEscrowToSeller(this);
   }
 
   /** 付款或触发清算:现金够即扣款("ok"),不足统一进入 AwaitingBankruptcySettle("liquidating")。

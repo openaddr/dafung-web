@@ -8,15 +8,6 @@ export interface EffectBox {
 
 /** 画笔/动画与包络共用的形状参数;CSS由消费点注入变量,不再另藏一份峰值。 */
 export const POINT_MOTION = {
-  float: {
-    startScale: 0.6,
-    peakScale: 1.15,
-    peakY: -10,
-    endY: -60,
-    stroke: 1,
-    miterLimit: 4,
-  },
-  tag: { startY: 8, revealY: -6, holdY: -14, endY: -36, peakScale: 1 },
   coin: {
     radius: 11,
     haloStroke: 6,
@@ -123,21 +114,6 @@ export function unionEffectBoxes(first: EffectBox, ...rest: EffectBox[]): Effect
     y,
     width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
     height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
-  };
-}
-
-/** 围绕fill-box中心缩放,再包含整段上/下移;描边外扩在调用前完成。 */
-export function translatedScaleBox(
-  box: EffectBox,
-  maxScale: number,
-  minY: number,
-  maxY: number,
-): EffectBox {
-  return {
-    x: box.x - (box.width * (maxScale - 1)) / 2,
-    y: box.y - (box.height * (maxScale - 1)) / 2 + minY,
-    width: box.width * maxScale,
-    height: box.height * maxScale + maxY - minY,
   };
 }
 

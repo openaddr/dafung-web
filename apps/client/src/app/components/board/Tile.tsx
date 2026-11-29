@@ -4,20 +4,68 @@ import type { TileEvent } from "@dafung/core/engine/board";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CityBurningBadge } from "./CityBurningBadge";
-import { CITY_EVENTS, type CityScene } from "./city-scene";
+import { CITY_EVENTS, type CityScene, type TileVisualState } from "./city-scene";
 import { Building } from "./tile-building";
 
 const colors = Theme.cityArt;
 
-function StonePlinth({ neutral }: { neutral: boolean }) {
+const PLINTH = "M-55 13Q-49 6 -36 6H36Q49 6 55 13L53 20Q38 25 0 25T-53 20Z";
+
+type CityHighlight = TileVisualState["firePreview"] | "focus";
+
+function StonePlinth({ state, highlight }: { state: TileVisualState; highlight: CityHighlight }) {
+  const pattern = useId();
+  const neutral = state.level === null;
+  const own = highlight === "own";
+  const fire = own || highlight === "affected";
+  const range = highlight === "range";
+  const focus = highlight === "focus";
+  const fill = fire
+    ? colors.firePlinth
+    : focus
+      ? colors.focusedPlinth
+      : neutral
+        ? colors.neutralPlinth
+        : colors.plinth;
+  const edge =
+    fire || range
+      ? colors.firePlinthEdge
+      : focus
+        ? colors.focusedPlinthEdge
+        : neutral
+          ? colors.neutralPlinthEdge
+          : colors.plinthEdge;
   return (
     <g transform={neutral ? "scale(0.82 1)" : undefined}>
       <ellipse cy={14} rx={57} ry={12} fill={rgba(Theme.bgDeep, 0.2)} />
+      {own && (
+        <defs>
+          <pattern
+            id={pattern}
+            width={13}
+            height={13}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(35)"
+          >
+            <rect width={13} height={13} fill={rgba(colors.friendlyFireLight)} />
+            <rect width={5} height={13} fill={rgba(colors.friendlyFireDark)} />
+          </pattern>
+        </defs>
+      )}
+      {fire && (
+        <path
+          d={PLINTH}
+          fill="none"
+          stroke={rgba(colors.firePlinthHalo)}
+          strokeWidth={state.isCityPicked ? 11 : 8}
+        />
+      )}
       <path
-        d="M-55 13Q-49 6 -36 6H36Q49 6 55 13L53 20Q38 25 0 25T-53 20Z"
-        fill={rgba(neutral ? colors.neutralPlinth : colors.plinth)}
-        stroke={rgba(neutral ? colors.neutralPlinthEdge : colors.plinthEdge)}
-        strokeWidth={1.6}
+        d={PLINTH}
+        fill={own ? `url(#${pattern})` : rgba(fill)}
+        stroke={rgba(edge)}
+        strokeWidth={fire || focus || range ? 4 : 1.6}
+        strokeDasharray={range ? "7 5" : undefined}
       />
     </g>
   );
@@ -27,12 +75,18 @@ function NamePlaque({
   name,
   owner,
   capital,
+  highlight,
 }: {
   name: string;
   owner: number | null;
   capital: boolean;
+  highlight: CityHighlight;
 }) {
   const seat = owner === null ? null : playerSealPaint(owner);
+  const fire = highlight === "own" || highlight === "affected";
+  const focus = highlight === "focus";
+  const fill = fire ? colors.firePlaque : focus ? colors.focusedPlaque : seat?.fill;
+  const ink = fire ? colors.fireInk : focus ? colors.focusedInk : seat?.ink;
   const fontSize = 21;
   const width = Math.max(62, [...name].length * fontSize + 12);
   const height = seat === null ? 23 : 29;
@@ -52,7 +106,7 @@ function NamePlaque({
         width={width}
         height={height}
         rx={4}
-        fill={rgba(seat === null ? colors.neutralPlaque : seat.fill)}
+        fill={rgba(fill ?? colors.neutralPlaque)}
         stroke={rgba(capital ? colors.capitalOuterEdge : colors.plaqueEdge, capital ? 1 : 0.65)}
         strokeWidth={capital ? 4 : 1.5}
       />
@@ -73,11 +127,13 @@ function NamePlaque({
         textAnchor="middle"
         fontFamily="var(--font-deco)"
         fontSize={fontSize}
-        fill={rgba(seat === null ? colors.neutralInk : seat.ink)}
+        fill={rgba(ink ?? colors.neutralInk)}
       >
         {name}
       </text>
-      {seat === null ? null : (
+      {seat === null ? null : fire || focus ? (
+        <rect x={-11} y={36} width={22} height={3.5} rx={1.75} fill={rgba(seat.fill)} />
+      ) : (
         <path d={seat.mark} transform="translate(-11 34) scale(1.8)" fill={rgba(seat.markInk)} />
       )}
     </g>
@@ -177,9 +233,13 @@ export const Tile = memo(function Tile({
   state,
   rasterSource = false,
 }: CityScene & { rasterSource?: boolean }) {
-  const neutral = state.level === null;
   const capital = state.capitalColorIndex !== null;
-  const outlined = state.isActive || state.isCityPicked || state.capitalCandidateOrder !== null;
+  const focus = state.isSeatHolding || state.isSeatLocation || state.reactionTarget === "march";
+  const highlight: CityHighlight =
+    state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null);
+  const outlined =
+    highlight === null &&
+    (state.isActive || state.isCityPicked || state.capitalCandidateOrder !== null);
   return (
     <g
       data-city-art={rasterSource ? tile.index : undefined}
@@ -197,8 +257,13 @@ export const Tile = memo(function Tile({
           strokeWidth={state.isCityPicked ? 5 : 2.5}
         />
       ) : null}
-      <StonePlinth neutral={neutral} />
-      <NamePlaque name={tile.name} owner={state.ownerColorIndex} capital={capital} />
+      <StonePlinth state={state} highlight={highlight} />
+      <NamePlaque
+        name={tile.name}
+        owner={state.ownerColorIndex}
+        capital={capital}
+        highlight={highlight}
+      />
       {state.level !== null && state.defense !== null ? (
         <CityDefenseShield defense={state.defense} level={state.level} />
       ) : null}

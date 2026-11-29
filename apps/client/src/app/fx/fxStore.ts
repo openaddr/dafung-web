@@ -8,12 +8,7 @@ import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { FX, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
-import type {
-  MarchArrival,
-  MarchReadout,
-  SkillFloatTone,
-  TreasureExplorationEvent,
-} from "./presentation";
+import type { MarchArrival, MarchReadout, TreasureExplorationEvent } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -35,25 +30,11 @@ function burstCoinScatter(count: number): Array<{ dx: number; dy: number }> {
   }));
 }
 
-export interface FloaterFx {
+interface CoinRainFx {
   id: number;
-  durationMs: number;
-  /** 棋盘逻辑坐标(SVG 系)。 */
   x: number;
   y: number;
-  /** 正=收入(绿)/负=支出(红)，null 单独显示补给铜钱雨。 */
-  amount: number | null;
-  /** 补给类再撒一把铜钱雨(旧 kind==="supply")。 */
-  coins: boolean;
-  /** 补给雨铜钱落点(spawn 拍烤死,SUPPLY_COINS 枚):曾在 FxLayer 渲染期
-   *  Math.random 现算,fx 层任何 spawn/cleanup 触发的重渲都会重写在飞铜钱的
-   *  keyframe 目标(落点中途瞬移+多付一次失效)——#1140 渲染税,散布归产线单源。 */
   coinScatter: ReadonlyArray<{ dx: number; dy: number }>;
-  /** 文案浮字(ADR-0013 唯一选项自动执行轻提示):非空时替代金额渲染。 */
-  text?: string;
-  /** 技能演出档(#850):cast=主动技施展浮字升档(1.0×/玩家色细描边,色随件烤定);
-   *  tag=被动技名小签(短签全长 FX.skillTagMs)。缺省=普通文案浮字。 */
-  skill?: SkillFloatTone;
 }
 
 export interface SealFx {
@@ -64,16 +45,6 @@ export interface SealFx {
   /** 印色档(S7):缺省朱砂深底;gold=漆金印(探宝「得」)。 */
   tone?: "gold";
   onLanding?: () => void;
-}
-
-/** 驻跸条带在沙盘知会槽内依序展示。 */
-interface HaltNoticeFx {
-  kind: "halt";
-  id: number;
-  guohao: string;
-  /** 玩家色 rgba 字符串(--player-color)。 */
-  color: string;
-  cityName: string;
 }
 
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
@@ -98,7 +69,7 @@ export interface InkBlotFx {
 }
 
 /** 铜钱撒落(S7 破产仪式第三拍):count 枚一次性径向抛撒(≠补给铜钱雨的定数 6)。
- *  scatter = 每枚落点(spawn 拍烤死,理由同 FloaterFx.coinScatter #1140)。 */
+ *  scatter = 每枚落点(spawn 拍烤死,归产线固定，避免重绘抽新落点)。 */
 export interface CoinBurstFx {
   id: number;
   x: number;
@@ -175,30 +146,12 @@ export interface OwnFlashFx {
 }
 
 let nextId = 1;
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
 let finishTreasureExploration: (() => void) | undefined;
 
-/** 槽空时取队首的驻跸知会，显示时触发门闩声，期满后接下一条。 */
-const pumpNotice = () => {
-  const s = useFxStore.getState();
-  if (s.notice !== null || s.noticeQueue.length === 0) return;
-  const [next, ...queue] = s.noticeQueue;
-  const { onShow, ...notice } = next;
-  noticeTimer = setTimeout(() => {
-    noticeTimer = undefined;
-    useFxStore.setState({ notice: null });
-    pumpNotice();
-  }, FX.haltBannerMs);
-  useFxStore.setState({ notice, noticeQueue: queue });
-  onShow();
-};
-
 interface FxState {
-  floaters: FloaterFx[];
+  coinRains: CoinRainFx[];
   seals: SealFx[];
-  /** 当前展示的驻跸知会。 */
-  notice: HaltNoticeFx | null;
   publicCards: PublicCardsFx | null;
   /** 等待出场的亮牌。按事件身份登记，播放或作废时退账。 */
   pendingPublicCards: readonly PublicCardsCue[];
@@ -209,8 +162,6 @@ interface FxState {
   treasureExploration: TreasureExplorationEvent | null;
   /** 落格探宝入队即登记，结果读完或演出作废时释放。 */
   pendingTreasureExplorations: readonly TreasureExplorationEvent[];
-  /** 知会排队(#732):同槽互斥——展示中的知会播完(时长到)才从队首取下一条。 */
-  noticeQueue: Array<HaltNoticeFx & { onShow: () => void }>;
   /** 出牌指示线(#281 P2-E)。 */
   jinnangLines: JinnangLineFx[];
   /** 窥探弹层(#575):null=关闭(关闭即清,无任何残留)。 */
@@ -244,16 +195,12 @@ interface FxState {
    *  HandRack 卡牌段选中/取消即挂摘,FxLayer 经 body portal 渲染(opacity 过渡
    *  走 --dur-med;开关是本机窗态,非表现事件,不进 present 管线)。 */
   spotlight: boolean;
-  /** 全屏签面 overlay 活动中(#849 棒2):掷骰签面(DiceOverlay)或拼点签面
-   *  (DuelSignsOverlay)在场的真值窗——编排器(present)在两张 overlay 的挂→摘
-   *  区间置位/复位。消费见 orchestrator:批内同步件遇 overlay 活动延后到收场补发
-   *  (同步件画在 z-45 幕下不可见);store 只装状态,互斥判据(批内前视)在编排侧。 */
+  /** 拼点签面在场。编排器在关幕后补发遮挡期间的同步演出。 */
   overlayActive: boolean;
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
 
-  spawnFloater(x: number, y: number, amount: number | null, coins: boolean): void;
-  spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;
+  spawnCoinRain(x: number, y: number): void;
   stampSeal(x: number, y: number, char: string, tone?: "gold", onLanding?: () => void): void;
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
   /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
@@ -261,8 +208,6 @@ interface FxState {
   revealPeek(ev: Omit<PeekFx, "id">): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
-  /** 驻跸知会入队，在显示时调用 onShow。 */
-  showHaltBanner(guohao: string, color: string, cityName: string, onShow: () => void): void;
   queueTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
   settleTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
   showTreasureExploration(event: TreasureExplorationEvent): Promise<void>;
@@ -311,14 +256,12 @@ interface FxState {
 
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
-    floaters: [],
+    coinRains: [],
     seals: [],
-    notice: null,
     publicCards: null,
     pendingPublicCards: [],
     treasureExploration: null,
     pendingTreasureExplorations: [],
-    noticeQueue: [],
     jinnangLines: [],
     peek: null,
     marching: new Set<string>(),
@@ -375,53 +318,19 @@ export const useFxStore = create<FxState>()(
       if (get().publicCards !== null) set({ publicCards: null });
     },
 
-    spawnFloater(x, y, amount, coins) {
+    spawnCoinRain(x, y) {
       const id = nextId++;
-      const durationMs = FX.floaterMs;
-      set((s) => ({
-        floaters: [
-          ...s.floaters,
-          { id, x, y, amount, coins, durationMs, coinScatter: coins ? supplyCoinScatter() : [] },
-        ],
-      }));
-      setTimeout(
-        () => set((s) => ({ floaters: s.floaters.filter((f) => f.id !== id) })),
-        durationMs,
-      );
-    },
-
-    spawnTextFloater(x, y, text, skill) {
-      const id = nextId++;
-      const durationMs =
-        skill?.kind === "tag"
-          ? FX.skillTagMs
-          : skill?.kind === "cast"
-            ? FX.floaterMs
-            : FX.textFloaterMs;
-      set((s) => ({
-        floaters: [
-          ...s.floaters,
-          { id, x, y, amount: 0, coins: false, coinScatter: [], text, skill, durationMs },
-        ],
-      }));
-      setTimeout(
-        () => set((s) => ({ floaters: s.floaters.filter((f) => f.id !== id) })),
-        durationMs,
-      );
+      const coinScatter = supplyCoinScatter();
+      set((s) => ({ coinRains: [...s.coinRains, { id, x, y, coinScatter }] }));
+      setTimeout(() => {
+        set((s) => ({ coinRains: s.coinRains.filter((rain) => rain.id !== id) }));
+      }, FX.coinRainMs);
     },
 
     stampSeal(x, y, char, tone, onLanding) {
       const id = nextId++;
       set((s) => ({ seals: [...s.seals, { id, x, y, char, tone, onLanding }] }));
       setTimeout(() => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })), FX.sealMs);
-    },
-
-    showHaltBanner(guohao, color, cityName, onShow) {
-      const id = nextId++;
-      set((s) => ({
-        noticeQueue: [...s.noticeQueue, { kind: "halt", id, guohao, color, cityName, onShow }],
-      }));
-      pumpNotice();
     },
 
     queueTreasureExplorations(events) {
@@ -558,7 +467,7 @@ export const useFxStore = create<FxState>()(
       set({ marchReadout: readout, marchArrival: readout });
       setTimeout(() => {
         if (get().marchReadout === readout) set({ marchReadout: null });
-      }, FX.textFloaterMs);
+      }, FX.marchArrivalMs);
     },
 
     setCitySettlement(readout) {
@@ -609,20 +518,16 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
-      clearTimeout(noticeTimer);
-      noticeTimer = undefined;
       clearTimeout(citySettlementTimer);
       citySettlementTimer = undefined;
       finishTreasureExploration?.();
       set({
-        floaters: [],
+        coinRains: [],
         seals: [],
-        notice: null,
         publicCards: null,
         pendingPublicCards: [],
         treasureExploration: null,
         pendingTreasureExplorations: [],
-        noticeQueue: [],
         jinnangLines: [],
         peek: null,
         marching: new Set<string>(),

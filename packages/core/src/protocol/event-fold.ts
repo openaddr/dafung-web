@@ -159,7 +159,6 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "treasureGained":
-      case "treasureReturned":
         actor(event).treasures.push(event.treasure);
         break;
       case "treasureSold":

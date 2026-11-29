@@ -5,13 +5,9 @@
 }
 
 .match-card-reading {
-  max-block-size: min(4.2em, 16dvh);
   padding: 2px 5px;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
   color: var(--color-paper);
   font: 13px / 1.4 var(--font-wenkai);
-  scrollbar-width: thin;
 }
 
 .jinnang-detail-sheet .jinnang-detail-scroll {

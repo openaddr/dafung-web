@@ -26,6 +26,7 @@ export function MatchPanel({
   restore,
   resources,
 }: MatchPanelProps) {
+  const covered = !prioritizeContent && event?.coversContent === true;
   return (
     <aside
       className="match-panel"
@@ -34,11 +35,7 @@ export function MatchPanel({
     >
       {eventContext}
       {event != null && !prioritizeContent && (
-        <div
-          key={event.key}
-          className="match-panel-event"
-          data-expanded={event.coversContent || undefined}
-        >
+        <div key={event.key} className="match-panel-event">
           {event.content}
         </div>
       )}
@@ -46,8 +43,8 @@ export function MatchPanel({
         ref={contentRef}
         className="match-panel-content"
         data-peek-scroll=""
-        data-covered={event?.coversContent || undefined}
-        inert={event?.coversContent}
+        data-covered={covered || undefined}
+        inert={covered}
       >
         {children}
         {prioritizeContent && event?.content}

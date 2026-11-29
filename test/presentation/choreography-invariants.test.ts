@@ -21,7 +21,6 @@
 import { describe, it, expect } from "bun:test";
 import {
   CEREMONY,
-  DICE,
   DUEL,
   FX,
   LAG,
@@ -52,8 +51,8 @@ it("燃烧到期的实心提示在同批全屏骰签收场后可见", async () =
     sink,
   );
   expect(sink.calls).toEqual([
-    { op: "dice", die: 4 },
     { op: "burningPulse", tileIndex: 1, marks: 2 },
+    { op: "sound", event: "diceLand" },
   ]);
 });
 import type {
@@ -62,14 +61,6 @@ import type {
 } from "../../apps/client/src/app/fx/presentation";
 
 describe("编排不变量(fx/timings.ts 收口与 core/theme.ts Motion 的关系)", () => {
-  it("骰子可读结果:DICE.holdMs + DICE.fadeOutMs >= 300(任何掷骰结束后有 ≥300ms 可读结果)", () => {
-    expect(DICE.holdMs + DICE.fadeOutMs).toBeGreaterThanOrEqual(300);
-  });
-
-  it("掷骰签单段式(2026-11-01 拍板):入场渐显在场,分档/钤落字段不再存在", () => {
-    expect(DICE.readyMs).toBeGreaterThan(0); // 现身拍在(「有一点延迟,但不要再有乱七八糟的动画」)
-  });
-
   it("破产仪式三拍时间轴递增(S7):墨渍拍 < 撒币拍 < 收口,倒旗全长落在收口窗内", () => {
     expect(CEREMONY.blotAtMs).toBeLessThan(CEREMONY.coinsAtMs);
     expect(CEREMONY.coinsAtMs).toBeLessThan(CEREMONY.settleMs);

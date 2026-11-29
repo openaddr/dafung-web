@@ -13,7 +13,7 @@ import { CEREMONY, DESK } from "./timings";
  *  追帧压缩天然同步(#849 棒3 同法)。重复触发先摘类再强制 reflow 重启动画
  *  (破产仪式等连拍场景不吞拍)。reduced-motion 由 app.css M-4 全局兜层(!important
  *  压过内联)与 fx.css 专条(animation: none)压成瞬时,兜层地位高于内联注入。
- *  节点缺席 = 对局屏已卸载(D2 同款生命周期规则,见 DiceOverlay.finishDiceOverlay):
+ *  节点缺席时，对局屏已卸载。
  *  终局切胜利屏时演出链可能仍在途,摘除目标是无害操作,不抛错不补播。 */
 function applyDeskShake(shakeClass: string, totalMs: () => number): void {
   const desk = document.getElementById("board-wrap");

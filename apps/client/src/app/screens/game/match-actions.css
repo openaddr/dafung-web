@@ -41,16 +41,24 @@
 }
 
 .match-card-actions {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
   gap: 6px;
+}
+
+.match-card-action-reading {
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-gold-wash) transparent;
 }
 
 .match-action-copy {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 6px;
-  max-height: 6em;
-  overflow-y: auto;
   margin: 0;
   color: var(--color-paper-dim);
   font: 13px / 1.35 var(--font-wenkai);
@@ -63,6 +71,7 @@
 
 .match-card-action-buttons {
   display: grid;
+  flex: none;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   align-items: end;

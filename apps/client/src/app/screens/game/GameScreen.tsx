@@ -16,7 +16,6 @@ import {
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { DiceOverlay } from "@app/fx/DiceOverlay";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
 import { visiblePublicCards } from "@app/fx/public-cards";
@@ -56,6 +55,7 @@ import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
 import { reactionDiagnostics, useReactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
+import { WaitingBar } from "./WaitingBar";
 import { WarReportDrawer } from "./WarReportDrawer";
 import { PeekModal } from "./PeekModal";
 import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
@@ -701,8 +701,7 @@ function GameScreenLive({
       ? publicTable.targets
       : null;
   const announcedInspectionTile =
-    publicTable?.kind === "inspection" &&
-    (publicTable.stage === "waiting" || publicTable.stage === "dueling")
+    publicTable?.kind === "inspection" && publicTable.stage === "waiting"
       ? publicTable.tileIndex
       : undefined;
   const panelActions = (() => {
@@ -762,6 +761,12 @@ function GameScreenLive({
     marchStage === "inspection" ||
     (marchStage === undefined && inspectionMarch !== null);
   const hasMarchReport = showingMarch || marchStage === "arrived";
+  const shownSettlement =
+    !showingMarch &&
+    settlement !== null &&
+    (arrivalTurn === undefined || settlement[settlement.length - 1].turn >= arrivalTurn)
+      ? settlement
+      : null;
   const eventPane = (() => {
     if (!passiveEventVisible) return null;
     if (shownExploration !== null) {
@@ -782,16 +787,12 @@ function GameScreenLive({
         arrival: null,
       };
     }
-    if (
-      !showingMarch &&
-      settlement !== null &&
-      (arrivalTurn === undefined || settlement[settlement.length - 1].turn >= arrivalTurn)
-    ) {
+    if (shownSettlement !== null) {
       return {
         kind: "settlement",
-        content: <CitySettlementPanel readout={settlement} seatBoard={seatBoard} />,
-        key: `settlement/${settlement[0].id}`,
-        arrival: settlement
+        content: <CitySettlementPanel readout={shownSettlement} seatBoard={seatBoard} />,
+        key: `settlement/${shownSettlement[0].id}`,
+        arrival: shownSettlement
           .flatMap((entry) => ("arrival" in entry && entry.arrival !== null ? [entry.arrival] : []))
           .at(-1),
       };
@@ -841,10 +842,35 @@ function GameScreenLive({
       return <TreasureExploration event={liveExploration} selfSeat={selfSeat} compact />;
     return hasMarchReport ? <MarchPanel snapshot={snapshot} board={board} compact /> : null;
   })();
+  const prioritizePanelContent =
+    jinnang !== null ||
+    (eventPane?.kind === "settlement" &&
+      (treasureTabVisible || heroTabVisible || (!rackHidden && rackManualHidden === false)));
+  const pendingCardStatus =
+    !responding &&
+    publicFrame?.leaving !== true &&
+    publicTable?.kind === "jinnang" &&
+    publicTable.stage === "waiting" ? (
+      <p className="match-wait" role="status" data-testid={TESTIDS.publicReactionStatus}>
+        {publicTable.response === null
+          ? `「${publicTable.root.cardId}」 · 等待响应`
+          : `${seatBoard.seats[publicTable.response.seat].guohao} ${publicTable.countered === null ? "识破" : "反识破"} · 站住则${publicTable.negatesRoot ? "原计作废" : "原计恢复"}`}
+      </p>
+    ) : null;
+  const latestNotice = prioritizePanelContent && !responding ? shownSettlement?.at(-1) : undefined;
+  const waitingContext =
+    eventPane === null && !preparing && !peeking && !waitForReaction ? (
+      <WaitingBar
+        snapshot={snapshot}
+        interactive={interactive}
+        selfPresenting={selfPresenting}
+        viewSeat={viewSeat}
+        online={online}
+      />
+    ) : null;
 
   const game = (
     <>
-      <DiceOverlay />
       <div className="game-layout" inert={connDown}>
         <GameTopBar
           round={snapshot.round}
@@ -935,15 +961,7 @@ function GameScreenLive({
             skipTokenIds={marching}
           />
           <FxLayer />
-          <NoticeBanner
-            snapshot={snapshot}
-            table={publicTable}
-            frame={publicFrame}
-            interactive={interactive}
-            selfPresenting={selfPresenting}
-            viewSeat={viewSeat}
-            online={online}
-          />
+          <NoticeBanner snapshot={snapshot} table={publicTable} frame={publicFrame} />
           {!responding && (
             <HintBar
               hint={hint}
@@ -954,8 +972,18 @@ function GameScreenLive({
         </section>
         <MatchPanel
           event={eventPane}
-          prioritizeContent={jinnang !== null}
-          eventContext={eventContext}
+          prioritizeContent={prioritizePanelContent}
+          eventContext={
+            pendingCardStatus ??
+            eventContext ??
+            (latestNotice?.kind === "notice" ? (
+              <p className="match-wait" role="status">
+                {latestNotice.text}
+              </p>
+            ) : (
+              waitingContext
+            ))
+          }
           contentRef={panelContent}
           actions={
             !showLand &&
@@ -979,7 +1007,7 @@ function GameScreenLive({
             !gameOver && (
               <div
                 hidden={responding || showOwnerTrade || showLand}
-                data-covered={shownExploration !== null || undefined}
+                data-covered={(shownExploration !== null && !prioritizePanelContent) || undefined}
               >
                 <PileButtons
                   inert={peeking || responding || quickLook !== null}
@@ -1061,13 +1089,7 @@ function GameScreenLive({
               />
             )}
             {opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden && (
-              <HandZone
-                inert={peeking}
-                snapshot={snapshot}
-                viewSeat={selfSeat}
-                autopilotOn={autopilotOn}
-                showDiceFace={hasRackContent}
-              >
+              <HandZone inert={peeking}>
                 <HandRack
                   key={`${selfSeat}:${selfPlayer.id}`}
                   hand={hand}
@@ -1100,6 +1122,11 @@ function GameScreenLive({
               )}
             </div>
           )}
+          {shownSettlement !== null &&
+            eventPane?.kind !== "settlement" &&
+            eventPane?.kind !== "exploration" &&
+            !preparing &&
+            !peeking && <CitySettlementPanel readout={shownSettlement} seatBoard={seatBoard} />}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
           {!preparing && !waitForReaction && dialogPeek.priorityReady && (

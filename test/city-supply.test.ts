@@ -78,8 +78,9 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
     tileIndex: 16,
     cards: 1,
   });
-  expect(fx).not.toContainEqual(
-    expect.objectContaining({ kind: "textFloat", text: "获锦囊一封", atTile: 16 }),
+  const receipt = fx.filter((event) => event.kind === "citySettlement").at(-1)?.readout ?? [];
+  expect(receipt).not.toContainEqual(
+    expect.objectContaining({ text: expect.stringMatching(/凉州.*摸/) }),
   );
   expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
@@ -90,9 +91,9 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
 });
 
 it.each([
-  { mode: "止步", ownerRoll: 6, landing: 15, drawn: 1 },
-  { mode: "续走", ownerRoll: 2, landing: 18, drawn: 3 },
-])("拦检重连后 $mode 按实际路线结算且已摸的牌只发一次", ({ ownerRoll, landing, drawn }) => {
+  { mode: "止步", use: true, landing: 15, drawn: 1 },
+  { mode: "续走", use: false, landing: 18, drawn: 3 },
+])("拦检重连后 $mode 按实际路线结算且已摸的牌只发一次", ({ use, landing, drawn }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const owner = 1 - seat;
@@ -130,9 +131,18 @@ it.each([
   const resumed = makeEngine();
   resumed.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
   const replica = seatReplicaForTest(resumed, owner);
-  pinDice(resumed, "duel", [ownerRoll, 4]);
-  submit(resumed, { type: "respondReaction", seat: owner, use: true, cardId: "半路杀出" });
+  submit(resumed, {
+    type: "respondReaction",
+    seat: owner,
+    use,
+    ...(use && { cardId: "半路杀出" }),
+  });
   applySeatEventsForTest(replica, resumed, owner);
+  if (!use) {
+    expect(resumed.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: 17 });
+    submit(resumed, { type: "respondReaction", seat: owner, use: false });
+    applySeatEventsForTest(replica, resumed, owner);
+  }
 
   expect(resumed.players[seat].jinnangHand).toEqual([...before, ...cards.slice(0, drawn)]);
   expect(replica.snapshot.players[seat]).toMatchObject({

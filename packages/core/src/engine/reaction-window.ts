@@ -347,7 +347,7 @@ export function reactionAnswerError(
   return null;
 }
 
-/** 收窗后按挂起点续跑；拦检沿用独立的拼点与行军结算。 */
+/** 收窗后按挂起点继续锦囊或行军结算。 */
 function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: ReactionPlay): void {
   if (pr.view.kind === "march") {
     settleAmbushWindow(g, pr, play);
@@ -496,9 +496,7 @@ function consumeReactionCard(g: GameEngine, { seat, cardId, handIndex }: Reactio
   g.jinnangDiscard.push(cardId);
 }
 
-/** 拦检窗结算:城主用牌 → 与行人拼点(公共结算,与连环计共用);胜=行人止步拦检城、
- *  照常落格结算(可能被交涉);平/负=牌白耗,行人续走。拦检结算内不再询问;续走
- *  途经的下一城是新挂点,不属窗内结算(深呼吸约束,#281)。 */
+/** 城主打出半路杀出后，行人止步并结算该城。不出时续走至下一个行军挂点。 */
 function settleAmbushWindow(g: GameEngine, pr: PendingReaction, play?: ReactionPlay): void {
   if (pr.view.kind !== "march" || pr.payload.kind !== "march")
     throw new Error("拦检窗结算:载荷与公告不符(状态机 bug)"); // 零兜底
@@ -507,55 +505,20 @@ function settleAmbushWindow(g: GameEngine, pr: PendingReaction, play?: ReactionP
     resumeMarch(g, payload); // 不用/超时代发:续走
     return;
   }
-  const duel = resolveDuel(g, play.seat, payload.moverSeat);
   const owner = g.players[play.seat];
   const mover = g.players[payload.moverSeat];
+  const city = g.board.at(payload.tileIndex);
   g.logEvent(
     "system",
     owner.guohao,
-    `${owner.guohao} 【半路杀出】拦检:${owner.guohao} 掷 ${duel.aRoll} 点,${mover.guohao} 掷 ${duel.bRoll} 点`,
-    `reactionAmbush owner=${owner.id} mover=${mover.id} a=${duel.aRoll} b=${duel.bRoll}`,
+    `${owner.guohao} 打出【${play.cardId}】，${mover.guohao} 止步于${city.name}`,
+    `reactionAmbushStop owner=${owner.id} mover=${mover.id} tile=#${city.index}`,
   );
-  if (duel.winnerSeat === play.seat) {
-    // 拦停成功:行人止步拦检城(宣告=拼点签面胜者+止步落格 marchArrived,文字浮字不另发,#719)
-    g.logEvent(
-      "system",
-      owner.guohao,
-      `${owner.guohao} 拦检成功,${mover.guohao} 止步于此城`,
-      `reactionAmbushStop owner=${owner.id} mover=${mover.id} tile=#${payload.tileIndex}`,
-    );
-    settleAmbushStop(g, payload);
-    return;
-  }
-  // 平局或落败时，牌已扣除，右栏随行人续走读出拦检结果。
-  emitGameEvent(g, play.seat, {
-    kind: "reactionFailed",
-    windowKind: "march",
-    tileIndex: payload.tileIndex,
-    aRoll: duel.aRoll,
-    bRoll: duel.bRoll,
-  });
-  g.logEvent(
-    "system",
-    owner.guohao,
-    `${owner.guohao} 拦检失败(平局/落败),【半路杀出】白耗`,
-    `reactionAmbushFail owner=${owner.id} mover=${mover.id} winner=${duel.winnerSeat == null ? "tie" : g.players[duel.winnerSeat].id}`,
-  );
-  resumeMarch(g, payload);
-}
-
-/** 拦停落格:行人止步拦检城、照常结算该城(可能进入珍宝交涉)。lastMove 截断到
- *  拦检城(行军动画只走此)。 */
-function settleAmbushStop(
-  g: GameEngine,
-  payload: Extract<ReactionPayload, { kind: "march" }>,
-): void {
-  const mover = g.players[payload.moverSeat];
   g.lastMove = g.board.computePath(payload.fromPos, payload.stepsToTile, mover.capitalIndex);
-  g.settleMarchLanding(mover, payload.tileIndex);
+  g.settleMarchLanding(mover, payload.tileIndex, { seat: play.seat, cardId: play.cardId });
 }
 
-/** 拦检未拦住:行人自拦检城之后续走余下途经格(逐格,可再遇新挂点),走完照常落格。 */
+/** 城主不出牌时，行人从拦检城继续走余下格数，仍可经过下一个拦检点。 */
 function resumeMarch(g: GameEngine, payload: Extract<ReactionPayload, { kind: "march" }>): void {
   const mover = g.players[payload.moverSeat];
   const walked = g.marchTraverse(
@@ -584,7 +547,7 @@ export function resolveDuelRound(
   return { sides, leadingSeats, winnerSeat };
 }
 
-/** 连环计与拦检各拼一轮，按各自规则消费点数和平局；拼点不派行军掷骰时机。 */
+/** 连环计拼一轮，拼点不派行军掷骰时机。 */
 export function resolveDuel(
   g: GameEngine,
   aSeat: number,

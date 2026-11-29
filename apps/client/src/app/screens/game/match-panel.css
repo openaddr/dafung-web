@@ -26,6 +26,7 @@
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: var(--color-gold-wash) transparent;
   padding: 8px;
 }
 
@@ -35,16 +36,21 @@
 
 .match-panel-event {
   flex: 0 1 auto;
-  max-block-size: 52%;
   padding-block-end: 0;
 }
 
-.match-panel-event[data-expanded] {
-  max-block-size: none;
+.match-panel-content[data-covered] {
+  display: none;
 }
 
 .match-panel [data-covered] {
   visibility: hidden;
+}
+
+.match-wait {
+  margin: 6px 8px 0;
+  color: var(--color-paper-dim);
+  font: 12px / 1.4 var(--font-wenkai);
 }
 
 .match-event-line {
@@ -76,6 +82,13 @@
 .match-panel-footer {
   flex: none;
   padding: 6px 8px 8px;
+}
+
+.match-panel-footer:has(.match-card-action-reading) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: calc(var(--touch-primary) + 20px);
 }
 
 .match-panel .game-dialog-restore {
@@ -231,26 +244,7 @@
   gap: 4px;
 }
 
-.match-panel .diceseal {
-  display: grid;
-  place-items: center;
-  width: var(--touch-target);
-  height: var(--touch-target);
-  justify-self: start;
-  border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 40%, transparent);
-  border-radius: 5px;
-  background: var(--color-lacquer);
-  color: var(--color-lacquer-gold);
-  font: 16px / 1 var(--font-brush);
-}
-
-.match-panel .diceseal.await {
-  border-color: var(--color-gold-bright);
-  animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .match-panel .diceseal.await,
   .match-panel .gbtn.breathe::after {
     animation: none;
   }

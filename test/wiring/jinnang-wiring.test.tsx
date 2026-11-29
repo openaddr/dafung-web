@@ -332,7 +332,8 @@ it("bot 同批答完时，根牌亮相与公开目标席同时出现", async () 
   const notice = q(el, TESTIDS.noticeBanner);
   const marked = (seat: number) =>
     q(el, TESTIDS.seatCash(seat))?.closest("[data-seat-reaction-target]");
-  expect(notice?.textContent).toContain("等待响应");
+  expect(notice?.textContent).toContain("横征暴敛");
+  expect(q(el, TESTIDS.publicReactionStatus)?.textContent).toContain("等待响应");
   expect(marked(0)).toBeNull();
   expect(marked(1)).not.toBeNull();
   expect(marked(2)).not.toBeNull();
@@ -357,14 +358,15 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
     expect(game.submitCommand({ ...reply, seat: 1 })).toBeUndefined();
     expect(game.submitCommand({ ...reply, seat: 0 })).toBeUndefined();
   });
-  const status = () =>
-    q(el, TESTIDS.noticeBanner)?.querySelector(".public-card-status")?.textContent;
+  const status = () => q(el, TESTIDS.publicReactionStatus)?.textContent;
   const before = snap();
   expect(status()).toContain("原计恢复");
 
   writeEngine((game) => {
     expect(game.submitCommand({ ...reply, seat: 1 })).toBeUndefined();
   });
+  expect(q(el, TESTIDS.reactionText)?.textContent).toContain("识破 魏 的「横征暴敛」");
+  click(q(el, TESTIDS.reactionMinimize)!);
   const resumed = status();
   expect(resumed).toContain("反识破");
   expect(resumed).toContain("原计作废");
@@ -1547,7 +1549,7 @@ describe("手牌架内容与临时显隐", () => {
     writeEngine((e) => {
       expect(e.drawJinnang(0, 1)).toBe(1);
     });
-    expect(q(el, TESTIDS.diceFace) !== null).toBe(true);
+    expect(rack()?.querySelector('[aria-label$="第 1 张"]')).not.toBeNull();
     writeEngine((e) => giveJinnang(e, 0, []));
     expect(rack() !== null).toBe(true);
     toggle();

@@ -5,12 +5,11 @@
 //      引擎」的编译期证明。
 //   ② createMemorySink —— 测试 adapter:只录制调用序列,供单测断言
 //      present() 的播放顺序与内容,不碰 DOM/音频/store。
-import { playerColor, rgba } from "@dafung/core/engine/theme";
 import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { fallTokenFlag, shakeDesk } from "./desk";
 import { useFxStore } from "./fxStore";
-import { animateDice, animateMove, beginMarch } from "./orchestrator";
+import { animateMove, beginMarch } from "./orchestrator";
 import { CEREMONY, delay } from "./timings";
 import type {
   CashArrivalCue,
@@ -23,7 +22,6 @@ import type {
   MarchStart,
   PropertyChangedEvent,
   SealSound,
-  SkillFloatTone,
   TreasureExplorationEvent,
 } from "./presentation";
 
@@ -53,9 +51,6 @@ export function createEngineSink(): EngineSink {
     playSound(event: SoundEvent) {
       getAudio().play(event);
     },
-    rollDice(die: number) {
-      return animateDice(die);
-    },
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart) {
       beginMarch(playerId, keyframes, start);
     },
@@ -68,11 +63,8 @@ export function createEngineSink(): EngineSink {
     setCitySettlement(readout) {
       useFxStore.getState().setCitySettlement(readout);
     },
-    spawnFloater(x, y, amount, coins) {
-      useFxStore.getState().spawnFloater(x, y, amount, coins);
-    },
-    spawnTextFloater(x, y, text, skill) {
-      useFxStore.getState().spawnTextFloater(x, y, text, skill);
+    spawnCoinRain(x, y) {
+      useFxStore.getState().spawnCoinRain(x, y);
     },
     stampSeal(x, y, char, tone, sound) {
       const audio = getAudio();
@@ -91,19 +83,8 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().spawnPulse(x, y);
     },
     showDuelSigns(ev) {
-      // 拼点签面(#637,ADR-0030):全屏多签演出整场经模块桥直调 DiceOverlay 同族
-      // 组件,await 到整幕收口(节拍/音画/震屏全在组件内编排)。
+      // 多签演出经模块桥直调，组件在整幕收口后返回。
       return duelSignsApi.play(ev);
-    },
-    showHaltBanner(ev) {
-      useFxStore
-        .getState()
-        .showHaltBanner(
-          ev.guohao,
-          rgba(playerColor(ev.colorIndex)),
-          ev.cityName,
-          getAudio().defer("haltLatch"),
-        );
     },
     showTreasureExploration(ev) {
       return useFxStore.getState().showTreasureExploration(ev);
@@ -198,16 +179,13 @@ export function createEngineSink(): EngineSink {
 /** memorySink 录制的调用记录(op + 参数):测试断言的就是这个序列。 */
 type FxSinkCall =
   | { op: "sound"; event: SoundEvent }
-  | { op: "dice"; die: number }
   | { op: "marchBegin"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "march"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "marchReadout"; readout: MarchReadout }
-  | { op: "floater"; x: number; y: number; amount: number | null; coins: boolean }
-  | { op: "textFloater"; x: number; y: number; text: string; skill?: SkillFloatTone }
+  | { op: "coinRain"; x: number; y: number }
   | { op: "seal"; x: number; y: number; char: string; tone?: "gold"; sound?: SealSound }
   | { op: "landPulse"; x: number; y: number }
   | { op: "duelSigns"; sides: DuelSide[]; winnerSeat: number | null }
-  | { op: "haltBanner"; guohao: string; colorIndex: number; cityName: string }
   | { op: "bankruptCeremony"; playerId: string; x: number; y: number }
   | { op: "jinnangLine"; x1: number; y1: number; x2: number; y2: number }
   | {
@@ -239,9 +217,6 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     playSound(event) {
       calls.push({ op: "sound", event });
     },
-    async rollDice(die) {
-      calls.push({ op: "dice", die });
-    },
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[]) {
       calls.push({ op: "marchBegin", playerId, keyframes: [...keyframes] });
     },
@@ -258,11 +233,8 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     setCitySettlement(readout) {
       calls.push({ op: "citySettlement", readout });
     },
-    spawnFloater(x, y, amount, coins) {
-      calls.push({ op: "floater", x, y, amount, coins });
-    },
-    spawnTextFloater(x, y, text, skill) {
-      calls.push({ op: "textFloater", x, y, text, ...(skill == null ? {} : { skill }) });
+    spawnCoinRain(x, y) {
+      calls.push({ op: "coinRain", x, y });
     },
     stampSeal(x, y, char, tone, sound) {
       calls.push({
@@ -279,14 +251,6 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     async showDuelSigns(ev) {
       calls.push({ op: "duelSigns", sides: ev.sides, winnerSeat: ev.winnerSeat });
-    },
-    showHaltBanner(ev) {
-      calls.push({
-        op: "haltBanner",
-        guohao: ev.guohao,
-        colorIndex: ev.colorIndex,
-        cityName: ev.cityName,
-      });
     },
     async showTreasureExploration(event) {
       calls.push({ op: "treasureExploration", event });

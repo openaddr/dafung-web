@@ -119,6 +119,8 @@ export interface MarchArrivedBody {
   kind: "marchArrived";
   tileIndex: number;
   path: MovePath;
+  /** 此次落点由已打出的拦检锦囊确定。 */
+  interceptedBy?: { seat: number; cardId: string };
 }
 /** 落格结算落定:城池及固定事件效果落账后,权威宣告最终相位及决策载荷。
  *  行军到达只负责落位,客户端不得在效果落账前推演购地/扩军/珍宝交涉。
@@ -234,9 +236,9 @@ export interface TreasureReservedBody {
   kind: "treasureReserved";
   treasureId: string;
 }
-/** 买家认破产后退回卖家的一件公开珍宝。 */
-export interface TreasureReturnedBody {
-  kind: "treasureReturned";
+/** 买家认破产后，原托管珍宝归入牌堆。 */
+export interface TreasureReturnedToDeckBody {
+  kind: "treasureReturnedToDeck";
   treasure: SeatTreasure;
 }
 /** 珍宝交割(escrow 托管完成:买家付清、珍宝交货——交易的最终事实)。 */
@@ -460,17 +462,8 @@ export interface ReactionAnsweredBody {
   /** 最终应答随附实际离手的反应锦囊。此窗无人出牌时为空数组。 */
   spentCards?: ReactionCardSpend[];
 }
-/** 拦检失败(#385 缺口 5):拼点平/负,【半路杀出】白耗,行人照常续走——seat=城主
- *  (出牌方),aRoll/bRoll=拼点点数,tileIndex=拦检城。 */
-export interface ReactionFailedBody {
-  kind: "reactionFailed";
-  windowKind: "march";
-  tileIndex: number;
-  aRoll: number;
-  bRoll: number;
-}
 /** 公开拼点结算，包含本次各参与座位的点数及胜者；平局 winnerSeat=null。
- *  适用拦检、连环计和称帝。 */
+ *  适用连环计和称帝。 */
 export interface DuelResolvedBody {
   kind: "duelResolved";
   sides: { seat: number; roll: number }[];
@@ -535,7 +528,7 @@ export type GameEventBody =
   | TreasureGainedBody
   | TreasureSoldBody
   | TreasureReservedBody
-  | TreasureReturnedBody
+  | TreasureReturnedToDeckBody
   | TreasureTradedBody
   | TreasureStolenBody
   | AssetLiquidatedBody
@@ -562,7 +555,6 @@ export type GameEventBody =
   | JinnangPhaseResumedBody
   | ReactionOpenedBody
   | ReactionAnsweredBody
-  | ReactionFailedBody
   | DuelResolvedBody
   | JinnangVoidedBody
   | JinnangRestoredBody
@@ -600,7 +592,7 @@ export const GAME_EVENT_KINDS = [
   "treasureGained",
   "treasureSold",
   "treasureReserved",
-  "treasureReturned",
+  "treasureReturnedToDeck",
   "treasureTraded",
   "treasureStolen",
   "assetLiquidated",
@@ -626,7 +618,6 @@ export const GAME_EVENT_KINDS = [
   "jinnangPhaseResumed",
   "reactionOpened",
   "reactionAnswered",
-  "reactionFailed",
   "duelResolved",
   "jinnangVoided",
   "jinnangRestored",

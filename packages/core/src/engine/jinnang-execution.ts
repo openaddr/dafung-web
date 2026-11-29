@@ -914,7 +914,7 @@ export function executeJinnang(
     }
     case "duel": {
       // 连环计·二虎竞食(#122/T4):指定两人各掷 1d6;赢家国库 +300,输家向使用者付
-      // 400(上限=现金,不清算);平局双方无事、此计作废。拼点公共结算(#281 与拦检共用)。
+      // 400(上限=现金,不清算);平局双方无事、此计作废。
       const [aSeat, bSeat] = targets;
       const a = g.players[aSeat];
       const b = g.players[bSeat];

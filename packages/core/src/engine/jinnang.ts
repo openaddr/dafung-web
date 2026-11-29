@@ -61,7 +61,7 @@ export const TARGET_DOMAIN_STAGES: Record<JinnangTargetDomain, TargetDomainFlow>
  *  #281 反应牌(counter/ambush)在反应窗结算,不经 executeJinnang 常规通道)。 */
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
-  | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城,城主打出与之拼点拦停
+  | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停
   | { kind: "grantHero"; fallbackCash: number } // 求贤令:招贤一枚,名将尽折现
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
@@ -167,7 +167,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 3,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "他人行军途经你的城时,可在反应窗打出:与之拼点,胜则其止步于此城,平局此计作废。",
+    text: "他人行军途经你的城时，可在反应窗打出，使其立即止步，并在此城结算。",
     effect: { kind: "ambush" },
   },
   {

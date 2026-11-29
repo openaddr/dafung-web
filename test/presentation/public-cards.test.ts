@@ -1,4 +1,4 @@
-import { afterEach, expect, it, spyOn } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -12,11 +12,9 @@ import {
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { setSnapPin } from "@app/fx/catchup";
-import { diceApi } from "@app/fx/DiceOverlay";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
-import { marchInspectionOf } from "@app/fx/presentation";
 import { publicCardsForSnapshot, visiblePublicCards } from "@app/fx/public-cards";
 import { createMemorySink } from "@app/fx/sinks";
 import { PUBLIC_CARDS } from "@app/fx/timings";
@@ -132,14 +130,13 @@ it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", (
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 
-it("拼点前亮实际半路杀出，签面收场后报拦停地点和结果", async () => {
+it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
   const game = match();
   armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
   placePlayer(game, 0, 14);
   grantProperty(game, 1, "prop-xianyang", 2);
   giveJinnang(game, 1, ["半路杀出"]);
   pinDice(game, "march", [2]);
-  pinDice(game, "duel", [6, 1]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const before = projectSeatSummary(game, 0);
   expect(publicCardsForSnapshot(before)).toMatchObject({
@@ -160,120 +157,23 @@ it("拼点前亮实际半路杀出，签面收场后报拦停地点和结果", a
     null,
     before.pendingReaction?.view,
   );
-  const atDuel: unknown[] = [];
   const sink = createMemorySink();
-  const showDuelSigns = sink.showDuelSigns;
-  sink.showDuelSigns = async (event) => {
-    atDuel.push(useFxStore.getState().publicCards);
-    await showDuelSigns(event);
-  };
-  const clock = withGlobal(globalThis).install({
-    toFake: ["setTimeout", "clearTimeout", "performance"],
+  await present(events, sink);
+  expect(useFxStore.getState().publicCards).toMatchObject({
+    enter: "response",
+    table: { tileIndex: 15, stage: "stopped", response: { seat: 1, cardId: "半路杀出" } },
   });
-  try {
-    const playback = present(events, sink);
-    await clock.tickAsync(1_100);
-    await playback;
-    expect(atDuel).toMatchObject([
-      {
-        enter: "response",
-        table: {
-          moverSeat: 0,
-          tileIndex: 15,
-          response: { seat: 1, cardId: "半路杀出" },
-          stage: "dueling",
-        },
-      },
-    ]);
-    expect(useFxStore.getState().publicCards).toMatchObject({
-      table: { tileIndex: 15, stage: "stopped" },
-    });
-  } finally {
-    clock.uninstall();
-  }
+  expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
+  expect(sink.calls).toContainEqual(
+    expect.objectContaining({
+      op: "citySettlement",
+      readout: expect.arrayContaining([
+        expect.objectContaining({ kind: "notice", text: "吴 打出半路杀出，魏 止步咸阳" }),
+      ]),
+    }),
+  );
+  expect(game.players[0].position).toBe(15);
 });
-
-it.each(["播放", "吸附", "重连"] as const)(
-  "骰签未收场时第二城的拦检不先闪现（%s）",
-  async (path) => {
-    const game = match(false, true);
-    armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
-    placePlayer(game, 0, 14);
-    grantProperty(game, 1, "prop-xianyang", 2);
-    grantProperty(game, 2, "prop-liangzhou", 2);
-    giveJinnang(game, 1, ["半路杀出"]);
-    giveJinnang(game, 2, ["半路杀出"]);
-    pinDice(game, "march", [3]);
-    pinDice(game, "duel", [1, 6]);
-    const fx = new SnapshotEffects(
-      () => game,
-      () => 0,
-    );
-    const sign = Promise.withResolvers<void>();
-    using roll = spyOn(diceApi, "roll").mockReturnValue(sign.promise);
-    const clock = withGlobal(globalThis).install({
-      toFake: ["setTimeout", "clearTimeout", "performance"],
-    });
-    function queue(command: Parameters<GameEngine["submitCommand"]>[0]) {
-      const before = projectSeatSummary(game, 0);
-      expect(game.submitCommand(command)).toBeUndefined();
-      useNetStore.getState().pushEventBatch(redactEvents(game.gameEvents, 0));
-      fx.play(
-        before.players.map(({ position }) => position),
-        marchInspectionOf({ ...before, events: [] }),
-        before.pendingReaction?.view,
-      );
-    }
-    const visible = () => {
-      const { publicCards, pendingPublicCards } = useFxStore.getState();
-      return visiblePublicCards(projectSeatSummary(game, 0), publicCards, pendingPublicCards).table;
-    };
-    const seen: unknown[] = [];
-    const stop = useFxStore.subscribe(
-      (state) => state.publicCards,
-      (frame) => {
-        if (!frame?.leaving) seen.push(visible());
-      },
-    );
-    try {
-      queue({ type: "rollAndMove" });
-      await clock.tickAsync(0);
-      expect(roll).toHaveBeenCalledWith(3);
-      expect(game.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: 15 });
-
-      queue({ type: "respondReaction", seat: 1, use: true, cardId: "半路杀出" });
-      expect(game.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: 16 });
-      expect(useFxStore.getState().publicCards).toBeNull();
-      expect(visible()).toBeNull();
-
-      if (path === "吸附") setSnapPin(true);
-      if (path === "重连") {
-        fx.resetEventFace();
-        expect(visible()).toMatchObject({ tileIndex: 16, stage: "waiting", response: null });
-      }
-      sign.resolve();
-      await clock.tickAsync(0);
-      if (path === "播放") {
-        await clock.tickAsync(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
-        expect(seen).toMatchObject([
-          { tileIndex: 15, stage: "dueling", response: { seat: 1, cardId: "半路杀出" } },
-          { tileIndex: 15, stage: "escaped", response: { seat: 1, cardId: "半路杀出" } },
-          { tileIndex: 16, stage: "waiting", response: null },
-        ]);
-      } else {
-        expect(seen).toEqual([]);
-      }
-      expect(visible()).toMatchObject({ tileIndex: 16, stage: "waiting", response: null });
-    } finally {
-      stop();
-      setSnapPin(false);
-      fx.resetEventFace();
-      sign.resolve();
-      await clock.tickAsync(0);
-      clock.uninstall();
-    }
-  },
-);
 
 it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废", async () => {
   const game = match(true);

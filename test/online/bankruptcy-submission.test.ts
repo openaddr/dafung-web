@@ -269,7 +269,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
   });
 });
 
-it("债务人确认认破产后，余款和资产归债主，托管珍宝退回并继续下一席", async () => {
+it("买家破产后余款和资产归债主，托管珍宝回牌堆并继续下一席", async () => {
   await withBankruptcyRoom(async (room, debtor, creditor) => {
     expect(debtor.act({ type: "declareBankruptcy" })).toEqual({ status: "submitted" });
     expect(await debtor.readUntil(isReceipt, "认破产回执")).toMatchObject({ outcome: "accepted" });
@@ -301,7 +301,7 @@ it("债务人确认认破产后，余款和资产归债主，托管珍宝退回�
       );
       expect(events).toContainEqual(
         expect.objectContaining({
-          kind: "treasureReturned",
+          kind: "treasureReturnedToDeck",
           seat: 1,
           treasure: expect.objectContaining({ id: "seal-1" }),
         }),
@@ -311,7 +311,7 @@ it("债务人确认认破产后，余款和资产归债主，托管珍宝退回�
       expect(player.queries.warReport.map(({ brief }) => brief)).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/蜀 .*破产.*余银 600 两.*函谷关.*汉中.*技能书·疾行.*吴/),
-          expect.stringMatching(/托管珍宝「传国玉玺」.*退回 吴.*未成交/),
+          expect.stringMatching(/托管珍宝「传国玉玺」.*回归牌堆.*未成交/),
           expect.stringMatching(/吴 .*实收 600 两.*未成交/),
         ]),
       );
@@ -342,7 +342,6 @@ it("债务人确认认破产后，余款和资产归债主，托管珍宝退回�
       expect(seller.treasures.map(({ id }) => id)).toEqual([
         "skillbook-jixing",
         "skillbook-jixing",
-        "seal-1",
       ]);
     }
   });

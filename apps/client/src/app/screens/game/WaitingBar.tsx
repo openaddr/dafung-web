@@ -1,6 +1,5 @@
 // 组件收口:保留现实现(语义达标,动到时才评估收口)(细则 docs/design/组件收口.md)
 // G-3/16/21 统一等待状态条:本地玩家非交互时,按「谁在拖节奏」给出过程反馈。
-//   - bot 行动 →「运筹中…」
 //   - 联机等远端人类操作 →「静候『魏』落子…」
 //   - 决策类相位(Awaiting* 系)轮到非本地玩家 →「『魏』正在抉择…」;
 //     破产清算相位 →「『魏』正在变卖家产…」(G-21 债权人可见对方变卖抵债)
@@ -8,7 +7,7 @@
 // X8 #27 交接:文案主体按决策归属座位取——快照直排 decisionOwner(engine.decisionOwner
 // 的透出:珍宝交涉=城主,其余=activeIndex;spec #107 C1 单源化,UI 不再手抄推导)——
 // 访客关闭交涉卷轴后等待条接管「等待城主抉择」的反馈。
-// 沙盘知会槽(NoticeBanner)负责等待条的显示时机与位置。
+// 远端等待在右栏显示。
 import { useEffect, useState } from "react";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type { TurnPhase } from "@dafung/core/engine/authority";
@@ -50,7 +49,7 @@ function waitingText(
   // 其余相位 = activeIndex;UI 不再复读推导,spec #107 C1)。
   const owner = snapshot.players[snapshot.decisionOwner];
   if (!owner) return null;
-  if (owner.isBot) return "运筹中…";
+  if (owner.isBot) return null;
   if (online && snapshot.decisionOwner !== viewSeat) {
     const name = `「${owner.guohao}」`;
     // 决策相位显示具体等待对象，破产清算单列。
@@ -79,10 +78,7 @@ export function WaitingBar({
   }, [text]);
   if (!text) return null;
   return (
-    <div
-      data-testid={TESTIDS.waitingBar}
-      className="waiting-pill pointer-events-none rounded-full border border-gold/50 bg-panel/95 px-3 py-0.5 font-title text-sm text-paper shadow"
-    >
+    <div data-testid={TESTIDS.waitingBar} className="match-wait pointer-events-none">
       {/* X7 #26:thinking testid 迁到文案 span(原 GameScreen 底部角标,单机 bot 用例仍走此断言) */}
       <span data-testid={TESTIDS.thinking}>
         {text}

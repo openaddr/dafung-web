@@ -5,7 +5,6 @@
 // 主线补事件后此处应随行改写。
 import { describe, it, expect, beforeEach } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
-import { FX } from "../../apps/client/src/app/fx/timings";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
@@ -100,14 +99,18 @@ beforeEach(() => {
   resetFxOrchestration();
 });
 
+function noticeTexts(events: readonly PresentationEvent[]): string[] {
+  const readout = events.filter((event) => event.kind === "citySettlement").at(-1)?.readout;
+  return (readout ?? []).flatMap((entry) => (entry.kind === "notice" ? [entry.text] : []));
+}
+
 // ─────────────── 事件批直译:引擎真实转移批 ───────────────
 describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
-    { result: "止步", rolls: [6, 4], destination: 15, resumed: [], duel: "stopped" },
-    { result: "平局继续", rolls: [4, 4], destination: 16, resumed: [16], duel: "tie" },
-    { result: "落败继续", rolls: [2, 4], destination: 16, resumed: [16], duel: "escaped" },
+    { result: "出牌止步", use: true, destination: 15, resumed: [] },
+    { result: "不出续走", use: false, destination: 16, resumed: [16] },
   ])("途经己城后暂驻咸阳，拦检 $result 时只走实际余段", async (scene) => {
-    const e = makeEngine(42);
+    const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
     const owner = 1 - mover;
@@ -116,7 +119,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     giveJinnang(e, owner, ["半路杀出"]);
     placePlayer(e, mover, 13); // 汉中 → 街亭（己城）→ 咸阳（拦检）→ 凉州。
     pinDice(e, "march", [3]);
-    pinDice(e, "duel", [...scene.rolls]);
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
       const pre = e.players.map(({ position }) => position);
@@ -149,16 +151,13 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       die: 3,
       passedDraws,
     });
-    expect(sink.calls).not.toContainEqual(
-      expect.objectContaining({ op: "textFloater", text: "锦囊 +1" }),
-    );
+    expect(noticeTexts(opening)).not.toContainEqual(expect.stringMatching(/街亭.*锦囊/));
 
     const resolution = step({
       type: "respondReaction",
       seat: owner,
-      use: true,
-      cardId: "半路杀出",
-      handIndex: 0,
+      use: scene.use,
+      ...(scene.use && { cardId: "半路杀出", handIndex: 0 }),
     });
     anchorMarches(resolution, engineSink);
     expect(marchStartTile(e.players[mover].id)).toBe(13);
@@ -168,12 +167,13 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(marchReadouts().at(-1)).toMatchObject({
       stage: "arrived",
       cityName: e.board.at(scene.destination).name,
-      duel: scene.duel,
       passedDraws,
     });
-    expect(sink.calls).not.toContainEqual(
-      expect.objectContaining({ op: "textFloater", text: "拦检失败" }),
+    const arrival = marchReadouts().at(-1);
+    expect(arrival?.stage === "arrived" ? arrival.interceptedBy : undefined).toEqual(
+      scene.use ? { guohao: e.players[owner].guohao, cardId: "半路杀出" } : undefined,
     );
+    expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
   });
 
   it("本座连续经过与到达己城摸牌合响一次，其他席也能看见对应城格提示", async () => {
@@ -358,7 +358,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
     const seat = e.activeIndex;
-    const mover = e.activePlayer;
     const tile = prepareCityArrival(e);
     const def = e.catalog.get(tile.propertyId)!;
     setCash(e, seat, def.purchasePrice - 1);
@@ -374,9 +373,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const ks = kinds(events);
     expect(ks).not.toContain("sealStamped");
     expect(ks).not.toContain("propertyChanged");
-    expect(events).not.toContainEqual(
-      expect.objectContaining({ kind: "textFloat", playerId: mover.id }),
-    );
+    expect(noticeTexts(events)).not.toContainEqual(expect.stringMatching(/未购地/));
     expect(events).not.toContainEqual(expect.objectContaining({ kind: "sound", event: "buy" }));
   });
 
@@ -511,13 +508,13 @@ describe("事件→动效映射表(合成批)", () => {
     const sink = createMemorySink();
     await present(out, sink);
     expect(sink.calls.filter((call) => call.op !== "marchReadout")).toMatchObject([
+      { op: "sound", event: "pay" },
       {
         op: "citySettlement",
         readout: [{ kind: "landingCash", reason: "stock", seat: 0, amount: -200 }],
       },
-      { op: "dice", die: 3 },
-      { op: "sound", event: "pay" },
-      { op: "floater", ...pos1, amount: null, coins: true },
+      { op: "sound", event: "diceLand" },
+      { op: "coinRain", ...pos1 },
       {
         op: "citySettlement",
         readout: [
@@ -546,7 +543,7 @@ describe("事件→动效映射表(合成批)", () => {
       { ...cash, seat: 1, delta: -200, reason: "levyAll", counterpartSeat: 0 },
       { ...cash, seat: 0, delta: 200, reason: "levyAll" },
     ]);
-    expect(out.map((ev) => ev.kind === "cashDelta" && [ev.amount, ev.sound])).toEqual([
+    expect(out.flatMap((ev) => (ev.kind === "cashDelta" ? [[ev.amount, ev.sound]] : []))).toEqual([
       [300, { event: "coin" }],
       [10, { event: "coin" }],
       [-400, undefined],
@@ -615,7 +612,6 @@ describe("事件→动效映射表(合成批)", () => {
       {
         playerId: e.players[1].id,
         amount: 120,
-        amountInReceipt: true,
         sound: { event: "cashTransfer" },
       },
     ]);
@@ -689,7 +685,7 @@ describe("事件→动效映射表(合成批)", () => {
         amount: 200,
       },
     ]);
-    expect(out2.map((ev) => ev.kind)).toEqual(["cashDelta", "propertyChanged"]);
+    expect(out2.map((ev) => ev.kind)).toEqual(["cashDelta", "propertyChanged", "citySettlement"]);
     if (out2[1].kind === "propertyChanged") {
       expect(out2[1].ownerColorIndex).toBeNull(); // 变卖给银行=回无主
       expect(out2[1].ownerChanged).toBe(true);
@@ -731,12 +727,12 @@ describe("事件→动效映射表(合成批)", () => {
         skillIds: ["jixing", "huogong", "leigu"],
       },
     ]);
-    expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
-      "体力 −40",
+    expect(noticeTexts(out)).toEqual([
+      "魏 体力 −40",
       "魏休整期满 · 体力 0 → 100",
-      "获锦囊一封",
-      "被跳过一回合",
-      "周瑜 来投",
+      "魏 摸 1 张锦囊",
+      "蜀 跳过一回合",
+      "魏 招募周瑜",
     ]);
   });
 
@@ -748,7 +744,7 @@ describe("事件→动效映射表(合成批)", () => {
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "damage" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "rest" },
     ]);
-    expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([]);
+    expect(noticeTexts(out)).toEqual([]);
   });
 
   it("座位契约校验:座位型事件缺有效座位当场炸出(零兜底)", () => {
@@ -777,7 +773,6 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         reason: "maxed",
       },
     ]);
-    expect(out.some((event) => event.kind === "textFloat")).toBe(false);
     expect(out.find((event) => event.kind === "citySettlement")?.readout).toMatchObject([
       { kind: "city", tileIndex: 1, change: "城池已满级" },
     ]);
@@ -786,7 +781,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
   it("jinnangExhausted:双空落空宣告 → 「锦囊已空」文案浮字(#588 迁 fx 面)", () => {
     const e = E();
     const out = synth(e, [{ kind: "jinnangExhausted", seat: 0, round: 1, turn: 1 }]);
-    expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual(["锦囊已空"]);
+    expect(noticeTexts(out)).toEqual(["锦囊已空"]);
   });
 
   it("assetTransferred:逐城易主宣告(缺口 2)——承让方持有时归属色随提取时刻态,回无主=null", () => {
@@ -853,13 +848,10 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         treasureName: "传国玉玺",
       },
     ]);
-    expect(out.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
-      "中【缓兵之计】,下回合无法行动",
-      "窃得「蜀」的「传国玉玺」",
-    ]);
+    expect(noticeTexts(out)).toEqual(["蜀 中「缓兵之计」，跳过下回合", "魏 窃得蜀的「传国玉玺」"]);
   });
 
-  it("耗竭宣告显示归零伤害来源、降级和失城，休整回满另播浮字", () => {
+  it("耗竭回执显示归零伤害来源、降级和失城，休整回满另记", () => {
     const e = E();
     const tile = e.board.at(0);
     const propId = tile.propertyId;
@@ -877,11 +869,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         restTurns: 2,
       },
     ]);
-    expect(downgrade).toMatchObject([
-      {
-        kind: "staminaExhausted",
-        text: `体力耗竭（伤害来源：无），外敌乘虚而入，「${name}」降 1 级，卧床休整 2 回合`,
-      },
+    expect(noticeTexts(downgrade)).toEqual([
+      `魏 体力耗竭（伤害来源：无），外敌乘虚而入，「${name}」降 1 级，卧床休整 2 回合`,
     ]);
     const loss = synth(e, [
       {
@@ -896,13 +885,10 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         restTurns: 2,
       },
     ]);
-    expect(loss).toMatchObject([
-      {
-        kind: "staminaExhausted",
-        text: `体力耗竭（伤害来源：魏），外敌乘虚而入，「${name}」失守，卧床休整 2 回合`,
-      },
+    expect(noticeTexts(loss)).toEqual([
+      `蜀 体力耗竭（伤害来源：魏），外敌乘虚而入，「${name}」失守，卧床休整 2 回合`,
     ]);
-    // 休整期可提前被治疗，同批随后又受损。每条浮字显示发生时的前后值。
+    // 休整期可提前被治疗，同批随后又受损。每条回执显示发生时的前后值。
     setStamina(e, 0, 85);
     const rest = synth(e, [
       {
@@ -918,11 +904,11 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
       { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 75, reason: "rest" },
       { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: -15, reason: "damage" },
     ]);
-    expect(rest.map((ev) => (ev.kind === "textFloat" ? ev.text : ev.kind))).toEqual([
+    expect(noticeTexts(rest)).toEqual([
       "魏体力 6 → 0",
-      "体力 +25",
+      "魏 体力 +25",
       "魏休整期满 · 体力 25 → 100",
-      "体力 −15",
+      "魏 体力 −15",
     ]);
   });
 
@@ -931,7 +917,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     const out = synth(e, [
       { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: 50, reason: "skill" },
     ]);
-    expect(out).toMatchObject([{ kind: "cashDelta", amount: 50, sound: { event: "coin" } }]);
+    expect(out[0]).toMatchObject({ kind: "cashDelta", amount: 50, sound: { event: "coin" } });
+    expect(noticeTexts(out)).toEqual(["魏 +50 两"]);
   });
 
   it("落格定音(S7 #513→#826):全城池制下落格不拍 landPulse(据章即定音;生产点随功能格退役而删)", () => {
@@ -954,36 +941,6 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
       [e.players[0].position],
     );
     expect(atCity.some((ev) => ev.kind === "landPulse")).toBe(false);
-  });
-
-  it("都城停全屏宣告(S7 #513):capitalHalt → haltBanner(国号/座色/都城名提取期解析)", () => {
-    const e = E();
-    const p = e.players[0];
-    const path = e.board.computePath(p.position, 1, p.capitalIndex);
-    const out = extractBatchEvents(
-      e,
-      [
-        {
-          kind: "capitalHalt",
-          seat: 0,
-          round: 1,
-          turn: 1,
-          tileIndex: p.capitalIndex,
-          path,
-        },
-      ],
-      [p.position], // pre=当前位置:marchEvent 判无余段(行军段不播),宣告/驻章照出
-    );
-    expect(out).toContainEqual({
-      kind: "haltBanner",
-      playerId: p.id,
-      guohao: p.guohao,
-      colorIndex: p.colorIndex,
-      cityName: e.board.at(p.capitalIndex).name,
-    });
-    expect(out.some((ev) => ev.kind === "sealStamped" && ev.char === "驻")).toBe(true);
-    expect(out.some((ev) => ev.kind === "textFloat" && ev.text === "驻跸补给")).toBe(false);
-    expect(out.some((ev) => ev.kind === "landPulse")).toBe(false); // 驻跸不加定音拍
   });
 
   it("合并批多段行军(缺口 3):各 marchArrived 自带路径,两段各播各段", () => {
@@ -1216,8 +1173,8 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     const sounds = sink.calls.filter((c) => c.op === "sound");
     expect(sounds).toEqual([{ op: "sound", event: "jinnangAnnounce" }]);
     expect(sink.calls[sink.calls.indexOf(sounds[0]) + 1]).toMatchObject({
-      op: "textFloater",
-      text: expect.stringContaining("施展【擂鼓】"),
+      op: "citySettlement",
+      readout: [expect.objectContaining({ text: expect.stringContaining("发动「擂鼓」") })],
     });
     expect(sink.calls.find((c) => c.op === "cashFly")).toMatchObject({
       arrivalCues: [{ event: "cashTransfer" }],
@@ -1242,22 +1199,21 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
         sink,
       );
     const heard = () =>
-      sink.calls.flatMap((call) => {
-        if (call.op === "textFloater" && call.text.includes("下回合无法行动")) return ["中计"];
-        return call.op === "sound" &&
-          (call.event === "jinnangCountered" || call.event === "jinnangRestored")
+      sink.calls.flatMap((call) =>
+        call.op === "sound" &&
+        (call.event === "jinnangCountered" || call.event === "jinnangRestored")
           ? [call.event]
-          : [];
-      });
+          : [],
+      );
     for (let link = 1; link <= links; link++) {
       await settle(link % 2);
       if (link < links) expect(heard()).toEqual([]);
     }
-    expect(heard()).toEqual(links === 2 ? ["jinnangRestored", "中计"] : ["jinnangCountered"]);
-    const restored = sink.calls.flatMap((call) =>
-      call.op === "textFloater" && call.text.includes("恢复生效") ? [call.text] : [],
-    );
-    expect(restored).toEqual(links === 2 ? [`${e.players[0].guohao} 的【缓兵之计】恢复生效`] : []);
+    expect(heard()).toEqual(links === 2 ? ["jinnangRestored"] : ["jinnangCountered"]);
+    const receipt = sink.calls.filter((call) => call.op === "citySettlement").at(-1)?.readout ?? [];
+    expect(
+      receipt.some((entry) => entry.kind === "notice" && entry.text.includes("恢复生效")),
+    ).toBe(links === 2);
     expect(e.players[1].skipTurns).toBe(links === 2 ? 1 : 0);
   });
 
@@ -1279,11 +1235,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
       y2: to.y + slot.y,
     });
     const lineIdx = events.indexOf(play);
-    const textIdx = events.findIndex((ev) => ev.kind === "textFloat");
-    expect(textIdx).toBeGreaterThan(lineIdx); // 线指方向、字报其名
-    if (events[textIdx]?.kind === "textFloat") {
-      expect(events[textIdx].text).toContain("使用锦囊【横征暴敛】");
-    }
+    const textIdx = events.findIndex((ev) => ev.kind === "citySettlement");
+    expect(textIdx).toBeGreaterThan(lineIdx);
+    expect(noticeTexts(events)).toContainEqual(expect.stringMatching(/打出「横征暴敛」/));
   });
 
   it("无指向牌不出线:自身域(求贤令)无 jinnangAnnounced 线段", () => {
@@ -1327,10 +1281,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
         y2: to.y + slot.y,
       });
     }
-    const text = events.find((ev) => ev.kind === "textFloat");
-    expect(text).toMatchObject({
-      text: `${e.players[1].guohao} 识破!${e.players[0].guohao} 的【横征暴敛】作废`,
-    });
+    expect(noticeTexts(events)).toContain(`${e.players[1].guohao}打出识破，横征暴敛失效`);
   });
 
   it("present 播放:jinnangPlayed 每段线一次 spawnJinnangLine(memorySink 逐段录制)", async () => {
@@ -1352,12 +1303,12 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       [
         { kind: "diceRolled", die: 5 },
         moved("p1", marchFrames({ x: 0, y: 0 }, { x: 7, y: 8 })),
-        { kind: "cashDelta", playerId: "p1", amount: -120, x: 10, y: 20, atTile: 1 },
+        { kind: "cashDelta", playerId: "p1", amount: -120, x: 10, y: 20, atTile: 1, sound: "pay" },
       ],
       sink,
     );
-    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march", "floater"]);
-    expect(sink.calls[0]).toEqual({ op: "dice", die: 5 });
+    expect(sink.calls.map((c) => c.op)).toEqual(["sound", "march", "sound"]);
+    expect(sink.calls[0]).toEqual({ op: "sound", event: "diceLand" });
     expect(sink.calls[1]).toEqual({
       op: "march",
       playerId: "p1",
@@ -1371,7 +1322,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         },
       ],
     });
-    expect(sink.calls[2]).toEqual({ op: "floater", x: 10, y: 20, amount: -120, coins: false });
+    expect(sink.calls[2]).toEqual({ op: "sound", event: "pay" });
   });
 
   it("supplyRain → coins=true;进账起飞一枚归账铜钱;sound 事件直通", async () => {
@@ -1384,7 +1335,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       sink,
     );
     expect(sink.calls).toEqual([
-      { op: "floater", x: 1, y: 2, amount: 300, coins: true },
+      { op: "coinRain", x: 1, y: 2 },
       // 飞行归账(#764):进账一枚铜钱,在下一个非进账事件(sound)前冲账起飞
       { op: "cashFly", playerId: "p2", amount: 300, x: 1, y: 2 },
       { op: "sound", event: "treasure" },
@@ -1438,19 +1389,17 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     ]);
   });
 
-  it("S7 演出直通 sink:landPulse/haltBanner/bankruptCeremony(memorySink 录制)", async () => {
+  it("S7 演出直通 sink:landPulse/bankruptCeremony(memorySink 录制)", async () => {
     const sink = createMemorySink();
     await present(
       [
         { kind: "landPulse", tileIndex: 3, x: 30, y: 40 },
-        { kind: "haltBanner", playerId: "p1", guohao: "魏", colorIndex: 0, cityName: "洛阳" },
         { kind: "bankruptCeremony", playerId: "p1", x: 3, y: 4 },
       ],
       sink,
     );
     expect(sink.calls).toEqual([
       { op: "landPulse", x: 30, y: 40 },
-      { op: "haltBanner", guohao: "魏", colorIndex: 0, cityName: "洛阳" },
       { op: "bankruptCeremony", playerId: "p1", x: 3, y: 4 },
     ]);
   });
@@ -1467,7 +1416,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
           ],
           winnerSeat: 0,
         },
-        { kind: "cashDelta", playerId: "p1", amount: -120, x: 1, y: 2, atTile: null },
+        { kind: "sound", event: "pay" },
       ],
       sink,
     );
@@ -1480,17 +1429,8 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         ],
         winnerSeat: 0,
       },
-      { op: "floater", x: 1, y: 2, amount: -120, coins: false },
+      { op: "sound", event: "pay" },
     ]);
-  });
-
-  it("textFloat → spawnTextFloater(无金额文案小字,ADR-0013)", async () => {
-    const sink = createMemorySink();
-    await present(
-      [{ kind: "textFloat", playerId: "p1", text: "城池已满级", x: 5, y: 6, atTile: null }],
-      sink,
-    );
-    expect(sink.calls).toEqual([{ op: "textFloater", x: 5, y: 6, text: "城池已满级" }]);
   });
 
   it("propertyChanged → announceTile(ADR-0015 城池宣告经 sink 直通)", async () => {
@@ -1529,7 +1469,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
   });
 
   // ── overlay 互斥与横幅错位(#849 棒2):同步件(jline/floater/cashFly)的下发时序 ──
-  it("overlay 互斥(#849 棒2):拦检线与拼点签面同批时,线延后到签面收场补发", async () => {
+  it("拦检结算先画出牌线，再显示行军余段", async () => {
     const e = makeEngine(7, undefined, 999999);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
     placePlayer(e, 0, 14);
@@ -1537,7 +1477,6 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     grantProperty(e, 1, "prop-xianyang", 2);
     giveJinnang(e, 1, ["半路杀出"]);
     pinDice(e, "march", [2]);
-    pinDice(e, "duel", [6, 1]);
     e.submitCommand({ type: "rollAndMove" });
     const events = stepEvents(e, () =>
       e.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "半路杀出" }),
@@ -1548,21 +1487,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const ops = sink.calls.map((call) => call.op);
     expect(
       ops.filter((op) => op === "duelSigns" || op === "jinnangLine" || op === "march"),
-    ).toEqual(["duelSigns", "jinnangLine", "march"]);
-  });
-
-  it("浮字和独立失银声同在签面收场后补发", async () => {
-    const sink = createMemorySink();
-    await present(
-      [
-        { kind: "textFloat", playerId: "p1", text: "中【缓兵之计】", x: 5, y: 6, atTile: null },
-        { kind: "cashDelta", playerId: "p1", amount: -120, x: 5, y: 6, atTile: null, sound: "pay" },
-        { kind: "diceRolled", die: 4 },
-      ],
-      sink,
-    );
-    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "textFloater", "floater", "sound"]);
-    expect(sink.calls[3]).toEqual({ op: "sound", event: "pay" });
+    ).toEqual(["jinnangLine", "march"]);
   });
 
   it("出牌开窗时，公开演出错开指示线且不响本座开窗声", async () => {
@@ -1630,7 +1555,7 @@ describe("终局封场 finishPresentation(present 事件边界收队)", () => {
     finishPresentation();
     release();
     await done; // 生命周期规则收队必须正常 resolve——throw 会被 SnapshotEffects 记成表现异常
-    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march"]); // p2 行军未播
+    expect(sink.calls.map((c) => c.op)).toEqual(["sound", "march"]); // p2 行军未播
     expect(useFxStore.getState().marching.has("p2")).toBe(false); // 不收回则棋子冻结在起点挂金边
     resetFxOrchestration(); // 解封复原:封场态不得泄漏给后续用例/文件(bun test 单进程顺序跑)
   });
@@ -1669,8 +1594,8 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
   /** 计数 sink:只统计浮字落店(fxStore),不触音频/DOM。 */
-  function floaterCount(): number {
-    return useFxStore.getState().floaters.length;
+  function receiptCount(): number {
+    return useFxStore.getState().citySettlement?.length ?? 0;
   }
 
   it("一条 events 消息只消费一次:seq 游标去重,新 seq 才再播", async () => {
@@ -1687,14 +1612,14 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
     useNetStore.getState().pushEventBatch(batch);
     fx.play(e.players.map((p) => p.position));
     await tick();
-    expect(floaterCount()).toBe(1);
+    expect(receiptCount()).toBe(1);
     fx.play(e.players.map((p) => p.position)); // 同一批重复通知:游标未动,不重播
     await tick();
-    expect(floaterCount()).toBe(1);
+    expect(receiptCount()).toBe(1);
     useNetStore.getState().pushEventBatch(batch); // 新批( seq+1):照播
     fx.play(e.players.map((p) => p.position));
     await tick();
-    expect(floaterCount()).toBe(2);
+    expect(receiptCount()).toBe(2);
   });
 
   it("dropStalledBatch:断线边界废弃在途暂存批,重连后不补播旧演出", async () => {
@@ -1713,7 +1638,7 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
     fx.dropStalledBatch(); // 断线:当前到达序标记已消费
     fx.play(e.players.map((p) => p.position));
     await tick();
-    expect(floaterCount()).toBe(0);
+    expect(receiptCount()).toBe(0);
   });
 });
 
@@ -1793,23 +1718,6 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
     expect(marchPos.size).toBe(0);
     expect(useFxStore.getState().marching.size).toBe(0);
   });
-});
-
-it("事件浮字在金额浮字消失后仍可读，到期自行清理", () => {
-  const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
-  const fx = useFxStore.getState();
-  fx.resetFx();
-  try {
-    fx.spawnFloater(40, 60, 100, false);
-    fx.spawnTextFloater(40, 60, "驻跸补给");
-    clock.tick(FX.floaterMs);
-    expect(useFxStore.getState().floaters.map((f) => f.text)).toEqual(["驻跸补给"]);
-    clock.tick(FX.textFloaterMs - FX.floaterMs);
-    expect(useFxStore.getState().floaters).toEqual([]);
-  } finally {
-    fx.resetFx();
-    clock.uninstall();
-  }
 });
 
 // ─────────────── fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)───────────────
@@ -1896,7 +1804,6 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
-    const seat = e.players.indexOf(user);
     armHero(
       e,
       user,
@@ -1905,16 +1812,9 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
     const out = stepEvents(e, () => e.resolveHeroSkill("zhangxingcai", "leigu"));
-    expect(out.map((ev) => ev.kind)).toEqual(["landPulse", "textFloat"]);
-    const pulse = out[0]!;
-    if (pulse.kind !== "landPulse") throw new Error("金圈事件缺位");
-    expect(pulse.tileIndex).toBe(user.position); // 锚施法者当下所在格(提取拍烤定)
-    const float = out[1]!;
-    if (float.kind !== "textFloat") throw new Error("施展浮字缺位");
-    expect(float.text).toBe(`${user.guohao} 施展【擂鼓】`); // 文案与旧口径同串
-    expect(float.skill).toEqual({ kind: "cast", colorIndex: user.colorIndex });
-    expect(float.atTile).toBe(user.position);
-    expect(seat).toBeGreaterThanOrEqual(0); // 座位契约由 eventSeat 自守,此处防哑批
+    const pulse = out.find((event) => event.kind === "landPulse");
+    expect(pulse?.tileIndex).toBe(user.position);
+    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「擂鼓」`);
   });
 
   it("skillFired:token 侧技名小签(tag 档)先行——疾行随 rollAndMove 批产出,提取序=小签→骰子(播放侧 overlay 互斥延后归 orchestrator,提取不摆)", () => {
@@ -1942,49 +1842,10 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     t.place(seat, target!.index);
     beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
     const out = stepEvents(e, () => e.rollAndMove());
-    expect(out.slice(0, 2).map((ev) => ev.kind)).toEqual(["textFloat", "diceRolled"]);
-    const tag = out[0]!;
-    if (tag.kind !== "textFloat") throw new Error("小签缺位");
-    expect(tag.text).toBe("疾行"); // 小签=技名宣告,不带国号
-    expect(tag.skill).toEqual({ kind: "tag" });
-    // 浮字锚=提取时刻玩家位置(文件头坐标口径):提取在推进后跑,锚终落位
-    expect(tag.atTile).toBe(mover.position);
-  });
-
-  it("present 直译:skill 浮字档随 sink 原样下传(cast/tag),memorySink 录制带档位、普通文案不带键", async () => {
-    const sink = createMemorySink();
-    await present(
-      [
-        {
-          kind: "textFloat",
-          playerId: "p0",
-          text: "魏 施展【擂鼓】",
-          x: 5,
-          y: 6,
-          atTile: null,
-          skill: { kind: "cast", colorIndex: 2 },
-        },
-        {
-          kind: "textFloat",
-          playerId: "p0",
-          text: "疾行",
-          x: 5,
-          y: 6,
-          atTile: null,
-          skill: { kind: "tag" },
-        },
-      ],
-      sink,
-    );
-    expect(sink.calls).toEqual([
-      {
-        op: "textFloater",
-        x: 5,
-        y: 6,
-        text: "魏 施展【擂鼓】",
-        skill: { kind: "cast", colorIndex: 2 },
-      },
-      { op: "textFloater", x: 5, y: 6, text: "疾行", skill: { kind: "tag" } },
-    ]);
+    const roll = out.findIndex((event) => event.kind === "diceRolled");
+    const notice = out.findIndex((event) => event.kind === "citySettlement");
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeLessThan(roll);
+    expect(noticeTexts(out)).toContain(`${mover.guohao} 触发「疾行」`);
   });
 });

@@ -219,7 +219,8 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
     )
       .filter((event) => event.kind === "citySettlement")
       .at(-1)
-      ?.readout?.at(-1);
+      ?.readout?.filter((entry) => entry.kind === "round")
+      .at(-1);
   };
   submit(e, { type: "endDecision" });
   expect(e.turnPhase).toBe("AwaitingSkillChoice");

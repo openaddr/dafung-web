@@ -1040,7 +1040,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     expect(e.players[ownerSeat].properties.find((h) => h.propertyId === def.id)!.level).toBe(2); // 城已升级
   });
 
-  it("买家破产退宝:交割三时机(TreasureSold/TradeSettled/交割 TreasureGained)与收款不触发;PlayerBankrupt→GameOver(群雄尽灭)", () => {
+  it("买家破产后珍宝归堆，未触发交割时机，最后存活者获胜", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const visitorSeat = e.activeIndex;
@@ -1067,7 +1067,8 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     expect(entries.filter((x) => x.moment === "PlayerBankrupt").map((x) => x.ctx.subject)).toEqual([
       visitorSeat,
     ]);
-    expect(e.players[ownerSeat].treasures.some((t) => t.id === "trade-t")).toBe(true); // 托管退回卖家
+    expect(e.treasureDeck.at(-1)?.id).toBe("trade-t");
+    expect(e.players[ownerSeat].treasures.some((t) => t.id === "trade-t")).toBe(false);
     expect(e.isOver).toBe(true); // 群雄尽灭 → 终局
     expect(e.winReason).toBe("LastStanding");
     expect(entries.filter((x) => x.moment === "GameOver").map((x) => x.ctx.subject)).toEqual([

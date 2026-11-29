@@ -17,7 +17,12 @@ import { jinnangCardOf } from "./jinnang";
 import { drawJinnangTraced } from "./jinnang-execution";
 import { openReactionWindow, REACTION_EXPECT } from "./reaction-window";
 import { formatMoney } from "./money";
-import { emitGameEvent, requireMovePath, type LandingResolvedBody } from "./game-events";
+import {
+  emitGameEvent,
+  requireMovePath,
+  type LandingResolvedBody,
+  type MarchArrivedBody,
+} from "./game-events";
 import { CAPITAL_STAMINA_RECOVERY_RATE, SIGN_FACES, STAMINA_MAX } from "./constants";
 import { heroDieFaces } from "./skills";
 import type { CommandWarningCode, Player } from "./model";
@@ -243,12 +248,18 @@ function finishCapitalArrival(g: GameEngine, mover: Player, cause: "land" | "hal
 }
 
 /** 掷骰落点和拦停止步共用落格收尾：落位、到达摸牌和城池结算。 */
-export function settleMarchLanding(g: GameEngine, mover: Player, landIndex: number): void {
+export function settleMarchLanding(
+  g: GameEngine,
+  mover: Player,
+  landIndex: number,
+  interceptedBy?: MarchArrivedBody["interceptedBy"],
+): void {
   mover.position = landIndex;
   emitGameEvent(g, g.players.indexOf(mover), {
     kind: "marchArrived",
     tileIndex: landIndex,
     path: requireMovePath(g, "marchArrived"), // #385:路径随事件走(合并批多段行军各播各段)
+    ...(interceptedBy !== undefined && { interceptedBy }),
   }); // 事件流(#375):行军落格
   drawOwnCityArrivalSupply(g, mover, landIndex);
   g.dispatchMoment("AfterMarch", { subject: g.players.indexOf(mover) }); // 时机·AfterMarch:移动完成(落位)、落格结算(resolveLanding)前

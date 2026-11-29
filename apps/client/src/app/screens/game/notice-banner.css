@@ -8,19 +8,6 @@
   pointer-events: none;
 }
 
-.game-layout .notice-slot .fx-halt-banner {
-  top: calc(100% - 26px);
-  max-width: calc(100% - 24px);
-  padding-inline: 12px;
-  white-space: normal;
-}
-
-.game-layout .notice-slot .dice-sign-anchor {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: 50%;
-}
-
 .public-card-slot {
   position: absolute;
   inset: 2px 8px auto;
@@ -80,25 +67,6 @@
   white-space: nowrap;
 }
 
-.public-card-brief {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 6px;
-  min-width: 0;
-  margin-inline-start: 6px;
-  font: clamp(10px, 3.25cqw, 12px) / 1.1 var(--font-wenkai);
-  color: var(--color-paper-dim);
-}
-
-.public-card-brief strong {
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: 4px;
-  font: 15px / 1 var(--font-wenkai);
-  color: var(--color-paper);
-}
-
 .public-card-seat {
   flex: none;
   padding: 1px 3px;
@@ -106,16 +74,8 @@
   font-size: 12px;
 }
 
-.public-card-status {
-  color: var(--color-gold);
-}
-
 .public-card-table:is([data-stage="voided"], [data-stage="failed"]) {
   border-color: var(--color-danger);
-}
-
-.public-card-table:is([data-stage="voided"], [data-stage="failed"]) .public-card-status {
-  color: var(--color-danger);
 }
 
 .public-card-table:is([data-stage="voided"], [data-stage="failed"]) [data-card-role="root"] {

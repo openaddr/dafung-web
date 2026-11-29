@@ -169,7 +169,7 @@ function presentableBatch(
     testEngine(e).place(seat, path.landIndex);
     events.push({ kind: "marchArrived", seat, round: 1, turn: 1, tileIndex: path.landIndex, path });
   }
-  // 技能收支的短时浮字用来标记实际播放的批次。商市收支由右栏回执呈现。
+  // 每批附一笔独立的技能支出，用右栏回执核对。
   events.push({ kind: "cashChanged", seat, round: 1, turn: 1, delta, reason: "skill" });
   return { events, pre };
 }
@@ -193,6 +193,14 @@ async function drain(fx: SnapshotEffects) {
   await tick();
 }
 
+function receiptAmounts(): number[] {
+  return (useFxStore.getState().citySettlement ?? []).flatMap((entry) => {
+    if (entry.kind !== "notice") return [];
+    const match = /([+−][\d,]+) 两$/.exec(entry.text);
+    return match === null ? [] : [Number(match[1].replace("−", "-").replaceAll(",", ""))];
+  });
+}
+
 describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () => {
   beforeEach(() => {
     resetFxOrchestration();
@@ -201,7 +209,7 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     setCatchupScale(1);
   });
 
-  it("连续 N 批超线 → 第 N 块整块跳过(浮字不播、行军会话作废),其余块演出照播", async () => {
+  it("连续积压触发吸附，收回行军会话并保留右栏回执", async () => {
     const e = makeEngine(7);
     finishSetup(e);
     const fx = new SnapshotEffects(
@@ -213,7 +221,6 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     // 块 1..6 连续超线(第 6 块吸附),其后落回线下(浮字照播);
     // 行军只挂 1/2/N 三块:吸附块的锚定会话必须被收回(不收回 = 棋子冻结起点挂金边)
     const K = LAG.gapBatches + LAG.consecutiveForSnap;
-    const snapDelta = -LAG.consecutiveForSnap;
     const countersBefore = { ...catchupCounters };
     enqueueBatches(
       fx,
@@ -223,15 +230,8 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     );
     expect(useFxStore.getState().marching.size).toBeGreaterThan(0); // 锚定先行(play 拍)
     await drain(fx);
-    // 吸附块:浮字未播(骰子/横幅同此通路,整块跳过);会话已作废
-    const amounts = useFxStore.getState().floaters.map((f) => f.amount);
-    expect(amounts).not.toContain(snapDelta);
     expect(useFxStore.getState().marching.size).toBe(0);
-    // 追帧块(超线游程中未吸附的块:游程 = K-gapBatches+1 = consecutiveForSnap+1,
-    // 吸附占 1 次,余皆追帧)与回线后的块演出仍在(加速播 ≠ 不播)
-    expect(amounts).toEqual(
-      Array.from({ length: K }, (_, i) => -(i + 1)).filter((d) => d !== snapDelta),
-    );
+    expect(receiptAmounts()).toEqual(Array.from({ length: K }, (_, i) => -(i + 1)));
     // 诊断桥计数随判定推进(端到端:出队点判档真发生)
     expect(catchupCounters.snapBatches).toBe(countersBefore.snapBatches + 1);
     expect(catchupCounters.catchupBatches).toBe(
@@ -249,7 +249,7 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     const countersBefore = { ...catchupCounters };
     enqueueBatches(fx, [presentableBatch(e, 0, -1, true)]); // 单批:gap=1 在线下
     await drain(fx);
-    expect(useFxStore.getState().floaters.map((f) => f.amount)).toEqual([-1]);
+    expect(receiptAmounts()).toEqual([-1]);
     expect(useFxStore.getState().marching.size).toBe(0); // 正常收尾(播完即收,非作废)
     expect(catchupCounters.snapBatches).toBe(countersBefore.snapBatches);
     expect(catchupCounters.laggyBatches).toBe(countersBefore.laggyBatches);
@@ -265,10 +265,10 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     enqueueBatches(fx, [presentableBatch(e, 0, -1, true), presentableBatch(e, 1, -2, false)]);
     fx.dropStalledBatch(); // 断线边界:同步打作废标记(先于任何出队微任务)
     await drain(fx);
-    expect(useFxStore.getState().floaters).toEqual([]); // 两块都未开播,整队作废
+    expect(receiptAmounts()).toEqual([]); // 两块都未开播,整队作废
     enqueueBatches(fx, [presentableBatch(e, 0, -3, false)]); // 游标已对齐:新批正常消费
     await drain(fx);
-    expect(useFxStore.getState().floaters.map((f) => f.amount)).toEqual([-3]);
+    expect(receiptAmounts()).toEqual([-3]);
   });
 
   it("resetEventFace 同款作废:事件面归零后新批(seq 撞号也不误判)照常消费", async () => {
@@ -281,9 +281,9 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     enqueueBatches(fx, [presentableBatch(e, 0, -1, false)]);
     fx.resetEventFace(); // 重连边界:netStore 归零 + 本器游标归零 + 待播块作废
     await drain(fx);
-    expect(useFxStore.getState().floaters).toEqual([]);
+    expect(receiptAmounts()).toEqual([]);
     enqueueBatches(fx, [presentableBatch(e, 1, -2, false)]); // seq 从 1 重新计:不得被去重误跳
     await drain(fx);
-    expect(useFxStore.getState().floaters.map((f) => f.amount)).toEqual([-2]);
+    expect(receiptAmounts()).toEqual([-2]);
   });
 });

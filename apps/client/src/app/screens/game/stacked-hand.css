@@ -3,10 +3,6 @@
   padding-inline: 0;
 }
 
-.handzone:has(.stacked-hand-cards) > .diceseal {
-  margin-inline: 4px;
-}
-
 .stacked-hand-cards {
   --hand-pitch: var(--touch-target);
   --hand-inset: 4px;
@@ -123,10 +119,6 @@
   display: grid;
   align-content: start;
   gap: 4px;
-}
-
-.match-target-card-copy .match-card-reading {
-  max-block-size: min(5.4em, 22dvh);
 }
 
 @media (prefers-reduced-motion: reduce) {

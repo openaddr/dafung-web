@@ -23,8 +23,8 @@ export function heaviestDiagnosticJank(perf: FrameDiagDump): Jank | null {
   );
 }
 
-function context({ marching, floaters, seals, cashFlies, jinnangLines, pulses }: PerfCtx): string {
-  const values = [marching, floaters, seals, cashFlies, jinnangLines, pulses];
+function context({ marching, coinRains, seals, cashFlies, jinnangLines, pulses }: PerfCtx): string {
+  const values = [marching, coinRains, seals, cashFlies, jinnangLines, pulses];
   return values.every((value) => value === 0) ? "0" : values.join("/");
 }
 
@@ -206,7 +206,7 @@ export function prepareDiagnosticFrames(
       lines: [
         windowBasis,
         `帧诊单位 ms · 长任务 ${capability(longTaskSupported)} · LoAF ${capability(loafSupported)} · 初始${visibilityStart}${recovered}`,
-        "演出 行军/浮字/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",
+        "演出 行军/铜钱雨/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",
         ...tables.flatMap((table) => renderTable(table, selected)),
       ],
     };

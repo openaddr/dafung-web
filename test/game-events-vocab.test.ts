@@ -10,13 +10,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine, armHero } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import {
-  giveJinnang,
-  grantProperty,
-  pinDice,
-  placePlayer,
-  setDefense,
-} from "@dafung/core/engine/planter";
+import { grantProperty, pinDice, placePlayer, setDefense } from "@dafung/core/engine/planter";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -430,44 +424,7 @@ describe("事件流(#385 缺口 3):行军路径随事件 marchArrived.path", () 
   });
 });
 
-describe("事件流(#385 缺口 5):拦检失败/中招/窃宝/技得银", () => {
-  it("拦检拼点落败时，reactionFailed 携带城主座位、拦检城和双方点数", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const moverSeat = e.activeIndex;
-    const ownerSeat = 1 - moverSeat;
-    const propertyId = "prop-changan";
-    const tileIndex = e.board.tiles.findIndex((tile) => tile.propertyId === propertyId);
-    expect(tileIndex).toBeGreaterThanOrEqual(0);
-    expect(e.findOwner(propertyId)).toBeNull();
-    grantProperty(e, ownerSeat, propertyId, 1);
-    giveJinnang(e, ownerSeat, ["半路杀出"]);
-    placePlayer(e, moverSeat, (tileIndex - 1 + e.board.count) % e.board.count);
-    pinDice(e, "march", [2]);
-    pinDice(e, "duel", [3, 5]);
-
-    beginGameEventBatch(e);
-    e.rollAndMove();
-    expect(e.snapshot().events.find(({ kind }) => kind === "reactionOpened")).toMatchObject({
-      view: { kind: "march", userSeat: moverSeat, ownerSeat, tileIndex },
-    });
-
-    beginGameEventBatch(e);
-    e.respondReaction(ownerSeat, true, "半路杀出");
-    const events = e.snapshot().events;
-    expect(events[0]).toMatchObject({ kind: "reactionAnswered", seat: ownerSeat, use: true });
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        kind: "reactionFailed",
-        seat: ownerSeat,
-        windowKind: "march",
-        tileIndex,
-        aRoll: 3,
-        bRoll: 5,
-      }),
-    );
-  });
-
+describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
   it("缓兵之计中招:产出 [jinnangAnnounced, jinnangInflicted],targetSeat=中招者", () => {
     const e = makeEngine(3);
     finishSetup(e);

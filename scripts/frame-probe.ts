@@ -43,7 +43,7 @@ function killTree(pid: number): void {
 // ── 报告排版助手 ──
 interface Ctx {
   marching: number;
-  floaters: number;
+  coinRains: number;
   seals: number;
   cashFlies: number;
   jinnangLines: number;

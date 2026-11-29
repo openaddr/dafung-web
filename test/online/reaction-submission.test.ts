@@ -376,7 +376,7 @@ it("行动席在反识破窗遣散名将后仍能应答，原截止时间保留"
   expect(await actor.readUntil(isDismissalReceipt, "原遣散回执重发")).toEqual(original);
 });
 
-it("拦检沿用按张应答，拼点获胜时行人停在拦检城", async () => {
+it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   const room = await openHeadlessTestRoom(["半路杀出", "火烧连营", "半路杀出"], (game) => {
     placePlayer(game, 0, 13);
     grantProperty(game, 1, "prop-xianyang", 2);
@@ -394,9 +394,19 @@ it("拦检沿用按张应答，拼点获胜时行人停在拦检城", async () =
   expect(wu.view.reaction).toMatchObject({ kind: "march", canRespond: true });
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  await Promise.all(
+  const arrivals = await Promise.all(
     [shu, wu].map((peer) => peer.readUntil(eventFrame("marchArrived"), "蜀止步咸阳")),
   );
+  for (const { events } of arrivals) {
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "marchArrived",
+        tileIndex: 15,
+        interceptedBy: { seat: 1, cardId: "半路杀出" },
+      }),
+    );
+    expect(events.some(({ kind }) => kind === "duelResolved")).toBe(false);
+  }
   expect(wu.view.snapshot.players[1].jinnangHand).toEqual(["半路杀出", "火烧连营"]);
   expect(shu.view.snapshot.players[0].position).toBe(15);
 });

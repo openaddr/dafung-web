@@ -1,7 +1,7 @@
 // 珍宝+城主交涉域(#322,ADR-0019 委托式拆分):抽宝拼点(drawTreasureAt,珍宝城落格
 // 固定事件位本体,#825)与城主交涉(resolveTreasureOwner)。域逻辑=自由函数,首参接
-// GameEngine 直接读写引擎状态;与数据表 treasures.ts 分层(流程≠数据)。escrow 托管两步
-// (deliverEscrow/returnEscrowToSeller)在 bankruptcy.ts(#321),本域经 g. 壳上薄委托
+// GameEngine 直接读写引擎状态;与数据表 treasures.ts 分层(流程≠数据)。托管交割在
+// bankruptcy.ts(#321),本域经 g. 壳上薄委托
 // 往返消费,不在本模块重复实现。
 import type { GameEngine } from "./authority";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
@@ -81,7 +81,7 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
 /** 城主抉择:公道买卖(指导价,玩家间付银)/ 坐地起价(加价出售,玩家间付银)/ 跳过。
  *  公道买卖且成交 → 城池 +1 级(他人到达城池本身不升级,升级只挂在公道买卖上)。
  *  两种交易都是 visitor → owner 玩家间付银(无银行注入);成交后珍宝先进交割托管区(escrowTreasure),
- *  买家付清价款才交货——托管中的珍宝不可被买家变卖抵债(防"得宝后变卖抵债"白嫖套利),买家破产则退回卖家。 */
+ *  买家付清价款才交货。托管中的珍宝不可变卖抵债，买家破产时该珍宝回到牌堆。 */
 export function resolveTreasureOwner(
   g: GameEngine,
   action:
@@ -119,7 +119,7 @@ export function resolveTreasureOwner(
   const treasure = owner.treasures.splice(tIdx, 1)[0];
 
   // 公道买卖且交易达成 → 城池 +1 级(满级封顶)。升级是对城主选择公道的奖励:
-  // 挂在交易达成时(城主选定 fair 且珍宝已离手入托管),此后买家破产退宝也不回滚。
+  // 交易达成时记录城防升级。买家破产后仍保留此次升级。
   if (action.type === "fair" && canUpgrade(holding)) {
     holding.level += 1;
     resetToFull(holding); // 成交升级=等级变动,防御重置满值(升级回满=奖励,#1386)
@@ -143,7 +143,7 @@ export function resolveTreasureOwner(
 
   // 先付款后交货:珍宝进交割托管区,买家付清价款(可能经破产清算变卖其他资产自救)后才交割。
   // 托管中的珍宝不在买家 treasures 里 → 不可纳入批量清偿的可变卖资产(封堵套利);
-  // 买家最终破产时,托管珍宝退回卖家。
+  // 买家最终破产时，托管珍宝回到牌堆。
   g.escrowTreasure = {
     treasure,
     buyerIdx: g.players.indexOf(mover),

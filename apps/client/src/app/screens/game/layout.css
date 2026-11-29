@@ -160,7 +160,6 @@
   position: relative;
   flex: none;
   display: grid;
-  grid-template-rows: 1fr 3px;
   place-items: center;
   width: clamp(14px, 2.3vw, 20px);
   height: 18px;
@@ -169,11 +168,6 @@
   background: var(--pc);
   color: var(--pc-seal);
   font: 11px / 1 var(--font-title);
-}
-
-.game-layout .seat-seal-mark {
-  width: 10px;
-  height: 3px;
 }
 
 .game-layout .seat.self .pseal {
@@ -336,14 +330,7 @@
   }
 }
 
-/* ── 战报未读金点(#768):有未读条目时 ⚙ 设置钮右上金点,呼吸 --dur-ambient
-   (呼吸类统一 token)。挂件绝对定位在 32px 视觉钮面上。打开战报即清账
-   (GameScreen 本地已读
-   游标对比 warEntriesOf,不进快照);样式寄战报段:金点是战报的未读表达,
-   非设置钮自身的状态。
-   #840 ⑥(审计 R6「未读金点 6px 存在感弱」)提存在感三拍:点 6→8px、外圈
-   1px 漆金描边圈(box-shadow 0 0 0 1px,总观感 10px 且深底上有了轮廓)、呼吸
-   谷值加深(opacity 0.55→0.4 / scale 0.9→0.7,峰值不动——摆幅加大,呼吸更可感)。 ── */
+/* 设置上的战报未读使用静态金点。 */
 .game-layout .tbtn .war-unread-dot {
   position: absolute;
   top: 3px;
@@ -355,18 +342,6 @@
   box-shadow:
     0 0 0 1px var(--color-lacquer-gold),
     0 0 4px color-mix(in srgb, var(--color-gold) 60%, transparent);
-  animation: war-dot-breathe var(--dur-ambient) var(--ease-sine) infinite;
-}
-@keyframes war-dot-breathe {
-  0%,
-  100% {
-    opacity: 0.4;
-    transform: scale(0.7);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.15);
-  }
 }
 
 /* ── 棋盘 token 候选呼吸(#256):席位是身份,棋盘是地理,双锚点(原型 .tok.target

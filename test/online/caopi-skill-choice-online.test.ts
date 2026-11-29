@@ -217,9 +217,15 @@ it.each([
         });
         expect(player.view.snapshot.players[0].skipTurns).toBe(0);
         if (player === actor) {
-          expect(
-            extractBatchEvents({ ...actor.view.snapshot, board: MAP.board }, settlement.events),
-          ).toContainEqual(expect.objectContaining({ kind: "textFloat", text: feedback }));
+          const readout = extractBatchEvents(
+            { ...actor.view.snapshot, board: MAP.board },
+            settlement.events,
+          )
+            .filter((event) => event.kind === "citySettlement")
+            .at(-1)?.readout;
+          expect(readout).toContainEqual(
+            expect.objectContaining({ kind: "notice", text: feedback }),
+          );
         }
       }
     } finally {

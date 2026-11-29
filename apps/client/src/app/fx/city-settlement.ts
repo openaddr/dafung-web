@@ -105,6 +105,10 @@ function appendEntry(cursor: CitySettlementCursor, turn: number, entry: Settleme
   cursor.readout = [...(cursor.readout ?? []), { ...entry, id: cursor.nextEntry++, turn }];
 }
 
+export function recordMatchNotice(cursor: CitySettlementCursor, turn: number, text: string): void {
+  appendEntry(cursor, turn, { kind: "notice", text });
+}
+
 export function recordTreasureTrade(
   cursor: CitySettlementCursor,
   { buyerSeat, sellerSeat, turn, price }: TreasureTrade,
@@ -299,9 +303,13 @@ export function collectCitySettlement(
           tileIndex: tile(event.cityIncomePropertyId),
           amount: event.delta,
         };
-        const round = readout.at(-1);
-        if (round?.kind === "round" && round.number === event.round) {
-          cursor.readout = [...readout.slice(0, -1), { ...round, cash: [...round.cash, payment] }];
+        const round = readout.find(
+          (entry) => entry.kind === "round" && entry.number === event.round,
+        );
+        if (round?.kind === "round") {
+          cursor.readout = readout.map((entry) =>
+            entry === round ? { ...round, cash: [...round.cash, payment] } : entry,
+          );
         } else {
           add({
             kind: "round",
@@ -315,13 +323,15 @@ export function collectCitySettlement(
         const payment = { seat: seat(), amount: event.delta, kind };
         const { propertyId } = event.cityReward;
         const tileIndex = tile(propertyId);
-        const row = readout.at(-1);
+        const row = readout.filter((entry) => entry.kind !== "notice").at(-1);
         if (
           row?.kind === "city" &&
           row.tileIndex === tileIndex &&
           (row.origin !== undefined || row.resumedReward === true)
         ) {
-          cursor.readout = [...readout.slice(0, -1), { ...row, cash: [...row.cash, payment] }];
+          cursor.readout = readout.map((entry) =>
+            entry === row ? { ...row, cash: [...row.cash, payment] } : entry,
+          );
         } else {
           // 重连摘要可能已经包含扣防；随后到账仍显示此城的实际入账。
           addCity(propertyId, {
@@ -342,26 +352,16 @@ export function collectCitySettlement(
       }
       break;
     }
-    case "jinnangVoided":
-      if (
-        event.cardId === "火烧连营" &&
-        event.result.kind === "whole" &&
-        event.result.verdict === "voided"
-      ) {
-        add({
-          kind: "notice",
-          text: `${state.players[seat()].guohao}打出识破，火烧连营失效`,
-        });
-      }
-      break;
     case "roundEnded":
       add({ kind: "round", number: event.round, complete: false, cash: [] });
       break;
     case "roundStarted":
     case "gameOver": {
-      const round = readout.at(-1);
+      const round = readout.filter((entry) => entry.kind === "round").at(-1);
       if (round?.kind === "round" && !round.complete) {
-        cursor.readout = [...readout.slice(0, -1), { ...round, complete: true }];
+        cursor.readout = readout.map((entry) =>
+          entry === round ? { ...round, complete: true } : entry,
+        );
       }
       break;
     }

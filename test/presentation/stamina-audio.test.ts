@@ -37,7 +37,7 @@ async function play(engine: GameEngine) {
   return sink.calls;
 }
 
-it("袭扰实际扣体时，钝击随体力浮字出现", async () => {
+it("袭扰实际扣体时，声效随右栏体力回执出现", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(engine, 0, ["袭扰"]);
@@ -45,14 +45,10 @@ it("袭扰实际扣体时，钝击随体力浮字出现", async () => {
   engine.submitCommand({ type: "useJinnang", cardId: "袭扰", targets: [1] });
 
   const calls = await play(engine);
-  expect(
-    calls.filter(
-      (call) => call.op === "sound" || (call.op === "textFloater" && call.text.startsWith("体力 ")),
-    ),
-  ).toMatchObject([
-    { op: "sound", event: "staminaHit" },
-    { op: "textFloater", text: "体力 −10" },
-  ]);
+  expect(calls.filter(({ op }) => op === "sound")).toEqual([{ op: "sound", event: "staminaHit" }]);
+  expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: expect.stringMatching(/体力 −10/) }),
+  );
 });
 
 it.each([

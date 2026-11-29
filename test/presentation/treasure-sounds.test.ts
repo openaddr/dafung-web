@@ -95,7 +95,7 @@ it.each([
   expect(
     calls.flatMap((call) => (call.op === "seal" && call.char === "得" ? [call.sound] : [])),
   ).toEqual([...sounds]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([]);
+  expect(calls.filter((call) => call.op === "sound")).toEqual([{ op: "sound", event: "diceLand" }]);
 });
 
 it("窃书选人无结果声，得印闷拨与被动得银各随结算", async () => {
@@ -133,7 +133,7 @@ it("招将入麾下后，甲扣短弦贴来投宣告", async () => {
   expect(engine.players[0].heroes).toMatchObject([{ heroId: "zhouyu" }]);
   expect(calls.slice(0, 2)).toMatchObject([
     { op: "sound", event: "heroRecruited" },
-    { op: "textFloater", text: "周瑜 来投" },
+    { op: "citySettlement", readout: [expect.objectContaining({ text: "魏 招募周瑜" })] },
   ]);
 });
 
@@ -151,8 +151,10 @@ it("实际研读后，翻页收弦贴习得宣告", async () => {
   });
 
   expect(engine.players[0].heroes[0].skillIds).toContain("huogong");
-  expect(calls.filter((call) => call.op === "textFloater" || call.op === "sound")).toMatchObject([
+  expect(calls.filter(({ op }) => op === "sound")).toEqual([
     { op: "sound", event: "skillLearned" },
-    { op: "textFloater", text: "魏 习得【火攻】" },
   ]);
+  expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: "魏 习得「火攻」" }),
+  );
 });

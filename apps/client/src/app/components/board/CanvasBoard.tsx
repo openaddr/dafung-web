@@ -45,7 +45,11 @@ function sameArt(a: CityScene, b: CityScene) {
     left.capitalCandidateOrder === right.capitalCandidateOrder &&
     left.defense === right.defense &&
     left.level === right.level &&
-    left.isCityPicked === right.isCityPicked
+    left.isCityPicked === right.isCityPicked &&
+    left.isSeatHolding === right.isSeatHolding &&
+    left.isSeatLocation === right.isSeatLocation &&
+    left.firePreview === right.firePreview &&
+    left.reactionTarget === right.reactionTarget
   );
 }
 
@@ -99,7 +103,7 @@ export function CanvasBoard({
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
   const paintCities = useMemo(() => {
-    // 定位与范围高亮从实时 SVG 更新，画布和同步读数沿用值相同的绘制输入。
+    // 定位与火攻底台随城池贴图合成，只在该城画面状态变化时重绘。
     const previous = previousPaintCities.current;
     return previous.length === cities.length &&
       previous.every((city, index) => samePaintInput(city, cities[index]))
