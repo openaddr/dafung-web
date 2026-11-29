@@ -201,9 +201,6 @@ export type PresentationEvent =
       tone?: "gold";
       sound?: SealSound;
     }
-  /** 回合宣告(#762 元数据随事件烤定,ADR-0029 不变量①同族:guohao/色/轮次提取拍
-   *  从引擎读定,播放期与槽泵合并判别零读引擎)。 */
-  | { kind: "turnBanner"; guohao: string; colorIndex: number; round: number }
   /** 技能施展的金圈，以 heroSkillActivated 的施法者位置为锚点。 */
   | { kind: "landPulse"; tileIndex: number; x: number; y: number }
   | DuelSignsEvent
@@ -245,10 +242,8 @@ export type PresentationEvent =
       playerId: string;
       lines: { x1: number; y1: number; x2: number; y2: number }[];
     }
-  /** 窥探弹层(#575,军情密探即时窥探):viewer-only 一次性演出——peekApplied 事件
-   *  直译,弹层陈列被窥者锦囊手牌(hand 随事件走,redactEvents 逐座位裁、非 viewer
-   *  恒空,ADR-0016),牌背→翻面 stagger 入场,点击任意处/X 关闭,关闭即逝、无持续
-   *  窗口。同步下发(无编排时长,不占演出锁);弹层组件按 viewerSeat===本座自门。 */
+  /** 军情密探的 peekApplied 事件提供实际锦囊手牌。联机按座位裁剪（ADR-0016），
+   *  只有 viewerSeat 对应的客户端打开牌列。牌列关闭即逝，事件不占演出锁。 */
   | {
       kind: "peekRevealed";
       /** 窥方座位(仅此座位的客户端渲染弹层)。 */
@@ -257,7 +252,7 @@ export type PresentationEvent =
       targetSeat: number;
       /** 所因锦囊 id(提取期透传,弹层题名按目录回查——UI 不硬编码牌名,#1067)。 */
       cardId: string;
-      /** 被窥者国号(提取期解析,弹层副题「窥 {国号} 营锦囊」)。 */
+      /** 被窥者国号，供牌列副题显示。 */
       guohao: string;
       /** 被窥者锦囊手牌内容(非 viewer 座位恒空——redactEvents 逐座位裁,ADR-0016)。 */
       hand: string[];
@@ -343,9 +338,6 @@ export interface FxSink {
   /** 文案浮字(无金额的小字提示,风格对齐浮动金额);skill=#850 技能演出档
    *  (cast=施展升档/tag=被动小签,缺省=普通文案)。 */
   spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;
-  /** 回合宣告:刷新常驻回合胶囊(重挂重播入场过渡)。全幅横幅已退役(#958),
-   *  无停留窗、无音效——回合切换信号=胶囊重挂+席位金圈。 */
-  announceTurn(guohao: string, colorIndex: number, round: number): void;
   /** 朱砂印章(默认立即播放印声);坐标提取拍已烤进事件(qiqian 在到达同步点换算)。
    *  tone="gold"=漆金印(S7 探宝「得」印)。 */
   stampSeal(x: number, y: number, char: string, tone?: "gold", sound?: SealSound): void;

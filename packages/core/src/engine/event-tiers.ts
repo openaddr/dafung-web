@@ -11,7 +11,7 @@
 //                      「事件+校准」双覆盖档);
 //     declarative      声明性无转移:宣告性事件,折叠面零状态转移(行为=忽略,理由登记);
 //     calibration-only 校准兜底:折叠面刻意不折,转移由校准节点全量覆盖。
-//   fx 面(fx/event-extract.ts 消费):presented 有表现 / silent 无表现。
+//   fx 面(fx/event-extract.ts 消费):presented 提取演出或维护其上下文 / silent 无直接处理。
 //   票面五档映射:「must-fold 精确折」「折+校准双覆盖」「声明性无转移」= fold 面三档;
 //   「无折叠纯表现」= calibration-only × presented;「双面全登记」= 每 kind 恒有两格
 //   (fold+fx),这正是本表的存在意义。
@@ -69,7 +69,7 @@ export const EVENT_TIERS = {
   turnStarted: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "回合翻页+开账清场;出牌阶段挂起(AwaitingJinnang)不可知,水合纠正;表现=批末位 turnBanner",
+    why: "折叠推进回合并清理待处理抉择，出牌阶段由校准确认。提取时清空行军游标，终局从最后一个实际开始的回合切批",
   },
   roundStarted: { fold: "must-fold", fx: "presented", why: "确认上一轮守城收益结算结束" },
   roundEnded: { fold: "must-fold", fx: "presented", why: "打开当轮守城收益结算读数" },

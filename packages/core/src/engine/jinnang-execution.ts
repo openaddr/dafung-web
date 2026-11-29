@@ -560,7 +560,6 @@ function fireHeroSkill(
     const tileIndex = targets[0];
     if (tileIndex === undefined) throw new Error("火攻宣告缺目标城格(目标段载荷缺失,状态机 bug)"); // 零兜底
     const propId = g.board.at(tileIndex).propertyId;
-    if (propId == null) throw new Error(`火攻宣告目标格 ${tileIndex} 无城(状态机 bug)`); // 零兜底
     emitGameEvent(g, userSeat, {
       kind: "heroSkillActivated",
       heroId: slot.heroId,
@@ -592,7 +591,7 @@ function fireHeroSkill(
   const targetAudit =
     skill.target === "city"
       ? targets.length > 0
-        ? `prop=${g.board.at(targets[0]!).propertyId ?? "-"} tile=${targets[0]}`
+        ? `prop=${g.board.at(targets[0]).propertyId} tile=${targets[0]}`
         : "-"
       : targets.length > 0
         ? g.players[targets[0]].id
@@ -663,13 +662,11 @@ function fireBlastOnCity(
   const damage = skill.params?.damage;
   if (damage === undefined) throw new Error(`火攻技 ${skill.id} 缺伤害参数 damage(数据 bug)`); // 零兜底
   if (tileIndex === undefined) throw new Error("火攻结算缺目标城格(目标段载荷缺失,状态机 bug)"); // 零兜底
-  const propId = g.board.at(tileIndex).propertyId;
-  if (propId == null) throw new Error(`火攻目标格 ${tileIndex} 无城(候选清单只出城格,状态机 bug)`);
+  const { propertyId: propId, name: cityName } = g.board.at(tileIndex);
   const victim = g.findOwner(propId);
   if (victim == null)
     throw new Error(`火攻目标城 ${propId} 无主(无主城不受火焰伤害,目标门应已拦,状态机 bug)`);
   const victimSeat = g.players.indexOf(victim);
-  const cityName = g.board.at(tileIndex).name;
   const h = findHolding(victim, propId);
   if (h == null) throw new Error(`火攻目标城 ${propId} 不在 ${victim.guohao} 名下(状态机 bug)`); // 零兜底
   const settlement = applyDirectFireDamage(g, victim, propId, damage, user, "fireBlast");
@@ -1033,9 +1030,6 @@ function fireWallStrike(
   if (def.effect.kind !== "fireWall")
     throw new Error(`fireWallStrike:锦囊【${def.id}】非 fireWall 效果(分派 bug)`); // 零兜底
   const center = requireCenter(def, targets);
-  const centerTile = g.board.at(center);
-  if (centerTile.propertyId == null)
-    throw new Error(`火烧连营火源格 ${center} 无城(候选清单只出城格,状态机 bug)`); // 零兜底
   const remainingCities = fireWallSplashCities(g, center).map(({ propertyId, tileIndex }) => ({
     propertyId,
     tileIndex,

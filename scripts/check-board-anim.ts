@@ -121,11 +121,6 @@ const PAINT_ALLOW = new Set([
   // 锦囊钮呼吸金光(#1006,ADR-0039 白名单在册):窗态+架收起态常驻呼吸,
   // HTML 层 52px 钮小面积辉光,四波深排查量化 ≈0.04MP/帧——登记豁免。
   "gbtn-breathe",
-  // 锦囊钮一次性脉冲(#1006/#751 B1):--dur-med 一拍(400ms),动画完即净;
-  // 一次性小件不设闸(逐帧重绘窗有限),按帧测数据再议收敛。
-  "gbtn-nudge-once",
-  // 出牌窗可用牌金圈脉冲一拍(#751 B1):同上,一次性 --dur-med。
-  "usable-ring-once",
 ]);
 const paintViolations: Array<{ file: string; name: string; prop: string }> = [];
 const paintPropRes: Array<[string, RegExp]> = [

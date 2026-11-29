@@ -100,7 +100,8 @@ function readScene({
   )
     return null;
 
-  const { phase, setupPhase, turnPhase, round, turnNumber, activeIndex } = snapshot;
+  const { phase, setupPhase, turnPhase, round, turnNumber, activeIndex, lastLandOutcome } =
+    snapshot;
   const decisionOwner =
     phase === "Setup" && setupPhase === "PickCapital"
       ? snapshot.currentSetupPlayerIndex
@@ -134,8 +135,8 @@ function readScene({
       ...decisions,
       pendingLand,
       choices,
-      lastLandOutcomeKind: snapshot.lastLandOutcomeKind,
-      lastLandOutcomeProperty: snapshot.lastLandOutcomeProperty,
+      lastLandOutcomeKind: lastLandOutcome === null ? null : lastLandOutcome.kind,
+      lastLandOutcomeProperty: lastLandOutcome === null ? null : lastLandOutcome.propertyId,
     },
     state: {
       turn,

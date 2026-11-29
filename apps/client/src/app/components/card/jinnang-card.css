@@ -1,41 +1,10 @@
-/* 锦囊牌面器物件样式(#236 一期 T1)——从 tmp/prototype-jinnang-ui.html 第一 <style> 块
-   忠实移植(2026-09-24 用户已验收的视觉基线):类名、形制、色值不做自由发挥。
-   选择器统一收口在 .jinnang-card / .jinnang-detail 作用域下(原型是裸类名,入库改为
-   组件前缀防全局串扰);#511 卡面 B 案「墨面金框」改制:纸底+金框画心+立绘 img 通道。
-   故事画心使用 V27 原图。画心只占金框，
-   牌名/标签章/笺脚文字恒在纸底。动效时长/缓动走 --dur-* 与 --ease-* token
-   (tokens.css 单源,reduced-motion 由 app.css 全局兜层承担)。
-
-   卡面纸底画材色(#511 B 案,豁免登记):玄墨鎏金后 theme 纸系 token(--color-paper-*)
-   已整阶反转成深底阶,卡面 B 案的「纸底」是物理宣纸画材——随器物不随主题
-   (hero-card.css .is-ph 宣纸渐变先例),故落本地画材变量而非 theme token:
-   --card-paper 纸底亮端 / --card-paper-deep 纸底暗端 / --card-xin 画心未上画白纸 /
-   --card-ink 纸上墨字 / --card-ink-dim 淡墨次级字。画材与基座单源 card-face.css
-   (本文件 @import 引入;hero-card.css 同源,镜像双改义务已收口)。
-
-   裸色豁免登记(#511 后存留,照原型保留):
-   - #9a6a3c(铜框)/ #8d9298(银框):frameTone 品级通道定稿色(品级语义色,非深浅
-     档);牌背朱印 .yin-s 深底随残留必修口径改 color-mix(约定见 layout.css 文件头)。
-   同类登记:漆金 rgba(217,185,92,·)= --color-lacquer-gold、漆底 rgba(51,42,30,·)=
-   --color-lacquer 的 rgba alpha 形式(app.css 控件种同先例);牌背印面落影
-   rgba(0,0,0,·) 是漆木上的中性黑影,非墨影语义。
-
-   尺寸档(em 制):.jinnang-card 基准 font-size:8px→120×160,.lg 16px→240×320
-   ——与 jinnang-face-data.ts 的 JINNANG_FACE_SIZE_EM 互为镜像(测试钉住);
-   消费方可再经 style.fontSize 在两档之间微调降档。 */
-
+/* 手册竖笺与锦囊详情。宣纸画材和竖笺基座见 card-face.css。 */
 @import "./card-face.css";
 
-/* ── 锦囊面差量:标准档 8px 基(120×160)与内衬距;画材/基座单源 card-face.css。
-   尺寸档(em 制):.jinnang-card 基准 font-size:8px→120×160,.lg 16px→240×320
-   ——与 jinnang-face-data.ts 的 JINNANG_FACE_SIZE_EM 互为镜像(测试钉住);
-   消费方可再经 style.fontSize 在两档之间微调降档。 ── */
+/* 手册竖笺以字号为基准，成品为 120×160。 */
 .jinnang-card {
   font-size: 8px;
   padding: 1em;
-}
-.jinnang-card.lg {
-  font-size: 16px;
 }
 
 /* ── 笺头：族色界格线与牌名。长牌名降档，超出预留宽度时折行。 ── */
@@ -67,13 +36,7 @@
   letter-spacing: 0.04em;
 }
 
-/* ── 标签章:右上竖排(多标签逐枚下挂),朱砂方章 2.5deg 微旋(章恒朱砂,
-   DESIGN §4.2 朱=权险;族色只入界格线与画心墨线)。印文用 font-title(#508 标题字族;
-   小薇离线镜像有空芯字形,禁用 font-deco,DESIGN font-deco 条,note-head 同先例)。
-   章数经 --zhang-n 注入(JinnangCardFace 单点,缺省 1):次枚缩档反旋压前枚下缘
-   成钤印簇——两枚全尺寸竖排会把第二枚整枚压进画心金框(缓兵之计〔谋+攻〕实拍,
-   #841 刀③);簇读作「钤印成串」(鉴藏印压画心角同语,mount 段 .jian-yin 先例),
-   画心金框只让角不穿洞。── */
+/* 朱砂标签章在右上竖排。次枚缩小后压住首枚下缘，给画心留出空间。 */
 .jinnang-card .zhang {
   --zhang-n: 1;
   position: absolute;
@@ -109,10 +72,7 @@
     inset 0 0 0 0.14em color-mix(in srgb, var(--color-paper) 55%, transparent);
 }
 
-/* ── 画心窗(#511 B 案,原纹样窗改制;#763 画心换装自绘墨线):白纸画心 +
-   漆金双线框(外框+内衬);族色退场——只留界格线(.jie)与画心墨线的描边。
-   #763 宣纸质感:画材色上的帘纹(两向细密 repeating 线,--card-ink 低透明,
-   零位图零图片)+ 边缘淡墨晕(径向),纯 CSS 渐变,豁免随 --card-* 画材口径。 ── */
+/* 漆金双线框裁切故事画心，底层渐变表现宣纸纹理。 */
 .jinnang-card .yang {
   position: relative;
   flex: 1;
@@ -142,8 +102,7 @@
   overflow: hidden;
   min-height: 4.5em; /* 4.5em(#556):为笺脚 1.32em 字级让位(原 6em) */
 }
-/* #1532 小场景只填画框，图片尺寸不挤占笺脚。矮画框略向下取景，保留案上骰子、
-   拿玉的手和泥中车轮等动作。 */
+/* 竖笺的矮画框略向下取景，保留画面下部动作和笺脚空间。 */
 .jinnang-card .yang > .jinnang-story-art,
 .jinnang-detail .dt-art > .jinnang-story-art {
   position: absolute;
@@ -158,11 +117,8 @@
   object-position: center 70%;
 }
 
-/* ── 笺脚:效果正文(别称已剥离,jinnangAliasSplit),2 行截断;large 详情档 4 行 ── */
+/* 笺脚最多展示两行效果正文。 */
 .jinnang-card .jiao {
-  /* 1.32em(#556):standard 8px 基 ≈10.6px;矮横屏档(6.4px 架基)由 hand-rack.css
-     断点单独提 1.5em≈9.6px(#841 刀①,8.4px 踩可读红线)。字级放大由
-     画心 min-height 让位吸收,2 行截断口径不变 */
   font-size: 1.32em;
   line-height: 1.62;
   color: var(--card-ink); /* 纸上墨字(可读性红线:#511 文字恒在纸底) */
@@ -172,12 +128,8 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.jinnang-card.lg .jiao {
-  -webkit-line-clamp: 4;
-}
 
-/* ── 五族色类(--fam 供给界格线/画心墨线描边):与 jinnang-face-data.ts
-   JINNANG_FAMILY 的 token 一一对应(测试核对),类名沿原型 ── */
+/* 笺头界格线使用首个标签的族色，与 JINNANG_FAMILY 对应。 */
 .jinnang-card.f-mou {
   --fam: var(--color-seal-qing); /* 谋·黛青 */
 }
@@ -192,305 +144,6 @@
 }
 .jinnang-card.f-shi {
   --fam: var(--color-jishi); /* 即时·靛青(#281 反应锦囊正式族,#234 同窗定稿) */
-}
-
-/* ── 品级框色 frameTone(#234 珍宝牌面变体通道,#281 启用,#359 装裱化):
-   同形装裱,异色=品级。--tone 供画心距条(color-mix)与品级角标底取色
-   (jinnang-face-data.ts treasureFrameTone 定档)。锦囊消费方不传(none=基线墨框)。
-   旧内环框随品级大字一并退役(#359):装裱形制的框色走距条,不再烧环。 ── */
-.jinnang-card.tone-tong {
-  --tone: #9a6a3c; /* 铜框:原型定稿色,暂无 token(豁免登记见文件头) */
-}
-.jinnang-card.tone-yin {
-  --tone: #8d9298; /* 银框:原型定稿色,暂无 token(豁免登记见文件头) */
-}
-.jinnang-card.tone-gold {
-  --tone: var(--color-gold);
-}
-
-/* ── 珍宝装裱形制(#359,视觉基准 proto/treasure/r5.html 节二 = 第三轮
-   backpack.html 语言源,CSS 原样移植、按组件前缀收口):「名家鉴藏」六件套——
-   绫边(程序化斜纹)/ 四角包角 / 画心 / 题签 / 鉴藏印 / 跋文。品级大字退役:
-   品级 = 画心距条 + 右上品级角标双通道(数字即信息由角标承担,DESIGN §4.6
-   例外条款随大字退场)。基座照旧 3:4 竖笺;padding 归零(装裱自绘满幅),
-   盒影回基线落影(tone 内环框已退役,见上)。 ── */
-.jinnang-card.mount {
-  padding: 0;
-  overflow: hidden;
-  box-shadow: 0 0.35em 0.8em rgba(0, 0, 0, 0.4);
-}
-
-/* 绫边:裱布底 + 双向程序化斜纹(零图片,DESIGN §4.5;#510 深底适配:斜纹改
-   纸色细纹,墨纹在深绫上不可见) */
-.jinnang-card.mount .ling {
-  position: absolute;
-  inset: 0;
-  border-radius: 0.7em;
-  background:
-    repeating-linear-gradient(
-      45deg,
-      color-mix(in srgb, var(--color-paper) 7%, transparent) 0 0.3em,
-      transparent 0.3em 0.85em
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      color-mix(in srgb, var(--color-paper) 7%, transparent) 0 0.3em,
-      transparent 0.3em 0.85em
-    ),
-    linear-gradient(180deg, var(--color-panel-hi), var(--color-panel));
-}
-
-/* 四角包角:深色织角(被画心 inset 1.5em 裁于绫边区,不入画心——第三轮审查第 3 项) */
-.jinnang-card.mount .bj {
-  position: absolute;
-  width: 2.6em;
-  height: 2.6em;
-  z-index: 1;
-  opacity: 0.5;
-}
-.jinnang-card.mount .bj.a {
-  top: 0;
-  left: 0;
-  border-radius: 0.7em 0 0 0;
-  background: linear-gradient(135deg, var(--color-road-main) 0 48%, transparent 50%);
-}
-.jinnang-card.mount .bj.b {
-  top: 0;
-  right: 0;
-  border-radius: 0 0.7em 0 0;
-  background: linear-gradient(225deg, var(--color-road-main) 0 48%, transparent 50%);
-}
-.jinnang-card.mount .bj.c {
-  bottom: 0;
-  left: 0;
-  border-radius: 0 0 0 0.7em;
-  background: linear-gradient(45deg, var(--color-road-main) 0 48%, transparent 50%);
-}
-.jinnang-card.mount .bj.d {
-  bottom: 0;
-  right: 0;
-  border-radius: 0 0 0.7em 0;
-  background: linear-gradient(-45deg, var(--color-road-main) 0 48%, transparent 50%);
-}
-
-/* 画心:白纸画心 + 漆金外框(--tone 内衬距条随品级,#511 B 案金框双线改制——
-   金框是制式,距条是品级语义,双线各说一事) */
-.jinnang-card.mount .huaxin {
-  position: absolute;
-  inset: 1.5em;
-  border-radius: 0.3em;
-  background: var(--card-xin);
-  border: 0.14em solid color-mix(in srgb, var(--color-lacquer-gold) 62%, transparent);
-  box-shadow:
-    inset 0 0 0 0.12em color-mix(in srgb, var(--tone, var(--color-gold-deep)) 55%, transparent),
-    0 0.2em 0.5em rgba(0, 0, 0, 0.4);
-  display: flex;
-  flex-direction: column;
-  padding: 0.9em;
-  z-index: 1;
-}
-/* 装裱框内保留画心及跋文各自的空间。 */
-.jinnang-card.mount .huaxin .art {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 0.2em;
-}
-/* 跋文:风味文,画心内底部小字(白纸画心上淡墨字,#511 文字恒在纸底);
-   右侧 2.6em 预留鉴藏印位(第三轮遮挡修正:印左缘与跋文尾字净距紧凑档 5.1px /
-   陈列档 9.8px) */
-.jinnang-card.mount .ba {
-  font-size: 1.02em;
-  line-height: 1.5;
-  color: var(--card-ink-dim);
-  margin-top: 0.5em;
-  padding-right: 2.6em;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* 题签:左上竖排纸签(#511 B 案:白纸签+墨字,牌名唯一承载体,文字恒在纸底) */
-.jinnang-card.mount .qian {
-  position: absolute;
-  top: 0.6em;
-  left: 0.6em;
-  z-index: 2;
-  writing-mode: vertical-rl;
-  background: linear-gradient(180deg, var(--card-xin), var(--card-paper));
-  border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 45%, transparent);
-  border-radius: 0.2em;
-  box-shadow: 0 0.2em 0.4em rgba(0, 0, 0, 0.4);
-  padding: 0.7em 0.32em;
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
-  max-height: 12.5em;
-  color: var(--card-ink);
-}
-.jinnang-card.mount .qian .ling-zi {
-  font-size: 1em;
-  /* 朱砂字压白纸签:#509 后 danger 提亮过,纸上压深一档保小字可读(≈4.6:1) */
-  color: color-mix(in srgb, var(--color-danger) 72%, var(--color-bg-deep));
-  font-family: var(--font-wenkai);
-}
-.jinnang-card.mount .qian .qian-ming {
-  font-family: var(--font-title);
-  font-size: 1.7em;
-  letter-spacing: 0.1em;
-  line-height: 1.1;
-}
-.jinnang-card.mount .qian .qian-ming.long {
-  font-size: 1.45em;
-}
-
-/* 鉴藏印:右下朱砂宝章(章恒朱砂,DESIGN §4.5;印压画心右下角=鉴藏语义) */
-.jinnang-card.mount .jian-yin {
-  position: absolute;
-  right: 0.75em;
-  bottom: 1.05em;
-  z-index: 3;
-}
-.jinnang-card.mount .jian-yin .seal {
-  transform: rotate(3deg);
-}
-
-/* ── 品级角标(#359 新形制,第四轮决议③):牌右上角菱形小底 + 品级数字,
-   底色随品级(铜/银/金,与距条 --tone 同源);与框色通道并存=色弱冗余。
-   #510 深底适配:数字改深墨+纸色光晕(原「数字白」所锚 --color-paper-hi 已反转,
-   深字对金/铜/银三底整体更稳,铜底弱档由冗余通道与光晕兜住可辨性)。 ── */
-.jinnang-card.mount .lv-badge {
-  position: absolute;
-  top: 0.62em;
-  right: 0.62em;
-  z-index: 3;
-  width: 2.3em;
-  height: 2.3em;
-  transform: rotate(45deg);
-  background: var(--tone, var(--color-paper-dim));
-  border: 0.13em solid color-mix(in srgb, var(--color-lacquer-gold) 40%, transparent);
-  box-shadow:
-    0 0.12em 0.3em rgba(0, 0, 0, 0.45),
-    inset 0 0 0 0.1em color-mix(in srgb, var(--color-paper) 40%, transparent);
-  display: grid;
-  place-items: center;
-}
-.jinnang-card.mount .lv-badge i {
-  transform: rotate(-45deg);
-  font-style: normal;
-  font-family: var(--font-wenkai);
-  font-size: 1.08em;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  color: var(--color-bg-deep);
-  text-shadow: 0 0 0.25em color-mix(in srgb, var(--color-paper) 60%, transparent);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 名将技能卡选中放大；锦囊正文由手牌架展示。 */
-:root {
-  --card-selected-scale: 1.6;
-}
-.hface.sel {
-  transform: translateY(-1.2em) scale(var(--card-selected-scale));
-  transform-origin: center bottom;
-  outline: 0.3em solid var(--color-gold);
-  outline-offset: 0.12em;
-  box-shadow: 0 1em 1.8em rgba(0, 0, 0, 0.5);
-  z-index: 6;
-}
-.hface.compact.sel .sdesc {
-  -webkit-line-clamp: 4;
-}
-.jinnang-card.off,
-.hface.off {
-  filter: grayscale(0.9) brightness(0.92);
-  transform: translateY(0.9em);
-}
-.jinnang-card.off .jiao {
-  visibility: hidden;
-}
-/* 名将卡面灰置同口径:desc 随 .off 藏,让位原因印条(chips 仍可辨名) */
-.hface.off .sdesc {
-  visibility: hidden;
-}
-/* 原因印条:墨底印文纸色字,对比度达标(深墨底 ≈ color-mix bg-deep,纸字 ≥10:1);
-   文案是消费方给的新文案,落文楷(font-wenkai 安全位,同禁 font-deco 红线) */
-.jinnang-card .reason,
-.hface .reason {
-  position: absolute;
-  left: -0.2em;
-  right: -0.2em;
-  bottom: 0.9em;
-  background: color-mix(in srgb, var(--color-bg-deep) 88%, transparent);
-  color: var(--color-paper);
-  font-family: var(--font-wenkai);
-  font-size: 1.25em;
-  text-align: center;
-  padding: 0.45em 0;
-  letter-spacing: 0.08em;
-}
-/* 可见焦点:金色虚线(压过 app.css 的 :where() 零特异度全局圈) */
-.jinnang-card:focus-visible,
-.hface:focus-visible {
-  outline: 0.3em dashed var(--color-gold-deep);
-  outline-offset: 0.2em;
-}
-
-/* ── 牌背(暗置语义):漆木底 + 「锦囊」朱印 + 回纹双环 ── */
-.jinnang-card.back {
-  /* 漆木三段(#510 收口字面量,同 hand-rack.css 架体;#841 刀⑤空态提对比:
-     亮端掺漆金提档——panel-hi 对深底板面近同色,空态牌背沉底不可辨) */
-  background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--color-panel-hi) 78%, var(--color-lacquer-gold)),
-    var(--color-lacquer) 55%,
-    var(--color-paper-lo)
-  );
-  align-items: center;
-  justify-content: center;
-}
-.jinnang-card.back::before {
-  content: "";
-  position: absolute;
-  inset: 1em;
-  border: 0.14em solid rgba(217, 185, 92, 0.75); /* 漆金外环(#841 刀⑤:.55→.75) */
-  border-radius: 0.5em;
-  box-shadow:
-    inset 0 0 0 0.22em rgba(51, 42, 30, 0.9),
-    inset 0 0 0 0.34em rgba(217, 185, 92, 0.28);
-}
-.jinnang-card.back::after {
-  content: "";
-  position: absolute;
-  inset: 2em;
-  border: 0.1em solid rgba(217, 185, 92, 0.25);
-  border-radius: 0.4em;
-}
-.jinnang-card .yin-s {
-  position: relative;
-  width: 6em;
-  height: 6em;
-  /* 朱印深底(#510 残留必修,约定见 layout.css 文件头) */
-  background: color-mix(in srgb, var(--color-danger) 62%, var(--color-bg-deep));
-  border-radius: 0.4em;
-  transform: rotate(-3deg);
-  display: grid;
-  place-items: center;
-  box-shadow:
-    0 0.3em 0.7em rgba(0, 0, 0, 0.45),
-    inset 0 0 0 0.18em color-mix(in srgb, var(--color-paper) 50%, transparent);
-}
-.jinnang-card .yin-s span {
-  font-family: var(--font-title);
-  font-size: 2em;
-  color: var(--color-paper);
-  line-height: 1.12;
-  display: block;
-  text-align: center;
 }
 
 /* ── 锦囊详情沿用题名、章行与脚注，金框画心与全文并列。 ── */

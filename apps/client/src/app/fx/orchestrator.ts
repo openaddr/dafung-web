@@ -5,14 +5,8 @@
 //   buy(成功):   sealStamped("据") → 城池宣告(ADR-0015)→ 浮字，声音随章钤定
 //   upgrade(成功):城池等级宣告(ADR-0015)同拍发声
 //   选路/招贤/交涉/清算:语义音效(treasure/bankrupt) → 浮字
-//   回合推进:    turnBanner(下家国号)
 // 事件数组顺序即播放顺序,present 串行 await。
-// 本文件自 #385 起只保留「播放器 + 骰子动画 + 行军余段截短 + 重置」。旧单机提取器
-// (extractStepEvents——曾读 lastRoll/lastMove/引擎浮字队列 drainFloaters/
-// drainPropertyChanges/drainJinnangPlays)与联机横幅游标(turnBannerEvent/
-// maybeShowTurnBanner)均已被 event-extract.ts 的事件批直译取代——演出因果单源 =
-// 引擎事件批(ADR-0020)。引擎浮字通道(drainFloaters/pushFloater 族)#588 清点定谳:
-// 产线零消费,浮字宣告一律走事件 presented 档 + event-extract 派生。
+// 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { MovePath } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
 import { diceApi, finishDiceOverlay } from "./DiceOverlay";
@@ -282,11 +276,6 @@ export async function present(
         // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币,三音随拍),await 到收口。
         await sink.bankruptCeremony(ev);
         break;
-      case "turnBanner":
-        // 回合宣告=只刷新常驻胶囊(#958 全幅横幅退役):无停留窗、无音效,即发即忘,
-        // 下一演出(骰子)直落——掷骰签摇签起手自带开场拍,回合节奏不拖账。
-        sink.announceTurn(ev.guohao, ev.colorIndex, ev.round);
-        break;
       case "sound":
         sink.playSound(ev.event);
         break;
@@ -367,9 +356,7 @@ export async function present(
 }
 
 // ─────────────────────── 掷骰签 ───────────────────────
-/** 掷骰表现:顶中回合胶囊侧旁的一次性小签卡(diceApi → DiceOverlay:现身→
- *  停留→渐隐),单机/联机共用。起手沙锤已随摇签段退役(#927,ADR-0043),骰落声
- *  在签内现身拍音画同拍(DiceOverlay)。生产 sink 的 rollDice 落点(sinks.ts)。 */
+/** 生产 sink 经 diceApi 播放沙盘上沿的掷骰签，收场后续接行军。 */
 export async function animateDice(die: number): Promise<void> {
   await diceApi.roll(die);
 }

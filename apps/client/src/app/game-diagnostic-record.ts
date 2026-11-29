@@ -1,4 +1,5 @@
 import type { LogEvent } from "@dafung/core/engine/model";
+import type { LandOutcomeKind } from "@dafung/core/engine/movement-flow";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { FrameDiagDump } from "./frameDiag";
@@ -37,10 +38,10 @@ export interface GameDiagnosticCapture {
     | "activeIndex"
     | "decisionOwner"
     | "pendingLand"
-    | "lastLandOutcomeKind"
-    | "lastLandOutcomeProperty"
   > &
     GameDiagnosticDecisions & {
+      lastLandOutcomeKind: LandOutcomeKind | null;
+      lastLandOutcomeProperty: string | null;
       choices: Pick<SeatSnapshot["choices"][number], "id" | "available">[];
       seat: number;
       interactive: boolean;

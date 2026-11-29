@@ -6,7 +6,7 @@ import type { DiceRoll } from "../engine/dice";
 import type { GameEvent } from "../engine/game-events";
 import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { CityBurning, LogEvent } from "../engine/model";
-import type { LandOutcomeKind, PendingLand } from "../engine/movement-flow";
+import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
 import type { ReactionView } from "../engine/reaction-window";
 
 export interface SeatHolding {
@@ -119,14 +119,6 @@ export interface SeatDecisionDetails {
   choices: ChoiceOption[];
 }
 
-export interface SeatLandOutcome {
-  kind: LandOutcomeKind;
-  propertyId: string | null;
-  amount: number | null;
-  resupply: number | null;
-  causedBankruptcy: boolean | null;
-}
-
 /** 权威拍终点的相位、归属和公开抉择上下文，随摘要和事件批推进。 */
 export interface SeatProgress {
   phase: EnginePhase;
@@ -139,7 +131,7 @@ export interface SeatProgress {
   pendingLand: PendingLand | null;
   pendingDebt: { amount: number; creditor: string | null } | null;
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
-  lastLandOutcome: SeatLandOutcome | null;
+  lastLandOutcome: LandOutcomeSnapshot | null;
 }
 
 /** 可交给一席的对局摘要。按此表取值，权威存档的新字段不会自动下行。 */
@@ -159,8 +151,6 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   players: SeatPlayer[];
   lastRoll: DiceRoll | null;
   lastMove: MovePath | null;
-  lastLandOutcomeKind: LandOutcomeKind | null;
-  lastLandOutcomeProperty: string | null;
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingHeroSkill | null;
   pendingSkillChoices?: PendingSkillChoice[];
@@ -194,7 +184,6 @@ export type SeatPresentationPlayer = Readonly<
 /** 演出提取用的公开座位资料与本局地图。 */
 export interface SeatPresentationState {
   readonly gameId: string;
-  readonly round: number;
   readonly board: Board;
   readonly players: readonly SeatPresentationPlayer[];
 }

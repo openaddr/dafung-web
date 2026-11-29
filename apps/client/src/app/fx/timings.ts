@@ -272,7 +272,7 @@ export const FX = {
  *  演出编排族,吃 scStage;时长集中调参)。单段式(ADR-0043 修订,2026-11-01 拍板:
  *  原「虚位淡签→真字 outBack 钤落」两段式退役——钤落弧 from 帧 opacity:0 让整卡在
  *  段间全隐一拍,实读「点数闪两下」):真字签卡直接淡入(readyMs)→ 停留 → 渐隐,
- *  骰落声与芯片揭示同现身拍。钤于顶中回合胶囊侧旁,锚定与形制见 DiceOverlay 头注。
+ *  骰落声与芯片揭示同现身拍。沙盘锚定与形制见 DiceOverlay 头注。
  *  单节拍:人类/bot 同参数(diceFast 半速分档整条退役——统一原则,AGENTS.md;
  *  同向先例=托管单节拍 ADR-0028)。任何掷骰结束后都有 ≥300ms 可读结果
  *  (holdMs+fadeOutMs,由 test/choreography-invariants.test.ts 钉住;非终局局的承诺

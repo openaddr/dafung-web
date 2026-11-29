@@ -84,7 +84,7 @@ interface PublicProjection {
   lastRollDie: number | null;
   lastMove: MovePath | null;
   takenCapitals: number[];
-  outcomeKind: string | null;
+  lastLandOutcome: SeatSnapshot["lastLandOutcome"];
   pendingLandKind: string | null;
   players: PublicPlayerRow[];
 }
@@ -125,7 +125,7 @@ function snapshotProjection(s: SeatSnapshot): PublicProjection {
     lastRollDie: s.lastRoll?.die ?? null,
     lastMove: s.lastMove ?? null,
     takenCapitals: [...s.takenCapitalIndices].sort((a, b) => a - b),
-    outcomeKind: s.lastLandOutcomeKind ?? null,
+    lastLandOutcome: s.lastLandOutcome,
     pendingLandKind: s.pendingLand?.kind ?? null,
     players: s.players.map(publicPlayerOf),
   };

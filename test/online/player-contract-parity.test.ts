@@ -218,7 +218,10 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     ),
   );
   for (const [seat, player] of players.entries()) {
-    expect(player.view.snapshot.lastLandOutcomeProperty).toBe("prop-chibi");
+    expect(player.view.snapshot.lastLandOutcome).toMatchObject({
+      kind: "PropertyAvailable",
+      propertyId: "prop-chibi",
+    });
     expect(player.marches).toEqual(
       marches[seat].events.filter((event) => event.kind === "marchArrived"),
     );

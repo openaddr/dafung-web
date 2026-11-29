@@ -56,7 +56,6 @@ describe("选都三选一:候选生成", () => {
         .map((i) => e.catalog.get(e.board.at(i).propertyId)!.buildCost)
         .sort((a, b) => a - b);
       const allCosts = e.board.tiles
-        .filter((t) => t.isCapitalEligible)
         .map((t) => e.catalog.get(t.propertyId)!.buildCost)
         .sort((a, b) => a - b);
       const cut1 = allCosts[Math.floor(allCosts.length / 3)];
@@ -105,24 +104,14 @@ describe("选都三选一:候选生成", () => {
 });
 
 describe("选都三选一:pickCapital 校验与 bot", () => {
-  it("非候选城被拒(新 reason),已选/非都城仍被拒", () => {
+  it("非本轮候选城被拒，选定后生成下一位的候选", () => {
     const e = makeEngine(1, humans(3));
     e.beginCapitalSelection();
     const idx = e.currentSetupPlayerIndex;
     const outsider = e.board.tiles.find(
-      (t) =>
-        t.isCapitalEligible &&
-        !e.takenCapitalIndices.has(t.index) &&
-        !e.offeredCapitals.includes(t.index),
-    )!;
-    expect(e.pickCapital(idx, outsider.index)).toEqual({ ok: false, reason: "非本轮候选城" });
-    // #826 全城池制:装载图无「不可作都城」的格(loader 恒置 eligible),改夹具直改一格
-    // 布防,钉住守卫的拒绝 reason 映射本身
-    const nonCity = e.board.tiles.find(
       (t) => !e.takenCapitalIndices.has(t.index) && !e.offeredCapitals.includes(t.index),
     )!;
-    (nonCity as { isCapitalEligible: boolean }).isCapitalEligible = false;
-    expect(e.pickCapital(idx, nonCity.index)).toEqual({ ok: false, reason: "该城不可作都城" });
+    expect(e.pickCapital(idx, outsider.index)).toEqual({ ok: false, reason: "非本轮候选城" });
     // 选定候选成功,候选滚换给下一位
     expect(e.pickCapital(idx, e.offeredCapitals[1]).ok).toBe(true);
     expect(e.offeredCapitals).toHaveLength(3);

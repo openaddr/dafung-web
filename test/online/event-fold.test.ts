@@ -25,6 +25,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import type { GameSnapshot } from "@dafung/core/engine/snapshot";
 import { armHero } from "@dafung/core/engine/testing";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -562,6 +563,58 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       choices: [],
     });
     expect(views[1].choices.map((option) => option.id)).toEqual(["fair", "premium", "decline"]);
+    for (const view of views) {
+      expect(view.players[0].position).toBe(1);
+      expect(view).toMatchObject({
+        lastLandOutcome: { kind: "TreasureTrade", propertyId: "prop-jinyang" },
+        treasureVisitor: { propertyId: "prop-jinyang", ownerIdx: 1 },
+      });
+    }
+  });
+
+  it("都城必停补给达成终局，事件副本和权威存档保留补给结果", () => {
+    const authority = makeEngine();
+    finishSetupLeavingCitiesUnowned(authority);
+    const seat = authority.activeIndex;
+    const { capitalIndex } = authority.activePlayer;
+    const cash = authority.targetNetWorth - 500;
+    armPhase(authority, { turnPhase: "Roll" });
+    placePlayer(
+      authority,
+      seat,
+      (capitalIndex - 1 + authority.board.count) % authority.board.count,
+    );
+    setCash(authority, seat, cash);
+    pinDice(authority, "march", [3]);
+    const replica = seatReplicaForTest(authority, seat);
+
+    const events = submitAndFold(authority, replica, seat, { type: "rollAndMove" });
+    expect(events.find((event) => event.kind === "capitalHalt")).toMatchObject({
+      seat,
+      tileIndex: capitalIndex,
+      path: { landIndex: capitalIndex },
+    });
+    expect(replica.snapshot.players[seat]).toMatchObject({
+      position: capitalIndex,
+      cash: cash + 1_000,
+    });
+    const outcome = {
+      kind: "OwnProperty",
+      propertyId: null,
+      amount: null,
+      resupply: 1_000,
+      causedBankruptcy: null,
+    } as const;
+    expect(replica.snapshot).toMatchObject({
+      phase: "GameOver",
+      pendingLand: null,
+      lastLandOutcome: outcome,
+    });
+
+    const saved: GameSnapshot = JSON.parse(JSON.stringify(authority.snapshot()));
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(saved);
+    expect(restored.snapshot().lastLandOutcome).toEqual(outcome);
   });
 
   it("银行债清偿后推进回合，事件使持牌者收下反应锦囊，其余座位只见张数", () => {

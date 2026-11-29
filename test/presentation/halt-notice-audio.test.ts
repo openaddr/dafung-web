@@ -6,9 +6,9 @@ import { createEngineSink } from "@app/fx/sinks";
 import { FX } from "@app/fx/timings";
 import { recordAudio } from "../wiring/record-audio";
 
-it("驻跸条带每次首次显示响一次，抢占后重现静默", () => {
+it("驻跸知会依序显示，每条出队时响一次门闩", () => {
   const clock = withGlobal(globalThis).install({
-    toFake: ["performance", "setTimeout", "clearTimeout"],
+    toFake: ["setTimeout", "clearTimeout"],
   });
   const fx = useFxStore.getState();
   const sounds = recordAudio();
@@ -21,28 +21,25 @@ it("驻跸条带每次首次显示响一次，抢占后重现静默", () => {
     cityName: "长安",
   } as const;
   try {
-    fx.setNoticeSlotOccupied(true);
     showHaltBanner(halt);
-    expect(useFxStore.getState().notice).toBeNull();
-    expect(sounds).toEqual([]);
-
-    fx.setNoticeSlotOccupied(false);
+    showHaltBanner({ ...halt, cityName: "洛阳" });
+    showHaltBanner({ ...halt, cityName: "成都" });
     expect(useFxStore.getState().notice?.cityName).toBe("长安");
     expect(sounds).toEqual(["haltLatch"]);
-    fx.setNoticeSlotOccupied(true);
-    fx.setNoticeSlotOccupied(false);
-    expect(sounds).toEqual(["haltLatch"]);
 
-    fx.setNoticeSlotOccupied(true);
-    showHaltBanner({ ...halt, cityName: "洛阳" });
-    clock.tick(FX.haltHoldMs);
-    fx.setNoticeSlotOccupied(false);
     clock.tick(FX.haltBannerMs);
     expect(useFxStore.getState().notice?.cityName).toBe("洛阳");
     expect(sounds).toEqual(["haltLatch", "haltLatch"]);
+
+    clock.tick(FX.haltBannerMs);
+    expect(useFxStore.getState().notice?.cityName).toBe("成都");
+    expect(sounds).toEqual(["haltLatch", "haltLatch", "haltLatch"]);
+
+    clock.tick(FX.haltBannerMs);
+    expect(useFxStore.getState().notice).toBeNull();
+    expect(sounds).toHaveLength(3);
   } finally {
     fx.resetFx();
-    fx.setNoticeSlotOccupied(false);
     setAudio(null);
     clock.uninstall();
   }

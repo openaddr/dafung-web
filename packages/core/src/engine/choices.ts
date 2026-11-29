@@ -283,27 +283,24 @@ export interface FireWallCenterTarget {
 }
 
 export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
-  const out: FireWallCenterTarget[] = [];
-  for (const tile of e.board.tiles) {
-    if (tile.propertyId == null) continue; // 是城才溅:propertyId null=编辑器半成品格,非城
+  return e.board.tiles.map((tile) => {
     const owner = e.findOwner(tile.propertyId);
     const holding = owner == null ? null : findHolding(owner, tile.propertyId);
     if (owner != null && holding == null)
       throw new Error(`fireWallCenterTargets:城 ${tile.propertyId} 城主与持有失配(状态机 bug)`); // 零兜底
-    out.push({
+    return {
       propertyId: tile.propertyId,
       tileIndex: tile.index,
       name: tile.name,
       ownerSeat: owner == null ? null : e.players.indexOf(owner),
       level: holding == null ? null : holding.level,
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /** 火烧连营溅射清单，供结算、公告和 bot 决策。火源=中心 tileIndex,受击面=
- *  中心 + 前方距离 1、2 格上的城(#1386 前方距离谓词;是城才溅——全城池制下恒为城,
- *  propertyId null 的半成品格不入)。immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
+ *  中心 + 前方距离 1、2 格上的城(#1386 前方距离谓词)。
+ *  immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
  *  (defense.applyCityDamage 吸收),仍在溅射面内
  *  (挨了打只是被吸收,果分战报照记)。按距火源的顺序处理。 */
 export interface FireWallBurnCity {
@@ -320,10 +317,7 @@ export interface FireWallBurnCity {
 export function fireWallSplashTiles(board: Board, centerTileIndex: number) {
   const forward = (tile: TileDef) => board.forwardDistance(centerTileIndex, tile.index);
   return board.tiles
-    .filter(
-      (tile): tile is TileDef & { propertyId: string } =>
-        tile.propertyId !== null && forward(tile) <= FIRE_WALL_RANGE,
-    )
+    .filter((tile) => forward(tile) <= FIRE_WALL_RANGE)
     .sort((a, b) => forward(a) - forward(b) || a.index - b.index);
 }
 

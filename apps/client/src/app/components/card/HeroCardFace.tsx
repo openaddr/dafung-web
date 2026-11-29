@@ -1,30 +1,6 @@
-// 名将卡面组件(#360,spec #357 T3;#511 卡面 B 案改制):武将卡归一单源——招贤
-// 三选一/学技选人/手册沿同一卡面装配;麾下检视另由人物卷呈现(#1446)。视觉基线
-// proto/treasure/r4.html 节三 → #511 B 案「墨面金框」制式:宣纸纸底 + 金框双线画心
-// (立绘 img 只进画心,object-cover 裁满)+ 漆金牌名带(m-name)+ 左上朱砂「将」章
-// (j-seal)+ 技角标(j-badge,技数)+ 底部技能区(skz)。
-// 称号竖排纸签(m-title,雅量高致一类风味文案)已退役:数据字段与渲染全链拔除,
-// 右上角留白。
-// 缺图回退 = 姓氏朱印(#511 票面口径,白纸画心空底+朱印姓字,显式不静默)。
-//
-// 器物豁免类(同 JinnangCardFace 口径):纯展示零交互状态、不套 shadcn;交互语义
-// (选中/确认/点击)全部归消费方,testid/aria/title 经 ...rest 挂根,本组件不持有。
-// 选中/灰置交互态(sel 上浮金描边 / off 下沉置灰 / .reason 原因印条)复用
-// jinnang-card.css 的牌面交互态单源(选择器同批覆盖 .hface),本文件不另写一份。
-//
-// 数据单源:core/heroes.ts HEROES(名将)+ core/skills.ts SKILLS(技表,ADR-0036)——
-// 组件按 heroId 回查目录(同 JinnangCardFace 的 jinnangCardOf 口径)。双输入 contract
-// (#786):heroId(将定义:立绘/名带)+ skillIds(已授技 id 列表,槽位 skillIds /
-// 招贤候选的预掷授技,#787)——技能区只渲染实授技,技对象与技效文案按 id 读技表单源
-// (skills.ts,池序由上游保证:槽位与候选行的 skillIds 都按池声明序存)。技 id 查无=
-// 数据 bug 直接抛错(零兜底:目录外名将/技表外技不允许存在)。
-// 画像缺失(image="")或加载失败:显式「姓氏朱印」占位(现行 onError 语言,可感知
-// 不静默;空 src 浏览器不发请求、不触发 onError,必须一并判——华佗 image:"" 实拍
-// 翻车教训)。
-//
-// 尺寸:卡基 --u 锚定(absolute 定位元素一律 calc(N * var(--u)),不落 em——em 解析
-// 到自身字号,r4 原型同法);档默认 detail 13px / compact 10px / pick 7.6px,消费方
-// 经 --hface-base 覆写(手牌架随架体 em 基注入,见 hand-rack.css / layout.css)。
+// 手册名将用金框画心、将章、名带和技能区陈列。外层按钮负责聚焦和打开详情。
+// 名将与技能分别按目录 ID 查询。画像缺失时显示姓氏朱印。
+// 对局名将与技能牌面共用 Lihui 立绘组件。
 import { useState, type HTMLAttributes } from "react";
 import { HEROES, type HeroDef } from "@dafung/core/engine/heroes";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
@@ -37,14 +13,9 @@ export function heroDefOf(heroId: string): HeroDef {
   return def;
 }
 
-/** 装配/尺寸档(r4 节三两档 + 招贤同槽位档):
- *  - detail:技能全文(技名牌+该技 desc 全文,13px 基)——学技选人等卡面语境;
- *  - compact:技名 chips 不带描述(10px 基)——出牌阶段确认;点技名开技能全览(#605);
- *  - pick:紧凑装配的招贤档(7.6px 基,与手牌槽位同档)——招贤三选一并排,分流同 #605。 */
 type HeroCardFaceSize = "detail" | "compact" | "pick";
 
-/** 技名 chip 点击判定(#605 消费方分流单源):事件目标落在卡面技名 chip 上则返回
- *  技 id,否则 null。chips 挂 data-skill=技 id(本组件渲染),点谁/开合语义归消费方。 */
+/** 手册点到技名时，返回技能 ID 供详情定位。 */
 export function skillIdFromClick(e: { target: EventTarget | null }): string | null {
   const chip = (e.target as HTMLElement | null)?.closest("[data-skill]");
   return chip?.getAttribute("data-skill") ?? null;
@@ -52,9 +23,7 @@ export function skillIdFromClick(e: { target: EventTarget | null }): string | nu
 
 interface HeroCardFaceProps extends HTMLAttributes<HTMLDivElement> {
   heroId: string;
-  /** 已授技 id 列表(双输入第二输入,#786):技能区只渲染这份——槽位原生读
-   *  (SnapshotPlayer.heroes[].skillIds)或招贤候选行的预掷授技(#787);顺序即渲染序
-   *  (池序由上游保证)。技对象按 id 读技表单源,查无当场炸(零兜底)。 */
+  /** 技能区按传入顺序陈列目录中的技能。 */
   skillIds: string[];
   size?: HeroCardFaceSize;
 }
@@ -100,9 +69,7 @@ function SkillRows({ skillIds }: { skillIds: string[] }) {
   );
 }
 
-/** 紧凑档技能区(#605):●/◆ 技名 chips 一行(实授技,#786),描述全撤——技效全文走
- *  「点技名→技能全览弹框」。chip 挂 data-skill(技 id):卡面组件维持纯展示零交互豁免
- *  口径,点击分流归消费方(event target closest([data-skill]) 判定,技能卡主技名/招贤卡同款)。 */
+/** 技名标签关联技能 ID，手册用它定位详情中的对应条目。 */
 function SkillChips({ skillIds }: { skillIds: string[] }) {
   return (
     <div className="bd-row">
@@ -116,12 +83,7 @@ function SkillChips({ skillIds }: { skillIds: string[] }) {
   );
 }
 
-/** 名将卡面:画心立绘/名带/将章/技角标/技能区五件套,两档同源换装配。
- *  双输入(#786):heroId 出将定义(立绘/名带),skillIds 出实授技(技能区与
- *  技角标;招贤候选=预掷授技,#787)。出牌阶段的主动技牌已自立门户为技能卡
- *  (MatchSkillCardFace，以技能为维度、名将为载体),不再复用本卡面紧凑档。
- *  children 透传到卡面末尾——不可用态的原因印条(<span className="reason">,
- *  样式见 jinnang-card.css)由消费方这样挂入(同 JinnangCardFace 口径)。 */
+/** 名将竖笺，按传入技能显示技数角标和技能区。 */
 export function HeroCardFace({
   heroId,
   skillIds,

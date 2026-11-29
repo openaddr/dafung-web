@@ -1,6 +1,6 @@
 // 事件批直译单测(#385,ADR-0020 折叠切换③):extractBatchEvents 把引擎事件批
 // (core/game-events.ts 词汇)直译为表现事件;提取与播放分离——播放器 present 经
-// memorySink 断言顺序(不测 DOM/音频细节,生产 sink 由 e2e react-solo/online 覆盖)。
+// memorySink 断言顺序，驻跸和补给音效另走生产 sink。
 // ADR-0015 城池宣告同管道可断言;映射缺口(无事件可表达的演出)在用例里钉 contract,
 // 主线补事件后此处应随行改写。
 import { describe, it, expect, beforeEach } from "bun:test";
@@ -80,10 +80,7 @@ function finishSetup(e: GameEngine) {
       e.pickCapital(idx, capIdx);
     }
   }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  }); // 锦囊相位 inert(#122)
+  e.players.forEach((_, seat) => giveJinnang(e, seat, []));
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
 }
 
@@ -243,90 +240,98 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(e.activeIndex).not.toBe(seat);
   });
 
-  it("买城成功时声音贴据章，易主宣告后显示价款", () => {
-    const e = makeEngine(7, undefined, 999999); // 大目标:防 endTurn 提前终局干扰常规路径
+  function prepareCityArrival(e: GameEngine) {
+    const tile = e.board.tiles.find((t) => t.event == null && e.findOwner(t.propertyId) == null)!;
+    placePlayer(e, e.activeIndex, (tile.index - 1 + e.board.count) % e.board.count);
+    pinDice(e, "march", [1]);
+    return tile;
+  }
+
+  it("购地成功时声音贴据章，易主宣告后显示价款", () => {
+    const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
-    const p = e.activePlayer;
-    p.cash = 99999;
-    const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) == null)!;
-    testEngine(e).landActiveAt(tile.index); // 无主可购格 → AwaitingDecision(PropertyAvailable)
-    if (e.turnPhase !== "AwaitingDecision") return; // 地图数据不符(理论不可达)才空转
-    const def = e.catalog.get(tile.propertyId!)!;
-    const events = stepEvents(e, () => e.submitCommand({ type: "buyProperty" }));
+    const buyer = e.activePlayer;
+    const tile = prepareCityArrival(e);
+    const def = e.catalog.get(tile.propertyId)!;
+    setCash(e, e.activeIndex, def.purchasePrice);
+    expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    expect(e.turnPhase).toBe("AwaitingDecision");
+    expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: tile.propertyId });
+
+    const events = stepEvents(e, () => {
+      expect(e.submitCommand({ type: "buyProperty" })).toBeUndefined();
+    });
+    expect(e.findOwner(tile.propertyId)).toBe(buyer);
     const ks = kinds(events);
-    expect(ks).toContain("sealStamped");
-    expect(ks).toContain("propertyChanged");
-    const seal = events.find((ev) => ev.kind === "sealStamped");
-    if (seal?.kind === "sealStamped") {
-      expect(seal.char).toBe("据");
-      expect(seal.tileIndex).toBe(tile.index);
-      expect(seal.sound).toBe("buy");
-    }
-    const pcIdx = ks.indexOf("propertyChanged");
-    const pc = events[pcIdx];
-    if (pc.kind === "propertyChanged") {
-      expect(pc.tileIndex).toBe(tile.index);
-      expect(pc.level).toBe(1); // 购入为 Lv.1:易主维度,等级不变
-      expect(pc.levelChanged).toBe(false);
-      expect(pc.ownerChanged).toBe(true);
-      expect(pc.ownerColorIndex).toBe(0);
-    }
-    expect(pcIdx).toBeGreaterThan(ks.indexOf("sealStamped"));
-    const priceFloater = events.find(
-      (ev) =>
-        (ev.kind === "cashDelta" || ev.kind === "supplyRain") && ev.amount === -def.purchasePrice,
+    const seal = ks.indexOf("sealStamped");
+    const changed = ks.indexOf("propertyChanged");
+    const price = events.findIndex(
+      (ev) => ev.kind === "cashDelta" && ev.amount === -def.purchasePrice,
     );
-    expect(priceFloater).toBeDefined();
-    expect(priceFloater).not.toHaveProperty("sound");
-    expect(pcIdx).toBeLessThan(ks.indexOf("cashDelta"));
+    expect(events[seal]).toMatchObject({ char: "据", tileIndex: tile.index, sound: "buy" });
+    expect(events[changed]).toMatchObject({
+      tileIndex: tile.index,
+      level: 1,
+      levelChanged: false,
+      ownerChanged: true,
+      ownerColorIndex: buyer.colorIndex,
+    });
+    expect(changed).toBeGreaterThan(seal);
+    expect(price).toBeGreaterThan(changed);
+    expect(events[price]).not.toHaveProperty("sound");
     expect(ks).not.toContain("sound");
   });
 
-  it("决策被拒(银两不足):无据章/buy 音/宣告(零兜底:无成交事件不播出)", () => {
+  it("银两不足自动不取无主城，右栏说明未购地", () => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
-    const p = e.activePlayer;
-    p.cash = 0; // 银两不足 → buy() 拒(InsufficientFunds),无成交事件
-    const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) == null)!;
-    testEngine(e).landActiveAt(tile.index);
-    if (e.turnPhase !== "AwaitingDecision") return; // 引擎未给决策(理论不可达)才空转
-    const events = stepEvents(e, () => e.submitCommand({ type: "buyProperty" }));
+    const seat = e.activeIndex;
+    const mover = e.activePlayer;
+    const tile = prepareCityArrival(e);
+    const def = e.catalog.get(tile.propertyId)!;
+    setCash(e, seat, def.purchasePrice - 1);
+
+    const events = stepEvents(e, () => {
+      expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    });
+    expect(e.activeIndex).not.toBe(seat);
+    expect(e.findOwner(tile.propertyId)).toBeNull();
+    expect(events.find((ev) => ev.kind === "citySettlement")).toMatchObject({
+      readout: {
+        rows: [{ tileIndex: tile.index, change: "银两不足，本次未购地", cash: [] }],
+      },
+    });
     const ks = kinds(events);
     expect(ks).not.toContain("sealStamped");
     expect(ks).not.toContain("propertyChanged");
-    expect(events.some((ev) => ev.kind === "sound" && ev.event === "buy")).toBe(false);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ kind: "textFloat", playerId: mover.id }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ kind: "sound", event: "buy" }));
   });
 
-  it("扩军成功时声音跟随等级宣告", () => {
+  it("城防升级成功时声音跟随等级宣告", () => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
-    const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) == null)!;
-    const propId = tile.propertyId;
-    if (propId == null) return;
-    e.activePlayer.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: propId,
-      group: "g",
-      level: 2,
-      maxLevel: 4,
-      defense: 30,
+    const owner = e.activePlayer;
+    const tile = prepareCityArrival(e);
+    grantProperty(e, e.activeIndex, tile.propertyId, 2);
+    expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    expect(e.turnPhase).toBe("AwaitingDecision");
+    expect(e.pendingLand).toEqual({ kind: "OwnProperty", propertyId: tile.propertyId });
+
+    const events = stepEvents(e, () => {
+      expect(e.submitCommand({ type: "upgradeProperty" })).toBeUndefined();
     });
-    testEngine(e).landActiveAt(tile.index); // 己城可扩 → AwaitingDecision(OwnProperty)
-    if (e.turnPhase !== "AwaitingDecision") return;
-    const events = stepEvents(e, () => e.submitCommand({ type: "upgradeProperty" }));
-    const ks = kinds(events);
-    const pc = events.find((ev) => ev.kind === "propertyChanged");
-    expect(pc).toBeDefined();
-    if (pc?.kind === "propertyChanged") {
-      expect(pc.tileIndex).toBe(tile.index);
-      expect(pc.level).toBe(3); // Lv2 → Lv3
-      expect(pc.levelChanged).toBe(true);
-      expect(pc.ownerChanged).toBe(false);
-      expect(pc.ownerColorIndex).toBe(0);
-      expect(pc.sound).toBe("upgrade");
-    }
-    expect(ks).not.toContain("sealStamped"); // 扩军不盖章(「据」章是买城的)
+    expect(events.find((ev) => ev.kind === "propertyChanged")).toMatchObject({
+      tileIndex: tile.index,
+      level: 3,
+      levelChanged: true,
+      ownerChanged: false,
+      ownerColorIndex: owner.colorIndex,
+      sound: "upgrade",
+    });
+    expect(kinds(events)).not.toContain("sealStamped");
   });
 
   it("破产清算:批量售出带所得浮字;认破产逐城易主并播出局仪式", () => {
@@ -389,19 +394,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
         expect(typeof ev.playerId).toBe("string");
       }
     }
-  });
-
-  it("银两不足自动不取无主城时不显示文案浮字", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) == null)!;
-    const def = e.catalog.get(tile.propertyId)!;
-    setCash(e, e.activeIndex, def.purchasePrice - 1);
-    const pre = e.players.map((pl) => pl.position as number | null);
-    beginGameEventBatch(e);
-    testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
-    const events = extractBatchEvents(e, e.gameEvents, pre);
-    expect(events.filter((ev) => ev.kind === "textFloat")).toEqual([]);
   });
 });
 
@@ -550,7 +542,7 @@ describe("事件→动效映射表(合成批)", () => {
   it("capitalSelected:筑章 + 建城宣告(易主维度);assetLiquidated(property):浮字 + 回无主宣告", () => {
     const e = E();
     const cap = e.players[0].capitalIndex;
-    const capProp = e.board.at(cap).propertyId!;
+    const capProp = e.board.at(cap).propertyId;
     // 直译按提取时刻引擎态解析归属:先落持有(建城后玩家 0 持有都城)
     e.players[0].properties.push({
       burning: null,
@@ -610,29 +602,21 @@ describe("事件→动效映射表(合成批)", () => {
     }
   });
 
-  it("turnStarted:横幅取座位国号/色;合并批多 turnStarted 只弹最后一面", () => {
+  it("权威回合开始事件清空上次行军游标，不生成演出", () => {
     const e = E();
-    const one = synth(e, [{ kind: "turnStarted", seat: 1, round: 1, turn: 2 }]);
-    expect(one).toEqual([
-      {
-        kind: "turnBanner",
-        guohao: e.players[1].guohao,
-        colorIndex: e.players[1].colorIndex,
-        round: e.round,
-      },
-    ]);
-    const merged = synth(e, [
-      { kind: "turnStarted", seat: 0, round: 1, turn: 2 },
-      { kind: "turnStarted", seat: 1, round: 1, turn: 3 },
-    ]);
-    expect(merged).toEqual([
-      {
-        kind: "turnBanner",
-        guohao: e.players[1].guohao,
-        colorIndex: e.players[1].colorIndex,
-        round: e.round,
-      },
-    ]);
+    const pre = e.players.map((p) => p.position);
+    const cursors = createExtractCursors();
+    const events = extractBatchEvents(
+      e,
+      [{ kind: "turnStarted", seat: 1, round: 1, turn: 2 }],
+      pre,
+      null,
+      cursors,
+      { seat: 0, turn: 1, die: 4, tileIndex: pre[0] },
+    );
+    expect(events).toEqual([]);
+    expect(cursors.marchInspection).toBeNull();
+    expect(cursors.marchRoll).toBeNull();
   });
 
   it("stamina/jinnangDrawn/turnSkipped/heroRecruited:文案浮字按事件字段直读", () => {
@@ -711,10 +695,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
 
   it("assetTransferred:逐城易主宣告(缺口 2)——承让方持有时归属色随提取时刻态,回无主=null", () => {
     const e = E();
-    const tile = e.board.tiles.find(
-      (t) => t.propertyId != null && t.index !== e.players[0].capitalIndex,
-    )!;
-    const propId = tile.propertyId!;
+    const tile = e.board.tiles.find((t) => t.index !== e.players[0].capitalIndex)!;
+    const propId = tile.propertyId;
     // 承让方已持有(提取时刻态):宣告归属色=承让方
     const holding = {
       burning: null,
@@ -827,8 +809,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
 
   it("耗竭宣告显示归零伤害来源、降级和失城，休整回满另播浮字", () => {
     const e = E();
-    const tile = e.board.tiles.find((t) => t.propertyId != null)!;
-    const propId = tile.propertyId!;
+    const tile = e.board.at(0);
+    const propId = tile.propertyId;
     const name = e.board.at(tile.index).name;
     const downgrade = synth(e, [
       {
@@ -1313,18 +1295,17 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
 
 // ─────────────── 播放器 present + memorySink(顺序=事件数组顺序)───────────────
 describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
-  it("串行播放:骰子 → 行军 → 浮字 → 回合宣告,顺序与事件数组一致", async () => {
+  it("串行播放:骰子 → 行军 → 浮字,顺序与事件数组一致", async () => {
     const sink = createMemorySink();
     await present(
       [
         { kind: "diceRolled", die: 5 },
         moved("p1", marchFrames({ x: 0, y: 0 }, { x: 7, y: 8 })),
         { kind: "cashDelta", playerId: "p1", amount: -120, x: 10, y: 20, atTile: 1 },
-        { kind: "turnBanner", guohao: "蜀", colorIndex: 1, round: 1 },
       ],
       sink,
     );
-    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march", "floater", "announceTurn"]);
+    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march", "floater"]);
     expect(sink.calls[0]).toEqual({ op: "dice", die: 5 });
     expect(sink.calls[1]).toEqual({
       op: "march",
@@ -1340,12 +1321,6 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       ],
     });
     expect(sink.calls[2]).toEqual({ op: "floater", x: 10, y: 20, amount: -120, coins: false });
-    expect(sink.calls[3]).toEqual({
-      op: "announceTurn",
-      guohao: "蜀",
-      colorIndex: 1,
-      round: 1,
-    });
   });
 
   it("supplyRain → coins=true;进账起飞一枚归账铜钱;sound 事件直通", async () => {
@@ -1598,14 +1573,13 @@ describe("终局封场 finishPresentation(present 事件边界收队)", () => {
       { kind: "diceRolled", die: 3 },
       moved("p1", kfOf(2)),
       moved("p2", kfOf(5)),
-      { kind: "turnBanner", guohao: "蜀", colorIndex: 1, round: 1 },
     ];
     const done = present(events, sinkGate);
     await tick(); // 骰子已播,p1 行军挂起中
     finishPresentation();
     release();
     await done; // 生命周期规则收队必须正常 resolve——throw 会被 SnapshotEffects 记成表现异常
-    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march"]); // p2 行军与横幅未播
+    expect(sink.calls.map((c) => c.op)).toEqual(["dice", "march"]); // p2 行军未播
     expect(useFxStore.getState().marching.has("p2")).toBe(false); // 不收回则棋子冻结在起点挂金边
     resetFxOrchestration(); // 解封复原:封场态不得泄漏给后续用例/文件(bun test 单进程顺序跑)
   });
@@ -1906,13 +1880,10 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const die = createDice(e.dice.getRngState()).roll().die;
     const steps = die + 1;
     const target = MAP.board.tiles.find((tile) => {
-      if (tile.propertyId == null) return false;
       const path = MAP.board.computePath(tile.index, steps, mover.capitalIndex);
       if (path.passedCapital) return false;
       const land = MAP.board.at(path.landIndex);
-      return (
-        land.type === "Property" && land.propertyId != null && e.findOwner(land.propertyId) == null
-      );
+      return e.findOwner(land.propertyId) == null;
     });
     expect(target).toBeDefined();
     const seat = e.players.indexOf(mover);

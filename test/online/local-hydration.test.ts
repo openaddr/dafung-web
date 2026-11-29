@@ -263,17 +263,19 @@ async function playingRoom(
     return replicaState;
   };
   const messages: ServerMsg[] = [];
-  registry.connectSeat(room.roomId, observeSeat, tokens[observeSeat], {
-    seat: observeSeat,
-    open: true,
-    send: (raw) => {
-      const message = JSON.parse(raw) as ServerMsg;
-      messages.push(message);
-      if (message.type === "snapshot") replicaState = hydrateSeatReplica(message);
-      if (message.type === "events") applySeatEventBatch(replica(), message);
-      if (message.type === "gameLog") appendSeatReplicaLog(replica(), message);
-    },
-  });
+  const connect = () =>
+    registry.connectSeat(room.roomId, observeSeat, tokens[observeSeat], {
+      seat: observeSeat,
+      open: true,
+      send: (raw) => {
+        const message = JSON.parse(raw) as ServerMsg;
+        messages.push(message);
+        if (message.type === "snapshot") replicaState = hydrateSeatReplica(message);
+        if (message.type === "events") applySeatEventBatch(replica(), message);
+        if (message.type === "gameLog") appendSeatReplicaLog(replica(), message);
+      },
+    });
+  connect();
   const broadcast = () => registry.transportBroadcast(room.roomId);
   broadcast();
   await downlinkTurn();
@@ -311,6 +313,7 @@ async function playingRoom(
     engine,
     replica,
     messages,
+    connect,
     broadcast,
     sendCommand,
     records,
@@ -486,8 +489,8 @@ it("落到咸阳，真实下行将交易交给城主并可续行下一回合", a
   }
 });
 
-it("落到无主城，副本同步购买选项和成交结果", async () => {
-  const { registry, room, token, engine, replica, messages, broadcast, sendCommand } =
+it("落到无主城，事件批与重连摘要均可恢复购地抉择", async () => {
+  const { registry, room, token, engine, replica, messages, connect, broadcast, sendCommand } =
     await playingRoom(
       (authority) => {
         for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
@@ -499,25 +502,48 @@ it("落到无主城，副本同步购买选项和成交结果", async () => {
       { seatCount: 4, observeSeat: 3 },
     );
   try {
+    const first = replica().snapshot;
+    expect(first.lastLandOutcome).toBeNull();
     await registry.applyCommand(room.roomId, { type: "rollAndMove" }, broadcast);
     await downlinkTurn();
     expect(stateFrameTypes(messages)).toEqual(["events"]);
-    expect(replica().snapshot.turnPhase).toBe("AwaitingDecision");
-    expect(replica().snapshot.pendingLand).toEqual({
+    const { snapshot: landed, decision } = replica();
+    expect(landed.players[3].position).toBe(15);
+    expect(landed.turnPhase).toBe("AwaitingDecision");
+    expect(landed.pendingLand).toEqual({
       kind: "PropertyAvailable",
       propertyId: "prop-xianyang",
     });
-    expect(replica().snapshot.lastLandOutcome).toEqual(
-      projectSeatSummary(engine, 0).lastLandOutcome,
-    );
-    expect(replica().decision.decisionOptions).toMatchObject({
+    expect(landed.lastLandOutcome).toMatchObject({
+      kind: "PropertyAvailable",
+      propertyId: "prop-xianyang",
+    });
+    expect(decision.decisionOptions).toMatchObject({
       kind: "landDecision",
       options: [
         { command: "buyProperty", available: true },
         { command: "endDecision", available: true },
       ],
     });
-    const turn = replica().snapshot.turnNumber;
+
+    messages.length = 0;
+    registry.disconnectSeat(room.roomId, 3);
+    connect();
+    expect(stateFrameTypes(messages)).toEqual(["snapshot"]);
+    const summary = messages[0];
+    if (summary?.type !== "snapshot") throw new Error("缺少购地抉择的重连摘要");
+    expect(summary.lastLandOutcome).toEqual(landed.lastLandOutcome);
+    const { snapshot: rejoined } = replica();
+    expect(rejoined.players[3].position).toBe(15);
+    expect(rejoined.lastLandOutcome).toEqual(landed.lastLandOutcome);
+    expect(rejoined.pendingLand).toEqual(landed.pendingLand);
+    expect(replica().decision).toEqual(decision);
+    for (const state of [first, landed, summary, rejoined]) {
+      expect(state).not.toHaveProperty("lastLandOutcomeKind");
+      expect(state).not.toHaveProperty("lastLandOutcomeProperty");
+    }
+
+    const turn = rejoined.turnNumber;
     expect(await sendCommand({ type: "buyProperty" }, 3)).toEqual({ ok: true });
     expect(replica().snapshot.players[3]!.cash).toBe(200);
     expect(replica().snapshot.players).toEqual(projectSeatSummary(engine, 3).players);

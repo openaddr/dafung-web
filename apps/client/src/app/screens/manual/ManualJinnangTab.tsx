@@ -36,7 +36,7 @@ export default function ManualJinnangTab() {
             aria-label={`${def.id} · 牌库 ${def.copies} 张`}
             onClick={() => setDetailId(def.id)}
           >
-            <JinnangCardFace cardId={def.id} size="standard">
+            <JinnangCardFace cardId={def.id}>
               <CopiesNote copies={def.copies} />
             </JinnangCardFace>
           </SelectableFaceButton>

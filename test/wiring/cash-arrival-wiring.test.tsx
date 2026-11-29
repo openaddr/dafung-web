@@ -54,8 +54,8 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
   const root = createRoot(host);
   const effects = new SnapshotEffects(
     () => {
-      const { gameId, round, players } = source.read();
-      return { board: source.board, gameId, round, players };
+      const { gameId, players } = source.read();
+      return { board: source.board, gameId, players };
     },
     () => null,
   );

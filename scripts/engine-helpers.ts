@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import guanzhongData from "@dafung/core/maps/guanzhong.json" with { type: "json" };
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
+import { findHolding } from "@dafung/core/engine/player";
 import { createEngine as createCoreEngine } from "@dafung/core/room/room-record";
 import { createBuiltinMapLoader, readMapCatalog } from "../apps/server/src/map-files";
 
@@ -98,19 +99,17 @@ export function autoSetup(e: GameEngine): void {
 }
 
 export function boardOf(e: GameEngine) {
-  const tiles = e.board.tiles.map((t) => {
-    const def = e.catalog.get(t.propertyId);
-    const owner = t.propertyId ? e.findOwner(t.propertyId) : null;
-    const holding =
-      owner && def ? owner.properties.find((h) => h.propertyId === def.id) : undefined;
+  const tiles = e.board.tiles.map(({ index, propertyId, name }) => {
+    const def = e.catalog.get(propertyId)!;
+    const owner = e.findOwner(propertyId);
     return {
-      index: t.index,
-      id: t.propertyId,
-      name: t.name,
-      type: t.type,
-      group: def?.group,
+      index,
+      id: propertyId,
+      name,
+      type: "Property" as const,
+      group: def.group,
       owner: owner?.guohao ?? null,
-      level: holding?.level ?? 0,
+      level: owner === null ? 0 : findHolding(owner, propertyId)!.level,
     };
   });
   return {

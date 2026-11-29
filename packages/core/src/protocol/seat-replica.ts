@@ -51,8 +51,6 @@ class SeatReplica {
     this.state = {
       ...next,
       ...progress,
-      lastLandOutcomeKind: progress.lastLandOutcome?.kind ?? null,
-      lastLandOutcomeProperty: progress.lastLandOutcome?.propertyId ?? null,
       choices: decisionDetails === undefined ? [] : decisionDetails.choices,
       offeredHeroes: decisionDetails === undefined ? [] : decisionDetails.offeredHeroes,
       pendingJinnang: play === null ? null : play.pendingJinnang,

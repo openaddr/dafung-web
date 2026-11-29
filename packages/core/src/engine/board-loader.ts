@@ -3,7 +3,7 @@
 // 地图 schema 类型随域走(#326 types.ts 解散,ADR-0019):地图 JSON 契约由本文件拥有
 // (loadMap 是它唯一的解释者)。
 import { createBoard, TILE_EVENTS } from "./board";
-import type { Board, BoardPos, TileDef, TileType } from "./board";
+import type { Board, BoardPos, TileDef } from "./board";
 import type { CityTier, PropertyDef } from "./economy";
 import { CITY_TIERS } from "./economy";
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL, MIN_TILE_DIST } from "./constants";
@@ -26,14 +26,14 @@ export interface MapData {
 export interface MapTile {
   id: string;
   name: string;
-  pos: number[]; // [x, y]
-  type?: TileType; // 唯一合法值 "Property"(缺省同值,#826 全城池制;其他值装载即拒)
+  pos: number[]; // [x, y]，均须为有限数
+  type?: "Property"; // 可省略。配置时唯一合法格型为 "Property"。
   group?: string; // 区域分组字母(Theme.groupNames a–h):城池格必配,loadMap 校验
   /** 城池档位(县/郡/奇/名,单字中文,ADR-0034 四档城制;ADR-0042 决策 3 数据面显式化):
    *  城池格必配,loadMap 白名单校验;两字显示名见 Theme.cityTierNames。 */
   tier: CityTier;
-  price?: number; // 购价(两):城池格必配,免费城显式写 0
-  buildCost?: number; // 建城费(两):城池格必配
+  price: number; // 购价(两):有限非负数,免费城显式写 0
+  buildCost: number; // 建城费(两):有限非负数
   /** 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，按 1..maxLevel 顺序。 */
   valueByLevel?: number[];
   /** 坐地起价加价值(per-level,两):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */
@@ -110,16 +110,18 @@ export function loadMap(data: unknown): LoadedMap {
   const idToIdx = new Map<string, number>();
   const positions: BoardPos[] = [];
   const tiles: TileDef[] = d.tiles.map((t, i) => {
-    if (!t.id) fail(`第 ${i + 1} 格缺少 id`);
+    if (typeof t.id !== "string" || t.id.length === 0) {
+      fail(`第 ${i + 1} 格 id 须为非空字符串`);
+    }
     if (idToIdx.has(t.id)) fail(`重复的 tile id:${t.id}`);
     idToIdx.set(t.id, i);
     if (!Array.isArray(t.pos) || t.pos.length !== 2) fail(`第 ${i + 1} 格 pos 格式错误`);
-    const pos: BoardPos = { x: t.pos[0], y: t.pos[1] };
+    const [x, y] = t.pos;
+    if (!Number.isFinite(x)) fail(`第 ${i + 1} 格 pos[0] 须为有限数`);
+    if (!Number.isFinite(y)) fail(`第 ${i + 1} 格 pos[1] 须为有限数`);
+    const pos: BoardPos = { x, y };
     positions.push(pos);
-    const type = (t.type ?? "Property") as TileDef["type"];
-    // 全城池制(#826):格型收口到唯一值,旧功能格五型与珍宝城独立格型的数据一律响亮拒绝
-    // (不点名旧值——退役字面量在全仓 sweep 后零残留,错误信息也不给它留户口)。
-    if (type !== "Property") {
+    if (t.type !== undefined && t.type !== "Property") {
       fail(`第 ${i + 1} 格 type 值非法(唯一合法格型 "Property";特殊城池行为改由 event 字段承载)`);
     }
     // 特殊城池 event 字段(#824,ADR-0037):值合法性响亮校验。
@@ -132,11 +134,9 @@ export function loadMap(data: unknown): LoadedMap {
     }
     return {
       index: i,
-      type,
       name: t.name,
       position: pos,
-      propertyId: t.id, // 全城池制(#826):一切格子都是城池,id 即目录句柄
-      isCapitalEligible: true,
+      propertyId: t.id,
       ...(event != null ? { event } : {}),
     };
   });
@@ -161,11 +161,11 @@ export function loadMap(data: unknown): LoadedMap {
     if (!Array.isArray(t.tradeMult) || t.tradeMult.length !== maxLevel) {
       fail(`第 ${i + 1} 城 tradeMult 必配且长度必须等于等级数 ${maxLevel}(Lv1..Lv${maxLevel})`);
     }
-    if (t.price == null || t.buildCost == null) {
-      fail(`第 ${i + 1} 城 price/buildCost 必配(免费城显式写 0)`);
+    if (!Number.isFinite(t.price) || t.price < 0) {
+      fail(`第 ${i + 1} 城 price 必配且须为有限非负数(免费城显式写 0)`);
     }
-    if (t.price < 0 || t.buildCost < 0) {
-      fail(`第 ${i + 1} 城价格/buildCost 不能为负`);
+    if (!Number.isFinite(t.buildCost) || t.buildCost < 0) {
+      fail(`第 ${i + 1} 城 buildCost 必配且须为有限非负数`);
     }
     if (!t.group) {
       fail(`第 ${i + 1} 城 group 必配(区域分组字母,Theme.groupNames a–h)`);

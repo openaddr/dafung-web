@@ -1,4 +1,4 @@
-// 瞬时表现的事件队列(zustand):浮动金额 / 回合横幅 / 朱砂印章 / 行军接管集。
+// 瞬时表现的事件队列(zustand):浮动金额 / 驻跸知会 / 朱砂印章 / 行军接管集。
 // 设计:与 gameStore 分开——gameStore 是引擎快照真源,本 store 只装"一次性、
 // 自动过期"的表现事件(带自增 id + 超时自清),FxLayer 订阅渲染。
 // 坐标统一存「棋盘逻辑坐标」(SVG viewBox 系),由 FxLayer 在渲染时换算成
@@ -61,23 +61,8 @@ export interface SealFx {
   onLanding?: () => void;
 }
 
-/** 常驻回合胶囊(回合宣告唯一形制;#762 立,#958 全幅横幅退役后单源):顶中槽内的
- *  小药丸,常驻显示当前回合方——「谁在打」永有答案。内容 = 国号印 + 名号 +
- *  「第 N 轮」;每次回合宣告都刷新重挂(入场过渡重播),resetFx 换局才清。 */
-export interface TurnCapsuleFx {
-  id: number;
-  guohao: string;
-  /** 玩家色 rgba 字符串(--player-color)。 */
-  color: string;
-  /** 座位色下标(印字亮档换算单源 core/theme playerSealText,UI 侧消费)。 */
-  colorIndex: number;
-  /** 宣告时的轮次(引擎 round,提取拍烤进事件;胶囊「第 N 轮」文案源)。 */
-  round: number;
-}
-
-/** 都城停条带(#732 降格,原全屏漆金宣告 S7 #513):槽内唯一的瞬态知会——回合全幅
- *  横幅已退役(#958,单源归常驻回合胶囊),知会槽瞬态位归它独占。 */
-export interface HaltNoticeFx {
+/** 驻跸条带在沙盘知会槽内依序展示。 */
+interface HaltNoticeFx {
   kind: "halt";
   id: number;
   guohao: string;
@@ -85,8 +70,6 @@ export interface HaltNoticeFx {
   color: string;
   cityName: string;
 }
-
-export type NoticeFx = HaltNoticeFx;
 
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   id: number;
@@ -189,35 +172,27 @@ export interface OwnFlashFx {
 let nextId = 1;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let finishTreasureExploration: (() => void) | undefined;
-const clearNoticeTimer = () => {
-  clearTimeout(noticeTimer);
-  noticeTimer = undefined;
-};
 
-/** 知会槽泵(#732):槽空且队列非空即取队首开播,时长到自清再泵下一条——
- *  同槽互斥(同一时刻 notice 至多一条)+ 先进先出排队,全在这里结构性成立。
- *  动作条占槽时暂停取队列。计时器归属按本次播放判定，抢占后同一条知会可重新入场。 */
+/** 槽空时取队首的驻跸知会，显示时触发门闩声，期满后接下一条。 */
 const pumpNotice = () => {
   const s = useFxStore.getState();
-  if (s.noticeSlotOccupied || s.notice != null || s.noticeQueue.length === 0) return;
+  if (s.notice !== null || s.noticeQueue.length === 0) return;
   const [next, ...queue] = s.noticeQueue;
   const { onShow, ...notice } = next;
-  const timer = setTimeout(() => {
-    if (noticeTimer !== timer) return;
+  noticeTimer = setTimeout(() => {
     noticeTimer = undefined;
     useFxStore.setState({ notice: null });
     pumpNotice();
   }, FX.haltBannerMs);
-  noticeTimer = timer;
   useFxStore.setState({ notice, noticeQueue: queue });
-  onShow?.();
+  onShow();
 };
 
 interface FxState {
   floaters: FloaterFx[];
   seals: SealFx[];
-  /** 顶中知会横幅槽(#732):当前展示的知会件(null=槽空,等待条可回归)。 */
-  notice: NoticeFx | null;
+  /** 当前展示的驻跸知会。 */
+  notice: HaltNoticeFx | null;
   publicCards: PublicCardsFx | null;
   /** 等待出场的亮牌。按事件身份登记，播放或作废时退账。 */
   pendingPublicCards: readonly PublicCardsCue[];
@@ -229,12 +204,7 @@ interface FxState {
   /** 落格探宝入队即登记，结果读完或演出作废时释放。 */
   pendingTreasureExplorations: readonly TreasureExplorationEvent[];
   /** 知会排队(#732):同槽互斥——展示中的知会播完(时长到)才从队首取下一条。 */
-  noticeQueue: Array<NoticeFx & { onShow?: () => void }>;
-  noticeSlotOccupied: boolean;
-  setNoticeSlotOccupied(occupied: boolean): void;
-  /** 常驻回合胶囊(#762 立,#958 起为回合宣告唯一形制):当前回合方(国号印+名号+
-   *  轮次),每次回合宣告刷新重挂——「谁在打」的永在答案,等待条附加信息与它同槽融合。 */
-  turnCapsule: TurnCapsuleFx | null;
+  noticeQueue: Array<HaltNoticeFx & { onShow: () => void }>;
   /** 出牌指示线(#281 P2-E)。 */
   jinnangLines: JinnangLineFx[];
   /** 窥探弹层(#575):null=关闭(关闭即清,无任何残留)。 */
@@ -276,10 +246,6 @@ interface FxState {
 
   spawnFloater(x: number, y: number, amount: number, coins: boolean): void;
   spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;
-  /** 回合宣告:只刷新常驻回合胶囊(重挂重播入场过渡),不入知会队列——全幅横幅
-   *  已退役(#958),回合切换信号=胶囊重挂+席位金圈。colorIndex 供胶囊印字亮档
-   *  换算(单源 core/theme playerSealText)。 */
-  announceTurn(guohao: string, color: string, round: number, colorIndex: number): void;
   stampSeal(x: number, y: number, char: string, tone?: "gold", onLanding?: () => void): void;
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
   /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
@@ -287,8 +253,8 @@ interface FxState {
   revealPeek(ev: Omit<PeekFx, "id">): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
-  /** 都城停条带(#732 降格):入知会队列,槽空即播;号角/震屏校准在 sink 侧。 */
-  showHaltBanner(guohao: string, color: string, cityName: string, onShow?: () => void): void;
+  /** 驻跸知会入队，在显示时调用 onShow。 */
+  showHaltBanner(guohao: string, color: string, cityName: string, onShow: () => void): void;
   queueTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
   settleTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
   showTreasureExploration(event: TreasureExplorationEvent): Promise<void>;
@@ -345,8 +311,6 @@ export const useFxStore = create<FxState>()(
     treasureExploration: null,
     pendingTreasureExplorations: [],
     noticeQueue: [],
-    noticeSlotOccupied: false,
-    turnCapsule: null,
     jinnangLines: [],
     peek: null,
     marching: new Set<string>(),
@@ -437,31 +401,10 @@ export const useFxStore = create<FxState>()(
       );
     },
 
-    announceTurn(guohao, color, round, colorIndex) {
-      const id = nextId++;
-      useFxStore.setState({ turnCapsule: { id, guohao, color, colorIndex, round } });
-    },
-
     stampSeal(x, y, char, tone, onLanding) {
       const id = nextId++;
       set((s) => ({ seals: [...s.seals, { id, x, y, char, tone, onLanding }] }));
       setTimeout(() => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })), FX.sealMs);
-    },
-
-    setNoticeSlotOccupied(occupied) {
-      const current = useFxStore.getState();
-      if (current.noticeSlotOccupied === occupied) return;
-      if (occupied && current.notice != null) {
-        clearNoticeTimer();
-        set({
-          noticeSlotOccupied: true,
-          notice: null,
-          noticeQueue: [current.notice, ...current.noticeQueue],
-        });
-      } else {
-        set({ noticeSlotOccupied: occupied });
-      }
-      if (!occupied) pumpNotice();
     },
 
     showHaltBanner(guohao, color, cityName, onShow) {
@@ -652,7 +595,8 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
-      clearNoticeTimer();
+      clearTimeout(noticeTimer);
+      noticeTimer = undefined;
       finishTreasureExploration?.();
       set({
         floaters: [],
@@ -663,7 +607,6 @@ export const useFxStore = create<FxState>()(
         treasureExploration: null,
         pendingTreasureExplorations: [],
         noticeQueue: [],
-        turnCapsule: null,
         jinnangLines: [],
         peek: null,
         marching: new Set<string>(),

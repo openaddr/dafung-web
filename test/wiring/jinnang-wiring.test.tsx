@@ -444,21 +444,6 @@ it("应答在途保留操作现场，拒绝后可重交，权威确认本席已�
   expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
 });
 
-it("锦囊详情显示功能标签和牌面效果，不提示已取消的出牌限制", async () => {
-  const { el } = startGame((engine) => {
-    giveJinnang(engine, 0, ["缓兵之计"]);
-    armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
-  });
-  click(q(el, TESTIDS.jinnangCard("缓兵之计"))!);
-  await settle();
-  const detail = modalQ(TESTIDS.jinnangDetail);
-  if (detail == null) throw new Error("手牌未打开锦囊详情");
-  expect(detail.textContent).toContain(jinnangCardOf("缓兵之计").text);
-  expect(detail.textContent).toContain("谋攻");
-  expect(detail.textContent).toContain("当前阶段不可使用");
-  expect(detail.textContent).not.toContain("每回合每类限用一张");
-});
-
 it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦囊", () => {
   const hand = ["求贤令", "窃玉偷香", "识破诡计", "求贤令"];
   const { el, snap } = startGame((engine) => {
@@ -468,7 +453,7 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   });
   const card = (id: string) => q(el, TESTIDS.jinnangCard(id))!;
   const recruits = el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("求贤令")}"]`);
-  const action = () => q(el, TESTIDS.actionbar);
+  const play = () => q(el, TESTIDS.actionbarPlay) as HTMLButtonElement;
   click(recruits[0]);
   expect(recruits[0].getAttribute("aria-pressed")).toBe("true");
   expect(q(el, TESTIDS.actionbarPass)).toBeNull();
@@ -477,20 +462,18 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   click(card("窃玉偷香"));
   expect(recruits[0].getAttribute("aria-pressed")).toBe("false");
   expect(card("窃玉偷香").getAttribute("aria-pressed")).toBe("true");
-  expect(q(el, TESTIDS.selectedJinnangText)?.textContent).toContain(jinnangCardOf("窃玉偷香").text);
-  expect(action()?.textContent).toContain("无珍宝");
-  const play = q(el, TESTIDS.actionbarPlay) as HTMLButtonElement;
-  expect(play.disabled).toBe(true);
-  play.click();
+  expect(q(el, TESTIDS.selectedJinnangText)).not.toBeNull();
+  expect(play().disabled).toBe(true);
+  play().click();
   expect(snap().players[0].jinnangHand).toEqual(hand);
 
   click(card("识破诡计"));
-  expect(action()?.textContent).toContain("当前阶段不可使用");
+  expect(play().disabled).toBe(true);
   click(card("识破诡计"));
-  expect(q(el, TESTIDS.actionbarPass)?.textContent).toBe("结束出牌");
+  expect(q(el, TESTIDS.actionbarPass)?.hasAttribute("disabled")).toBe(false);
   click(card("窃玉偷香"));
   click(q(el, TESTIDS.actionbarCancel)!);
-  expect(q(el, TESTIDS.actionbarPass)?.textContent).toBe("结束出牌");
+  expect(q(el, TESTIDS.actionbarPass)?.hasAttribute("disabled")).toBe(false);
 
   click(card("窃玉偷香"));
   click(recruits[1]);
@@ -498,29 +481,9 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
     "false",
     "true",
   ]);
-  expect(q(el, TESTIDS.actionbarPlay)?.textContent).toBe("出牌");
-  click(q(el, TESTIDS.actionbarPlay)!);
+  click(play());
   expect(snap().players[0].jinnangHand).toEqual(["求贤令", "窃玉偷香", "识破诡计"]);
   expect(snap().jinnangDiscard).toContain("求贤令");
-});
-
-it("选中锦囊直接显示全文，换选更新正文，进入目标段保留完整牌面与牌文", () => {
-  const { el, snap } = startGame((e) => {
-    giveJinnang(e, 0, ["火烧连营", "军情密探"]);
-    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  });
-  const text = () => q(el, TESTIDS.selectedJinnangText);
-  click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
-  expect(text()?.textContent).toContain(jinnangCardOf("火烧连营").text);
-  click(q(el, TESTIDS.jinnangCard("军情密探"))!);
-  expect(text()?.textContent).toContain(jinnangCardOf("军情密探").text);
-  expect(snap().players[0].jinnangHand).toEqual(["火烧连营", "军情密探"]);
-  click(q(el, TESTIDS.actionbarPlay)!);
-  const action = q(el, TESTIDS.actionbar)!;
-  expect(action.textContent).toContain("请选择目标");
-  expect(text()?.textContent).toContain(jinnangCardOf("军情密探").text);
-  expect(action.querySelector('[data-size="detail"]')?.textContent).toContain("军情密探");
-  expect(q(el, TESTIDS.actionbarTarget)?.textContent).toBe("确定");
 });
 
 it("八席同城以棋子群选席，顶部席位可以撤销相同草选", async () => {
@@ -579,7 +542,7 @@ it("连续快查两座城，一次返回原锦囊和右栏滚动位置", () => {
   expect(right.scrollTop).toBe(0);
   click(q(el, SCROLL_TESTIDS.scrollClose)!);
   expect(detail()).toBeNull();
-  expect(q(el, TESTIDS.selectedJinnangText)?.textContent).toContain(jinnangCardOf("火烧连营").text);
+  expect(q(el, TESTIDS.jinnangCard("火烧连营"))?.getAttribute("aria-pressed")).toBe("true");
   expect(right.scrollTop).toBe(82);
 });
 

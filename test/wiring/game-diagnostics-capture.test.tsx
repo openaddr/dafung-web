@@ -17,7 +17,14 @@ import { useGameStore } from "@app/store/gameStore";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armHero, armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import {
+  armHero,
+  armPhase,
+  giveJinnang,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
@@ -375,6 +382,8 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
     decisionOwner: 1,
     seat: 1,
     capitalChoices: authority.offeredCapitals,
+    lastLandOutcomeKind: null,
+    lastLandOutcomeProperty: null,
   });
   const city = document.querySelector(TESTIDS.city(authority.offeredCapitals[0]));
   if (city === null) throw new Error("缺少选都候选城");
@@ -511,6 +520,15 @@ async function saveDiagnosticFile(target: string): Promise<unknown> {
 
 it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   const authority = startAuthority();
+  while (authority.phase === "Setup") {
+    const capital = authority.offeredCapitals.find((tileIndex) => tileIndex !== 1)!;
+    expect(authority.pickCapital(authority.currentSetupPlayerIndex, capital).ok).toBe(true);
+  }
+  armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(authority, 0, 0);
+  setCash(authority, 0, 5_000);
+  pinDice(authority, "march", [1]);
+  expect(authority.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const { sockets } = await join();
   sockets[0]!.receive(snapshotOf(authority));
   mountGame();
@@ -521,6 +539,10 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   const bundle = await saveDiagnosticFile("content://diagnostics/selected.json");
   expect(bundle).toMatchObject({
     gameId: authority.gameId,
+    client: {
+      lastLandOutcomeKind: "PropertyAvailable",
+      lastLandOutcomeProperty: "prop-jinyang",
+    },
     log: expect.arrayContaining([expect.objectContaining({ category: "header" })]),
     timeline: {
       timeOrigin: performance.timeOrigin,

@@ -49,7 +49,7 @@ export interface PendingLand {
   propertyId: string;
 }
 
-/** LandOutcome 的快照行(纯表现态;propertyId 句柄,定义由 catalog 按需现查)。 */
+/** 权威存档、座位进度和落格事件共用的公开表现字段。 */
 export interface LandOutcomeSnapshot {
   kind: LandOutcomeKind;
   propertyId: string | null;
@@ -58,8 +58,17 @@ export interface LandOutcomeSnapshot {
   causedBankruptcy: boolean | null;
 }
 
-/** 只在落格效果全部结算、决策真正挂起后宣告事实,不在到达时预测后续相位。
- *  自动收回合的路径由 turnStarted 清场,不再发出覆盖下一回合的落格状态。 */
+export function publicLandOutcomeOf(outcome: LandOutcome): LandOutcomeSnapshot {
+  return {
+    kind: outcome.kind,
+    propertyId: outcome.property?.id ?? null,
+    amount: outcome.amount ?? null,
+    resupply: outcome.resupply ?? null,
+    causedBankruptcy: outcome.causedBankruptcy ?? null,
+  };
+}
+
+/** 结算完并挂起抉择时发布落格结果。直接结束回合时由 turnStarted 清理上一次落格。 */
 function emitLandingResolved(g: GameEngine, turnPhase: LandingResolvedBody["turnPhase"]): void {
   const outcome = g.lastLandOutcome;
   if (outcome == null) throw new Error("landingResolved:决策挂起时缺少落格结果");
@@ -72,12 +81,8 @@ function emitLandingResolved(g: GameEngine, turnPhase: LandingResolvedBody["turn
         ? null
         : { propertyId: g.treasureVisitor.def.id, ownerIdx: g.treasureVisitor.ownerIdx },
     outcome: {
-      kind: outcome.kind,
-      propertyId: outcome.property?.id ?? null,
+      ...publicLandOutcomeOf(outcome),
       ownerSeat: outcome.owner == null ? null : g.players.indexOf(outcome.owner),
-      amount: outcome.amount ?? null,
-      resupply: outcome.resupply ?? null,
-      causedBankruptcy: outcome.causedBankruptcy ?? null,
     },
   });
 }
@@ -170,9 +175,8 @@ export function marchTraverse(
       return "halted";
     }
     // ③ 半路杀出只拦检将要经过的他人城池。
-    const tile = g.board.at(tIdx);
-    if (remaining.length > 1 && tile.propertyId != null) {
-      const owner = g.findOwner(tile.propertyId);
+    if (remaining.length > 1) {
+      const owner = g.findOwner(g.board.at(tIdx).propertyId);
       if (owner != null && owner !== mover && !owner.isBankrupt) {
         const ownerSeat = g.players.indexOf(owner);
         const ambushId = owner.jinnangHand.find(
@@ -210,7 +214,6 @@ function settlePassedCity(
   tileIndex: number,
 ): void {
   const { propertyId } = g.board.at(tileIndex);
-  if (propertyId == null) return;
   const owner = g.findOwner(propertyId);
   if (owner == null || owner.isBankrupt) return;
   if (owner === mover) {
@@ -226,7 +229,7 @@ function settlePassedCity(
 
 function drawOwnCityArrivalSupply(g: GameEngine, mover: Player, tileIndex: number): void {
   const { propertyId } = g.board.at(tileIndex);
-  if (propertyId != null && g.findOwner(propertyId) === mover) {
+  if (g.findOwner(propertyId) === mover) {
     drawJinnangTraced(g, g.players.indexOf(mover), 1, { reason: "cityArrived", tileIndex });
   }
 }
@@ -436,7 +439,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   if (owner == null) {
     // 无主城(含分歧点城)。ADR-0013:选项集经注册表计算;买不起时仅剩默认
     // 行为「不取」→ 自动执行(战报+浮字),不进决策相位(原 L51 内联预检迁入注册表)。
-    // 决策上下文置 pendingLand(决策命令消费);lastLandOutcome 仅表现态(UI 卷轴字段)。
+    // pendingLand 承载购地抉择，落格结果随权威进度同步并用于诊断。
     g.pendingLand = { kind: "PropertyAvailable", propertyId: def.id };
     g.lastLandOutcome = { kind: "PropertyAvailable", property: def };
     if (enterDecisionPhase(g)) {
@@ -552,7 +555,7 @@ function enterDecisionPhase(g: GameEngine): boolean {
  *  只在 Setup 完成后调用:都城恒为城池格、建都即持有且都城不可失——缺失 = 引擎状态 bug,直接炸。 */
 export function capitalSupplyOf(g: GameEngine, player: Player): { supply: number; level: number } {
   const tile = g.board.at(player.capitalIndex);
-  const def = g.catalog.get(tile.propertyId!)!; // 都城恒为城池格,def 必在册
+  const def = g.catalog.get(tile.propertyId)!;
   const h = findHolding(player, def.id)!; // 建都即持有且都城不可失
   return { supply: def.resupply, level: h.level };
 }

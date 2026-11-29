@@ -595,8 +595,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
       snapshot: {
         ...snapshot,
         choices: [],
-        lastLandOutcomeKind: "Noop",
-        lastLandOutcomeProperty: null,
+        lastLandOutcome: null,
       },
     });
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;

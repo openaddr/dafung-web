@@ -240,8 +240,8 @@ function GameScreenLive({
       ? decisionPoint
       : null;
   const act = useCallback(
-    (intent: SeatIntent) => controller.dispatchIntent(intent, seatView.decisionPoint),
-    [controller, seatView.decisionPoint],
+    (intent: SeatIntent) => controller.dispatchIntent(intent, decisionPoint),
+    [controller, decisionPoint],
   );
   const { pending } = controller.diagnosticInteraction;
   const {
@@ -990,13 +990,12 @@ function GameScreenLive({
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
           {!preparing && !waitForReaction && dialogPeek.priorityReady && (
             <DecisionScrollLayer
-              snapshot={snapshot}
+              seatView={seatView}
               seatBoard={seatBoard}
-              viewSeat={viewSeat}
+              players={players}
               interactive={decisionScrollInteractive}
               bankruptcyReady={bankruptcyReady}
-              decisionKey={decisionKey}
-              parked={parkedDecision}
+              act={act}
               onDecisionVisibilityChange={
                 opening === null && !ownerTrade && landDecision === null
                   ? onDecisionVisibilityChange

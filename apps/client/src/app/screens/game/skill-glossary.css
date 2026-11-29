@@ -1,6 +1,4 @@
-/* 技能全览弹框(#605):经 Portal 渲染在 body,.game-layout 罩不到——skg- 前缀防串扰
-   (pile-* 同先例)。行制式沿卡面技能区(●/◆ 符+技名+desc 全文,主动带冷却),被点技
-   漆金框高亮、池内未授技灰置降透明(§4.6 状态表达,不加文字标牌;#787 池全貌对照)。 */
+/* 点技名打开时，以金边标出对应技能。 */
 .skg-list {
   display: flex;
   flex-direction: column;
@@ -17,10 +15,6 @@
 .skg-row.is-hl {
   border-color: var(--color-lacquer-gold);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-gold) 45%, transparent);
-}
-/* 池全貌对照(#787):未授技灰置降透明——状态表达承载「未入麾下」,不加文字标牌 */
-.skg-row.is-off {
-  opacity: 0.45;
 }
 .skg-shead {
   display: flex;
@@ -53,23 +47,4 @@
 .skg-fu-dia {
   background: var(--color-gold-deep);
   transform: rotate(45deg);
-}
-
-/* 拍板钮(招贤语境,消费方传 onPick 才在场):墨钮制式(DESIGN §4.2 主行动=漆底金字
-   金内环,交易选宝成交钮同族);钉 PileShell footer 槽，沿用主行动触达档。 */
-.skg-foot {
-  display: flex;
-  justify-content: center;
-}
-.skg-pick {
-  font-family: var(--font-brush);
-  font-size: 16px;
-  letter-spacing: 0.12em;
-  min-height: var(--touch-primary);
-  padding: 7px 30px;
-  color: var(--color-lacquer-gold);
-  background: var(--color-lacquer);
-  border: none;
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1.5px var(--color-gold);
 }
