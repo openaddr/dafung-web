@@ -35,6 +35,9 @@ export const Theme = {
   paper: hex("f4ecd8"), // 纸色(正文/标题;深底上的纸色字,由 ink 改名对齐值,git 考古:ADR-0038)
   paperDim: hex("c6b491"), // 淡纸(次级文字,对 panelHi 仍 ≥4.5:1;由 inkDim 改名,git 考古:ADR-0038)
   lacquer: hex("332a1e"), // 浓墨漆木(主按钮底/卷轴杆)——墨=落子无悔,主行动色
+  matchWoodShade: hex("27180c"), // V27 案几木纹压色
+  matchWoodSurface: hex("543d2b"), // 案几上的交易方式与次级按钮
+  matchWoodRim: hex("966f4a"), // 案几暖褐收边
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
   gold: hex("d9b95c"), // 鎏金(轮次/能量/金印/描边,不再作按钮底)
   goldBright: hex("ecd28a"), // 亮金(都城光晕/行军拖影)

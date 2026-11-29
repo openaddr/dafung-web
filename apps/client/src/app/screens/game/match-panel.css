@@ -5,16 +5,19 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-inline-start: 3px solid var(--color-gold-wash);
+  border-inline-start: 3px solid var(--color-match-wood-rim);
   background:
     linear-gradient(
       90deg,
-      color-mix(in srgb, var(--color-bg-deep) 56%, transparent),
-      color-mix(in srgb, var(--color-lacquer) 72%, transparent) 82%
+      color-mix(in srgb, var(--color-match-wood-shade) 53%, transparent),
+      color-mix(in srgb, var(--color-match-wood-shade) 67%, transparent) 82%,
+      color-mix(in srgb, var(--color-match-wood-shade) 72%, transparent)
     ),
     var(--match-table-art) center / cover,
-    var(--color-panel);
-  box-shadow: inset 3px 0 7px color-mix(in srgb, var(--color-bg-deep) 65%, transparent);
+    var(--color-match-wood-shade);
+  box-shadow:
+    inset 3px 0 7px color-mix(in srgb, var(--color-bg-deep) 62%, transparent),
+    inset -2px 0 3px color-mix(in srgb, var(--color-match-wood-rim) 28%, transparent);
 }
 
 .match-panel-content {
@@ -47,8 +50,8 @@
   flex: none;
   gap: 4px;
   padding: 3px 6px;
-  border-top: 1px solid var(--color-gold-wash);
-  background: linear-gradient(var(--color-lacquer), var(--color-panel));
+  border-top: 1px solid var(--color-match-wood-rim);
+  background: linear-gradient(var(--color-match-wood-surface), var(--color-match-wood-shade));
 }
 
 .match-panel .gbtn {
