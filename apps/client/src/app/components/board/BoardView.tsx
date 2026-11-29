@@ -46,6 +46,9 @@ interface BoardViewProps {
   locatedSeat?: number;
   /** 权威目标段中的火源草选与施放席位。 */
   fireWallPreview?: { sourceTileIndex: number; casterSeat: number };
+  /** 公告中的受击城与拦检暂驻城。 */
+  announcedFireTiles?: readonly number[];
+  inspectionTile?: number;
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
   activePlayerId?: string;
   className?: string;
@@ -80,6 +83,8 @@ export function BoardView({
   pawnTargets,
   locatedSeat,
   fireWallPreview,
+  announcedFireTiles,
+  inspectionTile,
   activePlayerId,
   className,
 }: BoardViewProps) {
@@ -149,6 +154,12 @@ export function BoardView({
         isSeatLocation: seatLocations.has(tile.index),
         isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
         firePreview,
+        reactionTarget:
+          tile.index === inspectionTile
+            ? "march"
+            : announcedFireTiles?.includes(tile.index)
+              ? "fire"
+              : null,
       };
       const stable = previous[index];
       return stable?.tile === tile && stable.tier === tier && tileStateEqual(stable.state, state)
@@ -171,6 +182,8 @@ export function BoardView({
     seatLocations,
     casterSeat,
     fireTiles,
+    announcedFireTiles,
+    inspectionTile,
   ]);
 
   // 氛围层的光晕落点与城格都读同一个座位查询。

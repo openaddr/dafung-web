@@ -203,7 +203,14 @@ describe("反应窗与出牌宣布的联机契约", () => {
     apply(authority, replica, use);
     const settled = apply(authority, replica, { ...use, targets: [center] });
 
-    expect(settled[0]).toMatchObject({ kind: "jinnangAnnounced", targetSeats: [1] });
+    expect(settled[0]).toMatchObject({
+      kind: "jinnangAnnounced",
+      targetSeats: [1],
+      targetTiles: [],
+    });
+    expect(
+      extractBatchEvents(fxView(replica), settled).find(({ kind }) => kind === "publicCards"),
+    ).toMatchObject({ table: { targets: { kind: "city", ids: [] } } });
     expect(replica.snapshot.players[1].cash).toBe(before + 10);
     expect(replica.snapshot.players[1].jinnangHand).toEqual(["识破诡计"]);
     expect(replica.snapshot.jinnangDiscard.at(-1)).toBe("火烧连营");
@@ -737,6 +744,20 @@ describe("折叠投影器 · 城池族", () => {
     const events: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, 1)));
     applySeatEventsForTest(replica, e, 1);
 
+    const targetTiles = [linzi.index, MAP.board.next(linzi.index)];
+    const announcement = events.find(({ kind }) => kind === "jinnangAnnounced");
+    expect(announcement).toMatchObject({ cardId: "火烧连营", targetSeats: [1], targetTiles });
+    expect(announcement).not.toHaveProperty("handIndex");
+    expect(
+      extractBatchEvents(fxView(replica), events).find(({ kind }) => kind === "publicCards"),
+    ).toMatchObject({ table: { targets: { kind: "city", ids: targetTiles } } });
+    const incomplete = events.map((event) => {
+      if (event.kind !== "jinnangAnnounced") return event;
+      const { targetTiles: _targetTiles, ...withoutCities } = event;
+      return withoutCities;
+    });
+    expect(() => extractBatchEvents(fxView(replica), incomplete)).toThrow("缺少受击城格");
+    expect(replica.snapshot.reaction).toBeNull();
     expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
       { seat: 0, reason: "city-damage", delta: 5 },
       { seat: 0, reason: "city-damage", delta: 5 },
@@ -810,6 +831,49 @@ describe("折叠投影器 · 金钱族相邻回填", () => {
 });
 
 describe("折叠投影器 · 锦囊族", () => {
+  it("第三张识破的公开公告和重连只保留当前环及实际被拆的上一张", () => {
+    const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
+    const authority = makeEngine(7, seats);
+    armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(authority, 0, ["横征暴敛", "识破诡计", "识破诡计"]);
+    giveJinnang(authority, 1, ["识破诡计", "识破诡计"]);
+    const replica = seatReplicaForTest(authority, 2);
+    const submit = (command: GameCommand) => submitAndFold(authority, replica, 2, command);
+    const reply = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
+    submit({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+    submit({ ...reply, seat: 1, handIndex: 1 });
+    submit({ ...reply, seat: 0, handIndex: 1 });
+    const opened = submit({ ...reply, seat: 1, handIndex: 0 }).find(
+      (event) => event.kind === "reactionOpened",
+    );
+    const published = opened?.view;
+    expect(published).toMatchObject({
+      kind: "jinnang",
+      userSeat: 1,
+      cardId: "识破诡计",
+      queriedBySeat: [-1],
+    });
+    if (published?.kind !== "jinnang") throw new Error("第三环缺少锦囊公告");
+    expect(published.counter).toEqual({
+      rootCardId: "横征暴敛",
+      rootUserSeat: 0,
+      negatesRoot: true,
+      countered: { seat: 0, cardId: "识破诡计" },
+    });
+    expect(replica.snapshot.reaction).toEqual(published);
+
+    const active = authority.pendingReaction?.view;
+    const saved = authority.snapshot();
+    const savedView = saved.pendingReaction?.view;
+    if (active?.kind !== "jinnang" || savedView?.kind !== "jinnang")
+      throw new Error("第三环缺少权威快照");
+    expect(published.counter?.countered).not.toBe(active.counter?.countered);
+    expect(savedView.counter?.countered).not.toBe(active.counter?.countered);
+    const restored = makeEngine(7, seats);
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(saved)));
+    expect(seatReplicaForTest(restored, 2).snapshot.reaction).toEqual(published);
+  });
+
   it("反识破跨批保留根计范围，最终折叠两座受击城和即时奖励", () => {
     const authority = makeEngine();
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });

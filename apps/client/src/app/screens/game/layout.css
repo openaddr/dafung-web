@@ -1,6 +1,7 @@
 /* 顶栏跨两列。安全区由屏根下发，左侧取景和右栏正文分别测量。 */
 .game-layout {
   --match-header-height: 52px;
+  --match-announce-space: clamp(54px, 17dvh, 64px);
   position: relative;
   display: grid;
   grid-template:
@@ -16,6 +17,8 @@
 
 .game-layout .board-area {
   position: relative;
+  /* 亮牌位常在沙盘上沿，城池取景不随演出开合跳动。 */
+  padding-block-start: var(--match-announce-space);
   min-width: 0;
   min-height: 0;
   overflow: hidden;

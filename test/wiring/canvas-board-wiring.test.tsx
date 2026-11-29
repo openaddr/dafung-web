@@ -4,7 +4,14 @@ import { act } from "react";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armHero, armPhase, grantProperty, placePlayer } from "@dafung/core/engine/planter";
+import {
+  armHero,
+  armPhase,
+  giveJinnang,
+  grantProperty,
+  pinDice,
+  placePlayer,
+} from "@dafung/core/engine/planter";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { CanvasBoard } from "@app/components/board/CanvasBoard";
@@ -13,8 +20,90 @@ import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { citySceneOf } from "@app/components/board/city-scene";
 import { TileThumb } from "@app/screens/game/TileThumb";
 import { TESTIDS } from "@app/screens/game/testids";
+import { publicCardsForSnapshot } from "@app/fx/public-cards";
 import mapData from "../../packages/core/maps/zhongyuan.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+
+it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后撤下", async () => {
+  ensureHappyDom();
+  const { BoardView } = await import("@app/components/board/BoardView");
+  Object.defineProperties(SVGSVGElement.prototype, {
+    clientWidth: { get: () => 844, configurable: true },
+    clientHeight: { get: () => 390, configurable: true },
+  });
+  const { createRoot } = await import("react-dom/client");
+  const map = loadMap(mapData);
+  const { board, catalog } = map;
+  const game = new GameEngine(board, catalog, createDice(7), {
+    seats: [
+      { name: "魏", guohao: "魏", isBot: false },
+      { name: "燕", guohao: "燕", isBot: false },
+    ],
+    targetNetWorth: 30000,
+    startingCash: 10000,
+    startingTreasures: 0,
+  });
+  // 无主的洛阳作火源，前方虎牢关、开封有主。
+  grantProperty(game, 1, "prop-hulaoguan", 1);
+  grantProperty(game, 0, "prop-kaifeng", 1);
+  giveJinnang(game, 0, ["火烧连营", "识破诡计"]);
+  giveJinnang(game, 1, ["识破诡计"]);
+  armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  const seatBoard = readSeatBoard(projectSeatSummary(game, 0).players, map);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const play = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
+
+  function expectMarkedCities(seat: number, description: string, expected: string[]) {
+    const table = publicCardsForSnapshot(projectSeatSummary(game, seat));
+    act(() =>
+      root.render(
+        <BoardView
+          board={board}
+          seatBoard={seatBoard}
+          announcedFireTiles={
+            table?.kind === "jinnang" && table.targets.kind === "city"
+              ? table.targets.ids
+              : undefined
+          }
+          inspectionTile={table?.kind === "inspection" ? table.tileIndex : undefined}
+        />,
+      ),
+    );
+    const marked = [...container.querySelectorAll(`[aria-description*="${description}"]`)];
+    expect(marked.map((city) => city.getAttribute("aria-label"))).toEqual(expected);
+    expect(container.querySelector(TESTIDS.cityTargetAny)).toBeNull();
+    expect(marked.some((city) => city.matches('[role="button"], [tabindex], [aria-pressed]'))).toBe(
+      false,
+    );
+  }
+
+  try {
+    const pendingFire = "火烧连营待结算";
+    expect(game.submitCommand(play)).toBeUndefined();
+    expect(game.submitCommand({ ...play, targets: [0] })).toBeUndefined();
+    expectMarkedCities(0, pendingFire, ["虎牢关", "开封"]);
+    expectMarkedCities(1, pendingFire, ["虎牢关", "开封"]);
+    expect(game.respondReaction(1, true, "识破诡计", 0)).toBeUndefined();
+    expectMarkedCities(0, pendingFire, ["虎牢关", "开封"]);
+    expect(game.respondReaction(0, true, "识破诡计", 0)).toBeUndefined();
+    expectMarkedCities(0, pendingFire, []);
+
+    const pendingInspection = "行军暂驻，等待拦检";
+    giveJinnang(game, 1, ["半路杀出"]);
+    placePlayer(game, 0, 0);
+    pinDice(game, "march", [2]);
+    expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    expectMarkedCities(0, pendingInspection, ["虎牢关"]);
+    expect(game.respondReaction(1, false)).toBeUndefined();
+    expectMarkedCities(0, pendingInspection, []);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    await releaseHappyDom();
+  }
+});
 
 it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡显示同一城况", async () => {
   ensureHappyDom();
@@ -220,7 +309,12 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(firstPaintReports).toStrictEqual([undefined]);
     const highlighted = {
       ...active,
-      state: { ...active.state, isSeatLocation: true, isSeatHolding: true },
+      state: {
+        ...active.state,
+        isSeatLocation: true,
+        isSeatHolding: true,
+        reactionTarget: "fire" as const,
+      },
     };
     const renderBoard = (scene: typeof initial) =>
       root.render(
@@ -242,9 +336,20 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);
     expect(cityTarget.hasAttribute("data-city-seat-holding")).toBe(true);
+    expect(cityTarget.getAttribute("aria-description")).toContain("火烧连营待结算");
     expect(visiblePaints).toBe(1);
 
-    act(() => renderBoard({ ...highlighted, state: { ...highlighted.state, isTaken: true } }));
+    act(() =>
+      renderBoard({ ...highlighted, state: { ...highlighted.state, reactionTarget: null } }),
+    );
+    await act(async () => {
+      runFrames();
+      await Bun.sleep(0);
+    });
+    expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
+    expect(visiblePaints).toBe(1);
+
+    act(() => renderBoard({ ...active, state: { ...active.state, isTaken: true } }));
     await act(async () => {
       runFrames();
       await Bun.sleep(0);

@@ -19,6 +19,7 @@ const stack: {
   slot: symbol;
   order: number;
   portal: boolean;
+  gameDialog: boolean;
   accessory: RefObject<HTMLElement | null>;
   back?: () => void;
 }[] = [];
@@ -35,8 +36,24 @@ function subscribeStack(notify: () => void) {
   return () => listeners.delete(notify);
 }
 
+function frontGameDialog() {
+  for (let index = stack.length - 1; index >= 0; index--) {
+    const entry = stack[index];
+    if (entry.gameDialog) return entry;
+  }
+  return null;
+}
+
+export function hasOpenGameDialog() {
+  return frontGameDialog() !== null;
+}
+
+export function useGameDialogOpen() {
+  return useSyncExternalStore(subscribeStack, hasOpenGameDialog);
+}
+
 export function useDialogAccessoryHost() {
-  return useSyncExternalStore(subscribeStack, () => stack.at(-1)?.accessory.current ?? null);
+  return useSyncExternalStore(subscribeStack, () => frontGameDialog()?.accessory.current ?? null);
 }
 
 function syncAndroidBackListener() {
@@ -71,7 +88,12 @@ function syncAndroidBackListener() {
 /** 本实例是否为叠层中的上层:栈深>1 且本实例下标>0。底层实例恒 false(全档遮罩)。
  *  active=false 时不入栈、恒 false。layout effect:入栈/出栈都发生在绘制前,
  *  上层遮罩首帧即减淡档,不闪全档(遮罩无入场动画,整帧跳变可见)。 */
-export function useDialogStackSlot(active: boolean, portal = true, onBack?: () => void) {
+export function useDialogStackSlot(
+  active: boolean,
+  portal = true,
+  onBack?: () => void,
+  gameDialog = false,
+) {
   const back = useRef(onBack);
   const accessory = useRef<HTMLElement | null>(null);
   const attachAccessory = useCallback((element: HTMLElement | null) => {
@@ -97,6 +119,7 @@ export function useDialogStackSlot(active: boolean, portal = true, onBack?: () =
       slot,
       order: order.current,
       portal,
+      gameDialog,
       accessory,
       back: handlesBack ? () => back.current?.() : undefined,
     });
@@ -120,7 +143,7 @@ export function useDialogStackSlot(active: boolean, portal = true, onBack?: () =
       // 上层收走后,新的上层(或独层)遮罩回全档——存活实例同步复位
       notifyStack();
     };
-  }, [active, portal, slot, handlesBack]);
+  }, [active, portal, slot, handlesBack, gameDialog]);
   return { ...position, attachAccessory };
 }
 

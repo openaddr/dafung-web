@@ -16,7 +16,11 @@ import {
   LOG_WARNING_PREFIX,
   type LogEvent,
 } from "../engine/model";
-import type { PendingReaction, ReactionView } from "../engine/reaction-window";
+import {
+  copyJinnangCounterView,
+  type PendingReaction,
+  type ReactionView,
+} from "../engine/reaction-window";
 import type { GameEvent } from "../engine/game-events";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { HEROES } from "../engine/heroes";
@@ -104,7 +108,11 @@ const ANON_SEAT = -1;
  *  一次),零额外泄漏。march 窗无私有档,原样返回。纯函数。 */
 function redactReactionView(v: ReactionView, seat: number): ReactionView {
   if (v.kind !== "jinnang") return v;
-  return { ...v, queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)) };
+  return {
+    ...v,
+    ...(v.counter === undefined ? {} : { counter: copyJinnangCounterView(v.counter) }),
+    queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)),
+  };
 }
 
 /** 应答者可回读自己的用牌位置，其他座位只见公告与应答进度。 */

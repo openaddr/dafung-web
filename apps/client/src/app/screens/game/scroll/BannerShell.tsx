@@ -89,7 +89,12 @@ export function BannerShell({
   // 遮罩消费减淡档 --mask-dim-stacked(alpha 单源 app.css,rgb 三元组与两档同族)。
   const peek = useDialogPeekSurface(true);
   const onBack = onClose ?? peek.minimize;
-  const { stacked, frontmost, attachAccessory } = useDialogStackSlot(!peek.hidden, false, onBack);
+  const { stacked, frontmost, attachAccessory } = useDialogStackSlot(
+    !peek.hidden,
+    false,
+    onBack,
+    peek.inGame,
+  );
 
   const shellBody = (
     <div
@@ -121,6 +126,9 @@ export function BannerShell({
           {title}
         </h2>
         {headingAside}
+        {peek.accessory && !peek.hidden && (
+          <span ref={attachAccessory} className="game-dialog-accessory" />
+        )}
         {onClose && (
           <Button
             type="button"
@@ -181,9 +189,6 @@ export function BannerShell({
         }}
       >
         {shellBody}
-        {peek.accessory && !peek.hidden && (
-          <div ref={attachAccessory} className="game-dialog-accessory" />
-        )}
       </div>
     </DialogFocusScope>
   );

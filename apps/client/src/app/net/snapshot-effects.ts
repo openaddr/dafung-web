@@ -7,6 +7,7 @@
 // abandonAllMarches 清会话,棋子由声明式终态落位)。观感全静默,诊断面 =
 // console.debug + __dafung.fxCatchup。
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import type {
@@ -18,6 +19,7 @@ import type {
 } from "@app/fx/presentation";
 import { createCitySettlementCursor } from "@app/fx/city-settlement";
 import { useFxStore } from "@app/fx/fxStore";
+import type { PublicCardsCue } from "@app/fx/public-cards";
 import { createEngineSink } from "@app/fx/sinks";
 import {
   anchorMarches,
@@ -38,10 +40,10 @@ import { useNetStore } from "@app/store/netStore";
 
 /** 待播块:play() 入队的表现单元(一批 = 一块),fxQueue 串行消费。 */
 interface QueuedChunk {
-  readonly batchSeq: number;
   /** 入队时刻(校准辅尺基准:批龄 = 出队时刻 − 本值)。 */
   readonly enqueuedAt: number;
   readonly events: PresentationEvent[];
+  readonly publicCards: readonly PublicCardsCue[];
   readonly explorations: readonly TreasureExplorationEvent[];
   /** 生命周期边界统一作废旧演出，出队或事件之间检查。 */
   voided: boolean;
@@ -69,6 +71,7 @@ export class SnapshotEffects {
   /** 表现出口:全坐标化(ADR-0029/#608)后 sink 零引擎依赖,无状态可换——单例形状。 */
   private readonly fxSink = createEngineSink();
   private pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
+  private publicCardsTiming = { readUntil: 0 };
   private victoryPreludeAbort: AbortController | null = null;
   private cueGameId: string | null = null;
   private cursors = createExtractCursors();
@@ -132,15 +135,18 @@ export class SnapshotEffects {
     keepIncome?: CashArrivalCue,
     soundExit: PlaybackStopMode = "immediate",
   ): void {
-    for (const chunk of this.queued) chunk.voided = true;
+    const queued = Array.from(this.queued);
+    for (const chunk of queued) chunk.voided = true;
     this.victoryPreludeAbort?.abort();
     this.victoryPreludeAbort = null;
     this.pendingFireWallRewards = new WeakMap();
+    this.publicCardsTiming = { readUntil: 0 };
     this.cursors.cityRewards.clear();
     this.cursors.citySettlement = createCitySettlementCursor();
     dismissInFlightPresentation();
     const fx = useFxStore.getState();
-    fx.settleTreasureExplorations(Array.from(this.queued).flatMap((chunk) => chunk.explorations));
+    fx.settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
+    fx.settleTreasureExplorations(queued.flatMap((chunk) => chunk.explorations));
     this.fxSink.discardCashFlights(keepIncome);
     getAudio().stop("all", soundExit);
     fx.setVictoryPresentation(null);
@@ -192,6 +198,7 @@ export class SnapshotEffects {
   play(
     prePositions: ReadonlyArray<number | null>,
     previousInspection: MarchInspection | null = null,
+    previousReaction: ReactionView | null = null,
   ): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
@@ -218,6 +225,7 @@ export class SnapshotEffects {
       this.getSelfSeat(),
       this.cursors,
       previousInspection,
+      previousReaction,
     );
     const cue = this.cursors.cityIncome;
     const income = cue !== null && cue.round === victory?.round ? cue.cue : undefined;
@@ -231,19 +239,23 @@ export class SnapshotEffects {
       return;
     const finale = victory === undefined ? null : this.stageVictory(gameId, presentation, income);
     const chunk: QueuedChunk = {
-      batchSeq: net.eventBatchSeq,
       enqueuedAt: nowMs(),
       events: presentation,
+      publicCards:
+        finale === null ? presentation.filter((event) => event.kind === "publicCards") : [],
       explorations: presentation.filter((event) => event.kind === "treasureExploration"),
       voided: false,
     };
     this.queued.add(chunk);
     this.pendingChunks++;
-    useFxStore.getState().queueTreasureExplorations(chunk.explorations);
+    const fx = useFxStore.getState();
+    fx.queuePublicCards(chunk.publicCards);
+    fx.queueTreasureExplorations(chunk.explorations);
     const settle = (completed: boolean) => {
       this.queued.delete(chunk);
       this.pendingChunks--;
       const fx = useFxStore.getState();
+      fx.settlePublicCards(chunk.publicCards);
       fx.settleTreasureExplorations(chunk.explorations);
       if (finale !== null) {
         finale.abort.abort();
@@ -315,6 +327,7 @@ export class SnapshotEffects {
     }
     await present(chunk.events, this.fxSink, {
       isCurrent: () => !chunk.voided,
+      publicCardsTiming: this.publicCardsTiming,
       pendingFireWallRewards: this.pendingFireWallRewards,
     });
   }
@@ -322,16 +335,19 @@ export class SnapshotEffects {
   private snapChunk(chunk: QueuedChunk): void {
     this.queued.delete(chunk);
     this.pendingFireWallRewards = new WeakMap();
+    this.publicCardsTiming = { readUntil: 0 };
     this.fxSink.discardCashFlights();
     getAudio().stop("presentation", "fade");
     abandonAllMarches();
     let readout: MarchReadout | null = null;
     const fx = useFxStore.getState();
+    fx.dismissPublicCards();
     for (const event of chunk.events) {
       if (event.kind === "marchReadout") readout = event.readout;
       if (event.kind === "citySettlement") fx.setCitySettlement(event.readout);
     }
     fx.setMarchReadout(readout);
+    fx.settlePublicCards(chunk.publicCards);
     fx.settleTreasureExplorations(chunk.explorations);
   }
 }

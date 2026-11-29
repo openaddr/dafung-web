@@ -3,7 +3,7 @@ import { Button } from "@base-ui/react/button";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
-import { useDialogAccessoryHost } from "@app/hooks/dialog-stack";
+import { useDialogAccessoryHost, useGameDialogOpen } from "@app/hooks/dialog-stack";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
 
@@ -31,6 +31,7 @@ export function GameTopBar({
   reactionEntry,
 }: GameTopBarProps) {
   const accessory = useDialogAccessoryHost();
+  const inlineReaction = useGameDialogOpen() ? null : reactionEntry;
   return (
     <header className="topbar" data-testid={TESTIDS.topBar}>
       <div className="topbtns">
@@ -61,20 +62,19 @@ export function GameTopBar({
         </Button>
       </div>
       {children}
-      <div className="match-goal" data-reaction={reactionEntry !== null || undefined}>
-        {reactionEntry === null ? (
+      <div className="match-goal" data-reaction={inlineReaction !== null || undefined}>
+        {inlineReaction === null ? (
           <>
             <span className="match-round">第 {round} 轮</span>
             <span className="match-goal-value">
               <span>目标</span> <strong>{formatMoney(targetNetWorth)}</strong>
             </span>
           </>
-        ) : accessory === null ? (
-          reactionEntry
         ) : (
-          createPortal(reactionEntry, accessory)
+          inlineReaction
         )}
       </div>
+      {accessory !== null && reactionEntry !== null && createPortal(reactionEntry, accessory)}
     </header>
   );
 }

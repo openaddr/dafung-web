@@ -900,6 +900,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
           rootCardId: opts.rootCardId,
           rootUserSeat: opts.rootUserSeat,
           negatesRoot: opts.negatesRoot,
+          countered: opts.negatesRoot ? null : { seat: 0, cardId: "识破诡计" },
         },
         queriedBySeat: [],
         windowMs: REACTION_WINDOW_MS.jinnang,

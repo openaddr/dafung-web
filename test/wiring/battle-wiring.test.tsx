@@ -12,6 +12,7 @@ import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { targetCandidates } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "@app/screens/game/testids";
+import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
@@ -324,6 +325,7 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
   setController(controller, guanzhongData);
   act(() => controller.resync());
   const el = mount();
+  click(q(el, TESTIDS.reactionMinimize)!);
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
   expect(panel.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
   expect(panel.querySelector('[aria-label="掷骰 3 点"]')).not.toBeNull();
@@ -351,7 +353,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("火烧经倒计时进入可见受击城，返回再进入仍从原牌位出牌", async () => {
+  it("火烧开窗即展现受击城，暂收再打开仍从原牌位出牌", async () => {
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "火烧连营", "识破诡计"] },
       { kind: "giveJinnang", seat: 1, cards: [] },
@@ -364,23 +366,27 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     for (const op of huoshaoWindow(1, tileIndex)) plant(op, 3950);
     const cityName = engine.board.at(tileIndex).name;
     const banner = () => q(el, TESTIDS.reactionBanner);
+    const notice = () => q(el, TESTIDS.reactionText)!.textContent;
     const timer = () => q(el, TESTIDS.reactionTimer);
     const confirm = () => q(el, TESTIDS.reactionConfirm)!;
-    const toggleReaction = () => click(q(el, TESTIDS.reactionEntry)!);
+    const minimize = () => click(q(el, TESTIDS.reactionMinimize)!);
+    const reopen = () => click(q(el, TESTIDS.reactionEntry)!);
     const counters = () =>
-      el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
+      q(el, TESTIDS.reactionHand)!.querySelectorAll(
+        `[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`,
+      );
 
-    expect(banner() === null).toBe(true);
-    toggleReaction();
-    expect(banner()!.textContent).toContain(`${engine.players[1].guohao} 用「火烧连营」`);
-    expect(banner()!.textContent).toContain(`受击城 ${cityName}`);
+    expect(banner() === null).toBe(false);
+    expect(notice()).toContain(`${engine.players[1].guohao} 用「火烧连营」`);
+    expect(notice()).toContain(`受击城 ${cityName}`);
+    expect(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("火烧连营"))).toBeNull();
     expect(q(el, TESTIDS.reactionMute)!.textContent).toBe("本回合不再询问");
     expect(q(el, TESTIDS.reactionDecline)!.textContent).toBe("不出");
     expect(confirm().textContent).toBe("出牌");
     expect(confirm().hasAttribute("disabled")).toBe(true);
-    const openedTimer = timer();
-    expect(Number(openedTimer!.textContent)).toBeGreaterThan(0);
-    expect(Number(openedTimer!.textContent)).toBeLessThanOrEqual(4);
+    const openedSeconds = Number(timer()!.textContent);
+    expect(openedSeconds).toBeGreaterThan(0);
+    expect(openedSeconds).toBeLessThanOrEqual(4);
     const openedDeadline = useGameStore.getState().reactionDeadlineAt;
 
     click(counters()[1]);
@@ -388,14 +394,14 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     click(counters()[1]);
     expect(confirm().hasAttribute("disabled")).toBe(true);
     click(counters()[1]);
-    toggleReaction();
-    expect(q(el, TESTIDS.jinnangRack)).toBeNull();
+    minimize();
+    expect(q(el, TESTIDS.reactionHand)).toBeNull();
     expect(banner() === null).toBe(true);
-    toggleReaction();
+    reopen();
     expect(counters()[0].getAttribute("aria-pressed")).toBe("false");
     expect(counters()[1].getAttribute("aria-pressed")).toBe("true");
-    expect(banner()!.textContent).toContain(`受击城 ${cityName}`);
-    expect(timer() === openedTimer).toBe(true);
+    expect(notice()).toContain(`受击城 ${cityName}`);
+    expect(Number(timer()!.textContent)).toBeLessThanOrEqual(openedSeconds);
     expect(useGameStore.getState().reactionDeadlineAt).toBe(openedDeadline);
 
     click(confirm());
@@ -407,7 +413,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     expect(holding.defense).toBe(30);
   });
 
-  it("横征开窗显示受影响人数，选中识破即取消全部收支", async () => {
+  it("城池快查中自动应答横征，识破后恢复快查与原珍宝页的滚动", async () => {
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
       { kind: "giveJinnang", seat: 1, cards: [] },
@@ -416,6 +422,13 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     ]);
     const cash = engine.players.map((p) => p.cash);
     plant({ kind: "armPhase", activeIndex: 1 });
+    click(q(el, TESTIDS.pileTreasures)!);
+    const viewport = el.querySelector<HTMLElement>("aside [data-peek-scroll]")!;
+    viewport.scrollTop = 39;
+    click(el.querySelector(TESTIDS.city(plantableCityTile(engine).tileIndex))!);
+    const city = q(el, SCROLL_TESTIDS.tileDetailScroll)!;
+    expect(city.closest("[hidden]")).toBeNull();
+    viewport.scrollTop = 23;
     plant({
       kind: "armReaction",
       view: {
@@ -429,13 +442,20 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
       payload: { kind: "jinnang", userSeat: 1, cardId: "横征暴敛", targets: [] },
     });
     const banner = () => q(el, TESTIDS.reactionBanner);
-    click(q(el, TESTIDS.reactionEntry)!);
-    expect(banner()!.textContent).toContain("影响 3 位诸侯");
-    click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
+    expect(q(el, TESTIDS.reactionText)?.textContent).toContain("影响 3 位诸侯");
+    expect(city.closest("[hidden]") !== null).toBe(true);
+    expect(viewport.scrollTop).toBe(0);
+    click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("识破诡计"))!);
     expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
     click(q(el, TESTIDS.reactionConfirm)!);
     await finishExit(banner, "横征应答后收窗");
     expect(snap().players.map((p) => p.cash)).toEqual(cash);
+    expect(q(el, SCROLL_TESTIDS.tileDetailScroll) === city).toBe(true);
+    expect(city.closest("[hidden]")).toBeNull();
+    expect(viewport.scrollTop).toBe(23);
+    click(q(el, SCROLL_TESTIDS.scrollClose)!);
+    expect(q(el, TESTIDS.pileTreasures)?.getAttribute("aria-pressed")).toBe("true");
+    expect(viewport.scrollTop).toBe(39);
   });
 
   // ── ④军情密探目标段两步(react-jinnang-use 例 4 迁入)──

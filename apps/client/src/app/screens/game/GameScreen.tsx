@@ -19,6 +19,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { DiceOverlay } from "@app/fx/DiceOverlay";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
+import { visiblePublicCards } from "@app/fx/public-cards";
 import { marchInspectionOf } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
 import {
@@ -36,8 +37,8 @@ import {
   useSkillBookLearning,
 } from "./SkillBookLearnPanel";
 import { TreasurePanel } from "./TreasurePanel";
-import { ReactionBanner, useReactionReminder } from "./ReactionBanner";
-import { ReactionCountdown } from "./ReactionCountdown";
+import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./ReactionBanner";
+import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import { GameTopBar } from "./GameTopBar";
 import { MatchPanel } from "./MatchPanel";
 import { MarchPanel } from "./MarchPanel";
@@ -61,7 +62,9 @@ import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
 import {
   DialogPeekContext,
   DialogPeekInspection,
+  hasOpenGameDialog,
   useDialogStackSlot,
+  useGameDialogOpen,
 } from "@app/hooks/dialog-stack";
 import { RestoreGameDialog, useGameDialogPeek } from "./dialog-peek";
 import { useCapitalPick } from "./useCapitalPick";
@@ -248,19 +251,24 @@ function GameScreenLive({
     cards: reactionCards,
     awaitingReceipt: awaitingReactionReceipt,
   } = useReactionPlay(seatView, board, hand, act, controller, pending);
-  const [responseScope, setResponseScope] = useState<string | null>(null);
+  const [response, setResponse] = useState<{ scope: string; opened: boolean } | null>(null);
   const [responseInspection, setResponseInspection] = useState<RackInspection | null>(null);
-  const responding = reaction !== null && responseScope === reactionScope;
+  const responding = reaction !== null && response?.scope === reactionScope && response.opened;
   const waitForReaction = responding || awaitingReactionReceipt;
-  const closeReaction = useCallback(() => {
-    setResponseScope(null);
+  const minimizeReaction = useCallback(() => {
+    if (reactionScope === null || awaitingReactionReceipt) return;
+    setResponse({ scope: reactionScope, opened: false });
     setResponseInspection(null);
-  }, []);
+  }, [reactionScope, awaitingReactionReceipt]);
   useLayoutEffect(() => {
-    if (!responding && responseScope !== null) closeReaction();
-  }, [responding, responseScope, closeReaction]);
-  useDialogStackSlot(responding && !connDown, false, closeReaction);
-  const hasReactionEntry = reaction !== null && !connDown && !preparing;
+    if (!responding) setResponseInspection(null);
+  }, [responding]);
+  useDialogStackSlot(responding && !connDown, false, minimizeReaction);
+  const reactionVisible = reaction !== null && !connDown && !preparing;
+  const reactionDeadline = reaction === null ? null : reaction.deadlineAt;
+  const reactionExpired = useReactionExpired(reactionDeadline);
+  const reactionLocked = reactionExpired || reaction?.action.locked === true;
+  const gameDialogOpen = useGameDialogOpen();
   const panelContent = useRef<HTMLDivElement>(null);
   const priority =
     !waitForReaction &&
@@ -271,23 +279,23 @@ function GameScreenLive({
   const dialogPeek = useGameDialogPeek({
     enabled: !gameOver || responding,
     priority,
-    responding,
-    accessory: hasReactionEntry,
+    responding: waitForReaction,
+    accessory: reactionVisible && !responding,
     panelRef: panelContent,
   });
-  const { peeking, minimized } = dialogPeek;
-  const openReaction = () => {
-    if (responding) {
-      closeReaction();
-    } else if (
-      reaction !== null &&
-      !reaction.action.locked &&
-      performance.now() < reaction.deadlineAt
-    ) {
-      dialogPeek.suspendReading();
-      setResponseScope(reactionScope);
-    }
-  };
+  const { peeking, minimized, readingSuspended, suspendReading } = dialogPeek;
+  const openReaction = useCallback(() => {
+    if (
+      !reactionVisible ||
+      reactionLocked ||
+      reactionScope === null ||
+      reactionDeadline === null ||
+      performance.now() >= reactionDeadline
+    )
+      return;
+    suspendReading();
+    setResponse({ scope: reactionScope, opened: true });
+  }, [reactionVisible, reactionLocked, reactionScope, reactionDeadline, suspendReading]);
   const [warlordsOpen, setWarlordsOpen] = useState(false);
   const [warlordsInspection, setWarlordsInspection] = useState(false);
   const [locatedSeat, setLocatedSeat] = useState<number>();
@@ -393,6 +401,23 @@ function GameScreenLive({
       resourceScroll.current = null;
     }
   }, [quickTileIndex]);
+  useLayoutEffect(() => {
+    // 弹窗可能在本拍挂载。以提交后的栈为准，并等前一窗恢复查阅。
+    if (
+      reactionScope !== null &&
+      response?.scope !== reactionScope &&
+      !readingSuspended &&
+      !gameDialogOpen &&
+      !hasOpenGameDialog()
+    )
+      openReaction();
+  }, [reactionScope, response, readingSuspended, gameDialogOpen, openReaction]);
+  useLayoutEffect(() => {
+    if (!responding) return;
+    const viewport = panelContent.current;
+    if (viewport === null) throw new Error("反应窗缺少右栏正文");
+    viewport.scrollTop = 0;
+  }, [responding, reactionScope]);
   const closeQuickLook = () => {
     if (quickLook === null) return;
     quickLook.onClose();
@@ -408,7 +433,8 @@ function GameScreenLive({
 
   const jinnang = useJinnangPlay(seatView, act);
   const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "heroes";
-  const targets = resourceTab === draftTab && !responding ? (jinnang?.targetStep ?? null) : null;
+  const draftTargets = resourceTab === draftTab ? (jinnang?.targetStep ?? null) : null;
+  const targets = responding ? null : draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
   const seatTargeting = targets?.domain === "seat";
@@ -484,7 +510,7 @@ function GameScreenLive({
   );
   useReactionReminder(
     reactionIdentity,
-    interactive && hasReactionEntry ? reaction.deadlineAt : null,
+    interactive && reactionVisible ? reaction.deadlineAt : null,
   );
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
   const windowUp = jinnang !== null;
@@ -522,7 +548,7 @@ function GameScreenLive({
     snapshot.activeIndex,
     snapshot.turnNumber,
     ownsJinnangPhase,
-    cityTargeting,
+    draftTargets?.domain === "city",
   ]);
   const rackBreathe = rackHidden && windowUp && hasRackContent;
 
@@ -549,7 +575,6 @@ function GameScreenLive({
     useFxStore.getState().setSpotlight(spotlightOn);
     return () => useFxStore.getState().setSpotlight(false);
   }, [spotlightOn]);
-  const reactionAction = responding ? reaction.action : null;
   const bankruptcyReady = shownExploration === null && !marching.has(selfPlayer.id);
   const decisionScrollInteractive =
     interactive && !connDown && !peeking && !responding && shownExploration === null;
@@ -561,15 +586,7 @@ function GameScreenLive({
     !preparing && jinnangAction !== null && !jinnangDraftHidden,
     interactive,
   );
-  const reactionControl = useRef<GameDiagnosticControl>("hidden");
-  const onReactionLockChange = useCallback(
-    (locked: boolean) => {
-      const reaction = locked ? "locked" : "available";
-      reactionControl.current = reaction;
-      observeGameDiagnosticControls(controller, snapshot.gameId, { reaction });
-    },
-    [controller, snapshot.gameId],
-  );
+  const diagnosticReaction = diagnosticControl(reactionVisible, !reactionLocked);
   const diagnosticSkillChoice = diagnosticControl(
     !preparing && !peeking && !waitForReaction && dialogPeek.priorityReady && skillChoice !== null,
     decisionScrollInteractive,
@@ -589,7 +606,7 @@ function GameScreenLive({
       mountGameDiagnostics(controller, snapshot.gameId, VERSION, readDiagnosticDecisions, {
         capital: diagnosticCapital,
         jinnang: diagnosticJinnang,
-        reaction: hasReactionEntry ? reactionControl.current : "hidden",
+        reaction: diagnosticReaction,
         skillChoice: diagnosticSkillChoice,
         decisionScroll: preparing ? "hidden" : decisionScrollControl.current,
         target: diagnosticTarget,
@@ -602,7 +619,7 @@ function GameScreenLive({
       readDiagnosticDecisions,
       diagnosticCapital,
       diagnosticJinnang,
-      hasReactionEntry,
+      diagnosticReaction,
       diagnosticSkillChoice,
       diagnosticTarget,
       peeking,
@@ -642,20 +659,37 @@ function GameScreenLive({
           onUnavailable: pickTarget,
         }
       : undefined;
+  const playedCards = useFxStore((s) => s.publicCards);
+  const pendingCards = useFxStore((s) => s.pendingPublicCards);
+  const { table: publicTable, frame: publicFrame } = visiblePublicCards(
+    snapshot,
+    playedCards,
+    pendingCards,
+  );
+  const announcedTargets =
+    publicTable?.kind === "jinnang" &&
+    publicFrame?.leaving !== true &&
+    (publicTable.stage === "waiting" ||
+      publicTable.stage === "settling" ||
+      (publicTable.stage === "played" && publicFrame?.enter === "root"))
+      ? publicTable.targets
+      : null;
+  const announcedInspectionTile =
+    publicTable?.kind === "inspection" &&
+    (publicTable.stage === "waiting" || publicTable.stage === "dueling")
+      ? publicTable.tileIndex
+      : undefined;
   const panelActions = (() => {
-    if (reactionAction !== null) {
+    if (responding) {
       return (
-        <>
-          {reaction?.hand.selection != null && (
-            <JinnangReading cardId={reaction.hand.selection.cardId} />
-          )}
-          <ReactionBanner
-            key={reactionScope}
-            {...reactionAction}
-            error={hintLevel === "error" ? hint : null}
-            onLockChange={preparing ? undefined : onReactionLockChange}
-          />
-        </>
+        <ReactionBanner
+          key={reactionScope}
+          {...reaction.action}
+          deadlineAt={reaction.deadlineAt}
+          durationMs={reaction.durationMs}
+          expired={reactionExpired}
+          error={hintLevel === "error" ? hint : null}
+        />
       );
     }
     if (quickLook !== null) {
@@ -701,16 +735,14 @@ function GameScreenLive({
           overviewOpen={peeking ? warlordsInspection : warlordsOpen}
           onOpenOverview={openWarlords}
           reactionEntry={
-            hasReactionEntry ? (
-              <ReactionCountdown
+            reactionVisible && !responding ? (
+              <ReactionEntry
                 key={reactionScope}
-                round={snapshot.round}
+                actor={reaction.notice.actor}
+                subject={reaction.notice.subject}
                 deadlineAt={reaction.deadlineAt}
                 durationMs={reaction.durationMs}
-                description={reaction.description}
-                opened={responding}
-                locked={reaction.action.locked}
-                onLockChange={responding ? undefined : onReactionLockChange}
+                locked={reactionLocked}
                 onPress={openReaction}
               />
             ) : null
@@ -724,6 +756,7 @@ function GameScreenLive({
             locatedSeat={visibleLocatedSeat}
             onLocateSeat={locateSeat}
             targets={seatTargets}
+            announcedSeats={announcedTargets?.kind === "seat" ? announcedTargets.ids : undefined}
           />
         </GameTopBar>
         <section id="board-wrap" className="board-area" aria-label="沙盘" inert={responding}>
@@ -744,6 +777,10 @@ function GameScreenLive({
               cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
             }
             fireWallPreview={cityTargeting && !peeking ? jinnang?.fireWallPreview : undefined}
+            announcedFireTiles={
+              announcedTargets?.kind === "city" ? announcedTargets.ids : undefined
+            }
+            inspectionTile={announcedInspectionTile}
             locatedSeat={visibleLocatedSeat}
             candidateTiles={offeredCapitals ?? undefined}
             pawnTargets={
@@ -780,12 +817,20 @@ function GameScreenLive({
           <FxLayer />
           <NoticeBanner
             snapshot={snapshot}
+            table={publicTable}
+            frame={publicFrame}
             interactive={interactive}
             selfPresenting={selfPresenting}
             viewSeat={viewSeat}
             online={online}
           />
-          {!responding && <HintBar hint={hint} level={hintLevel} overlayTopClass="top-[10px]" />}
+          {!responding && (
+            <HintBar
+              hint={hint}
+              level={hintLevel}
+              overlayTopClass="top-[var(--match-announce-space)]"
+            />
+          )}
         </section>
         <MatchPanel
           contentRef={panelContent}
@@ -920,22 +965,26 @@ function GameScreenLive({
             )}
           </div>
           {responding && (
-            <HandZone
-              inert={false}
-              snapshot={snapshot}
-              viewSeat={selfSeat}
-              autopilotOn={autopilotOn}
-              showDiceFace={false}
-            >
-              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reaction.action.locked}>
+            <div className="reaction-response">
+              <ReactionAnnouncement
+                text={reaction.notice.text}
+                range={reaction.notice.range}
+                pending={awaitingReactionReceipt}
+                onMinimize={minimizeReaction}
+              />
+              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reactionLocked}>
                 <HandRack
+                  key={reactionScope}
                   hand={reactionCards}
                   detailKey={responseInspection?.key ?? null}
                   onInspect={setResponseInspection}
                   reaction={reaction.hand}
                 />
               </fieldset>
-            </HandZone>
+              {reaction.hand.selection !== null && (
+                <JinnangReading cardId={reaction.hand.selection.cardId} />
+              )}
+            </div>
           )}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">

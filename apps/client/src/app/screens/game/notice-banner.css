@@ -20,3 +20,148 @@
   inset-block-start: 8px;
   inset-inline-start: 50%;
 }
+
+.public-card-slot {
+  position: absolute;
+  inset: 3px 12px auto;
+  display: grid;
+  justify-items: center;
+}
+
+.public-card-table {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  padding: 2px 8px 2px 4px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 6px;
+  color: var(--color-paper);
+  background: linear-gradient(105deg, var(--color-panel-hi), var(--color-panel));
+  box-shadow: var(--ink-shadow-sm);
+}
+
+.public-card-face {
+  flex: none;
+  --match-card-width: clamp(36px, 4.8vw, 43px);
+}
+
+.public-card-face[data-card-role="response"],
+.public-card-face[data-card-role="countered"],
+.public-card-flight[data-card-role="response"] {
+  --public-card-tilt: 6deg;
+  rotate: var(--public-card-tilt);
+}
+
+.public-card-face + .public-card-face {
+  --match-card-width: clamp(33px, 4.4vw, 40px);
+  margin-inline: -7px 2px;
+  margin-block-start: 2px;
+}
+
+.public-card-face[data-card-role="countered"] {
+  filter: saturate(0.55) brightness(0.68);
+}
+
+:is(.public-card-face, .public-card-flight) .match-card-frame-name {
+  font-size: 10px;
+}
+
+:is(.public-card-face, .public-card-flight) .match-card-frame-corner {
+  font-size: 9px;
+}
+
+.public-card-brief {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin-inline-start: 8px;
+  font: 12px / 1.16 var(--font-wenkai);
+  color: var(--color-paper-dim);
+}
+
+.public-card-brief strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 16px / 1.14 var(--font-wenkai);
+  color: var(--color-paper);
+}
+
+.public-card-seat {
+  flex: none;
+  padding: 1px 3px;
+  border-radius: 2px;
+  font-size: 12px;
+}
+
+.public-card-status {
+  color: var(--color-gold);
+}
+
+.public-card-table:is([data-stage="voided"], [data-stage="failed"]) {
+  border-color: var(--color-danger);
+}
+
+.public-card-table:is([data-stage="voided"], [data-stage="failed"]) .public-card-status {
+  color: var(--color-danger);
+}
+
+.public-card-table:is([data-stage="voided"], [data-stage="failed"]) [data-card-role="root"] {
+  filter: saturate(0.55) brightness(0.68);
+}
+
+.public-card-table[data-stage="restored"] [data-card-role="root"] .match-card-frame {
+  box-shadow:
+    0 0 0 1px var(--color-gold),
+    0 0 9px var(--color-gold-wash);
+  animation: public-card-restore var(--dur-reveal) var(--ease-out);
+}
+
+.public-card-table[data-leaving="true"] {
+  animation: public-card-exit var(--ease-in) both;
+}
+
+/* 飞行出沙盘裁切，落点仍由沙盘上沿的原牌确定。 */
+.public-card-flight {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  animation: public-card-land var(--ease-out) both;
+}
+
+@keyframes public-card-land {
+  from {
+    opacity: 0.45;
+    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes public-card-restore {
+  from {
+    box-shadow:
+      0 0 0 2px var(--color-gold),
+      0 0 18px var(--color-gold);
+  }
+}
+
+@keyframes public-card-exit {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-card-table[data-leaving="true"],
+  .public-card-table[data-stage="restored"] [data-card-role="root"] .match-card-frame {
+    animation: none;
+  }
+  .public-card-face:is([data-card-role="response"], [data-card-role="countered"]) {
+    rotate: none;
+  }
+}

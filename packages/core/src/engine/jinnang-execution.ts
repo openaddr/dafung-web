@@ -409,6 +409,7 @@ function settleJinnangPlay(
     cardId: def.id,
     handIndex,
     targetSeats: announcedSeats,
+    ...(reactionTargets.kind === "city" ? { targetTiles: reactionTargets.ids } : {}),
   }); // 时机·JinnangAnnounced:锦囊宣布、结算前(识破诡计反应窗挂点)
   const queried = counterResponders(g, userSeat);
   if (queried.length === 0 || reactionTargets.ids.length === 0) {

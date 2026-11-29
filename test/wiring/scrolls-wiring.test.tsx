@@ -12,7 +12,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { DUEL, FX } from "@app/fx/timings";
+import { DUEL, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -709,6 +709,8 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
 
 describe("右栏珍宝交易", () => {
   it("访客被拦停在函谷关，城主读完探宝结果才可交涉", async () => {
+    clock.restore();
+    clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
     for (const op of [
       { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
@@ -726,6 +728,8 @@ describe("右栏珍宝交易", () => {
     setController(controller, guanzhongData);
     act(() => controller.resync());
     const el = mount();
+    const inspection = controller.seatView.snapshot.reaction;
+    if (inspection?.kind !== "march") throw new Error("函谷关缺少拦检窗");
 
     act(() => {
       engine.submitCommand({
@@ -739,6 +743,20 @@ describe("右栏珍宝交易", () => {
     });
     await settle();
     expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingTreasureOwner");
+    const notice = docQ(TESTIDS.noticeBanner);
+    const [owner, mover] = controller.seatView.snapshot.players;
+    expect(notice?.querySelector("strong")?.textContent).toBe(`${owner.guohao}半路杀出`);
+    expect(notice?.textContent).toContain(`${mover.guohao}行军 · 函谷关`);
+    expect(
+      el
+        .querySelector(TESTIDS.city(inspection.tileIndex))
+        ?.getAttribute("data-city-reaction-target"),
+    ).toBe("march");
+    expect(docQ(TESTIDS.duelOverlay)).toBeNull();
+    expect(docQ(TESTIDS.treasureExploration)).toBeNull();
+    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+
+    await clock.advance(PUBLIC_CARDS.enterMs);
     expect(docQ(TESTIDS.duelOverlay) !== null).toBe(true);
     expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);

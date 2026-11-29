@@ -63,6 +63,7 @@ interface SeatCellProps {
   winner: boolean;
   hosted: boolean;
   located: boolean;
+  reactionTarget: boolean;
   target?: SeatTargetSlot;
   onLocateSeat?: (seat: number) => void;
 }
@@ -84,6 +85,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.winner === b.winner &&
     a.hosted === b.hosted &&
     a.located === b.located &&
+    a.reactionTarget === b.reactionTarget &&
     a.onLocateSeat === b.onLocateSeat &&
     a.target?.available === b.target?.available &&
     a.target?.selected === b.target?.selected &&
@@ -103,10 +105,12 @@ const SeatCell = memo(function SeatCell({
   winner,
   hosted,
   located,
+  reactionTarget,
   target,
   onLocateSeat,
 }: SeatCellProps) {
   const seatLabel = active ? `${p.guohao} · 当前回合` : p.guohao;
+  const reactionDescription = reactionTarget ? "本次锦囊的公开目标，待结算" : undefined;
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
   // 放逐标记进度(#1378):攒怒中(标记>0)挂席位格底缘金色进度轨,满档呼吸;
@@ -120,6 +124,7 @@ const SeatCell = memo(function SeatCell({
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
+      data-seat-reaction-target={reactionTarget || undefined}
       className={
         "seat" +
         (self ? " self" : "") +
@@ -230,6 +235,7 @@ const SeatCell = memo(function SeatCell({
           aria-current={active || undefined}
           aria-pressed={located}
           aria-label={`沙盘定位 · ${seatLabel}，现金 ${p.cash} 两，体力 ${p.stamina}/${STAMINA_MAX}，城池 ${p.properties.length} 座，锦囊 ${p.jinnangHandCount} 张`}
+          aria-description={reactionDescription}
           onClick={() => onLocateSeat(seat)}
         />
       )}
@@ -243,6 +249,7 @@ const SeatCell = memo(function SeatCell({
           aria-label={
             target.available ? `指定 ${seatLabel} 为目标` : `查看 ${seatLabel} · ${target.reason}`
           }
+          aria-description={reactionDescription}
           onClick={() => {
             if (target.available) target.onPick(seat);
             else target.onUnavailable(seat, target.reason!);
@@ -260,6 +267,7 @@ interface SeatRailProps {
   activeSeat: number | null;
   winner: string | null;
   locatedSeat?: number;
+  announcedSeats?: readonly number[];
   onLocateSeat: (seat: number) => void;
   targets?: {
     bySeat: Map<number, SeatTargetState>;
@@ -275,6 +283,7 @@ export function SeatRail({
   activeSeat,
   winner,
   locatedSeat,
+  announcedSeats,
   onLocateSeat,
   targets,
 }: SeatRailProps) {
@@ -317,6 +326,7 @@ export function SeatRail({
           winner={winner === p.id}
           hosted={hosted(seat)}
           located={targets == null && locatedSeat === seat}
+          reactionTarget={announcedSeats?.includes(seat) === true}
           target={targetSlot(seat)}
           onLocateSeat={targets == null ? onLocateSeat : undefined}
         />

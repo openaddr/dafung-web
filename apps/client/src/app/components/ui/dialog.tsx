@@ -27,6 +27,7 @@ import { DialogMinimize } from "./dialog-controls";
 const DialogMinimizeContext = React.createContext<
   (ReturnType<typeof useDialogPeekSurface> & { active: boolean; closeFromBack: () => void }) | null
 >(null);
+const DialogAccessoryContext = React.createContext<React.RefCallback<HTMLElement> | null>(null);
 
 export function useDialogMinimize() {
   return React.useContext(DialogMinimizeContext);
@@ -131,6 +132,7 @@ function DialogContent({
     peek?.active === true && !hidden,
     true,
     peek?.closeFromBack,
+    peek?.inGame === true,
   );
   const setPanel = (node: HTMLDivElement | null) => {
     popupRef.current = node;
@@ -151,7 +153,9 @@ function DialogContent({
   };
   const body = (
     <DialogDragProvider value={drag} enabled={peek?.inGame !== true}>
-      {children}
+      <DialogAccessoryContext.Provider value={peek?.accessory && !hidden ? attachAccessory : null}>
+        {children}
+      </DialogAccessoryContext.Provider>
       {showMinimize && <DialogMinimize onClick={minimize} />}
     </DialogDragProvider>
   );
@@ -172,9 +176,6 @@ function DialogContent({
           {...focus}
         >
           <div {...panel}>{body}</div>
-          {peek.accessory && !hidden && (
-            <div ref={attachAccessory} className="game-dialog-accessory" />
-          )}
         </DialogPrimitive.Popup>
       ) : (
         <DialogPrimitive.Popup {...panel} {...focus}>
@@ -186,12 +187,20 @@ function DialogContent({
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
+  const attachAccessory = React.useContext(DialogAccessoryContext);
+  const title = (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn("m-0 font-title text-[22px] tracking-[3px] text-paper", className)}
       {...props}
     />
+  );
+  if (attachAccessory === null) return title;
+  return (
+    <div className="game-dialog-title-row">
+      {title}
+      <span ref={attachAccessory} className="game-dialog-accessory" />
+    </div>
   );
 }
 

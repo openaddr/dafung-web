@@ -19,7 +19,7 @@ import { diceApi, finishDiceOverlay } from "./DiceOverlay";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
-import { delay, FX, scStage } from "./timings";
+import { delay, FX, PUBLIC_CARDS, scStage } from "./timings";
 import type { CashArrivalCue, FxSink, PresentationEvent } from "./presentation";
 
 // ─────────────────────── 终局封场(D2 全层化)───────────────────────
@@ -51,6 +51,7 @@ export function finishPresentation(): void {
 export function dismissInFlightPresentation(): void {
   useFxStore.getState().setMarchReadout(null);
   useFxStore.getState().setCitySettlement(null);
+  useFxStore.getState().dismissPublicCards();
   finishDiceOverlay();
   finishDuelSigns();
   useFxStore.getState().dismissTreasureExploration();
@@ -76,16 +77,23 @@ export async function present(
   sink: FxSink,
   {
     isCurrent = () => true,
+    publicCardsTiming = { readUntil: 0 },
     forVictory = false,
     pendingFireWallRewards = new WeakMap(),
   }: {
     isCurrent?: () => boolean;
+    /** 同一队列跨批留出上一张牌的落定时间。 */
+    publicCardsTiming?: { readUntil: number };
     forVictory?: boolean;
     pendingFireWallRewards?: PendingFireWallRewards;
   } = {},
 ): Promise<void> {
   const canPlay = () => isCurrent() && (forVictory || !sealed);
   const flyPend: CashFlights = new Map();
+  const waitForCardBeat = (): Promise<void> | undefined => {
+    const remaining = publicCardsTiming.readUntil - performance.now();
+    return remaining > 0 ? delay(remaining) : undefined;
+  };
   // ③ overlay 互斥补发账本(#849 棒2):同步件(jline/cashFly/floater)是即发即忘的
   // 短命演出,同批内随后开场全屏签面 overlay(掷骰/拼点)时,其残余寿命整个画在
   // z-45 幕下不可见——暂存于此,overlay 收场按入队序补发。批内仍将开场 overlay 时
@@ -134,7 +142,10 @@ export async function present(
       flushFlies(deferSync);
     }
     switch (ev.kind) {
-      case "diceRolled":
+      case "diceRolled": {
+        const cardBeat = waitForCardBeat();
+        if (cardBeat !== undefined) await cardBeat;
+        if (!canPlay()) break;
         // ③ overlay 挂摘置位:roll() 的 Promise 在 overlay 移除后才 resolve,
         // 置位窗恰 = 掷骰签在场的挂→摘全程(fxStore.overlayActive)。
         useFxStore.getState().setOverlayActive(true);
@@ -146,6 +157,7 @@ export async function present(
         }
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
+      }
       case "tokenMoved":
         // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
         if (ev.march !== undefined) sink.setMarchReadout(ev.march);
@@ -172,6 +184,17 @@ export async function present(
       case "marchReadout":
         sink.setMarchReadout(ev.readout);
         break;
+      case "publicCards": {
+        if (forVictory) break;
+        const cardBeat = waitForCardBeat();
+        if (cardBeat !== undefined) await cardBeat;
+        if (!canPlay()) break;
+        useFxStore.getState().showPublicCards(ev);
+        publicCardsTiming.readUntil = performance.now();
+        if (ev.enter !== null) publicCardsTiming.readUntil += PUBLIC_CARDS.enterMs;
+        if (ev.retire) publicCardsTiming.readUntil += PUBLIC_CARDS.readMs;
+        break;
+      }
       case "cashDelta":
       case "supplyRain": {
         const { playerId, x, y, amount, sound, beforeFireWallImpact } = ev;
@@ -231,10 +254,13 @@ export async function present(
         // 落格定音(S7):金圈一拍,同步下发 CSS 自走(坐标提取烤好)。
         sink.landPulse(ev.x, ev.y);
         break;
-      case "duelSigns":
+      case "duelSigns": {
         // 拼点签面(#637,ADR-0030):全屏多签演出整场,await 到收口——串行编排
         // 保证签面收场后棋盘后效(止步/续走/银两浮字)才登场。
         // ③ 挂摘置位同 diceRolled(play() 在 overlay 移除后才 resolve)+ 收场补发。
+        const cardBeat = waitForCardBeat();
+        if (cardBeat !== undefined) await cardBeat;
+        if (!canPlay()) break;
         useFxStore.getState().setOverlayActive(true);
         try {
           await sink.showDuelSigns(ev);
@@ -243,6 +269,7 @@ export async function present(
         }
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
+      }
       case "haltBanner":
         // 知会槽播短门闩，条带的编排窗之后续接补给。
         sink.showHaltBanner(ev);

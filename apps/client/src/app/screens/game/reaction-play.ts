@@ -19,12 +19,19 @@ function reactionAnnouncement(
 ) {
   const user = seatLabel(view.userSeat);
   if (view.kind === "march") {
+    const city = cityName(view.tileIndex);
     return {
+      actor: user,
+      subject: `途经${city}`,
       text: `${user} 行军途经`,
-      range: `${seatLabel(view.ownerSeat)} 的「${cityName(view.tileIndex)}」`,
+      range: `${seatLabel(view.ownerSeat)} 的「${city}」`,
     };
   }
-  const text = `${user} 用「${view.cardId}」`;
+  const announcement = {
+    actor: user,
+    subject: view.cardId,
+    text: `${user} 用「${view.cardId}」`,
+  };
   const { kind, ids } = view.targets;
   const label = kind === "city" ? cityName : seatLabel;
   if (view.counter != null) {
@@ -32,15 +39,15 @@ function reactionAnnouncement(
     const objects = ids.map(label).join("、");
     const root = `${seatLabel(rootUserSeat)} 的「${rootCardId}」`;
     return {
-      text,
+      ...announcement,
       range: `${negatesRoot ? "识破" : "恢复"} ${root}${objects ? ` · ${objects}` : ""}`,
     };
   }
-  if (kind === "city") return { text, range: `受击城 ${ids.map(label).join("、")}` };
+  if (kind === "city") return { ...announcement, range: `受击城 ${ids.map(label).join("、")}` };
   if (jinnangCardOf(view.cardId).targetDomain === "all-others")
-    return { text, range: `影响 ${ids.length} 位诸侯` };
+    return { ...announcement, range: `影响 ${ids.length} 位诸侯` };
   return {
-    text,
+    ...announcement,
     range:
       ids.length === 1 && ids[0] === view.userSeat
         ? "影响自身"
@@ -93,10 +100,16 @@ export function useReactionPlay(
     if (submitted !== null && retained === null) setSubmitted(null);
   }, [submitted, retained]);
 
-  const play = reactionPlay(retained?.view ?? seatView, board, act, pending, () => {
-    if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
-      setSubmitted({ point: decisionPoint, view: seatView, hand });
-  });
+  const play = reactionPlay(
+    retained?.view ?? seatView,
+    board,
+    act,
+    pending || retained !== null,
+    () => {
+      if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
+        setSubmitted({ point: decisionPoint, view: seatView, hand });
+    },
+  );
   return { ...play, cards: retained?.hand ?? hand, awaitingReceipt: retained !== null };
 }
 
@@ -134,7 +147,7 @@ function reactionPlay(
     window: {
       deadlineAt,
       durationMs: reaction.windowMs,
-      description: `${notice.text}，${notice.range}`,
+      notice,
       hand: {
         playable: choices.playable,
         seq,
@@ -147,16 +160,10 @@ function reactionPlay(
         },
       },
       action: {
-        ...notice,
-        selection: selectedCard,
-        deadlineAt,
         confirmEnabled: canConfirm,
         locked: !canRespond || pending,
         pending,
         onConfirm: () => submit("confirm"),
-        onCancel: () => {
-          if (canAnswer()) act({ type: "cancel" });
-        },
         onDecline: () => submit("pass"),
         onMute: () => submit("muteReactions"),
       },

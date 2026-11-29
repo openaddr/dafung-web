@@ -63,6 +63,8 @@ export const BoardCityTargets = memo(function BoardCityTargets({
       )}
       {cities.map((city, index) => {
         const { tile, state } = city;
+        const fireEdge = state.firePreview !== null || state.reactionTarget === "fire";
+        const locationEdge = state.isSeatLocation || state.reactionTarget === "march";
         const painted = paintedCities[index];
         return (
           <g
@@ -78,7 +80,8 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-city-seat-holding={state.isSeatHolding || undefined}
             data-city-fire={state.firePreview ?? undefined}
             data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
-            role={onTileClick ? "button" : undefined}
+            data-city-reaction-target={state.reactionTarget ?? undefined}
+            role={onTileClick ? "button" : state.reactionTarget === null ? undefined : "img"}
             aria-label={tile.name}
             aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
@@ -97,18 +100,15 @@ export const BoardCityTargets = memo(function BoardCityTargets({
               fill="transparent"
               stroke={rgba(Theme.goldBright)}
             />
-            {(state.isCityTarget ||
-              state.isSeatLocation ||
-              state.isSeatHolding ||
-              state.firePreview !== null) && (
+            {(state.isCityTarget || state.isSeatHolding || locationEdge || fireEdge) && (
               <g aria-hidden="true" pointerEvents="none">
                 {(state.isCityTarget || state.isSeatHolding) && (
                   <ellipse className="bv-city-choice-edge" cy={16} rx={61} ry={15} />
                 )}
-                {state.isSeatLocation && (
+                {locationEdge && (
                   <ellipse className="bv-city-location-edge" cy={16} rx={65} ry={19} />
                 )}
-                {state.firePreview !== null && (
+                {fireEdge && (
                   <ellipse
                     className="bv-city-fire-edge"
                     cy={16}
