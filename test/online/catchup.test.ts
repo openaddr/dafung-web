@@ -169,7 +169,8 @@ function presentableBatch(
     testEngine(e).place(seat, path.landIndex);
     events.push({ kind: "marchArrived", seat, round: 1, turn: 1, tileIndex: path.landIndex, path });
   }
-  events.push({ kind: "cashChanged", seat, round: 1, turn: 1, delta, reason: "stock" });
+  // 技能收支的短时浮字用来标记实际播放的批次。商市收支由右栏回执呈现。
+  events.push({ kind: "cashChanged", seat, round: 1, turn: 1, delta, reason: "skill" });
   return { events, pre };
 }
 

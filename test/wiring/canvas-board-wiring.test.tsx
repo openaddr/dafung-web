@@ -15,7 +15,6 @@ import {
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { CanvasBoard } from "@app/components/board/CanvasBoard";
-import { computeFitView } from "@app/components/board/board-viewport";
 import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { citySceneOf } from "@app/components/board/city-scene";
 import { TileThumb } from "@app/screens/game/TileThumb";
@@ -137,7 +136,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     game.submitCommand({ type: "endDecision" });
   }
   const city = readSeatBoard(projectSeatSummary(game, 0).players, map).cities[tile.index];
-  const fit = computeFitView(board.tiles);
+  const fit = { x: -800, y: -750, w: 1600, h: 1550 };
   const initial = citySceneOf(city);
 
   const container = document.createElement("div");
@@ -161,6 +160,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   let terrainDecodes = 0;
   let buildingDecodes = 0;
   let visiblePaints = 0;
+  let visibleWorldTransform: number[] = [];
   const firstPaintReports: (string | undefined)[] = [];
   const reportFirstPaint = (error?: string) => firstPaintReports.push(error);
   const blobs = new Map<string, Blob>();
@@ -212,7 +212,9 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     value(this: HTMLCanvasElement) {
       const visible = container.contains(this);
       return {
-        setTransform() {},
+        setTransform(...transform: number[]) {
+          if (visible) visibleWorldTransform = transform;
+        },
         transform() {},
         clearRect() {
           if (visible) {
@@ -260,9 +262,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     );
     const deck = container.querySelector(".bv-deck")!;
     Object.defineProperties(deck, {
-      clientWidth: { value: 744 },
-      clientHeight: { value: 390 },
+      clientWidth: { value: 400 },
+      clientHeight: { value: 452 },
     });
+    const svg = svgRef.current!;
+    Object.defineProperty(svg, "clientHeight", { value: 400 });
     act(runFrames);
     const active = { ...initial, state: { ...initial.state, isActive: true } };
     act(() =>
@@ -292,6 +296,9 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       await firstPaint.promise;
     });
     expect(visiblePaints).toBe(1);
+    // 400px 视口按 1/4 比例顶对齐，画布再计入 SVG 上方 52px 的亮牌空间。
+    expect(visibleWorldTransform).toEqual([0.25, 0, 0, 0.25, 200, 239.5]);
+    expect(svg.getAttribute("preserveAspectRatio")).toBe("xMidYMin meet");
     expect(deck.getAttribute("aria-busy")).toBe("false");
     expect(deck.querySelector(TESTIDS.cityShield(tile.index))?.textContent).toBe("30");
     const cityTarget = deck.querySelector(TESTIDS.city(tile.index))!;

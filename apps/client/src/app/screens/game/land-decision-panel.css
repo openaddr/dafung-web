@@ -13,24 +13,27 @@
 
 .land-decision-heading {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  padding: 0 4px 5px;
-  border-block-end: 1px solid var(--color-gold-wash);
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 5px;
+}
+
+.land-decision-city-icon {
+  flex: none;
+  inline-size: 52px;
+  block-size: auto;
 }
 
 .land-decision-heading h2 {
   margin: 0;
-  color: var(--color-lacquer-gold);
-  font: 18px / 1.3 var(--font-title);
+  font: 20px / 1.2 var(--font-wenkai);
+  overflow-wrap: anywhere;
 }
 
 .land-decision-heading p {
   margin: 0;
   color: var(--color-paper-dim);
-  font-size: 13px;
+  font: 12px / 1.2 var(--font-wenkai);
 }
 
 .land-decision-body {
@@ -39,13 +42,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-}
-
-.land-decision-purchase {
-  display: grid;
-  grid-template-columns: minmax(36px, 26%) minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
 }
 
 .land-decision-thumb {
@@ -80,6 +76,46 @@
   margin: 0;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.land-decision-purchase .land-decision-numbers {
+  gap: 8px;
+}
+
+.land-decision-purchase .land-decision-numbers > div {
+  min-block-size: 32px;
+  align-content: center;
+  padding: 4px 8px;
+  border: 1px solid var(--color-match-wood-rim);
+  background: color-mix(in srgb, var(--color-bg-deep) 64%, transparent);
+}
+
+.land-decision-purchase .land-decision-numbers dt {
+  font-size: 13px;
+}
+
+.land-decision-purchase .land-decision-numbers dd {
+  margin-inline-start: auto;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.land-decision-purchase .land-decision-numbers > div:nth-child(2) {
+  min-block-size: 38px;
+  border-color: var(--color-gold-wash);
+  background: linear-gradient(
+    var(--color-paper),
+    color-mix(in srgb, var(--color-paper) 64%, var(--color-gold-wash))
+  );
+  color: var(--color-panel);
+}
+
+.land-decision-purchase .land-decision-numbers > div:nth-child(2) :is(dt, dd) {
+  color: inherit;
+}
+
+.land-decision-purchase .land-decision-numbers > div:nth-child(2) dd.text-danger {
+  color: color-mix(in srgb, var(--color-danger) 50%, var(--color-bg-deep));
 }
 
 .land-decision-comparison {
@@ -119,31 +155,39 @@
   min-block-size: var(--touch-target);
   padding: 0 8px;
   margin-block-end: 5px;
+  border-radius: 5px;
+  font: 14px / 1.2 var(--font-brush);
+  touch-action: manipulation;
 }
 
 .land-decision-controls {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 5px;
   padding-block-start: 6px;
   border-block-start: 1px solid var(--color-gold-wash);
 }
 
 .land-decision-controls .land-decision-minimize {
-  position: relative;
-  flex: 0 0 var(--touch-dialog-control);
-  inline-size: var(--touch-dialog-control);
-  block-size: var(--touch-dialog-control);
-  margin-inline-end: auto;
+  position: static;
+  flex: none;
 }
 
-.land-decision-controls button:where(:not(.land-decision-minimize)) {
-  min-block-size: var(--touch-target);
-  padding-inline: 7px;
+.land-decision-controls :is(.note-btn, .ink-btn) {
+  flex: 1;
+  min-inline-size: var(--touch-target);
+  min-block-size: var(--touch-dialog-control);
+  padding-inline: 3px;
+  border-radius: 5px;
+  font: 14px / 1.2 var(--font-brush);
   white-space: nowrap;
+  touch-action: manipulation;
 }
 
 .land-decision-controls .ink-btn {
-  min-block-size: var(--touch-primary);
+  border-color: color-mix(in srgb, var(--color-lacquer-gold) 68%, transparent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-match-wood-rim) 42%, var(--color-lacquer)),
+    var(--color-lacquer)
+  );
 }

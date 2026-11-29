@@ -47,6 +47,7 @@ export const PileButtons = memo(function PileButtons({
         onClick={() => onResourceTabChange("jinnang")}
         className={"gbtn" + (breathe ? " breathe" : "")}
       >
+        <span className="resource-icon resource-icon-deck" aria-hidden />
         锦囊
         {handCount > 0 && (
           <span className="cnt" aria-hidden>
@@ -62,6 +63,7 @@ export const PileButtons = memo(function PileButtons({
         onClick={() => onResourceTabChange("treasures")}
         className="gbtn"
       >
+        <span className="resource-icon resource-icon-chest" aria-hidden />
         珍宝
         {treasureCount > 0 && (
           <span className="cnt" aria-hidden>
@@ -78,6 +80,7 @@ export const PileButtons = memo(function PileButtons({
         onClick={() => onResourceTabChange("heroes")}
         className="gbtn"
       >
+        <span className="resource-icon resource-icon-book" aria-hidden />
         名将
         {heroCount > 0 && (
           <span className="cnt" aria-hidden>

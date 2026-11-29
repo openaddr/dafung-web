@@ -3,17 +3,33 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import type { TreasureExplorationEvent } from "@app/fx/presentation";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { MatchEventLine } from "./MatchPanel";
 import { TESTIDS } from "./testids";
 import "./treasure-exploration.css";
 
 export function TreasureExploration({
   event,
   selfSeat,
+  compact = false,
 }: {
   event: TreasureExplorationEvent;
   selfSeat: number;
+  compact?: boolean;
 }) {
   const { seat, guohao, colorIndex, cityName, outcome } = event;
+  if (compact) {
+    return (
+      <MatchEventLine
+        colorIndex={colorIndex}
+        title={`${guohao} 探宝 · ${cityName}`}
+        detail={
+          outcome.kind === "empty"
+            ? "已无珍宝"
+            : `${outcome.dice[0] + outcome.dice[1]} 点 · ${outcome.kind === "gained" ? "得宝" : "未得宝"}`
+        }
+      />
+    );
+  }
   const sealColors = {
     "--exploring-seat": rgba(playerColor(colorIndex)),
     "--exploring-seat-text": rgba(playerSealText(colorIndex)),

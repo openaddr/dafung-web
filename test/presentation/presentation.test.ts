@@ -11,6 +11,7 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import { makeSkillBook } from "@dafung/core/engine/treasures";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
@@ -133,15 +134,24 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const engineSink = createEngineSink();
     anchorMarches(opening, engineSink);
     const sink = createMemorySink();
+    const passedDraws = [{ tileIndex: 14, cityName: "街亭", count: 1 }];
+    const marchReadouts = () =>
+      sink.calls.flatMap((call) => (call.op === "marchReadout" ? [call.readout] : []));
     await present(opening, sink);
-    expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)).toMatchObject({
-      readout: { stage: "inspection", cityName: "咸阳", seat: mover, die: 3 },
+    expect(
+      marchReadouts().filter((readout) => readout.stage === "moving" && readout.walked === 1),
+    ).toMatchObject([{ passedDraws: [] }, { passedDraws }]);
+    expect(marchReadouts().at(-1)).toMatchObject({
+      stage: "inspection",
+      cityName: "咸阳",
+      walked: 2,
+      seat: mover,
+      die: 3,
+      passedDraws,
     });
-    expect(sink.calls).toContainEqual({
-      op: "textFloater",
-      ...e.board.positionOf(14),
-      text: "锦囊 +1",
-    });
+    expect(sink.calls).not.toContainEqual(
+      expect.objectContaining({ op: "textFloater", text: "锦囊 +1" }),
+    );
 
     const resolution = step({
       type: "respondReaction",
@@ -155,9 +165,15 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(roadEnds(resolution)).toEqual(scene.resumed.map((tile) => e.board.positionOf(tile)));
     expect(e.players[mover].position).toBe(scene.destination);
     await present(resolution, sink);
-    expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)).toMatchObject({
-      readout: { stage: "arrived", cityName: e.board.at(scene.destination).name, duel: scene.duel },
+    expect(marchReadouts().at(-1)).toMatchObject({
+      stage: "arrived",
+      cityName: e.board.at(scene.destination).name,
+      duel: scene.duel,
+      passedDraws,
     });
+    expect(sink.calls).not.toContainEqual(
+      expect.objectContaining({ op: "textFloater", text: "拦检失败" }),
+    );
   });
 
   it("本座连续经过与到达己城摸牌合响一次，其他席也能看见对应城格提示", async () => {
@@ -228,12 +244,21 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
         stage: "arrived",
         cityName: e.board.at(capitalIndex).name,
         capitalHalt,
+        walked: 1,
         cards: 1,
-        supply: 1000,
         die,
         seat,
       },
     });
+    expect(events.find((event) => event.kind === "citySettlement")?.readout).toContainEqual(
+      expect.objectContaining({
+        kind: "landingCash",
+        reason: "supply",
+        seat,
+        amount: 1000,
+        arrival: expect.objectContaining({ seat, tileIndex: capitalIndex }),
+      }),
+    );
     expect(events).toContainEqual(
       expect.objectContaining({ kind: "sealStamped", tileIndex: capitalIndex, char: "驻" }),
     );
@@ -250,6 +275,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it("购地成功时声音贴据章，易主宣告后显示价款", () => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
+    const seat = e.activeIndex;
     const buyer = e.activePlayer;
     const tile = prepareCityArrival(e);
     const def = e.catalog.get(tile.propertyId)!;
@@ -265,9 +291,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const ks = kinds(events);
     const seal = ks.indexOf("sealStamped");
     const changed = ks.indexOf("propertyChanged");
-    const price = events.findIndex(
-      (ev) => ev.kind === "cashDelta" && ev.amount === -def.purchasePrice,
-    );
+    const receipt = events.findIndex((ev) => ev.kind === "citySettlement");
     expect(events[seal]).toMatchObject({ char: "据", tileIndex: tile.index, sound: "buy" });
     expect(events[changed]).toMatchObject({
       tileIndex: tile.index,
@@ -277,9 +301,57 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       ownerColorIndex: buyer.colorIndex,
     });
     expect(changed).toBeGreaterThan(seal);
-    expect(price).toBeGreaterThan(changed);
-    expect(events[price]).not.toHaveProperty("sound");
+    expect(receipt).toBeGreaterThan(changed);
+    expect(events[receipt]).toMatchObject({
+      readout: [
+        {
+          kind: "city",
+          change: "购地完成",
+          cash: [{ seat, amount: -def.purchasePrice, kind: "purchase" }],
+        },
+      ],
+    });
+    expect(ks).not.toContain("cashDelta");
     expect(ks).not.toContain("sound");
+  });
+
+  it("商市欠款跨批清偿后，右栏报实际变卖所得和清偿后余银", async () => {
+    const e = makeEngine(1, undefined, 999999);
+    const book = makeSkillBook("jixing");
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+    placePlayer(e, 0, 3); // 辽东 → 襄平商市
+    setCash(e, 0, 25);
+    giveTreasure(e, 0, [book]);
+    pinDice(e, "march", [1]);
+    const cursors = createExtractCursors();
+    const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
+      const pre = e.players.map(({ position }) => position);
+      expect(e.submitCommand(command)).toBeUndefined();
+      return extractBatchEvents(e, e.gameEvents, pre, 0, cursors);
+    };
+    const arrival = step({ type: "rollAndMove" });
+    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
+    expect(arrival.some((event) => event.kind === "citySettlement")).toBe(false);
+
+    const sink = createMemorySink();
+    await present(
+      step({ type: "confirmBankruptcySettle", assets: [{ kind: "treasure", id: book.id }] }),
+      sink,
+    );
+    expect(sink.calls).toContainEqual(
+      expect.objectContaining({
+        op: "citySettlement",
+        readout: expect.arrayContaining([
+          expect.objectContaining({
+            kind: "bankruptcy",
+            seat: 0,
+            arrival: expect.objectContaining({ tileIndex: 4 }),
+            saleProceeds: 200,
+            cashAfter: 125,
+          }),
+        ]),
+      }),
+    );
   });
 
   it("银两不足自动不取无主城，右栏说明未购地", () => {
@@ -297,9 +369,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(e.activeIndex).not.toBe(seat);
     expect(e.findOwner(tile.propertyId)).toBeNull();
     expect(events.find((ev) => ev.kind === "citySettlement")).toMatchObject({
-      readout: {
-        rows: [{ tileIndex: tile.index, change: "银两不足，本次未购地", cash: [] }],
-      },
+      readout: [{ kind: "city", tileIndex: tile.index, change: "银两不足，本次未购地", cash: [] }],
     });
     const ks = kinds(events);
     expect(ks).not.toContain("sealStamped");
@@ -430,32 +500,37 @@ describe("事件→动效映射表(合成批)", () => {
     expect(sink.calls).toEqual([{ op: "burningPulse", tileIndex: tile.index, marks: 1 }]);
   });
 
-  it("独立失银贴金额发声，补给的固定铜钱雨随归账发声", () => {
+  it("合并批的商市回执先于下一次掷骰，补给随后入账", async () => {
     const e = E();
     const out = synth(e, [
       { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -200, reason: "stock" },
-      { kind: "cashChanged", seat: 1, round: 1, turn: 1, delta: 300, reason: "supply" },
+      { kind: "diceRolled", seat: 1, round: 1, turn: 2, die: 3 },
+      { kind: "cashChanged", seat: 1, round: 1, turn: 2, delta: 300, reason: "supply" },
     ]);
-    const pos0 = e.board.positionOf(e.players[0].position);
     const pos1 = e.board.positionOf(e.players[1].position);
-    expect(out).toEqual([
+    const sink = createMemorySink();
+    await present(out, sink);
+    expect(sink.calls.filter((call) => call.op !== "marchReadout")).toMatchObject([
       {
-        kind: "cashDelta",
-        playerId: e.players[0].id,
-        amount: -200,
-        x: pos0.x,
-        y: pos0.y,
-        atTile: e.players[0].position,
-        sound: "pay",
+        op: "citySettlement",
+        readout: [{ kind: "landingCash", reason: "stock", seat: 0, amount: -200 }],
+      },
+      { op: "dice", die: 3 },
+      { op: "sound", event: "pay" },
+      { op: "floater", ...pos1, amount: null, coins: true },
+      {
+        op: "citySettlement",
+        readout: [
+          { kind: "landingCash", reason: "stock", seat: 0, amount: -200 },
+          { kind: "landingCash", reason: "supply", seat: 1, amount: 300 },
+        ],
       },
       {
-        kind: "supplyRain",
+        op: "cashFly",
         playerId: e.players[1].id,
         amount: 300,
-        x: pos1.x,
-        y: pos1.y,
-        atTile: e.players[1].position,
-        sound: { event: "coin" },
+        ...pos1,
+        arrivalCues: [{ event: "coin" }],
       },
     ]);
   });
@@ -504,24 +579,45 @@ describe("事件→动效映射表(合成批)", () => {
       sound: "treasure",
     });
     expect(gain).toHaveLength(1);
-    // 付款方只有浮字，收款方在抵达时播交接。
-    expect(
-      synth(e, [
-        {
-          kind: "treasureTraded",
-          seat: 0,
-          round: 1,
-          turn: 1,
-          buyerSeat: 0,
-          sellerSeat: 1,
-          treasureId: "t",
-          price: 120,
-          fromReserve: false,
-        },
-      ]).map((ev) => ev.kind === "cashDelta" && [ev.amount, ev.sound]),
-    ).toEqual([
-      [-120, undefined],
-      [120, { event: "cashTransfer" }],
+    // 恢复后收到清偿交割时，没有可靠的本次落格记录也能查到双方、宝物和价款。
+    const delivery = synth(e, [
+      {
+        kind: "treasureGained",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        treasureId: "t1",
+        treasure: { id: "t1", name: "草帽", level: 1 },
+      },
+      {
+        kind: "treasureTraded",
+        seat: 1,
+        round: 1,
+        turn: 1,
+        buyerSeat: 0,
+        sellerSeat: 1,
+        treasureId: "t1",
+        price: 120,
+        fromReserve: true,
+      },
+    ]);
+    expect(delivery.find((event) => event.kind === "citySettlement")?.readout).toMatchObject([
+      {
+        kind: "trade",
+        arrival: null,
+        buyerSeat: 0,
+        sellerSeat: 1,
+        treasure: { id: "t1" },
+        price: 120,
+      },
+    ]);
+    expect(delivery.filter((event) => event.kind === "cashDelta")).toMatchObject([
+      {
+        playerId: e.players[1].id,
+        amount: 120,
+        amountInReceipt: true,
+        sound: { event: "cashTransfer" },
+      },
     ]);
     // 破产(S7):仪式事件(三拍 sink 编排,extract 侧不再直出 bankrupt 音)
     expect(
@@ -681,9 +777,9 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         reason: "maxed",
       },
     ]);
-    expect(out.find((event) => event.kind === "textFloat")?.text).toBe("城池已满级");
-    expect(out.find((event) => event.kind === "citySettlement")?.readout?.rows).toMatchObject([
-      { tileIndex: 1, change: "城池已满级" },
+    expect(out.some((event) => event.kind === "textFloat")).toBe(false);
+    expect(out.find((event) => event.kind === "citySettlement")?.readout).toMatchObject([
+      { kind: "city", tileIndex: 1, change: "城池已满级" },
     ]);
   });
 
@@ -741,50 +837,6 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     ]);
     if (released[0].kind === "propertyChanged") expect(released[0].ownerColorIndex).toBeNull();
     else throw new Error("assetTransferred 应产易主宣告");
-  });
-
-  it("reactionFailed:文案浮字「拦检失败」锚拦检城,不带点数括注(点数只落拼点签面,ADR-0030)", () => {
-    const e = E();
-    const out = synth(e, [
-      {
-        kind: "reactionFailed",
-        seat: 1,
-        round: 1,
-        turn: 1,
-        windowKind: "march",
-        tileIndex: 5,
-        aRoll: 2,
-        bRoll: 5,
-      },
-      {
-        kind: "reactionFailed",
-        seat: 1,
-        round: 1,
-        turn: 1,
-        windowKind: "march",
-        tileIndex: 5,
-        aRoll: 3,
-        bRoll: 3,
-      },
-    ]);
-    const pos = e.board.positionOf(5);
-    // 平/负同文案:骰面信息全在拼点签面(duelResolved 直译),浮字不落第二处
-    expect(out[0]).toEqual({
-      kind: "textFloat",
-      playerId: e.players[1].id,
-      text: "拦检失败",
-      x: pos.x,
-      y: pos.y,
-      atTile: 5,
-    });
-    expect(out[1]).toEqual({
-      kind: "textFloat",
-      playerId: e.players[1].id,
-      text: "拦检失败",
-      x: pos.x,
-      y: pos.y,
-      atTile: 5,
-    });
   });
 
   it("jinnangInflicted / treasureStolen:文案浮字按事件字段直读(缺口 5/6)", () => {
@@ -929,9 +981,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
       colorIndex: p.colorIndex,
       cityName: e.board.at(p.capitalIndex).name,
     });
-    // 驻章与文案照旧(宣告插行军与驻章之间,此处无余段行军即缺席)
     expect(out.some((ev) => ev.kind === "sealStamped" && ev.char === "驻")).toBe(true);
-    expect(out.some((ev) => ev.kind === "textFloat" && ev.text === "驻跸补给")).toBe(true);
+    expect(out.some((ev) => ev.kind === "textFloat" && ev.text === "驻跸补给")).toBe(false);
     expect(out.some((ev) => ev.kind === "landPulse")).toBe(false); // 驻跸不加定音拍
   });
 
@@ -1631,7 +1682,7 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
       () => null,
     );
     const batch: GameEvent[] = [
-      { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -5, reason: "stock" },
+      { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -5, reason: "skill" },
     ];
     useNetStore.getState().pushEventBatch(batch);
     fx.play(e.players.map((p) => p.position));
@@ -1657,7 +1708,7 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
     useNetStore
       .getState()
       .pushEventBatch([
-        { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -5, reason: "stock" },
+        { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -5, reason: "skill" },
       ]);
     fx.dropStalledBatch(); // 断线:当前到达序标记已消费
     fx.play(e.players.map((p) => p.position));

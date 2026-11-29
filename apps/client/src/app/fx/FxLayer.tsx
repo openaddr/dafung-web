@@ -174,6 +174,7 @@ function isMessageFloater(f: FloaterFx): boolean {
 function floaterLook(
   f: FloaterFx,
   fontSize: number,
+  amount: number,
 ): { cls: string; size: number; playerColorVar: string | null } {
   if (f.skill?.kind === "cast")
     return {
@@ -194,7 +195,7 @@ function floaterLook(
       playerColorVar: null,
     };
   return {
-    cls: f.amount >= 0 ? "pos" : "neg",
+    cls: amount >= 0 ? "pos" : "neg",
     size: fontSize,
     playerColorVar: null,
   };
@@ -239,17 +240,19 @@ function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenk
 
 function Floater({
   f,
+  amount,
   y,
   fontSize,
   fit,
 }: {
   f: FloaterFx;
+  amount: number;
   y: number;
   fontSize: number;
   fit: ViewBox;
 }) {
-  const look = floaterLook(f, fontSize);
-  const text = f.text ?? formatFloater(f.amount);
+  const look = floaterLook(f, fontSize, amount);
+  const text = f.text ?? formatFloater(amount);
   const message = look.cls === "msg";
   const font = message ? "wenkai" : "brush";
   const glyph = useGlyphBox(text, look.size, font);
@@ -461,7 +464,10 @@ export const BoardFxLayer = memo(function BoardFxLayer({
             ? Math.max(FLOATER_STAGGER_UNITS, fontSize * 2)
             : FLOATER_STAGGER_UNITS;
         const y = f.y - previous.length * step;
-        return <Floater key={f.id} f={f} y={y} fontSize={fontSize} fit={fit} />;
+        if (f.amount === null) {
+          return <Coins key={f.id} x={f.x} y={y} scatter={f.coinScatter} burst={false} />;
+        }
+        return <Floater key={f.id} f={f} amount={f.amount} y={y} fontSize={fontSize} fit={fit} />;
       })}
       {/* 技能施展金圈(#850,landPulse 通道唯一生产者;S7 落格定音原产者随 #826 退役)。
           #849 棒3:keyframe 只管形,

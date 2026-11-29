@@ -1,4 +1,5 @@
 import type { BoardPos } from "@dafung/core/engine/board";
+import { CITY_ART_BOX, TILE_SCALE } from "./city-scene";
 
 export interface ViewBox {
   x: number;
@@ -7,14 +8,10 @@ export interface ViewBox {
   h: number;
 }
 
-const PAD_SIDE = 180;
-// 沙盘的上沿留给亮牌，地形仍铺满画幅。所有演出共用同一取景。
-const PAD_TOP = 580;
-const PAD_BOTTOM = 180;
 const BREATH = 1.04;
+export const BOARD_ASPECT_RATIO = "xMidYMin meet";
 
-/** 按当图城池包围盒推导总览 viewBox(纯函数;ADR-0027)。
- *  #946 起这是唯一的取景通路:棋盘恒定格于本函数的输出,无平移缩放。 */
+/** 由地图坐标和城池图稿范围推导固定总览视口（ADR-0027）。 */
 export function computeFitView(tiles: readonly { position: BoardPos }[]): ViewBox {
   let minX = Infinity,
     minY = Infinity,
@@ -26,23 +23,23 @@ export function computeFitView(tiles: readonly { position: BoardPos }[]): ViewBo
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const x0 = minX - PAD_SIDE,
-    y0 = minY - PAD_TOP,
-    x1 = maxX + PAD_SIDE,
-    y1 = maxY + PAD_BOTTOM;
+  const x0 = minX + CITY_ART_BOX.x * TILE_SCALE,
+    y0 = minY + CITY_ART_BOX.y * TILE_SCALE,
+    x1 = maxX + (CITY_ART_BOX.x + CITY_ART_BOX.w) * TILE_SCALE,
+    y1 = maxY + (CITY_ART_BOX.y + CITY_ART_BOX.h) * TILE_SCALE;
   const w = (x1 - x0) * BREATH,
     h = (y1 - y0) * BREATH;
   return { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h };
 }
 
-export function fitBoardViewport(view: ViewBox, width: number, height: number) {
-  const scale = Math.min(width / view.w, height / view.h);
+export function fitBoardViewport(view: ViewBox, width: number, height: number, topInset = 0) {
+  const scale = Math.min(width / view.w, (height - topInset) / view.h);
   return {
     width,
     height,
     scale,
     x: (width - view.w * scale) / 2 - view.x * scale,
-    y: (height - view.h * scale) / 2 - view.y * scale,
+    y: topInset - view.y * scale,
   };
 }
 

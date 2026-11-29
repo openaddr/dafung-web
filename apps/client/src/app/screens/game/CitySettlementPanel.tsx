@@ -1,6 +1,12 @@
-import { useId } from "react";
-import type { CitySettlementRow, RoundSettlement } from "@app/fx/city-settlement";
-import { useFxStore } from "@app/fx/fxStore";
+import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
+import type {
+  BankruptcySettlement,
+  CitySettlementReadout,
+  CitySettlementRow,
+  LandingCashSettlement,
+  RoundSettlement,
+  TreasureTradeSettlement,
+} from "@app/fx/city-settlement";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -16,93 +22,179 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
   const city = board.cities[row.tileIndex];
   const { holding, cash } = row;
   const owner = holding == null ? null : { ...board.seats[holding.seat], ...holding };
-  const immediate = cash.filter(({ kind }) => kind === "purchase" || kind === "damage");
-  const conquest = cash.filter(({ kind }) => kind === "conquest");
-  const pool = cash.filter(({ kind }) => kind === "pool");
-  const listed = (payments: typeof cash) =>
-    payments
-      .map(({ seat, amount }) => `${board.seats[seat].guohao} ${signedMoney(amount)}`)
-      .join("，");
   return (
-    <li className="city-settlement-row">
+    <div className="city-settlement-row">
       {holding !== undefined && (
         <TileThumb city={{ ...city, owner }} className="city-settlement-thumb" />
       )}
       <div className="city-settlement-change">
         <p>
           {city.tile.name} · {row.change}
-          {immediate.length > 0 && (
-            <span className={immediate[0].amount < 0 ? "text-danger" : "text-attr-cash"}>
-              ，{listed(immediate)}
-            </span>
-          )}
         </p>
-        {holding != null && (
-          <span className="sr-only">
-            {holding.level} 级，防御 {holding.defense}/{fullDefenseOf(holding.level)}
-          </span>
+        {row.actorSeat !== null &&
+          holding == null &&
+          row.origin === undefined &&
+          cash.length === 0 && (
+            <p className="city-settlement-bonus">{board.seats[row.actorSeat].guohao}</p>
+          )}
+        {owner !== null && (
+          <p className="city-settlement-bonus">
+            {owner.guohao} · {owner.level} 级 · 防御 {owner.defense}/{fullDefenseOf(owner.level)}
+          </p>
         )}
-        {conquest.length > 0 && (
-          <p className="city-settlement-bonus">攻陷奖励 · {listed(conquest)}</p>
-        )}
-        {pool.length > 0 && <p className="city-settlement-bonus">结算分池 · {listed(pool)}</p>}
+        {cash.map(({ seat, amount, kind }, index) => (
+          <p key={index} className={amount < 0 ? "text-danger" : "text-attr-cash"}>
+            {kind === "conquest" && "攻陷奖励 · "}
+            {kind === "pool" && "结算分池 · "}
+            {board.seats[seat].guohao} {signedMoney(amount)}
+          </p>
+        ))}
       </div>
-    </li>
+    </div>
   );
 }
 
-export function CitySettlementPanel({ seatBoard }: { seatBoard: SeatBoard }) {
-  const readout = useFxStore((state) => state.citySettlement);
-  const titleId = useId();
-  if (readout === null) return null;
-  const { rows, rounds, notice } = readout;
-  const showCityHeading = rows.length > 0 || notice !== null;
-  const fireWall = rows.length > 0 && rows.every(({ origin }) => origin === "fireWall");
-  const title = fireWall ? "火烧连营" : "城池结算";
-
+export function CitySettlementPanel({
+  readout,
+  seatBoard,
+}: {
+  readout: CitySettlementReadout;
+  seatBoard: SeatBoard;
+}) {
   return (
     <section
       className="city-settlement-panel"
       data-testid={TESTIDS.citySettlement}
-      aria-labelledby={titleId}
+      aria-label="结算"
       aria-live="polite"
     >
-      {showCityHeading && <h2 id={titleId}>{title}</h2>}
-      {notice !== null && <p className="city-settlement-notice">{notice}</p>}
-      {rows.length > 0 && (
-        <ul className="city-settlement-cities">
-          {rows.map((row) => (
-            <CityReceipt key={row.id} row={row} board={seatBoard} />
-          ))}
-        </ul>
-      )}
-      {rounds.map((round, index) => (
-        <RoundReceipt
-          key={round.number}
-          round={round}
-          board={seatBoard}
-          headingId={!showCityHeading && index === 0 ? titleId : undefined}
-        />
-      ))}
+      <ol className="city-settlement-entries">
+        {readout.map((entry, index) => {
+          switch (entry.kind) {
+            case "city": {
+              const previous = readout[index - 1];
+              const showHeading = previous?.kind !== "city" || previous.origin !== entry.origin;
+              const skill =
+                entry.origin === "fireWall"
+                  ? "火烧连营"
+                  : entry.origin === "fireBlast"
+                    ? "火攻"
+                    : null;
+              return (
+                <li key={entry.id}>
+                  {showHeading && (
+                    <h2>
+                      {skill !== null &&
+                        entry.actorSeat !== null &&
+                        `${seatBoard.seats[entry.actorSeat].guohao} · `}
+                      {skill ?? "城池结算"}
+                    </h2>
+                  )}
+                  <CityReceipt row={entry} board={seatBoard} />
+                </li>
+              );
+            }
+            case "trade":
+              return (
+                <li key={entry.id}>
+                  <TradeReceipt trade={entry} board={seatBoard} />
+                </li>
+              );
+            case "landingCash":
+              return (
+                <li key={entry.id}>
+                  <LandingReceipt cash={entry} board={seatBoard} />
+                </li>
+              );
+            case "round":
+              return (
+                <li key={entry.id}>
+                  <RoundReceipt round={entry} board={seatBoard} />
+                </li>
+              );
+            case "bankruptcy":
+              return (
+                <li key={entry.id}>
+                  <BankruptcyReceipt clearance={entry} board={seatBoard} />
+                </li>
+              );
+            case "notice":
+              return (
+                <li key={entry.id} className="city-settlement-notice">
+                  {entry.text}
+                </li>
+              );
+          }
+        })}
+      </ol>
     </section>
   );
 }
 
-function RoundReceipt({
-  round,
+export function landingCashText(cash: LandingCashSettlement, board: SeatBoard): string {
+  return `${board.seats[cash.seat].guohao} ${signedMoney(cash.amount)} · ${cash.reason === "stock" ? "商市行情" : "都城补给"}`;
+}
+
+function LandingReceipt({ cash, board }: { cash: LandingCashSettlement; board: SeatBoard }) {
+  return (
+    <p className="city-settlement-change">
+      {cash.arrival !== null && `${board.cities[cash.arrival.tileIndex].tile.name} · `}
+      {landingCashText(cash, board)}
+    </p>
+  );
+}
+
+function TradeReceipt({ trade, board }: { trade: TreasureTradeSettlement; board: SeatBoard }) {
+  const { buyerSeat, sellerSeat, price, treasure, arrival } = trade;
+  const buyer = board.seats[buyerSeat].guohao;
+  const seller = board.seats[sellerSeat].guohao;
+  return (
+    <>
+      <h2>珍宝成交{arrival !== null && ` · ${board.cities[arrival.tileIndex].tile.name}`}</h2>
+      <div className="city-settlement-trade">
+        <TreasureCardFace treasure={treasure} />
+        <div className="city-settlement-change">
+          <p>{buyer} 购得</p>
+          <p className="text-attr-cash">
+            {seller} {signedMoney(price)}
+          </p>
+          <p className="text-danger">
+            {buyer} {signedMoney(-price)}
+          </p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function BankruptcyReceipt({
+  clearance,
   board,
-  headingId,
 }: {
-  round: RoundSettlement;
+  clearance: BankruptcySettlement;
   board: SeatBoard;
-  headingId: string | undefined;
 }) {
+  const { arrival, seat, saleProceeds, cashAfter } = clearance;
+  return (
+    <>
+      <h2>
+        {arrival === null ? "清偿完成" : `${board.cities[arrival.tileIndex].tile.name} · 商市清算`}
+      </h2>
+      <p className="city-settlement-change">
+        {board.seats[seat].guohao}
+        {saleProceeds > 0 && ` · 变卖所得 ${formatMoney(saleProceeds)}`}
+      </p>
+      <p className="city-settlement-change">清偿后余银 {formatMoney(cashAfter)}</p>
+    </>
+  );
+}
+
+function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
   const income = new Map<number, number>();
   for (const { seat, amount } of round.cash) income.set(seat, (income.get(seat) ?? 0) + amount);
-  const Heading = headingId === undefined ? "h3" : "h2";
   return (
     <div className="city-settlement-income">
-      <Heading id={headingId}>第 {round.number} 轮结算</Heading>
+      <h2>第 {round.number} 轮结算</h2>
       <p>{round.complete && income.size === 0 ? "本轮无守城收益" : "守城收益"}</p>
       {income.size > 0 && (
         <ul>

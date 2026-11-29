@@ -283,7 +283,8 @@ beforeAll(async () => {
       )
         throw new Error("卷轴未提交原决策点");
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
-      this.resync();
+      if (cmd.type === "resolveTreasureOwner") this.receiveEvents();
+      else this.resync();
     }
     private readDecision(): SeatDecision {
       let decision: SeatDecision = { decisionPoint: null };
@@ -578,6 +579,9 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     click(el.querySelector(TESTIDS.city(3))!);
     click(docQ(TESTIDS.confirmCapitalOk)!);
     await clock.advance(BOT_STEP_MS);
+    const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
+    const viewport = sidebar.querySelector<HTMLElement>("[data-peek-scroll]")!;
+    viewport.scrollTop = 72;
     click(q(el, TESTIDS.actionbarPass)!);
     await settle();
     await clock.advance(AUTO_ROLL_DELAY_MS + 1);
@@ -598,7 +602,6 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
         lastLandOutcome: null,
       },
     });
-    const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
     expect(decision.textContent).toContain(formatMoney(1800));
     const point = controller.seatView.decisionPoint;
@@ -622,6 +625,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     expect(settled.activeIndex).toBe(1);
     expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
     expect(q(sidebar, TESTIDS.citySettlement)?.textContent).toContain("购地完成");
+    expect(viewport.scrollTop).toBe(72);
   } finally {
     setSnapPin(false);
   }
@@ -714,6 +718,7 @@ describe("右栏珍宝交易", () => {
     for (const op of [
       { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
       { kind: "placePlayer", seat: 1, position: 16 },
+      { kind: "setCash", seat: 1, cash: 5000 },
       { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
       { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
       { kind: "giveTreasure", seat: 0, treasures: [makeSkillBook("jixing")] },
@@ -779,6 +784,21 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
     expect(docQ(TESTIDS.treasureTradeSkip)?.hasAttribute("disabled")).toBe(false);
+    expect(docQ(TESTIDS.citySettlement) === null).toBe(true);
+
+    click(docQ(TESTIDS.treasureTradeItem(makeSkillBook("jixing").id))!);
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    click(docQ(TESTIDS.treasureTradeConfirm)!);
+    await settle();
+    const receipt = docQ(TESTIDS.citySettlement);
+    expect(
+      Array.from(receipt?.querySelectorAll("ol > li") ?? [], (row) => row.textContent),
+    ).toEqual([
+      expect.stringContaining("函谷关 · 升至 2 级"),
+      expect.stringContaining("珍宝成交 · 函谷关"),
+    ]);
+    expect(receipt?.textContent).toContain(`${owner.guohao} +200 两`);
+    expect(receipt?.textContent).toContain(`${mover.guohao} −200 两`);
   });
 
   it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
@@ -831,9 +851,14 @@ describe("右栏珍宝交易", () => {
     expect(snap().players[1].treasures.some((t) => t.id === "seal")).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
+    const receipt = docQ(TESTIDS.citySettlement)?.textContent;
+    expect(receipt).toContain("珍宝成交");
+    expect(receipt).toContain("传国玉玺");
+    expect(receipt).toContain(`${snap().players[0].guohao} +${formatMoney(guidePriceOf(3))}`);
+    expect(receipt).toContain(`${snap().players[1].guohao} −${formatMoney(guidePriceOf(3))}`);
   });
 
-  it("满级城公道交易仅预览入账，成交后维持满级", () => {
+  it("满级城公道交易仅预览入账，成交后维持满级", async () => {
     const handles = startGame();
     const propertyId = plantTrade(handles, "max");
     const { engine, snap } = handles;
@@ -847,6 +872,7 @@ describe("右栏珍宝交易", () => {
 
     const logLenBefore = engine.log.length;
     click(docQ(TESTIDS.treasureTradeConfirm)!);
+    await settle();
     const cmdLine = engine.log.slice(logLenBefore).find((line) => line.category === "cmd");
     expect(JSON.parse(cmdLine!.detail)).toEqual({
       type: "resolveTreasureOwner",

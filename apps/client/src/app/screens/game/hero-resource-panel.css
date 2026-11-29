@@ -9,10 +9,6 @@
   display: none;
 }
 
-.match-panel .gbtn[data-hero-ready="true"][aria-pressed="false"] {
-  box-shadow: inset 0 -2px var(--color-gold);
-}
-
 .hero-resource-empty {
   margin: 0;
   color: var(--color-paper-dim);
@@ -34,9 +30,9 @@
   min-height: var(--touch-target);
   min-width: 0;
   padding: 3px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--color-match-wood-rim);
   border-radius: 4px;
-  background: var(--color-panel);
+  background: color-mix(in srgb, var(--color-match-wood-surface) 78%, var(--color-panel));
   color: var(--color-paper);
   font: 13px / 1.1 var(--font-brush);
   text-align: start;
@@ -48,8 +44,9 @@
 
 .hero-resource-portrait[aria-pressed="true"] {
   border-color: var(--color-gold-bright);
-  background: var(--color-lacquer);
-  color: var(--color-lacquer-gold);
+  background: var(--color-gold-bright);
+  color: var(--color-lacquer);
+  box-shadow: inset 0 0 0 1px var(--color-match-wood-rim);
 }
 
 .hero-resource-portrait .match-card-hero {

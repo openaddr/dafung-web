@@ -8,7 +8,12 @@ import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { FX, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
-import type { MarchReadout, SkillFloatTone, TreasureExplorationEvent } from "./presentation";
+import type {
+  MarchArrival,
+  MarchReadout,
+  SkillFloatTone,
+  TreasureExplorationEvent,
+} from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -36,8 +41,8 @@ export interface FloaterFx {
   /** 棋盘逻辑坐标(SVG 系)。 */
   x: number;
   y: number;
-  /** 正=收入(绿)/负=支出(红),FxLayer 负责格式化;text 存在时改渲染文案小字。 */
-  amount: number;
+  /** 正=收入(绿)/负=支出(红)，null 单独显示补给铜钱雨。 */
+  amount: number | null;
   /** 补给类再撒一把铜钱雨(旧 kind==="supply")。 */
   coins: boolean;
   /** 补给雨铜钱落点(spawn 拍烤死,SUPPLY_COINS 枚):曾在 FxLayer 渲染期
@@ -171,6 +176,7 @@ export interface OwnFlashFx {
 
 let nextId = 1;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
 let finishTreasureExploration: (() => void) | undefined;
 
 /** 槽空时取队首的驻跸知会，显示时触发门闩声，期满后接下一条。 */
@@ -216,6 +222,8 @@ interface FxState {
   marching: ReadonlySet<string>;
   /** 右栏按播放中的实际行军段更新，落点短暂停留。 */
   marchReadout: MarchReadout | null;
+  /** 落地抉择可读取本次到达，即使正文演出已经退场。 */
+  marchArrival: MarchArrival | null;
   citySettlement: CitySettlementReadout | null;
   /** 城池宣告记录(ADR-0015),key = tileIndex。 */
   announces: ReadonlyMap<number, TileAnnounce>;
@@ -244,7 +252,7 @@ interface FxState {
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
 
-  spawnFloater(x: number, y: number, amount: number, coins: boolean): void;
+  spawnFloater(x: number, y: number, amount: number | null, coins: boolean): void;
   spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;
   stampSeal(x: number, y: number, char: string, tone?: "gold", onLanding?: () => void): void;
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
@@ -315,6 +323,7 @@ export const useFxStore = create<FxState>()(
     peek: null,
     marching: new Set<string>(),
     marchReadout: null,
+    marchArrival: null,
     citySettlement: null,
     announces: new Map<number, TileAnnounce>(),
     burningPulses: new Map(),
@@ -542,21 +551,26 @@ export const useFxStore = create<FxState>()(
     },
 
     setMarchReadout(readout) {
-      set({ marchReadout: readout });
-      if (readout?.stage === "arrived") {
-        setTimeout(() => {
-          if (get().marchReadout === readout) set({ marchReadout: null });
-        }, FX.textFloaterMs);
+      if (readout?.stage !== "arrived") {
+        set({ marchReadout: readout });
+        return;
       }
+      set({ marchReadout: readout, marchArrival: readout });
+      setTimeout(() => {
+        if (get().marchReadout === readout) set({ marchReadout: null });
+      }, FX.textFloaterMs);
     },
 
     setCitySettlement(readout) {
+      clearTimeout(citySettlementTimer);
+      citySettlementTimer =
+        readout === null
+          ? undefined
+          : setTimeout(() => {
+              citySettlementTimer = undefined;
+              set({ citySettlement: null });
+            }, FX.citySettlementMs);
       set({ citySettlement: readout });
-      if (readout !== null) {
-        setTimeout(() => {
-          if (get().citySettlement === readout) set({ citySettlement: null });
-        }, FX.citySettlementMs);
-      }
     },
 
     announceTileChange(tileIndex, levelChanged, ownerChanged, ownerColorIndex) {
@@ -597,6 +611,8 @@ export const useFxStore = create<FxState>()(
     resetFx() {
       clearTimeout(noticeTimer);
       noticeTimer = undefined;
+      clearTimeout(citySettlementTimer);
+      citySettlementTimer = undefined;
       finishTreasureExploration?.();
       set({
         floaters: [],
@@ -611,6 +627,7 @@ export const useFxStore = create<FxState>()(
         peek: null,
         marching: new Set<string>(),
         marchReadout: null,
+        marchArrival: null,
         citySettlement: null,
         announces: new Map(),
         burningPulses: new Map(),

@@ -202,7 +202,7 @@ type FxSinkCall =
   | { op: "marchBegin"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "march"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "marchReadout"; readout: MarchReadout }
-  | { op: "floater"; x: number; y: number; amount: number; coins: boolean }
+  | { op: "floater"; x: number; y: number; amount: number | null; coins: boolean }
   | { op: "textFloater"; x: number; y: number; text: string; skill?: SkillFloatTone }
   | { op: "seal"; x: number; y: number; char: string; tone?: "gold"; sound?: SealSound }
   | { op: "landPulse"; x: number; y: number }

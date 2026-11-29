@@ -3,7 +3,8 @@ import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { CityBurning } from "@dafung/core/engine/model";
-import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type { SeatPresentationState, SeatTreasure } from "@dafung/core/protocol/seat-record";
+import type { ArrivalContext } from "./presentation";
 
 interface CityCash {
   seat: number;
@@ -22,8 +23,10 @@ interface SettledHolding {
 }
 
 export interface CitySettlementRow {
-  readonly id: number;
+  readonly kind: "city";
+  readonly arrival: ArrivalContext | null;
   readonly tileIndex: number;
+  readonly actorSeat: number | null;
   readonly change: string;
   /** null 是归无主；未提供持有态的自动说明或恢复后到账只显示文字。 */
   readonly holding?: SettledHolding | null;
@@ -33,29 +36,90 @@ export interface CitySettlementRow {
 }
 
 export interface RoundSettlement {
+  readonly kind: "round";
   readonly number: number;
   readonly complete: boolean;
   readonly cash: readonly (CityCash & { tileIndex: number })[];
 }
 
-export interface CitySettlementReadout {
-  readonly rows: readonly CitySettlementRow[];
-  readonly rounds: readonly RoundSettlement[];
-  readonly notice: string | null;
+export interface LandingCashSettlement extends CityCash {
+  readonly kind: "landingCash";
+  readonly reason: "stock" | "supply";
+  readonly arrival: ArrivalContext | null;
 }
 
-const EMPTY_READOUT: CitySettlementReadout = { rows: [], rounds: [], notice: null };
+export interface TreasureTradeSettlement {
+  readonly kind: "trade";
+  readonly arrival: ArrivalContext | null;
+  readonly buyerSeat: number;
+  readonly sellerSeat: number;
+  readonly treasure: SeatTreasure;
+  readonly price: number;
+}
+
+export interface BankruptcySettlement {
+  readonly kind: "bankruptcy";
+  readonly arrival: ArrivalContext | null;
+  readonly seat: number;
+  readonly saleProceeds: number;
+  readonly cashAfter: number;
+}
+
+type SettlementEntry =
+  | CitySettlementRow
+  | RoundSettlement
+  | LandingCashSettlement
+  | TreasureTradeSettlement
+  | BankruptcySettlement
+  | { readonly kind: "notice"; readonly text: string };
+
+export type CitySettlementReadout = readonly (SettlementEntry & {
+  readonly id: number;
+  readonly turn: number;
+})[];
 
 interface CitySettlementCursor {
   readout: CitySettlementReadout | null;
-  nextRow: number;
+  nextEntry: number;
+  arrival: ArrivalContext | null;
+  visit: (ArrivalContext & { sellerSeat: number }) | null;
+  cityAttack: { turn: number; seat: number; origin: "fireWall" | "fireBlast" } | null;
+  saleProceeds: number;
 }
 
 export function createCitySettlementCursor(): CitySettlementCursor {
-  return { readout: null, nextRow: 0 };
+  return {
+    readout: null,
+    nextEntry: 0,
+    arrival: null,
+    visit: null,
+    cityAttack: null,
+    saleProceeds: 0,
+  };
 }
 
 type CityDamage = Extract<GameEvent, { kind: "propertyDamaged" }>;
+type TreasureTrade = Extract<GameEvent, { kind: "treasureTraded" }>;
+
+function appendEntry(cursor: CitySettlementCursor, turn: number, entry: SettlementEntry): void {
+  cursor.readout = [...(cursor.readout ?? []), { ...entry, id: cursor.nextEntry++, turn }];
+}
+
+export function recordTreasureTrade(
+  cursor: CitySettlementCursor,
+  { buyerSeat, sellerSeat, turn, price }: TreasureTrade,
+  treasure: SeatTreasure,
+): void {
+  const { visit } = cursor;
+  const arrival =
+    visit !== null &&
+    visit.turn === turn &&
+    visit.seat === buyerSeat &&
+    visit.sellerSeat === sellerSeat
+      ? { seat: visit.seat, turn: visit.turn, tileIndex: visit.tileIndex }
+      : null;
+  appendEntry(cursor, turn, { kind: "trade", arrival, buyerSeat, sellerSeat, treasure, price });
+}
 
 function damageChange(event: CityDamage): string {
   const prefix =
@@ -89,14 +153,25 @@ export function collectCitySettlement(
   event: GameEvent,
   hasResultInBatch: boolean,
 ): void {
-  const readout = cursor.readout ?? EMPTY_READOUT;
+  const readout = cursor.readout ?? [];
+  const add = (entry: SettlementEntry) => appendEntry(cursor, event.turn, entry);
   const tile = (propertyId: string) => tileIndexOfProperty(state.board, propertyId);
   const seat = () => eventSeat(state.players, event);
-  const addCity = (propertyId: string, row: Omit<CitySettlementRow, "tileIndex" | "id">) => {
-    cursor.readout = {
-      ...readout,
-      rows: [...readout.rows, { ...row, tileIndex: tile(propertyId), id: cursor.nextRow++ }],
-    };
+  const eventArrival =
+    cursor.arrival?.turn === event.turn && cursor.arrival.seat === event.seat
+      ? cursor.arrival
+      : null;
+  const addCity = (
+    propertyId: string,
+    row: Omit<CitySettlementRow, "kind" | "tileIndex" | "arrival">,
+  ) => {
+    const tileIndex = tile(propertyId);
+    const arrival = eventArrival?.tileIndex === tileIndex ? eventArrival : null;
+    add({ kind: "city", tileIndex, arrival, ...row });
+  };
+  const attacker = (origin: CityDamageOrigin) => {
+    const { cityAttack } = cursor;
+    return cityAttack?.turn === event.turn && cityAttack.origin === origin ? cityAttack.seat : null;
   };
 
   switch (event.kind) {
@@ -104,11 +179,36 @@ export function collectCitySettlement(
     case "jinnangAnnounced":
     case "heroSkillActivated":
       if (!hasResultInBatch) cursor.readout = null;
+      if (event.kind === "jinnangAnnounced" && event.cardId === "火烧连营") {
+        cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireWall" };
+      } else if (event.kind === "heroSkillActivated" && event.skillKind === "fireBlast") {
+        cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireBlast" };
+      }
+      break;
+    case "marchArrived":
+    case "capitalHalt":
+      cursor.arrival = { seat: seat(), turn: event.turn, tileIndex: event.tileIndex };
+      break;
+    case "landingResolved":
+      if (event.treasureVisitor !== null) {
+        cursor.visit = {
+          seat: seat(),
+          sellerSeat: event.treasureVisitor.ownerIdx,
+          turn: event.turn,
+          tileIndex: tile(event.treasureVisitor.propertyId),
+        };
+      }
+      break;
+    case "turnEnded":
+      cursor.arrival = null;
+      cursor.visit = null;
+      cursor.cityAttack = null;
       break;
     case "propertyBought": {
       const { level, defense, burning } = event.holding;
       const buyer = seat();
       addCity(event.propertyId, {
+        actorSeat: buyer,
         change: "购地完成",
         holding: { seat: buyer, level, defense, burning },
         cash: [{ seat: buyer, amount: -event.price, kind: "purchase" }],
@@ -117,15 +217,18 @@ export function collectCitySettlement(
     }
     case "propertyUpgraded": {
       const { level, defense, burning } = event.holding;
+      const owner = seat();
       addCity(event.propertyId, {
+        actorSeat: owner,
         change: `升至 ${event.newLevel} 级`,
-        holding: { seat: seat(), level, defense, burning },
+        holding: { seat: owner, level, defense, burning },
         cash: [],
       });
       break;
     }
     case "propertyRejected":
       addCity(event.propertyId, {
+        actorSeat: seat(),
         change: event.reason === "maxed" ? "城池已满级" : "银两不足，本次未购地",
         cash: [],
       });
@@ -135,6 +238,7 @@ export function collectCitySettlement(
       if (event.impact === "conquest") break;
       const { level, defense, burning } = event;
       addCity(event.propertyId, {
+        actorSeat: attacker(event.origin),
         change: damageChange(event),
         holding: { seat: seat(), level, defense, burning },
         cash: [],
@@ -148,6 +252,7 @@ export function collectCitySettlement(
       const prefix = event.conquest === "burning" ? "燃烧到期，" : "";
       if (toSeat === null) {
         addCity(event.propertyId, {
+          actorSeat: attacker(event.conquest),
           change: `${prefix}被攻陷，城池回到无主`,
           holding: null,
           cash: [],
@@ -159,6 +264,7 @@ export function collectCitySettlement(
       const { guohao } = eventSeatPlayer(state.players, toSeat, "攻陷接城");
       const { level, defense, burning } = holding;
       addCity(event.propertyId, {
+        actorSeat: attacker(event.conquest),
         change: `${prefix}被攻陷，${guohao}成为新城主`,
         holding: { seat: toSeat, level, defense, burning },
         cash: [],
@@ -166,45 +272,73 @@ export function collectCitySettlement(
       });
       break;
     }
+    case "assetLiquidated":
+      cursor.saleProceeds += event.amount;
+      break;
+    case "bankruptcySettled": {
+      if (event.creditor === null) {
+        const market =
+          eventArrival !== null && state.board.at(eventArrival.tileIndex).event === "market"
+            ? eventArrival
+            : null;
+        add({
+          kind: "bankruptcy",
+          arrival: market,
+          seat: seat(),
+          saleProceeds: cursor.saleProceeds,
+          cashAfter: event.cashAfter,
+        });
+      }
+      cursor.saleProceeds = 0;
+      break;
+    }
     case "cashChanged": {
       if (event.cityIncomePropertyId !== undefined) {
-        const lastRound = readout.rounds.at(-1);
-        const existing = lastRound?.number === event.round ? lastRound : null;
         const payment = {
           seat: seat(),
           tileIndex: tile(event.cityIncomePropertyId),
           amount: event.delta,
         };
-        const round: RoundSettlement = {
-          number: event.round,
-          complete: false,
-          cash: existing === null ? [payment] : [...existing.cash, payment],
-        };
-        cursor.readout = {
-          ...readout,
-          rounds: [...(existing === null ? readout.rounds : readout.rounds.slice(0, -1)), round],
-        };
+        const round = readout.at(-1);
+        if (round?.kind === "round" && round.number === event.round) {
+          cursor.readout = [...readout.slice(0, -1), { ...round, cash: [...round.cash, payment] }];
+        } else {
+          add({
+            kind: "round",
+            number: event.round,
+            complete: false,
+            cash: [payment],
+          });
+        }
       } else if (event.cityReward !== undefined) {
         const kind = cashKind(event.reason);
         const payment = { seat: seat(), amount: event.delta, kind };
         const { propertyId } = event.cityReward;
         const tileIndex = tile(propertyId);
-        const index = readout.rows
-          .map(
-            (row) =>
-              row.tileIndex === tileIndex &&
-              (row.origin !== undefined || row.resumedReward === true),
-          )
-          .lastIndexOf(true);
-        if (index === -1) {
-          // 重连摘要可能已经包含扣防；随后到账仍显示此城的实际入账。
-          addCity(propertyId, { change: "城池奖励", cash: [payment], resumedReward: true });
+        const row = readout.at(-1);
+        if (
+          row?.kind === "city" &&
+          row.tileIndex === tileIndex &&
+          (row.origin !== undefined || row.resumedReward === true)
+        ) {
+          cursor.readout = [...readout.slice(0, -1), { ...row, cash: [...row.cash, payment] }];
         } else {
-          const row = readout.rows[index];
-          const rows = readout.rows.slice();
-          rows[index] = { ...row, cash: [...row.cash, payment] };
-          cursor.readout = { ...readout, rows };
+          // 重连摘要可能已经包含扣防；随后到账仍显示此城的实际入账。
+          addCity(propertyId, {
+            actorSeat: null,
+            change: "城池奖励",
+            cash: [payment],
+            resumedReward: true,
+          });
         }
+      } else if (event.reason === "stock" || event.reason === "supply") {
+        add({
+          kind: "landingCash",
+          reason: event.reason,
+          arrival: eventArrival,
+          seat: seat(),
+          amount: event.delta,
+        });
       }
       break;
     }
@@ -214,26 +348,20 @@ export function collectCitySettlement(
         event.result.kind === "whole" &&
         event.result.verdict === "voided"
       ) {
-        cursor.readout = {
-          ...readout,
-          notice: `${state.players[seat()].guohao}打出识破，火烧连营失效`,
-        };
+        add({
+          kind: "notice",
+          text: `${state.players[seat()].guohao}打出识破，火烧连营失效`,
+        });
       }
       break;
     case "roundEnded":
-      cursor.readout = {
-        ...readout,
-        rounds: [...readout.rounds, { number: event.round, complete: false, cash: [] }],
-      };
+      add({ kind: "round", number: event.round, complete: false, cash: [] });
       break;
     case "roundStarted":
     case "gameOver": {
-      const round = readout.rounds.at(-1);
-      if (round !== undefined && !round.complete) {
-        cursor.readout = {
-          ...readout,
-          rounds: [...readout.rounds.slice(0, -1), { ...round, complete: true }],
-        };
+      const round = readout.at(-1);
+      if (round?.kind === "round" && !round.complete) {
+        cursor.readout = [...readout.slice(0, -1), { ...round, complete: true }];
       }
       break;
     }

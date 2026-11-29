@@ -43,7 +43,7 @@ export function finishPresentation(): void {
 
 /** 收回仍在场的签面、探宝及等待错位的指示线。 */
 export function dismissInFlightPresentation(): void {
-  useFxStore.getState().setMarchReadout(null);
+  useFxStore.setState({ marchReadout: null, marchArrival: null });
   useFxStore.getState().setCitySettlement(null);
   useFxStore.getState().dismissPublicCards();
   finishDiceOverlay();
@@ -152,29 +152,34 @@ export async function present(
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
       }
-      case "tokenMoved":
+      case "tokenMoved": {
         // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
-        if (ev.march !== undefined) sink.setMarchReadout(ev.march);
+        let readout = ev.march;
+        if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
-          depart({ cityDraw }) {
+          depart({ cityDraw, flow }) {
             if (cityDraw === undefined || !canPlay()) return;
-            const { x, y, count, audible } = cityDraw;
+            const { audible, ...draw } = cityDraw;
             if (audible) sink.playSound("jinnangDraw");
-            sink.spawnTextFloater(x, y, `锦囊 +${count}`);
-          },
-          arrive(index) {
-            if (ev.march !== undefined && canPlay()) {
-              sink.setMarchReadout({ ...ev.march, walked: ev.march.walked + index + 1 });
+            if (readout === undefined) {
+              const { x, y } = flow[0];
+              sink.spawnTextFloater(x, y, `锦囊 +${draw.count}`);
+              return;
             }
+            readout = { ...readout, passedDraws: [...readout.passedDraws, draw] };
+            sink.setMarchReadout(readout);
+          },
+          arrive() {
+            if (readout === undefined || !canPlay()) return;
+            readout = { ...readout, walked: readout.walked + 1 };
+            sink.setMarchReadout(readout);
           },
         });
         break;
-      case "citySettlement": {
-        const show = () => sink.setCitySettlement(ev.readout);
-        if (deferSync) deferred.push(show);
-        else show();
-        break;
       }
+      case "citySettlement":
+        sink.setCitySettlement(ev.readout);
+        break;
       case "marchReadout":
         sink.setMarchReadout(ev.readout);
         break;
@@ -191,9 +196,12 @@ export async function present(
       }
       case "cashDelta":
       case "supplyRain": {
-        const { playerId, x, y, amount, sound, beforeFireWallImpact } = ev;
+        const { playerId, x, y, amount, amountInReceipt, sound, beforeFireWallImpact } = ev;
+        const supply = ev.kind === "supplyRain";
         const spawn = () => {
-          sink.spawnFloater(x, y, amount, ev.kind === "supplyRain");
+          if (supply || !amountInReceipt) {
+            sink.spawnFloater(x, y, amountInReceipt ? null : amount, supply);
+          }
           if (sound === "pay") sink.playSound(sound);
         };
         if (deferSync) deferred.push(spawn);

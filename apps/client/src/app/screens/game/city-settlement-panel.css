@@ -8,31 +8,30 @@
   font: 14px / 1.35 var(--font-wenkai);
 }
 
-.city-settlement-panel h2,
-.city-settlement-income h3 {
+.city-settlement-panel h2 {
   margin: 0;
   color: var(--color-lacquer-gold);
   font: 16px / 1.3 var(--font-title);
 }
 
-.city-settlement-cities,
+.city-settlement-entries,
 .city-settlement-income ul {
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
-.city-settlement-row {
+.city-settlement-row,
+.city-settlement-trade {
   display: flex;
   align-items: center;
   gap: 4px;
   padding-block: 3px;
 }
 
-.city-settlement-row + .city-settlement-row,
-.city-settlement-cities + .city-settlement-income,
-.city-settlement-income + .city-settlement-income {
+.city-settlement-entries > li + li {
   border-block-start: 1px solid var(--hairline);
+  padding-block-start: 4px;
 }
 
 .city-settlement-thumb {
