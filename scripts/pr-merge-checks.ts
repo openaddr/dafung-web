@@ -19,6 +19,7 @@ const rules: Array<[RegExp, string[]]> = [
     [],
   ],
   [/^scripts\/.+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
+  [/^scripts\/sim-options\.ts$/, []],
   [/^scripts\/headless-(?:lobby|player)\.ts$/, ["test:protocol"]],
   [
     /^scripts\/mcp-(?:player(?:-http|-tools)?|test-room|test-rooms|seat-(?:client|decision|wait))\.ts$/,

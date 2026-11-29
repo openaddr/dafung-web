@@ -586,7 +586,7 @@ describe("OnlineController 原座恢复", () => {
     const socket = sockets[0]!;
     socket.open();
     hydrate(socket, engine);
-    const reaction = controller.seatView.snapshot.reaction;
+    const reaction = controller.seatView.snapshot.pendingReaction?.view;
     expect(reaction).toMatchObject({
       targets: { kind: "seat", ids: [1] },
     });
@@ -615,7 +615,7 @@ describe("OnlineController 原座恢复", () => {
     socket.receive(rejectedFrame);
     expect(useNetStore.getState().pending).toBe(false);
     expect(useGameStore.getState().interactive).toBe(true);
-    expect(controller.seatView.snapshot.reaction).toEqual(reaction);
+    expect(controller.seatView.snapshot.pendingReaction?.view).toEqual(reaction);
     expect(outcomes()).toMatchObject([
       { id: requestId, outcome: "rejected", reason: "所选反应锦囊不在该位置" },
     ]);
@@ -630,7 +630,7 @@ describe("OnlineController 原座恢复", () => {
     socket.receive(
       JSON.parse(eventsMsg(redactEvents(engine.gameEvents, 1), seatProgressOf(engine))),
     );
-    expect(controller.seatView.snapshot.reaction).toBeNull();
+    expect(controller.seatView.snapshot.pendingReaction).toBeNull();
     expect(controller.seatSnapshot!.players[1].jinnangHand).toEqual([]);
     expect(outcomes()).toHaveLength(1);
     socket.receive({

@@ -12,12 +12,12 @@ interface SlotPlayer {
 }
 
 /** 槽位键:按所在格分组(原 TokenLayer.playerSlotKey,随单源化迁入本文件)。 */
-export function playerSlotKey(p: Pick<SlotPlayer, "position">): string {
+function playerSlotKey(p: Pick<SlotPlayer, "position">): string {
   return String(p.position);
 }
 
 /** 同格分组:键=槽位键,组内序=传入数组序;破产者不入组(不占槽)。 */
-export function tokenSlotGroups(players: readonly SlotPlayer[]): Map<string, string[]> {
+function tokenSlotGroups(players: readonly SlotPlayer[]): Map<string, string[]> {
   const byTile = new Map<string, string[]>();
   for (const p of players) {
     if (p.isBankrupt) continue;

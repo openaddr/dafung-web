@@ -3,28 +3,8 @@
 // InMemory 持久化注入(同 room.test.ts 口径),零 fs / 零 WS。
 import { describe, it, expect } from "bun:test";
 import { RoomRegistry, RoomError, type SeatEndpoint } from "@dafung/core/room/room";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
 
 /** 记录型端点:收到的消息逐条入列,可手动断开(open 翻 false 模拟端点失效)。 */
 class RecordingEndpoint implements SeatEndpoint {
@@ -49,7 +29,7 @@ class RecordingEndpoint implements SeatEndpoint {
 
 /** 建房 + 选图 + 开局(2 座:seat0 human、seat1 bot),返回 registry 与凭证。 */
 function makeStartedRoom(seed = 42) {
-  const reg = new RoomRegistry(new InMemoryPersistence());
+  const reg = new RoomRegistry(new MemoryRoomPersistence());
   const created = reg.createRoom({
     seatCount: 2,
     botIdx: new Set([1]),

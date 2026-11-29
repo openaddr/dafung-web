@@ -11,11 +11,8 @@ import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx
 import { createMemorySocketPair, type MemoryHostEnd, type SeatTransport } from "@app/net/transport";
 import { createWorkerClock, type WorkerClock } from "@app/net/worker-clock";
 import { BOT_STEP_MS, STALL_ABORT_MS } from "@dafung/core/engine/timings";
-// 房间编排双运行时同构(scripts/room.ts 零 node 依赖,见该文件「运行时同构原语」节):
-// 浏览器进程内直接起注册表。持久化/记录类型为纯类型导入(构建期擦除)。
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import {
   dispatchInbound,
   errorMsg,
@@ -37,27 +34,6 @@ export interface SoloRoomConfig {
   /** bot 步进配速覆盖(#730,ADR-0034):生产缺省链 = e2e localStorage 键 → core
    *  BOT_STEP_MS;bun 单测直接构造时显式传 0(测试预算按 0ms bot 连锁书写)。 */
   botStepMs?: number;
-}
-
-/** 进程内房间持久化(单机):RoomPersistence 的内存实现。单机无跨进程恢复语义
- *  (销毁即解散房间),save/load 仅为满足 registry 的记录投影通道。 */
-class MemoryRoomPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
 }
 
 export class LocalController extends GameController {

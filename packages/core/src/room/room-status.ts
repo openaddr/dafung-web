@@ -21,9 +21,7 @@ export function statusOf(e: GameEngine) {
     // 可用选项集(ADR-0013;快照 choices = engine.choicesFor() 全集,过滤 available;
     // 非选项集相位 choicesFor 返回 [] → 此处亦 [])。
     choices: s.choices.filter((o) => o.available),
-    // 反应窗公告(ReactionView | null,快照字段透传,零派生):
-    // 锦囊窗携带 targets 与询问集，行军窗携带城主及途经城格。
-    reaction: s.reaction,
+    reaction: s.pendingReaction === null ? null : s.pendingReaction.view,
     players: s.players.map((p) => ({
       guohao: p.guohao,
       isBot: p.isBot,

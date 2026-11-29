@@ -1,10 +1,7 @@
-import type { ReactionView } from "../engine/reaction-window";
+import { reactionQueriedOf, type ReactionView } from "../engine/reaction-window";
 import type { SeatSnapshot } from "./seat-record";
 
-export type ReactionSeatSnapshot = Pick<
-  SeatSnapshot,
-  "phase" | "turnPhase" | "reaction" | "pendingReaction"
->;
+export type ReactionSeatSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingReaction">;
 
 export interface ReactionCardOption {
   handIndex: number;
@@ -17,19 +14,16 @@ export interface ReactionDecision {
 }
 
 export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
-  return (
-    seat >= 0 &&
-    (view.kind === "march" ? view.ownerSeat === seat : view.queriedBySeat.includes(seat))
-  );
+  return seat >= 0 && reactionQueriedOf(view).includes(seat);
 }
 
 /** 公告与已答进度随逐席事件推进。 */
 export function reactionStatusForSeat(snapshot: ReactionSeatSnapshot, seat: number) {
-  const { phase, turnPhase, reaction, pendingReaction } = snapshot;
+  const { phase, turnPhase, pendingReaction } = snapshot;
   if (phase !== "Playing" || turnPhase !== "AwaitingReaction") return null;
-  if (reaction === null || pendingReaction === null)
-    throw new Error("AwaitingReaction 相位缺少挂起反应窗");
-  const asked = reactionQueriesSeat(reaction, seat);
-  const answered = pendingReaction.answers.some((answer) => answer.seat === seat);
-  return { kind: reaction.kind, seq: pendingReaction.seq, asked, answered };
+  if (pendingReaction === null) throw new Error("AwaitingReaction 相位缺少挂起反应窗");
+  const { view, seq, answers } = pendingReaction;
+  const asked = reactionQueriesSeat(view, seat);
+  const answered = answers.some((answer) => answer.seat === seat);
+  return { kind: view.kind, seq, asked, answered };
 }

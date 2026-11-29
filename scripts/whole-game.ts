@@ -10,7 +10,9 @@ import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
 import { GAME_EVENT_KINDS, type GameEvent } from "@dafung/core/engine/game-events";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { BOT_ATTENDED_PHASES, botAct } from "@dafung/core/engine/bot";
+import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { netWorth } from "@dafung/core/engine/networth";
+import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { autoSetup, createEngine, type GameConfig } from "./engine-helpers";
 import { fingerprint } from "@dafung/core/room/seat-projection";
 import { turnDigestOf, type TurnDigest } from "./state-digest";
@@ -59,20 +61,6 @@ export interface DriveResult {
 }
 
 const KIND_SET: ReadonlySet<string> = new Set(GAME_EVENT_KINDS);
-
-/** 当前决策点归属座位(与 scripts/bot-driver.ts decisionSeatOf 同式;不 import——
- *  bot-driver 背着 room/server 依赖,驱动器零网络依赖,两处注释互指)。 */
-export function decisionSeatOf(e: GameEngine): number {
-  return e.phase === "Setup" ? e.currentSetupPlayerIndex : e.decisionOwner;
-}
-
-/** 反应窗被询问座位集(与 scripts/bot-driver.ts reactionQueriedSeats / app 层
- *  src/app/controllers/reaction.ts 三层同式,注释互指;驱动器零传输依赖,本地复算)。 */
-export function reactionQueriedSeats(e: GameEngine): number[] {
-  const v = e.pendingReaction?.view;
-  if (v == null) return [];
-  return v.kind === "jinnang" ? [...v.queriedBySeat] : [v.ownerSeat];
-}
 
 /** 逐座不变量巡检(廉价,每回合边界跑):现金/身价必须是有限整数(NaN/泄漏当场炸;
  *  变卖自救中的过渡负现金合法,不硬断言非负——口径见 ADR-0052)。 */
@@ -124,8 +112,9 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
       // 反应窗(#281):bot 座位已由引擎开窗即席代答(ADR-0017),窗还挂着 = 有人类座
       // 待应答。人类缝接窗(实现须走 submitCommand/respondReaction 批界入口解窗);
       // 无缝或被询问全为 bot(引擎该代答而未代答 = 状态机 bug)都当场炸,零兜底。
-      const queried = reactionQueriedSeats(e);
-      const humanSeats = queried.filter((s) => e.players[s]?.isBot === false);
+      const pending = e.pendingReaction;
+      if (pending === null) throw new Error(`${opts.label}:反应相位缺少挂起的反应窗`);
+      const humanSeats = reactionQueriedOf(pending.view).filter((seat) => !e.players[seat].isBot);
       if (humanSeats.length === 0)
         throw new Error(
           `${opts.label}:停在反应窗且被询问全为 bot 座位——开窗应已即席代答,状态机 bug`,

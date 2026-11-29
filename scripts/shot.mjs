@@ -27,7 +27,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { chromium } from "playwright";
-import { preview } from "vite";
+import { previewClient } from "../apps/client/src/vite-preview.mjs";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 
 export async function openShotSession({
@@ -41,7 +41,7 @@ export async function openShotSession({
   // spawn(bun x vite) 通道杀 wrapper 留 node 孤儿占口,三代会话受害
   // (#510/#583 实测击杀、2026-10-18 retro 立项根治);strictPort 口被占当场炸。
   //   node tmp/<场景>.mjs
-  const server = await preview({ preview: { port, strictPort: true } });
+  const server = await previewClient(process.cwd(), port);
   const url = `http://localhost:${port}/`;
 
   const browser = await chromium.launch({

@@ -13,8 +13,7 @@ import { describe, it, expect } from "bun:test";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import {
   appendSeatReplicaLog,
   applySeatEventBatch,
@@ -40,31 +39,12 @@ function ev<B extends GameEventBody>(seat: number | null, body: B): GameEvent {
   return { ...body, seat, round: 1, turn: 1 } as GameEvent;
 }
 
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
 const VALID_MAP_IDS = new Set(["guanzhong"]);
 const testMapProvider = (_id: string): LoadedMap => MAP;
 
 /** 开全真人房并完成选都。 */
 async function roomAtPlaying(seatCount = 2) {
-  const reg = new RoomRegistry(new InMemoryPersistence());
+  const reg = new RoomRegistry(new MemoryRoomPersistence());
   const created = reg.createRoom({
     seatCount,
     botIdx: new Set(),
@@ -97,7 +77,7 @@ async function roomAtPlaying(seatCount = 2) {
   return { reg, roomId, engine: e, token: created.token, summary, submit };
 }
 
-/** 隐私样本批:jinnang 窗询问 [0,1](身份=per-seat private 档,数量=折叠算术依赖)。 */
+/** 隐私样本批包含一个询问两席的锦囊窗。 */
 function privacyBatch(): GameEvent[] {
   return [
     ev(0, {
@@ -121,7 +101,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
     const room = reg.get(roomId)!;
     const online = new Set([0, 1]);
     const shot = assembleDownlinkShot(room, online, 1, privacyBatch(), true);
-    // 事件批消息:queriedSeats 非自己座位置换 -1,数量保留
+    // 事件批消息的 queriedBySeat 保留受问人数及本席身份。
     const msg = JSON.parse(shot.events!) as { type: string; events: GameEvent[] };
     expect(msg.type).toBe("events");
     expect(msg.events).toHaveLength(1);
@@ -285,6 +265,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
         else expect(typeof snapshot.decisionPoint).toBe("string");
         expect(batch.decisionPoint).toBe(snapshot.decisionPoint);
         const answer = { seat: 1, use: true, cardId: "识破诡计" };
+        expect(snapshot).not.toHaveProperty("reaction");
         expect(snapshot.pendingReaction).not.toHaveProperty("payload");
         const visibleAnswer = seat === 1 ? { ...answer, handIndex: 0 } : answer;
         expect(snapshot.pendingReaction?.answers).toEqual([visibleAnswer]);
@@ -298,7 +279,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
         applySeatEventBatch(replica, batch);
         expect(replica.snapshot.pendingReaction?.answers).toEqual([visibleAnswer]);
         expect(replica.decision.decisionPoint).toBe(snapshot.decisionPoint);
-        expect(snapshot.reaction).toMatchObject({
+        expect(snapshot.pendingReaction?.view).toMatchObject({
           cardId: "横征暴敛",
           targets: { kind: "seat", ids: [1, 2] },
         });

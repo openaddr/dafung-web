@@ -10,7 +10,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 const PRESS_MOVE_SLOP_PX = 10;
 
 /** 主指移动超过长按容差即为拖动；滚动视口复用同一判据抑制尾随点击。 */
-export function isPressDrag(
+function isPressDrag(
   start: { x: number; y: number },
   point: { x: number; y: number },
   slopPx = PRESS_MOVE_SLOP_PX,

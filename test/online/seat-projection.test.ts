@@ -10,8 +10,7 @@ import {
 } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import {
@@ -341,31 +340,12 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
 
 // ──────────────────────────── ② 摘要/校准投影复活路径 ────────────────────────────
 
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
 const VALID_MAP_IDS = new Set(["guanzhong"]);
 const testMapProvider = (_id: string): LoadedMap => MAP;
 
 /** 开一局已进 Playing 的双人类房(seat0=host / seat1=guest;发牌在 finishSetup)。 */
 async function roomAtPlaying() {
-  const reg = new RoomRegistry(new InMemoryPersistence());
+  const reg = new RoomRegistry(new MemoryRoomPersistence());
   const created = reg.createRoom({
     seatCount: 2,
     botIdx: new Set(),
@@ -720,10 +700,14 @@ it("反应窗跨两次应答与重新水合保持逐席可见性", () => {
   engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   const mine = seatReplicaForTest(engine, 1);
   const spectator = seatReplicaForTest(engine, 2);
-  expect(mine.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, 1] });
-  expect(reactionQueriesSeat(mine.snapshot.pendingReaction!.view, 1)).toBe(true);
-  expect(reactionQueriesSeat(mine.snapshot.pendingReaction!.view, 0)).toBe(false);
-  expect(spectator.snapshot.reaction).toMatchObject({ queriedBySeat: [-1, -1] });
+  const myWindow = mine.snapshot.pendingReaction!.view;
+  expect(myWindow).toMatchObject({ queriedBySeat: [-1, 1] });
+  expect([1, 0, -1].map((seat) => reactionQueriesSeat(myWindow, seat))).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  expect(spectator.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [-1, -1] });
   expect(reactionQueriesSeat(spectator.snapshot.pendingReaction!.view, 2)).toBe(false);
 
   engine.submitCommand({ type: "respondReaction", seat: 0, use: false });

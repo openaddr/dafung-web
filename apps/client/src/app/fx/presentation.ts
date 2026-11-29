@@ -50,14 +50,14 @@ export interface MarchInspection extends MarchRoll {
 
 /** 摘要可恢复仍在等答的拦检。权威位置字段在行军结束时才结算。 */
 export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): MarchInspection | null {
-  if (snapshot?.turnPhase !== "AwaitingReaction" || snapshot.reaction?.kind !== "march")
-    return null;
+  const reaction = snapshot?.pendingReaction?.view;
+  if (snapshot?.turnPhase !== "AwaitingReaction" || reaction?.kind !== "march") return null;
   if (snapshot.lastRoll === null) throw new Error("拦检摘要缺少本次行军骰点");
   return {
-    seat: snapshot.reaction.userSeat,
+    seat: reaction.userSeat,
     turn: snapshot.turnNumber,
     die: snapshot.lastRoll.die,
-    tileIndex: snapshot.reaction.tileIndex,
+    tileIndex: reaction.tileIndex,
   };
 }
 

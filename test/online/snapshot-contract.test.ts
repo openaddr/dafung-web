@@ -6,7 +6,14 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import { SNAPSHOT_FIELDS, type GameSnapshot } from "@dafung/core/engine/snapshot";
-import { armPhase, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
+import {
+  armHero,
+  armPhase,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -125,6 +132,34 @@ describe("权威快照契约", () => {
     const buyer = restored.activePlayer;
     expect(restored.submitCommand({ type: "buyProperty" })).toBeUndefined();
     expect(buyer.properties.some((holding) => holding.propertyId === propertyId)).toBe(true);
+  });
+
+  it("修改存档中的燃烧和伤害记录不影响原引擎或恢复引擎", () => {
+    const source = makeEngine(7);
+    const propertyId = "prop-jinyang";
+    const tileIndex = source.tileIndexOfProperty(propertyId);
+    grantProperty(source, 1, propertyId, 1);
+    armPhase(source, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    placePlayer(source, 0, tileIndex);
+    armHero(source, 0, "zhouyu", ["huogong"]);
+    const command = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+    expect(source.submitCommand(command)).toBeUndefined();
+    expect(source.submitCommand({ ...command, targets: [tileIndex] })).toBeUndefined();
+
+    const saved = source.snapshot();
+    const savedHolding = saved.players[1].properties[0];
+    const originalHolding = structuredClone(savedHolding);
+    expect(originalHolding.burning).toBeTruthy();
+    expect(originalHolding.damageRanking[0]).toBeDefined();
+    const restored = makeEngine(1);
+    restored.restoreFromSnapshot(saved);
+
+    Object.assign(savedHolding.burning!, { marks: originalHolding.burning!.marks + 1 });
+    Object.assign(savedHolding.damageRanking[0], {
+      damage: originalHolding.damageRanking[0].damage + 1,
+    });
+    expect(source.snapshot().players[1].properties[0]).toEqual(originalHolding);
+    expect(restored.snapshot().players[1].properties[0]).toEqual(originalHolding);
   });
 
   it("拒绝恢复指向目录外城池的落格结果", () => {

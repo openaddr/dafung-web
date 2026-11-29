@@ -12,13 +12,13 @@ import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import yanzhouData from "../fixtures/maps/yanzhou.json";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
+import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { canonicalize, hashCanonical, turnDigestOf } from "../../scripts/state-digest";
 import {
-  decisionSeatOf,
   driveToEnd,
-  reactionQueriedSeats,
   runWholeGame,
   wholeGameConfig,
   type WholeGameOptions,
@@ -128,9 +128,11 @@ describe("人类座缝", () => {
       for (;;) {
         if (e.isOver) return;
         if (e.turnPhase === "AwaitingReaction") {
-          const answered = new Set((e.pendingReaction?.answers ?? []).map((a) => a.seat));
-          const next = reactionQueriedSeats(e).find(
-            (s) => !answered.has(s) && e.players[s]?.isBot === false,
+          const pending = e.pendingReaction;
+          if (pending === null) throw new Error("反应相位缺少挂起的反应窗");
+          const answered = new Set(pending.answers.map((a) => a.seat));
+          const next = reactionQueriedOf(pending.view).find(
+            (seat) => !answered.has(seat) && !e.players[seat].isBot,
           );
           if (next == null) return; // 只剩 bot 座未答 = 引擎代答缺口,交主循环炸出来
           e.submitCommand({ type: "respondReaction", seat: next, use: false });

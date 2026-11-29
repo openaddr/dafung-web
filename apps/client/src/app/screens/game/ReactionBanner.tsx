@@ -3,7 +3,7 @@ import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import { ReactionCountdown } from "./ReactionCountdown";
-import { TargetActionButton } from "./TargetActionBar";
+import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./reaction-banner.css";
 

@@ -8,19 +8,18 @@
 // 非原生 bot)仍出口①响亮终局;断链指纹落在人类可决策座位(托管已收回)不武装任何
 // 看门狗、不 abort,维持现状等玩家。
 import { submitCapitalForSetup } from "./online/room-capitals";
+import { ManualRoomClock } from "./infra/manual-room-clock";
 import { describe, it, expect, spyOn } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig, VictoryReason } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { createDice } from "@dafung/core/engine/dice";
+import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { serializeGame, restoreGameSnapshot } from "@dafung/core/engine/snapshot";
 import { STALL_ABORT_MS } from "@dafung/core/engine/timings";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomClock } from "@dafung/core/room/room";
-import { decisionSeatOf } from "@dafung/core/room/bot-driver";
 import { seatControlled } from "@dafung/core/room/seat-projection";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../scripts/engine-helpers";
 import { LocalController } from "../apps/client/src/app/controllers/local";
 import { WORKER_SOURCE } from "../apps/client/src/app/net/worker-clock";
@@ -117,54 +116,14 @@ describe("GameEngine.abortGame(#642 响亮终局)", () => {
 
 // ────────────────────────── 房间编排三出口 ──────────────────────────
 
-/** 手动时钟(测试注入):定时全挂表,fireAll 手动泵,零真实等待(范式同 room.test.ts)。 */
-class ManualClock implements RoomClock {
-  private readonly pending = new Map<unknown, () => void>();
-  setTimeout(cb: () => void, _ms: number): unknown {
-    const id = {} as unknown;
-    this.pending.set(id, cb);
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle);
-  }
-  fireAll(): void {
-    const cbs = [...this.pending.values()];
-    this.pending.clear();
-    for (const cb of cbs) cb();
-  }
-  get size(): number {
-    return this.pending.size;
-  }
-}
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
 /** 宏任务让位:嵌套 await 延续先于下一次泵送落地(范式同 room.test.ts)。 */
 const macroTick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-/** 建双人房(0=host 真人,1=bot)开局到 Playing、托管 seat0,驱动链停在 ManualClock 上。
+/** 建双人房(0=host 真人,1=bot)开局到 Playing、托管 seat0,驱动链停在 ManualRoomClock 上。
  *  返回后恰完成托管后第一步(链停在步进 await),可对引擎做失配注入再泵。 */
 async function autoPilotRoom(options?: { stallAbortMs?: number }) {
-  const clock = new ManualClock();
-  const reg = new RoomRegistry(new InMemoryPersistence(), undefined, undefined, {
+  const clock = new ManualRoomClock();
+  const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, {
     clock,
     stallAbortMs: options?.stallAbortMs,
   });
@@ -180,7 +139,7 @@ async function autoPilotRoom(options?: { stallAbortMs?: number }) {
   expect(e.phase).toBe("Setup");
   await submitCapitalForSetup(reg, roomId, 0, e.offeredCapitals[0]!); // 真人选都 → bot 接棒进 Playing,链停在真人座位
   expect(e.phase).toBe("Playing");
-  await reg.setAutoPilot(roomId, 0, true); // 托管:链重开,第一步后停在时钟 await(2s 步进挂 ManualClock)
+  await reg.setAutoPilot(roomId, 0, true); // 托管:链重开,第一步后停在时钟 await(2s 步进挂 ManualRoomClock)
   return { reg, roomId, clock, e, token: created.token };
 }
 

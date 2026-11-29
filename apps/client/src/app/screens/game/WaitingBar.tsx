@@ -45,7 +45,7 @@ function waitingText(
   online: boolean,
 ): string | null {
   if (interactive || snapshot.phase !== "Playing") return null;
-  if (snapshot.turnPhase === "Roll" || snapshot.reaction?.kind === "march") return null;
+  if (snapshot.turnPhase === "Roll" || snapshot.pendingReaction?.view.kind === "march") return null;
   // 决策归属座位(单源:engine.decisionOwner 经快照透出——珍宝交涉=城主(可能 ≠ 访客),
   // 其余相位 = activeIndex;UI 不再复读推导,spec #107 C1)。
   const owner = snapshot.players[snapshot.decisionOwner];

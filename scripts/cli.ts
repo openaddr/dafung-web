@@ -9,7 +9,7 @@ import type { SeatConfig } from "@dafung/core/engine/authority";
 import type { GameCommand } from "@dafung/core/engine/authority";
 import { botAct, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
-import { reactionQueriedSeats } from "@dafung/core/room/bot-driver";
+import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { fingerprint } from "@dafung/core/room/seat-projection";
 import {
   createEngine,
@@ -135,17 +135,13 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
 // skipTurns 全量字段)。勿在 CLI 手抄缩水副本:缩水版看不见「破产位被跳 +
 // 跳过回合绕一圈回到原 active」这类零计数变化但真实前进的循环,会误判 idle(#442 dogfood 实锤)。
 
-/** 当前决策点是否 bot 受控。被询问座位公式单源 = bot-driver.reactionQueriedSeats
- *  (scripts 层正典,与 app 层三层注释互指)。AwaitingReaction:bot 座位由引擎开窗同
- *  调用即席代答(ADR-0017,全 bot 被询问时相位不外显)→ 窗在必有未应答人类座位,
- *  没有即状态机不一致,抛错(零兜底),有人类待应答则停等。其余相位 = 决策方
- *  engine.decisionOwner(TreasureOwner=城主,其余折叠为 active)。 */
+/** bot 在开窗时即席代答。仍开着的反应窗等待真人，其余阶段由权威决策席决定。 */
 function botControls(e: GameEngine): boolean {
   if (e.phase !== "Playing") return false;
   if (e.turnPhase === "AwaitingReaction") {
     const pr = e.pendingReaction;
     if (pr == null) throw new Error("AwaitingReaction 相位 pendingReaction 缺失:状态机不一致"); // 零兜底
-    const waitingHumans = reactionQueriedSeats(pr.view).filter(
+    const waitingHumans = reactionQueriedOf(pr.view).filter(
       (seat) => !pr.answers.some((a) => a.seat === seat) && !e.players[seat].isBot,
     );
     if (waitingHumans.length === 0)

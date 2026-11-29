@@ -27,7 +27,7 @@ export const useIsNarrow = () => useMediaQuery(IS_NARROW_QUERY);
  *  矮横屏视口。JS 结构分支两家共用本常量(HomeScreen/LobbyScreen);
  *  CSS 侧同串 media 开口在各屏 css(开口头注指认本单源)——
  *  改断点先改这里,JS/CSS 各档随之。 */
-export const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)";
+const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)";
 
 /** 矮横屏档:见 SHORT_LANDSCAPE_QUERY。 */
 export const useIsShortLandscape = () => useMediaQuery(SHORT_LANDSCAPE_QUERY);

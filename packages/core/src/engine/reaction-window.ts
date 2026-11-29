@@ -33,12 +33,11 @@ export function copyJinnangCounterView({
 }
 
 /** 锦囊宣布反应窗的公开载荷:挂起点公告(哪个结算点、牌、使用者、目标)+ 被询问集。
- *  可见性登记(ADR-0016 投影白名单;redact 改造归传输层下一道缝,字段形状已按两档可投影设计):
+ *  可见性登记(ADR-0016 逐座位投影):
  *  - public:cardId/userSeat/targets/counter —— 出牌本就公开事件,全员可见;
  *  - per-seat private:queriedBySeat —— god-view 为被询问座位全集;联机 redact 时
  *    **身份匿名、数量保留**(自己座位保留,他人一律置换 -1 匿名占位,投影单口
- *    packages/core/src/room/seat-projection.ts redactReactionView):「谁被询问」不外泄,数量必须
- *    保留——折叠器闭窗算术读 length,压成 ≤1 会在首条应答误闭窗(#461)。 */
+ *    packages/core/src/room/seat-projection.ts redactReactionView)。 */
 export interface JinnangReactionView {
   kind: "jinnang";
   /** 被公告的锦囊 id(识破的对象)。 */
@@ -73,7 +72,7 @@ export interface MarchReactionView {
   windowMs: number;
 }
 
-/** 反应窗公告载荷(快照 reaction 字段的类型;两窗判别联合)。 */
+/** 锦囊与拦检的反应窗公告。 */
 export type ReactionView = JinnangReactionView | MarchReactionView;
 
 /** 分布式 Omit(联合类型逐成员剔除;工具类型)。 */
@@ -149,7 +148,7 @@ export interface PendingReaction {
   /** 窗实例号(#284):引擎每次开新窗 +1 的单调序号,跨整局递增,随快照序列化。
    *  房间编排按窗号登记截止时刻，客户端在窗号变化时重开计时。 */
   seq: number;
-  /** 挂起点公告(快照 reaction 派生字段直接透出此结构)。 */
+  /** 挂起点公告，与开窗事件同形。 */
   view: ReactionView;
   /** 应答记录(use 与不用都占座;isBot 座位在开窗时即席代答,ADR-0017「bot 持牌即时代答」)。 */
   answers: ReactionAnswer[];
@@ -234,10 +233,8 @@ export function openReactionWindow(
   if (g.pendingReaction === pr) g.turnPhase = "AwaitingReaction";
 }
 
-/** 反应窗被询问座位集(view 单源:jinnang=queriedBySeat;march=[城主])。
- *  同式镜像:packages/core/src/room/bot-driver.ts reactionQueriedSeats(传输层,#331 自 room.ts 挪入)、
- *  src/app/controllers/reaction.ts(app 层单源,react-local/online/Banner 消费)——三层注释互指。 */
-export function reactionQueriedOf(view: ReactionView): number[] {
+/** 锦囊窗取询问名单，拦检窗只询问城主。逐席投影的名单可以含匿名占位。 */
+export function reactionQueriedOf(view: ReactionView): readonly number[] {
   return view.kind === "jinnang" ? view.queriedBySeat : [view.ownerSeat];
 }
 

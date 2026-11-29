@@ -7,26 +7,22 @@
 import type { GameEngine, EnginePhase, SetupPhase, TurnPhase, VictoryReason } from "./authority";
 import type { ChoiceOption } from "./choices";
 import type { DiceRoll } from "./dice";
-import type { CityBurning, LogEvent } from "./model";
+import type { LogEvent } from "./model";
 import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import type { GameEvent } from "./game-events";
-import type { CityDamageEntry } from "./city-damage";
 import { HEROES } from "./heroes";
-import { netWorth } from "./networth";
 import { copyJinnangCounterView } from "./reaction-window";
+import {
+  publicPlayerRecordOf,
+  seatHoldingOf,
+  seatTreasureOf,
+  type PublicPlayerRecord,
+  type SeatTreasure,
+} from "../protocol/seat-record";
 
-/** 快照珍宝行(只存展示字段;价格由 guidePriceOf(level) 派生,不进协议)。
- *  #1146 增量字段:kind/skillId=技能书实例标识(书=习得器,学技后按 id 出册,二者随
- *  快照走缺一不可);普通珍宝两字段缺席,存量行形状零变。 */
-export interface TreasureRow {
-  id: string;
-  name: string;
-  level: number;
-  desc?: string;
-  kind?: "normal" | "book";
-  skillId?: string;
-}
+/** 珍宝存档保留展示字段与技能书实例标识。 */
+export type TreasureRow = SeatTreasure;
 
 /** 快照招贤候选行(展示字段 + 预掷授技,#787:候选生成时掷定、卡面亮结果再选将,
  *  随决策窗校准快照下行;落定沿用,客户端不重掷)。 */
@@ -38,57 +34,9 @@ export interface HeroRow {
   skillIds: string[];
 }
 
-/** 快照麾下槽位行(#785,ADR-0036:槽位全量=游戏状态——heroId+已授技(池序)+按技冷却
- *  账;「同一名将不同玩家持不同技」随快照可表达。名/画像是展示字段,消费端按
- *  heroId 回查名将表补(heroes.ts 单源)。技能标记(#1377)非空才产键(键缺席=空容器
- *  规范缺省,非数据兜底)。 */
-export interface HeroSlotRow {
-  heroId: string;
-  skillIds: string[];
-  lastFired: Record<string, number>;
-  marks?: Record<string, number>;
-}
-
-/** 技能标记规范化(#1377 序列化空态口径):剥 0 值键,全空返回 undefined(快照不产键)。
- *  归零(fireResetsMarks 后的 {skillId: 0})与未启技的 {} 同为规范空;非零标记必产键。 */
-function canonicalMarks(
-  marks: Record<string, number> | undefined,
-): Record<string, number> | undefined {
-  if (marks == null) return undefined;
-  const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(marks)) if (v !== 0) out[k] = v;
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/** 快照玩家行(netWorth 为派生列,UI 直读免重算)。 */
-export interface SnapshotPlayer {
-  id: string;
-  name: string;
-  guohao: string;
-  colorIndex: number;
-  isBot: boolean;
-  cash: number;
-  netWorth: number;
-  isBankrupt: boolean;
-  position: number;
-  capitalIndex: number;
-  skipTurns: number;
-  resting: boolean; // 体力耗竭休整中(#130):skipTurns 消费完即回满体力
-  properties: {
-    propertyId: string;
-    level: number;
-    group: string;
-    defense: number;
-    burning: CityBurning | null;
-    damageRanking: readonly CityDamageEntry[];
-  }[];
-  heroes: HeroSlotRow[];
-  treasures: TreasureRow[];
-  stamina: number; // 体力 0~100(#130)
-  /** 锦囊手牌(#122):暗置牌 id。god-view 快照含全员,可见性由传输层投影裁剪(ADR-0016):
-   *  联机经 clientView 后,非本人座位此字段恒为空数组,数量走 jinnangHandCount。 */
+/** 存档记录每个座位的完整手牌。 */
+export interface SnapshotPlayer extends PublicPlayerRecord {
   jinnangHand: string[];
-  /** 锦囊手牌数(公开信息,引擎态):内容被投影裁掉后,数量经本字段照传。 */
   jinnangHandCount: number;
 }
 
@@ -177,12 +125,8 @@ export interface GameSnapshot {
   jinnangSeq: number;
   /** 权威端最近分配的火烧连营编号。 */
   fireWallSeq?: number;
-  /** 反应窗挂起态(#281,god-view):公告/应答/续结算载荷全部随快照走(ADR-0017,
-   *  重放=普通 respondReaction 命令流);可见性由传输层投影(ADR-0016),公开载荷另经
-   *  派生字段 reaction 透出。 */
+  /** 反应窗的公告、应答和续结算载荷。逐席可见性由座位投影决定。 */
   pendingReaction: import("./reaction-window").PendingReaction | null;
-  /** 从 pendingReaction.view 派生的反应窗公告。重连与开窗事件同形，询问身份按座位匿名。 */
-  reaction: import("./reaction-window").ReactionView | null;
   /** 锦囊牌库剩余数(公开信息,引擎态):牌序被投影裁掉后,数量经本字段照传。 */
   jinnangDeckCount: number;
   jinnangDiscard: string[];
@@ -517,12 +461,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 反应窗公开载荷(#281):纯派生 = pendingReaction.view,重 hydrate 后随挂起态就位
-    key: "reaction",
-    read: (e) => (e.pendingReaction ? clonePendingReaction(e.pendingReaction)!.view : null),
-    write: () => {},
-  },
-  {
     // 牌库剩余数(公开信息,引擎态):投影裁牌序后照传
     key: "jinnangDeckCount",
     read: (e) => e.jinnangDeckCount,
@@ -591,18 +529,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) =>
       e.escrowTreasure
         ? {
-            treasure: {
-              id: e.escrowTreasure.treasure.id,
-              name: e.escrowTreasure.treasure.name,
-              level: e.escrowTreasure.treasure.level,
-              desc: e.escrowTreasure.treasure.desc,
-              ...(e.escrowTreasure.treasure.kind != null
-                ? { kind: e.escrowTreasure.treasure.kind }
-                : {}), // #1146 技能书实例标识(托管中的书可学,保真)
-              ...(e.escrowTreasure.treasure.skillId != null
-                ? { skillId: e.escrowTreasure.treasure.skillId }
-                : {}),
-            },
+            treasure: seatTreasureOf(e.escrowTreasure.treasure),
             buyerIdx: e.escrowTreasure.buyerIdx,
             sellerIdx: e.escrowTreasure.sellerIdx,
             price: e.escrowTreasure.price,
@@ -612,14 +539,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       const esc = s.escrowTreasure;
       e.escrowTreasure = esc
         ? {
-            treasure: {
-              id: esc.treasure.id,
-              name: esc.treasure.name,
-              level: esc.treasure.level,
-              desc: esc.treasure.desc,
-              ...(esc.treasure.kind != null ? { kind: esc.treasure.kind } : {}),
-              ...(esc.treasure.skillId != null ? { skillId: esc.treasure.skillId } : {}),
-            },
+            treasure: seatTreasureOf(esc.treasure),
             buyerIdx: esc.buyerIdx,
             sellerIdx: esc.sellerIdx,
             price: esc.price,
@@ -652,48 +572,8 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     key: "players",
     read: (e) =>
       e.players.map((p) => ({
-        id: p.id,
-        name: p.guohao || p.name,
-        guohao: p.guohao,
-        colorIndex: p.colorIndex,
-        isBot: p.isBot,
-        cash: p.cash,
-        netWorth: netWorth(p),
-        isBankrupt: p.isBankrupt,
-        position: p.position,
-        capitalIndex: p.capitalIndex,
-        skipTurns: p.skipTurns,
-        resting: p.resting,
-        properties: p.properties.map((h) => ({
-          propertyId: h.propertyId,
-          level: h.level,
-          group: h.group,
-          defense: h.defense, // 防御值随快照走(#1386:联机/恢复一致)
-          burning: h.burning,
-          damageRanking: h.damageRanking,
-        })),
-        // 麾下槽位全量(#785):已授技与冷却账是游戏状态,原样深拷贝(展示字段客户端回查表补);
-        // 技能标记(#1377)规范化后非空才产键——空容器/全零=规范缺省,无此技对局的快照与
-        // 摘要指纹零扰动(槽位缺容器=非标记感知构造,同规范缺省序列化为空)
-        heroes: p.heroes.map((slot) => {
-          const marks = canonicalMarks(slot.marks);
-          return {
-            heroId: slot.heroId,
-            skillIds: [...slot.skillIds],
-            lastFired: { ...slot.lastFired },
-            ...(marks != null ? { marks } : {}),
-          };
-        }),
-        treasures: p.treasures.map((t) => ({
-          id: t.id,
-          name: t.name,
-          level: t.level,
-          desc: t.desc,
-          ...(t.kind != null ? { kind: t.kind } : {}), // #1146 技能书实例标识(普通珍宝缺席=存量形状)
-          ...(t.skillId != null ? { skillId: t.skillId } : {}),
-        })),
-        stamina: p.stamina,
-        jinnangHand: [...p.jinnangHand], // 锦囊手牌(#122;投影层裁剪,ADR-0016)
+        ...publicPlayerRecordOf(p),
+        jinnangHand: [...p.jinnangHand],
         jinnangHandCount: p.jinnangHandCount,
       })),
     write: (e, s) => {
@@ -722,28 +602,12 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         p.stamina = ps.stamina;
         p.jinnangHand = [...ps.jinnangHand];
         p.jinnangHandCount = ps.jinnangHandCount;
-        p.treasures = ps.treasures.map((t) => ({
-          id: t.id,
-          name: t.name,
-          level: t.level,
-          desc: t.desc,
-          ...(t.kind != null ? { kind: t.kind } : {}), // #1146 技能书实例标识回灌(缺=普通珍宝)
-          ...(t.skillId != null ? { skillId: t.skillId } : {}),
-        }));
+        p.treasures = ps.treasures.map(seatTreasureOf);
         // 持有上限从对应城池定义读取。
         p.properties = ps.properties.map((h) => {
           const def = e.catalog.get(h.propertyId);
           if (def === null) throw new Error(`恢复快照:未知城池 ${h.propertyId}`);
-          return {
-            propertyId: h.propertyId,
-            group: def.group,
-            level: h.level,
-            maxLevel: def.maxLevel,
-            // 防御值(#1386):旧落盘记录缺此键不兜底——undefined 直灌让问题暴露
-            defense: h.defense,
-            burning: h.burning,
-            damageRanking: h.damageRanking,
-          };
+          return { ...seatHoldingOf(h), group: def.group, maxLevel: def.maxLevel };
         });
       });
     },

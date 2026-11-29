@@ -9,29 +9,10 @@ import { join } from "node:path";
 import { engineFromRecord } from "@dafung/core/room/room-record";
 import type { RoomRecord } from "@dafung/core/room/room-record";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import { submitCapitalForSetup } from "./room-capitals";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec);
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
 
 const mapProvider = (_id: string): LoadedMap => MAP;
 const VALID_MAP_IDS = new Set(["guanzhong"]);
@@ -45,7 +26,7 @@ function recordAsync(): Promise<RoomRecord> {
 }
 
 async function recordWithSnapshot(): Promise<RoomRecord> {
-  const persistence = new InMemoryPersistence();
+  const persistence = new MemoryRoomPersistence();
   const reg = new RoomRegistry(persistence);
   const created = reg.createRoom({
     seatCount: 2,

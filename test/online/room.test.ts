@@ -35,8 +35,8 @@ import {
   applySeatEventBatch,
   hydrateSeatReplica,
 } from "@dafung/core/protocol/seat-replica";
-import type { RoomPersistence } from "@dafung/core/room/room-persistence";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
+import { ManualRoomClock } from "../infra/manual-room-clock";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
 import { MAP } from "../../scripts/engine-helpers";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
@@ -44,46 +44,6 @@ import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 
 // 慢例池开关:DAFUNG_SLOW=1(bun run test:slow)才跑,默认池 skip(skip 行可见);判据与实测耗时见文件头注。
 const itSlow = it.skipIf(!process.env.DAFUNG_SLOW);
-
-class InMemoryPersistence implements RoomPersistence {
-  private readonly m = new Map<string, RoomRecord>();
-  save(rec: RoomRecord): void {
-    this.m.set(rec.roomId, rec); // persist 已建独立 rec(新数组/snapshot),无需再 clone
-  }
-  load(roomId: string): RoomRecord | null {
-    return this.m.get(roomId) ?? null;
-  }
-  remove(roomId: string): void {
-    this.m.delete(roomId);
-  }
-  exists(roomId: string): boolean {
-    return this.m.has(roomId);
-  }
-  listIds(): string[] {
-    return [...this.m.keys()];
-  }
-}
-
-/** 手动时钟(测试注入,托管步进语义用例):定时全挂表,fireAll 手动泵,零真实等待。 */
-class ManualClock implements RoomClock {
-  private readonly pending = new Map<unknown, () => void>();
-  setTimeout(cb: () => void, _ms: number): unknown {
-    const id = {} as unknown;
-    this.pending.set(id, cb);
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle);
-  }
-  fireAll(): void {
-    const cbs = [...this.pending.values()];
-    this.pending.clear();
-    for (const cb of cbs) cb();
-  }
-  get size(): number {
-    return this.pending.size;
-  }
-}
 
 /** 宏任务让位:等待真实 setTimeout(0),保证链的全部 microtask 延续(含嵌套 await)
  *  先于下一次泵送落地(纯 Promise.resolve 只让一位,嵌套延续会与 fireAll 交错)。 */
@@ -117,7 +77,7 @@ async function startRoom(
 ) {
   const seats = opts.seats ?? 3;
   const botIdx = new Set(opts.bot ?? [2]);
-  const reg = new RoomRegistry(new InMemoryPersistence());
+  const reg = new RoomRegistry(new MemoryRoomPersistence());
   const created = reg.createRoom({
     seatCount: seats,
     botIdx,
@@ -157,7 +117,7 @@ async function setupStartedRoom(
 /** 双人真人房选都进 Playing(ManualClock 注入:托管步进语义用例——托管链步进全走
  *  手动泵,零真实等待,节拍/可撤销语义可精确断言)。 */
 async function playingRoomWithClock(clock: RoomClock) {
-  const reg = new RoomRegistry(new InMemoryPersistence(), undefined, undefined, { clock });
+  const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
   return { reg, ...(await playingRoom(reg)) };
 }
 
@@ -185,7 +145,7 @@ async function playingRoom(
 
 describe("RoomRegistry · 房间生命周期", () => {
   it("createRoom:seat0=host 领 token,bot 座位标记正确", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, seat, token } = reg.createRoom({
       seatCount: 3,
       botIdx: new Set([2]),
@@ -202,7 +162,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   });
 
   it("createRoom 拒绝 host=bot 或不在 2–8 范围内的整数座位数", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     await expectRoomError(
       () => reg.createRoom({ seatCount: 3, botIdx: new Set([0]), hostConfig: {} }),
       400,
@@ -216,7 +176,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   });
 
   it("createRoom:座位上限 8(#29)", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 8, botIdx: new Set(), hostConfig: {} });
     expect(room.seats).toHaveLength(8);
     // Seat0=host 已领 token,其余座位空置;国号预设槽起始全 null
@@ -225,7 +185,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   });
 
   it("joinSeat:FCFS 占第一个空 human 座位;满后 409", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 3, botIdx: new Set([2]), hostConfig: {} });
     const j = reg.joinSeat(room.roomId);
     expect(j.seat).toBe(1);
@@ -236,7 +196,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   it("REST 占座契约(e2e 下沉 #306):建房 lobby 形状 → join 次座 → 满员 409", async () => {
     // 原 e2e 走 HTTP 断言 /room/new·join 响应体;两响应 = { ok, seat, seatToken,
     // ...lobbyView } —— lobbyView 即响应体本体,零 WS 等价平移,逐字段对照不弱化。
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, seat, token } = reg.createRoom({
       seatCount: 3,
       botIdx: new Set([2]),
@@ -287,7 +247,7 @@ describe("RoomRegistry · 房间生命周期", () => {
   });
 
   it("startGame:未开局态下,非 host 开局 → 403", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 3, botIdx: new Set([2]), hostConfig: {} });
     // room 未开局(engine=null),先过 404/409 守卫,再到 token 校验 → 403
     await expectRoomError(() => reg.startGame(room.roomId, "wrong-token"), 403);
@@ -322,7 +282,7 @@ describe("RoomRegistry · 真人选都提交", () => {
     [8, 1],
   ] as const) {
     it(`中原争霸 ${seatCount} 席联机开局，电脑补空席并代选都城`, async () => {
-      const reg = new RoomRegistry(new InMemoryPersistence());
+      const reg = new RoomRegistry(new MemoryRoomPersistence());
       const { room, token } = reg.createRoom({
         seatCount,
         botIdx: new Set(),
@@ -369,7 +329,7 @@ describe("RoomRegistry · 真人选都提交", () => {
 
 describe("RoomRegistry · 联机国号预设与重名前缀(autos 28)", () => {
   it("joinSeat 带国号:合法单字写入座位;非法 → 400", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 4, botIdx: new Set(), hostConfig: {} });
     reg.joinSeat(room.roomId, "宁");
     expect(room.seats[1].guohao).toBe("宁");
@@ -378,7 +338,7 @@ describe("RoomRegistry · 联机国号预设与重名前缀(autos 28)", () => {
   });
 
   it("开局:重名国号依次加方位前缀(宁→宁/东宁/西宁…),快照即最终国号", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const created = reg.createRoom({ seatCount: 5, botIdx: new Set([4]), hostConfig: { seed: 7 } });
     const roomId = created.room.roomId;
     // host 未预设;三名加入者都用「宁」
@@ -398,7 +358,7 @@ describe("RoomRegistry · 联机国号预设与重名前缀(autos 28)", () => {
   });
 
   it("开局:无重名则用原名;未预设座位由引擎从字池分配", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const created = reg.createRoom({ seatCount: 3, botIdx: new Set([2]), hostConfig: { seed: 7 } });
     const roomId = created.room.roomId;
     reg.joinSeat(roomId, "燕");
@@ -410,7 +370,7 @@ describe("RoomRegistry · 联机国号预设与重名前缀(autos 28)", () => {
   });
 
   it("seatMeta/lobbyView 透出预设国号(E7 #19):大厅预告与开局定稿同源", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const created = reg.createRoom({ seatCount: 3, botIdx: new Set(), hostConfig: { seed: 7 } });
     const roomId = created.room.roomId;
     // host(Seat0)不预设国号(入口无此字段);两名加入者撞名「魏」
@@ -470,7 +430,7 @@ describe("RoomRegistry · 重连(attachSeat,ADR-0028)", () => {
 
 describe("RoomRegistry · 解散(dismissRoom)", () => {
   it("host 解散 → 内存与持久化都移除", async () => {
-    const persistence = new InMemoryPersistence();
+    const persistence = new MemoryRoomPersistence();
     const reg = new RoomRegistry(persistence);
     const { room, token } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     reg.dismissRoom(room.roomId, token);
@@ -487,13 +447,13 @@ describe("RoomRegistry · 解散(dismissRoom)", () => {
 
 describe("RoomRegistry · 选图(mapId / setMap)", () => {
   it("createRoom:mapId 初始为 null", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     expect(room.mapId).toBeNull();
   });
 
   it("host setMap 后 mapId 更新 + lobbyView 含 mapId", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, token } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     reg.setMap(room.roomId, "guanzhong", token, VALID_MAP_IDS);
     expect(reg.get(room.roomId)!.mapId).toBe("guanzhong");
@@ -503,7 +463,7 @@ describe("RoomRegistry · 选图(mapId / setMap)", () => {
   });
 
   it("非 host setMap → 403", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     await expectRoomError(
       () => reg.setMap(room.roomId, "guanzhong", "not-host", VALID_MAP_IDS),
@@ -514,19 +474,19 @@ describe("RoomRegistry · 选图(mapId / setMap)", () => {
   });
 
   it("setMap 传不存在的 mapId → 400 且 mapId 不变", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, token } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     await expectRoomError(() => reg.setMap(room.roomId, "ghost", token, VALID_MAP_IDS), 400);
     expect(reg.get(room.roomId)!.mapId).toBeNull();
   });
 
   it("setMap 房间不存在 → 404", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     await expectRoomError(() => reg.setMap("NOPE", "guanzhong", "tok", VALID_MAP_IDS), 404);
   });
 
   it("未选图(startGame 前 mapId=null)→ 报错'请先选择地图'", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, token } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     // 注意:不 setMap,直接 startGame
     let caught: unknown = null;
@@ -560,7 +520,7 @@ describe("clientView · snapshot 消息房间字段(架构待办③:协议自描
   });
 
   it("未开局退化为 lobbyView:started=false、mapId=null、seatCount 齐全", async () => {
-    const reg = new RoomRegistry(new InMemoryPersistence());
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg.createRoom({ seatCount: 4, botIdx: new Set([3]), hostConfig: {} });
     const view = clientView(reg.get(room.roomId)!, new Set(), 0);
     expect(view.type).toBe("lobby");
@@ -573,7 +533,7 @@ describe("clientView · snapshot 消息房间字段(架构待办③:协议自描
 describe("RoomRegistry · 行军自动化(#188)", () => {
   it("人类座位 Roll 相位 ~1s 后服务器代发 rollAndMove(观测流水 + cmd 行)", async () => {
     const events: Record<string, unknown>[] = [];
-    const reg = new RoomRegistry(new InMemoryPersistence(), (_roomId, event) =>
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), (_roomId, event) =>
       events.push(event as Record<string, unknown>),
     );
     const created = reg.createRoom({
@@ -609,7 +569,7 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
   /** 收集型观察者:记录 (roomId, event) 对。 */
   function observed() {
     const events: { roomId: string; event: Record<string, unknown> }[] = [];
-    const reg = new RoomRegistry(new InMemoryPersistence(), (roomId, event) =>
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), (roomId, event) =>
       events.push({ roomId, event: event as Record<string, unknown> }),
     );
     return { reg, events };
@@ -619,9 +579,9 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
     "开局 + host 托管 seat0 → start/autopilot/bot-step 序列 + 终局 bot-stop(game-over)",
     async () => {
       const events: { roomId: string; event: Record<string, unknown> }[] = [];
-      const clock = new ManualClock();
+      const clock = new ManualRoomClock();
       const reg = new RoomRegistry(
-        new InMemoryPersistence(),
+        new MemoryRoomPersistence(),
         (roomId, event) => events.push({ roomId, event: event as Record<string, unknown> }),
         undefined,
         { clock },
@@ -695,7 +655,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
   itSlow(
     "托管单节拍不瞬通(#580):fire-and-forget 单拍只进一步,泵送才续链,guard 续链跑到终局",
     async () => {
-      const clock = new ManualClock();
+      const clock = new ManualRoomClock();
       const { reg, roomId } = await playingRoomWithClock(clock);
       const e = reg.get(roomId)!.engine!;
       await reg.setAutoPilot(roomId, 0, true);
@@ -716,7 +676,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
   itSlow(
     "托管可撤销(#580):收回后泵到时钟排空即停在真人决策点,重开续跑终局",
     async () => {
-      const clock = new ManualClock();
+      const clock = new ManualRoomClock();
       const { reg, roomId } = await playingRoomWithClock(clock);
       const e = reg.get(roomId)!.engine!;
       await reg.setAutoPilot(roomId, 0, true);
@@ -774,7 +734,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
     const { reg, roomId, hostToken } = await setupStartedRoom({ seats: 3, bot: [2] });
     await expectRoomError(() => reg.setAutoPilot(roomId, 2, true), 400); // bot 座位
     await expectRoomError(() => reg.setAutoPilot(roomId, 99, true), 400); // 越界
-    const reg2 = new RoomRegistry(new InMemoryPersistence());
+    const reg2 = new RoomRegistry(new MemoryRoomPersistence());
     const { room } = reg2.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     await expectRoomError(() => reg2.setAutoPilot(room.roomId, 0, true), 409); // 未开局
     void hostToken;
@@ -784,7 +744,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
     "托管单节拍节奏:3 秒窗口内该座位步数 ≤2(2s/步)",
     async () => {
       const events: Record<string, unknown>[] = [];
-      const reg = new RoomRegistry(new InMemoryPersistence(), (_roomId, event) =>
+      const reg = new RoomRegistry(new MemoryRoomPersistence(), (_roomId, event) =>
         events.push(event as Record<string, unknown>),
       );
       const created = reg.createRoom({
@@ -808,7 +768,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
 
   it("托管事件进观测流水(autopilot 事件带座位/开关)", async () => {
     const events: Record<string, unknown>[] = [];
-    const reg = new RoomRegistry(new InMemoryPersistence(), (_roomId, event) =>
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), (_roomId, event) =>
       events.push(event as Record<string, unknown>),
     );
     const created = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: { seed: 5 } });
@@ -821,7 +781,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
 
   it("ADR-0014 房间生命周期行进对局日志 + logSink 增量钩子(开局/托管/解散)", async () => {
     const flushed: Array<{ gameId: string; len: number }> = [];
-    const reg = new RoomRegistry(new InMemoryPersistence(), undefined, (room) =>
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, (room) =>
       flushed.push({ gameId: room.engine!.gameId, len: room.engine!.log.length }),
     );
     const created = reg.createRoom({
@@ -860,7 +820,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
   }, 60000);
 
   it("持久化含 autoPilot:重启恢复保留托管", async () => {
-    const persistence = new InMemoryPersistence();
+    const persistence = new MemoryRoomPersistence();
     const reg1 = new RoomRegistry(persistence);
     const created = reg1.createRoom({
       seatCount: 2,
@@ -1054,7 +1014,7 @@ describe("RoomRegistry · 提交者座位校验", () => {
 
 describe("RoomRegistry · 持久化恢复(restoreAll)", () => {
   it("新 registry 共享同一 persistence → restoreAll 恢复房间(引擎/hostSeat/相位/mapId)", async () => {
-    const persistence = new InMemoryPersistence();
+    const persistence = new MemoryRoomPersistence();
     const reg1 = new RoomRegistry(persistence);
     const created = reg1.createRoom({
       seatCount: 3,
@@ -1088,7 +1048,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
   function observedWith(opts?: { decisionTimeoutMs?: number }) {
     const events: Record<string, unknown>[] = [];
     const reg = new RoomRegistry(
-      new InMemoryPersistence(),
+      new MemoryRoomPersistence(),
       (_roomId, event) => events.push(event as Record<string, unknown>),
       undefined,
       opts,
@@ -1099,10 +1059,10 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
 
   it("人类座位停摆超时 → 看门狗代开托管(by:watchdog 观测行+对局日志行+对局继续)", async () => {
     // 手泵时钟:代开托管后链 2s/步全经注入时钟(接管时代 0ms 直推的旧泵法不再适用)
-    const clock = new ManualClock();
+    const clock = new ManualRoomClock();
     const events: Record<string, unknown>[] = [];
     const reg = new RoomRegistry(
-      new InMemoryPersistence(),
+      new MemoryRoomPersistence(),
       (_roomId, event) => events.push(event as Record<string, unknown>),
       undefined,
       { decisionTimeoutMs: 25, clock },
@@ -1148,10 +1108,10 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
     // 零 autopilot 事件 + 发动未发生,双锚都红)。布景同 caopi-skill-choice-online
     // (armHero 直授+setStamina 过阈开窗),停摆武装经 applyCommand 触发的
     // 驱动链出口(链停真人座位→#118 stall 上表),超时到点泵送。
-    const clock = new ManualClock();
+    const clock = new ManualRoomClock();
     const events: Record<string, unknown>[] = [];
     const reg = new RoomRegistry(
-      new InMemoryPersistence(),
+      new MemoryRoomPersistence(),
       (_roomId, event) => events.push(event as Record<string, unknown>),
       undefined,
       { decisionTimeoutMs: 25, clock },
@@ -1330,7 +1290,7 @@ describe("窥探投影(ADR-0016 · #575 即时窥探)", () => {
 
 describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略", () => {
   it("托管接手出牌阶段时按策略打出横征暴敛", async () => {
-    const { reg, roomId } = await playingRoomWithClock(new ManualClock());
+    const { reg, roomId } = await playingRoomWithClock(new ManualRoomClock());
     const e = reg.get(roomId)!.engine!;
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 0, ["横征暴敛"]);
@@ -1343,8 +1303,8 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
   });
 
   it("代驾座位按策略应答反应窗:识破自保划算才拆,策略答案透传 respondReaction(cmd 行锚)", async () => {
-    const clock = new ManualClock();
-    const reg = new RoomRegistry(new InMemoryPersistence(), undefined, undefined, { clock });
+    const clock = new ManualRoomClock();
+    const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
     const { roomId } = await playingRoom(reg);
     const e = reg.get(roomId)!.engine!;
     // seat0 持横征暴敛(可用即用,公告开识破窗),seat1 持识破诡计(被询座位,托管代驾)
@@ -1381,8 +1341,8 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
     async () => {
       // 整局实骑 ~50s 量级:#789 数值平衡后该种子局时长贴近 bun 默认 60s 预算,冷跑偶发超时——
       // 预算放宽到 120s(非慢化,只给满载首跑留余量)。
-      const clock = new ManualClock();
-      const reg = new RoomRegistry(new InMemoryPersistence(), undefined, undefined, { clock });
+      const clock = new ManualRoomClock();
+      const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
       const { roomId, token, guestToken } = await playingRoom(reg);
 
       // 首连下发摘要，之后在校准节点随事件批下发快照。

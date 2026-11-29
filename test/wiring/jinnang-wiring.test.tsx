@@ -254,7 +254,7 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   );
   reminders.length = 0;
   const sounded = () => reminders.map(({ source }) => source);
-  const remainingWindow = () => snap().reaction!.windowMs;
+  const remainingWindow = () => snap().pendingReaction!.view.windowMs;
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
   const firstDeadline = useGameStore.getState().reactionDeadlineAt;
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
@@ -273,7 +273,7 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   expect(previousReminder.hasAttribute("src")).toBe(true);
   completeCommand();
   // 原出牌者即时反识破。只有回到本座的后续窗再响一次。
-  expect(snap().reaction?.cardId).toBe("识破诡计");
+  expect(snap().pendingReaction?.view.cardId).toBe("识破诡计");
   expect(useGameStore.getState().reactionDeadlineAt).toBeGreaterThan(firstDeadline!);
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
   expect(sounded()).toEqual([opening, late, opening]);
@@ -322,7 +322,7 @@ it("bot 同批答完时，根牌亮相与公开目标席同时出现", async () 
   writeEngine((game) => {
     expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
   });
-  expect(snap().reaction).toBeNull();
+  expect(snap().pendingReaction).toBeNull();
 
   const events = extractBatchEvents(engine, redactEvents(engine.gameEvents, 0));
   let playback!: Promise<void>;
@@ -375,7 +375,7 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
     0,
     undefined,
     null,
-    before.reaction,
+    before.pendingReaction?.view,
   );
   await act(() => present(events, createEngineSink()));
   expect(status()).toBe(resumed);
