@@ -31,12 +31,6 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
         <p>
           {city.tile.name} · {row.change}
         </p>
-        {row.actorSeat !== null &&
-          holding == null &&
-          row.origin === undefined &&
-          cash.length === 0 && (
-            <p className="city-settlement-bonus">{board.seats[row.actorSeat].guohao}</p>
-          )}
         {owner !== null && (
           <p className="city-settlement-bonus">
             {owner.guohao} · {owner.level} 级 · 防御 {owner.defense}/{fullDefenseOf(owner.level)}
@@ -195,16 +189,14 @@ function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoa
   return (
     <div className="city-settlement-income">
       <h2>第 {round.number} 轮结算</h2>
-      <p>{round.complete && income.size === 0 ? "本轮无守城收益" : "守城收益"}</p>
-      {income.size > 0 && (
-        <ul>
-          {Array.from(income, ([seat, amount]) => (
-            <li key={seat}>
-              {board.seats[seat].guohao} {signedMoney(amount)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <p>守城收益</p>
+      <ul>
+        {Array.from(income, ([seat, amount]) => (
+          <li key={seat}>
+            {board.seats[seat].guohao} {signedMoney(amount)}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

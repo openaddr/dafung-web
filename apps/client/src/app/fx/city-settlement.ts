@@ -28,7 +28,7 @@ export interface CitySettlementRow {
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
-  /** null 是归无主；未提供持有态的自动说明或恢复后到账只显示文字。 */
+  /** null 表示城池归无主。重连后单独到账的奖励没有持有态。 */
   readonly holding?: SettledHolding | null;
   readonly cash: readonly CityPayment[];
   readonly origin?: CityDamageOrigin;
@@ -230,13 +230,6 @@ export function collectCitySettlement(
       });
       break;
     }
-    case "propertyRejected":
-      addCity(event.propertyId, {
-        actorSeat: seat(),
-        change: event.reason === "maxed" ? "城池已满级" : "银两不足，本次未购地",
-        cash: [],
-      });
-      break;
     case "propertyDamaged": {
       // 攻陷后的归属和防御由紧随扣防的易主事件报告。
       if (event.impact === "conquest") break;
@@ -352,9 +345,6 @@ export function collectCitySettlement(
       }
       break;
     }
-    case "roundEnded":
-      add({ kind: "round", number: event.round, complete: false, cash: [] });
-      break;
     case "roundStarted":
     case "gameOver": {
       const round = readout.filter((entry) => entry.kind === "round").at(-1);

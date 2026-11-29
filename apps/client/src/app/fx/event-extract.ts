@@ -528,7 +528,6 @@ export function extractBatchEvents(
     const cardCue = cardCues.get(i);
     if (cardCue !== undefined && ev.kind !== "duelResolved") events_.push(cardCue);
     switch (ev.kind) {
-      case "roundEnded":
       case "roundStarted":
         break;
       case "gameStarted":
@@ -658,8 +657,6 @@ export function extractBatchEvents(
         });
         break;
       }
-      case "propertyRejected":
-        break;
       case "cashChanged": {
         const fireWall = ev.cityReward?.fireWall;
         const waiting = fireWall?.stage === "awaitingImpact";
@@ -1025,10 +1022,8 @@ export function extractBatchEvents(
       case "jinnangDrawn": {
         const seat = eventSeat(state.players, ev);
         const ownDraw = seat === selfSeat;
-        const text = `${guohaoOf(state, seat)} 摸 ${ev.count} 张锦囊`;
         if (ev.reason === "turnStart") {
           if (ownDraw) events_.push(drawSound);
-          note(text);
         } else if (ev.reason === "cityPassed") {
           passedCityDraws.push({
             seat,
@@ -1048,13 +1043,9 @@ export function extractBatchEvents(
             !sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex }) ||
             arrivalReport.cards === 0
           ) {
-            note(`${board.at(ev.tileIndex).name} · ${text}`);
+            note(`${board.at(ev.tileIndex).name} · ${guohaoOf(state, seat)} 摸 ${ev.count} 张锦囊`);
           }
         }
-        break;
-      }
-      case "jinnangReshuffled": {
-        note(`弃牌堆 ${ev.count} 张洗回牌库`);
         break;
       }
       case "jinnangExhausted": {

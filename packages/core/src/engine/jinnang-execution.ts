@@ -133,9 +133,8 @@ function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] 
 /** 弃牌堆洗回牌库(牌库耗尽的正式机制,非防御逻辑):弃牌堆骰序(diceShuffle 单源,
  *  g.dice 驱动——与开局 buildJinnangDeck 同一随机源,rngState 随快照序列化,联机/恢复
  *  确定性一致)整体洗成新牌库,弃堆清空,公开计数同步。宣告走事件面:对局日志一行
- *  (jinnangReshuffle 机读前缀)+ jinnangReshuffled 事件(count=洗回张数;洗后牌序是
- *  暗信息,事件不带牌 id——ADR-0016,比保密口径只少不多);浮字由 fx 面消费事件派生
- *  (event-extract,单机/联机同通路,引擎侧不推)。 */
+ *  (jinnangReshuffle 机读前缀)与 jinnangReshuffled 事件。事件只含洗回张数，
+ *  洗后牌序按 ADR-0016 保密。 */
 function reshuffleDiscardIntoDeck(g: GameEngine, seat: number): void {
   const deck = diceShuffle(g.jinnangDiscard, g.dice);
   g.jinnangDeck = deck;

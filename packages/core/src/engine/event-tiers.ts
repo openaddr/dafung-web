@@ -72,7 +72,11 @@ export const EVENT_TIERS = {
     why: "折叠推进回合并清理待处理抉择，出牌阶段由校准确认。提取时清空行军游标，终局从最后一个实际开始的回合切批",
   },
   roundStarted: { fold: "must-fold", fx: "presented", why: "确认上一轮守城收益结算结束" },
-  roundEnded: { fold: "must-fold", fx: "presented", why: "打开当轮守城收益结算读数" },
+  roundEnded: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "同步轮次锚点。守城收益从实际入账开始显示",
+  },
   gameOver: {
     fold: "must-fold",
     fx: "silent",
@@ -137,8 +141,8 @@ export const EVENT_TIERS = {
   },
   propertyRejected: {
     fold: "declarative",
-    fx: "presented",
-    why: "银两不足或城池满级时报告权威跳过原因，回合收场随 turnStarted 结算",
+    fx: "silent",
+    why: "公布自动略过城池抉择的原因，玩家可在战报查阅",
   },
   exhaustionResolved: {
     fold: "must-fold",
@@ -242,12 +246,12 @@ export const EVENT_TIERS = {
   jinnangDrawn: {
     fold: "must-fold",
     fx: "presented",
-    why: "手牌数+count/牌库数-count(内容暗牌不折,ADR-0016);右栏公示摸牌数量",
+    why: "更新手牌和牌库张数，手牌内容按座位裁剪。行军显示额外摸牌，本席保留摸牌声",
   },
   jinnangReshuffled: {
     fold: "must-fold",
-    fx: "presented",
-    why: "弃牌堆骰序洗回牌库:牌库数+count/弃堆清零(count=弃堆全量转移,精确折);洗后牌序=暗信息不折(中途洗牌随批全量,已登记 CALIBRATION_EVENT_KINDS);右栏公示洗牌数量",
+    fx: "silent",
+    why: "弃牌堆全量洗回，牌库增加 count 张，弃牌堆清空。洗后牌序为暗信息，洗牌张数记入战报",
   },
   jinnangExhausted: {
     fold: "declarative",

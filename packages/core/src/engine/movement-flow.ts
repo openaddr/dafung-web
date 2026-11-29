@@ -449,7 +449,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   const owner = g.findOwner(def.id);
   if (owner == null) {
     // 无主城(含分歧点城)。ADR-0013:选项集经注册表计算;买不起时仅剩默认
-    // 行为「不取」→ 自动执行(战报+浮字),不进决策相位(原 L51 内联预检迁入注册表)。
+    // 行为「不取」→ 自动执行并记入战报，不进入决策相位。
     // pendingLand 承载购地抉择，落格结果随权威进度同步并用于诊断。
     g.pendingLand = { kind: "PropertyAvailable", propertyId: def.id };
     g.lastLandOutcome = { kind: "PropertyAvailable", property: def };

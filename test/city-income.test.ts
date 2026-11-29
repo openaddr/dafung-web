@@ -226,7 +226,7 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   expect(e.turnPhase).toBe("AwaitingSkillChoice");
   expect(e.players.map(({ cash }) => cash)).toEqual(cashBefore);
   expect(e.gameEvents.filter((ev) => ev.kind === "roundEnded")).toHaveLength(1);
-  expect(readSettlement(e)).toMatchObject({ kind: "round", number: 1, complete: false, cash: [] });
+  expect(readSettlement(e)).toBeUndefined();
 
   submit(e, { type: "respondSkillChoice", seat: anchor, use: false });
   expect(e.turnPhase).toBe("AwaitingSkillChoice");
