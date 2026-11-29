@@ -360,7 +360,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
   });
 });
 
-describe("额外回合的联机命令与事件批", () => {
+describe("额外回合与识破的联机命令和事件批", () => {
   it("本轮末席的额外回合可在存档恢复后接续，洗回再出仍先走完原轮", () => {
     let authority = makeEngine();
     finishSetupLeavingCitiesUnowned(authority, "prop-jinyang", "prop-youzhou", "prop-linzi");
@@ -452,7 +452,7 @@ describe("额外回合的联机命令与事件批", () => {
     finishSetupLeavingCitiesUnowned(authority, "prop-jinyang");
     const active = authority.activeIndex;
     const responder = 1 - active;
-    const cardId = "挟天子以令诸侯";
+    const cardId = "军情密探";
     giveJinnang(authority, active, [cardId, "横征暴敛"]);
     giveJinnang(authority, responder, ["识破诡计"]);
     setJinnangPiles(authority, ["半路杀出"], []);
@@ -465,6 +465,7 @@ describe("额外回合的联机命令与事件批", () => {
     const cash = replica.snapshot.players[active].cash;
 
     submit({ type: "useJinnang", cardId });
+    submit({ type: "useJinnang", cardId, targets: [responder] });
     expect(replica.snapshot.turnPhase).toBe("AwaitingReaction");
     expect(replica.snapshot.jinnangDiscard).toEqual([cardId]);
     expect(replica.snapshot.players[active].jinnangHand).toEqual(["横征暴敛"]);
@@ -503,7 +504,8 @@ describe("额外回合的联机命令与事件批", () => {
     let authority = makeEngine(7, seats);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["横征暴敛", "识破诡计"]);
-    for (const seat of [1, 2, 3]) giveJinnang(authority, seat, ["识破诡计"]);
+    giveJinnang(authority, 1, ["识破诡计", "识破诡计"]);
+    for (const seat of [2, 3]) giveJinnang(authority, seat, ["识破诡计"]);
     const replica = seatReplicaForTest(authority, 0);
     const submit = (command: GameCommand) => submitAndFold(authority, replica, 0, command);
     const counter = (seat: number) =>
@@ -519,21 +521,18 @@ describe("额外回合的联机命令与事件批", () => {
     counter(1);
     decline(2);
     decline(3);
-    counter(0);
-    decline(2);
-    const beforeLast = decline(3);
-    expect(authority.pendingReaction?.view.userSeat).toBe(0);
+    const beforeLast = counter(0);
+    expect(authority.pendingReaction?.view).toMatchObject({ userSeat: 0, queriedBySeat: [1] });
     expect(beforeLast.map(({ kind }) => kind)).not.toContain("jinnangRestored");
     expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10000, 10000, 10000, 10000]);
 
     const saved = JSON.parse(JSON.stringify(authority.snapshot()));
     authority = makeEngine(7, seats);
     authority.restoreFromSnapshot(saved);
-    decline(2);
-    const result = decline(3);
+    const result = decline(1);
     const firstCash = result.findIndex(({ kind }) => kind === "cashChanged");
     expect(result.slice(firstCash - 2, firstCash)).toMatchObject([
-      { kind: "reactionAnswered", seat: 3, use: false, spentCards: [] },
+      { kind: "reactionAnswered", seat: 1, use: false, spentCards: [] },
       { kind: "jinnangRestored", cardId: "横征暴敛", seat: 0 },
     ]);
     expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10600, 9800, 9800, 9800]);

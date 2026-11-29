@@ -477,7 +477,7 @@ export function clientView(
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
  *    · reactionAnswered 只给持牌席回读自己的应答牌位与实际扣牌位置。
  *    · reactionOpened 的 jinnang 窗——view.queriedBySeat 是 per-seat private 档(god-view
- *      全集 = 谁持识破诡计,#281/ADR-0016 同案)。裁剪口径=**身份匿名、数量保留**:
+ *      全集 = 哪些持牌者被询问,#281/ADR-0016 同案)。裁剪口径=**身份匿名、数量保留**:
  *      接收座位在列保留自己座位,其余一律置换 ANON_SEAT。数量必须保留:折叠器
  *      (event-fold.ts)闭窗算术「应答数 ≥ queriedBySeat.length」按此数组长度收窗,清零
  *      会让非被询问端在首条应答即误闭窗、第二条应答触发「无挂起反应窗」契约炸出;且

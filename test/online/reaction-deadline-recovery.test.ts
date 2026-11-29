@@ -104,7 +104,7 @@ async function seedPlayingRoom(persistence: FileRoomPersistence) {
       engine.offeredCapitals[0],
     );
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(engine, 0, ["连环计"]);
+  giveJinnang(engine, 0, ["连环计", "识破诡计"]);
   giveJinnang(engine, 1, ["识破诡计", "火烧连营", "识破诡计"]);
   giveJinnang(engine, 2, ["识破诡计"]);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
@@ -248,7 +248,8 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         return next != null && next.seq !== seq ? next.seq : undefined;
       }, "首次重连前超时处理已保存");
 
-      const next = await connect(2);
+      const next = await connect(0);
+      const witness = await connect(2);
       const afterCounter = await connect(1);
       if (next.snapshot.pendingReaction === null) throw new Error("超时后缺少反识破窗");
       const newSeq = next.snapshot.pendingReaction.seq;
@@ -257,8 +258,9 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         reactionTiming: { seq: newSeq, remainingMs: WINDOW_MS },
         pendingReaction: { answers: [], view: { cardId: "识破诡计", userSeat: 1 } },
       });
-      expect(decisionPointOf(next.snapshot)).not.toBe(late.decisionPoint);
-      expect(next.snapshot.players[2].jinnangHand).toEqual(["识破诡计"]);
+      expect(witness.snapshot.decisionPoint).toBeNull();
+      expect(witness.snapshot.reactionTiming).toBeUndefined();
+      expect(witness.snapshot.players[2].jinnangHand).toEqual(["识破诡计"]);
       expect(afterCounter.snapshot.players[1].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
       const responseAudit = next.snapshot.log.filter((line) =>
         line.detail.startsWith("reactionRespond "),
@@ -268,12 +270,14 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         `reactionRespond seat=${next.snapshot.players[2].id} use=0 card=-`,
       ]);
       expect(await submit(afterCounter.peer, counter)).toEqual(receipt);
-      expect(await submit(next.peer, late)).toEqual(rejected);
+      expect(await submit(witness.peer, late)).toEqual(rejected);
       expect(
         await submit(next.peer, {
-          ...late,
+          roomId,
+          seat: 0,
           decisionPoint: decisionPointOf(next.snapshot),
           submissionId: "新窗不用",
+          cmd: { type: "respondReaction", seat: 0, use: false },
         }),
       ).toMatchObject({ outcome: "accepted" });
     } finally {

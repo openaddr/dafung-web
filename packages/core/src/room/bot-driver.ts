@@ -34,7 +34,7 @@ export function decisionSeatOf(e: GameEngine): number {
 }
 
 /** 反应窗被询问座位集(#281):与引擎 reactionQueriedOf 同一公式的传输层镜像——
- *  jinnang 窗=持识破者全集,march 窗=[城主]。多座位可同时被询问(AOE),故不适用
+ *  jinnang 窗=queriedBySeat,march 窗=[城主]。多座位可同时被询问(AOE),故不适用
  *  单一 decisionOwner 语义。客户端消费方为 controllers/reaction.ts。 */
 export function reactionQueriedSeats(view: ReactionView): number[] {
   return view.kind === "jinnang" ? view.queriedBySeat : [view.ownerSeat];

@@ -368,7 +368,7 @@ function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex:
 }
 
 /** 锦囊宣布与反应窗挂点(#281):出牌扣账 → 公开事件(jinnangAnnounced 事件浮字+出牌指示线,fx 面派生)→
- *  JinnangAnnounced 时机 → 持识破诡计者(使用者除外)询问窗;无有效识破则照常执行。
+ *  JinnangAnnounced 时机 → 仅向持识破且受此牌影响的其他诸侯开窗;无有效识破则照常执行。
  *  主动技不经此口(fireHeroSkill 直结算,#229 口径:主动技不可被识破);反应牌不经
  *  出牌阶段「唯反应」灰置,根窗永不挂反应牌——识破自身的反制走 reaction-window
  *  链环窗(payload.counter,反识破,#571 ADR-0060)。 */
@@ -383,17 +383,23 @@ function settleJinnangPlay(
   consumeJinnangCard(g, user, def.id, handIndex); // 出牌即扣账，被识破也不回手。
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
+  let responseTargetSeats: number[];
   if (def.targetDomain === "one-city") {
     const splash = fireWallSplashCities(g, requireCenter(def, targets));
     const cityIds: number[] = [];
     const owners = new Set<number>();
+    const affectedOwners = new Set<number>();
     for (const { tileIndex, ownerSeat, immune } of splash) {
       if (ownerSeat === null) continue;
       owners.add(ownerSeat);
-      if (!immune) cityIds.push(tileIndex);
+      if (!immune) {
+        cityIds.push(tileIndex);
+        affectedOwners.add(ownerSeat);
+      }
     }
     announcedSeats = [...owners].sort((a, b) => a - b);
     reactionTargets = { kind: "city", ids: cityIds };
+    responseTargetSeats = [...affectedOwners];
   } else {
     const levyAll = def.targetDomain === "all-others";
     announcedSeats = levyAll
@@ -402,6 +408,7 @@ function settleJinnangPlay(
         ? [userSeat]
         : [...targets];
     reactionTargets = { kind: "seat", ids: announcedSeats };
+    responseTargetSeats = announcedSeats;
   }
   // 出牌宣告走 JinnangAnnounced 时机产事件:fx 面=出牌指示线+文案浮字(#719 死写删除)
   g.dispatchMoment("JinnangAnnounced", {
@@ -411,8 +418,8 @@ function settleJinnangPlay(
     targetSeats: announcedSeats,
     ...(reactionTargets.kind === "city" ? { targetTiles: reactionTargets.ids } : {}),
   }); // 时机·JinnangAnnounced:锦囊宣布、结算前(识破诡计反应窗挂点)
-  const queried = counterResponders(g, userSeat);
-  if (queried.length === 0 || reactionTargets.ids.length === 0) {
+  const queried = counterResponders(g, userSeat, responseTargetSeats);
+  if (queried.length === 0) {
     executeJinnang(g, user, userSeat, def, targets);
     settleJinnangExit(g);
     return;

@@ -151,21 +151,19 @@ it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征�
   for (const peer of [shu, wei]) {
     expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual(cash);
     expect(peer.view.reaction?.seq).not.toBe(rootSeq);
-    expect(peer.view.reaction?.deadlineAt).toBe(room.now() + 1000);
   }
+  expect(shu.view.reaction).toMatchObject({ canRespond: true, deadlineAt: room.now() + 1000 });
+  expect(wei.view.reaction).toMatchObject({ canRespond: false, deadlineAt: null });
   weiWire.sendRaw(firstPlay);
   expect(await wei.readUntil(receiptFor(submission.submissionId), "原应答的重发回执")).toEqual(
     firstReceipt,
   );
-  expect(wei.view.reaction).toMatchObject({ canRespond: true, answered: false });
+  expect(wei.view.decisionPoint).toBeNull();
 
-  expect(shu.view.reaction).toMatchObject({ canRespond: true });
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  await wei.readUntil(answerFrame(0), "蜀反识破，魏尚待应答");
-  expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
   const continued = await Promise.all(
-    [shu, wu, wei].map((peer) => peer.readUntil(answerFrame(2), "反识破续窗")),
+    [shu, wu, wei].map((peer) => peer.readUntil(answerFrame(0), "蜀反识破")),
   );
   for (const frame of continued) {
     expect(frame.events).toContainEqual(
@@ -178,9 +176,9 @@ it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征�
     );
   }
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
+  expect(wu.view.reaction).toMatchObject({ canRespond: true });
+  expect(wei.view.reaction).toMatchObject({ canRespond: false });
   expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await wei.readUntil(answerFrame(1), "续窗吴已不出");
-  expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
   await Promise.all(
     [shu, wu, wei].map((peer) =>
       peer.readUntil(eventFrame("jinnangRestored"), "反识破恢复横征暴敛"),
@@ -307,7 +305,7 @@ it.each([
   }
 });
 
-it("行动席在反识破窗遣散名将后仍能应答，同窗其他席沿用原授权和期限", async () => {
+it("行动席在反识破窗遣散名将后仍能应答，原截止时间保留", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
     giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
     giveJinnang(game, 2, ["识破诡计"]);
@@ -333,10 +331,9 @@ it("行动席在反识破窗遣散名将后仍能应答，同窗其他席沿用�
     [actor, wei].map((player) => player.readUntil(eventFrame("reactionOpened"), "反识破窗")),
   );
   const actorPoint = actor.view.decisionPoint;
-  const weiPoint = wei.view.decisionPoint;
   const timing = opened.reactionTiming;
-  if (actorPoint === null || weiPoint === null || timing === undefined)
-    throw new Error("反识破窗缺少受问席授权或期限");
+  if (actorPoint === null || timing === undefined) throw new Error("反识破窗缺少受问席授权或期限");
+  expect(wei.view.decisionPoint).toBeNull();
   await room.advance(125);
 
   const isDismissalReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
@@ -348,19 +345,15 @@ it("行动席在反识破窗遣散名将后仍能应答，同窗其他席沿用�
   const [dismissed, witnessed] = await Promise.all(
     [actor, wei].map((player) => player.readUntil(eventFrame("heroDismissed"), "周瑜遣散事件")),
   );
-  for (const frame of [dismissed, witnessed]) {
-    expect(frame.reactionTiming).toEqual({
-      seq: timing.seq,
-      remainingMs: timing.remainingMs - 125,
-    });
-  }
+  expect(dismissed.reactionTiming).toEqual({
+    seq: timing.seq,
+    remainingMs: timing.remainingMs - 125,
+  });
+  expect(witnessed.reactionTiming).toBeUndefined();
   expect(actor.view.snapshot.players[0].heroes).toEqual([]);
   expect(actor.view.reaction).toMatchObject({ canRespond: true, answered: false });
   const currentActorPoint = actor.view.decisionPoint;
-  expect(wei.view.decisionPoint).toBe(weiPoint);
-  expect(wei.act({ type: "pass" }, weiPoint)).toEqual({ status: "submitted" });
-  await actor.readUntil(answerFrame(2), "同窗魏凭原授权应答");
-  expect(actor.view.reaction).toMatchObject({ canRespond: true, answered: false });
+  expect(wei.view.decisionPoint).toBeNull();
   expect(actor.act({ type: "selectCard", handIndex: 0 }, currentActorPoint)).toEqual({
     status: "draft",
   });

@@ -159,7 +159,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "他人宣布锦囊时，可在反应窗打出，使整张锦囊失效。识破亦可被识破。",
+    text: "当他人的锦囊以你或你名下的受击城池为目标时，可在反应窗打出，使整张锦囊失效。也可反识破针对你的识破。",
     effect: { kind: "counter" },
   },
   {
