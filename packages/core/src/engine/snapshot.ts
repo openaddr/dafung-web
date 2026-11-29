@@ -18,6 +18,7 @@ import type { GameEvent } from "./game-events";
 import type { CityDamageEntry } from "./city-damage";
 import { HEROES } from "./heroes";
 import { netWorth } from "./networth";
+import { copyJinnangCounterView } from "./reaction-window";
 
 /** 快照珍宝行(只存展示字段;价格由 guidePriceOf(level) 派生,不进协议)。
  *  #1146 增量字段:kind/skillId=技能书实例标识(书=习得器,学技后按 id 出册,二者随
@@ -216,7 +217,9 @@ function clonePendingReaction(
           userSeat: pr.view.userSeat,
           targets: { ...pr.view.targets, ids: [...pr.view.targets.ids] },
           queriedBySeat: [...pr.view.queriedBySeat],
-          ...(pr.view.counter != null ? { counter: { ...pr.view.counter } } : {}),
+          ...(pr.view.counter === undefined
+            ? {}
+            : { counter: copyJinnangCounterView(pr.view.counter) }),
           windowMs: pr.view.windowMs,
         }
       : {

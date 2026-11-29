@@ -182,8 +182,10 @@ export const TESTIDS = {
   duelVerdict: "duel-verdict",
 
   // ── 反应窗 ──
-  /** 顶栏右上入口，仅本席有真实应答窗时呈现。 */
+  /** 当前可答窗收起时的入口，位于顶栏或正查阅的弹窗题头。 */
   reactionEntry: "reaction-entry",
+  reactionMinimize: "reaction-minimize",
+  reactionHand: "reaction-hand",
   /** 进入应答后的右栏动作条。 */
   reactionBanner: "reaction-banner",
   /** 反应窗的来者和事件名称。 */

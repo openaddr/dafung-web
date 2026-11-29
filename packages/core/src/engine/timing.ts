@@ -145,6 +145,8 @@ export interface MomentCtx {
   reaction?: true;
   /** 公告指向的座位。识破指向当前被拆锦囊的使用者。 */
   targetSeats?: number[];
+  /** 城目标锦囊的实际受击城格。城池全免伤时为空数组。 */
+  targetTiles?: number[];
   /** 跳回合缘由(TurnSkipImposed):jinnang=缓兵之计 / exhaustion=体力耗竭善后 /
    *  xingshang=行殇追加(#1377;行殇过滤只认 exhaustion,本笔不复触发行殇,防递归)。 */
   reason?: "jinnang" | "exhaustion" | "xingshang";

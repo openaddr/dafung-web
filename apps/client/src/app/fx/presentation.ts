@@ -15,6 +15,7 @@ import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
+import type { PublicCardsCue } from "./public-cards";
 import { DUEL } from "./timings";
 
 /** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
@@ -61,6 +62,13 @@ export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): Marc
 }
 
 export type MarchDuelResult = "stopped" | "tie" | "escaped";
+
+export function marchDuelResultOf(
+  inspectionSeat: number,
+  winnerSeat: number | null,
+): MarchDuelResult {
+  return winnerSeat === inspectionSeat ? "stopped" : winnerSeat === null ? "tie" : "escaped";
+}
 
 type MarchActor = MarchRoll & { guohao: string; colorIndex: number };
 
@@ -155,6 +163,7 @@ export type PresentationEvent =
     }
   | { kind: "marchReadout"; readout: MarchReadout }
   | { kind: "citySettlement"; readout: CitySettlementReadout | null }
+  | PublicCardsCue
   | CashPresentationEvent
   | TreasureExplorationEvent
   | {

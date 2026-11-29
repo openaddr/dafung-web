@@ -436,6 +436,8 @@ export interface JinnangAnnouncedBody {
   /** 反应牌的实际消耗已随收窗应答交付。 */
   reaction?: true;
   targetSeats: number[];
+  /** 城目标锦囊公布受击城格，空数组表示这一张牌无受击城。 */
+  targetTiles?: number[];
 }
 /** 回合摸牌后进入出牌阶段，或城损技能应答后收尾时的权威相位。 */
 export interface JinnangPhaseResumedBody {
@@ -745,6 +747,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     ...(ctx.handIndex !== undefined ? { handIndex: ctx.handIndex } : {}),
     ...(ctx.reaction === true ? { reaction: true } : {}),
     targetSeats: [...requireMomentField(ctx.targetSeats, "JinnangAnnounced.targetSeats")],
+    ...(ctx.targetTiles === undefined ? {} : { targetTiles: [...ctx.targetTiles] }),
   }),
 };
 

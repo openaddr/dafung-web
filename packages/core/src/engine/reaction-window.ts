@@ -10,6 +10,28 @@ import { REACTION_WINDOW_MS } from "./constants";
 import { heroDieFaces } from "./skills"; // 拼点骰面数单源(#1390):持英姿者七面
 
 // ── 反应窗类型(#281,ADR-0017;#326 types.ts 解散,ADR-0019 类型随域走)────────
+export interface JinnangCounterView {
+  rootCardId: string;
+  rootUserSeat: number;
+  negatesRoot: boolean;
+  /** 上一张被本环实际拆掉的识破。直接拆根计时没有上一张识破。 */
+  countered: Pick<ReactionCardSpend, "seat" | "cardId"> | null;
+}
+
+export function copyJinnangCounterView({
+  rootCardId,
+  rootUserSeat,
+  negatesRoot,
+  countered,
+}: JinnangCounterView): JinnangCounterView {
+  return {
+    rootCardId,
+    rootUserSeat,
+    negatesRoot,
+    countered: countered === null ? null : { seat: countered.seat, cardId: countered.cardId },
+  };
+}
+
 /** 锦囊宣布反应窗的公开载荷:挂起点公告(哪个结算点、牌、使用者、目标)+ 被询问集。
  *  可见性登记(ADR-0016 投影白名单;redact 改造归传输层下一道缝,字段形状已按两档可投影设计):
  *  - public:cardId/userSeat/targets/counter —— 出牌本就公开事件,全员可见;
@@ -26,7 +48,7 @@ export interface JinnangReactionView {
   /** 原锦囊的受击城格或受影响座位，随反识破链沿用。 */
   targets: { kind: "city" | "seat"; ids: number[] };
   /** 当前识破站住时，根计作废或恢复。 */
-  counter?: { rootCardId: string; rootUserSeat: number; negatesRoot: boolean };
+  counter?: JinnangCounterView;
   /** [per-seat private] 被询问座位集(持识破诡计者,使用者除外;god-view 全集,投影见类型头注释)。 */
   queriedBySeat: number[];
   /** 开窗时长(毫秒,#284):引擎开窗时查 `constants.ts` `REACTION_WINDOW_MS` 写入,
@@ -59,7 +81,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 
 /** 反应窗公告载荷的开窗前形状(#284):windowMs 不由各挂点构造时散抄常量表,
  *  引擎开新窗(openReactionWindow)时按窗种类查 REACTION_WINDOW_MS 统一写入。 */
-export type ReactionViewSeed = DistributiveOmit<ReactionView, "windowMs" | "counter">;
+export type ReactionViewSeed = DistributiveOmit<ReactionView, "windowMs">;
 
 /** 每个被询问座位各答一次。用牌应答携带该张锦囊的手牌位置。 */
 export interface ReactionAnswer {
@@ -184,13 +206,6 @@ export function openReactionWindow(
   const windowMs =
     g.reactionWindowMsOverride > 0 ? g.reactionWindowMsOverride : REACTION_WINDOW_MS[viewSeed.kind];
   const view: ReactionView = { ...viewSeed, windowMs };
-  if (view.kind === "jinnang" && payload.kind === "counter") {
-    view.counter = {
-      rootCardId: payload.root.cardId,
-      rootUserSeat: payload.root.userSeat,
-      negatesRoot: payload.negatesRoot,
-    };
-  }
   const pr: PendingReaction = { seq: nextJinnangSeq(g), view, answers: [], payload };
   g.pendingReaction = pr; // 先入引擎态:bot 即席决策与快照投影都读引擎公开字段
   const user = g.players[view.userSeat];
@@ -360,26 +375,24 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
       result: { kind: "counter", userSeat: payload.userSeat },
     });
   }
-  const root = payload.kind === "jinnang" ? payload : payload.root;
-  announceCounterLink(
-    g,
-    play,
-    payload.userSeat,
-    { userSeat: root.userSeat, cardId: root.cardId, targets: root.targets },
-    view.targets,
-    payload.kind === "jinnang" || !payload.negatesRoot,
-  );
+  announceCounterLink(g, play, payload, view.targets);
 }
 
 /** 反识破逐环沿用根计影响范围，只询问本环出牌者之外的持牌诸侯。 */
 function announceCounterLink(
   g: GameEngine,
   { seat, cardId }: ReactionPlay,
-  counteredSeat: number,
-  root: JinnangPlay,
+  previous: Exclude<ReactionPayload, { kind: "march" }>,
   targets: JinnangReactionView["targets"],
-  negatesRoot: boolean,
 ): void {
+  const {
+    userSeat: rootUserSeat,
+    cardId: rootCardId,
+    targets: rootTargets,
+  } = previous.kind === "jinnang" ? previous : previous.root;
+  const root = { userSeat: rootUserSeat, cardId: rootCardId, targets: rootTargets };
+  const negatesRoot = previous.kind === "jinnang" || !previous.negatesRoot;
+  const counteredSeat = previous.userSeat;
   const responder = g.players[seat];
   const countered = g.players[counteredSeat];
   g.logEvent(
@@ -403,7 +416,20 @@ function announceCounterLink(
   }
   openReactionWindow(
     g,
-    { kind: "jinnang", cardId, userSeat: seat, targets, queriedBySeat: queried },
+    {
+      kind: "jinnang",
+      cardId,
+      userSeat: seat,
+      targets,
+      queriedBySeat: queried,
+      counter: {
+        rootCardId,
+        rootUserSeat,
+        negatesRoot,
+        countered:
+          previous.kind === "counter" ? { seat: counteredSeat, cardId: previous.cardId } : null,
+      },
+    },
     payload,
   );
 }

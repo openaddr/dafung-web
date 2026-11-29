@@ -6,9 +6,10 @@
 // 重渲还能自动对位,编排侧(控制器/行军)无需关心屏幕坐标。
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { FX } from "./timings";
+import { FX, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
 import type { MarchReadout, SkillFloatTone, TreasureExplorationEvent } from "./presentation";
+import type { PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
 const SUPPLY_COINS = 6;
@@ -86,6 +87,13 @@ export interface HaltNoticeFx {
 }
 
 export type NoticeFx = HaltNoticeFx;
+
+export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
+  id: number;
+  enterMs: number;
+  leaving: boolean;
+  exitMs: number;
+}
 
 /** 金圈一拍(#850 技能施展定音;S7 落格定音原产者已随 #826 退役,通道转正给施法):一拍即散。 */
 export interface PulseFx {
@@ -210,6 +218,13 @@ interface FxState {
   seals: SealFx[];
   /** 顶中知会横幅槽(#732):当前展示的知会件(null=槽空,等待条可回归)。 */
   notice: NoticeFx | null;
+  publicCards: PublicCardsFx | null;
+  /** 等待出场的亮牌。按事件身份登记，播放或作废时退账。 */
+  pendingPublicCards: readonly PublicCardsCue[];
+  queuePublicCards(cues: readonly PublicCardsCue[]): void;
+  settlePublicCards(cues: readonly PublicCardsCue[]): void;
+  showPublicCards(cue: PublicCardsCue): void;
+  dismissPublicCards(): void;
   treasureExploration: TreasureExplorationEvent | null;
   /** 落格探宝入队即登记，结果读完或演出作废时释放。 */
   pendingTreasureExplorations: readonly TreasureExplorationEvent[];
@@ -325,6 +340,8 @@ export const useFxStore = create<FxState>()(
     floaters: [],
     seals: [],
     notice: null,
+    publicCards: null,
+    pendingPublicCards: [],
     treasureExploration: null,
     pendingTreasureExplorations: [],
     noticeQueue: [],
@@ -345,6 +362,45 @@ export const useFxStore = create<FxState>()(
     spotlight: false,
     overlayActive: false,
     victoryPresentation: null,
+
+    queuePublicCards(cues) {
+      if (cues.length === 0) return;
+      set((s) => ({ pendingPublicCards: [...s.pendingPublicCards, ...cues] }));
+    },
+
+    settlePublicCards(cues) {
+      if (cues.length === 0) return;
+      set((s) => {
+        const remaining = s.pendingPublicCards.filter((cue) => !cues.includes(cue));
+        return remaining.length === s.pendingPublicCards.length
+          ? s
+          : { pendingPublicCards: remaining };
+      });
+    },
+
+    showPublicCards(cue) {
+      const { gameId, table, enter, retire } = cue;
+      const enterMs = PUBLIC_CARDS.enterMs;
+      const exitMs = PUBLIC_CARDS.exitMs;
+      const shown = { id: nextId++, gameId, table, enter, enterMs, leaving: false, exitMs };
+      set((s) => ({
+        publicCards: shown,
+        pendingPublicCards: s.pendingPublicCards.filter((pending) => pending !== cue),
+      }));
+      if (retire) {
+        setTimeout(() => {
+          if (get().publicCards?.id !== shown.id) return;
+          set({ publicCards: { ...shown, leaving: true } });
+          setTimeout(() => {
+            if (get().publicCards?.id === shown.id) set({ publicCards: null });
+          }, exitMs);
+        }, PUBLIC_CARDS.holdMs);
+      }
+    },
+
+    dismissPublicCards() {
+      if (get().publicCards !== null) set({ publicCards: null });
+    },
 
     spawnFloater(x, y, amount, coins) {
       const id = nextId++;
@@ -602,6 +658,8 @@ export const useFxStore = create<FxState>()(
         floaters: [],
         seals: [],
         notice: null,
+        publicCards: null,
+        pendingPublicCards: [],
         treasureExploration: null,
         pendingTreasureExplorations: [],
         noticeQueue: [],

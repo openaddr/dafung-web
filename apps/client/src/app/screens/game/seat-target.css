@@ -32,3 +32,8 @@
   outline-offset: -2px;
   background: color-mix(in srgb, var(--color-gold) 18%, var(--color-panel));
 }
+
+.game-layout .seat[data-seat-reaction-target] .pseal {
+  outline: 2px solid var(--color-gold-deep);
+  outline-offset: 2px;
+}

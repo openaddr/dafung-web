@@ -25,10 +25,13 @@ import {
   type FxPresentedKind,
 } from "@dafung/core/engine/event-tiers";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import { tokenSlotOffset } from "@app/components/board/tokenSlots";
 import { collectCitySettlement, createCitySettlementCursor } from "./city-settlement";
+import { publicCardCues } from "./public-cards";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
+import { marchDuelResultOf } from "./presentation";
 import type { SoundEvent } from "./sound-clips";
 import type {
   CashArrivalCue,
@@ -435,11 +438,13 @@ export function extractBatchEvents(
   selfSeat: number | null = null,
   cursors = createExtractCursors(),
   previousInspection: MarchInspection | null = null,
+  previousReaction: ReactionView | null = null,
 ): PresentationEvent[] {
   // 批内预处理:横幅只在最后一个 turnStarted 弹(联机合并 tick 多回合链接时只报终态,
   // 与旧快照级横幅去重同观感;单机批恒 ≤1 个 turnStarted,不受影响)。
   const lastTurnStartIdx = lastTurnStartIndex(events);
   const events_: PresentationEvent[] = [];
+  const cardCues = publicCardCues(state, events, previousReaction);
   const passedCityDraws: (MarchCityDraw & { seat: number })[] = [];
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
@@ -540,6 +545,8 @@ export function extractBatchEvents(
       ev,
       settlementAt >= 0 && previousSettlement !== null,
     );
+    const cardCue = cardCues.get(i);
+    if (cardCue !== undefined && ev.kind !== "duelResolved") events_.push(cardCue);
     switch (ev.kind) {
       case "roundEnded":
       case "roundStarted":
@@ -989,20 +996,22 @@ export function extractBatchEvents(
         break;
       }
       case "reactionAnswered": {
-        if (!ev.use || ev.cardId == null || jinnangCardOf(ev.cardId).effect.kind !== "ambush")
-          break;
+        const ambush = ev.spentCards?.find(
+          ({ cardId }) => jinnangCardOf(cardId).effect.kind === "ambush",
+        );
+        if (ambush === undefined) break;
         // 拦检的拼点与应答同转移，另一位拼点者就是行人。
-        const seat = eventSeat(state.players, ev);
+        const { seat, cardId } = ambush;
+        eventSeatPlayer(state.players, seat, "拦检者");
         const duel = events[i + 1];
         if (duel?.kind !== "duelResolved" || duel.seat !== seat)
           throw new Error("reactionAnswered:拦检出牌后缺拼点结算");
         const mover = duel.sides.find((side) => side.seat !== seat);
         if (mover === undefined) throw new Error("reactionAnswered:拦检拼点缺行人");
         eventSeatPlayer(state.players, mover.seat, "拦检行人");
-        marchDuel =
-          duel.winnerSeat === seat ? "stopped" : duel.winnerSeat === null ? "tie" : "escaped";
+        marchDuel = marchDuelResultOf(seat, duel.winnerSeat);
         events_.push(
-          jinnangLines(tokens[seat].id, ev.cardId, tokenAnchor(seat), [tokenAnchor(mover.seat)]),
+          jinnangLines(tokens[seat].id, cardId, tokenAnchor(seat), [tokenAnchor(mover.seat)]),
         );
         break;
       }
@@ -1036,6 +1045,7 @@ export function extractBatchEvents(
           winnerSeat: ev.winnerSeat,
           ...(ev.seat === null ? { forVictory: true } : {}),
         });
+        if (cardCue !== undefined) events_.push(cardCue);
         break;
       }
       case "skillChoiceAnswered": {

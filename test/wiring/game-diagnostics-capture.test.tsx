@@ -398,8 +398,6 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   });
   const decline = () =>
     document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.reactionDecline}"]`);
-  expect(decline()).toBeNull();
-  act(() => clickTestId(TESTIDS.reactionEntry));
   expect(decline()?.disabled).toBe(false);
   await checkpointGameDiagnostics(authority.gameId);
   const client = (await loadArchivedGame(authority.gameId))?.capture?.client;
@@ -457,7 +455,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   ]);
 });
 
-it("反应倒计时禁用实际按钮时立即采集入口锁定", async () => {
+it("反应倒计时禁用实际应答按钮时立即采集锁定", async () => {
   controlledClock = installControlledClock({ monotonic: true });
   const { checkpointGameDiagnostics } = await import("@app/game-diagnostics");
   const authority = startAuthority();
@@ -467,12 +465,12 @@ it("反应倒计时禁用实际按钮时立即采集入口锁定", async () => {
     snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }),
   );
   mountGame();
-  const entry = document.querySelector<HTMLButtonElement>(
-    `[data-testid="${TESTIDS.reactionEntry}"]`,
+  const decline = document.querySelector<HTMLButtonElement>(
+    `[data-testid="${TESTIDS.reactionDecline}"]`,
   );
-  expect(entry?.disabled).toBe(false);
+  expect(decline?.disabled).toBe(false);
   await controlledClock.advance(pending.view.windowMs);
-  expect(entry?.disabled).toBe(true);
+  expect(decline?.disabled).toBe(true);
   await checkpointGameDiagnostics(authority.gameId);
   const expired = (await loadArchivedGame(authority.gameId))?.capture;
   expect(expired?.timeline?.events).toContainEqual(

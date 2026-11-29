@@ -161,6 +161,7 @@ export function useGameDialogPeek({
     ),
     peeking,
     minimized: session !== null,
+    readingSuspended: reading !== null,
     priorityReady: priority === null || reading !== null,
     restoreButton,
     suspendReading,

@@ -15,17 +15,47 @@
   pointer-events: auto;
 }
 
-.game-dialog-accessory {
-  position: fixed;
-  z-index: 51;
-  inset-block-start: calc(var(--safe-top) + 4px);
-  inset-inline-end: calc(var(--safe-right) + clamp(5px, 1vw, 10px));
-  width: var(--match-reaction-width);
-  pointer-events: none;
+.game-dialog-title-row {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 8px;
 }
 
-.game-dialog-accessory > button {
-  pointer-events: auto;
+.game-dialog-accessory {
+  display: inline-flex;
+  min-width: 0;
+  flex: none;
+}
+
+.game-dialog-accessory:empty {
+  display: none;
+}
+
+.game-dialog-title-row > [data-slot="dialog-title"].sr-only {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+
+.jinnang-detail-sheet > .game-dialog-title-row,
+.city-quick-dialog > .game-dialog-title-row {
+  position: relative;
+  z-index: 3;
+  padding-inline-end: calc(2 * var(--touch-dialog-control));
+}
+
+.jinnang-detail-sheet:has(.game-dialog-title-row) .dt-ming {
+  display: none;
+}
+
+.banner-heading:has(.game-dialog-accessory) {
+  flex-wrap: wrap;
 }
 
 [data-banner-heading] {

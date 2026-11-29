@@ -80,6 +80,23 @@ export const scStage = (ms: number): number => {
   return catchupScale === 1 ? base : Math.round(base / catchupScale);
 };
 
+/** 公开牌面的席位飞入、读牌停留和退场，共用演出时钟。 */
+export const PUBLIC_CARDS = {
+  get enterMs() {
+    return scStage(Motion.dur.slow);
+  },
+  /** 合并批的下一张牌或签面切入前，留一拍读完已落定的牌面。 */
+  get readMs() {
+    return scStage(Motion.dur.med);
+  },
+  get holdMs() {
+    return scStage(Motion.dur.fx);
+  },
+  get exitMs() {
+    return scStage(Motion.dur.med);
+  },
+};
+
 /** 落后即校准判据阈值(#610,ADR-0029 ③;#570 决议:混合尺+分类非布尔;#730/ADR-0061
  *  再定标:阈值必须高于「配速后正常局」的水位,吸附回归异常治理本位,不为常规积压买单)。
  *  定标依据(#730 台架实测:bot 已按 BOT_STEP_MS 配速,健康水位 = 在播 1-2 批的回合内

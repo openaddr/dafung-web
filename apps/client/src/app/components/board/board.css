@@ -80,6 +80,10 @@
 [data-city-fire="affected"] .bv-city-fire-edge {
   fill: color-mix(in srgb, var(--color-danger) 25%, transparent);
 }
+[data-city-reaction-target="fire"] .bv-city-fire-edge {
+  stroke: color-mix(in srgb, var(--color-gold) 70%, var(--color-danger));
+  stroke-width: 4.5;
+}
 .bv-city-fire-stripe {
   stroke: var(--color-danger);
   stroke-width: 6;

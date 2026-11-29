@@ -1,21 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { Button } from "@base-ui/react/button";
+import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
-import { TargetActionBar, TargetActionButton } from "./TargetActionBar";
+import { ReactionCountdown } from "./ReactionCountdown";
+import { TargetActionButton } from "./TargetActionBar";
 import { TESTIDS } from "./testids";
 import "./reaction-banner.css";
 
 interface ReactionBannerProps {
-  text: string;
-  range: string;
-  selection: { cardId: string } | null;
   deadlineAt: number;
+  durationMs: number;
+  expired: boolean;
   confirmEnabled: boolean;
   locked: boolean;
   pending: boolean;
   error: string | null;
-  onLockChange?: (locked: boolean) => void;
   onConfirm: () => void;
-  onCancel: () => void;
   onDecline: () => void;
   onMute: () => void;
 }
@@ -85,81 +85,88 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
   }, [scope, answerDeadlineAt]);
 }
 
-export function ReactionBanner({
+export function ReactionAnnouncement({
   text,
   range,
-  selection,
+  pending,
+  onMinimize,
+}: {
+  text: string;
+  range: string;
+  pending: boolean;
+  onMinimize: () => void;
+}) {
+  return (
+    <div className="reaction-request">
+      <div data-testid={TESTIDS.reactionText} role="status">
+        <div className="reaction-request-title">{text}</div>
+        <div className="reaction-range">{range}</div>
+      </div>
+      <Button
+        type="button"
+        className="reaction-minimize"
+        data-testid={TESTIDS.reactionMinimize}
+        aria-label="暂收反应窗"
+        disabled={pending}
+        onClick={onMinimize}
+      >
+        <DialogControlIcon name="minus" />
+      </Button>
+    </div>
+  );
+}
+
+export function ReactionBanner({
   deadlineAt,
+  durationMs,
+  expired,
   confirmEnabled,
   locked,
   pending,
   error,
-  onLockChange,
   onConfirm,
-  onCancel,
   onDecline,
   onMute,
 }: ReactionBannerProps) {
-  const [expired, setExpired] = useState(() => deadlineAt <= performance.now());
-  useEffect(() => {
-    const remaining = deadlineAt - performance.now();
-    setExpired(remaining <= 0);
-    if (remaining <= 0) return;
-    const timeout = setTimeout(() => setExpired(true), remaining);
-    return () => clearTimeout(timeout);
-  }, [deadlineAt]);
   const disabled = locked || expired;
-  useLayoutEffect(() => onLockChange?.(disabled), [disabled, onLockChange]);
 
   return (
-    <TargetActionBar
-      className="reaction-action-bar"
-      testId={TESTIDS.reactionBanner}
-      title={<span data-testid={TESTIDS.reactionText}>{text}</span>}
-      detail={
-        <>
-          <div className="reaction-range">{range}</div>
-          {pending ? (
-            <span role="status">正在提交…</span>
-          ) : error !== null ? (
-            <span role="alert">{error}</span>
-          ) : expired ? (
-            <span role="status">等待房间结算…</span>
-          ) : null}
-        </>
-      }
-      actions={
-        <>
-          <TargetActionButton
-            className="reaction-mute"
-            data-testid={TESTIDS.reactionMute}
-            disabled={disabled}
-            onClick={onMute}
-          >
-            本回合不再询问
-          </TargetActionButton>
-          <TargetActionButton
-            data-testid={TESTIDS.reactionDecline}
-            disabled={disabled}
-            onClick={onDecline}
-          >
-            不出
-          </TargetActionButton>
-          {selection !== null && (
-            <TargetActionButton disabled={disabled} onClick={onCancel}>
-              取消
-            </TargetActionButton>
-          )}
-          <TargetActionButton
-            data-testid={TESTIDS.reactionConfirm}
-            variant="commit"
-            disabled={disabled || !confirmEnabled}
-            onClick={onConfirm}
-          >
-            出牌
-          </TargetActionButton>
-        </>
-      }
-    />
+    <div className="reaction-action-bar" data-testid={TESTIDS.reactionBanner}>
+      {pending ? (
+        <span role="status">正在提交…</span>
+      ) : expired ? (
+        <span role="status">等待房间结算…</span>
+      ) : error !== null ? (
+        <span role="alert">{error}</span>
+      ) : null}
+      <div className="reaction-timing-row">
+        <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />
+        <TargetActionButton
+          className="reaction-mute"
+          data-testid={TESTIDS.reactionMute}
+          disabled={disabled}
+          onClick={onMute}
+        >
+          本回合不再询问
+        </TargetActionButton>
+      </div>
+      <div className="match-card-action-buttons reaction-action-buttons">
+        <TargetActionButton
+          data-testid={TESTIDS.reactionDecline}
+          disabled={disabled}
+          onClick={onDecline}
+        >
+          不出
+        </TargetActionButton>
+        <TargetActionButton
+          data-testid={TESTIDS.reactionConfirm}
+          variant="commit"
+          disabled={disabled || !confirmEnabled}
+          onClick={onConfirm}
+        >
+          出牌
+        </TargetActionButton>
+      </div>
+    </div>
   );
 }
