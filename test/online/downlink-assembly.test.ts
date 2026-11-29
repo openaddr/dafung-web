@@ -589,7 +589,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
   { kind: "treasureReserved", treasureId: "golden-seal-1" },
-  { kind: "treasureReturned", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
+  { kind: "treasureReturnedToDeck", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
   {
     kind: "treasureTraded",
     buyerSeat: 0,
@@ -671,7 +671,6 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
   { kind: "reactionAnswered", use: false },
-  { kind: "reactionFailed", windowKind: "march", tileIndex: 3, aRoll: 2, bRoll: 5 },
   {
     kind: "duelResolved",
     sides: [

@@ -8,6 +8,7 @@ import {
   TREASURE_PRICE,
   TREASURES,
   createTreasureDeck,
+  makeSkillBook,
   premiumPriceOf,
 } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
@@ -193,7 +194,7 @@ describe("珍宝系统", () => {
     expect(passJinnang(e).turnPhase).toBe("Roll"); // 已 endTurn
   });
 
-  it("清算失败破产:托管珍宝退回卖家,不随买家资产转债主", () => {
+  it("买家认破产，交割中的珍宝进入牌堆", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const { owner, mover, guide } = setupOwnerChoice(e, "prop-luoyang");
@@ -205,7 +206,8 @@ describe("珍宝系统", () => {
     e.declareBankruptcy();
     expect(mover.isBankrupt).toBe(true);
     expect(e.escrowTreasure).toBeNull();
-    expect(owner.treasures.map((t) => t.id)).toEqual([TID]); // 珍宝退回卖家
+    expect(owner.treasures).toEqual([]);
+    expect(e.treasureDeck.at(-1)?.id).toBe(TID);
     expect(mover.treasures.length).toBe(0);
   });
 
@@ -228,7 +230,6 @@ describe("珍宝系统", () => {
 });
 
 // 守住托管清算的跨进程续办:公开交涉命令真挂债,JSON 恢复后真变卖/确认。
-// 原有直跑例不经过序列化;此处只补自救交割与破产退宝两条规则期望,预计单例毫秒级。
 describe("托管清算 JSON 恢复(#1441)", () => {
   for (const scenario of [
     {
@@ -241,13 +242,13 @@ describe("托管清算 JSON 恢复(#1441)", () => {
       sellerTreasures: [],
     },
     {
-      name: "清算失败退宝",
+      name: "认破产归堆",
       cash: 1,
       finalCash: 0,
       sellerGain: 1,
       bankrupt: true,
       buyerTreasures: [],
-      sellerTreasures: ["liquidation-fund", "escrow-candidate"],
+      sellerTreasures: ["liquidation-fund"],
     },
   ]) {
     it(`恢复后${scenario.name}:债主回链、资金与托管珍宝各归其位`, () => {
@@ -259,21 +260,22 @@ describe("托管清算 JSON 恢复(#1441)", () => {
         (tile) => tile.propertyId != null && e.findOwner(tile.propertyId) == null,
       )!.propertyId!;
       grantProperty(e, sellerSeat, propertyId, 1);
-      giveTreasure(e, sellerSeat, [
-        { id: "escrow-candidate", name: "待交割珍宝", level: 5, desc: "" },
-      ]);
+      const offered = scenario.bankrupt
+        ? makeSkillBook("jixing")
+        : { id: "escrow-candidate", name: "待交割珍宝", level: 5, desc: "" };
+      giveTreasure(e, sellerSeat, [offered]);
       giveTreasure(e, buyerSeat, [{ id: "liquidation-fund", name: "旧藏", level: 1, desc: "" }]);
       setCash(e, buyerSeat, scenario.cash);
       armVisitor(e, propertyId, sellerSeat);
       armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
-      e.resolveTreasureOwner({ type: "fair", treasureId: "escrow-candidate" });
+      e.resolveTreasureOwner({ type: "fair", treasureId: offered.id });
       expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
 
       const snapshot = JSON.parse(JSON.stringify(e.snapshot()));
       const restored = makeEngine(2);
       restored.restoreFromSnapshot(snapshot);
       expect(restored.pendingDebt!.creditor).toBe(restored.players[sellerSeat]);
-      expect(restored.escrowTreasure!.treasure.id).toBe("escrow-candidate");
+      expect(restored.escrowTreasure!.treasure).toMatchObject(offered);
       const sellerCash = restored.players[sellerSeat].cash;
       if (scenario.bankrupt) restored.declareBankruptcy();
       else restored.confirmBankruptcySettle([{ kind: "treasure", id: "liquidation-fund" }]);
@@ -290,6 +292,11 @@ describe("托管清算 JSON 恢复(#1441)", () => {
       expect(restored.pendingDebt).toBeNull();
       expect(restored.escrowTreasure).toBeNull();
       expect(restored.treasureVisitor).toBeNull();
+      if (scenario.bankrupt) {
+        const afterBankruptcy = makeEngine(3);
+        afterBankruptcy.restoreFromSnapshot(JSON.parse(JSON.stringify(restored.snapshot())));
+        expect(afterBankruptcy.treasureDeck.at(-1)).toMatchObject(offered);
+      }
       // 恢复端续办不得改到存档来源的玩家对象。
       expect(e.players[buyerSeat].cash).toBe(scenario.cash);
       expect(e.players[buyerSeat].treasures.map((t) => t.id)).toEqual(["liquidation-fund"]);

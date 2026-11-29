@@ -12,7 +12,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { DUEL, FX, PUBLIC_CARDS } from "@app/fx/timings";
+import { FX } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -711,7 +711,7 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
 });
 
 describe("右栏珍宝交易", () => {
-  it("访客被拦停在函谷关，城主读完探宝结果才可交涉", async () => {
+  it("访客在函谷关直接拦停，城主读完探宝结果后可交易", async () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
@@ -723,7 +723,6 @@ describe("右栏珍宝交易", () => {
       { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
       { kind: "giveTreasure", seat: 0, treasures: [makeSkillBook("jixing")] },
       { kind: "pinDice", channel: "march", values: [2] },
-      { kind: "pinDice", channel: "duel", values: [6, 1] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
     engine.submitCommand({ type: "rollAndMove" });
@@ -734,6 +733,8 @@ describe("右栏珍宝交易", () => {
     const el = mount();
     const inspection = controller.seatView.snapshot.pendingReaction?.view;
     if (inspection?.kind !== "march") throw new Error("函谷关缺少拦检窗");
+    const checkpoint = el.querySelector(TESTIDS.city(inspection.tileIndex))!;
+    expect(checkpoint.getAttribute("data-city-reaction-target")).toBe("march");
 
     act(() => {
       engine.submitCommand({
@@ -749,32 +750,14 @@ describe("右栏珍宝交易", () => {
     expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingTreasureOwner");
     const notice = docQ(TESTIDS.noticeBanner);
     const [owner, mover] = controller.seatView.snapshot.players;
-    expect(notice?.querySelector("strong")?.textContent).toBe(`${owner.guohao}半路杀出`);
-    expect(notice?.textContent).toContain(`${mover.guohao}行军 · 函谷关`);
-    expect(
-      el
-        .querySelector(TESTIDS.city(inspection.tileIndex))
-        ?.getAttribute("data-city-reaction-target"),
-    ).toBe("march");
+    expect(notice?.querySelector("[data-stage=stopped]")?.getAttribute("aria-label")).toBe(
+      `${owner.guohao}打出半路杀出`,
+    );
+    expect(checkpoint.hasAttribute("data-city-reaction-target")).toBe(false);
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
-    expect(docQ(TESTIDS.treasureExploration)).toBeNull();
-    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
-
-    await clock.advance(PUBLIC_CARDS.enterMs);
-    expect(docQ(TESTIDS.duelOverlay) !== null).toBe(true);
-    expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
-    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
-
-    for (const stageMs of [
-      DUEL.curtainMs,
-      DUEL.windupMs,
-      DUEL.shakeMs,
-      DUEL.clackGapMs,
-      DUEL.verdictMs,
-      DUEL.holdMs,
-      DUEL.fadeOutMs,
-    ])
-      await clock.advance(stageMs);
+    const arrival = el.querySelector(".match-event-line");
+    expect(arrival?.textContent).toContain(`${mover.guohao} 止步函谷关`);
+    expect(arrival?.textContent).toContain(`${owner.guohao} 打出「半路杀出」`);
     expect(docQ(TESTIDS.treasureExploration)?.textContent).toContain("函谷关");
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
     click(el.querySelector(TESTIDS.city(10))!);
@@ -784,7 +767,9 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
     expect(docQ(TESTIDS.treasureTradeSkip)?.hasAttribute("disabled")).toBe(false);
-    expect(docQ(TESTIDS.citySettlement) === null).toBe(true);
+    expect(docQ(TESTIDS.citySettlement)?.textContent).toContain(
+      `${owner.guohao} 打出半路杀出，${mover.guohao} 止步函谷关`,
+    );
 
     click(docQ(TESTIDS.treasureTradeItem(makeSkillBook("jixing").id))!);
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
@@ -792,7 +777,10 @@ describe("右栏珍宝交易", () => {
     await settle();
     const receipt = docQ(TESTIDS.citySettlement);
     expect(
-      Array.from(receipt?.querySelectorAll("ol > li") ?? [], (row) => row.textContent),
+      Array.from(
+        receipt?.querySelectorAll("ol > li:not(.city-settlement-notice)") ?? [],
+        (row) => row.textContent,
+      ),
     ).toEqual([
       expect.stringContaining("函谷关 · 升至 2 级"),
       expect.stringContaining("珍宝成交 · 函谷关"),

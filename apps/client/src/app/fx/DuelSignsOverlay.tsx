@@ -1,5 +1,4 @@
-// 拼点签面(#637,ADR-0030):玩家对拼的全屏骰面演出——掷骰签面(DiceOverlay)的
-// 多签变体。玄墨幕渐入,每名参与者一枚骨牌大字签面并排立起(签头=玩家色底+国号),
+// 拼点签面(#637,ADR-0030):玄墨幕渐入，每名参与者一枚骨牌大字签面并排立起(签头=玩家色底+国号),
 // 蓄势预动作(两签向中缝轻推内倾,#746 条目 2)→ 并行起摇(虚影轮换逐签错相,悬念
 // 并行不拉长全程,#746 条目 1)→ 依座位序错拍落定(延续既有拼点 clackGap
 // 节拍)→ 判词拍(胜者金光圈+金描边、败者降饱和沉暗,中缝印落锤重钤脉冲,零「胜/负」
@@ -15,9 +14,9 @@
 // --duel-wave-ms。判词拍洗幕一闪(胜方玩家色 --duel-wash-color、--duel-wash-ms)+震屏
 // (shakeDeskBlowout,6px/0.45s,普通档口径不动);泼墨溅挪卡角+中央挖孔(败方点数
 // 可读,fx.css);时长经 overlay 内联注入(随 e2e 倍率同步,keyframe 只管形)。
-// 签面收场后棋盘后效(止步/续走/银两浮字)才登场:present 串行 await 本组件返回的
+// 签面收场后才播放结算：present 串行 await 本组件返回的
 // Promise 天然保证(orchestrator duelSigns case → sink.showDuelSigns)。
-// 模块桥模式同 DiceOverlay:mount/unmount 归 React(挂 Game 屏一次),触发走
+// 挂载与卸载由 React 管理，触发走
 // duelSignsApi 模块桥——生产 sink(sinks.ts,非 React 世界)直调,实例不进 store。
 import { useEffect } from "react";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
@@ -123,7 +122,7 @@ function addBlowoutStroke(sign: HTMLDivElement): void {
 }
 
 /** 起摇:签面入虚影态,墨字虚影按 DUEL.shakeMs/10 周期轮换+微旋(字面不落定=悬念;
- *  全段恰 10 次换签,同 DiceOverlay 摇签口径)。逐签错相(#746 条目 1):字面序列按
+ *  全段恰 10 次换签)。逐签错相(#746 条目 1):字面序列按
  *  座位偏移((swaps + seat*2 + 1) mod 签面表长),两签同拍轮换但序列错开,读作「各自掷签」
  *  而非镜像同步;时长与周期不变(600ms 恰 10 换)。返回停摇句柄(落定拍调用)。 */
 function startShaking(sign: SignHandle): () => void {

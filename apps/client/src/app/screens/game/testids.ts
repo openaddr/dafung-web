@@ -180,6 +180,7 @@ export const TESTIDS = {
   // ── 反应窗 ──
   /** 当前可答窗收起时的入口，位于顶栏或正查阅的弹窗题头。 */
   reactionEntry: "reaction-entry",
+  publicReactionStatus: "public-reaction-status",
   reactionMinimize: "reaction-minimize",
   reactionHand: "reaction-hand",
   /** 进入应答后的右栏动作条。 */
@@ -217,7 +218,6 @@ export const TESTIDS = {
   /** 沙盘知会槽，承载驻跸条带、等待条和公开亮牌。 */
   noticeBanner: "notice-banner",
   /** 掷骰签定位用的常驻锚点，位于沙盘上沿中线。 */
-  diceSignAnchor: "dice-sign-anchor",
   /** 「请横屏」提示层常驻 DOM,显隐由 layout.css 媒询决定。 */
   rotateHint: "rotate-hint",
 

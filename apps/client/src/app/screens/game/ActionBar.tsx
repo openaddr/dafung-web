@@ -78,32 +78,36 @@ export function ActionBar({
       <span>{detail}</span>
     </div>
   );
+  const reading =
+    skillCard !== undefined ? (
+      <SkillReading {...skillCard} cooldownLeft={0}>
+        {status}
+      </SkillReading>
+    ) : targetCard !== undefined ? (
+      <div className="match-target-card">
+        <MatchJinnangCardFace
+          cardId={targetCard.cardId}
+          size="detail"
+          data-hand-index={targetCard.handIndex}
+          role="group"
+          aria-label={`${targetCard.cardId}，手牌第 ${targetCard.handIndex + 1} 张`}
+        />
+        <div className="match-target-card-copy">
+          {status}
+          <JinnangReading cardId={targetCard.cardId} />
+        </div>
+      </div>
+    ) : readingCardId !== undefined ? (
+      <>
+        {status}
+        <JinnangReading cardId={readingCardId} />
+      </>
+    ) : (
+      status
+    );
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
-      {skillCard !== undefined ? (
-        <SkillReading {...skillCard} cooldownLeft={0}>
-          {status}
-        </SkillReading>
-      ) : targetCard === undefined ? (
-        <>
-          {status}
-          {readingCardId !== undefined && <JinnangReading cardId={readingCardId} />}
-        </>
-      ) : (
-        <div className="match-target-card">
-          <MatchJinnangCardFace
-            cardId={targetCard.cardId}
-            size="detail"
-            data-hand-index={targetCard.handIndex}
-            role="group"
-            aria-label={`${targetCard.cardId}，手牌第 ${targetCard.handIndex + 1} 张`}
-          />
-          <div className="match-target-card-copy">
-            {status}
-            <JinnangReading cardId={targetCard.cardId} />
-          </div>
-        </div>
-      )}
+      {reading && <div className="match-card-action-reading">{reading}</div>}
       <div className="match-card-action-buttons">
         {onBack !== undefined && (
           <TargetActionButton

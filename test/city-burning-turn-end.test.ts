@@ -478,7 +478,8 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   ]);
   const receipt = extractBatchEvents({ board, ...replica.snapshot }, redactEvents(events, viewSeat))
     .filter((event) => event.kind === "citySettlement")
-    .at(-1)?.readout;
+    .at(-1)
+    ?.readout?.filter((entry) => entry.kind !== "notice");
   expect(receipt).toMatchObject([
     {
       kind: "city",

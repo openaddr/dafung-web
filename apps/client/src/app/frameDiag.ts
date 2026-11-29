@@ -40,7 +40,7 @@ interface FrameWindow {
 
 interface PerfCtx {
   marching: number;
-  floaters: number;
+  coinRains: number;
   seals: number;
   cashFlies: number;
   jinnangLines: number;
@@ -168,7 +168,7 @@ function snapCtx(): PerfCtx {
   const s = useFxStore.getState();
   return {
     marching: s.marching.size,
-    floaters: s.floaters.length,
+    coinRains: s.coinRains.length,
     seals: s.seals.length,
     cashFlies: s.cashFlies.length,
     jinnangLines: s.jinnangLines.length,

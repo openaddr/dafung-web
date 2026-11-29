@@ -7,7 +7,7 @@ import type {
 } from "@app/game-diagnostic-timeline";
 
 const timeOrigin = 1_800_000_000_000;
-const ctx = { marching: 0, floaters: 0, seals: 0, cashFlies: 0, jinnangLines: 0, pulses: 0 };
+const ctx = { marching: 0, coinRains: 0, seals: 0, cashFlies: 0, jinnangLines: 0, pulses: 0 };
 const scene: GameDiagnosticTimelineState = {
   turn: {
     phase: "Playing",

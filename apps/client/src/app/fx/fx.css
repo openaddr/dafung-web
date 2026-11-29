@@ -3,62 +3,14 @@
    不再写死同值——改色只需改 theme.ts 后 bun run gen:theme。
    时长/缓动同理引用 var(--dur-*)/var(--ease-*)(唯一源 core/theme.ts Motion)。
    #849 棒3 追帧时长统一:演出编排类 keyframe 一律「keyframe 只管形不时刻度」——
-   眼下 animation 时长缺省 0s,由消费点(DiceOverlay/DuelSignsOverlay/FxLayer/
+   眼下 animation 时长缺省 0s,由消费点(DuelSignsOverlay/FxLayer/
    desk.ts)内联注入 fx/timings.ts 的 scStage getter(随 e2e 键与追帧倍率缩放,
    清理窗与动画全长同源),类与内联注入在同一消费点成对出现。票面六处(dice-
    sign-land/fx-dice-ring/fx-svg-seal/fx-svg-pulse/jline 三条/duel-sign-land)棒3
    收口(fx-dice-ring 已随 #927 退役,其注入消费点随之消失;清单系历史存档);
    #885 补收同病类四族(desk 震屏 0.4s/0.45s→DESK 表、旌旗缓倒 1.1s→
-   CEREMONY.fallMs、墨渍 1s→FX.inkBloomMs、浮字/铜钱 --dur-fx 系→FX.floaterMs/
-   coinRainMs),编排类 keyframe 至此全量入通道,零字面量时长残留。
+   CEREMONY.fallMs、墨渍 1s→FX.inkBloomMs、铜钱雨 → FX.coinRainMs),编排类 keyframe 至此全量入通道,零字面量时长残留。
    例外:黑色阴影 rgba(0,0,0,*) 属投影而非色板,保留字面量。 */
-
-/* ── 掷骰签(DiceOverlay 掷骰时 append 到 body,样式必须在此定义)──
-   ⚠ 教训(2026-08-16):本规则原住旧 style.css,阶段 10 删旧层时被误删——
-   overlay 没有 fixed 定位就瘫在文档流末尾被 overflow:hidden 吃掉,骰子动画
-   自此隐形而 e2e(swiftshader)不验视觉,一路全绿未察觉。body 上挂载的元素
-   其样式必须随迁,不能只依赖组件内样式。
-   DiceOverlay 按沙盘上沿的常驻锚点内联设置 left/top。 */
-.dice-overlay {
-  position: fixed;
-  z-index: 45;
-  pointer-events: none;
-  /* DiceOverlay 注入安全区内的整签左上角,不再以半高上提截掉签体。 */
-  animation: fx-fade-in var(--dur-med) var(--ease-out); /* 时长=DICE.readyMs 入场渐显,DiceOverlay 内联注入 */
-}
-
-/* 渐隐退场:覆盖入场动画(display:none 硬切的替代);时长=DICE.fadeOutMs,
-   DiceOverlay 内联注入(随通道缩放,清理窗与动画全长同源单值)。退场缓动归 --ease-in。 */
-.dice-overlay.dice-overlay-out {
-  animation: fx-fade-out var(--dur-med) var(--ease-in) forwards;
-}
-
-/* 掷骰小签卡(#927,ADR-0043 缩小制式:64px 字/90px 卡,旧全屏签面 96px 字/132px 卡
-   退役):底色、双线框、墨字为旧 3D 骰面材质的同款字面量(「骰面」视觉身份的存续)——
-   这些字面量是「骰面材质」而非色板色,故不引 token;
-   黑色阴影属投影,保留字面量。
-   单段式(ADR-0043 修订,2026-11-01 拍板):真字签卡直接随 overlay 渐显现身,
-   无虚位/钤落两段(原两段的段间整卡瞬隐读作「点数闪两下」,已实报拍板简化)。 */
-.dice-sign {
-  min-width: 90px;
-  padding: 2px 14px 10px;
-  background: linear-gradient(135deg, #ecdcb0, #c9b27a);
-  border: 3px solid #6e5a2c;
-  border-radius: 8px;
-  outline: 1px solid #6e5a2c; /* 内圈细线:骰面双线框的 CSS 对应 */
-  outline-offset: -7px;
-  font-family: var(--font-brush);
-  font-size: 64px;
-  line-height: 1.25;
-  text-align: center;
-  color: #2b2317;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
-  pointer-events: none;
-}
-
-/* 落点金圈已随 #927 整体退役(ADR-0043):「落点炸开」的语义属于旧桌面中央制式,
-   顶中胶囊侧旁的一次性小签卡无需落点演出,落定感由骰落声+签面芯片揭示承担
-   (钤落弧亦随 2026-11-01 单段式修订一并退役)。 */
 
 /* ── 桌面微震(S7 #492 拍板 4px 档,大事件限定;适用事件清单与原则单源
    在 DESIGN §6 动效规范,此处只指路不枚举)──
@@ -134,61 +86,6 @@
 }
 
 /* ── 棋盘 SVG 内特效(D1:渲染进 #bv-fx 层,坐标/缩放随视图,不再脱锚)── */
-
-/* 浮动金额(SVG <text>,x/y 属性定位,动画只做上浮+透明) */
-.fx-svg-floater {
-  font-family: var(--font-brush);
-  pointer-events: none;
-  /* SVG 元素 CSS transform 默认参考 viewBox 原点,必须锚到自身包围盒 */
-  transform-box: fill-box;
-  transform-origin: center;
-  /* 动画与清理共同消费浮字生成时的时长。 */
-  animation: fx-svg-float-up var(--ease-out) forwards;
-}
-.fx-svg-floater.pos {
-  fill: var(--color-money);
-}
-.fx-svg-floater.neg {
-  fill: var(--color-danger);
-}
-/* 文案和实色墨底一同浮起、停留与淡出。 */
-.fx-svg-floater.msg {
-  font-family: var(--font-wenkai);
-  fill: var(--color-paper);
-  animation-name: fx-svg-float-message;
-}
-.fx-svg-floater.msg > rect {
-  fill: var(--color-bg-deep);
-}
-@keyframes fx-svg-float-message {
-  0% {
-    transform: translateY(0) scale(var(--fx-float-start-scale));
-    opacity: 0;
-  }
-  8%,
-  82% {
-    transform: translateY(var(--fx-float-peak-y)) scale(var(--fx-float-peak-scale));
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(var(--fx-float-end-y)) scale(1);
-    opacity: 0;
-  }
-}
-@keyframes fx-svg-float-up {
-  0% {
-    transform: translateY(0) scale(var(--fx-float-start-scale));
-    opacity: 0;
-  }
-  20% {
-    transform: translateY(var(--fx-float-peak-y)) scale(var(--fx-float-peak-scale));
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(var(--fx-float-end-y)) scale(1);
-    opacity: 0;
-  }
-}
 
 /* 铜钱雨:「泉」字金币(金色圆底 + 墨字),逻辑单位平移下落。
    #885 时长收口:keyframe 只管形,全长 FX.coinRainMs(与 --dur-fx 同源经 Motion,
@@ -1040,71 +937,6 @@
   }
 }
 
-/* ── 都城停条带(#732 降格,原 S7 #513 全屏宣告;#958 起槽内唯一瞬态带件):
-   深墨漆匾+漆金描边+玩家色光晕(旧「回合横幅同族」,回合横幅已退役),单行条带
-   (「驻跸」引题+副题报国号/都城/补给),槽内居中锚点(absolute 于槽,槽中心即锚点)。
-   演出整体随条带级校准:动画 fx-banner-fly(--dur-banner 单源,旧专用 keyframe
-   fx-halt-banner-fly 随全屏形态退役),号角音保留(sink 侧),震屏撤销+编排占用窗
-   缩至 FX.haltHoldMs=1000(timings.ts)。 */
-/* 单段飞入-停持-飞出(#732 旧回合横幅全长形态,现都城停条带独占):
-   0-20% 入场展开、20-75% 槽位停持、75-100% 收敛淡出。 */
-@keyframes fx-banner-fly {
-  0% {
-    transform: translate(-50%, -50%) scale(0.3) rotate(-8deg);
-    opacity: 0;
-  }
-  20% {
-    transform: translate(-50%, -50%) scale(1.05) rotate(0deg);
-    opacity: 0.94;
-  }
-  75% {
-    transform: translate(-50%, -50%) scale(1) rotate(0deg);
-    opacity: 0.94;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1.15) rotate(0deg);
-    opacity: 0;
-  }
-}
-.fx-halt-banner {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  background: linear-gradient(
-    180deg,
-    var(--color-panel-hi),
-    var(--color-lacquer) 58%,
-    var(--color-bg-deep)
-  );
-  color: var(--color-lacquer-gold);
-  font-family: var(--font-title);
-  font-size: 15px;
-  padding: 5px 24px;
-  border-radius: 4px;
-  border: 2px solid var(--color-lacquer-gold);
-  box-shadow:
-    inset 0 0 0 1.5px color-mix(in srgb, var(--color-lacquer-gold) 35%, transparent),
-    0 0 30px color-mix(in srgb, var(--player-color, var(--color-gold)) 40%, transparent),
-    0 8px 22px rgba(0, 0, 0, 0.5);
-  opacity: 0;
-  pointer-events: none;
-  white-space: nowrap;
-  animation: fx-banner-fly var(--dur-banner) var(--ease-out) forwards;
-}
-.fx-halt-title {
-  font-size: 19px;
-  letter-spacing: 8px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-.fx-halt-sub {
-  color: color-mix(in srgb, var(--color-lacquer-gold) 82%, var(--color-paper));
-  letter-spacing: 2px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-
 /* 减少动态效果时隐去换字虚影和瞬态演出，判词直接呈现主金圈、沉暗、角墨与定格点数。 */
 @media (prefers-reduced-motion: reduce) {
   .duel-sign.duel-sign-shaking .duel-sign-face {
@@ -1213,48 +1045,6 @@
   }
 }
 
-/* ══ 技能演出补课(#850,UI二轮19):施展浮字升档/被动技名小签/招贤授技钤落/入麾金印。
-   事件源全在现管线(heroSkillActivated/skillFired,档位表 core/event-tiers 已翻面),
-   本段只添新规则,不碰 jline/dice/duel 既有段(#849 三棒地盘)。 ══ */
-
-/* 主动技施展浮字升档(#850):1.0×(字号由 FxLayer 不折不缩)焦墨 brush 字,
-   玩家色细描边承身份(--player-color 恒由 FxLayer 随事件内联,色缺=提取侧 bug 露形,
-   CSS 不设回退值)。上浮轨迹复用基类 fx-svg-float-up。 */
-.fx-svg-floater.skill {
-  fill: var(--color-paper);
-  stroke: var(--player-color);
-  stroke-width: var(--fx-float-stroke);
-  stroke-miterlimit: var(--fx-float-miter-limit);
-  stroke-opacity: 0.85;
-  paint-order: stroke fill;
-}
-
-/* 被动技名小签(#850):token 侧技名小签浮现 800ms(浮现→短停→上飘淡出,同
-   floater 通道不新造层;ink-dim 0.7×,FxLayer 消费点内联注入全长 FX.skillTagMs,
-   keyframe 只管形不时刻度,棒3 时长收口同法)。 */
-.fx-svg-floater.tag {
-  fill: var(--color-paper-dim);
-  animation: fx-svg-float-tag var(--ease-out) forwards;
-}
-@keyframes fx-svg-float-tag {
-  0% {
-    transform: translateY(var(--fx-tag-start-y)) scale(var(--fx-float-start-scale));
-    opacity: 0;
-  }
-  18% {
-    transform: translateY(var(--fx-tag-reveal-y)) scale(1);
-    opacity: 1;
-  }
-  68% {
-    transform: translateY(var(--fx-tag-hold-y)) scale(1);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(var(--fx-tag-end-y)) scale(1);
-    opacity: 0;
-  }
-}
-
 /* 招贤授技 chips 钤落(#850):候选卡呈现后,
    实授技 chips 沿落章弧逐个钤落(rotate -12°→-8° 同 fx-seal-slam 落章弧,缩 0.6→1
    为 chip 量级,票面口径),120ms 错拍逐个落定并驻留 -8° 钤定角(both)。
@@ -1323,16 +1113,12 @@
 /* 点状件的减少动态效果:保留语义有效帧,寿命仍由原store清理窗掌管。
    限定棋盘局部视口,不改全局M-4及卡面/拼点共享落章弧。 */
 @media (prefers-reduced-motion: reduce) {
-  .bv-fx-svg .fx-svg-floater,
   .bv-fx-svg .fx-svg-seal,
   .bv-fx-svg .fx-svg-coin,
   .bv-fx-svg .fx-svg-pulse,
   .bv-fx-svg .fx-svg-inkblot {
     animation-name: none;
     opacity: 1;
-  }
-  .bv-fx-svg .fx-svg-floater {
-    transform: none;
   }
   .bv-fx-svg .fx-svg-seal {
     rotate: var(--fx-seal-rest-angle);

@@ -167,6 +167,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   const cityDecodes: (() => void)[] = [];
   const queuedCities = Promise.withResolvers<void>();
   const firstPaint = Promise.withResolvers<void>();
+  let nextCityDecode: ((index: number) => void) | undefined;
+  let nextPaint: (() => void) | undefined;
 
   window.requestAnimationFrame = (callback) => {
     const id = ++nextFrame;
@@ -205,6 +207,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     const decoding = Promise.withResolvers<void>();
     cityDecodes.push(decoding.resolve);
     if (cityDecodes.length === 2) queuedCities.resolve();
+    nextCityDecode?.(cityDecodes.length - 1);
     await decoding.promise;
   };
 
@@ -220,6 +223,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           if (visible) {
             visiblePaints++;
             firstPaint.resolve();
+            nextPaint?.();
           }
         },
         drawImage() {},
@@ -336,33 +340,40 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           />
         </>,
       );
-    act(() => renderBoard(highlighted));
-    await act(async () => {
-      runFrames();
-      await Bun.sleep(0);
-    });
+    async function commitHighlight(scene: typeof initial) {
+      const decoding = Promise.withResolvers<number>();
+      const paint = Promise.withResolvers<void>();
+      nextCityDecode = decoding.resolve;
+      nextPaint = paint.resolve;
+      act(() => renderBoard(scene));
+      await act(async () => {
+        runFrames();
+        cityDecodes[await decoding.promise]();
+        await paint.promise;
+      });
+    }
+    await commitHighlight(highlighted);
     expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);
     expect(cityTarget.hasAttribute("data-city-seat-holding")).toBe(true);
     expect(cityTarget.getAttribute("aria-description")).toContain("火烧连营待结算");
-    expect(visiblePaints).toBe(1);
-
-    act(() =>
-      renderBoard({ ...highlighted, state: { ...highlighted.state, reactionTarget: null } }),
-    );
-    await act(async () => {
-      runFrames();
-      await Bun.sleep(0);
-    });
-    expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
-    expect(visiblePaints).toBe(1);
-
-    act(() => renderBoard({ ...active, state: { ...active.state, isTaken: true } }));
-    await act(async () => {
-      runFrames();
-      await Bun.sleep(0);
-    });
     expect(visiblePaints).toBe(2);
-    expect(cityDecodes).toHaveLength(2);
+
+    const focused = { ...highlighted, state: { ...highlighted.state, reactionTarget: null } };
+    await commitHighlight(focused);
+    expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
+    expect(visiblePaints).toBe(3);
+
+    const paint = Promise.withResolvers<void>();
+    nextPaint = paint.resolve;
+    act(() => renderBoard({ ...focused, state: { ...focused.state, isTaken: true } }));
+    await act(async () => {
+      runFrames();
+      await paint.promise;
+    });
+    expect(visiblePaints).toBe(4);
+    expect(cityDecodes).toHaveLength(4);
+    expect(terrainDecodes).toBe(1);
+    expect(buildingDecodes).toBe(1);
   } finally {
     act(() => root.unmount());
     window.requestAnimationFrame = oldRequestFrame;

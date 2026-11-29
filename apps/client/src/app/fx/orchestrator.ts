@@ -1,15 +1,8 @@
 // 动画/音效编排器(ADR-0006 预留的"共享动画编排器",Wave1 改造为事件驱动):
 //   提取器(event-extract.ts,#385 起事件批直译)→ PresentationEvent[] → present()(how to play)→ FxSink。
-// 时序对照旧 src/render/state.ts 的 doRoll/afterLand/onTurnAdvanced 链:
-//   rollAndMove:  diceRolled → tokenMoved → 浮字
-//   buy(成功):   sealStamped("据") → 城池宣告(ADR-0015)→ 浮字，声音随章钤定
-//   upgrade(成功):城池等级宣告(ADR-0015)同拍发声
-//   选路/招贤/交涉/清算:语义音效(treasure/bankrupt) → 浮字
-// 事件数组顺序即播放顺序,present 串行 await。
+// 掷骰、行军和落地读数在右栏依次更新。地图保留棋子移动、指示线和图形标记。
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { MovePath } from "@dafung/core/engine/board";
-import { formatMoney } from "@dafung/core/engine/money";
-import { diceApi, finishDiceOverlay } from "./DiceOverlay";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
@@ -46,7 +39,6 @@ export function dismissInFlightPresentation(): void {
   useFxStore.setState({ marchReadout: null, marchArrival: null });
   useFxStore.getState().setCitySettlement(null);
   useFxStore.getState().dismissPublicCards();
-  finishDiceOverlay();
   finishDuelSigns();
   useFxStore.getState().dismissTreasureExploration();
   for (const timer of delayedLineTimers) clearTimeout(timer);
@@ -88,8 +80,8 @@ export async function present(
     const remaining = publicCardsTiming.readUntil - performance.now();
     return remaining > 0 ? delay(remaining) : undefined;
   };
-  // ③ overlay 互斥补发账本(#849 棒2):同步件(jline/cashFly/floater)是即发即忘的
-  // 短命演出,同批内随后开场全屏签面 overlay(掷骰/拼点)时,其残余寿命整个画在
+  // ③ overlay 互斥补发账本(#849 棒2):指示线与飞钱是即发即忘的短命演出。
+  // 同批内随后开场全屏拼点时,其残余寿命整个画在
   // z-45 幕下不可见——暂存于此,overlay 收场按入队序补发。批内仍将开场 overlay 时
   // (overlayAheadFrom)才入账,补发拍 = 最后一场 overlay 收场(中途场不冲账,防
   // 补发件落进下一场的幕下);批尾账本恒空:入账前提是批内确有 overlay 事件,而
@@ -105,8 +97,7 @@ export async function present(
   };
   /** 批内位次 i 之后是否还有全屏 overlay 事件(同步件延后判据;播放期零引擎读取,
    *  前视的是已提取的表现事件数组,ADR-0029 不变量①同域)。 */
-  const overlayAheadFrom = (i: number) =>
-    events.slice(i + 1).some((e) => e.kind === "diceRolled" || e.kind === "duelSigns");
+  const overlayAheadFrom = (i: number) => events.slice(i + 1).some((e) => e.kind === "duelSigns");
   const flushFlies = (defer: boolean) => {
     if (flyPend.size === 0) return;
     for (const [playerId, { cues, ...geometry }] of flyPend) {
@@ -131,7 +122,7 @@ export async function present(
     }
     // ③ 本事件的同步件是否延后:overlay 事件本身也按真计——紧随其开幕的冲账飞行
     // 会整段画在幕下,一并延后到收场。
-    const deferSync = ev.kind === "diceRolled" || ev.kind === "duelSigns" || overlayAheadFrom(i);
+    const deferSync = ev.kind === "duelSigns" || overlayAheadFrom(i);
     if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain" && ev.kind !== "citySettlement") {
       flushFlies(deferSync);
     }
@@ -140,16 +131,8 @@ export async function present(
         const cardBeat = waitForCardBeat();
         if (cardBeat !== undefined) await cardBeat;
         if (!canPlay()) break;
-        // ③ overlay 挂摘置位:roll() 的 Promise 在 overlay 移除后才 resolve,
-        // 置位窗恰 = 掷骰签在场的挂→摘全程(fxStore.overlayActive)。
-        useFxStore.getState().setOverlayActive(true);
-        try {
-          if (ev.march !== undefined) sink.setMarchReadout(ev.march);
-          await sink.rollDice(ev.die);
-        } finally {
-          useFxStore.getState().setOverlayActive(false);
-        }
-        if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
+        if (ev.march !== undefined) sink.setMarchReadout(ev.march);
+        sink.playSound("diceLand");
         break;
       }
       case "tokenMoved": {
@@ -157,15 +140,11 @@ export async function present(
         let readout = ev.march;
         if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
-          depart({ cityDraw, flow }) {
+          depart({ cityDraw }) {
             if (cityDraw === undefined || !canPlay()) return;
             const { audible, ...draw } = cityDraw;
             if (audible) sink.playSound("jinnangDraw");
-            if (readout === undefined) {
-              const { x, y } = flow[0];
-              sink.spawnTextFloater(x, y, `锦囊 +${draw.count}`);
-              return;
-            }
+            if (readout === undefined) return;
             readout = { ...readout, passedDraws: [...readout.passedDraws, draw] };
             sink.setMarchReadout(readout);
           },
@@ -196,12 +175,10 @@ export async function present(
       }
       case "cashDelta":
       case "supplyRain": {
-        const { playerId, x, y, amount, amountInReceipt, sound, beforeFireWallImpact } = ev;
+        const { playerId, x, y, amount, sound, beforeFireWallImpact } = ev;
         const supply = ev.kind === "supplyRain";
         const spawn = () => {
-          if (supply || !amountInReceipt) {
-            sink.spawnFloater(x, y, amountInReceipt ? null : amount, supply);
-          }
+          if (supply) sink.spawnCoinRain(x, y);
           if (sound === "pay") sink.playSound(sound);
         };
         if (deferSync) deferred.push(spawn);
@@ -221,17 +198,6 @@ export async function present(
         }
         break;
       }
-      case "textFloat": {
-        // skill=#850 技能演出档(cast=施展升档/tag=被动小签),与普通文案浮字同通路
-        // 同步件(deferSync 判据共享:overlay 在场/将开场时一并延后补发)。
-        const spawn = () => {
-          if (ev.sound !== undefined) sink.playSound(ev.sound);
-          sink.spawnTextFloater(ev.x, ev.y, ev.text, ev.skill);
-        };
-        if (deferSync) deferred.push(spawn);
-        else spawn();
-        break;
-      }
       case "staminaExhausted": {
         const play = async () => {
           if (ev.citySound !== null) {
@@ -240,7 +206,6 @@ export async function present(
           }
           if (!canPlay()) return;
           sink.playSound("exhaustionDrum");
-          sink.spawnTextFloater(ev.x, ev.y, ev.text);
         };
         if (deferSync) deferred.push(play);
         else await play();
@@ -258,8 +223,7 @@ export async function present(
         break;
       case "duelSigns": {
         // 拼点签面(#637,ADR-0030):全屏多签演出整场,await 到收口——串行编排
-        // 保证签面收场后棋盘后效(止步/续走/银两浮字)才登场。
-        // ③ 挂摘置位同 diceRolled(play() 在 overlay 移除后才 resolve)+ 收场补发。
+        // 签面收场后才推进后续账目并补发本批暂存的演出。
         const cardBeat = waitForCardBeat();
         if (cardBeat !== undefined) await cardBeat;
         if (!canPlay()) break;
@@ -272,11 +236,6 @@ export async function present(
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
       }
-      case "haltBanner":
-        // 知会槽播短门闩，条带的编排窗之后续接补给。
-        sink.showHaltBanner(ev);
-        await delay(FX.haltHoldMs);
-        break;
       case "treasureExploration":
         await sink.showTreasureExploration(ev);
         break;
@@ -305,11 +264,10 @@ export async function present(
       case "jinnangPlayed": {
         // 出牌指示线(#281 P2-E):每目标一段,数量恒小(锦囊目标域至多全体)。
         // 下发时序两判据(#849 棒2,互斥按优先级):
-        //   ③ 批内仍将开场全屏 overlay → 收场补发(deferred 账本,拦检线先例:
-        //      reactionAnswered 线与 duelResolved 同批,现画在签面幕下不可见);
+        //   ③ 批内仍将开场全屏拼点 → 收场补发(deferred 账本)。
         //   ② 同批随后开反应窗(reactionOpened)→ 错位到反应横幅
         //      亮相后 ~250ms 再落线——横幅入场即横向铺开吞线,亮相落定后再落线,
-        //      线在横幅外露段+锚点才读得出「谁打了谁」;浮字照常。
+        //      线在横幅外露段+锚点才读得出「谁打了谁」。
         //   两判据皆否 → 即发即忘(原制)。
         const dispatchLines = () => {
           if (ev.sound !== undefined) sink.playSound(ev.sound);
@@ -363,12 +321,6 @@ export async function present(
   if (canPlay()) flushFlies(false); // 批尾冲账:纯进账批的合并枚在此起飞
 }
 
-// ─────────────────────── 掷骰签 ───────────────────────
-/** 生产 sink 经 diceApi 播放沙盘上沿的掷骰签，收场后续接行军。 */
-export async function animateDice(die: number): Promise<void> {
-  await diceApi.roll(die);
-}
-
 /** 反应窗续结算的余段行军路径(#281 拦停/续走):拦检窗挂起时视觉棋子停在
  *  拦检城格,续结算(拦停/放行)后事件内路径自原起点重算——直接
  *  播会把棋子拽回起点重走全程。本函数把事件路径截短为「挂起点 → 落点」余段,
@@ -408,8 +360,3 @@ export function resetFxOrchestration(): void {
 }
 
 export { beginMarch, animateMove };
-
-/** 金额格式化(FxLayer 共用口径:+/− 前缀)。 */
-export function formatFloater(amount: number): string {
-  return `${amount >= 0 ? "+" : "−"}${formatMoney(Math.abs(amount))}`;
-}

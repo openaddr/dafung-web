@@ -14,11 +14,14 @@ import type { GameSnapshot } from "@app/store/gameStore";
 import { MatchEventLine } from "./MatchPanel";
 import "./march-panel.css";
 
-const DUEL_TEXT = { tie: "拦检平局", escaped: "拦检落败" };
-
-function arrivalTitle({ guohao, cityName, duel, capitalHalt }: MarchArrival): string {
-  const verb = duel === "stopped" ? "止步" : capitalHalt ? "驻跸" : "到达";
+function arrivalTitle({ guohao, cityName, interceptedBy, capitalHalt }: MarchArrival): string {
+  const verb = interceptedBy !== undefined ? "止步" : capitalHalt ? "驻跸" : "到达";
   return `${guohao} ${verb}${cityName}`;
+}
+
+function interceptionText({ interceptedBy }: MarchArrival): string | null {
+  if (interceptedBy === undefined) return null;
+  return `${interceptedBy.guohao} 打出「${interceptedBy.cardId}」`;
 }
 
 function lastPassedDrawText({ passedDraws }: MarchReadout): string | null {
@@ -33,7 +36,7 @@ function MarchReport({ readout, compact }: { readout: MarchReadout; compact: boo
   switch (stage) {
     case "moving":
       title = `${guohao} ${readout.resuming ? "继续行军" : "正在行军"}`;
-      detail = readout.duel === null ? "" : DUEL_TEXT[readout.duel];
+      detail = "";
       break;
     case "inspection":
       title = `${guohao} 暂停于${readout.cityName}`;
@@ -41,14 +44,7 @@ function MarchReport({ readout, compact }: { readout: MarchReadout; compact: boo
       break;
     case "arrived":
       title = arrivalTitle(readout);
-      detail =
-        readout.duel === "stopped"
-          ? "拦检成功"
-          : readout.capitalHalt
-            ? "都城必停"
-            : readout.duel === null
-              ? ""
-              : DUEL_TEXT[readout.duel];
+      detail = interceptionText(readout) ?? (readout.capitalHalt ? "都城必停" : "");
       break;
   }
   if (compact) {
@@ -127,6 +123,7 @@ export function MarchPanel({
     if (readout?.stage !== "arrived" || !sameMarchArrival(readout, arrival)) return null;
     const detail =
       arrivalDetail ??
+      interceptionText(readout) ??
       (readout.cards > 0 ? `摸 ${readout.cards} 张锦囊` : lastPassedDrawText(readout));
     return (
       <MatchEventLine

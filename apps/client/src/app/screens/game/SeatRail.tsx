@@ -145,9 +145,6 @@ const SeatCell = memo(function SeatCell({
       <div className="l1">
         <span className="pseal">
           {p.guohao.charAt(0)}
-          <svg className="seat-seal-mark" viewBox="0 0 12 4" aria-hidden="true" focusable="false">
-            <path d={seal.mark} fill={rgba(seal.markInk)} />
-          </svg>
           {hosted && (
             <span
               className="hosted"

@@ -476,17 +476,11 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 剩余珍宝牌堆(联机端需复现同一抽牌序列)
+    // 权威恢复要保留牌堆顺序，以及回堆技能书承载的技能。
     key: "treasureDeck",
-    read: (e) =>
-      e.treasureDeck.map((t) => ({ id: t.id, name: t.name, level: t.level, desc: t.desc })),
+    read: (e) => e.treasureDeck.map(seatTreasureOf),
     write: (e, s) => {
-      e.treasureDeck = s.treasureDeck.map((t) => ({
-        id: t.id,
-        name: t.name,
-        level: t.level,
-        desc: t.desc,
-      }));
+      e.treasureDeck = s.treasureDeck.map(seatTreasureOf);
     },
   },
   {

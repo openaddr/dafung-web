@@ -1,5 +1,5 @@
 // 反应窗全回路单测(#281,ADR-0017):整张识破/反识破/同窗座次/
-// 拦检平局与拦停/bot 即席代答口径/越权拒绝/快照往返/出牌指示线留痕。
+// 拦停与放行/bot 即席代答口径/越权拒绝/快照往返/出牌指示线留痕。
 // 缝约定同 test/jinnang.test.ts:只测引擎公共面(构造/公共方法/snapshot/log/presentation)。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -391,7 +391,7 @@ describe("半路杀出(MarchPassedCity 反应窗)", () => {
     expect(e.players[moverSeat].position).toBe(START);
   });
 
-  it("城主持半路杀出:途经即开拦检窗;拦检胜=行人止步拦检城、照常落格结算(可被交涉)", () => {
+  it("半路杀出打出后直接拦停，在拦检城照常结算", () => {
     const { e, mover, moverSeat, ownerSeat } = marchUp({
       ownerCards: ["半路杀出"],
       ownerTreasure: true,
@@ -407,7 +407,7 @@ describe("半路杀出(MarchPassedCity 反应窗)", () => {
       windowMs: 30_000, // 行军途经城池使用同一时长
     });
     expect(mover.position).toBe(START); // 挂起中未落位
-    scriptDice(e, { rollDies: [5, 3] }); // 拼点:城主 5 > 行人 3
+    scriptDice(e, { rollDies: [1, 6] }); // 如果再掷骰，城主会输。
     beginGameEventBatch(e); // 批界=拦检结算(事件断言用)
     e.respondReaction(ownerSeat, true, "半路杀出");
     expect(e.pendingReaction).toBeNull();
@@ -415,80 +415,14 @@ describe("半路杀出(MarchPassedCity 反应窗)", () => {
     expect(e.turnPhase).toBe("AwaitingTreasureOwner"); // 照常落格:城主有珍宝 → 交涉
     expect(e.jinnangDiscard).toContain("半路杀出");
     expect(e.players[ownerSeat].jinnangHand).toEqual([]);
-    const duel = duelEventsOf(e); // 拦检胜支:恰一条,字段正确(#636)
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      seat: ownerSeat, // a 方=城主(resolveDuel 首参)
-      sides: [
-        { seat: ownerSeat, roll: 5 },
-        { seat: moverSeat, roll: 3 },
-      ],
-      winnerSeat: ownerSeat,
-    });
-  });
-
-  it("拦检平局:牌白耗,行人照常续走落原点", () => {
-    const { e, mover, moverSeat, ownerSeat } = marchUp({ ownerCards: ["半路杀出"] });
-    e.rollAndMove();
-    expect(e.turnPhase).toBe("AwaitingReaction");
-    scriptDice(e, { rollDies: [4, 4] }); // 平局
-    beginGameEventBatch(e);
-    e.respondReaction(ownerSeat, true, "半路杀出");
-    expect(e.pendingReaction).toBeNull();
-    expect(mover.position).toBe(LAND); // 落原点(合肥)
-    expect(e.turnPhase).toBe("AwaitingDecision"); // 照常落格:无主可购卷轴
-    expect(e.jinnangDiscard).toContain("半路杀出"); // 平局牌白耗
-    const duel = duelEventsOf(e); // 平局支:winnerSeat=null(#636)
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      sides: [
-        { seat: ownerSeat, roll: 4 },
-        { seat: moverSeat, roll: 4 },
-      ],
-      winnerSeat: null,
-    });
-  });
-
-  it("拦检落败:城主骰输,牌白耗,行人照常续走落原点", () => {
-    const { e, mover, moverSeat, ownerSeat } = marchUp({ ownerCards: ["半路杀出"] });
-    e.rollAndMove();
-    expect(e.turnPhase).toBe("AwaitingReaction");
-    scriptDice(e, { rollDies: [2, 6] }); // 城主 2 < 行人 6
-    beginGameEventBatch(e);
-    e.respondReaction(ownerSeat, true, "半路杀出");
-    expect(e.pendingReaction).toBeNull();
-    expect(mover.position).toBe(LAND); // 落原点(合肥)
-    expect(e.turnPhase).toBe("AwaitingDecision"); // 照常落格:无主可购卷轴
-    expect(e.jinnangDiscard).toContain("半路杀出"); // 落败牌白耗
-    const duel = duelEventsOf(e); // 落败支:胜者=行人(#636)
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      sides: [
-        { seat: ownerSeat, roll: 2 },
-        { seat: moverSeat, roll: 6 },
-      ],
-      winnerSeat: moverSeat,
-    });
-  });
-
-  it("拼点全程不派 DieRolled、不触发张星彩掷金(既有边界,#636 事件面钉死)", () => {
-    const { e, ownerSeat } = marchUp({ ownerCards: ["半路杀出"] });
-    const zxc = HEROES.find((h) => h.id === "zhangxingcai")!;
-    // 掷金单技布场:共享池的疾行会改行军步数(拼点/落点断言被互扰)
-    armHero(e, e.players[ownerSeat], { ...zxc, skillPool: ["zhijin"] }); // 掷金:任意人掷 6 即 +20
-    scriptDice(e, { die: 2, rollDies: [6, 2] }); // 行军骰 2;拼点 6 对 2——若误派 DieRolled,掷金必触发
-    const ownerCashBefore = e.players[ownerSeat].cash;
-    beginGameEventBatch(e); // 批界=行军掷骰 + 反应窗 + 拼点结算全程
-    e.rollAndMove();
-    e.respondReaction(ownerSeat, true, "半路杀出");
-    const events = e.snapshot().events;
-    const rolls = events.filter(
-      (ev): ev is Extract<GameEvent, { kind: "diceRolled" }> => ev.kind === "diceRolled",
+    expect(duelEventsOf(e)).toEqual([]);
+    expect(e.gameEvents).toContainEqual(
+      expect.objectContaining({
+        kind: "marchArrived",
+        tileIndex: PASSED,
+        interceptedBy: { seat: ownerSeat, cardId: "半路杀出" },
+      }),
     );
-    expect(rolls.map((r) => r.die)).toEqual([2]); // 唯一掷骰事件=行军骰(拼点 6/2 不入)
-    expect(events.some((ev) => ev.kind === "skillFired")).toBe(false); // 掷金未击发
-    expect(events.some((ev) => ev.kind === "duelResolved")).toBe(true); // 对照:拼点确实发生
-    expect(e.players[ownerSeat].cash).toBe(ownerCashBefore); // 无 +20
   });
 
   it("城主不用:行人照常续走;无牌城主不开窗直接走完", () => {
@@ -603,7 +537,7 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
   });
 
   it("bot 拦检启发:行人现金全场第一才拦(确定性),否则不用续走", () => {
-    // 行人现金第一 → 即席拦检(骰脚本:城主胜)
+    // 行人现金第一 → 即席拦检
     const a = marchUp({ ownerCards: ["半路杀出"], ownerBot: true });
     a.e.players[a.moverSeat].cash = 99999; // 行人现金第一
     scriptDice(a.e, { die: 2, rollDies: [5, 3] });

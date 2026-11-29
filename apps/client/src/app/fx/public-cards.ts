@@ -7,7 +7,6 @@ import type {
   ReactionView,
 } from "@dafung/core/engine/reaction-window";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import { marchDuelResultOf, type MarchDuelResult } from "./presentation";
 
 export interface PublicCard {
   seat: number;
@@ -29,7 +28,7 @@ export interface InspectionPublicCards {
   moverSeat: number;
   tileIndex: number;
   response: PublicCard | null;
-  stage: "waiting" | "dueling" | MarchDuelResult;
+  stage: "waiting" | "stopped";
 }
 
 export type PublicCardTable = JinnangPublicCards | InspectionPublicCards;
@@ -123,7 +122,6 @@ export function publicCardCues(
   const cues = new Map<number, PublicCardsCue>();
   let window = previousReaction;
   let jinnang = window?.kind === "jinnang" ? publicJinnangCardsOf(window) : null;
-  let inspection: (InspectionPublicCards & { response: PublicCard }) | null = null;
   for (const [i, event] of events.entries()) {
     const show = (table: PublicCardTable, enter: PublicCardsCue["enter"], retire = false) => {
       cues.set(i, { kind: "publicCards", gameId: state.gameId, table, enter, retire });
@@ -167,12 +165,15 @@ export function publicCardCues(
           if (spent !== undefined) {
             if (spent.seat !== closing.ownerSeat || spent.cardId !== closing.cardId)
               throw new Error("拦检实际扣牌与反应窗不符");
-            inspection = {
-              ...publicInspectionOf(closing),
-              response: { seat: spent.seat, cardId: spent.cardId },
-              stage: "dueling",
-            };
-            show(inspection, "response");
+            show(
+              {
+                ...publicInspectionOf(closing),
+                response: { seat: spent.seat, cardId: spent.cardId },
+                stage: "stopped",
+              },
+              "response",
+              true,
+            );
           }
           break;
         }
@@ -207,13 +208,6 @@ export function publicCardCues(
         if (jinnang !== null) {
           show({ ...jinnang, stage: "restored" }, null, true);
           jinnang = null;
-        }
-        break;
-      case "duelResolved":
-        if (inspection !== null) {
-          const stage = marchDuelResultOf(inspection.response.seat, event.winnerSeat);
-          show({ ...inspection, stage }, null, true);
-          inspection = null;
         }
         break;
     }

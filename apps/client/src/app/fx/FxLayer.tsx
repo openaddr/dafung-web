@@ -1,12 +1,11 @@
 // 组件收口:器物豁免(永久)——器物件,交互收口规则不适用(细则 docs/design/组件收口.md)
-// 瞬时表现层:浮动金额(+/− 与铜钱雨)、朱砂印章、技能浮字两档(#850 施展升档/被动小签)。
-// D1/D4 改造沿革:浮字/印章/铜钱曾从 HTML 覆盖层 + getScreenCTM 换算迁入棋盘 SVG 的
+// 瞬时表现层负责铜钱、印章和指示线，文字结果由右栏展示。
+// D1/D4 改造沿革:印章和铜钱曾从 HTML 覆盖层 + getScreenCTM 换算迁入棋盘 SVG 的
 // #bv-fx 层;ADR-0045 起再迁 HTML 宿主(BoardFxLayer,BoardView 挂载,逐件 mini-svg)
 // ——坐标系与棋盘天然一致,布局/换图随宿主矩阵跟随,字号随视图比例、按当前比例设
 // 12px 等效下限。#1024:字号缩放读数并入 boardHost 单源缓存(失效拍共用同一套),
 // 渲染期不再 gBCR 强制同步布局;首挂由 commit 拍取真值修正,svg 缺席炸出不回退。
-// #732:屏幕级知会(回合横幅/都城停条带)迁顶中知会横幅槽(screens/game/NoticeBanner),
-// 本件只剩拼点签面演出桥(DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi
+// 屏幕级拼点签面经演出桥挂载(DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi
 // 模块桥——签面 overlay 自行 append 到 body,ADR-0030)。
 // #764:屏幕级再添两件(经 body portal 出 .board-area 的 overflow 裁切与几何让位,
 // 坐标换算只在起飞拍做一次——飞行全程 450ms 级,中途布局变化不重定向):
@@ -19,10 +18,9 @@ import { playerColor, rgba, Theme } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "@app/screens/game/testids";
-import { BoardHost, boardPxPerUnit, ensureBoardPxPerUnit } from "@app/components/board/boardHost";
-import type { ViewBox } from "@app/components/board/board-viewport";
+import { BoardHost } from "@app/components/board/boardHost";
 import { TILE_SCALE } from "@app/components/board/city-scene";
-import { useFxStore, type CashFlyFx, type FloaterFx, type SealFx } from "./fxStore";
+import { useFxStore, type CashFlyFx, type SealFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
 import {
   POINT_MOTION,
@@ -32,36 +30,16 @@ import {
   jinnangEffectBox,
   pathEffectBox,
   rotatingScaleBox,
-  translatedScaleBox,
   unionEffectBoxes,
   type EffectBox,
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
-import { formatFloater } from "./orchestrator";
 import { bumpSeatCash, startSeatCashCount } from "./seat-cash";
 import { FX } from "./timings";
 import "./fx.css";
 
-/** 浮字基准字号(SVG 逻辑单位;总览(1 unit≈0.4px)下约等于旧版 26px 屏幕字的观感)。 */
-const FLOATER_BASE_UNITS = 26;
-/** 金额与事件浮字等效屏幕像素下限。 */
-const FLOATER_MIN_PX = 12;
-/** 同锚点浮字垂直错位的最小步长(逻辑单位)。 */
-const FLOATER_STAGGER_UNITS = 36;
-/** 事件浮字的墨底内边距，以实际字号为单位。 */
-const MESSAGE_PADDING_EM = 0.25;
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
 const COIN_BURST_MAX = 12;
-
-/** 浮字字号(逻辑单位):基准 26,但保证屏幕等效 ≥12px。缩放读 boardHost 单源缓存
- *  (#1024):渲染期零 DOM 触碰(gBCR 在刚写过 DOM 后布局必脏,强制整页同步布局);
- *  null = 缓存未烤定,只出现在首挂渲染期(底板 svg 尚未入 DOM 的正常时序)——取
- *  基准字号作初始渲染,commit 拍(BoardFxLayer 的 useLayoutEffect)取真值修正。 */
-function floaterFontSize(): number {
-  const s = boardPxPerUnit();
-  if (s == null) return FLOATER_BASE_UNITS;
-  return Math.max(FLOATER_BASE_UNITS, FLOATER_MIN_PX / s);
-}
 
 /** 铜钱画笔与包络共用参数;飞行归账沿用同一素材。 */
 const COIN_STYLE = {
@@ -163,44 +141,6 @@ function pointCircleBox(x: number, y: number, radius: number): EffectBox {
   };
 }
 
-function isMessageFloater(f: FloaterFx): boolean {
-  return f.skill == null && Boolean(f.text);
-}
-
-/** 浮字渲染档(#850 技能演出补课):class/字号/玩家色变量三件随 skill 档分派——
- *  cast=施展升档(1.0× 焦墨 brush 字+玩家色细描边,--player-color 恒随件内联,
- *  CSS 侧零回退值);tag=被动技名小签(0.7× ink-dim);缺省=金额(pos/neg)或
- *  事件文案(msg，文楷，字号同金额档)。 */
-function floaterLook(
-  f: FloaterFx,
-  fontSize: number,
-  amount: number,
-): { cls: string; size: number; playerColorVar: string | null } {
-  if (f.skill?.kind === "cast")
-    return {
-      cls: "skill",
-      size: fontSize,
-      playerColorVar: rgba(playerColor(f.skill.colorIndex)),
-    };
-  if (f.skill?.kind === "tag")
-    return {
-      cls: "tag",
-      size: Math.round(fontSize * 0.7),
-      playerColorVar: null,
-    };
-  if (isMessageFloater(f))
-    return {
-      cls: "msg",
-      size: fontSize,
-      playerColorVar: null,
-    };
-  return {
-    cls: amount >= 0 ? "pos" : "neg",
-    size: fontSize,
-    playerColorVar: null,
-  };
-}
-
 /** 静态真实字形只在挂载/内容/字号/字体就绪拍测量,不读取动画帧布局。 */
 function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenkai") {
   const ref = useRef<SVGTextElement>(null);
@@ -236,95 +176,6 @@ function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenk
     };
   }, [text, size, font]);
   return { ref, box, sealScale };
-}
-
-function Floater({
-  f,
-  amount,
-  y,
-  fontSize,
-  fit,
-}: {
-  f: FloaterFx;
-  amount: number;
-  y: number;
-  fontSize: number;
-  fit: ViewBox;
-}) {
-  const look = floaterLook(f, fontSize, amount);
-  const text = f.text ?? formatFloater(amount);
-  const message = look.cls === "msg";
-  const font = message ? "wenkai" : "brush";
-  const glyph = useGlyphBox(text, look.size, font);
-  const motion = POINT_MOTION;
-  const tag = look.cls === "tag";
-  const peakScale = tag ? motion.tag.peakScale : message ? 1 : motion.float.peakScale;
-  const style = {
-    "--fx-float-start-scale": motion.float.startScale,
-    "--fx-float-peak-scale": peakScale,
-    "--fx-float-peak-y": `${motion.float.peakY}px`,
-    "--fx-float-end-y": `${motion.float.endY}px`,
-    "--fx-float-stroke": motion.float.stroke,
-    "--fx-float-miter-limit": motion.float.miterLimit,
-    "--fx-tag-start-y": `${motion.tag.startY}px`,
-    "--fx-tag-reveal-y": `${motion.tag.revealY}px`,
-    "--fx-tag-hold-y": `${motion.tag.holdY}px`,
-    "--fx-tag-end-y": `${motion.tag.endY}px`,
-    ...(look.playerColorVar != null && {
-      "--player-color": look.playerColorVar,
-    }),
-  } as CSSProperties;
-  const labelPadding = look.size * MESSAGE_PADDING_EM;
-  let x = f.x;
-  // 长句靠近棋盘左右边缘时，墨底和字一同向内移。
-  if (message && glyph.box) {
-    const left = glyph.box.x - labelPadding;
-    const right = glyph.box.x + glyph.box.width + labelPadding;
-    x = Math.min(Math.max(x, fit.x - left), fit.x + fit.w - right);
-  }
-  const textBox = glyph.box && { ...glyph.box, x: glyph.box.x + x, y: glyph.box.y + y };
-  const label = message && textBox ? expandEffectBox(textBox, labelPadding) : null;
-  const box =
-    textBox &&
-    translatedScaleBox(
-      label ??
-        expandEffectBox(
-          textBox,
-          look.cls === "skill" ? (motion.float.stroke * motion.float.miterLimit) / 2 : 0,
-        ),
-      peakScale,
-      tag ? motion.tag.endY : motion.float.endY,
-      tag ? motion.tag.startY : 0,
-    );
-  return (
-    <>
-      {/* 测量载体无动画且不可绘,尺寸取真实字号;不承担特效显示或动画边界。 */}
-      <svg className="fx-glyph-measure" width={look.size} height={look.size} aria-hidden="true">
-        <text
-          ref={glyph.ref}
-          fontSize={look.size}
-          textAnchor="middle"
-          style={{ fontFamily: `var(--font-${font})` }}
-        >
-          {text}
-        </text>
-      </svg>
-      {box && (
-        <FxViewport box={box} style={style}>
-          <g
-            className={`fx-svg-floater ${look.cls}`}
-            style={{ animationDuration: `${f.durationMs}ms` }}
-          >
-            {label && <rect {...label} rx={labelPadding} />}
-            <text x={x} y={y} fontSize={look.size} textAnchor="middle">
-              {text}
-            </text>
-          </g>
-        </FxViewport>
-      )}
-      {f.coins && <Coins x={f.x} y={y} scatter={f.coinScatter} burst={false} />}
-    </>
-  );
 }
 
 function Seal({ seal }: { seal: SealFx }) {
@@ -404,7 +255,7 @@ function Seal({ seal }: { seal: SealFx }) {
   );
 }
 
-/** 棋盘特效层(ADR-0045 第三波 HTML 版,BoardView 挂载):浮字 + 铜钱雨 + 朱砂/漆金
+/** 棋盘特效层(ADR-0045 第三波 HTML 版,BoardView 挂载):铜钱雨 + 朱砂/漆金
  *  印章 + 出牌指示线 + 技能施展金圈(landPulse 通道)+ 破产墨渍/撒币(S7)。拼点演出
  *  归全屏签面(DuelSignsOverlay,ADR-0030 单通道)。
  *  前身直接渲染进顶板 SVG 的 g#bv-fx——SVG 子元素逐帧动画令整张顶板每帧失效重绘,
@@ -413,36 +264,22 @@ function Seal({ seal }: { seal: SealFx }) {
 export const BoardFxLayer = memo(function BoardFxLayer({
   svgRef,
   board,
-  fit,
 }: {
   svgRef: React.RefObject<SVGSVGElement | null>;
   /** 底板数据(易主流光按 tileIndex 查世界落位;架构体检 B 批出底板)。 */
   board: import("@dafung/core/engine/board").Board;
-  fit: ViewBox;
 }) {
-  const floaters = useFxStore((s) => s.floaters);
+  const coinRains = useFxStore((s) => s.coinRains);
   const seals = useFxStore((s) => s.seals);
   const jinnangLines = useFxStore((s) => s.jinnangLines);
   const pulses = useFxStore((s) => s.pulses);
   const inkBlots = useFxStore((s) => s.inkBlots);
   const coinBursts = useFxStore((s) => s.coinBursts);
   const ownFlashes = useFxStore((s) => s.ownFlashes);
-  const fontSize = floaterFontSize();
   const pulse = POINT_MOTION.pulse;
   const ink = POINT_MOTION.ink;
   const own = LINE_PAINT.own;
   const jline = LINE_PAINT.jinnang;
-  // 首挂 commit 拍修正(#1024):首挂渲染期底板 svg 未入 DOM(正常时序),上面的
-  // fontSize 是基准字号初始值;此处 useLayoutEffect 在 paint 前经缓存单源取真值并
-  // 触发一次修正重渲,无闪烁。svg 缺席/几何不可用在此炸出(接线 bug,零兜底);
-  // 此拍之后缓存恒已烤定,后续每次重渲(特效 spawn/cleanup)读缓存即真值,缩放
-  // 失效拍(RO/viewBox MO/fonts.ready)提交后的演出自动跟随新缩放。
-  const [, retune] = useState(0);
-  useLayoutEffect(() => {
-    ensureBoardPxPerUnit(svgRef.current);
-    retune((t) => t + 1);
-  }, [svgRef]);
-
   return (
     <BoardHost id="bv-fx" svgRef={svgRef}>
       {/* 墨渍径向渐变(破产仪式第二拍):单例 defs,实例经 fill=url(#) 跨 svg 同文档
@@ -456,19 +293,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </radialGradient>
         </defs>
       </svg>
-      {/* 同锚点按存活序上移错位。事件浮字有墨底，间距随放大的字号增长。 */}
-      {floaters.map((f, i) => {
-        const previous = floaters.slice(0, i).filter((g) => g.x === f.x && g.y === f.y);
-        const step =
-          isMessageFloater(f) || previous.some(isMessageFloater)
-            ? Math.max(FLOATER_STAGGER_UNITS, fontSize * 2)
-            : FLOATER_STAGGER_UNITS;
-        const y = f.y - previous.length * step;
-        if (f.amount === null) {
-          return <Coins key={f.id} x={f.x} y={y} scatter={f.coinScatter} burst={false} />;
-        }
-        return <Floater key={f.id} f={f} amount={f.amount} y={y} fontSize={fontSize} fit={fit} />;
-      })}
+      {coinRains.map(({ id, x, y, coinScatter }) => (
+        <Coins key={id} x={x} y={y} scatter={coinScatter} burst={false} />
+      ))}
       {/* 技能施展金圈(#850,landPulse 通道唯一生产者;S7 落格定音原产者随 #826 退役)。
           #849 棒3:keyframe 只管形,
           全长 FX.pulseRingMs 内联注入(随 e2e/追帧通道缩放,清理窗 landPulseMs 同源) */}

@@ -6,8 +6,7 @@
 //   - 播放器 present() 只负责"按什么顺序怎么播"(消费 FxSink);
 //   - FxSink 收窄 audio/dice/fxStore/march 四个能力,生产 adapter 组装单例,
 //     测试用 createMemorySink() 录制调用断言顺序与内容(ADR-0006 预留位)。
-// 设计取舍:坐标(x/y,棋盘逻辑系)在提取期解析进事件——浮字锚定依赖提取时刻的
-// 玩家状态,事后无法从 atTile 单独还原,故事件自带坐标,
+// 指示线、印章和铜钱的坐标在提取期写入事件，依赖提取时刻的玩家状态。
 // atTile 仅保留语义信息供测试断言。
 import type { BoardPos } from "@dafung/core/engine/board";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
@@ -61,15 +60,6 @@ export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): Marc
   };
 }
 
-export type MarchDuelResult = "stopped" | "tie" | "escaped";
-
-export function marchDuelResultOf(
-  inspectionSeat: number,
-  winnerSeat: number | null,
-): MarchDuelResult {
-  return winnerSeat === inspectionSeat ? "stopped" : winnerSeat === null ? "tie" : "escaped";
-}
-
 type MarchActor = MarchRoll & {
   guohao: string;
   colorIndex: number;
@@ -80,14 +70,13 @@ type MarchActor = MarchRoll & {
 export type MarchMoving = MarchActor & {
   stage: "moving";
   resuming: boolean;
-  duel: "tie" | "escaped" | null;
 };
 
 export type MarchArrival = MarchActor & {
   stage: "arrived";
   tileIndex: number;
   cityName: string;
-  duel: MarchDuelResult | null;
+  interceptedBy?: { guohao: string; cardId: string };
   capitalHalt: boolean;
   cards: number;
 };
@@ -116,11 +105,6 @@ export interface MarchStart {
   turn?: number;
 }
 
-/** 技能浮字档(#850 技能演出补课):cast=主动技施展(浮字升档,玩家色随件烤定);
- *  tag=被动技名小签。嵌套联合让「cast 缺色」在类型层面不可表达(零兜底:
- *  描边色缺失是提取侧 bug,不该靠渲染侧回退)。 */
-export type SkillFloatTone = { kind: "cast"; colorIndex: number } | { kind: "tag" };
-
 /** 同一结算的铜钱共用一个 cue 对象，先抵达者认领声音。 */
 export interface CashArrivalCue {
   readonly event: "coin" | "cashTransfer";
@@ -136,8 +120,6 @@ export interface CashPresentationEvent {
   x: number;
   y: number;
   atTile: number | null;
-  /** 右栏已经展示金额时，棋盘只接铜钱雨、声音和归账飞行。 */
-  amountInReceipt?: true;
   /** 失银随结算发声，进账随铜钱抵达。 */
   sound?: "pay" | CashArrivalCue;
   /** 火烧连营落定前先呈现到账金额，铜钱等代表城损起飞。 */
@@ -181,26 +163,9 @@ export type PresentationEvent =
   | PublicCardsCue
   | CashPresentationEvent
   | TreasureExplorationEvent
-  | {
-      kind: "textFloat";
-      playerId: string;
-      /** 棋盘文案，如「城池已满级」。 */
-      text: string;
-      sound?: SoundEvent;
-      x: number;
-      y: number;
-      atTile: number | null;
-      /** 技能演出档(#850,sealStamped.tone 同款判别联合——缺省档是正经档位,非兜底):
-       *  cast=主动技施展浮字升档(1.0× brush 字+玩家色细描边,colorIndex 提取拍烤定);
-       *  tag=被动技名小签(短签浮现)。缺省=普通文案浮字(0.8× ink-dim)。 */
-      skill?: SkillFloatTone;
-    }
   /** 外敌乘虚只响最重城损，随后休整宣告随闷鼓出现。 */
   | {
       kind: "staminaExhausted";
-      x: number;
-      y: number;
-      text: string;
       citySound: CityDamageSound | null;
     }
   | {
@@ -219,15 +184,6 @@ export type PresentationEvent =
   /** 技能施展的金圈，以 heroSkillActivated 的施法者位置为锚点。 */
   | { kind: "landPulse"; tileIndex: number; x: number; y: number }
   | DuelSignsEvent
-  /** 都城路过必停的知会条带，初次出现时响短门闩。 */
-  | {
-      kind: "haltBanner";
-      playerId: string;
-      guohao: string;
-      colorIndex: number;
-      /** 都城名(提取期按 tileIndex 查盘)。 */
-      cityName: string;
-    }
   /** 破产仪式(S7 #513):playerBankrupt 的三拍全屏演出——旌旗缓倒(倒旗)→
    *  铭牌墨渍晕开 → 铜钱撒落;bankrupt 长锣/rain 雨床/coinsBox 入匣三音由 sink
    *  按拍发起(x/y=破产者落点,提取期解析,锚墨渍与撒币现场)。 */
@@ -336,8 +292,6 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
 export interface FxSink {
   /** 播一条语义音效(带声音的事件本身如骰子/印章/横幅由对应方法内发声)。 */
   playSound(event: SoundEvent): void;
-  /** 掷骰签演出(现身→停留→渐隐;骰落声在签内现身拍同拍,#927),await 到收场。 */
-  rollDice(die: number): Promise<void>;
   /** 同步把棋子锚在烤好的出发槽位，必须先于 React 渲染终态。 */
   marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart): void;
   /** 行军动画(异步):逐帧消费烤好的 keyframes 写 transform(哑渲染,零引擎读取)。 */
@@ -348,11 +302,8 @@ export interface FxSink {
   ): Promise<void>;
   setMarchReadout(readout: MarchReadout): void;
   setCitySettlement(readout: CitySettlementReadout | null): void;
-  /** 浮动金额，coins 为真时附补给雨，amount 为空时单独下补给雨。 */
-  spawnFloater(x: number, y: number, amount: number | null, coins: boolean): void;
-  /** 文案浮字(无金额的小字提示,风格对齐浮动金额);skill=#850 技能演出档
-   *  (cast=施展升档/tag=被动小签,缺省=普通文案)。 */
-  spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;
+  /** 沙盘显示补给铜钱，金额在右栏读出。 */
+  spawnCoinRain(x: number, y: number): void;
   /** 朱砂印章(默认立即播放印声);坐标提取拍已烤进事件(qiqian 在到达同步点换算)。
    *  tone="gold"=漆金印(S7 探宝「得」印)。 */
   stampSeal(x: number, y: number, char: string, tone?: "gold", sound?: SealSound): void;
@@ -361,8 +312,6 @@ export interface FxSink {
   /** 拼点签面(#637,ADR-0030):全屏多签演出整场(幕启→摇→落→判词→渐出),
    *  await 到整幕收口——串行编排保证签面收场后棋盘后效才登场。 */
   showDuelSigns(ev: DuelSignsEvent): Promise<void>;
-  /** 都城必停的条带经 fxStore 下发。 */
-  showHaltBanner(ev: Extract<PresentationEvent, { kind: "haltBanner" }>): void;
   showTreasureExploration(ev: TreasureExplorationEvent): Promise<void>;
   /** 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币),await 到仪式收口。 */
   bankruptCeremony(ev: Extract<PresentationEvent, { kind: "bankruptCeremony" }>): Promise<void>;

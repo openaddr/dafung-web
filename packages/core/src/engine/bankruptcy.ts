@@ -49,34 +49,24 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
   }); // 事件流(#375):珍宝交割(交易的最终事实;买卖双方银两动账已含 price)
 }
 
-/** 交割托管:买家破产 → 未付款的托管珍宝退回卖家。 */
-export function returnEscrowToSeller(g: GameEngine): void {
+/** 买家破产时，原托管珍宝回到牌堆。 */
+function returnEscrowToDeck(g: GameEngine): void {
   const e = g.escrowTreasure;
   if (!e) return;
   g.escrowTreasure = null;
   const buyer = g.players[e.buyerIdx];
   const seller = g.players[e.sellerIdx];
-  if (!seller.isBankrupt) {
-    seller.treasures.push(e.treasure);
-    emitGameEvent(g, e.sellerIdx, {
-      kind: "treasureReturned",
-      treasure: seatTreasureOf(e.treasure),
-    });
-    g.logEvent(
-      "trade",
-      seller.guohao,
-      `托管珍宝「${e.treasure.name}」退回 ${seller.guohao}，交易未成交`,
-      `escrowReturn seller=${seller.id} buyer=${buyer.id} treasure=${e.treasure.id} status=notSettled`,
-    );
-  } else {
-    g.treasureDeck.push(e.treasure); // 卖家也已被清算出局 → 珍宝回牌堆
-    g.logEvent(
-      "trade",
-      null,
-      `买卖双方均已破产，托管珍宝「${e.treasure.name}」归入牌堆，交易未成交`,
-      `escrowReturnToDeck seller=${seller.id} buyer=${buyer.id} treasure=${e.treasure.id} status=notSettled`,
-    );
-  }
+  g.treasureDeck.push(e.treasure);
+  emitGameEvent(g, e.sellerIdx, {
+    kind: "treasureReturnedToDeck",
+    treasure: seatTreasureOf(e.treasure),
+  });
+  g.logEvent(
+    "trade",
+    seller.guohao,
+    `托管珍宝「${e.treasure.name}」回归牌堆，交易未成交`,
+    `escrowReturnToDeck seller=${seller.id} buyer=${buyer.id} treasure=${e.treasure.id} status=notSettled`,
+  );
 }
 
 /** 付款或触发清算:现金够即扣款("ok"),不足统一进入 AwaitingBankruptcySettle("liquidating")。
@@ -334,7 +324,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   g.endTurn();
 }
 
-/** 明确认破产:即使现金已凑足也尊重放弃自救的选择,沿用既有扫账、回池和托管退回。 */
+/** 明确认破产时扫账、回收名将，并将托管珍宝放回牌堆。 */
 export function declareBankruptcy(g: GameEngine): void {
   if (!g.assertPhase("AwaitingBankruptcySettle", "DeclareBankruptcy")) return;
   const p = g.activePlayer;
@@ -348,7 +338,7 @@ export function declareBankruptcy(g: GameEngine): void {
   const escrow = g.escrowTreasure; // 先于退宝捕获(有债主必在托管:玩家间债唯一入口=resolveTreasureOwner 挂起)
   const { properties, treasures } = seizeBankruptAssetsTraced(g, p, creditor);
   finalizeBankruptcy(g, p, creditor);
-  returnEscrowToSeller(g); // 破产:未付款的托管珍宝退回卖家
+  returnEscrowToDeck(g);
   const cityIds = properties.map(({ propertyId }) => propertyId);
   const treasureIds = treasures.map(({ id }) => id);
   const assets = [`余银 ${formatMoney(swept)}${creditor ? "" : "归银行"}`];

@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { DICE, E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
+import { E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -214,8 +214,6 @@ it("已交回本席出牌时，仍能读上一席正在播放的行军和探宝"
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   expect(rail.textContent).toContain(`${mover.guohao} 正在行军`);
 
-  await time.advance(DICE.readyMs + DICE.holdMs);
-  await time.advance(DICE.fadeOutMs);
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
   expect(rail.textContent).toContain(`${mover.guohao} 探宝`);
@@ -247,8 +245,6 @@ it("本席出牌期间可读前一席途经摸牌和驻跸，抵达提示随演�
   const pass = button(TESTIDS.actionbarPass);
   expect(pass.disabled).toBe(false);
 
-  await time.advance(DICE.readyMs + DICE.holdMs);
-  await time.advance(DICE.fadeOutMs);
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
   expect(rail.textContent).toContain("长安 · 锦囊 +1");
@@ -257,11 +253,10 @@ it("本席出牌期间可读前一席途经摸牌和驻跸，抵达提示随演�
   const arrival = `${mover.guohao} 驻跸晋阳`;
   expect(rail.textContent).toContain(arrival);
   expect(pass.disabled).toBe(false);
-  await time.advance(FX.haltHoldMs);
   const receipt = viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`);
   expect(receipt?.textContent).toContain("都城补给");
 
-  await time.advance(FX.textFloaterMs - FX.haltHoldMs + 1);
+  await time.advance(FX.marchArrivalMs + 1);
   expect(rail.textContent).not.toContain(arrival);
   expect(receipt?.isConnected).toBe(true);
 });

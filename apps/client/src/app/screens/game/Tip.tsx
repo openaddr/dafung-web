@@ -34,7 +34,6 @@ interface TipText {
 }
 
 /** 签面浮签文案。 */
-export const SIGN_TIP: TipText = { name: "签面", detail: "本回合掷骰点数(一~七;持英姿者七面)" };
 
 interface TipProps {
   /** 浮签文案(名词+一句话;复合文案在调用方拼 detail,本件不做字符串解析)。 */

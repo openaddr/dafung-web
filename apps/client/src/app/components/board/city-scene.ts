@@ -115,7 +115,13 @@ export function cityTransform(position: BoardPos): string {
 
 export function cityOpacity(city: CityScene, focused: boolean): number {
   const { state } = city;
-  if (focused && !state.isSelectable && state.capitalCandidateOrder === null) return 0.45;
+  if (
+    focused &&
+    !state.isSelectable &&
+    state.capitalCandidateOrder === null &&
+    state.firePreview === null
+  )
+    return 0.45;
   if (state.isTaken) return 0.4;
   return 1;
 }

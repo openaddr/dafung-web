@@ -448,7 +448,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *      比 ADR-0016 保密口径只少不多)/
  *      jinnangVoided/jinnangRestored/jinnangInflicted/
  *      reactionAnswered(应答逐条公开记入战报——ADR-0016「应答记录不裁」,use=false
- *      无手牌信息,use=true 的牌已面明打出)/reactionFailed/
+ *      无手牌信息,use=true 的牌已面明打出)/
  *      duelResolved(#636/ADR-0030:拼点本就公开信息,座位/点数/胜者全员同见);
  *    · 体力与回合状态 staminaChanged/turnSkipped。
  *  - 裁剪:
@@ -530,7 +530,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "treasureGained":
       case "treasureSold":
       case "treasureReserved":
-      case "treasureReturned":
+      case "treasureReturnedToDeck":
       case "treasureTraded":
       case "treasureStolen":
       case "assetLiquidated":
@@ -552,7 +552,6 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "turnSkipped":
       case "exhaustionResolved":
       case "jinnangPhaseResumed":
-      case "reactionFailed":
       case "duelResolved": // 参与座位、点数与胜者均公开
       case "jinnangVoided":
       case "jinnangRestored":

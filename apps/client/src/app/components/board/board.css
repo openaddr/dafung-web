@@ -47,51 +47,12 @@
 .bv-city-target:focus-visible .bv-city-press {
   stroke-opacity: 1;
 }
-.bv-city-choice-edge,
-.bv-city-location-edge,
-.bv-city-fire-source {
+.bv-city-choice-edge {
   fill: none;
   stroke: var(--color-gold-bright);
-}
-.bv-city-choice-edge {
   stroke-width: 2.5;
   stroke-opacity: 0.65;
   stroke-dasharray: 5 3;
-}
-[data-city-seat-holding] .bv-city-choice-edge {
-  stroke: var(--color-gold);
-  stroke-width: 3.5;
-  stroke-opacity: 1;
-  stroke-dasharray: none;
-}
-[data-city-target-selected] .bv-city-choice-edge,
-.bv-city-location-edge {
-  stroke-width: 4.5;
-  stroke-opacity: 1;
-  stroke-dasharray: none;
-}
-.bv-city-fire-edge {
-  stroke: var(--color-danger);
-  stroke-width: 3.5;
-}
-[data-city-fire="range"] .bv-city-fire-edge {
-  stroke-opacity: 0.84;
-  stroke-dasharray: 7 5;
-}
-[data-city-fire="affected"] .bv-city-fire-edge {
-  fill: color-mix(in srgb, var(--color-danger) 25%, transparent);
-}
-[data-city-reaction-target="fire"] .bv-city-fire-edge {
-  stroke: color-mix(in srgb, var(--color-gold) 70%, var(--color-danger));
-  stroke-width: 4.5;
-}
-.bv-city-fire-stripe {
-  stroke: var(--color-danger);
-  stroke-width: 6;
-  stroke-opacity: 0.65;
-}
-.bv-city-fire-source {
-  stroke-width: 4;
 }
 .bv-seat-location {
   position: absolute;

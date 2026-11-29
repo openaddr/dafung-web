@@ -1026,7 +1026,7 @@ describe("折叠投影器 · 体力/跳过族", () => {
 });
 
 describe("折叠投影器 · 破产族", () => {
-  it("同批破产扫账、退宝后，下一席能购入刚移交给债主的珍宝", () => {
+  it("同批完成破产扫账和托管归堆后，下一席仍能购入债主接收的珍宝", () => {
     const e = makeEngine(
       7,
       ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
@@ -1063,6 +1063,7 @@ describe("折叠投影器 · 破产族", () => {
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const bankruptcy = [...reserved, ...submit({ type: "declareBankruptcy" })];
     applySeatEventsForTest(afterBankruptcy, e, buyer, bankruptcy);
+    expect(e.treasureDeck.at(-1)).toMatchObject(book);
     expect(e.activeIndex).toBe(buyer);
     const pass = submit({ type: "useJinnang", cardId: null });
     const march = submit({ type: "rollAndMove" });
@@ -1086,13 +1087,9 @@ describe("折叠投影器 · 破产族", () => {
     expect(afterBankruptcy.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([
       inherited.id,
       book.id,
-      book.id,
     ]);
     expect(replica.snapshot.players[seller].cash).toBe(e.players[seller].cash);
-    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([
-      book.id,
-      book.id,
-    ]);
+    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([book.id]);
     expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([inherited.id]);
     expect(replica.snapshot.activeIndex).toBe(seller);
   });

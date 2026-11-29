@@ -12,6 +12,7 @@ import type { TreasureDef } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
+import { giveTreasure } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
 const START_CASH = 300; // 压低起手金:让清算/破产路径在无直写 cash 的情况下自然触发
@@ -168,7 +169,7 @@ describe("对局日志现金对账(#617)", () => {
     expect(rowOf(e, "treasureSkip", `owner=${wei.id}`).amount).toBeUndefined();
 
     // S7(魏回):魏无可变卖资产，公道买卖购蜀 t8(Lv8,价 1600)后认破产。
-    // 余现金（含持城收益）全部扫给卖家，托管 t8 退回蜀。
+    // 余现金（含持城收益）全部扫给卖家，托管 t8 回到牌堆。
     // (无可变卖资产在 #619 前由「holding 恒空」隐含成立;现白盒种植过 洛阳/成都,显式摘除)
     wei.properties = [];
     shu.treasures.push(tr("t8", 8));
@@ -186,16 +187,17 @@ describe("对局日志现金对账(#617)", () => {
     expect(s7Seller.detail).toContain("bankrupt=true");
     const s7Buyer = rowOf(e, "bkBankrupt", `player=${wei.id}`);
     expect(s7Buyer.amount).toBe(-s7Cash);
-    expect(rowOf(e, "escrowReturn", "treasure=t8").amount).toBeUndefined(); // 退回=资产转移
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8").amount).toBeUndefined();
     expect(wei.cash).toBe(0);
 
-    // S8(吴回):持 t2 的吴向蜀公道买卖购 t8，无法自救而认破产，余现金整扫给蜀。
+    // S8(吴回):持 t2 的吴因购买另一件珍宝认破产，余现金整扫给蜀。
     forceVisit(e, "prop-luoyang", 2); // 蜀回按兵不动让过，洛阳归吴
     e.resolveTreasureOwner({ type: "skip" });
     passJinnang(e); // → 吴
     const mark8 = e.log.length;
+    giveTreasure(e, 1, [...shu.treasures, tr("t8-second", 8)]);
     forceVisit(e, "prop-chengdu", 1);
-    e.resolveTreasureOwner({ type: "fair", treasureId: "t8" });
+    e.resolveTreasureOwner({ type: "fair", treasureId: "t8-second" });
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const s8Cash = wu.cash;
     expect(s8Cash).toBeGreaterThan(0);
@@ -204,12 +206,12 @@ describe("对局日志现金对账(#617)", () => {
     expect(wu.isBankrupt).toBe(true);
     expect(wu.cash).toBe(0);
     expect(rowOf(e, "bkBankrupt", `player=${wu.id}`, mark8).amount).toBe(-s8Cash);
-    const s8Seller = rowOf(e, "treasureFair", "treasure=t8", mark8); // 卖家侧:扫账实收行(与直付卖家行同形)
+    const s8Seller = rowOf(e, "treasureFair", "treasure=t8-second", mark8);
     expect(s8Seller.amount).toBe(s8Cash);
     expect(s8Seller.player).toBe("蜀");
     expect(s8Seller.detail).toContain("price=1600"); // detail 成交价仍是谈定价
     expect(s8Seller.detail).toContain("bankrupt=true");
-    expect(rowOf(e, "escrowReturn", "treasure=t8", mark8).amount).toBeUndefined(); // 退回=资产转移
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8-second", mark8).amount).toBeUndefined();
 
     // 总不变量:逐玩家 Σamount == 引擎观测现金净变动(含轮末收益)
     const cashEnd = e.players.map((p) => p.cash);
@@ -243,7 +245,7 @@ describe("对局日志现金对账(#617)", () => {
     ).toEqual([]);
   });
 
-  it("实收=0 不挂:零现金买家认破产退宝,不记虚构的现金收付", () => {
+  it("实收=0 不挂:零现金买家认破产归堆,不记虚构的现金收付", () => {
     const e = makeEngine();
     finishSetup(e);
     passJinnang(e);
@@ -264,6 +266,6 @@ describe("对局日志现金对账(#617)", () => {
     expect(buyer.cash).toBe(0);
     expect(rowOf(e, "bkBankrupt", `player=${buyer.id}`).amount).toBeUndefined();
     expect(e.log.slice(mark).filter((line) => line.amount !== undefined)).toEqual([]);
-    expect(rowOf(e, "escrowReturn", "treasure=t8").amount).toBeUndefined();
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8").amount).toBeUndefined();
   });
 });

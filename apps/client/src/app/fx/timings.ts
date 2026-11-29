@@ -2,7 +2,7 @@
 // CSS 动效 token 唯一源为 core/theme.ts Motion,gen:theme 产出 tokens.css。
 // 与 --dur-* 同值的字段直接引用 Motion;其余编排窗口保留独立调参。
 // 下方时长表按取数时的倍率求值,分两条缩放通道:
-//   演出编排(MARCH/FX/DICE/DUEL/CEREMONY/DESK)经 scStage:先做 sc 缩放,再除追帧速度倍率;
+//   演出编排(MARCH/FX/DUEL/CEREMONY/DESK)经 scStage:先做 sc 缩放,再除追帧速度倍率;
 //   界面/节拍(UI、反应窗倒计时弧、判据时距)只吃 sc(e2e 键),保持与权威节拍对齐。
 // 追帧积压越深播得越快(ADR-0029);倍率变化即时作用于播放期取数。
 // 无倍率键且无追帧时逐位恒等,不落地板。
@@ -71,7 +71,7 @@ export const sc = (ms: number): number => {
   return Math.max(Math.round(ms * S), TIME_SCALE_FLOOR_MS);
 };
 
-/** 演出编排时长缩放(行军/特效/骰签/拼点/仪式五族的唯一取数口):e2e 通道(sc)之上
+/** 演出编排时长缩放(行军/特效/拼点/仪式的唯一取数口):e2e 通道(sc)之上
  *  再除追帧速度倍率——1.5~3x 速播 = 时长压到 1/1.5~1/3,倍率变化即时作用于播放期
  *  取数。除法不再落地板:地板(TIME_SCALE_FLOOR_MS)是 e2e 缩短方向的观察性下限,
  *  追帧若也吃地板,80ms 短拍在 1.5x 档反从 80 涨到 100,压缩方向被地板二次倒转。 */
@@ -138,21 +138,17 @@ export const MARCH = {
 } as const;
 
 /** 瞬时特效存活时长(演出编排族,吃 scStage)。CSS 侧时长/缓动唯一源 core/theme.ts
- *  Motion(经 gen:theme 产出 tokens.css):floaterMs 与 --dur-fx 同源(经 Motion)。
+ *  Motion(经 gen:theme 产出 tokens.css)。
  *  #849 棒3 起,fx.css 编排类 keyframe 的时长一律「keyframe 只管形、消费点内联
- *  animationDuration=本表 getter」(DiceOverlay/DuelSignsOverlay/FxLayer 同法),
+ *  animationDuration=本表 getter」(DuelSignsOverlay/FxLayer 同法),
  *  清理窗取「动画全长 + 余量」退居单侧,无两头同步账;#885 补收同病类残留
- *  (desk 震屏两档→DESK 表、旌旗缓倒→CEREMONY.fallMs、墨渍/浮字/铜钱 --dur-fx
+ *  (desk 震屏两档→DESK 表、旌旗缓倒→CEREMONY.fallMs、墨渍/铜钱 --dur-fx
  *  系→下方 inkBloomMs/coinRainMs),票面六处+四族全量入通道。coinMs/roadFlowMs
  *  不等于任何 token,是编排窗口,保留字面量。回合横幅族(bannerMs/bannerHoldMs)
  *  已随 #958 全幅横幅退役删除,回合宣告无编排窗。 */
 export const FX = {
-  /** 金额与主动技施展浮字。时长在生成浮字时固定，清理和动画共用。 */
-  get floaterMs() {
-    return scStage(Motion.dur.fx);
-  },
-  /** 棋盘事件文案含完整短句，入场后留出稳定阅读时间。 */
-  get textFloaterMs() {
+  /** 右栏的行军落点停留时间。 */
+  get marchArrivalMs() {
     return scStage(3200);
   },
   /** 行军抵达后留给全席阅读探宝珍宝与双骰。 */
@@ -208,17 +204,6 @@ export const FX = {
   get landPulseMs() {
     return scStage(750);
   },
-  /** 都城停条带存活(#732 降格,原 S7 #513 全屏宣告 2400):单段全长 fx-banner-fly
-   *  (--dur-banner 单源)+ 清理余量,与 fx.css 同步(回合横幅退役后 #958,条带是
-   *  本 keyframe 唯一消费者)。 */
-  get haltBannerMs() {
-    return scStage(Motion.dur.banner + 100);
-  },
-  /** 都城停条带占用编排时长(#732 条带级校准):等条带入场展开读过一拍,驻章与
-   *  补给铜钱雨在其后接续(原全屏仪式 1400 随降格退役)。 */
-  get haltHoldMs() {
-    return scStage(1000);
-  },
   /** 城损重拍先起音，闷鼓随后贴休整宣告。 */
   get exhaustionLeadMs() {
     return scStage(170);
@@ -239,10 +224,7 @@ export const FX = {
   get coinBurstMs() {
     return scStage(1450);
   },
-  /** 铜钱雨/撒币动画全长(#885):fx.css fx-svg-coin-rain 时长,与 --dur-fx 同源
-   *  (经 Motion,1.4s→1.3s 归 token),由 FxLayer Coin 消费点内联注入(keyframe
-   *  只管形不时刻度)。清理窗:补给雨随浮字组 floaterMs;撒币窗 coinBurstMs
-   *  (余量含错拍三步)。 */
+  /** 铜钱雨/撒币动画全长，撒币清理窗 coinBurstMs 另含三步错拍。 */
   get coinRainMs() {
     return scStage(Motion.dur.fx);
   },
@@ -252,12 +234,6 @@ export const FX = {
   get coinStaggerMs() {
     return scStage(45);
   },
-  /** 被动技名小签动画全长(#850):fx.css fx-svg-float-tag 时长经本值由 FxLayer
-   *  消费点内联注入(keyframe 只管形不时刻度,随 e2e/追帧通道缩放);清理窗沿用
-   *  skillTagMs(动画与清理共用)。 */
-  get skillTagMs() {
-    return scStage(800);
-  },
   /** 金钱飞行归账全程(#764):进账铜钱贝塞尔弧飞至席位格(450ms 档)。演出编排族,
    *  吃 scStage;时长经内联注入 CSS 动画(DuelSignsOverlay 同法:keyframe 只管形
    *  不时刻度),抵达拍 animationend 即摘——本值是飞行时长的唯一事实源。 */
@@ -266,32 +242,6 @@ export const FX = {
   },
   /** 从真实抵达起留完补给声。归账铜钱裁剪约 182ms，最低播放倍率 0.92。 */
   capitalSupplyHandoffMs: 200,
-} as const;
-
-/** 掷骰签节奏(#927,ADR-0043:掷骰签替代全屏签面,摇签换字/压暗幕/落点金圈退役;
- *  演出编排族,吃 scStage;时长集中调参)。单段式(ADR-0043 修订,2026-11-01 拍板:
- *  原「虚位淡签→真字 outBack 钤落」两段式退役——钤落弧 from 帧 opacity:0 让整卡在
- *  段间全隐一拍,实读「点数闪两下」):真字签卡直接淡入(readyMs)→ 停留 → 渐隐,
- *  骰落声与芯片揭示同现身拍。沙盘锚定与形制见 DiceOverlay 头注。
- *  单节拍:人类/bot 同参数(diceFast 半速分档整条退役——统一原则,AGENTS.md;
- *  同向先例=托管单节拍 ADR-0028)。任何掷骰结束后都有 ≥300ms 可读结果
- *  (holdMs+fadeOutMs,由 test/choreography-invariants.test.ts 钉住;非终局局的承诺
- *  ——终局封场(orchestrator.finishPresentation)后骰子演出可在事件边界被整体截断,
- *  是生命周期规则不是回归)。与 token 同值者(holdMs=--dur-slow / fadeOutMs=--dur-med)
- *  经 Motion 取数;改 Motion 一处 CSS/JS 同步。readyMs 无 token 对应,保留字面量。 */
-export const DICE = {
-  /** 入场渐显(真字签卡现身拍):「有一点延迟,但不要再有乱七八糟的动画」;
-   *  fx.css .dice-overlay-in 时长经本值由 DiceOverlay 内联注入,#849 棒3 口径:
-   *  keyframe 只管形,时长消费点内联。 */
-  get readyMs() {
-    return scStage(250);
-  },
-  get holdMs() {
-    return scStage(Motion.dur.slow);
-  }, // 签面停留;与 --dur-slow 同源(经 Motion)
-  get fadeOutMs() {
-    return scStage(Motion.dur.med);
-  }, // overlay 渐隐退场;与 --dur-med 同源(经 Motion),fx.css .dice-overlay-out 消费同一 token
 } as const;
 
 /** 拼点演出节拍(#637,ADR-0030,全屏签面 DuelSignsOverlay 消费):错拍/判词两拍
@@ -405,7 +355,7 @@ export const DESK = {
 export const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** 界面层反馈节奏(#117 收编,非棋盘特效):提示/状态条的自动清除 TTL 与胜利屏
- *  交互件的延后挂载。UI 直改即生效的反馈,不吃编排链,独立于 FX/DICE 调参;
+ *  交互件的延后挂载。UI 直改即生效的反馈,不吃编排链,独立于 FX 调参;
  *  只吃 sc 不吃追帧(F4 作用域拆分)。 */
 export const UI = {
   /** F4 三屏统一提示 TTL(gameStore.pushHint / netStore.pushHint 单一口径)。 */

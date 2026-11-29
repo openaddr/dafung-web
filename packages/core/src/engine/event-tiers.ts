@@ -177,10 +177,10 @@ export const EVENT_TIERS = {
     fx: "silent",
     why: "挂债时卖家已移出一件珍宝；之后清偿交割只更新买家库存",
   },
-  treasureReturned: {
-    fold: "must-fold",
-    fx: "silent",
-    why: "买家破产时将托管珍宝退回仍在场的卖家，按权威记录入册",
+  treasureReturnedToDeck: {
+    fold: "declarative",
+    fx: "presented",
+    why: "卖家已随 treasureReserved 离手，权威将该珍宝归入牌堆，右栏公示处置结果",
   },
   treasureTraded: {
     fold: "must-fold",
@@ -190,13 +190,13 @@ export const EVENT_TIERS = {
   treasureStolen: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "从失主库存移出一件珍宝，窃方由得宝事件入册；表现为窃得浮字",
+    why: "从失主库存移出一件珍宝，窃方由得宝事件入册；右栏公示窃得的珍宝",
   },
   // ── 名将族 ──
   heroRecruited: {
     fold: "must-fold",
     fx: "presented",
-    why: "麾下入槽(skillIds=本次授技随事件,折叠建槽不重掷)+招贤池占位(recruitedHeroIds);表现=来投浮字",
+    why: "麾下入槽(skillIds=本次授技随事件,折叠建槽不重掷)+招贤池占位(recruitedHeroIds);右栏公示招募结果",
   },
   playerBankrupt: {
     fold: "fold+calibration",
@@ -206,7 +206,7 @@ export const EVENT_TIERS = {
   heroDismissed: {
     fold: "must-fold",
     fx: "presented",
-    why: "遣散(#1147):整槽出麾下(冷却随槽俱弃)+招贤池划名(再招=重掷);已学技折书随同批 treasureGained 逐册折,本事件只出麾下与招贤池两账;表现=遣散浮字(与来投/习得同通路)",
+    why: "遣散(#1147):整槽出麾下(冷却随槽俱弃)+招贤池划名(再招=重掷);已学技折书随同批 treasureGained 逐册折,本事件只出麾下与招贤池两账;右栏公示遣散结果",
   },
   skillFired: {
     fold: "must-fold",
@@ -231,28 +231,28 @@ export const EVENT_TIERS = {
   skillLearned: {
     fold: "must-fold",
     fx: "presented",
-    why: "用书学技(#1146):槽内池序入技(heroId 定槽)+消耗的技能书珍宝位出册(treasureId 随事件,书=习得器用后即耗);习得无冷却负债(lastFired 不落键,照新授技同款);表现=习得文案浮字(与来投/施展同通路)",
+    why: "用书学技(#1146):槽内池序入技(heroId 定槽)+消耗的技能书珍宝位出册(treasureId 随事件,书=习得器用后即耗);习得无冷却负债(lastFired 不落键,照新授技同款);右栏公示习得技能",
   },
   heroSkillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "主动技冷却(heroId 定槽,槽内 lastFired 键=skillId)与擂鼓加成、赈济付费在此落账；火攻城损随 propertyDamaged 折叠。表现=施法者金圈、施展浮字",
+    why: "主动技冷却(heroId 定槽,槽内 lastFired 键=skillId)与擂鼓加成、赈济付费在此落账；火攻城损随 propertyDamaged 折叠。沙盘显示施法者金圈，右栏公示技能",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {
     fold: "must-fold",
     fx: "presented",
-    why: "手牌数+count/牌库数-count(内容暗牌不折,ADR-0016);表现=获锦囊浮字",
+    why: "手牌数+count/牌库数-count(内容暗牌不折,ADR-0016);右栏公示摸牌数量",
   },
   jinnangReshuffled: {
     fold: "must-fold",
     fx: "presented",
-    why: "弃牌堆骰序洗回牌库:牌库数+count/弃堆清零(count=弃堆全量转移,精确折);洗后牌序=暗信息不折(中途洗牌随批全量,已登记 CALIBRATION_EVENT_KINDS);表现=洗回浮字(与获锦囊浮字同 fx 通路,单机/联机同见)",
+    why: "弃牌堆骰序洗回牌库:牌库数+count/弃堆清零(count=弃堆全量转移,精确折);洗后牌序=暗信息不折(中途洗牌随批全量,已登记 CALIBRATION_EVENT_KINDS);右栏公示洗牌数量",
   },
   jinnangExhausted: {
     fold: "declarative",
     fx: "presented",
-    why: "牌库与弃堆双空落空宣告(#588):零状态转移(无牌可抽即无转移,#384 口径);表现=「锦囊已空」文案浮字(自引擎浮字死通道迁 fx 面,单机/联机同见)",
+    why: "牌库与弃堆双空落空宣告(#588):零状态转移(无牌可抽即无转移,#384 口径);右栏提示锦囊已空",
   },
   jinnangTargetStepChanged: {
     fold: "must-fold",
@@ -262,7 +262,7 @@ export const EVENT_TIERS = {
   jinnangAnnounced: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "主动出牌扣账与清除目标段载荷；反应锦囊公告提供表现。直接结算后是否还有可用暗牌由权威端判定，出牌阶段闭沿由校准同步相位。表现为出牌线和浮字。",
+    why: "主动出牌扣账与清除目标段载荷；反应锦囊公告提供表现。直接结算后是否还有可用暗牌由权威端判定，出牌阶段闭沿由校准同步相位。沙盘显示出牌线，右栏公示出牌。",
   },
   jinnangPhaseResumed: {
     fold: "must-fold",
@@ -278,22 +278,17 @@ export const EVENT_TIERS = {
   reactionAnswered: {
     fold: "must-fold",
     fx: "presented",
-    why: "应答入账，应答齐后按权威清单扣账并收窗；表现为拦检出牌线",
-  },
-  reactionFailed: {
-    fold: "declarative",
-    fx: "presented",
-    why: "拦检平局或落败随右栏行军读数展示，拼点由 duelResolved 展示，拦检牌随最终应答扣账",
+    why: "应答入账，应答齐后按权威清单扣账并收窗，实际打出的卡牌从扣账清单呈现",
   },
   duelResolved: {
     fold: "declarative",
     fx: "presented",
-    why: "公开拼点结算与签面，列参与座位、各点数及胜者。拦停、银两和终局随既有状态事件折叠",
+    why: "公开拼点结算与签面，列参与座位、各点数及胜者。银两和终局随既有状态事件折叠",
   },
   jinnangVoided: {
     fold: "declarative",
     fx: "presented",
-    why: "整张锦囊或链环作废宣告，反应锦囊已随最终应答扣账；识破线和浮字直读结算对象",
+    why: "整张锦囊或链环作废宣告，反应锦囊已随最终应答扣账；沙盘显示识破线，右栏公示结算结果",
   },
   jinnangRestored: {
     fold: "declarative",
@@ -303,7 +298,7 @@ export const EVENT_TIERS = {
   jinnangInflicted: {
     fold: "must-fold",
     fx: "presented",
-    why: "缓兵之计标记侧:目标 skipTurns+1;表现=中招浮字(实际跳过另有 turnSkipped)",
+    why: "缓兵之计标记侧:目标 skipTurns+1;右栏公示中招(实际跳过另有 turnSkipped)",
   },
   peekApplied: {
     fold: "declarative",
@@ -314,18 +309,18 @@ export const EVENT_TIERS = {
   staminaChanged: {
     fold: "must-fold",
     fx: "presented",
-    why: "体力直加实际增减(零实际差不产事件,#568);reason=rest=休整期满回满(耗竭善后消费侧);表现=体力浮字",
+    why: "体力直加实际增减(零实际差不产事件,#568);reason=rest=休整期满回满(耗竭善后消费侧);右栏公示体力变化",
   },
   turnSkipped: {
     fold: "must-fold",
     fx: "presented",
-    why: "跳过消费侧 skipTurns-1(endTurn 跳过环);表现=被跳过浮字",
+    why: "跳过消费侧 skipTurns-1(endTurn 跳过环);右栏公示跳过回合",
   },
   // ── 破产族 ──
   assetLiquidated: {
     fold: "must-fold",
     fx: "presented",
-    why: "批量变卖珍宝与非都城城池:逐件现金+所得,城池出册(珍宝由 treasureSold 唯一出册);表现=所得浮字(变卖城池另产回无主宣告)",
+    why: "批量变卖珍宝与非都城城池:逐件现金+所得,城池出册(珍宝由 treasureSold 唯一出册);右栏公示所得(变卖城池另产回无主宣告)",
   },
   bankruptcySettled: {
     fold: "must-fold",
