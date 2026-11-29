@@ -2,6 +2,8 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Button } from "@base-ui/react/button";
 import { Collapsible } from "@base-ui/react/collapsible";
+import { cityBuildingBox } from "@app/components/board/city-art";
+import { Building } from "@app/components/board/tile-building";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import {
@@ -20,6 +22,14 @@ import { ValueTable } from "./scroll/ValueTable";
 import { TESTIDS } from "./testids";
 import { TileThumb } from "./TileThumb";
 import "./land-decision-panel.css";
+
+const purchaseBuildingBox = cityBuildingBox(null);
+const purchaseBuildingViewBox = [
+  purchaseBuildingBox.x,
+  purchaseBuildingBox.y,
+  purchaseBuildingBox.width,
+  purchaseBuildingBox.height,
+].join(" ");
 
 interface LandDecisionPanelProps {
   point: string;
@@ -88,13 +98,23 @@ function LandDecisionContent({
       hidden={peek.hidden}
     >
       <header className="land-decision-heading">
-        <h2 id={headingId}>{city.tile.name}</h2>
-        <p>{label}</p>
+        {buying && (
+          <svg
+            className="land-decision-city-icon"
+            aria-hidden="true"
+            viewBox={purchaseBuildingViewBox}
+          >
+            <Building tier={city.property.tier} level={null} />
+          </svg>
+        )}
+        <div>
+          <p>{label}</p>
+          <h2 id={headingId}>{city.tile.name}</h2>
+        </div>
       </header>
       <div className="land-decision-body" data-peek-scroll="">
         {buying ? (
           <div className="land-decision-purchase">
-            <TileThumb city={city} className="land-decision-thumb" />
             <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
           </div>
         ) : (

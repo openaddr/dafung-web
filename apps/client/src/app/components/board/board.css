@@ -23,6 +23,7 @@
   pointer-events: none;
 }
 .bv-city-input {
+  height: calc(100% - var(--match-announce-height));
   touch-action: none;
   overscroll-behavior: contain;
   user-select: none;
@@ -122,6 +123,12 @@
   inset: 0;
   pointer-events: none;
   transform-origin: 0 0;
+}
+/* SVG 触区与 HTML 坐标宿主的上沿共用亮牌留位，画布铺到沙盘上沿。 */
+.bv-city-input,
+.bv-bhost,
+.bv-ambient {
+  inset-block-start: var(--match-announce-height);
 }
 /* #1013 fx/flow 宿主提升(ADR-0045 修订段):特效逐帧失效源(驿道流光 fade/
    印章/浮字/墨渍,SVG 子元素永不为合成层动画)各自重栅时只落在宿主自身小层,

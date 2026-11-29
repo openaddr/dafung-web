@@ -24,14 +24,18 @@ import {
   heroDefOf,
   type FxPresentedKind,
 } from "@dafung/core/engine/event-tiers";
-import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type { SeatPresentationState, SeatTreasure } from "@dafung/core/protocol/seat-record";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import { tokenSlotOffset } from "@app/components/board/tokenSlots";
-import { collectCitySettlement, createCitySettlementCursor } from "./city-settlement";
+import {
+  collectCitySettlement,
+  createCitySettlementCursor,
+  recordTreasureTrade,
+} from "./city-settlement";
 import { publicCardCues } from "./public-cards";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
-import { marchDuelResultOf } from "./presentation";
+import { sameMarchArrival } from "./presentation";
 import type { SoundEvent } from "./sound-clips";
 import type {
   CashArrivalCue,
@@ -39,6 +43,7 @@ import type {
   CityDamageSound,
   DuelSide,
   FxSink,
+  MarchArrival,
   MarchCityDraw,
   MarchDuelResult,
   MarchInspection,
@@ -51,9 +56,16 @@ import type {
   SealSound,
 } from "./presentation";
 
+interface ExtractedMarch extends MarchRoll {
+  from: number;
+  passedDraws: readonly MarchCityDraw[];
+}
+
+type MarchDrawCue = NonNullable<MarchSegmentFrames["cityDraw"]>;
+
 /** 归账线索随同一次对局的演出消费跨批保存。 */
 interface ExtractCursors {
-  marchRoll: (MarchRoll & { from: number }) | null;
+  marchRoll: ExtractedMarch | null;
   marchInspection: { seat: number; turn: number; tileIndex: number } | null;
   /** 归账音按末尾一拨持城收益的轮次跨批续接。 */
   cityIncome: { round: number; cue: CashArrivalCue } | null;
@@ -163,7 +175,7 @@ function textFloater(
   return textFloaterAtTile(state, seat, text, state.players[seat].position, sound);
 }
 
-/** 浮字事件(文案类,锚指定格——拦检失败等锚事发现场的文案,不锚玩家自身)。 */
+/** 事发城格与棋子现位不同时，浮字用事件指定的城格。 */
 function textFloaterAtTile(
   state: SeatPresentationState,
   seat: number,
@@ -245,9 +257,10 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
 }
 
 /** 窃取和交割都先派得宝。合并批可能出现同书重复入册，只给转移前最近一次得宝定声。 */
-function treasureTransferSounds(events: readonly GameEvent[]) {
-  const latestGains = new Map<string, GameEvent>();
+function treasureTransfers(events: readonly GameEvent[]) {
+  const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
   const sounds = new Map<GameEvent, "treasureStolen" | null>();
+  const trades = new Map<GameEvent, SeatTreasure>();
   for (const event of events) {
     if (event.kind === "treasureGained") {
       latestGains.set(treasureGainKey(event, event.seat, event.treasureId), event);
@@ -258,11 +271,12 @@ function treasureTransferSounds(events: readonly GameEvent[]) {
     const key = treasureGainKey(event, seat, event.treasureId);
     const gain = latestGains.get(key);
     if (gain !== undefined) {
+      if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
       sounds.set(gain, event.kind === "treasureStolen" ? "treasureStolen" : null);
       latestGains.delete(key);
     }
   }
-  return sounds;
+  return { sounds, trades };
 }
 
 /** 都城停全屏宣告事件(S7 #513):国号/座色/都城名按提取时刻座位视图解析。 */
@@ -308,7 +322,7 @@ function bakeMarchKeyframes(
   board: SeatPresentationState["board"],
   remainder: MovePath,
   slot: BoardPos,
-  draws: readonly MarchCityDraw[],
+  draws: readonly MarchDrawCue[],
 ): MarchSegmentFrames[] {
   const segments: MarchSegmentFrames[] = [];
   let prev = remainder.from;
@@ -340,7 +354,7 @@ function marchEvent(
   ev: { tileIndex: number; path: MovePath },
   start: MarchStart | null,
   slot: BoardPos,
-  draws: readonly MarchCityDraw[],
+  draws: readonly MarchDrawCue[],
   moving: MarchMoving | undefined,
 ): PresentationEvent | null {
   const player = state.players[seat];
@@ -442,12 +456,13 @@ export function extractBatchEvents(
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
   const cardCues = publicCardCues(state, events, previousReaction);
-  const passedCityDraws: (MarchCityDraw & { seat: number })[] = [];
+  const passedCityDraws: { seat: number; cue: MarchDrawCue }[] = [];
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
+  let arrivalReport: MarchArrival | null = null;
   let marchDuel: MarchDuelResult | null = null;
   const foldedBooks = new Set<string>();
-  const transferSounds = treasureTransferSounds(events);
+  const transfers = treasureTransfers(events);
   const deliveries = events.filter((ev) => ev.kind === "treasureTraded");
   const isDeliveryTurn = (ev: GameEvent, seat: number) =>
     deliveries.some(
@@ -459,7 +474,9 @@ export function extractBatchEvents(
     const from = pre(seat);
     if (from === null) throw new Error("拦检摘要缺少本次行军起点");
     cursors.marchInspection = { seat, turn, tileIndex };
-    cursors.marchRoll = { seat, turn, die, from };
+    if (cursors.marchRoll?.seat !== seat || cursors.marchRoll.turn !== turn) {
+      cursors.marchRoll = { seat, turn, die, from, passedDraws: [] };
+    }
   }
   const tokens = state.players.map(({ id, position, isBankrupt }, seat) => ({
     id,
@@ -493,27 +510,28 @@ export function extractBatchEvents(
     const roll = cursors.marchRoll;
     return roll?.seat === seat && roll.turn === turn ? roll : null;
   };
-  const marchActor = ({ seat, turn, die }: MarchRoll) => {
+  const marchActor = ({ seat, turn, die, passedDraws }: ExtractedMarch, walked: number) => {
     const { guohao, colorIndex } = state.players[seat];
-    return { seat, turn, die, guohao, colorIndex };
+    return { seat, turn, die, guohao, colorIndex, walked, passedDraws };
   };
-  const moving = (roll: MarchRoll, walked: number): MarchMoving => ({
-    ...marchActor(roll),
+  const moving = (roll: ExtractedMarch, walked: number): MarchMoving => ({
+    ...marchActor(roll, walked),
     stage: "moving",
-    walked,
+    resuming: walked > 0,
     duel: marchDuel === "stopped" ? null : marchDuel,
   });
-  const showPassedDraws = (draws: typeof passedCityDraws) => {
-    for (const { seat, audible, count, tileIndex } of draws) {
-      if (audible) events_.push(drawSound);
-      events_.push(textFloaterAtTile(state, seat, `锦囊 +${count}`, tileIndex));
+  const showUnpairedDraws = (draws: typeof passedCityDraws) => {
+    for (const { seat, cue } of draws) {
+      if (cue.audible) events_.push(drawSound);
+      events_.push(textFloaterAtTile(state, seat, `锦囊 +${cue.count}`, cue.tileIndex));
     }
   };
   const moveToken = (seat: number, ev: { tileIndex: number; path: MovePath }, turn: number) => {
     const start = marchStart(seat);
     tokens[seat].position = ev.tileIndex;
     const draws = passedCityDraws.splice(0);
-    arrivalDrawCovered = draws.some(({ audible }) => audible);
+    const cues = draws.map(({ cue }) => cue);
+    arrivalDrawCovered = cues.some(({ audible }) => audible);
     const roll = rollFor(seat, turn);
     const walked =
       start === null || start.tileIndex === ev.path.from
@@ -525,23 +543,26 @@ export function extractBatchEvents(
       ev,
       start,
       tokenSlotOffset(tokens, tokens[seat]),
-      draws,
+      cues,
       roll === null ? undefined : moving(roll, walked),
     );
-    if (march === null) showPassedDraws(draws);
-    else events_.push(march);
+    // 移动时在离城拍揭示摸牌。暂停和到达读数包含已结算的全段结果，也供吸附或无余段时读取。
+    if (roll !== null && cues.length > 0) {
+      roll.passedDraws = [
+        ...roll.passedDraws,
+        ...cues.map(({ audible: _audible, ...draw }) => draw),
+      ];
+    }
+    if (march !== null) events_.push(march);
+    else if (roll === null) showUnpairedDraws(draws);
+    else if (arrivalDrawCovered) events_.push(drawSound);
   };
 
-  let settlementAt = -1;
+  let hasSettlementInBatch = false;
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     const previousSettlement = cursors.citySettlement.readout;
-    collectCitySettlement(
-      cursors.citySettlement,
-      state,
-      ev,
-      settlementAt >= 0 && previousSettlement !== null,
-    );
+    collectCitySettlement(cursors.citySettlement, state, ev, hasSettlementInBatch);
     const cardCue = cardCues.get(i);
     if (cardCue !== undefined && ev.kind !== "duelResolved") events_.push(cardCue);
     switch (ev.kind) {
@@ -554,7 +575,13 @@ export function extractBatchEvents(
       case "diceRolled": {
         // 掷骰签单节拍(#927,统一原则):不再区分 bot/人类速度档,点数直译。
         const seat = eventSeat(state.players, ev);
-        const roll = { seat, turn: ev.turn, die: ev.die, from: tokens[seat].position };
+        const roll: ExtractedMarch = {
+          seat,
+          turn: ev.turn,
+          die: ev.die,
+          from: tokens[seat].position,
+          passedDraws: [],
+        };
         cursors.marchRoll = roll;
         marchDuel = null;
         events_.push({ kind: "diceRolled", die: ev.die, march: moving(roll, 0) });
@@ -568,15 +595,11 @@ export function extractBatchEvents(
         const ownCapital = capitalHalt || ev.tileIndex === state.players[seat].capitalIndex;
         const roll = rollFor(seat, ev.turn);
         if (roll !== null) {
-          let supply = 0;
           let cards = 0;
           for (let j = i + 1; j < events.length; j++) {
             const result = events[j];
             if (result.turn !== ev.turn || result.kind === "turnEnded") break;
             if (result.seat !== seat) continue;
-            if (ownCapital && result.kind === "cashChanged" && result.reason === "supply") {
-              supply += result.delta;
-            }
             if (
               result.kind === "jinnangDrawn" &&
               result.reason === "cityArrived" &&
@@ -584,24 +607,19 @@ export function extractBatchEvents(
             )
               cards += result.count;
           }
-          events_.push({
-            kind: "marchReadout",
-            readout: {
-              ...marchActor(roll),
-              stage: "arrived",
-              cityName: board.at(ev.tileIndex).name,
-              duel: marchDuel,
-              capitalHalt,
-              supply,
-              cards,
-            },
-          });
+          arrivalReport = {
+            ...marchActor(roll, ev.path.traversed.length),
+            stage: "arrived",
+            tileIndex: ev.tileIndex,
+            cityName: board.at(ev.tileIndex).name,
+            duel: marchDuel,
+            capitalHalt,
+            cards,
+          };
+          events_.push({ kind: "marchReadout", readout: arrivalReport });
         }
         if (capitalHalt) events_.push(haltBannerEvent(state, seat, ev.tileIndex));
-        if (ownCapital) {
-          events_.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
-          events_.push(textFloaterAtTile(state, seat, "驻跸补给", ev.tileIndex));
-        }
+        if (ownCapital) events_.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
         cursors.marchInspection = null;
         cursors.marchRoll = null;
         break;
@@ -617,15 +635,13 @@ export function extractBatchEvents(
         break;
       }
       case "propertyBought": {
-        // 购地把印章和铜钱入囊合在钤定拍，价款浮字沿用原位。
-        const seat = eventSeat(state.players, ev);
+        // 购地把印章和铜钱入囊合在钤定拍，价款由右栏回执显示。
         events_.push(
           sealEvent(state, tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
         );
         events_.push(
           propertyChangedEvent(state, ev.propertyId, { levelChanged: false, ownerChanged: true }),
         );
-        events_.push(cashFloater(state, seat, -ev.price, false));
         break;
       }
       case "propertyUpgraded": {
@@ -667,12 +683,8 @@ export function extractBatchEvents(
         });
         break;
       }
-      case "propertyRejected": {
-        if (ev.reason === "maxed") {
-          events_.push(textFloater(state, eventSeat(state.players, ev), "城池已满级"));
-        }
+      case "propertyRejected":
         break;
-      }
       case "cashChanged": {
         const fireWall = ev.cityReward?.fireWall;
         const waiting = fireWall?.stage === "awaitingImpact";
@@ -684,6 +696,14 @@ export function extractBatchEvents(
           waiting ? undefined : cashChangeSound(ev, cursors),
         );
         if (waiting) cash.beforeFireWallImpact = fireWallRewardCue(cursors, fireWall.castSeq);
+        if (
+          ev.reason === "supply" ||
+          ev.reason === "stock" ||
+          ev.cityReward !== undefined ||
+          ev.cityIncomePropertyId !== undefined
+        ) {
+          cash.amountInReceipt = true;
+        }
         events_.push(cash);
         break;
       }
@@ -706,7 +726,7 @@ export function extractBatchEvents(
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
         const folded = foldedBooks.delete(treasureGainKey(ev, seat, ev.treasureId));
-        const transfer = transferSounds.get(ev);
+        const transfer = transfers.sounds.get(ev);
         let sound: SealSound = null;
         if (transfer !== undefined) {
           sound = transfer;
@@ -717,9 +737,14 @@ export function extractBatchEvents(
         break;
       }
       case "treasureTraded": {
-        // 买家与卖家各显示金额，卖家的铜钱负责这一笔交接声。
-        events_.push(cashFloater(state, ev.buyerSeat, -ev.price, false));
-        events_.push(cashFloater(state, ev.sellerSeat, ev.price, false, { event: "cashTransfer" }));
+        const treasure = transfers.trades.get(ev);
+        if (treasure === undefined) throw new Error(`珍宝交割缺少得宝回执：${ev.treasureId}`);
+        recordTreasureTrade(cursors.citySettlement, ev, treasure);
+        // 卖家的归账铜钱沿用交接声，双方读数由右栏显示。
+        events_.push({
+          ...cashFloater(state, ev.sellerSeat, ev.price, false, { event: "cashTransfer" }),
+          amountInReceipt: true,
+        });
         break;
       }
       case "treasureStolen": {
@@ -982,7 +1007,7 @@ export function extractBatchEvents(
             events_.push({
               kind: "marchReadout",
               readout: {
-                ...marchActor(roll),
+                ...marchActor(roll, path.traversed.length),
                 stage: "inspection",
                 cityName: board.at(tileIndex).name,
               },
@@ -1006,19 +1031,16 @@ export function extractBatchEvents(
         const mover = duel.sides.find((side) => side.seat !== seat);
         if (mover === undefined) throw new Error("reactionAnswered:拦检拼点缺行人");
         eventSeatPlayer(state.players, mover.seat, "拦检行人");
-        marchDuel = marchDuelResultOf(seat, duel.winnerSeat);
+        marchDuel = duel.winnerSeat === seat ? "stopped" : null;
         events_.push(
           jinnangLines(tokens[seat].id, cardId, tokenAnchor(seat), [tokenAnchor(mover.seat)]),
         );
         break;
       }
-      case "reactionFailed": {
-        // 拦检失败宣告(ADR-0030 单通道):拼点骰面信息全在签面(duelResolved 直译),
-        // 此处只余文案浮字(不带点数括注——点数不落第二处),照旧锚拦检城(事发现场)。
-        const seat = eventSeat(state.players, ev);
-        events_.push(textFloaterAtTile(state, seat, "拦检失败", ev.tileIndex));
+      case "reactionFailed":
+        eventSeat(state.players, ev);
+        marchDuel = ev.aRoll === ev.bRoll ? "tie" : "escaped";
         break;
-      }
       case "duelResolved": {
         // 点数、胜者来自权威事件；呈现时签面按座位号依序落定。
         if (ev.sides.length < 2) throw new Error("事件消费:duelResolved 至少需要两席");
@@ -1113,15 +1135,23 @@ export function extractBatchEvents(
         } else if (ev.reason === "cityPassed") {
           passedCityDraws.push({
             seat,
-            tileIndex: ev.tileIndex,
-            count: ev.count,
-            audible: ownDraw && !passedCityDraws.some(({ audible }) => audible),
-            ...board.positionOf(ev.tileIndex),
+            cue: {
+              tileIndex: ev.tileIndex,
+              cityName: board.at(ev.tileIndex).name,
+              count: ev.count,
+              audible: ownDraw && !passedCityDraws.some(({ cue }) => cue.audible),
+            },
           });
         } else {
-          // 到达己城的摸牌仍属于本段，若前面的经过已经入声，只补这一城的浮字。
+          // 到达己城仍沿用行军摸牌声。行军未在此批报告实际摸牌时，沿用城格反馈。
           if (ownDraw && !arrivalDrawCovered) events_.push(drawSound);
-          events_.push(textFloaterAtTile(state, seat, text, ev.tileIndex));
+          if (
+            arrivalReport === null ||
+            !sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex }) ||
+            arrivalReport.cards === 0
+          ) {
+            events_.push(textFloaterAtTile(state, seat, text, ev.tileIndex));
+          }
         }
         break;
       }
@@ -1153,19 +1183,19 @@ export function extractBatchEvents(
         break;
       }
     }
-    if (cursors.citySettlement.readout !== previousSettlement) settlementAt = events_.length;
+    const readout = cursors.citySettlement.readout;
+    if (readout === previousSettlement) continue;
+    hasSettlementInBatch = readout !== null;
+    const receipt = { kind: "citySettlement", readout } as const;
+    // 终局拼点开始时，本轮守城收益已经结清。
+    const victoryDuel =
+      ev.kind === "gameOver"
+        ? events_.findIndex((event) => event.kind === "duelSigns" && event.forVictory)
+        : -1;
+    if (victoryDuel < 0) events_.push(receipt);
+    else events_.splice(victoryDuel, 0, receipt);
   }
-
-  if (settlementAt >= 0) {
-    const victoryDuel = events_.findIndex(
-      (event) => event.kind === "duelSigns" && event.forVictory,
-    );
-    events_.splice(victoryDuel < 0 ? settlementAt : Math.min(settlementAt, victoryDuel), 0, {
-      kind: "citySettlement",
-      readout: cursors.citySettlement.readout,
-    });
-  }
-  showPassedDraws(passedCityDraws);
+  showUnpairedDraws(passedCityDraws);
   return events_;
 }
 

@@ -29,13 +29,13 @@ export interface MarchSegmentFrames {
    *  下发 CSS 自走(#bv-flow 层,M 首 L 余)。 */
   flow: BoardPos[];
   /** 本段从己城继续前进时，该城实际摸到的牌。 */
-  cityDraw?: MarchCityDraw;
+  cityDraw?: MarchCityDraw & { audible: boolean };
 }
 
-export interface MarchCityDraw extends BoardPos {
+export interface MarchCityDraw {
   tileIndex: number;
+  cityName: string;
   count: number;
-  audible: boolean;
 }
 
 export interface MarchRoll {
@@ -70,25 +70,38 @@ export function marchDuelResultOf(
   return winnerSeat === inspectionSeat ? "stopped" : winnerSeat === null ? "tie" : "escaped";
 }
 
-type MarchActor = MarchRoll & { guohao: string; colorIndex: number };
+type MarchActor = MarchRoll & {
+  guohao: string;
+  colorIndex: number;
+  walked: number;
+  passedDraws: readonly MarchCityDraw[];
+};
 
 export type MarchMoving = MarchActor & {
   stage: "moving";
-  walked: number;
+  resuming: boolean;
   duel: "tie" | "escaped" | null;
 };
+
+export type MarchArrival = MarchActor & {
+  stage: "arrived";
+  tileIndex: number;
+  cityName: string;
+  duel: MarchDuelResult | null;
+  capitalHalt: boolean;
+  cards: number;
+};
+
+export type ArrivalContext = Pick<MarchArrival, "seat" | "turn" | "tileIndex">;
+
+export function sameMarchArrival(a: ArrivalContext, b: ArrivalContext): boolean {
+  return a.seat === b.seat && a.turn === b.turn && a.tileIndex === b.tileIndex;
+}
 
 export type MarchReadout =
   | MarchMoving
   | (MarchActor & { stage: "inspection"; cityName: string })
-  | (MarchActor & {
-      stage: "arrived";
-      cityName: string;
-      duel: MarchDuelResult | null;
-      capitalHalt: boolean;
-      supply: number;
-      cards: number;
-    });
+  | MarchArrival;
 
 export interface MarchCues {
   depart(segment: MarchSegmentFrames): void;
@@ -123,7 +136,9 @@ export interface CashPresentationEvent {
   x: number;
   y: number;
   atTile: number | null;
-  /** 失银随浮字发声，进账随铜钱抵达。 */
+  /** 右栏已经展示金额时，棋盘只接铜钱雨、声音和归账飞行。 */
+  amountInReceipt?: true;
+  /** 失银随结算发声，进账随铜钱抵达。 */
   sound?: "pay" | CashArrivalCue;
   /** 火烧连营落定前先呈现到账金额，铜钱等代表城损起飞。 */
   beforeFireWallImpact?: CashArrivalCue;
@@ -333,8 +348,8 @@ export interface FxSink {
   ): Promise<void>;
   setMarchReadout(readout: MarchReadout): void;
   setCitySettlement(readout: CitySettlementReadout | null): void;
-  /** 浮动金额(coins=true 时附带补给铜钱雨)。 */
-  spawnFloater(x: number, y: number, amount: number, coins: boolean): void;
+  /** 浮动金额，coins 为真时附补给雨，amount 为空时单独下补给雨。 */
+  spawnFloater(x: number, y: number, amount: number | null, coins: boolean): void;
   /** 文案浮字(无金额的小字提示,风格对齐浮动金额);skill=#850 技能演出档
    *  (cast=施展升档/tag=被动小签,缺省=普通文案)。 */
   spawnTextFloater(x: number, y: number, text: string, skill?: SkillFloatTone): void;

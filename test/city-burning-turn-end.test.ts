@@ -26,7 +26,7 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { projectSeatSummary } from "@dafung/core/room/seat-projection";
+import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhong from "../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
@@ -137,7 +137,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
       cursors,
     );
     await present(presentation, sink, { pendingFireWallRewards });
-    return presentation.find((event) => event.kind === "citySettlement")?.readout;
+    return presentation.filter((event) => event.kind === "citySettlement").at(-1)?.readout;
   };
   const downlink = (engine: GameEngine) => receive(engine, replica, 1);
 
@@ -154,7 +154,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   expect(
     replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
   ).toMatchObject({ defense: 4 });
-  expect((await play(beforeChoice))?.rows).toMatchObject([
+  expect((await play(beforeChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
       change: "2 → 1 级",
@@ -188,7 +188,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   ]);
   expect(sink.calls.filter(({ op }) => op === "sound" || op === "cashFly")).toEqual([]);
 
-  expect((await play(afterChoice))?.rows).toMatchObject([
+  expect((await play(afterChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
     { tileIndex: TILE, change: "2 → 1 级", holding: { seat: 1, defense: 40 } },
     {
       tileIndex: 2,
@@ -321,10 +321,10 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
 
   for (let i = 0; i < 6; i++) finishTurn(g);
   expect(holding()).toMatchObject({ defense: 19, burning: null });
-  const lastBurn = extractBatchEvents(g, g.gameEvents).find(
-    (event) => event.kind === "citySettlement",
-  )?.readout;
-  expect(lastBurn?.rows).toMatchObject([
+  const lastBurn = extractBatchEvents(g, g.gameEvents)
+    .filter((event) => event.kind === "citySettlement")
+    .at(-1)?.readout;
+  expect(lastBurn?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
       change: "燃烧结束，防御 20 → 19",
@@ -475,6 +475,28 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
     { kind: "propertyBurningTicked", propertyId: LATER_CITY, marks: 3 },
     { kind: "roundEnded" },
     { kind: "gameOver", seat: 3 },
+  ]);
+  const receipt = extractBatchEvents({ board, ...replica.snapshot }, redactEvents(events, viewSeat))
+    .filter((event) => event.kind === "citySettlement")
+    .at(-1)?.readout;
+  expect(receipt).toMatchObject([
+    {
+      kind: "city",
+      tileIndex: TILE,
+      holding: { seat: 0, level: 1, defense: 40 },
+      cash: [
+        { seat: 0, amount: 5, kind: "damage" },
+        { seat: 0, amount: 90, kind: "conquest" },
+        { seat: 0, amount: 180, kind: "pool" },
+      ],
+    },
+    {
+      kind: "city",
+      tileIndex: 2,
+      holding: { seat: 1, level: 1, defense: 40 },
+      cash: [{ seat: 0, amount: 5, kind: "damage" }],
+    },
+    { kind: "round", complete: true },
   ]);
 });
 

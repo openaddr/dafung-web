@@ -23,7 +23,8 @@
 
 .public-card-slot {
   position: absolute;
-  inset: 3px 12px auto;
+  inset: 2px 8px auto;
+  container-type: inline-size;
   display: grid;
   justify-items: center;
 }
@@ -33,7 +34,7 @@
   align-items: center;
   width: max-content;
   max-width: 100%;
-  padding: 2px 8px 2px 4px;
+  padding: 1px 6px 1px 4px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 6px;
   color: var(--color-paper);
@@ -42,21 +43,21 @@
 }
 
 .public-card-face {
+  --public-card-clearance: 8px;
+  --match-card-width: calc(
+    (var(--match-announce-height) - var(--public-card-clearance)) * (var(--match-card-aspect))
+  );
   flex: none;
-  --match-card-width: clamp(36px, 4.8vw, 43px);
 }
 
-.public-card-face[data-card-role="response"],
-.public-card-face[data-card-role="countered"],
+.public-card-face:is([data-card-role="response"], [data-card-role="countered"]),
 .public-card-flight[data-card-role="response"] {
-  --public-card-tilt: 6deg;
-  rotate: var(--public-card-tilt);
+  --public-card-clearance: 11px;
+  rotate: 6deg;
 }
 
 .public-card-face + .public-card-face {
-  --match-card-width: clamp(33px, 4.4vw, 40px);
-  margin-inline: -7px 2px;
-  margin-block-start: 2px;
+  margin-inline-start: 5px;
 }
 
 .public-card-face[data-card-role="countered"] {
@@ -64,27 +65,37 @@
 }
 
 :is(.public-card-face, .public-card-flight) .match-card-frame-name {
-  font-size: 10px;
+  inset-inline: 0;
+  padding-block: 1px 0;
+  font-size: 9px;
+  line-height: 1;
 }
 
 :is(.public-card-face, .public-card-flight) .match-card-frame-corner {
-  font-size: 9px;
+  inset: 1px auto auto 1px;
+  max-width: calc(100% - 2px);
+  padding: 0 2px;
+  font-size: 8px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .public-card-brief {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
   min-width: 0;
-  margin-inline-start: 8px;
-  font: 12px / 1.16 var(--font-wenkai);
+  margin-inline-start: 6px;
+  font: clamp(10px, 3.25cqw, 12px) / 1.1 var(--font-wenkai);
   color: var(--color-paper-dim);
 }
 
 .public-card-brief strong {
   display: flex;
+  flex-basis: 100%;
   align-items: center;
-  gap: 5px;
-  font: 16px / 1.14 var(--font-wenkai);
+  gap: 4px;
+  font: 15px / 1 var(--font-wenkai);
   color: var(--color-paper);
 }
 

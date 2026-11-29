@@ -64,14 +64,14 @@
 
 .treasure-trade-card[data-pressed] {
   outline: 2px solid var(--color-gold-bright);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 .treasure-trade-footer {
   display: grid;
   gap: 5px;
-  padding-block-start: 5px;
-  border-block-start: 1px solid color-mix(in srgb, var(--color-match-wood-rim) 60%, transparent);
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--color-gold-wash);
 }
 
 .treasure-trade-pricing {
@@ -88,10 +88,11 @@
 
 .treasure-trade-modes button,
 .treasure-trade-actions :is(.note-btn, .ink-btn) {
+  min-inline-size: var(--touch-target);
   min-block-size: var(--touch-target);
-  padding-inline: 5px;
-  border-radius: 4px;
-  font: 12px / 1 var(--font-wenkai);
+  padding-inline: 4px;
+  border-radius: 5px;
+  font: 12px / 1.2 var(--font-brush);
   white-space: nowrap;
   touch-action: manipulation;
 }
@@ -101,13 +102,12 @@
   background: var(--color-match-wood-surface);
 }
 
-.treasure-trade-modes button {
-  font-size: 11px;
-}
-
 .treasure-trade-modes button[data-pressed] {
   border-color: var(--color-gold-bright);
-  background: var(--color-gold-wash);
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-paper) 55%, var(--color-gold-bright)),
+    var(--color-gold-bright)
+  );
   color: var(--color-bg-deep);
 }
 
@@ -120,16 +120,17 @@
   display: grid;
   justify-items: end;
   gap: 2px;
-  color: var(--color-paper-dim);
-  font: 11px / 1.2 var(--font-wenkai);
+  color: var(--color-paper);
+  font: 12px / 1.2 var(--font-wenkai);
   text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .treasure-trade-quote strong {
-  color: var(--color-lacquer-gold);
-  font-size: 14px;
+  color: var(--color-gold-bright);
+  font-size: 16px;
+  font-weight: inherit;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .treasure-trade-actions {
@@ -145,10 +146,17 @@
 
 .treasure-trade-actions :is(.note-btn, .ink-btn) {
   flex: 1;
+  min-block-size: var(--touch-dialog-control);
+  font-size: 14px;
 }
 
-.treasure-trade-actions .ink-btn {
-  min-block-size: var(--touch-primary);
+.treasure-trade-actions .ink-btn:enabled {
+  border-color: color-mix(in srgb, var(--color-danger) 60%, var(--color-gold-wash));
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-danger) 68%, var(--color-bg-deep)),
+    color-mix(in srgb, var(--color-danger) 54%, var(--color-bg-deep))
+  );
+  color: var(--color-paper);
 }
 
 .treasure-trade-waiting {

@@ -755,6 +755,40 @@ async function mountOnlineJinnang(
   return mount();
 }
 
+it.each([
+  ["珍宝", TESTIDS.pileTreasures],
+  ["名将", TESTIDS.pileHeroes],
+] as const)("草选求贤令后切到%s仍可结束出牌", async (_resource, resourceTab) => {
+  const previousServer = getServerBase();
+  const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, ["求贤令"]));
+  try {
+    const el = await mountOnlineJinnang(room);
+    const card = () => q(el, TESTIDS.jinnangCard("求贤令"))!;
+    const switchResource = () => click(q(el, resourceTab)!);
+    const pass = () => q(el, TESTIDS.actionbarPass) as HTMLButtonElement | null;
+
+    click(card());
+    switchResource();
+    expect(pass()?.disabled).toBe(false);
+    expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
+    expect(q(el, TESTIDS.actionbarCancel)).toBeNull();
+
+    click(q(el, TESTIDS.jinnangToggle)!);
+    expect(card().getAttribute("aria-pressed")).toBe("true");
+    expect(q(el, TESTIDS.actionbarPlay)?.hasAttribute("disabled")).toBe(false);
+    switchResource();
+    click(pass()!);
+    await waitForGameState("房间结束出牌", (s) => s.snapshot?.turnPhase === "Roll");
+    expect(useGameStore.getState().snapshot!.players[0].jinnangHand).toEqual(["求贤令"]);
+  } finally {
+    setServerBase(previousServer);
+    await act(async () => {
+      setController(null);
+      await room.close();
+    });
+  }
+});
+
 it("安卓结束出牌后与同房无界面座位观察同一次行军落格、购城及原座恢复", async () => {
   const previousServer = getServerBase();
   const room = await openHeadlessTestRoom([], (engine) => {
@@ -1065,6 +1099,12 @@ it("地图选择收架后可保留目标，名将页从合法敌城选目标并�
   expect(source.hasAttribute("data-city-fire")).toBe(false);
   expect(confirm().hasAttribute("disabled")).toBe(true);
   click(el.querySelector(TESTIDS.cityTarget(city))!);
+  click(q(el, TESTIDS.jinnangToggle)!);
+  expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
+  expect(confirm().hasAttribute("disabled")).toBe(false);
+  click(q(el, TESTIDS.pileTreasures)!);
+  expect(q(el, TESTIDS.actionbarPass)).toBeNull();
+  expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
   click(q(el, TESTIDS.jinnangToggle)!);
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
   expect(confirm().hasAttribute("disabled")).toBe(false);

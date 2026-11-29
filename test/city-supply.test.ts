@@ -73,7 +73,12 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   const fx = extractBatchEvents({ ...replica.snapshot, board: MAP.board }, events, prePositions);
   const march = fx.find((event) => event.kind === "tokenMoved");
   expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([undefined, 14, 15]);
-  expect(fx).toContainEqual(
+  expect(fx.find((event) => event.kind === "marchReadout")?.readout).toMatchObject({
+    stage: "arrived",
+    tileIndex: 16,
+    cards: 1,
+  });
+  expect(fx).not.toContainEqual(
     expect.objectContaining({ kind: "textFloat", text: "获锦囊一封", atTile: 16 }),
   );
   expect(replica.snapshot.players[seat]).toMatchObject({

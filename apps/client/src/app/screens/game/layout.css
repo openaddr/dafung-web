@@ -1,7 +1,10 @@
 /* 顶栏跨两列。安全区由屏根下发，左侧取景和右栏正文分别测量。 */
 .game-layout {
   --match-header-height: 52px;
-  --match-announce-height: clamp(54px, 17dvh, 64px);
+  --match-board-height: calc(
+    100dvh - var(--match-header-height) - var(--safe-top) - var(--safe-bottom)
+  );
+  --match-announce-height: clamp(48px, calc(var(--match-board-height) * 0.155), 62px);
   position: relative;
   display: grid;
   grid-template:

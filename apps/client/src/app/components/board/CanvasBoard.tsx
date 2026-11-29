@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
-import { fitBoardViewport, type ViewBox } from "./board-viewport";
+import { BOARD_ASPECT_RATIO, fitBoardViewport, type ViewBox } from "./board-viewport";
 import { TILE_SCALE, type CityScene } from "./city-scene";
 import {
   canvasContext,
@@ -67,6 +67,7 @@ interface RasterCache {
   fit: ViewBox;
   width: number;
   height: number;
+  topInset: number;
   sprites: Map<number, CitySprite>;
   terrain: Promise<HTMLCanvasElement>;
 }
@@ -116,17 +117,27 @@ export function CanvasBoard({
   useLayoutEffect(() => {
     const deck = deckRef.current!;
     const canvas = canvasRef.current!;
+    const svg = svgRef.current!;
     let revision = 0;
     let disposed = false;
     let pending: number | null = null;
-    let last: { width: number; height: number; dpr: number } | null = null;
+    let last: { width: number; height: number; topInset: number; dpr: number } | null = null;
 
     async function draw(ticket: number) {
       const { clientWidth: cssWidth, clientHeight: cssHeight } = deck;
-      if (cssWidth <= 0 || cssHeight <= 0) return;
+      const cityHeight = svg.clientHeight;
+      if (cssWidth <= 0 || cssHeight <= 0 || cityHeight <= 0) return;
+      // SVG 与 HTML 坐标宿主从亮牌区下方起算。画布从整幅地形的上沿起算。
+      const topInset = cssHeight - cityHeight;
       const dpr = window.devicePixelRatio;
-      if (last?.width === cssWidth && last.height === cssHeight && last.dpr === dpr) return;
-      const viewport = fitBoardViewport(fit, cssWidth, cssHeight);
+      if (
+        last?.width === cssWidth &&
+        last.height === cssHeight &&
+        last.topInset === topInset &&
+        last.dpr === dpr
+      )
+        return;
+      const viewport = fitBoardViewport(fit, cssWidth, cssHeight, topInset);
       const width = Math.round(cssWidth * dpr);
       const height = Math.round(cssHeight * dpr);
       let prepared = cache.current;
@@ -134,13 +145,15 @@ export function CanvasBoard({
         prepared?.board !== board ||
         prepared.fit !== fit ||
         prepared.width !== width ||
-        prepared.height !== height
+        prepared.height !== height ||
+        prepared.topInset !== topInset
       ) {
         prepared = {
           board,
           fit,
           width,
           height,
+          topInset,
           sprites: new Map(),
           terrain: rasterizeTerrain(terrainRef.current!, viewport, width, height),
         };
@@ -173,7 +186,7 @@ export function CanvasBoard({
       // 仅把最新一批完整画面提交到屏幕。
       if (disposed || ticket !== revision || canvasContext(canvas).isContextLost?.()) return;
       paintBoard(canvas, viewport, terrain, width, height, paintCities, sprites);
-      last = { width: cssWidth, height: cssHeight, dpr };
+      last = { width: cssWidth, height: cssHeight, topInset, dpr };
       setPainted({ board, cities: paintCities });
       setFailure(undefined);
     }
@@ -206,6 +219,7 @@ export function CanvasBoard({
     refresh();
     const resize = new ResizeObserver(refresh);
     resize.observe(deck);
+    resize.observe(svg);
     window.addEventListener("resize", refresh);
     canvas.addEventListener("contextlost", loseContext);
     canvas.addEventListener("contextrestored", restore);
@@ -217,7 +231,7 @@ export function CanvasBoard({
       canvas.removeEventListener("contextlost", loseContext);
       canvas.removeEventListener("contextrestored", restore);
     };
-  }, [board, paintCities, fit]);
+  }, [board, paintCities, fit, svgRef]);
 
   const ready = failure === undefined && painted?.board === board;
   const reportedFirstPaint = useRef(false);
@@ -237,7 +251,7 @@ export function CanvasBoard({
         id="board"
         ref={svgRef}
         viewBox={[fit.x, fit.y, fit.w, fit.h].join(" ")}
-        preserveAspectRatio="xMidYMid meet"
+        preserveAspectRatio={BOARD_ASPECT_RATIO}
         className="bv-city-input"
       >
         <CityDefs />

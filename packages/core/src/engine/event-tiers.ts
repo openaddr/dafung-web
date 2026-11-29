@@ -283,7 +283,7 @@ export const EVENT_TIERS = {
   reactionFailed: {
     fold: "declarative",
     fx: "presented",
-    why: "拼点平/负宣告:零状态转移(拦检牌扣账随最终应答);表现=事发现场浮字(点数演出归全屏签面 duelSigns,#637)",
+    why: "拦检平局或落败随右栏行军读数展示，拼点由 duelResolved 展示，拦检牌随最终应答扣账",
   },
   duelResolved: {
     fold: "declarative",

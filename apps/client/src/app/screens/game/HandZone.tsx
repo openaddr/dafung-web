@@ -1,4 +1,4 @@
-// 手牌区留在右栏正文。签面随掷骰演出的揭示拍更新。
+// 出牌阶段把右栏正文留给手牌。掷骰阶段的签面随演出揭示拍更新。
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { GameSnapshot } from "@app/store/gameStore";
@@ -24,22 +24,20 @@ export function HandZone({
   showDiceFace,
   children,
 }: HandZoneProps) {
-  const awaitingMyRoll =
-    !autopilotOn &&
-    snapshot.phase === "Playing" &&
-    snapshot.turnPhase === "Roll" &&
-    snapshot.activeIndex === viewSeat;
+  const rolling = snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
+  const awaitingMyRoll = rolling && !autopilotOn && snapshot.activeIndex === viewSeat;
   const [revealedRoll, setRevealedRoll] = useState(snapshot.lastRoll);
   useEffect(() => onDiceSignReveal((die) => setRevealedRoll({ die })), []);
+  const diceFace = awaitingMyRoll ? "待" : revealedRoll ? SIGN_FACES[revealedRoll.die - 1] : null;
   return (
     <div className="handzone" data-testid={TESTIDS.handZone} inert={inert}>
-      {showDiceFace && (
+      {showDiceFace && rolling && diceFace !== null && (
         <Tip
           tip={SIGN_TIP}
           testId={TESTIDS.diceFace}
           className={"diceseal" + (awaitingMyRoll ? " await" : "")}
         >
-          {awaitingMyRoll ? "待" : revealedRoll ? SIGN_FACES[revealedRoll.die - 1] : "签"}
+          {diceFace}
         </Tip>
       )}
       <div className="match-hand-contents">{children}</div>

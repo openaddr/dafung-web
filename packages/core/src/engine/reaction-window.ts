@@ -524,14 +524,14 @@ function settleAmbushWindow(g: GameEngine, pr: PendingReaction, play?: ReactionP
     settleAmbushStop(g, payload);
     return;
   }
-  // 平/负:拦检失败,牌白耗(已扣),行人照常续走(宣告走 reactionFailed 事件,fx 面锚事发现场浮字)
+  // 平局或落败时，牌已扣除，右栏随行人续走读出拦检结果。
   emitGameEvent(g, play.seat, {
     kind: "reactionFailed",
     windowKind: "march",
     tileIndex: payload.tileIndex,
     aRoll: duel.aRoll,
     bRoll: duel.bRoll,
-  }); // 事件流(#385):拦检失败宣告(浮字不带点数括注——点数只在拼点签面,ADR-0030)
+  });
   g.logEvent(
     "system",
     owner.guohao,
