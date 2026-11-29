@@ -396,8 +396,7 @@ export interface JinnangReshuffledBody {
   count: number;
 }
 /** 牌库已空(#588):抽牌遇牌库与弃堆双空,落空宣告——零状态转移(无牌可抽即无转移,
- *  #384 口径),fold 面忽略;表现=「锦囊已空」文案浮字(fx 面消费派生,单机/联机同见,
- *  与 jinnangReshuffled 同通路;每次 drawJinnang 调用至多宣告一次)。 */
+ *  #384 口径)。右栏提示「锦囊已空」，每次 drawJinnang 调用至多宣告一次。 */
 export interface JinnangExhaustedBody {
   kind: "jinnangExhausted";
 }

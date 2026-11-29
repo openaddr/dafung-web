@@ -354,7 +354,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     );
   });
 
-  it("银两不足自动不取无主城，右栏说明未购地", () => {
+  it("银两不足自动不取无主城，行军正常落格并换席", () => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -367,13 +367,17 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     });
     expect(e.activeIndex).not.toBe(seat);
     expect(e.findOwner(tile.propertyId)).toBeNull();
-    expect(events.find((ev) => ev.kind === "citySettlement")).toMatchObject({
-      readout: [{ kind: "city", tileIndex: tile.index, change: "银两不足，本次未购地", cash: [] }],
-    });
+    expect(e.log.some((entry) => entry.brief.includes("银两不足"))).toBe(true);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "marchReadout",
+        readout: expect.objectContaining({ stage: "arrived", tileIndex: tile.index }),
+      }),
+    );
     const ks = kinds(events);
+    expect(ks).not.toContain("citySettlement");
     expect(ks).not.toContain("sealStamped");
     expect(ks).not.toContain("propertyChanged");
-    expect(noticeTexts(events)).not.toContainEqual(expect.stringMatching(/未购地/));
     expect(events).not.toContainEqual(expect.objectContaining({ kind: "sound", event: "buy" }));
   });
 
@@ -711,11 +715,12 @@ describe("事件→动效映射表(合成批)", () => {
     expect(cursors.marchRoll).toBeNull();
   });
 
-  it("stamina/jinnangDrawn/turnSkipped/heroRecruited:文案浮字按事件字段直读", () => {
+  it("体力变化、跳过回合和招募有回执，例行摸牌只响摸牌声", () => {
     const e = E();
-    const out = synth(e, [
+    const events: GameEvent[] = [
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: -40, reason: "damage" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 100, reason: "rest" },
+      { kind: "jinnangReshuffled", seat: 0, round: 1, turn: 1, count: 3 },
       { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count: 1, reason: "turnStart" },
       { kind: "turnSkipped", seat: 1, round: 1, turn: 1 },
       {
@@ -726,11 +731,12 @@ describe("事件→动效映射表(合成批)", () => {
         heroId: "zhouyu",
         skillIds: ["jixing", "huogong", "leigu"],
       },
-    ]);
+    ];
+    const out = extractBatchEvents(e, events, undefined, 0);
+    expect(out).toContainEqual({ kind: "sound", event: "jinnangDraw" });
     expect(noticeTexts(out)).toEqual([
       "魏 体力 −40",
       "魏休整期满 · 体力 0 → 100",
-      "魏 摸 1 张锦囊",
       "蜀 跳过一回合",
       "魏 招募周瑜",
     ]);
@@ -761,21 +767,19 @@ describe("事件→动效映射表(合成批)", () => {
 describe("事件→动效映射表(#385 缺口闭合)", () => {
   const E = () => makeEngine(7);
 
-  it("propertyRejected(maxed) 说明城池已满级", () => {
-    const e = E();
-    const out = synth(e, [
-      {
-        kind: "propertyRejected",
-        seat: 0,
-        round: 1,
-        turn: 1,
-        propertyId: "prop-jinyang",
-        reason: "maxed",
-      },
-    ]);
-    expect(out.find((event) => event.kind === "citySettlement")?.readout).toMatchObject([
-      { kind: "city", tileIndex: 1, change: "城池已满级" },
-    ]);
+  it("满级己城自动略过升级，不产结算演出", () => {
+    expect(
+      synth(E(), [
+        {
+          kind: "propertyRejected",
+          seat: 0,
+          round: 1,
+          turn: 1,
+          propertyId: "prop-jinyang",
+          reason: "maxed",
+        },
+      ]),
+    ).toEqual([]);
   });
 
   it("jinnangExhausted:双空落空宣告 → 「锦囊已空」文案浮字(#588 迁 fx 面)", () => {
