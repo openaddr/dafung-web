@@ -96,7 +96,7 @@ export function checksFor(base: string, target: string, paths: string[], jj: Jj)
     "check:fmt",
     "check:links",
     "check:rule-docs",
-    "build",
+    "typecheck",
     "test",
   ]);
   const baseFiles = new Set(jj("file", "list", "-r", base).split("\n"));
@@ -136,5 +136,6 @@ export function checksFor(base: string, target: string, paths: string[], jj: Jj)
     slow[id] ? slowCheck(id, slow[id]!) : packageCheck(id),
   );
   for (const file of remaining) checks.push(slowCheck(`慢例:${file}`, [file]));
+  checks.push(packageCheck("build:bundle"));
   return checks;
 }

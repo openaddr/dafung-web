@@ -37,7 +37,7 @@ function fixture(extraFiles: Record<string, string> = {}) {
   writeFileSync(
     join(root, "scripts/check-freshness.ts"),
     `if (process.env.ADVANCE_ON_FRESHNESS) {
-  const build = Bun.spawnSync([process.execPath, "scripts/fixture-check.ts", "build"], { env: { ...process.env, ADVANCE_BASE: process.env.ADVANCE_ON_FRESHNESS }, stdout: "pipe", stderr: "pipe" });
+  const build = Bun.spawnSync([process.execPath, "scripts/fixture-check.ts", "build:bundle"], { env: { ...process.env, ADVANCE_BASE: process.env.ADVANCE_ON_FRESHNESS }, stdout: "pipe", stderr: "pipe" });
   if (build.exitCode !== 0) throw new Error(build.stderr.toString());
   const fetch = Bun.spawnSync(["jj", "git", "fetch"], { stdout: "pipe", stderr: "pipe" });
   if (fetch.exitCode !== 0) throw new Error(fetch.stderr.toString());
@@ -52,8 +52,8 @@ const check = process.argv[2];
 appendFileSync("tmp/checks.log", check + "\\n");
 if (check === "lint" && process.env.MUTATE_CHECK) writeFileSync("docs/note.md", "检查期间改动\\n");
 if (check === process.env.FAIL_CHECK) process.exit(23);
-if (check === "build" && process.env.EXPECT_NOTE && readFileSync("docs/note.md", "utf8").trim() !== process.env.EXPECT_NOTE) process.exit(12);
-if (check === "build" && process.env.ADVANCE_BASE) {
+if (check === "build:bundle" && process.env.EXPECT_NOTE && readFileSync("docs/note.md", "utf8").trim() !== process.env.EXPECT_NOTE) process.exit(12);
+if (check === "build:bundle" && process.env.ADVANCE_BASE) {
   const base = process.env.ADVANCE_BASE;
   const commit = spawnSync("git", ["--git-dir", "tmp/origin.git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit-tree", base + "^{tree}", "-p", base, "-m", "并行基线"], { encoding: "utf8" });
   if (commit.status !== 0) throw new Error(commit.stderr);
@@ -83,8 +83,9 @@ if (check === "build" && process.env.ADVANCE_BASE) {
           "check:retired",
           "check:map-docs",
           "check:fake-bold",
-          "build",
+          "typecheck",
           "test",
+          "build:bundle",
           "typecheck:scripts",
           "check:core",
           "check:goldens",
@@ -201,10 +202,11 @@ testMerge(
       "check:fmt",
       "check:links",
       "check:rule-docs",
-      "build",
+      "typecheck",
       "test",
       "check:retired",
       "canary",
+      "build:bundle",
     ]);
     expect(readFileSync(join(root, "tmp/remote.log"), "utf8")).toContain('"push"');
   },
@@ -231,12 +233,19 @@ testMerge(
 testMerge(
   "检查失败或检查期间改码时禁止推送",
   () => {
-    const cases: Record<string, string>[] = [{ FAIL_CHECK: "lint" }, { MUTATE_CHECK: "1" }];
-    for (const env of cases) {
+    const cases: { env: Record<string, string>; checks: string[] }[] = [
+      { env: { FAIL_CHECK: "lint" }, checks: ["lint"] },
+      { env: { MUTATE_CHECK: "1" }, checks: ["lint"] },
+      {
+        env: { FAIL_CHECK: "test" },
+        checks: ["lint", "check:fmt", "check:links", "check:rule-docs", "typecheck", "test"],
+      },
+    ];
+    for (const { env, checks } of cases) {
       const { root } = fixture();
       const result = merge(root, env);
       expect(result.code, result.output).not.toBe(0);
-      expect(readFileSync(join(root, "tmp/checks.log"), "utf8").trim()).toBe("lint");
+      expect(readFileSync(join(root, "tmp/checks.log"), "utf8").trim().split("\n")).toEqual(checks);
       expect(readFileSync(join(root, "tmp/remote.log"), "utf8")).not.toContain('"push"');
     }
   },

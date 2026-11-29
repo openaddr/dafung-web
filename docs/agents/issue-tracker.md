@@ -39,6 +39,6 @@ gh api repos/openaddr/dafung-web/issues/<子票> --jq .issue_dependencies_summar
 
 建票时可加 `--parent <父票>`、`--blocked-by <票号>,<票号>`；批挂后回读核对。`blocked_by` 只计未关闭的阻塞票，为 0 才能开工。
 
-认领前扫开放票标题，候选票再读近评论，防止并行重复实施；有交叉先在票上对账。按父票顺序选无开放 blocker、无 assignee 的第一张票，以 `gh issue edit <票号> --repo openaddr/dafung-web --add-assignee @me` 作为认领的首次写入。
+认领前扫开放票标题和候选票近期评论，有交叉先在票上对账。按派单顺序选无开放 blocker、无 assignee 的就绪票，以 `gh issue edit <票号> --repo openaddr/dafung-web --add-assignee @me` 作为认领的首次写入。见[派单纪律](./派单模板.md#派单纪律)。
 
 wayfinder 的地图票标 `wayfinder:map`，正文保留笔记、已有决策与待澄清项；子票标 `wayfinder:research`、`wayfinder:prototype`、`wayfinder:grilling` 或 `wayfinder:task`。完成后先评论、关闭子票，再把结论摘要和链接回填父票。版本交付与并入命令只查[开发与测试](../how-to/开发与测试.md)。
