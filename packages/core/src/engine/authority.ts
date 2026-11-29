@@ -321,8 +321,7 @@ export class GameEngine {
   lastRoll: DiceRoll | null = null;
   // 域模块(reaction-window.ts 等)经 g.lastMove 直写;外部消费仍只走 presentation 视图。
   lastMove: MovePath | null = null;
-  // 纯表现态(spec #107 C2 退役:不再兼任决策载荷):供快照扁平字段(lastLandOutcomeKind/
-  // lastLandOutcomeProperty)与战报金额;决策命令/选项集/恢复重建一律改走 pendingLand。
+  // 快照和座位摘要记录落格结果，购地与扩军命令通过 pendingLand 取得抉择上下文。
   lastLandOutcome: LandOutcome | null = null;
   // #323 去私有化(ADR-0019 条款 3 内部状态透明):movement-flow 域 buyProperty
   // /upgradeProperty 直写交易结果;外部消费仍只走 presentation 视图。

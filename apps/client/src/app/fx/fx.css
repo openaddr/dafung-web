@@ -1,5 +1,4 @@
-/* 瞬时特效样式:迁移自 src/render/style.css 的 floater/coin/turn-banner/seal
-   (keyframe 逐效果编排)。
+/* 瞬时特效样式。
    颜色一律引用 tokens.css 的 var(--color-*)(唯一源 core/theme.ts),
    不再写死同值——改色只需改 theme.ts 后 bun run gen:theme。
    时长/缓动同理引用 var(--dur-*)/var(--ease-*)(唯一源 core/theme.ts Motion)。
@@ -19,8 +18,7 @@
    overlay 没有 fixed 定位就瘫在文档流末尾被 overflow:hidden 吃掉,骰子动画
    自此隐形而 e2e(swiftshader)不验视觉,一路全绿未察觉。body 上挂载的元素
    其样式必须随迁,不能只依赖组件内样式。
-   #927(ADR-0043):全屏压暗幕退役——掷骰签钤于顶中回合胶囊侧旁,坐标(left/top)
-   由 DiceOverlay 内联注入,不再 inset:0、不再带 radial 压暗背景。 */
+   DiceOverlay 按沙盘上沿的常驻锚点内联设置 left/top。 */
 .dice-overlay {
   position: fixed;
   z-index: 45;

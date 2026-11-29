@@ -1,8 +1,13 @@
-// 决策卷轴使用座位视图和地图目录，玩家选择交给控制器。
+// 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  SeatIntent,
+  SeatIntentResult,
+  SeatInteractionView,
+} from "@dafung/core/protocol/seat-interaction";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
+import type { GameSnapshot } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
@@ -17,30 +22,25 @@ import { VictoryScreen } from "./VictoryScreen";
 import { SkillChoiceBanner } from "../SkillChoiceBanner";
 
 interface DecisionScrollLayerProps {
-  snapshot: GameSnapshot;
+  seatView: SeatInteractionView<GameSnapshot>;
   seatBoard: SeatBoard;
-  viewSeat: number;
+  players: GameSnapshot["players"];
   interactive: boolean;
   bankruptcyReady: boolean;
-  decisionKey: string | null;
-  parked: boolean;
+  act: (intent: SeatIntent) => SeatIntentResult;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
 
 export function DecisionScrollLayer({
-  snapshot,
+  seatView,
   seatBoard,
-  viewSeat,
+  players,
   interactive,
   bankruptcyReady,
-  decisionKey,
-  parked,
+  act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
-  const controller = getController();
-  const seatView = useGameStore((state) => state.seatView);
-  // 玩家行值等复用，终榜消费稳定引用。
-  const players = useStablePlayers(snapshot.players);
+  const { snapshot, seat, decisionPoint, bankruptcy, skillChoice, recruitment } = seatView;
   const restarting = useRef(false);
   const victoryPreludePending = useFxStore(
     ({ victoryPresentation }) =>
@@ -67,7 +67,6 @@ export function DecisionScrollLayer({
     })();
   }, [snapshot.gameId]);
 
-  // 当前相位的抉择和终局由对局页传入的座位视图决定。
   const child = (() => {
     if (snapshot.phase === "GameOver") {
       if (snapshot.winReason === "aborted") {
@@ -92,50 +91,33 @@ export function DecisionScrollLayer({
       );
     }
 
-    if (bankruptcyReady && seatView?.decisionPoint != null && seatView.bankruptcy !== null) {
-      const { bankruptcy, decisionPoint } = seatView;
+    if (decisionPoint === null) return null;
+    const controls = {
+      interactive,
+      onIntent: (intent: SeatIntent) => (interactive ? act(intent) : undefined),
+    };
+    if (bankruptcyReady && bankruptcy !== null) {
       return (
         <BankruptcyScroll
-          key={decisionPoint}
-          guohao={players[viewSeat].guohao}
+          {...controls}
+          guohao={players[seat].guohao}
           seatBoard={seatBoard}
           view={bankruptcy}
-          interactive={interactive && !parked}
-          onIntent={(intent) =>
-            interactive && !parked ? controller?.dispatchIntent(intent, decisionPoint) : undefined
-          }
         />
       );
     }
 
-    // 出牌阶段由 GameScreen 的锦囊与名将页承接。待决触发技使用卷轴。
-
-    if (seatView?.decisionPoint != null && seatView.skillChoice !== null) {
-      const { skillChoice, decisionPoint } = seatView;
-      return (
-        <SkillChoiceBanner
-          key={decisionPoint}
-          view={skillChoice}
-          interactive={interactive && !parked}
-          onIntent={(intent) => {
-            if (interactive && !parked) controller?.dispatchIntent(intent, decisionPoint);
-          }}
-        />
-      );
+    if (skillChoice !== null) {
+      return <SkillChoiceBanner {...controls} view={skillChoice} />;
     }
 
     // 招募无候选时仍可求书或跳过。
-    if (seatView?.decisionPoint != null && seatView.recruitment !== null) {
-      const { decisionPoint, recruitment } = seatView;
+    if (recruitment !== null) {
       return (
         <HeroPickScroll
-          key={decisionPoint}
-          tileName={seatBoard.cities[players[viewSeat].position].tile.name}
+          {...controls}
+          tileName={seatBoard.cities[players[seat].position].tile.name}
           view={recruitment}
-          interactive={interactive && !parked}
-          onIntent={(intent) => {
-            if (interactive && !parked) controller?.dispatchIntent(intent, decisionPoint);
-          }}
         />
       );
     }
@@ -143,24 +125,19 @@ export function DecisionScrollLayer({
     return null;
   })();
 
-  const visibleDecision =
-    decisionKey !== null &&
-    child !== null &&
-    !parked &&
-    interactive &&
-    viewSeat === snapshot.decisionOwner;
+  const visibleDecisionKey = child !== null && interactive ? decisionPoint : null;
+  const visibleDecision = visibleDecisionKey !== null;
   useLayoutEffect(() => {
     onDecisionVisibilityChange?.(visibleDecision);
   }, [onDecisionVisibilityChange, visibleDecision]);
   // 同一抉择可短暂收起、失去操作权或被详情盖住，展纸声跟首次呈现走。
   const announcedDecision = useRef<string | null>(null);
-  const visibleDecisionKey = visibleDecision ? decisionKey : null;
   useEffect(() => {
-    if (decisionKey === null) announcedDecision.current = null;
+    if (decisionPoint === null) announcedDecision.current = null;
     if (visibleDecisionKey === null || announcedDecision.current === visibleDecisionKey) return;
     announcedDecision.current = visibleDecisionKey;
     getAudio().play("scrollOpen");
-  }, [decisionKey, visibleDecisionKey]);
+  }, [decisionPoint, visibleDecisionKey]);
 
   return (
     <>
@@ -169,7 +146,7 @@ export function DecisionScrollLayer({
           {child}
         </div>
       ) : (
-        <DialogPeekDecision.Provider key={decisionKey} value={decisionKey}>
+        <DialogPeekDecision.Provider key={decisionPoint} value={decisionPoint}>
           {child}
         </DialogPeekDecision.Provider>
       )}

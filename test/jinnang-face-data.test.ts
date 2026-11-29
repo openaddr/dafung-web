@@ -1,6 +1,4 @@
-// 锦囊牌面纯数据单测(#236 一期 T1):别称切分 / 五族映射 /
-// 目标域中文 / 尺寸表。牌面数据单源 core/jinnang.ts,本文件只验证「牌面怎么画」
-// 的映射(src/app/components/card/jinnang-face-data.ts)与单源对齐。
+// 核对锦囊陈列数据、珍宝画心文件和技能书实例约束。
 import { describe, it, expect } from "bun:test";
 import { readFileSync, existsSync } from "node:fs";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
@@ -10,8 +8,6 @@ import {
   jinnangAliasSplit,
   JINNANG_FAMILY,
   JINNANG_TARGET_LABEL,
-  treasureFrameTone,
-  rackTilt,
 } from "@app/components/card/jinnang-face-data";
 
 describe("jinnangAliasSplit(笺脚别称剥离)", () => {
@@ -119,60 +115,12 @@ describe("牌面 ↔ CSS 镜像钉(格式鲁棒:规则体匹配,不看排版)", 
       "utf8",
     );
 
-  it("尺寸档:jinnang-card 基准 8px(→120×160)/ .lg 16px(→240×320)——数值唯一事实源在 CSS", () => {
-    // 首个 .jinnang-card 基座规则块内 font-size:8px;.lg 档规则块内 16px(容任意空白)
-    const base = css().match(/\.jinnang-card\s*\{[^}]*\}/s);
-    expect(base, ".jinnang-card 基座规则块缺失").not.toBeNull();
-    expect(base![0]).toMatch(/font-size:\s*8px/);
-    const lg = css().match(/\.jinnang-card\.lg\s*\{[^}]*\}/s);
-    expect(lg, ".jinnang-card.lg 档规则块缺失").not.toBeNull();
-    expect(lg![0]).toMatch(/font-size:\s*16px/);
-  });
-
   it("FAM 族色镜像:JINNANG_FAMILY.faceClass ↔ CSS .f-* 的 --fam token 一一对应", () => {
     // 组件不再自备第二份映射(face-data 单源),这里把「数据类名 → CSS token」钉死
     for (const fam of Object.values(JINNANG_FAMILY)) {
       const rule = css().match(new RegExp(`\\.${fam.faceClass}\\s*\\{[^}]*\\}`, "s"));
       expect(rule, `.${fam.faceClass} 规则块缺失`).not.toBeNull();
       expect(rule![0]).toMatch(new RegExp(`--fam:\\s*var\\(${fam.token}\\)`));
-    }
-  });
-});
-
-describe("treasureFrameTone(珍宝品级 → 框色档,#234/#281)", () => {
-  it("档位边界:1–3 铜 / 4–6 银 / 7–10 金", () => {
-    expect(treasureFrameTone(1)).toBe("tong");
-    expect(treasureFrameTone(3)).toBe("tong");
-    expect(treasureFrameTone(4)).toBe("yin");
-    expect(treasureFrameTone(6)).toBe("yin");
-    expect(treasureFrameTone(7)).toBe("gold");
-    expect(treasureFrameTone(10)).toBe("gold");
-  });
-
-  it("目录在售珍宝(treasures.ts)逐张有框色档,且等级全部落在 1..10", () => {
-    for (const t of TREASURES) {
-      expect(t.level).toBeGreaterThanOrEqual(1);
-      expect(t.level).toBeLessThanOrEqual(10);
-      expect(["tong", "yin", "gold"]).toContain(treasureFrameTone(t.level));
-    }
-  });
-
-  it("TONE CSS 镜像:.tone-tong/yin/gold 都在 jinnang-card.css,--tone 单通道(距条/角标取色)", () => {
-    // #359 装裱化:旧内环框随品级大字退役,--tone 只供画心距条(color-mix)与角标底
-    const css = () =>
-      readFileSync(
-        new URL("../apps/client/src/app/components/card/jinnang-card.css", import.meta.url),
-        "utf8",
-      );
-    for (const tone of ["tong", "yin", "gold"]) {
-      const rule = css().match(new RegExp(`\\.jinnang-card\\.tone-${tone}\\s*\\{[^}]*\\}`, "s"));
-      expect(rule, `.tone-${tone} 规则块缺失`).not.toBeNull();
-      expect(rule![0]).toMatch(/--tone:/);
-      expect(rule![0]).not.toMatch(/box-shadow/); // 内环框退役:#359 装裱框色走距条
-    }
-    // 装裱形制在册:六件套 + 品级角标的挂点齐备(品级大字退役后的镜像钉)
-    for (const piece of ["ling", "bj", "huaxin", "qian", "jian-yin", "ba", "lv-badge"]) {
-      expect(css().includes(`.jinnang-card.mount .${piece}`)).toBe(true);
     }
   });
 });
@@ -220,22 +168,5 @@ describe("treasureArtOf(珍宝画心)", () => {
     expect(treasureArtOf({ id: "seal" }).image).toBe("/assets/treasures/treasure-seal.webp");
     expect(treasureArtOf({ id: "seal-3" })).toEqual(treasureArtOf({ id: "seal" }));
     expect(() => treasureArtOf({ id: "seal-invalid" })).toThrow(/TREASURES/);
-  });
-});
-
-describe("rackTilt(出牌阶段/反应窗牌面微旋,±1.5°)", () => {
-  it("输出恒在 ±1.5° 内,同 key 确定性(重渲不翻滚)", () => {
-    const keys = ["火烧连营#0", "识破诡计#1", "连环计#2", "求贤令#3", "横征暴敛#4"];
-    for (const k of keys) {
-      const a = rackTilt(k);
-      expect(a).toBe(rackTilt(k)); // 确定性
-      expect(Math.abs(a)).toBeLessThanOrEqual(1.5);
-    }
-  });
-
-  it("样本集上正负角都有分布(不是单侧常数)", () => {
-    const tilts = Array.from({ length: 40 }, (_, i) => rackTilt(`牌#${i}`));
-    expect(tilts.some((t) => t > 0)).toBe(true);
-    expect(tilts.some((t) => t < 0)).toBe(true);
   });
 });

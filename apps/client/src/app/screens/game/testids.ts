@@ -89,25 +89,21 @@ export const TESTIDS = {
   modalRestore: "modal-restore",
   /** 题名拖动把手,ui/dialog 与 BannerShell 共用;叠层时按容器作用域区分。 */
   modalDragHandle: "modal-drag-handle",
-  /** PileShell 体部滚动容器。 */
+  /** 详情正文滚动容器。 */
   modalScrollBody: "modal-scroll-body",
-  /** PileShell 固定底部操作区。 */
-  modalFooter: "modal-footer",
 
   // ── 军情密探窥探弹层 ──
-  /** 弹层容器(PileShell 壳;仅 viewer=本座渲染,关闭即清)。 */
+  /** 窥探牌列的独立 DialogContent，仅对窥方显示，关闭后清除。 */
   peekModal: "peek-modal",
-  /** 被窥锦囊牌面(cardId=牌名;弹层内容区点击即关闭)。 */
+  /** 被窥锦囊的查阅按钮，点牌打开该张锦囊的详情。 */
   peekCard: (cardId: string) => `peek-card-${cardId}` as const,
   /** 空手牌空态(「囊中空空」浅印;目标有效性对手牌数无守卫,真业务态)。 */
   peekEmpty: "peek-empty",
 
   // ── 技能全览弹框 ──
-  /** 弹层容器(PileShell 壳;招贤点卡/点技名 chip、技能卡主技名、麾下将点技名弹出)。 */
+  /** 手册名将页的只读技能全览。 */
   skillGlossary: "skill-glossary",
-  /** 招贤拍板钮(footer「收为麾下」;仅招贤消费方传 onPick 时在场,浏览语境无钮)。 */
-  skillGlossaryPick: "skill-glossary-pick",
-  /** 技能行(skillId=技 id;被点技挂 is-hl 高亮类)。 */
+  /** 技能行(skillId 为技能 ID)。 */
   skillGlossaryRow: (skillId: string) => `skill-glossary-row-${skillId}` as const,
   /** 技名选择器,对应 HeroCardFace 的技能标签。 */
   skillChip: (skillId: string) => `[data-skill="${skillId}"]` as const,
@@ -115,10 +111,10 @@ export const TESTIDS = {
   skillCard: (heroId: string, skillId: string) => `skill-card-${heroId}-${skillId}` as const,
   skillReading: "skill-reading",
 
-  // ── 名下城池清单(诸侯详情城池列打开)──
-  /** 弹层容器(PileShell 壳,朱印「城」;只读清单,零操作项,随快照实时重渲)。 */
+  // ── 诸侯详情的城池页 ──
+  /** 单席名下城池清单。 */
   cityLedger: "city-ledger",
-  /** 城池行(propertyId=城 id;行序=棋盘 index 序)。 */
+  /** 城池卡(propertyId 为城池 ID)，点按打开城池详情。 */
   cityLedgerRow: (propertyId: string) => `city-ledger-row-${propertyId}` as const,
   /** 城池行首的非交互 Tile 缩略图(propertyId=城 id)。 */
   cityLedgerThumb: (propertyId: string) => `city-ledger-thumb-${propertyId}` as const,
@@ -126,11 +122,11 @@ export const TESTIDS = {
   cityLedgerEmpty: "city-ledger-empty",
 
   // ── 出牌动作条 ──
-  /** 顶部出牌动作条。 */
+  /** 右栏出牌动作条。 */
   actionbar: "actionbar",
   /** 卡牌段主按钮「选目标」「出牌」或「发动」。 */
   actionbarPlay: "actionbar-play",
-  /** 卡牌段「不出」,牌不消耗。 */
+  /** 无草选时的「结束出牌」按钮。 */
   actionbarPass: "actionbar-pass",
   /** 目标段主按钮「下一步」「确定」或「发动」。 */
   actionbarTarget: "actionbar-target",
@@ -218,12 +214,9 @@ export const TESTIDS = {
   hint: "hint", // App.tsx 的提示也共用此挂点
   thinking: "thinking",
   waitingBar: "waiting-bar", // 知会槽内的等待状态条
-  /** 顶中知会槽,都城停条带/等待条/回合胶囊同槽互斥,瞬态知会优先。 */
+  /** 沙盘知会槽，承载驻跸条带、等待条和公开亮牌。 */
   noticeBanner: "notice-banner",
-  /** 回合宣告胶囊,显示国号印/名号/轮次,每次宣告重挂;等待附加信息另挂 waitingBar。 */
-  turnCapsule: "turn-capsule",
-  /** 知会槽内常驻零宽锚点,位于回合胶囊右缘(ADR-0043)。
-   *  宣告批被吸附时胶囊可不物化,因此掷骰签不能依赖胶囊瞬态节点。 */
+  /** 掷骰签定位用的常驻锚点，位于沙盘上沿中线。 */
   diceSignAnchor: "dice-sign-anchor",
   /** 「请横屏」提示层常驻 DOM,显隐由 layout.css 媒询决定。 */
   rotateHint: "rotate-hint",
@@ -232,8 +225,9 @@ export const TESTIDS = {
   citySettlement: "city-settlement",
 
   // ── 选都确认 ──
-  /** 详情卷轴选都模式的「定都于此」按钮。 */
+  /** 右栏选都的「确认建城」按钮。 */
   confirmCapitalOk: "confirm-capital-ok",
+  /** 右栏选都的「返回」按钮，取消当前草选。 */
   confirmCapitalCancel: "confirm-capital-cancel",
 
   // ── 未开局空态 ──
@@ -241,25 +235,24 @@ export const TESTIDS = {
   notStartedBack: "not-started-back",
 
   // ── 诸侯详情钻入明细 ──
-  /** 名将与珍宝明细弹层容器。 */
+  /** 单席名将与珍宝页正文。 */
   seatHeroModal: "seat-hero-modal",
   seatGemModal: "seat-gem-modal",
 
-  // ── 诸侯详情:城池/名将/珍宝列可点开明细 ──
-  /** 弹层容器(ui/dialog 底件,题名可拖;打开不暂停对局,行随快照实时重渲)。 */
+  // ── 诸侯详情总览 ──
+  /** 诸侯详情查阅窗。 */
   warlordsOverview: "warlords-overview",
-  /** 总览行(seat = 座位号,座序即行序，一人一行)。状态类挂点:
-   *  自机行 .self 金描边 / 破产行 .dead 灰化 / 活跃方 .is-active(印金圈)。 */
+  /** 总览行，按座次一席一行。 */
   warlordsRow: (seat: number) => `warlords-row-${seat}` as const,
   /** 行内数值本体(cash/stamina/hand),仅含数值文本。 */
   warlordsCash: (seat: number) => `warlords-cash-${seat}` as const,
   warlordsStamina: (seat: number) => `warlords-stamina-${seat}` as const,
   warlordsHand: (seat: number) => `warlords-hand-${seat}` as const,
-  /** 城池列,点击打开名下城池清单。 */
+  /** 城池数量。 */
   warlordsCities: (seat: number) => `warlords-cities-${seat}` as const,
-  /** 名将列(可点钻入件):公开名将数和名字，点击开名将名录。 */
+  /** 名将数量。 */
   warlordsHeroes: (seat: number) => `warlords-heroes-${seat}` as const,
-  /** 珍宝计数，点击开珍宝列表。 */
+  /** 珍宝数量。 */
   warlordsGems: (seat: number) => `warlords-gems-${seat}` as const,
 
   // ── 联机连接横幅(shared/ConnectionBanner)──

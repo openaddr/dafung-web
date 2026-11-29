@@ -1,18 +1,12 @@
-// 快照契约单测(单机↔联机一致性保障):
-// 联机客户端的唯一工作方式就是「restoreFromSnapshot 重 hydrate 后继续」——
-// 本测试把这条路在单机里跑满:同一 seed 的两台引擎,一台本地直跑(单机路径),
-// 另一台每步都从对方的 snapshot 恢复出来再独立续跑(联机路径),
-// 断言任意步、以及终局,两者的完整快照逐字段一致。
-// 序列化丢字段 / RNG 状态不同步 / 恢复后行为分叉,都会在此第一时间炸出。
-// 五例全在默认池(2026-10-31 #830:#827 再平衡拉长整局墙钟后,每步恢复 round-trip
-// 例的回放视野收短为固定步窗,实测 0.3s,退出慢例池;收短理由与窗口口径见用例内注)。
+// 使用同一 seed 比较直跑引擎和从权威快照恢复后独立续跑的引擎。
+// 恢复前后的完整快照逐字段一致，终局的玩家状态和日志一致。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import { SNAPSHOT_FIELDS, type GameSnapshot } from "@dafung/core/engine/snapshot";
-import { testEngine } from "@dafung/core/engine/testing";
+import { armPhase, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -61,27 +55,25 @@ function comparableLog(log: GameEngine["log"]) {
   }));
 }
 
-/** 驱动当前玩家落定一座无主可购城,进入 AwaitingDecision(决策上下文在快照里的测试态)。 */
-function armBuyDecision(e: GameEngine): { tilePropertyId: string } {
-  const t = testEngine(e);
+/** 驱动当前玩家落到无主城，挂起购地抉择。 */
+function armBuyDecision(e: GameEngine): { tileIndex: number; propertyId: string } {
   const tile = e.board.tiles.find(
     (x) => x.event == null && x.propertyId != null && e.findOwner(x.propertyId) == null,
   )!;
-  const tilePropertyId = tile.propertyId!; // 谓词已保证非空
-  e.activePlayer.cash = 99999; // 买得起 → 购地/不取两真选,必进决策相位
-  t.landActiveAt(tile.index);
-  expect(e.turnPhase).toBe("AwaitingDecision");
-  expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: tilePropertyId });
-  return { tilePropertyId };
+  const propertyId = tile.propertyId!; // 谓词已保证非空
+  const { activeIndex } = e;
+  armPhase(e, { turnPhase: "Roll" });
+  placePlayer(e, activeIndex, (tile.index - 1 + e.board.count) % e.board.count);
+  setCash(e, activeIndex, 99999);
+  pinDice(e, "march", [1]);
+  expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  return { tileIndex: tile.index, propertyId };
 }
 
-describe("快照契约:本地直跑 vs 恢复续跑(单机↔联机同轨)", () => {
-  // 回放视野收短(#830 守门):#827 再平衡拉长整局步数/墙钟后,「整局骑局+每步全量
-  // 快照 stringify」成本随步数平方增长、超 30s 预算。本例不变量本体=「每步恢复一致性」
-  // (联机每帧 restore 路径逐字段对齐),收短为「开局至中盘固定步窗」——窗口覆盖购地/
-  // 扩军/锦囊/交涉等状态面;整局终态一致性由「中点恢复独立续跑」例专守,本例不重复骑局。
+describe("权威快照契约", () => {
+  // 固定步窗覆盖购地、扩军、锦囊和交涉，每步恢复的成本受快照日志长度影响(#830)。
   const ROUND_TRIP_WINDOW = 300;
-  it("每步恢复 round-trip 后快照逐字段一致(联机每帧走的就是这条路)", () => {
+  it("每步恢复后的权威快照逐字段一致", () => {
     const a = makeEngine(7);
     finishSetup(a);
     let steps = 0;
@@ -89,7 +81,6 @@ describe("快照契约:本地直跑 vs 恢复续跑(单机↔联机同轨)", () 
     while (!a.isOver && steps < ROUND_TRIP_WINDOW && guard++ < 30000) {
       if (stepPlaying(a)) {
         steps++;
-        // 联机路径:全新引擎 + restoreFromSnapshot(与 online.ts hydrate 同款)
         const mirror = makeEngine(7); // 种子无关紧要:恢复会覆盖 rngState
         mirror.restoreFromSnapshot(a.snapshot());
         expect(JSON.stringify(mirror.snapshot())).toBe(JSON.stringify(a.snapshot()));
@@ -109,19 +100,45 @@ describe("快照契约:本地直跑 vs 恢复续跑(单机↔联机同轨)", () 
     expect(produced).toEqual(manifest);
   });
 
-  it("决策上下文 round-trip:pendingLand 单点重建,镜像端可继续购地(旧序列化缺口回归)", () => {
+  it("从 JSON 存档恢复落点和完整结果，并继续购地", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    const { tilePropertyId } = armBuyDecision(e);
-    // 联机路径:恢复到同构新引擎,决策上下文由 pendingLand 自身字段单点重建
-    const mirror = makeEngine(1); // 种子无关紧要:恢复会覆盖 rngState
-    mirror.restoreFromSnapshot(e.snapshot());
-    expect(JSON.stringify(mirror.snapshot())).toBe(JSON.stringify(e.snapshot()));
-    expect(mirror.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: tilePropertyId });
-    expect(mirror.turnPhase).toBe("AwaitingDecision");
-    // 恢复后决策命令可续:镜像端直接购地成功(决策不再依赖表现态 lastLandOutcome)
-    mirror.buyProperty();
-    expect(mirror.activePlayer.properties.some((h) => h.propertyId === tilePropertyId)).toBe(true);
+    const { tileIndex, propertyId } = armBuyDecision(e);
+    const encoded = JSON.stringify(e.snapshot());
+    const saved: GameSnapshot = JSON.parse(encoded);
+    expect(saved).not.toHaveProperty("lastLandOutcomeKind");
+    expect(saved).not.toHaveProperty("lastLandOutcomeProperty");
+    expect(saved.lastLandOutcome).toEqual({
+      kind: "PropertyAvailable",
+      propertyId,
+      amount: null,
+      resupply: null,
+      causedBankruptcy: null,
+    });
+
+    const restored = makeEngine(1);
+    restored.restoreFromSnapshot(saved);
+    expect(JSON.stringify(restored.snapshot())).toBe(encoded);
+    expect(restored.activePlayer.position).toBe(tileIndex);
+    expect(restored.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId });
+    expect(restored.turnPhase).toBe("AwaitingDecision");
+    const buyer = restored.activePlayer;
+    expect(restored.submitCommand({ type: "buyProperty" })).toBeUndefined();
+    expect(buyer.properties.some((holding) => holding.propertyId === propertyId)).toBe(true);
+  });
+
+  it("拒绝恢复指向目录外城池的落格结果", () => {
+    const e = makeEngine(7);
+    finishSetup(e);
+    const { propertyId } = armBuyDecision(e);
+    const saved = e.snapshot();
+    expect(saved.lastLandOutcome?.propertyId).toBe(propertyId);
+    saved.lastLandOutcome!.propertyId = "prop-not-in-catalog";
+
+    const restored = makeEngine(1);
+    expect(() => restored.restoreFromSnapshot(saved)).toThrow(
+      "lastLandOutcome.propertyId=prop-not-in-catalog",
+    );
   });
 
   it("零兜底:快照 pendingLand 指向 catalog 之外的城 → restore 显式抛错(不静默丢决策)", () => {

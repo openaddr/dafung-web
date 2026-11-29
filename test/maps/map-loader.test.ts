@@ -44,10 +44,30 @@ describe("地图校验(非法应抛可读错误)", () => {
     d.tiles[1].pos = [d.tiles[0].pos[0] + 10, d.tiles[0].pos[1]]; // 距离 10 < 80
     expect(() => loadMap(d)).toThrow(/重叠/);
   });
+  it("首城横坐标为字符串，指出对应城格和坐标位置", () => {
+    const d = base();
+    d.tiles[0].pos[0] = "bad-x";
+    expect(() => loadMap(d)).toThrow(/第 1 格 pos\[0\].*有限数/);
+  });
+  it("首城购价为字符串，指出对应城格和 price", () => {
+    const d = base();
+    d.tiles[0].price = "500";
+    expect(() => loadMap(d)).toThrow(/第 1 城 price.*有限非负数/);
+  });
+  it("首城显式写入空格型，指出对应城格和 type", () => {
+    const d = base();
+    d.tiles[0].type = null;
+    expect(() => loadMap(d)).toThrow(/第 1 格 type/);
+  });
+  it("首城编号为数字，指出对应城格和 id", () => {
+    const d = base();
+    d.tiles[0].id = 42;
+    expect(() => loadMap(d)).toThrow(/第 1 格 id.*非空字符串/);
+  });
   it("价格为负", () => {
     const d = base();
     d.tiles[0].price = -1;
-    expect(() => loadMap(d)).toThrow(/为负/);
+    expect(() => loadMap(d)).toThrow(/第 1 城 price.*有限非负数/);
   });
   it("城缺 tradeAdd(坐地起价逐城必配,零兜底)", () => {
     const d = base();

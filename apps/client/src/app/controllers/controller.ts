@@ -278,8 +278,8 @@ export abstract class GameController {
   /** 事件批表现消费器。两种模式共用本座身份和串行播放通路。 */
   protected readonly fx = new SnapshotEffects(
     () => {
-      const { gameId, round, players } = this.requireSeatSnapshot();
-      return { board: this.map.board, gameId, round, players };
+      const { gameId, players } = this.requireSeatSnapshot();
+      return { board: this.map.board, gameId, players };
     },
     () => this.mySeat,
     () => this.sync(),

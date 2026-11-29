@@ -44,11 +44,9 @@ describe("棋盘路径(单环)", () => {
     // 双城合成板:任意边长的行走序列都只装落位中心,无避城弧线途经点
     const tile = (i: number, x: number): TileDef => ({
       index: i,
-      type: "Property",
       name: i === 0 ? "甲" : "乙",
       position: { x, y: 0 },
       propertyId: `p${i}`,
-      isCapitalEligible: false,
     });
     const short = createBoard([tile(0, 0), tile(1, 200)]);
     const long = createBoard([tile(0, 0), tile(1, 400)]);
@@ -67,7 +65,7 @@ describe("棋盘路径(单环)", () => {
 describe("tileIndexOfProperty(propertyId 反查单源)", () => {
   it("命中返回格 index(关中图任一城往返)", () => {
     const from = idx("长安");
-    const pid = board.tiles[from].propertyId!;
+    const pid = board.tiles[from].propertyId;
     expect(tileIndexOfProperty(board, pid)).toBe(from);
   });
 

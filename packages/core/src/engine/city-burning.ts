@@ -14,7 +14,6 @@ export interface CityBurningContinuation {
 export function resumeCityBurning(g: GameEngine, { nextTile }: CityBurningContinuation): boolean {
   for (let i = nextTile; i < g.board.count; i++) {
     const propertyId = g.board.at(i).propertyId;
-    if (propertyId === null) continue;
     const owner = g.findOwner(propertyId);
     if (owner === null) continue;
     const holding = findHolding(owner, propertyId);

@@ -1,16 +1,11 @@
 // 组件收口:器物豁免(永久)——器物件,交互收口规则不适用(细则 docs/design/组件收口.md)
-// 掷骰签(#927,ADR-0043:全屏压暗幕签面退役,骰值确认改为顶中回合胶囊侧旁的一次性
-// 小签卡——不占屏幕中央、不遮地图;全屏制式仅留给拼点签面等大事件,DESIGN §6):
+// 掷骰签(#927,ADR-0043)在沙盘上沿显示一次性的小签卡。
 // 单段式(ADR-0043 修订,2026-11-01 拍板:原「虚位淡签→真字 outBack 钤落」两段式里,
 // 钤落弧 from 帧 opacity:0/scale:1.6 让整卡在类切换瞬间全隐一拍,读作「点数闪两下」,
 // 用户实报拍板简化)——真字签卡直接淡入现身(readyMs)→ 停留(holdMs)→ 渐隐退场
 // (fadeOutMs),无第二段、无换字、无钤落弧。骰落声与芯片揭示同现身拍(音画同拍)。
 // 单节拍:人类/bot 同参数(diceFast 半速分档整条退役,统一原则,AGENTS.md)。
-// 锚定:读知会槽内的常驻零宽锚点(testid dice-sign-anchor,几何恰在回合胶囊右缘)
-// ——不读胶囊节点本身:bot 配速关 0 的批洪流下,横幅演出可能作为过时批被吸附作废
-// (ADR-0029),胶囊节点合法地不物化,瞬态节点不可为锚;锚点件随槽挂载与槽同寿,
-// 缺席即炸(零兜底)。承认的取舍(ADR-0043):吸附作废横幅批时胶囊不在场,签钤在
-// 槽中线右侧的空位旁——合法缺席不炸,掷骰签不受演出作废面牵连。
+// 掷骰签以沙盘知会槽上沿中线的常驻 dice-sign-anchor 定位。掷骰时锚点必须已挂载。
 // 样式与时长见 fx.css .dice-overlay/.dice-sign 与 fx/timings.ts DICE。mount/unmount
 // 归 React;触发走 diceApi 模块桥——控制器(非 React 世界)直接调 diceApi.roll(die),
 // 不必把实例塞进 store(非可序列化数据,同 engine 的理由)。现身拍广播
@@ -50,8 +45,7 @@ export function finishDiceOverlay(): void {
   activeOverlay = null;
 }
 
-/** 掷骰签:顶中回合胶囊侧旁的一次性小签卡,真字直接淡入现身 → 停留 → 渐隐退场。
- *  返回的 Promise 在渐隐完成后 resolve,present() 据此串行接行军。 */
+/** 掷骰签读取沙盘锚点，淡入、停留再渐隐，收场后由 present() 续接行军。 */
 function rollSign(die: number): Promise<void> {
   const anchor = document.querySelector<HTMLElement>(`[data-testid="${TESTIDS.diceSignAnchor}"]`);
   if (anchor == null)
@@ -65,7 +59,7 @@ function rollSign(die: number): Promise<void> {
   sign.textContent = SIGN_FACES[die - 1];
   overlay.appendChild(sign);
   document.body.appendChild(overlay);
-  // 常驻锚点给出胶囊侧旁的首选落点;量真实签体一次,不另造卡宽/高常量。
+  // 常驻锚点给出首选落点，以签体实测尺寸限制位置。
   // 顶边从锚点行起,整签限入现有 safe-area 并留与顶栏同款净距,不再半高上提。
   const box = overlay.getBoundingClientRect();
   const safe = getComputedStyle(document.documentElement);

@@ -418,7 +418,7 @@ function hasImmediateResolution(
 }
 
 // ─────────────────────── 主提取 ───────────────────────
-/** 合并批里最后一个实际开始的回合。 */
+/** 终局从合并批内最后一个实际开始的回合切批。 */
 export function lastTurnStartIndex(events: readonly GameEvent[]): number {
   for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === "turnStarted") return i;
   return -1;
@@ -440,9 +440,6 @@ export function extractBatchEvents(
   previousInspection: MarchInspection | null = null,
   previousReaction: ReactionView | null = null,
 ): PresentationEvent[] {
-  // 批内预处理:横幅只在最后一个 turnStarted 弹(联机合并 tick 多回合链接时只报终态,
-  // 与旧快照级横幅去重同观感;单机批恒 ≤1 个 turnStarted,不受影响)。
-  const lastTurnStartIdx = lastTurnStartIndex(events);
   const events_: PresentationEvent[] = [];
   const cardCues = publicCardCues(state, events, previousReaction);
   const passedCityDraws: (MarchCityDraw & { seat: number })[] = [];
@@ -1144,28 +1141,12 @@ export function extractBatchEvents(
         events_.push(textFloater(state, eventSeat(state.players, ev), "被跳过一回合"));
         break;
       }
-      case "turnStarted": {
+      case "turnStarted":
         cursors.marchInspection = null;
         cursors.marchRoll = null;
-        if (i === lastTurnStartIdx) {
-          const seat = eventSeat(state.players, ev);
-          const p = state.players[seat];
-          // #762:round 提取拍烤定(槽泵合并判别的元数据,播放期零读引擎)
-          events_.push({
-            kind: "turnBanner",
-            guohao: p.guohao,
-            colorIndex: p.colorIndex,
-            round: state.round,
-          });
-        }
         break;
-      }
-      // ── 无表现档(default 守卫,档位单源 core/event-tiers)──
-      // 走到这里的已登记 kind 必须是 fx=silent 档(回合/胜负生命周期、treasureSold、
-      // 其余事件由状态折叠消费
-      // 与卷轴/反应窗 UI 的输入,不产演出)——presented 档漏 case = 下面赋值编译期红
-      //(FxPresentedKind 派生集,#430 防遗漏机器)。线上未知 kind 不在联合内,运行时
-      // 落此跳过:ADR-0020 既定口径,非吞错。
+      // 这里的已登记事件属于 silent 档，遗漏 presented 事件会触发类型错误。
+      // 联机收到未知事件时沿用 ADR-0020 的忽略约定。
       default: {
         const silentKind: Exclude<GameEventBody["kind"], FxPresentedKind> = ev.kind;
         void silentKind;

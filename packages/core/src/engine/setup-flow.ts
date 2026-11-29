@@ -110,8 +110,7 @@ function aiChooseCapital(g: GameEngine): number {
   const candidates = g.offeredCapitals.map((i) => g.board.at(i));
   if (candidates.length === 0) return -1;
   const score = (t: TileDef): number => {
-    const def = g.catalog.get(t.propertyId);
-    if (!def) return -Infinity;
+    const def = g.catalog.get(t.propertyId)!;
     let value = (def.resupply * 8.0) / def.buildCost; // 都城价值=补给性价比(补给全图同值,分母只剩建城费——便宜城占优)
     value += g.dice.nextFloat() * 0.3; // 小扰动防同分死板
     return value;
@@ -138,8 +137,6 @@ export function capitalChoiceOf(
   const tile = g.board.tiles[tileIndex];
   if (tile === undefined)
     return { available: false, reasonCode: "invalidCandidate", reason: "非本轮候选城" };
-  if (!tile.isCapitalEligible)
-    return { available: false, reasonCode: "invalidCandidate", reason: "该城不可作都城" };
   if (g.takenCapitalIndices.has(tileIndex))
     return { available: false, reasonCode: "invalidCandidate", reason: "该城已被选" };
   if (!g.offeredCapitals.includes(tileIndex))
@@ -229,11 +226,9 @@ function skipCurrentDraftPick(g: GameEngine): void {
  *  (小地图如 zhongyuan 8 城仍可完成全员选都);剩余为 0 时候选为空(沿用 pickCapital 失败推进路径)。
  *  全程用引擎骰子(rngState 随快照序列化),联机各端/恢复天然一致。 */
 function rollOfferedCapitals(g: GameEngine): void {
-  const eligible = g.board.tiles.filter(
-    (t) => t.isCapitalEligible && !g.takenCapitalIndices.has(t.index),
-  );
-  const fresh = eligible.filter((t) => !g.offeredCapitalHistory.has(t.index));
-  const pool = fresh.length >= 3 ? fresh : eligible;
+  const remaining = g.board.tiles.filter((t) => !g.takenCapitalIndices.has(t.index));
+  const fresh = remaining.filter((t) => !g.offeredCapitalHistory.has(t.index));
+  const pool = fresh.length >= 3 ? fresh : remaining;
   const priced = pool
     .map((t) => ({ tile: t, cost: g.catalog.get(t.propertyId)!.buildCost }))
     .sort((a, b) => a.cost - b.cost);

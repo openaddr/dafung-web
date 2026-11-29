@@ -7,6 +7,7 @@ import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { STAMINA_MAX } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
+import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import {
   readOwnedCities,
@@ -15,7 +16,6 @@ import {
 } from "@dafung/core/protocol/seat-queries";
 import { CityQuickLookDialog } from "./CityQuickLook";
 import { CityLedger } from "./CityLedgerModal";
-import { treasurePrice } from "./PileModal";
 import { SeatHeroes, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
 import "./warlords-overview.css";
@@ -207,10 +207,9 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                 ))}
               </Tabs.List>
             )}
-            {player !== null &&
-              category === "treasure" &&
-              treasure !== undefined &&
-              treasurePrice(treasure)}
+            {player !== null && category === "treasure" && treasure !== undefined && (
+              <span className="pile-price">指导价 {formatMoney(guidePriceOf(treasure.level))}</span>
+            )}
           </header>
           <RoundClose testid={TESTIDS.modalClose} />
           {seat !== null && player !== null && (

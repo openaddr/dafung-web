@@ -44,8 +44,7 @@
    破产城/贤两段、选都等级表三处实锤)。各边只在还有同向内容时浮现:溢出侧状态由
    scroll-area viewport 的 data-overflow-y-* 下发,:has() 沿井本体查询,滚到头即收
    (井底墨罩滚到底自动撤)。带色 = 井底色(bg-deep),与井实底无缝衔接;井本体
-   position:relative 由底件 Root 自带,伪元素钉井盒不随内容滚动。#839 刀③曾按
-   scroll-tile-detail testid 落单点 mask 补丁,本块全族落地后收编退役(见文件尾)。 ── */
+   position:relative 由底件 Root 自带,伪元素钉井盒不随内容滚动。 ── */
 .banner-shell .banner-body::before,
 .banner-shell .banner-body::after {
   content: "";
@@ -98,12 +97,6 @@
   background: linear-gradient(180deg, var(--color-gold-bright), var(--color-gold-deep));
 }
 
-/* 城池详情直接为缩略图指定尺寸，宽度随 viewBox 比例。 */
-.city-detail-thumb {
-  height: 96px;
-  width: auto;
-}
-
 /* ── 短横屏遮罩升格(#239 T4 收口,沿旧 scroll-anim-overlay 同款):板区被手牌架
    压到 ~240px 时 absolute 遮罩随板区裁切,决策瞬间模态优先级高于牌架,升格 fixed
    盖全屏;高视口/竖屏维持 absolute 随板区居中。无层级规则天然压过 Tailwind utilities ── */
@@ -112,9 +105,4 @@
   .banner-overlay {
     position: fixed;
   }
-  .city-detail-thumb {
-    height: 48px;
-  }
-  /* #839 刀③的 scroll-tile-detail 单点 mask 渐隐块已收编进上方通案渐隐带(#846):
-     不再按 testid 逐实例打补丁,全族卷轴同拍——单点块退役,勿复活两套系统。 */
 }

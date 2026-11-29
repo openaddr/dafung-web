@@ -24,6 +24,7 @@ import {
 import type { GameEvent } from "../engine/game-events";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { HEROES } from "../engine/heroes";
+import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { netWorth } from "../engine/networth";
 import { SKILLS } from "../engine/skills";
 import { createTreasureDeck, SKILL_BOOK_ID_PREFIX } from "../engine/treasures";
@@ -322,16 +323,7 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
       treasureVisitor === null
         ? null
         : { propertyId: treasureVisitor.def.id, ownerIdx: treasureVisitor.ownerIdx },
-    lastLandOutcome:
-      lastLandOutcome === null
-        ? null
-        : {
-            kind: lastLandOutcome.kind,
-            propertyId: lastLandOutcome.property?.id ?? null,
-            amount: lastLandOutcome.amount ?? null,
-            resupply: lastLandOutcome.resupply ?? null,
-            causedBankruptcy: lastLandOutcome.causedBankruptcy ?? null,
-          },
+    lastLandOutcome: lastLandOutcome === null ? null : publicLandOutcomeOf(lastLandOutcome),
   };
 }
 
@@ -409,8 +401,6 @@ export function projectSeatSummary(
     })),
     lastRoll: e.presentation.lastRoll,
     lastMove: e.presentation.lastMove,
-    lastLandOutcomeKind: progress.lastLandOutcome?.kind ?? null,
-    lastLandOutcomeProperty: progress.lastLandOutcome?.propertyId ?? null,
     pendingJinnang:
       pendingJinnang === null
         ? null

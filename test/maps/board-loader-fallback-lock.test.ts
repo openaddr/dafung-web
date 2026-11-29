@@ -14,10 +14,6 @@ const SOURCE = readFileSync(
 
 /** 白名单 = 既有兜底的名目(片段 → 口径);新增兜底必须在此登记。 */
 const ALLOWED: [fragment: string, reason: string][] = [
-  [
-    'const type = (t.type ?? "Property") as TileDef["type"]',
-    "schema 默认:格 type 缺省按 Property(schema 注释明示)",
-  ],
   ["const arr = m.get(p.group) ?? []", "catalog 构建:分组挂链的查表习惯"],
   ["return id ? (byId.get(id) ?? null) : null;", "catalog.get 契约:查无返回 null(UI 空态消费)"],
   ["return byGroup.get(group) ?? [];", "catalog 构建:空分组返回空表的查表习惯"],

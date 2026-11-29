@@ -1,8 +1,4 @@
-// 引擎全状态序列化(调试 window.__dafung / 联机广播数据包 / CLI 持久化)。God view,读 engine public 字段。
-// 从 authority.ts 提取,集中序列化逻辑,便于联机时复用 + 单独演进。
-// 联机化(CLAUDE.md 规则 5):本文件输出 = 服务器可广播给各端的完整可观测状态;
-// 瞬时反馈(floaters / dice 动画状态)不在此列 —— 各端独立 spawn,避免高频小包。
-//
+// 权威引擎存档与恢复，由调试、房间持久化和 CLI 使用。
 // 序列化单点清单(spec #107 C2):「引擎哪些状态参与序列化」由 GameSnapshot(显式协议)
 // + SNAPSHOT_FIELDS(成对读写表)唯一声明——serialize 与 restore 共享同一张表,
 // 加一个引擎字段只在表里加一条(read/write 同点),不再横跨两个镜像函数五处文件。
@@ -13,7 +9,7 @@ import type { ChoiceOption } from "./choices";
 import type { DiceRoll } from "./dice";
 import type { CityBurning, LogEvent } from "./model";
 import type { MovePath } from "./board";
-import type { LandOutcomeKind, LandOutcomeSnapshot, PendingLand } from "./movement-flow";
+import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import type { GameEvent } from "./game-events";
 import type { CityDamageEntry } from "./city-damage";
 import { HEROES } from "./heroes";
@@ -97,9 +93,7 @@ export interface SnapshotPlayer {
 }
 
 /** 权威快照由 serializeGame 产出、GameEngine.restoreFromSnapshot 恢复。
- *  单机和联机都使用由它投影出的 SeatSnapshot 交付玩家可见局面。
- *  对 UI 的既有字段口径不变(lastLandOutcomeKind 等扁平字段原样保留);
- *  加引擎字段 = 此处加一行 + SNAPSHOT_FIELDS 加一条,其余一概不动。 */
+ *  单机和联机的玩家局面由座位摘要投影。引擎存档字段在此处与 SNAPSHOT_FIELDS 成对登记。 */
 export interface GameSnapshot {
   // 对局 id(ADR-0014):联机各端与恢复进程保持同一 id,对局日志落盘/导出据此命名
   gameId: string;
@@ -157,11 +151,7 @@ export interface GameSnapshot {
   // 契约输入(requireMovePath 恢复回灌后读它把路径随事件带出,#385 路径随事件走);
   // 动效取径已改事件自带,快照里的 lastMove 不再是行军动画的取径来源。
   lastMove: MovePath | null;
-  // 表现态扁平字段(UI 直接消费;GameScreen/DecisionScrollLayer 口径不变)
-  lastLandOutcomeKind: LandOutcomeKind | null;
-  lastLandOutcomeProperty: string | null;
-  // lastLandOutcome 完整量(纯表现态,spec #107 C2 退役:决策消费已移交 pendingLand);
-  // owner 不序列化(bot/UI 均不消费,需要时由 property 归属查 holdings)
+  // 最近一次落格结果，城池以 propertyId 记录。购地和扩军抉择由 pendingLand 驱动。
   lastLandOutcome: LandOutcomeSnapshot | null;
   // 待决策落格(决策上下文单点,spec #107 C2):决策命令消费与恢复重建的唯一出处;
   // 只存 kind + propertyId 句柄,定义由 catalog 现查。
@@ -808,45 +798,29 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 表现态扁平字段(UI 直接消费;GameScreen/DecisionScrollLayer 口径不变)。
-    // 纯派生:由 lastLandOutcome 重建,不单独回写。
-    key: "lastLandOutcomeKind",
-    read: (e) => e.lastLandOutcome?.kind ?? null,
-    write: () => {},
-  },
-  {
-    // 纯派生(同 lastLandOutcomeKind)
-    key: "lastLandOutcomeProperty",
-    read: (e) => e.lastLandOutcome?.property?.id ?? null,
-    write: () => {},
-  },
-  {
-    // lastLandOutcome:纯表现态(spec #107 C2 退役:决策消费已移交 pendingLand)。
-    // 恢复时按 propertyId 从 catalog 重构 property 引用,仅供 UI/战报口径;
-    // 无 property 的 outcome(如纯补给 OwnProperty)原样保留为无 property。
+    // 恢复时按 propertyId 从 catalog 重构城池引用。都城补给可以只记录金额。
     key: "lastLandOutcome",
-    read: (e) =>
-      e.lastLandOutcome
-        ? {
-            kind: e.lastLandOutcome.kind,
-            propertyId: e.lastLandOutcome.property?.id ?? null,
-            amount: e.lastLandOutcome.amount ?? null,
-            resupply: e.lastLandOutcome.resupply ?? null,
-            causedBankruptcy: e.lastLandOutcome.causedBankruptcy ?? null,
-          }
-        : null,
+    read: ({ lastLandOutcome }) =>
+      lastLandOutcome === null ? null : publicLandOutcomeOf(lastLandOutcome),
     write: (e, s) => {
       const lo = s.lastLandOutcome;
-      e.lastLandOutcome = lo
-        ? {
-            kind: lo.kind,
-            // ?? undefined 仅类型归一(catalog.get 缺失返回 null;property 字段语义=无定义即缺席)
-            property: (lo.propertyId ? e.catalog.get(lo.propertyId) : undefined) ?? undefined,
-            amount: lo.amount ?? undefined,
-            resupply: lo.resupply ?? undefined,
-            causedBankruptcy: lo.causedBankruptcy ?? undefined,
-          }
-        : null;
+      if (lo === null) {
+        e.lastLandOutcome = null;
+        return;
+      }
+      const property = lo.propertyId === null ? undefined : e.catalog.get(lo.propertyId);
+      if (property === null) {
+        throw new Error(
+          `快照 lastLandOutcome.propertyId=${lo.propertyId} 不在 catalog,落格结果无法重建`,
+        );
+      }
+      e.lastLandOutcome = {
+        kind: lo.kind,
+        property,
+        amount: lo.amount ?? undefined,
+        resupply: lo.resupply ?? undefined,
+        causedBankruptcy: lo.causedBankruptcy ?? undefined,
+      };
     },
   },
   {

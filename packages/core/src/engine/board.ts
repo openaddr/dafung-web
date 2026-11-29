@@ -8,24 +8,18 @@ export interface BoardPos {
   y: number;
 }
 
-/** 格子类型统一为城池。特殊城池的落格行为由可选 event 字段定义。 */
-export type TileType = "Property";
-
 /** 特殊城池固定事件(#823/#824,ADR-0037):城池格的可选 event 字段值。treasure=珍宝城
  *  (#825 迁移接线:落格固定事件位探宝,先于交易链)。 */
 export const TILE_EVENTS = ["hero", "market", "treasure"] as const;
 export type TileEvent = (typeof TILE_EVENTS)[number];
 
-/** 单个格子定义。一切格子都是城池(#826 全城池制):propertyId 恒为其 id,
- *  isCapitalEligible 恒真;「普通城 vs 特殊城」的差别只在可选 event 字段。 */
+/** 棋盘上的城池。 */
 export interface TileDef {
   index: number;
-  type: TileType;
   name: string;
   position: BoardPos;
-  /** 城池目录句柄 = tile id(全城池制下恒非空;类型上保留 null 是编辑器半成品图的过渡态)。 */
-  propertyId: string | null;
-  isCapitalEligible: boolean;
+  /** 城池目录句柄，即地图配置中的 id。 */
+  propertyId: string;
   /** 特殊城池固定事件(可选)：先结算固定事件，再进入城池交易链。 */
   event?: TileEvent;
 }

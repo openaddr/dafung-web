@@ -162,7 +162,6 @@ function fireWallCounterValue(
   let total = 0;
   for (const tileIndex of tiles) {
     const propertyId = engine.board.at(tileIndex).propertyId;
-    if (propertyId === null) throw new Error(`bot 估损:格 ${tileIndex} 无城`);
     const owner = engine.findOwner(propertyId);
     if (owner === null) throw new Error(`bot 估损:受击城 ${propertyId} 无主`);
     if (owner !== player && !restoring) continue;

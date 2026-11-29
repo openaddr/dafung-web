@@ -74,11 +74,6 @@ export function createEngineSink(): EngineSink {
     spawnTextFloater(x, y, text, skill) {
       useFxStore.getState().spawnTextFloater(x, y, text, skill);
     },
-    announceTurn(guohao, colorIndex, round) {
-      // 回合宣告=只刷新常驻胶囊(#958 全幅横幅退役):无声、无停留窗,胶囊重挂
-      // 即回合切换信号(席位金圈同拍换位)。
-      useFxStore.getState().announceTurn(guohao, rgba(playerColor(colorIndex)), round, colorIndex);
-    },
     stampSeal(x, y, char, tone, sound) {
       const audio = getAudio();
       if (sound === undefined) audio.play("stamp");
@@ -209,7 +204,6 @@ type FxSinkCall =
   | { op: "marchReadout"; readout: MarchReadout }
   | { op: "floater"; x: number; y: number; amount: number; coins: boolean }
   | { op: "textFloater"; x: number; y: number; text: string; skill?: SkillFloatTone }
-  | { op: "announceTurn"; guohao: string; colorIndex: number; round: number }
   | { op: "seal"; x: number; y: number; char: string; tone?: "gold"; sound?: SealSound }
   | { op: "landPulse"; x: number; y: number }
   | { op: "duelSigns"; sides: DuelSide[]; winnerSeat: number | null }
@@ -269,9 +263,6 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     spawnTextFloater(x, y, text, skill) {
       calls.push({ op: "textFloater", x, y, text, ...(skill == null ? {} : { skill }) });
-    },
-    announceTurn(guohao, colorIndex, round) {
-      calls.push({ op: "announceTurn", guohao, colorIndex, round });
     },
     stampSeal(x, y, char, tone, sound) {
       calls.push({
