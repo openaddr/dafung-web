@@ -1,5 +1,5 @@
 // 组件收口：牌架按实际牌位排列，单张锦囊用 Base UI Button 传递手势。
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
@@ -135,6 +135,7 @@ function RackCard({
       type="button"
       disabled={locked}
       data-testid={TESTIDS.jinnangCard(cardId)}
+      data-hand-index={handIndex}
       data-card-state={state}
       aria-label={`${cardId}，第 ${handIndex + 1} 张`}
       aria-pressed={state === "inspect" ? undefined : selected}
@@ -192,6 +193,7 @@ export interface HandReactionWindow {
 export type RackInspection = { key: string; cardId: string; unavailableReason?: string };
 
 interface HandRackProps {
+  ref?: Ref<HTMLElement>;
   hand: readonly string[];
   playWindow?: HandPlayWindow;
   reaction?: HandReactionWindow;
@@ -200,6 +202,7 @@ interface HandRackProps {
 }
 
 export const HandRack = memo(function HandRack({
+  ref,
   hand,
   playWindow,
   reaction,
@@ -239,6 +242,7 @@ export const HandRack = memo(function HandRack({
   const seenCards = new Map<string, number>();
   return (
     <section
+      ref={ref}
       data-testid={reaction === undefined ? TESTIDS.jinnangRack : TESTIDS.reactionHand}
       aria-label={reaction === undefined ? "手牌架" : "可用反应锦囊"}
       className="stacked-hand"

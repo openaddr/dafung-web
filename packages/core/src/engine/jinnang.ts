@@ -3,8 +3,7 @@
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
 export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
 
-/** 目标域:由牌面固定(GLOSSARY.md 锦囊条)。two-others=两步目标段(语义见下
- *  TARGET_DOMAIN_STAGES 声明表——新 two-others 牌自动获得两步流,#1067);
+/** 目标域由牌面固定。two-others 一次选择两名互异的其他诸侯；
  *  one-city(#1389)= 城指向单选:目标=任意一座城(tileIndex 提交,无距离限制;
  *  无主城/己城皆可选),候选谓词单源 choices.fireWallCenterTargets;
  *  reaction(#281)= 纯反应牌:无手动目标段,不经出牌阶段目标校验,只在反应窗打出。 */
@@ -16,45 +15,24 @@ export type JinnangTargetDomain =
   | "one-city"
   | "reaction";
 
-/** 目标域 → 目标段流声明表(#1067 语义声明化单源):「两步目标段、第二步排除首目标」
- *  不再内联在 resolveJinnang/choices——两消费点按 targetDomain 查此表。
- *  stages=目标段步数(0=无目标段:self 自指/all-others 全体/reaction 唯反应,出牌即执行;
- *  1=单段数量区间;2=各选一位,段名 two-a→two-b);excludeFirstFromSecond=末段候选排除首段
- *  已定目标(两步流语义:两名目标互异)。 */
 export const SINGLE_TARGET = { min: 1, max: 1 } as const;
 
-type TargetDomainFlow =
-  | { stages: 0; excludeFirstFromSecond: false }
-  | {
-      stages: 1;
-      excludeFirstFromSecond: false;
-      selection: { domain: "seat" | "city"; min: number; max: number };
-    }
-  | {
-      stages: 2;
-      excludeFirstFromSecond: true;
-      selection: { domain: "seat" } & typeof SINGLE_TARGET;
-    };
+interface JinnangTargetSelection {
+  domain: "seat" | "city";
+  min: number;
+  max: number;
+}
 
-export const TARGET_DOMAIN_STAGES: Record<JinnangTargetDomain, TargetDomainFlow> = {
-  self: { stages: 0, excludeFirstFromSecond: false },
-  one: {
-    stages: 1,
-    excludeFirstFromSecond: false,
-    selection: { domain: "seat", ...SINGLE_TARGET },
-  },
-  "two-others": {
-    stages: 2,
-    excludeFirstFromSecond: true,
-    selection: { domain: "seat", ...SINGLE_TARGET },
-  },
-  "all-others": { stages: 0, excludeFirstFromSecond: false },
-  "one-city": {
-    stages: 1,
-    excludeFirstFromSecond: false,
-    selection: { domain: "city", ...SINGLE_TARGET },
-  },
-  reaction: { stages: 0, excludeFirstFromSecond: false },
+/** 选项、意图和引擎命令共用每张牌的目标数量与编号域。 */
+export const JINNANG_TARGET_SELECTIONS: Readonly<
+  Record<JinnangTargetDomain, JinnangTargetSelection | null>
+> = {
+  self: null,
+  one: { domain: "seat", ...SINGLE_TARGET },
+  "two-others": { domain: "seat", min: 2, max: 2 },
+  "all-others": null,
+  "one-city": { domain: "city", ...SINGLE_TARGET },
+  reaction: null,
 };
 
 /** 效果数据(T1 只携带不执行;执行在 T2 自身域/T3 指向他人/T4 拼点窥探逐票落地;

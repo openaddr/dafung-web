@@ -12,10 +12,6 @@ export interface TargetStep {
   readonly min: number;
   readonly max: number;
   readonly candidates: readonly TargetCandidate[];
-  /** 两步流返回首段时可继续改选的已确认目标。 */
-  readonly initial?: readonly number[];
-  /** 第二步保留已确认的第一位，本步提交只携带 selected。 */
-  readonly firstSeat?: { readonly id: number; readonly label: string };
 }
 
 /** 座位号和城格号独立编号，缺失或混用编号的下行选项直接暴露。 */
@@ -59,11 +55,10 @@ export function targetSelection(
   draft: TargetDraft | null,
 ): TargetSelection {
   const available = (step?.candidates ?? []).filter((candidate) => candidate.available);
-  const selected = (draft?.ids ?? step?.initial ?? []).filter((id) =>
+  const selected = (draft?.ids ?? []).filter((id) =>
     available.some((candidate) => candidate.id === id),
   );
   const selectedLabels = selected.map((id) => available.find((c) => c.id === id)!.label);
-  if (step?.firstSeat !== undefined) selectedLabels.unshift(step.firstSeat.label);
   return {
     available,
     selected,

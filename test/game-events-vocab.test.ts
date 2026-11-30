@@ -10,7 +10,15 @@ import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine, armHero } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { grantProperty, pinDice, placePlayer, setDefense } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  giveTreasure,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setDefense,
+} from "@dafung/core/engine/planter";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -431,11 +439,10 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const otherSeat = userSeat === 0 ? 1 : 0;
-    user.jinnangHand = ["缓兵之计"];
-    user.jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang";
+    giveJinnang(e, userSeat, ["缓兵之计"]);
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    e.resolveJinnang("缓兵之计");
     beginGameEventBatch(e);
-    e.resolveJinnang("缓兵之计"); // one 域:入目标段
     e.resolveJinnang("缓兵之计", [otherSeat]); // 选定目标,执行
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual(["jinnangAnnounced", "jinnangInflicted", "jinnangPhaseResumed"]);
@@ -454,18 +461,11 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const otherSeat = userSeat === 0 ? 1 : 0;
-    e.players[otherSeat].treasures.push({
-      id: "seal-1",
-      name: "传国玉玺",
-      level: 10,
-      count: 1,
-      desc: "",
-    });
-    user.jinnangHand = ["窃玉偷香"];
-    user.jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang";
+    giveTreasure(e, otherSeat, [{ id: "seal-1", name: "传国玉玺", level: 10, count: 1, desc: "" }]);
+    giveJinnang(e, userSeat, ["窃玉偷香"]);
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    e.resolveJinnang("窃玉偷香");
     beginGameEventBatch(e);
-    e.resolveJinnang("窃玉偷香"); // one 域:入目标段
     e.resolveJinnang("窃玉偷香", [otherSeat]);
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual([

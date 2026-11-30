@@ -167,7 +167,6 @@ export type GameCommand =
       handIndex?: number;
       targets?: number[];
       cancel?: boolean;
-      back?: boolean;
     }
   | { type: "useHeroSkill"; heroId: string; skillId: string; targets?: number[]; cancel?: boolean } // 名将主动技(#188 档 3;#817 携实例):heroId+skillId=麾下实例定位对(选项 id 拼接单源 choices.skillOptionId),发动直落本实例;targets=目标座位(目标段);cancel=作罢(回卡牌段)
   | { type: "useBookSkill"; treasureId: string; heroId: string } // 用书学技(#1146):treasureId=珍宝位技能书实例,heroId=可学者(skillBookLearners 槽位序单源);技 id 随书派生不另行携带,书用后消耗
@@ -756,7 +755,7 @@ export class GameEngine {
       case "respondSkillChoice": // 「你可」应答(#1377):决策者=挂问属主=本相位 decisionOwner
         return this.respondSkillChoice(cmd.seat, cmd.use, cmd.targetSeat);
       case "useJinnang":
-        return this.resolveJinnang(cmd.cardId, cmd.targets, cmd.cancel, cmd.back, cmd.handIndex);
+        return this.resolveJinnang(cmd.cardId, cmd.targets, cmd.cancel, cmd.handIndex);
       case "useHeroSkill":
         return this.resolveHeroSkill(cmd.heroId, cmd.skillId, cmd.targets, cmd.cancel);
       case "useBookSkill":
@@ -884,10 +883,9 @@ export class GameEngine {
     cardId: string | null,
     targets?: number[],
     cancel?: boolean,
-    back?: boolean,
     handIndex?: number,
   ): void {
-    resolveJinnang(this, cardId, targets, cancel, back, handIndex);
+    resolveJinnang(this, cardId, targets, cancel, handIndex);
   }
 
   /** 发动主动技(#188 档 3;#817 实例定位):薄委托 → jinnang-execution.resolveHeroSkill。 */

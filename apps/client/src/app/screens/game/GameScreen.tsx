@@ -46,7 +46,7 @@ import { WarlordsOverview } from "./WarlordsOverview";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
-import { ActionBar, JinnangReading } from "./ActionBar";
+import { ActionBar, JinnangReading, JinnangTargetReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
 import { CitySettlementPanel, landingCashText } from "./CitySettlementPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
@@ -386,7 +386,16 @@ function GameScreenLive({
   const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
   const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
   const [selectedHeroId, setSelectedHeroId] = useState<string>();
-  const resourceOffsets = useRef(new Map<ResourceTab, number>());
+  const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target", number>());
+  const handRack = useRef<HTMLElement>(null);
+  const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
+    gameId: string;
+    seat: number;
+    turn: number;
+    point: string;
+    hand: readonly string[];
+    handIndex: number;
+  } | null>(null);
   const [rackInspection, setRackInspection] = useState<RackInspection | null>(null);
   const closeRackInspection = useCallback(() => setRackInspection(null), []);
   const {
@@ -443,6 +452,9 @@ function GameScreenLive({
   }, [minimized, closeInspection, closeWarlordsInspection]);
 
   const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "heroes";
+  const targetingJinnang = jinnang?.action.targetCard !== undefined;
+  const resourceView =
+    targetingJinnang && resourceTab === "jinnang" ? "jinnang-target" : resourceTab;
   const draftTargets = resourceTab === draftTab ? (jinnang?.targetStep ?? null) : null;
   const targets = responding ? null : draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
@@ -525,21 +537,21 @@ function GameScreenLive({
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
   const windowUp = jinnang !== null;
   const hasRackContent = hand.length > 0;
-  const autoRackHidden = cityTargeting || !((myTurnUp || windowUp) && hasRackContent);
-  const rackHidden = rackManualHidden === null ? autoRackHidden : rackManualHidden;
+  const autoRackHidden = !((myTurnUp || windowUp) && hasRackContent);
+  const rackHidden = targetingJinnang || (rackManualHidden ?? autoRackHidden);
   const toggleRackHidden = useCallback(
     () => setRackManualHidden((manual) => !(manual === null ? autoRackHidden : manual)),
     [autoRackHidden],
   );
   const changeResourceTab = (tab: ResourceTab) => {
     if (tab === resourceTab) {
-      if (tab === "jinnang") toggleRackHidden();
+      if (resourceView === "jinnang") toggleRackHidden();
       return;
     }
     const viewport = panelContent.current;
     if (viewport === null) throw new Error("资源页签缺少右栏正文");
     const sourceScroll = bookLearning.book === null ? viewport.scrollTop : bookLearning.cancel();
-    if (sourceScroll !== null) resourceOffsets.current.set(resourceTab, sourceScroll);
+    if (sourceScroll !== null) resourceOffsets.current.set(resourceView, sourceScroll);
     if (resourceTab === "heroes" && heroDismissal?.armedHeroId != null)
       act({ type: "cancelHeroDismissal" });
     if (tab === "jinnang") setRackManualHidden(false);
@@ -547,20 +559,13 @@ function GameScreenLive({
   };
   useLayoutEffect(() => {
     const viewport = panelContent.current;
-    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceTab) ?? 0;
-  }, [resourceTab]);
+    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
+  }, [resourceView]);
   // 只在回合/本座实际窗态边界撤销手动控制;命令在途的交互锁不算关窗。
   useEffect(() => {
     setRackManualHidden(null);
-  }, [
-    selfSeat,
-    snapshot.phase,
-    snapshot.activeIndex,
-    snapshot.turnNumber,
-    ownsJinnangPhase,
-    draftTargets?.domain === "city",
-  ]);
-  const rackBreathe = rackHidden && windowUp && hasRackContent;
+  }, [selfSeat, snapshot.phase, snapshot.activeIndex, snapshot.turnNumber, ownsJinnangPhase]);
+  const rackBreathe = !targetingJinnang && rackHidden && windowUp && hasRackContent;
 
   const jinnangAction = (() => {
     if (
@@ -665,17 +670,12 @@ function GameScreenLive({
           bySeat: new Map(
             players.map((_, seat) => {
               const candidate = targets.candidates.find((choice) => choice.id === seat);
-              const firstPick = targets.firstSeat?.id === seat;
               return [
                 seat,
                 {
                   available: candidate?.available === true,
-                  selected: firstPick || targets.selected.includes(seat),
-                  reason: firstPick
-                    ? "已选为第一位，点「上一步」可更改"
-                    : candidate == null
-                      ? "不在本次影响范围"
-                      : candidate.reason,
+                  selected: targets.selected.includes(seat),
+                  reason: candidate == null ? "不在本次影响范围" : candidate.reason,
                 },
               ];
             }),
@@ -742,7 +742,38 @@ function GameScreenLive({
       );
     }
     if (jinnangAction !== null) {
-      return <ActionBar {...jinnangAction} draftHidden={jinnangDraftHidden} />;
+      const { targetCard, detail, onPlay, onCancel, ...action } = jinnangAction;
+      const play = () => {
+        if (resourceView === "jinnang" && seatView.jinnang?.confirmAction === "selectTargets") {
+          const viewport = panelContent.current;
+          if (viewport === null) throw new Error("锦囊牌架缺少右栏正文");
+          resourceOffsets.current.set("jinnang", viewport.scrollTop);
+          resourceOffsets.current.delete("jinnang-target");
+        }
+        onPlay();
+      };
+      const cancel = () => {
+        const result = onCancel();
+        if (targetCard === undefined || result?.status !== "submitted") return;
+        if (decisionPoint === null) throw new Error("取消锦囊目标段缺少决策点");
+        setJinnangCancelReturn({
+          gameId: snapshot.gameId,
+          seat: selfSeat,
+          turn: snapshot.turnNumber,
+          point: decisionPoint,
+          hand,
+          handIndex: targetCard.handIndex,
+        });
+      };
+      return (
+        <ActionBar
+          {...action}
+          detail={targetCard === undefined ? detail : undefined}
+          draftHidden={jinnangDraftHidden}
+          onPlay={play}
+          onCancel={cancel}
+        />
+      );
     }
     return null;
   })();
@@ -846,6 +877,53 @@ function GameScreenLive({
     jinnang !== null ||
     (eventPane?.kind === "settlement" &&
       (treasureTabVisible || heroTabVisible || (!rackHidden && rackManualHidden === false)));
+  const resourcePanelsHidden = responding || quickLook !== null || showOwnerTrade || showLand;
+  const resourceContentCovered = !prioritizePanelContent && eventPane?.coversContent === true;
+  const showHandRack = opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden;
+  const canRestoreHandFocus =
+    showHandRack &&
+    !resourcePanelsHidden &&
+    !resourceContentCovered &&
+    !peeking &&
+    !connDown &&
+    !gameDialogOpen &&
+    jinnang?.hand.canSelect === true;
+  const cancelReceipt =
+    jinnangCancelReturn === null ? null : controller.decisionReceiptAt(jinnangCancelReturn.point);
+  useLayoutEffect(() => {
+    if (jinnangCancelReturn === null) return;
+    const { gameId, seat, turn, point, hand: originalHand, handIndex } = jinnangCancelReturn;
+    if (
+      gameId !== snapshot.gameId ||
+      seat !== selfSeat ||
+      turn !== snapshot.turnNumber ||
+      !myTurnUp ||
+      hand.length !== originalHand.length ||
+      hand.some((card, index) => card !== originalHand[index]) ||
+      cancelReceipt === null
+    ) {
+      setJinnangCancelReturn(null);
+      return;
+    }
+    // 受理回执与权威局面可分拍到达，等回到同一手牌架后再恢复焦点。
+    if (cancelReceipt !== "accepted" || decisionPoint === point || !canRestoreHandFocus) return;
+    const rack = handRack.current;
+    if (rack === null) throw new Error("锦囊目标段取消后缺少手牌架");
+    const card = rack.querySelector<HTMLButtonElement>(`[data-hand-index="${handIndex}"]`);
+    if (card === null) throw new Error(`锦囊目标段取消后缺少手牌位置 ${handIndex}`);
+    card.focus({ preventScroll: true });
+    setJinnangCancelReturn(null);
+  }, [
+    canRestoreHandFocus,
+    cancelReceipt,
+    decisionPoint,
+    hand,
+    jinnangCancelReturn,
+    myTurnUp,
+    selfSeat,
+    snapshot.gameId,
+    snapshot.turnNumber,
+  ]);
   const pendingCardStatus =
     !responding &&
     publicFrame?.leaving !== true &&
@@ -936,12 +1014,7 @@ function GameScreenLive({
                     available: new Set(
                       targets.available.map((option) => seatBoard.seats[option.id].id),
                     ),
-                    selected: new Set(
-                      [
-                        ...targets.selected,
-                        ...(targets.firstSeat === undefined ? [] : [targets.firstSeat.id]),
-                      ].map((seat) => seatBoard.seats[seat].id),
-                    ),
+                    selected: new Set(targets.selected.map((seat) => seatBoard.seats[seat].id)),
                     locked: !interactive,
                     onPick: (id) => {
                       const seat = seatBoard.seats.findIndex((player) => player.id === id);
@@ -973,6 +1046,7 @@ function GameScreenLive({
         <MatchPanel
           event={eventPane}
           prioritizeContent={prioritizePanelContent}
+          contentCovered={resourceContentCovered}
           eventContext={
             pendingCardStatus ??
             eventContext ??
@@ -1014,6 +1088,7 @@ function GameScreenLive({
                   player={selfPlayer}
                   resourceTab={resourceTab}
                   rackVisible={!rackHidden}
+                  targetingJinnang={targetingJinnang}
                   breathe={rackBreathe}
                   heroReady={jinnang?.heroReady === true}
                   onResourceTabChange={changeResourceTab}
@@ -1058,7 +1133,7 @@ function GameScreenLive({
               <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
             </div>
           )}
-          <div hidden={responding || quickLook !== null || showOwnerTrade || showLand}>
+          <div hidden={resourcePanelsHidden}>
             {opening === null && !gameOver && resourceTab === "treasures" && (
               <TreasurePanel
                 treasures={selfPlayer.treasures}
@@ -1075,8 +1150,12 @@ function GameScreenLive({
                 onSelectHero={setSelectedHeroId}
                 play={jinnang?.hand}
                 dismissal={dismissal}
-                hidden={jinnangAction?.skillCard !== undefined}
-                inert={peeking}
+                hidden={
+                  resourcePanelsHidden ||
+                  resourceContentCovered ||
+                  jinnangAction?.skillCard !== undefined
+                }
+                inert={peeking || connDown}
               />
             )}
             {!peeking && bookLearning.book !== null && (
@@ -1088,9 +1167,13 @@ function GameScreenLive({
                 onSelect={bookLearning.selectLearner}
               />
             )}
-            {opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden && (
+            {jinnangAction?.targetCard !== undefined && (
+              <JinnangTargetReading {...jinnangAction.targetCard} detail={jinnangAction.detail} />
+            )}
+            {showHandRack && (
               <HandZone inert={peeking}>
                 <HandRack
+                  ref={handRack}
                   key={`${selfSeat}:${selfPlayer.id}`}
                   hand={hand}
                   detailKey={rackInspection?.key ?? null}

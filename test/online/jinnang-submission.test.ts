@@ -58,7 +58,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
     await submitTargetStep(actor, "confirm");
     const point = actor.view.decisionPoint!;
     expect(actor.view.jinnang).toMatchObject({
-      stage: "one",
+      stage: "target",
       selectedHandIndex: 2,
       targets: {
         domain: "seat",

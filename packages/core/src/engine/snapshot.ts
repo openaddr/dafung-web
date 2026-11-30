@@ -111,7 +111,7 @@ export interface GameSnapshot {
   // 锦囊牌库/弃牌堆(#122):god-view 含牌序,联机投影只给数量(牌序决定未来抽牌,
   // 不可泄——ADR-0016 count-only 档);弃牌堆内容公开(打出的牌本就明置)。
   jinnangDeck: string[];
-  /** 锦囊目标段载荷(#122/T3):选牌后的选人子状态;null=卡牌段。 */
+  /** 选目标时保留的实际牌位。 */
   pendingJinnang: import("./jinnang-execution").PendingJinnang | null;
   /** 技能目标段载荷(#188 档 3):出牌阶段选技后的选人子状态;null=无。 */
   pendingSkill: import("./jinnang-execution").PendingHeroSkill | null;
@@ -386,10 +386,9 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 锦囊目标段(#122/T3):选人子状态随快照走(目标段中途恢复不丢)
+    // 目标段中途从快照恢复所选牌位。
     key: "pendingJinnang",
-    read: (e) =>
-      e.pendingJinnang ? { ...e.pendingJinnang, picked: [...e.pendingJinnang.picked] } : null,
+    read: (e) => (e.pendingJinnang === null ? null : { ...e.pendingJinnang }),
     write: (e, s) => {
       const pending = s.pendingJinnang;
       if (pending == null) {
@@ -403,7 +402,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         s.players[s.activeIndex]?.jinnangHand[handIndex] !== cardId
       )
         throw new Error(`恢复锦囊目标段缺有效牌位：${cardId} @ ${handIndex}`);
-      e.pendingJinnang = { ...pending, picked: [...pending.picked] };
+      e.pendingJinnang = { cardId, handIndex };
     },
   },
   {

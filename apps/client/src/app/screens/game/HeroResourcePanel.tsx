@@ -1,9 +1,10 @@
 // 组件收口：画像签、主动技卡和遣散操作复用 Base UI Button。
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { MatchHeroCardFace } from "@app/components/card/MatchHeroCardFace";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { getAudio } from "@app/fx/audio";
+import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { heroById } from "@dafung/core/engine/heroes";
 import {
@@ -11,6 +12,7 @@ import {
   isTriggerSkill,
   skillById,
   skillCooldownLeft,
+  type ActiveSkillDef,
 } from "@dafung/core/engine/skills";
 import type {
   HeroDismissalIntent,
@@ -34,6 +36,33 @@ interface HeroPlayControls {
   onSelect: (option: ChoiceOption) => void;
 }
 
+function SkillReadingText({
+  heroName,
+  skill,
+  publicCooldownLeft,
+}: {
+  heroName: string;
+  skill: ActiveSkillDef;
+  publicCooldownLeft?: number;
+}) {
+  return (
+    <div
+      className="match-card-reading"
+      data-testid={TESTIDS.skillReading}
+      role="region"
+      aria-label={`${heroName}·${skill.name}牌文`}
+      tabIndex={0}
+    >
+      {publicCooldownLeft !== undefined && <div className="hero-skill-name">{skill.name}</div>}
+      {skill.desc}
+      <div className="hero-skill-period">冷却周期 {skill.cooldown} 轮</div>
+      {publicCooldownLeft !== undefined && publicCooldownLeft > 0 && (
+        <div className="hero-skill-period">冷却剩 {publicCooldownLeft} 轮</div>
+      )}
+    </div>
+  );
+}
+
 export function SkillReading({
   heroId,
   skillId,
@@ -53,33 +82,37 @@ export function SkillReading({
       <MatchSkillCardFace heroId={heroId} skill={skill} cooldownLeft={cooldownLeft} size="detail" />
       <div className="match-target-card-copy">
         {children}
-        <div
-          className="match-card-reading"
-          data-testid={TESTIDS.skillReading}
-          role="region"
-          aria-label={`${hero.name}·${skill.name}牌文`}
-          tabIndex={0}
-        >
-          {skill.desc}
-          <div className="hero-skill-period">冷却周期 {skill.cooldown} 轮</div>
-        </div>
+        <SkillReadingText heroName={hero.name} skill={skill} />
       </div>
     </div>
   );
 }
 
-function SkillShelf({
+function HeroResources({
   hero,
   round,
   play,
-  readOnly,
+  roster,
+  dismissal,
+  visible,
 }: {
   hero: SeatHero;
   round: number;
   play?: HeroPlayControls;
-  readOnly: boolean;
+  roster: ReactNode;
+  dismissal?: HeroDismissalControls;
+  visible: boolean;
 }) {
   const [inspectedId, setInspectedId] = useState<string>();
+  const shelfReturn = useRef<{
+    skillId: string;
+    viewport: HTMLElement;
+    scrollTop: number;
+    entered: boolean;
+  } | null>(null);
+  const skillButtons = useRef(new Map<string, HTMLElement>());
+  const backButton = useRef<HTMLElement>(null);
+  const readOnly = dismissal === undefined;
   const heroName = heroById(hero.heroId).name;
   const skills = hero.skillIds.map(skillById);
   const activeSkills = skills.filter(isActiveSkill);
@@ -106,79 +139,142 @@ function SkillShelf({
     }
     return { skill, option, cooldownLeft, canSelect, reason };
   });
-  const inspected =
-    cards.find(({ skill }) => skill.id === inspectedId) ?? (readOnly ? cards[0] : undefined);
-  return (
-    <div className="hero-skill-shelf" data-testid={TESTIDS.heroInspectionSkills}>
-      <div className="hero-skill-groups">
-        {cards.length > 0 && (
-          <div className="hero-skill-cards" role="group" aria-label="主动技">
-            {cards.map(({ skill, option, cooldownLeft, canSelect, reason }) => {
-              const reading = inspected?.skill.id === skill.id;
-              const label = [
-                `${canSelect ? "选中" : "查看"}${heroName}·${skill.name}`,
-                cooldownLeft > 0 ? `冷却剩 ${cooldownLeft} 轮` : reason,
-              ]
-                .filter(Boolean)
-                .join("，");
-              return (
-                <Button
-                  type="button"
-                  className="hero-resource-skill"
-                  key={skill.id}
-                  aria-label={label}
-                  aria-pressed={reading}
-                  data-ready={canSelect}
-                  data-inactive={!readOnly && !canSelect && cooldownLeft === 0}
-                  data-testid={TESTIDS.skillCard(hero.heroId, skill.id)}
-                  onClick={() => {
-                    if (play !== undefined && option?.available === true && canSelect) {
-                      setInspectedId(undefined);
-                      getAudio().play("jinnangSelect");
-                      play.onSelect(option);
-                    } else {
-                      setInspectedId(reading && !readOnly ? undefined : skill.id);
-                    }
-                  }}
-                >
-                  <MatchSkillCardFace
-                    heroId={hero.heroId}
-                    skill={skill}
-                    cooldownLeft={cooldownLeft}
-                  />
-                </Button>
-              );
-            })}
-          </div>
-        )}
-        {passiveSkills.length > 0 && (
-          <section className="hero-passives" aria-label="被动技能">
-            <h3>被动技能</h3>
-            <dl>
-              {passiveSkills.map((skill) => (
-                <div key={skill.id} data-testid={TESTIDS.heroInspectionSkill(skill.id)}>
-                  <dt>
-                    {skill.name} <span>{isTriggerSkill(skill) ? "时机触发" : "常驻"}</span>
-                  </dt>
-                  <dd>{skill.desc}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        )}
-      </div>
-      {inspected !== undefined && (
+  const selected = cards.find(({ skill }) => skill.id === inspectedId);
+  if (inspectedId !== undefined && selected === undefined) setInspectedId(undefined);
+  const detail = readOnly ? undefined : selected;
+  const publicReading = readOnly ? (selected ?? cards[0]) : undefined;
+  const showingDetail = detail !== undefined;
+  const back = () => setInspectedId(undefined);
+  useDialogStackSlot(showingDetail && visible, false, back);
+  useLayoutEffect(() => {
+    const origin = shelfReturn.current;
+    if (!visible || origin === null) return;
+    if (showingDetail) {
+      if (origin.entered) return;
+      origin.entered = true;
+      origin.viewport.scrollTop = 0;
+      backButton.current?.focus({ preventScroll: true });
+    } else {
+      shelfReturn.current = null;
+      origin.viewport.scrollTop = origin.scrollTop;
+      skillButtons.current.get(origin.skillId)?.focus({ preventScroll: true });
+    }
+  }, [showingDetail, visible]);
+
+  if (detail !== undefined) {
+    return (
+      <>
         <SkillReading
           heroId={hero.heroId}
-          skillId={inspected.skill.id}
-          cooldownLeft={inspected.cooldownLeft}
+          skillId={detail.skill.id}
+          cooldownLeft={detail.cooldownLeft}
         >
-          {inspected.cooldownLeft === 0 && inspected.reason !== undefined && (
-            <p role="status">{inspected.reason}</p>
+          {detail.reason !== undefined && (
+            <p className="hero-skill-unavailable" role="status">
+              {detail.reason}
+            </p>
           )}
         </SkillReading>
-      )}
-    </div>
+        <Button
+          ref={backButton}
+          type="button"
+          className="note-btn hero-skill-back"
+          data-testid={TESTIDS.skillReadingBack}
+          onClick={back}
+        >
+          返回名将
+        </Button>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {roster}
+      <div className="hero-skill-shelf" data-testid={TESTIDS.heroInspectionSkills}>
+        <div className="hero-skill-groups">
+          {cards.length > 0 && (
+            <div className="hero-skill-cards" role="group" aria-label="主动技">
+              {cards.map(({ skill, option, cooldownLeft, canSelect, reason }) => {
+                const reading = publicReading?.skill.id === skill.id;
+                const label = [
+                  `${canSelect ? "选中" : "查看"}${heroName}·${skill.name}`,
+                  cooldownLeft > 0 ? `冷却剩 ${cooldownLeft} 轮` : reason,
+                ]
+                  .filter(Boolean)
+                  .join("，");
+                return (
+                  <Button
+                    ref={(node) => {
+                      if (node === null) skillButtons.current.delete(skill.id);
+                      else skillButtons.current.set(skill.id, node);
+                    }}
+                    type="button"
+                    className="hero-resource-skill"
+                    key={skill.id}
+                    aria-label={label}
+                    aria-pressed={reading}
+                    data-ready={canSelect}
+                    data-inactive={!readOnly && !canSelect && cooldownLeft === 0}
+                    data-testid={TESTIDS.skillCard(hero.heroId, skill.id)}
+                    onClick={(event) => {
+                      if (readOnly) {
+                        setInspectedId(skill.id);
+                      } else if (play !== undefined && option?.available === true && canSelect) {
+                        getAudio().play("jinnangSelect");
+                        play.onSelect(option);
+                      } else {
+                        const viewport =
+                          event.currentTarget.closest<HTMLElement>("[data-peek-scroll]");
+                        if (viewport === null) throw new Error("查阅技能缺少右栏正文");
+                        shelfReturn.current = {
+                          skillId: skill.id,
+                          viewport,
+                          scrollTop: viewport.scrollTop,
+                          entered: false,
+                        };
+                        setInspectedId(skill.id);
+                      }
+                    }}
+                  >
+                    <MatchSkillCardFace
+                      heroId={hero.heroId}
+                      skill={skill}
+                      cooldownLeft={cooldownLeft}
+                    />
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          {passiveSkills.length > 0 && (
+            <section className="hero-passives" aria-label="被动技能">
+              <h3>被动技能</h3>
+              <dl>
+                {passiveSkills.map((skill) => (
+                  <div key={skill.id} data-testid={TESTIDS.heroInspectionSkill(skill.id)}>
+                    <dt>
+                      {skill.name} <span>{isTriggerSkill(skill) ? "时机触发" : "常驻"}</span>
+                    </dt>
+                    <dd>{skill.desc}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+        </div>
+        {publicReading !== undefined && (
+          <div className="hero-public-skill-reading">
+            <SkillReadingText
+              heroName={heroName}
+              skill={publicReading.skill}
+              publicCooldownLeft={publicReading.cooldownLeft}
+            />
+          </div>
+        )}
+      </div>
+      {dismissal !== undefined && <DismissHero heroId={hero.heroId} dismissal={dismissal} />}
+    </>
   );
 }
 
@@ -242,45 +338,45 @@ export function HeroResourcePanel({
       {current === undefined ? (
         <p className="hero-resource-empty">暂无名将</p>
       ) : (
-        <>
-          <nav
-            className="hero-resource-roster"
-            aria-label="切换名将"
-            data-testid={TESTIDS.heroInspectionRoster}
-          >
-            {heroes.map(({ heroId }) => {
-              const hero = heroById(heroId);
-              return (
-                <Button
-                  type="button"
-                  key={heroId}
-                  className="hero-resource-portrait"
-                  data-testid={TESTIDS.heroInspectionSelect(heroId)}
-                  aria-label={`查看${hero.name}`}
-                  aria-pressed={heroId === current.heroId}
-                  onClick={() => {
-                    if (heroId !== current.heroId && dismissal?.view?.armedHeroId != null)
-                      dismissal.act({ type: "cancelHeroDismissal" });
-                    onSelectHero(heroId);
-                  }}
-                >
-                  <span aria-hidden="true">
-                    <MatchHeroCardFace heroId={heroId} />
-                  </span>
-                  <span>{hero.name}</span>
-                </Button>
-              );
-            })}
-          </nav>
-          <SkillShelf
-            key={current.heroId}
-            hero={current}
-            round={round}
-            readOnly={dismissal === undefined}
-            play={play}
-          />
-          {dismissal !== undefined && <DismissHero heroId={current.heroId} dismissal={dismissal} />}
-        </>
+        <HeroResources
+          key={current.heroId}
+          hero={current}
+          round={round}
+          play={play}
+          dismissal={dismissal}
+          visible={!hidden && !inert}
+          roster={
+            <nav
+              className="hero-resource-roster"
+              aria-label="切换名将"
+              data-testid={TESTIDS.heroInspectionRoster}
+            >
+              {heroes.map(({ heroId }) => {
+                const hero = heroById(heroId);
+                return (
+                  <Button
+                    type="button"
+                    key={heroId}
+                    className="hero-resource-portrait"
+                    data-testid={TESTIDS.heroInspectionSelect(heroId)}
+                    aria-label={`查看${hero.name}`}
+                    aria-pressed={heroId === current.heroId}
+                    onClick={() => {
+                      if (heroId !== current.heroId && dismissal?.view?.armedHeroId != null)
+                        dismissal.act({ type: "cancelHeroDismissal" });
+                      onSelectHero(heroId);
+                    }}
+                  >
+                    <span aria-hidden="true">
+                      <MatchHeroCardFace heroId={heroId} />
+                    </span>
+                    <span>{hero.name}</span>
+                  </Button>
+                );
+              })}
+            </nav>
+          }
+        />
       )}
     </section>
   );

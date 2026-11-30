@@ -126,7 +126,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
     expect(snap.pendingReaction).toBeNull(); // 本批未折进引擎,挂起态为空属正常
   });
 
-  it("连环计的选牌和首目标只给决策席，出牌后全桌看见目标、本席还可核对手牌位置", async () => {
+  it("连环计的选目标授权只给决策席，出牌后全桌看见两位目标", async () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying(3);
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -141,7 +141,6 @@ describe("assembleDownlinkShot · 座位下行", () => {
 
       const play = { type: "useJinnang", cardId: "连环计", handIndex: 2 } as const;
       await submit(0, "选牌", play);
-      await submit(0, "首个目标", { ...play, targets: [1] });
       const room = reg.get(roomId)!;
       const online = new Set([0, 1, 2]);
       const privateStep = assembleDownlinkShot(room, online, 0, engine.gameEvents, false);
@@ -163,9 +162,12 @@ describe("assembleDownlinkShot · 座位下行", () => {
         ).toBeNull();
         expect(summary(otherSeat)).not.toHaveProperty("events");
       }
-      expect(actor.pendingJinnang).toMatchObject({ cardId: "连环计", stage: "two-b", picked: [1] });
-      expect(actor.choices).toContainEqual(
-        expect.objectContaining({ targetSeat: 2, available: true }),
+      expect(actor.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 2 });
+      expect(actor.choices).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ targetSeat: 1, available: true }),
+          expect.objectContaining({ targetSeat: 2, available: true }),
+        ]),
       );
       const other = summary(1);
       expect(other.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 3 });
@@ -173,7 +175,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
       expect(other.pendingJinnang).toBeNull();
       expect(other.log).toEqual(publicLog);
 
-      await submit(0, "第二个目标", { ...play, targets: [2] });
+      await submit(0, "确认两个目标", { ...play, targets: [2, 1] });
       for (const seat of [0, 1]) {
         const shot = assembleDownlinkShot(room, online, seat, engine.gameEvents, true);
         const batch: EventBatchMsg = JSON.parse(shot.events!);

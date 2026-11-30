@@ -422,7 +422,7 @@ export interface ExhaustionResolvedBody {
   strongestImpact: CityDamageImpact | null;
   restTurns: number;
 }
-/** 两步用牌的已确认步骤及权威选项，仅交付操作座位。 */
+/** 进入或取消锦囊目标段时，向操作席交付所选牌位与权威选项。 */
 export interface JinnangTargetStepChangedBody {
   kind: "jinnangTargetStepChanged";
   pendingJinnang: PendingJinnang | null;

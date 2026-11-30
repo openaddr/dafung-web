@@ -470,10 +470,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         if (point === null) throw new Error("缺少出牌决策点");
         return submissionMsg({ roomId, seat: 2, submissionId, decisionPoint: point, cmd });
       };
-      async function privateStep(
-        submissionId: string,
-        fields: { targets?: number[]; back?: boolean; cancel?: boolean } = {},
-      ) {
+      async function privateStep(submissionId: string, fields: { cancel?: boolean } = {}) {
         actor.sendRaw(encode(submissionId, { ...card, ...fields }));
         const reply = await actor.waitFor<SubmissionResultMsg>(
           (msg) => msg.type === "submissionResult" && msg.submissionId === submissionId,
@@ -492,11 +489,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
         point = frame.decisionPoint;
       }
       await privateStep("选牌");
-      await privateStep("首选", { targets: [0] });
-      await privateStep("返回", { back: true });
       await privateStep("作罢", { cancel: true });
       await privateStep("重选牌");
-      await privateStep("重选首位", { targets: [0] });
       // 同一旁席连接的回执可作收包屏障。权威拒绝旁席提前应答，不产生广播。
       observer.sendRaw(
         submissionMsg({
@@ -518,7 +512,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const resumed = await connect(0);
       const resumeAnchor = await playing(resumed);
       expect(resumeAnchor).toEqual(publicAnchor);
-      const finalPlay = encode("出牌", { ...card, targets: [1] });
+      const finalPlay = encode("出牌", { ...card, targets: [1, 0] });
       proxy.setDropEveryN("toClient", 1);
       actor.sendRaw(finalPlay);
       const announcement = await resumed.waitFor(

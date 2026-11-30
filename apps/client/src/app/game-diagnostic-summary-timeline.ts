@@ -105,11 +105,8 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
   if (pendingDebt !== null) pending.push(`清偿 ${pendingDebt.amount}`);
   if (treasureVisitor !== null)
     pending.push(`交涉 ${treasureVisitor.propertyId}/座${treasureVisitor.ownerIdx}`);
-  if (pendingJinnang !== null) {
-    pending.push(
-      `锦囊 ${pendingJinnang.cardId}/${pendingJinnang.stage}/${pendingJinnang.picked.join("/")}`,
-    );
-  }
+  if (pendingJinnang !== null)
+    pending.push(`锦囊 ${pendingJinnang.cardId}，手牌第 ${pendingJinnang.handIndex + 1} 张`);
   if (pendingSkill !== null) pending.push(`出技 ${pendingSkill.heroId}/${pendingSkill.skillId}`);
   if (skillChoice !== null) pending.push(`待决技能 ${skillChoice.heroId}/${skillChoice.skillId}`);
   if (decision.reactionSeq !== null) pending.push(`反应序位 #${decision.reactionSeq}`);

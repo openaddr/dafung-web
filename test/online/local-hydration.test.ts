@@ -320,7 +320,7 @@ async function playingRoom(
   };
 }
 
-it("连环计返回改选经真实下行保留首选，最终提交才消耗并结算", async () => {
+it("连环计经真实下行进入和取消目标段，提交合法整组才消耗并结算", async () => {
   const { registry, room, token, engine, replica, messages, sendCommand } = await playingRoom(
     (authority) => {
       for (let seat = 0; seat < 4; seat++) {
@@ -332,10 +332,7 @@ it("连环计返回改选经真实下行保留首选，最终提交才消耗并�
     },
     { seatCount: 4 },
   );
-  async function submit(
-    fields: { targets?: number[]; back?: boolean; cancel?: boolean } = {},
-    accepted = true,
-  ) {
+  async function submit(fields: { targets?: number[]; cancel?: boolean } = {}, accepted = true) {
     const cmd: GameCommand = { type: "useJinnang", cardId: "连环计", handIndex: 0, ...fields };
     expect((await sendCommand(cmd)).ok).toBe(accepted);
     expect(replica().snapshot.pendingJinnang).toEqual(engine.pendingJinnang);
@@ -357,21 +354,18 @@ it("连环计返回改选经真实下行保留首选，最终提交才消耗并�
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
     expect(replica().snapshot.players[0].jinnangHand).toEqual(["连环计"]);
     await submit();
-    await submit({ targets: [1] });
-    expect(candidates()).toEqual([2, 3]);
-    await submit({ back: true });
-    expect(replica().snapshot.pendingJinnang).toMatchObject({ stage: "two-a", picked: [1] });
-    await submit({ targets: [2] });
-    expect(candidates()).toEqual([1, 3]);
-    await submit({ targets: [2] }, false);
+    for (const targets of [[1], [1, 1], [1, 0]]) {
+      await submit({ targets }, false);
+      expect(candidates()).toEqual([1, 2, 3]);
+    }
     expect(replica().snapshot.players[0].jinnangHand).toEqual(["连环计"]);
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
     expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5000, 5000, 5000, 5000]);
-    await submit({ targets: [1] });
+    await submit({ targets: [2, 1] });
     expect(replica().snapshot.pendingJinnang).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("Roll");
     expect(replica().snapshot.players[0].jinnangHand).toEqual([]);
-    expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5400, 4600, 5300, 5000]);
+    expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5400, 5300, 4600, 5000]);
     const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
     expect(events.filter((event) => event.kind === "duelResolved")).toHaveLength(1);
   } finally {
@@ -389,7 +383,20 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
   try {
     const card = { type: "useJinnang", cardId: "缓兵之计", handIndex: 0 } as const;
     expect(await sendCommand(card)).toEqual({ ok: true });
-    expect(replica().snapshot.pendingJinnang?.stage).toBe("one");
+    expect(messages.map(({ type }) => type)).toEqual(["events"]);
+    expect(messages[0]).toMatchObject({
+      type: "events",
+      events: [
+        {
+          kind: "jinnangTargetStepChanged",
+          pendingJinnang: {
+            cardId: card.cardId,
+            handIndex: card.handIndex,
+          },
+        },
+      ],
+    });
+    expect(replica().snapshot.pendingJinnang).toEqual({ cardId: card.cardId, handIndex: 0 });
     expect(await sendCommand({ ...card, targets: [1] })).toEqual({
       ok: true,
     });

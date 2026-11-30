@@ -8,8 +8,9 @@ interface MatchPanelProps {
   /** 页签和快查在同一正文视口保存各自的滚动位置。 */
   contentRef?: Ref<HTMLDivElement>;
   eventContext?: ReactNode;
-  event?: { key: string; content: ReactNode; coversContent?: boolean } | null;
+  event?: { key: string; content: ReactNode } | null;
   prioritizeContent: boolean;
+  contentCovered: boolean;
   actions: ReactNode;
   restore: ReactNode;
   resources: ReactNode;
@@ -22,11 +23,11 @@ export function MatchPanel({
   eventContext,
   event,
   prioritizeContent,
+  contentCovered,
   actions,
   restore,
   resources,
 }: MatchPanelProps) {
-  const covered = !prioritizeContent && event?.coversContent === true;
   return (
     <aside
       className="match-panel"
@@ -43,8 +44,8 @@ export function MatchPanel({
         ref={contentRef}
         className="match-panel-content"
         data-peek-scroll=""
-        data-covered={covered || undefined}
-        inert={covered}
+        data-covered={contentCovered || undefined}
+        inert={contentCovered}
       >
         {children}
         {prioritizeContent && event?.content}

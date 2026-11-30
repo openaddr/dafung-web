@@ -239,8 +239,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       e.pendingSkill !== null ||
       cmd.handIndex !== undefined ||
       cmd.targets !== undefined ||
-      cmd.cancel ||
-      cmd.back
+      cmd.cancel
     )
       return { reasonCode: "invalidCandidate", reason: "请先结束当前目标步骤" };
     return null;

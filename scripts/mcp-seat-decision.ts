@@ -50,15 +50,7 @@ function targetNumbers({ cash, stamina, position, jinnangHandCount }: Snapshot["
 }
 
 function currentTargets(
-  {
-    domain,
-    min,
-    max,
-    candidates,
-    selected,
-    firstSeat,
-    unavailableReason,
-  }: TargetStep & TargetSelection,
+  { domain, min, max, candidates, selected, unavailableReason }: TargetStep & TargetSelection,
   { snapshot, seat }: SeatView,
 ) {
   const visibleCandidates: readonly (TargetStep["candidates"][number] &
@@ -75,7 +67,6 @@ function currentTargets(
     max,
     candidates: visibleCandidates,
     selected,
-    firstSeat,
     unavailableReason,
   };
 }
@@ -109,7 +100,6 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
     kind: "playJinnang" as const,
     confirmAction: study === null ? jinnang.confirmAction : ("learnSkill" as const),
     canConfirm: study === null ? jinnang.canConfirm : study.canConfirm,
-    canBack: jinnang.canBack,
     canCancel: study !== null || jinnang.canCancel,
     canPass: jinnang.canPass,
   };

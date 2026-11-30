@@ -27,7 +27,7 @@ import {
   FIRE_WALL_RANGE,
   jinnangCardOf,
   isReactionCard,
-  TARGET_DOMAIN_STAGES,
+  JINNANG_TARGET_SELECTIONS,
   type JinnangEffect,
 } from "./jinnang";
 
@@ -360,12 +360,12 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
   const pending = e.pendingJinnang;
   if (pending) {
     const def = jinnangCardOf(pending.cardId);
-    const flow = TARGET_DOMAIN_STAGES[def.targetDomain];
-    if (flow.stages === 0) throw new Error(`锦囊【${def.id}】没有目标段`);
+    const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
+    if (selection === null) throw new Error(`锦囊【${def.id}】没有目标段`);
     // 城指向目标段(#1389 火烧连营):候选=全部城池格(谓词单源 fireWallCenterTargets;
     // 无主城标注「作火源自身免伤」语义进 label),逐城携城 id/城主;提交通道=targetTileIndex
     // (命令 targets=[tileIndex],id 拼接单源 cityTargetOptionId——与技能城目标段同形制)。
-    if (flow.selection.domain === "city") {
+    if (selection.domain === "city") {
       const targets: ChoiceOption[] = fireWallCenterTargets(e).map((c): ChoiceOption => ({
         id: cityTargetOptionId(c.tileIndex),
         label: c.ownerSeat == null ? `${c.name}(无主,作火源自身免伤)` : c.name,
@@ -376,18 +376,13 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
       }));
       return [...targets, { id: "cancel", label: "作罢", available: true }];
     }
-    // 末段候选排除首段已定目标(声明单源 jinnang.TARGET_DOMAIN_STAGES.excludeFirstFromSecond,
-    // #1067;两步域段名 two-b 由载荷形状承载)
-    const exclude = flow.excludeFirstFromSecond && pending.stage === "two-b" ? pending.picked : [];
     const targets: ChoiceOption[] = e.players.map((t, seat): ChoiceOption => {
-      const excluded = exclude.includes(seat);
       const verdict = jinnangTargetOk(e, userSeat, seat, def.effect);
-      const ok = !excluded && verdict.ok;
       return {
         id: `t${seat}`,
         label: t.guohao || t.name,
-        available: ok,
-        reason: excluded ? "已指定" : ok ? undefined : verdict.reason,
+        available: verdict.ok,
+        reason: verdict.ok ? undefined : verdict.reason,
         targetSeat: seat,
       };
     });
@@ -433,32 +428,22 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     // 纯反应牌(#281):不经出牌阶段,恒灰置「唯反应」——持唯反应牌不进「出牌阶段」
     // (hasUsableJinnang 由此不计纯反应牌);只在反应窗打出。
     const reactionOnly = isReactionCard(def);
-    // 连环计需要两名有效目标:候选不足即灰置「对手不足」(T4);单目标域(#477)同样
-    // 预检——一名有效目标都没有时牌不可名标,放行只会窥空(窃玉=对手无珍宝,密探/缓兵
-    // =无存活对手,末者实际对局不可达,域级守卫顺手覆盖);城指向域(#1389)同族门:
-    // 目标段无候选=牌不可出(候选=全部城,实际对局恒可达,门与目标域既有口径对齐)。
-    const needTwo = def.targetDomain === "two-others";
-    const needOne = def.targetDomain === "one";
-    const isCityDomain = def.targetDomain === "one-city";
-    const validTargets =
-      needTwo || needOne
-        ? e.players.filter((_, i) => jinnangTargetOk(e, userSeat, i, def.effect).ok).length
-        : 0;
+    const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
     const targetsShort =
-      (needTwo && validTargets < 2) ||
-      (needOne && validTargets < 1) ||
-      (isCityDomain && fireWallCenterTargets(e).length === 0);
+      selection !== null &&
+      (selection.domain === "city"
+        ? fireWallCenterTargets(e).length
+        : e.players.filter((_, i) => jinnangTargetOk(e, userSeat, i, def.effect).ok).length) <
+        selection.min;
     const targetsReason = !targetsShort
       ? undefined
-      : needTwo
-        ? "对手不足"
-        : isCityDomain
-          ? "无可指向之城"
-          : def.effect.kind === "stealTreasure"
-            ? "无珍宝"
-            : def.effect.kind === "staminaDamage"
-              ? `${def.effect.range} 格内无可袭扰对手`
-              : "对手不足";
+      : selection.domain === "city"
+        ? "无可指向之城"
+        : def.effect.kind === "stealTreasure"
+          ? "无珍宝"
+          : def.effect.kind === "staminaDamage"
+            ? `${def.effect.range} 格内无可袭扰对手`
+            : "对手不足";
     return {
       id: cardId,
       handIndex,

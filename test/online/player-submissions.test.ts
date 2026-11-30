@@ -87,7 +87,7 @@ it("同一提交并发到达、落盘后重启再投均取回首次受理；同�
   ]);
   expect(accepted.outcome).toBe("accepted");
   expect(duplicate).toEqual(accepted);
-  expect(engine.pendingJinnang?.stage).toBe("two-a");
+  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
   const oldPoint = first.decisionPoint;
   const nextPoint = seatDecisionPointOf(room, 0);
   expect(nextPoint).not.toBe(oldPoint);
@@ -145,7 +145,19 @@ it("上行把回执只发给连接座位，诊断请求号可换；旧命令不�
     ok: false,
     reason: "unknownShape",
   });
-  expect(engine.pendingJinnang?.stage).toBe("two-a");
+  const decisionPoint = seatDecisionPointOf(room, 0);
+  if (decisionPoint === null) throw new Error("缺少目标段决策点");
+  const obsolete = {
+    ...open,
+    decisionPoint,
+    submissionId: "旧返回命令",
+    cmd: { ...open.cmd, back: true },
+  };
+  expect(await send(submissionMsg(obsolete, 6), 0)).toMatchObject({
+    ok: false,
+    reason: "unknownShape",
+  });
+  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
   await send(submissionMsg(open, 9), 0);
   expect(replies.pop()).toEqual({ ...accepted, requestId: 9 });
 });
@@ -195,7 +207,7 @@ it("写盘失败可原样重试，原房间文件在下次原子替换前保持�
   expect(engine.pendingJinnang).toBeNull();
   expect(seatDecisionPointOf(room, 0)).toBe(pick.decisionPoint);
   expect((await registry.submitFromSeat(roomId, 0, pick)).outcome).toBe("accepted");
-  expect(engine.pendingJinnang?.stage).toBe("two-a");
+  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
   expect(readFileSync(previous, "utf8")).toBe(oldFile);
 });
 
@@ -204,18 +216,17 @@ it("连环计拼点保存失败后重试使用同一对钉骰，成功才消费"
   pinDice(engine, "duel", [6, 1, 2, 3]);
   const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
   await registry.submitFromSeat(roomId, 0, submission(room, 0, "选牌", card));
-  await registry.submitFromSeat(roomId, 0, submission(room, 0, "首选", { ...card, targets: [1] }));
-  const second = submission(room, 0, "出牌", { ...card, targets: [2] });
+  const play = submission(room, 0, "出牌", { ...card, targets: [2, 1] });
   const fail = spyOn(persistence, "save").mockImplementationOnce(() => {
     throw new Error("保存拼点失败");
   });
   try {
-    await expect(registry.submitFromSeat(roomId, 0, second)).rejects.toThrow("保存拼点失败");
+    await expect(registry.submitFromSeat(roomId, 0, play)).rejects.toThrow("保存拼点失败");
   } finally {
     fail.mockRestore();
   }
   expect(engine.players[0].jinnangHand).toHaveLength(2);
-  expect(await registry.submitFromSeat(roomId, 0, second)).toMatchObject({ outcome: "accepted" });
+  expect(await registry.submitFromSeat(roomId, 0, play)).toMatchObject({ outcome: "accepted" });
   expect(engine.gameEvents).toContainEqual(
     expect.objectContaining({
       kind: "duelResolved",
@@ -240,11 +251,6 @@ it("已保存的出牌仍在日志写入失败时下行并启动反应窗", asyn
   giveJinnang(engine, 1, ["识破诡计"]);
   const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
   await registry.submitFromSeat(roomId, 0, submission(room, 0, "起手", card));
-  await registry.submitFromSeat(
-    roomId,
-    0,
-    submission(room, 0, "第一位", { ...card, targets: [1] }),
-  );
   failLog = true;
   const errors = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -252,7 +258,7 @@ it("已保存的出牌仍在日志写入失败时下行并启动反应窗", asyn
     const result = await registry.submitFromSeat(
       roomId,
       0,
-      submission(room, 0, "第二位", { ...card, targets: [2] }),
+      submission(room, 0, "确认目标", { ...card, targets: [1, 2] }),
       () => {
         opened.push(engine.pendingReaction!.seq);
         expect(reactionTimingOf(room).remainingMs).toBeGreaterThan(0);
@@ -326,25 +332,27 @@ it("权威时钟到期但回调未执行时拒绝首次应答，原回执不变�
   );
 });
 
-it("返回再选后的第二步拒收旧指令；重启能取回首次非法目标的原因和已扣牌的原回执", async () => {
+it("取消重开的目标段拒收旧指令，重启保留非法目标与有效出牌的原回执", async () => {
   const { room, roomId, registry, persistence, engine } = await playingRoom();
   const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
-  const act = (id: string, fields: { targets?: number[]; back?: boolean } = {}) =>
+  const act = (id: string, fields: { cancel?: boolean } = {}) =>
     registry.submitFromSeat(roomId, 0, submission(room, 0, id, { ...card, ...fields }));
   await act("选牌");
-  await act("首选", { targets: [1] });
-  const late = submission(room, 0, "旧第二步", { ...card, targets: [2] });
-  await act("返回", { back: true });
-  await act("重选", { targets: [1] });
+  const late = submission(room, 0, "旧目标段", { ...card, targets: [1, 2] });
+  await act("取消", { cancel: true });
+  await act("重选");
   expect(await registry.submitFromSeat(roomId, 0, late)).toMatchObject({
     outcome: "rejected",
     reason: expect.stringContaining("决策点已结束"),
   });
-  const illegal = submission(room, 0, "两次同一目标", { ...card, targets: [1] });
+  const illegal = submission(room, 0, "两次同一目标", { ...card, targets: [1, 1] });
   const rejected = await registry.submitFromSeat(roomId, 0, illegal);
-  expect(rejected).toMatchObject({ outcome: "rejected", reason: expect.stringContaining("目标") });
+  expect(rejected).toMatchObject({
+    outcome: "rejected",
+    reason: expect.stringContaining("命令与当前操作步骤不符"),
+  });
   expect(engine.players[0].jinnangHand).toHaveLength(2);
-  const complete = submission(room, 0, "最终出牌", { ...card, targets: [2] });
+  const complete = submission(room, 0, "最终出牌", { ...card, targets: [1, 2] });
   expect(complete.decisionPoint).toBe(illegal.decisionPoint);
   const logOffset = projectSeatSummary(engine, 0).log.length;
   await expect(
@@ -485,7 +493,7 @@ it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留�
   giveJinnang(engine, 1, ["识破诡计"]);
   giveJinnang(engine, 2, ["识破诡计"]);
   const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
-  for (const [step, targets] of [undefined, [1], [2]].entries())
+  for (const [step, targets] of [undefined, [1, 2]].entries())
     await registry.submitFromSeat(
       roomId,
       0,
