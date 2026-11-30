@@ -105,3 +105,19 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+.settings-music-volume > span {
+  flex: none;
+}
+
+.settings-music-volume [data-slot="slider"] {
+  min-width: 56px;
+  flex: 1;
+}
+
+.settings-music-volume-value {
+  min-width: 4ch;
+  font: 14px/1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}

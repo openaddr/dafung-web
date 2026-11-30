@@ -53,6 +53,8 @@ export const TESTIDS = {
   settingsDialog: "settings-dialog",
   /** 音效开关(Base UI Switch;开=有声,接原 AudioProvider 单通道静音账本)。 */
   settingsSfx: "settings-sfx",
+  settingsMusic: "settings-music",
+  settingsMusicVolume: "settings-music-volume",
   /** 设置内的战报入口。 */
   settingsWarReport: "settings-war-report",
   settingsDiagnostic: "settings-diagnostic",

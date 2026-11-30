@@ -1,0 +1,59 @@
+import { memo, useLayoutEffect, useRef } from "react";
+import { useGameStore } from "@app/store/gameStore";
+import { useAudio } from "./AudioProvider";
+
+export const MatchMusic = memo(function MatchMusic({ active }: { active: boolean }) {
+  const music = useAudio()?.music;
+  const track = music?.track;
+  const volume = music?.volume;
+  const playing = active && music?.enabled === true && music.volume > 0;
+  const ref = useRef<HTMLAudioElement>(null);
+
+  useLayoutEffect(() => {
+    if (ref.current !== null && volume !== undefined) ref.current.volume = volume / 100;
+  }, [track, volume]);
+
+  useLayoutEffect(() => {
+    const media = ref.current;
+    if (!playing || media === null) return;
+    let disposed = false;
+    let failed = false;
+    const fail = (error: unknown) => {
+      if (disposed || failed) return;
+      failed = true;
+      console.warn("背景音乐播放失败", error);
+      useGameStore.getState().pushHint("背景音乐播放失败");
+    };
+    const onError = () => fail(media.error);
+    const start = () => {
+      if (failed || document.visibilityState === "hidden" || !media.paused) return;
+      void media.play().catch((error: unknown) => {
+        // 暂停会取消待开播的请求。WebView 要求用户操作时，等下一次触屏。
+        if (
+          error instanceof DOMException &&
+          (error.name === "AbortError" || error.name === "NotAllowedError")
+        ) {
+          return;
+        }
+        fail(error);
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") media.pause();
+      else start();
+    };
+    media.addEventListener("error", onError);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("pointerup", start, true);
+    start();
+    return () => {
+      disposed = true;
+      media.removeEventListener("error", onError);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("pointerup", start, true);
+      media.pause();
+    };
+  }, [playing, track]);
+
+  return track === undefined ? null : <audio ref={ref} src={track} loop preload="none" />;
+});
