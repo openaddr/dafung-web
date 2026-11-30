@@ -2,6 +2,7 @@
 import { Button } from "@base-ui/react/button";
 import { useEffect, useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { getMapSource } from "@app/map-sources";
 import { startWarmup } from "@app/warmup";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
@@ -57,6 +58,7 @@ export function HomeScreen({
 
   return (
     <div data-testid={HOME_TID.screen} className="home-screen">
+      <BackgroundMusic scene="home" active={!soundOpen} />
       <div className="home-layout">
         <div className="home-cover">
           <div className="home-artwork" aria-hidden="true">

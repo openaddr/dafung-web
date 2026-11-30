@@ -1,12 +1,20 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { useGameStore } from "@app/store/gameStore";
+import { useNetStore } from "@app/store/netStore";
+import type { BackgroundMusicScene } from "./background-music-tracks";
 import { useAudio } from "./AudioProvider";
 
-export const MatchMusic = memo(function MatchMusic({ active }: { active: boolean }) {
+export const BackgroundMusic = memo(function BackgroundMusic({
+  scene,
+  active,
+}: {
+  scene: BackgroundMusicScene;
+  active: boolean;
+}) {
   const music = useAudio()?.music;
-  const track = music?.track;
+  const track = music?.tracks[scene];
   const volume = music?.volume;
-  const playing = active && music?.enabled === true && music.volume > 0;
+  const playing = active && track != null && music?.enabled === true && music.volume > 0;
   const ref = useRef<HTMLAudioElement>(null);
 
   useLayoutEffect(() => {
@@ -22,7 +30,9 @@ export const MatchMusic = memo(function MatchMusic({ active }: { active: boolean
       if (disposed || failed) return;
       failed = true;
       console.warn("背景音乐播放失败", error);
-      useGameStore.getState().pushHint("背景音乐播放失败");
+      const pushHint =
+        scene === "room" ? useNetStore.getState().pushHint : useGameStore.getState().pushHint;
+      pushHint("背景音乐播放失败", "error");
     };
     const onError = () => fail(media.error);
     const start = () => {
@@ -53,7 +63,7 @@ export const MatchMusic = memo(function MatchMusic({ active }: { active: boolean
       document.removeEventListener("pointerup", start, true);
       media.pause();
     };
-  }, [playing, track]);
+  }, [playing, scene, track]);
 
-  return track === undefined ? null : <audio ref={ref} src={track} loop preload="none" />;
+  return track == null ? null : <audio ref={ref} src={track} loop preload="none" />;
 });

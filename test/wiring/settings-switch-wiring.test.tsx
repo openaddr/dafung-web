@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
-import { MatchMusic } from "@app/fx/MatchMusic";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
@@ -143,8 +143,8 @@ it("设置独立控制局内音乐，音量和开关随重开应用保留", asyn
   const render = (active: boolean, providerKey = "match") => {
     act(() =>
       root.render(
-        <AudioProvider key={providerKey} matchMusicTrack={track}>
-          <MatchMusic active={active} />
+        <AudioProvider key={providerKey} musicTracks={{ home: null, room: null, match: track }}>
+          <BackgroundMusic scene="match" active={active} />
           <SettingsDialog onClose={noop} onOpenWarReport={noop} onGoHome={noop} />
         </AudioProvider>,
       ),

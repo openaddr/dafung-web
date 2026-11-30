@@ -5,6 +5,7 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { getMapSource } from "@app/map-sources";
 import { useNetStore } from "@app/store/netStore";
 import { getController } from "@app/controllers/registry";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { getAudio } from "@app/fx/audio";
 import { UI } from "@app/fx/timings";
 import type { OnlineController } from "@app/controllers/online";
@@ -212,6 +213,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
       style={connectionSpace}
     >
       <ConnectionBanner onReconnect={reconnect} onExit={onExit} />
+      <BackgroundMusic scene="room" active={ready} />
       <section className="lobby-room scroll-anim-unroll note-card">
         <header className="lobby-room-header">
           <h1 className="font-title text-2xl text-gold-bright">联机大厅</h1>

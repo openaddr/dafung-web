@@ -877,8 +877,16 @@
     "review_required": false
   },
   "audio:match-bgm": {
-    "path": "assets/audio/match-bgm.mp3",
+    "path": "assets/audio/music/match/match-bgm.mp3",
     "source": "《天书奇谈》页游原版灵昌城配乐（本地归档）",
+    "license": "unknown",
+    "author": "待核",
+    "fetched_at": "2026-11-30",
+    "review_required": true
+  },
+  "audio:home-bgm": {
+    "path": "assets/audio/music/home/home-bgm.mp3",
+    "source": "《天书奇谈》页游登录加载界面配乐（scene1，本地归档）",
     "license": "unknown",
     "author": "待核",
     "fetched_at": "2026-11-30",

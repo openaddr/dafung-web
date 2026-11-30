@@ -26,6 +26,7 @@ import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore, type NetRoomFields } from "@app/store/netStore";
+import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { useFxStore } from "@app/fx/fxStore";
 import { setAudio } from "@app/fx/audio";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
@@ -350,6 +351,58 @@ function startAuthority(): GameEngine {
   authority.beginCapitalSelection();
   return authority;
 }
+
+it("选都时循环对局配乐，全员定都后继续播放同一曲目", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { AudioProvider } = await import("@app/fx/AudioProvider");
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  const authority = startAuthority();
+  setupGameArchive(authority.gameId);
+  await controller.joinRoom(ROOM.roomId);
+  const socket = sockets[0];
+  connectionClock = installControlledClock({ monotonic: true });
+  const publishSnapshot = () =>
+    socket.receive({
+      type: "snapshot",
+      ...ROOM,
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 1),
+      started: true,
+      decisionPoint: null,
+    });
+
+  await act(async () => {
+    socket.open();
+    publishSnapshot();
+    root = createRoot(container);
+    root.render(
+      <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
+        <GameScreen />
+      </AudioProvider>,
+    );
+  });
+
+  expect(useGameStore.getState().snapshot?.setupPhase).toBe("PickCapital");
+  const player = container.querySelector("audio");
+  if (player === null) throw new Error("选都界面缺少背景音乐播放器");
+  expect(player.getAttribute("src")).toBe(BACKGROUND_MUSIC_TRACKS.match);
+  expect(player.loop).toBe(true);
+  expect(player.paused).toBe(false);
+  using pause = spyOn(player, "pause");
+
+  await act(async () => {
+    while (authority.phase === "Setup") {
+      expect(
+        authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+      ).toBe(true);
+    }
+    publishSnapshot();
+  });
+  expect(useGameStore.getState().snapshot?.phase).toBe("Playing");
+  expect(container.querySelector("audio")).toBe(player);
+  expect(player.paused).toBe(false);
+  expect(pause).not.toHaveBeenCalled();
+});
 
 it("新反识破先于旧窗回执时仍保留原应答，收到匹配回执后才在查阅题头提醒", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
