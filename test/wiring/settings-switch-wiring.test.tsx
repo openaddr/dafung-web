@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, expect, it } from "bun:test";
+import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
+import { MatchMusic } from "@app/fx/MatchMusic";
+import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { waitForGameArchive } from "@app/gameLogArchive";
@@ -124,5 +126,91 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
     setSnapPin(false);
     clock.restore();
     if (gameId !== undefined) await waitForGameArchive(gameId);
+  }
+});
+
+it("设置独立控制局内音乐，音量和开关随重开应用保留", async () => {
+  const { SettingsDialog } = await import("@app/screens/game/SettingsDialog");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  const preferenceKey = "dafung.matchMusic";
+  const previousPreference = localStorage.getItem(preferenceKey);
+  const track = soundClipUrl(SOUND_CLIPS.diceLand);
+  const noop = () => {};
+
+  const render = (active: boolean, providerKey = "match") => {
+    act(() =>
+      root.render(
+        <AudioProvider key={providerKey} matchMusicTrack={track}>
+          <MatchMusic active={active} />
+          <SettingsDialog onClose={noop} onOpenWarReport={noop} onGoHome={noop} />
+        </AudioProvider>,
+      ),
+    );
+  };
+  const media = () => {
+    const audio = host.querySelector("audio");
+    if (audio === null) throw new Error("已配置的背景音乐缺少播放器");
+    return audio;
+  };
+  const setVisibility = (value: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  try {
+    localStorage.removeItem(preferenceKey);
+    setVisibility("visible");
+    render(false);
+    const audio = media();
+    expect(audio.getAttribute("src")).toBe(track);
+    expect(audio.loop).toBe(true);
+    expect(audio.volume).toBe(0.1);
+    expect(audio.paused).toBe(true);
+
+    render(true);
+    expect(audio.paused).toBe(false);
+    const slider = document.querySelector(
+      `[data-testid="${TESTIDS.settingsMusicVolume}"] [data-slot="slider-control"]`,
+    );
+    if (slider === null) throw new Error("设置弹层缺少音乐音量滑杆");
+    using _sliderBounds = spyOn(slider, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 100, 40),
+    );
+    act(() => {
+      const touch = { bubbles: true, pointerType: "touch", clientX: 24, clientY: 20 };
+      slider.dispatchEvent(new PointerEvent("pointerdown", touch));
+      slider.dispatchEvent(new PointerEvent("pointerup", touch));
+    });
+    expect(audio.volume).toBe(0.24);
+
+    setVisibility("hidden");
+    expect(audio.paused).toBe(true);
+    setVisibility("visible");
+    expect(audio.paused).toBe(false);
+
+    const musicSwitch = findSwitch(TESTIDS.settingsMusic);
+    act(() => findSwitchLabel(musicSwitch).click());
+    expect(musicSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(findSwitch(TESTIDS.settingsSfx).getAttribute("aria-checked")).toBe("true");
+    expect(audio.paused).toBe(true);
+    render(true, "reopened");
+    expect(media().volume).toBe(0.24);
+    expect(media().paused).toBe(true);
+    expect(findSwitch(TESTIDS.settingsMusic).getAttribute("aria-checked")).toBe("false");
+
+    act(() => findSwitchLabel(findSwitch(TESTIDS.settingsMusic)).click());
+    expect(media().paused).toBe(false);
+    render(false, "reopened");
+    expect(media().paused).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    if (visibility === undefined) Reflect.deleteProperty(document, "visibilityState");
+    else Object.defineProperty(document, "visibilityState", visibility);
+    if (previousPreference === null) localStorage.removeItem(preferenceKey);
+    else localStorage.setItem(preferenceKey, previousPreference);
   }
 });

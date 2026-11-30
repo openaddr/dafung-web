@@ -39,6 +39,9 @@ const GameScreen = lazy(() =>
 /** 旧 main.ts 记忆的 localStorage 键(选中地图)。 */
 const MAP_PREF_KEY = "dafung.mapId";
 
+// 配置内置曲目后启用局内背景音乐。
+const MATCH_MUSIC_TRACK: string | null = null;
+
 /** ?seed= 复现参数(与旧 main.ts 同口径;设置屏不感知 URL,由接线方解析注入)。 */
 function urlSeed(): number | undefined {
   const raw = new URLSearchParams(location.search).get("seed");
@@ -249,7 +252,7 @@ export function App() {
     </div>
   );
   return (
-    <AudioProvider>
+    <AudioProvider matchMusicTrack={MATCH_MUSIC_TRACK}>
       <ConnectionFailureSound />
       {screens}
     </AudioProvider>

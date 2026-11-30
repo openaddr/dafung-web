@@ -1,7 +1,8 @@
-// 设置使用 ui/dialog 与 Base UI 开关。托管开关取本席权限及权威回读。
+// 设置使用 ui/dialog、ui/switch 和 ui/slider。托管开关取本席权限及权威回读。
 import { Button } from "@base-ui/react/button";
 import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { Slider } from "@app/components/ui/slider";
 import { Switch } from "@app/components/ui/switch";
 import { useAudio } from "@app/fx/AudioProvider";
 import { useGameStore } from "@app/store/gameStore";
@@ -69,6 +70,7 @@ export const SettingsDialog = memo(function SettingsDialog({
   onCaptureDiagnostic,
 }: SettingsDialogProps) {
   const audio = useAudio();
+  const music = audio?.music;
   const controller = getController();
   const autopilot = useGameStore((s) => s.seatView?.autopilot);
   const canChangeAutopilot = useGameStore((s) => s.seatView?.autopilotInteractive === true);
@@ -101,6 +103,27 @@ export const SettingsDialog = memo(function SettingsDialog({
               checked={!audio.muted}
               onCheckedChange={audio.toggleMuted}
             />
+          )}
+          {music !== undefined && music !== null && (
+            <>
+              <SettingsSwitchRow
+                label="背景音乐"
+                testid={TESTIDS.settingsMusic}
+                checked={music.enabled}
+                onCheckedChange={music.setEnabled}
+              />
+              <div className="settings-row settings-control settings-music-volume">
+                <span aria-hidden="true">音量</span>
+                <Slider
+                  label="背景音乐音量"
+                  value={music.volume}
+                  onValueChange={music.setVolume}
+                  disabled={!music.enabled}
+                  data-testid={TESTIDS.settingsMusicVolume}
+                />
+                <span className="settings-music-volume-value">{music.volume}%</span>
+              </div>
+            </>
           )}
           {controller !== null && autopilot !== undefined && (
             <SettingsSwitchRow
