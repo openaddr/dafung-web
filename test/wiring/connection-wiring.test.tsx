@@ -922,7 +922,7 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(sounds).toEqual(["lobbyJoined"]);
 });
 
-it("应用的媒体宿主在入房校准和最终重连失败时各响一次，切屏收音", async () => {
+it("入房校准后播放房间配乐，断线停音乐并提示重连失败", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { App } = await import("@app/App");
   const played: Array<{ element: HTMLMediaElement; src: string | null }> = [];
@@ -956,11 +956,19 @@ it("应用的媒体宿主在入房校准和最终重连失败时各响一次，�
   expect(played).toHaveLength(0);
   await act(async () => sockets[0]!.lobby());
   await act(async () => sockets[0]!.lobby());
-  expect(played.map(({ src }) => src)).toEqual(["/assets/audio/playback/lobby-joined.ogg"]);
+  expect(played.map(({ src }) => src)).toEqual([
+    BACKGROUND_MUSIC_TRACKS.room,
+    "/assets/audio/playback/lobby-joined.ogg",
+  ]);
+  const roomMusic = played[0].element;
+  expect(roomMusic.loop).toBe(true);
+  using pauseRoomMusic = spyOn(roomMusic, "pause");
 
   act(() => sockets[0]!.disconnect());
   expect(container.textContent).toContain("自动重连已耗尽");
+  expect(pauseRoomMusic).toHaveBeenCalledTimes(1);
   expect(played.map(({ src }) => src)).toEqual([
+    BACKGROUND_MUSIC_TRACKS.room,
     "/assets/audio/playback/lobby-joined.ogg",
     "/assets/audio/playback/reconnect-failure.ogg",
   ]);

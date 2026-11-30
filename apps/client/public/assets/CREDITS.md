@@ -141,3 +141,4 @@
 
 - **audio:match-bgm** — 《天书奇谈》页游原版灵昌城配乐（本地归档），作者和授权待核 — 737593B（MP3） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/match/match-bgm.mp3)
 - **audio:home-bgm** — 《天书奇谈》页游登录加载界面配乐（scene1，本地归档），作者和授权待核 — 464480B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/home/home-bgm.mp3)
+- **audio:room-bgm** — 《天书奇谈》页游通用城镇配乐（scene2，本地归档），作者和授权待核 — 512545B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/room/room-bgm.mp3)
