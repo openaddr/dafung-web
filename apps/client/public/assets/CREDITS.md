@@ -138,3 +138,5 @@
 - **treasure:v27-suanchou** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 1096B（126×126，V27 原型第 1168 行 WebP 原字节） — 算筹 · [入库图](treasures/v27-suanchou.webp) · [既有画稿](treasures/treasure-suanchou.webp)
 - **treasure:v27-pushan** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 1660B（126×126，V27 原型第 1169 行 WebP 原字节） — 蒲扇 · [入库图](treasures/v27-pushan.webp) · [既有画稿](treasures/treasure-pushan.webp)
 - **treasure:v27-qingmei** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 822B（126×126，V27 原型第 1170 行 WebP 原字节） — 青梅 · [入库图](treasures/v27-qingmei.webp) · [既有画稿](treasures/treasure-qingmei.webp)
+
+- **audio:match-bgm** — 《天书奇谈》页游原版灵昌城配乐（本地归档），作者和授权待核 — 737593B（MP3） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/match-bgm.mp3)
