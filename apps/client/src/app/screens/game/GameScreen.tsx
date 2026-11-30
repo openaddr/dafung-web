@@ -46,7 +46,7 @@ import { WarlordsOverview } from "./WarlordsOverview";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
-import { MatchMusic } from "@app/fx/MatchMusic";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { ActionBar, JinnangReading, JinnangTargetReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
 import { CitySettlementPanel, landingCashText } from "./CitySettlementPanel";
@@ -950,8 +950,9 @@ function GameScreenLive({
 
   const game = (
     <>
-      <MatchMusic
-        active={!preparing && !connDown && snapshot.phase === "Playing" && opening === null}
+      <BackgroundMusic
+        scene="match"
+        active={!preparing && !connDown && (opening !== null || snapshot.phase === "Playing")}
       />
       <div className="game-layout" inert={connDown}>
         <GameTopBar

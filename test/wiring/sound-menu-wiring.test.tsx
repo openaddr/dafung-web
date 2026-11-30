@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { MapSource } from "@dafung/core/engine/map-source";
+import { AudioProvider } from "@app/fx/AudioProvider";
+import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { MediaAudioPlayer, getAudio, setAudio } from "@app/fx/audio";
 import { SOUND_CLIPS, soundClipUrl, type SoundEvent } from "@app/fx/sound-clips";
 import { HOME_TID } from "@app/screens/home/testids";
@@ -109,6 +111,42 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
     warn.mockRestore();
     pause.mockRestore();
     play.mockRestore();
+    Reflect.deleteProperty(navigator, "webdriver");
+  }
+});
+
+it("首页循环播放首页配乐，打开音效试听时暂停", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  const { HomeScreen } = await import("@app/screens/home/HomeScreen");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+  try {
+    await act(async () =>
+      root.render(
+        <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
+          <HomeScreen
+            initialMapId="guanzhong"
+            mapSource={mapSource}
+            onSolo={() => {}}
+            onOnline={() => {}}
+          />
+        </AudioProvider>,
+      ),
+    );
+    const player = host.querySelector("audio");
+    if (player === null) throw new Error("首页缺少背景音乐播放器");
+    expect(player.getAttribute("src")).toBe(BACKGROUND_MUSIC_TRACKS.home);
+    expect(player.loop).toBe(true);
+    expect(player.paused).toBe(false);
+
+    await click(HOME_TID.soundAudition);
+    expect(player.paused).toBe(true);
+    await click(SOUND_TID.close);
+    expect(player.paused).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     Reflect.deleteProperty(navigator, "webdriver");
   }
 });

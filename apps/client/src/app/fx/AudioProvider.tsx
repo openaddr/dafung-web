@@ -10,14 +10,15 @@ import {
 } from "react";
 import { MediaAudioPlayer, setAudio, getAudio } from "./audio";
 import {
-  DEFAULT_MATCH_MUSIC,
-  readMatchMusicPreference,
-  writeMatchMusicPreference,
-  type MatchMusicPreference,
-} from "./match-music-preference";
+  DEFAULT_BACKGROUND_MUSIC,
+  readBackgroundMusicPreference,
+  writeBackgroundMusicPreference,
+  type BackgroundMusicPreference,
+} from "./background-music-preference";
+import type { BackgroundMusicTracks } from "./background-music-tracks";
 
-interface MatchMusicSettings extends MatchMusicPreference {
-  track: string;
+interface BackgroundMusicSettings extends BackgroundMusicPreference {
+  tracks: BackgroundMusicTracks;
   setEnabled: (enabled: boolean) => void;
   setVolume: (volume: number) => void;
 }
@@ -25,7 +26,7 @@ interface MatchMusicSettings extends MatchMusicPreference {
 interface AudioCtxValue {
   muted: boolean;
   toggleMuted: () => void;
-  music: MatchMusicSettings | null;
+  music: BackgroundMusicSettings | null;
 }
 
 const AudioCtx = createContext<AudioCtxValue | null>(null);
@@ -37,19 +38,19 @@ export function useAudio(): AudioCtxValue | null {
 
 export function AudioProvider({
   children,
-  matchMusicTrack = null,
+  musicTracks,
 }: {
   children: ReactNode;
-  matchMusicTrack?: string | null;
+  musicTracks?: BackgroundMusicTracks;
 }) {
   const [muted, setMuted] = useState(false);
   const [music, setMusic] = useState(() =>
-    matchMusicTrack === null ? DEFAULT_MATCH_MUSIC : readMatchMusicPreference(),
+    musicTracks === undefined ? DEFAULT_BACKGROUND_MUSIC : readBackgroundMusicPreference(),
   );
 
   useEffect(() => {
-    if (matchMusicTrack !== null) writeMatchMusicPreference(music);
-  }, [matchMusicTrack, music]);
+    if (musicTracks !== undefined) writeBackgroundMusicPreference(music);
+  }, [musicTracks, music]);
 
   useLayoutEffect(() => {
     const audio = new MediaAudioPlayer();
@@ -73,16 +74,16 @@ export function AudioProvider({
         setMuted(nextMuted);
       },
       music:
-        matchMusicTrack === null
+        musicTracks === undefined
           ? null
           : {
-              track: matchMusicTrack,
+              tracks: musicTracks,
               ...music,
               setEnabled: (enabled) => setMusic((previous) => ({ ...previous, enabled })),
               setVolume: (volume) => setMusic((previous) => ({ ...previous, volume })),
             },
     }),
-    [muted, matchMusicTrack, music],
+    [muted, musicTracks, music],
   );
 
   return <AudioCtx.Provider value={value}>{children}</AudioCtx.Provider>;

@@ -18,6 +18,7 @@ import { LocalController } from "@app/controllers/local";
 import { OnlineController } from "@app/controllers/online";
 import { setController } from "@app/controllers/registry";
 import { AudioProvider } from "@app/fx/AudioProvider";
+import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { getAudio } from "@app/fx/audio";
 import { returnHome } from "@app/screens/shared/return-home";
 import { useGameStore } from "@app/store/gameStore";
@@ -38,9 +39,6 @@ const GameScreen = lazy(() =>
 
 /** 旧 main.ts 记忆的 localStorage 键(选中地图)。 */
 const MAP_PREF_KEY = "dafung.mapId";
-
-// 配置内置曲目后启用局内背景音乐。
-const MATCH_MUSIC_TRACK: string | null = "/assets/audio/match-bgm.mp3";
 
 /** ?seed= 复现参数(与旧 main.ts 同口径;设置屏不感知 URL,由接线方解析注入)。 */
 function urlSeed(): number | undefined {
@@ -252,7 +250,7 @@ export function App() {
     </div>
   );
   return (
-    <AudioProvider matchMusicTrack={MATCH_MUSIC_TRACK}>
+    <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
       <ConnectionFailureSound />
       {screens}
     </AudioProvider>
