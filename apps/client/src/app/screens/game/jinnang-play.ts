@@ -12,7 +12,6 @@ import type {
 export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
 const PRIMARY_ACTION = {
   selectTargets: { label: "选目标", variant: "primary" },
-  nextTarget: { label: "下一步", variant: "primary" },
   confirmTarget: { label: "确定", variant: "commit" },
   playCard: { label: "出牌", variant: "commit" },
   useSkill: { label: "发动", variant: "commit" },
@@ -40,7 +39,7 @@ export function useJinnangPlay(
   const [reading, setReading] = useState<ReadingDraft | null>(null);
   const { jinnang, interactive, seat, decisionPoint, snapshot } = view;
   if (jinnang === null) return null;
-  const { options, selectedOption, targets, stage, canConfirm } = jinnang;
+  const { options, selectedOption, targets, canConfirm } = jinnang;
   const readingOption =
     reading !== null &&
     reading.gameId === snapshot.gameId &&
@@ -71,27 +70,21 @@ export function useJinnangPlay(
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
   const readingCardId = selected !== null && !isSkillOption(selected) ? selected.id : undefined;
-  const confirmAction =
-    pendingCard !== null && stage !== "two-a"
-      ? "confirmTarget"
-      : readingCardId === undefined
-        ? jinnang.confirmAction
-        : "playCard";
+  const confirmAction = readingCardId === undefined ? jinnang.confirmAction : "playCard";
   const cancel = () => {
-    if (readingOption !== undefined) setReading(null);
-    else act({ type: "cancel" });
+    if (readingOption !== undefined) {
+      setReading(null);
+      return;
+    }
+    return act({ type: "cancel" });
   };
   const detail =
     readingOption !== undefined
       ? jinnangUnavailableReason(readingOption)
       : targets !== null
         ? [
-            targets.selected.length === 0 ? "请选择目标" : null,
-            ...targets.selectedLabels.map((label, index) =>
-              stage === "two-a" || stage === "two-b"
-                ? `第${index === 0 ? "一" : "二"}位 ${label}`
-                : label,
-            ),
+            targets.selected.length < targets.min ? "请选择目标" : null,
+            ...targets.selectedLabels,
             targets.unavailableReason,
           ]
             .filter(Boolean)
@@ -151,14 +144,12 @@ export function useJinnangPlay(
       cancelLabel: hasDraft ? "取消" : undefined,
       canConfirm,
       canCancel: readingOption === undefined ? jinnang.canCancel : canSelect,
-      canBack: jinnang.canBack,
       canPass: jinnang.canPass,
       onPlay: () => {
         if (canConfirm) act({ type: "confirm" });
       },
       onPass: () => act({ type: "pass" }),
       onCancel: cancel,
-      onBack: stage === "two-b" ? () => act({ type: "back" }) : undefined,
     },
   };
 }

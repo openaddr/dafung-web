@@ -28,7 +28,7 @@ function playingEngine() {
   return engine;
 }
 
-it("无界面座位的草选只在发起的决策点有效，重连恢复已提交步骤", () => {
+it("连环计同决策点重连保留合法草选，换决策点丢弃草选", () => {
   const engine = playingEngine();
   giveJinnang(engine, 0, ["连环计", "火烧连营", "连环计"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -62,12 +62,12 @@ it("无界面座位的草选只在发起的决策点有效，重连恢复已提�
     },
   ]);
 
-  seat.publish(frame("第一次选首位"));
+  seat.publish(frame("原目标段"));
   seat.act({ type: "toggleTarget", id: 1 });
-  const next = frame("重新选首位");
+  const next = frame("新目标段");
   seat.publish(next);
   expect(seat.view.jinnang?.targets?.selected).toEqual([]);
-  expect(seat.act({ type: "toggleTarget", id: 1 }, "第一次选首位")).toMatchObject({
+  expect(seat.act({ type: "toggleTarget", id: 1 }, "原目标段")).toMatchObject({
     status: "unavailable",
     reason: "决策点已失效",
   });
@@ -78,39 +78,36 @@ it("无界面座位的草选只在发起的决策点有效，重连恢复已提�
     reason: expect.stringContaining("不能指定自己"),
   });
   expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
-  seat.act({ type: "confirm" });
-
-  const second = frame("选择第二位");
-  seat.publish(second);
+  expect(seat.act({ type: "confirm" }).status).toBe("unavailable");
   seat.act({ type: "toggleTarget", id: 1 });
-  seat.publish(second, { reconnect: true });
+  seat.publish(next, { reconnect: true });
   expect(JSON.parse(JSON.stringify(seat.view)).jinnang).toMatchObject({
-    stage: "two-b",
+    stage: "target",
     selectedHandIndex: 2,
-    canBack: true,
     canConfirm: true,
-    targets: { selected: [1], firstSeat: { id: 2, label: "魏" } },
+    targets: { min: 2, max: 2, selected: [2, 1] },
   });
-  expect(delivered).toHaveLength(2);
+  expect(delivered).toHaveLength(1);
   seat.publish(
     {
-      ...second,
+      ...next,
       decisionOptions: {
-        ...second.decisionOptions,
-        choices: second.decisionOptions.choices.map((choice) =>
+        ...next.decisionOptions,
+        choices: next.decisionOptions.choices.map((choice) =>
           choice.targetSeat === 1 ? { ...choice, available: false, reason: "目标失效" } : choice,
         ),
       },
     },
     { reconnect: true },
   );
-  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
-  seat.publish(second);
-  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
+  expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
+  seat.publish(next);
+  expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
+  expect(seat.view.jinnang?.canConfirm).toBe(false);
   seat.act({ type: "cancel" });
   expect(delivered.at(-1)).toEqual({
     command: { type: "useJinnang", cardId: "连环计", handIndex: 2, cancel: true },
-    point: "选择第二位",
+    point: "新目标段",
   });
   expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
 });

@@ -62,7 +62,6 @@ export const COMMAND_WARNING_REASONS = {
   invalidTargetSeat: "目标座位无效",
   targetStepMismatch: "命令与当前操作步骤不符",
   targetUnavailable: "所选目标不可用",
-  backUnavailable: "当前操作不能返回上一步",
   cancelUnavailable: "当前操作无法取消",
   jinnangUnavailable: "所提交的锦囊当前不可用",
   heroSkillUnavailable: "所提交的主动技当前不可用",

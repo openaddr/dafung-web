@@ -41,7 +41,7 @@ export const TESTIDS = {
   // ── 右下三圆钮 ──
   /** 三圆钮容器(坐姿渲染)。 */
   pileButtons: "pile-buttons",
-  /** 锦囊圆钮,临时切换手牌区显隐;回合/窗态变化时由 GameScreen 重新同步。 */
+  /** 锦囊页入口。选目标时返回当前牌，卡牌段切换手牌架显隐。 */
   jinnangToggle: "jinnang-toggle",
   /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
@@ -93,8 +93,9 @@ export const TESTIDS = {
   modalScrollBody: "modal-scroll-body",
 
   // ── 军情密探窥探弹层 ──
-  /** 窥探牌列的独立 DialogContent，仅对窥方显示，关闭后清除。 */
+  /** 窥探牌列与单张查阅共用的弹窗，仅对窥方显示。 */
   peekModal: "peek-modal",
+  peekReadingBack: "peek-reading-back",
   /** 被窥锦囊的查阅按钮，点牌打开该张锦囊的详情。 */
   peekCard: (cardId: string) => `peek-card-${cardId}` as const,
   /** 空手牌空态(「囊中空空」浅印;目标有效性对手牌数无守卫,真业务态)。 */
@@ -110,6 +111,7 @@ export const TESTIDS = {
   skillChipAny: "[data-skill]" as const,
   skillCard: (heroId: string, skillId: string) => `skill-card-${heroId}-${skillId}` as const,
   skillReading: "skill-reading",
+  skillReadingBack: "skill-reading-back",
 
   // ── 诸侯详情的城池页 ──
   /** 单席名下城池清单。 */
@@ -128,9 +130,8 @@ export const TESTIDS = {
   actionbarPlay: "actionbar-play",
   /** 无草选时的「结束出牌」按钮。 */
   actionbarPass: "actionbar-pass",
-  /** 目标段主按钮「下一步」「确定」或「发动」。 */
+  /** 目标段主按钮「确定」或「发动」。 */
   actionbarTarget: "actionbar-target",
-  actionbarPrevious: "actionbar-previous",
   /** 目标段「取消」或「作罢」。 */
   actionbarCancel: "actionbar-cancel",
   /** 席位格上的沙盘定位入口。 */
@@ -163,6 +164,7 @@ export const TESTIDS = {
   /** 点牌详情弹层容器,使用 ui/dialog 底件。 */
   jinnangDetail: "jinnang-detail",
   selectedJinnangText: "selected-jinnang-text",
+  jinnangTargetCard: "jinnang-target-card",
   /** 架尾计数章:.many 压缩态显示,点按切换持续全展;计数含锦囊与技能。 */
   jinnangSpreadBadge: "jinnang-spread-badge",
   diceFace: "dice-face",

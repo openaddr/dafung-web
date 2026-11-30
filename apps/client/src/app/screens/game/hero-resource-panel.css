@@ -67,8 +67,37 @@
 .hero-skill-shelf {
   display: grid;
   align-items: start;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
   gap: 8px;
+}
+
+.hero-skill-shelf:has(.hero-public-skill-reading) {
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 25%);
+}
+
+.hero-public-skill-reading {
+  padding: 5px 2px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--color-panel);
+}
+
+.hero-skill-name {
+  margin-bottom: 4px;
+  color: var(--color-gold);
+}
+
+.hero-skill-unavailable {
+  margin: 0 5px;
+  color: var(--color-paper-dim);
+  font: 13px / 1.4 var(--font-wenkai);
+}
+
+.hero-skill-back {
+  justify-self: start;
+  min-height: var(--touch-target);
+  padding-inline: 12px;
+  border-radius: 4px;
+  font: 14px / 1.2 var(--font-brush);
 }
 
 .hero-skill-groups,
@@ -102,6 +131,7 @@
 
 .hero-resource-skill:focus-visible,
 .hero-resource-portrait:focus-visible,
+.hero-skill-back:focus-visible,
 .hero-resource-dismiss:focus-visible {
   outline: 2px dashed var(--color-gold-bright);
   outline-offset: 2px;
@@ -117,8 +147,7 @@
 
 .hero-passives h3,
 .hero-passives dl,
-.hero-passives dd,
-.hero-skill-shelf p[role="status"] {
+.hero-passives dd {
   margin: 0;
 }
 

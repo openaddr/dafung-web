@@ -238,7 +238,7 @@ it.each([
         expect(message).toMatchObject({ outcome: "accepted" });
         accepted = true;
       }
-      return accepted && shu.view.jinnang?.stage === "one";
+      return accepted && shu.view.jinnang?.stage === "target";
     },
     "蜀进入火源选择",
     1_000,

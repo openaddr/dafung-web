@@ -57,7 +57,6 @@ export type PlayerCommand =
       handIndex?: number;
       targets?: number[];
       cancel?: boolean;
-      back?: boolean;
     }
   | { type: "useBookSkill"; treasureId: string; heroId: string }
   | { type: "dismissHero"; heroId: string }
@@ -335,15 +334,17 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     );
   if (cmd.type === "dismissHero")
     return typeof cmd.heroId === "string" && cmd.heroId.length > 0 && Object.keys(cmd).length === 2;
-  if (cmd.type === "useJinnang")
+  if (cmd.type === "useJinnang") {
+    const keys = ["type", "cardId", "handIndex", "targets", "cancel"];
     return (
+      Object.keys(cmd).every((key) => keys.includes(key)) &&
       (cmd.cardId === null || typeof cmd.cardId === "string") &&
       (cmd.handIndex === undefined || Number.isSafeInteger(cmd.handIndex)) &&
       (cmd.targets === undefined ||
         (Array.isArray(cmd.targets) && cmd.targets.every(Number.isSafeInteger))) &&
-      (cmd.cancel === undefined || typeof cmd.cancel === "boolean") &&
-      (cmd.back === undefined || typeof cmd.back === "boolean")
+      (cmd.cancel === undefined || typeof cmd.cancel === "boolean")
     );
+  }
   return (
     cmd.type === "respondReaction" &&
     Number.isSafeInteger(cmd.seat) &&

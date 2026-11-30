@@ -19,6 +19,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setCash,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -296,14 +297,14 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
     const [a, b] = others; // a < b
-    armUser(e, userSeat, ["连环计"]);
-    setHand(e, a, ["识破诡计"]);
-    setHand(e, b, ["识破诡计"]);
-    e.players[a].cash = 1000;
-    e.players[b].cash = 1000;
-    e.resolveJinnang("连环计"); // two-a
-    e.resolveJinnang("连环计", [a]);
-    e.resolveJinnang("连环计", [b]); // two-b → 宣布 → 窗
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, userSeat, ["连环计"]);
+    giveJinnang(e, a, ["识破诡计"]);
+    giveJinnang(e, b, ["识破诡计"]);
+    setCash(e, a, 1000);
+    setCash(e, b, 1000);
+    e.resolveJinnang("连环计");
+    e.resolveJinnang("连环计", [a, b]);
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect([...jinnangView(e).targets.ids].sort()).toEqual([a, b].sort());
     e.respondReaction(b, true, "识破诡计");

@@ -3,7 +3,7 @@
 import type { GameEngine, TurnPhase } from "./authority";
 import type { Player } from "./model";
 import { REACTION_EXPECT, type JinnangReactionView, type ReactionAnswer } from "./reaction-window";
-import { jinnangCardOf } from "./jinnang";
+import { JINNANG_TARGET_SELECTIONS, jinnangCardOf } from "./jinnang";
 import {
   activeSkillOf,
   fireWallCenterTargets,
@@ -38,12 +38,11 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
 
 // ────────────────────────── 锦囊策略(#148,T6,docs/explanation/锦囊设计.md §8)──────────────────────────
 
-/** 锦囊意图(#148):策略表对单张牌的「用/不用 + 偏好目标序」。exported 供单测
- *  (连环计/军情密探结算未接入,端到端到不了,纯决策直测)。 */
+/** 单张锦囊的策略意图，包括是否使用及目标的偏好顺序。 */
 interface JinnangIntent {
   use: boolean;
   /** one/two-others 域的偏好目标座位、one-city 域(#1389)的偏好中心城 tileIndex
-   *  (优先序:排位在前者优先;连环计两段依次取 [0]、[1])。
+   *  (优先序:排位在前者优先;连环计取优先的两位)。
    *  仅是策略偏好——真正可发性仍以目标段 choicesFor 的 available 为准(ADR-0013 同口径)。 */
   targets?: number[];
 }
@@ -54,7 +53,7 @@ interface JinnangIntent {
  *  求贤=可用即用。并列一律取座位序小者(输入保持座位序 + 稳定排序,禁
  *  Math.random,重放安全)。
  *  目标候选的可达性预筛(非己/存活/有珍宝/有城)是 choices.ts jinnangTargetOk 的
- *  公开信息镜像,只用于「用不用 + 偏好序」;提交时引擎仍按目标段选项集逐段复验。
+ *  公开信息镜像,只用于「用不用 + 偏好序」;提交时引擎按目标段选项集复验。
  *  (#281:免战金牌退役,原「现金低于中位数开盾」分支随之删除;反应锦囊不经出牌阶段。) */
 export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent {
   const def = jinnangCardOf(cardId);
@@ -320,36 +319,25 @@ export function heroSkillIntent(
   }
 }
 
-/** 目标段提交(#148;#1389 城指向域同窗):按意图偏好序对着引擎目标段选项集(唯一可用
- *  口径)逐段提交——席位域匹配 targetSeat、城指向域匹配 targetTileIndex(与技能城目标段
- *  同款分派);偏好目标全不可发 → 作罢(牌不消耗,退回卡牌段)返回 false,由调用方换
- *  下一张。 */
-function commitJinnangTargets(engine: GameEngine, cardId: string): boolean {
+/** 从引擎发布的候选里按策略偏好凑齐一组目标。 */
+function commitJinnangTargets(engine: GameEngine, cardId: string): void {
+  const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain];
+  if (selection === null) throw new Error(`锦囊【${cardId}】没有目标段`);
   const prefs = jinnangIntent(engine, cardId).targets ?? [];
-  while (engine.pendingJinnang) {
-    const stage = engine.pendingJinnang.stage;
-    const wanted = stage === "two-b" ? prefs.slice(1, 2) : prefs; // 连环计第二段必须次挑
-    let target: number | null = null;
-    for (const w of wanted) {
-      const opt = engine
-        .choicesFor()
-        .find(
-          (o) =>
-            o.available &&
-            (o.targetTileIndex != null ? o.targetTileIndex === w : o.targetSeat === w),
-        );
-      if (opt != null) {
-        target = opt.targetTileIndex ?? opt.targetSeat!;
-        break;
-      }
-    }
-    if (target == null) {
-      engine.resolveJinnang(cardId, undefined, true); // 作罢
-      return false;
-    }
-    engine.resolveJinnang(cardId, [target]);
+  const options = engine.choicesFor();
+  const targets = prefs
+    .filter((id) =>
+      options.some(
+        (o) =>
+          o.available && (selection.domain === "city" ? o.targetTileIndex : o.targetSeat) === id,
+      ),
+    )
+    .slice(0, selection.max);
+  if (targets.length < selection.min) {
+    engine.resolveJinnang(cardId, undefined, true);
+    return;
   }
-  return true;
+  engine.resolveJinnang(cardId, targets);
 }
 
 /** 技能目标段提交(#188 档 3;#817 实例定位对;#1388 T2 目标域分派):按意图偏好序逐个

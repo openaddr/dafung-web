@@ -41,7 +41,7 @@ function expectPrivateStep(shu: HeadlessPlayer, wu: HeadlessPlayer) {
 async function waitForStep(
   shu: HeadlessPlayer,
   intent: SeatIntent,
-  next: "two-a" | "two-b" | "reaction",
+  next: "hand" | "target" | "reaction",
 ) {
   expect(shu.act(intent)).toEqual({ status: "submitted" });
   let accepted = false;
@@ -69,13 +69,13 @@ async function submitStep(
   shu: HeadlessPlayer,
   wu: HeadlessPlayer,
   intent: SeatIntent,
-  next: "two-a" | "two-b",
+  next: "hand" | "target",
 ) {
   await waitForStep(shu, intent, next);
   expectPrivateStep(shu, wu);
 }
 
-it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法指令，落盘失联后只结算一次", async () => {
+it("右侧连环计同点重连保留两位，取消重选拒绝旧命令，落盘失联后只结算一次", async () => {
   const { room, shu, wu, wuWire } = await seatPlayers();
   expect(shu.view.jinnang!.options.map((option) => [option.handIndex, option.id])).toEqual([
     [0, "连环计"],
@@ -85,51 +85,34 @@ it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法�
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.view.jinnang).toMatchObject({ selectedHandIndex: 2, canConfirm: true });
   expectPrivateStep(shu, wu);
-  await submitStep(shu, wu, { type: "confirm" }, "two-a");
+  await submitStep(shu, wu, { type: "confirm" }, "target");
   expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([1, 2]);
   expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
   expect(shu.view.jinnang!.targets!.selected).toEqual([1]);
-  expectPrivateStep(shu, wu);
-  await shu.connect(await room.socket(0));
-  expect(shu.view.jinnang).toMatchObject({
-    stage: "two-a",
-    selectedHandIndex: 2,
-    canConfirm: true,
-    targets: { selected: [1] },
-  });
-  expectPrivateStep(shu, wu);
-  await submitStep(shu, wu, { type: "confirm" }, "two-b");
+  expect(shu.act({ type: "confirm" }).status).toBe("unavailable");
+  expect(shu.act({ type: "toggleTarget", id: 2 })).toEqual({ status: "draft" });
   const oldPoint = shu.view.decisionPoint!;
   const late = submissionMsg({
     roomId: room.id,
     seat: 0,
-    submissionId: "旧第二步",
+    submissionId: "已取消的目标段",
     decisionPoint: oldPoint,
-    cmd: { type: "useJinnang", cardId: "连环计", handIndex: 2, targets: [2] },
+    cmd: { type: "useJinnang", cardId: "连环计", handIndex: 2, targets: [1, 2] },
   });
-  shu.act({ type: "toggleTarget", id: 2 });
-  expect(shu.view.jinnang!.targets!.selected).toEqual([2]);
   const wire = await room.socket(0);
   await shu.connect(wire);
   expect(shu.view.decisionPoint).toBe(oldPoint);
   expect(shu.view.jinnang).toMatchObject({
-    stage: "two-b",
+    stage: "target",
     selectedHandIndex: 2,
-    canBack: true,
     canConfirm: true,
-    targets: { firstSeat: { id: 1, label: "吴" }, selected: [2] },
+    targets: { selected: [1, 2] },
   });
   expectPrivateStep(shu, wu);
-  await submitStep(shu, wu, { type: "back" }, "two-a");
-  expect(shu.view.jinnang).toMatchObject({ selectedHandIndex: 2, targets: { selected: [1] } });
-  shu.act({ type: "toggleTarget", id: 2 });
-  expect(shu.view.jinnang!.targets!.selected).toEqual([2]);
-  await submitStep(shu, wu, { type: "confirm" }, "two-b");
-  expect(shu.view.jinnang!.targets!.firstSeat).toEqual({ id: 2, label: "魏" });
-  await submitStep(shu, wu, { type: "back" }, "two-a");
-  expect(shu.view.jinnang!.targets!.selected).toEqual([2]);
-  shu.act({ type: "toggleTarget", id: 1 });
-  await submitStep(shu, wu, { type: "confirm" }, "two-b");
+  await submitStep(shu, wu, { type: "cancel" }, "hand");
+  shu.act({ type: "selectCard", handIndex: 2 });
+  await submitStep(shu, wu, { type: "confirm" }, "target");
+  expect(shu.view.jinnang!.targets!.selected).toEqual([]);
   const point = shu.view.decisionPoint!;
   expect(point).not.toBe(oldPoint);
   const illegal = submissionMsg({
@@ -137,11 +120,7 @@ it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法�
     seat: 0,
     submissionId: "同一目标",
     decisionPoint: point,
-    cmd: { type: "useJinnang", cardId: "连环计", handIndex: 2, targets: [1] },
-  });
-  expect(shu.act({ type: "toggleTarget", id: 1 })).toMatchObject({
-    status: "unavailable",
-    reason: expect.stringContaining("已指定"),
+    cmd: { type: "useJinnang", cardId: "连环计", handIndex: 2, targets: [1, 1] },
   });
   async function expectRejected(frame: string, reason: string) {
     wire.sendRaw(frame);
@@ -151,17 +130,18 @@ it("右边的连环计从草选、重连、返回改选到拒绝迟到及非法�
       reason: expect.stringContaining(reason),
     });
     expect(shu.view.decisionPoint).toBe(point);
-    expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([2]);
-    expect(shu.view.jinnang).toMatchObject({ stage: "two-b", selectedHandIndex: 2, canBack: true });
+    expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([1, 2]);
+    expect(shu.view.jinnang).toMatchObject({ stage: "target", selectedHandIndex: 2 });
     expectPrivateStep(shu, wu);
     return rejected;
   }
   await expectRejected(late, "原决策点已结束");
-  const rejected = await expectRejected(illegal, "所选目标不可用");
+  const rejected = await expectRejected(illegal, "命令与当前操作步骤不符");
 
   const [shuCash, wuCash, weiCash] = shu.view.snapshot.players.map((player) => player.cash);
   const lostReceipt = room.dropNextReceipt();
   shu.act({ type: "toggleTarget", id: 2 });
+  shu.act({ type: "toggleTarget", id: 1 });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const saved = await lostReceipt;
   expect(saved.outcome).toBe("accepted");
@@ -215,9 +195,8 @@ it.each(["截止前手答", "到期代答"] as const)(
     const { room, shu, wu, wuWire } = await seatPlayers(["识破诡计"]);
     const cash = shu.view.snapshot.players.map((p) => p.cash);
     shu.act({ type: "selectCard", handIndex: 2 });
-    await submitStep(shu, wu, { type: "confirm" }, "two-a");
+    await submitStep(shu, wu, { type: "confirm" }, "target");
     shu.act({ type: "toggleTarget", id: 1 });
-    await submitStep(shu, wu, { type: "confirm" }, "two-b");
     shu.act({ type: "toggleTarget", id: 2 });
     await Promise.all([
       waitForStep(shu, { type: "confirm" }, "reaction"),

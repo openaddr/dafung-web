@@ -261,7 +261,7 @@ export const EVENT_TIERS = {
   jinnangTargetStepChanged: {
     fold: "must-fold",
     fx: "silent",
-    why: "仅操作席折叠两步用牌的已确认目标段及当前选项。",
+    why: "进入或取消锦囊目标段时，仅操作席收到所选牌位和权威选项。",
   },
   jinnangAnnounced: {
     fold: "fold+calibration",

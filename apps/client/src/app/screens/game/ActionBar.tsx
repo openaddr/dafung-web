@@ -17,21 +17,18 @@ interface ActionBarProps {
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
-  targetCard?: { cardId: string; handIndex: number };
   skillCard?: { heroId: string; skillId: string };
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
   canCancel: boolean;
-  canBack: boolean;
   canPass: boolean;
   onPlay: () => void;
   onPass: () => void;
   onCancel: () => void;
-  onBack?: () => void;
 }
 
-/** 牌文跟随固定动作区，选牌时无需移动手牌行。 */
+/** 选牌、选目标和应答共用的锦囊全文。 */
 export function JinnangReading({ cardId }: { cardId: string }) {
   const card = jinnangCardOf(cardId);
   return (
@@ -48,23 +45,55 @@ export function JinnangReading({ cardId }: { cardId: string }) {
   );
 }
 
+function ActionDetail({ detail }: { detail: string }) {
+  return (
+    <div className="match-action-copy" role="status">
+      <span>{detail}</span>
+    </div>
+  );
+}
+
+export function JinnangTargetReading({
+  cardId,
+  handIndex,
+  detail,
+}: {
+  cardId: string;
+  handIndex: number;
+  detail?: string;
+}) {
+  return (
+    <div className="match-target-card">
+      <MatchJinnangCardFace
+        cardId={cardId}
+        size="detail"
+        data-testid={TESTIDS.jinnangTargetCard}
+        data-hand-index={handIndex}
+        role="group"
+        aria-label={`${cardId}，手牌第 ${handIndex + 1} 张`}
+      />
+      <div className="match-target-card-copy">
+        <JinnangReading cardId={cardId} />
+        {detail !== undefined && <ActionDetail detail={detail} />}
+      </div>
+    </div>
+  );
+}
+
 export function ActionBar({
   draftHidden,
   targeting,
   detail,
   readingCardId,
-  targetCard,
   skillCard,
   primaryAction,
   cancelLabel,
   canConfirm,
   canCancel,
-  canBack,
   canPass,
   onPlay,
   onPass,
   onCancel,
-  onBack,
 }: ActionBarProps) {
   if (draftHidden) {
     return (
@@ -73,30 +102,12 @@ export function ActionBar({
       </div>
     );
   }
-  const status = detail !== undefined && (
-    <div className="match-action-copy" role="status">
-      <span>{detail}</span>
-    </div>
-  );
+  const status = detail !== undefined && <ActionDetail detail={detail} />;
   const reading =
     skillCard !== undefined ? (
       <SkillReading {...skillCard} cooldownLeft={0}>
         {status}
       </SkillReading>
-    ) : targetCard !== undefined ? (
-      <div className="match-target-card">
-        <MatchJinnangCardFace
-          cardId={targetCard.cardId}
-          size="detail"
-          data-hand-index={targetCard.handIndex}
-          role="group"
-          aria-label={`${targetCard.cardId}，手牌第 ${targetCard.handIndex + 1} 张`}
-        />
-        <div className="match-target-card-copy">
-          {status}
-          <JinnangReading cardId={targetCard.cardId} />
-        </div>
-      </div>
     ) : readingCardId !== undefined ? (
       <>
         {status}
@@ -109,15 +120,6 @@ export function ActionBar({
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
       {reading && <div className="match-card-action-reading">{reading}</div>}
       <div className="match-card-action-buttons">
-        {onBack !== undefined && (
-          <TargetActionButton
-            data-testid={TESTIDS.actionbarPrevious}
-            disabled={!canBack}
-            onClick={onBack}
-          >
-            上一步
-          </TargetActionButton>
-        )}
         {cancelLabel !== undefined && (
           <TargetActionButton
             data-testid={TESTIDS.actionbarCancel}

@@ -1,6 +1,6 @@
 import type { BankruptcyAsset } from "../engine/bankruptcy";
 import { isSkillOption, type ChoiceOption } from "../engine/choices";
-import { jinnangCardOf, SINGLE_TARGET, TARGET_DOMAIN_STAGES } from "../engine/jinnang";
+import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, SINGLE_TARGET } from "../engine/jinnang";
 import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
 import { isActiveSkill, skillById } from "../engine/skills";
 import type { SeatSnapshot } from "./seat-record";
@@ -75,7 +75,7 @@ export type SeatIntentResult =
   | { status: "unavailable"; reason: string };
 
 export interface JinnangInteractionView {
-  readonly stage: "hand" | PendingJinnang["stage"];
+  readonly stage: "hand" | "target";
   readonly pendingJinnang: PendingJinnang | null;
   readonly pendingSkill: PendingHeroSkill | null;
   readonly options: readonly ChoiceOption[];
@@ -84,10 +84,9 @@ export interface JinnangInteractionView {
   /** 草选或房间保留的实牌位置。 */
   readonly selectedHandIndex: number | null;
   readonly targets: (TargetStep & ReturnType<typeof targetSelection>) | null;
-  readonly confirmAction: "selectTargets" | "nextTarget" | "playCard" | "useSkill";
+  readonly confirmAction: "selectTargets" | "confirmTarget" | "playCard" | "useSkill";
   readonly canConfirm: boolean;
   readonly confirmUnavailableReason: string | null;
-  readonly canBack: boolean;
   readonly canCancel: boolean;
   readonly canPass: boolean;
 }
@@ -164,19 +163,17 @@ function sameBankruptcyAsset(a: BankruptcyAsset, b: BankruptcyAsset): boolean {
   return a.kind === b.kind && a.id === b.id;
 }
 
-function currentTargets(
-  { pendingJinnang: card, pendingSkill, choices }: JinnangDecisionOptions,
-  players: PlayerSeatSnapshot["players"],
-): TargetStep | null {
+function currentTargets({
+  pendingJinnang: card,
+  pendingSkill,
+  choices,
+}: JinnangDecisionOptions): TargetStep | null {
   if (card !== null) {
-    const flow = TARGET_DOMAIN_STAGES[jinnangCardOf(card.cardId).targetDomain];
-    if (flow.stages === 0) throw new Error(`锦囊【${card.cardId}】没有目标段`);
-    const first = card.picked[0];
+    const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(card.cardId).targetDomain];
+    if (selection === null) throw new Error(`锦囊【${card.cardId}】没有目标段`);
     return {
-      ...flow.selection,
-      candidates: targetCandidates(choices, flow.selection.domain),
-      ...(card.stage === "two-a" ? { initial: card.picked } : {}),
-      ...(card.stage === "two-b" ? { firstSeat: { id: first, label: players[first].guohao } } : {}),
+      ...selection,
+      candidates: targetCandidates(choices, selection.domain),
     };
   }
   if (pendingSkill === null) return null;
@@ -199,7 +196,7 @@ function confirmAction(
   { pendingJinnang, pendingSkill }: JinnangDecisionOptions,
   selected: ChoiceOption | null,
 ): JinnangInteractionView["confirmAction"] {
-  if (pendingJinnang !== null) return pendingJinnang.stage === "two-a" ? "nextTarget" : "playCard";
+  if (pendingJinnang !== null) return "confirmTarget";
   if (pendingSkill !== null) return "useSkill";
   if (selected === null) return "selectTargets";
   if (isSkillOption(selected)) {
@@ -207,7 +204,7 @@ function confirmAction(
     if (!isActiveSkill(skill)) throw new Error(`出牌选项【${skill.name}】不是主动技`);
     return skill.target === "none" ? "useSkill" : "selectTargets";
   }
-  return TARGET_DOMAIN_STAGES[jinnangCardOf(selected.id).targetDomain].stages === 0
+  return JINNANG_TARGET_SELECTIONS[jinnangCardOf(selected.id).targetDomain] === null
     ? "playCard"
     : "selectTargets";
 }
@@ -391,7 +388,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (open) {
       const { choices, pendingJinnang, pendingSkill } = decisionOptions;
       const skillBooks = decisionOptions.skillBooks ?? [];
-      const targets = this.applyTargetDraft(currentTargets(decisionOptions, snapshot.players));
+      const targets = this.applyTargetDraft(currentTargets(decisionOptions));
       const options = targets === null ? choices.filter((option) => option.id !== "pass") : [];
       const selection = this.selected;
       const selectedOption =
@@ -404,7 +401,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
                 option.handIndex === selection.handIndex,
             ) ?? null);
       this.selected = selectedOption;
-      const stage = pendingJinnang?.stage ?? (targets === null ? "hand" : "one");
       const enabled = interactive && decisionPoint !== null;
       if (this.bookDraft !== null) {
         const { treasureId, learnerHeroId } = this.bookDraft;
@@ -429,7 +425,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       else if (targets !== null && !targets.canConfirm) confirmUnavailableReason = "请先选择目标";
       else if (targets === null && selectedOption === null) confirmUnavailableReason = "请先选牌";
       jinnang = {
-        stage,
+        stage: targets === null ? "hand" : "target",
         pendingJinnang,
         pendingSkill,
         options,
@@ -440,7 +436,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         confirmAction: confirmAction(decisionOptions, selectedOption),
         canConfirm: confirmUnavailableReason === null,
         confirmUnavailableReason,
-        canBack: enabled && stage === "two-b",
         canCancel: enabled && (targets !== null || selectedOption !== null),
         canPass: enabled && choices.some((option) => option.id === "pass" && option.available),
       };
@@ -846,13 +841,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         this.publish(state);
         return { status: "draft" };
       case "back":
-        if (!jinnang.canBack) return unavailable("当前步骤不能返回上一步");
-        return send({
-          type: "useJinnang",
-          cardId: jinnang.pendingJinnang!.cardId,
-          handIndex: jinnang.pendingJinnang!.handIndex,
-          back: true,
-        });
+        return unavailable("当前步骤不能返回上一步");
       case "confirm":
         if (skillBookStudy !== null) {
           const { book, learnerHeroId } = skillBookStudy;

@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice, type Dice } from "@dafung/core/engine/dice";
+import { createDice } from "@dafung/core/engine/dice";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { HEROES, type HeroDef } from "@dafung/core/engine/heroes";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
@@ -13,7 +13,15 @@ import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
 import { armHero, sweepTestHeroes, testEngine } from "@dafung/core/engine/testing";
-import { placePlayer, setDefense, setStamina } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  pinDice,
+  placePlayer,
+  setCash,
+  setDefense,
+  setStamina,
+} from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
@@ -1227,21 +1235,6 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
 
 // ──────────────────── 派发缺口补齐(#299):五类银两变动全走 CashLost/CashGained ────────────────────
 describe("时机框架:派发缺口补齐(#299)", () => {
-  /** 定值骰替身:rollDie 依序返回预定值(拼点定胜负用),nextFloat 恒 0。 */
-  function stubRollDie(e: GameEngine, rolls: number[]): void {
-    let i = 0;
-    const dice: Dice = {
-      roll: () => {
-        throw new Error("测试路径不应 roll");
-      },
-      rollDie: () => rolls[i++ % rolls.length],
-      nextFloat: () => 0,
-      getRngState: () => 0,
-      setRngState: () => {},
-    };
-    (e as unknown as { dice: Dice }).dice = dice;
-  }
-
   /** 摆出牌阶段测试态:当前玩家持牌停在锦囊相位(同 test/bot-jinnang.test.ts armJinnang 口径)。 */
   function armJinnang(e: GameEngine, cards: string[]) {
     const p = e.activePlayer;
@@ -1267,15 +1260,15 @@ describe("时机框架:派发缺口补齐(#299)", () => {
     );
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((s) => s !== userSeat);
-    e.players[others[1]].cash = 1000; // 败者赔得起全额 400
-    stubRollDie(e, [5, 1]); // 首挑 a=5、次挑 b=1 → 首挑胜
-    armJinnang(e, ["连环计"]);
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, userSeat, ["连环计"]);
+    setCash(e, others[1], 1000); // 败者赔得起全额 400
+    pinDice(e, "duel", [5, 1]); // 现金领先的目标先掷并获胜
     const userCash0 = user.cash;
     const winnerCash0 = e.players[others[0]].cash;
     const entries = recordMomentCtx(e);
     e.resolveJinnang("连环计");
-    e.resolveJinnang("连环计", [others[0]]);
-    e.resolveJinnang("连环计", [others[1]]);
+    e.resolveJinnang("连环计", others);
     expect(e.players[others[0]].cash).toBe(winnerCash0 + 300); // 胜者国库款
     expect(user.cash).toBe(userCash0 + 400 + 50); // 赔款 400 + 曹丕被动 50
     expect(e.players[others[1]].cash).toBe(600); // 1000 − 400

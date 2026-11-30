@@ -375,15 +375,7 @@ function projectSeatSummaryWithLog(
     })),
     lastRoll: e.presentation.lastRoll,
     lastMove: e.presentation.lastMove,
-    pendingJinnang:
-      pendingJinnang === null
-        ? null
-        : {
-            cardId: pendingJinnang.cardId,
-            handIndex: pendingJinnang.handIndex,
-            stage: pendingJinnang.stage,
-            picked: [...pendingJinnang.picked],
-          },
+    pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
     pendingSkill:
       pendingSkill === null ? null : { heroId: pendingSkill.heroId, skillId: pendingSkill.skillId },
     ...(e.pendingSkillChoices.length === 0 ? {} : { pendingSkillChoices: e.pendingSkillChoices }),

@@ -13,16 +13,15 @@ import {
   computeChoices,
   fireWallSplashCities,
   hasUsableJinnang,
-  jinnangTargetOk,
   otherLivingSeats,
   skillOptionId,
 } from "./choices";
 import {
   diceShuffle,
+  JINNANG_TARGET_SELECTIONS,
   JINNANG_TURN_DRAW,
   jinnangCardOf,
   SINGLE_TARGET,
-  TARGET_DOMAIN_STAGES,
 } from "./jinnang";
 import { formatMoney } from "./money";
 import { HERO_CAPACITY } from "./constants";
@@ -54,15 +53,10 @@ import { damageStamina } from "./stamina-damage";
 import type { Player } from "./model";
 
 // ── 锦囊/出牌阶段引擎态载荷(#122/#188 档 3;#326 types.ts 解散,ADR-0019 类型随域走)──
-/** 锦囊目标段载荷(#122/T3):选牌后进入选人子状态(同相位内重算选项集);
- *  stage:one=单段选择后执行;two-a/two-b=两步流首/末段(段数与排除语义声明单源
- *  jinnang.TARGET_DOMAIN_STAGES,#1067;末段候选排除首段已定目标)。
- *  picked 保存两步流的首选座位，返回首段时作为可改选的草稿；随快照恢复。 */
+/** 锦囊目标段保留已选牌位。目标由操作席草选，确认时整组提交。 */
 export interface PendingJinnang {
   cardId: string;
   handIndex: number;
-  stage: "one" | "two-a" | "two-b";
-  picked: number[];
 }
 
 /** 技能目标段载荷(#188 档 3;#817 携实例定位):选技后进入选人子状态(AwaitingJinnang
@@ -176,7 +170,7 @@ function emitJinnangTargetStep(g: GameEngine): void {
   const pending = g.pendingJinnang;
   emitGameEvent(g, g.activeIndex, {
     kind: "jinnangTargetStepChanged",
-    pendingJinnang: pending === null ? null : { ...pending, picked: [...pending.picked] },
+    pendingJinnang: pending === null ? null : { ...pending },
     choices: g.choicesFor(),
   });
 }
@@ -191,7 +185,6 @@ export function resolveJinnang(
   cardId: string | null,
   targets?: number[],
   cancel?: boolean,
-  back?: boolean,
   handIndex?: number,
 ): void {
   if (!g.assertPhase("AwaitingJinnang", "resolveJinnang")) return;
@@ -222,21 +215,6 @@ export function resolveJinnang(
       return;
     }
   }
-  if (back === true) {
-    if (
-      pending?.stage !== "two-b" ||
-      cardId !== pending.cardId ||
-      targets !== undefined ||
-      cancel
-    ) {
-      g.warnCommand("backUnavailable", "当前锦囊目标段不能返回上一步");
-      return;
-    }
-    g.pendingJinnang = { ...pending, stage: "two-a" };
-    emitJinnangTargetStep(g);
-    return;
-  }
-
   // ── 技能目标段在场:锦囊命令只放行「收卷」语义(#188 档 3)──
   if (g.pendingSkill) {
     if (cardId == null || cancel) {
@@ -258,22 +236,22 @@ export function resolveJinnang(
         `jinnangCancel player=${p.id} card=${def.id}`,
       );
       g.pendingJinnang = null;
-      settleJinnangExit(g, pending.stage !== "one"); // 牌未消耗，回卡牌段或收卷
+      settleJinnangExit(g, true); // 牌未消耗，回卡牌段或收卷
       return;
     }
-    const flow = TARGET_DOMAIN_STAGES[def.targetDomain];
-    if (flow.stages === 0) throw new Error(`锦囊【${def.id}】没有目标段`);
+    const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
+    if (selection === null) throw new Error(`锦囊【${def.id}】没有目标段`);
     if (
       !Array.isArray(targets) ||
-      targets.length < flow.selection.min ||
-      targets.length > flow.selection.max ||
+      targets.length < selection.min ||
+      targets.length > selection.max ||
       new Set(targets).size !== targets.length
     ) {
       g.warnCommand("targetStepMismatch", `目标段命令与载荷不符:${cardId}`);
       return;
     }
     // 所有目标都必须出现在本步可用选项中。
-    const isCity = flow.selection.domain === "city";
+    const isCity = selection.domain === "city";
     const choices = computeChoices(g, "AwaitingJinnang");
     for (const target of targets) {
       if (
@@ -284,26 +262,13 @@ export function resolveJinnang(
         return;
       }
     }
-    if (pending.stage === "one") {
-      g.pendingJinnang = null;
-      settleJinnangPlay(g, p, userSeat, def, pending.handIndex, targets);
-      return;
-    }
-    const [target] = targets;
-    // 两步流(stages=2 声明单源 TARGET_DOMAIN_STAGES,#1067;连环计为首例,T4):
-    // two-a 存首挑进 two-b;two-b 合并执行
-    if (pending.stage === "two-a") {
-      g.pendingJinnang = { ...pending, stage: "two-b", picked: [target] };
-      emitJinnangTargetStep(g);
-      return; // 留在相位,选项集重算为第二段候选
-    }
-    const [first] = pending.picked;
-    if (!jinnangTargetOk(g, userSeat, first, def.effect).ok) {
-      g.warnCommand("targetUnavailable", `首选目标不可用:座位 ${first}`);
-      return;
-    }
     g.pendingJinnang = null;
-    settleJinnangPlay(g, p, userSeat, def, pending.handIndex, [first, target]);
+    // 按提交时现金降序分配连环计骰点，同额按座次，延续托管的骰点分配。
+    const orderedTargets =
+      def.effect.kind === "duel"
+        ? [...targets].sort((a, b) => g.players[b].cash - g.players[a].cash || a - b)
+        : targets;
+    settleJinnangPlay(g, p, userSeat, def, pending.handIndex, orderedTargets);
     return;
   }
 
@@ -331,20 +296,11 @@ export function resolveJinnang(
     g.warnCommand("jinnangUnavailable", `${p.guohao} 锦囊【${cardId}】不可用:${option.reason}`);
     return;
   }
-  // 目标段分流读声明表 TARGET_DOMAIN_STAGES(#1067):stages 0=无目标段(self 自指/
-  // all-others 全体/reaction 唯反应)直接宣布执行;1=单段选择;2=两步流(第二步排除
-  // 首目标)。入目标段时牌暂不消耗(作罢可全退)。
   const def = jinnangCardOf(cardId);
-  const flow = TARGET_DOMAIN_STAGES[def.targetDomain];
-  if (flow.stages >= 1) {
-    g.pendingJinnang = {
-      cardId,
-      handIndex: index,
-      stage: flow.stages === 2 ? "two-a" : "one",
-      picked: [],
-    };
-    if (flow.stages === 2) emitJinnangTargetStep(g);
-    return; // 留在相位,选项集重算为候选名单
+  if (JINNANG_TARGET_SELECTIONS[def.targetDomain] !== null) {
+    g.pendingJinnang = { cardId, handIndex: index };
+    emitJinnangTargetStep(g);
+    return;
   }
   // 无目标段:立即宣布执行
   settleJinnangPlay(g, p, userSeat, def, index, []);
@@ -708,12 +664,12 @@ function cityAfterLoss(g: GameEngine, propertyId: string): string {
 }
 
 /** 待决时机结清才恢复出牌阶段或进入掷骰，并同步权威相位。 */
-export function settleJinnangExit(g: GameEngine, cancelledTwoStepTargets = false): void {
+export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void {
   if (g.pendingMoment !== null) return;
   const turnPhase = !g.pendingExtraTurn && hasUsableJinnang(g) ? "AwaitingJinnang" : "Roll";
   g.turnPhase = turnPhase;
-  if (cancelledTwoStepTargets) emitJinnangTargetStep(g);
-  if (!cancelledTwoStepTargets || turnPhase !== "AwaitingJinnang")
+  if (cancelledTargets) emitJinnangTargetStep(g);
+  if (!cancelledTargets || turnPhase !== "AwaitingJinnang")
     emitGameEvent(g, g.activeIndex, { kind: "jinnangPhaseResumed", turnPhase });
 }
 

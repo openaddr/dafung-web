@@ -102,23 +102,17 @@ describe("反应窗与出牌宣布的联机契约", () => {
     return submitAndFold(authority, replica, 1, command);
   }
 
-  it("右侧连环计在确认首选、重连和返回后仍从同一位置离手", () => {
+  it("右侧连环计在目标段重连后仍从同一位置离手", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const authority = makeEngine(7, seats);
     armPhase(authority, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 1, ["连环计", "火烧连营", "连环计"]);
     const choices = seatReplicaForTest(authority, 1).snapshot.choices;
     const right = { type: "useJinnang", cardId: "连环计", handIndex: 2 } as const;
-    const submit = (cmd: GameCommand) => authority.submitCommand(cmd);
-    submit(right);
-    submit({ ...right, targets: [2] });
-    const resumed = seatReplicaForTest(authority, 1);
-    const confirmed = resumed.snapshot.pendingJinnang;
-    submit({ ...right, back: true });
-    const previous = seatReplicaForTest(authority, 1).snapshot.pendingJinnang;
-    submit({ ...right, targets: [0] });
+    authority.submitCommand(right);
     const replica = seatReplicaForTest(authority, 1);
-    const events = apply(authority, replica, { ...right, targets: [2] });
+    expect(replica.snapshot.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 2 });
+    const events = apply(authority, replica, { ...right, targets: [2, 0] });
 
     for (const engine of [authority, replica.snapshot]) {
       expect(engine.players[1].jinnangHand).toEqual(["连环计", "火烧连营"]);
@@ -127,8 +121,6 @@ describe("反应窗与出牌宣布的联机契约", () => {
       expect(engine.pendingJinnang).toBeNull();
     }
     expect(choices.filter((o) => o.id === "连环计").map((o) => o.handIndex)).toEqual([0, 2]);
-    expect(confirmed).toEqual({ cardId: "连环计", handIndex: 2, stage: "two-b", picked: [2] });
-    expect(previous).toEqual({ cardId: "连环计", handIndex: 2, stage: "two-a", picked: [2] });
     expect(events).toContainEqual(
       expect.objectContaining({ kind: "jinnangAnnounced", handIndex: 2, targetSeats: [0, 2] }),
     );
@@ -234,8 +226,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const submit = (command: GameCommand) => apply(authority, live, command);
     const use = { type: "useJinnang", cardId: "连环计" } as const;
     submit(use);
-    submit({ ...use, targets: [1] });
-    extractBatchEvents(fxView(live), submit({ ...use, targets: [2] }));
+    extractBatchEvents(fxView(live), submit({ ...use, targets: [1, 2] }));
     const counter = { type: "respondReaction", cardId: "识破诡计", use: true } as const;
     extractBatchEvents(fxView(live), submit({ ...counter, seat: 1 }));
 

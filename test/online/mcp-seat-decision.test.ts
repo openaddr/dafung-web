@@ -196,7 +196,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
   }
 });
 
-it("连环计保留已定目标和返回步骤，只有被锦囊指向的持牌席可以应答", async () => {
+it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席可以应答", async () => {
   const rooms = new McpTestRooms();
   try {
     const { credentials: host, clockToken } = rooms.create({
@@ -227,30 +227,28 @@ it("连环计保留已定目标和返回步骤，只有被锦囊指向的持牌�
     });
     await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
     await act(room, host, { type: "confirm" });
+    const targetPoint = decisionFor(room, host).decisionPoint;
     await act(room, host, { type: "toggleTarget", id: 1 }, "draft");
-    await act(room, host, { type: "confirm" });
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
-      stage: "two-b",
+      stage: "target",
       selected: { kind: "card", cardId: "连环计", handIndex: 1 },
       targets: {
         domain: "seat",
-        firstSeat: { id: 1 },
-        selected: [],
+        min: 2,
+        max: 2,
+        selected: [1],
         candidates: expect.arrayContaining([expect.objectContaining({ id: 2, available: true })]),
       },
-      canBack: true,
+      canConfirm: false,
     });
     expect(projectMcpSeatDecision(room.observe(respondent))).not.toHaveProperty("decision");
 
-    await act(room, host, { type: "back" });
-    expect(decisionFor(room, host).decision).toMatchObject({
-      stage: "two-a",
-      targets: { selected: [1] },
-      canConfirm: true,
-    });
-    await act(room, host, { type: "confirm" });
     await act(room, host, { type: "toggleTarget", id: 2 }, "draft");
+    expect(decisionFor(room, host)).toMatchObject({
+      decisionPoint: targetPoint,
+      decision: { targets: { selected: [1, 2] }, canConfirm: true },
+    });
     await act(room, host, { type: "confirm" });
 
     const response = decisionFor(room, respondent);

@@ -386,8 +386,8 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       }),
     ).toMatchObject({ receipt: { outcome: "accepted" } });
 
-    // 先读出足够多的页面，推进房间后同时检查过期游标与仍在保留区的续读游标。
-    await tick(18_000);
+    // 目标段的私有事件也计入本席历史。先在开局游标仍可读时追赶，再推进到过期边界。
+    await tick(17_000);
     const first = await observe(opening.eventCursor);
     const second = await observe(first.eventCursor);
     const third = await observe(second.eventCursor);
@@ -403,7 +403,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ]);
     expect(caughtUp.events.length).toBeGreaterThan(96);
     expect(following).toMatchObject({ events: [], eventCursor: caughtUp.eventCursor });
-    await tick(2_000);
+    await tick(3_000);
     await expect(
       call("observe_seat", { ...host, eventCursor: first.eventCursor }),
     ).rejects.toMatchObject({
