@@ -891,5 +891,13 @@
     "author": "待核",
     "fetched_at": "2026-11-30",
     "review_required": true
+  },
+  "audio:room-bgm": {
+    "path": "assets/audio/music/room/room-bgm.mp3",
+    "source": "《天书奇谈》页游通用城镇配乐（scene2，本地归档）",
+    "license": "unknown",
+    "author": "待核",
+    "fetched_at": "2026-11-30",
+    "review_required": true
   }
 }
