@@ -247,7 +247,7 @@ describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat"
     const t = testEngine(e);
     const skipped = e.activePlayer;
     const seat = e.players.indexOf(skipped);
-    skipped.skipTurns = 1; // 标记侧(耗竭善后/缓兵之计共用 skipTurns)
+    skipped.skipTurns = 1;
     t.forceTurnPhase("AwaitingDecision");
     beginGameEventBatch(e);
     e.endDecision(); // 标记回合收尾(本回合不产 skip 事件)
@@ -433,26 +433,26 @@ describe("事件流(#385 缺口 3):行军路径随事件 marchArrived.path", () 
 });
 
 describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
-  it("缓兵之计中招:产出 [jinnangAnnounced, jinnangInflicted],targetSeat=中招者", () => {
+  it("兵粮寸断中招:产出 [jinnangAnnounced, jinnangInflicted],targetSeat=中招者", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const otherSeat = userSeat === 0 ? 1 : 0;
-    giveJinnang(e, userSeat, ["缓兵之计"]);
+    giveJinnang(e, userSeat, ["兵粮寸断"]);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
-    e.resolveJinnang("缓兵之计");
+    e.resolveJinnang("兵粮寸断");
     beginGameEventBatch(e);
-    e.resolveJinnang("缓兵之计", [otherSeat]); // 选定目标,执行
+    e.resolveJinnang("兵粮寸断", [otherSeat]); // 选定目标,执行
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual(["jinnangAnnounced", "jinnangInflicted", "jinnangPhaseResumed"]);
     expect(events[1]).toMatchObject({
       kind: "jinnangInflicted",
       seat: userSeat,
-      cardId: "缓兵之计",
+      cardId: "兵粮寸断",
       targetSeat: otherSeat,
     });
-    expect(e.players[otherSeat].skipTurns).toBe(1);
+    expect(e.players[otherSeat].skipNextDraw).toBe(true);
   });
 
   it("窃玉偷香:产出 [jinnangAnnounced, treasureGained, treasureStolen](#455 A4 增派 TreasureGained 时机→事件),失主/珍宝名随事件(id 带流水号,名字不入查表)", () => {

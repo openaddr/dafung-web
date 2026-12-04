@@ -123,9 +123,9 @@ it("切换保存失败不代打，随后回执失联重启后重发只保留一�
     expect(await player.readUntil(receipt, "原提交重发回执", WAIT_MS)).toEqual(saved);
     expect(player.view.autopilotOn).toBe(true);
     expect(player.view.snapshot.players.map((p) => p.cash)).toEqual([
-      actorCash + 400,
-      firstTargetCash - 200,
-      secondTargetCash - 200,
+      actorCash + 40,
+      firstTargetCash - 20,
+      secondTargetCash - 20,
     ]);
     expect(player.view.snapshot.jinnangDiscard.filter((card) => card === "横征暴敛")).toHaveLength(
       1,

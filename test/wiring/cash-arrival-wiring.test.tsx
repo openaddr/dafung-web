@@ -267,7 +267,7 @@ it.each([false, true])(
     using _choice = armCityLossChoice(engine, 1);
     armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     grantProperty(engine, 1, "prop-jinyang", 1);
-    setDefense(engine, 1, "prop-jinyang", 4);
+    setDefense(engine, 1, "prop-jinyang", 3);
     grantProperty(engine, 1, "prop-youzhou", 2);
     giveJinnang(engine, 0, ["火烧连营"]);
     using view = mountPresentation({
@@ -312,7 +312,7 @@ it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单�
   grantProperty(authority, 1, "prop-jieting", 1);
   for (const city of ["prop-jinyang", "prop-youzhou"]) {
     grantProperty(authority, 1, city, 1);
-    setDefense(authority, 1, city, 4);
+    setDefense(authority, 1, city, 3);
   }
   grantProperty(authority, 1, "prop-liaodong", 1);
 

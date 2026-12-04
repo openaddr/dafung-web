@@ -1236,15 +1236,7 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
 // ──────────────────── 派发缺口补齐(#299):五类银两变动全走 CashLost/CashGained ────────────────────
 describe("时机框架:派发缺口补齐(#299)", () => {
   /** 摆出牌阶段测试态:当前玩家持牌停在锦囊相位(同 test/bot-jinnang.test.ts armJinnang 口径)。 */
-  function armJinnang(e: GameEngine, cards: string[]) {
-    const p = e.activePlayer;
-    p.jinnangHand = [...cards];
-    p.jinnangHandCount = cards.length;
-    e.turnPhase = "AwaitingJinnang";
-    return p;
-  }
-
-  it("连环计:胜者国库款派 CashGained(+300,缺口补齐);败者赔款双派照旧,曹丕(用牌者)被动 +50", () => {
+  it("连环计派发败者的体力损耗时机", () => {
     const e = makeEngine(1, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: false, guohao: "蜀" },
@@ -1252,46 +1244,17 @@ describe("时机框架:派发缺口补齐(#299)", () => {
     ]);
     finishSetup(e);
     const user = e.activePlayer;
-    armHero(
-      e,
-      user,
-      HEROES.find((h) => h.id === "caopi")!,
-      ["yuli"], // 池收窄到受试技(#1378 曹丕池换血:渔利直授,见上例)
-    );
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((s) => s !== userSeat);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     giveJinnang(e, userSeat, ["连环计"]);
-    setCash(e, others[1], 1000); // 败者赔得起全额 400
+    setCash(e, others[1], 0);
     pinDice(e, "duel", [5, 1]); // 现金领先的目标先掷并获胜
-    const userCash0 = user.cash;
-    const winnerCash0 = e.players[others[0]].cash;
     const entries = recordMomentCtx(e);
     e.resolveJinnang("连环计");
     e.resolveJinnang("连环计", others);
-    expect(e.players[others[0]].cash).toBe(winnerCash0 + 300); // 胜者国库款
-    expect(user.cash).toBe(userCash0 + 400 + 50); // 赔款 400 + 曹丕被动 50
-    expect(e.players[others[1]].cash).toBe(600); // 1000 − 400
-    expect(entries.filter((x) => x.moment === "CashGained").map((x) => x.ctx)).toEqual([
-      { subject: others[0], amount: 300 }, // 胜者国库款(#299 新派)
-      { subject: userSeat, amount: 400 }, // 败者赔款(既有派发)
-    ]);
-    expect(entries.filter((x) => x.moment === "CashLost").map((x) => x.ctx)).toEqual([
-      { subject: others[1], amount: 400 },
-    ]);
-  });
-
-  it("求贤令在名将已尽时折现，派发 CashGained", () => {
-    const e2 = makeEngine(1);
-    finishSetup(e2);
-    const user = e2.activePlayer;
-    for (const h of HEROES) e2.recruitedHeroIds.add(h.id);
-    const seat2 = e2.players.indexOf(user);
-    const entries2 = recordMomentCtx(e2);
-    armJinnang(e2, ["求贤令"]);
-    e2.resolveJinnang("求贤令");
-    expect(entries2.filter((x) => x.moment === "CashGained").map((x) => x.ctx)).toEqual([
-      { subject: seat2, amount: 300 },
+    expect(entries.filter((x) => x.moment === "StaminaLoss").map((x) => x.ctx)).toEqual([
+      { subject: others[1], delta: -10 },
     ]);
   });
 });
@@ -1307,20 +1270,17 @@ describe("时机框架:事件化第二批(#456)", () => {
     return p;
   }
 
-  it("TurnSkipImposed:两写点各自派发(subject=被跳者;缓兵 +=1 / 耗竭休整 +=2,写点语义差保留)", () => {
-    // ① 缓兵之计(jinnang-execution skipTurn:skipTurns += 1)
+  it("TurnSkipImposed 只随耗竭跳过回合派发，兵粮寸断跳过摸牌不派发", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const userSeat = e.activeIndex;
     const victimSeat = 1 - userSeat;
-    armJinnang(e, ["缓兵之计"]);
+    armJinnang(e, ["兵粮寸断"]);
     const entries = recordMomentCtx(e);
-    e.resolveJinnang("缓兵之计");
-    e.resolveJinnang("缓兵之计", [victimSeat]);
-    expect(e.players[victimSeat].skipTurns).toBe(1);
-    expect(entries.filter((x) => x.moment === "TurnSkipImposed").map((x) => x.ctx)).toEqual([
-      { subject: victimSeat, reason: "jinnang" },
-    ]);
+    e.resolveJinnang("兵粮寸断");
+    e.resolveJinnang("兵粮寸断", [victimSeat]);
+    expect(e.players[victimSeat].skipNextDraw).toBe(true);
+    expect(entries.filter((x) => x.moment === "TurnSkipImposed")).toEqual([]);
 
     // ② 耗竭善后(stamina-damage resumeExhaustion:skipTurns += EXHAUSTION_REST_TURNS)
     const e3 = makeEngine(1);

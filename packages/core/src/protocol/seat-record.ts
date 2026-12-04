@@ -97,6 +97,7 @@ export interface PublicPlayerRecord {
   position: number;
   capitalIndex: number;
   skipTurns: number;
+  skipNextDraw: boolean;
   resting: boolean;
   properties: SeatHolding[];
   heroes: SeatHero[];
@@ -123,6 +124,7 @@ export function publicPlayerRecordOf(player: Player): PublicPlayerRecord {
     position: player.position,
     capitalIndex: player.capitalIndex,
     skipTurns: player.skipTurns,
+    skipNextDraw: player.skipNextDraw,
     resting: player.resting,
     properties: player.properties.map(seatHoldingOf),
     heroes: player.heroes.map(({ heroId, skillIds, lastFired, marks }) => {

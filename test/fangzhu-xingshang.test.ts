@@ -144,7 +144,7 @@ describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭不�
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("对已在被跳回合中的目标发动:跳过数叠加(缓兵之计同形制)", () => {
+  it("对已在被跳回合中的目标发动:跳过数叠加", () => {
     const e = makeEngine();
     finishSetupLite(e);
     armHero(e, 0, "caopi", ["fangzhu"]);
@@ -214,7 +214,7 @@ describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭不�
   });
 });
 
-describe("行殇(#1377 AC4):耗竭可选 +1,缓兵之计不触发", () => {
+describe("行殇(#1377 AC4):耗竭可选 +1", () => {
   it("耗竭(基值 2)挂问;发动后休整 2→3,期满回满顺延", () => {
     const e = makeEngine();
     finishSetupLite(e);
@@ -252,12 +252,10 @@ describe("行殇(#1377 AC4):耗竭可选 +1,缓兵之计不触发", () => {
     expect(e.players[0].skipTurns).toBe(2);
   });
 
-  it("原因过滤:缓兵之计(jinnang)与行殇本笔(xingshang)的被跳不挂问,只认耗竭", () => {
+  it("行殇追加的跳回合不会再触发行殇", () => {
     const e = makeEngine();
     finishSetupLite(e);
     armHero(e, 1, "caopi", ["xingshang"]);
-    e.dispatchMoment("TurnSkipImposed", { subject: 0, reason: "jinnang" }); // 缓兵之计写点同因
-    expect(e.pendingSkillChoices).toHaveLength(0);
     e.dispatchMoment("TurnSkipImposed", { subject: 0, reason: "xingshang" }); // 行殇本笔(防递归)
     expect(e.pendingSkillChoices).toHaveLength(0);
   });

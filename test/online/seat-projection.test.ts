@@ -227,7 +227,8 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     result: { kind: "whole", userSeat: 1, verdict: "voided" },
   },
   { kind: "jinnangRestored", cardId: "横征暴敛" },
-  { kind: "jinnangInflicted", cardId: "缓兵之计", targetSeat: 1 },
+  { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
+  { kind: "turnDrawSkipped" },
   { kind: "jinnangReshuffled", count: 3 },
   { kind: "jinnangExhausted" },
 ];
@@ -273,7 +274,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
           seq: 1,
           view: {
             kind: "jinnang",
-            cardId: "缓兵之计",
+            cardId: "兵粮寸断",
             userSeat: 3,
             targets: { kind: "seat", ids: [1] },
             queriedBySeat: [1],

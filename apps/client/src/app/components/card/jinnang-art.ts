@@ -10,7 +10,7 @@ type JinnangStoryArt = StillArt | (StillArt & { column: 0 | 1 | 2 | 3; row: 0 | 
 /** 目录牌名与画心一一对应，详情和常态牌面共用。 */
 export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
   ["连环计", { src: "/assets/jinnang/v27-duel.webp", alt: "两名将领隔着军案掷骰" }],
-  ["缓兵之计", { src: "/assets/jinnang/v27-delay.webp", alt: "马车陷在泥路上，骑手驻足等待" }],
+  ["兵粮寸断", { src: "/assets/jinnang/v27-delay.webp", alt: "马车陷在泥路上，骑手驻足等待" }],
   ["窃玉偷香", { src: "/assets/jinnang/v27-steal.webp", alt: "蒙面人从漆匣中取出一枚玉璧" }],
   ["半路杀出", { src: "/assets/jinnang/v27-ambush.webp", alt: "城外关卡的守军用拒马拦下一名骑手" }],
   [
@@ -19,7 +19,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
   ],
   ["火烧连营", { src: MATCH_CARD_ART_ATLAS, column: 0, row: 0, alt: "烈焰从城楼屋顶腾起" }],
   ["军情密探", { src: MATCH_CARD_ART_ATLAS, column: 1, row: 0, alt: "带红缨的骑手策马疾驰" }],
-  ["袭扰", { src: MATCH_CARD_ART_ATLAS, column: 1, row: 0, alt: "带红缨的骑手策马疾驰" }],
+  ["短兵相接", { src: MATCH_CARD_ART_ATLAS, column: 1, row: 0, alt: "带红缨的骑手策马疾驰" }],
   [
     "识破诡计",
     { src: MATCH_CARD_ART_ATLAS, column: 2, row: 0, alt: "双手解开系着印章和红绳的竹简" },
@@ -33,7 +33,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
   ["攻坚令", { src: "/assets/jinnang/siege-order.webp", alt: "军案上摆着城楼模型" }],
   ["布防", { src: "/assets/jinnang/fortify.webp", alt: "守军在城门内加固门闩" }],
   ["修缮", { src: "/assets/jinnang/city-mend.webp", alt: "工匠在城墙脚手架上修补垛口" }],
-  ["驰援", { src: "/assets/jinnang/reinforce.webp", alt: "载着修城物料的车沿路驶向城门" }],
+  ["增援", { src: "/assets/jinnang/reinforce.webp", alt: "载着修城物料的车沿路驶向城门" }],
   ["净化", { src: "/assets/jinnang/purify.webp", alt: "执羽扇的谋士站在雨后城墙上，远处薄雾散去" }],
 ]);
 

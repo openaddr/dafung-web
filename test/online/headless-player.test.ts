@@ -157,11 +157,8 @@ it("右侧连环计同点重连保留两位，取消重选拒绝旧命令，落�
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["连环计", "火烧连营"]);
   expect(wu.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
   for (const player of [shu, wu]) {
-    expect(player.view.snapshot.players.map((p) => p.cash)).toEqual([
-      shuCash + 400,
-      wuCash + 300,
-      weiCash - 400,
-    ]);
+    expect(player.view.snapshot.players.map((p) => p.cash)).toEqual([shuCash, wuCash, weiCash]);
+    expect(player.view.snapshot.players.map((p) => p.stamina)).toEqual([100, 100, 90]);
     expect(player.view.snapshot.jinnangDiscard.filter((card) => card === "连环计")).toHaveLength(1);
     expect(player.view.snapshot.pendingJinnang).toBeNull();
   }
@@ -243,9 +240,12 @@ it.each(["截止前手答", "到期代答"] as const)(
     }
     for (const player of [shu, wu]) {
       expect(player.view.reaction).toBeNull();
-      expect(player.view.snapshot.players.map((p) => p.cash)).toEqual(
-        manual ? cash : [cash[0] + 400, cash[1] + 300, cash[2] - 400],
-      );
+      expect(player.view.snapshot.players.map((p) => p.cash)).toEqual(cash);
+      expect(player.view.snapshot.players.map((p) => p.stamina)).toEqual([
+        100,
+        100,
+        manual ? 100 : 90,
+      ]);
     }
     expect(wu.view.snapshot.players[1].jinnangHand).toEqual(manual ? [] : ["识破诡计"]);
   },

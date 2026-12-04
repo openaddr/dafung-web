@@ -350,22 +350,21 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e3.players[holder3].cash).toBe(cash3);
   });
 
-  it("处变不惊+韬光养晦(缓兵之计真实链):被他人锦囊指向 +10、被强加跳回合 +100;指向他人则两技皆不触发", () => {
-    // 命中:出牌者对持技者出缓兵之计——宣布(JinnangAnnounced)与执行(TurnSkipImposed)双派发点
+  it("兵粮寸断触发被指定者的处变不惊，跳过摸牌不触发韬光养晦", () => {
     const e = prepared();
     const casterSeat = e.players.indexOf(e.activePlayer);
     const victimSeat = (casterSeat + 1) % e.players.length;
     arm(e, victimSeat, "dengai", "chubianbujing");
     arm(e, victimSeat, "simayi", "taoguangyanghui"); // 第二槽:两技同人
     const caster = e.players[casterSeat];
-    caster.jinnangHand = ["缓兵之计"];
+    caster.jinnangHand = ["兵粮寸断"];
     caster.jinnangHandCount = 1;
     e.turnPhase = "AwaitingJinnang";
     const cash0 = e.players[victimSeat].cash;
-    e.resolveJinnang("缓兵之计"); // 入目标段
-    e.resolveJinnang("缓兵之计", [victimSeat]); // 宣布 + 结算
-    expect(e.players[victimSeat].skipTurns).toBe(1);
-    expect(e.players[victimSeat].cash).toBe(cash0 + 10 + 100);
+    e.resolveJinnang("兵粮寸断"); // 入目标段
+    e.resolveJinnang("兵粮寸断", [victimSeat]); // 宣布 + 结算
+    expect(e.players[victimSeat].skipNextDraw).toBe(true);
+    expect(e.players[victimSeat].cash).toBe(cash0 + 10);
     // 不命中:同计指向第三人(无人持技)
     const e3 = prepared(42, SEATS3);
     const caster3 = e3.players.indexOf(e3.activePlayer);
@@ -374,12 +373,12 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     arm(e3, holder3, "dengai", "chubianbujing");
     arm(e3, holder3, "simayi", "taoguangyanghui");
     const casterP = e3.players[caster3];
-    casterP.jinnangHand = ["缓兵之计"];
+    casterP.jinnangHand = ["兵粮寸断"];
     casterP.jinnangHandCount = 1;
     e3.turnPhase = "AwaitingJinnang";
     const cash3 = e3.players[holder3].cash;
-    e3.resolveJinnang("缓兵之计");
-    e3.resolveJinnang("缓兵之计", [third3]);
+    e3.resolveJinnang("兵粮寸断");
+    e3.resolveJinnang("兵粮寸断", [third3]);
     expect(e3.players[holder3].cash).toBe(cash3); // 未被指向(scope others+targetSeats 双条件)
   });
 

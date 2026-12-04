@@ -244,6 +244,7 @@ export class GameEngine {
   // public:供 snapshot/联机序列化(同 takenCapitalIndices 模式)。内部代码读 Set,不直接改字段。
   recruitedHeroIds = new Set<string>(); // 已被招揽的名将(唯一)
   offeredHeroes: HeroOffer[] = []; // 待选名将可为空，候选携带预掷的实授技能。
+  recruitmentCardId: string | null = null; // 由锦囊开启的招募结清后续办出牌阶段。
   treasureDeck: TreasureDef[] = []; // 珍宝牌堆(剩余可抽)
   /** 锦囊牌库/弃牌堆(#122):开局 finishSetup 洗序;抽牌从堆顶(pop)出。
    *  公开字段(重放/快照/CLI 可读),可见性由传输层投影裁剪(ADR-0016)。 */
@@ -404,6 +405,7 @@ export class GameEngine {
       position: 0,
       capitalIndex: -1,
       skipTurns: 0,
+      skipNextDraw: false,
       resting: false,
       properties: [],
       heroes: [],
@@ -793,8 +795,8 @@ export class GameEngine {
 
   // ──────────────────────────── 招贤纳士(#326,ADR-0019)────────────────────────────
   /** 开启招贤机会,有空位时预掷至多三名候选的授技。 */
-  tryRecruitHero(mover: Player): void {
-    tryRecruitHero(this, mover);
+  tryRecruitHero(mover: Player, cardId: string | null = null): void {
+    tryRecruitHero(this, mover, cardId);
   }
 
   /** 结算招贤机会:选将、求书或跳过。 */

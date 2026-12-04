@@ -320,7 +320,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
       canConfirm: true,
     });
     await act(room, guest, { type: "confirm" });
-    expect(decisionFor(room, guest).own.cash).toBe(opening.own.cash + 200);
+    expect(decisionFor(room, guest).own.cash).toBe(opening.own.cash + 20);
     await act(room, guest, { type: "pass" });
     await room.advance(clockToken, AUTO_ROLL_DELAY_MS);
 

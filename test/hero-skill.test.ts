@@ -6,9 +6,8 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { HEROES } from "@dafung/core/engine/heroes";
-import { armHero, testEngine } from "@dafung/core/engine/testing";
+import { armHero } from "@dafung/core/engine/testing";
 import { rollGrantedSkills } from "@dafung/core/engine/roster";
-import { heroById } from "@dafung/core/engine/heroes";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
 import { SKILLS } from "@dafung/core/engine/skills";
 import { hasUsableJinnang, isSkillOption, skillOptionId } from "@dafung/core/engine/choices";
@@ -674,25 +673,5 @@ describe("授技掷骰(#787,ADR-0036)", () => {
     e.resolveHeroPick(1);
     const slot = picker.heroes.find((s) => s.heroId === picked.def.id);
     expect(slot?.skillIds).toEqual(grantedSnapshot); // 卡面亮的=实际入麾下的
-  });
-
-  it("三送将路同一公式单点:盲盒路(求贤令)掷得非空池内子集,战报授已授技名", () => {
-    const e = makeEngine(13);
-    finishSetup(e);
-    const p = e.activePlayer;
-    testEngine(e).forceTurnPhase("AwaitingJinnang");
-    p.jinnangHand = ["求贤令"];
-    p.jinnangHandCount = 1;
-    e.submitCommand({ type: "useJinnang", cardId: "求贤令" });
-    expect(p.heroes.length).toBe(1);
-    const slot = p.heroes[0]!;
-    expect(slot.skillIds.length).toBeGreaterThanOrEqual(1);
-    expect(slot.skillIds).toEqual(
-      heroById(slot.heroId).skillPool.filter((id) => slot.skillIds.includes(id)),
-    );
-    // 战报=已授技口径:授【技名】…,不再拼接全池被动 desc
-    const line = e.log.find((l) => l.detail.includes("heroGrant"));
-    expect(line?.brief).toContain(`得「${heroById(slot.heroId).name}」,授`);
-    for (const id of slot.skillIds) expect(line?.brief).toContain(`【${skillById(id).name}】`);
   });
 });

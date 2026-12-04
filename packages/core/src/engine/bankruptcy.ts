@@ -155,6 +155,7 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
 function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): void {
   for (const slot of p.heroes) g.recruitedHeroIds.delete(slot.heroId);
   p.heroes = [];
+  p.skipNextDraw = false;
   if (p.jinnangHand.length > 0) {
     g.jinnangDiscard.push(...p.jinnangHand);
     p.jinnangHand = [];

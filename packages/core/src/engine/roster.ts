@@ -31,7 +31,7 @@ export interface HeroSlot {
  *  多技尾部(满池存在感)。 */
 const SKILL_DECAY_BASE = 5;
 
-/** 授技掷骰(#787,ADR-0036/ADR-0046,三送将路同一公式唯一单源):基数 k 服从几何衰减
+/** 授技掷骰(#787,ADR-0036/ADR-0046):基数 k 服从几何衰减
  *  (P(k) ∝ SKILL_DECAY_BASE^(k-1),大概率一技、小概率两技、极小概率满池,#969)——整数
  *  权重 5^(池大小-k) 求和,单掷反变换落档定 k(「至少一技」天然成立,零保底);再对池
  *  Fisher-Yates 洗牌(注入 rng,骰流序固定)取前 k 定「谁入麾下」;返回子集按池声明序
@@ -50,10 +50,7 @@ export function rollGrantedSkills(skillPool: string[], rng: () => number): strin
   return skillPool.filter((id) => picked.has(id));
 }
 
-/** 授技入麾下:建槽 + 招贤池占位 + HeroRecruited 时机(事件体
- *  skillIds=本次授技,客户端折叠不得自行重掷)。granted 必填:招贤路传候选行预掷结果
- *  (卡面亮的=实际入麾下的,#787 契约);锦囊「求贤令」由 rollGrantedSkills 现掷
- *  (将身份落定一刻同掷,结果终身不改)。调用方先写战报再入槽;掷骰只走 g.dice.nextFloat。 */
+/** 用候选行已掷定的技能入麾下，占用名将池并派发 HeroRecruited。 */
 export function grantHeroSlot(
   g: GameEngine,
   player: Player,
@@ -140,14 +137,14 @@ export function learnSkillInSlot(player: Player, heroId: string, skillId: string
   return slot;
 }
 
-/** 求书、印书与遣散共用的入位流程:造书、入珍宝位、记战报,派发 TreasureGained。 */
+/** 求书与遣散共用入册、战报及 TreasureGained 时机。 */
 export function foldSkillBookIntoTreasures(
   g: GameEngine,
   player: Player,
   skillId: string,
   heroId: string | null,
   logCopy: (bookName: string) => string,
-  auditKind: "skillBook" | "dismissBook" | "seekBook",
+  auditKind: "dismissBook" | "seekBook",
 ): void {
   const book = makeSkillBook(skillId);
   player.treasures.push(book);

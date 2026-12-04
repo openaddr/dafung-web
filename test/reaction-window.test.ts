@@ -21,6 +21,7 @@ import {
   placePlayer,
   setCash,
   setDefense,
+  setStamina,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -192,7 +193,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
 
   it.each([
     ["军情密探", "peekApplied"],
-    ["求贤令", "heroRecruited"],
+    ["求贤令", "jinnangAnnounced"],
   ] as const)("无关座位持有识破时，%s 直接结算", (cardId, effect) => {
     const e = prepared(42, SEATS3);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -208,6 +209,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     const kinds = e.snapshot().events.map((event) => event.kind);
     expect(kinds).toContain(effect);
     expect(kinds).not.toContain("reactionOpened");
+    if (cardId === "求贤令") expect(e.turnPhase).toBe("AwaitingHeroPick");
     expect(e.players[2].jinnangHand).toEqual(["识破诡计"]);
   });
 
@@ -280,7 +282,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [capTile]);
     e.respondReaction(victimSeat, false); // 不用(超时代发的同款命令)
-    expect(victim.properties[0].defense).toBe(12); // 照常结算:8 点火焰伤害扣防
+    expect(victim.properties[0].defense).toBe(17);
     expect(victim.properties[0].level).toBe(3); // 防御未归零,等级不动
     expect(victim.jinnangHand).toEqual(["识破诡计"]); // 没用牌,仍在手
     expect(e.turnPhase).toBe("Roll");
@@ -518,7 +520,7 @@ it.each([
 });
 
 describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () => {
-  it("bot 持识破自保:横征暴敛宣布即被拆,窗不同外显(bot 座位现金原样)", () => {
+  it("bot 即席识破可能使自己耗竭的短兵相接", () => {
     const e = prepared(42, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: true, guohao: "蜀" },
@@ -526,16 +528,16 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const botSeat = userSeat === 0 ? 1 : 0;
-    armUser(e, userSeat, ["横征暴敛"]);
+    armUser(e, userSeat, ["短兵相接"]);
     setHand(e, botSeat, ["识破诡计"]);
-    e.players[botSeat].cash = 500;
-    const userCashBefore = user.cash;
-    e.resolveJinnang("横征暴敛");
+    placePlayer(e, botSeat, user.position);
+    setStamina(e, botSeat, 8);
+    e.resolveJinnang("短兵相接");
+    e.resolveJinnang("短兵相接", [botSeat]);
     // bot 即席代答:窗在同调用内收掉,相位不外显
     expect(e.turnPhase).not.toBe("AwaitingReaction");
     expect(e.pendingReaction).toBeNull();
-    expect(e.players[botSeat].cash).toBe(500); // bot 自保拆掉自己那份
-    expect(user.cash).toBe(userCashBefore);
+    expect(e.players[botSeat].stamina).toBe(8);
     expect(e.jinnangDiscard).toContain("识破诡计");
   });
 
@@ -572,7 +574,7 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
     e.resolveJinnang("火烧连营", [victim.capitalIndex]); // 城指向:中心=受害者都城(#1389)
     // bot 即席「不用」:窗收掉,火烧照常结算(份=受害者都城,与 bot 无涉)
     expect(e.pendingReaction).toBeNull();
-    expect(victim.properties[0].defense).toBe(12); // 8 点火焰伤害扣防
+    expect(victim.properties[0].defense).toBe(17);
     expect(e.players[botSeat].jinnangHand).toEqual(["识破诡计"]); // bot 不替他人拆招
   });
 
@@ -681,12 +683,12 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
 
   it("识破只自保:指定自己且净值划算才拆;指定他人不拆", () => {
     const e = armCounterWindow(SEATS3, {
-      cardId: "横征暴敛",
+      cardId: "短兵相接",
       userSeat: 0,
-      targets: { kind: "seat", ids: [1, 2] },
+      targets: { kind: "seat", ids: [1] },
     });
     setHand(e, 1, ["识破诡计"]);
-    e.players[1].cash = 500;
+    setStamina(e, 1, 8);
     expect(botReactionDecision(e, 1)).toEqual({
       use: true,
       cardId: "识破诡计",
@@ -715,6 +717,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
       targets: { kind: "city", ids: [freeTile.index] },
     });
     grantProperty(e3, 1, freeTile.propertyId!, 3);
+    setDefense(e3, 1, freeTile.propertyId!, 3);
     setHand(e3, 1, ["识破诡计"]);
     expect(botReactionDecision(e3, 1)).toEqual({
       use: true,
@@ -812,7 +815,7 @@ describe("反识破链(#571/ADR-0060)", () => {
     expect(e.players[victimSeat].jinnangHand).toEqual([]); // 宣布环已扣账
     e.respondReaction(userSeat, true, "识破诡计"); // 救计
     expect(e.pendingReaction).toBeNull(); // victim 空手无人可反:站住(negatesRoot=false)→ 计恢复
-    expect(victim.properties[0].defense).toBe(12); // 火烧照常结算:8 点火焰伤害扣防
+    expect(victim.properties[0].defense).toBe(17);
     expect(e.players[userSeat].jinnangHand).toEqual([]); // 火烧+救计识破皆耗
     expect(e.players[victimSeat].jinnangHand).toEqual([]); // 被反识破也不回手
     expect(e.jinnangDiscard.filter((c) => c === "识破诡计").length).toBe(2);
@@ -827,7 +830,7 @@ describe("反识破链(#571/ADR-0060)", () => {
     expect(e2.pendingReaction).toEqual(e.pendingReaction); // counter 载荷随挂起态往返
     e2.respondReaction(userSeat, true, "识破诡计");
     expect(e2.pendingReaction).toBeNull();
-    expect(e2.players[victimSeat].properties[0].defense).toBe(12); // 恢复端结算落到恢复引擎的对象上
+    expect(e2.players[victimSeat].properties[0].defense).toBe(17);
   });
 
   it("识破横征暴敛后，第三席仍持牌也不触发反识破窗", () => {
@@ -891,10 +894,15 @@ describe("botReactionDecision 链环口径(#571)", () => {
   }
 
   it("原出牌 bot 按全部贡赋估算恢复横征暴敛", () => {
-    const e = armChainWindow(SEATS3, {
+    const seats = ["魏", "蜀", "吴", "秦", "汉", "楚", "燕"].map((guohao) => ({
+      name: guohao,
+      guohao,
+      isBot: false,
+    }));
+    const e = armChainWindow(seats, {
       rootUserSeat: 1,
       rootCardId: "横征暴敛",
-      targetSeats: [0, 2],
+      targetSeats: [0, 2, 3, 4, 5, 6],
       negatesRoot: true,
     });
     setHand(e, 1, ["识破诡计"]);
@@ -914,22 +922,22 @@ describe("botReactionDecision 链环口径(#571)", () => {
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
-  it("有实际损失的 bot 可以再次取消已经恢复的横征暴敛", () => {
+  it("面临耗竭的 bot 可以再次取消已经恢复的短兵相接", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
-      rootCardId: "横征暴敛",
-      targetSeats: [1, 2],
+      rootCardId: "短兵相接",
+      targetSeats: [1],
       negatesRoot: false,
     });
     setHand(e, 1, ["识破诡计"]);
-    e.players[1].cash = 500;
+    setStamina(e, 1, 8);
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
   });
 
   it("根计恢复后没有受到影响的 bot 放弃应答", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
-      rootCardId: "缓兵之计",
+      rootCardId: "兵粮寸断",
       targetSeats: [2],
       negatesRoot: false,
     });

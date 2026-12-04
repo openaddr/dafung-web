@@ -93,6 +93,7 @@ export interface GameSnapshot {
   rngState: number;
   players: SnapshotPlayer[];
   offeredHeroes: HeroRow[];
+  recruitmentCardId: string | null;
   // 表现态字段经 presentation 视图读(Wave3 候选4:字段已私有,序列化格式不变)
   lastRoll: DiceRoll | null;
   // lastMove 全量坐标(waypoints)随快照序列化:它是行军事件的产出
@@ -596,6 +597,9 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         p.position = ps.position;
         p.capitalIndex = ps.capitalIndex;
         p.skipTurns = ps.skipTurns;
+        if (typeof ps.skipNextDraw !== "boolean")
+          throw new Error(`快照座位 ${i} 的 skipNextDraw 缺失或无效`);
+        p.skipNextDraw = ps.skipNextDraw;
         p.resting = ps.resting;
         // heroes:槽位全量回灌(#785,直拷不回查——heroId 查无目录属数据 bug,派发时
         //        经 heroById 当场炸出,不在此静默滤除);技能标记(#1377)恢复恒置空表
@@ -639,6 +643,15 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
           throw new Error(`快照招贤候选:${h.id} 不在名将目录(HEROES 无此 id,数据 bug)`);
         return { def, skillIds: [...h.skillIds] };
       });
+    },
+  },
+  {
+    key: "recruitmentCardId",
+    read: (e) => e.recruitmentCardId,
+    write: (e, s) => {
+      if (s.recruitmentCardId !== null && typeof s.recruitmentCardId !== "string")
+        throw new Error("快照 recruitmentCardId 缺失或无效");
+      e.recruitmentCardId = s.recruitmentCardId;
     },
   },
   {

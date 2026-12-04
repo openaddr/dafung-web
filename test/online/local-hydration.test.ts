@@ -365,7 +365,8 @@ it("连环计经真实下行进入和取消目标段，提交合法整组才消�
     expect(replica().snapshot.pendingJinnang).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("Roll");
     expect(replica().snapshot.players[0].jinnangHand).toEqual([]);
-    expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5400, 5300, 4600, 5000]);
+    expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5000, 5000, 5000, 5000]);
+    expect(replica().snapshot.players.map((p) => p.stamina)).toEqual([100, 100, 90, 100]);
     const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
     expect(events.filter((event) => event.kind === "duelResolved")).toHaveLength(1);
   } finally {
@@ -376,12 +377,12 @@ it("连环计经真实下行进入和取消目标段，提交合法整组才消�
 it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", async () => {
   const { registry, room, token, engine, replica, messages, sendCommand, records } =
     await playingRoom((authority) => {
-      giveJinnang(authority, 0, ["缓兵之计"]);
+      giveJinnang(authority, 0, ["兵粮寸断"]);
       giveJinnang(authority, 1, ["识破诡计"]);
       armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     });
   try {
-    const card = { type: "useJinnang", cardId: "缓兵之计", handIndex: 0 } as const;
+    const card = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0 } as const;
     expect(await sendCommand(card)).toEqual({ ok: true });
     expect(messages.map(({ type }) => type)).toEqual(["events"]);
     expect(messages[0]).toMatchObject({
@@ -653,13 +654,13 @@ it("非校准拍房间托管元数据按变化下行,不依赖全量快照", asy
   }
 });
 
-it("袭扰归零后放逐、行殇先后下行，副本继续原出牌者回合", async () => {
+it("短兵相接归零后放逐、行殇先后下行，副本继续原出牌者回合", async () => {
   const { registry, room, token, engine, replica, messages, sendCommand, clock } =
     await playingRoom((authority) => {
       armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
       placePlayer(authority, 0, 1);
       placePlayer(authority, 1, 2);
-      giveJinnang(authority, 0, ["袭扰", "识破诡计"]);
+      giveJinnang(authority, 0, ["短兵相接", "识破诡计"]);
       giveJinnang(authority, 1, []);
       setStamina(authority, 1, 60);
       armHero(authority, 1, "caopi", ["fangzhu"]);
@@ -678,8 +679,8 @@ it("袭扰归零后放逐、行殇先后下行，副本继续原出牌者回合"
     expect(await sent).toEqual({ ok: true });
   };
   try {
-    await sendCommand({ type: "useJinnang", cardId: "袭扰", handIndex: 0 });
-    await sendCommand({ type: "useJinnang", cardId: "袭扰", handIndex: 0, targets: [1] });
+    await sendCommand({ type: "useJinnang", cardId: "短兵相接", handIndex: 0 });
+    await sendCommand({ type: "useJinnang", cardId: "短兵相接", handIndex: 0, targets: [1] });
     expect(replica().snapshot.turnPhase).toBe("AwaitingSkillChoice");
     expect(replica().snapshot.pendingSkillChoices).toEqual(engine.pendingSkillChoices);
     expect(replica().snapshot.pendingSkillChoices!.map((choice) => choice.skillId)).toEqual([

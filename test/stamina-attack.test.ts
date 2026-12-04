@@ -48,7 +48,7 @@ function project(authority: GameEngine, seat: number) {
   };
 }
 
-it("袭扰限出牌阶段，允许跨环三格的对手，拒绝射程外、休整中及己方座位", () => {
+it("短兵相接可指定三格内的对手，包括休整中的对手", () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
   placePlayer(engine, 0, 0);
@@ -56,53 +56,54 @@ it("袭扰限出牌阶段，允许跨环三格的对手，拒绝射程外、休�
   placePlayer(engine, 2, 4);
   placePlayer(engine, 3, 1);
   engine.damageStamina(3, 100, null);
+  setStamina(engine, 3, 12);
 
-  giveJinnang(engine, 0, ["袭扰", "袭扰"]);
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
+  giveJinnang(engine, 0, ["短兵相接", "短兵相接"]);
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
   expect(engine.pendingJinnang).toBeNull();
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
   expect(
     engine
       .choicesFor()
       .filter((option) => option.available && option.targetSeat != null)
       .map((option) => option.targetSeat),
-  ).toEqual([1]);
-  for (const target of [0, 2, 3]) {
-    submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [target] });
-    expect(engine.players[0].jinnangHand).toEqual(["袭扰", "袭扰"]);
+  ).toEqual([1, 3]);
+  for (const target of [0, 2]) {
+    submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [target] });
+    expect(engine.players[0].jinnangHand).toEqual(["短兵相接", "短兵相接"]);
   }
 
-  submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [1] });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
   expect(engine.players[1].stamina).toBe(90);
   expect(engine.turnPhase).toBe("AwaitingJinnang");
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
-  submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [1] });
-  expect(engine.players[1].stamina).toBe(80);
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [3] });
+  expect(engine.players[3]).toMatchObject({ stamina: 2, resting: true });
   expect(engine.turnPhase).toBe("Roll");
   expect(engine.snapshot().events.filter((event) => event.kind === "staminaChanged")).toEqual([
-    expect.objectContaining({ seat: 1, delta: -10, reason: "damage" }),
+    expect.objectContaining({ seat: 3, delta: -10, reason: "damage" }),
   ]);
 });
 
-it("目标可以识破袭扰而保住原体力", () => {
+it("目标可以识破短兵相接而保住原体力", () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(engine, 0, ["袭扰"]);
+  giveJinnang(engine, 0, ["短兵相接"]);
   giveJinnang(engine, 1, ["识破诡计"]);
 
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
-  submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [1] });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
   expect(engine.turnPhase).toBe("AwaitingReaction");
   expect(engine.players[1].stamina).toBe(100);
   submit(engine, { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
 
   expect(engine.players[1].stamina).toBe(100);
-  expect(engine.jinnangDiscard).toEqual(["袭扰", "识破诡计"]);
+  expect(engine.jinnangDiscard).toEqual(["短兵相接", "识破诡计"]);
   expect(engine.snapshot().events).toContainEqual(
     expect.objectContaining({
       kind: "jinnangVoided",
-      cardId: "袭扰",
+      cardId: "短兵相接",
       result: { kind: "whole", userSeat: 0, verdict: "failed" },
     }),
   );
@@ -112,7 +113,7 @@ it("目标可以识破袭扰而保住原体力", () => {
 it("Bot 即席让过识破后，事件批恢复权威与副本的出牌阶段", () => {
   const authority = makeEngine();
   armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(authority, 0, ["军情密探", "袭扰"]);
+  giveJinnang(authority, 0, ["军情密探", "短兵相接"]);
   giveJinnang(authority, 1, ["识破诡计"]);
   setBot(authority, 1, true);
   const { replica, apply } = project(authority, 1);
@@ -130,10 +131,10 @@ it("Bot 即席让过识破后，事件批恢复权威与副本的出牌阶段", 
   expect(replica.snapshot.players[0].jinnangHandCount).toBe(1);
 });
 
-it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续出牌", () => {
+it("短兵相接归零触发放逐，重连后只结算一次城损与休整，继续出牌", () => {
   const authority = makeEngine();
   armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(authority, 0, ["袭扰", "袭扰"]);
+  giveJinnang(authority, 0, ["短兵相接", "短兵相接"]);
   giveJinnang(authority, 1, ["识破诡计"]);
   setStamina(authority, 1, 60);
   armHero(authority, 1, "caopi", ["fangzhu"]);
@@ -143,8 +144,8 @@ it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续�
 
   const { replica, apply } = project(authority, 1);
 
-  apply(authority, { type: "useJinnang", cardId: "袭扰" });
-  apply(authority, { type: "useJinnang", cardId: "袭扰", targets: [1] });
+  apply(authority, { type: "useJinnang", cardId: "短兵相接" });
+  apply(authority, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
   apply(authority, { type: "respondReaction", seat: 1, use: false });
 
   expect(authority.turnPhase).toBe("AwaitingSkillChoice");
@@ -170,20 +171,20 @@ it("袭扰归零触发放逐，重连后只结算一次城损与休整，继续�
   expect(restored.activeIndex).toBe(0);
   expect(restored.turnPhase).toBe("AwaitingJinnang");
   expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
-  expect(restored.choicesFor().find((option) => option.id === "袭扰")?.available).toBe(true);
+  expect(restored.choicesFor().find((option) => option.id === "短兵相接")?.available).toBe(true);
 });
 
-it("袭扰攻陷城池的奖励计入回合收尾判胜，先完成行殇选择", () => {
+it("短兵相接攻陷城池的奖励计入回合收尾判胜，先完成行殇选择", () => {
   const engine = makeEngine(10200);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(engine, 0, ["袭扰"]);
+  giveJinnang(engine, 0, ["短兵相接"]);
   armHero(engine, 0, "caopi", ["xingshang"]);
   setStamina(engine, 1, 6);
   grantProperty(engine, 1, "prop-youzhou", 1);
   setDefense(engine, 1, "prop-youzhou", 3);
 
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
-  submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [1] });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
   expect(engine.findOwner("prop-youzhou")).toBe(engine.players[0]);
   expect(engine.players[0].cash).toBe(10285);
   expect(engine.players[1]).toMatchObject({ stamina: 0, resting: true, skipTurns: 2 });

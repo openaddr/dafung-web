@@ -690,7 +690,8 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     result: { kind: "whole", userSeat: 1, verdict: "voided" },
   },
   { kind: "jinnangRestored", cardId: "横征暴敛" },
-  { kind: "jinnangInflicted", cardId: "缓兵之计", targetSeat: 1 },
+  { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
+  { kind: "turnDrawSkipped" },
   { kind: "peekApplied", viewerSeat: 0, targetSeat: 1, cardId: "军情密探", hand: ["连环计"] },
   {
     kind: "reactionOpened",

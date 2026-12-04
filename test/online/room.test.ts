@@ -28,6 +28,7 @@ import {
   grantProperty,
   setDefense,
   setStamina,
+  placePlayer,
 } from "@dafung/core/engine/planter";
 import { heroSlotOf, skillMarksOf } from "@dafung/core/engine/roster";
 import {
@@ -1307,14 +1308,13 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
     const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
     const { roomId } = await playingRoom(reg);
     const e = reg.get(roomId)!.engine!;
-    // seat0 持横征暴敛(可用即用,公告开识破窗),seat1 持识破诡计(被询座位,托管代驾)
-    e.players[0].jinnangHand = ["横征暴敛"];
-    e.players[0].jinnangHandCount = 1;
-    e.players[1].jinnangHand = ["识破诡计"];
-    e.players[1].jinnangHandCount = 1;
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    placePlayer(e, 1, e.players[0].position);
+    setStamina(e, 1, 8);
+    giveJinnang(e, 0, ["短兵相接"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     await reg.setAutoPilot(roomId, 0, true);
     await reg.setAutoPilot(roomId, 1, true);
-    // 泵送:横征暴敛公告 → 反应窗 → 驱动链代发 seat1 的策略答案(估损 200 > 底价 100 → 拆)
     for (let i = 0; i < 4000 && e.players[1].jinnangHand.length > 0 && !e.isOver; i++) {
       clock.fireAll();
       await macroTick();

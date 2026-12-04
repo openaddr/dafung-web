@@ -1,6 +1,5 @@
 // 技能书全链(#1146,spec #1144 拆票 B/五)引擎单测:
-//  ① 盲盒来投位满印书:义士来投/以宝换贤/求贤令位满不再得将,该次预掷授技
-//     各印一册技能书按普通珍宝入位(零折现、不占招贤池);池空(名将已尽)折现不变。
+//  ① 求贤令开启招募，满编时可求书。
 //  ② 用书学技:出牌阶段命令,三态校验(0 名拒绝/1 名直学/多名按槽位序)、池序入槽、
 //     lastFired 照新授技同款(不落键)、用后书消耗、skillLearned 事件。
 //  ③ 同构:学技后的技能与招贤所得技同槽同账,时机派发/冷却零第二套。
@@ -15,7 +14,7 @@ import { HEROES } from "@dafung/core/engine/heroes";
 import { HERO_CAPACITY } from "@dafung/core/engine/constants";
 import { isSkillBook, makeSkillBook, SKILL_BOOK_ID_PREFIX } from "@dafung/core/engine/treasures";
 import { armHero, sweepTestHeroes, testEngine } from "@dafung/core/engine/testing";
-import { giveJinnang, grantProperty } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, grantProperty } from "@dafung/core/engine/planter";
 import { botAct } from "@dafung/core/engine/bot";
 
 // ── fixture 图:20 城全城池(招贤城 + 填充城;同 city-event.test 制式)──
@@ -99,20 +98,24 @@ function armBook(e: GameEngine, seat: number, skillId: string): void {
 
 afterEach(() => sweepTestHeroes());
 
-describe("盲盒来投位满印书(#1146)", () => {
-  it("锦囊求贤令:位满改印书(零折现);骰流=选将 1 掷 + 授技 1 掷", () => {
+describe("招募求书", () => {
+  it("求贤令在满编时仍可求一册技能书", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const user = e.activePlayer;
-    fillRoster(e, 0);
+    fillRoster(e, e.activeIndex);
     const cash0 = user.cash;
-    user.jinnangHand.push("求贤令");
-    user.jinnangHandCount = user.jinnangHand.length;
-    e.turnPhase = "AwaitingJinnang";
+    giveJinnang(e, e.activeIndex, ["求贤令", "横征暴敛"]);
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
     e.resolveJinnang("求贤令");
+    expect(e.turnPhase).toBe("AwaitingHeroPick");
+    expect(e.offeredHeroes).toEqual([]);
+    expect(user.treasures.filter(isSkillBook)).toHaveLength(0);
+    e.resolveHeroPick({ action: "seekBook" });
     expect(user.heroes.length).toBe(HERO_CAPACITY);
-    expect(user.cash).toBe(cash0); // 零折现(fallbackCash=300 不发)
-    expect(user.treasures.filter(isSkillBook).length).toBeGreaterThanOrEqual(1);
+    expect(user.cash).toBe(cash0);
+    expect(user.treasures.filter(isSkillBook)).toHaveLength(1);
+    expect(e.turnPhase).toBe("AwaitingJinnang");
   });
 });
 

@@ -834,8 +834,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       views = await pair.wait("guest 有效应答与连环计结算事件到两端", (current) =>
         current.every(
           (view) =>
-            view.snapshot!.pendingReaction === null &&
-            view.snapshot!.turnPhase !== "AwaitingReaction" &&
+            view.snapshot!.pendingReaction?.seq !== seq &&
             view.wire.events.filter((event) => event.kind === "reactionAnswered").length === 2 &&
             view.wire.events.some((event) => event.kind === "duelResolved"),
         ),
@@ -863,8 +862,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           { seat: 0, use: false },
           { seat: 1, use: false },
         ]);
-        expect(view.snapshot!.pendingReaction).toBeNull();
-        expect(view.game.snapshot!.pendingReaction).toBeNull();
+        expect(view.snapshot!.pendingReaction?.seq).not.toBe(seq);
+        expect(view.game.snapshot!.pendingReaction?.seq).not.toBe(seq);
         const drawnAfterWindow = view.wire.events.slice(eventOffsets[seat]).flatMap((event) => {
           if (event.kind !== "jinnangDrawn") return [];
           if (event.seat === seat) {

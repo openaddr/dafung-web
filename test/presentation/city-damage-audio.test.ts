@@ -132,8 +132,8 @@ it.each([
       actor: "魏",
       receipt: {
         origin: "jinnang",
-        change: "防御 40 → 35",
-        cash: [{ seat: 0, amount: 25, kind: "damage" }],
+        change: "防御 40 → 31",
+        cash: [{ seat: 0, amount: 45, kind: "damage" }],
       },
     });
   }
@@ -143,9 +143,9 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
-  setDefense(engine, 1, JINYANG, 10);
+  setDefense(engine, 1, JINYANG, 5);
   grantProperty(engine, 2, YOUZHOU, 1);
-  setDefense(engine, 2, YOUZHOU, 11);
+  setDefense(engine, 2, YOUZHOU, 6);
   giveJinnang(engine, 0, ["火烧连营"]);
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
@@ -156,12 +156,12 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
   }
   finishTurn();
   finishTurn();
-  giveJinnang(engine, 2, ["布防"]);
+  giveJinnang(engine, 2, ["布防", "布防"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
-  expect(engine.submitCommand({ type: "useJinnang", cardId: "布防" })).toBeUndefined();
-  expect(
-    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [2] }),
-  ).toBeUndefined();
+  for (let i = 0; i < 2; i++) {
+    engine.submitCommand({ type: "useJinnang", cardId: "布防" });
+    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [2] });
+  }
   finishTurn();
   giveJinnang(engine, 0, ["攻坚令"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });

@@ -136,18 +136,18 @@ function prepareStaminaAttack(stamina: number): GameEngine {
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   placePlayer(engine, 0, 1);
   placePlayer(engine, 1, 2);
-  giveJinnang(engine, 0, ["袭扰"]);
+  giveJinnang(engine, 0, ["短兵相接"]);
   armHero(engine, 1, "caopi", ["fangzhu"]);
   if (stamina !== 100) setStamina(engine, 1, stamina);
   return engine;
 }
 
 function playStaminaAttack(engine: GameEngine): void {
-  submit(engine, { type: "useJinnang", cardId: "袭扰" });
-  submit(engine, { type: "useJinnang", cardId: "袭扰", targets: [1] });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接" });
+  submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
 }
 
-it("尚未达到发动条件的放逐标记随袭扰事件更新", () => {
+it("尚未达到发动条件的放逐标记随短兵相接事件更新", () => {
   const authority = prepareStaminaAttack(100);
   const replica = seatReplicaForTest(authority, 1);
 
@@ -175,7 +175,7 @@ it("有无来源的直接体力伤害均更新放逐标记并同步每次掉体�
   );
 });
 
-it("袭扰触发放逐时按阶段停在应答，重连后续跑其余技能与出牌收尾", () => {
+it("短兵相接触发放逐时按阶段停在应答，重连后续跑其余技能与出牌收尾", () => {
   const engine = prepareStaminaAttack(45);
   SKILLS.push(...skills);
   armHero(
@@ -365,7 +365,7 @@ it("火烧连营的即时奖励触发选择，恢复后发完其余银两并烧�
   expect(restored.players[1].cash).toBe(10017);
   expect(restored.activePlayer.properties[0]).toMatchObject({
     propertyId: "prop-youzhou",
-    defense: 12,
+    defense: 17,
     burning: { sourceSeat: 0, marks: 3, progress: 0 },
   });
   expect(

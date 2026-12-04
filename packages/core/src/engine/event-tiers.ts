@@ -147,7 +147,7 @@ export const EVENT_TIERS = {
   cityDamageBonusChanged: {
     fold: "must-fold",
     fx: "silent",
-    why: "记录行动者本实际回合待用的城池伤害加成",
+    why: "记录行动者本实际回合的城池伤害加成",
   },
   propertyBurningTicked: {
     fold: "declarative",
@@ -317,7 +317,7 @@ export const EVENT_TIERS = {
   jinnangInflicted: {
     fold: "must-fold",
     fx: "presented",
-    why: "缓兵之计标记侧:目标 skipTurns+1;右栏公示中招(实际跳过另有 turnSkipped)",
+    why: "为兵粮寸断的目标登记跳过下次摸牌，右栏公示中招",
   },
   peekApplied: {
     fold: "declarative",
@@ -334,6 +334,11 @@ export const EVENT_TIERS = {
     fold: "must-fold",
     fx: "presented",
     why: "跳过消费侧 skipTurns-1(endTurn 跳过环);右栏公示跳过回合",
+  },
+  turnDrawSkipped: {
+    fold: "must-fold",
+    fx: "presented",
+    why: "清除兵粮寸断的待消费状态，右栏公示跳过摸牌",
   },
   // ── 破产族 ──
   assetLiquidated: {

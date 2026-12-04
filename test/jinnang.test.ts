@@ -65,9 +65,9 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("缓兵之计是唯一双标签牌(谋+攻)，即时牌为识破诡计和半路杀出", () => {
+  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌为识破诡计和半路杀出", () => {
     const multi = JINNANG_CARDS.filter((c) => c.tags.length === 2);
-    expect(multi.map((c) => c.id)).toEqual(["缓兵之计"]);
+    expect(multi.map((c) => c.id)).toEqual(["兵粮寸断"]);
     expect(multi[0].tags).toEqual(["谋", "攻"]);
     const instant = JINNANG_CARDS.filter((c) => c.tags.includes("即时"));
     expect(instant.map((c) => c.id).sort()).toEqual(["半路杀出", "识破诡计"]);
@@ -82,9 +82,9 @@ describe("锦囊目录(数据校验)", () => {
     for (const c of JINNANG_CARDS) {
       expect(counts.get(c.id)).toBe(c.copies);
     }
-    expect(JINNANG_CARDS.find((c) => c.id === "缓兵之计")?.copies).toBe(1);
+    expect(JINNANG_CARDS.find((c) => c.id === "兵粮寸断")?.copies).toBe(1);
     expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(3);
-    expect(JINNANG_CARDS.find((c) => c.id === "袭扰")?.copies).toBe(2);
+    expect(JINNANG_CARDS.find((c) => c.id === "短兵相接")?.copies).toBe(2);
   });
 
   it("buildJinnangDeck 同 seed 同牌序，配置的牌无遗漏", () => {
@@ -341,20 +341,27 @@ describe("锦囊使用回路(T2)", () => {
     expect(hasUsableJinnang(e)).toBe(false); // 纯反应手牌=无可用药:掷骰前不弹卷轴
   });
 
-  it("用求贤令:名将入帐(未满编时);名将已尽折现", () => {
+  it("求贤令开启招募，恢复后可确认预掷候选并接续出牌", () => {
     const e = makeEngine(42);
     finishSetup(e);
-    const p = armJinnang(e, ["求贤令"]);
-    const cashBefore = p.cash;
+    armJinnang(e, ["求贤令", "横征暴敛"]);
     e.resolveJinnang("求贤令");
-    const gotHero = p.heroes.length === 1;
-    if (gotHero) {
-      expect(p.cash).toBe(cashBefore);
-      expect(e.recruitedHeroIds.size).toBe(1);
-    } else {
-      expect(p.cash).toBe(cashBefore + 300);
-    }
-    expect(["Roll", "AwaitingJinnang"]).toContain(e.turnPhase);
+    expect(e.turnPhase).toBe("AwaitingHeroPick");
+    expect(e.activePlayer.heroes).toEqual([]);
+    expect(e.offeredHeroes).toHaveLength(3);
+    const pick = e.offeredHeroes[1];
+    const restored = makeEngine(42);
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+
+    restored.submitCommand({ type: "resolveHeroPick", index: 1 });
+
+    expect(restored.activeIndex).toBe(e.activeIndex);
+    expect(restored.turnNumber).toBe(e.turnNumber);
+    expect(restored.turnPhase).toBe("AwaitingJinnang");
+    expect(restored.activePlayer.heroes).toMatchObject([
+      { heroId: pick.def.id, skillIds: pick.skillIds },
+    ]);
+    expect(restored.activePlayer.jinnangHand).toEqual(["横征暴敛"]);
   });
 
   it("同一出牌阶段可以连续打出同标签锦囊，直至无牌可出", () => {
@@ -385,12 +392,8 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("AwaitingJinnang");
     expect(e.choicesFor().find((o) => o.id === "求贤令")?.available).toBe(true);
     e.resolveJinnang("求贤令");
-    // #188 档 3:新招名将的主动技即就绪 → 出牌阶段重算后停留(合并窗语义);今不用收卷
-    expect(["Roll", "AwaitingJinnang"]).toContain(e.turnPhase);
-    if (e.turnPhase === "AwaitingJinnang") {
-      expect(e.choicesFor().some((o) => o.available && o.skillId != null)).toBe(true);
-      e.resolveJinnang(null);
-    }
+    expect(e.turnPhase).toBe("AwaitingHeroPick");
+    e.resolveHeroPick({ action: "skip" });
     expect(e.turnPhase).toBe("Roll");
     expect(e.jinnangDiscard).toEqual(["横征暴敛", "求贤令"]);
   });
@@ -426,12 +429,12 @@ import {
   pinDice,
   setCash,
   setDefense,
+  setStamina,
 } from "@dafung/core/engine/planter";
-import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 
 // ──────────────────────────── 目标段与指向他人(T3)────────────────────────────
 describe("锦囊目标段(T3)", () => {
-  it("投石对指定敌城扣 2 点防御值，记入伤害排行并发 10 两即时奖励", () => {
+  it("投石对指定敌城扣 3 点防御值，记入伤害排行并发 15 两即时奖励", () => {
     const e = makeEngine();
     const city = e.board.at(4);
     armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -446,37 +449,33 @@ describe("锦囊目标段(T3)", () => {
     expect(e.players[1].properties).toMatchObject([
       {
         propertyId: city.propertyId,
-        defense: 38,
+        defense: 37,
         burning: null,
-        damageRanking: [{ seat: 0, damage: 2 }],
+        damageRanking: [{ seat: 0, damage: 3 }],
       },
     ]);
-    expect(e.players[0].cash).toBe(cash + 10);
+    expect(e.players[0].cash).toBe(cash + 15);
     expect(e.players[0].jinnangHand).toEqual([]);
   });
 
-  it("缓兵之计入目标段:候选含国号+作罢;选定后 skipTurns+1", () => {
+  it("兵粮寸断可指定一名在场玩家，作罢保留牌，生效后登记跳过摸牌", () => {
     const e = makeEngine(42);
     finishSetup(e);
     e.resolveJinnang(null); // 清开局相位
-    armJinnang(e, ["缓兵之计"]);
-    e.resolveJinnang("缓兵之计"); // 选牌 → 入目标段
+    armJinnang(e, ["兵粮寸断"]);
+    e.resolveJinnang("兵粮寸断"); // 选牌 → 入目标段
     expect(e.turnPhase).toBe("AwaitingJinnang");
-    expect(e.pendingJinnang).toMatchObject({ cardId: "缓兵之计" });
+    expect(e.pendingJinnang).toMatchObject({ cardId: "兵粮寸断" });
     const targets = e.choicesFor().filter((o) => o.targetSeat != null);
-    expect(targets.length).toBe(2); // 2 人局:另一个 + 自己(自己灰置)
-    expect(targets.find((o) => o.targetSeat === 0)?.available).toBe(false);
-    expect(targets.find((o) => o.targetSeat === 0)?.reason).toBe("不能指定自己");
-    expect(targets.find((o) => o.targetSeat === 1)?.available).toBe(true);
+    expect(targets.filter((o) => o.available).map((o) => o.targetSeat)).toEqual([0, 1]);
     // 作罢:牌保留,回卡牌段(牌仍可用 → 停留相位)
-    e.resolveJinnang("缓兵之计", undefined, true);
+    e.resolveJinnang("兵粮寸断", undefined, true);
     expect(e.pendingJinnang).toBeNull();
-    expect(e.activePlayer.jinnangHand).toContain("缓兵之计");
+    expect(e.activePlayer.jinnangHand).toContain("兵粮寸断");
     expect(e.turnPhase).toBe("AwaitingJinnang");
-    // 再选牌进目标段并选定:skipTurns+1
-    e.resolveJinnang("缓兵之计");
-    e.resolveJinnang("缓兵之计", [1]);
-    expect(e.players[1].skipTurns).toBe(1);
+    e.resolveJinnang("兵粮寸断");
+    e.resolveJinnang("兵粮寸断", [1]);
+    expect(e.players[1]).toMatchObject({ skipNextDraw: true, skipTurns: 0 });
     expect(e.turnPhase).toBe("Roll");
     expect(e.activePlayer.jinnangHand).toEqual([]);
   });
@@ -536,7 +535,7 @@ describe("锦囊目标段(T3)", () => {
     expect(e.activePlayer.jinnangHand).toContain("火烧连营");
   });
 
-  it("溅射矩阵(#1389):中心+前方 1、2 格有主城各挨 8 点火焰伤害;中心无主=免伤锚(不调单点)而邻居受击;战报逐城一行", () => {
+  it("无主城作火源，前方 1、2 格有主城各受 3 点火焰伤害并燃烧", () => {
     const e = makeEngine(42);
     finishSetup(e);
     e.resolveJinnang(null);
@@ -558,16 +557,19 @@ describe("锦囊目标段(T3)", () => {
     beginGameEventBatch(e);
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [centerTile.index]); // 城指向:提交目标城 tileIndex
-    // 中心无主:免伤(无持有产生),前两格各挨 8 点:防御 20→12
     expect(e.findOwner(centerTile.propertyId!)).toBeNull();
-    expect(n1.defense).toBe(12);
-    expect(n2.defense).toBe(12);
+    for (const city of [n1, n2]) {
+      expect(city).toMatchObject({
+        defense: 17,
+        burning: { sourceSeat: e.activeIndex, marks: 3 },
+      });
+    }
     // 战报逐城一行(来源段「使用锦囊【火烧连营】」):无主中心免于火焰行 + 两行受击果
     const fireLines = e.log.filter((l) => l.detail.includes("jinnangFireWall"));
     expect(fireLines.length).toBe(3);
     expect(e.log.some((l) => l.brief.includes(`「${centerTile.name}」无主,免于火焰`))).toBe(true);
-    expect(e.log.filter((l) => l.brief.includes(`「${at(1).name}」防御值降至 12`)).length).toBe(1);
-    expect(e.log.filter((l) => l.brief.includes(`「${at(2).name}」防御值降至 12`)).length).toBe(1);
+    expect(e.log.filter((l) => l.brief.includes(`「${at(1).name}」防御值降至 17`)).length).toBe(1);
+    expect(e.log.filter((l) => l.brief.includes(`「${at(2).name}」防御值降至 17`)).length).toBe(1);
   });
 
   it("火烧连营攻陷 1 级非都城，原城主仍持有防御打空的都城", () => {
@@ -668,10 +670,10 @@ describe("锦囊目标段(T3)", () => {
       level: 2,
       defense: 30,
     });
-    // 己城照烧，防御 30→22（等级不动）
+    // 己城照烧，防御 30→27
     expect(user.properties.find((h) => h.propertyId === ownTile.propertyId)).toMatchObject({
       level: 2,
-      defense: 22,
+      defense: 27,
     });
     // 恰一条 PropertyDemolished(都城);己城纯扣防 absorbed 不派
     expect(entries.filter((x) => x.moment === "PropertyDemolished").map((x) => x.ctx)).toEqual([
@@ -682,7 +684,7 @@ describe("锦囊目标段(T3)", () => {
         l.brief.includes(`「${e.board.at(victim.capitalIndex).name}」城防降为 2 级`),
       ),
     ).toBe(true);
-    expect(e.log.some((l) => l.brief.includes(`「${ownTile.name}」防御值降至 22`))).toBe(true);
+    expect(e.log.some((l) => l.brief.includes(`「${ownTile.name}」防御值降至 27`))).toBe(true);
   });
 
   it("横征暴敛:全体域无目标段直接执行;上限=现金", () => {
@@ -697,28 +699,24 @@ describe("锦囊目标段(T3)", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
-    const payer = e.players[others[0]];
-    payer.cash = 80; // 不足 200 → 倾囊 80
-    // 其余他座:手牌清空(无人持识破不开反应窗,识破免征见 reaction-window.test)、
-    // 现金清零(缴 0,钉「上限=现金」口径)
-    for (const seat of others.slice(1)) {
-      e.players[seat].jinnangHand = [];
-      e.players[seat].jinnangHandCount = 0;
-      e.players[seat].cash = 0;
-    }
+    const [poor, rich] = others;
+    setCash(e, poor, 8);
+    setCash(e, rich, 80);
+    for (const seat of others) giveJinnang(e, seat, []);
     const before = user.cash;
     e.resolveJinnang("横征暴敛"); // 无目标段:一次提交即执行
     expect(e.pendingJinnang).toBeNull();
-    expect(payer.cash).toBe(0);
-    expect(user.cash).toBe(before + 80);
+    expect(e.players[poor].cash).toBe(0);
+    expect(e.players[rich].cash).toBe(60);
+    expect(user.cash).toBe(before + 28);
   });
 
-  it("缓兵之计选目标时牌位随快照往返", () => {
+  it("兵粮寸断选目标时牌位随快照往返", () => {
     const e = makeEngine(42);
     finishSetup(e);
     e.resolveJinnang(null);
-    armJinnang(e, ["缓兵之计"]);
-    e.resolveJinnang("缓兵之计");
+    armJinnang(e, ["兵粮寸断"]);
+    e.resolveJinnang("兵粮寸断");
     const e2 = makeEngine(1);
     e2.restoreFromSnapshot(e.snapshot());
     expect(e2.pendingJinnang).toEqual(e.pendingJinnang);
@@ -782,7 +780,7 @@ describe("连环计·二虎竞食(T4)", () => {
     expect(() => invalid.restoreFromSnapshot(saved)).toThrow("缺有效牌位");
   });
 
-  it("一次提交两位诸侯，交换点选顺序仍把同一组骰点与银两交给同一座位", () => {
+  it("一次提交两位诸侯，交换点选顺序仍把同一组骰点交给同一座位，败者损失体力", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const play = { type: "useJinnang", cardId: "连环计", handIndex: 0 } as const;
     for (const targets of [
@@ -807,7 +805,8 @@ describe("连环计·二虎竞食(T4)", () => {
 
       expect(e.pendingJinnang).toBeNull();
       expect(e.activePlayer.jinnangHand).toEqual([]);
-      expect(e.players.map(({ cash }) => cash)).toEqual([10400, 8300, 8600]);
+      expect(e.players.map(({ cash }) => cash)).toEqual([10000, 8000, 9000]);
+      expect(e.players.map(({ stamina }) => stamina)).toEqual([100, 100, 90]);
       expect(e.gameEvents).toContainEqual(
         expect.objectContaining({
           kind: "duelResolved",
@@ -821,53 +820,30 @@ describe("连环计·二虎竞食(T4)", () => {
     }
   });
 
-  it.each<{ loserCash: number; balances: number[]; payments: [string, number][] }>([
-    {
-      loserCash: 900,
-      balances: [10400, 500, 10300],
-      payments: [
-        ["秦", -400],
-        ["魏", 400],
-      ],
-    },
-    {
-      loserCash: 125,
-      balances: [10125, 0, 10300],
-      payments: [
-        ["秦", -125],
-        ["魏", 125],
-      ],
-    },
-    { loserCash: 0, balances: [10000, 0, 10300], payments: [] },
-  ])(
-    "秦有 $loserCash 两时，连环计公开日志与座位余额按实赔对账",
-    ({ loserCash, balances, payments }) => {
-      const seats = ["魏", "秦", "蜀"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
-      const e = makeEngine(11, seats);
-      finishSetup(e);
-      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-      giveJinnang(e, 0, ["连环计"]);
-      giveJinnang(e, 1, []);
-      giveJinnang(e, 2, []);
-      setCash(e, 0, 10000);
-      setCash(e, 1, loserCash);
-      setCash(e, 2, 10000);
-      pinDice(e, "duel", [6, 2]);
+  it("连环计令败者耗竭时，城损记给拼点胜者", () => {
+    const seats = ["魏", "秦", "蜀"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
+    const e = makeEngine(11, seats);
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["连环计"]);
+    setCash(e, 1, 0);
+    setStamina(e, 1, 6);
+    grantProperty(e, 1, "prop-jinyang", 2);
+    setDefense(e, 1, "prop-jinyang", 2);
+    pinDice(e, "duel", [6, 2]);
 
-      const play = { type: "useJinnang", cardId: "连环计", handIndex: 0 } as const;
-      e.submitCommand(play);
-      const logOffset = projectSeatSummary(e, 1).log.length;
-      e.submitCommand({ ...play, targets: [1, 2] });
+    e.submitCommand({ type: "useJinnang", cardId: "连环计" });
+    e.submitCommand({ type: "useJinnang", cardId: "连环计", targets: [1, 2] });
 
-      const summary = projectSeatSummary(e, 1);
-      const amounts = summary.log
-        .slice(logOffset)
-        .filter((line) => line.amount !== undefined)
-        .map(({ player, amount }) => [player, amount]);
-      expect(summary.players.map((player) => player.cash)).toEqual(balances);
-      expect(amounts).toEqual([["蜀", 300], ...payments]);
-    },
-  );
+    expect(e.players[1]).toMatchObject({
+      stamina: 0,
+      cash: 0,
+      resting: true,
+      properties: [{ propertyId: "prop-jinyang", damageRanking: [{ seat: 2, damage: 2 }] }],
+    });
+    expect(e.gameEvents).toContainEqual(
+      expect.objectContaining({ kind: "exhaustionResolved", seat: 1, sourceSeat: 2 }),
+    );
+  });
 
   it("两人局连环计灰置「对手不足」(可用目标 <2)", () => {
     const e = makeEngine(42);

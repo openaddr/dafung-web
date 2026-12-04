@@ -13,14 +13,14 @@ import { SCROLL_TESTIDS as T } from "./testids";
 import "./recruitment-scroll.css";
 
 interface HeroPickScrollProps {
-  tileName: string;
+  sourceLabel: string;
   view: RecruitmentInteractionView;
   interactive: boolean;
   onIntent: (intent: SeatIntent) => void;
 }
 
 export function HeroPickScroll({
-  tileName,
+  sourceLabel,
   view: { options, selectedCandidate, canConfirm },
   interactive,
   onIntent,
@@ -33,7 +33,7 @@ export function HeroPickScroll({
       title="招募"
       className="recruitment-shell"
       testid={T.heroPickScroll}
-      headingAside={<span className="recruitment-city">{tileName}</span>}
+      headingAside={<span className="recruitment-city">{sourceLabel}</span>}
       footer={
         <div className="recruitment-actions">
           {otherActions.map((option) => (

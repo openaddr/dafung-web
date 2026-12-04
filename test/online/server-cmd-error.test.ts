@@ -20,7 +20,7 @@ import { OnlineClient } from "../../scripts/online-client";
 import { FaultProxy } from "../../scripts/fault-proxy";
 import { MAP } from "../../scripts/engine-helpers";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, setStamina } from "@dafung/core/engine/planter";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import {
@@ -116,9 +116,11 @@ async function recoveryFixture(roomsDir: string, pendingAutoPilot = false) {
     );
   if (pendingAutoPilot) {
     armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-    giveJinnang(engine, 0, ["横征暴敛"]);
+    giveJinnang(engine, 0, ["连环计"]);
+    setStamina(engine, 1, 8);
     for (const seat of [1, 2]) giveJinnang(engine, seat, ["识破诡计"]);
-    await registry.applyCommand(roomId, { type: "useJinnang", cardId: "横征暴敛" });
+    await registry.applyCommand(roomId, { type: "useJinnang", cardId: "连环计" });
+    await registry.applyCommand(roomId, { type: "useJinnang", cardId: "连环计", targets: [1, 2] });
     // 模拟托管已保存、下一拍代答前进程中断，归档仍欠最后一行。
     const record = persistence.load(roomId)!;
     persistence.save({ ...record, autoPilot: [1] });

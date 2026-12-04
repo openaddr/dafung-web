@@ -223,7 +223,7 @@ export const SKILLS: SkillDef[] = [
     stage: "during",
     effect: "xingshangOffer",
     // scope="others":主体=被跳者,自己休整不触发;原因过滤(只认耗竭)在效果内判——
-    // 缓兵之计的跳过(jinnang)与行殇本笔(xingshang)均不触发。
+    // 行殇只响应耗竭休整造成的跳过。
     scope: "others",
   },
   // ── 静态被动(#1390,spec #1386 周瑜重做):持有即恒常,无时机/无结算/无冷却——

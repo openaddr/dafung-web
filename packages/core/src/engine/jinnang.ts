@@ -38,22 +38,22 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停
-  | { kind: "grantHero"; fallbackCash: number } // 求贤令:招贤一枚,名将尽折现
+  | { kind: "recruit" }
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
-  | { kind: "staminaDamage"; damage: number; range: number } // 袭扰:近距离对手损失体力
+  | { kind: "staminaDamage"; damage: number; range: number }
   | { kind: "fireWall"; damage: number } // 火烧连营的逐城伤害由 fireWallSplashCities 确定受击城
   | { kind: "cityDamage"; damage: number; maxDistance: number | null }
   | { kind: "cityDefenseRecovery"; amount: number; maxDistance: number | null }
   | { kind: "cityDamageBonus"; amount: number }
   | { kind: "fortify"; amount: number }
   | { kind: "purify" }
-  | { kind: "skipTurn" } // 缓兵之计:目标下回合被跳过
+  | { kind: "skipDraw" }
   | { kind: "extraTurn" } // 挟天子以令诸侯:结束出牌阶段，本回合收尾后接续额外回合
   | { kind: "marchBonus"; steps: number }
   | { kind: "staminaRecovery"; amount: number }
   | { kind: "peek" } // 军情密探:即时窥探目标锦囊手牌一次(#575,窥探弹层 viewer-only 演出)
-  | { kind: "duel"; winnerBankGain: number; loserPaysUser: number }; // 连环计:二虎竞食
+  | { kind: "duel"; damage: number };
 
 interface JinnangCardDef {
   id: string; // 中文,自带因果
@@ -65,25 +65,23 @@ interface JinnangCardDef {
   effect: JinnangEffect;
 }
 
-const LIANHUAN_WINNER_CASH = 300;
-const LIANHUAN_LOSER_CASH = 400;
-const LEVY_CASH = 200;
-const HERO_POOL_EMPTY_CASH = 300;
-const FIRE_WALL_DAMAGE = 8;
+const LIANHUAN_DAMAGE = 10;
+const LEVY_CASH = 20;
+const FIRE_WALL_DAMAGE = 3;
 export const FIRE_WALL_RANGE = 2;
 const fireWallSteps = Array.from({ length: FIRE_WALL_RANGE }, (_, i) => i + 1).join("、");
-const XIRAO_DAMAGE = 10;
-const XIRAO_RANGE = 3;
-const STONE_SHOT_DAMAGE = 2;
-const RAM_DAMAGE = 5;
+const SKIRMISH_DAMAGE = 10;
+const SKIRMISH_RANGE = 3;
+const STONE_SHOT_DAMAGE = 3;
+const RAM_DAMAGE = 9;
 const RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
 const RATIONS_STAMINA = 10;
 const SIEGE_ORDER_BONUS = 1;
 const FORTIFY_REDUCTION = 1;
-const CITY_MEND_DEFENSE = 2;
-const REINFORCE_DEFENSE = 5;
-const REINFORCE_RANGE = 2;
+const CITY_MEND_DEFENSE = 9;
+const CITY_MEND_RANGE = 2;
+const REINFORCE_DEFENSE = 3;
 
 /** 在库锦囊，按 copies 展开。 */
 export const JINNANG_CARDS: JinnangCardDef[] = [
@@ -92,12 +90,8 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "two-others",
-    text: `二虎竞食:指定两名其他诸侯拼点,胜者得 ${LIANHUAN_WINNER_CASH} 两,败者向你赔 ${LIANHUAN_LOSER_CASH} 两;平局则此计作废。`,
-    effect: {
-      kind: "duel",
-      winnerBankGain: LIANHUAN_WINNER_CASH,
-      loserPaysUser: LIANHUAN_LOSER_CASH,
-    },
+    text: `指定两名其他诸侯拼点，胜者使败者损失 ${LIANHUAN_DAMAGE} 点体力。平局时此计作废。`,
+    effect: { kind: "duel", damage: LIANHUAN_DAMAGE },
   },
   {
     id: "军情密探",
@@ -108,19 +102,19 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     effect: { kind: "peek" },
   },
   {
-    id: "缓兵之计",
+    id: "兵粮寸断",
     copies: 1,
     tags: ["谋", "攻"],
     targetDomain: "one",
-    text: "拖刀之计:指定一名其他诸侯,其下回合被跳过。",
-    effect: { kind: "skipTurn" },
+    text: "指定一名玩家，该玩家下一回合跳过摸牌阶段。",
+    effect: { kind: "skipDraw" },
   },
   {
     id: "横征暴敛",
     copies: 2,
     tags: ["攻"],
     targetDomain: "all-others",
-    text: `强征贡赋:其余所有诸侯各向你缴纳 ${LEVY_CASH} 两;现金不足者倾囊而付。`,
+    text: `获取每名其他诸侯 ${LEVY_CASH} 两银子。`,
     effect: { kind: "levyAll", amount: LEVY_CASH },
   },
   {
@@ -136,16 +130,16 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `火烧营寨:指定任意一座城为火源，对火源及其前方第 ${fireWallSteps} 格上的有主城各造成 ${FIRE_WALL_DAMAGE} 点火焰伤害，己城也会受伤。实际扣防且未破防的城施加燃烧，若已燃烧则续火。`,
+    text: `指定任意一座城，对此城及其前方第 ${fireWallSteps} 格上的有主城池各造成 ${FIRE_WALL_DAMAGE} 点火焰伤害，并施加燃烧效果。`,
     effect: { kind: "fireWall", damage: FIRE_WALL_DAMAGE },
   },
   {
-    id: "袭扰",
+    id: "短兵相接",
     copies: 2,
     tags: ["攻"],
     targetDomain: "one",
-    text: `短兵袭扰:指定 ${XIRAO_RANGE} 格内一名未休整的其他诸侯，使其损失 ${XIRAO_DAMAGE} 点体力。`,
-    effect: { kind: "staminaDamage", damage: XIRAO_DAMAGE, range: XIRAO_RANGE },
+    text: `指定 ${SKIRMISH_RANGE} 格内一名其他诸侯，使其损失 ${SKIRMISH_DAMAGE} 点体力。`,
+    effect: { kind: "staminaDamage", damage: SKIRMISH_DAMAGE, range: SKIRMISH_RANGE },
   },
   {
     id: "识破诡计",
@@ -160,7 +154,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 3,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "他人行军途经你的城时，可在反应窗打出，使其立即止步，并在此城结算。",
+    text: "其他玩家途经你的城池时使用，使其到达此城池并停止行军。",
     effect: { kind: "ambush" },
   },
   {
@@ -168,15 +162,15 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["援"],
     targetDomain: "self",
-    text: `张榜求贤:随机招来一名名将。麾下满编时将其授技印成书，名将已尽时折现 ${HERO_POOL_EMPTY_CASH} 两。`,
-    effect: { kind: "grantHero", fallbackCash: HERO_POOL_EMPTY_CASH },
+    text: "你触发一次招募。",
+    effect: { kind: "recruit" },
   },
   {
     id: "挟天子以令诸侯",
     copies: 1,
     tags: ["谋"],
     targetDomain: "self",
-    text: "奉诏行事:出牌阶段，对自己使用。此牌生效后，立即结束你的出牌阶段。本回合结算完毕后，你获得一个额外回合。",
+    text: "立即结束你的出牌阶段，本回合结算完毕后，你获得一个额外回合。",
     effect: { kind: "extraTurn" },
   },
   {
@@ -216,7 +210,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "self",
-    text: `本回合内，下一次以你为来源的城池伤害 +${SIEGE_ORDER_BONUS}。`,
+    text: `本回合内，你对城池造成的伤害 +${SIEGE_ORDER_BONUS}。`,
     effect: { kind: "cityDamageBonus", amount: SIEGE_ORDER_BONUS },
   },
   {
@@ -232,20 +226,20 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定一座城池，恢复其 ${CITY_MEND_DEFENSE} 点防御值。`,
-    effect: { kind: "cityDefenseRecovery", amount: CITY_MEND_DEFENSE, maxDistance: null },
+    text: `指定 ${CITY_MEND_RANGE} 格以内一座城池，恢复其 ${CITY_MEND_DEFENSE} 点防御值。`,
+    effect: {
+      kind: "cityDefenseRecovery",
+      amount: CITY_MEND_DEFENSE,
+      maxDistance: CITY_MEND_RANGE,
+    },
   },
   {
-    id: "驰援",
+    id: "增援",
     copies: 2,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定 ${REINFORCE_RANGE} 格以内一座城池，恢复其 ${REINFORCE_DEFENSE} 点防御值。`,
-    effect: {
-      kind: "cityDefenseRecovery",
-      amount: REINFORCE_DEFENSE,
-      maxDistance: REINFORCE_RANGE,
-    },
+    text: `指定一座城池，恢复其 ${REINFORCE_DEFENSE} 点防御值。`,
+    effect: { kind: "cityDefenseRecovery", amount: REINFORCE_DEFENSE, maxDistance: null },
   },
   {
     id: "净化",

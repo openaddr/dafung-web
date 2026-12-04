@@ -50,14 +50,7 @@ interface JinnangIntent {
   targets?: number[];
 }
 
-/** 锦囊策略表(#148):横征暴敛=可用即用;连环计=现金最高的两人相咬、次富者现金 ≥
- *  败者赔款(对表 loserPaysUser)才值得(可用目标 <2 → 不用);窃玉=珍宝最多者;火烧=城最多者;缓兵=仅对当前身价
- *  领先者(netWorth=现金,单口径;自己是领先者则无的放矢);密探=自己手牌 ≥2 才用;
- *  求贤=可用即用。并列一律取座位序小者(输入保持座位序 + 稳定排序,禁
- *  Math.random,重放安全)。
- *  目标候选的可达性预筛(非己/存活/有珍宝/有城)是 choices.ts jinnangTargetOk 的
- *  公开信息镜像,只用于「用不用 + 偏好序」;提交时引擎按目标段选项集复验。
- *  (#281:免战金牌退役,原「现金低于中位数开盾」分支随之删除;反应锦囊不经出牌阶段。) */
+/** 目标排序按座位打破平局，提交时由引擎按选项集校验目标。 */
 export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent {
   const def = jinnangCardOf(cardId);
   const me = engine.activePlayer;
@@ -69,18 +62,20 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     [...others].sort((a, b) => key(b) - key(a)); // 稳定排序:并列保持座位序(序小在前)
   switch (def.effect.kind) {
     case "levyAll": // 横征暴敛:可用即用
-    case "grantHero": // 求贤令:可用即用
+    case "recruit": // 求贤令:可用即用
     case "extraTurn": // 挟天子以令诸侯:可用即用
     case "marchBonus":
     case "staminaRecovery":
     case "cityDamageBonus":
       return { use: true };
-    case "skipTurn": {
-      // 缓兵之计:仅当目标当前身价领先;自己领先则无人值得拖
+    case "skipDraw": {
       const leader = [...engine.players]
         .map((t, seat) => ({ t, seat }))
+        .filter(({ t }) => !t.isBankrupt)
         .sort((a, b) => netWorth(b.t) - netWorth(a.t))[0];
-      return leader.seat === mySeat ? { use: false } : { use: true, targets: [leader.seat] };
+      return leader.seat === mySeat || leader.t.skipNextDraw
+        ? { use: false }
+        : { use: true, targets: [leader.seat] };
     }
     case "stealTreasure": {
       // 窃玉偷香:珍宝最多者(无珍宝者不入选)
@@ -91,7 +86,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     }
     case "staminaDamage": {
       const targets = byKeyDesc(({ t }) => -t.stamina)
-        .filter(({ seat }) => jinnangTargetOk(engine, mySeat, seat, def.effect).ok)
+        .filter(
+          ({ t, seat }) => t.stamina > 0 && jinnangTargetOk(engine, mySeat, seat, def.effect).ok,
+        )
         .map(({ seat }) => seat);
       return { use: targets.length > 0, targets };
     }
@@ -147,13 +144,10 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         targets: byKeyDesc(({ t }) => t.cash).map(({ seat }) => seat),
       };
     case "duel": {
-      // 连环计:现金最高的两人相咬;次富者现金低于败者赔款(门槛对表 jinnang.ts
-      // loserPaysUser,#299 不再写死 400)或可用目标 <2 → 不用
-      const { loserPaysUser } = def.effect; // case 已收窄为 duel 变体
-      const ranked = byKeyDesc(({ t }) => t.cash);
+      const targets = byKeyDesc(({ t }) => t.cash).slice(0, 2);
       return {
-        use: ranked.length >= 2 && ranked[1].t.cash >= loserPaysUser,
-        targets: ranked.slice(0, 2).map(({ seat }) => seat),
+        use: targets.length === 2 && targets.some(({ t }) => t.stamina > 0),
+        targets: targets.map(({ seat }) => seat),
       };
     }
     case "counter":
@@ -166,13 +160,7 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
 /** 反应窗用牌决策只携带所选锦囊及其牌位。 */
 type ReactionDecision = Omit<ReactionAnswer, "seat">;
 
-/** 识破估损常数与推导(#281 bot 口径,#299 对表去写死):只影响 bot 出牌倾向,不影响引擎语义。
- *  counterCardValue=一张防御牌留到手的价值底价(估损不抵底价就不拆;无真实数值表可读,
- *  取轻度失银事件 ±100~200 两行情区间的下沿作保守底价);
- *  skipTurn=被跳一回合的机会成本粗估(无真实数值表可读,按都城补给单跳 200~400 两档的
- *  下沿取 200——白扔一次补给级收入);
- *  duel=被卷入连环计拼点的期望损失,对表推导见 counterLossEstimate 的 duel 分支
- *  (等概率胜:国库 +winnerBankGain / 负:向使用者赔 loserPaysUser)。 */
+/** 识破的牌值底价按轻度失银估算，跳过整个回合按一次都城补给的下沿估算。 */
 const EST_COUNTER_CARD_VALUE = 100;
 const EST_SKIP_TURN_LOSS = 200;
 /** 每点非致耗竭伤害的识破估值。 */
@@ -197,22 +185,16 @@ function cityAttackCounterValue(
     const city = engine.catalog.get(propertyId);
     if (city === null) throw new Error(`bot 估损:城 ${propertyId} 不在 catalog`);
     const { level, defense } = holding;
-    const directDamage =
-      effect.kind === "cityDamage"
-        ? cityDefenseLoss(holding, effect.damage, engine.cityDamageBonus)
-        : null;
+    const directDamage = cityDefenseLoss(holding, effect.damage, engine.cityDamageBonus);
     const breachValue =
-      directDamage !== null && directDamage < defense
+      directDamage < defense
         ? 0
         : level > INITIAL_CITY_LEVEL
           ? sellValueOf(city, level) - sellValueOf(city, level - 1)
           : tileIndex === owner.capitalIndex
             ? 0
             : sellValueOf(city, level);
-    const value =
-      directDamage === null
-        ? breachValue
-        : breachValue + directDamage * CITY_IMMEDIATE_REWARD_PER_POINT;
+    const value = breachValue + directDamage * CITY_IMMEDIATE_REWARD_PER_POINT;
     total += restoring && owner === player ? -value : value;
   }
   return total;
@@ -225,26 +207,26 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
   switch (def.effect.kind) {
     case "levyAll":
       return Math.min(def.effect.amount, me.cash);
-    case "skipTurn":
+    case "skipDraw":
+      return me.skipNextDraw ? 0 : EST_COUNTER_CARD_VALUE;
     case "extraTurn":
       return EST_SKIP_TURN_LOSS;
     case "staminaDamage":
-      return def.effect.damage >= me.stamina
-        ? EXHAUSTION_REST_TURNS * EST_SKIP_TURN_LOSS
-        : def.effect.damage * EST_STAMINA_DAMAGE_PER_POINT;
     case "duel": {
-      // 期望损失对表推导(#299):等概率胜(国库 +winnerBankGain)/负(赔 loserPaysUser)
-      // → 期望净收益 (winnerBankGain − loserPaysUser)/2,损失取其相反数;
-      // 连环计 300/400 下 = 50(旧写死常数的来历),改表自动跟随
-      const { winnerBankGain, loserPaysUser } = def.effect;
-      return (loserPaysUser - winnerBankGain) / 2;
+      if (me.stamina === 0) return 0;
+      const loss =
+        def.effect.damage >= me.stamina
+          ? EXHAUSTION_REST_TURNS * EST_SKIP_TURN_LOSS
+          : def.effect.damage * EST_STAMINA_DAMAGE_PER_POINT;
+      // 两枚六面骰共有 15/36 种结果让这一席落败。
+      return def.effect.kind === "duel" ? (loss * 15) / 36 : loss;
     }
     case "stealTreasure":
       return me.treasures.length > 0
         ? Math.min(...me.treasures.map((t) => guidePriceOf(t.level)))
         : 0;
     case "peek":
-    case "grantHero":
+    case "recruit":
     case "marchBonus":
     case "staminaRecovery":
     case "cityDamageBonus":
@@ -279,7 +261,7 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
     throw new Error(`锦囊【${cardId}】的城池效果缺少识破估值`);
   }
   if (!restoring) return targets.ids.includes(seat) ? counterLossEstimate(engine, seat, cardId) : 0;
-  if (effect.kind === "levyAll")
+  if (effect.kind === "levyAll" || effect.kind === "duel")
     return targets.ids.reduce(
       (sum, target) => sum + counterLossEstimate(engine, target, cardId),
       0,
@@ -314,7 +296,7 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
 
 /** 「你可」待决决策(#1377,与 botReactionDecision 同形制:纯函数、不掷骰、确定性,
  *  托管/接管代驾与 bot 座位同走本决策):行殇恒发动(零成本,目标=载荷既定被跳者);
- *  放逐攒满即发动,目标=身价领跑者(netWorth 单口径,与缓兵之计同一排序公式,
+ *  放逐攒满即发动,目标=身价领跑者(netWorth 单口径,
  *  并列取座位序小者;目标域合法子集=存活非己,领跑者出局/自己领跑时取排序首位
  *  合法目标)。无合法目标(全场皆己/出局)才放弃(标记保留,再攒再问)。 */
 export function botSkillChoiceDecision(

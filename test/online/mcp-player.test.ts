@@ -253,7 +253,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
       expect.objectContaining({ brief: expect.stringContaining("横征暴敛") }),
     );
     expect(levyLog.entries.map(({ category }) => category)).not.toContain("cmd");
-    expect(afterLevy.snapshot.players.map((p) => p.cash)).toEqual([cash[0] - 200, cash[1] + 200]);
+    expect(afterLevy.snapshot.players.map((p) => p.cash)).toEqual([cash[0] - 20, cash[1] + 20]);
     expect((await readSeats(guest)).hand).toHaveLength(activeHandCount - 1);
     expect(await act(guest, { type: "pass" }, afterLevy.decisionPoint)).toMatchObject({
       receipt: { outcome: "accepted" },
@@ -301,7 +301,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         winner: "p0",
         winReason: "TargetNetWorth",
       });
-      expect(end.view.snapshot.players[0].netWorth).toBe(3900);
+      expect(end.view.snapshot.players[0].netWorth).toBe(4080);
       expect(end.events.find(({ kind }) => kind === "gameOver")).toMatchObject({
         seat: 0,
         reason: "TargetNetWorth",

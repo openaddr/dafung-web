@@ -59,7 +59,7 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   const sourceCash = restored.players[0].cash;
   expect(restored.snapshot().cityDamageBonus).toBe(1);
   expect(findHolding(restored.players[1], CITY)).toMatchObject({
-    defense: 32,
+    defense: 37,
     fortification: 2,
     burning: { sourceSeat: 0, marks: 3, progress: 2 },
   });
@@ -69,13 +69,32 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   expect(restored.snapshot().cityDamageBonus).toBe(0);
   const holding = findHolding(restored.players[1], CITY);
   expect(holding).toMatchObject({
-    defense: 32,
-    damageRanking: [{ seat: 0, damage: 8 }],
+    defense: 37,
+    damageRanking: [{ seat: 0, damage: 3 }],
     burning: { sourceSeat: 0, marks: 2, progress: 0 },
   });
   expect(holding).not.toHaveProperty("fortification");
   expect(restored.players[0].cash).toBe(sourceCash);
   expect(restored.gameEvents.filter(({ kind }) => kind === "propertyDamaged")).toEqual([]);
+});
+
+it("攻坚令在本回合的每笔城池伤害中生效，额外回合开始时清除", () => {
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  const secondCity = g.board.at(TILE + 1).propertyId;
+  grantProperty(g, 1, CITY, 1);
+  grantProperty(g, 2, secondCity, 1);
+  giveJinnang(g, 0, ["攻坚令", "火烧连营", "投石", "挟天子以令诸侯"]);
+
+  play(g, "攻坚令");
+  play(g, "火烧连营", TILE);
+  play(g, "投石", TILE);
+
+  expect(findHolding(g.players[1], CITY)?.defense).toBe(32);
+  expect(findHolding(g.players[2], secondCity)?.defense).toBe(36);
+  play(g, "挟天子以令诸侯");
+  finishTurn(g);
+  expect(g.snapshot()).toMatchObject({ activeIndex: 0, cityDamageBonus: 0 });
 });
 
 it("额外回合清除未用的攻坚令，升级后的布防能抵挡无来源的外敌乘虚", () => {

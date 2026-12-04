@@ -151,10 +151,10 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     expect(
       e.log.some((l) => l.detail.includes("reactionRespond") && l.detail.includes("use=0")),
     ).toBe(true);
-    // 无人打出识破，两个座位各缴 200 两。
-    expect(e.players[1].cash).toBe(guestCashBefore - 200); // 被询问但不用 → 照缴
-    expect(e.players[2].cash).toBe(botCashBefore - 200);
-    expect(e.players[0].cash).toBe(userCashBefore + 400);
+    // 无人打出识破，两个座位各缴 20 两。
+    expect(e.players[1].cash).toBe(guestCashBefore - 20); // 被询问但不用 → 照缴
+    expect(e.players[2].cash).toBe(botCashBefore - 20);
+    expect(e.players[0].cash).toBe(userCashBefore + 40);
     // 窗收:离开反应相位,链已续推(对局不被沉默座位吊死)
     expect(e.pendingReaction).toBeNull();
     expect(e.turnPhase).not.toBe("AwaitingReaction");
@@ -239,8 +239,8 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     expect(
       e.log.some((l) => l.detail.includes("reactionRespond") && l.detail.includes("use=0")),
     ).toBe(true);
-    // 结算照走:火烧连营执行,seat1 的城挨 8 点火焰伤害(不用不救城):防御 30→22,等级不动
-    expect(e.players[1].properties.find((h) => h.propertyId === lot)?.defense).toBe(22);
+    // 结算照走:火烧连营执行,seat1 的城挨 3 点火焰伤害，防御 30→27,等级不动
+    expect(e.players[1].properties.find((h) => h.propertyId === lot)?.defense).toBe(27);
     expect(e.players[1].properties.find((h) => h.propertyId === lot)?.level).toBe(2);
     // 对局继续推进:链驱动 bot 走完本回合,回合数前进(不冻结在断线座位)
     for (let i = 0; i < 4000 && e.turnNumber <= turnBefore && !e.isOver; i++) {

@@ -37,12 +37,12 @@ async function play(engine: GameEngine) {
   return sink.calls;
 }
 
-it("袭扰实际扣体时，声效随右栏体力回执出现", async () => {
+it("短兵相接实际扣体时，声效随右栏体力回执出现", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  giveJinnang(engine, 0, ["袭扰"]);
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰" });
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰", targets: [1] });
+  giveJinnang(engine, 0, ["短兵相接"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接" });
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接", targets: [1] });
 
   const calls = await play(engine);
   expect(calls.filter(({ op }) => op === "sound")).toEqual([{ op: "sound", event: "staminaHit" }]);
@@ -70,7 +70,7 @@ it.each([
 it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城声接一记闷鼓", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  giveJinnang(engine, 0, ["袭扰"]);
+  giveJinnang(engine, 0, ["短兵相接"]);
   setStamina(engine, 1, 60);
   armHero(engine, 1, "caopi", ["fangzhu"]);
   setStamina(engine, 1, 6);
@@ -85,8 +85,8 @@ it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城�
     return extractBatchEvents({ board, ...replica.snapshot }, batch.events);
   };
 
-  apply({ type: "useJinnang", cardId: "袭扰" });
-  const damage = apply({ type: "useJinnang", cardId: "袭扰", targets: [1] });
+  apply({ type: "useJinnang", cardId: "短兵相接" });
+  const damage = apply({ type: "useJinnang", cardId: "短兵相接", targets: [1] });
   expect(engine.turnPhase).toBe("AwaitingSkillChoice");
   const beforeChoice = createMemorySink();
   await present(damage, beforeChoice);
@@ -124,12 +124,12 @@ it("都城被打空也响碎石，休整中跳回合静默，期满回体发声"
   const propertyId = board.at(capital).propertyId!;
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   placePlayer(engine, 0, capital);
-  giveJinnang(engine, 0, ["袭扰"]);
+  giveJinnang(engine, 0, ["短兵相接"]);
   giveJinnang(engine, 1, []);
   setStamina(engine, 1, 6);
   setDefense(engine, 1, propertyId, 1);
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰" });
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰", targets: [1] });
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接" });
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接", targets: [1] });
 
   const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
   try {
