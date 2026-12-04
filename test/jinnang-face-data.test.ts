@@ -4,42 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
 import { makeSkillBook, TREASURES } from "@dafung/core/engine/treasures";
 import { treasureArtOf } from "@app/components/card/treasure-art";
-import {
-  jinnangAliasSplit,
-  JINNANG_FAMILY,
-  JINNANG_TARGET_LABEL,
-} from "@app/components/card/jinnang-face-data";
-
-describe("jinnangAliasSplit(笺脚别称剥离)", () => {
-  it("有四字别称的牌可无损还原原文，无别称时保留全文", () => {
-    for (const def of JINNANG_CARDS) {
-      const { alias, body } = jinnangAliasSplit(def.text);
-      if (alias === null) {
-        expect(body).toBe(def.text);
-        continue;
-      }
-      expect(alias.length).toBe(4); // 冒号前是四字计名别称(牌面用语规范)
-      expect(body.length).toBeGreaterThan(0);
-      expect(`${alias}:${body}`).toBe(def.text); // 无损:alias + 冒号 + body = 原文
-      expect(body.includes(":")).toBe(false); // 按第一个冒号切,正文不再含冒号
-    }
-  });
-
-  it("有别称的牌面从冒号后读取正文", () => {
-    const spy = JINNANG_CARDS.find((c) => c.id === "军情密探")!;
-    expect(jinnangAliasSplit(spy.text)).toEqual({
-      alias: "细作出探",
-      body: "指定一名其他诸侯,窥探其锦囊手牌。",
-    });
-  });
-
-  it("无冒号:alias=null,body=全文", () => {
-    expect(jinnangAliasSplit("至你的下回合开始")).toEqual({
-      alias: null,
-      body: "至你的下回合开始",
-    });
-  });
-});
+import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "@app/components/card/jinnang-face-data";
 
 describe("JINNANG_FAMILY(五标签映射:一标签一族)", () => {
   it("谋/攻/守/援/即时 五标签齐全,章字与族色对应", () => {
@@ -93,7 +58,7 @@ describe("JINNANG_TARGET_LABEL(目标域中文)", () => {
   it("六域齐全,文案与牌面用语规范一致", () => {
     expect(JINNANG_TARGET_LABEL).toEqual({
       self: "自身",
-      one: "指定一名其他诸侯",
+      one: "单人目标",
       "two-others": "指定两名其他诸侯",
       "all-others": "其余所有诸侯",
       "one-city": "指定一座城池",

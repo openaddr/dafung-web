@@ -1,7 +1,7 @@
 // 手册竖笺、对局锦囊和详情共用目录与画心。牌面为纯展示，点选和查阅由外层控件负责。
 import type { ComponentProps, HTMLAttributes } from "react";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import { jinnangAliasSplit, JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
+import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
 import { JINNANG_STORY_ART } from "./jinnang-art";
 import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
 import "./jinnang-card.css";
@@ -60,7 +60,7 @@ export function JinnangCardFace({ cardId, className, children, ...rest }: Jinnan
       <div className="yang">
         <JinnangArt cardId={def.id} />
       </div>
-      <div className="jiao">{jinnangAliasSplit(def.text).body}</div>
+      <div className="jiao">{def.text}</div>
       {children}
     </div>
   );
