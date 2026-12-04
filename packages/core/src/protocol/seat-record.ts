@@ -4,6 +4,7 @@ import type { ChoiceOption, PendingSkillChoice } from "../engine/choices";
 import type { CityDamageEntry } from "../engine/city-damage";
 import type { DiceRoll } from "../engine/dice";
 import type { GameEvent } from "../engine/game-events";
+import type { MatchStatistics } from "../engine/match-statistics";
 import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { CityBurning, LogEvent, Player } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
@@ -192,6 +193,7 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   isOver: boolean;
   winner: string | null;
   winReason: VictoryReason;
+  statistics: MatchStatistics | null;
   draftOrder: number[];
   takenCapitalIndices: number[];
   players: SeatPlayer[];

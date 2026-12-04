@@ -106,6 +106,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         next.isOver = true;
         next.winReason = event.reason;
         next.winner = event.reason === "aborted" ? null : actor(event).id;
+        next.statistics = event.statistics;
         next.pendingReaction = null;
         break;
       case "diceRolled":

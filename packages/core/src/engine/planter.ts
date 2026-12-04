@@ -27,6 +27,7 @@ import { pinDiceValues, type DiceChannel } from "./dice";
 import { createPropertyHolding, resetToFull } from "./defense";
 import { heroById } from "./heroes";
 import { jinnangCardOf } from "./jinnang";
+import { finalizeMatchStatistics } from "./match-statistics";
 import type { LogEvent } from "./model";
 import type { ReactionPayload, ReactionView } from "./reaction-window";
 import type { TreasureDef } from "./treasures";
@@ -494,6 +495,7 @@ export function armGameOver(
   e.winReason = reason;
   e.phase = "GameOver";
   e.turnPhase = "GameOver";
+  finalizeMatchStatistics(e);
 }
 
 /** 【判词(armReaction 一处,执行态族 #1301)】挂反应载荷=裸写形:反应窗由持牌+

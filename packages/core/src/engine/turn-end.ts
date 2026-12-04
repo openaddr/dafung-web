@@ -4,6 +4,7 @@ import { awardCityIncome, planCityIncome } from "./city-income";
 import { STAMINA_MAX } from "./constants";
 import { setCityDamageBonus } from "./defense";
 import { emitGameEvent } from "./game-events";
+import { finalizeMatchStatistics } from "./match-statistics";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { formatMoney } from "./money";
 import { netWorth } from "./networth";
@@ -150,6 +151,7 @@ function declareVictory(g: GameEngine): boolean {
   g.winReason = reason;
   g.phase = "GameOver";
   g.turnPhase = "GameOver";
+  const statistics = finalizeMatchStatistics(g);
   g.logEvent(
     "victory",
     winner.guohao,
@@ -168,6 +170,7 @@ function declareVictory(g: GameEngine): boolean {
       turnNumber: g.turnNumber,
       winner: winner.id,
       winReason: reason,
+      statistics,
       players: g.players.map((p) => ({
         id: p.id,
         guohao: p.guohao,

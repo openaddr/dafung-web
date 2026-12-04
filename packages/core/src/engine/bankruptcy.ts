@@ -6,6 +6,7 @@ import { seizeBankruptAssets, sellValueOf } from "./economy";
 import { guidePriceOf } from "./treasures";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
+import { recordMatchCash } from "./match-statistics";
 import { seatHoldingOf, seatTreasureOf } from "../protocol/seat-record";
 import type { Player } from "./model";
 
@@ -107,6 +108,7 @@ export function payOrLiquidate(
  *  成对)——珍宝在 economy.seizeBankruptAssets 内转移、名将是释放非转移,均不逐件派;
  *  无债主(归银行/销毁)无收走方,不派。 */
 function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null) {
+  const sweptCash = player.cash;
   const seized = seizeBankruptAssets(player, creditor);
   const { properties, treasures } = seized;
   const fromSeat = g.players.indexOf(player);
@@ -119,6 +121,8 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
           treasures: treasures.map(seatTreasureOf),
         };
   const toSeat = creditorAssets === null ? null : creditorAssets.seat;
+  recordMatchCash(g, fromSeat, -sweptCash);
+  if (toSeat !== null) recordMatchCash(g, toSeat, sweptCash);
   for (const m of properties) {
     g.propertyChanges.push({
       tileIndex: g.tileIndexOfProperty(m.propertyId),
@@ -281,6 +285,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   g.treasureVisitor = null;
   p.cash -= debt.amount;
   const escrow = g.escrowTreasure; // 非空 ⟺ 本笔债即珍宝价款(玩家间债唯一入口=resolveTreasureOwner 挂起)
+  if (escrow === null) recordMatchCash(g, g.activeIndex, -debt.amount);
   if (creditor) {
     creditor.cash += debt.amount;
     g.dispatchMoment("CashGained", {

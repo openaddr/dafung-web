@@ -77,12 +77,15 @@ export function DecisionScrollLayer({
       if (winner === undefined || snapshot.winReason === "None") {
         throw new Error("终局快照缺胜者或胜因");
       }
+      if (snapshot.statistics === null) throw new Error("终局快照缺对局统计");
       return (
         <VictoryScreen
           key={snapshot.gameId}
           gameId={snapshot.gameId}
           winner={winner}
           players={players}
+          statistics={snapshot.statistics}
+          selfSeat={seat}
           round={snapshot.round}
           seatBoard={seatBoard}
           winReason={snapshot.winReason}

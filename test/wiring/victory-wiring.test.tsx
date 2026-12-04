@@ -288,6 +288,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(find(T.victoryScreen) !== null).toBe(true);
   expect(find(T.victoryStandings) !== null).toBe(false);
   expect(find(T.victoryRestart) !== null).toBe(false);
+  expect(find(T.victoryStatistics)).toBeNull();
   expect(sounds).toEqual(["victoryDrum"]);
   finishVictorySeal();
   finishVictorySeal();
@@ -313,6 +314,37 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
     "/assets/heroes/v27-caoren.webp",
     "/assets/heroes/v27-dengai.webp",
   ]);
+
+  const tap = (id: string, scope: ParentNode = document) => {
+    const button = find<HTMLButtonElement>(id, scope);
+    if (button === null) throw new Error(`终局入口未挂载 ${id}`);
+    act(() => button.click());
+  };
+  const stat = (id: string) => find(id, document);
+  tap(T.victoryStatistics, host);
+  for (const category of ["stamina", "cards", "city", "economy"]) {
+    tap(T.statisticsCategory(category));
+    expect(stat(T.statisticsCategory(category))?.getAttribute("aria-selected")).toBe("true");
+  }
+  const metric = find<HTMLSelectElement>(T.statisticsMetric, document)!;
+  act(() => {
+    metric.value = "startingCash";
+    metric.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  tap(T.statisticsChartSeat(1));
+  expect(stat(T.statisticsDetail)?.textContent).toContain("32000 两");
+  tap(T.statisticsChooseSeat(0));
+  expect(stat(T.statisticsDetail)?.textContent).toContain("30480 两");
+  tap(T.statisticsBack);
+  expect(find<HTMLSelectElement>(T.statisticsMetric, document)?.value).toBe("startingCash");
+  tap(T.statisticsBack);
+  expect(stat(T.statisticsDialog)).toBeNull();
+  tap(T.victoryRankSeat(1), host);
+  expect(stat(T.statisticsDetail)?.textContent).toContain("32000 两");
+  expect(stat(T.statisticsChooseSeat(1))?.getAttribute("aria-pressed")).toBe("true");
+  tap(T.statisticsBack);
+  tap(T.statisticsBack);
+
   const restart = find<HTMLButtonElement>(T.victoryRestart)!;
   expect(restart.disabled).toBe(false);
   restart.focus();

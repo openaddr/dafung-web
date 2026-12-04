@@ -44,7 +44,16 @@ export const SCROLL_TESTIDS = {
   victoryInfo: "victory-info",
   /** E4(#16):终榜一行(身价降序 + 破产标注)。 */
   victoryStandings: "victory-standings",
+  victoryRankSeat: (seat: number) => `victory-rank-${seat}`,
+  victoryStatistics: "victory-statistics",
   victoryRestart: "victory-restart",
+  statisticsDialog: "statistics-dialog",
+  statisticsBack: "statistics-back",
+  statisticsChartSeat: (seat: number) => `statistics-chart-${seat}`,
+  statisticsChooseSeat: (seat: number) => `statistics-seat-${seat}`,
+  statisticsCategory: (category: string) => `statistics-category-${category}`,
+  statisticsMetric: "statistics-metric",
+  statisticsDetail: "statistics-detail",
   /** #642 异常终局(对局作废):作废标题 + 说明文案(壳体沿用 victory-screen,
    *  出口按钮复用 victory-restart,零新增)。 */
   victoryAbortedTitle: "victory-aborted-title",

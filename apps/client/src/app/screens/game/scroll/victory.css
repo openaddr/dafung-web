@@ -312,7 +312,7 @@ p.victory-capital {
 }
 .victory-ranks {
   display: grid;
-  grid-auto-rows: minmax(24px, 40px);
+  grid-auto-rows: minmax(var(--touch-target), auto);
   align-content: start;
   gap: 3px;
   min-height: 0;
@@ -330,6 +330,8 @@ p.victory-capital {
   grid-template-columns: 1.35em max-content minmax(0, 1fr) max-content;
   align-items: center;
   column-gap: 7px;
+  inline-size: 100%;
+  min-block-size: var(--touch-target);
   padding-inline: 7px;
   border: 1px solid color-mix(in srgb, var(--color-gold-wash) 27%, transparent);
   border-radius: 4px;
@@ -355,6 +357,11 @@ p.victory-capital {
 .victory-rank[data-bankrupt="true"] .victory-rank-status {
   color: var(--color-danger);
 }
+.victory-rank:active,
+.victory-rank:focus-visible {
+  outline: 1px solid var(--color-gold-bright);
+  outline-offset: -2px;
+}
 .victory-rank-order {
   color: var(--color-paper-dim);
   text-align: center;
@@ -371,20 +378,24 @@ p.victory-capital {
 .victory-restart {
   display: flex;
   justify-content: center;
+  gap: 8px;
 }
+.victory-restart .note-btn,
 .victory-restart .ink-btn {
   min-inline-size: 136px;
   min-block-size: var(--touch-primary);
   padding-block: 5px;
+  font-size: 17px;
+  line-height: 1.2;
+  animation: victory-fade-up var(--dur-slow) var(--ease-out);
+}
+.victory-restart .ink-btn {
   border-color: var(--color-gold-deep);
   background: linear-gradient(
     color-mix(in srgb, var(--color-road-side) 70%, var(--color-panel)),
     color-mix(in srgb, var(--color-road-side) 32%, var(--color-panel))
   );
   color: var(--color-paper);
-  font-size: 17px;
-  line-height: 1.2;
-  animation: victory-fade-up var(--dur-slow) var(--ease-out);
 }
 .victory-restart .ink-btn:active {
   background: color-mix(in srgb, var(--color-road-side) 38%, var(--color-panel));
@@ -433,6 +444,7 @@ p.victory-capital {
 @media (prefers-reduced-motion: reduce) {
   .victory-anim-overlay,
   .victory-step,
+  .victory-restart .note-btn,
   .victory-restart .ink-btn {
     animation: none;
   }

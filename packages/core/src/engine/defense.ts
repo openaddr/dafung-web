@@ -12,6 +12,7 @@ import {
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL } from "./constants";
 import type { PropertyDef } from "./economy";
 import { emitGameEvent } from "./game-events";
+import { recordMatchCityAttack, recordMatchCityBlock } from "./match-statistics";
 import { seatHoldingOf } from "../protocol/seat-record";
 import { findHolding } from "./player";
 import type { CityBurning, Player, PropertyHolding } from "./model";
@@ -230,7 +231,11 @@ function settleCityDamage(
       actualDamage,
     });
   }
-  if (h.fortification !== undefined) setCityFortification(g, ownerSeat, h, null);
+  if (h.fortification !== undefined) {
+    const unblocked = cityDefenseLoss({ defense: h.defense }, damage, bonus);
+    recordMatchCityBlock(g, ownerSeat, unblocked - actualDamage);
+    setCityFortification(g, ownerSeat, h, null);
+  }
   if (actualDamage === 0) {
     if (burning !== null) setCityBurning(g, ownerSeat, h, remainingBurning);
     return noDamage;
@@ -274,6 +279,13 @@ function settleCityDamage(
       : breached
         ? "capitalBreached"
         : "hit";
+  recordMatchCityAttack(
+    g,
+    ownerSeat,
+    source === null ? null : g.players.indexOf(source),
+    actualDamage,
+    impact,
+  );
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDamaged",
     propertyId,

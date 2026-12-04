@@ -639,7 +639,9 @@ describe("事件→动效映射表(合成批)", () => {
       },
     ]);
     expect(
-      synth(e, [{ kind: "gameOver", seat: 0, round: 1, turn: 1, reason: "TargetNetWorth" }]),
+      synth(e, [
+        { kind: "gameOver", seat: 0, round: 1, turn: 1, reason: "aborted", statistics: null },
+      ]),
     ).toEqual([]);
   });
 

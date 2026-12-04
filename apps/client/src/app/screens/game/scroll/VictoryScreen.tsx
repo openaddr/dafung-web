@@ -1,7 +1,9 @@
-// 组件收口:全屏终局沿用 DialogFocusScope 与 BannerButton。
+// 组件收口:全屏终局沿用 DialogFocusScope、BannerButton 与 Base UI 按钮。
+import { Button } from "@base-ui/react/button";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { VictoryReason } from "@dafung/core/engine/authority";
 import { heroById } from "@dafung/core/engine/heroes";
+import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -14,6 +16,7 @@ import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import { TileThumb } from "../TileThumb";
 import { BannerButton } from "./BannerShell";
+import { MatchStatisticsDialog, type StatisticsView } from "./MatchStatisticsDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
 import "./victory.css";
 
@@ -22,6 +25,8 @@ type VictoryResult = {
   winReason: Exclude<VictoryReason, "None" | "aborted">;
   winner: SnapshotPlayer;
   players: SnapshotPlayer[];
+  statistics: MatchStatistics;
+  selfSeat: number;
   round: number;
   seatBoard: SeatBoard;
 };
@@ -171,32 +176,43 @@ function sealColors(colorIndex: number) {
   };
 }
 
-function VictoryStandings({ players, winner }: Pick<VictoryResult, "players" | "winner">) {
-  const standings = [...players].sort(
-    (a, b) => b.cash - a.cash || Number(b.id === winner.id) - Number(a.id === winner.id),
-  );
+function VictoryStandings({
+  players,
+  winner,
+  onSeat,
+}: Pick<VictoryResult, "players" | "winner"> & { onSeat: (seat: number) => void }) {
+  const standings = players
+    .map((player, seat) => ({ player, seat }))
+    .sort(
+      (a, b) =>
+        b.player.cash - a.player.cash ||
+        Number(b.player.id === winner.id) - Number(a.player.id === winner.id),
+    );
   return (
     <section className="victory-standings" aria-label="终榜" data-testid={T.victoryStandings}>
       <h2>终榜</h2>
       <ol className="victory-ranks" role="list">
-        {standings.map((seat, rank) => {
-          const won = seat.id === winner.id;
+        {standings.map(({ player, seat }, rank) => {
+          const won = player.id === winner.id;
           return (
-            <li
-              key={seat.id}
-              className="victory-rank"
-              data-winner={won}
-              data-bankrupt={seat.isBankrupt}
-            >
-              <span className="victory-rank-order" aria-hidden="true">
-                {rank + 1}
-              </span>
-              <span className="victory-seal" style={sealColors(seat.colorIndex)}>
-                {seat.guohao}
-              </span>
-              {won && <span className="victory-rank-status">胜者</span>}
-              {seat.isBankrupt && <span className="victory-rank-status">破产</span>}
-              <span className="victory-rank-money">{formatMoney(seat.cash)}</span>
+            <li key={player.id}>
+              <Button
+                className="victory-rank"
+                data-winner={won}
+                data-bankrupt={player.isBankrupt}
+                data-testid={T.victoryRankSeat(seat)}
+                onClick={() => onSeat(seat)}
+              >
+                <span className="victory-rank-order" aria-hidden="true">
+                  {rank + 1}
+                </span>
+                <span className="victory-seal" style={sealColors(player.colorIndex)}>
+                  {player.guohao}
+                </span>
+                {won && <span className="victory-rank-status">胜者</span>}
+                {player.isBankrupt && <span className="victory-rank-status">破产</span>}
+                <span className="victory-rank-money">{formatMoney(player.cash)}</span>
+              </Button>
             </li>
           );
         })}
@@ -282,6 +298,7 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
   const reducedMotion = usePrefersReducedMotion();
   const revealImmediately = !aborted && reducedMotion;
   const [actionsReady, setActionsReady] = useState(false);
+  const [statisticsView, setStatisticsView] = useState<StatisticsView>(null);
   const showActions = actionsReady || revealImmediately;
   const gameId = aborted ? null : props.gameId;
   const playTheme = useRef<(() => void) | null>(null);
@@ -307,47 +324,74 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
   }, [gameId]);
 
   return (
-    <DialogFocusScope asChild>
-      <div
-        data-testid={T.victoryScreen}
-        role="dialog"
-        aria-modal="true"
-        aria-label="终局"
-        className="victory-anim-overlay fixed inset-0 z-40"
-      >
-        {!aborted && !reducedMotion && <VictoryFireworks />}
-        <div className="victory-layout">
-          {props.winReason === "aborted" ? (
-            <section className="victory-aborted">
-              <h1 data-testid={T.victoryAbortedTitle} className="victory-step font-brush">
-                对局作废
-              </h1>
-              <p data-testid={T.victoryAbortedNote} className="victory-step victory-step-info">
-                本局胜负未分。详情见对局日志。
-              </p>
-            </section>
-          ) : (
-            <div className="victory-body">
-              <VictoryScroll
-                result={props}
-                onSealLanded={() => {
-                  const play = playTheme.current;
-                  playTheme.current = null;
-                  play?.();
-                }}
-              />
-              {showActions && <VictoryStandings players={props.players} winner={props.winner} />}
-            </div>
-          )}
-          <footer className="victory-restart">
-            {showActions && (
-              <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
-                再战一局
-              </BannerButton>
+    <>
+      <DialogFocusScope asChild active={statisticsView === null}>
+        <div
+          data-testid={T.victoryScreen}
+          role="dialog"
+          aria-modal="true"
+          aria-label="终局"
+          inert={statisticsView !== null}
+          className="victory-anim-overlay fixed inset-0 z-40"
+        >
+          {!aborted && !reducedMotion && <VictoryFireworks />}
+          <div className="victory-layout">
+            {props.winReason === "aborted" ? (
+              <section className="victory-aborted">
+                <h1 data-testid={T.victoryAbortedTitle} className="victory-step font-brush">
+                  对局作废
+                </h1>
+                <p data-testid={T.victoryAbortedNote} className="victory-step victory-step-info">
+                  本局胜负未分。详情见对局日志。
+                </p>
+              </section>
+            ) : (
+              <div className="victory-body">
+                <VictoryScroll
+                  result={props}
+                  onSealLanded={() => {
+                    const play = playTheme.current;
+                    playTheme.current = null;
+                    play?.();
+                  }}
+                />
+                {showActions && (
+                  <VictoryStandings
+                    players={props.players}
+                    winner={props.winner}
+                    onSeat={(seat) => setStatisticsView({ seat })}
+                  />
+                )}
+              </div>
             )}
-          </footer>
+            <footer className="victory-restart">
+              {showActions && !aborted && (
+                <BannerButton
+                  testid={T.victoryStatistics}
+                  onClick={() => setStatisticsView({ seat: null })}
+                >
+                  对局统计
+                </BannerButton>
+              )}
+              {showActions && (
+                <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
+                  再战一局
+                </BannerButton>
+              )}
+            </footer>
+          </div>
         </div>
-      </div>
-    </DialogFocusScope>
+      </DialogFocusScope>
+      {props.winReason !== "aborted" && (
+        <MatchStatisticsDialog
+          gameId={props.gameId}
+          statistics={props.statistics}
+          players={props.players}
+          selfSeat={props.selfSeat}
+          view={statisticsView}
+          onViewChange={setStatisticsView}
+        />
+      )}
+    </>
   );
 });

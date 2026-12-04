@@ -76,6 +76,7 @@ export function engineFromRecord(
     {
       seats: dummySeats(rec.seatCount),
       ...rec.hostConfig,
+      mapId: rec.mapId,
       // hostConfig.target 是产品面字段名,引擎侧叫 targetNetWorth——显式映射(startGame 同款);
       // 房主未定制时回退地图顶层目标,自定义地图恢复不再静默回 30000。
       // 起手现金产品面无旋钮,恒随地图顶层(与 startGame 同语义,ADR-0041 引擎无缺省)。
