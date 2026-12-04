@@ -16,6 +16,7 @@ export interface SeatHolding {
   group: string;
   defense: number;
   burning: CityBurning | null;
+  fortification?: number;
   damageRanking: readonly CityDamageEntry[];
 }
 
@@ -49,14 +50,18 @@ export function seatHoldingOf({
   group,
   defense,
   burning,
+  fortification,
   damageRanking,
 }: SeatHolding): SeatHolding {
+  if (fortification !== undefined && (!Number.isSafeInteger(fortification) || fortification <= 0))
+    throw new Error(`城池 ${propertyId} 的布防减免须为正整数（${fortification}）`);
   return {
     propertyId,
     level,
     group,
     defense,
     burning: burning === null ? null : { ...burning },
+    ...(fortification === undefined ? {} : { fortification }),
     damageRanking: damageRanking.map((entry) => ({ ...entry })),
   };
 }
@@ -179,6 +184,7 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   round: number;
   roundAnchor: number;
   activeIndex: number;
+  cityDamageBonus: number;
   targetNetWorth: number;
   startingCash: number;
   isOver: boolean;

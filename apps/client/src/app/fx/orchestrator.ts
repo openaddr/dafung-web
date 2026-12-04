@@ -311,7 +311,7 @@ export async function present(
         break;
       }
       case "cityBurned": {
-        const showFlame = () => sink.showBurningPulse(ev.tileIndex, ev.marks);
+        const showFlame = () => sink.showBurningPulse(ev.tileIndex, ev.actualDamage);
         if (deferSync) deferred.push(showFlame);
         else showFlame();
         break;

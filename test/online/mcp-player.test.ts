@@ -113,7 +113,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     const { credentials: host, clockToken } = await call<{
       credentials: RoomSeatCredentials;
       clockToken: string;
-    }>("create_room", { seats: 2, seed: 22, target: 3900 });
+    }>("create_room", { seats: 2, seed: 1005, target: 3900 });
     const { roomId } = host;
     const { credentials: guest } = await call<{ credentials: RoomSeatCredentials }>("join_room", {
       roomId,
@@ -235,7 +235,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
 
     const { view: opening } = await observe(guest);
     const levy = opening.jinnang?.options.find(({ id }) => id === "横征暴敛");
-    if (levy?.handIndex === undefined) throw new Error("种子 22 的首动席缺少横征暴敛");
+    if (levy?.handIndex === undefined) throw new Error("首动席缺少横征暴敛");
     const activeHandCount = opening.snapshot.players[1].jinnangHandCount;
     const cash = opening.snapshot.players.map((p) => p.cash);
     expect((await observe(host)).view.snapshot.players[1]).toMatchObject({
@@ -387,7 +387,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ).toMatchObject({ receipt: { outcome: "accepted" } });
 
     // 目标段的私有事件也计入本席历史。先在开局游标仍可读时追赶，再推进到过期边界。
-    await tick(17_000);
+    await tick(10_000);
     const first = await observe(opening.eventCursor);
     const second = await observe(first.eventCursor);
     const third = await observe(second.eventCursor);
@@ -403,7 +403,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ]);
     expect(caughtUp.events.length).toBeGreaterThan(96);
     expect(following).toMatchObject({ events: [], eventCursor: caughtUp.eventCursor });
-    await tick(3_000);
+    await tick(10_000);
     await expect(
       call("observe_seat", { ...host, eventCursor: first.eventCursor }),
     ).rejects.toMatchObject({
@@ -424,7 +424,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     }
     expect(page.hasMoreEvents).toBe(false);
     const current = await observe();
-    expect(current.view?.snapshot.turnNumber).toBe(21);
+    expect(current.view?.snapshot.turnNumber).toBe(20);
     expect(current.events).toEqual(retainedEvents.slice(-current.events.length));
     expect(current.eventCursor).toBe(page.eventCursor);
     const resumed = await recovering.observe();

@@ -259,10 +259,12 @@ export class GameEngine {
   pendingMoment: PendingMoment | null = null;
   /** 时机同步嵌套守卫，恢复命令从新调用栈继续。 */
   momentDispatchDepth = 0;
-  /** 擂鼓步数加成(#188 档 3):出牌阶段发动 warDrum 技写入,本回合 rollAndMove 掷骰后
-   *  取走清零。可序列化——发动与掷骰之间可被快照广播/落盘,与瞬态 marchBonus(同一次
-   *  rollAndMove 内写读平衡)不同,必须跨进程保真。 */
+  /** 本回合由锦囊或 BeforeMarch 时机累加的行军步数，随快照保存。 */
+  marchBonus = 0;
+  /** 出牌阶段记录的擂鼓步数，随快照保存并与 marchBonus 一起结算。 */
   heroDiceBonus = 0;
+  /** 当前行动者本实际回合待用的城池伤害加成。 */
+  cityDamageBonus = 0;
   /** 锦囊牌库剩余数(公开信息):联机投影裁掉牌序后据此透出(同 jinnangHandCount 口径)。 */
   jinnangDeckCount = 0;
   /** 反应窗挂起态(#281,ADR-0017):null=无窗。挂起点存公告/应答/续结算载荷 →
@@ -766,20 +768,17 @@ export class GameEngine {
   }
 
   // ──────────────────────────── 时机框架(时机总线) ────────────────────────────
-  /** 行军加成累计(瞬态,不序列化):BeforeMarch·moveBonus 效果写入,rollAndMove 掷骰后
-   *  takeMarchBonus 取走并清零——同一次 rollAndMove 内写读平衡,快照永远看不到残值。 */
-  private marchBonus = 0;
-
-  /** 效果注册表专用通道(仅 effects.ts 调用;UI/bot 不得使用):累计行军加成。 */
+  /** 锦囊与时机效果通过此入口累计行军加成。 */
   addMarchBonus(steps: number): void {
     this.marchBonus += steps;
   }
 
-  /** 效果注册表专用通道:取走并清零累计行军加成(rollAndMove 消费)。 */
+  /** 取走本回合的全部行军加成。行军消费，回合收尾清除残余。 */
   takeMarchBonus(): number {
-    const b = this.marchBonus;
+    const bonus = this.marchBonus + this.heroDiceBonus;
     this.marchBonus = 0;
-    return b;
+    this.heroDiceBonus = 0;
+    return bonus;
   }
 
   /** 效果注册表专用通道，技能银两变动不派发得银、失银时机。 */

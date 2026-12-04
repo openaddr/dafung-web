@@ -12,7 +12,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { FX } from "@app/fx/timings";
+import { E2E_DEBUG_BRIDGE_KEY, FX } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -568,12 +568,14 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
 
 it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
   setSnapPin(true);
+  localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
     const controller = new LocalController(
       MAP,
       { seats: SEATS.slice(0, 2), seed: 2, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
       roomClock,
     );
+    controller.plantForDebug({ kind: "pinDice", channel: "march", values: [6] });
     setController(controller, guanzhongData);
     const el = mount();
     click(el.querySelector(TESTIDS.city(3))!);
@@ -582,8 +584,10 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
     const viewport = sidebar.querySelector<HTMLElement>("[data-peek-scroll]")!;
     viewport.scrollTop = 72;
-    click(q(el, TESTIDS.actionbarPass)!);
+    if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang")
+      click(q(el, TESTIDS.actionbarPass)!);
     await settle();
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     await clock.advance(AUTO_ROLL_DELAY_MS + 1);
     const { snapshot, decisionOptions } = controller.seatView;
     expect(snapshot.players[0].position).toBe(9);
@@ -627,6 +631,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     expect(q(sidebar, TESTIDS.citySettlement)?.textContent).toContain("购地完成");
     expect(viewport.scrollTop).toBe(72);
   } finally {
+    localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
     setSnapPin(false);
   }
 });

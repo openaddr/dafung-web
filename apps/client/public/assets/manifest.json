@@ -899,5 +899,77 @@
     "author": "待核",
     "fetched_at": "2026-11-30",
     "review_required": true
+  },
+  "jinnang:stone-shot": {
+    "path": "assets/jinnang/stone-shot.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:ram": {
+    "path": "assets/jinnang/ram.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:march-order": {
+    "path": "assets/jinnang/march-order.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:rations": {
+    "path": "assets/jinnang/rations.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:siege-order": {
+    "path": "assets/jinnang/siege-order.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:fortify": {
+    "path": "assets/jinnang/fortify.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:city-mend": {
+    "path": "assets/jinnang/city-mend.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:reinforce": {
+    "path": "assets/jinnang/reinforce.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
+  },
+  "jinnang:purify": {
+    "path": "assets/jinnang/purify.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-04",
+    "review_required": false
   }
 }

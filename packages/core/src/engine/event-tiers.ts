@@ -124,6 +124,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "更新持有记录，按实际扣防、打空都城和降级及其来源呈现",
   },
+  propertyDefenseRestored: {
+    fold: "must-fold",
+    fx: "presented",
+    why: "更新城池防御值，右栏公布实际恢复量",
+  },
   fireWallImpact: {
     fold: "declarative",
     fx: "presented",
@@ -134,10 +139,20 @@ export const EVENT_TIERS = {
     fx: "silent",
     why: "按权威进度更新城池燃烧",
   },
+  propertyFortificationChanged: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "记录城池待用的减免或清除已消耗的布防",
+  },
+  cityDamageBonusChanged: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "记录行动者本实际回合待用的城池伤害加成",
+  },
   propertyBurningTicked: {
     fold: "declarative",
     fx: "presented",
-    why: "以扣防前的标记数播放满焰；扣防和剩余标记由随后 propertyDamaged 同步",
+    why: "公布到期实扣和消耗前的标记数，余下标记随城损或独立燃烧状态事件同步",
   },
   propertyRejected: {
     fold: "declarative",

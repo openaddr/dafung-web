@@ -481,7 +481,7 @@ function synth(e: GameEngine, events: GameEvent[]): PresentationEvent[] {
 describe("事件→动效映射表(合成批)", () => {
   const E = () => makeEngine(7);
 
-  it("燃烧到期使用消耗前的标记数播放实心火焰", async () => {
+  it("最后一枚火焰标记实扣为零时，报告燃烧结束", async () => {
     const e = E();
     const tile = e.board.tiles.find((entry) => entry.propertyId === "prop-jinyang")!;
     const sink = createMemorySink();
@@ -494,11 +494,19 @@ describe("事件→动效映射表(合成批)", () => {
           turn: 4,
           propertyId: "prop-jinyang",
           marks: 1,
+          actualDamage: 0,
         },
       ]),
       sink,
     );
-    expect(sink.calls).toEqual([{ op: "burningPulse", tileIndex: tile.index, marks: 1 }]);
+    expect(sink.calls).toMatchObject([
+      {
+        op: "citySettlement",
+        readout: [
+          { kind: "city", tileIndex: tile.index, change: "燃烧结束，未扣除防御值", cash: [] },
+        ],
+      },
+    ]);
   });
 
   it("合并批的商市回执先于下一次掷骰，补给随后入账", async () => {

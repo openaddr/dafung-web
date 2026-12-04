@@ -361,6 +361,7 @@ function projectSeatSummaryWithLog(
     round: e.round,
     roundAnchor: e.roundAnchor,
     activeIndex: e.activeIndex,
+    cityDamageBonus: e.cityDamageBonus,
     targetNetWorth: e.targetNetWorth,
     startingCash: e.startingCash,
     isOver: e.isOver,
@@ -513,8 +514,11 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "propertyBought":
       case "propertyUpgraded":
       case "propertyDamaged":
+      case "propertyDefenseRestored":
       case "fireWallImpact":
       case "propertyBurningChanged":
+      case "propertyFortificationChanged":
+      case "cityDamageBonusChanged":
       case "propertyBurningTicked":
       case "propertyRejected":
       case "cashChanged":

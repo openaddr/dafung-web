@@ -6,6 +6,7 @@ import {
   armHero,
   armPhase,
   giveJinnang,
+  giveTreasure,
   grantProperty,
   placePlayer,
   setCash,
@@ -13,6 +14,7 @@ import {
   setJinnangPiles,
   setStamina,
 } from "@dafung/core/engine/planter";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import type { GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
@@ -51,11 +53,17 @@ async function seedRoom(persistence: FileRoomPersistence) {
   setDefense(engine, 0, "prop-linzi", 23);
   setCash(engine, 0, 4160);
   setStamina(engine, 0, 71);
+  giveTreasure(engine, 0, [
+    { ...TREASURES.find(({ id }) => id === "suanchou")!, id: "suanchou-18" },
+    { ...TREASURES.find(({ id }) => id === "qingmei")!, id: "qingmei-25" },
+  ]);
   armHero(engine, 0, "huatuo", ["qingnang"]);
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
   setJinnangPiles(engine, ["求贤令"], []);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+  // 固定快照续局后的首摇，使行军经过临淄并在吴郡落地。
+  engine.dice.setRngState(3_151_602_051);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
   return { registry, roomId, tokens };
 }

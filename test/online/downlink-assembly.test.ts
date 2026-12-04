@@ -575,13 +575,16 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     burning: null,
     damageRanking: [],
   },
+  { kind: "propertyDefenseRestored", propertyId: "xuchang", defense: 33, delta: 1 },
   { kind: "fireWallImpact", castSeq: 1, propertyId: "xuchang", impact: "conquest" },
   {
     kind: "propertyBurningChanged",
     propertyId: "xuchang",
     burning: { sourceSeat: 1, marks: 2, progress: 0, ignitedTurn: 1 },
   },
-  { kind: "propertyBurningTicked", propertyId: "xuchang", marks: 3 },
+  { kind: "propertyFortificationChanged", propertyId: "xuchang", fortification: 1 },
+  { kind: "cityDamageBonusChanged", bonus: 1 },
+  { kind: "propertyBurningTicked", propertyId: "xuchang", marks: 3, actualDamage: 2 },
   { kind: "cashChanged", delta: -200, reason: "stock", counterpartSeat: 1 },
   { kind: "treasureExplored", tileIndex: 17, outcome: { kind: "empty" } },
   {

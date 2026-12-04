@@ -63,7 +63,7 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
       clockToken: string;
     }>("create_room", {
       seats: 2,
-      seed: 27,
+      seed: 17_867,
       target: 3900,
     });
     const { roomId } = hostCredentials;

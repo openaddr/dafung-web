@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
+import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/core/engine/planter";
 import {
   type EventBatchMsg,
   type ServerMsg,
@@ -197,6 +197,108 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
       ]);
       expect(player.view.snapshot.jinnangDiscard).toEqual(["火烧连营"]);
       expect(player.view.snapshot.players[0].jinnangHandCount).toBe(0);
+    }
+  } finally {
+    actor.close();
+    peer.close();
+    await room.close();
+  }
+});
+
+it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣防奖励", async () => {
+  const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
+    giveJinnang(engine, 0, ["冲车"]);
+    placePlayer(engine, 0, 16);
+    placePlayer(engine, 1, 5);
+    grantProperty(engine, 0, "prop-xianyang", 1);
+    grantProperty(engine, 1, "prop-jieting", 2);
+    setDefense(engine, 1, "prop-jieting", 3);
+    grantProperty(engine, 1, "prop-hanzhong", 1);
+  });
+  const actor = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    const actorWire = await room.socket(0);
+    await actor.connect(actorWire);
+    await peer.connect(await room.socket(1));
+    const cash = peer.view.snapshot.players[0].cash;
+    expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+    await submitTargetStep(actor, "confirm");
+    expect(actor.view.jinnang?.targets).toMatchObject({
+      domain: "city",
+      available: [expect.objectContaining({ id: 14, label: "街亭" })],
+    });
+
+    const point = actor.view.decisionPoint!;
+    for (const id of [13, 15]) {
+      actorWire.sendSubmission({
+        roomId: room.id,
+        seat: 0,
+        submissionId: `非法城格-${id}`,
+        decisionPoint: point,
+        cmd: { type: "useJinnang", cardId: "冲车", handIndex: 0, targets: [id] },
+      });
+      expect(await actor.readUntil(isReceipt, "非法城格回执")).toMatchObject({
+        outcome: "rejected",
+        reasonCode: "invalidCandidate",
+      });
+      expect(actor.view.decisionPoint).toBe(point);
+      expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["冲车"]);
+    }
+
+    expect(actor.act({ type: "toggleTarget", id: 14 })).toEqual({ status: "draft" });
+    expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
+    expect(await actor.readUntil(isReceipt, "冲车出牌回执")).toMatchObject({ outcome: "accepted" });
+    for (const player of [actor, peer]) {
+      const announcement = await player.readUntil(
+        (message): message is EventBatchMsg =>
+          message.type === "events" &&
+          message.events.some((event) => event.kind === "reactionOpened"),
+        "冲车开窗",
+      );
+      expect(announcement.events.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
+        cardId: "冲车",
+        seat: 0,
+        targetSeats: [1],
+        targetTiles: [14],
+      });
+      // 开窗后的校准摘要仍是受伤前的局面，后续城损由事件同步。
+      await player.readUntil((message) => message.type === "snapshot", "开窗校准摘要");
+    }
+    expect(peer.view.reaction?.playable).toEqual([{ cardId: "识破诡计", handIndex: 0 }]);
+    expect(peer.act({ type: "pass" })).toEqual({ status: "submitted" });
+    expect(await peer.readUntil(isReceipt, "冲车应答回执")).toMatchObject({ outcome: "accepted" });
+    for (const player of [actor, peer]) {
+      const batch = await player.readUntil(
+        (message): message is EventBatchMsg =>
+          message.type === "events" &&
+          message.events.some((event) => event.kind === "propertyDamaged"),
+        "冲车城损批次",
+      );
+      expect(batch.events.find((event) => event.kind === "propertyDamaged")).toMatchObject({
+        seat: 1,
+        propertyId: "prop-jieting",
+        impact: "demolished",
+        origin: "jinnang",
+      });
+      const snapshot = player.view.snapshot;
+      expect(
+        snapshot.players[1].properties.find((holding) => holding.propertyId === "prop-jieting"),
+      ).toMatchObject({
+        level: 1,
+        defense: 40,
+        burning: null,
+        damageRanking: [{ seat: 0, damage: 3 }],
+      });
+      expect(snapshot.players[0]).toMatchObject({ cash: cash + 15, jinnangHandCount: 0 });
+      expect(snapshot.jinnangDiscard).toContain("冲车");
+      const isRamReport = ({ brief }: { brief: string }) =>
+        brief.includes("使用锦囊【冲车】") && brief.includes("街亭」降为 1 级");
+      await player.readUntil(
+        (message) => message.type === "gameLog" && message.lines.some(isRamReport),
+        "冲车战报",
+      );
+      expect(player.view.snapshot.log.some(isRamReport)).toBe(true);
     }
   } finally {
     actor.close();

@@ -21,7 +21,7 @@ export interface TileVisualState {
   isSeatLocation: boolean;
   isSeatHolding: boolean;
   firePreview: "range" | "affected" | "own" | null;
-  reactionTarget: "fire" | "march" | null;
+  reactionTarget: "city" | "fire" | "march" | null;
   /** 这些读数来自当前持有记录，无主城无盾、无火。 */
   defense: number | null;
   fireMarks: number;
@@ -88,6 +88,7 @@ export function cityAccessibleDescription(
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
   if (firePreview === "affected") parts.push("将受火焰伤害");
   if (firePreview === "own") parts.push("己城将受火焰伤害");
+  if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("行军暂驻，等待拦检");
   if (state.level === null) return [...parts, "无主"].join("，");

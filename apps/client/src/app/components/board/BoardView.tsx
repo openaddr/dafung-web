@@ -46,8 +46,8 @@ interface BoardViewProps {
   locatedSeat?: number;
   /** 权威目标段中的火源草选与施放席位。 */
   fireWallPreview?: { sourceTileIndex: number; casterSeat: number };
-  /** 公告中的受击城与拦检暂驻城。 */
-  announcedFireTiles?: readonly number[];
+  /** 公告中的锦囊目标城与拦检暂驻城。 */
+  announcedCities?: { kind: "fire" | "city"; ids: readonly number[] };
   inspectionTile?: number;
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
   activePlayerId?: string;
@@ -83,7 +83,7 @@ export function BoardView({
   pawnTargets,
   locatedSeat,
   fireWallPreview,
-  announcedFireTiles,
+  announcedCities,
   inspectionTile,
   activePlayerId,
   className,
@@ -104,6 +104,8 @@ export function BoardView({
   }, [seatBoard.seats, locatedPlayer, selectedPawns, skipTokenIds, isSetupPhase]);
   const sourceTileIndex = fireWallPreview?.sourceTileIndex;
   const casterSeat = fireWallPreview?.casterSeat;
+  const announcedCityIds = announcedCities?.ids;
+  const announcedCityKind = announcedCities?.kind ?? null;
   const fireTiles = useMemo(
     () =>
       new Set(
@@ -157,8 +159,8 @@ export function BoardView({
         reactionTarget:
           tile.index === inspectionTile
             ? "march"
-            : announcedFireTiles?.includes(tile.index)
-              ? "fire"
+            : announcedCityIds?.includes(tile.index)
+              ? announcedCityKind
               : null,
       };
       const stable = previous[index];
@@ -182,7 +184,8 @@ export function BoardView({
     seatLocations,
     casterSeat,
     fireTiles,
-    announcedFireTiles,
+    announcedCityIds,
+    announcedCityKind,
     inspectionTile,
   ]);
 

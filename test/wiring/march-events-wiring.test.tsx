@@ -128,12 +128,12 @@ async function startAtLand(ops: readonly PlantOp[]) {
   act(() => capital.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   click(TESTIDS.confirmCapitalOk);
   await time.settle();
-  expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingJinnang");
   act(() => {
     for (const op of ops) controller.plantForDebug(op);
   });
-  click(TESTIDS.actionbarPass);
+  if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
   await time.settle();
+  expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingDecision");
   return { controller, rail, viewport, time };

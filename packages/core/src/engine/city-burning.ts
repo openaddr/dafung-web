@@ -2,7 +2,6 @@ import type { GameEngine } from "./authority";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import { CITY_BURN_TURNS } from "./constants";
 import { setCityBurning, settleBurningDamage } from "./defense";
-import { emitGameEvent } from "./game-events";
 import { findHolding } from "./player";
 
 export interface CityBurningContinuation {
@@ -25,11 +24,6 @@ export function resumeCityBurning(g: GameEngine, { nextTile }: CityBurningContin
     if (progress < CITY_BURN_TURNS) {
       setCityBurning(g, ownerSeat, holding, { ...burning, progress });
     } else {
-      emitGameEvent(g, ownerSeat, {
-        kind: "propertyBurningTicked",
-        propertyId,
-        marks: burning.marks,
-      });
       const settlement = settleBurningDamage(g, owner, propertyId, burning);
       if (
         settleCityDamageMoments(g, ownerSeat, settlement, { kind: "cityBurning", nextTile: i + 1 })

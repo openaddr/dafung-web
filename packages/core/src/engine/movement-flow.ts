@@ -103,10 +103,8 @@ export function rollAndMove(g: GameEngine): void {
   const roll = g.dice.roll(heroDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者七面
   g.lastRoll = roll;
   g.dispatchMoment("DieRolled", { subject: g.activeIndex, die: roll.die }); // 时机·DieRolled:骰面已定(张星彩 gainIfFace 等)
-  const moveBonus = g.takeMarchBonus(); // 取走 BeforeMarch 时机累计的行军加成
-  const drumBonus = g.heroDiceBonus; // 取走擂鼓加成(#188 档 3):发动与掷骰同回合
-  g.heroDiceBonus = 0;
-  const steps = roll.die + moveBonus + drumBonus;
+  const bonus = g.takeMarchBonus();
+  const steps = roll.die + bonus;
   const path = g.board.computePath(mover.position, steps, mover.capitalIndex);
   const fromPos = mover.position;
   g.lastMove = path;
@@ -114,8 +112,8 @@ export function rollAndMove(g: GameEngine): void {
   g.logEvent(
     "roll",
     mover.guohao,
-    `${mover.guohao} 抽签 ${SIGN_FACES[roll.die - 1]}${moveBonus + drumBonus ? `(+${moveBonus + drumBonus})` : ""} → ${destName}`,
-    `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${moveBonus + drumBonus} from=#${fromPos} land=#${path.landIndex} passedCapital=${path.passedCapital} wps=${path.waypoints.length}`,
+    `${mover.guohao} 抽签 ${SIGN_FACES[roll.die - 1]}${bonus ? `(+${bonus})` : ""} → ${destName}`,
+    `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${bonus} from=#${fromPos} land=#${path.landIndex} passedCapital=${path.passedCapital} wps=${path.waypoints.length}`,
   );
 
   // 逐格途经遍历,#281 反应窗可中途拦停

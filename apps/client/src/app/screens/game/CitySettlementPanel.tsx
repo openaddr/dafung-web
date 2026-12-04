@@ -78,8 +78,8 @@ export function CitySettlementPanel({
                 <li key={entry.id}>
                   {showHeading && (
                     <h2>
-                      {skill !== null &&
-                        entry.actorSeat !== null &&
+                      {entry.actorSeat !== null &&
+                        (entry.origin === "jinnang" || skill !== null) &&
                         `${seatBoard.seats[entry.actorSeat].guohao} · `}
                       {skill ?? "城池结算"}
                     </h2>

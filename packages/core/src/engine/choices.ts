@@ -10,7 +10,8 @@ import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef, TriggerSkill } from "./skills";
 import { isActiveSkill, isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 import { findHolding } from "./player";
-import { INITIAL_CITY_LEVEL } from "./constants";
+import { INITIAL_CITY_LEVEL, STAMINA_MAX } from "./constants";
+import { fullDefenseOf } from "./defense";
 import { heroById } from "./heroes";
 import {
   heroSlotOf,
@@ -41,8 +42,15 @@ export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set(
   "stealTreasure",
   "staminaDamage",
   "fireWall", // 火烧连营选择火源，按前方范围溅射。
+  "cityDamage",
+  "cityDefenseRecovery",
+  "cityDamageBonus",
+  "fortify",
+  "purify",
   "skipTurn",
   "extraTurn",
+  "marchBonus",
+  "staminaRecovery",
   "duel", // T4:连环计二虎竞食
   "peek", // T4:军情密探
 ]);
@@ -183,11 +191,11 @@ export function jinnangTargetOk(
         return { ok: false, reason: `超出 ${effect.range} 格射程` };
       break;
     case "fireWall":
-      // 城指向域(#1389):不走席位校验(合法性单源 fireWallCenterTargets 候选集,
-      // 提交复验按 cityTargetOptionId 对选项集),误入本口=调用方目标域分派 bug
-      throw new Error(
-        `jinnangTargetOk:火烧连营为城指向域,不走席位校验(候选单源 fireWallCenterTargets,#1389)`,
-      );
+    case "cityDamage":
+    case "cityDefenseRecovery":
+    case "fortify":
+    case "purify":
+      throw new Error(`jinnangTargetOk:锦囊效果 ${effect.kind} 以城格为目标`);
   }
   return { ok: true };
 }
@@ -298,6 +306,61 @@ export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
   });
 }
 
+interface OwnedJinnangCityTarget {
+  propertyId: string;
+  tileIndex: number;
+  name: string;
+  ownerSeat: number;
+  level: number;
+  defense: number;
+  fortification?: number;
+}
+
+/** 有主城池的可选条件随牌效而定，出牌阶段与电脑共享候选。 */
+export function ownedJinnangCityTargets(
+  e: GameEngine,
+  userSeat: number,
+  effect: JinnangEffect,
+): OwnedJinnangCityTarget[] {
+  if (
+    effect.kind !== "cityDamage" &&
+    effect.kind !== "cityDefenseRecovery" &&
+    effect.kind !== "fortify" &&
+    effect.kind !== "purify"
+  )
+    throw new Error(`ownedJinnangCityTargets:锦囊效果 ${effect.kind} 缺少选城规则`);
+  const isAttack = effect.kind === "cityDamage";
+  const maxDistance = isAttack || effect.kind === "cityDefenseRecovery" ? effect.maxDistance : null;
+  const from = e.players[userSeat].position;
+  const targets: OwnedJinnangCityTarget[] = [];
+  for (const [ownerSeat, owner] of e.players.entries()) {
+    if (owner.isBankrupt || (isAttack && ownerSeat === userSeat)) continue;
+    for (const { propertyId, level, defense, fortification, burning } of owner.properties) {
+      if (isAttack && defense <= 0) continue;
+      if (effect.kind === "cityDefenseRecovery" && defense >= fullDefenseOf(level)) continue;
+      if (effect.kind === "purify" && burning === null) continue;
+      const tileIndex = tileIndexOfProperty(e.board, propertyId);
+      if (maxDistance !== null && e.board.distance(from, tileIndex) > maxDistance) continue;
+      targets.push({
+        propertyId,
+        tileIndex,
+        name: e.board.at(tileIndex).name,
+        ownerSeat,
+        level,
+        defense,
+        fortification,
+      });
+    }
+  }
+  return targets;
+}
+
+function jinnangCityTargets(e: GameEngine, userSeat: number, effect: JinnangEffect) {
+  return effect.kind === "fireWall"
+    ? fireWallCenterTargets(e)
+    : ownedJinnangCityTargets(e, userSeat, effect);
+}
+
 /** 火烧连营溅射清单，供结算、公告和 bot 决策。火源=中心 tileIndex,受击面=
  *  中心 + 前方距离 1、2 格上的城(#1386 前方距离谓词)。
  *  immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
@@ -362,18 +425,17 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const def = jinnangCardOf(pending.cardId);
     const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
     if (selection === null) throw new Error(`锦囊【${def.id}】没有目标段`);
-    // 城指向目标段(#1389 火烧连营):候选=全部城池格(谓词单源 fireWallCenterTargets;
-    // 无主城标注「作火源自身免伤」语义进 label),逐城携城 id/城主;提交通道=targetTileIndex
-    // (命令 targets=[tileIndex],id 拼接单源 cityTargetOptionId——与技能城目标段同形制)。
     if (selection.domain === "city") {
-      const targets: ChoiceOption[] = fireWallCenterTargets(e).map((c): ChoiceOption => ({
-        id: cityTargetOptionId(c.tileIndex),
-        label: c.ownerSeat == null ? `${c.name}(无主,作火源自身免伤)` : c.name,
-        available: true,
-        targetPropertyId: c.propertyId,
-        targetOwnerSeat: c.ownerSeat ?? undefined,
-        targetTileIndex: c.tileIndex,
-      }));
+      const targets: ChoiceOption[] = jinnangCityTargets(e, userSeat, def.effect).map(
+        (c): ChoiceOption => ({
+          id: cityTargetOptionId(c.tileIndex),
+          label: c.ownerSeat == null ? `${c.name}(无主,作火源自身免伤)` : c.name,
+          available: true,
+          targetPropertyId: c.propertyId,
+          targetOwnerSeat: c.ownerSeat ?? undefined,
+          targetTileIndex: c.tileIndex,
+        }),
+      );
       return [...targets, { id: "cancel", label: "作罢", available: true }];
     }
     const targets: ChoiceOption[] = e.players.map((t, seat): ChoiceOption => {
@@ -432,10 +494,10 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const targetsShort =
       selection !== null &&
       (selection.domain === "city"
-        ? fireWallCenterTargets(e).length
+        ? jinnangCityTargets(e, userSeat, def.effect).length
         : e.players.filter((_, i) => jinnangTargetOk(e, userSeat, i, def.effect).ok).length) <
         selection.min;
-    const targetsReason = !targetsShort
+    let reason = !targetsShort
       ? undefined
       : selection.domain === "city"
         ? "无可指向之城"
@@ -444,12 +506,15 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
           : def.effect.kind === "staminaDamage"
             ? `${def.effect.range} 格内无可袭扰对手`
             : "对手不足";
+    if (reactionOnly) reason = "唯反应(反应窗打出)";
+    else if (!implemented) reason = "此计暂未启用";
+    else if (def.effect.kind === "staminaRecovery" && p.stamina >= STAMINA_MAX) reason = "体力已满";
     return {
       id: cardId,
       handIndex,
       label: def.id,
-      available: !reactionOnly && implemented && !targetsShort,
-      reason: reactionOnly ? "唯反应(反应窗打出)" : !implemented ? "此计暂未启用" : targetsReason,
+      available: reason === undefined,
+      reason,
       cardText: def.text,
       cardTags: def.tags,
       ...(def.effect.kind === "levyAll"

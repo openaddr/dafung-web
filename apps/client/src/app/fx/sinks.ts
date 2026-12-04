@@ -120,8 +120,8 @@ export function createEngineSink(): EngineSink {
       // 易主流光(架构体检 B 批出底板):ownerChanged 一并下发流光件,fx 宿主渲染
       if (ev.ownerChanged) useFxStore.getState().pushOwnFlash(ev.tileIndex, ev.ownerColorIndex);
     },
-    showBurningPulse(tileIndex, marks) {
-      useFxStore.getState().showBurningPulse(tileIndex, marks);
+    showBurningPulse(tileIndex, actualDamage) {
+      useFxStore.getState().showBurningPulse(tileIndex, actualDamage);
     },
     hasLaunchedCash(cue) {
       return arrived.has(cue) || isCashInFlight(cue);
@@ -205,7 +205,7 @@ type FxSinkCall =
       ownerChanged: boolean;
     }
   | ({ op: "cashFly" } & CashFlyEvent)
-  | { op: "burningPulse"; tileIndex: number; marks: number }
+  | { op: "burningPulse"; tileIndex: number; actualDamage: number }
   | { op: "treasureExploration"; event: TreasureExplorationEvent }
   | { op: "citySettlement"; readout: Parameters<FxSink["setCitySettlement"]>[0] };
 
@@ -281,8 +281,8 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
         ownerChanged: ev.ownerChanged,
       });
     },
-    showBurningPulse(tileIndex, marks) {
-      calls.push({ op: "burningPulse", tileIndex, marks });
+    showBurningPulse(tileIndex, actualDamage) {
+      calls.push({ op: "burningPulse", tileIndex, actualDamage });
     },
     cashFly(ev: CashFlyEvent) {
       calls.push({ op: "cashFly", ...ev });

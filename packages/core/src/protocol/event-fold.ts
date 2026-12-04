@@ -145,8 +145,21 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         holding.damageRanking = event.damageRanking;
         break;
       }
+      case "propertyDefenseRestored":
+        holdingOf(actor(event), event.propertyId).defense = event.defense;
+        break;
       case "propertyBurningChanged":
         holdingOf(actor(event), event.propertyId).burning = event.burning;
+        break;
+      case "propertyFortificationChanged": {
+        const holding = holdingOf(actor(event), event.propertyId);
+        if (event.fortification === null) delete holding.fortification;
+        else holding.fortification = event.fortification;
+        break;
+      }
+      case "cityDamageBonusChanged":
+        eventSeat(players, event);
+        next.cityDamageBonus = event.bonus;
         break;
       case "assetTransferred": {
         removeHolding(actor(event), event.propertyId);

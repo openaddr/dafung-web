@@ -61,9 +61,9 @@ it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后�
         <BoardView
           board={board}
           seatBoard={seatBoard}
-          announcedFireTiles={
+          announcedCities={
             table?.kind === "jinnang" && table.targets.kind === "city"
-              ? table.targets.ids
+              ? { kind: "fire", ids: table.targets.ids }
               : undefined
           }
           inspectionTile={table?.kind === "inspection" ? table.tileIndex : undefined}

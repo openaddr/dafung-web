@@ -40,18 +40,18 @@ import { anchorMarches, extractBatchEvents } from "../../apps/client/src/app/fx/
 import { present, resetFxOrchestration } from "../../apps/client/src/app/fx/orchestrator";
 import { createMemorySink } from "../../apps/client/src/app/fx/sinks";
 
-it("燃烧到期的实心提示在同批全屏骰签收场后可见", async () => {
+it("燃烧实际扣防先于同批掷骰显示", async () => {
   resetFxOrchestration();
   const sink = createMemorySink();
   await present(
     [
-      { kind: "cityBurned", tileIndex: 1, marks: 2 },
+      { kind: "cityBurned", tileIndex: 1, actualDamage: 2 },
       { kind: "diceRolled", die: 4 },
     ],
     sink,
   );
   expect(sink.calls).toEqual([
-    { op: "burningPulse", tileIndex: 1, marks: 2 },
+    { op: "burningPulse", tileIndex: 1, actualDamage: 2 },
     { op: "sound", event: "diceLand" },
   ]);
 });

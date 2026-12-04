@@ -2,6 +2,7 @@ import type { GameEngine } from "./authority";
 import { resumeCityBurning, type CityBurningContinuation } from "./city-burning";
 import { awardCityIncome, planCityIncome } from "./city-income";
 import { STAMINA_MAX } from "./constants";
+import { setCityDamageBonus } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { formatMoney } from "./money";
@@ -32,6 +33,8 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
     const burning: CityBurningContinuation =
       state.kind === "turnEnd" ? { kind: "cityBurning", nextTile: 0 } : state;
     if (resumeCityBurning(g, burning)) return;
+    g.takeMarchBonus();
+    if (g.cityDamageBonus > 0) setCityDamageBonus(g, 0);
     const extraTurn = g.pendingExtraTurn;
     if (extraTurn) {
       g.pendingExtraTurn = undefined;

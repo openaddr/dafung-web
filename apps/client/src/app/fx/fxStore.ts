@@ -178,8 +178,8 @@ interface FxState {
   citySettlement: CitySettlementReadout | null;
   /** 城池宣告记录(ADR-0015),key = tileIndex。 */
   announces: ReadonlyMap<number, TileAnnounce>;
-  /** 到期拍短暂显示消耗前的实心火焰，按城池格记录。 */
-  burningPulses: ReadonlyMap<number, { id: number; marks: number }>;
+  /** 到期拍短暂显示实际扣防，按城池格记录。 */
+  burningPulses: ReadonlyMap<number, { id: number; actualDamage: number }>;
   /** 易主流光(架构体检 B 批出底板):铭牌顶缘一次性流光,mini-svg 世界坐标挂在
    *  fx 宿主(SVG 动画出 #board——底板内逐帧重绘随迁层拔除,ADR-0045 同法)。 */
   ownFlashes: OwnFlashFx[];
@@ -246,7 +246,7 @@ interface FxState {
     ownerChanged: boolean,
     ownerColorIndex: number | null,
   ): void;
-  showBurningPulse(tileIndex: number, marks: number): void;
+  showBurningPulse(tileIndex: number, actualDamage: number): void;
   /** 易主流光(架构体检 B 批出底板):ownerChanged 时由 FxSink.announceTileChange
    *  一并下发,FxLayer 在 fx 宿主渲染 mini-svg 流光,TTL=FX.ownFlashMs 自清。 */
   pushOwnFlash(tileIndex: number, colorIndex: number | null): void;
@@ -504,9 +504,11 @@ export const useFxStore = create<FxState>()(
       }, FX.ownFlashMs);
     },
 
-    showBurningPulse(tileIndex, marks) {
+    showBurningPulse(tileIndex, actualDamage) {
       const id = nextId++;
-      set((s) => ({ burningPulses: new Map(s.burningPulses).set(tileIndex, { id, marks }) }));
+      set((s) => ({
+        burningPulses: new Map(s.burningPulses).set(tileIndex, { id, actualDamage }),
+      }));
       setTimeout(() => {
         set((s) => {
           if (s.burningPulses.get(tileIndex)?.id !== id) return s;

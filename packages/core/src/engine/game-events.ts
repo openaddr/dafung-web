@@ -107,7 +107,7 @@ export interface GameOverBody {
   kind: "gameOver";
   reason: VictoryReason;
 }
-/** 掷骰(DieRolled:骰面已定、行军未算;移动步数=骰面+技能加成,加成不在此列)。 */
+/** 掷骰事件记录实际骰面。锦囊与技能的步数加成随后计入行军路径。 */
 export interface DiceRolledBody {
   kind: "diceRolled";
   die: number;
@@ -174,6 +174,13 @@ export interface PropertyDamagedBody {
   burning: CityBurning | null;
   damageRanking: readonly CityDamageEntry[];
 }
+/** seat 为当前城主，defense 为结算后的防御值，delta 为实际恢复量。 */
+export interface PropertyDefenseRestoredBody {
+  kind: "propertyDefenseRestored";
+  propertyId: string;
+  defense: number;
+  delta: number;
+}
 /** 一张火烧连营实际造成的最重城损。首处攻陷发生时即落定，其他结果等余城结清。 */
 export interface FireWallImpactBody {
   kind: "fireWallImpact";
@@ -187,11 +194,23 @@ export interface PropertyBurningChangedBody {
   propertyId: string;
   burning: CityBurning | null;
 }
-/** 燃烧到期扣防；marks 为本次扣防前的火焰标记数。 */
+/** 布防按持有记录更新，null 表示耗尽；seat 为当前城主。 */
+export interface PropertyFortificationChangedBody {
+  kind: "propertyFortificationChanged";
+  propertyId: string;
+  fortification: number | null;
+}
+/** 攻坚令的剩余加成，seat 为当前行动者。 */
+export interface CityDamageBonusChangedBody {
+  kind: "cityDamageBonusChanged";
+  bonus: number;
+}
+/** 燃烧到期的实际扣防；marks 为本次消耗前的火焰标记数。 */
 export interface PropertyBurningTickedBody {
   kind: "propertyBurningTicked";
   propertyId: string;
   marks: number;
+  actualDamage: number;
 }
 /** ADR-0013 自动执行默认行为的事件，原因是银两不足或城已满级。 */
 export interface PropertyRejectedBody {
@@ -400,7 +419,7 @@ export interface JinnangReshuffledBody {
 export interface JinnangExhaustedBody {
   kind: "jinnangExhausted";
 }
-/** 体力变更：delta 为夹紧后的实际增减，reason 记录伤害、技能、补给或休整等来源。 */
+/** delta 为实际体力增减，reason 记录伤害、技能、补给、休整或锦囊等来源。 */
 export interface StaminaChangedBody {
   kind: "staminaChanged";
   delta: number;
@@ -437,7 +456,7 @@ export interface JinnangAnnouncedBody {
   /** 反应牌的实际消耗已随收窗应答交付。 */
   reaction?: true;
   targetSeats: number[];
-  /** 城目标锦囊公布受击城格，空数组表示这一张牌无受击城。 */
+  /** 城目标锦囊公布目标城格，空数组表示本次没有受影响的城格。 */
   targetTiles?: number[];
 }
 /** 回合摸牌后进入出牌阶段，或城损技能应答后收尾时的权威相位。 */
@@ -518,8 +537,11 @@ export type GameEventBody =
   | PropertyBoughtBody
   | PropertyUpgradedBody
   | PropertyDamagedBody
+  | PropertyDefenseRestoredBody
   | FireWallImpactBody
   | PropertyBurningChangedBody
+  | PropertyFortificationChangedBody
+  | CityDamageBonusChangedBody
   | PropertyBurningTickedBody
   | PropertyRejectedBody
   | CashChangedBody
@@ -582,8 +604,11 @@ export const GAME_EVENT_KINDS = [
   "propertyBought",
   "propertyUpgraded",
   "propertyDamaged",
+  "propertyDefenseRestored",
   "fireWallImpact",
   "propertyBurningChanged",
+  "propertyFortificationChanged",
+  "cityDamageBonusChanged",
   "propertyBurningTicked",
   "propertyRejected",
   "cashChanged",
