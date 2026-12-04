@@ -116,7 +116,7 @@ export function DecisionScrollLayer({
       return (
         <HeroPickScroll
           {...controls}
-          tileName={seatBoard.cities[players[seat].position].tile.name}
+          sourceLabel={recruitment.cardId ?? seatBoard.cities[players[seat].position].tile.name}
           view={recruitment}
         />
       );

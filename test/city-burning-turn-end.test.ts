@@ -114,7 +114,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   grantProperty(g, 1, CITY, 2);
   setDefense(g, 1, CITY, 1);
   grantProperty(g, 1, LATER_CITY, 1);
-  setDefense(g, 1, LATER_CITY, 4);
+  setDefense(g, 1, LATER_CITY, 3);
   grantProperty(g, 2, "prop-liaodong", 1);
   const choice = grantTestSkill(
     "test-fire-wall-city-choice",
@@ -153,7 +153,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   ).toMatchObject({ level: 1, defense: 40 });
   expect(
     replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
-  ).toMatchObject({ defense: 4 });
+  ).toMatchObject({ defense: 3 });
   expect((await play(beforeChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
@@ -195,16 +195,16 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
       change: "被攻陷，魏成为新城主",
       holding: { seat: 0, level: 1, defense: 40 },
       cash: [
-        { seat: 0, amount: 20, kind: "damage" },
+        { seat: 0, amount: 15, kind: "damage" },
         { seat: 0, amount: 90, kind: "conquest" },
         { seat: 0, amount: 180, kind: "pool" },
       ],
     },
     {
       tileIndex: 3,
-      change: "防御 40 → 32",
-      holding: { seat: 2, defense: 32, burning: { marks: 3 } },
-      cash: [{ seat: 0, amount: 40, kind: "damage" }],
+      change: "防御 40 → 37",
+      holding: { seat: 2, defense: 37, burning: { marks: 3 } },
+      cash: [{ seat: 0, amount: 15, kind: "damage" }],
     },
   ]);
   expect(
@@ -281,7 +281,7 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   placePlayer(g, 0, TILE);
   submit(g, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
   submit(g, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [TILE] });
-  playJinnang(g, "缓兵之计", 2);
+  g.damageStamina(2, 100, null);
   const holding = () => findHolding(g.players[1], CITY);
   giveJinnang(g, 3, ["火烧连营"]);
   const replica = replicaOf(g, 1);
@@ -304,31 +304,31 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   fold();
   finishTurn(g);
   fold();
-  expect(holding()).toMatchObject({ defense: 22, burning: { sourceSeat: 3, progress: 2 } });
+  expect(holding()).toMatchObject({ defense: 27, burning: { sourceSeat: 3, progress: 2 } });
   const sourceCash = g.players[3].cash;
   finishTurn(g);
   fold();
 
   expect(holding()).toMatchObject({
-    defense: 21,
+    defense: 26,
     burning: { sourceSeat: 3, marks: 2, progress: 0 },
     damageRanking: [
       { seat: 0, damage: 10 },
-      { seat: 3, damage: 9 },
+      { seat: 3, damage: 4 },
     ],
   });
   expect(g.players[3].cash).toBe(sourceCash + 5);
 
   for (let i = 0; i < 6; i++) finishTurn(g);
-  expect(holding()).toMatchObject({ defense: 19, burning: null });
+  expect(holding()).toMatchObject({ defense: 24, burning: null });
   const lastBurn = extractBatchEvents(g, g.gameEvents)
     .filter((event) => event.kind === "citySettlement")
     .at(-1)?.readout;
   expect(lastBurn?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
-      change: "燃烧结束，防御 20 → 19",
-      holding: { seat: 1, defense: 19, burning: null },
+      change: "燃烧结束，防御 25 → 24",
+      holding: { seat: 1, defense: 24, burning: null },
       cash: [{ seat: 3, amount: 5, kind: "damage" }],
     },
   ]);
@@ -340,8 +340,8 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   grantProperty(g, 1, LATER_CITY, 2);
   grantProperty(g, 1, CITY, 1);
   grantProperty(g, 3, "prop-wujun", 1);
-  setDefense(g, 1, CITY, 9);
-  setDefense(g, 1, LATER_CITY, 9);
+  setDefense(g, 1, CITY, 4);
+  setDefense(g, 1, LATER_CITY, 4);
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
@@ -452,7 +452,7 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
     ).toMatchObject({
       level: 1,
       defense: 40,
-      damageRanking: [{ seat: 0, damage: 9 }],
+      damageRanking: [{ seat: 0, damage: 4 }],
       burning: null,
     });
     expect(state.players[0].cash).toBe(30064);
@@ -506,7 +506,7 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
   grantProperty(g, 2, LATER_CITY, 2);
-  setDefense(g, 1, CITY, 9);
+  setDefense(g, 1, CITY, 4);
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   const exhaustAfterLoss = grantTestSkill(
@@ -526,7 +526,7 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
     level: 1,
     defense: 40,
     burning: null,
-    damageRanking: [{ seat: 0, damage: 8 }],
+    damageRanking: [{ seat: 0, damage: 3 }],
   });
   expect(g.gameEvents.filter(({ kind }) => kind === "propertyBurningTicked")).toMatchObject([
     { propertyId: CITY },
@@ -538,7 +538,7 @@ it("主动破产也完成实际回合并取消额外回合，由存活的旧伤�
 
   armPhase(g, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 2, CITY, 1);
-  setDefense(g, 2, CITY, 17);
+  setDefense(g, 2, CITY, 7);
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(0);
@@ -607,7 +607,7 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
   grantProperty(g, 3, "prop-wujun", 1);
-  setDefense(g, 1, CITY, 9);
+  setDefense(g, 1, CITY, 4);
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
@@ -653,23 +653,21 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
 it("没有实际回合的整轮不推进燃烧", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  for (const seat of [1, 2, 3]) g.damageStamina(seat, 100, null);
   grantProperty(g, 1, CITY, 1);
   playJinnang(g, "火烧连营", TILE);
-  finishTurn(g);
-  finishTurn(g);
-  playJinnang(g, "缓兵之计", 1);
-
-  for (const seat of [0, 3, 2]) g.damageStamina(seat, 100, null);
+  g.damageStamina(0, 100, null);
 
   expect(g.round).toBe(3);
   expect(g.activeIndex).toBe(1);
   expect(g.gameEvents.filter(({ kind }) => kind === "roundEnded")).toHaveLength(2);
-  expect(findHolding(g.players[1], CITY)).toMatchObject({ defense: 32, burning: { progress: 2 } });
-
-  finishTurn(g);
-
   expect(findHolding(g.players[1], CITY)).toMatchObject({
-    defense: 31,
+    defense: 37,
+    burning: { marks: 3, progress: 0 },
+  });
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  expect(findHolding(g.players[1], CITY)).toMatchObject({
+    defense: 36,
     burning: { marks: 2, progress: 0 },
   });
 });

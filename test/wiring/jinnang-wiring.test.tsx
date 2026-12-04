@@ -32,6 +32,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setStamina,
   setBot,
   setCash,
   setJinnangPiles,
@@ -244,7 +245,9 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
     (e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
       giveJinnang(e, 0, ["识破诡计", "识破诡计"]);
-      giveJinnang(e, 1, ["横征暴敛", "识破诡计"]);
+      giveJinnang(e, 1, ["短兵相接", "识破诡计"]);
+      placePlayer(e, 1, e.players[0].position);
+      setStamina(e, 0, 8);
       armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
     },
     true,
@@ -255,7 +258,10 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   reminders.length = 0;
   const sounded = () => reminders.map(({ source }) => source);
   const remainingWindow = () => snap().pendingReaction!.view.windowMs;
-  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  writeEngine((e) => {
+    e.submitCommand({ type: "useJinnang", cardId: "短兵相接" });
+    e.submitCommand({ type: "useJinnang", cardId: "短兵相接", targets: [0] });
+  });
   const firstDeadline = useGameStore.getState().reactionDeadlineAt;
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
   expect(sounded()).toEqual([opening]);
@@ -1552,7 +1558,7 @@ describe("手牌架内容与临时显隐", () => {
       armPhase(e, { turnPhase: "AwaitingJinnang" });
     });
     click(q(el, TESTIDS.jinnangCard("横征暴敛"))!);
-    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("对其余 2 位诸侯各征至多 200 两");
+    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("对其余 2 位诸侯各征至多 20 两");
     click(q(document, TESTIDS.actionbarPlay)!);
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(q(el, TESTIDS.handZone) === null).toBe(true);

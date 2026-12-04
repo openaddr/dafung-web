@@ -25,14 +25,12 @@ describe("jinnangAliasSplit(笺脚别称剥离)", () => {
     }
   });
 
-  it("已知牌抽检:连环计=「二虎竞食」、求贤令=「张榜求贤」,正文自冒号后起", () => {
-    const lianhuan = JINNANG_CARDS.find((c) => c.id === "连环计")!;
-    expect(jinnangAliasSplit(lianhuan.text)).toEqual({
-      alias: "二虎竞食",
-      body: "指定两名其他诸侯拼点,胜者得 300 两,败者向你赔 400 两;平局则此计作废。",
+  it("有别称的牌面从冒号后读取正文", () => {
+    const spy = JINNANG_CARDS.find((c) => c.id === "军情密探")!;
+    expect(jinnangAliasSplit(spy.text)).toEqual({
+      alias: "细作出探",
+      body: "指定一名其他诸侯,窥探其锦囊手牌。",
     });
-    const qiuxian = JINNANG_CARDS.find((c) => c.id === "求贤令")!;
-    expect(jinnangAliasSplit(qiuxian.text).alias).toBe("张榜求贤");
   });
 
   it("无冒号:alias=null,body=全文", () => {

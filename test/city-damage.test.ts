@@ -82,16 +82,16 @@ it("火烧连营无人出牌应答时，己城仅扣防，敌城伤害发银", (
   });
 
   expect(findHolding(e.players[1], "prop-jinyang")).toMatchObject({
-    defense: 32,
-    damageRanking: [{ seat: 0, damage: 8 }],
+    defense: 37,
+    damageRanking: [{ seat: 0, damage: 3 }],
   });
   expect(findHolding(e.players[0], "prop-youzhou")).toMatchObject({
-    defense: 32,
+    defense: 37,
     damageRanking: [],
   });
   expect(findHolding(e.players[2], "prop-liaodong")).toMatchObject({
-    defense: 32,
-    damageRanking: [{ seat: 0, damage: 8 }],
+    defense: 37,
+    damageRanking: [{ seat: 0, damage: 3 }],
   });
-  expect(e.players.map((p) => p.cash)).toEqual([10080, 10000, 10000]);
+  expect(e.players.map((p) => p.cash)).toEqual([10030, 10000, 10000]);
 });

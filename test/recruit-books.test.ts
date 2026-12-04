@@ -125,20 +125,25 @@ it("托管在没有招将候选时求书并结清招贤机会", () => {
   expect(engine.turnPhase).toBe("AwaitingDecision");
 });
 
-it("首回合抽到袭扰，行军求书后在下个己方出牌阶段研读", () => {
-  const engine = startGame(2, 12); // 首回合摸到袭扰，双方都城相邻，对手无识破。
+it("首回合抽到短兵相接，行军求书后在下个己方出牌阶段研读", () => {
+  const engine = startGame(2, 12); // 首回合摸到短兵相接，双方都城相邻，对手无识破。
   const seat = engine.activeIndex;
   const opponent = 1 - seat;
   const mover = engine.activePlayer;
   expect(mover.jinnangHandCount).toBe(2);
   expect(engine.players[opponent].jinnangHandCount).toBe(1);
   expect(engine.gameEvents).toContainEqual(
-    expect.objectContaining({ kind: "jinnangDrawn", seat, reason: "turnStart", cardIds: ["袭扰"] }),
+    expect.objectContaining({
+      kind: "jinnangDrawn",
+      seat,
+      reason: "turnStart",
+      cardIds: ["短兵相接"],
+    }),
   );
 
   armHero(engine, seat, "zhouyu", ["yingzi"]);
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰" });
-  engine.submitCommand({ type: "useJinnang", cardId: "袭扰", targets: [opponent] });
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接" });
+  engine.submitCommand({ type: "useJinnang", cardId: "短兵相接", targets: [opponent] });
   expect(engine.players[opponent].stamina).toBe(90);
   expect(mover.stamina).toBe(100);
 

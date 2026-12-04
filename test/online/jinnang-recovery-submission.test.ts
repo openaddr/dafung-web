@@ -20,10 +20,10 @@ function playFirstCard(player: HeadlessPlayer): void {
   expect(player.act({ type: "confirm" })).toEqual({ status: "submitted" });
 }
 
-it("驰援按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
+it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
   const propertyId = "prop-jieting";
   const room = await openHeadlessTestRoom(["识破诡计", "识破诡计"], (engine) => {
-    giveJinnang(engine, 0, ["驰援", "驰援", "识破诡计"]);
+    giveJinnang(engine, 0, ["修缮", "修缮", "识破诡计"]);
     placePlayer(engine, 0, 16);
     placePlayer(engine, 1, 5);
     grantProperty(engine, 1, propertyId, 2);
@@ -41,7 +41,7 @@ it("驰援按双向两格选受损城，识破取消恢复，反识破后对侧�
 
     for (const restore of [false, true]) {
       playFirstCard(actor);
-      await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "驰援目标段");
+      await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "修缮目标段");
       expect(actor.view.jinnang?.targets).toMatchObject({
         domain: "city",
         available: [expect.objectContaining({ id: 14, label: "街亭" })],
@@ -50,22 +50,22 @@ it("驰援按双向两格选受损城，识破取消恢复，反识破后对侧�
       expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
 
       const [, announcement] = await Promise.all(
-        [actor, peer].map((player) => player.readUntil(eventFrame("reactionOpened"), "驰援开窗")),
+        [actor, peer].map((player) => player.readUntil(eventFrame("reactionOpened"), "修缮开窗")),
       );
       expect(announcement.events).toContainEqual(
         expect.objectContaining({ kind: "skillFired", seat: 1, skillId: "chubianbujing" }),
       );
       playFirstCard(peer);
-      await actor.readUntil(eventFrame("reactionOpened"), "驰援反识破窗");
+      await actor.readUntil(eventFrame("reactionOpened"), "修缮反识破窗");
       if (restore) playFirstCard(actor);
       else expect(actor.act({ type: "pass" })).toEqual({ status: "submitted" });
 
       const kind = restore ? "jinnangRestored" : "jinnangVoided";
       const result = (message: ServerMsg): message is EventBatchMsg =>
         message.type === "events" &&
-        message.events.some((event) => event.kind === kind && event.cardId === "驰援");
+        message.events.some((event) => event.kind === kind && event.cardId === "修缮");
       const [, settled] = await Promise.all(
-        [actor, peer].map((player) => player.readUntil(result, "驰援结算")),
+        [actor, peer].map((player) => player.readUntil(result, "修缮结算")),
       );
       expect(
         settled.events.filter((event) => event.kind === "propertyDefenseRestored"),
@@ -78,7 +78,7 @@ it("驰援按双向两格选受损城，识破取消恢复，反识破后对侧�
       (message) =>
         message.type === "gameLog" &&
         message.lines.some(({ brief }) => brief.includes("「街亭」恢复 1 点防御值")),
-      "驰援实补点数战报",
+      "修缮实补点数战报",
     );
   } finally {
     actor.close();

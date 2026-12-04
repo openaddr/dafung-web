@@ -9,6 +9,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setStamina,
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { setSnapPin } from "@app/fx/catchup";
@@ -126,7 +127,7 @@ it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", (
     stage: "waiting",
   });
   expect(game.respondReaction(1, false)).toBeUndefined();
-  expect(game.players[0].cash).toBe(10400);
+  expect(game.players[0].cash).toBe(10040);
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 
@@ -177,9 +178,12 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
 
 it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废", async () => {
   const game = match(true);
-  giveJinnang(game, 0, ["横征暴敛"]);
+  const play = { type: "useJinnang", cardId: "短兵相接" } as const;
+  giveJinnang(game, 0, [play.cardId]);
   giveJinnang(game, 1, ["识破诡计"]);
-  expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+  setStamina(game, 1, 8);
+  expect(game.submitCommand(play)).toBeUndefined();
+  expect(game.submitCommand({ ...play, targets: [1] })).toBeUndefined();
   expect(game.pendingReaction).toBeNull();
   expect(game.players[1].jinnangHand).toEqual([]);
 
@@ -198,12 +202,12 @@ it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废",
     await clock.tickAsync(1_100);
     await playback;
     expect(frames).toMatchObject([
-      { enter: "root", table: { root: { seat: 0, cardId: "横征暴敛" }, response: null } },
+      { enter: "root", table: { root: { seat: 0, cardId: play.cardId }, response: null } },
       {
         enter: "response",
         table: { root: { seat: 0 }, response: { seat: 1, cardId: "识破诡计" } },
       },
-      { enter: null, table: { root: { seat: 0 }, response: { seat: 1 }, stage: "voided" } },
+      { enter: null, table: { root: { seat: 0 }, response: { seat: 1 }, stage: "failed" } },
     ]);
   } finally {
     unsubscribe();

@@ -37,7 +37,7 @@ import {
 export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set([
   "counter",
   "ambush",
-  "grantHero",
+  "recruit",
   "levyAll", // T3:指向他人四牌
   "stealTreasure",
   "staminaDamage",
@@ -47,7 +47,7 @@ export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set(
   "cityDamageBonus",
   "fortify",
   "purify",
-  "skipTurn",
+  "skipDraw",
   "extraTurn",
   "marchBonus",
   "staminaRecovery",
@@ -170,8 +170,7 @@ function bankruptcyChoices(e: GameEngine): ChoiceOption[] {
   ];
 }
 
-/** 目标有效性(#122/T3):非己、存活(#281:免战庇护已随免战金牌退役,目标排除逻辑删除);
- *  卡面附加条件由效果分派。反应域牌不经目标段,永不走此校验。 */
+/** 席位目标须在场。兵粮寸断可指定自己，其余牌按牌面校验对手。 */
 export function jinnangTargetOk(
   e: GameEngine,
   user: number,
@@ -179,14 +178,13 @@ export function jinnangTargetOk(
   effect: JinnangEffect,
 ): { ok: boolean; reason?: string } {
   const t = e.players[target];
-  if (target === user) return { ok: false, reason: "不能指定自己" };
+  if (target === user && effect.kind !== "skipDraw") return { ok: false, reason: "不能指定自己" };
   if (t.isBankrupt) return { ok: false, reason: "已出局" };
   switch (effect.kind) {
     case "stealTreasure":
       if (t.treasures.length === 0) return { ok: false, reason: "无珍宝" };
       break;
     case "staminaDamage":
-      if (t.resting) return { ok: false, reason: "正在休整" };
       if (e.board.distance(e.players[user].position, t.position) > effect.range)
         return { ok: false, reason: `超出 ${effect.range} 格射程` };
       break;
@@ -504,7 +502,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
         : def.effect.kind === "stealTreasure"
           ? "无珍宝"
           : def.effect.kind === "staminaDamage"
-            ? `${def.effect.range} 格内无可袭扰对手`
+            ? `${def.effect.range} 格内无可选对手`
             : "对手不足";
     if (reactionOnly) reason = "唯反应(反应窗打出)";
     else if (!implemented) reason = "此计暂未启用";
@@ -685,7 +683,7 @@ export function openSkillChoice(g: GameEngine, pending: PendingSkillChoice): voi
 }
 
 /** 「你可」应答(公共入口,UI/bot 驱动器/托管代驾同走):校验「仅决策者、目标合法」
- *  后落账;放逐发动=目标 skipTurns +1(与缓兵之计同形制叠加)+ 追加一笔被强加跳回合
+ *  后落账;放逐发动=目标 skipTurns +1，追加一笔被强加跳回合
  *  (reason=xingshang,韬光养晦按笔计酬)+ 本槽标记归零;放弃=标记保留。应答后
  *  续跑暂停的时机。非法命令警告拒绝,
  *  不占待决名额(窗原地保留)。 */
@@ -748,7 +746,7 @@ export function respondSkillChoice(
   resumePendingMoment(g);
 }
 
-/** 发动落账(#1377):目标 skipTurns +1(叠加语义,缓兵之计同形制)+ 追加一笔
+/** 发动落账(#1377):目标 skipTurns +1，追加一笔
  *  「被强加跳回合」时机(subject=目标,reason=xingshang:行殇过滤只认耗竭故不递归,
  *  韬光养晦按笔计酬=设计联动);fireResetsMarks 技另把本槽标记归零(超出部分舍弃)。 */
 function fireSkillChoice(

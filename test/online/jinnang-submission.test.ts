@@ -33,7 +33,7 @@ async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "can
 }
 
 it("军情密探同一步重连保留目标草选，按原牌位提交且窥探牌面只交付本席", async () => {
-  const hand = ["军情密探", "缓兵之计", "军情密探"];
+  const hand = ["军情密探", "兵粮寸断", "军情密探"];
   const hiddenHand = ["求贤令", "窃玉偷香"];
   const room = await openHeadlessTestRoom(hiddenHand, (engine) => giveJinnang(engine, 0, hand));
   const actor = new HeadlessPlayer(room.id, 0);
@@ -139,7 +139,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
     ).toBe(true);
     expect(peer.view.snapshot.pendingJinnang).toBeNull();
     expect(peer.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
-    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["军情密探", "缓兵之计"]);
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["军情密探", "兵粮寸断"]);
     const rejoined = await room.socket(0);
     await actor.connect(rejoined);
     const summary = rejoined.snapshot;
@@ -192,8 +192,8 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
         "火烧连营生效事件",
       );
       expect(batch.events.filter((event) => event.kind === "propertyDamaged")).toMatchObject([
-        { seat: 0, propertyId: "prop-jieting", defense: 4, origin: "fireWall" },
-        { seat: 1, propertyId: "prop-xianyang", defense: 5, origin: "fireWall" },
+        { seat: 0, propertyId: "prop-jieting", defense: 9, origin: "fireWall" },
+        { seat: 1, propertyId: "prop-xianyang", defense: 10, origin: "fireWall" },
       ]);
       expect(player.view.snapshot.jinnangDiscard).toEqual(["火烧连营"]);
       expect(player.view.snapshot.players[0].jinnangHandCount).toBe(0);

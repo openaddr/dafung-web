@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { armHero, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
+import { armHero, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
   submissionMsg,
@@ -101,7 +101,7 @@ it("招将候选按席交付，断线后可确认原候选，拒绝越席和迟�
     await oldSocket.waitClosed(1000);
     const socket = await connect(room, mover);
     expect(mover.view.decisionPoint).toBe(decisionPoint);
-    expect(mover.view.decisionOptions).toEqual({ kind: "recruitment", options });
+    expect(mover.view.decisionOptions).toEqual({ kind: "recruitment", cardId: null, options });
     expect(mover.view.recruitment?.selectedCandidate).toEqual(picked);
     socket.sendRaw('{"type":"cmd","cmd":{"type":"resolveHeroPick","index":1},"requestId":18}');
     expect(await mover.readUntil((message) => message.type === "error", "旧招贤入口拒绝")).toEqual({
@@ -199,3 +199,56 @@ it.each([
     }
   },
 );
+
+it("求贤令开启本席招募，从房间续办后回到原回合的出牌阶段", async () => {
+  const room = await openHeadlessTestRoom([], (engine) => {
+    giveJinnang(engine, 0, ["求贤令", "横征暴敛"]);
+  });
+  const mover = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    const [first] = await Promise.all([connect(room, mover), connect(room, peer)]);
+    const turn = mover.view.snapshot.turnNumber;
+    expect(mover.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+    expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
+    expect(await mover.readUntil(isReceipt, "求贤令回执")).toMatchObject({ outcome: "accepted" });
+    await peer.readUntil(
+      (message) =>
+        message.type === "events" &&
+        message.events.some(
+          (event) => event.kind === "jinnangAnnounced" && event.cardId === "求贤令",
+        ),
+      "其他席收到求贤令公告",
+    );
+    expect(mover.view.recruitment?.cardId).toBe("求贤令");
+    expect(peer.view.recruitment).toBeNull();
+    expect(peer.view.snapshot.offeredHeroes).toEqual([]);
+
+    mover.close();
+    await first.waitClosed(1000);
+    await connect(room, mover);
+    expect(mover.view.recruitment?.cardId).toBe("求贤令");
+    expect(mover.act({ type: "chooseRecruitment", optionId: "skip" })).toEqual({
+      status: "submitted",
+    });
+    expect(await mover.readUntil(isReceipt, "跳过招募回执")).toMatchObject({ outcome: "accepted" });
+    await room.advance(1);
+    await mover.readUntil(
+      (message) =>
+        message.type === "events" &&
+        message.events.some((event) => event.kind === "jinnangPhaseResumed"),
+      "恢复出牌阶段",
+    );
+    expect(mover.view.snapshot).toMatchObject({
+      turnNumber: turn,
+      activeIndex: 0,
+      turnPhase: "AwaitingJinnang",
+      jinnangDiscard: ["求贤令"],
+    });
+    expect(mover.view.snapshot.players[0].jinnangHand).toEqual(["横征暴敛"]);
+  } finally {
+    mover.close();
+    peer.close();
+    await room.close();
+  }
+});

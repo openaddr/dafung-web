@@ -209,7 +209,7 @@ export const SKILL_BOOK_ID_PREFIX = "skillbook-";
 
 /** 印一册技能书(#1146,印书单源):name 由技表组合生成(「技能书·技名」,禁逐技
  *  静态造表);书=「此技习得器」,技能二元有无、无等级语义——level 只承载珍宝位价值。
- *  机制流程(位满印书入位/用书学技)归 recruitment.ts/roster.ts 域,本文件只管形状。 */
+ *  求书、折书与用书学技由招募和麾下逻辑结算。 */
 export function makeSkillBook(skillId: string): TreasureDef {
   const skill = skillById(skillId); // 查无=数据 bug,炸出(零兜底,同 skillById 口径)
   return {

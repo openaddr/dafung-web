@@ -1,21 +1,21 @@
 {
   "guanzhong#2": {
-    "medianRounds": [65, 109],
+    "medianRounds": [65, 108],
     "bankruptRate": [0, 0],
     "format": 1
   },
   "guanzhong#4": {
-    "medianRounds": [50, 84],
-    "bankruptRate": [0.03, 0.05],
+    "medianRounds": [56, 93],
+    "bankruptRate": [0.02, 0.03],
     "format": 1
   },
   "zhongyuan#2": {
-    "medianRounds": [41, 69],
+    "medianRounds": [41, 68],
     "bankruptRate": [0, 0],
     "format": 1
   },
   "zhongyuan#4": {
-    "medianRounds": [38, 64],
+    "medianRounds": [40, 66],
     "bankruptRate": [0, 0],
     "format": 1
   },
@@ -25,7 +25,7 @@
     "format": 1
   },
   "yanzhou#4": {
-    "medianRounds": [22, 36],
+    "medianRounds": [24, 40],
     "bankruptRate": [0, 0],
     "format": 1
   }

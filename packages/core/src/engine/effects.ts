@@ -159,7 +159,7 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
   }),
   /** 行殇询问(#1377):TurnSkipImposed 时机(scope=others,一名其他诸侯进入休整),
    *  原因=耗竭(卧床入休)才挂「你可」待决,目标=被跳者(既定,应答免选人);
-   *  缓兵之计(jinnang)与行殇本笔(xingshang)均不触发——后者兼防递归
+   *  行殇自身追加的跳回合不重复触发本技
    *  (发动落账追加的同时机笔不再问)。ctx.reason 缺失=派发契约违反,炸出。 */
   xingshangOffer: defineChoiceEffect("TurnSkipImposed", (_engine, ctx) => {
     if (ctx.reason == null) throw new Error("行殇:TurnSkipImposed 派发缺 reason(时机载荷契约违反)");

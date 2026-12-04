@@ -315,12 +315,16 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "jinnangInflicted":
-        eventSeatPlayer(players, event.targetSeat, event.kind).skipTurns++;
+        eventSeatPlayer(players, event.targetSeat, event.kind).skipNextDraw = true;
+        break;
+      case "turnDrawSkipped":
+        actor(event).skipNextDraw = false;
         break;
       case "playerBankrupt": {
         const player = actor(event);
         player.isBankrupt = true;
         player.capitalIndex = -1;
+        player.skipNextDraw = false;
         player.heroes = [];
         next.jinnangDiscard.push(...player.jinnangHand);
         player.jinnangHand = [];

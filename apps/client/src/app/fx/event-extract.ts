@@ -912,7 +912,7 @@ export function extractBatchEvents(
         break;
       }
       case "jinnangInflicted": {
-        note(`${guohaoOf(state, ev.targetSeat)} 中「${ev.cardId}」，跳过下回合`);
+        note(`${guohaoOf(state, ev.targetSeat)} 中「${ev.cardId}」，下回合跳过摸牌`);
         break;
       }
       case "peekApplied": {
@@ -1074,6 +1074,10 @@ export function extractBatchEvents(
       }
       case "turnSkipped": {
         note(`${guohaoOf(state, eventSeat(state.players, ev))} 跳过一回合`);
+        break;
+      }
+      case "turnDrawSkipped": {
+        note(`${guohaoOf(state, eventSeat(state.players, ev))} 跳过摸牌阶段`);
         break;
       }
       case "turnStarted":

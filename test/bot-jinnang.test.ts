@@ -11,7 +11,6 @@ import { createDice, type Dice } from "@dafung/core/engine/dice";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { botAct, jinnangIntent } from "@dafung/core/engine/bot";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   armPhase,
   giveJinnang,
@@ -149,25 +148,24 @@ describe("锦囊 bot 策略(#148)", () => {
     const before = user.cash;
     const deckBefore = e.jinnangDeckCount;
     botAct(e);
-    expect(e.players[1].cash).toBe(350); // 各缴 200
-    expect(user.cash).toBe(before + 200);
+    expect(e.players[1].cash).toBe(530);
+    expect(user.cash).toBe(before + 20);
     expect(user.jinnangHand).toEqual([]);
     expect(e.turnPhase).toBe("Roll");
     expect(e.jinnangDeckCount).toBe(deckBefore); // 用牌不抽牌
   });
 
-  it("求贤令:可用即用(得将或折现)", () => {
+  it("电脑用求贤令后走招募抉择，选将后继续本回合", () => {
     const e = prepared();
     const user = armJinnang(e, ["求贤令"]);
-    const cashBefore = user.cash;
+    const turn = e.turnNumber;
     botAct(e);
-    if (user.heroes.length === 1) {
-      expect(user.cash).toBe(cashBefore);
-    } else {
-      expect(user.cash).toBe(cashBefore + 300); // 满编/名将已尽折现
-    }
+    expect(e.turnPhase).toBe("AwaitingHeroPick");
     expect(user.jinnangHand).toEqual([]);
-    expect(e.turnPhase).toBe("Roll");
+    botAct(e);
+    expect(user.heroes).toHaveLength(1);
+    expect(e.activePlayer).toBe(user);
+    expect(e.turnNumber).toBe(turn);
   });
 
   it("bot 与托管共用的出牌逻辑可连续打出两张同标签锦囊", () => {
@@ -178,38 +176,27 @@ describe("锦囊 bot 策略(#148)", () => {
     botAct(e);
     expect(user.jinnangHand).toEqual([]);
     expect(e.jinnangDiscard).toEqual(["横征暴敛", "横征暴敛"]);
-    expect(target.cash).toBe(100);
+    expect(target.cash).toBe(460);
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("缓兵之计:仅对当前身价领先者;自己是领先者则今不用", () => {
+  it("兵粮寸断:仅对当前身价领先者;自己是领先者则今不用", () => {
     // 对手领先(netWorth=现金)→ 用在其身
     const e = prepared();
     e.players[1].cash = e.players[0].cash + 500;
-    const user = armJinnang(e, ["缓兵之计"]);
+    const user = armJinnang(e, ["兵粮寸断"]);
     botAct(e);
-    expect(e.players[1].skipTurns).toBe(1);
+    expect(e.players[1].skipNextDraw).toBe(true);
     expect(user.jinnangHand).toEqual([]);
     expect(e.turnPhase).toBe("Roll");
 
     // 自己领先 → 无的放矢,今不用
     const e2 = prepared();
     e2.players[0].cash = e2.players[1].cash + 500;
-    const user2 = armJinnang(e2, ["缓兵之计"]);
+    const user2 = armJinnang(e2, ["兵粮寸断"]);
     botAct(e2);
-    expect(e2.players[1].skipTurns).toBe(0);
-    expect(user2.jinnangHand).toEqual(["缓兵之计"]);
-    expect(e2.turnPhase).toBe("Roll");
-  });
-
-  it("缓兵之计:自己是领先者则今不用(目标段不可达,牌退回手)", () => {
-    // 自己领先 → 无的放矢,今不用
-    const e2 = prepared();
-    e2.players[0].cash = e2.players[1].cash + 500;
-    const user2 = armJinnang(e2, ["缓兵之计"]);
-    botAct(e2);
-    expect(e2.players[1].skipTurns).toBe(0);
-    expect(user2.jinnangHand).toEqual(["缓兵之计"]);
+    expect(e2.players[1].skipNextDraw).toBe(false);
+    expect(user2.jinnangHand).toEqual(["兵粮寸断"]);
     expect(e2.turnPhase).toBe("Roll");
   });
 
@@ -272,10 +259,10 @@ describe("锦囊 bot 策略(#148)", () => {
     botAct(e);
     expect(
       e.players[1].properties.find((h) => h.propertyId === at(centerA + 1).propertyId),
-    ).toMatchObject({ level: 3, defense: 12 });
+    ).toMatchObject({ level: 3, defense: 17 });
     expect(
       e.players[1].properties.find((h) => h.propertyId === at(centerA + 2).propertyId),
-    ).toMatchObject({ level: 3, defense: 12 });
+    ).toMatchObject({ level: 3, defense: 17 });
     expect(user.jinnangHand).toEqual([]);
     expect(e.turnPhase).toBe("Roll");
 
@@ -288,16 +275,11 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(jinnangIntent(e2, "火烧连营")).toEqual({ use: false, targets: [] });
   });
 
-  it("连环计:次富者现金低于败者赔款或可用目标 <2 → 不用;达标则两挑现金最高两人", () => {
+  it("连环计选现金最高的两名对手，其中一人无现金也会用牌", () => {
     const e = prepared(42, SEATS3);
     e.players[0].cash = 1000;
     e.players[1].cash = 900;
-    const duelEffect = jinnangCardOf("连环计").effect;
-    if (duelEffect.kind !== "duel") throw new Error("连环计数据 bug"); // 收窄取赔款线
-    const pays = duelEffect.loserPaysUser; // 门槛对表(#299)
-    e.players[2].cash = pays - 50;
-    expect(jinnangIntent(e, "连环计")).toEqual({ use: false, targets: [1, 2] }); // 次富低于赔款线
-    e.players[2].cash = pays + 50;
+    e.players[2].cash = 0;
     expect(jinnangIntent(e, "连环计")).toEqual({ use: true, targets: [1, 2] }); // 现金最高两人相咬
     // 可用目标 <2:对手甲破产出局 → 不用,偏好只剩对手乙(#281:免战庇护已随牌退役)
     e.players[1].isBankrupt = true;
@@ -356,10 +338,10 @@ describe("锦囊 bot 策略(#148)", () => {
         },
       ),
     ).toEqual({ calls: 0, deckDelta: 0, phase: "Roll" });
-    // 缓兵之计(对手领先,目标段两步推进)
+    // 兵粮寸断(对手领先,目标段两步推进)
     expect(
       scenario(
-        (x) => armJinnang(x, ["缓兵之计"]),
+        (x) => armJinnang(x, ["兵粮寸断"]),
         (x) => {
           x.players[1].cash += 500;
         },

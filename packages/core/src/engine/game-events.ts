@@ -200,7 +200,7 @@ export interface PropertyFortificationChangedBody {
   propertyId: string;
   fortification: number | null;
 }
-/** 攻坚令的剩余加成，seat 为当前行动者。 */
+/** 攻坚令的回合加成，seat 为当前行动者。 */
 export interface CityDamageBonusChangedBody {
   kind: "cityDamageBonusChanged";
   bonus: number;
@@ -303,8 +303,7 @@ export interface AssetTransferredBody {
   holding: SeatHolding | null;
   conquest?: CityDamageOrigin;
 }
-/** 招募得将(三送将路经授技单点入槽;heroId=名将 id,skillIds=本次授技=权威态,
- *  客户端折叠据此建槽、不得自行重掷——掷骰在权威侧,票 #787)。 */
+/** 招募得将，副本按权威交付的已授技能建槽。 */
 export interface HeroRecruitedBody {
   kind: "heroRecruited";
   heroId: string;
@@ -431,6 +430,10 @@ export interface StaminaChangedBody {
 export interface TurnSkippedBody {
   kind: "turnSkipped";
 }
+/** 实际回合开始时消费兵粮寸断，seat 为跳过摸牌者。 */
+export interface TurnDrawSkippedBody {
+  kind: "turnDrawSkipped";
+}
 /** 体力耗竭开始休整。归零伤害来源、实际降级及失城清单供演出宣告；城损及易主分别由
  *  propertyDamaged、assetTransferred 同步，休整按 restTurns 累加。 */
 export interface ExhaustionResolvedBody {
@@ -500,8 +503,7 @@ export interface JinnangRestoredBody {
   kind: "jinnangRestored";
   cardId: string;
 }
-/** 中招宣告(#385 缺口 5,缓兵之计):效果落账点产出——seat=用计者,targetSeat=中招者
- *  (fx 锚中招者位置出文案;下回合实际跳过另有 turnSkipped 相邻宣告)。 */
+/** 兵粮寸断生效，seat 为出牌者，targetSeat 为下次实际回合跳过摸牌者。 */
 export interface JinnangInflictedBody {
   kind: "jinnangInflicted";
   cardId: string;
@@ -570,6 +572,7 @@ export type GameEventBody =
   | JinnangExhaustedBody
   | StaminaChangedBody
   | TurnSkippedBody
+  | TurnDrawSkippedBody
   | ExhaustionResolvedBody
   | JinnangTargetStepChangedBody
   | JinnangAnnouncedBody
@@ -636,6 +639,7 @@ export const GAME_EVENT_KINDS = [
   "jinnangExhausted",
   "staminaChanged",
   "turnSkipped",
+  "turnDrawSkipped",
   "exhaustionResolved",
   "jinnangTargetStepChanged",
   "jinnangAnnounced",

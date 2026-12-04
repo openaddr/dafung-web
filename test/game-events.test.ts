@@ -9,7 +9,6 @@ import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -207,7 +206,7 @@ describe("事件流(#375):金钱变更", () => {
 });
 
 describe("事件流(#375):锦囊出牌与反应窗", () => {
-  it("自域锦囊:求贤令产出 [jinnangAnnounced, heroRecruited](无人持识破,不开窗)", () => {
+  it("求贤令宣布后开启招募，确认候选才发出得将事件", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
@@ -218,15 +217,17 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
     beginGameEventBatch(e);
     e.resolveJinnang("求贤令");
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["jinnangAnnounced", "heroRecruited", "jinnangPhaseResumed"]);
+    expect(kinds(events)).toEqual(["jinnangAnnounced"]);
     expect(events[0]).toMatchObject({
       kind: "jinnangAnnounced",
       seat: userSeat,
       targetSeats: [userSeat],
     });
-    const heroId = (events[1] as { kind: "heroRecruited"; heroId: string }).heroId;
-    expect(HEROES.some((h) => h.id === heroId)).toBe(true);
-    expect(user.jinnangHand.length).toBe(0); // 出牌扣账(留下的相位视新将主动技而定,非本测主题)
+    const { def, skillIds } = e.offeredHeroes[0];
+    e.submitCommand({ type: "resolveHeroPick", index: 0 });
+    expect(kinds(e.gameEvents)).toEqual(["heroRecruited", "jinnangPhaseResumed"]);
+    expect(e.gameEvents[0]).toMatchObject({ seat: userSeat, heroId: def.id, skillIds });
+    expect(user.jinnangHand.length).toBe(0);
   });
 
   it("识破横征暴敛时，事件公开实际打出的识破、作废的锦囊和两位诸侯", () => {

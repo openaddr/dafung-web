@@ -103,7 +103,7 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
   castFireWall(authority, replica);
 
   const refreshed = {
-    defense: 22,
+    defense: 27,
     burning: { sourceSeat: 1, marks: 3, progress: 1, ignitedTurn: 0 },
     damageRanking: [{ seat: 0, damage: 10 }],
   };
@@ -138,7 +138,7 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
 it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   const authority = armFireBlast(3);
   castFireBlast(authority, reconnect(authority));
-  setDefense(authority, 1, CITY, 8);
+  setDefense(authority, 1, CITY, 3);
   grantProperty(authority, 2, "prop-youzhou", 1);
   armPhase(authority, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 2, ["火烧连营", "识破诡计"]);
@@ -160,7 +160,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   });
   expect(findHolding(protectedResult.players[1], CITY)).toMatchObject({
     level: 3,
-    defense: 8,
+    defense: 3,
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
   });
   expect(findHolding(protectedResult.players[2], "prop-youzhou")).toMatchObject({
@@ -183,7 +183,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
     authority.players[1].properties.map(seatHoldingOf),
   );
   expect(findHolding(authority.players[2], "prop-youzhou")).toMatchObject({
-    defense: 32,
+    defense: 37,
     burning: { sourceSeat: 2, marks: 3 },
   });
 });
@@ -240,7 +240,7 @@ it("净化他人城池可被识破，生效后同步清除燃烧且布防继续�
   const attack = { type: "useJinnang", cardId: "投石" } as const;
   submit(authority, replica, attack);
   submit(authority, replica, { ...attack, targets: [TILE] });
-  expect(findHolding(authority.players[1], CITY)?.defense).toBe(39);
+  expect(findHolding(authority.players[1], CITY)?.defense).toBe(38);
 });
 
 it("施火者破产后仍是伤害来源，债主接城清除燃烧和布防", () => {

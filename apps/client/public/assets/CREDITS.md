@@ -168,7 +168,7 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 
 - **jinnang:city-mend**（修缮）— 项目生成素材，随本项目使用。420×420 WebP，46692 B。[画心](jinnang/city-mend.webp)
   Close view of stone blocks being fitted into a damaged section of late Han city wall with simple wood scaffold and two tiny figures. The repaired crenellations are the main clear subject. Pale ochre plaster and stone against dark teal timber.
-- **jinnang:reinforce**（驰援）— 项目生成素材，随本项目使用。420×420 WebP，47246 B。[画心](jinnang/reinforce.webp)
+- **jinnang:reinforce**（增援）— 项目生成素材，随本项目使用。420×420 WebP，47246 B。[画心](jinnang/reinforce.webp)
   A small wagon bringing timber and masonry supplies to an arched late Han city gate, framed by the nearby road. One foreground wagon as a clear central silhouette and small warm orange standards. Muted gold and dusk-blue fortress stone.
 
 - **jinnang:purify**（净化）— 项目生成素材，随本项目使用。420×420 WebP，40082 B。[画心](jinnang/purify.webp)

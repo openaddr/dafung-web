@@ -849,7 +849,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
   it("jinnangInflicted / treasureStolen:文案浮字按事件字段直读(缺口 5/6)", () => {
     const e = E();
     const out = synth(e, [
-      { kind: "jinnangInflicted", seat: 0, round: 1, turn: 1, cardId: "缓兵之计", targetSeat: 1 },
+      { kind: "jinnangInflicted", seat: 0, round: 1, turn: 1, cardId: "兵粮寸断", targetSeat: 1 },
       {
         kind: "treasureStolen",
         seat: 0,
@@ -860,7 +860,10 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
         treasureName: "传国玉玺",
       },
     ]);
-    expect(noticeTexts(out)).toEqual(["蜀 中「缓兵之计」，跳过下回合", "魏 窃得蜀的「传国玉玺」"]);
+    expect(noticeTexts(out)).toEqual([
+      "蜀 中「兵粮寸断」，下回合跳过摸牌",
+      "魏 窃得蜀的「传国玉玺」",
+    ]);
   });
 
   it("耗竭回执显示归零伤害来源、降级和失城，休整回满另记", () => {
@@ -1196,11 +1199,11 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
   it.each([1, 2, 3])("反识破链有 %i 环时只播最终有效结果", async (links) => {
     const e = makeEngine(7);
     finishSetup(e);
-    giveJinnang(e, 0, links > 1 ? ["缓兵之计", "识破诡计"] : ["缓兵之计"]);
+    giveJinnang(e, 0, links > 1 ? ["兵粮寸断", "识破诡计"] : ["兵粮寸断"]);
     giveJinnang(e, 1, links === 3 ? ["识破诡计", "识破诡计"] : ["识破诡计"]);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    e.submitCommand({ type: "useJinnang", cardId: "缓兵之计" });
-    stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "缓兵之计", targets: [1] }));
+    e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
+    stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] }));
 
     const sink = createMemorySink();
     const settle = (seat: number) =>
@@ -1226,7 +1229,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(
       receipt.some((entry) => entry.kind === "notice" && entry.text.includes("恢复生效")),
     ).toBe(links === 2);
-    expect(e.players[1].skipTurns).toBe(links === 2 ? 1 : 0);
+    expect(e.players[1].skipNextDraw).toBe(links === 2);
   });
 
   it("全体域出牌:每名其他存活者一段线,端点=使用者/目标棋盘坐标;线先于文案浮字", () => {

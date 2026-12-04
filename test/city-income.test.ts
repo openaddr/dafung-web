@@ -77,17 +77,15 @@ function submit(e: GameEngine, command: GameCommand): void {
 
 it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败于收益造成的最高现金并列", () => {
   const e = makeEngine();
+  armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  e.damageStamina(3, 100, null);
   grantProperty(e, 1, contestedCity, 1);
   setDefense(e, 1, contestedCity, 1);
   grantProperty(e, 3, "prop-xiapi", 2); // 下邳 3000 两，升级不改变 90 两收入
   grantProperty(e, 3, "prop-youzhou", 1); // 幽州 1800 两，收入 54 两
   const tile = tileIndexOfProperty(board, contestedCity);
-  armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
   placePlayer(e, 2, tile);
   armHero(e, 2, "zhouyu", ["huogong"]);
-  giveJinnang(e, 2, ["缓兵之计"]);
-  submit(e, { type: "useJinnang", cardId: "缓兵之计" });
-  submit(e, { type: "useJinnang", cardId: "缓兵之计", targets: [3] });
   submit(e, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
   submit(e, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [tile] });
   expect(e.findOwner(contestedCity)).toBe(e.players[2]);
@@ -179,6 +177,8 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   const anchor = e.roundAnchor;
   const mover = (anchor + 3) % e.players.length;
   const later = (anchor + 1) % e.players.length;
+  armPhase(e, { activeIndex: mover, turnPhase: "AwaitingJinnang" });
+  e.damageStamina(anchor, 100, null);
   const eligibleCities = ["prop-jinyang", "prop-youzhou", "prop-liaodong", "prop-shangshi"].filter(
     (propertyId) => e.findOwner(propertyId) == null,
   );
@@ -190,11 +190,7 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
 
   for (const [seat] of e.players.entries()) giveJinnang(e, seat, []);
   setJinnangPiles(e, ["横征暴敛"], []);
-  armPhase(e, { activeIndex: mover, turnPhase: "AwaitingJinnang" });
-  giveJinnang(e, mover, ["缓兵之计"]);
-  submit(e, { type: "useJinnang", cardId: "缓兵之计" });
-  submit(e, { type: "useJinnang", cardId: "缓兵之计", targets: [anchor] });
-  expect(e.players[anchor].skipTurns).toBe(1);
+  expect(e.players[anchor].skipTurns).toBe(2);
 
   EFFECTS[roundEndEffect] = defineChoiceEffect("RoundEnd", offerChoice);
   EFFECTS[cityIncomeEffect] = defineChoiceEffect("CashGained", offerChoice);
@@ -246,7 +242,7 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   expect(restored.players[later].cash).toBe(cashBefore[later] + 54);
   expect(restored.round).toBe(2);
   expect(restored.activeIndex).toBe(later);
-  expect(restored.players[anchor].skipTurns).toBe(0);
+  expect(restored.players[anchor].skipTurns).toBe(1);
   expect(readSettlement(restored)).toMatchObject({
     kind: "round",
     number: 1,

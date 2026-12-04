@@ -186,9 +186,9 @@ it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征�
   );
   for (const peer of [shu, wu, wei]) {
     expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual([
-      cash[0] + 400,
-      cash[1] - 200,
-      cash[2] - 200,
+      cash[0] + 40,
+      cash[1] - 20,
+      cash[2] - 20,
     ]);
     expect(peer.view.snapshot.pendingDebt).toBeNull();
     expect(peer.view.snapshot.turnPhase).toBe("AwaitingJinnang");
@@ -291,7 +291,7 @@ it.each([
     );
     if (restore) {
       expect(holdings(peer).map(({ defense }) => defense)).toEqual(
-        before.map(({ defense }) => defense - 8),
+        before.map(({ defense }) => defense - 3),
       );
       expect(holdings(peer).map(({ burning }) => burning?.sourceSeat)).toEqual([0, 0, 0]);
     } else {

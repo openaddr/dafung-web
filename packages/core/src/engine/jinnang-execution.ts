@@ -1,6 +1,6 @@
 // 锦囊+主动技+效果执行域(#122/#188 档 3,ADR-0019 委托式拆分 #319):出牌阶段
 // (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、名将主动技
-// 结算,以及招贤共享结算单点。域逻辑=自由函数,首参接 GameEngine 直接
+// 结算。域逻辑=自由函数,首参接 GameEngine 直接
 // 读写引擎状态;与数据表 jinnang.ts/heroes.ts 分层(执行≠数据)。GameEngine 侧保留同名
 // 公共方法薄委托(authority.ts);反应窗域(reaction-window.ts)续结算经 g.executeJinnang/
 // g.settleJinnangExit 壳上委托回调,本域开窗/留痕/拼点则直调 reaction-window 自由函数。
@@ -24,18 +24,14 @@ import {
   SINGLE_TARGET,
 } from "./jinnang";
 import { formatMoney } from "./money";
-import { HERO_CAPACITY } from "./constants";
-import { heroById, HEROES } from "./heroes";
+import { heroById } from "./heroes";
 import {
-  grantedNamesLine,
   heroSlotOf,
   learnSkillInSlot,
-  rollGrantedSkills,
   skillBookLearners,
   skillBookStudyBlocked,
   type HeroSlot,
 } from "./roster";
-import { grantHeroOrBooks } from "./recruitment";
 import { isSkillBook } from "./treasures";
 import { skillById, type ActiveSkillDef } from "./skills";
 import {
@@ -167,7 +163,19 @@ export function drawJinnangTraced(
 
 /** 实际回合开始先摸锦囊，再按摸牌后的可用选项决定是否进入出牌阶段。 */
 export function beginTurnJinnang(g: GameEngine): void {
-  drawJinnangTraced(g, g.activeIndex, JINNANG_TURN_DRAW, { reason: "turnStart" });
+  const player = g.activePlayer;
+  if (player.skipNextDraw) {
+    player.skipNextDraw = false;
+    emitGameEvent(g, g.activeIndex, { kind: "turnDrawSkipped" });
+    g.logEvent(
+      "system",
+      player.guohao,
+      `${player.guohao} 因「兵粮寸断」跳过摸牌阶段`,
+      `turnDrawSkipped player=${player.id}`,
+    );
+  } else {
+    drawJinnangTraced(g, g.activeIndex, JINNANG_TURN_DRAW, { reason: "turnStart" });
+  }
   if (hasUsableJinnang(g)) {
     g.turnPhase = "AwaitingJinnang";
     emitGameEvent(g, g.activeIndex, { kind: "jinnangPhaseResumed", turnPhase: g.turnPhase });
@@ -689,9 +697,9 @@ function cityAfterLoss(g: GameEngine, propertyId: string): string {
   return owner === null ? "城回无主" : `城归${owner.guohao}`;
 }
 
-/** 待决时机结清才恢复出牌阶段或进入掷骰，并同步权威相位。 */
+/** 待决时机和招募结清后，恢复出牌阶段或进入掷骰。 */
 export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void {
-  if (g.pendingMoment !== null) return;
+  if (g.pendingMoment !== null || g.recruitmentCardId !== null) return;
   const turnPhase = !g.pendingExtraTurn && hasUsableJinnang(g) ? "AwaitingJinnang" : "Roll";
   g.turnPhase = turnPhase;
   if (cancelledTargets) emitJinnangTargetStep(g);
@@ -800,20 +808,14 @@ export function executeJinnang(
         `jinnangUse player=${user.id} card=${def.id}`,
       );
       break;
-    case "grantHero":
+    case "recruit":
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【求贤令】`,
+        `${user.guohao} 使用锦囊【${def.id}】`,
         `jinnangUse player=${user.id} card=${def.id}`,
       );
-      grantHeroToPlayer(
-        g,
-        user,
-        def.effect.fallbackCash,
-        "锦囊【求贤令】张榜",
-        `jinnang=${def.id}`,
-      );
+      g.tryRecruitHero(user, def.id);
       break;
     case "levyAll": {
       // 横征暴敛：其余存活诸侯各付 amount，上限为各自现金。
@@ -888,7 +890,7 @@ export function executeJinnang(
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】，本回合下一笔城池伤害加成累计为 ${g.cityDamageBonus} 点`,
+        `${user.guohao} 使用锦囊【${def.id}】，本回合城池伤害加成累计为 ${g.cityDamageBonus} 点`,
         `jinnangUse player=${user.id} card=${def.id} cityDamageBonus=${g.cityDamageBonus}`,
       );
       break;
@@ -969,34 +971,28 @@ export function executeJinnang(
       );
       break;
     }
-    case "skipTurn": {
-      const victim = g.players[targets[0]];
-      victim.skipTurns += 1;
-      g.dispatchMoment("TurnSkipImposed", {
-        subject: targets[0],
-        reason: "jinnang",
-      }); // 时机·TurnSkipImposed:缓兵之计强加跳回合(#456,写点 +=1 语义保留)
+    case "skipDraw": {
+      const [targetSeat] = targets;
+      const victim = g.players[targetSeat];
+      victim.skipNextDraw = true;
       emitGameEvent(g, userSeat, {
         kind: "jinnangInflicted",
         cardId: def.id,
-        targetSeat: targets[0],
-      }); // 事件流(#385):中招宣告(fx 锚中招者位置出文案;实际跳过另有 turnSkipped)
+        targetSeat,
+      });
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【缓兵之计】:${victim.guohao} 下回合被拖住`,
-        `jinnangUse player=${user.id} card=${def.id} victim=${victim.id} skip=1`,
+        `${user.guohao} 使用锦囊【${def.id}】，${victim.guohao} 下回合跳过摸牌阶段`,
+        `jinnangUse player=${user.id} card=${def.id} victim=${victim.id} skipDraw=1`,
       );
       break;
     }
     case "duel": {
-      // 连环计·二虎竞食(#122/T4):指定两人各掷 1d6;赢家国库 +300,输家向使用者付
-      // 400(上限=现金,不清算);平局双方无事、此计作废。
       const [aSeat, bSeat] = targets;
       const a = g.players[aSeat];
       const b = g.players[bSeat];
       const { aRoll, bRoll, winnerSeat } = resolveDuel(g, aSeat, bSeat);
-      const { winnerBankGain, loserPaysUser } = def.effect; // case 已收窄为 duel 变体
       g.logEvent(
         "system",
         user.guohao,
@@ -1016,54 +1012,15 @@ export function executeJinnang(
       const loserSeat = winnerSeat === aSeat ? bSeat : aSeat;
       const winner = g.players[winnerSeat];
       const loser = g.players[loserSeat];
-      winner.cash += winnerBankGain; // 国库出
-      emitGameEvent(g, winnerSeat, { kind: "cashChanged", delta: winnerBankGain, reason: "duel" }); // 事件流(#375):金钱变更(胜者国库款)
-      g.dispatchMoment("CashGained", {
-        subject: winnerSeat,
-        amount: winnerBankGain,
-      }); // 时机·CashGained:被动得银(连环计胜者国库款,#299 派发缺口补齐)
-      g.logEvent(
-        "system",
-        winner.guohao,
-        `二虎相争:胜者 ${winner.guohao} 得 ${formatMoney(winnerBankGain)}(掷 ${Math.max(aRoll, bRoll)} 点)`,
-        `jinnangDuel winner=${winner.id} gain=${winnerBankGain}`,
-        winnerBankGain,
-      );
-      const pay = Math.min(loserPaysUser, loser.cash);
-      if (pay > 0) {
-        loser.cash -= pay;
-        user.cash += pay;
-        emitGameEvent(g, loserSeat, {
-          kind: "cashChanged",
-          delta: -pay,
-          reason: "duel",
-          counterpartSeat: userSeat,
-        }); // 事件流(#375):金钱变更(败者赔付)
-        g.dispatchMoment("CashLost", { subject: loserSeat, amount: pay });
-        emitGameEvent(g, userSeat, {
-          kind: "cashChanged",
-          delta: pay,
-          reason: "duel",
-          counterpartSeat: loserSeat,
-        }); // 事件流(#375):金钱变更(使用者收款)
-        g.dispatchMoment("CashGained", { subject: userSeat, amount: pay });
-      }
+      const before = loser.stamina;
+      const stamina = damageStamina(g, loserSeat, def.effect.damage, winnerSeat, "jinnangExit");
+      const loss = before - stamina;
       g.logEvent(
         "system",
         loser.guohao,
-        `二虎相争:败者 ${loser.guohao} 向 ${user.guohao} 赔 ${formatMoney(pay)}(掷 ${Math.min(aRoll, bRoll)} 点)`,
-        `jinnangDuel loser=${loser.id} pay=${pay} cash=${loser.cash}`,
-        pay > 0 ? -pay : undefined,
+        `二虎相争，${winner.guohao} 使 ${loser.guohao} 损失 ${loss} 点体力`,
+        `jinnangDuel winner=${winner.id} loser=${loser.id} staminaLoss=${loss}`,
       );
-      if (pay > 0) {
-        g.logEvent(
-          "system",
-          user.guohao,
-          `${user.guohao} 收到 ${loser.guohao} 的连环计赔款 ${formatMoney(pay)}`,
-          `jinnangDuel payee=${user.id} payer=${loser.id} received=${pay}`,
-          pay,
-        );
-      }
       break;
     }
     case "peek": {
@@ -1196,43 +1153,4 @@ function settleFireWallCities(g: GameEngine, state: FireWallContinuation): void 
   }
   if (strongest !== "published" && strongest !== null)
     emitGameEvent(g, userSeat, { kind: "fireWallImpact", castSeq, ...strongest });
-}
-
-/** 求贤令：名将已尽则折现，麾下满编时把授技印成书，其余情况骰选一名入麾下。 */
-function grantHeroToPlayer(
-  g: GameEngine,
-  p: Player,
-  fallbackCash: number,
-  prefix: string,
-  auditTag: string,
-): void {
-  const seat = g.players.indexOf(p);
-  const candidates = HEROES.filter((h) => !g.recruitedHeroIds.has(h.id));
-  if (candidates.length === 0) {
-    p.cash += fallbackCash;
-    emitGameEvent(g, seat, { kind: "cashChanged", delta: fallbackCash, reason: "fallback" }); // 事件流(#375):招贤折现(浮字由 fx 面派生)
-    g.dispatchMoment("CashGained", { subject: seat, amount: fallbackCash }); // 时机·CashGained:被动得银(招贤折现,#299 派发缺口补齐)
-    g.logEvent(
-      "system",
-      p.guohao,
-      `${p.guohao} ${prefix},名将已尽,转得 ${fallbackCash} 两`,
-      `heroGrant ${auditTag} player=${p.id} fallback=${fallbackCash} cash=${p.cash}`,
-      fallbackCash,
-    );
-    return;
-  }
-  const hero = candidates[Math.floor(g.dice.nextFloat() * candidates.length)];
-  // 盲盒路(#787):无候选呈现,将身份落定一刻同掷授技(rollGrantedSkills 单源公式,
-  // 掷骰只走 g.dice.nextFloat);战报=已授技口径(不再拼接全池被动 desc)。
-  // 位满(#1146):预掷结果改印书——该次预掷照掷(零新随机),战报归单喉逐册自带。
-  const granted = rollGrantedSkills(hero.skillPool, g.dice.nextFloat);
-  if (p.heroes.length < HERO_CAPACITY) {
-    g.logEvent(
-      "system",
-      p.guohao,
-      `${p.guohao} ${prefix},得「${hero.name}」,授${grantedNamesLine(granted)}`,
-      `heroGrant ${auditTag} player=${p.id} hero=${hero.id} skills=${granted.join("|")}`,
-    );
-  }
-  grantHeroOrBooks(g, p, hero, granted, `${prefix},`); // 位满分叉单喉(#1146)
 }

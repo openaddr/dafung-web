@@ -78,7 +78,7 @@ export function restoreCityDefense(
   return delta;
 }
 
-/** 当前行动者可叠加攻坚令，符合条件的一笔伤害结算后清零。 */
+/** 当前行动者可叠加攻坚令，加成持续到实际回合收尾。 */
 export function setCityDamageBonus(g: GameEngine, bonus: number): void {
   g.cityDamageBonus = bonus;
   emitGameEvent(g, g.activeIndex, { kind: "cityDamageBonusChanged", bonus });
@@ -230,7 +230,6 @@ function settleCityDamage(
       actualDamage,
     });
   }
-  if (bonus > 0) setCityDamageBonus(g, 0);
   if (h.fortification !== undefined) setCityFortification(g, ownerSeat, h, null);
   if (actualDamage === 0) {
     if (burning !== null) setCityBurning(g, ownerSeat, h, remainingBurning);

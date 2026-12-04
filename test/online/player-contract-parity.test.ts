@@ -188,8 +188,8 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   );
   for (const player of players) {
     expect(player.view.snapshot.players.map(({ cash }) => cash)).toEqual([
-      cashBeforeLevy[0] - 200,
-      cashBeforeLevy[1] + 200,
+      cashBeforeLevy[0] - 20,
+      cashBeforeLevy[1] + 20,
     ]);
   }
   record("横征暴敛", levyReceipt);
@@ -263,7 +263,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
       winner: "p0",
       winReason: "TargetNetWorth",
     });
-    expect(player.view.snapshot.players[0].netWorth).toBe(3900);
+    expect(player.view.snapshot.players[0].netWorth).toBe(4080);
     expect(player.queries.warlords[1].cash).toBe(buyerCash - 3000);
     expect(player.queries.board.cities[21].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
     expect(player.view.decisionPoint).toBeNull();

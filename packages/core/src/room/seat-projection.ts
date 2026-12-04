@@ -546,6 +546,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "jinnangExhausted": // #588:双空落空宣告(零转移纯宣告,无座位外隐私字段)
       case "staminaChanged":
       case "turnSkipped":
+      case "turnDrawSkipped":
       case "exhaustionResolved":
       case "jinnangPhaseResumed":
       case "duelResolved": // 参与座位、点数与胜者均公开

@@ -111,6 +111,7 @@ export interface CapitalInteractionView {
 type RecruitmentCandidate = Extract<RecruitmentOption, { index: number }>;
 
 export interface RecruitmentInteractionView {
+  readonly cardId: string | null;
   readonly options: readonly RecruitmentOption[];
   readonly selectedCandidate: RecruitmentCandidate | null;
   readonly canConfirm: boolean;
@@ -311,15 +312,15 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         canConfirm: interactive && selectedOption?.available === true,
       };
     }
-    const recruitmentOptions =
+    const recruitmentDecision =
       decisionPoint !== null && decisionOptions?.kind === "recruitment" && !autopilotOn
-        ? decisionOptions.options
+        ? decisionOptions
         : null;
-    if (newDecision || recruitmentOptions === null) this.selectedRecruitment = null;
+    if (newDecision || recruitmentDecision === null) this.selectedRecruitment = null;
     let recruitment: RecruitmentInteractionView | null = null;
-    if (recruitmentOptions !== null) {
+    if (recruitmentDecision !== null) {
       const selectedCandidate =
-        recruitmentOptions.find(
+        recruitmentDecision.options.find(
           (option): option is RecruitmentCandidate =>
             "index" in option &&
             option.available &&
@@ -328,7 +329,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         ) ?? null;
       this.selectedRecruitment = selectedCandidate;
       recruitment = {
-        options: recruitmentOptions,
+        cardId: recruitmentDecision.cardId,
+        options: recruitmentDecision.options,
         selectedCandidate,
         canConfirm: interactive && selectedCandidate !== null,
       };

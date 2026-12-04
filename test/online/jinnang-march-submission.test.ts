@@ -23,7 +23,7 @@ const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
 it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行军和途经补给", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["横征暴敛", "识破诡计", "横征暴敛"]);
-    setJinnangPiles(engine, ["求贤令", "缓兵之计"], []);
+    setJinnangPiles(engine, ["求贤令", "兵粮寸断"], []);
     placePlayer(engine, 0, 13);
     grantProperty(engine, 0, "prop-jieting", 1);
     grantProperty(engine, 0, "prop-xianyang", 1);
@@ -74,9 +74,9 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
       );
       expect(batch.decisionOptions).toEqual(player.view.decisionOptions);
       expect(player.view.snapshot.players.map((seat) => seat.cash)).toEqual([
-        cash[0] + 400,
-        cash[1] - 200,
-        cash[2] - 200,
+        cash[0] + 40,
+        cash[1] - 20,
+        cash[2] - 20,
       ]);
     }
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["横征暴敛", "识破诡计"]);
@@ -136,7 +136,7 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
         { reason: "cityPassed", seat: 0, tileIndex: 15, count: 1 },
       ]);
       expect(supply.map((event) => event.cardIds)).toEqual(
-        player === actor ? [["缓兵之计"], ["求贤令"]] : [undefined, undefined],
+        player === actor ? [["兵粮寸断"], ["求贤令"]] : [undefined, undefined],
       );
       expect(player.view.snapshot.players[0].position).toBe(16);
       expect(player.view.snapshot.turnPhase).toBe("AwaitingDecision");

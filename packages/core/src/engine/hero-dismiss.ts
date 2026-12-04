@@ -3,8 +3,7 @@
 // 清算期间禁止遣散,名将只能在实际破产后回池,不参与筹款。
 // 机制三件:槽移除(整槽弃,#785 同款——已授技与冷却账随槽俱弃,无孤儿键)+
 // recruitedHeroIds 划名回池(finalizeBankruptcy 同口径,再招=全新实例重掷授技)+
-// 已学技逐册折书(印书单源 makeSkillBook;每册 push 珍宝+战报一行+TreasureGained 时机
-// 派发,printSkillBooks 同构零特判——TreasureGained 监听技白得照走珍宝通路)。
+// 已学技逐册折书，与求书共用技能书的入位和 TreasureGained 时机。
 // 事件:heroDismissed 显式 emit(非触发时机——不进 MOMENTS、无 scope/冷却语义),
 // skillIds=折书明细随事件走;折书入位本身随同批 treasureGained 事件各自折叠。
 // 不入 roster.ts 的理由:game-events 已 import roster(heroSlotOf),本域再反向依赖
@@ -74,8 +73,6 @@ export function dismissHero(g: GameEngine, heroId: string): void {
     `${p.guohao} 遣散「${hero.name}」回招募池,已学技折成 ${slot.skillIds.length} 册技能书`,
     `dismissHero player=${p.id} hero=${heroId} skills=${slot.skillIds.join("|")}`,
   );
-  // 已学技逐册折书(机制环单源 roster.foldSkillBookIntoTreasures,评审 S1 与位满印书共环;
-  // 入位宣告走 TreasureGained,得宝系联动技照常击发零特判)
   for (const skillId of slot.skillIds) {
     foldSkillBookIntoTreasures(
       g,

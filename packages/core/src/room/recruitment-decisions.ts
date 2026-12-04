@@ -9,6 +9,7 @@ export type RecruitmentOption = {
 
 export interface RecruitmentDecision {
   kind: "recruitment";
+  cardId: string | null;
   options: readonly RecruitmentOption[];
 }
 
@@ -30,5 +31,5 @@ export function recruitmentDecisionOf(engine: GameEngine): RecruitmentDecision {
       if (offer === undefined) throw new Error(`招募选项 ${id} 缺少名将候选`);
       return { ...option, index, heroId: offer.def.id, skillIds: offer.skillIds };
     });
-  return { kind: "recruitment", options };
+  return { kind: "recruitment", cardId: engine.recruitmentCardId, options };
 }
