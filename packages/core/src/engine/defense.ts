@@ -1,4 +1,4 @@
-// 城池防御值、持有期初态及统一伤害结算。见 ADR-0070。
+// 城池防御值的恢复与伤害结算及持有期初态。见 ADR-0070。
 import type { GameEngine } from "./authority";
 import { tileIndexOfProperty } from "./board";
 import { planCityConquest } from "./city-conquest";
@@ -40,6 +40,7 @@ export function resetToFull(h: PropertyHolding): void {
 /** 易主后开启新的持有期。 */
 export function resetTransferredHolding(h: PropertyHolding): void {
   resetToFull(h);
+  delete h.fortification;
   h.damageRanking = [];
 }
 
@@ -53,6 +54,50 @@ export function createPropertyHolding(def: PropertyDef, level: number): Property
     burning: null,
     damageRanking: [],
   };
+}
+
+/** 恢复以当前等级的满防为限，返回实际恢复量。 */
+export function restoreCityDefense(
+  g: GameEngine,
+  ownerSeat: number,
+  holding: PropertyHolding,
+  amount: number,
+): number {
+  if (!Number.isInteger(amount) || amount <= 0)
+    throw new Error(`restoreCityDefense:恢复量须为正整数(收到 ${amount})`);
+  const defense = Math.min(fullDefenseOf(holding.level), holding.defense + amount);
+  const delta = defense - holding.defense;
+  if (delta <= 0) throw new Error(`restoreCityDefense:城 ${holding.propertyId} 防御值已满`);
+  holding.defense = defense;
+  emitGameEvent(g, ownerSeat, {
+    kind: "propertyDefenseRestored",
+    propertyId: holding.propertyId,
+    defense,
+    delta,
+  });
+  return delta;
+}
+
+/** 当前行动者可叠加攻坚令，符合条件的一笔伤害结算后清零。 */
+export function setCityDamageBonus(g: GameEngine, bonus: number): void {
+  g.cityDamageBonus = bonus;
+  emitGameEvent(g, g.activeIndex, { kind: "cityDamageBonusChanged", bonus });
+}
+
+/** 已生效的布防随当前持有记录下行。 */
+export function setCityFortification(
+  g: GameEngine,
+  ownerSeat: number,
+  holding: PropertyHolding,
+  fortification: number | null,
+): void {
+  if (fortification === null) delete holding.fortification;
+  else holding.fortification = fortification;
+  emitGameEvent(g, ownerSeat, {
+    kind: "propertyFortificationChanged",
+    propertyId: holding.propertyId,
+    fortification,
+  });
 }
 
 /** 燃烧计时独立变化时同步城池状态，seat 为当前城主。 */
@@ -78,16 +123,29 @@ export type CityDamageOutcome =
 
 export interface CityDamageSettlement {
   outcome: CityDamageOutcome;
+  actualDamage: number;
   impact: CityDamageImpact | null;
   rewards: CityReward[];
 }
 
 type DirectFire = Extract<CityDamageOrigin, "fireBlast" | "fireWall">;
+type OrdinaryCityDamage = Extract<CityDamageOrigin, "normal" | "jinnang">;
 
 type CityDamageSource =
-  | { kind: "normal"; player: Player | null }
+  | { kind: OrdinaryCityDamage; player: Player | null }
   | { kind: DirectFire; player: Player }
-  | { kind: "burning"; player: Player; remaining: CityBurning | null };
+  | { kind: "burning"; player: Player; burning: CityBurning };
+
+/** 实际可扣防由增减伤后的数值和当前防御共同决定。 */
+export function cityDefenseLoss(
+  { defense, fortification }: Pick<PropertyHolding, "defense" | "fortification">,
+  damage: number,
+  bonus: number,
+): number {
+  const total = damage + bonus;
+  const adjusted = fortification === undefined ? total : total - fortification;
+  return Math.min(Math.max(0, adjusted), defense);
+}
 
 /** 扣防并定下归属和奖励，调用侧续接得银和城损时机。 */
 export function applyCityDamage(
@@ -96,8 +154,9 @@ export function applyCityDamage(
   propertyId: string,
   damage: number,
   source: Player | null,
+  origin: OrdinaryCityDamage = "normal",
 ): CityDamageSettlement {
-  return settleCityDamage(g, victim, propertyId, damage, { kind: "normal", player: source });
+  return settleCityDamage(g, victim, propertyId, damage, { kind: origin, player: source });
 }
 
 /** 火攻与火烧连营共用，实际扣防且未破防时施加或续燃烧。 */
@@ -122,7 +181,7 @@ export function settleBurningDamage(
   return settleCityDamage(g, victim, propertyId, CITY_BURN_DAMAGE, {
     kind: "burning",
     player: g.players[burning.sourceSeat],
-    remaining: burning.marks === 1 ? null : { ...burning, marks: burning.marks - 1, progress: 0 },
+    burning,
   });
 }
 
@@ -141,15 +200,42 @@ function settleCityDamage(
   const ownerSeat = g.players.indexOf(victim);
   const tileIndex = tileIndexOfProperty(g.board, propertyId);
   const isCapital = tileIndex === victim.capitalIndex;
+  const noDamage: CityDamageSettlement = {
+    outcome: { kind: "absorbed", propertyId, tileIndex },
+    actualDamage: 0,
+    impact: null,
+    rewards: [],
+  };
   if (h.defense === 0) {
     if (h.level !== INITIAL_CITY_LEVEL || !isCapital)
       throw new Error(
         `applyCityDamage:城 ${propertyId} 防御为 0 但非打空都城(等级=${h.level},都城=${isCapital})`,
       );
-    return { outcome: { kind: "absorbed", propertyId, tileIndex }, impact: null, rewards: [] };
+    return noDamage;
   }
   const { level: previousLevel, defense: previousDefense } = h;
-  const actualDamage = Math.min(damage, previousDefense);
+  const source = damageSource.player;
+  const bonus = source === g.activePlayer ? g.cityDamageBonus : 0;
+  const actualDamage = cityDefenseLoss(h, damage, bonus);
+  const burning = damageSource.kind === "burning" ? damageSource.burning : null;
+  const remainingBurning =
+    burning === null || burning.marks === 1
+      ? null
+      : { ...burning, marks: burning.marks - 1, progress: 0 };
+  if (burning !== null) {
+    emitGameEvent(g, ownerSeat, {
+      kind: "propertyBurningTicked",
+      propertyId,
+      marks: burning.marks,
+      actualDamage,
+    });
+  }
+  if (bonus > 0) setCityDamageBonus(g, 0);
+  if (h.fortification !== undefined) setCityFortification(g, ownerSeat, h, null);
+  if (actualDamage === 0) {
+    if (burning !== null) setCityBurning(g, ownerSeat, h, remainingBurning);
+    return noDamage;
+  }
   h.defense -= actualDamage;
   const breached = h.defense === 0;
   if (breached) {
@@ -162,8 +248,8 @@ function settleCityDamage(
       progress: previous === null ? 0 : previous.progress,
       ignitedTurn: previous === null ? g.turnNumber : previous.ignitedTurn,
     };
-  } else if (damageSource.kind === "burning") {
-    h.burning = damageSource.remaining;
+  } else if (burning !== null) {
+    h.burning = remainingBurning;
   }
   const demolished = breached && h.level > INITIAL_CITY_LEVEL;
   if (demolished) {
@@ -178,7 +264,6 @@ function settleCityDamage(
     });
   }
 
-  const source = damageSource.player;
   const attackerSeat =
     source !== null && source !== victim && !source.isBankrupt ? g.players.indexOf(source) : null;
   if (attackerSeat !== null) recordCityDamage(h, attackerSeat, actualDamage);
@@ -232,5 +317,5 @@ function settleCityDamage(
     rewards.push(planCityDamageReward(g, attackerSeat, tileIndex, actualDamage));
   if (conquest !== null) rewards.push(...conquest.rewards);
   const kind = lost ? "lost" : demolished ? "demolished" : "absorbed";
-  return { outcome: { kind, propertyId, tileIndex }, impact, rewards };
+  return { outcome: { kind, propertyId, tileIndex }, actualDamage, impact, rewards };
 }

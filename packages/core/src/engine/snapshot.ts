@@ -119,8 +119,11 @@ export interface GameSnapshot {
   pendingSkillChoices?: import("./choices").PendingSkillChoice[];
   /** 时机内选择暂停期间保存的权威续接数据。 */
   pendingMoment?: import("./moment-stages").PendingMoment;
-  /** 擂鼓步数加成(#188 档 3):本回合 rollAndMove 消费;发动与掷骰之间可被快照广播,须保真。 */
+  /** 本回合待消费的行军步数，含从出牌阶段带入的加成。 */
+  marchBonus: number;
+  /** 本回合待消费的擂鼓步数。 */
   heroDiceBonus: number;
+  cityDamageBonus: number;
   /** 最近分配的反应窗编号，闭窗后也随快照保留。 */
   jinnangSeq: number;
   /** 权威端最近分配的火烧连营编号。 */
@@ -430,11 +433,24 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 擂鼓步数加成(#188 档 3):发动与掷骰之间可被广播/落盘,恢复须保真
+    key: "marchBonus",
+    read: (e) => e.marchBonus,
+    write: (e, s) => {
+      e.marchBonus = s.marchBonus;
+    },
+  },
+  {
     key: "heroDiceBonus",
     read: (e) => e.heroDiceBonus,
     write: (e, s) => {
       e.heroDiceBonus = s.heroDiceBonus;
+    },
+  },
+  {
+    key: "cityDamageBonus",
+    read: (e) => e.cityDamageBonus,
+    write: (e, s) => {
+      e.cityDamageBonus = s.cityDamageBonus;
     },
   },
   {
@@ -743,5 +759,8 @@ export function serializeGame(e: GameEngine): GameSnapshot {
 /** 快照 → 引擎:按单点清单循环应用(各 write 独立,无跨键次序依赖)。
  *  瞬态字段(floaters/lastTransaction)不参与清单,由 GameEngine.restoreFromSnapshot 清空。 */
 export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
+  if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
+  if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
+    throw new Error("快照 cityDamageBonus 缺失或无效");
   for (const f of SNAPSHOT_FIELDS) f.write(e, s);
 }

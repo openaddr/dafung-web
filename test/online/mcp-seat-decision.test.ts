@@ -110,7 +110,7 @@ it("继续等待同次招募时交付候选的选中与取消", async () => {
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 5 },
+      hostConfig: { seed: 22 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
@@ -165,7 +165,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     const { credentials: host } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 22 },
+      hostConfig: { seed: 1005 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
@@ -202,7 +202,7 @@ it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 3,
       botIdx: new Set(),
-      hostConfig: { seed: 15 },
+      hostConfig: { seed: 4076 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -299,7 +299,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 22, target: 3_900 },
+      hostConfig: { seed: 1005, target: 3_900 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();

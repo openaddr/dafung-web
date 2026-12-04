@@ -8,7 +8,7 @@ import { netWorth } from "@dafung/core/engine/networth";
 import { HEROES } from "@dafung/core/engine/heroes";
 import { botAct } from "@dafung/core/engine/bot";
 import { testEngine, armHero } from "@dafung/core/engine/testing";
-import { pinDice } from "@dafung/core/engine/planter";
+import { pinDice, setJinnangPiles } from "@dafung/core/engine/planter";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
  *  pass 不掷骰,骰流与断言不受扰。 */
 function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
@@ -159,14 +159,13 @@ describe("回合与胜负", () => {
   it("未达标则切换到下一位玩家", () => {
     const e = makeEngine(2, undefined, 100000); // 高目标,不会达标
     finishSetup(e);
+    setJinnangPiles(e, ["识破诡计"], []);
     const first = e.activePlayer.id;
     passJinnang(e).rollAndMove();
     autoResolve(e);
-    // 落格 endTurn 后应切换玩家(除非破产,这里不会)
-    if (!e.isOver) {
-      expect(e.activePlayer.id).not.toBe(first);
-      expect(e.turnPhase).toBe("Roll");
-    }
+    expect(e.isOver).toBe(false);
+    expect(e.activePlayer.id).not.toBe(first);
+    expect(e.turnPhase).toBe("Roll");
   });
 
   it("非决策阶段调用决策操作被安全忽略", () => {

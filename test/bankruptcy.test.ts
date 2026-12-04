@@ -12,6 +12,7 @@ import { armHero, sweepTestHeroes } from "@dafung/core/engine/testing";
 import {
   armHero as plantHero,
   armPhase,
+  giveJinnang,
   giveTreasure,
   grantProperty,
   setCash,
@@ -314,6 +315,8 @@ describe("破产清算", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const nextSeat = (e.activeIndex + 1) % e.players.length;
+    giveJinnang(e, nextSeat, []);
+    setJinnangPiles(e, ["横征暴敛"], []);
     p.cash = 0;
     armHero(e, p, hero("zhouyu", "周瑜"));
     e.payOrLiquidate(p, null, 500); // 仅有名将,无可卖资产仍进入清算

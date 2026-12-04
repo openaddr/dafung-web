@@ -771,6 +771,53 @@ describe("座位副本从权威事件推进抉择与资产", () => {
 });
 
 describe("折叠投影器 · 城池族", () => {
+  it("攻坚令叠加只影响火烧连营首座己城，其他城主可应答布防，副本同步实际扣防", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    const own = MAP.board.at(1);
+    const other = MAP.board.at(2);
+    grantProperty(e, 0, own.propertyId, 1);
+    grantProperty(e, 1, other.propertyId, 1);
+    giveJinnang(e, 0, ["布防", "攻坚令", "攻坚令", "火烧连营"]);
+    giveJinnang(e, 1, ["识破诡计"]);
+    const replica = seatReplicaForTest(e, 1);
+    const submit = (command: GameCommand) => submitAndFold(e, replica, 1, command);
+
+    submit({ type: "useJinnang", cardId: "布防" });
+    const announced = submit({ type: "useJinnang", cardId: "布防", targets: [other.index] });
+    expect(announced.find(({ kind }) => kind === "jinnangAnnounced")).toMatchObject({
+      targetSeats: [1],
+      targetTiles: [other.index],
+    });
+    expect(replica.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [1] });
+    submit({ type: "respondReaction", seat: 1, use: false });
+    submit({ type: "useJinnang", cardId: "攻坚令" });
+    submit({ type: "useJinnang", cardId: "攻坚令" });
+
+    for (const { snapshot } of [replica, seatReplicaForTest(e, 1)]) {
+      expect(snapshot.cityDamageBonus).toBe(2);
+      expect(snapshot.players[1].properties[0].fortification).toBe(1);
+    }
+
+    submit({ type: "useJinnang", cardId: "火烧连营" });
+    submit({ type: "useJinnang", cardId: "火烧连营", targets: [own.index] });
+    submit({ type: "respondReaction", seat: 1, use: false });
+
+    const { players, cityDamageBonus } = replica.snapshot;
+    expect(cityDamageBonus).toBe(0);
+    expect(players[0]).toMatchObject({
+      cash: 10035,
+      properties: [{ defense: 30, damageRanking: [] }],
+    });
+    expect(players[1].properties).toMatchObject([
+      { propertyId: other.propertyId, defense: 33, damageRanking: [{ seat: 0, damage: 7 }] },
+    ]);
+    expect(players[1].properties[0]).not.toHaveProperty("fortification");
+    expect(players.map(({ properties }) => properties)).toEqual(
+      e.players.map(({ properties }) => properties.map(seatHoldingOf)),
+    );
+  });
+
   it("火烧连营对不同购入价的敌城逐城扣防发银，事件批同步伤害和到账金额", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -801,7 +848,7 @@ describe("折叠投影器 · 城池族", () => {
       const { targetTiles: _targetTiles, ...withoutCities } = event;
       return withoutCities;
     });
-    expect(() => extractBatchEvents(fxView(replica), incomplete)).toThrow("缺少受击城格");
+    expect(() => extractBatchEvents(fxView(replica), incomplete)).toThrow("缺少受影响的城格");
     expect(replica.snapshot.pendingReaction).toBeNull();
     expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
       { seat: 0, reason: "city-damage", delta: 5 },

@@ -6,10 +6,10 @@ import type { PropertyHolding } from "./model";
 import type { MomentContinuation } from "./moment-stages";
 
 /** 国库为每点实际敌城伤害发放的即时奖励，单位为两。 */
-const CITY_IMMEDIATE_REWARD_PER_POINT = 5;
+export const CITY_IMMEDIATE_REWARD_PER_POINT = 5;
 
 export type CityDamageImpact = "hit" | "capitalBreached" | "demolished" | "conquest";
-export type CityDamageOrigin = "normal" | "fireBlast" | "fireWall" | "burning";
+export type CityDamageOrigin = "normal" | "jinnang" | "fireBlast" | "fireWall" | "burning";
 
 export const CITY_DAMAGE_SEVERITY = {
   hit: 0,

@@ -1,8 +1,8 @@
 import { expect, it } from "bun:test";
-import { extractBatchEvents } from "@app/fx/event-extract";
+import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
-import { GameEngine } from "@dafung/core/engine/authority";
+import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
@@ -62,31 +62,146 @@ it.each([
   expect(engine.findOwner(propertyId)).toBe(engine.players[1]);
 });
 
-it("同一回合的燃烧沿用画面，只有实际降级响碎石", async () => {
+it.each([
+  ["扣防", 1, 6, "cityHit"],
+  ["降级", 2, 1, "cityBreach"],
+  ["攻陷", 1, 1, "cityConquest"],
+] as const)("投石%s播放对应的城池受击声", async (_result, level, defense, sound) => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, level);
+  setDefense(engine, 1, JINYANG, defense);
+  giveJinnang(engine, 0, ["投石"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "投石" });
+  engine.submitCommand({ type: "useJinnang", cardId: "投石", targets: [1] });
+
+  const calls = await play(engine);
+  expect(calls.filter((call) => call.op === "sound" && citySounds.has(call.event))).toEqual([
+    { op: "sound", event: sound },
+  ]);
+});
+
+it.each([
+  { resolution: "放行", countered: false },
+  { resolution: "反识破恢复", countered: true },
+])("冲车 $resolution 后，重连与在线回执均归原出牌诸侯", ({ countered }) => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(engine, 0, 0);
+  placePlayer(engine, 1, 5);
+  grantProperty(engine, 1, JINYANG, 1);
+  giveJinnang(engine, 0, ["冲车", "识破诡计"]);
+  giveJinnang(engine, 1, ["识破诡计"]);
+
+  const cursors = createExtractCursors();
+  function submit(command: GameCommand) {
+    const reaction = engine.pendingReaction?.view ?? null;
+    expect(engine.submitCommand(command)).toBeUndefined();
+    return extractBatchEvents(engine, engine.gameEvents, undefined, null, cursors, null, reaction);
+  }
+  submit({ type: "useJinnang", cardId: "冲车", handIndex: 0 });
+  const announced = submit({ type: "useJinnang", cardId: "冲车", handIndex: 0, targets: [1] });
+  const line = announced.find((event) => event.kind === "jinnangPlayed")?.lines[0];
+  const city = board.positionOf(1);
+  expect(line).toMatchObject({ x2: city.x, y2: city.y });
+
+  if (countered)
+    submit({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计", handIndex: 0 });
+  const reaction = engine.pendingReaction?.view ?? null;
+  const settled = submit(
+    countered
+      ? { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计", handIndex: 0 }
+      : { type: "respondReaction", seat: 1, use: false },
+  );
+  const resumed = extractBatchEvents(
+    engine,
+    engine.gameEvents,
+    undefined,
+    null,
+    createExtractCursors(),
+    null,
+    reaction,
+  );
+  for (const events of [settled, resumed]) {
+    const readout = events.filter((event) => event.kind === "citySettlement").at(-1)?.readout;
+    const receipt = readout
+      ?.filter((entry) => entry.kind === "city")
+      .find((entry) => entry.tileIndex === 1);
+    const actor = receipt?.actorSeat == null ? null : engine.players[receipt.actorSeat].guohao;
+    expect({ actor, receipt }).toMatchObject({
+      actor: "魏",
+      receipt: {
+        origin: "jinnang",
+        change: "防御 40 → 35",
+        cash: [{ seat: 0, amount: 25, kind: "damage" }],
+      },
+    });
+  }
+});
+
+it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎石", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
-  setDefense(engine, 1, JINYANG, 9);
+  setDefense(engine, 1, JINYANG, 10);
   grantProperty(engine, 2, YOUZHOU, 1);
   setDefense(engine, 2, YOUZHOU, 11);
   giveJinnang(engine, 0, ["火烧连营"]);
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
 
-  for (let turn = 0; turn < 4; turn++) {
+  function finishTurn() {
     armPhase(engine, { turnPhase: "AwaitingDecision" });
-    engine.submitCommand({ type: "endDecision" });
+    expect(engine.submitCommand({ type: "endDecision" })).toBeUndefined();
   }
-  const calls = await play(engine);
+  finishTurn();
+  finishTurn();
+  giveJinnang(engine, 2, ["布防"]);
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
+  expect(engine.submitCommand({ type: "useJinnang", cardId: "布防" })).toBeUndefined();
   expect(
-    calls.filter(
+    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [2] }),
+  ).toBeUndefined();
+  finishTurn();
+  giveJinnang(engine, 0, ["攻坚令"]);
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
+  expect(engine.submitCommand({ type: "useJinnang", cardId: "攻坚令" })).toBeUndefined();
+  finishTurn();
+
+  const calls = await play(engine);
+  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
+  expect({
+    ticks: engine.gameEvents.filter((event) => event.kind === "propertyBurningTicked"),
+    damage: engine.gameEvents.filter((event) => event.kind === "propertyDamaged"),
+    effects: calls.filter(
       (call) => call.op === "burningPulse" || (call.op === "sound" && citySounds.has(call.event)),
     ),
-  ).toEqual([
-    { op: "burningPulse", tileIndex: 1, marks: 3 },
-    { op: "sound", event: "cityBreach" },
-    { op: "burningPulse", tileIndex: 2, marks: 3 },
-  ]);
+    cities: readout?.filter((entry) => entry.kind === "city"),
+  }).toMatchObject({
+    ticks: [
+      { propertyId: JINYANG, actualDamage: 2 },
+      { propertyId: YOUZHOU, actualDamage: 0 },
+    ],
+    damage: [{ propertyId: JINYANG, impact: "demolished" }],
+    effects: [
+      { op: "burningPulse", tileIndex: 1, actualDamage: 2 },
+      { op: "sound", event: "cityBreach" },
+    ],
+    cities: [
+      {
+        tileIndex: 1,
+        change: "燃烧到期，2 → 1 级",
+        cash: [{ seat: 0, amount: 10, kind: "damage" }],
+      },
+      { tileIndex: 2, change: "燃烧到期，未扣除防御值", cash: [] },
+    ],
+  });
+  expect(
+    engine.players[2].properties.find((holding) => holding.propertyId === YOUZHOU),
+  ).toMatchObject({
+    defense: 3,
+    burning: { marks: 2, progress: 0 },
+  });
 });
 
 it("破产交城沿用易主和倒旗演出", async () => {

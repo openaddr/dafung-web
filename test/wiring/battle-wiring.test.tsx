@@ -309,6 +309,30 @@ afterAll(async () => {
   await releaseHappyDom();
 });
 
+it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
+  const engine = seedPlayingEngine();
+  const { tileIndex, propertyId } = plantableCityTile(engine);
+  for (const op of [
+    { kind: "armPhase", activeIndex: 1 },
+    { kind: "grantProperty", seat: 0, propertyId, level: 2 },
+    { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
+    { kind: "giveJinnang", seat: 1, cards: ["投石"] },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+  expect(engine.submitCommand(play)).toBeUndefined();
+  expect(engine.submitCommand({ ...play, targets: [tileIndex] })).toBeUndefined();
+  const controller = newWiringController(engine);
+  setController(controller, guanzhongData);
+  act(() => controller.resync());
+  const el = mount();
+  const cityName = engine.board.at(tileIndex).name;
+  const marked = el.querySelector(`[data-tile="${tileIndex}"]`);
+  expect(marked!.getAttribute("aria-description")).toContain("锦囊目标城，待结算");
+  expect(marked!.getAttribute("aria-description")).not.toContain("火烧连营待结算");
+  expect(q(el, TESTIDS.reactionText)!.textContent).toContain(`目标城 ${cityName}`);
+});
+
 it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走余段", async () => {
   const engine = seedPlayingEngine();
   const mover = engine.players[1];

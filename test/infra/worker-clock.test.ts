@@ -33,15 +33,16 @@ describe("RoomRegistry clock 注入(#399:编排节拍经注入时钟)", () => {
     const created = reg.createRoom({
       seatCount: 2,
       botIdx: new Set([1]),
-      hostConfig: { seed: 47 }, // 房主首动，摸到的两张都是反应锦囊
+      hostConfig: { seed: 47 }, // 房主首动
     });
     reg.setMap(created.room.roomId, "guanzhong", created.token, new Set(["guanzhong"]));
     await reg.startGame(created.room.roomId, created.token, undefined, () => MAP);
     const e = created.room.engine!;
-    // 人类选都(三选一首项)→ 房间驱动余下 bot + 过渡进 Playing,停在人类 Roll 等待态:
-    // 自动起摇看门狗已挂注入时钟(全局定时器零占用)
     await submitCapitalForSetup(reg, created.room.roomId, 0, e.offeredCapitals[0]!);
     expect(e.phase).toBe("Playing");
+    expect(e.activeIndex).toBe(created.seat);
+    if (e.turnPhase === "AwaitingJinnang")
+      await reg.applyCommand(created.room.roomId, { type: "useJinnang", cardId: null });
     expect(e.turnPhase).toBe("Roll");
     const turn0 = e.turnNumber;
     expect(clock.size).toBeGreaterThanOrEqual(1);

@@ -65,7 +65,7 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("缓兵之计是唯一双标签牌(谋+攻);即时牌恰两张(识破诡计/半路杀出)且守类零张", () => {
+  it("缓兵之计是唯一双标签牌(谋+攻)，即时牌为识破诡计和半路杀出", () => {
     const multi = JINNANG_CARDS.filter((c) => c.tags.length === 2);
     expect(multi.map((c) => c.id)).toEqual(["缓兵之计"]);
     expect(multi[0].tags).toEqual(["谋", "攻"]);
@@ -74,11 +74,9 @@ describe("锦囊目录(数据校验)", () => {
     for (const c of instant) {
       expect(c.targetDomain).toBe("reaction"); // 纯反应牌:只在反应窗打出
     }
-    expect(JINNANG_CARDS.some((c) => c.tags.includes("守"))).toBe(false); // 守类清零,枚举保留
   });
 
-  it("牌库构成 21 张，按目录 copies 展平", () => {
-    expect(JINNANG_DECK_LIST.length).toBe(21);
+  it("牌库按目录 copies 展平", () => {
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -87,11 +85,6 @@ describe("锦囊目录(数据校验)", () => {
     expect(JINNANG_CARDS.find((c) => c.id === "缓兵之计")?.copies).toBe(1);
     expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(3);
     expect(JINNANG_CARDS.find((c) => c.id === "袭扰")?.copies).toBe(2);
-    expect(jinnangCardOf("挟天子以令诸侯")).toMatchObject({
-      copies: 1,
-      tags: ["谋"],
-      targetDomain: "self",
-    });
   });
 
   it("buildJinnangDeck 同 seed 同牌序，配置的牌无遗漏", () => {
@@ -438,6 +431,30 @@ import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 
 // ──────────────────────────── 目标段与指向他人(T3)────────────────────────────
 describe("锦囊目标段(T3)", () => {
+  it("投石对指定敌城扣 2 点防御值，记入伤害排行并发 10 两即时奖励", () => {
+    const e = makeEngine();
+    const city = e.board.at(4);
+    armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    giveJinnang(e, 0, ["投石"]);
+    expect(e.choicesFor().find((option) => option.id === "投石")?.available).toBe(false);
+    grantProperty(e, 1, city.propertyId, 1);
+    const cash = e.players[0].cash;
+
+    e.resolveJinnang("投石");
+    e.resolveJinnang("投石", [city.index]);
+
+    expect(e.players[1].properties).toMatchObject([
+      {
+        propertyId: city.propertyId,
+        defense: 38,
+        burning: null,
+        damageRanking: [{ seat: 0, damage: 2 }],
+      },
+    ]);
+    expect(e.players[0].cash).toBe(cash + 10);
+    expect(e.players[0].jinnangHand).toEqual([]);
+  });
+
   it("缓兵之计入目标段:候选含国号+作罢;选定后 skipTurns+1", () => {
     const e = makeEngine(42);
     finishSetup(e);
@@ -613,7 +630,9 @@ describe("锦囊目标段(T3)", () => {
     expect(
       e.log.some((l) => l.brief.includes(`失「${loseTile.name}」,城归${attacker.guohao}`)),
     ).toBe(true);
-    expect(e.log.some((l) => l.brief.includes("城防打空,火焰伤害被吸收"))).toBe(true);
+    expect(
+      e.log.some((l) => l.brief.includes(`「${at(0).name}」防御值打空，都城仍由原城主持有`)),
+    ).toBe(true);
   });
 
   it("溅射果分(#1389):都城可降(demolished,PropertyDemolished 派,降级回满新等级);己城照烧", () => {

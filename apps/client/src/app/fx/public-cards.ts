@@ -133,7 +133,7 @@ export function publicCardCues(
           event.targetTiles === undefined &&
           jinnangCardOf(event.cardId).targetDomain === "one-city"
         )
-          throw new Error(`城目标锦囊 ${event.cardId} 公告缺少受击城格`);
+          throw new Error(`城目标锦囊 ${event.cardId} 公告缺少受影响的城格`);
         const root = { seat: eventSeat(state.players, event), cardId: event.cardId };
         const opening = nextJinnangWindow(events, i, root);
         const targets: JinnangPublicCards["targets"] =

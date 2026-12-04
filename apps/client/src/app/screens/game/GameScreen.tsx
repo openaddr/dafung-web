@@ -16,6 +16,7 @@ import {
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
 import { visiblePublicCards } from "@app/fx/public-cards";
@@ -1006,8 +1007,16 @@ function GameScreenLive({
               cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
             }
             fireWallPreview={cityTargeting && !peeking ? jinnang?.fireWallPreview : undefined}
-            announcedFireTiles={
-              announcedTargets?.kind === "city" ? announcedTargets.ids : undefined
+            announcedCities={
+              publicTable?.kind === "jinnang" && announcedTargets?.kind === "city"
+                ? {
+                    kind:
+                      jinnangCardOf(publicTable.root.cardId).effect.kind === "fireWall"
+                        ? "fire"
+                        : "city",
+                    ids: announcedTargets.ids,
+                  }
+                : undefined
             }
             inspectionTile={announcedInspectionTile}
             locatedSeat={visibleLocatedSeat}

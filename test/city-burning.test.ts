@@ -188,7 +188,62 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   });
 });
 
-it("施火者破产后仍是伤害来源，燃烧城被债主接收后清除异常", () => {
+it("净化他人城池可被识破，生效后同步清除燃烧且布防继续减伤", () => {
+  const authority = armFireBlast(1);
+  grantProperty(authority, 1, "prop-youzhou", 1);
+  giveJinnang(authority, 0, ["布防", "投石"]);
+  let replica = reconnect(authority);
+  castFireBlast(authority, replica);
+  const fortify = { type: "useJinnang", cardId: "布防" } as const;
+  submit(authority, replica, fortify);
+  submit(authority, replica, { ...fortify, targets: [TILE] });
+
+  setDefense(authority, 1, CITY, 40);
+  armHero(authority, 1, "dengai", ["chubianbujing"]);
+  giveJinnang(authority, 0, ["净化", "净化", "识破诡计", "投石"]);
+  giveJinnang(authority, 1, ["识破诡计"]);
+  replica = reconnect(authority);
+  const cash = authority.players[1].cash;
+  const purify = { type: "useJinnang", cardId: "净化" } as const;
+  submit(authority, replica, purify);
+  expect(
+    authority
+      .snapshot()
+      .choices.flatMap(({ targetTileIndex }) =>
+        targetTileIndex === undefined ? [] : [targetTileIndex],
+      ),
+  ).toEqual([TILE]);
+  submit(authority, replica, { ...purify, targets: [TILE] });
+  expect(authority.players[1].cash).toBe(cash + 10);
+  submit(authority, replica, { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
+
+  const cancelled = makeEngine();
+  cancelled.restoreFromSnapshot(json(authority.snapshot()));
+  cancelled.submitCommand({ type: "respondReaction", seat: 0, use: false });
+  expect(findHolding(cancelled.players[1], CITY)).toMatchObject({
+    burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
+    fortification: 1,
+  });
+
+  submit(authority, replica, { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
+  expect(findHolding(authority.players[1], CITY)).toMatchObject({
+    burning: null,
+    fortification: 1,
+  });
+  expect(
+    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
+  ).toMatchObject({ burning: null, fortification: 1 });
+  expect(authority.snapshot().choices.find(({ id }) => id === "净化")).toMatchObject({
+    available: false,
+  });
+
+  const attack = { type: "useJinnang", cardId: "投石" } as const;
+  submit(authority, replica, attack);
+  submit(authority, replica, { ...attack, targets: [TILE] });
+  expect(findHolding(authority.players[1], CITY)?.defense).toBe(39);
+});
+
+it("施火者破产后仍是伤害来源，债主接城清除燃烧和布防", () => {
   const authority = armFireBlast(2);
   castFireBlast(authority, reconnect(authority));
   armDebt(authority, 20000, 2);
@@ -206,19 +261,24 @@ it("施火者破产后仍是伤害来源，燃烧城被债主接收后清除异�
     });
   }
 
-  armPhase(authority, { activeIndex: 1 });
+  armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(authority, 1, ["布防"]);
+  replica = reconnect(authority);
+  submit(authority, replica, { type: "useJinnang", cardId: "布防" });
+  submit(authority, replica, { type: "useJinnang", cardId: "布防", targets: [TILE] });
+  expect(replica.snapshot.players[1].properties[0].fortification).toBe(1);
   armDebt(authority, 20000, 2);
   replica = reconnect(authority);
   submit(authority, replica, { type: "declareBankruptcy" });
 
   for (const engine of [authority, replica.snapshot, reconnect(authority).snapshot]) {
-    expect(
-      engine.players[2].properties.find(({ propertyId }) => propertyId === CITY),
-    ).toMatchObject({
+    const holding = engine.players[2].properties.find(({ propertyId }) => propertyId === CITY);
+    expect(holding).toMatchObject({
       level: 2,
       defense: 30,
       burning: null,
       damageRanking: [],
     });
+    expect(holding).not.toHaveProperty("fortification");
   }
 });

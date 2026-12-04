@@ -126,7 +126,7 @@ it("托管在没有招将候选时求书并结清招贤机会", () => {
 });
 
 it("首回合抽到袭扰，行军求书后在下个己方出牌阶段研读", () => {
-  const engine = startGame(2, 62); // 首回合摸到袭扰，两座都城也在射程内。
+  const engine = startGame(2, 12); // 首回合摸到袭扰，双方都城相邻，对手无识破。
   const seat = engine.activeIndex;
   const opponent = 1 - seat;
   const mover = engine.activePlayer;

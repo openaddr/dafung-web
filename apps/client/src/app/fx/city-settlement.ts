@@ -2,6 +2,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { CityBurning } from "@dafung/core/engine/model";
 import type { SeatPresentationState, SeatTreasure } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
@@ -28,7 +29,7 @@ export interface CitySettlementRow {
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
-  /** null 表示城池归无主。重连后单独到账的奖励没有持有态。 */
+  /** null 表示城池归无主。只报告实扣为零或补报到账时省略持有态。 */
   readonly holding?: SettledHolding | null;
   readonly cash: readonly CityPayment[];
   readonly origin?: CityDamageOrigin;
@@ -83,7 +84,7 @@ interface CitySettlementCursor {
   nextEntry: number;
   arrival: ArrivalContext | null;
   visit: (ArrivalContext & { sellerSeat: number }) | null;
-  cityAttack: { turn: number; seat: number; origin: "fireWall" | "fireBlast" } | null;
+  cityAttack: { turn: number; seat: number; origin: "fireWall" | "fireBlast" | "jinnang" } | null;
   saleProceeds: number;
 }
 
@@ -96,6 +97,18 @@ export function createCitySettlementCursor(): CitySettlementCursor {
     cityAttack: null,
     saleProceeds: 0,
   };
+}
+
+export function recordJinnangCityAttack(
+  cursor: CitySettlementCursor,
+  turn: number,
+  seat: number,
+  cardId: string,
+): void {
+  const { kind } = jinnangCardOf(cardId).effect;
+  if (kind === "fireWall" || kind === "cityDamage") {
+    cursor.cityAttack = { turn, seat, origin: kind === "fireWall" ? "fireWall" : "jinnang" };
+  }
 }
 
 type CityDamage = Extract<GameEvent, { kind: "propertyDamaged" }>;
@@ -183,8 +196,8 @@ export function collectCitySettlement(
     case "jinnangAnnounced":
     case "heroSkillActivated":
       if (!hasResultInBatch) cursor.readout = null;
-      if (event.kind === "jinnangAnnounced" && event.cardId === "火烧连营") {
-        cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireWall" };
+      if (event.kind === "jinnangAnnounced" && event.reaction !== true) {
+        recordJinnangCityAttack(cursor, event.turn, seat(), event.cardId);
       } else if (event.kind === "heroSkillActivated" && event.skillKind === "fireBlast") {
         cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireBlast" };
       }
@@ -228,6 +241,18 @@ export function collectCitySettlement(
         holding: { seat: owner, level, defense, burning },
         cash: [],
       });
+      break;
+    }
+    case "propertyBurningTicked": {
+      if (event.actualDamage === 0) {
+        const result = event.marks === 1 ? "燃烧结束" : "燃烧到期";
+        addCity(event.propertyId, {
+          actorSeat: null,
+          change: `${result}，未扣除防御值`,
+          cash: [],
+          origin: "burning",
+        });
+      }
       break;
     }
     case "propertyDamaged": {

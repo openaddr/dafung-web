@@ -26,6 +26,8 @@ export interface PropertyHolding {
    *  平时不回复;扣减经 applyCityDamage。 */
   defense: number;
   burning: CityBurning | null;
+  /** 当前持有期内，下一笔城池伤害的待用减免，无布防时无此字段。 */
+  fortification?: number;
   /** 当前持有期的伤害排行榜，累计伤害降序，同分按到达顺序。 */
   damageRanking: readonly CityDamageEntry[];
 }

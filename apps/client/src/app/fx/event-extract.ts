@@ -31,6 +31,7 @@ import { tokenSlotOffset } from "@app/components/board/tokenSlots";
 import {
   collectCitySettlement,
   createCitySettlementCursor,
+  recordJinnangCityAttack,
   recordMatchNotice,
   recordTreasureTrade,
 } from "./city-settlement";
@@ -412,6 +413,15 @@ export function extractBatchEvents(
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
   const cardCues = publicCardCues(state, events, previousReaction);
+  if (previousReaction?.kind === "jinnang" && events.length > 0) {
+    const { cardId, userSeat, counter } = previousReaction;
+    recordJinnangCityAttack(
+      cursors.citySettlement,
+      events[0].turn,
+      counter === undefined ? userSeat : counter.rootUserSeat,
+      counter === undefined ? cardId : counter.rootCardId,
+    );
+  }
   const passedCityDraws: { seat: number; turn: number; cue: MarchDrawCue }[] = [];
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
@@ -630,23 +640,26 @@ export function extractBatchEvents(
       }
       case "propertyDamaged": {
         cursors.cityRewards.delete(ev.propertyId);
-        if (ev.origin === "normal") {
-          if (ev.impact === "demolished") {
-            events_.push({
-              kind: "propertyChanged",
-              tileIndex: tileOfProperty(state, ev.propertyId),
-              level: ev.level,
-              ownerColorIndex: state.players[eventSeat(state.players, ev)].colorIndex,
-              levelChanged: true,
-              ownerChanged: false,
-              sound: null,
-            });
-          }
-          break; // 外敌乘虚的城声交给耗竭结算。
+        if ((ev.origin === "normal" || ev.origin === "jinnang") && ev.impact === "demolished") {
+          events_.push({
+            kind: "propertyChanged",
+            tileIndex: tileOfProperty(state, ev.propertyId),
+            level: ev.level,
+            ownerColorIndex: state.players[eventSeat(state.players, ev)].colorIndex,
+            levelChanged: true,
+            ownerChanged: false,
+            sound: null,
+          });
         }
+        if (ev.origin === "normal") break; // 外敌乘虚的城声交给耗竭结算。
         if (ev.origin === "fireWall" || ev.impact === "conquest") break;
         if (ev.origin === "burning" && ev.impact === "hit") break;
         events_.push({ kind: "cityDamageSound", event: CITY_DAMAGE_SOUND[ev.impact] });
+        break;
+      }
+      case "propertyDefenseRestored": {
+        const city = board.at(tileOfProperty(state, ev.propertyId));
+        note(`「${city.name}」恢复 ${ev.delta} 点防御值`);
         break;
       }
       case "fireWallImpact": {
@@ -747,11 +760,13 @@ export function extractBatchEvents(
         break;
       }
       case "propertyBurningTicked": {
-        events_.push({
-          kind: "cityBurned",
-          tileIndex: tileOfProperty(state, ev.propertyId),
-          marks: ev.marks,
-        });
+        if (ev.actualDamage > 0) {
+          events_.push({
+            kind: "cityBurned",
+            tileIndex: tileOfProperty(state, ev.propertyId),
+            actualDamage: ev.actualDamage,
+          });
+        }
         break;
       }
       case "assetTransferred": {
@@ -814,12 +829,17 @@ export function extractBatchEvents(
             ? undefined
             : "jinnangAnnounce";
         // 识破的指示线由实际结算事件发出。
-        const targets = (ev.reaction === true ? [] : ev.targetSeats)
-          .filter((s) => s !== seat)
-          .map((s) => {
-            eventSeatPlayer(state.players, s, "jinnangAnnounced.targetSeats");
-            return tokenAnchor(s);
-          });
+        const targets =
+          ev.reaction === true
+            ? []
+            : ev.targetTiles !== undefined && jinnangCardOf(ev.cardId).effect.kind !== "fireWall"
+              ? ev.targetTiles.map((tileIndex) => board.positionOf(tileIndex))
+              : ev.targetSeats
+                  .filter((s) => s !== seat)
+                  .map((s) => {
+                    eventSeatPlayer(state.players, s, "jinnangAnnounced.targetSeats");
+                    return tokenAnchor(s);
+                  });
         if (targets.length > 0) {
           events_.push(jinnangLines(tokens[seat].id, ev.cardId, tokenAnchor(seat), targets, sound));
         }

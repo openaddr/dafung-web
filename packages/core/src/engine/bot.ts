@@ -1,9 +1,11 @@
 // AI 诸侯:回合 EV 决策(抽签/买/升级/锦囊),单档(#613 难度系统退役)。
 // 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
 import type { GameEngine, TurnPhase } from "./authority";
+import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
+import { cityDefenseLoss } from "./defense";
 import type { Player } from "./model";
 import { REACTION_EXPECT, type JinnangReactionView, type ReactionAnswer } from "./reaction-window";
-import { JINNANG_TARGET_SELECTIONS, jinnangCardOf } from "./jinnang";
+import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, type JinnangEffect } from "./jinnang";
 import {
   activeSkillOf,
   fireWallCenterTargets,
@@ -11,6 +13,7 @@ import {
   heroSkillCityTargets,
   isSkillOption,
   jinnangTargetOk,
+  ownedJinnangCityTargets,
   skillOptionId,
 } from "./choices";
 import { netWorth } from "./networth";
@@ -41,7 +44,7 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
 /** 单张锦囊的策略意图，包括是否使用及目标的偏好顺序。 */
 interface JinnangIntent {
   use: boolean;
-  /** one/two-others 域的偏好目标座位、one-city 域(#1389)的偏好中心城 tileIndex
+  /** one/two-others 域的偏好目标座位、one-city 域的偏好城格 tileIndex
    *  (优先序:排位在前者优先;连环计取优先的两位)。
    *  仅是策略偏好——真正可发性仍以目标段 choicesFor 的 available 为准(ADR-0013 同口径)。 */
   targets?: number[];
@@ -68,6 +71,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     case "levyAll": // 横征暴敛:可用即用
     case "grantHero": // 求贤令:可用即用
     case "extraTurn": // 挟天子以令诸侯:可用即用
+    case "marchBonus":
+    case "staminaRecovery":
+    case "cityDamageBonus":
       return { use: true };
     case "skipTurn": {
       // 缓兵之计:仅当目标当前身价领先;自己领先则无人值得拖
@@ -113,6 +119,27 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         targets: scored.filter((s) => s.hits > 0).map((s) => s.tileIndex),
       };
     }
+    case "cityDamage": {
+      const { damage } = def.effect;
+      const targets = ownedJinnangCityTargets(engine, mySeat, def.effect)
+        .map((city) => ({
+          ...city,
+          breach: Number(cityDefenseLoss(city, damage, engine.cityDamageBonus) === city.defense),
+        }))
+        .sort((a, b) => b.breach - a.breach || b.level - a.level || a.tileIndex - b.tileIndex)
+        .map(({ tileIndex }) => tileIndex);
+      return { use: targets.length > 0, targets };
+    }
+    case "fortify":
+    case "purify":
+    case "cityDefenseRecovery": {
+      const fortifying = def.effect.kind === "fortify";
+      const targets = ownedJinnangCityTargets(engine, mySeat, def.effect)
+        .filter(({ ownerSeat, defense }) => ownerSeat === mySeat && (!fortifying || defense > 0))
+        .sort((a, b) => b.level - a.level || a.defense - b.defense || a.tileIndex - b.tileIndex)
+        .map(({ tileIndex }) => tileIndex);
+      return { use: targets.length > 0, targets };
+    }
     case "peek":
       // 军情密探:自己手牌 ≥2 才用(bot 拿信息无用,基本留给玩家——§8);目标取现金最高者
       return {
@@ -151,12 +178,13 @@ const EST_SKIP_TURN_LOSS = 200;
 /** 每点非致耗竭伤害的识破估值。 */
 const EST_STAMINA_DAMAGE_PER_POINT = 5;
 
-/** 火烧连营按公告中可受击的城估值。护己取己城总损失，救己计扣去会误伤的己城。 */
-function fireWallCounterValue(
+/** 护己取己城总损失，救己计扣去会误伤的己城。单城攻击按实际可扣防和是否破防估值。 */
+function cityAttackCounterValue(
   engine: GameEngine,
   tiles: readonly number[],
   player: Player,
   restoring: boolean,
+  effect: Extract<JinnangEffect, { kind: "fireWall" | "cityDamage" }>,
 ): number {
   let total = 0;
   for (const tileIndex of tiles) {
@@ -168,13 +196,23 @@ function fireWallCounterValue(
     if (holding === undefined) throw new Error(`bot 估损:城 ${propertyId} 不在 ${owner.id} 名下`);
     const city = engine.catalog.get(propertyId);
     if (city === null) throw new Error(`bot 估损:城 ${propertyId} 不在 catalog`);
-    const { level } = holding;
+    const { level, defense } = holding;
+    const directDamage =
+      effect.kind === "cityDamage"
+        ? cityDefenseLoss(holding, effect.damage, engine.cityDamageBonus)
+        : null;
+    const breachValue =
+      directDamage !== null && directDamage < defense
+        ? 0
+        : level > INITIAL_CITY_LEVEL
+          ? sellValueOf(city, level) - sellValueOf(city, level - 1)
+          : tileIndex === owner.capitalIndex
+            ? 0
+            : sellValueOf(city, level);
     const value =
-      level > INITIAL_CITY_LEVEL
-        ? sellValueOf(city, level) - sellValueOf(city, level - 1)
-        : tileIndex === owner.capitalIndex
-          ? 0
-          : sellValueOf(city, level);
+      directDamage === null
+        ? breachValue
+        : breachValue + directDamage * CITY_IMMEDIATE_REWARD_PER_POINT;
     total += restoring && owner === player ? -value : value;
   }
   return total;
@@ -207,8 +245,15 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
         : 0;
     case "peek":
     case "grantHero":
+    case "marchBonus":
+    case "staminaRecovery":
+    case "cityDamageBonus":
       return 0;
     case "fireWall":
+    case "cityDamage":
+    case "cityDefenseRecovery":
+    case "fortify":
+    case "purify":
     case "counter":
     case "ambush":
       throw new Error(`锦囊【${cardId}】的公告缺少可估值的座位范围`);
@@ -220,12 +265,21 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
   const { counter, targets } = view;
   if (counter?.negatesRoot && counter.rootUserSeat !== seat) return 0;
   const restoring = counter?.negatesRoot === true;
-  if (targets.kind === "city")
-    return fireWallCounterValue(engine, targets.ids, engine.players[seat], restoring);
-
   const cardId = counter === undefined ? view.cardId : counter.rootCardId;
+  const effect = jinnangCardOf(cardId).effect;
+  if (targets.kind === "city") {
+    if (
+      effect.kind === "fortify" ||
+      effect.kind === "cityDefenseRecovery" ||
+      effect.kind === "purify"
+    )
+      return 0;
+    if (effect.kind === "fireWall" || effect.kind === "cityDamage")
+      return cityAttackCounterValue(engine, targets.ids, engine.players[seat], restoring, effect);
+    throw new Error(`锦囊【${cardId}】的城池效果缺少识破估值`);
+  }
   if (!restoring) return targets.ids.includes(seat) ? counterLossEstimate(engine, seat, cardId) : 0;
-  if (jinnangCardOf(cardId).effect.kind === "levyAll")
+  if (effect.kind === "levyAll")
     return targets.ids.reduce(
       (sum, target) => sum + counterLossEstimate(engine, target, cardId),
       0,

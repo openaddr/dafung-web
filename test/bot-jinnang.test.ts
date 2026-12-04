@@ -12,7 +12,14 @@ import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { botAct, jinnangIntent } from "@dafung/core/engine/bot";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import { armPhase, grantProperty, setDefense } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  grantProperty,
+  placePlayer,
+  setDefense,
+  setStamina,
+} from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
 
@@ -99,6 +106,42 @@ function stubDice(e: GameEngine, float = 0.99) {
 }
 
 describe("锦囊 bot 策略(#148)", () => {
+  it("电脑用冲车攻陷两格内的敌城，棋子靠近的城主仍受城格距离限制", () => {
+    const e = makeEngine();
+    const near = e.board.at(14);
+    const far = e.board.at(13);
+    armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
+    placePlayer(e, 1, 16);
+    placePlayer(e, 0, 16);
+    giveJinnang(e, 1, ["冲车"]);
+    grantProperty(e, 0, near.propertyId, 1);
+    setDefense(e, 0, near.propertyId, 5);
+    grantProperty(e, 0, far.propertyId, 3);
+    setDefense(e, 0, far.propertyId, 5);
+
+    botAct(e);
+
+    expect(e.findOwner(near.propertyId)?.id).toBe(e.players[1].id);
+    expect(e.players[1].properties).toMatchObject([
+      { propertyId: near.propertyId, defense: 40, damageRanking: [] },
+    ]);
+    expect(e.players[0].properties).toMatchObject([{ propertyId: far.propertyId, defense: 5 }]);
+    expect(e.players[1].jinnangHand).toEqual([]);
+  });
+
+  it("电脑打出急行令，军粮恢复满体后保留另一张军粮", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
+    giveJinnang(e, 1, ["军粮", "军粮", "急行令"]);
+    setStamina(e, 1, 90);
+
+    botAct(e);
+
+    expect(e.players[1]).toMatchObject({ stamina: 100, jinnangHand: ["军粮"] });
+    expect(e.jinnangDiscard).toEqual(["军粮", "急行令"]);
+    expect(e.turnPhase).toBe("Roll");
+  });
+
   it("横征暴敛:可用即用,无目标段直接执行,收卷进 Roll", () => {
     const e = prepared();
     const user = armJinnang(e, ["横征暴敛"]);

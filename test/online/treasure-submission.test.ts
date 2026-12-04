@@ -56,6 +56,8 @@ function prepareTreasureVisit(
   setJinnangPiles(engine, [], []);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
   pinDice(engine, "march", [1]);
+  // 从实际牌堆抽到传国玉玺，随后两次探宝掷骰为 6、2。
+  if (city === "hangu") engine.dice.setRngState(153);
 }
 
 async function withTreasureVisit(

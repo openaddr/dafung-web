@@ -74,9 +74,9 @@ it("求书入册的书册声随得印落定", async () => {
 
 it.each([
   ["成功", 1, "treasureGain ", ["treasure"]],
-  ["落空", 14, "treasureMiss ", []],
-] as const)("探宝%s时按实际结果呈现得印和声音", async (_outcome, seed, trail, sounds) => {
-  const engine = makeEngine(seed);
+  ["落空", 7, "treasureMiss ", []],
+] as const)("探宝%s时按实际结果呈现得印和声音", async (_outcome, rngState, trail, sounds) => {
+  const engine = makeEngine();
   engine.beginCapitalSelection();
   for (let i = 0; i < engine.players.length; i++) {
     engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
@@ -88,6 +88,8 @@ it.each([
   )!;
   placePlayer(engine, 0, city.index - 1);
   pinDice(engine, "march", [1]);
+  // 开局洗牌使用同一骰流，落格前固定探宝所需的骰态。
+  engine.dice.setRngState(rngState);
 
   const calls = await playCommand(engine, { type: "rollAndMove" });
 

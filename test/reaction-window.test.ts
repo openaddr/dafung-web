@@ -20,6 +20,7 @@ import {
   pinDice,
   placePlayer,
   setCash,
+  setDefense,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -151,6 +152,44 @@ function marchUp(opts: { ownerCards: string[]; ownerTreasure?: boolean; ownerBot
 }
 
 describe("识破诡计(JinnangAnnounced 反应窗)", () => {
+  it.each([
+    ["投石只扣两点时，电脑保留识破", 40, false, false],
+    ["投石将攻陷时，城主用识破取消城损", 2, true, false],
+    ["出牌者反识破后，投石恢复攻陷城池", 2, true, true],
+  ] as const)("%s", (_name, defense, use, restore) => {
+    const e = makeEngine(42, SEATS3);
+    const city = e.board.at(4);
+    armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    giveJinnang(e, 0, restore ? ["投石", "识破诡计"] : ["投石"]);
+    giveJinnang(e, 1, ["识破诡计"]);
+    giveJinnang(e, 2, ["识破诡计"]);
+    grantProperty(e, 1, city.propertyId, 1);
+    setDefense(e, 1, city.propertyId, defense);
+    beginGameEventBatch(e);
+
+    e.resolveJinnang("投石");
+    e.resolveJinnang("投石", [city.index]);
+
+    expect(e.pendingReaction?.view).toMatchObject({
+      targets: { kind: "city", ids: [city.index] },
+      queriedBySeat: [1],
+    });
+    const reply = botReactionDecision(e, 1);
+    expect(reply.use).toBe(use);
+    e.respondReaction(1, reply.use, reply.cardId, reply.handIndex);
+    if (restore) {
+      expect(e.pendingReaction?.view).toMatchObject({
+        targets: { kind: "city", ids: [city.index] },
+        queriedBySeat: [0],
+      });
+      e.respondReaction(0, true, "识破诡计", 0);
+    }
+
+    expect(e.findOwner(city.propertyId)?.id).toBe(e.players[restore ? 0 : 1].id);
+    expect(e.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(!use || restore);
+    expect(e.players[2].jinnangHand).toEqual(["识破诡计"]);
+  });
+
   it.each([
     ["军情密探", "peekApplied"],
     ["求贤令", "heroRecruited"],

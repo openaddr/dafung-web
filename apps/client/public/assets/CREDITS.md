@@ -142,3 +142,34 @@
 - **audio:match-bgm** — 《天书奇谈》页游原版灵昌城配乐（本地归档），作者和授权待核 — 737593B（MP3） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/match/match-bgm.mp3)
 - **audio:home-bgm** — 《天书奇谈》页游登录加载界面配乐（scene1，本地归档），作者和授权待核 — 464480B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/home/home-bgm.mp3)
 - **audio:room-bgm** — 《天书奇谈》页游通用城镇配乐（scene2，本地归档），作者和授权待核 — 512545B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/room/room-bgm.mp3)
+
+## 九种锦囊画心
+
+2026-12-04 使用内置 OpenAI ImageGen 生成。以下画心共用风格提示，每条记录各自的画面提示。
+
+```text
+Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdoms tabletop game card image panel. Traditional Chinese historical semi-realistic ink-and-gouache book illustration, weathered paper grain, subtle textured brush, muted antique ink, warm directional light, softly detailed distant background, expressive but grounded. Clear at very small mobile card size, put the main subject inside the central 65%, no thin distractions. Late Han / Three Kingdoms Chinese architecture, objects and costumes. Draw an original scene. No text, no titles, no glyphs, no panels or frames, no watermark, no photorealism, no gore.
+```
+
+- **jinnang:stone-shot**（投石）— 项目生成素材，随本项目使用。420×420 WebP，47682 B。[画心](jinnang/stone-shot.webp)
+  A single ancient Chinese stone fortification fills the middle ground, with two rough round stones flying across from the left and a small puff of dry dust on the stonework. Clear silhouette of one stone in the center, quiet ochre and slate gray, no fire.
+- **jinnang:ram**（冲车）— 项目生成素材，随本项目使用。420×420 WebP，51424 B。[画心](jinnang/ram.webp)
+  A prominent timber ram on a wheeled frame approaches the closed doors of a Three Kingdoms city gate. Show a strong central silhouette of the ram and tall late Han tiled fortification in shallow perspective. Muted copper, ink-black wood, russet cloth.
+
+- **jinnang:march-order**（急行令）— 项目生成素材，随本项目使用。420×420 WebP，46948 B。[画心](jinnang/march-order.webp)
+  A galloping late Han dispatch rider in ochre traveling across a river valley. The horse seen diagonally forward, clearly silhouetted against hazy hills, with a small red dispatch pennant in the central frame. Dust and motion, no battle.
+- **jinnang:rations**（军粮）— 项目生成素材，随本项目使用。420×420 WebP，43788 B。[画心](jinnang/rations.webp)
+  A heaped bronze measuring bowl of millet and tied grain sacks in a late Han supply tent, with a rolled linen ration and muted dark green fabric. One central large warm golden bowl, cinematic side light.
+
+- **jinnang:siege-order**（攻坚令）— 项目生成素材，随本项目使用。420×420 WebP，48962 B。[画心](jinnang/siege-order.webp)
+  A late Han strategist’s hands setting dark wooden siege markers beside a small unmistakable fortress model on an unlettered silk map, a sheathed sword and bronze lamp at the margin. One central fortress model, wine-red and smoky warm bronze accents.
+- **jinnang:fortify**（布防）— 项目生成素材，随本项目使用。420×420 WebP，36998 B。[画心](jinnang/fortify.webp)
+  Inside a late Han gatehouse two guards securing a heavy wooden crossbar across a closed citadel gate. Centered geometric crossbar and old round bronze-studded shields, cool gray-green stone with subdued ivory daylight. Emphasize preparation, not impact.
+
+- **jinnang:city-mend**（修缮）— 项目生成素材，随本项目使用。420×420 WebP，46692 B。[画心](jinnang/city-mend.webp)
+  Close view of stone blocks being fitted into a damaged section of late Han city wall with simple wood scaffold and two tiny figures. The repaired crenellations are the main clear subject. Pale ochre plaster and stone against dark teal timber.
+- **jinnang:reinforce**（驰援）— 项目生成素材，随本项目使用。420×420 WebP，47246 B。[画心](jinnang/reinforce.webp)
+  A small wagon bringing timber and masonry supplies to an arched late Han city gate, framed by the nearby road. One foreground wagon as a clear central silhouette and small warm orange standards. Muted gold and dusk-blue fortress stone.
+
+- **jinnang:purify**（净化）— 项目生成素材，随本项目使用。420×420 WebP，40082 B。[画心](jinnang/purify.webp)
+  Quiet Chinese fortified city after fresh rain, one distinct rooftop and watchtower seen through lifting wisps of mist, soft sun replacing a small trace of dark smoke. Cool pale jade and old gold; a feeling of clearing and relief, no symbols or human violence.

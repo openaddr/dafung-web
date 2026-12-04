@@ -407,7 +407,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
   });
 
   it("连环计私有步骤不外发，公开出牌在丢回执重启后只结算一次", async () => {
-    const created = await post("/room/new", { seats: 3, seed: 96 });
+    const created = await post("/room/new", { seats: 3, seed: 30_291 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostAuth = { roomId, seatToken: created.seatToken as string };
@@ -573,7 +573,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       proxy.setDropEveryN("toClient", null);
       const recoveredActor = await connect(2);
       const afterRestart = await recoveredActor.waitSnapshot(null, "重启后的原座摘要", 2000);
-      expect(afterRestart.players[2].jinnangHand).toEqual(["窃玉偷香"]);
+      expect(afterRestart.players[2].jinnangHand).toEqual(["净化"]);
       expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
       recoveredActor.sendRaw(finalPlay);
       expect(
@@ -584,7 +584,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         logOffset: resumeAnchor.log.length,
       });
       const saved = new FileRoomPersistence(ROOMS_DIR).load(roomId)!.snapshot!;
-      expect(saved.players[2].jinnangHand).toEqual(["窃玉偷香"]);
+      expect(saved.players[2].jinnangHand).toEqual(["净化"]);
       expect(saved.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
     } finally {
       for (const peer of peers) peer.close();
@@ -594,7 +594,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("联机日志从校准锚连续下行，重连归座后继续交付至解散", async () => {
     // 客席首动，持横征暴敛并有后续可用选项，结束出牌后落在无主城。
-    const created = await post("/room/new", { seats: 2, seed: 22 });
+    const created = await post("/room/new", { seats: 2, seed: 679 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostToken = created.seatToken as string;

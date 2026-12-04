@@ -43,8 +43,12 @@ function reactionAnnouncement(
       range: `${negatesRoot ? "识破" : "恢复"} ${root}${objects ? ` · ${objects}` : ""}`,
     };
   }
-  if (kind === "city") return { ...announcement, range: `受击城 ${ids.map(label).join("、")}` };
-  if (jinnangCardOf(view.cardId).targetDomain === "all-others")
+  const card = jinnangCardOf(view.cardId);
+  if (kind === "city") {
+    const range = card.effect.kind === "fireWall" ? "受击城" : "目标城";
+    return { ...announcement, range: `${range} ${ids.map(label).join("、")}` };
+  }
+  if (card.targetDomain === "all-others")
     return { ...announcement, range: `影响 ${ids.length} 位诸侯` };
   return {
     ...announcement,

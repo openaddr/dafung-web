@@ -11,12 +11,14 @@ import {
 } from "@app/components/card/jinnang-face-data";
 
 describe("jinnangAliasSplit(笺脚别称剥离)", () => {
-  it("常规牌的四字计名别称切分后可无损还原原文", () => {
+  it("有四字别称的牌可无损还原原文，无别称时保留全文", () => {
     for (const def of JINNANG_CARDS) {
       const { alias, body } = jinnangAliasSplit(def.text);
-      if (def.targetDomain === "reaction") continue; // 反应牌照票面无别称前缀(#281)
-      expect(alias).not.toBeNull();
-      expect(alias!.length).toBe(4); // 冒号前是四字计名别称(牌面用语规范)
+      if (alias === null) {
+        expect(body).toBe(def.text);
+        continue;
+      }
+      expect(alias.length).toBe(4); // 冒号前是四字计名别称(牌面用语规范)
       expect(body.length).toBeGreaterThan(0);
       expect(`${alias}:${body}`).toBe(def.text); // 无损:alias + 冒号 + body = 原文
       expect(body.includes(":")).toBe(false); // 按第一个冒号切,正文不再含冒号
@@ -96,7 +98,7 @@ describe("JINNANG_TARGET_LABEL(目标域中文)", () => {
       one: "指定一名其他诸侯",
       "two-others": "指定两名其他诸侯",
       "all-others": "其余所有诸侯",
-      "one-city": "指定任意一座城",
+      "one-city": "指定一座城池",
       reaction: "反应窗打出",
     });
   });

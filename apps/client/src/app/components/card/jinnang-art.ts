@@ -7,7 +7,7 @@ interface StillArt {
 
 type JinnangStoryArt = StillArt | (StillArt & { column: 0 | 1 | 2 | 3; row: 0 | 1 });
 
-/** 目录牌名与 V27 的画心一一对应，详情和常态牌面共用。 */
+/** 目录牌名与画心一一对应，详情和常态牌面共用。 */
 export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
   ["连环计", { src: "/assets/jinnang/v27-duel.webp", alt: "两名将领隔着军案掷骰" }],
   ["缓兵之计", { src: "/assets/jinnang/v27-delay.webp", alt: "马车陷在泥路上，骑手驻足等待" }],
@@ -26,6 +26,15 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
   ],
   ["横征暴敛", { src: MATCH_CARD_ART_ATLAS, column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" }],
   ["求贤令", { src: MATCH_CARD_ART_ATLAS, column: 2, row: 1, alt: "身着蓝色铠袍的年轻将领" }],
+  ["投石", { src: "/assets/jinnang/stone-shot.webp", alt: "投石飞向城墙，石缝扬起尘土" }],
+  ["冲车", { src: "/assets/jinnang/ram.webp", alt: "装着撞木的冲车抵近城门" }],
+  ["急行令", { src: "/assets/jinnang/march-order.webp", alt: "执红旗的骑手沿山路疾驰" }],
+  ["军粮", { src: "/assets/jinnang/rations.webp", alt: "青铜器盛满黄粟，旁边堆着粮袋" }],
+  ["攻坚令", { src: "/assets/jinnang/siege-order.webp", alt: "军案上摆着城楼模型" }],
+  ["布防", { src: "/assets/jinnang/fortify.webp", alt: "守军在城门内加固门闩" }],
+  ["修缮", { src: "/assets/jinnang/city-mend.webp", alt: "工匠在城墙脚手架上修补垛口" }],
+  ["驰援", { src: "/assets/jinnang/reinforce.webp", alt: "载着修城物料的车沿路驶向城门" }],
+  ["净化", { src: "/assets/jinnang/purify.webp", alt: "执羽扇的谋士站在雨后城墙上，远处薄雾散去" }],
 ]);
 
 export const JINNANG_ART_URLS = [

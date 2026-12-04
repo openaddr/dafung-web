@@ -234,7 +234,7 @@ export const Tile = memo(function Tile({
   rasterSource = false,
 }: CityScene & { rasterSource?: boolean }) {
   const capital = state.capitalColorIndex !== null;
-  const focus = state.isSeatHolding || state.isSeatLocation || state.reactionTarget === "march";
+  const focus = state.isSeatHolding || state.isSeatLocation || state.reactionTarget !== null;
   const highlight: CityHighlight =
     state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null);
   const outlined =

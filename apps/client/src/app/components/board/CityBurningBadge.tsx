@@ -1,6 +1,5 @@
 import { useId } from "react";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
-import { CITY_BURN_DAMAGE } from "@dafung/core/engine/defense";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { cityBurnTurnsRemaining } from "./city-scene";
@@ -67,7 +66,7 @@ export function BoardCityBurning({
           strokeWidth={2}
           paintOrder="stroke"
         >
-          -{CITY_BURN_DAMAGE}
+          −{pulse.actualDamage}
         </text>
       ) : null}
     </>

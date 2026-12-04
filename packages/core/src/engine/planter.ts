@@ -336,12 +336,8 @@ export function grantProperty(
   p.properties.push(createPropertyHolding(def, level));
 }
 
-/** 【判词(setDefense 一处,#1387)】种防御值=裸写形:生产防御值只经等级变动重置满值
- *  (resetToFull 挂点:购入、建都、扩军、交易升城、易主及城损降级)
- *  与城池伤害结算(applyCityDamage)变动,平时不回复——「直接摆到指定受损/满溢态」
- *  无生产流程,走真通路需耗点数伤害且过目标门,断言面前置不可控,直写是唯一通路。
- *  未持有城当场炸(无主城不存在防御值);数值不校验(负值/超满值是测试作者的场景
- *  决定,同 setCash 口径,响在被测面)。 */
+/** 【判词(setDefense 一处,#1387)】种植指定的防御值终态。实局的扣防、锦囊恢复和回满各按自身规则结算。
+ *  未持有城当场报错。受损程度、负值和超出满防的数值由测试场景决定。 */
 export function setDefense(e: GameEngine, seat: number, propertyId: string, defense: number): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`setDefense:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
