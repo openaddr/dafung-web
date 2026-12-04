@@ -98,7 +98,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "one",
-    text: "细作出探:指定一名其他诸侯,窥探其锦囊手牌。",
+    text: "指定一名其他诸侯，窥探其锦囊手牌。",
     effect: { kind: "peek" },
   },
   {
@@ -122,7 +122,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["攻"],
     targetDomain: "one",
-    text: "巧取豪夺:指定一名其他诸侯,随机夺其一件珍宝。",
+    text: "指定一名其他诸侯，随机夺其一件珍宝。",
     effect: { kind: "stealTreasure" },
   },
   {
