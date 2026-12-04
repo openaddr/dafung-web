@@ -367,6 +367,7 @@ function projectSeatSummaryWithLog(
     isOver: e.isOver,
     winner: e.winner === null ? null : e.winner.id,
     winReason: e.winReason,
+    statistics: e.matchStatistics.finished,
     draftOrder: [...e.draftOrder],
     takenCapitalIndices: [...e.takenCapitalIndices],
     players: e.players.map((p, i) => ({

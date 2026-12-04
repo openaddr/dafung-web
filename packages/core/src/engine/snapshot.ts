@@ -11,6 +11,7 @@ import type { LogEvent } from "./model";
 import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import type { GameEvent } from "./game-events";
+import type { MatchStatisticsState } from "./match-statistics";
 import { HEROES } from "./heroes";
 import { copyJinnangCounterView } from "./reaction-window";
 import {
@@ -59,6 +60,7 @@ export interface GameSnapshot {
   isOver: boolean;
   winner: string | null;
   winReason: VictoryReason;
+  matchStatistics: MatchStatisticsState;
   /** 抽签排定的选都座位顺序。 */
   draftOrder: number[];
   currentDraftIndex: number;
@@ -320,6 +322,13 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) => e.winReason,
     write: (e, s) => {
       e.winReason = s.winReason;
+    },
+  },
+  {
+    key: "matchStatistics",
+    read: (e) => structuredClone(e.matchStatistics),
+    write: (e, s) => {
+      e.matchStatistics = structuredClone(s.matchStatistics);
     },
   },
   {
@@ -775,5 +784,7 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");
+  if (s.matchStatistics === undefined || s.matchStatistics.seats.length !== s.players.length)
+    throw new Error("快照缺少逐席对局统计");
   for (const f of SNAPSHOT_FIELDS) f.write(e, s);
 }

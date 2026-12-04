@@ -30,6 +30,7 @@ import type { CityBurning } from "./model";
 import { findHolding } from "./player";
 import { heroSlotOf } from "./roster";
 import { netWorth } from "./networth";
+import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
 import {
   seatHoldingOf,
   seatTreasureOf,
@@ -106,6 +107,7 @@ export interface RoundStartedBody {
 export interface GameOverBody {
   kind: "gameOver";
   reason: VictoryReason;
+  statistics: MatchStatistics | null;
 }
 /** 掷骰事件记录实际骰面。锦囊与技能的步数加成随后计入行军路径。 */
 export interface DiceRolledBody {
@@ -656,7 +658,9 @@ export const GAME_EVENT_KINDS = [
 /** 显式产出(#375 口 2):域模块结算点直呼;seat=行动者(事件语义上的主行动者,
  *  双向事件的对手座走专属字段)。时刻戳在此统一盖章。 */
 export function emitGameEvent(g: GameEngine, seat: number | null, body: GameEventBody): void {
-  g.gameEvents.push({ ...body, seat, round: g.round, turn: g.turnNumber } as GameEvent);
+  const event: GameEvent = { ...body, seat, round: g.round, turn: g.turnNumber };
+  recordMatchEvent(g, event);
+  g.gameEvents.push(event);
 }
 
 /** 开新批(编排入口调用:submitCommand / botAct / 开局驱动):弃当前批,从此刻起
@@ -702,7 +706,11 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
   TurnStart: () => ({ kind: "turnStarted" }),
   RoundEnd: () => ({ kind: "roundEnded" }),
   RoundStart: () => ({ kind: "roundStarted" }),
-  GameOver: (g) => ({ kind: "gameOver", reason: g.winReason }),
+  GameOver: (g) => ({
+    kind: "gameOver",
+    reason: g.winReason,
+    statistics: g.matchStatistics.finished,
+  }),
   DieRolled: (_g, ctx) => ({
     kind: "diceRolled",
     die: requireMomentField(ctx.die, "DieRolled.die"),

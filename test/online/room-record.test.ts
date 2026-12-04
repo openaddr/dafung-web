@@ -62,6 +62,7 @@ describe("room-record · engineFromRecord(#427 唯一实现)", () => {
     const rec = await recordAsync();
     const engine = engineFromRecord(rec, mapProvider, 1234);
     expect(engine).not.toBeNull();
+    expect(engine!.mapId).toBe("guanzhong");
     expect(JSON.stringify(engine!.snapshot())).toBe(JSON.stringify(rec.snapshot));
     expect(engine!.reactionWindowMsOverride).toBe(1234);
     expect(engineFromRecord(rec, mapProvider)!.reactionWindowMsOverride).toBe(0);

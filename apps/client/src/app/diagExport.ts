@@ -1,3 +1,4 @@
+import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { isTauri } from "@tauri-apps/api/core";
 import { loadArchivedGame } from "./gameLogArchive";
 import type { ArchivedGame } from "./game-diagnostic-record";
@@ -9,8 +10,13 @@ function buildDiagBundle(
   captureRefreshFailure: string | undefined,
 ) {
   const timeline = capture?.timeline ?? null;
+  const final = log?.lines.find((entry) => entry.category === "final");
+  const statistics =
+    final === undefined
+      ? null
+      : ((JSON.parse(final.detail) as { statistics?: MatchStatistics }).statistics ?? null);
   const missing: Partial<
-    Record<"mapId" | "appVersion" | "capture" | "log" | "perf" | "timeline", string>
+    Record<"mapId" | "appVersion" | "capture" | "log" | "perf" | "timeline" | "statistics", string>
   > = {};
   if (mapId === null) missing.mapId = "该局未记录地图。";
   if (appVersion === null) missing.appVersion = "该局未记录版本。";
@@ -18,6 +24,7 @@ function buildDiagBundle(
   if (log === null) missing.log = "本机未保存该局的对局日志。";
   if (capture?.perf == null) missing.perf = "本机未保存该局的帧诊。";
   if (timeline === null) missing.timeline = "该局未采集客户端时间线。";
+  if (statistics === null) missing.statistics = "该局未归档对局统计。";
   return {
     kind: "dafung-diag",
     schemaVersion: 2,
@@ -37,6 +44,7 @@ function buildDiagBundle(
     captureRefreshFailure,
     missing,
     log: log?.lines ?? null,
+    statistics,
     perf: capture?.perf ?? null,
     timeline,
   };

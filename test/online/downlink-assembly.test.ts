@@ -482,7 +482,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "turnStarted" },
   { kind: "roundEnded" },
   { kind: "roundStarted" },
-  { kind: "gameOver", reason: "TargetNetWorth" },
+  { kind: "gameOver", reason: "aborted", statistics: null },
   { kind: "diceRolled", die: 3 },
   {
     kind: "landingResolved",

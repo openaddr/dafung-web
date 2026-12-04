@@ -65,8 +65,41 @@ test("旧局只有对局日志时，APK 仍可通过原生命令复制所选局�
   const bundle = JSON.parse(new TextDecoder().decode(write[1] as Uint8Array));
   expect(bundle).toMatchObject({
     gameId: "old-game",
+    statistics: null,
     timeline: null,
     perf: null,
-    missing: { timeline: expect.any(String), perf: expect.any(String) },
+    missing: {
+      timeline: expect.any(String),
+      perf: expect.any(String),
+      statistics: expect.any(String),
+    },
   });
+});
+
+test("保存诊断时直接交付终局行统计", async () => {
+  const ts = Date.now();
+  const statistics = { mapId: "guanzhong", targetCash: 30000, round: 8, deck: [], seats: [] };
+  await archiveGameLog(
+    { gameId: "finished-game", mode: "online", mapId: "guanzhong" },
+    [
+      {
+        ts,
+        round: 8,
+        turn: 24,
+        player: "魏",
+        category: "final",
+        brief: "终局",
+        detail: JSON.stringify({ type: "final", statistics }),
+      },
+    ],
+    ts,
+  );
+  expect(await exportDiagnostics("finished-game")).toEqual({ path: file });
+  const write = writeNative.mock.calls
+    .filter(([cmd]) => cmd === "plugin:fs|write_text_file")
+    .at(-1);
+  if (write === undefined) throw new Error("未写入诊断文件");
+  const bundle = JSON.parse(new TextDecoder().decode(write[1] as Uint8Array));
+  expect(bundle.statistics).toEqual(statistics);
+  expect(bundle.missing.statistics).toBeUndefined();
 });
