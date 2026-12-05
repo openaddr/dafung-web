@@ -990,7 +990,10 @@ export function extractBatchEvents(
       }
       case "staminaChanged": {
         const seat = eventSeat(state.players, ev);
-        if (ev.delta === 0) break;
+        if (ev.delta === 0) {
+          if (ev.reason === "skillRelief") note(`${guohaoOf(state, seat)} 体力 +0`);
+          break;
+        }
         const before = staminaBySeat[seat];
         const after = before + ev.delta;
         staminaBySeat[seat] = after;

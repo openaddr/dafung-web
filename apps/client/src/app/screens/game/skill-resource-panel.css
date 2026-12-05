@@ -5,7 +5,8 @@
   color: var(--color-paper);
 }
 
-.skill-resource-panel[hidden] {
+.skill-resource-panel[hidden],
+.skill-cards[hidden] {
   display: none;
 }
 
@@ -17,55 +18,6 @@
 .skill-resource-empty p + p {
   color: var(--color-paper-dim);
   font: 13px / 1.5 var(--font-wenkai);
-}
-
-.skill-shelf {
-  display: grid;
-  align-items: start;
-  gap: 8px;
-}
-
-@media (min-width: 520px) {
-  .skill-active-group:has(.public-skill-reading) {
-    display: grid;
-    grid-template-columns: fit-content(38%) minmax(0, 1fr);
-    align-items: start;
-    column-gap: 10px;
-  }
-
-  .skill-active-group:has(.public-skill-reading) h3 {
-    grid-column: 1 / -1;
-  }
-}
-
-.public-skill-reading {
-  padding: 5px;
-  border: 1px solid var(--hairline);
-  border-radius: 4px;
-  background: var(--color-panel);
-}
-
-.skill-name {
-  margin-bottom: 4px;
-  color: var(--color-gold);
-}
-
-.skill-effect {
-  margin: 0 0 6px;
-}
-
-.skill-unavailable {
-  margin: 0 5px;
-  color: var(--color-paper-dim);
-  font: 13px / 1.4 var(--font-wenkai);
-}
-
-.skill-back {
-  justify-self: start;
-  min-height: var(--touch-target);
-  padding-inline: 12px;
-  border-radius: 4px;
-  font: 14px / 1.2 var(--font-brush);
 }
 
 .skill-cards {
@@ -82,67 +34,25 @@
   border-radius: 4px;
   background: transparent;
   touch-action: pan-y;
+  user-select: none;
 }
 
-.skill-resource-card[data-ready="true"] > .match-card-frame {
+.skill-resource-card[data-ready="true"] > .match-card-frame,
+.skill-resource-reading[data-selected] .match-card-frame {
   outline: 1px solid var(--color-gold);
 }
 
-.skill-resource-card[data-inactive="true"] > .match-card-frame {
-  filter: saturate(55%) brightness(83%);
-}
-
-.skill-resource-card[aria-pressed="true"] > .match-card-frame {
-  outline: 2px solid var(--color-gold-bright);
+.skill-back {
+  justify-self: start;
+  min-height: var(--touch-target);
+  padding-inline: 12px;
+  border-radius: 4px;
+  font: 14px / 1.2 var(--font-brush);
 }
 
 .skill-resource-card:focus-visible,
+.skill-resource-reading:focus-visible,
 .skill-back:focus-visible {
   outline: 2px dashed var(--color-gold-bright);
   outline-offset: 2px;
-}
-
-.skill-active-group h3,
-.skill-passives h3 {
-  margin: 0 0 5px;
-  color: var(--color-paper-dim);
-  font: 13px / 1.4 var(--font-wenkai);
-}
-
-.skill-passives dl,
-.skill-passives dd {
-  margin: 0;
-}
-
-.skill-passives dl > div {
-  padding: 5px 8px;
-  border-inline-start: 2px solid var(--color-gold);
-  background: var(--color-panel);
-}
-
-.skill-passives dl > div + div {
-  margin-top: 5px;
-}
-
-.skill-passives dt {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--color-gold-bright);
-  font: 17px / 1.35 var(--font-brush);
-}
-
-.skill-passives dd {
-  font: 14px / 1.4 var(--font-wenkai);
-}
-
-.skill-passives dt span,
-.skill-period,
-.skill-passives dd.skill-period {
-  color: var(--color-paper-dim);
-  font: 12px / 1.35 var(--font-wenkai);
-}
-
-.skill-period {
-  margin-top: 3px;
 }

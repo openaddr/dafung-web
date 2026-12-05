@@ -6,6 +6,7 @@
 
 .skill-choice-shell {
   width: min(100%, 520px);
+  min-width: 0;
   max-height: 100%;
   padding: 4px 12px 8px;
 }
@@ -21,13 +22,8 @@
   letter-spacing: 2px;
 }
 
-.skill-choice-content {
-  display: grid;
-}
-
-.skill-choice-description {
-  margin: 0 0 10px;
-  font: 15px / 1.55 var(--font-wenkai);
+.skill-choice-card {
+  margin-block-end: 10px;
 }
 
 .skill-choice-target {
@@ -49,6 +45,7 @@
 
 .skill-choice-targets legend {
   padding: 0;
+  margin-block-end: 4px;
   color: var(--color-paper-dim);
   font-size: 13px;
 }
@@ -65,8 +62,10 @@
   min-height: var(--touch-target);
   border: 1px solid color-mix(in srgb, var(--color-gold) 40%, transparent);
   border-radius: 4px;
+  padding: 4px 10px;
   color: var(--color-paper);
   font: 17px / 1 var(--font-brush);
+  touch-action: pan-y;
 }
 
 .skill-choice-seat[aria-pressed="true"] {
@@ -85,6 +84,7 @@
 }
 
 .skill-choice-actions > button {
+  min-width: var(--touch-target);
   min-height: var(--touch-target);
 }
 

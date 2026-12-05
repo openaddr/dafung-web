@@ -1,0 +1,86 @@
+.banner-overlay:has(> .round-skill-draft-scroll) {
+  position: fixed;
+  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) calc(8px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+}
+
+.round-skill-draft-scroll {
+  width: min(100%, 560px);
+  min-width: 0;
+  max-height: 100%;
+  padding: 4px 12px 8px;
+}
+
+.round-skill-draft-scroll .banner-heading {
+  justify-content: flex-start;
+  min-height: var(--touch-dialog-control);
+  padding: 2px var(--touch-dialog-control) 2px 4px;
+}
+
+.round-skill-draft-scroll .banner-heading h2 {
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+
+.round-skill-draft-round {
+  color: var(--color-paper-dim);
+  font: 14px / 1.4 var(--font-wenkai);
+}
+
+.round-skill-draft-scroll .banner-body-content {
+  padding: 8px 12px;
+}
+
+.round-skill-draft-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.round-skill-draft-actions .ink-btn {
+  min-height: var(--touch-primary);
+}
+
+.round-skill-draft-held {
+  min-height: var(--touch-target);
+  padding-inline: 12px;
+  border-radius: 4px;
+  font: 15px / 1.3 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.round-skill-draft-held:disabled {
+  opacity: 0.4;
+}
+
+.round-skill-held-inspection {
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom)) / 2);
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+  width: min(420px, calc(100dvw - var(--safe-left) - var(--safe-right) - 24px));
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
+  padding: 0 12px 8px;
+}
+
+.round-skill-held-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: calc(var(--touch-dialog-control) + 4px);
+  padding-inline-end: var(--touch-dialog-control);
+  border-block-end: 1px solid var(--hairline);
+}
+
+.round-skill-held-title {
+  color: var(--color-gold);
+  font: 19px / 1.2 var(--font-wenkai);
+}
+
+.round-skill-held-body {
+  min-height: 0;
+  padding: 6px 0;
+}
+
+.round-skill-held-body [data-slot="scroll-area-viewport"] {
+  overscroll-behavior: contain;
+}

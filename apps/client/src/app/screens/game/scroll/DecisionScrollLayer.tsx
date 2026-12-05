@@ -2,6 +2,7 @@ import { RoundSkillDraftScroll } from "./RoundSkillDraftScroll";
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import type {
   SeatIntent,
   SeatIntentResult,
@@ -123,7 +124,15 @@ export function DecisionScrollLayer({
     if (seatView.skillSwap !== null)
       return <SkillSwapScroll {...controls} view={seatView.skillSwap} />;
     if (skillChoice !== null) {
-      return <SkillChoiceBanner {...controls} view={skillChoice} />;
+      const { ownerSeat, skillId } = skillChoice.decision;
+      return (
+        <SkillChoiceBanner
+          {...controls}
+          view={skillChoice}
+          heldSkill={heldSkillOf(snapshot.players[ownerSeat], skillId)}
+          round={snapshot.round}
+        />
+      );
     }
 
     return null;

@@ -783,5 +783,109 @@
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
     "review_required": false
+  },
+  "skill:huogong": {
+    "path": "assets/skills/huogong.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:qingnang": {
+    "path": "assets/skills/qingnang.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:jixing": {
+    "path": "assets/skills/jixing.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:yuli": {
+    "path": "assets/skills/yuli.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:zhijin": {
+    "path": "assets/skills/zhijin.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:delongwangshu": {
+    "path": "assets/skills/delongwangshu.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:shengougolei": {
+    "path": "assets/skills/shengougolei.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:taoguangyanghui": {
+    "path": "assets/skills/taoguangyanghui.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:chubianbujing": {
+    "path": "assets/skills/chubianbujing.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:suifeng": {
+    "path": "assets/skills/suifeng.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:fangzhu": {
+    "path": "assets/skills/fangzhu.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:xingshang": {
+    "path": "assets/skills/xingshang.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
+  },
+  "skill:yingzi": {
+    "path": "assets/skills/yingzi.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-06",
+    "review_required": false
   }
 }
