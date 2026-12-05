@@ -2,6 +2,7 @@
 // 地图与席位的点击统一交给玩家意图，弹层沿用局内返回栈。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BoardView } from "@app/components/board/BoardView";
+import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { getController, getControllerContext } from "@app/controllers/registry";
@@ -16,6 +17,7 @@ import {
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
@@ -30,7 +32,7 @@ import {
 import { VERSION } from "../../../version";
 import { HandRack, JinnangDetailSheet, type RackInspection } from "./HandRack";
 import { HandZone } from "./HandZone";
-import { SkillResourcePanel } from "./SkillResourcePanel";
+import { SkillReading, SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
 import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
@@ -374,7 +376,7 @@ function GameScreenLive({
   // null=随内容自动显隐;手动开/收只保持至下一次回合或决策窗边界。
   const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
   const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
-  const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target", number>());
+  const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target" | "skill-draft", number>());
   const handRack = useRef<HTMLElement>(null);
   const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
     gameId: string;
@@ -442,7 +444,11 @@ function GameScreenLive({
   const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "skills";
   const targetingJinnang = jinnang?.action.targetCard !== undefined;
   const resourceView =
-    targetingJinnang && resourceTab === "jinnang" ? "jinnang-target" : resourceTab;
+    targetingJinnang && resourceTab === "jinnang"
+      ? "jinnang-target"
+      : resourceTab === "skills" && jinnang?.action.skillCard !== undefined
+        ? "skill-draft"
+        : resourceTab;
   const draftTargets = resourceTab === draftTab ? (jinnang?.targetStep ?? null) : null;
   const targets = responding ? null : draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
@@ -552,6 +558,11 @@ function GameScreenLive({
       skillCard: undefined,
     };
   })();
+  useDialogStackSlot(
+    jinnangAction?.skillCard !== undefined && jinnangAction.canCancel,
+    false,
+    jinnangAction?.onCancel,
+  );
   const jinnangDraftHidden =
     resourceTab === "jinnang" &&
     rackHidden &&
@@ -1115,17 +1126,41 @@ function GameScreenLive({
                 inert={peeking}
               />
             )}
-            {skillTabVisible && (
+            {opening === null && !gameOver && (
               <SkillResourcePanel
+                key={selfSeat}
                 heldSkills={selfPlayer.heldSkills}
                 round={snapshot.round}
-                play={jinnang?.hand}
+                play={
+                  jinnang === null
+                    ? undefined
+                    : {
+                        ...jinnang.hand,
+                        onSelect: (option) => {
+                          const viewport = panelContent.current;
+                          if (viewport === null) throw new Error("技能牌架缺少右栏正文");
+                          resourceOffsets.current.set("skills", viewport.scrollTop);
+                          resourceOffsets.current.delete("skill-draft");
+                          jinnang.hand.onSelect(option);
+                        },
+                      }
+                }
                 hidden={
+                  !skillTabVisible ||
                   resourcePanelsHidden ||
                   resourceContentCovered ||
                   jinnangAction?.skillCard !== undefined
                 }
                 inert={peeking || connDown}
+              />
+            )}
+            {jinnangAction?.skillCard !== undefined && (
+              <SkillReading
+                {...heldSkillCardState(
+                  heldSkillOf(selfPlayer, jinnangAction.skillCard.skillId),
+                  snapshot.round,
+                )}
+                selected
               />
             )}
             {jinnangAction?.targetCard !== undefined && (

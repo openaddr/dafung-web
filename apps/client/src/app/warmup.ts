@@ -19,6 +19,7 @@
 
 import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { JINNANG_ART_URLS } from "@app/components/card/jinnang-art";
+import { SKILL_ART_URLS } from "@app/components/card/skill-card-art";
 import { TREASURE_ART_URLS } from "@app/components/card/treasure-art";
 
 /** 沙盘素材与终局画卷使用的纹理。 */
@@ -30,7 +31,7 @@ const TEXTURE_URLS = [
 
 /** 可能在对局中用到的图片。 */
 function imageUrlSet(): string[] {
-  return [...TREASURE_ART_URLS, ...JINNANG_ART_URLS, ...TEXTURE_URLS];
+  return [...TREASURE_ART_URLS, ...JINNANG_ART_URLS, ...SKILL_ART_URLS, ...TEXTURE_URLS];
 }
 
 /** 下一拍浏览器空闲(idle 链节拍器;timeout 上限防高负载下饿死整链)。 */

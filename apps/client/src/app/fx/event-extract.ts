@@ -844,7 +844,7 @@ export function extractBatchEvents(
         break;
       }
       case "skillActivated": {
-        // 沙盘显示金圈及火攻指向，右栏报出技能名称。
+        // 沙盘显示金圈及火攻指向，右栏报出技能名称和实付费用。
         const seat = eventSeat(state.players, ev);
         const anchor = playerAnchor(state, seat);
         events_.push({ kind: "landPulse", tileIndex: anchor.atTile, x: anchor.x, y: anchor.y });
@@ -856,8 +856,9 @@ export function extractBatchEvents(
             lines: [{ x1: anchor.x, y1: anchor.y, x2: to.x, y2: to.y }],
           });
         }
+        const cost = ev.skillKind === "relief" ? ` · 付 ${formatMoney(ev.cost)}` : "";
         note(
-          `${guohaoOf(state, seat)} 发动「${activeSkillDefOf(ev.skillId).name}」`,
+          `${guohaoOf(state, seat)} 发动「${activeSkillDefOf(ev.skillId).name}」${cost}`,
           ev.skillKind !== "relief" && !hasImmediateResolution(events, i, selfSeat)
             ? "jinnangAnnounce"
             : undefined,
@@ -990,7 +991,10 @@ export function extractBatchEvents(
       }
       case "staminaChanged": {
         const seat = eventSeat(state.players, ev);
-        if (ev.delta === 0) break;
+        if (ev.delta === 0) {
+          if (ev.reason === "skillRelief") note(`${guohaoOf(state, seat)} 体力 +0`);
+          break;
+        }
         const before = staminaBySeat[seat];
         const after = before + ev.delta;
         staminaBySeat[seat] = after;

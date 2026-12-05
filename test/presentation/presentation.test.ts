@@ -775,11 +775,10 @@ describe("事件→动效映射表(合成批)", () => {
     ]);
   });
 
-  it("staminaChanged 零实际差不产浮字(#568 病 A:无变化无演出,全 reason 一律)", () => {
+  it("staminaChanged 常规变更的体力差为零时保持静默", () => {
     const e = E();
     const out = synth(e, [
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "skill" },
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "skillRelief" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "damage" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "rest" },
     ]);
@@ -1852,7 +1851,7 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const out = stepEvents(e, () => e.resolveSkill("qingnang", [e.activeIndex]));
     const pulse = out.find((event) => event.kind === "landPulse");
     expect(pulse?.tileIndex).toBe(user.position);
-    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「青囊」`);
+    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「青囊」 · 付 100 两`);
   });
 
   it("skillFired:token 侧技名小签(tag 档)先行——疾行随 rollAndMove 批产出,提取序=小签→骰子(播放侧 overlay 互斥延后归 orchestrator,提取不摆)", () => {

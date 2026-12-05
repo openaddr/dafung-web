@@ -1,23 +1,30 @@
-import { useLayoutEffect, useRef } from "react";
-import { SkillCooldown } from "@app/components/card/SkillCooldown";
-import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
+// 组件收口：换技沿用 BannerShell 与候选技能卡的查阅和草选。
+import { useLayoutEffect, useRef, useState } from "react";
+import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
+import type { HeldSkill } from "@dafung/core/engine/held-skills";
+import { skillById } from "@dafung/core/engine/skills";
 import type { SeatIntent, SkillSwapInteractionView } from "@dafung/core/protocol/seat-interaction";
 import { BannerButton, BannerShell } from "./BannerShell";
-import { SkillCandidateList } from "./SkillCandidateList";
+import { SkillCandidateCards } from "./SkillCandidateCards";
 import "./skill-swap-scroll.css";
 
 export function SkillSwapScroll({
   view,
+  round,
+  heldSkills,
   interactive,
   onIntent,
 }: {
   view: SkillSwapInteractionView;
+  round: number;
+  heldSkills: readonly HeldSkill[];
   interactive: boolean;
   onIntent: (intent: SeatIntent) => void;
 }) {
-  const incoming = view.candidates.find(({ id }) => id === view.newSkillId);
-  const outgoing = view.held.find(({ id }) => id === view.oldSkillId);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const [candidateId, setCandidateId] = useState<string | null>(null);
+  const incoming = view.newSkillId === null ? null : skillById(view.newSkillId);
+  const outgoing = view.oldSkillId === null ? null : skillById(view.oldSkillId);
+  const heading = useRef<HTMLSpanElement>(null);
   const changedStep = useRef(false);
   const changeStep = (intent: SeatIntent) => {
     changedStep.current = true;
@@ -32,14 +39,21 @@ export function SkillSwapScroll({
   return (
     <BannerShell
       title="随机应变"
-      className="skill-draft-scroll skill-swap-scroll"
-      bodyKey={incoming === undefined ? "new" : "held"}
+      className="skill-swap-scroll"
+      bodyKey={incoming === null ? "new" : "held"}
+      headingAside={
+        <span className="skill-swap-step" ref={heading} tabIndex={-1}>
+          {incoming === null ? "选择新技能" : "选择要换下的技能"}
+        </span>
+      }
       footer={
-        <div className="skill-decision-actions">
-          <span role="status">
-            {incoming && outgoing ? `${outgoing.name} 换为 ${incoming.name}` : "锦囊已消耗"}
+        <div className="skill-swap-actions">
+          <span className="skill-swap-preview" role="status">
+            {incoming !== null && outgoing !== null
+              ? `${outgoing.name} 换为 ${incoming.name}`
+              : "锦囊已消耗"}
           </span>
-          {incoming !== undefined && (
+          {incoming !== null && (
             <BannerButton disabled={!interactive} onClick={() => changeStep({ type: "back" })}>
               重选新技
             </BannerButton>
@@ -47,51 +61,44 @@ export function SkillSwapScroll({
           <BannerButton disabled={!interactive} onClick={() => onIntent({ type: "keepSkills" })}>
             不换
           </BannerButton>
-          <BannerButton
-            primary
-            disabled={!interactive || !view.canConfirm}
-            onClick={() => onIntent({ type: "confirm" })}
-          >
-            确认换技
-          </BannerButton>
+          {incoming === null ? (
+            <BannerButton
+              primary
+              disabled={!interactive || candidateId === null}
+              onClick={() => {
+                if (candidateId === null) throw new Error("尚未草选新技");
+                changeStep({ type: "selectSkillSwapCandidate", skillId: candidateId });
+              }}
+            >
+              选这项新技
+            </BannerButton>
+          ) : (
+            <BannerButton
+              primary
+              disabled={!interactive || !view.canConfirm}
+              onClick={() => onIntent({ type: "confirm" })}
+            >
+              确认换技
+            </BannerButton>
+          )}
         </div>
       }
     >
-      {incoming === undefined ? (
-        <section>
-          <h3 className="skill-step-heading" ref={heading} tabIndex={-1}>
-            选择新技能
-          </h3>
-          <SkillCandidateList
-            candidates={view.candidates}
-            selectedSkillId={null}
-            interactive={interactive}
-            onSelect={(skillId) => changeStep({ type: "selectSkillSwapCandidate", skillId })}
-          />
-        </section>
+      {incoming === null ? (
+        <SkillCandidateCards
+          cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
+          selectedSkillId={candidateId}
+          interactive={interactive}
+          onSelect={setCandidateId}
+        />
       ) : (
-        <div className="skill-swap-comparison">
-          <section className="skill-swap-incoming">
-            <span className="skill-candidate-type">
-              新技 · {incoming.category}
-              {incoming.when !== undefined && " · " + SKILL_MOMENT_LABEL[incoming.when]}
-            </span>
-            <h3>{incoming.name}</h3>
-            <p>{incoming.desc}</p>
-            <SkillCooldown period={incoming.cooldown} />
-          </section>
-          <section className="skill-swap-held">
-            <h3 className="skill-step-heading" ref={heading} tabIndex={-1}>
-              选择要换下的技能
-            </h3>
-            <SkillCandidateList
-              candidates={view.held}
-              selectedSkillId={view.oldSkillId}
-              interactive={interactive}
-              onSelect={(skillId) => onIntent({ type: "selectSkillToReplace", skillId })}
-            />
-          </section>
-        </div>
+        <SkillCandidateCards
+          cards={heldSkills.map((held) => heldSkillCardState(held, round))}
+          comparisonCard={{ skill: incoming }}
+          selectedSkillId={view.oldSkillId}
+          interactive={interactive}
+          onSelect={(skillId) => onIntent({ type: "selectSkillToReplace", skillId })}
+        />
       )}
     </BannerShell>
   );

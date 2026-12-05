@@ -1,7 +1,6 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
-import { SkillReading } from "./SkillResourcePanel";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -17,7 +16,6 @@ interface ActionBarProps {
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
-  skillCard?: { skillId: string };
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
@@ -85,7 +83,6 @@ export function ActionBar({
   targeting,
   detail,
   readingCardId,
-  skillCard,
   primaryAction,
   cancelLabel,
   canConfirm,
@@ -104,11 +101,7 @@ export function ActionBar({
   }
   const status = detail !== undefined && <ActionDetail detail={detail} />;
   const reading =
-    skillCard !== undefined ? (
-      <SkillReading {...skillCard} cooldownLeft={0}>
-        {status}
-      </SkillReading>
-    ) : readingCardId !== undefined ? (
+    readingCardId !== undefined ? (
       <>
         {status}
         <JinnangReading cardId={readingCardId} />

@@ -1,0 +1,13 @@
+.manual-skill-button {
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.manual-skill-button:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}

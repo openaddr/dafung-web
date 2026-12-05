@@ -25,7 +25,7 @@ import {
   pinDice,
   setCash,
 } from "@dafung/core/engine/planter";
-import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
+import { SKILLS, skillById, type TriggerSkill } from "@dafung/core/engine/skills";
 import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
@@ -480,9 +480,12 @@ it("终局跳过休整者时，先播同次结算的破产仪式", async () => {
 it.each(["待播", "在飞", "作废"] as const)(
   "技能收窗判胜，前批%s归账按有效性接棒",
   async (status) => {
+    // 沿用已登记的放逐牌面，在本例种植轮末得银时的选择闸。
+    const original = skillById("fangzhu");
+    const skillIndex = SKILLS.indexOf(original);
     const choice: TriggerSkill = {
-      id: "test-victory-income-choice",
-      name: "得银选择",
+      id: original.id,
+      name: original.name,
       desc: "测试轮末续作",
       when: "CashGained",
       stage: "during",
@@ -493,7 +496,7 @@ it.each(["待播", "在飞", "作废"] as const)(
       ownerSeat: ctx.owner,
       subjectSeat: ctx.subject,
     }));
-    SKILLS.push(choice);
+    SKILLS[skillIndex] = choice;
     try {
       const engine = seedEngine(["魏", "蜀"]);
       const last = 1 - engine.roundAnchor;
@@ -548,7 +551,7 @@ it.each(["待播", "在飞", "作废"] as const)(
         expect(sounds).toEqual(["coin", "victoryDrum"]);
       }
     } finally {
-      SKILLS.splice(SKILLS.indexOf(choice), 1);
+      SKILLS[skillIndex] = original;
       delete EFFECTS[choice.effect];
     }
   },
