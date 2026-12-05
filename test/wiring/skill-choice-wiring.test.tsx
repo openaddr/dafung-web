@@ -237,11 +237,13 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     engine.gainSkill(0, "yingzi");
     scene.resync();
     click(q(el, TESTIDS.pileSkills)!);
+    const skill = q(el, TESTIDS.skillCard("yingzi"))!;
+    click(skill);
     const viewport = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
     viewport.scrollTop = 71;
-    const reading = q(el, TESTIDS.heldSkill("yingzi"));
+    const reading = q(el, TESTIDS.skillReading);
     expect(reading?.textContent).toContain("你的骰子增加一面");
-    expect(reading?.closest('[aria-label="被动技"]')).not.toBeNull();
+    expect(reading?.textContent).toContain("常驻");
     click(q(el, TESTIDS.settingsButton)!);
     const settings = q(document, TESTIDS.settingsDialog);
     expect(settings).not.toBeNull();
@@ -250,7 +252,7 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     const banner = () => q(document, TESTIDS.skillChoiceBanner);
     expect(banner()).not.toBeNull();
     expect(settings!.closest("[hidden]")).not.toBeNull();
-    expect(q(el, TESTIDS.heldSkill("yingzi"))).toBe(reading);
+    expect(q(el, TESTIDS.skillReading)).toBe(reading);
     // 候选笺=存活他人三席(choices 唯一可用性口径;自己席零笺)
     const chip = (seat: number) => q(document, TESTIDS.skillChoiceSeat(seat))!;
     expect(chip(1)).toBeTruthy();
@@ -290,7 +292,7 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     expect(engine.turnPhase).toBe("Roll");
     expect(q(document, TESTIDS.settingsDialog) === settings).toBe(true);
     expect(settings!.closest("[hidden]")).toBeNull();
-    expect(q(el, TESTIDS.heldSkill("yingzi"))).toBe(reading);
+    expect(q(el, TESTIDS.skillReading)).toBe(reading);
     expect(viewport.scrollTop).toBe(71);
   });
 });

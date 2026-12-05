@@ -51,9 +51,9 @@ it("短兵相接实际扣体时，声效随右栏体力回执出现", async () =
 });
 
 it.each([
-  { stamina: 96, sounds: ["staminaRecover"] },
-  { stamina: 100, sounds: [] },
-])("青囊前体力为 $stamina 时，只有实际恢复才发声", async ({ stamina, sounds }) => {
+  { stamina: 96, result: "蜀 体力 +4", sounds: ["staminaRecover"] },
+  { stamina: 100, result: "蜀 体力 +0", sounds: [] },
+])("青囊前体力为 $stamina 时，报告实际恢复并在恢复时发声", async ({ stamina, result, sounds }) => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   engine.gainSkill(0, "qingnang");
@@ -64,6 +64,11 @@ it.each([
 
   const calls = await play(engine);
   expect(calls.flatMap((call) => (call.op === "sound" ? [call.event] : []))).toEqual([...sounds]);
+  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
+  expect(readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: "魏 发动「青囊」" }),
+  );
+  expect(readout).toContainEqual(expect.objectContaining({ kind: "notice", text: result }));
 });
 
 it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城声接一记闷鼓", async () => {

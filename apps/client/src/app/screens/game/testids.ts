@@ -72,7 +72,6 @@ export const TESTIDS = {
 
   // ── 诸侯持技 ──
   heldSkills: "held-skills",
-  heldSkill: (skillId: string) => `held-skill-${skillId}` as const,
   modalClose: "modal-close",
   modalMinimize: "modal-minimize",
   modalBackdrop: "modal-backdrop",

@@ -1,46 +1,12 @@
 // 组件收口：牌钮复用 Base UI Button，查看牌文复用技能查阅弹窗。
-import { useRef, useState } from "react";
-import { Button } from "@base-ui/react/button";
-import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
+import { useState } from "react";
+import { SkillCardButton } from "@app/components/card/SkillCardButton";
 import { SkillCardInspection } from "@app/components/card/SkillCardInspection";
-import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { SKILLS, isActiveSkill, type SkillDef } from "@dafung/core/engine/skills";
 import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { MANUAL_TID } from "./testids";
 import "./manual-skills.css";
-
-function ManualSkillCard({
-  skill,
-  inspect,
-}: {
-  skill: SkillDef;
-  inspect: (skill: SkillDef, trigger: HTMLElement) => void;
-}) {
-  const button = useRef<HTMLElement>(null);
-  const press = useTapOrLongPress({
-    onTap: () => inspect(skill, button.current!),
-    onLongPress: (trigger) => inspect(skill, trigger),
-  });
-  return (
-    <Button
-      ref={button}
-      type="button"
-      className="manual-skill-button"
-      data-testid={MANUAL_TID.card(skill.id)}
-      aria-label={`查看${skill.name}，${skillCategoryLabel(skill)}`}
-      aria-haspopup="dialog"
-      {...press.props}
-      onClick={(event) => {
-        // 合成触屏 click 可能被新弹窗遮住。无障碍激活没有 pointerdown 来清掉上次长按。
-        if (event.detail === 0) press.fired.current = false;
-        press.props.onClick();
-      }}
-    >
-      <MatchSkillCardFace skill={skill} />
-    </Button>
-  );
-}
 
 export default function ManualSkillsTab() {
   const [reading, setReading] = useState<{
@@ -74,7 +40,14 @@ export default function ManualSkillsTab() {
                 </h3>
                 <div className="flex flex-wrap gap-2.5 py-2">
                   {skills.map((skill) => (
-                    <ManualSkillCard key={skill.id} skill={skill} inspect={inspect} />
+                    <SkillCardButton
+                      key={skill.id}
+                      skill={skill}
+                      className="manual-skill-button"
+                      data-testid={MANUAL_TID.card(skill.id)}
+                      aria-haspopup="dialog"
+                      onTap={(trigger) => inspect(skill, trigger)}
+                    />
                   ))}
                 </div>
               </section>

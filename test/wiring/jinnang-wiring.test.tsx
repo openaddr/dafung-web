@@ -601,8 +601,11 @@ it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位�
   clock = installControlledClock();
   const { el, snap, engine } = startGame((e) => {
     giveJinnang(e, 0, ["军情密探"]);
+    e.gainSkill(1, "fangzhu");
     e.gainSkill(2, "yingzi");
     e.gainSkill(2, "huogong");
+    e.gainSkill(2, "fangzhu");
+    e.damageStamina(2, 25, 0);
     placePlayer(e, 2, e.board.next(e.players[2].capitalIndex));
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   });
@@ -643,17 +646,21 @@ it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位�
   viewport.scrollTop = 44;
   click(tab("技能"));
   const seatSkills = q(parent, TESTIDS.seatSkills)!;
-  click(q(seatSkills, TESTIDS.skillCard("huogong"))!);
-  expect(q(seatSkills, TESTIDS.skillReading)!.textContent).toContain("火焰伤害");
-  expect(
-    [...seatSkills.querySelectorAll(".match-card-frame-name")].filter(
-      (face) => face.textContent === "火攻",
-    ),
-  ).toHaveLength(1);
-  expect(engine.pendingSkill).toBeNull();
+  const fire = q(seatSkills, TESTIDS.skillCard("huogong"))!;
   viewport.scrollTop = 36;
+  click(fire);
+  const reading = q(document, TESTIDS.skillReading)!;
+  expect(reading.textContent).toContain("火焰伤害");
+  expect(q(reading, TESTIDS.actionbarPlay)).toBeNull();
+  expect(engine.pendingSkill).toBeNull();
+  click(reading.querySelector('[aria-label="关闭"]')!);
+  await clock.advance(0);
+  expect(document.activeElement).toBe(fire);
+  expect(viewport.scrollTop).toBe(36);
+  expect(q(parent, TESTIDS.skillCard("fangzhu"))!.getAttribute("aria-label")).toContain("标记 25");
   click(nation(1));
   expect(viewport.scrollTop).toBe(0);
+  expect(q(parent, TESTIDS.skillCard("fangzhu"))!.getAttribute("aria-label")).toContain("标记 0");
   click(nation(2));
   expect(viewport.scrollTop).toBe(36);
   click(tab("城池"));
@@ -1210,14 +1217,19 @@ it("火烧连营跨页保留火源，取消恢复牌架滚动，火攻仍可单�
   const skill = () => q(el, TESTIDS.skillCard("huogong"))!;
   expect(skill()).not.toBeNull();
   expect(q(el, TESTIDS.jinnangRack)).toBeNull();
+  viewport.scrollTop = 29;
   click(skill());
+  const reading = q(viewport, TESTIDS.skillReading)!;
+  expect(reading.textContent).toContain("火焰伤害");
   expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选目标");
   click(q(el, TESTIDS.actionbarPlay)!);
-  expect(q(el, TESTIDS.skillReading)!.textContent).toContain("火焰伤害");
+  expect(q(viewport, TESTIDS.skillReading)).toBe(reading);
   expect(el.querySelector(TESTIDS.cityTarget(ownedSource))).toBeNull();
   click(el.querySelector(TESTIDS.cityTarget(city))!);
   expect(confirm().textContent).toBe("发动");
   click(q(el, TESTIDS.actionbarCancel)!);
+  expect(viewport.scrollTop).toBe(29);
+  expect(document.activeElement).toBe(skill());
   expect(engine.players[0].heldSkills[0].lastFiredRound).toBeNull();
   click(skill());
   click(q(el, TESTIDS.actionbarPlay)!);
@@ -1232,6 +1244,34 @@ it("火烧连营跨页保留火源，取消恢复牌架滚动，火攻仍可单�
   );
   expect(skill().getAttribute("aria-label")).toContain("冷却剩 5 轮");
   expect(snap().players[0].jinnangHand).toEqual(["火烧连营"]);
+});
+
+it("青囊选诸侯，右栏确认后才付费、恢复实际体力并开始冷却", () => {
+  const { el, engine } = startGame((e) => {
+    for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
+    e.gainSkill(0, "qingnang");
+    setCash(e, 0, 240);
+    setStamina(e, 1, 35);
+    setStamina(e, 2, 95);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  });
+  const card = () => q(el, TESTIDS.skillCard("qingnang"))!;
+  click(q(el, TESTIDS.pileSkills)!);
+  click(card());
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const confirm = q(el, TESTIDS.actionbarTarget)!;
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  const first = q(el, TESTIDS.seatTarget(1))!;
+  click(first);
+  click(first);
+  click(q(el, TESTIDS.seatTarget(2))!);
+  expect(engine.players[0].cash).toBe(240);
+  expect(engine.players[2].stamina).toBe(95);
+  click(confirm);
+  expect(engine.players[0].cash).toBe(140);
+  expect(engine.players[1].stamina).toBe(35);
+  expect(engine.players[2].stamina).toBe(100);
+  expect(card().getAttribute("aria-label")).toContain("冷却剩 3 轮");
 });
 
 /** 异步拍收口(模板同款):弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
@@ -1432,9 +1472,12 @@ describe("手牌架内容与临时显隐", () => {
     act(() => trigger.dispatchEvent(pointer("pointerup")));
   });
 
-  it("不可发动的技能可读牌，切换资源页后仍可继续已选主动技", () => {
+  it("不可发动的技能可读牌，长按只查阅，切换资源页后仍可继续已选主动技", async () => {
+    clock = installControlledClock();
     const { el, engine } = startGame((e) => {
-      for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
+      for (let seat = 0; seat < e.players.length; seat++) {
+        giveJinnang(e, seat, seat === 0 ? ["横征暴敛"] : []);
+      }
       e.gainSkill(0, "qingnang");
       e.gainSkill(0, "huogong");
       const tile = e.board.tiles.find(({ propertyId }) => propertyId && !e.findOwner(propertyId))!;
@@ -1445,19 +1488,41 @@ describe("手牌架内容与临时显隐", () => {
     });
     const skillTab = q(el, TESTIDS.pileSkills)!;
     const reading = () => q(el, TESTIDS.skillReading);
+    const selected = () => useGameStore.getState().seatView?.jinnang?.selectedOption;
+    click(q(el, TESTIDS.jinnangCard("横征暴敛"))!);
     click(skillTab);
-    const relief = q(el, TESTIDS.skillCard("qingnang"))!;
-    expect(relief.getAttribute("aria-label")).toContain("银两不足");
     const viewport = el.querySelector<HTMLElement>(".match-panel-content")!;
     viewport.scrollTop = 32;
+    const fire = q(el, TESTIDS.skillCard("huogong"))!;
+    act(() =>
+      fire.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerType: "touch",
+          pointerId: 1,
+          isPrimary: true,
+        }),
+      ),
+    );
+    await clock.advance(500);
+    const inspection = q(document, TESTIDS.skillReading);
+    expect(inspection?.getAttribute("aria-label")).toBe("火攻");
+    expect(inspection?.textContent).toContain("火焰伤害");
+    act(() => fire.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect(selected()?.id).toBe("横征暴敛");
+    expect(engine.pendingSkill).toBeNull();
+    click(inspection!.querySelector('[aria-label="关闭"]')!);
+    await clock.advance(0);
+    expect(q(document, TESTIDS.skillReading)).toBeNull();
+    expect(document.activeElement).toBe(fire);
+    expect(viewport.scrollTop).toBe(32);
+
+    const relief = q(el, TESTIDS.skillCard("qingnang"))!;
+    expect(relief.getAttribute("aria-label")).toContain("银两不足");
     click(relief);
     expect(reading()!.getAttribute("aria-label")).toContain("青囊");
-    expect(reading()!.parentElement!.textContent).toContain("银两不足");
-    expect(
-      [...el.querySelectorAll(".match-card-frame-name")].filter(
-        (face) => face.textContent === "青囊",
-      ),
-    ).toHaveLength(1);
+    expect(reading()!.textContent).toContain("银两不足");
+    expect(relief.closest("[hidden]")).not.toBeNull();
     expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
     expect(engine.pendingSkill).toBeNull();
     click(q(el, TESTIDS.skillReadingBack)!);
