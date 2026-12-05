@@ -5,7 +5,7 @@ export function skillCategoryLabel(skill: SkillDef): "主动技" | "被动技" {
   return isActiveSkill(skill) ? "主动技" : "被动技";
 }
 
-/** 诸侯在学技或换技前可以比较的公开牌面。 */
+/** 玩家在学技或换技前可以比较的公开牌面。 */
 export interface SkillFace extends Pick<SkillDef, "id" | "name" | "desc"> {
   category: ReturnType<typeof skillCategoryLabel>;
   cooldown?: number;

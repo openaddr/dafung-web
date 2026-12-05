@@ -3,7 +3,7 @@
 export const TESTIDS = {
   // ── 顶部浮层与席位格 ──
   topBar: "top-bar",
-  /** 顶左详情钮,打开诸侯详情弹窗。 */
+  /** 顶左详情钮,打开玩家详情弹窗。 */
   topbarOverview: "topbar-overview",
   /** 顶左设置钮(开设置弹层)。 */
   settingsButton: "settings-button",
@@ -70,7 +70,7 @@ export const TESTIDS = {
   /** 战报按窗口渲染,此按钮放开更早历史。 */
   logEarlier: "log-earlier",
 
-  // ── 诸侯持技 ──
+  // ── 玩家持技 ──
   heldSkills: "held-skills",
   modalClose: "modal-close",
   modalMinimize: "modal-minimize",
@@ -94,7 +94,7 @@ export const TESTIDS = {
   skillReading: "skill-reading",
   skillReadingBack: "skill-reading-back",
 
-  // ── 诸侯详情的城池页 ──
+  // ── 玩家详情的城池页 ──
   /** 单席名下城池清单。 */
   cityLedger: "city-ledger",
   /** 城池卡(propertyId 为城池 ID)，点按打开城池详情。 */
@@ -220,13 +220,13 @@ export const TESTIDS = {
   /** 「尚未开局」卡片的「回到首页」按钮(快照缺失时的引导逃生口)。 */
   notStartedBack: "not-started-back",
 
-  // ── 诸侯详情钻入明细 ──
+  // ── 玩家详情钻入明细 ──
   /** 单席技能与珍宝页正文。 */
   seatSkills: "seat-skills",
   seatGemModal: "seat-gem-modal",
 
-  // ── 诸侯详情总览 ──
-  /** 诸侯详情查阅窗。 */
+  // ── 玩家详情总览 ──
+  /** 玩家详情查阅窗。 */
   warlordsOverview: "warlords-overview",
   /** 总览行，按座次一席一行。 */
   warlordsRow: (seat: number) => `warlords-row-${seat}` as const,

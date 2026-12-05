@@ -7,14 +7,14 @@ import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 export const DEFAULT_TARGET_NET_WORTH = 30000; // 「标准」档(TARGET_OPTIONS 中位)
 export const DEFAULT_GUOHAO = "魏";
 
-/** 座位表缺省形:首行真人(诸侯1,自带国号),其余电脑。 */
+/** 座位表缺省形:首行真人(玩家1,自带国号),其余电脑。 */
 export function defaultSetupSeats(
   guohao: string,
   seatCount: number = STANDARD_SEAT_COUNT,
 ): SeatConfig[] {
-  const seats: SeatConfig[] = [{ name: "诸侯1", isBot: false, guohao }];
+  const seats: SeatConfig[] = [{ name: "玩家1", isBot: false, guohao }];
   for (let i = 1; i < seatCount; i++) {
-    seats.push({ name: `诸侯${i + 1}`, isBot: true });
+    seats.push({ name: `玩家${i + 1}`, isBot: true });
   }
   return seats;
 }

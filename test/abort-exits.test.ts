@@ -22,6 +22,7 @@ import { seatControlled } from "@dafung/core/room/seat-projection";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../scripts/engine-helpers";
 import { LocalController } from "../apps/client/src/app/controllers/local";
+import { resetFxOrchestration } from "../apps/client/src/app/fx/orchestrator";
 import { WORKER_SOURCE } from "../apps/client/src/app/net/worker-clock";
 import type { WorkerClock } from "../apps/client/src/app/net/worker-clock";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -258,9 +259,9 @@ describe("出口③ WorkerClock 挂死(#642)", () => {
       LOCAL_MAP,
       {
         seats: [
-          { name: "诸侯1", isBot: false, guohao: "魏" },
-          { name: "诸侯2", isBot: true },
-          { name: "诸侯3", isBot: true },
+          { name: "玩家1", isBot: false, guohao: "魏" },
+          { name: "玩家2", isBot: true },
+          { name: "玩家3", isBot: true },
         ],
         seed: 1,
         mapId: "guanzhong",
@@ -279,6 +280,7 @@ describe("出口③ WorkerClock 挂死(#642)", () => {
       expect(e.log[e.log.length - 1]!.detail).toContain("定时器线程崩溃");
     } finally {
       c.destroy();
+      resetFxOrchestration();
     }
   }, 20_000);
 

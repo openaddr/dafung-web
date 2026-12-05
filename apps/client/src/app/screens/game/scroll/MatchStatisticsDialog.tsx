@@ -158,7 +158,7 @@ export function MatchStatisticsDialog({
           )}
         </header>
         {seat !== null && (
-          <div className="match-statistics-seats" role="group" aria-label="切换诸侯">
+          <div className="match-statistics-seats" role="group" aria-label="切换玩家">
             {players.map((player, index) => (
               <Button
                 key={player.id}

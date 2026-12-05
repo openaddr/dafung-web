@@ -167,7 +167,7 @@ export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]
   march: "ambush",
 };
 
-/** 只询问此牌针对的、仍在场并持有识破的其他诸侯。 */
+/** 只询问此牌针对的、仍在场并持有识破的其他玩家。 */
 export function counterResponders(
   g: GameEngine,
   announcerSeat: number,

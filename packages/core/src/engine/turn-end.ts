@@ -81,7 +81,7 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
       if (g.pendingMoment != null) return;
     }
 
-    if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活诸侯");
+    if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活玩家");
     if (declareVictory(g)) return;
     const next = planNextTurn(g, g.roundAnchor, g.players.length);
     g.round += 1;

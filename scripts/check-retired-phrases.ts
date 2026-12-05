@@ -46,7 +46,7 @@ const RETIRED: { phrase: string; note: string }[] = [
   },
   {
     phrase: "诸侯总览",
-    note: "#732 正名「诸侯详情」(钮 aria/弹层题名/GLOSSARY 全链;ADR-0032 存档节行内已废标记豁免,#731)",
+    note: "当前入口称「玩家详情」。GLOSSARY 与 ADR-0032 记录旧称。",
   },
   {
     phrase: "技卡",

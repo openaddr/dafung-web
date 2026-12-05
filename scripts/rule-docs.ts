@@ -12,7 +12,7 @@ const sections = [
   {
     file: "02-开局.md",
     key: "seat-count",
-    body: `单机准备与联机建房默认 ${STANDARD_SEAT_COUNT} 位诸侯，可在 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 人之间调整。`,
+    body: `单机准备与联机建房默认 ${STANDARD_SEAT_COUNT} 位玩家，可在 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 人之间调整。`,
   },
   {
     file: "06-锦囊.md",

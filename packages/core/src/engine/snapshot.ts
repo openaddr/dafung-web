@@ -44,7 +44,7 @@ export interface GameSnapshot {
   turnNumber: number;
   round: number;
   roundAnchor: number;
-  /** 当前活跃诸侯待接续的额外回合，仅在权威快照中保存。 */
+  /** 当前活跃玩家待接续的额外回合，仅在权威快照中保存。 */
   pendingExtraTurn?: true;
   activeIndex: number;
   targetNetWorth: number;

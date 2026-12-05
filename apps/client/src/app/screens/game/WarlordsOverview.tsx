@@ -1,4 +1,4 @@
-// 组件收口:诸侯详情共用 ui/dialog 和 ScrollArea，分类用 Base UI Tabs、切席用 Button。
+// 组件收口:玩家详情共用 ui/dialog 和 ScrollArea，分类用 Base UI Tabs、切席用 Button。
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
@@ -51,7 +51,7 @@ function WarlordsTable({
     <table className="zl-table" aria-label="全员公开状态">
       <thead>
         <tr>
-          {["诸侯", "现金", "体力", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
+          {["玩家", "现金", "体力", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
             <th key={label} scope="col">
               {label}
             </th>
@@ -196,7 +196,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
         >
           <header className="zl-head">
             <DialogTitle className="zl-title">
-              {player === null ? "诸侯详情" : player.guohao}
+              {player === null ? "玩家详情" : player.guohao}
             </DialogTitle>
             {player !== null && (
               <Tabs.List className="zl-categories" aria-label="详情分类">

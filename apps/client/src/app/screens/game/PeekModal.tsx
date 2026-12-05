@@ -127,7 +127,7 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
   );
 }
 
-/** 只有实际窥探事件提供牌面；公开诸侯资料始终只读张数。 */
+/** 只有实际窥探事件提供牌面；公开玩家资料始终只读张数。 */
 export function PeekModal({ selfSeat }: { selfSeat: number }) {
   const peek = useFxStore((s) => (s.peek?.viewerSeat === selfSeat ? s.peek : null));
   const closePeek = useFxStore((s) => s.closePeek);

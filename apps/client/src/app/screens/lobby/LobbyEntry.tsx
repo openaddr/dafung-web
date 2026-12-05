@@ -70,10 +70,10 @@ function CreateRoomForm({ busy, onCreate }: Pick<LobbyEntryProps, "busy" | "onCr
       >
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-paper">
-            <span>诸侯数</span>
+            <span>玩家数</span>
             <Stepper
               testid={LID.seatCount}
-              ariaLabel="诸侯数"
+              ariaLabel="玩家数"
               value={seats}
               min={MIN_SEAT_COUNT}
               max={MAX_SEAT_COUNT}
