@@ -6,7 +6,7 @@
 // g.settleJinnangExit 壳上委托回调,本域开窗/留痕/拼点则直调 reaction-window 自由函数。
 import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
-import { CITY_DAMAGE_SEVERITY, type CityDamageImpact } from "./city-damage";
+import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import {
   activeSkillOf,
@@ -42,7 +42,7 @@ import {
   restoreCityDefense,
   setCityBurning,
   setCityDamageBonus,
-  setCityFortification,
+  grantCityShield,
   type CityDamageSettlement,
 } from "./defense";
 import { findHolding } from "./player";
@@ -588,27 +588,33 @@ function fireBlastOnCity(
   g.logEvent(
     "system",
     user.guohao,
-    `${user.guohao} 主动技【${skill.name}】:${victim.guohao} 的「${cityName}」${resultTxt}`,
-    `skillFireCity owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId)}`,
+    `${user.guohao} 主动技【${skill.name}】:${victim.guohao} 的「${cityName}」${cityDamageLogText(resultTxt, settlement)}`,
+    `skillFireCity owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId, settlement)}`,
   );
   settleCityDamageMoments(g, victimSeat, settlement, { kind: "jinnangExit" });
 }
 
-function cityDefenseResult(
-  { impact, actualDamage }: CityDamageSettlement,
-  defense: number,
-): string {
+function cityDefenseResult({ impact, defenseLoss }: CityDamageSettlement, defense: number): string {
   if (impact === "capitalBreached") return "防御值打空，都城仍由原城主持有";
-  if (actualDamage === 0) return "未扣除防御值";
-  return `防御值降至 ${defense}`;
+  return defenseLoss > 0 ? `防御值降至 ${defense}` : "";
 }
 
-function cityDamageLogState(g: GameEngine, propertyId: string): string {
+function cityDamageLogText(result: string, settlement: CityDamageSettlement): string {
+  const losses = formatCityDamageLoss(settlement);
+  return result === "" ? losses : `${result} · ${losses}`;
+}
+
+function cityDamageLogState(
+  g: GameEngine,
+  propertyId: string,
+  { shieldLoss, defenseLoss }: CityDamageSettlement,
+): string {
+  const losses = ` shieldLoss=${shieldLoss} defenseLoss=${defenseLoss}`;
   const owner = g.findOwner(propertyId);
-  if (owner === null) return "";
+  if (owner === null) return losses;
   const holding = findHolding(owner, propertyId);
   if (holding === null) throw new Error(`城损战报:城 ${propertyId} 不在 ${owner.guohao} 名下`);
-  return ` level=${holding.level} defense=${holding.defense}`;
+  return `${losses} level=${holding.level} defense=${holding.defense}`;
 }
 
 function cityAfterLoss(g: GameEngine, propertyId: string): string {
@@ -759,14 +765,12 @@ export function executeJinnang(
     case "fortify": {
       const { tile, owner, holding, ownerSeat } = requireOwnedCity(g, def, targets);
       const { amount } = def.effect;
-      const fortification =
-        holding.fortification === undefined ? amount : holding.fortification + amount;
-      setCityFortification(g, ownerSeat, holding, fortification);
+      const shield = grantCityShield(g, ownerSeat, holding, amount);
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】，${owner.guohao} 的「${tile.name}」下次受伤减免 ${fortification} 点`,
-        `jinnangUse player=${user.id} card=${def.id} prop=${tile.propertyId} tile=${tile.index} fortification=${fortification}`,
+        `${user.guohao} 使用锦囊【${def.id}】，${owner.guohao} 的「${tile.name}」获得 ${amount} 点护盾，剩余 ${shield.points} 点`,
+        `jinnangUse player=${user.id} card=${def.id} prop=${tile.propertyId} tile=${tile.index} shieldGranted=${amount} shield=${shield.points} expiresRound=${shield.expiresRound}`,
       );
       break;
     }
@@ -812,8 +816,8 @@ export function executeJinnang(
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】：${owner.guohao} 的「${tile.name}」${result}`,
-        `jinnangUse player=${user.id} card=${def.id} victim=${owner.id} prop=${tile.propertyId} tile=${tile.index} outcome=${outcome.kind}${cityDamageLogState(g, tile.propertyId)}`,
+        `${user.guohao} 使用锦囊【${def.id}】：${owner.guohao} 的「${tile.name}」${cityDamageLogText(result, settlement)}`,
+        `jinnangUse player=${user.id} card=${def.id} victim=${owner.id} prop=${tile.propertyId} tile=${tile.index} outcome=${outcome.kind}${cityDamageLogState(g, tile.propertyId, settlement)}`,
       );
       settleCityDamageMoments(g, ownerSeat, settlement, { kind: "jinnangExit" });
       break;
@@ -1000,8 +1004,8 @@ function settleFireWallCities(g: GameEngine, state: FireWallContinuation): void 
     g.logEvent(
       "system",
       user.guohao,
-      `${user.guohao} 使用锦囊【火烧连营】:${resultTxt}`,
-      `jinnangFireWall card=${cardId} center=${center} tile=${tileIndex} prop=${propertyId} victim=${victim.id} outcome=${outcome.kind}${cityDamageLogState(g, propertyId)}`,
+      `${user.guohao} 使用锦囊【火烧连营】:${cityDamageLogText(resultTxt, settlement)}`,
+      `jinnangFireWall card=${cardId} center=${center} tile=${tileIndex} prop=${propertyId} victim=${victim.id} outcome=${outcome.kind}${cityDamageLogState(g, propertyId, settlement)}`,
     );
     if (
       settleCityDamageMoments(g, ownerSeat, settlement, {

@@ -167,7 +167,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   expect((await play(beforeChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
-      change: "2 → 1 级",
+      change: "2 → 1 级 · 扣防 1 点",
       holding: { seat: 1, level: 1, defense: 40 },
       cash: [{ seat: 0, amount: 5, kind: "damage" }],
     },
@@ -199,10 +199,10 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   expect(sink.calls.filter(({ op }) => op === "sound" || op === "cashFly")).toEqual([]);
 
   expect((await play(afterChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
-    { tileIndex: TILE, change: "2 → 1 级", holding: { seat: 1, defense: 40 } },
+    { tileIndex: TILE, change: "2 → 1 级 · 扣防 1 点", holding: { seat: 1, defense: 40 } },
     {
       tileIndex: 2,
-      change: "被攻陷，魏成为新城主",
+      change: "被攻陷，魏成为新城主 · 扣防 3 点",
       holding: { seat: 0, level: 1, defense: 40 },
       cash: [
         { seat: 0, amount: 15, kind: "damage" },
@@ -212,7 +212,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
     },
     {
       tileIndex: 3,
-      change: "防御 40 → 37",
+      change: "防御 40 → 37 · 扣防 3 点",
       holding: { seat: 2, defense: 37, burning: { marks: 3 } },
       cash: [{ seat: 0, amount: 15, kind: "damage" }],
     },
@@ -335,7 +335,7 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   expect(lastBurn?.filter((entry) => entry.kind === "city")).toMatchObject([
     {
       tileIndex: TILE,
-      change: "燃烧结束，防御 25 → 24",
+      change: "燃烧结束，防御 25 → 24 · 扣防 1 点",
       holding: { seat: 1, defense: 24, burning: null },
       cash: [{ seat: 3, amount: 5, kind: "damage" }],
     },

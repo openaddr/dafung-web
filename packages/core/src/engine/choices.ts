@@ -13,7 +13,7 @@ import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL, STAMINA_MAX } from "./constants";
 import { skillSwapUnavailable } from "./skill-swap";
 import { fullDefenseOf } from "./defense";
-import type { Player } from "./model";
+import type { Player, PropertyHolding } from "./model";
 import { heldSkillOf } from "./held-skills";
 import { emitGameEvent } from "./game-events";
 import { resumePendingMoment } from "./moment-stages";
@@ -276,14 +276,13 @@ export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
   });
 }
 
-interface OwnedJinnangCityTarget {
+interface OwnedJinnangCityTarget extends Pick<PropertyHolding, "shield"> {
   propertyId: string;
   tileIndex: number;
   name: string;
   ownerSeat: number;
   level: number;
   defense: number;
-  fortification?: number;
 }
 
 /** 有主城池的可选条件随牌效而定，出牌阶段与电脑共享候选。 */
@@ -304,9 +303,14 @@ export function ownedJinnangCityTargets(
   const from = e.players[userSeat].position;
   const targets: OwnedJinnangCityTarget[] = [];
   for (const [ownerSeat, owner] of e.players.entries()) {
-    if (owner.isBankrupt || (isAttack && ownerSeat === userSeat)) continue;
-    for (const { propertyId, level, defense, fortification, burning } of owner.properties) {
-      if (isAttack && defense <= 0) continue;
+    if (
+      owner.isBankrupt ||
+      (isAttack && ownerSeat === userSeat) ||
+      (effect.kind === "fortify" && ownerSeat !== userSeat)
+    )
+      continue;
+    for (const { propertyId, level, defense, shield, burning } of owner.properties) {
+      if ((isAttack || effect.kind === "fortify") && defense <= 0) continue;
       if (effect.kind === "cityDefenseRecovery" && defense >= fullDefenseOf(level)) continue;
       if (effect.kind === "purify" && burning === null) continue;
       const tileIndex = tileIndexOfProperty(e.board, propertyId);
@@ -318,7 +322,7 @@ export function ownedJinnangCityTargets(
         ownerSeat,
         level,
         defense,
-        fortification,
+        shield,
       });
     }
   }

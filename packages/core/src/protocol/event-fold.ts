@@ -129,12 +129,17 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "propertyUpgraded":
         Object.assign(holdingOf(actor(event), event.propertyId), structuredClone(event.holding));
         break;
-      case "propertyDamaged": {
+      case "propertyDamaged":
+      case "propertyShieldChanged": {
         const holding = holdingOf(actor(event), event.propertyId);
-        holding.level = event.level;
-        holding.defense = event.defense;
-        holding.burning = event.burning;
-        holding.damageRanking = event.damageRanking;
+        if (event.kind === "propertyDamaged") {
+          holding.level = event.level;
+          holding.defense = event.defense;
+          holding.burning = event.burning;
+          holding.damageRanking = event.damageRanking;
+        }
+        if (event.shield === null) delete holding.shield;
+        else holding.shield = event.shield;
         break;
       }
       case "propertyDefenseRestored":
@@ -143,12 +148,6 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "propertyBurningChanged":
         holdingOf(actor(event), event.propertyId).burning = event.burning;
         break;
-      case "propertyFortificationChanged": {
-        const holding = holdingOf(actor(event), event.propertyId);
-        if (event.fortification === null) delete holding.fortification;
-        else holding.fortification = event.fortification;
-        break;
-      }
       case "cityDamageBonusChanged":
         eventSeat(players, event);
         next.cityDamageBonus = event.bonus;

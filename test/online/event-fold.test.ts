@@ -21,6 +21,7 @@ import {
   setCash,
   setDefense,
   setJinnangPiles,
+  setStamina,
 } from "@dafung/core/engine/planter";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
@@ -34,6 +35,7 @@ import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { computeTokenSlots } from "@app/components/board/tokenSlots";
 import { foldEventBatch } from "@dafung/core/protocol/event-fold";
+import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { seatHoldingOf } from "@dafung/core/protocol/seat-record";
 import { redactEvents } from "@dafung/core/room/seat-projection";
@@ -783,15 +785,298 @@ describe("座位副本从权威事件推进抉择与资产", () => {
 });
 
 describe("折叠投影器 · 城池族", () => {
-  it("攻坚令叠加影响火烧连营波及的各城，其他城主可应答布防", () => {
-    const e = makeEngine();
+  it("布防只选全图有防御值的己城，非法提交保牌，两张布防叠到 12", () => {
+    const authority = makeEngine();
+    const own = MAP.board.at(1);
+    const enemy = MAP.board.at(2);
+    finishSetupLeavingCitiesUnowned(authority, own.propertyId, enemy.propertyId);
+    const seat = authority.activeIndex;
+    const enemySeat = 1 - seat;
+    const capital = MAP.board.at(authority.players[seat].capitalIndex);
+    armPhase(authority, { turnPhase: "AwaitingJinnang" });
+    placePlayer(authority, seat, 12);
+    grantProperty(authority, seat, own.propertyId, 3);
+    grantProperty(authority, enemySeat, enemy.propertyId, 1);
+    setDefense(authority, seat, capital.propertyId, 0);
+    giveJinnang(authority, seat, ["布防", "布防"]);
+    giveJinnang(authority, enemySeat, ["识破诡计"]);
+    const replica = seatReplicaForTest(authority, seat);
+    const submit = (command: GameCommand) =>
+      submitAndFold(authority, replica, seat, JSON.parse(JSON.stringify(command)));
+    const choose = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+
+    submit(choose);
+    expect(
+      replica.snapshot.choices.flatMap(({ targetTileIndex }) =>
+        targetTileIndex === undefined ? [] : [targetTileIndex],
+      ),
+    ).toEqual([own.index]);
+    for (const invalid of [enemy.index, capital.index]) {
+      expect(submit({ ...choose, targets: [invalid] })).toEqual([]);
+      expect(replica.snapshot.players[seat].jinnangHand).toEqual(["布防", "布防"]);
+      expect(authority.pendingJinnang).toEqual({ cardId: "布防", handIndex: 0 });
+      expect(authority.log.at(-1)?.warning).toEqual({
+        kind: "commandGuard",
+        code: "targetUnavailable",
+      });
+    }
+
+    for (const points of [6, 12]) {
+      const events = submit({ ...choose, targets: [own.index] });
+      const shield = { points, expiresRound: authority.round + 1 };
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "propertyShieldChanged",
+          seat,
+          propertyId: own.propertyId,
+          reason: "granted",
+          amount: 6,
+          shield,
+        }),
+      );
+      for (const view of [replica, seatReplicaForTest(authority, seat)]) {
+        expect(view.snapshot.players[seat].properties).toContainEqual(
+          expect.objectContaining({ propertyId: own.propertyId, defense: 20, shield }),
+        );
+        expect(view.snapshot.pendingReaction).toBeNull();
+      }
+      if (points === 6) submit(choose);
+    }
+    expect(replica.snapshot.players[seat].jinnangHand).toEqual([]);
+  });
+
+  it.each([
+    {
+      cardId: "投石",
+      shield: 3,
+      defense: 20,
+      shieldLoss: 3,
+      defenseLoss: 0,
+      impact: null,
+      rank: 3,
+      award: 0,
+    },
+    {
+      cardId: "冲车",
+      shield: 0,
+      defense: 17,
+      shieldLoss: 6,
+      defenseLoss: 3,
+      impact: "hit",
+      rank: 9,
+      award: 15,
+    },
+  ])("$cardId 从 20 防御和 6 护盾扣除实际损失，按扣防发银", (example) => {
+    const authority = makeEngine();
+    const city = MAP.board.at(1);
+    armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    grantProperty(authority, 0, city.propertyId, 3);
+    giveJinnang(authority, 0, ["布防"]);
+    giveJinnang(authority, 1, [example.cardId]);
+    placePlayer(authority, 1, 2);
+    authority.submitCommand({ type: "useJinnang", cardId: "布防" });
+    authority.submitCommand({ type: "useJinnang", cardId: "布防", targets: [city.index] });
+    armPhase(authority, { turnPhase: "AwaitingDecision" });
+    authority.submitCommand({ type: "endDecision" });
+    expect(authority.activeIndex).toBe(1);
+
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(authority.snapshot())));
+    const replica = seatReplicaForTest(restored, 1);
+    const cash = replica.snapshot.players[1].cash;
+    const use = { type: "useJinnang", cardId: example.cardId } as const;
+    submitAndFold(restored, replica, 1, use);
+    const events = submitAndFold(restored, replica, 1, { ...use, targets: [city.index] });
+    const damageRanking = [{ seat: 1, damage: example.rank }];
+    const shield = example.shield === 0 ? null : { points: example.shield, expiresRound: 2 };
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "propertyDamaged",
+        propertyId: city.propertyId,
+        previousDefense: 20,
+        defense: example.defense,
+        shieldLoss: example.shieldLoss,
+        defenseLoss: example.defenseLoss,
+        impact: example.impact,
+        shield,
+        damageRanking,
+      }),
+    );
+    expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject(
+      example.award === 0 ? [] : [{ seat: 1, delta: 15, reason: "city-damage" }],
+    );
+    expect(
+      restored.log.filter(({ detail }) => detail.startsWith("cityDamageReward ")),
+    ).toMatchObject(
+      example.award === 0
+        ? []
+        : [{ brief: expect.stringContaining("「晋阳」实扣 3 点防御值，得即时奖励 15 两") }],
+    );
+    for (const { snapshot } of [replica, seatReplicaForTest(restored, 1)]) {
+      const [holding] = snapshot.players[0].properties;
+      expect(holding).toMatchObject({ defense: example.defense, damageRanking });
+      expect(holding.shield).toEqual(shield === null ? undefined : shield);
+      expect(snapshot.players[1].cash).toBe(cash + example.award);
+      const visibleOwner = readSeatBoard(snapshot.players, MAP).cities[city.index].owner;
+      expect(visibleOwner).toMatchObject({
+        seat: 0,
+        defense: example.defense,
+        fullDefense: 20,
+        damageRanking,
+      });
+      expect(visibleOwner?.shield).toEqual(holding.shield);
+    }
+    expect(restored.matchStatistics.seats[0].city).toMatchObject({
+      blocked: example.shieldLoss,
+      taken: example.defenseLoss,
+    });
+    expect(restored.matchStatistics.seats[1].city.dealt).toBe(example.defenseLoss);
+  });
+
+  it("只拆盾的诸侯依伤害榜接城并参与分池，攻陷一击单独得赏", () => {
+    const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
+    const e = makeEngine(7, seats);
+    const city = MAP.board.at(1);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    grantProperty(e, 0, city.propertyId, 1);
+    setDefense(e, 0, city.propertyId, 4);
+    giveJinnang(e, 0, ["布防"]);
+    giveJinnang(e, 1, ["投石", "投石"]);
+    giveJinnang(e, 2, ["冲车"]);
+    placePlayer(e, 2, 2);
+    const replica = seatReplicaForTest(e, 2);
+    const submit = (command: GameCommand) => submitAndFold(e, replica, 2, command);
+    function cast(cardId: string) {
+      submit({ type: "useJinnang", cardId });
+      return submit({ type: "useJinnang", cardId, targets: [city.index] });
+    }
+    function finishTurn() {
+      armPhase(e, { turnPhase: "AwaitingDecision" });
+      submit({ type: "endDecision" });
+    }
+
+    cast("布防");
+    finishTurn();
+    cast("投石");
+    cast("投石");
+    expect(replica.snapshot.players[1].cash).toBe(10000);
+    finishTurn();
+    const events = cast("冲车");
+
+    expect(events.find(({ kind }) => kind === "propertyDamaged")).toMatchObject({
+      defenseLoss: 4,
+      shieldLoss: 0,
+      impact: "conquest",
+      damageRanking: [
+        { seat: 1, damage: 6 },
+        { seat: 2, damage: 4 },
+      ],
+    });
+    expect(events.filter(({ kind }) => kind === "cashChanged")).toMatchObject([
+      { seat: 2, delta: 20, reason: "city-damage" },
+      { seat: 2, delta: 90, reason: "city-conquest" },
+      { seat: 2, delta: 72, reason: "city-conquest-pool" },
+      { seat: 1, delta: 108, reason: "city-conquest-pool" },
+    ]);
+    expect(replica.snapshot.players[0].properties).toEqual([]);
+    expect(replica.snapshot.players[1].properties).toMatchObject([
+      { propertyId: city.propertyId, level: 1, defense: 40, damageRanking: [] },
+    ]);
+    expect(replica.snapshot.players[1].properties[0].shield).toBeUndefined();
+  });
+
+  it.each(["开始行动", "跳过行动"])(
+    "护盾经过额外回合和重连，到非轮次锚点的城主%s才到期",
+    (arrival) => {
+      const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
+      const e = makeEngine(7, seats);
+      const owner = 1;
+      const cities = [MAP.board.at(1), MAP.board.at(2)];
+      armPhase(e, { phase: "Playing", activeIndex: owner, turnPhase: "AwaitingJinnang" });
+      giveJinnang(e, owner, ["布防", "布防", "挟天子以令诸侯"]);
+      for (const { propertyId, index } of cities) {
+        grantProperty(e, owner, propertyId, 1);
+        setDefense(e, owner, propertyId, 1);
+        e.submitCommand({ type: "useJinnang", cardId: "布防" });
+        e.submitCommand({ type: "useJinnang", cardId: "布防", targets: [index] });
+      }
+      giveJinnang(e, 2, ["短兵相接"]);
+      setStamina(e, owner, 1);
+      placePlayer(e, owner, 1);
+      placePlayer(e, 2, 2);
+      e.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+      armPhase(e, { turnPhase: "AwaitingDecision" });
+      e.submitCommand({ type: "endDecision" });
+      expect(e.snapshot()).toMatchObject({ round: 1, activeIndex: owner });
+
+      const authority = makeEngine(7, seats);
+      authority.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+      const replica = seatReplicaForTest(authority, owner);
+      const submit = (command: GameCommand) => submitAndFold(authority, replica, owner, command);
+      function finishTurn() {
+        armPhase(authority, { turnPhase: "AwaitingDecision" });
+        const events = submit({ type: "endDecision" });
+        return authority.turnPhase === "AwaitingRoundSkillDraft"
+          ? [...events, ...answerRoundSkillDraft(authority, submit)]
+          : events;
+      }
+      function shields() {
+        return replica.snapshot.players[owner].properties.map(({ shield }) => shield);
+      }
+      expect(shields()).toEqual([
+        { points: 6, expiresRound: 2 },
+        { points: 6, expiresRound: 2 },
+      ]);
+      finishTurn();
+      expect(replica.snapshot.activeIndex).toBe(2);
+      if (arrival === "跳过行动") {
+        submit({ type: "useJinnang", cardId: "短兵相接" });
+        submit({ type: "useJinnang", cardId: "短兵相接", targets: [owner] });
+        expect(replica.snapshot.players[owner].skipTurns).toBe(2);
+      }
+      finishTurn();
+      expect(replica.snapshot).toMatchObject({ round: 2, activeIndex: 0 });
+      const remaining = arrival === "跳过行动" ? 5 : 6;
+      expect(shields()).toEqual([
+        { points: remaining, expiresRound: 2 },
+        { points: remaining, expiresRound: 2 },
+      ]);
+
+      const events = finishTurn();
+      expect(events.filter(({ seat }) => seat === owner).slice(0, 3)).toMatchObject([
+        {
+          kind: "propertyShieldChanged",
+          propertyId: cities[0].propertyId,
+          reason: "expired",
+          shield: null,
+          amount: remaining,
+        },
+        {
+          kind: "propertyShieldChanged",
+          propertyId: cities[1].propertyId,
+          reason: "expired",
+          shield: null,
+          amount: remaining,
+        },
+        { kind: arrival === "跳过行动" ? "turnSkipped" : "turnStarted" },
+      ]);
+      expect(shields()).toEqual([undefined, undefined]);
+      expect(seatReplicaForTest(authority, owner).snapshot.players[owner].properties).toEqual(
+        replica.snapshot.players[owner].properties,
+      );
+      expect(submit({ type: "endDecision" })).toEqual([]);
+    },
+  );
+
+  it("攻坚令叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     const own = MAP.board.at(1);
     const other = MAP.board.at(2);
     grantProperty(e, 0, own.propertyId, 1);
     grantProperty(e, 1, other.propertyId, 1);
-    giveJinnang(e, 0, ["布防", "攻坚令", "攻坚令", "火烧连营"]);
-    giveJinnang(e, 1, ["识破诡计"]);
+    giveJinnang(e, 0, ["攻坚令", "攻坚令", "火烧连营"]);
+    giveJinnang(e, 1, ["布防", "识破诡计"]);
     const replica = seatReplicaForTest(e, 1);
     const submit = (command: GameCommand) => submitAndFold(e, replica, 1, command);
 
@@ -801,14 +1086,14 @@ describe("折叠投影器 · 城池族", () => {
       targetSeats: [1],
       targetTiles: [other.index],
     });
-    expect(replica.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [1] });
-    submit({ type: "respondReaction", seat: 1, use: false });
+    expect(replica.snapshot.pendingReaction).toBeNull();
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     submit({ type: "useJinnang", cardId: "攻坚令" });
     submit({ type: "useJinnang", cardId: "攻坚令" });
 
     for (const { snapshot } of [replica, seatReplicaForTest(e, 1)]) {
       expect(snapshot.cityDamageBonus).toBe(2);
-      expect(snapshot.players[1].properties[0].fortification).toBe(1);
+      expect(snapshot.players[1].properties[0].shield).toEqual({ points: 6, expiresRound: 2 });
     }
 
     submit({ type: "useJinnang", cardId: "火烧连营" });
@@ -818,13 +1103,18 @@ describe("折叠投影器 · 城池族", () => {
     const { players, cityDamageBonus } = replica.snapshot;
     expect(cityDamageBonus).toBe(2);
     expect(players[0]).toMatchObject({
-      cash: 10020,
+      cash: 10000,
       properties: [{ defense: 35, damageRanking: [] }],
     });
     expect(players[1].properties).toMatchObject([
-      { propertyId: other.propertyId, defense: 36, damageRanking: [{ seat: 0, damage: 4 }] },
+      {
+        propertyId: other.propertyId,
+        defense: 40,
+        shield: { points: 1, expiresRound: 2 },
+        burning: { sourceSeat: 0, marks: 3, progress: 0 },
+        damageRanking: [{ seat: 0, damage: 5 }],
+      },
     ]);
-    expect(players[1].properties[0]).not.toHaveProperty("fortification");
     expect(players.map(({ properties }) => properties)).toEqual(
       e.players.map(({ properties }) => properties.map(seatHoldingOf)),
     );
@@ -882,8 +1172,8 @@ describe("折叠投影器 · 城池族", () => {
       { subject: 0, amount: 5 },
     ]);
     expect(e.log.filter(({ detail }) => detail.startsWith("cityDamageReward"))).toMatchObject([
-      { brief: expect.stringContaining("「临淄」造成 1 点伤害，得即时奖励 5 两"), amount: 5 },
-      { brief: expect.stringContaining("「下邳」造成 1 点伤害，得即时奖励 5 两"), amount: 5 },
+      { brief: expect.stringContaining("「临淄」实扣 1 点防御值，得即时奖励 5 两"), amount: 5 },
+      { brief: expect.stringContaining("「下邳」实扣 1 点防御值，得即时奖励 5 两"), amount: 5 },
     ]);
     expect(
       extractBatchEvents(fxView(replica), events).filter((event) => event.kind === "cashDelta"),

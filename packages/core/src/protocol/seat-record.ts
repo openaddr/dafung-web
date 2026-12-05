@@ -8,7 +8,7 @@ import type { GameEvent } from "../engine/game-events";
 import type { HeldSkill } from "../engine/held-skills";
 import type { MatchStatistics } from "../engine/match-statistics";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
-import type { CityBurning, LogEvent, Player } from "../engine/model";
+import type { CityBurning, CityShield, LogEvent, Player } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
 import { netWorth } from "../engine/networth";
 import type { ReactionView } from "../engine/reaction-window";
@@ -19,7 +19,7 @@ export interface SeatHolding {
   group: string;
   defense: number;
   burning: CityBurning | null;
-  fortification?: number;
+  shield?: CityShield;
   damageRanking: readonly CityDamageEntry[];
 }
 
@@ -36,18 +36,25 @@ export function seatHoldingOf({
   group,
   defense,
   burning,
-  fortification,
+  shield,
   damageRanking,
 }: SeatHolding): SeatHolding {
-  if (fortification !== undefined && (!Number.isSafeInteger(fortification) || fortification <= 0))
-    throw new Error(`城池 ${propertyId} 的布防减免须为正整数（${fortification}）`);
+  if (
+    shield !== undefined &&
+    (defense <= 0 ||
+      !Number.isSafeInteger(shield.points) ||
+      shield.points <= 0 ||
+      !Number.isSafeInteger(shield.expiresRound) ||
+      shield.expiresRound <= 0)
+  )
+    throw new Error(`城池 ${propertyId} 的护盾点数或到期轮次无效`);
   return {
     propertyId,
     level,
     group,
     defense,
     burning: burning === null ? null : { ...burning },
-    ...(fortification === undefined ? {} : { fortification }),
+    ...(shield === undefined ? {} : { shield: { ...shield } }),
     damageRanking: damageRanking.map((entry) => ({ ...entry })),
   };
 }

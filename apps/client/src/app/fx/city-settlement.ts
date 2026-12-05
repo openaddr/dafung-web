@@ -1,10 +1,13 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
-import type { CityDamageOrigin } from "@dafung/core/engine/city-damage";
+import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import type { CityBurning } from "@dafung/core/engine/model";
-import type { SeatPresentationState, SeatTreasure } from "@dafung/core/protocol/seat-record";
+import type {
+  SeatHolding,
+  SeatPresentationState,
+  SeatTreasure,
+} from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
 
 interface CityCash {
@@ -16,11 +19,8 @@ interface CityPayment extends CityCash {
   kind: "purchase" | "damage" | "conquest" | "pool";
 }
 
-interface SettledHolding {
+interface SettledHolding extends Pick<SeatHolding, "level" | "defense" | "burning" | "shield"> {
   seat: number;
-  level: number;
-  defense: number;
-  burning: CityBurning | null;
 }
 
 export interface CitySettlementRow {
@@ -139,15 +139,19 @@ export function recordTreasureTrade(
 }
 
 function damageChange(event: CityDamage): string {
+  const { impact } = event;
   const prefix =
     event.origin !== "burning"
       ? ""
-      : event.impact === "hit" && event.burning === null
+      : event.burning === null && (impact === "hit" || impact === null)
         ? "燃烧结束，"
         : "燃烧到期，";
-  if (event.impact === "demolished") return `${prefix}${event.previousLevel} → ${event.level} 级`;
-  if (event.impact === "capitalBreached") return `${prefix}防御归零，都城仍由原城主持有`;
-  return `${prefix}防御 ${event.previousDefense} → ${event.defense}`;
+  const losses = formatCityDamageLoss(event);
+  if (impact === "demolished")
+    return `${prefix}${event.previousLevel} → ${event.level} 级 · ${losses}`;
+  if (impact === "capitalBreached") return `${prefix}防御归零，都城仍由原城主持有 · ${losses}`;
+  if (impact === null) return `${prefix}${losses}`;
+  return `${prefix}防御 ${event.previousDefense} → ${event.defense} · ${losses}`;
 }
 
 function cashKind(reason: string): CityPayment["kind"] {
@@ -169,6 +173,7 @@ export function collectCitySettlement(
   state: SeatPresentationState,
   event: GameEvent,
   hasResultInBatch: boolean,
+  previousEvent: GameEvent | undefined,
 ): void {
   const readout = cursor.readout ?? [];
   const add = (entry: SettlementEntry) => appendEntry(cursor, event.turn, entry);
@@ -233,36 +238,30 @@ export function collectCitySettlement(
       break;
     }
     case "propertyUpgraded": {
-      const { level, defense, burning } = event.holding;
+      const { level, defense, burning, shield } = event.holding;
       const owner = seat();
       addCity(event.propertyId, {
         actorSeat: owner,
         change: `升至 ${event.newLevel} 级`,
-        holding: { seat: owner, level, defense, burning },
+        holding: { seat: owner, level, defense, burning, shield },
         cash: [],
       });
-      break;
-    }
-    case "propertyBurningTicked": {
-      if (event.actualDamage === 0) {
-        const result = event.marks === 1 ? "燃烧结束" : "燃烧到期";
-        addCity(event.propertyId, {
-          actorSeat: null,
-          change: `${result}，未扣除防御值`,
-          cash: [],
-          origin: "burning",
-        });
-      }
       break;
     }
     case "propertyDamaged": {
       // 攻陷后的归属和防御由紧随扣防的易主事件报告。
       if (event.impact === "conquest") break;
-      const { level, defense, burning } = event;
+      const { level, defense, burning, shield } = event;
       addCity(event.propertyId, {
         actorSeat: attacker(event.origin),
         change: damageChange(event),
-        holding: { seat: seat(), level, defense, burning },
+        holding: {
+          seat: seat(),
+          level,
+          defense,
+          burning,
+          shield: shield === null ? undefined : shield,
+        },
         cash: [],
         origin: event.origin,
       });
@@ -270,12 +269,19 @@ export function collectCitySettlement(
     }
     case "assetTransferred": {
       if (event.conquest === undefined) break;
+      if (
+        previousEvent?.kind !== "propertyDamaged" ||
+        previousEvent.impact !== "conquest" ||
+        previousEvent.propertyId !== event.propertyId
+      )
+        throw new Error(`城池攻陷缺少实扣回执：${event.propertyId}`);
       const { holding, toSeat } = event;
+      const losses = formatCityDamageLoss(previousEvent);
       const prefix = event.conquest === "burning" ? "燃烧到期，" : "";
       if (toSeat === null) {
         addCity(event.propertyId, {
           actorSeat: attacker(event.conquest),
-          change: `${prefix}被攻陷，城池回到无主`,
+          change: `${prefix}被攻陷，城池回到无主 · ${losses}`,
           holding: null,
           cash: [],
           origin: event.conquest,
@@ -287,7 +293,7 @@ export function collectCitySettlement(
       const { level, defense, burning } = holding;
       addCity(event.propertyId, {
         actorSeat: attacker(event.conquest),
-        change: `${prefix}被攻陷，${guohao}成为新城主`,
+        change: `${prefix}被攻陷，${guohao}成为新城主 · ${losses}`,
         holding: { seat: toSeat, level, defense, burning },
         cash: [],
         origin: event.conquest,

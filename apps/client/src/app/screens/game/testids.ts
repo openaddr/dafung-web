@@ -132,8 +132,11 @@ export const TESTIDS = {
   cityTargetAny: "[data-city-target]",
   cityTargetPickedAny: "[data-city-target-selected]",
 
-  /** 蓝盾挂 data-shield，data-defense 为当前防御值。TileThumb 复用同件。 */
-  cityShield: (tileIndex: number) => `#board [data-city-art="${tileIndex}"] [data-shield]`,
+  /** 沙盘与 TileThumb 共用城防条。传城格索引时限定沙盘图稿。 */
+  cityDefenseBar: (tileIndex?: number) => {
+    const bar = "[data-city-defense-bar]";
+    return tileIndex === undefined ? bar : `#board [data-city-art="${tileIndex}"] ${bar}`;
+  },
 
   // ── 手牌架 ──
   /** 己方手牌行,有牌才挂载;牌架本体另挂 jinnangRack。 */

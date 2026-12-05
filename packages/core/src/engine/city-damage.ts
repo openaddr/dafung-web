@@ -1,11 +1,11 @@
 import type { GameEngine } from "./authority";
 import type { PropertyDef } from "./economy";
-import { emitGameEvent, type CashChangedBody } from "./game-events";
+import { emitGameEvent, type CashChangedBody, type PropertyShieldChangedBody } from "./game-events";
 import { formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
 import type { MomentContinuation } from "./moment-stages";
 
-/** 国库为每点实际敌城伤害发放的即时奖励，单位为两。 */
+/** 国库为实际扣除的每点敌城防御值发放的即时奖励，单位为两。 */
 export const CITY_IMMEDIATE_REWARD_PER_POINT = 5;
 
 export type CityDamageImpact = "hit" | "capitalBreached" | "demolished" | "conquest";
@@ -33,6 +33,28 @@ export interface CityDamageEntry {
   readonly damage: number;
 }
 
+export function formatCityDamageLoss({
+  shieldLoss,
+  defenseLoss,
+}: {
+  shieldLoss: number;
+  defenseLoss: number;
+}): string {
+  const defense = `扣防 ${defenseLoss} 点`;
+  return shieldLoss > 0 ? `扣盾 ${shieldLoss} 点，${defense}` : defense;
+}
+
+export function formatCityShieldChange(change: PropertyShieldChangedBody): string {
+  switch (change.reason) {
+    case "granted":
+      return `获得 ${change.amount} 点护盾，现有 ${change.shield.points} 点`;
+    case "expired":
+      return `护盾到期，清除 ${change.amount} 点`;
+    case "ownershipChanged":
+      return `归属变更，清除 ${change.amount} 点护盾`;
+  }
+}
+
 /** 替换整份排行榜，保留相同累计伤害的到达顺序。 */
 export function recordCityDamage(holding: PropertyHolding, seat: number, damage: number): void {
   const previous = holding.damageRanking.find((entry) => entry.seat === seat);
@@ -54,14 +76,14 @@ export function planCityDamageReward(
   g: GameEngine,
   seat: number,
   tileIndex: number,
-  damage: number,
+  defenseLoss: number,
 ): CityReward {
   return {
     seat,
-    amount: CITY_IMMEDIATE_REWARD_PER_POINT * damage,
+    amount: CITY_IMMEDIATE_REWARD_PER_POINT * defenseLoss,
     reason: "city-damage",
-    description: `对「${g.board.at(tileIndex).name}」造成 ${damage} 点伤害，得即时奖励`,
-    audit: `cityDamageReward damage=${damage}`,
+    description: `对「${g.board.at(tileIndex).name}」实扣 ${defenseLoss} 点防御值，得即时奖励`,
+    audit: `cityDamageReward damage=${defenseLoss}`,
   };
 }
 

@@ -978,7 +978,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     // 同批进入下一轮，街亭随即入账 90 两持城收益。
     expect(purchased.seats[0].cash).toBe(cashBefore - 3000 + 90);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(el.querySelector(TESTIDS.cityShield(14))?.getAttribute("data-defense")).toBe(
+    expect(el.querySelector(TESTIDS.cityDefenseBar(14))?.getAttribute("data-defense")).toBe(
       String(city.owner!.defense),
     );
 

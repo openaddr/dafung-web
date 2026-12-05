@@ -56,12 +56,14 @@ function CityDamageRanking({
 type CityQuickLookProps = {
   city: SeatCity;
   seats: readonly BoardSeat[];
+  round: number;
 };
 
-export function CityQuickLook({ city, seats }: CityQuickLookProps) {
+export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
   const { tile, property, owner, capital } = city;
   const isCapital = owner !== null && capital?.seat === owner.seat;
   const burning = owner === null ? null : owner.burning;
+  const shield = owner?.shield;
   const level = owner === null ? INITIAL_CITY_LEVEL : owner.level;
   const fullDefense = owner === null ? fullDefenseOf(level) : owner.fullDefense;
   const defense = owner === null ? fullDefense : owner.defense;
@@ -84,11 +86,22 @@ export function CityQuickLook({ city, seats }: CityQuickLookProps) {
           <dd>{level} 级</dd>
         </div>
         <div>
-          <dt>{owner === null ? "进驻后防御" : "当前／最大防御"}</dt>
+          <dt>{owner === null ? "进驻后防御" : "防御"}</dt>
           <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
             {defense}/{fullDefense}
           </dd>
         </div>
+        {owner !== null && (
+          <div className="city-quick-shield">
+            <dt>护盾</dt>
+            <dd>{shield === undefined ? 0 : shield.points}</dd>
+            {shield !== undefined && (
+              <dd className="city-quick-shield-expiry">
+                {shield.expiresRound === round ? "本轮" : "下一轮"}轮到{owner.guohao}时到期
+              </dd>
+            )}
+          </div>
+        )}
       </dl>
       {burning !== null && (
         <p className="city-quick-burning">
@@ -97,7 +110,7 @@ export function CityQuickLook({ city, seats }: CityQuickLookProps) {
           </span>
           <span className="sr-only">
             燃烧 {burning.marks} 层，{seats[burning.sourceSeat].guohao}施加，
-            {cityBurnTurnsRemaining(burning.progress)} 个实际回合后扣防
+            {cityBurnTurnsRemaining(burning.progress)} 个实际回合后结算燃烧
           </span>
         </p>
       )}
@@ -158,6 +171,7 @@ export function CityQuickLookBack({
 export function CityQuickLookDialog({
   city,
   seats,
+  round,
   onClose,
 }: CityQuickLookProps & { onClose: () => void }) {
   return (
@@ -172,7 +186,7 @@ export function CityQuickLookDialog({
           <DialogTitle className="sr-only">{city.tile.name}</DialogTitle>
           <RoundClose />
           <ScrollArea className="city-quick-dialog-body">
-            <CityQuickLook city={city} seats={seats} />
+            <CityQuickLook city={city} seats={seats} round={round} />
           </ScrollArea>
           <footer className="city-quick-dialog-footer">
             <CityQuickLookBack onBack={onClose}>返回诸侯详情</CityQuickLookBack>

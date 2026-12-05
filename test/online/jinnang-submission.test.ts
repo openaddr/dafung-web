@@ -156,6 +156,90 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
   }
 });
 
+it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只授盾一次", async () => {
+  const city = "prop-jieting";
+  const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
+    giveJinnang(engine, 0, ["布防"]);
+    grantProperty(engine, 0, city, 2);
+    const capital = engine.board.at(engine.players[0].capitalIndex);
+    setDefense(engine, 0, capital.propertyId, 0);
+  });
+  const actor = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    let wire = await room.socket(0);
+    await actor.connect(wire);
+    await peer.connect(await room.socket(1));
+    expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+    await submitTargetStep(actor, "confirm");
+    const point = actor.view.decisionPoint;
+    const target = actor.view.jinnang?.targets?.available[0]?.id;
+    if (typeof point !== "string" || target === undefined) throw new Error("布防缺少目标或决策点");
+    expect(actor.view.jinnang?.targets?.available.map(({ id }) => id)).toEqual([target]);
+    const { players, round } = actor.view.snapshot;
+    const card = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+    for (const tile of [players[0].capitalIndex, players[1].capitalIndex]) {
+      wire.sendSubmission({
+        roomId: room.id,
+        seat: 0,
+        submissionId: `非法布防-${tile}`,
+        decisionPoint: point,
+        cmd: { ...card, targets: [tile] },
+      });
+      expect(await actor.readUntil(isReceipt, "布防非法目标回执")).toMatchObject({
+        outcome: "rejected",
+        reasonCode: "invalidCandidate",
+      });
+      expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["布防"]);
+    }
+
+    const accepted = {
+      roomId: room.id,
+      seat: 0,
+      submissionId: "街亭布防",
+      decisionPoint: point,
+      cmd: { ...card, targets: [target] },
+    };
+    wire.sendSubmission(accepted);
+    const receipt = await actor.readUntil(isReceipt, "布防合法目标回执");
+    expect(receipt).toMatchObject({ outcome: "accepted" });
+    const batch = await peer.readUntil(
+      (message): message is EventBatchMsg =>
+        message.type === "events" &&
+        message.events.some((event) => event.kind === "propertyShieldChanged"),
+      "布防公开事件",
+    );
+    expect(batch.events).toContainEqual(
+      expect.objectContaining({
+        kind: "propertyShieldChanged",
+        propertyId: city,
+        reason: "granted",
+        shield: { points: 6, expiresRound: round + 1 },
+      }),
+    );
+    expect(peer.view.snapshot.pendingReaction).toBeNull();
+
+    room.restart();
+    wire = await room.socket(0);
+    await actor.connect(wire);
+    wire.sendSubmission(accepted);
+    expect(await actor.readUntil(isReceipt, "布防重复提交回执")).toEqual(receipt);
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual([]);
+    expect(actor.view.snapshot.players[0].properties).toContainEqual(
+      expect.objectContaining({
+        propertyId: city,
+        level: 2,
+        defense: 30,
+        shield: { points: 6, expiresRound: round + 1 },
+      }),
+    );
+  } finally {
+    actor.close();
+    peer.close();
+    await room.close();
+  }
+});
+
 it("在真实房间确认火源城格，两席观察相邻两座有主城各受击一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["火烧连营"]);

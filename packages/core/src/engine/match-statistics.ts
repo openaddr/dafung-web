@@ -116,6 +116,7 @@ export function recordMatchStaminaAttack(
   }
 }
 
+/** 只累计实际吸收的护盾点数。 */
 export function recordMatchCityBlock(game: GameEngine, seat: number, amount: number): void {
   seatStatistics(game, seat).city.blocked += amount;
 }

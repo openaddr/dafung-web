@@ -3,7 +3,13 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { IDBFactory } from "fake-indexeddb";
 import { copyDiagnosticSummary, exportDiagnostics } from "@app/diagExport";
 import { archiveGameLog } from "@app/gameLogArchive";
+import { GameEngine } from "@dafung/core/engine/authority";
+import { loadMap } from "@dafung/core/engine/board-loader";
+import { createDice } from "@dafung/core/engine/dice";
+import { armPhase, giveJinnang, grantProperty, setCash } from "@dafung/core/engine/planter";
+import guanzhong from "../../packages/core/maps/guanzhong.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { seatSummary } from "./seat-summary";
 
 const file = "content://diagnostics/old-game.json";
 const writeNative = mock((cmd: string, _payload?: unknown) =>
@@ -77,24 +83,32 @@ test("旧局只有对局日志时，APK 仍可通过原生命令复制所选局�
 });
 
 test("保存诊断时直接交付终局行统计", async () => {
-  const ts = Date.now();
-  const statistics = { mapId: "guanzhong", targetCash: 30000, round: 8, deck: [], seats: [] };
-  await archiveGameLog(
-    { gameId: "finished-game", mode: "online", mapId: "guanzhong" },
-    [
-      {
-        ts,
-        round: 8,
-        turn: 24,
-        player: "魏",
-        category: "final",
-        brief: "终局",
-        detail: JSON.stringify({ type: "final", statistics }),
-      },
-    ],
-    ts,
-  );
-  expect(await exportDiagnostics("finished-game")).toEqual({ path: file });
+  const { board, catalog } = loadMap(guanzhong);
+  const game = new GameEngine(board, catalog, createDice(7), {
+    seats: ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    mapId: "guanzhong",
+    startingCash: 10000,
+    targetNetWorth: 30000,
+    startingTreasures: 0,
+  });
+  grantProperty(game, 1, board.at(1).propertyId, 3);
+  for (const [activeIndex, cardId] of [
+    [1, "布防"],
+    [0, "投石"],
+  ] as const) {
+    armPhase(game, { phase: "Playing", activeIndex, turnPhase: "AwaitingJinnang" });
+    giveJinnang(game, activeIndex, [cardId]);
+    game.submitCommand({ type: "useJinnang", cardId });
+    game.submitCommand({ type: "useJinnang", cardId, targets: [1] });
+  }
+  setCash(game, 1, 30001);
+  armPhase(game, { turnPhase: "EndTurn" });
+  game.endTurn();
+
+  const { gameId, log, statistics } = seatSummary(game, 0);
+  expect(statistics?.seats[1].city).toMatchObject({ blocked: 3, taken: 0 });
+  await archiveGameLog({ gameId, mode: "online", mapId: "guanzhong" }, log, Date.now());
+  expect(await exportDiagnostics(gameId)).toEqual({ path: file });
   const write = writeNative.mock.calls
     .filter(([cmd]) => cmd === "plugin:fs|write_text_file")
     .at(-1);

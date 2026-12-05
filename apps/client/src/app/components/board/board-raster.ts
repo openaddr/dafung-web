@@ -126,15 +126,23 @@ function readGlyphs(source: SVGGElement) {
     const family = node.getAttribute("font-family")?.match(/^var\((--[^)]+)\)$/)?.[1];
     const size = node.getAttribute("font-size");
     const fill = node.getAttribute("fill");
-    if (!family || !size || !fill || node.getAttribute("text-anchor") !== "middle")
-      throw new Error("城池字形需要字号、色值、字族和居中锚点");
+    const anchor = node.getAttribute("text-anchor");
+    if (
+      !family ||
+      !size ||
+      !fill ||
+      (anchor !== "start" && anchor !== "middle" && anchor !== "end")
+    )
+      throw new Error("城池字形需要字号、色值、字族和有效锚点");
     const fontFamily = styles.getPropertyValue(family).trim();
     if (!fontFamily) throw new Error("城池缺少字族 " + family);
+    const align: CanvasTextAlign = anchor === "middle" ? "center" : anchor;
     return {
       matrix: glyphMatrix(node, source),
       text: node.textContent,
       x: Number(node.getAttribute("x")),
       y: Number(node.getAttribute("y")),
+      align,
       font: size + "px " + fontFamily,
       fill,
       stroke: node.getAttribute("stroke"),
@@ -172,11 +180,11 @@ export async function rasterizeCity(
     (-box.x * width) / box.w,
     (-box.y * height) / box.h,
   );
-  context.textAlign = "center";
   for (const glyph of glyphs) {
     context.save();
     const { a, b, c, d, e, f } = glyph.matrix;
     context.transform(a, b, c, d, e, f);
+    context.textAlign = glyph.align;
     context.font = glyph.font;
     if (glyph.stroke !== null) {
       context.strokeStyle = glyph.stroke;

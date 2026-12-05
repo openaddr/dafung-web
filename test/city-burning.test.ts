@@ -70,14 +70,22 @@ function armFireBlast(level: number): GameEngine {
   return authority;
 }
 
-it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批和快照保持一致", () => {
+it("火攻被护盾全挡仍点燃，火烧连营续火并换源，扩军清除燃烧", () => {
   const authority = armFireBlast(1);
+  armPhase(authority, { activeIndex: 1 });
+  giveJinnang(authority, 1, ["布防", "布防"]);
+  for (let i = 0; i < 2; i++) {
+    authority.submitCommand({ type: "useJinnang", cardId: "布防" });
+    authority.submitCommand({ type: "useJinnang", cardId: "布防", targets: [TILE] });
+  }
+  armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   let replica = reconnect(authority);
 
   castFireBlast(authority, replica);
 
   const ignition = {
-    defense: 30,
+    defense: 40,
+    shield: { points: 2, expiresRound: 2 },
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
     damageRanking: [{ seat: 0, damage: 10 }],
   };
@@ -102,7 +110,7 @@ it("火攻点燃，火烧连营误伤续火并换源，扩军清除；事件批�
   castFireWall(authority, replica);
 
   const refreshed = {
-    defense: 27,
+    defense: 39,
     burning: { sourceSeat: 1, marks: 3, progress: 1, ignitedTurn: 0 },
     damageRanking: [{ seat: 0, damage: 10 }],
   };
@@ -140,7 +148,9 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   setDefense(authority, 1, CITY, 3);
   grantProperty(authority, 2, "prop-youzhou", 1);
   armPhase(authority, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
-  giveJinnang(authority, 2, ["火烧连营", "识破诡计"]);
+  giveJinnang(authority, 2, ["布防", "火烧连营", "识破诡计"]);
+  authority.submitCommand({ type: "useJinnang", cardId: "布防" });
+  authority.submitCommand({ type: "useJinnang", cardId: "布防", targets: [TILE + 1] });
   giveJinnang(authority, 1, ["识破诡计"]);
   const replica = reconnect(authority);
   castFireWall(authority, replica);
@@ -164,6 +174,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   });
   expect(findHolding(protectedResult.players[2], "prop-youzhou")).toMatchObject({
     defense: 40,
+    shield: { points: 6, expiresRound: 2 },
     burning: null,
   });
 
@@ -182,21 +193,25 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
     authority.players[1].properties.map(seatHoldingOf),
   );
   expect(findHolding(authority.players[2], "prop-youzhou")).toMatchObject({
-    defense: 37,
+    defense: 40,
+    shield: { points: 3, expiresRound: 2 },
     burning: { sourceSeat: 2, marks: 3 },
   });
 });
 
-it("净化他人城池可被识破，生效后同步清除燃烧且布防继续减伤", () => {
+it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续承伤", () => {
   const authority = armFireBlast(1);
   grantProperty(authority, 1, "prop-youzhou", 1);
-  giveJinnang(authority, 0, ["布防", "投石"]);
   let replica = reconnect(authority);
   castFireBlast(authority, replica);
+  armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(authority, 1, ["布防"]);
+  replica = reconnect(authority);
   const fortify = { type: "useJinnang", cardId: "布防" } as const;
   submit(authority, replica, fortify);
   submit(authority, replica, { ...fortify, targets: [TILE] });
 
+  armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   setDefense(authority, 1, CITY, 40);
   authority.gainSkill(1, "chubianbujing");
   giveJinnang(authority, 0, ["净化", "净化", "识破诡计", "投石"]);
@@ -221,17 +236,17 @@ it("净化他人城池可被识破，生效后同步清除燃烧且布防继续�
   cancelled.submitCommand({ type: "respondReaction", seat: 0, use: false });
   expect(findHolding(cancelled.players[1], CITY)).toMatchObject({
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
-    fortification: 1,
+    shield: { points: 6, expiresRound: 2 },
   });
 
   submit(authority, replica, { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
   expect(findHolding(authority.players[1], CITY)).toMatchObject({
     burning: null,
-    fortification: 1,
+    shield: { points: 6, expiresRound: 2 },
   });
   expect(
     replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
-  ).toMatchObject({ burning: null, fortification: 1 });
+  ).toMatchObject({ burning: null, shield: { points: 6, expiresRound: 2 } });
   expect(authority.snapshot().choices.find(({ id }) => id === "净化")).toMatchObject({
     available: false,
   });
@@ -239,10 +254,13 @@ it("净化他人城池可被识破，生效后同步清除燃烧且布防继续�
   const attack = { type: "useJinnang", cardId: "投石" } as const;
   submit(authority, replica, attack);
   submit(authority, replica, { ...attack, targets: [TILE] });
-  expect(findHolding(authority.players[1], CITY)?.defense).toBe(38);
+  expect(findHolding(authority.players[1], CITY)).toMatchObject({
+    defense: 40,
+    shield: { points: 3, expiresRound: 2 },
+  });
 });
 
-it("施火者破产后仍是伤害来源，债主接城清除燃烧和布防", () => {
+it("施火者破产后仍是伤害来源，债主接城时同步清除燃烧和护盾", () => {
   const authority = armFireBlast(2);
   castFireBlast(authority, reconnect(authority));
   armDebt(authority, 20000, 2);
@@ -265,11 +283,25 @@ it("施火者破产后仍是伤害来源，债主接城清除燃烧和布防", (
   replica = reconnect(authority);
   submit(authority, replica, { type: "useJinnang", cardId: "布防" });
   submit(authority, replica, { type: "useJinnang", cardId: "布防", targets: [TILE] });
-  expect(replica.snapshot.players[1].properties[0].fortification).toBe(1);
+  expect(replica.snapshot.players[1].properties[0].shield).toEqual({ points: 6, expiresRound: 2 });
   armDebt(authority, 20000, 2);
   replica = reconnect(authority);
   submit(authority, replica, { type: "declareBankruptcy" });
 
+  expect(
+    replica.snapshot.events.filter(
+      ({ kind }) => kind === "propertyShieldChanged" || kind === "assetTransferred",
+    ),
+  ).toMatchObject([
+    {
+      kind: "propertyShieldChanged",
+      propertyId: CITY,
+      reason: "ownershipChanged",
+      shield: null,
+      amount: 6,
+    },
+    { kind: "assetTransferred", propertyId: CITY, toSeat: 2 },
+  ]);
   for (const engine of [authority, replica.snapshot, reconnect(authority).snapshot]) {
     const holding = engine.players[2].properties.find(({ propertyId }) => propertyId === CITY);
     expect(holding).toMatchObject({
@@ -278,6 +310,6 @@ it("施火者破产后仍是伤害来源，债主接城清除燃烧和布防", (
       burning: null,
       damageRanking: [],
     });
-    expect(holding).not.toHaveProperty("fortification");
+    expect(holding).not.toHaveProperty("shield");
   }
 });

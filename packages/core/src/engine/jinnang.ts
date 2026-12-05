@@ -80,7 +80,7 @@ const RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
 const RATIONS_STAMINA = 10;
 const SIEGE_ORDER_BONUS = 1;
-const FORTIFY_REDUCTION = 1;
+const CITY_SHIELD_POINTS = 6;
 const CITY_MEND_DEFENSE = 9;
 const CITY_MEND_RANGE = 2;
 const REINFORCE_DEFENSE = 3;
@@ -220,8 +220,8 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定一座城池，其下次受到的城池伤害 −${FORTIFY_REDUCTION}。`,
-    effect: { kind: "fortify", amount: FORTIFY_REDUCTION },
+    text: `指定一座仍有防御值的己方城池，使其获得 ${CITY_SHIELD_POINTS} 点护盾，持续一轮。`,
+    effect: { kind: "fortify", amount: CITY_SHIELD_POINTS },
   },
   {
     id: "修缮",

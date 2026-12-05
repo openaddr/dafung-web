@@ -14,6 +14,12 @@ export interface CityBurning {
   readonly ignitedTurn: number;
 }
 
+/** 固定到下一轮城主常规席位，受击时消耗点数。 */
+export interface CityShield {
+  readonly points: number;
+  readonly expiresRound: number;
+}
+
 /** 玩家持有的地产。等级 1..maxLevel(购入、建都从 1 级起);升级免费(到达触发)。
  *  不存购入价:身价=仅现金、变卖走 def.valueByLevel,持有价零玩法消费(已删)。 */
 export interface PropertyHolding {
@@ -26,8 +32,8 @@ export interface PropertyHolding {
    *  平时不回复;扣减经 applyCityDamage。 */
   defense: number;
   burning: CityBurning | null;
-  /** 当前持有期内，下一笔城池伤害的待用减免，无布防时无此字段。 */
-  fortification?: number;
+  /** 当前持有期的布防护盾。 */
+  shield?: CityShield;
   /** 当前持有期的伤害排行榜，累计伤害降序，同分按到达顺序。 */
   damageRanking: readonly CityDamageEntry[];
 }

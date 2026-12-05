@@ -493,7 +493,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "propertyDefenseRestored":
       case "fireWallImpact":
       case "propertyBurningChanged":
-      case "propertyFortificationChanged":
+      case "propertyShieldChanged":
       case "cityDamageBonusChanged":
       case "propertyBurningTicked":
       case "propertyRejected":

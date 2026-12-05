@@ -1,6 +1,6 @@
 // 体力伤害及耗竭。时机应答后从已落账的最后一步继续结算。
 import type { GameEngine } from "./authority";
-import { CITY_DAMAGE_SEVERITY, type CityDamageImpact } from "./city-damage";
+import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import { EXHAUSTION_REST_TURNS } from "./constants";
 import { applyCityDamage } from "./defense";
@@ -85,7 +85,7 @@ export function resumeStaminaDamageMoment(
   }
 }
 
-/** 外敌乘虚扣掉每座城的当前防御，随后进入休整。 */
+/** 外敌乘虚以每座城的当前防御值为基础伤害，逐城结清后进入休整。 */
 function resolveExhaustion(
   g: GameEngine,
   seat: number,
@@ -116,7 +116,14 @@ function resumeExhaustionCityDamage(g: GameEngine, state: ExhaustionCityDamageCo
     if (holding == null) continue; // 前一城的时机结算可能已经改变持有关系。
     if (holding.defense === 0 && g.tileIndexOfProperty(propertyId) === p.capitalIndex) continue;
     const settlement = applyCityDamage(g, p, propertyId, holding.defense, source);
-    const { outcome, impact } = settlement;
+    const { outcome, impact, shieldLoss, defenseLoss } = settlement;
+    const { name } = g.board.at(outcome.tileIndex);
+    g.logEvent(
+      "system",
+      p.guohao,
+      `外敌乘虚，${p.guohao} 的「${name}」${formatCityDamageLoss(settlement)}`,
+      `cityExhaustionDamage prop=${propertyId} victim=${p.id} source=${source === null ? "-" : source.id} shieldLoss=${shieldLoss} defenseLoss=${defenseLoss}`,
+    );
     if (
       impact !== null &&
       (strongestImpact === null ||
