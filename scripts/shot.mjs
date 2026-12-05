@@ -28,7 +28,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { chromium } from "playwright";
 import { previewClient } from "../apps/client/src/vite-preview.mjs";
-import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
+import { MOBILE_CONTEXT_OPTIONS, requireMobileViewport } from "./mobile-context.ts";
 
 export async function openShotSession({
   port = 5300,
@@ -37,6 +37,7 @@ export async function openShotSession({
   /** 建局后等待的卷轴 testid(如 "scroll-jinnang";不等待传 null)。 */
   waitScroll = null,
 } = {}) {
+  requireMobileViewport(viewport);
   // 起服走 vite JS API(preview 在本进程内跑,close() 随调用收干净——旧
   // spawn(bun x vite) 通道杀 wrapper 留 node 孤儿占口,三代会话受害
   // (#510/#583 实测击杀、2026-10-18 retro 立项根治);strictPort 口被占当场炸。
@@ -62,9 +63,10 @@ export async function openShotSession({
     page,
     /** 整页或元素级截图(path 目录自动建;locator 给 CSS 选择器串)。 */
     async shot(path, locator = null) {
+      requireMobileViewport(page.viewportSize());
       mkdirSync(dirname(path), { recursive: true });
-      if (locator) await page.locator(locator).screenshot({ path });
-      else await page.screenshot({ path });
+      if (locator) await page.locator(locator).screenshot({ path, scale: "css" });
+      else await page.screenshot({ path, scale: "css" });
       console.log("shot ->", path);
     },
     /** 走到对局中:选都确认落定(可再等首个决策卷轴)。 */

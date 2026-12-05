@@ -3,6 +3,7 @@
 // Bun 跨文件共享模块注册表,以 GlobalRegistrator.isRegistered 为准;ensure/release 须成对。
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { readFileSync } from "node:fs";
+import { MOBILE_VIEWPORTS } from "../../scripts/mobile-context";
 
 const fxStyles = readFileSync(
   new URL("../../apps/client/src/app/fx/fx.css", import.meta.url),
@@ -13,7 +14,7 @@ const fxStyles = readFileSync(
  *  在 beforeAll 调;IS_REACT_ACT_ENVIRONMENT 供 react act() 驱动渲染。 */
 export function ensureHappyDom(): void {
   if (!GlobalRegistrator.isRegistered) {
-    GlobalRegistrator.register();
+    GlobalRegistrator.register(MOBILE_VIEWPORTS.standard);
     // Happy DOM无字体资源加载器;接线层提供事件/Promise接口形状,不证明字形几何。
     // 真实字体、视口与像素交由用户在 APK 中验收。
     (document as unknown as { fonts: unknown }).fonts = Object.assign(new EventTarget(), {
