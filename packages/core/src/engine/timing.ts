@@ -54,9 +54,7 @@ export type GameMoment =
   /** 失城:火攻、火烧连营和外敌乘虚攻陷非都城后派发。
    *  ctx.propertyId/ctx.tileIndex = 被攻陷的城。subject = 原城主。 */
   | "PropertyLost"
-  /** 选定名将入麾下后派发。ctx.heroId，subject 为招贤者。 */
-  | "HeroRecruited"
-  /** 得宝后：探宝、技能书入册、交易交割或窃玉偷香。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
+  /** 得宝后：探宝、交易交割或窃玉偷香。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
   | "TreasureGained"
   /** 售宝后:交涉成交(escrow 交割,卖家视角;买家破产退宝不触发)+ 破产变卖珍宝,两处。
    *  ctx.treasureId/ctx.amount = 售价。subject = 卖家。 */
@@ -88,10 +86,10 @@ export type GameMoment =
    *  ctx.delta = 实际损失额（恒负值）。subject = 体力受损者。 */
   | "StaminaLoss"
   // ── 破产与终局结算 ──
-  /** 玩家破产出局:finalizeBankruptcy 尾(名将已释放、资产已转债主)。subject = 破产者。 */
+  /** 玩家破产出局:finalizeBankruptcy 尾(持技已清空、资产已转债主)。subject = 破产者。 */
   | "PlayerBankrupt"
   /** 破产资产被收走(#457):seizeBankruptAssetsTraced 破产终局一次派发(不逐件——珍宝在
-   *  economy.settleDebt 内转移、名将是释放非转移),与 PlayerBankrupt(破产者视角)成对,
+   *  economy.settleDebt 内转移),与 PlayerBankrupt(破产者视角)成对,
    *  本时机 = 债主视角;无债主(归银行/销毁)不派。ctx.creditorSeat = 债主(= subject),
    *  ctx.cities = 被收走的城 id 列表,ctx.treasureCount = 被收走的珍宝件数。subject = 债主。 */
   | "AssetsSeized"
@@ -135,8 +133,6 @@ export interface MomentCtx {
   propertyId?: string;
   /** 涉事珍宝 id(TreasureGained/TreasureSold)。 */
   treasureId?: string;
-  /** 涉事名将 id(HeroRecruited)。 */
-  heroId?: string;
   /** 锦囊牌 id(JinnangAnnounced)。 */
   cardId?: string;
   /** 出牌阶段扣除的手牌位置，仅持牌席可见。反应牌在收窗时扣除。 */
@@ -158,7 +154,7 @@ export interface MomentCtx {
   delta?: number;
   /** 被收走的城 id 列表(AssetsSeized:破产终局资产转移)。 */
   cities?: string[];
-  /** 被收走的珍宝件数(AssetsSeized;名将是释放非转移,不计数)。 */
+  /** 被收走的珍宝件数(AssetsSeized)。 */
   treasureCount?: number;
 }
 
@@ -187,7 +183,6 @@ export const MOMENTS: readonly GameMoment[] = [
   "PropertyUpgraded",
   "PropertyDemolished",
   "PropertyLost",
-  "HeroRecruited",
   "TreasureGained",
   "TreasureSold",
   "TreasureLost",

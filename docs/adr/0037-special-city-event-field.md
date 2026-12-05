@@ -1,6 +1,6 @@
 # ADR-0037 特殊城池用 `event` 声明固定落地事件
 
-2026-10-30 接受。城池种类与落地结算顺序已按 [ADR-0071](./0071-city-combat-cards-and-hero-progression.md) 更新。
+2026-10-30 接受。城池种类与落地结算顺序已按 [ADR-0071](./0071-city-combat-cards-and-hero-progression.md) 更新。2026-12-05 随 [ADR-0077](./0077-round-start-skill-draft.md) 撤销固定招募事件。各类城池的现行落格结果见[回合与行军](../reference/rules/03-回合与行军.md#落格结算总表)。
 
 ## 背景
 

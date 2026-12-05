@@ -16,7 +16,7 @@ import { reactionQueriedOf } from "../engine/reaction-window";
 import { resolveGuohaoClash } from "../engine/guohao";
 import type { LoadedMap } from "../engine/board-loader";
 import type { RoomPersistence } from "./room-persistence";
-import { createEngine, engineFromRecord } from "./room-record";
+import { createEngine, engineFromRecord, skillDecisionKey } from "./room-record";
 import type { HostConfig, PersistedSeat, RoomRecord } from "./room-record";
 import { EventBatchChannel } from "./event-batch";
 import {
@@ -148,6 +148,7 @@ export interface RoomSession {
   mapId: string | null;
   engine: GameEngine | null; // null = Lobby
   submissions: RoomSubmissions;
+  skillDecisionTiming?: RoomRecord["skillDecisionTiming"];
 }
 
 type AutopilotChange = { seat: number; on: boolean; by: "self" | "watchdog" };
@@ -296,6 +297,7 @@ export class RoomRegistry {
   /** WatchdogHost 视角(构造期一次性;driveBots 闭包指向本.driveBots 接线方法)。 */
   private watchdogHost(): WatchdogHost {
     return {
+      now: this.now,
       isCurrentRoom: (r) => this.rooms.get(r.roomId) === r,
       observe: (r, ev) => this.observe(r, ev),
       openAutopilot: async (r, seat, brief, onUpdate) => {
@@ -368,10 +370,11 @@ export class RoomRegistry {
       } else if (
         engine !== null &&
         !engine.isOver &&
-        ((engine.phase === "Playing" && engine.turnPhase === "Roll") ||
+        (room.skillDecisionTiming !== undefined ||
+          (engine.phase === "Playing" && engine.turnPhase === "Roll") ||
           seatControlled(room, decisionSeatOf(engine)))
       ) {
-        // 上一拍已保存时，恢复继续自动起摇或服务器控制座位的步进。
+        // 从已保存的决策恢复待答席计时、自动起摇或服务器控制座位的步进。
         this.clock.setTimeout(() => {
           if (this.rooms.get(id) === room) void this.driveBots(room, onUpdate);
         }, 0);
@@ -384,6 +387,12 @@ export class RoomRegistry {
   /** 内部:RoomRecord → RoomSession(零 WS 句柄;引擎重建走共享纯模块 engineFromRecord,#427 单源)。 */
   private hydrate(rec: RoomRecord, mapProvider?: (mapId: string) => LoadedMap): RoomSession {
     const deadline = reactionDeadlineFromRecord(rec);
+    if (
+      rec.skillDecisionTiming?.key !==
+        skillDecisionKey(rec.snapshot, rec.submissions.decisionRevision) ||
+      (rec.skillDecisionTiming !== undefined && !Number.isFinite(rec.skillDecisionTiming.openedAt))
+    )
+      throw new Error(`房间 ${rec.roomId} 的选技开窗时刻损坏`);
     if (
       !Number.isSafeInteger(rec.submissions.decisionRevision) ||
       !Array.isArray(rec.submissions.entries)
@@ -408,6 +417,7 @@ export class RoomRegistry {
       mapId: rec.mapId ?? null,
       engine: engineFromRecord(rec, mapProvider, this.reactionWindowMsOverride),
       submissions: rec.submissions,
+      skillDecisionTiming: rec.skillDecisionTiming,
     };
     this.adoptReactionDeadline(room, deadline);
     return room;
@@ -417,7 +427,7 @@ export class RoomRegistry {
     const e = room.engine;
     if (e?.turnPhase !== "AwaitingReaction") return;
     const pending = e.pendingReaction!;
-    this.watchdogs.syncReaction(room, onUpdate);
+    this.watchdogs.syncDecisionTimers(room, onUpdate);
     if (
       reactionTimingOf(room).remainingMs > 0 &&
       reactionQueriedOf(pending.view).some(
@@ -652,7 +662,7 @@ export class RoomRegistry {
   ): void {
     if (autopilot !== undefined) this.observe(room, { ev: "autopilot", ...autopilot });
     this.writeGameLog(room);
-    this.watchdogs.syncReaction(room, onUpdate);
+    this.watchdogs.syncDecisionTimers(room, onUpdate);
     onUpdate?.(room);
   }
 
@@ -708,7 +718,7 @@ export class RoomRegistry {
     const logOffset = engine.log.length;
     // 应答可关闭原窗并打开下一窗，必须在保存成功后才替换原局面与截止时刻。
     const change =
-      cmd.type === "respondReaction"
+      cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
         ? stageEngineChange(engine, (draft) => draft.submitCommand(cmd))
         : undefined;
     const rejection = change === undefined ? engine.submitCommand(cmd) : change.result;
@@ -717,7 +727,7 @@ export class RoomRegistry {
     const warning = log.slice(logOffset).findIndex(isLogWarning);
     this.persist(room, rejection === undefined && warning === -1, change);
     if (rejection !== undefined) throw new RoomError(400, rejection);
-    this.watchdogs.syncReaction(room, onUpdate);
+    this.watchdogs.syncDecisionTimers(room, onUpdate);
     onUpdate?.(room);
     await this.driveBots(room, onUpdate); // bot/托管座位的连锁,逐步 persist+onUpdate
   }
@@ -890,7 +900,7 @@ export class RoomRegistry {
     const room = this.rooms.get(roomId);
     if (!room) return undefined;
     this.watchdogs.retention.disarm(roomId, seat);
-    this.watchdogs.syncReaction(room, onUpdate);
+    this.watchdogs.syncDecisionTimers(room, onUpdate);
     return room;
   }
 
@@ -1054,6 +1064,13 @@ export class RoomRegistry {
   ): void {
     const snapshot = change === undefined ? (r.engine?.snapshot() ?? null) : change.snapshot;
     const reactionDeadline = deriveReactionDeadline(r, snapshot, this.now);
+    const skillKey = skillDecisionKey(snapshot, submissions.decisionRevision);
+    let skillDecisionTiming: RoomRecord["skillDecisionTiming"];
+    if (skillKey !== undefined)
+      skillDecisionTiming =
+        r.skillDecisionTiming?.key === skillKey
+          ? r.skillDecisionTiming
+          : { key: skillKey, openedAt: this.now() };
     const autoPilot = autopilot === undefined ? r.autoPilot : new Set(r.autoPilot);
     const revisions = autopilot === undefined ? r.autopilotRevisions : [...r.autopilotRevisions];
     if (autopilot !== undefined) {
@@ -1077,6 +1094,7 @@ export class RoomRegistry {
       mapId: r.mapId,
       submissions,
       snapshot,
+      skillDecisionTiming,
       ...(reactionDeadline === null ? {} : { reactionDeadline }),
     };
     this.persistence.save(rec);
@@ -1084,6 +1102,8 @@ export class RoomRegistry {
     r.autoPilot = autoPilot;
     r.autopilotRevisions = revisions;
     r.submissions = submissions;
+    if (r.skillDecisionTiming !== skillDecisionTiming) this.watchdogs.stall.clear(r.roomId);
+    r.skillDecisionTiming = skillDecisionTiming;
     this.adoptReactionDeadline(r, reactionDeadline);
   }
 

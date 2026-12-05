@@ -17,7 +17,6 @@ import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import {
-  armHero,
   armPhase,
   armVisitor,
   giveJinnang,
@@ -230,7 +229,7 @@ it("吸附让已响的归账短声渐出，同时丢掉过时的归账", async (
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
 });
 
-function armCityLossChoice(engine: GameEngine, seat: number): Disposable {
+function registerCityLossChoice() {
   const choice: TriggerSkill = {
     id: "test-fire-wall-arrival-choice",
     name: "失城抉择",
@@ -240,14 +239,13 @@ function armCityLossChoice(engine: GameEngine, seat: number): Disposable {
     effect: "test-fire-wall-arrival-choice",
   };
   EFFECTS[choice.effect] = defineChoiceEffect("PropertyLost", (_engine, ctx) => ({
-    heroId: ctx.slotHeroId,
     skillId: ctx.skillId,
     ownerSeat: ctx.owner,
     subjectSeat: ctx.subject,
   }));
   SKILLS.push(choice);
-  armHero(engine, seat, "zhangxingcai", [choice.id]);
   return {
+    skillId: choice.id,
     [Symbol.dispose]() {
       SKILLS.splice(SKILLS.indexOf(choice), 1);
       delete EFFECTS[choice.effect];
@@ -263,8 +261,9 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
 it.each([false, true])(
   "断线后的同一张火烧连营归账只响一次（断线前已抵达：%s）",
   async (arrived) => {
+    using choice = registerCityLossChoice();
     const engine = makeEngine();
-    using _choice = armCityLossChoice(engine, 1);
+    engine.gainSkill(1, choice.skillId);
     armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     grantProperty(engine, 1, "prop-jinyang", 1);
     setDefense(engine, 1, "prop-jinyang", 3);
@@ -304,9 +303,10 @@ it.each([false, true])(
 );
 
 it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单独归账一次", async () => {
+  using choice = registerCityLossChoice();
   let authority = makeEngine();
   const observer = 2;
-  using _choice = armCityLossChoice(authority, 1);
+  authority.gainSkill(1, choice.skillId);
   armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 0, ["火烧连营", "火烧连营"]);
   grantProperty(authority, 1, "prop-jieting", 1);

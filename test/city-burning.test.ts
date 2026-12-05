@@ -5,7 +5,6 @@ import { createDice } from "@dafung/core/engine/dice";
 import { findHolding } from "@dafung/core/engine/player";
 import {
   armDebt,
-  armHero,
   armLanding,
   armPhase,
   giveJinnang,
@@ -51,7 +50,7 @@ function submit(authority: GameEngine, replica: SeatReplica, cmd: GameCommand): 
 }
 
 function castFireBlast(authority: GameEngine, replica: SeatReplica): void {
-  const command = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+  const command = { type: "useSkill", skillId: "huogong" } as const;
   submit(authority, replica, command);
   submit(authority, replica, { ...command, targets: [TILE] });
 }
@@ -67,7 +66,7 @@ function armFireBlast(level: number): GameEngine {
   grantProperty(authority, 1, CITY, level);
   armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   placePlayer(authority, 0, TILE);
-  armHero(authority, 0, "zhouyu", ["huogong"]);
+  authority.gainSkill(0, "huogong");
   return authority;
 }
 
@@ -199,7 +198,7 @@ it("净化他人城池可被识破，生效后同步清除燃烧且布防继续�
   submit(authority, replica, { ...fortify, targets: [TILE] });
 
   setDefense(authority, 1, CITY, 40);
-  armHero(authority, 1, "dengai", ["chubianbujing"]);
+  authority.gainSkill(1, "chubianbujing");
   giveJinnang(authority, 0, ["净化", "净化", "识破诡计", "投石"]);
   giveJinnang(authority, 1, ["识破诡计"]);
   replica = reconnect(authority);

@@ -1,7 +1,7 @@
 // 事件消费档位表(#430,ADR-0020 事件流):每个事件 kind 的消费档位登记——判定决策
 // 从注释散文(net/event-fold.ts 文件头判定表、fx/event-extract.ts 尾注)升为机器可查
 // 数据,折叠面与表现面两消费器对表穷尽(缺档位=编译期红);同表单源双消费器共享的
-// 批上下文取数(宣布游标型 + 名将和主动技目录回查 + 座位契约校验,原 fold/extract
+// 批上下文取数(宣布游标型 + 技能目录回查 + 座位契约校验,原 fold/extract
 // 成对 helper 的单源化,错误文案不再分叉)。
 //
 // ── 消费档位词汇(#430 票面五档的坐标化:fold 面 × fx 面两格)──
@@ -26,7 +26,6 @@
 //   3. 折叠器不折清单与 server 侧校准集合的「同决策对账」(#431 下行装配票)以本表为
 //      对账底册:calibration-only 与 fold+calibration 的漂移窗即校准集合的消费面。
 import type { GameEvent, GameEventBody } from "./game-events";
-import { heroById, type HeroDef } from "./heroes";
 import { activeSkillById, type ActiveSkillDef } from "./skills";
 
 // ─────────────────────── 档位与条目型 ───────────────────────
@@ -71,6 +70,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "折叠推进回合并清理待处理抉择，出牌阶段由校准确认。提取时清空行军游标，终局从最后一个实际开始的回合切批",
   },
+  roundSkillDraftOpened: {
+    fold: "must-fold",
+    fx: "presented",
+    why: "上轮守城收益已结清。新轮号随事件头更新，各席候选由该席授权交付",
+  },
   roundStarted: { fold: "must-fold", fx: "presented", why: "确认上一轮守城收益结算结束" },
   roundEnded: {
     fold: "must-fold",
@@ -96,7 +100,7 @@ export const EVENT_TIERS = {
   landingResolved: {
     fold: "must-fold",
     fx: "silent",
-    why: "权威落格决策事实:相位/pendingLand/落格表现态/交涉到来;招贤候选仍走既有校准",
+    why: "权威落格决策事实:相位/pendingLand/落格表现态/交涉到来",
   },
   capitalHalt: {
     fold: "must-fold",
@@ -211,26 +215,21 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "从失主库存移出一件珍宝，窃方由得宝事件入册；右栏公示窃得的珍宝",
   },
-  // ── 名将族 ──
-  heroRecruited: {
+  // ── 诸侯技能 ──
+  skillGained: {
     fold: "must-fold",
     fx: "presented",
-    why: "麾下入槽(skillIds=本次授技随事件,折叠建槽不重掷)+招贤池占位(recruitedHeroIds);右栏公示招募结果",
+    why: "更新诸侯持技，向全席宣告习得的技能",
   },
   playerBankrupt: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "破产出局清都城、名将和手牌。弃牌堆的原私有牌面由破产校准补齐，演出为破产仪式",
-  },
-  heroDismissed: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "遣散(#1147):整槽出麾下(冷却随槽俱弃)+招贤池划名(再招=重掷);已学技折书随同批 treasureGained 逐册折,本事件只出麾下与招贤池两账;右栏公示遣散结果",
+    why: "破产出局清都城、持技和手牌。弃牌堆的原私有牌面由破产校准补齐，演出为破产仪式",
   },
   skillFired: {
     fold: "must-fold",
     fx: "presented",
-    why: "被动技冷却记账(heroId 定槽,槽内 lastFired 键=skillId,#785 实例化);技参数不随事件,由技表现查;表现=token 侧技名小签浮现(#850,同 floater 通道,渲染档 skill=tag)",
+    why: "触发成功后更新该诸侯的技能冷却，公开技名",
   },
   skillChoiceOpened: {
     fold: "must-fold",
@@ -247,15 +246,10 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "清待决选择并折叠标记、跳过回合数和续接相位，向全桌宣告实际应答",
   },
-  skillLearned: {
+  skillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "用书学技(#1146):槽内池序入技(heroId 定槽)+消耗的技能书珍宝位出册(treasureId 随事件,书=习得器用后即耗);习得无冷却负债(lastFired 不落键,照新授技同款);右栏公示习得技能",
-  },
-  heroSkillActivated: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "主动技冷却(heroId 定槽,槽内 lastFired 键=skillId)与擂鼓加成、赈济付费在此落账；火攻城损随 propertyDamaged 折叠。沙盘显示施法者金圈，右栏公示技能",
+    why: "发动者的技能冷却与赈济付费落账，火攻城损随 propertyDamaged 折叠，沙盘与右栏公示发动结果",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {
@@ -282,6 +276,11 @@ export const EVENT_TIERS = {
     fold: "fold+calibration",
     fx: "presented",
     why: "主动出牌扣账与清除目标段载荷；反应锦囊公告提供表现。直接结算后是否还有可用暗牌由权威端判定，出牌阶段闭沿由校准同步相位。沙盘显示出牌线，右栏公示出牌。",
+  },
+  skillSwapOpened: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "打出随机应变后全桌进入换技相位，候选只在本席决策选项交付",
   },
   jinnangPhaseResumed: {
     fold: "must-fold",
@@ -389,12 +388,6 @@ export function eventSeatPlayer<P>(players: readonly P[], seat: number, label: s
   const p = players[seat];
   if (p == null) throw new Error(`事件消费:${label} 目标座位越界 seat=${seat}(契约违反)`);
   return p;
-}
-
-/** 名将静态目录回查:heroId 查无=数据 bug,当场炸出(单源 heroes.heroById;
- *  extract 来投文案共用)。 */
-export function heroDefOf(heroId: string): HeroDef {
-  return heroById(heroId);
 }
 
 /** 主动技静态回查(技表 skills.ts SKILLS;skillId 同时是冷却键)。查无=数据 bug,炸出。 */

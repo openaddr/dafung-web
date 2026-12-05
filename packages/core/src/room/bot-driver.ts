@@ -4,6 +4,7 @@
 // 看门狗组;本模块零 WS/fs。
 import { botAct, botReactionDecision, BOT_ATTENDED_PHASES } from "../engine/bot";
 import type { GameCommand } from "../engine/authority";
+import { botRoundSkillCommand, pendingRoundSkillSeats } from "../engine/round-skill-draft";
 import { decisionSeatOf } from "../engine/decision-seat";
 import { reactionQueriedOf } from "../engine/reaction-window";
 // AUTOPILOT_STEP_MS 由引擎 timings.ts 定义，单机与联机共用。
@@ -76,9 +77,9 @@ export async function driveBots(
 ): Promise<void> {
   const e = r.engine;
   if (!e) return;
-  host.watchdogs.stall.clear(r.roomId); // 新链开跑即撤看门狗:服务器在驱动,无停摆可言(出口重评估)
+  if (r.skillDecisionTiming === undefined) host.watchdogs.stall.clear(r.roomId);
   host.watchdogs.autoRoll.clear(r.roomId); // #188:同撤自动起摇(链尾按停点重武装)
-  host.watchdogs.syncReaction(r, onUpdate); // 链重开沿用当前窗的截止时刻。
+  host.watchdogs.syncDecisionTimers(r, onUpdate); // 链重开沿用当前窗的截止时刻。
   if (driving.has(r)) return; // 已有链在跑:它会把新进展接走
   driving.add(r);
   try {
@@ -90,6 +91,19 @@ export async function driveBots(
     // 静默吞),链终止;driving 清理沿用 finally。
     try {
       while (e.phase !== "GameOver" && guard++ < 500) {
+        if (e.turnPhase === "AwaitingRoundSkillDraft") {
+          const seat = pendingRoundSkillSeats(e).find((s) => seatControlled(r, s));
+          if (seat === undefined) {
+            reason = "human-turn";
+            break;
+          }
+          const delay = stepDelayMs(r, seat, host.botStepMs);
+          await host.applyCommand(r.roomId, botRoundSkillCommand(e, seat), onUpdate);
+          host.observe(r, { ev: "bot-step", seat, turnPhase: e.turnPhase, active: e.activeIndex });
+          if (delay > 0)
+            await new Promise<void>((res) => host.clock.setTimeout(() => res(), delay));
+          continue;
+        }
         // 反应窗(#281,ADR-0017):bot 座位引擎开窗时已即席代答,这里只等人类座位——
         // 托管/接管代驾按 botReactionDecision 策略答案立即代发(与 bot 同款口径,#580;
         // 在线/离线真人共用本窗截止时刻，归零代发 respondReaction{use:false})。
@@ -153,7 +167,7 @@ export async function driveBots(
           active: e.activeIndex,
         });
         host.persist(r);
-        host.watchdogs.syncReaction(r, onUpdate);
+        host.watchdogs.syncDecisionTimers(r, onUpdate);
         onUpdate?.(r); // 每步直播
         if (e.isOver) {
           reason = "game-over";
@@ -183,7 +197,10 @@ export async function driveBots(
     // 步数上限(guard)只防单链失控,不是游戏终界:全 bot/全员托管的长对局会自然超过 500 步。
     // 若未终局且仍轮到服务器驱动的座位 → 休整后自动续链(否则对局会永久卡死——
     // 有人类交互时每次命令都会重开新链,全托管场景没有任何重触发者)。
-    const guardOwner = decisionSeatOf(e);
+    const guardOwner =
+      e.turnPhase === "AwaitingRoundSkillDraft"
+        ? (pendingRoundSkillSeats(e).find((seat) => seatControlled(r, seat)) ?? -1)
+        : decisionSeatOf(e);
     if (
       reason === "guard" &&
       e.phase !== "GameOver" &&
@@ -214,7 +231,7 @@ export async function driveBots(
     // 其余决策相位(等待真人抉择)= 该端拖节奏,武装 #118 看门狗超时接管。
     // not-input-phase/game-over/guard 续链:服务器仍在掌控,不武装。
     if (reason === "human-turn" && guardOwner >= 0) {
-      if (e.phase === "Playing" && e.turnPhase === "AwaitingReaction") return;
+      if (e.turnPhase === "AwaitingRoundSkillDraft" || e.turnPhase === "AwaitingReaction") return;
       if (e.phase === "Playing" && e.turnPhase === "Roll")
         host.watchdogs.autoRoll.arm(r, guardOwner, onUpdate);
       else if (host.decisionTimeoutMs > 0) host.watchdogs.stall.arm(r, guardOwner, onUpdate);

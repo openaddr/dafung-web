@@ -371,6 +371,21 @@ export abstract class GameController {
       if (pr.answers.some((answer) => answer.seat === this.mySeat)) return "本座已应答";
       return this.decisionPoint === null ? "当前反应窗无可用应答" : null;
     }
+    if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
+      if (this.pending) return "已有命令在途";
+      if (this.autoPilotOn) return "本座托管中";
+      if (
+        this.decisionPoint === null ||
+        this.replica?.decision.decisionOptions?.kind !== "roundSkillDraft"
+      )
+        return "本席当前没有待选技能";
+      if (
+        command !== undefined &&
+        (command.type !== "chooseRoundSkill" || command.seat !== this.mySeat)
+      )
+        return "本席只能确认自己的轮首技能";
+      return null;
+    }
     if (snapshot.decisionOwner !== this.mySeat) return "未轮到本座决策";
     const player = snapshot.players[this.mySeat];
     if (player === undefined) throw new Error(`本座位 ${this.mySeat} 不在摘要座位表`);

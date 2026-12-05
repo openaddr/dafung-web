@@ -6,7 +6,8 @@ import {
 } from "../engine/event-tiers";
 import type { GameEvent, GameEventBody } from "../engine/game-events";
 import { netWorth } from "../engine/networth";
-import type { SeatHero, SeatHolding, SeatPlayer, SeatSnapshot } from "./seat-record";
+import { applySkillGain, heldSkillOf } from "../engine/held-skills";
+import type { SeatHolding, SeatPlayer, SeatSnapshot } from "./seat-record";
 
 function holdingOf(player: SeatPlayer, propertyId: string): SeatHolding {
   const holding = player.properties.find((city) => city.propertyId === propertyId);
@@ -24,20 +25,6 @@ function removeTreasure(player: SeatPlayer, treasureId: string): void {
   const index = player.treasures.findIndex((treasure) => treasure.id === treasureId);
   if (index < 0) throw new Error(`事件消费:${treasureId} 不在 ${player.guohao} 名下`);
   player.treasures.splice(index, 1);
-}
-
-function heroSlot(player: SeatPlayer, heroId: string): SeatHero {
-  const slot = player.heroes.find((hero) => hero.heroId === heroId);
-  if (slot === undefined) throw new Error(`事件消费:${heroId} 不在 ${player.guohao} 麾下`);
-  return slot;
-}
-
-function writeMark(slot: SeatHero, skillId: string, amount: number): void {
-  const marks = { ...slot.marks };
-  if (amount === 0) delete marks[skillId];
-  else marks[skillId] = amount;
-  if (Object.keys(marks).length === 0) delete slot.marks;
-  else slot.marks = marks;
 }
 
 function consumeCard(
@@ -99,6 +86,10 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         next.pendingSkill = null;
         break;
       case "roundStarted":
+        next.activeIndex = event.activeIndex;
+        next.roundAnchor = eventSeat(players, event);
+        break;
+      case "roundSkillDraftOpened":
       case "roundEnded":
         next.roundAnchor = eventSeat(players, event);
         break;
@@ -197,49 +188,38 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         if (player.cash < 0) throw new Error(`事件消费:${player.guohao} 的现金变更后小于零`);
         break;
       }
-      case "heroRecruited":
-        actor(event).heroes.push({ heroId: event.heroId, skillIds: event.skillIds, lastFired: {} });
+      case "skillGained":
+        applySkillGain(actor(event).heldSkills, event.skillId, event.replacedSkillId);
         break;
       case "skillFired":
-        heroSlot(actor(event), event.heroId).lastFired[event.skillId] = event.round;
+        heldSkillOf(actor(event), event.skillId).lastFiredRound = event.round;
         break;
       case "skillChoiceOpened": {
         const owner = actor(event);
         if (event.choice.ownerSeat !== event.seat)
           throw new Error("事件消费:待决技能的属主与事件座位不一致");
         next.pendingSkillChoices = [event.choice];
-        if (event.marks !== null)
-          writeMark(heroSlot(owner, event.choice.heroId), event.choice.skillId, event.marks);
+        if (event.marks !== null) heldSkillOf(owner, event.choice.skillId).marks = event.marks;
         break;
       }
       case "skillMarksChanged":
-        writeMark(heroSlot(actor(event), event.heroId), event.skillId, event.marks);
+        heldSkillOf(actor(event), event.skillId).marks = event.marks;
         break;
       case "skillChoiceAnswered": {
         const owner = actor(event);
         delete next.pendingSkillChoices;
         if (event.remainingMarks !== null)
-          writeMark(heroSlot(owner, event.heroId), event.skillId, event.remainingMarks);
+          heldSkillOf(owner, event.skillId).marks = event.remainingMarks;
         if (event.targetSeat !== null) {
+          heldSkillOf(owner, event.skillId).lastFiredRound = event.round;
           if (event.skipTurns === null) throw new Error("事件消费:发动技能缺少目标回合数");
           eventSeatPlayer(players, event.targetSeat, event.kind).skipTurns = event.skipTurns;
         }
         break;
       }
-      case "heroDismissed": {
+      case "skillActivated": {
         const player = actor(event);
-        player.heroes.splice(player.heroes.indexOf(heroSlot(player, event.heroId)), 1);
-        break;
-      }
-      case "skillLearned": {
-        const learner = actor(event);
-        heroSlot(learner, event.heroId).skillIds = event.skillIds;
-        removeTreasure(learner, event.treasureId);
-        break;
-      }
-      case "heroSkillActivated": {
-        const player = actor(event);
-        heroSlot(player, event.heroId).lastFired[event.skillId] = event.round;
+        heldSkillOf(player, event.skillId).lastFiredRound = event.round;
         if (event.skillKind === "relief") player.cash -= event.cost;
         break;
       }
@@ -269,6 +249,9 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
           consumeCard(next, actor(event), event.cardId, event.handIndex);
           next.pendingJinnang = null;
         }
+        break;
+      case "skillSwapOpened":
+        next.turnPhase = "AwaitingSkillSwap";
         break;
       case "jinnangPhaseResumed":
         next.pendingJinnang = null;
@@ -326,7 +309,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         player.isBankrupt = true;
         player.capitalIndex = -1;
         player.skipNextDraw = false;
-        player.heroes = [];
+        player.heldSkills = [];
         next.jinnangDiscard.push(...player.jinnangHand);
         player.jinnangHand = [];
         player.jinnangHandCount = 0;

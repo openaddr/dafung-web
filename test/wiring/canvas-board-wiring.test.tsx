@@ -5,7 +5,6 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -122,12 +121,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   });
   grantProperty(game, 1, tile.propertyId, 1);
   placePlayer(game, 0, tile.index);
-  armHero(game, 0, "zhouyu", ["huogong"]);
+  game.gainSkill(0, "huogong");
   armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  game.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
+  game.submitCommand({ type: "useSkill", skillId: "huogong" });
   game.submitCommand({
-    type: "useHeroSkill",
-    heroId: "zhouyu",
+    type: "useSkill",
     skillId: "huogong",
     targets: [tile.index],
   });

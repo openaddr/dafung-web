@@ -141,7 +141,7 @@
    盖章归一(ADR-0015):「落章弧」(抬印 -12°/2.2 倍/透明 → 钤定 -8°/1 倍/实)收敛为
    共享 keyframes fx-seal-slam(下),时长/缓动由消费类名参数化。旧第二消费者(棋盘
    等级印重钤)已随 2026-10-17 档位珠批退役——棋盘扩军演出改「珠落位」(board.css
-   .bv-level-badge-grow,生长不入章);拼点中缝印与招贤金印也共用本落章弧。 */
+   .bv-level-badge-grow,生长不入章);拼点中缝印也共用本落章弧。 */
 .fx-svg-seal,
 .duel-seal,
 .pick-seal-gold,
@@ -1043,71 +1043,6 @@
   100% {
     transform: scale(1);
   }
-}
-
-/* 招贤授技 chips 钤落(#850):候选卡呈现后,
-   实授技 chips 沿落章弧逐个钤落(rotate -12°→-8° 同 fx-seal-slam 落章弧,缩 0.6→1
-   为 chip 量级,票面口径),120ms 错拍逐个落定并驻留 -8° 钤定角(both)。
-   错拍账本:--chip-skip = 本卡之前所有候选的授技数(HeroPickScroll 逐卡内联),
-   --chip-n = 卡内位次(nth-child 派生);钤落段时长归 --dur-fast token(150ms,
-   与 fx-seal-slam 钤定段同拍);120ms 错拍 = UI 入场错拍节拍字面量,无 JS 消费面。
-   作用域 .hface.pick = 招贤档专属(pick 档全仓唯一消费方是 HeroPickScroll),compact
-   chips(手牌技卡)与府库 detail 不参与。reduced-motion 由 app.css 全局兜层压瞬时
-   (both 定格终态,chips 恒可见不回退)。 */
-.hface.pick .bd {
-  animation: fx-chip-slam var(--dur-fast) var(--ease-out) both;
-  animation-delay: calc(var(--dur-slow) + (var(--chip-skip, 0) + var(--chip-n, 0)) * 120ms);
-}
-.hface.pick .bd:nth-child(2) {
-  --chip-n: 1;
-}
-.hface.pick .bd:nth-child(3) {
-  --chip-n: 2;
-}
-@keyframes fx-chip-slam {
-  from {
-    rotate: -12deg;
-    scale: 0.6;
-    opacity: 0;
-  }
-  55% {
-    opacity: 1;
-  }
-  to {
-    rotate: -8deg;
-    scale: 1;
-    opacity: 1;
-  }
-}
-
-/* 入麾下金印(#850):招贤确认拍卡面钤金「将」小印一拍——落章弧(fx-seal-slam)+linger
-   (fx-svg-seal-linger)双动画零改动复用,漆金制式同 .fx-svg-seal-gold(金印留给
-   得/麾语义);时长两段由 HeroPickScroll 消费点内联注入(FX.sealSlamMs / UI.pickSealMs,
-   消隐拍=命令发出卷轴收场,keyframe 只管形)。居中定位走 margin(transform 属性归
-   动画,不与定位混写);挂卡面中心,盖住画心一拍即收。 */
-.pick-seal-gold {
-  position: absolute;
-  left: 50%;
-  top: 40%;
-  width: 44px;
-  height: 44px;
-  margin: -22px 0 0 -22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--color-lacquer-gold) 72%, var(--color-lacquer));
-  border: 2px solid var(--color-gold-bright);
-  font-family: var(--font-title);
-  font-size: 24px;
-  line-height: 1;
-  color: var(--color-bg-deep);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
-  opacity: 0;
-  animation:
-    fx-seal-slam var(--ease-out) both,
-    fx-svg-seal-linger var(--ease-out) forwards;
 }
 
 /* 点状件的减少动态效果:保留语义有效帧,寿命仍由原store清理窗掌管。

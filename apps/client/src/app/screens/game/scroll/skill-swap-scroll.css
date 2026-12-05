@@ -1,0 +1,44 @@
+.banner-overlay:has(> .skill-swap-scroll) {
+  position: fixed;
+  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) calc(8px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+}
+
+.skill-swap-scroll {
+  width: min(100%, 760px);
+  max-height: 100%;
+  padding: 4px 12px 8px;
+}
+
+.skill-swap-skills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 10px;
+}
+
+.skill-swap-skills fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.skill-swap-skills legend {
+  padding: 0 0 4px;
+  color: var(--color-paper-dim);
+  font: 15px / 1.4 var(--font-wenkai);
+}
+
+.skill-swap-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.skill-swap-actions button {
+  min-height: var(--touch-target);
+}
+
+.skill-swap-actions .ink-btn {
+  min-height: var(--touch-primary);
+}

@@ -7,10 +7,12 @@ import { resolve } from "node:path";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatConfig } from "@dafung/core/engine/authority";
 import type { GameCommand } from "@dafung/core/engine/authority";
-import { botAct, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
+import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
-import { fingerprint } from "@dafung/core/room/seat-projection";
+import { fingerprint, publicLogWarningReason } from "@dafung/core/room/seat-projection";
+import { roundSkillDecisionOf } from "@dafung/core/room/round-skill-decisions";
+import { skillSwapDecisionOf } from "@dafung/core/room/skill-swap-decisions";
 import {
   createEngine,
   loadEngineAt,
@@ -25,7 +27,7 @@ import {
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
 
 // ──────────────────────────── 扩展包装载(#412,与 server.ts 同口径)────────────────────────────
-// 每命令一进程:启动即装载 extensions/(名将/效果注册进引擎注册面,CLI 对局与
+// 每命令一进程:启动即装载 extensions/(技能/效果注册进引擎注册面,CLI 对局与
 // 服务器/单机同规则)。零兜底口径同 server.ts:坏包当场炸;空目录 = 合法零包。
 // stdout 只出命令 JSON(脚本消费面),装载诊断不打印。
 const EXTENSIONS_DIR = resolve(process.env.EXTENSIONS_DIR ?? "./packages/core/extensions");
@@ -38,6 +40,7 @@ interface ParsedArgs {
 }
 const CLI_FLAGS = new Set([
   "state",
+  "seat",
   "seats",
   "bot",
   "seed",
@@ -149,7 +152,7 @@ function botControls(e: GameEngine): boolean {
     return false;
   }
   if (!BOT_ATTENDED_PHASES.has(e.turnPhase)) return false;
-  return e.players[e.decisionOwner].isBot;
+  return e.players[botDecisionSeatOf(e)].isBot;
 }
 
 /** 连续驱动 bot 决策点直到:轮到人类(human)/ 游戏结束(over)/ 无进展(idle)。
@@ -167,16 +170,13 @@ function autoDrive(e: GameEngine): { stoppedBy: "human" | "over" | "idle"; steps
   return { stoppedBy: "over", steps };
 }
 
-/** 提交命令并如实透出引擎是否接受:引擎对相位不符等非法命令是 warn 留痕 + 静默无操作
- *  (assertPhase 口径),此处比对指纹抓出未生效,reason = 末条系统警告——恒报 ok:true
- *  会让 LLM 以为命令成功而状态机原地没动(#441)。与 pick-capital 的 ok/reason 口径对齐。 */
+/** 权威命令直接返回拒绝原因，相位和选项守卫以结构化警告给出公开原因。 */
 function submitCmd(e: GameEngine, cmd: GameCommand): { ok: boolean; reason?: string } {
-  const before = fingerprint(e);
   const logBefore = e.log.length;
-  e.submitCommand(cmd);
-  if (fingerprint(e) !== before) return { ok: true };
-  const warn = e.log.slice(logBefore).find((ev) => ev.category === "system");
-  return { ok: false, reason: warn ? warn.brief : "命令未产生状态变化(详见 log 末条)" };
+  const rejection = e.submitCommand(cmd);
+  if (rejection !== undefined) return { ok: false, reason: rejection };
+  const warning = e.log.slice(logBefore).find((line) => line.warning !== undefined);
+  return warning ? { ok: false, reason: publicLogWarningReason(warning) } : { ok: true };
 }
 
 // ──────────────────────────── main ────────────────────────────
@@ -214,7 +214,7 @@ function main(): void {
               "cmd <json> 清算示例":
                 '{"type":"confirmBankruptcySettle","assets":[{"kind":"treasure","id":"<id>"}]} / {"type":"declareBankruptcy"}',
               "cmd <json>": "任意 GameCommand(JSON 字符串)",
-              status: "当前状态摘要 + prompt + choices + reaction",
+              "status [--seat N]": "当前状态摘要。指定座位可查看本席轮首选技或随机应变的候选与旧技",
               "log [n]": "最近 n 条战报(默认 20)",
               board: "棋盘 tile 列表(owner/level)",
               full: "完整 snapshot",
@@ -223,9 +223,13 @@ function main(): void {
             注: "快捷命令(roll/buy/…/cmd)ok:false = 命令被引擎拒绝,reason 给原因(如相位不符)",
             "cmd JSON 示例(按相位)": {
               AwaitingJinnang:
-                '{"type":"useJinnang","cardId":"<id>"} / {"type":"useJinnang","cardId":null}(今不用);待发动技 {"type":"useHeroSkill","heroId":"<heroId>","skillId":"<skillId>"}',
+                '{"type":"useJinnang","cardId":"<id>"} / {"type":"useJinnang","cardId":null}(今不用);待发动技 {"type":"useSkill","skillId":"<skillId>"}',
               AwaitingReaction:
                 '{"type":"respondReaction","seat":1,"use":false}(待应答座位见 status.reaction)',
+              AwaitingRoundSkillDraft:
+                '{"type":"chooseRoundSkill","seat":0,"skillId":"<id>"}（候选见 status --seat 0）',
+              AwaitingSkillSwap:
+                '{"type":"resolveSkillSwap","action":"keep"} / {"type":"resolveSkillSwap","action":"replace","oldSkillId":"<旧技 id>","newSkillId":"<候选 id>"}（见 status --seat N 的 skillSwap）',
             },
           },
           null,
@@ -418,8 +422,26 @@ function main(): void {
         return;
       }
       case "status": {
-        // 纯查询,不 save(rngState 没变,无需写回)
-        console.log(JSON.stringify({ ok: true, command: "status", ...statusOf(engine) }, null, 2));
+        const seat = intFlag(flags, "seat");
+        if (seat !== undefined && (seat < 0 || seat >= engine.players.length))
+          throw new Error(`本局没有座位 ${seat}`);
+        const decision =
+          seat === undefined
+            ? {}
+            : {
+                roundSkillDraft: roundSkillDecisionOf(engine, seat),
+                skillSwap:
+                  engine.turnPhase === "AwaitingSkillSwap" && engine.activeIndex === seat
+                    ? skillSwapDecisionOf(engine)
+                    : null,
+              };
+        console.log(
+          JSON.stringify(
+            { ok: true, command: "status", ...statusOf(engine), ...decision },
+            null,
+            2,
+          ),
+        );
         return;
       }
       case "log": {

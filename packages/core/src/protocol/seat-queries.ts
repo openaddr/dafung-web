@@ -19,7 +19,7 @@ export type WarlordDetails = Readonly<
     | "capitalIndex"
     | "isBankrupt"
     | "properties"
-    | "heroes"
+    | "heldSkills"
     | "treasures"
     | "jinnangHandCount"
   >
@@ -40,7 +40,7 @@ export function readSeatDetails(players: readonly SeatPlayerDetails[], seat: num
       capitalIndex,
       isBankrupt,
       properties,
-      heroes,
+      heldSkills,
       treasures,
       jinnangHandCount,
     }) => ({
@@ -53,7 +53,7 @@ export function readSeatDetails(players: readonly SeatPlayerDetails[], seat: num
       capitalIndex,
       isBankrupt,
       properties,
-      heroes,
+      heldSkills,
       treasures,
       jinnangHandCount,
     }),

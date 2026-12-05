@@ -11,8 +11,9 @@ import type { LogEvent } from "./model";
 import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import type { GameEvent } from "./game-events";
+import type { PendingSkillSwap } from "./skill-swap";
 import type { MatchStatisticsState } from "./match-statistics";
-import { HEROES } from "./heroes";
+import { skillById } from "./skills";
 import { copyJinnangCounterView } from "./reaction-window";
 import {
   publicPlayerRecordOf,
@@ -22,21 +23,12 @@ import {
   type SeatTreasure,
 } from "../protocol/seat-record";
 
-/** 珍宝存档保留展示字段与技能书实例标识。 */
+/** 珍宝存档保留展示字段与实例标识。 */
 export type TreasureRow = SeatTreasure;
-
-/** 快照招贤候选行(展示字段 + 预掷授技,#787:候选生成时掷定、卡面亮结果再选将,
- *  随决策窗校准快照下行;落定沿用,客户端不重掷)。 */
-export interface HeroRow {
-  id: string;
-  name: string;
-  image: string;
-  /** 预掷授技(按池声明序的子集,≥1)。 */
-  skillIds: string[];
-}
 
 /** 存档记录每个座位的完整手牌。 */
 export interface SnapshotPlayer extends PublicPlayerRecord {
+  learnedSkillIds: string[];
   jinnangHand: string[];
   jinnangHandCount: number;
 }
@@ -72,8 +64,6 @@ export interface GameSnapshot {
   offeredCapitalHistory: number[];
   // 已选国号(联机 Setup 阶段同步,防止重复国号)
   usedGuohao: string[];
-  // 已招名将 id(联机端据此排除已招候选,保持招贤池一致)
-  recruitedHeroIds: string[];
   // 剩余珍宝牌堆(联机端需复现同一抽牌序列;抽牌结果由 server nextFloat 决定,牌堆内容对齐是必要的)
   treasureDeck: TreasureRow[];
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
@@ -93,9 +83,8 @@ export interface GameSnapshot {
   decisionOwner: number;
   // PRNG 状态:CLI/联机跨进程续掷(不丢 rng 连续性)
   rngState: number;
+  skillPoolIds: string[];
   players: SnapshotPlayer[];
-  offeredHeroes: HeroRow[];
-  recruitmentCardId: string | null;
   // 表现态字段经 presentation 视图读(Wave3 候选4:字段已私有,序列化格式不变)
   lastRoll: DiceRoll | null;
   // lastMove 全量坐标(waypoints)随快照序列化:它是行军事件的产出
@@ -107,8 +96,6 @@ export interface GameSnapshot {
   // 待决策落格(决策上下文单点,spec #107 C2):决策命令消费与恢复重建的唯一出处;
   // 只存 kind + propertyId 句柄,定义由 catalog 现查。
   pendingLand: PendingLand | null;
-  // 特殊城池固定事件待续跑(#824,ADR-0037):固定事件统一置位,招贤跨命令持有。
-  pendingCityEvent: boolean;
   // 纯派生(log 长度)
   logCount: number;
   // 锦囊牌库/弃牌堆(#122):god-view 含牌序,联机投影只给数量(牌序决定未来抽牌,
@@ -116,16 +103,15 @@ export interface GameSnapshot {
   jinnangDeck: string[];
   /** 选目标时保留的实际牌位。 */
   pendingJinnang: import("./jinnang-execution").PendingJinnang | null;
+  pendingSkillSwap: PendingSkillSwap | null;
   /** 技能目标段载荷(#188 档 3):出牌阶段选技后的选人子状态;null=无。 */
-  pendingSkill: import("./jinnang-execution").PendingHeroSkill | null;
+  pendingSkill: import("./jinnang-execution").PendingActiveSkill | null;
   /** 当前时机打开的「你可」选择，至多一条。没有选择时省略。 */
   pendingSkillChoices?: import("./choices").PendingSkillChoice[];
   /** 时机内选择暂停期间保存的权威续接数据。 */
   pendingMoment?: import("./moment-stages").PendingMoment;
   /** 本回合待消费的行军步数，含从出牌阶段带入的加成。 */
   marchBonus: number;
-  /** 本回合待消费的擂鼓步数。 */
-  heroDiceBonus: number;
   cityDamageBonus: number;
   /** 最近分配的反应窗编号，闭窗后也随快照保留。 */
   jinnangSeq: number;
@@ -133,6 +119,7 @@ export interface GameSnapshot {
   fireWallSeq?: number;
   /** 反应窗的公告、应答和续结算载荷。逐席可见性由座位投影决定。 */
   pendingReaction: import("./reaction-window").PendingReaction | null;
+  pendingRoundSkillDraft: import("./round-skill-draft").PendingRoundSkillDraft | null;
   /** 锦囊牌库剩余数(公开信息,引擎态):牌序被投影裁掉后,数量经本字段照传。 */
   jinnangDeckCount: number;
   jinnangDiscard: string[];
@@ -223,6 +210,15 @@ type SnapshotFieldEntry = { [K in keyof GameSnapshot]-?: SnapshotField<K> }[keyo
 /** 序列化单点清单(唯一):条目序 = 快照键序(serialize 产出序)。各条目 write 相互独立、
  *  均不读骰不互读,restore 按序循环应用即正确(无跨键次序依赖)。 */
 export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
+  {
+    key: "pendingSkillSwap",
+    read: (e) =>
+      e.pendingSkillSwap === null ? null : { candidates: [...e.pendingSkillSwap.candidates] },
+    write: (e, s) => {
+      e.pendingSkillSwap =
+        s.pendingSkillSwap === null ? null : { candidates: [...s.pendingSkillSwap.candidates] };
+    },
+  },
   {
     // 对局 id(ADR-0014):联机各端与恢复进程保持同一 id,对局日志落盘/导出据此命名
     key: "gameId",
@@ -383,14 +379,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 已招名将 id(联机端据此排除已招候选,保持招贤池一致)
-    key: "recruitedHeroIds",
-    read: (e) => [...e.recruitedHeroIds],
-    write: (e, s) => {
-      e.recruitedHeroIds = new Set(s.recruitedHeroIds);
-    },
-  },
-  {
     // 锦囊牌库(#122):牌序随快照走(恢复后抽牌可续)
     key: "jinnangDeck",
     read: (e) => [...e.jinnangDeck],
@@ -450,13 +438,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    key: "heroDiceBonus",
-    read: (e) => e.heroDiceBonus,
-    write: (e, s) => {
-      e.heroDiceBonus = s.heroDiceBonus;
-    },
-  },
-  {
     key: "cityDamageBonus",
     read: (e) => e.cityDamageBonus,
     write: (e, s) => {
@@ -475,6 +456,13 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) => e.fireWallSeq,
     write: (e, s) => {
       e.fireWallSeq = s.fireWallSeq;
+    },
+  },
+  {
+    key: "pendingRoundSkillDraft",
+    read: (e) => structuredClone(e.pendingRoundSkillDraft),
+    write: (e, s) => {
+      e.pendingRoundSkillDraft = structuredClone(s.pendingRoundSkillDraft);
     },
   },
   {
@@ -501,7 +489,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 权威恢复要保留牌堆顺序，以及回堆技能书承载的技能。
+    // 权威恢复保留牌堆顺序及每件珍宝的实例编号。
     key: "treasureDeck",
     read: (e) => e.treasureDeck.map(seatTreasureOf),
     write: (e, s) => {
@@ -588,10 +576,18 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
+    key: "skillPoolIds",
+    read: (e) => [...e.skillPoolIds],
+    write: (e, s) => {
+      e.skillPoolIds = s.skillPoolIds.map((id) => skillById(id).id);
+    },
+  },
+  {
     key: "players",
     read: (e) =>
       e.players.map((p) => ({
         ...publicPlayerRecordOf(p),
+        learnedSkillIds: [...p.learnedSkillIds],
         jinnangHand: [...p.jinnangHand],
         jinnangHandCount: p.jinnangHandCount,
       })),
@@ -610,17 +606,8 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
           throw new Error(`快照座位 ${i} 的 skipNextDraw 缺失或无效`);
         p.skipNextDraw = ps.skipNextDraw;
         p.resting = ps.resting;
-        // heroes:槽位全量回灌(#785,直拷不回查——heroId 查无目录属数据 bug,派发时
-        //        经 heroById 当场炸出,不在此静默滤除);技能标记(#1377)恢复恒置空表
-        //        (roster 头注「三路标记感知构造」的第三路:写侧空容器不产键=序列化空态
-        //        规范,读侧必须重建容器——否则空标记槽往返后 addSkillMarks 在合法通路
-        //        当场炸,#1377 评审修复)
-        p.heroes = ps.heroes.map((row) => ({
-          heroId: row.heroId,
-          skillIds: [...row.skillIds],
-          lastFired: { ...row.lastFired },
-          marks: { ...row.marks },
-        }));
+        p.heldSkills = ps.heldSkills.map((skill) => ({ ...skill }));
+        p.learnedSkillIds = [...ps.learnedSkillIds];
         p.stamina = ps.stamina;
         p.jinnangHand = [...ps.jinnangHand];
         p.jinnangHandCount = ps.jinnangHandCount;
@@ -632,35 +619,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
           return { ...seatHoldingOf(h), group: def.group, maxLevel: def.maxLevel };
         });
       });
-    },
-  },
-  {
-    // offeredHeroes:展示字段 + 预掷授技(#787 随校准快照下行);将定义回查 HEROES 表
-    // (技效描述不落快照——客户端按 id 回查技表单源 skills.ts,#604)
-    key: "offeredHeroes",
-    read: (e) =>
-      e.offeredHeroes.map((h) => ({
-        id: h.def.id,
-        name: h.def.name,
-        image: h.def.image,
-        skillIds: [...h.skillIds],
-      })),
-    write: (e, s) => {
-      e.offeredHeroes = s.offeredHeroes.map((h) => {
-        const def = HEROES.find((H) => H.id === h.id);
-        if (def == null)
-          throw new Error(`快照招贤候选:${h.id} 不在名将目录(HEROES 无此 id,数据 bug)`);
-        return { def, skillIds: [...h.skillIds] };
-      });
-    },
-  },
-  {
-    key: "recruitmentCardId",
-    read: (e) => e.recruitmentCardId,
-    write: (e, s) => {
-      if (s.recruitmentCardId !== null && typeof s.recruitmentCardId !== "string")
-        throw new Error("快照 recruitmentCardId 缺失或无效");
-      e.recruitmentCardId = s.recruitmentCardId;
     },
   },
   {
@@ -732,15 +690,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
           `快照 pendingLand.propertyId=${pl.propertyId} 不在 catalog,决策上下文无法重建`,
         );
       e.pendingLand = pl ? { kind: pl.kind, propertyId: pl.propertyId } : null;
-    },
-  },
-  {
-    // 特殊城池固定事件待续跑(#824,ADR-0037):固定事件统一置位(招贤跨命令持有),
-    // 恢复后据此续跑 resolveLanding(直入交易链、不再触发固定事件)。
-    key: "pendingCityEvent",
-    read: (e) => e.pendingCityEvent,
-    write: (e, s) => {
-      e.pendingCityEvent = s.pendingCityEvent;
     },
   },
   {

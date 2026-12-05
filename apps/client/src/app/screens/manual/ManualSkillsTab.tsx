@@ -1,14 +1,6 @@
-// 技能签(#1072 T3,spec #1069 决议⑤):SKILLS 全量行直读列表(运行时目录实数权威,计数不落数),无详情层——
-// 主动技在前、被动技次之、静态被动收尾(目录序);一行一技:技名+类型章(主动/被动)+
-// 冷却(轮)/目标域小注(主动技才有的两项)+时机小注(被动技)/恒常小注(静态被动)+
-// desc 全文+所属将名 chips(扫 HEROES[].skillPool 反查,多将同名技并列)。行形制参照
-// SkillGlossaryDialog 的 .skg-row(本票文件集无 CSS 文件位,以 tailwind utilities 等值复刻);
-// 颜色全走 token(禁硬编码 hex)。数据单源 core/skills.ts + core/heroes.ts,零复制。
-// 时机小注用中文短名:MOMENT_LABEL 对 GameMoment 全集的 Record(编译期强制穷尽,
-// 新时机漏名当场 typecheck 炸出,零兜底),条目措辞随 core/timing.ts 各时机注释。
+// 手册按主动、触发和常驻分类展示已登记的技能与完整效果。
 import type { ActiveSkillDef, SkillDef } from "@dafung/core/engine/skills";
 import { SKILLS, isActiveSkill, isStaticSkill, isTriggerSkill } from "@dafung/core/engine/skills";
-import { HEROES } from "@dafung/core/engine/heroes";
 import type { GameMoment } from "@dafung/core/engine/timing";
 
 /** 主动技目标域中文(§4.8 最短名词;口径随 core/skills.ts ActiveSkillDef.target 注释)。 */
@@ -45,8 +37,7 @@ const MOMENT_LABEL: Record<GameMoment, string> = {
   PropertyUpgraded: "城升级后",
   PropertyDemolished: "城受损",
   PropertyLost: "失城后",
-  // 名将珍宝锦囊
-  HeroRecruited: "招贤后",
+  // 珍宝与锦囊
   TreasureGained: "得宝后",
   TreasureSold: "售宝后",
   TreasureLost: "失宝后",
@@ -71,15 +62,8 @@ const TYPE_CLS = (active: boolean) =>
     active ? "border-gold/55 text-gold" : "border-paper-dim/45 text-paper-dim"
   }`;
 
-/** 所属将名 chip:淡墨圆角名牌(多将同名技并列)。 */
-const OWNER_CLS =
-  "rounded-full border border-paper/25 px-2 py-px text-[11px] leading-[1.6] text-paper-dim";
-
 function SkillRow({ skill }: { skill: SkillDef }) {
   const active = isActiveSkill(skill);
-  // 所属将反查(多将同名技并列;技目录条目皆有为将服务的条目,池外孤儿属数据 bug,
-  // 由 core 侧数据守卫兜住,展示层不另设防)
-  const owners = HEROES.filter((h) => h.skillPool.includes(skill.id));
   return (
     <div className="rounded-[3px] border border-transparent bg-[color-mix(in_srgb,var(--color-paper-hi)_55%,transparent)] px-2.5 py-2">
       <div className="flex items-center gap-2">
@@ -94,15 +78,6 @@ function SkillRow({ skill }: { skill: SkillDef }) {
         </span>
       </div>
       <div className="mt-1 text-[13px] leading-[1.7] text-paper">{skill.desc}</div>
-      {owners.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {owners.map((h) => (
-            <span key={h.id} className={OWNER_CLS}>
-              {h.name}
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

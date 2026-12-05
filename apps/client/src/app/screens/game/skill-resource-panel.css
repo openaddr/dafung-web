@@ -1,0 +1,117 @@
+.skill-resource-panel {
+  display: grid;
+  gap: 8px;
+  padding: 4px 2px;
+  color: var(--color-paper);
+}
+
+.skill-resource-panel[hidden] {
+  display: none;
+}
+
+.skill-resource-empty {
+  margin: 0;
+  color: var(--color-paper-dim);
+}
+
+.skill-shelf {
+  display: grid;
+  align-items: start;
+  gap: 8px;
+}
+
+.skill-shelf:has(.public-skill-reading) {
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 25%);
+}
+
+.public-skill-reading {
+  padding: 5px 2px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--color-panel);
+}
+
+.skill-name {
+  margin-bottom: 4px;
+  color: var(--color-gold);
+}
+
+.skill-unavailable {
+  margin: 0 5px;
+  color: var(--color-paper-dim);
+  font: 13px / 1.4 var(--font-wenkai);
+}
+
+.skill-back {
+  justify-self: start;
+  min-height: var(--touch-target);
+  padding-inline: 12px;
+  border-radius: 4px;
+  font: 14px / 1.2 var(--font-brush);
+}
+
+.skill-groups,
+.skill-cards {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+
+.skill-resource-card {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  touch-action: pan-y;
+}
+
+.skill-resource-card[data-ready="true"] > .match-card-frame {
+  outline: 1px solid var(--color-gold);
+}
+
+.skill-resource-card[data-inactive="true"] > .match-card-frame {
+  filter: saturate(55%) brightness(83%);
+}
+
+.skill-resource-card[aria-pressed="true"] > .match-card-frame {
+  outline: 2px solid var(--color-gold-bright);
+}
+
+.skill-resource-card:focus-visible,
+.skill-back:focus-visible {
+  outline: 2px dashed var(--color-gold-bright);
+  outline-offset: 2px;
+}
+
+.skill-passives {
+  flex: 1 1 106px;
+  min-width: 0;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--hairline);
+  font: 13px / 1.35 var(--font-wenkai);
+}
+
+.skill-passives h3,
+.skill-passives dl,
+.skill-passives dd {
+  margin: 0;
+}
+
+.skill-passives h3,
+.skill-passives dt span,
+.skill-period {
+  color: var(--color-paper-dim);
+  font: 11px / 1.35 var(--font-wenkai);
+}
+
+.skill-passives dl > div + div {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skill-period {
+  margin-top: 3px;
+}

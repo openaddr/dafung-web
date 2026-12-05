@@ -8,17 +8,22 @@ import { finalizeMatchStatistics } from "./match-statistics";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { formatMoney } from "./money";
 import { netWorth } from "./networth";
+import { openRoundSkillDraft } from "./round-skill-draft";
 import { checkVictory } from "./victory";
+
+export interface NextRoundTurn {
+  seat: number | null;
+  skipped: number[];
+}
 
 export type TurnEndContinuation =
   | { kind: "turnEnd" }
   | CityBurningContinuation
-  | { kind: "roundEnd"; checkVictoryAfterIncome: boolean }
+  | { kind: "roundEnd" }
   | {
       kind: "cityIncome";
       cities: ReturnType<typeof planCityIncome>;
       next: number;
-      checkVictoryAfterIncome: boolean;
     };
 
 export function endTurn(g: GameEngine): void {
@@ -60,12 +65,10 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
       }
       return;
     }
-    if (dispatchRoundEnd(g, true)) return;
+    if (dispatchRoundEnd(g)) return;
   }
 
-  // 连整轮都无人行动时也照常走轮次时机和收入，直至能进入一个实际回合。
-  let checkVictoryAfterIncome =
-    state.kind === "turnEnd" || state.kind === "cityBurning" || state.checkVictoryAfterIncome;
+  // 整轮无人行动时也要结清轮末技能与全部守城收益再判胜。
   let cities = state.kind === "cityIncome" ? state.cities : planCityIncome(g);
   let from = state.kind === "cityIncome" ? state.next : 0;
   for (;;) {
@@ -74,44 +77,52 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
         kind: "cityIncome",
         cities,
         next: i + 1,
-        checkVictoryAfterIncome,
       });
       if (g.pendingMoment != null) return;
     }
 
     if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活诸侯");
-    if (checkVictoryAfterIncome && declareVictory(g)) return;
+    if (declareVictory(g)) return;
     const next = planNextTurn(g, g.roundAnchor, g.players.length);
-    if (next.seat != null) g.activeIndex = next.seat;
     g.round += 1;
-    g.dispatchMoment("RoundStart", { subject: g.roundAnchor });
-    for (const seat of next.skipped) skipTurn(g, seat);
-    if (next.seat != null) {
-      startTurn(g);
-      return;
-    }
-    checkVictoryAfterIncome = false;
-    if (dispatchRoundEnd(g, checkVictoryAfterIncome)) return;
+    if (openRoundSkillDraft(g, next) || beginRoundTurns(g, next)) return;
     cities = planCityIncome(g);
     from = 0;
   }
 }
 
-function dispatchRoundEnd(g: GameEngine, checkVictoryAfterIncome: boolean): boolean {
-  g.dispatchMoment(
-    "RoundEnd",
-    { subject: g.roundAnchor },
-    { kind: "roundEnd", checkVictoryAfterIncome },
-  );
+/** 从授技后的轮首接续，整轮休整时进入下一次收入结算。 */
+export function resumeAfterRoundSkillDraft(g: GameEngine, next: NextRoundTurn): void {
+  if (!beginRoundTurns(g, next)) resumeTurnEnd(g, { kind: "roundEnd" });
+}
+
+function beginRoundTurns(g: GameEngine, next: NextRoundTurn): boolean {
+  if (next.seat !== null) g.activeIndex = next.seat;
+  g.dispatchMoment("RoundStart", { subject: g.roundAnchor }, { kind: "roundStart" });
+  return g.pendingMoment !== null || startFirstRoundTurn(g);
+}
+
+/** 轮首效果可改变跳过次数，按结算后的座位状态选出首个实际行动者。 */
+function startFirstRoundTurn(g: GameEngine): boolean {
+  const next = planNextTurn(g, g.roundAnchor, g.players.length);
+  for (const seat of next.skipped) skipTurn(g, seat);
+  if (next.seat === null) return dispatchRoundEnd(g);
+  g.activeIndex = next.seat;
+  startTurn(g);
+  return true;
+}
+
+export function resumeAfterRoundStart(g: GameEngine): void {
+  if (!startFirstRoundTurn(g)) resumeTurnEnd(g, { kind: "roundEnd" });
+}
+
+function dispatchRoundEnd(g: GameEngine): boolean {
+  g.dispatchMoment("RoundEnd", { subject: g.roundAnchor }, { kind: "roundEnd" });
   return g.pendingMoment != null;
 }
 
 /** 座位按固定首动锚点分轮，跳过或破产的玩家仍占原座位。 */
-function planNextTurn(
-  g: GameEngine,
-  first: number,
-  count: number,
-): { seat: number | null; skipped: number[] } {
+function planNextTurn(g: GameEngine, first: number, count: number): NextRoundTurn {
   const skipped: number[] = [];
   for (let offset = 0; offset < count; offset++) {
     const seat = (first + offset) % g.players.length;

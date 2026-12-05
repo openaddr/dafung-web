@@ -64,9 +64,7 @@ export function useJinnangPlay(
       : undefined;
   const skillCard =
     jinnang.pendingSkill ??
-    (selected !== null && isSkillOption(selected)
-      ? { heroId: selected.skillHeroId, skillId: selected.skillId }
-      : undefined);
+    (selected !== null && isSkillOption(selected) ? { skillId: selected.skillId } : undefined);
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
   const readingCardId = selected !== null && !isSkillOption(selected) ? selected.id : undefined;
@@ -94,7 +92,7 @@ export function useJinnangPlay(
           : undefined;
   return {
     clearReading: () => setReading(null),
-    heroReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
+    skillReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
     hand: {
       options,
       targeting: targets !== null,

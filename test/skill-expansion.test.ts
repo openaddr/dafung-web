@@ -1,13 +1,11 @@
-// 技能扩展包现役名将技能池、效果注册与引擎结算。
+// 技能扩展包现役技能、效果注册与引擎结算。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice, type Dice } from "@dafung/core/engine/dice";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
-import { armHero } from "@dafung/core/engine/testing";
 import {
   armPhase,
   armVisitor,
@@ -20,6 +18,7 @@ import { TREASURES } from "@dafung/core/engine/treasures";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
 const MAP = loadMap(guanzhongData);
@@ -82,18 +81,6 @@ const NEW_IDS = [
   "suifeng",
 ] as const;
 
-/** 按名将 id 查定义(查无 = 数据 bug,炸出——测试布场不走兜底)。 */
-function heroDef(id: string) {
-  const hero = HEROES.find((h) => h.id === id);
-  if (hero == null) throw new Error(`测试布场:名将 ${id} 不在 HEROES(数据 bug)`);
-  return hero;
-}
-
-/** 给 seat 布一槽只授 skillId 一技的名将(实将入槽,防招贤池/骰流干扰)。 */
-function arm(e: GameEngine, seat: number, heroId: string, skillId: string) {
-  armHero(e, e.players[seat], heroDef(heroId), [skillId]);
-}
-
 // ── 行军走廊(关中环位,同 test/reaction-window.test.ts 口径)──
 const AT = (pid: string) => MAP.board.tiles.find((t) => t.propertyId === pid)!.index;
 const START = AT("prop-jieting"); // 街亭 P14:走廊起点
@@ -140,39 +127,6 @@ function grantCity(e: GameEngine, seat: number, propertyId: string) {
 }
 
 describe("技能扩展内容包:数据形制(#1145)", () => {
-  it("全表逐字钉:内置将 5→9(四新将入表;含 #1142 卧龙,#1378 曹丕池换血,#1390 周瑜池换血)", () => {
-    expect(HEROES.map((h) => [h.id, h.skillPool])).toEqual([
-      ["zhouyu", ["yingzi", "huogong"]], // 周瑜{英姿,火攻}(#1390 池换血:疾行/擂鼓移出,技能本体保留)
-      ["caopi", ["fangzhu", "xingshang"]], // 曹丕{放逐,行殇}(#1378 池换血)
-      ["zhangxingcai", ["zhijin", "leigu", "jixing"]], // 张星彩{掷金,擂鼓,疾行}
-      ["huatuo", ["qingnang", "zhenji"]], // 华佗{青囊,赈济}
-      ["zhugeliang", ["huogong", "yuli"]], // 诸葛亮{火攻,渔利}(池 2 仿华佗非对称,#1142)
-      ["simayi", ["taoguangyanghui", "suifeng"]],
-      ["dengai", ["suifeng", "chubianbujing"]],
-      ["caoren", ["shengougolei"]],
-      ["mizhu", ["delongwangshu", "yusui"]],
-    ]);
-  });
-
-  it("技属主集钉:共享两条(火攻/岁俸,#1390 后疾行/擂鼓改张星彩单属)+ 静态被动英姿/放逐/行殇单属主", () => {
-    const owners = (id: string) =>
-      HEROES.filter((h) => h.skillPool.includes(id))
-        .map((h) => h.id)
-        .sort();
-    expect(owners("jixing")).toEqual(["zhangxingcai"]); // 疾行:张星彩单属(#1390 周瑜出池,本体保留)
-    expect(owners("leigu")).toEqual(["zhangxingcai"]); // 擂鼓:张星彩单属(#1390 周瑜出池,本体保留)
-    expect(owners("zhijin")).toEqual(["zhangxingcai"]); // 掷金:张星彩单属(#1378 曹丕出池)
-    expect(owners("suifeng")).toEqual(["dengai", "simayi"]); // 岁俸:司马懿↔邓艾
-    expect(owners("huogong")).toEqual(["zhouyu", "zhugeliang"]); // 火攻:周瑜↔诸葛亮(#1142)
-    expect(owners("yuli")).toEqual(["zhugeliang"]); // 渔利:诸葛亮单属(#1378 曹丕出池)
-    expect(owners("yingzi")).toEqual(["zhouyu"]); // 英姿:周瑜独占(#1390 周瑜重做)
-    expect(owners("fangzhu")).toEqual(["caopi"]); // 放逐/行殇:曹丕独占(#1378 换血)
-    expect(owners("xingshang")).toEqual(["caopi"]);
-    for (const single of ["qingnang", "zhenji", ...NEW_IDS.filter((id) => id !== "suifeng")]) {
-      expect(owners(single), `${single} 应单属主`).toHaveLength(1);
-    }
-  });
-
   it("现役技能形制(#1145 表逐行:id×时机×效果×初值×scope,终稿形制)", () => {
     const rows = NEW_IDS.map((id) => {
       const s = skillById(id);
@@ -215,7 +169,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
     const otherSeat = (meSeat + 1) % e.players.length;
-    arm(e, meSeat, "mizhu", "delongwangshu");
+    e.gainSkill(meSeat, "delongwangshu");
     const cash0 = e.players[meSeat].cash;
     const [myTreasure, otherTreasure] = TREASURES;
     giveTreasure(e, meSeat, [myTreasure]);
@@ -234,8 +188,8 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const tradeCity = "prop-xianyang";
     const offered = TREASURES.find((treasure) => treasure.id === "edict")!;
     const liquidation = TREASURES.find((treasure) => treasure.id === "duanxian")!;
-    arm(e, 0, "mizhu", "delongwangshu");
-    arm(e, 2, "zhugeliang", "yuli");
+    e.gainSkill(0, "delongwangshu");
+    e.gainSkill(2, "yuli");
     setCash(e, 0, 1000);
     setCash(e, 1, 9000);
     setCash(e, 2, 9000);
@@ -276,13 +230,12 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       {
         player: "魏",
         detail:
-          "skillCash owner=p0 seat=0 hero=mizhu skill=delongwangshu moment=TreasureGained delta=100 cashAfter=300",
+          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=100 cashAfter=300",
         amount: 100,
       },
       {
         player: "吴",
-        detail:
-          "skillCash owner=p2 seat=2 hero=zhugeliang skill=yuli moment=CashLost delta=50 cashAfter=9050",
+        detail: "skillCash owner=p2 seat=2 skill=yuli moment=CashLost delta=50 cashAfter=9050",
         amount: 50,
       },
     ]);
@@ -304,7 +257,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
   it("玉碎:失宝 +80 两;他人失宝不触发(scope self)", () => {
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
-    arm(e, meSeat, "mizhu", "yusui");
+    e.gainSkill(meSeat, "yusui");
     const cash0 = e.players[meSeat].cash;
     e.dispatchMoment("TreasureLost", { subject: meSeat, treasureId: "t1" });
     expect(e.players[meSeat].cash).toBe(cash0 + 80);
@@ -320,7 +273,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (moverSeat + 1) % e.players.length;
-    arm(e, holderSeat, "caoren", "shengougolei");
+    e.gainSkill(holderSeat, "shengougolei");
     marchCorridor(e, moverSeat, 2);
     grantCity(e, holderSeat, "prop-xianyang");
     const cash0 = e.players[holderSeat].cash;
@@ -331,7 +284,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const e2 = prepared();
     const mover2 = e2.players.indexOf(e2.activePlayer);
     const holder2 = (mover2 + 1) % e2.players.length;
-    arm(e2, holder2, "caoren", "shengougolei");
+    e2.gainSkill(holder2, "shengougolei");
     marchCorridor(e2, mover2, 1);
     grantCity(e2, holder2, "prop-xianyang");
     const cash2 = e2.players[holder2].cash;
@@ -342,7 +295,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const mover3 = e3.players.indexOf(e3.activePlayer);
     const holder3 = (mover3 + 1) % 3;
     const third3 = (mover3 + 2) % 3;
-    arm(e3, holder3, "caoren", "shengougolei");
+    e3.gainSkill(holder3, "shengougolei");
     marchCorridor(e3, mover3, 2);
     grantCity(e3, third3, "prop-xianyang");
     const cash3 = e3.players[holder3].cash;
@@ -354,8 +307,8 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const e = prepared();
     const casterSeat = e.players.indexOf(e.activePlayer);
     const victimSeat = (casterSeat + 1) % e.players.length;
-    arm(e, victimSeat, "dengai", "chubianbujing");
-    arm(e, victimSeat, "simayi", "taoguangyanghui"); // 第二槽:两技同人
+    e.gainSkill(victimSeat, "chubianbujing");
+    e.gainSkill(victimSeat, "taoguangyanghui"); // 第二槽:两技同人
     const caster = e.players[casterSeat];
     caster.jinnangHand = ["兵粮寸断"];
     caster.jinnangHandCount = 1;
@@ -370,8 +323,8 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const caster3 = e3.players.indexOf(e3.activePlayer);
     const holder3 = (caster3 + 1) % 3;
     const third3 = (caster3 + 2) % 3;
-    arm(e3, holder3, "dengai", "chubianbujing");
-    arm(e3, holder3, "simayi", "taoguangyanghui");
+    e3.gainSkill(holder3, "chubianbujing");
+    e3.gainSkill(holder3, "taoguangyanghui");
     const casterP = e3.players[caster3];
     casterP.jinnangHand = ["兵粮寸断"];
     casterP.jinnangHandCount = 1;
@@ -386,12 +339,13 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const e = prepared();
     const activeSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (activeSeat + 1) % e.players.length;
-    arm(e, holderSeat, "mizhu", "suifeng");
+    e.gainSkill(holderSeat, "suifeng");
     const cash0 = e.players[holderSeat].cash;
     e.endTurn(); // 活跃(他人)回合收尾 → 下一位 TurnStart
     expect(e.players[holderSeat].cash).toBe(cash0 + 1); // 他人回合开始也 +1
     const cash1 = e.players[holderSeat].cash;
-    e.endTurn(); // 再收一回合(轮到持技者之后的 TurnStart,主体轮换)
+    e.endTurn(); // 本轮末席让过，新轮全员选技后才触发下次 TurnStart
+    answerRoundSkillDraft(e);
     expect(e.players[holderSeat].cash).toBe(cash1 + 1);
   });
 });

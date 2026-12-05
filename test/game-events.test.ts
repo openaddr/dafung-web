@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 // 事件序列测试(#375,测试缝 2):对已知状态转移断言引擎产出的事件序列——
 // 词汇表见 src/core/game-events.ts,快照经 `events` 字段透出当前批。批界 = 编排
 // 入口开批(submitCommand/botAct/开局驱动);测试对白盒触达的转移用 beginGameEventBatch
@@ -122,11 +123,10 @@ describe("事件流(#375):开局与批语义", () => {
     expect(kinds(first).slice(0, 2)).toEqual(["turnEnded", "turnStarted"]);
     e.turnPhase = "AwaitingDecision";
     e.submitCommand({ type: "endDecision" }); // 新命令 = 新批,上一批弃(本座末位:连带轮次收尾)
-    expect(kinds(e.snapshot().events).slice(0, 4)).toEqual([
+    expect(kinds(e.snapshot().events)).toEqual([
       "turnEnded",
       "roundEnded",
-      "roundStarted",
-      "turnStarted",
+      "roundSkillDraftOpened",
     ]);
   });
 });
@@ -206,30 +206,6 @@ describe("事件流(#375):金钱变更", () => {
 });
 
 describe("事件流(#375):锦囊出牌与反应窗", () => {
-  it("求贤令宣布后开启招募，确认候选才发出得将事件", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    user.jinnangHand = ["求贤令"];
-    user.jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang"; // 出牌阶段摆位(#122/T2 白盒)
-    beginGameEventBatch(e);
-    e.resolveJinnang("求贤令");
-    const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["jinnangAnnounced"]);
-    expect(events[0]).toMatchObject({
-      kind: "jinnangAnnounced",
-      seat: userSeat,
-      targetSeats: [userSeat],
-    });
-    const { def, skillIds } = e.offeredHeroes[0];
-    e.submitCommand({ type: "resolveHeroPick", index: 0 });
-    expect(kinds(e.gameEvents)).toEqual(["heroRecruited", "jinnangPhaseResumed"]);
-    expect(e.gameEvents[0]).toMatchObject({ seat: userSeat, heroId: def.id, skillIds });
-    expect(user.jinnangHand.length).toBe(0);
-  });
-
   it("识破横征暴敛时，事件公开实际打出的识破、作废的锦囊和两位诸侯", () => {
     const e = makeEngine(3);
     finishSetup(e);
@@ -307,7 +283,7 @@ describe("事件流(#375):回合推进与轮次", () => {
     ]);
   });
 
-  it("轮末收尾产出 [turnEnded, roundEnded, roundStarted, turnStarted](回到锚点,轮 +1;经 submitCommand 验批界)", () => {
+  it("轮末后开选技，全部确认的命令批首次派发轮首和回合开始", () => {
     const e = makeEngine(5);
     finishSetup(e);
     e.turnPhase = "AwaitingDecision";
@@ -317,19 +293,21 @@ describe("事件流(#375):回合推进与轮次", () => {
     const before = e.round;
     e.turnPhase = "AwaitingDecision";
     e.submitCommand({ type: "endDecision" }); // 末座收尾 → 回到轮次锚点(新命令弃上一批)
-    const events = e.snapshot().events;
-    expect(kinds(events).slice(0, 5)).toEqual([
+    expect(kinds(e.snapshot().events)).toEqual([
       "turnEnded",
       "roundEnded",
-      "roundStarted",
-      "turnStarted",
-      "jinnangDrawn",
+      "roundSkillDraftOpened",
     ]);
+    const events = answerRoundSkillDraft(e);
+    const turns = events.filter(({ kind }) =>
+      ["roundStarted", "turnStarted", "jinnangDrawn"].includes(kind),
+    );
+    expect(kinds(turns)).toEqual(["roundStarted", "turnStarted", "jinnangDrawn"]);
     expect(e.round).toBe(before + 1);
   });
 });
 
-describe("事件流(#375):破产、招贤、珍宝交割", () => {
+describe("事件流(#375):破产、珍宝交割", () => {
   it("无可变卖资产付不起 → playerBankrupt(善后完成点产出)", () => {
     const e = makeEngine(5);
     finishSetup(e);
@@ -349,26 +327,6 @@ describe("事件流(#375):破产、招贤、珍宝交割", () => {
     });
     expect(events[1]).toMatchObject({ kind: "playerBankrupt", seat: e.players.indexOf(mover) });
     expect(mover.isBankrupt).toBe(true);
-  });
-
-  it("招贤城选定名将后先宣告入麾下，再挂起城池交易决策", () => {
-    const e = makeEngine(5);
-    finishSetup(e);
-    const t = testEngine(e);
-    const mover = e.activePlayer;
-    const recruitCity = MAP.board.tiles.find((tile) => tile.event === "hero")!;
-    t.landActiveAt(recruitCity.index);
-    expect(phaseOf(e)).toBe("AwaitingHeroPick");
-    beginGameEventBatch(e);
-    const expectedHeroId = e.offeredHeroes[0].def.id;
-    e.resolveHeroPick(0);
-    const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["heroRecruited", "landingResolved"]);
-    expect(events[0]).toMatchObject({
-      kind: "heroRecruited",
-      seat: e.players.indexOf(mover),
-      heroId: expectedHeroId,
-    });
   });
 
   it("公道买卖交割产出 [propertyUpgraded, treasureGained, treasureSold, treasureTraded, turnEnded, turnStarted]", () => {

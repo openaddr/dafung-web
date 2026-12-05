@@ -2,12 +2,11 @@
 import { Button } from "@base-ui/react/button";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { VictoryReason } from "@dafung/core/engine/authority";
-import { heroById } from "@dafung/core/engine/heroes";
+import { skillById } from "@dafung/core/engine/skills";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import { MatchHeroPortrait } from "@app/components/card/MatchHeroCardFace";
 import { useFxStore } from "@app/fx/fxStore";
 import { finishPresentation } from "@app/fx/orchestrator";
 import { UI } from "@app/fx/timings";
@@ -239,7 +238,6 @@ function VictoryScroll({
   onSealLanded: () => void;
 }) {
   const { winner, seatBoard, round } = result;
-  const heroes = winner.heroes.map(({ heroId }) => heroById(heroId));
   return (
     <section className="victory-scroll" aria-label="胜者画卷">
       <h1 data-testid={T.victoryTitle} className="victory-heading font-brush">
@@ -262,21 +260,14 @@ function VictoryScroll({
           获胜
         </span>
       </h1>
-      <div className={heroes.length === 0 ? "victory-art" : "victory-art has-heroes"}>
+      <div className="victory-art">
         <VictoryCapital winner={winner} seatBoard={seatBoard} />
-        {heroes.length > 0 && (
-          <div
-            className="victory-heroes victory-step victory-step-sub"
-            role="group"
-            aria-label="胜者名将"
-          >
-            {heroes.map((hero) => (
-              <figure key={hero.id} className="victory-hero">
-                <MatchHeroPortrait hero={hero} />
-                <figcaption>{hero.name}</figcaption>
-              </figure>
+        {winner.heldSkills.length > 0 && (
+          <ul className="victory-skills victory-step victory-step-sub" aria-label="胜者技能">
+            {winner.heldSkills.map(({ skillId }) => (
+              <li key={skillId}>{skillById(skillId).name}</li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
       <div data-testid={T.victoryInfo} className="victory-facts victory-step victory-step-info">

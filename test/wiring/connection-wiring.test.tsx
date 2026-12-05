@@ -9,7 +9,6 @@ import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
-  armHero,
   armPhase,
   giveJinnang,
   giveTreasure,
@@ -18,10 +17,8 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
-import { heroDismissalOptionsOf } from "@dafung/core/room/roster-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { useGameStore } from "@app/store/gameStore";
@@ -544,7 +541,6 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   placePlayer(authority, 0, 16);
   grantProperty(authority, 1, "prop-hangu", 1);
   giveJinnang(authority, 1, ["半路杀出"]);
-  giveTreasure(authority, 1, [makeSkillBook("jixing")]);
   pinDice(authority, "march", [2]);
   pinDice(authority, "duel", [6, 1]);
   setupGameArchive(authority.gameId);
@@ -611,90 +607,6 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   expect(settings.closest("[inert]") !== null).toBe(true);
 });
 
-it("反识破窗内的遣散先收到回执时保留倒计时，新决策点到达后仍可应答", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
-  const { GameScreen } = await import("@app/screens/game/GameScreen");
-  const authority = startAuthority();
-  while (authority.phase === "Setup") {
-    expect(
-      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
-    ).toBe(true);
-  }
-  armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
-  armHero(authority, 1, "zhouyu", ["yingzi"]);
-  giveJinnang(authority, 0, ["识破诡计"]);
-  giveJinnang(authority, 1, ["横征暴敛", "识破诡计"]);
-  authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
-  authority.submitCommand({
-    type: "respondReaction",
-    seat: 0,
-    use: true,
-    cardId: "识破诡计",
-    handIndex: 0,
-  });
-  const initial = authority.pendingReaction;
-  if (initial?.view.kind !== "jinnang" || initial.view.counter === undefined)
-    throw new Error("权威未开反识破窗");
-  const { seq } = initial;
-  const decisionOptions = () => ({
-    ...reactionChoicesForSeat(authority, 1),
-    heroDismissals: heroDismissalOptionsOf(authority),
-  });
-  setupGameArchive(authority.gameId);
-  await controller.joinRoom(ROOM.roomId);
-  const socket = sockets[0];
-  const clock = installControlledClock({ monotonic: true });
-  connectionClock = clock;
-  await act(async () => {
-    socket.open();
-    socket.receive({
-      type: "snapshot",
-      ...ROOM,
-      seatCount: authority.players.length,
-      ...projectSeatSummary(authority, 1),
-      started: true,
-      decisionPoint: "反识破遣散前",
-      decisionOptions: decisionOptions(),
-      reactionTiming: { seq, remainingMs: 6000 },
-    });
-    root = createRoot(container);
-    root.render(<GameScreen />);
-  });
-  await click(TESTIDS.reactionMinimize);
-  const entry = control(TESTIDS.reactionEntry);
-  expect(entry.disabled).toBe(false);
-  await click(TESTIDS.pileHeroes);
-  await click(TESTIDS.heroDismiss("zhouyu"));
-  await click(TESTIDS.heroDismiss("zhouyu"));
-  const sent = socket.sent.at(-1);
-  if (sent?.submission.cmd.type !== "dismissHero") throw new Error("客户端未发送遣散");
-  expect(entry.disabled).toBe(true);
-  const { cmd, submissionId } = sent.submission;
-  authority.submitCommand(cmd);
-  expect(authority.players[1].heroes).toEqual([]);
-  expect(authority.pendingReaction?.seq).toBe(seq);
-  await act(async () =>
-    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
-  );
-  expect(control(TESTIDS.reactionEntry)).toBe(entry);
-  await clock.advance(1100);
-  expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
-  await act(async () =>
-    socket.receive({
-      type: "events",
-      progress: seatProgressOf(authority),
-      decisionPoint: "反识破遣散后",
-      decisionOptions: decisionOptions(),
-      reactionTiming: { seq, remainingMs: 4900 },
-      events: redactEvents(authority.gameEvents, 1),
-    }),
-  );
-  expect(control(TESTIDS.reactionEntry)).toBe(entry);
-  expect(entry.disabled).toBe(false);
-  await click(TESTIDS.reactionEntry);
-  expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
-});
-
 it("提交后断线和校准期间保留清算正文与草选，拒绝回执后恢复操作", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
@@ -705,7 +617,8 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
     ).toBe(true);
   }
   armPhase(authority, { activeIndex: 1 });
-  giveTreasure(authority, 1, [makeSkillBook("jixing")]);
+  const hu = authority.treasureDeck.find(({ name }) => name === "小斛")!;
+  giveTreasure(authority, 1, [hu]);
   setCash(authority, 1, 500);
   armDebt(authority, 600, 0);
   setupGameArchive(authority.gameId);
@@ -731,7 +644,7 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
   ].find((tab) => tab.textContent === "珍宝");
   if (treasureTab === undefined) throw new Error("清算缺少珍宝分类");
   await act(async () => treasureTab.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  const asset = SCROLL_TESTIDS.bankruptcyAsset("treasure", "skillbook-jixing");
+  const asset = SCROLL_TESTIDS.bankruptcyAsset("treasure", "hu");
   const viewport = () => control(asset).closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
   await click(asset);
   const originalViewport = viewport();
@@ -757,9 +670,7 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
   expect(control<HTMLElement>(TESTIDS.connectionBanner).getAttribute("aria-modal")).toBe("true");
   expect(control<HTMLElement>(TESTIDS.connectionBanner).textContent).toContain("正在重新连接…");
   expect(controller.sessionReady).toBe(false);
-  expect(controller.seatView.bankruptcy?.selected).toEqual([
-    { kind: "treasure", id: "skillbook-jixing" },
-  ]);
+  expect(controller.seatView.bankruptcy?.selected).toEqual([{ kind: "treasure", id: hu.id }]);
 
   await act(async () => sockets[1].receive(summary));
   expect(document.querySelector(`[data-testid="${TESTIDS.connectionBanner}"]`)).toBeNull();

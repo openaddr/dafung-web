@@ -28,7 +28,8 @@ export function createPlayer(opts: CreatePlayerOpts): Player {
     skipNextDraw: false,
     resting: false,
     properties: [],
-    heroes: [],
+    heldSkills: [],
+    learnedSkillIds: [],
     treasures: [],
     stamina: STARTING_STAMINA,
     jinnangHand: [], // 锦囊手牌(#122):开局后经抽牌填充

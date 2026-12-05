@@ -4,7 +4,6 @@ import type { RoomRecord } from "@dafung/core/room/room-record";
 import { createClock } from "@sinonjs/fake-timers";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   giveTreasureFromDeck,
@@ -249,9 +248,7 @@ async function playingRoom(
       registry,
       room.roomId,
       engine.currentSetupPlayerIndex,
-      engine.offeredCapitals.find(
-        (index) => (index < 9 || index > 15) && engine.board.at(index).event !== "hero",
-      )!,
+      engine.offeredCapitals.find((index) => index < 9 || index > 15)!,
     );
   }
   await registry.applyCommand(room.roomId, { type: "useJinnang", cardId: null });
@@ -561,52 +558,6 @@ it("落到无主城，事件批与重连摘要均可恢复购地抉择", async (
   }
 });
 
-it("招贤选择闭窗后,真实事件下行进入城池决策并继续回合", async () => {
-  const { registry, room, token, engine, replica, messages, broadcast, sendCommand } =
-    await playingRoom(
-      (authority) => {
-        for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
-        armPhase(authority, { phase: "Playing", turnPhase: "Roll", activeIndex: 3 });
-        const heroCity = authority.board.tiles.find(
-          (tile) =>
-            tile.event === "hero" && !authority.players.some((p) => p.capitalIndex === tile.index),
-        )!;
-        placePlayer(authority, 3, heroCity.index - 1);
-        pinDice(authority, "march", [1]);
-        authority.dice.setRngState(7);
-      },
-      { seatCount: 4 },
-    );
-  try {
-    await registry.applyCommand(room.roomId, { type: "rollAndMove" }, broadcast);
-    await downlinkTurn();
-    expect(replica().snapshot.turnPhase).toBe("AwaitingHeroPick");
-    expect(replica().snapshot.offeredHeroes).toEqual([]);
-    const owner = assembleDownlinkShot(room, new Set([0, 3]), 3, [], true);
-    const ownerView = JSON.parse(owner.snapshot) as Extract<ServerMsg, { type: "snapshot" }>;
-    expect(ownerView.offeredHeroes).toEqual(engine.snapshot().offeredHeroes);
-    expect(ownerView.offeredHeroes).toHaveLength(3);
-    messages.length = 0;
-    expect(await sendCommand({ type: "resolveHeroPick", index: 0 }, 3)).toEqual({ ok: true });
-    expect(stateFrameTypes(messages)).toEqual(["events"]);
-    expect(engine.turnPhase).toBe("AwaitingDecision");
-    expect(replica().snapshot.turnPhase).toBe(engine.turnPhase);
-    expect(replica().snapshot.decisionOwner).toBe(engine.decisionOwner);
-    expect(replica().snapshot.pendingLand).toEqual(engine.pendingLand);
-    expect(replica().snapshot.offeredHeroes).toEqual([]);
-    expect(replica().snapshot.lastLandOutcome).toEqual(
-      projectSeatSummary(engine, 0).lastLandOutcome,
-    );
-    expect(replica().snapshot.players).toEqual(projectSeatSummary(engine, 0).players);
-    const turn = replica().snapshot.turnNumber;
-    expect(await sendCommand({ type: "endDecision" }, engine.decisionOwner)).toEqual({ ok: true });
-    expect(replica().snapshot.turnNumber).toBe(turn + 1);
-    expect(replica().snapshot.turnPhase).toBe(engine.turnPhase);
-  } finally {
-    registry.dismissRoom(room.roomId, token);
-  }
-});
-
 it("首连水合后以事件批续行,非校准节点不恒发快照", async () => {
   const { registry, room, token, engine, replica, messages, broadcast, sendCommand } =
     await playingRoom();
@@ -663,8 +614,8 @@ it("短兵相接归零后放逐、行殇先后下行，副本继续原出牌者�
       giveJinnang(authority, 0, ["短兵相接", "识破诡计"]);
       giveJinnang(authority, 1, []);
       setStamina(authority, 1, 60);
-      armHero(authority, 1, "caopi", ["fangzhu"]);
-      armHero(authority, 0, "caopi", ["xingshang"]);
+      authority.gainSkill(1, "fangzhu");
+      authority.gainSkill(0, "xingshang");
       setStamina(authority, 1, 5);
       grantProperty(authority, 1, "prop-xianyang", 2);
       setDefense(authority, 1, "prop-xianyang", 2);

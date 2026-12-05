@@ -9,8 +9,7 @@
 import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
 import { GAME_EVENT_KINDS, type GameEvent } from "@dafung/core/engine/game-events";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-import { BOT_ATTENDED_PHASES, botAct } from "@dafung/core/engine/bot";
-import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
+import { BOT_ATTENDED_PHASES, botAct, botDecisionSeatOf } from "@dafung/core/engine/bot";
 import { netWorth } from "@dafung/core/engine/networth";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { autoSetup, createEngine, type GameConfig } from "./engine-helpers";
@@ -127,7 +126,7 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
     } else {
       if (!BOT_ATTENDED_PHASES.has(e.turnPhase))
         throw new Error(`${opts.label}:停在场不可驱动相位 ${e.turnPhase}——状态机 bug`);
-      const seat = decisionSeatOf(e);
+      const seat = botDecisionSeatOf(e);
       if (seat < 0) throw new Error(`${opts.label}:决策点无归属(收尾瞬态泄漏进循环)——状态机 bug`);
       if (e.players[seat].isBot) {
         botAct(e);

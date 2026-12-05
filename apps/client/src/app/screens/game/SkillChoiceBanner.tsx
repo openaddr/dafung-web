@@ -1,6 +1,5 @@
 // 组件收口：BannerShell 承接待决卷轴，目标用 Base UI Button，拍板复用 BannerButton。
 import { Button } from "@base-ui/react/button";
-import { MatchHeroCardFace } from "@app/components/card/MatchHeroCardFace";
 import { skillById } from "@dafung/core/engine/skills";
 import type {
   SeatIntent,
@@ -18,7 +17,7 @@ interface SkillChoiceBannerProps {
 
 export function SkillChoiceBanner({ view, interactive, onIntent }: SkillChoiceBannerProps) {
   const { decision, targets, canConfirm, canPass } = view;
-  const { fixedTargetSeat, heroId, skillId } = decision;
+  const { fixedTargetSeat, skillId } = decision;
   const skill = skillById(skillId);
   const fixedTarget =
     fixedTargetSeat === null ? null : decision.targets.find(({ id }) => id === fixedTargetSeat);
@@ -51,7 +50,6 @@ export function SkillChoiceBanner({ view, interactive, onIntent }: SkillChoiceBa
       }
     >
       <div className="skill-choice-content">
-        <MatchHeroCardFace heroId={heroId} size="detail" />
         <div>
           <p className="skill-choice-description" data-testid={TESTIDS.skillChoiceText}>
             {skill.desc}

@@ -1,18 +1,17 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 // 时机框架单测:派发点位正确性 / 座位序×技能序确定性 / scope 四过滤 / cooldown /
 // 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 37 时机各挂点至少一例
 // (18 个新时机的场景构造:peekDie 预读骰面 + landActiveOn 恰落目标格)。
-// 现有 3 名将的行为等价断言(moveBonus+1 / 曹丕+50 / 星彩+20)在 game.test.ts,此处测框架本身。
 import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { EFFECTS } from "@dafung/core/engine/effects";
-import { HEROES, type HeroDef } from "@dafung/core/engine/heroes";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
-import { armHero, sweepTestHeroes, testEngine } from "@dafung/core/engine/testing";
+import { testEngine } from "@dafung/core/engine/testing";
 import {
   armPhase,
   giveJinnang,
@@ -73,8 +72,8 @@ function finishSetup(e: GameEngine) {
 function autoResolve(e: GameEngine) {
   let guard = 0;
   while (e.turnPhase !== "Roll" && e.turnPhase !== "GameOver" && guard++ < 20) {
-    if (e.turnPhase === "AwaitingDecision") e.endDecision();
-    else if (e.turnPhase === "AwaitingHeroPick") e.resolveHeroPick(1); // 选跳过位之外的第 2 项,避免招入名将干扰断言
+    if (e.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(e);
+    else if (e.turnPhase === "AwaitingDecision") e.endDecision();
     else if (e.turnPhase === "AwaitingTreasureOwner") e.resolveTreasureOwner({ type: "skip" });
     else if (e.turnPhase === "AwaitingBankruptcySettle") e.declareBankruptcy();
     else break;
@@ -99,28 +98,17 @@ afterEach(() => {
     if (idx < 0) throw new Error(`测试技 ${s.id} 不在注册表(状态机 bug)`);
     SKILLS.splice(idx, 1);
   }
-  sweepTestHeroes(); // 麾下布场的合成名将同步清退(#785 armHero 配对)
 });
 
-/** 测试用名将:按需构造技能(先注册进 SKILLS 技表再入池;不入招贤池)。
- *  sink 缺省落文件级 pushedSkills(afterEach 统一清退);it 内多局各自清退时传局部
- *  sink(派发确定性测试「两局同构」用,见该用例内注)。 */
-function heroWith(
-  skills: TriggerSkill[],
-  id = "test-hero",
-  sink: TriggerSkill[] = pushedSkills,
-): HeroDef {
-  for (const s of skills) {
-    SKILLS.push(s);
-    sink.push(s);
-  }
-  return {
-    id,
-    name: "测试名将",
+/** 建局之前登记本例的技能，afterEach 精确卸载。 */
+function registerSkills(skills: TriggerSkill[]): string[] {
+  SKILLS.push(...skills);
+  pushedSkills.push(...skills);
+  return skills.map(({ id }) => id);
+}
 
-    skillPool: skills.map((s) => s.id),
-    image: "/assets/heroes/hero-zhouyu-sgs.png",
-  };
+function grantSkills(e: GameEngine, seat: number, ids: readonly string[]): void {
+  for (const id of ids) e.gainSkill(seat, id);
 }
 
 /** 得银技能速写(可覆盖 scope/cooldown)。 */
@@ -265,9 +253,11 @@ describe("时机框架:派发点位", () => {
   });
 
   it("TurnStart 触发 +现金技能 → 回合开始现金变化(每人每回合一次)", () => {
+    const firstIds = registerSkills([gain("ts-0", "TurnStart", 100)]);
+    const secondIds = registerSkills([gain("ts-1", "TurnStart", 100)]);
     const e = makeEngine(1);
-    armHero(e, e.players[0], heroWith([gain("ts-0", "TurnStart", 100)]));
-    armHero(e, e.players[1], heroWith([gain("ts-1", "TurnStart", 100)]));
+    grantSkills(e, 0, firstIds);
+    grantSkills(e, 1, secondIds);
     finishSetup(e);
     // 开局首回合只触发首位玩家(= roundAnchor)的技能:现金 = 10000 - 建城费 + 100
     const first = e.roundAnchor;
@@ -282,15 +272,12 @@ describe("时机框架:派发点位", () => {
   });
 
   it("RoundEnd/RoundStart 仅在轮次交替时各触发一次,subject=轮次锚点", () => {
+    const ids = registerSkills([
+      gain("re", "RoundEnd", 10, { scope: "any" }),
+      gain("rs", "RoundStart", 10, { scope: "any" }),
+    ]);
     const e = makeEngine(1);
-    armHero(
-      e,
-      e.players[0],
-      heroWith([
-        gain("re", "RoundEnd", 10, { scope: "any" }),
-        gain("rs", "RoundStart", 10, { scope: "any" }),
-      ]),
-    );
+    grantSkills(e, 0, ids);
     finishSetup(e);
     playFullRound(e);
     expect(e.round).toBe(2);
@@ -319,31 +306,30 @@ describe("时机框架:派发点位", () => {
       return true;
     };
     try {
+      const ids = registerSkills([
+        {
+          id: "cap-before",
+          name: "测试技",
+          desc: "技效",
+          when: "BeforeMarch",
+          stage: "during",
+          effect: "test-capture",
+          scope: "any",
+        },
+        {
+          id: "cap-after",
+          name: "测试技",
+          desc: "技效",
+          when: "AfterMarch",
+          stage: "during",
+          effect: "test-capture",
+          scope: "any",
+        },
+      ]);
       const e = makeEngine(1);
-      const captureHero = () =>
-        heroWith([
-          {
-            id: "cap-before",
-            name: "测试技",
-            desc: "技效",
-            when: "BeforeMarch",
-            stage: "during",
-            effect: "test-capture",
-            scope: "any",
-          },
-          {
-            id: "cap-after",
-            name: "测试技",
-            desc: "技效",
-            when: "AfterMarch",
-            stage: "during",
-            effect: "test-capture",
-            scope: "any",
-          },
-        ]);
       // 两位玩家都挂(首动者由 seed 决定,capture 技能只在本人行军时留痕)
-      armHero(e, e.players[0], captureHero());
-      armHero(e, e.players[1], captureHero());
+      grantSkills(e, 0, ids);
+      grantSkills(e, 1, ids);
       finishSetup(e);
       const mover = e.activePlayer;
       const from = mover.position;
@@ -368,49 +354,23 @@ describe("时机框架:确定性与 scope", () => {
       { name: "B", isBot: false, guohao: "蜀" },
       { name: "C", isBot: false, guohao: "吴" },
     ];
-    const run = (): string[] => {
-      // 两局必须同构:合成技/合成将不清退,第二局的 SKILLS 留重复项、HEROES 留已登记
-      // test-hero(armHero 只在首推时写 recruitedHeroIds)——招贤候选池变 5 候选,骰流
-      // 分叉 = 假漂移(关中 6 回合窗口踩到卧龙岗实锤)。每局收尾按 afterEach 同款清退
-      // (清退异常记录到 finally 外抛,lint no-unsafe-finally)。
-      const pushed: TriggerSkill[] = [];
-      let leaked: string | null = null;
-      let seq: string[] = [];
-      try {
-        const e = makeEngine(7, seats);
-        [0, 1, 2].forEach((seat) =>
-          armHero(
-            e,
-            e.players[seat],
-            heroWith(
-              [
-                gain(`p${seat}-a`, "DieRolled", 1, { scope: "any" }),
-                gain(`p${seat}-b`, "DieRolled", 2, { scope: "any" }),
-              ],
-              "test-hero",
-              pushed,
-            ),
-          ),
-        );
-        finishSetup(e);
-        for (let t = 0; t < 6 && !e.isOver; t++) {
-          passJinnang(e).rollAndMove();
-          autoResolve(e);
-        }
-        seq = e.log
-          .filter((l) => l.category === "skill")
-          .map((l) => l.detail.match(/skill=(\S+)/)![1]);
-      } finally {
-        while (pushed.length > 0) {
-          const s = pushed.pop()!;
-          const idx = SKILLS.indexOf(s);
-          if (idx < 0) leaked = s.id;
-          else SKILLS.splice(idx, 1);
-        }
-        sweepTestHeroes();
+    const perSeat = seats.map((_, seat) =>
+      registerSkills([
+        gain(`p${seat}-a`, "DieRolled", 1, { scope: "any" }),
+        gain(`p${seat}-b`, "DieRolled", 2, { scope: "any" }),
+      ]),
+    );
+    const run = () => {
+      const e = makeEngine(7, seats);
+      perSeat.forEach((ids, seat) => grantSkills(e, seat, ids));
+      finishSetup(e);
+      for (let i = 0; i < 6; i++) {
+        passJinnang(e).rollAndMove();
+        autoResolve(e);
       }
-      if (leaked) throw new Error(`测试技 ${leaked} 不在注册表(状态机 bug)`);
-      return seq;
+      return e.log
+        .filter((line) => line.detail.startsWith("skillFire "))
+        .map((line) => line.detail.match(/skill=(\S+)/)![1]);
     };
     const seq1 = run();
     const seq2 = run();
@@ -420,71 +380,35 @@ describe("时机框架:确定性与 scope", () => {
     expect(seq1.slice(0, 6)).toEqual(["p0-a", "p0-b", "p1-a", "p1-b", "p2-a", "p2-b"]);
   });
 
-  it("派发序重钉(#785):座位序 × 麾下槽位序 × 槽内已授技序;同 seed 重放一致", () => {
-    const run = (): string[] => {
-      const e = makeEngine(7);
-      armHero(
-        e,
-        e.players[0],
-        heroWith([
-          gain("s0-a", "DieRolled", 1, { scope: "any" }),
-          gain("s0-b", "DieRolled", 1, { scope: "any" }),
-        ]),
-      );
-      armHero(e, e.players[0], heroWith([gain("s0-c", "DieRolled", 1, { scope: "any" })]));
-      armHero(e, e.players[1], heroWith([gain("s1-a", "DieRolled", 1, { scope: "any" })]));
-      finishSetup(e);
-      e.dispatchMoment("DieRolled", { subject: 0, die: 6 });
-      return e.log
-        .filter((l) => l.category === "skill")
-        .map((l) => l.detail.match(/skill=(\S+)/)![1]);
-    };
-    // 座位 0 的槽 1(s0-a→s0-b)先于槽 2(s0-c),再轮座位 1——槽位序是新的中层序
-    expect(run()).toEqual(["s0-a", "s0-b", "s0-c", "s1-a"]);
-    expect(run()).toEqual(run()); // 同 seed 重放:序列逐字一致
-  });
-
-  it("冷却实例化(#785):同玩家两槽同名技冷却互不影响(各槽各账)", () => {
+  it("两席同名被动技各自进入冷却", () => {
+    const ids = registerSkills([gain("cd", "CashLost", 7, { cooldown: 2, scope: "any" })]);
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.players[0];
-    const skill = gain("cd", "CashLost", 7, { cooldown: 2, scope: "any" });
-    armHero(e, p, heroWith([skill], "twin-a"), ["cd"]);
-    armHero(e, p, heroWith([skill], "twin-b"), ["cd"]); // 两槽同名技(生产形:周瑜+星彩同持擂鼓)
-    p.heroes[0].lastFired["cd"] = e.round; // 布场:槽 A 本轮已击发,槽 B 空账
-    const frozen = p.heroes[0].lastFired["cd"];
-    const cash0 = p.cash;
-    e.dispatchMoment("CashLost", { subject: 0, amount: 100 });
-    expect(p.cash).toBe(cash0 + 7); // 仅槽 B 击发(玩家级旧账会让两槽同哑)
-    expect(p.heroes[0].lastFired["cd"]).toBe(frozen); // 槽 A 账未被本派改写
-    expect(p.heroes[1].lastFired["cd"]).toBe(e.round); // 槽 B 独立记账
-    e.round += 1;
-    const cash1 = p.cash;
-    e.dispatchMoment("CashLost", { subject: 0, amount: 100 });
-    expect(p.cash).toBe(cash1); // 两槽各在各的冷却里:同名技两账互不代偿
-    e.round += 1;
-    const cash2 = p.cash;
-    e.dispatchMoment("CashLost", { subject: 0, amount: 100 });
-    expect(p.cash).toBe(cash2 + 14); // 两槽同时解冻、各击发一次(实例对称复活)
+    grantSkills(e, 0, ids);
+    e.dispatchMoment("CashLost", { subject: 0 });
+    grantSkills(e, 1, ids);
+    const balances = e.players.map(({ cash }) => cash);
+    e.dispatchMoment("CashLost", { subject: 0 });
+    expect(e.players.map(({ cash }) => cash)).toEqual([balances[0], balances[1] + 7]);
+    e.round += 2;
+    e.dispatchMoment("CashLost", { subject: 0 });
+    expect(e.players.map(({ cash }) => cash)).toEqual([balances[0] + 7, balances[1] + 14]);
   });
 
   it("scope 四过滤:self/others/any/actor(缺省=self)", () => {
+    const ids = registerSkills([
+      gain("sc-self", "CashLost", 11, { scope: "self" }),
+      gain("sc-others", "CashLost", 22, { scope: "others" }),
+      gain("sc-any", "CashLost", 33, { scope: "any" }),
+      gain("sc-actor", "CashLost", 44, { scope: "actor" }),
+      gain("sc-default", "CashLost", 55), // 缺省 = self
+    ]);
     const e = makeEngine(1);
     finishSetup(e);
     const active = e.activeIndex;
     const holderSeat = 1 - active; // 非当前行动玩家的持有者
     const holder = e.players[holderSeat];
-    armHero(
-      e,
-      holder,
-      heroWith([
-        gain("sc-self", "CashLost", 11, { scope: "self" }),
-        gain("sc-others", "CashLost", 22, { scope: "others" }),
-        gain("sc-any", "CashLost", 33, { scope: "any" }),
-        gain("sc-actor", "CashLost", 44, { scope: "actor" }),
-        gain("sc-default", "CashLost", 55), // 缺省 = self
-      ]),
-    );
+    grantSkills(e, holderSeat, ids);
     let cash = holder.cash;
     // 主体=当前行动玩家(≠属主):others/any/actor 触发,self 与缺省不触发
     e.dispatchMoment("CashLost", { subject: active, amount: 100 });
@@ -498,15 +422,16 @@ describe("时机框架:确定性与 scope", () => {
 
 describe("时机框架:冷却 / 破产 / 防护", () => {
   it("cooldown 生效:冷却内不触发,冷却完再触发(单位=轮,键=skill.id)", () => {
+    const ids = registerSkills([gain("cd", "CashLost", 7, { cooldown: 2 })]);
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.players[0];
-    armHero(e, p, heroWith([gain("cd", "CashLost", 7, { cooldown: 2 })])); // 缺省 scope=self
+    grantSkills(e, 0, ids); // 缺省 scope=self
     const cash0 = p.cash;
     e.round = 1;
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 7); // 首次触发
-    expect(p.heroes[0].lastFired["cd"]).toBe(1);
+    expect(p.heldSkills[0].lastFiredRound).toBe(1);
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 7); // 同轮再派发:冷却内不触发
     e.round = 2;
@@ -515,19 +440,16 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
     e.round = 3;
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 14); // 3-1=2 ≥ 2:冷却完再触发
-    expect(p.heroes[0].lastFired["cd"]).toBe(3);
+    expect(p.heldSkills[0].lastFiredRound).toBe(3);
     e.round = 4;
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 14); // 4-3=1 < 2:又进冷却
   });
 
   it("真实对局中的 cooldown:RoundStart 冷却 2 轮的技能每 2 轮触发一次", () => {
+    const ids = registerSkills([gain("rc", "RoundStart", 10, { cooldown: 2, scope: "any" })]);
     const e = makeEngine(1);
-    armHero(
-      e,
-      e.players[0],
-      heroWith([gain("rc", "RoundStart", 10, { cooldown: 2, scope: "any" })]),
-    );
+    grantSkills(e, 0, ids);
     finishSetup(e);
     playFullRound(e); // round 1→2:触发(无冷却记录),槽内 lastFired=2
     playFullRound(e); // round 2→3:3-2=1 < 2 不触发
@@ -537,12 +459,13 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
   });
 
   it("破产玩家的技能不触发", () => {
+    const ids = registerSkills([gain("bk", "CashLost", 99, { scope: "any" })]);
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.players[0];
     const cash0 = p.cash;
+    grantSkills(e, 0, ids);
     p.isBankrupt = true;
-    armHero(e, p, heroWith([gain("bk", "CashLost", 99, { scope: "any" })]));
     e.dispatchMoment("CashLost", { subject: 1, amount: 100 });
     expect(p.cash).toBe(cash0);
     expect(fireCount(e, "bk")).toBe(0);
@@ -554,23 +477,20 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
       return true;
     };
     try {
+      const ids = registerSkills([
+        {
+          id: "rec",
+          name: "测试技",
+          desc: "技效",
+          when: "CashLost",
+          stage: "during",
+          effect: "test-recursive",
+          scope: "any",
+        },
+      ]);
       const e = makeEngine(1);
       finishSetup(e);
-      armHero(
-        e,
-        e.players[0],
-        heroWith([
-          {
-            id: "rec",
-            name: "测试技",
-            desc: "技效",
-            when: "CashLost",
-            stage: "during",
-            effect: "test-recursive",
-            scope: "any",
-          },
-        ]),
-      );
+      grantSkills(e, 0, ids);
       expect(() => e.dispatchMoment("CashLost", { subject: 1 })).toThrow(/嵌套超过 2 层/);
     } finally {
       delete EFFECTS["test-recursive"];
@@ -583,23 +503,20 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
       return true;
     };
     try {
+      const ids = registerSkills([
+        {
+          id: "nest",
+          name: "测试技",
+          desc: "技效",
+          when: "CashLost",
+          stage: "during",
+          effect: "test-nested-once",
+          scope: "any",
+        },
+      ]);
       const e = makeEngine(1);
       finishSetup(e);
-      armHero(
-        e,
-        e.players[0],
-        heroWith([
-          {
-            id: "nest",
-            name: "测试技",
-            desc: "技效",
-            when: "CashLost",
-            stage: "during",
-            effect: "test-nested-once",
-            scope: "any",
-          },
-        ]),
-      );
+      grantSkills(e, 0, ids);
       e.dispatchMoment("CashLost", { subject: 1 }); // 不抛
       expect(fireCount(e, "nest")).toBe(1);
     } finally {
@@ -608,76 +525,69 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
   });
 
   it("未知 EffectId 抛错(注册表查不到=数据 bug,零兜底)", () => {
+    const ids = registerSkills([
+      {
+        id: "bad",
+        name: "测试技",
+        desc: "技效",
+        when: "CashLost",
+        stage: "during",
+        effect: "no-such-effect",
+      },
+    ]);
     const e = makeEngine(1);
     finishSetup(e);
-    armHero(
-      e,
-      e.players[0],
-      heroWith([
-        {
-          id: "bad",
-          name: "测试技",
-          desc: "技效",
-          when: "CashLost",
-          stage: "during",
-          effect: "no-such-effect",
-        },
-      ]),
-    );
+    grantSkills(e, 0, ids);
     expect(() => e.dispatchMoment("CashLost", { subject: 0 })).toThrow(/未知效果/);
   });
 
   it("效果必填参数缺失抛错(零兜底)", () => {
+    const ids = registerSkills([
+      {
+        id: "no-params",
+        name: "测试技",
+        desc: "技效",
+        when: "CashLost",
+        stage: "during",
+        effect: "gainCash",
+        params: {},
+      },
+    ]);
     const e = makeEngine(1);
     finishSetup(e);
-    armHero(
-      e,
-      e.players[0],
-      heroWith([
-        {
-          id: "no-params",
-          name: "测试技",
-          desc: "技效",
-          when: "CashLost",
-          stage: "during",
-          effect: "gainCash",
-          params: {},
-        },
-      ]),
-    );
+    grantSkills(e, 0, ids);
     expect(() => e.dispatchMoment("CashLost", { subject: 0 })).toThrow(/参数缺失/);
   });
 });
 
 describe("时机框架:效果注册表(行为等价)", () => {
   it("moveBonus 效果:BeforeMarch 累计行军加成(多技能叠加)", () => {
+    const ids = registerSkills([
+      {
+        id: "mb-a",
+        name: "测试技",
+        desc: "技效",
+        when: "BeforeMarch",
+        stage: "during",
+        effect: "moveBonus",
+        params: { steps: 1 },
+        scope: "self",
+      },
+      {
+        id: "mb-b",
+        name: "测试技",
+        desc: "技效",
+        when: "BeforeMarch",
+        stage: "during",
+        effect: "moveBonus",
+        params: { steps: 2 },
+        scope: "self",
+      },
+    ]);
     const e = makeEngine(1);
-    const withBonus = () =>
-      heroWith([
-        {
-          id: "mb-a",
-          name: "测试技",
-          desc: "技效",
-          when: "BeforeMarch",
-          stage: "during",
-          effect: "moveBonus",
-          params: { steps: 1 },
-          scope: "self",
-        },
-        {
-          id: "mb-b",
-          name: "测试技",
-          desc: "技效",
-          when: "BeforeMarch",
-          stage: "during",
-          effect: "moveBonus",
-          params: { steps: 2 },
-          scope: "self",
-        },
-      ]);
     // 两位玩家都挂(scope=self,首动者由 seed 决定,其本人掷骰时两个技能叠加)
-    armHero(e, e.players[0], withBonus());
-    armHero(e, e.players[1], withBonus());
+    grantSkills(e, 0, ids);
+    grantSkills(e, 1, ids);
     finishSetup(e);
     passJinnang(e).rollAndMove();
     autoResolve(e);
@@ -686,42 +596,40 @@ describe("时机框架:效果注册表(行为等价)", () => {
   });
 
   it("gainIfFace 效果:DieRolled 骰面匹配才生效,不匹配静默跳过(不记战报/冷却)", () => {
+    const ids = registerSkills([
+      {
+        id: "gif",
+        name: "测试技",
+        desc: "技效",
+        when: "DieRolled",
+        stage: "during",
+        effect: "gainIfFace",
+        params: { face: 6, amount: 20 },
+        scope: "any",
+      },
+    ]);
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.players[0];
-    armHero(
-      e,
-      p,
-      heroWith([
-        {
-          id: "gif",
-          name: "测试技",
-          desc: "技效",
-          when: "DieRolled",
-          stage: "during",
-          effect: "gainIfFace",
-          params: { face: 6, amount: 20 },
-          scope: "any",
-        },
-      ]),
-    );
+    grantSkills(e, 0, ids);
     const cash0 = p.cash;
     e.dispatchMoment("DieRolled", { subject: 0, die: 6 });
     expect(p.cash).toBe(cash0 + 20);
-    expect(p.heroes[0].lastFired["gif"]).toBe(e.round); // 生效才记冷却
-    delete p.heroes[0].lastFired["gif"];
+    expect(p.heldSkills[0].lastFiredRound).toBe(e.round); // 生效才记冷却
+    e.round += 1;
     const cash1 = p.cash;
     e.dispatchMoment("DieRolled", { subject: 0, die: 3 });
     expect(p.cash).toBe(cash1); // 条件不满足:无现金变化
-    expect(p.heroes[0].lastFired["gif"]).toBeUndefined(); // 也不记冷却
+    expect(p.heldSkills[0].lastFiredRound).toBe(e.round - 1); // 也不记冷却
   });
 });
 
 describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
   it("SetupComplete→GameStart→TurnStart:主体依次=最后落子者/roundAnchor/roundAnchor,GameStart 可挂技能", () => {
+    const ids = registerSkills([gain("gs", "GameStart", 100, { scope: "any" })]);
     const e = makeEngine(1);
     const entries = recordMomentCtx(e);
-    armHero(e, e.players[0], heroWith([gain("gs", "GameStart", 100, { scope: "any" })]));
+    grantSkills(e, 0, ids);
     finishSetup(e);
     const lastPicker = e.draftOrder[e.draftOrder.length - 1];
     expect(entries.map((x) => x.moment)).toEqual([
@@ -738,7 +646,7 @@ describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
     expect(entries[3].ctx.subject).toBe(e.roundAnchor); // GameStart:对局开始,主体=首动者
     expect(entries[4].ctx.subject).toBe(e.roundAnchor); // TurnStart:开局首回合
     expect(entries[5].ctx).toEqual({ subject: e.roundAnchor, count: 1 }); // 首回合摸牌
-    expect(fireCount(e, "gs")).toBe(1); // GameStart 已可挂技能(选都完成前的英雄池注入)
+    expect(fireCount(e, "gs")).toBe(1); // 开局时触发选都前授予的技能
   });
 
   it("GameOver(净资产达标):endTurn 胜负判定确定处派发,主体=胜者,为终局最后一个时机", () => {
@@ -770,39 +678,38 @@ describe("时机框架:掷骰与行军细化(BeforeRoll)", () => {
       return true;
     };
     try {
+      const ids = registerSkills([
+        {
+          id: "cap-march",
+          name: "测试技",
+          desc: "技效",
+          when: "BeforeMarch",
+          stage: "during",
+          effect: "test-capture",
+          scope: "any",
+        },
+        {
+          id: "cap-roll",
+          name: "测试技",
+          desc: "技效",
+          when: "BeforeRoll",
+          stage: "during",
+          effect: "test-capture",
+          scope: "any",
+        },
+        {
+          id: "cap-die",
+          name: "测试技",
+          desc: "技效",
+          when: "DieRolled",
+          stage: "during",
+          effect: "test-capture",
+          scope: "any",
+        },
+      ]);
       const e = makeEngine(1);
-      const captureHero = () =>
-        heroWith([
-          {
-            id: "cap-march",
-            name: "测试技",
-            desc: "技效",
-            when: "BeforeMarch",
-            stage: "during",
-            effect: "test-capture",
-            scope: "any",
-          },
-          {
-            id: "cap-roll",
-            name: "测试技",
-            desc: "技效",
-            when: "BeforeRoll",
-            stage: "during",
-            effect: "test-capture",
-            scope: "any",
-          },
-          {
-            id: "cap-die",
-            name: "测试技",
-            desc: "技效",
-            when: "DieRolled",
-            stage: "during",
-            effect: "test-capture",
-            scope: "any",
-          },
-        ]);
-      armHero(e, e.players[0], captureHero());
-      armHero(e, e.players[1], captureHero());
+      grantSkills(e, 0, ids);
+      grantSkills(e, 1, ids);
       finishSetup(e);
       const calls = recordMoments(e);
       passJinnang(e).rollAndMove();
@@ -825,27 +732,24 @@ describe("时机框架:掷骰与行军细化(BeforeRoll)", () => {
 
 describe("时机框架:落格与路径(CapitalHalt/LandedOnProperty/PassedPlayer)", () => {
   it("CapitalHalt:必停都城(AfterMarch 后、驻跸补给前),tileIndex=都城,补给尾随 CashGained", () => {
+    const ids = registerSkills([
+      {
+        id: "mb1",
+        name: "测试技",
+        desc: "技效",
+        when: "BeforeMarch",
+        stage: "during",
+        effect: "moveBonus",
+        params: { steps: 1 },
+        scope: "self",
+      },
+    ]);
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
     const n = e.board.count;
     // 都城前 1 格 + 至少 2 步(挂 +1 加成)→ 途经都城必停(落点非都城)
-    armHero(
-      e,
-      mover,
-      heroWith([
-        {
-          id: "mb1",
-          name: "测试技",
-          desc: "技效",
-          when: "BeforeMarch",
-          stage: "during",
-          effect: "moveBonus",
-          params: { steps: 1 },
-          scope: "self",
-        },
-      ]),
-    );
+    grantSkills(e, e.activeIndex, ids);
     testEngine(e).placeActive((mover.capitalIndex - 1 + n) % n);
     const { supply } = e.capitalSupplyOf(mover);
     const entries = recordMomentCtx(e);
@@ -919,7 +823,7 @@ describe("时机框架:落格与路径(CapitalHalt/LandedOnProperty/PassedPlayer
   });
 });
 
-describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecruited/TreasureGained/TreasureSold/TradeSettled)", () => {
+describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureGained/TreasureSold/TradeSettled)", () => {
   it("PropertyBought:buyProperty 成功尾派发(subject=买家,ctx.propertyId)", () => {
     const e = makeEngine(1);
     finishSetup(e);
@@ -958,22 +862,6 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     expect(pu).toHaveLength(1);
     expect(pu[0].ctx).toEqual({ subject: e.players.indexOf(mover), propertyId: def.id });
     expect(mover.properties.find((h) => h.propertyId === def.id)!.level).toBe(2);
-  });
-
-  it("HeroRecruited:招贤城选定名将后派发(subject=招贤者,ctx.heroId)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => t.event === "hero" && landPathClear(e, t.index))!;
-    const entries = recordMomentCtx(e);
-    landActiveOn(e, tile.index);
-    expect(e.turnPhase).toBe("AwaitingHeroPick");
-    const hid = e.offeredHeroes[0].def.id;
-    e.resolveHeroPick(0);
-    const hr = entries.filter((x) => x.moment === "HeroRecruited");
-    expect(hr).toHaveLength(1);
-    expect(hr[0].ctx).toEqual({ subject: e.players.indexOf(mover), heroId: hid });
-    expect(mover.heroes.some((h) => h.heroId === hid)).toBe(true);
   });
 
   it("CashGained:正落己都城补给派发(subject=诸侯,amount=补给银两)", () => {
@@ -1129,12 +1017,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
     const visitorSeat = e.activeIndex;
     const ownerSeat = (visitorSeat + 1) % 3;
     const caopiSeat = (visitorSeat + 2) % 3;
-    armHero(
-      e,
-      e.players[caopiSeat],
-      HEROES.find((h) => h.id === "caopi")!,
-      ["yuli"], // 池收窄到受试技(#1378 曹丕池换血:渔利现役单属诸葛亮,整池直授不再含渔利)
-    ); // 渔利:他人失银 → +50
+    e.gainSkill(caopiSeat, "yuli"); // 渔利:他人失银 → +50
     const tile = freePropertyTile(e);
     const def = e.catalog.get(tile.propertyId!)!;
     e.players[ownerSeat].properties.push({
@@ -1168,10 +1051,11 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/HeroRecru
 
 describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/BankruptcySettle)", () => {
   it("CashGained 防连锁:效果层得银(grantSkillCash)不再触发 CashGained——技能给钱恰触发一次", () => {
+    const ids = registerSkills([gain("cg-chain", "CashGained", 50, { scope: "any" })]);
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.players[0];
-    armHero(e, p, heroWith([gain("cg-chain", "CashGained", 50, { scope: "any" })]));
+    grantSkills(e, 0, ids);
     const cash0 = p.cash;
     e.dispatchMoment("CashGained", { subject: 1, amount: 100 }); // 模拟经济结算点派发一次
     expect(fireCount(e, "cg-chain")).toBe(1); // 若递归,技能会再次触发(或第 3 层抛错)
@@ -1435,18 +1319,14 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     // ③ 火攻主动技(#1388 城目标域):只扣防，未降级或攻陷
     const e3 = makeEngine(1);
     finishSetup(e3);
-    armHero(
-      e3,
-      e3.activePlayer,
-      HEROES.find((h) => h.id === "zhouyu")!,
-    );
+    e3.gainSkill(e3.activeIndex, "huogong");
     const victimSeat3 = 1 - e3.activeIndex;
     const city3 = giveCity(e3, victimSeat3, 3);
     placePlayer(e3, e3.activeIndex, city3.tileIndex); // 布距离:站上目标城格(distance=0 ≤ 射程 5)
     armJinnang(e3, []);
     const entries3 = recordMomentCtx(e3);
-    e3.resolveHeroSkill("zhouyu", "huogong");
-    e3.resolveHeroSkill("zhouyu", "huogong", [city3.tileIndex]); // 城目标域:提交目标城 tileIndex
+    e3.resolveSkill("huogong");
+    e3.resolveSkill("huogong", [city3.tileIndex]); // 城目标域:提交目标城 tileIndex
     expect(
       e3.players[victimSeat3].properties.find((h) => h.propertyId === city3.propertyId)!.defense,
     ).toBe(fullDefenseOf(3) - 10);
@@ -1490,7 +1370,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
   });
 
   it("AssetsSeized:破产终局恰一派(subject=债主,cities/treasureCount=被收资产);无债主不派、不逐件派", () => {
-    // 有债主:城+宝被收走,一次派发(珍宝经 settleDebt 转移、名将释放非转移,均不逐件)
+    // 有债主:城+宝被收走,一次派发(珍宝经 settleDebt 转移，持有技能随出局移除)
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;

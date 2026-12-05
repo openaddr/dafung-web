@@ -100,8 +100,8 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
         "release.json",
         "maps/index.json",
         ...maps.map((map) => `maps/${map.file}`),
-        "extensions/hero-taishici/manifest.json",
-        "extensions/hero-taishici/index.js",
+        "extensions/skill-pozhen/manifest.json",
+        "extensions/skill-pozhen/index.js",
       ].sort(),
     );
     expect(JSON.parse(readFileSync(join(unpacked, "release.json"), "utf8"))).toEqual({
@@ -110,7 +110,7 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
     });
 
     server = await startServer(unpacked, runtime);
-    expect(server.stdout).toContain("hero-taishici@");
+    expect(server.stdout).toContain("skill-pozhen@");
     expect(await json(server.url, "/health")).toMatchObject({ rooms: 0 });
     expect(await json(server.url, "/help")).toMatchObject({
       env: {

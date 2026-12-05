@@ -1,25 +1,10 @@
-// 组件收口:已收口——手册大弹层,ui/dialog 自组壳+ADR-0031 拖动把手,挂载不夺焦;体部内滚同 #708 规范,顶带 ≥44px 见 ADR-0049;详情叠层零新壳(锦囊/珍宝复用 game 侧 PileShell、名将复用 SkillGlossaryDialog),四签切换语义全在真 button[role=tab] 上(细则 docs/design/组件收口.md)
-// 手册大弹层(#1070,spec #1069 T1;形态决议 ADR-0049):首页「手册」入口点开的
-// 四类玩法内容总览。顶边恒让出 ≥44px，供将来在对局内复用时留出顶栏。
-//   顶带 44px + 底距 20px → 壳高 ≤ 100dvh − 64px(844×390 上 ≤326px),
-//   纵向锚 = 让位区 [44px, 100dvh−20px] 的中点(translate-y(-50%) 居中于该区),
-//   高顶满时顶边恰 44px、底边距视口底 20px。
-// 壳 = ui/dialog 底件自组(T1 交付形制保留;本件已归位 screens/manual 层,#1069
-// 收口时 T2/T3 的详情叠层归 PileShell 复用),形制照 PileShell:题名行兼拖动把手(#674)、挂载不夺焦
-// 内容区 ui/scroll-area
-// 内滚(#708 同规范:头部/签行钉住,体部内滚)。
-// 四签 tab 行:名将/技能/锦囊/珍宝,选中态=金描边+上浮(DESIGN §4.6 状态视觉
-// 通道,无文字标牌);位移/描边过渡走 --dur/--ease token,无自造常驻动画。
-// props={open,onClose} 纯受控,不绑屏不绑路由(游戏内直接复用);签选态存本地 state。
-// 内容=各签目录(珍宝采用图文行册,其余沿既有陈列);壳样式走 tailwind utilities + token
-// arbitrary values,壳皮由底件 paper-skin 承担。
+// 组件收口：手册沿用受控 Dialog、ScrollArea 和拖动把手，三类目录分别展示技能、锦囊、珍宝。
 import { useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { MANUAL_TID } from "./testids";
-import ManualHeroesTab from "./ManualHeroesTab";
 import ManualSkillsTab from "./ManualSkillsTab";
 import ManualJinnangTab from "./ManualJinnangTab";
 import ManualTreasuresTab from "./ManualTreasuresTab";
@@ -31,14 +16,13 @@ interface ManualModalProps {
 }
 
 /** 签键(签序=目录序,spec #1069 决议④)。 */
-type ManualTabKey = "heroes" | "skills" | "jinnang" | "treasures";
+type ManualTabKey = "skills" | "jinnang" | "treasures";
 
 const TABS: ReadonlyArray<{
   key: ManualTabKey;
   label: string;
   tid: string;
 }> = [
-  { key: "heroes", label: "名将", tid: MANUAL_TID.tabHeroes },
   { key: "skills", label: "技能", tid: MANUAL_TID.tabSkills },
   { key: "jinnang", label: "锦囊", tid: MANUAL_TID.tabJinnang },
   { key: "treasures", label: "珍宝", tid: MANUAL_TID.tabTreasures },
@@ -52,7 +36,7 @@ const TAB_CLS =
 
 /** 手册大弹层(#1069 决议③/⑥:入口钮与题名同名「手册」)。 */
 export function ManualModal({ open, onClose }: ManualModalProps) {
-  const [tab, setTab] = useState<ManualTabKey>("heroes");
+  const [tab, setTab] = useState<ManualTabKey>("skills");
   if (!open) return null;
   return (
     <Dialog
@@ -86,7 +70,7 @@ export function ManualModal({ open, onClose }: ManualModalProps) {
             </DialogTitle>
             <RoundClose testid={MANUAL_TID.close} />
           </DialogDragHandle>
-          {/* 四签行(钉住不随滚):选中态=金描边+上浮,无文字标牌(§4.6) */}
+          {/* 分类行(钉住不随滚):选中态=金描边+上浮,无文字标牌(§4.6) */}
           <div
             role="tablist"
             aria-label="手册分类"
@@ -115,7 +99,6 @@ export function ManualModal({ open, onClose }: ManualModalProps) {
             })}
           </div>
           <ScrollArea data-testid={MANUAL_TID.body} className="mt-3 min-h-0 flex-1">
-            {tab === "heroes" && <ManualHeroesTab />}
             {tab === "skills" && <ManualSkillsTab />}
             {tab === "jinnang" && <ManualJinnangTab />}
             {tab === "treasures" && <ManualTreasuresTab />}

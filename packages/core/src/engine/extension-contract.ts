@@ -2,7 +2,6 @@
 // (manifest + 编译后 JS 入口),权威侧加载做裁决、注册进引擎既有注册面。
 // 本文件是包格式的**类型契约 + 接口位总登记**,不含任何运行时逻辑:
 //   - 包目录布局与 manifest 语义(extensions/<包目录>/manifest.json);
-//   - 权威侧贡献形状(名将/效果,注册进 heroes.ts HEROES / effects.ts EFFECTS);
 //   - 第一版不实现能力的接口位清单(ADR-0022 决策 2:架子一次搭全,长位不挖坑)。
 // 服务器磁盘装载器与单机装载器共用 extension-registry.ts 的权威侧注册面。
 //
@@ -11,12 +10,10 @@
 //     <包目录>/                  目录名建议与 manifest.id 一致(不强制,装载按目录扫描)
 //       manifest.json            包清单(下 ExtensionManifest;缺文件/坏 JSON = 装载炸出)
 //       index.js                 权威侧入口(manifest.entry;默认导出 AuthorityContribution)
-//       assets/                  静态资源(立绘图等;数据字段读站点根相对 URL,如 HeroDef.image)
 //       src/                     TS 源(分发 = 编译后 JS;源码供作者维护类型/工具链)
 //
 // ── 接口位总登记(ADR-0022 决策 2;实现状态 2026-11-04)──
-//   ✅ 技能/效果注册     core:技能进 SKILLS 表、名将进 HEROES 池、效果进 EFFECTS
-//                       注册表(extension-registry;名将池按技 id 引用,ADR-0036)
+//   ✅ 技能/效果注册     core:技能进 SKILLS 表、效果进 EFFECTS
 //   ⚰ 动画 handler      已退役(#1064):演出归 ADR-0029 演出中心策展,扩展侧零真实消费
 //   ⚰ 渲染 hook         已退役(#1064):将旗零真实消费,随客户端扩展面整体下线
 //   ⚰ 交互 handler      已退役(#1065):定制问询线整线拆除,choices 通路(ADR-0013)已
@@ -27,9 +24,8 @@
 //   ⚰ 自定义面板        已否决:客户端扩展面已退役(#1064),UI 挂点无承载层
 //   ⚰ 音效              已否决:音效归 ADR-0029 演出中心策展(与动画 handler 同口径)
 //   ⚰ 文案              已否决:文案直接写在包代码内即终态,不设资源表挂点
-//   终态:包能力 = skills + effects + heroes + 图片,新机制一律 core 正常开发。
+//   终态:包能力 = skills + effects,新机制一律 core 正常开发。
 import type { EffectFn } from "./effects";
-import type { HeroDef } from "./heroes";
 import type { SkillDef } from "./skills";
 
 /** 扩展包清单(manifest.json 的解析后形状)。id 是全局唯一键(与已装包/注册冲突即炸);
@@ -46,16 +42,14 @@ export interface ExtensionManifest {
   entry: string;
 }
 
-/** 权威侧贡献(包入口模块的默认导出):技能/名将/效果,经 extension-registry
- *  注册进引擎既有注册面(SKILLS 技表 / HEROES 名将池 / EFFECTS 效果注册表)。
+/** 权威侧贡献(包入口模块的默认导出):技能与效果,经 extension-registry
+ *  注册进引擎既有注册面(SKILLS 技表 / EFFECTS 效果注册表)。
  *  扩展效果同步返回是否生效(EffectFn)，经引擎公共方法改状态。新待决效果由核心逻辑
  *  提供对应时机和可序列化续接。纯逻辑禁 DOM/React，信任作者(ADR-0022)，遵守随机数
  *  与时钟纪律(ADR-0021)。 */
 export interface ExtensionAuthorityContribution {
-  /** 追加进技能表的技能(被动+主动同表,ADR-0036;扩展名将的池可引用核心技)。 */
+  /** 开局纳入全场技能池的主动技、触发型被动技或常驻技能。可以直接登记单项技能。 */
   skills?: SkillDef[];
-  /** 追加进名将池的名将(招贤、锦囊求贤令和快照恢复共用 HEROES；skillPool 声明技能池)。 */
-  heroes?: HeroDef[];
   /** 追加进效果注册表的效果(TriggerSkill.effect 按 id 查用)。 */
   effects?: Record<string, EffectFn>;
 }

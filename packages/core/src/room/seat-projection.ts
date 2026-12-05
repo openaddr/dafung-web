@@ -1,3 +1,4 @@
+import { roundSkillDecisionOf } from "./round-skill-decisions";
 // 客户端投影层 + 下行装配单口(ADR-0016 per-seat 投影的联机侧)——从 room.ts 拆出
 // (模块治理 10/11 #327,纯搬不改),#431 起兼营下行装配与校准触发登记。
 // 大厅/快照视图 + 锦囊暗牌 per-seat 裁剪 + 单拍下行装配(assembleDownlinkShot:
@@ -10,6 +11,8 @@
 // (个人项目,不考虑旧协议兼容;客户端 network-client.ts 同步改。)
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
 import { capitalChoiceOf } from "../engine/setup-flow";
+import { SKILL_SWAP_CARD } from "../engine/jinnang";
+import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
   COMMAND_WARNING_REASONS,
   isLogWarning,
@@ -23,17 +26,14 @@ import {
 } from "../engine/reaction-window";
 import type { GameEvent } from "../engine/game-events";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
-import { HEROES } from "../engine/heroes";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
-import { SKILLS } from "../engine/skills";
-import { createTreasureDeck, SKILL_BOOK_ID_PREFIX } from "../engine/treasures";
+import { createTreasureDeck } from "../engine/treasures";
 import { reactionQueriesSeat } from "../protocol/reaction-choices";
 import { bankruptcyDecisionOf } from "./bankruptcy-decisions";
 import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";
 import { reactionTimingOf } from "./reaction-deadline";
-import { recruitmentDecisionOf } from "./recruitment-decisions";
-import { heroDismissalOptionsOf, skillBookOptionsOf } from "./roster-decisions";
+import { skillSwapDecisionOf } from "./skill-swap-decisions";
 import { skillChoiceDecisionOf } from "./skill-choice-decisions";
 import { treasureDecisionOf } from "./treasure-decisions";
 import type { RoomSession } from "./room";
@@ -129,20 +129,8 @@ function logNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function logCatalogId(value: unknown, catalog: readonly { id: string }[]): string | undefined {
-  return typeof value === "string" && catalog.some(({ id }) => id === value) ? value : undefined;
-}
-
 function logTreasureId(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  if (TREASURE_IDS.has(value)) return value;
-  if (
-    value.startsWith(SKILL_BOOK_ID_PREFIX) &&
-    logCatalogId(value.slice(SKILL_BOOK_ID_PREFIX.length), SKILLS) !== undefined
-  ) {
-    return value;
-  }
-  return undefined;
+  return typeof value === "string" && TREASURE_IDS.has(value) ? value : undefined;
 }
 
 /** 权威记录含上行原文。下行只保留各命令声明的公开字段。 */
@@ -157,11 +145,6 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
       return { type };
     case "pickCapital":
       return { type, seat: logNumber(cmd.seat), tileIndex: logNumber(cmd.tileIndex) };
-    case "resolveHeroPick": {
-      if (!("action" in cmd)) return { type, index: logNumber(cmd.index) };
-      if (cmd.action === "seekBook" || cmd.action === "skip") return { type, action: cmd.action };
-      return { type };
-    }
     case "resolveTreasureOwner": {
       const action = cmd.action;
       if (action?.type === "skip") return { type, action: { type: action.type } };
@@ -186,18 +169,12 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
               }))
           : undefined,
       };
-    case "useHeroSkill":
+    case "useSkill":
+    case "chooseRoundSkill":
+    case "resolveSkillSwap":
     case "useJinnang":
       // 选中、选目标与结算走同一命令。公开战报记录宣布和结算结果。
       return null;
-    case "useBookSkill":
-      return {
-        type,
-        treasureId: logTreasureId(cmd.treasureId),
-        heroId: logCatalogId(cmd.heroId, HEROES),
-      };
-    case "dismissHero":
-      return { type, heroId: logCatalogId(cmd.heroId, HEROES) };
     case "respondReaction":
       return { type, use: typeof cmd.use === "boolean" ? cmd.use : undefined };
     case "respondSkillChoice":
@@ -238,11 +215,8 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
       ? { ...line, player: null, brief: "提交反应命令", detail }
       : { ...line, detail };
   }
-  if (line.category === "setup" && line.detail.startsWith("offerHeroes ")) {
-    return { ...line, detail: line.detail.split(" heroes=")[0] };
-  }
   if (line.category !== "system") return line;
-  if (line.detail.startsWith("jinnangCancel ") || line.detail.startsWith("heroSkillCancel "))
+  if (line.detail.startsWith("jinnangCancel ") || line.detail.startsWith("skillCancel "))
     return null;
   if (line.detail.startsWith("reactionWindow kind=jinnang ")) {
     const [announcement, queried] = line.detail.split(" queried=");
@@ -322,15 +296,19 @@ function seatDecisionDetailsOf(
   seat: number,
   decision?: DecisionOptions,
 ): SeatDecisionDetails {
-  if (seat !== e.decisionOwner) return { choices: [], offeredHeroes: [] };
+  const viewer = e.players[seat];
+  const reason =
+    viewer !== undefined && viewer.jinnangHand.includes(SKILL_SWAP_CARD)
+      ? skillSwapUnavailable(e, seat)
+      : undefined;
+  const hand = reason === undefined ? {} : { skillSwapUnavailable: reason };
+  const roundSkillDraft = roundSkillDecisionOf(e, seat);
+  if (e.turnPhase === "AwaitingRoundSkillDraft" || seat !== e.decisionOwner)
+    return { ...hand, roundSkillDraft, choices: [] };
   return {
+    ...hand,
+    roundSkillDraft,
     choices: decision?.kind === "playJinnang" ? [...decision.choices] : e.choicesFor(),
-    offeredHeroes: e.offeredHeroes.map(({ def, skillIds }) => ({
-      id: def.id,
-      name: def.name,
-      image: def.image,
-      skillIds: [...skillIds],
-    })),
   };
 }
 
@@ -378,8 +356,7 @@ function projectSeatSummaryWithLog(
     lastRoll: e.presentation.lastRoll,
     lastMove: e.presentation.lastMove,
     pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
-    pendingSkill:
-      pendingSkill === null ? null : { heroId: pendingSkill.heroId, skillId: pendingSkill.skillId },
+    pendingSkill: pendingSkill === null ? null : { ...pendingSkill },
     ...(e.pendingSkillChoices.length === 0 ? {} : { pendingSkillChoices: e.pendingSkillChoices }),
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
     jinnangDeckCount: e.jinnangDeckCount,
@@ -435,9 +412,6 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *      信息:珍宝列表随快照全员可见(ADR-0016「珍宝不裁」),引擎战报公开记名
  *      (jinnang-execution stealTreasure 的 logEvent),窃宝动作本就公开、被窃珍宝对
  *      失主并非未知(失主清点自己公开列表即知丢哪件);
- *    · 名将族 heroRecruited/playerBankrupt/heroDismissed(#1147 遣散:遣散者/名将/
- *      折书明细皆公开面)/skillFired/heroSkillActivated(麾下名将
- *      是公开信息);
  *    · 锦囊族 jinnangReshuffled(座位+洗回张数:弃堆本明置、洗回张数公开,洗后牌序不外传——
  *      比 ADR-0016 保密口径只少不多)/
  *      jinnangVoided/jinnangRestored/jinnangInflicted/
@@ -505,6 +479,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "turnEnded":
       case "turnStarted":
       case "roundEnded":
+      case "roundSkillDraftOpened":
       case "roundStarted":
       case "gameOver":
       case "diceRolled":
@@ -534,21 +509,20 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "bankruptcySettled":
       case "bankruptcySwept":
       case "assetTransferred":
-      case "heroRecruited":
+      case "skillGained":
       case "playerBankrupt":
-      case "heroDismissed": // #1147 遣散:遣散者/名将/折书明细皆公开面(麾下与招贤池是公开信息,ADR-0016)
       case "skillFired":
-      case "skillChoiceOpened": // 名将、已授技能、标记和触发/目标席均为公开状态。
+      case "skillChoiceOpened": // 已持技能、标记和触发/目标席均为公开状态。
       case "skillChoiceAnswered":
       case "skillMarksChanged":
-      case "skillLearned": // #1146 用书学技:习得者/技/消耗书皆公开面(麾下与珍宝列表不裁,ADR-0016)
-      case "heroSkillActivated":
+      case "skillActivated":
       case "jinnangReshuffled":
       case "jinnangExhausted": // #588:双空落空宣告(零转移纯宣告,无座位外隐私字段)
       case "staminaChanged":
       case "turnSkipped":
       case "turnDrawSkipped":
       case "exhaustionResolved":
+      case "skillSwapOpened":
       case "jinnangPhaseResumed":
       case "duelResolved": // 参与座位、点数与胜者均公开
       case "jinnangVoided":
@@ -598,6 +572,7 @@ export function autopilotDecisionOf(r: RoomSession, seat: number): AutopilotDeci
 }
 
 function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
+  if (e.turnPhase === "AwaitingRoundSkillDraft") return roundSkillDecisionOf(e, seat)!;
   if (e.phase === "Setup") {
     return {
       kind: "pickCapital",
@@ -609,22 +584,20 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
     };
   }
   if (e.turnPhase === "AwaitingJinnang") {
-    const skillBooks = skillBookOptionsOf(e);
     return {
       kind: "playJinnang",
       choices: e.choicesFor(),
       pendingJinnang: e.pendingJinnang,
       pendingSkill: e.pendingSkill,
-      ...(skillBooks.length === 0 ? {} : { skillBooks }),
     };
   }
+  if (e.turnPhase === "AwaitingSkillSwap") return skillSwapDecisionOf(e);
   if (e.turnPhase === "AwaitingDecision") return landDecisionOf(e);
-  if (e.turnPhase === "AwaitingHeroPick") return recruitmentDecisionOf(e);
   if (e.turnPhase === "AwaitingTreasureOwner") return treasureDecisionOf(e);
   if (e.turnPhase === "AwaitingBankruptcySettle") return bankruptcyDecisionOf(e);
   if (e.turnPhase === "AwaitingReaction") return reactionChoicesForSeat(e, seat);
   if (e.turnPhase === "AwaitingSkillChoice") return skillChoiceDecisionOf(e);
-  return { kind: "heroDismissal" };
+  throw new Error(`座位 ${seat} 的决策点没有对应选项：${e.turnPhase}`);
 }
 
 /** 单机和联机按接收座位装配同一种 JSON 下行。事件批携带当次授权，首连、重连和校准
@@ -679,13 +652,8 @@ function assembleSeatDownlinkShot(
   const reactionTiming =
     view != null && reactionQueriesSeat(view, viewerSeat) ? reactionTimingOf(r) : undefined;
   const decisionPoint = seatDecisionPointOf(r, viewerSeat);
-  let decisionOptions: DecisionOptions | undefined;
-  if (e !== null && decisionPoint !== null) {
-    const main = decisionOptionsOf(e, viewerSeat);
-    const heroDismissals =
-      e.phase === "Playing" && viewerSeat === e.activeIndex ? heroDismissalOptionsOf(e) : [];
-    decisionOptions = heroDismissals.length === 0 ? main : { ...main, heroDismissals };
-  }
+  const decisionOptions =
+    e !== null && decisionPoint !== null ? decisionOptionsOf(e, viewerSeat) : undefined;
   const autopilot = autopilotDecisionOf(r, viewerSeat);
   const decisionCursor = {
     decisionPoint,
@@ -740,7 +708,6 @@ function assembleSeatDownlinkShot(
  *  补齐)。 */
 export const CALIBRATION_WINDOWS: ReadonlySet<TurnPhase> = new Set([
   "AwaitingJinnang",
-  "AwaitingHeroPick",
   "AwaitingBankruptcySettle",
 ]);
 /** 同一出牌窗内只有私有目标段推进时，由事件交付完整变更。 */
@@ -826,10 +793,11 @@ export function fingerprint(e: GameEngine): string {
     e.turnNumber,
     e.activeIndex,
     e.currentDraftIndex,
+    e.pendingRoundSkillDraft?.offers.filter((offer) => offer.confirmedSkillId === null).length,
     e.players
       .map(
         (p) =>
-          `${p.cash}:${p.treasures.length}:${p.properties.length}:${p.heroes.length}:${p.position}:${p.skipTurns}`,
+          `${p.cash}:${p.treasures.length}:${p.properties.length}:${p.position}:${p.skipTurns}`,
       )
       .join(","),
   ].join("|");

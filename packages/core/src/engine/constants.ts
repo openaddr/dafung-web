@@ -5,7 +5,7 @@ export const MAX_SEAT_COUNT = 8;
 export const STANDARD_SEAT_COUNT = 6;
 
 // 抽签 1-面数 的汉字签面(签筒主题;骰子机制不变,仅展示;#1390 扩「七」=英姿第七面,
-// 掷骰面数单源 skills.heroDieFaces,签面表长随域扩,呈现面一律按表长消费)
+// 掷骰面数单源 skills.skillDieFaces,签面表长随域扩,呈现面一律按表长消费)
 export const SIGN_FACES = ["一", "二", "三", "四", "五", "六", "七"];
 // 沙盘上一枚或两枚圆棋在城楼两侧的锚点，使用地图坐标。
 export const TOKEN_SLOT_OFFSETS = [
@@ -20,9 +20,6 @@ export const INITIAL_CITY_LEVEL = 1;
 export const MAX_CITY_LEVEL = 4;
 /** 燃烧约定的每次扣防间隔，单位为实际回合。 */
 export const CITY_BURN_TURNS = 3;
-
-// 名将(英雄):每人最多持有的数量
-export const HERO_CAPACITY = 3;
 
 /** 体力上限与开局值(#130):体力增减的夹紧边界。 */
 export const STAMINA_MAX = 100;

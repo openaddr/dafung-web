@@ -1,5 +1,5 @@
 // 组件收口:器物豁免(永久)——卡面选择按钮壳,真 button 零皮零自写交互语义;
-// 手册与招贤候选共用此壳,交互语义(开合)归消费方:
+// 手册用此壳展示可选择的卡面,交互语义(开合)归消费方:
 // props 全透传(testid/title/onClick/style/…),className 追加位点类(如
 // confirming 印条锚位的 relative、珍宝签的 text-left),children=卡面纯展示件。
 // 圆角 7px 统一口径(#1188 S2):可见焦点轮廓贴合卡角。

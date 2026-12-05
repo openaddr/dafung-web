@@ -1,6 +1,5 @@
 import { expect, it } from "bun:test";
 import { extractBatchEvents } from "@app/fx/event-extract";
-import { armHero } from "@dafung/core/engine/planter";
 import {
   submissionMsg,
   type EventBatchMsg,
@@ -34,7 +33,7 @@ async function readSkillAnswer(player: HeadlessPlayer) {
 
 it("放逐由属主草选并确认，越席和非法目标被拒，结算续接原出牌阶段", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
-    armHero(engine, 1, "caopi", ["fangzhu"]);
+    engine.gainSkill(1, "fangzhu");
     engine.damageStamina(1, 70, 0);
   });
   const owner = new HeadlessPlayer(room.id, 1);
@@ -160,7 +159,7 @@ it.each([
   "行殇锁定进入休整的目标，$label 后继续原出牌阶段",
   async ({ intent, resultTarget, restTurns, feedback }) => {
     const room = await openHeadlessTestRoom([], (engine) => {
-      armHero(engine, 2, "caopi", ["xingshang"]);
+      engine.gainSkill(2, "xingshang");
       engine.damageStamina(1, 100, 0);
     });
     const owner = new HeadlessPlayer(room.id, 2);

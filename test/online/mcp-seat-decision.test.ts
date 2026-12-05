@@ -104,7 +104,7 @@ it("只向有权选都的座位交付候选、草选和确认步骤", async () =
   }
 });
 
-it("继续等待同次招募时交付候选的选中与取消", async () => {
+it("两席轮首同时获得选项，先确认的席位等待且另一席可持原授权提交", async () => {
   const rooms = new McpTestRooms();
   try {
     const { credentials: host, clockToken } = rooms.create({
@@ -118,42 +118,55 @@ it("继续等待同次招募时交付候选的选中与取消", async () => {
     await rooms.start(host);
     await pickCapitals(room, [host, guest]);
     await room.advance(clockToken, AUTO_ROLL_DELAY_MS + 1);
+    await act(room, guest, { type: "chooseLand", command: "endDecision" });
+    await act(room, host, { type: "pass" });
+    await room.advance(clockToken, AUTO_ROLL_DELAY_MS + 1);
+    await act(room, host, { type: "chooseLand", command: "endDecision" });
 
-    const { decision, decisionPoint } = decisionFor(room, guest);
-    assert.equal(decision.kind, "recruitment");
-    const option = decision.options.find(
-      (candidate) => "index" in candidate && candidate.available,
-    );
-    assert.ok(option);
+    const first = decisionFor(room, host);
+    const second = decisionFor(room, guest);
+    assert.equal(first.decision.kind, "roundSkillDraft");
+    assert.equal(second.decision.kind, "roundSkillDraft");
+    const [candidate] = first.decision.candidates;
+    for (const text of [candidate.id, candidate.name, candidate.desc])
+      expect(typeof text).toBe("string");
+    const waiter = room.seatWait(host);
     const signal = new AbortController().signal;
-    const waiter = room.seatWait(guest);
-    const wait = () =>
+    const observeDraft = () =>
       waiter.next(
         (cursor) => {
-          const observation = room.observe(guest, cursor);
+          const observation = room.observe(host, cursor);
           return { ...observation, decision: projectMcpSeatDecision(observation) };
         },
         { timeoutMs: 0, signal },
       );
-    expect(await wait()).toMatchObject({ status: "decision", decision: { decisionPoint } });
-    expect(await wait()).toEqual({ status: "waiting" });
-    await act(room, guest, { type: "selectRecruitment", optionId: option.id }, "draft");
-    expect(await wait()).toMatchObject({
+    expect(await observeDraft()).toMatchObject({
       status: "decision",
-      decision: {
-        decisionPoint,
-        decision: { kind: "recruitment", selectedOptionId: option.id, canConfirm: true },
-      },
+      decision: { decisionPoint: first.decisionPoint },
     });
-    expect(await wait()).toEqual({ status: "waiting" });
-    await act(room, guest, { type: "cancel" }, "draft");
-    expect(await wait()).toMatchObject({
+    await act(room, host, { type: "selectRoundSkill", skillId: candidate.id }, "draft");
+    expect(await observeDraft()).toMatchObject({
       status: "decision",
-      decision: {
-        decisionPoint,
-        decision: { kind: "recruitment", selectedOptionId: null, canConfirm: false },
-      },
+      decision: { decision: { selectedSkillId: candidate.id, canConfirm: true } },
     });
+    await act(room, host, { type: "confirm" });
+    expect(projectMcpSeatDecision(room.observe(host))).toMatchObject({
+      status: "waiting",
+      decisionPoint: null,
+      confirmedRoundSkillId: candidate.id,
+    });
+    expect(decisionFor(room, guest)).toEqual(second);
+    expect(room.readSeatDetails(guest, host.seat).warlords[0].heldSkills).toHaveLength(0);
+
+    const otherId = second.decision.candidates[0].id;
+    await room.act(guest, { type: "selectRoundSkill", skillId: otherId }, second.decisionPoint);
+    expect(await room.act(guest, { type: "confirm" }, second.decisionPoint)).toMatchObject({
+      status: "submitted",
+      receipt: { outcome: "accepted" },
+    });
+    expect(room.readSeatDetails(guest, host.seat).warlords[0].heldSkills).toMatchObject([
+      { skillId: candidate.id },
+    ]);
   } finally {
     await rooms.close();
   }

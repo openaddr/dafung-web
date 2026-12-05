@@ -46,7 +46,6 @@ import type { PresentationEvent } from "@app/fx/presentation";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "@dafung/core/engine/constants";
 import type { PlantOp } from "@dafung/core/engine/planter";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import { getDefaultMapId, getMapSource } from "@app/map-sources";
 import {
@@ -117,19 +116,24 @@ export function installDebugHooks(): void {
     performance.measure("df.seed.pickCapital", { start: tPick, end: performance.now() });
   };
 
-  /** 选首个可用的城池或招贤方案，交涉和反应放弃。 */
-  const answerAtHumanStop = ({ decisionOptions }: GameController["seatView"]): SeatIntent => {
+  /** 快进时选定可用城池与首项轮首技能，交涉与反应选择放弃。 */
+  const answerAtHumanStop = ({
+    decisionOptions,
+    roundSkillDraft,
+  }: GameController["seatView"]): SeatIntent => {
+    if (roundSkillDraft !== null) {
+      return roundSkillDraft.selectedSkillId !== null
+        ? { type: "confirm" }
+        : { type: "selectRoundSkill", skillId: roundSkillDraft.candidates[0].id };
+    }
     switch (decisionOptions?.kind) {
       case "landDecision": {
         const option = decisionOptions.options.find(({ available }) => available);
         if (option === undefined) throw new Error("seedSoloToRound:没有可用城池选项");
         return { type: "chooseLand", command: option.command };
       }
-      case "recruitment": {
-        const option = decisionOptions.options.find(({ available }) => available);
-        if (option === undefined) throw new Error("seedSoloToRound:没有可用招贤选项");
-        return { type: "chooseRecruitment", optionId: option.id };
-      }
+      case "skillSwap":
+        return { type: "keepSkills" };
       case "treasureOwner":
         return { type: "chooseTreasureMode", mode: "skip" };
       case "playJinnang":
@@ -199,8 +203,6 @@ export function installDebugHooks(): void {
     snapshot: () => useGameStore.getState().snapshot,
     /** 重新发布本席的座位视图。 */
     sync: () => getController()?.sync(),
-    /** 名将目录供招贤候选种植;候选行须含 def 与预掷 skillIds,引擎落定时原样入槽。 */
-    heroDefs: () => [...HEROES],
     /** 与无浏览器测试共用种植件。单机宿主在下行摘要中发布结果。 */
     plant: (op: PlantOp) => {
       const controller = getController();

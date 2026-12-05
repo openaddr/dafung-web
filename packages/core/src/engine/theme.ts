@@ -84,16 +84,14 @@ export const Theme = {
   // 一属性一色;每属性两档:无后缀 = 墨面档(#509 换血后宣纸面已是深底,此档按
   // panel/panelHi 深底调亮,小字 ≥4.5:1),Bright = 漆木深底(仪表条)亮变体(值沿用)。
   // 徽章/数值一律吃 --color-attr-* token,组件零硬编码色值。
-  // 生成器(gen:theme)只认顶层 Rgb,故平铺为 attr* 键;其中两处与既有 token 同值
-  // (城=sealQing / 名将=danger),语义同源由本注释锚定,改色时同步。
+  // 生成器(gen:theme)只认顶层 Rgb，属性色平铺为 attr* 键。
   attrCash: hex("7cab66"), // 现金 = 青绿(重要数字最高优先,brush 加大)
   attrCashBright: hex("8fbf77"), // 现金·漆底亮档
   attrCity: hex("76aaa5"), // 城池 = 黛青(同 sealQing)
   attrCityBright: hex("7fb0ad"), // 城池·漆底亮档(黛青提亮,原型无此件,按同族推导)
   attrGem: hex("d89a55"), // 珍宝 = 橙金
   attrGemBright: hex("e09a52"), // 珍宝·漆底亮档
-  attrHero: hex("e2634d"), // 名将 = 朱砂(同 danger)
-  attrHeroBright: hex("e07a6a"), // 名将·漆底亮档
+  attrSkillBright: hex("e07a6a"), // 诸侯持技·漆底亮档
 
   // V27 高区分八色，始终按房间 colorIndex 取色。第八席深梅紫。
   playerColors: [

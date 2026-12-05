@@ -41,6 +41,17 @@ export interface RoomRecord {
   snapshot: ReturnType<GameEngine["snapshot"]> | null;
   /** 活窗的权威绝对截止时刻，与局面和提交回执同一笔落盘。 */
   reactionDeadline?: ReactionDeadline;
+  /** 选技开窗时刻随候选和回执保存，重启后按本房间的停摆时长继续计时。 */
+  skillDecisionTiming?: { key: string; openedAt: number };
+}
+
+export function skillDecisionKey(
+  snapshot: RoomRecord["snapshot"],
+  revision: number,
+): string | undefined {
+  if (snapshot?.turnPhase === "AwaitingRoundSkillDraft") return `roundDraft/${snapshot.round}`;
+  if (snapshot?.turnPhase === "AwaitingSkillSwap") return `skillSwap/${revision}`;
+  return undefined;
 }
 
 /** 全新引擎(引擎构造三行;调用点恒显式传图,无默认图分支)。 */

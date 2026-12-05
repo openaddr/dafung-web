@@ -107,8 +107,9 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
     pending.push(`交涉 ${treasureVisitor.propertyId}/座${treasureVisitor.ownerIdx}`);
   if (pendingJinnang !== null)
     pending.push(`锦囊 ${pendingJinnang.cardId}，手牌第 ${pendingJinnang.handIndex + 1} 张`);
-  if (pendingSkill !== null) pending.push(`出技 ${pendingSkill.heroId}/${pendingSkill.skillId}`);
-  if (skillChoice !== null) pending.push(`待决技能 ${skillChoice.heroId}/${skillChoice.skillId}`);
+  if (pendingSkill !== null) pending.push(`出技 ${pendingSkill.skillId}`);
+  if (skillChoice !== null)
+    pending.push(`待决技能 座位${skillChoice.ownerSeat}/${skillChoice.skillId}`);
   if (decision.reactionSeq !== null) pending.push(`反应序位 #${decision.reactionSeq}`);
   if (decision.reactionDeadlineAt !== null)
     pending.push(`反应锁定时刻 ${time(decision.reactionDeadlineAt)}`);

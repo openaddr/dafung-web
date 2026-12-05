@@ -37,4 +37,4 @@
 
 - [回合及己城摸牌](../reference/rules/03-回合与行军.md#己城摸牌)和[锦囊牌库](../reference/rules/06-锦囊.md#摸牌)
 - [都城补给](../reference/rules/04-地产经济.md#都城补给)和[体力与休整](../reference/rules/07-体力与休整.md)
-- [招贤、求书和研读](../reference/rules/08-名将与技能.md)
+- 后续成长机制见[诸侯轮首直接选技](./0077-round-start-skill-draft.md)。

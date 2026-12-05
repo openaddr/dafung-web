@@ -11,7 +11,6 @@ import { useNetStore } from "@app/store/netStore";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
 import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -139,16 +138,27 @@ async function startAtLand(ops: readonly PlantOp[]) {
   return { controller, rail, viewport, time };
 }
 
+async function confirmRoundSkill(
+  controller: InstanceType<typeof LocalController>,
+  time: ReturnType<typeof installControlledClock>,
+) {
+  const { candidates } = controller.seatView.roundSkillDraft!;
+  act(() => {
+    controller.dispatchIntent({ type: "selectRoundSkill", skillId: candidates[0].id });
+    controller.dispatchIntent({ type: "confirm" });
+  });
+  await time.settle();
+}
+
 it("真实拦检优先应答，收起后能在资源卷动之外读行军，放行后接到珍宝交易", async () => {
   const { controller, rail, viewport, time } = await startAtLand([
     { kind: "placePlayer", seat: 1, position: 13 },
     { kind: "grantProperty", seat: 1, propertyId: "prop-jieting", level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: "prop-xianyang", level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: "prop-liangzhou", level: 1 },
-    { kind: "giveTreasure", seat: 0, treasures: [makeSkillBook("jixing")] },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出", "横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "setJinnangPiles", deck: ["识破诡计", "求贤令", "识破诡计"], discard: [] },
+    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
     { kind: "pinDice", channel: "march", values: [6, 3] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
@@ -163,7 +173,7 @@ it("真实拦检优先应答，收起后能在资源卷动之外读行军，放�
   expect(rail.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
   expect(rail.textContent).toContain("街亭");
   expect(rail.textContent).toContain("锦囊 +1");
-  expect(rail.textContent).not.toContain("求贤令");
+  expect(rail.textContent).not.toContain("随机应变");
   click(TESTIDS.pileTreasures);
   viewport.scrollTop = 123;
   const inspectionDie = die();
@@ -177,10 +187,12 @@ it("真实拦检优先应答，收起后能在资源卷动之外读行军，放�
   expect(rail.textContent).toContain("街亭 · 锦囊 +1");
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
 
-  click(TESTIDS.treasureTradeItem(makeSkillBook("jixing").id));
+  const [treasure] = controller.seatView.snapshot.players[0].treasures;
+  click(TESTIDS.treasureTradeItem(treasure.id));
   click(TESTIDS.treasureTradeMode("fair"));
   click(TESTIDS.treasureTradeConfirm);
   await time.settle();
+  await confirmRoundSkill(controller, time);
   expect(viewport.scrollTop).toBe(123);
   expect(rail.textContent).not.toContain(`${mover.guohao} 到达凉州`);
   const receipt = viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`);
@@ -205,6 +217,7 @@ it("已交回本席出牌时，仍能读上一席正在播放的行军和探宝"
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
+  await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot).toMatchObject({
     activeIndex: 0,
     turnPhase: "AwaitingJinnang",
@@ -231,13 +244,14 @@ it("本席出牌期间可读前一席途经摸牌和驻跸，抵达提示随演�
     { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "setJinnangPiles", deck: ["识破诡计", "求贤令", "识破诡计"], discard: [] },
+    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
     { kind: "pinDice", channel: "march", values: [6, 3] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
+  await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot).toMatchObject({
     activeIndex: 0,
     turnPhase: "AwaitingJinnang",

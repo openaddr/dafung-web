@@ -104,10 +104,7 @@ function decisionView({ snapshot, decisionOptions, ...interaction }: HeadlessPla
   return {
     ...interaction,
     // 其余候选由对应的交互视图交付。
-    decisionOptions:
-      decisionOptions?.kind === "landDecision" || decisionOptions?.kind === "recruitment"
-        ? decisionOptions
-        : undefined,
+    decisionOptions: decisionOptions?.kind === "landDecision" ? decisionOptions : undefined,
     snapshot: {
       gameId: snapshot.gameId,
       phase: snapshot.phase,

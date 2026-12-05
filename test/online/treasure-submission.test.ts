@@ -330,7 +330,7 @@ it("全席看到函谷关未得珍宝的真实双骰，同一笔成交重发只�
           receipt.requestId,
         ),
       );
-      expect(await owner.readUntil(isReceipt, "重发原成交回执")).toEqual(receipt);
+      expect(await returningSocket.waitFor(isReceipt, "重发原成交回执", 5000)).toEqual(receipt);
       await room.advance(1);
       for (const player of players) {
         const settled = await player.readUntil(

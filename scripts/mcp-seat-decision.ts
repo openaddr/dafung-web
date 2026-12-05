@@ -17,13 +17,12 @@ type Ongoing = Progress &
 
 export type McpSeatDecision =
   | { status: "waiting"; phase: "Lobby"; decisionPoint: null }
-  | (Ongoing & { status: "waiting"; decisionPoint: null })
+  | (Ongoing & { status: "waiting"; decisionPoint: null; confirmedRoundSkillId?: string })
   | (Ongoing & {
       status: "decision";
       decisionPoint: string;
       own: ReturnType<typeof ownStatus>;
       decision: ReturnType<typeof currentDecision>;
-      heroDismissal?: NonNullable<SeatView["heroDismissal"]>;
     })
   | (Progress & {
       status: "gameOver";
@@ -73,8 +72,8 @@ function currentTargets(
 
 function handSelection(option: ChoiceOption) {
   if (isSkillOption(option)) {
-    const { id: optionId, skillId, skillHeroId: heroId } = option;
-    return { kind: "skill" as const, optionId, skillId, heroId };
+    const { id: optionId, skillId } = option;
+    return { kind: "skill" as const, optionId, skillId };
   }
   const { id: cardId, handIndex } = option;
   if (handIndex === undefined) throw new Error(`锦囊 ${cardId} 缺少手牌位置`);
@@ -93,14 +92,12 @@ function handOption(option: ChoiceOption) {
 }
 
 function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
-  const { skillBookStudy: study } = view;
-  const { stage, pendingJinnang, pendingSkill, options, skillBooks, selectedOption, targets } =
-    jinnang;
+  const { stage, pendingJinnang, pendingSkill, options, selectedOption, targets } = jinnang;
   const base = {
     kind: "playJinnang" as const,
-    confirmAction: study === null ? jinnang.confirmAction : ("learnSkill" as const),
-    canConfirm: study === null ? jinnang.canConfirm : study.canConfirm,
-    canCancel: study !== null || jinnang.canCancel,
+    confirmAction: jinnang.confirmAction,
+    canConfirm: jinnang.canConfirm,
+    canCancel: jinnang.canCancel,
     canPass: jinnang.canPass,
   };
   if (stage === "hand") {
@@ -109,10 +106,6 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
       stage,
       options: options.map(handOption),
       selected: selectedOption === null ? null : handSelection(selectedOption),
-      ...(skillBooks.length > 0 ? { skillBooks } : {}),
-      ...(study === null
-        ? {}
-        : { study: { treasureId: study.book.treasureId, learnerHeroId: study.learnerHeroId } }),
     };
   }
   if (targets === null) throw new Error("出牌目标步骤缺少候选");
@@ -125,10 +118,10 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
     };
   }
   if (pendingSkill === null) throw new Error("出牌目标步骤缺少已选锦囊或技能");
-  const { heroId, skillId } = pendingSkill;
+  const { skillId } = pendingSkill;
   return {
     ...step,
-    selected: { kind: "skill" as const, heroId, skillId, skillText: skillById(skillId).desc },
+    selected: { kind: "skill" as const, skillId, skillText: skillById(skillId).desc },
   };
 }
 
@@ -140,17 +133,14 @@ function reactionWindow(window: NonNullable<Snapshot["reaction"]>) {
 }
 
 function currentDecision(view: SeatView) {
-  const {
-    capital,
-    recruitment,
-    jinnang,
-    reaction,
-    decisionOptions,
-    skillChoice,
-    treasure,
-    bankruptcy,
-    heroDismissal,
-  } = view;
+  const { capital, jinnang, reaction, decisionOptions, skillChoice, treasure, bankruptcy } = view;
+  if (view.roundSkillDraft !== null) {
+    const draft = view.roundSkillDraft;
+    return {
+      ...draft,
+      canConfirm: draft.selectedSkillId !== null && draft.confirmedSkillId === null,
+    };
+  }
   if (reaction !== null) {
     const { deadlineAt, playable, selectedCard, canConfirm } = reaction;
     const window = view.snapshot.reaction;
@@ -172,18 +162,11 @@ function currentDecision(view: SeatView) {
       selectedTileIndex: capital.selectedOption === null ? null : capital.selectedOption.tileIndex,
       canConfirm: capital.canConfirm,
     };
+  if (view.skillSwap !== null) return view.skillSwap;
   if (jinnang !== null) return jinnangDecision(jinnang, view);
   if (decisionOptions?.kind === "landDecision") {
     const { kind, landing, options } = decisionOptions;
     return { kind, landing, options };
-  }
-  if (recruitment !== null) {
-    return {
-      kind: "recruitment" as const,
-      options: recruitment.options,
-      selectedOptionId: recruitment.selectedCandidate?.id ?? null,
-      canConfirm: recruitment.canConfirm,
-    };
   }
   if (treasure !== null) {
     const { decision, mode, selectedTreasure, canConfirm } = treasure;
@@ -206,10 +189,10 @@ function currentDecision(view: SeatView) {
   }
   if (skillChoice !== null) {
     const { decision, targets, canConfirm, canPass } = skillChoice;
-    const { kind, heroId, skillId, fixedTargetSeat } = decision;
+    const { kind, ownerSeat, skillId, fixedTargetSeat } = decision;
     return {
       kind,
-      heroId,
+      ownerSeat,
       skillId,
       skillText: skillById(skillId).desc,
       ...(targets === null ? { fixedTargetSeat } : { targets: currentTargets(targets, view) }),
@@ -217,7 +200,6 @@ function currentDecision(view: SeatView) {
       canPass,
     };
   }
-  if (heroDismissal !== null) return { kind: "heroDismissal" as const, ...heroDismissal };
   throw new Error("本席有操作权但缺少抉择");
 }
 
@@ -249,20 +231,22 @@ export function projectMcpSeatDecision({ view }: Observation): McpSeatDecision {
     !interactive ||
     decisionPoint === null ||
     (reaction !== null && (!reaction.canRespond || reaction.muted))
-  )
-    return { ...ongoing, status: "waiting", decisionPoint: null };
+  ) {
+    const confirmed = view.roundSkillDraft?.confirmedSkillId;
+    return {
+      ...ongoing,
+      status: "waiting",
+      decisionPoint: null,
+      ...(confirmed == null ? {} : { confirmedRoundSkillId: confirmed }),
+    };
+  }
 
   const decision = currentDecision(view);
-  const { heroDismissal } = view;
   return {
     ...ongoing,
     status: "decision",
     decisionPoint,
     own: ownStatus(snapshot.players[seat]),
     decision,
-    ...(decision.kind !== "heroDismissal" &&
-    heroDismissal?.options.some(({ available }) => available)
-      ? { heroDismissal }
-      : {}),
   };
 }

@@ -155,15 +155,18 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.jinnangDeckCount).toBe(deckBefore); // 用牌不抽牌
   });
 
-  it("电脑用求贤令后走招募抉择，选将后继续本回合", () => {
+  it("电脑用随机应变从本席候选换掉一项技能，继续本回合", () => {
     const e = prepared();
-    const user = armJinnang(e, ["求贤令"]);
+    e.gainSkill(e.activeIndex, "jixing");
+    const user = armJinnang(e, ["随机应变"]);
     const turn = e.turnNumber;
     botAct(e);
-    expect(e.turnPhase).toBe("AwaitingHeroPick");
+    expect(e.turnPhase).toBe("AwaitingSkillSwap");
+    const candidates = e.pendingSkillSwap!.candidates;
     expect(user.jinnangHand).toEqual([]);
     botAct(e);
-    expect(user.heroes).toHaveLength(1);
+    expect(user.heldSkills).toHaveLength(1);
+    expect(candidates).toContain(user.heldSkills[0].skillId);
     expect(e.activePlayer).toBe(user);
     expect(e.turnNumber).toBe(turn);
   });
@@ -291,7 +294,7 @@ describe("锦囊 bot 策略(#148)", () => {
     const e = prepared(42, SEATS3);
     armJinnang(e, ["军情密探"]);
     expect(jinnangIntent(e, "军情密探").use).toBe(false); // 手牌 1
-    e.activePlayer.jinnangHand = ["军情密探", "求贤令"];
+    e.activePlayer.jinnangHand = ["军情密探", "随机应变"];
     e.activePlayer.jinnangHandCount = 2;
     expect(jinnangIntent(e, "军情密探").use).toBe(true); // 手牌 2
     // 钉死并列:现金最高者不随选都建城费(都城候选池扩容后座位间差值漂移)漂移

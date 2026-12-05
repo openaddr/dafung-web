@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { autoSetup, createEngine, MAP, saveEngineAt } from "../../scripts/engine-helpers";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -19,4 +23,122 @@ test("单局摘要拒绝重复的席位参数", () => {
   );
   expect(result.exitCode).not.toBe(0);
   expect(result.stderr.toString()).toContain("重复旗标 --seats");
+});
+
+function createCliGame() {
+  const directory = mkdtempSync(resolve(tmpdir(), "dafung-cli-"));
+  const state = resolve(directory, "state.json");
+  const config = {
+    seats: [
+      { name: "甲", isBot: false },
+      { name: "乙", isBot: true },
+    ],
+    targetNetWorth: MAP.targetNetWorth,
+    startingCash: MAP.startingCash,
+    startingTreasures: 0,
+    seed: 22,
+    mapId: "guanzhong",
+  };
+  const engine = createEngine(config);
+  autoSetup(engine);
+  return {
+    engine,
+    save: () => saveEngineAt(state, engine, config),
+    run(...args: string[]) {
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/cli.ts", ...args, "--state", state],
+        {
+          cwd: root,
+          stderr: "pipe",
+        },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return JSON.parse(result.stdout.toString());
+    },
+    [Symbol.dispose]: () => rmSync(directory, { recursive: true, force: true }),
+  };
+}
+
+test("本地 CLI 在选技时让电脑先作答，真人按本席候选确认并继续对局", () => {
+  using game = createCliGame();
+  const { engine, run } = game;
+  armPhase(engine, { activeIndex: (engine.roundAnchor + 1) % 2, turnPhase: "AwaitingDecision" });
+  engine.submitCommand({ type: "endDecision" });
+  game.save();
+
+  expect(run("auto")).toMatchObject({ stoppedBy: "human", turnPhase: "AwaitingRoundSkillDraft" });
+  expect(run("status")).not.toHaveProperty("roundSkillDraft");
+  const { roundSkillDraft } = run("status", "--seat", "0");
+  expect(roundSkillDraft.confirmedSkillId).toBeNull();
+  expect(roundSkillDraft.candidates).toHaveLength(3);
+  const { id, name, desc } = roundSkillDraft.candidates[0];
+  expect(name.length).toBeGreaterThan(0);
+  expect(desc.length).toBeGreaterThan(0);
+  expect(
+    run("cmd", JSON.stringify({ type: "chooseRoundSkill", seat: 0, skillId: "not-offered" })),
+  ).toMatchObject({ ok: false, reason: "本轮本席没有此候选技能" });
+  expect(
+    run("cmd", JSON.stringify({ type: "chooseRoundSkill", seat: 0, skillId: id })),
+  ).toMatchObject({
+    ok: true,
+    round: 2,
+    turnPhase: "Roll",
+  });
+});
+
+test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与旧技", () => {
+  using game = createCliGame();
+  const { engine, run } = game;
+  engine.gainSkill(0, "leigu");
+  giveJinnang(engine, 0, ["随机应变", "横征暴敛"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  game.save();
+  expect(run("cmd", JSON.stringify({ type: "useJinnang", cardId: "随机应变" }))).toMatchObject({
+    ok: true,
+    turnPhase: "AwaitingSkillSwap",
+  });
+
+  const { skillSwap } = run("status", "--seat", "0");
+  expect(skillSwap).toMatchObject({ kind: "skillSwap", held: [{ id: "leigu" }] });
+  expect(skillSwap.candidates).toHaveLength(3);
+  const publicStatus = run("status");
+  const otherStatus = run("status", "--seat", "1");
+  expect(publicStatus).not.toHaveProperty("skillSwap");
+  expect(otherStatus.skillSwap).toBeNull();
+  for (const { id } of skillSwap.candidates) {
+    expect(JSON.stringify([publicStatus, otherStatus])).not.toContain(JSON.stringify(id));
+  }
+  const newSkillId = skillSwap.candidates[0].id;
+  expect(
+    run(
+      "cmd",
+      JSON.stringify({
+        type: "resolveSkillSwap",
+        action: "replace",
+        oldSkillId: "leigu",
+        newSkillId,
+      }),
+    ),
+  ).toMatchObject({ ok: true, turnPhase: "AwaitingJinnang" });
+  expect(run("full").snapshot.players[0].heldSkills).toMatchObject([{ skillId: newSkillId }]);
+});
+
+test("本地 CLI 如实报告擂鼓生效，仍可继续出牌，并报告相位不符的命令", () => {
+  using game = createCliGame();
+  const { engine, run } = game;
+  engine.gainSkill(0, "leigu");
+  giveJinnang(engine, 0, ["横征暴敛"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  game.save();
+  const drum = run("cmd", JSON.stringify({ type: "useSkill", skillId: "leigu" }));
+  const { snapshot } = run("full");
+  expect(snapshot.marchBonus).toBe(2);
+  expect(snapshot.players[0].heldSkills).toMatchObject([
+    { skillId: "leigu", lastFiredRound: snapshot.round },
+  ]);
+  expect(drum).toMatchObject({ ok: true, turnPhase: "AwaitingJinnang" });
+  expect(run("buy")).toMatchObject({
+    ok: false,
+    reason: expect.stringContaining("AwaitingDecision"),
+  });
 });

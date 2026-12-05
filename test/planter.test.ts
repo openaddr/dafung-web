@@ -1,7 +1,7 @@
 // 种植件行为面单测(#1298/#1299/#1300,#1295 Testing Decisions):数值种下后快照与派生
 // 量正确——塞牌后手牌=指定牌集、jinnangHandCount 派生一致、目录外牌/坏座位/未知指令
 // 当场炸(零兜底)。判词单源 src/core/planter.ts 头注;桥/e2e 经同一实现分发(#1298
-// 三层共用)。#1300 布景族四件(摆位/授房产/名将候选/牌堆源珍宝)同口径。
+// 三层共用)。#1300 布景族(摆位/授房产/牌堆源珍宝)同口径。
 // #1302 确定性族两件同口径:钉骰后骰口按值序、耗尽自还原、种子 rng 不消耗、两注入口
 // 不串队;合成行入日志与真行同 schema。
 import { describe, it, expect } from "bun:test";
@@ -15,8 +15,6 @@ import {
   armBankrupt,
   armDebt,
   armGameOver,
-  armHero,
-  armHeroOffer,
   armLanding,
   armPhase,
   armReaction,
@@ -34,7 +32,6 @@ import {
   type PlantOp,
 } from "@dafung/core/engine/planter";
 import type { ReactionPayload, ReactionView } from "@dafung/core/engine/reaction-window";
-import { heroById } from "@dafung/core/engine/heroes";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 
 const MAP = loadMap(guanzhongData);
@@ -62,7 +59,7 @@ describe("giveJinnang(塞指定锦囊,裸写形)", () => {
 
   it("空牌集=清空手牌(peek 空手目标形)", () => {
     const e = makeEngine();
-    giveJinnang(e, 1, ["求贤令"]);
+    giveJinnang(e, 1, ["随机应变"]);
     giveJinnang(e, 1, []);
     expect(e.players[1].jinnangHand).toEqual([]);
     expect(e.players[1].jinnangHandCount).toBe(0);
@@ -71,7 +68,7 @@ describe("giveJinnang(塞指定锦囊,裸写形)", () => {
   it("目录外牌与越界座位当场炸(零兜底:种错的场要响,不静默长出死牌)", () => {
     const e = makeEngine();
     expect(() => giveJinnang(e, 0, ["不是牌"])).toThrow();
-    expect(() => giveJinnang(e, 9, ["求贤令"])).toThrow();
+    expect(() => giveJinnang(e, 9, ["随机应变"])).toThrow();
   });
 });
 
@@ -173,39 +170,6 @@ describe("grantProperty(授房产/等级,裸写形)", () => {
     const e = makeEngine();
     expect(() => grantProperty(e, 0, "no-such-city", 2)).toThrow();
     expect(() => grantProperty(e, 9, e.board.at(3).propertyId!, 2)).toThrow();
-  });
-});
-
-describe("armHero/armHeroOffer(名将/候选,裸写形;判词共一处)", () => {
-  it("armHero=槽位行追加(skillIds 缺省=整池原序,显式=实授子集);armHeroOffer=候选终态整体替换(行=def+全池,行序=陈列序)", () => {
-    const e = makeEngine();
-    armHero(e, 0, "zhouyu"); // 缺省=整池原序(testing.ts armHero 同款签名)
-    expect(e.players[0].heroes).toEqual([
-      {
-        heroId: "zhouyu",
-        skillIds: [...heroById("zhouyu").skillPool],
-        lastFired: {},
-        marks: {}, // 技能标记容器(#1377):标记感知构造
-      },
-    ]);
-    armHero(e, 1, "huatuo", ["qingnang"]); // 显式子集(实授只给主动技形,jinnang-use 站点)
-    expect(e.players[1].heroes).toEqual([
-      { heroId: "huatuo", skillIds: ["qingnang"], lastFired: {}, marks: {} },
-    ]);
-    armHeroOffer(e, ["zhouyu", "huatuo", "zhangxingcai"]);
-    expect(e.offeredHeroes).toEqual(
-      ["zhouyu", "huatuo", "zhangxingcai"].map((id) => ({
-        def: heroById(id),
-        skillIds: [...heroById(id).skillPool],
-      })),
-    );
-  });
-
-  it("目录外将与越界座位当场炸(零兜底:种错的场要响)", () => {
-    const e = makeEngine();
-    expect(() => armHero(e, 0, "no-such-hero")).toThrow();
-    expect(() => armHero(e, 9, "zhouyu")).toThrow();
-    expect(() => armHeroOffer(e, ["zhouyu", "no-such-hero"])).toThrow();
   });
 });
 
@@ -519,7 +483,7 @@ describe("applyPlant(桥 plant(op) 分发单源)", () => {
     expect(b.players[0].stamina).toBe(a.players[0].stamina);
   });
 
-  it("布景族指令(placePlayer/grantProperty/armHero/armHeroOffer/giveTreasureFromDeck)与直呼同一实现", () => {
+  it("布景族指令(placePlayer/grantProperty/giveTreasureFromDeck)与直呼同一实现", () => {
     const a = makeEngine();
     const b = makeEngine();
     a.treasureDeck = createTreasureDeck();
@@ -527,8 +491,6 @@ describe("applyPlant(桥 plant(op) 分发单源)", () => {
     const pid = a.board.at(3).propertyId!;
     placePlayer(a, 1, 5);
     grantProperty(a, 0, pid, 3);
-    armHero(a, 1, "zhouyu");
-    armHeroOffer(a, ["zhouyu", "huatuo"]);
     giveTreasureFromDeck(a, 0, 2);
     applyPlant(b, { kind: "placePlayer", seat: 1, position: 5 });
     applyPlant(b, {
@@ -537,13 +499,9 @@ describe("applyPlant(桥 plant(op) 分发单源)", () => {
       propertyId: pid,
       level: 3,
     });
-    applyPlant(b, { kind: "armHero", seat: 1, heroId: "zhouyu" });
-    applyPlant(b, { kind: "armHeroOffer", heroIds: ["zhouyu", "huatuo"] });
     applyPlant(b, { kind: "giveTreasureFromDeck", seat: 0, count: 2 });
     expect(b.players[1].position).toBe(a.players[1].position);
     expect(b.players[0].properties).toEqual(a.players[0].properties);
-    expect(b.players[1].heroes).toEqual(a.players[1].heroes);
-    expect(b.offeredHeroes).toEqual(a.offeredHeroes);
     expect(b.players[0].treasures).toEqual(a.players[0].treasures);
   });
 

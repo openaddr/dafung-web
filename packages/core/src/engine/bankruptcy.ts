@@ -1,5 +1,5 @@
 // 破产清算与交割托管域:现金不足统一挂债进入确认;仅珍宝与非都城城池可卖。
-// 清偿与认破产是不同公共命令;认破产复用 economy 的资产处置,名将只回池不筹款。
+// 清偿与认破产是不同公共命令;认破产复用 economy 的资产处置,持技随诸侯离场。
 // 域逻辑为自由函数,GameEngine 保留同名薄委托;所有模式经同一公共命令消费。
 import type { GameEngine } from "./authority";
 import { seizeBankruptAssets, sellValueOf } from "./economy";
@@ -105,7 +105,7 @@ export function payOrLiquidate(
  *  留痕(债主接管,无债主回无主),表现提取器据此产出易主宣告。等级不因转移改变。
  *  引擎内一切破产资产处置须经此口,防破产易主漏播(逐城 assetTransferred 事件在同一收口)。
  *  时机·AssetsSeized(#457):破产终局恰一派(债主视角,与 PlayerBankrupt 破产者视角
- *  成对)——珍宝在 economy.seizeBankruptAssets 内转移、名将是释放非转移,均不逐件派;
+ *  成对)——珍宝在 economy.seizeBankruptAssets 内转移,均不逐件派;
  *  无债主(归银行/销毁)无收走方,不派。 */
 function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null) {
   const sweptCash = player.cash;
@@ -153,12 +153,11 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
   return seized;
 }
 
-/** 破产善后:名将释放回招贤池(treasures 已转债主);锦囊手牌清入弃牌堆
+/** 破产善后:清除该席持技(treasures 已转债主);锦囊手牌清入弃牌堆
  *  (#198,设计定稿 §3「破产清空」——不转债主、不变卖、不回流)。
  *  creditor=债主(#384):随 PlayerBankrupt 派发进事件体(creditorSeat,null=归银行)。 */
 function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): void {
-  for (const slot of p.heroes) g.recruitedHeroIds.delete(slot.heroId);
-  p.heroes = [];
+  p.heldSkills = [];
   p.skipNextDraw = false;
   if (p.jinnangHand.length > 0) {
     g.jinnangDiscard.push(...p.jinnangHand);
@@ -171,10 +170,10 @@ function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): 
   g.dispatchMoment("PlayerBankrupt", {
     subject: g.players.indexOf(p),
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
-  }); // 时机·PlayerBankrupt:破产出局善后完成(名将已释放、资产已转债主)
+  }); // 时机·PlayerBankrupt:破产出局善后完成(持技已清空、资产已转债主)
 }
 
-/** 有序逐件明细:同标识技能书可重复出现,每项消费一件真实库存。 */
+/** 有序逐件明细:每项按实际城池或珍宝实例编号变卖。 */
 export type BankruptcyAsset = { kind: "treasure" | "property"; id: string };
 
 function liquidateTreasure(g: GameEngine, treasureId: string): void {
@@ -330,7 +329,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   g.endTurn();
 }
 
-/** 明确认破产时扫账、回收名将，并将托管珍宝放回牌堆。 */
+/** 明确认破产时扫账、清除持技，并将托管珍宝放回牌堆。 */
 export function declareBankruptcy(g: GameEngine): void {
   if (!g.assertPhase("AwaitingBankruptcySettle", "DeclareBankruptcy")) return;
   const p = g.activePlayer;

@@ -3,20 +3,20 @@
 //
 // 用法:
 //   # Commons 搜索模式(限 Wikimedia Commons):
-//   bun scripts/fetch-asset.ts --id hero:zhouyu   --query "Zhou Yu Three Kingdoms portrait" --category heroes
+//   bun scripts/fetch-asset.ts --id tile:mountain --query "Chinese landscape mountains" --category tiles
 //   bun scripts/fetch-asset.ts --id treasure:seal --query "Imperial Seal of China jade"      --category treasures --width 256
 //
-//   # 三国杀 wiki 模式(武将立绘扩容,默认 --category heroes;完整流程见 docs/how-to/扩将指南.md):
-//   bun scripts/fetch-asset.ts --id hero:simayi:sgs --wiki "https://wiki.biligame.com/sgs/index.php?curid=2199"
-//   bun scripts/fetch-asset.ts --id hero:simayi:sgs --wiki "https://wiki.biligame.com/sgs/文件:司马懿-经典形象.png"
-//   bun scripts/fetch-asset.ts --id hero:simayi:sgs --wiki "https://patchwiki.biligame.com/images/sgs/0/0a/<hash>.png"
+//   # 三国杀 wiki 模式(按素材内容显式指定分类):
+//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://wiki.biligame.com/sgs/index.php?curid=2199"
+//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://wiki.biligame.com/sgs/文件:司马懿-经典形象.png"
+//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://patchwiki.biligame.com/images/sgs/0/0a/<hash>.png"
 //
 //   # noname 模式(#507:开源杀 jsdelivr 镜像;拼音→武将映射人工核对,登记结果以 public/assets/manifest.json 为单源):
-//   bun scripts/fetch-asset.ts --id hero:huatuo:noname --noname huatuo --webp 82 --avatar 200
+//   bun scripts/fetch-asset.ts --id portrait:huatuo --noname huatuo --webp 82 --avatar 200
 //   bun scripts/fetch-asset.ts --id texture:zhulin --noname zhulin_bg --noname-dir background --category textures --webp 80 --max-height 1200
 //
 //   # 本地克隆模式(FreeKill 等本地仓库素材;授权需显式 --license,否则记 unknown 并 review_required):
-//   bun scripts/fetch-asset.ts --id hero:x:fk --local /path/to/FreeKill/asset/hero/x.png --webp 82
+//   bun scripts/fetch-asset.ts --id portrait:warrior --local /path/to/FreeKill/asset/hero/x.png --webp 82
 //
 //   # Freesound 模式(#507 新音效;强制 CC0,ogg 预算默认 50KB,超预算抛错不裁剪):
 //   bun scripts/fetch-asset.ts --id audio:rain --freesound https://freesound.org/s/437166/ --category audio
@@ -100,9 +100,9 @@ function parseArgs(): Args {
   if (!id || sources.length !== 1) {
     console.error(
       "用法(六源二选一,恰好给一个):\n" +
-        "  fetch-asset.ts --id <id> --query <搜索词> [--category heroes|treasures|tiles] [--width 256] [--limit 8] [--kind image|audio] [--max-bytes N]  # Commons 搜索\n" +
+        "  fetch-asset.ts --id <id> --query <搜索词> [--category portraits|treasures|tiles] [--width 256] [--limit 8] [--kind image|audio] [--max-bytes N]  # Commons 搜索\n" +
         '  fetch-asset.ts --id <id> --commons-file "File:标题.jpg" [--category treasures] [--width 480] [--webp 82]     # Commons File 直取\n' +
-        "  fetch-asset.ts --id <id> --wiki <wikiFile页URL|patchwiki直链> [--category heroes]                       # 三国杀 wiki 立绘\n" +
+        "  fetch-asset.ts --id <id> --wiki <wikiFile页URL|patchwiki直链> [--category portraits]                       # 三国杀 wiki 立绘\n" +
         "  fetch-asset.ts --id <id> --noname <拼音文件名> [--noname-dir character|background] [--webp 82] [--max-height N] [--avatar 200]  # noname jsdelivr\n" +
         '  fetch-asset.ts --id <id> --local <文件路径> [--license "文本"] [--webp 82] [--max-height N] [--avatar 200]  # 本地克隆(FreeKill 等)\n' +
         "  fetch-asset.ts --id <id> --freesound <音效页URL|数字id> [--category audio] [--max-bytes 51200]           # Freesound(强制 CC0)",
@@ -114,11 +114,11 @@ function parseArgs(): Args {
     throw new Error(`--noname-dir 只收 character|background:${nonameDir}`);
   const kindAudio = get("kind") === "audio";
   const defaultCategory = wiki
-    ? "heroes"
+    ? "portraits"
     : noname
       ? nonameDir === "background"
         ? "textures"
-        : "heroes"
+        : "portraits"
       : freesound || kindAudio
         ? "audio"
         : "misc";

@@ -23,7 +23,6 @@ import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import { EVENT_TIERS, type EventKind } from "@dafung/core/engine/event-tiers";
 import {
-  armHero,
   armPhase,
   armVisitor,
   giveJinnang,
@@ -31,7 +30,7 @@ import {
   grantProperty,
   setCash,
 } from "@dafung/core/engine/planter";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import type { EventBatchMsg, PlayerSubmission, SnapshotMsg } from "@dafung/core/protocol/wire";
 
 /** 事件首部三件套(同 seat-projection.test 口径)。 */
@@ -294,14 +293,16 @@ describe("assembleDownlinkShot · 座位下行", () => {
     }
   });
 
-  it("交易挂债和清偿均由事件推进同标识技能书、决策归属和战报", async () => {
+  it("交易挂债和清偿均由事件推进同款珍宝的实例、决策归属和战报", async () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying();
     const room = reg.get(roomId)!;
     const seats = [0, 1];
     const online = new Set(seats);
     const buyer = 0;
     const seller = 1;
-    const book = makeSkillBook("jixing");
+    const [offered, keptA, keptB, funding] = createTreasureDeck().filter(
+      ({ name }) => name === "青囊书残卷",
+    );
     try {
       const tile = engine.board.tiles.find(
         ({ propertyId }) => propertyId !== null && engine.findOwner(propertyId) === null,
@@ -310,8 +311,8 @@ describe("assembleDownlinkShot · 座位下行", () => {
       grantProperty(engine, seller, property.id, property.maxLevel);
       armPhase(engine, { turnPhase: "AwaitingTreasureOwner", activeIndex: buyer });
       armVisitor(engine, property.id, seller);
-      giveTreasure(engine, seller, [book, book, book]);
-      giveTreasure(engine, buyer, [book]);
+      giveTreasure(engine, seller, [offered, keptA, keptB]);
+      giveTreasure(engine, buyer, [funding]);
       setCash(engine, buyer, 0);
       const before = seats.map((seat) => assembleDownlinkShot(room, online, seat, [], true));
       const replicas = before.map((shot) => hydrateSeatReplica(JSON.parse(shot.snapshot)));
@@ -319,14 +320,18 @@ describe("assembleDownlinkShot · 座位下行", () => {
 
       await submit(seller, "成交挂债", {
         type: "resolveTreasureOwner",
-        action: { type: "fair", treasureId: book.id },
+        action: { type: "fair", treasureId: offered.id },
       });
       for (const seat of seats) {
         const frame: EventBatchMsg = JSON.parse(
           assembleDownlinkShot(room, online, seat, engine.gameEvents, false).events!,
         );
         expect(frame.events).toContainEqual(
-          expect.objectContaining({ kind: "treasureReserved", seat: seller, treasureId: book.id }),
+          expect.objectContaining({
+            kind: "treasureReserved",
+            seat: seller,
+            treasureId: offered.id,
+          }),
         );
         expect(frame).not.toHaveProperty("escrowTreasure");
         applySeatEventBatch(replicas[seat], frame);
@@ -340,9 +345,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const rejoined = hydrateSeatReplica(summary(seller));
       expect(rejoined.snapshot.players[seller].treasures).toHaveLength(2);
 
-      await submit(buyer, "变卖一册清偿", {
+      await submit(buyer, "变卖珍宝清偿", {
         type: "confirmBankruptcySettle",
-        assets: [{ kind: "treasure", id: book.id }],
+        assets: [{ kind: "treasure", id: funding.id }],
       });
       for (const seat of seats) {
         const frame: EventBatchMsg = JSON.parse(
@@ -352,23 +357,23 @@ describe("assembleDownlinkShot · 座位下行", () => {
           expect.objectContaining({
             kind: "treasureTraded",
             fromReserve: true,
-            treasureId: book.id,
-            price: 200,
+            treasureId: offered.id,
+            price: 600,
           }),
         );
         expect(frame.events).toContainEqual(
           expect.objectContaining({
             kind: "bankruptcySettled",
-            creditor: { seat: seller, cashAfter: sellerCash + 200 },
+            creditor: { seat: seller, cashAfter: sellerCash + 600 },
           }),
         );
         const replica = replicas[seat];
         applySeatEventBatch(replica, frame);
         expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([
-          book.id,
-          book.id,
+          keptA.id,
+          keptB.id,
         ]);
-        expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([book.id]);
+        expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([offered.id]);
         expect(replica.snapshot.players[buyer].cash).toBe(0);
         expect(replica.snapshot.players[seller].cash).toBe(summary(seat).players[seller].cash);
         expect(replica.snapshot.pendingDebt).toBeNull();
@@ -392,11 +397,11 @@ describe("assembleDownlinkShot · 座位下行", () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying();
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      armHero(engine, 0, "huatuo", ["zhenji"]);
-      const skill = { type: "useHeroSkill", heroId: "huatuo", skillId: "zhenji" } as const;
+      engine.gainSkill(0, "zhenji");
+      const skill = { type: "useSkill", skillId: "zhenji" } as const;
       const publicLog = summary(1).log;
       await submit(0, "选择赈济", skill);
-      expect(summary(0).pendingSkill).toEqual({ heroId: "huatuo", skillId: "zhenji" });
+      expect(summary(0).pendingSkill).toEqual({ skillId: "zhenji" });
       const waiting = summary(1);
       expect(waiting.pendingSkill).toBeNull();
       expect(waiting.choices).toEqual([]);
@@ -415,7 +420,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const batch: EventBatchMsg = JSON.parse(shot.events!);
       expect(batch.events).toContainEqual(
         expect.objectContaining({
-          kind: "heroSkillActivated",
+          kind: "skillActivated",
           skillId: "zhenji",
           targetSeat: 1,
         }),
@@ -423,31 +428,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
       expect(summary(1).log.slice(publicLog.length)).toContainEqual(
         expect.objectContaining({
           category: "skill",
-          detail: "heroSkill owner=p0 skill=zhenji kind=relief target=p1",
-        }),
-      );
-    } finally {
-      reg.dismissRoom(roomId, token);
-    }
-  });
-
-  it("招贤候选仅入招贤者的摘要，录用名将全桌可见", async () => {
-    const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying();
-    try {
-      armPhase(engine, { activeIndex: 0 });
-      engine.tryRecruitHero(engine.activePlayer);
-      const offers = summary(0).offeredHeroes;
-      expect(offers).toHaveLength(3);
-      const other = summary(1);
-      expect(other.offeredHeroes).toEqual([]);
-      expect(other.log.find((line) => line.detail.startsWith("offerHeroes "))).toMatchObject({
-        detail: "offerHeroes player=p0 count=3",
-      });
-      await submit(0, "招将", { type: "resolveHeroPick", index: 0 });
-      expect(summary(1).players[0].heroes).toContainEqual(
-        expect.objectContaining({
-          heroId: offers[0].id,
-          skillIds: offers[0].skillIds,
+          detail: "skillActivate owner=p0 skill=zhenji kind=relief target=p1",
         }),
       );
     } finally {
@@ -481,7 +462,8 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "turnEnded" },
   { kind: "turnStarted" },
   { kind: "roundEnded" },
-  { kind: "roundStarted" },
+  { kind: "roundSkillDraftOpened" },
+  { kind: "roundStarted", activeIndex: 0 },
   { kind: "gameOver", reason: "aborted", statistics: null },
   { kind: "diceRolled", die: 3 },
   {
@@ -627,26 +609,17 @@ const ALL_KIND_BODIES: GameEventBody[] = [
       damageRanking: [],
     },
   },
-  { kind: "heroRecruited", heroId: "guanyu", skillIds: ["wusheng"] },
+  { kind: "skillGained", skillId: "qingnang", replacedSkillId: null },
   { kind: "playerBankrupt", creditorSeat: 1 },
-  { kind: "heroDismissed", heroId: "guanyu", skillIds: ["wusheng"] }, // #1147 遣散
-  {
-    kind: "skillLearned",
-    heroId: "guanyu",
-    skillId: "wusheng",
-    treasureId: "skillbook-wusheng",
-    skillIds: ["wusheng"],
-  },
-  { kind: "skillFired", heroId: "guanyu", skillId: "wusheng", moment: "TurnStart" },
-  { kind: "skillMarksChanged", heroId: "caopi", skillId: "fangzhu", marks: 39 },
+  { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
+  { kind: "skillMarksChanged", skillId: "fangzhu", marks: 39 },
   {
     kind: "skillChoiceOpened",
-    choice: { heroId: "caopi", skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
+    choice: { skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
     marks: 65,
   },
   {
     kind: "skillChoiceAnswered",
-    heroId: "caopi",
     skillId: "fangzhu",
     targetSeat: 1,
     skipTurns: 1,
@@ -654,8 +627,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     resumePhase: "Land",
   },
   {
-    kind: "heroSkillActivated",
-    heroId: "guanyu",
+    kind: "skillActivated",
     skillId: "warDrumZhangfei",
     skillKind: "warDrum",
   },
@@ -675,6 +647,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "jinnangTargetStepChanged", pendingJinnang: null, choices: [] },
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
+  { kind: "skillSwapOpened" },
   { kind: "reactionAnswered", use: false },
   {
     kind: "duelResolved",

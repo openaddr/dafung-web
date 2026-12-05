@@ -1,16 +1,8 @@
 import { expect, it } from "bun:test";
-import {
-  armDebt,
-  armHeroOffer,
-  armPhase,
-  giveJinnang,
-  giveTreasure,
-  setCash,
-} from "@dafung/core/engine/planter";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
-import { recruitmentDecisionOf } from "@dafung/core/room/recruitment-decisions";
 import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
@@ -112,66 +104,13 @@ it("连环计同决策点重连保留合法草选，换决策点丢弃草选", (
   expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
 });
 
-it("招募草选可再点取消，同点重连移除失效名将，换决策点时重置", () => {
-  const engine = playingEngine();
-  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingHeroPick" });
-  armHeroOffer(engine, ["zhouyu", "huatuo"]);
-  const seat = new SeatInteraction(() => {
-    throw new Error("招募草选不应发送指令");
-  });
-  const decisionOptions = recruitmentDecisionOf(engine);
-  const candidate = decisionOptions.options.find((option) => "index" in option && option.available);
-  if (candidate === undefined) throw new Error("招募场景缺少合资格候选");
-  const frame = {
-    snapshot: projectSeatSummary(engine, 0),
-    seat: 0,
-    interactive: true,
-    autopilotOn: false,
-    decisionPoint: "招募一",
-    decisionOptions,
-  };
-  const pick = () => seat.act({ type: "selectRecruitment", optionId: candidate.id });
-  seat.publish(frame);
-  expect(pick()).toEqual({ status: "draft" });
-  expect(seat.view.recruitment?.selectedCandidate).toEqual(candidate);
-  expect(pick()).toEqual({ status: "draft" });
-  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
-  pick();
-  expect(seat.act({ type: "cancel" })).toEqual({ status: "draft" });
-  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
-
-  pick();
-  seat.publish(
-    {
-      ...frame,
-      decisionOptions: {
-        ...decisionOptions,
-        options: decisionOptions.options.map((option) =>
-          option.id === candidate.id
-            ? { ...option, available: false, reason: "已离开候选" }
-            : option,
-        ),
-      },
-    },
-    { reconnect: true },
-  );
-  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
-  expect(pick()).toEqual({ status: "unavailable", reason: "已离开候选" });
-
-  seat.publish(frame);
-  pick();
-  seat.publish({ ...frame, decisionPoint: "招募二" });
-  expect(seat.view.recruitment?.selectedCandidate).toBeNull();
-});
-
-it("清算摘要按当前库存保留仍可变卖的草选数量", () => {
+it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {
   const engine = playingEngine();
   armPhase(engine, { activeIndex: 0 });
   setCash(engine, 0, 100);
   armDebt(engine, 1000, null);
-  const book = makeSkillBook("jixing");
-  const otherBook = makeSkillBook("huogong");
-  giveTreasure(engine, 0, [book, book, otherBook]);
+  const items = createTreasureDeck().filter(({ name }) => name === "小斛");
+  giveTreasure(engine, 0, items);
   const seat = new SeatInteraction(() => {
     throw new Error("清算草选不应发送指令");
   });
@@ -188,16 +127,16 @@ it("清算摘要按当前库存保留仍可变卖的草选数量", () => {
       { reconnect },
     );
   publish(false);
-  for (const { id } of [book, otherBook, book])
+  for (const { id } of items)
     expect(seat.act({ type: "addBankruptcyAsset", asset: { kind: "treasure", id } })).toEqual({
       status: "draft",
     });
 
-  giveTreasure(engine, 0, [book]);
+  giveTreasure(engine, 0, [items[1]]);
   publish(true);
   expect(seat.view.bankruptcy).toMatchObject({
-    selected: [{ kind: "treasure", id: "skillbook-jixing" }],
-    selectedValue: 200,
+    selected: [{ kind: "treasure", id: items[1].id }],
+    selectedValue: 300,
     canConfirm: false,
   });
 });

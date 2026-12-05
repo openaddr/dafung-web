@@ -249,7 +249,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     const { room, token } = registry.createRoom({
       seatCount: 2,
       botIdx: new Set([1]),
-      hostConfig: { seed: 42 },
+      hostConfig: { seed: 1 }, // 真人与下一席 bot 在同一轮交接。
     });
     const { roomId } = room;
     registry.setMap(roomId, "guanzhong", token, VALID_MAP_IDS);

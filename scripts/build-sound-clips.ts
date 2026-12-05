@@ -230,16 +230,6 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
       mixRecording(out, guqin.id, guqin.lowAt, 0.11, 0.38, { lowPassHz: 950 });
       mixRecording(out, guqin.id, guqin.highAt, 0.105, 0.34, { offset: 0.095, lowPassHz: 950 });
     }),
-  bookSetDown: () =>
-    render(0.18, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 2.592, 0.15, 1.25);
-      mixRecording(out, "audio:stamp-seal", 0.277, 0.14, 0.43, { offset: 0.04, lowPassHz: 1350 });
-    }),
-  heroRecruited: () =>
-    render(0.28, (out) => {
-      mixRecording(out, "audio:armor-buckle", 0.132, 0.12, 0.41, { lowPassHz: 5800 });
-      mixRecording(out, guqin.id, guqin.lowAt, 0.21, 0.39, { offset: 0.07 });
-    }),
   skillLearned: () =>
     render(0.3, (out) => {
       mixRecording(out, "audio:scroll-unroll", 1.264, 0.16, 1.5);

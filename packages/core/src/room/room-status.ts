@@ -33,7 +33,7 @@ export function statusOf(e: GameEngine) {
       skipTurns: p.skipTurns,
       treasures: p.treasures.length,
       properties: p.properties.length,
-      heroes: p.heroes.length,
+      skills: p.heldSkills.length,
     })),
     prompt: promptFor(
       s.phase,
@@ -43,7 +43,7 @@ export function statusOf(e: GameEngine) {
       activePlayer?.isBot,
       // 城主视角(AwaitingTreasureOwner):提示该谁抉择
       s.turnPhase === "AwaitingTreasureOwner" ? decisionOwnerGuohao(e) : undefined,
-      // 出牌阶段(AwaitingJinnang):技能目标段残留时一并提示 useHeroSkill(实例定位对,#817)
+      // 出牌阶段(AwaitingJinnang):技能目标段残留时一并提示 useSkill(实例定位对,#817)
       e.pendingSkill,
     ),
   };
@@ -63,7 +63,7 @@ function promptFor(
   guohao: string | undefined,
   isBot: boolean | undefined,
   decisionOwner?: string,
-  pendingSkill?: { heroId: string; skillId: string } | null,
+  pendingSkill?: { skillId: string } | null,
 ): string {
   if (!guohao) return "";
   const who = `${guohao}${isBot ? "(bot)" : ""}`;
@@ -80,14 +80,14 @@ function promptFor(
       return `${who} 的回合:行军(roll)`;
     case "AwaitingDecision":
       return `${who} 落城:购地(buy)/城防升级(upgrade)/放弃(skip)`;
-    case "AwaitingHeroPick":
-      return `${who} 招募:resolveHeroPick 可选名将(index)、求书(action=seekBook)或跳过(action=skip)`;
     case "AwaitingJinnang": {
       const skill = pendingSkill
-        ? `;待发动技:cmd {"type":"useHeroSkill","heroId":"${pendingSkill.heroId}","skillId":"${pendingSkill.skillId}"}(或其目标段/cancel 作罢)`
+        ? `;待发动技:cmd {"type":"useSkill","skillId":"${pendingSkill.skillId}"}(或其目标段/cancel 作罢)`
         : "";
       return `${who} 出牌阶段:用锦囊(cmd {"type":"useJinnang","cardId":"<id>"};今不用 {"type":"useJinnang","cardId":null},牌 id 见 status.choices)${skill}`;
     }
+    case "AwaitingRoundSkillDraft":
+      return "各席正在确认轮首技能";
     case "AwaitingReaction":
       return `反应窗(cmd {"type":"respondReaction","seat":<n>,"use":false} 不出；用牌传 use:true、cardId 与 handIndex)。待应答座位及受影响范围见 status.reaction。`;
     case "AwaitingTreasureOwner":

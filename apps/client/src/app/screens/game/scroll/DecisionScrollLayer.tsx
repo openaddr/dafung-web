@@ -1,3 +1,4 @@
+import { RoundSkillDraftScroll } from "./RoundSkillDraftScroll";
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -17,7 +18,7 @@ import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { HeroPickScroll } from "./HeroPickScroll";
+import { SkillSwapScroll } from "./SkillSwapScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import { SkillChoiceBanner } from "../SkillChoiceBanner";
 
@@ -40,7 +41,7 @@ export function DecisionScrollLayer({
   act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
-  const { snapshot, seat, decisionPoint, bankruptcy, skillChoice, recruitment } = seatView;
+  const { snapshot, seat, decisionPoint, bankruptcy, skillChoice } = seatView;
   const restarting = useRef(false);
   const victoryPreludePending = useFxStore(
     ({ victoryPresentation }) =>
@@ -110,19 +111,12 @@ export function DecisionScrollLayer({
       );
     }
 
+    if (seatView.roundSkillDraft !== null)
+      return <RoundSkillDraftScroll {...controls} view={seatView.roundSkillDraft} />;
+    if (seatView.skillSwap !== null)
+      return <SkillSwapScroll {...controls} view={seatView.skillSwap} />;
     if (skillChoice !== null) {
       return <SkillChoiceBanner {...controls} view={skillChoice} />;
-    }
-
-    // 招募无候选时仍可求书或跳过。
-    if (recruitment !== null) {
-      return (
-        <HeroPickScroll
-          {...controls}
-          sourceLabel={recruitment.cardId ?? seatBoard.cities[players[seat].position].tile.name}
-          view={recruitment}
-        />
-      );
     }
 
     return null;

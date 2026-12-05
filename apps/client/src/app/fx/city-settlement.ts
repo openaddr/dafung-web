@@ -194,11 +194,11 @@ export function collectCitySettlement(
   switch (event.kind) {
     case "diceRolled":
     case "jinnangAnnounced":
-    case "heroSkillActivated":
+    case "skillActivated":
       if (!hasResultInBatch) cursor.readout = null;
       if (event.kind === "jinnangAnnounced" && event.reaction !== true) {
         recordJinnangCityAttack(cursor, event.turn, seat(), event.cardId);
-      } else if (event.kind === "heroSkillActivated" && event.skillKind === "fireBlast") {
+      } else if (event.kind === "skillActivated" && event.skillKind === "fireBlast") {
         cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireBlast" };
       }
       break;
@@ -370,6 +370,7 @@ export function collectCitySettlement(
       }
       break;
     }
+    case "roundSkillDraftOpened":
     case "roundStarted":
     case "gameOver": {
       const round = readout.filter((entry) => entry.kind === "round").at(-1);

@@ -4,7 +4,6 @@ import { memo } from "react";
 import { Button } from "@base-ui/react/button";
 import { STAMINA_MAX } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
-import { skillMarksOf } from "@dafung/core/engine/roster";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
@@ -27,14 +26,11 @@ const FANGZHU_THRESHOLD = (() => {
   return def.params!.threshold;
 })();
 
-/** 放逐标记进度(#1378):麾下槽位技能标记容器读 fangzhu 计数(读口单源
- *  roster.skillMarksOf,未启技=0 规范缺省);无标记=不挂(攒怒中才在场)。
- *  ready=标记已达阈值(待决窗问挂起中),呈现档位供样式呼吸。 */
+/** 当前持技的标记随座位公开，达到技能阈值后突出显示。 */
 function fangzhuMarkOf(p: WarlordDetails): { mark: number; ready: boolean } | null {
-  let mark = 0;
-  for (const slot of p.heroes) mark = Math.max(mark, skillMarksOf(slot, "fangzhu"));
-  if (mark <= 0) return null;
-  return { mark, ready: mark >= FANGZHU_THRESHOLD };
+  const held = p.heldSkills.find(({ skillId }) => skillId === "fangzhu");
+  if (held === undefined || held.marks === 0) return null;
+  return { mark: held.marks, ready: held.marks >= FANGZHU_THRESHOLD };
 }
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
@@ -78,7 +74,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.stamina === b.p.stamina &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
-    a.p.heroes === b.p.heroes &&
+    a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
     a.self === b.self &&
     a.active === b.active &&

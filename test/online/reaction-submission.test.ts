@@ -1,6 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -8,12 +7,7 @@ import {
   placePlayer,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import {
-  submissionMsg,
-  type EventBatchMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type EventBatchMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
@@ -203,10 +197,10 @@ it.each([
   const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
     grantProperty(game, 1, "prop-jinyang", 1);
     grantProperty(game, 0, "prop-liaodong", 1);
-    armHero(game, 2, "zhouyu", ["huogong"]);
+    game.gainSkill(2, "huogong");
     placePlayer(game, 2, 1);
     armPhase(game, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
-    const fire = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+    const fire = { type: "useSkill", skillId: "huogong" } as const;
     expect(game.submitCommand(fire)).toBeUndefined();
     expect(game.submitCommand({ ...fire, targets: [1] })).toBeUndefined();
     armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -305,77 +299,6 @@ it.each([
   }
 });
 
-it("行动席在反识破窗遣散名将后仍能应答，原截止时间保留", async () => {
-  const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
-    giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
-    giveJinnang(game, 2, ["识破诡计"]);
-    armHero(game, 0, "zhouyu", ["yingzi"]);
-  });
-  openRooms.push(room);
-  const actor = new HeadlessPlayer(room.id, 0);
-  const wu = new HeadlessPlayer(room.id, 1);
-  const wei = new HeadlessPlayer(room.id, 2);
-  const actorWire = await room.socket(0);
-  await Promise.all([
-    actor.connect(actorWire),
-    wu.connect(await room.socket(1)),
-    wei.connect(await room.socket(2)),
-  ]);
-
-  await playLevy(actor, wu, wei);
-  expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await wu.readUntil(answerFrame(2), "魏不用识破横征暴敛");
-  expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-  expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  const [opened] = await Promise.all(
-    [actor, wei].map((player) => player.readUntil(eventFrame("reactionOpened"), "反识破窗")),
-  );
-  const actorPoint = actor.view.decisionPoint;
-  const timing = opened.reactionTiming;
-  if (actorPoint === null || timing === undefined) throw new Error("反识破窗缺少受问席授权或期限");
-  expect(wei.view.decisionPoint).toBeNull();
-  await room.advance(125);
-
-  const isDismissalReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-    message.type === "submissionResult" && message.requestId === 2;
-  expect(actor.act({ type: "selectHeroToDismiss", heroId: "zhouyu" })).toEqual({ status: "draft" });
-  expect(actor.act({ type: "confirmHeroDismissal" })).toEqual({ status: "submitted" });
-  const original = await actor.readUntil(isDismissalReceipt, "周瑜遣散回执");
-  expect(original.outcome).toBe("accepted");
-  const [dismissed, witnessed] = await Promise.all(
-    [actor, wei].map((player) => player.readUntil(eventFrame("heroDismissed"), "周瑜遣散事件")),
-  );
-  expect(dismissed.reactionTiming).toEqual({
-    seq: timing.seq,
-    remainingMs: timing.remainingMs - 125,
-  });
-  expect(witnessed.reactionTiming).toBeUndefined();
-  expect(actor.view.snapshot.players[0].heroes).toEqual([]);
-  expect(actor.view.reaction).toMatchObject({ canRespond: true, answered: false });
-  const currentActorPoint = actor.view.decisionPoint;
-  expect(wei.view.decisionPoint).toBeNull();
-  expect(actor.act({ type: "selectCard", handIndex: 0 }, currentActorPoint)).toEqual({
-    status: "draft",
-  });
-  expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  await actor.readUntil(answerFrame(0), "遣散后仍能反识破");
-  expect(actor.view.snapshot.players[0].jinnangHand).toEqual([]);
-
-  actorWire.sendRaw(
-    submissionMsg(
-      {
-        roomId: room.id,
-        seat: 0,
-        decisionPoint: actorPoint,
-        submissionId: original.submissionId,
-        cmd: { type: "dismissHero", heroId: "zhouyu" },
-      },
-      original.requestId,
-    ),
-  );
-  expect(await actor.readUntil(isDismissalReceipt, "原遣散回执重发")).toEqual(original);
-});
-
 it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   const room = await openHeadlessTestRoom(["半路杀出", "火烧连营", "半路杀出"], (game) => {
     placePlayer(game, 0, 13);
@@ -463,6 +386,16 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
   await room.advance(AUTO_ROLL_DELAY_MS);
   await shu.readUntil(eventFrame("marchArrived"), "蜀行军到达街亭");
   expect(shu.act({ type: "chooseLand", command: "endDecision" })).toEqual({ status: "submitted" });
+  const peers = [shu, wu, wei];
+  await Promise.all(
+    peers.map((peer) => peer.readUntil(eventFrame("roundSkillDraftOpened"), "上轮结束")),
+  );
+  for (const peer of peers) {
+    const first = peer.view.roundSkillDraft!.candidates[0];
+    peer.act({ type: "selectRoundSkill", skillId: first.id });
+    peer.act({ type: "confirm" });
+    expect(await peer.readUntil(receipt, "轮首选技")).toMatchObject({ outcome: "accepted" });
+  }
   await wu.readUntil(eventFrame("turnStarted"), "轮到吴行动");
 
   await playLevy(wu, shu, wei);

@@ -6,7 +6,7 @@ import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
 import { dispatchInbound, errorMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
-import { RoomRegistry } from "@dafung/core/room/room";
+import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
@@ -75,6 +75,7 @@ export async function startProductionRoomServer(options?: { botStepMs: number })
 export async function openHeadlessTestRoom(
   guestHand: string[] = [],
   prepare?: (engine: GameEngine) => void,
+  options?: Pick<RoomRegistryOptions, "decisionTimeoutMs" | "retentionWindowMs">,
 ) {
   const directory = mkdtempSync(join(tmpdir(), "dafung-headless-"));
   let time = createClock(10_000);
@@ -92,6 +93,7 @@ export async function openHeadlessTestRoom(
   const makeRegistry = () => {
     const scheduler = time;
     return new RoomRegistry(new TestRoomPersistence(directory), undefined, undefined, {
+      ...options,
       reactionWindowMs: 1000,
       clock: {
         now: () => scheduler.now,
@@ -129,6 +131,7 @@ export async function openHeadlessTestRoom(
   let holdReceipt: ((result: SubmissionResultMsg) => void) | null = null;
   type Connection = { seat: number; token: string; registry: RoomRegistry };
   const seats = new Map<number, Bun.ServerWebSocket<Connection>>();
+  let closing = false;
   const server = Bun.serve<Connection>({
     hostname: "127.0.0.1",
     port: 0,
@@ -181,10 +184,14 @@ export async function openHeadlessTestRoom(
           ws.send(errorMsg(result.message, "requestId" in result ? result.requestId : undefined));
       },
       close(ws) {
-        if (seats.get(ws.data.seat) === ws) {
-          seats.delete(ws.data.seat);
-          ws.data.registry.disconnectSeat(id, ws.data.seat);
-        }
+        const { seat, registry: connected } = ws.data;
+        if (seats.get(seat) !== ws) return;
+        seats.delete(seat);
+        connected.disconnectSeat(id, seat);
+        if (!closing && connected === registry)
+          void connected.markSeatOffline(id, seat, new Set(seats.keys()), () =>
+            connected.transportBroadcast(id),
+          );
       },
     },
   });
@@ -223,6 +230,7 @@ export async function openHeadlessTestRoom(
       if (restored !== 1) throw new Error("测试房重启后未恢复原房间");
     },
     async close() {
+      closing = true;
       await server.stop(true);
       rmSync(directory, { recursive: true, force: true });
     },

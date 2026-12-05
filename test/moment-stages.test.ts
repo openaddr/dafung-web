@@ -8,7 +8,6 @@ import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -88,14 +87,13 @@ const cityRewardChoice: TriggerSkill = {
 };
 
 function armCityDamageChoice(g: GameEngine, seat: number) {
-  SKILLS.push(cityBefore, cityChoice, cityAfter);
   EFFECTS[cityChoice.effect] = defineChoiceEffect(cityChoice.when, (_g, ctx) => ({
     skillId: ctx.skillId,
-    heroId: ctx.slotHeroId,
+
     ownerSeat: ctx.owner,
     subjectSeat: ctx.subject,
   }));
-  armHero(g, seat, "zhangxingcai", [cityAfter.id, cityChoice.id, cityBefore.id]);
+  for (const skill of [cityAfter, cityChoice, cityBefore]) g.gainSkill(seat, skill.id);
 }
 
 afterEach(() => {
@@ -115,7 +113,8 @@ afterEach(() => {
   delete EFFECTS[cityRewardChoice.effect];
 });
 
-function makeEngine(seed: number): GameEngine {
+function makeEngine(seed: number, extraSkills: TriggerSkill[] = []): GameEngine {
+  SKILLS.push(...extraSkills);
   return new GameEngine(board, catalog, createDice(seed), {
     seats: [
       { name: "甲", isBot: false, guohao: "魏" },
@@ -131,13 +130,13 @@ function submit(engine: GameEngine, command: GameCommand): void {
   engine.submitCommand(command);
 }
 
-function prepareStaminaAttack(stamina: number): GameEngine {
-  const engine = makeEngine(1);
+function prepareStaminaAttack(stamina: number, extraSkills: TriggerSkill[] = []): GameEngine {
+  const engine = makeEngine(1, extraSkills);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   placePlayer(engine, 0, 1);
   placePlayer(engine, 1, 2);
   giveJinnang(engine, 0, ["短兵相接"]);
-  armHero(engine, 1, "caopi", ["fangzhu"]);
+  engine.gainSkill(1, "fangzhu");
   if (stamina !== 100) setStamina(engine, 1, stamina);
   return engine;
 }
@@ -155,18 +154,18 @@ it("尚未达到发动条件的放逐标记随短兵相接事件更新", () => {
   applySeatEventsForTest(replica, authority, 1);
 
   expect(replica.snapshot.turnPhase).toBe("Roll");
-  expect(replica.snapshot.players[1].heroes[0].marks).toEqual({ fangzhu: 10 });
+  expect(replica.snapshot.players[1].heldSkills[0].marks).toBe(10);
 });
 
 it("有无来源的直接体力伤害均更新放逐标记并同步每次掉体力", () => {
   const engine = makeEngine(1);
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
-  armHero(engine, 1, "caopi", ["fangzhu"]);
+  engine.gainSkill(1, "fangzhu");
 
   engine.damageStamina(1, 15, 0);
   engine.damageStamina(1, 10, null);
 
-  expect(engine.players[1].heroes[0].marks).toEqual({ fangzhu: 25 });
+  expect(engine.players[1].heldSkills[0].marks).toBe(25);
   expect(engine.snapshot().events.filter((event) => event.kind === "staminaChanged")).toMatchObject(
     [
       { seat: 1, delta: -15 },
@@ -176,14 +175,8 @@ it("有无来源的直接体力伤害均更新放逐标记并同步每次掉体�
 });
 
 it("短兵相接触发放逐时按阶段停在应答，重连后续跑其余技能与出牌收尾", () => {
-  const engine = prepareStaminaAttack(45);
-  SKILLS.push(...skills);
-  armHero(
-    engine,
-    1,
-    "zhangxingcai",
-    skills.map((skill) => skill.id),
-  );
+  const engine = prepareStaminaAttack(45, skills);
+  for (const skill of skills) engine.gainSkill(1, skill.id);
 
   playStaminaAttack(engine);
   expect(engine.turnPhase).toBe("AwaitingSkillChoice");
@@ -191,7 +184,7 @@ it("短兵相接触发放逐时按阶段停在应答，重连后续跑其余技�
   expect(engine.players[1].cash).toBe(10007);
   expect(
     engine.snapshot().events.flatMap((ev) => (ev.kind === "skillFired" ? [ev.skillId] : [])),
-  ).toEqual(["stamina-loss-before", "fangzhu"]);
+  ).toEqual(["stamina-loss-before"]);
 
   const snapshot: GameSnapshot = JSON.parse(JSON.stringify(engine.snapshot()));
   const restored = makeEngine(0);
@@ -219,12 +212,12 @@ it("短兵相接触发放逐时按阶段停在应答，重连后续跑其余技�
 });
 
 it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回合", () => {
-  const engine = makeEngine(1);
+  const engine = makeEngine(1, [restAfter]);
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
   setStamina(engine, 0, 5);
-  SKILLS.push(restAfter);
-  armHero(engine, 0, "simayi", ["taoguangyanghui", restAfter.id]);
-  armHero(engine, 1, "caopi", ["xingshang"]);
+  engine.gainSkill(0, "taoguangyanghui");
+  engine.gainSkill(0, restAfter.id);
+  engine.gainSkill(1, "xingshang");
   const replica = seatReplicaForTest(engine, 1);
   const receive = (authority: GameEngine) => applySeatEventsForTest(replica, authority, 1);
 
@@ -265,7 +258,7 @@ it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回�
 });
 
 it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座己城", () => {
-  const authority = makeEngine(1);
+  const authority = makeEngine(1, [cityBefore, cityChoice, cityAfter]);
   armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(authority, 0, ["火烧连营", "识破诡计"]);
   giveJinnang(authority, 1, ["识破诡计"]);
@@ -274,7 +267,7 @@ it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座�
   grantProperty(authority, 0, "prop-youzhou", 3);
   setDefense(authority, 0, "prop-youzhou", 1);
   armCityDamageChoice(authority, 1);
-  armHero(authority, 0, "simayi", ["taoguangyanghui"]);
+  authority.gainSkill(0, "taoguangyanghui");
 
   const replica = seatReplicaForTest(authority, 1);
   const apply = (engine: GameEngine, command: GameCommand) => {
@@ -327,25 +320,24 @@ it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座�
 });
 
 it("火烧连营的即时奖励触发选择，恢复后发完其余银两并烧下一座城", () => {
-  const engine = makeEngine(1);
+  const engine = makeEngine(1, [cityRewardChoice, cityLost]);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(engine, 0, ["火烧连营"]);
   grantProperty(engine, 1, "prop-jinyang", 1);
   setDefense(engine, 1, "prop-jinyang", 1);
   grantProperty(engine, 0, "prop-youzhou", 3);
-  SKILLS.push(cityRewardChoice, cityLost);
   EFFECTS[cityRewardChoice.effect] = defineChoiceEffect("CashGained", (_g, ctx) =>
     ctx.amount === 5
       ? {
           skillId: ctx.skillId,
-          heroId: ctx.slotHeroId,
+
           ownerSeat: ctx.owner,
           subjectSeat: ctx.subject,
         }
       : false,
   );
-  armHero(engine, 0, "simayi", [cityRewardChoice.id]);
-  armHero(engine, 1, "zhangxingcai", [cityLost.id]);
+  engine.gainSkill(0, cityRewardChoice.id);
+  engine.gainSkill(1, cityLost.id);
 
   submit(engine, { type: "useJinnang", cardId: "火烧连营" });
   submit(engine, { type: "useJinnang", cardId: "火烧连营", targets: [1] });
@@ -375,11 +367,10 @@ it("火烧连营的即时奖励触发选择，恢复后发完其余银两并烧�
 });
 
 it("无来源的一击使对手归零，外敌乘虚逐城等待原城主的选择", () => {
-  const engine = makeEngine(1);
+  const engine = makeEngine(1, [cityBefore, cityChoice, cityAfter, cityLost]);
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
   armCityDamageChoice(engine, 1);
-  SKILLS.push(cityLost);
-  armHero(engine, 1, "huatuo", [cityLost.id]);
+  engine.gainSkill(1, cityLost.id);
   setStamina(engine, 1, 8);
   grantProperty(engine, 1, "prop-jinyang", 3);
   setDefense(engine, 1, "prop-jinyang", 2);

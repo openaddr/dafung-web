@@ -6,10 +6,9 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice, DEFAULT_DIE_FACES, type Dice } from "@dafung/core/engine/dice";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
-import { HEROES } from "@dafung/core/engine/heroes";
 import {
   YINGZI_SKILL_ID,
-  heroDieFaces,
+  skillDieFaces,
   isActiveSkill,
   isStaticSkill,
   isTriggerSkill,
@@ -18,7 +17,6 @@ import {
 import { resolveDuel } from "@dafung/core/engine/reaction-window";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { armHero } from "@dafung/core/engine/testing";
 import { pinDice } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -64,13 +62,6 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
   const e = makeEngine(seed, seats);
   finishSetup(e);
   return e;
-}
-
-/** 给 seat 布一槽只授 skillIds 的名将(实将入槽,防招贤池/骰流干扰)。 */
-function arm(e: GameEngine, seat: number, heroId: string, skillIds: string[]) {
-  const hero = HEROES.find((h) => h.id === heroId);
-  if (hero == null) throw new Error(`测试布场:名将 ${heroId} 不在 HEROES(数据 bug)`);
-  armHero(e, e.players[seat], hero, skillIds);
 }
 
 // ── 行军走廊(关中环位,同 test/skill-expansion.test.ts 口径):街亭 P14 起步,骰 7 落赤壁 ──
@@ -120,15 +111,15 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
     expect(SIGN_FACES).toHaveLength(DEFAULT_DIE_FACES + 1);
   });
 
-  it("heroDieFaces 单源:无英姿六面;持英姿(麾下已授技推导)七面;他人持技不串账", () => {
+  it("两席从零技能起步，同得英姿后，一席换下英姿只令自己的骰子恢复六面", () => {
     const e = prepared();
-    expect(heroDieFaces(e, 0)).toBe(6); // 麾下空
-    arm(e, 0, "zhouyu", ["huogong"]); // 持周瑜但未授英姿
-    expect(heroDieFaces(e, 0)).toBe(6);
-    arm(e, 0, "zhouyu", [YINGZI_SKILL_ID]); // 第二槽授英姿
-    expect(heroDieFaces(e, 0)).toBe(7);
-    expect(heroDieFaces(e, 1)).toBe(6); // 他人不串账
-    expect(() => heroDieFaces(e, 9)).toThrow(); // 越界座位响亮炸
+    expect(e.players.map((player) => player.heldSkills)).toEqual([[], []]);
+    e.gainSkill(0, "yingzi");
+    e.gainSkill(1, "yingzi");
+    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([7, 7]);
+    e.replaceSkill(0, "yingzi", "leigu");
+    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([6, 7]);
+    expect(e.players[0].learnedSkillIds).toEqual(["yingzi", "leigu"]);
   });
 });
 
@@ -136,7 +127,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   it("行军:持英姿掷出 7 可达——按 7 步落格、签面「七」、无加成括注", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
-    arm(e, moverSeat, "zhouyu", [YINGZI_SKILL_ID]);
+    e.gainSkill(moverSeat, YINGZI_SKILL_ID);
     marchCorridor(e, moverSeat);
     pinDice(e, "march", [7]); // 契约合法面:持英姿钉 7
     e.rollAndMove();
@@ -163,7 +154,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     const ownerSeat = moverSeat === 0 ? 1 : 0;
-    arm(e, moverSeat, "zhouyu", [YINGZI_SKILL_ID]);
+    e.gainSkill(moverSeat, YINGZI_SKILL_ID);
     pinDice(e, "duel", [5, 7]); // a=城主(无英姿)5;b=行人(持英姿)7
     beginGameEventBatch(e);
     const duel = resolveDuel(e, ownerSeat, moverSeat);
@@ -184,7 +175,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   it("探宝拼点:持英姿双骰各 7 面(7+7=14 得宝);无英姿对照 6+6=12", () => {
     const e = prepared();
     const mover = e.activePlayer;
-    arm(e, e.players.indexOf(mover), "zhouyu", [YINGZI_SKILL_ID]);
+    e.gainSkill(e.players.indexOf(mover), YINGZI_SKILL_ID);
     const real = e.dice;
     (e as unknown as { dice: Dice }).dice = {
       roll: (faces?: number) => real.roll(faces),
@@ -213,13 +204,13 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
 });
 
 describe("英姿与掷金", () => {
-  it("掷金横涟漪(知情断言):周瑜掷 7 不触发「掷出 6」;对照掷 6 照常 +20", () => {
+  it("英姿掷出七点时，掷金只对六点发动", () => {
     const holderSetup = (seed: number) => {
       const eng = prepared(seed);
       const moverSeat = eng.players.indexOf(eng.activePlayer);
       const holderSeat = (moverSeat + 1) % eng.players.length;
-      arm(eng, moverSeat, "zhouyu", [YINGZI_SKILL_ID]);
-      arm(eng, holderSeat, "zhangxingcai", ["zhijin"]); // 掷金:任意人掷 6 +20
+      eng.gainSkill(moverSeat, YINGZI_SKILL_ID);
+      eng.gainSkill(holderSeat, "zhijin");
       marchCorridor(eng, moverSeat);
       return { eng, holderSeat };
     };

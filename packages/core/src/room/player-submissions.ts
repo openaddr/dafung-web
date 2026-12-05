@@ -1,6 +1,7 @@
+import { roundSkillAnswerError } from "../engine/round-skill-draft";
+import { roundSkillDecisionPointOf } from "./round-skill-decisions";
 import { GameEngine, type TurnPhase } from "../engine/authority";
 import { checkpointDicePins } from "../engine/dice";
-import { heroDismissalBlock, heroDismissalWindowBlock } from "../engine/hero-dismiss";
 import { isLogWarning } from "../engine/model";
 import { reactionAnswerError, reactionQueriedOf } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
@@ -14,7 +15,6 @@ import { activeSkillSubmissionError } from "./active-skill-decisions";
 import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
 import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
-import { recruitmentDecisionOf } from "./recruitment-decisions";
 import type { RoomSession } from "./room";
 import { publicLogWarningReason, seatControlled } from "./seat-projection";
 import { skillChoiceAnswerError } from "./skill-choice-decisions";
@@ -37,9 +37,9 @@ function capitalDecisionPoint(e: GameEngine): string | null {
 }
 
 const SINGLE_OWNER_DECISIONS = {
+  AwaitingSkillSwap: "skillSwap",
   AwaitingJinnang: "jinnang",
   AwaitingDecision: "land",
-  AwaitingHeroPick: "recruitment",
   AwaitingTreasureOwner: "treasure",
   AwaitingBankruptcySettle: "bankruptcy",
   AwaitingSkillChoice: "skillChoice",
@@ -67,6 +67,7 @@ export function seatDecisionPointOf(room: RoomSession, seat: number): string | n
   if (e.phase === "Setup")
     return e.currentSetupPlayerIndex === seat ? capitalDecisionPoint(e) : null;
   if (e.phase !== "Playing") return null;
+  if (e.turnPhase === "AwaitingRoundSkillDraft") return roundSkillDecisionPointOf(e, seat);
   if (e.turnPhase === "AwaitingReaction") {
     const pending = e.pendingReaction!;
     if (
@@ -74,19 +75,10 @@ export function seatDecisionPointOf(room: RoomSession, seat: number): string | n
       pending.answers.some((a) => a.seat === seat)
     )
       return null;
-    const point = `${e.gameId}/reaction/${pending.seq}/${seat}`;
-    // 遣散从行动席名单移出一将，该席随即获得下一步授权。同窗其他座位沿用原授权。
-    return seat === e.activeIndex ? `${point}/${e.activePlayer.heroes.length}` : point;
+    return `${e.gameId}/reaction/${pending.seq}/${seat}`;
   }
   if (isSingleOwnerDecision(e.turnPhase) && e.decisionOwner === seat)
     return singleOwnerDecisionPointOf(room, e.turnPhase);
-  // 起摇等阶段仍可遣散，名册操作不改变房间自动推进相位的规则。
-  if (
-    seat === e.activeIndex &&
-    e.activePlayer.heroes.length > 0 &&
-    heroDismissalWindowBlock(e) === null
-  )
-    return `${e.gameId}/heroDismissal/${e.turnNumber}/${e.turnPhase}/${room.submissions.decisionRevision}/${seat}`;
   return null;
 }
 
@@ -138,13 +130,12 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     return choice.available ? null : { reasonCode: choice.reasonCode, reason: choice.reason };
   }
   const e = room.engine;
-  if (cmd.type === "dismissHero") {
-    if (e?.phase !== "Playing") return STALE_DECISION;
-    if (seat !== e.activeIndex || seatControlled(room, seat))
-      return { reasonCode: "wrongSeat", reason: "仅行动者可遣散自己的名将" };
-    if (decisionPoint !== seatDecisionPointOf(room, seat)) return STALE_DECISION;
-    const block = heroDismissalBlock(e, cmd.heroId);
-    return block === null ? null : { reasonCode: "invalidCandidate", reason: block.reason };
+  if (cmd.type === "chooseRoundSkill") {
+    if (cmd.seat !== seat || seatControlled(room, seat))
+      return { reasonCode: "wrongSeat", reason: "不能替其他座位选技" };
+    if (e === null || decisionPoint !== roundSkillDecisionPointOf(e, seat)) return STALE_DECISION;
+    const reason = roundSkillAnswerError(e, seat, cmd.skillId);
+    return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }
   if (cmd.type === "respondReaction") {
     if (cmd.seat !== seat) return { reasonCode: "wrongSeat", reason: "不能替其他座位应答" };
@@ -155,22 +146,13 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     const reason = reactionAnswerError(e, e.pendingReaction!, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }
-  if (cmd.type === "resolveHeroPick") {
-    const error = singleOwnerSubmissionError(
+  if (cmd.type === "resolveSkillSwap") {
+    return singleOwnerSubmissionError(
       room,
       submission,
-      "AwaitingHeroPick",
-      "本席当前无权招募",
+      "AwaitingSkillSwap",
+      "只有出牌者可以决定是否换技",
     );
-    if (error !== null) return error;
-    const option = recruitmentDecisionOf(e!).options.find((option) =>
-      "action" in cmd
-        ? "action" in option && option.action === cmd.action
-        : "index" in option && option.index === cmd.index,
-    );
-    if (option === undefined)
-      return { reasonCode: "invalidCandidate", reason: "本次招募没有此选项" };
-    return option.available ? null : { reasonCode: "invalidCandidate", reason: option.reason };
   }
   if (cmd.type === "resolveTreasureOwner") {
     const error = singleOwnerSubmissionError(
@@ -227,11 +209,10 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
   if (seat !== e.decisionOwner || seatControlled(room, seat))
     return { reasonCode: "wrongSeat", reason: "本席当前无权出牌" };
   if (decisionPoint !== seatDecisionPointOf(room, seat)) return STALE_DECISION;
-  if (cmd.type === "useHeroSkill") {
+  if (cmd.type === "useSkill") {
     const reason = activeSkillSubmissionError(e, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }
-  if (cmd.type === "useBookSkill") return null;
   const pending = e.pendingJinnang;
   if (cmd.cardId === null) {
     if (

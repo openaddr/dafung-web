@@ -3,17 +3,16 @@ import { settleCityDamageMoments, type CityDamageContinuation } from "./city-dam
 import { openSkillChoice, type PendingSkillChoice } from "./choices";
 import { EFFECTS } from "./effects";
 import { emitGameEvent, noteMomentEvent } from "./game-events";
-import { heroById } from "./heroes";
 import { resumeFireWall, settleJinnangExit, type FireWallContinuation } from "./jinnang-execution";
-import type { HeroSlot } from "./roster";
-import { isTriggerSkill, skillById, type TriggerSkill } from "./skills";
+import { isTriggerSkill, skillById, skillCooldownLeft, type TriggerSkill } from "./skills";
 import { resumeStaminaDamageMoment, type StaminaDamageMoment } from "./stamina-damage";
 import { MOMENT_STAGES, type GameMoment, type MomentCtx, type MomentStage } from "./timing";
-import { resumeTurnEnd, type TurnEndContinuation } from "./turn-end";
+import { resumeAfterRoundStart, resumeTurnEnd, type TurnEndContinuation } from "./turn-end";
 
 export type MomentContinuation =
   | CityDamageContinuation
   | StaminaDamageMoment
+  | { kind: "roundStart" }
   | TurnEndContinuation
   | FireWallContinuation
   | { kind: "jinnangExit" }
@@ -21,8 +20,6 @@ export type MomentContinuation =
 
 interface MomentSkill {
   ownerSeat: number;
-  slotIndex: number;
-  heroId: string;
   skillId: string;
 }
 
@@ -36,18 +33,16 @@ export interface PendingMoment {
   continuation: MomentContinuation;
 }
 
-/** 座位序 × 麾下槽位序 × 槽内已授技序，各阶段独立沿用同一顺序。 */
+/** 座位序 × 当前技能持有序，各阶段独立沿用同一顺序。 */
 function skillsForMoment(g: GameEngine, moment: GameMoment): MomentSkill[] {
   const stages: Record<MomentStage, MomentSkill[]> = { before: [], during: [], after: [] };
   for (let ownerSeat = 0; ownerSeat < g.players.length; ownerSeat++) {
     const owner = g.players[ownerSeat];
     if (owner.isBankrupt) continue;
-    for (const [slotIndex, slot] of owner.heroes.entries()) {
-      for (const skillId of slot.skillIds) {
-        const skill = skillById(skillId);
-        if (!isTriggerSkill(skill) || skill.when !== moment) continue;
-        stages[skill.stage].push({ ownerSeat, slotIndex, heroId: slot.heroId, skillId });
-      }
+    for (const { skillId } of owner.heldSkills) {
+      const skill = skillById(skillId);
+      if (isTriggerSkill(skill) && skill.when === moment)
+        stages[skill.stage].push({ ownerSeat, skillId });
     }
   }
   return MOMENT_STAGES.flatMap((stage) => stages[stage]);
@@ -89,6 +84,9 @@ export function resumePendingMoment(g: GameEngine): void {
       resumeFireWall(g, continuation);
       break;
     case "staminaUpdated":
+      break;
+    case "roundStart":
+      resumeAfterRoundStart(g);
       break;
     case "turnEnd":
     case "cityBurning":
@@ -140,18 +138,18 @@ function fireMomentSkill(
   ctx: MomentCtx,
   entry: MomentSkill,
 ): PendingSkillChoice | undefined {
-  const { ownerSeat, heroId, skillId } = entry;
+  const { ownerSeat, skillId } = entry;
   const owner = g.players[ownerSeat];
-  // 等待应答时遣散其他名将会移动原槽位。
-  const originalSlot = owner.heroes[entry.slotIndex];
-  const slot =
-    originalSlot?.heroId === heroId
-      ? originalSlot
-      : owner.heroes.find((candidate) => candidate.heroId === heroId);
-  if (owner.isBankrupt || slot == null || !slot.skillIds.includes(skillId)) return;
+  const held = owner.heldSkills.find((item) => item.skillId === skillId);
+  if (owner.isBankrupt || held === undefined) return;
   const skill = skillById(skillId);
   if (!isTriggerSkill(skill)) throw new Error(`时机 ${moment} 的技能 ${skillId} 不是触发技`);
-  if (!scopePasses(g, skill.scope, ctx.subject, ownerSeat) || !skillReady(g, slot, skill)) return;
+  if (!scopePasses(g, skill.scope, ctx.subject, ownerSeat)) return;
+  if (
+    skill.cooldown !== undefined &&
+    skillCooldownLeft(g.round, held.lastFiredRound, skill.cooldown) > 0
+  )
+    return;
 
   const effect = EFFECTS[skill.effect];
   if (effect == null)
@@ -160,23 +158,20 @@ function fireMomentSkill(
   if (canOfferChoice && effect.choiceMoment !== moment)
     throw new Error(`待决效果 ${skill.effect} 只允许时机 ${effect.choiceMoment}，收到 ${moment}`);
   const params = skill.params ?? {};
-  const fired = effect(
-    g,
-    { ...ctx, moment, owner: ownerSeat, skillId, slotHeroId: heroId },
-    params,
-  );
+  const fired = effect(g, { ...ctx, moment, owner: ownerSeat, skillId }, params);
   if (!canOfferChoice && typeof fired !== "boolean")
     throw new Error(`同步效果 ${skill.effect} 须返回布尔值`);
   if (fired === false) return;
-  slot.lastFired[skillId] = g.round;
-  emitGameEvent(g, ownerSeat, { kind: "skillFired", heroId, skillId, moment });
+  if (fired !== true) return fired;
+  held.lastFiredRound = g.round;
+  emitGameEvent(g, ownerSeat, { kind: "skillFired", skillId, moment });
   g.logEvent(
     "skill",
     owner.guohao,
-    `${owner.guohao} 名将「${heroById(heroId).name}」触发时机 ${moment}`,
-    `skillFire owner=${owner.id} hero=${heroId} skill=${skillId} moment=${moment} subject=${g.players[ctx.subject].id} die=${ctx.die ?? "-"} amount=${ctx.amount ?? "-"} params=${JSON.stringify(params)}`,
+    `${owner.guohao} 触发【${skill.name}】`,
+    `skillFire owner=${owner.id} skill=${skillId} moment=${moment} subject=${g.players[ctx.subject].id} die=${ctx.die ?? "-"} amount=${ctx.amount ?? "-"} params=${JSON.stringify(params)}`,
   );
-  return fired === true ? undefined : fired;
+  return undefined;
 }
 
 function scopePasses(
@@ -195,10 +190,4 @@ function scopePasses(
     case "any":
       return true;
   }
-}
-
-function skillReady(g: GameEngine, slot: HeroSlot, skill: TriggerSkill): boolean {
-  if (!skill.cooldown) return true;
-  const last = slot.lastFired[skill.id] ?? -Infinity;
-  return g.round - last >= skill.cooldown;
 }

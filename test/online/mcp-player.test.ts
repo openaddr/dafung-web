@@ -365,7 +365,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     const { credentials: host, clockToken } = await call<{
       credentials: RoomSeatCredentials;
       clockToken: string;
-    }>("create_room", { seats: 4, bots: [1, 2, 3], seed: 11, target: 10000 });
+    }>("create_room", { seats: 4, bots: [1, 2, 3], seed: 11, target: 30000 });
     const observe = (eventCursor?: string) =>
       call<Observation>("observe_seat", { ...host, eventCursor });
     const tick = (ms: number) =>
@@ -376,6 +376,18 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     const recovering = new McpSeatClient(mcp, host, timeout);
     const opening = await catchingUp.observe();
     await recovering.observe();
+    const tracking = new McpSeatClient(mcp, host, timeout);
+    await tracking.observe();
+    let eventsSinceOpening = 0;
+    async function advanceToEventCount(minimum: number) {
+      for (let step = 0; step < 120 && eventsSinceOpening < minimum; step++) {
+        await tick(1_000);
+        const progress = await tracking.observe();
+        eventsSinceOpening += progress.events.length;
+        if (progress.view?.snapshot.phase === "GameOver") break;
+      }
+      expect(eventsSinceOpening).toBeGreaterThanOrEqual(minimum);
+    }
     const observedPoint = opening.view?.autopilot?.decisionPoint;
     if (observedPoint === undefined) throw new Error("种子 11 缺少托管授权");
     expect(
@@ -387,7 +399,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ).toMatchObject({ receipt: { outcome: "accepted" } });
 
     // 目标段的私有事件也计入本席历史。先在开局游标仍可读时追赶，再推进到过期边界。
-    await tick(10_000);
+    await advanceToEventCount(128);
     const first = await observe(opening.eventCursor);
     const second = await observe(first.eventCursor);
     const third = await observe(second.eventCursor);
@@ -403,7 +415,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ]);
     expect(caughtUp.events.length).toBeGreaterThan(96);
     expect(following).toMatchObject({ events: [], eventCursor: caughtUp.eventCursor });
-    await tick(10_000);
+    await advanceToEventCount(289); // 保留 256 条，首个 32 条游标刚过期，第三页末仍可续读
     await expect(
       call("observe_seat", { ...host, eventCursor: first.eventCursor }),
     ).rejects.toMatchObject({
@@ -424,7 +436,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     }
     expect(page.hasMoreEvents).toBe(false);
     const current = await observe();
-    expect(current.view?.snapshot.turnNumber).toBe(20);
+    expect(current.view!.snapshot.turnNumber).toBeGreaterThan(caughtUp.view!.snapshot.turnNumber);
     expect(current.events).toEqual(retainedEvents.slice(-current.events.length));
     expect(current.eventCursor).toBe(page.eventCursor);
     const resumed = await recovering.observe();

@@ -30,12 +30,7 @@ import {
 import { VERSION } from "../../../version";
 import { HandRack, JinnangDetailSheet, type RackInspection } from "./HandRack";
 import { HandZone } from "./HandZone";
-import { HeroResourcePanel } from "./HeroResourcePanel";
-import {
-  SkillBookLearnActions,
-  SkillBookLearnPanel,
-  useSkillBookLearning,
-} from "./SkillBookLearnPanel";
+import { SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
 import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
@@ -237,8 +232,9 @@ function GameScreenLive({
     treasure !== null ||
     skillChoice !== null ||
     landOptions !== null ||
+    seatView.skillSwap !== null ||
     seatView.bankruptcy !== null ||
-    seatView.recruitment !== null
+    seatView.roundSkillDraft !== null
       ? decisionPoint
       : null;
   const act = useCallback(
@@ -272,12 +268,8 @@ function GameScreenLive({
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
   const gameDialogOpen = useGameDialogOpen();
   const panelContent = useRef<HTMLDivElement>(null);
-  const priority =
-    !waitForReaction &&
-    !autopilotOn &&
-    (seatView.capital !== null || snapshot.decisionOwner === viewSeat)
-      ? decisionKey
-      : null;
+  // 本席的必答决策点优先于查阅，轮首选技时多席同时持有各自的决策点。
+  const priority = !waitForReaction && !autopilotOn ? decisionKey : null;
   const dialogPeek = useGameDialogPeek({
     enabled: !gameOver || responding,
     priority,
@@ -387,7 +379,6 @@ function GameScreenLive({
   // null=随内容自动显隐;手动开/收只保持至下一次回合或决策窗边界。
   const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
   const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
-  const [selectedHeroId, setSelectedHeroId] = useState<string>();
   const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target", number>());
   const handRack = useRef<HTMLElement>(null);
   const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
@@ -453,7 +444,7 @@ function GameScreenLive({
     }
   }, [minimized, closeInspection, closeWarlordsInspection]);
 
-  const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "heroes";
+  const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "skills";
   const targetingJinnang = jinnang?.action.targetCard !== undefined;
   const resourceView =
     targetingJinnang && resourceTab === "jinnang" ? "jinnang-target" : resourceTab;
@@ -498,32 +489,8 @@ function GameScreenLive({
     setWarReportOpen(true);
   }, [warReport]);
 
-  const { heroDismissal } = seatView;
   const treasureTabVisible = opening === null && !gameOver && resourceTab === "treasures";
-  const heroTabVisible = opening === null && !gameOver && resourceTab === "heroes";
-  const bookLearning = useSkillBookLearning({
-    active: treasureTabVisible,
-    locked: !interactive || peeking || responding,
-    treasures: selfPlayer.treasures,
-    view: seatView,
-    act,
-    onStudyStarted: () => jinnang?.clearReading(),
-    contentRef: panelContent,
-  });
-  useDialogStackSlot(
-    !peeking &&
-      !responding &&
-      quickLook === null &&
-      !showTreasurePane &&
-      !showLand &&
-      bookLearning.book !== null,
-    false,
-    bookLearning.cancel,
-  );
-  const dismissal = useMemo(
-    () => ({ view: heroDismissal, interactive: interactive && !peeking && !responding, act }),
-    [heroDismissal, interactive, peeking, responding, act],
-  );
+  const skillTabVisible = opening === null && !gameOver && resourceTab === "skills";
   const readDiagnosticDecisions = useCallback(
     (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
       capitalChoices:
@@ -552,10 +519,7 @@ function GameScreenLive({
     }
     const viewport = panelContent.current;
     if (viewport === null) throw new Error("资源页签缺少右栏正文");
-    const sourceScroll = bookLearning.book === null ? viewport.scrollTop : bookLearning.cancel();
-    if (sourceScroll !== null) resourceOffsets.current.set(resourceView, sourceScroll);
-    if (resourceTab === "heroes" && heroDismissal?.armedHeroId != null)
-      act({ type: "cancelHeroDismissal" });
+    resourceOffsets.current.set(resourceView, viewport.scrollTop);
     if (tab === "jinnang") setRackManualHidden(false);
     setResourceTab(tab);
   };
@@ -575,7 +539,6 @@ function GameScreenLive({
       peeking ||
       responding ||
       quickLook !== null ||
-      bookLearning.book !== null ||
       opening !== null ||
       showLand ||
       showTreasurePane
@@ -728,19 +691,10 @@ function GameScreenLive({
               : "返回弹窗"
             : resourceTab === "treasures"
               ? "返回珍宝"
-              : resourceTab === "heroes"
-                ? "返回名将"
+              : resourceTab === "skills"
+                ? "返回技能"
                 : "返回锦囊"}
         </CityQuickLookBack>
-      );
-    }
-    if (!peeking && bookLearning.book !== null) {
-      return (
-        <SkillBookLearnActions
-          canConfirm={bookLearning.canConfirm}
-          onConfirm={bookLearning.confirm}
-          onCancel={bookLearning.cancel}
-        />
       );
     }
     if (jinnangAction !== null) {
@@ -787,7 +741,7 @@ function GameScreenLive({
     !showOwnerTrade &&
     !showLand &&
     opening === null &&
-    (shownExploration !== null || (quickLook === null && bookLearning.book === null)) &&
+    (shownExploration !== null || quickLook === null) &&
     (priority === null || exploringLanding || visitorMarching || marching.has(selfPlayer.id));
   const showingMarch =
     marchStage === "moving" ||
@@ -878,7 +832,7 @@ function GameScreenLive({
   const prioritizePanelContent =
     jinnang !== null ||
     (eventPane?.kind === "settlement" &&
-      (treasureTabVisible || heroTabVisible || (!rackHidden && rackManualHidden === false)));
+      (treasureTabVisible || skillTabVisible || (!rackHidden && rackManualHidden === false)));
   const resourcePanelsHidden = responding || quickLook !== null || showOwnerTrade || showLand;
   const resourceContentCovered = !prioritizePanelContent && eventPane?.coversContent === true;
   const showHandRack = opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden;
@@ -938,8 +892,9 @@ function GameScreenLive({
       </p>
     ) : null;
   const latestNotice = prioritizePanelContent && !responding ? shownSettlement?.at(-1) : undefined;
+  const roundSkillDraftOpen = snapshot.turnPhase === "AwaitingRoundSkillDraft";
   const waitingContext =
-    eventPane === null && !preparing && !peeking && !waitForReaction ? (
+    (roundSkillDraftOpen || eventPane === null) && !preparing && !peeking && !waitForReaction ? (
       <WaitingBar
         snapshot={snapshot}
         interactive={interactive}
@@ -1062,15 +1017,17 @@ function GameScreenLive({
           prioritizeContent={prioritizePanelContent}
           contentCovered={resourceContentCovered}
           eventContext={
-            pendingCardStatus ??
-            eventContext ??
-            (latestNotice?.kind === "notice" ? (
-              <p className="match-wait" role="status">
-                {latestNotice.text}
-              </p>
-            ) : (
-              waitingContext
-            ))
+            roundSkillDraftOpen
+              ? waitingContext
+              : (pendingCardStatus ??
+                eventContext ??
+                (latestNotice?.kind === "notice" ? (
+                  <p className="match-wait" role="status">
+                    {latestNotice.text}
+                  </p>
+                ) : (
+                  waitingContext
+                )))
           }
           contentRef={panelContent}
           actions={
@@ -1104,7 +1061,7 @@ function GameScreenLive({
                   rackVisible={!rackHidden}
                   targetingJinnang={targetingJinnang}
                   breathe={rackBreathe}
-                  heroReady={jinnang?.heroReady === true}
+                  skillReady={jinnang?.skillReady === true}
                   onResourceTabChange={changeResourceTab}
                 />
               </div>
@@ -1151,34 +1108,21 @@ function GameScreenLive({
             {opening === null && !gameOver && resourceTab === "treasures" && (
               <TreasurePanel
                 treasures={selfPlayer.treasures}
-                hidden={!treasureTabVisible || bookLearning.book !== null}
+                hidden={!treasureTabVisible}
                 inert={peeking}
-                onReadBook={bookLearning.openBook}
               />
             )}
-            {heroTabVisible && (
-              <HeroResourcePanel
-                heroes={selfPlayer.heroes}
-                heroId={selectedHeroId}
+            {skillTabVisible && (
+              <SkillResourcePanel
+                heldSkills={selfPlayer.heldSkills}
                 round={snapshot.round}
-                onSelectHero={setSelectedHeroId}
                 play={jinnang?.hand}
-                dismissal={dismissal}
                 hidden={
                   resourcePanelsHidden ||
                   resourceContentCovered ||
                   jinnangAction?.skillCard !== undefined
                 }
                 inert={peeking || connDown}
-              />
-            )}
-            {!peeking && bookLearning.book !== null && (
-              <SkillBookLearnPanel
-                book={bookLearning.book}
-                learnerHeroIds={bookLearning.learnerHeroIds}
-                learnerHeroId={bookLearning.learnerHeroId}
-                unavailableReason={bookLearning.unavailableReason}
-                onSelect={bookLearning.selectLearner}
               />
             )}
             {jinnangAction?.targetCard !== undefined && (
@@ -1191,6 +1135,7 @@ function GameScreenLive({
                   key={`${selfSeat}:${selfPlayer.id}`}
                   hand={hand}
                   detailKey={rackInspection?.key ?? null}
+                  skillSwapUnavailable={snapshot.skillSwapUnavailable}
                   onInspect={setRackInspection}
                   playWindow={jinnang?.hand}
                 />

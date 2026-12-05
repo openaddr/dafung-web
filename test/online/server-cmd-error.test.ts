@@ -40,10 +40,9 @@ const PORT =
   process.env.DAFUNG_CMD_ERROR_PORT ||
   String(cmdErrorTestPort(basename(join(import.meta.dir, "..", ".."))));
 const BASE = `http://127.0.0.1:${PORT}`;
-const studyOutOfPhase = {
-  type: "useBookSkill",
-  treasureId: "skillbook-huogong",
-  heroId: "zhouyu",
+const skillOutOfPhase = {
+  type: "useSkill",
+  skillId: "huogong",
 } as const;
 
 function capitalSubmission(snapshot: SnapshotMsg): PlayerSubmission {
@@ -267,12 +266,12 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const firstLogLength = first.log.length;
       const pick = capitalSubmission(first);
 
-      // 选都授权不可用于研读，拒绝回执不产生公开战报行。
-      const study = { ...pick, submissionId: "选都期研读", cmd: studyOutOfPhase };
-      ws.sendSubmission(study, 6);
+      // 选都授权不可用于发动技能，拒绝回执不产生公开战报行。
+      const attempt = { ...pick, submissionId: "选都期发动技能", cmd: skillOutOfPhase };
+      ws.sendSubmission(attempt, 6);
       expect(await receipt("阶段拒绝回执")).toEqual({
         type: "submissionResult",
-        submissionId: study.submissionId,
+        submissionId: attempt.submissionId,
         requestId: 6,
         outcome: "rejected",
         reasonCode: "staleDecisionPoint",
@@ -725,26 +724,26 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(restored.players[0].jinnangHand).toEqual([]);
       expect(restored.players[0].jinnangHandCount).toBeGreaterThan(0);
 
-      // 行军后的购地授权仍属于座位 1。错用购地决策点研读，拒绝随提交编号交还原席。
+      // 行军后的购地授权仍属于座位 1。错用购地决策点发动技能，拒绝随提交编号交还原席。
       expect(restored.turnPhase).toBe("AwaitingDecision");
       if (restored.decisionPoint === null) throw new Error("重连客席缺少购地授权");
-      const study = {
+      const attempt = {
         roomId,
         seat: 1,
-        submissionId: "购城期研读",
+        submissionId: "购城期发动技能",
         decisionPoint: restored.decisionPoint,
-        cmd: studyOutOfPhase,
+        cmd: skillOutOfPhase,
       };
-      reconnected.sendSubmission(study, 21);
+      reconnected.sendSubmission(attempt, 21);
       expect(
         await reconnected.waitFor(
-          (m) => m.type === "submissionResult" && m.submissionId === study.submissionId,
-          "购城期研读拒绝",
+          (m) => m.type === "submissionResult" && m.submissionId === attempt.submissionId,
+          "购城期发动技能拒绝",
           2000,
         ),
       ).toEqual({
         type: "submissionResult",
-        submissionId: study.submissionId,
+        submissionId: attempt.submissionId,
         requestId: 21,
         outcome: "rejected",
         reasonCode: "staleDecisionPoint",

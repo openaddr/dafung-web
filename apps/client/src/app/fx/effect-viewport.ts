@@ -24,7 +24,7 @@ export const POINT_MOTION = {
     peakScale: 1.5,
   },
   ink: { radius: 34, startScale: 0.2, peakScale: 1.3 },
-  // 落章弧由棋盘/拼点/招贤共用,CSS参数单源见fx.css;挂载测量拍读取最大尺度。
+  // 落章弧由棋盘与拼点共用,CSS参数单源见fx.css;挂载测量拍读取最大尺度。
   seal: { side: 58, corner: 9, stroke: 3, fontSize: 32, baseline: 11 },
 } as const;
 

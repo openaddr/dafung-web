@@ -9,7 +9,6 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -57,9 +56,9 @@ it.each([
 ])("赈济前体力为 $stamina 时，只有实际恢复才发声", async ({ stamina, sounds }) => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  armHero(engine, 0, "huatuo", ["zhenji"]);
+  engine.gainSkill(0, "zhenji");
   setStamina(engine, 1, stamina);
-  const command = { type: "useHeroSkill", heroId: "huatuo", skillId: "zhenji" } as const;
+  const command = { type: "useSkill", skillId: "zhenji" } as const;
   engine.submitCommand(command);
   engine.submitCommand({ ...command, targets: [1] });
 
@@ -72,7 +71,7 @@ it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城�
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(engine, 0, ["短兵相接"]);
   setStamina(engine, 1, 60);
-  armHero(engine, 1, "caopi", ["fangzhu"]);
+  engine.gainSkill(1, "fangzhu");
   setStamina(engine, 1, 6);
   grantProperty(engine, 1, "prop-jinyang", 2);
   grantProperty(engine, 1, "prop-youzhou", 1);

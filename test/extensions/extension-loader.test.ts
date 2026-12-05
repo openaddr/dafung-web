@@ -1,6 +1,6 @@
 // 扩展包装载器单测(#378,ADR-0022 权威侧加载器,bun/node fs 通路):目录扫描/
 // manifest 解析/入口动态 import/坏包当场炸/空目录=合法零包。临时包用 mkdtemp 现造,
-// 示例包(hero-taishici)走真实 extensions/ 目录装一次验全链,用后精确卸载。
+// 示例包(skill-pozhen)走真实 extensions/ 目录装一次验全链,用后精确卸载。
 import { describe, it, expect, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import {
   loadExtensionPackages,
   scanExtensionManifests,
 } from "../../apps/server/src/extension-loader";
-import { HEROES } from "@dafung/core/engine/heroes";
+import { SKILLS } from "@dafung/core/engine/skills";
 import {
   registerExtensionAuthorityModule,
   registeredExtensionPackages,
@@ -35,10 +35,10 @@ const GOOD_MANIFEST = JSON.stringify({
   version: "0.0.1",
   entry: "index.js",
 });
-// 唯一 id(随机后缀)防同进程重复注册冲突;英雄/效果同理。
+// 唯一 id(随机后缀)防同进程重复注册冲突;技能/效果同理。
 const seq = () => Math.random().toString(36).slice(2, 8);
 const goodEntry = (uid: string) =>
-  `export default { skills: [{ id: "tmp-skill-${uid}", name: "技", desc: "技效", when: "DieRolled", stage: "during", effect: "gainCash" }], heroes: [{ id: "tmp-hero-${uid}", name: "临时将", title: "", image: "", skillPool: ["tmp-skill-${uid}"] }], effects: {} };`;
+  `export default { skills: [{ id: "tmp-skill-${uid}", name: "技", desc: "技效", when: "DieRolled", stage: "during", effect: "gainCash" }], effects: {} };`;
 
 const toUnload: string[] = [];
 afterEach(() => {
@@ -114,25 +114,23 @@ describe("扩展包装载器(#378 权威侧 fs 通路)", () => {
     try {
       const loaded = await loadExtensionPackages(goodDir);
       expect(loaded).toHaveLength(1);
-      expect(HEROES.some((h) => h.id === `tmp-hero-${uid}`)).toBe(true);
+      expect(SKILLS.some((s) => s.id === `tmp-skill-${uid}`)).toBe(true);
       expect(registeredExtensionPackages().map((m) => m.id)).toContain(`tmp-pkg-${uid}`);
       toUnload.push(`tmp-pkg-${uid}`);
       unregisterExtensionPackage(`tmp-pkg-${uid}`);
       toUnload.pop();
-      expect(HEROES.some((h) => h.id === `tmp-hero-${uid}`)).toBe(false);
+      expect(SKILLS.some((s) => s.id === `tmp-skill-${uid}`)).toBe(false);
     } finally {
       rmSync(goodDir, { recursive: true, force: true });
     }
   });
 
-  it("真实示例包(extensions/hero-taishici)装载:名将/效果/台账三处注册,再注册同 id 炸", async () => {
-    const before = HEROES.length;
+  it("真实示例包登记破阵，再次装载同一包会被拒绝", async () => {
     const loaded = await loadExtensionPackages(EXTENSIONS_DIR);
-    const taishici = loaded.find((m) => m.id === "hero-taishici");
+    const taishici = loaded.find((m) => m.id === "skill-pozhen");
     expect(taishici).toBeDefined();
-    expect(HEROES.length).toBe(before + 1);
-    expect(HEROES.some((h) => h.id === "taishici")).toBe(true);
-    toUnload.push("hero-taishici");
+    toUnload.push("skill-pozhen");
+    expect(SKILLS.map(({ id }) => id)).toContain("taishici-pozhen");
     // 幂等闸:同 id 二次装载 = bug,当场炸(而非静默去重)
     expect(() => registerExtensionAuthorityModule({ manifest: taishici! })).toThrow(/重复装载/);
   });

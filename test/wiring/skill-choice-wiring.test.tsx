@@ -12,9 +12,7 @@ import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
-import { heroSlotOf, skillMarksOf } from "@dafung/core/engine/roster";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { skillChoiceDecisionOf } from "@dafung/core/room/skill-choice-decisions";
 import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
@@ -85,13 +83,12 @@ function mount(): HTMLElement {
 
 /** 种局→种植→注册控制器→基类 sync 灌 store→挂屏(模板 startGame 一条龙)。
  *  出牌阶段停靠(seed 67)先「今不用」收卷:布景相位纯净,窗由测试显式开。 */
-function startGame(ops: PlantOp[] = []): {
+function startGame(): {
   el: HTMLElement;
   engine: GameEngine;
   resync: () => void;
 } {
   const e = seedPlayingEngine();
-  for (const op of ops) applyPlant(e, op);
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 今不用:收出牌窗
   const c = newWiringController(e);
   setController(c, guanzhongData);
@@ -120,6 +117,7 @@ function click(el: Element): void {
 
 /** 放逐在体力损耗时打开选择窗。 */
 function openSkillWindow(scene: ReturnType<typeof startGame>): ReturnType<typeof startGame> {
+  scene.engine.gainSkill(0, "fangzhu");
   scene.engine.damageStamina(0, 70, 1);
   scene.resync();
   expect(scene.engine.turnPhase).toBe("AwaitingSkillChoice");
@@ -214,21 +212,19 @@ afterAll(async () => {
 
 describe("放逐标记进度上屏(#1378 AC3,层④)", () => {
   it("暂不发:窗收标记保留(轨随保留的标记在场);发动归零:轨随 marks 清空卸下", () => {
-    const { el, engine, resync } = openSkillWindow(
-      startGame([{ kind: "armHero", seat: 0, heroId: "caopi", skillIds: ["fangzhu"] }]),
-    );
+    const { el, engine, resync } = openSkillWindow(startGame());
     const mark = () => q(el, TESTIDS.seatSkillMark(0));
     expect(hasClass(mark()!, "ready")).toBe(true); // 挂问拍:满档呼吸档
     click(q(document, TESTIDS.skillChoiceDecline)!); // 暂不发(放弃=标记保留)
     expect(q(document, TESTIDS.skillChoiceBanner)).toBeNull(); // 窗收
-    expect(skillMarksOf(heroSlotOf(engine.players[0], "caopi"), "fangzhu")).toBe(70);
+    expect(heldSkillOf(engine.players[0], "fangzhu").marks).toBe(70);
     expect(mark()).not.toBeNull(); // 轨随保留的标记在场
     expect(engine.log.some((l) => l.detail.includes("skillChoiceDecline"))).toBe(true);
     // 归零一击再次触发放逐。选座位 3，使罚跳留到之后的回合，便于观察。
     engine.damageStamina(0, 30, 1);
     engine.respondSkillChoice(0, true, 3);
     resync();
-    expect(skillMarksOf(heroSlotOf(engine.players[0], "caopi"), "fangzhu")).toBe(0);
+    expect(heldSkillOf(engine.players[0], "fangzhu").marks).toBe(0);
     expect(mark()).toBeNull(); // 归零后轨卸下
     expect(engine.players[3].skipTurns).toBe(1);
   });
@@ -236,18 +232,15 @@ describe("放逐标记进度上屏(#1378 AC3,层④)", () => {
 
 describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
   it("待决技能优先于查阅，可最小化保留目标，发动后恢复原查阅", () => {
-    const book = makeSkillBook("xingshang");
-    const scene = startGame([
-      { kind: "armHero", seat: 0, heroId: "caopi", skillIds: ["fangzhu"] },
-      { kind: "giveTreasure", seat: 0, treasures: [book] },
-    ]);
+    const scene = startGame();
     const { el, engine } = scene;
-    click(q(el, TESTIDS.pileTreasures)!);
-    click(q(el, TESTIDS.bookUse(book.id))!);
+    engine.gainSkill(0, "qingnang");
+    scene.resync();
+    click(q(el, TESTIDS.pileSkills)!);
     const viewport = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
     viewport.scrollTop = 71;
-    const bookPanel = q(el, TESTIDS.bookLearnPanel);
-    expect(bookPanel).not.toBeNull();
+    const reading = q(el, TESTIDS.heldSkill("qingnang"));
+    expect(reading?.textContent).toContain("15");
     click(q(el, TESTIDS.settingsButton)!);
     const settings = q(document, TESTIDS.settingsDialog);
     expect(settings).not.toBeNull();
@@ -256,7 +249,7 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     const banner = () => q(document, TESTIDS.skillChoiceBanner);
     expect(banner()).not.toBeNull();
     expect(settings!.closest("[hidden]")).not.toBeNull();
-    expect(q(el, TESTIDS.bookLearnPanel) === bookPanel).toBe(true);
+    expect(q(el, TESTIDS.heldSkill("qingnang"))).toBe(reading);
     // 候选笺=存活他人三席(choices 唯一可用性口径;自己席零笺)
     const chip = (seat: number) => q(document, TESTIDS.skillChoiceSeat(seat))!;
     expect(chip(1)).toBeTruthy();
@@ -290,13 +283,13 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     click(confirm());
     expect(banner()).toBeNull();
     expect(engine.players[2].skipTurns).toBe(1);
-    expect(skillMarksOf(heroSlotOf(engine.players[0], "caopi"), "fangzhu")).toBe(0);
+    expect(heldSkillOf(engine.players[0], "fangzhu").marks).toBe(0);
     expect(q(el, TESTIDS.seatSkillMark(0))).toBeNull(); // 归零=规范缺省,轨卸下
     expect(engine.log.some((l) => l.detail.includes("skillChoiceFire"))).toBe(true);
     expect(engine.turnPhase).toBe("Roll");
     expect(q(document, TESTIDS.settingsDialog) === settings).toBe(true);
     expect(settings!.closest("[hidden]")).toBeNull();
-    expect(q(el, TESTIDS.bookLearnPanel)).not.toBeNull();
+    expect(q(el, TESTIDS.heldSkill("qingnang"))).toBe(reading);
     expect(viewport.scrollTop).toBe(71);
   });
 });

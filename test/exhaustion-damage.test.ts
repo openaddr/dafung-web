@@ -4,7 +4,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armBankrupt,
-  armHero,
   armPhase,
   grantProperty,
   setDefense,
@@ -30,7 +29,7 @@ function makeEngine(): GameEngine {
 it("归零一击使对手耗竭，伤害来源接城得银并在行殇应答后继续原行动", () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
-  armHero(engine, 0, "caopi", ["xingshang"]);
+  engine.gainSkill(0, "xingshang");
   setStamina(engine, 1, 6);
   grantProperty(engine, 1, "prop-youzhou", 1);
   setDefense(engine, 1, "prop-youzhou", 3);
@@ -61,7 +60,7 @@ it("归零一击的来源随放逐待决状态恢复，城损和奖励只结算�
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
   setStamina(engine, 1, 65);
-  armHero(engine, 1, "caopi", ["fangzhu"]);
+  engine.gainSkill(1, "fangzhu");
   grantProperty(engine, 1, "prop-youzhou", 2);
   setDefense(engine, 1, "prop-youzhou", 2);
 

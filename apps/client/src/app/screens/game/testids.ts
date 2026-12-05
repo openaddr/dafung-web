@@ -18,7 +18,7 @@ export const TESTIDS = {
   fxSeal: (char: string) => `fx-seal-${char}` as const,
   /** 体力色条,濒耗竭时 low 类转朱砂。 */
   seatStamina: (seat: number) => `seat-stamina-${seat}` as const,
-  /** 属性计数(attr ∈ city|hand|gem|hero;值裸排,名词在 aria-label)。 */
+  /** 属性计数(attr ∈ city|hand|gem|skill;值裸排,名词在 aria-label)。 */
   seatAttr: (seat: number, attr: string) => `seat-attr-${attr}-${seat}` as const,
   /** 托管席位的常驻展示标记;开关入口为设置弹层 settingsAutopilot(ADR-0028)。 */
   seatHosted: (seat: number) => `seat-hosted-${seat}` as const,
@@ -45,8 +45,8 @@ export const TESTIDS = {
   jinnangToggle: "jinnang-toggle",
   /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
-  /** 名将资源页签，角标显示麾下人数与上限。 */
-  pileHeroes: "pile-heroes",
+  /** 技能资源页签，角标显示持有数量。 */
+  pileSkills: "pile-skills",
 
   // ── 设置弹层 ──
   /** 弹层容器(ui/dialog 底件,题名可拖)。 */
@@ -70,21 +70,9 @@ export const TESTIDS = {
   /** 战报按窗口渲染,此按钮放开更早历史。 */
   logEarlier: "log-earlier",
 
-  // ── 名将资源 ──
-  heroInspectionSelect: (heroId: string) => `hero-inspection-select-${heroId}` as const,
-  heroInspectionRoster: "hero-inspection-roster",
-  heroInspectionSkills: "hero-inspection-skills",
-  heroInspectionSkill: (skillId: string) => `hero-inspection-skill-${skillId}` as const,
-  heroInspectionActions: "hero-inspection-actions",
-  /** 珍宝页上可打开的技能书。 */
-  bookUse: (treasureId: string) => `book-use-${treasureId}` as const,
-  /** 名将遣散钮(heroId=麾下将 id):己方回合可用,二段确认。 */
-  heroDismiss: (heroId: string) => `hero-dismiss-${heroId}` as const,
-  /** 珍宝页的技能书详情及学习名将按钮。 */
-  bookLearnPanel: "book-learn-panel",
-  bookLearnItem: (heroId: string) => `book-learn-${heroId}` as const,
-  bookLearnConfirm: "book-learn-confirm",
-  bookLearnCancel: "book-learn-cancel",
+  // ── 诸侯持技 ──
+  heldSkills: "held-skills",
+  heldSkill: (skillId: string) => `held-skill-${skillId}` as const,
   modalClose: "modal-close",
   modalMinimize: "modal-minimize",
   modalBackdrop: "modal-backdrop",
@@ -103,15 +91,7 @@ export const TESTIDS = {
   /** 空手牌空态(「囊中空空」浅印;目标有效性对手牌数无守卫,真业务态)。 */
   peekEmpty: "peek-empty",
 
-  // ── 技能全览弹框 ──
-  /** 手册名将页的只读技能全览。 */
-  skillGlossary: "skill-glossary",
-  /** 技能行(skillId 为技能 ID)。 */
-  skillGlossaryRow: (skillId: string) => `skill-glossary-row-${skillId}` as const,
-  /** 技名选择器,对应 HeroCardFace 的技能标签。 */
-  skillChip: (skillId: string) => `[data-skill="${skillId}"]` as const,
-  skillChipAny: "[data-skill]" as const,
-  skillCard: (heroId: string, skillId: string) => `skill-card-${heroId}-${skillId}` as const,
+  skillCard: (skillId: string) => `skill-card-${skillId}` as const,
   skillReading: "skill-reading",
   skillReadingBack: "skill-reading-back",
 
@@ -148,7 +128,7 @@ export const TESTIDS = {
   city: (tileIndex: number) => `[data-tile="${tileIndex}"]`,
   /** 目标段选城·选中定靶态(实金双环停持,呼吸停;Tile 根挂 data-city-target-selected)。 */
   cityTargetPicked: (tileIndex: number) => `[data-tile="${tileIndex}"][data-city-target-selected]`,
-  /** 全局计数选择器(skillChipAny 同款:候选总数/选中总数断言用)。 */
+  /** 全局计数选择器，核对候选和选中总数。 */
   cityTargetAny: "[data-city-target]",
   cityTargetPickedAny: "[data-city-target-selected]",
 
@@ -239,8 +219,8 @@ export const TESTIDS = {
   notStartedBack: "not-started-back",
 
   // ── 诸侯详情钻入明细 ──
-  /** 单席名将与珍宝页正文。 */
-  seatHeroModal: "seat-hero-modal",
+  /** 单席技能与珍宝页正文。 */
+  seatSkills: "seat-skills",
   seatGemModal: "seat-gem-modal",
 
   // ── 诸侯详情总览 ──
@@ -254,8 +234,8 @@ export const TESTIDS = {
   warlordsHand: (seat: number) => `warlords-hand-${seat}` as const,
   /** 城池数量。 */
   warlordsCities: (seat: number) => `warlords-cities-${seat}` as const,
-  /** 名将数量。 */
-  warlordsHeroes: (seat: number) => `warlords-heroes-${seat}` as const,
+  /** 技能数量。 */
+  warlordsSkills: (seat: number) => `warlords-skills-${seat}` as const,
   /** 珍宝数量。 */
   warlordsGems: (seat: number) => `warlords-gems-${seat}` as const,
 
