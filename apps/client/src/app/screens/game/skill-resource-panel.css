@@ -9,9 +9,14 @@
   display: none;
 }
 
-.skill-resource-empty {
+.skill-resource-empty p {
   margin: 0;
+  font: 17px / 1.5 var(--font-brush);
+}
+
+.skill-resource-empty p + p {
   color: var(--color-paper-dim);
+  font: 13px / 1.5 var(--font-wenkai);
 }
 
 .skill-shelf {
@@ -20,12 +25,21 @@
   gap: 8px;
 }
 
-.skill-shelf:has(.public-skill-reading) {
-  grid-template-columns: minmax(0, 1fr) minmax(142px, 25%);
+@media (min-width: 520px) {
+  .skill-active-group:has(.public-skill-reading) {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 10px;
+  }
+
+  .skill-active-group:has(.public-skill-reading) h3 {
+    grid-column: 1 / -1;
+  }
 }
 
 .public-skill-reading {
-  padding: 5px 2px;
+  padding: 5px;
   border: 1px solid var(--hairline);
   border-radius: 4px;
   background: var(--color-panel);
@@ -50,7 +64,6 @@
   font: 14px / 1.2 var(--font-brush);
 }
 
-.skill-groups,
 .skill-cards {
   display: flex;
   align-items: flex-start;
@@ -85,31 +98,45 @@
   outline-offset: 2px;
 }
 
-.skill-passives {
-  flex: 1 1 106px;
-  min-width: 0;
-  padding-inline-start: 7px;
-  border-inline-start: 1px solid var(--hairline);
-  font: 13px / 1.35 var(--font-wenkai);
+.skill-active-group h3,
+.skill-passives h3 {
+  margin: 0 0 5px;
+  color: var(--color-paper-dim);
+  font: 13px / 1.4 var(--font-wenkai);
 }
 
-.skill-passives h3,
 .skill-passives dl,
 .skill-passives dd {
   margin: 0;
 }
 
-.skill-passives h3,
-.skill-passives dt span,
-.skill-period {
-  color: var(--color-paper-dim);
-  font: 11px / 1.35 var(--font-wenkai);
+.skill-passives dl > div {
+  padding: 5px 8px;
+  border-inline-start: 2px solid var(--color-gold);
+  background: var(--color-panel);
 }
 
 .skill-passives dl > div + div {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hairline);
+  margin-top: 5px;
+}
+
+.skill-passives dt {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--color-gold-bright);
+  font: 17px / 1.35 var(--font-brush);
+}
+
+.skill-passives dd {
+  font: 14px / 1.4 var(--font-wenkai);
+}
+
+.skill-passives dt span,
+.skill-period,
+.skill-passives dd.skill-period {
+  color: var(--color-paper-dim);
+  font: 12px / 1.35 var(--font-wenkai);
 }
 
 .skill-period {

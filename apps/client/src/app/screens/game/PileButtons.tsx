@@ -87,13 +87,11 @@ export const PileButtons = memo(function PileButtons({
         onClick={() => onResourceTabChange("skills")}
         className="gbtn"
       >
-        <span className="resource-icon resource-icon-book" aria-hidden />
+        <span className="resource-icon resource-icon-skill" aria-hidden />
         技能
-        {skillCount > 0 && (
-          <span className="cnt" aria-hidden>
-            {skillCount}/{HELD_SKILL_LIMIT}
-          </span>
-        )}
+        <span className="cnt" aria-hidden>
+          {skillCount}/{HELD_SKILL_LIMIT}
+        </span>
       </Button>
     </div>
   );

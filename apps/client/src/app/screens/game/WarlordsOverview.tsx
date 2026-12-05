@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { STAMINA_MAX } from "@dafung/core/engine/constants";
+import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
@@ -84,7 +85,7 @@ function WarlordsTable({
               {player.properties.length}
             </td>
             <td className="zl-skills" data-testid={TESTIDS.warlordsSkills(seat)}>
-              {player.heldSkills.length}
+              {player.heldSkills.length}/{HELD_SKILL_LIMIT}
             </td>
             <td data-testid={TESTIDS.warlordsHand(seat)}>{player.jinnangHandCount}</td>
             <td className="zl-gem" data-testid={TESTIDS.warlordsGems(seat)}>

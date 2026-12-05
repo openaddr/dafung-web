@@ -811,6 +811,12 @@ function leaveCooldownCandidates(game: GameEngine) {
   for (let i = 1; i < history.length; i++) game.replaceSkill(0, history[i - 1], history[i]);
 }
 
+function skillChoiceButton(scope: Element, name: string): HTMLButtonElement {
+  return [...scope.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === name,
+  )!;
+}
+
 it("安卓从牌架打出随机应变，选看完整效果后可保留或确认替换", async () => {
   const previousServer = getServerBase();
   const room = await openHeadlessTestRoom([], (engine) => {
@@ -841,13 +847,26 @@ it("安卓从牌架打出随机应变，选看完整效果后可保留或确认�
     const triggered = candidates.find(({ id }) => id === "qingnang")!;
     const confirm = button(swap, "确认换技");
     expect(confirm.disabled).toBe(true);
-    expect(button(swap, triggered.name + triggered.desc + "冷却周期 3 轮")).toBeDefined();
-    const fire = button(swap, candidate.name + candidate.desc + "冷却周期 5 轮");
-    expect(fire).toBeDefined();
+    const heal = skillChoiceButton(swap, triggered.name);
+    expect(heal.textContent).toContain(triggered.desc);
+    expect(heal.textContent).toContain("冷却周期 3 轮");
+    expect(heal.textContent).toContain("触发技 · 轮首");
+    const fire = skillChoiceButton(swap, candidate.name);
+    expect(fire.textContent).toContain(candidate.desc);
+    expect(fire.textContent).toContain("冷却周期 5 轮");
     click(fire);
     expect(confirm.disabled).toBe(true);
+    const reselect = button(swap, "重选新技");
+    expect(reselect).toBeDefined();
+    click(reselect);
+    expect(state().seatView!.skillSwap!.newSkillId).toBeNull();
+    expect(state().seatView!.skillSwap!.candidates).toEqual(candidates);
+    click(skillChoiceButton(swap, candidate.name));
     const held = state().seatView!.skillSwap!.held[0];
-    click(button(swap, held.name + held.desc));
+    click(skillChoiceButton(swap, held.name));
+    expect(swap.querySelector('[role="status"]')!.textContent).toBe(
+      `${held.name} 换为 ${candidate.name}`,
+    );
     expect(confirm.disabled).toBe(false);
     click(confirm);
     await waitForGameState("换技后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
@@ -1693,8 +1712,9 @@ it("安卓休整席查阅战报时优先确认轮首候选，随后可恢复战�
       [...shell.querySelectorAll("button")].find((b) => b.textContent === text)!;
     const confirm = button("确认习得");
     expect(confirm.disabled).toBe(true);
-    const drum = button(chosen.name + chosen.desc + "冷却周期 4 轮");
-    expect(drum).toBeDefined();
+    const drum = skillChoiceButton(shell, chosen.name);
+    expect(drum.textContent).toContain(chosen.desc);
+    expect(drum.textContent).toContain("冷却周期 4 轮");
     expect(drum.disabled).toBe(false);
     click(drum);
     expect(confirm.disabled).toBe(false);
