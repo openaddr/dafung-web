@@ -301,9 +301,9 @@ describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现�
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    const caopi = e.players.find((q) => q !== p)!;
-    e.gainSkill(e.players.indexOf(caopi), "yuli");
-    const caopiCash0 = caopi.cash;
+    const skillOwner = e.players.find((q) => q !== p)!;
+    e.gainSkill(e.players.indexOf(skillOwner), "yuli");
+    const skillOwnerCash = skillOwner.cash;
     p.cash = 100;
     p.treasures.push({ id: "t1", name: "宝", level: 5, count: 1, desc: "" }); // 指导价 600
     const r = e.payOrLiquidate(p, null, 200);
@@ -311,7 +311,7 @@ describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现�
     e.confirmBankruptcySettle([{ kind: "treasure", id: "t1" }]); // 实付 200 清偿
     expect(p.cash).toBe(500);
     expect(p.isBankrupt).toBe(false);
-    expect(caopi.cash).toBe(caopiCash0 + 50); // 与现金直付同口径:渔利恰一次
+    expect(skillOwner.cash).toBe(skillOwnerCash + 50); // 与现金直付同口径:渔利恰一次
   });
 });
 

@@ -87,7 +87,7 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
     engine.grantSkillCash(ctx.owner, req(params, "amount"), ctx);
     return true;
   },
-  /** 体力回复(#133 华佗):属主 +amount(clamp 0~100 由 addStamina 保证;只加不减,不触发耗竭)。
+  /** 持有者恢复 amount 点体力(clamp 0~100 由 addStamina 保证;只加不减,不触发耗竭)。
    *  params: { amount }。落账恒走 ctx.owner(技能持有者)——RoundStart 的 subject=轮次锚点,
    *  与持有者无关。浮字由 staminaChanged(reason=skill) 事件在 fx 面派生,
    *  零实际差无演出(#568)。 */

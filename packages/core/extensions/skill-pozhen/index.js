@@ -1,7 +1,7 @@
 const contribution = {
   skills: [
     {
-      id: "taishici-pozhen",
+      id: "pozhen",
       name: "破阵",
       cooldown: 3,
       desc: "擂鼓突阵:本回合你的下一次掷骰步数 +1(签面不变)。",

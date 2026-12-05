@@ -91,7 +91,7 @@ async function playDraft(firstSeat: number) {
     });
     expect(last.act({ type: "confirm" }, lastPoint)).toEqual({ status: "submitted" });
     const published = await Promise.all(
-      peers.map((peer) => peer.readUntil(roundStarted, "统一授技并开轮")),
+      peers.map((peer) => peer.readUntil(roundStarted, "同时习得并开轮")),
     );
     const gains = published[2].events
       .filter((ev) => ev.kind === "skillGained")
@@ -148,7 +148,7 @@ it("真人与电脑同窗时，电脑先完成自己的选择，余下真人可�
       expect(peer.act({ type: "confirm" }, decisionPoint)).toEqual({ status: "submitted" });
       expect(await peer.readUntil(receipt, "选技回执")).toMatchObject({ outcome: "accepted" });
     }
-    const published = await peers[0].readUntil(roundStarted, "真人和电脑统一授技");
+    const published = await peers[0].readUntil(roundStarted, "真人和电脑同时习得");
     expect(published.events.filter((e) => e.kind === "skillGained").map((e) => e.seat)).toEqual([
       0, 1, 2,
     ]);

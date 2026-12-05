@@ -51,7 +51,7 @@ function prepareLastLanding(game: GameEngine, fullSeat = 2) {
 }
 
 it.each(["原房停摆", "重启停摆", "重启手答"])(
-  "轮首已选落盘丢回执，%s 沿用原候选和期限并只授技一次",
+  "轮首已选落盘丢回执，%s 沿用原候选和期限并只习得一次",
   async (mode) => {
     const room = await openHeadlessTestRoom([], prepareLastLanding, { decisionTimeoutMs: 1000 });
     const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));

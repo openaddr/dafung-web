@@ -79,7 +79,7 @@ export type GameMoment =
   | "CashGained"
   /** 被动失银：商市下跌、交涉付款等支出。subject = 失银者。 */
   | "CashLost"
-  /** 耗竭休整和曹丕技能增加跳过回合数后派发。
+  /** 耗竭休整和技能增加跳过回合数后派发。
    *  ctx.reason = 缘由。subject = 被跳者。 */
   | "TurnSkipImposed"
   /** 体力损耗：addStamina 实际扣减体力后派发，含归零的一击。

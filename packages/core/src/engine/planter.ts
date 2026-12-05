@@ -338,7 +338,7 @@ export function setDefense(e: GameEngine, seat: number, propertyId: string, defe
   held.defense = defense;
 }
 
-/** 按公共授技规则建立持有与历史，可预置这项技能的冷却和标记。 */
+/** 通过获得技能的规则建立持有状态与记录，可预置这项技能的冷却和标记。 */
 export function armHeldSkill(
   e: GameEngine,
   seat: number,

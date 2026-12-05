@@ -142,7 +142,7 @@ describe("地图的固定事件", () => {
     expect(tile!.event).toBeUndefined();
   });
 
-  it.each(["blessing", "jinnang", "fate", "hero"])("拒绝非法 event %s", (event) => {
+  it.each(["blessing", "jinnang", "fate"])("拒绝非法 event %s", (event) => {
     const tiles = [{ ...guanzhongData.tiles[0], event }];
     expect(() => loadMap({ ...guanzhongData, tiles })).toThrow(/event/);
   });

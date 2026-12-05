@@ -5,7 +5,7 @@
 
 ## 背景
 
-游戏存在多个决策相位(`AwaitingDecision`/`AwaitingTreasureOwner`/`AwaitingBankruptcySettle`/`AwaitingHeroPick`/`AwaitingBranch`/…),传统做法是相位一到就弹卷轴问玩家。但很多时刻玩家**只有一个真实选择**(如 L51:银两/委任状不足落无主城,只能放弃购买)——弹框是"假选择",浪费一次点击、打断节奏。随着技能体系(ADR 时机框架)扩展,选项的可用性会动态变化,散落各处的判断会失控。
+游戏存在多个决策相位(`AwaitingDecision`/`AwaitingTreasureOwner`/`AwaitingBankruptcySettle`/`AwaitingBranch`/…),传统做法是相位一到就弹卷轴问玩家。但很多时刻玩家**只有一个真实选择**(如 L51:银两/委任状不足落无主城,只能放弃购买)——弹框是"假选择",浪费一次点击、打断节奏。随着技能体系(ADR 时机框架)扩展,选项的可用性会动态变化,散落各处的判断会失控。
 
 ## 决策
 

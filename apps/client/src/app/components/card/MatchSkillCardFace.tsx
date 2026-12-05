@@ -1,15 +1,18 @@
 import type { CSSProperties } from "react";
 import type { ActiveSkillDef } from "@dafung/core/engine/skills";
 import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
-import { MATCH_CARD_ART_ATLAS } from "./jinnang-art";
+import { MATCH_CARD_ART_ATLAS, RATIONS_ART } from "./jinnang-art";
 import "./match-skill-card.css";
 
 /** 按已接入的主动技效果选画心，扩展技能沿用其效果的画面。 */
 const SKILL_ART = {
   fireBlast: { column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" },
-  relief: { column: 3, row: 1, alt: "行医施救的医者" },
+  relief: RATIONS_ART,
   warDrum: { column: 1, row: 0, alt: "带红缨的骑手策马疾驰" },
-} as const satisfies Record<ActiveSkillDef["kind"], { column: number; row: number; alt: string }>;
+} as const satisfies Record<
+  ActiveSkillDef["kind"],
+  typeof RATIONS_ART | { column: number; row: number; alt: string }
+>;
 
 export function MatchSkillCardFace({
   skill,
@@ -25,7 +28,13 @@ export function MatchSkillCardFace({
     <MatchCardFrame
       name={skill.name}
       size={size}
-      art={<MatchCardAtlasArt src={MATCH_CARD_ART_ATLAS} {...artwork} />}
+      art={
+        "column" in artwork ? (
+          <MatchCardAtlasArt src={MATCH_CARD_ART_ATLAS} {...artwork} />
+        ) : (
+          <img src={artwork.src} alt={artwork.alt} draggable={false} />
+        )
+      }
     >
       {cooldownLeft > 0 && (
         <>

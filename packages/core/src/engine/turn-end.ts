@@ -91,7 +91,7 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
   }
 }
 
-/** 从授技后的轮首接续，整轮休整时进入下一次收入结算。 */
+/** 轮首选技完成后继续。整轮休整时进入下一次收入结算。 */
 export function resumeAfterRoundSkillDraft(g: GameEngine, next: NextRoundTurn): void {
   if (!beginRoundTurns(g, next)) resumeTurnEnd(g, { kind: "roundEnd" });
 }

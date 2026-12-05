@@ -1,28 +1,4 @@
 {
-  "hero:zhouyu:sgs": {
-    "path": "assets/heroes/hero-zhouyu-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=11615",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)周瑜·经典形象 · wiki 上传者 屈南旗张",
-    "fetched_at": "2026-08-16",
-    "review_required": false
-  },
-  "hero:caopi:sgs": {
-    "path": "assets/heroes/hero-caopi-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=9064",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)曹丕·经典形象 · SoniaTang",
-    "fetched_at": "2026-08-16",
-    "review_required": false
-  },
-  "hero:zhangxingcai:sgs": {
-    "path": "assets/heroes/hero-zhangxingcai-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=9705",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)张星彩·经典形象",
-    "fetched_at": "2026-08-16",
-    "review_required": false
-  },
   "treasure:edict": {
     "path": "assets/treasures/treasure-edict.webp",
     "source": "https://www.metmuseum.org/art/collection/search/61012",
@@ -145,14 +121,6 @@
     "retired_at": "2026-11-01",
     "retired_reason": "#955 首页字体收敛:国号手书改挂马善政(font-brush,原 font-hand),龙藏整族退役 1.5MB;文件已下架,本条目留档"
   },
-  "hero:simayi:sgs": {
-    "path": "assets/heroes/hero-simayi-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=2199",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)司马懿-经典形象 · wiki 上传者 17981205",
-    "fetched_at": "2026-08-30",
-    "review_required": true
-  },
   "texture:xishan-qingyuan": {
     "path": "assets/textures/xishan-qingyuan.webp",
     "source": "https://commons.wikimedia.org/wiki/File%3A%E6%BA%AA%E5%B1%B1%E6%B8%85%E8%BF%9C%E5%9B%BE.jpg",
@@ -163,66 +131,6 @@
     "retired": true,
     "retired_at": "2026-10-14",
     "retired_reason": "#516 玄墨鎏金视觉方向:古画横带退役,深色素材接位;文件已下架,本条目留档"
-  },
-  "hero:huatuo:noname": {
-    "path": "assets/heroes/hero-huatuo-noname.webp",
-    "avatar": "assets/heroes/hero-huatuo-noname-avatar.webp",
-    "source": "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/character/huatuo.jpg",
-    "license": "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "noname 项目(libccy/noname)打包;原画游卡桌游",
-    "fetched_at": "2026-10-14",
-    "review_required": true,
-    "retired": true,
-    "retired_at": "2026-10-29",
-    "retired_reason": "#751 画像统一收官:sgs 经典形象在且同规格(hero:huatuo:sgs,curid=7870),noname 版退役;文件已下架,本条目留档"
-  },
-  "hero:caopi:noname": {
-    "path": "assets/heroes/hero-caopi-noname.webp",
-    "avatar": "assets/heroes/hero-caopi-noname-avatar.webp",
-    "source": "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/character/caopi.jpg",
-    "license": "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "noname 项目(libccy/noname)打包;原画游卡桌游",
-    "fetched_at": "2026-10-14",
-    "review_required": true,
-    "retired": true,
-    "retired_at": "2026-10-14",
-    "retired_reason": "#511 卡面 B 案画像源定档:sgs 十周年原画画质统一胜出,曹丕 noname 与同名小图变体退役;文件已下架,本条目留档"
-  },
-  "hero:zhangxingcai:noname": {
-    "path": "assets/heroes/hero-zhangxingcai-noname.webp",
-    "avatar": "assets/heroes/hero-zhangxingcai-noname-avatar.webp",
-    "source": "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/character/zhangxingcai.jpg",
-    "license": "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "noname 项目(libccy/noname)打包;原画游卡桌游",
-    "fetched_at": "2026-10-14",
-    "review_required": true,
-    "retired": true,
-    "retired_at": "2026-10-14",
-    "retired_reason": "#511 卡面 B 案画像源定档:sgs 十周年原画画质统一胜出,张星彩 noname 与同名小图变体退役;文件已下架,本条目留档"
-  },
-  "hero:zhouyu:noname": {
-    "path": "assets/heroes/hero-zhouyu-noname.webp",
-    "avatar": "assets/heroes/hero-zhouyu-noname-avatar.webp",
-    "source": "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/character/zhouyu.jpg",
-    "license": "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "noname 项目(libccy/noname)打包;原画游卡桌游",
-    "fetched_at": "2026-10-14",
-    "review_required": true,
-    "retired": true,
-    "retired_at": "2026-10-14",
-    "retired_reason": "#511 卡面 B 案画像源定档:sgs 十周年原画画质统一胜出,周瑜 noname 与同名小图变体退役;文件已下架,本条目留档"
-  },
-  "hero:taishici:noname": {
-    "path": "assets/heroes/hero-taishici-noname.webp",
-    "avatar": "assets/heroes/hero-taishici-noname-avatar.webp",
-    "source": "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/character/taishici.jpg",
-    "license": "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "noname 项目(libccy/noname)打包;原画游卡桌游",
-    "fetched_at": "2026-10-14",
-    "review_required": true,
-    "retired": true,
-    "retired_at": "2026-10-29",
-    "retired_reason": "#751 画像统一收官:sgs 经典形象在且同规格(hero:taishici:sgs,curid=8974),noname 版退役;文件已下架,本条目留档"
   },
   "texture:zhulin": {
     "path": "assets/textures/texture-zhulin.webp",
@@ -286,22 +194,6 @@
     "fetched_at": "2026-10-31",
     "review_required": false
   },
-  "hero:huatuo:sgs": {
-    "path": "assets/heroes/hero-huatuo-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=7870",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)华佗-经典形象 · wiki 上传者 359366122",
-    "fetched_at": "2026-10-29",
-    "review_required": true
-  },
-  "hero:taishici:sgs": {
-    "path": "assets/heroes/hero-taishici-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=8974",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)太史慈-经典形象 · wiki 上传者 359366122",
-    "fetched_at": "2026-10-29",
-    "review_required": true
-  },
   "audio:duel-clash": {
     "path": "assets/audio/audio-duel-clash.ogg",
     "source": "https://freesound.org/s/692818/",
@@ -356,70 +248,6 @@
     "license": "Public domain",
     "author": "龚贤(Gong Xian,清);Commons 全卷扫描 35195×1987 中段裁带 x8700-24300(弃左题跋尾、纵向弃底部印区)→ 2880×359 webp q80",
     "fetched_at": "2026-10-31",
-    "review_required": false
-  },
-  "hero:zhugeliang:composed": {
-    "path": "assets/heroes/hero-zhugeliang.png",
-    "source": "#1142 自绘合成,无外部取材:底=texture:gongxian-shanshui(公共领域)+ 顶部留白/底部沉墨/边缘晕染渐变;题=「卧龙」竖排,字体 'Ma Shan Zheng'(马善政,OFL,项目已捆绑);印=「孔明」朱砂印(仿项目「将」章语言,自绘)",
-    "license": "合成自绘:底材 Public domain、字体 OFL,合成件随本项目(仅限学习与朋友间娱乐,不商用)",
-    "author": "AI 合成(#1142,2026-11-07,playwright 渲染 574×761)",
-    "fetched_at": "2026-11-07",
-    "review_required": false
-  },
-  "hero:caoren:sgs": {
-    "path": "assets/heroes/hero-caoren-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=1017",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)曹仁-经典形象 · wiki 上传者 359366122",
-    "fetched_at": "2026-11-06",
-    "review_required": true
-  },
-  "hero:mizhu:sgs": {
-    "path": "assets/heroes/hero-mizhu-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=4069",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)糜竺-经典形象 · wiki 上传者 17981205",
-    "fetched_at": "2026-11-06",
-    "review_required": true
-  },
-  "hero:dengai:sgs": {
-    "path": "assets/heroes/hero-dengai-sgs.png",
-    "source": "https://wiki.biligame.com/sgs/index.php?curid=11648",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)邓艾-经典形象 · wiki 上传者 359366122",
-    "fetched_at": "2026-11-06",
-    "review_required": true
-  },
-  "hero:caopi:v27": {
-    "path": "assets/heroes/v27-caopi.webp",
-    "source": "match-ui-review-v27.html :: line 2744 (.art-caopi)。立绘沿用 hero:caopi:sgs",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)曹丕·经典形象 · SoniaTang。V27 原型 WebP 直接提取",
-    "fetched_at": "2026-11-29",
-    "review_required": false
-  },
-  "hero:caoren:v27": {
-    "path": "assets/heroes/v27-caoren.webp",
-    "source": "match-ui-review-v27.html :: line 1765 (.art-caoren)。立绘沿用 hero:caoren:sgs",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)曹仁-经典形象 · wiki 上传者 359366122。V27 原型 WebP 直接提取",
-    "fetched_at": "2026-11-29",
-    "review_required": true
-  },
-  "hero:dengai:v27": {
-    "path": "assets/heroes/v27-dengai.webp",
-    "source": "match-ui-review-v27.html :: line 1766 (.art-dengai)。立绘沿用 hero:dengai:sgs",
-    "license": "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用",
-    "author": "三国杀(十周年)邓艾-经典形象 · wiki 上传者 359366122。V27 原型 WebP 直接提取",
-    "fetched_at": "2026-11-29",
-    "review_required": true
-  },
-  "hero:zhugeliang:v27": {
-    "path": "assets/heroes/v27-zhugeliang.webp",
-    "source": "match-ui-review-v27.html :: line 1767 (.art-zhugeliang)。立绘沿用 hero:zhugeliang:composed",
-    "license": "合成自绘:底材 Public domain、字体 OFL,合成件随本项目(仅限学习与朋友间娱乐,不商用)",
-    "author": "AI 合成(#1142,2026-11-07,playwright 渲染 574×761)。V27 原型 WebP 直接提取",
-    "fetched_at": "2026-11-29",
     "review_required": false
   },
   "jinnang:duel": {
@@ -720,7 +548,7 @@
     "path": "assets/jinnang/v27-card-art-atlas.webp",
     "source": "match-ui-review-v27.html :: line 343",
     "license": "项目原型素材，随本项目使用",
-    "author": "对局 UI V27 原型（WebP 原字节）",
+    "author": "对局 UI V27 原型（六格原像素保留，空位以透明像素填充）",
     "fetched_at": "2026-11-29",
     "review_required": false
   },

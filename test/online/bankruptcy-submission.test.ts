@@ -154,7 +154,6 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
     for (const player of [debtor, creditor]) {
       const { board, warlords } = player.queries;
       expect(warlords[0].heldSkills.map((skill) => skill.skillId)).toEqual(["huogong"]);
-      expect(warlords[0]).not.toHaveProperty("heroes");
       expect(warlords[0].cash).toBe(600);
       expect(
         board.cities.find(({ property }) => property.id === "prop-hanzhong")?.owner,
