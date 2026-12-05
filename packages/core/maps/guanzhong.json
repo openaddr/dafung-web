@@ -260,8 +260,7 @@
       "buildCost": 900,
       "tradeMult": [1, 1, 1, 1],
       "valueByLevel": [900, 1260, 1620, 1980],
-      "tradeAdd": [100, 200, 400, 800],
-      "event": "hero"
+      "tradeAdd": [100, 200, 400, 800]
     },
     {
       "id": "prop-chibi",

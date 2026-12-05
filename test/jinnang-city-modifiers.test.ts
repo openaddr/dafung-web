@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -34,6 +35,7 @@ function play(g: GameEngine, cardId: string, tileIndex?: number): void {
 function finishTurn(g: GameEngine): void {
   armPhase(g, { turnPhase: "AwaitingDecision" });
   g.submitCommand({ type: "endDecision" });
+  if (g.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(g);
 }
 
 it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {

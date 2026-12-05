@@ -1,17 +1,17 @@
 import { expect, it } from "bun:test";
 import type { GameCommand } from "@dafung/core/engine/authority";
 import { skillOptionId } from "@dafung/core/engine/choices";
-import { armHero, giveJinnang, pinDice, setCash, setStamina } from "@dafung/core/engine/planter";
+import { giveJinnang, pinDice, setCash, setStamina } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
-type ActiveSkillCommand = Extract<GameCommand, { type: "useHeroSkill" }>;
+type ActiveSkillCommand = Extract<GameCommand, { type: "useSkill" }>;
 
-const relief = { type: "useHeroSkill", heroId: "huatuo", skillId: "zhenji" } as const;
-const reliefOption = skillOptionId(relief.heroId, relief.skillId);
+const relief = { type: "useSkill", skillId: "zhenji" } as const;
+const reliefOption = skillOptionId(relief.skillId);
 
 async function connect(room: TestRoom, player: HeadlessPlayer) {
   const socket = await room.socket(player.seat);
@@ -47,7 +47,8 @@ async function nextHandStep(player: HeadlessPlayer, previousPoint: string) {
 
 it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标，恢复重发只付费一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
-    armHero(engine, 0, relief.heroId, [relief.skillId]);
+    engine.gainSkill(0, relief.skillId);
+    engine.gainSkill(1, relief.skillId);
     setCash(engine, 0, 1000);
     setStamina(engine, 1, 50);
   });
@@ -60,7 +61,6 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     ]);
     const handPoint = actor.view.decisionPoint!;
     expect(actor.view.jinnang?.options.find(({ id }) => id === reliefOption)).toMatchObject({
-      skillHeroId: "huatuo",
       skillId: "zhenji",
       available: true,
     });
@@ -80,7 +80,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     await room.advance(1);
     const firstTargetPoint = await nextHandStep(actor, handPoint);
     expect(actor.view.jinnang).toMatchObject({
-      pendingSkill: { heroId: "huatuo", skillId: "zhenji" },
+      pendingSkill: { skillId: "zhenji" },
       targets: {
         domain: "seat",
         candidates: [
@@ -119,7 +119,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     const resumedSocket = await connect(room, actor);
     expect(actor.view.decisionPoint).toBe(targetPoint);
     expect(actor.view.jinnang).toMatchObject({
-      pendingSkill: { heroId: "huatuo", skillId: "zhenji" },
+      pendingSkill: { skillId: "zhenji" },
       targets: { selected: [2] },
       canConfirm: true,
     });
@@ -146,7 +146,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
       reasonCode: "invalidCandidate",
     });
     resumedSocket.sendRaw(
-      '{"type":"cmd","cmd":{"type":"useHeroSkill","heroId":"huatuo","skillId":"zhenji","targets":[1]},"requestId":33}',
+      '{"type":"cmd","cmd":{"type":"useSkill","skillId":"zhenji","targets":[1]},"requestId":33}',
     );
     expect(await actor.readUntil(isReply, "旧主动技入口拒绝")).toEqual({
       type: "error",
@@ -163,21 +163,26 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     for (const player of [actor, peer]) {
       const result = await player.readUntil(
         (message) =>
-          message.type === "events" &&
-          message.events.some(({ kind }) => kind === "heroSkillActivated"),
+          message.type === "events" && message.events.some(({ kind }) => kind === "skillActivated"),
         "赈济结算事件",
       );
       expect(result).toMatchObject({
         events: expect.arrayContaining([
           expect.objectContaining({
-            kind: "heroSkillActivated",
-            heroId: "huatuo",
+            kind: "skillActivated",
             skillId: "zhenji",
             targetSeat: 1,
           }),
         ]),
       });
-      expect(player.view.snapshot.players[0].cash).toBe(900);
+      const [caster, other] = player.view.snapshot.players;
+      expect(caster.heldSkills).toEqual([
+        { skillId: relief.skillId, lastFiredRound: player.view.snapshot.round, marks: 0 },
+      ]);
+      expect(other.heldSkills).toEqual([
+        { skillId: relief.skillId, lastFiredRound: null, marks: 0 },
+      ]);
+      expect(caster.cash).toBe(900);
       expect(player.view.snapshot.players[1].stamina).toBe(80);
     }
     const cooling = { available: false, reason: "冷却中(还差 3 轮)", skillCooldownLeft: 3 };
@@ -200,13 +205,12 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     }
     expect(peer.view.snapshot.log).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ detail: expect.stringContaining("heroRelief owner=p0") }),
+        expect.objectContaining({ detail: expect.stringContaining("skillRelief owner=p0") }),
       ]),
     );
     expect(
       peer.view.snapshot.log.some(
-        ({ detail }) =>
-          detail.includes("heroSkillCancel") || detail.includes('"type":"useHeroSkill"'),
+        ({ detail }) => detail.includes("skillCancel") || detail.includes('"type":"useSkill"'),
       ),
     ).toBe(false);
 
@@ -230,12 +234,12 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
 });
 
 it("擂鼓无需目标，赈济银两不足时仅擂鼓可用，发动后自动行军多两步", async () => {
-  const drum = { type: "useHeroSkill", heroId: "zhangxingcai", skillId: "leigu" } as const;
-  const drumOption = skillOptionId(drum.heroId, drum.skillId);
+  const drum = { type: "useSkill", skillId: "leigu" } as const;
+  const drumOption = skillOptionId(drum.skillId);
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, []);
-    armHero(engine, 0, drum.heroId, [drum.skillId]);
-    armHero(engine, 0, relief.heroId, [relief.skillId]);
+    engine.gainSkill(0, drum.skillId);
+    engine.gainSkill(0, relief.skillId);
     setCash(engine, 0, 99);
     pinDice(engine, "march", [3]);
   });
@@ -269,13 +273,12 @@ it("擂鼓无需目标，赈济银两不足时仅擂鼓可用，发动后自动�
     await room.advance(1);
     await actor.readUntil(
       (message) =>
-        message.type === "events" &&
-        message.events.some(({ kind }) => kind === "heroSkillActivated"),
+        message.type === "events" && message.events.some(({ kind }) => kind === "skillActivated"),
       "擂鼓发动事件",
     );
     expect(actor.view.snapshot.turnPhase).toBe("Roll");
     expect(actor.view.jinnang).toBeNull();
-    expect(actor.view.decisionOptions?.kind).toBe("heroDismissal");
+    expect(actor.view.decisionPoint).toBeNull();
 
     await room.advance(AUTO_ROLL_DELAY_MS);
     const march = await actor.readUntil(

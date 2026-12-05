@@ -7,7 +7,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import { SNAPSHOT_FIELDS, type GameSnapshot } from "@dafung/core/engine/snapshot";
 import {
-  armHero,
+  armHeldSkill,
   armPhase,
   grantProperty,
   pinDice,
@@ -78,6 +78,42 @@ function armBuyDecision(e: GameEngine): { tileIndex: number; propertyId: string 
 }
 
 describe("权威快照契约", () => {
+  it("换技后恢复各席的冷却、标记、获得历史以及下一组候选", () => {
+    const source = makeEngine(7);
+    armHeldSkill(source, 0, "leigu", { lastFiredRound: 1, marks: 0 });
+    armHeldSkill(source, 0, "fangzhu", { lastFiredRound: null, marks: 42 });
+    source.gainSkill(0, "yingzi");
+    source.gainSkill(0, "qingnang");
+    source.gainSkill(0, "zhijin");
+    source.replaceSkill(0, "yingzi", "huogong");
+    source.gainSkill(1, "leigu");
+
+    const restored = makeEngine(1);
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(source.snapshot())));
+    expect(() => restored.gainSkill(0, "yuli")).toThrow(/最多持有 5/);
+    expect(() => restored.replaceSkill(0, "yingzi", "yuli")).toThrow(/未持有/);
+    expect(() => restored.replaceSkill(0, "huogong", "yingzi")).toThrow(/本局已获得/);
+    expect(restored.players[0].heldSkills).toEqual([
+      { skillId: "leigu", lastFiredRound: 1, marks: 0 },
+      { skillId: "fangzhu", lastFiredRound: null, marks: 42 },
+      { skillId: "huogong", lastFiredRound: null, marks: 0 },
+      { skillId: "qingnang", lastFiredRound: null, marks: 0 },
+      { skillId: "zhijin", lastFiredRound: null, marks: 0 },
+    ]);
+    expect(restored.players[0].learnedSkillIds).toEqual([
+      "leigu",
+      "fangzhu",
+      "yingzi",
+      "qingnang",
+      "zhijin",
+      "huogong",
+    ]);
+    expect(restored.players[1].heldSkills).toEqual([
+      { skillId: "leigu", lastFiredRound: null, marks: 0 },
+    ]);
+    expect(restored.drawSkillCandidates(0)).toEqual(source.drawSkillCandidates(0));
+  });
+
   // 固定步窗覆盖购地、扩军、锦囊和交涉，每步恢复的成本受快照日志长度影响(#830)。
   const ROUND_TRIP_WINDOW = 300;
   it("每步恢复后的权威快照逐字段一致", () => {
@@ -141,8 +177,8 @@ describe("权威快照契约", () => {
     grantProperty(source, 1, propertyId, 1);
     armPhase(source, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     placePlayer(source, 0, tileIndex);
-    armHero(source, 0, "zhouyu", ["huogong"]);
-    const command = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+    source.gainSkill(0, "huogong");
+    const command = { type: "useSkill", skillId: "huogong" } as const;
     expect(source.submitCommand(command)).toBeUndefined();
     expect(source.submitCommand({ ...command, targets: [tileIndex] })).toBeUndefined();
 

@@ -11,19 +11,13 @@ import type { ActiveSkillDef, TriggerSkill } from "./skills";
 import { isActiveSkill, isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL, STAMINA_MAX } from "./constants";
+import { skillSwapUnavailable } from "./skill-swap";
 import { fullDefenseOf } from "./defense";
-import { heroById } from "./heroes";
-import {
-  heroSlotOf,
-  resetSkillMarks,
-  skillBookLearners,
-  skillMarksOf,
-  type HeroSlot,
-} from "./roster";
+import type { Player } from "./model";
+import { heldSkillOf } from "./held-skills";
 import { emitGameEvent } from "./game-events";
 import { resumePendingMoment } from "./moment-stages";
-import type { HeroPick } from "./recruitment";
-import { guidePriceOf, isSkillBook } from "./treasures";
+import { guidePriceOf } from "./treasures";
 import {
   FIRE_WALL_RANGE,
   jinnangCardOf,
@@ -37,7 +31,7 @@ import {
 export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set([
   "counter",
   "ambush",
-  "recruit",
+  "skillSwap",
   "levyAll", // T3:指向他人四牌
   "stealTreasure",
   "staminaDamage",
@@ -69,15 +63,9 @@ export interface ChoiceOption {
   levy?: { affectedSeats: number[]; maxPerSeat: number };
   /** 目标段选项(#122/T3):候选座位(id=`t${seat}`,label=国号)。 */
   targetSeat?: number;
-  /** 名将主动技选项专属(#188 档 3;#817 选项携实例):id=`skill:<heroId>:<skillId>`
-   *  (拼接单源 skillOptionId);出牌阶段文案随选项派生透出;
-   *  skillId+skillHeroId=麾下实例定位对(判定单源 isSkillOption),skillHero=名将名
-   *  (卷轴组合显示)。 */
+  /** 出牌阶段的主动技，按当前诸侯所持技能定位。 */
   skillId?: string;
-  skillHeroId?: string;
   skillText?: string;
-  skillHero?: string;
-  /** 该主动技实例剩余的冷却轮数。 */
   skillCooldownLeft?: number;
   /** 城目标段选项专属(#1388 T2):候选城四件随选项派生透出(快照 choices 通道,棒2 UI
    *  消费)。id=`c${targetTileIndex}`(拼接单源 cityTargetOptionId,label=城名);
@@ -88,8 +76,6 @@ export interface ChoiceOption {
   targetOwnerSeat?: number;
   targetDistance?: number;
   targetTileIndex?: number;
-  /** 招贤命令载荷。名将下标对应同一快照里的 offeredHeroes。 */
-  heroPick?: HeroPick;
 }
 
 /** 按权威落格载荷生成购地或城防升级选项。跳过始终可用。 */
@@ -132,20 +118,6 @@ function treasureOwnerChoices(): ChoiceOption[] {
     { id: "fair", label: "公道买卖", available: true },
     { id: "premium", label: "坐地起价", available: true },
     { id: "decline", label: "不交易", available: true },
-  ];
-}
-
-/** 招贤候选可能为空，求书和跳过均可选。 */
-function heroPickChoices(e: GameEngine): ChoiceOption[] {
-  return [
-    ...e.offeredHeroes.map((h, index) => ({
-      id: `hero:${h.def.id}`,
-      label: h.def.name,
-      available: true,
-      heroPick: { index },
-    })),
-    { id: "seekBook", label: "求书", available: true, heroPick: { action: "seekBook" } },
-    { id: "skip", label: "跳过", available: true, heroPick: { action: "skip" } },
   ];
 }
 
@@ -206,8 +178,8 @@ export function otherLivingSeats(e: GameEngine, userSeat: number): number[] {
 /** 主动技目标有效性(#188 档 3;席位域专用):目标域按技能定义分派。
  *  注:主动技不受反应窗/锦囊任何庇护(#229/#281 口径:技能不走 announce 通道,不可被识破),
  *  故此处无锦囊类守卫。城目标域(#1388 T2)不走席位校验——合法性单源
- *  heroSkillCityTargets,误入本口=调用方目标域分派 bug,当场炸(零兜底)。 */
-function heroSkillTargetOk(
+ *  skillCityTargets,误入本口=调用方目标域分派 bug,当场炸(零兜底)。 */
+function skillTargetOk(
   e: GameEngine,
   user: number,
   target: number,
@@ -215,7 +187,7 @@ function heroSkillTargetOk(
 ): { ok: boolean; reason?: string } {
   if (skill.target === "city")
     throw new Error(
-      `heroSkillTargetOk:技 ${skill.id} 为城目标域,不走席位校验(合法性单源 heroSkillCityTargets,#1388)`,
+      `skillTargetOk:技 ${skill.id} 为城目标域,不走席位校验(合法性单源 skillCityTargets,#1388)`,
     );
   const t = e.players[target];
   if (t.isBankrupt) return { ok: false, reason: "已出局" };
@@ -223,7 +195,7 @@ function heroSkillTargetOk(
   return { ok: true };
 }
 
-/** 城目标段选项 id 拼接单源(#1388 T2):`c${tileIndex}`——候选选项 id、resolveHeroSkill
+/** 城目标段选项 id 拼接单源(#1388 T2):`c${tileIndex}`——候选选项 id、resolveSkill
  *  目标段复验、UI 提交(targetTileIndex)三处同一形状,唯此一处拼(与 skillOptionId 同纪律)。 */
 export function cityTargetOptionId(tileIndex: number): string {
   return `c${tileIndex}`;
@@ -234,7 +206,7 @@ export function cityTargetOptionId(tileIndex: number): string {
  *  的城。都城在域内合法(可降级,打空即停由 defense 单点管);无主城/己城/射程外
  *  一律不入选。choices 选项装配、目标段候选、bot 策略全回查本口,UI/bot 不复制谓词
  *  (ADR-0013)。确定性:座位序×持有序遍历,排序归消费方(bot 自带打分)。 */
-export interface HeroSkillCityTarget {
+export interface SkillCityTarget {
   propertyId: string;
   tileIndex: number;
   name: string; // 城名(候选钮 label)
@@ -243,17 +215,17 @@ export interface HeroSkillCityTarget {
   distance: number; // 攻方所在格→城格的双向最短距离(#1386 距离谓词)
 }
 
-export function heroSkillCityTargets(
+export function skillCityTargets(
   e: GameEngine,
   userSeat: number,
   skill: ActiveSkillDef,
-): HeroSkillCityTarget[] {
+): SkillCityTarget[] {
   if (skill.target !== "city")
-    throw new Error(`heroSkillCityTargets:技 ${skill.id} 非城目标域(调用方分派 bug)`);
+    throw new Error(`skillCityTargets:技 ${skill.id} 非城目标域(调用方分派 bug)`);
   const range = skill.params?.range;
   if (range === undefined) throw new Error(`火攻技 ${skill.id} 缺射程参数 range(数据 bug)`); // 零兜底
   const me = e.players[userSeat];
-  const out: HeroSkillCityTarget[] = [];
+  const out: SkillCityTarget[] = [];
   for (const owner of e.players) {
     const seat = e.players.indexOf(owner);
     if (seat === userSeat || owner.isBankrupt) continue;
@@ -274,7 +246,7 @@ export function heroSkillCityTargets(
   return out;
 }
 
-// ─────────── 火烧连营城指向域(#1389,谓词全局唯一单源,形制对齐 heroSkillCityTargets)───────────
+// ─────────── 火烧连营城指向域(#1389,谓词全局唯一单源,形制对齐 skillCityTargets)───────────
 
 /** 火烧连营火源候选(#1389 城目标域):全部城池格(全城池制 #826 下棋盘每格都是城;
  *  无距离限制——任意城皆可为溅射中心,含无主城=几何中心(自身免伤)与己城)。
@@ -450,15 +422,18 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
   }
   const pendingSkill = e.pendingSkill;
   if (pendingSkill) {
-    const skill = activeSkillOf(p, pendingSkill.heroId, pendingSkill.skillId);
-    // 城目标段(#1388 T2):候选=合法城清单(谓词单源 heroSkillCityTargets),逐城携
+    const skill = activeSkillOf(p, pendingSkill.skillId);
+    if (skill === null) return [{ id: "cancel", label: "作罢", available: true }];
+    const block = activeSkillBlock(p, e.round, skill);
+    // 城目标段(#1388 T2):候选=合法城清单(谓词单源 skillCityTargets),逐城携
     // 城名(label)/城 id/城主/距离;作罢不记冷却(与席位域同口径)。
-    if (skill?.target === "city") {
-      const targets: ChoiceOption[] = heroSkillCityTargets(e, userSeat, skill).map(
+    if (skill.target === "city") {
+      const targets: ChoiceOption[] = skillCityTargets(e, userSeat, skill).map(
         (c): ChoiceOption => ({
           id: cityTargetOptionId(c.tileIndex),
           label: c.name,
-          available: true,
+          available: block === undefined,
+          reason: block,
           targetPropertyId: c.propertyId,
           targetOwnerSeat: c.ownerSeat,
           targetDistance: c.distance,
@@ -467,11 +442,12 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
       );
       return [...targets, { id: "cancel", label: "作罢", available: true }];
     }
-    // 席位域目标段(#188 档 3):候选按技能目标域逐一校验(守卫单源 heroSkillTargetOk)
+    // 席位域目标段(#188 档 3):候选按技能目标域逐一校验(守卫单源 skillTargetOk)
     const targets: ChoiceOption[] = e.players.map((t, seat): ChoiceOption => {
-      const verdict = skill
-        ? heroSkillTargetOk(e, userSeat, seat, skill)
-        : { ok: false, reason: "技不在身" };
+      const verdict =
+        block === undefined
+          ? skillTargetOk(e, userSeat, seat, skill)
+          : { ok: false, reason: block };
       return {
         id: `t${seat}`,
         label: t.guohao || t.name,
@@ -506,6 +482,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
             : "对手不足";
     if (reactionOnly) reason = "唯反应(反应窗打出)";
     else if (!implemented) reason = "此计暂未启用";
+    else if (def.effect.kind === "skillSwap") reason = skillSwapUnavailable(e, userSeat);
     else if (def.effect.kind === "staminaRecovery" && p.stamina >= STAMINA_MAX) reason = "体力已满";
     return {
       id: cardId,
@@ -523,103 +500,75 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
   return [...cards, ...activeSkillChoices(e), { id: "pass", label: "今不用", available: true }];
 }
 
-/** 技能卡实例定位对判定(#817 实例化):skillId+skillHeroId 双章齐备即技实例选项——
- *  UI/bot 分流「技能卡/锦囊卡」与读实例定位都走本口,别再各自摸字段造第二套解析。 */
-export function isSkillOption(
-  o: ChoiceOption,
-): o is ChoiceOption & { skillId: string; skillHeroId: string } {
-  return o.skillId != null && o.skillHeroId != null;
+/** 技能卡与锦囊卡共用权威选项集。 */
+export function isSkillOption(option: ChoiceOption): option is ChoiceOption & { skillId: string } {
+  return option.skillId !== undefined;
 }
 
-/** 技能卡选项 id 拼接单源(#817):`skill:<heroId>:<skillId>`——选项 id/testid、useHeroSkill
- *  命令、快照 pendingSkill 四处同一形状,唯此一处拼。同一将池内技 id 唯一,故
- *  heroId+skillId 唯一定位一个麾下实例(技能卡实例卡不合并,#815 拍板)。 */
-export function skillOptionId(heroId: string, skillId: string): string {
-  return `skill:${heroId}:${skillId}`;
+export function skillOptionId(skillId: string): string {
+  return `skill:${skillId}`;
 }
 
-/** 按实例定位麾下主动技(#188 档 3;#817 实例定位对 heroId+skillId):指定槽已授技含该技
- *  且其为主动技才命中,技引用经授技单点校验可解析。查无返回 null(命令与麾下不符时
- *  由调用方处置)。 */
 export function activeSkillOf(
-  p: { heroes: HeroSlot[] },
-  heroId: string,
+  player: Pick<Player, "heldSkills">,
   skillId: string,
 ): ActiveSkillDef | null {
-  const slot = p.heroes.find((s) => s.heroId === heroId);
-  if (slot == null || !slot.skillIds.includes(skillId)) return null;
-  const def = skillById(skillId);
-  return isActiveSkill(def) ? def : null;
+  if (!player.heldSkills.some((held) => held.skillId === skillId)) return null;
+  const skill = skillById(skillId);
+  return isActiveSkill(skill) ? skill : null;
 }
 
-/** 出牌阶段主动技选项段(#188 档 3;#817 实例化——#815 拍板翻案 #806 去重权宜,技能卡
- *  实例卡不合并):遍历麾下槽位序×槽内已授技序(=池序),**每实例一选项**——同名技多槽
- *  (如周瑜+张星彩同授擂鼓)各出一条、各携实例(id=skill:<heroId>:<skillId>,拼接单源
- *  skillOptionId;同一将池内技 id 唯一,该对唯一定位一个实例),发动直落本实例槽内账
- *  (#785),「首就绪槽」代寻退役。可用性=本实例冷却就绪(冷却中 reason 报本实例剩余
- *  轮数),费用/目标门槛技级一验;label 带「名将·技名」照旧。与锦囊选项同窗并列,
- *  UI 以 skillId 区分「技」章。 */
+function activeSkillBlock(
+  player: Player,
+  round: number,
+  skill: ActiveSkillDef,
+): string | undefined {
+  const held = heldSkillOf(player, skill.id);
+  const left = skillCooldownLeft(round, held.lastFiredRound, skill.cooldown);
+  if (left > 0) return `冷却中(还差 ${left} 轮)`;
+  if (skill.kind === "relief") {
+    const cost = skill.params?.cost;
+    if (cost === undefined) throw new Error(`技能 ${skill.id} 缺少支出参数`);
+    if (player.cash < cost) return "银两不足";
+  }
+  return undefined;
+}
+
+/** 当前诸侯的每项主动技分别核对冷却、费用及其目标域。 */
 function activeSkillChoices(e: GameEngine): ChoiceOption[] {
   const p = e.activePlayer;
-  const userSeat = e.players.indexOf(p);
   const out: ChoiceOption[] = [];
-  for (const slot of p.heroes) {
-    const hero = heroById(slot.heroId);
-    for (const skillId of slot.skillIds) {
-      const skill = skillById(skillId);
-      if (!isActiveSkill(skill)) continue; // 槽可含多条主动技(ADR-0036 逐字表)
-      // 本实例冷却自读(#785 槽内账):冷却中报本实例剩余轮数
-      const cdLeft = skillCooldownLeft(e.round, slot.lastFired[skill.id], skill.cooldown);
-      let available = cdLeft === 0;
-      let reason = cdLeft > 0 ? `冷却中(还差 ${cdLeft} 轮)` : undefined;
-      if (available) {
-        // 冷却就绪后再验执行门槛:费用 → 目标候选存在(技级一验,同技实例共用;
-        // 城目标域=合法城清单非空,#1388 T2,谓词单源 heroSkillCityTargets)
-        const cost = skill.params?.cost ?? 0;
-        if (cost > 0 && p.cash < cost) {
-          available = false;
-          reason = "银两不足";
-        } else if (skill.target === "city") {
-          if (heroSkillCityTargets(e, userSeat, skill).length === 0) {
-            available = false;
-            reason = "射程内无可烧之城";
-          }
-        } else if (skill.target !== "none") {
-          const anyTarget = e.players.some(
-            (_, seat) => heroSkillTargetOk(e, userSeat, seat, skill).ok,
-          );
-          if (!anyTarget) {
-            available = false;
-            reason = "无可指定目标";
-          }
-        }
+  for (const held of p.heldSkills) {
+    const skill = skillById(held.skillId);
+    if (!isActiveSkill(skill)) continue;
+    let reason = activeSkillBlock(p, e.round, skill);
+    if (reason === undefined) {
+      if (skill.target === "city") {
+        if (skillCityTargets(e, e.activeIndex, skill).length === 0) reason = "射程内无可烧之城";
+      } else if (
+        skill.target !== "none" &&
+        !e.players.some((_, seat) => skillTargetOk(e, e.activeIndex, seat, skill).ok)
+      ) {
+        reason = "无可指定目标";
       }
-      out.push({
-        id: skillOptionId(slot.heroId, skill.id),
-        label: `${hero.name}·${skill.name}`,
-        available,
-        reason,
-        skillId: skill.id,
-        skillHeroId: slot.heroId,
-        skillText: skill.desc,
-        skillHero: hero.name,
-        skillCooldownLeft: cdLeft,
-      });
     }
+    out.push({
+      id: skillOptionId(skill.id),
+      label: skill.name,
+      available: reason === undefined,
+      reason,
+      skillId: skill.id,
+      skillText: skill.desc,
+      skillCooldownLeft: skillCooldownLeft(e.round, held.lastFiredRound, skill.cooldown),
+    });
   }
   return out;
 }
 
-/** 出牌阶段「仍有可用项」单源判定(#122/T2 → #188 档 3 扩义 → #1146 再扩):锦囊可用牌、
- *  就绪主动技、可学技能书三者任一存在即 true——相位进入与用牌/出技/用书收尾共用,防
- *  两处漂移。纯反应牌(#281)经「唯反应」灰置 available=false,天然不计入:持唯反应牌
- *  不进「出牌阶段」。技能书在手牌区按 skillBookLearners 判定是否可研读。 */
+/** 出牌阶段由当前可用的锦囊和主动技共同开启。 */
 export function hasUsableJinnang(e: GameEngine): boolean {
-  const p = e.activePlayer;
-  return (
-    computeChoices(e, "AwaitingJinnang").some(
-      (o) => o.available && (o.cardTags != null || isSkillOption(o)),
-    ) || p.treasures.some((t) => isSkillBook(t) && skillBookLearners(p, t.skillId).length > 0)
+  return computeChoices(e, "AwaitingJinnang").some(
+    (o) => o.available && (o.cardTags != null || isSkillOption(o)),
   );
 }
 
@@ -627,7 +576,6 @@ export function hasUsableJinnang(e: GameEngine): boolean {
 export const PHASE_CHOICES: Partial<Record<TurnPhase, (e: GameEngine) => ChoiceOption[]>> = {
   AwaitingDecision: decisionChoices,
   AwaitingTreasureOwner: treasureOwnerChoices,
-  AwaitingHeroPick: heroPickChoices,
   AwaitingJinnang: jinnangChoices,
   AwaitingBankruptcySettle: bankruptcyChoices,
   AwaitingSkillChoice: skillChoiceChoices,
@@ -651,8 +599,6 @@ export function computeChoices(e: GameEngine, phase: TurnPhase): ChoiceOption[] 
 export interface PendingSkillChoice {
   /** 待决技 id(fangzhu/xingshang 共用形制)。 */
   skillId: string;
-  /** 麾下槽位定位(放逐发动标记归零落槽)。 */
-  heroId: string;
   /** 决策者=技属主座位(应答命令须同座)。 */
   ownerSeat: number;
   /** 触发主体座位(StaminaLoss 受损者 / TurnSkipImposed 被跳者)。 */
@@ -668,9 +614,7 @@ export function openSkillChoice(g: GameEngine, pending: PendingSkillChoice): voi
   g.pendingSkillChoices = [pending];
   g.turnPhase = "AwaitingSkillChoice";
   const owner = g.players[pending.ownerSeat];
-  const marks = skill.fireResetsMarks
-    ? skillMarksOf(heroSlotOf(owner, pending.heroId), skill.id)
-    : null;
+  const marks = skill.fireResetsMarks ? heldSkillOf(owner, skill.id).marks : null;
   emitGameEvent(g, pending.ownerSeat, { kind: "skillChoiceOpened", choice: pending, marks });
   const targetTxt =
     pending.targetSeat != null ? `,目标 ${g.players[pending.targetSeat].guohao}` : "";
@@ -678,7 +622,7 @@ export function openSkillChoice(g: GameEngine, pending: PendingSkillChoice): voi
     "system",
     owner.guohao,
     `${owner.guohao}「${skill.name}」可达发动条件,可指定目标或暂不发${targetTxt}`,
-    `skillChoiceAwait skill=${pending.skillId} hero=${pending.heroId} owner=${owner.id} subject=${g.players[pending.subjectSeat].id}`,
+    `skillChoiceAwait skill=${pending.skillId} owner=${owner.id} subject=${g.players[pending.subjectSeat].id}`,
   );
 }
 
@@ -731,12 +675,11 @@ export function respondSkillChoice(
       "system",
       owner.guohao,
       `${owner.guohao} 暂不发「${skill.name}」`,
-      `skillChoiceDecline skill=${pending.skillId} hero=${pending.heroId} owner=${owner.id}`,
+      `skillChoiceDecline skill=${pending.skillId} owner=${owner.id}`,
     );
   }
   emitGameEvent(g, seat, {
     kind: "skillChoiceAnswered",
-    heroId: pending.heroId,
     skillId: pending.skillId,
     targetSeat: chosenTarget,
     skipTurns: chosenTarget == null ? null : g.players[chosenTarget].skipTurns,
@@ -759,12 +702,14 @@ function fireSkillChoice(
   const victim = g.players[target];
   victim.skipTurns += 1;
   g.dispatchMoment("TurnSkipImposed", { subject: target, reason: "xingshang" });
-  if (skill.fireResetsMarks) resetSkillMarks(heroSlotOf(owner, pending.heroId), skill.id);
+  const held = heldSkillOf(owner, skill.id);
+  held.lastFiredRound = g.round;
+  if (skill.fireResetsMarks) held.marks = 0;
   g.logEvent(
     "system",
     owner.guohao,
     `${owner.guohao} 发动「${skill.name}」:${victim.guohao} 下回合被拖住`,
-    `skillChoiceFire skill=${skill.id} hero=${pending.heroId} owner=${owner.id} target=${victim.id} skip=${victim.skipTurns}`,
+    `skillChoiceFire skill=${skill.id} owner=${owner.id} target=${victim.id} skip=${victim.skipTurns}`,
   );
 }
 

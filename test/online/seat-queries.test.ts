@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   giveTreasure,
@@ -57,13 +56,15 @@ async function seedRoom(persistence: FileRoomPersistence) {
     { ...TREASURES.find(({ id }) => id === "suanchou")!, id: "suanchou-18" },
     { ...TREASURES.find(({ id }) => id === "qingmei")!, id: "qingmei-25" },
   ]);
-  armHero(engine, 0, "huatuo", ["qingnang"]);
+  engine.gainSkill(0, "yingzi");
+  engine.gainSkill(1, "yingzi");
+  engine.replaceSkill(1, "yingzi", "leigu");
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
-  setJinnangPiles(engine, ["求贤令"], []);
+  setJinnangPiles(engine, ["随机应变"], []);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  // 固定快照续局后的首摇，使行军经过临淄并在吴郡落地。
-  engine.dice.setRngState(3_151_602_051);
+  // 续局首摇在七面骰上得五，六面骰只得四。
+  engine.dice.setRngState(1);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
   return { registry, roomId, tokens };
 }
@@ -138,12 +139,15 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       properties: expect.arrayContaining([
         expect.objectContaining({ propertyId: "prop-linzi", level: 2, defense: 23 }),
       ]),
-      heroes: [expect.objectContaining({ heroId: "huatuo", skillIds: ["qingnang"] })],
+      heldSkills: [{ skillId: "yingzi", lastFiredRound: null, marks: 0 }],
       treasures: [
         expect.objectContaining({ id: "suanchou-18" }),
         expect.objectContaining({ id: "qingmei-25" }),
       ],
     });
+    expect(initialWarlords[1].heldSkills).toEqual([
+      { skillId: "leigu", lastFiredRound: null, marks: 0 },
+    ]);
     for (const row of initialWarlords) expect(row).not.toHaveProperty("jinnangHand");
     expect(players[0].act({ type: "pass" })).toEqual({ status: "submitted" });
 
@@ -172,20 +176,20 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       );
       expect(draws).toHaveLength(1);
       expect(draws[0]).toMatchObject({ count: 1, reason: "cityPassed", tileIndex: 5 });
-      if (seat === 0) expect(draws[0]).toHaveProperty("cardIds", ["求贤令"]);
+      if (seat === 0) expect(draws[0]).toHaveProperty("cardIds", ["随机应变"]);
       else expect(draws[0]).not.toHaveProperty("cardIds");
       const deliveredLog = [...anchor.log];
       for (const message of [...afterAnchor, tail]) {
         if (message.type !== "gameLog") continue;
         expect(message.offset).toBe(deliveredLog.length);
-        expect(JSON.stringify(message)).not.toContain("求贤令");
+        expect(JSON.stringify(message)).not.toContain("随机应变");
         for (const line of message.lines) deliveredLog.push(line);
       }
       expect(players[seat].view.snapshot.log).toEqual(deliveredLog);
       const drawIndex = tail.lines.findIndex(({ detail }) => detail.startsWith("jinnangDraw "));
       const { queries } = players[seat];
       expect(queries.warlords[0]).toMatchObject({ position: 7, cash: 4160, jinnangHandCount: 2 });
-      expect(queries.hand).toEqual(seat === 0 ? ["横征暴敛", "求贤令"] : ["识破诡计"]);
+      expect(queries.hand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : ["识破诡计"]);
       expect(queries.warReport).toContainEqual({
         offset: tail.offset + drawIndex,
         round: 1,
@@ -208,7 +212,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       expect(snapshot.log.slice(offset, offset + lines.length)).toEqual(lines);
       expect(players[seat].queries).toEqual(beforeReconnect[seat]);
       expect(snapshot.players[0]).toMatchObject({ position: 7, jinnangHandCount: 2 });
-      expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛", "求贤令"] : []);
+      expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : []);
       expect(snapshot.players[1].jinnangHand).toEqual(seat === 1 ? ["识破诡计"] : []);
     }
   } finally {

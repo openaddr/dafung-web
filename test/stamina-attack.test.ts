@@ -3,7 +3,6 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -137,7 +136,7 @@ it("短兵相接归零触发放逐，重连后只结算一次城损与休整，�
   giveJinnang(authority, 0, ["短兵相接", "短兵相接"]);
   giveJinnang(authority, 1, ["识破诡计"]);
   setStamina(authority, 1, 60);
-  armHero(authority, 1, "caopi", ["fangzhu"]);
+  authority.gainSkill(1, "fangzhu");
   setStamina(authority, 1, 6);
   grantProperty(authority, 1, "prop-jinyang", 2);
   setDefense(authority, 1, "prop-jinyang", 2);
@@ -178,7 +177,7 @@ it("短兵相接攻陷城池的奖励计入回合收尾判胜，先完成行殇�
   const engine = makeEngine(10200);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(engine, 0, ["短兵相接"]);
-  armHero(engine, 0, "caopi", ["xingshang"]);
+  engine.gainSkill(0, "xingshang");
   setStamina(engine, 1, 6);
   grantProperty(engine, 1, "prop-youzhou", 1);
   setDefense(engine, 1, "prop-youzhou", 3);

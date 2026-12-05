@@ -31,8 +31,7 @@
   --color-attr-city-bright: #7fb0ad;
   --color-attr-gem: #d89a55;
   --color-attr-gem-bright: #e09a52;
-  --color-attr-hero: #e2634d;
-  --color-attr-hero-bright: #e07a6a;
+  --color-attr-skill-bright: #e07a6a;
   /* ── 动效·时长(--dur-*):短→长承担 反馈→面板→大件→演出→常驻;呼吸类统一 --dur-ambient(允许整数倍/半频 calc 特例) ── */
   --dur-instant: 80ms;
   --dur-fast: 150ms;

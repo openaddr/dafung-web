@@ -17,7 +17,6 @@
 // 首页沙盘随首屏加载。
 // manifest.json 是授权台账非资产清单(含已退役路径,盘上不存在),预热不吃它。
 
-import { HEROES } from "@dafung/core/engine/heroes";
 import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { JINNANG_ART_URLS } from "@app/components/card/jinnang-art";
 import { TREASURE_ART_URLS } from "@app/components/card/treasure-art";
@@ -31,12 +30,7 @@ const TEXTURE_URLS = [
 
 /** 可能在对局中用到的图片。 */
 function imageUrlSet(): string[] {
-  return [
-    ...HEROES.map((hero) => hero.image),
-    ...TREASURE_ART_URLS,
-    ...JINNANG_ART_URLS,
-    ...TEXTURE_URLS,
-  ];
+  return [...TREASURE_ART_URLS, ...JINNANG_ART_URLS, ...TEXTURE_URLS];
 }
 
 /** 下一拍浏览器空闲(idle 链节拍器;timeout 上限防高负载下饿死整链)。 */

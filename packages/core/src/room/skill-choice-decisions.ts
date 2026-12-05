@@ -5,7 +5,6 @@ export type SkillChoiceCommand = Extract<GameCommand, { type: "respondSkillChoic
 
 export interface SkillChoiceDecision {
   kind: "skillChoice";
-  heroId: string;
   skillId: string;
   ownerSeat: number;
   fixedTargetSeat: number | null;
@@ -15,13 +14,12 @@ export interface SkillChoiceDecision {
 
 /** 权威选项集同时用于下行和校验。 */
 export function skillChoiceDecisionOf(engine: GameEngine): SkillChoiceDecision {
-  const { heroId, skillId, ownerSeat, targetSeat } = engine.pendingSkillChoices[0];
+  const { skillId, ownerSeat, targetSeat } = engine.pendingSkillChoices[0];
   const options = engine.choicesFor();
   const decline = options.find(({ id }) => id === "decline");
   if (decline === undefined) throw new Error("「你可」选项集缺少暂不发");
   return {
     kind: "skillChoice",
-    heroId,
     skillId,
     ownerSeat,
     fixedTargetSeat: targetSeat ?? null,

@@ -7,8 +7,8 @@
 // (drawJinnang),无「给指定牌」流程——直写是唯一通路;种的是手牌**终态**(cards 即
 // 手牌全集,非追加),写后重灌派生量 jinnangHandCount(公开信息字段,模型注释单源)。
 // 数值族三件判词在各自函数头注(giveTreasure/setCash/setStamina,#1299)。
-// 布景族四件判词在各自函数头注(placePlayer/
-// grantProperty/giveTreasureFromDeck 各一处;armHero/armHeroOffer 名将候选族共一处),
+// 布景族判词在各自函数头注(placePlayer/
+// grantProperty/giveTreasureFromDeck 各一处),
 // #1300。执行态族三件判词:armPhase 一处、破产终局族(armBankrupt/armDebt/
 // armGameOver)共一处、armReaction 一处,#1301。确定性族两件判词:pinDice(测试
 // 替身)一处、injectWarLog 一处,#1302。其余判词随 armLanding、armVisitor、setBot
@@ -25,7 +25,7 @@
 import type { EnginePhase, GameEngine, TurnPhase, VictoryReason } from "./authority";
 import { pinDiceValues, type DiceChannel } from "./dice";
 import { createPropertyHolding, resetToFull } from "./defense";
-import { heroById } from "./heroes";
+import { heldSkillOf, type HeldSkill } from "./held-skills";
 import { jinnangCardOf } from "./jinnang";
 import { finalizeMatchStatistics } from "./match-statistics";
 import type { LogEvent } from "./model";
@@ -94,20 +94,11 @@ export interface SetDefenseOp {
   defense: number;
 }
 
-/** 塞名将指令(裸写形):把 heroId 名将以槽位行追加进 seat 麾下(skillIds 缺省=整池
- *  原序,#1300)。 */
-export interface ArmHeroOp {
-  kind: "armHero";
+export interface ArmHeldSkillOp {
+  kind: "armHeldSkill";
   seat: number;
-  heroId: string;
-  skillIds?: string[];
-}
-
-/** 塞招贤候选指令(裸写形):把招贤候选终态整体替换为 heroIds 依序的候选行
- *  (skillIds=各行全池原序;行序=卷轴陈列序,#1300)。 */
-export interface ArmHeroOfferOp {
-  kind: "armHeroOffer";
-  heroIds: string[];
+  skillId: string;
+  state?: Pick<HeldSkill, "lastFiredRound" | "marks">;
 }
 
 /** 牌堆源珍宝指令(裸写形):把 seat 的珍宝位直写为真牌堆前 count 件实例(终态
@@ -226,8 +217,7 @@ export type PlantOp =
   | PlacePlayerOp
   | GrantPropertyOp
   | SetDefenseOp
-  | ArmHeroOp
-  | ArmHeroOfferOp
+  | ArmHeldSkillOp
   | GiveTreasureFromDeckOp
   | ArmPhaseOp
   | ArmBankruptOp
@@ -258,7 +248,7 @@ export function setJinnangPiles(e: GameEngine, deck: string[], discard: string[]
   e.jinnangDiscard = [...discard];
 }
 
-/** 【判词(giveTreasure 一处,#1299)】塞指定珍宝=裸写形:生产珍宝入手可经探宝、求书、
+/** 【判词(giveTreasure 一处,#1299)】塞指定珍宝=裸写形:生产珍宝入手可经探宝、
  *  交易/变卖结算,无「给指定珍宝」流程(落点与时机不可控)——直写是唯一通路。语义=
  *  **终态替换**(与 giveJinnang 同款,站点多数派):关中谱起手珍宝 2 件/人,「保起始
  *  珍宝再添几件」的站点(scrolls 交涉/变卖)由测试侧读现值拼全集,形制仍一处。
@@ -348,33 +338,15 @@ export function setDefense(e: GameEngine, seat: number, propertyId: string, defe
   held.defense = defense;
 }
 
-/** 【判词(armHero/armHeroOffer 名将候选族共一处,#1300)】塞名将/候选=裸写形:麾下
- *  槽位与招贤候选都无「授指定将/指定候选」公共命令——生产仅招贤卷轴随机抽 3
- *  (授技预掷 rollGrantedSkills)与锦囊「求贤令」,种植件直接写入确定的候选或槽位。
- *  armHero=槽位行**追加**(HeroSlot 形状单源
- *  roster;skillIds 缺省=整池原序,显式=实授子集——种植者定预掷结果,引擎落定原样
- *  入槽不重掷);armHeroOffer=候选**终态整体替换**(e.offeredHeroes 单字段,候选行
- *  {def,skillIds} 形状单源 recruitment,行序=卷轴陈列序,skillIds=各行全池)。候选
- *  挂活跃方语境(e.offeredHeroes 全局无座位维度——座位钉归相位族,#1301),故本件
- *  无 seat 参数。名将 id 经 heroById 目录回查(扩展包名将同表,main.tsx 顶层注册
- *  进 HEROES),目录外当场炸;越界座位(armHero)当场炸。 */
-export function armHero(e: GameEngine, seat: number, heroId: string, skillIds?: string[]): void {
-  const p = e.players[seat];
-  if (p == null) throw new Error(`armHero:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
-  const hero = heroById(heroId); // 目录外炸(零兜底)
-  p.heroes.push({
-    heroId: hero.id,
-    skillIds: skillIds ?? [...hero.skillPool],
-    lastFired: {},
-    marks: {}, // 技能标记容器(#1377):标记感知构造(缺容器写标记会炸,HeroSlot.marks 头注)
-  });
-}
-
-export function armHeroOffer(e: GameEngine, heroIds: string[]): void {
-  e.offeredHeroes = heroIds.map((id) => {
-    const def = heroById(id); // 目录外炸(零兜底)
-    return { def, skillIds: [...def.skillPool] };
-  });
+/** 按公共授技规则建立持有与历史，可预置这项技能的冷却和标记。 */
+export function armHeldSkill(
+  e: GameEngine,
+  seat: number,
+  skillId: string,
+  state?: ArmHeldSkillOp["state"],
+): void {
+  e.gainSkill(seat, skillId);
+  if (state !== undefined) Object.assign(heldSkillOf(e.players[seat], skillId), state);
 }
 
 /** 【判词(giveTreasureFromDeck 一处,#1300)】牌堆源珍宝=裸写形,与 giveTreasure
@@ -399,10 +371,10 @@ export function giveTreasureFromDeck(e: GameEngine, seat: number, count: number)
 const TURN_PHASES: ReadonlySet<TurnPhase> = new Set([
   "Roll",
   "AwaitingDecision",
-  "AwaitingHeroPick",
   "AwaitingJinnang",
   "AwaitingTreasureOwner",
   "AwaitingBankruptcySettle",
+  "AwaitingRoundSkillDraft",
   "AwaitingReaction",
   "Land",
   "EndTurn",
@@ -541,7 +513,7 @@ export function armReaction(e: GameEngine, view: ReactionView, payload: Reaction
  *  第三口,两队列都不吃)——钉 march 不改 duel 骰流,反之亦然。种的是运行时替身
  *  非引擎字段:快照/重灌不动它,对局继续即按值消费。空值队列(钉零骰=种了个寂寞)
  *  与非 1..7 整数(骰面契约,越界值会静默扭曲行军算术)当场炸。**钉值>面数=消费点
- *  响亮炸点名**(#1390):替身消费时按引擎传入的本次掷骰面数(单源 skills.heroDieFaces)
+ *  响亮炸点名**(#1390):替身消费时按引擎传入的本次掷骰面数(单源 skills.skillDieFaces)
  *  复核,7 仅持英姿(第七面)可达——无英姿者消费 7 即炸,凭空 7 不静默落账。 */
 export function pinDice(e: GameEngine, channel: PinDiceChannel, values: number[]): void {
   pinDiceValues(e.dice, channel, values);
@@ -639,11 +611,8 @@ export function applyPlant(e: GameEngine, op: PlantOp): void {
     case "setDefense":
       setDefense(e, op.seat, op.propertyId, op.defense);
       return;
-    case "armHero":
-      armHero(e, op.seat, op.heroId, op.skillIds);
-      return;
-    case "armHeroOffer":
-      armHeroOffer(e, op.heroIds);
+    case "armHeldSkill":
+      armHeldSkill(e, op.seat, op.skillId, op.state);
       return;
     case "giveTreasureFromDeck":
       giveTreasureFromDeck(e, op.seat, op.count);

@@ -33,7 +33,7 @@ const PATHS: Record<SymName, ReactNode> = {
   play: <path d="M6 2.5 L17 8 L6 13.5 Z" />,
   stop: <rect x="6.5" y="3.5" width="9" height="9" rx="1" />,
   // 关闭 ×:凡可放弃的卷轴均显示——详情类(TileDetailScroll)与可关只读面板(珍宝
-  // 交涉访客视角/战报抽屉)必须保留;必须决策的卷轴(购地/扩军/招贤/破产/交涉城主)
+  // 交涉访客视角/战报抽屉)必须保留;必须决策的卷轴(购地/扩军/选技/破产/交涉城主)
   // 不渲染(不传 onClose,hideClose 仅为此保留)
   close: <path d="M4 4 L16 14 M16 4 L4 14" fill="none" />,
   // 最小化 −:隐藏对局弹层，保留当前步骤。

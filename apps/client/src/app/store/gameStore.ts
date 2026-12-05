@@ -7,7 +7,7 @@ import type { SeatPlayer, SeatSnapshot } from "@dafung/core/protocol/seat-record
 // 提示 TTL 与 netStore 共用 timings.UI.hintTtlMs。
 import { UI } from "@app/fx/timings";
 
-/** core 玩家快照行,heroes 保留槽位的已授技与冷却账。 */
+/** core 玩家快照行,heldSkills 记录当前技能、冷却与标记。 */
 export type SnapshotPlayer = SeatPlayer;
 
 /** 快照里的珍宝行(serializeGame 只序列化 id/name/level/desc,不含价字段——价格由
@@ -91,8 +91,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
 // ──────────────────────────── 派生选择器 ────────────────────────────
 // 纯函数 + useGameStore 订阅:不进 store(避免双份真源),组件按需选用。
 
-/** 玩家行值等:键循环逐字段比,嵌套数组(properties/heroes/
- *  treasures)逐项两级浅等——嵌套元素皆扁平记录({propertyId,level}/{heroId,…}/
+/** 玩家行值等:键循环逐字段比,嵌套数组(properties/heldSkills/
+ *  treasures)逐项两级浅等——嵌套元素皆扁平记录({propertyId,level}/{skillId,…}/
  *  {id,name,level,desc})或原始值(jinnangHand),两级全覆盖;键循环而非手抄字段表,
  *  类型增字段自动纳入比较。 */
 function snapshotPlayerEqual(a: SnapshotPlayer, b: SnapshotPlayer): boolean {

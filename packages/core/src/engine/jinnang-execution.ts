@@ -1,9 +1,10 @@
 // 锦囊+主动技+效果执行域(#122/#188 档 3,ADR-0019 委托式拆分 #319):出牌阶段
-// (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、名将主动技
+// (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、诸侯主动技
 // 结算。域逻辑=自由函数,首参接 GameEngine 直接
-// 读写引擎状态;与数据表 jinnang.ts/heroes.ts 分层(执行≠数据)。GameEngine 侧保留同名
+// 读写引擎状态;与数据表 jinnang.ts/skills.ts 分层(执行≠数据)。GameEngine 侧保留同名
 // 公共方法薄委托(authority.ts);反应窗域(reaction-window.ts)续结算经 g.executeJinnang/
 // g.settleJinnangExit 壳上委托回调,本域开窗/留痕/拼点则直调 reaction-window 自由函数。
+import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
 import { CITY_DAMAGE_SEVERITY, type CityDamageImpact } from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
@@ -24,15 +25,7 @@ import {
   SINGLE_TARGET,
 } from "./jinnang";
 import { formatMoney } from "./money";
-import { heroById } from "./heroes";
-import {
-  heroSlotOf,
-  learnSkillInSlot,
-  skillBookLearners,
-  skillBookStudyBlocked,
-  type HeroSlot,
-} from "./roster";
-import { isSkillBook } from "./treasures";
+import { heldSkillOf } from "./held-skills";
 import { skillById, type ActiveSkillDef } from "./skills";
 import {
   counterResponders,
@@ -63,14 +56,8 @@ export interface PendingJinnang {
   handIndex: number;
 }
 
-/** 技能目标段载荷(#188 档 3;#817 携实例定位):选技后进入选人子状态(AwaitingJinnang
- *  相位内重算选项集);heroId+skillId=麾下实例定位对(与选项 id/命令同形状,拼接单源
- *  choices.skillOptionId),发动直落本实例。随快照走(目标段中途断线可恢复)。
- *  与锦囊 pendingJinnang 互斥(同一时刻至多一个子状态)。
- *  提交通道(#1388 T2 目标域分派):席位域 targets=[座位];城目标域(火攻)targets=
- *  [目标城 tileIndex](候选选项 targetTileIndex 同值,id 拼接单源 choices.cityTargetOptionId)。 */
-export interface PendingHeroSkill {
-  heroId: string;
+/** 出牌阶段选定的主动技，随权威存档恢复目标步骤。 */
+export interface PendingActiveSkill {
   skillId: string;
 }
 
@@ -234,7 +221,7 @@ export function resolveJinnang(
   // ── 技能目标段在场:锦囊命令只放行「收卷」语义(#188 档 3)──
   if (g.pendingSkill) {
     if (cardId == null || cancel) {
-      cancelPendingSkill(g);
+      resolveSkill(g, g.pendingSkill.skillId, undefined, true);
       return;
     }
     g.warnCommand("targetStepMismatch", `技能目标段内收到锦囊命令:${cardId}`);
@@ -346,7 +333,7 @@ function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex:
 
 /** 锦囊宣布与反应窗挂点(#281):出牌扣账 → 公开事件(jinnangAnnounced 事件浮字+出牌指示线,fx 面派生)→
  *  JinnangAnnounced 时机 → 仅向持识破且受此牌影响的其他诸侯开窗;无有效识破则照常执行。
- *  主动技不经此口(fireHeroSkill 直结算,#229 口径:主动技不可被识破);反应牌不经
+ *  主动技不经此口(fireActiveSkill 直结算,#229 口径:主动技不可被识破);反应牌不经
  *  出牌阶段「唯反应」灰置,根窗永不挂反应牌——识破自身的反制走 reaction-window
  *  链环窗(payload.counter,反识破,#571 ADR-0060)。 */
 function settleJinnangPlay(
@@ -422,136 +409,89 @@ function settleJinnangPlay(
   openReactionWindow(g, view, payload); // bot 全代答时窗在开窗调用内即席结算
 }
 
-// ──────────────────────────── 名将主动技(#188 档 3)────────────────────────────
-// 出牌阶段(AwaitingJinnang)内与锦囊同窗决策:resolveHeroSkill 与 resolveJinnang 并列的
-// 命令入口。校验(冷却/持有/目标)单源选项集(choices.ts),UI/bot 永不裁决(ADR-0013);
-// 火攻沿用城池伤害与城损时机的统一结算。
-
-/** 发动主动技(#817 实例定位):heroId+skillId 须定位到决策者麾下主动技实例且选项集
- *  可用(冷却/费用/目标门槛);无目标域发动即结算(直落本实例槽内账),席位域(other/any)
- *  与城目标域(#1388 T2 火攻)入目标段(pendingSkill,选项集重算为候选名单——席位域=
- *  候选座位,城目标域=合法城清单);cancel=作罢(回卡牌段或收卷,不记冷却)。 */
-export function resolveHeroSkill(
+/** 出牌阶段选定主动技，确认合法目标后一次结清费用、冷却和效果。 */
+export function resolveSkill(
   g: GameEngine,
-  heroId: string,
   skillId: string,
   targets?: number[],
   cancel?: boolean,
 ): void {
-  if (!g.assertPhase("AwaitingJinnang", "resolveHeroSkill")) return;
+  if (!g.assertPhase("AwaitingJinnang", "resolveSkill")) return;
+  const p = g.activePlayer;
   if (g.pendingJinnang) {
-    g.warnCommand("targetStepMismatch", `锦囊目标段内收到技能命令:${heroId}·${skillId}`);
+    g.warnCommand("targetStepMismatch", `锦囊目标段内收到技能命令:${skillId}`);
     return;
   }
-  const p = g.activePlayer;
-  const userSeat = g.players.indexOf(p);
-
-  // ── 目标段:提交目标 / 作罢 ──
   const pending = g.pendingSkill;
-  if (pending) {
-    const skill = activeSkillOf(p, pending.heroId, pending.skillId);
-    if (!skill)
-      throw new Error(
-        `技能目标段载荷失效:${pending.heroId}·${pending.skillId}(麾下无此实例,状态机 bug)`,
-      ); // 零兜底
-    if (cancel) {
-      cancelPendingSkill(g);
+  if (pending !== null) {
+    if (skillId !== pending.skillId || (cancel && targets !== undefined)) {
+      g.warnCommand("targetStepMismatch", `技能目标段命令与载荷不符:${skillId}`);
       return;
     }
-    if (
-      heroId !== pending.heroId ||
-      skillId !== pending.skillId ||
-      !targets ||
-      targets.length !== SINGLE_TARGET.max
-    ) {
-      g.warnCommand("targetStepMismatch", `技能目标段命令与载荷不符:${heroId}·${skillId}`);
+    if (cancel) {
+      g.pendingSkill = null;
+      g.logEvent(
+        "system",
+        p.guohao,
+        `${p.guohao} 作罢【${skillById(skillId).name}】`,
+        `skillCancel player=${p.id} skill=${skillId}`,
+      );
+      settleJinnangExit(g);
+      return;
+    }
+    const skill = activeSkillOf(p, skillId);
+    if (skill === null || targets?.length !== SINGLE_TARGET.max) {
+      g.warnCommand("targetStepMismatch", `技能目标段命令与载荷不符:${skillId}`);
       return;
     }
     const [target] = targets;
-    // 目标段复验单源=选项集(#1388 T2 目标域分派:席位域 id=t<座位>;城目标域
-    // id=c<tileIndex>,拼接单源 choices.cityTargetOptionId)
     const wantId = skill.target === "city" ? cityTargetOptionId(target) : `t${target}`;
-    if (!computeChoices(g, "AwaitingJinnang").some((o) => o.id === wantId && o.available)) {
-      g.warnCommand(
-        "targetUnavailable",
-        `目标不可用:${skill.target === "city" ? "城格" : "座位"} ${target}`,
-      );
+    if (!g.choicesFor().some((option) => option.id === wantId && option.available)) {
+      g.warnCommand("targetUnavailable", `目标不可用:${target}`);
       return;
     }
     g.pendingSkill = null;
-    fireHeroSkill(g, userSeat, heroSlotOf(p, pending.heroId), skill, targets);
-    settleJinnangExit(g);
-    return;
-  }
-
-  // ── 卡牌段:发动 ──
-  const skill = activeSkillOf(p, heroId, skillId);
-  if (!skill) {
-    g.warnCommand("heroSkillUnavailable", `${p.guohao} 无此主动技:${heroId}·${skillId}`);
-    return;
-  }
-  // 可用性随选项集归一(#817 实例化:每实例一选项,available=本实例冷却就绪);
-  // 冷却账本在槽内各记(#785),发动直落命令指定的本实例槽,「首就绪槽」代寻退役
-  const option = computeChoices(g, "AwaitingJinnang").find(
-    (o) => o.id === skillOptionId(heroId, skillId),
-  );
-  if (!option?.available) {
-    g.warnCommand(
-      "heroSkillUnavailable",
-      `${p.guohao} 主动技【${skill.name}】不可用:${option?.reason ?? "未知原因"}`,
-    );
-    return;
-  }
-  if (skill.target !== "none") {
-    g.pendingSkill = { heroId, skillId };
-    return; // 留在相位,选项集重算为候选名单
-  }
-  fireHeroSkill(g, userSeat, heroSlotOf(p, heroId), skill, []);
-  settleJinnangExit(g);
-}
-
-/** 作罢技能目标段(#188 档 3):清载荷回卡牌段或收卷,技未发动不记冷却。 */
-function cancelPendingSkill(g: GameEngine): void {
-  const p = g.activePlayer;
-  const pending = g.pendingSkill;
-  const skill = pending ? activeSkillOf(p, pending.heroId, pending.skillId) : null;
-  g.pendingSkill = null;
-  if (skill) {
-    g.logEvent(
-      "system",
-      p.guohao,
-      `${p.guohao} 作罢【${skill.name}】`,
-      `heroSkillCancel player=${p.id} skill=${skill.id}`,
-    );
+    fireActiveSkill(g, skill, targets);
+  } else {
+    if (cancel || targets !== undefined) {
+      g.warnCommand("targetStepMismatch", "当前没有技能目标步骤");
+      return;
+    }
+    const skill = activeSkillOf(p, skillId);
+    if (skill === null) {
+      g.warnCommand("activeSkillUnavailable", `${p.guohao} 未持有主动技:${skillId}`);
+      return;
+    }
+    const option = g.choicesFor().find((o) => o.id === skillOptionId(skillId));
+    if (option === undefined) throw new Error(`出牌阶段缺少已持有的主动技 ${skillId}`);
+    if (!option.available) {
+      g.warnCommand(
+        "activeSkillUnavailable",
+        `${p.guohao} 主动技【${skill.name}】不可用:${option.reason}`,
+      );
+      return;
+    }
+    if (skill.target !== "none") {
+      g.pendingSkill = { skillId };
+      return;
+    }
+    fireActiveSkill(g, skill, []);
   }
   settleJinnangExit(g);
 }
 
-/** 主动技结算:冷却记账入槽(#785 槽内账,同名技各槽各账)+ 公开事件(施展浮字由 fx 面按
- *  事件派生,与出牌同口径)+ 效果落账。目标合法性已由目标段选项集校验,此处不再复核。
- *  targets 语义随目标域(#1388 T2):席位域=[座位];城目标域=[目标城 tileIndex]。 */
-function fireHeroSkill(
-  g: GameEngine,
-  userSeat: number,
-  slot: HeroSlot,
-  skill: ActiveSkillDef,
-  targets: number[],
-): void {
-  const user = g.players[userSeat];
+/** 发动者冷却和效果落在同一批公开事件内。 */
+function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]): void {
+  const userSeat = g.activeIndex;
+  const user = g.activePlayer;
   const reliefCost = skill.params?.cost;
-  slot.lastFired[skill.id] = g.round;
-  // 施展宣告走 heroSkillActivated 事件(fx 面文案浮字,#719 死写删除;heroId=槽定位,
-  // 折叠按槽记账,同名技多槽不串账)。事件体按目标域判别(#1388 T2,#585 口径:漏传
-  // 目标在类型层面不可表达)——fireBlast 必带目标城(propId+tileIndex,fx 指向线锚城格
-  // /fold 留账两处消费),relief 必带 targetSeat,warDrum 无目标字段;载荷缺失=目标段
-  // 状态机 bug,响亮炸出(零兜底)。
+  heldSkillOf(user, skill.id).lastFiredRound = g.round;
   if (skill.kind === "fireBlast") {
     const tileIndex = targets[0];
     if (tileIndex === undefined) throw new Error("火攻宣告缺目标城格(目标段载荷缺失,状态机 bug)"); // 零兜底
     const propId = g.board.at(tileIndex).propertyId;
     emitGameEvent(g, userSeat, {
-      kind: "heroSkillActivated",
-      heroId: slot.heroId,
+      kind: "skillActivated",
       skillId: skill.id,
       skillKind: "fireBlast",
       targetPropertyId: propId,
@@ -562,8 +502,7 @@ function fireHeroSkill(
     if (seat === undefined) throw new Error("赈济宣告缺目标座位(目标段载荷缺失,状态机 bug)"); // 零兜底
     if (reliefCost === undefined) throw new Error("赈济缺少支出参数");
     emitGameEvent(g, userSeat, {
-      kind: "heroSkillActivated",
-      heroId: slot.heroId,
+      kind: "skillActivated",
       skillId: skill.id,
       skillKind: "relief",
       targetSeat: seat,
@@ -571,8 +510,7 @@ function fireHeroSkill(
     });
   } else {
     emitGameEvent(g, userSeat, {
-      kind: "heroSkillActivated",
-      heroId: slot.heroId,
+      kind: "skillActivated",
       skillId: skill.id,
       skillKind: "warDrum",
     });
@@ -589,7 +527,7 @@ function fireHeroSkill(
     "skill",
     user.guohao,
     `${user.guohao} 施展主动技【${skill.name}】`,
-    `heroSkill owner=${user.id} skill=${skill.id} kind=${skill.kind} target=${targetAudit}`,
+    `skillActivate owner=${user.id} skill=${skill.id} kind=${skill.kind} target=${targetAudit}`,
   );
   switch (skill.kind) {
     case "fireBlast":
@@ -609,13 +547,13 @@ function fireHeroSkill(
       emitGameEvent(g, seat, {
         kind: "staminaChanged",
         delta: gained,
-        reason: "heroRelief",
+        reason: "skillRelief",
       }); // 事件流(#384):体力变更(赈济,夹紧后实际增减;目标浮字由 fx 面派生)
       g.logEvent(
         "system",
         user.guohao,
         `${user.guohao} 【${skill.name}】:付 ${formatMoney(reliefCost)},${target.guohao} 体力 ${signedGained}(现 ${after})`,
-        `heroRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${reliefCost} stamina=${stamina} staminaNow=${after}`,
+        `skillRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${reliefCost} stamina=${stamina} staminaNow=${after}`,
         -reliefCost,
       );
       break;
@@ -624,12 +562,12 @@ function fireHeroSkill(
       const bonus = skill.params?.bonus;
       if (bonus === undefined)
         throw new Error(`擂鼓参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
-      g.heroDiceBonus = bonus;
+      g.addMarchBonus(bonus);
       g.logEvent(
         "system",
         user.guohao,
         `${user.guohao} 【${skill.name}】:本回合掷骰步数 +${bonus}`,
-        `heroWarDrum owner=${user.id} skill=${skill.id} bonus=${bonus}`,
+        `skillWarDrum owner=${user.id} skill=${skill.id} bonus=${bonus}`,
       );
       break;
     }
@@ -670,7 +608,7 @@ function fireBlastOnCity(
     "system",
     user.guohao,
     `${user.guohao} 主动技【${skill.name}】:${victim.guohao} 的「${cityName}」${resultTxt}`,
-    `heroFire owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId)}`,
+    `skillFireCity owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId)}`,
   );
   settleCityDamageMoments(g, victimSeat, settlement, { kind: "jinnangExit" });
 }
@@ -697,72 +635,14 @@ function cityAfterLoss(g: GameEngine, propertyId: string): string {
   return owner === null ? "城回无主" : `城归${owner.guohao}`;
 }
 
-/** 待决时机和招募结清后，恢复出牌阶段或进入掷骰。 */
+/** 待决时机和换技结清后，恢复出牌阶段或进入掷骰。 */
 export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void {
-  if (g.pendingMoment !== null || g.recruitmentCardId !== null) return;
+  if (g.pendingMoment !== null || g.pendingSkillSwap !== null) return;
   const turnPhase = !g.pendingExtraTurn && hasUsableJinnang(g) ? "AwaitingJinnang" : "Roll";
   g.turnPhase = turnPhase;
   if (cancelledTargets) emitJinnangTargetStep(g);
   if (!cancelledTargets || turnPhase !== "AwaitingJinnang")
     emitGameEvent(g, g.activeIndex, { kind: "jinnangPhaseResumed", turnPhase });
-}
-
-// ──────────────────────────── 技能书·用书学技(#1146)────────────────────────────
-/** 用书学技(#1146,出牌阶段第三类决策——与锦囊/主动技同窗的独立命令口):消耗决策者
- *  珍宝位的一册技能书,令麾下一名「池含此技且未习得」名将习得该书之技。校验单源:
- *  书在手且为技能书(isSkillBook)、目标在可学者集(skillBookLearners 槽位序)——0 名
- *  可学=书不可用(纯交易物)引擎拒绝,UI 据同口禁用;学技落账单源 learnSkillInSlot
- *  (池序入槽、lastFired 不落键)。用后书消耗(珍宝位出册,不回牌堆);skillLearned
- *  事件随批(fold 面:入槽+书出册);战报 category:"skill"(与击发/施展同族)。
- *  学技后窗口收口走 settleJinnangExit(仍有可用项停留,与用牌/出技同口径)。
- *  目标段子状态(pendingJinnang/pendingSkill)在场时=跨子状态误用,警告拒绝。 */
-export function resolveBookSkill(g: GameEngine, treasureId: string, heroId: string): void {
-  if (!g.assertPhase("AwaitingJinnang", "resolveBookSkill")) return;
-  if (skillBookStudyBlocked(g)) {
-    g.warnCommand("targetStepMismatch", `目标段内收到用书命令:${treasureId}`);
-    return;
-  }
-  const p = g.activePlayer;
-  const book = p.treasures.find((t) => t.id === treasureId);
-  if (book == null || !isSkillBook(book)) {
-    g.warnCommand("bookStudyUnavailable", `${p.guohao} 手中无此技能书:${treasureId}`);
-    return;
-  }
-  const learners = skillBookLearners(p, book.skillId);
-  if (learners.length === 0) {
-    g.warnCommand(
-      "bookStudyUnavailable",
-      `${p.guohao} 无可学者:麾下无人「池含 ${book.skillId} 且未习得」`,
-    );
-    return;
-  }
-  if (!learners.some((slot) => slot.heroId === heroId)) {
-    g.warnCommand(
-      "bookStudyUnavailable",
-      `${p.guohao} 用书目标不可学:${heroId}(可学者单源 skillBookLearners)`,
-    );
-    return;
-  }
-  p.treasures.splice(
-    p.treasures.findIndex((t) => t.id === treasureId),
-    1,
-  );
-  const skill = skillById(book.skillId);
-  g.logEvent(
-    "skill",
-    p.guohao,
-    `${p.guohao} 的「${heroById(heroId).name}」学习「${book.name}」，习得【${skill.name}】`,
-    `skillLearn player=${p.id} hero=${heroId} skill=${book.skillId} treasure=${treasureId}`,
-  );
-  const slot = learnSkillInSlot(p, heroId, book.skillId);
-  emitGameEvent(g, g.players.indexOf(p), {
-    kind: "skillLearned",
-    heroId,
-    skillId: book.skillId,
-    treasureId,
-    skillIds: [...slot.skillIds],
-  }); // 事件流(#1146):用书学技(fold 面:槽入技+书出册)
-  settleJinnangExit(g);
 }
 
 /** 锦囊效果执行(#122):牌已在手牌段扣账(消耗/弃堆/名额);此处只做结算。
@@ -808,14 +688,14 @@ export function executeJinnang(
         `jinnangUse player=${user.id} card=${def.id}`,
       );
       break;
-    case "recruit":
+    case "skillSwap":
       g.logEvent(
         "system",
         user.guohao,
         `${user.guohao} 使用锦囊【${def.id}】`,
         `jinnangUse player=${user.id} card=${def.id}`,
       );
-      g.tryRecruitHero(user, def.id);
+      openSkillSwap(g);
       break;
     case "levyAll": {
       // 横征暴敛：其余存活诸侯各付 amount，上限为各自现金。

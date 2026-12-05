@@ -7,7 +7,6 @@ import { applyCityDamage } from "@dafung/core/engine/defense";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armBankrupt,
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -54,10 +53,10 @@ it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励�
 
   armPhase(e, { activeIndex: 3, turnPhase: "AwaitingJinnang" });
   placePlayer(e, 3, TILE);
-  armHero(e, 3, "zhouyu", ["huogong"]);
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
+  e.gainSkill(3, "huogong");
+  e.submitCommand({ type: "useSkill", skillId: "huogong" });
   const replica = seatReplicaForTest(e, 3);
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [TILE] });
+  e.submitCommand({ type: "useSkill", skillId: "huogong", targets: [TILE] });
   applySeatEventsForTest(replica, e, 3);
 
   for (const state of [e.snapshot(), replica.snapshot]) {

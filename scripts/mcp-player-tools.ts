@@ -24,33 +24,24 @@ const seatIntent = z.discriminatedUnion("type", [
     type: z.literal("chooseLand"),
     command: z.enum(["buyProperty", "upgradeProperty", "endDecision"]),
   }),
-  z.strictObject({ type: z.enum(["chooseRecruitment", "selectRecruitment"]), optionId: key }),
   z.strictObject({
     type: z.literal("chooseTreasureMode"),
     mode: z.enum(["skip", "fair", "premium"]),
   }),
   z.strictObject({ type: z.literal("selectTreasure"), treasureId: key }),
+  z.strictObject({ type: z.literal("selectSkillSwapCandidate"), skillId: key }),
+  z.strictObject({ type: z.literal("selectSkillToReplace"), skillId: key }),
+  z.strictObject({ type: z.literal("keepSkills") }),
   z.strictObject({
     type: z.enum(["addBankruptcyAsset", "removeBankruptcyAsset"]),
     asset: z.strictObject({ kind: z.enum(["treasure", "property"]), id: key }),
   }),
   z.strictObject({ type: z.literal("selectCard"), handIndex: index }),
+  z.strictObject({ type: z.literal("selectRoundSkill"), skillId: key }),
   z.strictObject({ type: z.literal("selectSkill"), optionId: key }),
-  z.strictObject({ type: z.literal("selectSkillBook"), treasureId: key }),
-  z.strictObject({ type: z.literal("selectBookLearner"), heroId: key }),
-  z.strictObject({ type: z.literal("selectHeroToDismiss"), heroId: key }),
   z.strictObject({ type: z.literal("toggleTarget"), id: index }),
   z.strictObject({
-    type: z.enum([
-      "confirm",
-      "back",
-      "cancel",
-      "pass",
-      "muteReactions",
-      "declareBankruptcy",
-      "confirmHeroDismissal",
-      "cancelHeroDismissal",
-    ]),
+    type: z.enum(["confirm", "back", "cancel", "pass", "muteReactions", "declareBankruptcy"]),
   }),
 ]);
 // SeatIntent 增加分支时，MCP 的参数声明也必须覆盖该分支。

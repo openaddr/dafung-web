@@ -215,7 +215,6 @@ it.each([
     e.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
   ).toMatchObject([{ count: 1, reason: "cityArrived" }]);
   expect(e.activeIndex).toBe(observer);
-  expect(e.offeredHeroes).toEqual([]);
   expect(replica.snapshot.activeIndex).toBe(e.activeIndex);
   expect(replica.snapshot.turnPhase).toBe(e.turnPhase);
 });

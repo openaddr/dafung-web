@@ -162,7 +162,7 @@ function recordStamina(stamina: SeatStatistics["stamina"], delta: number, reason
       stamina.cards += delta;
       break;
     case "skill":
-    case "heroRelief":
+    case "skillRelief":
       stamina.skills += delta;
       break;
     case "supply":
@@ -197,7 +197,7 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       recordMatchCash(game, event.buyerSeat, -event.price);
       recordMatchCash(game, event.sellerSeat, event.price, "trade");
       break;
-    case "heroSkillActivated":
+    case "skillActivated":
       if (event.skillKind === "relief") recordMatchCash(game, seat, -event.cost);
       break;
     case "assetLiquidated":

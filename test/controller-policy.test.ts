@@ -73,7 +73,6 @@ class PolicyProbe extends GameController {
 const TURN_PHASES: TurnPhase[] = [
   "Roll",
   "AwaitingDecision",
-  "AwaitingHeroPick",
   "AwaitingJinnang",
   "AwaitingTreasureOwner",
   "AwaitingBankruptcySettle",

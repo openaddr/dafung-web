@@ -4,18 +4,16 @@ import { Button } from "@base-ui/react/button";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureArtId } from "@app/components/card/treasure-art";
 import { formatMoney } from "@dafung/core/engine/money";
-import { guidePriceOf, isSkillBook, type TreasureDef } from "@dafung/core/engine/treasures";
-import { TESTIDS } from "./testids";
+import { guidePriceOf, type TreasureDef } from "@dafung/core/engine/treasures";
 import "./treasure-panel.css";
 
 interface TreasurePanelProps {
   treasures: readonly TreasureDef[];
   hidden: boolean;
   inert: boolean;
-  onReadBook: (id: string) => void;
 }
 
-export function TreasurePanel({ treasures, hidden, inert, onReadBook }: TreasurePanelProps) {
+export function TreasurePanel({ treasures, hidden, inert }: TreasurePanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const groups = useMemo(() => {
     const byId = new Map<string, { treasure: TreasureDef; quantity: number }>();
@@ -35,25 +33,18 @@ export function TreasurePanel({ treasures, hidden, inert, onReadBook }: Treasure
         <p className="treasure-panel-empty">暂无珍宝</p>
       ) : (
         <div className="treasure-panel-grid">
-          {Array.from(groups, ([id, { treasure, quantity }]) => {
-            const book = isSkillBook(treasure);
-            return (
-              <Button
-                key={id}
-                type="button"
-                className="treasure-panel-card"
-                data-testid={book ? TESTIDS.bookUse(treasure.id) : undefined}
-                aria-label={`${treasure.name}，${quantity} ${book ? "册" : "件"}`}
-                aria-pressed={id === selectedId}
-                onClick={() => {
-                  setSelectedId(id);
-                  if (book) onReadBook(treasure.id);
-                }}
-              >
-                <TreasureCardFace treasure={treasure} quantity={quantity} />
-              </Button>
-            );
-          })}
+          {Array.from(groups, ([id, { treasure, quantity }]) => (
+            <Button
+              key={id}
+              type="button"
+              className="treasure-panel-card"
+              aria-label={`${treasure.name}，${quantity} 件`}
+              aria-pressed={id === selectedId}
+              onClick={() => setSelectedId(id)}
+            >
+              <TreasureCardFace treasure={treasure} quantity={quantity} />
+            </Button>
+          ))}
         </div>
       )}
       {selected !== undefined && (

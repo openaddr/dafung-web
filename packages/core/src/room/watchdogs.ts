@@ -11,9 +11,10 @@
 // 工厂:返回 {clear, arm, disarm} 实例,三组各自配置「武装窗口(tag+delayMs)」与
 // 「到点动作」;行为(超时时长/触发动作/清理时机)与拆分前逐一对齐,由 room.test.ts
 // 与同种子对拍兜底。registry 经 WatchdogHost 注入房间侧操作;本模块零 WS/HTTP/fs 依赖。
-import type { GameCommand } from "../engine/authority";
+import type { GameCommand, GameEngine } from "../engine/authority";
 import { decisionSeatOf } from "../engine/decision-seat";
 import { reactionQueriedOf } from "../engine/reaction-window";
+import { pendingRoundSkillSeats } from "../engine/round-skill-draft";
 // AUTO_ROLL_DELAY_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTO_ROLL_DELAY_MS } from "../engine/timings";
 import type { RoomClock, RoomEvent, RoomSession } from "./room";
@@ -25,6 +26,7 @@ type UpdateFn = (room: RoomSession) => void;
 /** 看门狗宿主:registry 注入的房间侧操作(与 bot-driver 的 DriveBotsHost 同由
  *  registry 内一个 ops 对象满足;watchdogs 不反向 import registry)。 */
 export interface WatchdogHost {
+  now(): number;
   /** 房间会话仍存活:rooms.get(roomId) === r(fire 重校验用)。 */
   isCurrentRoom(r: RoomSession): boolean;
   /** 观测事件(可观测性基建,ADR-0007)。 */
@@ -56,7 +58,7 @@ export interface Watchdogs {
   stall: Watchdog; // #118 决策停摆
   autoRoll: Watchdog; // #188 自动起摇
   reactionWait: Watchdog; // #281/#284 反应窗
-  syncReaction(r: RoomSession, onUpdate?: UpdateFn): void;
+  syncDecisionTimers(r: RoomSession, onUpdate?: UpdateFn): void;
   retention: Watchdog; // #380 掉线座位保留窗
   stallAbort: Watchdog; // #642 驱动链停摆作废(出口②)
 }
@@ -65,7 +67,7 @@ export interface Watchdogs {
  *  同窗已武装(不重置,deadline 一次算死);tag 变=撤旧起新。fire=到点动作:
  *  工厂已删本火表项,守卫不满足自行静默退出(触发动作归各组,工厂不代劳)。 */
 interface WatchdogSpec {
-  window(r: RoomSession, seat: number): { tag: number; delayMs: number } | undefined;
+  window(r: RoomSession, seat: number): { tag: number | string; delayMs: number } | undefined;
   fire(r: RoomSession, seat: number, onUpdate?: UpdateFn): Promise<void> | void;
 }
 
@@ -76,7 +78,7 @@ interface WatchdogSpec {
  *  表项(房间表空则整行撤)后交 spec.fire 重校验+动作——清理时机与拆分前逐一相同。
  *  定时全经注入时钟(#399):服务器=全局 setTimeout,单机=Worker 时钟(失焦照跑)。 */
 function createWatchdog(spec: WatchdogSpec, clock: RoomClock): Watchdog {
-  const table = new Map<string, Map<number, { timer: unknown; seq: number }>>();
+  const table = new Map<string, Map<number, { timer: unknown; seq: number | string }>>();
   const clear = (roomId: string): void => {
     const slots = table.get(roomId);
     if (!slots) return;
@@ -94,7 +96,7 @@ function createWatchdog(spec: WatchdogSpec, clock: RoomClock): Watchdog {
   const fire = async (
     r: RoomSession,
     seat: number,
-    armedTag: number,
+    armedTag: number | string,
     onUpdate?: UpdateFn,
   ): Promise<void> => {
     const slots = table.get(r.roomId);
@@ -125,6 +127,12 @@ function createWatchdog(spec: WatchdogSpec, clock: RoomClock): Watchdog {
  *  同拆分前「同房间旧计时器先撤」的语义)。 */
 let armSeq = 0;
 
+function stallDecisionSeats(engine: GameEngine): number[] {
+  return engine.turnPhase === "AwaitingRoundSkillDraft"
+    ? pendingRoundSkillSeats(engine)
+    : [decisionSeatOf(engine)];
+}
+
 /** 五组看门狗(registry 构造时创建一次,随注册表生命周期)。 */
 export function createWatchdogs(host: WatchdogHost): Watchdogs {
   // 所有待答席共用当前窗的截止。托管也只在截止前按策略答。
@@ -153,8 +161,16 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
   );
   return {
     reactionWait,
-    syncReaction(r, onUpdate) {
+    syncDecisionTimers(r, onUpdate) {
       const e = r.engine;
+      if (r.skillDecisionTiming !== undefined && host.decisionTimeoutMs > 0) {
+        const waiting = stallDecisionSeats(e!);
+        for (const seat of r.seats.keys()) {
+          if (waiting.includes(seat) && !seatControlled(r, seat)) this.stall.arm(r, seat, onUpdate);
+          else this.stall.disarm(r.roomId, seat);
+        }
+        return;
+      }
       if (e?.turnPhase !== "AwaitingReaction") return;
       const pending = e.pendingReaction;
       if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的反应窗`);
@@ -167,12 +183,18 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
       }
     },
     // ──────────────────── 决策停摆看门狗(#118)────────────────────
-    // 武装:decisionTimeoutMs 后若仍停在同一未被托管的真人座位 → 看门狗代开托管
-    // (ADR-0028)。同房间旧计时器先撤(决策点换了,重算)。driveBots 出口仅在
-    // decisionTimeoutMs>0 时武装(0=关闭,历史行为)。
+    // 选技按已保存的开窗时刻逐席计时，同一轮内其他席确认不会延长本席的期限。
+    // 其余真人决策在驱动停下时开始计时，超时沿用托管规则 (ADR-0028)。
     stall: createWatchdog(
       {
-        window: () => ({ tag: ++armSeq, delayMs: host.decisionTimeoutMs }),
+        window: (r) => {
+          const choice = r.skillDecisionTiming;
+          if (choice === undefined) return { tag: ++armSeq, delayMs: host.decisionTimeoutMs };
+          return {
+            tag: choice.key,
+            delayMs: Math.max(0, choice.openedAt + host.decisionTimeoutMs - host.now()),
+          };
+        },
         /** 超时触发:重校验(房间还在/对局未终/仍停在该座位/该座位仍未被托管)后
          *  代开托管并续推连锁。重连不清托管,原玩家点「收回」拿回控制(ADR-0028)。
          *  例外(#1378/T1 偏差①真修):「你可」选择闸窗(AwaitingSkillChoice)停摆
@@ -184,8 +206,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         fire: async (r, seat, onUpdate) => {
           const e = r.engine;
           if (!host.isCurrentRoom(r) || !e || e.isOver) return;
-          const owner = decisionSeatOf(e);
-          if (owner !== seat || seatControlled(r, seat)) return;
+          if (seatControlled(r, seat) || !stallDecisionSeats(e).includes(seat)) return;
           if (e.phase === "Playing" && e.turnPhase === "AwaitingSkillChoice") {
             // 审计留痕:applyCommand 的 cmd 行 + 引擎「暂不发」战报行(skillChoiceDecline
             // detail),不再另发房间观测行(ReactRoomEvent 面零新增,room.ts 零改动)。

@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, expect, it } from "bun:test";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
@@ -16,7 +17,6 @@ import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-ev
 import { findHolding } from "@dafung/core/engine/player";
 import {
   armDebt,
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -45,13 +45,12 @@ afterEach(() => {
 });
 
 const offerChoice = (_engine: GameEngine, ctx: EffectCtx) => ({
-  heroId: ctx.slotHeroId,
   skillId: ctx.skillId,
   ownerSeat: ctx.owner,
   subjectSeat: ctx.subject,
 });
 
-function grantTestSkill(
+function registerTestSkill(
   id: string,
   when: TriggerSkill["when"],
   stage: TriggerSkill["stage"],
@@ -96,9 +95,18 @@ function submit(g: GameEngine, command: GameCommand): void {
   g.submitCommand(command);
 }
 
-function finishTurn(g: GameEngine): void {
+function finishTurn(g: GameEngine, observe?: () => void): GameEvent[] {
   armPhase(g, { turnPhase: "AwaitingDecision" });
   submit(g, { type: "endDecision" });
+  const turnEnd = g.gameEvents;
+  observe?.();
+  if (g.turnPhase === "AwaitingRoundSkillDraft") {
+    answerRoundSkillDraft(g, (choice) => {
+      submit(g, choice);
+      observe?.();
+    });
+  }
+  return turnEnd;
 }
 
 function playJinnang(g: GameEngine, cardId: string, target: number): void {
@@ -109,6 +117,12 @@ function playJinnang(g: GameEngine, cardId: string, target: number): void {
 }
 
 it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随后归账", async () => {
+  const choice = registerTestSkill(
+    "test-fire-wall-city-choice",
+    "PropertyDemolished",
+    "during",
+    defineChoiceEffect("PropertyDemolished", offerChoice),
+  );
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 2);
@@ -116,13 +130,7 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   grantProperty(g, 1, LATER_CITY, 1);
   setDefense(g, 1, LATER_CITY, 3);
   grantProperty(g, 2, "prop-liaodong", 1);
-  const choice = grantTestSkill(
-    "test-fire-wall-city-choice",
-    "PropertyDemolished",
-    "during",
-    defineChoiceEffect("PropertyDemolished", offerChoice),
-  );
-  armHero(g, 1, "zhangxingcai", [choice]);
+  g.gainSkill(1, choice);
   giveJinnang(g, 0, ["火烧连营"]);
   const replica = replicaOf(g, 1);
   const sink = createMemorySink();
@@ -222,19 +230,13 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
 });
 
 it("城损时机先移走后一座城时，火烧连营保留先前的实际破防", async () => {
-  const g = makeEngine();
-  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  grantProperty(g, 1, CITY, 2);
-  setDefense(g, 1, CITY, 1);
-  grantProperty(g, 2, LATER_CITY, 1);
-  setDefense(g, 2, LATER_CITY, 1);
-  const choice = grantTestSkill(
+  const choice = registerTestSkill(
     "test-fire-wall-no-longer-owned-choice",
     "PropertyDemolished",
     "during",
     defineChoiceEffect("PropertyDemolished", offerChoice),
   );
-  const exhaust = grantTestSkill(
+  const exhaust = registerTestSkill(
     "test-fire-wall-no-longer-owned-exhaust",
     "PropertyDemolished",
     "after",
@@ -243,7 +245,14 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
       return true;
     },
   );
-  armHero(g, 1, "zhangxingcai", [choice, exhaust]);
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(g, 1, CITY, 2);
+  setDefense(g, 1, CITY, 1);
+  grantProperty(g, 2, LATER_CITY, 1);
+  setDefense(g, 2, LATER_CITY, 1);
+  g.gainSkill(1, choice);
+  g.gainSkill(1, exhaust);
 
   playJinnang(g, "火烧连营", TILE);
   const sink = createMemorySink();
@@ -277,10 +286,10 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
-  armHero(g, 0, "zhouyu", ["huogong"]);
+  g.gainSkill(0, "huogong");
   placePlayer(g, 0, TILE);
-  submit(g, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
-  submit(g, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [TILE] });
+  submit(g, { type: "useSkill", skillId: "huogong" });
+  submit(g, { type: "useSkill", skillId: "huogong", targets: [TILE] });
   g.damageStamina(2, 100, null);
   const holding = () => findHolding(g.players[1], CITY);
   giveJinnang(g, 3, ["火烧连营"]);
@@ -292,22 +301,18 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
     );
   };
 
-  finishTurn(g);
-  fold();
+  finishTurn(g, fold);
   expect(holding()).toMatchObject({ defense: 30, burning: { progress: 0 } });
-  finishTurn(g);
-  fold();
+  finishTurn(g, fold);
   expect(g.activeIndex).toBe(3);
   expect(holding()).toMatchObject({ defense: 30, burning: { progress: 1 } });
 
   playJinnang(g, "火烧连营", TILE);
   fold();
-  finishTurn(g);
-  fold();
+  finishTurn(g, fold);
   expect(holding()).toMatchObject({ defense: 27, burning: { sourceSeat: 3, progress: 2 } });
   const sourceCash = g.players[3].cash;
-  finishTurn(g);
-  fold();
+  finishTurn(g, fold);
 
   expect(holding()).toMatchObject({
     defense: 26,
@@ -319,9 +324,10 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   });
   expect(g.players[3].cash).toBe(sourceCash + 5);
 
-  for (let i = 0; i < 6; i++) finishTurn(g);
+  for (let i = 0; i < 5; i++) finishTurn(g);
+  const lastTurn = finishTurn(g);
   expect(holding()).toMatchObject({ defense: 24, burning: null });
-  const lastBurn = extractBatchEvents(g, g.gameEvents)
+  const lastBurn = extractBatchEvents(g, lastTurn)
     .filter((event) => event.kind === "citySettlement")
     .at(-1)?.readout;
   expect(lastBurn?.filter((entry) => entry.kind === "city")).toMatchObject([
@@ -335,6 +341,39 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
 });
 
 it("多城到期等回合结束选择、逐城发银和失城选择，重连后按新城主发轮末收入并判胜", () => {
+  const turnBefore = registerTestSkill(
+    "test-burn-turn-before",
+    "TurnEnd",
+    "before",
+    (engine, ctx) => {
+      engine.grantSkillCash(ctx.owner, 1, ctx);
+      return true;
+    },
+  );
+  const turnChoice = registerTestSkill(
+    "test-burn-turn-choice",
+    "TurnEnd",
+    "during",
+    defineChoiceEffect("TurnEnd", offerChoice),
+  );
+  const turnAfter = registerTestSkill("test-burn-turn-after", "TurnEnd", "after", (engine, ctx) => {
+    engine.grantSkillCash(ctx.owner, 1, ctx);
+    return true;
+  });
+  const gainChoice = registerTestSkill(
+    "test-burn-cash-choice",
+    "CashGained",
+    "during",
+    defineChoiceEffect("CashGained", (engine, ctx) =>
+      ctx.amount === 90 ? offerChoice(engine, ctx) : false,
+    ),
+  );
+  const lostChoice = registerTestSkill(
+    "test-burn-lost-choice",
+    "PropertyLost",
+    "during",
+    defineChoiceEffect("PropertyLost", offerChoice),
+  );
   let g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, LATER_CITY, 2);
@@ -346,37 +385,11 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
 
-  const turnBefore = grantTestSkill("test-burn-turn-before", "TurnEnd", "before", (engine, ctx) => {
-    engine.grantSkillCash(ctx.owner, 1, ctx);
-    return true;
-  });
-  const turnChoice = grantTestSkill(
-    "test-burn-turn-choice",
-    "TurnEnd",
-    "during",
-    defineChoiceEffect("TurnEnd", offerChoice),
-  );
-  const turnAfter = grantTestSkill("test-burn-turn-after", "TurnEnd", "after", (engine, ctx) => {
-    engine.grantSkillCash(ctx.owner, 1, ctx);
-    return true;
-  });
-  const gainChoice = grantTestSkill(
-    "test-burn-cash-choice",
-    "CashGained",
-    "during",
-    defineChoiceEffect("CashGained", (engine, ctx) =>
-      ctx.amount === 90 ? offerChoice(engine, ctx) : false,
-    ),
-  );
-  const lostChoice = grantTestSkill(
-    "test-burn-lost-choice",
-    "PropertyLost",
-    "during",
-    defineChoiceEffect("PropertyLost", offerChoice),
-  );
-  armHero(g, 0, "simayi", [gainChoice]);
-  armHero(g, 1, "zhangxingcai", [lostChoice]);
-  armHero(g, 3, "caopi", [turnBefore, turnChoice, turnAfter]);
+  g.gainSkill(0, gainChoice);
+  g.gainSkill(1, lostChoice);
+  g.gainSkill(3, turnBefore);
+  g.gainSkill(3, turnChoice);
+  g.gainSkill(3, turnAfter);
   setCash(g, 0, 29730);
   setCash(g, 3, 29975);
   const events: GameEvent[] = [];
@@ -502,14 +515,7 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
 });
 
 it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不再扣防", () => {
-  const g = makeEngine();
-  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  grantProperty(g, 1, CITY, 1);
-  grantProperty(g, 2, LATER_CITY, 2);
-  setDefense(g, 1, CITY, 4);
-  playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
-  const exhaustAfterLoss = grantTestSkill(
+  const exhaustAfterLoss = registerTestSkill(
     "test-burn-stale-city",
     "PropertyLost",
     "after",
@@ -518,9 +524,16 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
       return true;
     },
   );
-  armHero(g, 1, "zhangxingcai", [exhaustAfterLoss]);
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(g, 1, CITY, 1);
+  grantProperty(g, 2, LATER_CITY, 2);
+  setDefense(g, 1, CITY, 4);
+  playJinnang(g, "火烧连营", TILE);
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  g.gainSkill(1, exhaustAfterLoss);
 
-  finishTurn(g);
+  const turnEnd = finishTurn(g);
 
   expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
     level: 1,
@@ -528,7 +541,7 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
     burning: null,
     damageRanking: [{ seat: 0, damage: 3 }],
   });
-  expect(g.gameEvents.filter(({ kind }) => kind === "propertyBurningTicked")).toMatchObject([
+  expect(turnEnd.filter(({ kind }) => kind === "propertyBurningTicked")).toMatchObject([
     { propertyId: CITY },
   ]);
 });
@@ -603,6 +616,12 @@ it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
 });
 
 it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立即终局", () => {
+  const choice = registerTestSkill(
+    "test-extra-turn-end-choice",
+    "TurnEnd",
+    "during",
+    defineChoiceEffect("TurnEnd", offerChoice),
+  );
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
@@ -611,13 +630,7 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
-  const choice = grantTestSkill(
-    "test-extra-turn-end-choice",
-    "TurnEnd",
-    "during",
-    defineChoiceEffect("TurnEnd", offerChoice),
-  );
-  armHero(g, 3, "caopi", [choice]);
+  g.gainSkill(3, choice);
   setCash(g, 0, 29996);
   setCash(g, 3, 29999);
   giveJinnang(g, 3, ["挟天子以令诸侯"]);
@@ -657,10 +670,12 @@ it("没有实际回合的整轮不推进燃烧", () => {
   grantProperty(g, 1, CITY, 1);
   playJinnang(g, "火烧连营", TILE);
   g.damageStamina(0, 100, null);
+  const boundaries = [...g.gameEvents];
+  while (g.turnPhase === "AwaitingRoundSkillDraft") boundaries.push(...answerRoundSkillDraft(g));
 
   expect(g.round).toBe(3);
   expect(g.activeIndex).toBe(1);
-  expect(g.gameEvents.filter(({ kind }) => kind === "roundEnded")).toHaveLength(2);
+  expect(boundaries.filter(({ kind }) => kind === "roundEnded")).toHaveLength(2);
   expect(findHolding(g.players[1], CITY)).toMatchObject({
     defense: 37,
     burning: { marks: 3, progress: 0 },

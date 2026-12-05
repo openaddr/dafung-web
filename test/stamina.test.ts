@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 // 体力系统单测(#131):初值/夹紧 + 耗竭的城损、休整和期满回满。
 // 通过体力伤害入口触发耗竭。
 import { describe, it, expect } from "bun:test";
@@ -112,9 +113,11 @@ describe("耗竭全自动结算(#131):外敌乘虚+休整", () => {
     e.damageStamina(0, 100, null); // 行动者耗竭后交棒给下一席。
     expect(e.players[0].skipTurns).toBe(2);
     e.endTurn(); // 下家回合毕 → 推进遇本人:跳 1(2→1)
+    answerRoundSkillDraft(e);
     expect(e.players[0].skipTurns).toBe(1);
     expect(e.players[0].stamina).toBe(0); // 休整中不回血
     e.endTurn(); // 下家回合毕 → 再跳 1(1→0)= 休整期满
+    answerRoundSkillDraft(e);
     expect(e.players[0].skipTurns).toBe(0);
     expect(e.players[0].resting).toBe(false);
     expect(e.players[0].stamina).toBe(100);

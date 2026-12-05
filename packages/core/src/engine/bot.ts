@@ -1,3 +1,5 @@
+import { decisionSeatOf } from "./decision-seat";
+import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draft";
 // AI 诸侯:回合 EV 决策(抽签/买/升级/锦囊),单档(#613 难度系统退役)。
 // 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
 import type { GameEngine, TurnPhase } from "./authority";
@@ -10,15 +12,14 @@ import {
   activeSkillOf,
   fireWallCenterTargets,
   fireWallSplashCities,
-  heroSkillCityTargets,
+  skillCityTargets,
   isSkillOption,
   jinnangTargetOk,
   ownedJinnangCityTargets,
   skillOptionId,
 } from "./choices";
 import { netWorth } from "./networth";
-import { guidePriceOf, isSkillBook } from "./treasures";
-import { skillBookLearners } from "./roster";
+import { guidePriceOf } from "./treasures";
 import { beginGameEventBatch } from "./game-events";
 import { EXHAUSTION_REST_TURNS, INITIAL_CITY_LEVEL } from "./constants";
 import type { BankruptcyAsset } from "./bankruptcy";
@@ -31,10 +32,11 @@ import { sellValueOf } from "./economy";
 export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
   "Roll",
   "AwaitingDecision",
-  "AwaitingHeroPick",
+  "AwaitingSkillSwap",
   "AwaitingJinnang",
   "AwaitingTreasureOwner",
   "AwaitingBankruptcySettle",
+  "AwaitingRoundSkillDraft",
   "AwaitingReaction", // 见头注:开窗即席代答,驱动器停等人类,不走 botAct
   "AwaitingSkillChoice", // 「你可」时机内待决，驱动器调用 botAct 按策略应答
 ]);
@@ -62,7 +64,7 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     [...others].sort((a, b) => key(b) - key(a)); // 稳定排序:并列保持座位序(序小在前)
   switch (def.effect.kind) {
     case "levyAll": // 横征暴敛:可用即用
-    case "recruit": // 求贤令:可用即用
+    case "skillSwap": // 随机应变：可用即用
     case "extraTurn": // 挟天子以令诸侯:可用即用
     case "marchBonus":
     case "staminaRecovery":
@@ -226,7 +228,7 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
         ? Math.min(...me.treasures.map((t) => guidePriceOf(t.level)))
         : 0;
     case "peek":
-    case "recruit":
+    case "skillSwap":
     case "marchBonus":
     case "staminaRecovery":
     case "cityDamageBonus":
@@ -320,23 +322,19 @@ export function botSkillChoiceDecision(
  *  available 为准(ADR-0013 同口径)。意图按技评估(同技实例策略相同),实例定位对只为
  *  查技表与发动落点。
  *  火攻(#1388 T2 定向化,统一原则与人类同参数):合法城清单单源引擎
- *  (choices.heroSkillCityTargets,bot 不复制谓词),择优=等级最高→购价(purchasePrice)
+ *  (choices.skillCityTargets,bot 不复制谓词),择优=等级最高→购价(purchasePrice)
  *  最高→再平手 tileIndex 小(确定性,不按玩家身份分档);无合法城不出技(与选项集
  *  「射程内无可烧之城」同口)。targets=偏好序的目标城 tileIndex(城目标域提交通道)。
  *  赈济=自身体力 <70 且付得起时自疗;擂鼓=可用即用(免费步数 +2,过都城补给更频繁)。 */
-export function heroSkillIntent(
-  engine: GameEngine,
-  heroId: string,
-  skillId: string,
-): JinnangIntent {
+export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangIntent {
   const me = engine.activePlayer;
   const mySeat = engine.players.indexOf(me);
-  const skill = activeSkillOf(engine.players[mySeat], heroId, skillId);
-  if (!skill) throw new Error(`未知主动技:${heroId}·${skillId}(决策者麾下无此实例,数据 bug)`); // 同 jinnangCardOf 口径:查不到就炸
+  const skill = activeSkillOf(me, skillId);
+  if (!skill) throw new Error(`未知主动技:${skillId}(决策者未持有此技)`); // 同 jinnangCardOf 口径:查不到就炸
   switch (skill.kind) {
     case "fireBlast": {
       // 合法城里择优:等级最高→购价最高→tileIndex 小(稳定排序:全序键,无并列歧义)
-      const ranked = heroSkillCityTargets(engine, mySeat, skill)
+      const ranked = skillCityTargets(engine, mySeat, skill)
         .map((c) => {
           const def = engine.catalog.get(c.propertyId);
           if (def == null)
@@ -380,8 +378,8 @@ function commitJinnangTargets(engine: GameEngine, cardId: string): void {
  *  对着引擎技能目标段选项集找可用者(席位域匹配 targetSeat、城目标域匹配
  *  targetTileIndex),偏好在前者优先成交;偏好全不可发 → 作罢(不记冷却)返回 false。
  *  (遍历序=偏好序而非选项序:选项集是座位/候选陈列序,谁先谁后与策略排序无关。) */
-function commitHeroSkillTargets(engine: GameEngine, heroId: string, skillId: string): boolean {
-  const prefs = heroSkillIntent(engine, heroId, skillId).targets ?? [];
+function commitSkillTargets(engine: GameEngine, skillId: string): boolean {
+  const prefs = activeSkillIntent(engine, skillId).targets ?? [];
   const options = engine.choicesFor();
   for (const w of prefs) {
     const opt = options.find(
@@ -390,20 +388,15 @@ function commitHeroSkillTargets(engine: GameEngine, heroId: string, skillId: str
     );
     if (opt != null) {
       const target = opt.targetTileIndex ?? opt.targetSeat!;
-      engine.resolveHeroSkill(heroId, skillId, [target]);
+      engine.resolveSkill(skillId, [target]);
       return true;
     }
   }
-  engine.resolveHeroSkill(heroId, skillId, undefined, true); // 作罢
+  engine.resolveSkill(skillId, undefined, true); // 作罢
   return false;
 }
 
-/** 出牌阶段决策(#148 锦囊 → #188 档 3 扩义 → #1146 再扩):每拍先扫珍宝位——可用技能书
- *  即用(#1146 贪心:可用即用零权衡;多名同池按槽位序取首=skillBookLearners 单源序,
- *  零新随机;书尽/不可学才让位),再按窗口顺序逐项过锦囊/主动技策略表,取第一张
- *  「值得用」的;锦囊指向域提交后入目标段按偏好序选人,偏好全不可发作罢换下一张;技能
- *  目标段同构(#817 意图/发动都携实例定位对)。有其他可用项时继续选择，记录未能
- *  结算的锦囊以免反复作罢。实际消耗一张后，手里同名的牌仍可继续出。 */
+/** 按出牌窗的顺序选择可用锦囊或主动技，并续办目标选择。 */
 function driveJinnang(engine: GameEngine): void {
   const tried = new Set<string>();
   if (engine.pendingJinnang) {
@@ -415,32 +408,20 @@ function driveJinnang(engine: GameEngine): void {
   }
   if (engine.pendingSkill) {
     // 中途接管:停在技能目标段,续推这一实例(#817 载荷携实例定位对)
-    const { heroId, skillId } = engine.pendingSkill;
-    tried.add(skillOptionId(heroId, skillId));
-    commitHeroSkillTargets(engine, heroId, skillId);
+    const { skillId } = engine.pendingSkill;
+    tried.add(skillOptionId(skillId));
+    commitSkillTargets(engine, skillId);
   }
   let guard = 0;
   while (engine.turnPhase === "AwaitingJinnang" && guard++ < 12) {
-    // 技能书扫描(#1146):可用即用、槽位序取首(判定单源 skillBookLearners,与引擎
-    // 校验/UI 三态同口);书是普通珍宝实例,破产变卖路零特判(不卖书权衡)。
     const me = engine.activePlayer;
-    let used = false;
-    for (const t of me.treasures) {
-      if (!isSkillBook(t)) continue;
-      const learners = skillBookLearners(me, t.skillId);
-      if (learners.length === 0) continue;
-      engine.resolveBookSkill(t.id, learners[0]!.heroId);
-      used = true;
-      break;
-    }
-    if (used) continue;
     const chosen = engine
       .choicesFor()
       .filter((o) => o.available && (o.cardTags != null || isSkillOption(o)))
       .find((o) => {
         if (tried.has(o.id)) return false;
         return isSkillOption(o)
-          ? heroSkillIntent(engine, o.skillHeroId, o.skillId).use
+          ? activeSkillIntent(engine, o.skillId).use
           : jinnangIntent(engine, o.id).use;
       });
     if (!chosen) {
@@ -449,8 +430,8 @@ function driveJinnang(engine: GameEngine): void {
     }
     if (isSkillOption(chosen)) {
       tried.add(chosen.id);
-      engine.resolveHeroSkill(chosen.skillHeroId, chosen.skillId); // other/any 域 → 入目标段;none 域 → 直接执行
-      if (engine.pendingSkill) commitHeroSkillTargets(engine, chosen.skillHeroId, chosen.skillId);
+      engine.resolveSkill(chosen.skillId); // other/any 域 → 入目标段;none 域 → 直接执行
+      if (engine.pendingSkill) commitSkillTargets(engine, chosen.skillId);
     } else {
       const count = me.jinnangHandCount;
       engine.resolveJinnang(chosen.id); // one/two-others → 入目标段;self/all-others → 直接执行
@@ -460,6 +441,13 @@ function driveJinnang(engine: GameEngine): void {
   }
 }
 
+/** 同时选技时先服务仍待答的 bot，随后 CLI 或整局回放可交给真人回调。 */
+export function botDecisionSeatOf(engine: GameEngine): number {
+  if (engine.turnPhase !== "AwaitingRoundSkillDraft") return decisionSeatOf(engine);
+  const pending = pendingRoundSkillSeats(engine);
+  return pending.find((seat) => engine.players[seat].isBot) ?? pending[0];
+}
+
 /** 驱动当前 bot 回合的一步决策;UI 在 bot 回合轮询调用直到进入下一玩家或 GameOver。
  *  托管/接管代驾与 bot 座位同走本入口(#580 行为单源):代打=bot 同款,无选项管道。 */
 export function botAct(engine: GameEngine): void {
@@ -467,6 +455,11 @@ export function botAct(engine: GameEngine): void {
   const p = engine.activePlayer;
 
   switch (engine.turnPhase) {
+    case "AwaitingRoundSkillDraft": {
+      const { seat, skillId } = botRoundSkillCommand(engine, botDecisionSeatOf(engine));
+      engine.chooseRoundSkill(seat, skillId);
+      break;
+    }
     case "Roll":
       engine.rollAndMove();
       break;
@@ -504,22 +497,15 @@ export function botAct(engine: GameEngine): void {
       break;
     }
 
-    case "AwaitingHeroPick": {
-      // 有可招名将时随机选一位，其次求书，最后跳过。托管同走此决策。
-      const picks = engine
-        .choicesFor()
-        .flatMap(({ available, heroPick }) => (available && heroPick != null ? [heroPick] : []));
-      const recruits = picks.filter((pick) => "index" in pick);
-      const pick =
-        recruits.length > 0
-          ? recruits[Math.floor(engine.dice.nextFloat() * recruits.length)]
-          : (picks.find((pick) => "action" in pick && pick.action === "seekBook") ??
-            picks.find((pick) => "action" in pick && pick.action === "skip"));
-      if (pick == null) throw new Error("招贤相位没有可用选项");
-      engine.resolveHeroPick(pick);
+    case "AwaitingSkillSwap": {
+      const pending = engine.pendingSkillSwap!;
+      engine.resolveSkillSwap({
+        action: "replace",
+        oldSkillId: engine.activePlayer.heldSkills[0].skillId,
+        newSkillId: pending.candidates[0],
+      });
       break;
     }
-
     case "AwaitingTreasureOwner": {
       // bot 城主:公道买卖(指导价)/坐地起价(加价)/跳过——高等级珍宝(≥6)溢价卖,
       // 低等级公道卖,偶尔(20%)跳过。交涉上下文非空是该相位的引擎不变量(#615:

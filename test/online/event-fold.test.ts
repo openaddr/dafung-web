@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "../round-skill-answers";
 import { describe, it, expect, spyOn } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type {
@@ -8,10 +9,8 @@ import type {
 } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { HEROES } from "@dafung/core/engine/heroes";
-import { TREASURES, createTreasureDeck, makeSkillBook } from "@dafung/core/engine/treasures";
+import { TREASURES, createTreasureDeck } from "@dafung/core/engine/treasures";
 import {
-  armHero as plantHero,
   armPhase,
   armVisitor,
   giveJinnang,
@@ -26,7 +25,6 @@ import {
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
-import { armHero } from "@dafung/core/engine/testing";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { anchorMarches, extractBatchEvents } from "@app/fx/event-extract";
@@ -135,7 +133,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     grantProperty(authority, 1, "prop-youzhou", 3);
     placePlayer(authority, 0, 4);
     placePlayer(authority, 1, 9);
-    plantHero(authority, 1, "dengai", ["chubianbujing"]);
+    authority.gainSkill(1, "chubianbujing");
 
     const replica = seatReplicaForTest(authority, 1);
     const use = { type: "useJinnang", cardId: "火烧连营" } as const;
@@ -187,7 +185,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const center = victim.capitalIndex;
     const propertyId = authority.board.at(center).propertyId!;
     setDefense(authority, 1, propertyId, 0);
-    plantHero(authority, 1, "dengai", ["chubianbujing"]);
+    authority.gainSkill(1, "chubianbujing");
     giveJinnang(authority, 0, ["火烧连营"]);
     giveJinnang(authority, 1, ["识破诡计"]);
     armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -434,6 +432,10 @@ describe("额外回合与识破的联机命令和事件批", () => {
     submit({ type: "useJinnang", cardId: null });
     submit({ type: "rollAndMove" });
     const roundEnd = submit({ type: "endDecision" });
+    expectTurn(last, 2, 4, "AwaitingRoundSkillDraft");
+    answerRoundSkillDraft(authority, (cmd) => {
+      submit(cmd);
+    });
     expectTurn(first, 2, 5, "Roll");
     expect(roundEnd.filter((event) => event.kind === "roundEnded")).toHaveLength(1);
     expect(replica.snapshot.players[last].cash).toBe(8254);
@@ -708,6 +710,9 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
 
     finishTurn();
+    answerRoundSkillDraft(restored, (cmd) => {
+      submitAndFold(restored, replica, active, cmd);
+    });
     const second = finishTurn();
     expect(second).toContainEqual(
       expect.objectContaining({
@@ -720,54 +725,54 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     expect(replica.snapshot.players[target].jinnangHandCount).toBe(2);
   });
 
-  it("批量清偿出售同标识技能书，事件只移出实际变卖的册数", () => {
+  it("批量清偿出售同款珍宝，事件只移出实际变卖的实例", () => {
     const e = makeEngine();
     e.beginCapitalSelection();
     while (e.phase === "Setup")
       e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
     const seat = e.activeIndex;
-    const book = makeSkillBook("jixing");
-    giveTreasure(e, seat, [book, book, book]);
+    const [a, b, kept] = createTreasureDeck().filter((t) => t.name === "小斛");
+    giveTreasure(e, seat, [a, b, kept]);
     setCash(e, seat, 0);
-    e.payOrLiquidate(e.activePlayer, null, 400);
+    e.payOrLiquidate(e.activePlayer, null, 600);
     const replica = seatReplicaForTest(e, e.activeIndex);
     e.submitCommand({
       type: "confirmBankruptcySettle",
       assets: [
-        { kind: "treasure", id: book.id },
-        { kind: "treasure", id: book.id },
+        { kind: "treasure", id: a.id },
+        { kind: "treasure", id: b.id },
       ],
     });
     applySeatEventsForTest(replica, e, seat);
 
     expect(e.players[seat].treasures).toHaveLength(1);
-    expect(replica.snapshot.players[seat].treasures.map((t) => t.id)).toEqual([book.id]);
+    expect(replica.snapshot.players[seat].treasures.map((t) => t.id)).toEqual([kept.id]);
   });
 
-  it("交涉直付的事件从卖家移出一册同标识技能书", () => {
+  it("交涉直付的事件从卖家移出成交的同款珍宝实例", () => {
     const e = makeEngine();
     finishSetupLeavingCitiesUnowned(e, "prop-jinyang");
     const buyer = e.activeIndex;
     const seller = 1 - buyer;
-    const book = makeSkillBook("jixing");
-    giveTreasure(e, seller, [book, book]);
+    const [offered, kept] = createTreasureDeck().filter((t) => t.name === "小斛");
+    giveTreasure(e, seller, [kept, offered]);
     grantProperty(e, seller, "prop-jinyang", 1);
-    setCash(e, buyer, 200);
+    setCash(e, buyer, 300);
     armVisitor(e, "prop-jinyang", seller);
     armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
     const replica = seatReplicaForTest(e, buyer);
     const events = submitAndFold(e, replica, buyer, {
       type: "resolveTreasureOwner",
-      action: { type: "fair", treasureId: book.id },
+      action: { type: "fair", treasureId: offered.id },
     });
 
     expect(events.find(({ kind }) => kind === "treasureTraded")).toMatchObject({
-      treasureId: book.id,
-      price: 200,
+      treasureId: offered.id,
+      price: 300,
       fromReserve: false,
     });
-    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([book.id]);
-    expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([book.id]);
+    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([kept.id]);
+    expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([offered.id]);
     expect(replica.snapshot.players[buyer].cash).toBe(0);
     expect(
       replica.snapshot.players[seller].properties.find(
@@ -1081,10 +1086,10 @@ describe("折叠投影器 · 破产族", () => {
     const debtor = e.activeIndex;
     const buyer = (debtor + 1) % 3;
     const seller = (debtor + 2) % 3;
-    const book = makeSkillBook("jixing");
+    const [reservedItem, otherItem] = createTreasureDeck().filter((t) => t.name === "小斛");
     const inherited = createTreasureDeck().find(({ id }) => id === "doudai-29")!;
-    giveTreasure(e, debtor, [inherited, book]);
-    giveTreasure(e, seller, [book]);
+    giveTreasure(e, debtor, [inherited, otherItem]);
+    giveTreasure(e, seller, [reservedItem]);
     setCash(e, debtor, 50);
     setCash(e, seller, 4000);
     grantProperty(e, seller, city, 1);
@@ -1104,11 +1109,11 @@ describe("折叠投影器 · 破产族", () => {
       return e.gameEvents;
     }
 
-    const reserved = submit(sell(book.id));
+    const reserved = submit(sell(reservedItem.id));
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const bankruptcy = [...reserved, ...submit({ type: "declareBankruptcy" })];
     applySeatEventsForTest(afterBankruptcy, e, buyer, bankruptcy);
-    expect(e.treasureDeck.at(-1)).toMatchObject(book);
+    expect(e.treasureDeck.at(-1)).toMatchObject(reservedItem);
     expect(e.activeIndex).toBe(buyer);
     const pass = submit({ type: "useJinnang", cardId: null });
     const march = submit({ type: "rollAndMove" });
@@ -1131,15 +1136,15 @@ describe("折叠投影器 · 破产族", () => {
     expect(afterBankruptcy.snapshot.players[seller].cash).toBe(4050);
     expect(afterBankruptcy.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([
       inherited.id,
-      book.id,
+      otherItem.id,
     ]);
     expect(replica.snapshot.players[seller].cash).toBe(e.players[seller].cash);
-    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([book.id]);
+    expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([otherItem.id]);
     expect(replica.snapshot.players[buyer].treasures.map(({ id }) => id)).toEqual([inherited.id]);
     expect(replica.snapshot.activeIndex).toBe(seller);
   });
 
-  it("真实破产把都城交给债主、释放名将并将手牌清入弃堆", () => {
+  it("破产后都城交给债主、手牌进弃堆，离场诸侯失去持技", () => {
     const e = makeEngine();
     e.beginCapitalSelection();
     while (e.phase === "Setup")
@@ -1149,8 +1154,7 @@ describe("折叠投影器 · 破产族", () => {
     const capital = e.tileIndexOfProperty(e.activePlayer.properties[0].propertyId);
     const city = e.board.at(capital).propertyId!;
     const discardedBefore = [...e.jinnangDiscard];
-    const hero = HEROES[0];
-    armHero(e, e.activePlayer, hero);
+    e.gainSkill(debtor, "yingzi");
     giveJinnang(e, debtor, ["连环计"]);
     setCash(e, debtor, 50);
     e.payOrLiquidate(e.activePlayer, e.players[creditor], 200);
@@ -1162,9 +1166,12 @@ describe("折叠投影器 · 破产族", () => {
     expect(replica.snapshot.players[debtor]).toMatchObject({
       isBankrupt: true,
       capitalIndex: -1,
-      heroes: [],
+      heldSkills: [],
       jinnangHandCount: 0,
     });
+    expect(e.players[debtor].heldSkills).toEqual([]);
+    expect(e.players[debtor].learnedSkillIds).toEqual(["yingzi"]);
+    expect(replica.snapshot.players[creditor].heldSkills).toEqual([]);
     expect(
       replica.snapshot.players[creditor].properties.some(({ propertyId }) => propertyId === city),
     ).toBe(true);

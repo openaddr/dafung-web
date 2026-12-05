@@ -1,5 +1,6 @@
-// 事件词汇补全测试(#384,折叠切换②):新增六类事件的序列断言——名将被动技击发
-// (skillFired)/主动技发动(heroSkillActivated)/抽锦囊进手(jinnangDrawn)/体力变更(staminaChanged)/跳过回合(turnSkipped),以及
+import { answerRoundSkillDraft } from "./round-skill-answers";
+// 事件词汇补全测试(#384,折叠切换②):新增六类事件的序列断言——诸侯被动技击发
+// (skillFired)/主动技发动(skillActivated)/抽锦囊进手(jinnangDrawn)/体力变更(staminaChanged)/跳过回合(turnSkipped),以及
 // playerBankrupt 的债主座位字段;尾部为 #385 缺口闭合的演出映射事件(六处缺口)。
 // 词汇表与产出两口见 src/core/game-events.ts;
 // 批界与折叠口径同 game-events.test.ts(白盒触达的转移用 beginGameEventBatch 显式开批)。
@@ -8,7 +9,7 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { testEngine, armHero } from "@dafung/core/engine/testing";
+import { testEngine } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import {
   armPhase,
@@ -19,7 +20,6 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 
@@ -63,19 +63,14 @@ function finishSetup(e: GameEngine): void {
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
 }
 
-describe("事件流(#384):名将被动技击发 skillFired", () => {
+describe("事件流(#384):诸侯被动技击发 skillFired", () => {
   it("疾行(张星彩池,#1390 后周瑜出池):rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {
     const e = makeEngine(11);
     finishSetup(e);
     const t = testEngine(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
-    armHero(
-      e,
-      mover,
-      HEROES.find((h) => h.id === "zhangxingcai")!,
-      ["jixing"],
-    ); // 疾行 jixing(BeforeMarch·moveBonus+1;#1390 周瑜池换血后载体随张星彩池,窄授免掷金互扰)
+    e.gainSkill(seat, "jixing"); // 疾行 jixing(BeforeMarch·moveBonus+1;#1390 周瑜池换血后载体随张星彩池,窄授免掷金互扰)
     const die = createDice(e.dice.getRngState()).roll().die; // 探针骰,不消耗引擎 rng
     const steps = die + 1; // 疾行加成一并计入路径预言
     const target = MAP.board.tiles.find((tile) => {
@@ -94,39 +89,33 @@ describe("事件流(#384):名将被动技击发 skillFired", () => {
     expect(events[0]).toMatchObject({
       kind: "skillFired",
       seat,
-      heroId: "zhangxingcai",
       skillId: "jixing",
       moment: "BeforeMarch",
     });
-    expect(mover.heroes[0].lastFired["jixing"]).toBe(e.round); // 击发=落账+记冷却
+    expect(mover.heldSkills[0].lastFiredRound).toBe(e.round); // 击发=落账+记冷却
   });
 });
 
-describe("事件流(#384):名将主动技发动 heroSkillActivated", () => {
-  it("擂鼓(none 域):[heroSkillActivated] 单事件,无 targetSeat,步数加成入引擎", () => {
+describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
+  it("擂鼓(none 域):[skillActivated] 单事件,无 targetSeat,步数加成入引擎", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
     const seat = e.players.indexOf(user);
-    armHero(
-      e,
-      user,
-      HEROES.find((h) => h.id === "zhangxingcai")!,
-    );
+    e.gainSkill(e.activeIndex, "leigu");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e);
-    e.resolveHeroSkill("zhangxingcai", "leigu");
+    e.resolveSkill("leigu");
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["heroSkillActivated", "jinnangPhaseResumed"]);
+    expect(kinds(events)).toEqual(["skillActivated", "jinnangPhaseResumed"]);
     expect(events[0]).toMatchObject({
-      kind: "heroSkillActivated",
+      kind: "skillActivated",
       seat,
-      heroId: "zhangxingcai",
       skillId: "leigu",
       skillKind: "warDrum",
     });
     expect("targetSeat" in events[0]).toBe(false); // none 域无目标字段
-    expect(e.heroDiceBonus).toBe(2);
+    expect(e.marchBonus).toBe(2);
   });
 
   it("火攻发动后下发目标城伤害和即时奖励", () => {
@@ -135,11 +124,7 @@ describe("事件流(#384):名将主动技发动 heroSkillActivated", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const otherSeat = userSeat === 0 ? 1 : 0;
-    armHero(
-      e,
-      user,
-      HEROES.find((h) => h.id === "zhouyu")!,
-    );
+    e.gainSkill(e.activeIndex, "huogong");
     // 布场(#1388 城目标域):射程内给对手授一座 Lv>0 城(placePlayer 布距离 + grantProperty)
     const victim = e.players[otherSeat];
     const spare = e.board.tiles.find(
@@ -149,17 +134,17 @@ describe("事件流(#384):名将主动技发动 heroSkillActivated", () => {
     grantProperty(e, otherSeat, spare.propertyId!, 2);
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e);
-    e.resolveHeroSkill("zhouyu", "huogong"); // 城目标域:先入目标段
-    e.resolveHeroSkill("zhouyu", "huogong", [spare.index]); // 选定目标城(tileIndex 提交),发动
+    e.resolveSkill("huogong"); // 城目标域:先入目标段
+    e.resolveSkill("huogong", [spare.index]); // 选定目标城(tileIndex 提交),发动
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual([
-      "heroSkillActivated",
+      "skillActivated",
       "propertyDamaged",
       "cashChanged",
       "jinnangPhaseResumed",
     ]);
     expect(events[0]).toMatchObject({
-      kind: "heroSkillActivated",
+      kind: "skillActivated",
       seat: userSeat,
       skillId: "huogong",
       skillKind: "fireBlast",
@@ -172,26 +157,22 @@ describe("事件流(#384):名将主动技发动 heroSkillActivated", () => {
 });
 
 describe("事件流(#384):体力变更 staminaChanged", () => {
-  it("赈济(any 域):[heroSkillActivated, staminaChanged],delta=夹紧后实际增减", () => {
+  it("赈济(any 域):[skillActivated, staminaChanged],delta=夹紧后实际增减", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     user.stamina = 90; // 满 30 上限只回 10:锁「实际增减」口径
     const cash0 = user.cash;
-    armHero(
-      e,
-      user,
-      HEROES.find((h) => h.id === "huatuo")!,
-    );
+    e.gainSkill(e.activeIndex, "zhenji");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e);
-    e.resolveHeroSkill("huatuo", "zhenji"); // any 域:先入目标段
-    e.resolveHeroSkill("huatuo", "zhenji", [userSeat]); // 选定自己,发动
+    e.resolveSkill("zhenji"); // any 域:先入目标段
+    e.resolveSkill("zhenji", [userSeat]); // 选定自己,发动
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["heroSkillActivated", "staminaChanged", "jinnangPhaseResumed"]);
+    expect(kinds(events)).toEqual(["skillActivated", "staminaChanged", "jinnangPhaseResumed"]);
     expect(events[0]).toMatchObject({
-      kind: "heroSkillActivated",
+      kind: "skillActivated",
       skillKind: "relief",
       targetSeat: userSeat,
     });
@@ -199,7 +180,7 @@ describe("事件流(#384):体力变更 staminaChanged", () => {
       kind: "staminaChanged",
       seat: userSeat,
       delta: 10,
-      reason: "heroRelief",
+      reason: "skillRelief",
     });
     expect(user.stamina).toBe(100);
     expect(user.cash).toBe(cash0 - 100); // 主动付款不产 cashChanged(金额在技事件内,参数查表)
@@ -255,14 +236,16 @@ describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat"
     t.forceTurnPhase("AwaitingDecision");
     beginGameEventBatch(e);
     e.endDecision(); // 回合收尾 → 推进到被跳过者 → 跳过
-    const events = e.snapshot().events;
-    expect(kinds(events).slice(0, 5)).toEqual([
+    expect(kinds(e.snapshot().events)).toEqual([
       "turnEnded",
       "roundEnded",
-      "roundStarted",
-      "turnSkipped",
-      "turnStarted",
+      "roundSkillDraftOpened",
     ]);
+    const events = answerRoundSkillDraft(e);
+    const turnEvents = events.filter(({ kind }) =>
+      ["roundStarted", "turnSkipped", "turnStarted"].includes(kind),
+    );
+    expect(kinds(turnEvents)).toEqual(["roundStarted", "turnSkipped", "turnStarted"]);
     expect(events.find((event) => event.kind === "turnSkipped")).toMatchObject({ seat });
     expect(skipped.skipTurns).toBe(0);
   });
@@ -499,7 +482,6 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
       moment: "CashLost" as const,
       subject: 1,
       owner: 0,
-      slotHeroId: "zhugeliang",
       skillId: "yuli",
     };
     e.grantSkillCash(0, 50, ctx);

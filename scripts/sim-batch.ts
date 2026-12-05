@@ -12,14 +12,14 @@
 //
 // 统计口径:
 //   对局面 = 终局率 / 局长(轮)分布 / 终局方式 / 最终身价分布 / 破产人次;
-//   技能侧(#1119 技能扩展地图)= 招募授技次数 / 主动与触发技的击发次数/ 终局构筑多样性;
+//   技能侧(#1119 技能扩展地图)= 诸侯习得次数 / 主动与触发技的击发次数/ 终局构筑多样性;
 //   经济动作计数(#1121 数值校准分母)= 购城/升级/珍宝成交 局均频率。
 //
 // 退出码:引擎抛错 = 发现 bug,逐 seed 报告且进程非零;回合上限未终局 = 平衡发现
 // (响亮上报,不算工具故障)。两者都看「终局率」行。
 import { resolve } from "node:path";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
-import { SKILLS, isTriggerSkill } from "@dafung/core/engine/skills";
+import { SKILLS, isTriggerSkill, isStaticSkill } from "@dafung/core/engine/skills";
 import { driveToEnd, wholeGameConfig } from "./whole-game";
 import { netWorth } from "@dafung/core/engine/networth";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -58,11 +58,9 @@ interface GameStat {
   skillFires: Map<string, number>;
   /** skillId → 主动技发动次数。 */
   activeFires: Map<string, number>;
-  /** skillId → 授技(招募入槽)次数。 */
+  /** skillId → 习得次数。 */
   grants: Map<string, number>;
-  /** 招募人次(授技分母)。 */
-  recruits: number;
-  /** 终局全座位构筑(麾下技能多重集排序拼接;无麾下=「空」)。 */
+  /** 终局全座位构筑(诸侯持技排序拼接;无技能=「空」)。 */
   builds: string[];
   /** 经济动作计数(#1121 频率校准分母)。 */
   econ: { bought: number; upgraded: number; traded: number };
@@ -84,7 +82,6 @@ function runOne(seed: number): GameStat {
     skillFires: new Map(),
     activeFires: new Map(),
     grants: new Map(),
-    recruits: 0,
     builds: [],
     econ: { bought: 0, upgraded: 0, traded: 0 },
   };
@@ -94,13 +91,15 @@ function runOne(seed: number): GameStat {
     hooks: {
       onStep: (events) => {
         for (const ev of events) {
-          if (ev.kind === "skillFired") {
+          if (
+            ev.kind === "skillFired" ||
+            (ev.kind === "skillChoiceAnswered" && ev.targetSeat !== null)
+          ) {
             stat.skillFires.set(ev.skillId, (stat.skillFires.get(ev.skillId) ?? 0) + 1);
-          } else if (ev.kind === "heroSkillActivated") {
+          } else if (ev.kind === "skillActivated") {
             stat.activeFires.set(ev.skillId, (stat.activeFires.get(ev.skillId) ?? 0) + 1);
-          } else if (ev.kind === "heroRecruited") {
-            stat.recruits += 1;
-            for (const sid of ev.skillIds) stat.grants.set(sid, (stat.grants.get(sid) ?? 0) + 1);
+          } else if (ev.kind === "skillGained") {
+            stat.grants.set(ev.skillId, (stat.grants.get(ev.skillId) ?? 0) + 1);
           } else if (ev.kind === "propertyBought") {
             stat.econ.bought += 1;
           } else if (ev.kind === "propertyUpgraded") {
@@ -120,8 +119,8 @@ function runOne(seed: number): GameStat {
   stat.bankrupts = e.players.filter((p) => p.isBankrupt).length;
   stat.builds = e.players.map(
     (p) =>
-      p.heroes
-        .flatMap((h) => h.skillIds)
+      p.heldSkills
+        .map(({ skillId }) => skillId)
         .sort()
         .join("+") || "空",
   );
@@ -199,15 +198,13 @@ console.log(`\n── 技能侧 ──`);
 const fireAgg = new Map<string, number>();
 const activeAgg = new Map<string, number>();
 const grantAgg = new Map<string, number>();
-let recruitTotal = 0;
 for (const s of stats) {
   for (const [id, n] of s.skillFires) fireAgg.set(id, (fireAgg.get(id) ?? 0) + n);
   for (const [id, n] of s.activeFires) activeAgg.set(id, (activeAgg.get(id) ?? 0) + n);
   for (const [id, n] of s.grants) grantAgg.set(id, (grantAgg.get(id) ?? 0) + n);
-  recruitTotal += s.recruits;
 }
 const grantSum = [...grantAgg.values()].reduce((a, b) => a + b, 0);
-console.log(`招募 ${recruitTotal} 人次 · 授技 ${grantSum} 枚(局均 ${(grantSum / N).toFixed(1)})`);
+console.log(`习得技能 ${grantSum} 枚(局均 ${(grantSum / N).toFixed(1)})`);
 const boughtTotal = stats.reduce((a, s) => a + s.econ.bought, 0);
 const upgradedTotal = stats.reduce((a, s) => a + s.econ.upgraded, 0);
 const tradedTotal = stats.reduce((a, s) => a + s.econ.traded, 0);
@@ -221,16 +218,16 @@ const skillRows = SKILLS.map((d) => {
   return {
     id: d.id,
     name: d.name,
-    isPassive: isTriggerSkill(d),
+    kind: isTriggerSkill(d) ? "触发" : isStaticSkill(d) ? "常驻" : "主动",
     g,
     f: f + a,
     per: g > 0 ? (f + a) / g : 0,
   };
 }).sort((x, y) => y.g - x.g || y.f - x.f || x.id.localeCompare(y.id));
-console.log("招募授技次数与全场技能击发次数（研读获得的技能不计作招募授技）：");
+console.log("诸侯习得次数与全场技能击发次数：");
 for (const r of skillRows)
   console.log(
-    `  [${r.isPassive ? "被动" : "主动"}] ${r.id.padEnd(12)} ${r.name} 授 ${String(r.g).padStart(4)} · 发 ${String(r.f).padStart(5)} · 每授 ${r.per.toFixed(2)}`,
+    `  [${r.kind}] ${r.id.padEnd(12)} ${r.name} 授 ${String(r.g).padStart(4)} · 发 ${String(r.f).padStart(5)} · 每授 ${r.per.toFixed(2)}`,
   );
 const buildAgg = new Map<string, number>();
 for (const s of stats) for (const b of s.builds) buildAgg.set(b, (buildAgg.get(b) ?? 0) + 1);

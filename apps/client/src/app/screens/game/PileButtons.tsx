@@ -1,11 +1,11 @@
 // 组件收口：资源入口使用 Base UI Button。
 import { Button } from "@base-ui/react/button";
 import { memo } from "react";
-import { HERO_CAPACITY } from "@dafung/core/engine/constants";
+import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
 
-export type ResourceTab = "jinnang" | "treasures" | "heroes";
+export type ResourceTab = "jinnang" | "treasures" | "skills";
 
 interface PileButtonsProps {
   inert: boolean;
@@ -14,7 +14,7 @@ interface PileButtonsProps {
   rackVisible: boolean;
   targetingJinnang: boolean;
   breathe: boolean;
-  heroReady: boolean;
+  skillReady: boolean;
   onResourceTabChange: (tab: ResourceTab) => void;
 }
 
@@ -25,13 +25,13 @@ export const PileButtons = memo(function PileButtons({
   rackVisible,
   targetingJinnang,
   breathe,
-  heroReady,
+  skillReady,
   onResourceTabChange,
 }: PileButtonsProps) {
   const jinnangShown = resourceTab === "jinnang" && (rackVisible || targetingJinnang);
   const handCount = player.jinnangHandCount;
   const treasureCount = player.treasures.length;
-  const heroCount = player.heroes.length;
+  const skillCount = player.heldSkills.length;
   const jinnangLabel = targetingJinnang
     ? jinnangShown
       ? "当前锦囊"
@@ -80,18 +80,18 @@ export const PileButtons = memo(function PileButtons({
       </Button>
       <Button
         type="button"
-        data-testid={TESTIDS.pileHeroes}
-        data-hero-ready={heroReady}
-        aria-label={`名将 ${heroCount}/${HERO_CAPACITY}`}
-        aria-pressed={resourceTab === "heroes"}
-        onClick={() => onResourceTabChange("heroes")}
+        data-testid={TESTIDS.pileSkills}
+        data-skill-ready={skillReady}
+        aria-label={`技能 ${skillCount}/${HELD_SKILL_LIMIT}`}
+        aria-pressed={resourceTab === "skills"}
+        onClick={() => onResourceTabChange("skills")}
         className="gbtn"
       >
         <span className="resource-icon resource-icon-book" aria-hidden />
-        名将
-        {heroCount > 0 && (
+        技能
+        {skillCount > 0 && (
           <span className="cnt" aria-hidden>
-            {heroCount}/{HERO_CAPACITY}
+            {skillCount}/{HELD_SKILL_LIMIT}
           </span>
         )}
       </Button>

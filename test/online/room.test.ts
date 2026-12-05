@@ -22,7 +22,6 @@ import {
 import { resolveGuohaoClash } from "@dafung/core/engine/guohao";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -30,7 +29,7 @@ import {
   setStamina,
   placePlayer,
 } from "@dafung/core/engine/planter";
-import { heroSlotOf, skillMarksOf } from "@dafung/core/engine/roster";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import {
   appendSeatReplicaLog,
   applySeatEventBatch,
@@ -885,49 +884,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
     return { e, userSeat, victimSeat };
   }
 
-  it("非行动座位借用决策点提交遣散，名册和行动权保持", async () => {
-    const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
-    const room = reg.get(roomId)!;
-    const e = room.engine!;
-    const owner = e.activeIndex;
-    const other = owner === 0 ? 1 : 0;
-    armHero(e, owner, "huatuo", ["zhenji"]);
-    armPhase(e, { turnPhase: "AwaitingJinnang" });
-    const decisionPoint = seatDecisionPointOf(room, owner);
-    if (decisionPoint === null) throw new Error("行动座位缺少出牌授权");
-    expect(
-      await reg.submitFromSeat(roomId, other, {
-        roomId,
-        seat: other,
-        submissionId: "越席遣散",
-        decisionPoint,
-        cmd: { type: "dismissHero", heroId: "huatuo" },
-      }),
-    ).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
-    expect(e.decisionOwner).toBe(owner);
-    expect(e.players[owner].heroes.map(({ heroId }) => heroId)).toEqual(["huatuo"]);
-  });
-
-  it("选都授权不可提交遣散", async () => {
-    const { reg, roomId } = await startRoom({ seats: 2, bot: [] });
-    const room = reg.get(roomId)!;
-    const e = room.engine!;
-    const seat = e.currentSetupPlayerIndex;
-    const decisionPoint = seatDecisionPointOf(room, seat);
-    if (decisionPoint === null) throw new Error("选都座位缺少授权");
-    expect(
-      await reg.submitFromSeat(roomId, seat, {
-        roomId,
-        seat,
-        submissionId: "选都期遣散",
-        decisionPoint,
-        cmd: { type: "dismissHero", heroId: "huatuo" },
-      }),
-    ).toMatchObject({ outcome: "rejected", reasonCode: "staleDecisionPoint" });
-    expect(e.currentSetupPlayerIndex).toBe(seat);
-  });
-
   it("无身份或越界座位提交收到 wrongSeat", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
     await pickAllHumanCapitals(reg, roomId);
@@ -1107,7 +1063,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
   it("「你可」选择闸窗停摆(#1378 真修):超时代发「暂不发」(标记保留),不代开托管", async () => {
     // 回归例(不修必挂:旧行为=停摆代开托管→驱动链按 bot 策略代答=发动,本例断言
     // 零 autopilot 事件 + 发动未发生,双锚都红)。布景同 caopi-skill-choice-online
-    // (armHero 直授+setStamina 过阈开窗),停摆武装经 applyCommand 触发的
+    // (gainSkill 直授+setStamina 过阈开窗),停摆武装经 applyCommand 触发的
     // 驱动链出口(链停真人座位→#118 stall 上表),超时到点泵送。
     const clock = new ManualRoomClock();
     const events: Record<string, unknown>[] = [];
@@ -1135,7 +1091,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
     // 收口,链跑一轮后按 size 精确断言。
     // 布景(被测环前拍):seat0 直授放逐 → 损失 70 过阈停窗
     e.activeIndex = 0;
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30);
     expect<string>(e.turnPhase).toBe("AwaitingSkillChoice");
     // 链跑一轮触发 #118 武装(命令本体被相位守卫警告拒绝:座位 1 非决策者,窗不动)
@@ -1151,7 +1107,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
     expect(events.some((ev) => ev.ev === "autopilot")).toBe(false);
     // 暂不发落账:放弃=标记保留(spec 语义),战报留痕,窗收续推
     expect(e.pendingSkillChoices).toHaveLength(0);
-    expect(skillMarksOf(heroSlotOf(e.players[0], "caopi"), "fangzhu")).toBe(70);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(70);
     expect(e.log.some((l) => l.detail.includes("skillChoiceDecline"))).toBe(true);
     expect(e.players[1].skipTurns).toBe(0); // 发动未发生
     expect(e.turnPhase).not.toBe("AwaitingSkillChoice");

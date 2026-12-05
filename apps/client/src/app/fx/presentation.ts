@@ -127,7 +127,7 @@ export interface CashPresentationEvent {
 }
 
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
-export type SealSound = "stamp" | "buy" | "treasure" | "treasureStolen" | "bookSetDown" | null;
+export type SealSound = "stamp" | "buy" | "treasure" | "treasureStolen" | null;
 
 export interface TreasureExplorationEvent {
   kind: "treasureExploration";
@@ -181,7 +181,7 @@ export type PresentationEvent =
       tone?: "gold";
       sound?: SealSound;
     }
-  /** 技能施展的金圈，以 heroSkillActivated 的施法者位置为锚点。 */
+  /** 技能施展的金圈，以 skillActivated 的施法者位置为锚点。 */
   | { kind: "landPulse"; tileIndex: number; x: number; y: number }
   | DuelSignsEvent
   /** 破产仪式(S7 #513):playerBankrupt 的三拍全屏演出——旌旗缓倒(倒旗)→
@@ -204,7 +204,7 @@ export type PresentationEvent =
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened" }
   /** 出技指示线(#1388 T2):城目标域主动技(fireBlast)的「施术者 → 目标城格」指向线
-   *  ——出牌墨线同语系(heroSkillActivated 事件直译,event-extract 生产;渲染复用
+   *  ——出牌墨线同语系(skillActivated 事件直译,event-extract 生产;渲染复用
    *  同一 sink 线件,生长→停持→淡出同节拍)。席位域技(relief/warDrum)无指向不出线,
    *  本事件不产。 */
   | {

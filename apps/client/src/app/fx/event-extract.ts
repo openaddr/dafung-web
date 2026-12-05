@@ -17,12 +17,10 @@ import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
-import { SKILL_BOOK_ID_PREFIX } from "@dafung/core/engine/treasures";
 import {
   activeSkillDefOf,
   eventSeat,
   eventSeatPlayer,
-  heroDefOf,
   type FxPresentedKind,
 } from "@dafung/core/engine/event-tiers";
 import type { SeatPresentationState, SeatTreasure } from "@dafung/core/protocol/seat-record";
@@ -96,7 +94,6 @@ const CITY_DAMAGE_SOUND: Record<CityDamageImpact, CityDamageSound> = {
 };
 
 // ─────────────────────── 取数辅助(契约违反当场炸出,零兜底) ───────────────────────
-// 行动者座位校验单源 core/event-tiers(eventSeat);名将和主动技目录回查同用 heroDefOf 与 activeSkillDefOf。
 function guohaoOf(state: SeatPresentationState, seat: number): string {
   return state.players[seat].guohao;
 }
@@ -161,8 +158,6 @@ function propertyChangedEvent(
   };
 }
 
-// 名将/主动技目录回查单源 core/event-tiers(heroDefOf/activeSkillDefOf);旧本地
-// heroNameOf 的 `?? heroId` 兜底随单源化退役——名将查无是数据 bug,炸出不静默。
 function signed(n: number): string {
   return `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
 }
@@ -228,7 +223,7 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
   return `${event.round}/${event.turn}/${seat}/${treasureId}`;
 }
 
-/** 窃取和交割都先派得宝。合并批可能出现同书重复入册，只给转移前最近一次得宝定声。 */
+/** 窃取和交割都先派得宝。同一批中某件珍宝可能多次转手，只给转移前最近一次得宝定声。 */
 function treasureTransfers(events: readonly GameEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
   const sounds = new Map<GameEvent, "treasureStolen" | null>();
@@ -359,7 +354,7 @@ function hasImmediateResolution(
         // 识破链属于当前结算。开窗后若同批已有结果，公布判词声就够。
         if (jinnangCardOf(ev.cardId).effect.kind !== "counter") return false;
         break;
-      case "heroSkillActivated":
+      case "skillActivated":
       case "jinnangPhaseResumed":
       case "diceRolled":
       case "turnEnded":
@@ -371,7 +366,7 @@ function hasImmediateResolution(
       case "jinnangRestored":
       case "duelResolved":
       case "propertyDamaged":
-      case "heroRecruited":
+      case "skillGained":
       case "treasureGained":
       case "treasureStolen":
         return true;
@@ -426,7 +421,6 @@ export function extractBatchEvents(
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
   let arrivalReport: MarchArrival | null = null;
-  const foldedBooks = new Set<string>();
   const transfers = treasureTransfers(events);
   const deliveries = events.filter((ev) => ev.kind === "treasureTraded");
   const isDeliveryTurn = (ev: GameEvent, seat: number) =>
@@ -538,6 +532,7 @@ export function extractBatchEvents(
     const cardCue = cardCues.get(i);
     if (cardCue !== undefined && ev.kind !== "duelResolved") events_.push(cardCue);
     switch (ev.kind) {
+      case "roundSkillDraftOpened":
       case "roundStarted":
         break;
       case "gameStarted":
@@ -714,14 +709,8 @@ export function extractBatchEvents(
       }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
-        const folded = foldedBooks.delete(treasureGainKey(ev, seat, ev.treasureId));
-        const transfer = transfers.sounds.get(ev);
-        let sound: SealSound = null;
-        if (transfer !== undefined) {
-          sound = transfer;
-        } else if (!folded) {
-          sound = ev.treasureId.startsWith(SKILL_BOOK_ID_PREFIX) ? "bookSetDown" : "treasure";
-        }
+        const transferSound = transfers.sounds.get(ev);
+        const sound: SealSound = transferSound === undefined ? "treasure" : transferSound;
         events_.push(sealEvent(state, state.players[seat].position, "得", "gold", sound));
         break;
       }
@@ -796,11 +785,6 @@ export function extractBatchEvents(
         }
         break;
       }
-      case "heroRecruited": {
-        const player = guohaoOf(state, eventSeat(state.players, ev));
-        note(`${player} 招募${heroDefOf(ev.heroId).name}`, "heroRecruited");
-        break;
-      }
       case "playerBankrupt": {
         // 破产仪式(S7 #513):倒旗→墨渍→撒币三拍由 sink 串行编排(三音随拍发起),
         // 提取期只锚现场(破产者落点=墨渍/撒币坐标)。
@@ -849,7 +833,7 @@ export function extractBatchEvents(
         );
         break;
       }
-      case "heroSkillActivated": {
+      case "skillActivated": {
         // 沙盘显示金圈及火攻指向，右栏报出技能名称。
         const seat = eventSeat(state.players, ev);
         const anchor = playerAnchor(state, seat);
@@ -875,18 +859,14 @@ export function extractBatchEvents(
         note(`${guohaoOf(state, seat)} 触发「${skillById(ev.skillId).name}」`);
         break;
       }
-      case "skillLearned": {
+      case "skillGained": {
         const seat = eventSeat(state.players, ev);
-        note(`${guohaoOf(state, seat)} 习得「${skillById(ev.skillId).name}」`, "skillLearned");
-        break;
-      }
-      case "heroDismissed": {
-        const seat = eventSeat(state.players, ev);
-        // 遣散后的书册声与右栏回执同拍。
-        for (const skillId of ev.skillIds) {
-          foldedBooks.add(treasureGainKey(ev, seat, `${SKILL_BOOK_ID_PREFIX}${skillId}`));
-        }
-        note(`${guohaoOf(state, seat)} 遣散${heroDefOf(ev.heroId).name}`, "bookSetDown");
+        const learned = skillById(ev.skillId).name;
+        const action =
+          ev.replacedSkillId === null
+            ? `习得「${learned}」`
+            : `以「${learned}」换下「${skillById(ev.replacedSkillId).name}」`;
+        note(`${guohaoOf(state, seat)} ${action}`, "skillLearned");
         break;
       }
       case "jinnangVoided": {

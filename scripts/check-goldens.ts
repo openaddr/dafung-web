@@ -16,7 +16,7 @@
 //
 // 语料 = 票一同款(test/whole-game/headless-whole-game.test.ts):guanzhong/zhongyuan/yanzhou
 // × seed 3001-3010 × 4 bot 座,走 runWholeGame。
-// 不装扩展包——与票一同口径(装载会把扩展名将灌进全局名将池,bun test 单进程实锤)。
+// 不装扩展包——与票一同口径(装载会把扩展技能注册进全场技能池,bun test 单进程实锤)。
 //
 // 用法:bun scripts/check-goldens.ts          # 校验模式(重跑 diff,漂移即红)
 //       bun scripts/check-goldens.ts update  # 刷新模式(重生成台账,打印新旧差异)

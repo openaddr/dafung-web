@@ -7,7 +7,7 @@ import { botReactionDecision } from "./bot";
 import { jinnangCardOf, type JinnangEffect } from "./jinnang";
 import { emitGameEvent } from "./game-events";
 import { REACTION_WINDOW_MS } from "./constants";
-import { heroDieFaces } from "./skills"; // 拼点骰面数单源(#1390):持英姿者七面
+import { skillDieFaces } from "./skills"; // 拼点骰面数单源(#1390):持英姿者七面
 
 // ── 反应窗类型(#281,ADR-0017;#326 types.ts 解散,ADR-0019 类型随域走)────────
 export interface JinnangCounterView {
@@ -539,7 +539,7 @@ export function resolveDuelRound(
   seats: readonly number[],
   initiator: number | null,
 ) {
-  const sides = seats.map((seat) => ({ seat, roll: g.dice.rollDie(heroDieFaces(g, seat)) }));
+  const sides = seats.map((seat) => ({ seat, roll: g.dice.rollDie(skillDieFaces(g, seat)) }));
   const highestRoll = Math.max(...sides.map(({ roll }) => roll));
   const leadingSeats = sides.filter(({ roll }) => roll === highestRoll).map(({ seat }) => seat);
   const winnerSeat = leadingSeats.length === 1 ? leadingSeats[0] : null;

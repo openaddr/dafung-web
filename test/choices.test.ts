@@ -13,9 +13,8 @@ import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { EXCLUDED_FROM_AUTO, type ChoiceOption } from "@dafung/core/engine/choices";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { botAct } from "@dafung/core/engine/bot";
-import { testEngine, heroOffer } from "@dafung/core/engine/testing";
+import { testEngine } from "@dafung/core/engine/testing";
 
 const MAP = loadMap(guanzhongData);
 
@@ -124,18 +123,6 @@ describe("选项集注册表(choices.ts)", () => {
     testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
     const opts = e.choicesFor();
     expect(opts.map((o) => o.id)).toEqual(["fair", "premium", "decline"]);
-    expect(opts.every((o) => o.available)).toBe(true);
-  });
-
-  it("招贤列出候选、求书与跳过", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    e.offeredHeroes = HEROES.slice(0, 3).map((d) => heroOffer(d));
-    testEngine(e).forceTurnPhase("AwaitingHeroPick");
-    const opts = e.choicesFor();
-    expect(opts).toHaveLength(5);
-    expect(opts[0].id).toBe(`hero:${HEROES[0].id}`);
-    expect(opts.slice(3).map((option) => option.id)).toEqual(["seekBook", "skip"]);
     expect(opts.every((o) => o.available)).toBe(true);
   });
 

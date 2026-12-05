@@ -53,7 +53,6 @@ describe("RoomRegistry clock 注入(#399:编排节拍经注入时钟)", () => {
     // fire,让链走完一个回合(代发本身已由离开 Roll 证明)。
     for (let i = 0; i < 4 && e.turnNumber === turn0; i++) {
       if (e.turnPhase === "AwaitingDecision") e.endDecision();
-      else if (e.turnPhase === "AwaitingHeroPick") e.resolveHeroPick(0);
       else if (e.turnPhase === "AwaitingTreasureOwner") e.resolveTreasureOwner({ type: "skip" });
       clock.fireAll();
       await sleep(20);

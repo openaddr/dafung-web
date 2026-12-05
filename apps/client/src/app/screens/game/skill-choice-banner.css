@@ -23,9 +23,6 @@
 
 .skill-choice-content {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
 }
 
 .skill-choice-description {

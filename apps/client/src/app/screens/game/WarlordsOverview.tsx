@@ -16,13 +16,13 @@ import {
 } from "@dafung/core/protocol/seat-queries";
 import { CityQuickLookDialog } from "./CityQuickLook";
 import { CityLedger } from "./CityLedgerModal";
-import { SeatHeroes, SeatTreasures } from "./SeatAttrModals";
+import { SeatSkills, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
 import "./warlords-overview.css";
 
 const CATEGORIES = [
   { id: "city", title: "城池" },
-  { id: "hero", title: "名将" },
+  { id: "skill", title: "技能" },
   { id: "treasure", title: "珍宝" },
 ] as const;
 
@@ -50,7 +50,7 @@ function WarlordsTable({
     <table className="zl-table" aria-label="全员公开状态">
       <thead>
         <tr>
-          {["诸侯", "现金", "体力", "都城", "城池", "名将", "锦囊", "珍宝"].map((label) => (
+          {["诸侯", "现金", "体力", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
             <th key={label} scope="col">
               {label}
             </th>
@@ -83,8 +83,8 @@ function WarlordsTable({
             <td className="zl-city" data-testid={TESTIDS.warlordsCities(seat)}>
               {player.properties.length}
             </td>
-            <td className="zl-hero" data-testid={TESTIDS.warlordsHeroes(seat)}>
-              {player.heroes.length}
+            <td className="zl-skills" data-testid={TESTIDS.warlordsSkills(seat)}>
+              {player.heldSkills.length}
             </td>
             <td data-testid={TESTIDS.warlordsHand(seat)}>{player.jinnangHandCount}</td>
             <td className="zl-gem" data-testid={TESTIDS.warlordsGems(seat)}>
@@ -154,7 +154,6 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const [seat, setSeat] = useState<number | null>(null);
   const [category, setCategory] = useState<Category>("city");
   const [cityIndex, setCityIndex] = useState<number | null>(null);
-  const [heroChoices, setHeroChoices] = useState<Record<number, string>>({});
   const [treasureChoices, setTreasureChoices] = useState<Record<number, string>>({});
   const scrollRoot = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string | null, number>());
@@ -233,19 +232,9 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                     />
                   )}
                 </Tabs.Panel>
-                <Tabs.Panel value="hero" keepMounted>
-                  {category === "hero" && (
-                    <SeatHeroes
-                      heroes={player.heroes}
-                      heroId={heroChoices[seat]}
-                      round={round}
-                      onSelect={(heroId) =>
-                        setHeroChoices((choices) => ({
-                          ...choices,
-                          [seat]: heroId,
-                        }))
-                      }
-                    />
+                <Tabs.Panel value="skill" keepMounted>
+                  {category === "skill" && (
+                    <SeatSkills key={seat} heldSkills={player.heldSkills} round={round} />
                   )}
                 </Tabs.Panel>
                 <Tabs.Panel value="treasure" keepMounted>

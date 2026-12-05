@@ -8,7 +8,6 @@ import {
   TREASURE_PRICE,
   TREASURES,
   createTreasureDeck,
-  makeSkillBook,
   premiumPriceOf,
 } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
@@ -260,9 +259,7 @@ describe("托管清算 JSON 恢复(#1441)", () => {
         (tile) => tile.propertyId != null && e.findOwner(tile.propertyId) == null,
       )!.propertyId!;
       grantProperty(e, sellerSeat, propertyId, 1);
-      const offered = scenario.bankrupt
-        ? makeSkillBook("jixing")
-        : { id: "escrow-candidate", name: "待交割珍宝", level: 5, desc: "" };
+      const offered = { id: "escrow-candidate", name: "待交割珍宝", level: 5, desc: "" };
       giveTreasure(e, sellerSeat, [offered]);
       giveTreasure(e, buyerSeat, [{ id: "liquidation-fund", name: "旧藏", level: 1, desc: "" }]);
       setCash(e, buyerSeat, scenario.cash);

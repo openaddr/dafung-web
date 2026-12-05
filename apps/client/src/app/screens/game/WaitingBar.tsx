@@ -43,7 +43,15 @@ function waitingText(
   viewSeat: number,
   online: boolean,
 ): string | null {
-  if (interactive || snapshot.phase !== "Playing") return null;
+  if (snapshot.phase !== "Playing") return null;
+  if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
+    const draft = snapshot.roundSkillDraft;
+    if (draft === null) return "等待其他诸侯选技…";
+    if (draft.confirmedSkillId === null) return null;
+    const chosen = draft.candidates.find((option) => option.id === draft.confirmedSkillId)!;
+    return `已确认「${chosen.name}」，等待其他诸侯选技…`;
+  }
+  if (interactive) return null;
   if (snapshot.turnPhase === "Roll" || snapshot.pendingReaction?.view.kind === "march") return null;
   // 决策归属座位(单源:engine.decisionOwner 经快照透出——珍宝交涉=城主(可能 ≠ 访客),
   // 其余相位 = activeIndex;UI 不再复读推导,spec #107 C1)。

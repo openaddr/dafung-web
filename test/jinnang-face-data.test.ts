@@ -1,8 +1,8 @@
-// 核对锦囊陈列数据、珍宝画心文件和技能书实例约束。
+// 核对锦囊陈列数据、珍宝画心文件和珍宝实例编号。
 import { describe, it, expect } from "bun:test";
 import { readFileSync, existsSync } from "node:fs";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
-import { makeSkillBook, TREASURES } from "@dafung/core/engine/treasures";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import { treasureArtOf } from "@app/components/card/treasure-art";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "@app/components/card/jinnang-face-data";
 
@@ -100,33 +100,6 @@ describe("treasureArtOf(珍宝画心)", () => {
         true,
       );
     }
-  });
-
-  it("同一装订册承载不同技名", () => {
-    const jixing = treasureArtOf(makeSkillBook("jixing"));
-    expect(jixing.bookTitle).toBe("疾行");
-    expect(existsSync(new URL(`../apps/client/public${jixing.image}`, import.meta.url))).toBe(true);
-
-    const longTitle = treasureArtOf(makeSkillBook("taoguangyanghui"));
-    expect(longTitle.bookTitle).toBe("韬光养晦");
-    expect(longTitle.image).toBe(jixing.image);
-  });
-
-  it("技能书实例缺少 kind 时抛错", () => {
-    expect(() => treasureArtOf({ id: "skillbook-jixing", skillId: "jixing" })).toThrow(/kind/);
-  });
-
-  it("技能书实例缺少 skillId 时抛错", () => {
-    expect(() => treasureArtOf({ id: "skillbook-jixing", kind: "book" })).toThrow(/skillId/);
-  });
-
-  it("技能书拒绝与实例 id 不符或不存在的技能", () => {
-    expect(() => treasureArtOf({ ...makeSkillBook("jixing"), id: "skillbook-yuzi" })).toThrow(
-      "jixing",
-    );
-    expect(() =>
-      treasureArtOf({ id: "skillbook-unknown", kind: "book", skillId: "unknown" }),
-    ).toThrow("unknown");
   });
 
   it("实例 id(「目录 id-序号」)与裸目录 id 都能查到;目录外 id 抛错(零兜底)", () => {

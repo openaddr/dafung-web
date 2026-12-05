@@ -160,7 +160,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const first = await connect(1);
       const second = await connect(2);
       let point = decisionPointOf(actor.snapshot);
-      for (const [step, targets] of [undefined, [1], [2]].entries()) {
+      for (const [step, targets] of [undefined, [1, 2]].entries()) {
         expect(
           await submit(actor.peer, {
             roomId,
@@ -170,7 +170,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
             cmd: { type: "useJinnang", cardId: "连环计", handIndex: 0, targets },
           }),
         ).toMatchObject({ outcome: "accepted" });
-        if (step < 2) {
+        if (targets === undefined) {
           const next = await actor.peer.waitFor<EventBatchMsg>(
             (message) => message.type === "events" && message.decisionPoint !== point,
             "连环计的下一步授权",

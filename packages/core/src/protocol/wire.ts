@@ -1,3 +1,5 @@
+import type { ChooseRoundSkill } from "../engine/round-skill-draft";
+import type { RoundSkillDecision } from "../room/round-skill-decisions";
 // wire 协议编解码单源(#429):一条上行消息长什么样、如何分发、失败怎么回报,
 // 一条下行消息如何构造,全部收口本模块——server.ts(联机 WS)与 local.ts(单机内存
 // 双工)两侧逐 type 双写与「注释互指同契约」就此退役。
@@ -15,9 +17,10 @@
 //   default 收 never),与 seat-projection redactEvents 同机器。
 import type { ChoiceOption } from "../engine/choices";
 import type { GameEvent } from "../engine/game-events";
-import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
+import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
-import type { HeroPick } from "../engine/recruitment";
+import type { SkillSwapAnswer } from "../engine/skill-swap";
+import type { SkillSwapDecision } from "../room/skill-swap-decisions";
 import type { CapitalOption } from "../engine/setup-flow";
 import type { ActiveSkillCommand } from "../room/active-skill-decisions";
 import type { BankruptcyDecision, BankruptcyDecisionCommand } from "../room/bankruptcy-decisions";
@@ -26,8 +29,6 @@ import {
   type LandDecision,
   type LandDecisionCommand,
 } from "../room/land-decisions";
-import type { RecruitmentDecision } from "../room/recruitment-decisions";
-import type { HeroDismissalOption, SkillBookOption } from "../room/roster-decisions";
 import type { LobbyView } from "../room/seat-projection";
 import type { SkillChoiceCommand, SkillChoiceDecision } from "../room/skill-choice-decisions";
 import type { TreasureDecision, TreasureOwnerCommand } from "../room/treasure-decisions";
@@ -45,7 +46,6 @@ export {
   type LandDecisionCommand,
   type LandDecisionOption,
 } from "../room/land-decisions";
-export type { RecruitmentOption } from "../room/recruitment-decisions";
 
 export type AutopilotCommand = { type: "setAutoPilot"; on: boolean };
 
@@ -58,10 +58,9 @@ export type PlayerCommand =
       targets?: number[];
       cancel?: boolean;
     }
-  | { type: "useBookSkill"; treasureId: string; heroId: string }
-  | { type: "dismissHero"; heroId: string }
+  | ChooseRoundSkill
   | ({ type: "respondReaction" } & SeatReactionAnswer)
-  | ({ type: "resolveHeroPick" } & HeroPick)
+  | ({ type: "resolveSkillSwap" } & SkillSwapAnswer)
   | LandDecisionCommand
   | TreasureOwnerCommand
   | BankruptcyDecisionCommand
@@ -117,22 +116,19 @@ export type JinnangDecisionOptions = {
   kind: "playJinnang";
   choices: readonly ChoiceOption[];
   pendingJinnang: PendingJinnang | null;
-  pendingSkill: PendingHeroSkill | null;
-  /** 有技能书时按持有顺序交付，含暂不能研读的书。 */
-  skillBooks?: readonly SkillBookOption[];
+  pendingSkill: PendingActiveSkill | null;
 };
 
-export type DecisionOptions = (
+export type DecisionOptions =
   | { kind: "pickCapital"; options: readonly CapitalOption[] }
   | JinnangDecisionOptions
+  | SkillSwapDecision
   | LandDecision
-  | RecruitmentDecision
   | TreasureDecision
   | BankruptcyDecision
   | ReactionDecision
-  | SkillChoiceDecision
-  | { kind: "heroDismissal" }
-) & { heroDismissals?: readonly HeroDismissalOption[] };
+  | RoundSkillDecision
+  | SkillChoiceDecision;
 
 /** 仅对有权切换托管的本席交付。修订独立于局内抉择。 */
 export interface AutopilotDecision {
@@ -273,15 +269,21 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     !decisionPoint
   )
     return false;
+  if (cmd.type === "resolveSkillSwap") {
+    if (cmd.action === "keep") return Object.keys(cmd).length === 2;
+    return (
+      cmd.action === "replace" &&
+      typeof cmd.oldSkillId === "string" &&
+      cmd.oldSkillId.length > 0 &&
+      typeof cmd.newSkillId === "string" &&
+      cmd.newSkillId.length > 0 &&
+      Object.keys(cmd).length === 4
+    );
+  }
   if (cmd.type === "pickCapital") return Number.isSafeInteger(cmd.tileIndex);
   if (cmd.type === "setAutoPilot")
     return typeof cmd.on === "boolean" && Object.keys(cmd).length === 2;
   if (isLandDecisionCommand(cmd)) return Object.keys(cmd).length === 1;
-  if (cmd.type === "resolveHeroPick")
-    return (
-      Object.keys(cmd).length === 2 &&
-      (Number.isSafeInteger(cmd.index) || cmd.action === "seekBook" || cmd.action === "skip")
-    );
   if (cmd.type === "resolveTreasureOwner") {
     const { action } = cmd;
     if (!isRecord(action) || Object.keys(cmd).length !== 2) return false;
@@ -307,6 +309,13 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
           Object.keys(asset).length === 2,
       )
     );
+  if (cmd.type === "chooseRoundSkill")
+    return (
+      Number.isSafeInteger(cmd.seat) &&
+      typeof cmd.skillId === "string" &&
+      cmd.skillId.length > 0 &&
+      Object.keys(cmd).length === 3
+    );
   if (cmd.type === "respondSkillChoice")
     return (
       Number.isSafeInteger(cmd.seat) &&
@@ -314,26 +323,15 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
       (cmd.targetSeat === undefined || Number.isSafeInteger(cmd.targetSeat)) &&
       Object.keys(cmd).length === (cmd.targetSeat === undefined ? 3 : 4)
     );
-  if (cmd.type === "useHeroSkill")
+  if (cmd.type === "useSkill")
     return (
-      typeof cmd.heroId === "string" &&
-      cmd.heroId.length > 0 &&
       typeof cmd.skillId === "string" &&
       cmd.skillId.length > 0 &&
       (cmd.targets === undefined ||
         (Array.isArray(cmd.targets) && cmd.targets.every(Number.isSafeInteger))) &&
-      (cmd.cancel === undefined || typeof cmd.cancel === "boolean")
+      (cmd.cancel === undefined || typeof cmd.cancel === "boolean") &&
+      Object.keys(cmd).every((key) => ["type", "skillId", "targets", "cancel"].includes(key))
     );
-  if (cmd.type === "useBookSkill")
-    return (
-      typeof cmd.treasureId === "string" &&
-      cmd.treasureId.length > 0 &&
-      typeof cmd.heroId === "string" &&
-      cmd.heroId.length > 0 &&
-      Object.keys(cmd).length === 3
-    );
-  if (cmd.type === "dismissHero")
-    return typeof cmd.heroId === "string" && cmd.heroId.length > 0 && Object.keys(cmd).length === 2;
   if (cmd.type === "useJinnang") {
     const keys = ["type", "cardId", "handIndex", "targets", "cancel"];
     return (

@@ -10,7 +10,7 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
@@ -36,10 +36,8 @@ import {
   type MarchSegmentFrames,
   type PresentationEvent,
 } from "../../apps/client/src/app/fx/presentation";
-import { testEngine, armHero } from "@dafung/core/engine/testing";
-import { HEROES } from "@dafung/core/engine/heroes";
+import { testEngine } from "@dafung/core/engine/testing";
 import {
-  armHero as plantHero,
   armPhase,
   giveJinnang,
   giveTreasure,
@@ -317,11 +315,11 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
 
   it("商市欠款跨批清偿后，右栏报实际变卖所得和清偿后余银", async () => {
     const e = makeEngine(1, undefined, 999999);
-    const book = makeSkillBook("jixing");
+    const asset = TREASURES.find(({ id }) => id === "hu")!;
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
     placePlayer(e, 0, 3); // 辽东 → 襄平商市
     setCash(e, 0, 25);
-    giveTreasure(e, 0, [book]);
+    giveTreasure(e, 0, [asset]);
     pinDice(e, "march", [1]);
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
@@ -335,7 +333,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
 
     const sink = createMemorySink();
     await present(
-      step({ type: "confirmBankruptcySettle", assets: [{ kind: "treasure", id: book.id }] }),
+      step({ type: "confirmBankruptcySettle", assets: [{ kind: "treasure", id: asset.id }] }),
       sink,
     );
     expect(sink.calls).toContainEqual(
@@ -346,8 +344,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
             kind: "bankruptcy",
             seat: 0,
             arrival: expect.objectContaining({ tileIndex: 4 }),
-            saleProceeds: 200,
-            cashAfter: 125,
+            saleProceeds: 300,
+            cashAfter: 225,
           }),
         ]),
       }),
@@ -725,7 +723,7 @@ describe("事件→动效映射表(合成批)", () => {
     expect(cursors.marchRoll).toBeNull();
   });
 
-  it("体力变化、跳过回合和招募有回执，例行摸牌只响摸牌声", () => {
+  it("体力变化、跳过回合和习得技能有回执，例行摸牌只响摸牌声", () => {
     const e = E();
     const events: GameEvent[] = [
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: -40, reason: "damage" },
@@ -734,12 +732,12 @@ describe("事件→动效映射表(合成批)", () => {
       { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count: 1, reason: "turnStart" },
       { kind: "turnSkipped", seat: 1, round: 1, turn: 1 },
       {
-        kind: "heroRecruited",
+        kind: "skillGained",
         seat: 0,
         round: 1,
         turn: 1,
-        heroId: "zhouyu",
-        skillIds: ["jixing", "huogong", "leigu"],
+        skillId: "jixing",
+        replacedSkillId: null,
       },
     ];
     const out = extractBatchEvents(e, events, undefined, 0);
@@ -748,7 +746,7 @@ describe("事件→动效映射表(合成批)", () => {
       "魏 体力 −40",
       "魏休整期满 · 体力 0 → 100",
       "蜀 跳过一回合",
-      "魏 招募周瑜",
+      "魏 习得「疾行」",
     ]);
   });
 
@@ -756,7 +754,7 @@ describe("事件→动效映射表(合成批)", () => {
     const e = E();
     const out = synth(e, [
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "skill" },
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "heroRelief" },
+      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "skillRelief" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "damage" },
       { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "rest" },
     ]);
@@ -1179,9 +1177,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     const e = makeEngine(7);
     finishSetup(e);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    plantHero(e, 0, "zhangxingcai", ["leigu"]);
+    e.gainSkill(0, "leigu");
     giveJinnang(e, 0, ["横征暴敛"]);
-    e.submitCommand({ type: "useHeroSkill", heroId: "zhangxingcai", skillId: "leigu" });
+    e.submitCommand({ type: "useSkill", skillId: "leigu" });
     const drum = [...e.gameEvents];
     e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
 
@@ -1257,10 +1255,10 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(noticeTexts(events)).toContainEqual(expect.stringMatching(/打出「横征暴敛」/));
   });
 
-  it("无指向牌不出线:自身域(求贤令)无 jinnangAnnounced 线段", () => {
+  it("无指向牌不出线:自身域(急行令)无 jinnangAnnounced 线段", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    e.activePlayer.jinnangHand = ["求贤令"];
+    e.activePlayer.jinnangHand = ["急行令"];
     e.activePlayer.jinnangHandCount = 1;
     e.turnPhase = "AwaitingJinnang";
     for (const other of e.players) {
@@ -1268,7 +1266,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
       other.jinnangHand = [];
       other.jinnangHandCount = 0;
     }
-    const events = stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "求贤令" }));
+    const events = stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "急行令" }));
     expect(events.some((ev) => ev.kind === "jinnangPlayed")).toBe(false);
   });
 
@@ -1817,18 +1815,14 @@ describe("remainingMarchPath(反应窗余段行军截短,#281 拦停/续走)", (
 
 // ─────────────── 技能演出直译(#850:UI二轮19)───────────────
 describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签", () => {
-  it("heroSkillActivated:施法者 token 金圈一拍(landPulse 通道,锚当下格)在前 + 施展浮字升档(cast 档,玩家色提取烤定)", () => {
+  it("skillActivated:施法者 token 金圈一拍(landPulse 通道,锚当下格)在前 + 施展浮字升档(cast 档,玩家色提取烤定)", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
-    armHero(
-      e,
-      user,
-      HEROES.find((h) => h.id === "zhangxingcai")!,
-    );
+    e.gainSkill(e.activeIndex, "leigu");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
-    const out = stepEvents(e, () => e.resolveHeroSkill("zhangxingcai", "leigu"));
+    const out = stepEvents(e, () => e.resolveSkill("leigu"));
     const pulse = out.find((event) => event.kind === "landPulse");
     expect(pulse?.tileIndex).toBe(user.position);
     expect(noticeTexts(out)).toContain(`${user.guohao} 发动「擂鼓」`);
@@ -1838,12 +1832,7 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;
-    armHero(
-      e,
-      mover,
-      HEROES.find((h) => h.id === "zhangxingcai")!,
-      ["jixing"],
-    ); // 疾行(BeforeMarch·moveBonus+1;#1390 周瑜池换血后载体随张星彩池,窄授免掷金互扰)
+    e.gainSkill(e.activeIndex, "jixing"); // 疾行(BeforeMarch·moveBonus+1;#1390 周瑜池换血后载体随张星彩池,窄授免掷金互扰)
     // 摆位到不拦检、落无主地产城的合法路径(game-events-vocab 同款预言,批面保持小)
     const die = createDice(e.dice.getRngState()).roll().die;
     const steps = die + 1;

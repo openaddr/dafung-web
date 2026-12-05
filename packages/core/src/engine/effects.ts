@@ -10,22 +10,15 @@ import type { GameEngine } from "./authority";
 import type { GameMoment, MomentCtx } from "./timing";
 import { emitGameEvent } from "./game-events";
 import type { PendingSkillChoice } from "./choices";
-import { heroById } from "./heroes";
 import { formatMoney } from "./money";
-import { addSkillMarks, heroSlotOf } from "./roster";
+import { heldSkillOf } from "./held-skills";
 import { skillById } from "./skills";
 
-/** 效果执行上下文:moment=当前时机;owner=技能属主座位;skillId/slotHeroId=击发技与
- *  其麾下槽位(#1377,效果需按实例落账——技能标记记槽);其余字段(MomentCtx)按时机
- *  语义携带——subject=时机主体座位,die=骰面(DieRolled),amount=金额(CashLost/CashGained/
- *  TreasureSold/TradeSettled/BankruptcySettle),passedSeat/ownerSeat/buyerSeat/sellerSeat=
- *  相关座位,propertyId/treasureId/heroId=涉事资产 id,tileIndex=涉事格。各时机的字段清单
- *  见 timing.ts GameMoment 注释与 docs 分类目录。 */
+/** owner、skillId 唯一定位被派发的持技，subject 仍是触发时机的主体。 */
 export interface EffectCtx extends MomentCtx {
   moment: GameMoment;
   owner: number;
   skillId: string;
-  slotHeroId: string;
 }
 
 /** 同步效果函数返回本次是否生效。 */
@@ -61,7 +54,6 @@ export function grantSkillCash(
 ): void {
   const player = engine.players[seat];
   const ownerId = engine.players[ctx.owner].id;
-  const hero = heroById(ctx.slotHeroId);
   const skill = skillById(ctx.skillId);
   const before = player.cash;
   player.cash += amount;
@@ -72,8 +64,8 @@ export function grantSkillCash(
   engine.logEvent(
     "system",
     player.guohao,
-    `${player.guohao} 因「${hero.name}」的【${skill.name}】${action} ${formatMoney(Math.abs(delta))}`,
-    `skillCash owner=${ownerId} seat=${seat} hero=${hero.id} skill=${skill.id} moment=${ctx.moment} delta=${delta} cashAfter=${player.cash}`,
+    `${player.guohao} 因【${skill.name}】${action} ${formatMoney(Math.abs(delta))}`,
+    `skillCash owner=${ownerId} seat=${seat} skill=${skill.id} moment=${ctx.moment} delta=${delta} cashAfter=${player.cash}`,
     delta,
   );
 }
@@ -132,27 +124,22 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
   // 「你可」可选发动命中时返回待决，由当前时机开窗。
 
   /** 放逐攒怒(#1377):StaminaLoss 时机(scope=self,伤害=主公损失体力),损失额
-   *  (delta 取绝对值)累入本槽技能标记;达 params.threshold 挂「你可」待决。
+   *  (delta 取绝对值)累入本席的技能标记;达 params.threshold 挂「你可」待决。
    *  发动归零与选人罚跳归应答命令。未达阈值返回 false 静默跳过
    *  (不记战报/冷却)。params: { threshold }。ctx.delta 缺失或非负=派发契约违反,炸出。 */
   fangzhuMark: defineChoiceEffect("StaminaLoss", (engine, ctx, params) => {
     if (ctx.delta == null || ctx.delta >= 0)
       throw new Error("放逐:StaminaLoss 派发缺 delta 或非损失方向(时机载荷契约违反)");
-    const total = addSkillMarks(
-      heroSlotOf(engine.players[ctx.owner], ctx.slotHeroId),
-      ctx.skillId,
-      -ctx.delta,
-    );
+    const held = heldSkillOf(engine.players[ctx.owner], ctx.skillId);
+    held.marks -= ctx.delta;
     emitGameEvent(engine, ctx.owner, {
       kind: "skillMarksChanged",
-      heroId: ctx.slotHeroId,
       skillId: ctx.skillId,
-      marks: total,
+      marks: held.marks,
     });
-    if (total < req(params, "threshold")) return false;
+    if (held.marks < req(params, "threshold")) return false;
     return {
       skillId: ctx.skillId,
-      heroId: ctx.slotHeroId,
       ownerSeat: ctx.owner,
       subjectSeat: ctx.subject,
     };
@@ -166,7 +153,6 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
     if (ctx.reason !== "exhaustion") return false;
     return {
       skillId: ctx.skillId,
-      heroId: ctx.slotHeroId,
       ownerSeat: ctx.owner,
       subjectSeat: ctx.subject,
       targetSeat: ctx.subject,

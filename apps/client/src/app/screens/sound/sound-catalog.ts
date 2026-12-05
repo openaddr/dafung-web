@@ -6,7 +6,7 @@ const groups = [
   ["cities", "城池攻防"],
   ["cash", "银两与交割"],
   ["cards", "锦囊与反应"],
-  ["retainers", "名将与珍宝"],
+  ["skillsAndTreasures", "技能与珍宝"],
   ["stamina", "体力与休整"],
   ["finale", "破产与终局"],
 ] as const;
@@ -86,11 +86,13 @@ const rows: Record<SoundEvent, SoundRow> = {
   jinnangPeek: { group: "cards", label: "窥探翻页", when: "窥方实际打开军情密探弹层" },
   reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的反应窗" },
   reactionTick: { group: "cards", label: "末段提醒", when: "反应窗剩 3 秒，本座仍可应答" },
-  treasure: { group: "retainers", label: "探得珍宝", when: "探宝成功，「得」印落定" },
-  treasureStolen: { group: "retainers", label: "窃得珍宝", when: "窃宝成功，「得」印落定" },
-  bookSetDown: { group: "retainers", label: "书册入案", when: "求书或遣散折书结算" },
-  heroRecruited: { group: "retainers", label: "招将成功", when: "名将来投的浮字出现" },
-  skillLearned: { group: "retainers", label: "习得技能", when: "习得技能的浮字出现" },
+  treasure: { group: "skillsAndTreasures", label: "探得珍宝", when: "探宝成功，「得」印落定" },
+  treasureStolen: {
+    group: "skillsAndTreasures",
+    label: "窃得珍宝",
+    when: "窃宝成功，「得」印落定",
+  },
+  skillLearned: { group: "skillsAndTreasures", label: "习得技能", when: "习得技能的浮字出现" },
   staminaHit: {
     group: "stamina",
     label: "体力损耗",

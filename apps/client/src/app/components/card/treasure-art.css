@@ -41,37 +41,6 @@
   filter: var(--photo-light, none);
 }
 
-.treasure-art-book-title {
-  --book-title-width: 17cqmin;
-  --book-title-height: 41cqmin;
-  --book-title-border: 1px;
-  position: absolute;
-  top: 29%;
-  left: 45%;
-  display: grid;
-  box-sizing: border-box;
-  width: var(--book-title-width);
-  height: var(--book-title-height);
-  overflow: hidden;
-  place-items: center;
-  border: var(--book-title-border) solid var(--color-gold-deep);
-  background: var(--color-paper);
-  color: var(--color-bg-deep);
-  font-family: var(--font-brush);
-  /* 题签随方形画心短边缩放，每字须在竖排题签的内框内。 */
-  font-size: min(
-    11cqmin,
-    24px,
-    calc(var(--book-title-width) - 2 * var(--book-title-border)),
-    calc((var(--book-title-height) - 2 * var(--book-title-border)) / var(--book-title-length))
-  );
-  letter-spacing: normal;
-  line-height: 1;
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  white-space: nowrap;
-}
-
 /* 实拍依原图边缘取景。轮廓随图片一起缩放，不改拍到的器物。 */
 [data-treasure-art="edict"] {
   --photo-width: 82%;

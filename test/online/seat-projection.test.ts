@@ -21,12 +21,15 @@ import {
   type EventBatchMsg,
   type SnapshotMsg,
 } from "@dafung/core/protocol/wire";
-import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
+import {
+  beginGameEventBatch,
+  type GameEvent,
+  type GameEventBody,
+} from "@dafung/core/engine/game-events";
 import type { MovePath } from "@dafung/core/engine/board";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
-  armHero,
   armLanding,
   armPhase,
   giveJinnang,
@@ -63,7 +66,8 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "turnEnded" },
   { kind: "turnStarted" },
   { kind: "roundEnded" },
-  { kind: "roundStarted" },
+  { kind: "roundSkillDraftOpened" },
+  { kind: "roundStarted", activeIndex: 0 },
   { kind: "gameOver", reason: "aborted", statistics: null },
   { kind: "diceRolled", die: 3 },
   { kind: "marchArrived", tileIndex: 7, path: path(7) },
@@ -176,18 +180,17 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
       damageRanking: [],
     },
   },
-  { kind: "heroRecruited", heroId: "guanyu", skillIds: ["wusheng"] },
+  { kind: "skillGained", skillId: "wusheng", replacedSkillId: null },
   { kind: "playerBankrupt", creditorSeat: 1 },
-  { kind: "skillFired", heroId: "guanyu", skillId: "wusheng", moment: "TurnStart" },
-  { kind: "skillMarksChanged", heroId: "caopi", skillId: "fangzhu", marks: 39 },
+  { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
+  { kind: "skillMarksChanged", skillId: "fangzhu", marks: 39 },
   {
     kind: "skillChoiceOpened",
-    choice: { heroId: "caopi", skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
+    choice: { skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
     marks: 65,
   },
   {
     kind: "skillChoiceAnswered",
-    heroId: "caopi",
     skillId: "fangzhu",
     targetSeat: 1,
     skipTurns: 1,
@@ -195,8 +198,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     resumePhase: "Land",
   },
   {
-    kind: "heroSkillActivated",
-    heroId: "guanyu",
+    kind: "skillActivated",
     skillId: "warDrumZhangfei",
     skillKind: "warDrum",
   },
@@ -389,6 +391,38 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     expect(guestSummary.seatCount).toBe(2);
   });
 
+  it("同名持技与换技从房间事件同步到两席，重连摘要给出同一份公开结果", async () => {
+    const { reg, roomId, token } = await roomAtPlaying();
+    const room = reg.get(roomId)!;
+    const engine = room.engine!;
+    const seats = new Set([0, 1]);
+    try {
+      const replicas = [...seats].map((seat) =>
+        hydrateSeatReplica(JSON.parse(assembleDownlinkShot(room, seats, seat, [], true).snapshot)),
+      );
+      beginGameEventBatch(engine);
+      engine.gainSkill(0, "yingzi");
+      engine.gainSkill(1, "yingzi");
+      engine.replaceSkill(0, "yingzi", "leigu");
+      const expected = [
+        [{ skillId: "leigu", lastFiredRound: null, marks: 0 }],
+        [{ skillId: "yingzi", lastFiredRound: null, marks: 0 }],
+      ];
+      for (const [seat, replica] of replicas.entries()) {
+        const shot = assembleDownlinkShot(room, seats, seat, engine.gameEvents, true);
+        if (shot.events === null) throw new Error("持技变动没有下发事件");
+        applySeatEventBatch(replica, JSON.parse(shot.events));
+        expect(replica.snapshot.players.map((p) => p.heldSkills)).toEqual(expected);
+        const reconnected = hydrateSeatReplica(JSON.parse(shot.snapshot));
+        expect(reconnected.snapshot.players.map((p) => p.heldSkills)).toEqual(expected);
+        expect(reconnected.snapshot).not.toHaveProperty("rngState");
+        expect(reconnected.snapshot.players[1 - seat]).not.toHaveProperty("learnedSkillIds");
+      }
+    } finally {
+      reg.dismissRoom(roomId, token);
+    }
+  });
+
   it("座位摘要与日志尾段隐去暗牌操作及询问身份，保留公开结算和行序", () => {
     const game = makeEngine();
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -509,7 +543,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       expect(game.turnNumber).toBe(turnNumber);
 
       const seat = game.activeIndex;
-      armHero(game, seat, "caopi", ["fangzhu"]);
+      game.gainSkill(seat, "fangzhu");
       setStamina(game, seat, 30);
       await expectSubmissionRejection(
         { type: "respondSkillChoice", seat, use: true, targetSeat: game.players.length },
@@ -554,20 +588,14 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       action: { type: "premium", treasureId: "unrecognized-treasure" },
     });
     game.submitCommand({
-      type: "useHeroSkill",
-      heroId: "unrecognized-hero",
+      type: "useSkill",
       skillId: "unrecognized-skill",
     });
-    game.submitCommand({ type: "useHeroSkill", heroId: "zhangxingcai", skillId: "leigu" });
-    game.submitCommand({
-      type: "useBookSkill",
-      treasureId: "skillbook-leigu",
-      heroId: "zhangxingcai",
-    });
+    game.submitCommand({ type: "useSkill", skillId: "leigu" });
     game.submitCommand({
       type: "confirmBankruptcySettle",
       assets: [
-        { kind: "treasure", id: "skillbook-unrecognized-book" },
+        { kind: "treasure", id: "unrecognized-treasure" },
         { kind: "treasure", id: "seal-1" },
         { kind: "property", id: "unrecognized-property" },
       ],
@@ -585,7 +613,6 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       { type: "pickCapital", seat, tileIndex },
       { type: "resolveTreasureOwner", action: { type: "fair", treasureId: "seal-1" } },
       { type: "resolveTreasureOwner", action: { type: "premium" } },
-      { type: "useBookSkill", treasureId: "skillbook-leigu", heroId: "zhangxingcai" },
       {
         type: "confirmBankruptcySettle",
         assets: [{ kind: "treasure" }, { kind: "treasure", id: "seal-1" }, { kind: "property" }],
@@ -598,7 +625,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     });
     const authority = JSON.stringify(game.log);
     expect(authority).toContain("nested-extra-field");
-    expect(authority).toContain("unrecognized-hero");
+    expect(authority).toContain("unrecognized-skill");
     expect(game.log.at(-1)?.detail).toBe("warn: AI 无可选都城,跳过");
   });
 });
@@ -650,7 +677,7 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
       progress: seatProgressOf(authority),
       decisionPoint: incoming.decisionPoint,
       decisionOptions,
-      decisionDetails: { choices, offeredHeroes: [] },
+      decisionDetails: { choices, roundSkillDraft: null },
       events: [peek],
     };
     expect(replica.snapshot.choices).toEqual(choices);

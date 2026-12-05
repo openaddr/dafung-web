@@ -6,15 +6,13 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
-  armHeroOffer,
   armPhase,
   giveJinnang,
   giveTreasure,
   pinDice,
   placePlayer,
 } from "@dafung/core/engine/planter";
-import { makeSkillBook } from "@dafung/core/engine/treasures";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
 const MAP = loadMap(guanzhongData);
@@ -38,39 +36,6 @@ async function playCommand(engine: GameEngine, command: GameCommand) {
   await present(extractBatchEvents(engine, engine.gameEvents, positions), sink);
   return sink.calls;
 }
-
-it("遣散名将折入两册技能书时只响一次书册入案", async () => {
-  const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
-  armHero(engine, 0, "zhouyu", ["jixing", "huogong"]);
-
-  const calls = await playCommand(engine, { type: "dismissHero", heroId: "zhouyu" });
-
-  expect(engine.players[0].treasures.map((treasure) => treasure.id)).toEqual([
-    "skillbook-jixing",
-    "skillbook-huogong",
-  ]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([
-    { op: "sound", event: "bookSetDown" },
-  ]);
-  expect(calls.filter((call) => call.op === "seal").map((call) => call.sound)).toEqual([
-    null,
-    null,
-  ]);
-});
-
-it("求书入册的书册声随得印落定", async () => {
-  const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", turnPhase: "AwaitingHeroPick", activeIndex: 0 });
-
-  const calls = await playCommand(engine, { type: "resolveHeroPick", action: "seekBook" });
-
-  expect(engine.players[0].treasures).toMatchObject([{ kind: "book" }]);
-  expect(calls.filter((call) => call.op === "seal")).toMatchObject([
-    { char: "得", sound: "bookSetDown" },
-  ]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([]);
-});
 
 it.each([
   ["成功", 1, "treasureGain ", ["treasure"]],
@@ -100,13 +65,13 @@ it.each([
   expect(calls.filter((call) => call.op === "sound")).toEqual([{ op: "sound", event: "diceLand" }]);
 });
 
-it("窃书选人无结果声，得印闷拨与被动得银各随结算", async () => {
+it("窃宝选人无结果声，得印闷拨与被动得银各随结算", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  const book = makeSkillBook("huogong");
-  armHero(engine, 0, "mizhu", ["delongwangshu"]);
+  const treasure = TREASURES.find(({ id }) => id === "qingnang")!;
+  engine.gainSkill(0, "delongwangshu");
   giveJinnang(engine, 0, ["窃玉偷香"]);
-  giveTreasure(engine, 1, [book]);
+  giveTreasure(engine, 1, [treasure]);
 
   expect(await playCommand(engine, { type: "useJinnang", cardId: "窃玉偷香" })).toEqual([]);
   const calls = await playCommand(engine, {
@@ -115,7 +80,7 @@ it("窃书选人无结果声，得印闷拨与被动得银各随结算", async (
     targets: [1],
   });
 
-  expect(engine.players[0].treasures).toEqual([book]);
+  expect(engine.players[0].treasures).toEqual([treasure]);
   expect(calls.filter((call) => call.op === "seal")).toMatchObject([
     { char: "得", sound: "treasureStolen" },
   ]);
@@ -125,38 +90,15 @@ it("窃书选人无结果声，得印闷拨与被动得银各随结算", async (
   expect(calls.filter((call) => call.op === "sound")).toEqual([]);
 });
 
-it("招将入麾下后，甲扣短弦贴来投宣告", async () => {
+it("习得技能时，学习声随公开宣告响起", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", turnPhase: "AwaitingHeroPick", activeIndex: 0 });
-  armHeroOffer(engine, ["zhouyu"]);
-
-  const calls = await playCommand(engine, { type: "resolveHeroPick", index: 0 });
-
-  expect(engine.players[0].heroes).toMatchObject([{ heroId: "zhouyu" }]);
-  expect(calls.slice(0, 2)).toMatchObject([
-    { op: "sound", event: "heroRecruited" },
-    { op: "citySettlement", readout: [expect.objectContaining({ text: "魏 招募周瑜" })] },
-  ]);
-});
-
-it("实际研读后，翻页收弦贴习得宣告", async () => {
-  const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  const book = makeSkillBook("huogong");
-  armHero(engine, 0, "zhouyu", ["jixing"]);
-  giveTreasure(engine, 0, [book]);
-
-  const calls = await playCommand(engine, {
-    type: "useBookSkill",
-    treasureId: book.id,
-    heroId: "zhouyu",
-  });
-
-  expect(engine.players[0].heroes[0].skillIds).toContain("huogong");
-  expect(calls.filter(({ op }) => op === "sound")).toEqual([
+  engine.gainSkill(0, "huogong");
+  const sink = createMemorySink();
+  await present(extractBatchEvents(engine, engine.gameEvents), sink);
+  expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([
     { op: "sound", event: "skillLearned" },
   ]);
-  expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
+  expect(sink.calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
     expect.objectContaining({ kind: "notice", text: "魏 习得「火攻」" }),
   );
 });

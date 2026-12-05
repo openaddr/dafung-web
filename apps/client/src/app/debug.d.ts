@@ -1,7 +1,6 @@
 // window.__dafung 调试桥声明;实现在 controllers/registry.ts 的 installDebugHooks。
 // 仅 dev 构建或显式预置 E2E_DEBUG_BRIDGE_KEY 时挂载;单次辅助边界见 ADR-0065。
 import type { TurnPhase } from "@dafung/core/engine/authority";
-import type { HeroDef } from "@dafung/core/engine/heroes";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type { GameController } from "@app/controllers/controller";
@@ -19,8 +18,6 @@ declare global {
       snapshot: () => GameSnapshot | null;
       /** 重新发布本席的座位视图。 */
       sync: () => void;
-      /** 名将目录全量 HeroDef(含扩展包注册者;种植招贤候选用)。 */
-      heroDefs: () => HeroDef[];
       /** 种植单机房间局面，经正常座位摘要同步。 */
       plant: (op: PlantOp) => void;
       /** 当前控制器(交互入口)。 */

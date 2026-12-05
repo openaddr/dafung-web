@@ -1,4 +1,4 @@
-// 组件收口:纯视觉画心，共用静态珍宝图和运行时技能书题签。
+// 组件收口:纯视觉画心，复用珍宝图册。
 import type { TreasureDef } from "@dafung/core/engine/treasures";
 import { cn } from "@app/utils/cn";
 import { treasureArtOf } from "./treasure-art";
@@ -9,24 +9,15 @@ export function TreasureArt({
   alt = "",
   className,
 }: {
-  treasure: Pick<TreasureDef, "id" | "kind" | "skillId">;
+  treasure: Pick<TreasureDef, "id">;
   alt?: string;
   className?: string;
 }) {
-  const { id, image, bookTitle } = treasureArtOf(treasure);
+  const { id, image } = treasureArtOf(treasure);
   return (
     <span className={cn("treasure-art", className)} data-treasure-art={id}>
       <span className="treasure-art-scene">
         <img className="treasure-art-image" src={image} alt={alt} />
-        {bookTitle !== null && (
-          <span
-            className="treasure-art-book-title"
-            style={{ ["--book-title-length" as string]: [...bookTitle].length }}
-            aria-hidden="true"
-          >
-            {bookTitle}
-          </span>
-        )}
       </span>
     </span>
   );

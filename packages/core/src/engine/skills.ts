@@ -1,11 +1,9 @@
-// 技能表(ADR-0036 技能升一等公民):技与将解耦——技能独立成表,一条技可入多个名将的
-// 池(重叠是特性,不做去重守卫);技 id 全局唯一,用技名拼音、不带将名前缀(复用不撒谎)。
 // 被动技(TriggerSkill·时机驱动)、主动技(ActiveSkillDef·出牌阶段手动)与静态被动
 // (StaticSkillDef·持有即恒常改一条推导值,#1390 英姿)同表同目录;
-// 名将经 HeroDef.skillPool 按池声明序引用(池序 = 派发序/卡面序/浮字拼接序,见 packages/core/src/engine/heroes.ts)。
+// 每局把已注册的技能 id 记入全场技能池，诸侯按座位直接记录本局获得的技能。
 // 新增技 = 往 SKILLS 加一条纯数据(效果查 packages/core/src/engine/effects.ts 注册表;扩展指南见
 // docs/explanation/时机框架.md);新时机/新效果才需要动 timing.ts / effects.ts,
-// 本文件永远只是纯数据 + 按 id 的读口(池序契约在麾下槽位 skillIds,见 packages/core/src/engine/roster.ts)。
+// 本文件永远只是纯数据 + 按 id 的读口。
 import type { GameEngine } from "./authority";
 import { DEFAULT_DIE_FACES } from "./dice";
 import type { GameMoment, MomentStage } from "./timing";
@@ -13,34 +11,34 @@ import type { GameMoment, MomentStage } from "./timing";
 // ── 技能系统:技能即数据(时机框架)。技能 = 「什么时机(when)触发什么效果(effect,查
 // packages/core/src/engine/effects.ts 注册表)+ 纯数据参数(params)」;派发器统一在 authority.ts dispatchMoment。
 export interface TriggerSkill {
-  id: string; // 唯一 id(如 "jixing";同时是麾下槽位 lastFired 的冷却键)
+  id: string; // 唯一 id(如 "jixing";同时是诸侯持技的冷却键)
   name: string; // 技名(如 "疾行";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
-  desc: string; // 技效说明(玩家可见;招贤浮字/卡面技能区/技能全览弹框消费;#604 每技自带)
+  desc: string; // 技效说明(玩家可见;卡面技能区和技能全览消费;#604 每技自带)
   stage: MomentStage;
   when: GameMoment; // 触发时机(查 packages/core/src/engine/timing.ts)
   effect: string; // EffectId,查 packages/core/src/engine/effects.ts 注册表;未知 id 派发时直接抛错(数据 bug)
   params?: Record<string, number>; // 效果参数(纯数据,可序列化)
-  cooldown?: number; // 冷却(单位:轮,记于麾下槽位 lastFired,键=skill.id、各槽各账 #785)
+  cooldown?: number; // 冷却(单位:轮，记于诸侯持技 lastFiredRound)
   /** 技能属主(owner)与时机主体(subject)/当前行动者的关系;缺省 = "self":
    *  - "self":属主是时机主体(我的骰/我的失银/我的回合…)
    *  - "others":时机主体不是属主(别人失银/别人掷骰…)
    *  - "any":主体不限(任何人,含属主自己)
    *  - "actor":时机主体为当前行动诸侯，属主不限。 */
   scope?: "self" | "actor" | "others" | "any";
-  /** 「你可」应答确认发动时，将本槽里该技能的标记归零。 */
+  /** 「你可」应答确认发动时，将这项技能的标记归零。 */
   fireResetsMarks?: boolean;
 }
 
-/** 名将主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
+/** 诸侯主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
  *  主动技走各自的机制结算，相关时机由该结算点派发。
  *  目标校验单源在 choices.ts(引擎命令提交时复核,UI/bot 永不裁决,ADR-0013)。 */
 export interface ActiveSkillDef {
-  id: string; // 唯一(同时是麾下槽位 lastFired 的冷却键)
-  name: string; // 火攻(卷轴选项 label 组合为「名将·技名」)
+  id: string; // 唯一(同时是诸侯持技的冷却键)
+  name: string; // 技名，如火攻
   cooldown: number; // 冷却(轮):发动后过 cooldown 轮才可再发动
   desc: string; // 卷轴文案(效果自证,与结算互证)
   /** 目标域:none=无目标(发动即结算);other=一名其他存活玩家;any=任一存活玩家(含自己);
-   *  city=一座合法城(#1388 T2 城目标域:候选=合法城清单,谓词单源 choices.heroSkillCityTargets
+   *  city=一座合法城(#1388 T2 城目标域:候选=合法城清单,谓词单源 choices.skillCityTargets
    *  ——距离 ≤ params.range 且城主为他人;提交通道=目标城 tileIndex)。 */
   target: "none" | "other" | "any" | "city";
   /** 结算路径(游戏内唯一定义处):fireBlast=对目标城造成 params.damage 点火焰伤害
@@ -53,11 +51,11 @@ export interface ActiveSkillDef {
 }
 
 /** 静态被动(#1390 英姿首例):无时机、无结算、无冷却——持有即恒常改一条**推导值**
- *  (现役唯一=骰面数,查询口 heroDieFaces 单源推导,不入快照/不经派发/无快照双源)。
+ *  (现役唯一=骰面数,查询口 skillDieFaces 单源推导,不入快照/不经派发/无快照双源)。
  *  与 TriggerSkill(时机驱动)、ActiveSkillDef(出牌手动)同表三形;卡面/全览/手册
  *  按形制渲染(非 active 非 trigger = 静态)。 */
 export interface StaticSkillDef {
-  id: string; // 唯一(查询口按 id 判持有,如 heroDieFaces 判 yingzi)
+  id: string; // 唯一(查询口按 id 判持有,如 skillDieFaces 判 yingzi)
   name: string; // 英姿(卡面/全览/手册展示,#358)
   desc: string; // 技效说明(玩家可见;#604 每技自带)
 }
@@ -78,13 +76,13 @@ export function isStaticSkill(skill: SkillDef): skill is StaticSkillDef {
   return !isTriggerSkill(skill) && !isActiveSkill(skill);
 }
 
-/** 冷却按每个名将槽位实际发动的轮次计算。 */
+/** 冷却以本席这项技能上次实际发动的轮次计算。 */
 export function skillCooldownLeft(
   round: number,
-  lastFired: number | undefined,
+  lastFired: number | null | undefined,
   cooldown: number,
 ): number {
-  if (lastFired === undefined) return 0;
+  if (lastFired == null) return 0;
   return Math.max(0, cooldown - (round - lastFired));
 }
 
@@ -200,7 +198,6 @@ export const SKILLS: SkillDef[] = [
     params: { amount: 1 },
     // scope="any":TurnStart 的 subject 是新活跃玩家,缺省 self 会让非活跃持有者永不触发——
     // 每次回合开始派发都参评,效果内部落账给持有者(ctx.owner);同青囊的 any 先例,
-    // 双池共享(司马懿↔邓艾)=首批共享三技之后的新共享先例。
     scope: "any",
   },
   // ── 被动技·「你可」可选发动：在触发的时机内完成选择。──
@@ -227,7 +224,7 @@ export const SKILLS: SkillDef[] = [
     scope: "others",
   },
   // ── 静态被动(#1390,spec #1386 周瑜重做):持有即恒常,无时机/无结算/无冷却——
-  // 骰面数由持有状态经 heroDieFaces 推导(下方查询口单源),不入快照(免双源);
+  // 骰面数由持有状态经 skillDieFaces 推导(下方查询口单源),不入快照(免双源);
   // 不经 dispatchMoment(两形守卫皆 false,派发/出牌卷轴/技能卡三面天然跳过)。
   // ──
   {
@@ -240,7 +237,7 @@ export const SKILLS: SkillDef[] = [
     id: "huogong",
     name: "火攻",
     cooldown: 5,
-    // 目标由 choices.heroSkillCityTargets 校验，结算走统一城池伤害。
+    // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
     desc: "出牌阶段，你可指定距离你 5 格以内的一座其他诸侯的城池，对其造成 10 点火焰伤害。实际扣防且未破防时施加燃烧，若已燃烧则续火。",
     target: "city",
     kind: "fireBlast",
@@ -275,7 +272,7 @@ export function skillById(id: string): SkillDef {
   return skill;
 }
 
-/** 按技 id 查主动技(技 id 同时是麾下槽位 lastFired 的冷却键,与 TriggerSkill.id 同口径);
+/** 按技 id 查主动技(技 id 同时是诸侯持技的冷却键,与 TriggerSkill.id 同口径);
  *  查无/非主动 = 数据 bug,炸出。 */
 export function activeSkillById(id: string): ActiveSkillDef {
   const skill = skillById(id);
@@ -288,13 +285,10 @@ export function activeSkillById(id: string): ActiveSkillDef {
 /** 英姿技 id(面数推导的持有判据;与 SKILLS 表条目同源,常量供查询口与测试引用)。 */
 export const YINGZI_SKILL_ID = "yingzi";
 
-/** 持有英姿者骰面数 +1(第七面 = DEFAULT_DIE_FACES+1 = 7),否则六面。
- *  持有状态从**麾下槽位已授技**(HeroSlot.skillIds)推导——与冷却账同族(同一份槽位态),
- *  不入快照(免双源):快照已有槽位 skillIds,面数随查随得,恢复/联机天然一致;
- *  骰值本身照常走既有 RNG 快照通路。适用该玩家全部掷骰(行军/拼点双掷/探宝拼点双骰)。 */
-export function heroDieFaces(e: GameEngine, seat: number): number {
+/** 持有英姿的诸侯在行军、拼点和探宝时使用七面骰。 */
+export function skillDieFaces(e: GameEngine, seat: number): number {
   const p = e.players[seat];
-  if (p == null) throw new Error(`heroDieFaces:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
-  const hasYingzi = p.heroes.some((slot) => slot.skillIds.includes(YINGZI_SKILL_ID));
+  if (p == null) throw new Error(`skillDieFaces:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
+  const hasYingzi = p.heldSkills.some(({ skillId }) => skillId === YINGZI_SKILL_ID);
   return hasYingzi ? DEFAULT_DIE_FACES + 1 : DEFAULT_DIE_FACES;
 }

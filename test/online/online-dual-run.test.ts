@@ -1,3 +1,4 @@
+import type { HeldSkill } from "@dafung/core/engine/held-skills";
 // 双端对跑(ADR-0065):每端独立 Bun 子进程,各装配生产
 // OnlineController + gameStore/netStore,经生产 ReconnectingSocket 的真 WebSocket
 // 连进程内服务器。IPC 只承载具体测试意图与同拍读数,零 DOM/几何/像素/演出泵。
@@ -53,7 +54,7 @@ interface PlayerRowLike {
   isBankrupt: boolean;
   jinnangHandCount: number;
   properties: { propertyId: string; level: number }[];
-  heroes: { heroId: string; skillIds: string[] }[];
+  heldSkills: HeldSkill[];
   treasures: { id: string }[];
 }
 interface PublicPlayerRow {
@@ -68,7 +69,7 @@ interface PublicPlayerRow {
   isBankrupt: boolean;
   jinnangHandCount: number;
   properties: { propertyId: string; level: number }[];
-  heroes: { heroId: string; skillIds: string[] }[];
+  heldSkills: HeldSkill[];
   treasures: string[];
 }
 interface PublicProjection {
@@ -104,9 +105,7 @@ function publicPlayerOf(p: PlayerRowLike): PublicPlayerRow {
     properties: p.properties
       .map((h) => ({ propertyId: h.propertyId, level: h.level }))
       .sort((a, b) => (a.propertyId < b.propertyId ? -1 : a.propertyId > b.propertyId ? 1 : 0)),
-    heroes: p.heroes
-      .map((s) => ({ heroId: s.heroId, skillIds: [...s.skillIds].sort() }))
-      .sort((a, b) => (a.heroId < b.heroId ? -1 : a.heroId > b.heroId ? 1 : 0)),
+    heldSkills: p.heldSkills.map((skill) => ({ ...skill })),
     treasures: p.treasures.map((t) => t.id).sort(),
   };
 }

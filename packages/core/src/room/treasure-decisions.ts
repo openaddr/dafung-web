@@ -36,15 +36,13 @@ export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
     visitorSeat: engine.activeIndex,
     modes: ["skip", "fair", "premium"],
     fairUpgradesCity: canUpgrade(holding),
-    candidates: owner.treasures.map(({ id, name, level, desc, kind, skillId }) => {
+    candidates: owner.treasures.map(({ id, name, level, desc }) => {
       const guidePrice = guidePriceOf(level);
       return {
         id,
         name,
         level,
         desc,
-        kind,
-        skillId,
         guidePrice,
         premiumPrice: premiumPriceOf(guidePrice, def, holding.level),
       };

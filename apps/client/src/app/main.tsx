@@ -12,7 +12,7 @@ import "./styles/motion.css";
 installDebugHooks();
 
 // 扩展包装载(#378,ADR-0022):先于首帧——单机/联机同一路径,任何引擎构造前
-// 名将池与客户端扩展面(动画/渲染)即全量;零包环境为空表,行为与无扩展完全一致。
+// 全场技能池在开局前即包含已启用的扩展;零包环境为空表,行为与无扩展完全一致。
 await loadInstalledExtensionPackages();
 
 const rootEl = document.getElementById("app");

@@ -7,11 +7,9 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice, type Dice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
-import { HEROES, heroById } from "@dafung/core/engine/heroes";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
 import { botReactionDecision } from "@dafung/core/engine/bot";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
-import { armHero } from "@dafung/core/engine/testing";
 import {
   armPhase,
   armReaction,
@@ -193,7 +191,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
 
   it.each([
     ["军情密探", "peekApplied"],
-    ["求贤令", "jinnangAnnounced"],
+    ["急行令", "jinnangAnnounced"],
   ] as const)("无关座位持有识破时，%s 直接结算", (cardId, effect) => {
     const e = prepared(42, SEATS3);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -209,7 +207,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     const kinds = e.snapshot().events.map((event) => event.kind);
     expect(kinds).toContain(effect);
     expect(kinds).not.toContain("reactionOpened");
-    if (cardId === "求贤令") expect(e.turnPhase).toBe("AwaitingHeroPick");
+    if (cardId === "急行令") expect(e.turnPhase).toBe("Roll");
     expect(e.players[2].jinnangHand).toEqual(["识破诡计"]);
   });
 
@@ -502,7 +500,7 @@ it.each([
   { route: "拦检后通过", steps: 2, stop: false, destination: LAND, payout: 20 },
 ])("$route 只在真正离开敌城时结算深沟高垒", ({ steps, stop, destination, payout }) => {
   const { e, mover, ownerSeat, owner } = marchUp({ ownerCards: ["半路杀出"] });
-  armHero(e, owner, heroById("caoren"));
+  e.gainSkill(ownerSeat, "shengougolei");
   pinDice(e, "march", [steps]);
   const cash = owner.cash;
 
@@ -619,14 +617,11 @@ describe("主动技不可被识破(#229/#281 口径)", () => {
         defense: 20,
       },
     ];
-    const zhouyu = HEROES.find((h) => h.id === "zhouyu");
-    if (!zhouyu) throw new Error("HEROES 表缺 zhouyu(数据 bug)");
-    // 火攻单技布场:共享池的擂鼓会在结算后留住出牌窗(收卷相位断言被互扰)
-    armHero(e, user, { ...zhouyu, skillPool: ["huogong"] });
+    e.gainSkill(userSeat, "huogong");
     placePlayer(e, userSeat, victim.capitalIndex); // 布距离(#1388 城目标域):站上都城格(distance 0 ≤ 5)
     e.turnPhase = "AwaitingJinnang";
-    e.resolveHeroSkill("zhouyu", "huogong"); // 入目标段
-    e.resolveHeroSkill("zhouyu", "huogong", [victim.capitalIndex]); // 提交目标城 tileIndex
+    e.resolveSkill("huogong"); // 入目标段
+    e.resolveSkill("huogong", [victim.capitalIndex]); // 提交目标城 tileIndex
     expect(e.pendingReaction).toBeNull(); // 不开窗
     const phaseAfter = e.turnPhase as TurnPhase; // 断言收窄:结算收卷相位
     expect(phaseAfter).toBe("Roll");

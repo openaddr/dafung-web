@@ -1,11 +1,12 @@
+import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import type { BankruptcyAsset } from "../engine/bankruptcy";
 import { isSkillOption, type ChoiceOption } from "../engine/choices";
 import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, SINGLE_TARGET } from "../engine/jinnang";
-import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
+import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import { isActiveSkill, skillById } from "../engine/skills";
 import type { SeatSnapshot } from "./seat-record";
 import type { BankruptcyDecision } from "../room/bankruptcy-decisions";
-import type { HeroDismissalOption, SkillBookOption } from "../room/roster-decisions";
+import type { SkillSwapDecision } from "../room/skill-swap-decisions";
 import type { SkillChoiceDecision } from "../room/skill-choice-decisions";
 import type {
   TreasureDecision,
@@ -31,13 +32,12 @@ import type {
   JinnangDecisionOptions,
   LandDecisionCommand,
   PlayerCommand,
-  RecruitmentOption,
   SeatDecision,
 } from "./wire";
 
 /** 交互只消费已经投给本座的局面。调用方可以保留其余公开字段供查询。 */
 type PlayerSeatSnapshot = ReactionSeatSnapshot &
-  Pick<SeatSnapshot, "gameId" | "players" | "activeIndex" | "turnNumber">;
+  Pick<SeatSnapshot, "gameId" | "players" | "activeIndex" | "turnNumber" | "roundSkillDraft">;
 
 export interface SeatInteractionState<S extends PlayerSeatSnapshot> extends SeatDecision {
   readonly snapshot: S;
@@ -49,23 +49,18 @@ export interface SeatInteractionState<S extends PlayerSeatSnapshot> extends Seat
   readonly reactionDeadlineAt?: number | null;
 }
 
-export type HeroDismissalIntent =
-  | { type: "selectHeroToDismiss"; heroId: string }
-  | { type: "confirmHeroDismissal" | "cancelHeroDismissal" };
-
 export type SeatIntent =
   | { type: "selectCapital"; tileIndex: number }
   | AutopilotCommand
   | { type: "chooseLand"; command: LandDecisionCommand["type"] }
-  | { type: "chooseRecruitment" | "selectRecruitment"; optionId: string }
+  | { type: "selectSkillSwapCandidate" | "selectSkillToReplace"; skillId: string }
+  | { type: "keepSkills" }
   | TreasureTradeIntent
   | { type: "addBankruptcyAsset" | "removeBankruptcyAsset"; asset: BankruptcyAsset }
   | { type: "declareBankruptcy" }
+  | { type: "selectRoundSkill"; skillId: string }
   | { type: "selectCard"; handIndex: number }
   | { type: "selectSkill"; optionId: string }
-  | { type: "selectSkillBook"; treasureId: string }
-  | { type: "selectBookLearner"; heroId: string }
-  | HeroDismissalIntent
   | { type: "toggleTarget"; id: number }
   | { type: "muteReactions" }
   | { type: "confirm" | "back" | "cancel" | "pass" };
@@ -77,9 +72,8 @@ export type SeatIntentResult =
 export interface JinnangInteractionView {
   readonly stage: "hand" | "target";
   readonly pendingJinnang: PendingJinnang | null;
-  readonly pendingSkill: PendingHeroSkill | null;
+  readonly pendingSkill: PendingActiveSkill | null;
   readonly options: readonly ChoiceOption[];
-  readonly skillBooks: readonly SkillBookOption[];
   readonly selectedOption: ChoiceOption | null;
   /** 草选或房间保留的实牌位置。 */
   readonly selectedHandIndex: number | null;
@@ -91,29 +85,15 @@ export interface JinnangInteractionView {
   readonly canPass: boolean;
 }
 
-interface SkillBookStudyView {
-  readonly book: SkillBookOption & { available: true };
-  readonly learnerHeroId: string | null;
-  readonly canConfirm: boolean;
-}
-
-export interface HeroDismissalView {
-  readonly options: readonly HeroDismissalOption[];
-  readonly armedHeroId: string | null;
-}
-
 export interface CapitalInteractionView {
   readonly options: readonly CapitalOption[];
   readonly selectedOption: CapitalOption | null;
   readonly canConfirm: boolean;
 }
 
-type RecruitmentCandidate = Extract<RecruitmentOption, { index: number }>;
-
-export interface RecruitmentInteractionView {
-  readonly cardId: string | null;
-  readonly options: readonly RecruitmentOption[];
-  readonly selectedCandidate: RecruitmentCandidate | null;
+export interface SkillSwapInteractionView extends SkillSwapDecision {
+  readonly newSkillId: string | null;
+  readonly oldSkillId: string | null;
   readonly canConfirm: boolean;
 }
 
@@ -129,6 +109,10 @@ export interface BankruptcyInteractionView {
   readonly selected: readonly BankruptcyAsset[];
   readonly selectedValue: number;
   readonly canConfirm: boolean;
+}
+
+export interface RoundSkillDraftInteractionView extends RoundSkillDecision {
+  selectedSkillId: string | null;
 }
 
 export interface SkillChoiceInteractionView {
@@ -149,14 +133,13 @@ type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSe
 
 export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatInteractionState<S> {
   readonly capital: CapitalInteractionView | null;
-  readonly recruitment: RecruitmentInteractionView | null;
   readonly treasure: TreasureInteractionView | null;
+  readonly roundSkillDraft: RoundSkillDraftInteractionView | null;
+  readonly skillSwap: SkillSwapInteractionView | null;
   readonly bankruptcy: BankruptcyInteractionView | null;
   readonly skillChoice: SkillChoiceInteractionView | null;
   readonly ownsJinnangPhase: boolean;
   readonly jinnang: JinnangInteractionView | null;
-  readonly skillBookStudy: SkillBookStudyView | null;
-  readonly heroDismissal: HeroDismissalView | null;
   readonly reaction: ReactionInteractionView | null;
 }
 
@@ -187,7 +170,7 @@ function currentTargets({
 
 function optionCommand(option: ChoiceOption) {
   if (isSkillOption(option)) {
-    return { type: "useHeroSkill" as const, heroId: option.skillHeroId, skillId: option.skillId };
+    return { type: "useSkill" as const, skillId: option.skillId };
   }
   if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
   return { type: "useJinnang" as const, cardId: option.id, handIndex: option.handIndex };
@@ -213,8 +196,8 @@ function confirmAction(
 function pendingCommand({ pendingJinnang: card, pendingSkill }: JinnangInteractionView) {
   if (card !== null)
     return { type: "useJinnang" as const, cardId: card.cardId, handIndex: card.handIndex };
-  const { heroId, skillId } = pendingSkill!;
-  return { type: "useHeroSkill" as const, heroId, skillId };
+  const { skillId } = pendingSkill!;
+  return { type: "useSkill" as const, skillId };
 }
 
 function reactionTurnOf({ snapshot, seat }: SeatInteractionState<PlayerSeatSnapshot>): string {
@@ -228,15 +211,15 @@ function declineReaction(seat: number): PlayerCommand {
 /** 每个座位独持一份草选，确认后的操作经当前决策点提交。 */
 export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> {
   private published: SeatInteractionView<S> | null = null;
+  private selectedRoundSkillId: string | null = null;
   private selectedCapital: number | null = null;
-  private selectedRecruitment: RecruitmentCandidate | null = null;
+  private newSwapSkill: string | null = null;
+  private oldSwapSkill: string | null = null;
   private treasureDraft: {
     mode: Exclude<TreasureTradeMode, "skip"> | null;
     treasureId: string | null;
   } | null = null;
   private selected: ChoiceOption | null = null;
-  private bookDraft: { treasureId: string; learnerHeroId: string | null } | null = null;
-  private armedHeroId: string | null = null;
   private selectedBankruptcyAssets: BankruptcyAsset[] = [];
   private targetDraft: TargetDraft | null = null;
   private reactionCard: ReactionCardOption | null = null;
@@ -262,6 +245,10 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       previous.decisionPoint !== decisionPoint ||
       previous.seat !== seat ||
       previous.snapshot.gameId !== snapshot.gameId;
+    const draft = snapshot.roundSkillDraft;
+    if (newDecision) this.selectedRoundSkillId = null;
+    const roundSkillDraft =
+      draft === null ? null : { ...draft, selectedSkillId: this.selectedRoundSkillId };
     const skillDecision =
       decisionPoint !== null && decisionOptions?.kind === "skillChoice" && !autopilotOn
         ? decisionOptions
@@ -272,23 +259,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         : null;
     if (this.mutedReactionTurn !== reactionTurnOf(state)) this.mutedReactionTurn = null;
     const muted = this.mutedReactionTurn !== null;
-    if (newDecision || !open) {
-      this.selected = null;
-      this.bookDraft = null;
-    }
-    const heroDismissals =
-      decisionPoint === null || autopilotOn ? undefined : decisionOptions?.heroDismissals;
-    if (this.armedHeroId !== null) {
-      const previousRoster = previous?.heroDismissal?.options.map(({ heroId }) => heroId).join("|");
-      const currentRoster = heroDismissals?.map(({ heroId }) => heroId).join("|");
-      if (
-        newDecision ||
-        !interactive ||
-        previousRoster !== currentRoster ||
-        !heroDismissals?.some(({ heroId, available }) => available && heroId === this.armedHeroId)
-      )
-        this.armedHeroId = null;
-    }
+    if (newDecision || !open) this.selected = null;
     if (newDecision || reactionDecision === null || muted) this.reactionCard = null;
     if (newDecision || (!open && skillDecision === null)) this.targetDraft = null;
     else if (reconnect && this.targetDraft !== null)
@@ -312,29 +283,23 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         canConfirm: interactive && selectedOption?.available === true,
       };
     }
-    const recruitmentDecision =
-      decisionPoint !== null && decisionOptions?.kind === "recruitment" && !autopilotOn
+    const swap =
+      decisionPoint !== null && !autopilotOn && decisionOptions?.kind === "skillSwap"
         ? decisionOptions
         : null;
-    if (newDecision || recruitmentDecision === null) this.selectedRecruitment = null;
-    let recruitment: RecruitmentInteractionView | null = null;
-    if (recruitmentDecision !== null) {
-      const selectedCandidate =
-        recruitmentDecision.options.find(
-          (option): option is RecruitmentCandidate =>
-            "index" in option &&
-            option.available &&
-            option.id === this.selectedRecruitment?.id &&
-            option.heroId === this.selectedRecruitment.heroId,
-        ) ?? null;
-      this.selectedRecruitment = selectedCandidate;
-      recruitment = {
-        cardId: recruitmentDecision.cardId,
-        options: recruitmentDecision.options,
-        selectedCandidate,
-        canConfirm: interactive && selectedCandidate !== null,
-      };
+    if (newDecision || swap === null) {
+      this.newSwapSkill = null;
+      this.oldSwapSkill = null;
     }
+    const skillSwap =
+      swap === null
+        ? null
+        : {
+            ...swap,
+            newSkillId: this.newSwapSkill,
+            oldSkillId: this.oldSwapSkill,
+            canConfirm: interactive && this.newSwapSkill !== null && this.oldSwapSkill !== null,
+          };
     const treasureDecision =
       decisionPoint !== null && decisionOptions?.kind === "treasureOwner" && !autopilotOn
         ? decisionOptions
@@ -366,15 +331,11 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     let bankruptcy: BankruptcyInteractionView | null = null;
     if (bankruptcyDecision !== null) {
       const { assets, cash, debt } = bankruptcyDecision;
-      const quantities = new Map<BankruptcyAsset, number>();
       let selectedValue = 0;
       this.selectedBankruptcyAssets = this.selectedBankruptcyAssets.filter((asset) => {
         if (cash + selectedValue >= debt.amount) return false;
         const option = assets.find((candidate) => sameBankruptcyAsset(candidate, asset));
         if (option === undefined) return false;
-        const quantity = quantities.get(option) ?? 0;
-        if (quantity >= option.maxQuantity) return false;
-        quantities.set(option, quantity + 1);
         selectedValue += option.price;
         return true;
       });
@@ -386,10 +347,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       };
     }
     let jinnang: JinnangInteractionView | null = null;
-    let skillBookStudy: SkillBookStudyView | null = null;
     if (open) {
       const { choices, pendingJinnang, pendingSkill } = decisionOptions;
-      const skillBooks = decisionOptions.skillBooks ?? [];
       const targets = this.applyTargetDraft(currentTargets(decisionOptions));
       const options = targets === null ? choices.filter((option) => option.id !== "pass") : [];
       const selection = this.selected;
@@ -404,24 +363,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
             ) ?? null);
       this.selected = selectedOption;
       const enabled = interactive && decisionPoint !== null;
-      if (this.bookDraft !== null) {
-        const { treasureId, learnerHeroId } = this.bookDraft;
-        const book = skillBooks.find((option) => option.treasureId === treasureId);
-        if (book?.available === true) {
-          const learner =
-            learnerHeroId !== null && book.learnerHeroIds.includes(learnerHeroId)
-              ? learnerHeroId
-              : null;
-          this.bookDraft = { treasureId, learnerHeroId: learner };
-          skillBookStudy = {
-            book,
-            learnerHeroId: learner,
-            canConfirm: enabled && learner !== null,
-          };
-        } else {
-          this.bookDraft = null;
-        }
-      }
       let confirmUnavailableReason: string | null = null;
       if (!enabled) confirmUnavailableReason = "本座此刻不能操作";
       else if (targets !== null && !targets.canConfirm) confirmUnavailableReason = "请先选择目标";
@@ -431,7 +372,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         pendingJinnang,
         pendingSkill,
         options,
-        skillBooks,
         selectedOption,
         selectedHandIndex: pendingJinnang?.handIndex ?? selectedOption?.handIndex ?? null,
         targets,
@@ -500,17 +440,13 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       autopilotInteractive: state.autopilotInteractive,
       reactionDeadlineAt: state.reactionDeadlineAt,
       capital,
-      recruitment,
       treasure,
       bankruptcy,
       skillChoice,
+      skillSwap,
+      roundSkillDraft,
       ownsJinnangPhase,
       jinnang,
-      skillBookStudy,
-      heroDismissal:
-        heroDismissals === undefined
-          ? null
-          : { options: heroDismissals, armedHeroId: this.armedHeroId },
       reaction,
     };
     if (reaction?.muted && reaction.canRespond && decisionPoint !== null)
@@ -548,17 +484,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
 
   act(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     const state = this.view;
-    const {
-      capital,
-      recruitment,
-      treasure,
-      bankruptcy,
-      skillChoice,
-      jinnang,
-      skillBookStudy,
-      reaction,
-      decisionPoint,
-    } = state;
+    const { capital, treasure, bankruptcy, skillChoice, jinnang, reaction, decisionPoint } = state;
     const unavailable = (reason: string): SeatIntentResult => ({ status: "unavailable", reason });
     if (intent.type === "setAutoPilot") {
       const { autopilot } = state;
@@ -579,24 +505,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.publish(state);
       return { status: "draft" };
     }
-    if (recruitment !== null && intent.type === "cancel") {
-      if (recruitment.selectedCandidate === null) return unavailable("请先选择招募名将");
-      this.selectedRecruitment = null;
-      this.publish(state);
-      return { status: "draft" };
-    }
     if (this.treasureDraft !== null && (intent.type === "cancel" || intent.type === "back")) {
       this.treasureDraft = null;
-      this.publish(state);
-      return { status: "draft" };
-    }
-    if (skillBookStudy !== null && intent.type === "cancel") {
-      this.bookDraft = null;
-      this.publish(state);
-      return { status: "draft" };
-    }
-    if (intent.type === "cancelHeroDismissal") {
-      this.armedHeroId = null;
       this.publish(state);
       return { status: "draft" };
     }
@@ -605,20 +515,23 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.submit(command, decisionPoint);
       return { status: "submitted" };
     };
-    if (intent.type === "selectHeroToDismiss") {
-      const option = state.heroDismissal?.options.find(({ heroId }) => heroId === intent.heroId);
-      if (option === undefined) return unavailable("本席当前不能遣散此名将");
-      if (!option.available) return unavailable(option.reason);
-      this.armedHeroId = option.heroId;
+    const roundDraft = state.roundSkillDraft;
+    if (intent.type === "selectRoundSkill") {
+      if (roundDraft === null) return unavailable("本席当前没有待选技能");
+      if (!roundDraft.candidates.some((candidate) => candidate.id === intent.skillId))
+        return unavailable("本轮本席没有此候选技能");
+      this.selectedRoundSkillId = intent.skillId;
       this.publish(state);
       return { status: "draft" };
     }
-    if (intent.type === "confirmHeroDismissal") {
-      const heroId = this.armedHeroId;
-      if (heroId === null) return unavailable("请先选择要遣散的名将");
-      this.armedHeroId = null;
-      this.publish(state);
-      return send({ type: "dismissHero", heroId });
+    if (roundDraft !== null) {
+      if (intent.type === "confirm" && roundDraft.selectedSkillId !== null)
+        return send({
+          type: "chooseRoundSkill",
+          seat: state.seat,
+          skillId: roundDraft.selectedSkillId,
+        });
+      return unavailable("请先选择本轮要习得的技能");
     }
     if (intent.type === "chooseLand") {
       const decision = state.decisionOptions;
@@ -627,26 +540,31 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       if (option === undefined) return unavailable("本次落格没有此城池选项");
       return option.available ? send({ type: option.command }) : unavailable(option.reason);
     }
-    if (
-      intent.type === "chooseRecruitment" ||
-      intent.type === "selectRecruitment" ||
-      (recruitment !== null && intent.type === "confirm")
-    ) {
-      if (recruitment === null) return unavailable("本席当前没有招募抉择");
-      const optionId = "optionId" in intent ? intent.optionId : recruitment.selectedCandidate?.id;
-      if (optionId === undefined) return unavailable("请先选择招募名将");
-      const option = recruitment.options.find(({ id }) => id === optionId);
-      if (option === undefined) return unavailable("本次招募没有此选项");
-      if (!option.available) return unavailable(option.reason);
-      if (intent.type === "selectRecruitment") {
-        if (!("index" in option)) return unavailable("请选择名将候选");
-        this.selectedRecruitment = option.id === recruitment.selectedCandidate?.id ? null : option;
-        this.publish(state);
-        return { status: "draft" };
-      }
-      return "index" in option
-        ? send({ type: "resolveHeroPick", index: option.index })
-        : send({ type: "resolveHeroPick", action: option.action });
+    const { skillSwap } = state;
+    if (intent.type === "selectSkillSwapCandidate") {
+      if (!skillSwap?.candidates.some(({ id }) => id === intent.skillId))
+        return unavailable("请选择本次候选的新技能");
+      this.newSwapSkill = intent.skillId;
+      this.publish(state);
+      return { status: "draft" };
+    }
+    if (intent.type === "selectSkillToReplace") {
+      if (skillSwap === null || skillSwap.newSkillId === null) return unavailable("请先选择新技能");
+      if (!skillSwap.held.some(({ id }) => id === intent.skillId))
+        return unavailable("请选择自己当前持有的技能");
+      this.oldSwapSkill = intent.skillId;
+      this.publish(state);
+      return { status: "draft" };
+    }
+    if (intent.type === "keepSkills")
+      return skillSwap === null
+        ? unavailable("本席没有待决的随机应变")
+        : send({ type: "resolveSkillSwap", action: "keep" });
+    if (skillSwap !== null && intent.type === "confirm") {
+      const { newSkillId, oldSkillId } = skillSwap;
+      if (newSkillId === null || oldSkillId === null)
+        return unavailable("请先选定新技能和要换下的技能");
+      return send({ type: "resolveSkillSwap", action: "replace", newSkillId, oldSkillId });
     }
     if (intent.type === "chooseTreasureMode") {
       if (treasure === null || !treasure.decision.modes.includes(intent.mode))
@@ -742,8 +660,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         if (bankruptcy.canConfirm) return unavailable("已凑足债务，不可再卖");
         const option = bankruptcy.decision.assets.find(matches);
         if (option === undefined) return unavailable("本次清算没有这项资产");
-        if (this.selectedBankruptcyAssets.filter(matches).length === option.maxQuantity)
-          return unavailable("已选完该资产的可卖数量");
+        if (this.selectedBankruptcyAssets.some(matches)) return unavailable("这项资产已经选中");
         this.selectedBankruptcyAssets = [...this.selectedBankruptcyAssets, { kind, id }];
       }
       this.publish(state);
@@ -786,27 +703,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (jinnang === null) return unavailable("当前没有出牌步骤");
     const { selectedOption, targets } = jinnang;
     switch (intent.type) {
-      case "selectSkillBook": {
-        if (targets !== null) return unavailable("请先结束当前目标步骤");
-        const book = jinnang.skillBooks.find(({ treasureId }) => treasureId === intent.treasureId);
-        if (book === undefined) return unavailable("本席没有此技能书");
-        if (!book.available) return unavailable(book.reason);
-        this.selected = null;
-        this.bookDraft = { treasureId: book.treasureId, learnerHeroId: null };
-        this.publish(state);
-        return { status: "draft" };
-      }
-      case "selectBookLearner": {
-        if (skillBookStudy === null) return unavailable("请先选择技能书");
-        if (!skillBookStudy.book.learnerHeroIds.includes(intent.heroId))
-          return unavailable("所选名将不可习得此技");
-        this.bookDraft = {
-          treasureId: skillBookStudy.book.treasureId,
-          learnerHeroId: intent.heroId,
-        };
-        this.publish(state);
-        return { status: "draft" };
-      }
       case "selectCard":
       case "selectSkill": {
         if (targets !== null) return unavailable("请先结束当前目标步骤");
@@ -821,7 +717,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
           return unavailable(option.reason);
         }
         this.selected = option;
-        this.bookDraft = null;
         this.publish(state);
         return { status: "draft" };
       }
@@ -845,13 +740,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       case "back":
         return unavailable("当前步骤不能返回上一步");
       case "confirm":
-        if (skillBookStudy !== null) {
-          const { book, learnerHeroId } = skillBookStudy;
-          if (learnerHeroId === null) return unavailable("请先选择学习名将");
-          this.bookDraft = null;
-          this.publish(state);
-          return send({ type: "useBookSkill", treasureId: book.treasureId, heroId: learnerHeroId });
-        }
         if (jinnang.confirmUnavailableReason !== null)
           return unavailable(jinnang.confirmUnavailableReason);
         if (targets === null) return send(optionCommand(selectedOption!));

@@ -93,36 +93,3 @@
   background-position: var(--card-atlas-position);
   content: "";
 }
-
-.match-hero-atlas {
-  position: relative;
-  inline-size: 100%;
-  aspect-ratio: var(--match-card-aspect);
-}
-
-.match-card-hero .lihui {
-  width: 100%;
-  height: 100%;
-}
-
-.match-card-hero .lihui.is-ph {
-  display: grid;
-  place-content: center;
-  text-align: center;
-}
-
-.match-card-hero .lihui img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 33%;
-}
-
-.match-card-hero .ph-xiang {
-  color: var(--color-danger);
-  font: 24px / 1.2 var(--font-title);
-}
-
-.match-card-hero .ph-hint {
-  font: 10px / 1.2 var(--font-wenkai);
-}

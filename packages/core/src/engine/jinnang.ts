@@ -1,4 +1,5 @@
 // 锦囊目录与牌库构建。牌面和效果共用数值。
+import { SKILL_CANDIDATE_LIMIT } from "./held-skills";
 
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
 export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
@@ -14,6 +15,7 @@ export type JinnangTargetDomain =
   | "reaction";
 
 export const SINGLE_TARGET = { min: 1, max: 1 } as const;
+export const SKILL_SWAP_CARD = "随机应变";
 
 interface JinnangTargetSelection {
   domain: "seat" | "city";
@@ -38,7 +40,7 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停
-  | { kind: "recruit" }
+  | { kind: "skillSwap" }
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
   | { kind: "staminaDamage"; damage: number; range: number }
@@ -158,12 +160,12 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     effect: { kind: "ambush" },
   },
   {
-    id: "求贤令",
+    id: SKILL_SWAP_CARD,
     copies: 2,
     tags: ["援"],
     targetDomain: "self",
-    text: "你触发一次招募。",
-    effect: { kind: "recruit" },
+    text: `从你本局尚未获得的技能中随机抽取至多 ${SKILL_CANDIDATE_LIMIT} 项。你可以用其中一项替换自己的一项技能。`,
+    effect: { kind: "skillSwap" },
   },
   {
     id: "挟天子以令诸侯",

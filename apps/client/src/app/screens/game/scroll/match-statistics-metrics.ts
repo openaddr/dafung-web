@@ -75,7 +75,7 @@ export const STATISTICS_CATEGORIES = {
         metrics: [
           ["recovered", "累计回体", "点"],
           ["cards", "锦囊回体", "点"],
-          ["skills", "名将回体", "点"],
+          ["skills", "技能回体", "点"],
           ["capital", "都城补给回体", "点"],
           ["rest", "休整回体", "点"],
         ],

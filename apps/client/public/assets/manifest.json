@@ -524,14 +524,6 @@
     "fetched_at": "2026-11-20",
     "review_required": false
   },
-  "treasure:skill-book": {
-    "path": "assets/treasures/skill-book.webp",
-    "source": "https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/treasures/art/book.webp",
-    "license": "项目生成素材，随本项目使用",
-    "author": "ImageGen（#1409 A 案样张）",
-    "fetched_at": "2026-11-20",
-    "review_required": false
-  },
   "treasure:lychee": {
     "path": "assets/treasures/treasure-lychee.webp",
     "source": "https://github.com/openaddr/dafung-web/blob/442eae0958a72a8148fb67610c508f4f82618933/public/assets/treasures/treasure-lychee.webp",
@@ -769,14 +761,6 @@
     "source": "match-ui-review-v27.html :: line 1175",
     "license": "项目原型素材，随本项目使用",
     "author": "对局 UI V27 原型（WebP 原字节）",
-    "fetched_at": "2026-11-29",
-    "review_required": false
-  },
-  "treasure:v27-skill-book": {
-    "path": "assets/treasures/v27-skill-book.webp",
-    "source": "match-ui-review-v27.html :: line 1158",
-    "license": "项目生成素材，随本项目使用",
-    "author": "ImageGen（#1409 A 案样张）",
     "fetched_at": "2026-11-29",
     "review_required": false
   },

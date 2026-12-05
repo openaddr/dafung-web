@@ -25,7 +25,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map([
     { src: MATCH_CARD_ART_ATLAS, column: 2, row: 0, alt: "双手解开系着印章和红绳的竹简" },
   ],
   ["横征暴敛", { src: MATCH_CARD_ART_ATLAS, column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" }],
-  ["求贤令", { src: MATCH_CARD_ART_ATLAS, column: 2, row: 1, alt: "身着蓝色铠袍的年轻将领" }],
+  ["随机应变", { src: MATCH_CARD_ART_ATLAS, column: 2, row: 1, alt: "身着蓝色铠袍的年轻将领" }],
   ["投石", { src: "/assets/jinnang/stone-shot.webp", alt: "投石飞向城墙，石缝扬起尘土" }],
   ["冲车", { src: "/assets/jinnang/ram.webp", alt: "装着撞木的冲车抵近城门" }],
   ["急行令", { src: "/assets/jinnang/march-order.webp", alt: "执红旗的骑手沿山路疾驰" }],

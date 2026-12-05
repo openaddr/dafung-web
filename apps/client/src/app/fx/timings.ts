@@ -382,13 +382,6 @@ export const UI = {
   get cashCountLargeMs() {
     return sc(900);
   },
-  /** 招贤确认节拍(#850):点将入麾拍——卡面钤金「将」小印一拍(钤落段同拍
-   *  FX.sealSlamMs,驻留+消隐全长=本值,fx.css .pick-seal-gold 的 linger 段时长经
-   *  本值内联注入,keyframe 只管形)后再发 resolveHeroPick,卷轴随相位收场。
-   *  UI 反馈节拍只吃 sc 不吃追帧(F4 作用域拆分)。 */
-  get pickSealMs() {
-    return sc(700);
-  },
 } as const;
 
 /** 等一帧(requestAnimationFrame 两拍:先让 React commit,再拿稳定 DOM)。 */

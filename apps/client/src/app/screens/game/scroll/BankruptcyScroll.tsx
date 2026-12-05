@@ -69,11 +69,9 @@ function SaleCard({
     (asset) => asset.kind === option.kind && options.some(({ id }) => id === asset.id),
   );
   const quantity = picked.length;
-  const stock = options.reduce((total, { maxQuantity }) => total + maxQuantity, 0);
+  const stock = options.length;
   const add = () => {
-    const next = options.find(
-      ({ id, maxQuantity }) => picked.filter((asset) => asset.id === id).length < maxQuantity,
-    );
+    const next = options.find(({ id }) => !picked.some((asset) => asset.id === id));
     if (next === undefined) throw new Error(`已选完可变卖资产 ${id}`);
     const result = onIntent({
       type: "addBankruptcyAsset",
@@ -94,7 +92,7 @@ function SaleCard({
   } else {
     face = (
       <>
-        <TreasureArt treasure={{ id: option.id, ...option.treasure }} />
+        <TreasureArt treasure={{ id: option.id }} />
         <span className="bankruptcy-treasure-name">{option.name}</span>
       </>
     );
@@ -182,7 +180,7 @@ export function BankruptcyScroll({
   const [confirmingBankruptcy, setConfirmingBankruptcy] = useState(false);
   const groups = groupSales(assets, category);
   const gap = debt.amount - cash - selectedValue;
-  const maximum = assets.reduce((sum, { price, maxQuantity }) => sum + price * maxQuantity, 0);
+  const maximum = assets.reduce((sum, { price }) => sum + price, 0);
   const shortfall = debt.amount - cash - maximum;
   return (
     <>
@@ -290,7 +288,7 @@ export function BankruptcyScroll({
           {debt.creditorSeat === null
             ? "城池回到无主，珍宝销毁。"
             : `现金、城池与珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
-          名将回招募池。
+          已有技能随该诸侯离场。
         </ConfirmDialog>
       )}
     </>

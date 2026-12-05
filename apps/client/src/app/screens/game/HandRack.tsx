@@ -9,7 +9,7 @@ import { useLongPress } from "@app/hooks/use-long-press";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { getAudio } from "@app/fx/audio";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { jinnangCardOf, SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import type { ReactionCardOption } from "@dafung/core/protocol/reaction-choices";
 import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
@@ -193,6 +193,7 @@ export interface HandReactionWindow {
 export type RackInspection = { key: string; cardId: string; unavailableReason?: string };
 
 interface HandRackProps {
+  skillSwapUnavailable?: string;
   ref?: Ref<HTMLElement>;
   hand: readonly string[];
   playWindow?: HandPlayWindow;
@@ -204,6 +205,7 @@ interface HandRackProps {
 export const HandRack = memo(function HandRack({
   ref,
   hand,
+  skillSwapUnavailable,
   playWindow,
   reaction,
   detailKey,
@@ -274,7 +276,9 @@ export const HandRack = memo(function HandRack({
                   : "inspect";
             const unavailableReason =
               state === "inspect"
-                ? JINNANG_WRONG_PHASE
+                ? cardId === SKILL_SWAP_CARD && skillSwapUnavailable !== undefined
+                  ? skillSwapUnavailable
+                  : JINNANG_WRONG_PHASE
                 : option !== undefined && !option.available
                   ? jinnangUnavailableReason(option)
                   : undefined;

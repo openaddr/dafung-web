@@ -3,7 +3,7 @@
 // 基础记录(Player/PropertyHolding/LogEvent)集中于此。纯数据,无 DOM 依赖。
 import type { TurnPhase } from "./authority";
 import type { CityDamageEntry } from "./city-damage";
-import type { HeroSlot } from "./roster";
+import type { HeldSkill } from "./held-skills";
 import type { TreasureDef } from "./treasures";
 
 /** 一组火焰标记共用最近的施火者与当前周期的进度。 */
@@ -47,7 +47,8 @@ export interface Player {
   skipNextDraw: boolean;
   resting: boolean; // 体力耗竭休整中(见 GLOSSARY「休整」):skipTurns 消费完即回满体力,跳回合环消费
   properties: PropertyHolding[];
-  heroes: HeroSlot[]; // 麾下槽位(#785,ADR-0036):{heroId, 已授技(池序), 按技冷却账};上限 HERO_CAPACITY
+  heldSkills: HeldSkill[];
+  learnedSkillIds: string[];
   treasures: TreasureDef[]; // 持有的珍宝
   stamina: number; // 体力 0~100:补给、技能和伤害增减，归 0 触发耗竭(见 GLOSSARY.md;#130)
   jinnangHand: string[]; // 锦囊手牌(#122):暗置牌 id,内容仅本人可见(联机经投影,ADR-0016)
@@ -67,12 +68,7 @@ export const COMMAND_WARNING_REASONS = {
   targetUnavailable: "所选目标不可用",
   cancelUnavailable: "当前操作无法取消",
   jinnangUnavailable: "所提交的锦囊当前不可用",
-  heroSkillUnavailable: "所提交的主动技当前不可用",
-  bookStudyUnavailable: "所选技能书或名将不符合学习条件",
-  dismissalWrongPhase: "当前阶段不可遣散名将",
-  dismissalOutsideOwnDecision: "仅行动者自己的决策窗可遣散名将",
-  dismissalDuringSettlement: "清算期间不可主动遣散名将",
-  dismissalUnavailable: "所选名将当前不可遣散",
+  activeSkillUnavailable: "所提交的主动技当前不可用",
   tradeTreasureUnavailable: "所选珍宝不可用于交易",
   propertyInsufficientFunds: "银两不足",
   propertyNotOwned: "未持有该城",

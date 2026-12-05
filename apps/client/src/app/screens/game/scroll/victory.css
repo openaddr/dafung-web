@@ -184,8 +184,8 @@
   gap: 11px;
   min-height: 0;
 }
-.victory-art.has-heroes {
-  grid-template-columns: minmax(0, 1fr) auto;
+.victory-art:has(.victory-skills) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .victory-capital {
   display: grid;
@@ -214,53 +214,25 @@ p.victory-capital {
 .victory-capital figcaption span {
   color: var(--victory-paper-ink);
 }
-.victory-heroes {
+.victory-skills {
   display: flex;
-  align-items: end;
-  gap: 6px;
-  padding-bottom: 8px;
-}
-.victory-hero {
-  display: grid;
-  align-items: start;
-  gap: 3px;
-  width: clamp(32px, min(7.4vw, 16vh), 63px);
+  flex-wrap: wrap;
+  align-content: end;
+  gap: 4px 6px;
+  max-block-size: 100%;
+  overflow-y: auto;
   margin: 0;
-  padding: 3px;
+  padding: 0 0 6px;
+  color: var(--victory-paper-ink);
+  list-style: none;
+}
+.victory-skills li {
+  padding: 2px 5px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
-  background: var(--color-panel-hi);
-  box-shadow: var(--ink-shadow-sm);
-  color: var(--color-paper);
-  text-align: center;
-}
-.victory-hero .lihui {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  overflow: hidden;
-}
-.victory-hero .lihui img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top center;
-}
-.victory-hero .is-ph {
-  display: grid;
-  place-content: center;
-  gap: 2px;
-  color: var(--color-danger);
-  font-size: 9px;
-  line-height: 1.15;
-}
-.victory-hero .ph-xiang {
-  font-family: var(--font-brush);
-  font-size: 18px;
-}
-.victory-hero figcaption {
-  font-size: clamp(9px, 1.5vw, 12px);
-  line-height: 1.2;
+  font-family: var(--font-wenkai);
+  font-size: 13px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 .victory-facts {

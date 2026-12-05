@@ -12,6 +12,7 @@ import type { TreasureDef } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { giveTreasure } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
@@ -46,8 +47,9 @@ function finishSetup(e: GameEngine) {
   }
 }
 
-/** 放行出牌阶段(endTurn 后下家停在 AwaitingJinnang,不放牌零现金流)。 */
+/** 跨轮时确认各席真实候选，然后让过下家的出牌阶段。 */
 function passJinnang(e: GameEngine): GameEngine {
+  if (e.pendingRoundSkillDraft) answerRoundSkillDraft(e);
   while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
   return e;
 }
@@ -254,7 +256,6 @@ describe("对局日志现金对账(#617)", () => {
     // 买家清到零现金且无可变卖资产(仅留都城)→ 交涉清算后认破产,余现金 0 扫账
     buyer.cash = 0;
     buyer.treasures = [];
-    buyer.heroes = [];
     const capProp = e.board.at(buyer.capitalIndex)?.propertyId;
     buyer.properties = buyer.properties.filter((h) => h.propertyId === capProp);
     seller.treasures.push(tr("t8", 8));

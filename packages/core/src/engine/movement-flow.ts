@@ -1,13 +1,13 @@
 // 移动结算域(#323,ADR-0019 委托式拆分):行军三件(rollAndMove/marchTraverse/
 // settleMarchLanding,含拦检挂点/驻跸必停)、
 // 待决策落格定义(pendingLandDef)、地产决策命令(buyProperty/upgradeProperty/
-// endDecision)、落格结算(resolveLanding;resolveCityEvent/resolveProperty/
+// endDecision)、落格结算(resolveLanding;resolveProperty/
 // enterDecisionPhase 域内自洽不留壳)与都城补给(capitalSupplyOf;applyResupply
 // 域内自洽不留壳)。
 // 域逻辑=自由函数,首参接 GameEngine 直接读写引擎状态;GameEngine 侧保留同名公共
 // 方法薄委托(外部 importer 无感),packages/core/src/engine/authority.ts「回合状态机」区段。
 // 跨域往返统一经壳上薄委托:抽宝拼点 g.drawTreasureAt(珍宝城落格固定事件位,#825)、escrow 清算
-// g.payOrLiquidate、招贤 g.tryRecruitHero。抽牌经 drawJinnangTraced、开拦检窗经
+// g.payOrLiquidate。抽牌经 drawJinnangTraced、开拦检窗经
 // openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
@@ -24,7 +24,7 @@ import {
   type MarchArrivedBody,
 } from "./game-events";
 import { CAPITAL_STAMINA_RECOVERY_RATE, SIGN_FACES, STAMINA_MAX } from "./constants";
-import { heroDieFaces } from "./skills";
+import { skillDieFaces } from "./skills";
 import type { CommandWarningCode, Player } from "./model";
 import type { TileDef } from "./board";
 
@@ -100,7 +100,7 @@ export function rollAndMove(g: GameEngine): void {
   const mover = g.activePlayer;
   g.dispatchMoment("BeforeMarch", { subject: g.activeIndex }); // 时机·BeforeMarch:掷骰前(行军加成挂点,如周瑜 moveBonus)
   g.dispatchMoment("BeforeRoll", { subject: g.activeIndex }); // 时机·BeforeRoll:掷骰前、BeforeMarch 之后(骰子机制系技能挂点,与 BeforeMarch 的语义区分见 timing.ts)
-  const roll = g.dice.roll(heroDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者七面
+  const roll = g.dice.roll(skillDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者七面
   g.lastRoll = roll;
   g.dispatchMoment("DieRolled", { subject: g.activeIndex, die: roll.die }); // 时机·DieRolled:骰面已定(张星彩 gainIfFace 等)
   const bonus = g.takeMarchBonus();
@@ -363,47 +363,15 @@ export function resolveLanding(g: GameEngine): void {
     return;
   }
   const tile = g.board.at(mover.position);
-  // 固定事件解毕重入时消费 pendingCityEvent，直接进入城池交易链。
-  if (g.pendingCityEvent) {
-    g.pendingCityEvent = false;
-  } else if (tile.event != null) {
-    resolveCityEvent(g, mover, tile);
-    return;
+  switch (tile.event) {
+    case "market":
+      if (applyMarketSwing(g, mover, tile) === "liquidating") return;
+      break;
+    case "treasure":
+      g.drawTreasureAt(mover, tile.name);
+      break;
   }
   resolveProperty(g, mover, tile);
-}
-
-/** 特殊城池固定事件结算(#823/#824/#825,ADR-0037;#826 起盘面唯一事件承载):
- *  招贤/商市与探宝抽宝拼点(treasure-flow drawTreasureAt 域),解毕续跑
- *  交易链(continueCityEvent)。招贤池空或麾下满员时交易链照常;商市行情
- *  致清算/破产则中断落格;探宝已先行结算,交易链中
- *  清算/破产不再抑制它(#825 语义位移)。 */
-function resolveCityEvent(g: GameEngine, mover: Player, tile: TileDef): void {
-  switch (tile.event) {
-    case "hero": {
-      g.lastLandOutcome = { kind: "Noop" };
-      g.turnPhase = "Land";
-      g.tryRecruitHero(mover);
-      g.pendingCityEvent = true;
-      emitLandingResolved(g, "AwaitingHeroPick");
-      return;
-    }
-    case "market":
-      if (applyMarketSwing(g, mover, tile) !== "settled") return; // 清算/破产中断落格
-      continueCityEvent(g);
-      return;
-    case "treasure":
-      g.drawTreasureAt(mover, tile.name); // 探宝=珍宝城固定事件本体(#825,不收口回合)
-      continueCityEvent(g); // 探宝毕续跑交易链
-      return;
-  }
-}
-
-/** 固定事件解毕续跑交易链(#824):置待续跑标记 → resolveLanding 重入。 */
-function continueCityEvent(g: GameEngine): void {
-  g.pendingCityEvent = true;
-  g.turnPhase = "Land";
-  g.resolveLanding();
 }
 
 /** 商市城固定事件体(#824/#826):随机行情波动 ±100~200(简化版;完整买/卖/持股系统留

@@ -1,40 +1,31 @@
 import type { CSSProperties } from "react";
-import { heroById } from "@dafung/core/engine/heroes";
 import type { ActiveSkillDef } from "@dafung/core/engine/skills";
-import { Lihui } from "./HeroCardFace";
 import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
 import { MATCH_CARD_ART_ATLAS } from "./jinnang-art";
 import "./match-skill-card.css";
 
-const SKILL_ART = new Map<string, { column: 3; row: 0 | 1; alt: string }>([
-  ["huogong", { column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" }],
-  ["zhenji", { column: 3, row: 1, alt: "华佗画像" }],
-]);
+/** 按已接入的主动技效果选画心，扩展技能沿用其效果的画面。 */
+const SKILL_ART = {
+  fireBlast: { column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" },
+  relief: { column: 3, row: 1, alt: "行医施救的医者" },
+  warDrum: { column: 1, row: 0, alt: "带红缨的骑手策马疾驰" },
+} as const satisfies Record<ActiveSkillDef["kind"], { column: number; row: number; alt: string }>;
 
 export function MatchSkillCardFace({
-  heroId,
   skill,
   cooldownLeft,
   size,
 }: {
-  heroId: string;
   skill: ActiveSkillDef;
   cooldownLeft: number;
   size?: "standard" | "detail";
 }) {
-  const hero = heroById(heroId);
-  const artwork = SKILL_ART.get(skill.id);
+  const artwork = SKILL_ART[skill.kind];
   return (
     <MatchCardFrame
       name={skill.name}
       size={size}
-      art={
-        artwork === undefined ? (
-          <Lihui src={hero.image} name={hero.name} />
-        ) : (
-          <MatchCardAtlasArt src={MATCH_CARD_ART_ATLAS} {...artwork} />
-        )
-      }
+      art={<MatchCardAtlasArt src={MATCH_CARD_ART_ATLAS} {...artwork} />}
     >
       {cooldownLeft > 0 && (
         <>

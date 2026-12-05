@@ -57,12 +57,12 @@ function assertInvariants(e: GameEngine, tag: string): void {
       p.isBankrupt &&
       (p.properties.length > 0 ||
         p.treasures.length > 0 ||
-        p.heroes.length > 0 ||
+        p.heldSkills.length > 0 ||
         p.jinnangHand.length > 0 ||
         p.capitalIndex !== -1)
     )
       throw new Error(
-        `不变量违规·破产无残留:${who} 残留城${p.properties.length}/宝${p.treasures.length}/将${p.heroes.length}/囊${p.jinnangHand.length}/都城位${p.capitalIndex}`,
+        `不变量违规·破产无残留:${who} 残留城${p.properties.length}/宝${p.treasures.length}/技${p.heldSkills.length}/囊${p.jinnangHand.length}/都城位${p.capitalIndex}`,
       );
   }
   // 锦囊守恒(retro 2026-10-17):每张牌全程只存在一处(手牌/牌库/弃堆),按 id 计数

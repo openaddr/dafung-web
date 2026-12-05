@@ -1,11 +1,5 @@
 import { expect, it } from "bun:test";
-import {
-  armHero,
-  giveJinnang,
-  grantProperty,
-  placePlayer,
-  setDefense,
-} from "@dafung/core/engine/planter";
+import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/core/engine/planter";
 import type { EventBatchMsg, ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
@@ -31,7 +25,7 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
     grantProperty(engine, 1, "prop-hanzhong", 1);
     setDefense(engine, 1, "prop-hanzhong", 39);
     grantProperty(engine, 0, "prop-xianyang", 1);
-    armHero(engine, 1, "dengai", ["chubianbujing"]);
+    engine.gainSkill(1, "chubianbujing");
   });
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);

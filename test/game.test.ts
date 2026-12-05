@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -5,9 +6,8 @@ import { createDice } from "@dafung/core/engine/dice";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { netWorth } from "@dafung/core/engine/networth";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { botAct } from "@dafung/core/engine/bot";
-import { testEngine, armHero } from "@dafung/core/engine/testing";
+import { testEngine } from "@dafung/core/engine/testing";
 import { pinDice, setJinnangPiles } from "@dafung/core/engine/planter";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
  *  pass 不掷骰,骰流与断言不受扰。 */
@@ -117,7 +117,6 @@ function autoResolve(e: GameEngine) {
   let guard = 0;
   while (e.turnPhase !== "Roll" && e.turnPhase !== "GameOver" && guard++ < 20) {
     if (e.turnPhase === "AwaitingDecision") e.endDecision();
-    else if (e.turnPhase === "AwaitingHeroPick") e.resolveHeroPick(0);
     else if (e.turnPhase === "AwaitingTreasureOwner") e.resolveTreasureOwner({ type: "skip" });
     else if (e.turnPhase === "AwaitingBankruptcySettle") e.declareBankruptcy();
     else break;
@@ -189,23 +188,21 @@ describe("回合与胜负", () => {
   });
 });
 
-describe("名将(英雄)", () => {
-  const hero = (id: string) => HEROES.find((h) => h.id === id)!;
-
-  it("张星彩·moveBonus:移动步数 +1(#1390 周瑜池换血后疾行随张星彩池,载体随池)", () => {
+describe("诸侯技能", () => {
+  it("疾行令本席行军步数加一", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    armHero(e, e.activePlayer, hero("zhangxingcai"), ["jixing"]); // 窄授疾行(整池的掷金/擂鼓与本例无关)
+    e.gainSkill(e.activeIndex, "jixing");
     passJinnang(e).rollAndMove();
     const rollLog = e.log.filter((ev) => ev.category === "roll").pop()!;
     expect(rollLog.detail).toContain("bonus=1");
   });
 
-  it("张星彩·onAnyRoll:掷出 6 时持有者 +20,非 6 不触发", () => {
+  it("掷金在掷出 6 时令持有者得 20 两", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const holder = e.players[1];
-    armHero(e, holder, hero("zhangxingcai"));
+    e.gainSkill(1, "zhijin");
     const cash0 = holder.cash;
     e.dispatchMoment("DieRolled", { subject: 0, die: 6 });
     expect(holder.cash).toBe(cash0 + 20);
@@ -218,28 +215,13 @@ describe("名将(英雄)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const holder = e.players[1];
-    // 池收窄到受试技(#1378 曹丕池换血={放逐,行殇}:渔利现役单属诸葛亮,受试布场
-    // 经 armHero 指定技直授;整池直授会让可选技待决入队,干扰 +50 精确断言)
-    armHero(e, holder, hero("caopi"), ["yuli"]);
+    e.gainSkill(1, "yuli");
     const cash0 = holder.cash;
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(holder.cash).toBe(cash0 + 50);
     const cash1 = holder.cash;
     e.dispatchMoment("CashLost", { subject: 1 }); // 自己失财 → 不触发
     expect(holder.cash).toBe(cash1);
-  });
-
-  it("招贤纳士:三选一 → 选一位获得名将", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const picker = e.activePlayer;
-    expect(picker.heroes.length).toBe(0);
-    e.tryRecruitHero(picker); // 公共招贤步骤
-    expect(e.turnPhase).toBe("AwaitingHeroPick");
-    expect(e.offeredHeroes.length).toBe(3); // 池有 3 位 → 三选一
-    e.resolveHeroPick(0);
-    expect(picker.heroes.length).toBe(1); // resolveHeroPick → endTurn 切了玩家,用 picker 引用
-    expect(picker.heroes[0].skillIds.length).toBeGreaterThan(0); // 已授技(#785 槽位):招得之将必带授技
   });
 
   it.each([6, 8])("%i 席由首位选都者先行，再按座次走完整轮", (seatCount) => {
@@ -259,6 +241,7 @@ describe("名将(英雄)", () => {
       autoResolve(e);
     }
     expect(e.round).toBe(2);
+    answerRoundSkillDraft(e);
     expect(e.activeIndex).toBe(first);
     expect(e.turnNumber).toBe(seatCount + 1);
   });

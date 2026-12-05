@@ -3,7 +3,7 @@ import { extractBatchEvents } from "@app/fx/event-extract";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armBankrupt, armHero, armPhase, pinDice, setCash } from "@dafung/core/engine/planter";
+import { armBankrupt, armPhase, pinDice, setCash } from "@dafung/core/engine/planter";
 import { checkVictory } from "@dafung/core/engine/victory";
 import rawMap from "../packages/core/maps/guanzhong.json";
 
@@ -28,7 +28,7 @@ function atTurnEnd(cash: number[]): GameEngine {
 
 it("最高现金并列者拼点，只有最高同点者重掷并公开全部签面", () => {
   const engine = atTurnEnd([31000, 32000, 32000, 32000]);
-  armHero(engine, 3, "zhouyu", ["yingzi"]);
+  engine.gainSkill(3, "yingzi");
   pinDice(engine, "duel", [6, 4, 6, 5, 7]);
 
   expect(checkVictory(engine)).toEqual({ winner: engine.players[3], reason: "TargetNetWorth" });

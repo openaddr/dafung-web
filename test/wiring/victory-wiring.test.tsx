@@ -16,10 +16,8 @@ import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
-import { heroById } from "@dafung/core/engine/heroes";
 import {
   armDebt,
-  armHero,
   armLanding,
   armPhase,
   grantProperty,
@@ -273,8 +271,8 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "EndTurn" });
   setCash(engine, 0, 30480);
   setCash(engine, 1, 32000);
-  armHero(engine, 0, "zhouyu");
-  for (const id of ["simayi", "caoren", "dengai"]) armHero(engine, 1, id);
+  engine.gainSkill(0, "huogong");
+  for (const id of ["qingnang", "yingzi", "leigu"]) engine.gainSkill(1, id);
   const controller = mount(engine);
   const sounds = observeSounds();
   expect(find(T.victoryScreen) === null).toBe(true);
@@ -309,10 +307,11 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   const victory = find(T.victoryScreen)!;
   expect(victory.textContent).toContain(`都城 ${capital.name}`);
   expect(find(TESTIDS.cityLedgerThumb(capital.propertyId!), victory) !== null).toBe(true);
-  expect(Array.from(victory.querySelectorAll("img"), (img) => img.getAttribute("src"))).toEqual([
-    heroById("simayi").image,
-    "/assets/heroes/v27-caoren.webp",
-    "/assets/heroes/v27-dengai.webp",
+  const skills = victory.querySelector('[aria-label="胜者技能"]');
+  expect(Array.from(skills!.querySelectorAll("li"), (item) => item.textContent)).toEqual([
+    "青囊",
+    "英姿",
+    "擂鼓",
   ]);
 
   const tap = (id: string, scope: ParentNode = document) => {
@@ -472,7 +471,6 @@ it.each(["待播", "在飞", "作废"] as const)(
       effect: "test-victory-income-choice",
     };
     EFFECTS[choice.effect] = defineChoiceEffect("CashGained", (_engine, ctx) => ({
-      heroId: ctx.slotHeroId,
       skillId: ctx.skillId,
       ownerSeat: ctx.owner,
       subjectSeat: ctx.subject,
@@ -485,7 +483,7 @@ it.each(["待播", "在飞", "作废"] as const)(
       armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
       grantProperty(engine, 0, "prop-youzhou", 1);
       setCash(engine, 0, engine.targetNetWorth - 54);
-      armHero(engine, 0, "caopi", [choice.id]);
+      engine.gainSkill(0, choice.id);
       const controller = mount(engine);
       const sounds = observeSounds();
       const income = () => {
@@ -585,7 +583,7 @@ it("归账等待被切前后台作废时，胜利画卷照常出现，旧铜钱�
   expect(sounds).toEqual([]);
 });
 
-it("减少动态效果时，恢复双席无将胜局立即显示实际都城、终榜及可点入口", () => {
+it("减少动态效果时，恢复胜者未持技能的双席对局时立即显示实际都城、终榜及可点入口", () => {
   const engine = seedEngine(["魏", "蜀"]);
   const debtor = engine.activePlayer;
   dom.settings.device.prefersReducedMotion = "reduce";

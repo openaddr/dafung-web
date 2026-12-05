@@ -1,11 +1,13 @@
+import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import type { EnginePhase, SetupPhase, TurnPhase, VictoryReason } from "../engine/authority";
 import type { Board, MovePath } from "../engine/board";
 import type { ChoiceOption, PendingSkillChoice } from "../engine/choices";
 import type { CityDamageEntry } from "../engine/city-damage";
 import type { DiceRoll } from "../engine/dice";
 import type { GameEvent } from "../engine/game-events";
+import type { HeldSkill } from "../engine/held-skills";
 import type { MatchStatistics } from "../engine/match-statistics";
-import type { PendingHeroSkill, PendingJinnang } from "../engine/jinnang-execution";
+import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { CityBurning, LogEvent, Player } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
 import { netWorth } from "../engine/networth";
@@ -21,28 +23,11 @@ export interface SeatHolding {
   damageRanking: readonly CityDamageEntry[];
 }
 
-/** 麾下槽位保存已授技能和冷却账，展示信息按 heroId 回查。 */
-export interface SeatHero {
-  heroId: string;
-  skillIds: string[];
-  lastFired: Record<string, number>;
-  marks?: Record<string, number>;
-}
-
-export interface SeatRecruit {
-  id: string;
-  name: string;
-  image: string;
-  skillIds: string[];
-}
-
 export interface SeatTreasure {
   id: string;
   name: string;
   level: number;
   desc?: string;
-  kind?: "normal" | "book";
-  skillId?: string;
 }
 
 export function seatHoldingOf({
@@ -67,21 +52,12 @@ export function seatHoldingOf({
   };
 }
 
-export function seatTreasureOf({
-  id,
-  name,
-  level,
-  desc,
-  kind,
-  skillId,
-}: SeatTreasure): SeatTreasure {
+export function seatTreasureOf({ id, name, level, desc }: SeatTreasure): SeatTreasure {
   return {
     id,
     name,
     level,
     ...(desc === undefined ? {} : { desc }),
-    ...(kind === undefined ? {} : { kind }),
-    ...(skillId === undefined ? {} : { skillId }),
   };
 }
 
@@ -101,7 +77,7 @@ export interface PublicPlayerRecord {
   skipNextDraw: boolean;
   resting: boolean;
   properties: SeatHolding[];
-  heroes: SeatHero[];
+  heldSkills: HeldSkill[];
   treasures: SeatTreasure[];
   stamina: number;
 }
@@ -128,17 +104,7 @@ export function publicPlayerRecordOf(player: Player): PublicPlayerRecord {
     skipNextDraw: player.skipNextDraw,
     resting: player.resting,
     properties: player.properties.map(seatHoldingOf),
-    heroes: player.heroes.map(({ heroId, skillIds, lastFired, marks }) => {
-      // 技能标记全零与未启技的空容器使用同一序列化形状。
-      const nonzero =
-        marks === undefined ? [] : Object.entries(marks).filter(([, value]) => value !== 0);
-      return {
-        heroId,
-        skillIds: [...skillIds],
-        lastFired: { ...lastFired },
-        ...(nonzero.length === 0 ? {} : { marks: Object.fromEntries(nonzero) }),
-      };
-    }),
+    heldSkills: player.heldSkills.map((skill) => ({ ...skill })),
     treasures: player.treasures.map(seatTreasureOf),
     stamina: player.stamina,
   };
@@ -159,9 +125,11 @@ export interface SeatReaction {
   answers: SeatReactionAnswer[];
 }
 
-/** 权威投影提供的招贤候选及诊断所用的原始选项行。 */
+/** 权威提供的逐席决策与诊断选项。 */
 export interface SeatDecisionDetails {
-  offeredHeroes: SeatRecruit[];
+  roundSkillDraft: RoundSkillDecision | null;
+  /** 本席持有随机应变且缺少旧技或新候选时，离开出牌阶段后仍可查原因。 */
+  skillSwapUnavailable?: string;
   choices: ChoiceOption[];
 }
 
@@ -200,7 +168,7 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   lastRoll: DiceRoll | null;
   lastMove: MovePath | null;
   pendingJinnang: PendingJinnang | null;
-  pendingSkill: PendingHeroSkill | null;
+  pendingSkill: PendingActiveSkill | null;
   pendingSkillChoices?: PendingSkillChoice[];
   pendingReaction: SeatReaction | null;
   jinnangDeckCount: number;

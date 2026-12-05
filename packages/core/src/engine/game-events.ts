@@ -8,10 +8,10 @@
 //
 // 产出两口:
 //  1. 时机映射(MOMENT_EVENT_FACTORIES):时机总线 dispatchMoment 是引擎的「转移宣告
-//     总线」——回合相位/掷骰/驻跸/购地/升级/招募/得宝/售宝/破产/出牌宣布在派发点同步
+//     总线」——回合相位/掷骰/驻跸/购地/升级/得宝/售宝/破产/出牌宣布在派发点同步
 //     产出事件。词汇表未登记的时机(BeforeMarch/PassedPlayer 等前置钩子与高频途经点)
 //     不产出;新增事件种类优先在此表加一行(加时机三步的最后一步顺带落地)。
-//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、名将技能、抽锦囊、体力变更、
+//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、诸侯技能、抽锦囊、体力变更、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, TurnPhase, VictoryReason } from "./authority";
 import type { ChoiceOption, PendingSkillChoice } from "./choices";
@@ -28,7 +28,6 @@ import type {
 } from "./city-damage";
 import type { CityBurning } from "./model";
 import { findHolding } from "./player";
-import { heroSlotOf } from "./roster";
 import { netWorth } from "./networth";
 import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
 import {
@@ -42,18 +41,17 @@ import {
  *  #1377 随壳行数锁(#325 只减不增)迁入战报词汇域;消费=authority.submitCommand
  *  命令行落账,权威单点不变。 */
 export const CMD_BRIEF: Record<GameCommand["type"], string> = {
+  resolveSkillSwap: "随机应变",
   rollAndMove: "行军",
   buyProperty: "购地",
   upgradeProperty: "城防升级",
   endDecision: "放弃",
-  resolveHeroPick: "招募",
   resolveTreasureOwner: "珍宝交易",
   declareBankruptcy: "认破产",
   confirmBankruptcySettle: "出售并清偿",
   useJinnang: "用锦囊",
-  useHeroSkill: "出技",
-  useBookSkill: "用书学技",
-  dismissHero: "遣散",
+  useSkill: "出技",
+  chooseRoundSkill: "确认轮首技能",
   respondReaction: "反应窗应答",
   respondSkillChoice: "技能发动抉择",
 };
@@ -100,6 +98,7 @@ export interface RoundEndedBody {
 /** 一轮开始(round +1 后,subject=锚点座位)。 */
 export interface RoundStartedBody {
   kind: "roundStarted";
+  activeIndex: number;
 }
 /** 终局(胜负判定确定;subject=胜者,reason=判定依据)。异常终局(#642,winReason=
  *  "aborted")同 kind 走本词汇:无胜者(winner=null),subject=派发主体(activeIndex)
@@ -125,11 +124,10 @@ export interface MarchArrivedBody {
   interceptedBy?: { seat: number; cardId: string };
 }
 /** 落格结算落定:城池及固定事件效果落账后,权威宣告最终相位及决策载荷。
- *  行军到达只负责落位,客户端不得在效果落账前推演购地/扩军/珍宝交涉。
- *  招募候选仍由既有 AwaitingHeroPick 校准同步,本事件只携落格公开事实。 */
+ *  行军到达只负责落位,客户端不得在效果落账前推演购地/扩军/珍宝交涉。 */
 export interface LandingResolvedBody {
   kind: "landingResolved";
-  turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner" | "AwaitingHeroPick";
+  turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner";
   pendingLand: PendingLand | null;
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
   outcome: LandOutcomeSnapshot & { ownerSeat: number | null };
@@ -305,42 +303,22 @@ export interface AssetTransferredBody {
   holding: SeatHolding | null;
   conquest?: CityDamageOrigin;
 }
-/** 招募得将，副本按权威交付的已授技能建槽。 */
-export interface HeroRecruitedBody {
-  kind: "heroRecruited";
-  heroId: string;
-  skillIds: string[];
+/** 诸侯习得一项技能，可在同次结算中换下一项旧技。 */
+export interface SkillGainedBody {
+  kind: "skillGained";
+  skillId: string;
+  replacedSkillId: string | null;
 }
-/** 玩家破产出局(善后完成:名将已释放、资产已转债主;creditorSeat=债主座位,
+/** 玩家破产出局(善后完成:持技已清空、资产已转债主;creditorSeat=债主座位,
  *  null=无债主归银行/销毁——#384 随派发点 finalizeBankruptcy 传参接线)。 */
 export interface PlayerBankruptBody {
   kind: "playerBankrupt";
   creditorSeat: number | null;
 }
-/** 用书学技(#1146):seat=习得者,heroId=槽定位,skillId=习得之技,treasureId=消耗的
- *  技能书实例(技能书=「此技习得器」,书随学技出册;书名/技名客户端按表回查,不随事件
- *  重复携带)。折叠面据此槽内池序入技+珍宝位出册。 */
-export interface SkillLearnedBody {
-  kind: "skillLearned";
-  heroId: string;
-  skillId: string;
-  treasureId: string;
-  skillIds: string[];
-}
-/** 遣散(#1147):seat=遣散者,heroId=麾下槽定位,skillIds=遣散时已学技(=同批逐册
- *  折书明细;书 id=skillbook-<skillId> 由印书单源 makeSkillBook 派生,不另携带)。
- *  折叠面据此整槽出麾下+招募池划名;折书入位由同批 treasureGained 各自折(珍宝现通路
- *  零特判)。显式 emit(遣散域结算点,非触发时机——不进 MOMENTS、无 scope/冷却语义)。 */
-export interface HeroDismissedBody {
-  kind: "heroDismissed";
-  heroId: string;
-  skillIds: string[];
-}
-/** 名将被动技击发(#384):时机技能经 scope/冷却/条件过滤后效果落账成功的瞬间;
+/** 被动技击发(#384):时机技能经 scope/冷却/条件过滤后效果落账成功的瞬间;
  *  seat=技属主,技参数(步数/金额等)由技表 skills.ts 按 skillId 现查,不入事件。 */
 export interface SkillFiredBody {
   kind: "skillFired";
-  heroId: string;
   skillId: string;
   moment: GameMoment;
 }
@@ -353,49 +331,39 @@ export interface SkillChoiceOpenedBody {
 
 export interface SkillMarksChangedBody {
   kind: "skillMarksChanged";
-  heroId: string;
   skillId: string;
   marks: number;
 }
 
 export interface SkillChoiceAnsweredBody {
   kind: "skillChoiceAnswered";
-  heroId: string;
   skillId: string;
   targetSeat: number | null;
   skipTurns: number | null;
   remainingMarks: number | null;
   resumePhase: TurnPhase;
 }
-/** 名将主动技发动(#384,#188 档 3 三类;#1388 T2 火攻定向化定形 kind=fireBlast/relief/warDrum);
- *  seat=发动者,heroId=属主槽定位(#785 槽位化:冷却账内嵌槽,折叠按 heroId 定槽记账,
- *  同名技多槽不串账);费用/加成等技参数由技表 skills.ts 按 skillId 现查。
- *  判别联合(#1388 T2,零兜底:漏传目标在类型层面不可表达,#585 口径)——
- *  fireBlast=城目标域,body 必带目标城(targetPropertyId+targetTileIndex,fold/指向线锚
- *  城格两处消费);relief=席位域必带 targetSeat;warDrum=none 域无目标字段。 */
+/** 主动技发动。seat 定位技能属主，火攻公开目标城，赈济公开目标席与费用。 */
 export interface FireBlastSkillBody {
-  kind: "heroSkillActivated";
-  heroId: string;
+  kind: "skillActivated";
   skillId: string;
   skillKind: "fireBlast";
   targetPropertyId: string;
   targetTileIndex: number;
 }
 export interface ReliefSkillBody {
-  kind: "heroSkillActivated";
-  heroId: string;
+  kind: "skillActivated";
   skillId: string;
   skillKind: "relief";
   targetSeat: number;
   cost: number;
 }
 export interface WarDrumSkillBody {
-  kind: "heroSkillActivated";
-  heroId: string;
+  kind: "skillActivated";
   skillId: string;
   skillKind: "warDrum";
 }
-export type HeroSkillActivatedBody = FireBlastSkillBody | ReliefSkillBody | WarDrumSkillBody;
+export type SkillActivatedBody = FireBlastSkillBody | ReliefSkillBody | WarDrumSkillBody;
 /** 城池摸牌锚定实际离开或停下的城格。 */
 export type JinnangDrawSource =
   | { reason: "turnStart" }
@@ -531,6 +499,7 @@ export type GameEventBody =
   | TurnEndedBody
   | TurnStartedBody
   | RoundEndedBody
+  | { kind: "roundSkillDraftOpened" }
   | RoundStartedBody
   | GameOverBody
   | DiceRolledBody
@@ -560,15 +529,13 @@ export type GameEventBody =
   | BankruptcySettledBody
   | BankruptcySweptBody
   | AssetTransferredBody
-  | HeroRecruitedBody
+  | SkillGainedBody
   | PlayerBankruptBody
-  | HeroDismissedBody
-  | SkillLearnedBody
   | SkillFiredBody
   | SkillChoiceOpenedBody
   | SkillMarksChangedBody
   | SkillChoiceAnsweredBody
-  | HeroSkillActivatedBody
+  | SkillActivatedBody
   | JinnangDrawnBody
   | JinnangReshuffledBody
   | JinnangExhaustedBody
@@ -578,6 +545,7 @@ export type GameEventBody =
   | ExhaustionResolvedBody
   | JinnangTargetStepChangedBody
   | JinnangAnnouncedBody
+  | { kind: "skillSwapOpened" }
   | JinnangPhaseResumedBody
   | ReactionOpenedBody
   | ReactionAnsweredBody
@@ -599,6 +567,7 @@ export const GAME_EVENT_KINDS = [
   "turnEnded",
   "turnStarted",
   "roundEnded",
+  "roundSkillDraftOpened",
   "roundStarted",
   "gameOver",
   "diceRolled",
@@ -628,14 +597,13 @@ export const GAME_EVENT_KINDS = [
   "bankruptcySettled",
   "bankruptcySwept",
   "assetTransferred",
-  "heroRecruited",
+  "skillGained",
   "playerBankrupt",
   "skillFired",
   "skillChoiceOpened",
   "skillMarksChanged",
   "skillChoiceAnswered",
-  "skillLearned",
-  "heroSkillActivated",
+  "skillActivated",
   "jinnangDrawn",
   "jinnangReshuffled",
   "jinnangExhausted",
@@ -645,6 +613,7 @@ export const GAME_EVENT_KINDS = [
   "exhaustionResolved",
   "jinnangTargetStepChanged",
   "jinnangAnnounced",
+  "skillSwapOpened",
   "jinnangPhaseResumed",
   "reactionOpened",
   "reactionAnswered",
@@ -705,7 +674,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
   TurnEnd: () => ({ kind: "turnEnded" }),
   TurnStart: () => ({ kind: "turnStarted" }),
   RoundEnd: () => ({ kind: "roundEnded" }),
-  RoundStart: () => ({ kind: "roundStarted" }),
+  RoundStart: (g) => ({ kind: "roundStarted", activeIndex: g.activeIndex }),
   GameOver: (g) => ({
     kind: "gameOver",
     reason: g.winReason,
@@ -755,15 +724,6 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     treasureId: requireMomentField(ctx.treasureId, "TreasureSold.treasureId"),
     amount: requireMomentField(ctx.amount, "TreasureSold.amount"),
   }),
-  HeroRecruited: (g, ctx) => {
-    const heroId = requireMomentField(ctx.heroId, "HeroRecruited.heroId");
-    // skillIds=本次授技(#785):槽已由授技单点建好,按 heroId 定槽读已授技;查无=数据 bug
-    return {
-      kind: "heroRecruited",
-      heroId,
-      skillIds: [...heroSlotOf(g.players[ctx.subject], heroId).skillIds],
-    };
-  },
   PlayerBankrupt: (_g, ctx) => ({
     kind: "playerBankrupt",
     creditorSeat: requireMomentField(ctx.creditorSeat, "PlayerBankrupt.creditorSeat"),

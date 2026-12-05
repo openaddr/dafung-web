@@ -1,5 +1,5 @@
 // 收口边界事务性(#649):endTurn 入口先拨离 Awaiting* 相位,再进 TurnEnd 时机派发
-// 同步抛错点。守住什么——域收口范式「清载荷 → endTurn」(宝物交涉 skip / 招贤选定,
+// 同步抛错点。守住什么——域收口范式「清载荷 → endTurn」(宝物交涉 skip,
 // 三相位同构)遇入口同步抛错时,引擎不得滞留「已清载荷未拨相位」失配态(#640 病灶态
 // 的结构性残余,驱动链下一拍连环崩=无声软锁);异常必须照炸(零兜底)。
 // (延期问询排空抛错点已随问询线退役,#1065。)
@@ -7,9 +7,7 @@ import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig, TurnPhase } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
-import type { HeroDef } from "@dafung/core/engine/heroes";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { armHero, sweepTestHeroes } from "@dafung/core/engine/testing";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -30,7 +28,7 @@ function makeEngine(seed = 42, seats: SeatConfig[] = SEATS2): GameEngine {
   return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
 }
 
-/** 开好局并清掉开局锦囊卷轴,回到常规相位(范式同 hero-skill 测试)。 */
+/** 开好局并清掉开局锦囊卷轴,回到常规相位。 */
 function prepared(seed?: number, seats?: SeatConfig[]) {
   const e = makeEngine(seed, seats);
   e.beginCapitalSelection();
@@ -53,7 +51,7 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
 /** 相位读经函数取值:破除 TS 对 e.turnPhase 的赋值字面量收窄(收窄后 toBe 只收窄字面型)。 */
 const phaseOf = (e: GameEngine): TurnPhase => e.turnPhase;
 
-/** 挂一枚 TurnEnd 时机坏技(效果 id 查无注册,派发时当场炸)的名将给座位 0。
+/** 挂一枚 TurnEnd 时机坏技(效果 id 查无注册,派发时当场炸)给座位 0。
  *  坏技先注册进技表(ADR-0036:池引用必须可解析),afterEach 精确清退。 */
 const injectedSkills: TriggerSkill[] = [];
 afterEach(() => {
@@ -63,10 +61,9 @@ afterEach(() => {
     if (idx < 0) throw new Error(`测试技 ${s.id} 不在注册表(状态机 bug)`);
     SKILLS.splice(idx, 1);
   }
-  sweepTestHeroes(); // 麾下布场的合成名将同步清退(#785 armHero 配对)
 });
 
-function armBrokenTurnEndSkill(e: GameEngine): void {
+function registerBrokenTurnEndSkill(): string {
   const skill: TriggerSkill = {
     id: "test-shoukou-boom-skill",
     name: "收口爆",
@@ -78,19 +75,14 @@ function armBrokenTurnEndSkill(e: GameEngine): void {
   };
   SKILLS.push(skill);
   injectedSkills.push(skill);
-  const hero: HeroDef = {
-    id: "test-shoukou-boom",
-    name: "测试·收口爆",
-    image: "",
-    skillPool: [skill.id],
-  };
-  armHero(e, e.players[0], hero); // 合成将登记+入麾下(#785 槽位布场)
+  return skill.id;
 }
 
 describe("endTurn 收口边界事务性(#649)", () => {
   it("宝物交涉 skip 收口遇 TurnEnd 派发抛错:异常照炸,相位已拨 EndTurn,不滞留「已清载荷未拨相位」失配态", () => {
+    const skillId = registerBrokenTurnEndSkill();
     const e = prepared();
-    armBrokenTurnEndSkill(e);
+    e.gainSkill(0, skillId);
     const mover = e.activePlayer;
     const plain = e.board.tiles.findIndex((t) => t.event !== "treasure"); // 落普通城:交涉终端=直 endTurn(#825 移交清单:T2 起旧判定已空转,T3 改读 event)
     mover.position = plain;

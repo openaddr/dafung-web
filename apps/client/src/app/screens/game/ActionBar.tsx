@@ -1,7 +1,7 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
-import { SkillReading } from "./HeroResourcePanel";
+import { SkillReading } from "./SkillResourcePanel";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -17,7 +17,7 @@ interface ActionBarProps {
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
-  skillCard?: { heroId: string; skillId: string };
+  skillCard?: { skillId: string };
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;

@@ -1,5 +1,5 @@
 // 骰子:可注入随机种子以便测试。单骰 1–面数(面数参数化,#1390):缺省六面;持英姿者
-// 七面——面数唯一单源 = skills.ts `heroDieFaces`(持有状态从麾下槽位已授技推导),
+// 七面，面数由 skills.ts 的 skillDieFaces 按本席持技推导，
 // 掷骰调用方显式传参,本文件不查技能(叶子模块零反向依赖)。钉骰契约(planter.ts
 // pinDice):钉值 > 本次掷骰面数 = 消费点响亮炸点名(7 仅持英姿可达)。
 
@@ -35,7 +35,7 @@ function mulberry32(seed: number): {
 }
 
 export interface Dice {
-  /** 掷骰:faces 缺省 = DEFAULT_DIE_FACES(六面);掷骰调用方按 skills.heroDieFaces
+  /** 掷骰:faces 缺省 = DEFAULT_DIE_FACES(六面);掷骰调用方按 skills.skillDieFaces
    *  显式传参(持英姿者 7,#1390)。 */
   roll(faces?: number): DiceRoll;
   /** 返回 1–面数，供拼点等单骰结算复用（faces 语义同 roll）。 */
@@ -115,8 +115,7 @@ export function checkpointDicePins(dice: Dice): (() => void) | undefined {
 }
 
 /** Fisher-Yates 洗牌(rng 注入,确定性,返回打乱副本):开局分配国号与排列选都顺序
- *  (setup-flow)/招贤候选序(recruitment)/授技子集抽取(roster.rollGrantedSkills)
- *  共用单源。放骰子域:消费方(roster)与其上游(锦囊域)有环,叶子模块承接共用件。 */
+ *  (setup-flow)与技能候选抽取(held-skills)共用。 */
 export function shuffle<T>(arr: readonly T[], rng: () => number): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {

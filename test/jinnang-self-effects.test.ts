@@ -3,7 +3,6 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   pinDice,
@@ -42,10 +41,11 @@ function prepareHand(cards: string[]): GameEngine {
 it("重连后两张急行令与擂鼓、疾行叠加，骰面保留实掷点数", () => {
   const engine = prepareHand(["急行令", "急行令"]);
   const seat = engine.activeIndex;
-  armHero(engine, seat, "zhangxingcai", ["leigu", "jixing"]);
+  engine.gainSkill(seat, "leigu");
+  engine.gainSkill(seat, "jixing");
   giveJinnang(engine, 1 - seat, []);
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 1 });
-  engine.submitCommand({ type: "useHeroSkill", heroId: "zhangxingcai", skillId: "leigu" });
+  engine.submitCommand({ type: "useSkill", skillId: "leigu" });
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
 
   const restored = makeEngine();
@@ -66,10 +66,10 @@ it("未行军的急行令与擂鼓随实际回合结清，额外回合按新骰�
   const engine = prepareHand(["急行令", "挟天子以令诸侯"]);
   const seat = engine.activeIndex;
   const turn = engine.turnNumber;
-  armHero(engine, seat, "zhangxingcai", ["leigu"]);
+  engine.gainSkill(seat, "leigu");
   setJinnangPiles(engine, ["识破诡计"], []);
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
-  engine.submitCommand({ type: "useHeroSkill", heroId: "zhangxingcai", skillId: "leigu" });
+  engine.submitCommand({ type: "useSkill", skillId: "leigu" });
   engine.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯", handIndex: 0 });
 
   engine.endTurn();

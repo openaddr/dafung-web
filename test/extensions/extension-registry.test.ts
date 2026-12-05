@@ -1,8 +1,7 @@
-// 扩展注册面单测(#378,ADR-0022):注册进既有注册面(HEROES/EFFECTS)的提交/冲突/
+// 扩展注册面单测(#378,ADR-0022):注册进既有注册面(SKILLS/EFFECTS)的提交/冲突/
 // 引用校验/精确卸载。零兜底口径的镜像:任一冲突当场炸。每个用例自清理(卸载),
 // 不向同进程其他测试文件泄漏全局注册态。
 import { describe, it, expect, expectTypeOf, afterEach } from "bun:test";
-import { HEROES } from "@dafung/core/engine/heroes";
 import { SKILLS, type SkillDef } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import {
@@ -12,7 +11,7 @@ import {
 } from "@dafung/core/engine/extension-registry";
 import type { ExtensionAuthorityModule } from "@dafung/core/engine/extension-contract";
 
-/** 最小合法贡献工厂:唯一 id 的技能(挂内置 gainCash 效果)+ 池引用它的名将 + 唯一 id 的效果。 */
+/** 最小合法贡献工厂:唯一 id 的技能(挂内置 gainCash 效果) + 唯一 id 的效果。 */
 function makeModule(overrides?: Partial<ExtensionAuthorityModule>): ExtensionAuthorityModule {
   const seq = Math.random().toString(36).slice(2, 8);
   return {
@@ -30,15 +29,6 @@ function makeModule(overrides?: Partial<ExtensionAuthorityModule>): ExtensionAut
         when: "DieRolled",
         stage: "during",
         effect: "gainCash", // 复用内置效果(引用合法:内置表命中即可,不必包自带)
-      },
-    ],
-    heroes: [
-      {
-        id: `test-hero-${seq}`,
-        name: "测试将",
-
-        image: "",
-        skillPool: [`test-skill-${seq}`],
       },
     ],
     effects: {
@@ -59,15 +49,12 @@ afterEach(() => {
 });
 
 describe("扩展注册面(#378)", () => {
-  it("合法贡献注册进既有注册面:技表/名将池/效果表/台账四处可见,卸载精确还原", () => {
+  it("合法贡献注册进既有注册面:技表/效果表/台账可见,卸载精确还原", () => {
     const skillsBefore = SKILLS.length;
-    const heroesBefore = HEROES.length;
     const mod = makeModule();
     track(mod);
     expect(SKILLS.map((s) => s.id)).toContain(mod.skills![0]!.id);
     expect(SKILLS.length).toBe(skillsBefore + 1);
-    expect(HEROES.map((h) => h.id)).toContain(mod.heroes![0]!.id);
-    expect(HEROES.length).toBe(heroesBefore + 1);
     const effectId = Object.keys(mod.effects!)[0]!;
     expect(EFFECTS[effectId]).toBe(mod.effects![effectId]);
     expect(registeredExtensionPackages().map((m) => m.id)).toContain(mod.manifest.id);
@@ -75,7 +62,6 @@ describe("扩展注册面(#378)", () => {
     unregisterExtensionPackage(mod.manifest.id);
     loadedIds.pop();
     expect(SKILLS.length).toBe(skillsBefore);
-    expect(HEROES.length).toBe(heroesBefore);
     expect(EFFECTS[effectId]).toBeUndefined();
     expect(registeredExtensionPackages().map((m) => m.id)).not.toContain(mod.manifest.id);
   });
@@ -88,29 +74,15 @@ describe("扩展注册面(#378)", () => {
     ).toThrow(/重复装载/);
   });
 
-  it("名将 id 与内置名将池冲突 → 炸", () => {
-    const builtinId = HEROES[0]!.id;
-    const mod = makeModule({
-      heroes: [{ id: builtinId, name: "撞名", image: "", skillPool: [] }],
-    });
-    expect(() => registerExtensionAuthorityModule(mod)).toThrow(/与名将池冲突/);
-  });
-
   it("效果 id 与内置效果注册表冲突 → 炸", () => {
     const mod = makeModule({ effects: { gainCash: () => true } });
     expect(() => registerExtensionAuthorityModule(mod)).toThrow(/与效果注册表冲突/);
   });
 
-  it("与已装包的名将/效果 id 冲突 → 炸(已装贡献并入注册面,同表校验)", () => {
+  it("与已装包的效果 id 冲突 → 炸(已装贡献并入注册面,同表校验)", () => {
     const first = makeModule();
     track(first);
-    const heroId = first.heroes![0]!.id;
     const effectId = Object.keys(first.effects!)[0]!;
-    expect(() =>
-      registerExtensionAuthorityModule(
-        makeModule({ heroes: [{ id: heroId, name: "撞", image: "", skillPool: [] }] }),
-      ),
-    ).toThrow(new RegExp(`名将 id「${heroId}」与名将池冲突`));
     expect(() =>
       registerExtensionAuthorityModule(makeModule({ effects: { [effectId]: () => true } })),
     ).toThrow(new RegExp(`效果 id「${effectId}」与效果注册表冲突`));
@@ -125,9 +97,9 @@ describe("扩展注册面(#378)", () => {
       stage: "during",
       effect: "gainCash",
     };
-    expect(() =>
-      registerExtensionAuthorityModule(makeModule({ skills: [badMoment], heroes: [] })),
-    ).toThrow(/未登记时机/);
+    expect(() => registerExtensionAuthorityModule(makeModule({ skills: [badMoment] }))).toThrow(
+      /未登记时机/,
+    );
     const badEffect: SkillDef = {
       id: "s2",
       name: "技",
@@ -136,9 +108,9 @@ describe("扩展注册面(#378)", () => {
       stage: "during",
       effect: "no-such-effect",
     };
-    expect(() =>
-      registerExtensionAuthorityModule(makeModule({ skills: [badEffect], heroes: [] })),
-    ).toThrow(/不可解析效果/);
+    expect(() => registerExtensionAuthorityModule(makeModule({ skills: [badEffect] }))).toThrow(
+      /不可解析效果/,
+    );
   });
 
   it("扩展效果同步返回布尔，引用原生待决效果须沿用其时机", () => {
@@ -152,11 +124,9 @@ describe("扩展注册面(#378)", () => {
       stage: "during",
       effect: "xingshangOffer",
     };
-    expect(() => track(makeModule({ skills: [skill], heroes: [] }))).toThrow(
-      /xingshangOffer.*TurnSkipImposed/,
-    );
+    expect(() => track(makeModule({ skills: [skill] }))).toThrow(/xingshangOffer.*TurnSkipImposed/);
 
-    track(makeModule({ skills: [{ ...skill, when: "TurnSkipImposed" }], heroes: [] }));
+    track(makeModule({ skills: [{ ...skill, when: "TurnSkipImposed" }] }));
   });
 
   it("技缺描述 / 主动技缺描述 → 炸(#604:浮字/卡面数据依赖,装载点提前暴露)", () => {
@@ -173,7 +143,6 @@ describe("扩展注册面(#378)", () => {
               effect: "gainCash",
             },
           ],
-          heroes: [],
         }),
       ),
     ).toThrow(/缺技效描述/);
@@ -190,79 +159,9 @@ describe("扩展注册面(#378)", () => {
               kind: "warDrum" as const,
             },
           ],
-          heroes: [],
         }),
       ),
     ).toThrow(/缺技效描述/);
-  });
-
-  it("空技能池 / 池引用不可解析 → 炸(ADR-0036 池声明装载校验)", () => {
-    expect(() =>
-      registerExtensionAuthorityModule(
-        makeModule({
-          heroes: [{ id: "no-pool-hero", name: "空池将", image: "", skillPool: [] }],
-        }),
-      ),
-    ).toThrow(/空技能池/);
-    expect(() =>
-      registerExtensionAuthorityModule(
-        makeModule({
-          heroes: [
-            {
-              id: "dangling-pool-hero",
-              name: "悬空池",
-
-              image: "",
-              skillPool: ["no-such-skill"],
-            },
-          ],
-        }),
-      ),
-    ).toThrow(/不可解析技能/);
-  });
-
-  it("池内技 id 重复 → 炸(ADR-0036 池完整性;多主动池合法——冷却键=技 id 各记各账)", () => {
-    expect(() =>
-      registerExtensionAuthorityModule(
-        makeModule({
-          heroes: [
-            {
-              id: "dup-pool-hero",
-              name: "重池",
-
-              image: "",
-              skillPool: ["jixing", "jixing"],
-            },
-          ],
-        }),
-      ),
-    ).toThrow(/池内技能 id 重复/);
-  });
-
-  it("池含多条主动技 = 合法(核心逐字表周瑜池{火攻,擂鼓}同构;注册后读口可见)", () => {
-    const act: SkillDef = {
-      id: "act-1",
-      name: "主动",
-      cooldown: 1,
-      desc: "技效",
-      target: "none" as const,
-      kind: "warDrum" as const,
-    };
-    const mod = makeModule({
-      skills: [act, { ...act, id: "act-2" }],
-      heroes: [
-        {
-          id: "two-active-hero",
-          name: "双主动",
-
-          image: "",
-          skillPool: ["act-1", "act-2"],
-        },
-      ],
-    });
-    track(mod);
-    expect(SKILLS.map((s) => s.id)).toContain("act-1");
-    expect(SKILLS.map((s) => s.id)).toContain("act-2");
   });
 
   it("技能 id 与内置表冲突 / 与已装包冲突 → 炸(注册面全局唯一)", () => {
@@ -279,7 +178,6 @@ describe("扩展注册面(#378)", () => {
               effect: "gainCash",
             },
           ],
-          heroes: [],
         }),
       ),
     ).toThrow(/与技能表冲突/);
@@ -299,7 +197,6 @@ describe("扩展注册面(#378)", () => {
               effect: "gainCash",
             },
           ],
-          heroes: [],
         }),
       ),
     ).toThrow(new RegExp(`技能 id「${skillId}」与技能表冲突`));

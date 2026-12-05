@@ -8,9 +8,8 @@ export interface BoardPos {
   y: number;
 }
 
-/** 特殊城池固定事件(#823/#824,ADR-0037):城池格的可选 event 字段值。treasure=珍宝城
- *  (#825 迁移接线:落格固定事件位探宝,先于交易链)。 */
-export const TILE_EVENTS = ["hero", "market", "treasure"] as const;
+/** 城池的可选落格事件。行情或探宝结算后，继续处理该城的交易。 */
+export const TILE_EVENTS = ["market", "treasure"] as const;
 export type TileEvent = (typeof TILE_EVENTS)[number];
 
 /** 棋盘上的城池。 */

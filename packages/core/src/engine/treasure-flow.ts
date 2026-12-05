@@ -10,7 +10,7 @@ import { formatMoney } from "./money";
 import { canUpgrade } from "./economy";
 import { resetToFull } from "./defense";
 import { emitGameEvent } from "./game-events";
-import { heroDieFaces } from "./skills";
+import { skillDieFaces } from "./skills";
 import type { Player } from "./model";
 import { seatTreasureOf } from "../protocol/seat-record";
 
@@ -35,9 +35,9 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
   const drawIdx = Math.floor(g.dice.nextFloat() * g.treasureDeck.length);
   const treasure = g.treasureDeck.splice(drawIdx, 1)[0];
   const guidePrice = guidePriceOf(treasure.level);
-  // 拼点:掷双骰(面数随探索者,#1390——持英姿者各 7 面,heroDieFaces 查询口单源),
+  // 拼点:掷双骰(面数随探索者,#1390——持英姿者各 7 面,skillDieFaces 查询口单源),
   // roll ≥ 等级 即得宝
-  const faces = heroDieFaces(g, seat);
+  const faces = skillDieFaces(g, seat);
   const d1 = 1 + Math.floor(g.dice.nextFloat() * faces);
   const d2 = 1 + Math.floor(g.dice.nextFloat() * faces);
   const roll = d1 + d2;

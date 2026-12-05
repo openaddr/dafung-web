@@ -1,3 +1,4 @@
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
@@ -6,7 +7,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS, type EffectCtx } from "@dafung/core/engine/effects";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -25,7 +25,6 @@ const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 90 两
 const roundEndEffect = "test-round-end-choice";
 const cityIncomeEffect = "test-city-income-choice";
 const offerChoice = (_engine: GameEngine, ctx: EffectCtx) => ({
-  heroId: ctx.slotHeroId,
   skillId: ctx.skillId,
   ownerSeat: ctx.owner,
   subjectSeat: ctx.subject,
@@ -85,9 +84,9 @@ it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败�
   grantProperty(e, 3, "prop-youzhou", 1); // 幽州 1800 两，收入 54 两
   const tile = tileIndexOfProperty(board, contestedCity);
   placePlayer(e, 2, tile);
-  armHero(e, 2, "zhouyu", ["huogong"]);
-  submit(e, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
-  submit(e, { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [tile] });
+  e.gainSkill(2, "huogong");
+  submit(e, { type: "useSkill", skillId: "huogong" });
+  submit(e, { type: "useSkill", skillId: "huogong", targets: [tile] });
   expect(e.findOwner(contestedCity)).toBe(e.players[2]);
 
   setCash(e, 0, 30000);
@@ -137,39 +136,36 @@ it("结束实际回合后，下一轮所有诸侯休整也立即按本轮持城�
   expect(e.gameEvents.filter((event) => event.kind === "turnSkipped")).toHaveLength(0);
 });
 
-it("空轮收入达标也要等下一次实际回合结束，空轮的轮末选择可恢复", () => {
+it("全席休整时恢复轮末选择，守城收益达标就在本轮终局", () => {
+  SKILLS.push(chooseAtRoundEnd);
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 3, turnPhase: "Roll" });
   giveJinnang(e, 0, []);
   grantProperty(e, 0, "prop-youzhou", 2);
   setCash(e, 0, 29900);
   EFFECTS[roundEndEffect] = defineChoiceEffect("RoundEnd", offerChoice);
-  SKILLS.push(chooseAtRoundEnd);
-  armHero(e, 0, "caopi", [chooseAtRoundEnd.id]);
+  e.gainSkill(0, chooseAtRoundEnd.id);
 
   for (const seat of [0, 1, 2, 3]) e.damageStamina(seat, 100, null);
   submit(e, { type: "respondSkillChoice", seat: 0, use: false });
   expect(e.round).toBe(2);
   expect(e.players[0].cash).toBe(29954);
+  answerRoundSkillDraft(e);
   expect(e.turnPhase).toBe("AwaitingSkillChoice");
 
   const restored = makeEngine();
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
   submit(restored, { type: "respondSkillChoice", seat: 0, use: false });
-  expect(restored.round).toBe(3);
   expect(restored.players[0].cash).toBe(30008);
-  expect(restored.turnPhase).toBe("AwaitingSkillChoice");
-  submit(restored, { type: "respondSkillChoice", seat: 0, use: false });
-  expect(restored.players[0].cash).toBe(30062);
-  expect(restored.winner).toBeNull();
-  expect(restored.round).toBe(4);
-
-  armPhase(restored, { turnPhase: "AwaitingDecision" });
-  submit(restored, { type: "endDecision" });
+  expect(restored.round).toBe(2);
   expect(restored.winner).toBe(restored.players[0]);
+  expect(restored.turnPhase).toBe("GameOver");
+  expect(restored.gameEvents.some((event) => event.kind === "roundSkillDraftOpened")).toBe(false);
 });
 
 it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点并进入下一回合", () => {
+  const skills = [chooseAtRoundEnd, chooseAtIncome, gainAfterIncome];
+  SKILLS.push(...skills);
   const e = makeEngine();
   e.beginCapitalSelection();
   while (e.phase === "Setup")
@@ -194,14 +190,7 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
 
   EFFECTS[roundEndEffect] = defineChoiceEffect("RoundEnd", offerChoice);
   EFFECTS[cityIncomeEffect] = defineChoiceEffect("CashGained", offerChoice);
-  const skills = [chooseAtRoundEnd, chooseAtIncome, gainAfterIncome];
-  SKILLS.push(...skills);
-  armHero(
-    e,
-    anchor,
-    "caopi",
-    skills.map(({ id }) => id),
-  );
+  for (const skill of skills) e.gainSkill(anchor, skill.id);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, anchor);
   const readSettlement = (engine: GameEngine) => {
@@ -241,8 +230,6 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
   expect(restored.players[anchor].cash).toBe(cashBefore[anchor] + 61);
   expect(restored.players[later].cash).toBe(cashBefore[later] + 54);
   expect(restored.round).toBe(2);
-  expect(restored.activeIndex).toBe(later);
-  expect(restored.players[anchor].skipTurns).toBe(1);
   expect(readSettlement(restored)).toMatchObject({
     kind: "round",
     number: 1,
@@ -257,10 +244,14 @@ it("轮末与首笔得银各自应答后续发，跨过跳行动的轮次锚点�
     "cashChanged",
     "skillFired",
     "cashChanged",
-    "roundStarted",
-    "turnSkipped",
-    "turnStarted",
-    "jinnangDrawn",
-    "jinnangPhaseResumed",
+    "roundSkillDraftOpened",
   ]);
+  answerRoundSkillDraft(restored);
+  expect(restored.activeIndex).toBe(later);
+  expect(restored.players[anchor].skipTurns).toBe(1);
+  expect(
+    restored.gameEvents
+      .filter((event) => event.kind !== "skillGained" && event.kind !== "skillFired")
+      .map((event) => event.kind),
+  ).toEqual(["roundStarted", "turnSkipped", "turnStarted", "jinnangDrawn", "jinnangPhaseResumed"]);
 });

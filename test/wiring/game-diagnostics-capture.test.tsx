@@ -17,14 +17,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import {
-  armHero,
-  armPhase,
-  giveJinnang,
-  pinDice,
-  placePlayer,
-  setCash,
-} from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
@@ -609,7 +602,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   }
   giveJinnang(authority, 0, ["火烧连营"]);
   giveJinnang(authority, 1, ["横征暴敛"]);
-  armHero(authority, 1, "zhangxingcai", ["leigu"]);
+  authority.gainSkill(1, "leigu");
   armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 1 });
   const { controller, sockets } = await join();
   const initialSocket = sockets[0]!;
@@ -660,7 +653,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
     const socket = sockets[1]!;
     controller.dispatchIntent({
       type: "selectSkill",
-      optionId: skillOptionId("zhangxingcai", "leigu"),
+      optionId: skillOptionId("leigu"),
     });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     if (socket.sent === null) throw new Error("主动技未发送");
@@ -716,7 +709,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   );
   expect(connections).toEqual(["closed", "gaveUp", "connecting", "calibrating", "open"]);
   expect(events?.filter((event) => event.kind === "command")).toEqual([
-    expect.objectContaining({ stage: "sent", command: "useHeroSkill", id: 1 }),
+    expect.objectContaining({ stage: "sent", command: "useSkill", id: 1 }),
     expect.objectContaining({
       stage: "result",
       id: 1,

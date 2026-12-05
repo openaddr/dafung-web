@@ -1,18 +1,18 @@
-// 曹丕放逐/行殇引擎结算单测：伤害标记、时机内应答、休整叠加、快照恢复和 bot 应答。
+// 放逐/行殇引擎结算单测：伤害标记、时机内应答、休整叠加、快照恢复和 bot 应答。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import {
-  armHero,
   setStamina,
   setCash,
   setBot,
   armPhase,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { skillMarksOf, heroSlotOf } from "@dafung/core/engine/roster";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { botAct, botSkillChoiceDecision } from "@dafung/core/engine/bot";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { answerRoundSkillDraft } from "./round-skill-answers";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
 const MAP = loadMap(guanzhongData);
@@ -63,35 +63,35 @@ function finishSetupLite(e: GameEngine) {
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
 }
 
-/** 座位 0 的放逐槽位(单曹丕布景的唯一定位)。 */
-function fangzhuSlot(e: GameEngine) {
-  return heroSlotOf(e.players[0], "caopi");
+function finishTurn(e: GameEngine) {
+  e.endTurn();
+  if (e.pendingRoundSkillDraft) answerRoundSkillDraft(e);
 }
 
 describe("放逐攒怒(#1377 AC1):损失攒等值标记,增益不攒", () => {
   it("setStamina 损耗经 StaminaLoss 时机攒等值标记;增益方向零攒", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 60); // 100→60:损失 40
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(40);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(40);
     setStamina(e, 0, 59); // 再损 1:40→41(未达 60,无待决)
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(41);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(41);
     expect(e.pendingSkillChoices).toHaveLength(0);
     setStamina(e, 0, 90); // 增益 +31：不攒
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(41);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(41);
     setStamina(e, 0, 100); // 回满同样是增益:不攒
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(41);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(41);
   });
 
   it("夹紧后实际损失为准:打空最后一笔记实际差非请求差(请求 −50 实落 −30)", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30); // 100→30:损失 70
     e.respondSkillChoice(0, false);
     setStamina(e, 0, -20); // 请求绝对值 −20(差 −50):夹紧实际 −30(打空最后一笔)
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(100); // 70+30(按实际差)
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(100); // 70+30(按实际差)
     expect(e.pendingSkillChoices).toHaveLength(1); // 攒满照常挂问,不影响口径
   });
 });
@@ -101,16 +101,14 @@ describe("「你可」选择闸(#1377 AC2):达 60 挂待决,发动/放弃", () =
     const e = makeEngine3();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 }); // 布景:座位 0 为活跃(三席局目标取非下家,落账可观察)
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30); // 损失 70 ≥60:挂待决
-    expect(e.pendingSkillChoices).toEqual([
-      { skillId: "fangzhu", heroId: "caopi", ownerSeat: 0, subjectSeat: 0 },
-    ]);
+    expect(e.pendingSkillChoices).toEqual([{ skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 }]);
     expect(e.turnPhase).toBe("AwaitingSkillChoice");
     expect(e.decisionOwner).toBe(0);
     e.respondSkillChoice(0, true, 2); // 发动:罚座位 2(非下家,+1 落账不被即时消费)
     expect(e.players[2].skipTurns).toBe(1);
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(0); // 归零,超出部分舍弃
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(0); // 归零,超出部分舍弃
     expect(e.turnPhase).toBe("Roll");
     expect(e.activeIndex).toBe(0);
   });
@@ -118,10 +116,10 @@ describe("「你可」选择闸(#1377 AC2):达 60 挂待决,发动/放弃", () =
   it("放弃保留标记，下笔损失再次询问", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30); // 70 损失:挂待决
     e.respondSkillChoice(0, false); // 放弃
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(70); // 保留
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(70); // 保留
     expect(e.turnPhase).toBe("Roll");
     expect(e.pendingSkillChoices).toHaveLength(0);
     setStamina(e, 0, 0); // 再损 30 → 100 ≥60:新问
@@ -130,11 +128,11 @@ describe("「你可」选择闸(#1377 AC2):达 60 挂待决,发动/放弃", () =
   });
 });
 
-describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭不清零 / 遣散清零", () => {
+describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭保留 / 换下后停止累积", () => {
   it("发动不能指定自己:警告拒绝不占待决,窗原地保留", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30);
     e.respondSkillChoice(0, true, 0); // 指自己:拒绝
     expect(e.turnPhase).toBe("AwaitingSkillChoice"); // 窗未走
@@ -147,19 +145,20 @@ describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭不�
   it("对已在被跳回合中的目标发动:跳过数叠加", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 50); // 50 标记,不挂问
     armPhase(e, { activeIndex: 1 });
     expect(e.damageStamina(1, 100, null)).toBe(0);
     expect(e.players[1].skipTurns).toBe(2);
     expect(e.players[1].resting).toBe(true);
+    if (e.pendingRoundSkillDraft) answerRoundSkillDraft(e);
     setStamina(e, 0, 10); // 再损 40 → 90，挂待决。
     e.respondSkillChoice(0, true, 1);
     expect(e.players[1].skipTurns).toBe(3);
-    e.endTurn();
-    e.endTurn();
+    finishTurn(e);
+    finishTurn(e);
     expect(e.players[1].stamina).toBe(0);
-    e.endTurn();
+    finishTurn(e);
     expect(e.players[1].skipTurns).toBe(0);
     expect(e.players[1].resting).toBe(false);
     expect(e.players[1].stamina).toBe(100);
@@ -169,48 +168,42 @@ describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭不�
     const e = makeEngine();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     e.damageStamina(0, 100, null);
     e.respondSkillChoice(0, false); // 放弃:保留
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(100);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(100);
     expect(e.players[0].resting).toBe(true);
-    e.endTurn(); // 座位 1 回合毕:座位 0 跳 1(2→1),休整中不回满
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(100); // 跳回合不清零
-    e.endTurn(); // 再跳 1(1→0):休整期满回满
+    finishTurn(e); // 座位 1 回合毕:座位 0 跳 1(2→1),休整中不回满
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(100); // 跳回合不清零
+    finishTurn(e); // 再跳 1(1→0):休整期满回满
     expect(e.players[0].resting).toBe(false);
     expect(e.players[0].stamina).toBe(100); // 重置的是体力,不是标记
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(100);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(100);
     setStamina(e, 0, 90); // 再损 10:在保留基数上继续积累
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(110);
+    expect(heldSkillOf(e.players[0], "fangzhu").marks).toBe(110);
   });
 
-  it("遣散随槽清零:整槽弃(标记同弃),再招为全新空账", () => {
+  it("换下放逐后不再攒标记，另一席的同技仍可应答", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armPhase(e, { activeIndex: 0 }); // 遣散命令作用于活跃座位(自己回合随时可点)
-    armHero(e, 0, "caopi", ["fangzhu"]);
-    setStamina(e, 0, 50); // 50 标记
-    e.dismissHero("caopi");
-    expect(e.players[0].heroes).toHaveLength(0);
-    armHero(e, 0, "caopi", ["fangzhu"]); // 再授=全新槽位
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(0);
-    expect(e.pendingSkillChoices).toHaveLength(0);
-  });
-
-  it("放逐待决时保留曹丕的麾下槽位直到应答", () => {
-    const e = makeEngine();
-    finishSetupLite(e);
-    armPhase(e, { activeIndex: 0 });
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
+    e.gainSkill(1, "fangzhu");
+    setStamina(e, 0, 50);
+    setStamina(e, 1, 50);
+    e.replaceSkill(0, "fangzhu", "yingzi");
     setStamina(e, 0, 30);
-
-    e.submitCommand({ type: "dismissHero", heroId: "caopi" });
-    e.submitCommand({ type: "respondSkillChoice", seat: 0, use: true, targetSeat: 1 });
-    expect(e.players[1].skipTurns).toBe(1);
-    expect(skillMarksOf(fangzhuSlot(e), "fangzhu")).toBe(0);
-
-    e.submitCommand({ type: "dismissHero", heroId: "caopi" });
-    expect(e.players[0].heroes).toHaveLength(0);
+    expect(e.pendingSkillChoices).toHaveLength(0);
+    setStamina(e, 1, 30);
+    expect(e.decisionOwner).toBe(1);
+    expect(heldSkillOf(e.players[1], "fangzhu")).toMatchObject({ marks: 70, lastFiredRound: null });
+    e.respondSkillChoice(1, false);
+    expect(heldSkillOf(e.players[1], "fangzhu")).toMatchObject({ marks: 70, lastFiredRound: null });
+    setStamina(e, 1, 29);
+    e.respondSkillChoice(1, true, 0);
+    expect(heldSkillOf(e.players[1], "fangzhu")).toMatchObject({
+      marks: 0,
+      lastFiredRound: e.round,
+    });
   });
 });
 
@@ -219,12 +212,12 @@ describe("行殇(#1377 AC4):耗竭可选 +1", () => {
     const e = makeEngine();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
-    armHero(e, 1, "caopi", ["xingshang"]);
+    e.gainSkill(1, "xingshang");
     setJinnangPiles(e, ["横征暴敛"], []);
     expect(e.damageStamina(0, 100, null)).toBe(0);
     expect(e.players[0].skipTurns).toBe(2);
     expect(e.pendingSkillChoices).toEqual([
-      { skillId: "xingshang", heroId: "caopi", ownerSeat: 1, subjectSeat: 0, targetSeat: 0 },
+      { skillId: "xingshang", ownerSeat: 1, subjectSeat: 0, targetSeat: 0 },
     ]);
     expect(e.turnPhase).toBe("AwaitingSkillChoice");
     expect(e.decisionOwner).toBe(1);
@@ -233,11 +226,11 @@ describe("行殇(#1377 AC4):耗竭可选 +1", () => {
     expect(e.activeIndex).toBe(1);
     expect(e.turnPhase).toBe("AwaitingJinnang");
     // 消费三段跳,期满才回满(2 会提前回满——+1 顺延了休整)
-    e.endTurn(); // 座位 0 跳 1(3→2)
+    finishTurn(e); // 座位 0 跳 1(3→2)
     expect(e.players[0].stamina).toBe(0);
-    e.endTurn(); // 跳 2(2→1)
+    finishTurn(e); // 跳 2(2→1)
     expect(e.players[0].stamina).toBe(0);
-    e.endTurn(); // 跳 3(1→0):期满回满
+    finishTurn(e); // 跳 3(1→0):期满回满
     expect(e.players[0].resting).toBe(false);
     expect(e.players[0].stamina).toBe(100);
   });
@@ -246,7 +239,7 @@ describe("行殇(#1377 AC4):耗竭可选 +1", () => {
     const e = makeEngine();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
-    armHero(e, 1, "caopi", ["xingshang"]);
+    e.gainSkill(1, "xingshang");
     e.damageStamina(0, 100, null);
     e.respondSkillChoice(1, false);
     expect(e.players[0].skipTurns).toBe(2);
@@ -255,7 +248,7 @@ describe("行殇(#1377 AC4):耗竭可选 +1", () => {
   it("行殇追加的跳回合不会再触发行殇", () => {
     const e = makeEngine();
     finishSetupLite(e);
-    armHero(e, 1, "caopi", ["xingshang"]);
+    e.gainSkill(1, "xingshang");
     e.dispatchMoment("TurnSkipImposed", { subject: 0, reason: "xingshang" }); // 行殇本笔(防递归)
     expect(e.pendingSkillChoices).toHaveLength(0);
   });
@@ -266,8 +259,8 @@ describe("韬光养晦按笔计酬(#1377 AC5):耗竭一笔+行殇一笔=两笔 +
     const e = makeEngine();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
-    armHero(e, 0, "simayi", ["taoguangyanghui"]);
-    armHero(e, 1, "caopi", ["xingshang"]);
+    e.gainSkill(0, "taoguangyanghui");
+    e.gainSkill(1, "xingshang");
     const base = e.players[0].cash;
     e.damageStamina(0, 100, null); // 耗竭笔:TurnSkipImposed(exhaustion)→ +100
     expect(e.players[0].cash).toBe(base + 100);
@@ -282,16 +275,16 @@ describe("快照序列化(#1377 AC6):标记与待决态往返,空态零扰动", 
     const e = makeEngine3();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 }); // 布景:座位 0 活跃(同 AC2,罚座位 2 落账可观察)
-    armHero(e, 0, "caopi", ["fangzhu"]);
+    e.gainSkill(0, "fangzhu");
     setStamina(e, 0, 30); // 70 标记:挂待决
     const mirror = makeEngine3(1); // 种子无关:恢复覆盖 rngState
     mirror.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
     expect(mirror.turnPhase).toBe("AwaitingSkillChoice");
     expect(mirror.pendingSkillChoices).toEqual(e.pendingSkillChoices);
-    expect(skillMarksOf(heroSlotOf(mirror.players[0], "caopi"), "fangzhu")).toBe(70);
+    expect(heldSkillOf(mirror.players[0], "fangzhu").marks).toBe(70);
     mirror.respondSkillChoice(0, true, 2);
     expect(mirror.players[2].skipTurns).toBe(1);
-    expect(skillMarksOf(heroSlotOf(mirror.players[0], "caopi"), "fangzhu")).toBe(0);
+    expect(heldSkillOf(mirror.players[0], "fangzhu").marks).toBe(0);
     expect(mirror.turnPhase).toBe("Roll");
   });
 
@@ -303,17 +296,17 @@ describe("快照序列化(#1377 AC6):标记与待决态往返,空态零扰动", 
     expect(json.includes('"marks"')).toBe(false); // 无标记槽位同样不产键
   });
 
-  it("空容器往返后仍可写标记:恢复恒置空表(评审修复,不修必挂——原实现恢复后槽无 marks 字段,挨打即炸)", () => {
+  it("初始标记随快照恢复，受伤后继续累加", () => {
     const e = makeEngine3();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
-    armHero(e, 0, "caopi", ["fangzhu"]); // 空标记容器入槽(写侧不产键)
+    e.gainSkill(0, "fangzhu"); // 空标记容器入槽(写侧不产键)
     const mirror = makeEngine3(1); // 种子无关:恢复覆盖 rngState
     mirror.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
-    const slot = heroSlotOf(mirror.players[0], "caopi");
-    expect(slot.marks).toEqual({}); // 三路标记感知构造的第三路:恢复不裸奔
+    const slot = heldSkillOf(mirror.players[0], "fangzhu");
+    expect(slot.marks).toBe(0);
     setStamina(mirror, 0, 90); // 挨打 10:写标记不炸
-    expect(skillMarksOf(slot, "fangzhu")).toBe(10);
+    expect(slot.marks).toBe(10);
     expect(mirror.pendingSkillChoices.length).toBe(0); // 10 < 60 不挂待决
   });
 });
@@ -324,7 +317,7 @@ describe("bot 两策略(#1377 AC7):行殇恒发,放逐满发目标=身价领跑�
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
     setBot(e, 1, true);
-    armHero(e, 1, "caopi", ["xingshang"]);
+    e.gainSkill(1, "xingshang");
     setJinnangPiles(e, ["横征暴敛"], []);
     e.damageStamina(0, 100, null);
     expect(e.turnPhase).toBe("AwaitingSkillChoice");
@@ -338,7 +331,7 @@ describe("bot 两策略(#1377 AC7):行殇恒发,放逐满发目标=身价领跑�
     const e = makeEngine();
     finishSetupLite(e);
     setBot(e, 1, true);
-    armHero(e, 1, "caopi", ["fangzhu"]);
+    e.gainSkill(1, "fangzhu");
     setCash(e, 0, 20000); // 座位 0 为身价领跑者
     setCash(e, 1, 100);
     setStamina(e, 1, 30); // bot 损失 70:攒满挂问
@@ -347,20 +340,20 @@ describe("bot 两策略(#1377 AC7):行殇恒发,放逐满发目标=身价领跑�
     expect(botSkillChoiceDecision(e, 1)).toEqual({ use: true, targetSeat: 0 });
     botAct(e);
     expect(e.players[0].skipTurns).toBe(1);
-    expect(skillMarksOf(heroSlotOf(e.players[1], "caopi"), "fangzhu")).toBe(0);
+    expect(heldSkillOf(e.players[1], "fangzhu").marks).toBe(0);
   });
 
   it("bot 放逐无合法目标时放弃，保留标记", () => {
     const e = makeEngine();
     finishSetupLite(e);
     setBot(e, 1, true);
-    armHero(e, 1, "caopi", ["fangzhu"]);
+    e.gainSkill(1, "fangzhu");
     e.players[0].isBankrupt = true; // 唯一他座出局(种植件语义:纯布景印)
     setStamina(e, 1, 30);
     expect(e.turnPhase).toBe("AwaitingSkillChoice");
     expect(botSkillChoiceDecision(e, 1)).toEqual({ use: false });
     botAct(e);
     expect(e.turnPhase).toBe("Roll");
-    expect(skillMarksOf(heroSlotOf(e.players[1], "caopi"), "fangzhu")).toBe(70);
+    expect(heldSkillOf(e.players[1], "fangzhu").marks).toBe(70);
   });
 });

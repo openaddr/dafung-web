@@ -45,7 +45,7 @@ export function useDeltaFloat(value: number | null): DeltaFloat[] {
 
 /** 浮标 span 组(#495 自 DashboardBar 收拢至此,与 hook 同域单源):钱色归一(#761 ②)
  *  正差=attr-cash(与席位主数/棋盘浮字正档同绿族)、负差=danger(与棋盘浮字负档同
- *  朱砂)——旧「亮档配色」(正=lacquerGold/负=attr-hero-bright)是漆底仪表条时代的
+ *  朱砂)——旧「亮档配色」(正=lacquerGold/负=attr-skill-bright)是漆底仪表条时代的
  *  孤本,随浮标迁驻席位格归一。动画复用 layout.css game-cash-float(#700 自 game-hud.css 并入);
  *  定位锚=调用方的 relative 容器(右上悬出),数值格式化由调用方给(现金走
  *  formatMoney 带单位,裸数值直出)。体力浮标同件共用:正绿/负朱与体力轨

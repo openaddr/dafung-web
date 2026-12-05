@@ -1,8 +1,13 @@
+import {
+  chooseRoundSkill,
+  type ChooseRoundSkill,
+  type PendingRoundSkillDraft,
+} from "./round-skill-draft";
 // 引擎权威壳(#325 定形,原 game.ts):ADR-0019 委托式拆分收口后,壳 = 状态字段区 +
 // 构造器 + 公共薄委托 + submitCommand + 快照通道 + presentation getter;引擎自留职责
 // 仅回合状态机入口、时机派发器(dispatchMoment)与
 // 战报/落账底座(logEvent/pushFloater 级)。机制域流程在各域模块(reaction-window/
-// jinnang-execution/stamina-damage/bankruptcy/treasure-flow/movement-flow/setup-flow/recruitment(见下各 import 区段注释),壳内同名公共方法薄委托。#326 types.ts 解散(ADR-0019 类型随域走):回合状态机类型归本壳,其余各归域模块。
+// jinnang-execution/stamina-damage/bankruptcy/treasure-flow/movement-flow/setup-flow(见下各 import 区段注释),壳内同名公共方法薄委托。#326 types.ts 解散(ADR-0019 类型随域走):回合状态机类型归本壳,其余各归域模块。
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
@@ -24,7 +29,9 @@ import {
   recordMatchStaminaAttack,
   type MatchStatisticsState,
 } from "./match-statistics";
-import { findHolding } from "./player";
+import { createPlayer, findHolding } from "./player";
+import { acquireSkill, drawSkillCandidates } from "./held-skills";
+import { SKILLS } from "./skills";
 import { serializeGame, restoreGameSnapshot, type GameSnapshot } from "./snapshot";
 import type { MapCatalog } from "./board-loader";
 import { jinnangCardOf } from "./jinnang";
@@ -35,16 +42,15 @@ import { jinnangCardOf } from "./jinnang";
 import { respondReaction, type PendingReaction, type ReactionAnswer } from "./reaction-window";
 // 锦囊+主动技+效果执行域(#319,ADR-0019):出牌阶段决策/出牌/效果结算在 jinnang-execution.ts,
 // 壳内同名公共方法薄委托转发;reaction-window 续结算经壳上 executeJinnang/settleJinnangExit 回调;
-// 载荷类型(PendingJinnang/PendingHeroSkill)随域走(#326,ADR-0019)。
+// 载荷类型(PendingJinnang/PendingActiveSkill)随域走(#326,ADR-0019)。
 import {
   drawJinnang,
   executeJinnang,
-  resolveBookSkill,
-  resolveHeroSkill,
+  resolveSkill,
   resolveJinnang,
   settleJinnangExit,
   type PendingJinnang,
-  type PendingHeroSkill,
+  type PendingActiveSkill,
 } from "./jinnang-execution";
 import { damageStamina } from "./stamina-damage";
 // 破产清算+交割托管域(#321,ADR-0019):escrow 交割/退回、付款或清算、债务留痕结算、
@@ -78,7 +84,6 @@ import {
 // 开局域(#324,ADR-0019):国号设定/抽签排选都顺序/AI 与服务器代选都/选都落子/
 // 候选滚换/入局收尾在 setup-flow.ts,壳内同名公共方法薄委托转发;setup 期骰流顺序
 // 敏感(offeredCapitals 随 rngState 序列化,联机/恢复必须一致),域内逐字保留。
-// (#326:shuffle 洗牌辅助的消费方招贤随之迁 recruitment.ts,域侧反向 import,壳不再经手。)
 import {
   aiSetupStep,
   aiSetupStepFor,
@@ -87,11 +92,6 @@ import {
   pickCapital,
   setGuohao,
 } from "./setup-flow";
-// 招贤机会及选将、求书和跳过结算由 recruitment.ts 负责。
-import { tryRecruitHero, resolveHeroPick, type HeroOffer, type HeroPick } from "./recruitment";
-// 遣散域(#1147,ADR-0019 委托式拆分):免费主动遣散(槽移除/回池划名/已学技折书)在
-// hero-dismiss.ts,壳内薄委托;清算期间禁用。
-import { dismissHero } from "./hero-dismiss";
 import {
   beginGameEventBatch,
   emitGameEvent,
@@ -100,8 +100,9 @@ import {
   type GameEvent,
   type MarchArrivedBody,
 } from "./game-events";
+import { resolveSkillSwap, type PendingSkillSwap, type SkillSwapAnswer } from "./skill-swap";
 import { formatMoney } from "./money";
-import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STAMINA_MAX, STARTING_STAMINA } from "./constants";
+import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STAMINA_MAX } from "./constants";
 
 type Catalog = MapCatalog;
 
@@ -136,11 +137,12 @@ export type SetupPhase = "Guohao" | "PickCapital" | "Done";
 export type TurnPhase =
   | "Roll"
   | "AwaitingDecision"
-  | "AwaitingHeroPick"
   | "AwaitingJinnang" // 出牌阶段(#122/T2 立,#256 正名):回合开始掷骰前,主动用牌或今不用
+  | "AwaitingSkillSwap"
   | "AwaitingTreasureOwner"
   | "AwaitingBankruptcySettle"
   | "AwaitingReaction" // 反应窗(#281):锦囊宣布/行军途经城池的识破、拦检询问
+  | "AwaitingRoundSkillDraft"
   | "AwaitingSkillChoice" // 「你可」选择待决，应答后继续所在时机
   | "Land"
   | "EndTurn"
@@ -152,11 +154,11 @@ export type VictoryReason = "None" | "TargetNetWorth" | "LastStanding" | "aborte
 
 /** 权威引擎执行的命令。 */
 export type GameCommand =
+  | ({ type: "resolveSkillSwap" } & SkillSwapAnswer)
   | { type: "rollAndMove" }
   | { type: "buyProperty" }
   | { type: "upgradeProperty" }
   | { type: "endDecision" }
-  | ({ type: "resolveHeroPick" } & HeroPick)
   | {
       type: "resolveTreasureOwner";
       action:
@@ -173,13 +175,12 @@ export type GameCommand =
       targets?: number[];
       cancel?: boolean;
     }
-  | { type: "useHeroSkill"; heroId: string; skillId: string; targets?: number[]; cancel?: boolean } // 名将主动技(#188 档 3;#817 携实例):heroId+skillId=麾下实例定位对(选项 id 拼接单源 choices.skillOptionId),发动直落本实例;targets=目标座位(目标段);cancel=作罢(回卡牌段)
-  | { type: "useBookSkill"; treasureId: string; heroId: string } // 用书学技(#1146):treasureId=珍宝位技能书实例,heroId=可学者(skillBookLearners 槽位序单源);技 id 随书派生不另行携带,书用后消耗
-  | { type: "dismissHero"; heroId: string } // 遣散(#1147):免费主动遣散——槽移除+回池划名+已学技逐册折书;自己回合随时可点(他座决策窗除外),清算期间禁用
+  | { type: "useSkill"; skillId: string; targets?: number[]; cancel?: boolean }
   // 反应窗应答(#281,ADR-0017):被询问座位对当前反应窗表态。seat 必须显式携带——反应窗
   // 天然多属主,decisionOwner 归属不适用(pickCapital 同款:seat 随命令过网/进日志,
   // 重放据此复现)。use=false=「不用」(超时兜底在权威侧代发的也是这条普通命令);
   // use=true 时以 cardId 和 handIndex 指定要打出的反应锦囊。
+  | ChooseRoundSkill
   | ({ type: "respondReaction" } & ReactionAnswer)
   // 「你可」应答(#1377):seat 必须等于挂问属主(seat 随命令过网/进日志,重放据此复现);
   // use=false=暂不发(标记保留);use=true 放逐必带 targetSeat,行殇目标既定(载荷自带)。
@@ -224,6 +225,8 @@ export class GameEngine {
   readonly catalog: Catalog;
   readonly dice: Dice;
   readonly players: Player[];
+  /** 开局时启用的技能目录，随本局存档恢复。 */
+  skillPoolIds: readonly string[] = SKILLS.map(({ id }) => id);
   readonly targetNetWorth: number;
   readonly startingCash: number;
   /** 起手珍宝(件/人,#1100):finishSetup 从统一珍宝牌堆抽 1 级实例发放;0=不发。 */
@@ -242,15 +245,11 @@ export class GameEngine {
   turnPhase: TurnPhase = "Roll";
   turnNumber = 0; // 开始实际回合或消费一次跳过时，全桌回合编号加 1。
   matchStatistics: MatchStatisticsState;
-  round = 1; // 全桌按固定座次走一圈才进入下一轮。名将技能冷却以轮计。
+  round = 1; // 全桌按固定座次走一圈才进入下一轮。技能冷却以轮计。
   // public:供 snapshot/联机序列化(轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移)。
   roundAnchor = 0; // 固定的轮次锚点(draftOrder[0]),不随破产漂移
   // 当前活跃诸侯的额外回合，等待本回合收尾，仅随权威快照保存。
   pendingExtraTurn?: true;
-  // public:供 snapshot/联机序列化(同 takenCapitalIndices 模式)。内部代码读 Set,不直接改字段。
-  recruitedHeroIds = new Set<string>(); // 已被招揽的名将(唯一)
-  offeredHeroes: HeroOffer[] = []; // 待选名将可为空，候选携带预掷的实授技能。
-  recruitmentCardId: string | null = null; // 由锦囊开启的招募结清后续办出牌阶段。
   treasureDeck: TreasureDef[] = []; // 珍宝牌堆(剩余可抽)
   /** 锦囊牌库/弃牌堆(#122):开局 finishSetup 洗序;抽牌从堆顶(pop)出。
    *  公开字段(重放/快照/CLI 可读),可见性由传输层投影裁剪(ADR-0016)。 */
@@ -258,9 +257,10 @@ export class GameEngine {
   jinnangDiscard: string[] = [];
   /** 锦囊目标段载荷(#122/T3):选牌后进入选人子状态;null=卡牌段。随快照走。 */
   pendingJinnang: PendingJinnang | null = null;
+  pendingSkillSwap: PendingSkillSwap | null = null;
   /** 技能目标段载荷(#188 档 3):出牌阶段内选技后的选人子状态;null=无。与 pendingJinnang
    *  互斥(同一时刻至多一个子状态)。随快照走(目标段中途断线可恢复)。 */
-  pendingSkill: PendingHeroSkill | null = null;
+  pendingSkill: PendingActiveSkill | null = null;
   /** 当前打开的「你可」选择，至多一条。 */
   pendingSkillChoices: PendingSkillChoice[] = [];
   pendingMoment: PendingMoment | null = null;
@@ -268,8 +268,6 @@ export class GameEngine {
   momentDispatchDepth = 0;
   /** 本回合由锦囊或 BeforeMarch 时机累加的行军步数，随快照保存。 */
   marchBonus = 0;
-  /** 出牌阶段记录的擂鼓步数，随快照保存并与 marchBonus 一起结算。 */
-  heroDiceBonus = 0;
   /** 当前行动者本实际回合待用的城池伤害加成。 */
   cityDamageBonus = 0;
   /** 锦囊牌库剩余数(公开信息):联机投影裁掉牌序后据此透出(同 jinnangHandCount 口径)。 */
@@ -279,6 +277,7 @@ export class GameEngine {
    *  (SNAPSHOT_FIELDS 单点清单);人类被询问时窗跨命令存续,bot 全被询问时在开窗
    *  同一调用内即席应答并续结算(ADR-0017「bot 持牌即时代答不等满」),相位不外显。 */
   pendingReaction: PendingReaction | null = null;
+  pendingRoundSkillDraft: PendingRoundSkillDraft | null = null;
   /** 窗实例单调流水号(#284):开反应窗写 PendingReaction.seq(取 nextJinnangSeq)。
    *  由命令流派生，随 SNAPSHOT_FIELDS 序列化。 */
   jinnangSeq = 0;
@@ -341,10 +340,6 @@ export class GameEngine {
    *  restore 后决策上下文不再依赖表现态字段。 */
   pendingLand: PendingLand | null = null;
 
-  /** 固定事件待续跑：招贤跨命令持有，商市和探宝在同一命令内消费。
-   *  续跑 resolveLanding 时直入交易链，标记随快照保存。 */
-  pendingCityEvent = false;
-
   log: LogEvent[] = [];
   /** 浮动金额反馈事件(+收入/-支出,位置=tile 索引或玩家),渲染层消费后清空。
    *  #319 去 private(ADR-0019 条款 3 内部状态透明):jinnang-execution 域直写;外部消费仍只走 presentation.drainFloaters。 */
@@ -400,26 +395,16 @@ export class GameEngine {
     this.gameId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     if (config.seats.length < MIN_SEAT_COUNT || config.seats.length > MAX_SEAT_COUNT)
       throw new Error(`支持 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 个座位。`);
-    this.players = config.seats.map((s, i) => ({
-      id: `p${i}`,
-      name: s.name,
-      guohao: s.guohao ?? "",
-      colorIndex: i,
-      isBot: s.isBot,
-      cash: this.startingCash,
-      isBankrupt: false,
-      position: 0,
-      capitalIndex: -1,
-      skipTurns: 0,
-      skipNextDraw: false,
-      resting: false,
-      properties: [],
-      heroes: [],
-      treasures: [],
-      stamina: STARTING_STAMINA,
-      jinnangHand: [], // 锦囊手牌(#122):开局发牌在 finishSetup
-      jinnangHandCount: 0,
-    }));
+    this.players = config.seats.map((s, i) =>
+      createPlayer({
+        id: `p${i}`,
+        name: s.name,
+        guohao: s.guohao ?? "",
+        colorIndex: i,
+        isBot: s.isBot,
+        startingCash: this.startingCash,
+      }),
+    );
     this.matchStatistics = createMatchStatistics(this.players.length);
     // 人类已填的国号加入 usedGuohao,防止 bot 分配时抽到重复国号(两个魏国 bug)
     for (const p of this.players) {
@@ -551,7 +536,7 @@ export class GameEngine {
   // 域内自洽不留壳)均为自由函数,在 movement-flow.ts,首参接引擎实例。
   // 壳内仅留同名公共方法薄委托:命令口经 submitCommand 分发、bot 直调;跨域往返走壳上
   // 薄委托:reaction-window 续走经 g.marchTraverse/g.settleMarchLanding 回调；
-  // 探宝(珍宝城固定事件位)/escrow/锦囊抽牌/招贤经各自壳上方法消费;开拦检窗由域模块直调
+  // 探宝(珍宝城固定事件位)/escrow/锦囊抽牌经各自壳上方法消费;开拦检窗由域模块直调
   // reaction-window.openReactionWindow(已导出自由函数,#318 预留的私有壳委托随本域
   // 迁出而删,见反应窗区段)。
 
@@ -629,7 +614,7 @@ export class GameEngine {
   // ──────────────────────────── 落格处理 ────────────────────────────
 
   /** 落格结算(己都城/城池三分/事件城固定事件,#826 全城池制):薄委托 → movement-flow.resolveLanding
-   *  (招贤与拦停止步续接经此)。 */
+   *  (拦停止步续接经此)。 */
   resolveLanding(): void {
     resolveLanding(this);
   }
@@ -704,6 +689,10 @@ export class GameEngine {
     return tileIndexOfProperty(this.board, propertyId);
   }
 
+  resolveSkillSwap(answer: SkillSwapAnswer): string | void {
+    return resolveSkillSwap(this, answer);
+  }
+
   /** 明确认破产(命令):薄委托 → bankruptcy.declareBankruptcy。 */
   declareBankruptcy(): void {
     declareBankruptcy(this);
@@ -729,17 +718,12 @@ export class GameEngine {
     // 多属主),seat 随命令过网,与 pickCapital 的 seat 随 detail 过网同款。
     // 「你可」应答(#1377)不设例外:决策者唯一=挂问属主,恰为本相位 decisionOwner,通用
     // 命令行归属一致;非法座位的替答在 respondSkillChoice 内警告拒绝(真实 seat 随 detail JSON 留痕)。
-    if (cmd.type === "respondReaction") {
-      const responder = this.players[cmd.seat];
-      this.logEvent(
-        "cmd",
-        responder.guohao,
-        `${responder.guohao} 提交命令:${CMD_BRIEF[cmd.type]}`,
-        JSON.stringify(cmd),
-      );
-      return this.respondReaction(cmd.seat, cmd.use, cmd.cardId, cmd.handIndex);
-    }
-    const issuer = this.players[this.decisionOwner];
+    const issuer =
+      this.players[
+        cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
+          ? cmd.seat
+          : this.decisionOwner
+      ];
     this.logEvent(
       "cmd",
       issuer.guohao,
@@ -747,6 +731,12 @@ export class GameEngine {
       JSON.stringify(cmd),
     );
     switch (cmd.type) {
+      case "chooseRoundSkill":
+        return this.chooseRoundSkill(cmd.seat, cmd.skillId);
+      case "respondReaction":
+        return this.respondReaction(cmd.seat, cmd.use, cmd.cardId, cmd.handIndex);
+      case "resolveSkillSwap":
+        return this.resolveSkillSwap(cmd);
       case "rollAndMove":
         return this.rollAndMove();
       case "buyProperty":
@@ -755,8 +745,6 @@ export class GameEngine {
         return this.upgradeProperty();
       case "endDecision":
         return this.endDecision();
-      case "resolveHeroPick":
-        return this.resolveHeroPick(cmd);
       case "resolveTreasureOwner":
         return this.resolveTreasureOwner(cmd.action);
       case "declareBankruptcy":
@@ -767,12 +755,8 @@ export class GameEngine {
         return this.respondSkillChoice(cmd.seat, cmd.use, cmd.targetSeat);
       case "useJinnang":
         return this.resolveJinnang(cmd.cardId, cmd.targets, cmd.cancel, cmd.handIndex);
-      case "useHeroSkill":
-        return this.resolveHeroSkill(cmd.heroId, cmd.skillId, cmd.targets, cmd.cancel);
-      case "useBookSkill":
-        return this.resolveBookSkill(cmd.treasureId, cmd.heroId);
-      case "dismissHero":
-        return this.dismissHero(cmd.heroId);
+      case "useSkill":
+        return this.resolveSkill(cmd.skillId, cmd.targets, cmd.cancel);
     }
   }
 
@@ -784,10 +768,25 @@ export class GameEngine {
 
   /** 取走本回合的全部行军加成。行军消费，回合收尾清除残余。 */
   takeMarchBonus(): number {
-    const bonus = this.marchBonus + this.heroDiceBonus;
+    const bonus = this.marchBonus;
     this.marchBonus = 0;
-    this.heroDiceBonus = 0;
     return bonus;
+  }
+
+  gainSkill(seat: number, skillId: string): void {
+    acquireSkill(this, seat, skillId, null);
+  }
+
+  chooseRoundSkill(seat: number, skillId: string): string | void {
+    return chooseRoundSkill(this, seat, skillId);
+  }
+
+  drawSkillCandidates(seat: number): string[] {
+    return drawSkillCandidates(this, seat);
+  }
+
+  replaceSkill(seat: number, oldSkillId: string, newSkillId: string): void {
+    acquireSkill(this, seat, newSkillId, oldSkillId);
   }
 
   /** 效果注册表专用通道，技能银两变动不派发得银、失银时机。 */
@@ -798,17 +797,6 @@ export class GameEngine {
   /** 在所在规则节点派发前、时、后三阶段。可暂停的规则点须声明续接操作。 */
   dispatchMoment(moment: GameMoment, ctx: MomentCtx, continuation?: MomentContinuation): void {
     startMoment(this, moment, ctx, continuation);
-  }
-
-  // ──────────────────────────── 招贤纳士(#326,ADR-0019)────────────────────────────
-  /** 开启招贤机会,有空位时预掷至多三名候选的授技。 */
-  tryRecruitHero(mover: Player, cardId: string | null = null): void {
-    tryRecruitHero(this, mover, cardId);
-  }
-
-  /** 结算招贤机会:选将、求书或跳过。 */
-  resolveHeroPick(pick: number | HeroPick): void {
-    resolveHeroPick(this, typeof pick === "number" ? { index: pick } : pick);
   }
 
   // ──────────────────────────── 战报 / 浮动反馈 ────────────────────────────
@@ -877,7 +865,7 @@ export class GameEngine {
   }
   // ──────────────── 锦囊+主动技+效果执行(#122/#188 档 3,ADR-0019)────────────────
   // 域逻辑在 jinnang-execution.ts(ADR-0019 委托式拆分,#319):抽牌/出牌阶段用牌与出技
-  // 决策/出牌宣布与反应窗挂点/效果执行/主动技结算/招贤共享单点均为自由函数,
+  // 决策/出牌宣布与反应窗挂点/效果执行/主动技结算均为自由函数,
   // 首参接引擎实例。壳内仅留同名公共方法薄委托(外部 importer 无感);reaction-window 续结算经壳上
   // executeJinnang/settleJinnangExit 公共方法回调,维持 reaction ⇄ 执行跨模块往返。
 
@@ -896,20 +884,9 @@ export class GameEngine {
     resolveJinnang(this, cardId, targets, cancel, handIndex);
   }
 
-  /** 发动主动技(#188 档 3;#817 实例定位):薄委托 → jinnang-execution.resolveHeroSkill。 */
-  resolveHeroSkill(heroId: string, skillId: string, targets?: number[], cancel?: boolean): void {
-    resolveHeroSkill(this, heroId, skillId, targets, cancel);
-  }
-
-  /** 用书学技(#1146):薄委托 → jinnang-execution.resolveBookSkill。 */
-  resolveBookSkill(treasureId: string, heroId: string): void {
-    resolveBookSkill(this, treasureId, heroId);
-  }
-
-  /** 遣散名将(#1147,免费主动遣散,清算期间不可用):薄委托 →
-   *  hero-dismiss.dismissHero(校验/槽移除/回池划名/折书机制详注在该处)。 */
-  dismissHero(heroId: string): void {
-    dismissHero(this, heroId);
+  /** 发动主动技(#188 档 3;#817 实例定位):薄委托 → jinnang-execution.resolveSkill。 */
+  resolveSkill(skillId: string, targets?: number[], cancel?: boolean): void {
+    resolveSkill(this, skillId, targets, cancel);
   }
 
   /** 用牌收尾(#122/T3):薄委托 → jinnang-execution.settleJinnangExit(反应窗续结算亦经此)。 */

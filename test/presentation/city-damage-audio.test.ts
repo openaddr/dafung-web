@@ -7,7 +7,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -15,6 +14,7 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
+import { answerRoundSkillDraft } from "../round-skill-answers";
 
 const { board, catalog } = loadMap(guanzhong);
 const JINYANG = "prop-jinyang";
@@ -47,11 +47,11 @@ it.each([
   const capital = engine.players[1].capitalIndex;
   const propertyId = engine.board.at(capital).propertyId!;
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  armHero(engine, 0, "zhouyu", ["huogong"]);
+  engine.gainSkill(0, "huogong");
   placePlayer(engine, 0, capital);
   setDefense(engine, 1, propertyId, defense);
 
-  const command = { type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" } as const;
+  const command = { type: "useSkill", skillId: "huogong" } as const;
   engine.submitCommand(command);
   engine.submitCommand({ ...command, targets: [capital] });
   const calls = await play(engine);
@@ -163,6 +163,7 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
     engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [2] });
   }
   finishTurn();
+  answerRoundSkillDraft(engine);
   giveJinnang(engine, 0, ["攻坚令"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   expect(engine.submitCommand({ type: "useJinnang", cardId: "攻坚令" })).toBeUndefined();

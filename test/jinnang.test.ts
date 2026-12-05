@@ -341,29 +341,6 @@ describe("锦囊使用回路(T2)", () => {
     expect(hasUsableJinnang(e)).toBe(false); // 纯反应手牌=无可用药:掷骰前不弹卷轴
   });
 
-  it("求贤令开启招募，恢复后可确认预掷候选并接续出牌", () => {
-    const e = makeEngine(42);
-    finishSetup(e);
-    armJinnang(e, ["求贤令", "横征暴敛"]);
-    e.resolveJinnang("求贤令");
-    expect(e.turnPhase).toBe("AwaitingHeroPick");
-    expect(e.activePlayer.heroes).toEqual([]);
-    expect(e.offeredHeroes).toHaveLength(3);
-    const pick = e.offeredHeroes[1];
-    const restored = makeEngine(42);
-    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
-
-    restored.submitCommand({ type: "resolveHeroPick", index: 1 });
-
-    expect(restored.activeIndex).toBe(e.activeIndex);
-    expect(restored.turnNumber).toBe(e.turnNumber);
-    expect(restored.turnPhase).toBe("AwaitingJinnang");
-    expect(restored.activePlayer.heroes).toMatchObject([
-      { heroId: pick.def.id, skillIds: pick.skillIds },
-    ]);
-    expect(restored.activePlayer.jinnangHand).toEqual(["横征暴敛"]);
-  });
-
   it("同一出牌阶段可以连续打出同标签锦囊，直至无牌可出", () => {
     const e = makeEngine(42);
     finishSetup(e);
@@ -384,18 +361,19 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("异类标签同回合可用:用攻(横征)后援(求贤)仍可再出", () => {
+  it("异类标签同回合可用，横征后还能使用随机应变", () => {
     const e = makeEngine(42);
     finishSetup(e);
-    armJinnang(e, ["横征暴敛", "求贤令"]);
+    e.gainSkill(e.activeIndex, "jixing");
+    armJinnang(e, ["横征暴敛", "随机应变"]);
     e.resolveJinnang("横征暴敛");
     expect(e.turnPhase).toBe("AwaitingJinnang");
-    expect(e.choicesFor().find((o) => o.id === "求贤令")?.available).toBe(true);
-    e.resolveJinnang("求贤令");
-    expect(e.turnPhase).toBe("AwaitingHeroPick");
-    e.resolveHeroPick({ action: "skip" });
+    expect(e.choicesFor().find((o) => o.id === "随机应变")?.available).toBe(true);
+    e.resolveJinnang("随机应变");
+    expect(e.turnPhase).toBe("AwaitingSkillSwap");
+    e.submitCommand({ type: "resolveSkillSwap", action: "keep" });
     expect(e.turnPhase).toBe("Roll");
-    expect(e.jinnangDiscard).toEqual(["横征暴敛", "求贤令"]);
+    expect(e.jinnangDiscard).toEqual(["横征暴敛", "随机应变"]);
   });
 
   it("bot 在锦囊相位对策略不济的牌恒今不用(不掷骰,手牌原样)", () => {
@@ -417,7 +395,7 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("Roll");
     // 非相位用牌:静默拒绝(命令流已记 cmd 行)
     const handBefore = e.players[1].jinnangHand.length;
-    e.submitCommand({ type: "useJinnang", cardId: "求贤令" });
+    e.submitCommand({ type: "useJinnang", cardId: "随机应变" });
     expect(e.players[1].jinnangHand.length).toBe(handBefore); // 未消耗
   });
 });
@@ -764,14 +742,14 @@ describe("连环计·二虎竞食(T4)", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const e = makeEngine(7, seats);
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 1, ["火烧连营", "连环计", "求贤令", "连环计"]);
+    giveJinnang(e, 1, ["火烧连营", "连环计", "随机应变", "连环计"]);
     const right = { type: "useJinnang", cardId: "连环计", handIndex: 3 } as const;
     e.submitCommand(right);
     const saved = JSON.parse(JSON.stringify(e.snapshot()));
     const restored = makeEngine(7, seats);
     restored.restoreFromSnapshot(saved);
     restored.resolveJinnang("连环计", [2, 0]);
-    expect(restored.players[1].jinnangHand).toEqual(["火烧连营", "连环计", "求贤令"]);
+    expect(restored.players[1].jinnangHand).toEqual(["火烧连营", "连环计", "随机应变"]);
 
     const invalid = makeEngine(7, seats);
     saved.pendingJinnang.handIndex = 0;
@@ -1020,7 +998,7 @@ describe("破产清手(#198):手牌入弃牌堆,15 张守恒", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    p.cash = 0; // 无现金、无珍宝/名将/非都城城 → 无可变卖资产,欠款后等待确认破产
+    p.cash = 0; // 无现金、无珍宝/非都城城 → 无可变卖资产,欠款后等待确认破产
     // 从牌库顶挪一张进他手牌(守恒口径:牌只在这三处)
     const card = e.jinnangDeck.pop()!;
     e.jinnangDeckCount = e.jinnangDeck.length;

@@ -5,7 +5,6 @@ import { createDice } from "@dafung/core/engine/dice";
 import { upgrade } from "@dafung/core/engine/economy";
 import { findHolding } from "@dafung/core/engine/player";
 import {
-  armHero,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -38,9 +37,9 @@ it("火攻即时发银，同一城主升降级后保留伤害，相同点数按�
 
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
   placePlayer(e, 2, 1);
-  armHero(e, 2, "zhouyu", ["huogong"]);
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong" });
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhouyu", skillId: "huogong", targets: [1] });
+  e.gainSkill(2, "huogong");
+  e.submitCommand({ type: "useSkill", skillId: "huogong" });
+  e.submitCommand({ type: "useSkill", skillId: "huogong", targets: [1] });
   expect(findHolding(owner, city)).toMatchObject({
     level: 1,
     defense: 40,
@@ -50,9 +49,9 @@ it("火攻即时发银，同一城主升降级后保留伤害，相同点数按�
   expect(upgrade(owner, MAP.catalog.get(city)!).status).toBe("Ok");
   armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   placePlayer(e, 0, 1);
-  armHero(e, 0, "zhugeliang", ["huogong"]);
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhugeliang", skillId: "huogong" });
-  e.submitCommand({ type: "useHeroSkill", heroId: "zhugeliang", skillId: "huogong", targets: [1] });
+  e.gainSkill(0, "huogong");
+  e.submitCommand({ type: "useSkill", skillId: "huogong" });
+  e.submitCommand({ type: "useSkill", skillId: "huogong", targets: [1] });
   expect(findHolding(owner, city)).toMatchObject({
     level: 2,
     defense: 20,
