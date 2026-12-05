@@ -1,9 +1,8 @@
 import { isActiveSkill, isTriggerSkill, skillById, type SkillDef } from "../engine/skills";
 import type { GameMoment } from "../engine/timing";
 
-export function skillCategoryLabel(skill: SkillDef): "主动技" | "触发技" | "常驻技" {
-  if (isActiveSkill(skill)) return "主动技";
-  return isTriggerSkill(skill) ? "触发技" : "常驻技";
+export function skillCategoryLabel(skill: SkillDef): "主动技" | "被动技" {
+  return isActiveSkill(skill) ? "主动技" : "被动技";
 }
 
 /** 诸侯在学技或换技前可以比较的公开牌面。 */

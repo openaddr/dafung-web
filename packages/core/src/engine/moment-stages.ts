@@ -143,7 +143,7 @@ function fireMomentSkill(
   const held = owner.heldSkills.find((item) => item.skillId === skillId);
   if (owner.isBankrupt || held === undefined) return;
   const skill = skillById(skillId);
-  if (!isTriggerSkill(skill)) throw new Error(`时机 ${moment} 的技能 ${skillId} 不是触发技`);
+  if (!isTriggerSkill(skill)) throw new Error(`时机 ${moment} 的技能 ${skillId} 未声明触发时机`);
   if (!scopePasses(g, skill.scope, ctx.subject, ownerSeat)) return;
   if (
     skill.cooldown !== undefined &&

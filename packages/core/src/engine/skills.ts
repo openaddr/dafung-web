@@ -1,5 +1,4 @@
-// 被动技(TriggerSkill·时机驱动)、主动技(ActiveSkillDef·出牌阶段手动)与静态被动
-// (StaticSkillDef·持有即恒常改一条推导值,#1390 英姿)同表同目录;
+// 主动技与被动技同表同目录。主动技在出牌阶段手动发动，被动技按时机或持有状态生效。
 // 每局把已注册的技能 id 记入全场技能池，诸侯按座位直接记录本局获得的技能。
 // 新增技 = 往 SKILLS 加一条纯数据(效果查 packages/core/src/engine/effects.ts 注册表;扩展指南见
 // docs/explanation/时机框架.md);新时机/新效果才需要动 timing.ts / effects.ts,
@@ -51,15 +50,14 @@ export interface ActiveSkillDef {
 
 /** 静态被动(#1390 英姿首例):无时机、无结算、无冷却——持有即恒常改一条**推导值**
  *  (现役唯一=骰面数,查询口 skillDieFaces 单源推导,不入快照/不经派发/无快照双源)。
- *  与 TriggerSkill(时机驱动)、ActiveSkillDef(出牌手动)同表三形;卡面/全览/手册
- *  按形制渲染(非 active 非 trigger = 静态)。 */
+ *  与时机驱动的被动技共用牌面类型。 */
 export interface StaticSkillDef {
   id: string; // 唯一(查询口按 id 判持有,如 skillDieFaces 判 yingzi)
   name: string; // 英姿(卡面/全览/手册展示,#358)
   desc: string; // 技效说明(玩家可见;#604 每技自带)
 }
 
-/** 技能(被动 ∪ 主动 ∪ 静态被动)统一形状:技表条目;查得后经
+/** 技能表条目，查得后经
  *  isTriggerSkill/isActiveSkill/isStaticSkill 收窄。 */
 export type SkillDef = TriggerSkill | ActiveSkillDef | StaticSkillDef;
 
@@ -91,7 +89,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "jixing",
     name: "疾行",
-    desc: "行军前，本次行军的步数加 1。",
+    desc: "你的行军步数加 1。",
     when: "BeforeMarch",
     stage: "during",
     effect: "moveBonus",
@@ -111,7 +109,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "zhijin",
     name: "掷金",
-    desc: "任一诸侯行军时掷出 6 点，你获得 20 两。",
+    desc: "任一诸侯行军掷出 6 点时，你获得 20 两。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
@@ -121,7 +119,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "delongwangshu",
     name: "得陇望蜀",
-    desc: "你每获得一件珍宝，获得 100 两。",
+    desc: "每获得一件珍宝，你额外获得 100 两。",
     when: "TreasureGained",
     stage: "during",
     effect: "gainCash",
@@ -131,7 +129,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "其他诸侯每经过一座你的城池且未在该城停下，你获得 20 两。",
+    desc: "其他诸侯每途经一座你的城池，你获得 20 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -142,7 +140,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "taoguangyanghui",
     name: "韬光养晦",
-    desc: "你被强加跳回合时，每笔登记使你获得 100 两。",
+    desc: "每受到一次跳过回合的效果，你获得 100 两。",
     when: "TurnSkipImposed",
     stage: "during",
     effect: "gainCash",
@@ -152,7 +150,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "其他诸侯宣布使用锦囊并指向你或你名下的城池时，你获得 10 两。",
+    desc: "其他诸侯宣布使用指向你或你名下城池的锦囊时，你获得 10 两。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -174,7 +172,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "fangzhu",
     name: "放逐",
-    desc: "你损失体力时，获得等量的「放逐」标记。此时若已有至少 60 枚标记，你可指定一名其他诸侯，使其跳过下一个回合，并清空你的「放逐」标记。",
+    desc: "你损失体力时，获得等量的「放逐」标记。若此时至少有 60 枚，你可令另一名诸侯跳过下个回合，并清空标记。",
     when: "StaminaLoss",
     stage: "during",
     effect: "fangzhuMark",
@@ -185,21 +183,18 @@ export const SKILLS: SkillDef[] = [
   {
     id: "xingshang",
     name: "行殇",
-    desc: "其他诸侯因耗竭进入休整前，向你支付 100 两。现金不足时，支付其全部现金。",
+    desc: "其他诸侯休整前，向你支付 100 两。现金不足时，支付其全部现金。",
     when: "BeforeExhaustionRest",
     stage: "during",
     effect: "collectCash",
     params: { amount: 100 },
     scope: "others",
   },
-  // ── 静态被动:持有即恒常,无时机/无结算/无冷却——
-  // 骰面数由持有状态经 skillDieFaces 推导(下方查询口单源),不入快照(免双源);
-  // 不经 dispatchMoment(两形守卫皆 false,派发/出牌卷轴/技能卡三面天然跳过)。
-  // ──
+  // ── 被动技(常驻)：skillDieFaces 按持有状态推导骰面数。 ──
   {
     id: "yingzi",
     name: "英姿",
-    desc: "你行军或拼点时使用七面骰，点数为 1 至 7。",
+    desc: "你的骰子增加一面，新增点数为原最大点数加 1。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
   {
@@ -207,7 +202,7 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "出牌阶段，你可指定距离你 5 格以内的一座其他诸侯的城池，对其造成 10 点火焰伤害。实际扣除防御值且未破防时，施加燃烧或续火。",
+    desc: "对 5 格内一座敌城造成 10 点火焰伤害。若扣除防御值且未破防，施加燃烧或续火。",
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },
@@ -216,7 +211,7 @@ export const SKILLS: SkillDef[] = [
     id: "qingnang",
     name: "青囊",
     cooldown: 3,
-    desc: "出牌阶段，你可花费 100 两，令一名在场诸侯恢复 30 点体力。你可以指定自己。",
+    desc: "花费 100 两，令一名在场诸侯恢复 30 点体力。",
     target: "any",
     kind: "relief",
     params: { cost: 100, stamina: 30 },

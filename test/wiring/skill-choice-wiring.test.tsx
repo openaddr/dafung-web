@@ -240,7 +240,8 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     const viewport = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
     viewport.scrollTop = 71;
     const reading = q(el, TESTIDS.heldSkill("yingzi"));
-    expect(reading?.textContent).toContain("七面骰");
+    expect(reading?.textContent).toContain("你的骰子增加一面");
+    expect(reading?.closest('[aria-label="被动技"]')).not.toBeNull();
     click(q(el, TESTIDS.settingsButton)!);
     const settings = q(document, TESTIDS.settingsDialog);
     expect(settings).not.toBeNull();
