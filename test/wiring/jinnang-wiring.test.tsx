@@ -1786,12 +1786,56 @@ it("安卓休整席查阅战报时优先确认轮首候选，随后可恢复战�
       [...shell.querySelectorAll("button")].find((b) => b.textContent === text)!;
     const confirm = button("确认习得");
     expect(confirm.disabled).toBe(true);
-    const healing = skillChoiceButton(shell, chosen.name);
-    expect(healing.textContent).toContain(chosen.desc);
-    expect(healing.querySelector(".skill-cooldown")?.textContent).toBe("冷却周期 3 轮");
-    expect(healing.disabled).toBe(false);
-    click(healing);
+    click(q(shell, TESTIDS.skillCard(chosen.id))!);
     expect(confirm.disabled).toBe(false);
+    expect(shell.querySelector(`[aria-label="${chosen.name}牌文"]`)?.textContent).toContain(
+      chosen.desc,
+    );
+    const other = state().seatView!.roundSkillDraft!.candidates.find(({ id }) => id !== chosen.id)!;
+    const otherCard = q(shell, TESTIDS.skillCard(other.id))!;
+    const viewport = shell.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    viewport.scrollTop = 32;
+    const pressClock = installControlledClock();
+    try {
+      const pointer = (type: string) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerType: "touch",
+          pointerId: 1,
+          isPrimary: true,
+        });
+      act(() => otherCard.dispatchEvent(pointer("pointerdown")));
+      await pressClock.advance(500);
+      const inspection = modalQ(TESTIDS.skillReading);
+      expect(inspection?.getAttribute("aria-label")).toBe(other.name);
+      expect(inspection!.textContent).toContain(other.desc);
+      act(() => {
+        otherCard.dispatchEvent(pointer("pointerup"));
+        otherCard.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+      click(inspection!.querySelector('[aria-label="关闭"]')!);
+      await pressClock.settle();
+      expect(viewport.scrollTop).toBe(32);
+      expect(document.activeElement).toBe(otherCard);
+      expect(state().seatView!.roundSkillDraft!.selectedSkillId).toBe(chosen.id);
+    } finally {
+      pressClock.restore();
+    }
+    const heldEntry = button("已持有 1/5");
+    expect(heldEntry).toBeDefined();
+    click(heldEntry);
+    await settle();
+    const held = document.querySelector('[role="dialog"][aria-label="已持有技能"]')!;
+    click(q(held, TESTIDS.skillCard("jixing"))!);
+    await settle();
+    const heldReading = modalQ(TESTIDS.skillReading)!;
+    expect(heldReading.textContent).toContain("你的行军步数加 1。");
+    click(heldReading.querySelector('[aria-label="关闭"]')!);
+    await settle();
+    click(q(held, TESTIDS.modalClose)!);
+    await settle();
+    expect(viewport.scrollTop).toBe(32);
+    expect(document.activeElement).toBe(heldEntry);
     click(confirm);
     await waitForGameState(
       "本席确认后等待",
