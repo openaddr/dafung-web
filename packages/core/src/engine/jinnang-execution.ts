@@ -1,5 +1,5 @@
 // 锦囊+主动技+效果执行域(#122/#188 档 3,ADR-0019 委托式拆分 #319):出牌阶段
-// (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、诸侯主动技
+// (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、玩家主动技
 // 结算。域逻辑=自由函数,首参接 GameEngine 直接
 // 读写引擎状态;与数据表 jinnang.ts/skills.ts 分层(执行≠数据)。GameEngine 侧保留同名
 // 公共方法薄委托(authority.ts);反应窗域(reaction-window.ts)续结算经 g.executeJinnang/
@@ -332,7 +332,7 @@ function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex:
 }
 
 /** 锦囊宣布与反应窗挂点(#281):出牌扣账 → 公开事件(jinnangAnnounced 事件浮字+出牌指示线,fx 面派生)→
- *  JinnangAnnounced 时机 → 仅向持识破且受此牌影响的其他诸侯开窗;无有效识破则照常执行。
+ *  JinnangAnnounced 时机 → 仅向持识破且受此牌影响的其他玩家开窗;无有效识破则照常执行。
  *  主动技不经此口(fireActiveSkill 直结算,#229 口径:主动技不可被识破);反应牌不经
  *  出牌阶段「唯反应」灰置,根窗永不挂反应牌——识破自身的反制走 reaction-window
  *  链环窗(payload.counter,反识破,#571 ADR-0060)。 */
@@ -685,7 +685,7 @@ export function executeJinnang(
       openSkillSwap(g);
       break;
     case "levyAll": {
-      // 横征暴敛：其余存活诸侯各付 amount，上限为各自现金。
+      // 横征暴敛：其余存活玩家各付 amount，上限为各自现金。
       const amount = def.effect.amount;
       let gained = 0;
       let payers = 0;

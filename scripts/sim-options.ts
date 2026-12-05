@@ -52,7 +52,7 @@ function mapAndSeats(flags: ReadonlyMap<string, string>) {
   if (entry === undefined) throw new Error(`未知地图 id:${requestedMap}`);
   const map = loadBuiltinMapById(entry.id);
   const seats: SeatConfig[] = Array.from({ length: seatCount }, (_, i) => ({
-    name: `诸侯 ${i + 1}`,
+    name: `玩家 ${i + 1}`,
     isBot: true,
   }));
   return { map, mapId: entry.id, mapName: entry.name, seats };

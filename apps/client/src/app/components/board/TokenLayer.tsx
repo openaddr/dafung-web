@@ -142,7 +142,7 @@ function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: P
     <Popover.Root open={open && !targets.locked} onOpenChange={setOpen}>
       <Popover.Trigger
         className="bv-pawn-group-trigger"
-        aria-label={`选择同城的 ${slots.length} 位诸侯`}
+        aria-label={`选择同城的 ${slots.length} 位玩家`}
         disabled={targets.locked}
         style={
           {
@@ -155,7 +155,7 @@ function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: P
       />
       <Popover.Portal>
         <Popover.Positioner className="bv-pawn-picker-positioner" sideOffset={5}>
-          <Popover.Popup className="bv-pawn-picker" aria-label="同城诸侯" initialFocus={false}>
+          <Popover.Popup className="bv-pawn-picker" aria-label="同城玩家" initialFocus={false}>
             {slots.map(({ player }) => (
               <Button
                 type="button"

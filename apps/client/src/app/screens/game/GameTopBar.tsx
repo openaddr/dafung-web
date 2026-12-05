@@ -1,4 +1,4 @@
-// 组件收口：设置与诸侯详情使用 Base UI Button。
+// 组件收口：设置与玩家详情使用 Base UI Button。
 import { Button } from "@base-ui/react/button";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -52,7 +52,7 @@ export function GameTopBar({
         <Button
           type="button"
           data-testid={TESTIDS.topbarOverview}
-          aria-label="诸侯详情"
+          aria-label="玩家详情"
           aria-haspopup="dialog"
           aria-expanded={overviewOpen}
           onClick={onOpenOverview}
