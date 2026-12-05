@@ -541,6 +541,12 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       return option.available ? send({ type: option.command }) : unavailable(option.reason);
     }
     const { skillSwap } = state;
+    if (skillSwap !== null && skillSwap.newSkillId !== null && intent.type === "back") {
+      this.newSwapSkill = null;
+      this.oldSwapSkill = null;
+      this.publish(state);
+      return { status: "draft" };
+    }
     if (intent.type === "selectSkillSwapCandidate") {
       if (!skillSwap?.candidates.some(({ id }) => id === intent.skillId))
         return unavailable("请选择本次候选的新技能");

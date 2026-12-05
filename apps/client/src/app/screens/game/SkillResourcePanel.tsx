@@ -2,6 +2,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
+import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
+import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { getAudio } from "@app/fx/audio";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
@@ -167,11 +169,17 @@ export function SkillResourcePanel({
 
   return (
     <section className="skill-resource-panel" aria-label="技能" hidden={hidden} inert={inert}>
-      {heldSkills.length === 0 && <p className="skill-resource-empty">暂无技能</p>}
+      {heldSkills.length === 0 && (
+        <div className="skill-resource-empty">
+          <p>暂无技能</p>
+          {!readOnly && round === 1 && <p>第 2 轮开始时选择第一项技能</p>}
+        </div>
+      )}
       <div className="skill-shelf" data-testid={TESTIDS.heldSkills}>
-        <div className="skill-groups">
-          {cards.length > 0 && (
-            <div className="skill-cards" role="group" aria-label="主动技">
+        {cards.length > 0 && (
+          <section className="skill-active-group" aria-label="主动技">
+            <h3>主动技</h3>
+            <div className="skill-cards">
               {cards.map(({ skill, option, cooldownLeft, canSelect, reason }) => {
                 const reading = publicReading?.skill.id === skill.id;
                 const label = [
@@ -219,39 +227,50 @@ export function SkillResourcePanel({
                 );
               })}
             </div>
-          )}
-          {passiveSkills.length > 0 && (
-            <section className="skill-passives" aria-label="被动技能">
-              <h3>被动技能</h3>
-              <dl>
-                {passiveSkills.map(({ skill, held }) => (
+            {publicReading !== undefined && (
+              <div className="public-skill-reading">
+                <SkillReadingText
+                  skill={publicReading.skill}
+                  publicCooldownLeft={publicReading.cooldownLeft}
+                />
+              </div>
+            )}
+          </section>
+        )}
+        {passiveSkills.length > 0 && (
+          <section className="skill-passives" aria-label="被动技能">
+            <h3>被动技能</h3>
+            <dl>
+              {passiveSkills.map(({ skill, held }) => {
+                const trigger = isTriggerSkill(skill) ? skill : undefined;
+                const cooldown = trigger?.cooldown;
+                const remaining =
+                  cooldown === undefined
+                    ? 0
+                    : skillCooldownLeft(round, held.lastFiredRound, cooldown);
+                return (
                   <div key={skill.id} data-testid={TESTIDS.heldSkill(skill.id)}>
                     <dt>
-                      {skill.name} <span>{isTriggerSkill(skill) ? "时机触发" : "常驻"}</span>
+                      {skill.name}
+                      <span>
+                        {skillCategoryLabel(skill)}
+                        {trigger !== undefined && ` · ${SKILL_MOMENT_LABEL[trigger.when]}`}
+                      </span>
                     </dt>
                     <dd>{skill.desc}</dd>
-                    {isTriggerSkill(skill) && skill.cooldown !== undefined && (
+                    {cooldown !== undefined && (
                       <dd className="skill-period">
-                        冷却周期 {skill.cooldown} 轮 · 冷却剩{" "}
-                        {skillCooldownLeft(round, held.lastFiredRound, skill.cooldown)} 轮
+                        冷却周期 {cooldown} 轮{remaining > 0 && ` · 冷却剩 ${remaining} 轮`}
                       </dd>
                     )}
-                    {isTriggerSkill(skill) && (skill.fireResetsMarks || held.marks > 0) && (
+                    {trigger !== undefined && (trigger.fireResetsMarks || held.marks > 0) && (
                       <dd className="skill-period">标记 {held.marks}</dd>
                     )}
                   </div>
-                ))}
-              </dl>
-            </section>
-          )}
-        </div>
-        {publicReading !== undefined && (
-          <div className="public-skill-reading">
-            <SkillReadingText
-              skill={publicReading.skill}
-              publicCooldownLeft={publicReading.cooldownLeft}
-            />
-          </div>
+                );
+              })}
+            </dl>
+          </section>
         )}
       </div>
     </section>

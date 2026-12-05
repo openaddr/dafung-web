@@ -173,7 +173,7 @@
   color: var(--color-gold-bright);
 }
 
-/* V27 的叠牌、宝匣与册页。 */
+/* 资源签的叠牌、宝匣与技能印。 */
 .resource-icon {
   position: relative;
   flex: 0 0 18px;
@@ -230,22 +230,19 @@
   background: var(--color-gold-bright);
 }
 
-.resource-icon-book::before {
-  inset: 2px auto auto 3px;
-  width: 12px;
-  height: 16px;
-  border: 1px solid var(--color-paper-dim);
-  border-radius: 3px 1px 1px 3px;
-  background: linear-gradient(90deg, var(--color-panel-hi) 25%, var(--color-money) 25%);
-  transform: rotate(-6deg);
+.resource-icon-skill::before {
+  inset: 9px 1px 2px;
+  border: 1px solid var(--color-gold);
+  border-block-end: 3px double var(--color-gold-bright);
+  border-radius: 2px;
+  background: var(--color-danger);
 }
 
-.resource-icon-book::after {
-  inset: 5px auto auto 9px;
-  width: 4px;
-  height: 8px;
-  background: var(--color-paper);
-  transform: rotate(-6deg);
+.resource-icon-skill::after {
+  inset: 2px 4px 10px;
+  border-radius: 50% 50% 1px 1px;
+  background: linear-gradient(100deg, var(--color-gold), var(--color-gold-bright));
+  clip-path: polygon(5% 0, 95% 0, 100% 38%, 66% 63%, 68% 100%, 32% 100%, 34% 63%, 0 38%);
 }
 
 .match-panel .handzone {

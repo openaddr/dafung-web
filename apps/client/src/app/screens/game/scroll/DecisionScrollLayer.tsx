@@ -112,7 +112,14 @@ export function DecisionScrollLayer({
     }
 
     if (seatView.roundSkillDraft !== null)
-      return <RoundSkillDraftScroll {...controls} view={seatView.roundSkillDraft} />;
+      return (
+        <RoundSkillDraftScroll
+          {...controls}
+          round={snapshot.round}
+          heldSkills={players[seat].heldSkills}
+          view={seatView.roundSkillDraft}
+        />
+      );
     if (seatView.skillSwap !== null)
       return <SkillSwapScroll {...controls} view={seatView.skillSwap} />;
     if (skillChoice !== null) {
