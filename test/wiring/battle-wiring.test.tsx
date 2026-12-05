@@ -466,7 +466,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
       payload: { kind: "jinnang", userSeat: 1, cardId: "横征暴敛", targets: [] },
     });
     const banner = () => q(el, TESTIDS.reactionBanner);
-    expect(q(el, TESTIDS.reactionText)?.textContent).toContain("影响 3 位诸侯");
+    expect(q(el, TESTIDS.reactionText)?.textContent).toContain("影响 3 位玩家");
     expect(city.closest("[hidden]") !== null).toBe(true);
     expect(viewport.scrollTop).toBe(0);
     click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("识破诡计"))!);

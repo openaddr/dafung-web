@@ -1,5 +1,5 @@
 // 主动技与被动技同表同目录。主动技在出牌阶段手动发动，被动技按时机或持有状态生效。
-// 每局把已注册的技能 id 记入全场技能池，诸侯按座位直接记录本局获得的技能。
+// 每局把已注册的技能 id 记入全场技能池，玩家按座位直接记录本局获得的技能。
 // 新增技 = 往 SKILLS 加一条纯数据(效果查 packages/core/src/engine/effects.ts 注册表;扩展指南见
 // docs/explanation/时机框架.md);新时机/新效果才需要动 timing.ts / effects.ts,
 // 本文件永远只是纯数据 + 按 id 的读口。
@@ -10,29 +10,29 @@ import type { GameMoment, MomentStage } from "./timing";
 // ── 技能系统:技能即数据(时机框架)。技能 = 「什么时机(when)触发什么效果(effect,查
 // packages/core/src/engine/effects.ts 注册表)+ 纯数据参数(params)」;派发器统一在 authority.ts dispatchMoment。
 export interface TriggerSkill {
-  id: string; // 唯一 id(如 "jixing";同时是诸侯持技的冷却键)
+  id: string; // 唯一 id(如 "jixing";同时是玩家持技的冷却键)
   name: string; // 技名(如 "疾行";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
   desc: string; // 技效说明(玩家可见;卡面技能区和技能全览消费;#604 每技自带)
   stage: MomentStage;
   when: GameMoment; // 触发时机(查 packages/core/src/engine/timing.ts)
   effect: string; // EffectId,查 packages/core/src/engine/effects.ts 注册表;未知 id 派发时直接抛错(数据 bug)
   params?: Record<string, number>; // 效果参数(纯数据,可序列化)
-  cooldown?: number; // 冷却(单位:轮，记于诸侯持技 lastFiredRound)
+  cooldown?: number; // 冷却(单位:轮，记于玩家持技 lastFiredRound)
   /** 技能属主(owner)与时机主体(subject)/当前行动者的关系;缺省 = "self":
    *  - "self":属主是时机主体(我的骰/我的失银/我的回合…)
    *  - "others":时机主体不是属主(别人失银/别人掷骰…)
    *  - "any":主体不限(任何人,含属主自己)
-   *  - "actor":时机主体为当前行动诸侯，属主不限。 */
+   *  - "actor":时机主体为当前行动玩家，属主不限。 */
   scope?: "self" | "actor" | "others" | "any";
   /** 「你可」应答确认发动时，将这项技能的标记归零。 */
   fireResetsMarks?: boolean;
 }
 
-/** 诸侯主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
+/** 玩家主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
  *  主动技走各自的机制结算，相关时机由该结算点派发。
  *  目标校验单源在 choices.ts(引擎命令提交时复核,UI/bot 永不裁决,ADR-0013)。 */
 export interface ActiveSkillDef {
-  id: string; // 唯一(同时是诸侯持技的冷却键)
+  id: string; // 唯一(同时是玩家持技的冷却键)
   name: string; // 技名，如火攻
   cooldown: number; // 冷却(轮):发动后过 cooldown 轮才可再发动
   desc: string; // 卷轴文案(效果自证,与结算互证)
@@ -99,7 +99,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yuli",
     name: "渔利",
-    desc: "其他诸侯失去银子时，你获得 50 两。",
+    desc: "其他玩家失去银子时，你获得 50 两。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
@@ -109,7 +109,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "zhijin",
     name: "掷金",
-    desc: "任一诸侯行军掷出 6 点时，你获得 20 两。",
+    desc: "任一玩家行军掷出 6 点时，你获得 20 两。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
@@ -129,7 +129,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "其他诸侯经过一座你的城池时，你获得 20 两。",
+    desc: "其他玩家经过一座你的城池时，你获得 20 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -150,7 +150,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "其他诸侯使用锦囊指向你或你名下城池时，你获得 10 两。",
+    desc: "其他玩家使用锦囊指向你或你名下城池时，你获得 10 两。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -172,7 +172,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "fangzhu",
     name: "放逐",
-    desc: "你损失体力时，获得等量的「放逐」标记。若此时至少有 60 枚，你可令另一名诸侯跳过下个回合，并清空标记。",
+    desc: "你损失体力时，获得等量的「放逐」标记。若此时至少有 60 枚，你可令另一名玩家跳过下个回合，并清空标记。",
     when: "StaminaLoss",
     stage: "during",
     effect: "fangzhuMark",
@@ -183,7 +183,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "xingshang",
     name: "行殇",
-    desc: "其他诸侯休整前，向你支付 100 两。",
+    desc: "其他玩家休整前，向你支付 100 两。",
     when: "BeforeExhaustionRest",
     stage: "during",
     effect: "collectCash",
@@ -211,7 +211,7 @@ export const SKILLS: SkillDef[] = [
     id: "qingnang",
     name: "青囊",
     cooldown: 3,
-    desc: "花费 100 两，令一名在场诸侯恢复 30 点体力。",
+    desc: "花费 100 两，令一名在场玩家恢复 30 点体力。",
     target: "any",
     kind: "relief",
     params: { cost: 100, stamina: 30 },
@@ -225,7 +225,7 @@ export function skillById(id: string): SkillDef {
   return skill;
 }
 
-/** 按技 id 查主动技(技 id 同时是诸侯持技的冷却键,与 TriggerSkill.id 同口径);
+/** 按技 id 查主动技(技 id 同时是玩家持技的冷却键,与 TriggerSkill.id 同口径);
  *  查无/非主动 = 数据 bug,炸出。 */
 export function activeSkillById(id: string): ActiveSkillDef {
   const skill = skillById(id);
@@ -238,7 +238,7 @@ export function activeSkillById(id: string): ActiveSkillDef {
 /** 英姿技 id(面数推导的持有判据;与 SKILLS 表条目同源,常量供查询口与测试引用)。 */
 export const YINGZI_SKILL_ID = "yingzi";
 
-/** 持有英姿的诸侯在行军、拼点和探宝时使用七面骰。 */
+/** 持有英姿的玩家在行军、拼点和探宝时使用七面骰。 */
 export function skillDieFaces(e: GameEngine, seat: number): number {
   const p = e.players[seat];
   if (p == null) throw new Error(`skillDieFaces:座位 ${seat} 不存在(共 ${e.players.length} 席)`);

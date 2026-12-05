@@ -215,11 +215,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "从失主库存移出一件珍宝，窃方由得宝事件入册；右栏公示窃得的珍宝",
   },
-  // ── 诸侯技能 ──
+  // ── 玩家技能 ──
   skillGained: {
     fold: "must-fold",
     fx: "presented",
-    why: "更新诸侯持技，向全席宣告习得的技能",
+    why: "更新玩家持技，向全席宣告习得的技能",
   },
   playerBankrupt: {
     fold: "fold+calibration",
@@ -229,7 +229,7 @@ export const EVENT_TIERS = {
   skillFired: {
     fold: "must-fold",
     fx: "presented",
-    why: "触发成功后更新该诸侯的技能冷却，公开技名",
+    why: "触发成功后更新该玩家的技能冷却，公开技名",
   },
   skillChoiceOpened: {
     fold: "must-fold",

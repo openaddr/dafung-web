@@ -88,7 +88,7 @@ export function useJinnangPlay(
             .filter(Boolean)
             .join(" · ")
         : selected?.levy !== undefined
-          ? `对其余 ${selected.levy.affectedSeats.length} 位诸侯各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
+          ? `对其余 ${selected.levy.affectedSeats.length} 位玩家各征至多 ${formatMoney(selected.levy.maxPerSeat)}`
           : undefined;
   return {
     clearReading: () => setReading(null),

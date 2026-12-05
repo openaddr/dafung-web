@@ -288,7 +288,7 @@ export function BankruptcyScroll({
           {debt.creditorSeat === null
             ? "城池回到无主，珍宝销毁。"
             : `现金、城池与珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
-          已有技能随该诸侯离场。
+          已有技能随该玩家离场。
         </ConfirmDialog>
       )}
     </>

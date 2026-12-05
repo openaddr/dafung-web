@@ -4,7 +4,7 @@ import { SKILL_CANDIDATE_LIMIT } from "./held-skills";
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
 export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
 
-/** 目标域由牌面固定。two-others 一次选择两名互异的其他诸侯。
+/** 目标域由牌面固定。two-others 一次选择两名互异的其他玩家。
  *  one-city 按牌效选择一座城，以城格编号提交。reaction 只在反应窗打出。 */
 export type JinnangTargetDomain =
   | "self"
@@ -92,7 +92,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "two-others",
-    text: `指定两名其他诸侯拼点，胜者使败者损失 ${LIANHUAN_DAMAGE} 点体力。平局时此计作废。`,
+    text: `指定两名其他玩家拼点，胜者使败者损失 ${LIANHUAN_DAMAGE} 点体力。平局时此计作废。`,
     effect: { kind: "duel", damage: LIANHUAN_DAMAGE },
   },
   {
@@ -100,7 +100,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "one",
-    text: "指定一名其他诸侯，窥探其锦囊手牌。",
+    text: "指定一名其他玩家，窥探其锦囊手牌。",
     effect: { kind: "peek" },
   },
   {
@@ -116,7 +116,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["攻"],
     targetDomain: "all-others",
-    text: `获取每名其他诸侯 ${LEVY_CASH} 两银子。`,
+    text: `获取每名其他玩家 ${LEVY_CASH} 两银子。`,
     effect: { kind: "levyAll", amount: LEVY_CASH },
   },
   {
@@ -124,7 +124,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["攻"],
     targetDomain: "one",
-    text: "指定一名其他诸侯，随机夺其一件珍宝。",
+    text: "指定一名其他玩家，随机夺其一件珍宝。",
     effect: { kind: "stealTreasure" },
   },
   {
@@ -140,7 +140,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["攻"],
     targetDomain: "one",
-    text: `指定 ${SKIRMISH_RANGE} 格内一名其他诸侯，使其损失 ${SKIRMISH_DAMAGE} 点体力。`,
+    text: `指定 ${SKIRMISH_RANGE} 格内一名其他玩家，使其损失 ${SKIRMISH_DAMAGE} 点体力。`,
     effect: { kind: "staminaDamage", damage: SKIRMISH_DAMAGE, range: SKIRMISH_RANGE },
   },
   {

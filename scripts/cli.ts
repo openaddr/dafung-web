@@ -112,7 +112,7 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
   const seats: SeatConfig[] = [];
   for (let i = 0; i < seatsNum; i++) {
     seats.push({
-      name: `诸侯 ${i + 1}`,
+      name: `玩家 ${i + 1}`,
       isBot: botIdx.has(i),
       // guohao 留空,beginCapitalSelection 会从字池分配(对 bot 必要,对人类也省事)
     });

@@ -100,8 +100,8 @@ async function localLevy() {
   });
   const controller = new LocalController(MAP, {
     seats: [
-      { name: "诸侯1", isBot: false, guohao: levyOpening.guohao },
-      { name: "诸侯2", isBot: true },
+      { name: "玩家1", isBot: false, guohao: levyOpening.guohao },
+      { name: "玩家2", isBot: true },
     ],
     seed: levyOpening.seed,
     mapId: levyOpening.mapId,

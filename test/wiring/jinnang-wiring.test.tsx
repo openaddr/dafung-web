@@ -513,11 +513,11 @@ it("八席同城以棋子群选席，顶部席位可以撤销相同草选", asyn
   );
   click(q(el, TESTIDS.jinnangCard("军情密探"))!);
   click(q(el, TESTIDS.actionbarPlay)!);
-  const trigger = el.querySelector('button[aria-label="选择同城的 8 位诸侯"]');
+  const trigger = el.querySelector('button[aria-label="选择同城的 8 位玩家"]');
   expect(trigger).not.toBeNull();
   click(trigger!);
   await settle();
-  const picker = document.querySelector('[aria-label="同城诸侯"]')!;
+  const picker = document.querySelector('[aria-label="同城玩家"]')!;
   const option = (seat: number) => q(picker, TESTIDS.pawnTarget(snap().players[seat].id))!;
   expect(option(0).hasAttribute("disabled")).toBe(true);
   click(option(7));
@@ -597,7 +597,7 @@ it("从最小化抉择快查城池，一次返回保存的清算选择与滚动�
   }
 });
 
-it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位置", async () => {
+it("顶部定位与玩家查阅各走入口，切席和分类后恢复正文位置", async () => {
   clock = installControlledClock();
   const { el, snap, engine } = startGame((e) => {
     giveJinnang(e, 0, ["军情密探"]);
@@ -680,7 +680,7 @@ it("顶部定位与诸侯查阅各走入口，切席和分类后恢复正文位�
   expect(overview()).toBeNull();
 });
 
-it("安卓系统返回从城池退到城池分类、诸侯总览，最后退回对局", async () => {
+it("安卓系统返回从城池退到城池分类、玩家详情总览，最后退回对局", async () => {
   using _native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
   const listener = new tauriCore.PluginListener("app", "back-button", 0);
   using unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
@@ -1521,7 +1521,7 @@ describe("手牌架内容与临时显隐", () => {
       armPhase(e, { turnPhase: "AwaitingJinnang" });
     });
     click(q(el, TESTIDS.jinnangCard("横征暴敛"))!);
-    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("对其余 2 位诸侯各征至多 20 两");
+    expect(q(el, TESTIDS.actionbar)!.textContent).toContain("对其余 2 位玩家各征至多 20 两");
     click(q(document, TESTIDS.actionbarPlay)!);
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(q(el, TESTIDS.handZone) === null).toBe(true);
@@ -1668,7 +1668,7 @@ describe("锦囊 secrecy 可见性(自 react-jinnang 迁入,#1315 批T1)", () =>
     expect(
       el.querySelectorAll(`[data-testid="${TESTIDS.jinnangHand}"] [data-testid^="jinnang-card-"]`),
     ).toHaveLength(ownCount);
-    // 他人计数章可见(席位卡手牌徽章 aria 即计数,#253 jinnang-count 随诸侯行退役)
+    // 他人计数章可见(席位卡手牌徽章 aria 即计数,#253 jinnang-count 随玩家行退役)
     expect(q(el, TESTIDS.seatAttr(1, "hand"))!.getAttribute("aria-label")).toBe(
       `锦囊手牌 ${otherCount}`,
     );
@@ -1741,7 +1741,7 @@ it("安卓休整席查阅战报时优先确认轮首候选，随后可恢复战�
     click(modalQ(TESTIDS.settingsDialog)!.querySelector('button[aria-label="关闭"]')!);
     await settle();
     expect(q(el, TESTIDS.waitingBar)?.textContent).toContain(
-      `已确认「${chosen.name}」，等待其他诸侯选技`,
+      `已确认「${chosen.name}」，等待其他玩家选技`,
     );
     expect(state().snapshot!.players[0].heldSkills.map(({ skillId }) => skillId)).toEqual([
       "jixing",

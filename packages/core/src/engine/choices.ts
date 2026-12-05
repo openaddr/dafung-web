@@ -63,7 +63,7 @@ export interface ChoiceOption {
   levy?: { affectedSeats: number[]; maxPerSeat: number };
   /** 目标段选项(#122/T3):候选座位(id=`t${seat}`,label=国号)。 */
   targetSeat?: number;
-  /** 出牌阶段的主动技，按当前诸侯所持技能定位。 */
+  /** 出牌阶段的主动技，按当前玩家所持技能定位。 */
   skillId?: string;
   skillText?: string;
   skillCooldownLeft?: number;
@@ -170,7 +170,7 @@ export function jinnangTargetOk(
   return { ok: true };
 }
 
-/** 全体域自动圈定其余在场诸侯，供确认、反应份与结算共用。 */
+/** 全体域自动圈定其余在场玩家，供确认、反应份与结算共用。 */
 export function otherLivingSeats(e: GameEngine, userSeat: number): number[] {
   return e.players.flatMap((p, seat) => (seat !== userSeat && !p.isBankrupt ? [seat] : []));
 }
@@ -538,7 +538,7 @@ function activeSkillBlock(
   return undefined;
 }
 
-/** 当前诸侯的每项主动技分别核对冷却、费用及其目标域。 */
+/** 当前玩家的每项主动技分别核对冷却、费用及其目标域。 */
 function activeSkillChoices(e: GameEngine): ChoiceOption[] {
   const p = e.activePlayer;
   const out: ChoiceOption[] = [];
@@ -607,7 +607,7 @@ export interface PendingSkillChoice {
   ownerSeat: number;
   /** 触发主体座位(StaminaLoss 受损者 / TurnSkipImposed 被跳者)。 */
   subjectSeat: number;
-  /** 既定目标座位。放逐在应答时选择另一名在场诸侯。 */
+  /** 既定目标座位。放逐在应答时选择另一名在场玩家。 */
   targetSeat?: number;
 }
 

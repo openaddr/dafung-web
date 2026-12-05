@@ -58,7 +58,7 @@ export function LobbyRoomSeats({ seats, mySeat, host }: LobbyRoomSeatsProps) {
               </span>
             ) : null}
             <div className="lobby-room-seat-name">
-              <span>诸侯 {seat.seat + 1}</span>
+              <span>玩家 {seat.seat + 1}</span>
               {renamed && (
                 <span
                   data-testid={LID.guohaoPreview(seat.seat)}

@@ -1,6 +1,6 @@
 import { decisionSeatOf } from "./decision-seat";
 import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draft";
-// AI 诸侯:回合 EV 决策(抽签/买/升级/锦囊),单档(#613 难度系统退役)。
+// AI 玩家:回合 EV 决策(抽签/买/升级/锦囊),单档(#613 难度系统退役)。
 // 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
 import type { GameEngine, TurnPhase } from "./authority";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
@@ -298,7 +298,7 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
 }
 
 /** 「你可」待决决策(#1377,与 botReactionDecision 同形制:纯函数、不掷骰、确定性,
- *  托管、接管与电脑诸侯共用本决策。
+ *  托管、接管与电脑玩家共用本决策。
  *  放逐攒满即发动,目标=身价领跑者(netWorth 单口径,
  *  并列取座位序小者;目标域合法子集=存活非己,领跑者出局/自己领跑时取排序首位
  *  合法目标)。无合法目标(全场皆己/出局)才放弃(标记保留,再攒再问)。 */

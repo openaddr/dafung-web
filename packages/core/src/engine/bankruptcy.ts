@@ -1,5 +1,5 @@
 // 破产清算与交割托管域:现金不足统一挂债进入确认;仅珍宝与非都城城池可卖。
-// 清偿与认破产是不同公共命令;认破产复用 economy 的资产处置,持技随诸侯离场。
+// 清偿与认破产是不同公共命令;认破产复用 economy 的资产处置,持技随玩家离场。
 // 域逻辑为自由函数,GameEngine 保留同名薄委托;所有模式经同一公共命令消费。
 import type { GameEngine } from "./authority";
 import { clearCityShield } from "./defense";

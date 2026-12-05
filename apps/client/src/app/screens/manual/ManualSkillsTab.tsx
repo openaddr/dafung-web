@@ -9,8 +9,8 @@ import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 /** 主动技目标域中文(§4.8 最短名词;口径随 core/skills.ts ActiveSkillDef.target 注释)。 */
 const ACTIVE_TARGET_LABEL: Record<ActiveSkillDef["target"], string> = {
   none: "无目标",
-  other: "一名其他诸侯",
-  any: "任一诸侯(含己)",
+  other: "一名其他玩家",
+  any: "任一玩家(含己)",
   city: "一座合法城(射程内)", // #1388 T2 城目标域(火攻定向化)
 };
 
@@ -41,7 +41,7 @@ export default function ManualSkillsTab() {
   return (
     <div className="mx-auto flex w-[min(720px,94%)] flex-col gap-3 pb-2">
       <p className="m-0 text-[14px] text-paper-dim">
-        从第 2 轮开始，每轮同时选技，每名诸侯最多持有 {HELD_SKILL_LIMIT} 项。
+        从第 2 轮开始，每轮同时选技，每名玩家最多持有 {HELD_SKILL_LIMIT} 项。
       </p>
       {groups
         .filter((skills) => skills.length > 0)

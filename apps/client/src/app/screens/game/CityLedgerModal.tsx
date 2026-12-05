@@ -1,4 +1,4 @@
-// 组件收口:诸侯详情的城池正文，城池卡用 Base UI Button 与共用 TileThumb。
+// 组件收口:玩家详情的城池正文，城池卡用 Base UI Button 与共用 TileThumb。
 import { Button } from "@base-ui/react/button";
 import { cityAccessibleDescription, citySceneOf } from "@app/components/board/city-scene";
 import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";

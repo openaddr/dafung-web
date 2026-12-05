@@ -4,7 +4,7 @@ import { emitGameEvent } from "./game-events";
 import type { Player } from "./model";
 import { skillById } from "./skills";
 
-/** 诸侯当前持有的一项技能。上次发动轮次为空表示尚未发动。 */
+/** 玩家当前持有的一项技能。上次发动轮次为空表示尚未发动。 */
 export interface HeldSkill {
   skillId: string;
   lastFiredRound: number | null;
@@ -20,7 +20,7 @@ export function heldSkillOf(player: Pick<Player, "heldSkills">, skillId: string)
   return skill;
 }
 
-/** 候选资格只取决于这名诸侯在本局实际获得过哪些技能。 */
+/** 候选资格只取决于这名玩家在本局实际获得过哪些技能。 */
 export function availableSkillIds(g: GameEngine, seat: number): string[] {
   const { learnedSkillIds } = g.players[seat];
   return g.skillPoolIds.filter((id) => !learnedSkillIds.includes(id));
