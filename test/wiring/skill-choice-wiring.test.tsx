@@ -13,6 +13,7 @@ import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { heldSkillOf } from "@dafung/core/engine/held-skills";
+import { armHeldSkill, armPhase } from "@dafung/core/engine/planter";
 import { skillChoiceDecisionOf } from "@dafung/core/room/skill-choice-decisions";
 import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
@@ -217,7 +218,10 @@ describe("放逐标记进度上屏(#1378 AC3,层④)", () => {
     expect(hasClass(mark()!, "ready")).toBe(true); // 挂问拍:满档呼吸档
     click(q(document, TESTIDS.skillChoiceDecline)!); // 暂不发(放弃=标记保留)
     expect(q(document, TESTIDS.skillChoiceBanner)).toBeNull(); // 窗收
-    expect(heldSkillOf(engine.players[0], "fangzhu").marks).toBe(70);
+    expect(heldSkillOf(engine.players[0], "fangzhu")).toMatchObject({
+      marks: 70,
+      lastFiredRound: null,
+    });
     expect(mark()).not.toBeNull(); // 轨随保留的标记在场
     expect(engine.log.some((l) => l.detail.includes("skillChoiceDecline"))).toBe(true);
     // 归零一击再次触发放逐。选座位 3，使罚跳留到之后的回合，便于观察。
@@ -231,7 +235,7 @@ describe("放逐标记进度上屏(#1378 AC3,层④)", () => {
 });
 
 describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
-  it("待决技能优先于查阅，可最小化保留目标，发动后恢复原查阅", () => {
+  it("非行动席按自己的标记应答放逐，可最小化保留目标，发动后恢复原查阅", () => {
     const scene = startGame();
     const { el, engine } = scene;
     engine.gainSkill(0, "yingzi");
@@ -248,9 +252,12 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     const settings = q(document, TESTIDS.settingsDialog);
     expect(settings).not.toBeNull();
 
+    armPhase(engine, { activeIndex: 1 });
+    armHeldSkill(engine, 1, "fangzhu", { marks: 25, lastFiredRound: null });
     openSkillWindow(scene);
     const banner = () => q(document, TESTIDS.skillChoiceBanner);
     expect(banner()).not.toBeNull();
+    expect(q(banner()!, TESTIDS.skillChoiceText)?.textContent).toContain("标记 70");
     expect(settings!.closest("[hidden]")).not.toBeNull();
     expect(q(el, TESTIDS.skillReading)).toBe(reading);
     // 候选笺=存活他人三席(choices 唯一可用性口径;自己席零笺)
@@ -290,6 +297,7 @@ describe("触发卡交互链(#1378 AC1 呈现段,层④)", () => {
     expect(q(el, TESTIDS.seatSkillMark(0))).toBeNull(); // 归零=规范缺省,轨卸下
     expect(engine.log.some((l) => l.detail.includes("skillChoiceFire"))).toBe(true);
     expect(engine.turnPhase).toBe("Roll");
+    expect(engine.activeIndex).toBe(1);
     expect(q(document, TESTIDS.settingsDialog) === settings).toBe(true);
     expect(settings!.closest("[hidden]")).toBeNull();
     expect(q(el, TESTIDS.skillReading)).toBe(reading);
