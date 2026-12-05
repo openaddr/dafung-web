@@ -1,22 +1,18 @@
 // 扩展包装载器单测(#378,ADR-0022 权威侧加载器,bun/node fs 通路):目录扫描/
-// manifest 解析/入口动态 import/坏包当场炸/空目录=合法零包。临时包用 mkdtemp 现造,
-// 示例包(skill-pozhen)走真实 extensions/ 目录装一次验全链,用后精确卸载。
+// manifest 解析、动态加载和空目录。临时包用 mkdtemp 构造，结束后卸载。
 import { describe, it, expect, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   loadExtensionPackages,
   scanExtensionManifests,
 } from "../../apps/server/src/extension-loader";
 import { SKILLS } from "@dafung/core/engine/skills";
 import {
-  registerExtensionAuthorityModule,
   registeredExtensionPackages,
   unregisterExtensionPackage,
 } from "@dafung/core/engine/extension-registry";
-
-const EXTENSIONS_DIR = resolve(import.meta.dir, "../../packages/core/extensions");
 
 /** 现造一个最小扩展包目录(内容全参数化,坏形状用例直接写坏数据)。 */
 function makePkgDir(files: Record<string, string>): string {
@@ -123,15 +119,5 @@ describe("扩展包装载器(#378 权威侧 fs 通路)", () => {
     } finally {
       rmSync(goodDir, { recursive: true, force: true });
     }
-  });
-
-  it("真实示例包登记破阵，再次装载同一包会被拒绝", async () => {
-    const loaded = await loadExtensionPackages(EXTENSIONS_DIR);
-    const skillPackage = loaded.find((m) => m.id === "skill-pozhen");
-    expect(skillPackage).toBeDefined();
-    toUnload.push("skill-pozhen");
-    expect(SKILLS.map(({ id }) => id)).toContain("pozhen");
-    // 幂等闸:同 id 二次装载 = bug,当场炸(而非静默去重)
-    expect(() => registerExtensionAuthorityModule({ manifest: skillPackage! })).toThrow(/重复装载/);
   });
 });

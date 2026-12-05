@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import { extractBatchEvents } from "@app/fx/event-extract";
 import {
   submissionMsg,
   type EventBatchMsg,
@@ -7,7 +6,6 @@ import {
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
-import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
@@ -139,98 +137,3 @@ it("放逐由属主草选并确认，越席和非法目标被拒，结算续接�
     await room.close();
   }
 });
-
-it.each([
-  {
-    label: "发动",
-    intent: "confirm",
-    resultTarget: 1,
-    restTurns: 3,
-    feedback: "魏发动「行殇」 · 吴待跳过 3 回合",
-  },
-  {
-    label: "暂不发",
-    intent: "pass",
-    resultTarget: null,
-    restTurns: 2,
-    feedback: "魏暂不发「行殇」",
-  },
-] as const)(
-  "行殇锁定进入休整的目标，$label 后继续原出牌阶段",
-  async ({ intent, resultTarget, restTurns, feedback }) => {
-    const room = await openHeadlessTestRoom([], (engine) => {
-      engine.gainSkill(2, "xingshang");
-      engine.damageStamina(1, 100, 0);
-    });
-    const owner = new HeadlessPlayer(room.id, 2);
-    const actor = new HeadlessPlayer(room.id, 0);
-    try {
-      const [socket] = await Promise.all([connect(room, owner), connect(room, actor)]);
-      expect(owner.view.skillChoice).toMatchObject({
-        decision: { skillId: "xingshang", fixedTargetSeat: 1 },
-        targets: null,
-        canConfirm: true,
-        canPass: true,
-      });
-      expect(actor.view.skillChoice).toBeNull();
-      expect(owner.view.snapshot.players[1]).toMatchObject({ skipTurns: 2, resting: true });
-      expect(owner.act({ type: "toggleTarget", id: 0 })).toMatchObject({ status: "unavailable" });
-      const decisionPoint = owner.view.decisionPoint!;
-      socket.sendRaw(
-        submissionMsg({
-          roomId: room.id,
-          seat: 2,
-          decisionPoint,
-          submissionId: "换掉行殇目标",
-          cmd: { type: "respondSkillChoice", seat: 2, use: true, targetSeat: 0 },
-        }),
-      );
-      expect(await owner.readUntil(isReceipt, "行殇目标替换拒绝")).toMatchObject({
-        outcome: "rejected",
-        reasonCode: "invalidCandidate",
-      });
-      expect(owner.view.decisionPoint).toBe(decisionPoint);
-      expect(owner.act({ type: intent })).toEqual({ status: "submitted" });
-      expect(await owner.readUntil(isReceipt, "行殇应答回执")).toMatchObject({
-        outcome: "accepted",
-      });
-      await room.advance(1);
-
-      for (const player of [owner, actor]) {
-        const settlement = await readSkillAnswer(player);
-        expect(settlement.events).toContainEqual(
-          expect.objectContaining({
-            kind: "skillChoiceAnswered",
-            skillId: "xingshang",
-            targetSeat: resultTarget,
-            resumePhase: "AwaitingJinnang",
-          }),
-        );
-        expect(player.view.snapshot).toMatchObject({
-          activeIndex: 0,
-          turnPhase: "AwaitingJinnang",
-        });
-        expect(player.view.snapshot.players[1]).toMatchObject({
-          skipTurns: restTurns,
-          resting: true,
-        });
-        expect(player.view.snapshot.players[0].skipTurns).toBe(0);
-        if (player === actor) {
-          const readout = extractBatchEvents(
-            { ...actor.view.snapshot, board: MAP.board },
-            settlement.events,
-          )
-            .filter((event) => event.kind === "citySettlement")
-            .at(-1)?.readout;
-          expect(readout).toContainEqual(
-            expect.objectContaining({ kind: "notice", text: feedback }),
-          );
-        }
-      }
-    } finally {
-      owner.close();
-      actor.close();
-      await room.close();
-    }
-  },
-);

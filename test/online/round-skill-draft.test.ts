@@ -10,11 +10,12 @@ const roundStarted = (message: ServerMsg): message is EventBatchMsg =>
 
 async function playDraft(firstSeat: number) {
   const room = await openHeadlessTestRoom([], (game) => {
-    for (const seat of [0, 1, 2]) {
-      for (const id of ["jixing", "yuli", "zhijin"]) game.gainSkill(seat, id);
-    }
-    game.gainSkill(2, "delongwangshu");
-    game.gainSkill(2, "yusui");
+    const held = [
+      ["jixing", "yuli", "zhijin"],
+      ["jixing", "yuli", "qingnang"],
+      ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"],
+    ];
+    for (const [seat, skills] of held.entries()) for (const id of skills) game.gainSkill(seat, id);
     armPhase(game, {
       phase: "Playing",
       turnPhase: "AwaitingDecision",

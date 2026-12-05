@@ -53,12 +53,12 @@ it("短兵相接实际扣体时，声效随右栏体力回执出现", async () =
 it.each([
   { stamina: 96, sounds: ["staminaRecover"] },
   { stamina: 100, sounds: [] },
-])("赈济前体力为 $stamina 时，只有实际恢复才发声", async ({ stamina, sounds }) => {
+])("青囊前体力为 $stamina 时，只有实际恢复才发声", async ({ stamina, sounds }) => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  engine.gainSkill(0, "zhenji");
+  engine.gainSkill(0, "qingnang");
   setStamina(engine, 1, stamina);
-  const command = { type: "useSkill", skillId: "zhenji" } as const;
+  const command = { type: "useSkill", skillId: "qingnang" } as const;
   engine.submitCommand(command);
   engine.submitCommand({ ...command, targets: [1] });
 

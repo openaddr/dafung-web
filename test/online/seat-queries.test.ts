@@ -58,7 +58,7 @@ async function seedRoom(persistence: FileRoomPersistence) {
   ]);
   engine.gainSkill(0, "yingzi");
   engine.gainSkill(1, "yingzi");
-  engine.replaceSkill(1, "yingzi", "leigu");
+  engine.replaceSkill(1, "yingzi", "huogong");
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
   setJinnangPiles(engine, ["随机应变"], []);
@@ -146,7 +146,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       ],
     });
     expect(initialWarlords[1].heldSkills).toEqual([
-      { skillId: "leigu", lastFiredRound: null, marks: 0 },
+      { skillId: "huogong", lastFiredRound: null, marks: 0 },
     ]);
     for (const row of initialWarlords) expect(row).not.toHaveProperty("jinnangHand");
     expect(players[0].act({ type: "pass" })).toEqual({ status: "submitted" });

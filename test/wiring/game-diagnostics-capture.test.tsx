@@ -602,7 +602,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   }
   giveJinnang(authority, 0, ["火烧连营"]);
   giveJinnang(authority, 1, ["横征暴敛"]);
-  authority.gainSkill(1, "leigu");
+  authority.gainSkill(1, "qingnang");
   armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 1 });
   const { controller, sockets } = await join();
   const initialSocket = sockets[0]!;
@@ -653,7 +653,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
     const socket = sockets[1]!;
     controller.dispatchIntent({
       type: "selectSkill",
-      optionId: skillOptionId("leigu"),
+      optionId: skillOptionId("qingnang"),
     });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     if (socket.sent === null) throw new Error("主动技未发送");

@@ -4,13 +4,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import {
-  armBankrupt,
-  giveJinnang,
-  setJinnangPiles,
-  setStamina,
-  armPhase,
-} from "@dafung/core/engine/planter";
+import { armBankrupt, giveJinnang, setJinnangPiles, armPhase } from "@dafung/core/engine/planter";
 import guanzhong from "../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
@@ -73,8 +67,8 @@ it("六席和八席均在第 2 至 6 轮等齐所有选择后同时习得，第 
 /** 通过实际习得与替换用尽历史，仍只占一个持技位。 */
 function leaveCandidates(game: GameEngine, seat: number, remaining: string[]) {
   const learned = [
-    ...game.skillPoolIds.filter((id) => !remaining.includes(id) && id !== "zhenji"),
-    "zhenji",
+    ...game.skillPoolIds.filter((id) => !remaining.includes(id) && id !== "jixing"),
+    "jixing",
   ];
   game.gainSkill(seat, learned[0]);
   for (let i = 1; i < learned.length; i++) game.replaceSkill(seat, learned[i - 1], learned[i]);
@@ -85,13 +79,12 @@ it("额外回合仍属原轮，休整席和自动选定席等齐二选一后共�
   const last = 5;
   armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: last });
   game.damageStamina(0, 100, null);
-  setStamina(game, 1, 40);
   armBankrupt(game, 4);
-  leaveCandidates(game, 0, ["qingnang", "yingzi"]);
-  leaveCandidates(game, 1, ["qingnang"]);
+  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
+  leaveCandidates(game, 1, ["suifeng"]);
   leaveCandidates(game, 2, []);
   for (const seat of [3, 5]) {
-    for (const id of ["jixing", "yuli", "zhijin", "delongwangshu", "yusui"])
+    for (const id of ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"])
       game.gainSkill(seat, id);
   }
   setJinnangPiles(game, ["识破诡计", "军粮", "急行令"], []);
@@ -105,12 +98,12 @@ it("额外回合仍属原轮，休整席和自动选定席等齐二选一后共�
   endLastTurn(game);
   const offers = game.snapshot().pendingRoundSkillDraft!.offers;
   expect(offers.map(({ seat }) => seat)).toEqual([0, 1]);
-  expect(offers[0].candidates.sort()).toEqual(["qingnang", "yingzi"]);
-  expect(offers[1]).toEqual({ seat: 1, candidates: ["qingnang"], confirmedSkillId: "qingnang" });
-  expect(game.players[1].stamina).toBe(40);
-  expect(game.players[1].learnedSkillIds).not.toContain("qingnang");
+  expect(offers[0].candidates.sort()).toEqual(["suifeng", "yingzi"]);
+  expect(offers[1]).toEqual({ seat: 1, candidates: ["suifeng"], confirmedSkillId: "suifeng" });
+  const earlyCash = game.players[1].cash;
+  expect(game.players[1].learnedSkillIds).not.toContain("suifeng");
 
-  game.submitCommand({ type: "chooseRoundSkill", seat: 0, skillId: "qingnang" });
+  game.submitCommand({ type: "chooseRoundSkill", seat: 0, skillId: "suifeng" });
   const kinds = game.gameEvents.map((event) => event.kind);
   const firstGain = kinds.indexOf("skillGained");
   const roundStart = kinds.indexOf("roundStarted");
@@ -120,11 +113,11 @@ it("额外回合仍属原轮，休整席和自动选定席等齐二选一后共�
   const draw = kinds.indexOf("jinnangDrawn");
   expect(firstGain).toBeGreaterThanOrEqual(0);
   expect(kinds.slice(firstGain, roundStart)).toEqual(["skillGained", "skillGained"]);
-  expect(fired).toBeGreaterThan(roundStart);
-  expect(skipped).toBeGreaterThan(fired);
+  expect(skipped).toBeGreaterThan(roundStart);
+  expect(fired).toBeGreaterThan(skipped);
   expect(turnStart).toBeGreaterThan(skipped);
   expect(draw).toBeGreaterThan(turnStart);
-  expect(game.players[1].stamina).toBe(55);
+  expect(game.players[1].cash).toBe(earlyCash + 2);
   expect(game.activeIndex).toBe(1);
 });
 

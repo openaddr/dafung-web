@@ -90,7 +90,7 @@ export const EVENT_TIERS = {
   diceRolled: {
     fold: "must-fold",
     fx: "presented",
-    why: "lastRoll 落账+擂鼓加成消费(引擎 DieRolled 派发后取走);表现=骰子动画",
+    why: "lastRoll 落账+行军加成消费(引擎 DieRolled 派发后取走);表现=骰子动画",
   },
   marchArrived: {
     fold: "must-fold",
@@ -249,7 +249,7 @@ export const EVENT_TIERS = {
   skillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "发动者的技能冷却与赈济付费落账，火攻城损随 propertyDamaged 折叠，沙盘与右栏公示发动结果",
+    why: "发动者的技能冷却与青囊付费落账，火攻城损随 propertyDamaged 折叠，沙盘与右栏公示发动结果",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {

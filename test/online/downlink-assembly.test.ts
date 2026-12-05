@@ -397,19 +397,19 @@ describe("assembleDownlinkShot · 座位下行", () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying();
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      engine.gainSkill(0, "zhenji");
-      const skill = { type: "useSkill", skillId: "zhenji" } as const;
+      engine.gainSkill(0, "qingnang");
+      const skill = { type: "useSkill", skillId: "qingnang" } as const;
       const publicLog = summary(1).log;
-      await submit(0, "选择赈济", skill);
-      expect(summary(0).pendingSkill).toEqual({ skillId: "zhenji" });
+      await submit(0, "选择青囊", skill);
+      expect(summary(0).pendingSkill).toEqual({ skillId: "qingnang" });
       const waiting = summary(1);
       expect(waiting.pendingSkill).toBeNull();
       expect(waiting.choices).toEqual([]);
       expect(waiting.log).toEqual(publicLog);
-      await submit(0, "作罢赈济", { ...skill, cancel: true });
+      await submit(0, "作罢青囊", { ...skill, cancel: true });
       expect(summary(1).log).toEqual(publicLog);
-      await submit(0, "重选赈济", skill);
-      await submit(0, "发动赈济", { ...skill, targets: [1] });
+      await submit(0, "重选青囊", skill);
+      await submit(0, "发动青囊", { ...skill, targets: [1] });
       const shot = assembleDownlinkShot(
         reg.get(roomId)!,
         new Set([0, 1]),
@@ -421,14 +421,14 @@ describe("assembleDownlinkShot · 座位下行", () => {
       expect(batch.events).toContainEqual(
         expect.objectContaining({
           kind: "skillActivated",
-          skillId: "zhenji",
+          skillId: "qingnang",
           targetSeat: 1,
         }),
       );
       expect(summary(1).log.slice(publicLog.length)).toContainEqual(
         expect.objectContaining({
           category: "skill",
-          detail: "skillActivate owner=p0 skill=zhenji kind=relief target=p1",
+          detail: "skillActivate owner=p0 skill=qingnang kind=relief target=p1",
         }),
       );
     } finally {
@@ -628,8 +628,10 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   {
     kind: "skillActivated",
-    skillId: "warDrumZhangfei",
-    skillKind: "warDrum",
+    skillId: "qingnang",
+    skillKind: "relief",
+    targetSeat: 0,
+    cost: 100,
   },
   { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
   { kind: "jinnangReshuffled", count: 3 },

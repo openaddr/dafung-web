@@ -205,7 +205,7 @@ export type PresentationEvent =
   | { kind: "reactionOpened" }
   /** 出技指示线(#1388 T2):城目标域主动技(fireBlast)的「施术者 → 目标城格」指向线
    *  ——出牌墨线同语系(skillActivated 事件直译,event-extract 生产;渲染复用
-   *  同一 sink 线件,生长→停持→淡出同节拍)。席位域技(relief/warDrum)无指向不出线,
+   *  同一 sink 线件,生长→停持→淡出同节拍)。青囊走席位目标,
    *  本事件不产。 */
   | {
       kind: "skillPointed";

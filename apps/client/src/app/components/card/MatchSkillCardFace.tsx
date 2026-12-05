@@ -8,7 +8,6 @@ import "./match-skill-card.css";
 const SKILL_ART = {
   fireBlast: { column: 3, row: 0, alt: "朱色羽扇和燃烧的铜灯" },
   relief: RATIONS_ART,
-  warDrum: { column: 1, row: 0, alt: "带红缨的骑手策马疾驰" },
 } as const satisfies Record<
   ActiveSkillDef["kind"],
   typeof RATIONS_ART | { column: number; row: number; alt: string }

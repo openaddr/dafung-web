@@ -43,10 +43,9 @@ export interface ActiveSkillDef {
   target: "none" | "other" | "any" | "city";
   /** 结算路径(游戏内唯一定义处):fireBlast=对目标城造成 params.damage 点火焰伤害
    *  (结算单点 defense.applyCityDamage,#1388;#1389 起火烧连营锦囊路同走该单点);
-   *  relief=付费回体力;warDrum=本回合下一次掷骰步数加成。 */
-  kind: "fireBlast" | "relief" | "warDrum";
-  /** 技能参数(纯数据,可序列化):fireBlast={range,damage};relief={cost,stamina};
-   *  warDrum={bonus}。缺必填项结算时响亮抛错(零兜底)。 */
+   *  relief=付费恢复体力。 */
+  kind: "fireBlast" | "relief";
+  /** 技能参数(纯数据,可序列化):fireBlast={range,damage};relief={cost,stamina}。 */
   params?: Record<string, number>;
 }
 
@@ -92,7 +91,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "jixing",
     name: "疾行",
-    desc: "你的移动步数始终 +1",
+    desc: "行军前，本次行军的步数加 1。",
     when: "BeforeMarch",
     stage: "during",
     effect: "moveBonus",
@@ -101,8 +100,8 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: "yuli",
-    name: "渔利", // 提案名(#358 施工资未拍板,报告供审)
-    desc: "其他玩家被动失去银两时,你 +50 两",
+    name: "渔利",
+    desc: "其他诸侯失银时，你获得 50 两。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
@@ -112,7 +111,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "zhijin",
     name: "掷金",
-    desc: "场上任意人掷出 6,你 +20 两",
+    desc: "任一诸侯行军时掷出 6 点，你获得 20 两。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
@@ -120,26 +119,9 @@ export const SKILLS: SkillDef[] = [
     scope: "any",
   },
   {
-    id: "qingnang",
-    name: "青囊",
-    desc: "每 3 轮为自身恢复 15 体力(不与世界为敌,只与病痛为敌)",
-    when: "RoundStart",
-    stage: "during",
-    effect: "regenStamina",
-    params: { amount: 15 },
-    cooldown: 3,
-    // scope="any":RoundStart 的 subject 是轮次锚点,缺省 self 会让非锚点持有者永不触发——
-    // 每次轮首派发都参评,效果内部落账给持有者(ctx.owner);cooldown 3(轮)即「每 3 轮一跳」。
-    scope: "any",
-  },
-  // ── 被动技·技能扩展内容包(#1145,spec #1144 拆票 A/五):现役联动技，
-  // 数值经 #1148 sim A/B 校准定稿(seeds 1000–1049 五判据收敛+注入双通道);
-  // 时机/效果对号 timing.ts MOMENTS 与 effects.ts EFFECTS
-  // 注册表,冷却照疾行/渔利/掷金形制(无冷却)。──
-  {
     id: "delongwangshu",
     name: "得陇望蜀",
-    desc: "你获得珍宝时,+100 两",
+    desc: "你每获得一件珍宝，获得 100 两。",
     when: "TreasureGained",
     stage: "during",
     effect: "gainCash",
@@ -147,19 +129,9 @@ export const SKILLS: SkillDef[] = [
     scope: "self",
   },
   {
-    id: "yusui",
-    name: "玉碎",
-    desc: "你失去珍宝时,+80 两",
-    when: "TreasureLost",
-    stage: "during",
-    effect: "gainCash",
-    params: { amount: 80 },
-    scope: "self",
-  },
-  {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "他人途经你城而不入时,你 +20 两",
+    desc: "其他诸侯每经过一座你的城池且未在该城停下，你获得 20 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -170,7 +142,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "taoguangyanghui",
     name: "韬光养晦",
-    desc: "你被强加跳回合时,+100 两",
+    desc: "你被强加跳回合时，每笔登记使你获得 100 两。",
     when: "TurnSkipImposed",
     stage: "during",
     effect: "gainCash",
@@ -180,7 +152,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "他人的锦囊指向你时,你 +10 两",
+    desc: "其他诸侯宣布使用锦囊并指向你或你名下的城池时，你获得 10 两。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -191,20 +163,18 @@ export const SKILLS: SkillDef[] = [
   {
     id: "suifeng",
     name: "岁俸",
-    desc: "每个回合开始时,你 +1 两",
+    desc: "每个实际回合开始时，你获得 2 两。",
     when: "TurnStart",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 1 },
-    // scope="any":TurnStart 的 subject 是新活跃玩家,缺省 self 会让非活跃持有者永不触发——
-    // 每次回合开始派发都参评,效果内部落账给持有者(ctx.owner);同青囊的 any 先例,
+    params: { amount: 2 },
     scope: "any",
   },
-  // ── 被动技·「你可」可选发动：在触发的时机内完成选择。──
+  // 放逐在触发时可选择是否发动。
   {
     id: "fangzhu",
     name: "放逐",
-    desc: "每次损失体力时，获得等量的「放逐」标记。此时若累计至少有 60 枚标记，你可指定一名其他诸侯，使其跳过下一个回合，并清空你的「放逐」标记。",
+    desc: "你损失体力时，获得等量的「放逐」标记。此时若已有至少 60 枚标记，你可指定一名其他诸侯，使其跳过下一个回合，并清空你的「放逐」标记。",
     when: "StaminaLoss",
     stage: "during",
     effect: "fangzhuMark",
@@ -215,12 +185,11 @@ export const SKILLS: SkillDef[] = [
   {
     id: "xingshang",
     name: "行殇",
-    desc: "一名其他诸侯因体力耗竭进入休整时，你可令该诸侯多休整 1 个回合。",
-    when: "TurnSkipImposed",
+    desc: "其他诸侯因耗竭进入休整前，向你支付 100 两。现金不足时，支付其全部现金。",
+    when: "BeforeExhaustionRest",
     stage: "during",
-    effect: "xingshangOffer",
-    // scope="others":主体=被跳者,自己休整不触发;原因过滤(只认耗竭)在效果内判——
-    // 行殇只响应耗竭休整造成的跳过。
+    effect: "collectCash",
+    params: { amount: 100 },
     scope: "others",
   },
   // ── 静态被动:持有即恒常,无时机/无结算/无冷却——
@@ -230,7 +199,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yingzi",
     name: "英姿",
-    desc: "你的骰子始终多 1 面，新增面的点数比原最高点数多 1。",
+    desc: "你行军或拼点时使用七面骰，点数为 1 至 7。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
   {
@@ -238,27 +207,16 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "出牌阶段，你可指定距离你 5 格以内的一座其他诸侯的城池，对其造成 10 点火焰伤害。实际扣防且未破防时施加燃烧，若已燃烧则续火。",
+    desc: "出牌阶段，你可指定距离你 5 格以内的一座其他诸侯的城池，对其造成 10 点火焰伤害。实际扣除防御值且未破防时，施加燃烧或续火。",
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },
   },
   {
-    id: "leigu",
-    name: "擂鼓",
-    cooldown: 4,
-    // 擂鼓进军——本回合掷骰步数 +2(与疾行同为步数加成,骰面不变)
-    desc: "擂鼓进军:本回合你的下一次掷骰步数 +2(签面不变)。",
-    target: "none",
-    kind: "warDrum",
-    params: { bonus: 2 },
-  },
-  {
-    id: "zhenji",
-    name: "赈济",
+    id: "qingnang",
+    name: "青囊",
     cooldown: 3,
-    // 开仓赈济——付 100 两为任一存活诸侯(含自己)回 30 体力
-    desc: "开仓赈济:付 100 两,为任一诸侯(含自己)恢复 30 体力。",
+    desc: "出牌阶段，你可花费 100 两，令一名在场诸侯恢复 30 点体力。你可以指定自己。",
     target: "any",
     kind: "relief",
     params: { cost: 100, stamina: 30 },

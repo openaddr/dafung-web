@@ -297,7 +297,7 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
 }
 
 /** 「你可」待决决策(#1377,与 botReactionDecision 同形制:纯函数、不掷骰、确定性,
- *  托管/接管代驾与 bot 座位同走本决策):行殇恒发动(零成本,目标=载荷既定被跳者);
+ *  托管、接管与电脑诸侯共用本决策。
  *  放逐攒满即发动,目标=身价领跑者(netWorth 单口径,
  *  并列取座位序小者;目标域合法子集=存活非己,领跑者出局/自己领跑时取排序首位
  *  合法目标)。无合法目标(全场皆己/出局)才放弃(标记保留,再攒再问)。 */
@@ -308,7 +308,6 @@ export function botSkillChoiceDecision(
   const pending = engine.pendingSkillChoices[0];
   if (pending == null || pending.ownerSeat !== seat)
     throw new Error(`botSkillChoiceDecision:座位 ${seat} 无待决选择(驱动器 bug)`); // 零兜底
-  if (pending.skillId === "xingshang") return { use: true, targetSeat: pending.targetSeat };
   const ranked = engine.players
     .map((t, s) => ({ t, s }))
     .filter(({ t, s }) => s !== seat && !t.isBankrupt)
@@ -325,7 +324,7 @@ export function botSkillChoiceDecision(
  *  (choices.skillCityTargets,bot 不复制谓词),择优=等级最高→购价(purchasePrice)
  *  最高→再平手 tileIndex 小(确定性,不按玩家身份分档);无合法城不出技(与选项集
  *  「射程内无可烧之城」同口)。targets=偏好序的目标城 tileIndex(城目标域提交通道)。
- *  赈济=自身体力 <70 且付得起时自疗;擂鼓=可用即用(免费步数 +2,过都城补给更频繁)。 */
+ *  青囊在自身体力低于 70 且付得起时用于自疗。 */
 export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangIntent {
   const me = engine.activePlayer;
   const mySeat = engine.players.indexOf(me);
@@ -348,8 +347,6 @@ export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangI
       const cost = skill.params?.cost ?? 0;
       return { use: me.stamina < 70 && me.cash >= cost, targets: [mySeat] };
     }
-    case "warDrum":
-      return { use: true };
   }
 }
 

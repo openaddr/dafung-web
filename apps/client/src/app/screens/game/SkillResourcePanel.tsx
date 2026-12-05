@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
+import { SkillCooldown } from "@app/components/card/SkillCooldown";
 import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
 import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { getAudio } from "@app/fx/audio";
@@ -42,11 +43,8 @@ function SkillReadingText({
       tabIndex={0}
     >
       {publicCooldownLeft !== undefined && <div className="skill-name">{skill.name}</div>}
-      {skill.desc}
-      <div className="skill-period">冷却周期 {skill.cooldown} 轮</div>
-      {publicCooldownLeft !== undefined && publicCooldownLeft > 0 && (
-        <div className="skill-period">冷却剩 {publicCooldownLeft} 轮</div>
-      )}
+      <p className="skill-effect">{skill.desc}</p>
+      <SkillCooldown period={skill.cooldown} remaining={publicCooldownLeft} />
     </div>
   );
 }
@@ -259,8 +257,8 @@ export function SkillResourcePanel({
                     </dt>
                     <dd>{skill.desc}</dd>
                     {cooldown !== undefined && (
-                      <dd className="skill-period">
-                        冷却周期 {cooldown} 轮{remaining > 0 && ` · 冷却剩 ${remaining} 轮`}
+                      <dd>
+                        <SkillCooldown period={cooldown} remaining={remaining} />
                       </dd>
                     )}
                     {trigger !== undefined && (trigger.fireResetsMarks || held.marks > 0) && (

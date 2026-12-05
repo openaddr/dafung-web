@@ -41,7 +41,7 @@ function prepareLastLanding(game: GameEngine, fullSeat = 2) {
   for (const seat of [0, 1, 2])
     for (const id of ["jixing", "yuli", "zhijin"]) game.gainSkill(seat, id);
   game.gainSkill(fullSeat, "delongwangshu");
-  game.gainSkill(fullSeat, "yusui");
+  game.gainSkill(fullSeat, "shengougolei");
   armPhase(game, {
     phase: "Playing",
     turnPhase: "AwaitingDecision",

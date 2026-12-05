@@ -173,7 +173,7 @@ it("短兵相接归零触发放逐，重连后只结算一次城损与休整，�
   expect(restored.choicesFor().find((option) => option.id === "短兵相接")?.available).toBe(true);
 });
 
-it("短兵相接攻陷城池的奖励计入回合收尾判胜，先完成行殇选择", () => {
+it("短兵相接攻陷城池的奖励和行殇收入计入回合收尾判胜", () => {
   const engine = makeEngine(10200);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(engine, 0, ["短兵相接"]);
@@ -185,12 +185,9 @@ it("短兵相接攻陷城池的奖励计入回合收尾判胜，先完成行殇�
   submit(engine, { type: "useJinnang", cardId: "短兵相接" });
   submit(engine, { type: "useJinnang", cardId: "短兵相接", targets: [1] });
   expect(engine.findOwner("prop-youzhou")).toBe(engine.players[0]);
-  expect(engine.players[0].cash).toBe(10285);
+  expect(engine.players[0].cash).toBe(10385);
   expect(engine.players[1]).toMatchObject({ stamina: 0, resting: true, skipTurns: 2 });
   expect(engine.phase).toBe("Playing");
-  expect(engine.turnPhase).toBe("AwaitingSkillChoice");
-  submit(engine, { type: "respondSkillChoice", seat: 0, use: true });
-  expect(engine.players[1].skipTurns).toBe(3);
   expect(engine.turnPhase).toBe("Roll");
 
   pinDice(engine, "march", [1]);

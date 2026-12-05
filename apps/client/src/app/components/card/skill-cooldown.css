@@ -1,0 +1,19 @@
+.skill-cooldown {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  background: var(--color-panel);
+  color: var(--color-paper-dim);
+  font: 12px / 1.35 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-cooldown-value {
+  color: var(--color-gold-bright);
+  white-space: nowrap;
+}

@@ -51,6 +51,7 @@ export function grantSkillCash(
   seat: number,
   amount: number,
   ctx: EffectCtx,
+  counterpartSeat?: number,
 ): void {
   const player = engine.players[seat];
   const ownerId = engine.players[ctx.owner].id;
@@ -58,9 +59,14 @@ export function grantSkillCash(
   const before = player.cash;
   player.cash += amount;
   const delta = player.cash - before;
-  emitGameEvent(engine, seat, { kind: "cashChanged", delta, reason: "skill" });
+  emitGameEvent(engine, seat, {
+    kind: "cashChanged",
+    delta,
+    reason: "skill",
+    ...(counterpartSeat === undefined ? {} : { counterpartSeat }),
+  });
   if (delta === 0) return;
-  const action = delta > 0 ? "获得" : "支出";
+  const action = delta > 0 ? "获得" : "失去";
   engine.logEvent(
     "system",
     player.guohao,
@@ -87,18 +93,13 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
     engine.grantSkillCash(ctx.owner, req(params, "amount"), ctx);
     return true;
   },
-  /** 持有者恢复 amount 点体力(clamp 0~100 由 addStamina 保证;只加不减,不触发耗竭)。
-   *  params: { amount }。落账恒走 ctx.owner(技能持有者)——RoundStart 的 subject=轮次锚点,
-   *  与持有者无关。浮字由 staminaChanged(reason=skill) 事件在 fx 面派生,
-   *  零实际差无演出(#568)。 */
-  regenStamina: (engine, ctx, params) => {
-    const before = engine.players[ctx.owner].stamina;
-    const after = engine.addStamina(ctx.owner, req(params, "amount"));
-    emitGameEvent(engine, ctx.owner, {
-      kind: "staminaChanged",
-      delta: after - before,
-      reason: "skill",
-    }); // 事件流(#384):体力变更(被动技,夹紧后实际增减)
+  /** 从时机主体转银给持有者，至多转出主体当前的现金。 */
+  collectCash: (engine, ctx, params) => {
+    const payer = engine.players[ctx.subject];
+    const amount = Math.min(payer.cash, req(params, "amount"));
+    if (amount === 0) return false;
+    engine.grantSkillCash(ctx.subject, -amount, ctx, ctx.owner);
+    engine.grantSkillCash(ctx.owner, amount, ctx, ctx.subject);
     return true;
   },
 
@@ -142,20 +143,6 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
       skillId: ctx.skillId,
       ownerSeat: ctx.owner,
       subjectSeat: ctx.subject,
-    };
-  }),
-  /** 行殇询问(#1377):TurnSkipImposed 时机(scope=others,一名其他诸侯进入休整),
-   *  原因=耗竭(卧床入休)才挂「你可」待决,目标=被跳者(既定,应答免选人);
-   *  行殇自身追加的跳回合不重复触发本技
-   *  (发动落账追加的同时机笔不再问)。ctx.reason 缺失=派发契约违反,炸出。 */
-  xingshangOffer: defineChoiceEffect("TurnSkipImposed", (_engine, ctx) => {
-    if (ctx.reason == null) throw new Error("行殇:TurnSkipImposed 派发缺 reason(时机载荷契约违反)");
-    if (ctx.reason !== "exhaustion") return false;
-    return {
-      skillId: ctx.skillId,
-      ownerSeat: ctx.owner,
-      subjectSeat: ctx.subject,
-      targetSeat: ctx.subject,
     };
   }),
 };

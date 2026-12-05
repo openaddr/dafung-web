@@ -18,12 +18,14 @@ import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { citySceneOf } from "@app/components/board/city-scene";
 import { TileThumb } from "@app/screens/game/TileThumb";
 import { TESTIDS } from "@app/screens/game/testids";
+import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { publicCardsForSnapshot } from "@app/fx/public-cards";
 import mapData from "../../packages/core/maps/zhongyuan.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后撤下", async () => {
   ensureHappyDom();
+  resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   Object.defineProperties(SVGSVGElement.prototype, {
     clientWidth: { get: () => 844, configurable: true },

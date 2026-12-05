@@ -119,14 +119,14 @@ describe("扩展注册面(#378)", () => {
     const skill: SkillDef = {
       id: "test-choice-moment",
       name: "测试技",
-      desc: "测试引用行殇效果",
+      desc: "测试引用放逐效果",
       when: "CashGained",
       stage: "during",
-      effect: "xingshangOffer",
+      effect: "fangzhuMark",
     };
-    expect(() => track(makeModule({ skills: [skill] }))).toThrow(/xingshangOffer.*TurnSkipImposed/);
+    expect(() => track(makeModule({ skills: [skill] }))).toThrow(/fangzhuMark.*StaminaLoss/);
 
-    track(makeModule({ skills: [{ ...skill, when: "TurnSkipImposed" }] }));
+    track(makeModule({ skills: [{ ...skill, when: "StaminaLoss" }] }));
   });
 
   it("技缺描述 / 主动技缺描述 → 炸(#604:浮字/卡面数据依赖,装载点提前暴露)", () => {
@@ -155,8 +155,8 @@ describe("扩展注册面(#378)", () => {
               name: "主动",
               cooldown: 1,
               desc: "",
-              target: "none" as const,
-              kind: "warDrum" as const,
+              target: "any" as const,
+              kind: "relief" as const,
             },
           ],
         }),

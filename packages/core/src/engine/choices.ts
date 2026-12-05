@@ -597,13 +597,13 @@ export function computeChoices(e: GameEngine, phase: TurnPhase): ChoiceOption[] 
 /** 「你可」待决选择。纯数据,
  *  可序列化(快照非空才产键,空队=规范缺省)。 */
 export interface PendingSkillChoice {
-  /** 待决技 id(fangzhu/xingshang 共用形制)。 */
+  /** 待决技能的 id。 */
   skillId: string;
   /** 决策者=技属主座位(应答命令须同座)。 */
   ownerSeat: number;
   /** 触发主体座位(StaminaLoss 受损者 / TurnSkipImposed 被跳者)。 */
   subjectSeat: number;
-  /** 既定目标座位(行殇=被跳者);放逐缺省=应答时选(不许指定自己,choices 校验)。 */
+  /** 既定目标座位。放逐在应答时选择另一名在场诸侯。 */
   targetSeat?: number;
 }
 
@@ -628,7 +628,7 @@ export function openSkillChoice(g: GameEngine, pending: PendingSkillChoice): voi
 
 /** 「你可」应答(公共入口,UI/bot 驱动器/托管代驾同走):校验「仅决策者、目标合法」
  *  后落账;放逐发动=目标 skipTurns +1，追加一笔被强加跳回合
- *  (reason=xingshang,韬光养晦按笔计酬)+ 本槽标记归零;放弃=标记保留。应答后
+ *  并清空放逐标记。放弃时保留标记。应答后
  *  续跑暂停的时机。非法命令警告拒绝,
  *  不占待决名额(窗原地保留)。 */
 export function respondSkillChoice(
@@ -690,8 +690,7 @@ export function respondSkillChoice(
 }
 
 /** 发动落账(#1377):目标 skipTurns +1，追加一笔
- *  「被强加跳回合」时机(subject=目标,reason=xingshang:行殇过滤只认耗竭故不递归,
- *  韬光养晦按笔计酬=设计联动);fireResetsMarks 技另把本槽标记归零(超出部分舍弃)。 */
+ *  「被强加跳回合」时机。技能声明要求清空标记时同时归零。 */
 function fireSkillChoice(
   g: GameEngine,
   pending: PendingSkillChoice,
@@ -701,7 +700,7 @@ function fireSkillChoice(
   const owner = g.players[pending.ownerSeat];
   const victim = g.players[target];
   victim.skipTurns += 1;
-  g.dispatchMoment("TurnSkipImposed", { subject: target, reason: "xingshang" });
+  g.dispatchMoment("TurnSkipImposed", { subject: target, reason: "fangzhu" });
   const held = heldSkillOf(owner, skill.id);
   held.lastFiredRound = g.round;
   if (skill.fireResetsMarks) held.marks = 0;
@@ -714,7 +713,7 @@ function fireSkillChoice(
 }
 
 /** AwaitingSkillChoice 选项集(ADR-0013 注册表):发动目标候选(放逐=存活他人逐座校验,
- *  行殇=既定目标)+「暂不发」。命令面=respondSkillChoice(use+targetSeat),选项集为
+ *  固定目标直接给出)+「暂不发」。命令面=respondSkillChoice(use+targetSeat),选项集为
  *  UI/bot 的可用性口径(快照 choices 透出)。 */
 function skillChoiceChoices(e: GameEngine): ChoiceOption[] {
   const pending = e.pendingSkillChoices[0];

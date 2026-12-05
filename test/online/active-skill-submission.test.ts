@@ -1,8 +1,7 @@
 import { expect, it } from "bun:test";
 import type { GameCommand } from "@dafung/core/engine/authority";
 import { skillOptionId } from "@dafung/core/engine/choices";
-import { giveJinnang, pinDice, setCash, setStamina } from "@dafung/core/engine/planter";
-import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
+import { setCash, setStamina } from "@dafung/core/engine/planter";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
@@ -10,7 +9,7 @@ import { openHeadlessTestRoom } from "./headless-player-room";
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type ActiveSkillCommand = Extract<GameCommand, { type: "useSkill" }>;
 
-const relief = { type: "useSkill", skillId: "zhenji" } as const;
+const relief = { type: "useSkill", skillId: "qingnang" } as const;
 const reliefOption = skillOptionId(relief.skillId);
 
 async function connect(room: TestRoom, player: HeadlessPlayer) {
@@ -45,7 +44,7 @@ async function nextHandStep(player: HeadlessPlayer, previousPoint: string) {
   return player.view.decisionPoint!;
 }
 
-it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标，恢复重发只付费一次", async () => {
+it("青囊由技能属主选择、取消和确认，拒绝越席及无效目标，恢复重发只付费一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     engine.gainSkill(0, relief.skillId);
     engine.gainSkill(1, relief.skillId);
@@ -61,7 +60,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     ]);
     const handPoint = actor.view.decisionPoint!;
     expect(actor.view.jinnang?.options.find(({ id }) => id === reliefOption)).toMatchObject({
-      skillId: "zhenji",
+      skillId: "qingnang",
       available: true,
     });
     expect(peer.view.decisionPoint).toBeNull();
@@ -73,14 +72,14 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.view.decisionPoint).toBe(handPoint);
 
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    expect(await actor.readUntil(isReply, "开始选择赈济目标回执")).toMatchObject({
+    expect(await actor.readUntil(isReply, "开始选择青囊目标回执")).toMatchObject({
       type: "submissionResult",
       outcome: "accepted",
     });
     await room.advance(1);
     const firstTargetPoint = await nextHandStep(actor, handPoint);
     expect(actor.view.jinnang).toMatchObject({
-      pendingSkill: { skillId: "zhenji" },
+      pendingSkill: { skillId: "qingnang" },
       targets: {
         domain: "seat",
         candidates: [
@@ -94,7 +93,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
 
     expect(actor.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
     expect(actor.act({ type: "cancel" })).toEqual({ status: "submitted" });
-    expect(await actor.readUntil(isReply, "作罢赈济回执")).toMatchObject({
+    expect(await actor.readUntil(isReply, "作罢青囊回执")).toMatchObject({
       type: "submissionResult",
       outcome: "accepted",
     });
@@ -107,7 +106,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
 
     expect(actor.act({ type: "selectSkill", optionId: reliefOption })).toEqual({ status: "draft" });
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    expect(await actor.readUntil(isReply, "重开赈济目标回执")).toMatchObject({
+    expect(await actor.readUntil(isReply, "重开青囊目标回执")).toMatchObject({
       outcome: "accepted",
     });
     await room.advance(1);
@@ -119,34 +118,34 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     const resumedSocket = await connect(room, actor);
     expect(actor.view.decisionPoint).toBe(targetPoint);
     expect(actor.view.jinnang).toMatchObject({
-      pendingSkill: { skillId: "zhenji" },
+      pendingSkill: { skillId: "qingnang" },
       targets: { selected: [2] },
       canConfirm: true,
     });
 
     const confirm = { ...relief, targets: [1] };
-    peerSocket.sendRaw(skillSubmission(room, 1, targetPoint, "越席赈济", confirm));
-    expect(await peer.readUntil(isReply, "越席赈济拒绝")).toMatchObject({
+    peerSocket.sendRaw(skillSubmission(room, 1, targetPoint, "越席青囊", confirm));
+    expect(await peer.readUntil(isReply, "越席青囊拒绝")).toMatchObject({
       type: "submissionResult",
       outcome: "rejected",
       reasonCode: "wrongSeat",
     });
-    resumedSocket.sendRaw(skillSubmission(room, 0, firstTargetPoint, "迟到赈济", confirm));
-    expect(await actor.readUntil(isReply, "迟到赈济拒绝")).toMatchObject({
+    resumedSocket.sendRaw(skillSubmission(room, 0, firstTargetPoint, "迟到青囊", confirm));
+    expect(await actor.readUntil(isReply, "迟到青囊拒绝")).toMatchObject({
       type: "submissionResult",
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
     resumedSocket.sendRaw(
-      skillSubmission(room, 0, targetPoint, "无效赈济", { ...relief, targets: [99] }),
+      skillSubmission(room, 0, targetPoint, "无效青囊", { ...relief, targets: [99] }),
     );
-    expect(await actor.readUntil(isReply, "无效赈济目标拒绝")).toMatchObject({
+    expect(await actor.readUntil(isReply, "无效青囊目标拒绝")).toMatchObject({
       type: "submissionResult",
       outcome: "rejected",
       reasonCode: "invalidCandidate",
     });
     resumedSocket.sendRaw(
-      '{"type":"cmd","cmd":{"type":"useSkill","skillId":"zhenji","targets":[1]},"requestId":33}',
+      '{"type":"cmd","cmd":{"type":"useSkill","skillId":"qingnang","targets":[1]},"requestId":33}',
     );
     expect(await actor.readUntil(isReply, "旧主动技入口拒绝")).toEqual({
       type: "error",
@@ -156,7 +155,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
 
     expect(actor.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    const accepted = await actor.readUntil(isReply, "发动赈济回执");
+    const accepted = await actor.readUntil(isReply, "发动青囊回执");
     if (accepted.type !== "submissionResult") throw new Error("缺少座位提交回执");
     expect(accepted.outcome).toBe("accepted");
     await room.advance(1);
@@ -164,13 +163,13 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
       const result = await player.readUntil(
         (message) =>
           message.type === "events" && message.events.some(({ kind }) => kind === "skillActivated"),
-        "赈济结算事件",
+        "青囊结算事件",
       );
       expect(result).toMatchObject({
         events: expect.arrayContaining([
           expect.objectContaining({
             kind: "skillActivated",
-            skillId: "zhenji",
+            skillId: "qingnang",
             targetSeat: 1,
           }),
         ]),
@@ -196,7 +195,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.view.jinnang?.canPass).toBe(true);
     await peer.readUntil(
       (message) => message.type === "snapshot" && message.players[1].stamina === 80,
-      "赈济后的公开战报摘要",
+      "青囊后的公开战报摘要",
     );
     for (const frame of peerSocket.frames) {
       if (frame.type === "snapshot") expect(frame.pendingSkill).toBeNull();
@@ -220,7 +219,7 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
     reconnected.sendRaw(
       skillSubmission(room, 0, targetPoint, accepted.submissionId, confirm, accepted.requestId),
     );
-    expect(await actor.readUntil(isReply, "恢复后重复发动赈济回执")).toEqual(accepted);
+    expect(await actor.readUntil(isReply, "恢复后重复发动青囊回执")).toEqual(accepted);
     expect(actor.view.snapshot.players[0].cash).toBe(900);
     expect(actor.view.snapshot.players[1].stamina).toBe(80);
     expect(actor.view.jinnang?.options.find(({ id }) => id === reliefOption)).toMatchObject(
@@ -229,75 +228,6 @@ it("赈济由技能属主选择、取消和确认，拒绝越席及无效目标�
   } finally {
     actor.close();
     peer.close();
-    await room.close();
-  }
-});
-
-it("擂鼓无需目标，赈济银两不足时仅擂鼓可用，发动后自动行军多两步", async () => {
-  const drum = { type: "useSkill", skillId: "leigu" } as const;
-  const drumOption = skillOptionId(drum.skillId);
-  const room = await openHeadlessTestRoom([], (engine) => {
-    giveJinnang(engine, 0, []);
-    engine.gainSkill(0, drum.skillId);
-    engine.gainSkill(0, relief.skillId);
-    setCash(engine, 0, 99);
-    pinDice(engine, "march", [3]);
-  });
-  const actor = new HeadlessPlayer(room.id, 0);
-  try {
-    const socket = await connect(room, actor);
-    const handPoint = actor.view.decisionPoint!;
-    expect(actor.view.jinnang?.options.find(({ id }) => id === reliefOption)).toMatchObject({
-      available: false,
-      reason: "银两不足",
-    });
-    expect(actor.act({ type: "selectSkill", optionId: reliefOption })).toEqual({
-      status: "unavailable",
-      reason: "银两不足",
-    });
-    socket.sendRaw(skillSubmission(room, 0, handPoint, "银两不足仍试赈济", relief));
-    expect(await actor.readUntil(isReply, "赈济费用拒绝")).toMatchObject({
-      type: "submissionResult",
-      outcome: "rejected",
-      reason: "银两不足",
-    });
-    expect(actor.view.decisionPoint).toBe(handPoint);
-
-    expect(actor.act({ type: "selectSkill", optionId: drumOption })).toEqual({ status: "draft" });
-    expect(actor.view.jinnang).toMatchObject({ confirmAction: "useSkill", targets: null });
-    expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    expect(await actor.readUntil(isReply, "无目标擂鼓回执")).toMatchObject({
-      type: "submissionResult",
-      outcome: "accepted",
-    });
-    await room.advance(1);
-    await actor.readUntil(
-      (message) =>
-        message.type === "events" && message.events.some(({ kind }) => kind === "skillActivated"),
-      "擂鼓发动事件",
-    );
-    expect(actor.view.snapshot.turnPhase).toBe("Roll");
-    expect(actor.view.jinnang).toBeNull();
-    expect(actor.view.decisionPoint).toBeNull();
-
-    await room.advance(AUTO_ROLL_DELAY_MS);
-    const march = await actor.readUntil(
-      (message) =>
-        message.type === "events" && message.events.some(({ kind }) => kind === "marchArrived"),
-      "擂鼓行军到达事件",
-    );
-    expect(march).toMatchObject({
-      events: expect.arrayContaining([
-        expect.objectContaining({ kind: "diceRolled", seat: 0, die: 3 }),
-        expect.objectContaining({
-          kind: "marchArrived",
-          seat: 0,
-          path: expect.objectContaining({ traversed: [18, 19, 20, 21, 22] }),
-        }),
-      ]),
-    });
-  } finally {
-    actor.close();
     await room.close();
   }
 });

@@ -343,7 +343,7 @@ export interface SkillChoiceAnsweredBody {
   remainingMarks: number | null;
   resumePhase: TurnPhase;
 }
-/** 主动技发动。seat 定位技能属主，火攻公开目标城，赈济公开目标席与费用。 */
+/** 主动技发动。seat 定位技能属主，火攻公开目标城，青囊公开目标席与费用。 */
 export interface FireBlastSkillBody {
   kind: "skillActivated";
   skillId: string;
@@ -358,12 +358,7 @@ export interface ReliefSkillBody {
   targetSeat: number;
   cost: number;
 }
-export interface WarDrumSkillBody {
-  kind: "skillActivated";
-  skillId: string;
-  skillKind: "warDrum";
-}
-export type SkillActivatedBody = FireBlastSkillBody | ReliefSkillBody | WarDrumSkillBody;
+export type SkillActivatedBody = FireBlastSkillBody | ReliefSkillBody;
 /** 城池摸牌锚定实际离开或停下的城格。 */
 export type JinnangDrawSource =
   | { reason: "turnStart" }

@@ -1173,24 +1173,25 @@ function extractLevyStep(seed = 7): { e: GameEngine; events: PresentationEvent[]
 }
 
 describe("出牌指示线(#281/P2-E,事件批直译)", () => {
-  it("同批横征的转账接声，前一动作擂鼓仍随施展浮字响拂纸", async () => {
+  it("青囊发动后，横征的转账仍播放到账声", async () => {
     const e = makeEngine(7);
     finishSetup(e);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    e.gainSkill(0, "leigu");
+    e.gainSkill(0, "qingnang");
     giveJinnang(e, 0, ["横征暴敛"]);
-    e.submitCommand({ type: "useSkill", skillId: "leigu" });
-    const drum = [...e.gameEvents];
+    e.submitCommand({ type: "useSkill", skillId: "qingnang" });
+    e.submitCommand({ type: "useSkill", skillId: "qingnang", targets: [0] });
+    const activation = [...e.gameEvents];
     e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
 
     const sink = createMemorySink();
-    await present(extractBatchEvents(e, [...drum, ...e.gameEvents]), sink);
-    const sounds = sink.calls.filter((c) => c.op === "sound");
-    expect(sounds).toEqual([{ op: "sound", event: "jinnangAnnounce" }]);
-    expect(sink.calls[sink.calls.indexOf(sounds[0]) + 1]).toMatchObject({
-      op: "citySettlement",
-      readout: [expect.objectContaining({ text: expect.stringContaining("发动「擂鼓」") })],
-    });
+    await present(extractBatchEvents(e, [...activation, ...e.gameEvents]), sink);
+    expect(sink.calls).toContainEqual(
+      expect.objectContaining({
+        op: "citySettlement",
+        readout: [expect.objectContaining({ text: expect.stringContaining("发动「青囊」") })],
+      }),
+    );
     expect(sink.calls.find((c) => c.op === "cashFly")).toMatchObject({
       arrivalCues: [{ event: "cashTransfer" }],
     });
@@ -1819,13 +1820,14 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
-    e.gainSkill(e.activeIndex, "leigu");
+    e.gainSkill(e.activeIndex, "qingnang");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
-    const out = stepEvents(e, () => e.resolveSkill("leigu"));
+    e.resolveSkill("qingnang");
+    const out = stepEvents(e, () => e.resolveSkill("qingnang", [e.activeIndex]));
     const pulse = out.find((event) => event.kind === "landPulse");
     expect(pulse?.tileIndex).toBe(user.position);
-    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「擂鼓」`);
+    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「青囊」`);
   });
 
   it("skillFired:token 侧技名小签(tag 档)先行——疾行随 rollAndMove 批产出,提取序=小签→骰子(播放侧 overlay 互斥延后归 orchestrator,提取不摆)", () => {
