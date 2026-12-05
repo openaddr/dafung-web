@@ -38,14 +38,12 @@ function prepareHand(cards: string[]): GameEngine {
   return engine;
 }
 
-it("重连后两张急行令与擂鼓、疾行叠加，骰面保留实掷点数", () => {
+it("重连后两张急行令与疾行叠加，骰面保留实掷点数", () => {
   const engine = prepareHand(["急行令", "急行令"]);
   const seat = engine.activeIndex;
-  engine.gainSkill(seat, "leigu");
   engine.gainSkill(seat, "jixing");
   giveJinnang(engine, 1 - seat, []);
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 1 });
-  engine.submitCommand({ type: "useSkill", skillId: "leigu" });
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
 
   const restored = makeEngine();
@@ -58,18 +56,16 @@ it("重连后两张急行令与擂鼓、疾行叠加，骰面保留实掷点数"
   applySeatEventsForTest(replica, restored, seat);
 
   expect(replica.snapshot.lastRoll).toEqual({ die: 2 });
-  expect(replica.snapshot.lastMove?.traversed).toHaveLength(7);
+  expect(replica.snapshot.lastMove?.traversed).toHaveLength(5);
   expect(replica.snapshot.players[seat].position).toBe(restored.players[seat].position);
 });
 
-it("未行军的急行令与擂鼓随实际回合结清，额外回合按新骰点行军", () => {
+it("未行军的急行令随实际回合结清，额外回合按新骰点行军", () => {
   const engine = prepareHand(["急行令", "挟天子以令诸侯"]);
   const seat = engine.activeIndex;
   const turn = engine.turnNumber;
-  engine.gainSkill(seat, "leigu");
   setJinnangPiles(engine, ["识破诡计"], []);
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
-  engine.submitCommand({ type: "useSkill", skillId: "leigu" });
   engine.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯", handIndex: 0 });
 
   engine.endTurn();

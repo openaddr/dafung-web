@@ -1,7 +1,6 @@
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
-import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -33,15 +32,6 @@ const skills: TriggerSkill[] = stages.map(({ stage, amount }) => ({
   effect: "gainCash",
   params: { amount },
 }));
-const restAfter: TriggerSkill = {
-  id: "turn-skip-after",
-  name: "被强加跳回合测试技",
-  desc: "得到银两",
-  when: "TurnSkipImposed",
-  stage: "after",
-  effect: "gainCash",
-  params: { amount: 13 },
-};
 const cityBefore: TriggerSkill = {
   id: "city-demolished-before",
   name: "城池受损前测试技",
@@ -97,15 +87,7 @@ function armCityDamageChoice(g: GameEngine, seat: number) {
 }
 
 afterEach(() => {
-  for (const skill of [
-    ...skills,
-    restAfter,
-    cityBefore,
-    cityChoice,
-    cityAfter,
-    cityLost,
-    cityRewardChoice,
-  ]) {
+  for (const skill of [...skills, cityBefore, cityChoice, cityAfter, cityLost, cityRewardChoice]) {
     const index = SKILLS.indexOf(skill);
     if (index !== -1) SKILLS.splice(index, 1);
   }
@@ -209,52 +191,6 @@ it("短兵相接触发放逐时按阶段停在应答，重连后续跑其余技�
   expect(
     restored.snapshot().events.filter((event) => event.kind === "staminaChanged"),
   ).toHaveLength(0);
-});
-
-it("行殇先于休整时机的后阶段应答，派生结算完成才收尾回合", () => {
-  const engine = makeEngine(1, [restAfter]);
-  armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
-  setStamina(engine, 0, 5);
-  engine.gainSkill(0, "taoguangyanghui");
-  engine.gainSkill(0, restAfter.id);
-  engine.gainSkill(1, "xingshang");
-  const replica = seatReplicaForTest(engine, 1);
-  const receive = (authority: GameEngine) => applySeatEventsForTest(replica, authority, 1);
-
-  beginGameEventBatch(engine);
-  engine.damageStamina(0, 10, null);
-  receive(engine);
-  expect(engine.snapshot().events.map((event) => event.kind)).toContain("exhaustionResolved");
-  expect(engine.snapshot().events.map((event) => event.kind)).not.toContain("turnEnded");
-  expect(engine.players[0].cash).toBe(10100); // 耗竭休整一笔的韬光养晦 +100
-  expect(replica.snapshot.players[0].cash).toBe(10100);
-  expect(replica.snapshot.players[0].skipTurns).toBe(2);
-  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.snapshot.decisionOwner).toBe(1);
-
-  const restored = makeEngine(0);
-  restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
-  submit(restored, { type: "respondSkillChoice", seat: 1, use: true });
-  receive(restored);
-  const milestones = restored.snapshot().events.flatMap((event) => {
-    if (event.kind === "skillFired") return [event.skillId];
-    if (event.kind === "skillChoiceAnswered" || event.kind === "turnEnded") return [event.kind];
-    return [];
-  });
-  expect(milestones).toEqual([
-    "taoguangyanghui",
-    restAfter.id,
-    "skillChoiceAnswered",
-    restAfter.id,
-    "turnEnded",
-  ]);
-  expect(restored.players[0].cash).toBe(10226);
-  expect(restored.players[0].skipTurns).toBe(3);
-  expect(replica.snapshot.players[0].cash).toBe(10226);
-  expect(replica.snapshot.players[0].skipTurns).toBe(3);
-  expect(replica.snapshot.turnPhase).toBe(restored.turnPhase);
-  expect(replica.snapshot.activeIndex).toBe(1);
-  expect(replica.snapshot.pendingSkillChoices).toBeUndefined();
 });
 
 it("反识破恢复火烧连营后，城损选择经重连结清才烧下一座己城", () => {

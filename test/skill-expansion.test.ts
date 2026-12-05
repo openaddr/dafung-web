@@ -74,7 +74,6 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
 /** 扩展包现役技能。 */
 const NEW_IDS = [
   "delongwangshu",
-  "yusui",
   "shengougolei",
   "taoguangyanghui",
   "chubianbujing",
@@ -135,11 +134,10 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
     });
     expect(rows).toEqual([
       ["delongwangshu", "TreasureGained", "gainCash", { amount: 100 }, "self"],
-      ["yusui", "TreasureLost", "gainCash", { amount: 80 }, "self"],
       ["shengougolei", "MarchPassedCity", "cashOnOwnCityPassed", { amount: 20 }, "any"],
       ["taoguangyanghui", "TurnSkipImposed", "gainCash", { amount: 100 }, "self"],
       ["chubianbujing", "JinnangAnnounced", "cashIfTargetedByJinnang", { amount: 10 }, "others"],
-      ["suifeng", "TurnStart", "gainCash", { amount: 1 }, "any"],
+      ["suifeng", "TurnStart", "gainCash", { amount: 2 }, "any"],
     ]);
   });
 
@@ -152,11 +150,11 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
     }
   });
 
-  it("两个扩展效果入注册表;得陇/玉碎/韬光/岁俸四技纯参数复用 gainCash 零新 fn", () => {
+  it("两个扩展效果入注册表;得陇/韬光/岁俸三技纯参数复用 gainCash 零新 fn", () => {
     for (const fn of ["cashOnOwnCityPassed", "cashIfTargetedByJinnang"]) {
       expect(typeof EFFECTS[fn]).toBe("function");
     }
-    for (const id of ["delongwangshu", "yusui", "taoguangyanghui", "suifeng"]) {
+    for (const id of ["delongwangshu", "taoguangyanghui", "suifeng"]) {
       const s = skillById(id);
       if (!isTriggerSkill(s)) throw new Error(`${id} 应为被动技(数据 bug)`);
       expect(s.effect).toBe("gainCash");
@@ -254,20 +252,6 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     );
   });
 
-  it("玉碎:失宝 +80 两;他人失宝不触发(scope self)", () => {
-    const e = prepared();
-    const meSeat = e.players.indexOf(e.activePlayer);
-    e.gainSkill(meSeat, "yusui");
-    const cash0 = e.players[meSeat].cash;
-    e.dispatchMoment("TreasureLost", { subject: meSeat, treasureId: "t1" });
-    expect(e.players[meSeat].cash).toBe(cash0 + 80);
-    e.dispatchMoment("TreasureLost", {
-      subject: (meSeat + 1) % e.players.length,
-      treasureId: "t1",
-    });
-    expect(e.players[meSeat].cash).toBe(cash0 + 80);
-  });
-
   it("深沟高垒:他人途经你城不停留 +20 两(受益人=城主);落点即你城不算;途经他人城不触发", () => {
     // 命中:骰 2 街亭 → 途经咸阳 → 落凉州(MarchPassedCity 真实派发点)
     const e = prepared();
@@ -335,17 +319,17 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e3.players[holder3].cash).toBe(cash3); // 未被指向(scope others+targetSeats 双条件)
   });
 
-  it("岁俸:每个回合开始 +1 两(scope any,含他人回合);真实 endTurn 派发点逐回合逐两", () => {
+  it("岁俸在全场每个实际回合开始时获得 2 两", () => {
     const e = prepared();
     const activeSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (activeSeat + 1) % e.players.length;
     e.gainSkill(holderSeat, "suifeng");
     const cash0 = e.players[holderSeat].cash;
     e.endTurn(); // 活跃(他人)回合收尾 → 下一位 TurnStart
-    expect(e.players[holderSeat].cash).toBe(cash0 + 1); // 他人回合开始也 +1
+    expect(e.players[holderSeat].cash).toBe(cash0 + 2);
     const cash1 = e.players[holderSeat].cash;
     e.endTurn(); // 本轮末席让过，新轮全员选技后才触发下次 TurnStart
     answerRoundSkillDraft(e);
-    expect(e.players[holderSeat].cash).toBe(cash1 + 1);
+    expect(e.players[holderSeat].cash).toBe(cash1 + 2);
   });
 });

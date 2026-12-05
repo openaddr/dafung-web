@@ -185,7 +185,7 @@ export const TESTIDS = {
   skillChoiceBanner: "skill-choice-banner",
   /** 技能原文。 */
   skillChoiceText: "skill-choice-text",
-  /** 发动确认墨钮(放逐=选定目标后可用;行殇=目标既定恒可用)。 */
+  /** 待决技能发动按钮。 */
   skillChoiceConfirm: "skill-choice-confirm",
   /** 「暂不发」立即应答钮(放弃=标记保留)。 */
   skillChoiceDecline: "skill-choice-decline",

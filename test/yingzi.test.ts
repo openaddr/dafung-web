@@ -117,9 +117,9 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
     e.gainSkill(0, "yingzi");
     e.gainSkill(1, "yingzi");
     expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([7, 7]);
-    e.replaceSkill(0, "yingzi", "leigu");
+    e.replaceSkill(0, "yingzi", "huogong");
     expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([6, 7]);
-    expect(e.players[0].learnedSkillIds).toEqual(["yingzi", "leigu"]);
+    expect(e.players[0].learnedSkillIds).toEqual(["yingzi", "huogong"]);
   });
 });
 

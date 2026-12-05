@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { SkillCooldown } from "@app/components/card/SkillCooldown";
 import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
 import type { SeatIntent, SkillSwapInteractionView } from "@dafung/core/protocol/seat-interaction";
 import { BannerButton, BannerShell } from "./BannerShell";
@@ -77,9 +78,7 @@ export function SkillSwapScroll({
             </span>
             <h3>{incoming.name}</h3>
             <p>{incoming.desc}</p>
-            {incoming.cooldown !== undefined && (
-              <span className="skill-candidate-period">冷却周期 {incoming.cooldown} 轮</span>
-            )}
+            <SkillCooldown period={incoming.cooldown} />
           </section>
           <section className="skill-swap-held">
             <h3 className="skill-step-heading" ref={heading} tabIndex={-1}>

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, setStamina } from "@dafung/core/engine/planter";
 import { autoSetup, createEngine, MAP, saveEngineAt } from "../../scripts/engine-helpers";
 
 const root = resolve(import.meta.dir, "../..");
@@ -89,7 +89,7 @@ test("本地 CLI 在选技时让电脑先作答，真人按本席候选确认并
 test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与旧技", () => {
   using game = createCliGame();
   const { engine, run } = game;
-  engine.gainSkill(0, "leigu");
+  engine.gainSkill(0, "qingnang");
   giveJinnang(engine, 0, ["随机应变", "横征暴敛"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   game.save();
@@ -99,7 +99,7 @@ test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与
   });
 
   const { skillSwap } = run("status", "--seat", "0");
-  expect(skillSwap).toMatchObject({ kind: "skillSwap", held: [{ id: "leigu" }] });
+  expect(skillSwap).toMatchObject({ kind: "skillSwap", held: [{ id: "qingnang" }] });
   expect(skillSwap.candidates).toHaveLength(3);
   const publicStatus = run("status");
   const otherStatus = run("status", "--seat", "1");
@@ -115,7 +115,7 @@ test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与
       JSON.stringify({
         type: "resolveSkillSwap",
         action: "replace",
-        oldSkillId: "leigu",
+        oldSkillId: "qingnang",
         newSkillId,
       }),
     ),
@@ -123,20 +123,28 @@ test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与
   expect(run("full").snapshot.players[0].heldSkills).toMatchObject([{ skillId: newSkillId }]);
 });
 
-test("本地 CLI 如实报告擂鼓生效，仍可继续出牌，并报告相位不符的命令", () => {
+test("本地 CLI 如实报告青囊生效，仍可继续出牌，并报告相位不符的命令", () => {
   using game = createCliGame();
   const { engine, run } = game;
-  engine.gainSkill(0, "leigu");
+  engine.gainSkill(0, "qingnang");
   giveJinnang(engine, 0, ["横征暴敛"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  setStamina(engine, 0, 40);
   game.save();
-  const drum = run("cmd", JSON.stringify({ type: "useSkill", skillId: "leigu" }));
+  expect(run("cmd", JSON.stringify({ type: "useSkill", skillId: "qingnang" }))).toMatchObject({
+    ok: true,
+    turnPhase: "AwaitingJinnang",
+  });
+  const result = run(
+    "cmd",
+    JSON.stringify({ type: "useSkill", skillId: "qingnang", targets: [0] }),
+  );
   const { snapshot } = run("full");
-  expect(snapshot.marchBonus).toBe(2);
+  expect(snapshot.players[0].stamina).toBe(70);
   expect(snapshot.players[0].heldSkills).toMatchObject([
-    { skillId: "leigu", lastFiredRound: snapshot.round },
+    { skillId: "qingnang", lastFiredRound: snapshot.round },
   ]);
-  expect(drum).toMatchObject({ ok: true, turnPhase: "AwaitingJinnang" });
+  expect(result).toMatchObject({ ok: true, turnPhase: "AwaitingJinnang" });
   expect(run("buy")).toMatchObject({
     ok: false,
     reason: expect.stringContaining("AwaitingDecision"),

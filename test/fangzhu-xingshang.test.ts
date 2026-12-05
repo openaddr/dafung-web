@@ -1,14 +1,9 @@
-// 放逐/行殇引擎结算单测：伤害标记、时机内应答、休整叠加、快照恢复和 bot 应答。
+// 放逐/行殇引擎结算单测：伤害标记、时机内应答、休整前转账和快照恢复。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
-import {
-  setStamina,
-  setCash,
-  setBot,
-  armPhase,
-  setJinnangPiles,
-} from "@dafung/core/engine/planter";
+import { beginGameEventBatch } from "@dafung/core/engine/game-events";
+import { setStamina, setCash, setBot, armPhase } from "@dafung/core/engine/planter";
 import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { botAct, botSkillChoiceDecision } from "@dafung/core/engine/bot";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -207,66 +202,51 @@ describe("放逐约束(#1377 AC3):不放自己 / 已跳者叠加 / 跨耗竭保�
   });
 });
 
-describe("行殇(#1377 AC4):耗竭可选 +1", () => {
-  it("耗竭(基值 2)挂问;发动后休整 2→3,期满回满顺延", () => {
+describe("行殇", () => {
+  it("在另一诸侯休整前转出 100 两，随后照常休整两次回合", () => {
     const e = makeEngine();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
+    e.gainSkill(0, "xingshang");
     e.gainSkill(1, "xingshang");
-    setJinnangPiles(e, ["横征暴敛"], []);
+    setCash(e, 0, 160);
+    const beneficiaryBefore = e.players[1].cash;
+    beginGameEventBatch(e);
+
     expect(e.damageStamina(0, 100, null)).toBe(0);
+
+    expect(e.players[0].cash).toBe(60);
+    expect(e.players[1].cash).toBe(beneficiaryBefore + 100);
     expect(e.players[0].skipTurns).toBe(2);
-    expect(e.pendingSkillChoices).toEqual([
-      { skillId: "xingshang", ownerSeat: 1, subjectSeat: 0, targetSeat: 0 },
+    expect(e.pendingSkillChoices).toEqual([]);
+    expect(
+      e.gameEvents.filter(({ kind }) => kind === "cashChanged" || kind === "exhaustionResolved"),
+    ).toMatchObject([
+      { kind: "cashChanged", seat: 0, delta: -100, counterpartSeat: 1 },
+      { kind: "cashChanged", seat: 1, delta: 100, counterpartSeat: 0 },
+      { kind: "exhaustionResolved", seat: 0, restTurns: 2 },
     ]);
-    expect(e.turnPhase).toBe("AwaitingSkillChoice");
-    expect(e.decisionOwner).toBe(1);
-    e.respondSkillChoice(1, true); // 发动:目标=被跳者(载荷既定,免选人)
-    expect(e.players[0].skipTurns).toBe(3);
-    expect(e.activeIndex).toBe(1);
-    expect(e.turnPhase).toBe("AwaitingJinnang");
-    // 消费三段跳,期满才回满(2 会提前回满——+1 顺延了休整)
-    finishTurn(e); // 座位 0 跳 1(3→2)
-    expect(e.players[0].stamina).toBe(0);
-    finishTurn(e); // 跳 2(2→1)
-    expect(e.players[0].stamina).toBe(0);
-    finishTurn(e); // 跳 3(1→0):期满回满
-    expect(e.players[0].resting).toBe(false);
-    expect(e.players[0].stamina).toBe(100);
   });
 
-  it("放弃=休整保持基值 2", () => {
-    const e = makeEngine();
-    finishSetupLite(e);
-    armPhase(e, { activeIndex: 0 });
-    e.gainSkill(1, "xingshang");
-    e.damageStamina(0, 100, null);
-    e.respondSkillChoice(1, false);
-    expect(e.players[0].skipTurns).toBe(2);
-  });
-
-  it("行殇追加的跳回合不会再触发行殇", () => {
-    const e = makeEngine();
-    finishSetupLite(e);
-    e.gainSkill(1, "xingshang");
-    e.dispatchMoment("TurnSkipImposed", { subject: 0, reason: "xingshang" }); // 行殇本笔(防递归)
-    expect(e.pendingSkillChoices).toHaveLength(0);
-  });
-});
-
-describe("韬光养晦按笔计酬(#1377 AC5):耗竭一笔+行殇一笔=两笔 +100", () => {
-  it("被跳者持韬光养晦,行殇追笔同享 +100(设计联动非 bug)", () => {
-    const e = makeEngine();
+  it("多人持有时按座次转账，先付现有现金，再结算韬光养晦", () => {
+    const e = makeEngine3();
     finishSetupLite(e);
     armPhase(e, { activeIndex: 0 });
     e.gainSkill(0, "taoguangyanghui");
     e.gainSkill(1, "xingshang");
-    const base = e.players[0].cash;
-    e.damageStamina(0, 100, null); // 耗竭笔:TurnSkipImposed(exhaustion)→ +100
-    expect(e.players[0].cash).toBe(base + 100);
-    e.respondSkillChoice(1, true); // 行殇笔:TurnSkipImposed(xingshang)→ 再 +100
-    expect(e.players[0].cash).toBe(base + 200);
-    expect(e.players[0].skipTurns).toBe(3);
+    e.gainSkill(2, "xingshang");
+    setCash(e, 0, 130);
+    const [, first, second] = e.players.map(({ cash }) => cash);
+    beginGameEventBatch(e);
+
+    e.damageStamina(0, 100, null);
+
+    expect(e.players.map(({ cash }) => cash)).toEqual([100, first + 100, second + 30]);
+    expect(e.gameEvents.filter(({ kind }) => kind === "skillFired")).toMatchObject([
+      { seat: 1, skillId: "xingshang" },
+      { seat: 2, skillId: "xingshang" },
+      { seat: 0, skillId: "taoguangyanghui" },
+    ]);
   });
 });
 
@@ -311,22 +291,7 @@ describe("快照序列化(#1377 AC6):标记与待决态往返,空态零扰动", 
   });
 });
 
-describe("bot 两策略(#1377 AC7):行殇恒发,放逐满发目标=身价领跑者", () => {
-  it("bot 行殇恒发动:开窗下一泵 botAct 即应答,休整 2→3", () => {
-    const e = makeEngine();
-    finishSetupLite(e);
-    armPhase(e, { activeIndex: 0 });
-    setBot(e, 1, true);
-    e.gainSkill(1, "xingshang");
-    setJinnangPiles(e, ["横征暴敛"], []);
-    e.damageStamina(0, 100, null);
-    expect(e.turnPhase).toBe("AwaitingSkillChoice");
-    botAct(e); // 驱动器泵(bot/托管同口)
-    expect(e.players[0].skipTurns).toBe(3); // 恒发动
-    expect(e.activeIndex).toBe(1);
-    expect(e.turnPhase).toBe("AwaitingJinnang");
-  });
-
+describe("bot 放逐决策", () => {
   it("bot 放逐:满发,目标=净身价领跑者;无合法目标才放弃", () => {
     const e = makeEngine();
     finishSetupLite(e);

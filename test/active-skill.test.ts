@@ -1,6 +1,6 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
 // 诸侯主动技 + 出牌阶段合并窗单测(#188 档 3):冷却闸门、目标校验(复用 #226 守卫)、
-// 三技结算、快照往返、bot 决策(策略/看门狗/托管)。缝约定同 test/bot-jinnang.test.ts
+// 技能结算、快照往返、bot 决策(策略/看门狗/托管)。缝约定同 test/bot-jinnang.test.ts
 // (makeEngine/finishSetup/armJinnang 模式复制,不 import 测试文件;只测引擎公共面)。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -18,6 +18,7 @@ import {
   placePlayer,
   setCash,
   setDefense,
+  setStamina,
 } from "@dafung/core/engine/planter";
 import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -117,113 +118,80 @@ function recordMomentKinds(e: GameEngine): string[] {
 }
 
 describe("出牌阶段:主动技选项集(#188 档 3)", () => {
-  it("无目标技发动后进入冷却，冷却期满可再用", () => {
+  it("青囊发动后进入冷却，冷却期满可再用", () => {
     const e = prepared();
-    armSkill(e, "leigu");
-    const opt = skillOpt(e, "leigu");
-    expect(opt?.id).toBe("skill:leigu");
-    expect(opt?.label).toBe("擂鼓");
+    armSkill(e, "qingnang");
+    const opt = skillOpt(e, "qingnang");
+    expect(opt?.id).toBe("skill:qingnang");
+    expect(opt?.label).toBe("青囊");
     expect(opt?.available).toBe(true);
-    expect(opt?.skillText).toContain("擂鼓");
+    expect(opt?.skillText).toContain("恢复 30 点体力");
     expect(hasUsableJinnang(e)).toBe(true);
-    // 发动:冷却记账 + 无目标域直接结算(直落本实例槽内账)
-    e.resolveSkill("leigu");
+    e.resolveSkill("qingnang");
+    e.resolveSkill("qingnang", [e.activeIndex]);
     expect(e.activePlayer.heldSkills[0].lastFiredRound).toBe(e.round);
-    expect(e.marchBonus).toBe(2);
     expect(e.turnPhase).toBe("Roll"); // 唯一技进冷却 → 收卷(零可用静默跳过口径)
     // 冷却闸门:重开窗口 → 灰置带剩余轮数;跨过冷却轮 → 复活
     e.turnPhase = "AwaitingJinnang";
-    const cd = skillOpt(e, "leigu");
+    const cd = skillOpt(e, "qingnang");
     expect(cd?.available).toBe(false);
     expect(cd?.reason).toContain("冷却");
     expect(hasUsableJinnang(e)).toBe(false);
-    e.round += 4;
-    expect(skillOpt(e, "leigu")?.available).toBe(true);
+    e.round += 3;
+    expect(skillOpt(e, "qingnang")?.available).toBe(true);
   });
 
-  it("费用技(赈济)银两不足灰置「银两不足」;作罢不记冷却", () => {
+  it("费用技(青囊)银两不足灰置「银两不足」;作罢不记冷却", () => {
     const e = prepared();
-    const p = armSkill(e, "zhenji");
+    const p = armSkill(e, "qingnang");
     p.cash = 50; // 付不起 100
-    expect(skillOpt(e, "zhenji")?.available).toBe(false);
-    expect(skillOpt(e, "zhenji")?.reason).toBe("银两不足");
+    expect(skillOpt(e, "qingnang")?.available).toBe(false);
+    expect(skillOpt(e, "qingnang")?.reason).toBe("银两不足");
     // 付得起 → 入目标段;any 域含自己
     p.cash = 5000;
-    e.resolveSkill("zhenji");
-    expect(e.pendingSkill).toEqual({ skillId: "zhenji" });
+    e.resolveSkill("qingnang");
+    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
     expect(seatOpt(e, 0)?.available).toBe(true);
     setCash(e, e.activeIndex, 99);
-    e.resolveSkill("zhenji", [e.activeIndex]);
-    expect(e.pendingSkill).toEqual({ skillId: "zhenji" });
+    e.resolveSkill("qingnang", [e.activeIndex]);
+    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
     expect(e.activePlayer.cash).toBe(99);
     expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
-    e.resolveSkill("zhenji", undefined, true); // 作罢:不记冷却
+    e.resolveSkill("qingnang", undefined, true); // 作罢:不记冷却
     expect(e.pendingSkill).toBe(null);
     expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
   });
 });
 
 describe("主动技结算(#188 档 3)", () => {
-  it("赈济:付 100 为目标 +30 体力(clamp 上限)", () => {
+  it("青囊:付 100 为目标 +30 体力(clamp 上限)", () => {
     const e = prepared();
     e.turnPhase = "AwaitingJinnang";
-    const hua = armSkill(e, "zhenji");
+    const hua = armSkill(e, "qingnang");
     hua.cash = 1000;
     e.players[1].stamina = 90;
     const logOffset = e.log.length;
-    e.resolveSkill("zhenji"); // 入目标段
-    e.resolveSkill("zhenji", [1]); // 提交目标
+    e.resolveSkill("qingnang"); // 入目标段
+    e.resolveSkill("qingnang", [1]); // 提交目标
     expect(hua.cash).toBe(900); // 付 100
     expect(e.players[1].stamina).toBe(100); // 90 + 30 → clamp 100
     const cashRows = projectGameLog(e.log, logOffset).filter((line) => line.amount !== undefined);
     expect(cashRows).toMatchObject([{ player: hua.guohao, amount: -100 }]);
-    expect(cashRows[0].detail).toContain(`skillRelief owner=${hua.id} skill=zhenji`);
-  });
-
-  it("擂鼓:本回合掷骰步数 +2(骰面不变),行军后清零;快照往返:冷却/目标段/加成保真", () => {
-    const e = prepared();
-    const p = armSkill(e, "leigu");
-    e.resolveSkill("leigu");
-    expect(e.marchBonus).toBe(2);
-    // 快照往返(发动与掷骰之间被广播/落盘的场 面)
-    const snap = e.snapshot();
-    const mirror = makeEngine(1);
-    mirror.restoreFromSnapshot(snap);
-    // 槽位全量随快照走(#785):布场时已收窄到受试技,镜像端原样还原,无需再收窄
-    expect(mirror.marchBonus).toBe(2);
-    expect(mirror.activePlayer.heldSkills[0].lastFiredRound).toBe(e.round);
-    expect(mirror.turnPhase).toBe("Roll");
-    // 行军消费:steps = die + 2(与 board.computePath 期望落点一致),加成清零
-    // (先抓行军者引用:落点若是税关等自动收尾格,rollAndMove 后回合已推进,activePlayer 易主)
-    const mover = mirror.activePlayer;
-    const startPos = mover.position;
-    mirror.rollAndMove();
-    const die = mirror.presentation.lastRoll!.die;
-    const path = mirror.board.computePath(startPos, die + 2, mover.capitalIndex);
-    const expected =
-      path.passedCapital && path.landIndex !== mover.capitalIndex
-        ? mover.capitalIndex
-        : path.landIndex;
-    expect(mover.position).toBe(expected);
-    expect(mirror.marchBonus).toBe(0);
-    expect(
-      mirror.log.some((l) => l.detail.includes(`steps=${die + 2}`) && l.detail.includes("bonus=2")),
-    ).toBe(true);
-    void p;
+    expect(cashRows[0].detail).toContain(`skillRelief owner=${hua.id} skill=qingnang`);
   });
 
   it("快照往返:技能目标段载荷(按技能定位)随快照走,镜像端可继续选人/选城结算", () => {
     const e = prepared();
-    armSkill(e, "zhenji");
-    e.resolveSkill("zhenji"); // 入目标段
-    expect(e.pendingSkill).toEqual({ skillId: "zhenji" });
+    armSkill(e, "qingnang");
+    e.resolveSkill("qingnang"); // 入目标段
+    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
     const mirror = makeEngine(1);
     mirror.restoreFromSnapshot(e.snapshot());
-    expect(mirror.pendingSkill).toEqual({ skillId: "zhenji" }); // 技能定位随存档恢复
+    expect(mirror.pendingSkill).toEqual({ skillId: "qingnang" }); // 技能定位随存档恢复
     expect(JSON.stringify(mirror.choicesFor())).toBe(JSON.stringify(e.choicesFor()));
     // 镜像端续推:目标段提交照常结算(载荷已在快照里,无需再入段)
     const staminaBefore = mirror.players[1].stamina;
-    mirror.resolveSkill("zhenji", [1]);
+    mirror.resolveSkill("qingnang", [1]);
     expect(mirror.players[1].stamina).toBe(Math.min(100, staminaBefore + 30));
     expect(mirror.pendingSkill).toBe(null);
     // 城目标域(#1388):载荷形状同一对,候选清单随攻方位置派生、往返逐字一致,镜像端可继续点城结算
@@ -246,18 +214,19 @@ describe("主动技结算(#188 档 3)", () => {
 });
 
 describe("出牌阶段 bot 决策(#188 档 3)", () => {
-  it("strategy:无牌有就绪技 → 裸调出技(擂鼓发动);代驾(接管/托管)同走本入口按策略出技(#580)", () => {
+  it("无锦囊时，电脑诸侯发动青囊恢复体力", () => {
     const e = prepared();
-    armSkill(e, "leigu");
+    armSkill(e, "qingnang");
+    setStamina(e, e.activeIndex, 35);
     botAct(e);
-    expect(e.marchBonus).toBe(2);
+    expect(e.activePlayer.stamina).toBe(65);
     expect(e.turnPhase).toBe("Roll");
   });
 
   it("strategy:中途停在技能目标段 → 裸调续推目标段不卡死(#580 同款入口)", () => {
     const e2 = prepared();
-    armSkill(e2, "zhenji");
-    e2.resolveSkill("zhenji"); // 入目标段
+    armSkill(e2, "qingnang");
+    e2.resolveSkill("qingnang"); // 入目标段
     botAct(e2);
     expect(e2.pendingSkill).toBe(null);
     expect(e2.turnPhase).toBe("Roll");

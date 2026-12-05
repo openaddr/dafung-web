@@ -79,6 +79,8 @@ export type GameMoment =
   | "CashGained"
   /** 被动失银：商市下跌、交涉付款等支出。subject = 失银者。 */
   | "CashLost"
+  /** 外敌乘虚结算完毕、耗竭者进入休整前。subject = 耗竭者。 */
+  | "BeforeExhaustionRest"
   /** 耗竭休整和技能增加跳过回合数后派发。
    *  ctx.reason = 缘由。subject = 被跳者。 */
   | "TurnSkipImposed"
@@ -143,9 +145,8 @@ export interface MomentCtx {
   targetSeats?: number[];
   /** 城目标锦囊的实际受击城格。城池全免伤时为空数组。 */
   targetTiles?: number[];
-  /** 跳回合缘由(TurnSkipImposed):exhaustion=体力耗竭善后 /
-   *  xingshang=行殇追加(#1377;行殇过滤只认 exhaustion,本笔不复触发行殇,防递归)。 */
-  reason?: "exhaustion" | "xingshang";
+  /** 被强加跳回合的缘由为耗竭休整或放逐。 */
+  reason?: "exhaustion" | "fangzhu";
   /** 实际入手张数(JinnangGained;牌库空落空不派发,恒 ≥1)。 */
   count?: number;
   /** 单一目标座位(PeekApplied 被窥者)。 */
@@ -192,6 +193,7 @@ export const MOMENTS: readonly GameMoment[] = [
   // 玩家状态
   "CashGained",
   "CashLost",
+  "BeforeExhaustionRest",
   "TurnSkipImposed",
   "StaminaLoss",
   // 破产与终局结算

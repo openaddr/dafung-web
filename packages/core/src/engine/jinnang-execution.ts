@@ -497,10 +497,10 @@ function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]
       targetPropertyId: propId,
       targetTileIndex: tileIndex,
     });
-  } else if (skill.kind === "relief") {
+  } else {
     const seat = targets[0];
-    if (seat === undefined) throw new Error("赈济宣告缺目标座位(目标段载荷缺失,状态机 bug)"); // 零兜底
-    if (reliefCost === undefined) throw new Error("赈济缺少支出参数");
+    if (seat === undefined) throw new Error("青囊宣告缺目标座位(目标段载荷缺失,状态机 bug)"); // 零兜底
+    if (reliefCost === undefined) throw new Error("青囊缺少支出参数");
     emitGameEvent(g, userSeat, {
       kind: "skillActivated",
       skillId: skill.id,
@@ -508,13 +508,7 @@ function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]
       targetSeat: seat,
       cost: reliefCost,
     });
-  } else {
-    emitGameEvent(g, userSeat, {
-      kind: "skillActivated",
-      skillId: skill.id,
-      skillKind: "warDrum",
-    });
-  } // 事件流(#384):主动技发动(发动者=seat;目标域随 skillKind 判别分支)
+  }
   const targetAudit =
     skill.target === "city"
       ? targets.length > 0
@@ -536,7 +530,7 @@ function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]
     case "relief": {
       const stamina = skill.params?.stamina;
       if (reliefCost === undefined || stamina === undefined)
-        throw new Error(`赈济参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
+        throw new Error(`青囊参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
       user.cash -= reliefCost; // 费用浮字不另发，由施展文案、现金与战报体现。
       const seat = targets[0];
       const target = g.players[seat];
@@ -548,26 +542,13 @@ function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]
         kind: "staminaChanged",
         delta: gained,
         reason: "skillRelief",
-      }); // 事件流(#384):体力变更(赈济,夹紧后实际增减;目标浮字由 fx 面派生)
+      }); // 事件流(#384):体力变更(青囊,夹紧后实际增减;目标浮字由 fx 面派生)
       g.logEvent(
         "system",
         user.guohao,
         `${user.guohao} 【${skill.name}】:付 ${formatMoney(reliefCost)},${target.guohao} 体力 ${signedGained}(现 ${after})`,
         `skillRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${reliefCost} stamina=${stamina} staminaNow=${after}`,
         -reliefCost,
-      );
-      break;
-    }
-    case "warDrum": {
-      const bonus = skill.params?.bonus;
-      if (bonus === undefined)
-        throw new Error(`擂鼓参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
-      g.addMarchBonus(bonus);
-      g.logEvent(
-        "system",
-        user.guohao,
-        `${user.guohao} 【${skill.name}】:本回合掷骰步数 +${bonus}`,
-        `skillWarDrum owner=${user.id} skill=${skill.id} bonus=${bonus}`,
       );
       break;
     }

@@ -2,6 +2,7 @@
 import type { ActiveSkillDef, SkillDef } from "@dafung/core/engine/skills";
 import { SKILLS, isActiveSkill, isStaticSkill, isTriggerSkill } from "@dafung/core/engine/skills";
 import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
+import { SkillCooldown } from "@app/components/card/SkillCooldown";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 
@@ -22,9 +23,7 @@ function SkillRow({ skill }: { skill: SkillDef }) {
         <span className="flex flex-wrap gap-x-2 text-[12px] text-paper-dim">
           {active && <span>{ACTIVE_TARGET_LABEL[skill.target]}</span>}
           {isTriggerSkill(skill) && <span>{SKILL_MOMENT_LABEL[skill.when]}</span>}
-          {"cooldown" in skill && skill.cooldown !== undefined && (
-            <span>冷却周期 {skill.cooldown} 轮</span>
-          )}
+          <SkillCooldown period={"cooldown" in skill ? skill.cooldown : undefined} />
         </span>
       </div>
       <p className="m-0 mt-1 text-[14px] leading-[1.55] text-paper">{skill.desc}</p>

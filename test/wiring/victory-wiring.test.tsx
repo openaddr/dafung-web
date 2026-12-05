@@ -272,7 +272,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   setCash(engine, 0, 30480);
   setCash(engine, 1, 32000);
   engine.gainSkill(0, "huogong");
-  for (const id of ["qingnang", "yingzi", "leigu"]) engine.gainSkill(1, id);
+  for (const id of ["qingnang", "yingzi", "huogong"]) engine.gainSkill(1, id);
   const controller = mount(engine);
   const sounds = observeSounds();
   expect(find(T.victoryScreen) === null).toBe(true);
@@ -311,7 +311,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(Array.from(skills!.querySelectorAll("li"), (item) => item.textContent)).toEqual([
     "青囊",
     "英姿",
-    "擂鼓",
+    "火攻",
   ]);
 
   const tap = (id: string, scope: ParentNode = document) => {

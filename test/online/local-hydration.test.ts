@@ -605,7 +605,7 @@ it("非校准拍房间托管元数据按变化下行,不依赖全量快照", asy
   }
 });
 
-it("短兵相接归零后放逐、行殇先后下行，副本继续原出牌者回合", async () => {
+it("放逐应答后的行殇转账随耗竭下行，副本继续原出牌者回合", async () => {
   const { registry, room, token, engine, replica, messages, sendCommand, clock } =
     await playingRoom((authority) => {
       armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -646,12 +646,13 @@ it("短兵相接归零后放逐、行殇先后下行，副本继续原出牌者�
     expect(rejoined.turnPhase).toBe("AwaitingSkillChoice");
     expect(rejoined.decisionOwner).toBe(1);
     expect(rejoined.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 1 });
+    const payerBefore = engine.players[1].cash;
     await declineSkill(1, hydrateSeatReplica(rejoined).snapshot, rejoined);
-    expect(replica().snapshot.pendingSkillChoices).toEqual(engine.pendingSkillChoices);
-    expect(replica().snapshot.pendingSkillChoices!.map((choice) => choice.skillId)).toEqual([
-      "xingshang",
-    ]);
-    expect(replica().snapshot.decisionOwner).toBe(0);
+    expect(replica().snapshot.pendingSkillChoices).toBeUndefined();
+    expect(replica().snapshot.players.map(({ cash }) => cash)).toEqual(
+      engine.players.map(({ cash }) => cash),
+    );
+    expect(replica().snapshot.players[1].cash).toBe(payerBefore - 100);
     expect(replica().snapshot.players[1]).toMatchObject({
       stamina: 0,
       skipTurns: 2,
@@ -661,13 +662,6 @@ it("短兵相接归零后放逐、行殇先后下行，副本继续原出牌者�
       expect.objectContaining({ propertyId: "prop-xianyang", level: 1 }),
     );
 
-    const next = messages.find(
-      (message) => message.type === "events" && message.decisionOptions?.kind === "skillChoice",
-    );
-    if (next?.type !== "events") throw new Error("缺少本席行殇决策点");
-    expect(next.decisionOptions).toMatchObject({ skillId: "xingshang", fixedTargetSeat: 1 });
-    await declineSkill(0, replica().snapshot, next);
-    expect(replica().snapshot.pendingSkillChoices).toBeUndefined();
     expect([replica().snapshot.activeIndex, replica().snapshot.turnPhase]).toEqual([0, "Roll"]);
     const beforeMarch = replica().snapshot.players[0]!.position;
     pinDice(engine, "march", [1]);

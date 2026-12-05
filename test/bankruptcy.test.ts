@@ -144,7 +144,7 @@ describe("破产清算", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const seat = e.activeIndex;
-    e.gainSkill(seat, "leigu");
+    e.gainSkill(seat, "huogong");
     setCash(e, seat, 0);
     giveTreasure(e, seat, [
       { id: "funds", name: "自救宝", level: 5 },
@@ -266,7 +266,7 @@ describe("破产清算", () => {
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["横征暴敛"], []);
     p.cash = 0;
-    e.gainSkill(e.activeIndex, "leigu");
+    e.gainSkill(e.activeIndex, "huogong");
     e.payOrLiquidate(p, null, 500); // 仅有持技,无可卖资产仍进入清算
     e.declareBankruptcy();
     expect(p.isBankrupt).toBe(true);

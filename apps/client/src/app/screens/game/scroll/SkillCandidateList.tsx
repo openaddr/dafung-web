@@ -1,5 +1,6 @@
 import { Button } from "@base-ui/react/button";
 import { useId } from "react";
+import { SkillCooldown } from "@app/components/card/SkillCooldown";
 import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
 import type { SkillFace } from "@dafung/core/room/skill-face";
 import "./skill-candidate-list.css";
@@ -47,11 +48,7 @@ export function SkillCandidateList({
             <span id={base + "-effect"} className="skill-candidate-effect">
               {desc}
             </span>
-            {cooldown !== undefined && (
-              <span id={base + "-period"} className="skill-candidate-period">
-                冷却周期 {cooldown} 轮
-              </span>
-            )}
+            <SkillCooldown id={base + "-period"} period={cooldown} />
           </Button>
         );
       })}

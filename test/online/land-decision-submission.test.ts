@@ -26,7 +26,7 @@ const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
 function prepareMarches(engine: GameEngine, cash: number, level: number): void {
   // 所有席位已满五技，跨轮时能直接观察地产落格后的交接。
   for (const seat of engine.players.keys()) {
-    for (const skill of ["fangzhu", "xingshang", "yusui", "delongwangshu", "chubianbujing"])
+    for (const skill of ["fangzhu", "xingshang", "shengougolei", "delongwangshu", "chubianbujing"])
       engine.gainSkill(seat, skill);
   }
   setCash(engine, 0, cash);

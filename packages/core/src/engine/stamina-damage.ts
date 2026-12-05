@@ -136,6 +136,7 @@ function resumeExhaustionCityDamage(g: GameEngine, state: ExhaustionCityDamageCo
     )
       return;
   }
+  g.dispatchMoment("BeforeExhaustionRest", { subject: seat });
   p.resting = true;
   p.skipTurns += EXHAUSTION_REST_TURNS;
   emitGameEvent(g, seat, {

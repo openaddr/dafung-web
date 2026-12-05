@@ -1,8 +1,8 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it } from "bun:test";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { present, type PendingFireWallRewards } from "@app/fx/orchestrator";
+import { present, resetFxOrchestration, type PendingFireWallRewards } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
 import {
   applySeatEventBatch,
@@ -35,6 +35,8 @@ const TILE = 1;
 const LATER_CITY = "prop-youzhou";
 
 const temporarySkills: TriggerSkill[] = [];
+
+beforeEach(resetFxOrchestration);
 
 afterEach(() => {
   for (const skill of temporarySkills) {

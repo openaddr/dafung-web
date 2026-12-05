@@ -68,8 +68,7 @@
   touch-action: pan-y;
 }
 
-.skill-candidate-type,
-.skill-candidate-period {
+.skill-candidate-type {
   color: var(--color-paper-dim);
   font: 12px / 1.4 var(--font-wenkai);
 }
@@ -81,10 +80,12 @@
   font: 22px / 1.2 var(--font-brush);
 }
 
-.skill-candidate-period {
+.skill-candidate:has(> .skill-cooldown) > .skill-candidate-effect {
+  margin-bottom: 6px;
+}
+
+.skill-candidate > .skill-cooldown {
   margin-top: auto;
-  padding-top: 6px;
-  font-variant-numeric: tabular-nums;
 }
 
 .skill-candidate[aria-pressed="true"] {

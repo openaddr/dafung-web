@@ -199,8 +199,10 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   },
   {
     kind: "skillActivated",
-    skillId: "warDrumZhangfei",
-    skillKind: "warDrum",
+    skillId: "qingnang",
+    skillKind: "relief",
+    targetSeat: 0,
+    cost: 100,
   },
   { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
   { kind: "staminaChanged", delta: -15, reason: "damage" },
@@ -403,9 +405,9 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       beginGameEventBatch(engine);
       engine.gainSkill(0, "yingzi");
       engine.gainSkill(1, "yingzi");
-      engine.replaceSkill(0, "yingzi", "leigu");
+      engine.replaceSkill(0, "yingzi", "huogong");
       const expected = [
-        [{ skillId: "leigu", lastFiredRound: null, marks: 0 }],
+        [{ skillId: "huogong", lastFiredRound: null, marks: 0 }],
         [{ skillId: "yingzi", lastFiredRound: null, marks: 0 }],
       ];
       for (const [seat, replica] of replicas.entries()) {
@@ -591,7 +593,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       type: "useSkill",
       skillId: "unrecognized-skill",
     });
-    game.submitCommand({ type: "useSkill", skillId: "leigu" });
+    game.submitCommand({ type: "useSkill", skillId: "huogong" });
     game.submitCommand({
       type: "confirmBankruptcySettle",
       assets: [

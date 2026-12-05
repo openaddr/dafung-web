@@ -183,7 +183,7 @@ export type GameCommand =
   | ChooseRoundSkill
   | ({ type: "respondReaction" } & ReactionAnswer)
   // 「你可」应答(#1377):seat 必须等于挂问属主(seat 随命令过网/进日志,重放据此复现);
-  // use=false=暂不发(标记保留);use=true 放逐必带 targetSeat,行殇目标既定(载荷自带)。
+  // 暂不发时保留标记。发动放逐须提交目标座位。
   | { type: "respondSkillChoice"; seat: number; use: boolean; targetSeat?: number };
 
 /** 浮动金额反馈事件(+收入/-支出,位置=tile 索引或玩家);表现态 floaters 的行类型,
@@ -790,8 +790,8 @@ export class GameEngine {
   }
 
   /** 效果注册表专用通道，技能银两变动不派发得银、失银时机。 */
-  grantSkillCash(seat: number, amount: number, ctx: EffectCtx): void {
-    grantSkillCash(this, seat, amount, ctx);
+  grantSkillCash(seat: number, amount: number, ctx: EffectCtx, counterpartSeat?: number): void {
+    grantSkillCash(this, seat, amount, ctx, counterpartSeat);
   }
 
   /** 在所在规则节点派发前、时、后三阶段。可暂停的规则点须声明续接操作。 */

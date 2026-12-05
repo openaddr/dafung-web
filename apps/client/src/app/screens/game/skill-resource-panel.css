@@ -50,6 +50,10 @@
   color: var(--color-gold);
 }
 
+.skill-effect {
+  margin: 0 0 6px;
+}
+
 .skill-unavailable {
   margin: 0 5px;
   color: var(--color-paper-dim);

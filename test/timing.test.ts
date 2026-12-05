@@ -1,4 +1,3 @@
-import { answerRoundSkillDraft } from "./round-skill-answers";
 // 时机框架单测:派发点位正确性 / 座位序×技能序确定性 / scope 四过滤 / cooldown /
 // 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 37 时机各挂点至少一例
 // (18 个新时机的场景构造:peekDie 预读骰面 + landActiveOn 恰落目标格)。
@@ -72,8 +71,14 @@ function finishSetup(e: GameEngine) {
 function autoResolve(e: GameEngine) {
   let guard = 0;
   while (e.turnPhase !== "Roll" && e.turnPhase !== "GameOver" && guard++ < 20) {
-    if (e.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(e);
-    else if (e.turnPhase === "AwaitingDecision") e.endDecision();
+    if (e.turnPhase === "AwaitingRoundSkillDraft") {
+      for (const { seat, candidates, confirmedSkillId } of e.pendingRoundSkillDraft!.offers) {
+        if (confirmedSkillId !== null) continue;
+        const skillId = candidates.find((id) => !pushedSkills.some((skill) => skill.id === id));
+        if (skillId === undefined) throw new Error("时机用例缺少内置技能候选");
+        e.submitCommand({ type: "chooseRoundSkill", seat, skillId });
+      }
+    } else if (e.turnPhase === "AwaitingDecision") e.endDecision();
     else if (e.turnPhase === "AwaitingTreasureOwner") e.resolveTreasureOwner({ type: "skip" });
     else if (e.turnPhase === "AwaitingBankruptcySettle") e.declareBankruptcy();
     else break;
@@ -130,7 +135,8 @@ const gain = (
 
 /** 某技能的击发次数(按战报 skill 行统计,抗其他现金变化干扰)。 */
 const fireCount = (e: GameEngine, skillId: string) =>
-  e.log.filter((l) => l.category === "skill" && l.detail.includes(`skill=${skillId} `)).length;
+  e.log.filter((l) => l.detail.startsWith("skillFire ") && l.detail.includes(`skill=${skillId} `))
+    .length;
 
 /** 包一层 dispatchMoment,记录派发的时机序列(仅测试观察用)。 */
 function recordMoments(e: GameEngine): string[] {

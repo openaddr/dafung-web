@@ -97,27 +97,6 @@ describe("事件流(#384):诸侯被动技击发 skillFired", () => {
 });
 
 describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
-  it("擂鼓(none 域):[skillActivated] 单事件,无 targetSeat,步数加成入引擎", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const user = e.activePlayer;
-    const seat = e.players.indexOf(user);
-    e.gainSkill(e.activeIndex, "leigu");
-    e.turnPhase = "AwaitingJinnang";
-    beginGameEventBatch(e);
-    e.resolveSkill("leigu");
-    const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["skillActivated", "jinnangPhaseResumed"]);
-    expect(events[0]).toMatchObject({
-      kind: "skillActivated",
-      seat,
-      skillId: "leigu",
-      skillKind: "warDrum",
-    });
-    expect("targetSeat" in events[0]).toBe(false); // none 域无目标字段
-    expect(e.marchBonus).toBe(2);
-  });
-
   it("火攻发动后下发目标城伤害和即时奖励", () => {
     const e = makeEngine(3);
     finishSetup(e);
@@ -157,18 +136,18 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
 });
 
 describe("事件流(#384):体力变更 staminaChanged", () => {
-  it("赈济(any 域):[skillActivated, staminaChanged],delta=夹紧后实际增减", () => {
+  it("青囊(any 域):[skillActivated, staminaChanged],delta=夹紧后实际增减", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     user.stamina = 90; // 满 30 上限只回 10:锁「实际增减」口径
     const cash0 = user.cash;
-    e.gainSkill(e.activeIndex, "zhenji");
+    e.gainSkill(e.activeIndex, "qingnang");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e);
-    e.resolveSkill("zhenji"); // any 域:先入目标段
-    e.resolveSkill("zhenji", [userSeat]); // 选定自己,发动
+    e.resolveSkill("qingnang"); // any 域:先入目标段
+    e.resolveSkill("qingnang", [userSeat]); // 选定自己,发动
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual(["skillActivated", "staminaChanged", "jinnangPhaseResumed"]);
     expect(events[0]).toMatchObject({

@@ -26,7 +26,7 @@ function makeEngine(): GameEngine {
   });
 }
 
-it("归零一击使对手耗竭，伤害来源接城得银并在行殇应答后继续原行动", () => {
+it("归零一击使对手耗竭，伤害来源接城得银并在行殇转账后继续原行动", () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
   engine.gainSkill(0, "xingshang");
@@ -43,17 +43,11 @@ it("归零一击使对手耗竭，伤害来源接城得银并在行殇应答后�
   expect(engine.players[1].properties).toMatchObject([
     { propertyId: "prop-jinyang", level: 1, defense: 40, damageRanking: [{ seat: 0, damage: 2 }] },
   ]);
-  expect(engine.turnPhase).toBe("AwaitingSkillChoice");
-
-  const restored = makeEngine();
-  restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
-  restored.submitCommand({ type: "respondSkillChoice", seat: 0, use: false });
-
-  // 晋阳和幽州共扣 5 点防御；幽州另有攻陷奖励 90 与结算奖励 180。
-  expect(restored.players[0].cash).toBe(10295);
-  expect(restored.players[1]).toMatchObject({ stamina: 0, skipTurns: 2, resting: true });
-  expect(restored.activeIndex).toBe(0);
-  expect(restored.turnPhase).toBe("Roll");
+  // 晋阳和幽州共扣 5 点防御，幽州另有攻陷奖励 90 与结算奖励 180。
+  expect(engine.players[0].cash).toBe(10395);
+  expect(engine.players[1]).toMatchObject({ cash: 9900, stamina: 0, skipTurns: 2, resting: true });
+  expect(engine.activeIndex).toBe(0);
+  expect(engine.turnPhase).toBe("Roll");
 });
 
 it("归零一击的来源随放逐待决状态恢复，城损和奖励只结算一次", () => {
