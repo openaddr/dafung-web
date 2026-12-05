@@ -133,7 +133,7 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
       return [s.id, s.when, s.effect, s.params, s.scope ?? "self"];
     });
     expect(rows).toEqual([
-      ["delongwangshu", "TreasureGained", "gainCash", { amount: 100 }, "self"],
+      ["delongwangshu", "TreasureGained", "gainCash", { amount: 20 }, "self"],
       ["shengougolei", "MarchPassedCity", "cashOnOwnCityPassed", { amount: 20 }, "any"],
       ["taoguangyanghui", "TurnSkipImposed", "gainCash", { amount: 100 }, "self"],
       ["chubianbujing", "JinnangAnnounced", "cashIfTargetedByJinnang", { amount: 10 }, "others"],
@@ -163,7 +163,7 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
 });
 
 describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)", () => {
-  it("得陇望蜀:得宝 +100 两;他人得宝不触发(scope self)", () => {
+  it("得陇望蜀:得宝 +20 两;他人得宝不触发(scope self)", () => {
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
     const otherSeat = (meSeat + 1) % e.players.length;
@@ -172,13 +172,13 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const [myTreasure, otherTreasure] = TREASURES;
     giveTreasure(e, meSeat, [myTreasure]);
     e.dispatchMoment("TreasureGained", { subject: meSeat, treasureId: myTreasure.id });
-    expect(e.players[meSeat].cash).toBe(cash0 + 100);
+    expect(e.players[meSeat].cash).toBe(cash0 + 20);
     giveTreasure(e, otherSeat, [otherTreasure]);
     e.dispatchMoment("TreasureGained", {
       subject: otherSeat,
       treasureId: otherTreasure.id,
     });
-    expect(e.players[meSeat].cash).toBe(cash0 + 100);
+    expect(e.players[meSeat].cash).toBe(cash0 + 20);
   });
 
   it("清偿交割在公开战报逐席记录技能入账，渔利的触发款与实得金额各自可读", () => {
@@ -209,14 +209,14 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       assets: [{ kind: "treasure", id: liquidation.id }],
     });
 
-    expect(e.players.map((player) => player.cash)).toEqual([300, 11400, 9050]);
+    expect(e.players.map((player) => player.cash)).toEqual([220, 11400, 9050]);
     expect(e.gameEvents).toContainEqual(
       expect.objectContaining({ kind: "treasureTraded", price: 2400, fromReserve: true }),
     );
     expect(
       e.gameEvents.filter((event) => event.kind === "cashChanged" && event.reason === "skill"),
     ).toMatchObject([
-      { seat: 0, delta: 100 },
+      { seat: 0, delta: 20 },
       { seat: 2, delta: 50 },
     ]);
     const publicLog = projectGameLog(e.log, logOffset);
@@ -228,8 +228,8 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       {
         player: "魏",
         detail:
-          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=100 cashAfter=300",
-        amount: 100,
+          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=20 cashAfter=220",
+        amount: 20,
       },
       {
         player: "吴",
@@ -243,10 +243,10 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
         0,
       ),
     );
-    expect(cashBySeat).toEqual([-700, 2400, 50]);
+    expect(cashBySeat).toEqual([-780, 2400, 50]);
     expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/得陇望蜀.*获得 100 两/),
+        expect.stringMatching(/得陇望蜀.*获得 20 两/),
         expect.stringMatching(/渔利.*获得 50 两/),
       ]),
     );

@@ -99,7 +99,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yuli",
     name: "渔利",
-    desc: "其他诸侯失银时，你获得 50 两。",
+    desc: "其他诸侯失去银子时，你获得 50 两。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
@@ -119,17 +119,17 @@ export const SKILLS: SkillDef[] = [
   {
     id: "delongwangshu",
     name: "得陇望蜀",
-    desc: "每获得一件珍宝，你额外获得 100 两。",
+    desc: "每获得一件珍宝，你额外获得 20 两。",
     when: "TreasureGained",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 100 },
+    params: { amount: 20 },
     scope: "self",
   },
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "其他诸侯每途经一座你的城池，你获得 20 两。",
+    desc: "其他诸侯经过一座你的城池时，你获得 20 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -150,7 +150,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "其他诸侯宣布使用指向你或你名下城池的锦囊时，你获得 10 两。",
+    desc: "其他诸侯使用锦囊指向你或你名下城池时，你获得 10 两。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -161,7 +161,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "suifeng",
     name: "岁俸",
-    desc: "每个实际回合开始时，你获得 2 两。",
+    desc: "每个回合开始时，你获得 2 两。",
     when: "TurnStart",
     stage: "during",
     effect: "gainCash",
@@ -183,7 +183,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "xingshang",
     name: "行殇",
-    desc: "其他诸侯休整前，向你支付 100 两。现金不足时，支付其全部现金。",
+    desc: "其他诸侯休整前，向你支付 100 两。",
     when: "BeforeExhaustionRest",
     stage: "during",
     effect: "collectCash",
@@ -202,7 +202,7 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "对 5 格内一座敌城造成 10 点火焰伤害。若扣除防御值且未破防，施加燃烧或续火。",
+    desc: "对 5 格内一座敌城造成 10 点火焰伤害，并施加燃烧。",
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },

@@ -7,7 +7,7 @@ export const SKILL_MOMENT_LABEL: Record<GameMoment, string> = {
   SetupComplete: "选都完成",
   GameOver: "终局判定",
   // 回合与轮
-  TurnStart: "实际回合开始",
+  TurnStart: "回合开始",
   TurnEnd: "回合结束",
   RoundStart: "轮首",
   RoundEnd: "轮末",
@@ -20,7 +20,7 @@ export const SKILL_MOMENT_LABEL: Record<GameMoment, string> = {
   CapitalHalt: "驻跸",
   LandedOnProperty: "落他人城",
   PassedPlayer: "途经他人",
-  MarchPassedCity: "途经城池",
+  MarchPassedCity: "经过城池",
   // 城池
   PropertyBought: "购城后",
   PropertyUpgraded: "城升级后",
@@ -36,7 +36,7 @@ export const SKILL_MOMENT_LABEL: Record<GameMoment, string> = {
   JinnangAnnounced: "锦囊宣布",
   // 玩家状态
   CashGained: "得银",
-  CashLost: "失银",
+  CashLost: "失去银子",
   BeforeExhaustionRest: "休整前",
   TurnSkipImposed: "被强加跳回合",
   StaminaLoss: "损失体力",
