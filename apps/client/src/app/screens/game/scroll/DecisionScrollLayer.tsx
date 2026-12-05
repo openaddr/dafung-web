@@ -1,4 +1,3 @@
-import { RoundSkillDraftScroll } from "./RoundSkillDraftScroll";
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -18,12 +17,15 @@ import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { RoundSkillDraftScroll } from "./RoundSkillDraftScroll";
 import { SkillSwapScroll } from "./SkillSwapScroll";
 import { VictoryScreen } from "./VictoryScreen";
+import type { ScrollDecision } from "./scroll-decision";
 import { SkillChoiceBanner } from "../SkillChoiceBanner";
 
 interface DecisionScrollLayerProps {
-  seatView: SeatInteractionView<GameSnapshot>;
+  seatView: Pick<SeatInteractionView<GameSnapshot>, "snapshot" | "seat" | "decisionPoint">;
+  scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
   players: GameSnapshot["players"];
   interactive: boolean;
@@ -34,6 +36,7 @@ interface DecisionScrollLayerProps {
 
 export function DecisionScrollLayer({
   seatView,
+  scrollDecision,
   seatBoard,
   players,
   interactive,
@@ -41,7 +44,8 @@ export function DecisionScrollLayer({
   act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
-  const { snapshot, seat, decisionPoint, bankruptcy, skillChoice } = seatView;
+  const { snapshot, seat, decisionPoint } = seatView;
+  const scrollDecisionPoint = scrollDecision?.decisionPoint ?? null;
   const restarting = useRef(false);
   const victoryPreludePending = useFxStore(
     ({ victoryPresentation }) =>
@@ -95,41 +99,39 @@ export function DecisionScrollLayer({
       );
     }
 
-    if (decisionPoint === null) return null;
+    if (scrollDecision === null) return null;
     const controls = {
       interactive,
       onIntent: (intent: SeatIntent) => (interactive ? act(intent) : undefined),
     };
-    if (bankruptcyReady && bankruptcy !== null) {
-      return (
-        <BankruptcyScroll
-          {...controls}
-          guohao={players[seat].guohao}
-          seatBoard={seatBoard}
-          view={bankruptcy}
-        />
-      );
+    switch (scrollDecision.kind) {
+      case "bankruptcy":
+        if (!bankruptcyReady) return null;
+        return (
+          <BankruptcyScroll
+            {...controls}
+            guohao={players[seat].guohao}
+            seatBoard={seatBoard}
+            view={scrollDecision.view}
+          />
+        );
+      case "roundSkillDraft":
+        return (
+          <RoundSkillDraftScroll
+            {...controls}
+            round={snapshot.round}
+            heldSkills={players[seat].heldSkills}
+            view={scrollDecision.view}
+          />
+        );
+      case "skillSwap":
+        return <SkillSwapScroll {...controls} view={scrollDecision.view} />;
+      case "skillChoice":
+        return <SkillChoiceBanner {...controls} view={scrollDecision.view} />;
     }
-
-    if (seatView.roundSkillDraft !== null)
-      return (
-        <RoundSkillDraftScroll
-          {...controls}
-          round={snapshot.round}
-          heldSkills={players[seat].heldSkills}
-          view={seatView.roundSkillDraft}
-        />
-      );
-    if (seatView.skillSwap !== null)
-      return <SkillSwapScroll {...controls} view={seatView.skillSwap} />;
-    if (skillChoice !== null) {
-      return <SkillChoiceBanner {...controls} view={skillChoice} />;
-    }
-
-    return null;
   })();
 
-  const visibleDecisionKey = child !== null && interactive ? decisionPoint : null;
+  const visibleDecisionKey = child !== null && interactive ? scrollDecisionPoint : null;
   const visibleDecision = visibleDecisionKey !== null;
   useLayoutEffect(() => {
     onDecisionVisibilityChange?.(visibleDecision);
@@ -150,7 +152,7 @@ export function DecisionScrollLayer({
           {child}
         </div>
       ) : (
-        <DialogPeekDecision.Provider key={decisionPoint} value={decisionPoint}>
+        <DialogPeekDecision.Provider key={scrollDecisionPoint} value={scrollDecisionPoint}>
           {child}
         </DialogPeekDecision.Provider>
       )}

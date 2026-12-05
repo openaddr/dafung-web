@@ -56,6 +56,7 @@ import { WaitingBar } from "./WaitingBar";
 import { WarReportDrawer } from "./WarReportDrawer";
 import { PeekModal } from "./PeekModal";
 import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
+import { decisionScrollOf } from "./scroll/scroll-decision";
 import {
   DialogPeekContext,
   DialogPeekInspection,
@@ -224,19 +225,13 @@ function GameScreenLive({
   const { warlords, hand } = useMemo(() => readSeatDetails(players, selfSeat), [players, selfSeat]);
   const activeSeat = snapshot.phase === "Playing" ? snapshot.activeIndex : null;
   const gameOver = snapshot.phase === "GameOver";
-  const { skillChoice } = seatView;
+  const scrollDecision = decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
   const decisionKey =
-    seatView.capital !== null ||
-    treasure !== null ||
-    skillChoice !== null ||
-    landOptions !== null ||
-    seatView.skillSwap !== null ||
-    seatView.bankruptcy !== null ||
-    seatView.roundSkillDraft !== null
+    seatView.capital !== null || treasure !== null || landOptions !== null
       ? decisionPoint
-      : null;
+      : (scrollDecision?.decisionPoint ?? null);
   const act = useCallback(
     (intent: SeatIntent) => controller.dispatchIntent(intent, decisionPoint),
     [controller, decisionPoint],
@@ -584,7 +579,11 @@ function GameScreenLive({
   );
   const diagnosticReaction = diagnosticControl(reactionVisible, !reactionLocked);
   const diagnosticSkillChoice = diagnosticControl(
-    !preparing && !peeking && !waitForReaction && dialogPeek.priorityReady && skillChoice !== null,
+    !preparing &&
+      !peeking &&
+      !waitForReaction &&
+      dialogPeek.priorityReady &&
+      scrollDecision?.kind === "skillChoice",
     decisionScrollInteractive,
   );
   const decisionScrollControl = useRef<GameDiagnosticControl>("hidden");
@@ -1178,6 +1177,7 @@ function GameScreenLive({
           {!preparing && !waitForReaction && dialogPeek.priorityReady && (
             <DecisionScrollLayer
               seatView={seatView}
+              scrollDecision={scrollDecision}
               seatBoard={seatBoard}
               players={players}
               interactive={decisionScrollInteractive}
