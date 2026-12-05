@@ -194,7 +194,12 @@ it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的�
       expect(mover.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
       expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
       await acceptedAt(mover, room, "AwaitingSkillSwap");
-      expect(mover.view.skillSwap!.candidates.map(({ id }) => id)).toEqual(["qingnang"]);
+      const swap = mover.view.skillSwap!;
+      expect(swap.candidates).toMatchObject([{ id: "qingnang", category: "主动技" }]);
+      expect(swap.held.find(({ id }) => id === "fangzhu")).toMatchObject({
+        category: "被动技",
+        when: "StaminaLoss",
+      });
       if (action === "keep") {
         expect(mover.act({ type: "keepSkills" })).toEqual({ status: "submitted" });
       } else {

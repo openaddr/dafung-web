@@ -4,7 +4,6 @@ import { Button } from "@base-ui/react/button";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { SkillCooldown } from "@app/components/card/SkillCooldown";
 import { SKILL_MOMENT_LABEL } from "@app/components/card/skill-timing";
-import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { getAudio } from "@app/fx/audio";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
@@ -236,8 +235,8 @@ export function SkillResourcePanel({
           </section>
         )}
         {passiveSkills.length > 0 && (
-          <section className="skill-passives" aria-label="被动技能">
-            <h3>被动技能</h3>
+          <section className="skill-passives" aria-label="被动技">
+            <h3>被动技</h3>
             <dl>
               {passiveSkills.map(({ skill, held }) => {
                 const trigger = isTriggerSkill(skill) ? skill : undefined;
@@ -251,8 +250,7 @@ export function SkillResourcePanel({
                     <dt>
                       {skill.name}
                       <span>
-                        {skillCategoryLabel(skill)}
-                        {trigger !== undefined && ` · ${SKILL_MOMENT_LABEL[trigger.when]}`}
+                        {trigger === undefined ? "常驻" : SKILL_MOMENT_LABEL[trigger.when]}
                       </span>
                     </dt>
                     <dd>{skill.desc}</dd>
