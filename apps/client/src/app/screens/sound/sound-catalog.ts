@@ -64,7 +64,7 @@ const rows: Record<SoundEvent, SoundRow> = {
     label: "银两归账",
     when: "一笔收入的首枚铜钱抵达席位，轮末持城收益合响一次",
   },
-  pay: { group: "cash", label: "独立失银", when: "独立扣掉银两，负向金额出现" },
+  pay: { group: "cash", label: "失去银子", when: "独立扣掉银两，负向金额出现" },
   cashTransfer: {
     group: "cash",
     label: "铜钱交接",
