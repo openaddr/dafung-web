@@ -21,7 +21,7 @@ function makeGame() {
   );
 }
 
-it("开局启用破阵、移出义从，个人候选只排除实际获得过的技能", async () => {
+it("开局启用破阵，个人候选只排除实际获得过的技能", async () => {
   const earlier = makeGame();
   const [manifest] = await loadExtensionPackages(
     resolve(import.meta.dir, "../../packages/core/extensions"),
@@ -29,9 +29,8 @@ it("开局启用破阵、移出义从，个人候选只排除实际获得过的�
   try {
     const game = makeGame();
     const pool = availableSkillIds(game, 0);
-    const pozhen = "taishici-pozhen";
+    const pozhen = "pozhen";
     expect(pool).toContain(pozhen);
-    expect(pool).not.toContain("taishici-yicong");
     expect(availableSkillIds(earlier, 0)).not.toContain(pozhen);
     expect(() => earlier.gainSkill(0, pozhen)).toThrow(/本局技能池/);
 

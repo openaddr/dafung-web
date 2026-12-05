@@ -64,13 +64,13 @@ function finishSetup(e: GameEngine): void {
 }
 
 describe("事件流(#384):诸侯被动技击发 skillFired", () => {
-  it("疾行(张星彩池,#1390 后周瑜出池):rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {
+  it("疾行:rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {
     const e = makeEngine(11);
     finishSetup(e);
     const t = testEngine(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
-    e.gainSkill(seat, "jixing"); // 疾行 jixing(BeforeMarch·moveBonus+1;#1390 周瑜池换血后载体随张星彩池,窄授免掷金互扰)
+    e.gainSkill(seat, "jixing"); // 疾行在行军前增加步数
     const die = createDice(e.dice.getRngState()).roll().die; // 探针骰,不消耗引擎 rng
     const steps = die + 1; // 疾行加成一并计入路径预言
     const target = MAP.board.tiles.find((tile) => {

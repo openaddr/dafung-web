@@ -127,11 +127,11 @@ describe("扩展包装载器(#378 权威侧 fs 通路)", () => {
 
   it("真实示例包登记破阵，再次装载同一包会被拒绝", async () => {
     const loaded = await loadExtensionPackages(EXTENSIONS_DIR);
-    const taishici = loaded.find((m) => m.id === "skill-pozhen");
-    expect(taishici).toBeDefined();
+    const skillPackage = loaded.find((m) => m.id === "skill-pozhen");
+    expect(skillPackage).toBeDefined();
     toUnload.push("skill-pozhen");
-    expect(SKILLS.map(({ id }) => id)).toContain("taishici-pozhen");
+    expect(SKILLS.map(({ id }) => id)).toContain("pozhen");
     // 幂等闸:同 id 二次装载 = bug,当场炸(而非静默去重)
-    expect(() => registerExtensionAuthorityModule({ manifest: taishici! })).toThrow(/重复装载/);
+    expect(() => registerExtensionAuthorityModule({ manifest: skillPackage! })).toThrow(/重复装载/);
   });
 });

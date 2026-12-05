@@ -7,7 +7,7 @@
 // 开局依次使用同一骰流分配国号、排列座位和生成候选。选都顺序与候选随 rngState
 // 序列化，供联机和恢复继续使用。
 import type { GameEngine } from "./authority";
-import { shuffle } from "./dice"; // Fisher-Yates 单源(#787 起随授技掷骰落骰子域,叶子模块)
+import { shuffle } from "./dice";
 import { GUOHAO_POOL } from "./theme";
 import { JINNANG_STARTING_HAND, buildJinnangDeck } from "./jinnang";
 import { beginTurnJinnang } from "./jinnang-execution";

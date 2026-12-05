@@ -37,7 +37,7 @@ function endLastTurn(game: GameEngine) {
   game.submitCommand({ type: "endDecision" });
 }
 
-it("六席和八席均在第 2 至 6 轮等齐所有选择后授技，第 7 轮满额直接开轮", () => {
+it("六席和八席均在第 2 至 6 轮等齐所有选择后同时习得，第 7 轮满额直接开轮", () => {
   for (const seats of [6, 8]) {
     const game = makeGame(seats);
     expect(game.round).toBe(1);
@@ -152,7 +152,7 @@ it("新一轮全员休整，收齐后逐席跳过并在下一轮重新选技", (
   expect(game.players.map((p) => p.heldSkills.length)).toEqual([1, 1]);
 });
 
-it("可选轮首效果在授技后暂停，恢复后只进入一次实际回合", () => {
+it("可选轮首效果在习得后暂停，恢复后只进入一次实际回合", () => {
   const id = "test-draft-round-start";
   const skill: TriggerSkill = {
     id,

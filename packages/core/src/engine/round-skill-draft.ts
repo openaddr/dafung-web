@@ -21,7 +21,7 @@ export interface ChooseRoundSkill {
   skillId: string;
 }
 
-/** 所有候选先按座位序抽完。单候选随全桌统一授技。 */
+/** 所有候选先按座位序抽完。只有一项候选的席位与全桌同时习得。 */
 export function openRoundSkillDraft(g: GameEngine, nextTurn: NextRoundTurn): boolean {
   const offers: RoundSkillOffer[] = [];
   for (const [seat, player] of g.players.entries()) {
@@ -47,7 +47,7 @@ export function openRoundSkillDraft(g: GameEngine, nextTurn: NextRoundTurn): boo
 
 function grantRoundSkills(g: GameEngine, offers: readonly RoundSkillOffer[]): void {
   for (const { seat, confirmedSkillId } of offers) {
-    if (confirmedSkillId === null) throw new Error("轮首授技时仍有座位未确认");
+    if (confirmedSkillId === null) throw new Error("结算轮首选技时仍有席位未确认");
     g.gainSkill(seat, confirmedSkillId);
   }
 }

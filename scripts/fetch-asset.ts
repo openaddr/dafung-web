@@ -1,22 +1,15 @@
-// 从 Wikimedia Commons 或 三国杀 wiki(patchwiki)抓图,落到 public/assets/<category>/,
-// 并登记进 manifest.json + CREDITS.md。无原生依赖。
+// 导入游戏素材，登记到 public/assets 下的 manifest.json 和 CREDITS.md。
 //
 // 用法:
 //   # Commons 搜索模式(限 Wikimedia Commons):
 //   bun scripts/fetch-asset.ts --id tile:mountain --query "Chinese landscape mountains" --category tiles
 //   bun scripts/fetch-asset.ts --id treasure:seal --query "Imperial Seal of China jade"      --category treasures --width 256
 //
-//   # 三国杀 wiki 模式(按素材内容显式指定分类):
-//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://wiki.biligame.com/sgs/index.php?curid=2199"
-//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://wiki.biligame.com/sgs/文件:司马懿-经典形象.png"
-//   bun scripts/fetch-asset.ts --id portrait:simayi --category portraits --wiki "https://patchwiki.biligame.com/images/sgs/0/0a/<hash>.png"
-//
-//   # noname 模式(#507:开源杀 jsdelivr 镜像;拼音→武将映射人工核对,登记结果以 public/assets/manifest.json 为单源):
-//   bun scripts/fetch-asset.ts --id portrait:huatuo --noname huatuo --webp 82 --avatar 200
+//   # noname 背景图模式
 //   bun scripts/fetch-asset.ts --id texture:zhulin --noname zhulin_bg --noname-dir background --category textures --webp 80 --max-height 1200
 //
-//   # 本地克隆模式(FreeKill 等本地仓库素材;授权需显式 --license,否则记 unknown 并 review_required):
-//   bun scripts/fetch-asset.ts --id portrait:warrior --local /path/to/FreeKill/asset/hero/x.png --webp 82
+//   # 本地图片模式
+//   bun scripts/fetch-asset.ts --id texture:wood --local /path/to/wood.png --category textures --license "CC0" --webp 82
 //
 //   # Freesound 模式(#507 新音效;强制 CC0,ogg 预算默认 50KB,超预算抛错不裁剪):
 //   bun scripts/fetch-asset.ts --id audio:rain --freesound https://freesound.org/s/437166/ --category audio
@@ -29,11 +22,7 @@
 //   bun scripts/fetch-asset.ts --id treasure:seal --commons-file "File:Qing Jade Seal 01.jpg" --category treasures --width 480 --webp 82
 //
 // Commons 模式:跳过非图文件(PDF/DjVu 书扫);优先 SVG/矢量;429 退避重试。
-// wiki 模式:File 页(curid 或「文件:」标题)走 imageinfo API 取原图直链 + 上传者 + 尺寸口径;
-//   patchwiki 缩略图直链自动还原为原图;下载后按 PNG 签名读 IHDR 尺寸,与 API 口径不符即抛错;
-//   授权口径固定为「学习/朋友娱乐,不商用」,review_required=true(APK 公开发布前人工复核)。
-// noname/local 模式:素材源头为三国杀系原画,review_required=true;--webp/--max-height/--avatar
-//   走本机 python+Pillow 转换(缺依赖直接抛错,不静默跳过),转换后删中间原件只留 webp。
+// WebP 转换和限高使用 Python + Pillow。缺依赖或转换失败会报错。
 import {
   existsSync,
   mkdirSync,
@@ -58,9 +47,7 @@ interface Args {
   id: string;
   query?: string;
   commonsFile?: string;
-  wiki?: string;
   noname?: string;
-  nonameDir: string;
   local?: string;
   freesound?: string;
   license?: string;
@@ -70,7 +57,6 @@ interface Args {
   limit: number;
   webp?: number;
   maxHeight?: number;
-  avatar?: number;
   maxBytes?: number;
 }
 function parseArgs(): Args {
@@ -90,45 +76,30 @@ function parseArgs(): Args {
   const id = get("id");
   const query = get("query");
   const commonsFile = get("commons-file");
-  const wiki = get("wiki");
   const noname = get("noname");
   const local = get("local");
   const freesound = get("freesound");
-  const sources = [query, commonsFile, wiki, noname, local, freesound].filter(
-    (s) => s !== undefined,
-  );
+  const sources = [query, commonsFile, noname, local, freesound].filter((s) => s !== undefined);
   if (!id || sources.length !== 1) {
     console.error(
-      "用法(六源二选一,恰好给一个):\n" +
-        "  fetch-asset.ts --id <id> --query <搜索词> [--category portraits|treasures|tiles] [--width 256] [--limit 8] [--kind image|audio] [--max-bytes N]  # Commons 搜索\n" +
+      "用法（选择一个来源）:\n" +
+        "  fetch-asset.ts --id <id> --query <搜索词> [--category textures|treasures|tiles] [--width 256] [--limit 8] [--kind image|audio] [--max-bytes N]  # Commons 搜索\n" +
         '  fetch-asset.ts --id <id> --commons-file "File:标题.jpg" [--category treasures] [--width 480] [--webp 82]     # Commons File 直取\n' +
-        "  fetch-asset.ts --id <id> --wiki <wikiFile页URL|patchwiki直链> [--category portraits]                       # 三国杀 wiki 立绘\n" +
-        "  fetch-asset.ts --id <id> --noname <拼音文件名> [--noname-dir character|background] [--webp 82] [--max-height N] [--avatar 200]  # noname jsdelivr\n" +
-        '  fetch-asset.ts --id <id> --local <文件路径> [--license "文本"] [--webp 82] [--max-height N] [--avatar 200]  # 本地克隆(FreeKill 等)\n' +
+        "  fetch-asset.ts --id <id> --noname <拼音文件名> --noname-dir background [--webp 82] [--max-height N]  # noname 背景图\n" +
+        '  fetch-asset.ts --id <id> --local <文件路径> [--license "文本"] [--webp 82] [--max-height N]  # 本地图片\n' +
         "  fetch-asset.ts --id <id> --freesound <音效页URL|数字id> [--category audio] [--max-bytes 51200]           # Freesound(强制 CC0)",
     );
     process.exit(2);
   }
-  const nonameDir = get("noname-dir") ?? "character";
-  if (noname && nonameDir !== "character" && nonameDir !== "background")
-    throw new Error(`--noname-dir 只收 character|background:${nonameDir}`);
+  if (noname && get("noname-dir") !== "background")
+    throw new Error("--noname 必须指定 --noname-dir background");
   const kindAudio = get("kind") === "audio";
-  const defaultCategory = wiki
-    ? "portraits"
-    : noname
-      ? nonameDir === "background"
-        ? "textures"
-        : "portraits"
-      : freesound || kindAudio
-        ? "audio"
-        : "misc";
+  const defaultCategory = noname ? "textures" : freesound || kindAudio ? "audio" : "misc";
   return {
     id,
     query,
     commonsFile,
-    wiki,
     noname,
-    nonameDir,
     local,
     freesound,
     license: get("license"),
@@ -138,7 +109,6 @@ function parseArgs(): Args {
     limit: parseInt(get("limit") ?? "8", 10),
     webp: get("webp") ? num("webp") : undefined,
     maxHeight: has("max-height") ? num("max-height") : undefined,
-    avatar: has("avatar") ? num("avatar") : undefined,
     maxBytes: has("max-bytes") ? num("max-bytes") : undefined,
   };
 }
@@ -194,8 +164,7 @@ function writeDest(buf: Buffer, dest: string): void {
 
 const PY_CONVERT = `import sys, json
 from PIL import Image
-src, full_out, avatar_out, quality, max_h, avatar_h = (
-    sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]))
+src, full_out, quality, max_h = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 im = Image.open(src)
 has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
 im = im.convert("RGBA" if has_alpha else "RGB")
@@ -205,12 +174,6 @@ im.save(full_out, "WEBP", quality=quality)
 out = {"width": im.width, "height": im.height}
 import os
 out["bytes"] = os.path.getsize(full_out)
-if avatar_h > 0:
-    av = im.copy()
-    av.thumbnail((av.width, avatar_h), Image.LANCZOS)
-    av.save(avatar_out, "WEBP", quality=quality)
-    out["avatar_width"], out["avatar_height"] = av.width, av.height
-    out["avatar_bytes"] = os.path.getsize(avatar_out)
 print(json.dumps(out))
 `;
 
@@ -218,19 +181,14 @@ interface ConvertResult {
   width: number;
   height: number;
   bytes: number;
-  avatar_width?: number;
-  avatar_height?: number;
-  avatar_bytes?: number;
 }
 
-/** 源图 → webp(可选限高)+ 小头像变体;返回 Pillow 报告的尺寸与字节数。 */
+/** 转为 WebP，可选限高。返回 Pillow 报告的尺寸与字节数。 */
 function convertToWebp(
   src: string,
   fullOut: string,
-  avatarOut: string | null,
   quality: number,
   maxHeight: number,
-  avatarHeight: number,
 ): ConvertResult {
   let proc: ReturnType<typeof Bun.spawnSync>;
   try {
@@ -240,10 +198,8 @@ function convertToWebp(
       PY_CONVERT,
       src,
       fullOut,
-      avatarOut ?? src, // 不做头像时给个占位路径,PY 端 avatar_h=0 不会写它
       String(quality),
       String(maxHeight),
-      String(avatarHeight),
     ]);
   } catch (e) {
     throw new Error(`python 启动失败(--webp 转换依赖本机 python + Pillow):${String(e)}`);
@@ -262,27 +218,17 @@ function finishImageConvert(
   category: string,
   slug: string,
   srcExt: string,
-  opts: { webp?: number; maxHeight?: number; avatar?: number },
-): { webpPath: string; avatarPath?: string; dims: string; bytes: number; avatarBytes?: number } {
+  opts: { webp?: number; maxHeight?: number },
+): { webpPath: string; dims: string; bytes: number } {
   if (!opts.webp) return { webpPath: "", dims: "", bytes: 0 };
   const srcPath = join(catDir, `${slug}${srcExt}`);
   const webpName = `${slug}.webp`;
-  const avatarName = `${slug}-avatar.webp`;
-  const r = convertToWebp(
-    srcPath,
-    join(catDir, webpName),
-    opts.avatar ? join(catDir, avatarName) : null,
-    opts.webp,
-    opts.maxHeight ?? 0,
-    opts.avatar ?? 0,
-  );
-  unlinkSync(srcPath); // 中间原件不落地(CDN/克隆处仍有原件)
+  const r = convertToWebp(srcPath, join(catDir, webpName), opts.webp, opts.maxHeight ?? 0);
+  if (srcExt !== ".webp") unlinkSync(srcPath);
   return {
     webpPath: `assets/${category}/${webpName}`,
-    avatarPath: opts.avatar ? `assets/${category}/${avatarName}` : undefined,
-    dims: `${r.width}×${r.height}${opts.avatar ? ` + 头像 ${r.avatar_width}×${r.avatar_height}` : ""}`,
+    dims: `${r.width}×${r.height}`,
     bytes: r.bytes,
-    avatarBytes: r.avatar_bytes,
   };
 }
 
@@ -418,16 +364,10 @@ function appendCredit(line: string): void {
   writeFileSync(CREDITS, kept + line + "\n", "utf-8");
 }
 
-/** 清掉同 slug 旧文件(可能扩展名不同,避免遗留);含 -avatar 变体。 */
+/** 清掉同一素材标识的旧文件，原文件可能使用不同扩展名。 */
 function removeStaleFiles(catDir: string, slug: string): void {
   for (const f of readdirSync(catDir)) {
-    if (f.startsWith(`${slug}.`) || f.startsWith(`${slug}-avatar.`)) {
-      try {
-        unlinkSync(join(catDir, f));
-      } catch {
-        /* ignore */
-      }
-    }
+    if (f.startsWith(`${slug}.`)) unlinkSync(join(catDir, f));
   }
 }
 
@@ -435,20 +375,18 @@ function removeStaleFiles(catDir: string, slug: string): void {
 // noname(jsdelivr)/ 本地克隆 / Freesound 三源(#507)
 // ---------------------------------------------------------------------------
 
-const NONAME_CDN = "https://cdn.jsdelivr.net/gh/libccy/noname@master/image";
+const NONAME_BACKGROUNDS = "https://cdn.jsdelivr.net/gh/libccy/noname@master/image/background";
 const NONAME_LICENSE =
   "noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用";
 const NONAME_AUTHOR = "noname 项目(libccy/noname)打包;原画游卡桌游";
 
-/** noname 素材直链:character/<拼音>.jpg 或 background/<名>_bg.jpg。 */
-export function nonameImageUrl(base: string, dir: string): string {
+function nonameBackgroundUrl(base: string): string {
   if (!/^[a-z0-9_]+$/i.test(base)) throw new Error(`noname 文件名只收拼音字母/数字/下划线:${base}`);
-  if (dir !== "character" && dir !== "background") throw new Error(`noname 目录不认识:${dir}`);
-  return `${NONAME_CDN}/${dir}/${base}.jpg`;
+  return `${NONAME_BACKGROUNDS}/${base}.jpg`;
 }
 
-async function mainNoname(args: Args): Promise<void> {
-  const url = nonameImageUrl(args.noname!, args.nonameDir);
+async function mainNonameBackground(args: Args): Promise<void> {
+  const url = nonameBackgroundUrl(args.noname!);
   const catDir = join(ASSETS, args.category);
   mkdirSync(catDir, { recursive: true });
   const slug = slugify(args.id);
@@ -461,13 +399,11 @@ async function mainNoname(args: Args): Promise<void> {
   const conv = finishImageConvert(catDir, args.category, slug, srcExt, {
     webp: args.webp,
     maxHeight: args.maxHeight,
-    avatar: args.avatar,
   });
   const finalPath = conv.webpPath || `assets/${args.category}/${slug}${srcExt}`;
   const today = new Date().toISOString().slice(0, 10);
   upsertManifest(args.id, {
     path: finalPath,
-    ...(conv.avatarPath ? { avatar: conv.avatarPath } : {}),
     source: url,
     license: NONAME_LICENSE,
     author: NONAME_AUTHOR,
@@ -490,30 +426,28 @@ async function mainLocal(args: Args): Promise<void> {
   const slug = slugify(args.id);
   const srcExt = extname(src).toLowerCase();
   if (![".png", ".jpg", ".jpeg", ".webp"].includes(srcExt))
-    throw new Error(`本地克隆只收 png/jpg/webp:${src}`);
+    throw new Error(`本地图片只收 png/jpg/webp:${src}`);
 
   removeStaleFiles(catDir, slug);
   const stagingName = `${slug}${srcExt}`;
   copyFileSyncLocal(src, join(catDir, stagingName));
   const conv = finishImageConvert(catDir, args.category, slug, srcExt, {
-    webp: args.webp ?? 82, // 本地克隆默认转 webp(票面口径:批量转 webp+小头像)
+    webp: args.webp ?? 82,
     maxHeight: args.maxHeight,
-    avatar: args.avatar,
   });
   const finalPath = conv.webpPath || `assets/${args.category}/${stagingName}`;
-  const license = args.license ?? "unknown(本地克隆未声明授权)";
+  const license = args.license ?? "unknown(本地图片未声明授权)";
   const today = new Date().toISOString().slice(0, 10);
   upsertManifest(args.id, {
     path: finalPath,
-    ...(conv.avatarPath ? { avatar: conv.avatarPath } : {}),
     source: `local:${src}`,
     license,
-    author: "本地克隆(FreeKill 等),授权见 license 字段",
+    author: "本地图片，授权见 license 字段",
     fetched_at: today,
     review_required: true, // 本地来源无法自动验授权:一律人工复核
   });
   appendCredit(
-    `- **${args.id}** — ${license} / 本地克隆 ${src} — ${conv.bytes || statSize(join(catDir, stagingName))}B (${conv.dims || "原始文件"}) — ${today} ⚠️ review_required`,
+    `- **${args.id}** — ${license} / 本地图片 ${src} — ${conv.bytes || statSize(join(catDir, stagingName))}B (${conv.dims || "原始文件"}) — ${today} ⚠️ review_required`,
   );
   console.log(
     `✓ ${args.id} → ${finalPath} (${conv.bytes || "?"}B, ${conv.dims || "原始文件"} ⚠️ review_required)\n  local:${src}`,
@@ -627,169 +561,6 @@ async function fetchPageWithBackoff(url: string): Promise<string> {
   throw new Error(`Freesound 持续 403/429(WAF 限流),稍后再跑:${url}`);
 }
 
-// ---------------------------------------------------------------------------
-// 三国杀 wiki(patchwiki)立绘管线 —— 操作手册见 docs/how-to/扩将指南.md
-// ---------------------------------------------------------------------------
-
-const SGS_API = "https://wiki.biligame.com/sgs/api.php";
-const SGS_LICENSE = "三国杀官方武将原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用";
-const SGS_CREDITS_LICENSE = "三国杀官方原画(游卡桌游;仅学习/朋友娱乐,不商用)";
-
-/** 输入 URL 分类:File 页(wiki.biligame.com)或 patchwiki 图片直链;其他来源一律抛错。 */
-export type WikiUrlRef =
-  | { kind: "filepage"; pageid?: number; title?: string }
-  | { kind: "image"; url: string };
-
-export function classifyWikiUrl(raw: string): WikiUrlRef {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new Error(`不是合法 URL:${raw}`);
-  }
-  if (u.host === "patchwiki.biligame.com") {
-    if (!u.pathname.startsWith("/images/"))
-      throw new Error(`patchwiki 链接不在 /images/ 下(疑似站点资源):${raw}`);
-    return { kind: "image", url: originalFromPatchwikiThumb(raw) };
-  }
-  if (u.host === "wiki.biligame.com") {
-    const curid = u.searchParams.get("curid");
-    if (curid) {
-      const n = Number(curid);
-      if (!Number.isInteger(n) || n <= 0) throw new Error(`curid 不是正整数:${curid}`);
-      return { kind: "filepage", pageid: n };
-    }
-    const title = u.searchParams.get("title");
-    if (title) return { kind: "filepage", title: decodeWikiTitle(title) };
-    const m = u.pathname.match(/^\/sgs\/(.+)$/);
-    if (m && m[1] !== "index.php") return { kind: "filepage", title: decodeWikiTitle(m[1]) };
-    throw new Error(`wiki URL 里既无 curid 也无页面标题:${raw}`);
-  }
-  throw new Error(`不支持的来源(只收 wiki.biligame.com / patchwiki.biligame.com):${raw}`);
-}
-
-function decodeWikiTitle(t: string): string {
-  return decodeURIComponent(t).replace(/_/g, " ");
-}
-
-/**
- * patchwiki 缩略图直链还原原图:
- *   /images/sgs/thumb/<a>/<ab>/<file>.png/<N>px-<名>.png → /images/sgs/<a>/<ab>/<file>.png
- * 原图直链(不含 /thumb/)原样返回。
- */
-export function originalFromPatchwikiThumb(url: string): string {
-  const u = new URL(url);
-  const m = u.pathname.match(/^(\/images\/[^/]+)\/thumb\/((?:[^/]+\/){2}[^/]+)\/[^/]+$/);
-  if (!m) return url;
-  return `${u.origin}${m[1]}/${m[2]}`;
-}
-
-/** PNG IHDR 尺寸;签名不符直接抛错(本管线口径:立绘只收 PNG)。 */
-export function pngSize(buf: Buffer): { width: number; height: number } {
-  const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  if (buf.length < 24 || !buf.subarray(0, 8).equals(SIG))
-    throw new Error("不是 PNG 文件(签名不符)");
-  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-}
-
-/** "文件:司马懿-经典形象.png" → "司马懿-经典形象"(CREDITS author 行用)。 */
-export function fileBaseName(fileTitle: string): string {
-  return fileTitle.replace(/^文件:/, "").replace(/\.[a-z0-9]+$/i, "");
-}
-
-interface SgsImageInfo {
-  pageid: number;
-  fileTitle: string;
-  url: string;
-  width: number;
-  height: number;
-  user: string;
-}
-
-/** File 页 → imageinfo API:原图直链 + 尺寸口径 + 上传者。页面缺失/非 File 页直接抛错。 */
-async function resolveSgsFilePage(ref: { pageid?: number; title?: string }): Promise<SgsImageInfo> {
-  const params: Record<string, string> = {
-    action: "query",
-    format: "json",
-    prop: "imageinfo",
-    iiprop: "url|size|user",
-  };
-  if (ref.pageid !== undefined) params.pageids = String(ref.pageid);
-  else params.titles = ref.title!;
-  const j = await getJson(`${SGS_API}?${new URLSearchParams(params)}`);
-  const pages = j?.query?.pages ?? {};
-  const page: any = Object.values(pages)[0];
-  if (!page || page.missing !== undefined || page.ns !== 6)
-    throw new Error(
-      `wiki 上找不到该 File 页(注意:要传「文件:XXX」页的 curid/标题,不是武将主页面):${JSON.stringify(ref)}`,
-    );
-  const ii = page.imageinfo?.[0];
-  if (!ii) throw new Error(`File 页无 imageinfo:${page.title}`);
-  return {
-    pageid: page.pageid,
-    fileTitle: page.title,
-    url: ii.url,
-    width: ii.width,
-    height: ii.height,
-    user: ii.user ?? "unknown",
-  };
-}
-
-async function mainWiki(args: Args): Promise<void> {
-  const ref = classifyWikiUrl(args.wiki!);
-  const catDir = join(ASSETS, args.category);
-  mkdirSync(catDir, { recursive: true });
-  const slug = slugify(args.id);
-
-  let originalUrl: string;
-  let author: string;
-  let source: string;
-  let apiWidth = 0;
-  let apiHeight = 0;
-  if (ref.kind === "image") {
-    originalUrl = ref.url;
-    author = "三国杀官方武将原画(游卡桌游)"; // 直链拿不到上传者;推荐用 File 页 URL 入库
-    source = ref.url;
-  } else {
-    const info = await resolveSgsFilePage(ref);
-    originalUrl = info.url;
-    apiWidth = info.width;
-    apiHeight = info.height;
-    author = `三国杀(十周年)${fileBaseName(info.fileTitle)} · wiki 上传者 ${info.user}`;
-    source = `https://wiki.biligame.com/sgs/index.php?curid=${info.pageid}`;
-  }
-  if (!originalUrl.toLowerCase().endsWith(".png"))
-    throw new Error(`本管线只收 PNG 原图:${originalUrl}`);
-
-  const filename = `${slug}.png`;
-  const relPath = `assets/${args.category}/${filename}`;
-  const dest = join(catDir, filename);
-  removeStaleFiles(catDir, slug);
-  const buf = await fetchBuffer(originalUrl);
-  writeDest(buf, dest);
-  const dims = pngSize(buf);
-  if (apiWidth && (dims.width !== apiWidth || dims.height !== apiHeight))
-    throw new Error(
-      `下载实物尺寸 ${dims.width}×${dims.height} 与 wiki 口径 ${apiWidth}×${apiHeight} 不符(疑似取错图):${originalUrl}`,
-    );
-
-  const today = new Date().toISOString().slice(0, 10);
-  upsertManifest(args.id, {
-    path: relPath,
-    source,
-    license: SGS_LICENSE,
-    author,
-    fetched_at: today,
-    review_required: true, // 非自由授权素材:APK 公开发布前人工复核(CREDITS.md 授权纪律)
-  });
-  appendCredit(
-    `- **${args.id}** — ${SGS_CREDITS_LICENSE} / ${author} — ${buf.length}B (${dims.width}×${dims.height}, image/png) — [source](${source}) — ${today} ⚠️ review_required`,
-  );
-  console.log(
-    `✓ ${args.id} → ${relPath} (${buf.length}B, ${dims.width}×${dims.height}, image/png ⚠️ review_required)\n  ${source}`,
-  );
-}
-
 /** Commons 图入库公共尾段(搜索模式与 --commons-file 直取共用):下载(预算内)→
  *  可选 --webp 走 Pillow 转换(中间原件不落地)→ manifest + CREDITS 登记。 */
 async function ingestCommonsImage(args: Args, info: ImgInfo, title: string): Promise<void> {
@@ -857,8 +628,7 @@ async function mainCommons(args: Args): Promise<void> {
 
 async function main(): Promise<void> {
   const args = parseArgs();
-  if (args.wiki) return mainWiki(args);
-  if (args.noname) return mainNoname(args);
+  if (args.noname) return mainNonameBackground(args);
   if (args.local) return mainLocal(args);
   if (args.freesound) return mainFreesound(args);
   if (args.commonsFile) return mainCommonsFile(args);

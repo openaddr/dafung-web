@@ -28,7 +28,7 @@
 
 ### 台账格式(存储投影;摘要定义冻结口径见 ADR-0052)
 
-- **一图一文件** `test/goldens/<mapId>.json`,内含 `{ format: 1, corpus: [{ seed, seats, digests: [...] }] }`,corpus 按 seed 升序;语料 = 票一同款(guanzhong/zhongyuan/yanzhou × seed 3001-3010 × 4 bot 座,**不装扩展包**——与票一测试同口径,防名将池污染)。
+- **一图一文件** `test/goldens/<mapId>.json`,内含 `{ format: 1, corpus: [{ seed, seats, digests: [...] }] }`,corpus 按 seed 升序;语料 = 票一同款(guanzhong/zhongyuan/yanzhou × seed 3001-3010 × 4 bot 座,**不装扩展包**——与票一测试同口径,固定本局技能范围)。
 - **每笔记录 = 内存 TurnDigest 的瘦身投影**:`{ round, turn, phase, turnPhase, activeIndex, isOver, rngState, logHash, logCount, stateHash, kinds: string[] }`。投影是显式逐字段(非展开),内存摘要加字段不会自动进台账——入库须 format 升版 + update,存储格式独立冻结。
 - **kinds 不存事件正文**:stateHash 已对「快照全量 + 本回合事件批」钉死,事件正文入库 = 造第二事实源(违全仓纪律),且正文体积不可行(全语料逐回合全事件载荷会顶穿 repo 5MiB 快照红线);kinds 序列保留漂移可读性——多了/少了哪类事件、批长度变没变,一眼可见,定位足够。台账是索引,不是记录全文。
 - **落盘排版**:骨架缩进、每笔摘要压成一行(紧凑 JSON)。首版全缩进排版实测最大单文件 4.2MB,贴 repo 快照 5MiB 上限;逐笔一行减半空白(最大 2.6MB)且台账 diff 中「变了的回合」逐行可见,评审性反升。JSON.parse 不挑空白,排版不是格式面。

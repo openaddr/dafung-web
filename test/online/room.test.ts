@@ -1062,7 +1062,7 @@ describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
 
   it("「你可」选择闸窗停摆(#1378 真修):超时代发「暂不发」(标记保留),不代开托管", async () => {
     // 回归例(不修必挂:旧行为=停摆代开托管→驱动链按 bot 策略代答=发动,本例断言
-    // 零 autopilot 事件 + 发动未发生,双锚都红)。布景同 caopi-skill-choice-online
+    // 零 autopilot 事件 + 发动未发生,双锚都红)。布景同 skill-choice-submission
     // (gainSkill 直授+setStamina 过阈开窗),停摆武装经 applyCommand 触发的
     // 驱动链出口(链停真人座位→#118 stall 上表),超时到点泵送。
     const clock = new ManualRoomClock();

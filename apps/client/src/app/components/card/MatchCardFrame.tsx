@@ -36,7 +36,7 @@ interface MatchCardAtlasArtProps {
   row: 0 | 1;
 }
 
-/** 从 V27 原始 4×2 图集取一格，按画心大小居中裁切。 */
+/** 从 V27 的 4×2 图集取一格，按画心大小居中裁切。 */
 export function MatchCardAtlasArt({ src, alt, column, row }: MatchCardAtlasArtProps) {
   const style = {
     "--card-atlas-url": `url("${src}")`,

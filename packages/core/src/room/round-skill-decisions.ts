@@ -1,7 +1,7 @@
 import type { GameEngine } from "../engine/authority";
 import { skillFaceOf, type SkillFace } from "./skill-face";
 
-/** 逐席可见的轮首候选，确认后保留到本轮统一授技。 */
+/** 逐席可见的轮首候选，确认后保留到所有席位完成选择。 */
 export interface RoundSkillDecision {
   kind: "roundSkillDraft";
   candidates: SkillFace[];
