@@ -1,5 +1,5 @@
 // 明确请求页面观察、截图对比或浏览器复现时的一次性辅助(ADR-0065),不接入验证门槛。
-// 比较指定 tag 与当前工作树,生成 844×390 移动横屏四场景并排图。
+// 比较指定 tag 与当前工作树。每个场景保留 844×390 横屏原图与上下对照图。
 // 用法:bun run visual:compare [--tag vX.Y.Z];缺省取最新 v* tag。
 // tag 侧在独立 git worktree 构建并以 :4330 预览,当前侧构建后以 :4331 预览。
 // Node 运行 Playwright,Vite preview JS API 管理静态服务;端口占用直接失败。
@@ -9,7 +9,7 @@
 // 造态失败报告 exit 3 并保留前三场景。
 // 确定性输入:固定 seed、clockPause、reducedMotion、禁用截图动画、
 // fonts.ready 与双 rAF;两侧各用独立 context,避免 localStorage 残留。
-// 左为 tag、右为工作树,版本号取各侧 package.json;差异由人工判读。
+// 上为 tag、下为工作树，差异由人工判读。
 // 产出:tmp/visual-compare/<tag>/NN-<场景名>.png 与控制台 sha256。
 // 退出码:0=四场景齐,3=终局造态失败,1=硬失败。
 // tag worktree(<主树>-wt-visreg)与 dist 保留供重跑;按需 git worktree remove --force 清理。
@@ -25,7 +25,6 @@ const PORT_TRUTH = 4330;
 const PORT_CURRENT = 4331;
 const SEED = 1486;
 const VIEWPORT = MOBILE_CONTEXT_OPTIONS.viewport;
-const HALF_PX = VIEWPORT.width * 2; // deviceScaleFactor 2,单侧截图天然像素宽
 
 // testid 字面量(随各 testids.ts 注记同步;两侧 tag 使用同一驱动):
 // home/setup: src/app/screens/home/testids.ts、src/app/screens/setup/testids.ts;
@@ -146,7 +145,7 @@ const twoFrames = (page) =>
 async function shot(page, path) {
   await fontsReady(page);
   await twoFrames(page);
-  await page.screenshot({ path, animations: "disabled" });
+  await page.screenshot({ path, animations: "disabled", scale: "css" });
   console.log("shot ->", path);
 }
 
@@ -235,32 +234,39 @@ async function captureSide(port, sideDir) {
   return { gameoverError };
 }
 
-/** 左右并排拼图(各 844×390@2x)+ 头注条;compose 页用后即删。truthPng/currentPng
- *  须相对 outDir(outDir 内物),src 以相对路径引用。 */
-async function compose(sceneName, truthRel, currentRel, outPng, headline) {
+/** 在移动视口中滚读两个画面。图片路径相对 outDir。 */
+async function compose(sceneName, truthRel, currentRel, outPng) {
   const htmlPath = join(outDir, "_compose.html");
   writeFileSync(
     htmlPath,
-    `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#1c1a17">
-<div style="height:56px;display:flex;align-items:center;gap:24px;padding:0 20px;
-     background:#1c1a17;color:#e8dfcf;font:600 24px/1 'Segoe UI',system-ui,sans-serif">
-  <span style="font-size:26px">${sceneName}</span>
-  <span style="color:#b9ad97;font-weight:400">${headline}</span>
-</div>
-<div style="display:flex"><img width="${HALF_PX}" height="780" src="./${truthRel}">
-<img width="${HALF_PX}" height="780" src="./${currentRel}"></div>
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body { margin:0; background:#1c1a17; color:#e8dfcf; font:16px/1.4 system-ui,sans-serif; }
+  h1 { margin:0; padding:8px 12px; font-size:20px; }
+  figure { margin:0; }
+  figcaption { padding:5px 12px; color:#b9ad97; }
+  img { display:block; width:100%; height:auto; }
+</style>
+<body>
+<h1>${sceneName}</h1>
+<figure>
+  <figcaption>上一版 ${tag}</figcaption>
+  <img width="${VIEWPORT.width}" height="${VIEWPORT.height}" src="./${truthRel}" alt="上一版画面">
+</figure>
+<figure>
+  <figcaption>当前工作树</figcaption>
+  <img width="${VIEWPORT.width}" height="${VIEWPORT.height}" src="./${currentRel}" alt="当前版画面">
+</figure>
 </body>`,
   );
-  const ctx = await browser.newContext({
-    viewport: { width: HALF_PX * 2, height: 780 + 56 },
-    deviceScaleFactor: 1,
-  });
+  const ctx = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
   const page = await ctx.newPage();
   await page.goto(`file:///${htmlPath.replace(/\\/g, "/")}`);
   await page.waitForFunction(() =>
     [...document.images].every((i) => i.complete && i.naturalWidth > 0),
   );
-  await page.screenshot({ path: outPng, fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: outPng, fullPage: true, animations: "disabled", scale: "css" });
   await ctx.close();
   rmSync(htmlPath);
 }
@@ -287,7 +293,6 @@ try {
       join("side-truth", `${id}.png`),
       join("side-current", `${id}.png`),
       outPng,
-      `左:上一版 ${tag} | 右:当前工作树${id === "04-gameover" ? " | 种植判词:视觉对照前提态,只需可表示不需可达" : ""}`,
     );
     const h = createHash("sha256").update(readFileSync(outPng)).digest("hex");
     report.push(`${id}.png  sha256=${h}\n          ${outPng}`);
@@ -300,7 +305,7 @@ try {
     );
     process.exitCode = 3;
   } else {
-    console.log(`\n[visual-compare] 完成:四场景并排图已落盘 ${outDir}`);
+    console.log(`\n[visual-compare] 完成:四场景移动端对照图已落盘 ${outDir}`);
   }
 } finally {
   await browser.close();
