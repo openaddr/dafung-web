@@ -135,9 +135,16 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     armPhase(game, { turnPhase: "AwaitingDecision" });
     game.submitCommand({ type: "endDecision" });
   }
-  const city = readSeatBoard(projectSeatSummary(game, 0).players, map).cities[tile.index];
+  const readCity = () => readSeatBoard(projectSeatSummary(game, 0).players, map).cities[tile.index];
+  const initial = citySceneOf(readCity());
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(game, 1, ["布防"]);
+  const fortify = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  expect(game.submitCommand(fortify)).toBeUndefined();
+  expect(game.submitCommand({ ...fortify, targets: [tile.index] })).toBeUndefined();
+  const city = readCity();
+  const shielded = citySceneOf(city);
   const fit = { x: -800, y: -750, w: 1600, h: 1550 };
-  const initial = citySceneOf(city);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -246,7 +253,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     const thumb = container.querySelector(
       '[data-testid="' + TESTIDS.cityLedgerThumb(city.property.id) + '"]',
     )!;
-    expect(thumb.querySelector("[data-defense='30']")?.textContent).toBe("30");
     // 三枚火种尚存，但已过一个实际回合，地图和城池卡都应读 2。
     expect([...thumb.querySelectorAll("text")].some((text) => text.textContent === "2")).toBe(true);
 
@@ -272,7 +278,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     const svg = svgRef.current!;
     Object.defineProperty(svg, "clientHeight", { value: 400 });
     act(runFrames);
-    const active = { ...initial, state: { ...initial.state, isActive: true } };
     act(() =>
       root.render(
         <>
@@ -281,7 +286,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
             svgRef={svgRef}
             board={board}
             fit={fit}
-            cities={[active]}
+            cities={[shielded]}
             onFirstPaint={reportFirstPaint}
           />
         </>,
@@ -304,8 +309,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(visibleWorldTransform).toEqual([0.25, 0, 0, 0.25, 200, 239.5]);
     expect(svg.getAttribute("preserveAspectRatio")).toBe("xMidYMin meet");
     expect(deck.getAttribute("aria-busy")).toBe("false");
-    expect(deck.querySelector(TESTIDS.cityShield(tile.index))?.textContent).toBe("30");
     const cityTarget = deck.querySelector(TESTIDS.city(tile.index))!;
+    expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 6");
     expect([...cityTarget.querySelectorAll("text")].some((text) => text.textContent === "2")).toBe(
       true,
     );
@@ -319,9 +324,9 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(buildingDecodes).toBe(1);
     expect(firstPaintReports).toStrictEqual([undefined]);
     const highlighted = {
-      ...active,
+      ...shielded,
       state: {
-        ...active.state,
+        ...shielded.state,
         isSeatLocation: true,
         isSeatHolding: true,
         reactionTarget: "fire" as const,

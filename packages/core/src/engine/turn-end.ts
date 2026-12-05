@@ -2,7 +2,7 @@ import type { GameEngine } from "./authority";
 import { resumeCityBurning, type CityBurningContinuation } from "./city-burning";
 import { awardCityIncome, planCityIncome } from "./city-income";
 import { STAMINA_MAX } from "./constants";
-import { setCityDamageBonus } from "./defense";
+import { expireCityShields, setCityDamageBonus } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { finalizeMatchStatistics } from "./match-statistics";
 import { beginTurnJinnang } from "./jinnang-execution";
@@ -47,21 +47,21 @@ export function resumeTurnEnd(g: GameEngine, state: TurnEndContinuation): void {
       if (declareVictory(g)) return;
       if (!g.activePlayer.isBankrupt) {
         if (g.activePlayer.skipTurns === 0) {
-          startTurn(g);
+          startTurn(g, "extra");
           return;
         }
-        skipTurn(g, g.activeIndex);
+        skipTurn(g, g.activeIndex, "extra");
       }
     }
     const count = g.players.length;
     const first = (g.activeIndex + 1) % count;
     const remaining = (g.roundAnchor - first + count) % count;
     const next = planNextTurn(g, first, remaining);
-    for (const seat of next.skipped) skipTurn(g, seat);
+    for (const seat of next.skipped) skipTurn(g, seat, "scheduled");
     if (next.seat != null) {
       if (extraTurn || !declareVictory(g)) {
         g.activeIndex = next.seat;
-        startTurn(g);
+        startTurn(g, "scheduled");
       }
       return;
     }
@@ -105,10 +105,10 @@ function beginRoundTurns(g: GameEngine, next: NextRoundTurn): boolean {
 /** 轮首效果可改变跳过次数，按结算后的座位状态选出首个实际行动者。 */
 function startFirstRoundTurn(g: GameEngine): boolean {
   const next = planNextTurn(g, g.roundAnchor, g.players.length);
-  for (const seat of next.skipped) skipTurn(g, seat);
+  for (const seat of next.skipped) skipTurn(g, seat, "scheduled");
   if (next.seat === null) return dispatchRoundEnd(g);
   g.activeIndex = next.seat;
-  startTurn(g);
+  startTurn(g, "scheduled");
   return true;
 }
 
@@ -134,9 +134,10 @@ function planNextTurn(g: GameEngine, first: number, count: number): NextRoundTur
   return { seat: null, skipped };
 }
 
-function skipTurn(g: GameEngine, seat: number): void {
+function skipTurn(g: GameEngine, seat: number, kind: "scheduled" | "extra"): void {
   const player = g.players[seat];
   g.turnNumber += 1;
+  if (kind === "scheduled") expireCityShields(g, seat);
   player.skipTurns -= 1;
   emitGameEvent(g, seat, { kind: "turnSkipped" });
   g.logEvent(
@@ -196,8 +197,9 @@ function declareVictory(g: GameEngine): boolean {
   return true;
 }
 
-function startTurn(g: GameEngine): void {
+function startTurn(g: GameEngine, kind: "scheduled" | "extra"): void {
   g.turnNumber += 1;
+  if (kind === "scheduled") expireCityShields(g, g.activeIndex);
   g.dispatchMoment("TurnStart", { subject: g.activeIndex });
   g.turnPhase = "Roll";
   // 行军骰面与路径仍供当前命令的演出消费，下一次行军会覆盖它们。

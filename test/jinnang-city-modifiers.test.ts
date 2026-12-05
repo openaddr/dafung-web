@@ -44,27 +44,31 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   grantProperty(g, 1, CITY, 1);
   giveJinnang(g, 0, ["火烧连营"]);
   play(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  finishTurn(g);
+  armPhase(g, { turnPhase: "AwaitingJinnang" });
+  giveJinnang(g, 1, ["布防", "布防", "识破诡计"]);
+  play(g, "布防", TILE);
+  play(g, "布防", TILE);
+  finishTurn(g);
+  finishTurn(g);
   expect(g.activeIndex).toBe(0);
 
   armPhase(g, { turnPhase: "AwaitingJinnang" });
-  giveJinnang(g, 0, ["攻坚令", "布防", "布防", "投石"]);
+  giveJinnang(g, 0, ["攻坚令", "投石"]);
   play(g, "攻坚令");
-  play(g, "布防", TILE);
-  play(g, "布防", TILE);
-  giveJinnang(g, 1, ["识破诡计"]);
+  const cashBeforeCounter = g.players[0].cash;
   play(g, "投石", TILE);
   g.submitCommand({ type: "respondReaction", seat: 1, use: true });
 
   const restored = makeEngine();
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(g.snapshot())));
-  const sourceCash = restored.players[0].cash;
   expect(restored.snapshot().cityDamageBonus).toBe(1);
   expect(findHolding(restored.players[1], CITY)).toMatchObject({
     defense: 37,
-    fortification: 2,
+    shield: { points: 12, expiresRound: 2 },
     burning: { sourceSeat: 0, marks: 3, progress: 2 },
   });
+  expect(restored.players[0].cash).toBe(cashBeforeCounter);
 
   finishTurn(restored);
 
@@ -72,12 +76,25 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   const holding = findHolding(restored.players[1], CITY);
   expect(holding).toMatchObject({
     defense: 37,
-    damageRanking: [{ seat: 0, damage: 3 }],
+    damageRanking: [{ seat: 0, damage: 5 }],
     burning: { sourceSeat: 0, marks: 2, progress: 0 },
   });
-  expect(holding).not.toHaveProperty("fortification");
-  expect(restored.players[0].cash).toBe(sourceCash);
-  expect(restored.gameEvents.filter(({ kind }) => kind === "propertyDamaged")).toEqual([]);
+  expect(holding).not.toHaveProperty("shield");
+  expect(restored.players[0].cash).toBe(cashBeforeCounter);
+  expect(
+    restored.gameEvents.filter(
+      ({ kind }) => kind === "propertyDamaged" || kind === "propertyShieldChanged",
+    ),
+  ).toMatchObject([
+    {
+      kind: "propertyDamaged",
+      origin: "burning",
+      shieldLoss: 2,
+      defenseLoss: 0,
+      shield: { points: 10, expiresRound: 2 },
+    },
+    { kind: "propertyShieldChanged", reason: "expired", amount: 10, shield: null },
+  ]);
 });
 
 it("攻坚令在本回合的每笔城池伤害中生效，额外回合开始时清除", () => {
@@ -118,13 +135,13 @@ it("额外回合清除未用的攻坚令，升级后的布防能抵挡无来源�
   expect(findHolding(g.players[0], CITY)).toMatchObject({
     level: 2,
     defense: 30,
-    fortification: 1,
+    shield: { points: 6, expiresRound: 2 },
   });
 
   g.damageStamina(0, 100, null);
 
   expect(g.players[0].resting).toBe(true);
   const holding = findHolding(g.players[0], CITY);
-  expect(holding).toMatchObject({ level: 2, defense: 1, damageRanking: [] });
-  expect(holding).not.toHaveProperty("fortification");
+  expect(holding).toMatchObject({ level: 2, defense: 6, damageRanking: [] });
+  expect(holding).not.toHaveProperty("shield");
 });

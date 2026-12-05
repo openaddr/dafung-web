@@ -12,7 +12,11 @@
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import type { CityDamageImpact, CityRewardReceipt } from "@dafung/core/engine/city-damage";
+import {
+  formatCityShieldChange,
+  type CityDamageImpact,
+  type CityRewardReceipt,
+} from "@dafung/core/engine/city-damage";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -365,11 +369,13 @@ function hasImmediateResolution(
         break;
       case "jinnangRestored":
       case "duelResolved":
-      case "propertyDamaged":
       case "skillGained":
       case "treasureGained":
       case "treasureStolen":
         return true;
+      case "propertyDamaged":
+        if (ev.impact !== null) return true;
+        break;
       case "cashChanged":
       case "staminaChanged":
         if (ev.delta !== 0) return true;
@@ -523,8 +529,9 @@ export function extractBatchEvents(
   let hasSettlementInBatch = false;
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
+    const previous = events[i - 1];
     const previousSettlement = cursors.citySettlement.readout;
-    collectCitySettlement(cursors.citySettlement, state, ev, hasSettlementInBatch);
+    collectCitySettlement(cursors.citySettlement, state, ev, hasSettlementInBatch, previous);
     const note = (text: string, sound?: SoundEvent) => {
       recordMatchNotice(cursors.citySettlement, ev.turn, text);
       if (sound !== undefined) events_.push({ kind: "sound", event: sound });
@@ -635,6 +642,7 @@ export function extractBatchEvents(
       }
       case "propertyDamaged": {
         cursors.cityRewards.delete(ev.propertyId);
+        if (ev.impact === null) break;
         if ((ev.origin === "normal" || ev.origin === "jinnang") && ev.impact === "demolished") {
           events_.push({
             kind: "propertyChanged",
@@ -657,6 +665,9 @@ export function extractBatchEvents(
         note(`「${city.name}」恢复 ${ev.delta} 点防御值`);
         break;
       }
+      case "propertyShieldChanged":
+        note(`「${tileNameOfProperty(state, ev.propertyId)}」${formatCityShieldChange(ev)}`);
+        break;
       case "fireWallImpact": {
         events_.push({
           kind: "cityDamageSound",
@@ -802,7 +813,6 @@ export function extractBatchEvents(
       case "jinnangAnnounced": {
         // 指示线标出目标，右栏回执列出出牌者和锦囊。
         const seat = eventSeat(state.players, ev);
-        const previous = events[i - 1];
         const followsCounterResult =
           previous?.kind === "jinnangVoided" &&
           previous.result.kind === "counter" &&

@@ -5,6 +5,7 @@ import { createMemorySink } from "@app/fx/sinks";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
+import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armDebt,
   armPhase,
@@ -82,6 +83,43 @@ it.each([
 });
 
 it.each([
+  { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: "jinnangAnnounce" },
+  { cardId: "冲车", shieldLoss: 6, defenseLoss: 3, reward: 15, sound: "cityHit" },
+])("$cardId 按实际扣盾与扣防播放攻城回执和战报", async (hit) => {
+  const engine = makeEngine();
+  grantProperty(engine, 1, JINYANG, 3);
+  giveJinnang(engine, 1, ["布防"]);
+  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
+
+  giveJinnang(engine, 0, [hit.cardId]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  engine.submitCommand({ type: "useJinnang", cardId: hit.cardId });
+  engine.submitCommand({ type: "useJinnang", cardId: hit.cardId, targets: [1] });
+
+  const calls = await play(engine);
+  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
+  const loss = `扣盾 ${hit.shieldLoss} 点，扣防 ${hit.defenseLoss} 点`;
+  expect(readout?.filter((entry) => entry.kind === "city")).toMatchObject([
+    {
+      tileIndex: 1,
+      change: expect.stringContaining(loss),
+      cash: hit.reward === 0 ? [] : [{ seat: 0, amount: hit.reward, kind: "damage" }],
+    },
+  ]);
+  expect(calls.filter((call) => call.op === "sound")).toEqual([{ op: "sound", event: hit.sound }]);
+  expect(engine.log.find((row) => row.detail.includes(`card=${hit.cardId} victim=`))).toMatchObject(
+    {
+      brief: expect.stringContaining(loss),
+      detail: expect.stringContaining(
+        `shieldLoss=${hit.shieldLoss} defenseLoss=${hit.defenseLoss}`,
+      ),
+    },
+  );
+});
+
+it.each([
   { resolution: "放行", countered: false },
   { resolution: "反识破恢复", countered: true },
 ])("冲车 $resolution 后，重连与在线回执均归原出牌诸侯", ({ countered }) => {
@@ -132,7 +170,7 @@ it.each([
       actor: "魏",
       receipt: {
         origin: "jinnang",
-        change: "防御 40 → 31",
+        change: "防御 40 → 31 · 扣防 9 点",
         cash: [{ seat: 0, amount: 45, kind: "damage" }],
       },
     });
@@ -180,10 +218,13 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
     cities: readout?.filter((entry) => entry.kind === "city"),
   }).toMatchObject({
     ticks: [
-      { propertyId: JINYANG, actualDamage: 2 },
-      { propertyId: YOUZHOU, actualDamage: 0 },
+      { propertyId: JINYANG, actualDamage: 2, shieldLoss: 0 },
+      { propertyId: YOUZHOU, actualDamage: 0, shieldLoss: 2 },
     ],
-    damage: [{ propertyId: JINYANG, impact: "demolished" }],
+    damage: [
+      { propertyId: JINYANG, impact: "demolished", defenseLoss: 2, shieldLoss: 0 },
+      { propertyId: YOUZHOU, impact: null, defenseLoss: 0, shieldLoss: 2 },
+    ],
     effects: [
       { op: "burningPulse", tileIndex: 1, actualDamage: 2 },
       { op: "sound", event: "cityBreach" },
@@ -191,24 +232,51 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
     cities: [
       {
         tileIndex: 1,
-        change: "燃烧到期，2 → 1 级",
+        change: "燃烧到期，2 → 1 级 · 扣防 2 点",
         cash: [{ seat: 0, amount: 10, kind: "damage" }],
       },
-      { tileIndex: 2, change: "燃烧到期，未扣除防御值", cash: [] },
+      {
+        tileIndex: 2,
+        change: "燃烧到期，扣盾 2 点，扣防 0 点",
+        holding: { defense: 3, shield: { points: 10 }, burning: { marks: 2 } },
+        cash: [],
+      },
     ],
   });
+  expect(engine.log.filter(({ detail }) => detail.startsWith("cityBurningTick "))).toMatchObject([
+    { brief: expect.stringContaining("燃烧到期，扣防 2 点") },
+    { brief: expect.stringContaining("燃烧到期，扣盾 2 点，扣防 0 点") },
+  ]);
   expect(
     engine.players[2].properties.find((holding) => holding.propertyId === YOUZHOU),
   ).toMatchObject({
     defense: 3,
     burning: { marks: 2, progress: 0 },
   });
+
+  finishTurn();
+  const expiry = (await play(engine)).filter((call) => call.op === "citySettlement").at(-1);
+  expect(expiry?.readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: "「幽州」护盾到期，清除 10 点" }),
+  );
+  expect(engine.log.find((row) => row.detail.includes("reason=expired amount=10"))).toMatchObject({
+    brief: expect.stringContaining("「幽州」护盾到期，清除 10 点"),
+  });
+  expect(engine.matchStatistics.seats[2].city).toMatchObject({ blocked: 2, taken: 3 });
 });
 
 it("破产交城沿用易主和倒旗演出", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0 });
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 0, JINYANG, 2);
+  giveJinnang(engine, 0, ["布防"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
+  const granted = (await play(engine)).filter((call) => call.op === "citySettlement").at(-1);
+  expect(granted?.readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: "「晋阳」获得 6 点护盾，现有 6 点" }),
+  );
+
   armDebt(engine, 20000, 1);
   engine.submitCommand({ type: "declareBankruptcy" });
 
@@ -224,4 +292,40 @@ it("破产交城沿用易主和倒旗演出", async () => {
     { op: "announceTile", tileIndex: 1, level: 2, ownerChanged: true, ownerColorIndex: 1 },
     { op: "bankruptCeremony", playerId: engine.players[0].id },
   ]);
+  expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: "「晋阳」归属变更，清除 6 点护盾" }),
+  );
+  expect(
+    engine.log.find((row) => row.detail.includes("reason=ownershipChanged amount=6")),
+  ).toMatchObject({ brief: expect.stringContaining("「晋阳」归属变更，清除 6 点护盾") });
+  expect(engine.matchStatistics.seats[0].city.blocked).toBe(0);
+});
+
+it("外敌乘虚的城损回执、战报和奖励取自同一笔扣盾与扣防", async () => {
+  const engine = makeEngine();
+  grantProperty(engine, 1, JINYANG, 3);
+  giveJinnang(engine, 1, ["布防"]);
+  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
+
+  armPhase(engine, { activeIndex: 0 });
+  beginGameEventBatch(engine);
+  engine.damageStamina(1, 100, 0);
+
+  const loss = "扣盾 6 点，扣防 14 点";
+  const readout = (await play(engine))
+    .filter((call) => call.op === "citySettlement")
+    .at(-1)?.readout;
+  expect(readout?.filter((entry) => entry.kind === "city")).toMatchObject([
+    {
+      tileIndex: 1,
+      change: expect.stringContaining(loss),
+      cash: [{ seat: 0, amount: 70, kind: "damage" }],
+    },
+  ]);
+  expect(engine.log.find((row) => row.detail.startsWith("cityExhaustionDamage "))).toMatchObject({
+    brief: expect.stringContaining(loss),
+    detail: expect.stringContaining("shieldLoss=6 defenseLoss=14"),
+  });
 });

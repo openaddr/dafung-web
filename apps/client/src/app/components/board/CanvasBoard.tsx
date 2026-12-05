@@ -44,6 +44,7 @@ function sameArt(a: CityScene, b: CityScene) {
     left.isActive === right.isActive &&
     left.capitalCandidateOrder === right.capitalCandidateOrder &&
     left.defense === right.defense &&
+    left.shieldPoints === right.shieldPoints &&
     left.level === right.level &&
     left.isCityPicked === right.isCityPicked &&
     left.isSeatHolding === right.isSeatHolding &&

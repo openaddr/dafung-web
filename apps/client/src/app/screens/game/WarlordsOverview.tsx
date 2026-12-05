@@ -284,6 +284,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
           <CityQuickLookDialog
             city={seatBoard.cities[cityIndex]}
             seats={seatBoard.seats}
+            round={round}
             onClose={() => setCityIndex(null)}
           />
         )}

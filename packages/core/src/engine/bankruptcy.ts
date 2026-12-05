@@ -2,6 +2,7 @@
 // 清偿与认破产是不同公共命令;认破产复用 economy 的资产处置,持技随诸侯离场。
 // 域逻辑为自由函数,GameEngine 保留同名薄委托;所有模式经同一公共命令消费。
 import type { GameEngine } from "./authority";
+import { clearCityShield } from "./defense";
 import { seizeBankruptAssets, sellValueOf } from "./economy";
 import { guidePriceOf } from "./treasures";
 import { formatMoney } from "./money";
@@ -109,9 +110,11 @@ export function payOrLiquidate(
  *  无债主(归银行/销毁)无收走方,不派。 */
 function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null) {
   const sweptCash = player.cash;
+  const fromSeat = g.players.indexOf(player);
+  for (const holding of player.properties)
+    clearCityShield(g, fromSeat, holding, "ownershipChanged");
   const seized = seizeBankruptAssets(player, creditor);
   const { properties, treasures } = seized;
-  const fromSeat = g.players.indexOf(player);
   const creditorAssets =
     creditor === null
       ? null
@@ -206,6 +209,7 @@ function liquidateProperty(g: GameEngine, propId: string): void {
   const p = g.activePlayer;
   const idx = p.properties.findIndex((h) => h.propertyId === propId);
   const h = p.properties.splice(idx, 1)[0];
+  clearCityShield(g, g.activeIndex, h, "ownershipChanged");
   // 变卖价 = 该等级的变卖价(地图 json valueByLevel 显式定义,#671 正名,旧称城池价值),非购入价
   const gain = sellValueOf(g.catalog.get(propId)!, h.level);
   p.cash += gain;

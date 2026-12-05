@@ -73,7 +73,7 @@ export type BoardSeat = Readonly<
 type CitySeat = Pick<BoardSeat, "guohao" | "colorIndex"> & { readonly seat: number };
 
 type CityOwner = CitySeat &
-  Readonly<Pick<SeatHolding, "level" | "defense" | "burning" | "damageRanking">> & {
+  Readonly<Pick<SeatHolding, "level" | "defense" | "shield" | "burning" | "damageRanking">> & {
     readonly fullDefense: number;
     readonly sellValue: number;
     readonly trade: ReturnType<typeof cityTradeTermsOf>;
@@ -124,7 +124,7 @@ export function readSeatBoard(
     if (record === undefined) return { tile, property, capital, owner: null, income };
     const {
       holder,
-      holding: { level, defense, burning, damageRanking },
+      holding: { level, defense, shield, burning, damageRanking },
     } = record;
     return {
       tile,
@@ -136,6 +136,7 @@ export function readSeatBoard(
         level,
         defense,
         fullDefense: fullDefenseOf(level),
+        ...(shield === undefined ? {} : { shield }),
         burning,
         damageRanking,
         sellValue: sellValueOf(property, level),

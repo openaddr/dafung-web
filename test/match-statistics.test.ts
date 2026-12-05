@@ -40,16 +40,21 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
   armPhase(first, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
   first.submitCommand({ type: "useJinnang", cardId: "布防" });
   first.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile] });
-  // 布防完全挡住第一击，第二击仍正常结算。
-  expect(applyCityDamage(first, first.players[1], city, 1, first.players[0]).actualDamage).toBe(0);
-  expect(applyCityDamage(first, first.players[1], city, 6, first.players[0]).actualDamage).toBe(6);
+  expect(applyCityDamage(first, first.players[1], city, 1, first.players[0])).toMatchObject({
+    shieldLoss: 1,
+    defenseLoss: 0,
+  });
+  expect(applyCityDamage(first, first.players[1], city, 11, first.players[0])).toMatchObject({
+    shieldLoss: 5,
+    defenseLoss: 6,
+  });
   first.submitCommand({ type: "useJinnang", cardId: "军粮" });
   expect(first.players[1].stamina).toBe(100);
 
   const restored = makeEngine();
   restoreGameSnapshot(restored, JSON.parse(JSON.stringify(serializeGame(first))));
   const [wei, shu, wu] = restored.players;
-  expect(applyCityDamage(restored, shu, city, 9, wu).actualDamage).toBe(3);
+  expect(applyCityDamage(restored, shu, city, 9, wu).defenseLoss).toBe(3);
   expect(restored.findOwner(city)).toBe(wei);
   restored.damageStamina(1, 10, 2);
   expect(restored.players[1].stamina).toBe(90);
@@ -67,7 +72,7 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
     { city: { dealt: 6, breached: 0, captured: 1 } },
     {
       economy: { cash: 30001 },
-      city: { taken: 9, blocked: 1, lost: 1 },
+      city: { taken: 9, blocked: 6, lost: 1 },
       stamina: { taken: 10, recovered: 7, cards: 7 },
       cards: { played: 2 },
     },
@@ -78,11 +83,18 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
   expect(JSON.parse(final.detail).statistics).toEqual(statistics);
 });
 
-it("清偿后的再次提交与破产宣告只按实付和实扫金额累计", () => {
+it("清偿变卖清除护盾，再次提交仍只按实付和实扫金额累计", () => {
   const game = makeEngine();
-  armPhase(game, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
+  armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   const city = "prop-jinyang";
   grantProperty(game, 0, city, 1);
+  giveJinnang(game, 0, ["布防"]);
+  game.submitCommand({ type: "useJinnang", cardId: "布防" });
+  game.submitCommand({
+    type: "useJinnang",
+    cardId: "布防",
+    targets: [tileIndexOfProperty(game.board, city)],
+  });
   const [payer] = game.players;
   const proceeds = game.catalog.get(city)!.valueByLevel[0];
   const debt = payer.cash + 5;
@@ -91,7 +103,24 @@ it("清偿后的再次提交与破产宣告只按实付和实扫金额累计", (
     type: "confirmBankruptcySettle",
     assets: [{ kind: "property", id: city }],
   };
+  const replica = seatReplicaForTest(game, 1);
   game.submitCommand(settle);
+  applySeatEventsForTest(replica, game, 1);
+  expect(
+    replica.snapshot.events.filter(
+      ({ kind }) => kind === "propertyShieldChanged" || kind === "assetLiquidated",
+    ),
+  ).toMatchObject([
+    {
+      kind: "propertyShieldChanged",
+      propertyId: city,
+      reason: "ownershipChanged",
+      shield: null,
+      amount: 6,
+    },
+    { kind: "assetLiquidated", asset: { kind: "property", id: city } },
+  ]);
+  expect(replica.snapshot.players[0].properties).toEqual([]);
   game.submitCommand(settle);
   expect(game.matchStatistics.seats[0]).toMatchObject({
     city: { lost: 1 },

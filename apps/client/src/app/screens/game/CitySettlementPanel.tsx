@@ -34,6 +34,7 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
         {owner !== null && (
           <p className="city-settlement-bonus">
             {owner.guohao} · {owner.level} 级 · 防御 {owner.defense}/{fullDefenseOf(owner.level)}
+            {owner.shield !== undefined && ` · 护盾 ${owner.shield.points}`}
           </p>
         )}
         {cash.map(({ seat, amount, kind }, index) => (

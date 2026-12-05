@@ -20,6 +20,7 @@ import {
   armDebt,
   armLanding,
   armPhase,
+  giveJinnang,
   grantProperty,
   pinDice,
   setCash,
@@ -268,6 +269,16 @@ it("全员实际定都后只播放一次起兵主题，校准与回前台不重�
 
 it("正常胜局在终榜一拍开放入口，并走原再战路由", async () => {
   const engine = seedEngine(["东魏", "蜀", "吴", "魏", "燕", "赵", "楚", "齐"]);
+  const target = engine.players[1].capitalIndex;
+  for (const [activeIndex, cardId] of [
+    [1, "布防"],
+    [0, "投石"],
+  ] as const) {
+    armPhase(engine, { activeIndex, turnPhase: "AwaitingJinnang" });
+    giveJinnang(engine, activeIndex, [cardId]);
+    engine.submitCommand({ type: "useJinnang", cardId });
+    engine.submitCommand({ type: "useJinnang", cardId, targets: [target] });
+  }
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "EndTurn" });
   setCash(engine, 0, 30480);
   setCash(engine, 1, 32000);
@@ -320,16 +331,23 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
     act(() => button.click());
   };
   const stat = (id: string) => find(id, document);
+  const selectMetric = (value: string) => {
+    const metric = find<HTMLSelectElement>(T.statisticsMetric, document)!;
+    act(() => {
+      metric.value = value;
+      metric.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
   tap(T.victoryStatistics, host);
+  selectMetric("blocked");
+  expect(stat(T.statisticsChartSeat(1))?.getAttribute("aria-label")).toBe(
+    "蜀 护盾吸收 3 点，查看明细",
+  );
   for (const category of ["stamina", "cards", "city", "economy"]) {
     tap(T.statisticsCategory(category));
     expect(stat(T.statisticsCategory(category))?.getAttribute("aria-selected")).toBe("true");
   }
-  const metric = find<HTMLSelectElement>(T.statisticsMetric, document)!;
-  act(() => {
-    metric.value = "startingCash";
-    metric.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  selectMetric("startingCash");
   tap(T.statisticsChartSeat(1));
   expect(stat(T.statisticsDetail)?.textContent).toContain("32000 两");
   tap(T.statisticsChooseSeat(0));

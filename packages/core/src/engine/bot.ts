@@ -4,7 +4,7 @@ import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draf
 // 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
 import type { GameEngine, TurnPhase } from "./authority";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
-import { cityDefenseLoss } from "./defense";
+import { cityDamageLoss } from "./defense";
 import type { Player } from "./model";
 import { REACTION_EXPECT, type JinnangReactionView, type ReactionAnswer } from "./reaction-window";
 import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, type JinnangEffect } from "./jinnang";
@@ -123,7 +123,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
       const targets = ownedJinnangCityTargets(engine, mySeat, def.effect)
         .map((city) => ({
           ...city,
-          breach: Number(cityDefenseLoss(city, damage, engine.cityDamageBonus) === city.defense),
+          breach: Number(
+            cityDamageLoss(city, damage, engine.cityDamageBonus).defenseLoss === city.defense,
+          ),
         }))
         .sort((a, b) => b.breach - a.breach || b.level - a.level || a.tileIndex - b.tileIndex)
         .map(({ tileIndex }) => tileIndex);
@@ -132,9 +134,8 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     case "fortify":
     case "purify":
     case "cityDefenseRecovery": {
-      const fortifying = def.effect.kind === "fortify";
       const targets = ownedJinnangCityTargets(engine, mySeat, def.effect)
-        .filter(({ ownerSeat, defense }) => ownerSeat === mySeat && (!fortifying || defense > 0))
+        .filter(({ ownerSeat }) => ownerSeat === mySeat)
         .sort((a, b) => b.level - a.level || a.defense - b.defense || a.tileIndex - b.tileIndex)
         .map(({ tileIndex }) => tileIndex);
       return { use: targets.length > 0, targets };
@@ -187,16 +188,16 @@ function cityAttackCounterValue(
     const city = engine.catalog.get(propertyId);
     if (city === null) throw new Error(`bot 估损:城 ${propertyId} 不在 catalog`);
     const { level, defense } = holding;
-    const directDamage = cityDefenseLoss(holding, effect.damage, engine.cityDamageBonus);
+    const { defenseLoss } = cityDamageLoss(holding, effect.damage, engine.cityDamageBonus);
     const breachValue =
-      directDamage < defense
+      defenseLoss < defense
         ? 0
         : level > INITIAL_CITY_LEVEL
           ? sellValueOf(city, level) - sellValueOf(city, level - 1)
           : tileIndex === owner.capitalIndex
             ? 0
             : sellValueOf(city, level);
-    const value = breachValue + directDamage * CITY_IMMEDIATE_REWARD_PER_POINT;
+    const value = breachValue + defenseLoss * CITY_IMMEDIATE_REWARD_PER_POINT;
     total += restoring && owner === player ? -value : value;
   }
   return total;

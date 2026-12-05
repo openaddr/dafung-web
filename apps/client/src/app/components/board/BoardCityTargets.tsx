@@ -64,7 +64,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-city-fire={state.firePreview ?? undefined}
             data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
             data-city-reaction-target={state.reactionTarget ?? undefined}
-            role={onTileClick ? "button" : state.reactionTarget === null ? undefined : "img"}
+            role={onTileClick ? "button" : "img"}
             aria-label={tile.name}
             aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
@@ -103,6 +103,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                 <CityLevelFlash tileIndex={tile.index} />
                 <BoardCityBurning
                   tileIndex={tile.index}
+                  name={tile.name}
                   marks={painted.state.fireMarks}
                   progress={painted.state.fireProgress}
                 />

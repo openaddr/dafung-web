@@ -52,7 +52,7 @@ export const STATISTICS_CATEGORIES = {
         metrics: [
           ["taken", "承受城防伤害", "点"],
           ["repaired", "修复城防", "点"],
-          ["blocked", "布防实际减免", "点"],
+          ["blocked", "护盾吸收", "点"],
           ["lost", "失城", "座"],
         ],
       },

@@ -26,7 +26,7 @@ import type {
   CityDamageOrigin,
   CityRewardReceipt,
 } from "./city-damage";
-import type { CityBurning } from "./model";
+import type { CityBurning, CityShield } from "./model";
 import { findHolding } from "./player";
 import { netWorth } from "./networth";
 import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
@@ -161,7 +161,7 @@ export interface PropertyUpgradedBody {
   newLevel: number;
   holding: SeatHolding;
 }
-/** 实际扣防前后的等级和防御，及扣防后的持有状态。seat 为受击城主。 */
+/** 实扣护盾与防御值和结算后的持有状态。seat 为受击城主。 */
 export interface PropertyDamagedBody {
   kind: "propertyDamaged";
   propertyId: string;
@@ -169,7 +169,11 @@ export interface PropertyDamagedBody {
   previousDefense: number;
   level: number;
   defense: number;
-  impact: CityDamageImpact;
+  shield: CityShield | null;
+  shieldLoss: number;
+  defenseLoss: number;
+  /** 护盾吸收全部伤害时无城损。 */
+  impact: CityDamageImpact | null;
   origin: CityDamageOrigin;
   burning: CityBurning | null;
   damageRanking: readonly CityDamageEntry[];
@@ -194,23 +198,27 @@ export interface PropertyBurningChangedBody {
   propertyId: string;
   burning: CityBurning | null;
 }
-/** 布防按持有记录更新，null 表示耗尽；seat 为当前城主。 */
-export interface PropertyFortificationChangedBody {
-  kind: "propertyFortificationChanged";
+/** 授予或清除护盾，amount 为授予或清除的点数，seat 为城主。承伤随城损事件。 */
+export type PropertyShieldChangedBody = {
+  kind: "propertyShieldChanged";
   propertyId: string;
-  fortification: number | null;
-}
+  amount: number;
+} & (
+  | { reason: "granted"; shield: CityShield }
+  | { reason: "expired" | "ownershipChanged"; shield: null }
+);
 /** 攻坚令的回合加成，seat 为当前行动者。 */
 export interface CityDamageBonusChangedBody {
   kind: "cityDamageBonusChanged";
   bonus: number;
 }
-/** 燃烧到期的实际扣防；marks 为本次消耗前的火焰标记数。 */
+/** 燃烧到期的实际扣防与扣盾。marks 为本次消耗前的火焰标记数。 */
 export interface PropertyBurningTickedBody {
   kind: "propertyBurningTicked";
   propertyId: string;
   marks: number;
   actualDamage: number;
+  shieldLoss: number;
 }
 /** ADR-0013 自动执行默认行为的事件，原因是银两不足或城已满级。 */
 export interface PropertyRejectedBody {
@@ -508,7 +516,7 @@ export type GameEventBody =
   | PropertyDefenseRestoredBody
   | FireWallImpactBody
   | PropertyBurningChangedBody
-  | PropertyFortificationChangedBody
+  | PropertyShieldChangedBody
   | CityDamageBonusChangedBody
   | PropertyBurningTickedBody
   | PropertyRejectedBody
@@ -576,7 +584,7 @@ export const GAME_EVENT_KINDS = [
   "propertyDefenseRestored",
   "fireWallImpact",
   "propertyBurningChanged",
-  "propertyFortificationChanged",
+  "propertyShieldChanged",
   "cityDamageBonusChanged",
   "propertyBurningTicked",
   "propertyRejected",

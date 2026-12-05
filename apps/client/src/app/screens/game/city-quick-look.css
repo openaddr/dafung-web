@@ -51,6 +51,17 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
+.city-quick-facts > .city-quick-shield {
+  grid-column: 1 / -1;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 5px;
+}
+.city-quick-facts dd.city-quick-shield-expiry {
+  justify-self: end;
+  color: var(--color-paper-dim);
+  font-size: 11px;
+}
 .city-quick-burning {
   margin: 0;
   color: var(--color-danger);

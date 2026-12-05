@@ -22,8 +22,9 @@ export interface TileVisualState {
   isSeatHolding: boolean;
   firePreview: "range" | "affected" | "own" | null;
   reactionTarget: "city" | "fire" | "march" | null;
-  /** 这些读数来自当前持有记录，无主城无盾、无火。 */
+  /** 这些读数来自当前持有记录，无主城无防御值、护盾和燃烧。 */
   defense: number | null;
+  shieldPoints: number;
   fireMarks: number;
   fireProgress: number;
 }
@@ -42,11 +43,12 @@ export const CITY_EVENTS: Record<TileEvent, { mark: string; name: string }> = {
 export type CitySceneSource = Pick<SeatCity, "tile" | "property" | "capital"> & {
   readonly owner: Pick<
     NonNullable<SeatCity["owner"]>,
-    "guohao" | "colorIndex" | "level" | "defense" | "burning"
+    "guohao" | "colorIndex" | "level" | "defense" | "shield" | "burning"
   > | null;
 };
 
 export function citySceneOf({ tile, property, owner, capital }: CitySceneSource): CityScene {
+  const shield = owner?.shield;
   return {
     tile,
     tier: property.tier,
@@ -66,6 +68,7 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       firePreview: null,
       reactionTarget: null,
       defense: owner?.defense ?? null,
+      shieldPoints: shield === undefined ? 0 : shield.points,
       fireMarks: owner?.burning?.marks ?? 0,
       fireProgress: owner?.burning?.progress ?? 0,
     },
@@ -96,9 +99,10 @@ export function cityAccessibleDescription(
     capital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",
     state.level + " 级",
     "防御 " + state.defense + "／" + fullDefenseOf(state.level),
+    "护盾 " + state.shieldPoints,
   );
   if (state.fireMarks > 0) {
-    parts.push("距下次扣防 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");
+    parts.push("距下次燃烧结算 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");
   }
   return parts.join("，");
 }

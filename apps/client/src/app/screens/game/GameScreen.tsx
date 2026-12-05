@@ -1101,7 +1101,11 @@ function GameScreenLive({
           )}
           {quickLook !== null && (
             <div hidden={!quickLookAvailable}>
-              <CityQuickLook city={seatBoard.cities[quickLook.tileIndex]} seats={seatBoard.seats} />
+              <CityQuickLook
+                city={seatBoard.cities[quickLook.tileIndex]}
+                seats={seatBoard.seats}
+                round={snapshot.round}
+              />
             </div>
           )}
           <div hidden={resourcePanelsHidden}>
