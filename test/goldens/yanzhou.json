@@ -20,7 +20,7 @@
           "rngState": 2760381569,
           "logHash": "92edacf820daffed9e8be4c264fac629a1e398b134a3ae96235c7cd362c52dc7",
           "logCount": 24,
-          "stateHash": "46f6a6463e2dccced2496cc4a5ec03969b0d2c1cc12405011ca9a7c9b0b681eb",
+          "stateHash": "f10b4095b3d0704d86f0a617dd3d2efb1c1d752bee544f32efc7853c9538f600",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -51,7 +51,7 @@
           "rngState": 296980086,
           "logHash": "fcefde2fb3f59e5918017e303afef1a687ec56fe8d5935779722a468051ebe43",
           "logCount": 30,
-          "stateHash": "3395ccfe60f79fce410f62eb1880440083ecf70b48fde5c839e889e31b57136c",
+          "stateHash": "adc87aa1df260e13b97fb98e7b9d55d883c975c623e824f7a41cdc1f7c162230",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -107,7 +107,7 @@
           "rngState": 1049121850,
           "logHash": "6f77024679976dc54a41f1d3339996779bc27817f5aa8a870b5771c2b4992eb8",
           "logCount": 54,
-          "stateHash": "f6ca34b8db0d18e1dde06d49223177c1ced6717f8d974ff152d1361bd0623e4e",
+          "stateHash": "fb1775218311802f8d35ca75d5e693a0373d52b63c7b986bb33bb71ec4b4711a",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -511,7 +511,7 @@
           "rngState": 2617346575,
           "logHash": "748924319474364306877cd7d67fa324a69503d709faa13f7e7459c1e9b6b05e",
           "logCount": 182,
-          "stateHash": "fa8784c81c98143361a64ed3c54388abd2d0844f8735a9dde6edb1bde9c0c2e2",
+          "stateHash": "94fb5d7cbbaea6c2685bb96f3821fa635e0a8453e3a5c89cda5d55f1e90ecb74",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -551,7 +551,7 @@
           "rngState": 1665804920,
           "logHash": "71882c3eb6e78e00b54642f02b9854efe76d5a13efea47cd5e37e8700678e8ed",
           "logCount": 203,
-          "stateHash": "9dddeba3190e74df9549cbe69cfacc3bbdb9fc7dbe392586260cb9c24b599aee",
+          "stateHash": "74351a9d107a8000065124d07b7dd88ca526340ba62b4fe103a444b3571bce6e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -599,7 +599,7 @@
           "rngState": 3497370733,
           "logHash": "c7d8fff0dc1c4392d582af16b849825a5045e50b6cbee0c59a90b36b3b9e77ac",
           "logCount": 209,
-          "stateHash": "8018e0df1f9e95492c5b84982d8db7537240551687bf85a942cf88890977796d",
+          "stateHash": "62f327a87bd2ea8b5fa8c2a1ae8b47d16dd34b97fd374924cd8b5442ce8bf98d",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -688,7 +688,7 @@
           "rngState": 3177664748,
           "logHash": "1813583643603cccbd7d33fa340eb6c3682a771cfc6d0f30ea5284054940b833",
           "logCount": 241,
-          "stateHash": "35a5bcf4e8846297237d6ce7b4137f7709167642497c60704d7a546dd3ca85e4",
+          "stateHash": "24e644d28fd2f379e8a9e34df2e66aee5c366d9431a39d3f9ffb1a5f6c77606f",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -1092,7 +1092,7 @@
           "rngState": 1786111014,
           "logHash": "b805a32a4ed4e6a13268c4a795cd1d2f0d76a3e7e4650ed1ef7d8d5f7a459633",
           "logCount": 381,
-          "stateHash": "05d93069f2383bb4dc95c66747fb421d1e25a4fc71c36c6bc5281a09ebea93dc",
+          "stateHash": "6917a7b9f3fbb2c01b64a93b4e156e4f1d568431d89ab7d9b681da294f3f20dd",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -1200,7 +1200,7 @@
           "rngState": 2985841157,
           "logHash": "b422db4208bbfdfc984ac9ddd1c3791aa68844466c71124c3ced7213042ef7a1",
           "logCount": 419,
-          "stateHash": "3d7264616929e5d772430a650e3ba8c643544bf9c1025ead397fedce8561a870",
+          "stateHash": "c3de897f6855acbb59019c540525e45897aa8d34d9a0be9dc8251cd1ecdf1238",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -1257,7 +1257,7 @@
           "rngState": 2354005487,
           "logHash": "8f095d1609ca1f4f6ab998a17b1009832e6647092749653f69524090726c3f09",
           "logCount": 444,
-          "stateHash": "c97765534121567fbd0c2a850b181ebe4ab3ee877a0afdce657f5aad2deab5b8",
+          "stateHash": "ca38a67dabdc9f924691030be8a988a2e0341ac765326f37b9d0a89d0dc729f7",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -1574,7 +1574,7 @@
           "rngState": 2290064290,
           "logHash": "007a05595d7cc98667410b43bfa77fac9c212f6670c401bf83f7884928383cfa",
           "logCount": 566,
-          "stateHash": "414b87ae37cd5bf9dac830c04064ead89cc55b9bb6d9f35ae49533023efdecbc",
+          "stateHash": "ea3d478b95df309adef70a099b1c628697b0debdd19142c689d637f0ed728e6c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -2244,7 +2244,7 @@
           "rngState": 1466405029,
           "logHash": "2d480cefb97c851c17691bbca60740597367d5c303022e0339a9d106585be650",
           "logCount": 831,
-          "stateHash": "d7b3fe2b41197d1351aa243eaf87a7eeda19232673fa727458963a54de0cb3ae",
+          "stateHash": "b8c8b83a3aabf3a273cc4f6e5fc2a1808f4c81f5cbca7f233b78065ac8fe2f13",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -3473,7 +3473,7 @@
           "rngState": 3978595109,
           "logHash": "78e2d075904e0a01923399eab7b7d68be574de41cd4b7d28cbb3d9a09cbd8d1b",
           "logCount": 1332,
-          "stateHash": "2ebcd618dbeb0214b0d5260917e96b9eb6c99ec8368b119e0af146dbce41fc20",
+          "stateHash": "f19bfbb93034a42533564a0bbb9308efc394d4514c9f403081d2e0f880a9c7a0",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -4546,7 +4546,7 @@
           "rngState": 3027053454,
           "logHash": "bb49b7a4598e14e661f8f22b8dafed6a49e434ca60e9fb570a7c2e38cc07af5b",
           "logCount": 1783,
-          "stateHash": "57d9cbd336733086fd0ec6f50c273cddd6b278b96fc26bfbba8b3387860bac66",
+          "stateHash": "44c1e35d415508ec93b976409196329933b77818ce79aeb236bd95b6df1c9eea",
           "kinds": [
             "jinnangAnnounced",
             "cashChanged",
@@ -4627,7 +4627,7 @@
           "rngState": 296980087,
           "logHash": "3dd101bd3bde93da34968f5a52b08f6fd98986b296d352e41d5e4ec3b63aa9df",
           "logCount": 27,
-          "stateHash": "aff40334b4890654aea611ca31cbf3589ec37f9a8acfea0e5b52bab74b4f3025",
+          "stateHash": "92d548c6d1b1ba12628511df554fd23297989466797a2ea7008e3f056eec7bc8",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -4704,7 +4704,7 @@
           "rngState": 3512523334,
           "logHash": "365aaf0998fdd629c1cc4708c25c60fb88e819ddf864350f5376c255b23dd4c9",
           "logCount": 50,
-          "stateHash": "c844075c7b5230d466c26ec29e42d9413ad5b260748040c603cb79c141da34f7",
+          "stateHash": "1d2a1aff06b1a55cc31cba4bfd32b38e6cd88962425bb8f1a2ae7a9f4b0f440f",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -4770,7 +4770,7 @@
           "rngState": 2880687664,
           "logHash": "0d21a1995c19124d0ace831655c01097694c477761a08f1a20437c3aff46948d",
           "logCount": 63,
-          "stateHash": "4facbe9d63c8bb812b6cbd5ecf8e0e0550aef556d0bbdce92a8aa8c4b8ffa91e",
+          "stateHash": "78a285c57a06595564469d8ce234941e54d2725045f617ec50bf009f3f57dd46",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -4927,7 +4927,7 @@
           "rngState": 3881017916,
           "logHash": "210a98530e0e8b0bc92acaf4ee9808c3e5b5c764b8a3fbdca02810810493c663",
           "logCount": 118,
-          "stateHash": "16247b31c2076dba45cdc9e0f22747cb9a830b0359753e1d6791706b78e051c7",
+          "stateHash": "3d6c691f45c3a9043493e6cb26d49d3d98e8288da6618018dd42e15b3e8ecd36",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -4970,7 +4970,7 @@
           "rngState": 1417616433,
           "logHash": "92d96145fbe71f266224de1eca3322e42862d51b079363161984c2489c163e06",
           "logCount": 128,
-          "stateHash": "03131040a194206f542e79b178b08b5343158e8321eeb1551535e7822dacd6b2",
+          "stateHash": "ea4223559db4aa22585b9518fa87b460eb3e57c72e6cf35bdc36989258798e0e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -5144,7 +5144,7 @@
           "rngState": 3497370734,
           "logHash": "2191593019adcc061d4da2076504db547e2c6a41233b4fbd1a030797f5571387",
           "logCount": 192,
-          "stateHash": "f1413ce8204fc4ddcbac2da6495d259f5c14e2fd9a47af3c61695b4a689c3875",
+          "stateHash": "00bc0f9753c72902ac65fa5a95b08d96ea2d817f5958d4997e0f8f0773eac143",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -5228,7 +5228,7 @@
           "rngState": 1346098936,
           "logHash": "9ffa5e766b30483f3a5c65f6a04f82c47f8a85caef78645f5c6036de24650659",
           "logCount": 237,
-          "stateHash": "b14710af16c8e1ddf41b684ea2301e1dee55ebf5b7134e2ee210699b164307c4",
+          "stateHash": "2aab94b581f9add065600448a1ff63a7ec4a573afaac257ff141fb165be537e0",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -5581,7 +5581,7 @@
           "rngState": 650322069,
           "logHash": "7b86482e812037708a3d06899e119d43d943b5ef1d48b07a6b5bc9138066be77",
           "logCount": 363,
-          "stateHash": "8b66de18e07d5fdfc78af7b11df3bd9e88edffae5bb6ce02ab9d2f5fb93ae6cd",
+          "stateHash": "0a9e04c93ee303254931e16e3408a1153cbb2b90b1c25600f83483d63d9359c2",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -5751,7 +5751,7 @@
           "rngState": 3681618025,
           "logHash": "b613a0c53bf70069836ce747772caaf5d85cc4d3dd042f7d7f8be43ecdad9267",
           "logCount": 437,
-          "stateHash": "8db5b6e0d50a74a14cd1f7e894c8b1636ececc4410c707edde4bd7d61e699d8c",
+          "stateHash": "608c58c6f46c5e1e24058104d9a231093910761f698b23178124e42406a24e2c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -6291,7 +6291,7 @@
           "rngState": 4121630104,
           "logHash": "7aafe1cadba22e1c0ea208aa999f5ca57e5e0613bc8ce9a98f7c1ba31cef5c48",
           "logCount": 654,
-          "stateHash": "7c0583764c1f8797c29393885620b58c87f6b08417247d66c7d2c47c7f3c8ec8",
+          "stateHash": "3c69719ccc33bf5491f21f80ed3e9274db2e64c41739186b1e5debe2f670c226",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -6846,7 +6846,7 @@
           "rngState": 3929806513,
           "logHash": "45ba30a7ff2390bcd9a268906f536b0ead6aa6f7ae50eb54d97d542ebce0fad0",
           "logCount": 896,
-          "stateHash": "93a126cadb401e50f2298a1ce0d2e311cbee329d52c1c70a453e00e97f11c2f0",
+          "stateHash": "1272d6f0903d6655b13b6c882d29747b625d0fbda0eabb1aed20ce087b56f0f7",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -7567,7 +7567,7 @@
           "rngState": 3538583031,
           "logHash": "06c7bad340cb55857284be1744297a5ab6d545a1a8efb7ee234129d2ddf415dd",
           "logCount": 1206,
-          "stateHash": "a577af46ec399e97348ec5d02853a43befceb9132f1a82e90b33dea383470d9d",
+          "stateHash": "1798614c3dbd54cf75cf3490bbd769e9fb58de20bcb4634bd30460b0bb9602aa",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -7771,7 +7771,7 @@
           "rngState": 4106477504,
           "logHash": "58dfbb089e3819397eaa913dbfd77720847e07bac33eb51b0f61e4ffc6da850d",
           "logCount": 1290,
-          "stateHash": "0ad74c4e8fbfa15257bedf0fb200bf845dcc941b121463133de422821018d14d",
+          "stateHash": "f68d2e067423dd020fbfb67dac050410019c001365b02b83dcb8850e0a07cd86",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -7810,7 +7810,7 @@
           "rngState": 1643076021,
           "logHash": "bd82efcd40c92e61de24d85784242f46b4bf8ee7e7a8dd8d3c486984ee1b7175",
           "logCount": 1303,
-          "stateHash": "b1d15b6d85d0eb77040eab697bbbbde0c5cb2ca37e246a4c7e3920c3ccb7f943",
+          "stateHash": "eca55b9b00cafba8adb0f6aa83ca4d4ba45757dda50e0c50e4287b550f1d3e3d",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -8961,7 +8961,7 @@
           "rngState": 59698696,
           "logHash": "a09a4db25e5455cfc059d6bd45b683931c9211c21963658072650537f4d5ec81",
           "logCount": 1794,
-          "stateHash": "530d71c1a6314d184e5ce93365107254ca9a1dcf103f608d2b8bdef1c005a7d6",
+          "stateHash": "97e9b9f235c0cd80ae88ec244c17473d7f45ee0964e2fdfdbb3c16eb9fe516f3",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9041,7 +9041,7 @@
           "rngState": 296980088,
           "logHash": "30f6791aaa257ba82586a20e39cb83b0684c8816fc07543765b11ea09f6902f7",
           "logCount": 31,
-          "stateHash": "917aaeb4a0fbdae73ae5f531e074461b25189a3aa9a47717be06bb4344084d4e",
+          "stateHash": "0d8445cff88214ec8fd4e00362d49f4586f52da8920f7ab5f62934f8ac8df28d",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9073,7 +9073,7 @@
           "rngState": 2128545901,
           "logHash": "46e25604cff6730a4beb9c8cf43639b4b6b1fc2a47ec9b3ab309bd5c69f4314c",
           "logCount": 40,
-          "stateHash": "e36eee71c0ebdbbc7f588b8b1862829b0e7d861b0e2f7ada264532796a7ecee8",
+          "stateHash": "bc933a76ddd85034687acf31ac1b2d2f658fb06b1278f1aacb5b6776a075c6c2",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9150,7 +9150,7 @@
           "rngState": 3512523335,
           "logHash": "67f7c627537c75213722d5d239db69a4b256ca1398fd8a9671d2b0de4b3bb39c",
           "logCount": 66,
-          "stateHash": "abb53177236befb4540346bf8faac5792e3863b813c972f4d77c15e310b24dcb",
+          "stateHash": "9df34c2943b3083a1807a08527569fd4bd2db44b54cfe963bc558a8b78ff437e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9218,7 +9218,7 @@
           "rngState": 2880687665,
           "logHash": "2ed4cd76bd2311a6e1b97637f6f7df717be44b35c15ef8db5c7f54140ddbe496",
           "logCount": 77,
-          "stateHash": "395432863e1f58aa1425cdee28c900837c4965acefef5b093dbd0b3ddf037333",
+          "stateHash": "bc8373f7167cb3a32e80022e3b9f36553540c23a14e224d8e658697d8a9a8f00",
           "kinds": [
             "diceRolled",
             "marchArrived",
@@ -9280,7 +9280,7 @@
           "rngState": 1233369143,
           "logHash": "2f55d332b30baba972bfe9ead81c684cab3909a640514f4240f211dcc52b20b8",
           "logCount": 101,
-          "stateHash": "098c78f45a333a53405c7ccc416c3fc33693e8f6f7cc86fb5196688e821cf290",
+          "stateHash": "d84a1de470586fd7252051286c6abaecf690f6d8748e531be4f66958d4d7f0ae",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -9423,7 +9423,7 @@
           "rngState": 217886291,
           "logHash": "0be6553cbad2dd4798a1646875b8521fe839a8cf0bf77f93c386c879bea52aca",
           "logCount": 153,
-          "stateHash": "e8d18e07f0f2cee849731697e951bfac8c48c9683b5ce9f737c37b33d66e8a8e",
+          "stateHash": "5cf05f6192a7118d078857a1854104629c8c48443fcd54de7b60d86bbf03ed08",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9451,7 +9451,7 @@
           "rngState": 2049452104,
           "logHash": "14e7ea45c537e8951b3baaa37abfcad6462dfa4785e3915adc79d419f1bb65eb",
           "logCount": 174,
-          "stateHash": "f18417ab31e29f42040ab9f9ccb5342e38f72e130d853b3b070fc14584d99417",
+          "stateHash": "5c9c94992f265437b7a372f2392aea9aefa2ec1c49c199712d7c8ed064d4fb27",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -9700,7 +9700,7 @@
           "rngState": 82427597,
           "logHash": "78da2bdbf496f35247ef215db505cac0ff74ae84d5ed7be8ab8db191ece66aad",
           "logCount": 283,
-          "stateHash": "31c2487aa471ab867f4e4679c898bd2c11f70659861371255fc6f2e9ac56d450",
+          "stateHash": "6abfbc9c052fd02e50887f0ad0ed744395960bc04359d6c75974ae337eb7d2e8",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -9836,7 +9836,7 @@
           "rngState": 1282157740,
           "logHash": "e1ae85cd8d7f6417ca0c3cdd293249862e9e7b2b496f663bf043090d197b2b1b",
           "logCount": 337,
-          "stateHash": "888accbb6c4a3ba7ac45a83318cb38286176459cd1d8c338e6f0c090b30ce98d",
+          "stateHash": "743e07aab19696ecd318c0951054f0e6ebcce273d737323f2a68d60ea40e1a6e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -10192,7 +10192,7 @@
           "rngState": 2417946686,
           "logHash": "5bbf2a17766d8d6969ccf25ee06fec0883c978fa0ed0e8907a074fc6f737600c",
           "logCount": 480,
-          "stateHash": "5b4a2e17bb84dc0be8b26f6ae506a18cd24a83e5bb0f8a05b8dbfc1f3a8426be",
+          "stateHash": "f5cc7f3c99a3c2f26b0205c987b868c1f46b339b872cafbc80fe19537262365a",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -10513,7 +10513,7 @@
           "rngState": 2354005489,
           "logHash": "dc5dc75da5f300934e41d6b159e0c9949a737f2003340d57052081af7264bb0c",
           "logCount": 606,
-          "stateHash": "04bbc6b1c0ecda4664652e03143197b8f23d6abb988327ddcba05f73c19cee98",
+          "stateHash": "f1ce12c7cbf1095fd61d649149cdd5c01b4923a816d950c0a5ecc9840d80f8d5",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -10591,7 +10591,7 @@
           "rngState": 1722169819,
           "logHash": "b646c35600c733d58e3dfdfec5e74bc8b3710d2978ba223487b66c04c9eef812",
           "logCount": 643,
-          "stateHash": "793091735c066dc3fc960924704f80f748dc6848a2830c572776c60b1e1ac50b",
+          "stateHash": "ba90399a169cd473bee42e5fd70c3fe148bcc8f23e2b4da3bbcd670cad5e8d2b",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -10883,7 +10883,7 @@
           "rngState": 4121630105,
           "logHash": "528da500e70247c481967a2269999a852b3c035587e18ce4ef21427762219e0b",
           "logCount": 765,
-          "stateHash": "b1cdd1e7b4ef56417f5dd8ae74741991c4cdcd9d23817db83f0b2e6474f7b641",
+          "stateHash": "9299db650f63d41b76f9ad6f8a66289e2004fa2c07d29339fd9ccf76e33aefba",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -11007,7 +11007,7 @@
           "rngState": 962451755,
           "logHash": "f1d2fa045fd239abe28151607f615d223414e65396c2fc8a0170a580a83fc899",
           "logCount": 830,
-          "stateHash": "d44c9af94a240820c741e67bf16b35a1c293921b831a68c9ebf20f1b8b4fd14a",
+          "stateHash": "349e8f52951ea71ee2ff4d9e3fc3fb6b3879e02413a5ae46b030e9140ea91200",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -11616,7 +11616,7 @@
           "rngState": 1203063943,
           "logHash": "d1396cd2bbbe777b45a398ca7c9bee1ba2fe665e04ab9dc824d5884b96dbabd8",
           "logCount": 1109,
-          "stateHash": "3f9454d5db83e5780ae13a2c2a1d3172bd3520552b30c2a25ae0e175d1287def",
+          "stateHash": "2cc2391fc08d78fa3b51dd1a8ff24a2b338b77d60a5fd83ba559ac82e82aee03",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -12119,7 +12119,7 @@
           "rngState": 1075181549,
           "logHash": "6a3600479460337f7f9b0d58f6b80da0c0f5defd1c8d538acf35040ee3c9f57e",
           "logCount": 1308,
-          "stateHash": "9ca759b14902a474e0f49d58880a01c5e23121ec6bd329577cba9efe32143c8a",
+          "stateHash": "6e04a1a19086c346f826b4d6d2a0bc7778695269e42e0c5a89234094b4722157",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -12606,7 +12606,7 @@
           "rngState": 4042536308,
           "logHash": "6b6d2d09cf8d043e826858121b83a72cf8534ae2eae3d636b39e80298b6b2d1f",
           "logCount": 1528,
-          "stateHash": "ea4199811a6dd5cc3981030cfa34bd5a40ad9a253b02c02535b374d2bc3119dc",
+          "stateHash": "d4314d9b466722f2224b27a73742f93c9575690cfbbbeb878332cfc3ec56c947",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -12802,7 +12802,7 @@
           "rngState": 2778864968,
           "logHash": "7fba66a25ff08ad7fe5020f9609d1ba52decd4dcdd7e20b29c7a00d688f16390",
           "logCount": 1594,
-          "stateHash": "4777547068421f4faa097659da13b2c5822395db6bb950f42672c3f49f7fe70b",
+          "stateHash": "995a8f2f28d37145ad99103e8918999bef4293e156c6fba97240dd010e3d5c44",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13110,7 +13110,7 @@
           "rngState": 819416761,
           "logHash": "32257500a2c5f304ce0f201fb2cef0306dae7cfdd53619436cc309228e673592",
           "logCount": 1726,
-          "stateHash": "16307443aa393676c823874cc02025ed6bd0733127fe987c7e21af63dded9719",
+          "stateHash": "f452668bc85485cbb5240c0aa17b38cdd29c3e2abec9ffc3d86040faaae2d52e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13238,7 +13238,7 @@
           "rngState": 2019146904,
           "logHash": "c9f8326ff3b071d7ff27450e23832cb1739333c2789ca19a95e4c4ba86af0c60",
           "logCount": 1787,
-          "stateHash": "e4a178d28b29e2bf1a3e0c484db29c178e4faf76c71cba72faf1da520df13c19",
+          "stateHash": "419572410f46f949148906cb51397f3469cddb73c47bf15e1b92c5b9b940f3ee",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13304,7 +13304,7 @@
           "rngState": 2760381572,
           "logHash": "3c4895d555214742f48c156eb2d5330cef54378c5a5dbef95ddc559ff3b58ada",
           "logCount": 22,
-          "stateHash": "b4041c467ddc3ab9999ed93ddecb05c0ec1224c4506b34d099c919b3d45c3731",
+          "stateHash": "48822c4b9c3cf6fb546c1f643b3b308d302703b22ac6f641c350fa1d6c78dc7e",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -13358,7 +13358,7 @@
           "rngState": 2128545902,
           "logHash": "0f9204648cfb7882c8b9dfcbf97deefd48a196526d98313171f739cf6bfdc09d",
           "logCount": 38,
-          "stateHash": "fc83384b03c51c511b9f7fc681414865464f6beafb08984cfa50c92fe4ad7f9f",
+          "stateHash": "fe385c04058f8bdfcf380f63a8018603fe976be2b52db5904be9d022a88bc681",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13393,7 +13393,7 @@
           "rngState": 1680957523,
           "logHash": "4a19d6bb96f195e1b712617a78b2508428ef43c8aaa5a70d8a7e1cfe81ee780f",
           "logCount": 51,
-          "stateHash": "6d54510c8a915f5f6e42afd964ec419d6c102c2dae5749ec80ded608acc994fa",
+          "stateHash": "a698333e4fd8a9510103031caf33e2a662fa8b204b55512de71b2d0e5396e965",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13462,7 +13462,7 @@
           "rngState": 1049121853,
           "logHash": "2a03d86f1d23e919a02008a906d2f4b16a971efd199b80cf5a90b6577bf3a2a3",
           "logCount": 65,
-          "stateHash": "42eaaf6ee33d1822c0b37ac60b15dbb0f0f782882f89263b2b45d82c883c8f63",
+          "stateHash": "604ec20555e678938be6cad0fc806f276681905448743bb826ea8032fcb1745b",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13707,7 +13707,7 @@
           "rngState": 3817076721,
           "logHash": "8544d01c067a58dd328dc064ee3e31c960d1bee87a128e77d62ec0dff4f8059d",
           "logCount": 169,
-          "stateHash": "d60c9a025cb5bf8e0cd8621ee958f44da1969687ae6c8ead60e707e9e661e3b7",
+          "stateHash": "4d9efd654042b5bb56ecf6b57c0d5575a5c2067aa12b91770fa28be1ba1cd278",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13755,7 +13755,7 @@
           "rngState": 1353675238,
           "logHash": "05b00b99a7e1a754922d67ae05d2244e40943495d5754e242b3da0c6d0fdfad6",
           "logCount": 183,
-          "stateHash": "6332f5c5fa9b35516bccba39127e258a6c0f3195848579c4962cc12fe79e318d",
+          "stateHash": "a3216f3746976db94bad273ea2070fdf5862a4e8838a79edad4bc577a836bfbd",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13917,7 +13917,7 @@
           "rngState": 3433429539,
           "logHash": "0a51566ecb599d69ab0027fbbdd0e74bb28bd8aa0180ccc205463ce92005da99",
           "logCount": 244,
-          "stateHash": "e85045e034550b8c4d93528bceef8eae914fd0bcae23ca3bf4150f4c456b88af",
+          "stateHash": "9c7e59f36910cc6bb3804812a29052c8969c708bbabaa45fd3239b9cf4425f6e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13951,7 +13951,7 @@
           "rngState": 970028056,
           "logHash": "bc27e27759646825e239430db9d72ad5e1b7e8c368c1830daab8f7fc9a1dde3c",
           "logCount": 261,
-          "stateHash": "3ba7d130ae333d0d54ebc8fa002b1bdf4a46fab2698b02010c5efb13e6436456",
+          "stateHash": "d60d585c6714d8a3afff33eb5ed6559e33db097421cb7a95101a1e2f81833635",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -13992,7 +13992,7 @@
           "rngState": 3745559224,
           "logHash": "4564c423f1ce535e4338e11de57ee8c1a41d6ffed99a8f9bad9266483ac49575",
           "logCount": 282,
-          "stateHash": "34143e5b3ad129ac1e4caff1e43f5ef1fdce5c339f35071abfa7aa79c87f77ef",
+          "stateHash": "ddf5a94efddac70defa551183a6b8f5b5ddd64015bfa8a7f6e73eb5fae02e572",
           "kinds": [
             "diceRolled",
             "cashChanged",
@@ -14035,7 +14035,7 @@
           "rngState": 1282157741,
           "logHash": "89f7fb0e95aac15d702a3d698944ca267e1b4418921f3b236b549d820cea7b67",
           "logCount": 301,
-          "stateHash": "aa3e5c3f90a72fbc9627244cbd8f423d39a4fbee686c672cbb942fe69488e632",
+          "stateHash": "e3cb8b9572066f0812c2c566cc678467b070a197d82f22d1517820b66162953b",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -14259,7 +14259,7 @@
           "rngState": 1850052214,
           "logHash": "f363a844669fce001fa528d33eedddb6209f0505f34947adb50ad12741dc0f66",
           "logCount": 413,
-          "stateHash": "4ee7e668221f79bc4bfc712a8027ff6f4675c9acaa8faa330ef100f4791e96b1",
+          "stateHash": "d354c20d7513c51b1ee6809caac48b487ccf492c6c7b134e8055b106ee5e8780",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -14457,7 +14457,7 @@
           "rngState": 586380874,
           "logHash": "7367d76a294e6a8760d684325705d2180e68cb2c28764dde15a8c0640bcefafa",
           "logCount": 496,
-          "stateHash": "53d6bf87619ab0c183595cdee32961a90f36a46e74809f44cccecb9dff6e36a0",
+          "stateHash": "9888f202a53667ee855fcc1455930a3c3e1d3c5c9985688dd346417d6ed19952",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -14631,7 +14631,7 @@
           "rngState": 3617676830,
           "logHash": "0ca2eb6e7417d34fc96c7614b16e12d92b0631169feb155e69b0cd5c8ab37869",
           "logCount": 585,
-          "stateHash": "dd9cfaf02bb46c324090f22fe5a4a71d6f501de793bbd661a92c0538f38ca754",
+          "stateHash": "64c3720ec0b37028b3cb9b95159fdbe20608cb9591134814c7e786648b5b8f01",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -14771,7 +14771,7 @@
           "rngState": 522439677,
           "logHash": "56897e18827f7c618ae8e10c8fc0518ddd452aa817a8ff850509a707452ce69e",
           "logCount": 654,
-          "stateHash": "ee8757a5e1e87508c6e5812f148a9ab91fd07fd831f1447f6d55ce504bbc5c4d",
+          "stateHash": "0fd4cccf6cdb4a4713bfaf30cf35176338121c50c19c430f30d9a4ff3c0bd57f",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -14828,7 +14828,7 @@
           "rngState": 2354005490,
           "logHash": "a181734a73c5f84e157fb3e0b0f704f3c5d95f4892ad0f9351d28300ec212812",
           "logCount": 664,
-          "stateHash": "e1c08ff9d1e1a6c9fd55ef7e3be1dcaa92bf272f7bea2dccaf22885db3b0dd0a",
+          "stateHash": "106b4850ba8f427163d75bc94c2334c3c7b4e8381a445e3e5aa2f2626174cfc2",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -15137,7 +15137,7 @@
           "rngState": 2226123096,
           "logHash": "9663e4cf79820652b5ae53f3af3b6cd78fde7bed5a1faaa46bd3c312921b16ee",
           "logCount": 820,
-          "stateHash": "f68e41e8652474318142fefd857db95beb176f748b6f06c340a23dbad874caa8",
+          "stateHash": "099f7279cb1efb07af3e1ca6664a4e02fd0856b138565ea0b7d97ece67682ef7",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -15363,7 +15363,7 @@
           "rngState": 2794017569,
           "logHash": "7524f3711f954b28fd84b6b1db8bc555186592c1f293638af8ddc62e49cadb43",
           "logCount": 925,
-          "stateHash": "e120fdce5718c6fba7182cc1861ae26fe88ddedbd29b9dcb5da906c1740a3a8d",
+          "stateHash": "e259a5e3e3ebbc2cb4155530e5f25029fd54f8fcd4e91cbf17c467bf67161e98",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -15817,7 +15817,7 @@
           "rngState": 1466405032,
           "logHash": "e26a90a2c388b127e7c2338af6b064df4f171c70916a5bbd2e0adc733098bb0e",
           "logCount": 1148,
-          "stateHash": "88e30a39c2afe4a07b7031514047ccf3149361996fb5767a45936a634883d59d",
+          "stateHash": "7b4d9f8e7dc19ca78e9e675e217162fb5999192675b2c1d114e45081c8295e69",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -15997,7 +15997,7 @@
           "rngState": 202733692,
           "logHash": "d4a53edada7a100c014d98af044edb3d6eb18e93ba6532411e6c5de35aa03155",
           "logCount": 1239,
-          "stateHash": "d6fadaa54ae25c8c035a7707482e6e3f7a5f9cb0e7175c6b9654cccce2438467",
+          "stateHash": "ca2f64393a6734bb613b036f8eaf3ea93cdb5c31a1836b0d4b71e893fac4e8a1",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -16155,7 +16155,7 @@
           "rngState": 3602524230,
           "logHash": "fb0d320a10a7e14786889f931d1d4c03689ce21153e369652218ad4cc41ce31a",
           "logCount": 1305,
-          "stateHash": "cc440571e347ce87ba428b690309c978eb0ba2ceb308c414c9dce0827ab9d088",
+          "stateHash": "9cdb0c42a045bb5b9bbfac69b43c809a6a9c244a8a4efd2050b7d2700387f9bd",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -16853,7 +16853,7 @@
           "rngState": 3474641836,
           "logHash": "22a3fbd1c6da4863975afe672f4c8a76631e582528fcca2cf8ee9b3e3f502a37",
           "logCount": 1634,
-          "stateHash": "fe72901a26ed4034d8535759ff968f07876415cc71153a4f0241abb58dc4a887",
+          "stateHash": "e8497c1985c8ed125181efe816e963e8d0d36e872241e26148a31ace4c730183",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17168,7 +17168,7 @@
           "rngState": 3978595112,
           "logHash": "83bf4151efc0637cadcbf86b35c721a6fa219b6aca2fadc791bbd166570e3177",
           "logCount": 1794,
-          "stateHash": "28e874d9e2962e2dc65edc2be2fcaa7cb53d21ff5381677ef01dfd15fe9cabb2",
+          "stateHash": "8329e679251dfc02f3e3c02608d2e1ffdc3f0212a6f9e6a831c1da6f2f8a40aa",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17364,7 +17364,7 @@
           "rngState": 2714923772,
           "logHash": "2cfb8171e8d0499fdf18f3a3be807123c945b68d4486f790620a33b22cbd794c",
           "logCount": 1874,
-          "stateHash": "02bbcb75705824a1103e0f94be98f55c3f9df9e10a8a1fe020d4643ac6ea4ffb",
+          "stateHash": "682b3dcde64adc09fd681cbaded10d517b94a2c9b7cdf31db5fe7f58e51b716a",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17459,7 +17459,7 @@
           "rngState": 296980090,
           "logHash": "cc430b1846c9c1c3bb7ec116af6e2fea0ed29c9f66ba4eb3c0f28a17a41357b2",
           "logCount": 32,
-          "stateHash": "8f156858f253225157fd113d9669545dce97b54d20930c21ca9db99e583bec88",
+          "stateHash": "a5141827ae1b410ddcd74b55b77889ec3a832eb3fd55765faf1956f523b4f81c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17488,7 +17488,7 @@
           "rngState": 2128545903,
           "logHash": "2e77958a872998a1b0d717db46479655bfba90aa5aa376703ec91c93ebc71187",
           "logCount": 37,
-          "stateHash": "bea0b798788707413092309d3ff358d0b6e68fa7c33b1cd7b1ad6fe7132710fa",
+          "stateHash": "f5bedb1e71ad1853e343be7205ae21b67b1de750e62956dfd01b71d138087c54",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17558,7 +17558,7 @@
           "rngState": 3512523337,
           "logHash": "b27f1f8d0a55572efa6e7ebca5655236c7ad165a43fc99b0af7d5be4f2172096",
           "logCount": 60,
-          "stateHash": "f9b50c24796fc7474918d9120a8c360c8ff8b3edc25cfd55eab5d364fe96f2c1",
+          "stateHash": "aab7fc4fb907c10ad1ba0ff4b93fe070050e397d53c65544a0c5c5884cfb6f14",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -17588,7 +17588,7 @@
           "rngState": 1049121854,
           "logHash": "167ea216baed96aecf7b162f8b5204394d0cf6f875ff7566fe563700445ce444",
           "logCount": 68,
-          "stateHash": "75d5f6efc16674d0051950448af7048815c8de49e8025ab5c6c0bab3c79b5aef",
+          "stateHash": "430d5879cd12692ecac1be032a125a7455a2e84b678937d4c3b775bd101cd1a9",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -17653,7 +17653,7 @@
           "rngState": 537592278,
           "logHash": "2828fa50ba9bd10bd796c432257fa29cf17a7d4075afe6e0bbcac0e61614e55d",
           "logCount": 92,
-          "stateHash": "7564db2f0e6c030a3b7f68b5645ea16223fdd0870e4f1a789b7dde0b933bbb8a",
+          "stateHash": "69f993b2bcf977f7744d872dd23ba1e4adc40b9704f573fa3d5ff2a3c8ba677d",
           "kinds": [
             "diceRolled",
             "marchArrived",
@@ -17690,7 +17690,7 @@
           "rngState": 2369158091,
           "logHash": "17510ecac7290b67662edeecd1107afa0c7dc30493e8c9d5e691b6e087714d54",
           "logCount": 97,
-          "stateHash": "ffd72ea661d145db0057bae85f12073693b4b304ebc421048e29b422ca8d8528",
+          "stateHash": "5b1772ffa6e56e63c26b1ccf3d76943104146fb910715bd1650fe8e1c02e9537",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -18163,7 +18163,7 @@
           "rngState": 3745559225,
           "logHash": "712377f8eac815a00346e27def407cfe39abee5a0f7e5d994917588e3974e14b",
           "logCount": 288,
-          "stateHash": "f6814abcecca0c803695c120108ea88109385a07021b88b8c27efa07b86be75a",
+          "stateHash": "60504f1a5a6e6a6e9f70c49d0e26f0e0988fc2d9a0517fae2ff7bf1d50340165",
           "kinds": [
             "diceRolled",
             "marchArrived",
@@ -18272,7 +18272,7 @@
           "rngState": 650322072,
           "logHash": "567058310b8dd4b2c285193337d53f04012571e1744dda64e173627e3141c343",
           "logCount": 344,
-          "stateHash": "a0b82fe2a8a9cb59da927b27c6b9a69631d089dcb45796c8c4380867dbb6319a",
+          "stateHash": "fcbaba2e864d1d1c1772329c570dd68ba55848e85889b05c85456a67975d0eaf",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -18326,7 +18326,7 @@
           "rngState": 2481887885,
           "logHash": "81ffa2caeade3af7ac597c7a2d434ae1f69d50e5f8a28650330f52bfbfbcfd45",
           "logCount": 353,
-          "stateHash": "8f88b08bbcdad2588862006bf3c2584a5555c2fdbfa134bf87a3af919efff045",
+          "stateHash": "f0c6fd4f3ae967c8a1b358ced0f06ba1e9981f38ed0883c5979b61f38ce64774",
           "kinds": [
             "diceRolled",
             "marchArrived",
@@ -19012,7 +19012,7 @@
           "rngState": 2290064294,
           "logHash": "8a2480396ea9b23d04d62449ff50be7bee5f35d9387db3ff3cfd5e1dc25aca98",
           "logCount": 659,
-          "stateHash": "d4156b36062dc928aaf19050d4ec8815785caaaa805bcc1624527e071d53fabe",
+          "stateHash": "b4cf48b0d56d810e15c1da2f776ea9726a6109049949f1fd914ce8ce9bb61837",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -19050,7 +19050,7 @@
           "rngState": 4121630107,
           "logHash": "9ebca70b7736ef43abae66469229f09a21e48e9964fe6c3e8e59b82c0f85a7ed",
           "logCount": 669,
-          "stateHash": "5b9de3e299c8feff9555b3113236e693860faade6f86f621ea94c900ce3b0f1d",
+          "stateHash": "62a800a36002a35b05c98909b929e18f8e570084b73cea1e29f493b0f635acfd",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -19955,7 +19955,7 @@
           "rngState": 202733693,
           "logHash": "7f554b3ede18ecfc59de31e2ec320aedb12ad446e1f0adbd8ae8975e2ffab285",
           "logCount": 1102,
-          "stateHash": "ef7a3cbc7929f06c127810cdecc0673a49df4809ef47618c42bb566a774c19e4",
+          "stateHash": "188398e77d5f39d531884549a8bc38f7c4d48ad0cf2fe8e40316f5356b170310",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -20240,7 +20240,7 @@
           "rngState": 2274911694,
           "logHash": "7dafdcbb9f024d2a8d31919e90e8ee4502f5b90561bcdbf5c581d721510314ad",
           "logCount": 1245,
-          "stateHash": "b90d59a00dab94bbbd843aa2ae9660300c9aa4985994c7e3b6f80786c963d17f",
+          "stateHash": "bd0d4cff6218f03bbd9a6e3f10d47bdaab8dd33cb952d3a0ad17372812b9bb58",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -20308,7 +20308,7 @@
           "rngState": 4106477507,
           "logHash": "1c5f0f7c647103d7815a5e01c258ed189f7d5176a2ca129bed3a52754a67ae69",
           "logCount": 1258,
-          "stateHash": "7d1a934d854ecbdf25f7e2097049687228cdf10e39170d9a06d07c37720e6cde",
+          "stateHash": "0d8dc078ebaf0d13b7bc7124e95b511bb225b7507d0eb7dba054f2540403ea25",
           "kinds": [
             "diceRolled",
             "jinnangDrawn",
@@ -21023,7 +21023,7 @@
           "rngState": 2714923773,
           "logHash": "a5d0c688e6ed96f4c51b322ee0d96b2d7641402b7e7374ec06e528335faf6482",
           "logCount": 1587,
-          "stateHash": "70df686f29247a0a6e89dc491de001dcc42d60c8bc76eb7aa4d44918e023a854",
+          "stateHash": "73776f79bb9ffd6ec21794350d39fb442b048361deab7fad71f05e147259898e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -21116,7 +21116,7 @@
           "rngState": 2083088103,
           "logHash": "43094c29687312fd85fae00e1e51536c3e503b91727d422802b972249a28777e",
           "logCount": 1633,
-          "stateHash": "8677dbbbf4256cdc54012e31fa85ed511bd2caca7356531baef0da90b30251ba",
+          "stateHash": "9698f566b908552c6e5547952659de0236b83c059abb639a2b5c5a5838c17a51",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -22074,7 +22074,7 @@
           "rngState": 1891264512,
           "logHash": "792fc3f540fe2e32283a3f1db2e243aaa7c0a43d70ffa7f50c2c1546420950cb",
           "logCount": 2066,
-          "stateHash": "8c60bdad23b9de09a4ebd8beb393b4b3e530e267d8a5a17fd507e387af810259",
+          "stateHash": "e164ea5a3d2b91bd6ec49579d9ec634fdf7aca5c85f7a46fc3021e9c43a91d01",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -22334,7 +22334,7 @@
           "rngState": 4290724798,
           "logHash": "557dc6c10e9bc34ca5234ca95e155c8aa1020f8d41fcdedb6977f2519144b50d",
           "logCount": 2202,
-          "stateHash": "b53470215ec5de2bebd92da29514d64f225c5e5600b6e29a75a4c33a13c1c33d",
+          "stateHash": "b419afe25b0a9a3e5be898f2de98ee1b0c1dcb562e8672e5ad8d9f0367fac676",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -22430,7 +22430,7 @@
           "rngState": 296980091,
           "logHash": "26d38fb9835d02d0887bfd972aa98e928c7f6f1ee71ed982afb782ec063fcb93",
           "logCount": 29,
-          "stateHash": "f14b2aa9a6c34cdff00b48650d927cca615b2ce281b6b1ac70b7112ba3ba7fe3",
+          "stateHash": "e632a8472c84f633e56b795a6603a6a0cc5ea0627fdaaa0a0059cd0431c6e8ac",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -22482,7 +22482,7 @@
           "rngState": 1680957525,
           "logHash": "dde79ac7726b50ff54845bdb82240ffcaa45c796f9f6839b80232c47d93d7659",
           "logCount": 48,
-          "stateHash": "f57c6a065b14a2598f868aec71f39bcc919c2b4b00b7e5397c0bf5a8d8b3ac9c",
+          "stateHash": "8beda3296bc2ab85bcc44f375216077de815ab2ee25c5b2f28bd183fe5305337",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -22522,7 +22522,7 @@
           "rngState": 3512523338,
           "logHash": "353ff271f25173e63c56a632371d069a28e882c44e5fa7bd374f920c430ca23b",
           "logCount": 53,
-          "stateHash": "572d20504af483e1fd14b8e1a86c28385b116760f395757320c152bd02ca8599",
+          "stateHash": "5e804d14f7e1ca6dead1ef25b27471fa7086f27308ad168810ba982b57e4733d",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -22548,7 +22548,7 @@
           "rngState": 1049121855,
           "logHash": "be39690b56eb0311f95cf67f69b413629ba0f59238d44892831c0bb7db717c0c",
           "logCount": 61,
-          "stateHash": "efe1fbbee0f9268ba4b239a1c8d8d389c3b9a7fbf5fc92df0fd8de1c781f2eb5",
+          "stateHash": "d45c851abd41c3571f2c3ca971c22cd531d232d285e70e2c522d9226c44d97e9",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -22608,7 +22608,7 @@
           "rngState": 3064934959,
           "logHash": "286b0e40b4d49aa628304f3cb066c9f74e26bde880b88b5cdf0c9915ea48f777",
           "logCount": 84,
-          "stateHash": "9b78a09650650cb32815ea399ab226306465fa235315d75449c7c6a258127f56",
+          "stateHash": "41750395162a739b5d94be56be423fdc62c539b4346b1e2c3937c5b077bc3616",
           "kinds": [
             "skillActivated",
             "propertyDamaged",
@@ -22648,7 +22648,7 @@
           "rngState": 601533476,
           "logHash": "6cf451923dc2254b4d9c48d8a800c6899ce8db79b400912f119533fea48a3736",
           "logCount": 95,
-          "stateHash": "916db3df9f788ccca7684cc6a69a28b28e97f09b570f52cd5cbf71c696d86379",
+          "stateHash": "362f8fc3a63669d5d6b0accd028820e09932ac5ba613f3cd016847d31000b011",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -22972,7 +22972,7 @@
           "rngState": 1033969255,
           "logHash": "c057043f621261d42717e88559ec8f6cc3db9a11a57bc4754e6efc5d19ff2e8b",
           "logCount": 232,
-          "stateHash": "53deafa3757dfcdf000f8ff294724cbe1c7493bbaf544e8621fcd38fd447079e",
+          "stateHash": "eab4a2d2aa25d033e6e871c5d0fc58a104a17ebae517bdccd01f4378898d87dd",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -23040,7 +23040,7 @@
           "rngState": 3177664753,
           "logHash": "4e9865e951affdd9edd133ab5db70d55fc47bf943bc72aa5a2a41af8b9934506",
           "logCount": 273,
-          "stateHash": "6da7b5a4aab1f41a731ca7b6b5a3bad78d2474f46c47a40d431c938777eefe18",
+          "stateHash": "0ab05bb124b319d5008347c3acb5b3e494bff0b115e79625029996434f0f7407",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -23415,7 +23415,7 @@
           "rngState": 650322073,
           "logHash": "3164bc0cd3d31dfce8b62f75a5b169bbdb7d477fafcb09b3663e7d3d22e5d45c",
           "logCount": 435,
-          "stateHash": "e4b738b51dd2a3e874e78c83afa22b922ebc227f2630c5f1d32d7239fb922a9d",
+          "stateHash": "98d79de870ddde1a54475d2220f947e00d7f32f9e614c8b1c4d101400bcd2271",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -23506,7 +23506,7 @@
           "rngState": 18486403,
           "logHash": "7c3a5715bccd84dcadbc5881268faf4d96dbcb725fc147baad675a0cecffa093",
           "logCount": 461,
-          "stateHash": "8f782db08d1e2c567106538ab36c2dde3d25761bac8041c021fc4ad1ce232b23",
+          "stateHash": "3f730e01d41318403a11282b65f8217aeacd5ac15dc60c5edfe6c280576af194",
           "kinds": [
             "jinnangPhaseResumed",
             "skillFired",
@@ -23585,7 +23585,7 @@
           "rngState": 3681618029,
           "logHash": "50a2c5b32b42448edfb420cb679ce434c0a5515ecfe6f86134fbf621191abfc5",
           "logCount": 527,
-          "stateHash": "fea82667c378ad2481e8e4deb37ba05ea5bb93d98df3ee9d195e0a66506f2b79",
+          "stateHash": "fdc5c74bb4047f5640ba795111664ed88d1a766b490d5aaddae1a124b36fb930",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -24126,7 +24126,7 @@
           "rngState": 2290064295,
           "logHash": "12515df2a1d328643318ca0fbd33c1ac6dca0521369ef969a0d271d97aef8c4d",
           "logCount": 777,
-          "stateHash": "e1a048072e06be429f57fd306a8420efe3e8de448a7d88497087c2181e156e36",
+          "stateHash": "3c948b305b6c886c74e3d7aa90133a0f96b7b5300d88585fdafb0ad576876a20",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -24280,7 +24280,7 @@
           "rngState": 3489794438,
           "logHash": "c3a35e23babe6175eeaa4f919360abded4c19f4f942bf7158587dc176361bad6",
           "logCount": 852,
-          "stateHash": "b2ce96e9ebe914328ace7fff5072d432f4ba2b004e31b1afd12ceea06b5c8595",
+          "stateHash": "037f216d690cc8383b0fef965f01a433fdb194d377c34a7fb645a66e04c80002",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -24408,7 +24408,7 @@
           "rngState": 394557285,
           "logHash": "2c74e804f2c394a721ac884717762b1377a84882d159513b1ec385d08cc4f72c",
           "logCount": 904,
-          "stateHash": "e671e8abf75a6b6ba077852cbc522dbd01b27dd70b412a132c9e8a6ff202b0d6",
+          "stateHash": "8f37628cacc85253bc8fd4699abaecd3c420311cfe3cc34495c868744272068d",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -24592,7 +24592,7 @@
           "rngState": 3425853241,
           "logHash": "e6e8ee60eaf2d0f821e987271f5f794c80e55369b79e396ab67a4d894940a877",
           "logCount": 983,
-          "stateHash": "0820363e72932dc427c49030ccb38e9f7cd0c211667bb247e5cb4db4b19892fa",
+          "stateHash": "7947de06b12d81468007482235d7d65a005180ff2209c70faba1c69006c20bec",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -24737,7 +24737,7 @@
           "rngState": 266674891,
           "logHash": "3617a60dc08ab0fbc17ab457927a34ce2538b2fd815ea0800bf24d2396294191",
           "logCount": 1055,
-          "stateHash": "7c0bb62fb0284a0f484c97652045a99c064555f4cad0c41fddc4b1dbc30b5904",
+          "stateHash": "186c4903bb89f8725ca8d0d06273aaac0c1d5f8a2d5f2281ee41b02177f56073",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -25199,7 +25199,7 @@
           "rngState": 507287079,
           "logHash": "ecc4d26068461368f29d46f52e10eed2ec1ac8504a9ee1c06418bcda88d45712",
           "logCount": 1264,
-          "stateHash": "56e4cf8b2d5acefa36cea9dcdb426a559c947046312a75da474863d0a001015d",
+          "stateHash": "aeb351f782368f0a3710242fb994eb9fe75d9a24635ed3337d5251a6c09891a9",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -25256,7 +25256,7 @@
           "rngState": 2338852892,
           "logHash": "2c3525aca74eda38f3e46d65256185bd2e18c7c63820adff84edc89b3403568b",
           "logCount": 1289,
-          "stateHash": "68e23137e0c01700f8941649c56f27baccca0dd3c0d2b723cad3cb2a5025af1e",
+          "stateHash": "c6d7655e20ba90ab0fe7f7f5774cc2f7006add8fc783bc0fecb9c0e003940f16",
           "kinds": [
             "jinnangAnnounced",
             "cashChanged",
@@ -25584,7 +25584,7 @@
           "rngState": 443345882,
           "logHash": "1935d9b8cef4b67d2014c5b011eee1ecda5aefe8911a9bb5805be68ff35ec56c",
           "logCount": 1436,
-          "stateHash": "84830a9efe5c2615351bd1a179c7aa06a427fc6f0bfcf3f8656942a09d5dd18f",
+          "stateHash": "e7ae07fce98b2da679026a738f4004df020c0563b05c6180f2c717787a7d84e8",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -25796,7 +25796,7 @@
           "rngState": 3410700641,
           "logHash": "958e90354506251fa7ab8cad8ca6ae44dd8f36de69d805fb320f54edcc3902b2",
           "logCount": 1536,
-          "stateHash": "28f1b526b5a430d26c01f9201e3c06c9663f0a0ce3f8d5918233aec808a82fb3",
+          "stateHash": "507c9a085776d2729e1cff86ee66a78ae8126adee5b849af50a0653f6d139311",
           "kinds": [
             "jinnangAnnounced",
             "skillSwapOpened",
@@ -26184,7 +26184,7 @@
           "rngState": 883357961,
           "logHash": "9dbe86dd4edb05e33d1d6ab76d93c1667e025d1e6e855c93b3b7daa8405e03bc",
           "logCount": 1719,
-          "stateHash": "5a0f96345630a6e1ef3ea504de7944bcb9c73af3d56a9c459decaf2ca8769167",
+          "stateHash": "0dcda91387195081f4547711ebcc6cff79b63f152db7eaebe0e16621f139a398",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -26380,7 +26380,7 @@
           "rngState": 3914653917,
           "logHash": "b50e0f8ea50b5839ea207dfbd9b5f9c9f7ccdc8592915fec2c86c58732b7571b",
           "logCount": 1803,
-          "stateHash": "a83175cf950e1128fa8bc20911cadfb787daba3fc86ed916f73ae8ac11eae41d",
+          "stateHash": "e92be86e3596ae01e151c0983a718fe5cf99ef46e84b96dec5c418101ec0bb7e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -26437,7 +26437,7 @@
           "rngState": 2128545905,
           "logHash": "0c44dea2ceaeb5548b8c25bba2dd0a5c59347333d21ccfbfdf9153b46218d412",
           "logCount": 23,
-          "stateHash": "5b1bfc6016c336df919d4b4d44e964892c05d2718533917757ef1bcffe21aa80",
+          "stateHash": "87e433250da234777e50eca0a23cdba39589138248f06b4790bbe6e728e65ae7",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -26464,7 +26464,7 @@
           "rngState": 3960111718,
           "logHash": "6a1903077196b1686c385a428ae7b9cf995e755e9f9d6144dc09fda075d9fecf",
           "logCount": 30,
-          "stateHash": "5213169cdc96f1fd30ba69eeb069565b66ad4629fa4aac0072cb5c6f45910de1",
+          "stateHash": "3cd03ba502a4d32c48403bdd4d8fd995ea359c3a11af227c96b1e80e6c9a4b33",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -26558,7 +26558,7 @@
           "rngState": 2248851999,
           "logHash": "1ef3f7357c02a430b6079e8125bcc2c6b0dbe3c6b794cd76925a65d58a4a2b95",
           "logCount": 53,
-          "stateHash": "e1f3e56d41bc062b19f12d8852dbb74a1a42a1c1d5c0e730016160c0b32e0872",
+          "stateHash": "89a18cdc3fa7463daa060bff0da52e197b6ee7c54dbcac305f73c4daa4f625da",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -26627,7 +26627,7 @@
           "rngState": 2433099290,
           "logHash": "49ac43b03c94a15399aa0589edaa985cc043fe0ca849953992da3c6de49da10c",
           "logCount": 76,
-          "stateHash": "58029cdc76cc902b874eaf0467115376589765905bfc4d858c98d2f028db4ece",
+          "stateHash": "d8d33a0ae124159a0134fef51ada34360aa8af3d2b07ee6fc2072f7df36a7a24",
           "kinds": [
             "diceRolled",
             "marchArrived",
@@ -26829,7 +26829,7 @@
           "rngState": 785780768,
           "logHash": "86be1772b6f921ca96ef23db6e4b5d5a52403e92bcbad293a6f3667c93cb06a2",
           "logCount": 150,
-          "stateHash": "b67fcdd6b7798fb71177dad3bb01fd6f19b13e2fd0850cebc05415a4ece9eee9",
+          "stateHash": "7d0c592074d174b444f986cf13c8b5f47ec7d980af70d3d59a64238d59970097",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -26956,7 +26956,7 @@
           "rngState": 3497370739,
           "logHash": "bb899d2f48beb1acf8e88686523eb5351311c1b4072ad374893749c1128f27e3",
           "logCount": 215,
-          "stateHash": "6822ee5a0f77a93f1da471b2c5b7968fc5b3d43275effe1b5c25a3ecb6955efd",
+          "stateHash": "6db1c3f5037f6863a84a1b9310bc8959d5dce431581c7919363fd6cbc1b8e3c7",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -27098,7 +27098,7 @@
           "rngState": 3177664754,
           "logHash": "dc11a1c2a4ed8afb20d47db7551a58f010cd04855d55b899358c257561840e24",
           "logCount": 282,
-          "stateHash": "1905bd4546afd73c04e591656375878effab86c7fc2dabe1cef2a13ed8c71c77",
+          "stateHash": "64ad734d6ea5dd84a6df27bc1f2955ae1f473ae5e5c8f7ebbc6b6b5f730fd933",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -27433,7 +27433,7 @@
           "rngState": 650322074,
           "logHash": "7b96278df66e5c2223d738f095ee3efd7e817306259c8d6d5f99229ddffa4014",
           "logCount": 431,
-          "stateHash": "d593104cc04a957db5ecb5c2da7f25263b2fb3f0e53b9d79576afca8dacc7523",
+          "stateHash": "8130df94ca02548720c1a9fbdc5bc67b0da55a973833611c7c1fddd7dcf35a85",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -27481,7 +27481,7 @@
           "rngState": 2481887887,
           "logHash": "f3e72d7b3f03f293cf980e7f5c45d83f88676b70b52b416ad8c3b99b3432c595",
           "logCount": 457,
-          "stateHash": "35e7f024c2dea48063f26481958f503072ec0b9d1364c467a5948efd22fadd47",
+          "stateHash": "6de263a783a4f23f32507af2f11a8c314556166bc6c52be83bcbfb1b18a2940c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -27529,7 +27529,7 @@
           "rngState": 18486404,
           "logHash": "2c110f2592b5498fc0d353042d4de418b0ab79aa9f5b34527b576dca25ecc2bf",
           "logCount": 487,
-          "stateHash": "11d4c464142cce7e92b42c083dda5673334214bd1821b07b8da653c445125eb7",
+          "stateHash": "0445044600905e2a37de92424dd0e087c7eca46fb84b4446503b52ab16ca2fc4",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -27849,7 +27849,7 @@
           "rngState": 2354005493,
           "logHash": "cac18db059dbb660fa46857531ce06a8f332dfa2e76d7945810267e60fc85d60",
           "logCount": 645,
-          "stateHash": "97df54f64989a56736ebd217f5fa0d6e552fe8cd1cc90a3ff9f0a38e96664832",
+          "stateHash": "6719daae37b3044ceac7389e8ff8c222ddcb799f5772f9d6fa4b3506244e8291",
           "kinds": [
             "jinnangAnnounced",
             "skillSwapOpened",
@@ -28276,7 +28276,7 @@
           "rngState": 3489794439,
           "logHash": "86444db8a2bdb7fb4d4198dcda7f9f7dd55e6e14f79999760f1fcf8f28180e9a",
           "logCount": 821,
-          "stateHash": "c4050e5f80cc11bcae8238df1b28f110ba0141c4929ce41a0434fbe0f10e923f",
+          "stateHash": "6154bfea6aae252a82cd02a3e2d0a0f5def768617279a70026a78fe267757af1",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -28466,7 +28466,7 @@
           "rngState": 2226123099,
           "logHash": "0d0664e8d0b495ce49ba7d0cc4051999790c9c09067ebcd3b05f768520eb747c",
           "logCount": 915,
-          "stateHash": "eb140ecb32fa478467e5d8e9bd8cf7b7877af8def7b0dd476c5d93a2b1f2d723",
+          "stateHash": "def5105cf48d50ab3f3b6dd107201328019b034a576b2d8044a4520f84729f47",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -29345,7 +29345,7 @@
           "rngState": 1075181553,
           "logHash": "81bc37de2d3b734d5d477059bdd8e8c37a678b3be54bf3cb43e927777a505724",
           "logCount": 1304,
-          "stateHash": "07da2dc92d19f2fb2501b47459fe700dbbd3720b4bdc090f6bbb2dbb0f605f44",
+          "stateHash": "5bd857e729a00008435d90a1e5e35fc8a3073de909ede7821d115ba5bb035b6a",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -29949,7 +29949,7 @@
           "rngState": 2147029302,
           "logHash": "e2b283c24ca219a045a26a263c92b3559e5865a9e32eef8f78ec363978d70b4f",
           "logCount": 1584,
-          "stateHash": "e093698b1b666fa131b5cbda69ee3560f14d1d75caa04f72a3f42aead08d1544",
+          "stateHash": "7a0ae0b52d4dcf83f0a8e9b55d4ecfbcb22b05b428e843ee42d4d4785efd9441",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -30072,7 +30072,7 @@
           "rngState": 3346759445,
           "logHash": "924b6c28f2d118808c7682d2d0390fc95c721910b16c111b04230875269d67f7",
           "logCount": 1649,
-          "stateHash": "a758a5f7fc85b5fa7a6a754d18abf705f382b16390fe5be9250d146628fb1331",
+          "stateHash": "fb6dee4afb23a24524cce775e27404b5f9f3915dcf28516983af57107a2a78ea",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -30703,7 +30703,7 @@
           "rngState": 1955205711,
           "logHash": "32c1810e95cbcad2cbfcee92bbecb78d90d929fcdbbff8321881233c85c35ae4",
           "logCount": 1931,
-          "stateHash": "244db161d240b0ca072eb68df6df7b557388e9e99b1cfe11bf83a98749684b14",
+          "stateHash": "a77ccaec9010a79326f521a9c9be12ef8ab76d6bce577b975823642593c487a9",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -31053,7 +31053,7 @@
           "rngState": 1891264514,
           "logHash": "0957b889969efc452f410515cd0e800803bec3c3c804f574d7bf4225c8a42e98",
           "logCount": 2111,
-          "stateHash": "3d02a58420fa207febb1457938e887da6824dd256e3e31b1fe6cb49a6b10a9f2",
+          "stateHash": "6cbc536b18e8311f1005c7eb1c4e33dcb00c4e50815ab5b0d8e8d4510f50b0e9",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -31271,7 +31271,7 @@
           "rngState": 627593174,
           "logHash": "58471abf47732a6e41edcf792c244ec57b7e4879d5f9d772b3876edf36ecef75",
           "logCount": 2194,
-          "stateHash": "8e3a176707cb41ea9dc9fd8e6453f7c7641f7c30d54e4b53441db514ea49bf14",
+          "stateHash": "3ef053877d14758a6909d567a206b25c956570719501ca9d09cc20e3ce3e76da",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -31333,7 +31333,7 @@
           "rngState": 2760381576,
           "logHash": "0580892c5c47af6cec487a301e286255af0cb0c5c170b4ac26f45b4390a0bef5",
           "logCount": 24,
-          "stateHash": "4ec5a785d85d9a9904e7a92cc0c2adff8c268427fa38224ad1b5c30d009e32fd",
+          "stateHash": "1a10cf2276a3ff31a21ed616d929639a68c5927cca850829c697ded8e8a6a8f3",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -31383,7 +31383,7 @@
           "rngState": 2128545906,
           "logHash": "5745bca0d6c7de66d59ab4a9adffb53de79ca0bd5d95afc7112652d58936ee3b",
           "logCount": 38,
-          "stateHash": "8b9527b08929134bd6d0973a94ab9f61679f7b99aca24228bc9f5ff342bb508b",
+          "stateHash": "580614f1e6749f9846afeaa28b73df8229a2f824df4776b2e485e89953efbe91",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -31450,7 +31450,7 @@
           "rngState": 3512523340,
           "logHash": "20a3d2ac032462a68ee393a02aa95dce5cb895e8c5c92c902f6f63712c06a917",
           "logCount": 69,
-          "stateHash": "000498763b421f4596a8bdcee111186a1d560723e34372efcf174c3a83a29c97",
+          "stateHash": "c604979cdda79489ad2fb83b6190484df8ef822b0d4463c09533471b3ad779b7",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -31486,7 +31486,7 @@
           "rngState": 1049121857,
           "logHash": "e8cfeae184370316dc260a35571615dc1e32c2538037f7e3d38c4b3adaab188c",
           "logCount": 74,
-          "stateHash": "a27449904be0e8620a97fc7e376502e7833556d7b91e1585c5477d7f3923c5bc",
+          "stateHash": "6e8421504c13d4c79f4e2b2707c243dccf9e4e77d2a1b034178630c8d9e99371",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -31533,7 +31533,7 @@
           "rngState": 3696770631,
           "logHash": "c260ea4c72dd2a8aec075cb8785390d2e1af600370874f2111c2841a50ff7b96",
           "logCount": 96,
-          "stateHash": "ad8c549cccf8b4c535c404e49f6079867b518c39cc9a57759060f1269aa2d54b",
+          "stateHash": "3cc4f44c94c2dc70eab66a6a9aace9fe1dcfa73d33dcf80c0c53a32b1b1b13da",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -31599,7 +31599,7 @@
           "rngState": 3064934961,
           "logHash": "c5c8e62c4d72a6a8b556a15b8a2b7deb3b2631abbb402b874e976628f995afd8",
           "logCount": 115,
-          "stateHash": "9d521b650c51f1a92e4f4f077ec8f91a9cf58d6f380aa32ecbfeefb552687563",
+          "stateHash": "c5a99fe0e9acefa1eaf09a1d0d15cbfa6de88e29364399002f6baffd4bcbc0b8",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -31836,7 +31836,7 @@
           "rngState": 2929476267,
           "logHash": "bf5a46fa1f412da6253366b231d0eba7d47d87b64b116132bfdb5ea6da570203",
           "logCount": 223,
-          "stateHash": "08cc14bba33aa5df846c36cabcd10f944566965be51b2e8735979141bd3de747",
+          "stateHash": "b6cd40b747fe2604b71b3b9d531def4c187d858008b8d17bb7dc8995a30d9533",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -31925,7 +31925,7 @@
           "rngState": 2297640597,
           "logHash": "9f688e0fbdbec6e40101e42f464ad30246cc10cd11e765b766d1df4eb5352059",
           "logCount": 265,
-          "stateHash": "2f3d082cc00ab32d5ad7759b131a80974e44b53b6364bd506b0b82948bd143db",
+          "stateHash": "1c30960707a37a452dff4bbda8cf8720297bfdd86ecc811623b5dd513fa0c384",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -32013,7 +32013,7 @@
           "rngState": 146368799,
           "logHash": "f52a0e62cca311b7f3d80f99df5d18ab062cd9f93df9af020dbf3aeded021c8d",
           "logCount": 308,
-          "stateHash": "2a015aa384da6515cf9e570a1c507758c9645a0defb1405c7ab042c0db278a6a",
+          "stateHash": "22521fa2b1acafba6496eb4a7958137a1258b740e4119b234866058218ac49f3",
           "kinds": [
             "diceRolled",
             "reactionOpened",
@@ -32312,7 +32312,7 @@
           "rngState": 2545829085,
           "logHash": "aedc46738582bb0e6f4ceda4cddcddd90a1921f6093310c0bdd40154bec72604",
           "logCount": 446,
-          "stateHash": "26c13f9e63eee4c328782e891e813ffe6e319dadf0e5567a26cd314d6f84b293",
+          "stateHash": "0874090c4f683b9d0d4b65069919cb7f9a96f3fcaa9eb3b0ffe76f9c370a12f6",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -32664,7 +32664,7 @@
           "rngState": 2481887888,
           "logHash": "24b574d5db08418a98abe27906f4d72db79552c8b21021b54839f5d5beb610e4",
           "logCount": 621,
-          "stateHash": "fed0b2ba1ba1e3d9ba66d346ea46c1765ceaa5271b19a0c50457f742d1e4a2de",
+          "stateHash": "ad0363e3ee50f7285e5874c1eed008e2076f215a39187c367a2b64e7ad326b9b",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -32806,7 +32806,7 @@
           "rngState": 3681618031,
           "logHash": "705ee43f2ca9d1a02ff99edc2d6bfaa0f245521fd75e90117de45f6f4931d719",
           "logCount": 692,
-          "stateHash": "524292ff35033a3cb81ea911b27563d020f633b3f45d86e460314440da997694",
+          "stateHash": "fdef05d85772f1df7f8135a4e358ca2f552843945c283c5a670cabdf91e1747f",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -33081,7 +33081,7 @@
           "rngState": 4249512504,
           "logHash": "1b87a8e12adc3c81718d7b3d3cd2b809fb77a09ca09b555f5aec747884943247",
           "logCount": 819,
-          "stateHash": "4ef18358a4f230cafb56f0275a9ef836220347ada478854133c97014efcc18e3",
+          "stateHash": "bef555aa5b9d98e1260cd5007c648648a3ad440f9f8fe21028a72427b99f5434",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -34102,7 +34102,7 @@
           "rngState": 3297970849,
           "logHash": "1cdd595d602143cf746e57566370756ea2e210851d8a584eac7778f927d9245d",
           "logCount": 1316,
-          "stateHash": "5ee5394ffe597f2be2e0e0f8d07001404a669c28ec575983130d0539af0baca6",
+          "stateHash": "be5c773c5e645b683e6a88d06e4cd381da723c49740abe62651356bb06f42a95",
           "kinds": [
             "jinnangAnnounced",
             "staminaChanged",
@@ -34400,7 +34400,7 @@
           "rngState": 2338852894,
           "logHash": "f3cb394d5b6876640df828418c7cbed3c2fab3f92145b01e8673ac2692c076a9",
           "logCount": 1458,
-          "stateHash": "35a68324cf764bc8711b2a2cb234d46249ba132f783352e8c11155fe188e1c2a",
+          "stateHash": "af9c99ba9590651102417d8a75173a439852d48691596ae3c5c2c27811a6e970",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -34499,7 +34499,7 @@
           "rngState": 1707017224,
           "logHash": "3d9683b6c276aefd2e1285ae12c42b373fb338e05475108282f5dbc5028ebcc4",
           "logCount": 1507,
-          "stateHash": "c06ec1123823d2b48c0a891c221ac68fe3608829a4fb97a3f9295810ee1d912e",
+          "stateHash": "f8c5bef895ca238e48f355950c31f492bb76bf284592cad424973f64af68c90e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -34793,7 +34793,7 @@
           "rngState": 2274911697,
           "logHash": "a807182b68522139b8e75118ddccd0a1facb4fb6e6d595783e5cb40e79d6ac11",
           "logCount": 1663,
-          "stateHash": "39eaa12790366ada074633dd85984932c59c5d6599cc9ad0940fab4dfd0458b7",
+          "stateHash": "8f77250e2af07128fa23bf304cc56613388a7b917b58c6b65e7a839df96170e5",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35370,7 +35370,7 @@
           "rngState": 947299160,
           "logHash": "06b0ac617ad1e9caefbbe87d6517fe3510f3845b2a101d37a05cf19cd429bd0f",
           "logCount": 1933,
-          "stateHash": "738d349ee5e68c26708ba3b12fab26ef73389bdd9cac9e61f29fe5ba620402cb",
+          "stateHash": "40704f2076411369cac6aa1216a4fe4b4a91ac095b77fb00bdef2ad87d7575c3",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35426,7 +35426,7 @@
           "rngState": 2760381577,
           "logHash": "03a44fb576948cd34d8a8369214f2ad25238d3f2e6490bab5eb645f24d64b46a",
           "logCount": 25,
-          "stateHash": "46b8c50f4e0a2564bb35c7bdd25136956d7f5823ba4d1add01a2a3852e291573",
+          "stateHash": "8ead230955db3cbcdb0a2e324c84f94153800780c4736b0fc934e8e3278be37c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35480,7 +35480,7 @@
           "rngState": 1496710237,
           "logHash": "7263c6c2de73ee7e88ac6d7bb03a6d86776f67c134b374041256a942ac7a4a97",
           "logCount": 35,
-          "stateHash": "1950b4071315d9263ad08c8b7b517e5dc7748640126d60b629817ecf8a7f6cec",
+          "stateHash": "3fcdf72beebd66d6c3f6a235e016f6e59027f01c528de02826f562661c79b1bb",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -35660,7 +35660,7 @@
           "rngState": 601533479,
           "logHash": "2f9eca5941d4b08f3778dd0497a1497976c0aafbc09e996315b6acef82a97399",
           "logCount": 92,
-          "stateHash": "526b834d5132ff16fd574f6f28db840267f1dd59321c111ed679b3e68c0739df",
+          "stateHash": "7a5b243eb5cfcc12ff646423dcbfe5813c5aabc0a8c9f53225923dd3f99f504e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35691,7 +35691,7 @@
           "rngState": 2433099292,
           "logHash": "d369c38258d3b6c99328dad7d014ce12b0153d52d453936e1af472471ede38bb",
           "logCount": 101,
-          "stateHash": "8231d30c311df59628ae8a54f8535e5ac15116455fb8a2d4eb40d274386118a3",
+          "stateHash": "15f6876d400c7ee6a4ab64f45b8501c3f9f4d282b06c4bcb590ad0ed77ae5d80",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35742,7 +35742,7 @@
           "rngState": 2049452110,
           "logHash": "3918779d5d1993b01f9143d61163ff41585c9718d1a77bd0e0d38949d6abd691",
           "logCount": 124,
-          "stateHash": "f896c2c312087ab8e0116f6140769cf0f92e00c1e373be56e5302d597dfc010c",
+          "stateHash": "60cc1803f52733ee55ba7699dffbc24246e66e79a7293cb9a5758011ff87114c",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -35935,7 +35935,7 @@
           "rngState": 4129206411,
           "logHash": "f22359b83a34458aa1450988f4a002d578171cf6a6fd1de2bdc5093c6086c195",
           "logCount": 202,
-          "stateHash": "01670872fe9a162581f4b12473a12139cfc833f363735af2b0052eab4dc9c0c0",
+          "stateHash": "8ac6e5de835d7b5d036bb5a55196b5b09337f615c0bb44cb1acc03e766443226",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -36017,7 +36017,7 @@
           "rngState": 3497370741,
           "logHash": "ff4126ce4d19c5eae2337342c8588244124db59f4b3b33e761635e1aebf32a8c",
           "logCount": 240,
-          "stateHash": "93ddbedb37685e44b398676da06e351f1cfaaa4a0a9607f7b1abb3b5f81acb3a",
+          "stateHash": "8cf84ec7a825f0cab28270ceb00a78fcad0fa83f9a01f214267529f225c0588d",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -36179,7 +36179,7 @@
           "rngState": 714263273,
           "logHash": "49b74d0b98a6cde7823b927fac3c3903c922cccd9d3978e391892cba0f900cc8",
           "logCount": 318,
-          "stateHash": "87155855a744e52b83c3737656076be5d65ab9de6cc3b6b6d4dfaefca7bf01d5",
+          "stateHash": "2925d626452152c63df233c2402482cc4b2224b9f0f9be26f93e46d4cc8f2be3",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -36467,7 +36467,7 @@
           "rngState": 3049782362,
           "logHash": "1777afc11e7ed84ff7def5865183920becc7a300cefc1d27619a365c9e9ec77c",
           "logCount": 452,
-          "stateHash": "db3c436d1937ccbeee4652673c16c3909dea187b942a9874bf9771300865e6d7",
+          "stateHash": "ba88f5647f76e8b93f178b1c59ddbb9432c8763e9ab5ac4138fcb8f5d25d1b05",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -36630,7 +36630,7 @@
           "rngState": 1722169825,
           "logHash": "8d77b1c1b1d35fe3f5be06287f2ea296ba79bea87acad2bf9461541ebece6b38",
           "logCount": 536,
-          "stateHash": "9cce7cc46e7034f3d234c56c6b246c64e84b7a28d599732c7b89d3ffc254a5f3",
+          "stateHash": "5dce4acb80ef9b526288a476520ba474da36da0f9a712e927c2b5386fecda4b7",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -36831,7 +36831,7 @@
           "rngState": 458498485,
           "logHash": "c4f0c5794dfb7acc773e7ee32625e3ecb26c05794a125dbac9e230900472a656",
           "logCount": 632,
-          "stateHash": "4433df7959bd640ec462bf082615baddd106c55144b2679018cfd7c32f9ae946",
+          "stateHash": "3d75ebc8100c727c1d1ff4f746574bc2c7ae6832590fc9c992f218dd7ae96815",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -36924,7 +36924,7 @@
           "rngState": 4121630111,
           "logHash": "56a44b7f97b73f47b4bcec3fe7f6e7bc944ad85a405e72d70e963ccb271fa8e9",
           "logCount": 673,
-          "stateHash": "2afe472b7c2f20899afa8f85eee4abdd0fe97280971f9e8ce36ee3d471dd503e",
+          "stateHash": "9260c32d06ef0307087583c763ebc3199ac7bbf36fba9c8651a197ae6605680a",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -37165,7 +37165,7 @@
           "rngState": 394557288,
           "logHash": "7d07008746a1758a6307cae89966c76e6e01d3e0f1a191cdedf4f2a6a8ec4763",
           "logCount": 789,
-          "stateHash": "fa3bfa547480bd42311fbfb421b253cade896369026959058760ba158913854e",
+          "stateHash": "93e7f50199534d14125fe1f3f5646634cfd9b5fd39ab4bf9e3eff9f835a4f0d8",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -38733,7 +38733,7 @@
           "rngState": 2842806171,
           "logHash": "7d68391627d76b38c1b3d1d1a506eb0d23adacc6d96a6404d258b43637ffc3c3",
           "logCount": 1561,
-          "stateHash": "bee7c47fbb09eea52c7d9e416e2a9628385f10f08cf7cc6cb5323c3be884d00b",
+          "stateHash": "35499d754e7b5fb4b54a49e66d1aedd5f163352fb9af72523bb775957882785b",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -38777,7 +38777,7 @@
           "rngState": 379404688,
           "logHash": "38231e2a92b109df9875e9491090c8dcb97264cf06e20b5ee72e6fe692f23161",
           "logCount": 1589,
-          "stateHash": "259ef20934ff081319fad00935d63a5935e152a70dac22f4677b50c7201dca49",
+          "stateHash": "b26ed0ff658450062bacb287bb595455411364e2cfe4b08a6c75203816976436",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -39366,7 +39366,7 @@
           "rngState": 819416767,
           "logHash": "89f3d62051e6e60b935030cffa536476325c5a02a84c95243d40beb210c606a4",
           "logCount": 1879,
-          "stateHash": "32c1c873582d38368c9b547af6bb25aed537f70fc68dd846929986377560faa0",
+          "stateHash": "214689103ed951d4bc8e21833b990fc658c9c41d31edec9b524c99a505a2a7ae",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40322,7 +40322,7 @@
           "rngState": 3027053462,
           "logHash": "d701135cda940c0c86c990e3b1f3a89f9921f11fef848196eb08df47b5aef073",
           "logCount": 2354,
-          "stateHash": "0fef1adc4198a414f245bc762adacc1007506b0f05ca6c8866476893aca3878f",
+          "stateHash": "81cdd05450a949a179e90965a35aa07d681d1f725ad430907a1c9a80d48af233",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40734,7 +40734,7 @@
           "rngState": 2963112265,
           "logHash": "d3355e6fd41b2d1eb2e6efa27ba98745ba094b1ff755ff468aa3799c05d812d8",
           "logCount": 2550,
-          "stateHash": "090f95b3dd5b5ccc73fe4687672e147a294f6dfb4495cfb27097498de5debe24",
+          "stateHash": "aa2c7ce11d108fa7cc6e4fea06253fa0f163bf16d1eae779b504ae7554f5ac17",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40779,7 +40779,7 @@
           "rngState": 499710782,
           "logHash": "6cae04bda8c66c20172f12187093f07a4d0cddcc596d8e081329b56a1d1a47c0",
           "logCount": 2573,
-          "stateHash": "42f44678eefef86dc1a85ed9133948c2a987769ab90a650af5fb0cb05cab74ae",
+          "stateHash": "d972a714d32557a65efeaae60fd804d35e28cd6a6216075b55ef73f52652f1f4",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40830,7 +40830,7 @@
           "rngState": 2331276595,
           "logHash": "b83af2b55b80f1498f537ce10741e3ec7da834459fbf3279828bea2062f9bd3d",
           "logCount": 2601,
-          "stateHash": "7c2bf631596d4e26c4697375ccceef33f0011ca79503137d80ac724ea97a632a",
+          "stateHash": "a2d0d5d590c42c22ad6fbd4bcf5bb8c5d4f7720a8f4e888c68402694b1101a77",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40928,7 +40928,7 @@
           "rngState": 296980095,
           "logHash": "2002be86a464b44f5aed8968c7930acee0ad40e596d248c728252cb291f1edb3",
           "logCount": 32,
-          "stateHash": "7186b21b6f62c2bb4a95e3619449eb3089925dfa6dbc5345ce67fdb7502bb2ac",
+          "stateHash": "06ac1ecc117c7343599b7b1b13c2f311222f6c8c747f650b23b42909d125a9c9",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -41021,7 +41021,7 @@
           "rngState": 3512523342,
           "logHash": "08cdb15804da5f08d7ef9e1d2054b9aa5f7b14007f314232cb81bb91c9d4d601",
           "logCount": 58,
-          "stateHash": "2792e9f5c24a1bba5f4f16dbee7b3adb193302059737c40909df0b4549e53931",
+          "stateHash": "4f98f9a1f08a4724dbc5029106775d676291d821283871fe03a0d03573a2971d",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -41050,7 +41050,7 @@
           "rngState": 1049121859,
           "logHash": "d50167dcf0155d006005100b95ef1ba7ad0e33fa94630b5bb2466dad202a0c43",
           "logCount": 65,
-          "stateHash": "de17eae08fcaa7a0057ad2efe3e716c935f3bdd8e2c6cac0da6ff1cda416b4fc",
+          "stateHash": "811f5fe9a8f36f91b2ab03f56f3b77c742a811a087f2511ba2879ef5e10f3deb",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -41150,7 +41150,7 @@
           "rngState": 1233369150,
           "logHash": "3dbd93dea289183ed6050c2c7b395ec82c04c3e70766a2d9eb0ad6750459aa5c",
           "logCount": 94,
-          "stateHash": "34b6dca6a49aa339c68437e2d839b5447447f8f0787cc41525ea2f83e5d85184",
+          "stateHash": "43d3c3f79f246fbc50bdafa934770526831b792938b5f27d255a5e17528c8030",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -41348,7 +41348,7 @@
           "rngState": 3249182254,
           "logHash": "fcc12e573e925041a23f4eb55f5a7f03d8c68414369d46c9f6a94dc41f816cb6",
           "logCount": 171,
-          "stateHash": "81f318d99ffe0b4287f10124e419dff9282a945473ca73b39001b5460a90d96a",
+          "stateHash": "7fdfb8286dbbd463dc6e44c57360236a87fde7c9094607bc27bf67b838459bba",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -41441,7 +41441,7 @@
           "rngState": 4129206412,
           "logHash": "cd47b7790edd10b8b2848db5859aded6abb0ea15ee277fe4302fdce7d2fbf240",
           "logCount": 201,
-          "stateHash": "426617b6e05eda65a8dc59ef7fabf0e4adf0bab38b48f4aa479b567ae347134c",
+          "stateHash": "29b07169ad922147a50839e28f26b274d15860eee7ea2eb523387fd46558a7ee",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -41577,7 +41577,7 @@
           "rngState": 1346098944,
           "logHash": "abaaa64ca7313e41d9c80c9664607d5bd8c9cc1c9c90f62dd0309951491a319a",
           "logCount": 266,
-          "stateHash": "fd3ac4d0d3c27058b32ce892e8fbd05632aad5407a572543c4167a2d8c5755a3",
+          "stateHash": "0d990db4c748575a02462d77db40e9914a05d149501e7f66c21efeb1e2ad59cf",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -42097,7 +42097,7 @@
           "rngState": 3617676836,
           "logHash": "bd6357e421ddb1e21512299a9af4315607ed855358ffee2556b29e93b4c0a98c",
           "logCount": 460,
-          "stateHash": "c19a4e28a4231232f2f33a5f2993253c05b65f69f03b61b0e291bb64453e0662",
+          "stateHash": "8f8c19dedf03f4e05980be246f7f7298e0c630aa52ebee9f353b81aa3a280707",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -42318,7 +42318,7 @@
           "rngState": 3553735639,
           "logHash": "01cf985061c4b6de15e239530c02c333e038976f572d2fe84268f42423b56e57",
           "logCount": 551,
-          "stateHash": "75314922cc24ff6e558ad9a93f67e8a3ef55b628708d3a4605611e0a1b6a3813",
+          "stateHash": "fff904a2ba2086cb8263917bd30a8ebfd5df303b51da1c4ff89d6e307025086e",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -42984,7 +42984,7 @@
           "rngState": 898510565,
           "logHash": "3b4dbc2daa610626932ae3df9e0120e6d5226d445a9455e90034d76f14084689",
           "logCount": 819,
-          "stateHash": "aa2146968f2fdb097740032119332b6e64761c57429d1a5e4ba9dc8392063406",
+          "stateHash": "cfcfe4242e8561f41ac5c02fa8add8bc61d1b57138529aaf948200b816d2fb42",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -43695,7 +43695,7 @@
           "rngState": 1075181556,
           "logHash": "69916ed5d074c5b5834219b04e740dca90c2e49c7afa8ebeb067115d89cf1a92",
           "logCount": 1087,
-          "stateHash": "14708bd6d4061d600f39cb210b07bd5de2ab6efc723f781003b47646deb9e807",
+          "stateHash": "d55d890336753e7b89444338ac546f571436fc824260099b8bf6fff930be2717",
           "kinds": [
             "jinnangPhaseResumed",
             "diceRolled",
@@ -43773,7 +43773,7 @@
           "rngState": 443345886,
           "logHash": "db6deab54e9bc722fa3a3f4ad64ccb882c33732cfcb0f809a024efe2b4dbde00",
           "logCount": 1128,
-          "stateHash": "750298608edd48faf90f346d3fac458b76252f1feb11e44d3e7ec358f2a629dc",
+          "stateHash": "866a1c6afe1970b001f2b09518b3aba1bf289b45956b9783e88121775d5fa67e",
           "kinds": [
             "jinnangAnnounced",
             "jinnangPhaseResumed",
@@ -44009,7 +44009,7 @@
           "rngState": 947299162,
           "logHash": "006bb69645ad703ecf2bf8a71cd6a487d6963cc39137306833aabb0b37ab83f2",
           "logCount": 1223,
-          "stateHash": "ddfa27e2dc8e73de968bb2344cf897cc3710d343be2a8da14cd740cae94f9d92",
+          "stateHash": "5c5f1f38e9ec9206f9fa7706fe1f2e9a6f67fbc84ec2a43d163450fb1402acc2",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -44133,7 +44133,7 @@
           "rngState": 2147029305,
           "logHash": "a0fdeaf8618267499d2ae7b9ea032c7566ba7636ca98f64e3c84765cb6e0dc0a",
           "logCount": 1271,
-          "stateHash": "42be1a30c7eaa7d9565c300ae5edc299e5b837bd66d183fb5c5d210bb9523f02",
+          "stateHash": "18e3b2458dee7e6ed2e35581bd118b9e95f62868de1a2cdaeb544299e1faf807",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -44169,7 +44169,7 @@
           "rngState": 3978595118,
           "logHash": "b98c640bbf37b7388a9d67fd16b30f4f3025a1b79ecce09d1358d1b6e775ce56",
           "logCount": 1298,
-          "stateHash": "e7173fc823f4c39f4e9a36eaead2502a1296a3de3a874ee06e9c4b5566adfc30",
+          "stateHash": "21aed3ef8c2d66f75e313ac1208574157f706ae3a5150c1345d2194aeb5de57e",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -44280,7 +44280,7 @@
           "rngState": 3346759448,
           "logHash": "a39f66418684d7f4b98f0b31477aa6026491d07c2c5f35bc968c99618481974b",
           "logCount": 1354,
-          "stateHash": "4029eac33b91972057c046ead199c69cb9afb7c98b9fd3b458c9ba129057181d",
+          "stateHash": "735b528d24496375e455d651d4655b69a3703a65d219da5d415f79811b0f9dee",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -44547,7 +44547,7 @@
           "rngState": 3914653921,
           "logHash": "0f91eb2de02d1ecc1f27bb4d6c2af1ed010d8352c5c529ec24c13d8ceb02c8b7",
           "logCount": 1458,
-          "stateHash": "b41b52d47581b15bb388e68320cb725c679813fcbfc81325c8e668dcb317aa38",
+          "stateHash": "30333f0ca71805ee75ec13dfa1916b17ed994e12cf895e560f170f85fd6edd69",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -45031,7 +45031,7 @@
           "rngState": 59698704,
           "logHash": "45c707d3c762dc96edda30660e987beba84f348c1f860782523592ff2c14de78",
           "logCount": 1653,
-          "stateHash": "699b3433dd1f6c3e47469f4caf635ac73e176796bf19157f64d949b77bef1bbb",
+          "stateHash": "5758c0908ecb05ccea7a428b2562306084b07abf362a34a4ba49dce2b6c41484",
           "kinds": [
             "jinnangAnnounced",
             "staminaChanged",
@@ -45202,7 +45202,7 @@
           "rngState": 2459158990,
           "logHash": "6daebb487b17ed16f1c855d98c626a69f2fdf5b8652bfe8e218b7807f947d23b",
           "logCount": 1726,
-          "stateHash": "ed2d659313eacca9c53ad99fa66f4481d30fcba3db182ed87ef5cb43aefb3049",
+          "stateHash": "f27f0be5a57cb9e3af5525abe061a7163de444bdad69507eae600a77219fc217",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -45494,7 +45494,7 @@
           "rngState": 4226783606,
           "logHash": "2ea814a5365afc5455c160c8153cf19fc3d5133a12ff8548f644d980e0224aa3",
           "logCount": 1849,
-          "stateHash": "1b6ad97b19857fcb5c9ec42743a846ab91d7d293df2c7a7f8cc6916473bf3902",
+          "stateHash": "22409190b4cbc6de912325d3e1c94e9a53505260ea0fdd47289c76f803a0c80a",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",

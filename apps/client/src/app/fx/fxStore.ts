@@ -160,8 +160,6 @@ interface FxState {
   showPublicCards(cue: PublicCardsCue): void;
   dismissPublicCards(): void;
   treasureExploration: TreasureExplorationEvent | null;
-  /** 落格探宝入队即登记，结果读完或演出作废时释放。 */
-  pendingTreasureExplorations: readonly TreasureExplorationEvent[];
   /** 出牌指示线(#281 P2-E)。 */
   jinnangLines: JinnangLineFx[];
   /** 窥探弹层(#575):null=关闭(关闭即清,无任何残留)。 */
@@ -208,8 +206,6 @@ interface FxState {
   revealPeek(ev: Omit<PeekFx, "id">): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
-  queueTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
-  settleTreasureExplorations(events: readonly TreasureExplorationEvent[]): void;
   showTreasureExploration(event: TreasureExplorationEvent): Promise<void>;
   dismissTreasureExploration(): void;
   /** 金圈一拍(技能施展定音,#850)。 */
@@ -261,7 +257,6 @@ export const useFxStore = create<FxState>()(
     publicCards: null,
     pendingPublicCards: [],
     treasureExploration: null,
-    pendingTreasureExplorations: [],
     jinnangLines: [],
     peek: null,
     marching: new Set<string>(),
@@ -333,21 +328,6 @@ export const useFxStore = create<FxState>()(
       setTimeout(() => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })), FX.sealMs);
     },
 
-    queueTreasureExplorations(events) {
-      if (events.length === 0) return;
-      set((s) => ({ pendingTreasureExplorations: [...s.pendingTreasureExplorations, ...events] }));
-    },
-
-    settleTreasureExplorations(events) {
-      if (events.length === 0) return;
-      set((s) => {
-        const remaining = s.pendingTreasureExplorations.filter((event) => !events.includes(event));
-        return remaining.length === s.pendingTreasureExplorations.length
-          ? s
-          : { pendingTreasureExplorations: remaining };
-      });
-    },
-
     showTreasureExploration(event) {
       finishTreasureExploration?.();
       return new Promise<void>((resolve) => {
@@ -355,7 +335,6 @@ export const useFxStore = create<FxState>()(
           clearTimeout(timer);
           finishTreasureExploration = undefined;
           set({ treasureExploration: null });
-          get().settleTreasureExplorations([event]);
           resolve();
         };
         const timer = setTimeout(finish, FX.treasureExplorationMs);
@@ -529,7 +508,6 @@ export const useFxStore = create<FxState>()(
         publicCards: null,
         pendingPublicCards: [],
         treasureExploration: null,
-        pendingTreasureExplorations: [],
         jinnangLines: [],
         peek: null,
         marching: new Set<string>(),

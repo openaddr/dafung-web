@@ -177,13 +177,13 @@ export const EVENT_TIERS = {
   cashChanged: {
     fold: "must-fold",
     fx: "presented",
-    why: "被动经济结算逐条累加(delta 带符号)+落格表现态相邻回填(supply 金额/tax/stock 破产标记)",
+    why: "按带符号的 delta 更新现金，客户端按结算原因展示收支",
   },
   // ── 珍宝族 ──
   treasureExplored: {
     fold: "declarative",
     fx: "presented",
-    why: "公开落格探宝的两枚骰点和得失，珍宝入册仍由 treasureGained 落账",
+    why: "公开探宝的两枚骰点和得失，珍宝入册随 treasureGained 更新",
   },
   treasureGained: {
     fold: "must-fold",
