@@ -114,35 +114,24 @@ describe("关中图城池落格", () => {
     expect(e.activeIndex).toBe(ownerSeat);
   });
 
-  it("珍宝城先拼点探宝，随后开放购城", () => {
-    const e = startGame();
-    march(e, 2, 1); // 辽东
-    const settlements = e.gameEvents
-      .map(({ kind }) => kind)
-      .filter((kind) => kind === "treasureExplored" || kind === "landingResolved");
-    expect(settlements).toEqual(["treasureExplored", "landingResolved"]);
-    expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: "prop-liaodong" });
-  });
+  it.each(["prop-liaodong", "prop-xiapi", "prop-hangu", "prop-shangshi"])(
+    "到达 %s 按无主城处理",
+    (propertyId) => {
+      const e = startGame();
+      const city = map.board.tiles.find((tile) => tile.propertyId === propertyId)!;
+      const { cash } = e.activePlayer;
 
-  it("商市城先按行情收支，随后开放购城", () => {
-    const e = startGame();
-    const { cash } = e.activePlayer;
-    march(e, 3, 1); // 襄平
-    const swing = Math.abs(e.activePlayer.cash - cash);
-    expect(swing).toBeGreaterThanOrEqual(100);
-    expect(swing).toBeLessThanOrEqual(200);
-    expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: "prop-shangshi" });
-  });
+      march(e, city.index - 1, 1);
+
+      expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId });
+      expect(e.activePlayer.cash).toBe(cash);
+      expect(e.gameEvents.some(({ kind }) => kind === "treasureExplored")).toBe(false);
+    },
+  );
 });
 
-describe("地图的固定事件", () => {
-  it("关中受禅台按普通城装载", () => {
-    const tile = map.tiles.find(({ name }) => name === "受禅台");
-    expect(tile).toBeDefined();
-    expect(tile!.event).toBeUndefined();
-  });
-
-  it.each(["blessing", "jinnang", "fate"])("拒绝非法 event %s", (event) => {
+describe("地图格型", () => {
+  it.each(["treasure", "market"])("拒绝城池配置 event %s", (event) => {
     const tiles = [{ ...guanzhongData.tiles[0], event }];
     expect(() => loadMap({ ...guanzhongData, tiles })).toThrow(/event/);
   });

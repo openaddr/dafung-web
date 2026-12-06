@@ -5,8 +5,8 @@
     "format": 1
   },
   "guanzhong#4": {
-    "medianRounds": [52, 86],
-    "bankruptRate": [0.02, 0.03],
+    "medianRounds": [60, 100],
+    "bankruptRate": [0, 0],
     "format": 1
   },
   "zhongyuan#2": {

@@ -268,14 +268,11 @@ describe("破产清算", () => {
     const nextSeat = (debtorSeat + 1) % e.players.length;
     const capital = e.board.at(debtor.capitalIndex);
     const { propId } = giveSellableCity(e, debtor);
-    const market = e.board.tiles.find((tile) => tile.event === "market")!;
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["横征暴敛"], []);
     e.gainSkill(debtorSeat, "huogong");
     setCash(e, debtorSeat, 50);
-    placePlayer(e, debtorSeat, market.index - 1);
-    pinDice(e, "march", [1]);
-    e.submitCommand({ type: "rollAndMove" });
+    expect(e.settleMarketSwing()).toBe("liquidating");
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     expect(e.pendingDebt).toMatchObject({ creditor: null });
 

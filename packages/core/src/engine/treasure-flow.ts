@@ -1,8 +1,4 @@
-// 珍宝+城主交涉域(#322,ADR-0019 委托式拆分):抽宝拼点(drawTreasureAt,珍宝城落格
-// 固定事件位本体,#825)与城主交涉(resolveTreasureOwner)。域逻辑=自由函数,首参接
-// GameEngine 直接读写引擎状态;与数据表 treasures.ts 分层(流程≠数据)。托管交割在
-// bankruptcy.ts(#321),本域经 g. 壳上薄委托
-// 往返消费,不在本模块重复实现。
+// 抽宝拼点与城主交涉。珍宝交割和清偿共用 bankruptcy.ts 的结算。
 import type { GameEngine } from "./authority";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
 import { findHolding } from "./player";
@@ -14,10 +10,7 @@ import { skillDieFaces } from "./skills";
 import type { Player } from "./model";
 import { seatTreasureOf } from "../protocol/seat-record";
 
-/** 抽珍宝并拼点判定(珍宝城落格固定事件位,#825 自 ADR-0024 链尾挂件迁来:探宝先于
- *  交易链,链中清算/破产不再抑制探宝——本函数结算完即返,回合收口与交易链续跑归调用方
- *  (movement-flow `resolveCityEvent` 经壳上 g.drawTreasureAt 薄委托消费,解毕续跑交易链)。
- *  牌堆空时宣告「已被搜刮一空」，交易链照常。 */
+/** 抽珍宝并拼点，回合由触发方推进。牌堆为空时公开提示。 */
 export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string): void {
   const seat = g.players.indexOf(mover);
   const tileIndex = mover.position;
@@ -26,7 +19,7 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 至「${sourceName}」,珍宝已被搜刮一空`,
+      `${mover.guohao} 在「${sourceName}」探宝，珍宝已被搜刮一空`,
       `treasureEmpty player=${mover.id}`,
     );
     return;
@@ -98,7 +91,6 @@ export function resolveTreasureOwner(
   if (action.type === "skip") {
     g.logEvent("system", owner.guohao, `${owner.guohao} 不交易`, `treasureSkip owner=${owner.id}`);
     g.treasureVisitor = null;
-    // 不交易也是交涉终端:收口结束回合(探宝已在落格固定事件位先行,#825)
     g.endTurn();
     return;
   }
@@ -184,7 +176,5 @@ export function resolveTreasureOwner(
     price > 0 ? -price : undefined,
   );
   g.treasureVisitor = null;
-  // 直付成交结束回合(探宝已在落格固定事件位先行,
-  // #825 迁移:链中清算/破产不再抑制探宝——它先于本交涉已结算;链尾探宝钩子已拆除)
   g.endTurn();
 }

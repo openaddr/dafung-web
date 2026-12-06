@@ -52,8 +52,7 @@
       "buildCost": 900,
       "tradeMult": [1, 1, 1, 1],
       "valueByLevel": [900, 1260, 1620, 1980],
-      "tradeAdd": [100, 200, 400, 800],
-      "event": "treasure"
+      "tradeAdd": [100, 200, 400, 800]
     },
     {
       "id": "prop-shangshi",
@@ -65,8 +64,7 @@
       "buildCost": 900,
       "tradeMult": [1, 1, 1, 1],
       "valueByLevel": [900, 1260, 1620, 1980],
-      "tradeAdd": [100, 200, 400, 800],
-      "event": "market"
+      "tradeAdd": [100, 200, 400, 800]
     },
     {
       "id": "prop-linzi",
@@ -90,8 +88,7 @@
       "buildCost": 1500,
       "tradeMult": [1, 1, 1, 1],
       "valueByLevel": [1500, 2100, 2700, 3300],
-      "tradeAdd": [200, 400, 800, 1600],
-      "event": "treasure"
+      "tradeAdd": [200, 400, 800, 1600]
     },
     {
       "id": "prop-wujun",
@@ -223,8 +220,7 @@
       "buildCost": 900,
       "tradeMult": [1, 1, 1, 1],
       "valueByLevel": [900, 1260, 1620, 1980],
-      "tradeAdd": [100, 200, 400, 800],
-      "event": "treasure"
+      "tradeAdd": [100, 200, 400, 800]
     },
     {
       "id": "prop-ziwu",

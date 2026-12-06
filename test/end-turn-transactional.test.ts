@@ -7,6 +7,7 @@ import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig, TurnPhase } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
+import { placePlayer } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -83,10 +84,9 @@ describe("endTurn 收口边界事务性(#649)", () => {
     const skillId = registerBrokenTurnEndSkill();
     const e = prepared();
     e.gainSkill(0, skillId);
-    const mover = e.activePlayer;
-    const plain = e.board.tiles.findIndex((t) => t.event !== "treasure"); // 落普通城:交涉终端=直 endTurn(#825 移交清单:T2 起旧判定已空转,T3 改读 event)
-    mover.position = plain;
-    e.treasureVisitor = { def: MAP.properties[0]!, ownerIdx: e.activeIndex };
+    const def = MAP.properties[0];
+    placePlayer(e, e.activeIndex, e.tileIndexOfProperty(def.id));
+    e.treasureVisitor = { def, ownerIdx: e.activeIndex };
     e.turnPhase = "AwaitingTreasureOwner";
     expect(() => e.resolveTreasureOwner({ type: "skip" })).toThrow(/未知效果/);
     expect(e.treasureVisitor).toBeNull(); // 载荷已清(域收口范式原样发生)

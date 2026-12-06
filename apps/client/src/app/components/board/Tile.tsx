@@ -1,11 +1,10 @@
 // 城池图稿用于 Canvas 贴图源及单独的城池缩略图，交互触区由 BoardCityTargets 承接。
 import { memo, useId } from "react";
-import type { TileEvent } from "@dafung/core/engine/board";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CityBurningBadge } from "./CityBurningBadge";
 import { CITY_PLAQUE, cityPlaqueSize } from "./city-art";
-import { CITY_EVENTS, type CityScene, type TileVisualState } from "./city-scene";
+import type { CityScene, TileVisualState } from "./city-scene";
 import { Building } from "./tile-building";
 
 const colors = Theme.cityArt;
@@ -247,32 +246,6 @@ function CandidateSeal({ order }: { order: number }) {
   );
 }
 
-function EventSeal({ event }: { event: TileEvent }) {
-  return (
-    <g>
-      <rect
-        x={44}
-        y={-9}
-        width={20}
-        height={20}
-        rx={3}
-        fill={rgba(Theme.lacquer)}
-        stroke={rgba(colors.plinthEdge)}
-      />
-      <text
-        x={54}
-        y={7}
-        textAnchor="middle"
-        fontFamily="var(--font-title)"
-        fontSize={17}
-        fill={rgba(Theme.paper)}
-      >
-        {CITY_EVENTS[event].mark}
-      </text>
-    </g>
-  );
-}
-
 export const Tile = memo(function Tile({
   tile,
   tier,
@@ -311,7 +284,6 @@ export const Tile = memo(function Tile({
       {state.capitalCandidateOrder === null ? null : (
         <CandidateSeal order={state.capitalCandidateOrder} />
       )}
-      {tile.event === undefined ? null : <EventSeal event={tile.event} />}
     </g>
   );
 });

@@ -79,7 +79,7 @@ describe("事件流(#384):诸侯被动技击发 skillFired", () => {
       const path = MAP.board.computePath(tile.index, steps, mover.capitalIndex);
       if (path.passedCapital) return false;
       const land = MAP.board.at(path.landIndex);
-      return land.event == null && land.propertyId != null && e.findOwner(land.propertyId) == null;
+      return land.propertyId != null && e.findOwner(land.propertyId) == null;
     });
     expect(target).toBeDefined();
     t.place(seat, target!.index);
@@ -108,8 +108,7 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
     // 布场(#1388 城目标域):射程内给对手授一座 Lv>0 城(placePlayer 布距离 + grantProperty)
     const victim = e.players[otherSeat];
     const spare = e.board.tiles.find(
-      (t) =>
-        t.event == null && t.propertyId != null && e.board.distance(user.position, t.index) <= 5,
+      (t) => t.propertyId != null && e.board.distance(user.position, t.index) <= 5,
     )!;
     grantProperty(e, otherSeat, spare.propertyId!, 2);
     e.turnPhase = "AwaitingJinnang";
@@ -202,7 +201,6 @@ describe("事件流(#384):体力变更 staminaChanged", () => {
 
 describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat", () => {
   it("跳过回合:标记回合不产 skip 事件;下回合到点消费产出 [turnEnded, turnSkipped, turnStarted]", () => {
-    // seed 3(ADR-0034 重钓):双都城皆普通城(凉州/剑阁),回合收尾不带链尾探宝事件干扰断言
     const e = makeEngine(3);
     finishSetup(e);
     const t = testEngine(e);
@@ -358,7 +356,7 @@ describe("事件流(#385 缺口 3):行军路径随事件 marchArrived.path", () 
       const path = MAP.board.computePath(tile.index, die, mover.capitalIndex);
       if (path.passedCapital) return false;
       const land = MAP.board.at(path.landIndex);
-      return land.event == null && land.propertyId != null && e.findOwner(land.propertyId) == null;
+      return land.propertyId != null && e.findOwner(land.propertyId) == null;
     });
     expect(target).toBeDefined();
     t.place(seat, target!.index);

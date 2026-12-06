@@ -102,16 +102,11 @@ describe("对局日志现金对账(#617)", () => {
     const mark = e.log.length;
     const cash0 = e.players.map((p) => p.cash);
 
-    // S1(魏回):落无主珍宝城,买不起 → 落格探宝先行(#825)Lv1 拼点恒成得宝(无现金流),自动不购收口
-    // (现金临时压 0 触发自动不购,落格后即还原——账外对冲,S4/S7 的现金编排不受扰)
-    wei.cash = 0;
+    // S1(魏回):抽得 1 级珍宝并结束回合，得宝只入资产账。
     e.treasureDeck = [tr("probe-t", 1)];
-    const tTile = e.board.tiles.find(
-      (t) => t.event === "treasure" && !e.takenCapitalIndices.has(t.index),
-    )!;
-    testEngine(e).landActiveAt(tTile.index);
-    wei.cash = START_CASH;
-    passJinnang(e); // 探宝毕+自动不购收口 endTurn → 蜀
+    e.drawTreasureAt(wei, "探宝测试");
+    e.endTurn();
+    passJinnang(e);
     expect(wei.treasures.map((t) => t.id)).toEqual(["probe-t"]);
     const gain = rowOf(e, "treasureGain", "probe-t");
     expect(gain.amount).toBeUndefined(); // 得宝=资产入册,估价不入现金账

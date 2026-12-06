@@ -129,7 +129,7 @@ describe("回合与胜负", () => {
     finishSetup(e);
     passJinnang(e).rollAndMove();
     expect(e.presentation.lastRoll).not.toBeNull();
-    expect(e.presentation.lastMove).not.toBeNull(); // 掷骰后已移动(落 TreasureCity 会同步探宝 endTurn 回 Roll,属正常)
+    expect(e.presentation.lastMove).not.toBeNull(); // 掷骰后已移动
   });
 
   it("endTurn 不清空 lastRoll/lastMove(doRoll 动画依赖;防回归)", () => {
@@ -332,7 +332,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => t.event == null && e.findOwner(t.propertyId!) == null)!;
+    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
     const def = e.catalog.get(tile.propertyId)!;
     testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
     expect(e.turnPhase as string).toBe("AwaitingDecision");
@@ -344,7 +344,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => t.event == null && e.findOwner(t.propertyId!) == null)!;
+    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
     const def = e.catalog.get(tile.propertyId)!;
     const owner = e.players.find((p) => p !== mover)!;
     owner.properties.push({
@@ -368,7 +368,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => t.event == null && e.findOwner(t.propertyId!) == null)!;
+    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
     const def = e.catalog.get(tile.propertyId)!;
     const owner = e.players.find((p) => p !== mover)!;
     owner.properties.push({
@@ -412,7 +412,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const me = e.activePlayer;
     const capDef = e.catalog.get(e.board.at(me.capitalIndex).propertyId)!;
     const tile = e.board.tiles.find(
-      (t) => t.event == null && t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
+      (t) => t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
     )!;
     const def = e.catalog.get(tile.propertyId)!;
     me.properties.push({

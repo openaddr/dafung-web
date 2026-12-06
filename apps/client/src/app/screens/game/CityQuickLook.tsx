@@ -1,7 +1,7 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
 import type { ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
-import { CITY_EVENTS, cityBurnTurnsRemaining } from "@app/components/board/city-scene";
+import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
@@ -76,7 +76,6 @@ export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
           <h2 data-testid={SCROLL_TESTIDS.scrollTitle}>{tile.name}</h2>
           <p>
             {Theme.cityTierNames[property.tier]} · {ownership}
-            {tile.event !== undefined && ` · ${CITY_EVENTS[tile.event].name}`}
           </p>
         </div>
       </header>

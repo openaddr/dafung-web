@@ -563,7 +563,7 @@ export function armLanding(e: GameEngine, landing: ArmLandingOp["landing"]): voi
   e.lastLandOutcome = { kind: "OwnProperty", property: def, owner };
 }
 
-/** 【判词(armVisitor 一处,#1303)】交涉挂起载荷=裸写形:珍宝交涉窗由落珍宝城
+/** 【判词(armVisitor 一处,#1303)】交涉挂起载荷=裸写形:珍宝交涉窗由落到有珍宝的他人城
  *  结算产生(挂点散在落格结算中段),「凭空挂交涉」无公共流程——直写是唯一通路。
  *  字段与引擎挂点产物同构:def 按目录现查(目录外当场炸),ownerIdx=城主座位号
  *  (引擎存座位号同形,op 过网可序列化)。越界座位当场炸。 */

@@ -1,4 +1,4 @@
-import type { BoardPos, TileDef, TileEvent } from "@dafung/core/engine/board";
+import type { BoardPos, TileDef } from "@dafung/core/engine/board";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { CityTier } from "@dafung/core/engine/economy";
@@ -34,11 +34,6 @@ export interface CityScene {
   tier: CityTier;
   state: TileVisualState;
 }
-
-export const CITY_EVENTS: Record<TileEvent, { mark: string; name: string }> = {
-  treasure: { mark: "宝", name: "探宝" },
-  market: { mark: "市", name: "商市" },
-};
 
 export type CitySceneSource = Pick<SeatCity, "tile" | "property" | "capital"> & {
   readonly owner: Pick<
@@ -80,11 +75,10 @@ export function cityBurnTurnsRemaining(progress: number): number {
 }
 
 export function cityAccessibleDescription(
-  { tile, tier, state }: CityScene,
+  { tier, state }: CityScene,
   { isSeatLocation, isCityPicked, firePreview, reactionTarget }: TileVisualState = state,
 ): string {
   const parts = [Theme.cityTierNames[tier]];
-  if (tile.event !== undefined) parts.push(CITY_EVENTS[tile.event].name);
   if (isSeatLocation) parts.push("当前所选棋子所在城");
   if (firePreview !== null && isCityPicked) parts.push("火源");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");

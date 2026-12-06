@@ -53,8 +53,7 @@ function capitalId(e: GameEngine, seat: number): string {
 function freeCity(e: GameEngine, avoid: string[] = []): string {
   const taken = new Set(e.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
   return MAP.board.tiles.find(
-    (t) =>
-      t.event == null && t.propertyId && !taken.has(t.propertyId) && !avoid.includes(t.propertyId),
+    (t) => t.propertyId && !taken.has(t.propertyId) && !avoid.includes(t.propertyId),
   )!.propertyId!;
 }
 

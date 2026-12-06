@@ -264,7 +264,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   });
 
   function prepareCityArrival(e: GameEngine) {
-    const tile = e.board.tiles.find((t) => t.event == null && e.findOwner(t.propertyId) == null)!;
+    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId) == null)!;
     placePlayer(e, e.activeIndex, (tile.index - 1 + e.board.count) % e.board.count);
     pinDice(e, "march", [1]);
     return tile;
@@ -316,26 +316,24 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it("商市欠款跨批清偿后，右栏报实际变卖所得和清偿后余银", async () => {
     const e = makeEngine(1, undefined, 999999);
     const asset = TREASURES.find(({ id }) => id === "hu")!;
-    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
-    placePlayer(e, 0, 3); // 辽东 → 襄平商市
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     setCash(e, 0, 25);
     giveTreasure(e, 0, [asset]);
-    pinDice(e, "march", [1]);
     const cursors = createExtractCursors();
-    const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
-      const pre = e.players.map(({ position }) => position);
-      expect(e.submitCommand(command)).toBeUndefined();
-      return extractBatchEvents(e, e.gameEvents, pre, 0, cursors);
-    };
-    const arrival = step({ type: "rollAndMove" });
-    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
-    expect(arrival.some((event) => event.kind === "citySettlement")).toBe(false);
+    const extract = () => extractBatchEvents(e, e.gameEvents, undefined, 0, cursors);
 
+    expect(e.settleMarketSwing()).toBe("liquidating");
+    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
+    expect(extract().some((event) => event.kind === "citySettlement")).toBe(false);
+
+    expect(
+      e.submitCommand({
+        type: "confirmBankruptcySettle",
+        assets: [{ kind: "treasure", id: asset.id }],
+      }),
+    ).toBeUndefined();
     const sink = createMemorySink();
-    await present(
-      step({ type: "confirmBankruptcySettle", assets: [{ kind: "treasure", id: asset.id }] }),
-      sink,
-    );
+    await present(extract(), sink);
     expect(sink.calls).toContainEqual(
       expect.objectContaining({
         op: "citySettlement",
@@ -343,7 +341,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
           expect.objectContaining({
             kind: "bankruptcy",
             seat: 0,
-            arrival: expect.objectContaining({ tileIndex: 4 }),
             saleProceeds: 300,
             cashAfter: 225,
           }),

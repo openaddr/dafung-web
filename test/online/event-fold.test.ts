@@ -1273,42 +1273,29 @@ describe("折叠投影器 · 城池族", () => {
   });
 });
 
-describe("折叠投影器 · 金钱族相邻回填", () => {
+describe("折叠投影器 · 商市收支", () => {
   it.each([
-    { seed: 7, own: false, direction: "上涨", kind: "PropertyAvailable", crossesPrice: true },
-    { seed: 1, own: false, direction: "下跌", kind: "PropertyAvailable" },
-    { seed: 7, own: true, direction: "上涨", kind: "OwnProperty" },
-    { seed: 1, own: true, direction: "下跌", kind: "OwnProperty" },
-  ])("商市%s交易链与权威一致", ({ seed, own, kind, direction, crossesPrice }) => {
+    { seed: 7, direction: "上涨", sign: 1 },
+    { seed: 1, direction: "下跌", sign: -1 },
+  ])("商市$direction的公开收支与权威一致", ({ seed, sign }) => {
     const e = makeEngine(seed);
-    const market = MAP.board.tiles.find((t) => t.event === "market")!;
-    armPhase(e, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
-    placePlayer(e, 0, market.index - 1);
-    if (own) grantProperty(e, 0, market.propertyId!, 1);
-    if (crossesPrice) setCash(e, 0, MAP.catalog.get(market.propertyId!)!.purchasePrice - 50);
-    pinDice(e, "march", [1]);
+    armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    const cashBefore = e.activePlayer.cash;
     const replica = seatReplicaForTest(e, e.activeIndex);
 
-    e.submitCommand({ type: "rollAndMove" });
-    const batch: GameEvent[] = JSON.parse(JSON.stringify(e.gameEvents));
-    const swing = batch.find((event) => event.kind === "cashChanged" && event.reason === "stock");
-    if (swing?.kind !== "cashChanged") throw new Error("商市真实事件批缺行情结算");
-    expect(Math.sign(swing.delta)).toBe(direction === "上涨" ? 1 : -1);
-    expect(e.pendingLand).toEqual({ kind, propertyId: market.propertyId! });
+    expect(e.settleMarketSwing()).toBe("settled");
+    const delta = e.activePlayer.cash - cashBefore;
+    expect(Math.sign(delta)).toBe(sign);
+    expect(e.gameEvents).toContainEqual(
+      expect.objectContaining({ kind: "cashChanged", reason: "stock", delta }),
+    );
     applySeatEventsForTest(replica, e, 0);
 
-    expect({
-      cash: replica.snapshot.players[replica.snapshot.activeIndex].cash,
-      turnPhase: replica.snapshot.turnPhase,
-      pendingLand: replica.snapshot.pendingLand,
-      lastLandOutcome: replica.snapshot.lastLandOutcome,
-      choices: replica.snapshot.choices,
-    }).toEqual({
-      cash: e.activePlayer.cash,
-      turnPhase: e.turnPhase,
-      pendingLand: e.pendingLand,
-      lastLandOutcome: e.snapshot().lastLandOutcome,
-      choices: e.choicesFor(),
+    expect(replica.snapshot.players[0].cash).toBe(e.activePlayer.cash);
+    expect(replica.snapshot).toMatchObject({
+      turnPhase: "AwaitingJinnang",
+      pendingLand: null,
+      lastLandOutcome: null,
     });
   });
 });

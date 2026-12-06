@@ -8,10 +8,6 @@ export interface BoardPos {
   y: number;
 }
 
-/** 城池的可选落格事件。行情或探宝结算后，继续处理该城的交易。 */
-export const TILE_EVENTS = ["market", "treasure"] as const;
-export type TileEvent = (typeof TILE_EVENTS)[number];
-
 /** 棋盘上的城池。 */
 export interface TileDef {
   index: number;
@@ -19,8 +15,6 @@ export interface TileDef {
   position: BoardPos;
   /** 城池目录句柄，即地图配置中的 id。 */
   propertyId: string;
-  /** 特殊城池固定事件(可选)：先结算固定事件，再进入城池交易链。 */
-  event?: TileEvent;
 }
 
 /** 移动路径。Traversed=真实 tile 索引;Waypoints=行走序列(起点中心+逐格落位中心,
