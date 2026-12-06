@@ -42,29 +42,30 @@ function PawnFace({ player }: { player: BoardPlayer }) {
   );
 }
 
-function targetRingDistance(pawn: HTMLElement, x: number, y: number): number {
-  const ring = pawn.querySelector(".bv-token-target-ring");
-  if (ring === null) throw new Error("目标棋子缺少候选光圈");
-  const { left, top, width, height } = ring.getBoundingClientRect();
+function distanceSquaredToCenter(
+  { left, top, width, height }: DOMRect,
+  x: number,
+  y: number,
+): number {
   return (x - left - width / 2) ** 2 + (y - top - height / 2) ** 2;
 }
 
-/** 两个独立棋子的触区相交时，取最近的棋子；成群的棋子共用入口。 */
+/** 触区与棋面共用中心。独立棋子的触区重叠时，取中心离触点最近的一枚。 */
 function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: string): string {
   if (event.detail === 0) return playerId;
   const { currentTarget: button, clientX: x, clientY: y } = event;
   let selected = button.parentElement!;
-  let nearest = targetRingDistance(selected, x, y);
+  let nearest = distanceSquaredToCenter(button.getBoundingClientRect(), x, y);
   for (const other of selected.parentElement!.querySelectorAll<HTMLButtonElement>(
     ".bv-token-target",
   )) {
     if (other === button || other.disabled) continue;
-    const { left, top, right, bottom } = other.getBoundingClientRect();
+    const bounds = other.getBoundingClientRect();
+    const { left, top, right, bottom } = bounds;
     if (x < left || x > right || y < top || y > bottom) continue;
-    const candidate = other.parentElement!;
-    const distance = targetRingDistance(candidate, x, y);
+    const distance = distanceSquaredToCenter(bounds, x, y);
     if (distance < nearest) {
-      selected = candidate;
+      selected = other.parentElement!;
       nearest = distance;
     }
   }
@@ -104,9 +105,6 @@ const Token = memo(function Token({
     >
       <div className="bv-pawn" aria-hidden="true">
         <PawnFace player={player} />
-        {(available || picked) && (
-          <span className="bv-token-target-ring" data-testid={TESTIDS.pawnTargetRing(player.id)} />
-        )}
         {marching && <span className="bv-token-ring-rotor" />}
       </div>
       {available && !crowded && opacity === 1 && targets !== undefined && (

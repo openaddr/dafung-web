@@ -40,8 +40,7 @@
   color: var(--color-paper-dim);
 }
 
-/* ── 墨滴呼吸三点:--dur-ambient 半频(board.css 候选金圈同拍),负 delay 各错
-   1/3 周期(错相不起步,首帧即在呼吸中);墨滴=上窄下宽水滴形,呼吸=微升+浓淡。 ── */
+/* 墨滴以半个氛围动画周期微升、变浓。三滴的起始相位相差三分之一周期。 */
 .ink-breathe {
   display: inline-flex;
   align-items: center;

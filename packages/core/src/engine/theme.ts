@@ -38,6 +38,10 @@ export const Theme = {
   matchWoodShade: hex("27180c"), // V27 案几木纹压色
   matchWoodSurface: hex("543d2b"), // 案几上的交易方式与次级按钮
   matchWoodRim: hex("966f4a"), // 案几暖褐收边
+  seatCandidateSurface: hex("f7e6bc"), // V27 可选席位格的浅金底
+  seatPickedSurface: hex("ead3ac"), // V27 草选席位格的压印底
+  pawnPickedEdge: hex("13736c"), // V27 草选圆棋的青绿内环
+  pawnPickedRing: hex("a0e6cc"), // V27 草选圆棋的浅青外环
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
   gold: hex("d9b95c"), // 鎏金(轮次/能量/金印/描边,不再作按钮底)
   goldBright: hex("ecd28a"), // 亮金(都城光晕/行军拖影)

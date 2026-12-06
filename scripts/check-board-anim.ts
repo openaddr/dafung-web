@@ -6,7 +6,7 @@
 // 机械口径:逐行扫三个样式文件中含 infinite 的 animation 声明,animation-name 必须
 // 命中本文件白名单。白名单 = 阶段性动画(只在相位窗内存活,静止期零贡献):
 //   board.css   行军金环(接管期)/ 选都候选脉冲(选都期)
-//   layout.css  HUD 类 HTML 元素(席位/骰签/等待点,自失效小件)+ 候选呼吸(出牌段)
+//   layout.css  HUD 类 HTML 元素(席位/骰签/等待点,自失效小件)
 //   ambient.css 四件氛围装饰(H 层即豁免理由,逐名列出防夹带)
 // 新增白名单条目 = 新增阶段性动画,须先在 ADR-0039「承认的取舍」登记再动此处。
 // 注:keyframes 体不含 infinite,块选择器与 animation 声明的跨行形态(项目惯例是
@@ -42,7 +42,6 @@ const RULES: Array<{ file: string; allow: RegExp[] }> = [
       /^gbtn-breathe$/, // 锦囊钮呼吸金光(#1006):窗态+架收起态的常驻呼吸,HTML 层按钮小面积辉光
       /^seat-selglow$/,
       /^rotate-hint-turn$/, // 竖屏「请横屏」提示层(全屏 HTML 元素,自失效小件)
-      /^bv-token-target-pulse$/,
       /^fx-breathe$/, // C4:waiting-dots/seat-glow 呼吸并名 motion.css 单源
     ],
   },

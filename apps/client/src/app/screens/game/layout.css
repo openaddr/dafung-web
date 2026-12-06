@@ -249,10 +249,6 @@
   margin-inline-end: 1px;
 }
 
-.game-layout .seat:is(.picked, .unavailable) {
-  color: var(--color-paper);
-}
-
 .game-layout .seat .skmark {
   position: absolute;
   inset: auto 3px 0;
@@ -342,38 +338,6 @@
   box-shadow:
     0 0 0 1px var(--color-lacquer-gold),
     0 0 4px color-mix(in srgb, var(--color-gold) 60%, transparent);
-}
-
-/* ── 棋盘 token 候选呼吸(#256):席位是身份,棋盘是地理,双锚点(原型 .tok.target
-   虚线金环 pulse 移植;SVG 环缩放须 transform-box: fill-box)。 ── */
-.game-layout .bv-token-target-ring {
-  animation: bv-token-target-pulse 1.8s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes bv-token-target-pulse {
-  0%,
-  100% {
-    transform: scale(0.9);
-    opacity: 0.5;
-  }
-  50% {
-    transform: scale(1.12);
-    opacity: 1;
-  }
-}
-
-/* ── 棋盘 token 活跃呼吸环(#762)已迁氛围层(ADR-0039):常驻呼吸在棋盘 SVG 内
-   是逐帧主线程污染源(layout+restyle 整板失效),改 .bv-amb-token-ring 合成器
-   动画。layout.css 对棋盘 SVG 只余候选呼吸 .bv-token-target-ring——出牌段阶段性
-   动画,相位窗内存活、静止期零贡献,不在迁出范围。 ── */
-
-/* ── reduced-motion:呼吸/光效类动画退场(app.css M-4 全局兜层之外的本文件显式口径,
-     同原型 @media 尾行)。#256:候选呼吸退场为直接状态变化(静态金圈仍在)。 ── */
-@media (prefers-reduced-motion: reduce) {
-  .game-layout .bv-token-target-ring {
-    animation: none;
-  }
 }
 
 /* ── C 竖屏手机「请横屏」提示层(#276 纠偏定案:移动端只做横屏形态,
