@@ -82,7 +82,7 @@ it("都城攻陷扣 101 两的一半按扣盾扣防分银，回城后重算贡�
 
   for (const state of [e.snapshot(), replica.snapshot]) {
     expect(state.players.map(({ cash }, seat) => cash - before[seat])).toEqual([
-      30, 30, -50, 50, 0,
+      30, 30, -50, 20, 0,
     ]);
     expect(state.players[owner].properties).toContainEqual(
       expect.objectContaining({
@@ -133,7 +133,7 @@ it("都城攻陷扣 101 两的一半按扣盾扣防分银，回城后重算贡�
 });
 
 it.each([
-  { cash: 101, remaining: 51, loss: 50, yuli: 50 },
+  { cash: 101, remaining: 51, loss: 50, yuli: 20 },
   { cash: 1, remaining: 1, loss: 0, yuli: 0 },
 ])("无来源耗竭攻陷都城，现金 $cash 两实扣 $loss 两归国库", ({ cash, remaining, loss, yuli }) => {
   const e = makeCapitalEngine();

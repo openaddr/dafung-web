@@ -209,7 +209,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       assets: [{ kind: "treasure", id: liquidation.id }],
     });
 
-    expect(e.players.map((player) => player.cash)).toEqual([220, 11400, 9050]);
+    expect(e.players.map((player) => player.cash)).toEqual([220, 11400, 9020]);
     expect(e.gameEvents).toContainEqual(
       expect.objectContaining({ kind: "treasureTraded", price: 2400, fromReserve: true }),
     );
@@ -217,7 +217,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       e.gameEvents.filter((event) => event.kind === "cashChanged" && event.reason === "skill"),
     ).toMatchObject([
       { seat: 0, delta: 20 },
-      { seat: 2, delta: 50 },
+      { seat: 2, delta: 20 },
     ]);
     const publicLog = projectGameLog(e.log, logOffset);
     const trigger = publicLog.find((line) => line.detail.startsWith("skillFire owner=p2 "));
@@ -233,8 +233,8 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       },
       {
         player: "吴",
-        detail: "skillCash owner=p2 seat=2 skill=yuli moment=CashLost delta=50 cashAfter=9050",
-        amount: 50,
+        detail: "skillCash owner=p2 seat=2 skill=yuli moment=CashLost delta=20 cashAfter=9020",
+        amount: 20,
       },
     ]);
     const cashBySeat = e.players.map(({ guohao }) =>
@@ -243,11 +243,11 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
         0,
       ),
     );
-    expect(cashBySeat).toEqual([-780, 2400, 50]);
+    expect(cashBySeat).toEqual([-780, 2400, 20]);
     expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/得陇望蜀.*获得 20 两/),
-        expect.stringMatching(/渔利.*获得 50 两/),
+        expect.stringMatching(/渔利.*获得 20 两/),
       ]),
     );
   });

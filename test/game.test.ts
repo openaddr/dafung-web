@@ -211,17 +211,25 @@ describe("诸侯技能", () => {
     expect(holder.cash).toBe(cash1); // 非 6 不加
   });
 
-  it("渔利·onOtherLoseCash:他人失财时 +50,自己失财不触发", () => {
+  it("渔利每轮在其他玩家首次失去银子时获得 20 两", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const holder = e.players[1];
     e.gainSkill(1, "yuli");
     const cash0 = holder.cash;
-    e.dispatchMoment("CashLost", { subject: 0 });
-    expect(holder.cash).toBe(cash0 + 50);
+    e.dispatchMoment("CashLost", { subject: 1, amount: 20 });
+    expect(holder.cash).toBe(cash0);
+    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
+    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
+    expect(holder.cash).toBe(cash0 + 20);
+
+    e.endTurn();
+    e.endTurn();
+    expect(e.round).toBe(2);
+    answerRoundSkillDraft(e);
     const cash1 = holder.cash;
-    e.dispatchMoment("CashLost", { subject: 1 }); // 自己失财 → 不触发
-    expect(holder.cash).toBe(cash1);
+    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
+    expect(holder.cash).toBe(cash1 + 20);
   });
 
   it.each([6, 8])("%i 席由首位选都者先行，再按座次走完整轮", (seatCount) => {

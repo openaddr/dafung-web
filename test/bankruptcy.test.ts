@@ -318,7 +318,7 @@ describe("变卖金额口径(#60:展示价 === 实际入账)", () => {
 });
 
 describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现金派发,实付 0 不派发", () => {
-  it("清算自救后清偿:实付现金派 CashLost,渔利恰得 50", () => {
+  it("清算自救后清偿:实付现金派 CashLost,渔利恰得 20", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
@@ -332,7 +332,7 @@ describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现�
     e.confirmBankruptcySettle([{ kind: "treasure", id: "t1" }]); // 实付 200 清偿
     expect(p.cash).toBe(500);
     expect(p.isBankrupt).toBe(false);
-    expect(skillOwner.cash).toBe(skillOwnerCash + 50); // 与现金直付同口径:渔利恰一次
+    expect(skillOwner.cash).toBe(skillOwnerCash + 20); // 与现金直付同口径:渔利恰一次
   });
 });
 

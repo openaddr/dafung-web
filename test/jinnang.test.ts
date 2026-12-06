@@ -690,6 +690,22 @@ describe("锦囊目标段(T3)", () => {
     expect(user.cash).toBe(before + 28);
   });
 
+  it("横征暴敛实收 0 两时不触发渔利", () => {
+    const e = makeEngine();
+    finishSetup(e);
+    armJinnang(e, ["横征暴敛"]);
+    const owner = e.activeIndex;
+    const other = 1 - owner;
+    giveJinnang(e, other, []);
+    setCash(e, other, 0);
+    e.gainSkill(owner, "yuli");
+    const before = e.players[owner].cash;
+
+    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+
+    expect(e.players[owner].cash).toBe(before);
+  });
+
   it("兵粮寸断选目标时牌位随快照往返", () => {
     const e = makeEngine(42);
     finishSetup(e);
