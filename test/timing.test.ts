@@ -1014,7 +1014,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     ]);
   });
 
-  it("渔利与交涉联动(#455):交涉付款路渔利恰 +50,卖家收款 CashGained 不触发渔利(无连锁)", () => {
+  it("渔利与交涉联动(#455):交涉付款路渔利恰 +20,卖家收款 CashGained 不触发渔利(无连锁)", () => {
     const e = makeEngine(1, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: false, guohao: "蜀" },
@@ -1024,7 +1024,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     const visitorSeat = e.activeIndex;
     const ownerSeat = (visitorSeat + 1) % 3;
     const skillOwnerSeat = (visitorSeat + 2) % 3;
-    e.gainSkill(skillOwnerSeat, "yuli"); // 渔利:他人失银 → +50
+    e.gainSkill(skillOwnerSeat, "yuli"); // 渔利:他人实际失去银子 → +20
     const tile = freePropertyTile(e);
     const def = e.catalog.get(tile.propertyId!)!;
     e.players[ownerSeat].properties.push({
@@ -1046,7 +1046,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     e.resolveTreasureOwner({ type: "fair", treasureId: "trade-t" }); // 直付成交
     expect(e.players[visitorSeat].cash).toBe(visitorCash0 - price); // 付款方实付
     expect(e.players[ownerSeat].cash).toBe(ownerCash0 + price); // 收款方恰一派
-    expect(e.players[skillOwnerSeat].cash).toBe(skillOwnerCash + 50); // 渔利恰一次(由付款 CashLost 触发)
+    expect(e.players[skillOwnerSeat].cash).toBe(skillOwnerCash + 20); // 渔利恰一次(由付款 CashLost 触发)
     expect(entries.filter((x) => x.moment === "CashLost").map((x) => x.ctx)).toEqual([
       { subject: visitorSeat, amount: price },
     ]);

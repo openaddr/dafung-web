@@ -701,7 +701,7 @@ export function executeJinnang(
           reason: "levyAll",
           counterpartSeat: userSeat,
         }); // 事件流(#375):金钱变更(被征方)
-        g.dispatchMoment("CashLost", { subject: seat, amount: pay });
+        if (pay > 0) g.dispatchMoment("CashLost", { subject: seat, amount: pay });
         g.logEvent(
           "system",
           t.guohao,

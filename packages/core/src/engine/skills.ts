@@ -99,11 +99,12 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yuli",
     name: "渔利",
-    desc: "其他诸侯失去银子时，你获得 50 两。",
+    desc: "每轮首次有其他玩家实际失去银子时，你获得 20 两。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 50 },
+    params: { amount: 20 },
+    cooldown: 1,
     scope: "others",
   },
   {
