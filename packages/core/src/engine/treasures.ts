@@ -7,7 +7,7 @@ import { cityTradeTermsOf, type PropertyDef } from "./economy";
 export interface TreasureDef {
   id: string; // 牌堆展开后带唯一序号
   name: string;
-  level: number; // 1-10
+  level: number; // 1–7
   count?: number; // 牌堆中数量(仅 TREASURES 表用)
   desc?: string; // 风味描述
   image?: string; // 静态珍宝目录画心(public 下)。
@@ -17,7 +17,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "edict",
     name: "带血的诏书",
-    level: 9,
+    level: 6,
     count: 1,
     desc: "衣带诏,董承受命",
     image: "/assets/treasures/treasure-edict.webp",
@@ -25,7 +25,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "seal",
     name: "传国玉玺",
-    level: 10,
+    level: 7,
     count: 1,
     desc: "受命于天,既寿永昌",
     image: "/assets/treasures/treasure-seal.webp",
@@ -33,7 +33,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "lychee",
     name: "新鲜的荔枝",
-    level: 9,
+    level: 5,
     count: 3,
     desc: "一骑红尘妃子笑",
     image: "/assets/treasures/treasure-lychee.webp",
@@ -41,7 +41,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "hu",
     name: "小斛",
-    level: 3,
+    level: 2,
     count: 3,
     desc: "曹操小斛杀粮官",
     image: "/assets/treasures/treasure-hu.webp",
@@ -57,7 +57,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "qingnang",
     name: "青囊书残卷",
-    level: 5,
+    level: 4,
     count: 5,
     desc: "华佗遗书,残缺不全",
     image: "/assets/treasures/treasure-qingnang.webp",
@@ -131,7 +131,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "duanxian",
     name: "断弦琴",
-    level: 8,
+    level: 5,
     count: 1,
     desc: "空城城头武侯抚琴的那张琴",
     image: "/assets/treasures/treasure-duanxian.webp",
@@ -139,14 +139,14 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   {
     id: "liangce",
     name: "粮册",
-    level: 4,
+    level: 3,
     count: 1,
     desc: "管粮官王垕的账册,小斛亏空笔笔在案",
     image: "/assets/treasures/treasure-liangce.webp",
   },
 ];
 
-/** 等级 → 指导价(两):Lv1-4 线性,Lv5+ 加速增长(100/200/300/400/600/800/1200/1600/2200/3000 两)。 */
+/** 珍宝等级对应的指导价（两）。 */
 export const TREASURE_PRICE: Record<number, number> = {
   1: 100,
   2: 200,
@@ -155,9 +155,6 @@ export const TREASURE_PRICE: Record<number, number> = {
   5: 600,
   6: 800,
   7: 1200,
-  8: 1600,
-  9: 2200,
-  10: 3000,
 };
 
 /** 珍宝指导价(两):查表;缺等级 = 数据 bug,直接抛错(零兜底)。集中一处,供引擎/UI 复用。 */

@@ -30,7 +30,7 @@ function makeDebtor() {
     targetNetWorth,
   });
   grantProperty(game, 0, changan.id, 1);
-  giveTreasure(game, 0, [{ id: "seal", name: "玉玺", level: 10 }]);
+  giveTreasure(game, 0, [{ id: "seal", name: "玉玺", level: 7 }]);
   return game.players[0];
 }
 

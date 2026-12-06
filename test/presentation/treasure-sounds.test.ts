@@ -33,11 +33,18 @@ async function playCommand(engine: GameEngine, command: GameCommand) {
 }
 
 it.each([
-  { label: "成功", outcome: "gained", rngState: 1, trail: "treasureGain ", sounds: ["treasure"] },
-  { label: "落空", outcome: "missed", rngState: 7, trail: "treasureMiss ", sounds: [] },
+  {
+    label: "成功",
+    outcome: "gained",
+    rngState: 1,
+    die: 1,
+    trail: "treasureGain ",
+    sounds: ["treasure"],
+  },
+  { label: "落空", outcome: "missed", rngState: 45, die: 6, trail: "treasureMiss ", sounds: [] },
 ])(
-  "独立探宝$label时旁观席可读双骰与结果，得印和声音随结算",
-  async ({ outcome, rngState, trail, sounds }) => {
+  "独立探宝$label时旁观席可读骰点与结果，得印和声音随结算",
+  async ({ outcome, rngState, die, trail, sounds }) => {
     const engine = makeEngine();
     engine.beginCapitalSelection();
     for (let i = 0; i < engine.players.length; i++) {
@@ -62,7 +69,7 @@ it.each([
           tileIndex: explorer.position,
           outcome: expect.objectContaining({
             kind: outcome,
-            dice: [expect.any(Number), expect.any(Number)],
+            die,
           }),
         }),
       }),

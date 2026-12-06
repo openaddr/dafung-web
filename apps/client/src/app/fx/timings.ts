@@ -151,7 +151,7 @@ export const FX = {
   get marchArrivalMs() {
     return scStage(3200);
   },
-  /** 行军抵达后留给全席阅读探宝珍宝与双骰。 */
+  /** 留给全席查看抽中的珍宝和骰点。 */
   get treasureExplorationMs() {
     return scStage(1700);
   },

@@ -115,7 +115,7 @@ async function verifyOwnerAccess({
     fairUpgradesCity: true,
     candidates: [
       { id: "hat-0", guidePrice: 100, premiumPrice: 300 },
-      { id: "edict-0", guidePrice: 2200, premiumPrice: 2400 },
+      { id: "edict-0", guidePrice: 800, premiumPrice: 1000 },
     ],
   });
   for (const landing of landings.slice(1)) {
@@ -164,8 +164,8 @@ async function verifyOwnerAccess({
 }
 
 it.each([
-  ["公道买卖", "fair", 2200, 2, 30],
-  ["坐地起价", "premium", 2400, 1, 7],
+  ["公道买卖", "fair", 800, 2, 30],
+  ["坐地起价", "premium", 1000, 1, 7],
   ["不交易", "skip", 0, 1, 7],
 ] as const)(
   "%s由城主提交，访客从事件看到结算与换席",
@@ -245,10 +245,10 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
       activeIndex: 1,
       turnNumber: 1,
       decisionOwner: 1,
-      pendingDebt: { amount: 2200, creditor: debt.players[0].id },
+      pendingDebt: { amount: 800, creditor: debt.players[0].id },
       decisionOptions: {
         kind: "bankruptcy",
-        debt: { amount: 2200, creditorSeat: 0 },
+        debt: { amount: 800, creditorSeat: 0 },
       },
     });
     expect(debt).not.toHaveProperty("escrowTreasure");
@@ -296,7 +296,7 @@ it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一�
       await owner.connect(returningSocket);
       expect(owner.view.treasure).toMatchObject({
         mode: "premium",
-        selectedTreasure: { id: "edict-0", premiumPrice: 2300 },
+        selectedTreasure: { id: "edict-0", premiumPrice: 900 },
         canConfirm: true,
       });
       expect(owner.act({ type: "chooseTreasureMode", mode: "fair" })).toEqual({ status: "draft" });
@@ -329,12 +329,12 @@ it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一�
             buyerSeat: 1,
             sellerSeat: 0,
             treasureId: "edict-0",
-            price: 2200,
+            price: 800,
           }),
         ]);
         const [seller, buyer] = player.view.snapshot.players;
-        expect(seller.cash).toBe(5200);
-        expect(buyer.cash).toBe(4300);
+        expect(seller.cash).toBe(3800);
+        expect(buyer.cash).toBe(5700);
         expect(buyer.treasures.map(({ id }) => id)).toEqual(["edict-0"]);
         expect(seller.treasures.map(({ id }) => id)).toEqual(["hat-0"]);
         expect(seller.properties).toContainEqual(

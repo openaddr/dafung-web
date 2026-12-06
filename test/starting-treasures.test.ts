@@ -39,7 +39,7 @@ function runSetup(e: GameEngine): GameEngine {
 }
 
 describe("起手珍宝目录(#1100 扩容十条)", () => {
-  it("TREASURES 末尾十条与票面内容终稿逐一一致(id/name/level/count/desc)", () => {
+  it("扩容批次的十种珍宝按现行等级入牌堆", () => {
     const batch = TREASURES.slice(-10);
     expect(batch.map((t) => [t.id, t.name, t.level, t.count, t.desc])).toEqual([
       ["zhuojiu", "浊酒", 1, 2, "一壶浊酒,笑谈古今"],
@@ -50,8 +50,8 @@ describe("起手珍宝目录(#1100 扩容十条)", () => {
       ["qingmei", "青梅", 1, 2, "煮酒论英雄的同款青梅"],
       ["shimo", "石磨", 1, 2, "张飞悬肉压井的石磨"],
       ["doudai", "豆袋", 1, 2, "云长落难时贩豆的袋子"],
-      ["duanxian", "断弦琴", 8, 1, "空城城头武侯抚琴的那张琴"],
-      ["liangce", "粮册", 4, 1, "管粮官王垕的账册,小斛亏空笔笔在案"],
+      ["duanxian", "断弦琴", 5, 1, "空城城头武侯抚琴的那张琴"],
+      ["liangce", "粮册", 3, 1, "管粮官王垕的账册,小斛亏空笔笔在案"],
     ]);
   });
 

@@ -4,7 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice, DEFAULT_DIE_FACES, type Dice } from "@dafung/core/engine/dice";
+import { createDice, DEFAULT_DIE_FACES } from "@dafung/core/engine/dice";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
 import {
   YINGZI_SKILL_ID,
@@ -96,8 +96,6 @@ const duelEventsOf = (e: GameEngine) =>
       (ev): ev is Extract<GameEvent, { kind: "duelResolved" }> => ev.kind === "duelResolved",
     );
 
-const logText = (e: GameEngine) => e.log.map((l) => `${l.brief} ${l.detail}`).join("\n");
-
 describe("英姿:数据形制与面数查询口(#1390)", () => {
   it("英姿是持续生效的静态技能", () => {
     const s = skillById(YINGZI_SKILL_ID);
@@ -172,34 +170,26 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     expect(() => resolveDuel(e2, 0, 1)).toThrow(/钉值 7 超本次掷骰面数 6/);
   });
 
-  it("探宝拼点:持英姿双骰各 7 面(7+7=14 得宝);无英姿对照 6+6=12", () => {
-    const e = prepared();
-    const mover = e.activePlayer;
-    e.gainSkill(e.players.indexOf(mover), YINGZI_SKILL_ID);
-    const real = e.dice;
-    (e as unknown as { dice: Dice }).dice = {
-      roll: (faces?: number) => real.roll(faces),
-      rollDie: (faces?: number) => real.rollDie(faces),
-      nextFloat: () => 0.99, // 探宝抽签与双骰同流:1+floor(0.99*faces)=7
-      getRngState: () => 0,
-      setRngState: () => {},
-    };
-    e.drawTreasureAt(mover, "探宝测试城");
-    expect(logText(e)).toContain("拼点 7+7=14"); // 第七面可达且按 7 结算
-    expect(mover.treasures).toHaveLength(1);
-    // 无英姿对照:双骰各 6 面(6+6=12)——同流同源,差面数一处
-    const e2 = prepared();
-    const mover2 = e2.activePlayer;
-    const real2 = e2.dice;
-    (e2 as unknown as { dice: Dice }).dice = {
-      roll: (faces?: number) => real2.roll(faces),
-      rollDie: (faces?: number) => real2.rollDie(faces),
-      nextFloat: () => 0.99,
-      getRngState: () => 0,
-      setRngState: () => {},
-    };
-    e2.drawTreasureAt(mover2, "探宝测试城");
-    expect(logText(e2)).toContain("拼点 6+6=12");
+  it("探宝抽中传国玉玺后，英姿掷出七点得宝，普通骰掷出六点则归堆", () => {
+    const withYingzi = prepared();
+    const withoutYingzi = prepared();
+    withYingzi.gainSkill(withYingzi.activeIndex, YINGZI_SKILL_ID);
+    for (const engine of [withYingzi, withoutYingzi]) {
+      // 该状态先从开局牌堆抽中玉玺，再掷出该骰子的最高点数。
+      engine.dice.setRngState(45);
+      engine.drawTreasureAt(engine.activePlayer, "探宝测试城");
+    }
+    expect(withYingzi.gameEvents.find((event) => event.kind === "treasureExplored")).toMatchObject({
+      outcome: { kind: "gained", treasure: { id: "seal-1", level: 7 }, die: 7 },
+    });
+    expect(withYingzi.activePlayer.treasures.map(({ id }) => id)).toEqual(["seal-1"]);
+    expect(
+      withoutYingzi.gameEvents.find((event) => event.kind === "treasureExplored"),
+    ).toMatchObject({
+      outcome: { kind: "missed", treasure: { id: "seal-1", level: 7 }, die: 6 },
+    });
+    expect(withoutYingzi.activePlayer.treasures).toEqual([]);
+    expect(withoutYingzi.treasureDeck.at(-1)?.id).toBe("seal-1");
   });
 });
 
