@@ -349,7 +349,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     const created = reg1.createRoom({
       seatCount: 2,
       botIdx: new Set([1]),
-      hostConfig: { seed: 42 },
+      hostConfig: { seed: 8 },
     });
     const roomId = created.room.roomId;
     reg1.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);

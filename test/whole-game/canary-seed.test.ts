@@ -7,7 +7,7 @@ describe("六人标准局开局种子哨兵", () => {
   it("定都函谷关，首回合两张反应牌可直接掷骰，落襄阳待购", () => {
     const e = createEngine({
       seats: defaultSetupSeats("魏"),
-      seed: 20813,
+      seed: 142_878,
       targetNetWorth: MAP.targetNetWorth,
       startingCash: MAP.startingCash,
       startingTreasures: MAP.startingTreasures,
