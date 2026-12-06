@@ -7,6 +7,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { armPhase, giveJinnang, giveTreasure } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
+import { redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
 const MAP = loadMap(guanzhongData);
@@ -32,28 +33,46 @@ async function playCommand(engine: GameEngine, command: GameCommand) {
 }
 
 it.each([
-  ["成功", 1, "treasureGain ", ["treasure"]],
-  ["落空", 7, "treasureMiss ", []],
-] as const)("探宝%s时按实际结果呈现得印和声音", async (_outcome, rngState, trail, sounds) => {
-  const engine = makeEngine();
-  engine.beginCapitalSelection();
-  for (let i = 0; i < engine.players.length; i++) {
-    engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
-  }
-  const mark = engine.gameEvents.length;
-  engine.dice.setRngState(rngState);
-  const explorer = engine.activePlayer;
-  engine.drawTreasureAt(explorer, engine.board.at(explorer.position).name);
+  { label: "成功", outcome: "gained", rngState: 1, trail: "treasureGain ", sounds: ["treasure"] },
+  { label: "落空", outcome: "missed", rngState: 7, trail: "treasureMiss ", sounds: [] },
+])(
+  "独立探宝$label时旁观席可读双骰与结果，得印和声音随结算",
+  async ({ outcome, rngState, trail, sounds }) => {
+    const engine = makeEngine();
+    engine.beginCapitalSelection();
+    for (let i = 0; i < engine.players.length; i++) {
+      engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
+    }
+    const mark = engine.gameEvents.length;
+    engine.dice.setRngState(rngState);
+    const explorer = engine.activePlayer;
+    engine.drawTreasureAt(explorer, engine.board.at(explorer.position).name);
 
-  const sink = createMemorySink();
-  await present(extractBatchEvents(engine, engine.gameEvents.slice(mark)), sink);
-  const { calls } = sink;
+    const sink = createMemorySink();
+    const observer = 1 - engine.activeIndex;
+    const announced = redactEvents(engine.gameEvents.slice(mark), observer);
+    await present(extractBatchEvents(engine, announced), sink);
+    const { calls } = sink;
 
-  expect(engine.log.some((line) => line.detail.startsWith(trail))).toBe(true);
-  expect(
-    calls.flatMap((call) => (call.op === "seal" && call.char === "得" ? [call.sound] : [])),
-  ).toEqual([...sounds]);
-});
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        op: "treasureExploration",
+        event: expect.objectContaining({
+          seat: engine.activeIndex,
+          tileIndex: explorer.position,
+          outcome: expect.objectContaining({
+            kind: outcome,
+            dice: [expect.any(Number), expect.any(Number)],
+          }),
+        }),
+      }),
+    );
+    expect(engine.log.some((line) => line.detail.startsWith(trail))).toBe(true);
+    expect(
+      calls.flatMap((call) => (call.op === "seal" && call.char === "得" ? [call.sound] : [])),
+    ).toEqual([...sounds]);
+  },
+);
 
 it("窃宝选人无结果声，得印闷拨与被动得银各随结算", async () => {
   const engine = makeEngine();

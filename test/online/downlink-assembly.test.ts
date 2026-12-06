@@ -477,7 +477,6 @@ const ALL_KIND_BODIES: GameEventBody[] = [
       ownerSeat: null,
       amount: null,
       resupply: null,
-      causedBankruptcy: null,
     },
   },
   {

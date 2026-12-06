@@ -688,7 +688,6 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       propertyId: null,
       amount: null,
       resupply: 1_000,
-      causedBankruptcy: null,
     } as const;
     expect(replica.snapshot).toMatchObject({
       phase: "GameOver",

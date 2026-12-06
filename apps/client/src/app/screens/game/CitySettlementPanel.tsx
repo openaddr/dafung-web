@@ -132,7 +132,7 @@ export function CitySettlementPanel({
   );
 }
 
-export function landingCashText(cash: LandingCashSettlement, board: SeatBoard): string {
+function landingCashText(cash: LandingCashSettlement, board: SeatBoard): string {
   return `${board.seats[cash.seat].guohao} ${signedMoney(cash.amount)} · ${cash.reason === "stock" ? "商市行情" : "都城补给"}`;
 }
 

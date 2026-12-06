@@ -38,7 +38,6 @@ export interface LandOutcome {
   owner?: Player;
   amount?: number; // 珍宝成交价
   resupply?: number; // 都城补给
-  causedBankruptcy?: boolean;
 }
 
 // ── 决策载荷与表现态分离(spec #107 C2)──
@@ -60,7 +59,6 @@ export interface LandOutcomeSnapshot {
   propertyId: string | null;
   amount: number | null;
   resupply: number | null;
-  causedBankruptcy: boolean | null;
 }
 
 export function publicLandOutcomeOf(outcome: LandOutcome): LandOutcomeSnapshot {
@@ -69,7 +67,6 @@ export function publicLandOutcomeOf(outcome: LandOutcome): LandOutcomeSnapshot {
     propertyId: outcome.property?.id ?? null,
     amount: outcome.amount ?? null,
     resupply: outcome.resupply ?? null,
-    causedBankruptcy: outcome.causedBankruptcy ?? null,
   };
 }
 

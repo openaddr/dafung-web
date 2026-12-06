@@ -156,7 +156,6 @@ describe("权威快照契约", () => {
       propertyId,
       amount: null,
       resupply: null,
-      causedBankruptcy: null,
     });
 
     const restored = makeEngine(1);
