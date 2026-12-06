@@ -228,7 +228,7 @@ describe("破产清算", () => {
     p.cash = 499;
     p.treasures.push(
       { id: "cheap", name: "草帽", level: 1, count: 1, desc: "" }, // 指导价 100(最便宜)
-      { id: "pricey", name: "玉玺", level: 10, count: 1, desc: "" }, // 指导价 3000
+      { id: "pricey", name: "玉玺", level: 7, count: 1, desc: "" }, // 指导价 1200
     );
     e.payOrLiquidate(p, null, 500); // 欠 500,cash 499,差 1 分
     e.confirmBankruptcySettle([{ kind: "treasure", id: "cheap" }]);

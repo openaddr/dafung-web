@@ -61,6 +61,7 @@ const guanzhongData = rawGuanzhongData as MapData; // JSON 导入 tier 丢字面
 const MAP = loadMap(guanzhongData);
 const TREASURE_DECK = createTreasureDeck();
 const SMALL_HU = TREASURE_DECK.find(({ name }) => name === "小斛")!;
+const SMALL_HU_PRICE = formatMoney(guidePriceOf(SMALL_HU.level));
 const SEED = 1486; // 模板既定锚(e2e 卷轴族谱内种子)
 
 /** 座位表:与模板同(solo 口径 seat 0 = 自机)。 */
@@ -702,8 +703,8 @@ describe("右栏珍宝交易", () => {
       expect.stringContaining("函谷关 · 升至 2 级"),
       expect.stringContaining("珍宝成交 · 函谷关"),
     ]);
-    expect(receipt?.textContent).toContain(`${owner.guohao} +300 两`);
-    expect(receipt?.textContent).toContain(`${mover.guohao} −300 两`);
+    expect(receipt?.textContent).toContain(`${owner.guohao} +${SMALL_HU_PRICE}`);
+    expect(receipt?.textContent).toContain(`${mover.guohao} −${SMALL_HU_PRICE}`);
   });
 
   it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
@@ -727,7 +728,7 @@ describe("右栏珍宝交易", () => {
     expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(sounds).toEqual(["scrollOpen", "jinnangSelect"]);
     expect(quote.textContent).toContain(cityOutcome);
-    expect(quote.textContent).toContain(`+${formatMoney(guidePriceOf(3))}`);
+    expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
     const mapCity = handles.el.querySelector(TESTIDS.city(10))!;
@@ -759,8 +760,8 @@ describe("右栏珍宝交易", () => {
     const receipt = docQ(TESTIDS.citySettlement)?.textContent;
     expect(receipt).toContain("珍宝成交");
     expect(receipt).toContain("小斛");
-    expect(receipt).toContain(`${snap().players[0].guohao} +${formatMoney(guidePriceOf(3))}`);
-    expect(receipt).toContain(`${snap().players[1].guohao} −${formatMoney(guidePriceOf(3))}`);
+    expect(receipt).toContain(`${snap().players[0].guohao} +${SMALL_HU_PRICE}`);
+    expect(receipt).toContain(`${snap().players[1].guohao} −${SMALL_HU_PRICE}`);
   });
 
   it("满级城公道交易仅预览入账，成交后维持满级", async () => {
@@ -772,7 +773,7 @@ describe("右栏珍宝交易", () => {
     click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     const quote = docQ(TESTIDS.treasureTrade)!.querySelector("output")!;
-    expect(quote.textContent).toContain(`+${formatMoney(guidePriceOf(3))}`);
+    expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(quote.textContent).not.toContain("升至");
 
     const logLenBefore = engine.log.length;
@@ -1005,7 +1006,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       },
     ]);
     expect(snap().pendingDebt).toBeNull();
-    expect(snap().players[0].cash).toBe(200);
+    expect(snap().players[0].cash).toBe(100);
     expect(snap().players[0].properties.some((holding) => holding.propertyId === propertyId)).toBe(
       false,
     );

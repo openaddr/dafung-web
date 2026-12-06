@@ -103,7 +103,7 @@ describe("经济数值守卫(四档城制,ADR-0034;两图同表,ADR-0041;tier �
   checkMap("guanzhong", guanzhongData, GUANZHONG_COUNTS);
   checkMap("zhongyuan", zhongyuanData, ZY_COUNTS);
 
-  it("珍宝指导价表(v2 沿用):Lv1-10 = 1/2/3/4/6/8/12/16/22/30 两", () => {
+  it("珍宝指导价覆盖 1–7 级", () => {
     expect(TREASURE_PRICE).toEqual({
       1: 100,
       2: 200,
@@ -112,9 +112,6 @@ describe("经济数值守卫(四档城制,ADR-0034;两图同表,ADR-0041;tier �
       5: 600,
       6: 800,
       7: 1200,
-      8: 1600,
-      9: 2200,
-      10: 3000,
     });
   });
 });

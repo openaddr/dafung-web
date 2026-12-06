@@ -136,7 +136,7 @@ it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {
   publish(true);
   expect(seat.view.bankruptcy).toMatchObject({
     selected: [{ kind: "treasure", id: items[1].id }],
-    selectedValue: 300,
+    selectedValue: 200,
     canConfirm: false,
   });
 });

@@ -183,7 +183,7 @@ export const EVENT_TIERS = {
   treasureExplored: {
     fold: "declarative",
     fx: "presented",
-    why: "公开探宝的两枚骰点和得失，珍宝入册随 treasureGained 更新",
+    why: "公开探宝的骰点和得失，珍宝入册随 treasureGained 更新",
   },
   treasureGained: {
     fold: "must-fold",
