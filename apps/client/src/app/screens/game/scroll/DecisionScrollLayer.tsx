@@ -1,6 +1,7 @@
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import type {
   SeatIntent,
   SeatIntentResult,
@@ -125,9 +126,25 @@ export function DecisionScrollLayer({
           />
         );
       case "skillSwap":
-        return <SkillSwapScroll {...controls} view={scrollDecision.view} />;
-      case "skillChoice":
-        return <SkillChoiceBanner {...controls} view={scrollDecision.view} />;
+        return (
+          <SkillSwapScroll
+            {...controls}
+            round={snapshot.round}
+            heldSkills={players[seat].heldSkills}
+            view={scrollDecision.view}
+          />
+        );
+      case "skillChoice": {
+        const { ownerSeat, skillId } = scrollDecision.view.decision;
+        return (
+          <SkillChoiceBanner
+            {...controls}
+            view={scrollDecision.view}
+            heldSkill={heldSkillOf(snapshot.players[ownerSeat], skillId)}
+            round={snapshot.round}
+          />
+        );
+      }
     }
   })();
 

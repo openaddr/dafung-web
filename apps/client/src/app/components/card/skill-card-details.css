@@ -1,0 +1,45 @@
+.skill-card-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.skill-card-details-copy {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  font: 15px / 1.55 var(--font-wenkai);
+  overflow-wrap: anywhere;
+}
+
+.skill-card-details-copy > p {
+  margin: 0;
+}
+
+.skill-card-details-fields {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--color-paper-dim);
+  font-size: 13px;
+}
+
+.skill-card-details-fields > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.skill-card-details-fields dt {
+  color: var(--color-gold);
+  white-space: nowrap;
+}
+
+.skill-card-details-fields dd {
+  margin: 0;
+}
+
+.skill-card-details-unavailable {
+  color: var(--color-paper-dim);
+}

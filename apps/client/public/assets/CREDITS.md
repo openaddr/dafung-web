@@ -153,3 +153,42 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 
 - **jinnang:purify**（净化）— 项目生成素材，随本项目使用。420×420 WebP，40082 B。[画心](jinnang/purify.webp)
   Quiet Chinese fortified city after fresh rain, one distinct rooftop and watchtower seen through lifting wisps of mist, soft sun replacing a small trace of dark smoke. Cool pale jade and old gold; a feeling of clearing and relief, no symbols or human violence.
+
+## 十三项技能画心
+
+项目素材由内置 OpenAI ImageGen 生成，随本项目使用。两张图集按格裁切，转为 288 × 288 WebP。每项技能按 ID 登记同一张画心。 [手册与画心工单 #1838](https://github.com/openaddr/dafung-web/issues/1838)
+
+| 技能 | 取图位置 | 文件 | 字节 |
+| --- | --- | --- | --- |
+| 火攻 | 新增图集第一行第一格 | [huogong.webp](skills/huogong.webp) | 29596 |
+| 青囊 | 原型图集第一行第一格 | [qingnang.webp](skills/qingnang.webp) | 28092 |
+| 疾行 | 原型图集第二行第三格 | [jixing.webp](skills/jixing.webp) | 26020 |
+| 渔利 | 新增图集第一行第二格 | [yuli.webp](skills/yuli.webp) | 32936 |
+| 掷金 | 新增图集第一行第三格 | [zhijin.webp](skills/zhijin.webp) | 24894 |
+| 得陇望蜀 | 新增图集第二行第一格 | [delongwangshu.webp](skills/delongwangshu.webp) | 29414 |
+| 深沟高垒 | 原型图集第三行第一格 | [shengougolei.webp](skills/shengougolei.webp) | 31582 |
+| 韬光养晦 | 新增图集第二行第二格 | [taoguangyanghui.webp](skills/taoguangyanghui.webp) | 24846 |
+| 处变不惊 | 原型图集第三行第二格 | [chubianbujing.webp](skills/chubianbujing.webp) | 19878 |
+| 岁俸 | 新增图集第二行第三格 | [suifeng.webp](skills/suifeng.webp) | 27752 |
+| 放逐 | 原型图集第二行第一格 | [fangzhu.webp](skills/fangzhu.webp) | 26030 |
+| 行殇 | 原型图集第二行第二格 | [xingshang.webp](skills/xingshang.webp) | 20750 |
+| 英姿 | 原型图集第一行第二格 | [yingzi.webp](skills/yingzi.webp) | 27200 |
+
+### 原型图集提示词
+
+```text
+Use case: illustration-story. Create ONE square sprite atlas of 9 independent original illustrations for a Three Kingdoms tabletop strategy game prototype. EXACT 3 by 3 equal square grid; equal tiles meet at exactly one-third and two-thirds of the canvas in each direction. Fill each whole tile to its boundary; no borders, no gutters, no text, characters, letters, numbers, logos, UI, card frames. Keep each main object fully within the central 60% of its tile, including later portrait crop. Make the silhouettes legible at 42px. Style across all nine: mature painterly Chinese ink wash and mineral pigments, restrained rich paper grain, realistic ancient material, varied subdued tonal grounds and warm brush light. Each tile depicts one object or action. TOP ROW left to right: (1) a teal cloth medicine pouch with a few herbs on warm slate, (2) luminous ivory dice scattered on a dark blue-green lacquer tray, (3) one vermilion military drum and pair of mallets on a warm ochre ground. MIDDLE ROW: (4) a distant unarmed traveler seen from behind walking through a grey-violet pass gate, broad ink-painted silhouette, (5) a pale mourning lantern hanging from bare willow branches over mist, (6) a horse's legs in full gallop kicking up an oblique wash of dust on an olive ink ground. BOTTOM ROW: (7) short fortified earthen rampart behind a moat and palisade on dark moss grey, (8) an upright warm porcelain tea cup on a dark aubergine table with a windswept scroll in the periphery, (9) a cracked green jade pendant in two parts on dusty black silk. Historically flavored, no recognizable portraits. Keep a clearly separate object per tile, no extra tile.
+```
+
+### 新增图集提示词
+
+```text
+Generate one production sprite sheet for a Three Kingdoms mobile game, with exactly six square, independently composed card illustrations in 3 columns × 2 rows. The canvas must have a 3:2 aspect ratio. Cells touch precisely edge to edge; use equal cells and straight boundaries, without padding, gutters, frames, lettering, numbers, text, labels, or overlay graphics. The attached 3×3 sheet is only a STYLE reference. Match its Chinese ink-and-mineral-color painting, weathered rice paper, restrained historical palette, tangible brush texture and carefully modeled focal objects. Each silhouette remains clear and recognizable in a 44 pixel wide card window. Keep the main object centrally within the middle 75% of its cell, with simple receding backgrounds. Each cell is a separate composition, with no object bridging a boundary. Paint these exact motifs, in reading order:
+Top left: a stone way fire and red flame rising close to a fortress wall at dusk, warm vermilion flame against deep ink and smoke, the image for 火攻.
+Top center: a fishing net lifted over dark blue-green river water, with a silver ingot visibly caught in its net; rope and reflected ripples, the image for 渔利.
+Top right: one bright ivory die showing six black pips tumbling above several loose round bronze coins, with an ochre brown table and a brushstroke trail, the image for 掷金.
+Bottom left: an open carved treasure casket containing a large green jade pendant with ochre tassel on muted dark indigo silk, the image for 得陇望蜀.
+Bottom center: a sheathed sword partly wrapped in folded linen beneath closed wooden shutters, restrained warm charcoal and purple, the image for 韬光养晦.
+Bottom right: an official bronze balance and two orderly silver ingots on a bamboo accounting register, subdued cinnabar cloth and amber paper, the image for 岁俸.
+Keep each rendering in the reference's realistic hand-painted game art tradition. A square section must contain only its own motif.
+```

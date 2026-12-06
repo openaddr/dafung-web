@@ -1,0 +1,32 @@
+.skill-candidate-cards {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px;
+}
+
+.skill-candidate-card {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.skill-candidate-card[aria-pressed="true"] > .match-card-frame {
+  outline: 2px solid var(--color-gold-bright);
+  outline-offset: 1px;
+}
+
+.skill-candidate-card:focus-visible {
+  outline: 1px dashed var(--color-gold-bright);
+  outline-offset: 4px;
+}
+
+.skill-candidate-reading {
+  margin-block-start: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--hairline);
+}
