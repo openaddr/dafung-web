@@ -188,7 +188,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const liquidation = TREASURES.find((treasure) => treasure.id === "duanxian")!;
     e.gainSkill(0, "delongwangshu");
     e.gainSkill(2, "yuli");
-    setCash(e, 0, 1000);
+    setCash(e, 0, 500);
     setCash(e, 1, 9000);
     setCash(e, 2, 9000);
     giveTreasure(e, 0, [liquidation]);
@@ -209,9 +209,9 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       assets: [{ kind: "treasure", id: liquidation.id }],
     });
 
-    expect(e.players.map((player) => player.cash)).toEqual([220, 11400, 9020]);
+    expect(e.players.map((player) => player.cash)).toEqual([120, 10000, 9020]);
     expect(e.gameEvents).toContainEqual(
-      expect.objectContaining({ kind: "treasureTraded", price: 2400, fromReserve: true }),
+      expect.objectContaining({ kind: "treasureTraded", price: 1000, fromReserve: true }),
     );
     expect(
       e.gameEvents.filter((event) => event.kind === "cashChanged" && event.reason === "skill"),
@@ -221,14 +221,14 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     ]);
     const publicLog = projectGameLog(e.log, logOffset);
     const trigger = publicLog.find((line) => line.detail.startsWith("skillFire owner=p2 "));
-    expect(trigger?.detail).toContain("moment=CashLost subject=p0 die=- amount=2400 ");
+    expect(trigger?.detail).toContain("moment=CashLost subject=p0 die=- amount=1000 ");
     expect(trigger?.amount).toBeUndefined();
     const cashRows = publicLog.filter((line) => line.detail.startsWith("skillCash "));
     expect(cashRows).toMatchObject([
       {
         player: "魏",
         detail:
-          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=20 cashAfter=220",
+          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=20 cashAfter=120",
         amount: 20,
       },
       {
@@ -243,7 +243,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
         0,
       ),
     );
-    expect(cashBySeat).toEqual([-780, 2400, 20]);
+    expect(cashBySeat).toEqual([-380, 1000, 20]);
     expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/得陇望蜀.*获得 20 两/),

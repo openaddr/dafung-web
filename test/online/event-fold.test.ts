@@ -825,7 +825,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     const [a, b, kept] = createTreasureDeck().filter((t) => t.name === "小斛");
     giveTreasure(e, seat, [a, b, kept]);
     setCash(e, seat, 0);
-    e.payOrLiquidate(e.activePlayer, null, 600);
+    e.payOrLiquidate(e.activePlayer, null, 400);
     const replica = seatReplicaForTest(e, e.activeIndex);
     e.submitCommand({
       type: "confirmBankruptcySettle",
@@ -848,7 +848,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     const [offered, kept] = createTreasureDeck().filter((t) => t.name === "小斛");
     giveTreasure(e, seller, [kept, offered]);
     grantProperty(e, seller, "prop-jinyang", 1);
-    setCash(e, buyer, 300);
+    setCash(e, buyer, 200);
     armVisitor(e, "prop-jinyang", seller);
     armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
     const replica = seatReplicaForTest(e, buyer);
@@ -859,7 +859,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
 
     expect(events.find(({ kind }) => kind === "treasureTraded")).toMatchObject({
       treasureId: offered.id,
-      price: 300,
+      price: 200,
       fromReserve: false,
     });
     expect(replica.snapshot.players[seller].treasures.map(({ id }) => id)).toEqual([kept.id]);

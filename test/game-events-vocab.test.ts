@@ -423,7 +423,7 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const otherSeat = userSeat === 0 ? 1 : 0;
-    giveTreasure(e, otherSeat, [{ id: "seal-1", name: "传国玉玺", level: 10, count: 1, desc: "" }]);
+    giveTreasure(e, otherSeat, [{ id: "seal-1", name: "传国玉玺", level: 7, count: 1, desc: "" }]);
     giveJinnang(e, userSeat, ["窃玉偷香"]);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     e.resolveJinnang("窃玉偷香");

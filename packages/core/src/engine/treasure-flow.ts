@@ -28,13 +28,10 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
   const drawIdx = Math.floor(g.dice.nextFloat() * g.treasureDeck.length);
   const treasure = g.treasureDeck.splice(drawIdx, 1)[0];
   const guidePrice = guidePriceOf(treasure.level);
-  // 拼点:掷双骰(面数随探索者,#1390——持英姿者各 7 面,skillDieFaces 查询口单源),
-  // roll ≥ 等级 即得宝
+  // 探宝独立消耗一个骰点，面数由探索者持有的技能决定。
   const faces = skillDieFaces(g, seat);
-  const d1 = 1 + Math.floor(g.dice.nextFloat() * faces);
-  const d2 = 1 + Math.floor(g.dice.nextFloat() * faces);
-  const roll = d1 + d2;
-  const gained = roll >= treasure.level;
+  const die = 1 + Math.floor(g.dice.nextFloat() * faces);
+  const gained = die >= treasure.level;
   if (gained) {
     // 成功:获得珍宝(宣告走 treasureGained 事件:fx 面=金「得」印+treasure 音;得宝是
     // 资产入册非现金收付,#617——不推金额浮字,指导价只入机读战报)
@@ -43,8 +40,8 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${d1}+${d2}=${roll} ≥ ${treasure.level},喜得珍宝!`,
-      `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${roll} d1=${d1} d2=${d2} value=${guidePrice}`,
+      `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${die} ≥ ${treasure.level},喜得珍宝!`,
+      `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${die} value=${guidePrice}`,
     );
     g.dispatchMoment("TreasureGained", {
       subject: seat,
@@ -56,8 +53,8 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${d1}+${d2}=${roll} < ${treasure.level},失之交臂`,
-      `treasureMiss player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${roll} d1=${d1} d2=${d2}`,
+      `${mover.guohao} 在「${sourceName}」抽到「${treasure.name}」(Lv.${treasure.level}),拼点 ${die} < ${treasure.level},失之交臂`,
+      `treasureMiss player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${die}`,
     );
   }
   emitGameEvent(g, seat, {
@@ -66,7 +63,7 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
     outcome: {
       kind: gained ? "gained" : "missed",
       treasure: seatTreasureOf(treasure),
-      dice: [d1, d2],
+      die,
     },
   });
 }

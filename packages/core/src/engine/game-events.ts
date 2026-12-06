@@ -245,9 +245,7 @@ export interface CashChangedBody {
 export interface TreasureExploredBody {
   kind: "treasureExplored";
   tileIndex: number;
-  outcome:
-    | { kind: "empty" }
-    | { kind: "gained" | "missed"; treasure: SeatTreasure; dice: [number, number] };
+  outcome: { kind: "empty" } | { kind: "gained" | "missed"; treasure: SeatTreasure; die: number };
 }
 /** 得宝(拼点探宝/交割收货)。 */
 export interface TreasureGainedBody {
