@@ -18,6 +18,7 @@ type Fingerprint = { size: number; sha256: string };
 type ReleaseAsset = Fingerprint & { path: string };
 interface ReleaseDelivery {
   releaseUrl: string;
+  publishedAt: string | null;
   downloadUrl: string;
   serverArchive: ReleaseAsset & { downloadUrl: string };
   publicServer?: PublicServerVerification;
@@ -37,6 +38,7 @@ interface RemoteRelease {
   html_url: string;
   draft: boolean;
   prerelease: boolean;
+  published_at?: string | null;
   assets: { name: string; size: number; digest: string | null; browser_download_url: string }[];
 }
 
@@ -164,8 +166,19 @@ export async function publishReleaseAssets(
     const downloadUrl = verified.get(basename(apk.path));
     const archiveUrl = verified.get(basename(archive));
     if (!downloadUrl || !archiveUrl) throw new Error(`远端 Release 资产缺失:${tag}`);
+    let publishedAt: string | null = null;
+    if (!remote.draft) {
+      if (
+        typeof remote.published_at !== "string" ||
+        !Number.isFinite(Date.parse(remote.published_at))
+      ) {
+        throw new Error("远端 Release 缺少公开发布时间：" + tag);
+      }
+      publishedAt = remote.published_at;
+    }
     return {
       releaseUrl: remote.html_url,
+      publishedAt,
       downloadUrl,
       serverArchive: { ...serverArchive, downloadUrl: archiveUrl },
     };
@@ -418,7 +431,8 @@ async function release(): Promise<void> {
             },
       );
       Object.assign(report, published);
-      publication = ` · ${draft ? "草稿" : "发布"} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
+      const status = published.publishedAt === null ? "草稿" : `发布于 ${published.publishedAt}`;
+      publication = ` · ${status} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
       if (published.publicServer) {
         publication += ` · 公共服务器 ${published.publicServer.version} 已核验`;
         console.log(`[release] 公共下载 ${published.publicServer.downloadUrl}`);

@@ -1,8 +1,8 @@
-// 收口检查的影响域与命令单源;不持久化计划或结果。
+// 收口检查的影响域、命令与输入范围。
 import { existsSync, readFileSync } from "node:fs";
 import { classifyChange } from "./change-classification";
 
-type Check = { name: string; command: string[]; env?: Record<string, string> };
+export type Check = { name: string; command: string[]; env?: Record<string, string> };
 type Jj = (...args: string[]) => string;
 
 const slow: Record<string, string[]> = {
@@ -13,7 +13,13 @@ const slow: Record<string, string[]> = {
   "test:merge": ["test/infra/pr-merge.test.ts", "test/infra/pr-release.test.ts"],
 };
 
+const BENCH_RANGES = "test/goldens/bench-ranges.json";
+const GOLDEN_LEDGER = /^test\/goldens\/.+\.json$/;
+const TEST_CASE = /^test\/.+\.test\.tsx?$/;
+
 const rules: Array<[RegExp, string[]]> = [
+  [/^test\/goldens\/bench-ranges\.json$/, ["check:sim-bench"]],
+  [/^test\/goldens\/(?!bench-ranges\.json$).+\.json$/, ["check:goldens"]],
   [
     /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/src-tauri\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|knip\.json|components\.json)$)/,
     [],
@@ -76,7 +82,10 @@ const rules: Array<[RegExp, string[]]> = [
     ["test:build"],
   ],
   [/^scripts\/(?:bun-release|test-lock)\.ts$/, ["test:release-guard"]],
-  [/^scripts\/(?:pr-merge(?:-cleanup|-checks)?|change-classification)\.ts$/, ["test:merge"]],
+  [
+    /^scripts\/(?:pr-merge(?:-cleanup|-checks|-receipts)?|change-classification)\.ts$/,
+    ["test:merge"],
+  ],
   [/^scripts\/(?:pr-release|release|android-apk)\.ts$/, ["test:merge"]],
 ];
 
@@ -92,15 +101,34 @@ const slowCheck = (name: string, files: string[]): Check => ({
   env: { DAFUNG_SLOW: "1" },
 });
 
-export function checksFor(base: string, target: string, paths: string[], jj: Jj): Check[] {
-  const selected = new Set([
-    "lint",
-    "check:fmt",
-    "check:links",
-    "check:rule-docs",
-    "typecheck",
-    "test",
-  ]);
+// 文件路径和类型始终参与回执。通用门槛保守纳入整树，模拟按运行依赖和各自台账取内容。
+export function checkReadsFile(check: Check, file: string): boolean {
+  if (file === BENCH_RANGES) {
+    return (
+      ["check:sim-bench", "check:fmt", "test:merge"].includes(check.name) ||
+      check.name.startsWith("慢例:")
+    );
+  }
+  if (check.name !== "check:sim-bench" && check.name !== "check:goldens") return true;
+  if (GOLDEN_LEDGER.test(file)) return check.name === "check:goldens";
+  return (
+    /^(?:scripts\/|packages\/core\/|apps\/server\/|test\/fixtures\/|[^/]+$)/.test(file) ||
+    file.endsWith("/package.json")
+  );
+}
+
+export function checksFor(
+  base: string,
+  target: string,
+  paths: string[],
+  jj: Jj,
+  preflight = false,
+): Check[] {
+  const selected = new Set(
+    preflight
+      ? ["typecheck"]
+      : ["lint", "check:fmt", "check:links", "check:rule-docs", "typecheck"],
+  );
   const baseFiles = new Set(jj("file", "list", "-r", base).split("\n"));
   const targetFiles = new Set(jj("file", "list", "-r", target).split("\n"));
   const changedSlow: string[] = [];
@@ -113,7 +141,7 @@ export function checksFor(base: string, target: string, paths: string[], jj: Jj)
     if ((matches.length === 0 && existsSync(file)) || newUnregisteredScript)
       throw new Error(`未知影响域:${file},请补充收口检查规则`);
     const isSlow =
-      /^test\/.+\.test\.tsx?$/.test(file) &&
+      TEST_CASE.test(file) &&
       existsSync(file) &&
       readFileSync(file, "utf8").includes("DAFUNG_SLOW");
     const needsClassification =
@@ -138,6 +166,6 @@ export function checksFor(base: string, target: string, paths: string[], jj: Jj)
     slow[id] ? slowCheck(id, slow[id]!) : packageCheck(id),
   );
   for (const file of remaining) checks.push(slowCheck(`慢例:${file}`, [file]));
-  checks.push(packageCheck("build:bundle"));
+  if (!preflight) checks.push(packageCheck("test"), packageCheck("build:bundle"));
   return checks;
 }

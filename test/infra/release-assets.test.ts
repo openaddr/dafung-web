@@ -42,6 +42,7 @@ function fixture(local?: string, remote?: string) {
     target_commitish: "master",
     draft: true,
     prerelease: false,
+    published_at: null as string | null,
     html_url: RELEASE_URL,
     assets: [] as (typeof APK)[],
   };
@@ -86,6 +87,7 @@ function fixture(local?: string, remote?: string) {
       if (endpoint === `${RELEASES}/${release.id}` && method === "PATCH") {
         writes.push("publish");
         release.draft = false;
+        release.published_at = "2026-11-06T10:45:00Z";
         afterPublish();
         return JSON.stringify(release);
       }
@@ -159,6 +161,7 @@ test("同一草稿 Release 上传并核验 arm64 APK 与服务端包", async () 
   expect(host.versionChecks).toEqual([]);
   expect(report).toEqual({
     releaseUrl: RELEASE_URL,
+    publishedAt: null,
     downloadUrl: APK.browser_download_url,
     serverArchive: {
       path: host.archive,
@@ -193,6 +196,7 @@ test("同一提交重试补齐缺少资产，核对公服与 APK 同版后公开
   host.release.assets = [APK];
   const report = await host.publish(false);
   expect(report.downloadUrl).toBe(APK.browser_download_url);
+  expect(report.publishedAt).toBe("2026-11-06T10:45:00Z");
   expect(report.publicServer).toEqual(host.publicServer);
   expect(host.writes).toEqual([SERVER.name, "deploy", "publish"]);
   expect(host.versionChecks).toEqual([
@@ -250,6 +254,7 @@ test("公开请求已生效但丢失响应时，只读补验资产与公服版�
   await expect(host.publish(true, true)).rejects.toThrow("已公开发布");
   const resumed = await host.publish(false, true);
   expect(resumed.serverArchive.downloadUrl).toBe(SERVER.browser_download_url);
+  expect(resumed.publishedAt).toBe("2026-11-06T10:45:00Z");
   expect(resumed.publicServer).toEqual(host.publicServer);
   expect(host.versionChecks.at(-1)).toEqual({ draft: false, version: VERSION });
   host.release.assets = [APK];

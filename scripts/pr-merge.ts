@@ -4,8 +4,10 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { reportCommandResult } from "./command-log";
 import { cleanupMerged } from "./pr-merge-cleanup";
 import { checksFor } from "./pr-merge-checks";
+import { runPrChecks } from "./pr-merge-receipts";
 
 function jjOutput(...args: string[]): string {
   const proc = Bun.spawnSync(["jj", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -55,7 +57,7 @@ function gh(...args: string[]): string {
 }
 
 const usage =
-  "用法: bun scripts/pr-merge.ts <书签名> [--title 标题] [--body-file 路径] [--create-only | --release] --expect 路径 [--expect 路径 ...]";
+  "用法: bun scripts/pr-merge.ts <书签名> [--title 标题] [--body-file 路径] [--preflight | --create-only | --release] --expect 路径 [--expect 路径 ...]";
 const parsed = (() => {
   try {
     return parseArgs({
@@ -63,6 +65,7 @@ const parsed = (() => {
         help: { type: "boolean" },
         title: { type: "string" },
         "body-file": { type: "string" },
+        preflight: { type: "boolean" },
         "create-only": { type: "boolean" },
         release: { type: "boolean" },
         expect: { type: "string", multiple: true },
@@ -87,10 +90,13 @@ if (realpathSync(path.dirname(import.meta.dir)) !== realpathSync(process.cwd()))
   console.error("[pr-merge] 请从当前工作区根目录运行该工作区的收口脚本。");
   process.exit(1);
 }
-const createOnly = parsed.values["create-only"] ?? false;
-const releaseRequested = parsed.values.release ?? false;
-if (createOnly && releaseRequested) {
-  console.error("[pr-merge] --create-only 与 --release 互斥。");
+const {
+  preflight = false,
+  "create-only": createOnly = false,
+  release: releaseRequested = false,
+} = parsed.values;
+if ([preflight, createOnly, releaseRequested].filter(Boolean).length > 1) {
+  console.error("[pr-merge] --preflight、--create-only 与 --release 互斥。");
   process.exit(2);
 }
 const releasePlan = await (async () => {
@@ -114,6 +120,7 @@ let bodyFile = parsed.values["body-file"];
 //    恢复模式,按提示换名书签重开(惯例 <票号>-<名>,how-to「版本协作」)。
 const RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const mergedMatches = (() => {
+  if (preflight) return [];
   const probe = Bun.spawnSync(
     [
       "gh",
@@ -228,21 +235,13 @@ if (!prNumber) {
     console.error("[pr-merge] 书签不在最新 master@origin 之上,先重定基。");
     process.exit(1);
   }
-  // 空工作副本可继续;与目标同树时新建空子提交,其他非空状态拒绝收口。
-  {
-    const occ = jj("log", "-r", "@", "--no-graph", "-T", 'if(empty, "EMPTY", "OCCUPIED")');
-    if (occ === "OCCUPIED") {
-      const sameTree = jj("diff", "--from", "@", "--to", originalTarget, "--name-only") === "";
-      if (sameTree) {
-        jj("new", originalTarget);
-        console.log("[pr-merge] 工作副本与目标书签同树——已起空停靠,保留原提交。");
-      } else {
-        console.error(
-          "[pr-merge] 当前工作区 @ 有活——继续收口会搁浅它(1.1 物化)并误报占用(freshness rule 0)。让出主树(AGENTS 版本协作「@ 有别人的活=让出」);确认归属属自己后清空再跑。",
-        );
-        process.exit(1);
-      }
-    }
+  // 同树交付在合入时留一个空的工作层，供收账安全前移。预检保留当前工作层。
+  if (
+    !preflight &&
+    jj("log", "-r", "@", "--no-graph", "-T", 'if(empty, "EMPTY", "OCCUPIED")') === "OCCUPIED"
+  ) {
+    jj("new", originalTarget);
+    console.log("[pr-merge] 工作副本与目标书签同树，已起空停靠。");
   }
 
   // 1) 书签在本地且已描述(空描述=未交付,红)
@@ -254,110 +253,54 @@ if (!prNumber) {
     "-T",
     "description.first_line()",
   );
-  if (!description) {
+  if (!description && !preflight) {
     console.error(`[pr-merge] 书签 ${bookmark} 的 change 没有描述——先 jj describe(交付纪律)。`);
     process.exit(1);
   }
   const title = parsed.values.title ?? description;
 
-  // 1.1) 多提交书签自动等效 squash(2026-10-28 七波 retro:脚本只认单提交,集成链
-  //      每波手工 new+restore 六次实锤):master@origin..书签 范围 >1 提交且链底父辈
-  //      恰为 master@origin(fast-forward 链)时,按等效配方 new+restore 归拢为单
-  //      提交(树=原链尖,内容无损);链底不在 master@origin(master 已另推进)→
-  //      红即停先重定基——tree-copy 会抹掉 master 侧额外提交,不许自动碰。
-  const chainCommits = jj(
-    "log",
-    "-r",
-    `${base}..${originalTarget}`,
-    "--no-graph",
-    "-T",
-    'commit_id.short() ++ "\\n"',
-  )
+  const range = base + ".." + originalTarget;
+  const commits = jj("log", "-r", range, "--no-graph", "-T", 'commit_id ++ "\\n"')
     .split("\n")
     .filter(Boolean);
-  let expectedTarget = originalTarget;
-  if (chainCommits.length > 1) {
-    const chainRoots = jj(
+  const needsSquash = commits.length > 1;
+  if (needsSquash) {
+    const rootParents = jj(
       "log",
       "-r",
-      `roots(${base}..${originalTarget})`,
+      "roots(" + range + ")-",
       "--no-graph",
       "-T",
-      'commit_id.short() ++ "\\n"',
-    )
-      .split("\n")
-      .filter(Boolean);
-    const masterOriginId = jj(
-      "log",
-      "-r",
-      "master@origin",
-      "--no-graph",
-      "-T",
-      "commit_id.short()",
+      'commit_id ++ "\\n"',
     );
-    const rootParents = chainRoots.flatMap((r) =>
-      jj("log", "-r", `${r}-`, "--no-graph", "-T", "commit_id.short()").split("\n").filter(Boolean),
-    );
-    if (!rootParents.every((p) => p === masterOriginId)) {
-      console.error(
-        "[pr-merge] 书签是多提交链且链底不在 master@origin 上——先重定基再收口(自动 squash 的 tree-copy 会抹掉 master 侧额外提交,不许自动碰)。",
-      );
+    if (rootParents !== base) {
+      console.error("[pr-merge] 多提交链底必须在最新 master@origin 上，请先重定基。");
       process.exit(1);
     }
-    const fullDescription = jj("log", "-r", originalTarget, "--no-graph", "-T", "description");
-    jj("new", base, "-m", fullDescription);
-    jj("restore", "--from", originalTarget);
-    expectedTarget = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
-    if (jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id") !== originalTarget) {
-      console.error("[pr-merge] 目标书签在归拢期间变化,停止收口。");
-      process.exit(1);
-    }
-    jj("bookmark", "move", bookmark, "--to", expectedTarget, "--allow-backwards");
-    jj("new", expectedTarget);
-    console.log(
-      `[pr-merge] 多提交链(${chainCommits.length} 提交)已等效 squash 为单提交(树=原链尖)。`,
-    );
   }
 
-  // 1.17) 书签基线过期显式预检(#807):range diff(master@origin→书签)与 change 自身
-  //       diff 不一致 = 书签踩着旧基线(master@origin 已被并行票推进),继续走只会先
-  //       撞 1.2 的 expect 清单墙,被误读成「并行写入折入」错走 split(本波六度实锤)
-  //       ——这里直接红出 rebase 指向。1.1 已把多提交链归拢到 master@origin 上,故
-  //       此处两份 diff 不一致只剩基线落后一种成因,检测无歧义。
-  {
-    const rangeFiles = changedPaths(
-      jj("diff", "--from", base, "--to", expectedTarget, "--name-only"),
-    );
-    const changeFiles = changedPaths(jj("diff", "-r", expectedTarget, "--name-only"));
-    const { extras: onlyInRange, missing: onlyInChange } = comparePaths(rangeFiles, changeFiles);
-    if (onlyInRange.length > 0 || onlyInChange.length > 0) {
-      console.error(
-        "[pr-merge] 书签基线落后 master@origin(并行合入折入检测):先在书签所在 workspace 内 " +
-          "jj rebase -d master@origin 再重跑(主树空停靠上跑=空转不生效,#984 实锤)",
-      );
-      if (onlyInRange.length > 0) {
-        console.error(`[pr-merge] 仅 range 侧有(并行票折入的文件):\n  ${onlyInRange.join("\n  ")}`);
-      }
-      if (onlyInChange.length > 0) {
-        console.error(`[pr-merge] 仅 change 侧有:\n  ${onlyInChange.join("\n  ")}`);
-      }
+  const paths = changedPaths(jj("diff", "--from", base, "--to", originalTarget, "--name-only"));
+  if (!needsSquash) {
+    const changeFiles = changedPaths(jj("diff", "-r", originalTarget, "--name-only"));
+    const { extras, missing } = comparePaths(paths, changeFiles);
+    if (extras.length > 0 || missing.length > 0) {
+      console.error("[pr-merge] 书签基线落后 master@origin，请先重定基。");
       process.exit(1);
     }
   }
 
   // 1.18) 冲突态预检(#990 会话实锤:jj rebase 留冲突不报错、一等公民只挡 push——
   //       push 处的拒收迟到且不含文件名;提前红 = 重定基后忘消解的场景一句话定位)。
-  if (jj("log", "-r", expectedTarget, "--no-graph", "-T", 'if(conflict, "yes", "no")') === "yes") {
+  if (jj("log", "-r", originalTarget, "--no-graph", "-T", 'if(conflict, "yes", "no")') === "yes") {
     console.error(
       `[pr-merge] ${bookmark} 提交含未解冲突——消解冲突文件后(进该 workspace 跑一条 jj 命令触发快照)再重跑`,
     );
     process.exit(1);
   }
 
-  // 1.2) 预期文件集对账(--expect 可重复声明;S3 闸,见头注)。对账对象=change diff
-  //      本体(即 PR 将含的全部文件);路径反斜杠归一(Windows jj 输出带「\」)。
+  // 文件集对账针对完整候选树与基线的差分。
   if (expectPaths.length > 0) {
-    const actual = changedPaths(jj("diff", "-r", expectedTarget, "--name-only"));
+    const actual = paths;
     const declared = [...expectPaths].sort();
     const { extras, missing } = comparePaths(actual, declared);
     if (extras.length > 0 || missing.length > 0) {
@@ -376,18 +319,13 @@ if (!prNumber) {
     console.log(`[pr-merge] 文件集对账通过(声明 ${declared.length} = 实际 ${actual.length} 个)`);
   }
 
-  if (jj("diff", "--from", "@", "--to", expectedTarget, "--name-only") !== "") {
+  let working = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
+  if (jj("diff", "--from", "@", "--to", originalTarget, "--name-only") !== "") {
     console.error("[pr-merge] 工作区与目标书签内容不同,停止收口。");
     process.exit(1);
   }
 
-  // 检查只运行一次,长输出交给现有 command-log。
-  const target = jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id");
-  if (target !== expectedTarget) {
-    console.error("[pr-merge] 目标书签在预检期间变化,停止收口。");
-    process.exit(1);
-  }
-  const working = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
+  let target = originalTarget;
   const assertUnchanged = () => {
     if (
       jj("log", "-r", "@", "--no-graph", "-T", "commit_id") !== working ||
@@ -398,32 +336,43 @@ if (!prNumber) {
       process.exit(1);
     }
   };
-  const runCheck = (check: string, command: string[], env: Record<string, string> = {}) => {
-    console.log(`[pr-merge] 检查 ${check}…`);
-    const result = Bun.spawnSync(
-      [process.execPath, path.join(import.meta.dir, "command-log.ts"), "--", ...command],
-      { stdout: "inherit", stderr: "inherit", env: { ...process.env, ...env } },
-    );
-    if (result.exitCode !== 0) {
-      console.error(`[pr-merge] ${check} 失败,停止收口。`);
-      process.exit(result.exitCode || 1);
-    }
-    assertUnchanged();
-  };
-  const paths = changedPaths(jj("diff", "-r", target, "--name-only"));
-  const checks = (() => {
-    try {
-      return checksFor(base, target, paths, jjOutput);
-    } catch (error) {
-      console.error(`[pr-merge] 检查选择失败:${String(error)}`);
-      process.exit(1);
-    }
-  })();
-  console.log(`[pr-merge] 检查:${checks.map(({ name }) => name).join(", ")}`);
   assertUnchanged();
-  for (const { name, command, env } of checks) runCheck(name, command, env);
+  try {
+    const checks = checksFor(base, target, paths, jjOutput, preflight);
+    console.log("[pr-merge] 检查：" + checks.map(({ name }) => name).join(", "));
+    runPrChecks(checks, base, target, jj("git", "root"), assertUnchanged);
+  } catch (error) {
+    console.error("[pr-merge] 检查失败：" + String(error));
+    process.exit(1);
+  }
   jj("git", "fetch");
   assertUnchanged();
+  if (preflight) {
+    reportCommandResult("preflight · " + bookmark + " · 专项通过");
+    process.exit(0);
+  }
+
+  // 检查通过后才归拢并移动交付书签，失败时可在原线续作。
+  if (needsSquash) {
+    const fullDescription = jj("log", "-r", originalTarget, "--no-graph", "-T", "description");
+    jj("new", base, "-m", fullDescription);
+    jj("restore", "--from", originalTarget);
+    const squashed = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
+    if (
+      jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id") !== originalTarget ||
+      jj("log", "-r", "master@origin", "--no-graph", "-T", "commit_id") !== base ||
+      jj("diff", "--from", originalTarget, "--to", squashed, "--name-only") !== ""
+    ) {
+      console.error("[pr-merge] 归拢期间目标、基线或树内容变化，停止收口。");
+      process.exit(1);
+    }
+    jj("bookmark", "move", bookmark, "--to", squashed, "--allow-backwards");
+    jj("new", squashed);
+    target = squashed;
+    working = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
+    assertUnchanged();
+    console.log("[pr-merge] 已将 " + commits.length + " 个提交归拢为同树单提交。");
+  }
 
   // 1.5) push(幂等:已推过=exit 0)——先推后验新鲜度(#751 retro 实锤:归拢 squash
   //      后本地书签与远端旧链尖必然 divergence,此时验新鲜度=「落后自己的 upstream」
@@ -521,14 +470,31 @@ if (!prNumber) {
   }
 }
 
-const mergedCommit = releasePlan
-  ? gh("pr", "view", prNumber, "--json", "mergeCommit", "-q", ".mergeCommit.oid")
-  : undefined;
+const merged = JSON.parse(
+  gh("pr", "view", prNumber, "--json", "state,mergedAt,mergeCommit,url"),
+) as {
+  state: string;
+  mergedAt: string;
+  mergeCommit?: { oid: string };
+  url: string;
+};
+if (
+  merged.state !== "MERGED" ||
+  !Number.isFinite(Date.parse(merged.mergedAt)) ||
+  !merged.mergeCommit ||
+  !/^[a-f0-9]{40}$/.test(merged.mergeCommit.oid) ||
+  !merged.url
+) {
+  console.error("[pr-merge] 合入回执缺少已合入状态、时间或提交，保留分支后重试。");
+  process.exit(1);
+}
+reportCommandResult(
+  "merge · PR #" + prNumber + " · 合入于 " + merged.mergedAt + " · " + merged.url,
+);
 cleanupMerged(bookmark, jj);
-console.log(`[pr-merge] #${prNumber} 合并已验证。`);
-if (releasePlan && mergedCommit !== undefined) {
+if (releasePlan) {
   try {
-    releasePlan(mergedCommit);
+    releasePlan(merged.mergeCommit.oid);
   } catch (error) {
     console.error(
       `[pr-release] PR #${prNumber} 已合入。${String(error)}\n修复报错后使用同一条 --release 命令续跑。`,
