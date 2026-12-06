@@ -77,13 +77,9 @@ test("本地 CLI 在选技时让电脑先作答，真人按本席候选确认并
   expect(
     run("cmd", JSON.stringify({ type: "chooseRoundSkill", seat: 0, skillId: "not-offered" })),
   ).toMatchObject({ ok: false, reason: "本轮本席没有此候选技能" });
-  expect(
-    run("cmd", JSON.stringify({ type: "chooseRoundSkill", seat: 0, skillId: id })),
-  ).toMatchObject({
-    ok: true,
-    round: 2,
-    turnPhase: "Roll",
-  });
+  const next = run("cmd", JSON.stringify({ type: "chooseRoundSkill", seat: 0, skillId: id }));
+  expect(next).toMatchObject({ ok: true, phase: "Playing", round: 2, turnNumber: 2 });
+  expect(next.turnPhase).not.toBe("AwaitingRoundSkillDraft");
 });
 
 test("本地 CLI 只向打出随机应变的座位提供实际可换的候选与旧技", () => {

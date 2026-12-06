@@ -225,9 +225,9 @@ describe("时机框架:派发点位", () => {
     const e = makeEngine(1);
     const calls = recordMoments(e);
     finishSetup(e);
-    passJinnang(e).rollAndMove();
+    landActiveOn(e, freePropertyTile(e).index);
     autoResolve(e); // 第一位玩家完整回合
-    passJinnang(e).rollAndMove();
+    landActiveOn(e, freePropertyTile(e).index);
     autoResolve(e); // 第二位玩家完整回合 → 回到锚点 → 轮次 +1
     expect(e.round).toBe(2);
     // 行军路径和固定城池效果另有用例，这里只核对公共时机顺序。

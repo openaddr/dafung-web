@@ -12,7 +12,7 @@ async function playDraft(firstSeat: number) {
   const room = await openHeadlessTestRoom([], (game) => {
     const held = [
       ["jixing", "yuli", "zhijin"],
-      ["jixing", "yuli", "qingnang"],
+      ["jixing", "yuli", "zhijin"],
       ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"],
     ];
     for (const [seat, skills] of held.entries()) for (const id of skills) game.gainSkill(seat, id);
@@ -35,7 +35,14 @@ async function playDraft(firstSeat: number) {
       .map((peer) => peer.view.roundSkillDraft!.candidates.map(({ id }) => id));
     const shared = ids[0].find((id) => ids[1].includes(id))!;
     expect(shared).toBeDefined();
-    const privateIds = ids.map((offer, seat) => offer.find((id) => !ids[1 - seat].includes(id))!);
+    const heldIds = new Set(
+      firstView.snapshot.players.flatMap(({ heldSkills }) =>
+        heldSkills.map(({ skillId }) => skillId),
+      ),
+    );
+    const privateIds = ids.map((offer, seat) =>
+      offer.find((id) => !heldIds.has(id) && !ids[1 - seat].includes(id))!,
+    );
     for (const id of privateIds) expect(id).toBeDefined();
     const firstSocket = sockets[firstSeat];
     const send = (submissionId: string, seat: number, skillId: string) =>

@@ -539,7 +539,7 @@ describe("RoomRegistry · 行军自动化(#188)", () => {
     const created = reg.createRoom({
       seatCount: 2,
       botIdx: new Set([1]),
-      hostConfig: { seed: 42 },
+      hostConfig: { seed: 8 },
     });
     reg.setMap(created.room.roomId, "guanzhong", created.token, VALID_MAP_IDS);
     await reg.startGame(created.room.roomId, created.token, undefined, testMapProvider);

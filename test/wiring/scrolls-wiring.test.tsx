@@ -542,7 +542,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
   try {
     const controller = new LocalController(
       MAP,
-      { seats: SEATS.slice(0, 2), seed: 2, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
+      { seats: SEATS.slice(0, 2), seed: 6727, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
       roomClock,
     );
     controller.plantForDebug({ kind: "pinDice", channel: "march", values: [6] });

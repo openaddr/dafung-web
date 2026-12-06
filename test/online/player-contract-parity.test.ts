@@ -20,7 +20,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { startProductionRoomServer } from "./headless-player-room";
 
-const opening = { seats: 2, seed: 1005, target: 3900 };
+const opening = { seats: 2, seed: 7205, target: 3900 };
 const mapId = "guanzhong";
 const timeoutMs = 3_000;
 

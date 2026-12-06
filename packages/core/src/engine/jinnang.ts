@@ -105,7 +105,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "兵粮寸断",
-    copies: 1,
+    copies: 2,
     tags: ["谋", "攻"],
     targetDomain: "one",
     text: "指定一名玩家，该玩家下一回合跳过摸牌阶段。",
@@ -121,7 +121,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "窃玉偷香",
-    copies: 2,
+    copies: 3,
     tags: ["攻"],
     targetDomain: "one",
     text: "指定一名其他诸侯，随机夺其一件珍宝。",
@@ -129,7 +129,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "火烧连营",
-    copies: 2,
+    copies: 10,
     tags: ["攻"],
     targetDomain: "one-city",
     text: `指定任意一座城，对此城及其前方第 ${fireWallSteps} 格上的有主城池各造成 ${FIRE_WALL_DAMAGE} 点火焰伤害，并施加燃烧效果。`,
@@ -137,7 +137,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "短兵相接",
-    copies: 2,
+    copies: 3,
     tags: ["攻"],
     targetDomain: "one",
     text: `指定 ${SKIRMISH_RANGE} 格内一名其他诸侯，使其损失 ${SKIRMISH_DAMAGE} 点体力。`,
@@ -145,7 +145,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "识破诡计",
-    copies: 2,
+    copies: 5,
     tags: ["即时"],
     targetDomain: "reaction",
     text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在反应窗打出，使整张锦囊失效。也可反识破针对你的识破。",
@@ -153,7 +153,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "半路杀出",
-    copies: 3,
+    copies: 6,
     tags: ["即时"],
     targetDomain: "reaction",
     text: "其他玩家途经你的城池时使用，使其到达此城池并停止行军。",
@@ -177,7 +177,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "投石",
-    copies: 2,
+    copies: 14,
     tags: ["攻"],
     targetDomain: "one-city",
     text: `指定一座其他玩家的城池，对其造成 ${STONE_SHOT_DAMAGE} 点伤害。`,
@@ -185,7 +185,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "冲车",
-    copies: 2,
+    copies: 16,
     tags: ["攻"],
     targetDomain: "one-city",
     text: `指定 ${RAM_RANGE} 格以内一座其他玩家的城池，对其造成 ${RAM_DAMAGE} 点伤害。`,
@@ -193,7 +193,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "急行令",
-    copies: 2,
+    copies: 6,
     tags: ["谋"],
     targetDomain: "self",
     text: `本回合内，你下一次行军的距离 +${MARCH_ORDER_STEPS} 格。`,
@@ -201,7 +201,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "军粮",
-    copies: 2,
+    copies: 3,
     tags: ["援"],
     targetDomain: "self",
     text: `你恢复 ${RATIONS_STAMINA} 点体力。`,
@@ -209,7 +209,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "攻坚令",
-    copies: 2,
+    copies: 6,
     tags: ["谋"],
     targetDomain: "self",
     text: `本回合内，你对城池造成的伤害 +${SIEGE_ORDER_BONUS}。`,
@@ -217,7 +217,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "布防",
-    copies: 2,
+    copies: 8,
     tags: ["守"],
     targetDomain: "one-city",
     text: `指定一座仍有防御值的己方城池，使其获得 ${CITY_SHIELD_POINTS} 点护盾，持续一轮。`,
@@ -225,7 +225,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "修缮",
-    copies: 2,
+    copies: 6,
     tags: ["守"],
     targetDomain: "one-city",
     text: `指定 ${CITY_MEND_RANGE} 格以内一座城池，恢复其 ${CITY_MEND_DEFENSE} 点防御值。`,
@@ -237,7 +237,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "增援",
-    copies: 2,
+    copies: 7,
     tags: ["守"],
     targetDomain: "one-city",
     text: `指定一座城池，恢复其 ${REINFORCE_DEFENSE} 点防御值。`,
@@ -245,7 +245,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "净化",
-    copies: 2,
+    copies: 4,
     tags: ["守"],
     targetDomain: "one-city",
     text: "指定一座城池，移除其所有异常状态。",

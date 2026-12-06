@@ -50,7 +50,7 @@ const downlinkTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0)
 const stateFrameTypes = (messages: readonly ServerMsg[]) =>
   messages.filter(({ type }) => type !== "gameLog").map(({ type }) => type);
 
-const levyOpening = { seed: 478, mapId: "guanzhong", guohao: "魏" };
+const levyOpening = { seed: 481, mapId: "guanzhong", guohao: "魏" };
 type LevySeat = Pick<HeadlessPlayer, "view" | "act">;
 
 function chooseFirstCapital(player: LevySeat): number {

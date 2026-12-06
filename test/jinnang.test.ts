@@ -77,14 +77,15 @@ describe("锦囊目录(数据校验)", () => {
   });
 
   it("牌库按目录 copies 展平", () => {
+    expect(JINNANG_DECK_LIST).toHaveLength(108);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
       expect(counts.get(c.id)).toBe(c.copies);
     }
-    expect(JINNANG_CARDS.find((c) => c.id === "兵粮寸断")?.copies).toBe(1);
-    expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(3);
-    expect(JINNANG_CARDS.find((c) => c.id === "短兵相接")?.copies).toBe(2);
+    expect(JINNANG_CARDS.find((c) => c.id === "兵粮寸断")?.copies).toBe(2);
+    expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(6);
+    expect(JINNANG_CARDS.find((c) => c.id === "短兵相接")?.copies).toBe(3);
   });
 
   it("buildJinnangDeck 同 seed 同牌序，配置的牌无遗漏", () => {
@@ -140,7 +141,7 @@ describe("锦囊发牌(引擎缝)", () => {
     e.jinnangDeck.unshift(...other.jinnangHand.splice(0));
     other.jinnangHandCount = 0;
     e.jinnangDeckCount = e.jinnangDeck.length;
-    e.drawJinnang(0, 99); // 超发远超牌库:抽到空即止,张张入手
+    e.drawJinnang(0, e.jinnangDeckCount + 1); // 多摸一张，覆盖牌库抽空
     expect(p.jinnangHand.length).toBe(JINNANG_DECK_LIST.length);
     expect(p.jinnangHandCount).toBe(JINNANG_DECK_LIST.length);
     expect(e.jinnangDeck).toEqual([]);
