@@ -568,12 +568,100 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     }
   });
 
+  it.each([
+    { roll: 1, arrival: "marchArrived" },
+    { roll: 3, arrival: "capitalHalt" },
+  ])("都城 $arrival 回城清榜并重开交涉，权威与座位副本同值", ({ roll, arrival }) => {
+    const authority = makeEngine();
+    finishSetupLeavingCitiesUnowned(authority);
+    const attacker = authority.activeIndex;
+    const owner = 1 - attacker;
+    const { capitalIndex } = authority.players[owner];
+    const { propertyId } = MAP.board.at(capitalIndex);
+    const beforeCapital = MAP.board.at(capitalIndex - 1).index;
+    const afterCapital = MAP.board.next(capitalIndex);
+    giveJinnang(authority, attacker, ["投石"]);
+    giveJinnang(authority, owner, []);
+    giveTreasure(authority, owner, [createTreasureDeck()[0]]);
+    grantProperty(authority, owner, MAP.board.at(afterCapital).propertyId, 1);
+    setDefense(authority, owner, propertyId, 2);
+    armPhase(authority, { turnPhase: "AwaitingJinnang" });
+    const replicas = [0, 1].map((seat) => seatReplicaForTest(authority, seat));
+    const submit = (command: GameCommand) => {
+      expect(authority.submitCommand(command)).toBeUndefined();
+      replicas.forEach((replica, seat) => applySeatEventsForTest(replica, authority, seat));
+      return authority.gameEvents;
+    };
+    const breachRanking = [{ seat: attacker, damage: 2 }];
+    const expectCapital = (defense: number, damageRanking: typeof breachRanking) => {
+      for (const snapshot of [
+        authority.snapshot(),
+        ...replicas.map((replica) => replica.snapshot),
+      ]) {
+        expect(readSeatBoard(snapshot.players, MAP).cities[capitalIndex]).toMatchObject({
+          capital: { seat: owner },
+          owner: { seat: owner, level: 1, defense, damageRanking },
+        });
+      }
+    };
+
+    submit({ type: "useJinnang", cardId: "投石" });
+    submit({ type: "useJinnang", cardId: "投石", targets: [capitalIndex] });
+    expect(authority.players[owner].position).toBe(capitalIndex);
+    expectCapital(0, breachRanking);
+
+    armPhase(authority, { turnPhase: "Roll", activeIndex: owner });
+    pinDice(authority, "march", [1]);
+    submit({ type: "rollAndMove" });
+    expect(authority.players[owner].position).toBe(afterCapital);
+    expectCapital(0, breachRanking);
+
+    armPhase(authority, { turnPhase: "Roll", activeIndex: owner });
+    placePlayer(authority, owner, beforeCapital);
+    pinDice(authority, "march", [roll]);
+    const events = submit({ type: "rollAndMove" });
+    expectCapital(40, []);
+    expect(
+      events
+        .filter(
+          (event) =>
+            event.seat === owner &&
+            (event.kind === arrival ||
+              event.kind === "propertyDefenseRestored" ||
+              (event.kind === "jinnangDrawn" && event.reason === "cityArrived") ||
+              (event.kind === "cashChanged" && event.reason === "supply") ||
+              event.kind === "turnEnded"),
+        )
+        .map(({ kind }) => kind),
+    ).toEqual([arrival, "propertyDefenseRestored", "jinnangDrawn", "cashChanged", "turnEnded"]);
+    for (const { snapshot } of replicas) {
+      expect(snapshot.players[owner].position).toBe(capitalIndex);
+    }
+
+    armPhase(authority, { turnPhase: "Roll", activeIndex: attacker });
+    placePlayer(authority, attacker, beforeCapital);
+    pinDice(authority, "march", [1]);
+    submit({ type: "rollAndMove" });
+    expect(replicas[owner].snapshot).toMatchObject({
+      treasureVisitor: { propertyId, ownerIdx: owner },
+      turnPhase: "AwaitingTreasureOwner",
+    });
+    expect(replicas[owner].snapshot.choices.map(({ id }) => id)).toEqual([
+      "fair",
+      "premium",
+      "decline",
+    ]);
+  });
+
   it("都城必停补给达成终局，事件副本和权威存档保留补给结果", () => {
     const authority = makeEngine();
     finishSetupLeavingCitiesUnowned(authority);
     const seat = authority.activeIndex;
     const { capitalIndex } = authority.activePlayer;
     const cash = authority.targetNetWorth - 500;
+    const { propertyId } = MAP.board.at(capitalIndex);
+    grantProperty(authority, seat, propertyId, 2);
+    setDefense(authority, seat, propertyId, 17);
     armPhase(authority, { turnPhase: "Roll" });
     placePlayer(
       authority,
@@ -593,6 +681,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     expect(replica.snapshot.players[seat]).toMatchObject({
       position: capitalIndex,
       cash: cash + 1_000,
+      properties: [{ propertyId, level: 2, defense: 17 }],
     });
     const outcome = {
       kind: "OwnProperty",
@@ -1434,15 +1523,14 @@ describe("折叠投影器 · 破产族", () => {
     expect(replica.snapshot.activeIndex).toBe(seller);
   });
 
-  it("破产后都城交给债主、手牌进弃堆，离场诸侯失去持技", () => {
+  it("破产后都城回到无主、手牌进弃堆，离场诸侯失去持技", () => {
     const e = makeEngine();
     e.beginCapitalSelection();
     while (e.phase === "Setup")
       e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
     const debtor = e.activeIndex;
     const creditor = 1 - debtor;
-    const capital = e.tileIndexOfProperty(e.activePlayer.properties[0].propertyId);
-    const city = e.board.at(capital).propertyId!;
+    const { capitalIndex } = e.activePlayer;
     const discardedBefore = [...e.jinnangDiscard];
     e.gainSkill(debtor, "yingzi");
     giveJinnang(e, debtor, ["连环计"]);
@@ -1456,15 +1544,19 @@ describe("折叠投影器 · 破产族", () => {
     expect(replica.snapshot.players[debtor]).toMatchObject({
       isBankrupt: true,
       capitalIndex: -1,
+      properties: [],
       heldSkills: [],
       jinnangHandCount: 0,
     });
     expect(e.players[debtor].heldSkills).toEqual([]);
     expect(e.players[debtor].learnedSkillIds).toEqual(["yingzi"]);
     expect(replica.snapshot.players[creditor].heldSkills).toEqual([]);
-    expect(
-      replica.snapshot.players[creditor].properties.some(({ propertyId }) => propertyId === city),
-    ).toBe(true);
+    for (const snapshot of [e.snapshot(), replica.snapshot]) {
+      expect(readSeatBoard(snapshot.players, MAP).cities[capitalIndex]).toMatchObject({
+        capital: null,
+        owner: null,
+      });
+    }
     expect(replica.snapshot.jinnangDiscard).toEqual([...discardedBefore, "连环计"]);
   });
 });

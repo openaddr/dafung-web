@@ -311,7 +311,11 @@ export function ownedJinnangCityTargets(
       continue;
     for (const { propertyId, level, defense, shield, burning } of owner.properties) {
       if ((isAttack || effect.kind === "fortify") && defense <= 0) continue;
-      if (effect.kind === "cityDefenseRecovery" && defense >= fullDefenseOf(level)) continue;
+      if (
+        effect.kind === "cityDefenseRecovery" &&
+        (defense === 0 || defense >= fullDefenseOf(level))
+      )
+        continue;
       if (effect.kind === "purify" && burning === null) continue;
       const tileIndex = tileIndexOfProperty(e.board, propertyId);
       if (maxDistance !== null && e.board.distance(from, tileIndex) > maxDistance) continue;

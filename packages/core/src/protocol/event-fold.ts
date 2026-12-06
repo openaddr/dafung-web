@@ -142,9 +142,12 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         else holding.shield = event.shield;
         break;
       }
-      case "propertyDefenseRestored":
-        holdingOf(actor(event), event.propertyId).defense = event.defense;
+      case "propertyDefenseRestored": {
+        const holding = holdingOf(actor(event), event.propertyId);
+        holding.defense = event.defense;
+        if (event.damageRanking !== undefined) holding.damageRanking = event.damageRanking;
         break;
+      }
       case "propertyBurningChanged":
         holdingOf(actor(event), event.propertyId).burning = event.burning;
         break;

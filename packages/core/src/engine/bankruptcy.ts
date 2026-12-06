@@ -8,7 +8,7 @@ import { guidePriceOf } from "./treasures";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
 import { recordMatchCash } from "./match-statistics";
-import { seatHoldingOf, seatTreasureOf } from "../protocol/seat-record";
+import { seatTreasureOf } from "../protocol/seat-record";
 import type { Player } from "./model";
 
 /** 交割托管:买家付清价款 → 珍宝交货给买家。买家得宝(TreasureGained)/卖家售出(TreasureSold)/
@@ -102,12 +102,8 @@ export function payOrLiquidate(
   return "liquidating";
 }
 
-/** 实际破产并留痕资产转移(ADR-0015):破产即转移/销毁的每处地产写一条 ownerChanged
- *  留痕(债主接管,无债主回无主),表现提取器据此产出易主宣告。等级不因转移改变。
- *  引擎内一切破产资产处置须经此口,防破产易主漏播(逐城 assetTransferred 事件在同一收口)。
- *  时机·AssetsSeized(#457):破产终局恰一派(债主视角,与 PlayerBankrupt 破产者视角
- *  成对)——珍宝在 economy.seizeBankruptAssets 内转移,均不逐件派;
- *  无债主(归银行/销毁)无收走方,不派。 */
+/** 确认破产时逐城记录归属变更，供水合副本和沙盘同步。债主一次收取余银和珍宝，
+ *  有债主时统一派发 AssetsSeized。 */
 function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Player | null) {
   const sweptCash = player.cash;
   const fromSeat = g.players.indexOf(player);
@@ -123,42 +119,40 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
           cashAfter: creditor.cash,
           treasures: treasures.map(seatTreasureOf),
         };
-  const toSeat = creditorAssets === null ? null : creditorAssets.seat;
+  const creditorSeat = creditorAssets === null ? null : creditorAssets.seat;
   recordMatchCash(g, fromSeat, -sweptCash);
-  if (toSeat !== null) recordMatchCash(g, toSeat, sweptCash);
-  for (const m of properties) {
+  if (creditorSeat !== null) recordMatchCash(g, creditorSeat, sweptCash);
+  for (const { propertyId } of properties) {
     g.propertyChanges.push({
-      tileIndex: g.tileIndexOfProperty(m.propertyId),
-      level: creditor === null ? null : m.level,
-      ownerColorIndex: creditor ? creditor.colorIndex : null,
+      tileIndex: g.tileIndexOfProperty(propertyId),
+      level: null,
+      ownerColorIndex: null,
       levelChanged: false,
       ownerChanged: true,
     });
     emitGameEvent(g, fromSeat, {
       kind: "assetTransferred",
-      propertyId: m.propertyId,
-      toSeat,
-      holding: creditor === null ? null : seatHoldingOf(m),
+      propertyId,
+      toSeat: null,
+      holding: null,
     });
   }
   emitGameEvent(g, fromSeat, {
     kind: "bankruptcySwept",
     creditor: creditorAssets,
   });
-  if (toSeat !== null) {
+  if (creditorSeat !== null) {
     g.dispatchMoment("AssetsSeized", {
-      subject: toSeat,
-      creditorSeat: toSeat,
-      cities: properties.map((m) => m.propertyId),
+      subject: creditorSeat,
+      creditorSeat,
       treasureCount: treasures.length,
     });
   }
   return seized;
 }
 
-/** 破产善后:清除该席持技(treasures 已转债主);锦囊手牌清入弃牌堆
- *  (#198,设计定稿 §3「破产清空」——不转债主、不变卖、不回流)。
- *  creditor=债主(#384):随 PlayerBankrupt 派发进事件体(creditorSeat,null=归银行)。 */
+/** 破产善后清除持技，都城身份结束，锦囊手牌放入弃牌堆。
+ *  PlayerBankrupt 携带债主座位，无债主时为 null。 */
 function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): void {
   p.heldSkills = [];
   p.skipNextDraw = false;
@@ -167,13 +161,12 @@ function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): 
     p.jinnangHand = [];
     p.jinnangHandCount = 0;
   }
-  // 都城已转债主(资产处置已转移 properties),玩家不再持有都城。
-  // 清 capitalIndex 使 capitalOwnerOf/renderTiles 不再返回破产者。
+  // 原都城回到无主，出局时一并结束都城身份。
   p.capitalIndex = -1;
   g.dispatchMoment("PlayerBankrupt", {
     subject: g.players.indexOf(p),
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
-  }); // 时机·PlayerBankrupt:破产出局善后完成(持技已清空、资产已转债主)
+  }); // 时机·PlayerBankrupt：破产出局善后完成
 }
 
 /** 有序逐件明细:每项按实际城池或珍宝实例编号变卖。 */
@@ -342,7 +335,7 @@ export function declareBankruptcy(g: GameEngine): void {
   g.pendingDebt = null;
   g.treasureVisitor = null;
   // #617:破产扫账——把买家余现金整扫给债主(无债主则现金销毁)。
-  // 买家和卖家各记一笔非零现金变动，资产移交与退回沿用原有日志。
+  // 买家和卖家各记一笔非零现金变动。
   const swept = p.cash;
   const escrow = g.escrowTreasure; // 先于退宝捕获(有债主必在托管:玩家间债唯一入口=resolveTreasureOwner 挂起)
   const { properties, treasures } = seizeBankruptAssetsTraced(g, p, creditor);
@@ -350,22 +343,24 @@ export function declareBankruptcy(g: GameEngine): void {
   returnEscrowToDeck(g);
   const cityIds = properties.map(({ propertyId }) => propertyId);
   const treasureIds = treasures.map(({ id }) => id);
-  const assets = [`余银 ${formatMoney(swept)}${creditor ? "" : "归银行"}`];
+  const disposition: string[] = [];
   if (cityIds.length > 0) {
     const cities = cityIds.map((id) => `「${g.board.at(g.tileIndexOfProperty(id)).name}」`);
-    assets.push(`城池${cities.join("、")}${creditor ? "" : "回归无主"}`);
+    disposition.push(`城池${cities.join("、")}回到无主`);
   }
-  if (treasures.length > 0) {
-    const names = treasures.map(({ name }) => `「${name}」`);
-    assets.push(`珍宝${names.join("、")}${creditor ? "" : "销毁"}`);
+  const cash = `余银 ${formatMoney(swept)}`;
+  const names = treasures.map(({ name }) => `「${name}」`);
+  if (creditor) {
+    const assets = names.length > 0 ? `${cash}及珍宝${names.join("、")}` : cash;
+    disposition.push(`${assets}移交给 ${creditor.guohao}`);
+  } else {
+    disposition.push(`${cash}归银行`);
+    if (names.length > 0) disposition.push(`珍宝${names.join("、")}销毁`);
   }
-  const disposition = creditor
-    ? `${assets.join("、")}移交给 ${creditor.guohao}`
-    : assets.join("，");
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 认破产出局，${disposition}`,
+    `${p.guohao} 认破产出局，${disposition.join("，")}`,
     `bkBankrupt player=${p.id} debt=${debt.amount} swept=${swept} creditor=${creditor ? creditor.id : "bank"} cities=${JSON.stringify(cityIds)} treasures=${JSON.stringify(treasureIds)}`,
     swept > 0 ? -swept : undefined,
   );

@@ -11,6 +11,8 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  pinDice,
+  placePlayer,
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
@@ -254,26 +256,45 @@ describe("破产清算", () => {
     expect(p.treasures.length).toBe(0); // 卖掉的珍宝不在手中
   });
 
-  it("破产出局走完后状态干净(pendingDebt 清空、持技清除)", () => {
-    const e = makeEngine(1, [
+  it("商市下跌后确认破产，全部城池回到无主，原都城可再次购入", () => {
+    const e = makeEngine(4, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: false, guohao: "蜀" },
       { name: "C", isBot: false, guohao: "吴" },
     ]);
     finishSetup(e);
-    const p = e.activePlayer;
-    const nextSeat = (e.activeIndex + 1) % e.players.length;
+    const debtor = e.activePlayer;
+    const debtorSeat = e.activeIndex;
+    const nextSeat = (debtorSeat + 1) % e.players.length;
+    const capital = e.board.at(debtor.capitalIndex);
+    const { propId } = giveSellableCity(e, debtor);
+    const market = e.board.tiles.find((tile) => tile.event === "market")!;
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["横征暴敛"], []);
-    p.cash = 0;
-    e.gainSkill(e.activeIndex, "huogong");
-    e.payOrLiquidate(p, null, 500); // 仅有持技,无可卖资产仍进入清算
-    e.declareBankruptcy();
-    expect(p.isBankrupt).toBe(true);
+    e.gainSkill(debtorSeat, "huogong");
+    setCash(e, debtorSeat, 50);
+    placePlayer(e, debtorSeat, market.index - 1);
+    pinDice(e, "march", [1]);
+    e.submitCommand({ type: "rollAndMove" });
+    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
+    expect(e.pendingDebt).toMatchObject({ creditor: null });
+
+    e.submitCommand({ type: "declareBankruptcy" });
+    expect(debtor).toMatchObject({ isBankrupt: true, capitalIndex: -1, heldSkills: [] });
     expect(e.pendingDebt).toBeNull();
+    expect(e.findOwner(capital.propertyId)).toBeNull();
+    expect(e.findOwner(propId)).toBeNull();
     expect(e.activeIndex).toBe(nextSeat);
     expect(e.turnPhase).toBe("AwaitingJinnang");
-    expect(p.heldSkills).toEqual([]);
+
+    e.submitCommand({ type: "useJinnang", cardId: null });
+    placePlayer(e, nextSeat, capital.index - 1);
+    pinDice(e, "march", [1]);
+    e.submitCommand({ type: "rollAndMove" });
+    expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: capital.propertyId });
+    e.submitCommand({ type: "buyProperty" });
+    expect(e.findOwner(capital.propertyId)).toBe(e.players[nextSeat]);
+    expect(e.capitalOwnerOf(capital.index)).toBeNull();
   });
 });
 

@@ -617,6 +617,9 @@ it("放逐应答后的行殇转账随耗竭下行，副本继续原出牌者回�
       authority.gainSkill(1, "fangzhu");
       authority.gainSkill(0, "xingshang");
       setStamina(authority, 1, 5);
+      setCash(authority, 1, 4101);
+      const capitalId = authority.board.at(authority.players[1].capitalIndex).propertyId;
+      setDefense(authority, 1, capitalId, 1);
       grantProperty(authority, 1, "prop-xianyang", 2);
       setDefense(authority, 1, "prop-xianyang", 2);
     });
@@ -646,13 +649,15 @@ it("放逐应答后的行殇转账随耗竭下行，副本继续原出牌者回�
     expect(rejoined.turnPhase).toBe("AwaitingSkillChoice");
     expect(rejoined.decisionOwner).toBe(1);
     expect(rejoined.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 1 });
-    const payerBefore = engine.players[1].cash;
+    const attackerCashBefore = rejoined.players[0].cash;
     await declineSkill(1, hydrateSeatReplica(rejoined).snapshot, rejoined);
     expect(replica().snapshot.pendingSkillChoices).toBeUndefined();
-    expect(replica().snapshot.players.map(({ cash }) => cash)).toEqual(
-      engine.players.map(({ cash }) => cash),
-    );
-    expect(replica().snapshot.players[1].cash).toBe(payerBefore - 100);
+    const cash = replica().snapshot.players.map((player) => player.cash);
+    expect(cash).toEqual([
+      attackerCashBefore + 2050 + 5 + 10 + 100, // 都城分池、两笔即时奖励、行殇
+      1951, // 4101 两扣 2050 两都城分池和 100 两行殇
+    ]);
+    expect(cash).toEqual(engine.players.map((player) => player.cash));
     expect(replica().snapshot.players[1]).toMatchObject({
       stamina: 0,
       skipTurns: 2,

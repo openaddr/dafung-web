@@ -1,5 +1,5 @@
 // 防御值系统单测(#1387 T1 棒1):满值表与越界抛错 / 等级变动重置挂点(购入/扩军/公道
-// 买卖成交/破产易主/火焰伤害降级)/ 火焰伤害结算单点(扣减→降级回满→失城、都城打空
+// 买卖成交/火焰伤害降级)/ 火焰伤害结算单点(扣减→降级回满→失城、都城打空
 // 即停+免疫、无主城抛错)/ 快照往返 / 种植件 setDefense / 外敌乘虚共用城池伤害结算。
 // 只测外部行为(返回值+引擎状态),不镜像实现;布景一律走种植件(#1295)。
 import { describe, it, expect } from "bun:test";
@@ -7,10 +7,10 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage, fullDefenseOf, resetToFull } from "@dafung/core/engine/defense";
-import { buy, upgrade, settleDebt } from "@dafung/core/engine/economy";
+import { buy, upgrade } from "@dafung/core/engine/economy";
 import { createPlayer } from "@dafung/core/engine/player";
 import { serializeGame, restoreGameSnapshot } from "@dafung/core/engine/snapshot";
-import { applyPlant, grantProperty, setDefense } from "@dafung/core/engine/planter";
+import { applyPlant, grantProperty, setCash, setDefense } from "@dafung/core/engine/planter";
 import { testEngine } from "@dafung/core/engine/testing";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -139,22 +139,6 @@ describe("等级变动重置挂点(等级一变一律回满,升级回满=奖励)
       defense: 30,
     });
   });
-
-  it("破产转移=易主,防御重置新主名下满值(settleDebt 路径)", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
-    grantProperty(e, 0, pid, 2);
-    const debtor = e.players[0];
-    const creditor = e.players[1];
-    applyCityDamage(e, debtor, pid, 2, creditor);
-    expect(settleDebt(debtor, creditor, debtor.cash + 1)).toBe(true);
-    expect(creditor.properties.find((h) => h.propertyId === pid)).toMatchObject({
-      level: 2,
-      defense: 30,
-      damageRanking: [],
-    });
-  });
 });
 
 describe("城池伤害结算 applyCityDamage", () => {
@@ -207,19 +191,27 @@ describe("城池伤害结算 applyCityDamage", () => {
     });
   });
 
-  it("1 级都城打空即停:打空那发 absorbed,此后对一切火焰伤害免疫、持仓恒在", () => {
+  it("1 级都城攻陷后结算一次扣款与奖励，零防御期间仍归原城主", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const pid = capitalId(e, 0);
     const p = e.players[0];
     const attacker = e.players[1];
     setDefense(e, 0, pid, 1);
+    setCash(e, 0, 101);
     expect(applyCityDamage(e, p, pid, 4, attacker)).toMatchObject({
       outcome: { kind: "absorbed" },
-      rewards: [{ seat: 1, amount: 5, reason: "city-damage" }],
+      impact: "capitalBreached",
+      capitalCashLoss: { amount: 50, toTreasury: false },
+      rewards: [
+        { seat: 1, amount: 5, reason: "city-damage" },
+        { seat: 1, amount: 50, reason: "city-conquest-pool" },
+      ],
     });
     expect(applyCityDamage(e, p, pid, 5, attacker)).toMatchObject({
       outcome: { kind: "absorbed" },
+      defenseLoss: 0,
+      capitalCashLoss: null,
       rewards: [],
     });
     expect(p.properties.find((h) => h.propertyId === pid)).toMatchObject({
@@ -227,7 +219,7 @@ describe("城池伤害结算 applyCityDamage", () => {
       defense: 0,
       damageRanking: [{ seat: 1, damage: 1 }],
     });
-    expect(e.findOwner(pid)).toBe(p); // 都城不可失
+    expect(e.findOwner(pid)).toBe(p);
   });
 
   it("无主城传入即响亮抛错(零兜底:调用侧必须先解析城主)", () => {

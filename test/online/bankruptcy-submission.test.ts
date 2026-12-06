@@ -292,7 +292,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
   });
 });
 
-it("买家破产后余款和资产归债主，托管珍宝回牌堆并继续下一席", async () => {
+it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍宝回牌堆", async () => {
   await withBankruptcyRoom(async (room, debtor, creditor) => {
     expect(debtor.act({ type: "declareBankruptcy" })).toEqual({ status: "submitted" });
     expect(await debtor.readUntil(isReceipt, "认破产回执")).toMatchObject({ outcome: "accepted" });
@@ -302,13 +302,20 @@ it("买家破产后余款和资产归债主，托管珍宝回牌堆并继续下�
       expect(events).toContainEqual(
         expect.objectContaining({ kind: "playerBankrupt", seat: 0, creditorSeat: 1 }),
       );
-      expect(events).toContainEqual(
+      expect(events.filter(({ kind }) => kind === "assetTransferred")).toEqual([
         expect.objectContaining({
-          kind: "assetTransferred",
-          propertyId: "prop-hanzhong",
-          toSeat: 1,
+          seat: 0,
+          propertyId: "prop-hangu",
+          toSeat: null,
+          holding: null,
         }),
-      );
+        expect.objectContaining({
+          seat: 0,
+          propertyId: "prop-hanzhong",
+          toSeat: null,
+          holding: null,
+        }),
+      ]);
       expect(events).toContainEqual(
         expect.objectContaining({
           kind: "bankruptcySwept",
@@ -333,7 +340,7 @@ it("买家破产后余款和资产归债主，托管珍宝回牌堆并继续下�
       const player = players[index];
       expect(player.queries.warReport.map(({ brief }) => brief)).toEqual(
         expect.arrayContaining([
-          expect.stringMatching(/蜀 .*破产.*余银 600 两.*函谷关.*汉中.*草帽.*小斛.*吴/),
+          expect.stringMatching(/蜀 .*破产.*函谷关.*汉中.*回到无主.*余银 600 两.*草帽.*小斛.*吴/),
           expect.stringMatching(/托管珍宝「传国玉玺」.*回归牌堆.*未成交/),
           expect.stringMatching(/吴 .*实收 600 两.*未成交/),
         ]),
@@ -358,12 +365,14 @@ it("买家破产后余款和资产归债主，托管珍宝回牌堆并继续下�
         properties: [],
         treasures: [],
       });
-      // 4100 现钱 + 600 扫账 + 234 轮末城池收益。
-      expect(seller.cash).toBe(4934);
+      // 4100 现钱 + 600 扫账 + 90 轮末城池收益。
+      expect(seller.cash).toBe(4790);
       expect(seller.heldSkills.map(({ skillId }) => skillId)).not.toContain("huogong");
-      expect(seller.properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-hanzhong", level: 2, defense: 30 }),
-      );
+      for (const id of ["prop-hangu", "prop-hanzhong"]) {
+        expect(
+          player.queries.board.cities.find(({ property }) => property.id === id),
+        ).toMatchObject({ owner: null, capital: null });
+      }
       expect(seller.treasures.map(({ id }) => id)).toEqual(["hat-8", "hu-5"]);
     }
   });

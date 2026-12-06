@@ -37,13 +37,19 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
             {owner.shield !== undefined && ` · 护盾 ${owner.shield.points}`}
           </p>
         )}
-        {cash.map(({ seat, amount, kind }, index) => (
-          <p key={index} className={amount < 0 ? "text-danger" : "text-attr-cash"}>
-            {kind === "conquest" && "攻陷奖励 · "}
-            {kind === "pool" && "结算分池 · "}
-            {board.seats[seat].guohao} {signedMoney(amount)}
-          </p>
-        ))}
+        {cash.map((payment, index) => {
+          const { seat, amount, kind } = payment;
+          return (
+            <p key={index} className={amount < 0 ? "text-danger" : "text-attr-cash"}>
+              {kind === "capitalLoss" && "失去银子 · "}
+              {kind === "damage" && "即时奖励 · "}
+              {kind === "conquest" && "攻陷奖励 · "}
+              {kind === "pool" && "结算分池 · "}
+              {board.seats[seat].guohao} {signedMoney(amount)}
+              {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
+            </p>
+          );
+        })}
       </div>
     </div>
   );

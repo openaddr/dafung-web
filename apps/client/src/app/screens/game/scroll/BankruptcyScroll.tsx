@@ -284,10 +284,10 @@ export function BankruptcyScroll({
             onIntent({ type: "declareBankruptcy" });
           }}
         >
-          {guohao}将退出本局。
+          {guohao}将退出本局。全部城池（含都城）回到无主。
           {debt.creditorSeat === null
-            ? "城池回到无主，珍宝销毁。"
-            : `现金、城池与珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
+            ? "余银归银行，珍宝销毁。"
+            : `余银与持有的珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。托管珍宝回到牌堆。`}
           已有技能随该诸侯离场。
         </ConfirmDialog>
       )}

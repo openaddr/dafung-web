@@ -2,7 +2,7 @@
 // 他人落城走珍宝交涉——公道买卖成交才升级;收入全靠卖珍宝与都城补给)。
 // 地产类型随域走(#326 types.ts 解散,ADR-0019):地产定义/交易结果/坐地起价公式由本文件拥有。
 import type { Player, PropertyHolding } from "./model";
-import { createPropertyHolding, resetToFull, resetTransferredHolding } from "./defense";
+import { createPropertyHolding, resetToFull } from "./defense";
 import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL } from "./constants";
 
@@ -76,7 +76,7 @@ export function cityTradeTermsOf(
 }
 
 /**
- * 破产裁决:玩家无法清偿债务时淘汰,资产(含都城地产)转移给债主(无债主归银行/销毁)。
+ * 破产裁决：玩家无法清偿债务时淘汰。城池回到无主，剩余现金和珍宝按债主关系处置。
  * 返回是否触发破产。都城补给为正收入,不走此路径。
  */
 export function settleDebt(player: Player, creditor: Player | null, amount: number): boolean {
@@ -89,20 +89,17 @@ export function settleDebt(player: Player, creditor: Player | null, amount: numb
   return true;
 }
 
-/** 实际破产的资产处置:余现金整扫债主,城池与珍宝转债主;无债主则归银行/销毁。
- *  清算中明确认破产也使用此口,不受玩家现金是否足额影响。诸侯离场由清算域善后。 */
+/** 破产时解除所有城池的持有。债主取得余银和珍宝，无债主时余银归银行、珍宝销毁。 */
 export function seizeBankruptAssets(
   player: Player,
   creditor: Player | null,
 ): Pick<Player, "properties" | "treasures"> {
   const seized = { properties: player.properties, treasures: player.treasures };
-  if (creditor) creditor.cash += player.cash;
-  player.cash = 0;
   if (creditor) {
-    for (const h of player.properties) resetTransferredHolding(h);
-    creditor.properties.push(...player.properties);
+    creditor.cash += player.cash;
     creditor.treasures.push(...player.treasures);
   }
+  player.cash = 0;
   player.properties = [];
   player.treasures = [];
   player.isBankrupt = true;

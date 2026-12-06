@@ -14,6 +14,7 @@ import { testEngine } from "@dafung/core/engine/testing";
 import {
   armPhase,
   giveJinnang,
+  giveTreasure,
   pinDice,
   placePlayer,
   setCash,
@@ -1375,37 +1376,29 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     });
   });
 
-  it("AssetsSeized:破产终局恰一派(subject=债主,cities/treasureCount=被收资产);无债主不派、不逐件派", () => {
-    // 有债主:城+宝被收走,一次派发(珍宝经 settleDebt 转移，持有技能随出局移除)
+  it("AssetsSeized 以债主为主体，统一报告收到的珍宝件数", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
     const moverSeat = e.activeIndex;
     const creditorSeat = 1 - moverSeat;
-    const city = giveCity(e, moverSeat, 2);
-    mover.treasures.push({ id: "seized-t", name: "被收宝", level: 1 });
-    mover.cash = 0;
-    const citiesSeized = mover.properties.map((h) => h.propertyId); // settleDebt 整册转移(含都城)
+    giveTreasure(e, moverSeat, [{ id: "seized-t", name: "被收宝", level: 1 }]);
+    setCash(e, moverSeat, 0);
     const entries = recordMomentCtx(e);
-    e.pendingDebt = { amount: 200, creditor: e.players[creditorSeat] };
-    testEngine(e).forceTurnPhase("AwaitingBankruptcySettle");
+    e.payOrLiquidate(mover, e.players[creditorSeat], 200);
     e.declareBankruptcy();
     expect(mover.isBankrupt).toBe(true);
     expect(entries.filter((x) => x.moment === "AssetsSeized").map((x) => x.ctx)).toEqual([
-      { subject: creditorSeat, creditorSeat, cities: citiesSeized, treasureCount: 1 },
+      { subject: creditorSeat, creditorSeat, treasureCount: 1 },
     ]);
-    expect(e.players[creditorSeat].properties.some((h) => h.propertyId === city.propertyId)).toBe(
-      true,
-    ); // 资产确已转债主
-    expect(entries.filter((x) => x.moment === "TreasureGained")).toHaveLength(0); // 不逐件派:转移发生在 settleDebt 内,无逐件时机
+    expect(entries.filter((x) => x.moment === "TreasureGained")).toHaveLength(0);
 
     // 无债主(归银行/销毁):PlayerBankrupt 照派,AssetsSeized 不派(无收走方)
     const e2 = makeEngine(1);
     finishSetup(e2);
-    e2.activePlayer.cash = 0;
+    setCash(e2, e2.activeIndex, 0);
     const entries2 = recordMomentCtx(e2);
-    e2.pendingDebt = { amount: 200, creditor: null };
-    testEngine(e2).forceTurnPhase("AwaitingBankruptcySettle");
+    e2.payOrLiquidate(e2.activePlayer, null, 200);
     e2.declareBankruptcy();
     expect(entries2.filter((x) => x.moment === "PlayerBankrupt")).toHaveLength(1);
     expect(entries2.filter((x) => x.moment === "AssetsSeized")).toHaveLength(0);

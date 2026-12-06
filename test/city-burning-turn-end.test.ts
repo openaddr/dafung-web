@@ -578,6 +578,83 @@ it("主动破产也完成实际回合并取消额外回合，由存活的旧伤�
   ]);
 });
 
+it("燃烧攻陷都城后，失去银子及得银的待决应答从下一笔续发", () => {
+  const lossChoice = registerTestSkill(
+    "test-capital-cash-loss-choice",
+    "CashLost",
+    "during",
+    defineChoiceEffect("CashLost", offerChoice),
+  );
+  const gainChoice = registerTestSkill(
+    "test-capital-reward-choice",
+    "CashGained",
+    "during",
+    defineChoiceEffect("CashGained", (engine, ctx) =>
+      ctx.amount === 5 ? offerChoice(engine, ctx) : false,
+    ),
+  );
+  let g = makeEngine();
+  g.beginCapitalSelection();
+  while (g.phase === "Setup")
+    g.pickCapital(g.currentSetupPlayerIndex, g.firstAvailableCapitalIndex());
+  const attacker = g.activeIndex;
+  const owner = (attacker + 1) % g.players.length;
+  const { capitalIndex } = g.players[owner];
+  const { propertyId } = g.board.at(capitalIndex);
+  setDefense(g, owner, propertyId, 11);
+  placePlayer(g, attacker, capitalIndex);
+  g.gainSkill(attacker, "huogong");
+  armPhase(g, { turnPhase: "AwaitingJinnang" });
+  submit(g, { type: "useSkill", skillId: "huogong" });
+  submit(g, { type: "useSkill", skillId: "huogong", targets: [capitalIndex] });
+  for (let i = 0; i < 3; i++) finishTurn(g);
+
+  setCash(g, owner, 101);
+  g.gainSkill(owner, lossChoice);
+  g.gainSkill(attacker, gainChoice);
+  const initialCash = g.players[attacker].cash;
+  const replica = replicaOf(g, owner);
+  const expectCash = (attackerCash: number) => {
+    for (const { players } of [g, replica.snapshot]) {
+      expect(players[owner].cash).toBe(51);
+      expect(players[attacker].cash).toBe(attackerCash);
+    }
+  };
+  function restoreAndAnswer(seat: number) {
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(json(g.snapshot()));
+    g = restored;
+    submit(g, { type: "respondSkillChoice", seat, use: false });
+    return receive(g, replica, owner);
+  }
+
+  finishTurn(g);
+  const events = receive(g, replica, owner);
+  expect(replica.snapshot).toMatchObject({
+    turnPhase: "AwaitingSkillChoice",
+    decisionOwner: owner,
+  });
+  expectCash(initialCash);
+  expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
+    { seat: owner, delta: -50, cityCashLoss: { propertyId, toTreasury: false } },
+  ]);
+
+  expect(restoreAndAnswer(owner).filter((event) => event.kind === "cashChanged")).toMatchObject([
+    { seat: attacker, delta: 5, reason: "city-damage" },
+  ]);
+  expect(replica.snapshot).toMatchObject({
+    turnPhase: "AwaitingSkillChoice",
+    decisionOwner: attacker,
+  });
+  expectCash(initialCash + 5);
+
+  expect(restoreAndAnswer(attacker).filter((event) => event.kind === "cashChanged")).toMatchObject([
+    { seat: attacker, delta: 50, reason: "city-conquest-pool" },
+  ]);
+  expectCash(initialCash + 55);
+  expect(replica.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
+});
+
 it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
   const g = makeEngine();
   g.beginCapitalSelection();

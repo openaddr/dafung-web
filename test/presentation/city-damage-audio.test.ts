@@ -12,9 +12,15 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
+  setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
+import { encodeDownlink } from "@dafung/core/protocol/wire";
+import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
+import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 
 const { board, catalog } = loadMap(guanzhong);
@@ -38,9 +44,9 @@ async function play(engine: GameEngine) {
 }
 
 it.each([
-  { defense: 20, sound: "cityHit" },
-  { defense: 1, sound: "cityBreach" },
-])("火攻把都城防御值从 $defense 扣低时播放 $sound", async ({ defense, sound }) => {
+  { defense: 20, sound: "cityHit", cashAward: 50 },
+  { defense: 1, sound: "cityBreach", cashAward: 55 },
+])("火攻把都城防御值从 $defense 扣低时播放 $sound", async ({ defense, sound, cashAward }) => {
   const engine = makeEngine();
   engine.beginCapitalSelection();
   while (engine.phase === "Setup")
@@ -51,6 +57,7 @@ it.each([
   engine.gainSkill(0, "huogong");
   placePlayer(engine, 0, capital);
   setDefense(engine, 1, propertyId, defense);
+  setCash(engine, 1, 101);
 
   const command = { type: "useSkill", skillId: "huogong" } as const;
   engine.submitCommand(command);
@@ -58,9 +65,74 @@ it.each([
   const calls = await play(engine);
   expect(calls.filter((call) => call.op === "sound" || call.op === "cashFly")).toMatchObject([
     { op: "sound", event: sound },
-    { op: "cashFly", arrivalCues: [{ event: "coin" }] },
+    ...(defense === 1 ? [{ op: "sound", event: "pay" }] : []),
+    { op: "cashFly", amount: cashAward, arrivalCues: [{ event: "coin" }] },
   ]);
   expect(engine.findOwner(propertyId)).toBe(engine.players[1]);
+});
+
+it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和座次分银", async () => {
+  const engine = makeEngine();
+  engine.beginCapitalSelection();
+  while (engine.phase === "Setup")
+    engine.pickCapital(engine.currentSetupPlayerIndex, engine.firstAvailableCapitalIndex());
+  for (const [seat] of engine.players.entries()) giveJinnang(engine, seat, []);
+
+  const owner = 1;
+  const { capitalIndex } = engine.players[owner];
+  const { propertyId } = engine.board.at(capitalIndex);
+  setDefense(engine, owner, propertyId, 6);
+  setCash(engine, owner, 11);
+  armPhase(engine, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  giveJinnang(engine, 2, ["投石"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "投石" });
+  engine.submitCommand({ type: "useJinnang", cardId: "投石", targets: [capitalIndex] });
+
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  giveJinnang(engine, 0, ["火烧连营"]);
+  engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
+  const replica = seatReplicaForTest(engine, 2);
+  const logCursor = { rawOffset: engine.log.length, publicOffset: replica.snapshot.logCount };
+  engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [capitalIndex] });
+  applySeatEventsForTest(replica, engine, 2);
+  const { message } = assembleGameLogDelta(engine, logCursor, 0);
+  if (message === null) throw new Error("火烧连营缺少公开战报");
+  appendSeatReplicaLog(replica, JSON.parse(encodeDownlink(message)));
+
+  const calls = await play(engine);
+  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
+  const row = readout?.find((entry) => entry.kind === "city" && entry.tileIndex === capitalIndex);
+  expect(row).toMatchObject({
+    origin: "fireWall",
+    holding: { seat: owner, defense: 0 },
+    cash: [
+      { seat: owner, amount: -5, kind: "capitalLoss" },
+      { seat: 0, amount: 15, kind: "damage" },
+      { seat: 0, amount: 3, kind: "pool" },
+      { seat: 2, amount: 2, kind: "pool" },
+    ],
+  });
+  const online = extractBatchEvents({ ...replica.snapshot, board }, replica.snapshot.events);
+  expect(online.filter((event) => event.kind === "citySettlement").at(-1)?.readout).toEqual(
+    readout,
+  );
+  for (const log of [
+    engine.log.slice(logCursor.rawOffset),
+    replica.snapshot.log.slice(logCursor.publicOffset),
+  ]) {
+    const report = readWarReport(log).flatMap(({ offset, player }) => {
+      const { detail, amount } = log[offset];
+      if (amount === undefined || !detail.includes(`property=${propertyId} `)) return [];
+      const [reason] = detail.split(" ", 1);
+      return [{ reason, player, amount }];
+    });
+    expect(report).toEqual([
+      { reason: "capitalConquestLoss", player: "蜀", amount: -5 },
+      { reason: "cityDamageReward", player: "魏", amount: 15 },
+      { reason: "cityConquestPoolReward", player: "魏", amount: 3 },
+      { reason: "cityConquestPoolReward", player: "吴", amount: 2 },
+    ]);
+  }
 });
 
 it.each([
@@ -265,7 +337,7 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
   expect(engine.matchStatistics.seats[2].city).toMatchObject({ blocked: 2, taken: 3 });
 });
 
-it("破产交城沿用易主和倒旗演出", async () => {
+it("破产使城池回到无主并播放倒旗演出", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 0, JINYANG, 2);
@@ -289,7 +361,7 @@ it("破产交城沿用易主和倒旗演出", async () => {
         (call.op === "sound" && citySounds.has(call.event)),
     ),
   ).toMatchObject([
-    { op: "announceTile", tileIndex: 1, level: 2, ownerChanged: true, ownerColorIndex: 1 },
+    { op: "announceTile", tileIndex: 1, level: null, ownerChanged: true, ownerColorIndex: null },
     { op: "bankruptCeremony", playerId: engine.players[0].id },
   ]);
   expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
