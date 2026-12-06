@@ -119,7 +119,7 @@ it("归零一击跨放逐应答时，先呈现降级和失城，再以最重城�
   }
 });
 
-it("都城被打空也响碎石，休整中跳回合静默，期满回体发声", async () => {
+it("都城攻陷先响扣款再响碎石，休整中跳回合静默，期满回体发声", async () => {
   const engine = makeEngine();
   engine.beginCapitalSelection();
   while (engine.phase === "Setup")
@@ -140,6 +140,7 @@ it("都城被打空也响碎石，休整中跳回合静默，期满回体发声"
     const playback = play(engine);
     await clock.tickAsync(FX.exhaustionLeadMs);
     expect((await playback).filter((call) => call.op === "sound")).toEqual([
+      { op: "sound", event: "pay" },
       { op: "sound", event: "cityBreach" },
       { op: "sound", event: "exhaustionDrum" },
     ]);

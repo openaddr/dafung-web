@@ -184,6 +184,8 @@ export interface PropertyDefenseRestoredBody {
   propertyId: string;
   defense: number;
   delta: number;
+  /** 城主回到零防都城时同步清空伤害榜。 */
+  damageRanking?: readonly CityDamageEntry[];
 }
 /** 一张火烧连营实际造成的最重城损。首处攻陷发生时即落定，其他结果等余城结清。 */
 export interface FireWallImpactBody {
@@ -235,6 +237,8 @@ export interface CashChangedBody {
   reason: string;
   counterpartSeat?: number;
   cityReward?: CityRewardReceipt;
+  /** 都城攻陷实扣的城池与无合格分银者时的去向。 */
+  cityCashLoss?: { propertyId: string; toTreasury: boolean };
   /** 轮末守城收益所属的城池，接收者随 seat。 */
   cityIncomePropertyId?: string;
 }

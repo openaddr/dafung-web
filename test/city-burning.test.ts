@@ -260,7 +260,7 @@ it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续�
   });
 });
 
-it("施火者破产后仍是伤害来源，债主接城时同步清除燃烧和护盾", () => {
+it("施火者破产后仍是伤害来源，城主破产后着火城回到无主并清除护盾", () => {
   const authority = armFireBlast(2);
   castFireBlast(authority, reconnect(authority));
   armDebt(authority, 20000, 2);
@@ -300,16 +300,12 @@ it("施火者破产后仍是伤害来源，债主接城时同步清除燃烧和�
       shield: null,
       amount: 6,
     },
-    { kind: "assetTransferred", propertyId: CITY, toSeat: 2 },
+    { kind: "assetTransferred", propertyId: CITY, toSeat: null, holding: null },
   ]);
   for (const engine of [authority, replica.snapshot, reconnect(authority).snapshot]) {
-    const holding = engine.players[2].properties.find(({ propertyId }) => propertyId === CITY);
-    expect(holding).toMatchObject({
-      level: 2,
-      defense: 30,
-      burning: null,
-      damageRanking: [],
-    });
-    expect(holding).not.toHaveProperty("shield");
+    const heldCityIds = engine.players.flatMap(({ properties }) =>
+      properties.map(({ propertyId }) => propertyId),
+    );
+    expect(heldCityIds).not.toContain(CITY);
   }
 });

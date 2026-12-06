@@ -15,9 +15,9 @@ interface CityCash {
   amount: number;
 }
 
-interface CityPayment extends CityCash {
-  kind: "purchase" | "damage" | "conquest" | "pool";
-}
+type CityRewardKind = "damage" | "conquest" | "pool";
+type CityPayment = CityCash &
+  ({ kind: "purchase" | CityRewardKind } | { kind: "capitalLoss"; toTreasury: boolean });
 
 interface SettledHolding extends Pick<SeatHolding, "level" | "defense" | "burning" | "shield"> {
   seat: number;
@@ -29,11 +29,11 @@ export interface CitySettlementRow {
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
-  /** null 表示城池归无主。只报告实扣为零或补报到账时省略持有态。 */
+  /** null 表示城池归无主。只报告实扣为零或补报银两时省略持有态。 */
   readonly holding?: SettledHolding | null;
   readonly cash: readonly CityPayment[];
   readonly origin?: CityDamageOrigin;
-  readonly resumedReward?: true;
+  readonly resumedPayment?: true;
 }
 
 export interface RoundSettlement {
@@ -149,12 +149,12 @@ function damageChange(event: CityDamage): string {
   const losses = formatCityDamageLoss(event);
   if (impact === "demolished")
     return `${prefix}${event.previousLevel} → ${event.level} 级 · ${losses}`;
-  if (impact === "capitalBreached") return `${prefix}防御归零，都城仍由原城主持有 · ${losses}`;
+  if (impact === "capitalBreached") return `${prefix}都城被攻陷 · ${losses}`;
   if (impact === null) return `${prefix}${losses}`;
   return `${prefix}防御 ${event.previousDefense} → ${event.defense} · ${losses}`;
 }
 
-function cashKind(reason: string): CityPayment["kind"] {
+function cashKind(reason: string): CityRewardKind {
   switch (reason) {
     case "city-damage":
       return "damage";
@@ -321,6 +321,7 @@ export function collectCitySettlement(
       break;
     }
     case "cashChanged": {
+      const cityPayment = event.cityCashLoss ?? event.cityReward;
       if (event.cityIncomePropertyId !== undefined) {
         const payment = {
           seat: seat(),
@@ -342,27 +343,30 @@ export function collectCitySettlement(
             cash: [payment],
           });
         }
-      } else if (event.cityReward !== undefined) {
-        const kind = cashKind(event.reason);
-        const payment = { seat: seat(), amount: event.delta, kind };
-        const { propertyId } = event.cityReward;
+      } else if (cityPayment !== undefined) {
+        const cash = { seat: seat(), amount: event.delta };
+        const payment: CityPayment =
+          event.cityCashLoss === undefined
+            ? { ...cash, kind: cashKind(event.reason) }
+            : { ...cash, kind: "capitalLoss", toTreasury: event.cityCashLoss.toTreasury };
+        const { propertyId } = cityPayment;
         const tileIndex = tile(propertyId);
         const row = readout.filter((entry) => entry.kind !== "notice").at(-1);
         if (
           row?.kind === "city" &&
           row.tileIndex === tileIndex &&
-          (row.origin !== undefined || row.resumedReward === true)
+          (row.origin !== undefined || row.resumedPayment === true)
         ) {
           cursor.readout = readout.map((entry) =>
             entry === row ? { ...row, cash: [...row.cash, payment] } : entry,
           );
         } else {
-          // 重连摘要可能已经包含扣防；随后到账仍显示此城的实际入账。
+          // 重连摘要可能已包含扣防。随后收到银两变动时补报此城的金额。
           addCity(propertyId, {
             actorSeat: null,
-            change: "城池奖励",
+            change: payment.kind === "capitalLoss" ? "都城攻陷" : "城池奖励",
             cash: [payment],
-            resumedReward: true,
+            resumedPayment: true,
           });
         }
       } else if (event.reason === "stock" || event.reason === "supply") {

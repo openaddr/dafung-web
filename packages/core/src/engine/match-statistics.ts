@@ -133,7 +133,7 @@ export function recordMatchCityAttack(
   const { city } = seatStatistics(game, attackerSeat);
   city.dealt += amount;
   if (impact === "demolished") city.downgraded += 1;
-  if (impact === "conquest") city.breached += 1;
+  if (impact === "conquest" || impact === "capitalBreached") city.breached += 1;
 }
 
 function cashSource(reason: string): IncomeSource {

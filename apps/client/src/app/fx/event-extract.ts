@@ -693,6 +693,7 @@ export function extractBatchEvents(
           ev.reason !== "supply" &&
           ev.reason !== "stock" &&
           ev.cityReward === undefined &&
+          ev.cityCashLoss === undefined &&
           ev.cityIncomePropertyId === undefined
         ) {
           note(

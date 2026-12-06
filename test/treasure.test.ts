@@ -17,7 +17,10 @@ import {
   armVisitor,
   giveTreasure,
   grantProperty,
+  pinDice,
+  placePlayer,
   setCash,
+  setDefense,
 } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
@@ -311,6 +314,34 @@ describe("珍宝城落格固定事件与链序(#825;ADR-0024 同权)", () => {
   /** 探宝拼点战报行(treasureGain 得宝 / treasureMiss 失之交臂)。 */
   const treasureTrail = (e: GameEngine) =>
     e.log.some((l) => l.detail.includes("treasureGain") || l.detail.includes("treasureMiss"));
+
+  it.each([
+    { tileEvent: "treasure", fixedEvent: { kind: "treasureExplored" } },
+    { tileEvent: "market", fixedEvent: { kind: "cashChanged", reason: "stock" } },
+  ])("访客到达零防都城仍结算 $tileEvent 固定事件，跳过珍宝交涉", ({ tileEvent, fixedEvent }) => {
+    const e = makeEngine(5); // 两席首项候选分别是辽东（珍宝城）和襄平（商市城）。
+    finishSetup(e);
+    const owner = e.players.findIndex((p) => e.board.at(p.capitalIndex).event === tileEvent);
+    const capital = e.board.at(e.players[owner].capitalIndex);
+    const visitor = 1 - owner;
+    giveTreasure(e, owner, [{ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" }]);
+    setDefense(e, owner, capital.propertyId, 0);
+    armPhase(e, { turnPhase: "Roll", activeIndex: visitor });
+    placePlayer(e, visitor, e.board.at(capital.index - 1).index);
+    pinDice(e, "march", [1]);
+
+    e.submitCommand({ type: "rollAndMove" });
+
+    expect(e.gameEvents).toContainEqual(expect.objectContaining({ ...fixedEvent, seat: visitor }));
+    expect(e.gameEvents).toContainEqual(
+      expect.objectContaining({ kind: "turnEnded", seat: visitor }),
+    );
+    expect(e.treasureVisitor).toBeNull();
+    expect(e.players[visitor].position).toBe(capital.index);
+    expect(e.players[owner].properties).toMatchObject([
+      { propertyId: capital.propertyId, defense: 0 },
+    ]);
+  });
 
   it("落无主珍宝城:落格即探宝(先于可购决策),买成收口零探宝(#825 链序)", () => {
     const e = makeEngine(1);

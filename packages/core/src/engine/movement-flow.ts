@@ -11,6 +11,7 @@
 // openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
+import { restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
 import { jinnangCardOf } from "./jinnang";
@@ -173,7 +174,7 @@ export function marchTraverse(
         subject: moverSeat,
         tileIndex: mover.capitalIndex,
       }); // 时机·CapitalHalt:必停都城(AfterMarch 后、落格结算处)
-      drawOwnCityArrivalSupply(g, mover, tIdx);
+      settleOwnCityArrival(g, mover, tIdx);
       finishCapitalArrival(g, mover, "halt");
       return "halted";
     }
@@ -230,11 +231,25 @@ function settlePassedCity(
   }
 }
 
-function drawOwnCityArrivalSupply(g: GameEngine, mover: Player, tileIndex: number): void {
-  const { propertyId } = g.board.at(tileIndex);
-  if (g.findOwner(propertyId) === mover) {
-    drawJinnangTraced(g, g.players.indexOf(mover), 1, { reason: "cityArrived", tileIndex });
+function settleOwnCityArrival(g: GameEngine, mover: Player, tileIndex: number): void {
+  const tile = g.board.at(tileIndex);
+  const holding = findHolding(mover, tile.propertyId);
+  if (holding === null) return;
+  const seat = g.players.indexOf(mover);
+  if (
+    tileIndex === mover.capitalIndex &&
+    holding.defense === 0 &&
+    requireMovePath(g, "settleOwnCityArrival").traversed.length > 0
+  ) {
+    const restored = restoreCapitalDefense(g, seat, holding);
+    g.logEvent(
+      "system",
+      mover.guohao,
+      `${mover.guohao} 回到都城「${tile.name}」，恢复 ${restored} 点防御值，清空伤害排行榜`,
+      `capitalDefenseRestored player=${mover.id} prop=${tile.propertyId} defense=${holding.defense}`,
+    );
   }
+  drawJinnangTraced(g, seat, 1, { reason: "cityArrived", tileIndex });
 }
 
 /** 到达己都城：补给后结束回合。 */
@@ -259,7 +274,7 @@ export function settleMarchLanding(
     path: requireMovePath(g, "marchArrived"), // #385:路径随事件走(合并批多段行军各播各段)
     ...(interceptedBy !== undefined && { interceptedBy }),
   }); // 事件流(#375):行军落格
-  drawOwnCityArrivalSupply(g, mover, landIndex);
+  settleOwnCityArrival(g, mover, landIndex);
   g.dispatchMoment("AfterMarch", { subject: g.players.indexOf(mover) }); // 时机·AfterMarch:移动完成(落位)、落格结算(resolveLanding)前
   g.turnPhase = "Land";
   resolveLanding(g);
@@ -451,8 +466,9 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   }); // 时机·LandedOnProperty:落他人城(城池有主且非本人,无论后续是否触发珍宝交涉;回合外玩家高频触发点)
   // 他人到达城池不升级:仅当城主对该访客的珍宝交涉选择公道买卖且成交时才 +1 级
   // (见 resolveTreasureOwner 的 fair 分支;坐地起价/不交易均不升级)。
-  // 珍宝交涉:城主有珍宝 → 公道买卖/坐地起价;无珍宝 → 无事发生
-  if (owner.treasures.length > 0) {
+  const breachedCapital =
+    tile.index === owner.capitalIndex && findHolding(owner, def.id)!.defense === 0;
+  if (owner.treasures.length > 0 && !breachedCapital) {
     g.treasureVisitor = { def, ownerIdx: g.players.indexOf(owner) };
     g.turnPhase = "AwaitingTreasureOwner";
     g.lastLandOutcome = { kind: "TreasureTrade", property: def, owner };
@@ -464,13 +480,15 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
       `treasureAwait owner=${owner.id} visitor=${mover.id} treasures=${owner.treasures.length}`,
     );
   } else {
-    // 城主无珍宝:无事发生(他人城终端 → 收口结束回合,探宝已在落格先行 #825)
     g.lastLandOutcome = { kind: "Noop" };
+    const arrivalNote = breachedCapital
+      ? "（都城防御为 0，暂停珍宝交涉）"
+      : `(${owner.guohao} 无珍宝),无事发生`;
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 落「${tile.name}」(${owner.guohao} 无珍宝),无事发生`,
-      `noTreasure owner=${owner.id} visitor=${mover.id}`,
+      `${mover.guohao} 落「${tile.name}」${arrivalNote}`,
+      `${breachedCapital ? "capitalTradeSuspended" : "noTreasure"} owner=${owner.id} visitor=${mover.id}`,
     );
     g.endTurn();
   }

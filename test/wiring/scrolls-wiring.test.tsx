@@ -881,12 +881,12 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(engine.log.filter((line) => line.category === "cmd")).toHaveLength(commands);
   });
 
-  it("零资产清算先展示说明,取消认破产保留对局,二次确认才提交出局", async () => {
+  it("有债主时预览城池归无主，二次确认才提交出局", async () => {
     const { snap } = startGame([
       { kind: "armPhase", activeIndex: 0 },
       { kind: "setCash", seat: 0, cash: 0 },
       { kind: "giveTreasure", seat: 0, treasures: [] },
-      { kind: "armDebt", amount: 100, creditor: null },
+      { kind: "armDebt", amount: 100, creditor: 1 },
     ]);
     await settle();
 
@@ -895,7 +895,9 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(docQ(T.bankruptcyDeclare)).not.toBeNull();
     click(docQ(T.bankruptcyDeclare)!);
     await settle();
-    expect(docQ(T.confirmDialog)).not.toBeNull();
+    const preview = docQ(T.confirmDialog)?.textContent;
+    expect(preview).toContain("无主");
+    expect(preview).toContain(snap().players[1].guohao);
     expect(snap().players[0].isBankrupt).toBe(false);
     click(docQ(T.confirmCancel)!);
     await settle();

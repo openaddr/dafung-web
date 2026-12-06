@@ -18,6 +18,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
@@ -315,14 +316,14 @@ describe("事件流(#385 缺口 1):购地被拒/按兵不动 propertyRejected", 
 });
 
 describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", () => {
-  it("破产清算先移交都城和现金，再宣告出局", () => {
+  it("破产清算先将都城归为无主并扫账，再宣告出局", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
     const creditorSeat = seat === 0 ? 1 : 0;
     const capPropId = e.board.at(mover.capitalIndex).propertyId!;
-    mover.cash = 50; // 仅都城在手(无可变卖资产)→ 直落破产,清算把都城转债主
+    setCash(e, seat, 50);
     beginGameEventBatch(e);
     expect(e.payOrLiquidate(mover, e.players[creditorSeat], 200)).toBe("liquidating");
     e.declareBankruptcy();
@@ -338,7 +339,8 @@ describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", (
       kind: "assetTransferred",
       seat,
       propertyId: capPropId,
-      toSeat: creditorSeat,
+      toSeat: null,
+      holding: null,
     });
   });
 });
@@ -482,7 +484,7 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
 });
 
 describe("事件流(#385 缺口 6):耗竭处置的文案事件", () => {
-  it("耗竭先同步城损，再宣告实际的降级清单和休整回合数", () => {
+  it("耗竭先同步城损和都城扣款，再宣告降级清单及休整回合数", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
@@ -491,24 +493,31 @@ describe("事件流(#385 缺口 6):耗竭处置的文案事件", () => {
       (x) =>
         x.propertyId != null && x.index !== mover.capitalIndex && e.findOwner(x.propertyId) == null,
     )!;
+    const capitalId = MAP.board.at(mover.capitalIndex).propertyId;
     grantProperty(e, seat, tile.propertyId!, 2);
+    setCash(e, seat, 101);
     beginGameEventBatch(e);
     expect(e.damageStamina(seat, 100, null)).toBe(0);
-    const events = e.snapshot().events;
-    expect(kinds(events).slice(0, 4)).toEqual([
-      "staminaChanged",
-      "propertyDamaged", // 都城打空
-      "propertyDamaged", // 普通城降级
-      "exhaustionResolved",
+    expect(e.snapshot().events.slice(0, 5)).toMatchObject([
+      { kind: "staminaChanged" },
+      { kind: "propertyDamaged", propertyId: capitalId, impact: "capitalBreached" },
+      {
+        kind: "cashChanged",
+        seat,
+        reason: "capital-conquest-loss",
+        delta: -50,
+        cityCashLoss: { propertyId: capitalId, toTreasury: true },
+      },
+      { kind: "propertyDamaged", propertyId: tile.propertyId, impact: "demolished" },
+      {
+        kind: "exhaustionResolved",
+        seat,
+        sourceSeat: null,
+        downgradedPropertyIds: [tile.propertyId],
+        lostPropertyIds: [],
+        restTurns: 2,
+      },
     ]);
-    expect(events[3]).toMatchObject({
-      kind: "exhaustionResolved",
-      seat,
-      sourceSeat: null,
-      downgradedPropertyIds: [tile.propertyId],
-      lostPropertyIds: [],
-      restTurns: 2,
-    });
     expect(mover.skipTurns).toBe(2);
     expect(mover.stamina).toBe(0); // 归 0 当刻不回血(回满在休整期满,reason=rest 另条)
   });

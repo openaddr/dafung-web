@@ -5,10 +5,47 @@ import type { PropertyHolding } from "./model";
 const CONQUEST_REWARD_PERCENT = 5;
 const CONQUEST_POOL_PERCENT = 10;
 
+export interface CapitalCashLoss {
+  amount: number;
+  toTreasury: boolean;
+}
+
 interface ConquestReward {
   seat: number;
   amount: number;
   kind: "last-hit" | "pool";
+}
+
+function eligibleDamage(g: GameEngine, ownerSeat: number, holding: PropertyHolding) {
+  return holding.damageRanking.filter(
+    ({ seat }) => seat !== ownerSeat && !g.players[seat].isBankrupt,
+  );
+}
+
+function seatOrderFromActor({ activeIndex, players }: GameEngine) {
+  const count = players.length;
+  const distance = (seat: number) => (seat - activeIndex + count) % count;
+  return (a: { seat: number }, b: { seat: number }) => distance(a.seat) - distance(b.seat);
+}
+
+/** 都城保留原城主，分池金额取攻陷当时实际失去的现金。 */
+export function planCapitalConquest(
+  g: GameEngine,
+  ownerSeat: number,
+  holding: PropertyHolding,
+  tileIndex: number,
+): { cashLoss: CapitalCashLoss | null; rewards: CityReward[] } {
+  const amount = Math.floor(g.players[ownerSeat].cash / 2);
+  if (amount === 0) return { cashLoss: null, rewards: [] };
+
+  const eligible = eligibleDamage(g, ownerSeat, holding);
+  if (eligible.length === 0) return { cashLoss: { amount, toTreasury: true }, rewards: [] };
+
+  eligible.sort(seatOrderFromActor(g));
+  return {
+    cashLoss: { amount, toTreasury: false },
+    rewards: describeConquestRewards(g, tileIndex, splitConquestPool(amount, eligible)),
+  };
 }
 
 /** 伤害榜决定接城人，座位环序决定分池次序与取整余差。 */
@@ -19,17 +56,14 @@ export function planCityConquest(
   attackerSeat: number | null,
   tileIndex: number,
 ): { toSeat: number | null; rewards: CityReward[] } {
-  const eligible = holding.damageRanking.filter(
-    ({ seat }) => seat !== ownerSeat && !g.players[seat].isBankrupt,
-  );
+  const eligible = eligibleDamage(g, ownerSeat, holding);
   const winner = eligible[0];
   if (winner === undefined) return { toSeat: null, rewards: [] };
 
   const property = g.catalog.get(holding.propertyId);
   if (property === null) throw new Error(`攻陷奖励:城 ${holding.propertyId} 不在目录`);
-  const count = g.players.length;
-  const distanceFromActor = (seat: number) => (seat - g.activeIndex + count) % count;
-  eligible.sort((a, b) => distanceFromActor(a.seat) - distanceFromActor(b.seat));
+  const compareSeats = seatOrderFromActor(g);
+  eligible.sort(compareSeats);
 
   const rewards: ConquestReward[] = [];
   if (attackerSeat !== null) {
@@ -40,7 +74,7 @@ export function planCityConquest(
     });
   }
   rewards.push(...splitConquestPool(cityPriceShare(property, CONQUEST_POOL_PERCENT), eligible));
-  rewards.sort((a, b) => distanceFromActor(a.seat) - distanceFromActor(b.seat));
+  rewards.sort(compareSeats);
   return { toSeat: winner.seat, rewards: describeConquestRewards(g, tileIndex, rewards) };
 }
 

@@ -131,7 +131,7 @@ export const EVENT_TIERS = {
   propertyDefenseRestored: {
     fold: "must-fold",
     fx: "presented",
-    why: "更新城池防御值，右栏公布实际恢复量",
+    why: "更新城池防御值与回城后清空的伤害榜，右栏公布实际恢复量",
   },
   fireWallImpact: {
     fold: "declarative",

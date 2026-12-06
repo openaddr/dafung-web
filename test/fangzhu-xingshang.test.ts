@@ -209,7 +209,7 @@ describe("行殇", () => {
     armPhase(e, { activeIndex: 0 });
     e.gainSkill(0, "xingshang");
     e.gainSkill(1, "xingshang");
-    setCash(e, 0, 160);
+    setCash(e, 0, 320); // 都城攻陷实扣 160 两，余银足够支付行殇。
     const beneficiaryBefore = e.players[1].cash;
     beginGameEventBatch(e);
 
@@ -222,6 +222,7 @@ describe("行殇", () => {
     expect(
       e.gameEvents.filter(({ kind }) => kind === "cashChanged" || kind === "exhaustionResolved"),
     ).toMatchObject([
+      { kind: "cashChanged", seat: 0, delta: -160, reason: "capital-conquest-loss" },
       { kind: "cashChanged", seat: 0, delta: -100, counterpartSeat: 1 },
       { kind: "cashChanged", seat: 1, delta: 100, counterpartSeat: 0 },
       { kind: "exhaustionResolved", seat: 0, restTurns: 2 },
@@ -235,7 +236,7 @@ describe("行殇", () => {
     e.gainSkill(0, "taoguangyanghui");
     e.gainSkill(1, "xingshang");
     e.gainSkill(2, "xingshang");
-    setCash(e, 0, 130);
+    setCash(e, 0, 260); // 都城攻陷后剩 130 两，依座次支付 100 两与 30 两。
     const [, first, second] = e.players.map(({ cash }) => cash);
     beginGameEventBatch(e);
 

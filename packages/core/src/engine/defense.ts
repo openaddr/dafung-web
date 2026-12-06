@@ -1,7 +1,7 @@
 // 城池防御值的恢复与伤害结算及持有期初态。见 ADR-0070。
 import type { GameEngine } from "./authority";
 import { tileIndexOfProperty } from "./board";
-import { planCityConquest } from "./city-conquest";
+import { planCapitalConquest, planCityConquest, type CapitalCashLoss } from "./city-conquest";
 import {
   formatCityDamageLoss,
   formatCityShieldChange,
@@ -68,15 +68,40 @@ export function restoreCityDefense(
 ): number {
   if (!Number.isInteger(amount) || amount <= 0)
     throw new Error(`restoreCityDefense:恢复量须为正整数(收到 ${amount})`);
+  if (holding.defense === 0)
+    throw new Error(`restoreCityDefense:零防御都城 ${holding.propertyId} 须由城主回城恢复`);
   const defense = Math.min(fullDefenseOf(holding.level), holding.defense + amount);
+  return applyDefenseRestoration(g, ownerSeat, holding, defense);
+}
+
+/** 城主回到打空的都城后回满防，并开始新的伤害累计。 */
+export function restoreCapitalDefense(
+  g: GameEngine,
+  ownerSeat: number,
+  holding: PropertyHolding,
+): number {
+  if (holding.level !== INITIAL_CITY_LEVEL || holding.defense !== 0)
+    throw new Error(`restoreCapitalDefense:城 ${holding.propertyId} 不是 1 级零防都城`);
+  return applyDefenseRestoration(g, ownerSeat, holding, fullDefenseOf(INITIAL_CITY_LEVEL), []);
+}
+
+function applyDefenseRestoration(
+  g: GameEngine,
+  ownerSeat: number,
+  holding: PropertyHolding,
+  defense: number,
+  damageRanking?: PropertyHolding["damageRanking"],
+): number {
   const delta = defense - holding.defense;
   if (delta <= 0) throw new Error(`restoreCityDefense:城 ${holding.propertyId} 防御值已满`);
   holding.defense = defense;
+  if (damageRanking !== undefined) holding.damageRanking = damageRanking;
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDefenseRestored",
     propertyId: holding.propertyId,
     defense,
     delta,
+    ...(damageRanking !== undefined && { damageRanking }),
   });
   return delta;
 }
@@ -173,6 +198,7 @@ export interface CityDamageSettlement {
   defenseLoss: number;
   /** 防御值实际受损时才形成城损。 */
   impact: CityDamageImpact | null;
+  capitalCashLoss: CapitalCashLoss | null;
   rewards: CityReward[];
 }
 
@@ -195,7 +221,7 @@ export function cityDamageLoss(
   return { shieldLoss, defenseLoss: Math.min(total - shieldLoss, defense) };
 }
 
-/** 结算承伤、归属和奖励，调用侧续接得银和城损时机。 */
+/** 结算承伤和归属，计算攻陷扣款与奖励。调用侧续接银两和城损时机。 */
 export function applyCityDamage(
   g: GameEngine,
   victim: Player,
@@ -219,7 +245,7 @@ export function applyDirectFireDamage(
   return settleCityDamage(g, victim, propertyId, damage, { kind, player: source });
 }
 
-/** 伤害与消耗标记一同落账，银两及得银时机由回合收尾逐笔结清。 */
+/** 伤害与消耗标记一同落账，银两及其时机由回合收尾逐笔结清。 */
 export function settleBurningDamage(
   g: GameEngine,
   victim: Player,
@@ -270,6 +296,7 @@ function settleCityDamage(
       shieldLoss: 0,
       defenseLoss: 0,
       impact: null,
+      capitalCashLoss: null,
       rewards: [],
     };
   }
@@ -391,12 +418,16 @@ function settleCityDamage(
   if (attackerSeat !== null && defenseLoss > 0)
     rewards.push(planCityDamageReward(g, attackerSeat, tileIndex, defenseLoss));
   if (conquest !== null) rewards.push(...conquest.rewards);
+  const capital =
+    impact === "capitalBreached" ? planCapitalConquest(g, ownerSeat, h, tileIndex) : null;
+  if (capital !== null) rewards.push(...capital.rewards);
   const kind = lost ? "lost" : demolished ? "demolished" : "absorbed";
   return {
     outcome: { kind, propertyId, tileIndex },
     shieldLoss,
     defenseLoss,
     impact,
+    capitalCashLoss: capital === null ? null : capital.cashLoss,
     rewards,
   };
 }

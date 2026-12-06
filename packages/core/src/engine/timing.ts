@@ -77,7 +77,7 @@ export type GameMoment =
    *  ctx.amount = 得银额。subject = 得银者。
    *  **防连锁**:仅经济结算点派发——效果层收益(grantSkillCash)不触发 CashGained,技能链不递归放大。 */
   | "CashGained"
-  /** 被动失银：商市下跌、交涉付款等支出。subject = 失银者。 */
+  /** 失去银子：商市下跌、交涉付款、都城攻陷等被动减少银两。subject = 失银者。 */
   | "CashLost"
   /** 外敌乘虚结算完毕、耗竭者进入休整前。subject = 耗竭者。 */
   | "BeforeExhaustionRest"
@@ -88,12 +88,10 @@ export type GameMoment =
    *  ctx.delta = 实际损失额（恒负值）。subject = 体力受损者。 */
   | "StaminaLoss"
   // ── 破产与终局结算 ──
-  /** 玩家破产出局:finalizeBankruptcy 尾(持技已清空、资产已转债主)。subject = 破产者。 */
+  /** 诸侯破产善后完成。subject = 破产者。 */
   | "PlayerBankrupt"
-  /** 破产资产被收走(#457):seizeBankruptAssetsTraced 破产终局一次派发(不逐件——珍宝在
-   *  economy.settleDebt 内转移),与 PlayerBankrupt(破产者视角)成对,
-   *  本时机 = 债主视角;无债主(归银行/销毁)不派。ctx.creditorSeat = 债主(= subject),
-   *  ctx.cities = 被收走的城 id 列表,ctx.treasureCount = 被收走的珍宝件数。subject = 债主。 */
+  /** 有债主时，破产扫账统一派发一次。subject 与 ctx.creditorSeat 均为债主。
+   *  ctx.treasureCount = 收到的珍宝件数。 */
   | "AssetsSeized"
   /** 破产每笔变卖后:变卖珍宝/变卖城池两个命令成功尾(变卖自救进行中,结局未定)。
    *  ctx.amount = 变卖所得。subject = 变卖者。 */
@@ -153,8 +151,6 @@ export interface MomentCtx {
   targetSeat?: number;
   /** 体力实际损失额（StaminaLoss，恒负值）。 */
   delta?: number;
-  /** 被收走的城 id 列表(AssetsSeized:破产终局资产转移)。 */
-  cities?: string[];
   /** 被收走的珍宝件数(AssetsSeized)。 */
   treasureCount?: number;
 }
