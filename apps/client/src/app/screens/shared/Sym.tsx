@@ -40,7 +40,7 @@ const PATHS: Record<SymName, ReactNode> = {
   minus: <path d="M5 8 H17" fill="none" />,
   // 展开/下拉 ▾:行尾「还有下级可选」提示(地图行尾/设置分组)
   expand: <path d="M4 6 L10 11.5 L16 6" fill="none" />,
-  // 详情 ☰(三横册页):诸侯详情弹窗入口(GameTopBar 左上;#732 正名,前称「诸侯总览」已废)
+  // 详情 ☰(三横册页)：顶栏左侧的玩家详情入口。
   overview: (
     <>
       <path d="M4.5 4.5 H17.5" fill="none" />

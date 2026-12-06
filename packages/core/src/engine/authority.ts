@@ -248,7 +248,7 @@ export class GameEngine {
   round = 1; // 全桌按固定座次走一圈才进入下一轮。技能冷却以轮计。
   // public:供 snapshot/联机序列化(轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移)。
   roundAnchor = 0; // 固定的轮次锚点(draftOrder[0]),不随破产漂移
-  // 当前活跃诸侯的额外回合，等待本回合收尾，仅随权威快照保存。
+  // 当前活跃玩家的额外回合，等待本回合收尾，仅随权威快照保存。
   pendingExtraTurn?: true;
   treasureDeck: TreasureDef[] = []; // 珍宝牌堆(剩余可抽)
   /** 锦囊牌库/弃牌堆(#122):开局 finishSetup 洗序;抽牌从堆顶(pop)出。

@@ -91,7 +91,7 @@ export const Theme = {
   attrCityBright: hex("7fb0ad"), // 城池·漆底亮档(黛青提亮,原型无此件,按同族推导)
   attrGem: hex("d89a55"), // 珍宝 = 橙金
   attrGemBright: hex("e09a52"), // 珍宝·漆底亮档
-  attrSkillBright: hex("e07a6a"), // 诸侯持技·漆底亮档
+  attrSkillBright: hex("e07a6a"), // 玩家持技·漆底亮档
 
   // V27 高区分八色，始终按房间 colorIndex 取色。第八席深梅紫。
   playerColors: [

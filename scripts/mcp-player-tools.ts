@@ -254,7 +254,7 @@ export function createMcpPlayerServer(rooms: McpTestRooms, session?: McpPlayerSe
   );
   register(
     "read_seat_details",
-    "读取诸侯公开资料和本席手牌。传入 targetSeat 只读该座位。",
+    "读取玩家公开资料和本席手牌。传入 targetSeat 只读该座位。",
     z.strictObject({ ...credentials, targetSeat: index.optional() }),
     (input) => rooms.get(input.roomId).readSeatDetails(input, input.targetSeat),
   );

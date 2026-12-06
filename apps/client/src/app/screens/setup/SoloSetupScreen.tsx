@@ -126,10 +126,10 @@ export function SoloSetupScreen({
               </div>
 
               <div className="su-config-row">
-                <span className="text-paper-dim">诸侯数</span>
+                <span className="text-paper-dim">玩家数</span>
                 <Stepper
                   testid={TID.seatCount}
-                  ariaLabel="诸侯数"
+                  ariaLabel="玩家数"
                   value={seatCount}
                   min={MIN_SEAT_COUNT}
                   max={MAX_SEAT_COUNT}

@@ -49,7 +49,7 @@ function reactionAnnouncement(
     return { ...announcement, range: `${range} ${ids.map(label).join("、")}` };
   }
   if (card.targetDomain === "all-others")
-    return { ...announcement, range: `影响 ${ids.length} 位诸侯` };
+    return { ...announcement, range: `影响 ${ids.length} 位玩家` };
   return {
     ...announcement,
     range:

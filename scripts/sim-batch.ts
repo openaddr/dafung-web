@@ -12,7 +12,7 @@
 //
 // 统计口径:
 //   对局面 = 终局率 / 局长(轮)分布 / 终局方式 / 最终身价分布 / 破产人次;
-//   技能侧(#1119 技能扩展地图)= 诸侯习得次数 / 主动与触发技的击发次数/ 终局构筑多样性;
+//   技能侧(#1119 技能扩展地图)= 玩家习得次数 / 主动与触发技的击发次数/ 终局构筑多样性;
 //   经济动作计数(#1121 数值校准分母)= 购城/升级/珍宝成交 局均频率。
 //
 // 退出码:引擎抛错 = 发现 bug,逐 seed 报告且进程非零;回合上限未终局 = 平衡发现
@@ -60,7 +60,7 @@ interface GameStat {
   activeFires: Map<string, number>;
   /** skillId → 习得次数。 */
   grants: Map<string, number>;
-  /** 终局全座位构筑(诸侯持技排序拼接;无技能=「空」)。 */
+  /** 终局全座位构筑(玩家持技排序拼接;无技能=「空」)。 */
   builds: string[];
   /** 经济动作计数(#1121 频率校准分母)。 */
   econ: { bought: number; upgraded: number; traded: number };
@@ -224,7 +224,7 @@ const skillRows = SKILLS.map((d) => {
     per: g > 0 ? (f + a) / g : 0,
   };
 }).sort((x, y) => y.g - x.g || y.f - x.f || x.id.localeCompare(y.id));
-console.log("诸侯习得次数与全场技能击发次数：");
+console.log("玩家习得次数与全场技能击发次数：");
 for (const r of skillRows)
   console.log(
     `  [${r.kind}] ${r.id.padEnd(12)} ${r.name} 授 ${String(r.g).padStart(4)} · 发 ${String(r.f).padStart(5)} · 每授 ${r.per.toFixed(2)}`,

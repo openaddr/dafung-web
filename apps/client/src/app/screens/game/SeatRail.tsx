@@ -15,7 +15,7 @@ import "./layout.css";
 import "./seat-target.css";
 
 /** 体力色条转朱砂的濒耗竭线(原 SeatPopModal 单源迁本件,#1097 弹层退役;
- *  格上血条与诸侯详情体力条同规)。 */
+ *  格上血条与玩家详情体力条同规)。 */
 const STAMINA_LOW = 30;
 
 /** 放逐标记阈值(#1378)读技表单源(core/skills fangzhu params;技表数据 bug
@@ -305,7 +305,7 @@ export function SeatRail({
   return (
     <ol
       data-testid={TESTIDS.seatRail}
-      aria-label="诸侯席位"
+      aria-label="玩家席位"
       className="seat-rail"
       style={{ ["--seat-count" as string]: warlords.length }}
     >

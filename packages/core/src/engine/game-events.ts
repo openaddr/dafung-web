@@ -11,7 +11,7 @@
 //     总线」——回合相位/掷骰/驻跸/购地/升级/得宝/售宝/破产/出牌宣布在派发点同步
 //     产出事件。词汇表未登记的时机(BeforeMarch/PassedPlayer 等前置钩子与高频途经点)
 //     不产出;新增事件种类优先在此表加一行(加时机三步的最后一步顺带落地)。
-//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、诸侯技能、抽锦囊、体力变更、
+//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、玩家技能、抽锦囊、体力变更、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, TurnPhase, VictoryReason } from "./authority";
 import type { ChoiceOption, PendingSkillChoice } from "./choices";
@@ -315,7 +315,7 @@ export interface AssetTransferredBody {
   holding: SeatHolding | null;
   conquest?: CityDamageOrigin;
 }
-/** 诸侯习得一项技能，可在同次结算中换下一项旧技。 */
+/** 玩家习得一项技能，可在同次结算中换下一项旧技。 */
 export interface SkillGainedBody {
   kind: "skillGained";
   skillId: string;

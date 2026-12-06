@@ -1,4 +1,4 @@
-// 组件收口:城池快查的正文为只读，返回走 Base UI Button，诸侯详情的子层复用 ui/dialog。
+// 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
 import type { ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { CITY_EVENTS, cityBurnTurnsRemaining } from "@app/components/board/city-scene";
@@ -189,7 +189,7 @@ export function CityQuickLookDialog({
             <CityQuickLook city={city} seats={seats} round={round} />
           </ScrollArea>
           <footer className="city-quick-dialog-footer">
-            <CityQuickLookBack onBack={onClose}>返回诸侯详情</CityQuickLookBack>
+            <CityQuickLookBack onBack={onClose}>返回玩家详情</CityQuickLookBack>
           </footer>
         </DialogContent>
       </Dialog>

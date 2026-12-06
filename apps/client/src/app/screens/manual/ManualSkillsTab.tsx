@@ -23,7 +23,7 @@ export default function ManualSkillsTab() {
     <>
       <div className="mx-auto flex w-[min(720px,94%)] flex-col gap-3 pb-2">
         <p className="m-0 text-[14px] text-paper-dim">
-          从第 2 轮开始，每轮同时选技，每名诸侯最多持有 {HELD_SKILL_LIMIT} 项。
+          从第 2 轮开始，每轮同时选技，每名玩家最多持有 {HELD_SKILL_LIMIT} 项。
         </p>
         {groups
           .filter((skills) => skills.length > 0)

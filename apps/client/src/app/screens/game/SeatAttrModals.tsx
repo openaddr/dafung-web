@@ -1,4 +1,4 @@
-// 组件收口:诸侯详情的技能和珍宝正文，卡面从现役藏品复用，选中走 Base UI Button。
+// 组件收口:玩家详情的技能和珍宝正文，卡面从现役藏品复用，选中走 Base UI Button。
 import { Button } from "@base-ui/react/button";
 import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";

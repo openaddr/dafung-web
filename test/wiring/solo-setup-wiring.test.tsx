@@ -147,12 +147,12 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
   expect(onStart).toHaveBeenCalledTimes(1);
   expect(onStart).toHaveBeenCalledWith({
     seats: [
-      { name: "诸侯1", isBot: false, guohao: "巴" },
-      { name: "诸侯2", isBot: true },
-      { name: "诸侯3", isBot: true },
-      { name: "诸侯4", isBot: true },
-      { name: "诸侯5", isBot: true },
-      { name: "诸侯6", isBot: true },
+      { name: "玩家1", isBot: false, guohao: "巴" },
+      { name: "玩家2", isBot: true },
+      { name: "玩家3", isBot: true },
+      { name: "玩家4", isBot: true },
+      { name: "玩家5", isBot: true },
+      { name: "玩家6", isBot: true },
     ],
     targetNetWorth: 60000,
     mapId: "guanzhong",

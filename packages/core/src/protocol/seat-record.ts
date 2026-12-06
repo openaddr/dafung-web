@@ -68,7 +68,7 @@ export function seatTreasureOf({ id, name, level, desc }: SeatTreasure): SeatTre
   };
 }
 
-/** 权威存档和座位摘要共用的诸侯资料。 */
+/** 权威存档和座位摘要共用的玩家资料。 */
 export interface PublicPlayerRecord {
   id: string;
   name: string;

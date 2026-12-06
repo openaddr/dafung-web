@@ -68,9 +68,9 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
       loadMap(data),
       {
         seats: [
-          { name: "诸侯1", isBot: false, guohao: "魏" },
-          { name: "诸侯2", isBot: true },
-          { name: "诸侯3", isBot: true },
+          { name: "玩家1", isBot: false, guohao: "魏" },
+          { name: "玩家2", isBot: true },
+          { name: "玩家3", isBot: true },
         ],
         seed: 1,
         mapId: "guanzhong",

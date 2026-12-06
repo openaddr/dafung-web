@@ -16,8 +16,8 @@ it("单机座位意图的受理回执先于选都结果，非法草选不提交"
     MAP,
     {
       seats: [
-        { name: "诸侯1", isBot: false, guohao: "魏" },
-        { name: "诸侯2", isBot: true },
+        { name: "玩家1", isBot: false, guohao: "魏" },
+        { name: "玩家2", isBot: true },
       ],
       seed: 1,
       mapId: "guanzhong",

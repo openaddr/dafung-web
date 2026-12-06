@@ -27,7 +27,7 @@ export type WarlordDetails = Readonly<
 
 type SeatPlayerDetails = WarlordDetails & { readonly jinnangHand: readonly string[] };
 
-/** 从已投影的座位数据按席查阅；公开诸侯资料与本席牌面各有明确读口。 */
+/** 从已投影的座位数据按席查阅；公开玩家资料与本席牌面各有明确读口。 */
 export function readSeatDetails(players: readonly SeatPlayerDetails[], seat: number) {
   const warlords: WarlordDetails[] = players.map(
     ({

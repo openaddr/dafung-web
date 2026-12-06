@@ -31,9 +31,9 @@ function makeController(clock: RecordingClock, botStepMs: number): LocalControll
     MAP,
     {
       seats: [
-        { name: "诸侯1", isBot: false, guohao: "魏" },
-        { name: "诸侯2", isBot: true },
-        { name: "诸侯3", isBot: true },
+        { name: "玩家1", isBot: false, guohao: "魏" },
+        { name: "玩家2", isBot: true },
+        { name: "玩家3", isBot: true },
       ],
       seed: 5,
       mapId: "guanzhong",
