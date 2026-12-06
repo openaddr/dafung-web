@@ -155,7 +155,6 @@ export function resolveTreasureOwner(
     property: def,
     owner,
     amount: price,
-    causedBankruptcy: false,
   };
   // 直付双向记账(#617):卖家 +price,买家 -price;清算挂起的交割或退宝由清算域记账。
   const kindKey = action.type === "fair" ? "treasureFair" : "treasurePremium";

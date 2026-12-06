@@ -82,7 +82,6 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
       ownerSeat: null,
       amount: null,
       resupply: null,
-      causedBankruptcy: null,
     },
   },
   { kind: "capitalHalt", tileIndex: 5, path: path(5) },
