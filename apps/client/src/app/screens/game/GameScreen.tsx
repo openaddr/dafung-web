@@ -22,7 +22,7 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { FxLayer } from "@app/fx/FxLayer";
 import { useFxStore } from "@app/fx/fxStore";
 import { visiblePublicCards } from "@app/fx/public-cards";
-import { marchInspectionOf, sameMarchArrival, type ArrivalContext } from "@app/fx/presentation";
+import { marchInspectionOf, type ArrivalContext } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
 import {
   checkpointGameDiagnostics,
@@ -47,7 +47,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { ActionBar, JinnangReading, JinnangTargetReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
-import { CitySettlementPanel, landingCashText } from "./CitySettlementPanel";
+import { CitySettlementPanel } from "./CitySettlementPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
 import { TreasureExploration } from "./TreasureExploration";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
@@ -318,19 +318,11 @@ function GameScreenLive({
     landingTileIndex === null
       ? null
       : { seat: snapshot.activeIndex, turn: snapshot.turnNumber, tileIndex: landingTileIndex };
-  const exploringLanding = useFxStore(
-    (s) =>
-      landing !== null &&
-      s.pendingTreasureExplorations.some(
-        (event) => event.gameId === snapshot.gameId && sameMarchArrival(event, landing),
-      ),
-  );
   if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
     throw new Error("珍宝交易缺少落格城池及城主");
   const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
   const visitorMarching = visitor !== null && marching.has(visitor.id);
-  const tradeReady =
-    !preparing && !peeking && !exploringLanding && visitor !== null && !visitorMarching;
+  const tradeReady = !preparing && !peeking && visitor !== null && !visitorMarching;
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
   const showOwnerTrade = !waitForReaction && tradeReady && ownerTrade && dialogPeek.priorityReady;
   const waitingCity =
@@ -341,7 +333,6 @@ function GameScreenLive({
     !preparing &&
     !autopilotOn &&
     !waitForReaction &&
-    !exploringLanding &&
     !marching.has(selfPlayer.id) &&
     dialogPeek.priorityReady &&
     decisionPoint !== null &&
@@ -355,7 +346,7 @@ function GameScreenLive({
     !gameOver &&
     !peeking &&
     !waitForReaction &&
-    (priority === null || exploringLanding) &&
+    priority === null &&
     !showOwnerTrade &&
     !showLand
       ? exploration
@@ -752,7 +743,7 @@ function GameScreenLive({
     !showLand &&
     opening === null &&
     (shownExploration !== null || quickLook === null) &&
-    (priority === null || exploringLanding || visitorMarching || marching.has(selfPlayer.id));
+    (priority === null || visitorMarching || marching.has(selfPlayer.id));
   const showingMarch =
     marchStage === "moving" ||
     marchStage === "inspection" ||
@@ -810,30 +801,10 @@ function GameScreenLive({
   const decisionArrival =
     showLand || showOwnerTrade || eventPane?.kind === "waiting" ? landing : null;
   const arrivalContext = decisionArrival ?? (jinnang === null ? eventPane?.arrival : null) ?? null;
-  const landingCash =
-    decisionArrival === null
-      ? undefined
-      : settlement?.find(
-          (event) =>
-            event.kind === "landingCash" &&
-            event.arrival !== null &&
-            sameMarchArrival(event.arrival, decisionArrival),
-        );
   const eventContext = (() => {
     if (waitForReaction) return null;
     if (arrivalContext !== null)
-      return (
-        <MarchPanel
-          snapshot={snapshot}
-          board={board}
-          arrival={arrivalContext}
-          arrivalDetail={
-            landingCash?.kind === "landingCash"
-              ? landingCashText(landingCash, seatBoard)
-              : undefined
-          }
-        />
-      );
+      return <MarchPanel snapshot={snapshot} board={board} arrival={arrivalContext} />;
     if (jinnang === null || !passiveEventVisible) return null;
     if (liveExploration !== null)
       return <TreasureExploration event={liveExploration} selfSeat={selfSeat} compact />;

@@ -15,7 +15,6 @@ import type {
   MarchInspection,
   MarchReadout,
   PresentationEvent,
-  TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import { createCitySettlementCursor } from "@app/fx/city-settlement";
 import { useFxStore } from "@app/fx/fxStore";
@@ -44,7 +43,6 @@ interface QueuedChunk {
   readonly enqueuedAt: number;
   readonly events: PresentationEvent[];
   readonly publicCards: readonly PublicCardsCue[];
-  readonly explorations: readonly TreasureExplorationEvent[];
   /** 生命周期边界统一作废旧演出，出队或事件之间检查。 */
   voided: boolean;
 }
@@ -146,7 +144,6 @@ export class SnapshotEffects {
     dismissInFlightPresentation();
     const fx = useFxStore.getState();
     fx.settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
-    fx.settleTreasureExplorations(queued.flatMap((chunk) => chunk.explorations));
     this.fxSink.discardCashFlights(keepIncome);
     getAudio().stop("all", soundExit);
     fx.setVictoryPresentation(null);
@@ -243,20 +240,17 @@ export class SnapshotEffects {
       events: presentation,
       publicCards:
         finale === null ? presentation.filter((event) => event.kind === "publicCards") : [],
-      explorations: presentation.filter((event) => event.kind === "treasureExploration"),
       voided: false,
     };
     this.queued.add(chunk);
     this.pendingChunks++;
     const fx = useFxStore.getState();
     fx.queuePublicCards(chunk.publicCards);
-    fx.queueTreasureExplorations(chunk.explorations);
     const settle = (completed: boolean) => {
       this.queued.delete(chunk);
       this.pendingChunks--;
       const fx = useFxStore.getState();
       fx.settlePublicCards(chunk.publicCards);
-      fx.settleTreasureExplorations(chunk.explorations);
       if (finale !== null) {
         finale.abort.abort();
         if (this.victoryPreludeAbort === finale.abort) this.victoryPreludeAbort = null;
@@ -348,6 +342,5 @@ export class SnapshotEffects {
     }
     fx.setMarchReadout(readout);
     fx.settlePublicCards(chunk.publicCards);
-    fx.settleTreasureExplorations(chunk.explorations);
   }
 }

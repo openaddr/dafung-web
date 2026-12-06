@@ -102,18 +102,11 @@ interface MarchPanelProps {
   board: Board;
   /** 同一行军的落地抉择只保留一行上下文。 */
   arrival?: ArrivalContext;
-  arrivalDetail?: string;
   compact?: boolean;
 }
 
 /** 播放和吸附均消费实际行军事件，恢复中的拦检可直接从当前摘要读出。 */
-export function MarchPanel({
-  snapshot,
-  board,
-  arrival,
-  arrivalDetail,
-  compact = false,
-}: MarchPanelProps) {
+export function MarchPanel({ snapshot, board, arrival, compact = false }: MarchPanelProps) {
   const readout = useFxStore((s) => (arrival === undefined ? s.marchReadout : s.marchArrival));
   const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
@@ -122,7 +115,6 @@ export function MarchPanel({
   if (arrival !== undefined) {
     if (readout?.stage !== "arrived" || !sameMarchArrival(readout, arrival)) return null;
     const detail =
-      arrivalDetail ??
       interceptionText(readout) ??
       (readout.cards > 0 ? `摸 ${readout.cards} 张锦囊` : lastPassedDrawText(readout));
     return (

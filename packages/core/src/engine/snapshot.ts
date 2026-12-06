@@ -672,7 +672,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         property,
         amount: lo.amount ?? undefined,
         resupply: lo.resupply ?? undefined,
-        causedBankruptcy: lo.causedBankruptcy ?? undefined,
       };
     },
   },
