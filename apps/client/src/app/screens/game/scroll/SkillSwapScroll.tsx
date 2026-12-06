@@ -22,6 +22,8 @@ export function SkillSwapScroll({
   onIntent: (intent: SeatIntent) => void;
 }) {
   const [candidateId, setCandidateId] = useState<string | null>(null);
+  const [heldPreviewId, setHeldPreviewId] = useState<string | null>(null);
+  const heldCards = heldSkills.map((held) => heldSkillCardState(held, round));
   const incoming = view.newSkillId === null ? null : skillById(view.newSkillId);
   const outgoing = view.oldSkillId === null ? null : skillById(view.oldSkillId);
   const heading = useRef<HTMLSpanElement>(null);
@@ -85,15 +87,32 @@ export function SkillSwapScroll({
       }
     >
       {incoming === null ? (
-        <SkillCandidateCards
-          cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
-          selectedSkillId={candidateId}
-          interactive={interactive}
-          onSelect={setCandidateId}
-        />
+        <div className="skill-swap-comparison">
+          <section>
+            <h3>候选新技</h3>
+            <SkillCandidateCards
+              cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
+              selectedSkillId={candidateId}
+              interactive={interactive}
+              onSelect={setCandidateId}
+            />
+          </section>
+          <section className="skill-swap-held">
+            <h3>已有技能</h3>
+            <SkillCandidateCards
+              cards={heldCards}
+              selectedSkillId={heldPreviewId}
+              interactive={interactive}
+              readOnly
+              onSelect={(skillId) =>
+                setHeldPreviewId((previous) => (previous === skillId ? null : skillId))
+              }
+            />
+          </section>
+        </div>
       ) : (
         <SkillCandidateCards
-          cards={heldSkills.map((held) => heldSkillCardState(held, round))}
+          cards={heldCards}
           comparisonCard={{ skill: incoming }}
           selectedSkillId={view.oldSkillId}
           interactive={interactive}

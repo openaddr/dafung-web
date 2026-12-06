@@ -18,6 +18,7 @@ interface SkillCandidateCardsProps {
   comparisonCard?: SkillCardDetailsProps;
   selectedSkillId: string | null;
   interactive: boolean;
+  readOnly?: boolean;
   onSelect: (skillId: string) => void;
 }
 
@@ -31,6 +32,7 @@ export function SkillCandidateCards({
   comparisonCard,
   selectedSkillId,
   interactive,
+  readOnly = false,
   onSelect,
 }: SkillCandidateCardsProps) {
   const [inspection, setInspection] = useState<CandidateInspection | null>(null);
@@ -46,15 +48,17 @@ export function SkillCandidateCards({
       <div className="skill-candidate-cards">
         {row.map((card) => {
           const comparing = card === comparisonCard;
+          const viewing = readOnly || comparing;
           return (
             <SkillCardButton
               {...card}
               key={card.skill.id}
               data-testid={TESTIDS.skillCard(card.skill.id)}
               className="skill-candidate-card"
+              data-comparison-card={comparing || undefined}
               aria-description={comparing ? "已选新技" : undefined}
-              aria-expanded={comparing ? reading === card : undefined}
-              aria-pressed={comparing ? undefined : card.skill.id === selectedSkillId}
+              aria-expanded={viewing ? reading === card : undefined}
+              aria-pressed={viewing ? undefined : card.skill.id === selectedSkillId}
               disabled={!interactive}
               onTap={() => {
                 setReadingComparison(comparing);
