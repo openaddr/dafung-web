@@ -65,7 +65,7 @@ function comparableLog(log: GameEngine["log"]) {
 /** 驱动当前玩家落到无主城，挂起购地抉择。 */
 function armBuyDecision(e: GameEngine): { tileIndex: number; propertyId: string } {
   const tile = e.board.tiles.find(
-    (x) => x.event == null && x.propertyId != null && e.findOwner(x.propertyId) == null,
+    (x) => x.propertyId != null && e.findOwner(x.propertyId) == null,
   )!;
   const propertyId = tile.propertyId!; // 谓词已保证非空
   const { activeIndex } = e;

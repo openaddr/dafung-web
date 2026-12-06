@@ -2,8 +2,8 @@
 // 主路 = tiles 数组顺序闭合环。校验失败抛可读错误。
 // 地图 schema 类型随域走(#326 types.ts 解散,ADR-0019):地图 JSON 契约由本文件拥有
 // (loadMap 是它唯一的解释者)。
-import { createBoard, TILE_EVENTS } from "./board";
-import type { Board, BoardPos, TileDef, TileEvent } from "./board";
+import { createBoard } from "./board";
+import type { Board, BoardPos, TileDef } from "./board";
 import type { CityTier, PropertyDef } from "./economy";
 import { CITY_TIERS } from "./economy";
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL, MIN_TILE_DIST } from "./constants";
@@ -40,8 +40,6 @@ export interface MapTile {
   tradeAdd: number[];
   /** 坐地起价乘数(per-level):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */
   tradeMult: number[];
-  /** 特殊城池的固定事件。省略时按普通城处理。 */
-  event?: TileEvent;
 }
 
 const SUPPORTED_VERSION = 1;
@@ -122,19 +120,14 @@ export function loadMap(data: unknown): LoadedMap {
     const pos: BoardPos = { x, y };
     positions.push(pos);
     if (t.type !== undefined && t.type !== "Property") {
-      fail(`第 ${i + 1} 格 type 值非法(唯一合法格型 "Property";特殊城池行为改由 event 字段承载)`);
+      fail(`第 ${i + 1} 格 type 值非法(唯一合法格型 "Property")`);
     }
-    // 特殊城池 event 字段(#824,ADR-0037):值合法性响亮校验。
-    const { event } = t;
-    if (event !== undefined && !TILE_EVENTS.includes(event)) {
-      fail(`第 ${i + 1} 格 event 非法值「${event}」(合法:${TILE_EVENTS.join("/")})`);
-    }
+    if ("event" in t) fail(`第 ${i + 1} 城的 event 字段已退役，请从地图配置删除`);
     return {
       index: i,
       name: t.name,
       position: pos,
       propertyId: t.id,
-      ...(event !== undefined ? { event } : {}),
     };
   });
 
@@ -145,7 +138,7 @@ export function loadMap(data: unknown): LoadedMap {
     fail(`第 ${i + 1} 格与第 ${j + 1} 格距离过近,UI 会重叠(需 ≥ ${MIN_TILE_DIST})`);
   }
 
-  // properties(全城池制 #826:每格都是城池、全部入册;普城/事件城同口径,ADR-0024/#825)
+  // 每格都是城池，全部入册。
   const properties: PropertyDef[] = [];
   d.tiles.forEach((t, i) => {
     const values = t.valueByLevel;

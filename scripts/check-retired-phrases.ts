@@ -56,17 +56,17 @@ const RETIRED: { phrase: string; note: string }[] = [
   { phrase: "锦囊城", note: "#1595 己城按实际经过或到达补给锦囊" },
   {
     phrase: "宝物城",
-    note: "#825 定名:「珍宝城」正典(GLOSSARY Avoid 行已带已废标记;ADR/dogfood 档案行行级豁免)",
+    note: "#825 引入的探宝城池随 ADR-0037 退役",
   },
   { phrase: "天命格", note: "#1595 固定声望城退役，按普通城结算" },
   { phrase: "天命城", note: "#1595 固定声望城退役，按普通城结算" },
   {
     phrase: "商市格",
-    note: '#826 全城池制:正典承载「商市城」(event:"market")',
+    note: "商市的城池触发随 ADR-0037 退役",
   },
   {
     phrase: "功能格",
-    note: "#826 全城池制:正典是「特殊城池」/「全城池制」(GLOSSARY 词条已废标记豁免)",
+    note: "所有城池按归属结算，城池固定事件随 ADR-0037 退役",
   },
   {
     phrase: "税关格",

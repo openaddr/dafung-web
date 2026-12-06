@@ -110,8 +110,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   const { createRoot } = await import("react-dom/client");
   const map = loadMap(mapData);
   const { board, catalog } = map;
-  const tile = board.tiles.find((tile) => tile.event === undefined);
-  if (tile === undefined || tile.propertyId === null) throw new Error("中原争霸缺少普通城");
+  const tile = board.at(0);
   const game = new GameEngine(board, catalog, createDice(7), {
     seats: [
       { name: "魏", guohao: "魏", isBot: false },

@@ -25,9 +25,7 @@ function makeEngine(seed = 7): GameEngine {
 /** 给 seat 一座指定等级的房产(非都城):从棋盘捡一座无主普通城的 catalog 信息。 */
 function giveProperty(e: GameEngine, seat: number, level: number): string {
   const taken = new Set(e.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
-  const tile = MAP.board.tiles.find(
-    (t) => t.event == null && t.propertyId && !taken.has(t.propertyId),
-  )!;
+  const tile = MAP.board.tiles.find((t) => t.propertyId && !taken.has(t.propertyId))!;
   grantProperty(e, seat, tile.propertyId!, level);
   return tile.propertyId!;
 }

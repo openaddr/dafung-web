@@ -63,10 +63,8 @@ import {
   deliverEscrow,
   payOrLiquidate,
 } from "./bankruptcy";
-// 珍宝+城主交涉域(#322,ADR-0019):抽宝拼点(珍宝城落格固定事件位,#825)、
-// 城主交涉(escrow 托管)在 treasure-flow.ts,壳内同名方法薄委托转发;与数据表
-// treasures.ts 分层(流程≠数据)。
 import { drawTreasureAt, resolveTreasureOwner } from "./treasure-flow";
+import { settleMarketSwing } from "./market-flow";
 // 移动结算域(#323,ADR-0019):行军三件/地产决策/落格结算/都城补给在
 // movement-flow.ts,壳内同名公共方法薄委托转发;reaction-window 续走经壳上
 // marchTraverse/settleMarchLanding 回调,开拦检窗由域模块直调 openReactionWindow。
@@ -531,12 +529,12 @@ export class GameEngine {
   // 移动结算域(#323,ADR-0019 委托式拆分):行军三件(rollAndMove/marchTraverse/
   // settleMarchLanding,含拦检挂点/驻跸必停)、
   // 待决策落格定义(pendingLandDef)、地产决策命令(buyProperty/upgradeProperty/
-  // endDecision)、落格结算(resolveLanding;resolveCityEvent/resolveProperty/
+  // endDecision)、落格结算(resolveLanding;resolveProperty/
   // enterDecisionPhase 域内自洽不留壳)与都城补给(capitalSupplyOf;applyResupply
   // 域内自洽不留壳)均为自由函数,在 movement-flow.ts,首参接引擎实例。
   // 壳内仅留同名公共方法薄委托:命令口经 submitCommand 分发、bot 直调;跨域往返走壳上
   // 薄委托:reaction-window 续走经 g.marchTraverse/g.settleMarchLanding 回调；
-  // 探宝(珍宝城固定事件位)/escrow/锦囊抽牌经各自壳上方法消费;开拦检窗由域模块直调
+  // 锦囊抽牌经壳上方法消费;开拦检窗由域模块直调
   // reaction-window.openReactionWindow(已导出自由函数,#318 预留的私有壳委托随本域
   // 迁出而删,见反应窗区段)。
 
@@ -613,8 +611,7 @@ export class GameEngine {
 
   // ──────────────────────────── 落格处理 ────────────────────────────
 
-  /** 落格结算(己都城/城池三分/事件城固定事件,#826 全城池制):薄委托 → movement-flow.resolveLanding
-   *  (拦停止步续接经此)。 */
+  /** 落格结算(己都城补给、城池交易)。 */
   resolveLanding(): void {
     resolveLanding(this);
   }
@@ -639,16 +636,9 @@ export class GameEngine {
     abortGame(this, reason);
   }
 
-  // ──────────────────────────── 珍宝交涉(公道买卖/坐地起价) ────────────────────────────
-  // 域逻辑在 treasure-flow.ts(#322,ADR-0019 委托式拆分):抽宝拼点(drawTreasureAt)
-  // 与城主交涉(resolveTreasureOwner)均为自由函数,首参接引擎实例;
-  // 与数据表 treasures.ts 分层(流程≠数据)。托管珍宝的交割经 g.deliverEscrow 委托。
-  // resolveTreasureOwner(UI/bot/联机经 submitCommand 分发)+ 抽宝拼点(落格固定事件位,
-  // movement-flow resolveCityEvent 消费,#825);交易链终端一律 endTurn,链尾探宝钩子
-  // 已随 #825 迁移拆除(finishTradeChain 退役)。
+  // ──────────────────────────── 探宝与珍宝交涉 ────────────────────────────
 
-  /** 抽宝拼点(珍宝城落格固定事件位,#825):结算留痕即返,不收口回合——续跑交易链
-   *  归 movement-flow resolveCityEvent。薄委托 → treasure-flow.drawTreasureAt。 */
+  /** 在指定来源结算一次探宝。 */
   drawTreasureAt(mover: Player, sourceName: string): void {
     drawTreasureAt(this, mover, sourceName);
   }
@@ -661,6 +651,11 @@ export class GameEngine {
       | { type: "skip" },
   ): void {
     resolveTreasureOwner(this, action);
+  }
+
+  /** 为当前诸侯结算商市行情。 */
+  settleMarketSwing(): "settled" | "liquidating" {
+    return settleMarketSwing(this);
   }
 
   // ──────────────── 破产清算(变卖资产自救)+ 交割托管(#321,ADR-0019)────────────────

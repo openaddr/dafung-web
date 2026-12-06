@@ -198,7 +198,6 @@ function landActiveOn(e: GameEngine, targetTile: number): void {
 function freePropertyTile(e: GameEngine) {
   return e.board.tiles.find(
     (t) =>
-      t.event == null &&
       t.propertyId != null &&
       e.findOwner(t.propertyId) == null &&
       e.capitalOwnerOf(t.index) == null &&
@@ -883,15 +882,13 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     expect(cg[0].ctx).toMatchObject({ subject: e.players.indexOf(mover), amount: supply }); // 落都城补给
   });
 
-  it("TreasureGained:珍宝城拼点得宝派发(subject=得宝者,ctx.treasureId)", () => {
+  it("TreasureGained:拼点得宝派发(subject=得宝者,ctx.treasureId)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => t.event === "treasure" && landPathClear(e, t.index))!; // #825:珍宝城由 event:"treasure" 承载
     e.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1 }]; // Lv1:双骰 2-12 恒 ≥ 1
     const entries = recordMomentCtx(e);
-    landActiveOn(e, tile.index);
-    autoResolve(e);
+    e.drawTreasureAt(mover, "探宝测试");
     const tg = entries.filter((x) => x.moment === "TreasureGained");
     expect(tg).toHaveLength(1);
     expect(tg[0].ctx).toEqual({ subject: e.players.indexOf(mover), treasureId: "probe-t" });

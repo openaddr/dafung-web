@@ -10,7 +10,6 @@ import {
   createTreasureDeck,
   premiumPriceOf,
 } from "@dafung/core/engine/treasures";
-import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import { testEngine } from "@dafung/core/engine/testing";
 import {
   armPhase,
@@ -304,228 +303,38 @@ describe("托管清算 JSON 恢复(#1441)", () => {
   }
 });
 
-describe("珍宝城落格固定事件与链序(#825;ADR-0024 同权)", () => {
-  /** 关中珍宝城(辽东/下邳/函谷关,#825 后由 event:"treasure" 承载,旧格型已退役;须避开已占都城)。 */
-  function treasureTile(e: GameEngine) {
-    return e.board.tiles.find(
-      (t) => t.event === "treasure" && !e.takenCapitalIndices.has(t.index),
-    )!;
-  }
-  /** 探宝拼点战报行(treasureGain 得宝 / treasureMiss 失之交臂)。 */
-  const treasureTrail = (e: GameEngine) =>
-    e.log.some((l) => l.detail.includes("treasureGain") || l.detail.includes("treasureMiss"));
+it("访客到达零防御都城时跳过珍宝交涉", () => {
+  const e = makeEngine(5);
+  finishSetup(e);
+  const owner = 0;
+  const visitor = 1;
+  const capital = e.board.at(e.players[owner].capitalIndex);
+  giveTreasure(e, owner, [{ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" }]);
+  setDefense(e, owner, capital.propertyId, 0);
+  armPhase(e, { turnPhase: "Roll", activeIndex: visitor });
+  placePlayer(e, visitor, e.board.at(capital.index - 1).index);
+  pinDice(e, "march", [1]);
 
-  it.each([
-    { tileEvent: "treasure", fixedEvent: { kind: "treasureExplored" } },
-    { tileEvent: "market", fixedEvent: { kind: "cashChanged", reason: "stock" } },
-  ])("访客到达零防都城仍结算 $tileEvent 固定事件，跳过珍宝交涉", ({ tileEvent, fixedEvent }) => {
-    const e = makeEngine(5); // 两席首项候选分别是辽东（珍宝城）和襄平（商市城）。
-    finishSetup(e);
-    const owner = e.players.findIndex((p) => e.board.at(p.capitalIndex).event === tileEvent);
-    const capital = e.board.at(e.players[owner].capitalIndex);
-    const visitor = 1 - owner;
-    giveTreasure(e, owner, [{ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" }]);
-    setDefense(e, owner, capital.propertyId, 0);
-    armPhase(e, { turnPhase: "Roll", activeIndex: visitor });
-    placePlayer(e, visitor, e.board.at(capital.index - 1).index);
-    pinDice(e, "march", [1]);
+  e.submitCommand({ type: "rollAndMove" });
 
-    e.submitCommand({ type: "rollAndMove" });
+  expect(e.gameEvents).toContainEqual(
+    expect.objectContaining({ kind: "turnEnded", seat: visitor }),
+  );
+  expect(e.treasureVisitor).toBeNull();
+  expect(e.players[visitor].position).toBe(capital.index);
+  expect(e.players[owner].properties).toMatchObject([
+    { propertyId: capital.propertyId, defense: 0 },
+  ]);
+});
 
-    expect(e.gameEvents).toContainEqual(expect.objectContaining({ ...fixedEvent, seat: visitor }));
-    expect(e.gameEvents).toContainEqual(
-      expect.objectContaining({ kind: "turnEnded", seat: visitor }),
-    );
-    expect(e.treasureVisitor).toBeNull();
-    expect(e.players[visitor].position).toBe(capital.index);
-    expect(e.players[owner].properties).toMatchObject([
-      { propertyId: capital.propertyId, defense: 0 },
-    ]);
-  });
+it("珍宝牌堆为空时公开探宝结果", () => {
+  const e = makeEngine();
+  armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang" });
 
-  it("落无主珍宝城:落格即探宝(先于可购决策),买成收口零探宝(#825 链序)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const tile = treasureTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1, count: 1, desc: "" }]; // Lv1 拼点恒成
-    testEngine(e).landActiveAt(tile.index);
-    expect(e.turnPhase).toBe("AwaitingDecision"); // 探宝毕直进购地决策(交易链)
-    expect(mover.treasures.map((t) => t.id)).toEqual(["probe-t"]); // 探宝已在落格发生
-    const gainIdx = e.log.findIndex((l) => l.detail.includes("treasureGain"));
-    const availIdx = e.log.findIndex((l) => l.detail.includes("available"));
-    expect(gainIdx).toBeGreaterThanOrEqual(0);
-    expect(availIdx).toBeGreaterThan(gainIdx); // 探宝先于交易链(可购留痕在后)
-    beginGameEventBatch(e); // 批界=购地收口(#636 探宝拼点事件面断言)
-    e.buyProperty();
-    expect(mover.properties.some((h) => h.propertyId === def.id)).toBe(true); // 得地
-    expect(e.log.some((l) => l.detail.includes(`buy player=${mover.id} prop=${def.id}`))).toBe(
-      true,
-    );
-    expect(e.log.some((l) => l.detail.includes("treasureEmpty"))).toBe(false); // 收口零补抽(堆已空,补抽必留痕)
-    expect(e.snapshot().events.some((ev) => ev.kind === "duelResolved")).toBe(false); // 探宝拼点=单人判定不走 resolveDuel,不派(#636)
-    expect(passJinnang(e).turnPhase).toBe("Roll"); // 收口结束回合
-  });
+  e.drawTreasureAt(e.activePlayer, "探宝测试");
 
-  it("落己方珍宝城:探宝先行,扩军收口零探宝", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const tile = treasureTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    mover.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
-    e.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1, count: 1, desc: "" }];
-    testEngine(e).landActiveAt(tile.index);
-    expect(e.turnPhase).toBe("AwaitingDecision");
-    expect(mover.treasures.map((t) => t.id)).toEqual(["probe-t"]); // 探宝先行于扩军决策
-    e.upgradeProperty();
-    expect(mover.properties.find((h) => h.propertyId === def.id)!.level).toBe(2);
-    expect(treasureTrail(e)).toBe(true); // 全程恰落格一次探宝
-    expect(passJinnang(e).turnPhase).toBe("Roll"); // 收口结束回合(链尾零探宝)
-  });
-
-  it("落他人珍宝城:探宝先于交涉窗口,skip 收口零补探;城主无宝同链序", () => {
-    // 有宝:落格探宝(堆空 → treasureEmpty 沉默留痕)后进交涉;skip → endTurn 零补探
-    const e = makeEngine(1);
-    finishSetup(e);
-    const owner = e.players.find((p) => p !== e.activePlayer)!;
-    const tile = treasureTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
-    owner.treasures.push({ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" });
-    e.treasureDeck = [];
-    testEngine(e).landActiveAt(tile.index);
-    expect(e.turnPhase).toBe("AwaitingTreasureOwner"); // 探宝毕进交涉窗口
-    expect(e.log.filter((l) => l.detail.includes("treasureEmpty")).length).toBe(1); // 探宝事件位已走(堆空沉默)
-    e.resolveTreasureOwner({ type: "skip" });
-    expect(passJinnang(e).turnPhase).toBe("Roll"); // skip 收口结束回合
-    expect(e.log.filter((l) => l.detail.includes("treasureEmpty")).length).toBe(1); // 零补探
-
-    // 无宝:探宝先行(拼点必得),随后 noTreasure 终端收口,无交涉窗口
-    const e2 = makeEngine(1);
-    finishSetup(e2);
-    const mover2 = e2.activePlayer;
-    const owner2 = e2.players.find((p) => p !== mover2)!;
-    const tile2 = treasureTile(e2);
-    const def2 = e2.catalog.get(tile2.propertyId!)!;
-    owner2.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def2.id,
-      group: def2.group,
-      level: 1,
-      maxLevel: def2.maxLevel,
-      defense: 40,
-    });
-    e2.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1, count: 1, desc: "" }];
-    testEngine(e2).landActiveAt(tile2.index);
-    expect(passJinnang(e2).turnPhase).toBe("Roll"); // 探宝+无事发生一步收口
-    expect(e2.log.some((l) => l.detail.includes("noTreasure"))).toBe(true);
-    expect(mover2.treasures.map((t) => t.id)).toEqual(["probe-t"]); // 探宝已发生
-    const gainIdx2 = e2.log.findIndex((l) => l.detail.includes("treasureGain"));
-    const noTreasureIdx = e2.log.findIndex((l) => l.detail.includes("noTreasure"));
-    expect(gainIdx2).toBeLessThan(noTreasureIdx); // 探宝先于城池结算终端
-  });
-
-  it("自动拒绝(买不起):探宝已在落格先行,收口零补探", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    mover.cash = 0; // 银两不足 → 购地选项不可用 → 仅剩默认行为,自动不取
-    const tile = treasureTile(e);
-    e.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1, count: 1, desc: "" }];
-    testEngine(e).landActiveAt(tile.index);
-    expect(passJinnang(e).turnPhase).toBe("Roll"); // 探宝+自动拒绝一步收口
-    expect(e.log.some((l) => l.detail.includes("skipAvailable"))).toBe(true); // 自动不取留痕
-    expect(mover.properties.some((h) => h.propertyId === tile.propertyId)).toBe(false); // 未购
-    expect(mover.treasures.map((t) => t.id)).toEqual(["probe-t"]); // 探宝照常(先于拒绝已结算)
-  });
-
-  it("交涉 premium 付款进清算:探宝已先行发生(位移语义,清算不再抑制、链尾零补抽)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const owner = e.players.find((p) => p !== mover)!;
-    const tile = treasureTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
-    owner.treasures.push({ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" });
-    // 落格探宝先成(probe Lv1 恒得),再交涉:premium 价付不起 → 清算自救挂起
-    e.treasureDeck = [{ id: "probe-t", name: "拼点必得宝", level: 1, count: 1, desc: "" }];
-    const price = premiumPriceOf(TREASURE_PRICE[TLEVEL], def, 1);
-    mover.cash = price - 1;
-    testEngine(e).landActiveAt(tile.index);
-    expect(mover.treasures.map((t) => t.id)).toEqual(["probe-t"]); // 探宝已先行发生(付银之前)
-    const gainIdx = e.log.findIndex((l) => l.detail.includes("treasureGain"));
-    const awaitIdx = e.log.findIndex((l) => l.detail.includes("treasureAwait"));
-    expect(gainIdx).toBeLessThan(awaitIdx); // 探宝先于交涉窗口
-    e.resolveTreasureOwner({ type: "premium", treasureId: TID });
-    expect(e.turnPhase).toBe("AwaitingBankruptcySettle"); // 链中途清算
-    e.confirmBankruptcySettle([{ kind: "treasure", id: "probe-t" }]);
-    expect(passJinnang(e).turnPhase).toBe("Roll"); // 交割完成收回合
-    expect(mover.treasures.map((t) => t.id)).toEqual([TID]); // 付清交割(escrow 语义)
-    const treasureLines = e.log.filter(
-      (l) =>
-        l.detail.includes("treasureGain") ||
-        l.detail.includes("treasureMiss") ||
-        l.detail.includes("treasureEmpty"),
-    );
-    expect(treasureLines.length).toBe(1); // 全程恰落格一次探宝(清算不抑制、链尾零补抽)
-  });
-
-  it("交涉付款清算后认破产:探宝已先行发生(堆空沉默留痕),破产收口零补抽", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const owner = e.players.find((p) => p !== mover)!;
-    const tile = treasureTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
-    owner.treasures.push({ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" });
-    e.treasureDeck = []; // 堆空:探宝事件位沉默留痕(treasureEmpty),不产可变卖资产
-    mover.cash = 0; // 无银无资产 → premium 付款先进入清算确认
-    testEngine(e).landActiveAt(tile.index);
-    const emptyIdx = e.log.findIndex((l) => l.detail.includes("treasureEmpty"));
-    const awaitIdx = e.log.findIndex((l) => l.detail.includes("treasureAwait"));
-    expect(emptyIdx).toBeGreaterThanOrEqual(0);
-    expect(emptyIdx).toBeLessThan(awaitIdx); // 探宝事件位已结算(先于交涉)
-    e.resolveTreasureOwner({ type: "premium", treasureId: TID });
-    e.declareBankruptcy();
-    expect(mover.isBankrupt).toBe(true); // 付款破产(位移语义:探宝不被抑制,已先行)
-    expect(e.log.filter((l) => l.detail.includes("treasureEmpty")).length).toBe(1); // 破产收口零补抽
-    expect(passJinnang(e).turnPhase).toBe("GameOver"); // 2 人局:破产即终局(引擎真终端)
-  });
+  expect(e.gameEvents).toContainEqual(
+    expect.objectContaining({ kind: "treasureExplored", outcome: { kind: "empty" } }),
+  );
+  expect(e.activePlayer.treasures).toEqual([]);
 });

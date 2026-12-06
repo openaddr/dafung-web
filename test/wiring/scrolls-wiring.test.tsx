@@ -11,7 +11,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { E2E_DEBUG_BRIDGE_KEY, FX } from "@app/fx/timings";
+import { E2E_DEBUG_BRIDGE_KEY } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -632,7 +632,7 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
 });
 
 describe("右栏珍宝交易", () => {
-  it("访客在函谷关直接拦停，城主读完探宝结果后可交易", async () => {
+  it("访客在函谷关直接拦停，城主可在抵达后交易", async () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
@@ -679,13 +679,9 @@ describe("右栏珍宝交易", () => {
     const arrival = el.querySelector(".match-event-line");
     expect(arrival?.textContent).toContain(`${mover.guohao} 止步函谷关`);
     expect(arrival?.textContent).toContain(`${owner.guohao} 打出「半路杀出」`);
-    expect(docQ(TESTIDS.treasureExploration)?.textContent).toContain("函谷关");
-    expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(true);
+    expect(docQ(TESTIDS.treasureExploration)).toBeNull();
     click(el.querySelector(TESTIDS.city(10))!);
-    expect(docQ(T.tileDetailScroll) === null).toBe(true);
-
-    await clock.advance(FX.treasureExplorationMs);
-    expect(docQ(TESTIDS.treasureExploration) === null).toBe(true);
+    expect(docQ(T.tileDetailScroll)).toBeNull();
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
     expect(docQ(TESTIDS.treasureTradeSkip)?.hasAttribute("disabled")).toBe(false);
     expect(docQ(TESTIDS.citySettlement)?.textContent).toContain(

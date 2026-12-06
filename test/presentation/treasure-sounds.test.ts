@@ -5,13 +5,7 @@ import { createMemorySink } from "@app/fx/sinks";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import {
-  armPhase,
-  giveJinnang,
-  giveTreasure,
-  pinDice,
-  placePlayer,
-} from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, giveTreasure } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
@@ -46,23 +40,19 @@ it.each([
   for (let i = 0; i < engine.players.length; i++) {
     engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
   }
-  engine.players.forEach((_, seat) => giveJinnang(engine, seat, []));
-  armPhase(engine, { turnPhase: "Roll", activeIndex: 0 });
-  const city = engine.board.tiles.find(
-    (tile) => tile.event === "treasure" && !engine.takenCapitalIndices.has(tile.index),
-  )!;
-  placePlayer(engine, 0, city.index - 1);
-  pinDice(engine, "march", [1]);
-  // 开局洗牌使用同一骰流，落格前固定探宝所需的骰态。
+  const mark = engine.gameEvents.length;
   engine.dice.setRngState(rngState);
+  const explorer = engine.activePlayer;
+  engine.drawTreasureAt(explorer, engine.board.at(explorer.position).name);
 
-  const calls = await playCommand(engine, { type: "rollAndMove" });
+  const sink = createMemorySink();
+  await present(extractBatchEvents(engine, engine.gameEvents.slice(mark)), sink);
+  const { calls } = sink;
 
   expect(engine.log.some((line) => line.detail.startsWith(trail))).toBe(true);
   expect(
     calls.flatMap((call) => (call.op === "seal" && call.char === "得" ? [call.sound] : [])),
   ).toEqual([...sounds]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([{ op: "sound", event: "diceLand" }]);
 });
 
 it("窃宝选人无结果声，得印闷拨与被动得银各随结算", async () => {

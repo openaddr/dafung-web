@@ -123,8 +123,7 @@ export interface MarchArrivedBody {
   /** 此次落点由已打出的拦检锦囊确定。 */
   interceptedBy?: { seat: number; cardId: string };
 }
-/** 落格结算落定:城池及固定事件效果落账后,权威宣告最终相位及决策载荷。
- *  行军到达只负责落位,客户端不得在效果落账前推演购地/扩军/珍宝交涉。 */
+/** 权威在城池落格结算后宣告相位及决策载荷。 */
 export interface LandingResolvedBody {
   kind: "landingResolved";
   turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner";
@@ -242,7 +241,7 @@ export interface CashChangedBody {
   /** 轮末守城收益所属的城池，接收者随 seat。 */
   cityIncomePropertyId?: string;
 }
-/** 珍宝城公开探宝结算。获得珍宝仍由 treasureGained 落账。 */
+/** 公开探宝结算。获得珍宝仍由 treasureGained 落账。 */
 export interface TreasureExploredBody {
   kind: "treasureExplored";
   tileIndex: number;

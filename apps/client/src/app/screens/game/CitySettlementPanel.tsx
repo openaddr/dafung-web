@@ -175,12 +175,10 @@ function BankruptcyReceipt({
   clearance: BankruptcySettlement;
   board: SeatBoard;
 }) {
-  const { arrival, seat, saleProceeds, cashAfter } = clearance;
+  const { seat, saleProceeds, cashAfter } = clearance;
   return (
     <>
-      <h2>
-        {arrival === null ? "清偿完成" : `${board.cities[arrival.tileIndex].tile.name} · 商市清算`}
-      </h2>
+      <h2>清偿完成</h2>
       <p className="city-settlement-change">
         {board.seats[seat].guohao}
         {saleProceeds > 0 && ` · 变卖所得 ${formatMoney(saleProceeds)}`}

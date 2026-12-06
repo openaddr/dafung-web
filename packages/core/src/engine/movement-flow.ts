@@ -6,8 +6,7 @@
 // 域内自洽不留壳)。
 // 域逻辑=自由函数,首参接 GameEngine 直接读写引擎状态;GameEngine 侧保留同名公共
 // 方法薄委托(外部 importer 无感),packages/core/src/engine/authority.ts「回合状态机」区段。
-// 跨域往返统一经壳上薄委托:抽宝拼点 g.drawTreasureAt(珍宝城落格固定事件位,#825)、escrow 清算
-// g.payOrLiquidate。抽牌经 drawJinnangTraced、开拦检窗经
+// 抽牌经 drawJinnangTraced、开拦检窗经
 // openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
@@ -324,8 +323,6 @@ export function buyProperty(g: GameEngine): void {
   } else {
     g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `购地 ${def.id} 失败（${r.status}）`);
   }
-  // 交易链终端(买成/拒买):先收尾交易链全部时机派发,再结束回合(链序随 #825 迁移:
-  // 探宝已在落格固定事件位先行,链尾零探宝)。
   g.endTurn();
 }
 
@@ -354,7 +351,6 @@ export function upgradeProperty(g: GameEngine): void {
   } else {
     g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `城防升级 ${def.id} 失败（${r.status}）`);
   }
-  // 交易链终端(升成/拒升):交易处理完后结束回合(探宝已在落格先行,#825)
   g.endTurn();
 }
 
@@ -370,57 +366,17 @@ export function endDecision(g: GameEngine): void {
   g.endTurn();
 }
 
-/** 自己的都城先按补给规则结算；其他城池先处理固定事件，再走交易链。 */
+/** 到达己都城领取补给，其他城池按归属处理。 */
 export function resolveLanding(g: GameEngine): void {
   const mover = g.activePlayer;
   if (mover.capitalIndex === mover.position) {
     finishCapitalArrival(g, mover, "land");
     return;
   }
-  const tile = g.board.at(mover.position);
-  switch (tile.event) {
-    case "market":
-      if (applyMarketSwing(g, mover, tile) === "liquidating") return;
-      break;
-    case "treasure":
-      g.drawTreasureAt(mover, tile.name);
-      break;
-  }
-  resolveProperty(g, mover, tile);
+  resolveProperty(g, mover, g.board.at(mover.position));
 }
 
-/** 商市城固定事件体(#824/#826):随机行情波动 ±100~200(简化版;完整买/卖/持股系统留
- *  后续),落账 + 事件宣告 + 战报;liquidating=清算挂起并中断落格,settled=续交易链。 */
-function applyMarketSwing(g: GameEngine, mover: Player, tile: TileDef): "settled" | "liquidating" {
-  const gain = g.dice.nextFloat() < 0.5;
-  const amt = 100 + Math.floor(g.dice.nextFloat() * 100);
-  const delta = gain ? amt : -amt;
-  if (delta >= 0) mover.cash += delta;
-  else {
-    const r = g.payOrLiquidate(mover, null, amt);
-    if (r === "liquidating") return "liquidating";
-  }
-  emitGameEvent(g, g.players.indexOf(mover), {
-    kind: "cashChanged",
-    delta: gain ? delta : -amt,
-    reason: "stock",
-  }); // 事件流(#375):金钱变更(浮字由 fx 面消费派生)
-  if (gain) g.dispatchMoment("CashGained", { subject: g.players.indexOf(mover), amount: delta }); // 时机·CashGained:被动得银(商市行情看涨,#455 A1 补派,与看跌侧对称)
-  else g.dispatchMoment("CashLost", { subject: g.players.indexOf(mover), amount: amt }); // 时机·CashLost:被动失银(商市行情下跌)
-  g.lastLandOutcome = { kind: "Noop", causedBankruptcy: false };
-  g.logEvent(
-    "system",
-    mover.guohao,
-    `${mover.guohao} 落 ${tile.name}(商市):${gain ? "行情看涨" : "行情看跌"} ${gain ? "+" : "−"}${formatMoney(amt)}`,
-    `stock player=${mover.id} delta=${delta} cash=${mover.cash}`,
-    delta,
-  );
-  return "settled";
-}
-
-/** 城池落格结算(含珍宝城 event:"treasure",ADR-0024 同权):无主 → 可购决策;
- *  己城 → 可扩军决策;他人城 → 珍宝交涉(城主有宝)或无事发生。各终端收口统一
- *  endTurn(探宝已在落格固定事件位先行,链尾零探宝,#825)。 */
+/** 无主城可购，己城可升级，他人城由持有珍宝的城主决定是否交易。 */
 function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   const def = g.catalog.get(tile.propertyId);
   if (!def) {

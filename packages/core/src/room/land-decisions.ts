@@ -26,7 +26,7 @@ export interface LandDecision {
   options: readonly LandDecisionOption[];
 }
 
-/** 权威处理固定事件后挂起的落格选项，同一份可用性供下行与玩家提交校验。 */
+/** 权威确定的落格选项，同一份可用性供下行与玩家提交校验。 */
 export function landDecisionOf(engine: GameEngine): LandDecision {
   const pending = engine.pendingLand;
   if (engine.turnPhase !== "AwaitingDecision" || pending === null)

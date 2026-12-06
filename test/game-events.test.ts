@@ -145,7 +145,7 @@ describe("事件流(#375):掷骰行军与购地", () => {
       const path = MAP.board.computePath(tile.index, die, mover.capitalIndex);
       if (path.passedCapital) return false;
       const land = MAP.board.at(path.landIndex);
-      return land.event == null && e.findOwner(land.propertyId) == null;
+      return e.findOwner(land.propertyId) == null;
     });
     expect(target).toBeDefined(); // 关中必有无主城可达(数据不变量)
     t.place(seat, target!.index);
@@ -163,7 +163,7 @@ describe("事件流(#375):掷骰行军与购地", () => {
     finishSetup(e);
     const t = testEngine(e);
     const buyer = e.activePlayer;
-    const tile = MAP.board.tiles.find((x) => x.event == null && e.findOwner(x.propertyId) == null)!;
+    const tile = MAP.board.tiles.find((x) => e.findOwner(x.propertyId) == null)!;
     buyer.cash = e.catalog.get(tile.propertyId)!.purchasePrice + 100; // 买得起且低于目标身价(不触发终局)
     t.landActiveAt(tile.index);
     expect(phaseOf(e)).toBe("AwaitingDecision");
@@ -335,7 +335,7 @@ describe("事件流(#375):破产、珍宝交割", () => {
     const t = testEngine(e);
     const visitor = e.activePlayer; // 访客 = 当前活跃座位
     const owner = e.players[e.players.indexOf(visitor) === 0 ? 1 : 0]; // 城主 = 对座
-    const tile = MAP.board.tiles.find((x) => x.event == null && x.index !== visitor.capitalIndex)!;
+    const tile = MAP.board.tiles.find((x) => x.index !== visitor.capitalIndex)!;
     owner.properties.push({
       burning: null,
       damageRanking: [],

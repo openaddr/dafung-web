@@ -56,8 +56,6 @@ function prepareTreasureVisit(
   setJinnangPiles(engine, [], []);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
   pinDice(engine, "march", [1]);
-  // 从实际牌堆抽到传国玉玺，随后两次探宝掷骰为 6、2。
-  if (city === "hangu") engine.dice.setRngState(153);
 }
 
 async function withTreasureVisit(
@@ -264,7 +262,7 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
   }, 200);
 });
 
-it("全席看到函谷关未得珍宝的真实双骰，同一笔成交重发只交割一次", async () => {
+it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一次", async () => {
   await withTreasureVisit(
     async ({ room, players, sockets, landings }) => {
       const [owner] = players;
@@ -274,19 +272,7 @@ it("全席看到函谷关未得珍宝的真实双骰，同一笔成交重发只�
           landing.events.filter(({ kind }) =>
             ["treasureExplored", "landingResolved"].includes(kind),
           ),
-        ).toMatchObject([
-          {
-            kind: "treasureExplored",
-            seat: 1,
-            tileIndex: 17,
-            outcome: {
-              kind: "missed",
-              treasure: { id: "seal-1", name: "传国玉玺", level: 10 },
-              dice: [6, 2],
-            },
-          },
-          { kind: "landingResolved", turnPhase: "AwaitingTreasureOwner" },
-        ]);
+        ).toMatchObject([{ kind: "landingResolved", turnPhase: "AwaitingTreasureOwner" }]);
         expect(players[seat].view.snapshot.players[1].treasures).toEqual([]);
       }
       expect(landings[0].decisionOptions).toMatchObject({

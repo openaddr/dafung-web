@@ -95,7 +95,6 @@ function grantCityNear(
   const taken = new Set(e.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
   const tile = e.board.tiles.find(
     (t) =>
-      t.event == null &&
       t.propertyId != null &&
       !taken.has(t.propertyId) &&
       e.board.distance(anchorTileIndex, t.index) <= maxDist,
@@ -281,7 +280,6 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     grantProperty(e, me, e.board.at(myCapTile).propertyId!, 2);
     const nearTile = e.board.tiles.find(
       (t) =>
-        t.event == null &&
         t.propertyId != null &&
         e.board.distance(myCapTile, t.index) <= 5 &&
         e.findOwner(t.propertyId) == null,

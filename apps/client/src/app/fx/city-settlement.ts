@@ -60,7 +60,6 @@ export interface TreasureTradeSettlement {
 
 export interface BankruptcySettlement {
   readonly kind: "bankruptcy";
-  readonly arrival: ArrivalContext | null;
   readonly seat: number;
   readonly saleProceeds: number;
   readonly cashAfter: number;
@@ -305,13 +304,8 @@ export function collectCitySettlement(
       break;
     case "bankruptcySettled": {
       if (event.creditor === null) {
-        const market =
-          eventArrival !== null && state.board.at(eventArrival.tileIndex).event === "market"
-            ? eventArrival
-            : null;
         add({
           kind: "bankruptcy",
-          arrival: market,
           seat: seat(),
           saleProceeds: cursor.saleProceeds,
           cashAfter: event.cashAfter,
@@ -373,7 +367,7 @@ export function collectCitySettlement(
         add({
           kind: "landingCash",
           reason: event.reason,
-          arrival: eventArrival,
+          arrival: event.reason === "supply" ? eventArrival : null,
           seat: seat(),
           amount: event.delta,
         });

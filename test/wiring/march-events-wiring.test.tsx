@@ -203,7 +203,7 @@ it("真实拦检优先应答，收起后能在资源卷动之外读行军，放�
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
 });
 
-it("已交回本席出牌时，仍能读上一席正在播放的行军和探宝", async () => {
+it("已交回本席出牌时，仍能读上一席的行军和抵达", async () => {
   const { controller, rail, viewport, time } = await startAtLand([
     { kind: "placePlayer", seat: 1, position: 16 },
     { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
@@ -229,9 +229,7 @@ it("已交回本席出牌时，仍能读上一席正在播放的行军和探宝"
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
-  expect(rail.textContent).toContain(`${mover.guohao} 探宝`);
-  expect(rail.textContent).toContain("函谷关");
-  expect(rail.textContent).not.toContain(`${mover.guohao} 到达函谷关`);
+  expect(rail.textContent).toContain(`${mover.guohao} 到达函谷关`);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   click(TESTIDS.actionbarPass);
   await time.settle();
