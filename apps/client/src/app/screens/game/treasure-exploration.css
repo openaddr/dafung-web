@@ -42,20 +42,9 @@
   gap: 8px;
 }
 
-.treasure-exploration-dice,
-.treasure-exploration-total {
+.treasure-exploration-sign {
   display: grid;
-  justify-items: center;
-  gap: 4px;
-}
-
-.treasure-exploration-signs {
-  display: flex;
-  gap: 7px;
-}
-
-.treasure-exploration-signs span {
-  display: grid;
+  justify-self: center;
   place-items: center;
   inline-size: 32px;
   block-size: 40px;
@@ -67,20 +56,9 @@
   box-shadow: var(--ink-shadow-sm);
 }
 
-.treasure-exploration-total,
 .treasure-exploration-result {
   color: var(--color-paper-dim);
   font-size: 12px;
-}
-
-.treasure-exploration-total strong {
-  color: var(--color-paper);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.treasure-exploration-result {
   padding-block-start: 6px;
   border-block-start: 1px solid var(--color-gold-wash);
   margin: 0;

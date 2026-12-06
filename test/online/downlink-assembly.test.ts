@@ -358,13 +358,13 @@ describe("assembleDownlinkShot · 座位下行", () => {
             kind: "treasureTraded",
             fromReserve: true,
             treasureId: offered.id,
-            price: 600,
+            price: 400,
           }),
         );
         expect(frame.events).toContainEqual(
           expect.objectContaining({
             kind: "bankruptcySettled",
-            creditor: { seat: seller, cashAfter: sellerCash + 600 },
+            creditor: { seat: seller, cashAfter: sellerCash + 400 },
           }),
         );
         const replica = replicas[seat];

@@ -165,26 +165,26 @@ describe("对局日志现金对账(#617)", () => {
     passJinnang(e); // → 魏
     expect(rowOf(e, "treasureSkip", `owner=${wei.id}`).amount).toBeUndefined();
 
-    // S7(魏回):魏无可变卖资产，公道买卖购蜀 t8(Lv8,价 1600)后认破产。
-    // 余现金（含持城收益）全部扫给卖家，托管 t8 回到牌堆。
+    // S7(魏回):魏无可变卖资产，公道买卖购蜀 t7(Lv7,价 1200)后认破产。
+    // 余现金（含持城收益）全部扫给卖家，托管 t7 回到牌堆。
     // (无可变卖资产在 #619 前由「holding 恒空」隐含成立;现白盒种植过 洛阳/成都,显式摘除)
     wei.properties = [];
-    shu.treasures.push(tr("t8", 8));
+    shu.treasures.push(tr("t7", 7));
     forceVisit(e, "prop-chengdu", 1);
-    e.resolveTreasureOwner({ type: "fair", treasureId: "t8" });
+    e.resolveTreasureOwner({ type: "fair", treasureId: "t7" });
     const s7Cash = wei.cash;
     expect(s7Cash).toBeGreaterThan(0);
-    expect(s7Cash).toBeLessThan(1600);
+    expect(s7Cash).toBeLessThan(1200);
     e.declareBankruptcy();
     expect(wei.isBankrupt).toBe(true);
-    const s7Seller = rowOf(e, "treasureFair", "treasure=t8");
+    const s7Seller = rowOf(e, "treasureFair", "treasure=t7");
     expect(s7Seller.amount).toBe(s7Cash);
     expect(s7Seller.player).toBe("蜀");
-    expect(s7Seller.detail).toContain("price=1600");
+    expect(s7Seller.detail).toContain("price=1200");
     expect(s7Seller.detail).toContain("bankrupt=true");
     const s7Buyer = rowOf(e, "bkBankrupt", `player=${wei.id}`);
     expect(s7Buyer.amount).toBe(-s7Cash);
-    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8").amount).toBeUndefined();
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t7").amount).toBeUndefined();
     expect(wei.cash).toBe(0);
 
     // S8(吴回):持 t2 的吴因购买另一件珍宝认破产，余现金整扫给蜀。
@@ -192,23 +192,23 @@ describe("对局日志现金对账(#617)", () => {
     e.resolveTreasureOwner({ type: "skip" });
     passJinnang(e); // → 吴
     const mark8 = e.log.length;
-    giveTreasure(e, 1, [...shu.treasures, tr("t8-second", 8)]);
+    giveTreasure(e, 1, [...shu.treasures, tr("t7-second", 7)]);
     forceVisit(e, "prop-chengdu", 1);
-    e.resolveTreasureOwner({ type: "fair", treasureId: "t8-second" });
+    e.resolveTreasureOwner({ type: "fair", treasureId: "t7-second" });
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const s8Cash = wu.cash;
     expect(s8Cash).toBeGreaterThan(0);
-    expect(s8Cash).toBeLessThan(1600);
+    expect(s8Cash).toBeLessThan(1200);
     e.declareBankruptcy(); // 明确认破产,扫账=当时全部现金给蜀
     expect(wu.isBankrupt).toBe(true);
     expect(wu.cash).toBe(0);
     expect(rowOf(e, "bkBankrupt", `player=${wu.id}`, mark8).amount).toBe(-s8Cash);
-    const s8Seller = rowOf(e, "treasureFair", "treasure=t8-second", mark8);
+    const s8Seller = rowOf(e, "treasureFair", "treasure=t7-second", mark8);
     expect(s8Seller.amount).toBe(s8Cash);
     expect(s8Seller.player).toBe("蜀");
-    expect(s8Seller.detail).toContain("price=1600"); // detail 成交价仍是谈定价
+    expect(s8Seller.detail).toContain("price=1200"); // detail 记录谈定价
     expect(s8Seller.detail).toContain("bankrupt=true");
-    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8-second", mark8).amount).toBeUndefined();
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t7-second", mark8).amount).toBeUndefined();
 
     // 总不变量:逐玩家 Σamount == 引擎观测现金净变动(含轮末收益)
     const cashEnd = e.players.map((p) => p.cash);
@@ -253,15 +253,15 @@ describe("对局日志现金对账(#617)", () => {
     buyer.treasures = [];
     const capProp = e.board.at(buyer.capitalIndex)?.propertyId;
     buyer.properties = buyer.properties.filter((h) => h.propertyId === capProp);
-    seller.treasures.push(tr("t8", 8));
+    seller.treasures.push(tr("t7", 7));
     forceVisit(e, "prop-luoyang", e.players.indexOf(seller)); // 卖家无产地(悬置态),forceVisit 代植
     const mark = e.log.length;
-    e.resolveTreasureOwner({ type: "fair", treasureId: "t8" });
+    e.resolveTreasureOwner({ type: "fair", treasureId: "t7" });
     e.declareBankruptcy();
     expect(buyer.isBankrupt).toBe(true);
     expect(buyer.cash).toBe(0);
     expect(rowOf(e, "bkBankrupt", `player=${buyer.id}`).amount).toBeUndefined();
     expect(e.log.slice(mark).filter((line) => line.amount !== undefined)).toEqual([]);
-    expect(rowOf(e, "escrowReturnToDeck", "treasure=t8").amount).toBeUndefined();
+    expect(rowOf(e, "escrowReturnToDeck", "treasure=t7").amount).toBeUndefined();
   });
 });

@@ -25,7 +25,7 @@ export function TreasureExploration({
         detail={
           outcome.kind === "empty"
             ? "已无珍宝"
-            : `${outcome.dice[0] + outcome.dice[1]} 点 · ${outcome.kind === "gained" ? "得宝" : "未得宝"}`
+            : `${outcome.die} 点 · ${outcome.kind === "gained" ? "得宝" : "未得宝"}`
         }
       />
     );
@@ -56,18 +56,13 @@ export function TreasureExploration({
         <>
           <div className="treasure-exploration-detail">
             <TreasureCardFace treasure={outcome.treasure} />
-            <div className="treasure-exploration-dice">
-              <div className="treasure-exploration-signs" aria-hidden="true">
-                <span>{SIGN_FACES[outcome.dice[0] - 1]}</span>
-                <span>{SIGN_FACES[outcome.dice[1] - 1]}</span>
-              </div>
-              <div className="treasure-exploration-total">
-                骰点合计
-                <strong>
-                  {outcome.dice[0]} ＋ {outcome.dice[1]} ＝ {outcome.dice[0] + outcome.dice[1]}
-                </strong>
-              </div>
-            </div>
+            <span
+              className="treasure-exploration-sign"
+              role="img"
+              aria-label={`骰点 ${outcome.die}`}
+            >
+              {SIGN_FACES[outcome.die - 1]}
+            </span>
           </div>
           <p
             className="treasure-exploration-result"

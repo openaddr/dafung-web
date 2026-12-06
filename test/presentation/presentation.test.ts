@@ -341,8 +341,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
           expect.objectContaining({
             kind: "bankruptcy",
             seat: 0,
-            saleProceeds: 300,
-            cashAfter: 225,
+            saleProceeds: 200,
+            cashAfter: 125,
           }),
         ]),
       }),
