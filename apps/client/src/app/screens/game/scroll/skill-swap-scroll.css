@@ -5,7 +5,7 @@
 }
 
 .skill-swap-scroll {
-  width: min(100%, 620px);
+  width: min(100%, 660px);
   min-width: 0;
   max-height: 100%;
   padding: 4px 12px 8px;
@@ -37,12 +37,39 @@
   gap: 10px;
 }
 
-.skill-swap-scroll .skill-candidate-cards > [aria-expanded] {
+.skill-swap-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+
+.skill-swap-comparison h3 {
+  margin: 0 4px 4px;
+  color: var(--color-paper-dim);
+  font: 14px / 1.4 var(--font-wenkai);
+}
+
+.skill-swap-held {
+  border-inline-start: 1px solid var(--hairline);
+  padding-inline-start: 8px;
+}
+
+.skill-swap-comparison .skill-candidate-cards {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.skill-swap-held .skill-candidate-card[aria-expanded="true"] > .match-card-frame {
+  outline: 1px solid var(--color-paper-dim);
+  outline-offset: 1px;
+}
+
+.skill-swap-scroll .skill-candidate-card[data-comparison-card] {
   position: relative;
   margin-inline-end: 12px;
 }
 
-.skill-swap-scroll .skill-candidate-cards > [aria-expanded]::after {
+.skill-swap-scroll .skill-candidate-card[data-comparison-card]::after {
   position: absolute;
   inset-block: 0;
   inset-inline-end: -12px;
