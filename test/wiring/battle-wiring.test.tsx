@@ -128,11 +128,6 @@ function q(scope: ParentNode, id: string): Element | null {
   return scope.querySelector(`[data-testid="${id}"]`);
 }
 
-/** 类名挂点整词判定(className 空白分词恒等比较——「sel」这类短词不吃子串误伤)。 */
-function hasClass(el: Element, cls: string): boolean {
-  return el.className.split(/\s+/).includes(cls);
-}
-
 /** 真点击(React 合成事件走冒泡;act 内派发,模板同款)。 */
 function click(el: Element): void {
   act(() => {
@@ -482,12 +477,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     expect(viewport.scrollTop).toBe(39);
   });
 
-  // ── ④军情密探目标段两步(react-jinnang-use 例 4 迁入)──
-  // 断言面:出牌进目标段(确认钮引导态禁用+候选席位 .candidate 金圈+棋盘 token 呼吸
-  // 环节点在场)→点席位选中(.picked,「出」点亮)→再点取消→三点重选→「出」确认打出
-  // (目标段收+牌离架)。窥探结算与回收记账归 test/jinnang.test.ts(单测已钉)。
-  // 种植:军情密探目标门槛=对方有珍宝(giveTreasure 终态替换,判词单源 planter)。
-  it("军情密探:出牌进目标段,点席位选中/再点取消,#417 「出」钮打出", () => {
+  it("军情密探从席位草选和撤销时同步沙盘，点确定才出牌", () => {
     const { el, snap } = startGame([
       { kind: "giveTreasure", seat: 1, treasures: [{ id: "gem-1", name: "夜明珠", level: 5 }] },
       { kind: "giveJinnang", seat: 0, cards: ["军情密探"] },
@@ -497,21 +487,18 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     if (opt == null) throw new Error("接线测试:军情密探牌钮缺席(手牌种植断)");
     click(opt);
     click(q(document, TESTIDS.actionbarPlay)!);
-    // 目标段:确认钮「选择目标」引导态禁用;候选席位金圈 + 棋盘 token 呼吸环节点在场
     const confirm = () => q(document, TESTIDS.actionbarTarget)!;
+    const seatTarget = q(el, TESTIDS.seatTarget(1))!;
+    const pawnTarget = () => q(el, TESTIDS.pawnTarget(snap().players[1].id))!;
     expect(confirm().hasAttribute("disabled")).toBe(true);
-    expect(hasClass(q(el, TESTIDS.seat(1))!, "candidate")).toBe(true);
-    expect(el.querySelectorAll(".bv-token-target-ring").length).toBeGreaterThan(0);
-    // 点席位=选中(.picked 实金停持)→「出」点亮;再点=取消→回禁用
-    const selfTarget = () => q(el, TESTIDS.seatTarget(1))!;
-    click(selfTarget());
-    expect(hasClass(q(el, TESTIDS.seat(1))!, "picked")).toBe(true);
+    expect(pawnTarget().getAttribute("aria-pressed")).toBe("false");
+    click(seatTarget);
+    expect(pawnTarget().getAttribute("aria-pressed")).toBe("true");
     expect(confirm().hasAttribute("disabled")).toBe(false);
-    click(selfTarget());
-    expect(hasClass(q(el, TESTIDS.seat(1))!, "picked")).toBe(false);
+    click(seatTarget);
+    expect(pawnTarget().getAttribute("aria-pressed")).toBe("false");
     expect(confirm().hasAttribute("disabled")).toBe(true);
-    // 三点重选 → 「出」确认打出:目标段收、牌离架
-    click(selfTarget());
+    click(seatTarget);
     click(confirm());
     expect(q(document, TESTIDS.actionbarTarget)).toBeNull();
     expect(q(el, TESTIDS.jinnangCard("军情密探"))).toBeNull();

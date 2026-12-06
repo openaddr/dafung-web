@@ -153,25 +153,21 @@
   font-size: calc(var(--pawn-diameter) * 0.34);
 }
 .bv-token[data-pawn-unavailable] .bv-pawn-disc {
-  filter: saturate(0.5) brightness(0.82);
+  opacity: 0.65;
 }
-.bv-token[data-pawn-focused] .bv-pawn-disc,
-.bv-token[data-pawn-picked] .bv-pawn-disc {
+.bv-token[data-pawn-focused] .bv-pawn-disc {
   border-color: var(--color-gold-bright);
   box-shadow:
     0 0 0 8px var(--color-gold-bright),
     0 0 28px 8px var(--color-gold);
 }
-.bv-token-target-ring,
-.bv-token-ring-rotor {
-  position: absolute;
-  inset: -13px;
-  border: 5px dashed var(--color-gold-bright);
-  border-radius: 50%;
-}
-.bv-token[data-pawn-picked] .bv-token-target-ring {
-  border-style: solid;
-  animation: none;
+.bv-token[data-pawn-picked] .bv-pawn-disc {
+  border-color: color-mix(in srgb, var(--color-pawn-picked-ring) 30%, var(--color-paper));
+  box-shadow:
+    0 0 0 calc(var(--pawn-diameter) * 0.074) var(--color-pawn-picked-edge),
+    0 0 0 calc(var(--pawn-diameter) * 0.148) var(--color-pawn-picked-ring),
+    0 0 calc(var(--pawn-diameter) * 0.37) calc(var(--pawn-diameter) * 0.185)
+      color-mix(in srgb, var(--color-seal-qing) 62%, transparent);
 }
 .bv-token-target,
 .bv-pawn-group-trigger {
@@ -237,6 +233,10 @@
   outline-offset: -2px;
 }
 .bv-token-ring-rotor {
+  position: absolute;
+  inset: -13px;
+  border: 5px dashed var(--color-gold-bright);
+  border-radius: 50%;
   animation:
     bv-march-ring-rotor 0.9s linear infinite,
     fx-breathe 0.9s linear infinite;

@@ -128,7 +128,7 @@ const SeatCell = memo(function SeatCell({
         (winner ? " won" : "") +
         (p.isBankrupt ? " bankrupt" : "") +
         (located ? " located" : "") +
-        (target?.available ? " candidate" : "") +
+        (target?.available && !target.selected ? " candidate" : "") +
         (target?.selected ? " picked" : "") +
         (target && !target.available && !target.selected ? " unavailable" : "")
       }

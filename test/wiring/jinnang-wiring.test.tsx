@@ -1085,18 +1085,11 @@ it("联机连环计用右栏单牌选齐两位，确定后只扣指定的一张"
     click(seat(0));
     expect(right.textContent).toContain("不能指定自己");
     expect(pawn(0)).toBeNull();
-    const ring = (index: number) => q(el, TESTIDS.pawnTargetRing(snap().players[index].id))!;
     using _wuHit = spyOn(pawn(1)!, "getBoundingClientRect").mockReturnValue(
       new DOMRect(90, 90, 40, 40),
     );
     using _weiHit = spyOn(pawn(2)!, "getBoundingClientRect").mockReturnValue(
       new DOMRect(100, 90, 40, 40),
-    );
-    using _wuRing = spyOn(ring(1), "getBoundingClientRect").mockReturnValue(
-      new DOMRect(106, 106, 8, 8),
-    );
-    using _weiRing = spyOn(ring(2), "getBoundingClientRect").mockReturnValue(
-      new DOMRect(116, 106, 8, 8),
     );
     click(pawn(2)!);
     expect(seat(2).getAttribute("aria-pressed")).toBe("true");
@@ -1105,7 +1098,7 @@ it("联机连环计用右栏单牌选齐两位，确定后只扣指定的一张"
     expect(pawn(2)!.getAttribute("aria-pressed")).toBe("false");
     click(pawn(2)!);
     act(() => {
-      // 魏的触区盖住吴的光圈时，触点仍选择吴。
+      // 吴的棋子中心落在魏的触区内时，触点仍选择最近的吴。
       pawn(2)!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, detail: 1, clientX: 110, clientY: 110 }),
       );
