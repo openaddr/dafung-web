@@ -11,7 +11,7 @@ TypeScript + Vite + React 三国大富翁：公共逻辑在 `packages/core/`，�
 配方单源：[开发与测试](./docs/how-to/开发与测试.md)「版本协作」。
 
 1. **任何写盘先建 jj workspace**，落盘用 workspace 绝对路径，每命令固定 cwd。主树 @ 只读停靠；有别人的活即让出，唯一写入例外为 pr-merge 尾步前移空 @。
-2. **交付**：describe → 书签 → push → PR；master 只经 PR+squash，禁直推、merge commit。workspace 谁建谁清。
+2. **交付实行后审核**。`master` 只经 PR+squash。交付人通过本地验证后推送书签、开 PR 并直接合入，维护者随后审核。workspace 谁建谁清。
 3. **文件集两拍**：落盘后与 push 前各跑 `jj diff --stat`；混入先拆。收口必带 `pr-merge.ts --expect <路径>` 精确对账。
 4. **收账**由 pr-merge 尾步完成；手动恢复按开发指南的触发条件执行。
 5. **每个写盘里程碑跑 `jj st` 快照**，未快照内容不可恢复。
