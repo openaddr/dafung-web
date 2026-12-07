@@ -30,11 +30,18 @@ import { skillById, type ActiveSkillDef } from "./skills";
 import {
   counterResponders,
   openReactionWindow,
-  resolveDuel,
   type JinnangReactionView,
   type ReactionPayload,
   type ReactionViewSeed,
 } from "./reaction-window";
+import {
+  openPindianWindow,
+  pindianValue,
+  rollDuelSides,
+  settlePindian,
+  type Pindian,
+  type PindianRoll,
+} from "./pindian";
 import { emitGameEvent, type JinnangDrawSource } from "./game-events";
 import {
   applyCityDamage,
@@ -390,7 +397,6 @@ function settleJinnangPlay(
   const queried = counterResponders(g, userSeat, responseTargetSeats);
   if (queried.length === 0) {
     executeJinnang(g, user, userSeat, def, targets);
-    settleJinnangExit(g);
     return;
   }
   const view: ReactionViewSeed = {
@@ -854,40 +860,18 @@ export function executeJinnang(
       break;
     }
     case "duel": {
-      const [aSeat, bSeat] = targets;
-      const a = g.players[aSeat];
-      const b = g.players[bSeat];
-      const { aRoll, bRoll, winnerSeat } = resolveDuel(g, aSeat, bSeat);
-      g.logEvent(
-        "system",
-        user.guohao,
-        `${user.guohao} 使用锦囊【连环计】:${a.guohao} 掷 ${aRoll} 点,${b.guohao} 掷 ${bRoll} 点`,
-        `jinnangUse player=${user.id} card=${def.id} duel a=${aSeat}:${aRoll} b=${bSeat}:${bRoll}`,
-      );
-      if (winnerSeat == null) {
-        // 平局宣告=拼点签面(duelResolved 事件,无胜者即平局作废,ADR-0030 签面即信息)
-        g.logEvent(
-          "system",
-          null,
-          `二虎相持(各 ${aRoll} 点),连环计作废`,
-          `jinnangDuel tie roll=${aRoll}`,
-        );
-        break;
-      }
-      const loserSeat = winnerSeat === aSeat ? bSeat : aSeat;
-      const winner = g.players[winnerSeat];
-      const loser = g.players[loserSeat];
-      const before = loser.stamina;
-      const stamina = damageStamina(g, loserSeat, def.effect.damage, winnerSeat, "jinnangExit");
-      const loss = before - stamina;
-      g.logEvent(
-        "system",
-        loser.guohao,
-        `二虎相争，${winner.guohao} 使 ${loser.guohao} 损失 ${loss} 点体力`,
-        `jinnangDuel winner=${winner.id} loser=${loser.id} staminaLoss=${loss}`,
-      );
-      break;
+      const pindian: Pindian = {
+        kind: "duel",
+        userSeat,
+        cardId: def.id,
+        rolls: rollDuelSides(g, targets),
+      };
+      if (!openPindianWindow(g, pindian)) settlePindian(g, pindian, []);
+      return;
     }
+    case "exploreTreasure":
+      g.drawTreasureAt(user, g.board.at(user.position).name, true);
+      return;
     case "peek": {
       // 军情密探(#575 即时一次性):真生效处产出 peekApplied——窥方/被窥者+手牌内容
       // 随事件走(viewer 凭事件看一次,redact 逐座位裁,ADR-0016);被识破到不了这里。
@@ -915,6 +899,7 @@ export function executeJinnang(
     }
     case "counter":
     case "ambush":
+    case "pindianBonus":
       // 反应牌不经常规锦囊结算(#281):只在反应窗打出(settleJinnangPlay 的唯反应
       // 灰置 + respondReaction 持牌校验双重保证),走到这里 = 状态机 bug
       throw new Error(`反应牌【${def.id}】不应进入常规锦囊结算(#281 状态机 bug)`);
@@ -924,6 +909,49 @@ export function executeJinnang(
       throw new Error(`锦囊效果未接入结算:${JSON.stringify(exhausted)}(#122)`);
     }
   }
+  settleJinnangExit(g);
+}
+
+/** 连环计按加点后的结果处理伤害或平局，再续原出牌阶段。 */
+export function finishJinnangDuel(
+  g: GameEngine,
+  { userSeat, cardId }: Extract<Pindian, { kind: "duel" }>,
+  [a, b]: PindianRoll[],
+  winnerSeat: number | null,
+): void {
+  const user = g.players[userSeat];
+  const aValue = pindianValue(a.roll, a.bonus);
+  const bValue = pindianValue(b.roll, b.bonus);
+  g.logEvent(
+    "system",
+    user.guohao,
+    `${user.guohao} 使用锦囊【${cardId}】，${g.players[a.seat].guohao} 拼点 ${aValue}，${g.players[b.seat].guohao} 拼点 ${bValue}`,
+    `jinnangUse player=${user.id} card=${cardId} duel a=${a.seat}:${aValue} b=${b.seat}:${bValue}`,
+  );
+  if (winnerSeat === null) {
+    g.logEvent(
+      "system",
+      null,
+      `二虎相持（各 ${aValue} 点），${cardId}作废`,
+      `jinnangDuel tie roll=${aValue}`,
+    );
+  } else {
+    const effect = jinnangCardOf(cardId).effect;
+    if (effect.kind !== "duel") throw new Error(`锦囊【${cardId}】没有拼点伤害`);
+    const loserSeat = winnerSeat === a.seat ? b.seat : a.seat;
+    const winner = g.players[winnerSeat];
+    const loser = g.players[loserSeat];
+    const before = loser.stamina;
+    const stamina = damageStamina(g, loserSeat, effect.damage, winnerSeat, "jinnangExit");
+    const loss = before - stamina;
+    g.logEvent(
+      "system",
+      loser.guohao,
+      `二虎相争，${winner.guohao} 使 ${loser.guohao} 损失 ${loss} 点体力`,
+      `jinnangDuel winner=${winner.id} loser=${loser.id} staminaLoss=${loss}`,
+    );
+  }
+  settleJinnangExit(g);
 }
 
 /** 固定火源与格序，逐城结清后按下一城届时的归属处理。 */

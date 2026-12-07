@@ -19,6 +19,7 @@ import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import type { ReactionCardSpend, ReactionView } from "./reaction-window";
+import type { PindianRoll } from "./pindian";
 import type { MovePath } from "./board";
 import type {
   CityDamageEntry,
@@ -245,7 +246,9 @@ export interface CashChangedBody {
 export interface TreasureExploredBody {
   kind: "treasureExplored";
   tileIndex: number;
-  outcome: { kind: "empty" } | { kind: "gained" | "missed"; treasure: SeatTreasure; die: number };
+  outcome:
+    | { kind: "empty" }
+    | { kind: "gained" | "missed"; treasure: SeatTreasure; die: number; bonus?: number };
 }
 /** 得宝(拼点探宝/交割收货)。 */
 export interface TreasureGainedBody {
@@ -461,7 +464,7 @@ export interface ReactionAnsweredBody {
  *  适用连环计和称帝。 */
 export interface DuelResolvedBody {
   kind: "duelResolved";
-  sides: { seat: number; roll: number }[];
+  sides: PindianRoll[];
   winnerSeat: number | null;
 }
 /** 识破生效后宣布被拆的锦囊、判词及指示线目标。seat 是生效识破者。 */

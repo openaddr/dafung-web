@@ -1,13 +1,11 @@
-// 反应窗域(#281,ADR-0017):锦囊识破窗 + 行军拦检窗的开窗/应答/结算。
-// ADR-0019 委托式拆分:域逻辑=自由函数,首参接 GameEngine 直接读写引擎状态;
-// GameEngine 侧保留公共方法 respondReaction 与域外挂点(openReactionWindow/
-// resolveDuel)的同名薄委托,packages/core/src/engine/authority.ts 反应窗区段。
+// 反应窗的开窗、应答与续结算。
+// 被询问席通过 GameEngine.respondReaction 应答，收窗后回到挂起的结算点。
 import type { GameEngine } from "./authority";
 import { botReactionDecision } from "./bot";
 import { jinnangCardOf, type JinnangEffect } from "./jinnang";
 import { emitGameEvent } from "./game-events";
 import { REACTION_WINDOW_MS } from "./constants";
-import { skillDieFaces } from "./skills"; // 拼点骰面数单源(#1390):持英姿者七面
+import { settlePindian, type Pindian, type PindianPreview } from "./pindian";
 
 // ── 反应窗类型(#281,ADR-0017;#326 types.ts 解散,ADR-0019 类型随域走)────────
 export interface JinnangCounterView {
@@ -72,8 +70,16 @@ export interface MarchReactionView {
   windowMs: number;
 }
 
-/** 锦囊与拦检的反应窗公告。 */
-export type ReactionView = JinnangReactionView | MarchReactionView;
+export interface PindianReactionView {
+  kind: "pindian";
+  userSeat: number;
+  cardId: string;
+  preview: PindianPreview;
+  queriedBySeat: number[];
+  windowMs: number;
+}
+
+export type ReactionView = JinnangReactionView | MarchReactionView | PindianReactionView;
 
 /** 分布式 Omit(联合类型逐成员剔除;工具类型)。 */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -110,6 +116,7 @@ interface JinnangPlay {
 /** 反应窗续结算载荷:挂起点被挂起时,应答齐后按此续跑(全部序列化友好纯数据)。 */
 export type ReactionPayload =
   | ({ kind: "jinnang" } & JinnangPlay)
+  | { kind: "pindian"; pindian: Pindian }
   | {
       /** 反识破链环(#571,ADR-0060):被公告的是一张识破诡计,站住则其否定生效。 */
       kind: "counter";
@@ -158,13 +165,11 @@ export interface PendingReaction {
 
 // ──────────────────────────── 反应窗(#281,ADR-0017)────────────────────────────
 
-/** 窗种 → 本窗可打的反应牌 effect kind(#1067 声明式映射,单源):识破窗恒 counter、
- *  行军窗恒 ambush。引擎校验(respondReaction expect)、被询问集筛选(settleJinnangPlay/
- *  announceCounterLink/marchTraverse)与 UI 镜像(GameScreen reactPlayable)同读此表,
- *  「识破窗恒 counter/行军窗恒 ambush」的字面量三元全数退役。 */
+/** 各窗允许的锦囊效果，供引擎应答校验和座位选牌共用。 */
 export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]> = {
   jinnang: "counter",
   march: "ambush",
+  pindian: "pindianBonus",
 };
 
 /** 只询问此牌针对的、仍在场并持有识破的其他玩家。 */
@@ -221,7 +226,9 @@ export function openReactionWindow(
       ? payload.kind === "counter"
         ? `${user.guohao} 打出【${view.cardId}】(反识破),反应窗开启`
         : `${user.guohao} 使用锦囊【${view.cardId}】,反应窗开启`
-      : `${user.guohao} 行军途经 ${g.players[view.ownerSeat].guohao} 的城池,可【${view.cardId}】拦检`;
+      : view.kind === "march"
+        ? `${user.guohao} 行军途经 ${g.players[view.ownerSeat].guohao} 的城池,可【${view.cardId}】拦检`
+        : "拼点骰点已亮出，等待加点应答";
   g.logEvent(
     "system",
     user.guohao,
@@ -233,9 +240,9 @@ export function openReactionWindow(
   if (g.pendingReaction === pr) g.turnPhase = "AwaitingReaction";
 }
 
-/** 锦囊窗取询问名单，拦检窗只询问城主。逐席投影的名单可以含匿名占位。 */
+/** 拦检窗只询问城主。逐席投影的询问名单可以含匿名占位。 */
 export function reactionQueriedOf(view: ReactionView): readonly number[] {
-  return view.kind === "jinnang" ? view.queriedBySeat : [view.ownerSeat];
+  return view.kind === "march" ? [view.ownerSeat] : view.queriedBySeat;
 }
 
 function reactionAllAnswered(pr: PendingReaction): boolean {
@@ -255,14 +262,16 @@ function autoAnswerBots(g: GameEngine, pr: PendingReaction): void {
   }
 }
 
-/** 同窗有多个用牌应答时，座次在先的那张实际打出。 */
-function selectedReactionPlay(pr: PendingReaction): ReactionPlay | undefined {
-  const first = pr.answers.filter(({ use }) => use).sort((a, b) => a.seat - b.seat)[0];
-  if (first === undefined) return undefined;
-  const { seat, cardId, handIndex } = first;
-  if (cardId === undefined || handIndex === undefined)
-    throw new Error("反应窗结算：用牌应答缺手牌引用");
-  return { seat, cardId, handIndex };
+/** 拼点参与者各自加点。识破链仍由座次在先的用牌者生效。 */
+function selectedReactionPlays(pr: PendingReaction): ReactionPlay[] {
+  const chosen = pr.answers.filter(({ use }) => use).sort((a, b) => a.seat - b.seat);
+  return (pr.view.kind === "pindian" ? chosen : chosen.slice(0, 1)).map(
+    ({ seat, cardId, handIndex }) => {
+      if (cardId === undefined || handIndex === undefined)
+        throw new Error("反应窗结算：用牌应答缺手牌引用");
+      return { seat, cardId, handIndex };
+    },
+  );
 }
 
 /** 应答入账(校验后的唯一写口):占座 + 战报。 */
@@ -270,13 +279,13 @@ function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAns
   pr.answers.push(a);
   const p = g.players[a.seat];
   const closed = reactionAllAnswered(pr);
-  const play = closed ? selectedReactionPlay(pr) : undefined;
+  const spentCards = closed ? selectedReactionPlays(pr) : undefined;
   emitGameEvent(g, a.seat, {
     kind: "reactionAnswered",
     use: a.use,
     cardId: a.cardId,
     ...(a.handIndex === undefined ? {} : { handIndex: a.handIndex }),
-    ...(closed ? { spentCards: play === undefined ? [] : [play] } : {}),
+    ...(spentCards === undefined ? {} : { spentCards }),
   });
   g.logEvent(
     "system",
@@ -284,10 +293,14 @@ function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAns
     a.use ? `${p.guohao} 反应:选择【${a.cardId}】` : `${p.guohao} 反应:不用`,
     `reactionRespond seat=${p.id} use=${a.use ? 1 : 0} card=${a.cardId ?? "-"}`,
   );
-  if (closed) {
+  if (spentCards !== undefined) {
     g.pendingReaction = null; // 续结算可在同一转移中开下一窗。
-    if (play !== undefined) consumeReactionCard(g, play);
-    resolveReactionWindow(g, pr, play);
+    for (const play of spentCards) consumeReactionCard(g, play);
+    if (pr.payload.kind === "pindian") {
+      settlePindian(g, pr.payload.pindian, spentCards);
+    } else {
+      resolveReactionWindow(g, pr, spentCards[0]);
+    }
   }
 }
 
@@ -354,7 +367,8 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
     return;
   }
   const { view, payload } = pr;
-  if (payload.kind === "march") throw new Error("识破窗结算：挂起载荷与公告不符");
+  if (view.kind !== "jinnang" || payload.kind === "march" || payload.kind === "pindian")
+    throw new Error("识破窗结算：挂起载荷与公告不符");
   if (play === undefined) {
     if (payload.kind === "counter") settleCounterStands(g, payload);
     else executeRootJinnang(g, payload);
@@ -384,7 +398,7 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
 function announceCounterLink(
   g: GameEngine,
   { seat, cardId }: ReactionPlay,
-  previous: Exclude<ReactionPayload, { kind: "march" }>,
+  previous: Extract<ReactionPayload, { kind: "jinnang" | "counter" }>,
   targets: JinnangReactionView["targets"],
 ): void {
   const {
@@ -467,7 +481,6 @@ function settleCounterStands(
 
 function executeRootJinnang(g: GameEngine, { userSeat, cardId, targets }: JinnangPlay): void {
   g.executeJinnang(g.players[userSeat], userSeat, jinnangCardOf(cardId), targets);
-  g.settleJinnangExit();
 }
 
 /** 座次落后的应答只留战报，原有手牌位置未变。 */
@@ -531,28 +544,4 @@ function resumeMarch(g: GameEngine, payload: Extract<ReactionPayload, { kind: "m
   );
   if (walked !== "landed") return; // suspended=下一城又开窗(新挂点续链);halted=续走中必停已结算
   g.settleMarchLanding(mover, payload.landIndex);
-}
-
-/** 每轮拼点结算。各席按自身骰面掷一次，公开全部点数；终局拼点由系统发起。 */
-export function resolveDuelRound(
-  g: GameEngine,
-  seats: readonly number[],
-  initiator: number | null,
-) {
-  const sides = seats.map((seat) => ({ seat, roll: g.dice.rollDie(skillDieFaces(g, seat)) }));
-  const highestRoll = Math.max(...sides.map(({ roll }) => roll));
-  const leadingSeats = sides.filter(({ roll }) => roll === highestRoll).map(({ seat }) => seat);
-  const winnerSeat = leadingSeats.length === 1 ? leadingSeats[0] : null;
-  emitGameEvent(g, initiator, { kind: "duelResolved", sides, winnerSeat });
-  return { sides, leadingSeats, winnerSeat };
-}
-
-/** 连环计拼一轮，拼点不派行军掷骰时机。 */
-export function resolveDuel(
-  g: GameEngine,
-  aSeat: number,
-  bSeat: number,
-): { aRoll: number; bRoll: number; winnerSeat: number | null } {
-  const { sides, winnerSeat } = resolveDuelRound(g, [aSeat, bSeat], aSeat);
-  return { aRoll: sides[0].roll, bRoll: sides[1].roll, winnerSeat };
 }

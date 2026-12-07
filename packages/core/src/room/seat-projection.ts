@@ -96,12 +96,14 @@ export function lobbyView(r: RoomSession, onlineSeats: Set<number>): LobbyView {
 /** 锦囊反应窗以匿名占位保留受问人数。该占位不授予应答权。 */
 const ANON_SEAT = -1;
 
-/** 事件与摘要共用逐席公告投影。锦囊窗只保留自己的受问身份，拦检公告全席可见。 */
+/** 事件与摘要共用逐席公告投影。询问名单只保留本席身份，拦检公告全席可见。 */
 function redactReactionView(v: ReactionView, seat: number): ReactionView {
-  if (v.kind !== "jinnang") return v;
+  if (v.kind === "march") return v;
   return {
     ...v,
-    ...(v.counter === undefined ? {} : { counter: copyJinnangCounterView(v.counter) }),
+    ...(v.kind === "jinnang" && v.counter !== undefined
+      ? { counter: copyJinnangCounterView(v.counter) }
+      : {}),
     queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)),
   };
 }
@@ -218,7 +220,10 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
   if (line.category !== "system") return line;
   if (line.detail.startsWith("jinnangCancel ") || line.detail.startsWith("skillCancel "))
     return null;
-  if (line.detail.startsWith("reactionWindow kind=jinnang ")) {
+  if (
+    line.detail.startsWith("reactionWindow kind=jinnang ") ||
+    line.detail.startsWith("reactionWindow kind=pindian ")
+  ) {
     const [announcement, queried] = line.detail.split(" queried=");
     const count = queried === "" ? 0 : queried.split("+").length;
     return { ...line, detail: `${announcement} queriedCount=${count}` };

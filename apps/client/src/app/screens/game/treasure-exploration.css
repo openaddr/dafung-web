@@ -55,6 +55,10 @@
   font: 23px / 1 var(--font-brush);
   box-shadow: var(--ink-shadow-sm);
 }
+.treasure-exploration-bonus {
+  font: 11px / 1 var(--font-wenkai);
+  color: var(--color-lacquer);
+}
 
 .treasure-exploration-result {
   color: var(--color-paper-dim);

@@ -154,6 +154,13 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 - **jinnang:purify**（净化）— 项目生成素材，随本项目使用。420×420 WebP，40082 B。[画心](jinnang/purify.webp)
   Quiet Chinese fortified city after fresh rain, one distinct rooftop and watchtower seen through lifting wisps of mist, soft sun replacing a small trace of dark smoke. Cool pale jade and old gold; a feeling of clearing and relief, no symbols or human violence.
 
+## 略胜一筹与寻宝画心
+
+内置 OpenAI ImageGen 参考连环计项目画心生成，转为 420×420 WebP，随本项目使用。
+
+- **jinnang:roll-bonus**（略胜一筹）— 23362 B。汉末军帐中的一只手在象牙骰子旁添上竹筹，暖色灯光照着漆案。[画心](jinnang/roll-bonus.webp)
+- **jinnang:seek-treasure**（寻宝）— 28250 B。探宝人提灯走进长满青苔的石室，发现漆匣中裹在布里的玉璧。[画心](jinnang/seek-treasure.webp)
+
 ## 十三项技能画心
 
 项目素材由内置 OpenAI ImageGen 生成，随本项目使用。两张图集按格裁切，转为 288 × 288 WebP。每项技能按 ID 登记同一张画心。 [手册与画心工单 #1838](https://github.com/openaddr/dafung-web/issues/1838)

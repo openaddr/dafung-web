@@ -20,6 +20,7 @@
 // duelSignsApi 模块桥——生产 sink(sinks.ts,非 React 世界)直调,实例不进 store。
 import { useEffect } from "react";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
+import { pindianValue } from "@dafung/core/engine/pindian";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
 import { useNetStore } from "@app/store/netStore";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -177,7 +178,9 @@ function applyVerdict(
   overlay: HTMLDivElement,
 ): void {
   // 大胜看最高点与次高点的差值。同点重掷时低于最高点的签面沉暗。
-  const [highest, second] = ev.sides.map(({ roll }) => roll).sort((a, b) => b - a);
+  const [highest, second] = ev.sides
+    .map(({ roll, bonus }) => pindianValue(roll, bonus))
+    .sort((a, b) => b - a);
   const blowout = ev.winnerSeat !== null && isBlowout(highest, second);
   if (blowout) overlay.classList.add("duel-blowout");
   if (ev.winnerSeat == null) {
@@ -186,13 +189,20 @@ function applyVerdict(
   } else seal.dataset.verdict = "win";
 
   for (const sign of signs) {
+    const { roll, bonus } = sign.side;
+    if (bonus !== undefined) {
+      const tally = document.createElement("span");
+      tally.className = "duel-sign-bonus";
+      tally.textContent = `+${bonus} = ${pindianValue(roll, bonus)}`;
+      sign.face.append(tally);
+    }
     if (sign.side.seat === ev.winnerSeat) {
       sign.root.classList.add("duel-sign-win");
       if (blowout) {
         addBlowoutStroke(sign.root);
         overlay.style.setProperty("--duel-wash-color", rgba(playerColor(sign.side.colorIndex)));
       }
-    } else if (sign.side.roll < highest) {
+    } else if (pindianValue(roll, bonus) < highest) {
       sign.root.classList.add("duel-sign-dim");
     }
   }

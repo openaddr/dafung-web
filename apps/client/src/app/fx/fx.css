@@ -523,6 +523,13 @@
   padding: 4px 26px 14px;
   color: #2b2317;
 }
+.duel-sign-bonus {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 4px;
+  font: 14px / 1 var(--font-wenkai);
+  color: var(--color-lacquer);
+}
 .duel-sign.duel-sign-shaking {
   opacity: 0.55;
 }

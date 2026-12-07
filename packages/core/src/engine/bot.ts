@@ -70,6 +70,8 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     case "staminaRecovery":
     case "cityDamageBonus":
       return { use: true };
+    case "exploreTreasure":
+      return { use: engine.treasureDeck.length > 0 };
     case "skipDraw": {
       const leader = [...engine.players]
         .map((t, seat) => ({ t, seat }))
@@ -155,6 +157,7 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     }
     case "counter":
     case "ambush":
+    case "pindianBonus":
       // 反应锦囊不经出牌阶段(#281「唯反应」):策略表永不评估,走到这里=调用方数据 bug
       throw new Error(`反应锦囊【${cardId}】不经出牌阶段(jinnangIntent 不应评估反应锦囊)`);
   }
@@ -233,6 +236,8 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
     case "marchBonus":
     case "staminaRecovery":
     case "cityDamageBonus":
+    case "pindianBonus":
+    case "exploreTreasure":
       return 0;
     case "fireWall":
     case "cityDamage":
@@ -292,6 +297,21 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
     const mover = engine.players[pr.view.userSeat];
     const richest = engine.players.every((p) => p === mover || p.isBankrupt || mover.cash > p.cash);
     return richest ? play : { use: false };
+  }
+  if (pr.view.kind === "pindian") {
+    const { preview } = pr.view;
+    const side = preview.rolls.find((side) => side.seat === seat);
+    if (side === undefined) throw new Error(`座位 ${seat} 未参与本次拼点`);
+    const effect = jinnangCardOf(play.cardId).effect;
+    if (effect.kind !== "pindianBonus") throw new Error(`锦囊【${play.cardId}】没有加点效果`);
+    if (preview.kind === "treasure") {
+      const level = preview.treasure.level;
+      return side.roll < level && side.roll + effect.amount >= level ? play : { use: false };
+    }
+    const highestOther = Math.max(
+      ...preview.rolls.filter((side) => side.seat !== seat).map((side) => side.roll),
+    );
+    return Math.abs(highestOther - side.roll) <= effect.amount ? play : { use: false };
   }
   // 识破诡计:只护己利(#571)
   return counterValue(engine, pr.view, seat) > EST_COUNTER_CARD_VALUE ? play : { use: false };

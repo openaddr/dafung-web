@@ -273,10 +273,10 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     } = await observe(guest, beforeMarch.eventCursor);
     expect(events.find(({ kind }) => kind === "marchArrived")).toMatchObject({
       seat: 1,
-      tileIndex: 21,
-      path: { landIndex: 21 },
+      tileIndex: 25,
+      path: { landIndex: 25 },
     });
-    expect(landing.snapshot.lastLandOutcome?.propertyId).toBe("prop-chibi");
+    expect(landing.snapshot.lastLandOutcome?.propertyId).toBe("prop-ye");
     expect(landing.decisionOptions).toMatchObject({
       kind: "landDecision",
       options: expect.arrayContaining([
@@ -307,7 +307,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         reason: "TargetNetWorth",
       });
       const { board } = await call<{ board: SeatBoard }>("read_board", observer);
-      expect(board.cities[21].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
+      expect(board.cities[25].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
       const { logCount } = end.view.snapshot;
       expect(await readLog(observer, logCount, 1)).toMatchObject({
         logCount,

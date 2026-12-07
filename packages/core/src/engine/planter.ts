@@ -481,8 +481,8 @@ export function armGameOver(
  *  载荷不校验(消费面=被测环的续结算,引擎自有断言)。 */
 export function armReaction(e: GameEngine, view: ReactionView, payload: ReactionPayload): void {
   const seats = (s: number[]) => s.forEach((x) => assertSeat("armReaction", e, x));
+  assertSeat("armReaction", e, view.userSeat);
   if (view.kind === "jinnang") {
-    assertSeat("armReaction", e, view.userSeat);
     if (view.targets.kind === "city") {
       view.targets.ids.forEach((x) => {
         if (!Number.isInteger(x) || x < 0 || x >= e.board.count)
@@ -492,9 +492,11 @@ export function armReaction(e: GameEngine, view: ReactionView, payload: Reaction
       seats(view.targets.ids);
     }
     seats(view.queriedBySeat);
-  } else {
-    assertSeat("armReaction", e, view.userSeat);
+  } else if (view.kind === "march") {
     assertSeat("armReaction", e, view.ownerSeat);
+  } else {
+    seats(view.queriedBySeat);
+    seats(view.preview.rolls.map(({ seat }) => seat));
   }
   e.jinnangSeq += 1;
   e.pendingReaction = { seq: e.jinnangSeq, view, answers: [], payload };

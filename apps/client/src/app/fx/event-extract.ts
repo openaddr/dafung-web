@@ -958,7 +958,7 @@ export function extractBatchEvents(
           throw new Error(`事件消费:duelResolved.winnerSeat=${ev.winnerSeat} 不在拼点座位中`);
         const sides: DuelSide[] = [...ev.sides]
           .sort((a, b) => a.seat - b.seat)
-          .map(({ seat, roll }) => {
+          .map(({ seat, roll, bonus }) => {
             const p = eventSeatPlayer(state.players, seat, "duelResolved.sides.seat");
             return {
               seat,
@@ -966,6 +966,7 @@ export function extractBatchEvents(
               guohao: p.guohao,
               colorIndex: p.colorIndex,
               roll,
+              ...(bonus === undefined ? {} : { bonus }),
             };
           });
         events_.push({

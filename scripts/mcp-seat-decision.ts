@@ -128,6 +128,7 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
 function reactionWindow(window: NonNullable<Snapshot["reaction"]>) {
   const { kind, userSeat } = window;
   if (kind === "march") return { kind, userSeat, tileIndex: window.tileIndex };
+  if (kind === "pindian") return { kind, userSeat, preview: window.preview };
   const { cardId, targets, counter } = window;
   return { kind, userSeat, cardId, targets, counter };
 }
