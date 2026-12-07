@@ -1,15 +1,8 @@
-// 城池等级表(等级/交易加成/变卖价 或 都城补给):从 TileDetailScroll 抽出的共用子组件。
-// 购地、城防升级与城池详情共用同一张表。
-// 本作无过路费/升级费:升级由到达免费触发(自己到达己城可选城防升级;他人落城走珍宝交涉,
-// 公道买卖成交才升级)。城随等级涨的是两样——交易加成(坐地要价公式的城侧可变部分,
-// #671 起为表的主列)与变卖价(破产自救卖给银行的变现价)。都城不可变卖:变卖价对都城
-// 是死信息,第二列按城型由调用方给口径——普通城 "sell",都城与选都候选 "supply"(补给,
-// 固定值不随档位,四行同值)。
-// R3-C5(#92):可选 highlight 标出与当前决策相关的档位(淡金底 + 左金边 + 行尾角标),
-// 免得玩家自己对表;不传时视觉与旧版完全一致。
-import { formatMoney } from "@dafung/core/engine/money";
+// 购地、城防升级与城池详情共用的等级表。
+import { capitalSupplyAmountOf } from "@dafung/core/engine/city-income";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { cityTradeTermsOf } from "@dafung/core/engine/economy";
+import { formatMoney } from "@dafung/core/engine/money";
 
 export interface ValueTableProperty {
   maxLevel: number;
@@ -25,7 +18,7 @@ export function ValueTable({
   highlight,
 }: {
   property: ValueTableProperty;
-  /** 第二列口径(#671):普通城 "sell"=变卖价;都城与选都候选 "supply"=都城补给。 */
+  /** 末列显示非都城的变卖价或都城的补给。 */
   second: "sell" | "supply";
   /** #92:命中的城池等级与角标文案;等级越界(如满级时的「下一档」)则自然无命中行。 */
   highlight?: { level: number; label: string };
@@ -56,7 +49,7 @@ export function ValueTable({
               ×{multiplier} +{formatMoney(addition)}
             </span>
             <span className="flex-1 px-2 py-1 text-right text-paper tabular-nums">
-              {second === "supply" ? formatMoney(property.resupply) : formatMoney(value)}
+              {formatMoney(second === "supply" ? capitalSupplyAmountOf(property, level) : value)}
             </span>
             {hit && (
               <span className="self-center pr-2 whitespace-nowrap font-deco text-[10px] text-gold-deep">

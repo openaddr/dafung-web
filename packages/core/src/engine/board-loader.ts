@@ -4,6 +4,7 @@
 // (loadMap 是它唯一的解释者)。
 import { createBoard } from "./board";
 import type { Board, BoardPos, TileDef } from "./board";
+import { capitalSupplyAmountOf } from "./city-income";
 import type { CityTier, PropertyDef } from "./economy";
 import { CITY_TIERS } from "./economy";
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL, MIN_TILE_DIST } from "./constants";
@@ -18,7 +19,7 @@ export interface MapData {
   startingTreasures: number;
   /** 等级上限(逐图必配,loadMap 校验 1..4 整数;城池持有等级 1..maxLevel)。 */
   maxLevel: number;
-  /** 都城补给(两/次)的地图级固定值(必配,loadMap 校验);不随城池等级变化。 */
+  /** 地图级基础补给（两/次），实际银两按都城等级折算。 */
   resupply: number;
   tiles: MapTile[];
 }
@@ -87,15 +88,24 @@ export function loadMap(data: unknown): LoadedMap {
     );
   }
   const maxLevel = d.maxLevel;
-  if (typeof d.resupply !== "number") {
-    fail("缺顶层 resupply(都城补给,两/次,固定值)");
+  if (!Number.isFinite(d.resupply) || d.resupply < 0) {
+    fail("顶层 resupply（基础补给，两/次）必配且须为有限非负数");
   }
   const resupply = d.resupply;
+  const maxSupply = capitalSupplyAmountOf({ resupply }, maxLevel);
+  if (!Number.isFinite(maxSupply)) {
+    fail(`顶层 resupply（基础补给 ${resupply} 两/次）按 ${maxLevel} 级折算须为有限数`);
+  }
   if (typeof d.targetNetWorth !== "number") {
     fail("缺顶层 targetNetWorth(胜利线,纯现金口径)");
   }
   if (typeof d.startingCash !== "number") {
     fail("缺顶层 startingCash(起手现金)");
+  }
+  if (!Number.isFinite(d.startingCash + maxSupply)) {
+    fail(
+      `顶层 startingCash（${d.startingCash} 两）加上 resupply 对应的 ${maxLevel} 级补给（${maxSupply} 两）后须为有限数`,
+    );
   }
   if (typeof d.startingTreasures !== "number") {
     fail("缺顶层 startingTreasures(起手珍宝,件/人;0=不发)");
@@ -173,7 +183,7 @@ export function loadMap(data: unknown): LoadedMap {
       maxLevel,
       valueByLevel: values,
       buildCost: t.buildCost,
-      resupply, // 地图顶层固定值注入,城侧不逐城配置
+      resupply,
       tradeAdd: t.tradeAdd,
       tradeMult: t.tradeMult,
     });

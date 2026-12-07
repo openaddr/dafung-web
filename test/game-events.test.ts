@@ -8,6 +8,7 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
+import { grantProperty, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { testEngine } from "@dafung/core/engine/testing";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
@@ -16,17 +17,17 @@ import guanzhongData from "../packages/core/maps/guanzhong.json";
 
 const MAP = loadMap(guanzhongData);
 
-function makeEngine(seed = 1, seats?: SeatConfig[]) {
+function makeEngine(seed = 1, seats?: SeatConfig[], map = MAP) {
   const cfg: EngineConfig = {
     seats: seats ?? [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: false, guohao: "蜀" },
     ],
-    targetNetWorth: 30000,
+    targetNetWorth: map.targetNetWorth,
     startingCash: 10000,
     startingTreasures: 0,
   };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
+  return new GameEngine(map.board, map.catalog, createDice(seed), cfg);
 }
 
 /** 相位读取(经函数调用,解开 TS 对 e.turnPhase 的赋值收窄——引擎在别处推进相位)。 */
@@ -183,25 +184,69 @@ describe("事件流(#375):掷骰行军与购地", () => {
 });
 
 describe("事件流(#375):金钱变更", () => {
-  it("落己都城先发补给，再交棒给下一个诸侯", () => {
-    const e = makeEngine(5);
+  it.each([
+    { level: 4, resupply: 1_003, amount: 1_605 },
+    { level: 3, resupply: 22.5, amount: 32 },
+  ])(
+    "掷骰正落 $level 级都城按地图基数 $resupply 折算补给到整两，再交棒给下一个诸侯",
+    ({ level, resupply, amount }) => {
+      const e = makeEngine(5, undefined, loadMap({ ...guanzhongData, resupply }));
+      finishSetup(e);
+      const mover = e.activePlayer;
+      const seat = e.activeIndex;
+      grantProperty(e, seat, e.board.at(mover.capitalIndex).propertyId, level);
+      placePlayer(e, seat, e.board.at(mover.capitalIndex - 1).index);
+      pinDice(e, "march", [1]);
+      const cash = mover.cash;
+      e.submitCommand({ type: "rollAndMove" });
+      const events = e.snapshot().events;
+      expect(
+        events.filter(({ kind }) => kind === "cashChanged" || kind === "turnStarted"),
+      ).toMatchObject([
+        { kind: "cashChanged", seat, reason: "supply", delta: amount },
+        { kind: "turnStarted", seat: 1 - seat },
+      ]);
+      expect(mover.cash).toBe(cash + amount);
+      expect(kinds(events)).not.toContain("landingResolved");
+      expect(e.activeIndex).toBe(1 - seat);
+    },
+  );
+
+  it("掷骰正落 1 级都城时，大额基础补给仍以有限银两到账并可序列化", () => {
+    const e = makeEngine(5, undefined, loadMap({ ...guanzhongData, resupply: 1e307 }));
     finishSetup(e);
-    const t = testEngine(e);
-    const mover = e.activePlayer;
-    const seat = e.activeIndex;
-    t.placeActive(mover.capitalIndex);
-    beginGameEventBatch(e);
-    t.land();
-    const events = e.snapshot().events;
-    expect(events[0]).toMatchObject({
-      kind: "cashChanged",
-      seat,
-      reason: "supply",
-      delta: e.capitalSupplyOf(mover).supply,
-    });
-    expect(events).toContainEqual(expect.objectContaining({ kind: "turnStarted", seat: 1 - seat }));
-    expect(kinds(events)).not.toContain("landingResolved");
-    expect(e.activeIndex).toBe(1 - seat);
+    const { activeIndex: seat, activePlayer: mover } = e;
+    placePlayer(e, seat, e.board.at(mover.capitalIndex - 1).index);
+    pinDice(e, "march", [1]);
+
+    e.submitCommand({ type: "rollAndMove" });
+
+    const snapshot = e.snapshot();
+    const events = JSON.parse(JSON.stringify(snapshot.events)) as GameEvent[];
+    expect(
+      events.find((event) => event.kind === "cashChanged" && event.reason === "supply"),
+    ).toMatchObject({ seat, delta: 1e307 });
+    expect(snapshot.players[seat].cash).toBe(1e307);
+  });
+
+  it("局中现金加上都城补给超出有限范围时，到账前报告", () => {
+    const map = loadMap({ ...guanzhongData, resupply: 1.1e308, targetNetWorth: Number.MAX_VALUE });
+    const e = makeEngine(5, undefined, map);
+    finishSetup(e);
+    const { activeIndex: seat, activePlayer: mover } = e;
+    const cash = 2e307;
+    setCash(e, seat, cash);
+    grantProperty(e, seat, e.board.at(mover.capitalIndex).propertyId, 4);
+    placePlayer(e, seat, e.board.at(mover.capitalIndex - 1).index);
+    pinDice(e, "march", [1]);
+
+    expect(() => e.submitCommand({ type: "rollAndMove" })).toThrow(/都城补给.*余额.*有限数/);
+
+    const { players, events } = e.snapshot();
+    expect(players[seat].cash).toBe(cash);
+    expect(events.some((event) => event.kind === "cashChanged" && event.reason === "supply")).toBe(
+      false,
+    );
   });
 });
 

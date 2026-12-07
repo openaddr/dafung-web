@@ -17,10 +17,12 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
+import { readOwnedCities, readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import guanzhong from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
-const { board, catalog } = loadMap(guanzhong);
+const MAP = loadMap(guanzhong);
+const { board, catalog } = MAP;
 const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 90 两
 const roundEndEffect = "test-round-end-choice";
 const cityIncomeEffect = "test-city-income-choice";
@@ -61,10 +63,10 @@ afterEach(() => {
   }
 });
 
-function makeEngine(): GameEngine {
+function makeEngine({ board, catalog, targetNetWorth } = MAP): GameEngine {
   return new GameEngine(board, catalog, createDice(7), {
     seats: ["魏", "蜀", "吴", "汉"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: 30000,
+    targetNetWorth,
     startingCash: 10000,
     startingTreasures: 0,
   });
@@ -74,14 +76,57 @@ function submit(e: GameEngine, command: GameCommand): void {
   e.submitCommand(JSON.parse(JSON.stringify(command)));
 }
 
-it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败于收益造成的最高现金并列", () => {
+const highPriceMap = loadMap({
+  ...guanzhong,
+  targetNetWorth: Number.MAX_VALUE,
+  tiles: guanzhong.tiles.map((tile) =>
+    tile.id === contestedCity ? { ...tile, price: 4e307 } : tile,
+  ),
+});
+
+it("轮末按大额购入价发放 4 级非都城的守城收益", () => {
+  const e = makeEngine(highPriceMap);
+  armPhase(e, { phase: "Playing", activeIndex: 3, turnPhase: "AwaitingDecision" });
+  grantProperty(e, 0, contestedCity, 4);
+
+  submit(e, { type: "endDecision" });
+
+  expect(e.gameEvents.find((event) => event.kind === "cashChanged")).toMatchObject({
+    seat: 0,
+    reason: "city-income",
+    delta: 2.4e306,
+  });
+  expect(e.players[0].cash).toBe(2.4e306);
+});
+
+it("轮末现金加上守城收益超出有限范围时，到账前报告", () => {
+  const e = makeEngine(highPriceMap);
+  const cash = 1.78e308;
+  armPhase(e, { phase: "Playing", activeIndex: 3, turnPhase: "AwaitingDecision" });
+  grantProperty(e, 0, contestedCity, 4);
+  setCash(e, 0, cash);
+
+  expect(() => submit(e, { type: "endDecision" })).toThrow(/守城收益.*余额.*有限数/);
+
+  const { players, events } = e.snapshot();
+  expect(players[0].cash).toBe(cash);
+  expect(
+    events.some((event) => event.kind === "cashChanged" && event.reason === "city-income"),
+  ).toBe(false);
+});
+
+it("轮末按易主后归属及降级后等级逐城发银，跳过者照领，最高现金并列拼点", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 3000 两，休整降为 2 级，当轮领 120 两
+  grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1800 两，休整降为 1 级，当轮领 54 两
   e.damageStamina(3, 100, null);
+  expect(e.players[3].properties).toMatchObject([
+    { propertyId: "prop-xiapi", level: 2 },
+    { propertyId: "prop-youzhou", level: 1 },
+  ]);
   grantProperty(e, 1, contestedCity, 1);
   setDefense(e, 1, contestedCity, 1);
-  grantProperty(e, 3, "prop-xiapi", 2); // 下邳 3000 两，升级不改变 90 两收入
-  grantProperty(e, 3, "prop-youzhou", 1); // 幽州 1800 两，收入 54 两
   const tile = tileIndexOfProperty(board, contestedCity);
   placePlayer(e, 2, tile);
   e.gainSkill(2, "huogong");
@@ -91,7 +136,7 @@ it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败�
 
   setCash(e, 0, 30000);
   setCash(e, 2, 29940);
-  setCash(e, 3, 29886);
+  setCash(e, 3, 29856);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, 2);
@@ -101,12 +146,23 @@ it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败�
   for (const state of [e.snapshot(), replica.snapshot]) {
     expect(state.players.map(({ cash }) => cash)).toEqual([30000, 10000, 30030, 30030]);
     expect(state.winner).toBe(state.players[3].id);
+    const queried = readSeatBoard(state.players, { board, catalog });
+    expect(
+      readOwnedCities(queried, 3).map(({ tile, owner }) => [tile.propertyId, owner.currentIncome]),
+    ).toEqual([
+      ["prop-youzhou", 54],
+      ["prop-xiapi", 120],
+    ]);
+    expect(queried.cities[tileIndexOfProperty(board, "prop-kuiji")]).toMatchObject({
+      owner: null,
+      income: 90,
+    });
   }
   expect(
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),
   ).toMatchObject([
     { seat: 2, delta: 90 },
-    { seat: 3, delta: 90 },
+    { seat: 3, delta: 120 },
     { seat: 3, delta: 54 },
   ]);
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([
@@ -121,7 +177,7 @@ it("轮末按易主后归属逐城发银，跳过者照领，先前达标者败�
   ]);
 });
 
-it("结束实际回合后，下一轮所有诸侯休整也立即按本轮持城收益判胜", () => {
+it("结束实际回合后，下一轮所有诸侯休整也立即按本轮守城收益判胜", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 3, turnPhase: "Roll" });
   grantProperty(e, 0, "prop-youzhou", 2); // 降为 1 级后仍保有幽州，收入 54 两

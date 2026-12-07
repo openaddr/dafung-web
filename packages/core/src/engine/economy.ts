@@ -1,5 +1,5 @@
 // 地产交易:购买、升级、破产裁决(本作无过路费/升级费:自己到达己城可选免费扩军,
-// 他人落城走珍宝交涉——公道买卖成交才升级;收入全靠卖珍宝与都城补给)。
+// 他人落城走珍宝交涉——公道买卖成交才升级)。
 // 地产类型随域走(#326 types.ts 解散,ADR-0019):地产定义/交易结果/坐地起价公式由本文件拥有。
 import type { Player, PropertyHolding } from "./model";
 import { createPropertyHolding, resetToFull } from "./defense";
@@ -14,7 +14,7 @@ export type CityTier = "县" | "郡" | "奇" | "名";
 /** CityTier 全集(loadMap 合法值白名单的唯一事实源)。 */
 export const CITY_TIERS = ["县", "郡", "奇", "名"] as const;
 
-/** 地产定义。BuildCost=选都建城费;Resupply=都城补给(固定值,不随等级)。
+/** 地产定义。
  *  本作无过路费/升级费:自己到达己城可选免费扩军;他人落城不升级,
  *  仅当城主对该访客的珍宝交涉选择公道买卖且成交时 +1 级(满级封顶)。 */
 export interface PropertyDef {
@@ -25,7 +25,7 @@ export interface PropertyDef {
   maxLevel: number; // 最高等级(地图逐图必配,loadMap 校验;持有等级 1..maxLevel,购入/建都即 Lv.1)
   valueByLevel: number[]; // 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，从 1 级起按等级排
   buildCost: number;
-  resupply: number; // 都城补给(两/次,固定;地图顶层 resupply 注入,城侧不逐城配置)
+  resupply: number; // 地图基础补给（两/次），实际银两按都城等级折算
   /** 坐地起价加价值(per-level,两;按 1..maxLevel 顺序):premiumPriceOf = 指导价×乘数 + 加值。地图逐城必配,长度由 loadMap 校验。 */
   tradeAdd: number[];
   /** 坐地起价乘数(per-level;按 1..maxLevel 顺序):同上公式。地图逐城必配,长度由 loadMap 校验。 */

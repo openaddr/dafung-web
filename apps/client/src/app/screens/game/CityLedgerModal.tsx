@@ -23,7 +23,7 @@ export function CityLedger({
       ) : (
         <div className="zl-estates">
           {rows.map((city) => {
-            const { tile, owner, property, capital, income } = city;
+            const { tile, owner, property, capital } = city;
             const isCapital = capital?.seat === owner.seat;
             return (
               <Button
@@ -41,7 +41,7 @@ export function CityLedger({
                   <span>{owner.level} 级</span>
                   <span>
                     <small>{isCapital ? "都城补给" : "每轮守城收益"}</small>
-                    <strong>{formatMoney(isCapital ? property.resupply : income)}</strong>
+                    <strong>{formatMoney(owner.currentIncome)}</strong>
                   </span>
                   {!isCapital && (
                     <span>

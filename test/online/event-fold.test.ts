@@ -621,6 +621,9 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     pinDice(authority, "march", [roll]);
     const events = submit({ type: "rollAndMove" });
     expectCapital(40, []);
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: "cashChanged", seat: owner, reason: "supply", delta: 1_000 }),
+    );
     expect(
       events
         .filter(
@@ -653,7 +656,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     ]);
   });
 
-  it("都城必停补给达成终局，事件副本和权威存档保留补给结果", () => {
+  it("2 级都城必停补给达成终局，事件副本和权威存档保留补给结果", () => {
     const authority = makeEngine();
     finishSetupLeavingCitiesUnowned(authority);
     const seat = authority.activeIndex;
@@ -669,8 +672,15 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       (capitalIndex - 1 + authority.board.count) % authority.board.count,
     );
     setCash(authority, seat, cash);
+    setStamina(authority, seat, 39);
     pinDice(authority, "march", [3]);
     const replica = seatReplicaForTest(authority, seat);
+    for (const { players } of [authority.snapshot(), replica.snapshot]) {
+      expect(readSeatBoard(players, MAP).cities[capitalIndex].owner).toMatchObject({
+        level: 2,
+        currentIncome: 1_200,
+      });
+    }
 
     const events = submitAndFold(authority, replica, seat, { type: "rollAndMove" });
     expect(events.find((event) => event.kind === "capitalHalt")).toMatchObject({
@@ -680,14 +690,15 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     });
     expect(replica.snapshot.players[seat]).toMatchObject({
       position: capitalIndex,
-      cash: cash + 1_000,
+      cash: cash + 1_200,
+      stamina: 70,
       properties: [{ propertyId, level: 2, defense: 17 }],
     });
     const outcome = {
       kind: "OwnProperty",
       propertyId: null,
       amount: null,
-      resupply: 1_000,
+      resupply: 1_200,
     } as const;
     expect(replica.snapshot).toMatchObject({
       phase: "GameOver",

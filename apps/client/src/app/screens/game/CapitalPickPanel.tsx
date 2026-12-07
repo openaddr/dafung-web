@@ -7,6 +7,8 @@ import {
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
+import { capitalSupplyAmountOf } from "@dafung/core/engine/city-income";
+import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
@@ -185,7 +187,7 @@ function CapitalPreview({
         </div>
         <div>
           <dt>都城补给</dt>
-          <dd>{formatMoney(city.property.resupply)}</dd>
+          <dd>{formatMoney(capitalSupplyAmountOf(city.property, INITIAL_CITY_LEVEL))}</dd>
         </div>
       </dl>
       {!option.available && <p className="capital-pick-error">{option.reason}</p>}

@@ -121,7 +121,7 @@ export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
         </div>
         <div>
           <dt>{isCapital ? "都城补给" : "每轮守城收益"}</dt>
-          <dd>{formatMoney(isCapital ? property.resupply : city.income)}</dd>
+          <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
         </div>
         {owner !== null && !isCapital && (
           <div>
