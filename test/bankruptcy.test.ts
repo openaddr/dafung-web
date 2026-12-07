@@ -272,6 +272,7 @@ describe("破产清算", () => {
     setJinnangPiles(e, ["横征暴敛"], []);
     e.gainSkill(debtorSeat, "huogong");
     setCash(e, debtorSeat, 50);
+    e.dice.setRngState(1); // 商市首个随机值超过 0.5，固定为下跌。
     expect(e.settleMarketSwing()).toBe("liquidating");
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     expect(e.pendingDebt).toMatchObject({ creditor: null });

@@ -1,7 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
 import type { GameController } from "@app/controllers/controller";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import type { ReactionView } from "@dafung/core/engine/reaction-window";
+import type { PindianReactionView, ReactionView } from "@dafung/core/engine/reaction-window";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type {
   SeatIntent,
@@ -12,11 +12,31 @@ import type { GameDiagnosticDecisions } from "@app/game-diagnostic-record";
 import { getAudio } from "@app/fx/audio";
 import { useLayoutEffect, useState } from "react";
 
+export function pindianAnnouncement(
+  { preview, userSeat }: PindianReactionView,
+  seatLabel: (seat: number) => string,
+) {
+  const actor = seatLabel(userSeat);
+  const points = preview.rolls.map(({ seat, roll }) => `${seatLabel(seat)} ${roll} 点`).join("、");
+  if (preview.kind === "treasure") {
+    const { name, level } = preview.treasure;
+    return {
+      actor,
+      subject: "探宝",
+      text: `${actor} 探宝`,
+      range: `「${name}」${level} 级 · ${points}`,
+    };
+  }
+  const subject = preview.kind === "duel" ? "连环计" : "决胜拼点";
+  return { actor, subject, text: subject, range: points };
+}
+
 function reactionAnnouncement(
   view: ReactionView,
   seatLabel: (seat: number) => string,
   cityName: (tileIndex: number) => string,
 ) {
+  if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
   const user = seatLabel(view.userSeat);
   if (view.kind === "march") {
     const city = cityName(view.tileIndex);

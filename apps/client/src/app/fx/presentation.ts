@@ -275,6 +275,7 @@ export interface DuelSide {
   colorIndex: number;
   /** 拼点掷点（签身骨牌大字一至七）。 */
   roll: number;
+  bonus?: number;
 }
 
 /** 拼点大胜负判定(S7 #492/DESIGN §6,#637 签面判词拍同源消费):点差

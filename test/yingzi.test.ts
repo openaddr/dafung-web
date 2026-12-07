@@ -14,10 +14,8 @@ import {
   isTriggerSkill,
   skillById,
 } from "@dafung/core/engine/skills";
-import { resolveDuel } from "@dafung/core/engine/reaction-window";
-import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { pinDice } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -149,25 +147,26 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   });
 
   it("拼点:持英姿方掷出 7 可达且按 7 结算(胜过 5);无英姿方消费 7 炸", () => {
-    const e = prepared();
-    const moverSeat = e.players.indexOf(e.activePlayer);
-    const ownerSeat = moverSeat === 0 ? 1 : 0;
-    e.gainSkill(moverSeat, YINGZI_SKILL_ID);
-    pinDice(e, "duel", [5, 7]); // a=城主(无英姿)5;b=行人(持英姿)7
-    beginGameEventBatch(e);
-    const duel = resolveDuel(e, ownerSeat, moverSeat);
-    expect(duel).toEqual({ aRoll: 5, bRoll: 7, winnerSeat: moverSeat });
+    const seats = [...SEATS2, { name: "C", isBot: false, guohao: "吴" }];
+    const rollDuel = (e: GameEngine, dice: number[]) => {
+      armPhase(e, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
+      giveJinnang(e, 2, ["连环计"]);
+      pinDice(e, "duel", dice);
+      e.resolveJinnang("连环计");
+      e.resolveJinnang("连环计", [0, 1]);
+    };
+    const e = prepared(42, seats);
+    e.gainSkill(1, YINGZI_SKILL_ID);
+    rollDuel(e, [5, 7]);
     expect(duelEventsOf(e)[0]).toMatchObject({
       sides: [
-        { seat: ownerSeat, roll: 5 },
-        { seat: moverSeat, roll: 7 },
+        { seat: 0, roll: 5 },
+        { seat: 1, roll: 7 },
       ],
-      winnerSeat: moverSeat,
+      winnerSeat: 1,
     });
     // 无英姿拼点方消费 7:消费点响亮炸(a 方面数 6)
-    const e2 = prepared();
-    pinDice(e2, "duel", [7, 1]);
-    expect(() => resolveDuel(e2, 0, 1)).toThrow(/钉值 7 超本次掷骰面数 6/);
+    expect(() => rollDuel(prepared(42, seats), [7, 1])).toThrow(/钉值 7 超本次掷骰面数 6/);
   });
 
   it("探宝抽中传国玉玺后，英姿掷出七点得宝，普通骰掷出六点则归堆", () => {

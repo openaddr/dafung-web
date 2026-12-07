@@ -43,6 +43,8 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map<
   ["修缮", { src: "/assets/jinnang/city-mend.webp", alt: "工匠在城墙脚手架上修补垛口" }],
   ["增援", { src: "/assets/jinnang/reinforce.webp", alt: "载着修城物料的车沿路驶向城门" }],
   ["净化", { src: "/assets/jinnang/purify.webp", alt: "执羽扇的谋士站在雨后城墙上，远处薄雾散去" }],
+  ["略胜一筹", { src: "/assets/jinnang/roll-bonus.webp", alt: "谋士在骰子旁添上一支竹筹" }],
+  ["寻宝", { src: "/assets/jinnang/seek-treasure.webp", alt: "油灯照亮漆匣里的玉璧" }],
 ]);
 
 export const JINNANG_ART_URLS = [

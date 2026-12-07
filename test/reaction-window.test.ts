@@ -10,6 +10,7 @@ import type { TurnPhase } from "@dafung/core/engine/authority";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
 import { botReactionDecision } from "@dafung/core/engine/bot";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
+import { projectGameLog, redactEvents } from "@dafung/core/room/seat-projection";
 import {
   armPhase,
   armReaction,
@@ -355,7 +356,111 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     expect(e.jinnangDiscard).toContain("连环计"); // 使用者的计已扣账(被识破也不回手)
     expect(e.turnPhase).toBe("Roll");
   });
+});
 
+describe("拼点反应窗", () => {
+  it("连环计亮点后只问参与者，两席各用一张后共同判定", () => {
+    const e = prepared(42, SEATS3);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["连环计", "略胜一筹"]);
+    giveJinnang(e, 1, ["略胜一筹", "略胜一筹"]);
+    giveJinnang(e, 2, ["略胜一筹"]);
+    e.gainSkill(2, "yingzi");
+    pinDice(e, "duel", [6, 7]);
+    e.submitCommand({ type: "useJinnang", cardId: "连环计", handIndex: 0 });
+    e.submitCommand({ type: "useJinnang", cardId: "连环计", targets: [1, 2], handIndex: 0 });
+
+    const opening = redactEvents(e.snapshot().events, 0).find(
+      (event) => event.kind === "reactionOpened",
+    );
+    expect(opening?.view).toMatchObject({
+      kind: "pindian",
+      preview: {
+        kind: "duel",
+        rolls: [
+          { seat: 1, roll: 6 },
+          { seat: 2, roll: 7 },
+        ],
+      },
+      queriedBySeat: [-1, -1],
+    });
+    expect(projectGameLog(e.log).at(-1)?.detail).toContain("queriedCount=2");
+    expect(e.respondReaction(0, true, "略胜一筹", 0)).toContain("非本窗被询问者");
+    const stamina = e.players[1].stamina;
+    e.respondReaction(1, true, "略胜一筹", 1);
+    expect(e.turnPhase).toBe("AwaitingReaction");
+    expect(e.players[1].stamina).toBe(stamina);
+    expect(e.respondReaction(1, true, "略胜一筹", 0)).toContain("已应答");
+    e.submitCommand({
+      type: "respondReaction",
+      seat: 2,
+      use: true,
+      cardId: "略胜一筹",
+      handIndex: 0,
+    });
+
+    expect(duelEventsOf(e)).toMatchObject([
+      {
+        sides: [
+          { seat: 1, roll: 6, bonus: 1 },
+          { seat: 2, roll: 7, bonus: 1 },
+        ],
+        winnerSeat: 2,
+      },
+    ]);
+    const closing = redactEvents(e.snapshot().events, 1).find(
+      (event) => event.kind === "reactionAnswered",
+    );
+    expect(closing?.spentCards).toEqual([
+      { seat: 1, cardId: "略胜一筹", handIndex: 1 },
+      { seat: 2, cardId: "略胜一筹" },
+    ]);
+    expect(e.players[1].stamina).toBeLessThan(stamina);
+    expect(e.players.map((player) => player.jinnangHand)).toEqual([["略胜一筹"], ["略胜一筹"], []]);
+    expect(e.turnPhase).toBe("Roll");
+  });
+
+  it("寻宝挂起后恢复快照，六点加一取得七级珍宝并回到出牌", () => {
+    const e = prepared();
+    const seat = e.activeIndex;
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, seat, ["寻宝", "略胜一筹", "急行令"]);
+    e.dice.setRngState(45);
+    e.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
+
+    expect(e.turnPhase).toBe("AwaitingReaction");
+    expect(e.activePlayer.treasures).toEqual([]);
+    expect(e.pendingReaction?.view).toMatchObject({
+      kind: "pindian",
+      preview: {
+        kind: "treasure",
+        rolls: [{ seat, roll: 6 }],
+        treasure: { id: "seal-1", level: 7 },
+      },
+    });
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+    restored.submitCommand({
+      type: "respondReaction",
+      seat,
+      use: true,
+      cardId: "略胜一筹",
+      handIndex: 0,
+    });
+
+    expect(restored.activePlayer.treasures.map((treasure) => treasure.id)).toEqual(["seal-1"]);
+    expect(
+      restored.snapshot().events.find((event) => event.kind === "treasureExplored"),
+    ).toMatchObject({
+      outcome: { kind: "gained", die: 6, bonus: 1 },
+    });
+    expect(restored.activePlayer.jinnangHand).toEqual(["急行令"]);
+    expect(restored.pendingReaction).toBeNull();
+    expect(restored.turnPhase).toBe("AwaitingJinnang");
+  });
+});
+
+describe("反应窗应答与恢复", () => {
   it("respondReaction 越权/重复/错牌/错牌位拒绝,不占应答名额;挂起态随快照往返并续答收窗", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;

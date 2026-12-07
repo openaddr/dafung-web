@@ -776,6 +776,22 @@
     "fetched_at": "2026-12-04",
     "review_required": false
   },
+  "jinnang:roll-bonus": {
+    "path": "assets/jinnang/roll-bonus.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「略胜一筹与寻宝画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-07",
+    "review_required": false
+  },
+  "jinnang:seek-treasure": {
+    "path": "assets/jinnang/seek-treasure.webp",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「略胜一筹与寻宝画心」",
+    "license": "项目生成素材，随本项目使用",
+    "author": "OpenAI ImageGen",
+    "fetched_at": "2026-12-07",
+    "review_required": false
+  },
   "jinnang:purify": {
     "path": "assets/jinnang/purify.webp",
     "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",

@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import type { TreasureExplorationEvent } from "@app/fx/presentation";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
+import { pindianValue } from "@dafung/core/engine/pindian";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import { MatchEventLine } from "./MatchPanel";
 import { TESTIDS } from "./testids";
@@ -17,6 +18,12 @@ export function TreasureExploration({
   compact?: boolean;
 }) {
   const { seat, guohao, colorIndex, cityName, outcome } = event;
+  const points =
+    outcome.kind === "empty"
+      ? null
+      : outcome.bonus === undefined
+        ? `${outcome.die} 点`
+        : `${outcome.die} + ${outcome.bonus} = ${pindianValue(outcome.die, outcome.bonus)} 点`;
   if (compact) {
     return (
       <MatchEventLine
@@ -25,7 +32,7 @@ export function TreasureExploration({
         detail={
           outcome.kind === "empty"
             ? "已无珍宝"
-            : `${outcome.die} 点 · ${outcome.kind === "gained" ? "得宝" : "未得宝"}`
+            : `${points} · ${outcome.kind === "gained" ? "得宝" : "未得宝"}`
         }
       />
     );
@@ -56,12 +63,13 @@ export function TreasureExploration({
         <>
           <div className="treasure-exploration-detail">
             <TreasureCardFace treasure={outcome.treasure} />
-            <span
-              className="treasure-exploration-sign"
-              role="img"
-              aria-label={`骰点 ${outcome.die}`}
-            >
+            <span className="treasure-exploration-sign" role="img" aria-label={`拼点 ${points}`}>
               {SIGN_FACES[outcome.die - 1]}
+              {outcome.bonus !== undefined && (
+                <span className="treasure-exploration-bonus">
+                  +{outcome.bonus} = {pindianValue(outcome.die, outcome.bonus)}
+                </span>
+              )}
             </span>
           </div>
           <p

@@ -207,11 +207,13 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
 
     const guestEnd = await observe(guest);
     expect(guestEnd.events.find(({ kind }) => kind === "propertyBought")).toMatchObject({
-      propertyId: "prop-jiange",
+      propertyId: "prop-xianyang",
       seat: 1,
     });
     const { board } = await guest.readBoard();
-    expect(board.cities.find(({ property }) => property.id === "prop-jiange")?.owner?.seat).toBe(1);
+    expect(board.cities.find(({ property }) => property.id === "prop-xianyang")?.owner?.seat).toBe(
+      1,
+    );
     for (const { view } of [await observe(host), guestEnd]) {
       expect(view.snapshot).toMatchObject({
         phase: "GameOver",

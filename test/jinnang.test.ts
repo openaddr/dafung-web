@@ -65,19 +65,19 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌为识破诡计和半路杀出", () => {
+  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌都只能在反应窗使用", () => {
     const multi = JINNANG_CARDS.filter((c) => c.tags.length === 2);
     expect(multi.map((c) => c.id)).toEqual(["兵粮寸断"]);
     expect(multi[0].tags).toEqual(["谋", "攻"]);
     const instant = JINNANG_CARDS.filter((c) => c.tags.includes("即时"));
-    expect(instant.map((c) => c.id).sort()).toEqual(["半路杀出", "识破诡计"]);
+    expect(instant.map((c) => c.id).sort()).toEqual(["半路杀出", "略胜一筹", "识破诡计"]);
     for (const c of instant) {
       expect(c.targetDomain).toBe("reaction"); // 纯反应牌:只在反应窗打出
     }
   });
 
   it("牌库按目录 copies 展平", () => {
-    expect(JINNANG_DECK_LIST).toHaveLength(108);
+    expect(JINNANG_DECK_LIST).toHaveLength(112);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -870,7 +870,7 @@ describe("连环计·二虎竞食(T4)", () => {
   });
 });
 
-// ── 连环计拼点入事件流(#636,ADR-0030):resolveDuel 单点 emit 的连环计侧三支 ──
+// ── 连环计拼点结果入事件流(#636,ADR-0030) ──
 describe("连环计 duelResolved(#636,ADR-0030)", () => {
   /** 两名目标现金同额，拼点按座次分配骰点。 */
   function duelDriven(rolls: [number, number]) {
@@ -910,7 +910,7 @@ describe("连环计 duelResolved(#636,ADR-0030)", () => {
     const { duel, a, b } = duelDriven([6, 2]);
     expect(duel.length).toBe(1);
     expect(duel[0]).toMatchObject({
-      seat: a, // emit seat=a 方(resolveDuel 首参)
+      seat: a, // 连环计按分骰顺序的第一位参与者记账。
       sides: [
         { seat: a, roll: 6 },
         { seat: b, roll: 2 },

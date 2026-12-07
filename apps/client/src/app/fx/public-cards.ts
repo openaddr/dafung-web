@@ -67,6 +67,7 @@ export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCar
   if (snapshot.phase !== "Playing" || snapshot.turnPhase !== "AwaitingReaction") return null;
   if (snapshot.pendingReaction === null) throw new Error("等待应答的对局缺少公开反应窗");
   const { view } = snapshot.pendingReaction;
+  if (view.kind === "pindian") return null;
   return view.kind === "jinnang" ? publicJinnangCardsOf(view) : publicInspectionOf(view);
 }
 
@@ -128,11 +129,9 @@ export function publicCardCues(
     };
     switch (event.kind) {
       case "jinnangAnnounced": {
-        if (event.reaction === true) break;
-        if (
-          event.targetTiles === undefined &&
-          jinnangCardOf(event.cardId).targetDomain === "one-city"
-        )
+        const card = jinnangCardOf(event.cardId);
+        if (event.reaction === true && card.effect.kind !== "pindianBonus") break;
+        if (event.targetTiles === undefined && card.targetDomain === "one-city")
           throw new Error(`城目标锦囊 ${event.cardId} 公告缺少受影响的城格`);
         const root = { seat: eventSeat(state.players, event), cardId: event.cardId };
         const opening = nextJinnangWindow(events, i, root);

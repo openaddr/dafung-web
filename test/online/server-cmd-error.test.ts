@@ -458,6 +458,9 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(ready.choices).toContainEqual(
         expect.objectContaining({ id: "连环计", handIndex: 0, available: true }),
       );
+      const openingHand = ready.players[2].jinnangHand;
+      if (openingHand === undefined) throw new Error("开局摘要缺少出牌席手牌");
+      const remainingHand = openingHand.slice(1);
       const observerStart = observer.frames.indexOf(publicAnchor) + 1;
       const readDebug = async () => {
         const response = await fetch(`${BASE}/room/debug?room=${roomId}`);
@@ -574,7 +577,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       proxy.setDropEveryN("toClient", null);
       const recoveredActor = await connect(2);
       const afterRestart = await recoveredActor.waitSnapshot(null, "重启后的原座摘要", 2000);
-      expect(afterRestart.players[2].jinnangHand).toEqual(["净化"]);
+      expect(afterRestart.players[2].jinnangHand).toEqual(remainingHand);
       expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
       recoveredActor.sendRaw(finalPlay);
       expect(
@@ -585,7 +588,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         logOffset: resumeAnchor.log.length,
       });
       const saved = new FileRoomPersistence(ROOMS_DIR).load(roomId)!.snapshot!;
-      expect(saved.players[2].jinnangHand).toEqual(["净化"]);
+      expect(saved.players[2].jinnangHand).toEqual(remainingHand);
       expect(saved.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
     } finally {
       for (const peer of peers) peer.close();

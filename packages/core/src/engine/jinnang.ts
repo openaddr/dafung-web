@@ -40,6 +40,8 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停
+  | { kind: "pindianBonus"; amount: number }
+  | { kind: "exploreTreasure" }
   | { kind: "skillSwap" }
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
@@ -84,6 +86,8 @@ const CITY_SHIELD_POINTS = 6;
 const CITY_MEND_DEFENSE = 9;
 const CITY_MEND_RANGE = 2;
 const REINFORCE_DEFENSE = 3;
+export const PINDIAN_BONUS_CARD = "略胜一筹";
+const PINDIAN_BONUS = 1;
 
 /** 在库锦囊，按 copies 展开。 */
 export const JINNANG_CARDS: JinnangCardDef[] = [
@@ -250,6 +254,22 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     targetDomain: "one-city",
     text: "指定一座城池，移除其所有异常状态。",
     effect: { kind: "purify" },
+  },
+  {
+    id: PINDIAN_BONUS_CARD,
+    copies: 2,
+    tags: ["即时"],
+    targetDomain: "reaction",
+    text: `你参与拼点时，亮出骰点后、判定结果前使用，使你的本次拼点值 +${PINDIAN_BONUS}。`,
+    effect: { kind: "pindianBonus", amount: PINDIAN_BONUS },
+  },
+  {
+    id: "寻宝",
+    copies: 2,
+    tags: ["谋"],
+    targetDomain: "self",
+    text: "执行一次探宝。",
+    effect: { kind: "exploreTreasure" },
   },
 ];
 

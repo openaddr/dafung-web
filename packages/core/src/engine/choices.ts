@@ -31,6 +31,8 @@ import {
 export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set([
   "counter",
   "ambush",
+  "pindianBonus",
+  "exploreTreasure",
   "skillSwap",
   "levyAll", // T3:指向他人四牌
   "stealTreasure",

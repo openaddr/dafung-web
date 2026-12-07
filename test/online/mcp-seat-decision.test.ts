@@ -339,7 +339,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
 
     expect(decisionFor(room, guest).decision).toMatchObject({
       kind: "landDecision",
-      landing: { tileIndex: 21, propertyId: "prop-chibi" },
+      landing: { tileIndex: 25, propertyId: "prop-ye" },
       options: expect.arrayContaining([
         expect.objectContaining({ command: "buyProperty", cost: 3_000, available: true }),
       ]),

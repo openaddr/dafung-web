@@ -40,4 +40,5 @@ export function isSingleCjk(s: string): boolean {
 export const REACTION_WINDOW_MS = {
   jinnang: 30_000,
   march: 30_000,
+  pindian: 30_000,
 } as const;

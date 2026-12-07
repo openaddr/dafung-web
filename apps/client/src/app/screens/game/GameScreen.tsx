@@ -52,7 +52,7 @@ import { LandDecisionPanel } from "./LandDecisionPanel";
 import { TreasureExploration } from "./TreasureExploration";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
-import { reactionDiagnostics, useReactionPlay } from "./reaction-play";
+import { pindianAnnouncement, reactionDiagnostics, useReactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
 import { WaitingBar } from "./WaitingBar";
 import { WarReportDrawer } from "./WarReportDrawer";
@@ -861,17 +861,29 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
+  const reactionStatus = (() => {
+    if (responding) return null;
+    const view = snapshot.pendingReaction?.view;
+    if (view?.kind === "pindian") {
+      const { text, range } = pindianAnnouncement(view, (seat) => snapshot.players[seat].guohao);
+      return `${text} · ${range}`;
+    }
+    if (
+      publicFrame?.leaving === true ||
+      publicTable?.kind !== "jinnang" ||
+      publicTable.stage !== "waiting"
+    )
+      return null;
+    return publicTable.response === null
+      ? `「${publicTable.root.cardId}」 · 等待响应`
+      : `${seatBoard.seats[publicTable.response.seat].guohao} ${publicTable.countered === null ? "识破" : "反识破"} · 站住则${publicTable.negatesRoot ? "原计作废" : "原计恢复"}`;
+  })();
   const pendingCardStatus =
-    !responding &&
-    publicFrame?.leaving !== true &&
-    publicTable?.kind === "jinnang" &&
-    publicTable.stage === "waiting" ? (
+    reactionStatus === null ? null : (
       <p className="match-wait" role="status" data-testid={TESTIDS.publicReactionStatus}>
-        {publicTable.response === null
-          ? `「${publicTable.root.cardId}」 · 等待响应`
-          : `${seatBoard.seats[publicTable.response.seat].guohao} ${publicTable.countered === null ? "识破" : "反识破"} · 站住则${publicTable.negatesRoot ? "原计作废" : "原计恢复"}`}
+        {reactionStatus}
       </p>
-    ) : null;
+    );
   const latestNotice = prioritizePanelContent && !responding ? shownSettlement?.at(-1) : undefined;
   const roundSkillDraftOpen = snapshot.turnPhase === "AwaitingRoundSkillDraft";
   const waitingContext =

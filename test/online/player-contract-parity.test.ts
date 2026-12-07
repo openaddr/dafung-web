@@ -220,13 +220,13 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   for (const [seat, player] of players.entries()) {
     expect(player.view.snapshot.lastLandOutcome).toMatchObject({
       kind: "PropertyAvailable",
-      propertyId: "prop-chibi",
+      propertyId: "prop-ye",
     });
     expect(player.marches).toEqual(
       marches[seat].events.filter((event) => event.kind === "marchArrived"),
     );
     expect(player.marches).toHaveLength(1);
-    expect(player.marches[0]).toMatchObject({ seat: 1, tileIndex: 21, path: { landIndex: 21 } });
+    expect(player.marches[0]).toMatchObject({ seat: 1, tileIndex: 25, path: { landIndex: 25 } });
   }
   const buyerCash = actor.view.snapshot.players[1].cash;
   const land = actor.view.decisionOptions;
@@ -236,7 +236,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     available: true,
   });
   expect(players[0].view.decisionOptions).toBeUndefined();
-  record("赤壁行军及购城选项");
+  record("邺城行军及购城选项");
 
   expect(actor.act({ type: "chooseLand", command: "buyProperty" })).toEqual({
     status: "submitted",
@@ -250,7 +250,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     );
     expect(end.events.find((event) => event.kind === "propertyBought")).toMatchObject({
       seat: 1,
-      propertyId: "prop-chibi",
+      propertyId: "prop-ye",
       price: 3000,
     });
     expect(end.events.find((event) => event.kind === "gameOver")).toMatchObject({
@@ -265,7 +265,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     });
     expect(player.view.snapshot.players[0].netWorth).toBe(4080);
     expect(player.queries.warlords[1].cash).toBe(buyerCash - 3000);
-    expect(player.queries.board.cities[21].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
+    expect(player.queries.board.cities[25].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
     expect(player.view.decisionPoint).toBeNull();
   }
   record("购城结算及终局", bought);

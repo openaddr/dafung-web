@@ -6,12 +6,18 @@ import { formatMoney } from "./money";
 import { canUpgrade } from "./economy";
 import { resetToFull } from "./defense";
 import { emitGameEvent } from "./game-events";
+import { openPindianWindow, pindianValue, type Pindian, type PindianRoll } from "./pindian";
 import { skillDieFaces } from "./skills";
 import type { Player } from "./model";
 import { seatTreasureOf } from "../protocol/seat-record";
 
 /** 抽珍宝并拼点，回合由触发方推进。牌堆为空时公开提示。 */
-export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string): void {
+export function drawTreasureAt(
+  g: GameEngine,
+  mover: Player,
+  sourceName: string,
+  resumeJinnang = false,
+): void {
   const seat = g.players.indexOf(mover);
   const tileIndex = mover.position;
   if (g.treasureDeck.length === 0) {
@@ -22,16 +28,35 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
       `${mover.guohao} 在「${sourceName}」探宝，珍宝已被搜刮一空`,
       `treasureEmpty player=${mover.id}`,
     );
+    if (resumeJinnang) g.settleJinnangExit();
     return;
   }
   // 随机抽 1 件
   const drawIdx = Math.floor(g.dice.nextFloat() * g.treasureDeck.length);
   const treasure = g.treasureDeck.splice(drawIdx, 1)[0];
-  const guidePrice = guidePriceOf(treasure.level);
   // 探宝独立消耗一个骰点，面数由探索者持有的技能决定。
   const faces = skillDieFaces(g, seat);
-  const die = 1 + Math.floor(g.dice.nextFloat() * faces);
-  const gained = die >= treasure.level;
+  const roll = { seat, roll: 1 + Math.floor(g.dice.nextFloat() * faces) };
+  const pindian: Pindian = {
+    kind: "treasure",
+    rolls: [roll],
+    treasure,
+    tileIndex,
+    sourceName,
+    resumeJinnang,
+  };
+  if (!openPindianWindow(g, pindian)) finishTreasureExploration(g, pindian, roll);
+}
+
+export function finishTreasureExploration(
+  g: GameEngine,
+  { treasure, tileIndex, sourceName, resumeJinnang }: Extract<Pindian, { kind: "treasure" }>,
+  { seat, roll: die, bonus }: PindianRoll,
+): void {
+  const mover = g.players[seat];
+  const guidePrice = guidePriceOf(treasure.level);
+  const value = pindianValue(die, bonus);
+  const gained = value >= treasure.level;
   if (gained) {
     // 成功:获得珍宝(宣告走 treasureGained 事件:fx 面=金「得」印+treasure 音;得宝是
     // 资产入册非现金收付,#617——不推金额浮字,指导价只入机读战报)
@@ -40,21 +65,22 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${die} ≥ ${treasure.level},喜得珍宝!`,
-      `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${die} value=${guidePrice}`,
+      `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${value} ≥ ${treasure.level},喜得珍宝!`,
+      `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${value} value=${guidePrice}`,
     );
-    g.dispatchMoment("TreasureGained", {
-      subject: seat,
-      treasureId: treasure.id,
-    }); // 时机·TreasureGained:拼点得宝(两挂点之一,另一处在 escrow 交割)
+    g.dispatchMoment(
+      "TreasureGained",
+      { subject: seat, treasureId: treasure.id },
+      resumeJinnang ? { kind: "jinnangExit" } : undefined,
+    );
   } else {
     // 失败:珍宝放回牌堆底
     g.treasureDeck.push(treasure);
     g.logEvent(
       "system",
       mover.guohao,
-      `${mover.guohao} 在「${sourceName}」抽到「${treasure.name}」(Lv.${treasure.level}),拼点 ${die} < ${treasure.level},失之交臂`,
-      `treasureMiss player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${die}`,
+      `${mover.guohao} 在「${sourceName}」抽到「${treasure.name}」(Lv.${treasure.level}),拼点 ${value} < ${treasure.level},失之交臂`,
+      `treasureMiss player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${value}`,
     );
   }
   emitGameEvent(g, seat, {
@@ -64,8 +90,10 @@ export function drawTreasureAt(g: GameEngine, mover: Player, sourceName: string)
       kind: gained ? "gained" : "missed",
       treasure: seatTreasureOf(treasure),
       die,
+      ...(bonus === undefined ? {} : { bonus }),
     },
   });
+  if (resumeJinnang) g.settleJinnangExit();
 }
 
 /** 城主抉择:公道买卖(指导价,玩家间付银)/ 坐地起价(加价出售,玩家间付银)/ 跳过。

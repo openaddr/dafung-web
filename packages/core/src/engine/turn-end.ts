@@ -4,12 +4,9 @@ import { awardCityIncome, planCityIncome } from "./city-income";
 import { STAMINA_MAX } from "./constants";
 import { expireCityShields, setCityDamageBonus } from "./defense";
 import { emitGameEvent } from "./game-events";
-import { finalizeMatchStatistics } from "./match-statistics";
 import { beginTurnJinnang } from "./jinnang-execution";
-import { formatMoney } from "./money";
-import { netWorth } from "./networth";
 import { openRoundSkillDraft } from "./round-skill-draft";
-import { checkVictory } from "./victory";
+import { declareVictory } from "./victory";
 
 export interface NextRoundTurn {
   seat: number | null;
@@ -153,48 +150,6 @@ function skipTurn(g: GameEngine, seat: number, kind: "scheduled" | "extra"): voi
     if (after !== before)
       emitGameEvent(g, seat, { kind: "staminaChanged", delta: after - before, reason: "rest" });
   }
-}
-
-function declareVictory(g: GameEngine): boolean {
-  const { winner, reason } = checkVictory(g);
-  if (winner == null) return false;
-  g.isOver = true;
-  g.winner = winner;
-  g.winReason = reason;
-  g.phase = "GameOver";
-  g.turnPhase = "GameOver";
-  const statistics = finalizeMatchStatistics(g);
-  g.logEvent(
-    "victory",
-    winner.guohao,
-    `「天下归一」${winner.guohao} 称帝!身价 ${formatMoney(netWorth(winner))}`,
-    `victory winner=${winner.id} reason=${reason} netWorth=${netWorth(winner)}`,
-  );
-  g.dispatchMoment("GameOver", { subject: g.players.indexOf(winner) });
-  // 终局时机之后记录机读终态面板（ADR-0014）。
-  g.logEvent(
-    "final",
-    winner.guohao,
-    `终局:${winner.guohao} 称帝(${reason === "LastStanding" ? "群雄尽灭" : "富甲天下"}),历 ${g.round} 轮 ${g.turnNumber} 回合`,
-    JSON.stringify({
-      type: "final",
-      round: g.round,
-      turnNumber: g.turnNumber,
-      winner: winner.id,
-      winReason: reason,
-      statistics,
-      players: g.players.map((p) => ({
-        id: p.id,
-        guohao: p.guohao,
-        isBot: p.isBot,
-        isBankrupt: p.isBankrupt,
-        cash: p.cash,
-        netWorth: netWorth(p),
-        position: p.position,
-      })),
-    }),
-  );
-  return true;
 }
 
 function startTurn(g: GameEngine, kind: "scheduled" | "extra"): void {

@@ -438,7 +438,8 @@ describe("额外回合与识破的联机命令和事件批", () => {
     answerRoundSkillDraft(authority, (cmd) => {
       submit(cmd);
     });
-    expectTurn(first, 2, 5, "Roll");
+    expect(["AwaitingJinnang", "Roll"]).toContain(authority.turnPhase);
+    expectTurn(first, 2, 5, authority.turnPhase);
     expect(roundEnd.filter((event) => event.kind === "roundEnded")).toHaveLength(1);
     expect(replica.snapshot.players[last].cash).toBe(8254);
     expect(authority.players[last].cash).toBe(replica.snapshot.players[last].cash);

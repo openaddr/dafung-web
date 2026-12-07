@@ -14,7 +14,7 @@ import type { GameEvent } from "./game-events";
 import type { PendingSkillSwap } from "./skill-swap";
 import type { MatchStatisticsState } from "./match-statistics";
 import { skillById } from "./skills";
-import { copyJinnangCounterView } from "./reaction-window";
+import type { PendingReaction } from "./reaction-window";
 import {
   publicPlayerRecordOf,
   seatHoldingOf,
@@ -118,7 +118,7 @@ export interface GameSnapshot {
   /** 权威端最近分配的火烧连营编号。 */
   fireWallSeq?: number;
   /** 反应窗的公告、应答和续结算载荷。逐席可见性由座位投影决定。 */
-  pendingReaction: import("./reaction-window").PendingReaction | null;
+  pendingReaction: PendingReaction | null;
   pendingRoundSkillDraft: import("./round-skill-draft").PendingRoundSkillDraft | null;
   /** 锦囊牌库剩余数(公开信息,引擎态):牌序被投影裁掉后,数量经本字段照传。 */
   jinnangDeckCount: number;
@@ -132,60 +132,8 @@ export interface GameSnapshot {
 }
 
 /** 反应窗挂起态深拷贝(序列化/恢复共用;纯数据,无引用共享)。 */
-function clonePendingReaction(
-  pr: import("./reaction-window").PendingReaction | null,
-): import("./reaction-window").PendingReaction | null {
-  if (!pr) return null;
-  const view: import("./reaction-window").ReactionView =
-    pr.view.kind === "jinnang"
-      ? {
-          kind: "jinnang",
-          cardId: pr.view.cardId,
-          userSeat: pr.view.userSeat,
-          targets: { ...pr.view.targets, ids: [...pr.view.targets.ids] },
-          queriedBySeat: [...pr.view.queriedBySeat],
-          ...(pr.view.counter === undefined
-            ? {}
-            : { counter: copyJinnangCounterView(pr.view.counter) }),
-          windowMs: pr.view.windowMs,
-        }
-      : {
-          kind: "march",
-          cardId: pr.view.cardId,
-          userSeat: pr.view.userSeat,
-          ownerSeat: pr.view.ownerSeat,
-          tileIndex: pr.view.tileIndex,
-          windowMs: pr.view.windowMs,
-        };
-  const answers = pr.answers.map((answer) => ({ ...answer }));
-  const payload: import("./reaction-window").ReactionPayload =
-    pr.payload.kind === "jinnang"
-      ? {
-          kind: "jinnang",
-          userSeat: pr.payload.userSeat,
-          cardId: pr.payload.cardId,
-          targets: [...pr.payload.targets],
-        }
-      : pr.payload.kind === "counter"
-        ? {
-            kind: "counter",
-            userSeat: pr.payload.userSeat,
-            cardId: pr.payload.cardId,
-            root: { ...pr.payload.root, targets: [...pr.payload.root.targets] },
-            negatesRoot: pr.payload.negatesRoot,
-          }
-        : {
-            kind: "march",
-            moverSeat: pr.payload.moverSeat,
-            tileIndex: pr.payload.tileIndex,
-            stepsToTile: pr.payload.stepsToTile,
-            totalTiles: pr.payload.totalTiles,
-            resumeTiles: [...pr.payload.resumeTiles],
-            landIndex: pr.payload.landIndex,
-            fromPos: pr.payload.fromPos,
-            steps: pr.payload.steps,
-          };
-  return { seq: pr.seq, view, answers, payload };
+function clonePendingReaction(pr: PendingReaction | null): PendingReaction | null {
+  return pr === null ? null : structuredClone(pr);
 }
 
 /** 单点清单条目:read(引擎 → 快照值)与 write(快照 → 引擎)成对同置。

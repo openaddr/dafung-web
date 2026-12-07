@@ -639,8 +639,8 @@ export class GameEngine {
   // ──────────────────────────── 探宝与珍宝交涉 ────────────────────────────
 
   /** 在指定来源结算一次探宝。 */
-  drawTreasureAt(mover: Player, sourceName: string): void {
-    drawTreasureAt(this, mover, sourceName);
+  drawTreasureAt(mover: Player, sourceName: string, resumeJinnang = false): void {
+    drawTreasureAt(this, mover, sourceName, resumeJinnang);
   }
 
   /** 城主抉择:公道买卖/坐地起价/跳过(escrow 托管语义见 treasure-flow.resolveTreasureOwner)。薄委托。 */
