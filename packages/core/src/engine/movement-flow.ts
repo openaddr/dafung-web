@@ -10,13 +10,14 @@
 // openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
+import { capitalSupplyAmountOf } from "./city-income";
 import { restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
 import { jinnangCardOf } from "./jinnang";
 import { drawJinnangTraced } from "./jinnang-execution";
 import { openReactionWindow, REACTION_EXPECT } from "./reaction-window";
-import { formatMoney } from "./money";
+import { cashAfterGain, formatMoney } from "./money";
 import {
   emitGameEvent,
   requireMovePath,
@@ -497,24 +498,20 @@ function enterDecisionPhase(g: GameEngine): boolean {
   return false;
 }
 
-/** 都城补给量(供 bot/UI 复用,集中 tile→def 查找链)。
- *  返回 { supply, level }:supply=补给金额(地图固定值,不随等级),level=都城当前等级。
- *  一并返回 level 是为让 applyResupply 写日志时免再做一次 board.at+findHolding(原重复查找)。
- *  只在 Setup 完成后调用:都城恒为城池格、建都即持有且都城不可失——缺失 = 引擎状态 bug,直接炸。 */
+/** 查询已建都城当前等级与该级补给金额。 */
 export function capitalSupplyOf(g: GameEngine, player: Player): { supply: number; level: number } {
   const tile = g.board.at(player.capitalIndex);
   const def = g.catalog.get(tile.propertyId)!;
   const h = findHolding(player, def.id)!; // 建都即持有且都城不可失
-  return { supply: def.resupply, level: h.level };
+  return { supply: capitalSupplyAmountOf(def, h.level), level: h.level };
 }
 
-/** 都城补给 = 地图 resupply(固定值,不随城池等级) + 恢复已损失体力。
- *  cause="halt"(经过必停)战报写「军至都城 X,驻跸补给(+N)」;"land"(落点恰为都城)维持原补给文案。 */
+/** 城主到达并完成都城恢复后，按当时等级发放银两，按固定比例恢复已损体力。 */
 function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt"): number {
   const { supply, level } = capitalSupplyOf(g, mover);
   const seat = g.players.indexOf(mover);
   if (supply > 0) {
-    mover.cash += supply;
+    mover.cash = cashAfterGain(mover.cash, supply, "都城补给");
     emitGameEvent(g, seat, {
       kind: "cashChanged",
       delta: supply,

@@ -1015,7 +1015,9 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
 });
 
 it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢复战报滚动", async () => {
-  const { el, snap } = startGame();
+  const { el, engine, plant, snap } = startGame();
+  const capital = engine.board.at(snap().players[0].capitalIndex);
+  plant({ kind: "grantProperty", seat: 0, propertyId: capital.propertyId, level: 2 });
   click(q(el, TESTIDS.settingsButton)!);
   await settle();
   const settings = docQ(TESTIDS.settingsDialog)!;
@@ -1042,8 +1044,12 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   const overview = docQ(TESTIDS.warlordsOverview)!;
   const seat = snap().players[0];
   click(overview.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
-  click(q(overview, TESTIDS.cityLedgerRow(seat.properties[0].propertyId))!);
+  click(q(overview, TESTIDS.cityLedgerRow(capital.propertyId))!);
   await settle();
+  const supply = Array.from(docQ(T.tileDetailScroll)!.querySelectorAll("dt")).find(
+    (label) => label.textContent === "都城补给",
+  );
+  expect(supply?.nextElementSibling?.textContent).toBe(formatMoney(1_200));
   click(docQ(T.scrollClose)!);
   await finishExit(() => docQ(T.tileDetailScroll), "关闭单城资料");
   click(q(overview, TESTIDS.modalClose)!);

@@ -1,7 +1,7 @@
 import type { GameEngine } from "./authority";
 import type { PropertyDef } from "./economy";
 import { emitGameEvent, type CashChangedBody, type PropertyShieldChangedBody } from "./game-events";
-import { formatMoney } from "./money";
+import { cashAfterGain, formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
 import type { MomentContinuation } from "./moment-stages";
 
@@ -98,7 +98,7 @@ export function awardCityReward(
   const { amount, reason, description, audit } = reward;
   if (amount === 0) return;
   const player = g.players[seat];
-  player.cash += amount;
+  player.cash = cashAfterGain(player.cash, amount, description);
   const event: CashChangedBody = { kind: "cashChanged", delta: amount, reason };
   if (continuation?.kind === "cityDamage") {
     const cityReward: CityRewardReceipt = { propertyId };

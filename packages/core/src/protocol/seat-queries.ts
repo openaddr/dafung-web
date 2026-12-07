@@ -1,6 +1,7 @@
 import type { TileDef } from "../engine/board";
 import type { LoadedMap } from "../engine/board-loader";
-import { cityIncomeOf } from "../engine/city-income";
+import { capitalSupplyAmountOf, cityIncomeOf } from "../engine/city-income";
+import { INITIAL_CITY_LEVEL } from "../engine/constants";
 import { fullDefenseOf } from "../engine/defense";
 import { cityTradeTermsOf, sellValueOf, type PropertyDef } from "../engine/economy";
 import type { GameEvent } from "../engine/game-events";
@@ -77,6 +78,8 @@ type CityOwner = CitySeat &
     readonly fullDefense: number;
     readonly sellValue: number;
     readonly trade: ReturnType<typeof cityTradeTermsOf>;
+    /** 按当前等级结算的每轮守城收益或每次都城补给。 */
+    readonly currentIncome: number;
   };
 
 export interface SeatCity {
@@ -84,7 +87,7 @@ export interface SeatCity {
   readonly property: PropertyDef;
   readonly capital: CitySeat | null;
   readonly owner: CityOwner | null;
-  /** 作为普通城持有时的每轮收益。都城补给单列于 property.resupply。 */
+  /** 购入后以 1 级持有时的每轮守城收益。 */
   readonly income: number;
 }
 
@@ -120,7 +123,7 @@ export function readSeatBoard(
     if (property === null) throw new Error(`棋盘城格 ${tile.index} 缺少城池定义`);
     const record = holdings.get(property.id);
     const capital = capitals.get(tile.index) ?? null;
-    const income = cityIncomeOf(property);
+    const income = cityIncomeOf(property, INITIAL_CITY_LEVEL);
     if (record === undefined) return { tile, property, capital, owner: null, income };
     const {
       holder,
@@ -139,6 +142,10 @@ export function readSeatBoard(
         ...(shield === undefined ? {} : { shield }),
         burning,
         damageRanking,
+        currentIncome:
+          capital?.seat === holder.seat
+            ? capitalSupplyAmountOf(property, level)
+            : cityIncomeOf(property, level),
         sellValue: sellValueOf(property, level),
         trade: cityTradeTermsOf(property, level),
       },

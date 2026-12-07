@@ -8,3 +8,12 @@ export function formatMoney(cash: number): string {
   if (cash === 0) return "0 两";
   return `${cash} 两`;
 }
+
+/** 收入入账后须保有有限的现金余额。 */
+export function cashAfterGain(cash: number, amount: number, description: string): number {
+  const balance = cash + amount;
+  if (!Number.isFinite(balance)) {
+    throw new Error(`${description}入账后的余额须为有限数（已有 ${cash} 两，本次 ${amount} 两）`);
+  }
+  return balance;
+}

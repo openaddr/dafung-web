@@ -2,7 +2,7 @@
 // 已是地图 JSON 逐城必配的 tier 字段(loadMap 白名单校验、注入 PropertyDef),本守卫改
 // 「tier 声明 ↔ 该档标准曲线」对账:任何一座城 tier 声明与数值形状不符 = 红——
 // 回改地图,不改本表(标准值表留守卫内);各图各档数量盘子一并锁定,防数值漂移/悄悄改盘子。
-// 都城补给 = 地图顶层 resupply 固定值,珍宝指导价表一并锁定。
+// 地图顶层 resupply 声明基础补给,珍宝指导价表一并锁定。
 //
 // 四档设计口径(ADR-0034):加法城两档(县城/郡城,倍率恒 1,加值随级翻倍节奏)、
 // 纯乘城一档(奇城,加值恒 0,满级倍率 7 高于名城的 5——高等级配高价值珍宝翻盘)、
@@ -102,6 +102,39 @@ function checkMap(name: string, data: unknown, counts: Record<CityTier, number>)
 describe("经济数值守卫(四档城制,ADR-0034;两图同表,ADR-0041;tier 显式对账,ADR-0042)", () => {
   checkMap("guanzhong", guanzhongData, GUANZHONG_COUNTS);
   checkMap("zhongyuan", zhongyuanData, ZY_COUNTS);
+
+  it("地图基础补给按该图最高等级折算时仍须为有限数", () => {
+    const map = { ...guanzhongData, resupply: 1.2e308 };
+    expect(() => {
+      loadMap(map);
+    }).toThrow(/resupply.*4 级.*有限数/);
+
+    const maxLevel = 3;
+    const limitedMap = loadMap({
+      ...map,
+      maxLevel,
+      tiles: map.tiles.map((tile) => ({
+        ...tile,
+        valueByLevel: tile.valueByLevel.slice(0, maxLevel),
+        tradeAdd: tile.tradeAdd.slice(0, maxLevel),
+        tradeMult: tile.tradeMult.slice(0, maxLevel),
+      })),
+    });
+    expect(limitedMap.properties[0].resupply).toBe(1.2e308);
+  });
+
+  it("地图起手现金加最高等级的都城补给仍须为有限数", () => {
+    const map = {
+      ...guanzhongData,
+      resupply: 1.1e308,
+      targetNetWorth: Number.MAX_VALUE,
+      startingCash: 2e307,
+    };
+    expect(() => {
+      loadMap(map);
+    }).toThrow(/startingCash.*resupply.*4 级.*有限数/);
+    expect(loadMap({ ...map, startingCash: 2e306 }).startingCash).toBe(2e306);
+  });
 
   it("珍宝指导价覆盖 1–7 级", () => {
     expect(TREASURE_PRICE).toEqual({
