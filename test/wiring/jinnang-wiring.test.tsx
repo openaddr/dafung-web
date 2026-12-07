@@ -855,11 +855,14 @@ it("安卓从牌架打出随机应变，选看完整效果后可保留或确认�
     const candidates = state().seatView!.skillSwap!.candidates;
     const fire = candidates.find(({ id }) => id === "huogong")!;
     const other = candidates.find(({ id }) => id === "yingzi")!;
+    for (const { skillId } of before) expect(card(compare, skillId)).not.toBeNull();
     expect(button(compare, "选这项新技").disabled).toBe(true);
     click(card(compare, fire.id));
-    expect(state().seatView!.skillSwap!.newSkillId).toBeNull();
+    click(card(compare, "qingnang"));
+    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: null, oldSkillId: null });
     expect(reading(compare, fire.name)).toContain(fire.desc);
     expect(reading(compare, fire.name)).toContain("冷却周期 5 轮");
+    expect(reading(compare, "青囊")).toContain("冷却剩 3 轮");
     click(button(compare, "选这项新技"));
     expect(button(compare, "确认换技").disabled).toBe(true);
     expect(card(compare, fire.id)).not.toBeNull();
