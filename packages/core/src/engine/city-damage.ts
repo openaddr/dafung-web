@@ -3,7 +3,6 @@ import type { PropertyDef } from "./economy";
 import { emitGameEvent, type CashChangedBody, type PropertyShieldChangedBody } from "./game-events";
 import { cashAfterGain, formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
-import type { MomentContinuation } from "./moment-stages";
 
 /** 国库为实际扣除的每点敌城防御值发放的即时奖励，单位为两。 */
 export const CITY_IMMEDIATE_REWARD_PER_POINT = 5;
@@ -93,27 +92,13 @@ export function awardCityReward(
   seat: number,
   propertyId: string,
   reward: Omit<CityReward, "seat">,
-  continuation?: MomentContinuation,
+  receipt: Pick<CashChangedBody, "cityReward" | "cityIncomePropertyId">,
 ): void {
   const { amount, reason, description, audit } = reward;
   if (amount === 0) return;
   const player = g.players[seat];
   player.cash = cashAfterGain(player.cash, amount, description);
-  const event: CashChangedBody = { kind: "cashChanged", delta: amount, reason };
-  if (continuation?.kind === "cityDamage") {
-    const cityReward: CityRewardReceipt = { propertyId };
-    const { after } = continuation;
-    if (after.kind === "fireWall") {
-      cityReward.fireWall = {
-        castSeq: after.castSeq,
-        stage: after.strongest === "published" ? "impactKnown" : "awaitingImpact",
-      };
-    }
-    event.cityReward = cityReward;
-  } else if (continuation?.kind === "cityIncome") {
-    event.cityIncomePropertyId = propertyId;
-  }
-  emitGameEvent(g, seat, event);
+  emitGameEvent(g, seat, { kind: "cashChanged", delta: amount, reason, ...receipt });
   g.logEvent(
     "system",
     player.guohao,
@@ -121,5 +106,5 @@ export function awardCityReward(
     `${audit} player=${player.id} property=${propertyId} amount=${amount}`,
     amount,
   );
-  g.dispatchMoment("CashGained", { subject: seat, amount }, continuation);
+  g.dispatchMoment("CashGained", { subject: seat, amount });
 }

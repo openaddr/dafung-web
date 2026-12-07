@@ -4,7 +4,6 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armBankrupt,
   armPhase,
@@ -14,7 +13,6 @@ import {
   placePlayer,
   setCash,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
@@ -135,7 +133,7 @@ it("都城攻陷扣 101 两的一半按扣盾扣防分银，回城后重算贡�
 it.each([
   { cash: 101, remaining: 51, loss: 50, yuli: 20 },
   { cash: 1, remaining: 1, loss: 0, yuli: 0 },
-])("无来源耗竭攻陷都城，现金 $cash 两实扣 $loss 两归国库", ({ cash, remaining, loss, yuli }) => {
+])("火烧连营误伤己都城，现金 $cash 两实扣 $loss 两归国库", ({ cash, remaining, loss, yuli }) => {
   const e = makeCapitalEngine();
   const owner = 2;
   const { capitalIndex } = e.players[owner];
@@ -146,8 +144,7 @@ it.each([
   e.gainSkill(0, "yuli");
   const before = e.players[0].cash;
 
-  beginGameEventBatch(e);
-  e.damageStamina(owner, 100, null);
+  playCityCard(e, owner, "火烧连营", capitalIndex);
 
   expect(e.players[owner].cash).toBe(remaining);
   expect(e.players[0].cash).toBe(before + yuli);
@@ -161,11 +158,13 @@ it.each([
     loss === 0 ? [] : [{ seat: owner, delta: -50, cityCashLoss: { propertyId, toTreasury: true } }],
   );
 
-  setStamina(e, owner, 1);
-  beginGameEventBatch(e);
-  e.damageStamina(owner, 1, null);
+  playCityCard(e, owner, "火烧连营", capitalIndex);
   expect(e.players[owner].cash).toBe(remaining);
-  expect(e.gameEvents.some((event) => event.kind === "cashChanged")).toBe(false);
+  expect(
+    e.gameEvents.some(
+      (event) => event.kind === "cashChanged" && event.reason === "capital-conquest-loss",
+    ),
+  ).toBe(false);
 });
 
 it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励，事件批同步归属和分银", () => {
@@ -225,23 +224,27 @@ it("己方火烧攻陷时按存活敌方的既有伤害接城，从当前席依�
   expect(e.players.map((player) => player.cash)).toEqual([10086, 10085, 10000, 10129, 10000]);
 });
 
-it("攻陷伤害来自另一座位时，攻陷奖金和分池从当前行动诸侯起发放", () => {
+it("燃烧攻陷时从当前行动席位起发攻陷奖金和分池", () => {
   const e = makeEngine();
   grantProperty(e, 2, CITY, 1);
-  setDefense(e, 2, CITY, 2);
-  setStamina(e, 2, 1);
-  armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  setDefense(e, 2, CITY, 5);
   applyCityDamage(e, e.players[2], CITY, 1, e.players[0]);
 
-  beginGameEventBatch(e);
-  e.damageStamina(2, 1, 1);
+  burnCity(e, 1);
+  for (let turn = 1; turn <= 4; turn++) {
+    expect(e.activeIndex).toBe(turn);
+    armPhase(e, { turnPhase: "AwaitingDecision" });
+    e.submitCommand({ type: "endDecision" });
+  }
 
   const rewards = e.gameEvents.filter(
-    (event) => event.kind === "cashChanged" && event.reason !== "city-damage",
+    (event) =>
+      event.kind === "cashChanged" &&
+      (event.reason === "city-conquest" || event.reason === "city-conquest-pool"),
   );
   expect(rewards).toMatchObject([
-    { seat: 0, reason: "city-conquest-pool", delta: 150 },
+    { seat: 0, reason: "city-conquest-pool", delta: 60 },
     { seat: 1, reason: "city-conquest", delta: 150 },
-    { seat: 1, reason: "city-conquest-pool", delta: 150 },
+    { seat: 1, reason: "city-conquest-pool", delta: 240 },
   ]);
 });

@@ -204,10 +204,6 @@ export const FX = {
   get landPulseMs() {
     return scStage(750);
   },
-  /** 城损重拍先起音，闷鼓随后贴休整宣告。 */
-  get exhaustionLeadMs() {
-    return scStage(170);
-  },
   /** 破产墨渍晕开动画全长(#885):fx.css fx-inkblot-bloom 时长经本值由 FxLayer
    *  消费点内联注入(keyframe 只管形不时刻度,随 e2e/追帧通道缩放)。 */
   get inkBloomMs() {

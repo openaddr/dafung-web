@@ -20,9 +20,9 @@ function playingEngine() {
   return engine;
 }
 
-it("连环计同决策点重连保留合法草选，换决策点丢弃草选", () => {
+it("军情密探同决策点重连保留合法草选，换决策点丢弃草选", () => {
   const engine = playingEngine();
-  giveJinnang(engine, 0, ["连环计", "火烧连营", "连环计"]);
+  giveJinnang(engine, 0, ["军情密探", "火烧连营", "军情密探"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   const delivered: { command: PlayerCommand; point: string }[] = [];
   const seat = new SeatInteraction((command, point) => {
@@ -49,7 +49,7 @@ it("连环计同决策点重连保留合法草选，换决策点丢弃草选", (
   seat.act({ type: "confirm" });
   expect(delivered).toEqual([
     {
-      command: { type: "useJinnang", cardId: "连环计", handIndex: 2 },
+      command: { type: "useJinnang", cardId: "军情密探", handIndex: 2 },
       point: "选牌",
     },
   ]);
@@ -70,14 +70,12 @@ it("连环计同决策点重连保留合法草选，换决策点丢弃草选", (
     reason: expect.stringContaining("不能指定自己"),
   });
   expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
-  expect(seat.act({ type: "confirm" }).status).toBe("unavailable");
-  seat.act({ type: "toggleTarget", id: 1 });
   seat.publish(next, { reconnect: true });
   expect(JSON.parse(JSON.stringify(seat.view)).jinnang).toMatchObject({
     stage: "target",
     selectedHandIndex: 2,
     canConfirm: true,
-    targets: { min: 2, max: 2, selected: [2, 1] },
+    targets: { min: 1, max: 1, selected: [2] },
   });
   expect(delivered).toHaveLength(1);
   seat.publish(
@@ -86,22 +84,22 @@ it("连环计同决策点重连保留合法草选，换决策点丢弃草选", (
       decisionOptions: {
         ...next.decisionOptions,
         choices: next.decisionOptions.choices.map((choice) =>
-          choice.targetSeat === 1 ? { ...choice, available: false, reason: "目标失效" } : choice,
+          choice.targetSeat === 2 ? { ...choice, available: false, reason: "目标失效" } : choice,
         ),
       },
     },
     { reconnect: true },
   );
-  expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
+  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
   seat.publish(next);
-  expect(seat.view.jinnang?.targets?.selected).toEqual([2]);
+  expect(seat.view.jinnang?.targets?.selected).toEqual([]);
   expect(seat.view.jinnang?.canConfirm).toBe(false);
   seat.act({ type: "cancel" });
   expect(delivered.at(-1)).toEqual({
-    command: { type: "useJinnang", cardId: "连环计", handIndex: 2, cancel: true },
+    command: { type: "useJinnang", cardId: "军情密探", handIndex: 2, cancel: true },
     point: "新目标段",
   });
-  expect(engine.players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
+  expect(engine.players[0].jinnangHand).toEqual(["军情密探", "火烧连营", "军情密探"]);
 });
 
 it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {

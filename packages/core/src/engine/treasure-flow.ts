@@ -68,11 +68,7 @@ export function finishTreasureExploration(
       `${mover.guohao} 在「${sourceName}」探得「${treasure.name}」(Lv.${treasure.level}),拼点 ${value} ≥ ${treasure.level},喜得珍宝!`,
       `treasureGain player=${mover.id} treasure=${treasure.id} level=${treasure.level} roll=${value} value=${guidePrice}`,
     );
-    g.dispatchMoment(
-      "TreasureGained",
-      { subject: seat, treasureId: treasure.id },
-      resumeJinnang ? { kind: "jinnangExit" } : undefined,
-    );
+    g.dispatchMoment("TreasureGained", { subject: seat, treasureId: treasure.id });
   } else {
     // 失败:珍宝放回牌堆底
     g.treasureDeck.push(treasure);

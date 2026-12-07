@@ -2,13 +2,7 @@ import { expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import {
-  armPhase,
-  giveJinnang,
-  pinDice,
-  setJinnangPiles,
-  setStamina,
-} from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, pinDice, setJinnangPiles } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
@@ -73,38 +67,4 @@ it("未行军的急行令随实际回合结清，额外回合按新骰点行军"
   pinDice(engine, "march", [1]);
   engine.submitCommand({ type: "rollAndMove" });
   expect(engine.presentation.lastMove?.traversed).toHaveLength(1);
-});
-
-it("满体不可出军粮，补给封顶且对其他座位公布实补量", () => {
-  const hand = ["军粮", "军粮", "急行令"];
-  const engine = prepareHand(hand);
-  const seat = engine.activeIndex;
-  const opponent = 1 - seat;
-  const rations = { type: "useJinnang", cardId: "军粮", handIndex: 0 } as const;
-  expect(engine.choicesFor().find(({ handIndex }) => handIndex === 0)).toMatchObject({
-    available: false,
-    reason: "体力已满",
-  });
-  engine.submitCommand(rations);
-  expect(engine.activePlayer.jinnangHand).toEqual(hand);
-  expect(engine.gameEvents.some(({ kind }) => kind === "staminaChanged")).toBe(false);
-
-  setStamina(engine, seat, 84);
-  setStamina(engine, opponent, 70);
-  const replica = seatReplicaForTest(engine, opponent);
-  for (const [delta, stamina] of [
-    [10, 94],
-    [6, 100],
-  ]) {
-    engine.submitCommand(rations);
-    expect(engine.gameEvents.find(({ kind }) => kind === "staminaChanged")).toMatchObject({
-      seat,
-      delta,
-      reason: "jinnang",
-    });
-    applySeatEventsForTest(replica, engine, opponent);
-    expect(replica.snapshot.players[seat].stamina).toBe(stamina);
-  }
-  expect(replica.snapshot.players[opponent].stamina).toBe(70);
-  expect(engine.activePlayer.jinnangHand).toEqual(["急行令"]);
 });

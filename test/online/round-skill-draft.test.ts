@@ -13,7 +13,7 @@ async function playDraft(firstSeat: number) {
     const held = [
       ["jixing", "yuli", "zhijin"],
       ["jixing", "yuli", "zhijin"],
-      ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"],
+      ["jixing", "yuli", "zhijin", "chubianbujing", "shengougolei"],
     ];
     for (const [seat, skills] of held.entries()) for (const id of skills) game.gainSkill(seat, id);
     armPhase(game, {

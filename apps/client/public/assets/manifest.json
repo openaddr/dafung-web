@@ -250,14 +250,6 @@
     "fetched_at": "2026-10-31",
     "review_required": false
   },
-  "jinnang:duel": {
-    "path": "assets/jinnang/duel.webp",
-    "source": "https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-duel.webp",
-    "license": "项目生成素材，随本项目使用",
-    "author": "ImageGen（#1410 完整小场景）",
-    "fetched_at": "2026-11-20",
-    "review_required": false
-  },
   "jinnang:delay": {
     "path": "assets/jinnang/delay.webp",
     "source": "https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-delay.webp",
@@ -560,14 +552,6 @@
     "fetched_at": "2026-11-29",
     "review_required": false
   },
-  "jinnang:v27-duel": {
-    "path": "assets/jinnang/v27-duel.webp",
-    "source": "match-ui-review-v27.html :: line 1172",
-    "license": "项目原型素材，随本项目使用",
-    "author": "对局 UI V27 原型（WebP 原字节）",
-    "fetched_at": "2026-11-29",
-    "review_required": false
-  },
   "jinnang:v27-delay": {
     "path": "assets/jinnang/v27-delay.webp",
     "source": "match-ui-review-v27.html :: line 1173",
@@ -714,7 +698,7 @@
   },
   "jinnang:stone-shot": {
     "path": "assets/jinnang/stone-shot.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -722,7 +706,7 @@
   },
   "jinnang:ram": {
     "path": "assets/jinnang/ram.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -730,15 +714,7 @@
   },
   "jinnang:march-order": {
     "path": "assets/jinnang/march-order.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
-    "license": "项目生成素材，随本项目使用",
-    "author": "OpenAI ImageGen",
-    "fetched_at": "2026-12-04",
-    "review_required": false
-  },
-  "jinnang:rations": {
-    "path": "assets/jinnang/rations.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -746,7 +722,7 @@
   },
   "jinnang:siege-order": {
     "path": "assets/jinnang/siege-order.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -754,7 +730,7 @@
   },
   "jinnang:fortify": {
     "path": "assets/jinnang/fortify.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -762,7 +738,7 @@
   },
   "jinnang:city-mend": {
     "path": "assets/jinnang/city-mend.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -770,7 +746,7 @@
   },
   "jinnang:reinforce": {
     "path": "assets/jinnang/reinforce.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -794,7 +770,7 @@
   },
   "jinnang:purify": {
     "path": "assets/jinnang/purify.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「九种锦囊画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「城池与行军锦囊画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-04",
@@ -802,15 +778,7 @@
   },
   "skill:huogong": {
     "path": "assets/skills/huogong.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
-    "license": "项目生成素材，随本项目使用",
-    "author": "OpenAI ImageGen",
-    "fetched_at": "2026-12-06",
-    "review_required": false
-  },
-  "skill:qingnang": {
-    "path": "assets/skills/qingnang.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -818,7 +786,7 @@
   },
   "skill:jixing": {
     "path": "assets/skills/jixing.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -826,7 +794,7 @@
   },
   "skill:yuli": {
     "path": "assets/skills/yuli.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -834,7 +802,7 @@
   },
   "skill:zhijin": {
     "path": "assets/skills/zhijin.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -842,7 +810,7 @@
   },
   "skill:delongwangshu": {
     "path": "assets/skills/delongwangshu.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -850,15 +818,7 @@
   },
   "skill:shengougolei": {
     "path": "assets/skills/shengougolei.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
-    "license": "项目生成素材，随本项目使用",
-    "author": "OpenAI ImageGen",
-    "fetched_at": "2026-12-06",
-    "review_required": false
-  },
-  "skill:taoguangyanghui": {
-    "path": "assets/skills/taoguangyanghui.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -866,7 +826,7 @@
   },
   "skill:chubianbujing": {
     "path": "assets/skills/chubianbujing.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -874,23 +834,7 @@
   },
   "skill:suifeng": {
     "path": "assets/skills/suifeng.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
-    "license": "项目生成素材，随本项目使用",
-    "author": "OpenAI ImageGen",
-    "fetched_at": "2026-12-06",
-    "review_required": false
-  },
-  "skill:fangzhu": {
-    "path": "assets/skills/fangzhu.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
-    "license": "项目生成素材，随本项目使用",
-    "author": "OpenAI ImageGen",
-    "fetched_at": "2026-12-06",
-    "review_required": false
-  },
-  "skill:xingshang": {
-    "path": "assets/skills/xingshang.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",
@@ -898,7 +842,7 @@
   },
   "skill:yingzi": {
     "path": "assets/skills/yingzi.webp",
-    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「十三项技能画心」",
+    "source": "OpenAI ImageGen。生成记录见 CREDITS.md「技能画心」",
     "license": "项目生成素材，随本项目使用",
     "author": "OpenAI ImageGen",
     "fetched_at": "2026-12-06",

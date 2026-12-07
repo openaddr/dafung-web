@@ -3,7 +3,14 @@ import { afterEach, expect, it, spyOn } from "bun:test";
 import { linkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
+import {
+  armLanding,
+  armPhase,
+  giveJinnang,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import {
   dispatchInbound,
   submissionMsg,
@@ -60,7 +67,7 @@ async function playingRoom(options?: Parameters<typeof registryFor>[1]) {
       engine.currentSetupPlayerIndex,
       engine.offeredCapitals[0],
     );
-  giveJinnang(engine, 0, ["连环计", "连环计"]);
+  giveJinnang(engine, 0, ["兵粮寸断", "兵粮寸断"]);
   giveJinnang(engine, 1, []);
   giveJinnang(engine, 2, []);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -80,14 +87,18 @@ function submission(
 
 it("同一提交并发到达、落盘后重启再投均取回首次受理；同号改载荷不能替换原回执", async () => {
   const { registry, room, roomId, persistence, engine } = await playingRoom();
-  const first = submission(room, 0, "开选", { type: "useJinnang", cardId: "连环计", handIndex: 1 });
+  const first = submission(room, 0, "开选", {
+    type: "useJinnang",
+    cardId: "兵粮寸断",
+    handIndex: 1,
+  });
   const [accepted, duplicate] = await Promise.all([
     registry.submitFromSeat(roomId, 0, first),
     registry.submitFromSeat(roomId, 0, first),
   ]);
   expect(accepted.outcome).toBe("accepted");
   expect(duplicate).toEqual(accepted);
-  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
+  expect(engine.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 1 });
   const oldPoint = first.decisionPoint;
   const nextPoint = seatDecisionPointOf(room, 0);
   expect(nextPoint).not.toBe(oldPoint);
@@ -97,7 +108,7 @@ it("同一提交并发到达、落盘后重启再投均取回首次受理；同�
   expect(seatDecisionPointOf(restored, 0)).toBe(nextPoint);
   const differentPayload: PlayerSubmission = {
     ...first,
-    cmd: { type: "useJinnang", cardId: "连环计", handIndex: 0 },
+    cmd: { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0 },
   };
   expect(await rebooted.submitFromSeat(roomId, 0, differentPayload)).toMatchObject({
     outcome: "rejected",
@@ -109,7 +120,11 @@ it("同一提交并发到达、落盘后重启再投均取回首次受理；同�
 
 it("上行把回执只发给连接座位，诊断请求号可换；旧命令不能替代原决策点", async () => {
   const { registry, room, roomId, engine } = await playingRoom();
-  const open = submission(room, 0, "选牌", { type: "useJinnang", cardId: "连环计", handIndex: 1 });
+  const open = submission(room, 0, "选牌", {
+    type: "useJinnang",
+    cardId: "兵粮寸断",
+    handIndex: 1,
+  });
   const replies: ServerMsg[] = [];
   const send = (raw: string, seat: number) =>
     dispatchInbound(
@@ -157,7 +172,7 @@ it("上行把回执只发给连接座位，诊断请求号可换；旧命令不�
     ok: false,
     reason: "unknownShape",
   });
-  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
+  expect(engine.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 1 });
   await send(submissionMsg(open, 9), 0);
   expect(replies.pop()).toEqual({ ...accepted, requestId: 9 });
 });
@@ -177,19 +192,23 @@ it("内存入座和提交后的校准各自只拿本席手牌", async () => {
       (stream) => stream.filter((msg) => msg.type === "snapshot").at(-1)!.players[0].jinnangHand,
     );
   }
-  expect(ownHands()).toEqual([["连环计", "连环计"], []]);
+  expect(ownHands()).toEqual([["兵粮寸断", "兵粮寸断"], []]);
   for (const stream of messages) stream.length = 0;
-  const open = submission(room, 0, "选牌", { type: "useJinnang", cardId: "连环计", handIndex: 1 });
+  const open = submission(room, 0, "选牌", {
+    type: "useJinnang",
+    cardId: "兵粮寸断",
+    handIndex: 1,
+  });
   await registry.submitFromSeat(roomId, 0, open, () => registry.transportBroadcast(roomId));
   registry.flushTransportNow(roomId);
-  expect(ownHands()).toEqual([["连环计", "连环计"], []]);
+  expect(ownHands()).toEqual([["兵粮寸断", "兵粮寸断"], []]);
 });
 
 it("写盘失败可原样重试，原房间文件在下次原子替换前保持完整", async () => {
   const { registry, room, roomId, persistence, engine, dir } = await playingRoom();
-  const pick = submission(room, 0, "选择连环计", {
+  const pick = submission(room, 0, "选择兵粮寸断", {
     type: "useJinnang",
-    cardId: "连环计",
+    cardId: "兵粮寸断",
     handIndex: 1,
   });
   // 硬链保留当前已提交文件；就地截断重写会破坏这份旧版本。
@@ -207,26 +226,30 @@ it("写盘失败可原样重试，原房间文件在下次原子替换前保持�
   expect(engine.pendingJinnang).toBeNull();
   expect(seatDecisionPointOf(room, 0)).toBe(pick.decisionPoint);
   expect((await registry.submitFromSeat(roomId, 0, pick)).outcome).toBe("accepted");
-  expect(engine.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 1 });
+  expect(engine.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 1 });
   expect(readFileSync(previous, "utf8")).toBe(oldFile);
 });
 
-it("连环计拼点保存失败后重试使用同一对钉骰，成功才消费", async () => {
+it("决胜拼点保存失败后重试仍使用同一组钉骰，成功才消费", async () => {
   const { registry, room, roomId, persistence, engine } = await playingRoom();
-  pinDice(engine, "duel", [6, 1, 2, 3]);
-  const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
-  await registry.submitFromSeat(roomId, 0, submission(room, 0, "选牌", card));
-  const play = submission(room, 0, "出牌", { ...card, targets: [2, 1] });
+  const tile = engine.board.tiles.find(({ propertyId }) => engine.findOwner(propertyId) === null)!;
+  placePlayer(engine, 0, tile.index);
+  armPhase(engine, { turnPhase: "AwaitingDecision" });
+  armLanding(engine, { kind: "PropertyAvailable", propertyId: tile.propertyId });
+  for (const seat of [1, 2]) setCash(engine, seat, engine.targetNetWorth);
+  pinDice(engine, "duel", [6, 1, 2]);
+  const finish = submission(room, 0, "结束回合", { type: "endDecision" });
   const fail = spyOn(persistence, "save").mockImplementationOnce(() => {
-    throw new Error("保存拼点失败");
+    throw new Error("保存决胜失败");
   });
   try {
-    await expect(registry.submitFromSeat(roomId, 0, play)).rejects.toThrow("保存拼点失败");
+    await expect(registry.submitFromSeat(roomId, 0, finish)).rejects.toThrow("保存决胜失败");
   } finally {
     fail.mockRestore();
   }
-  expect(engine.players[0].jinnangHand).toHaveLength(2);
-  expect(await registry.submitFromSeat(roomId, 0, play)).toMatchObject({ outcome: "accepted" });
+  expect(engine.turnPhase).toBe("AwaitingDecision");
+  expect(engine.winner).toBeNull();
+  expect(await registry.submitFromSeat(roomId, 0, finish)).toMatchObject({ outcome: "accepted" });
   expect(engine.gameEvents).toContainEqual(
     expect.objectContaining({
       kind: "duelResolved",
@@ -237,7 +260,7 @@ it("连环计拼点保存失败后重试使用同一对钉骰，成功才消费"
       winnerSeat: 1,
     }),
   );
-  expect(engine.players[0].jinnangHand).toHaveLength(1);
+  expect(engine.winner?.id).toBe("p1");
   expect(engine.dice.rollDie()).toBe(2);
 });
 
@@ -249,7 +272,7 @@ it("已保存的出牌仍在日志写入失败时下行并启动反应窗", asyn
     },
   });
   giveJinnang(engine, 1, ["识破诡计"]);
-  const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
+  const card = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 1 } as const;
   await registry.submitFromSeat(roomId, 0, submission(room, 0, "起手", card));
   failLog = true;
   const errors = spyOn(console, "error").mockImplementation(() => {});
@@ -258,7 +281,7 @@ it("已保存的出牌仍在日志写入失败时下行并启动反应窗", asyn
     const result = await registry.submitFromSeat(
       roomId,
       0,
-      submission(room, 0, "确认目标", { ...card, targets: [1, 2] }),
+      submission(room, 0, "确认目标", { ...card, targets: [1] }),
       () => {
         opened.push(engine.pendingReaction!.seq);
         expect(reactionTimingOf(room).remainingMs).toBeGreaterThan(0);
@@ -334,11 +357,11 @@ it("权威时钟到期但回调未执行时拒绝首次应答，原回执不变�
 
 it("取消重开的目标段拒收旧指令，重启保留非法目标与有效出牌的原回执", async () => {
   const { room, roomId, registry, persistence, engine } = await playingRoom();
-  const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
+  const card = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 1 } as const;
   const act = (id: string, fields: { cancel?: boolean } = {}) =>
     registry.submitFromSeat(roomId, 0, submission(room, 0, id, { ...card, ...fields }));
   await act("选牌");
-  const late = submission(room, 0, "旧目标段", { ...card, targets: [1, 2] });
+  const late = submission(room, 0, "旧目标段", { ...card, targets: [1] });
   await act("取消", { cancel: true });
   await act("重选");
   expect(await registry.submitFromSeat(roomId, 0, late)).toMatchObject({
@@ -352,7 +375,7 @@ it("取消重开的目标段拒收旧指令，重启保留非法目标与有效�
     reason: expect.stringContaining("命令与当前操作步骤不符"),
   });
   expect(engine.players[0].jinnangHand).toHaveLength(2);
-  const complete = submission(room, 0, "最终出牌", { ...card, targets: [1, 2] });
+  const complete = submission(room, 0, "最终出牌", { ...card, targets: [1] });
   expect(complete.decisionPoint).toBe(illegal.decisionPoint);
   const logOffset = projectSeatSummary(engine, 0).log.length;
   await expect(
@@ -367,7 +390,7 @@ it("取消重开的目标段拒收旧指令，重启保留非法目标与有效�
     outcome: "accepted",
     logOffset,
   });
-  expect(rebooted.get(roomId)!.engine!.players[0].jinnangHand).toEqual(["连环计"]);
+  expect(rebooted.get(roomId)!.engine!.players[0].jinnangHand).toEqual(["兵粮寸断"]);
 });
 
 it("代答保存失败保留原反应窗和截止，重试只结算一次", async () => {
@@ -489,16 +512,13 @@ it("受问席提交收回托管后取回原反应窗授权与剩余时间", asyn
 
 it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留手牌和新窗机会", async () => {
   const { room, roomId, registry, engine } = await playingRoom();
-  giveJinnang(engine, 0, ["军情密探", "连环计"]);
+  giveJinnang(engine, 0, ["军情密探", "横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
   giveJinnang(engine, 2, ["识破诡计"]);
-  const card = { type: "useJinnang", cardId: "连环计", handIndex: 1 } as const;
-  for (const [step, targets] of [undefined, [1, 2]].entries())
-    await registry.submitFromSeat(
-      roomId,
-      0,
-      submission(room, 0, `出牌步骤${step}`, { ...card, targets }),
-    );
+  const levy = { type: "useJinnang", cardId: "横征暴敛", handIndex: 1 } as const;
+  expect(
+    await registry.submitFromSeat(roomId, 0, submission(room, 0, "横征暴敛", levy)),
+  ).toMatchObject({ outcome: "accepted" });
   const counter = submission(room, 1, "识破", {
     type: "respondReaction",
     seat: 1,

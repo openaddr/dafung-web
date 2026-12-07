@@ -16,9 +16,6 @@ const clips = {
   },
   marchStart: { kind: "mix", file: "march-start.ogg" },
   haltLatch: { kind: "mix", file: "halt-latch.ogg" },
-  staminaHit: { kind: "mix", file: "stamina-hit.ogg" },
-  staminaRecover: { kind: "mix", file: "stamina-recover.ogg" },
-  exhaustionDrum: { kind: "mix", file: "exhaustion-drum.ogg" },
   coin: {
     kind: "recording",
     file: "coin-drop.ogg",

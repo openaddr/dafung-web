@@ -9,7 +9,6 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -86,14 +85,12 @@ describe("关中图城池落格", () => {
     const mover = e.activePlayer;
     expect(mover.capitalIndex).toBe(wolong.index);
     const { cash, jinnangHandCount } = mover;
-    setStamina(e, e.activeIndex, 40);
 
     march(e, wolong.index - 1, steps);
 
     expect(mover).toMatchObject({
       position: wolong.index,
       cash: cash + 1000,
-      stamina: 70,
       jinnangHandCount: jinnangHandCount + 1,
     });
     expect(e.activePlayer).not.toBe(mover);

@@ -20,7 +20,7 @@ import { OnlineClient } from "../../scripts/online-client";
 import { FaultProxy } from "../../scripts/fault-proxy";
 import { MAP } from "../../scripts/engine-helpers";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
-import { armPhase, giveJinnang, setStamina } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import {
@@ -115,11 +115,22 @@ async function recoveryFixture(roomsDir: string, pendingAutoPilot = false) {
     );
   if (pendingAutoPilot) {
     armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-    giveJinnang(engine, 0, ["连环计"]);
-    setStamina(engine, 1, 8);
-    for (const seat of [1, 2]) giveJinnang(engine, seat, ["识破诡计"]);
-    await registry.applyCommand(roomId, { type: "useJinnang", cardId: "连环计" });
-    await registry.applyCommand(roomId, { type: "useJinnang", cardId: "连环计", targets: [1, 2] });
+    const center = engine.board.tiles.find(({ index }) =>
+      [1, 2].every((step) => {
+        const tile = engine.board.at((index + step) % engine.board.count);
+        return engine.findOwner(tile.propertyId) === null;
+      }),
+    )!;
+    for (const seat of [1, 2]) {
+      const hit = engine.board.at((center.index + seat) % engine.board.count);
+      grantProperty(engine, seat, hit.propertyId, 3);
+      setDefense(engine, seat, hit.propertyId, 1);
+      giveJinnang(engine, seat, ["识破诡计"]);
+    }
+    const fire = { type: "useJinnang", cardId: "火烧连营" } as const;
+    giveJinnang(engine, 0, [fire.cardId]);
+    await registry.applyCommand(roomId, fire);
+    await registry.applyCommand(roomId, { ...fire, targets: [center.index] });
     // 模拟托管已保存、下一拍代答前进程中断，归档仍欠最后一行。
     const record = persistence.load(roomId)!;
     persistence.save({ ...record, autoPilot: [1] });
@@ -311,7 +322,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       ws.sendSubmission({
         ...late,
         submissionId: "迟到出牌",
-        cmd: { type: "useJinnang", cardId: "连环计", handIndex: 0 },
+        cmd: { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0 },
       });
       expect(await receipt("迟到操作回执")).toMatchObject({
         submissionId: "迟到出牌",
@@ -407,8 +418,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
     }
   });
 
-  it("连环计私有步骤不外发，公开出牌在丢回执重启后只结算一次", async () => {
-    const created = await post("/room/new", { seats: 3, seed: 41_777 });
+  it("兵粮寸断私有步骤不外发，公开出牌在丢回执重启后只结算一次", async () => {
+    const created = await post("/room/new", { seats: 3, seed: 1488 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostAuth = { roomId, seatToken: created.seatToken as string };
@@ -456,7 +467,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const publicAnchor = await playing(observer);
       const ready = await playing(actor);
       expect(ready.choices).toContainEqual(
-        expect.objectContaining({ id: "连环计", handIndex: 0, available: true }),
+        expect.objectContaining({ id: "兵粮寸断", handIndex: 0, available: true }),
       );
       const openingHand = ready.players[2].jinnangHand;
       if (openingHand === undefined) throw new Error("开局摘要缺少出牌席手牌");
@@ -469,7 +480,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       };
       const publicDebug = await readDebug();
       let point = ready.decisionPoint;
-      const card = { type: "useJinnang", cardId: "连环计", handIndex: 0 } as const;
+      const card = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0 } as const;
       const encode = (submissionId: string, cmd: PlayerSubmission["cmd"]) => {
         if (point === null) throw new Error("缺少出牌决策点");
         return submissionMsg({ roomId, seat: 2, submissionId, decisionPoint: point, cmd });
@@ -516,7 +527,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const resumed = await connect(0);
       const resumeAnchor = await playing(resumed);
       expect(resumeAnchor).toEqual(publicAnchor);
-      const finalPlay = encode("出牌", { ...card, targets: [1, 0] });
+      const finalPlay = encode("出牌", { ...card, targets: [0] });
       proxy.setDropEveryN("toClient", 1);
       actor.sendRaw(finalPlay);
       const announcement = await resumed.waitFor(
@@ -528,8 +539,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(announcement.events).toContainEqual(
         expect.objectContaining({
           kind: "jinnangAnnounced",
-          cardId: "连环计",
-          targetSeats: [0, 1],
+          cardId: "兵粮寸断",
+          targetSeats: [0],
         }),
       );
       const opened = await resumed.waitSnapshot(
@@ -540,7 +551,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(opened.log.slice(0, resumeAnchor.log.length)).toEqual(resumeAnchor.log);
       expect(opened.log.slice(resumeAnchor.log.length)).toEqual([
         expect.objectContaining({
-          detail: expect.stringContaining("reactionWindow kind=jinnang card=连环计"),
+          detail: expect.stringContaining("reactionWindow kind=jinnang card=兵粮寸断"),
         }),
       ]);
       expect(opened.players[2].jinnangHandCount).toBe(1);
@@ -554,13 +565,13 @@ describeSlow("server WS 命令回报与对局日志", () => {
           cmd: { type: "respondReaction", seat: 0, use: false },
         }),
       );
-      const log = await resumed.waitFor<GameLogMsg>(
-        (m) => m.type === "gameLog",
-        "手答日志尾段",
+      const settled = await resumed.waitSnapshot(
+        (snapshot) => snapshot.turnPhase !== "AwaitingReaction",
+        "手答后的座位摘要",
         2000,
       );
-      expect(log.offset).toBe(opened.log.length);
-      expect(log.lines).toContainEqual(
+      expect(settled.log.slice(0, opened.log.length)).toEqual(opened.log);
+      expect(settled.log.slice(opened.log.length)).toContainEqual(
         expect.objectContaining({
           detail: expect.stringContaining("reactionRespond "),
         }),
@@ -578,7 +589,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const recoveredActor = await connect(2);
       const afterRestart = await recoveredActor.waitSnapshot(null, "重启后的原座摘要", 2000);
       expect(afterRestart.players[2].jinnangHand).toEqual(remainingHand);
-      expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
+      expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "兵粮寸断")).toHaveLength(1);
       recoveredActor.sendRaw(finalPlay);
       expect(
         await recoveredActor.waitFor((m) => m.type === "submissionResult", "重发原回执", 2000),
@@ -589,7 +600,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       });
       const saved = new FileRoomPersistence(ROOMS_DIR).load(roomId)!.snapshot!;
       expect(saved.players[2].jinnangHand).toEqual(remainingHand);
-      expect(saved.jinnangDiscard.filter((cardId) => cardId === "连环计")).toHaveLength(1);
+      expect(saved.jinnangDiscard.filter((cardId) => cardId === "兵粮寸断")).toHaveLength(1);
     } finally {
       for (const peer of peers) peer.close();
       proxy.stop();
@@ -598,7 +609,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("联机日志从校准锚连续下行，重连归座后继续交付至解散", async () => {
     // 客席首动，持横征暴敛并有后续可用选项，结束出牌后落在无主城。
-    const created = await post("/room/new", { seats: 2, seed: 2_899 });
+    const created = await post("/room/new", { seats: 2, seed: 87 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostToken = created.seatToken as string;

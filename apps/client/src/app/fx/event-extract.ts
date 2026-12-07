@@ -162,10 +162,6 @@ function propertyChangedEvent(
   };
 }
 
-function signed(n: number): string {
-  return `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
-}
-
 /** propertyId → 城名(数据 bug 当场炸出,零兜底)。 */
 function tileNameOfProperty(state: SeatPresentationState, propertyId: string): string {
   return state.board.at(tileOfProperty(state, propertyId)).name;
@@ -192,7 +188,7 @@ function cashChangeSound(
   ev: Extract<GameEvent, { kind: "cashChanged" }>,
   cursors: ExtractCursors,
 ): CashPresentationEvent["sound"] {
-  // 横征的收款方是一笔汇总，没有单个 counterpartSeat。连环计的国库款另行归账。
+  // 横征的收款方是一笔汇总，没有单个 counterpartSeat。
   const transfer = ev.counterpartSeat !== undefined || ev.reason === "levyAll";
   if (ev.delta === 0) return undefined;
   if (ev.delta < 0) return transfer ? undefined : "pay";
@@ -330,21 +326,6 @@ function marchEvent(
   };
 }
 
-/** 耗竭宣告使用归零一击的来源、降级和失城清单，城名按棋盘查得。 */
-function exhaustionTextOf(
-  state: SeatPresentationState,
-  ev: Extract<GameEvent, { kind: "exhaustionResolved" }>,
-): string {
-  const seat = eventSeat(state.players, ev);
-  const source = ev.sourceSeat === null ? "无" : guohaoOf(state, ev.sourceSeat);
-  const cities = [
-    ...ev.downgradedPropertyIds.map((id) => `「${tileNameOfProperty(state, id)}」降 1 级`),
-    ...ev.lostPropertyIds.map((id) => `「${tileNameOfProperty(state, id)}」失守`),
-  ];
-  const damage = cities.length > 0 ? `，外敌乘虚而入，${cities.join("、")}` : "";
-  return `${guohaoOf(state, seat)} 体力耗竭（伤害来源：${source}）${damage}，卧床休整 ${ev.restTurns} 回合`;
-}
-
 /** 只让当前出牌或主动技的即时结果接声。合并下行的下一动作不抢本动作的宣布。 */
 function hasImmediateResolution(
   events: readonly GameEvent[],
@@ -377,7 +358,6 @@ function hasImmediateResolution(
         if (ev.impact !== null) return true;
         break;
       case "cashChanged":
-      case "staminaChanged":
         if (ev.delta !== 0) return true;
         break;
       case "peekApplied":
@@ -453,12 +433,9 @@ export function extractBatchEvents(
   if (pendingInspection !== null) {
     tokens[pendingInspection.seat].position = pendingInspection.tileIndex;
   }
-  // 用批末公开读数扣除本批各实际增减，恢复批首体力。逐项播放时再向前推进。
-  const staminaBySeat = state.players.map(({ stamina }) => stamina);
   for (const ev of events) {
     // 本批稍后破产的棋子在那之前仍占槽。
     if (ev.kind === "playerBankrupt") tokens[eventSeat(state.players, ev)].isBankrupt = false;
-    if (ev.kind === "staminaChanged") staminaBySeat[eventSeat(state.players, ev)] -= ev.delta;
   }
   const tokenAnchor = (seat: number): BoardPos => {
     const token = tokens[seat];
@@ -654,8 +631,7 @@ export function extractBatchEvents(
             sound: null,
           });
         }
-        if (ev.origin === "normal") break; // 外敌乘虚的城声交给耗竭结算。
-        if (ev.origin === "fireWall" || ev.impact === "conquest") break;
+        if (ev.origin === "normal" || ev.origin === "fireWall" || ev.impact === "conquest") break;
         if (ev.origin === "burning" && ev.impact === "hit") break;
         events_.push({ kind: "cityDamageSound", event: CITY_DAMAGE_SOUND[ev.impact] });
         break;
@@ -845,24 +821,18 @@ export function extractBatchEvents(
         break;
       }
       case "skillActivated": {
-        // 沙盘显示金圈及火攻指向，右栏报出技能名称和实付费用。
         const seat = eventSeat(state.players, ev);
         const anchor = playerAnchor(state, seat);
+        const target = state.board.positionOf(ev.targetTileIndex);
         events_.push({ kind: "landPulse", tileIndex: anchor.atTile, x: anchor.x, y: anchor.y });
-        if (ev.skillKind === "fireBlast") {
-          const to = state.board.positionOf(ev.targetTileIndex);
-          events_.push({
-            kind: "skillPointed",
-            playerId: state.players[seat].id,
-            lines: [{ x1: anchor.x, y1: anchor.y, x2: to.x, y2: to.y }],
-          });
-        }
-        const cost = ev.skillKind === "relief" ? ` · 付 ${formatMoney(ev.cost)}` : "";
+        events_.push({
+          kind: "skillPointed",
+          playerId: state.players[seat].id,
+          lines: [{ x1: anchor.x, y1: anchor.y, x2: target.x, y2: target.y }],
+        });
         note(
-          `${guohaoOf(state, seat)} 发动「${activeSkillDefOf(ev.skillId).name}」${cost}`,
-          ev.skillKind !== "relief" && !hasImmediateResolution(events, i, selfSeat)
-            ? "jinnangAnnounce"
-            : undefined,
+          `${guohaoOf(state, seat)} 发动「${activeSkillDefOf(ev.skillId).name}」`,
+          hasImmediateResolution(events, i, selfSeat) ? undefined : "jinnangAnnounce",
         );
         break;
       }
@@ -978,63 +948,6 @@ export function extractBatchEvents(
         if (cardCue !== undefined) events_.push(cardCue);
         break;
       }
-      case "skillChoiceAnswered": {
-        const seat = eventSeat(state.players, ev);
-        const owner = guohaoOf(state, seat);
-        const skill = skillById(ev.skillId).name;
-        let text = `${owner}暂不发「${skill}」`;
-        if (ev.targetSeat !== null) {
-          if (ev.skipTurns === null) throw new Error("技能发动事件缺少目标跳过回合数");
-          const target = eventSeatPlayer(state.players, ev.targetSeat, ev.kind);
-          text = `${owner}发动「${skill}」 · ${target.guohao}待跳过 ${ev.skipTurns} 回合`;
-        }
-        note(text);
-        break;
-      }
-      case "staminaChanged": {
-        const seat = eventSeat(state.players, ev);
-        if (ev.delta === 0) {
-          if (ev.reason === "skillRelief") note(`${guohaoOf(state, seat)} 体力 +0`);
-          break;
-        }
-        const before = staminaBySeat[seat];
-        const after = before + ev.delta;
-        staminaBySeat[seat] = after;
-        const cashCoversSupply =
-          ev.reason === "supply" &&
-          events.some(
-            (cash) =>
-              cash.kind === "cashChanged" &&
-              cash.reason === "supply" &&
-              cash.delta > 0 &&
-              cash.seat === seat &&
-              cash.round === ev.round &&
-              cash.turn === ev.turn,
-          );
-        const sound =
-          ev.depletes || cashCoversSupply
-            ? undefined
-            : ev.delta < 0
-              ? "staminaHit"
-              : "staminaRecover";
-        const guohao = guohaoOf(state, seat);
-        const text =
-          ev.reason === "rest"
-            ? `${guohao}休整期满 · 体力 ${before} → ${after}`
-            : ev.depletes
-              ? `${guohao}体力 ${before} → ${after}`
-              : `${guohao} 体力 ${signed(ev.delta)}`;
-        note(text, sound);
-        break;
-      }
-      case "exhaustionResolved": {
-        note(exhaustionTextOf(state, ev));
-        events_.push({
-          kind: "staminaExhausted",
-          citySound: ev.strongestImpact === null ? null : CITY_DAMAGE_SOUND[ev.strongestImpact],
-        });
-        break;
-      }
       case "jinnangDrawn": {
         const seat = eventSeat(state.players, ev);
         const ownDraw = seat === selfSeat;
@@ -1066,10 +979,6 @@ export function extractBatchEvents(
       }
       case "jinnangExhausted": {
         note("锦囊已空");
-        break;
-      }
-      case "turnSkipped": {
-        note(`${guohaoOf(state, eventSeat(state.players, ev))} 跳过一回合`);
         break;
       }
       case "turnDrawSkipped": {

@@ -145,27 +145,6 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     render(0.182, (out) => {
       mixRecording(out, "audio:wood-latch", 0.001, 0.182, 0.22, { lowPassHz: 3000, releaseMs: 50 });
     }),
-  staminaHit: () =>
-    render(0.118, (out) => {
-      mixRecording(out, "audio:bass-drum", 0.065, 0.118, 0.105, { speed: 1.18, lowPassHz: 1240 });
-    }),
-  staminaRecover: () =>
-    render(0.188, (out) => {
-      mixRecording(out, "audio:singing-bowl", 0.037, 0.128, 0.31, { speed: 0.84, releaseMs: 50 });
-      mixRecording(out, "audio:singing-bowl", 0.037, 0.128, 0.34, {
-        speed: 1.13,
-        offset: 0.06,
-        releaseMs: 60,
-      });
-    }),
-  exhaustionDrum: () =>
-    render(0.314, (out) => {
-      mixRecording(out, "audio:bass-drum", 0.056, 0.314, 0.19, {
-        speed: 0.82,
-        lowPassHz: 1300,
-        releaseMs: 85,
-      });
-    }),
   pay: () =>
     render(0.204, (out) => {
       mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.37, {

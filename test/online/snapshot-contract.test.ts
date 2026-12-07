@@ -78,38 +78,38 @@ function armBuyDecision(e: GameEngine): { tileIndex: number; propertyId: string 
 }
 
 describe("权威快照契约", () => {
-  it("换技后恢复各席的冷却、标记、获得历史以及下一组候选", () => {
+  it("换技后恢复各席冷却、获得历史以及下一组候选", () => {
     const source = makeEngine(7);
-    armHeldSkill(source, 0, "qingnang", { lastFiredRound: 1, marks: 0 });
-    armHeldSkill(source, 0, "fangzhu", { lastFiredRound: null, marks: 42 });
+    armHeldSkill(source, 0, "delongwangshu", { lastFiredRound: 1 });
+    armHeldSkill(source, 0, "chubianbujing", { lastFiredRound: null });
     source.gainSkill(0, "yingzi");
     source.gainSkill(0, "suifeng");
     source.gainSkill(0, "zhijin");
     source.replaceSkill(0, "yingzi", "huogong");
-    source.gainSkill(1, "qingnang");
+    source.gainSkill(1, "delongwangshu");
 
     const restored = makeEngine(1);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(source.snapshot())));
     expect(() => restored.gainSkill(0, "yuli")).toThrow(/最多持有 5/);
     expect(() => restored.replaceSkill(0, "yingzi", "yuli")).toThrow(/未持有/);
-    expect(() => restored.replaceSkill(0, "qingnang", "yingzi")).toThrow(/本局已获得/);
+    expect(() => restored.replaceSkill(0, "delongwangshu", "yingzi")).toThrow(/本局已获得/);
     expect(restored.players[0].heldSkills).toEqual([
-      { skillId: "qingnang", lastFiredRound: 1, marks: 0 },
-      { skillId: "fangzhu", lastFiredRound: null, marks: 42 },
-      { skillId: "huogong", lastFiredRound: null, marks: 0 },
-      { skillId: "suifeng", lastFiredRound: null, marks: 0 },
-      { skillId: "zhijin", lastFiredRound: null, marks: 0 },
+      { skillId: "delongwangshu", lastFiredRound: 1 },
+      { skillId: "chubianbujing", lastFiredRound: null },
+      { skillId: "huogong", lastFiredRound: null },
+      { skillId: "suifeng", lastFiredRound: null },
+      { skillId: "zhijin", lastFiredRound: null },
     ]);
     expect(restored.players[0].learnedSkillIds).toEqual([
-      "qingnang",
-      "fangzhu",
+      "delongwangshu",
+      "chubianbujing",
       "yingzi",
       "suifeng",
       "zhijin",
       "huogong",
     ]);
     expect(restored.players[1].heldSkills).toEqual([
-      { skillId: "qingnang", lastFiredRound: null, marks: 0 },
+      { skillId: "delongwangshu", lastFiredRound: null },
     ]);
     expect(restored.drawSkillCandidates(0)).toEqual(source.drawSkillCandidates(0));
   });

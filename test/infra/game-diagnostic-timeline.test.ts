@@ -27,7 +27,6 @@ it("时间线淘汰整条记录后保留重建起点，迟到的接收证据按�
       treasureVisitor: null,
       pendingJinnang: null,
       pendingSkill: null,
-      skillChoice: null,
     },
     interaction: {
       seat: 0,
@@ -42,7 +41,6 @@ it("时间线淘汰整条记录后保留重建起点，迟到的接收证据按�
       capital: "hidden",
       jinnang: "hidden",
       reaction: "hidden",
-      skillChoice: "hidden",
       decisionScroll: "hidden",
       target: null,
       peeking: false,

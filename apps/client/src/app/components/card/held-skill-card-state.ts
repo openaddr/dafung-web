@@ -1,5 +1,5 @@
 import type { HeldSkill } from "@dafung/core/engine/held-skills";
-import { isTriggerSkill, skillById, skillCooldownLeft } from "@dafung/core/engine/skills";
+import { skillById, skillCooldownLeft } from "@dafung/core/engine/skills";
 
 export function heldSkillCardState(held: HeldSkill, round: number) {
   const skill = skillById(held.skillId);
@@ -8,7 +8,5 @@ export function heldSkillCardState(held: HeldSkill, round: number) {
     skill,
     cooldownLeft:
       period === undefined ? undefined : skillCooldownLeft(round, held.lastFiredRound, period),
-    marks:
-      isTriggerSkill(skill) && (skill.fireResetsMarks || held.marks > 0) ? held.marks : undefined,
   };
 }

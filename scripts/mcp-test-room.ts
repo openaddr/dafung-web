@@ -132,7 +132,6 @@ function decisionView({ snapshot, decisionOptions, ...interaction }: HeadlessPla
         capitalIndex: player.capitalIndex,
         cash: player.cash,
         netWorth: player.netWorth,
-        stamina: player.stamina,
         isBankrupt: player.isBankrupt,
         jinnangHandCount: player.jinnangHandCount,
       })),

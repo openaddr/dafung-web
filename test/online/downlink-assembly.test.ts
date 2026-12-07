@@ -28,10 +28,18 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
-import type { EventBatchMsg, PlayerSubmission, SnapshotMsg } from "@dafung/core/protocol/wire";
+import {
+  dispatchInbound,
+  submissionMsg,
+  type EventBatchMsg,
+  type PlayerSubmission,
+  type SnapshotMsg,
+  type ServerMsg,
+} from "@dafung/core/protocol/wire";
 
 /** 事件首部三件套(同 seat-projection.test 口径)。 */
 function ev<B extends GameEventBody>(seat: number | null, body: B): GameEvent {
@@ -125,66 +133,68 @@ describe("assembleDownlinkShot · 座位下行", () => {
     expect(snap.pendingReaction).toBeNull(); // 本批未折进引擎,挂起态为空属正常
   });
 
-  it("连环计的选目标授权只给决策席，出牌后全桌看见两位目标", async () => {
-    const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying(3);
+  it("兵粮寸断经真实提交私选目标，公开结算并折叠到座位副本", async () => {
+    const { reg, roomId, token, engine, summary } = await roomAtPlaying(3);
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      giveJinnang(engine, 0, ["连环计", "火烧连营", "连环计"]);
-      expect(summary(0).players[0].jinnangHand).toEqual(["连环计", "火烧连营", "连环计"]);
-      expect(summary(0).choices).toContainEqual(
-        expect.objectContaining({ id: "连环计", available: true }),
-      );
-      expect(summary(1).choices).toEqual([]);
-      expect(summary(1).decisionPoint).toBeNull();
-      const publicLog = summary(1).log;
-
-      const play = { type: "useJinnang", cardId: "连环计", handIndex: 2 } as const;
-      await submit(0, "选牌", play);
+      giveJinnang(engine, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
+      giveJinnang(engine, 1, ["急行令"]);
       const room = reg.get(roomId)!;
       const online = new Set([0, 1, 2]);
+      const actors = [0, 1].map((seat) => hydrateSeatReplica(summary(seat)));
+      const publicLog = summary(1).log;
+      const submit = async (submissionId: string, cmd: PlayerSubmission["cmd"]) => {
+        const { decisionPoint } = summary(0);
+        expect(decisionPoint).not.toBeNull();
+        const replies: ServerMsg[] = [];
+        const inbound = await dispatchInbound(
+          submissionMsg({ roomId, seat: 0, decisionPoint: decisionPoint!, submissionId, cmd }),
+          { submit: (request) => reg.submitFromSeat(roomId, 0, request) },
+          { sendCommandResult: (raw) => replies.push(JSON.parse(raw)) },
+        );
+        expect(inbound).toEqual({ ok: true });
+        expect(replies).toMatchObject([{ type: "submissionResult", outcome: "accepted" }]);
+      };
+      const play = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 2 } as const;
+      await submit("选牌", play);
+
       const privateStep = assembleDownlinkShot(room, online, 0, engine.gameEvents, false);
       expect(privateStep.events).not.toBeNull();
       const actorBatch: EventBatchMsg = JSON.parse(privateStep.events!);
-      const actor = summary(0);
-      expect(actorBatch.events).toEqual([
-        expect.objectContaining({
-          kind: "jinnangTargetStepChanged",
-          seat: 0,
-          pendingJinnang: actor.pendingJinnang,
-          choices: actor.choices,
-        }),
-      ]);
-      expect(actorBatch.decisionPoint).toBe(actor.decisionPoint);
-      for (const otherSeat of [1, 2]) {
-        expect(
-          assembleDownlinkShot(room, online, otherSeat, engine.gameEvents, false).events,
-        ).toBeNull();
-        expect(summary(otherSeat)).not.toHaveProperty("events");
-      }
-      expect(actor.pendingJinnang).toEqual({ cardId: "连环计", handIndex: 2 });
-      expect(actor.choices).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ targetSeat: 1, available: true }),
-          expect.objectContaining({ targetSeat: 2, available: true }),
-        ]),
+      applySeatEventBatch(actors[0], actorBatch);
+      expect(actors[0].snapshot.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 2 });
+      expect(actors[0].snapshot.choices).toContainEqual(
+        expect.objectContaining({ targetSeat: 1, available: true }),
       );
-      const other = summary(1);
-      expect(other.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 3 });
-      expect(other.choices).toEqual([]);
-      expect(other.pendingJinnang).toBeNull();
-      expect(other.log).toEqual(publicLog);
+      for (const seat of [1, 2]) {
+        expect(
+          assembleDownlinkShot(room, online, seat, engine.gameEvents, false).events,
+        ).toBeNull();
+        expect(summary(seat).decisionPoint).toBeNull();
+        expect(summary(seat).pendingJinnang).toBeNull();
+      }
+      expect(summary(1).log).toEqual(publicLog);
 
-      await submit(0, "确认两个目标", { ...play, targets: [2, 1] });
-      for (const seat of [0, 1]) {
+      const cash = engine.players.map((player) => player.cash);
+      await submit("确认目标", { ...play, targets: [1] });
+      for (const [seat, replica] of actors.entries()) {
         const shot = assembleDownlinkShot(room, online, seat, engine.gameEvents, true);
         const batch: EventBatchMsg = JSON.parse(shot.events!);
         const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
         expect(snapshot).not.toHaveProperty("events");
         const announced = batch.events.find((event) => event.kind === "jinnangAnnounced");
-        expect(announced).toMatchObject({ seat: 0, cardId: "连环计", targetSeats: [1, 2] });
+        expect(announced).toMatchObject({ seat: 0, cardId: "兵粮寸断", targetSeats: [1] });
         if (seat === 0) expect(announced).toHaveProperty("handIndex", 2);
         else expect(announced).not.toHaveProperty("handIndex");
+        applySeatEventBatch(replica, batch);
+        expect(replica.snapshot.players[1].skipNextDraw).toBe(true);
+        expect(replica.snapshot.players.map((player) => player.cash)).toEqual(cash);
+        expect(replica.snapshot.pendingDebt).toBeNull();
+        expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
+        expect(replica.snapshot.pendingJinnang).toBeNull();
       }
+      expect(actors[0].snapshot.players[0].jinnangHand).toEqual(["兵粮寸断", "火烧连营"]);
+      expect(engine.players[1].skipNextDraw).toBe(true);
     } finally {
       reg.dismissRoom(roomId, token);
     }
@@ -210,7 +220,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
       giveJinnang(engine, 0, ["军情密探"]);
-      giveJinnang(engine, 1, ["连环计", "火烧连营"]);
+      giveJinnang(engine, 1, ["兵粮寸断", "火烧连营"]);
       giveJinnang(engine, 2, []);
       const card = { type: "useJinnang", cardId: "军情密探", handIndex: 0 } as const;
       await submit(0, "选军情密探", card);
@@ -221,7 +231,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
         const peek = { kind: "peekApplied", viewerSeat: 0, targetSeat: 1 };
         expect(batch.events.find((event) => event.kind === "peekApplied")).toMatchObject({
           ...peek,
-          hand: seat === 0 ? ["连环计", "火烧连营"] : [],
+          hand: seat === 0 ? ["兵粮寸断", "火烧连营"] : [],
         });
         const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
         expect(snapshot.players[1]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
@@ -397,19 +407,21 @@ describe("assembleDownlinkShot · 座位下行", () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying();
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      engine.gainSkill(0, "qingnang");
-      const skill = { type: "useSkill", skillId: "qingnang" } as const;
+      engine.gainSkill(0, "huogong");
+      grantProperty(engine, 1, "prop-jinyang", 2);
+      placePlayer(engine, 0, 1);
+      const skill = { type: "useSkill", skillId: "huogong" } as const;
       const publicLog = summary(1).log;
-      await submit(0, "选择青囊", skill);
-      expect(summary(0).pendingSkill).toEqual({ skillId: "qingnang" });
+      await submit(0, "选择火攻", skill);
+      expect(summary(0).pendingSkill).toEqual({ skillId: "huogong" });
       const waiting = summary(1);
       expect(waiting.pendingSkill).toBeNull();
       expect(waiting.choices).toEqual([]);
       expect(waiting.log).toEqual(publicLog);
-      await submit(0, "作罢青囊", { ...skill, cancel: true });
+      await submit(0, "作罢火攻", { ...skill, cancel: true });
       expect(summary(1).log).toEqual(publicLog);
-      await submit(0, "重选青囊", skill);
-      await submit(0, "发动青囊", { ...skill, targets: [1] });
+      await submit(0, "重选火攻", skill);
+      await submit(0, "发动火攻", { ...skill, targets: [1] });
       const shot = assembleDownlinkShot(
         reg.get(roomId)!,
         new Set([0, 1]),
@@ -421,14 +433,15 @@ describe("assembleDownlinkShot · 座位下行", () => {
       expect(batch.events).toContainEqual(
         expect.objectContaining({
           kind: "skillActivated",
-          skillId: "qingnang",
-          targetSeat: 1,
+          skillId: "huogong",
+          targetTileIndex: 1,
         }),
       );
       expect(summary(1).log.slice(publicLog.length)).toContainEqual(
         expect.objectContaining({
           category: "skill",
-          detail: "skillActivate owner=p0 skill=qingnang kind=relief target=p1",
+          detail:
+            "skillActivate owner=p0 skill=huogong kind=fireBlast target=prop=prop-jinyang tile=1",
         }),
       );
     } finally {
@@ -623,43 +636,19 @@ const ALL_KIND_BODIES: GameEventBody[] = [
       damageRanking: [],
     },
   },
-  { kind: "skillGained", skillId: "qingnang", replacedSkillId: null },
+  { kind: "skillGained", skillId: "huogong", replacedSkillId: null },
   { kind: "playerBankrupt", creditorSeat: 1 },
   { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
-  { kind: "skillMarksChanged", skillId: "fangzhu", marks: 39 },
-  {
-    kind: "skillChoiceOpened",
-    choice: { skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
-    marks: 65,
-  },
-  {
-    kind: "skillChoiceAnswered",
-    skillId: "fangzhu",
-    targetSeat: 1,
-    skipTurns: 1,
-    remainingMarks: 0,
-    resumePhase: "Land",
-  },
   {
     kind: "skillActivated",
-    skillId: "qingnang",
-    skillKind: "relief",
-    targetSeat: 0,
-    cost: 100,
+    skillId: "huogong",
+    skillKind: "fireBlast",
+    targetPropertyId: "changan",
+    targetTileIndex: 0,
   },
   { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
   { kind: "jinnangReshuffled", count: 3 },
   { kind: "jinnangExhausted" },
-  { kind: "staminaChanged", delta: -15, reason: "damage" },
-  { kind: "turnSkipped" },
-  {
-    kind: "exhaustionResolved",
-    sourceSeat: 1,
-    downgradedPropertyIds: ["luoyang"],
-    lostPropertyIds: [],
-    strongestImpact: "demolished",
-    restTurns: 2,
-  },
   { kind: "jinnangTargetStepChanged", pendingJinnang: null, choices: [] },
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
@@ -681,7 +670,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "jinnangRestored", cardId: "横征暴敛" },
   { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
   { kind: "turnDrawSkipped" },
-  { kind: "peekApplied", viewerSeat: 0, targetSeat: 1, cardId: "军情密探", hand: ["连环计"] },
+  { kind: "peekApplied", viewerSeat: 0, targetSeat: 1, cardId: "军情密探", hand: ["兵粮寸断"] },
   {
     kind: "reactionOpened",
     seq: 1,

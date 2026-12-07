@@ -8,7 +8,7 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
 import { SKILLS } from "@dafung/core/engine/skills";
-import { hasUsableJinnang, skillOptionId } from "@dafung/core/engine/choices";
+import { skillOptionId } from "@dafung/core/engine/choices";
 import { botAct, activeSkillIntent } from "@dafung/core/engine/bot";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import {
@@ -16,11 +16,8 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
-  setCash,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
-import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -77,8 +74,6 @@ function armSkill(e: GameEngine, skillId: string) {
 const skillOpt = (e: GameEngine, skillId: string) =>
   e.choicesFor().find((option) => option.id === skillOptionId(skillId));
 
-const seatOpt = (e: GameEngine, seat: number) => e.choicesFor().find((o) => o.id === `t${seat}`);
-
 /** 城目标段候选选项(#1388):按提交通道 tileIndex 取候选。 */
 const cityOpt = (e: GameEngine, tileIndex: number) =>
   e.choicesFor().find((o) => o.targetTileIndex === tileIndex);
@@ -116,84 +111,8 @@ function recordMomentKinds(e: GameEngine): string[] {
   return kinds;
 }
 
-describe("出牌阶段:主动技选项集(#188 档 3)", () => {
-  it("青囊发动后进入冷却，冷却期满可再用", () => {
-    const e = prepared();
-    armSkill(e, "qingnang");
-    const opt = skillOpt(e, "qingnang");
-    expect(opt?.id).toBe("skill:qingnang");
-    expect(opt?.label).toBe("青囊");
-    expect(opt?.available).toBe(true);
-    expect(opt?.skillText).toContain("恢复 30 点体力");
-    expect(hasUsableJinnang(e)).toBe(true);
-    e.resolveSkill("qingnang");
-    e.resolveSkill("qingnang", [e.activeIndex]);
-    expect(e.activePlayer.heldSkills[0].lastFiredRound).toBe(e.round);
-    expect(e.turnPhase).toBe("Roll"); // 唯一技进冷却 → 收卷(零可用静默跳过口径)
-    // 冷却闸门:重开窗口 → 灰置带剩余轮数;跨过冷却轮 → 复活
-    e.turnPhase = "AwaitingJinnang";
-    const cd = skillOpt(e, "qingnang");
-    expect(cd?.available).toBe(false);
-    expect(cd?.reason).toContain("冷却");
-    expect(hasUsableJinnang(e)).toBe(false);
-    e.round += 3;
-    expect(skillOpt(e, "qingnang")?.available).toBe(true);
-  });
-
-  it("费用技(青囊)银两不足灰置「银两不足」;作罢不记冷却", () => {
-    const e = prepared();
-    const p = armSkill(e, "qingnang");
-    p.cash = 50; // 付不起 100
-    expect(skillOpt(e, "qingnang")?.available).toBe(false);
-    expect(skillOpt(e, "qingnang")?.reason).toBe("银两不足");
-    // 付得起 → 入目标段;any 域含自己
-    p.cash = 5000;
-    e.resolveSkill("qingnang");
-    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
-    expect(seatOpt(e, 0)?.available).toBe(true);
-    setCash(e, e.activeIndex, 99);
-    e.resolveSkill("qingnang", [e.activeIndex]);
-    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
-    expect(e.activePlayer.cash).toBe(99);
-    expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
-    e.resolveSkill("qingnang", undefined, true); // 作罢:不记冷却
-    expect(e.pendingSkill).toBe(null);
-    expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
-  });
-});
-
 describe("主动技结算(#188 档 3)", () => {
-  it("青囊:付 100 为目标 +30 体力(clamp 上限)", () => {
-    const e = prepared();
-    e.turnPhase = "AwaitingJinnang";
-    const hua = armSkill(e, "qingnang");
-    hua.cash = 1000;
-    e.players[1].stamina = 90;
-    const logOffset = e.log.length;
-    e.resolveSkill("qingnang"); // 入目标段
-    e.resolveSkill("qingnang", [1]); // 提交目标
-    expect(hua.cash).toBe(900); // 付 100
-    expect(e.players[1].stamina).toBe(100); // 90 + 30 → clamp 100
-    const cashRows = projectGameLog(e.log, logOffset).filter((line) => line.amount !== undefined);
-    expect(cashRows).toMatchObject([{ player: hua.guohao, amount: -100 }]);
-    expect(cashRows[0].detail).toContain(`skillRelief owner=${hua.id} skill=qingnang`);
-  });
-
-  it("快照往返:技能目标段载荷(按技能定位)随快照走,镜像端可继续选人/选城结算", () => {
-    const e = prepared();
-    armSkill(e, "qingnang");
-    e.resolveSkill("qingnang"); // 入目标段
-    expect(e.pendingSkill).toEqual({ skillId: "qingnang" });
-    const mirror = makeEngine(1);
-    mirror.restoreFromSnapshot(e.snapshot());
-    expect(mirror.pendingSkill).toEqual({ skillId: "qingnang" }); // 技能定位随存档恢复
-    expect(JSON.stringify(mirror.choicesFor())).toBe(JSON.stringify(e.choicesFor()));
-    // 镜像端续推:目标段提交照常结算(载荷已在快照里,无需再入段)
-    const staminaBefore = mirror.players[1].stamina;
-    mirror.resolveSkill("qingnang", [1]);
-    expect(mirror.players[1].stamina).toBe(Math.min(100, staminaBefore + 30));
-    expect(mirror.pendingSkill).toBe(null);
-    // 城目标域(#1388):载荷形状同一对,候选清单随攻方位置派生、往返逐字一致,镜像端可继续点城结算
+  it("火攻的技能目标段经快照恢复后可以继续选城结算", () => {
     const e3 = prepared();
     armSkill(e3, "huogong");
     const me3 = e3.activeIndex;
@@ -213,22 +132,18 @@ describe("主动技结算(#188 档 3)", () => {
 });
 
 describe("出牌阶段 bot 决策(#188 档 3)", () => {
-  it("无锦囊时，电脑诸侯发动青囊恢复体力", () => {
-    const e = prepared();
-    armSkill(e, "qingnang");
-    setStamina(e, e.activeIndex, 35);
-    botAct(e);
-    expect(e.activePlayer.stamina).toBe(65);
-    expect(e.turnPhase).toBe("Roll");
-  });
-
   it("strategy:中途停在技能目标段 → 裸调续推目标段不卡死(#580 同款入口)", () => {
     const e2 = prepared();
-    armSkill(e2, "qingnang");
-    e2.resolveSkill("qingnang"); // 入目标段
+    armSkill(e2, "huogong");
+    const defender = 1 - e2.activeIndex;
+    const city = grantCityNear(e2, defender, 2, e2.activePlayer.position);
+    e2.resolveSkill("huogong");
     botAct(e2);
-    expect(e2.pendingSkill).toBe(null);
+    expect(e2.pendingSkill).toBeNull();
     expect(e2.turnPhase).toBe("Roll");
+    expect(
+      e2.players[defender].properties.find((h) => h.propertyId === city.propertyId)?.defense,
+    ).toBe(fullDefenseOf(2) - 10);
   });
 });
 
@@ -528,6 +443,7 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
 
 describe("全场技能目录", () => {
   it("钉1:技 id 全局唯一(SKILLS 表自证,被动+主动同表)", () => {
+    expect(SKILLS).toHaveLength(9);
     expect(new Set(SKILLS.map((s) => s.id)).size).toBe(SKILLS.length);
   });
 

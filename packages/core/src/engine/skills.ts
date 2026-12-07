@@ -24,8 +24,6 @@ export interface TriggerSkill {
    *  - "any":主体不限(任何人,含属主自己)
    *  - "actor":时机主体为当前行动玩家，属主不限。 */
   scope?: "self" | "actor" | "others" | "any";
-  /** 「你可」应答确认发动时，将这项技能的标记归零。 */
-  fireResetsMarks?: boolean;
 }
 
 /** 玩家主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
@@ -36,15 +34,10 @@ export interface ActiveSkillDef {
   name: string; // 技名，如火攻
   cooldown: number; // 冷却(轮):发动后过 cooldown 轮才可再发动
   desc: string; // 卷轴文案(效果自证,与结算互证)
-  /** 目标域:none=无目标(发动即结算);other=一名其他存活玩家;any=任一存活玩家(含自己);
-   *  city=一座合法城(#1388 T2 城目标域:候选=合法城清单,谓词单源 choices.skillCityTargets
-   *  ——距离 ≤ params.range 且城主为他人;提交通道=目标城 tileIndex)。 */
-  target: "none" | "other" | "any" | "city";
-  /** 结算路径(游戏内唯一定义处):fireBlast=对目标城造成 params.damage 点火焰伤害
-   *  (结算单点 defense.applyCityDamage,#1388;#1389 起火烧连营锦囊路同走该单点);
-   *  relief=付费恢复体力。 */
-  kind: "fireBlast" | "relief";
-  /** 技能参数(纯数据,可序列化):fireBlast={range,damage};relief={cost,stamina}。 */
+  /** 敌城目标通过引擎选项集校验，以城格编号提交。 */
+  target: "city";
+  kind: "fireBlast";
+  /** 射程与火焰伤害以技表为准。 */
   params?: Record<string, number>;
 }
 
@@ -139,16 +132,6 @@ export const SKILLS: SkillDef[] = [
     scope: "any",
   },
   {
-    id: "taoguangyanghui",
-    name: "韬光养晦",
-    desc: "每受到一次跳过回合的效果，你获得 100 两。",
-    when: "TurnSkipImposed",
-    stage: "during",
-    effect: "gainCash",
-    params: { amount: 100 },
-    scope: "self",
-  },
-  {
     id: "chubianbujing",
     name: "处变不惊",
     desc: "其他玩家使用锦囊指向你或你名下城池时，你获得 10 两。",
@@ -169,28 +152,6 @@ export const SKILLS: SkillDef[] = [
     params: { amount: 2 },
     scope: "any",
   },
-  // 放逐在触发时可选择是否发动。
-  {
-    id: "fangzhu",
-    name: "放逐",
-    desc: "你损失体力时，获得等量的「放逐」标记。若此时至少有 60 枚，你可令另一名玩家跳过下个回合，并清空标记。",
-    when: "StaminaLoss",
-    stage: "during",
-    effect: "fangzhuMark",
-    params: { threshold: 60 },
-    scope: "self", // 伤害=主公损失体力:主体恒属主本人(体力唯一写口内派发)
-    fireResetsMarks: true, // 发动重置「放逐」标记数(超出 60 的部分随归零舍弃)
-  },
-  {
-    id: "xingshang",
-    name: "行殇",
-    desc: "其他玩家休整前，向你支付 100 两。",
-    when: "BeforeExhaustionRest",
-    stage: "during",
-    effect: "collectCash",
-    params: { amount: 100 },
-    scope: "others",
-  },
   // ── 被动技(常驻)：skillDieFaces 按持有状态推导骰面数。 ──
   {
     id: "yingzi",
@@ -207,15 +168,6 @@ export const SKILLS: SkillDef[] = [
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },
-  },
-  {
-    id: "qingnang",
-    name: "青囊",
-    cooldown: 3,
-    desc: "花费 100 两，令一名在场玩家恢复 30 点体力。",
-    target: "any",
-    kind: "relief",
-    params: { cost: 100, stamina: 30 },
   },
 ];
 

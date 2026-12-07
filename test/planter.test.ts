@@ -28,7 +28,6 @@ import {
   placePlayer,
   setBot,
   setCash,
-  setStamina,
   type PlantOp,
 } from "@dafung/core/engine/planter";
 import type { ReactionPayload, ReactionView } from "@dafung/core/engine/reaction-window";
@@ -105,25 +104,6 @@ describe("setCash(改现金,裸写形)", () => {
   it("越界座位当场炸(零兜底:种错的场要响)", () => {
     const e = makeEngine();
     expect(() => setCash(e, 9, 1)).toThrow();
-  });
-});
-
-describe("setStamina(体力,薄包公共方法)", () => {
-  it("对外绝对值语义=终态精确可达:内部 delta 换算走 addStamina 唯一写口(体力夹紧 0~100 随公共口,超界种值落夹紧终态)", () => {
-    const e = makeEngine();
-    setStamina(e, 0, 50); // self-target 半体力形(满 100 起)
-    expect(e.players[0].stamina).toBe(50);
-    setStamina(e, 0, 20); // 中途改钉(非零起点 delta 换算)
-    expect(e.players[0].stamina).toBe(20);
-    setStamina(e, 1, 150); // 夹紧上界
-    expect(e.players[1].stamina).toBe(100);
-    setStamina(e, 1, -5); // 夹紧下界
-    expect(e.players[1].stamina).toBe(0);
-  });
-
-  it("越界座位当场炸(零兜底:种错的场要响)", () => {
-    const e = makeEngine();
-    expect(() => setStamina(e, 9, 1)).toThrow();
   });
 });
 
@@ -465,22 +445,19 @@ describe("applyPlant(桥 plant(op) 分发单源)", () => {
     expect(b.players[0].jinnangHandCount).toBe(a.players[0].jinnangHandCount);
   });
 
-  it("数值族指令(giveTreasure/setCash/setStamina)与直呼同一实现", () => {
+  it("数值族指令(giveTreasure/setCash)与直呼同一实现", () => {
     const a = makeEngine();
     const b = makeEngine();
     giveTreasure(a, 1, [{ id: "gem-1", name: "夜明珠", level: 5 }]);
     setCash(a, 0, 20000);
-    setStamina(a, 0, 50);
     applyPlant(b, {
       kind: "giveTreasure",
       seat: 1,
       treasures: [{ id: "gem-1", name: "夜明珠", level: 5 }],
     });
     applyPlant(b, { kind: "setCash", seat: 0, cash: 20000 });
-    applyPlant(b, { kind: "setStamina", seat: 0, stamina: 50 });
     expect(b.players[1].treasures).toEqual(a.players[1].treasures);
     expect(b.players[0].cash).toBe(a.players[0].cash);
-    expect(b.players[0].stamina).toBe(a.players[0].stamina);
   });
 
   it("布景族指令(placePlayer/grantProperty/giveTreasureFromDeck)与直呼同一实现", () => {

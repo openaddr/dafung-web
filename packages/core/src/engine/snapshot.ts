@@ -106,10 +106,6 @@ export interface GameSnapshot {
   pendingSkillSwap: PendingSkillSwap | null;
   /** 技能目标段载荷(#188 档 3):出牌阶段选技后的选人子状态;null=无。 */
   pendingSkill: import("./jinnang-execution").PendingActiveSkill | null;
-  /** 当前时机打开的「你可」选择，至多一条。没有选择时省略。 */
-  pendingSkillChoices?: import("./choices").PendingSkillChoice[];
-  /** 时机内选择暂停期间保存的权威续接数据。 */
-  pendingMoment?: import("./moment-stages").PendingMoment;
   /** 本回合待消费的行军步数，含从出牌阶段带入的加成。 */
   marchBonus: number;
   cityDamageBonus: number;
@@ -151,7 +147,7 @@ interface SnapshotField<K extends keyof GameSnapshot> {
 }
 
 /** 全部条目的联合(键类型恰好覆盖 GameSnapshot 的键,多键/错键在编译期炸出)。
- *  -? 剥掉映射继承的可选性:可选键(如 #1377 pendingSkillChoices)的条目本身不可缺席,
+ *  -? 剥掉映射继承的可选性:可选键(如 pendingExtraTurn)的条目本身不可缺席,
  *  只是 read 可返回 undefined(空态不产键)。 */
 type SnapshotFieldEntry = { [K in keyof GameSnapshot]-?: SnapshotField<K> }[keyof GameSnapshot];
 
@@ -363,22 +359,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 当前「你可」选择打开时写入，恢复时克隆。
-    key: "pendingSkillChoices",
-    read: (e) =>
-      e.pendingSkillChoices.length > 0 ? e.pendingSkillChoices.map((c) => ({ ...c })) : undefined,
-    write: (e, s) => {
-      e.pendingSkillChoices = (s.pendingSkillChoices ?? []).map((c) => ({ ...c }));
-    },
-  },
-  {
-    key: "pendingMoment",
-    read: (e) => (e.pendingMoment == null ? undefined : structuredClone(e.pendingMoment)),
-    write: (e, s) => {
-      e.pendingMoment = s.pendingMoment == null ? null : structuredClone(s.pendingMoment);
-    },
-  },
-  {
     key: "marchBonus",
     read: (e) => e.marchBonus,
     write: (e, s) => {
@@ -549,14 +529,11 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         p.isBankrupt = ps.isBankrupt;
         p.position = ps.position;
         p.capitalIndex = ps.capitalIndex;
-        p.skipTurns = ps.skipTurns;
         if (typeof ps.skipNextDraw !== "boolean")
           throw new Error(`快照座位 ${i} 的 skipNextDraw 缺失或无效`);
         p.skipNextDraw = ps.skipNextDraw;
-        p.resting = ps.resting;
         p.heldSkills = ps.heldSkills.map((skill) => ({ ...skill }));
         p.learnedSkillIds = [...ps.learnedSkillIds];
-        p.stamina = ps.stamina;
         p.jinnangHand = [...ps.jinnangHand];
         p.jinnangHandCount = ps.jinnangHandCount;
         p.treasures = ps.treasures.map(seatTreasureOf);

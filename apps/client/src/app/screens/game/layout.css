@@ -211,33 +211,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.game-layout .seat .seat-stamina {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  line-height: 1;
-}
-
-.game-layout .seat .strack {
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--color-gold-wash) 35%, transparent);
-  overflow: hidden;
-}
-
-.game-layout .seat .strack i {
-  display: block;
-  height: 100%;
-  background: var(--color-success);
-}
-
-.game-layout .seat .strack.low i {
-  background: var(--color-danger);
-}
-
 .game-layout .seat .ai {
   white-space: nowrap;
   font-size: 9px;
@@ -247,28 +220,6 @@
 .game-layout .seat .ai-tag {
   font-style: normal;
   margin-inline-end: 1px;
-}
-
-.game-layout .seat .skmark {
-  position: absolute;
-  inset: auto 3px 0;
-  height: 2px;
-  border-radius: 1px 1px 0 0;
-  background: color-mix(in srgb, var(--color-panel) 30%, transparent);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.game-layout .seat .skmark i {
-  display: block;
-  height: 100%;
-  background: var(--color-gold-deep);
-}
-
-.game-layout .seat .skmark.ready i {
-  background: var(--color-gold);
-  --breath-lo: 0.55;
-  animation: fx-breathe calc(var(--dur-med) * 2) var(--ease-sine) infinite;
 }
 
 .game-layout .seat-target {
@@ -295,7 +246,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .game-layout .seat .skmark.ready i,
   .game-layout .tbtn .war-unread-dot {
     animation: none;
   }
@@ -310,8 +260,7 @@
   animation: fx-breathe 1.2s ease-in-out infinite; /* 呼吸档缺省 0.35/1(motion.css) */
 }
 
-/* ── 现金/体力变化浮标(#495,game-hud.css 并入):原文件唯一存留规则随 DashboardBar
-   退役迁入(消费方=SeatRail 席位格对手格浮标,useDeltaFloat 单源挂类)。 ── */
+/* 席位格现金浮标。 */
 .game-layout .game-cash-float {
   animation: game-cash-float var(--dur-fx) var(--ease-out) forwards;
 }

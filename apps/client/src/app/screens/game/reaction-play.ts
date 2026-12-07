@@ -27,7 +27,7 @@ export function pindianAnnouncement(
       range: `「${name}」${level} 级 · ${points}`,
     };
   }
-  const subject = preview.kind === "duel" ? "连环计" : "决胜拼点";
+  const subject = "决胜拼点";
   return { actor, subject, text: subject, range: points };
 }
 

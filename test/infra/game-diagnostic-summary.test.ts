@@ -20,14 +20,13 @@ const scene: GameDiagnosticTimelineState = {
   },
   decision: {
     pendingLand: null,
-    choices: [{ id: "连环计", available: true }],
+    choices: [{ id: "兵粮寸断", available: true }],
     capitalChoices: null,
     reaction: null,
     pendingDebt: null,
     treasureVisitor: null,
     pendingJinnang: null,
     pendingSkill: null,
-    skillChoice: null,
     reactionSeq: null,
     reactionDeadlineAt: null,
   },
@@ -43,7 +42,6 @@ const scene: GameDiagnosticTimelineState = {
     capital: "hidden",
     jinnang: "available",
     reaction: "hidden",
-    skillChoice: "hidden",
     decisionScroll: "hidden",
     target: null,
     peeking: false,
@@ -243,7 +241,7 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
   expect(summary).toMatch(/9500 音效 #20 marchStart 结束（切后台）/u);
   const openingScenes = lines.filter((line) => line.startsWith("现场 "));
   expect(openingScenes[0]).toMatch(
-    /3\/12[^\n]*行动座 0[^\n]*待操作[^\n]*连环计[^\n]*已连接[^\n]*锦囊入口 可用/u,
+    /3\/12[^\n]*行动座 0[^\n]*待操作[^\n]*兵粮寸断[^\n]*已连接[^\n]*锦囊入口 可用/u,
   );
   expect(openingScenes[1]).toMatch(/已连接[^\n]*锦囊入口 隐藏/u);
   const autopilotStates = lines.filter((line) => /变化 [^\n]*托管=/u.test(line));

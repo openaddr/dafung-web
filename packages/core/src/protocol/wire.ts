@@ -30,7 +30,6 @@ import {
   type LandDecisionCommand,
 } from "../room/land-decisions";
 import type { LobbyView } from "../room/seat-projection";
-import type { SkillChoiceCommand, SkillChoiceDecision } from "../room/skill-choice-decisions";
 import type { TreasureDecision, TreasureOwnerCommand } from "../room/treasure-decisions";
 import type { ReactionDecision } from "./reaction-choices";
 import type {
@@ -64,7 +63,6 @@ export type PlayerCommand =
   | LandDecisionCommand
   | TreasureOwnerCommand
   | BankruptcyDecisionCommand
-  | SkillChoiceCommand
   | ActiveSkillCommand
   | AutopilotCommand;
 
@@ -127,8 +125,7 @@ export type DecisionOptions =
   | TreasureDecision
   | BankruptcyDecision
   | ReactionDecision
-  | RoundSkillDecision
-  | SkillChoiceDecision;
+  | RoundSkillDecision;
 
 /** 仅对有权切换托管的本席交付。修订独立于局内抉择。 */
 export interface AutopilotDecision {
@@ -315,13 +312,6 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
       typeof cmd.skillId === "string" &&
       cmd.skillId.length > 0 &&
       Object.keys(cmd).length === 3
-    );
-  if (cmd.type === "respondSkillChoice")
-    return (
-      Number.isSafeInteger(cmd.seat) &&
-      typeof cmd.use === "boolean" &&
-      (cmd.targetSeat === undefined || Number.isSafeInteger(cmd.targetSeat)) &&
-      Object.keys(cmd).length === (cmd.targetSeat === undefined ? 3 : 4)
     );
   if (cmd.type === "useSkill")
     return (

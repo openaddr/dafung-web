@@ -134,9 +134,7 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
 }
 
 // ──────────────────────────── auto 驱动(LLM 演练线)────────────────────────────
-// 进展指纹单源 = seat-projection.fingerprint(联机侧正典,含 turnNumber/position/
-// skipTurns 全量字段)。勿在 CLI 手抄缩水副本:缩水版看不见「破产位被跳 +
-// 跳过回合绕一圈回到原 active」这类零计数变化但真实前进的循环,会误判 idle(#442 dogfood 实锤)。
+// CLI 复用座位投影的进展指纹。
 
 /** bot 在开窗时即席代答。仍开着的反应窗等待真人，其余阶段由权威决策席决定。 */
 function botControls(e: GameEngine): boolean {

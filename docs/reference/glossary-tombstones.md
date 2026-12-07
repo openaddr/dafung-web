@@ -25,3 +25,8 @@
 - 旧机遇、机遇必出、奇遇、机遇章、机遇笺及声望调档已退役。
 - 锦囊城（旧称锦囊格）与天命城（旧称天命格）已退役，相关城池按普通城结算。
 - 旧自选耗竭处置相位 `AwaitingExhaustion`、旧「体力变更」技能时机、声望变更与白得城池时机均已退役。
+
+## 体力退役（ADR-0082）
+
+- 体力、耗竭、外敌乘虚、休整及整回合罚跳随 [ADR-0082](../adr/0082-retire-stamina.md) 退役。对应事件是 `staminaChanged`、`exhaustionResolved` 与 `turnSkipped`，对应时机是 `StaminaLoss`、`BeforeExhaustionRest` 与 `TurnSkipImposed`。
+- 技能标记与「你可」选择闸随放逐退役。`AwaitingSkillChoice` 和 `respondSkillChoice` 是旧库的问询相位和应答命令。

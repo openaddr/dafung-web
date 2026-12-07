@@ -149,7 +149,6 @@ function readScene({
         treasureVisitor: snapshot.treasureVisitor,
         pendingJinnang: ownsDecision ? snapshot.pendingJinnang : null,
         pendingSkill: ownsDecision ? snapshot.pendingSkill : null,
-        skillChoice: ownsDecision ? (snapshot.pendingSkillChoices?.[0] ?? null) : null,
         reactionSeq: snapshot.pendingReaction === null ? null : snapshot.pendingReaction.seq,
         reactionDeadlineAt,
       },

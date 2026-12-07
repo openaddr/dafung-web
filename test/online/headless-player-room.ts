@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
-import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
 import { dispatchInbound, errorMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
 import { lobbyView } from "@dafung/core/room/seat-projection";
@@ -121,10 +121,9 @@ export async function openHeadlessTestRoom(
       engine.currentSetupPlayerIndex,
       engine.offeredCapitals[0],
     );
-  giveJinnang(engine, 0, ["连环计", "火烧连营", "连环计"]);
+  giveJinnang(engine, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
   giveJinnang(engine, 1, guestHand);
   giveJinnang(engine, 2, []);
-  pinDice(engine, "duel", [6, 1]);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   prepare?.(engine);
 

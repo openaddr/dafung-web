@@ -40,7 +40,7 @@ async function loseAcceptedReceipt(
 function prepareLastLanding(game: GameEngine, fullSeat = 2) {
   for (const seat of [0, 1, 2])
     for (const id of ["jixing", "yuli", "zhijin"]) game.gainSkill(seat, id);
-  game.gainSkill(fullSeat, "delongwangshu");
+  game.gainSkill(fullSeat, "yingzi");
   game.gainSkill(fullSeat, "shengougolei");
   armPhase(game, {
     phase: "Playing",
@@ -69,10 +69,21 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
           "轮首选技",
         );
       const offers = [first, last].map((p) => p.view.roundSkillDraft!.candidates);
-      const privateIds = offers.map(
-        (offer, seat) =>
-          offer.find(({ id }) => !offers[1 - seat].some((other) => other.id === id))!.id,
+      const publicIds = new Set(
+        witness.view.snapshot.players.flatMap(({ heldSkills }) =>
+          heldSkills.map(({ skillId }) => skillId),
+        ),
       );
+      const privateIds = offers.map((offer, seat) => {
+        const candidate = offer.find(
+          ({ id }) => !publicIds.has(id) && !offers[1 - seat].some((other) => other.id === id),
+        );
+        if (candidate === undefined)
+          throw new Error(
+            `座位 ${seat} 缺少未公开的独有候选：${offers.map((choices) => choices.map(({ id }) => id).join(",")).join(" / ")}`,
+          );
+        return candidate.id;
+      });
       const lastPoint = last.view.decisionPoint;
       await room.advance(400);
       first.act({ type: "selectRoundSkill", skillId: privateIds[0] });

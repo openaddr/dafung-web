@@ -350,7 +350,7 @@ function startReaction(authority: GameEngine) {
     ).toBe(true);
   }
   giveJinnang(authority, 0, ["横征暴敛", "半路杀出"]);
-  giveJinnang(authority, 1, ["识破诡计", "连环计"]);
+  giveJinnang(authority, 1, ["识破诡计", "兵粮寸断"]);
   armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
   authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   const pending = authority.pendingReaction;
@@ -417,7 +417,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
     },
   });
   expect(JSON.stringify(client)).not.toContain("半路杀出");
-  expect(JSON.stringify(client)).not.toContain("连环计");
+  expect(JSON.stringify(client)).not.toContain("兵粮寸断");
 
   act(() => {
     socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
@@ -602,7 +602,8 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   }
   giveJinnang(authority, 0, ["火烧连营"]);
   giveJinnang(authority, 1, ["横征暴敛"]);
-  authority.gainSkill(1, "qingnang");
+  authority.gainSkill(1, "huogong");
+  placePlayer(authority, 1, authority.players[0].capitalIndex);
   armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 1 });
   const { controller, sockets } = await join();
   const initialSocket = sockets[0]!;
@@ -653,7 +654,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
     const socket = sockets[1]!;
     controller.dispatchIntent({
       type: "selectSkill",
-      optionId: skillOptionId("qingnang"),
+      optionId: skillOptionId("huogong"),
     });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     if (socket.sent === null) throw new Error("主动技未发送");

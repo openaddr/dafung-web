@@ -6,7 +6,7 @@
 // 【判词(本件一处,判词归一 #1295)】giveJinnang=裸写形:生产发牌只有牌堆顶随机抽
 // (drawJinnang),无「给指定牌」流程——直写是唯一通路;种的是手牌**终态**(cards 即
 // 手牌全集,非追加),写后重灌派生量 jinnangHandCount(公开信息字段,模型注释单源)。
-// 数值族三件判词在各自函数头注(giveTreasure/setCash/setStamina,#1299)。
+// 数值族判词在各自函数头注(giveTreasure/setCash,#1299)。
 // 布景族判词在各自函数头注(placePlayer/
 // grantProperty/giveTreasureFromDeck 各一处),
 // #1300。执行态族三件判词:armPhase 一处、破产终局族(armBankrupt/armDebt/
@@ -62,14 +62,6 @@ export interface SetCashOp {
   cash: number;
 }
 
-/** 体力指令(薄包公共方法):把 seat 的体力种到 stamina 终态(对外绝对值语义;
- *  夹紧 0~100 随公共口——超界种值落夹紧终态)。 */
-export interface SetStaminaOp {
-  kind: "setStamina";
-  seat: number;
-  stamina: number;
-}
-
 /** 摆位指令(裸写形):把 seat 摆到 position 绝对格位(终态摆位,#1300)。 */
 export interface PlacePlayerOp {
   kind: "placePlayer";
@@ -98,7 +90,7 @@ export interface ArmHeldSkillOp {
   kind: "armHeldSkill";
   seat: number;
   skillId: string;
-  state?: Pick<HeldSkill, "lastFiredRound" | "marks">;
+  state?: Pick<HeldSkill, "lastFiredRound">;
 }
 
 /** 牌堆源珍宝指令(裸写形):把 seat 的珍宝位直写为真牌堆前 count 件实例(终态
@@ -213,7 +205,6 @@ export type PlantOp =
   | SetJinnangPilesOp
   | GiveTreasureOp
   | SetCashOp
-  | SetStaminaOp
   | PlacePlayerOp
   | GrantPropertyOp
   | SetDefenseOp
@@ -272,13 +263,6 @@ export function setCash(e: GameEngine, seat: number, cash: number): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`setCash:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   p.cash = cash;
-}
-
-/** 【判词(setStamina)】把目标体力换算为增减量，走 addStamina 夹紧到 0~100。 */
-export function setStamina(e: GameEngine, seat: number, stamina: number): void {
-  const p = e.players[seat];
-  if (p == null) throw new Error(`setStamina:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
-  e.addStamina(seat, stamina - p.stamina);
 }
 
 /** 【判词(placePlayer 一处,#1300)】摆位布防=裸写形:行军命令只归活跃座位自身回合,
@@ -600,9 +584,6 @@ export function applyPlant(e: GameEngine, op: PlantOp): void {
       return;
     case "setCash":
       setCash(e, op.seat, op.cash);
-      return;
-    case "setStamina":
-      setStamina(e, op.seat, op.stamina);
       return;
     case "placePlayer":
       placePlayer(e, op.seat, op.position);

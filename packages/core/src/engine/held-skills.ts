@@ -1,4 +1,5 @@
 import type { GameEngine } from "./authority";
+import { SKILL_CANDIDATE_LIMIT } from "./constants";
 import { shuffle } from "./dice";
 import { emitGameEvent } from "./game-events";
 import type { Player } from "./model";
@@ -8,11 +9,9 @@ import { skillById } from "./skills";
 export interface HeldSkill {
   skillId: string;
   lastFiredRound: number | null;
-  marks: number;
 }
 
 export const HELD_SKILL_LIMIT = 5;
-export const SKILL_CANDIDATE_LIMIT = 3;
 
 export function heldSkillOf(player: Pick<Player, "heldSkills">, skillId: string): HeldSkill {
   const skill = player.heldSkills.find((entry) => entry.skillId === skillId);
@@ -36,7 +35,7 @@ export function applySkillGain(
   skillId: string,
   replacedSkillId: string | null,
 ): void {
-  const next = { skillId, lastFiredRound: null, marks: 0 };
+  const next = { skillId, lastFiredRound: null };
   if (replacedSkillId === null) {
     if (held.length >= HELD_SKILL_LIMIT) throw new Error(`最多持有 ${HELD_SKILL_LIMIT} 项技能`);
     held.push(next);

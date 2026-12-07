@@ -6,7 +6,7 @@
 //   import { openShotSession } from "../scripts/shot.mjs";
 //   const s = await openShotSession({ port: 5301 }); // 视口默认 844×390(移动横屏标准档,#733)
 //   await s.enterGame(49);
-//   await s.plant({ kind: "giveJinnang", seat: 0, cards: ["连环计"] }); // op 联合单源 src/core/planter.ts
+//   await s.plant({ kind: "giveJinnang", seat: 0, cards: ["兵粮寸断"] }); // op 联合单源 src/core/planter.ts
 //   await s.shot("tmp/ui-shots/x/full.png");                     // 整页
 //   await s.shot("tmp/ui-shots/x/scroll.png", '[data-testid="scroll-jinnang"]'); // 元素级
 //   await s.close();

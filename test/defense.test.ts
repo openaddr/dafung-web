@@ -229,26 +229,6 @@ describe("城池伤害结算 applyCityDamage", () => {
   });
 });
 
-describe("外敌乘虚城损", () => {
-  it("扣掉城池当前防御，2 级城降至 1 级回满，1 级都城打空后仍归原主", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
-    grantProperty(e, 0, pid, 2);
-    setDefense(e, 0, pid, 2);
-    expect(e.damageStamina(0, 100, null)).toBe(0);
-    expect(e.players[0].properties.find((h) => h.propertyId === pid)).toMatchObject({
-      level: 1,
-      defense: 40,
-    });
-    const capital = capitalId(e, 0);
-    expect(e.players[0].properties.find((h) => h.propertyId === capital)).toMatchObject({
-      level: 1,
-      defense: 0,
-    });
-  });
-});
-
 describe("快照往返(联机/恢复一致)", () => {
   it("defense 入快照行,restore 原样回灌", () => {
     const e = makeEngine(7);

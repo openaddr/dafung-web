@@ -198,7 +198,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     expect(other.warlords).toHaveLength(1);
     expect(other.warlords[0]).not.toHaveProperty("jinnangHand");
     expect(other.hand).toEqual([]);
-    expect(self.hand).toContain("横征暴敛");
+    expect(self.hand).toEqual(["冲车", "窃玉偷香"]);
     expect(() => room.readSeatDetails(host, -1)).toThrow("座位");
     expect(() => room.readSeatDetails(host, 2)).toThrow("座位");
     expect(() => room.readSeatDetails({ ...host, seatToken: guest.seatToken }, guest.seat)).toThrow(
@@ -209,13 +209,13 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
   }
 });
 
-it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席可以应答", async () => {
+it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持牌席可以应答", async () => {
   const rooms = new McpTestRooms();
   try {
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 3,
       botIdx: new Set(),
-      hostConfig: { seed: 109_918 },
+      hostConfig: { seed: 1321 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -230,11 +230,11 @@ it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席�
       options: expect.arrayContaining([
         {
           kind: "card",
-          cardId: "连环计",
+          cardId: "兵粮寸断",
           handIndex: 1,
           available: true,
           cardText: expect.any(String),
-          cardTags: ["谋"],
+          cardTags: ["谋", "攻"],
         },
       ]),
     });
@@ -245,23 +245,19 @@ it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席�
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
       stage: "target",
-      selected: { kind: "card", cardId: "连环计", handIndex: 1 },
+      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 1 },
       targets: {
         domain: "seat",
-        min: 2,
-        max: 2,
+        min: 1,
+        max: 1,
         selected: [1],
         candidates: expect.arrayContaining([expect.objectContaining({ id: 2, available: true })]),
       },
-      canConfirm: false,
+      canConfirm: true,
     });
     expect(projectMcpSeatDecision(room.observe(respondent))).not.toHaveProperty("decision");
 
-    await act(room, host, { type: "toggleTarget", id: 2 }, "draft");
-    expect(decisionFor(room, host)).toMatchObject({
-      decisionPoint: targetPoint,
-      decision: { targets: { selected: [1, 2] }, canConfirm: true },
-    });
+    expect(decisionFor(room, host).decisionPoint).toBe(targetPoint);
     await act(room, host, { type: "confirm" });
 
     const response = decisionFor(room, respondent);
@@ -270,9 +266,9 @@ it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席�
     expect(response.decision).toMatchObject({
       window: {
         kind: "jinnang",
-        cardId: "连环计",
+        cardId: "兵粮寸断",
         userSeat: 0,
-        targets: { kind: "seat", ids: [1, 2] },
+        targets: { kind: "seat", ids: [1] },
       },
       playable: [{ cardId: "识破诡计", handIndex: 0 }],
     });
@@ -294,8 +290,6 @@ it("连环计由同一决策点选齐两位，只有被锦囊指向的持牌席�
 
     await act(room, host, { type: "selectCard", handIndex: 0 }, "draft");
     await act(room, host, { type: "confirm" });
-    await act(room, host, { type: "toggleTarget", id: 2 }, "draft");
-    await act(room, host, { type: "confirm" });
     expect(projectMcpSeatDecision(room.observe(respondent))).toMatchObject({
       status: "waiting",
       turnPhase: "Roll",
@@ -312,7 +306,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 7205, target: 3_900 },
+      hostConfig: { seed: 87, target: 3_900 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
@@ -339,9 +333,9 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
 
     expect(decisionFor(room, guest).decision).toMatchObject({
       kind: "landDecision",
-      landing: { tileIndex: 25, propertyId: "prop-ye" },
+      landing: { tileIndex: 12, propertyId: "prop-jiange" },
       options: expect.arrayContaining([
-        expect.objectContaining({ command: "buyProperty", cost: 3_000, available: true }),
+        expect.objectContaining({ command: "buyProperty", cost: 1_800, available: true }),
       ]),
     });
     await act(room, guest, { type: "chooseLand", command: "buyProperty" });

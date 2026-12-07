@@ -104,7 +104,7 @@ async function seedPlayingRoom(persistence: FileRoomPersistence) {
       engine.offeredCapitals[0],
     );
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  giveJinnang(engine, 0, ["连环计", "识破诡计"]);
+  giveJinnang(engine, 0, ["横征暴敛", "识破诡计"]);
   giveJinnang(engine, 1, ["识破诡计", "火烧连营", "识破诡计"]);
   giveJinnang(engine, 2, ["识破诡计"]);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
@@ -159,31 +159,20 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const actor = await connect(0);
       const first = await connect(1);
       const second = await connect(2);
-      let point = decisionPointOf(actor.snapshot);
-      for (const [step, targets] of [undefined, [1, 2]].entries()) {
-        expect(
-          await submit(actor.peer, {
-            roomId,
-            seat: 0,
-            decisionPoint: point,
-            submissionId: `连环计第 ${step + 1} 步`,
-            cmd: { type: "useJinnang", cardId: "连环计", handIndex: 0, targets },
-          }),
-        ).toMatchObject({ outcome: "accepted" });
-        if (targets === undefined) {
-          const next = await actor.peer.waitFor<EventBatchMsg>(
-            (message) => message.type === "events" && message.decisionPoint !== point,
-            "连环计的下一步授权",
-            WAIT_MS,
-          );
-          point = decisionPointOf(next);
-        }
-      }
+      expect(
+        await submit(actor.peer, {
+          roomId,
+          seat: 0,
+          decisionPoint: decisionPointOf(actor.snapshot),
+          submissionId: "横征暴敛",
+          cmd: { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 },
+        }),
+      ).toMatchObject({ outcome: "accepted" });
       const opened = (peer: OnlineClient) =>
         peer.waitFor<EventBatchMsg>(
           (message) =>
             message.type === "events" && message.events.some((e) => e.kind === "reactionOpened"),
-          "连环计开窗",
+          "横征暴敛开窗",
           WAIT_MS,
         );
       const firstWindow = await opened(first.peer);

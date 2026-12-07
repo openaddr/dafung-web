@@ -22,8 +22,7 @@
 - **audio:woodblock** — CC BY-SA 4.0 / Krol111 — 23057B (Ogg)，已核对原件 SHA-1。 [录音](https://commons.wikimedia.org/wiki/File:Blok_music.ogg) · [授权](https://creativecommons.org/licenses/by-sa/4.0/)
 - **audio:dice-land** — 裁剪 `audio:woodblock` 的首记木击，成品 `playback/woodblock-hit.ogg` 沿用 CC BY-SA 4.0。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:march-start / audio:halt-latch / audio:lobby-joined / audio:property-upgrade** — 木柜滑动和木门把手录音剪辑，按用途控制轻重和扣合次数。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:stamina-recover** — 将 `audio:singing-bowl` 移调混出上行短音。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:stamina-hit / audio:exhaustion-drum / audio:victory-drum** — 取 `audio:bass-drum` 按用途调音高、响度与余声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:victory-drum** — 取 `audio:bass-drum` 调整响度与余声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:coins-shake** — Public domain / ezwa (pdsounds.org) — 93992B (ogg) — [source](https://commons.wikimedia.org/wiki/File:Shaking_coins_in_palm.ogg) — 2026-08-07
 - **audio:gong-long** — CC0 / stephan — 33725B (ogg;Commons 原件 149KB 已按 50KB 预算裁剪) — [source](https://commons.wikimedia.org/wiki/File:Gong55.ogg) — 2026-08-07
 - **audio:coin** — Public domain / ezwa (pdsounds.org) — 42577B (Ogg)，已核对原件 SHA-1。 [录音](https://commons.wikimedia.org/wiki/File:Coin_dropped_on_wooden_floor.ogg)
@@ -61,7 +60,6 @@
 - **texture:pingfutie** — Public domain / Lu Ji — 287244B (1920×909, webp) — [source](https://commons.wikimedia.org/wiki/File%3A%E5%B9%B3%E5%A4%8D%E5%B8%96.png) — 2026-10-31 ⚠️ 已退役（2026-11-20 #1527 首页 B 案改用沙盘画，文件下架并保留来源记录）
 - **texture:gongxian-shanshui** — Public domain / 龚贤(Gong Xian,清) — 149756B (2880×359, webp;Commons 全卷扫描 35195×1987 中段裁带 x8700-24300,弃左题跋尾、纵向弃底部印区 → webp q80) — [source](https://commons.wikimedia.org/wiki/File%3A%E9%BE%9A%E8%B4%A4%E5%B1%B1%E6%B0%B4%E5%9B%BE%E5%8D%B7.jpg) — 2026-10-31
 - **texture:home-sand-table** — 项目生成素材，随本项目使用 / ImageGen（#1412 首页沙盘原型） — 124576B (1280×853, WebP 原样入库) — 2026-11-20 — [原图](https://github.com/openaddr/dafung-web/blob/28c50ecb58c46d012fa2f5afe7603e2678371100/docs/design/ui-reference/prototype-1408-1412/art/sand-table.webp) · [生成提示词](https://github.com/openaddr/dafung-web/blob/28c50ecb58c46d012fa2f5afe7603e2678371100/docs/design/ui-reference/prototype-1408-1412/README.md#imagegen-提示词)
-- **jinnang:duel** — 项目生成素材，随本项目使用 / ImageGen — 40936B (420×300, WebP 原样入库) — 2026-11-20 — [原图](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-duel.webp) · [生成记录](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/README.md#样张来源)
 - **jinnang:delay** — 项目生成素材，随本项目使用 / ImageGen — 50130B (420×300, WebP 原样入库) — 2026-11-20 — [原图](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-delay.webp) · [生成记录](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/README.md#样张来源)
 - **jinnang:jade** — 项目生成素材，随本项目使用 / ImageGen — 27772B (420×300, WebP 原样入库) — 2026-11-20 — [原图](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/art/a-jade.webp) · [生成记录](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/jinnang/README.md#样张来源)
 - **jinnang:fire** — 项目生成素材，随本项目使用 / ImageGen — 29808B (480×336, WebP 原样入库) — 2026-11-20 — [原图](https://github.com/openaddr/dafung-web/blob/28c50ecb58c46d012fa2f5afe7603e2678371100/docs/design/ui-reference/prototype-1408-1412/art/paint-1.webp) · [生成记录](https://github.com/openaddr/dafung-web/blob/28c50ecb58c46d012fa2f5afe7603e2678371100/docs/design/ui-reference/prototype-1408-1412/README.md#imagegen-提示词)
@@ -101,7 +99,6 @@
 
 - **jinnang:v27-card-art-atlas** — 项目原型素材，随本项目使用 / V27 卡牌画心图集 — 563640B（原型第 343 行的六格画心，原像素无损重封装） — [入库图](jinnang/v27-card-art-atlas.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-ambush** — 项目原型素材，随本项目使用 / V27 半路杀出 — 5052B（WebP 原字节，原型第 1171 行） — [入库图](jinnang/v27-ambush.webp) · [原型定位](textures/README.md#v27-对局素材)
-- **jinnang:v27-duel** — 项目原型素材，随本项目使用 / V27 连环计 — 4858B（WebP 原字节，原型第 1172 行） — [入库图](jinnang/v27-duel.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-delay** — 项目原型素材，随本项目使用 / V27 缓兵之计 — 6192B（WebP 原字节，原型第 1173 行） — [入库图](jinnang/v27-delay.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-steal** — 项目原型素材，随本项目使用 / V27 窃玉偷香 — 2910B（WebP 原字节，原型第 1174 行） — [入库图](jinnang/v27-steal.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **jinnang:v27-imperial** — 项目原型素材，随本项目使用 / V27 挟天子以令诸侯 — 5002B（WebP 原字节，原型第 1175 行） — [入库图](jinnang/v27-imperial.webp) · [原型定位](textures/README.md#v27-对局素材)
@@ -123,7 +120,7 @@
 - **audio:home-bgm** — 《天书奇谈》页游登录加载界面配乐（scene1，本地归档），作者和授权待核 — 464480B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/home/home-bgm.mp3)
 - **audio:room-bgm** — 《天书奇谈》页游通用城镇配乐（scene2，本地归档），作者和授权待核 — 512545B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/room/room-bgm.mp3)
 
-## 九种锦囊画心
+## 城池与行军锦囊画心
 
 2026-12-04 使用内置 OpenAI ImageGen 生成。以下画心共用风格提示，每条记录各自的画面提示。
 
@@ -138,8 +135,6 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 
 - **jinnang:march-order**（急行令）— 项目生成素材，随本项目使用。420×420 WebP，46948 B。[画心](jinnang/march-order.webp)
   A galloping late Han dispatch rider in ochre traveling across a river valley. The horse seen diagonally forward, clearly silhouetted against hazy hills, with a small red dispatch pennant in the central frame. Dust and motion, no battle.
-- **jinnang:rations**（军粮）— 项目生成素材，随本项目使用。420×420 WebP，43788 B。[画心](jinnang/rations.webp)
-  A heaped bronze measuring bowl of millet and tied grain sacks in a late Han supply tent, with a rolled linen ration and muted dark green fabric. One central large warm golden bowl, cinematic side light.
 
 - **jinnang:siege-order**（攻坚令）— 项目生成素材，随本项目使用。420×420 WebP，48962 B。[画心](jinnang/siege-order.webp)
   A late Han strategist’s hands setting dark wooden siege markers beside a small unmistakable fortress model on an unlettered silk map, a sheathed sword and bronze lamp at the margin. One central fortress model, wine-red and smoky warm bronze accents.
@@ -156,29 +151,25 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 
 ## 略胜一筹与寻宝画心
 
-内置 OpenAI ImageGen 参考连环计项目画心生成，转为 420×420 WebP，随本项目使用。
+内置 OpenAI ImageGen 沿用既有项目牌面风格生成，转为 420×420 WebP，随本项目使用。
 
 - **jinnang:roll-bonus**（略胜一筹）— 23362 B。汉末军帐中的一只手在象牙骰子旁添上竹筹，暖色灯光照着漆案。[画心](jinnang/roll-bonus.webp)
 - **jinnang:seek-treasure**（寻宝）— 28250 B。探宝人提灯走进长满青苔的石室，发现漆匣中裹在布里的玉璧。[画心](jinnang/seek-treasure.webp)
 
-## 十三项技能画心
+## 技能画心
 
 项目素材由内置 OpenAI ImageGen 生成，随本项目使用。两张图集按格裁切，转为 288 × 288 WebP。每项技能按 ID 登记同一张画心。 [手册与画心工单 #1838](https://github.com/openaddr/dafung-web/issues/1838)
 
 | 技能 | 取图位置 | 文件 | 字节 |
 | --- | --- | --- | --- |
 | 火攻 | 新增图集第一行第一格 | [huogong.webp](skills/huogong.webp) | 29596 |
-| 青囊 | 原型图集第一行第一格 | [qingnang.webp](skills/qingnang.webp) | 28092 |
 | 疾行 | 原型图集第二行第三格 | [jixing.webp](skills/jixing.webp) | 26020 |
 | 渔利 | 新增图集第一行第二格 | [yuli.webp](skills/yuli.webp) | 32936 |
 | 掷金 | 新增图集第一行第三格 | [zhijin.webp](skills/zhijin.webp) | 24894 |
 | 得陇望蜀 | 新增图集第二行第一格 | [delongwangshu.webp](skills/delongwangshu.webp) | 29414 |
 | 深沟高垒 | 原型图集第三行第一格 | [shengougolei.webp](skills/shengougolei.webp) | 31582 |
-| 韬光养晦 | 新增图集第二行第二格 | [taoguangyanghui.webp](skills/taoguangyanghui.webp) | 24846 |
 | 处变不惊 | 原型图集第三行第二格 | [chubianbujing.webp](skills/chubianbujing.webp) | 19878 |
 | 岁俸 | 新增图集第二行第三格 | [suifeng.webp](skills/suifeng.webp) | 27752 |
-| 放逐 | 原型图集第二行第一格 | [fangzhu.webp](skills/fangzhu.webp) | 26030 |
-| 行殇 | 原型图集第二行第二格 | [xingshang.webp](skills/xingshang.webp) | 20750 |
 | 英姿 | 原型图集第一行第二格 | [yingzi.webp](skills/yingzi.webp) | 27200 |
 
 ### 原型图集提示词

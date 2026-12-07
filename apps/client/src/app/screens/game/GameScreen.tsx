@@ -580,14 +580,6 @@ function GameScreenLive({
     jinnangAction?.primaryAction === null ? jinnangAction.canPass : interactive,
   );
   const diagnosticReaction = diagnosticControl(reactionVisible, !reactionLocked);
-  const diagnosticSkillChoice = diagnosticControl(
-    !preparing &&
-      !peeking &&
-      !waitForReaction &&
-      dialogPeek.priorityReady &&
-      scrollDecision?.kind === "skillChoice",
-    decisionScrollInteractive,
-  );
   const decisionScrollControl = useRef<GameDiagnosticControl>("hidden");
   const onDecisionVisibilityChange = useCallback(
     (visible: boolean) => {
@@ -604,7 +596,6 @@ function GameScreenLive({
         capital: diagnosticCapital,
         jinnang: diagnosticJinnang,
         reaction: diagnosticReaction,
-        skillChoice: diagnosticSkillChoice,
         decisionScroll: preparing ? "hidden" : decisionScrollControl.current,
         target: diagnosticTarget,
         peeking,
@@ -617,7 +608,6 @@ function GameScreenLive({
       diagnosticCapital,
       diagnosticJinnang,
       diagnosticReaction,
-      diagnosticSkillChoice,
       diagnosticTarget,
       peeking,
       preparing,

@@ -34,7 +34,6 @@ import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";
 import { reactionTimingOf } from "./reaction-deadline";
 import { skillSwapDecisionOf } from "./skill-swap-decisions";
-import { skillChoiceDecisionOf } from "./skill-choice-decisions";
 import { treasureDecisionOf } from "./treasure-decisions";
 import type { RoomSession } from "./room";
 import { reactionChoicesForSeat } from "./reaction-decisions";
@@ -179,12 +178,6 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
       return null;
     case "respondReaction":
       return { type, use: typeof cmd.use === "boolean" ? cmd.use : undefined };
-    case "respondSkillChoice":
-      return {
-        type,
-        seat: logNumber(cmd.seat),
-        use: typeof cmd.use === "boolean" ? cmd.use : undefined,
-      };
     default: {
       void (cmd satisfies never);
       // 上行只校验外层，未知命令的内容也可能留在权威日志。
@@ -362,7 +355,6 @@ function projectSeatSummaryWithLog(
     lastMove: e.presentation.lastMove,
     pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
     pendingSkill: pendingSkill === null ? null : { ...pendingSkill },
-    ...(e.pendingSkillChoices.length === 0 ? {} : { pendingSkillChoices: e.pendingSkillChoices }),
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
     jinnangDeckCount: e.jinnangDeckCount,
     jinnangDiscard: [...e.jinnangDiscard],
@@ -410,7 +402,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *    · 生命周期族 gameStarted/setupCompleted/turnEnded/turnStarted/roundEnded/
  *      roundStarted/gameOver;
  *    · 掷骰/行军族 diceRolled/marchArrived/capitalHalt/capitalSelected;
- *    · 城池族 propertyBought/propertyUpgraded/propertyRejected/exhaustionResolved/
+ *    · 城池族 propertyBought/propertyUpgraded/propertyRejected/
  *      assetTransferred/assetLiquidated;
  *    · 金钱族 cashChanged(delta/reason/counterpartSeat 皆公开结算);
  *    · 珍宝族 treasureExplored/treasureGained/treasureSold/treasureTraded/treasureStolen——名字是明置
@@ -423,7 +415,6 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *      reactionAnswered(应答逐条公开记入战报——ADR-0016「应答记录不裁」,use=false
  *      无手牌信息,use=true 的牌已面明打出)/
  *      duelResolved(#636/ADR-0030:拼点本就公开信息,座位/点数/胜者全员同见);
- *    · 体力与回合状态 staminaChanged/turnSkipped。
  *  - 裁剪:
  *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位、张数和来源（含城格）公开。
  *    · jinnangTargetStepChanged 仅交付操作座位。
@@ -517,16 +508,10 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "skillGained":
       case "playerBankrupt":
       case "skillFired":
-      case "skillChoiceOpened": // 已持技能、标记和触发/目标席均为公开状态。
-      case "skillChoiceAnswered":
-      case "skillMarksChanged":
       case "skillActivated":
       case "jinnangReshuffled":
       case "jinnangExhausted": // #588:双空落空宣告(零转移纯宣告,无座位外隐私字段)
-      case "staminaChanged":
-      case "turnSkipped":
       case "turnDrawSkipped":
-      case "exhaustionResolved":
       case "skillSwapOpened":
       case "jinnangPhaseResumed":
       case "duelResolved": // 参与座位、点数与胜者均公开
@@ -601,7 +586,6 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
   if (e.turnPhase === "AwaitingTreasureOwner") return treasureDecisionOf(e);
   if (e.turnPhase === "AwaitingBankruptcySettle") return bankruptcyDecisionOf(e);
   if (e.turnPhase === "AwaitingReaction") return reactionChoicesForSeat(e, seat);
-  if (e.turnPhase === "AwaitingSkillChoice") return skillChoiceDecisionOf(e);
   throw new Error(`座位 ${seat} 的决策点没有对应选项：${e.turnPhase}`);
 }
 
@@ -788,8 +772,7 @@ export function seatControlled(r: RoomSession, seat: number): boolean {
 }
 
 /** 廉价状态指纹:任何真实进展都会改变它(防 botAct 空转死循环)。
- *  必须覆盖所有"无资源变化的进展":位置移动、跳过轮空消耗、回合推进——
- *  曾经漏了这三者,导致"掷骰落空格 + 对手跳过"被误判 no-progress,全 bot/托管局卡死(症状1根因)。 */
+ *  位置移动和回合推进也计入指纹，供驱动器辨识无资源变化的进展。 */
 export function fingerprint(e: GameEngine): string {
   return [
     e.phase,
@@ -800,10 +783,7 @@ export function fingerprint(e: GameEngine): string {
     e.currentDraftIndex,
     e.pendingRoundSkillDraft?.offers.filter((offer) => offer.confirmedSkillId === null).length,
     e.players
-      .map(
-        (p) =>
-          `${p.cash}:${p.treasures.length}:${p.properties.length}:${p.position}:${p.skipTurns}`,
-      )
+      .map((p) => `${p.cash}:${p.treasures.length}:${p.properties.length}:${p.position}`)
       .join(","),
   ].join("|");
 }

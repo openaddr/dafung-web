@@ -15,7 +15,7 @@ import {
   skillById,
 } from "@dafung/core/engine/skills";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { armPhase, giveJinnang, pinDice } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, pinDice, setCash } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
@@ -149,11 +149,13 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   it("拼点:持英姿方掷出 7 可达且按 7 结算(胜过 5);无英姿方消费 7 炸", () => {
     const seats = [...SEATS2, { name: "C", isBot: false, guohao: "吴" }];
     const rollDuel = (e: GameEngine, dice: number[]) => {
-      armPhase(e, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
-      giveJinnang(e, 2, ["连环计"]);
+      armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "EndTurn" });
+      for (const seat of [0, 1]) {
+        giveJinnang(e, seat, []);
+        setCash(e, seat, e.targetNetWorth);
+      }
       pinDice(e, "duel", dice);
-      e.resolveJinnang("连环计");
-      e.resolveJinnang("连环计", [0, 1]);
+      e.endTurn();
     };
     const e = prepared(42, seats);
     e.gainSkill(1, YINGZI_SKILL_ID);

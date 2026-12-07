@@ -1,11 +1,4 @@
-// 数值变化浮标(#44/S11 抽取):G-9 原本只盯现金的跨快照 diff 逻辑收进
-// useDeltaFloat hook(现金浮标;体力浮标 #495 起同件共用)——值跳变时右上
-// 浮出 +/− 标记,上浮渐隐时长走 token --dur-fx(layout.css 的 game-cash-float,#700 自 game-hud.css 并入),组件侧 1.25s
-// 移除(贝塞尔曲线起快收慢,1.25s 时位移/渐隐已基本走完,提前卸载不可见)。
-// (#255:渲染件 DeltaFloatSpans 随 HandPanel 退役删除——唯一消费方仪表条 DashboardBar
-//  漆底直出亮档配色,不复用纸面档色。#495:渲染件 DeltaFloats 随本件共享给席位格
-//  SeatRail(全员现金/体力浮标;自机格自 #697 评审收口起同锚——仪表条退役后自机
-//  跳变反馈归席位格),hook 与渲染件同域单源,调用方不再各抄一份。)
+// 席位格用跨快照现金差值显示上浮金额，动画时长取 --dur-fx。
 import { useEffect, useRef, useState } from "react";
 import { Motion } from "@dafung/core/engine/theme";
 
@@ -43,13 +36,7 @@ export function useDeltaFloat(value: number | null): DeltaFloat[] {
   return floats;
 }
 
-/** 浮标 span 组(#495 自 DashboardBar 收拢至此,与 hook 同域单源):钱色归一(#761 ②)
- *  正差=attr-cash(与席位主数/棋盘浮字正档同绿族)、负差=danger(与棋盘浮字负档同
- *  朱砂)——旧「亮档配色」(正=lacquerGold/负=attr-skill-bright)是漆底仪表条时代的
- *  孤本,随浮标迁驻席位格归一。动画复用 layout.css game-cash-float(#700 自 game-hud.css 并入);
- *  定位锚=调用方的 relative 容器(右上悬出),数值格式化由调用方给(现金走
- *  formatMoney 带单位,裸数值直出)。体力浮标同件共用:正绿/负朱与体力轨
- *  (success/danger)同语言,归一无损。 */
+/** 浮标锚定在现金金额右上，入账用现金色，出账用朱砂。 */
 export function DeltaFloats({
   floats,
   fmt,

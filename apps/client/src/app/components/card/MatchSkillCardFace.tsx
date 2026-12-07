@@ -8,15 +8,13 @@ import "./match-skill-card.css";
 
 export interface SkillCardProps {
   skill: SkillDef;
-  /** 持有者的剩余轮数和标记由调用方传入，查定义时省略。 */
+  /** 持有者的剩余冷却轮数由调用方传入，查定义时省略。 */
   cooldownLeft?: number;
-  marks?: number;
 }
 
 export function MatchSkillCardFace({
   skill,
   cooldownLeft = 0,
-  marks,
   size,
 }: SkillCardProps & { size?: "standard" | "detail" }) {
   const artwork = skillCardArt(skill.id);
@@ -64,15 +62,12 @@ export function MatchSkillCardFace({
       {cooldownFilm !== undefined && (
         <span className="match-skill-cooldown-film" aria-hidden="true" style={cooldownFilm} />
       )}
-      {(cooldownLeft > 0 || marks !== undefined) && (
+      {cooldownLeft > 0 && (
         <span className="match-skill-card-state">
-          {cooldownLeft > 0 && (
-            <span className="match-skill-cooldown-rounds">
-              <span className="sr-only">冷却剩 </span>
-              {cooldownLeft} 轮
-            </span>
-          )}
-          {marks !== undefined && <span>标记 {marks}</span>}
+          <span className="match-skill-cooldown-rounds">
+            <span className="sr-only">冷却剩 </span>
+            {cooldownLeft} 轮
+          </span>
         </span>
       )}
     </MatchCardFrame>

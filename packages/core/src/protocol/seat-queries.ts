@@ -15,7 +15,6 @@ export type WarlordDetails = Readonly<
     | "guohao"
     | "colorIndex"
     | "cash"
-    | "stamina"
     | "position"
     | "capitalIndex"
     | "isBankrupt"
@@ -36,7 +35,6 @@ export function readSeatDetails(players: readonly SeatPlayerDetails[], seat: num
       guohao,
       colorIndex,
       cash,
-      stamina,
       position,
       capitalIndex,
       isBankrupt,
@@ -49,7 +47,6 @@ export function readSeatDetails(players: readonly SeatPlayerDetails[], seat: num
       guohao,
       colorIndex,
       cash,
-      stamina,
       position,
       capitalIndex,
       isBankrupt,

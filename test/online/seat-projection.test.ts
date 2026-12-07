@@ -35,7 +35,6 @@ import {
   giveJinnang,
   placePlayer,
   setCash,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
@@ -185,38 +184,14 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "skillGained", skillId: "wusheng", replacedSkillId: null },
   { kind: "playerBankrupt", creditorSeat: 1 },
   { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
-  { kind: "skillMarksChanged", skillId: "fangzhu", marks: 39 },
-  {
-    kind: "skillChoiceOpened",
-    choice: { skillId: "fangzhu", ownerSeat: 0, subjectSeat: 0 },
-    marks: 65,
-  },
-  {
-    kind: "skillChoiceAnswered",
-    skillId: "fangzhu",
-    targetSeat: 1,
-    skipTurns: 1,
-    remainingMarks: 0,
-    resumePhase: "Land",
-  },
   {
     kind: "skillActivated",
-    skillId: "qingnang",
-    skillKind: "relief",
-    targetSeat: 0,
-    cost: 100,
+    skillId: "huogong",
+    skillKind: "fireBlast",
+    targetPropertyId: "changan",
+    targetTileIndex: 0,
   },
   { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
-  { kind: "staminaChanged", delta: -15, reason: "damage" },
-  { kind: "turnSkipped" },
-  {
-    kind: "exhaustionResolved",
-    sourceSeat: 1,
-    downgradedPropertyIds: ["luoyang"],
-    lostPropertyIds: [],
-    strongestImpact: "demolished",
-    restTurns: 2,
-  },
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "reactionAnswered", use: false },
   {
@@ -409,8 +384,8 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       engine.gainSkill(1, "yingzi");
       engine.replaceSkill(0, "yingzi", "huogong");
       const expected = [
-        [{ skillId: "huogong", lastFiredRound: null, marks: 0 }],
-        [{ skillId: "yingzi", lastFiredRound: null, marks: 0 }],
+        [{ skillId: "huogong", lastFiredRound: null }],
+        [{ skillId: "yingzi", lastFiredRound: null }],
       ];
       for (const [seat, replica] of replicas.entries()) {
         const shot = assembleDownlinkShot(room, seats, seat, engine.gameEvents, true);
@@ -430,14 +405,14 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   it("座位摘要与日志尾段隐去暗牌操作及询问身份，保留公开结算和行序", () => {
     const game = makeEngine();
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-    giveJinnang(game, 0, ["连环计", "横征暴敛"]);
+    giveJinnang(game, 0, ["兵粮寸断", "横征暴敛"]);
     giveJinnang(game, 1, ["识破诡计"]);
     const offset = game.log.length;
 
-    game.submitCommand({ type: "useJinnang", cardId: "连环计" });
-    game.submitCommand({ type: "useJinnang", cardId: "连环计", targets: [1] });
-    game.submitCommand({ type: "useJinnang", cardId: "连环计" });
-    game.submitCommand({ type: "useJinnang", cardId: "连环计", cancel: true });
+    game.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
+    game.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1, 2] });
+    game.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
+    game.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", cancel: true });
     game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
     game.submitCommand({
       type: "respondReaction",
@@ -464,7 +439,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       { type: "respondReaction", use: false },
     ]);
     const visible = JSON.stringify(snapshot.log);
-    expect(visible).not.toContain("连环计");
+    expect(visible).not.toContain("兵粮寸断");
     expect(visible).not.toContain("半路杀出");
     expect(visible).not.toContain("queried=p1");
     expect(visible).toContain("queriedCount=1");
@@ -473,7 +448,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     expect(visible).toContain("[警告] 命令与当前操作步骤不符");
     expect(visible).toContain("jinnangUse player=p0 card=横征暴敛");
     const authority = JSON.stringify(game.log);
-    expect(authority).toContain("warn: 目标段命令与载荷不符:连环计");
+    expect(authority).toContain("warn: 目标段命令与载荷不符:兵粮寸断");
     expect(authority).toContain("半路杀出");
     expect(authority).toContain("queried=p1");
   });
@@ -545,18 +520,6 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       expect(game.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: city.id });
       expect(game.activeIndex).toBe(buyerSeat);
       expect(game.turnNumber).toBe(turnNumber);
-
-      const seat = game.activeIndex;
-      game.gainSkill(seat, "fangzhu");
-      setStamina(game, seat, 30);
-      await expectSubmissionRejection(
-        { type: "respondSkillChoice", seat, use: true, targetSeat: game.players.length },
-        86,
-        "invalidCandidate",
-        "本次技能没有此候选目标",
-      );
-      expect(game.turnPhase).toBe("AwaitingSkillChoice");
-      game.respondSkillChoice(seat, false);
 
       const capitalId = game.board.at(game.activePlayer.capitalIndex).propertyId;
       if (capitalId === null) throw new Error("开局后缺少都城");
@@ -657,13 +620,13 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
   const authority = room.engine!;
   try {
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(authority, 0, ["连环计", "火烧连营", "连环计"]);
+    giveJinnang(authority, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
     giveJinnang(authority, 1, ["识破诡计"]);
     const incoming: SnapshotMsg = JSON.parse(
       assembleDownlinkShot(room, new Set([0, 1]), 0, [], true).snapshot,
     );
     if (incoming.decisionOptions?.kind !== "playJinnang") throw new Error("缺少出牌授权");
-    // 替代权威本次只授予「连环计」右牌位和跳过。
+    // 替代权威本次只授予「兵粮寸断」右牌位和跳过。
     const choices = incoming.choices.filter(
       (option) => option.handIndex === 2 || option.id === "pass",
     );

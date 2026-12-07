@@ -1,6 +1,5 @@
 // 玩家构造与查询 helper。
 import type { Player, PropertyHolding } from "./model";
-import { STARTING_STAMINA } from "./constants";
 
 interface CreatePlayerOpts {
   id: string;
@@ -24,14 +23,11 @@ export function createPlayer(opts: CreatePlayerOpts): Player {
     isBankrupt: false,
     position: 0,
     capitalIndex: -1,
-    skipTurns: 0,
     skipNextDraw: false,
-    resting: false,
     properties: [],
     heldSkills: [],
     learnedSkillIds: [],
     treasures: [],
-    stamina: STARTING_STAMINA,
     jinnangHand: [], // 锦囊手牌(#122):开局后经抽牌填充
     jinnangHandCount: 0,
   };

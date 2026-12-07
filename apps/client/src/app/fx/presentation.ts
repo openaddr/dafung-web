@@ -163,11 +163,6 @@ export type PresentationEvent =
   | PublicCardsCue
   | CashPresentationEvent
   | TreasureExplorationEvent
-  /** 外敌乘虚只响最重城损，随后休整宣告随闷鼓出现。 */
-  | {
-      kind: "staminaExhausted";
-      citySound: CityDamageSound | null;
-    }
   | {
       kind: "sealStamped";
       tileIndex: number;
@@ -205,8 +200,7 @@ export type PresentationEvent =
   | { kind: "reactionOpened" }
   /** 出技指示线(#1388 T2):城目标域主动技(fireBlast)的「施术者 → 目标城格」指向线
    *  ——出牌墨线同语系(skillActivated 事件直译,event-extract 生产;渲染复用
-   *  同一 sink 线件,生长→停持→淡出同节拍)。青囊走席位目标,
-   *  本事件不产。 */
+   *  同一 sink 线件,生长→停持→淡出同节拍)。 */
   | {
       kind: "skillPointed";
       /** 施术者玩家 id(事件语义信息;线段端点已解析,渲染不再回查)。 */

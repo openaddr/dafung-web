@@ -1,36 +1,12 @@
-import type { GameEngine, TurnPhase } from "./authority";
-import { settleCityDamageMoments, type CityDamageContinuation } from "./city-damage-moments";
-import { openSkillChoice, type PendingSkillChoice } from "./choices";
+import type { GameEngine } from "./authority";
 import { EFFECTS } from "./effects";
 import { emitGameEvent, noteMomentEvent } from "./game-events";
-import { resumeFireWall, settleJinnangExit, type FireWallContinuation } from "./jinnang-execution";
 import { isTriggerSkill, skillById, skillCooldownLeft, type TriggerSkill } from "./skills";
-import { resumeStaminaDamageMoment, type StaminaDamageMoment } from "./stamina-damage";
 import { MOMENT_STAGES, type GameMoment, type MomentCtx, type MomentStage } from "./timing";
-import { resumeAfterRoundStart, resumeTurnEnd, type TurnEndContinuation } from "./turn-end";
-
-export type MomentContinuation =
-  | CityDamageContinuation
-  | StaminaDamageMoment
-  | { kind: "roundStart" }
-  | TurnEndContinuation
-  | FireWallContinuation
-  | { kind: "jinnangExit" }
-  | { kind: "staminaUpdated" };
 
 interface MomentSkill {
   ownerSeat: number;
   skillId: string;
-}
-
-/** 保存已排好阶段顺序的技能及下一项游标。应答期间的效果不会改变原时机的顺序。 */
-export interface PendingMoment {
-  moment: GameMoment;
-  ctx: MomentCtx;
-  turnPhase: TurnPhase;
-  skills: MomentSkill[];
-  nextSkillIndex: number;
-  continuation: MomentContinuation;
 }
 
 /** 座位序 × 当前技能持有序，各阶段独立沿用同一顺序。 */
@@ -48,85 +24,13 @@ function skillsForMoment(g: GameEngine, moment: GameMoment): MomentSkill[] {
   return MOMENT_STAGES.flatMap((stage) => stages[stage]);
 }
 
-export function startMoment(
-  g: GameEngine,
-  moment: GameMoment,
-  ctx: MomentCtx,
-  continuation?: MomentContinuation,
-): void {
-  const skills = skillsForMoment(g, moment);
-  runMoment(g, moment, ctx, skills, 0, continuation);
-}
-
-export function resumePendingMoment(g: GameEngine): void {
-  const pending = g.pendingMoment;
-  if (pending == null) throw new Error("时机续接缺少待决状态");
-  const { moment, ctx, turnPhase, skills, nextSkillIndex, continuation: cursor } = pending;
-  g.pendingMoment = null;
-  g.turnPhase = turnPhase;
-  if (runMoment(g, moment, ctx, skills, nextSkillIndex, cursor) === "suspended") return;
-  if (cursor.kind === "cityDamage") {
-    const { originalOwnerSeat, settlement, after, nextReward } = cursor;
-    if (settleCityDamageMoments(g, originalOwnerSeat, settlement, after, nextReward)) return;
-  }
-  const continuation = cursor.kind === "cityDamage" ? cursor.after : cursor;
-  switch (continuation.kind) {
-    case "exhaustion":
-    case "exhaustionCityDamage":
-    case "staminaDamage":
-      resumeStaminaDamageMoment(g, ctx, continuation);
-      if (continuation.after === "jinnangExit") settleJinnangExit(g);
-      break;
-    case "jinnangExit":
-      settleJinnangExit(g);
-      break;
-    case "fireWall":
-      resumeFireWall(g, continuation);
-      break;
-    case "staminaUpdated":
-      break;
-    case "roundStart":
-      resumeAfterRoundStart(g);
-      break;
-    case "turnEnd":
-    case "cityBurning":
-    case "roundEnd":
-    case "cityIncome":
-      resumeTurnEnd(g, continuation);
-      break;
-  }
-}
-
-function runMoment(
-  g: GameEngine,
-  moment: GameMoment,
-  ctx: MomentCtx,
-  skills: MomentSkill[],
-  from: number,
-  continuation?: MomentContinuation,
-): "settled" | "suspended" {
+export function dispatchMoment(g: GameEngine, moment: GameMoment, ctx: MomentCtx): void {
   if (g.momentDispatchDepth >= 2) throw new Error(`时机派发嵌套超过 2 层(${moment})`);
   g.momentDispatchDepth += 1;
   try {
-    if (from === 0) noteMomentEvent(g, moment, ctx);
-    for (let i = from; i < skills.length; i++) {
-      const choice = fireMomentSkill(g, moment, ctx, skills[i]);
-      if (choice != null) {
-        if (continuation == null) throw new Error(`时机 ${moment} 的待决选择缺少续接操作`);
-        if (g.pendingMoment != null) throw new Error(`时机 ${moment} 内已有待决时机`);
-        g.pendingMoment = {
-          moment,
-          ctx,
-          turnPhase: g.turnPhase,
-          skills,
-          nextSkillIndex: i + 1,
-          continuation,
-        };
-        openSkillChoice(g, choice);
-        return "suspended";
-      }
-    }
-    return "settled";
+    const skills = skillsForMoment(g, moment);
+    noteMomentEvent(g, moment, ctx);
+    for (const skill of skills) fireMomentSkill(g, moment, ctx, skill);
   } finally {
     g.momentDispatchDepth -= 1;
   }
@@ -137,7 +41,7 @@ function fireMomentSkill(
   moment: GameMoment,
   ctx: MomentCtx,
   entry: MomentSkill,
-): PendingSkillChoice | undefined {
+): void {
   const { ownerSeat, skillId } = entry;
   const owner = g.players[ownerSeat];
   const held = owner.heldSkills.find((item) => item.skillId === skillId);
@@ -154,15 +58,10 @@ function fireMomentSkill(
   const effect = EFFECTS[skill.effect];
   if (effect == null)
     throw new Error(`未知效果 EffectId "${skill.effect}"(技能 ${skillId}):注册表查不到=数据 bug`);
-  const canOfferChoice = "choiceMoment" in effect;
-  if (canOfferChoice && effect.choiceMoment !== moment)
-    throw new Error(`待决效果 ${skill.effect} 只允许时机 ${effect.choiceMoment}，收到 ${moment}`);
   const params = skill.params ?? {};
   const fired = effect(g, { ...ctx, moment, owner: ownerSeat, skillId }, params);
-  if (!canOfferChoice && typeof fired !== "boolean")
-    throw new Error(`同步效果 ${skill.effect} 须返回布尔值`);
-  if (fired === false) return;
-  if (fired !== true) return fired;
+  if (typeof fired !== "boolean") throw new Error(`同步效果 ${skill.effect} 须返回布尔值`);
+  if (!fired) return;
   held.lastFiredRound = g.round;
   emitGameEvent(g, ownerSeat, { kind: "skillFired", skillId, moment });
   g.logEvent(
@@ -171,7 +70,6 @@ function fireMomentSkill(
     `${owner.guohao} 触发【${skill.name}】`,
     `skillFire owner=${owner.id} skill=${skillId} moment=${moment} subject=${g.players[ctx.subject].id} die=${ctx.die ?? "-"} amount=${ctx.amount ?? "-"} params=${JSON.stringify(params)}`,
   );
-  return undefined;
 }
 
 function scopePasses(

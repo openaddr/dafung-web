@@ -196,33 +196,9 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "skillFired":
         heldSkillOf(actor(event), event.skillId).lastFiredRound = event.round;
         break;
-      case "skillChoiceOpened": {
-        const owner = actor(event);
-        if (event.choice.ownerSeat !== event.seat)
-          throw new Error("事件消费:待决技能的属主与事件座位不一致");
-        next.pendingSkillChoices = [event.choice];
-        if (event.marks !== null) heldSkillOf(owner, event.choice.skillId).marks = event.marks;
-        break;
-      }
-      case "skillMarksChanged":
-        heldSkillOf(actor(event), event.skillId).marks = event.marks;
-        break;
-      case "skillChoiceAnswered": {
-        const owner = actor(event);
-        delete next.pendingSkillChoices;
-        if (event.remainingMarks !== null)
-          heldSkillOf(owner, event.skillId).marks = event.remainingMarks;
-        if (event.targetSeat !== null) {
-          heldSkillOf(owner, event.skillId).lastFiredRound = event.round;
-          if (event.skipTurns === null) throw new Error("事件消费:发动技能缺少目标回合数");
-          eventSeatPlayer(players, event.targetSeat, event.kind).skipTurns = event.skipTurns;
-        }
-        break;
-      }
       case "skillActivated": {
         const player = actor(event);
         heldSkillOf(player, event.skillId).lastFiredRound = event.round;
-        if (event.skillKind === "relief") player.cash -= event.cost;
         break;
       }
       case "jinnangDrawn": {
@@ -283,21 +259,6 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
             );
           next.pendingReaction = null;
         }
-        break;
-      }
-      case "staminaChanged":
-        actor(event).stamina += event.delta;
-        break;
-      case "exhaustionResolved": {
-        const player = actor(event);
-        player.resting = true;
-        player.skipTurns += event.restTurns;
-        break;
-      }
-      case "turnSkipped": {
-        const player = actor(event);
-        player.skipTurns--;
-        if (player.skipTurns === 0) player.resting = false;
         break;
       }
       case "jinnangInflicted":

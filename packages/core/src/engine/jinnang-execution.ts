@@ -34,14 +34,6 @@ import {
   type ReactionPayload,
   type ReactionViewSeed,
 } from "./reaction-window";
-import {
-  openPindianWindow,
-  pindianValue,
-  rollDuelSides,
-  settlePindian,
-  type Pindian,
-  type PindianRoll,
-} from "./pindian";
 import { emitGameEvent, type JinnangDrawSource } from "./game-events";
 import {
   applyCityDamage,
@@ -53,7 +45,6 @@ import {
   type CityDamageSettlement,
 } from "./defense";
 import { findHolding } from "./player";
-import { damageStamina } from "./stamina-damage";
 import type { Player } from "./model";
 
 // ── 锦囊/出牌阶段引擎态载荷(#122/#188 档 3;#326 types.ts 解散,ADR-0019 类型随域走)──
@@ -66,18 +57,6 @@ export interface PendingJinnang {
 /** 出牌阶段选定的主动技，随权威存档恢复目标步骤。 */
 export interface PendingActiveSkill {
   skillId: string;
-}
-
-export interface FireWallContinuation {
-  kind: "fireWall";
-  castSeq: number;
-  userSeat: number;
-  cardId: string;
-  center: number;
-  damage: number;
-  remainingCities: { propertyId: string; tileIndex: number }[];
-  /** 已结算的最重城损，随城损时机或得银选择一起保存。 */
-  strongest: { propertyId: string; impact: CityDamageImpact } | "published" | null;
 }
 
 export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
@@ -273,12 +252,7 @@ export function resolveJinnang(
       }
     }
     g.pendingJinnang = null;
-    // 按提交时现金降序分配连环计骰点，同额按座次，延续托管的骰点分配。
-    const orderedTargets =
-      def.effect.kind === "duel"
-        ? [...targets].sort((a, b) => g.players[b].cash - g.players[a].cash || a - b)
-        : targets;
-    settleJinnangPlay(g, p, userSeat, def, pending.handIndex, orderedTargets);
+    settleJinnangPlay(g, p, userSeat, def, pending.handIndex, targets);
     return;
   }
 
@@ -451,13 +425,13 @@ export function resolveSkill(
       return;
     }
     const [target] = targets;
-    const wantId = skill.target === "city" ? cityTargetOptionId(target) : `t${target}`;
+    const wantId = cityTargetOptionId(target);
     if (!g.choicesFor().some((option) => option.id === wantId && option.available)) {
       g.warnCommand("targetUnavailable", `目标不可用:${target}`);
       return;
     }
     g.pendingSkill = null;
-    fireActiveSkill(g, skill, targets);
+    fireActiveSkill(g, skill, target);
   } else {
     if (cancel || targets !== undefined) {
       g.warnCommand("targetStepMismatch", "当前没有技能目标步骤");
@@ -477,105 +451,42 @@ export function resolveSkill(
       );
       return;
     }
-    if (skill.target !== "none") {
-      g.pendingSkill = { skillId };
-      return;
-    }
-    fireActiveSkill(g, skill, []);
+    g.pendingSkill = { skillId };
+    return;
   }
   settleJinnangExit(g);
 }
 
 /** 发动者冷却和效果落在同一批公开事件内。 */
-function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, targets: number[]): void {
-  const userSeat = g.activeIndex;
+function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, tileIndex: number): void {
   const user = g.activePlayer;
-  const reliefCost = skill.params?.cost;
+  const propertyId = g.board.at(tileIndex).propertyId;
   heldSkillOf(user, skill.id).lastFiredRound = g.round;
-  if (skill.kind === "fireBlast") {
-    const tileIndex = targets[0];
-    if (tileIndex === undefined) throw new Error("火攻宣告缺目标城格(目标段载荷缺失,状态机 bug)"); // 零兜底
-    const propId = g.board.at(tileIndex).propertyId;
-    emitGameEvent(g, userSeat, {
-      kind: "skillActivated",
-      skillId: skill.id,
-      skillKind: "fireBlast",
-      targetPropertyId: propId,
-      targetTileIndex: tileIndex,
-    });
-  } else {
-    const seat = targets[0];
-    if (seat === undefined) throw new Error("青囊宣告缺目标座位(目标段载荷缺失,状态机 bug)"); // 零兜底
-    if (reliefCost === undefined) throw new Error("青囊缺少支出参数");
-    emitGameEvent(g, userSeat, {
-      kind: "skillActivated",
-      skillId: skill.id,
-      skillKind: "relief",
-      targetSeat: seat,
-      cost: reliefCost,
-    });
-  }
-  const targetAudit =
-    skill.target === "city"
-      ? targets.length > 0
-        ? `prop=${g.board.at(targets[0]).propertyId} tile=${targets[0]}`
-        : "-"
-      : targets.length > 0
-        ? g.players[targets[0]].id
-        : "-";
+  emitGameEvent(g, g.activeIndex, {
+    kind: "skillActivated",
+    skillId: skill.id,
+    skillKind: skill.kind,
+    targetPropertyId: propertyId,
+    targetTileIndex: tileIndex,
+  });
   g.logEvent(
     "skill",
     user.guohao,
     `${user.guohao} 施展主动技【${skill.name}】`,
-    `skillActivate owner=${user.id} skill=${skill.id} kind=${skill.kind} target=${targetAudit}`,
+    `skillActivate owner=${user.id} skill=${skill.id} kind=${skill.kind} target=prop=${propertyId} tile=${tileIndex}`,
   );
-  switch (skill.kind) {
-    case "fireBlast":
-      fireBlastOnCity(g, user, skill, targets[0]);
-      break;
-    case "relief": {
-      const stamina = skill.params?.stamina;
-      if (reliefCost === undefined || stamina === undefined)
-        throw new Error(`青囊参数缺失:params=${JSON.stringify(skill.params ?? {})}(数据 bug)`); // 零兜底
-      user.cash -= reliefCost; // 费用浮字不另发，由施展文案、现金与战报体现。
-      const seat = targets[0];
-      const target = g.players[seat];
-      const staminaBefore = target.stamina;
-      const after = g.addStamina(seat, stamina);
-      const gained = after - staminaBefore; // 夹紧后实际差(#568 病 B):浮字/战报增量记实际差,非技能请求数
-      const signedGained = `${gained >= 0 ? "+" : "−"}${Math.abs(gained)}`;
-      emitGameEvent(g, seat, {
-        kind: "staminaChanged",
-        delta: gained,
-        reason: "skillRelief",
-      }); // 事件流(#384):体力变更(青囊,夹紧后实际增减;目标浮字由 fx 面派生)
-      g.logEvent(
-        "system",
-        user.guohao,
-        `${user.guohao} 【${skill.name}】:付 ${formatMoney(reliefCost)},${target.guohao} 体力 ${signedGained}(现 ${after})`,
-        `skillRelief owner=${user.id} skill=${skill.id} target=${target.id} cost=${reliefCost} stamina=${stamina} staminaNow=${after}`,
-        -reliefCost,
-      );
-      break;
-    }
-    default: {
-      // 穷尽守卫:ActiveSkillDef.kind 新增种类必须先实现结算案(编译期逼出)
-      const exhausted: never = skill.kind;
-      throw new Error(`主动技结算未接入:${String(exhausted)}(#188 档 3)`);
-    }
-  }
+  fireBlastOnCity(g, user, skill, tileIndex);
 }
 
-/** 火攻提交复验后结算火焰伤害并报告结果，城损后的时机可暂停出牌阶段收尾。 */
+/** 火攻提交复验后结算火焰伤害、落账并派发相关时机。 */
 function fireBlastOnCity(
   g: GameEngine,
   user: Player,
   skill: ActiveSkillDef,
-  tileIndex: number | undefined,
+  tileIndex: number,
 ): void {
   const damage = skill.params?.damage;
   if (damage === undefined) throw new Error(`火攻技 ${skill.id} 缺伤害参数 damage(数据 bug)`); // 零兜底
-  if (tileIndex === undefined) throw new Error("火攻结算缺目标城格(目标段载荷缺失,状态机 bug)"); // 零兜底
   const { propertyId: propId, name: cityName } = g.board.at(tileIndex);
   const victim = g.findOwner(propId);
   if (victim == null)
@@ -597,7 +508,7 @@ function fireBlastOnCity(
     `${user.guohao} 主动技【${skill.name}】:${victim.guohao} 的「${cityName}」${cityDamageLogText(resultTxt, settlement)}`,
     `skillFireCity owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId, settlement)}`,
   );
-  settleCityDamageMoments(g, victimSeat, settlement, { kind: "jinnangExit" });
+  settleCityDamageMoments(g, victimSeat, settlement);
 }
 
 function cityDefenseResult({ impact, defenseLoss }: CityDamageSettlement, defense: number): string {
@@ -628,9 +539,9 @@ function cityAfterLoss(g: GameEngine, propertyId: string): string {
   return owner === null ? "城回无主" : `城归${owner.guohao}`;
 }
 
-/** 待决时机和换技结清后，恢复出牌阶段或进入掷骰。 */
+/** 出牌结算完成后，恢复出牌阶段或进入掷骰。随机应变由换技应答收尾。 */
 export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void {
-  if (g.pendingMoment !== null || g.pendingSkillSwap !== null) return;
+  if (g.pendingSkillSwap !== null) return;
   const turnPhase = !g.pendingExtraTurn && hasUsableJinnang(g) ? "AwaitingJinnang" : "Roll";
   g.turnPhase = turnPhase;
   if (cancelledTargets) emitJinnangTargetStep(g);
@@ -639,7 +550,7 @@ export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void
 }
 
 /** 锦囊效果执行(#122):牌已在手牌段扣账(消耗/弃堆/名额);此处只做结算。
- *  targets:one/two-others=被指定座位;one-city(#1389)=[中心城 tileIndex];all-others=空(自行遍历)。
+ *  targets:one=被指定座位;one-city(#1389)=[中心城 tileIndex];all-others=空(自行遍历)。
  *  出牌公开事件(浮字/指示线,fx 面按 jinnangAnnounced 事件派生)已在宣布点(settleJinnangPlay)落账。 */
 export function executeJinnang(
   g: GameEngine,
@@ -657,18 +568,6 @@ export function executeJinnang(
         user.guohao,
         `${user.guohao} 使用锦囊【${def.id}】，本回合下次行军 +${steps} 格`,
         `jinnangUse player=${user.id} card=${def.id} marchBonus=${steps}`,
-      );
-      break;
-    }
-    case "staminaRecovery": {
-      const before = user.stamina;
-      const recovered = g.addStamina(userSeat, def.effect.amount) - before;
-      emitGameEvent(g, userSeat, { kind: "staminaChanged", delta: recovered, reason: "jinnang" });
-      g.logEvent(
-        "system",
-        user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】，恢复 ${recovered} 点体力`,
-        `jinnangUse player=${user.id} card=${def.id} staminaGain=${recovered}`,
       );
       break;
     }
@@ -825,21 +724,7 @@ export function executeJinnang(
         `${user.guohao} 使用锦囊【${def.id}】：${owner.guohao} 的「${tile.name}」${cityDamageLogText(result, settlement)}`,
         `jinnangUse player=${user.id} card=${def.id} victim=${owner.id} prop=${tile.propertyId} tile=${tile.index} outcome=${outcome.kind}${cityDamageLogState(g, tile.propertyId, settlement)}`,
       );
-      settleCityDamageMoments(g, ownerSeat, settlement, { kind: "jinnangExit" });
-      break;
-    }
-    case "staminaDamage": {
-      const [target] = targets;
-      if (target === undefined) throw new Error(`锦囊【${def.id}】缺目标座位`);
-      const victim = g.players[target];
-      const before = victim.stamina;
-      const stamina = damageStamina(g, target, def.effect.damage, userSeat, "jinnangExit");
-      g.logEvent(
-        "system",
-        user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】：${victim.guohao} 损失 ${before - stamina} 点体力`,
-        `jinnangUse player=${user.id} card=${def.id} victim=${victim.id} staminaLoss=${before - stamina}`,
-      );
+      settleCityDamageMoments(g, ownerSeat, settlement);
       break;
     }
     case "skipDraw": {
@@ -858,16 +743,6 @@ export function executeJinnang(
         `jinnangUse player=${user.id} card=${def.id} victim=${victim.id} skipDraw=1`,
       );
       break;
-    }
-    case "duel": {
-      const pindian: Pindian = {
-        kind: "duel",
-        userSeat,
-        cardId: def.id,
-        rolls: rollDuelSides(g, targets),
-      };
-      if (!openPindianWindow(g, pindian)) settlePindian(g, pindian, []);
-      return;
     }
     case "exploreTreasure":
       g.drawTreasureAt(user, g.board.at(user.position).name, true);
@@ -912,48 +787,6 @@ export function executeJinnang(
   settleJinnangExit(g);
 }
 
-/** 连环计按加点后的结果处理伤害或平局，再续原出牌阶段。 */
-export function finishJinnangDuel(
-  g: GameEngine,
-  { userSeat, cardId }: Extract<Pindian, { kind: "duel" }>,
-  [a, b]: PindianRoll[],
-  winnerSeat: number | null,
-): void {
-  const user = g.players[userSeat];
-  const aValue = pindianValue(a.roll, a.bonus);
-  const bValue = pindianValue(b.roll, b.bonus);
-  g.logEvent(
-    "system",
-    user.guohao,
-    `${user.guohao} 使用锦囊【${cardId}】，${g.players[a.seat].guohao} 拼点 ${aValue}，${g.players[b.seat].guohao} 拼点 ${bValue}`,
-    `jinnangUse player=${user.id} card=${cardId} duel a=${a.seat}:${aValue} b=${b.seat}:${bValue}`,
-  );
-  if (winnerSeat === null) {
-    g.logEvent(
-      "system",
-      null,
-      `二虎相持（各 ${aValue} 点），${cardId}作废`,
-      `jinnangDuel tie roll=${aValue}`,
-    );
-  } else {
-    const effect = jinnangCardOf(cardId).effect;
-    if (effect.kind !== "duel") throw new Error(`锦囊【${cardId}】没有拼点伤害`);
-    const loserSeat = winnerSeat === a.seat ? b.seat : a.seat;
-    const winner = g.players[winnerSeat];
-    const loser = g.players[loserSeat];
-    const before = loser.stamina;
-    const stamina = damageStamina(g, loserSeat, effect.damage, winnerSeat, "jinnangExit");
-    const loss = before - stamina;
-    g.logEvent(
-      "system",
-      loser.guohao,
-      `二虎相争，${winner.guohao} 使 ${loser.guohao} 损失 ${loss} 点体力`,
-      `jinnangDuel winner=${winner.id} loser=${loser.id} staminaLoss=${loss}`,
-    );
-  }
-  settleJinnangExit(g);
-}
-
 /** 固定火源与格序，逐城结清后按下一城届时的归属处理。 */
 function fireWallStrike(
   g: GameEngine,
@@ -964,34 +797,16 @@ function fireWallStrike(
   if (def.effect.kind !== "fireWall")
     throw new Error(`fireWallStrike:锦囊【${def.id}】非 fireWall 效果(分派 bug)`); // 零兜底
   const center = requireCityTileIndex(def, targets);
-  const remainingCities = fireWallSplashCities(g, center).map(({ propertyId, tileIndex }) => ({
-    propertyId,
-    tileIndex,
-  }));
-  const castSeq = g.fireWallSeq === undefined ? 1 : g.fireWallSeq + 1;
+  const cities = fireWallSplashCities(g, center);
+  const {
+    id: cardId,
+    effect: { damage },
+  } = def;
+  const castSeq = (g.fireWallSeq ?? 0) + 1;
   g.fireWallSeq = castSeq;
-  settleFireWallCities(g, {
-    kind: "fireWall",
-    castSeq,
-    userSeat,
-    cardId: def.id,
-    center,
-    damage: def.effect.damage,
-    remainingCities,
-    strongest: null,
-  });
-}
-
-export function resumeFireWall(g: GameEngine, state: FireWallContinuation): void {
-  settleFireWallCities(g, state);
-  settleJinnangExit(g);
-}
-
-function settleFireWallCities(g: GameEngine, state: FireWallContinuation): void {
-  const { castSeq, userSeat, cardId, center, damage, remainingCities } = state;
   const user = g.players[userSeat];
-  let strongest = state.strongest;
-  for (const [i, { propertyId, tileIndex }] of remainingCities.entries()) {
+  let strongest: { propertyId: string; impact: CityDamageImpact } | "published" | null = null;
+  for (const [i, { propertyId, tileIndex }] of cities.entries()) {
     const name = g.board.at(tileIndex).name;
     const victim = g.findOwner(propertyId);
     if (victim === null) {
@@ -1016,7 +831,7 @@ function settleFireWallCities(g: GameEngine, state: FireWallContinuation): void 
       )
         strongest = { propertyId, impact };
       // 攻陷已经达到最高档，公布后继续按余城的实时归属结算。
-      if (strongest.impact === "conquest" || i + 1 === remainingCities.length) {
+      if (strongest.impact === "conquest" || i + 1 === cities.length) {
         emitGameEvent(g, userSeat, { kind: "fireWallImpact", castSeq, ...strongest });
         strongest = "published";
       }
@@ -1035,14 +850,10 @@ function settleFireWallCities(g: GameEngine, state: FireWallContinuation): void 
       `${user.guohao} 使用锦囊【火烧连营】:${cityDamageLogText(resultTxt, settlement)}`,
       `jinnangFireWall card=${cardId} center=${center} tile=${tileIndex} prop=${propertyId} victim=${victim.id} outcome=${outcome.kind}${cityDamageLogState(g, propertyId, settlement)}`,
     );
-    if (
-      settleCityDamageMoments(g, ownerSeat, settlement, {
-        ...state,
-        remainingCities: remainingCities.slice(i + 1),
-        strongest,
-      })
-    )
-      return;
+    settleCityDamageMoments(g, ownerSeat, settlement, {
+      castSeq,
+      stage: strongest === "published" ? "impactKnown" : "awaitingImpact",
+    });
   }
   if (strongest !== "published" && strongest !== null)
     emitGameEvent(g, userSeat, { kind: "fireWallImpact", castSeq, ...strongest });

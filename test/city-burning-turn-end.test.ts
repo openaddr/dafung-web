@@ -11,11 +11,13 @@ import {
 } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
+import { applyCityDamage } from "@dafung/core/engine/defense";
 import { createDice } from "@dafung/core/engine/dice";
-import { defineChoiceEffect, EFFECTS, type EffectCtx } from "@dafung/core/engine/effects";
-import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import { EFFECTS } from "@dafung/core/engine/effects";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import { findHolding } from "@dafung/core/engine/player";
 import {
+  armBankrupt,
   armDebt,
   armPhase,
   giveJinnang,
@@ -44,12 +46,6 @@ afterEach(() => {
     delete EFFECTS[skill.effect];
   }
   temporarySkills.length = 0;
-});
-
-const offerChoice = (_engine: GameEngine, ctx: EffectCtx) => ({
-  skillId: ctx.skillId,
-  ownerSeat: ctx.owner,
-  subjectSeat: ctx.subject,
 });
 
 function registerTestSkill(
@@ -118,13 +114,7 @@ function playJinnang(g: GameEngine, cardId: string, target: number): void {
   submit(g, { type: "useJinnang", cardId, targets: [target] });
 }
 
-it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随后归账", async () => {
-  const choice = registerTestSkill(
-    "test-fire-wall-city-choice",
-    "PropertyDemolished",
-    "during",
-    defineChoiceEffect("PropertyDemolished", offerChoice),
-  );
+it("火烧连营连续结算降级和攻陷，只奏最重一击并归账", async () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 2);
@@ -132,7 +122,6 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   grantProperty(g, 1, LATER_CITY, 1);
   setDefense(g, 1, LATER_CITY, 3);
   grantProperty(g, 2, "prop-liaodong", 1);
-  g.gainSkill(1, choice);
   giveJinnang(g, 0, ["火烧连营"]);
   const replica = replicaOf(g, 1);
   const sink = createMemorySink();
@@ -154,52 +143,30 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   submit(g, { type: "useJinnang", cardId: "火烧连营" });
   downlink(g);
   submit(g, { type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
-  const beforeChoice = downlink(g);
-  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
-  expect(replica.snapshot.decisionOwner).toBe(1);
-  expect(replica.snapshot.players[0].cash).toBe(10005);
-  expect(
-    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
-  ).toMatchObject({ level: 1, defense: 40 });
-  expect(
-    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
-  ).toMatchObject({ defense: 3 });
-  expect((await play(beforeChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
-    {
-      tileIndex: TILE,
-      change: "2 → 1 级 · 扣防 1 点",
-      holding: { seat: 1, level: 1, defense: 40 },
-      cash: [{ seat: 0, amount: 5, kind: "damage" }],
-    },
-  ]);
-
-  const restored = makeEngine();
-  restored.restoreFromSnapshot(json(g.snapshot()));
-  submit(restored, { type: "respondSkillChoice", seat: 1, use: false });
-  const afterChoice = downlink(restored);
-  expect(replica.snapshot.turnPhase).toBe(restored.turnPhase);
-  expect(
-    replica.snapshot.players.find(({ properties }) =>
-      properties.some(({ propertyId }) => propertyId === LATER_CITY),
-    ),
-  ).toBe(replica.snapshot.players[0]);
-  expect(replica.snapshot.players[0].cash).toBe(restored.players[0].cash);
-  const damage = beforeChoice
-    .concat(afterChoice)
-    .filter((event) => event.kind === "propertyDamaged");
+  const events = downlink(g);
+  expect(replica.snapshot.turnPhase).toBe("Roll");
+  expect(replica.snapshot.players[0].cash).toBe(10305);
+  expect(replica.snapshot.players[0].properties).toContainEqual(
+    expect.objectContaining({ propertyId: LATER_CITY, level: 1, defense: 40 }),
+  );
+  const damage = events.filter((event) => event.kind === "propertyDamaged");
   expect(damage).toMatchObject([
     { propertyId: CITY, impact: "demolished" },
     { propertyId: LATER_CITY, impact: "conquest" },
     { propertyId: "prop-liaodong", impact: "hit" },
   ]);
-  expect(beforeChoice.filter((event) => event.kind === "fireWallImpact")).toEqual([]);
-  expect(afterChoice.filter((event) => event.kind === "fireWallImpact")).toMatchObject([
+  expect(events.filter((event) => event.kind === "fireWallImpact")).toMatchObject([
     { propertyId: LATER_CITY, impact: "conquest" },
   ]);
   expect(sink.calls.filter(({ op }) => op === "sound" || op === "cashFly")).toEqual([]);
 
-  expect((await play(afterChoice))?.filter((entry) => entry.kind === "city")).toMatchObject([
-    { tileIndex: TILE, change: "2 → 1 级 · 扣防 1 点", holding: { seat: 1, defense: 40 } },
+  expect((await play(events))?.filter((entry) => entry.kind === "city")).toMatchObject([
+    {
+      tileIndex: TILE,
+      change: "2 → 1 级 · 扣防 1 点",
+      holding: { seat: 1, defense: 40 },
+      cash: [{ seat: 0, amount: 5, kind: "damage" }],
+    },
     {
       tileIndex: 2,
       change: "被攻陷，魏成为新城主 · 扣防 3 点",
@@ -227,23 +194,17 @@ it("火烧连营断在城损抉择时，恢复后只奏一处实际攻陷，随�
   ).toMatchObject([
     { op: "announceTile", tileIndex: 2, ownerColorIndex: 0, ownerChanged: true },
     { op: "sound", event: "cityConquest" },
-    { op: "cashFly", amount: restored.players[0].cash - 10000, arrivalCues: [{ event: "coin" }] },
+    { op: "cashFly", amount: 305, arrivalCues: [{ event: "coin" }] },
   ]);
 });
 
 it("城损时机先移走后一座城时，火烧连营保留先前的实际破防", async () => {
-  const choice = registerTestSkill(
-    "test-fire-wall-no-longer-owned-choice",
-    "PropertyDemolished",
-    "during",
-    defineChoiceEffect("PropertyDemolished", offerChoice),
-  );
-  const exhaust = registerTestSkill(
-    "test-fire-wall-no-longer-owned-exhaust",
+  const removeCity = registerTestSkill(
+    "test-fire-wall-remove-city",
     "PropertyDemolished",
     "after",
     (engine) => {
-      engine.damageStamina(2, 100, null);
+      applyCityDamage(engine, engine.players[2], LATER_CITY, 1, null);
       return true;
     },
   );
@@ -253,8 +214,7 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
   setDefense(g, 1, CITY, 1);
   grantProperty(g, 2, LATER_CITY, 1);
   setDefense(g, 2, LATER_CITY, 1);
-  g.gainSkill(1, choice);
-  g.gainSkill(1, exhaust);
+  g.gainSkill(1, removeCity);
 
   playJinnang(g, "火烧连营", TILE);
   const sink = createMemorySink();
@@ -264,11 +224,6 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
     present(extractBatchEvents(g, g.gameEvents, undefined, null, cursors), sink, {
       pendingFireWallRewards,
     });
-  await play();
-  expect(g.decisionOwner).toBe(1);
-  expect(g.findOwner(LATER_CITY)).toBe(g.players[2]);
-
-  submit(g, { type: "respondSkillChoice", seat: 1, use: false });
   expect(g.findOwner(LATER_CITY)).toBeNull();
   const impact = g.gameEvents.filter((event) => event.kind === "fireWallImpact");
   expect(impact).toMatchObject([{ propertyId: CITY, impact: "demolished" }]);
@@ -284,7 +239,7 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
   ]);
 });
 
-it("从点火后的下一实际回合计时，跳过的座位不计，续火仍在原定回合扣防", () => {
+it("从点火后的下一实际回合计时，离场席位不计，续火仍在原定回合扣防", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
@@ -292,7 +247,7 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   placePlayer(g, 0, TILE);
   submit(g, { type: "useSkill", skillId: "huogong" });
   submit(g, { type: "useSkill", skillId: "huogong", targets: [TILE] });
-  g.damageStamina(2, 100, null);
+  armBankrupt(g, 2);
   const holding = () => findHolding(g.players[1], CITY);
   giveJinnang(g, 3, ["火烧连营"]);
   const replica = replicaOf(g, 1);
@@ -342,7 +297,7 @@ it("从点火后的下一实际回合计时，跳过的座位不计，续火仍�
   ]);
 });
 
-it("多城到期等回合结束选择、逐城发银和失城选择，重连后按新城主发轮末收入并判胜", () => {
+it("多城到期在回合结束技能之后结算，轮末收入按新城主发放并参与判胜", () => {
   const turnBefore = registerTestSkill(
     "test-burn-turn-before",
     "TurnEnd",
@@ -352,31 +307,11 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
       return true;
     },
   );
-  const turnChoice = registerTestSkill(
-    "test-burn-turn-choice",
-    "TurnEnd",
-    "during",
-    defineChoiceEffect("TurnEnd", offerChoice),
-  );
   const turnAfter = registerTestSkill("test-burn-turn-after", "TurnEnd", "after", (engine, ctx) => {
     engine.grantSkillCash(ctx.owner, 1, ctx);
     return true;
   });
-  const gainChoice = registerTestSkill(
-    "test-burn-cash-choice",
-    "CashGained",
-    "during",
-    defineChoiceEffect("CashGained", (engine, ctx) =>
-      ctx.amount === 90 ? offerChoice(engine, ctx) : false,
-    ),
-  );
-  const lostChoice = registerTestSkill(
-    "test-burn-lost-choice",
-    "PropertyLost",
-    "during",
-    defineChoiceEffect("PropertyLost", offerChoice),
-  );
-  let g = makeEngine();
+  const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, LATER_CITY, 2);
   grantProperty(g, 1, CITY, 1);
@@ -387,72 +322,22 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
 
-  g.gainSkill(0, gainChoice);
-  g.gainSkill(1, lostChoice);
   g.gainSkill(3, turnBefore);
-  g.gainSkill(3, turnChoice);
   g.gainSkill(3, turnAfter);
   setCash(g, 0, 29730);
   setCash(g, 3, 29975);
-  const events: GameEvent[] = [];
   const viewSeat = 1;
-  let replica = replicaOf(g, viewSeat);
-  const collect = () => {
-    receive(g, replica, viewSeat);
-    events.push(...g.gameEvents);
-  };
-
+  const replica = replicaOf(g, viewSeat);
   finishTurn(g);
-  collect();
-  expect(replica.snapshot.turnPhase).toBe("AwaitingSkillChoice");
-  expect(g.decisionOwner).toBe(3);
-  expect(g.players[3].cash).toBe(29976);
+  const events = receive(g, replica, viewSeat);
   expect(
-    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
-  ).toMatchObject({
-    defense: 1,
-    burning: { progress: 2 },
-  });
-
-  submit(g, { type: "respondSkillChoice", seat: 3, use: false });
-  collect();
-  expect(replica.snapshot.decisionOwner).toBe(0);
-  expect(replica.snapshot.players[3].cash).toBe(29977);
-  expect(
-    replica.snapshot.players.find(({ properties }) =>
-      properties.some(({ propertyId }) => propertyId === CITY),
-    ),
-  ).toBe(replica.snapshot.players[0]);
-  expect(replica.snapshot.players[0].cash).toBe(29825);
-  expect(
-    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
-  ).toMatchObject({ level: 2, defense: 1 });
-  expect(burnPayments(events)).toMatchObject([{ delta: 5 }, { delta: 90 }]);
-
-  const restored = makeEngine();
-  restored.restoreFromSnapshot(json(g.snapshot()));
-  g = restored;
-  replica = replicaOf(g, viewSeat);
-  expect(g.decisionOwner).toBe(0);
-  expect(replica.snapshot.players[0].cash).toBe(29825);
-
-  submit(g, { type: "respondSkillChoice", seat: 0, use: false });
-  collect();
-  expect(replica.snapshot.decisionOwner).toBe(1);
-  expect(replica.snapshot.players[0].cash).toBe(30005);
-  expect(g.winner).toBeNull();
-  expect(
-    replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === LATER_CITY),
-  ).toMatchObject({ level: 2, defense: 1 });
-  expect(events.filter(({ kind }) => kind === "roundEnded")).toHaveLength(0);
-
-  const reconnectDuringCityLoss = makeEngine();
-  reconnectDuringCityLoss.restoreFromSnapshot(json(g.snapshot()));
-  g = reconnectDuringCityLoss;
-  replica = replicaOf(g, viewSeat);
-
-  submit(g, { type: "respondSkillChoice", seat: 1, use: false });
-  collect();
+    events.filter(({ kind }) => kind === "skillFired" || kind === "propertyBurningTicked"),
+  ).toMatchObject([
+    { kind: "skillFired", skillId: turnBefore },
+    { kind: "skillFired", skillId: turnAfter },
+    { kind: "propertyBurningTicked", propertyId: CITY },
+    { kind: "propertyBurningTicked", propertyId: LATER_CITY },
+  ]);
   for (const state of [projectSeatSummary(g, 0), replica.snapshot]) {
     expect(state.players[0].properties.find(({ propertyId }) => propertyId === CITY)).toMatchObject(
       {
@@ -517,12 +402,12 @@ it("多城到期等回合结束选择、逐城发银和失城选择，重连后�
 });
 
 it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不再扣防", () => {
-  const exhaustAfterLoss = registerTestSkill(
+  const downgradeAfterLoss = registerTestSkill(
     "test-burn-stale-city",
     "PropertyLost",
     "after",
     (engine) => {
-      engine.damageStamina(2, 100, null);
+      applyCityDamage(engine, engine.players[2], LATER_CITY, 30, null);
       return true;
     },
   );
@@ -533,7 +418,7 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
   setDefense(g, 1, CITY, 4);
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
-  g.gainSkill(1, exhaustAfterLoss);
+  g.gainSkill(1, downgradeAfterLoss);
 
   const turnEnd = finishTurn(g);
 
@@ -578,22 +463,27 @@ it("主动破产也完成实际回合并取消额外回合，由存活的旧伤�
   ]);
 });
 
-it("燃烧攻陷都城后，失去银子及得银的待决应答从下一笔续发", () => {
-  const lossChoice = registerTestSkill(
-    "test-capital-cash-loss-choice",
+it("燃烧攻陷都城的扣款和奖励分别派发时机，之后才进入轮首选技", () => {
+  const lossSkill = registerTestSkill(
+    "test-capital-cash-loss",
     "CashLost",
     "during",
-    defineChoiceEffect("CashLost", offerChoice),
+    (engine, ctx) => {
+      engine.grantSkillCash(ctx.owner, 2, ctx);
+      return true;
+    },
   );
-  const gainChoice = registerTestSkill(
-    "test-capital-reward-choice",
+  const gainSkill = registerTestSkill(
+    "test-capital-reward",
     "CashGained",
     "during",
-    defineChoiceEffect("CashGained", (engine, ctx) =>
-      ctx.amount === 5 ? offerChoice(engine, ctx) : false,
-    ),
+    (engine, ctx) => {
+      if (ctx.amount !== 5) return false;
+      engine.grantSkillCash(ctx.owner, 7, ctx);
+      return true;
+    },
   );
-  let g = makeEngine();
+  const g = makeEngine();
   g.beginCapitalSelection();
   while (g.phase === "Setup")
     g.pickCapital(g.currentSetupPlayerIndex, g.firstAvailableCapitalIndex());
@@ -610,97 +500,91 @@ it("燃烧攻陷都城后，失去银子及得银的待决应答从下一笔续�
   for (let i = 0; i < 3; i++) finishTurn(g);
 
   setCash(g, owner, 101);
-  g.gainSkill(owner, lossChoice);
-  g.gainSkill(attacker, gainChoice);
+  g.gainSkill(owner, lossSkill);
+  g.gainSkill(attacker, gainSkill);
   const initialCash = g.players[attacker].cash;
   const replica = replicaOf(g, owner);
-  const expectCash = (attackerCash: number) => {
-    for (const { players } of [g, replica.snapshot]) {
-      expect(players[owner].cash).toBe(51);
-      expect(players[attacker].cash).toBe(attackerCash);
-    }
-  };
-  function restoreAndAnswer(seat: number) {
-    const restored = makeEngine();
-    restored.restoreFromSnapshot(json(g.snapshot()));
-    g = restored;
-    submit(g, { type: "respondSkillChoice", seat, use: false });
-    return receive(g, replica, owner);
-  }
-
-  finishTurn(g);
+  armPhase(g, { turnPhase: "AwaitingDecision" });
+  submit(g, { type: "endDecision" });
   const events = receive(g, replica, owner);
-  expect(replica.snapshot).toMatchObject({
-    turnPhase: "AwaitingSkillChoice",
-    decisionOwner: owner,
-  });
-  expectCash(initialCash);
-  expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
-    { seat: owner, delta: -50, cityCashLoss: { propertyId, toTreasury: false } },
+  expect(
+    events.filter(({ kind }) => kind === "cashChanged" || kind === "skillFired"),
+  ).toMatchObject([
+    {
+      kind: "cashChanged",
+      seat: owner,
+      delta: -50,
+      cityCashLoss: { propertyId, toTreasury: false },
+    },
+    { kind: "cashChanged", seat: owner, delta: 2, reason: "skill" },
+    { kind: "skillFired", skillId: lossSkill, moment: "CashLost" },
+    { kind: "cashChanged", seat: attacker, delta: 5, reason: "city-damage" },
+    { kind: "cashChanged", seat: attacker, delta: 7, reason: "skill" },
+    { kind: "skillFired", skillId: gainSkill, moment: "CashGained" },
+    { kind: "cashChanged", seat: attacker, delta: 50, reason: "city-conquest-pool" },
   ]);
-
-  expect(restoreAndAnswer(owner).filter((event) => event.kind === "cashChanged")).toMatchObject([
-    { seat: attacker, delta: 5, reason: "city-damage" },
-  ]);
-  expect(replica.snapshot).toMatchObject({
-    turnPhase: "AwaitingSkillChoice",
-    decisionOwner: attacker,
-  });
-  expectCash(initialCash + 5);
-
-  expect(restoreAndAnswer(attacker).filter((event) => event.kind === "cashChanged")).toMatchObject([
-    { seat: attacker, delta: 50, reason: "city-conquest-pool" },
-  ]);
-  expectCash(initialCash + 55);
+  for (const { players } of [g, replica.snapshot]) {
+    expect(players[owner].cash).toBe(53);
+    expect(players[attacker].cash).toBe(initialCash + 62);
+  }
   expect(replica.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
 });
 
-it("待接续的额外回合消耗休整的一个跳过，不摸牌", () => {
+it("兵粮寸断在同轮额外回合只消耗摸牌，下一席照常摸牌", () => {
   const g = makeEngine();
   g.beginCapitalSelection();
   while (g.phase === "Setup")
     g.pickCapital(g.currentSetupPlayerIndex, g.firstAvailableCapitalIndex());
   const active = g.activeIndex;
   const next = (active + 1) % g.players.length;
-  const cardId = "挟天子以令诸侯";
+  const extraTurnCard = "挟天子以令诸侯";
   for (const seat of g.players.keys()) giveJinnang(g, seat, []);
-  giveJinnang(g, active, [cardId]);
-  giveJinnang(g, next, ["识破诡计"]);
+  giveJinnang(g, active, ["兵粮寸断", extraTurnCard]);
   setJinnangPiles(g, ["半路杀出"], []);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   const replica = replicaOf(g, active);
+  const fold = () => receive(g, replica, active);
 
-  submit(g, { type: "useJinnang", cardId });
-  receive(g, replica, active);
+  submit(g, { type: "useJinnang", cardId: "兵粮寸断" });
+  fold();
+  submit(g, { type: "useJinnang", cardId: "兵粮寸断", targets: [active] });
+  fold();
+  expect(replica.snapshot.players[active].skipNextDraw).toBe(true);
+  submit(g, { type: "useJinnang", cardId: extraTurnCard });
+  fold();
   expect(replica.snapshot.turnPhase).toBe("Roll");
 
-  beginGameEventBatch(g);
-  g.damageStamina(active, 100, null);
-  receive(g, replica, active);
+  const extraTurn = finishTurn(g, fold);
   expect(
-    g.gameEvents.filter((event) => event.kind === "turnSkipped" || event.kind === "turnStarted"),
+    extraTurn.filter(({ kind }) =>
+      ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
+    ),
   ).toMatchObject([
-    { kind: "turnSkipped", seat: active, round: 1, turn: 2 },
-    { kind: "turnStarted", seat: next, round: 1, turn: 3 },
+    { kind: "turnStarted", seat: active, round: 1, turn: 2 },
+    { kind: "turnDrawSkipped", seat: active, round: 1, turn: 2 },
   ]);
-  for (const state of [projectSeatSummary(g, 0), replica.snapshot]) {
-    expect(state).toMatchObject({ activeIndex: next, round: 1, turnNumber: 3, turnPhase: "Roll" });
-    expect(state.players[active]).toMatchObject({
-      resting: true,
-      skipTurns: 1,
-      jinnangHandCount: 0,
-    });
-    expect(state.players[next].jinnangHandCount).toBe(2);
-  }
+  expect(replica.snapshot).toMatchObject({
+    activeIndex: active,
+    round: 1,
+    turnNumber: 2,
+    turnPhase: "Roll",
+  });
+  expect(replica.snapshot.players[active]).toMatchObject({ skipNextDraw: false, jinnangHand: [] });
+
+  const scheduledTurn = finishTurn(g, fold);
+  expect(
+    scheduledTurn.filter(({ kind }) =>
+      ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
+    ),
+  ).toMatchObject([
+    { kind: "turnStarted", seat: next, round: 1, turn: 3 },
+    { kind: "jinnangDrawn", seat: next, reason: "turnStart", count: 1 },
+  ]);
+  expect(replica.snapshot).toMatchObject({ activeIndex: next, round: 1, turnNumber: 3 });
+  expect(replica.snapshot.players[next].jinnangHandCount).toBe(1);
 });
 
-it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立即终局", () => {
-  const choice = registerTestSkill(
-    "test-extra-turn-end-choice",
-    "TurnEnd",
-    "during",
-    defineChoiceEffect("TurnEnd", offerChoice),
-  );
+it("待接续的额外回合先结算燃烧，若随即满足胜利条件则直接终局", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
@@ -709,18 +593,14 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
   playJinnang(g, "火烧连营", TILE);
   for (let i = 0; i < 3; i++) finishTurn(g);
   expect(g.activeIndex).toBe(3);
-  g.gainSkill(3, choice);
   setCash(g, 0, 29996);
   setCash(g, 3, 29999);
   giveJinnang(g, 3, ["挟天子以令诸侯"]);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   submit(g, { type: "useJinnang", cardId: "挟天子以令诸侯" });
 
-  finishTurn(g);
-  expect(g.turnPhase).toBe("AwaitingSkillChoice");
-  expect(findHolding(g.players[1], CITY)).toMatchObject({ defense: 1, burning: { progress: 2 } });
   const replica = replicaOf(g, 3);
-  submit(g, { type: "respondSkillChoice", seat: 3, use: false });
+  finishTurn(g);
   receive(g, replica, 3);
 
   expect(
@@ -740,28 +620,4 @@ it("待接续的额外回合等收尾选择与燃烧，燃烧满足胜利后立�
     expect(state.winner).toBe(state.players[0].id);
     expect(state.players[3].cash).toBe(29999);
   }
-});
-
-it("没有实际回合的整轮不推进燃烧", () => {
-  const g = makeEngine();
-  armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  for (const seat of [1, 2, 3]) g.damageStamina(seat, 100, null);
-  grantProperty(g, 1, CITY, 1);
-  playJinnang(g, "火烧连营", TILE);
-  g.damageStamina(0, 100, null);
-  const boundaries = [...g.gameEvents];
-  while (g.turnPhase === "AwaitingRoundSkillDraft") boundaries.push(...answerRoundSkillDraft(g));
-
-  expect(g.round).toBe(3);
-  expect(g.activeIndex).toBe(1);
-  expect(boundaries.filter(({ kind }) => kind === "roundEnded")).toHaveLength(2);
-  expect(findHolding(g.players[1], CITY)).toMatchObject({
-    defense: 37,
-    burning: { marks: 3, progress: 0 },
-  });
-  for (let i = 0; i < 3; i++) finishTurn(g);
-  expect(findHolding(g.players[1], CITY)).toMatchObject({
-    defense: 36,
-    burning: { marks: 2, progress: 0 },
-  });
 });

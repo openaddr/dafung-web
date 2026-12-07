@@ -3,6 +3,8 @@
 export const MIN_SEAT_COUNT = 2;
 export const MAX_SEAT_COUNT = 8;
 export const STANDARD_SEAT_COUNT = 6;
+/** 轮首选技与换技每次最多提供的候选数。 */
+export const SKILL_CANDIDATE_LIMIT = 3;
 
 // 抽签 1-面数 的汉字签面(签筒主题;骰子机制不变,仅展示;#1390 扩「七」=英姿第七面,
 // 掷骰面数单源 skills.skillDieFaces,签面表长随域扩,呈现面一律按表长消费)
@@ -20,16 +22,6 @@ export const INITIAL_CITY_LEVEL = 1;
 export const MAX_CITY_LEVEL = 4;
 /** 燃烧约定的每次扣防间隔，单位为实际回合。 */
 export const CITY_BURN_TURNS = 3;
-
-/** 体力上限与开局值(#130):体力增减的夹紧边界。 */
-export const STAMINA_MAX = 100;
-export const STARTING_STAMINA = STAMINA_MAX;
-
-/** 都城补给恢复已损失体力的比例，结果四舍五入。 */
-export const CAPITAL_STAMINA_RECOVERY_RATE = 0.5;
-
-/** 体力耗竭休整回合数:归 0 后跳过自己 N 个回合,休整期满体力回满(GLOSSARY「休整」)。 */
-export const EXHAUSTION_REST_TURNS = 2;
 
 /** 单个 CJK 汉字判定(国号校验共用;core 层,不依赖 DOM)。 */
 export function isSingleCjk(s: string): boolean {
