@@ -8,19 +8,18 @@ import { createDice, type Dice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import { botReactionDecision } from "@dafung/core/engine/bot";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
-import { projectGameLog, redactEvents } from "@dafung/core/room/seat-projection";
 import {
   armPhase,
   armReaction,
   giveJinnang,
+  giveTreasure,
   grantProperty,
   pinDice,
   placePlayer,
-  setCash,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -330,96 +329,9 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
     expect(e.players[high].jinnangHand).toEqual(["识破诡计"]); // 被顶替者原样退回
     expect(e.log.some((l) => l.detail.includes("reactionCounterReturn"))).toBe(true);
   });
-
-  it("连环计的两名目标都可识破，座次最先的一张使整计作废", () => {
-    const e = prepared(42, SEATS3);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    const others = [0, 1, 2].filter((i) => i !== userSeat);
-    const [a, b] = others; // a < b
-    armPhase(e, { turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, userSeat, ["连环计"]);
-    giveJinnang(e, a, ["识破诡计"]);
-    giveJinnang(e, b, ["识破诡计"]);
-    setCash(e, a, 1000);
-    setCash(e, b, 1000);
-    e.resolveJinnang("连环计");
-    e.resolveJinnang("连环计", [a, b]);
-    expect(e.turnPhase).toBe("AwaitingReaction");
-    expect([...jinnangView(e).targets.ids].sort()).toEqual([a, b].sort());
-    e.respondReaction(b, true, "识破诡计");
-    e.respondReaction(a, true, "识破诡计");
-    expect(e.pendingReaction).toBeNull();
-    expect(e.log.some((l) => l.detail.includes("jinnangDuel"))).toBe(false); // 全计作废,拼点未发生
-    expect(e.players[a].jinnangHand).toEqual([]); // 座位序第一张生效耗牌
-    expect(e.players[b].jinnangHand).toEqual(["识破诡计"]); // 其余退回
-    expect(e.jinnangDiscard).toContain("连环计"); // 使用者的计已扣账(被识破也不回手)
-    expect(e.turnPhase).toBe("Roll");
-  });
 });
 
 describe("拼点反应窗", () => {
-  it("连环计亮点后只问参与者，两席各用一张后共同判定", () => {
-    const e = prepared(42, SEATS3);
-    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 0, ["连环计", "略胜一筹"]);
-    giveJinnang(e, 1, ["略胜一筹", "略胜一筹"]);
-    giveJinnang(e, 2, ["略胜一筹"]);
-    e.gainSkill(2, "yingzi");
-    pinDice(e, "duel", [6, 7]);
-    e.submitCommand({ type: "useJinnang", cardId: "连环计", handIndex: 0 });
-    e.submitCommand({ type: "useJinnang", cardId: "连环计", targets: [1, 2], handIndex: 0 });
-
-    const opening = redactEvents(e.snapshot().events, 0).find(
-      (event) => event.kind === "reactionOpened",
-    );
-    expect(opening?.view).toMatchObject({
-      kind: "pindian",
-      preview: {
-        kind: "duel",
-        rolls: [
-          { seat: 1, roll: 6 },
-          { seat: 2, roll: 7 },
-        ],
-      },
-      queriedBySeat: [-1, -1],
-    });
-    expect(projectGameLog(e.log).at(-1)?.detail).toContain("queriedCount=2");
-    expect(e.respondReaction(0, true, "略胜一筹", 0)).toContain("非本窗被询问者");
-    const stamina = e.players[1].stamina;
-    e.respondReaction(1, true, "略胜一筹", 1);
-    expect(e.turnPhase).toBe("AwaitingReaction");
-    expect(e.players[1].stamina).toBe(stamina);
-    expect(e.respondReaction(1, true, "略胜一筹", 0)).toContain("已应答");
-    e.submitCommand({
-      type: "respondReaction",
-      seat: 2,
-      use: true,
-      cardId: "略胜一筹",
-      handIndex: 0,
-    });
-
-    expect(duelEventsOf(e)).toMatchObject([
-      {
-        sides: [
-          { seat: 1, roll: 6, bonus: 1 },
-          { seat: 2, roll: 7, bonus: 1 },
-        ],
-        winnerSeat: 2,
-      },
-    ]);
-    const closing = redactEvents(e.snapshot().events, 1).find(
-      (event) => event.kind === "reactionAnswered",
-    );
-    expect(closing?.spentCards).toEqual([
-      { seat: 1, cardId: "略胜一筹", handIndex: 1 },
-      { seat: 2, cardId: "略胜一筹" },
-    ]);
-    expect(e.players[1].stamina).toBeLessThan(stamina);
-    expect(e.players.map((player) => player.jinnangHand)).toEqual([["略胜一筹"], ["略胜一筹"], []]);
-    expect(e.turnPhase).toBe("Roll");
-  });
-
   it("寻宝挂起后恢复快照，六点加一取得七级珍宝并回到出牌", () => {
     const e = prepared();
     const seat = e.activeIndex;
@@ -623,7 +535,7 @@ it.each([
 });
 
 describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () => {
-  it("bot 即席识破可能使自己耗竭的短兵相接", () => {
+  it("电脑即时识破窃玉偷香以保住珍宝", () => {
     const e = prepared(42, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: true, guohao: "蜀" },
@@ -631,16 +543,16 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const botSeat = userSeat === 0 ? 1 : 0;
-    armUser(e, userSeat, ["短兵相接"]);
+    armUser(e, userSeat, ["窃玉偷香"]);
     setHand(e, botSeat, ["识破诡计"]);
-    placePlayer(e, botSeat, user.position);
-    setStamina(e, botSeat, 8);
-    e.resolveJinnang("短兵相接");
-    e.resolveJinnang("短兵相接", [botSeat]);
+    const seal = TREASURES.find(({ id }) => id === "seal")!;
+    giveTreasure(e, botSeat, [seal]);
+    e.resolveJinnang("窃玉偷香");
+    e.resolveJinnang("窃玉偷香", [botSeat]);
     // bot 即席代答:窗在同调用内收掉,相位不外显
     expect(e.turnPhase).not.toBe("AwaitingReaction");
     expect(e.pendingReaction).toBeNull();
-    expect(e.players[botSeat].stamina).toBe(8);
+    expect(e.players[botSeat].treasures).toEqual([seal]);
     expect(e.jinnangDiscard).toContain("识破诡计");
   });
 
@@ -655,6 +567,7 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
     armPhase(e, { activeIndex: 0 });
     armUser(e, 0, ["火烧连营"]);
     setHand(e, botSeat, ["识破诡计"]);
+    setHand(e, victimSeat, []);
     const victim = e.players[victimSeat];
     const capId = e.board.at(victim.capitalIndex)?.propertyId;
     victim.properties = [
@@ -782,19 +695,6 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
   }
 
   it("识破只自保:指定自己且净值划算才拆;指定他人不拆", () => {
-    const e = armCounterWindow(SEATS3, {
-      cardId: "短兵相接",
-      userSeat: 0,
-      targets: { kind: "seat", ids: [1] },
-    });
-    setHand(e, 1, ["识破诡计"]);
-    setStamina(e, 1, 8);
-    expect(botReactionDecision(e, 1)).toEqual({
-      use: true,
-      cardId: "识破诡计",
-      handIndex: 0,
-    });
-    // 只有己城受击才值得出牌。
     const e2 = armCounterWindow(SEATS3, {
       cardId: "火烧连营",
       userSeat: 0,
@@ -1022,15 +922,15 @@ describe("botReactionDecision 链环口径(#571)", () => {
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
-  it("面临耗竭的 bot 可以再次取消已经恢复的短兵相接", () => {
+  it("面临窃宝的电脑可以再次取消已经恢复的窃玉偷香", () => {
     const e = armChainWindow(SEATS3, {
       rootUserSeat: 0,
-      rootCardId: "短兵相接",
+      rootCardId: "窃玉偷香",
       targetSeats: [1],
       negatesRoot: false,
     });
     setHand(e, 1, ["识破诡计"]);
-    setStamina(e, 1, 8);
+    giveTreasure(e, 1, [TREASURES.find(({ id }) => id === "seal")!]);
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
   });
 

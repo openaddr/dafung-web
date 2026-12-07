@@ -91,10 +91,7 @@ function runOne(seed: number): GameStat {
     hooks: {
       onStep: (events) => {
         for (const ev of events) {
-          if (
-            ev.kind === "skillFired" ||
-            (ev.kind === "skillChoiceAnswered" && ev.targetSeat !== null)
-          ) {
+          if (ev.kind === "skillFired") {
             stat.skillFires.set(ev.skillId, (stat.skillFires.get(ev.skillId) ?? 0) + 1);
           } else if (ev.kind === "skillActivated") {
             stat.activeFires.set(ev.skillId, (stat.activeFires.get(ev.skillId) ?? 0) + 1);

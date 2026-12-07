@@ -163,11 +163,6 @@ export const EVENT_TIERS = {
     fx: "silent",
     why: "公布自动略过城池抉择的原因，玩家可在战报查阅",
   },
-  exhaustionResolved: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "进入休整并按 restTurns 累加跳过回合；演出宣告归零伤害来源及降级失城清单",
-  },
   assetTransferred: {
     fold: "must-fold",
     fx: "presented",
@@ -231,25 +226,10 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "触发成功后更新该玩家的技能冷却，公开技名",
   },
-  skillChoiceOpened: {
-    fold: "must-fold",
-    fx: "silent",
-    why: "当前技属主的待决选择、标记与选择相位",
-  },
-  skillMarksChanged: {
-    fold: "must-fold",
-    fx: "silent",
-    why: "命中技能发动条件前累计的公开标记",
-  },
-  skillChoiceAnswered: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "清待决选择并折叠标记、跳过回合数和续接相位，向全桌宣告实际应答",
-  },
   skillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "发动者的技能冷却与青囊付费落账，火攻城损随 propertyDamaged 折叠，沙盘与右栏公示发动结果",
+    why: "折叠发动者的技能冷却，沙盘与右栏公示目标城池。城损随 propertyDamaged 折叠",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {
@@ -322,17 +302,6 @@ export const EVENT_TIERS = {
     fold: "declarative",
     fx: "presented",
     why: "窥探生效宣告(#575 即时一次性):窥探零客户端状态(账本已删,弹层纯演出、关闭即逝),fold 面零转移;表现=viewer-only 窥探弹层(hand 随事件走,redact 逐座位裁)",
-  },
-  // ── 体力与跳过回合 ──
-  staminaChanged: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "体力直加实际增减(零实际差不产事件,#568);reason=rest=休整期满回满(耗竭善后消费侧);右栏公示体力变化",
-  },
-  turnSkipped: {
-    fold: "must-fold",
-    fx: "presented",
-    why: "跳过消费侧 skipTurns-1(endTurn 跳过环);右栏公示跳过回合",
   },
   turnDrawSkipped: {
     fold: "must-fold",

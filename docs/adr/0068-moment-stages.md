@@ -6,12 +6,12 @@
 
 阶段顺序见 [timing.ts](../../packages/core/src/engine/timing.ts) 的 `MOMENT_STAGES`。
 
-某一阶段触发的「你可」选择在该阶段完成，选择产生的效果也结清后再走下一阶段。权威待决时机保存当前进度和续接信息，快照校准后可继续处理同一时机。回合结束的三段时机结清后，处理到期燃烧及其选择，再结算全桌轮末事项。最后执行 [ADR-0067](./0067-city-conquest-economy.md) 约定的一次判胜。实现见 [moment-stages.ts](../../packages/core/src/engine/moment-stages.ts) 的 `PendingMoment` 和 `resumePendingMoment`，燃烧顺序见 [ADR-0070](./0070-city-levels-and-defense-scale.md)。
+随 [ADR-0082](./0082-retire-stamina.md) 退役放逐的专用应答和时机续接。现行时机同步完成，每阶段按座位与持有次序派发。扩展技能可指定任一已登记时机及阶段，效果返回布尔值表示是否生效。实现见 [moment-stages.ts](../../packages/core/src/engine/moment-stages.ts)。
 
-扩展技能的同步效果可指定任一已登记时机及阶段。新增需要应答的技能时，在原生效果中声明时机，并由触发它的业务节点提供可序列化的续接操作。「放逐」从体力损耗继续。
+回合结束的三阶段结清后，按地图格顺序处理到期燃烧。每座城的伤害、银两与对应技能结算完成后，再读取下一座城的归属和状态。全桌轮末事项和守城收益结清后判胜。见 [ADR-0070](./0070-city-levels-and-defense-scale.md) 和 [ADR-0067](./0067-city-conquest-economy.md)。
 
 ## 技能文案
 
-按结算顺序写明触发时机、条件、发动方式、对象和结果。玩家可以放弃发动时用「你可」。同一技能中先积攒标记再允许发动时，分句写清两步分别发生在哪个阶段。静态技能直接写持续生效的规则。冷却由牌面属性单独显示。牌文实例见「放逐」「行殇」「火攻」和「英姿」。
+按结算顺序写明触发时机、条件、对象和结果。主动技写明合法目标，持续生效的技能直接写持有时的规则。冷却由牌面属性单独显示。牌文实例见「渔利」「火攻」和「英姿」。
 
 [技能声明](../../packages/core/src/engine/skills.ts)

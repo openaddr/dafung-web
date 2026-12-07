@@ -3,7 +3,6 @@ import { tileIndexOfProperty } from "./board";
 import { awardCityReward } from "./city-damage";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import type { PropertyDef } from "./economy";
-import type { MomentContinuation } from "./moment-stages";
 
 /** 从 1 级起，分别折算地图购入价和基础补给。 */
 const CITY_INCOME_BY_LEVEL = [
@@ -44,7 +43,7 @@ interface CityIncome {
   amount: number;
 }
 
-/** 在轮末各阶段完成后，按此刻归属和等级定稿，等待选择的城款沿用本轮清单。 */
+/** 在轮末各阶段完成后，按此刻归属和等级确定本轮收入清单。 */
 export function planCityIncome(g: GameEngine): CityIncome[] {
   const payments: CityIncome[] = [];
   for (const [seat, player] of g.players.entries()) {
@@ -64,7 +63,6 @@ export function planCityIncome(g: GameEngine): CityIncome[] {
 export function awardCityIncome(
   g: GameEngine,
   { seat, propertyId, tileIndex, amount }: CityIncome,
-  continuation: MomentContinuation,
 ): void {
   awardCityReward(
     g,
@@ -76,6 +74,6 @@ export function awardCityIncome(
       description: `得「${g.board.at(tileIndex).name}」守城收益`,
       audit: "cityIncome",
     },
-    continuation,
+    { cityIncomePropertyId: propertyId },
   );
 }

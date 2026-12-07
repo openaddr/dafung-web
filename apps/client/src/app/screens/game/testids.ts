@@ -16,8 +16,6 @@ export const TESTIDS = {
   seatCash: (seat: number) => `seat-cash-${seat}` as const,
   cashFly: (seat: number) => `cash-fly-${seat}` as const,
   fxSeal: (char: string) => `fx-seal-${char}` as const,
-  /** 体力色条,濒耗竭时 low 类转朱砂。 */
-  seatStamina: (seat: number) => `seat-stamina-${seat}` as const,
   /** 属性计数(attr ∈ city|hand|gem|skill;值裸排,名词在 aria-label)。 */
   seatAttr: (seat: number, attr: string) => `seat-attr-${attr}-${seat}` as const,
   /** 托管席位的常驻展示标记;开关入口为设置弹层 settingsAutopilot(ADR-0028)。 */
@@ -181,21 +179,6 @@ export const TESTIDS = {
   /** 降噪口「本回合不再询问」(点下即对当前窗应答不出,同回合后续询问静默代发)。 */
   reactionMute: "reaction-mute",
 
-  // ── 「你可」待决触发技 ──
-  /** 本席待决技能窗。 */
-  skillChoiceBanner: "skill-choice-banner",
-  /** 技能原文。 */
-  skillChoiceText: "skill-choice-text",
-  /** 待决技能发动按钮。 */
-  skillChoiceConfirm: "skill-choice-confirm",
-  /** 「暂不发」立即应答钮(放弃=标记保留)。 */
-  skillChoiceDecline: "skill-choice-decline",
-  /** 目标候选笺(放逐选人:点笺=选中/再点同笺取消;seat=候选目标座位)。 */
-  skillChoiceSeat: (seat: number) => `skill-choice-seat-${seat}` as const,
-  /** 放逐标记进度挂点(seat=座位号):席位格底缘金色进度轨,攒怒中在场、满档呼吸;
-   *  数值与名词在 aria-label(状态表达 §4.6,格上不落文字标牌)。 */
-  seatSkillMark: (seat: number) => `seat-skill-mark-${seat}` as const,
-
   // ── 覆盖提示 ──
   hint: "hint", // App.tsx 的提示也共用此挂点
   thinking: "thinking",
@@ -229,9 +212,8 @@ export const TESTIDS = {
   warlordsOverview: "warlords-overview",
   /** 总览行，按座次一席一行。 */
   warlordsRow: (seat: number) => `warlords-row-${seat}` as const,
-  /** 行内数值本体(cash/stamina/hand),仅含数值文本。 */
+  /** 行内现金与锦囊张数，仅含数值文本。 */
   warlordsCash: (seat: number) => `warlords-cash-${seat}` as const,
-  warlordsStamina: (seat: number) => `warlords-stamina-${seat}` as const,
   warlordsHand: (seat: number) => `warlords-hand-${seat}` as const,
   /** 城池数量。 */
   warlordsCities: (seat: number) => `warlords-cities-${seat}` as const,

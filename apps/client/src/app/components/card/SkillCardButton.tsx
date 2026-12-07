@@ -17,7 +17,6 @@ interface SkillCardButtonProps
 export function SkillCardButton({
   skill,
   cooldownLeft,
-  marks,
   onTap,
   onLongPress = onTap,
   unavailableReason,
@@ -30,7 +29,6 @@ export function SkillCardButton({
   });
   const label = [`查看${skill.name}`, skillCategoryLabel(skill)];
   if (cooldownLeft !== undefined && cooldownLeft > 0) label.push(`冷却剩 ${cooldownLeft} 轮`);
-  if (marks !== undefined) label.push(`标记 ${marks}`);
   if (unavailableReason !== undefined) label.push(unavailableReason);
 
   return (
@@ -46,7 +44,7 @@ export function SkillCardButton({
         press.props.onClick();
       }}
     >
-      <MatchSkillCardFace skill={skill} cooldownLeft={cooldownLeft} marks={marks} />
+      <MatchSkillCardFace skill={skill} cooldownLeft={cooldownLeft} />
     </Button>
   );
 }

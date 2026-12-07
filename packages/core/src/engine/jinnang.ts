@@ -1,18 +1,12 @@
 // 锦囊目录与牌库构建。牌面和效果共用数值。
-import { SKILL_CANDIDATE_LIMIT } from "./held-skills";
+import { SKILL_CANDIDATE_LIMIT } from "./constants";
 
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
 export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
 
-/** 目标域由牌面固定。two-others 一次选择两名互异的其他玩家。
+/** 目标域由牌面固定。one 选择一名合法玩家。
  *  one-city 按牌效选择一座城，以城格编号提交。reaction 只在反应窗打出。 */
-export type JinnangTargetDomain =
-  | "self"
-  | "one"
-  | "two-others"
-  | "all-others"
-  | "one-city"
-  | "reaction";
+export type JinnangTargetDomain = "self" | "one" | "all-others" | "one-city" | "reaction";
 
 export const SINGLE_TARGET = { min: 1, max: 1 } as const;
 export const SKILL_SWAP_CARD = "随机应变";
@@ -29,7 +23,6 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
 > = {
   self: null,
   one: { domain: "seat", ...SINGLE_TARGET },
-  "two-others": { domain: "seat", min: 2, max: 2 },
   "all-others": null,
   "one-city": { domain: "city", ...SINGLE_TARGET },
   reaction: null,
@@ -45,7 +38,6 @@ export type JinnangEffect =
   | { kind: "skillSwap" }
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
-  | { kind: "staminaDamage"; damage: number; range: number }
   | { kind: "fireWall"; damage: number } // 火烧连营的逐城伤害由 fireWallSplashCities 确定受击城
   | { kind: "cityDamage"; damage: number; maxDistance: number | null }
   | { kind: "cityDefenseRecovery"; amount: number; maxDistance: number | null }
@@ -55,9 +47,7 @@ export type JinnangEffect =
   | { kind: "skipDraw" }
   | { kind: "extraTurn" } // 挟天子以令诸侯:结束出牌阶段，本回合收尾后接续额外回合
   | { kind: "marchBonus"; steps: number }
-  | { kind: "staminaRecovery"; amount: number }
-  | { kind: "peek" } // 军情密探:即时窥探目标锦囊手牌一次(#575,窥探弹层 viewer-only 演出)
-  | { kind: "duel"; damage: number };
+  | { kind: "peek" }; // 军情密探即时窥探目标手牌，仅窥方可见。
 
 interface JinnangCardDef {
   id: string; // 中文,自带因果
@@ -69,18 +59,14 @@ interface JinnangCardDef {
   effect: JinnangEffect;
 }
 
-const LIANHUAN_DAMAGE = 10;
 const LEVY_CASH = 20;
 const FIRE_WALL_DAMAGE = 3;
 export const FIRE_WALL_RANGE = 2;
 const fireWallSteps = Array.from({ length: FIRE_WALL_RANGE }, (_, i) => i + 1).join("、");
-const SKIRMISH_DAMAGE = 10;
-const SKIRMISH_RANGE = 3;
 const STONE_SHOT_DAMAGE = 3;
 const RAM_DAMAGE = 9;
 const RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
-const RATIONS_STAMINA = 10;
 const SIEGE_ORDER_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
 const CITY_MEND_DEFENSE = 9;
@@ -91,14 +77,6 @@ const PINDIAN_BONUS = 1;
 
 /** 在库锦囊，按 copies 展开。 */
 export const JINNANG_CARDS: JinnangCardDef[] = [
-  {
-    id: "连环计",
-    copies: 2,
-    tags: ["谋"],
-    targetDomain: "two-others",
-    text: `指定两名其他玩家拼点，胜者使败者损失 ${LIANHUAN_DAMAGE} 点体力。平局时此计作废。`,
-    effect: { kind: "duel", damage: LIANHUAN_DAMAGE },
-  },
   {
     id: "军情密探",
     copies: 2,
@@ -112,7 +90,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋", "攻"],
     targetDomain: "one",
-    text: "指定一名玩家，该玩家下一回合跳过摸牌阶段。",
+    text: "指定一名玩家，该玩家跳过下一次实际回合的例行摸牌。",
     effect: { kind: "skipDraw" },
   },
   {
@@ -138,14 +116,6 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     targetDomain: "one-city",
     text: `指定任意一座城，对此城及其前方第 ${fireWallSteps} 格上的有主城池各造成 ${FIRE_WALL_DAMAGE} 点火焰伤害，并施加燃烧效果。`,
     effect: { kind: "fireWall", damage: FIRE_WALL_DAMAGE },
-  },
-  {
-    id: "短兵相接",
-    copies: 3,
-    tags: ["攻"],
-    targetDomain: "one",
-    text: `指定 ${SKIRMISH_RANGE} 格内一名其他玩家，使其损失 ${SKIRMISH_DAMAGE} 点体力。`,
-    effect: { kind: "staminaDamage", damage: SKIRMISH_DAMAGE, range: SKIRMISH_RANGE },
   },
   {
     id: "识破诡计",
@@ -202,14 +172,6 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     targetDomain: "self",
     text: `本回合内，你下一次行军的距离 +${MARCH_ORDER_STEPS} 格。`,
     effect: { kind: "marchBonus", steps: MARCH_ORDER_STEPS },
-  },
-  {
-    id: "军粮",
-    copies: 3,
-    tags: ["援"],
-    targetDomain: "self",
-    text: `你恢复 ${RATIONS_STAMINA} 点体力。`,
-    effect: { kind: "staminaRecovery", amount: RATIONS_STAMINA },
   },
   {
     id: "攻坚令",

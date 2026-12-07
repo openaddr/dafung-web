@@ -9,9 +9,7 @@
 import type { GameEngine } from "./authority";
 import type { GameMoment, MomentCtx } from "./timing";
 import { emitGameEvent } from "./game-events";
-import type { PendingSkillChoice } from "./choices";
 import { formatMoney } from "./money";
-import { heldSkillOf } from "./held-skills";
 import { skillById } from "./skills";
 
 /** owner、skillId 唯一定位被派发的持技，subject 仍是触发时机的主体。 */
@@ -27,16 +25,6 @@ export type EffectFn = (
   ctx: EffectCtx,
   params: Record<string, number>,
 ) => boolean;
-
-type ChoiceEffect = (...args: Parameters<EffectFn>) => false | PendingSkillChoice;
-type ChoiceEffectFn = ChoiceEffect & { readonly choiceMoment: GameMoment };
-
-/** 原生待决效果只挂在提供对应续接的时机。 */
-export function defineChoiceEffect(moment: GameMoment, resolve: ChoiceEffect): ChoiceEffectFn {
-  return Object.assign((...args: Parameters<EffectFn>) => resolve(...args), {
-    choiceMoment: moment,
-  });
-}
 
 /** 必填参数读取:缺项=数据 bug,直接抛错(零兜底)。 */
 function req(params: Record<string, number>, key: string): number {
@@ -76,7 +64,7 @@ export function grantSkillCash(
   );
 }
 
-export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
+export const EFFECTS: Record<string, EffectFn> = {
   /** 行军加成:BeforeMarch 时机累计步数,rollAndMove 掷骰后并入移动步数。params: { steps } */
   moveBonus: (engine, _ctx, params) => {
     engine.addMarchBonus(req(params, "steps"));
@@ -93,16 +81,6 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
     engine.grantSkillCash(ctx.owner, req(params, "amount"), ctx);
     return true;
   },
-  /** 从时机主体转银给持有者，至多转出主体当前的现金。 */
-  collectCash: (engine, ctx, params) => {
-    const payer = engine.players[ctx.subject];
-    const amount = Math.min(payer.cash, req(params, "amount"));
-    if (amount === 0) return false;
-    engine.grantSkillCash(ctx.subject, -amount, ctx, ctx.owner);
-    engine.grantSkillCash(ctx.owner, amount, ctx, ctx.subject);
-    return true;
-  },
-
   // ── 技能扩展内容包(#1145,spec #1144 拆票 A/五):城池与锦囊被动 ──
 
   /** 访客实际离开己城时，城主获得银两(#1145 深沟高垒)。params: { amount } */
@@ -121,28 +99,4 @@ export const EFFECTS: Record<string, EffectFn | ChoiceEffectFn> = {
     engine.grantSkillCash(ctx.owner, req(params, "amount"), ctx);
     return true;
   },
-
-  // 「你可」可选发动命中时返回待决，由当前时机开窗。
-
-  /** 放逐攒怒(#1377):StaminaLoss 时机(scope=self,伤害=主公损失体力),损失额
-   *  (delta 取绝对值)累入本席的技能标记;达 params.threshold 挂「你可」待决。
-   *  发动归零与选人罚跳归应答命令。未达阈值返回 false 静默跳过
-   *  (不记战报/冷却)。params: { threshold }。ctx.delta 缺失或非负=派发契约违反,炸出。 */
-  fangzhuMark: defineChoiceEffect("StaminaLoss", (engine, ctx, params) => {
-    if (ctx.delta == null || ctx.delta >= 0)
-      throw new Error("放逐:StaminaLoss 派发缺 delta 或非损失方向(时机载荷契约违反)");
-    const held = heldSkillOf(engine.players[ctx.owner], ctx.skillId);
-    held.marks -= ctx.delta;
-    emitGameEvent(engine, ctx.owner, {
-      kind: "skillMarksChanged",
-      skillId: ctx.skillId,
-      marks: held.marks,
-    });
-    if (held.marks < req(params, "threshold")) return false;
-    return {
-      skillId: ctx.skillId,
-      ownerSeat: ctx.owner,
-      subjectSeat: ctx.subject,
-    };
-  }),
 };

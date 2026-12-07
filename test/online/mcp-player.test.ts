@@ -113,7 +113,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     const { credentials: host, clockToken } = await call<{
       credentials: RoomSeatCredentials;
       clockToken: string;
-    }>("create_room", { seats: 2, seed: 7205, target: 3900 });
+    }>("create_room", { seats: 2, seed: 761, target: 3900 });
     const { roomId } = host;
     const { credentials: guest } = await call<{ credentials: RoomSeatCredentials }>("join_room", {
       roomId,

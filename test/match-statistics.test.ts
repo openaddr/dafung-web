@@ -11,7 +11,6 @@ import {
   grantProperty,
   setCash,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import { restoreGameSnapshot, serializeGame } from "@dafung/core/engine/snapshot";
 import mapData from "../packages/core/maps/guanzhong.json";
@@ -35,8 +34,7 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
   const tile = tileIndexOfProperty(first.board, city);
   grantProperty(first, 1, city, 1);
   setDefense(first, 1, city, 9);
-  setStamina(first, 1, 93);
-  giveJinnang(first, 1, ["布防", "军粮"]);
+  giveJinnang(first, 1, ["布防", "急行令"]);
   armPhase(first, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
   first.submitCommand({ type: "useJinnang", cardId: "布防" });
   first.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile] });
@@ -48,16 +46,13 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
     shieldLoss: 5,
     defenseLoss: 6,
   });
-  first.submitCommand({ type: "useJinnang", cardId: "军粮" });
-  expect(first.players[1].stamina).toBe(100);
+  first.submitCommand({ type: "useJinnang", cardId: "急行令" });
 
   const restored = makeEngine();
   restoreGameSnapshot(restored, JSON.parse(JSON.stringify(serializeGame(first))));
   const [wei, shu, wu] = restored.players;
   expect(applyCityDamage(restored, shu, city, 9, wu).defenseLoss).toBe(3);
   expect(restored.findOwner(city)).toBe(wei);
-  restored.damageStamina(1, 10, 2);
-  expect(restored.players[1].stamina).toBe(90);
 
   setCash(restored, 1, 30001);
   armPhase(restored, { turnPhase: "EndTurn" });
@@ -73,10 +68,9 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
     {
       economy: { cash: 30001 },
       city: { taken: 9, blocked: 6, lost: 1 },
-      stamina: { taken: 10, recovered: 7, cards: 7 },
       cards: { played: 2 },
     },
-    { city: { dealt: 3, breached: 1, captured: 0 }, stamina: { dealt: 10 } },
+    { city: { dealt: 3, breached: 1, captured: 0 } },
   ]);
   expect(seatReplicaForTest(restored, 0).snapshot.statistics).toEqual(statistics);
   const final = restored.log.find((entry) => entry.category === "final")!;

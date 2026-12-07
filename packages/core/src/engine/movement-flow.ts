@@ -24,7 +24,7 @@ import {
   type LandingResolvedBody,
   type MarchArrivedBody,
 } from "./game-events";
-import { CAPITAL_STAMINA_RECOVERY_RATE, SIGN_FACES, STAMINA_MAX } from "./constants";
+import { SIGN_FACES } from "./constants";
 import { skillDieFaces } from "./skills";
 import type { CommandWarningCode, Player } from "./model";
 import type { TileDef } from "./board";
@@ -506,7 +506,7 @@ export function capitalSupplyOf(g: GameEngine, player: Player): { supply: number
   return { supply: capitalSupplyAmountOf(def, h.level), level: h.level };
 }
 
-/** 城主到达并完成都城恢复后，按当时等级发放银两，按固定比例恢复已损体力。 */
+/** 城主到达并完成都城恢复后，按当时的都城等级发放银两。 */
 function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt"): number {
   const { supply, level } = capitalSupplyOf(g, mover);
   const seat = g.players.indexOf(mover);
@@ -518,12 +518,6 @@ function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt"): nu
       reason: "supply",
     }); // 事件流(#375):金钱变更(补给铜钱雨由 fx 面按 reason=supply 派生,S7)
     g.dispatchMoment("CashGained", { subject: seat, amount: supply }); // 时机·CashGained:被动得银(都城补给,驻跸/落都城同挂)
-  }
-  const before = mover.stamina;
-  const recovery = Math.round((STAMINA_MAX - before) * CAPITAL_STAMINA_RECOVERY_RATE);
-  if (recovery > 0) {
-    const after = g.addStamina(seat, recovery);
-    emitGameEvent(g, seat, { kind: "staminaChanged", delta: after - before, reason: "supply" });
   }
   if (cause === "halt") {
     g.logEvent(

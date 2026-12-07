@@ -6,7 +6,7 @@ import type { MovePath } from "@dafung/core/engine/board";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
-import { delay, FX, PUBLIC_CARDS, scStage } from "./timings";
+import { delay, PUBLIC_CARDS, scStage } from "./timings";
 import type { CashArrivalCue, FxSink, PresentationEvent } from "./presentation";
 
 // ─────────────────────── 终局封场(D2 全层化)───────────────────────
@@ -196,19 +196,6 @@ export async function present(
           // 合并枚沿用最后一笔进账的来源坐标，各结算仍各自占一个声音落点。
           flights.set(playerId, { x, y, amount: (pend?.amount ?? 0) + amount, cues });
         }
-        break;
-      }
-      case "staminaExhausted": {
-        const play = async () => {
-          if (ev.citySound !== null) {
-            sink.playSound(ev.citySound);
-            await delay(FX.exhaustionLeadMs);
-          }
-          if (!canPlay()) return;
-          sink.playSound("exhaustionDrum");
-        };
-        if (deferSync) deferred.push(play);
-        else await play();
         break;
       }
       case "sealStamped": {

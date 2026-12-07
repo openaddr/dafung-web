@@ -1,3 +1,4 @@
+import { TREASURES } from "@dafung/core/engine/treasures";
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -9,7 +10,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
-  setStamina,
+  giveTreasure,
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { setSnapPin } from "@app/fx/catchup";
@@ -178,10 +179,10 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
 
 it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废", async () => {
   const game = match(true);
-  const play = { type: "useJinnang", cardId: "短兵相接" } as const;
+  const play = { type: "useJinnang", cardId: "窃玉偷香" } as const;
   giveJinnang(game, 0, [play.cardId]);
   giveJinnang(game, 1, ["识破诡计"]);
-  setStamina(game, 1, 8);
+  giveTreasure(game, 1, [TREASURES.find(({ id }) => id === "seal")!]);
   expect(game.submitCommand(play)).toBeUndefined();
   expect(game.submitCommand({ ...play, targets: [1] })).toBeUndefined();
   expect(game.pendingReaction).toBeNull();

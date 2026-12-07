@@ -1,7 +1,6 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
 import { jinnangCardOf, PINDIAN_BONUS_CARD } from "./jinnang";
-import { finishJinnangDuel } from "./jinnang-execution";
 import { openReactionWindow, type ReactionCardSpend } from "./reaction-window";
 import { skillDieFaces } from "./skills";
 import { finishTreasureExploration } from "./treasure-flow";
@@ -16,7 +15,6 @@ export interface PindianRoll {
 }
 
 export type Pindian = { rolls: PindianRoll[] } & (
-  | { kind: "duel"; userSeat: number; cardId: string }
   | { kind: "victory" }
   | {
       kind: "treasure";
@@ -28,7 +26,7 @@ export type Pindian = { rolls: PindianRoll[] } & (
 );
 
 export type PindianPreview = { rolls: PindianRoll[] } & (
-  | { kind: "duel" | "victory" }
+  | { kind: "victory" }
   | { kind: "treasure"; tileIndex: number; treasure: SeatTreasure }
 );
 
@@ -50,8 +48,7 @@ export function openPindianWindow(g: GameEngine, pindian: Pindian): boolean {
     kind === "treasure"
       ? { kind, rolls, tileIndex: pindian.tileIndex, treasure: seatTreasureOf(pindian.treasure) }
       : { kind, rolls };
-  const userSeat =
-    kind === "duel" ? pindian.userSeat : kind === "treasure" ? rolls[0].seat : g.activeIndex;
+  const userSeat = kind === "treasure" ? rolls[0].seat : g.activeIndex;
   openReactionWindow(
     g,
     { kind: "pindian", userSeat, cardId: PINDIAN_BONUS_CARD, preview, queriedBySeat },
@@ -102,10 +99,5 @@ export function settlePindian(
     finishTreasureExploration(g, pindian, sides[0]);
     return;
   }
-  const result = settleDuelRolls(g, sides, pindian.kind === "duel" ? sides[0].seat : null);
-  if (pindian.kind === "duel") {
-    finishJinnangDuel(g, pindian, sides, result.winnerSeat);
-  } else {
-    continueVictoryDuel(g, result.leadingSeats);
-  }
+  continueVictoryDuel(g, settleDuelRolls(g, sides, null).leadingSeats);
 }

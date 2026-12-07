@@ -37,15 +37,14 @@ function ownStatus({
   guohao,
   cash,
   netWorth,
-  stamina,
   position,
   capitalIndex,
 }: Snapshot["players"][number]) {
-  return { guohao, cash, netWorth, stamina, position, capitalIndex };
+  return { guohao, cash, netWorth, position, capitalIndex };
 }
 
-function targetNumbers({ cash, stamina, position, jinnangHandCount }: Snapshot["players"][number]) {
-  return { cash, stamina, position, jinnangHandCount };
+function targetNumbers({ cash, position, jinnangHandCount }: Snapshot["players"][number]) {
+  return { cash, position, jinnangHandCount };
 }
 
 function currentTargets(
@@ -134,7 +133,7 @@ function reactionWindow(window: NonNullable<Snapshot["reaction"]>) {
 }
 
 function currentDecision(view: SeatView) {
-  const { capital, jinnang, reaction, decisionOptions, skillChoice, treasure, bankruptcy } = view;
+  const { capital, jinnang, reaction, decisionOptions, treasure, bankruptcy } = view;
   if (view.roundSkillDraft !== null) {
     const draft = view.roundSkillDraft;
     return {
@@ -187,19 +186,6 @@ function currentDecision(view: SeatView) {
       canConfirm,
     } = bankruptcy;
     return { kind, debt, assets, selected, selectedValue, canConfirm };
-  }
-  if (skillChoice !== null) {
-    const { decision, targets, canConfirm, canPass } = skillChoice;
-    const { kind, ownerSeat, skillId, fixedTargetSeat } = decision;
-    return {
-      kind,
-      ownerSeat,
-      skillId,
-      skillText: skillById(skillId).desc,
-      ...(targets === null ? { fixedTargetSeat } : { targets: currentTargets(targets, view) }),
-      canConfirm,
-      canPass,
-    };
   }
   throw new Error("本席有操作权但缺少抉择");
 }

@@ -9,7 +9,6 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { redactEvents } from "@dafung/core/room/seat-projection";
@@ -175,17 +174,16 @@ it("南徐按普通城购入，本次到达不摸牌，下次到达己城摸一�
 });
 
 it.each([
-  { mode: "正落", steps: 1, before: 39, after: 70 },
-  { mode: "必停", steps: 2, before: 40, after: 70 },
-  { mode: "满体力正落", steps: 1, before: 100, after: 100 },
-])("己都城 $mode 摸牌补给后直接换回合", ({ steps, before, after }) => {
+  { mode: "正落", steps: 1, level: 1, supply: 1000 },
+  { mode: "必停", steps: 2, level: 3, supply: 1400 },
+])("己都城 $mode 摸牌并按城级领银后直接换回合", ({ steps, level, supply }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const capital = mover.capitalIndex;
-  grantProperty(e, seat, e.board.at(capital + 1).propertyId!, 1);
+  grantProperty(e, seat, e.board.at(capital).propertyId, level);
+  grantProperty(e, seat, e.board.at(e.board.next(capital)).propertyId, 1);
   placePlayer(e, seat, (capital - 1 + e.board.count) % e.board.count);
-  setStamina(e, seat, before);
   pinDice(e, "march", [steps]);
   const handSize = mover.jinnangHandCount;
   const cash = mover.cash;
@@ -197,20 +195,15 @@ it.each([
 
   expect(mover).toMatchObject({
     position: capital,
-    stamina: after,
-    cash: cash + 1000,
+    cash: cash + supply,
     jinnangHandCount: handSize + 1,
   });
   expect(replica.snapshot.players[seat]).toMatchObject({
     position: capital,
-    stamina: after,
-    cash: cash + 1000,
+    cash: cash + supply,
     jinnangHandCount: handSize + 1,
     jinnangHand: [],
   });
-  expect(e.gameEvents.filter((event) => event.kind === "staminaChanged")).toMatchObject(
-    before === after ? [] : [{ seat, delta: after - before, reason: "supply" }],
-  );
   expect(
     e.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
   ).toMatchObject([{ count: 1, reason: "cityArrived" }]);

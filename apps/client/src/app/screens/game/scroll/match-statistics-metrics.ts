@@ -1,7 +1,7 @@
 import { formatMoney } from "@dafung/core/engine/money";
 import type { FinalSeatStatistics } from "@dafung/core/engine/match-statistics";
 
-export type StatisticsCategory = Exclude<keyof FinalSeatStatistics, "turns">;
+export type StatisticsCategory = "economy" | "city" | "cards";
 type Unit = "两" | "点" | "次" | "座" | "张";
 export type StatisticsMetric<Key extends string = string> = readonly [
   key: Key,
@@ -58,30 +58,6 @@ export const STATISTICS_CATEGORIES = {
       },
     ],
   },
-  stamina: {
-    label: "体力",
-    panels: [
-      {
-        label: "伤害与耗竭",
-        metrics: [
-          ["dealt", "造成体力伤害", "点"],
-          ["taken", "承受体力伤害", "点"],
-          ["exhaustedEnemies", "使对手耗竭", "次"],
-          ["exhausted", "自身耗竭", "次"],
-        ],
-      },
-      {
-        label: "体力恢复",
-        metrics: [
-          ["recovered", "累计回体", "点"],
-          ["cards", "锦囊回体", "点"],
-          ["skills", "技能回体", "点"],
-          ["capital", "都城补给回体", "点"],
-          ["rest", "休整回体", "点"],
-        ],
-      },
-    ],
-  },
   cards: {
     label: "锦囊",
     panels: [
@@ -100,7 +76,6 @@ export const STATISTICS_CATEGORIES = {
           ["countered", "成功识破", "次"],
           ["intercepted", "拦停对手", "次"],
           ["missedDraw", "被跳过摸牌", "次"],
-          ["missedTurn", "被跳过回合", "次"],
         ],
       },
     ],

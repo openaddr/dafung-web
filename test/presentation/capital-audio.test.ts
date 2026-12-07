@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armPhase, pinDice, placePlayer, setStamina } from "@dafung/core/engine/planter";
+import { armPhase, pinDice, placePlayer } from "@dafung/core/engine/planter";
 import { setAudio } from "@app/fx/audio";
 import { anchorMarches, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
@@ -17,7 +17,7 @@ afterEach(() => {
   setAudio(null);
 });
 
-function marchToCapital(die: number, resupply = guanzhongData.resupply, stamina = 50) {
+function marchToCapital(die: number, resupply = guanzhongData.resupply) {
   const { board, catalog } = loadMap({ ...guanzhongData, resupply });
   const engine = new GameEngine(board, catalog, createDice(7), {
     seats: [
@@ -35,7 +35,6 @@ function marchToCapital(die: number, resupply = guanzhongData.resupply, stamina 
   const seat = engine.activeIndex;
   const player = engine.activePlayer;
   placePlayer(engine, seat, (player.capitalIndex + board.count - 1) % board.count);
-  setStamina(engine, seat, stamina);
   armPhase(engine, { turnPhase: "Roll" });
   pinDice(engine, "march", [die]);
 
@@ -58,31 +57,24 @@ function arriveSupplyCoin(playerId: string) {
 it("路过己都城时门闩声在补给归账前发出", async () => {
   const sounds = recordAudio();
   const { play, player } = marchToCapital(3);
-  expect(player.stamina).toBe(75);
   await play();
   expect(sounds).toEqual(["diceLand", "haltLatch"]);
   arriveSupplyCoin(player.id);
   expect(sounds).toEqual(["diceLand", "haltLatch", "coin"]);
 });
 
-it("正落己都城时，银两与回体只在归账时发出一组补给声", async () => {
+it("正落己都城时，补给声随银两归账", async () => {
   const sounds = recordAudio();
   const { play, player } = marchToCapital(1);
-  expect(player.stamina).toBe(75);
   await play();
   expect(sounds).toEqual(["diceLand"]);
   arriveSupplyCoin(player.id);
   expect(sounds).toEqual(["diceLand", "coin"]);
 });
 
-it("地图没有补给银两时，实际回体单独发声，满体力的落点留白", async () => {
+it("都城无补给银两时只响骰签声", async () => {
   const sounds = recordAudio();
   await marchToCapital(1, 0).play();
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
-  expect(sounds).toEqual(["diceLand", "staminaRecover"]);
-
-  resetFxOrchestration();
-  sounds.length = 0;
-  await marchToCapital(1, 0, 100).play();
   expect(sounds).toEqual(["diceLand"]);
 });

@@ -37,9 +37,6 @@ export const SKILL_MOMENT_LABEL: Record<GameMoment, string> = {
   // 玩家状态
   CashGained: "得银",
   CashLost: "失去银子",
-  BeforeExhaustionRest: "休整前",
-  TurnSkipImposed: "被强加跳回合",
-  StaminaLoss: "损失体力",
   // 破产与终局
   PlayerBankrupt: "破产出局",
   AssetsSeized: "资产被收",

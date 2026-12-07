@@ -30,7 +30,6 @@ export function statusOf(e: GameEngine) {
       position: p.position,
       capitalIndex: p.capitalIndex,
       isBankrupt: p.isBankrupt,
-      skipTurns: p.skipTurns,
       treasures: p.treasures.length,
       properties: p.properties.length,
       skills: p.heldSkills.length,

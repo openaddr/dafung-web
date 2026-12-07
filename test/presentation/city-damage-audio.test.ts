@@ -5,7 +5,6 @@ import { createMemorySink } from "@app/fx/sinks";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armDebt,
   armPhase,
@@ -371,33 +370,4 @@ it("破产使城池回到无主并播放倒旗演出", async () => {
     engine.log.find((row) => row.detail.includes("reason=ownershipChanged amount=6")),
   ).toMatchObject({ brief: expect.stringContaining("「晋阳」归属变更，清除 6 点护盾") });
   expect(engine.matchStatistics.seats[0].city.blocked).toBe(0);
-});
-
-it("外敌乘虚的城损回执、战报和奖励取自同一笔扣盾与扣防", async () => {
-  const engine = makeEngine();
-  grantProperty(engine, 1, JINYANG, 3);
-  giveJinnang(engine, 1, ["布防"]);
-  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
-  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
-  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
-
-  armPhase(engine, { activeIndex: 0 });
-  beginGameEventBatch(engine);
-  engine.damageStamina(1, 100, 0);
-
-  const loss = "扣盾 6 点，扣防 14 点";
-  const readout = (await play(engine))
-    .filter((call) => call.op === "citySettlement")
-    .at(-1)?.readout;
-  expect(readout?.filter((entry) => entry.kind === "city")).toMatchObject([
-    {
-      tileIndex: 1,
-      change: expect.stringContaining(loss),
-      cash: [{ seat: 0, amount: 70, kind: "damage" }],
-    },
-  ]);
-  expect(engine.log.find((row) => row.detail.startsWith("cityExhaustionDamage "))).toMatchObject({
-    brief: expect.stringContaining(loss),
-    detail: expect.stringContaining("shieldLoss=6 defenseLoss=14"),
-  });
 });

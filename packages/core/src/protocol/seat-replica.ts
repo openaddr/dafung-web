@@ -56,7 +56,6 @@ class SeatReplica {
       pendingSkill: play === null ? null : play.pendingSkill,
       pendingReaction: progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null,
     };
-    if (progress.turnPhase !== "AwaitingSkillChoice") delete this.state.pendingSkillChoices;
     if (decisionDetails?.skillSwapUnavailable === undefined) delete this.state.skillSwapUnavailable;
     else this.state.skillSwapUnavailable = decisionDetails.skillSwapUnavailable;
     this.authorization = decisionOf(frame);

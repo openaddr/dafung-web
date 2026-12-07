@@ -433,11 +433,11 @@ testMerge(
     jj(root, "edit", "codex/fixture");
     mkdirSync(join(root, "packages/core/src/engine"), { recursive: true });
     writeFileSync(
-      join(root, "packages/core/src/engine/stamina-damage.ts"),
+      join(root, "packages/core/src/engine/city-income.ts"),
       "export const rule = 1;\n",
     );
     jj(root, "new");
-    const result = merge(root, {}, ["packages/core/src/engine/stamina-damage.ts"]);
+    const result = merge(root, {}, ["packages/core/src/engine/city-income.ts"]);
     expect(result.code, result.output).toBe(0);
     const checks = readFileSync(join(root, "tmp/checks.log"), "utf8").trim().split("\n");
     for (const name of ["check:rule-docs", "check:core", "check:goldens", "check:sim-bench"])

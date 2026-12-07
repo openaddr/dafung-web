@@ -165,7 +165,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
         jinnangDiscard: ["随机应变"],
       });
       expect(player.view.snapshot.players[0].heldSkills).toEqual([
-        { skillId: next, lastFiredRound: null, marks: 0 },
+        { skillId: next, lastFiredRound: null },
       ]);
     }
     for (const { id } of swap.candidates.filter(({ id }) => id !== next))
@@ -180,8 +180,8 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
 it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的技能", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["随机应变", "随机应变", "横征暴敛"]);
-    const pool = engine.skillPoolIds.filter((id) => id !== "qingnang" && id !== "fangzhu");
-    armHeldSkill(engine, 0, "fangzhu", { lastFiredRound: 1, marks: 2 });
+    const pool = engine.skillPoolIds.filter((id) => id !== "huogong" && id !== "jixing");
+    armHeldSkill(engine, 0, "jixing", { lastFiredRound: 1 });
     for (const id of pool.slice(0, 4)) engine.gainSkill(0, id);
     for (const id of pool.slice(4))
       engine.replaceSkill(0, engine.players[0].heldSkills[4].skillId, id);
@@ -195,15 +195,15 @@ it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的�
       expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
       await acceptedAt(mover, room, "AwaitingSkillSwap");
       const swap = mover.view.skillSwap!;
-      expect(swap.candidates).toMatchObject([{ id: "qingnang", category: "主动技" }]);
-      expect(swap.held.find(({ id }) => id === "fangzhu")).toMatchObject({
+      expect(swap.candidates).toMatchObject([{ id: "huogong", category: "主动技" }]);
+      expect(swap.held.find(({ id }) => id === "jixing")).toMatchObject({
         category: "被动技",
-        when: "StaminaLoss",
+        when: "BeforeMarch",
       });
       if (action === "keep") {
         expect(mover.act({ type: "keepSkills" })).toEqual({ status: "submitted" });
       } else {
-        mover.act({ type: "selectSkillSwapCandidate", skillId: "qingnang" });
+        mover.act({ type: "selectSkillSwapCandidate", skillId: "huogong" });
         mover.act({ type: "selectSkillToReplace", skillId: before[1].skillId });
         expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
       }
@@ -214,7 +214,7 @@ it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的�
       else
         expect(held).toEqual([
           before[0],
-          { skillId: "qingnang", lastFiredRound: null, marks: 0 },
+          { skillId: "huogong", lastFiredRound: null },
           ...before.slice(2),
         ]);
     }

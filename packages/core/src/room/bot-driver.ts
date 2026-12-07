@@ -195,7 +195,7 @@ export async function driveBots(
       active: e.activeIndex,
     });
     // 步数上限(guard)只防单链失控,不是游戏终界:全 bot/全员托管的长对局会自然超过 500 步。
-    // 若未终局且仍轮到服务器驱动的座位 → 休整后自动续链(否则对局会永久卡死——
+    // 若未终局且仍轮到服务器驱动的座位 → 稍等后自动续链(否则对局会永久卡死——
     // 有人类交互时每次命令都会重开新链,全托管场景没有任何重触发者)。
     const guardOwner =
       e.turnPhase === "AwaitingRoundSkillDraft"

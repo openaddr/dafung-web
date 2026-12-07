@@ -49,14 +49,11 @@ export interface Player {
   isBankrupt: boolean;
   position: number;
   capitalIndex: number;
-  skipTurns: number; // 待跳过的回合计数（耗竭休整、放逐）
   skipNextDraw: boolean;
-  resting: boolean; // 体力耗竭休整中(见 GLOSSARY「休整」):skipTurns 消费完即回满体力,跳回合环消费
   properties: PropertyHolding[];
   heldSkills: HeldSkill[];
   learnedSkillIds: string[];
   treasures: TreasureDef[]; // 持有的珍宝
-  stamina: number; // 体力 0~100:补给、技能和伤害增减，归 0 触发耗竭(见 GLOSSARY.md;#130)
   jinnangHand: string[]; // 锦囊手牌(#122):暗置牌 id,内容仅本人可见(联机经投影,ADR-0016)
   /** 锦囊手牌数(公开信息,引擎状态):与 jinnangHand.length 同步维护于唯一改动点
    *  (抽牌/打牌)。为什么独立成字段:联机客户端经「restore→重新 snapshot」hydrate,
@@ -66,10 +63,6 @@ export interface Player {
 
 /** 命令守卫允许进回执和座位日志的固定理由。 */
 export const COMMAND_WARNING_REASONS = {
-  notSkillDecisionOwner: "非本窗决策者",
-  skillTargetSeatRequired: "发动缺目标座位",
-  selfTargetForbidden: "不能指定自己",
-  invalidTargetSeat: "目标座位无效",
   targetStepMismatch: "命令与当前操作步骤不符",
   targetUnavailable: "所选目标不可用",
   cancelUnavailable: "当前操作无法取消",

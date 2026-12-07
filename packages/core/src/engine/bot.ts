@@ -14,14 +14,13 @@ import {
   fireWallSplashCities,
   skillCityTargets,
   isSkillOption,
-  jinnangTargetOk,
   ownedJinnangCityTargets,
   skillOptionId,
 } from "./choices";
 import { netWorth } from "./networth";
 import { guidePriceOf } from "./treasures";
 import { beginGameEventBatch } from "./game-events";
-import { EXHAUSTION_REST_TURNS, INITIAL_CITY_LEVEL } from "./constants";
+import { INITIAL_CITY_LEVEL } from "./constants";
 import type { BankruptcyAsset } from "./bankruptcy";
 import { sellValueOf } from "./economy";
 
@@ -38,7 +37,6 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
   "AwaitingBankruptcySettle",
   "AwaitingRoundSkillDraft",
   "AwaitingReaction", // 见头注:开窗即席代答,驱动器停等人类,不走 botAct
-  "AwaitingSkillChoice", // 「你可」时机内待决，驱动器调用 botAct 按策略应答
 ]);
 
 // ────────────────────────── 锦囊策略(#148,T6,docs/explanation/锦囊设计.md §8)──────────────────────────
@@ -46,8 +44,7 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
 /** 单张锦囊的策略意图，包括是否使用及目标的偏好顺序。 */
 interface JinnangIntent {
   use: boolean;
-  /** one/two-others 域的偏好目标座位、one-city 域的偏好城格 tileIndex
-   *  (优先序:排位在前者优先;连环计取优先的两位)。
+  /** 座位或城格的编号，按策略偏好排列。
    *  仅是策略偏好——真正可发性仍以目标段 choicesFor 的 available 为准(ADR-0013 同口径)。 */
   targets?: number[];
 }
@@ -67,7 +64,6 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     case "skillSwap": // 随机应变：可用即用
     case "extraTurn": // 挟天子以令诸侯:可用即用
     case "marchBonus":
-    case "staminaRecovery":
     case "cityDamageBonus":
       return { use: true };
     case "exploreTreasure":
@@ -87,14 +83,6 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         ({ t }) => t.treasures.length > 0,
       );
       return { use: ranked.length > 0, targets: ranked.map(({ seat }) => seat) };
-    }
-    case "staminaDamage": {
-      const targets = byKeyDesc(({ t }) => -t.stamina)
-        .filter(
-          ({ t, seat }) => t.stamina > 0 && jinnangTargetOk(engine, mySeat, seat, def.effect).ok,
-        )
-        .map(({ seat }) => seat);
-      return { use: targets.length > 0, targets };
     }
     case "fireWall": {
       // 火烧连营(#1389 溅射化,统一原则与人类同规则):择溅射收益最大的中心——
@@ -148,13 +136,6 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         use: me.jinnangHand.length >= 2,
         targets: byKeyDesc(({ t }) => t.cash).map(({ seat }) => seat),
       };
-    case "duel": {
-      const targets = byKeyDesc(({ t }) => t.cash).slice(0, 2);
-      return {
-        use: targets.length === 2 && targets.some(({ t }) => t.stamina > 0),
-        targets: targets.map(({ seat }) => seat),
-      };
-    }
     case "counter":
     case "ambush":
     case "pindianBonus":
@@ -169,8 +150,6 @@ type ReactionDecision = Omit<ReactionAnswer, "seat">;
 /** 识破的牌值底价按轻度失银估算，跳过整个回合按一次都城补给的下沿估算。 */
 const EST_COUNTER_CARD_VALUE = 100;
 const EST_SKIP_TURN_LOSS = 200;
-/** 每点非致耗竭伤害的识破估值。 */
-const EST_STAMINA_DAMAGE_PER_POINT = 5;
 
 /** 护己取己城总损失，救己计扣去会误伤的己城。单城攻击按实际可扣防和是否破防估值。 */
 function cityAttackCounterValue(
@@ -217,16 +196,6 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
       return me.skipNextDraw ? 0 : EST_COUNTER_CARD_VALUE;
     case "extraTurn":
       return EST_SKIP_TURN_LOSS;
-    case "staminaDamage":
-    case "duel": {
-      if (me.stamina === 0) return 0;
-      const loss =
-        def.effect.damage >= me.stamina
-          ? EXHAUSTION_REST_TURNS * EST_SKIP_TURN_LOSS
-          : def.effect.damage * EST_STAMINA_DAMAGE_PER_POINT;
-      // 两枚六面骰共有 15/36 种结果让这一席落败。
-      return def.effect.kind === "duel" ? (loss * 15) / 36 : loss;
-    }
     case "stealTreasure":
       return me.treasures.length > 0
         ? Math.min(...me.treasures.map((t) => guidePriceOf(t.level)))
@@ -234,7 +203,6 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
     case "peek":
     case "skillSwap":
     case "marchBonus":
-    case "staminaRecovery":
     case "cityDamageBonus":
     case "pindianBonus":
     case "exploreTreasure":
@@ -269,7 +237,7 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
     throw new Error(`锦囊【${cardId}】的城池效果缺少识破估值`);
   }
   if (!restoring) return targets.ids.includes(seat) ? counterLossEstimate(engine, seat, cardId) : 0;
-  if (effect.kind === "levyAll" || effect.kind === "duel")
+  if (effect.kind === "levyAll")
     return targets.ids.reduce(
       (sum, target) => sum + counterLossEstimate(engine, target, cardId),
       0,
@@ -317,26 +285,6 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
   return counterValue(engine, pr.view, seat) > EST_COUNTER_CARD_VALUE ? play : { use: false };
 }
 
-/** 「你可」待决决策(#1377,与 botReactionDecision 同形制:纯函数、不掷骰、确定性,
- *  托管、接管与电脑玩家共用本决策。
- *  放逐攒满即发动,目标=身价领跑者(netWorth 单口径,
- *  并列取座位序小者;目标域合法子集=存活非己,领跑者出局/自己领跑时取排序首位
- *  合法目标)。无合法目标(全场皆己/出局)才放弃(标记保留,再攒再问)。 */
-export function botSkillChoiceDecision(
-  engine: GameEngine,
-  seat: number,
-): { use: boolean; targetSeat?: number } {
-  const pending = engine.pendingSkillChoices[0];
-  if (pending == null || pending.ownerSeat !== seat)
-    throw new Error(`botSkillChoiceDecision:座位 ${seat} 无待决选择(驱动器 bug)`); // 零兜底
-  const ranked = engine.players
-    .map((t, s) => ({ t, s }))
-    .filter(({ t, s }) => s !== seat && !t.isBankrupt)
-    .sort((a, b) => netWorth(b.t) - netWorth(a.t)); // 稳定排序:并列保持座位序(序小在前)
-  if (ranked.length === 0) return { use: false };
-  return { use: true, targetSeat: ranked[0]!.s };
-}
-
 /** 主动技意图(#188 档 3;#817 实例定位对):策略表对单个技能实例的「用/不用 + 偏好目标
  *  序」。净值贪心、确定性(不掷骰);exported 供单测。可发性仍以技能目标段 choicesFor 的
  *  available 为准(ADR-0013 同口径)。意图按技评估(同技实例策略相同),实例定位对只为
@@ -345,30 +293,20 @@ export function botSkillChoiceDecision(
  *  (choices.skillCityTargets,bot 不复制谓词),择优=等级最高→购价(purchasePrice)
  *  最高→再平手 tileIndex 小(确定性,不按玩家身份分档);无合法城不出技(与选项集
  *  「射程内无可烧之城」同口)。targets=偏好序的目标城 tileIndex(城目标域提交通道)。
- *  青囊在自身体力低于 70 且付得起时用于自疗。 */
+ */
 export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangIntent {
   const me = engine.activePlayer;
   const mySeat = engine.players.indexOf(me);
   const skill = activeSkillOf(me, skillId);
   if (!skill) throw new Error(`未知主动技:${skillId}(决策者未持有此技)`); // 同 jinnangCardOf 口径:查不到就炸
-  switch (skill.kind) {
-    case "fireBlast": {
-      // 合法城里择优:等级最高→购价最高→tileIndex 小(稳定排序:全序键,无并列歧义)
-      const ranked = skillCityTargets(engine, mySeat, skill)
-        .map((c) => {
-          const def = engine.catalog.get(c.propertyId);
-          if (def == null)
-            throw new Error(`bot 火攻择优:城 ${c.propertyId} 不在 catalog(数据 bug)`); // 零兜底
-          return { tileIndex: c.tileIndex, level: c.level, price: def.purchasePrice };
-        })
-        .sort((a, b) => b.level - a.level || b.price - a.price || a.tileIndex - b.tileIndex);
-      return { use: ranked.length > 0, targets: ranked.map(({ tileIndex }) => tileIndex) };
-    }
-    case "relief": {
-      const cost = skill.params?.cost ?? 0;
-      return { use: me.stamina < 70 && me.cash >= cost, targets: [mySeat] };
-    }
-  }
+  const ranked = skillCityTargets(engine, mySeat, skill)
+    .map((city) => {
+      const def = engine.catalog.get(city.propertyId);
+      if (def == null) throw new Error(`bot 火攻择优:城 ${city.propertyId} 不在 catalog(数据 bug)`);
+      return { tileIndex: city.tileIndex, level: city.level, price: def.purchasePrice };
+    })
+    .sort((a, b) => b.level - a.level || b.price - a.price || a.tileIndex - b.tileIndex);
+  return { use: ranked.length > 0, targets: ranked.map(({ tileIndex }) => tileIndex) };
 }
 
 /** 从引擎发布的候选里按策略偏好凑齐一组目标。 */
@@ -392,21 +330,13 @@ function commitJinnangTargets(engine: GameEngine, cardId: string): void {
   engine.resolveJinnang(cardId, targets);
 }
 
-/** 技能目标段提交(#188 档 3;#817 实例定位对;#1388 T2 目标域分派):按意图偏好序逐个
- *  对着引擎技能目标段选项集找可用者(席位域匹配 targetSeat、城目标域匹配
- *  targetTileIndex),偏好在前者优先成交;偏好全不可发 → 作罢(不记冷却)返回 false。
- *  (遍历序=偏好序而非选项序:选项集是座位/候选陈列序,谁先谁后与策略排序无关。) */
+/** 按偏好提交一座权威选项集允许的城池。 */
 function commitSkillTargets(engine: GameEngine, skillId: string): boolean {
   const prefs = activeSkillIntent(engine, skillId).targets ?? [];
   const options = engine.choicesFor();
   for (const w of prefs) {
-    const opt = options.find(
-      (o) =>
-        o.available && (o.targetTileIndex != null ? o.targetTileIndex === w : o.targetSeat === w),
-    );
-    if (opt != null) {
-      const target = opt.targetTileIndex ?? opt.targetSeat!;
-      engine.resolveSkill(skillId, [target]);
+    if (options.some((option) => option.available && option.targetTileIndex === w)) {
+      engine.resolveSkill(skillId, [w]);
       return true;
     }
   }
@@ -448,11 +378,11 @@ function driveJinnang(engine: GameEngine): void {
     }
     if (isSkillOption(chosen)) {
       tried.add(chosen.id);
-      engine.resolveSkill(chosen.skillId); // other/any 域 → 入目标段;none 域 → 直接执行
+      engine.resolveSkill(chosen.skillId);
       if (engine.pendingSkill) commitSkillTargets(engine, chosen.skillId);
     } else {
       const count = me.jinnangHandCount;
-      engine.resolveJinnang(chosen.id); // one/two-others → 入目标段;self/all-others → 直接执行
+      engine.resolveJinnang(chosen.id);
       if (engine.pendingJinnang) commitJinnangTargets(engine, chosen.id);
       if (me.jinnangHandCount === count) tried.add(chosen.id);
     }
@@ -503,15 +433,6 @@ export function botAct(engine: GameEngine): void {
       // 出牌阶段(#122/T2 → #148/T6 策略 → #188 档 3 并入主动技):按策略表(§8)经
       // driveJinnang 推进——bot/托管/接管同一套(#580 行为单源)。
       driveJinnang(engine);
-      break;
-    }
-
-    case "AwaitingSkillChoice": {
-      // 「你可」待决(#1377):bot/托管/接管同走 botSkillChoiceDecision(决策单源),
-      // 应答命令结清后继续当前时机。
-      const seat = engine.decisionOwner;
-      const d = botSkillChoiceDecision(engine, seat);
-      engine.respondSkillChoice(seat, d.use, d.targetSeat);
       break;
     }
 

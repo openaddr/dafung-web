@@ -3,7 +3,6 @@
 // 不向同进程其他测试文件泄漏全局注册态。
 import { describe, it, expect, expectTypeOf, afterEach } from "bun:test";
 import { SKILLS, type SkillDef } from "@dafung/core/engine/skills";
-import { EFFECTS } from "@dafung/core/engine/effects";
 import {
   registerExtensionAuthorityModule,
   unregisterExtensionPackage,
@@ -113,20 +112,9 @@ describe("扩展注册面(#378)", () => {
     );
   });
 
-  it("扩展效果同步返回布尔，引用原生待决效果须沿用其时机", () => {
+  it("扩展效果同步返回布尔", () => {
     type ExtensionEffect = NonNullable<ExtensionAuthorityModule["effects"]>[string];
     expectTypeOf<ReturnType<ExtensionEffect>>().toEqualTypeOf<boolean>();
-    const skill: SkillDef = {
-      id: "test-choice-moment",
-      name: "测试技",
-      desc: "测试引用放逐效果",
-      when: "CashGained",
-      stage: "during",
-      effect: "fangzhuMark",
-    };
-    expect(() => track(makeModule({ skills: [skill] }))).toThrow(/fangzhuMark.*StaminaLoss/);
-
-    track(makeModule({ skills: [{ ...skill, when: "StaminaLoss" }] }));
   });
 
   it("技缺描述 / 主动技缺描述 → 炸(#604:浮字/卡面数据依赖,装载点提前暴露)", () => {
@@ -155,8 +143,8 @@ describe("扩展注册面(#378)", () => {
               name: "主动",
               cooldown: 1,
               desc: "",
-              target: "any" as const,
-              kind: "relief" as const,
+              target: "city" as const,
+              kind: "fireBlast" as const,
             },
           ],
         }),
@@ -206,3 +194,4 @@ describe("扩展注册面(#378)", () => {
     expect(() => unregisterExtensionPackage("never-loaded")).toThrow(/未装载/);
   });
 });
+import { EFFECTS } from "@dafung/core/engine/effects";

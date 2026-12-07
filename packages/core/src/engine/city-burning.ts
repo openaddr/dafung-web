@@ -4,15 +4,9 @@ import { CITY_BURN_TURNS } from "./constants";
 import { setCityBurning, settleBurningDamage } from "./defense";
 import { findHolding } from "./player";
 
-export interface CityBurningContinuation {
-  kind: "cityBurning";
-  nextTile: number;
-}
-
-/** 逐格读取当前归属与燃烧。当前城选完后，才轮到后一格。 */
-export function resumeCityBurning(g: GameEngine, { nextTile }: CityBurningContinuation): boolean {
-  for (let i = nextTile; i < g.board.count; i++) {
-    const propertyId = g.board.at(i).propertyId;
+/** 当前城的结算完成后，再读取后一格的归属与燃烧。 */
+export function settleCityBurning(g: GameEngine): void {
+  for (const { propertyId } of g.board.tiles) {
     const owner = g.findOwner(propertyId);
     if (owner === null) continue;
     const holding = findHolding(owner, propertyId);
@@ -25,11 +19,7 @@ export function resumeCityBurning(g: GameEngine, { nextTile }: CityBurningContin
       setCityBurning(g, ownerSeat, holding, { ...burning, progress });
     } else {
       const settlement = settleBurningDamage(g, owner, propertyId, burning);
-      if (
-        settleCityDamageMoments(g, ownerSeat, settlement, { kind: "cityBurning", nextTile: i + 1 })
-      )
-        return true;
+      settleCityDamageMoments(g, ownerSeat, settlement);
     }
   }
-  return false;
 }

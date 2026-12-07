@@ -7,7 +7,6 @@ import { isActiveSkill, skillById } from "../engine/skills";
 import type { SeatSnapshot } from "./seat-record";
 import type { BankruptcyDecision } from "../room/bankruptcy-decisions";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
-import type { SkillChoiceDecision } from "../room/skill-choice-decisions";
 import type {
   TreasureDecision,
   TreasureTradeCandidate,
@@ -115,13 +114,6 @@ export interface RoundSkillDraftInteractionView extends RoundSkillDecision {
   selectedSkillId: string | null;
 }
 
-export interface SkillChoiceInteractionView {
-  readonly decision: SkillChoiceDecision;
-  readonly targets: (TargetStep & ReturnType<typeof targetSelection>) | null;
-  readonly canConfirm: boolean;
-  readonly canPass: boolean;
-}
-
 type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSeat>> & {
   readonly playable: readonly ReactionCardOption[];
   readonly selectedCard: ReactionCardOption | null;
@@ -137,7 +129,6 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
   readonly roundSkillDraft: RoundSkillDraftInteractionView | null;
   readonly skillSwap: SkillSwapInteractionView | null;
   readonly bankruptcy: BankruptcyInteractionView | null;
-  readonly skillChoice: SkillChoiceInteractionView | null;
   readonly ownsJinnangPhase: boolean;
   readonly jinnang: JinnangInteractionView | null;
   readonly reaction: ReactionInteractionView | null;
@@ -162,10 +153,12 @@ function currentTargets({
   }
   if (pendingSkill === null) return null;
   const skill = skillById(pendingSkill.skillId);
-  if (!isActiveSkill(skill) || skill.target === "none")
-    throw new Error(`技能【${skill.name}】没有目标段`);
-  const domain = skill.target === "city" ? "city" : "seat";
-  return { domain, ...SINGLE_TARGET, candidates: targetCandidates(choices, domain) };
+  if (!isActiveSkill(skill)) throw new Error(`技能【${skill.name}】没有目标段`);
+  return {
+    domain: skill.target,
+    ...SINGLE_TARGET,
+    candidates: targetCandidates(choices, skill.target),
+  };
 }
 
 function optionCommand(option: ChoiceOption) {
@@ -186,7 +179,7 @@ function confirmAction(
   if (isSkillOption(selected)) {
     const skill = skillById(selected.skillId);
     if (!isActiveSkill(skill)) throw new Error(`出牌选项【${skill.name}】不是主动技`);
-    return skill.target === "none" ? "useSkill" : "selectTargets";
+    return "selectTargets";
   }
   return JINNANG_TARGET_SELECTIONS[jinnangCardOf(selected.id).targetDomain] === null
     ? "playCard"
@@ -249,10 +242,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (newDecision) this.selectedRoundSkillId = null;
     const roundSkillDraft =
       draft === null ? null : { ...draft, selectedSkillId: this.selectedRoundSkillId };
-    const skillDecision =
-      decisionPoint !== null && decisionOptions?.kind === "skillChoice" && !autopilotOn
-        ? decisionOptions
-        : null;
     const reactionDecision =
       decisionPoint !== null && decisionOptions?.kind === "respondReaction" && !autopilotOn
         ? decisionOptions
@@ -261,7 +250,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     const muted = this.mutedReactionTurn !== null;
     if (newDecision || !open) this.selected = null;
     if (newDecision || reactionDecision === null || muted) this.reactionCard = null;
-    if (newDecision || (!open && skillDecision === null)) this.targetDraft = null;
+    if (newDecision || !open) this.targetDraft = null;
     else if (reconnect && this.targetDraft !== null)
       this.targetDraft = { ids: this.targetDraft.ids };
     const capitalOptions =
@@ -382,27 +371,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         canPass: enabled && choices.some((option) => option.id === "pass" && option.available),
       };
     }
-    let skillChoice: SkillChoiceInteractionView | null = null;
-    if (skillDecision !== null) {
-      const step: TargetStep = {
-        domain: "seat",
-        ...SINGLE_TARGET,
-        candidates: skillDecision.targets,
-      };
-      const targets = this.applyTargetDraft(skillDecision.fixedTargetSeat === null ? step : null);
-      const canFire =
-        targets === null
-          ? step.candidates.some(
-              ({ id, available }) => id === skillDecision.fixedTargetSeat && available,
-            )
-          : targets.canConfirm;
-      skillChoice = {
-        decision: skillDecision,
-        targets,
-        canConfirm: interactive && canFire,
-        canPass: interactive && skillDecision.canDecline,
-      };
-    }
     let reaction: ReactionInteractionView | null = null;
     if (reactionStatus !== null) {
       const playable = reactionDecision?.playable ?? [];
@@ -442,7 +410,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       capital,
       treasure,
       bankruptcy,
-      skillChoice,
       skillSwap,
       roundSkillDraft,
       ownsJinnangPhase,
@@ -484,7 +451,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
 
   act(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     const state = this.view;
-    const { capital, treasure, bankruptcy, skillChoice, jinnang, reaction, decisionPoint } = state;
+    const { capital, treasure, bankruptcy, jinnang, reaction, decisionPoint } = state;
     const unavailable = (reason: string): SeatIntentResult => ({ status: "unavailable", reason });
     if (intent.type === "setAutoPilot") {
       const { autopilot } = state;
@@ -680,31 +647,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       if (intent.type !== "confirm") return unavailable("当前处于清算步骤");
       if (!bankruptcy.canConfirm) return unavailable("所选资产不足以清偿债务");
       return send({ type: "confirmBankruptcySettle", assets: [...this.selectedBankruptcyAssets] });
-    }
-    if (skillChoice !== null) {
-      const { targets, canConfirm, canPass } = skillChoice;
-      if (intent.type === "toggleTarget") {
-        if (targets === null) return unavailable("本次技能目标已定");
-        this.targetDraft = toggleTarget(targets, targets.selected, intent.id);
-        this.publish(state);
-        return this.targetDraft.unavailableReason === undefined
-          ? { status: "draft" }
-          : unavailable(this.targetDraft.unavailableReason);
-      }
-      if (intent.type === "confirm") {
-        if (!canConfirm) return unavailable("请先选择合法的技能目标");
-        return send({
-          type: "respondSkillChoice",
-          seat: state.seat,
-          use: true,
-          targetSeat: targets?.selected[0],
-        });
-      }
-      if (intent.type === "pass")
-        return canPass
-          ? send({ type: "respondSkillChoice", seat: state.seat, use: false })
-          : unavailable("本次技能不能放弃");
-      return unavailable("当前处于技能抉择");
     }
     if (jinnang === null) return unavailable("当前没有出牌步骤");
     const { selectedOption, targets } = jinnang;

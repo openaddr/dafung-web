@@ -72,13 +72,7 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
 }
 
 /** 扩展包现役技能。 */
-const NEW_IDS = [
-  "delongwangshu",
-  "shengougolei",
-  "taoguangyanghui",
-  "chubianbujing",
-  "suifeng",
-] as const;
+const NEW_IDS = ["delongwangshu", "shengougolei", "chubianbujing", "suifeng"] as const;
 
 // ── 行军走廊(关中环位,同 test/reaction-window.test.ts 口径)──
 const AT = (pid: string) => MAP.board.tiles.find((t) => t.propertyId === pid)!.index;
@@ -135,7 +129,6 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
     expect(rows).toEqual([
       ["delongwangshu", "TreasureGained", "gainCash", { amount: 20 }, "self"],
       ["shengougolei", "MarchPassedCity", "cashOnOwnCityPassed", { amount: 20 }, "any"],
-      ["taoguangyanghui", "TurnSkipImposed", "gainCash", { amount: 100 }, "self"],
       ["chubianbujing", "JinnangAnnounced", "cashIfTargetedByJinnang", { amount: 10 }, "others"],
       ["suifeng", "TurnStart", "gainCash", { amount: 2 }, "any"],
     ]);
@@ -150,11 +143,11 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
     }
   });
 
-  it("两个扩展效果入注册表;得陇/韬光/岁俸三技纯参数复用 gainCash 零新 fn", () => {
+  it("两个扩展效果入注册表;得陇望蜀和岁俸纯参数复用 gainCash 零新 fn", () => {
     for (const fn of ["cashOnOwnCityPassed", "cashIfTargetedByJinnang"]) {
       expect(typeof EFFECTS[fn]).toBe("function");
     }
-    for (const id of ["delongwangshu", "taoguangyanghui", "suifeng"]) {
+    for (const id of ["delongwangshu", "suifeng"]) {
       const s = skillById(id);
       if (!isTriggerSkill(s)) throw new Error(`${id} 应为被动技(数据 bug)`);
       expect(s.effect).toBe("gainCash");
@@ -287,12 +280,11 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e3.players[holder3].cash).toBe(cash3);
   });
 
-  it("兵粮寸断触发被指定者的处变不惊，跳过摸牌不触发韬光养晦", () => {
+  it("兵粮寸断触发被指定者的处变不惊", () => {
     const e = prepared();
     const casterSeat = e.players.indexOf(e.activePlayer);
     const victimSeat = (casterSeat + 1) % e.players.length;
     e.gainSkill(victimSeat, "chubianbujing");
-    e.gainSkill(victimSeat, "taoguangyanghui"); // 第二槽:两技同人
     const caster = e.players[casterSeat];
     caster.jinnangHand = ["兵粮寸断"];
     caster.jinnangHandCount = 1;
@@ -308,7 +300,6 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const holder3 = (caster3 + 1) % 3;
     const third3 = (caster3 + 2) % 3;
     e3.gainSkill(holder3, "chubianbujing");
-    e3.gainSkill(holder3, "taoguangyanghui");
     const casterP = e3.players[caster3];
     casterP.jinnangHand = ["兵粮寸断"];
     casterP.jinnangHandCount = 1;

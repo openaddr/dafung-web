@@ -1,8 +1,7 @@
 import { submitCapitalForSetup } from "./room-capitals";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomRecord } from "@dafung/core/room/room-record";
+import { engineFromRecord, type RoomRecord } from "@dafung/core/room/room-record";
 import { createClock } from "@sinonjs/fake-timers";
-import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
   armPhase,
   giveJinnang,
@@ -12,8 +11,8 @@ import {
   placePlayer,
   setCash,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
+import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import {
   applySeatEventBatch,
@@ -21,24 +20,25 @@ import {
   hydrateSeatReplica,
   type SeatReplica,
 } from "@dafung/core/protocol/seat-replica";
-import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
-import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
-import { assembleDownlinkShot, projectSeatSummary } from "@dafung/core/room/seat-projection";
+import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import {
   dispatchInbound,
   type EventBatchMsg,
   type PlayerCommand,
-  type SeatDecision,
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { expect, it } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { LocalController } from "../../apps/client/src/app/controllers/local";
+import { isSnapPinned, setSnapPin } from "../../apps/client/src/app/fx/catchup";
+import { E2E_DEBUG_BRIDGE_KEY } from "../../apps/client/src/app/fx/timings";
+import { waitForGameArchive } from "../../apps/client/src/app/gameLogArchive";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
 import { useNetStore } from "../../apps/client/src/app/store/netStore";
 import { startProductionRoomServer } from "./headless-player-room";
@@ -50,7 +50,7 @@ const downlinkTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0)
 const stateFrameTypes = (messages: readonly ServerMsg[]) =>
   messages.filter(({ type }) => type !== "gameLog").map(({ type }) => type);
 
-const levyOpening = { seed: 481, mapId: "guanzhong", guohao: "魏" };
+const levyOpening = { seed: 2068, mapId: "guanzhong", guohao: "魏" };
 type LevySeat = Pick<HeadlessPlayer, "view" | "act">;
 
 function chooseFirstCapital(player: LevySeat): number {
@@ -317,20 +317,19 @@ async function playingRoom(
   };
 }
 
-it("连环计经真实下行进入和取消目标段，提交合法整组才消耗并结算", async () => {
+it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才消耗并结算", async () => {
   const { registry, room, token, engine, replica, messages, sendCommand } = await playingRoom(
     (authority) => {
       for (let seat = 0; seat < 4; seat++) {
-        giveJinnang(authority, seat, seat === 0 ? ["连环计"] : []);
+        giveJinnang(authority, seat, seat === 0 ? ["兵粮寸断"] : []);
         setCash(authority, seat, 5000);
       }
       armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      pinDice(authority, "duel", [6, 1]);
     },
     { seatCount: 4 },
   );
   async function submit(fields: { targets?: number[]; cancel?: boolean } = {}, accepted = true) {
-    const cmd: GameCommand = { type: "useJinnang", cardId: "连环计", handIndex: 0, ...fields };
+    const cmd: GameCommand = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0, ...fields };
     expect((await sendCommand(cmd)).ok).toBe(accepted);
     expect(replica().snapshot.pendingJinnang).toEqual(engine.pendingJinnang);
     expect(replica().snapshot.players[0].jinnangHand).toEqual(engine.players[0].jinnangHand);
@@ -345,27 +344,224 @@ it("连环计经真实下行进入和取消目标段，提交合法整组才消�
     );
   try {
     await submit();
-    expect(candidates()).toEqual([1, 2, 3]);
+    expect(candidates()).toEqual([0, 1, 2, 3]);
     await submit({ cancel: true });
     expect(replica().snapshot.pendingJinnang).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
-    expect(replica().snapshot.players[0].jinnangHand).toEqual(["连环计"]);
+    expect(replica().snapshot.players[0].jinnangHand).toEqual(["兵粮寸断"]);
     await submit();
-    for (const targets of [[1], [1, 1], [1, 0]]) {
+    for (const targets of [[], [1, 1], [99]]) {
       await submit({ targets }, false);
-      expect(candidates()).toEqual([1, 2, 3]);
+      expect(candidates()).toEqual([0, 1, 2, 3]);
     }
-    expect(replica().snapshot.players[0].jinnangHand).toEqual(["连环计"]);
+    expect(replica().snapshot.players[0].jinnangHand).toEqual(["兵粮寸断"]);
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
     expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5000, 5000, 5000, 5000]);
-    await submit({ targets: [2, 1] });
+    await submit({ targets: [2] });
     expect(replica().snapshot.pendingJinnang).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("Roll");
     expect(replica().snapshot.players[0].jinnangHand).toEqual([]);
     expect(replica().snapshot.players.map((p) => p.cash)).toEqual([5000, 5000, 5000, 5000]);
-    expect(replica().snapshot.players.map((p) => p.stamina)).toEqual([100, 100, 90, 100]);
+    expect(replica().snapshot.players[2].skipNextDraw).toBe(true);
     const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
-    expect(events.filter((event) => event.kind === "duelResolved")).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "jinnangInflicted")).toHaveLength(1);
+  } finally {
+    registry.dismissRoom(room.roomId, token);
+  }
+});
+
+it("单机投石攻陷都城后保留城况和银两，并进入下一处购地抉择", async () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  const indexedDb = new IDBFactory();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => (key === E2E_DEBUG_BRIDGE_KEY ? "1" : null) },
+  });
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
+  const clock = createClock();
+  const previousSnapPin = isSnapPinned();
+  let controller: LocalController | undefined;
+
+  async function restoreTestEnvironment() {
+    const gameId = controller?.seatSnapshot?.gameId;
+    try {
+      controller?.destroy();
+      useGameStore.getState().reset();
+      if (gameId !== undefined) await waitForGameArchive(gameId);
+    } finally {
+      setSnapPin(previousSnapPin);
+      if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+      if (previousIndexedDb) Object.defineProperty(globalThis, "indexedDB", previousIndexedDb);
+      else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+    for (const { name } of await indexedDb.databases()) {
+      if (name === undefined) throw new Error("测试归档库无名称");
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDb.deleteDatabase(name);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    }
+  }
+
+  try {
+    setSnapPin(true);
+    controller = new LocalController(
+      MAP,
+      {
+        seats: [
+          { name: "玩家1", isBot: false, guohao: "魏" },
+          { name: "玩家2", isBot: true },
+        ],
+        seed: 1,
+        mapId: "guanzhong",
+        botStepMs: 0,
+      },
+      {
+        now: () => clock.now,
+        setTimeout: clock.setTimeout,
+        clearTimeout: (id) => clock.clearTimeout(id as ReturnType<typeof clock.setTimeout>),
+        pause() {},
+        resume() {},
+        paused: false,
+        onFatal() {},
+        dispose: clock.reset,
+      },
+    );
+    const capital = chooseFirstCapital({
+      view: controller.seatView,
+      act: controller.dispatchIntent.bind(controller),
+    });
+    await downlinkTurn();
+    const target = controller.seatView.snapshot.players[1].capitalIndex;
+    const { propertyId } = MAP.board.at(target);
+    controller.plantForDebug({ kind: "giveJinnang", seat: 0, cards: ["投石"] });
+    controller.plantForDebug({ kind: "giveJinnang", seat: 1, cards: [] });
+    controller.plantForDebug({ kind: "setCash", seat: 0, cash: 10_000 });
+    controller.plantForDebug({ kind: "setCash", seat: 1, cash: 101 });
+    controller.plantForDebug({ kind: "setDefense", seat: 1, propertyId, defense: 2 });
+    controller.plantForDebug({ kind: "pinDice", channel: "march", values: [1] });
+
+    expect(controller.dispatchIntent({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+    await downlinkTurn();
+    expect(controller.dispatchIntent({ type: "toggleTarget", id: target }).status).toBe("draft");
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+    await downlinkTurn();
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+
+    await clock.tickAsync(AUTO_ROLL_DELAY_MS);
+    await downlinkTurn();
+    const { snapshot, decisionOptions } = controller.seatView;
+    expect(snapshot.players.map(({ cash }) => cash)).toEqual([10_060, 51]);
+    expect(
+      snapshot.players[1].properties.find((city) => city.propertyId === propertyId)?.defense,
+    ).toBe(0);
+    const landing = MAP.board.next(capital);
+    expect(decisionOptions).toMatchObject({
+      kind: "landDecision",
+      landing: { tileIndex: landing },
+    });
+    expect(controller.dispatchIntent({ type: "chooseLand", command: "buyProperty" })).toEqual({
+      status: "submitted",
+    });
+    await downlinkTurn();
+    expect(
+      controller.seatView.snapshot.players[0].properties.map((city) => city.propertyId),
+    ).toContain(MAP.board.at(landing).propertyId);
+  } catch (error) {
+    await restoreTestEnvironment().catch((cleanupError: unknown) => {
+      console.error("单机投石测试清理失败", cleanupError);
+    });
+    throw error;
+  }
+  await restoreTestEnvironment();
+});
+
+it("投石攻陷都城的扣款、城况和下一步在权威存档、事件副本与同座重连一致", async () => {
+  const { registry, room, token, engine, replica, messages, connect, sendCommand, records } =
+    await playingRoom((authority) => {
+      giveJinnang(authority, 0, ["投石"]);
+      giveJinnang(authority, 1, []);
+      armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      setCash(authority, 0, 1000);
+      setCash(authority, 1, 101);
+      setDefense(authority, 1, authority.board.at(authority.players[1].capitalIndex).propertyId, 2);
+    });
+  try {
+    const target = engine.players[1].capitalIndex;
+    const { propertyId } = engine.board.at(target);
+    const use = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+    const readState = ({
+      activeIndex,
+      turnPhase,
+      players,
+    }: Pick<SeatReplica["snapshot"], "activeIndex" | "turnPhase" | "players">) => ({
+      activeIndex,
+      turnPhase,
+      cash: players.map(({ cash }) => cash),
+      capitalDefense: players[1].properties.find((city) => city.propertyId === propertyId)?.defense,
+    });
+    const restoreSavedGame = () => {
+      const record = records.get(room.roomId);
+      if (record === undefined) throw new Error("缺少攻城对局存档");
+      const restored = engineFromRecord(JSON.parse(JSON.stringify(record)), () => MAP);
+      if (restored === null) throw new Error("攻城对局存档尚未开局");
+      return restored.snapshot();
+    };
+
+    expect(await sendCommand(use)).toEqual({ ok: true });
+    const before = {
+      activeIndex: 0,
+      turnPhase: "AwaitingJinnang" as const,
+      cash: [1000, 101],
+      capitalDefense: 2,
+    };
+    expect(readState(replica().snapshot)).toEqual(before);
+    expect(readState(restoreSavedGame())).toEqual(before);
+
+    const folded = replica();
+    expect(await sendCommand({ ...use, targets: [target] })).toEqual({ ok: true });
+    expect(stateFrameTypes(messages)[0]).toBe("events");
+    const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
+    expect(
+      events.filter(({ kind }) =>
+        ["propertyDamaged", "cashChanged", "jinnangPhaseResumed"].includes(kind),
+      ),
+    ).toMatchObject([
+      { kind: "propertyDamaged", propertyId, defense: 0, impact: "capitalBreached" },
+      { kind: "cashChanged", seat: 1, delta: -50, reason: "capital-conquest-loss" },
+      { kind: "cashChanged", seat: 0, delta: 10, reason: "city-damage" },
+      { kind: "cashChanged", seat: 0, delta: 50, reason: "city-conquest-pool" },
+      { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
+    ]);
+    const settled = {
+      activeIndex: 0,
+      turnPhase: "Roll" as const,
+      cash: [1060, 51],
+      capitalDefense: 0,
+    };
+    const saved = restoreSavedGame();
+    expect(readState(folded.snapshot)).toEqual(settled);
+    expect(readState(replica().snapshot)).toEqual(settled);
+    expect(readState(saved)).toEqual(settled);
+
+    messages.length = 0;
+    registry.disconnectSeat(room.roomId, 0);
+    connect();
+    expect(stateFrameTypes(messages)).toEqual(["snapshot"]);
+    expect(readState(replica().snapshot)).toEqual(settled);
+    for (const state of [saved, replica().snapshot]) {
+      for (const player of state.players) {
+        expect(player).not.toHaveProperty("stamina");
+        expect(player).not.toHaveProperty("resting");
+        expect(player).not.toHaveProperty("skipTurns");
+      }
+      expect(state).not.toHaveProperty("pendingSkillChoices");
+      expect(state).not.toHaveProperty("pendingMoment");
+    }
   } finally {
     registry.dismissRoom(room.roomId, token);
   }
@@ -600,80 +796,6 @@ it("非校准拍房间托管元数据按变化下行,不依赖全量快照", asy
     const returned = messages[0]!;
     if (returned.type !== "lobby") throw new Error("缺少收回托管元数据消息");
     expect(returned.seats[seat]!.autoPilot).toBe(false);
-  } finally {
-    registry.dismissRoom(room.roomId, token);
-  }
-});
-
-it("放逐应答后的行殇转账随耗竭下行，副本继续原出牌者回合", async () => {
-  const { registry, room, token, engine, replica, messages, sendCommand, clock } =
-    await playingRoom((authority) => {
-      armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
-      placePlayer(authority, 0, 1);
-      placePlayer(authority, 1, 2);
-      giveJinnang(authority, 0, ["短兵相接", "识破诡计"]);
-      giveJinnang(authority, 1, []);
-      setStamina(authority, 1, 60);
-      authority.gainSkill(1, "fangzhu");
-      authority.gainSkill(0, "xingshang");
-      setStamina(authority, 1, 5);
-      setCash(authority, 1, 4101);
-      const capitalId = authority.board.at(authority.players[1].capitalIndex).propertyId;
-      setDefense(authority, 1, capitalId, 1);
-      grantProperty(authority, 1, "prop-xianyang", 2);
-      setDefense(authority, 1, "prop-xianyang", 2);
-    });
-  const declineSkill = async (seat: number, snapshot: SeatSnapshot, decision: SeatDecision) => {
-    let sent: ReturnType<typeof sendCommand> | undefined;
-    const interaction = new SeatInteraction<SeatSnapshot>((cmd, point) => {
-      sent = sendCommand(cmd, seat, point);
-    });
-    interaction.publish({ snapshot, seat, interactive: true, autopilotOn: false, ...decision });
-    expect(interaction.act({ type: "pass" })).toEqual({ status: "submitted" });
-    expect(await sent).toEqual({ ok: true });
-  };
-  try {
-    await sendCommand({ type: "useJinnang", cardId: "短兵相接", handIndex: 0 });
-    await sendCommand({ type: "useJinnang", cardId: "短兵相接", handIndex: 0, targets: [1] });
-    expect(replica().snapshot.turnPhase).toBe("AwaitingSkillChoice");
-    expect(replica().snapshot.pendingSkillChoices).toEqual(engine.pendingSkillChoices);
-    expect(replica().snapshot.pendingSkillChoices!.map((choice) => choice.skillId)).toEqual([
-      "fangzhu",
-    ]);
-    expect(messages[0]).toMatchObject({ type: "events", decisionPoint: null });
-    expect(messages[0]).not.toHaveProperty("decisionOptions");
-
-    const onlineSeats = new Set([0, 1]);
-    const reconnect = assembleDownlinkShot(room, onlineSeats, 1, [], true);
-    const rejoined = JSON.parse(reconnect.snapshot) as Extract<ServerMsg, { type: "snapshot" }>;
-    expect(rejoined.turnPhase).toBe("AwaitingSkillChoice");
-    expect(rejoined.decisionOwner).toBe(1);
-    expect(rejoined.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 1 });
-    const attackerCashBefore = rejoined.players[0].cash;
-    await declineSkill(1, hydrateSeatReplica(rejoined).snapshot, rejoined);
-    expect(replica().snapshot.pendingSkillChoices).toBeUndefined();
-    const cash = replica().snapshot.players.map((player) => player.cash);
-    expect(cash).toEqual([
-      attackerCashBefore + 2050 + 5 + 10 + 100, // 都城分池、两笔即时奖励、行殇
-      1951, // 4101 两扣 2050 两都城分池和 100 两行殇
-    ]);
-    expect(cash).toEqual(engine.players.map((player) => player.cash));
-    expect(replica().snapshot.players[1]).toMatchObject({
-      stamina: 0,
-      skipTurns: 2,
-      resting: true,
-    });
-    expect(replica().snapshot.players[1].properties).toContainEqual(
-      expect.objectContaining({ propertyId: "prop-xianyang", level: 1 }),
-    );
-
-    expect([replica().snapshot.activeIndex, replica().snapshot.turnPhase]).toEqual([0, "Roll"]);
-    const beforeMarch = replica().snapshot.players[0]!.position;
-    pinDice(engine, "march", [1]);
-    await clock.tickAsync(AUTO_ROLL_DELAY_MS);
-    await downlinkTurn();
-    expect(replica().snapshot.players[0]!.position).not.toBe(beforeMarch);
-    expect(replica().snapshot.turnPhase).toBe(engine.turnPhase);
   } finally {
     registry.dismissRoom(room.roomId, token);
   }

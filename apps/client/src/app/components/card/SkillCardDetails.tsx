@@ -1,15 +1,8 @@
-import { isActiveSkill, isTriggerSkill, type ActiveSkillDef } from "@dafung/core/engine/skills";
+import { isActiveSkill, isTriggerSkill } from "@dafung/core/engine/skills";
 import { MatchSkillCardFace, type SkillCardProps } from "./MatchSkillCardFace";
 import { SkillCooldown } from "./SkillCooldown";
 import { SKILL_MOMENT_LABEL } from "./skill-timing";
 import "./skill-card-details.css";
-
-const ACTIVE_TARGET_LABEL: Record<ActiveSkillDef["target"], string> = {
-  none: "无目标",
-  other: "一名其他诸侯",
-  any: "一名在场诸侯（含己）",
-  city: "射程内的一座合法城池",
-};
 
 export interface SkillCardDetailsProps extends SkillCardProps {
   unavailableReason?: string;
@@ -19,7 +12,6 @@ export interface SkillCardDetailsProps extends SkillCardProps {
 export function SkillCardDetails({
   skill,
   cooldownLeft,
-  marks,
   unavailableReason,
 }: SkillCardDetailsProps) {
   const active = isActiveSkill(skill);
@@ -31,7 +23,7 @@ export function SkillCardDetails({
   const period = "cooldown" in skill ? skill.cooldown : undefined;
   return (
     <div className="skill-card-details">
-      <MatchSkillCardFace skill={skill} size="detail" cooldownLeft={cooldownLeft} marks={marks} />
+      <MatchSkillCardFace skill={skill} size="detail" cooldownLeft={cooldownLeft} />
       <div className="skill-card-details-copy">
         <p>{skill.desc}</p>
         <dl className="skill-card-details-fields">
@@ -39,10 +31,10 @@ export function SkillCardDetails({
             <dt>时机</dt>
             <dd>{moment}</dd>
           </div>
-          {active && skill.target !== "none" && (
+          {active && (
             <div>
               <dt>目标</dt>
-              <dd>{ACTIVE_TARGET_LABEL[skill.target]}</dd>
+              <dd>射程内的一座合法城池</dd>
             </div>
           )}
         </dl>

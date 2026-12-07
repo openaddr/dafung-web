@@ -18,17 +18,6 @@ function emptySeatStatistics() {
       bought: 0,
       lost: 0,
     },
-    stamina: {
-      dealt: 0,
-      taken: 0,
-      exhaustedEnemies: 0,
-      exhausted: 0,
-      recovered: 0,
-      cards: 0,
-      skills: 0,
-      capital: 0,
-      rest: 0,
-    },
     cards: {
       drawn: 0,
       cityDraws: 0,
@@ -37,7 +26,6 @@ function emptySeatStatistics() {
       countered: 0,
       intercepted: 0,
       missedDraw: 0,
-      missedTurn: 0,
     },
   };
 }
@@ -105,17 +93,6 @@ export function recordMatchCash(
   }
 }
 
-export function recordMatchStaminaAttack(
-  game: GameEngine,
-  targetSeat: number,
-  sourceSeat: number | null,
-  amount: number,
-): void {
-  if (sourceSeat !== null && sourceSeat !== targetSeat) {
-    seatStatistics(game, sourceSeat).stamina.dealt += amount;
-  }
-}
-
 /** 只累计实际吸收的护盾点数。 */
 export function recordMatchCityBlock(game: GameEngine, seat: number, amount: number): void {
   seatStatistics(game, seat).city.blocked += amount;
@@ -151,32 +128,6 @@ function cashSource(reason: string): IncomeSource {
   }
 }
 
-function recordStamina(stamina: SeatStatistics["stamina"], delta: number, reason: string): void {
-  if (delta < 0) {
-    stamina.taken -= delta;
-    return;
-  }
-  if (delta === 0) return;
-  stamina.recovered += delta;
-  switch (reason) {
-    case "jinnang":
-      stamina.cards += delta;
-      break;
-    case "skill":
-    case "skillRelief":
-      stamina.skills += delta;
-      break;
-    case "supply":
-      stamina.capital += delta;
-      break;
-    case "rest":
-      stamina.rest += delta;
-      break;
-    default:
-      throw new Error(`未知回体来源 ${reason}`);
-  }
-}
-
 export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
   if (game.matchStatistics.finished !== null) return;
   const seat = event.seat;
@@ -198,9 +149,6 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       recordMatchCash(game, event.buyerSeat, -event.price);
       recordMatchCash(game, event.sellerSeat, event.price, "trade");
       break;
-    case "skillActivated":
-      if (event.skillKind === "relief") recordMatchCash(game, seat, -event.cost);
-      break;
     case "assetLiquidated":
       recordMatchCash(game, seat, event.amount);
       if (event.asset.kind === "property") seatStatistics(game, seat).city.lost += 1;
@@ -212,14 +160,6 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       break;
     case "propertyDefenseRestored":
       seatStatistics(game, seat).city.repaired += event.delta;
-      break;
-    case "staminaChanged":
-      recordStamina(seatStatistics(game, seat).stamina, event.delta, event.reason);
-      break;
-    case "exhaustionResolved":
-      seatStatistics(game, seat).stamina.exhausted += 1;
-      if (event.sourceSeat !== null && event.sourceSeat !== seat)
-        seatStatistics(game, event.sourceSeat).stamina.exhaustedEnemies += 1;
       break;
     case "jinnangDrawn": {
       const { cards } = seatStatistics(game, seat);
@@ -247,9 +187,6 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       break;
     case "turnDrawSkipped":
       seatStatistics(game, seat).cards.missedDraw += 1;
-      break;
-    case "turnSkipped":
-      seatStatistics(game, seat).cards.missedTurn += 1;
       break;
   }
 }

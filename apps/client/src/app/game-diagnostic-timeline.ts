@@ -9,7 +9,6 @@ export interface GameDiagnosticControls {
   capital: GameDiagnosticControl;
   jinnang: GameDiagnosticControl;
   reaction: GameDiagnosticControl;
-  skillChoice: GameDiagnosticControl;
   decisionScroll: GameDiagnosticControl;
   target: "seat" | "city" | null;
   peeking: boolean;
@@ -24,7 +23,6 @@ export interface GameDiagnosticTimelineState {
   decision: Pick<GameDiagnosticCapture["client"], "pendingLand" | "choices"> &
     GameDiagnosticDecisions &
     Pick<GameSnapshot, "pendingDebt" | "treasureVisitor" | "pendingJinnang" | "pendingSkill"> & {
-      skillChoice: NonNullable<GameSnapshot["pendingSkillChoices"]>[number] | null;
       reactionSeq: number | null;
       /** 反应条到点锁定，使用本段的单调毫秒。 */
       reactionDeadlineAt: number | null;

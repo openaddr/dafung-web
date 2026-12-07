@@ -7,7 +7,6 @@ const groups = [
   ["cash", "银两与交割"],
   ["cards", "锦囊与反应"],
   ["skillsAndTreasures", "技能与珍宝"],
-  ["stamina", "体力与休整"],
   ["finale", "破产与终局"],
 ] as const;
 
@@ -93,17 +92,6 @@ const rows: Record<SoundEvent, SoundRow> = {
     when: "窃宝成功，「得」印落定",
   },
   skillLearned: { group: "skillsAndTreasures", label: "习得技能", when: "习得技能的浮字出现" },
-  staminaHit: {
-    group: "stamina",
-    label: "体力损耗",
-    when: "实际扣体的浮字出现，耗竭随城损另行收口",
-  },
-  staminaRecover: {
-    group: "stamina",
-    label: "恢复体力",
-    when: "实际恢复体力。都城同时补银时随归账合响",
-  },
-  exhaustionDrum: { group: "stamina", label: "体力耗竭", when: "外敌乘虚及城损结清，休整宣告出现" },
   bankrupt: { group: "finale", label: "倒旗起锣", when: "确认破产出局，倒旗起拍" },
   rain: { group: "finale", label: "雨声铺底", when: "倒旗起拍铺雨，仪式交棒前收声" },
   coinsBox: { group: "finale", label: "撒币短响", when: "破产出局仪式中的撒币拍" },

@@ -1,7 +1,7 @@
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import type { EnginePhase, SetupPhase, TurnPhase, VictoryReason } from "../engine/authority";
 import type { Board, MovePath } from "../engine/board";
-import type { ChoiceOption, PendingSkillChoice } from "../engine/choices";
+import type { ChoiceOption } from "../engine/choices";
 import type { CityDamageEntry } from "../engine/city-damage";
 import type { DiceRoll } from "../engine/dice";
 import type { GameEvent } from "../engine/game-events";
@@ -80,13 +80,10 @@ export interface PublicPlayerRecord {
   isBankrupt: boolean;
   position: number;
   capitalIndex: number;
-  skipTurns: number;
   skipNextDraw: boolean;
-  resting: boolean;
   properties: SeatHolding[];
   heldSkills: HeldSkill[];
   treasures: SeatTreasure[];
-  stamina: number;
 }
 
 /** 本席另收自己的锦囊手牌，其他座位的手牌只有张数。 */
@@ -107,13 +104,10 @@ export function publicPlayerRecordOf(player: Player): PublicPlayerRecord {
     isBankrupt: player.isBankrupt,
     position: player.position,
     capitalIndex: player.capitalIndex,
-    skipTurns: player.skipTurns,
     skipNextDraw: player.skipNextDraw,
-    resting: player.resting,
     properties: player.properties.map(seatHoldingOf),
     heldSkills: player.heldSkills.map((skill) => ({ ...skill })),
     treasures: player.treasures.map(seatTreasureOf),
-    stamina: player.stamina,
   };
 }
 
@@ -176,7 +170,6 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   lastMove: MovePath | null;
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingActiveSkill | null;
-  pendingSkillChoices?: PendingSkillChoice[];
   pendingReaction: SeatReaction | null;
   jinnangDeckCount: number;
   jinnangDiscard: string[];
@@ -192,14 +185,7 @@ export interface SeatSnapshot extends SeatSummary {
 export type SeatPresentationPlayer = Readonly<
   Pick<
     SeatPlayer,
-    | "id"
-    | "position"
-    | "guohao"
-    | "colorIndex"
-    | "capitalIndex"
-    | "isBankrupt"
-    | "properties"
-    | "stamina"
+    "id" | "position" | "guohao" | "colorIndex" | "capitalIndex" | "isBankrupt" | "properties"
   >
 >;
 

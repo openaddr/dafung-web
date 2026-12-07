@@ -1,7 +1,7 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
 import { HELD_SKILL_LIMIT } from "./held-skills";
-import { resumeAfterRoundSkillDraft, type NextRoundTurn } from "./turn-end";
+import { resumeAfterRoundSkillDraft } from "./turn-end";
 
 interface RoundSkillOffer {
   seat: number;
@@ -9,10 +9,9 @@ interface RoundSkillOffer {
   confirmedSkillId: string | null;
 }
 
-/** 权威存档保留整桌原候选、原回答和本轮尚未消费的行军顺序。 */
+/** 权威存档保留整桌原候选与已确认的回答。 */
 export interface PendingRoundSkillDraft {
   offers: RoundSkillOffer[];
-  nextTurn: NextRoundTurn;
 }
 
 export interface ChooseRoundSkill {
@@ -22,7 +21,7 @@ export interface ChooseRoundSkill {
 }
 
 /** 所有候选先按座位序抽完。只有一项候选的席位与全桌同时习得。 */
-export function openRoundSkillDraft(g: GameEngine, nextTurn: NextRoundTurn): boolean {
+export function openRoundSkillDraft(g: GameEngine): boolean {
   const offers: RoundSkillOffer[] = [];
   for (const [seat, player] of g.players.entries()) {
     if (player.isBankrupt || player.heldSkills.length >= HELD_SKILL_LIMIT) continue;
@@ -36,7 +35,7 @@ export function openRoundSkillDraft(g: GameEngine, nextTurn: NextRoundTurn): boo
     }
   }
   if (offers.some((offer) => offer.confirmedSkillId === null)) {
-    g.pendingRoundSkillDraft = { offers, nextTurn };
+    g.pendingRoundSkillDraft = { offers };
     g.turnPhase = "AwaitingRoundSkillDraft";
     emitGameEvent(g, g.roundAnchor, { kind: "roundSkillDraftOpened" });
     return true;
@@ -69,7 +68,7 @@ export function chooseRoundSkill(g: GameEngine, seat: number, skillId: string): 
   grantRoundSkills(g, draft.offers);
   g.pendingRoundSkillDraft = null;
   g.turnPhase = "EndTurn";
-  resumeAfterRoundSkillDraft(g, draft.nextTurn);
+  resumeAfterRoundSkillDraft(g);
 }
 
 /** bot 使用本席已抽出的第一项；回答顺序不会消耗对局骰源。 */

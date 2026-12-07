@@ -49,8 +49,6 @@ interface PlayerRowLike {
   cash: number;
   position: number;
   capitalIndex: number;
-  stamina: number;
-  skipTurns: number;
   isBankrupt: boolean;
   jinnangHandCount: number;
   properties: { propertyId: string; level: number }[];
@@ -64,8 +62,6 @@ interface PublicPlayerRow {
   cash: number;
   position: number;
   capitalIndex: number;
-  stamina: number;
-  skipTurns: number;
   isBankrupt: boolean;
   jinnangHandCount: number;
   properties: { propertyId: string; level: number }[];
@@ -98,8 +94,6 @@ function publicPlayerOf(p: PlayerRowLike): PublicPlayerRow {
     cash: p.cash,
     position: p.position,
     capitalIndex: p.capitalIndex,
-    stamina: p.stamina,
-    skipTurns: p.skipTurns,
     isBankrupt: p.isBankrupt,
     jinnangHandCount: p.jinnangHandCount,
     properties: p.properties
@@ -752,13 +746,13 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
   it("隔离双人类反应窗:有效应答、明确拒重复、两座恰一次与结算落盘", async () => {
     await withIsolatedPair("automatic", async (pair) => {
       const [host, guest] = pair.clients;
-      // 首席人机出连环计时，两名真人的起手均有识破诡计。
-      await startIsolatedPair(pair, 3, 8768, "魏");
+      // 首席人机出横征暴敛时，两名真人的起手均有识破诡计。
+      await startIsolatedPair(pair, 3, 213, "魏");
       await finishIsolatedSetup(pair);
-      let views = await pair.wait("连环计双人类反应窗", (current) =>
+      let views = await pair.wait("横征暴敛双人类反应窗", (current) =>
         current.every(({ snapshot }) => {
           const reaction = snapshot?.pendingReaction?.view;
-          return reaction?.kind === "jinnang" && reaction.cardId === "连环计";
+          return reaction?.kind === "jinnang" && reaction.cardId === "横征暴敛";
         }),
       );
       assertLocalSeats(views);
@@ -830,12 +824,14 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertPrivateHands(views);
 
       await guest.request({ kind: "passReaction" });
-      views = await pair.wait("guest 有效应答与连环计结算事件到两端", (current) =>
+      views = await pair.wait("guest 有效应答与横征暴敛结算事件到两端", (current) =>
         current.every(
           (view) =>
             view.snapshot!.pendingReaction?.seq !== seq &&
             view.wire.events.filter((event) => event.kind === "reactionAnswered").length === 2 &&
-            view.wire.events.some((event) => event.kind === "duelResolved"),
+            view.wire.events.some(
+              (event) => event.kind === "cashChanged" && event.reason === "levyAll",
+            ),
         ),
       );
       await host.request({ kind: "repeatReaction" });
@@ -894,7 +890,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         !details.some((detail) => detail.includes("jinnangUse") && detail.includes(announcedCard))
       ) {
         if (Date.now() > deadline)
-          throw new Error(`连环计未落权威结算账:${JSON.stringify(details)}`);
+          throw new Error(`横征暴敛未落权威结算账:${JSON.stringify(details)}`);
         await Bun.sleep(10);
         details = recordLog();
       }

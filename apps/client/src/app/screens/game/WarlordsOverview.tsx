@@ -5,7 +5,6 @@ import { Tabs } from "@base-ui/react/tabs";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
-import { STAMINA_MAX } from "@dafung/core/engine/constants";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
@@ -51,7 +50,7 @@ function WarlordsTable({
     <table className="zl-table" aria-label="全员公开状态">
       <thead>
         <tr>
-          {["玩家", "现金", "体力", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
+          {["玩家", "现金", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
             <th key={label} scope="col">
               {label}
             </th>
@@ -77,7 +76,6 @@ function WarlordsTable({
             <td className="zl-cash" data-testid={TESTIDS.warlordsCash(seat)}>
               {player.cash}
             </td>
-            <td data-testid={TESTIDS.warlordsStamina(seat)}>{player.stamina}</td>
             <td>
               {player.capitalIndex < 0 ? "未定" : seatBoard.cities[player.capitalIndex].tile.name}
             </td>
@@ -122,12 +120,6 @@ function SeatSummary({
       <div>
         <dt>现金</dt>
         <dd>【{formatMoney(player.cash)}】</dd>
-      </div>
-      <div>
-        <dt>体力</dt>
-        <dd>
-          【{player.stamina}/{STAMINA_MAX}】
-        </dd>
       </div>
       <div>
         <dt>锦囊</dt>

@@ -7,7 +7,7 @@ import {
 // 构造器 + 公共薄委托 + submitCommand + 快照通道 + presentation getter;引擎自留职责
 // 仅回合状态机入口、时机派发器(dispatchMoment)与
 // 战报/落账底座(logEvent/pushFloater 级)。机制域流程在各域模块(reaction-window/
-// jinnang-execution/stamina-damage/bankruptcy/treasure-flow/movement-flow/setup-flow(见下各 import 区段注释),壳内同名公共方法薄委托。#326 types.ts 解散(ADR-0019 类型随域走):回合状态机类型归本壳,其余各归域模块。
+// jinnang-execution/bankruptcy/treasure-flow/movement-flow/setup-flow(见下各 import 区段注释),壳内同名公共方法薄委托。#326 types.ts 解散(ADR-0019 类型随域走):回合状态机类型归本壳,其余各归域模块。
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
@@ -15,20 +15,11 @@ import type { PropertyDef, TransactionResult } from "./economy";
 import type { TreasureDef } from "./treasures";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
-import { startMoment, type MomentContinuation, type PendingMoment } from "./moment-stages";
+import { dispatchMoment } from "./moment-stages";
 import { grantSkillCash, type EffectCtx } from "./effects";
-import {
-  computeChoices,
-  respondSkillChoice,
-  type ChoiceOption,
-  type PendingSkillChoice,
-} from "./choices";
+import { computeChoices, type ChoiceOption } from "./choices";
 import { endTurn } from "./turn-end";
-import {
-  createMatchStatistics,
-  recordMatchStaminaAttack,
-  type MatchStatisticsState,
-} from "./match-statistics";
+import { createMatchStatistics, type MatchStatisticsState } from "./match-statistics";
 import { createPlayer, findHolding } from "./player";
 import { acquireSkill, drawSkillCandidates } from "./held-skills";
 import { SKILLS } from "./skills";
@@ -52,7 +43,6 @@ import {
   type PendingJinnang,
   type PendingActiveSkill,
 } from "./jinnang-execution";
-import { damageStamina } from "./stamina-damage";
 // 破产清算+交割托管域(#321,ADR-0019):escrow 交割/退回、付款或清算、债务留痕结算、
 // 破产善后、整批出售并清偿与认破产在 bankruptcy.ts,壳内同名方法薄委托转发;
 // 与 economy.ts 分层(清算流程≠经济交易原语)。
@@ -92,7 +82,6 @@ import {
 } from "./setup-flow";
 import {
   beginGameEventBatch,
-  emitGameEvent,
   abortGame,
   CMD_BRIEF,
   type GameEvent,
@@ -100,7 +89,7 @@ import {
 } from "./game-events";
 import { resolveSkillSwap, type PendingSkillSwap, type SkillSwapAnswer } from "./skill-swap";
 import { formatMoney } from "./money";
-import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STAMINA_MAX } from "./constants";
+import { MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "./constants";
 
 type Catalog = MapCatalog;
 
@@ -141,7 +130,6 @@ export type TurnPhase =
   | "AwaitingBankruptcySettle"
   | "AwaitingReaction" // 反应窗(#281):锦囊宣布/行军途经城池的识破、拦检询问
   | "AwaitingRoundSkillDraft"
-  | "AwaitingSkillChoice" // 「你可」选择待决，应答后继续所在时机
   | "Land"
   | "EndTurn"
   | "GameOver";
@@ -179,10 +167,7 @@ export type GameCommand =
   // 重放据此复现)。use=false=「不用」(超时兜底在权威侧代发的也是这条普通命令);
   // use=true 时以 cardId 和 handIndex 指定要打出的反应锦囊。
   | ChooseRoundSkill
-  | ({ type: "respondReaction" } & ReactionAnswer)
-  // 「你可」应答(#1377):seat 必须等于挂问属主(seat 随命令过网/进日志,重放据此复现);
-  // 暂不发时保留标记。发动放逐须提交目标座位。
-  | { type: "respondSkillChoice"; seat: number; use: boolean; targetSeat?: number };
+  | ({ type: "respondReaction" } & ReactionAnswer);
 
 /** 浮动金额反馈事件(+收入/-支出,位置=tile 索引或玩家);表现态 floaters 的行类型,
  *  经 engine.presentation.drainFloaters() 消费(破坏性读)。
@@ -241,7 +226,7 @@ export class GameEngine {
   phase: EnginePhase = "Setup";
   setupPhase: SetupPhase = "Guohao";
   turnPhase: TurnPhase = "Roll";
-  turnNumber = 0; // 开始实际回合或消费一次跳过时，全桌回合编号加 1。
+  turnNumber = 0; // 开始实际回合时，全桌回合编号加 1。
   matchStatistics: MatchStatisticsState;
   round = 1; // 全桌按固定座次走一圈才进入下一轮。技能冷却以轮计。
   // public:供 snapshot/联机序列化(轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移)。
@@ -259,10 +244,7 @@ export class GameEngine {
   /** 技能目标段载荷(#188 档 3):出牌阶段内选技后的选人子状态;null=无。与 pendingJinnang
    *  互斥(同一时刻至多一个子状态)。随快照走(目标段中途断线可恢复)。 */
   pendingSkill: PendingActiveSkill | null = null;
-  /** 当前打开的「你可」选择，至多一条。 */
-  pendingSkillChoices: PendingSkillChoice[] = [];
-  pendingMoment: PendingMoment | null = null;
-  /** 时机同步嵌套守卫，恢复命令从新调用栈继续。 */
+  /** 限制同一调用栈内的时机派发深度。 */
   momentDispatchDepth = 0;
   /** 本回合由锦囊或 BeforeMarch 时机累加的行军步数，随快照保存。 */
   marchBonus = 0;
@@ -448,11 +430,6 @@ export class GameEngine {
    *  AwaitingTreasureOwner(珍宝交涉)= 城主(treasureVisitor.ownerIdx,可能 ≠ 访客)。
    *  收口此查询,避免各驱动方(network-client / room / engine-helpers / state)各自手抄推导。 */
   get decisionOwner(): number {
-    if (this.turnPhase === "AwaitingSkillChoice") {
-      const pending = this.pendingSkillChoices[0];
-      if (pending == null) throw new Error("AwaitingSkillChoice 相位无待决选择(状态机 bug)"); // 零兜底
-      return pending.ownerSeat;
-    }
     return this.turnPhase === "AwaitingTreasureOwner"
       ? (this.treasureVisitor?.ownerIdx ?? this.activeIndex)
       : this.activeIndex;
@@ -578,11 +555,6 @@ export class GameEngine {
     return respondReaction(this, seat, use, cardId, handIndex);
   }
 
-  /** 「你可」应答(#1377 公共入口,UI/bot 驱动器/托管代驾同走):薄委托 → choices.respondSkillChoice。 */
-  respondSkillChoice(seat: number, use: boolean, targetSeat?: number): void {
-    respondSkillChoice(this, seat, use, targetSeat);
-  }
-
   /** 待决策落格的地产定义(价格/等级口径单一出处):薄委托 → movement-flow.pendingLandDef
    *  (choices.ts/bot 经壳消费)。 */
   pendingLandDef(): PropertyDef {
@@ -623,7 +595,6 @@ export class GameEngine {
   }
 
   // ──────────────────────────── 回合结束 / 胜负 ────────────────────────────
-  // #320 去私有化(ADR-0019 条款 3):体力耗竭结算直调 g.endTurn 收尾回合
   endTurn(): void {
     endTurn(this);
   }
@@ -711,8 +682,6 @@ export class GameEngine {
     // 给定 seed 后 bot 行为确定,重放自动重算(见 docs/reference/对局日志.md「命令流重放」)。
     // 反应窗应答(#281)例外:归属=被询问座位(cmd.seat,非 decisionOwner——反应窗天然
     // 多属主),seat 随命令过网,与 pickCapital 的 seat 随 detail 过网同款。
-    // 「你可」应答(#1377)不设例外:决策者唯一=挂问属主,恰为本相位 decisionOwner,通用
-    // 命令行归属一致;非法座位的替答在 respondSkillChoice 内警告拒绝(真实 seat 随 detail JSON 留痕)。
     const issuer =
       this.players[
         cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
@@ -746,8 +715,6 @@ export class GameEngine {
         return this.declareBankruptcy();
       case "confirmBankruptcySettle":
         return this.confirmBankruptcySettle(cmd.assets);
-      case "respondSkillChoice": // 「你可」应答(#1377):决策者=挂问属主=本相位 decisionOwner
-        return this.respondSkillChoice(cmd.seat, cmd.use, cmd.targetSeat);
       case "useJinnang":
         return this.resolveJinnang(cmd.cardId, cmd.targets, cmd.cancel, cmd.handIndex);
       case "useSkill":
@@ -789,9 +756,9 @@ export class GameEngine {
     grantSkillCash(this, seat, amount, ctx, counterpartSeat);
   }
 
-  /** 在所在规则节点派发前、时、后三阶段。可暂停的规则点须声明续接操作。 */
-  dispatchMoment(moment: GameMoment, ctx: MomentCtx, continuation?: MomentContinuation): void {
-    startMoment(this, moment, ctx, continuation);
+  /** 在所在规则节点同步派发前、时、后三阶段。 */
+  dispatchMoment(moment: GameMoment, ctx: MomentCtx): void {
+    dispatchMoment(this, moment, ctx);
   }
 
   // ──────────────────────────── 战报 / 浮动反馈 ────────────────────────────
@@ -897,38 +864,6 @@ export class GameEngine {
     targets: number[],
   ): void {
     executeJinnang(this, user, userSeat, def, targets);
-  }
-
-  /** 体力夹紧至 0~100，返回落账值。实际损耗派发 StaminaLoss，包括归零一击。 */
-  addStamina(
-    seat: number,
-    delta: number,
-    continuation?: Extract<MomentContinuation, { kind: "staminaDamage" }>,
-  ): number {
-    const p = this.players[seat];
-    const before = p.stamina;
-    p.stamina = Math.max(0, Math.min(STAMINA_MAX, before + delta));
-    const change = p.stamina - before;
-    if (continuation != null) {
-      recordMatchStaminaAttack(this, seat, continuation.sourceSeat, -change);
-      emitGameEvent(this, seat, {
-        kind: "staminaChanged",
-        delta: change,
-        reason: "damage",
-        ...(continuation.depletes && { depletes: true }),
-      });
-    }
-    if (change < 0)
-      this.dispatchMoment(
-        "StaminaLoss",
-        { subject: seat, delta: change },
-        continuation ?? { kind: "staminaUpdated" },
-      );
-    return p.stamina;
-  }
-
-  damageStamina(seat: number, amount: number, sourceSeat: number | null): number {
-    return damageStamina(this, seat, amount, sourceSeat);
   }
 
   /** 文案浮字入队(ADR-0013 唯一选项自动执行的轻提示,无金额):渲染为棋盘一行小字。 */

@@ -1,6 +1,5 @@
-import { answerRoundSkillDraft } from "./round-skill-answers";
 // 事件词汇补全测试(#384,折叠切换②):新增六类事件的序列断言——诸侯被动技击发
-// (skillFired)/主动技发动(skillActivated)/抽锦囊进手(jinnangDrawn)/体力变更(staminaChanged)/跳过回合(turnSkipped),以及
+// (skillFired)/主动技发动(skillActivated)/抽锦囊进手(jinnangDrawn)，以及
 // playerBankrupt 的债主座位字段;尾部为 #385 缺口闭合的演出映射事件(六处缺口)。
 // 词汇表与产出两口见 src/core/game-events.ts;
 // 批界与折叠口径同 game-events.test.ts(白盒触达的转移用 beginGameEventBatch 显式开批)。
@@ -19,7 +18,6 @@ import {
   pinDice,
   placePlayer,
   setCash,
-  setDefense,
 } from "@dafung/core/engine/planter";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -135,99 +133,7 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
   });
 });
 
-describe("事件流(#384):体力变更 staminaChanged", () => {
-  it("青囊(any 域):[skillActivated, staminaChanged],delta=夹紧后实际增减", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    user.stamina = 90; // 满 30 上限只回 10:锁「实际增减」口径
-    const cash0 = user.cash;
-    e.gainSkill(e.activeIndex, "qingnang");
-    e.turnPhase = "AwaitingJinnang";
-    beginGameEventBatch(e);
-    e.resolveSkill("qingnang"); // any 域:先入目标段
-    e.resolveSkill("qingnang", [userSeat]); // 选定自己,发动
-    const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["skillActivated", "staminaChanged", "jinnangPhaseResumed"]);
-    expect(events[0]).toMatchObject({
-      kind: "skillActivated",
-      skillKind: "relief",
-      targetSeat: userSeat,
-    });
-    expect(events[1]).toMatchObject({
-      kind: "staminaChanged",
-      seat: userSeat,
-      delta: 10,
-      reason: "skillRelief",
-    });
-    expect(user.stamina).toBe(100);
-    expect(user.cash).toBe(cash0 - 100); // 主动付款不产 cashChanged(金额在技事件内,参数查表)
-    // 战报增量=实际差(#568 病 B):请求 +30、实际 +10,战报不得写请求数
-    const text = testEngine(e).logText();
-    expect(text).toContain("体力 +10(现 100)");
-    expect(text).not.toContain("体力 +30");
-  });
-
-  it("只持有已打空都城时，耗竭产出休整事件，无城损事件", () => {
-    const e = makeEngine(5);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const seat = e.players.indexOf(mover);
-    const capital = e.board.at(mover.capitalIndex).propertyId!;
-    setDefense(e, seat, capital, 0);
-    beginGameEventBatch(e);
-    expect(e.damageStamina(seat, 100, null)).toBe(0);
-    const events = e.snapshot().events;
-    expect(kinds(events).slice(0, 4)).toEqual([
-      "staminaChanged",
-      "exhaustionResolved",
-      "turnEnded",
-      "turnStarted",
-    ]);
-    expect(events[1]).toMatchObject({
-      kind: "exhaustionResolved",
-      seat,
-      sourceSeat: null,
-      downgradedPropertyIds: [],
-      lostPropertyIds: [],
-      restTurns: 2,
-    });
-    expect(mover.stamina).toBe(0); // 归 0 当刻不回血,休整期满才回满
-    expect(mover.skipTurns).toBe(2);
-    expect(mover.resting).toBe(true);
-  });
-});
-
-describe("事件流(#384):跳过回合 turnSkipped 与破产债主 creditorSeat", () => {
-  it("跳过回合:标记回合不产 skip 事件;下回合到点消费产出 [turnEnded, turnSkipped, turnStarted]", () => {
-    const e = makeEngine(3);
-    finishSetup(e);
-    const t = testEngine(e);
-    const skipped = e.activePlayer;
-    const seat = e.players.indexOf(skipped);
-    skipped.skipTurns = 1;
-    t.forceTurnPhase("AwaitingDecision");
-    beginGameEventBatch(e);
-    e.endDecision(); // 标记回合收尾(本回合不产 skip 事件)
-    expect(kinds(e.snapshot().events)).not.toContain("turnSkipped");
-    t.forceTurnPhase("AwaitingDecision");
-    beginGameEventBatch(e);
-    e.endDecision(); // 回合收尾 → 推进到被跳过者 → 跳过
-    expect(kinds(e.snapshot().events)).toEqual([
-      "turnEnded",
-      "roundEnded",
-      "roundSkillDraftOpened",
-    ]);
-    const events = answerRoundSkillDraft(e);
-    const turnEvents = events.filter(({ kind }) =>
-      ["roundStarted", "turnSkipped", "turnStarted"].includes(kind),
-    );
-    expect(kinds(turnEvents)).toEqual(["roundStarted", "turnSkipped", "turnStarted"]);
-    expect(events.find((event) => event.kind === "turnSkipped")).toMatchObject({ seat });
-    expect(skipped.skipTurns).toBe(0);
-  });
-
+describe("事件流(#384):破产债主 creditorSeat", () => {
   it("playerBankrupt 债主座位:无债主=null;有债主=债主座位(#384 传参接线)", () => {
     // 无债主(归银行)
     const e1 = makeEngine(5);
@@ -478,45 +384,5 @@ describe("事件流(#385 缺口 5):中招/窃宝/技得银", () => {
       { player: e.players[1].guohao, amount: -20 },
     ]);
     expect(cashRows[1].detail).toContain("skillCash owner=p0 seat=1");
-  });
-});
-
-describe("事件流(#385 缺口 6):耗竭处置的文案事件", () => {
-  it("耗竭先同步城损和都城扣款，再宣告降级清单及休整回合数", () => {
-    const e = makeEngine(5);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const seat = e.players.indexOf(mover);
-    const tile = MAP.board.tiles.find(
-      (x) =>
-        x.propertyId != null && x.index !== mover.capitalIndex && e.findOwner(x.propertyId) == null,
-    )!;
-    const capitalId = MAP.board.at(mover.capitalIndex).propertyId;
-    grantProperty(e, seat, tile.propertyId!, 2);
-    setCash(e, seat, 101);
-    beginGameEventBatch(e);
-    expect(e.damageStamina(seat, 100, null)).toBe(0);
-    expect(e.snapshot().events.slice(0, 5)).toMatchObject([
-      { kind: "staminaChanged" },
-      { kind: "propertyDamaged", propertyId: capitalId, impact: "capitalBreached" },
-      {
-        kind: "cashChanged",
-        seat,
-        reason: "capital-conquest-loss",
-        delta: -50,
-        cityCashLoss: { propertyId: capitalId, toTreasury: true },
-      },
-      { kind: "propertyDamaged", propertyId: tile.propertyId, impact: "demolished" },
-      {
-        kind: "exhaustionResolved",
-        seat,
-        sourceSeat: null,
-        downgradedPropertyIds: [tile.propertyId],
-        lostPropertyIds: [],
-        restTurns: 2,
-      },
-    ]);
-    expect(mover.skipTurns).toBe(2);
-    expect(mover.stamina).toBe(0); // 归 0 当刻不回血(回满在休整期满,reason=rest 另条)
   });
 });

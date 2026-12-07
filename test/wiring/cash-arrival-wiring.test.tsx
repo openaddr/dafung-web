@@ -14,7 +14,6 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatSummary } from "@dafung/core/protocol/seat-record";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import {
   armPhase,
@@ -25,7 +24,6 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -229,84 +227,14 @@ it("吸附让已响的归账短声渐出，同时丢掉过时的归账", async (
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
 });
 
-function registerCityLossChoice() {
-  const choice: TriggerSkill = {
-    id: "test-fire-wall-arrival-choice",
-    name: "失城抉择",
-    desc: "测试火烧连营续作",
-    when: "PropertyLost",
-    stage: "during",
-    effect: "test-fire-wall-arrival-choice",
-  };
-  EFFECTS[choice.effect] = defineChoiceEffect("PropertyLost", (_engine, ctx) => ({
-    skillId: ctx.skillId,
-    ownerSeat: ctx.owner,
-    subjectSeat: ctx.subject,
-  }));
-  SKILLS.push(choice);
-  return {
-    skillId: choice.id,
-    [Symbol.dispose]() {
-      SKILLS.splice(SKILLS.indexOf(choice), 1);
-      delete EFFECTS[choice.effect];
-    },
-  };
-}
-
 function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
 
-it.each([false, true])(
-  "断线后的同一张火烧连营归账只响一次（断线前已抵达：%s）",
-  async (arrived) => {
-    using choice = registerCityLossChoice();
-    const engine = makeEngine();
-    engine.gainSkill(1, choice.skillId);
-    armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    grantProperty(engine, 1, "prop-jinyang", 1);
-    setDefense(engine, 1, "prop-jinyang", 3);
-    grantProperty(engine, 1, "prop-youzhou", 2);
-    giveJinnang(engine, 0, ["火烧连营"]);
-    using view = mountPresentation({
-      board: engine.board,
-      read: () => projectSeatSummary(engine, 0),
-    });
-    const conquest = soundClipUrl(SOUND_CLIPS.cityConquest);
-    const coinSound = soundClipUrl(SOUND_CLIPS.coin);
-
-    castFireWall(engine, 1);
-    expect(engine.turnPhase).toBe("AwaitingSkillChoice");
-    await view.present(engine.snapshot().events);
-    expect(view.played).toEqual([conquest]);
-    const before = cashFly(0);
-    if (arrived) finishCashFly(before);
-    view.disconnect();
-    finishCashFly(before);
-    expect(view.played).toEqual(arrived ? [conquest, coinSound] : [conquest]);
-
-    engine.submitCommand({ type: "respondSkillChoice", seat: 1, use: false });
-    expect(engine.gameEvents).toContainEqual(
-      expect.objectContaining({
-        kind: "cashChanged",
-        cityReward: {
-          propertyId: "prop-youzhou",
-          fireWall: expect.objectContaining({ stage: "impactKnown" }),
-        },
-      }),
-    );
-    await view.present(engine.snapshot().events);
-    finishCashFly(cashFly(0));
-    expect(view.played).toEqual([conquest, coinSound]);
-  },
-);
-
-it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单独归账一次", async () => {
-  using choice = registerCityLossChoice();
+it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新归账声", async () => {
   let authority = makeEngine();
   const observer = 2;
-  authority.gainSkill(1, choice.skillId);
   armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 0, ["火烧连营", "火烧连营"]);
   grantProperty(authority, 1, "prop-jieting", 1);
@@ -341,21 +269,19 @@ it("旁观席漏收同回合第二张火烧的宣布，恢复后该牌余款单�
   view.disconnect();
   restartAuthority();
 
+  giveJinnang(authority, 1, ["识破诡计"]);
   castFireWall(authority, 1);
-  expect(authority.turnPhase).toBe("AwaitingSkillChoice");
+  expect(authority.turnPhase).toBe("AwaitingReaction");
   replica = rehydrate();
   restartAuthority();
 
-  authority.submitCommand({ type: "respondSkillChoice", seat: 1, use: false });
-  expect(authority.turnPhase).toBe("AwaitingSkillChoice");
-  await deliver();
-  finishCashFly(cashFly(0));
-  expect(sounds()).toHaveLength(2);
-
-  authority.submitCommand({ type: "respondSkillChoice", seat: 1, use: false });
+  authority.submitCommand({ type: "respondReaction", seat: 1, use: false });
   expect(authority.turnNumber).toBe(turn);
+  expect(authority.turnPhase).toBe("Roll");
   await deliver();
-  finishCashFly(cashFly(0));
+  const coin = cashFly(0);
+  finishCashFly(coin);
+  finishCashFly(coin);
   expect(sounds()).toHaveLength(2);
 });
 

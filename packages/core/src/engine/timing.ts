@@ -48,10 +48,10 @@ export type GameMoment =
   /** 城池升级后:扩军 upgradeProperty 成功 + 公道买卖成交升级,两处(满级不触发)。
    *  ctx.propertyId = 升级城。subject = 城主。 */
   | "PropertyUpgraded"
-  /** 城池受损:火攻、火烧连营和外敌乘虚在城池实际降级后派发。
+  /** 城池受损在城池实际降级后派发。
    *  ctx.propertyId/ctx.tileIndex = 涉事城。subject = 城主。 */
   | "PropertyDemolished"
-  /** 失城:火攻、火烧连营和外敌乘虚攻陷非都城后派发。
+  /** 失城在非都城被攻陷后派发。
    *  ctx.propertyId/ctx.tileIndex = 被攻陷的城。subject = 原城主。 */
   | "PropertyLost"
   /** 得宝后：探宝、交易交割或窃玉偷香。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
@@ -79,14 +79,6 @@ export type GameMoment =
   | "CashGained"
   /** 失去银子：商市下跌、交涉付款、都城攻陷等被动减少银两。subject = 失银者。 */
   | "CashLost"
-  /** 外敌乘虚结算完毕、耗竭者进入休整前。subject = 耗竭者。 */
-  | "BeforeExhaustionRest"
-  /** 耗竭休整和技能增加跳过回合数后派发。
-   *  ctx.reason = 缘由。subject = 被跳者。 */
-  | "TurnSkipImposed"
-  /** 体力损耗：addStamina 实际扣减体力后派发，含归零的一击。
-   *  ctx.delta = 实际损失额（恒负值）。subject = 体力受损者。 */
-  | "StaminaLoss"
   // ── 破产与终局结算 ──
   /** 诸侯破产善后完成。subject = 破产者。 */
   | "PlayerBankrupt"
@@ -143,14 +135,10 @@ export interface MomentCtx {
   targetSeats?: number[];
   /** 城目标锦囊的实际受击城格。城池全免伤时为空数组。 */
   targetTiles?: number[];
-  /** 被强加跳回合的缘由为耗竭休整或放逐。 */
-  reason?: "exhaustion" | "fangzhu";
   /** 实际入手张数(JinnangGained;牌库空落空不派发,恒 ≥1)。 */
   count?: number;
   /** 单一目标座位(PeekApplied 被窥者)。 */
   targetSeat?: number;
-  /** 体力实际损失额（StaminaLoss，恒负值）。 */
-  delta?: number;
   /** 被收走的珍宝件数(AssetsSeized)。 */
   treasureCount?: number;
 }
@@ -189,9 +177,6 @@ export const MOMENTS: readonly GameMoment[] = [
   // 玩家状态
   "CashGained",
   "CashLost",
-  "BeforeExhaustionRest",
-  "TurnSkipImposed",
-  "StaminaLoss",
   // 破产与终局结算
   "PlayerBankrupt",
   "AssetsSeized",

@@ -3,7 +3,7 @@
 // 无独立口径,本套件的策略断言即代打口径。
 // 缝约定同 test/jinnang.test.ts
 // (makeEngine/finishSetup/armJinnang 模式复制,不 import 测试文件;只测引擎公共面
-// + bot 纯决策出口 jinnangIntent——连环计/军情密探结算未接入,端到端到不了)。
+// + bot 纯决策入口 jinnangIntent)。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -17,7 +17,6 @@ import {
   grantProperty,
   placePlayer,
   setDefense,
-  setStamina,
 } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
@@ -128,16 +127,14 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.players[1].jinnangHand).toEqual([]);
   });
 
-  it("电脑打出急行令，军粮恢复满体后保留另一张军粮", () => {
+  it("电脑打出急行令并累计这次行军的步数", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
-    giveJinnang(e, 1, ["军粮", "军粮", "急行令"]);
-    setStamina(e, 1, 90);
 
+    armJinnang(e, ["急行令"]);
     botAct(e);
-
-    expect(e.players[1]).toMatchObject({ stamina: 100, jinnangHand: ["军粮"] });
-    expect(e.jinnangDiscard).toEqual(["军粮", "急行令"]);
+    expect(e.marchBonus).toBe(1);
+    expect(e.activePlayer.jinnangHand).toEqual([]);
     expect(e.turnPhase).toBe("Roll");
   });
 
@@ -278,18 +275,6 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(jinnangIntent(e2, "火烧连营")).toEqual({ use: false, targets: [] });
   });
 
-  it("连环计选现金最高的两名对手，其中一人无现金也会用牌", () => {
-    const e = prepared(42, SEATS3);
-    e.players[0].cash = 1000;
-    e.players[1].cash = 900;
-    e.players[2].cash = 0;
-    expect(jinnangIntent(e, "连环计")).toEqual({ use: true, targets: [1, 2] }); // 现金最高两人相咬
-    // 可用目标 <2:对手甲破产出局 → 不用,偏好只剩对手乙(#281:免战庇护已随牌退役)
-    e.players[1].isBankrupt = true;
-    expect(jinnangIntent(e, "连环计").use).toBe(false);
-    expect(jinnangIntent(e, "连环计").targets).toEqual([2]);
-  });
-
   it("军情密探:自己手牌 ≥2 才用(bot 拿信息无用)", () => {
     const e = prepared(42, SEATS3);
     armJinnang(e, ["军情密探"]);
@@ -303,23 +288,15 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(jinnangIntent(e, "军情密探").targets![0]).toBe(1); // 并列取座位序小
   });
 
-  it("连环计/军情密探已 live(T4):策略面达标端到端会用出(牌入弃堆)", () => {
+  it("军情密探手牌达标时由电脑使用并进入弃牌堆", () => {
     const e = prepared(42, SEATS3);
     e.players[0].cash = 1000;
     e.players[1].cash = 900;
-    e.players[2].cash = 900; // 连环计策略面达标、密探手牌 2
-    const user = armJinnang(e, ["连环计", "军情密探"]);
+    armJinnang(e, ["军情密探", "横征暴敛"]);
     botAct(e);
-    // 谋名额一张/回合:先出的那张消耗,另一张留手;两者都符合各自策略面
-    const used = ["连环计", "军情密探"].filter((c) => !user.jinnangHand.includes(c));
-    expect(used.length).toBe(1);
-    expect(e.jinnangDiscard).toContain(used[0]);
-    // 效果留痕(#575):窥探=peekApplied 事件、连环计=duel 战报,二者取其一
-    expect(
-      e.gameEvents.filter((x) => x.kind === "peekApplied").length +
-        (e.log.some((l) => l.detail.includes("duel")) ? 1 : 0),
-    ).toBeGreaterThanOrEqual(1);
-    expect(["Roll", "AwaitingJinnang"]).toContain(e.turnPhase);
+    expect(e.jinnangDiscard).toContain("军情密探");
+    expect(e.gameEvents).toContainEqual(expect.objectContaining({ kind: "peekApplied" }));
+    expect(e.turnPhase).toBe("Roll");
   });
 
   it("策略决策不掷骰:各场景 nextFloat 零调用、牌库计数不变", () => {
@@ -356,8 +333,7 @@ describe("锦囊 bot 策略(#148)", () => {
       deckDelta: 0,
       phase: "Roll",
     });
-    // 灰置牌(连环计)今不用
-    expect(scenario((x) => armJinnang(x, ["连环计"]))).toEqual({
+    expect(scenario((x) => armJinnang(x, ["兵粮寸断"]))).toEqual({
       calls: 0,
       deckDelta: 0,
       phase: "Roll",

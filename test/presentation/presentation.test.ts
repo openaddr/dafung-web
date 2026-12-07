@@ -45,7 +45,6 @@ import {
   pinDice,
   placePlayer,
   setCash,
-  setStamina,
 } from "@dafung/core/engine/planter";
 
 const MAP = loadMap(guanzhongData);
@@ -564,22 +563,16 @@ describe("事件→动效映射表(合成批)", () => {
     ]);
   });
 
-  it("连环计的国库款和赔付分别发声，横征的汇总款只在收款方交接", () => {
+  it("技能到账发铜钱声，横征的汇总款只在收款方交接", () => {
     const e = E();
     const cash = { kind: "cashChanged", round: 1, turn: 1 } as const;
     const out = synth(e, [
-      { ...cash, seat: 1, delta: 300, reason: "duel" },
       { ...cash, seat: 1, delta: 10, reason: "skill" },
-      { ...cash, seat: 1, delta: -400, reason: "duel", counterpartSeat: 0 },
-      { ...cash, seat: 0, delta: 400, reason: "duel", counterpartSeat: 1 },
       { ...cash, seat: 1, delta: -200, reason: "levyAll", counterpartSeat: 0 },
       { ...cash, seat: 0, delta: 200, reason: "levyAll" },
     ]);
     expect(out.flatMap((ev) => (ev.kind === "cashDelta" ? [[ev.amount, ev.sound]] : []))).toEqual([
-      [300, { event: "coin" }],
       [10, { event: "coin" }],
-      [-400, undefined],
-      [400, { event: "cashTransfer" }],
       [-200, undefined],
       [200, { event: "cashTransfer" }],
     ]);
@@ -745,14 +738,11 @@ describe("事件→动效映射表(合成批)", () => {
     expect(cursors.marchRoll).toBeNull();
   });
 
-  it("体力变化、跳过回合和习得技能有回执，例行摸牌只响摸牌声", () => {
+  it("习得技能和跳过摸牌有回执，例行摸牌只响摸牌声", () => {
     const e = E();
     const events: GameEvent[] = [
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: -40, reason: "damage" },
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 100, reason: "rest" },
       { kind: "jinnangReshuffled", seat: 0, round: 1, turn: 1, count: 3 },
       { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count: 1, reason: "turnStart" },
-      { kind: "turnSkipped", seat: 1, round: 1, turn: 1 },
       {
         kind: "skillGained",
         seat: 0,
@@ -761,25 +751,11 @@ describe("事件→动效映射表(合成批)", () => {
         skillId: "jixing",
         replacedSkillId: null,
       },
+      { kind: "turnDrawSkipped", seat: 1, round: 1, turn: 2 },
     ];
     const out = extractBatchEvents(e, events, undefined, 0);
     expect(out).toContainEqual({ kind: "sound", event: "jinnangDraw" });
-    expect(noticeTexts(out)).toEqual([
-      "魏 体力 −40",
-      "魏休整期满 · 体力 0 → 100",
-      "蜀 跳过一回合",
-      "魏 习得「疾行」",
-    ]);
-  });
-
-  it("staminaChanged 常规变更的体力差为零时保持静默", () => {
-    const e = E();
-    const out = synth(e, [
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "skill" },
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "damage" },
-      { kind: "staminaChanged", seat: 0, round: 1, turn: 1, delta: 0, reason: "rest" },
-    ]);
-    expect(noticeTexts(out)).toEqual([]);
+    expect(noticeTexts(out)).toEqual(["魏 习得「疾行」", "蜀 跳过摸牌阶段"]);
   });
 
   it("座位契约校验:座位型事件缺有效座位当场炸出(零兜底)", () => {
@@ -887,67 +863,6 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     ]);
   });
 
-  it("耗竭回执显示归零伤害来源、降级和失城，休整回满另记", () => {
-    const e = E();
-    const tile = e.board.at(0);
-    const propId = tile.propertyId;
-    const name = e.board.at(tile.index).name;
-    const downgrade = synth(e, [
-      {
-        kind: "exhaustionResolved",
-        seat: 0,
-        round: 1,
-        turn: 1,
-        sourceSeat: null,
-        downgradedPropertyIds: [propId],
-        lostPropertyIds: [],
-        strongestImpact: "demolished",
-        restTurns: 2,
-      },
-    ]);
-    expect(noticeTexts(downgrade)).toEqual([
-      `魏 体力耗竭（伤害来源：无），外敌乘虚而入，「${name}」降 1 级，卧床休整 2 回合`,
-    ]);
-    const loss = synth(e, [
-      {
-        kind: "exhaustionResolved",
-        seat: 1,
-        round: 1,
-        turn: 1,
-        sourceSeat: 0,
-        downgradedPropertyIds: [],
-        lostPropertyIds: [propId],
-        strongestImpact: "conquest",
-        restTurns: 2,
-      },
-    ]);
-    expect(noticeTexts(loss)).toEqual([
-      `蜀 体力耗竭（伤害来源：魏），外敌乘虚而入，「${name}」失守，卧床休整 2 回合`,
-    ]);
-    // 休整期可提前被治疗，同批随后又受损。每条回执显示发生时的前后值。
-    setStamina(e, 0, 85);
-    const rest = synth(e, [
-      {
-        kind: "staminaChanged",
-        seat: 0,
-        round: 2,
-        turn: 3,
-        delta: -6,
-        reason: "damage",
-        depletes: true,
-      },
-      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 25, reason: "skill" },
-      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: 75, reason: "rest" },
-      { kind: "staminaChanged", seat: 0, round: 2, turn: 3, delta: -15, reason: "damage" },
-    ]);
-    expect(noticeTexts(rest)).toEqual([
-      "魏体力 6 → 0",
-      "魏 体力 +25",
-      "魏休整期满 · 体力 25 → 100",
-      "魏 体力 −15",
-    ]);
-  });
-
   it("cashChanged(reason=skill):被动技得银按既有金额浮字口径播出(缺口 5)", () => {
     const e = E();
     const out = synth(e, [
@@ -1050,7 +965,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
 describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
   const E = () => makeEngine(7);
 
-  it("胜负局:sides=双方座位元数据(国号/座色/掷点,按座位号升序),winnerSeat 随事件走;场景无关(拦检/连环计同式)", () => {
+  it("胜负局:sides=双方座位元数据(国号/座色/掷点,按座位号升序),winnerSeat 随事件走;决胜拼点", () => {
     const e = E();
     const out = synth(e, [
       {
@@ -1180,7 +1095,6 @@ describe("isBlowout(拼点大胜负震屏判定:|a−b| ≥ DUEL.blowoutMargin,�
 function extractLevyStep(seed = 7): { e: GameEngine; events: PresentationEvent[] } {
   const e = makeEngine(seed);
   finishSetup(e);
-  e.drawJinnang(0, 0); // 活跃玩家摸一张(目录首张=连环计,会被下面覆盖)
   e.activePlayer.jinnangHand = ["横征暴敛"];
   e.activePlayer.jinnangHandCount = 1;
   e.turnPhase = "AwaitingJinnang";
@@ -1194,14 +1108,17 @@ function extractLevyStep(seed = 7): { e: GameEngine; events: PresentationEvent[]
 }
 
 describe("出牌指示线(#281/P2-E,事件批直译)", () => {
-  it("青囊发动后，横征的转账仍播放到账声", async () => {
+  it("火攻发动后，横征的转账仍播放到账声", async () => {
     const e = makeEngine(7);
     finishSetup(e);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    e.gainSkill(0, "qingnang");
+    e.gainSkill(0, "huogong");
+    const enemy = e.players[1].capitalIndex;
+    placePlayer(e, 0, enemy);
     giveJinnang(e, 0, ["横征暴敛"]);
-    e.submitCommand({ type: "useSkill", skillId: "qingnang" });
-    e.submitCommand({ type: "useSkill", skillId: "qingnang", targets: [0] });
+    giveJinnang(e, 1, []);
+    e.submitCommand({ type: "useSkill", skillId: "huogong" });
+    e.submitCommand({ type: "useSkill", skillId: "huogong", targets: [enemy] });
     const activation = [...e.gameEvents];
     e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
 
@@ -1210,10 +1127,10 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(sink.calls).toContainEqual(
       expect.objectContaining({
         op: "citySettlement",
-        readout: [expect.objectContaining({ text: expect.stringContaining("发动「青囊」") })],
+        readout: [expect.objectContaining({ text: expect.stringContaining("发动「火攻」") })],
       }),
     );
-    expect(sink.calls.find((c) => c.op === "cashFly")).toMatchObject({
+    expect(sink.calls.filter((c) => c.op === "cashFly").at(-1)).toMatchObject({
       arrivalCues: [{ event: "cashTransfer" }],
     });
   });
@@ -1841,14 +1758,16 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
-    e.gainSkill(e.activeIndex, "qingnang");
+    e.gainSkill(e.activeIndex, "huogong");
     e.turnPhase = "AwaitingJinnang";
     beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
-    e.resolveSkill("qingnang");
-    const out = stepEvents(e, () => e.resolveSkill("qingnang", [e.activeIndex]));
+    const enemy = e.players[1 - e.activeIndex].capitalIndex;
+    placePlayer(e, e.activeIndex, enemy);
+    e.resolveSkill("huogong");
+    const out = stepEvents(e, () => e.resolveSkill("huogong", [enemy]));
     const pulse = out.find((event) => event.kind === "landPulse");
     expect(pulse?.tileIndex).toBe(user.position);
-    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「青囊」 · 付 100 两`);
+    expect(noticeTexts(out)).toContain(`${user.guohao} 发动「火攻」`);
   });
 
   it("skillFired:token 侧技名小签(tag 档)先行——疾行随 rollAndMove 批产出,提取序=小签→骰子(播放侧 overlay 互斥延后归 orchestrator,提取不摆)", () => {

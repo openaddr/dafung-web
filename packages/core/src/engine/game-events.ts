@@ -11,10 +11,10 @@
 //     总线」——回合相位/掷骰/驻跸/购地/升级/得宝/售宝/破产/出牌宣布在派发点同步
 //     产出事件。词汇表未登记的时机(BeforeMarch/PassedPlayer 等前置钩子与高频途经点)
 //     不产出;新增事件种类优先在此表加一行(加时机三步的最后一步顺带落地)。
-//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、玩家技能、抽锦囊、体力变更、
+//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、玩家技能、抽锦囊、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
-import type { GameEngine, GameCommand, TurnPhase, VictoryReason } from "./authority";
-import type { ChoiceOption, PendingSkillChoice } from "./choices";
+import type { GameEngine, GameCommand, VictoryReason } from "./authority";
+import type { ChoiceOption } from "./choices";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
@@ -54,7 +54,6 @@ export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   useSkill: "出技",
   chooseRoundSkill: "确认轮首技能",
   respondReaction: "反应窗应答",
-  respondSkillChoice: "技能发动抉择",
 };
 
 // ── 事件公共首部 ──
@@ -335,42 +334,13 @@ export interface SkillFiredBody {
   moment: GameMoment;
 }
 
-export interface SkillChoiceOpenedBody {
-  kind: "skillChoiceOpened";
-  choice: PendingSkillChoice;
-  marks: number | null;
-}
-
-export interface SkillMarksChangedBody {
-  kind: "skillMarksChanged";
-  skillId: string;
-  marks: number;
-}
-
-export interface SkillChoiceAnsweredBody {
-  kind: "skillChoiceAnswered";
-  skillId: string;
-  targetSeat: number | null;
-  skipTurns: number | null;
-  remainingMarks: number | null;
-  resumePhase: TurnPhase;
-}
-/** 主动技发动。seat 定位技能属主，火攻公开目标城，青囊公开目标席与费用。 */
-export interface FireBlastSkillBody {
+export interface SkillActivatedBody {
   kind: "skillActivated";
   skillId: string;
   skillKind: "fireBlast";
   targetPropertyId: string;
   targetTileIndex: number;
 }
-export interface ReliefSkillBody {
-  kind: "skillActivated";
-  skillId: string;
-  skillKind: "relief";
-  targetSeat: number;
-  cost: number;
-}
-export type SkillActivatedBody = FireBlastSkillBody | ReliefSkillBody;
 /** 城池摸牌锚定实际离开或停下的城格。 */
 export type JinnangDrawSource =
   | { reason: "turnStart" }
@@ -395,31 +365,9 @@ export interface JinnangReshuffledBody {
 export interface JinnangExhaustedBody {
   kind: "jinnangExhausted";
 }
-/** delta 为实际体力增减，reason 记录伤害、技能、补给、休整或锦囊等来源。 */
-export interface StaminaChangedBody {
-  kind: "staminaChanged";
-  delta: number;
-  reason: string;
-  /** 归零一击的表现随耗竭结算，待决技能可能把两者分到不同批。 */
-  depletes?: true;
-}
-/** 消费跳过次数后记录该回合的编号。seat 为被跳过者。 */
-export interface TurnSkippedBody {
-  kind: "turnSkipped";
-}
 /** 实际回合开始时消费兵粮寸断，seat 为跳过摸牌者。 */
 export interface TurnDrawSkippedBody {
   kind: "turnDrawSkipped";
-}
-/** 体力耗竭开始休整。归零伤害来源、实际降级及失城清单供演出宣告；城损及易主分别由
- *  propertyDamaged、assetTransferred 同步，休整按 restTurns 累加。 */
-export interface ExhaustionResolvedBody {
-  kind: "exhaustionResolved";
-  sourceSeat: number | null;
-  downgradedPropertyIds: string[];
-  lostPropertyIds: string[];
-  strongestImpact: CityDamageImpact | null;
-  restTurns: number;
 }
 /** 进入或取消锦囊目标段时，向操作席交付所选牌位与权威选项。 */
 export interface JinnangTargetStepChangedBody {
@@ -439,7 +387,7 @@ export interface JinnangAnnouncedBody {
   /** 城目标锦囊公布目标城格，空数组表示本次没有受影响的城格。 */
   targetTiles?: number[];
 }
-/** 回合摸牌后进入出牌阶段，或城损技能应答后收尾时的权威相位。 */
+/** 回合开始或出牌结算完成后的权威相位。 */
 export interface JinnangPhaseResumedBody {
   kind: "jinnangPhaseResumed";
   turnPhase: "AwaitingJinnang" | "Roll";
@@ -461,7 +409,7 @@ export interface ReactionAnsweredBody {
   spentCards?: ReactionCardSpend[];
 }
 /** 公开拼点结算，包含本次各参与座位的点数及胜者；平局 winnerSeat=null。
- *  适用连环计和称帝。 */
+ *  用于决胜拼点。 */
 export interface DuelResolvedBody {
   kind: "duelResolved";
   sides: PindianRoll[];
@@ -539,17 +487,11 @@ export type GameEventBody =
   | SkillGainedBody
   | PlayerBankruptBody
   | SkillFiredBody
-  | SkillChoiceOpenedBody
-  | SkillMarksChangedBody
-  | SkillChoiceAnsweredBody
   | SkillActivatedBody
   | JinnangDrawnBody
   | JinnangReshuffledBody
   | JinnangExhaustedBody
-  | StaminaChangedBody
-  | TurnSkippedBody
   | TurnDrawSkippedBody
-  | ExhaustionResolvedBody
   | JinnangTargetStepChangedBody
   | JinnangAnnouncedBody
   | { kind: "skillSwapOpened" }
@@ -607,17 +549,11 @@ export const GAME_EVENT_KINDS = [
   "skillGained",
   "playerBankrupt",
   "skillFired",
-  "skillChoiceOpened",
-  "skillMarksChanged",
-  "skillChoiceAnswered",
   "skillActivated",
   "jinnangDrawn",
   "jinnangReshuffled",
   "jinnangExhausted",
-  "staminaChanged",
-  "turnSkipped",
   "turnDrawSkipped",
-  "exhaustionResolved",
   "jinnangTargetStepChanged",
   "jinnangAnnounced",
   "skillSwapOpened",

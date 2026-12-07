@@ -11,7 +11,6 @@ import {
   setCash,
   setDefense,
   setJinnangPiles,
-  setStamina,
 } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import type { GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
@@ -51,7 +50,6 @@ async function seedRoom(persistence: FileRoomPersistence) {
   grantProperty(engine, 0, "prop-linzi", 2);
   setDefense(engine, 0, "prop-linzi", 23);
   setCash(engine, 0, 4160);
-  setStamina(engine, 0, 71);
   giveTreasure(engine, 0, [
     { ...TREASURES.find(({ id }) => id === "suanchou")!, id: "suanchou-18" },
     { ...TREASURES.find(({ id }) => id === "qingmei")!, id: "qingmei-25" },
@@ -133,21 +131,18 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     expect(structuredClone(initialWarlords[0])).toMatchObject({
       guohao: "蜀",
       cash: 4160,
-      stamina: 71,
       position: 2,
       jinnangHandCount: 1,
       properties: expect.arrayContaining([
         expect.objectContaining({ propertyId: "prop-linzi", level: 2, defense: 23 }),
       ]),
-      heldSkills: [{ skillId: "yingzi", lastFiredRound: null, marks: 0 }],
+      heldSkills: [{ skillId: "yingzi", lastFiredRound: null }],
       treasures: [
         expect.objectContaining({ id: "suanchou-18" }),
         expect.objectContaining({ id: "qingmei-25" }),
       ],
     });
-    expect(initialWarlords[1].heldSkills).toEqual([
-      { skillId: "huogong", lastFiredRound: null, marks: 0 },
-    ]);
+    expect(initialWarlords[1].heldSkills).toEqual([{ skillId: "huogong", lastFiredRound: null }]);
     for (const row of initialWarlords) expect(row).not.toHaveProperty("jinnangHand");
     expect(players[0].act({ type: "pass" })).toEqual({ status: "submitted" });
 

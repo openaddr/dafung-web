@@ -4,7 +4,7 @@ import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
-import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
@@ -56,9 +56,9 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("标签只用 谋/攻/守/援/即时;目标域六域之一(#281:即时=反应锦囊,reaction=纯反应牌;#1389:one-city=城指向)", () => {
+  it("标签只用 谋/攻/守/援/即时;目标域五域之一(#281:即时=反应锦囊,reaction=纯反应牌;#1389:one-city=城指向)", () => {
     const tags = new Set(["谋", "攻", "守", "援", "即时"]);
-    const domains = new Set(["self", "one", "two-others", "all-others", "one-city", "reaction"]);
+    const domains = new Set(["self", "one", "all-others", "one-city", "reaction"]);
     for (const c of JINNANG_CARDS) {
       for (const t of c.tags) expect(tags.has(t)).toBe(true);
       expect(domains.has(c.targetDomain)).toBe(true);
@@ -77,7 +77,8 @@ describe("锦囊目录(数据校验)", () => {
   });
 
   it("牌库按目录 copies 展平", () => {
-    expect(JINNANG_DECK_LIST).toHaveLength(112);
+    expect(JINNANG_CARDS).toHaveLength(19);
+    expect(JINNANG_DECK_LIST).toHaveLength(104);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -85,7 +86,6 @@ describe("锦囊目录(数据校验)", () => {
     }
     expect(JINNANG_CARDS.find((c) => c.id === "兵粮寸断")?.copies).toBe(2);
     expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(6);
-    expect(JINNANG_CARDS.find((c) => c.id === "短兵相接")?.copies).toBe(3);
   });
 
   it("buildJinnangDeck 同 seed 同牌序，配置的牌无遗漏", () => {
@@ -204,8 +204,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     const e = makeEngine(7);
     finishSetup(e);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
-    e.jinnangDiscard.push(...e.jinnangDeck.splice(0)); // 牌库耗尽的真实面貌:全数经手牌/弃堆流转
-    e.jinnangDeckCount = 0;
+    setJinnangPiles(e, [], [...e.jinnangDiscard, ...e.jinnangDeck]);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
     e.drawJinnang(0, 2);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
@@ -214,9 +213,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
   it("触发:牌库空+弃牌非空 → 洗回并入手;战报/事件宣告(浮字归 fx 面),计数同步", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    e.jinnangDeck = [];
-    e.jinnangDeckCount = 0;
-    e.jinnangDiscard = ["横征暴敛", "军情密探", "识破诡计"];
+    setJinnangPiles(e, [], ["横征暴敛", "军情密探", "识破诡计"]);
     const handBefore = e.players[0].jinnangHand.length;
     expect(e.drawJinnang(0, 2)).toBe(2);
     expect(e.jinnangDiscard).toEqual([]); // 洗回即清空
@@ -235,9 +232,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
   it("双空:牌库与弃堆皆空 → 落空零转移,不产洗回事件", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    e.jinnangDeck = [];
-    e.jinnangDeckCount = 0;
-    e.jinnangDiscard = [];
+    setJinnangPiles(e, [], []);
     const before = circulation(e);
     expect(e.drawJinnang(0, 3)).toBe(0);
     expect(circulation(e)).toBe(before);
@@ -255,9 +250,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     finishSetup(e1);
     finishSetup(e2);
     for (const e of [e1, e2]) {
-      e.jinnangDeck = [];
-      e.jinnangDeckCount = 0;
-      e.jinnangDiscard = ["横征暴敛", "军情密探", "识破诡计", "连环计"];
+      setJinnangPiles(e, [], ["横征暴敛", "军情密探", "识破诡计", "兵粮寸断"]);
     }
     e1.drawJinnang(0, 2);
     e2.drawJinnang(0, 2);
@@ -405,10 +398,9 @@ import {
   armPhase,
   giveJinnang,
   grantProperty,
-  pinDice,
   setCash,
   setDefense,
-  setStamina,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 
 // ──────────────────────────── 目标段与指向他人(T3)────────────────────────────
@@ -454,7 +446,7 @@ describe("锦囊目标段(T3)", () => {
     expect(e.turnPhase).toBe("AwaitingJinnang");
     e.resolveJinnang("兵粮寸断");
     e.resolveJinnang("兵粮寸断", [1]);
-    expect(e.players[1]).toMatchObject({ skipNextDraw: true, skipTurns: 0 });
+    expect(e.players[1].skipNextDraw).toBe(true);
     expect(e.turnPhase).toBe("Roll");
     expect(e.activePlayer.jinnangHand).toEqual([]);
   });
@@ -718,15 +710,14 @@ describe("锦囊目标段(T3)", () => {
   });
 });
 
-// ──────────────────────────── 连环计与窥探(T4)────────────────────────────
-describe("连环计·二虎竞食(T4)", () => {
-  it("连环计拒绝错牌位和无效目标组，取消保留原牌序", () => {
+describe("锦囊目标与牌位校验", () => {
+  it("兵粮寸断拒绝错牌位和无效目标，取消保留原牌序", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const e = makeEngine(7, seats);
-    const hand = ["连环计", "火烧连营", "连环计"];
+    const hand = ["兵粮寸断", "火烧连营", "兵粮寸断"];
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 1, hand);
-    const right = { type: "useJinnang", cardId: "连环计", handIndex: 2 } as const;
+    const right = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 2 } as const;
     const left = { ...right, handIndex: 0 };
     e.submitCommand({ ...right, handIndex: 1 });
     expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "jinnangUnavailable" });
@@ -738,8 +729,7 @@ describe("连环计·二虎竞食(T4)", () => {
     e.submitCommand(right);
     for (const cmd of [
       { ...left, cancel: true },
-      { ...left, targets: [0, 2] },
-      { ...right, targets: [2] },
+      { ...left, targets: [2] },
       { ...right, targets: [2, 2] },
       { ...right, targets: [0, 1, 2] },
     ]) {
@@ -747,7 +737,7 @@ describe("连环计·二虎竞食(T4)", () => {
       expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "targetStepMismatch" });
       expect(e.pendingJinnang).toEqual({ cardId: right.cardId, handIndex: 2 });
     }
-    e.submitCommand({ ...right, targets: [2, 1] });
+    e.submitCommand({ ...right, targets: [99] });
     expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "targetUnavailable" });
     e.submitCommand({ ...right, cancel: true });
     expect(e.pendingJinnang).toBeNull();
@@ -759,94 +749,20 @@ describe("连环计·二虎竞食(T4)", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const e = makeEngine(7, seats);
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 1, ["火烧连营", "连环计", "随机应变", "连环计"]);
-    const right = { type: "useJinnang", cardId: "连环计", handIndex: 3 } as const;
+    giveJinnang(e, 1, ["火烧连营", "兵粮寸断", "随机应变", "兵粮寸断"]);
+    const right = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 3 } as const;
     e.submitCommand(right);
     const saved = JSON.parse(JSON.stringify(e.snapshot()));
     const restored = makeEngine(7, seats);
     restored.restoreFromSnapshot(saved);
-    restored.resolveJinnang("连环计", [2, 0]);
-    expect(restored.players[1].jinnangHand).toEqual(["火烧连营", "连环计", "随机应变"]);
+    restored.resolveJinnang("兵粮寸断", [2]);
+    expect(restored.players[1].jinnangHand).toEqual(["火烧连营", "兵粮寸断", "随机应变"]);
 
     const invalid = makeEngine(7, seats);
     saved.pendingJinnang.handIndex = 0;
     expect(() => invalid.restoreFromSnapshot(saved)).toThrow("缺有效牌位");
     delete saved.pendingJinnang.handIndex;
     expect(() => invalid.restoreFromSnapshot(saved)).toThrow("缺有效牌位");
-  });
-
-  it("一次提交两位诸侯，交换点选顺序仍把同一组骰点交给同一座位，败者损失体力", () => {
-    const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
-    const play = { type: "useJinnang", cardId: "连环计", handIndex: 0 } as const;
-    for (const targets of [
-      [1, 2],
-      [2, 1],
-    ]) {
-      const e = makeEngine(42, seats);
-      armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-      giveJinnang(e, 0, [play.cardId]);
-      setCash(e, 1, 8000);
-      setCash(e, 2, 9000);
-      pinDice(e, "duel", [2, 6]);
-
-      e.submitCommand(play);
-      expect(
-        e
-          .choicesFor()
-          .filter(({ available, targetSeat }) => available && targetSeat != null)
-          .map(({ targetSeat }) => targetSeat),
-      ).toEqual([1, 2]);
-      e.submitCommand({ ...play, targets });
-
-      expect(e.pendingJinnang).toBeNull();
-      expect(e.activePlayer.jinnangHand).toEqual([]);
-      expect(e.players.map(({ cash }) => cash)).toEqual([10000, 8000, 9000]);
-      expect(e.players.map(({ stamina }) => stamina)).toEqual([100, 100, 90]);
-      expect(e.gameEvents).toContainEqual(
-        expect.objectContaining({
-          kind: "duelResolved",
-          sides: [
-            { seat: 2, roll: 2 },
-            { seat: 1, roll: 6 },
-          ],
-          winnerSeat: 1,
-        }),
-      );
-    }
-  });
-
-  it("连环计令败者耗竭时，城损记给拼点胜者", () => {
-    const seats = ["魏", "秦", "蜀"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
-    const e = makeEngine(11, seats);
-    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 0, ["连环计"]);
-    setCash(e, 1, 0);
-    setStamina(e, 1, 6);
-    grantProperty(e, 1, "prop-jinyang", 2);
-    setDefense(e, 1, "prop-jinyang", 2);
-    pinDice(e, "duel", [6, 2]);
-
-    e.submitCommand({ type: "useJinnang", cardId: "连环计" });
-    e.submitCommand({ type: "useJinnang", cardId: "连环计", targets: [1, 2] });
-
-    expect(e.players[1]).toMatchObject({
-      stamina: 0,
-      cash: 0,
-      resting: true,
-      properties: [{ propertyId: "prop-jinyang", damageRanking: [{ seat: 2, damage: 2 }] }],
-    });
-    expect(e.gameEvents).toContainEqual(
-      expect.objectContaining({ kind: "exhaustionResolved", seat: 1, sourceSeat: 2 }),
-    );
-  });
-
-  it("两人局连环计灰置「对手不足」(可用目标 <2)", () => {
-    const e = makeEngine(42);
-    finishSetup(e);
-    e.resolveJinnang(null);
-    armJinnang(e, ["连环计"]);
-    const opt = e.choicesFor().find((o) => o.id === "连环计");
-    expect(opt?.available).toBe(false);
   });
 
   it("两人局火烧连营目标段候选恒在(城指向域,#1389:全图任意城为火源,无席位域「无可毁之城」门)", () => {
@@ -867,80 +783,6 @@ describe("连环计·二虎竞食(T4)", () => {
     const opt = e.choicesFor().find((o) => o.id === "窃玉偷香");
     expect(opt?.available).toBe(false);
     expect(opt?.reason).toBe("无珍宝");
-  });
-});
-
-// ── 连环计拼点结果入事件流(#636,ADR-0030) ──
-describe("连环计 duelResolved(#636,ADR-0030)", () => {
-  /** 两名目标现金同额，拼点按座次分配骰点。 */
-  function duelDriven(rolls: [number, number]) {
-    const e = makeEngine(42, [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-      { name: "C", isBot: false, guohao: "吴" },
-    ]);
-    finishSetup(e);
-    e.resolveJinnang(null);
-    const userSeat = e.activeIndex;
-    const targets = [0, 1, 2].filter((i) => i !== userSeat);
-    const [a, b] = targets;
-    armPhase(e, { turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, userSeat, ["连环计"]);
-    for (const seat of targets) {
-      giveJinnang(
-        e,
-        seat,
-        e.players[seat].jinnangHand.filter((id) => id !== "识破诡计" && id !== "半路杀出"),
-      );
-    }
-    setCash(e, b, e.players[a].cash);
-    e.resolveJinnang("连环计");
-    pinDice(e, "duel", rolls);
-    beginGameEventBatch(e);
-    e.resolveJinnang("连环计", targets);
-    const duel = e
-      .snapshot()
-      .events.filter(
-        (ev): ev is Extract<GameEvent, { kind: "duelResolved" }> => ev.kind === "duelResolved",
-      );
-    return { duel, a, b };
-  }
-
-  it("a 方胜:恰一条,座位/点数/胜者字段正确", () => {
-    const { duel, a, b } = duelDriven([6, 2]);
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      seat: a, // 连环计按分骰顺序的第一位参与者记账。
-      sides: [
-        { seat: a, roll: 6 },
-        { seat: b, roll: 2 },
-      ],
-      winnerSeat: a,
-    });
-  });
-
-  it("b 方胜:aRoll<bRoll,胜者=bSeat", () => {
-    const { duel, a, b } = duelDriven([2, 6]);
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      sides: [
-        { seat: a, roll: 2 },
-        { seat: b, roll: 6 },
-      ],
-      winnerSeat: b,
-    });
-  });
-
-  it("平局:winnerSeat=null(此计作废,双方无事)", () => {
-    const { duel, a, b } = duelDriven([3, 3]);
-    expect(duel.length).toBe(1);
-    expect(duel[0]).toMatchObject({
-      sides: [
-        { seat: a, roll: 3 },
-        { seat: b, roll: 3 },
-      ],
-      winnerSeat: null,
-    });
   });
 });
 

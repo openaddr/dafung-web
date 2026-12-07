@@ -649,7 +649,7 @@ describe("OnlineController 原座恢复", () => {
   it.each(["断线", "传输失败"])("%s后从原座摘要重发", async (mode) => {
     const engine = authority(3);
     armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
-    giveJinnang(engine, 1, ["连环计", "火烧连营", "连环计"]);
+    giveJinnang(engine, 1, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
     serveRoom(roomFields(true, false, 3));
     await controller.joinRoom("SAME");
     const first = sockets[0]!;

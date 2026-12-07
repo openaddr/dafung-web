@@ -1,5 +1,5 @@
 // 时机框架单测:派发点位正确性 / 座位序×技能序确定性 / scope 四过滤 / cooldown /
-// 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 37 时机各挂点至少一例
+// 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 现役时机的派发节点
 // (18 个新时机的场景构造:peekDie 预读骰面 + landActiveOn 恰落目标格)。
 import { describe, it, expect, afterEach } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -11,16 +11,7 @@ import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
 import { testEngine } from "@dafung/core/engine/testing";
-import {
-  armPhase,
-  giveJinnang,
-  giveTreasure,
-  pinDice,
-  placePlayer,
-  setCash,
-  setDefense,
-  setStamina,
-} from "@dafung/core/engine/planter";
+import { giveTreasure, placePlayer, setCash, setDefense } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
@@ -1121,33 +1112,7 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
   });
 });
 
-// ──────────────────── 派发缺口补齐(#299):五类银两变动全走 CashLost/CashGained ────────────────────
-describe("时机框架:派发缺口补齐(#299)", () => {
-  /** 摆出牌阶段测试态:当前玩家持牌停在锦囊相位(同 test/bot-jinnang.test.ts armJinnang 口径)。 */
-  it("连环计派发败者的体力损耗时机", () => {
-    const e = makeEngine(1, [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-      { name: "C", isBot: false, guohao: "吴" },
-    ]);
-    finishSetup(e);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    const others = [0, 1, 2].filter((s) => s !== userSeat);
-    armPhase(e, { turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, userSeat, ["连环计"]);
-    setCash(e, others[1], 0);
-    pinDice(e, "duel", [5, 1]); // 现金领先的目标先掷并获胜
-    const entries = recordMomentCtx(e);
-    e.resolveJinnang("连环计");
-    e.resolveJinnang("连环计", others);
-    expect(entries.filter((x) => x.moment === "StaminaLoss").map((x) => x.ctx)).toEqual([
-      { subject: others[1], delta: -10 },
-    ]);
-  });
-});
-
-// ──────────────────── 事件化第二批(#456):状态与牌流六新时机 ────────────────────
+// ──────────────────── 事件化第二批(#456):牌流时机 ────────────────────
 describe("时机框架:事件化第二批(#456)", () => {
   /** 摆出牌阶段测试态(同 test/bot-jinnang.test.ts armJinnang 口径)。 */
   function armJinnang(e: GameEngine, cards: string[]) {
@@ -1157,31 +1122,6 @@ describe("时机框架:事件化第二批(#456)", () => {
     e.turnPhase = "AwaitingJinnang";
     return p;
   }
-
-  it("TurnSkipImposed 只随耗竭跳过回合派发，兵粮寸断跳过摸牌不派发", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const userSeat = e.activeIndex;
-    const victimSeat = 1 - userSeat;
-    armJinnang(e, ["兵粮寸断"]);
-    const entries = recordMomentCtx(e);
-    e.resolveJinnang("兵粮寸断");
-    e.resolveJinnang("兵粮寸断", [victimSeat]);
-    expect(e.players[victimSeat].skipNextDraw).toBe(true);
-    expect(entries.filter((x) => x.moment === "TurnSkipImposed")).toEqual([]);
-
-    // ② 耗竭善后(stamina-damage resumeExhaustion:skipTurns += EXHAUSTION_REST_TURNS)
-    const e3 = makeEngine(1);
-    finishSetup(e3);
-    const mover3 = e3.activePlayer;
-    const seat3 = e3.players.indexOf(mover3);
-    const entries3 = recordMomentCtx(e3);
-    expect(e3.damageStamina(seat3, 100, null)).toBe(0);
-    expect(mover3.skipTurns).toBe(2); // 休整两回合
-    expect(entries3.filter((x) => x.moment === "TurnSkipImposed").map((x) => x.ctx)).toEqual([
-      { subject: seat3, reason: "exhaustion" },
-    ]);
-  });
 
   it("JinnangGained 对起手、首回合摸牌分别派发实际入手张数", () => {
     const e = makeEngine(1);
@@ -1206,21 +1146,6 @@ describe("时机框架:事件化第二批(#456)", () => {
       { subject: userSeat, targetSeat },
     ]);
   });
-
-  it("StaminaLoss:体力唯一写口损失方向一律派发(delta=夹紧后实际损失恒负);增益方向不派(#1377 放逐攒怒挂点)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const seat = e.players.indexOf(mover);
-    setStamina(e, seat, 20);
-    const entries = recordMomentCtx(e);
-    e.damageStamina(seat, 30, null);
-    expect(entries.filter((x) => x.moment === "StaminaLoss").map((x) => x.ctx)).toEqual([
-      { subject: seat, delta: -20 },
-    ]);
-    e.addStamina(seat, 50); // 增益不派发体力损耗时机。
-    expect(entries.filter((x) => x.moment === "StaminaLoss")).toHaveLength(1);
-  });
 });
 
 // ──────────────────── 事件化第二批·资产域(#457):四新时机 + 留痕补齐 ────────────────────
@@ -1234,7 +1159,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     return p;
   }
 
-  /** 给 victim 一座指定等级的非都城城(火烧/耗竭场景用)。 */
+  /** 给 victim 一座指定等级的非都城(火烧场景用)。 */
   function giveCity(
     e: GameEngine,
     owner: number,
@@ -1337,40 +1262,6 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     expect(
       entries3.filter((x) => x.moment === "PropertyDemolished" || x.moment === "PropertyLost"),
     ).toHaveLength(0);
-
-    // ④ 耗竭·降级(全自动按其果逐城派)→ PropertyDemolished
-    const e4 = makeEngine(1);
-    finishSetup(e4);
-    const mover4 = e4.activePlayer;
-    const seat4 = e4.players.indexOf(mover4);
-    const city4 = giveCity(e4, seat4, 2);
-    const entries4 = recordMomentCtx(e4);
-    expect(e4.damageStamina(seat4, 100, null)).toBe(0);
-    expect(mover4.properties.find((h) => h.propertyId === city4.propertyId)!.level).toBe(1);
-    expect(entries4.filter((x) => x.moment === "PropertyDemolished").map((x) => x.ctx)).toEqual([
-      { subject: seat4, propertyId: city4.propertyId, tileIndex: city4.tileIndex },
-    ]);
-
-    // ⑤ 无来源耗竭攻陷未受过敌方伤害的 1 级城，失城时机记原城主。
-    const e5 = makeEngine(1);
-    finishSetup(e5);
-    const mover5 = e5.activePlayer;
-    const seat5 = e5.players.indexOf(mover5);
-    const city5 = giveCity(e5, seat5, 1);
-    const entries5 = recordMomentCtx(e5);
-    expect(e5.damageStamina(seat5, 100, null)).toBe(0);
-    expect(e5.findOwner(city5.propertyId)).toBeNull();
-    expect(entries5.filter((x) => x.moment === "PropertyLost").map((x) => x.ctx)).toEqual([
-      { subject: seat5, propertyId: city5.propertyId, tileIndex: city5.tileIndex },
-    ]);
-    expect(entries5.filter((x) => x.moment === "PropertyDemolished")).toHaveLength(0);
-    expect(e5.propertyChanges).toContainEqual({
-      tileIndex: city5.tileIndex,
-      level: null,
-      ownerColorIndex: null,
-      levelChanged: false,
-      ownerChanged: true,
-    });
   });
 
   it("AssetsSeized 以债主为主体，统一报告收到的珍宝件数", () => {

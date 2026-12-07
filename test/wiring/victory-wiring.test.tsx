@@ -14,7 +14,6 @@ import { useNetStore } from "@app/store/netStore";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { defineChoiceEffect, EFFECTS } from "@dafung/core/engine/effects";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armDebt,
@@ -25,7 +24,6 @@ import {
   pinDice,
   setCash,
 } from "@dafung/core/engine/planter";
-import { SKILLS, skillById, type TriggerSkill } from "@dafung/core/engine/skills";
 import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
@@ -89,7 +87,18 @@ beforeAll(async () => {
     }
 
     resync(): void {
-      this.acceptSeatSummary(seatSummary(this.authority, this.mySeat), performance.now());
+      const reaction = this.authority.pendingReaction;
+      const timing =
+        reaction === null
+          ? undefined
+          : {
+              seq: reaction.seq,
+              remainingMs: reaction.view.windowMs,
+            };
+      this.acceptSeatSummary(
+        seatSummary(this.authority, this.mySeat, undefined, timing),
+        performance.now(),
+      );
       this.sync();
     }
 
@@ -283,7 +292,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   setCash(engine, 0, 30480);
   setCash(engine, 1, 32000);
   engine.gainSkill(0, "huogong");
-  for (const id of ["qingnang", "yingzi", "huogong"]) engine.gainSkill(1, id);
+  for (const id of ["jixing", "yingzi", "huogong"]) engine.gainSkill(1, id);
   const controller = mount(engine);
   const sounds = observeSounds();
   expect(find(T.victoryScreen) === null).toBe(true);
@@ -320,7 +329,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(find(TESTIDS.cityLedgerThumb(capital.propertyId!), victory) !== null).toBe(true);
   const skills = victory.querySelector('[aria-label="胜者技能"]');
   expect(Array.from(skills!.querySelectorAll("li"), (item) => item.textContent)).toEqual([
-    "青囊",
+    "疾行",
     "英姿",
     "火攻",
   ]);
@@ -339,11 +348,13 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
     });
   };
   tap(T.victoryStatistics, host);
+  const categories = document.querySelectorAll('[aria-label="统计维度"] [role="tab"]');
+  expect(Array.from(categories, (tab) => tab.textContent)).toEqual(["经济", "城池", "锦囊"]);
   selectMetric("blocked");
   expect(stat(T.statisticsChartSeat(1))?.getAttribute("aria-label")).toBe(
     "蜀 护盾吸收 3 点，查看明细",
   );
-  for (const category of ["stamina", "cards", "city", "economy"]) {
+  for (const category of ["cards", "city", "economy"]) {
     tap(T.statisticsCategory(category));
     expect(stat(T.statisticsCategory(category))?.getAttribute("aria-selected")).toBe("true");
   }
@@ -447,10 +458,10 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
 });
 
-it("终局跳过休整者时，先播同次结算的破产仪式", async () => {
+it("末席破产判胜时，先播同次结算的破产仪式", async () => {
   const engine = seedEngine(["魏", "蜀"]);
-  const survivor = 1 - engine.activeIndex;
-  engine.damageStamina(survivor, 100, null);
+  const lastSeat = (engine.roundAnchor + 1) % engine.players.length;
+  armPhase(engine, { activeIndex: lastSeat });
   armDebt(engine, engine.activePlayer.cash + 1000, null);
   const controller = mount(engine);
   const sounds = observeSounds();
@@ -464,9 +475,8 @@ it("终局跳过休整者时，先播同次结算的破产仪式", async () => {
     "bankruptcySwept@1",
     "playerBankrupt@1",
     "turnEnded@1",
-    "turnSkipped@2",
-    "roundEnded@2",
-    "gameOver@2",
+    "roundEnded@1",
+    "gameOver@1",
   ]);
   expect(sounds).toEqual(["bankrupt", "rain"]);
   expect(find(T.victoryScreen)).toBeNull();
@@ -477,85 +487,71 @@ it("终局跳过休整者时，先播同次结算的破产仪式", async () => {
   expect(sounds.at(-1)).toBe("victoryDrum");
 });
 
-it.each(["待播", "在飞", "作废"] as const)(
-  "技能收窗判胜，前批%s归账按有效性接棒",
-  async (status) => {
-    // 沿用已登记的放逐牌面，在本例种植轮末得银时的选择闸。
-    const original = skillById("fangzhu");
-    const skillIndex = SKILLS.indexOf(original);
-    const choice: TriggerSkill = {
-      id: original.id,
-      name: original.name,
-      desc: "测试轮末续作",
-      when: "CashGained",
-      stage: "during",
-      effect: "test-victory-income-choice",
-    };
-    EFFECTS[choice.effect] = defineChoiceEffect("CashGained", (_engine, ctx) => ({
-      skillId: ctx.skillId,
-      ownerSeat: ctx.owner,
-      subjectSeat: ctx.subject,
-    }));
-    SKILLS[skillIndex] = choice;
-    try {
-      const engine = seedEngine(["魏", "蜀"]);
-      const last = 1 - engine.roundAnchor;
-      armPhase(engine, { activeIndex: last, turnPhase: "AwaitingDecision" });
-      armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
-      grantProperty(engine, 0, "prop-youzhou", 1);
-      setCash(engine, 0, engine.targetNetWorth - 54);
-      engine.gainSkill(0, choice.id);
-      const controller = mount(engine);
-      const sounds = observeSounds();
-      const income = () => {
-        engine.submitCommand({ type: "endDecision" });
-        expect(engine.turnPhase).toBe("AwaitingSkillChoice");
-        controller.playCurrentBatch();
-      };
-      const verdict = () => {
-        engine.submitCommand({ type: "respondSkillChoice", seat: 0, use: false });
-        expect(engine.gameEvents.map(({ kind }) => kind)).toEqual([
-          "skillChoiceAnswered",
-          "gameOver",
-        ]);
-        controller.playCurrentBatch();
-      };
-      const findCoin = () => find<SVGSVGElement>(TESTIDS.cashFly(0), document.body);
-      let priorCoin: SVGSVGElement | null = null;
-      if (status === "待播") {
-        // 同一拍先收到有效入账批，再收到权威续结算，播放器尚未从队列取出入账批。
-        await act(async () => {
-          income();
-          verdict();
-        });
-      } else {
-        await act(async () => income());
-        priorCoin = findCoin();
-        if (priorCoin === null) throw new Error("首枚归账铜钱尚未起飞");
-        if (status === "作废") simulateBackgroundReturn();
-        await act(async () => verdict());
-      }
+it("决胜反应结算沿用上一批在飞的守城收益", async () => {
+  const engine = seedEngine(["魏", "蜀"]);
+  dom.settings.device.prefersReducedMotion = "reduce";
+  const last = 1 - engine.roundAnchor;
+  armPhase(engine, { activeIndex: last, turnPhase: "AwaitingDecision" });
+  armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
+  grantProperty(engine, 0, "prop-youzhou", 1);
+  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 1, engine.targetNetWorth);
+  giveJinnang(engine, 0, ["略胜一筹"]);
+  giveJinnang(engine, 1, []);
+  pinDice(engine, "duel", [5, 5]);
+  const controller = mount(engine);
+  const sounds = observeSounds();
 
-      if (status === "作废") {
-        expect(findCoin()).toBeNull();
-        expect(sounds).toEqual(["victoryDrum"]);
-      } else {
-        const activeCoin = findCoin();
-        if (activeCoin === null) throw new Error("终局前应有一枚有效归账铜钱");
-        if (priorCoin !== null) expect(activeCoin).toBe(priorCoin);
-        expect(find(T.victoryScreen)).toBeNull();
-        expect(sounds).toEqual([]);
-        await act(async () => {
-          activeCoin.dispatchEvent(new Event("animationend", { bubbles: true }));
-        });
-        expect(sounds).toEqual(["coin", "victoryDrum"]);
-      }
-    } finally {
-      SKILLS[skillIndex] = original;
-      delete EFFECTS[choice.effect];
-    }
-  },
-);
+  await act(async () => {
+    engine.submitCommand({ type: "endDecision" });
+    controller.playCurrentBatch();
+  });
+  expect(engine.turnPhase).toBe("AwaitingReaction");
+  expect(engine.pendingReaction?.view.kind).toBe("pindian");
+  expect(engine.players[0].cash).toBe(engine.players[1].cash);
+  const coin = find(TESTIDS.cashFly(0), document.body);
+  if (coin === null) throw new Error("守城收益的归账铜钱尚未起飞");
+
+  await act(async () => {
+    engine.submitCommand({
+      type: "respondReaction",
+      seat: 0,
+      use: true,
+      cardId: "略胜一筹",
+      handIndex: 0,
+    });
+    controller.playCurrentBatch();
+  });
+  expect(
+    engine.gameEvents.filter(({ kind }) => kind === "duelResolved" || kind === "gameOver"),
+  ).toMatchObject([
+    {
+      kind: "duelResolved",
+      sides: [
+        { seat: 0, roll: 5, bonus: 1 },
+        { seat: 1, roll: 5 },
+      ],
+      winnerSeat: 0,
+    },
+    { kind: "gameOver", seat: 0 },
+  ]);
+  expect(find(TESTIDS.cashFly(0), document.body)).toBe(coin);
+  expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
+  expect(find(T.victoryScreen)).toBeNull();
+  await act(async () => {
+    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  expect(sounds.filter((sound) => sound === "coin")).toEqual(["coin"]);
+  expect(find(TESTIDS.duelOverlay, document.body)).not.toBeNull();
+  await clock.advance(DUEL.curtainMs);
+  await clock.advance(DUEL.windupMs);
+  await clock.advance(DUEL.shakeMs);
+  await clock.advance(DUEL.clackGapMs);
+  await clock.advance(DUEL.verdictMs);
+  await clock.advance(DUEL.holdMs);
+  await clock.advance(DUEL.fadeOutMs);
+  expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
+});
 
 it("终局画卷切回前台时，旧的落印和短角句随演出退场", async () => {
   const engine = seedEngine(["魏", "蜀"]);

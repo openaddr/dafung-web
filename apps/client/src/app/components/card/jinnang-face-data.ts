@@ -18,7 +18,6 @@ export const JINNANG_FAMILY: Record<
 export const JINNANG_TARGET_LABEL: Record<JinnangTargetDomain, string> = {
   self: "自身",
   one: "单人目标",
-  "two-others": "指定两名其他玩家",
   "all-others": "其余所有玩家",
   "one-city": "指定一座城池",
   reaction: "反应窗打出",

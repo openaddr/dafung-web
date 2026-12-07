@@ -1,5 +1,7 @@
 # ADR-0071 城池攻防与锦囊
 
+后续体力、休整及相关锦囊的调整见 [ADR-0082](./0082-retire-stamina.md)。
+
 2026-11-22 接受，按 [#1586](https://github.com/openaddr/dafung-web/issues/1586) 定案，由 [#1596](https://github.com/openaddr/dafung-web/pull/1596) 交付。城池和体力构成攻防主线。锦囊是使用较频繁的暗置手牌，单张影响小到中等。技能通过触发时机、效果数值和冷却调节发动价值。
 
 ## 攻城与锦囊
@@ -30,5 +32,5 @@
 ## 规则入口
 
 - [回合及己城摸牌](../reference/rules/03-回合与行军.md#己城摸牌)和[锦囊牌库](../reference/rules/06-锦囊.md#摸牌)
-- [都城补给](../reference/rules/04-地产经济.md#都城补给)和[体力与休整](../reference/rules/07-体力与休整.md)
+- [都城补给](../reference/rules/04-地产经济.md#都城补给)和[体力退役](./0082-retire-stamina.md)
 - 后续成长机制见[诸侯轮首直接选技](./0077-round-start-skill-draft.md)。

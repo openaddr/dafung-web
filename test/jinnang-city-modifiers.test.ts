@@ -116,7 +116,7 @@ it("攻坚令在本回合的每笔城池伤害中生效，额外回合开始时�
   expect(g.snapshot()).toMatchObject({ activeIndex: 0, cityDamageBonus: 0 });
 });
 
-it("额外回合清除未用的攻坚令，升级后的布防能抵挡无来源的外敌乘虚", () => {
+it("额外回合清除未用的攻坚令，升级后的布防照常抵挡冲车", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 0, CITY, 1);
@@ -138,10 +138,11 @@ it("额外回合清除未用的攻坚令，升级后的布防能抵挡无来源�
     shield: { points: 6, expiresRound: 2 },
   });
 
-  g.damageStamina(0, 100, null);
+  armPhase(g, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(g, 1, ["冲车"]);
+  play(g, "冲车", TILE);
 
-  expect(g.players[0].resting).toBe(true);
   const holding = findHolding(g.players[0], CITY);
-  expect(holding).toMatchObject({ level: 2, defense: 6, damageRanking: [] });
+  expect(holding).toMatchObject({ level: 2, defense: 27, damageRanking: [{ seat: 1, damage: 9 }] });
   expect(holding).not.toHaveProperty("shield");
 });
