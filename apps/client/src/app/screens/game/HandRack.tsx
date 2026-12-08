@@ -138,7 +138,7 @@ function RackCard({
       data-hand-index={handIndex}
       data-card-state={state}
       aria-label={`${cardId}，第 ${handIndex + 1} 张`}
-      aria-pressed={state === "inspect" ? undefined : selected}
+      aria-pressed={onSelect === undefined ? undefined : selected}
       className={"stacked-hand-card" + (showGlow ? " press-glow" : "")}
       onPointerDown={(event) => {
         if (!event.isPrimary) return;
@@ -215,16 +215,21 @@ export const HandRack = memo(function HandRack({
   const cardListRef = useRef<HTMLDivElement>(null);
   const selectedHandIndex =
     playWindow === undefined ? reaction?.selection?.handIndex : playWindow.selectedHandIndex;
-  const slots =
-    reaction === undefined
-      ? hand.map((cardId, handIndex) => ({ cardId, handIndex }))
-      : reaction.playable;
   useLayoutEffect(() => {
     if (selectedHandIndex == null || targeting) return;
     cardListRef.current
       ?.querySelector(".stacked-hand-card[aria-pressed='true']")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedHandIndex, targeting]);
+
+  const responseSlots = new Set<number>();
+  if (reaction !== undefined) {
+    for (const { cardId, handIndex } of reaction.playable) {
+      if (hand[handIndex] !== cardId)
+        throw new Error(`反应锦囊 ${cardId} 与手牌位置 ${handIndex} 不符`);
+      responseSlots.add(handIndex);
+    }
+  }
 
   const cardOptions = new Map<number, ChoiceOption>();
   if (playWindow !== undefined) {
@@ -246,18 +251,16 @@ export const HandRack = memo(function HandRack({
     <section
       ref={ref}
       data-testid={reaction === undefined ? TESTIDS.jinnangRack : TESTIDS.reactionHand}
-      aria-label={reaction === undefined ? "手牌架" : "可用反应锦囊"}
+      aria-label="手牌架"
       className="stacked-hand"
     >
-      {slots.length > 0 ? (
+      {hand.length > 0 ? (
         <div
           ref={cardListRef}
           data-testid={TESTIDS.jinnangHand}
-          className={slots.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
+          className={hand.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
         >
-          {slots.map(({ cardId, handIndex }) => {
-            if (reaction !== undefined && hand[handIndex] !== cardId)
-              throw new Error(`反应锦囊 ${cardId} 与手牌位置 ${handIndex} 不符`);
+          {hand.map((cardId, handIndex) => {
             const occurrence = seenCards.get(cardId) ?? 0;
             seenCards.set(cardId, occurrence + 1);
             const key = `${cardId}:${occurrence}`;
@@ -265,6 +268,7 @@ export const HandRack = memo(function HandRack({
             if (playWindow !== undefined && !targeting && option?.id !== cardId)
               throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
             const selected = selectedHandIndex === handIndex;
+            const canRespond = responseSlots.has(handIndex);
             const state = targeting
               ? "target"
               : option !== undefined
@@ -272,7 +276,9 @@ export const HandRack = memo(function HandRack({
                   ? "available"
                   : "unavailable"
                 : reaction !== undefined
-                  ? "reaction"
+                  ? canRespond
+                    ? "reaction"
+                    : "unavailable"
                   : "inspect";
             const unavailableReason =
               state === "inspect"
@@ -281,10 +287,13 @@ export const HandRack = memo(function HandRack({
                   : JINNANG_WRONG_PHASE
                 : option !== undefined && !option.available
                   ? jinnangUnavailableReason(option)
-                  : undefined;
+                  : state === "unavailable"
+                    ? "本次响应不可用"
+                    : undefined;
             let onPick: (() => void) | undefined;
             if (option !== undefined) onPick = () => select(selected ? null : option);
-            else if (reaction !== undefined) onPick = () => reaction.onSelect(handIndex);
+            else if (reaction !== undefined && canRespond)
+              onPick = () => reaction.onSelect(handIndex);
             return (
               <RackCard
                 key={key}
@@ -301,7 +310,7 @@ export const HandRack = memo(function HandRack({
           })}
         </div>
       ) : (
-        <p className="hand-rack-empty">{reaction === undefined ? "暂无锦囊" : "暂无可用锦囊"}</p>
+        <p className="hand-rack-empty">暂无锦囊</p>
       )}
     </section>
   );
