@@ -372,9 +372,10 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("火烧开窗即展现受击城，暂收再打开仍从原牌位出牌", async () => {
+  it("响应火烧时按原序展示完整手牌，暂收再打开仍从所选牌位出牌", async () => {
+    const hand = ["识破诡计", "火烧连营", "识破诡计"];
     const { el, engine, plant, snap } = startGame([
-      { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "火烧连营", "识破诡计"] },
+      { kind: "giveJinnang", seat: 0, cards: hand },
       { kind: "giveJinnang", seat: 1, cards: [] },
       { kind: "giveJinnang", seat: 2, cards: [] },
       { kind: "giveJinnang", seat: 3, cards: [] },
@@ -390,15 +391,20 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const confirm = () => q(el, TESTIDS.reactionConfirm)!;
     const minimize = () => click(q(el, TESTIDS.reactionMinimize)!);
     const reopen = () => click(q(el, TESTIDS.reactionEntry)!);
+    const rack = () => q(el, TESTIDS.reactionHand)!;
     const counters = () =>
-      q(el, TESTIDS.reactionHand)!.querySelectorAll(
-        `[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`,
-      );
+      rack().querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
 
     expect(banner() === null).toBe(false);
     expect(notice()).toContain(`${engine.players[1].guohao} 用「火烧连营」`);
     expect(notice()).toContain(`受击城 ${cityName}`);
-    expect(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("火烧连营"))).toBeNull();
+    const cards = [...rack().querySelectorAll<HTMLElement>("[data-hand-index]")];
+    expect(cards.map((card) => card.dataset.testid)).toEqual(hand.map(TESTIDS.jinnangCard));
+    click(cards[1]);
+    const reading = q(document, TESTIDS.jinnangDetail)!;
+    expect(reading.textContent).toContain("本次响应不可用");
+    expect(confirm().hasAttribute("disabled")).toBe(true);
+    click(reading.querySelector('[aria-label="关闭"]')!);
     expect(q(el, TESTIDS.reactionMute)!.textContent).toBe("本回合不再询问");
     expect(q(el, TESTIDS.reactionDecline)!.textContent).toBe("不出");
     expect(confirm().textContent).toBe("出牌");
