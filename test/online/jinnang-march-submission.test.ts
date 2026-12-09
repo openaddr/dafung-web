@@ -42,7 +42,7 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
       kind: "playJinnang",
       choices: [
         { id: "横征暴敛", handIndex: 0, available: true },
-        { id: "识破诡计", handIndex: 1, available: false, reason: "唯反应(反应窗打出)" },
+        { id: "识破诡计", handIndex: 1, available: false, reason: "唯反应(响应窗打出)" },
         { id: "横征暴敛", handIndex: 2, available: true },
         { id: "pass", available: true },
       ],

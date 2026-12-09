@@ -232,6 +232,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
         expect.objectContaining({
           kind: "bankruptcySettled",
           seat: 0,
+          amountPaid: 1200,
           cashAfter: 100,
           creditor: { seat: 1, cashAfter: 5300 },
         }),

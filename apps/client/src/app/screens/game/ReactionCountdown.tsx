@@ -92,7 +92,7 @@ export function ReactionEntry({
       type="button"
       className="reaction-entry"
       data-testid={TESTIDS.reactionEntry}
-      aria-label={`打开反应窗，${actor}，${subject}`}
+      aria-label={`打开响应窗，${actor}，${subject}`}
       aria-describedby={countdown}
       disabled={locked}
       onClick={onPress}

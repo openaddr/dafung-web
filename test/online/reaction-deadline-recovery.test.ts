@@ -127,7 +127,7 @@ function submit(peer: OnlineClient, intent: PlayerSubmission): Promise<Submissio
 }
 
 it.skipIf(!process.env.DAFUNG_SLOW)(
-  "真实服务器重启沿用反应窗截止、已答与回执，无人连接时到期推进并独立计时下一窗",
+  "真实服务器重启沿用响应窗截止、已答与回执，无人连接时到期推进并独立计时下一窗",
   async () => {
     const openedAt = Date.now();
     const directory = mkdtempSync(join(tmpdir(), "dafung-reaction-recovery-"));
@@ -228,7 +228,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       // 原生回调仍在 40 秒之后。先把权威时钟拨到原截止，验证首次到达的应答。
       await server!.setTime(openedAt + WINDOW_MS);
       const rejected = await submit(stillWaiting.peer, late);
-      expect(rejected).toMatchObject({ outcome: "rejected", reason: "原反应窗已结束" });
+      expect(rejected).toMatchObject({ outcome: "rejected", reason: "原响应窗已结束" });
       expect(await submit(alreadyAnswered.peer, counter)).toEqual(receipt);
 
       await restart(openedAt + WINDOW_MS + 5_000);

@@ -110,7 +110,7 @@ export async function driveBots(
         // 决策方天然多属主,decisionOwner/botAct 都不适用,故先于通用路径特判。
         if (e.phase === "Playing" && e.turnPhase === "AwaitingReaction") {
           const pending = e.pendingReaction;
-          if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的反应窗`);
+          if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的响应窗`);
           for (const seat of reactionQueriedOf(pending.view)) {
             const current = e.pendingReaction;
             if (current?.seq !== pending.seq || reactionTimingOf(r).remainingMs === 0) break;

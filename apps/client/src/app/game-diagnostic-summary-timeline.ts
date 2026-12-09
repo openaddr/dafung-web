@@ -75,7 +75,7 @@ function decisionFields(
     const { kind, asked, answered, muted, canDecline, playable } = reaction;
     const state = !asked ? "旁观" : answered ? "已应答" : "待应答";
     fields.push(
-      `反应窗 ${kind}/${state}${muted ? "/静默" : ""}${canDecline ? "/可放弃" : ""}${playable.length ? `/${playable.join("/")}` : ""}`,
+      `响应窗 ${kind}/${state}${muted ? "/静默" : ""}${canDecline ? "/可放弃" : ""}${playable.length ? `/${playable.join("/")}` : ""}`,
     );
   }
   return fields;
@@ -108,9 +108,9 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
   if (pendingJinnang !== null)
     pending.push(`锦囊 ${pendingJinnang.cardId}，手牌第 ${pendingJinnang.handIndex + 1} 张`);
   if (pendingSkill !== null) pending.push(`出技 ${pendingSkill.skillId}`);
-  if (decision.reactionSeq !== null) pending.push(`反应序位 #${decision.reactionSeq}`);
+  if (decision.reactionSeq !== null) pending.push(`响应窗编号 #${decision.reactionSeq}`);
   if (decision.reactionDeadlineAt !== null)
-    pending.push(`反应锁定时刻 ${time(decision.reactionDeadlineAt)}`);
+    pending.push(`响应窗锁定时刻 ${time(decision.reactionDeadlineAt)}`);
 
   return [
     ...turnFields(turn),
@@ -119,7 +119,7 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
     ...interactionFields(interaction),
     ["选都入口", CONTROL[controls.capital]],
     ["锦囊入口", CONTROL[controls.jinnang]],
-    ["反应入口", CONTROL[controls.reaction]],
+    ["响应窗入口", CONTROL[controls.reaction]],
     ["抉择卷轴", CONTROL[controls.decisionScroll]],
     ["目标", controls.target === null ? "无" : controls.target === "seat" ? "席位" : "城池"],
     ["查阅中", controls.peeking ? "是" : "否"],

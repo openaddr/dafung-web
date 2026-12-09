@@ -1,7 +1,4 @@
-import type { CSSProperties } from "react";
 import type { Board } from "@dafung/core/engine/board";
-import { SIGN_FACES } from "@dafung/core/engine/constants";
-import { playerColor, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import {
   marchInspectionOf,
@@ -11,15 +8,18 @@ import {
   type MarchReadout,
 } from "@app/fx/presentation";
 import type { GameSnapshot } from "@app/store/gameStore";
+import { BroadcastStatus } from "./BroadcastLine";
 import { MatchEventLine } from "./MatchPanel";
-import "./march-panel.css";
 
-function arrivalTitle({ guohao, cityName, interceptedBy, capitalHalt }: MarchArrival): string {
-  const verb = interceptedBy !== undefined ? "止步" : capitalHalt ? "驻跸" : "到达";
-  return `${guohao} ${verb}${cityName}`;
+type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
+
+export function marchArrivalVerb({ interceptedBy, capitalHalt }: MarchEnding): string {
+  return interceptedBy !== undefined ? "止步" : capitalHalt ? "驻跸" : "到达";
 }
 
-function interceptionText({ interceptedBy }: MarchArrival): string | null {
+export function marchInterceptionText({
+  interceptedBy,
+}: Pick<MarchEnding, "interceptedBy">): string | null {
   if (interceptedBy === undefined) return null;
   return `${interceptedBy.guohao} 打出「${interceptedBy.cardId}」`;
 }
@@ -29,84 +29,41 @@ function lastPassedDrawText({ passedDraws }: MarchReadout): string | null {
   return draw === undefined ? null : `${draw.cityName} · 锦囊 +${draw.count}`;
 }
 
-function MarchReport({ readout, compact }: { readout: MarchReadout; compact: boolean }) {
-  const { stage, guohao, die, colorIndex, walked, passedDraws } = readout;
-  let title: string;
-  let detail: string;
-  switch (stage) {
-    case "moving":
-      title = `${guohao} ${readout.resuming ? "继续行军" : "正在行军"}`;
-      detail = "";
-      break;
-    case "inspection":
-      title = `${guohao} 暂停于${readout.cityName}`;
-      detail = "待拦检";
-      break;
-    case "arrived":
-      title = arrivalTitle(readout);
-      detail = interceptionText(readout) ?? (readout.capitalHalt ? "都城必停" : "");
-      break;
-  }
-  if (compact) {
-    return (
-      <MatchEventLine
-        colorIndex={colorIndex}
-        title={title}
-        detail={
-          <>
-            {detail && `${detail} · `}
-            <span role="img" aria-label={`掷骰 ${die} 点`}>
-              {SIGN_FACES[die - 1]}
-            </span>
-            {` · ${lastPassedDrawText(readout) ?? `${walked} 格`}`}
-          </>
-        }
-      />
-    );
-  }
+function MarchStatus({ readout }: { readout: Exclude<MarchReadout, MarchArrival> }) {
+  const { stage, die, walked } = readout;
+  const draw = lastPassedDrawText(readout);
   return (
-    <div
-      className="march-panel"
-      style={{ "--march-seat": rgba(playerColor(colorIndex)) } as CSSProperties}
-    >
-      <div>
-        <p className="march-title" role="status">
-          {title}
-        </p>
-        <p className="march-detail">
-          已行 {walked} 格{detail && ` · ${detail}`}
-        </p>
-      </div>
-      <span className="march-die" role="img" aria-label={`掷骰 ${die} 点`}>
-        {SIGN_FACES[die - 1]}
-      </span>
-      {passedDraws.length > 0 && (
-        <ul className="march-draws" aria-label="途经己城">
-          {passedDraws.map(({ tileIndex, cityName, count }) => (
-            <li key={tileIndex}>
-              <span>{cityName}</span>
-              <span className="march-draw-count">锦囊 +{count}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {stage === "arrived" && readout.cards > 0 && (
-        <div className="march-arrival-draw march-detail">摸 {readout.cards} 张锦囊</div>
-      )}
-    </div>
+    <BroadcastStatus
+      seat={readout}
+      title={
+        stage === "inspection"
+          ? `暂停于${readout.cityName}`
+          : readout.resuming
+            ? "继续行军"
+            : "正在行军"
+      }
+      secondary={stage === "inspection" ? (draw === null ? "待拦检" : `待拦检 · ${draw}`) : draw}
+      figure={
+        <>
+          {walked} 格 ·{" "}
+          <span role="img" aria-label={`掷骰 ${die} 点`}>
+            骰 {die}
+          </span>
+        </>
+      }
+    />
   );
 }
 
 interface MarchPanelProps {
   snapshot: GameSnapshot;
   board: Board;
-  /** 同一行军的落地抉择只保留一行上下文。 */
+  /** 同一行军的落地抉择保留一行上下文。 */
   arrival?: ArrivalContext;
-  compact?: boolean;
 }
 
-/** 播放和吸附均消费实际行军事件，恢复中的拦检可直接从当前摘要读出。 */
-export function MarchPanel({ snapshot, board, arrival, compact = false }: MarchPanelProps) {
+/** 顶部状态沿行军演出更新，拦检也可由当前摘要恢复。 */
+export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
   const readout = useFxStore((s) => (arrival === undefined ? s.marchReadout : s.marchArrival));
   const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
@@ -115,22 +72,25 @@ export function MarchPanel({ snapshot, board, arrival, compact = false }: MarchP
   if (arrival !== undefined) {
     if (readout?.stage !== "arrived" || !sameMarchArrival(readout, arrival)) return null;
     const detail =
-      interceptionText(readout) ??
+      marchInterceptionText(readout) ??
       (readout.cards > 0 ? `摸 ${readout.cards} 张锦囊` : lastPassedDrawText(readout));
     return (
       <MatchEventLine
         colorIndex={readout.colorIndex}
-        title={arrivalTitle(readout)}
+        title={`${readout.guohao} ${marchArrivalVerb(readout)}${readout.cityName}`}
         detail={detail}
       />
     );
   }
-  if (readout !== null && (inspection === null || readout.turn === inspection.turn || approaching))
-    return <MarchReport readout={readout} compact={compact} />;
+  if (
+    readout !== null &&
+    readout.stage !== "arrived" &&
+    (inspection === null || readout.turn === inspection.turn || approaching)
+  )
+    return <MarchStatus readout={readout} />;
   if (inspection !== null && atInspection !== null && !approaching) {
     return (
-      <MarchReport
-        compact={compact}
+      <MarchStatus
         readout={{
           ...inspection,
           guohao: atInspection.guohao,
@@ -143,16 +103,6 @@ export function MarchPanel({ snapshot, board, arrival, compact = false }: MarchP
       />
     );
   }
-  if (compact || snapshot.turnPhase !== "Roll") return null;
-  const actor = snapshot.players[snapshot.activeIndex];
-  return (
-    <div
-      className="march-panel"
-      style={{ "--march-seat": rgba(playerColor(actor.colorIndex)) } as CSSProperties}
-    >
-      <p className="march-title" role="status">
-        {actor.guohao} 自动掷骰行军…
-      </p>
-    </div>
-  );
+  if (snapshot.turnPhase !== "Roll") return null;
+  return <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />;
 }

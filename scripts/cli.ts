@@ -117,7 +117,7 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
       // guohao 留空,beginCapitalSelection 会从字池分配(对 bot 必要,对人类也省事)
     });
   }
-  // config 落盘构造参数包含地图 id。显式覆盖反应窗时长时一并保存，缺省读 core 常量表。
+  // config 落盘构造参数包含地图 id。显式覆盖响应窗时长时一并保存，缺省读 core 常量表。
   // 目标线/起手现金无旗标时按地图顶层解析落盘——ADR-0041 起引擎无缺省,地图必配;
   // 起手珍宝无旗标,恒随地图顶层(#1100))
   const config: GameConfig = {
@@ -136,7 +136,7 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
 // ──────────────────────────── auto 驱动(LLM 演练线)────────────────────────────
 // CLI 复用座位投影的进展指纹。
 
-/** bot 在开窗时即席代答。仍开着的反应窗等待真人，其余阶段由权威决策席决定。 */
+/** bot 在开窗时即席代答。仍开着的响应窗等待真人，其余阶段由权威决策席决定。 */
 function botControls(e: GameEngine): boolean {
   if (e.phase !== "Playing") return false;
   if (e.turnPhase === "AwaitingReaction") {
@@ -146,7 +146,7 @@ function botControls(e: GameEngine): boolean {
       (seat) => !pr.answers.some((a) => a.seat === seat) && !e.players[seat].isBot,
     );
     if (waitingHumans.length === 0)
-      throw new Error("反应窗在而无未应答人类座位:bot 座位应已即席代答收窗,状态机不一致");
+      throw new Error("响应窗在而无未应答人类座位:bot 座位应已即席代答收窗,状态机不一致");
     return false;
   }
   if (!BOT_ATTENDED_PHASES.has(e.turnPhase)) return false;

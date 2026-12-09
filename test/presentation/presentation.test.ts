@@ -23,6 +23,7 @@ import {
   present,
   resetFxOrchestration,
 } from "../../apps/client/src/app/fx/orchestrator";
+import { RecentBroadcast } from "../../apps/client/src/app/fx/recent-broadcast";
 import { createEngineSink, createMemorySink } from "../../apps/client/src/app/fx/sinks";
 import {
   abandonMarch,
@@ -1794,6 +1795,17 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     const notice = out.findIndex((event) => event.kind === "citySettlement");
     expect(notice).toBeGreaterThanOrEqual(0);
     expect(notice).toBeLessThan(roll);
-    expect(noticeTexts(out)).toContain(`${mover.guohao} 触发「疾行」`);
+    const fired = `${mover.guohao} 触发「疾行」`;
+    expect(noticeTexts(out)).toContain(fired);
+
+    const broadcast = new RecentBroadcast();
+    broadcast.accept(e, e.gameEvents);
+    const action = broadcast.store
+      .getState()
+      .flatMap(({ actions }) => actions)
+      .find(({ march }) => march !== null);
+    expect(action?.receipts).toContainEqual(
+      expect.objectContaining({ kind: "notice", text: fired }),
+    );
   });
 });

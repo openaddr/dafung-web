@@ -9,6 +9,7 @@ import type {
   SeatTreasure,
 } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
+import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
 
 interface CityCash {
   seat: number;
@@ -61,6 +62,7 @@ export interface TreasureTradeSettlement {
 export interface BankruptcySettlement {
   readonly kind: "bankruptcy";
   readonly seat: number;
+  readonly amountPaid: number;
   readonly saleProceeds: number;
   readonly cashAfter: number;
 }
@@ -71,7 +73,7 @@ type SettlementEntry =
   | LandingCashSettlement
   | TreasureTradeSettlement
   | BankruptcySettlement
-  | { readonly kind: "notice"; readonly text: string };
+  | (BroadcastNotice & { readonly kind: "notice"; readonly response?: BroadcastResponse });
 
 export type CitySettlementReadout = readonly (SettlementEntry & {
   readonly id: number;
@@ -117,8 +119,17 @@ function appendEntry(cursor: CitySettlementCursor, turn: number, entry: Settleme
   cursor.readout = [...(cursor.readout ?? []), { ...entry, id: cursor.nextEntry++, turn }];
 }
 
-export function recordMatchNotice(cursor: CitySettlementCursor, turn: number, text: string): void {
-  appendEntry(cursor, turn, { kind: "notice", text });
+export function recordMatchNotice(
+  cursor: CitySettlementCursor,
+  turn: number,
+  notice: BroadcastNotice,
+  response?: BroadcastResponse,
+): void {
+  appendEntry(cursor, turn, {
+    kind: "notice",
+    ...notice,
+    ...(response !== undefined && { response }),
+  });
 }
 
 export function recordTreasureTrade(
@@ -163,6 +174,17 @@ function cashKind(reason: string): CityRewardKind {
       return "pool";
     default:
       throw new Error(`城池结算：未知奖励类型 ${reason}`);
+  }
+}
+
+export function completeRoundSettlement(cursor: CitySettlementCursor): void {
+  const readout = cursor.readout;
+  if (readout === null) return;
+  const round = readout.filter((entry) => entry.kind === "round").at(-1);
+  if (round?.kind === "round" && !round.complete) {
+    cursor.readout = readout.map((entry) =>
+      entry === round ? { ...round, complete: true } : entry,
+    );
   }
 }
 
@@ -303,14 +325,13 @@ export function collectCitySettlement(
       cursor.saleProceeds += event.amount;
       break;
     case "bankruptcySettled": {
-      if (event.creditor === null) {
-        add({
-          kind: "bankruptcy",
-          seat: seat(),
-          saleProceeds: cursor.saleProceeds,
-          cashAfter: event.cashAfter,
-        });
-      }
+      add({
+        kind: "bankruptcy",
+        seat: seat(),
+        amountPaid: event.amountPaid,
+        saleProceeds: cursor.saleProceeds,
+        cashAfter: event.cashAfter,
+      });
       cursor.saleProceeds = 0;
       break;
     }
@@ -376,14 +397,8 @@ export function collectCitySettlement(
     }
     case "roundSkillDraftOpened":
     case "roundStarted":
-    case "gameOver": {
-      const round = readout.filter((entry) => entry.kind === "round").at(-1);
-      if (round?.kind === "round" && !round.complete) {
-        cursor.readout = readout.map((entry) =>
-          entry === round ? { ...round, complete: true } : entry,
-        );
-      }
+    case "gameOver":
+      completeRoundSettlement(cursor);
       break;
-    }
   }
 }

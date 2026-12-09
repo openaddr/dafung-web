@@ -10,9 +10,7 @@ export type ResourceTab = "jinnang" | "treasures" | "skills";
 interface PileButtonsProps {
   inert: boolean;
   player: SnapshotPlayer;
-  resourceTab: ResourceTab;
-  rackVisible: boolean;
-  targetingJinnang: boolean;
+  resourceTab: ResourceTab | null;
   breathe: boolean;
   skillReady: boolean;
   onResourceTabChange: (tab: ResourceTab) => void;
@@ -22,21 +20,13 @@ export const PileButtons = memo(function PileButtons({
   inert,
   player,
   resourceTab,
-  rackVisible,
-  targetingJinnang,
   breathe,
   skillReady,
   onResourceTabChange,
 }: PileButtonsProps) {
-  const jinnangShown = resourceTab === "jinnang" && (rackVisible || targetingJinnang);
   const handCount = player.jinnangHandCount;
   const treasureCount = player.treasures.length;
   const skillCount = player.heldSkills.length;
-  const jinnangLabel = targetingJinnang
-    ? jinnangShown
-      ? "当前锦囊"
-      : "返回当前锦囊"
-    : `${jinnangShown ? "收起" : "显示"}锦囊手牌，${handCount} 张`;
 
   return (
     <div
@@ -49,8 +39,8 @@ export const PileButtons = memo(function PileButtons({
       <Button
         type="button"
         data-testid={TESTIDS.jinnangToggle}
-        aria-label={jinnangLabel}
-        aria-pressed={jinnangShown}
+        aria-label={`锦囊手牌，${handCount} 张`}
+        aria-pressed={resourceTab === "jinnang"}
         onClick={() => onResourceTabChange("jinnang")}
         className={"gbtn" + (breathe ? " breathe" : "")}
       >

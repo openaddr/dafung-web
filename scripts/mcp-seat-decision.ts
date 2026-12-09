@@ -144,7 +144,7 @@ function currentDecision(view: SeatView) {
   if (reaction !== null) {
     const { deadlineAt, playable, selectedCard, canConfirm } = reaction;
     const window = view.snapshot.reaction;
-    if (deadlineAt === null || window === null) throw new Error("反应操作权缺少反应窗或截止时刻");
+    if (deadlineAt === null || window === null) throw new Error("响应窗操作权缺少公告或截止时刻");
     return {
       kind: "respondReaction" as const,
       window: reactionWindow(window),

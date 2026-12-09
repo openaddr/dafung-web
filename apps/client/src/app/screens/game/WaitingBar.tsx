@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import { PHASE_CHOICES } from "@dafung/core/engine/choices";
+import { BroadcastStatus } from "./BroadcastLine";
 import { TESTIDS } from "./testids";
 
 export interface WaitingBarProps {
@@ -86,13 +87,15 @@ export function WaitingBar({
   }, [text]);
   if (!text) return null;
   return (
-    <div data-testid={TESTIDS.waitingBar} className="match-wait pointer-events-none">
-      {/* X7 #26:thinking testid 迁到文案 span(原 GameScreen 底部角标,单机 bot 用例仍走此断言) */}
-      <span data-testid={TESTIDS.thinking}>
-        {text}
-        {elapsed > WAIT_ANNOUNCE_S ? `(已候 ${elapsed} 秒)` : ""}
-      </span>
-      <span className="waiting-dots" aria-hidden />
-    </div>
+    <BroadcastStatus
+      testId={TESTIDS.waitingBar}
+      title={
+        <span data-testid={TESTIDS.thinking}>
+          {text}
+          {elapsed > WAIT_ANNOUNCE_S && `(已候 ${elapsed} 秒)`}
+          <span className="waiting-dots" aria-hidden />
+        </span>
+      }
+    />
   );
 }

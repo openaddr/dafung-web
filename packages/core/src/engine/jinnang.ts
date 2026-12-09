@@ -5,7 +5,7 @@ import { SKILL_CANDIDATE_LIMIT } from "./constants";
 export type JinnangTag = "谋" | "攻" | "守" | "援" | "即时";
 
 /** 目标域由牌面固定。one 选择一名合法玩家。
- *  one-city 按牌效选择一座城，以城格编号提交。reaction 只在反应窗打出。 */
+ *  one-city 按牌效选择一座城，以城格编号提交。reaction 只在响应窗打出。 */
 export type JinnangTargetDomain = "self" | "one" | "all-others" | "one-city" | "reaction";
 
 export const SINGLE_TARGET = { min: 1, max: 1 } as const;
@@ -29,7 +29,7 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
 };
 
 /** 效果数据(T1 只携带不执行;执行在 T2 自身域/T3 指向他人/T4 拼点窥探逐票落地;
- *  #281 反应牌(counter/ambush)在反应窗结算,不经 executeJinnang 常规通道)。 */
+ *  #281 反应牌(counter/ambush)在响应窗结算,不经 executeJinnang 常规通道)。 */
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停
@@ -122,7 +122,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 5,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在反应窗打出，使整张锦囊失效。也可反识破针对你的识破。",
+    text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在响应窗打出，使整张锦囊失效。也可反识破针对你的识破。",
     effect: { kind: "counter" },
   },
   {
@@ -235,7 +235,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
 ];
 
-/** 纯反应牌判定(#281 单源):reaction 域 = 只在反应窗打出,不经出牌阶段(反识破链环
+/** 纯反应牌判定(#281 单源):reaction 域 = 只在响应窗打出,不经出牌阶段(反识破链环
  *  的公开宣布在 reaction-window 链环窗,#571 ADR-0060,不经出牌通道)。
  *  choices(出牌阶段灰置「唯反应」)、bot(反应决策)与引擎挂点共用此判定。 */
 export function isReactionCard(def: JinnangCardDef): boolean {

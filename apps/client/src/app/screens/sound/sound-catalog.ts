@@ -5,7 +5,7 @@ const groups = [
   ["movement", "行军与拼点"],
   ["cities", "城池攻防"],
   ["cash", "银两与交割"],
-  ["cards", "锦囊与反应"],
+  ["cards", "锦囊与响应窗"],
   ["skillsAndTreasures", "技能与珍宝"],
   ["finale", "破产与终局"],
 ] as const;
@@ -83,8 +83,8 @@ const rows: Record<SoundEvent, SoundRow> = {
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破最终恢复原锦囊的效果" },
   jinnangPeek: { group: "cards", label: "窥探翻页", when: "窥方实际打开军情密探弹层" },
-  reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的反应窗" },
-  reactionTick: { group: "cards", label: "末段提醒", when: "反应窗剩 3 秒，本座仍可应答" },
+  reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的响应窗" },
+  reactionTick: { group: "cards", label: "末段提醒", when: "响应窗剩 3 秒，本座仍可应答" },
   treasure: { group: "skillsAndTreasures", label: "探得珍宝", when: "探宝成功，「得」印落定" },
   treasureStolen: {
     group: "skillsAndTreasures",

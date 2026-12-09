@@ -24,7 +24,7 @@ import {
   type JinnangEffect,
 } from "./jinnang";
 
-/** 已接入结算的锦囊效果种类(#122/T2 起逐票点亮;#281 反应牌 counter/ambush 经反应窗结算,
+/** 已接入结算的锦囊效果种类(#122/T2 起逐票点亮;#281 反应牌 counter/ambush 经响应窗结算,
  *  同属已接入)。新增 effect.kind 而未接结算案时:灰置路径仍在(此计暂未启用)。 */
 export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set([
   "counter",
@@ -420,7 +420,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const def = jinnangCardOf(cardId);
     const implemented = JINNANG_LIVE_EFFECTS.has(def.effect.kind);
     // 纯反应牌(#281):不经出牌阶段,恒灰置「唯反应」——持唯反应牌不进「出牌阶段」
-    // (hasUsableJinnang 由此不计纯反应牌);只在反应窗打出。
+    // (hasUsableJinnang 由此不计纯反应牌);只在响应窗打出。
     const reactionOnly = isReactionCard(def);
     const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
     const targetsShort =
@@ -436,7 +436,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
         : def.effect.kind === "stealTreasure"
           ? "无珍宝"
           : "对手不足";
-    if (reactionOnly) reason = "唯反应(反应窗打出)";
+    if (reactionOnly) reason = "唯反应(响应窗打出)";
     else if (!implemented) reason = "此计暂未启用";
     else if (def.effect.kind === "skillSwap") reason = skillSwapUnavailable(e, userSeat);
     return {

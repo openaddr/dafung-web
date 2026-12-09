@@ -35,7 +35,7 @@ async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
   );
 }
 
-it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征暴敛全部收支", async () => {
+it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开战报", async () => {
   const twoCounters = ["识破诡计", "火烧连营", "识破诡计"];
   const room = await openHeadlessTestRoom(twoCounters, (game) => {
     giveJinnang(game, 0, ["横征暴敛", ...twoCounters]);
@@ -172,12 +172,31 @@ it("整张识破与反识破只交牌位，同窗依座次扣牌并恢复横征�
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
   expect(wu.view.reaction).toMatchObject({ canRespond: true });
   expect(wei.view.reaction).toMatchObject({ canRespond: false });
+  wei.close();
+  await weiWire.waitClosed(1000);
   expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
   await Promise.all(
-    [shu, wu, wei].map((peer) =>
-      peer.readUntil(eventFrame("jinnangRestored"), "反识破恢复横征暴敛"),
+    [shu, wu].map((peer) => peer.readUntil(eventFrame("jinnangRestored"), "反识破恢复横征暴敛")),
+  );
+  await Promise.all(
+    [shu, wu].map((peer) =>
+      peer.readUntil(
+        (message) =>
+          message.type === "snapshot" &&
+          message.log.some(({ detail }) => detail.startsWith("jinnangLevy ")),
+        "横征暴敛结算战报",
+      ),
     ),
   );
+  await wei.connect(await room.socket(2));
+  const [shuRulings, wuRulings, weiRulings] = [shu, wu, wei].map((peer) =>
+    peer.queries.warReport.filter(({ brief }) => brief.includes("恢复生效")),
+  );
+  expect(shuRulings).toEqual([
+    expect.objectContaining({ player: "蜀", brief: "蜀所用的【横征暴敛】恢复生效" }),
+  ]);
+  expect(wuRulings).toEqual(shuRulings);
+  expect(weiRulings).toEqual(shuRulings);
   for (const peer of [shu, wu, wei]) {
     expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual([
       cash[0] + 40,

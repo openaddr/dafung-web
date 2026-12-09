@@ -22,7 +22,7 @@ import type {
   TreasureTradeCandidate,
   TreasureTradeIntent,
 } from "@dafung/core/room/treasure-decisions";
-import { TileThumb } from "./TileThumb";
+import { BroadcastStatus } from "./BroadcastLine";
 import { TESTIDS } from "./testids";
 import "./treasure-trade-panel.css";
 
@@ -214,18 +214,14 @@ function TreasureTradeContent({
 }
 
 export function TreasureTradeWaiting({ city, visitor }: { city: SeatCity; visitor: TradeVisitor }) {
-  const headingId = useId();
   const owner = tradeOwner(city);
   return (
-    <section
-      className="treasure-trade-waiting"
-      aria-labelledby={headingId}
-      data-testid={TESTIDS.treasureTradeWaiting}
-    >
-      <TradeHeading id={headingId} cityName={city.tile.name} visitor={visitor} />
-      <TileThumb city={city} className="treasure-trade-city" />
-      <p role="status">等待「{owner.guohao}」决定是否交易</p>
-    </section>
+    <BroadcastStatus
+      seat={visitor}
+      title={`等待「${owner.guohao}」决定是否交易`}
+      figure={city.tile.name}
+      testId={TESTIDS.treasureTradeWaiting}
+    />
   );
 }
 

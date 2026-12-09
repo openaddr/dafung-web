@@ -11,7 +11,7 @@
 //     总线」——回合相位/掷骰/驻跸/购地/升级/得宝/售宝/破产/出牌宣布在派发点同步
 //     产出事件。词汇表未登记的时机(BeforeMarch/PassedPlayer 等前置钩子与高频途经点)
 //     不产出;新增事件种类优先在此表加一行(加时机三步的最后一步顺带落地)。
-//  2. 显式产出(emitGameEvent):行军落格、反应窗开合、玩家技能、抽锦囊、
+//  2. 显式产出(emitGameEvent):行军落格、响应窗开合、玩家技能、抽锦囊、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, VictoryReason } from "./authority";
 import type { ChoiceOption } from "./choices";
@@ -53,7 +53,7 @@ export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   useJinnang: "用锦囊",
   useSkill: "出技",
   chooseRoundSkill: "确认轮首技能",
-  respondReaction: "反应窗应答",
+  respondReaction: "响应窗应答",
 };
 
 // ── 事件公共首部 ──
@@ -295,9 +295,10 @@ export interface AssetLiquidatedBody {
   asset: { kind: "treasure" | "property"; id: string };
   amount: number;
 }
-/** 批量清偿完成:交割与现金技能结算后的余额,seat=债务人;无债主则 creditor=null。 */
+/** 批量清偿完成：实际清偿额与交割、现金技能结算后的余额。seat 为债务人，银行债的 creditor 为 null。 */
 export interface BankruptcySettledBody {
   kind: "bankruptcySettled";
+  amountPaid: number;
   cashAfter: number;
   creditor: { seat: number; cashAfter: number } | null;
 }
@@ -398,7 +399,7 @@ export interface ReactionOpenedBody {
   seq: number;
   view: ReactionView;
 }
-/** 反应窗应答。选择用牌时携带所选锦囊。 */
+/** 响应窗应答。选择用牌时携带所选锦囊。 */
 export interface ReactionAnsweredBody {
   kind: "reactionAnswered";
   use: boolean;

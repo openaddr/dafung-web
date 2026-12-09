@@ -159,7 +159,12 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   },
   { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },
   { kind: "assetLiquidated", asset: { kind: "treasure", id: "golden-seal-1" }, amount: 800 },
-  { kind: "bankruptcySettled", cashAfter: 300, creditor: { seat: 1, cashAfter: 1200 } },
+  {
+    kind: "bankruptcySettled",
+    amountPaid: 900,
+    cashAfter: 300,
+    creditor: { seat: 1, cashAfter: 1200 },
+  },
   {
     kind: "bankruptcySwept",
     creditor: {

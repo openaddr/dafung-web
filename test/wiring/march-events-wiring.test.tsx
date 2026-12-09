@@ -1,10 +1,11 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import type { WorkerClock } from "@app/net/worker-clock";
+import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -95,6 +96,69 @@ function click(testId: string) {
   act(() => button(testId).click());
 }
 
+function liveBroadcast(scope: ParentNode): Element | null {
+  return scope.querySelector('[aria-label="事件播报"][role="status"]');
+}
+
+function measureBroadcast(viewport: HTMLElement, rail?: HTMLElement) {
+  const rows = () =>
+    Array.from(viewport.querySelectorAll<HTMLElement>("li[data-broadcast-action]"));
+  const railTop = 82;
+  const bottom = railTop + 88;
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      const statusHeight = rail !== undefined && liveBroadcast(rail)?.childElementCount ? 24 : 0;
+      const viewportTop = railTop + statusHeight;
+      if (this === viewport) return new DOMRect(0, viewportTop, 250, bottom - viewportTop);
+      if (viewport.contains(this) && this.matches("li[data-broadcast-action]")) {
+        let top = viewportTop - viewport.scrollTop;
+        for (const row of rows()) {
+          const height = row.querySelector('[aria-expanded="true"]') === null ? 40 : 120;
+          if (row === this) return new DOMRect(0, top, 250, height);
+          top += height;
+        }
+      }
+      return getRect.call(this);
+    },
+  );
+  return {
+    rows,
+    offset: (row: HTMLElement) => row.getBoundingClientRect().top - railTop,
+    scroll: (top: number) =>
+      act(() => {
+        viewport.scrollTop = top;
+        viewport.dispatchEvent(new Event("scroll"));
+      }),
+    [Symbol.dispose]: () => measure.mockRestore(),
+  };
+}
+
+function observeBroadcastResize(viewport: HTMLElement) {
+  const NativeObserver = globalThis.ResizeObserver;
+  const callbacks = new Map<ResizeObserver, ResizeObserverCallback>();
+  globalThis.ResizeObserver = class extends NativeObserver {
+    constructor(private readonly resized: ResizeObserverCallback) {
+      super(resized);
+    }
+    override observe(target: Element) {
+      if (target === viewport) callbacks.set(this, this.resized);
+    }
+    override disconnect() {
+      callbacks.delete(this);
+    }
+  };
+  return {
+    notify: () =>
+      act(() => {
+        for (const [observer, callback] of callbacks) callback([], observer);
+      }),
+    [Symbol.dispose]: () => {
+      globalThis.ResizeObserver = NativeObserver;
+    },
+  };
+}
+
 async function startAtLand(ops: readonly PlantOp[]) {
   const time = installControlledClock({ monotonic: true });
   clock = time;
@@ -150,7 +214,7 @@ async function confirmRoundSkill(
   await time.settle();
 }
 
-it("真实拦检优先应答，收起后能在资源卷动之外读行军，放行后接到珍宝交易", async () => {
+it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {
   const { controller, rail, viewport, time } = await startAtLand([
     { kind: "placePlayer", seat: 1, position: 13 },
     { kind: "grantProperty", seat: 1, propertyId: "prop-jieting", level: 1 },
@@ -170,16 +234,27 @@ it("真实拦检优先应答，收起后能在资源卷动之外读行军，放�
   expect(die() === null).toBe(true);
 
   click(TESTIDS.reactionMinimize);
-  expect(rail.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
-  expect(rail.textContent).toContain("街亭");
-  expect(rail.textContent).toContain("锦囊 +1");
+  const inspection = liveBroadcast(rail);
+  expect(inspection?.textContent).toContain(mover.guohao);
+  expect(inspection?.textContent).toContain("暂停于咸阳");
+  expect(inspection?.textContent).toContain("待拦检 · 街亭 · 锦囊 +1");
   expect(rail.textContent).not.toContain("随机应变");
+  expect(die()?.closest("[data-peek-scroll]")).toBeNull();
+  using feed = measureBroadcast(viewport);
+  const stopped = feed.rows().find((row) => row.textContent.includes("掷骰"));
+  const stoppedTrigger = stopped?.querySelector("button");
+  if (stopped === undefined || stoppedTrigger == null) throw new Error("拦检缺少原行军明细");
+  const marchId = stopped.getAttribute("data-broadcast-action");
+  const marchOffset = feed.offset(stopped);
+  act(() => stoppedTrigger.click());
+  expect(stoppedTrigger.getAttribute("aria-expanded")).toBe("true");
+
   click(TESTIDS.pileTreasures);
   viewport.scrollTop = 123;
-  const inspectionDie = die();
-  expect(inspectionDie !== null && !viewport.contains(inspectionDie)).toBe(true);
+  expect(die()).toBeNull();
 
   click(TESTIDS.reactionEntry);
+  expect(viewport.scrollTop).toBe(0);
   click(TESTIDS.reactionDecline);
   await time.settle();
   expect(controller.seatView.snapshot.players[1].position).toBe(16);
@@ -193,17 +268,29 @@ it("真实拦检优先应答，收起后能在资源卷动之外读行军，放�
   click(TESTIDS.treasureTradeConfirm);
   await time.settle();
   await confirmRoundSkill(controller, time);
+  expect(button(TESTIDS.pileTreasures).getAttribute("aria-pressed")).toBe("true");
   expect(viewport.scrollTop).toBe(123);
   expect(rail.textContent).not.toContain(`${mover.guohao} 到达凉州`);
-  const receipt = viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`);
-  expect(receipt?.textContent).toContain("第 1 轮结算");
+  expect(viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`)).toBeNull();
+  click(TESTIDS.pileTreasures);
+  const broadcast = viewport.querySelector('[aria-label="最近回合播报"]');
+  const trade = Array.from(broadcast?.querySelectorAll("button") ?? []).find((row) =>
+    row.textContent.includes("珍宝成交"),
+  );
+  expect(trade?.textContent).toContain("凉州");
+  expect(broadcast?.textContent).toContain("第 1 轮结算");
+  const resumed = feed.rows().find((row) => row.getAttribute("data-broadcast-action") === marchId);
+  if (resumed === undefined) throw new Error("续行缺少原行军回执");
+  expect(resumed.textContent).toContain("到达凉州");
+  expect(resumed.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+  expect(feed.offset(resumed)).toBe(marchOffset);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
 });
 
-it("已交回本席出牌时，仍能读上一席的行军和抵达", async () => {
+it("切到锦囊收到新行动后，回播报保留上一席行军的位置并可回到最新", async () => {
   const { controller, rail, viewport, time } = await startAtLand([
     { kind: "placePlayer", seat: 1, position: 16 },
     { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
@@ -222,21 +309,61 @@ it("已交回本席出牌时，仍能读上一席的行军和抵达", async () =
     activeIndex: 0,
     turnPhase: "AwaitingJinnang",
   });
-  expect(viewport.querySelector('[aria-label$="第 36 张"]') !== null).toBe(true);
+  expect(liveBroadcast(rail)?.textContent).toContain(mover.guohao);
+  expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
+  click(TESTIDS.jinnangToggle);
+  expect(viewport.querySelector('[aria-label$="第 36 张"]')).not.toBeNull();
+  expect(liveBroadcast(rail)).toBeNull();
   expect(viewport.contains(button(TESTIDS.actionbarPass))).toBe(false);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
-  expect(rail.textContent).toContain(`${mover.guohao} 正在行军`);
+  click(TESTIDS.jinnangToggle);
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
-  expect(rail.textContent).toContain(`${mover.guohao} 到达函谷关`);
+  expect(viewport.querySelector('[aria-label="最近回合播报"]')?.textContent).toContain(
+    "到达函谷关",
+  );
+  using feed = measureBroadcast(viewport);
+  const arrival = feed.rows().find((row) => row.textContent.includes("到达函谷关"));
+  if (arrival === undefined) throw new Error("播报缺少已收到的行军抵达");
+  const id = arrival.getAttribute("data-broadcast-action");
+  feed.scroll(feed.offset(arrival) + 7);
+  expect(feed.offset(arrival)).toBe(-7);
+
+  click(TESTIDS.jinnangToggle);
+  click(TESTIDS.jinnangCard("横征暴敛"));
+  click(TESTIDS.actionbarPlay);
+  await time.settle();
+  click(TESTIDS.jinnangToggle);
+  const restored = () => {
+    const row = feed.rows().find((entry) => entry.getAttribute("data-broadcast-action") === id);
+    if (row === undefined) throw new Error("原行军仍在最近回合窗口内");
+    return row;
+  };
+  expect(feed.rows()[0].textContent).toContain("横征暴敛");
+  expect(feed.offset(restored())).toBe(-7);
+
+  const city = host.querySelector(TESTIDS.city(3));
+  if (city === null) throw new Error("快查缺少辽东城格");
+  act(() => city.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(
+    viewport.querySelector(`[data-testid="${SCROLL_TESTIDS.tileDetailScroll}"]`),
+  ).not.toBeNull();
+  feed.scroll(31);
+  click(SCROLL_TESTIDS.scrollClose);
+  act(() => viewport.dispatchEvent(new Event("scroll")));
+  expect(feed.offset(restored())).toBe(-7);
+
+  click(TESTIDS.broadcastLatest);
+  expect(viewport.scrollTop).toBe(0);
+  expect(rail.querySelector(`[data-testid="${TESTIDS.broadcastLatest}"]`)).toBeNull();
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
 });
 
-it("本席出牌期间可读前一席途经摸牌和驻跸，抵达提示随演出退场", async () => {
+it("本席出牌期间可读前一席途经摸牌和驻跸，演出退场后仍可查阅回执", async () => {
   const { controller, rail, viewport, time } = await startAtLand([
     { kind: "placePlayer", seat: 1, position: 27 },
     { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
@@ -259,16 +386,86 @@ it("本席出牌期间可读前一席途经摸牌和驻跸，抵达提示随演�
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
-  expect(rail.textContent).toContain("长安 · 锦囊 +1");
+  expect(liveBroadcast(rail)?.textContent).toContain("长安 · 锦囊 +1");
+
+  using feed = measureBroadcast(viewport, rail);
+  using resize = observeBroadcastResize(viewport);
+  const history = viewport.querySelector('[aria-label="最近回合播报"]');
+  const arrival = Array.from(history?.querySelectorAll("button") ?? []).find((row) =>
+    row.textContent.includes("驻跸晋阳"),
+  );
+  if (arrival === undefined) throw new Error("播报缺少可展开的驻跸回执");
+  expect(arrival.textContent).toContain(mover.guohao);
+  const row = arrival.closest("li[data-broadcast-action]");
+  if (!(row instanceof HTMLElement)) throw new Error("缺少驻跸播报行");
+  feed.scroll(feed.offset(row) - 48);
+  act(() => arrival.click());
+  expect(feed.offset(row)).toBe(48);
 
   await time.advance(MARCH.maxSegMs);
-  const arrival = `${mover.guohao} 驻跸晋阳`;
-  expect(rail.textContent).toContain(arrival);
+  expect(liveBroadcast(rail)?.textContent).toBe("");
+  resize.notify();
+  expect(feed.offset(row)).toBe(48);
   expect(pass.disabled).toBe(false);
-  const receipt = viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`);
+  const receipt = document.getElementById(arrival.getAttribute("aria-controls")!);
+  expect(receipt?.textContent).toContain("主骰 · 3 点");
+  expect(receipt?.textContent).toContain("长安 · 途经己城 · 锦囊 +1");
   expect(receipt?.textContent).toContain("都城补给");
 
   await time.advance(FX.marchArrivalMs + 1);
-  expect(rail.textContent).not.toContain(arrival);
+  expect(liveBroadcast(rail)?.textContent).toBe("");
   expect(receipt?.isConnected).toBe(true);
+
+  click(TESTIDS.actionbarPass);
+  await time.settle();
+  expect(liveBroadcast(rail)?.textContent).toContain("自动掷骰行军");
+  resize.notify();
+  expect(feed.offset(row)).toBe(48);
+  expect(arrival.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("已展开的播报随回合到期后，停在最近的留存动作", async () => {
+  const { controller, viewport, time } = await startAtLand([
+    { kind: "placePlayer", seat: 1, position: 27 },
+    { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
+    { kind: "setCash", seat: 0, cash: 6000 },
+    { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
+    { kind: "pinDice", channel: "march", values: [6, 3, 1] },
+  ]);
+  click(TESTIDS.actionButton("skip"));
+  await time.settle();
+  await confirmRoundSkill(controller, time);
+  expect(controller.seatView.snapshot.turnNumber).toBe(3);
+  using feed = measureBroadcast(viewport);
+  const expiring = feed.rows().find((row) => row.textContent.includes("到达泸水"));
+  const nearest = viewport.querySelector('ol[aria-label="第 2 回合"] > li:last-child');
+  const expand = expiring?.querySelector("button");
+  if (expiring === undefined || nearest === null || expand == null)
+    throw new Error("播报缺少跨回合的可读行军");
+  expect(nearest.textContent).toContain("摸锦囊");
+  const nearestId = nearest.getAttribute("data-broadcast-action");
+  feed.scroll(feed.offset(expiring) - 58);
+  act(() => expand.click());
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  expect(feed.offset(expiring)).toBe(58);
+  act(() => viewport.dispatchEvent(new Event("scroll")));
+
+  click(TESTIDS.actionbarPass);
+  await time.settle();
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingDecision");
+  click(TESTIDS.actionButton("skip"));
+  await time.settle();
+  expect(controller.seatView.snapshot.turnNumber).toBe(4);
+  expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
+  click(TESTIDS.modalMinimize);
+  await time.settle();
+  expect(feed.rows().some((row) => row.textContent.includes("到达泸水"))).toBe(false);
+  const retained = feed
+    .rows()
+    .find((row) => row.getAttribute("data-broadcast-action") === nearestId);
+  if (retained === undefined) throw new Error("第 2 回合的摸锦囊仍在最近回合窗口内");
+  expect(feed.offset(retained)).toBe(58);
 });

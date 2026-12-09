@@ -93,7 +93,9 @@ export function useGameDialogPeek({
       (entry) => entry.decision === null && session?.has(entry.id) !== true,
     );
     const panel = panelRef.current;
-    setReading({ dialogs, restorePanel: panel === null ? null : rememberScroll(panel) });
+    const restorePanel =
+      panel === null || panel.hasAttribute("data-broadcast-scroll") ? null : rememberScroll(panel);
+    setReading({ dialogs, restorePanel });
   }, [panelRef, reading, session]);
   useLayoutEffect(() => {
     if (enabled && (responding || priority !== null)) {
@@ -108,8 +110,8 @@ export function useGameDialogPeek({
     const saved = restoreReading.current;
     restoreReading.current = null;
     restoreDialogs(saved.dialogs);
-    saved.restorePanel?.();
-  }, [reading]);
+    if (panelRef.current?.hasAttribute("data-broadcast-scroll") !== true) saved.restorePanel?.();
+  }, [panelRef, reading]);
 
   const minimize = useCallback(
     (id: string) => {

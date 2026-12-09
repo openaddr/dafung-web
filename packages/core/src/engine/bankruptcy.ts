@@ -319,6 +319,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
 
   emitGameEvent(g, g.activeIndex, {
     kind: "bankruptcySettled",
+    amountPaid: debt.amount,
     cashAfter: p.cash,
     creditor: creditor ? { seat: g.players.indexOf(creditor), cashAfter: creditor.cash } : null,
   });

@@ -17,6 +17,7 @@ import type {
   PresentationEvent,
 } from "@app/fx/presentation";
 import { createCitySettlementCursor } from "@app/fx/city-settlement";
+import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { useFxStore } from "@app/fx/fxStore";
 import type { PublicCardsCue } from "@app/fx/public-cards";
 import { createEngineSink } from "@app/fx/sinks";
@@ -50,6 +51,8 @@ interface QueuedChunk {
 const nowMs = (): number => performance.now();
 
 export class SnapshotEffects {
+  readonly broadcasts = new RecentBroadcast();
+
   /** 表现链串行化:快照可能连续到达,排队播放避免两次行军互踩。 */
   private fxQueue: Promise<void> = Promise.resolve();
   /** 在途表现块计数(>0 = 骰子/行军/横幅仍在播)。曾是 interactive 的演出门
@@ -207,9 +210,10 @@ export class SnapshotEffects {
       this.cursors = createExtractCursors();
     }
     const events: GameEvent[] = net.lastEvents;
+    this.broadcasts.accept(state, events);
     const gameOver = events.find((event) => event.kind === "gameOver");
     const victory = gameOver?.reason === "aborted" ? undefined : gameOver;
-    // 跳座也推进回合编号。同次收尾串过跳座时，从最后实际开始的回合保留演出。
+    // 同批跨回合的终局演出，从最后实际开始的回合截取。
     const lastTurnStart = victory ? lastTurnStartIndex(events) : -1;
     const liveEvents = lastTurnStart > 0 ? events.slice(lastTurnStart) : events;
     // 提取与行军锚定同步完成(anchorMarches 须先于 React 渲染终态,否则棋子闪现终点

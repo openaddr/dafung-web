@@ -254,7 +254,7 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
  *  - 半路杀出:确定性启发——行人现金全场第一(严格大于其余存活者)才拦,否则不拦。 */
 export function botReactionDecision(engine: GameEngine, seat: number): ReactionDecision {
   const pr = engine.pendingReaction;
-  if (pr == null) throw new Error(`botReactionDecision:座位 ${seat} 无挂起反应窗(驱动器 bug)`); // 零兜底
+  if (pr == null) throw new Error(`botReactionDecision:座位 ${seat} 无挂起响应窗(驱动器 bug)`); // 零兜底
   const me = engine.players[seat];
   const handIndex = me.jinnangHand.findIndex(
     (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT[pr.view.kind],

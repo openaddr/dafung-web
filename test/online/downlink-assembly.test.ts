@@ -114,7 +114,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
     expect(msg.events).toHaveLength(1);
     expect(msg.events[0]).toMatchObject({ view: { queriedBySeat: [-1, 1] } });
     // 摘要消息:他人(host)手牌内容不出网、数量照发;牌库只给数量;自己手牌恒全量;
-    // 反应窗询问集同口径(只留「我是否被询问」)
+    // 响应窗询问集同口径(只留「我是否被询问」)
     const snap: SnapshotMsg = JSON.parse(shot.snapshot);
     expect(snap.type).toBe("snapshot");
     expect(snap.players[0].jinnangHand).toEqual([]);
@@ -614,7 +614,12 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },
   { kind: "assetLiquidated", asset: { kind: "treasure", id: "golden-seal-1" }, amount: 800 },
-  { kind: "bankruptcySettled", cashAfter: 300, creditor: { seat: 1, cashAfter: 1200 } },
+  {
+    kind: "bankruptcySettled",
+    amountPaid: 900,
+    cashAfter: 300,
+    creditor: { seat: 1, cashAfter: 1200 },
+  },
   {
     kind: "bankruptcySwept",
     creditor: {

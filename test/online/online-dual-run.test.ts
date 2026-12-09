@@ -9,7 +9,7 @@ import type { HeldSkill } from "@dafung/core/engine/held-skills";
 // 健康/恢复的公开状态读取两端座位摘要与各自 store 对账,私密手牌和询问集逐端核对。
 // 恢复仅在 guest 的公开 socketFactory/timer/random 边界控制真 WS 与退避回调,
 // 不替换 socket 语义或全局时钟。稳定读数停在固定种子的注册真人门,零弃试重跑。
-// 反应窗 seed 89_269 的固定谱验证生产默认宽窗(长于本例总超时),每次有效手答/拒重复均
+// 响应窗 seed 89_269 的固定谱验证生产默认宽窗(长于本例总超时),每次有效手答/拒重复均
 // 以真实下行事件或 error 历史立屏障,超时代答无法在本例预算内替代手答。
 //
 // 纯传输故障归 protocol-online;真实设备交互由用户在 APK 验收。
@@ -743,13 +743,13 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
   // #453/#1316 的落盘腿迁至独立端,补齐原共享装配无法成立的每端座位/私密询问集。
   // 红证明:共享装配 guest 入座即把 host 的真实 netStore.mySeat 从0覆为1。
   // 生产默认窗30s > 本例总预算15s,手答后等事件屏障再发重复;不允许超时代答冒充有效手答。
-  it("隔离双人类反应窗:有效应答、明确拒重复、两座恰一次与结算落盘", async () => {
+  it("隔离双人类响应窗:有效应答、明确拒重复、两座恰一次与结算落盘", async () => {
     await withIsolatedPair("automatic", async (pair) => {
       const [host, guest] = pair.clients;
       // 首席人机出横征暴敛时，两名真人的起手均有识破诡计。
       await startIsolatedPair(pair, 3, 213, "魏");
       await finishIsolatedSetup(pair);
-      let views = await pair.wait("横征暴敛双人类反应窗", (current) =>
+      let views = await pair.wait("横征暴敛双人类响应窗", (current) =>
         current.every(({ snapshot }) => {
           const reaction = snapshot?.pendingReaction?.view;
           return reaction?.kind === "jinnang" && reaction.cardId === "横征暴敛";
@@ -769,7 +769,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         for (const snapshot of [view.snapshot!, view.game.snapshot!]) {
           const pending = snapshot.pendingReaction;
           if (pending === null || pending.view.kind !== "jinnang")
-            throw new Error("本座缺少锦囊反应窗");
+            throw new Error("本座缺少锦囊响应窗");
           const { view: reaction } = pending;
           expect(pending.seq).toBe(seq);
           expect(pending.answers).toEqual([]);
@@ -815,7 +815,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         "同窗重复应答收到生产 error",
         (current) => current[0].wire.errors.length === 1,
       );
-      expect(views[0].wire.errors).toEqual(["原反应窗已结束或本席已应答"]);
+      expect(views[0].wire.errors).toEqual(["原响应窗已结束或本席已应答"]);
       expect(views[1].game.hint).toBe(guestHintBefore);
       expect(views[1].wire.errors).toEqual([]);
       assertLocalSeats(views);
@@ -873,7 +873,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           ...drawnAfterWindow,
         ]);
       }
-      expect(views[0].wire.errors).toEqual(Array(2).fill("原反应窗已结束或本席已应答"));
+      expect(views[0].wire.errors).toEqual(Array(2).fill("原响应窗已结束或本席已应答"));
       expect(views[1].wire.errors).toEqual([]);
       // 权威持久化是本例独立的最终账,真实手答已经由上面的事件屏障证明。
       const recordLog = (): string[] => {

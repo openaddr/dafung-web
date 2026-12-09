@@ -346,8 +346,10 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
   const el = mount();
   click(q(el, TESTIDS.reactionMinimize)!);
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
-  expect(panel.textContent).toContain(`${mover.guohao} 暂停于咸阳`);
-  expect(panel.querySelector('[aria-label="掷骰 3 点"]')).not.toBeNull();
+  const current = panel.querySelector('[aria-label="事件播报"][role="status"]');
+  expect(current?.textContent).toContain(mover.guohao);
+  expect(current?.textContent).toContain("暂停于咸阳");
+  expect(current?.querySelector('[aria-label="掷骰 3 点"]')).not.toBeNull();
   expect(panel.textContent).not.toContain("到达凉州");
   click(q(el, TESTIDS.topbarOverview)!);
   const overview = q(document, TESTIDS.warlordsOverview)!;
@@ -489,6 +491,7 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
       { kind: "giveJinnang", seat: 0, cards: ["军情密探"] },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
     ]);
+    click(q(el, TESTIDS.jinnangToggle)!);
     const opt = q(el, TESTIDS.jinnangCard("军情密探"));
     if (opt == null) throw new Error("接线测试:军情密探牌钮缺席(手牌种植断)");
     click(opt);
