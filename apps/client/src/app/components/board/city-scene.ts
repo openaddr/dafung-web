@@ -29,6 +29,8 @@ export interface TileVisualState {
   fireProgress: number;
 }
 
+export type CityHighlight = TileVisualState["firePreview"] | "focus";
+
 export interface CityScene {
   tile: TileDef;
   tier: CityTier;

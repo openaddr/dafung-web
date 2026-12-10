@@ -11,7 +11,9 @@ import {
   rasterizeTerrain,
 } from "./board-raster";
 import { RoadsLayer } from "./StaticLayers";
-import { CapitalFlag, Tile } from "./Tile";
+import { CapitalFlag } from "./CapitalFlag";
+import { Tile } from "./Tile";
+import { buildingAppearanceKey } from "./tile-building";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 const TerrainArt = memo(function TerrainArt({
@@ -187,8 +189,8 @@ export function CanvasBoard({
         const source = art.children[index] as SVGGElement;
         if (source.getAttribute("data-city-art") !== String(city.tile.index))
           throw new Error("城池贴图与盘面状态顺序不一致");
-        const level = city.state.level;
-        const key = city.tier + ":" + level;
+        const { ownerColorIndex } = city.state;
+        const key = buildingAppearanceKey({ tier: city.tier, ownerColorIndex });
         let building = buildings.current.get(key);
         if (building === undefined) {
           const facade = source.querySelector<SVGSVGElement>("[data-city-building]");
@@ -199,7 +201,12 @@ export function CanvasBoard({
           });
           buildings.current.set(key, building);
         }
-        const bitmap = rasterizeCity(source, building, level, viewport.scale * dpr * TILE_SCALE);
+        const bitmap = rasterizeCity(
+          source,
+          building,
+          ownerColorIndex,
+          viewport.scale * dpr * TILE_SCALE,
+        );
         prepared.sprites.set(city.tile.index, { city, bitmap });
         return bitmap;
       });
@@ -285,7 +292,7 @@ export function CanvasBoard({
             state.isCapital || state.isSeatLocation ? (
               <g key={tile.index} transform={cityTransform(tile.position)}>
                 {state.isSeatLocation && <SeatLocationOutline />}
-                {state.isCapital && <CapitalFlag />}
+                {state.isCapital && <CapitalFlag level={state.level} />}
               </g>
             ) : null,
           )}

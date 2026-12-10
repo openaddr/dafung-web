@@ -10,6 +10,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setDefense,
 } from "@dafung/core/engine/planter";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
@@ -206,6 +207,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         throw new Error("城楼贴图需要内嵌素材");
       return;
     }
+    if (markup.includes("data-city-plinth-back")) return;
     if (!markup.includes("data-city-art")) {
       terrainDecodes++;
       return;
@@ -331,10 +333,10 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         reactionTarget: "fire" as const,
       },
     };
-    const renderBoard = (scene: typeof initial) =>
+    const renderBoard = (scene: typeof initial, thumbCity = city) =>
       root.render(
         <>
-          <TileThumb city={city} />
+          <TileThumb city={thumbCity} />
           <CanvasBoard
             svgRef={svgRef}
             board={board}
@@ -344,26 +346,26 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           />
         </>,
       );
-    async function commitHighlight(scene: typeof initial) {
+    async function commitCity(scene: typeof initial, thumbCity = city) {
       const decoding = Promise.withResolvers<number>();
       const paint = Promise.withResolvers<void>();
       nextCityDecode = decoding.resolve;
       nextPaint = paint.resolve;
-      act(() => renderBoard(scene));
+      act(() => renderBoard(scene, thumbCity));
       await act(async () => {
         runFrames();
         cityDecodes[await decoding.promise]();
         await paint.promise;
       });
     }
-    await commitHighlight(highlighted);
+    await commitCity(highlighted);
     expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);
     expect(cityTarget.hasAttribute("data-city-seat-holding")).toBe(true);
     expect(cityTarget.getAttribute("aria-description")).toContain("火烧连营待结算");
     expect(visiblePaints).toBe(2);
 
     const focused = { ...highlighted, state: { ...highlighted.state, reactionTarget: null } };
-    await commitHighlight(focused);
+    await commitCity(focused);
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
     expect(visiblePaints).toBe(3);
 
@@ -378,6 +380,23 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityDecodes).toHaveLength(4);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(1);
+
+    setDefense(game, 1, tile.propertyId, 1);
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(game, 0, ["冲车"]);
+    const ram = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    expect(game.submitCommand(ram)).toBeUndefined();
+    expect(game.submitCommand({ ...ram, targets: [tile.index] })).toBeUndefined();
+    const conquered = readCity();
+    await commitCity(citySceneOf(conquered), conquered);
+    expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，1 级");
+    expect(buildingDecodes).toBe(2);
+
+    grantProperty(game, 0, tile.propertyId, 2);
+    const upgraded = readCity();
+    await commitCity(citySceneOf(upgraded), upgraded);
+    expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，2 级");
+    expect(buildingDecodes).toBe(2);
   } finally {
     act(() => root.unmount());
     window.requestAnimationFrame = oldRequestFrame;

@@ -2,47 +2,36 @@ import { useId } from "react";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
-import { CITY_PLAQUE, cityPlaqueSize } from "./city-art";
+import { CITY_PLAQUE, CITY_READOUT_FONT, cityBurningBadgePosition } from "./city-plaque-geometry";
 import { cityBurnTurnsRemaining } from "./city-scene";
 
-const FLAME_PATH =
-  "M 0 -14 C 5 -10 3 -4 6 -3 C 7 -4 8 -6 8 -8 C 13 -2 11 5 7 8 C 4 11 -3 12 -7 8 C -13 3 -10 -5 -6 -8 C -6 -4 -4 -3 -3 -2 C -2 -6 0 -10 0 -14 Z";
+const FLAME_PATH = "M 0 -13 C -3 -7 -10 0 -2 6 C 6 10 11 -1 5 -5 C 6 0 -1 -3 0 -13 Z";
 
-const barTop = CITY_PLAQUE.y + CITY_PLAQUE.ownedNameHeight;
-
-function burningBadgeX(name: string): number {
-  return -cityPlaqueSize(name, true).width / 2 - 13;
-}
-
-/** 火焰位于城防条外，填充表现本次燃烧进度。 */
+/** 火焰位于城匾左侧，填充表现本次燃烧进度。 */
 export function CityBurningBadge({ name, progress }: { name: string; progress: number }) {
   const fillId = useId();
   const turns = cityBurnTurnsRemaining(progress);
   const boundary = turns / CITY_BURN_TURNS;
-  const { burnBase, burnFill, burnEdge } = Theme.cityArt;
+  const { flame, ink } = Theme.cityArt.burning;
+  const fill = progress === 0 ? rgba(flame) : `url(#${fillId})`;
+  const { x, y } = cityBurningBadgePosition(name);
   return (
-    <g
-      transform={`translate(${burningBadgeX(name)} ${barTop + CITY_PLAQUE.barHeight / 2}) scale(0.88)`}
-      pointerEvents="none"
-      aria-hidden="true"
-    >
+    <g transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
       <defs>
         <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset={boundary} stopColor={rgba(burnBase)} />
-          <stop offset={boundary} stopColor={rgba(burnFill)} />
+          <stop offset={boundary} stopColor={rgba(flame)} />
+          <stop offset={boundary} stopColor={rgba(Theme.cityArt.burnFill)} />
         </linearGradient>
       </defs>
-      <path d={FLAME_PATH} fill={`url(#${fillId})`} stroke={rgba(burnEdge)} strokeWidth={1.2} />
+      <path d={FLAME_PATH} fill={fill} />
       <text
-        y={3}
+        {...CITY_READOUT_FONT}
+        x={0.5}
+        y={1.5}
         dominantBaseline="central"
         textAnchor="middle"
-        fontFamily="var(--font-wenkai)"
-        fontSize={17}
-        fill={rgba(Theme.paper)}
-        stroke={rgba(Theme.bgDeep, 0.85)}
-        strokeWidth={1.2}
-        paintOrder="stroke"
+        fontSize={14}
+        fill={rgba(ink)}
       >
         {turns}
       </text>
@@ -68,8 +57,8 @@ export function BoardCityBurning({
       {marks > 0 ? <CityBurningBadge name={name} progress={progress} /> : null}
       {pulse !== undefined ? (
         <text
-          x={burningBadgeX(name)}
-          y={barTop - 7}
+          x={cityBurningBadgePosition(name).x}
+          y={CITY_PLAQUE.burningPulseY}
           dominantBaseline="central"
           textAnchor="middle"
           fontFamily="var(--font-wenkai)"

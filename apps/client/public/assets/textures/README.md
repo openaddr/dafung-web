@@ -17,4 +17,4 @@
 | [四档城楼](match-cities-v27.webp) | `#fort-source` | 原 WebP 字节 |
 | [屋顶蒙版](match-cities-roof-v27.webp) | `fort-new-pigment-0-1` 至 `fort-new-pigment-3-1` 的四张 `feImage` | 提取四张 PNG 的 Alpha，按县、郡、奇、名排列为 2×2 图册，无损保存并逐像素核对 |
 
-城楼上的色阶取自 V27 定档的四级屋面，只经蒙版改变瓦面、檐口和堡顶。墙体沿用同一底图。
+V27 定档以四级屋面色阶表现等级。现行图稿沿用该蒙版按城主席色给瓦面、檐口和堡顶着色，墙体沿用同一底图。城池等级由台基立石表示。

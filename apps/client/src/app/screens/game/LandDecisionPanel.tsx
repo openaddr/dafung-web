@@ -97,7 +97,7 @@ function LandDecisionContent({
             aria-hidden="true"
             viewBox={purchaseBuildingViewBox}
           >
-            <Building tier={city.property.tier} level={null} />
+            <Building tier={city.property.tier} ownerColorIndex={null} />
           </svg>
         )}
         <div>

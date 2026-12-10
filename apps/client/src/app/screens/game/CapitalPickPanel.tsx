@@ -99,10 +99,11 @@ function CapitalPickContent({
             );
           })}
         </ol>
-        {!drawing && option !== null && (
+        {!drawing && decision !== null && option !== null && (
           <CapitalPreview
             city={seatBoard.cities[option.tileIndex]}
             option={option}
+            candidates={decision.view.options}
             cash={actor.cash}
           />
         )}
@@ -153,17 +154,21 @@ function CapitalPickContent({
 function CapitalPreview({
   city,
   option,
+  candidates,
   cash,
 }: {
   city: SeatCity;
   option: CapitalOption;
+  candidates: readonly CapitalOption[];
   cash: number;
 }) {
   const balance = cash - option.cost;
+  const index = candidates.findIndex(({ tileIndex }) => tileIndex === option.tileIndex);
+  if (index < 0) throw new Error(`选都预览缺少候选城 ${option.tileIndex}`);
   return (
     <>
       <div className="capital-pick-city">
-        <TileThumb city={city} className="capital-pick-thumb" />
+        <TileThumb city={city} pickedCandidateOrder={index + 1} className="capital-pick-thumb" />
         <h3>{city.tile.name}</h3>
       </div>
       <dl className="capital-pick-costs">

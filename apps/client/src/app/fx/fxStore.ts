@@ -123,12 +123,9 @@ export interface PeekFx {
   hand: string[];
 }
 
-/** 城池宣告记录(ADR-0015):Tile 订阅本记录重播宣告动画,自身不做 props diff。
- *  按 tileIndex 各存一条,nonce 单调递增、播完自然过期(不清理定时器,下条覆盖):
- *  level/owner 两维独立计数,各自作为 Tile 内受影响元素的 React key——nonce 变化
- *  即重挂重播,不变则原地静置。0 = 该维从未宣告(开局铺盘/快照恢复不播动画)。 */
+/** 城池宣告记录（ADR-0015）。按城格独立累计等级和归属变化，0 表示从未宣告。 */
 export interface TileAnnounce {
-  /** 扩军宣告 nonce:等级徽记落位(bv-level-badge-grow)以其为 key。 */
+  /** BoardCityTargets 用此计数作为等级闪的 React key。 */
   level: number;
   /** 易主宣告 nonce:易主流光以其为 key。 */
   owner: number;

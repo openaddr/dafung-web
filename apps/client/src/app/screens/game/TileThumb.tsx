@@ -3,8 +3,17 @@ import { CITY_ART_BOX, citySceneOf, type CitySceneSource } from "@app/components
 import { cn } from "@app/utils/cn";
 import { TESTIDS } from "./testids";
 
-export function TileThumb({ city, className }: { city: CitySceneSource; className?: string }) {
+export function TileThumb({
+  city,
+  className,
+  pickedCandidateOrder = null,
+}: {
+  city: CitySceneSource;
+  className?: string;
+  pickedCandidateOrder?: number | null;
+}) {
   const { x, y, w, h } = CITY_ART_BOX;
+  const scene = citySceneOf(city);
   return (
     <svg
       data-testid={TESTIDS.cityLedgerThumb(city.property.id)}
@@ -14,7 +23,14 @@ export function TileThumb({ city, className }: { city: CitySceneSource; classNam
       height={h}
       className={cn("city-ledger-thumb pointer-events-none block", className)}
     >
-      <Tile {...citySceneOf(city)} />
+      <Tile
+        {...scene}
+        state={{
+          ...scene.state,
+          capitalCandidateOrder: pickedCandidateOrder,
+          isCityPicked: pickedCandidateOrder !== null,
+        }}
+      />
     </svg>
   );
 }
