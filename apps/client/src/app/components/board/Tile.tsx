@@ -1,212 +1,12 @@
 // 城池图稿用于 Canvas 贴图源及单独的城池缩略图，交互触区由 BoardCityTargets 承接。
-import { memo, useId } from "react";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
+import { memo } from "react";
+import { Theme, rgba } from "@dafung/core/engine/theme";
+import { CapitalFlag } from "./CapitalFlag";
 import { CityBurningBadge } from "./CityBurningBadge";
-import { CITY_PLAQUE, cityPlaqueSize } from "./city-art";
-import type { CityScene, TileVisualState } from "./city-scene";
+import { CityNamePlaque } from "./CityNamePlaque";
+import { CityPlinth, CityPlinthBack } from "./CityPlinth";
+import type { CityHighlight, CityScene } from "./city-scene";
 import { Building } from "./tile-building";
-
-const colors = Theme.cityArt;
-
-const PLINTH = "M-55 13Q-49 6 -36 6H36Q49 6 55 13L53 20Q38 25 0 25T-53 20Z";
-
-type CityHighlight = TileVisualState["firePreview"] | "focus";
-
-function StonePlinth({ state, highlight }: { state: TileVisualState; highlight: CityHighlight }) {
-  const pattern = useId();
-  const neutral = state.level === null;
-  const own = highlight === "own";
-  const fire = own || highlight === "affected";
-  const range = highlight === "range";
-  const focus = highlight === "focus";
-  const fill = fire
-    ? colors.firePlinth
-    : focus
-      ? colors.focusedPlinth
-      : neutral
-        ? colors.neutralPlinth
-        : colors.plinth;
-  const edge =
-    fire || range
-      ? colors.firePlinthEdge
-      : focus
-        ? colors.focusedPlinthEdge
-        : neutral
-          ? colors.neutralPlinthEdge
-          : colors.plinthEdge;
-  return (
-    <g transform={neutral ? "scale(0.82 1)" : undefined}>
-      <ellipse cy={14} rx={57} ry={12} fill={rgba(Theme.bgDeep, 0.2)} />
-      {own && (
-        <defs>
-          <pattern
-            id={pattern}
-            width={13}
-            height={13}
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(35)"
-          >
-            <rect width={13} height={13} fill={rgba(colors.friendlyFireLight)} />
-            <rect width={5} height={13} fill={rgba(colors.friendlyFireDark)} />
-          </pattern>
-        </defs>
-      )}
-      {fire && (
-        <path
-          d={PLINTH}
-          fill="none"
-          stroke={rgba(colors.firePlinthHalo)}
-          strokeWidth={state.isCityPicked ? 11 : 8}
-        />
-      )}
-      <path
-        d={PLINTH}
-        fill={own ? `url(#${pattern})` : rgba(fill)}
-        stroke={rgba(edge)}
-        strokeWidth={fire || focus || range ? 4 : 1.6}
-        strokeDasharray={range ? "7 5" : undefined}
-      />
-    </g>
-  );
-}
-
-function NamePlaque({
-  name,
-  state,
-  highlight,
-}: {
-  name: string;
-  state: TileVisualState;
-  highlight: CityHighlight;
-}) {
-  const { ownerColorIndex, level, defense, shieldPoints } = state;
-  const seat = ownerColorIndex === null ? null : playerColor(ownerColorIndex);
-  const fire = highlight === "own" || highlight === "affected";
-  const focus = highlight === "focus";
-  const fill = fire ? colors.firePlaque : focus ? colors.focusedPlaque : colors.neutralPlaque;
-  const ink = fire ? colors.fireInk : focus ? colors.focusedInk : colors.neutralInk;
-  const { width, fontSize } = cityPlaqueSize(name, seat !== null);
-  const { y, radius, ownedNameHeight, barHeight } = CITY_PLAQUE;
-  const frame = {
-    x: -width / 2,
-    y,
-    width,
-    height: seat === null ? 23 : ownedNameHeight + barHeight,
-    rx: radius,
-  };
-  return (
-    <g>
-      <rect {...frame} y={y + 2} fill={rgba(Theme.bgDeep, 0.28)} />
-      <rect {...frame} fill={rgba(fill)} />
-      {level !== null && defense !== null && (
-        <CityDefenseBar width={width} defense={defense} level={level} shieldPoints={shieldPoints} />
-      )}
-      <rect
-        {...frame}
-        fill="none"
-        stroke={rgba(colors.plaqueEdge, seat === null ? 0.65 : 1)}
-        strokeWidth={seat === null ? 1.5 : 7}
-      />
-      {seat !== null && <rect {...frame} fill="none" stroke={rgba(seat)} strokeWidth={4.5} />}
-      <text
-        y={y + 18}
-        textAnchor="middle"
-        fontFamily="var(--font-deco)"
-        fontSize={fontSize}
-        fill={rgba(ink)}
-      >
-        {name}
-      </text>
-    </g>
-  );
-}
-
-function CityDefenseBar({
-  width,
-  defense,
-  level,
-  shieldPoints,
-}: {
-  width: number;
-  defense: number;
-  level: number;
-  shieldPoints: number;
-}) {
-  const clipId = useId();
-  const { y, radius, ownedNameHeight, barHeight } = CITY_PLAQUE;
-  const track = { x: -width / 2, y: y + ownedNameHeight, height: barHeight };
-  const capacity = Math.max(fullDefenseOf(level), defense + shieldPoints);
-  const defenseWidth = (width * defense) / capacity;
-  const shieldWidth = (width * shieldPoints) / capacity;
-  const hasShield = shieldPoints > 0;
-  const labelStyle = {
-    y: track.y + track.height - 4,
-    fontFamily: "var(--font-wenkai)",
-    fontSize: 23,
-    stroke: rgba(Theme.bgDeep),
-    strokeWidth: 2.8,
-    paintOrder: "stroke",
-  };
-  const labelInset = 7;
-  return (
-    <g data-city-defense-bar data-defense={defense} pointerEvents="none">
-      <defs>
-        <clipPath id={clipId}>
-          <rect
-            x={track.x}
-            y={track.y - radius}
-            width={width}
-            height={track.height + radius}
-            rx={radius}
-          />
-        </clipPath>
-      </defs>
-      <g clipPath={`url(#${clipId})`}>
-        <rect {...track} width={width} fill={rgba(colors.defenseEmpty)} />
-        <rect {...track} width={defenseWidth} fill={rgba(colors.defenseFill)} />
-        <rect
-          {...track}
-          x={track.x + defenseWidth}
-          width={shieldWidth}
-          fill={rgba(colors.shieldFill)}
-        />
-      </g>
-      <path d={`M${track.x} ${track.y}h${width}`} stroke={rgba(colors.plaqueEdge, 0.65)} />
-      <text
-        {...labelStyle}
-        x={hasShield ? track.x + labelInset : 0}
-        textAnchor={hasShield ? "start" : "middle"}
-        fill={rgba(colors.defenseInk)}
-      >
-        {defense}
-      </text>
-      {hasShield && (
-        <text
-          {...labelStyle}
-          x={-track.x - labelInset}
-          textAnchor="end"
-          fill={rgba(colors.shieldInk)}
-        >
-          {shieldPoints}
-        </text>
-      )}
-    </g>
-  );
-}
-
-/** 金色燕尾旗在城匾右上，避开左侧燃烧读数和城楼两侧的棋子。 */
-export function CapitalFlag() {
-  const gold = rgba(Theme.goldBright);
-  const ink = rgba(Theme.bgDeep);
-  return (
-    <g transform="translate(50 -9)" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M0 -3V28" stroke={ink} strokeWidth={5.5} />
-      <path d="M0 -3V28" stroke={gold} strokeWidth={2.5} />
-      <path d="M0 0H18L13 9l5 9H0Z" fill={gold} stroke={ink} strokeWidth={3} />
-    </g>
-  );
-}
 
 const CANDIDATE_SEAL_CHARS = ["", "壹", "贰", "叁"] as const;
 
@@ -256,7 +56,10 @@ export const Tile = memo(function Tile({
       data-name={tile.name}
       data-level={state.level === null ? undefined : state.level}
     >
-      <Building tier={tier} level={state.level} />
+      <g data-city-plinth-back>
+        <CityPlinthBack state={state} highlight={highlight} />
+      </g>
+      <Building tier={tier} ownerColorIndex={state.ownerColorIndex} />
       {outlined ? (
         <ellipse
           cy={16}
@@ -267,9 +70,9 @@ export const Tile = memo(function Tile({
           strokeWidth={state.isCityPicked ? 5 : 2.5}
         />
       ) : null}
-      <StonePlinth state={state} highlight={highlight} />
-      <NamePlaque name={tile.name} state={state} highlight={highlight} />
-      {!rasterSource && state.isCapital && <CapitalFlag />}
+      <CityPlinth state={state} highlight={highlight} />
+      <CityNamePlaque name={tile.name} state={state} highlight={highlight} />
+      {!rasterSource && state.isCapital && <CapitalFlag level={state.level} />}
       {!rasterSource && state.fireMarks > 0 ? (
         <CityBurningBadge name={tile.name} progress={state.fireProgress} />
       ) : null}

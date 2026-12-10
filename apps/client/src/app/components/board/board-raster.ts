@@ -96,7 +96,7 @@ export async function rasterizeTerrain(
   return rasterize(svg, width, height);
 }
 
-/** 建筑底片按档位和等级栅格化一次，棋盘缩放和同外观的城池共享。 */
+/** 城楼底片按外观栅格化一次，棋盘缩放和同外观的城池共享。 */
 export async function rasterizeBuilding(source: SVGSVGElement) {
   const svg = source.cloneNode(true) as SVGSVGElement;
   const { width, height } = CITY_ART_CELL;
@@ -123,7 +123,7 @@ function glyphMatrix(glyph: SVGTextElement, city: SVGGElement): DOMMatrix {
 function readGlyphs(source: SVGGElement) {
   const styles = getComputedStyle(document.documentElement);
   return Array.from(source.querySelectorAll("text"), (node) => {
-    const family = node.getAttribute("font-family")?.match(/^var\((--[^)]+)\)$/)?.[1];
+    const family = node.getAttribute("font-family");
     const size = node.getAttribute("font-size");
     const fill = node.getAttribute("fill");
     const anchor = node.getAttribute("text-anchor");
@@ -134,19 +134,27 @@ function readGlyphs(source: SVGGElement) {
       (anchor !== "start" && anchor !== "middle" && anchor !== "end")
     )
       throw new Error("城池字形需要字号、色值、字族和有效锚点");
-    const fontFamily = styles.getPropertyValue(family).trim();
+    const variable = family.match(/^var\((--[^)]+)\)$/)?.[1];
+    const fontFamily = variable === undefined ? family : styles.getPropertyValue(variable).trim();
     if (!fontFamily) throw new Error("城池缺少字族 " + family);
+    const weight = node.getAttribute("font-weight");
     const align: CanvasTextAlign = anchor === "middle" ? "center" : anchor;
+    const baseline: CanvasTextBaseline =
+      node.getAttribute("dominant-baseline") === "central" ? "middle" : "alphabetic";
+    const lineJoin: CanvasLineJoin =
+      node.getAttribute("stroke-linejoin") === "round" ? "round" : "miter";
     return {
       matrix: glyphMatrix(node, source),
       text: node.textContent,
       x: Number(node.getAttribute("x")),
       y: Number(node.getAttribute("y")),
       align,
-      font: size + "px " + fontFamily,
+      baseline,
+      font: (weight === null ? "" : weight + " ") + size + "px " + fontFamily,
       fill,
       stroke: node.getAttribute("stroke"),
       lineWidth: Number(node.getAttribute("stroke-width")),
+      lineJoin,
     };
   });
 }
@@ -154,7 +162,7 @@ function readGlyphs(source: SVGGElement) {
 export async function rasterizeCity(
   source: SVGGElement,
   building: Promise<HTMLCanvasElement>,
-  level: number | null,
+  ownerColorIndex: number | null,
   scale: number,
 ) {
   const box = CITY_ART_BOX;
@@ -163,12 +171,17 @@ export async function rasterizeCity(
   const svg = pictureDocument(box, width, height);
   const city = source.cloneNode(true) as SVGGElement;
   city.querySelectorAll("text, [data-city-building]").forEach((node) => node.remove());
+  const back = city.querySelector<SVGGElement>("[data-city-plinth-back]");
+  if (back === null || back.children.length === 0) throw new Error("城池贴图缺少台基背层");
+  const underlay = pictureDocument(box, width, height);
+  underlay.append(back);
   svg.append(city);
   // 字形由主文档的字体绘制，复用现役字体和 Unicode 子集。
   const glyphs = readGlyphs(source);
-  const [bitmap, facade] = await Promise.all([
+  const [bitmap, facade, plinthBack] = await Promise.all([
     rasterize(svg, width, height),
     building,
+    rasterize(underlay, width, height),
     Promise.all(glyphs.map(({ font, text }) => document.fonts.load(font, text))),
   ]);
   const context = canvasContext(bitmap);
@@ -185,19 +198,23 @@ export async function rasterizeCity(
     const { a, b, c, d, e, f } = glyph.matrix;
     context.transform(a, b, c, d, e, f);
     context.textAlign = glyph.align;
+    context.textBaseline = glyph.baseline;
     context.font = glyph.font;
     if (glyph.stroke !== null) {
       context.strokeStyle = glyph.stroke;
       context.lineWidth = glyph.lineWidth;
+      context.lineJoin = glyph.lineJoin;
       context.strokeText(glyph.text, glyph.x, glyph.y);
     }
     context.fillStyle = glyph.fill;
     context.fillText(glyph.text, glyph.x, glyph.y);
     context.restore();
   }
-  const placement = cityBuildingBox(level);
+  const placement = cityBuildingBox(ownerColorIndex);
+  // 正面城池图稿、城楼和台基背面依次向后合成。
   context.globalCompositeOperation = "destination-over";
   context.drawImage(facade, placement.x, placement.y, placement.width, placement.height);
+  context.drawImage(plinthBack, box.x, box.y, box.w, box.h);
   context.globalCompositeOperation = "source-over";
   return bitmap;
 }

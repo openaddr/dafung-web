@@ -130,7 +130,7 @@ export const TESTIDS = {
   cityTargetAny: "[data-city-target]",
   cityTargetPickedAny: "[data-city-target-selected]",
 
-  /** 沙盘与 TileThumb 共用城防条。传城格索引时限定沙盘图稿。 */
+  /** 沙盘与 TileThumb 共用匾底和读数。传城格索引时限定沙盘图稿。 */
   cityDefenseBar: (tileIndex?: number) => {
     const bar = "[data-city-defense-bar]";
     return tileIndex === undefined ? bar : `#board [data-city-art="${tileIndex}"] ${bar}`;

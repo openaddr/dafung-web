@@ -44,7 +44,7 @@ export const Theme = {
   pawnPickedRing: hex("a0e6cc"), // V27 草选圆棋的浅青外环
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
   gold: hex("d9b95c"), // 鎏金(轮次/能量/金印/描边,不再作按钮底)
-  goldBright: hex("ecd28a"), // 亮金(都城旗帜/行军拖影)
+  goldBright: hex("ecd28a"), // 亮金(行军拖影/高亮)
   goldDeep: hex("c8a13a"), // 熟金(金字可读档:对 panel/paperHi 各底 ≥5:1,小字红线优先;
   // #509 就地调值——票面建议 #8a6a1c 对深底仅 ≈3.3:1 不达 4.5,故取亮一档)
   money: hex("79a965"), // 青绿(收入,深底提亮档)
@@ -122,40 +122,69 @@ export const Theme = {
   ],
 
   cityArt: {
-    // V27 四级屋面色阶与无主城烟灰色阶，按原图明暗映射。
+    // 五阶由暗至亮。屋面色阶与 playerColors 席序一致，朱、青和烟灰取自 #1905 原件。
     roofs: [
-      ["37352f", "918775", "cdc4ac", "e7dfc7", "f6edda"].map(hex),
-      ["1c2c3c", "365670", "5a89a4", "7ea6ba", "abbecc"].map(hex),
-      ["322417", "7d5428", "b98b44", "d6b56a", "f0d49d"].map(hex),
-      ["2a1515", "5a2622", "863831", "ad5646", "cf8c72"].map(hex),
+      ["151f3b", "263a68", "405d94", "6b83b0", "9aafd1"].map(hex),
+      ["351c1a", "6e3530", "9d5245", "ba7863", "d5a07f"].map(hex),
+      ["173b35", "2c6253", "4c8f79", "77b39b", "b0d2b7"].map(hex),
+      ["392715", "704d28", "a47238", "c59561", "ddbb93"].map(hex),
+      ["3d3517", "79682d", "ad963f", "c7b36c", "dfce98"].map(hex),
+      ["302443", "51406e", "785fa1", "a18abf", "c5b5d6"].map(hex),
+      ["1a3643", "2d6177", "4d91ad", "78b4ce", "a6d2e5"].map(hex),
+      ["341f2d", "663952", "935476", "b77999", "d3a5bf"].map(hex),
     ],
-    neutral: ["41403c", "6f6d66", "939188", "adaaa0", "cdc9be"].map(hex),
-    neutralPlaque: hex("e7e1d6"),
-    neutralInk: hex("4a443a"),
-    plinth: hex("ceba94"),
-    plinthEdge: hex("b19a74"),
-    neutralPlinth: hex("b9b1a0"),
-    neutralPlinthEdge: hex("938879"),
+    neutral: ["37342e", "6c675c", "969184", "bab4a6", "d9d2c3"].map(hex),
     focusedPlinth: hex("bed3d7"),
     focusedPlinthEdge: hex("2f6477"),
     focusedPlaque: hex("e8f3f3"),
-    focusedInk: hex("204758"),
     firePlinth: hex("f0b268"),
     firePlinthEdge: hex("9f4d12"),
     firePlinthHalo: hex("d87926"),
-    firePlaque: hex("fff0cf"),
-    fireInk: hex("6a300c"),
     friendlyFireLight: hex("ffe2a0"),
     friendlyFireDark: hex("b65b24"),
-    plaqueEdge: hex("584332"),
-    defenseFill: hex("527d98"),
-    shieldFill: hex("f3f0e8"),
-    defenseEmpty: hex("1f2b34"),
-    defenseInk: hex("e2f5fa"),
-    shieldInk: hex("ffe6ae"),
-    burnBase: hex("723622"),
     burnFill: hex("bd542d"),
-    burnEdge: hex("a5492b"),
+    // #1905 锁定原型的「数值在下」图稿。
+    plinthBase: {
+      shadow: hex("58402b"),
+      shadowOpacity: 0x37 / 0xff,
+      top: hex("ccb48d"),
+      leftSide: hex("7c6248"),
+      rightSide: hex("81664a"),
+      front: hex("4b3c30"),
+      upperRim: hex("ac906a"),
+      lowerRim: hex("3a2f25"),
+    },
+    levelStone: {
+      recess: hex("332920"),
+      top: hex("faf0dc"),
+      side: hex("a59072"),
+      faceTop: hex("f5ecd9"),
+      faceBottom: hex("e3d2ad"),
+    },
+    capitalFlag: {
+      socket: hex("55402d"),
+      timberDark: hex("493125"),
+      timberLight: hex("a17952"),
+      clothStart: hex("c6883b"),
+      clothMiddle: hex("f4d380"),
+      clothEnd: hex("e6b454"),
+      clothEdge: hex("563923"),
+    },
+    nameplate: {
+      ink: hex("222c35"),
+      defense: hex("82abc6"),
+      shield: hex("f3f0e8"),
+      empty: hex("b4b4ad"),
+      frame: hex("5c5953"),
+      neutralFrame: hex("604b37"),
+      neutralFill: hex("efe2c8"),
+      readoutStroke: hex("f1e3c7"),
+      divider: hex("565b60"),
+    },
+    burning: {
+      flame: hex("8c3624"),
+      ink: hex("fff0d4"),
+    },
     road: hex("eae0cc"),
     roadEdge: hex("998264"),
     roadArrow: hex("7c674b"),

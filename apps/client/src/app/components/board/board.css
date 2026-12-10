@@ -248,7 +248,7 @@
   }
 }
 
-/* 扩军或降级就地闪过城基，平时由屋面色阶读等级。 */
+/* 城池升降级时原地闪过金环，平时由台基立石读等级。 */
 .bv-city-level-flash {
   opacity: 0;
   transform-box: fill-box;

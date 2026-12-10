@@ -528,8 +528,12 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
     act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
     expect(docQ(TESTIDS.modalRestore)).not.toBeNull();
     click(docQ(TESTIDS.modalRestore)!);
-    const option = controller.seatView.capital?.options.find(({ available }) => available);
-    if (option === undefined) throw new Error("选都场景缺少合资格候选");
+    const option = controller.seatView.capital?.options[1];
+    if (!option?.available) throw new Error("选都场景的第二个候选须可建城");
+    const boardArt = el.querySelector(`[data-city-art="${option.tileIndex}"]`)!;
+    const ringStroke = (art: Element) =>
+      art.querySelector("ellipse[stroke-width]")?.getAttribute("stroke-width");
+    const candidateRing = ringStroke(boardArt);
     click(el.querySelector(TESTIDS.city(option.tileIndex))!);
     await settle();
     act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
@@ -538,6 +542,13 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
     click(docQ(TESTIDS.modalRestore)!);
     expect(docQ(TESTIDS.confirmCapitalOk)?.closest("[hidden]")).toBeNull();
     expect(controller.seatView.capital?.selectedOption).toEqual(option);
+    const preview = docQ(TESTIDS.cityLedgerThumb(option.propertyId))!;
+    expect(boardArt.textContent).toContain("贰");
+    expect(preview.textContent).toContain("贰");
+    const pickedRing = ringStroke(boardArt);
+    expect(pickedRing).toBeDefined();
+    expect(pickedRing).not.toBe(candidateRing);
+    expect(ringStroke(preview)).toBe(pickedRing);
   } finally {
     if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
     else Object.defineProperty(navigator, "userAgent", userAgent);
