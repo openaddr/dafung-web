@@ -238,6 +238,8 @@ export class GameEngine {
    *  公开字段(重放/快照/CLI 可读),可见性由传输层投影裁剪(ADR-0016)。 */
   jinnangDeck: string[] = [];
   jinnangDiscard: string[] = [];
+  /** 当前实际回合已打出的「攻」锦囊张数。 */
+  attackJinnangPlayed = 0;
   /** 锦囊目标段载荷(#122/T3):选牌后进入选人子状态;null=卡牌段。随快照走。 */
   pendingJinnang: PendingJinnang | null = null;
   pendingSkillSwap: PendingSkillSwap | null = null;

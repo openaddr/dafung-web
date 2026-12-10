@@ -20,6 +20,7 @@ import {
   FIRE_WALL_RANGE,
   jinnangCardOf,
   isReactionCard,
+  JINNANG_ATTACK_LIMIT_PER_TURN,
   JINNANG_TARGET_SELECTIONS,
   type JinnangEffect,
 } from "./jinnang";
@@ -416,6 +417,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     }));
     return [...targets, { id: "cancel", label: "作罢", available: true }];
   }
+  const attackLimitReached = e.attackJinnangPlayed >= JINNANG_ATTACK_LIMIT_PER_TURN;
   const cards = p.jinnangHand.map((cardId, handIndex): ChoiceOption => {
     const def = jinnangCardOf(cardId);
     const implemented = JINNANG_LIVE_EFFECTS.has(def.effect.kind);
@@ -438,6 +440,8 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
           : "对手不足";
     if (reactionOnly) reason = "唯反应(响应窗打出)";
     else if (!implemented) reason = "此计暂未启用";
+    else if (attackLimitReached && def.tags.includes("攻"))
+      reason = `本回合已打出 ${JINNANG_ATTACK_LIMIT_PER_TURN} 张「攻」锦囊`;
     else if (def.effect.kind === "skillSwap") reason = skillSwapUnavailable(e, userSeat);
     return {
       id: cardId,

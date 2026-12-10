@@ -245,6 +245,7 @@ export function isReactionCard(def: JinnangCardDef): boolean {
 /** 起手发牌张数:进 Playing 前座位序各发。 */
 export const JINNANG_STARTING_HAND = 1;
 export const JINNANG_TURN_DRAW = 1;
+export const JINNANG_ATTACK_LIMIT_PER_TURN = 3;
 
 /** 牌库构成由锦囊目录的 copies 展平。 */
 export const JINNANG_DECK_LIST: string[] = JINNANG_CARDS.flatMap((c) =>
