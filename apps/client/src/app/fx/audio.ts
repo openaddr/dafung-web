@@ -1,4 +1,5 @@
-import { SOUND_CLIPS, soundClipUrl, type SoundEvent } from "./sound-clips";
+import { SOUND_CLIPS, soundClipGain, soundClipUrl, type SoundEvent } from "./sound-clips";
+import type { SoundTuning } from "./sound-tuning";
 
 export type { SoundEvent } from "./sound-clips";
 
@@ -42,6 +43,7 @@ type FadeReason = Exclude<AudioPlaybackEndReason, "natural" | "failed">;
 type Timer = ReturnType<typeof setTimeout>;
 type ActivePlayback = {
   url: string;
+  localFile: boolean;
   volume: number;
   scope: Exclude<PlaybackScope, "all">;
   instance: PlaybackInstance | null;
@@ -102,8 +104,13 @@ export class MediaAudioPlayer implements AudioPlayer {
   private reaction: HTMLAudioElement | null = null;
   private mixTimer: Timer | undefined;
   private generation = 0;
+  private readonly getTuning: ((event: SoundEvent) => SoundTuning | null) | undefined;
 
-  constructor({ preload = true } = {}) {
+  constructor({
+    preload = true,
+    getTuning,
+  }: { preload?: boolean; getTuning?: (event: SoundEvent) => SoundTuning | null } = {}) {
+    this.getTuning = getTuning;
     if (!preload) return;
     for (const clip of Object.values(SOUND_CLIPS)) {
       const url = soundClipUrl(clip);
@@ -116,31 +123,44 @@ export class MediaAudioPlayer implements AudioPlayer {
   }
 
   /** 已点选的试听用素材原速，切换时收掉本播放器的上一声。 */
-  audition(event: SoundEvent, onComplete: (played: boolean) => void): void {
+  audition(
+    event: SoundEvent,
+    onComplete: (played: boolean) => void,
+    tuning?: SoundTuning | null,
+  ): void {
     this.stop("all");
-    this.playClip(event, undefined, onComplete);
+    this.playClip(event, undefined, onComplete, tuning);
   }
 
   private playClip(
     event: SoundEvent,
     endWithinMs?: number,
     onAuditionComplete?: (played: boolean) => void,
+    auditionTuning?: SoundTuning | null,
   ): void {
     if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return;
 
     const auditioning = onAuditionComplete !== undefined;
     const clip = SOUND_CLIPS[event];
-    const volume = clip.kind === "recording" ? (clip.volume ?? 0.3) : 1;
+    const tuning =
+      auditionTuning === undefined ? (this.getTuning?.(event) ?? null) : auditionTuning;
+    const file = tuning === null ? null : tuning.file;
+    const localFile = file !== null;
+    const volume = tuning === null ? soundClipGain(clip) : tuning.volume / 100;
     const isReaction = !auditioning && (event === "reactionOpen" || event === "reactionTick");
     if (isReaction && this.reaction !== null) {
       this.fadeOut(this.active.get(this.reaction)!, "replaced");
     }
-    const url = soundClipUrl(clip);
+    const url =
+      file === null
+        ? soundClipUrl(clip)
+        : URL.createObjectURL(new Blob([file.bytes], { type: file.type }));
     const audio = this.idle.get(url) ?? new Audio(url);
     this.idle.delete(url);
     const duck = isReaction || this.reaction === null ? 1 : REACTION_DUCK_GAIN;
     const playback: ActivePlayback = {
       url,
+      localFile,
       volume,
       scope: isReaction ? "reaction" : "presentation",
       instance: auditioning ? null : { instanceId: ++nextPlaybackId, sound: event },
@@ -158,7 +178,7 @@ export class MediaAudioPlayer implements AudioPlayer {
     // 原声拟音轻微变调。预混成品保留已编排的音高关系。
     audio.preservesPitch = false;
     audio.playbackRate =
-      clip.kind === "recording" && !auditioning ? 0.92 + Math.random() * 0.16 : 1;
+      clip.kind === "recording" && !auditioning && !localFile ? 0.92 + Math.random() * 0.16 : 1;
 
     const fail = (error: unknown) => {
       if (!this.finish(audio, playback, "failed")) return;
@@ -206,8 +226,12 @@ export class MediaAudioPlayer implements AudioPlayer {
     }
     audio.onended = null;
     audio.onerror = null;
-    if (reason === "natural" && !this.idle.has(playback.url)) this.idle.set(playback.url, audio);
-    else releaseAudio(audio);
+    if (reason === "natural" && !playback.localFile && !this.idle.has(playback.url)) {
+      this.idle.set(playback.url, audio);
+    } else {
+      releaseAudio(audio);
+      if (playback.localFile) URL.revokeObjectURL(playback.url);
+    }
     reportPlayback(playback.instance, { kind: "end", reason });
     return true;
   }
