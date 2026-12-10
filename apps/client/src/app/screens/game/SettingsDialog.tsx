@@ -14,6 +14,7 @@ import {
 } from "@app/screens/shared/GameDiagnosticDialog";
 import { Sym } from "@app/screens/shared/Sym";
 import { RoundClose } from "@app/screens/shared/RoundClose";
+import { SoundMenu } from "@app/screens/sound/SoundBoard";
 import { ConfirmDialog } from "./scroll/ConfirmDialog";
 import { VERSION } from "../../../version";
 import { TESTIDS } from "./testids";
@@ -76,6 +77,7 @@ export const SettingsDialog = memo(function SettingsDialog({
   const canChangeAutopilot = useGameStore((s) => s.seatView?.autopilotInteractive === true);
   const roomId = useNetStore((s) => s.roomId);
   const [confirmHome, setConfirmHome] = useState(false);
+  const [soundOpen, setSoundOpen] = useState(false);
   const gameId = useGameStore((s) => s.snapshot?.gameId);
   const [diagnostic, setDiagnostic] = useState<CurrentDiagnosticGame | null>(null);
   const closeDiagnostic = () => setDiagnostic(null);
@@ -97,12 +99,22 @@ export const SettingsDialog = memo(function SettingsDialog({
         </header>
         <div className="settings-options" data-peek-scroll>
           {audio && (
-            <SettingsSwitchRow
-              label="音效"
-              testid={TESTIDS.settingsSfx}
-              checked={!audio.muted}
-              onCheckedChange={audio.toggleMuted}
-            />
+            <>
+              <SettingsSwitchRow
+                label="音效"
+                testid={TESTIDS.settingsSfx}
+                checked={!audio.muted}
+                onCheckedChange={audio.toggleMuted}
+              />
+              <Button
+                data-testid={TESTIDS.settingsSoundMenu}
+                className="settings-row settings-control settings-action"
+                onClick={() => setSoundOpen(true)}
+              >
+                音效试听
+                <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
+              </Button>
+            </>
           )}
           {music !== undefined && music !== null && (
             <>
@@ -192,6 +204,7 @@ export const SettingsDialog = memo(function SettingsDialog({
         )}
         <RoundClose />
       </DialogContent>
+      {soundOpen && <SoundMenu onClose={() => setSoundOpen(false)} />}
       {warReport}
       {diagnostic !== null && diagnostic.gameId === gameId && (
         <GameDiagnosticDialog
