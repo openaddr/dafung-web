@@ -1,11 +1,10 @@
 // 组件收口:窥探牌列与单张查阅共用 ui/dialog 与 ScrollArea，牌钮走 Base UI Button。
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { getAudio } from "@app/fx/audio";
 import { useFxStore, type PeekFx } from "@app/fx/fxStore";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
@@ -13,7 +12,6 @@ import { TESTIDS } from "./testids";
 import "./peek-modal.css";
 
 // 同一份演出重挂时也只响一次，关闭后记录随演出回收。
-const playedPeeks = new WeakSet<PeekFx>();
 
 function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
   const [reading, setReading] = useState<number | null>(null);
@@ -131,11 +129,6 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
 export function PeekModal({ selfSeat }: { selfSeat: number }) {
   const peek = useFxStore((s) => (s.peek?.viewerSeat === selfSeat ? s.peek : null));
   const closePeek = useFxStore((s) => s.closePeek);
-  useEffect(() => {
-    if (peek === null || playedPeeks.has(peek)) return;
-    playedPeeks.add(peek);
-    getAudio().play("jinnangPeek");
-  }, [peek]);
   if (peek === null) return null;
   return <PeekHand key={peek.id} peek={peek} onClose={closePeek} />;
 }

@@ -54,13 +54,13 @@ function arriveSupplyCoin(playerId: string) {
   fx.removeCashFly(fly.id)?.onArrival?.();
 }
 
-it("路过己都城时门闩声在补给归账前发出", async () => {
+it("路过己都城时，补给只在银两归账后发声", async () => {
   const sounds = recordAudio();
   const { play, player } = marchToCapital(3);
   await play();
-  expect(sounds).toEqual(["diceLand", "haltLatch"]);
+  expect(sounds).toEqual(["diceLand"]);
   arriveSupplyCoin(player.id);
-  expect(sounds).toEqual(["diceLand", "haltLatch", "coin"]);
+  expect(sounds).toEqual(["diceLand", "coin"]);
 });
 
 it("正落己都城时，补给声随银两归账", async () => {

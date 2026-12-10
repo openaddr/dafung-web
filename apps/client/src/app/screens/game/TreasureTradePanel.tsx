@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，操作区沿用对局最小化与按钮。
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useMemo, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -7,7 +7,6 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { getAudio } from "@app/fx/audio";
 import {
   DialogPeekDecision,
   useDialogPeekSurface,
@@ -70,16 +69,10 @@ function TreasureTradeContent({
   const visible = open && !peek.hidden;
   const enabled = visible && interactive;
   const headingId = useId();
-  const announced = useRef(false);
   useDialogStackSlot(visible, false, peek.minimize);
   useLayoutEffect(() => {
     onDecisionVisibilityChange(visible);
   }, [onDecisionVisibilityChange, visible]);
-  useEffect(() => {
-    if (!visible || announced.current) return;
-    announced.current = true;
-    getAudio().play("scrollOpen");
-  }, [visible]);
 
   const groups = useMemo(() => {
     const byId = new Map<string, { treasure: TreasureTradeCandidate; quantity: number }>();
@@ -122,7 +115,6 @@ function TreasureTradeContent({
             const group = groups.get(id);
             if (group === undefined) throw new Error(`珍宝交易缺少所选珍宝 ${id}`);
             onIntent({ type: "selectTreasure", treasureId: group.treasure.id });
-            getAudio().play("jinnangSelect");
           }}
         >
           {Array.from(groups, ([id, { treasure, quantity }]) => (

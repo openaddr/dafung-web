@@ -14,7 +14,6 @@ import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decisions";
 import { TreasureArt } from "@app/components/card/TreasureArt";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
-import { getAudio } from "@app/fx/audio";
 import { TileThumb } from "../TileThumb";
 import { BannerShell, BannerButton } from "./BannerShell";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -73,11 +72,10 @@ function SaleCard({
   const add = () => {
     const next = options.find(({ id }) => !picked.some((asset) => asset.id === id));
     if (next === undefined) throw new Error(`已选完可变卖资产 ${id}`);
-    const result = onIntent({
+    onIntent({
       type: "addBankruptcyAsset",
       asset: { kind: next.kind, id: next.id },
     });
-    if (result?.status === "draft") getAudio().play("jinnangSelect");
   };
   const decrease = () => {
     const asset = picked.at(-1);

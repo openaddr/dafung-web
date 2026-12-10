@@ -154,7 +154,7 @@ it.each([
 });
 
 it.each([
-  { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: "jinnangAnnounce" },
+  { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: null },
   { cardId: "冲车", shieldLoss: 6, defenseLoss: 3, reward: 15, sound: "cityHit" },
 ])("$cardId 按实际扣盾与扣防播放攻城回执和战报", async (hit) => {
   const engine = makeEngine();
@@ -179,7 +179,9 @@ it.each([
       cash: hit.reward === 0 ? [] : [{ seat: 0, amount: hit.reward, kind: "damage" }],
     },
   ]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([{ op: "sound", event: hit.sound }]);
+  expect(calls.filter((call) => call.op === "sound")).toEqual(
+    hit.sound === null ? [] : [{ op: "sound", event: hit.sound }],
+  );
   expect(engine.log.find((row) => row.detail.includes(`card=${hit.cardId} victim=`))).toMatchObject(
     {
       brief: expect.stringContaining(loss),

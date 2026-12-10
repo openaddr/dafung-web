@@ -13,7 +13,6 @@ import {
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
 import { skillCategoryLabel } from "@app/components/card/skill-category-label";
-import { getAudio } from "@app/fx/audio";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import type { HeldSkill } from "@dafung/core/engine/held-skills";
@@ -51,10 +50,7 @@ function activeSkillOffer(
   }
   if (!play.canSelect) return { unavailableReason: "本座此刻不能操作" };
   return {
-    select: () => {
-      getAudio().play("jinnangSelect");
-      play.onSelect(option);
-    },
+    select: () => play.onSelect(option),
   };
 }
 

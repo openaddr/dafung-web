@@ -1,7 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useId, useLayoutEffect, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
-import { getAudio } from "@app/fx/audio";
 import {
   DialogPeekDecision,
   useDialogPeekSurface,
@@ -46,16 +45,9 @@ function CapitalPickContent({
   const previewVisible = visible && option !== null;
   useDialogStackSlot(visible, false, peek.minimize);
   const headingId = useId();
-  const announcedPoint = useRef<string | null>(null);
-  const visiblePoint = previewVisible && decision !== null ? decision.point : null;
   useLayoutEffect(() => {
     onDecisionVisibilityChange(previewVisible);
   }, [onDecisionVisibilityChange, previewVisible]);
-  useEffect(() => {
-    if (visiblePoint === null || announcedPoint.current === visiblePoint) return;
-    announcedPoint.current = visiblePoint;
-    getAudio().play("scrollOpen");
-  }, [visiblePoint]);
 
   return (
     <section

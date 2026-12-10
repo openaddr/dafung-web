@@ -102,8 +102,6 @@ export class MediaAudioPlayer implements AudioPlayer {
   private reaction: HTMLAudioElement | null = null;
   private mixTimer: Timer | undefined;
   private generation = 0;
-  private lastMarchStart: number | null = null;
-  private marchRapidCount = 0;
 
   constructor({ preload = true } = {}) {
     if (!preload) return;
@@ -132,16 +130,7 @@ export class MediaAudioPlayer implements AudioPlayer {
 
     const auditioning = onAuditionComplete !== undefined;
     const clip = SOUND_CLIPS[event];
-    let volume = clip.kind === "recording" ? (clip.volume ?? 0.3) : 1;
-    if (event === "marchStart" && !auditioning) {
-      const now = performance.now();
-      const last = this.lastMarchStart;
-      if (last !== null && now - last < 50) return;
-      this.marchRapidCount = last !== null && now - last < 600 ? this.marchRapidCount + 1 : 0;
-      this.lastMarchStart = now;
-      volume *= Math.max(0.4, 1 - this.marchRapidCount * 0.2);
-    }
-
+    const volume = clip.kind === "recording" ? (clip.volume ?? 0.3) : 1;
     const isReaction = !auditioning && (event === "reactionOpen" || event === "reactionTick");
     if (isReaction && this.reaction !== null) {
       this.fadeOut(this.active.get(this.reaction)!, "replaced");
@@ -154,10 +143,7 @@ export class MediaAudioPlayer implements AudioPlayer {
       url,
       volume,
       scope: isReaction ? "reaction" : "presentation",
-      instance:
-        auditioning || event === "jinnangSelect" || event === "lobbyJoined"
-          ? null
-          : { instanceId: ++nextPlaybackId, sound: event },
+      instance: auditioning ? null : { instanceId: ++nextPlaybackId, sound: event },
       duck,
     };
     this.active.set(audio, playback);

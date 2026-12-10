@@ -428,7 +428,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   }
   await reachVerdict(3);
   expect(signTexts(0, 1, 2)).toEqual(["魏五", "蜀四", "吴五"]);
-  expect(sounds).toEqual(["coin", "duelClash", "diceLand", "diceLand", "diceLand", "verdictChime"]);
+  expect(sounds).toEqual(["coin", "diceLand", "diceLand", "diceLand", "verdictChime"]);
   expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
   await clock.advance(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
@@ -445,7 +445,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
 
   await reachVerdict(2);
   expect(signTexts(0, 2)).toEqual(["魏二", "吴五"]);
-  expect(sounds.slice(-4)).toEqual(["duelClash", "diceLand", "diceLand", "verdictChimeLose"]);
+  expect(sounds.slice(-3)).toEqual(["diceLand", "diceLand", "verdictChimeLose"]);
   await clock.advance(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   const rows = Array.from(find(T.victoryStandings)!.querySelectorAll("li"));
@@ -478,11 +478,11 @@ it("末席破产判胜时，先播同次结算的破产仪式", async () => {
     "roundEnded@1",
     "gameOver@1",
   ]);
-  expect(sounds).toEqual(["bankrupt", "rain"]);
+  expect(sounds).toEqual(["bankrupt"]);
   expect(find(T.victoryScreen)).toBeNull();
   await clock.advance(CEREMONY.blotAtMs);
   await clock.advance(CEREMONY.coinsAtMs - CEREMONY.blotAtMs);
-  expect(sounds).toEqual(["bankrupt", "rain", "coinsBox"]);
+  expect(sounds).toEqual(["bankrupt", "coinsBox"]);
   await clock.advance(CEREMONY.settleMs - CEREMONY.coinsAtMs);
   expect(sounds.at(-1)).toBe("victoryDrum");
 });

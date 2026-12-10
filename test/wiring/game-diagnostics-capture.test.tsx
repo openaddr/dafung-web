@@ -325,10 +325,10 @@ it("卸载诊断观察时归档，正在播放的演出音效继续响", async (
   mountGame();
   const playback: AudioPlaybackEvent[] = [];
   const unsubscribe = subscribeAudioPlayback((event) => {
-    if (event.sound === "marchStart") playback.push(event);
+    if (event.sound === "cityHit") playback.push(event);
   });
   try {
-    await act(async () => getAudio().play("marchStart"));
+    await act(async () => getAudio().play("cityHit"));
     await act(async () => root!.unmount());
     root = null;
 
@@ -336,7 +336,7 @@ it("卸载诊断观察时归档，正在播放的演出音效继续响", async (
     const capture = (await loadArchivedGame(authority.gameId))?.capture;
     expect(capture?.perf?.stoppedAt).toBeNumber();
     expect(capture?.timeline?.events).toContainEqual(
-      expect.objectContaining({ kind: "audio", sound: "marchStart", stage: "start" }),
+      expect.objectContaining({ kind: "audio", sound: "cityHit", stage: "start" }),
     );
   } finally {
     unsubscribe();
@@ -615,7 +615,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   act(() => clickTestId(TESTIDS.jinnangToggle));
   expect(passButton()?.disabled).toBe(false);
   act(() => clickTestId(TESTIDS.jinnangToggle));
-  await act(async () => getAudio().play("marchStart"));
+  await act(async () => getAudio().play("cityHit"));
   Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
   try {
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
@@ -634,7 +634,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   ).toEqual([]);
   const march = backgroundTimeline?.events
     .filter((event) => event.kind === "audio")
-    .filter((event) => event.sound === "marchStart");
+    .filter((event) => event.sound === "cityHit");
   expect(march).toEqual([
     expect.objectContaining({ stage: "start", instanceId: expect.any(Number) }),
     expect.objectContaining({ stage: "end", reason: "background", instanceId: expect.any(Number) }),

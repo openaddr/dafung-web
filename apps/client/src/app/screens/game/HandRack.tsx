@@ -8,7 +8,6 @@ import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { useLongPress } from "@app/hooks/use-long-press";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
-import { getAudio } from "@app/fx/audio";
 import {
   JINNANG_CARDS,
   jinnangCardOf,
@@ -259,7 +258,6 @@ export const HandRack = memo(function HandRack({
 
   const select = (option: ChoiceOption | null) => {
     if (playWindow?.canSelect !== true) return;
-    if (option !== null) getAudio().play("jinnangSelect");
     playWindow.onSelect(option);
   };
 

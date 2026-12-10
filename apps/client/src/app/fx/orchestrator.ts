@@ -227,7 +227,7 @@ export async function present(
         await sink.showTreasureExploration(ev);
         break;
       case "bankruptCeremony":
-        // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币,三音随拍),await 到收口。
+        // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币，锣声和撒币声贴拍),await 到收口。
         await sink.bankruptCeremony(ev);
         break;
       case "sound":
@@ -257,7 +257,6 @@ export async function present(
         //      线在横幅外露段+锚点才读得出「谁打了谁」。
         //   两判据皆否 → 即发即忘(原制)。
         const dispatchLines = () => {
-          if (ev.sound !== undefined) sink.playSound(ev.sound);
           for (const l of ev.lines) sink.spawnJinnangLine(l.x1, l.y1, l.x2, l.y2);
         };
         if (deferSync) {

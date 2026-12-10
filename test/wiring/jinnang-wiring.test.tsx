@@ -217,7 +217,7 @@ it("右栏默认播报，资源互斥切换，再点当前资源恢复播报", (
   expect(el.textContent).toContain(march);
 });
 
-it("选中锦囊响轻纸扣，提交待权威回应时没有出牌声", async () => {
+it("锦囊草选及提交待权威回应时保持静默", async () => {
   using media = recordMediaPlayback();
   const { el } = startGame(
     (e) => {
@@ -236,8 +236,7 @@ it("选中锦囊响轻纸扣，提交待权威回应时没有出牌声", async (
   click(card); // 取消选中。
   click(card);
   click(q(el, TESTIDS.actionbarPlay)!);
-  const select = soundClipUrl(SOUND_CLIPS.jinnangSelect);
-  expect(media.sounds).toEqual([select, select]);
+  expect(media.sounds).toEqual([]);
   await settle();
 });
 
@@ -1851,7 +1850,7 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     await presentCommandFx(engine);
     await settle();
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
-    expect(media.sounds).toEqual([soundClipUrl(SOUND_CLIPS.jinnangAnnounce)]);
+    expect(media.sounds).toEqual([]);
 
     writeEngine((e) => armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" }));
     click(q(el, TESTIDS.jinnangToggle)!);
@@ -1868,8 +1867,7 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     if (modal == null) throw new Error("接线测试:窥探弹层未挂载(peekApplied 表现链断)");
     expect(q(modal, TESTIDS.peekCard("火烧连营"))).not.toBeNull();
     expect(q(modal, TESTIDS.peekCard("急行令"))).not.toBeNull();
-    const flip = soundClipUrl(SOUND_CLIPS.jinnangPeek);
-    expect(media.sounds).toEqual([flip]);
+    expect(media.sounds).toEqual([]);
     // 引擎侧:窥探零账本(持续窗口字段随 #575 删除,快照无此键——负向回归锁,
     // 死代码台账立案面;类型面已无此键,按 Record 探针读)
     const rawSnap = useGameStore.getState().snapshot as unknown as Record<string, unknown>;
@@ -1893,7 +1891,7 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     // 无残留:关闭即清,零复现(窥探无任何客户端状态,引擎零账本)
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
     expect(modalQ(TESTIDS.peekCard("火烧连营"))).toBeNull();
-    expect(media.sounds).toEqual([flip]);
+    expect(media.sounds).toEqual([]);
   });
 });
 

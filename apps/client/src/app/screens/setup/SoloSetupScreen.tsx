@@ -11,7 +11,6 @@ import {
 } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
-import { getAudio } from "@app/fx/audio";
 import { getMapSource } from "@app/map-sources";
 import { SegmentedSelect } from "@app/screens/shared/SegmentedSelect";
 import { Stepper } from "@app/screens/shared/Stepper";
@@ -146,7 +145,6 @@ export function SoloSetupScreen({
                   onChange={(value) => {
                     if (value === target) return;
                     setTarget(value);
-                    getAudio().play("jinnangSelect");
                   }}
                   options={TARGET_OPTIONS.map(({ value, label }) => ({
                     value,

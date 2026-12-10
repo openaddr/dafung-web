@@ -115,14 +115,12 @@ function jinnangLines(
   cardId: string,
   from: BoardPos,
   targets: readonly BoardPos[],
-  sound?: SoundEvent,
 ): PresentationEvent {
   return {
     kind: "jinnangPlayed",
     playerId,
     cardId,
     lines: targets.map((to) => ({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })),
-    ...(sound !== undefined && { sound }),
   };
 }
 
@@ -329,49 +327,6 @@ function marchEvent(
     keyframes: bakeMarchKeyframes(state.board, remainder, slot, draws),
     ...(moving === undefined ? {} : { march: moving }),
   };
-}
-
-/** 只让当前出牌或主动技的即时结果接声。合并下行的下一动作不抢本动作的宣布。 */
-function hasImmediateResolution(
-  events: readonly GameEvent[],
-  announceIndex: number,
-  selfSeat: number | null,
-): boolean {
-  for (let i = announceIndex + 1; i < events.length; i++) {
-    const ev = events[i];
-    switch (ev.kind) {
-      case "jinnangAnnounced":
-        // 识破链属于当前结算。开窗后若同批已有结果，公布判词声就够。
-        if (jinnangCardOf(ev.cardId).effect.kind !== "counter") return false;
-        break;
-      case "skillActivated":
-      case "jinnangPhaseResumed":
-      case "diceRolled":
-      case "turnEnded":
-      case "turnStarted":
-        return false;
-      case "jinnangVoided":
-        if (ev.result.kind !== "counter") return true;
-        break;
-      case "jinnangRestored":
-      case "duelResolved":
-      case "skillGained":
-      case "treasureGained":
-      case "treasureStolen":
-        return true;
-      case "propertyDamaged":
-        if (ev.impact !== null) return true;
-        break;
-      case "cashChanged":
-        if (ev.delta !== 0) return true;
-        break;
-      case "peekApplied":
-        // 窥方听翻页承接同拍公开宣布；他座仍可听到宣布。
-        if (ev.viewerSeat === selfSeat) return true;
-        break;
-    }
-  }
-  return false;
 }
 
 // ─────────────────────── 主提取 ───────────────────────
@@ -586,7 +541,6 @@ export function extractBatchEvents(
           };
           events_.push({ kind: "marchReadout", readout: arrivalReport });
         }
-        if (capitalHalt) events_.push({ kind: "sound", event: "haltLatch" });
         if (ownCapital) events_.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
         cursors.marchInspection = null;
         cursors.marchRoll = null;
@@ -761,15 +715,6 @@ export function extractBatchEvents(
       case "jinnangAnnounced": {
         // 指示线标出目标，右栏回执列出出牌者和锦囊。
         const seat = eventSeat(state.players, ev);
-        const followsCounterResult =
-          previous?.kind === "jinnangVoided" &&
-          previous.result.kind === "counter" &&
-          previous.cardId === ev.cardId &&
-          previous.seat === seat;
-        const sound =
-          followsCounterResult || hasImmediateResolution(events, i, selfSeat)
-            ? undefined
-            : "jinnangAnnounce";
         // 识破的指示线由实际结算事件发出。
         const targets =
           ev.reaction === true
@@ -783,9 +728,9 @@ export function extractBatchEvents(
                     return tokenAnchor(s);
                   });
         if (targets.length > 0) {
-          events_.push(jinnangLines(tokens[seat].id, ev.cardId, tokenAnchor(seat), targets, sound));
+          events_.push(jinnangLines(tokens[seat].id, ev.cardId, tokenAnchor(seat), targets));
         }
-        note(targets.length === 0 ? sound : undefined);
+        note();
         break;
       }
       case "skillActivated": {
@@ -798,7 +743,7 @@ export function extractBatchEvents(
           playerId: state.players[seat].id,
           lines: [{ x1: anchor.x, y1: anchor.y, x2: target.x, y2: target.y }],
         });
-        note(hasImmediateResolution(events, i, selfSeat) ? undefined : "jinnangAnnounce");
+        note();
         break;
       }
       case "skillFired":

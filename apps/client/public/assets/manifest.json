@@ -176,7 +176,10 @@
     "license": "CC0",
     "author": "Opticreep (Freesound,「Rain (Field Recording)」lq ogg 预览直链)",
     "fetched_at": "2026-10-14",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-10",
+    "retired_reason": "出局仪式收口为倒旗锣声和撒币声"
   },
   "treasure:seal": {
     "path": "assets/treasures/treasure-seal.webp",
@@ -200,7 +203,10 @@
     "license": "CC0",
     "author": "hollandm (Freesound,「Woodblock-hard.wav」lq ogg 预览直链)",
     "fetched_at": "2026-10-29",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-10",
+    "retired_reason": "拼点声音集中在签面落定和判词"
   },
   "audio:verdict-chime": {
     "path": "assets/audio/audio-verdict-chime.ogg",
@@ -446,7 +452,10 @@
     "license": "CC0",
     "author": "Rudmer_Rotteveel (Freesound,「Sliding_Wooden_Cabinet_Door_2 (of 2)」lq ogg 预览直链)",
     "fetched_at": "2026-11-26",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-10",
+    "retired_reason": "行军起步留白"
   },
   "audio:wood-latch": {
     "path": "assets/audio/audio-wood-latch.ogg",

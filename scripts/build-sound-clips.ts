@@ -89,22 +89,13 @@ function mixRecording(
 
 const guqin = { id: "audio:guqin", lowAt: 3.168, highAt: 1.168 } as const;
 
-// C4 实录移调为 D4、F4、A4，起兵与称帝共用短句。
-const campaignMotif = [
-  { semitones: 2, offset: 0, duration: 0.153, releaseMs: 48 },
-  { semitones: 5, offset: 0.125, duration: 0.173, releaseMs: 55 },
-  { semitones: 9, offset: 0.275, duration: 0.395, releaseMs: 122 },
-];
+const campaignHornDuration = 0.5;
 
-function playCampaignMotif(output: Float32Array, offset: number, gain: number) {
-  for (const note of campaignMotif) {
-    mixRecording(output, "audio:horn-note", 0.054, note.duration, gain, {
-      offset: offset + note.offset,
-      speed: 2 ** (note.semitones / 12),
-      lowPassHz: 5300,
-      releaseMs: note.releaseMs,
-    });
-  }
+function playCampaignHorn(output: Float32Array, offset: number, gain: number) {
+  mixRecording(output, "audio:horn-note", 0.026, campaignHornDuration, gain, {
+    offset,
+    releaseMs: 142,
+  });
 }
 
 function verdictChime(speeds: readonly number[], targetRms: number) {
@@ -126,33 +117,26 @@ function verdictChime(speeds: readonly number[], targetRms: number) {
 }
 
 const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
-  gameStart: () => render(0.67, (out) => playCampaignMotif(out, 0, 1.78)),
+  gameStart: () => render(campaignHornDuration, (out) => playCampaignHorn(out, 0, 1.78)),
   victoryDrum: () =>
     render(0.39, (out) => {
       mixRecording(out, "audio:bass-drum", 0.055, 0.39, 0.54, { releaseMs: 100 });
     }),
-  victory: () =>
-    render(0.794, (out) => {
+  victory: () => {
+    const hornAt = 0.124;
+    return render(hornAt + campaignHornDuration, (out) => {
       mixRecording(out, "audio:stamp-seal", 0.284, 0.178, 0.85);
-      playCampaignMotif(out, 0.124, 2.45);
-    }),
-  marchStart: () =>
-    render(0.1, (out) => {
-      mixRecording(out, "audio:wood-slide", 0.205, 0.1, 0.46, { lowPassHz: 3700 });
-      mixRecording(out, "audio:wood-latch", 0.002, 0.043, 0.08, { offset: 0.04, lowPassHz: 2000 });
-    }),
-  haltLatch: () =>
-    render(0.182, (out) => {
-      mixRecording(out, "audio:wood-latch", 0.001, 0.182, 0.22, { lowPassHz: 3000, releaseMs: 50 });
-    }),
+      playCampaignHorn(out, hornAt, 2.45);
+    });
+  },
   pay: () =>
     render(0.204, (out) => {
-      mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.37, {
+      mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.09, {
         speed: 0.86,
         lowPassHz: 1580,
         releaseMs: 58,
       });
-      mixRecording(out, "audio:coins-shake", 0.408, 0.145, 0.32, {
+      mixRecording(out, "audio:coins-shake", 0.408, 0.145, 1.25, {
         offset: 0.041,
         speed: 0.8,
         lowPassHz: 1740,
@@ -166,7 +150,7 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
   cashTransfer: () =>
     render(0.17, (out) => {
-      mixRecording(out, "audio:coin", 0.552, 0.15, 0.65);
+      mixRecording(out, "audio:coin", 0.552, 0.15, 0.79);
       mixRecording(out, "audio:coins-shake", 0.392, 0.125, 0.065, { offset: 0.045 });
     }),
   upgrade: () =>
@@ -224,18 +208,6 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     render(0.145, (out) => {
       mixRecording(out, "audio:scroll-unroll", 0.327, 0.145, 1.53);
     }),
-  jinnangSelect: () =>
-    render(0.05, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 2.385, 0.05, 0.22, { releaseMs: 20 });
-      mixRecording(out, "audio:scroll-unroll", 1.588, 0.044, 0.16, {
-        offset: 0.006,
-        releaseMs: 19,
-      });
-    }),
-  jinnangAnnounce: () =>
-    render(0.23, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 1.551, 0.23, 1.33);
-    }),
   jinnangCountered: () =>
     render(0.127, (out) => {
       mixRecording(out, "audio:metal-clasp", 0.131, 0.06, 0.26, { lowPassHz: 6400, releaseMs: 19 });
@@ -250,15 +222,6 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
         speed: 1.37,
         releaseMs: 59,
       });
-    }),
-  jinnangPeek: () =>
-    render(0.24, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 1.236, 0.17, 1.6);
-      mixRecording(out, "audio:scroll-unroll", 0.827, 0.102, 1.65, { offset: 0.127 });
-    }),
-  lobbyJoined: () =>
-    render(0.104, (out) => {
-      mixRecording(out, "audio:wood-latch", 0.001, 0.104, 0.145, { speed: 0.82, lowPassHz: 2300 });
     }),
   reconnectFailure: () =>
     render(0.185, (out) => {

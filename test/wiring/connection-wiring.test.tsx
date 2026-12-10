@@ -767,7 +767,6 @@ it("原座重连保持同窗暂收，重开按校准后的权威截止时刻提�
 });
 
 it("联机大厅使用地图默认值，开局接受后等待权威首份棋局切屏", async () => {
-  const sounds = recordAudio();
   const createRequests: unknown[] = [];
   const startRequests: unknown[] = [];
   const response = Promise.withResolvers<Response>();
@@ -788,12 +787,9 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   await click(LID.create);
   expect(createRequests).toEqual([{ seats: 2 }]);
   expect(container.textContent).toContain("目标身价按地图默认");
-  expect(sounds).toEqual([]);
   await act(async () => sockets[0]!.open());
-  expect(sounds).toEqual([]);
   await act(async () => sockets[0]!.lobby());
   expect(container.textContent).toContain(`地图默认 ${DATA.targetNetWorth} 两`);
-  expect(sounds).toEqual(["lobbyJoined"]);
 
   await click(LID.start);
   expect(startRequests).toEqual([{ roomId: ROOM.roomId, seatToken: "host-seat" }]);
@@ -830,7 +826,6 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
     });
   });
   expect(useGameStore.getState().screen).toBe("game");
-  expect(sounds).toEqual(["lobbyJoined"]);
 });
 
 it("入房校准后播放房间配乐，断线停音乐并提示重连失败", async () => {
@@ -867,10 +862,7 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   expect(played).toHaveLength(0);
   await act(async () => sockets[0]!.lobby());
   await act(async () => sockets[0]!.lobby());
-  expect(played.map(({ src }) => src)).toEqual([
-    BACKGROUND_MUSIC_TRACKS.room,
-    "/assets/audio/playback/lobby-joined.ogg",
-  ]);
+  expect(played.map(({ src }) => src)).toEqual([BACKGROUND_MUSIC_TRACKS.room]);
   const roomMusic = played[0].element;
   expect(roomMusic.loop).toBe(true);
   using pauseRoomMusic = spyOn(roomMusic, "pause");
@@ -880,7 +872,6 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   expect(pauseRoomMusic).toHaveBeenCalledTimes(1);
   expect(played.map(({ src }) => src)).toEqual([
     BACKGROUND_MUSIC_TRACKS.room,
-    "/assets/audio/playback/lobby-joined.ogg",
     "/assets/audio/playback/reconnect-failure.ogg",
   ]);
   const previousScreenCue = played.at(-1)!.element;
