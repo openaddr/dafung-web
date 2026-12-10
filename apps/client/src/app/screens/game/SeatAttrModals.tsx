@@ -3,10 +3,9 @@ import { Button } from "@base-ui/react/button";
 import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
+import type { HeldTreasureGroup } from "@app/components/card/treasure-catalog";
 import { SkillResourcePanel } from "./SkillResourcePanel";
 import { TESTIDS } from "./testids";
-
-type Treasure = WarlordDetails["treasures"][number];
 
 export function SeatSkills({
   heldSkills,
@@ -23,38 +22,32 @@ export function SeatSkills({
 }
 
 export function SeatTreasures({
-  treasures,
-  selected,
+  groups,
+  selectedId,
   onSelect,
 }: {
-  treasures: readonly Treasure[];
-  selected: Treasure | undefined;
-  onSelect: (name: string) => void;
+  groups: readonly HeldTreasureGroup[];
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
 }) {
-  const groups = new Map<string, { treasure: Treasure; count: number }>();
-  for (const treasure of treasures) {
-    const group = groups.get(treasure.name);
-    if (group === undefined) groups.set(treasure.name, { treasure, count: 1 });
-    else group.count++;
-  }
   return (
     <div data-testid={TESTIDS.seatGemModal}>
-      {selected === undefined ? (
+      {groups.length === 0 ? (
         <div className="zl-empty">
           <SealEmpty char="宝" note="库中尚空" title="暂无珍宝" />
         </div>
       ) : (
         <div className="zl-asset-shelf">
-          {[...groups.values()].map(({ treasure, count }) => (
+          {groups.map(({ id, treasure, quantity }) => (
             <Button
-              key={treasure.name}
+              key={id}
               type="button"
               className="zl-treasure"
-              aria-label={`查看${treasure.name}，${count} 件`}
-              aria-pressed={treasure.name === selected.name}
-              onClick={() => onSelect(treasure.name)}
+              aria-label={`查看${treasure.name}，${quantity} 件`}
+              aria-pressed={id === selectedId}
+              onClick={() => onSelect(id)}
             >
-              <TreasureCardFace treasure={treasure} quantity={count} />
+              <TreasureCardFace treasure={treasure} quantity={quantity} />
             </Button>
           ))}
         </div>

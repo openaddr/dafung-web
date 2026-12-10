@@ -1158,6 +1158,37 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
   });
 });
 
+it("玩家详情保留仍持有的珍宝选择，失去最后一件后重获也不跳回", async () => {
+  const [firstWine, secondWine] = TREASURE_DECK.filter(({ name }) => name === "浊酒");
+  const { el, plant, snap } = startGame([
+    { kind: "giveTreasure", seat: 0, treasures: [SMALL_HU, firstWine, secondWine] },
+  ]);
+  click(q(el, TESTIDS.topbarOverview)!);
+  await settle();
+  const overview = docQ(TESTIDS.warlordsOverview)!;
+  click(overview.querySelector(`[aria-label="查看${snap().players[0].guohao}的详情"]`)!);
+  click(
+    Array.from(overview.querySelectorAll('[role="tab"]')).find(
+      (tab) => tab.textContent === "珍宝",
+    )!,
+  );
+  const shelf = q(overview, TESTIDS.seatGemModal)!;
+  const selected = () =>
+    shelf.querySelector('button[aria-pressed="true"]')?.getAttribute("aria-label");
+  expect(selected()).toBe("查看浊酒，2 件");
+
+  plant({ kind: "giveTreasure", seat: 0, treasures: [SMALL_HU, secondWine] });
+  expect(selected()).toBe("查看浊酒，1 件");
+  plant({ kind: "giveTreasure", seat: 0, treasures: [SMALL_HU] });
+  expect(selected()).toBe("查看小斛，1 件");
+  plant({ kind: "giveTreasure", seat: 0, treasures: [SMALL_HU, firstWine] });
+  expect(selected()).toBe("查看小斛，1 件");
+  plant({ kind: "giveTreasure", seat: 0, treasures: [] });
+  expect(selected()).toBeUndefined();
+  plant({ kind: "giveTreasure", seat: 0, treasures: [SMALL_HU, firstWine] });
+  expect(selected()).toBe("查看浊酒，1 件");
+});
+
 it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢复战报滚动", async () => {
   const { el, engine, plant, snap } = startGame();
   const capital = engine.board.at(snap().players[0].capitalIndex);

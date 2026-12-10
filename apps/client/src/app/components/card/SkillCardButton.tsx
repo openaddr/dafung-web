@@ -1,9 +1,9 @@
 // 组件收口：技能牌复用 Base UI Button 与轻点、长按手势。
 import { Button } from "@base-ui/react/button";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
-import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { useRef, type ComponentPropsWithoutRef } from "react";
 import { MatchSkillCardFace, type SkillCardProps } from "./MatchSkillCardFace";
+import { skillCategoryLabel } from "./skill-category-label";
 
 type CardPress = (trigger: HTMLElement) => void;
 

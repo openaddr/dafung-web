@@ -67,7 +67,7 @@ export function JinnangTargetReading({
         data-testid={TESTIDS.jinnangTargetCard}
         data-hand-index={handIndex}
         role="group"
-        aria-label={`${cardId}，手牌第 ${handIndex + 1} 张`}
+        aria-label={cardId}
       />
       <div className="match-target-card-copy">
         <JinnangReading cardId={cardId} />

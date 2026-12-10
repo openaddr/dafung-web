@@ -21,6 +21,12 @@
 }
 
 .skill-cards {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.skill-card-row {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;

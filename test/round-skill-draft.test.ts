@@ -85,7 +85,7 @@ it("额外回合仍属原轮，自动选定席等齐二选一后共同习得，�
     for (const id of ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"])
       game.gainSkill(seat, id);
   }
-  setJinnangPiles(game, ["识破诡计", "攻坚令", "急行令"], []);
+  setJinnangPiles(game, ["识破诡计", "临阵磨枪", "急行令"], []);
   giveJinnang(game, last, ["挟天子以令诸侯"]);
   game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯", handIndex: 0 });
   game.endTurn();

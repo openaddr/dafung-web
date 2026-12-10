@@ -800,7 +800,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     const target = 1 - active;
     giveJinnang(e, active, ["兵粮寸断"]);
     giveJinnang(e, target, ["急行令"]);
-    setJinnangPiles(e, ["攻坚令", "横征暴敛"], []);
+    setJinnangPiles(e, ["临阵磨枪", "横征暴敛"], []);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     const replica = seatReplicaForTest(e, active);
     submitAndFold(e, replica, active, { type: "useJinnang", cardId: "兵粮寸断" });
@@ -1184,14 +1184,14 @@ describe("折叠投影器 · 城池族", () => {
     expect(submit({ type: "endDecision" })).toEqual([]);
   });
 
-  it("攻坚令叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {
+  it("临阵磨枪叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     const own = MAP.board.at(1);
     const other = MAP.board.at(2);
     grantProperty(e, 0, own.propertyId, 1);
     grantProperty(e, 1, other.propertyId, 1);
-    giveJinnang(e, 0, ["攻坚令", "攻坚令", "火烧连营"]);
+    giveJinnang(e, 0, ["临阵磨枪", "临阵磨枪", "火烧连营"]);
     giveJinnang(e, 1, ["布防", "识破诡计"]);
     const replica = seatReplicaForTest(e, 1);
     const submit = (command: GameCommand) => submitAndFold(e, replica, 1, command);
@@ -1204,8 +1204,8 @@ describe("折叠投影器 · 城池族", () => {
     });
     expect(replica.snapshot.pendingReaction).toBeNull();
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    submit({ type: "useJinnang", cardId: "攻坚令" });
-    submit({ type: "useJinnang", cardId: "攻坚令" });
+    submit({ type: "useJinnang", cardId: "临阵磨枪" });
+    submit({ type: "useJinnang", cardId: "临阵磨枪" });
 
     for (const { snapshot } of [replica, seatReplicaForTest(e, 1)]) {
       expect(snapshot.cityDamageBonus).toBe(2);

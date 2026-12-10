@@ -9,7 +9,7 @@ export interface TileVisualState {
   ownerColorIndex: number | null;
   ownerGuohao: string | null;
   level: number | null;
-  capitalColorIndex: number | null;
+  isCapital: boolean;
   isActive: boolean;
   /** 选都阶段已被选。 */
   isTaken: boolean;
@@ -51,7 +51,7 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       ownerColorIndex: owner?.colorIndex ?? null,
       ownerGuohao: owner?.guohao ?? null,
       level: owner?.level ?? null,
-      capitalColorIndex: capital?.colorIndex ?? null,
+      isCapital: owner !== null && capital !== null,
       isActive: false,
       isTaken: false,
       isSelectable: false,
@@ -76,10 +76,17 @@ export function cityBurnTurnsRemaining(progress: number): number {
 
 export function cityAccessibleDescription(
   { tier, state }: CityScene,
-  { isSeatLocation, isCityPicked, firePreview, reactionTarget }: TileVisualState = state,
+  {
+    isSeatLocation,
+    isSeatHolding,
+    isCityPicked,
+    firePreview,
+    reactionTarget,
+  }: TileVisualState = state,
 ): string {
   const parts = [Theme.cityTierNames[tier]];
   if (isSeatLocation) parts.push("当前所选棋子所在城");
+  if (isSeatHolding) parts.push("当前所选席位名下城池");
   if (firePreview !== null && isCityPicked) parts.push("火源");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
   if (firePreview === "affected") parts.push("将受火焰伤害");
@@ -88,9 +95,8 @@ export function cityAccessibleDescription(
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("行军暂驻，等待拦检");
   if (state.level === null) return [...parts, "无主"].join("，");
-  const capital = state.capitalColorIndex !== null;
   parts.push(
-    capital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",
+    state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",
     state.level + " 级",
     "防御 " + state.defense + "／" + fullDefenseOf(state.level),
     "护盾 " + state.shieldPoints,

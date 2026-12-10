@@ -208,7 +208,7 @@ export type PropertyShieldChangedBody = {
   | { reason: "granted"; shield: CityShield }
   | { reason: "expired" | "ownershipChanged"; shield: null }
 );
-/** 攻坚令的回合加成，seat 为当前行动者。 */
+/** 临阵磨枪的回合加成，seat 为当前行动者。 */
 export interface CityDamageBonusChangedBody {
   kind: "cityDamageBonusChanged";
   bonus: number;

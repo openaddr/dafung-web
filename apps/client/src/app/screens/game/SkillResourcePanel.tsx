@@ -12,6 +12,7 @@ import {
   captureSkillCardReadingOrigin,
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
+import { skillCategoryLabel } from "@app/components/card/skill-category-label";
 import { getAudio } from "@app/fx/audio";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
@@ -108,6 +109,8 @@ export function SkillResourcePanel({
     const card = heldSkillCardState(held, round);
     return { card, offer: readOnly ? null : activeSkillOffer(card.skill, play) };
   });
+  const activeCards = cards.filter(({ card }) => isActiveSkill(card.skill));
+  const passiveCards = cards.filter(({ card }) => !isActiveSkill(card.skill));
   const reading = cards.find(({ card }) => card.skill.id === readingId);
   const inspected = cards.find(({ card }) => card.skill.id === inspection?.skillId);
   if (readingId !== undefined && reading === undefined) setReadingId(undefined);
@@ -140,36 +143,46 @@ export function SkillResourcePanel({
           </div>
         )}
         <div className="skill-cards" data-testid={TESTIDS.heldSkills} hidden={showingReading}>
-          {cards.map(({ card, offer }) => {
-            const { skill } = card;
-            const inspect = (trigger: HTMLElement) =>
-              setInspection({
-                skillId: skill.id,
-                origin: captureSkillCardReadingOrigin(trigger, { includeMatchPanel: true }),
-              });
+          {[activeCards, passiveCards].map((group) => {
+            if (group.length === 0) return null;
+            const category = skillCategoryLabel(group[0].card.skill);
             return (
-              <SkillCardButton
-                {...card}
-                key={skill.id}
-                className="skill-resource-card"
-                data-ready={offer?.select !== undefined}
-                data-testid={TESTIDS.skillCard(skill.id)}
-                aria-haspopup={readOnly ? "dialog" : undefined}
-                unavailableReason={offer?.unavailableReason}
-                onTap={
-                  readOnly
-                    ? inspect
-                    : (trigger) => {
-                        shelfReturn.current = {
-                          ...captureSkillCardReadingOrigin(trigger, { includeMatchPanel: true }),
-                          entered: false,
-                        };
-                        if (offer?.select !== undefined) offer.select();
-                        else setReadingId(skill.id);
+              <section className="skill-card-row" key={category} aria-label={category}>
+                {group.map(({ card, offer }) => {
+                  const { skill } = card;
+                  const inspect = (trigger: HTMLElement) =>
+                    setInspection({
+                      skillId: skill.id,
+                      origin: captureSkillCardReadingOrigin(trigger, { includeMatchPanel: true }),
+                    });
+                  return (
+                    <SkillCardButton
+                      {...card}
+                      key={skill.id}
+                      className="skill-resource-card"
+                      data-ready={offer?.select !== undefined}
+                      data-testid={TESTIDS.skillCard(skill.id)}
+                      aria-haspopup={readOnly ? "dialog" : undefined}
+                      unavailableReason={offer?.unavailableReason}
+                      onTap={
+                        readOnly
+                          ? inspect
+                          : (trigger) => {
+                              shelfReturn.current = {
+                                ...captureSkillCardReadingOrigin(trigger, {
+                                  includeMatchPanel: true,
+                                }),
+                                entered: false,
+                              };
+                              if (offer?.select !== undefined) offer.select();
+                              else setReadingId(skill.id);
+                            }
                       }
-                }
-                onLongPress={inspect}
-              />
+                      onLongPress={inspect}
+                    />
+                  );
+                })}
+              </section>
             );
           })}
         </div>

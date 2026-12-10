@@ -1,7 +1,7 @@
 // 城池图稿用于 Canvas 贴图源及单独的城池缩略图，交互触区由 BoardCityTargets 承接。
 import { memo, useId } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import { CityBurningBadge } from "./CityBurningBadge";
 import { CITY_PLAQUE, cityPlaqueSize } from "./city-art";
 import type { CityScene, TileVisualState } from "./city-scene";
@@ -74,20 +74,18 @@ function StonePlinth({ state, highlight }: { state: TileVisualState; highlight: 
 function NamePlaque({
   name,
   state,
-  capital,
   highlight,
 }: {
   name: string;
   state: TileVisualState;
-  capital: boolean;
   highlight: CityHighlight;
 }) {
   const { ownerColorIndex, level, defense, shieldPoints } = state;
-  const seat = ownerColorIndex === null ? null : playerSealPaint(ownerColorIndex);
+  const seat = ownerColorIndex === null ? null : playerColor(ownerColorIndex);
   const fire = highlight === "own" || highlight === "affected";
   const focus = highlight === "focus";
-  const fill = fire ? colors.firePlaque : focus ? colors.focusedPlaque : seat?.fill;
-  const ink = fire ? colors.fireInk : focus ? colors.focusedInk : seat?.ink;
+  const fill = fire ? colors.firePlaque : focus ? colors.focusedPlaque : colors.neutralPlaque;
+  const ink = fire ? colors.fireInk : focus ? colors.focusedInk : colors.neutralInk;
   const { width, fontSize } = cityPlaqueSize(name, seat !== null);
   const { y, radius, ownedNameHeight, barHeight } = CITY_PLAQUE;
   const frame = {
@@ -100,46 +98,26 @@ function NamePlaque({
   return (
     <g>
       <rect {...frame} y={y + 2} fill={rgba(Theme.bgDeep, 0.28)} />
-      <rect {...frame} fill={rgba(fill ?? colors.neutralPlaque)} />
+      <rect {...frame} fill={rgba(fill)} />
       {level !== null && defense !== null && (
         <CityDefenseBar width={width} defense={defense} level={level} shieldPoints={shieldPoints} />
       )}
       <rect
         {...frame}
         fill="none"
-        stroke={rgba(capital ? colors.capitalOuterEdge : colors.plaqueEdge, capital ? 1 : 0.65)}
-        strokeWidth={capital ? 4 : 1.5}
+        stroke={rgba(colors.plaqueEdge, seat === null ? 0.65 : 1)}
+        strokeWidth={seat === null ? 1.5 : 7}
       />
-      {capital ? (
-        <rect
-          x={frame.x + 1}
-          y={y + 1}
-          width={frame.width - 2}
-          height={frame.height - 2}
-          rx={radius - 1}
-          fill="none"
-          stroke={rgba(colors.capitalEdge)}
-          strokeWidth={2}
-        />
-      ) : null}
+      {seat !== null && <rect {...frame} fill="none" stroke={rgba(seat)} strokeWidth={4.5} />}
       <text
         y={y + 18}
         textAnchor="middle"
         fontFamily="var(--font-deco)"
         fontSize={fontSize}
-        fill={rgba(ink ?? colors.neutralInk)}
+        fill={rgba(ink)}
       >
         {name}
       </text>
-      {seat === null ? null : fire || focus ? (
-        <rect x={-11} y={y + 21} width={22} height={3.5} rx={1.75} fill={rgba(seat.fill)} />
-      ) : (
-        <path
-          d={seat.mark}
-          transform={`translate(-11 ${y + 20}) scale(1.8 1.2)`}
-          fill={rgba(seat.markInk)}
-        />
-      )}
     </g>
   );
 }
@@ -167,10 +145,10 @@ function CityDefenseBar({
     fontFamily: "var(--font-wenkai)",
     fontSize: 23,
     stroke: rgba(Theme.bgDeep),
-    strokeWidth: 2.2,
+    strokeWidth: 2.8,
     paintOrder: "stroke",
   };
-  const labelInset = 6;
+  const labelInset = 7;
   return (
     <g data-city-defense-bar data-defense={defense} pointerEvents="none">
       <defs>
@@ -217,6 +195,19 @@ function CityDefenseBar({
   );
 }
 
+/** 金色燕尾旗在城匾右上，避开左侧燃烧读数和城楼两侧的棋子。 */
+export function CapitalFlag() {
+  const gold = rgba(Theme.goldBright);
+  const ink = rgba(Theme.bgDeep);
+  return (
+    <g transform="translate(50 -9)" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M0 -3V28" stroke={ink} strokeWidth={5.5} />
+      <path d="M0 -3V28" stroke={gold} strokeWidth={2.5} />
+      <path d="M0 0H18L13 9l5 9H0Z" fill={gold} stroke={ink} strokeWidth={3} />
+    </g>
+  );
+}
+
 const CANDIDATE_SEAL_CHARS = ["", "壹", "贰", "叁"] as const;
 
 function CandidateSeal({ order }: { order: number }) {
@@ -252,13 +243,13 @@ export const Tile = memo(function Tile({
   state,
   rasterSource = false,
 }: CityScene & { rasterSource?: boolean }) {
-  const capital = state.capitalColorIndex !== null;
-  const focus = state.isSeatHolding || state.isSeatLocation || state.reactionTarget !== null;
+  const focus = state.isSeatHolding || state.reactionTarget !== null;
   const highlight: CityHighlight =
     state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null);
   const outlined =
-    highlight === null &&
-    (state.isActive || state.isCityPicked || state.capitalCandidateOrder !== null);
+    (highlight === null && state.isActive) ||
+    ((highlight === null || highlight === "focus") &&
+      (state.isCityPicked || state.capitalCandidateOrder !== null));
   return (
     <g
       data-city-art={rasterSource ? tile.index : undefined}
@@ -277,7 +268,8 @@ export const Tile = memo(function Tile({
         />
       ) : null}
       <StonePlinth state={state} highlight={highlight} />
-      <NamePlaque name={tile.name} state={state} capital={capital} highlight={highlight} />
+      <NamePlaque name={tile.name} state={state} highlight={highlight} />
+      {!rasterSource && state.isCapital && <CapitalFlag />}
       {!rasterSource && state.fireMarks > 0 ? (
         <CityBurningBadge name={tile.name} progress={state.fireProgress} />
       ) : null}

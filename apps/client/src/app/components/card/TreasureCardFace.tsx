@@ -4,7 +4,7 @@ import type { TreasureDef } from "@dafung/core/engine/treasures";
 import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
 import { MATCH_CARD_ART_ATLAS } from "./jinnang-art";
 import { TreasureArt } from "./TreasureArt";
-import { treasureArtId } from "./treasure-art";
+import { treasureCatalogEntryOf } from "./treasure-catalog";
 import "./treasure-card-face.css";
 
 const V27_TREASURE_IMAGES = new Set([
@@ -23,7 +23,7 @@ const V27_TREASURE_IMAGES = new Set([
 ]);
 
 function TreasureIllustration({ treasure }: { treasure: TreasureDef }) {
-  const id = treasureArtId(treasure.id);
+  const { id } = treasureCatalogEntryOf(treasure.id);
   if (id === "zhuojiu" || id === "seal") {
     return (
       <MatchCardAtlasArt

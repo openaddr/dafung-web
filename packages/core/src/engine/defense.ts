@@ -106,7 +106,7 @@ function applyDefenseRestoration(
   return delta;
 }
 
-/** 当前行动者可叠加攻坚令，加成持续到实际回合收尾。 */
+/** 临阵磨枪的加成可叠加，持续到当前行动者的实际回合收尾。 */
 export function setCityDamageBonus(g: GameEngine, bonus: number): void {
   g.cityDamageBonus = bonus;
   emitGameEvent(g, g.activeIndex, { kind: "cityDamageBonusChanged", bonus });

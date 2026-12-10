@@ -23,25 +23,17 @@
   top: 0;
 }
 
-/* 跨 svg 引用的 defs 载体(光晕挖孔 mask;渐变引用 CityDefs 单源) */
+/* 跨 svg 引用的选都候选金盘挖孔。 */
 .bv-amb-defs {
   position: absolute;
   width: 0;
   height: 0;
 }
 
-.bv-amb-capital-glow,
 .bv-amb-mine-halo,
 .bv-amb-token-ring {
   display: block;
   overflow: visible;
-}
-
-/* 都城光晕(原 Tile 内 bv-pulse-glow 脉动原样):渐变亮心被城台形 mask 挖孔,
-   观感=原「亮心被城台遮挡、只露外圈」。 */
-.bv-amb-capital-glow {
-  --breath-hi: 0.85;
-  animation: fx-breathe var(--dur-ambient) var(--ease-sine) infinite;
 }
 
 /* 自机微光呼吸(原 board.css bv-mine-halo 原样) */
@@ -68,8 +60,8 @@
 }
 
 /* 选都候选脉冲(架构体检 B 批出底板,原 board.css bv-select-pulse 原样迁层):
-   可选城=金盘+描边金环双通道呼吸(与席位格金圈同拍)。金盘带 capital 同款挖孔
-   mask(复刻原「金盘垫在卡面之下、只露边缘」的 z 序观感),环叠卡面之上同原位。
+   可选城=金盘+描边金环双通道呼吸(与席位格金圈同拍)。金盘挖孔只露外缘，
+   描边金环叠在城台上。
    动画挂 svg 根(#1140:曾挂 circle/rect 子件,SVG 子件拿不到合成器,呼吸逐帧
    重绘脏矩形连坐 .bv-stack 城池像素;盘/环同拍同 keyframes,透明度乘法下
    「根动画+子件不透明」与「子件各自动画」合成逐像素等价)。RM 静态钉中程
@@ -88,7 +80,6 @@
 
 /* 减少动态效果时，光晕停在可辨的静态档。 */
 @media (prefers-reduced-motion: reduce) {
-  .bv-amb-capital-glow,
   .bv-amb-mine-halo {
     animation: none;
     opacity: 0.6;

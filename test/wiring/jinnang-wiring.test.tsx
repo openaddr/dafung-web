@@ -653,8 +653,11 @@ it("顶部定位与玩家查阅各走入口，切席和分类后恢复正文位�
   const overview = () => q(document, TESTIDS.warlordsOverview);
   const player = snap().players[2];
   const locate = q(el, TESTIDS.seatLocate(2))!;
+  const location = el.querySelector('#board-wrap [role="status"]')!;
+  expect(location.textContent).toBe("");
   click(locate);
   expect(locate.getAttribute("aria-pressed")).toBe("true");
+  expect(location.textContent).toBe(`${player.guohao} · ${engine.board.at(player.position).name}`);
   expect(overview()).toBeNull();
   expect(
     el
@@ -669,6 +672,7 @@ it("顶部定位与玩家查阅各走入口，切席和分类后恢复正文位�
   ).toBe(true);
   click(locate);
   expect(locate.getAttribute("aria-pressed")).toBe("false");
+  expect(location.textContent).toBe("");
   click(q(el, TESTIDS.topbarOverview)!);
   for (const [seat, player] of snap().players.entries()) {
     expect(q(overview()!, TESTIDS.warlordsHand(seat))?.textContent).toBe(
@@ -1097,7 +1101,18 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
 
 it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一张", async () => {
   const previousServer = getServerBase();
-  const room = await openHeadlessTestRoom();
+  const hand = [
+    "兵粮寸断",
+    "火烧连营",
+    "兵粮寸断",
+    "军情密探",
+    "识破诡计",
+    "随机应变",
+    "半路杀出",
+    "布防",
+    "横征暴敛",
+  ];
+  const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, hand));
   try {
     const el = await mountOnlineJinnang(room);
     const confirm = () => q(el, TESTIDS.actionbarTarget)!;
@@ -1110,7 +1125,19 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     ];
     const snap = () => useGameStore.getState().snapshot!;
 
+    const displayedSlots = () =>
+      Array.from(q(el, TESTIDS.jinnangHand)!.querySelectorAll("[data-hand-index]"), (card) =>
+        card.getAttribute("data-hand-index"),
+      );
+
     click(toggle());
+    expect(displayedSlots()).toEqual(["3", "0", "2", "8", "1", "7", "5", "4", "6"]);
+    expect(twins().map((card) => card.getAttribute("aria-label"))).toEqual([
+      "兵粮寸断，第 2 张",
+      "兵粮寸断，第 3 张",
+    ]);
+    click(twins()[0]);
+    expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
     click(twins()[1]);
     expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("出牌");
@@ -1121,6 +1148,7 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     );
     expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
     expect(face()?.getAttribute("data-hand-index")).toBe("2");
+    expect(face()?.getAttribute("aria-label")).toBe("兵粮寸断");
     expect(confirm().textContent).toBe("确定");
     expect(confirm().hasAttribute("disabled")).toBe(true);
     expect(toggle().getAttribute("aria-pressed")).toBe("true");
@@ -1151,7 +1179,7 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     expect(seat(1).getAttribute("aria-pressed")).toBe("true");
     expect(seat(2).getAttribute("aria-pressed")).toBe("false");
     expect(confirm().hasAttribute("disabled")).toBe(false);
-    expect(snap().players[0].jinnangHand).toEqual(["兵粮寸断", "火烧连营", "兵粮寸断"]);
+    expect(snap().players[0].jinnangHand).toEqual(hand);
     click(q(el, TESTIDS.pileTreasures)!);
     expect(face()).toBeNull();
     expect(toggle().getAttribute("aria-pressed")).toBe("false");
@@ -1163,13 +1191,83 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     click(confirm());
     expect(confirm().hasAttribute("disabled")).toBe(true);
     await waitForGameState(
-      "兵粮寸断结算事件",
-      (s) => s.snapshot?.jinnangDiscard.includes("兵粮寸断") === true,
+      "兵粮寸断结算后恢复牌架",
+      (s) =>
+        s.interactive &&
+        s.seatView?.jinnang?.stage === "hand" &&
+        s.snapshot?.jinnangDiscard.includes("兵粮寸断") === true,
     );
-    expect(snap().players[0].jinnangHand).toEqual(["兵粮寸断", "火烧连营"]);
+    expect(snap().players[0].jinnangHand).toEqual([
+      "兵粮寸断",
+      "火烧连营",
+      "军情密探",
+      "识破诡计",
+      "随机应变",
+      "半路杀出",
+      "布防",
+      "横征暴敛",
+    ]);
+    expect(displayedSlots()).toEqual(["2", "0", "7", "1", "6", "4", "3", "5"]);
     expect(
       useNetStore.getState().lastEvents?.filter((event) => event.kind === "jinnangInflicted"),
     ).toHaveLength(1);
+  } finally {
+    setServerBase(previousServer);
+    await act(async () => {
+      setController(null);
+      await room.close();
+    });
+  }
+});
+
+it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
+  const previousServer = getServerBase();
+  const hand = ["识破诡计", "火烧连营", "识破诡计", "半路杀出", "兵粮寸断"];
+  const room = await openHeadlessTestRoom(hand, (engine) => giveJinnang(engine, 0, ["横征暴敛"]));
+  const caster = new HeadlessPlayer(room.id, 0);
+  try {
+    await caster.connect(await room.socket(0));
+    expect(caster.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+    expect(caster.act({ type: "confirm" }).status).toBe("submitted");
+    await caster.readUntil(
+      (frame) =>
+        frame.type === "events" && frame.events.some(({ kind }) => kind === "reactionOpened"),
+      "横征暴敛开窗",
+    );
+    const el = await mountOnlineJinnang(room, (s) => s.seatView?.reaction?.canRespond === true, 1);
+    const rack = q(el, TESTIDS.reactionHand)!;
+    const cards = Array.from(rack.querySelectorAll("[data-hand-index]"));
+    const handIndex = (card: Element) => card.getAttribute("data-hand-index");
+    expect(cards.map(handIndex)).toEqual(["4", "1", "0", "2", "3"]);
+    expect(cards.filter((card) => card.hasAttribute("aria-pressed")).map(handIndex)).toEqual([
+      "0",
+      "2",
+    ]);
+    const counters = rack.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
+    expect(Array.from(counters, (card) => card.getAttribute("aria-label"))).toEqual([
+      "识破诡计，第 3 张",
+      "识破诡计，第 4 张",
+    ]);
+    click(counters[0]);
+    expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
+      handIndex: 0,
+    });
+    click(counters[1]);
+    expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
+      handIndex: 2,
+    });
+
+    click(q(el, TESTIDS.reactionConfirm)!);
+    await waitForGameState("识破用牌结算", (s) => s.snapshot?.pendingReaction === null);
+    expect(useGameStore.getState().snapshot?.players[1].jinnangHand).toEqual([
+      "识破诡计",
+      "火烧连营",
+      "半路杀出",
+      "兵粮寸断",
+    ]);
+    expect(useNetStore.getState().lastEvents).toContainEqual(
+      expect.objectContaining({ kind: "reactionAnswered", handIndex: 2 }),
+    );
   } finally {
     setServerBase(previousServer);
     await act(async () => {

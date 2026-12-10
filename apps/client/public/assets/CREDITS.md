@@ -136,8 +136,6 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 - **jinnang:march-order**（急行令）— 项目生成素材，随本项目使用。420×420 WebP，46948 B。[画心](jinnang/march-order.webp)
   A galloping late Han dispatch rider in ochre traveling across a river valley. The horse seen diagonally forward, clearly silhouetted against hazy hills, with a small red dispatch pennant in the central frame. Dust and motion, no battle.
 
-- **jinnang:siege-order**（攻坚令）— 项目生成素材，随本项目使用。420×420 WebP，48962 B。[画心](jinnang/siege-order.webp)
-  A late Han strategist’s hands setting dark wooden siege markers beside a small unmistakable fortress model on an unlettered silk map, a sheathed sword and bronze lamp at the margin. One central fortress model, wine-red and smoky warm bronze accents.
 - **jinnang:fortify**（布防）— 项目生成素材，随本项目使用。420×420 WebP，36998 B。[画心](jinnang/fortify.webp)
   Inside a late Han gatehouse two guards securing a heavy wooden crossbar across a closed citadel gate. Centered geometric crossbar and old round bronze-studded shields, cool gray-green stone with subdued ivory daylight. Emphasize preparation, not impact.
 
@@ -148,6 +146,30 @@ Standalone square edge-to-edge painterly illustration for a Chinese Three Kingdo
 
 - **jinnang:purify**（净化）— 项目生成素材，随本项目使用。420×420 WebP，40082 B。[画心](jinnang/purify.webp)
   Quiet Chinese fortified city after fresh rain, one distinct rooftop and watchtower seen through lifting wisps of mist, soft sun replacing a small trace of dark smoke. Cool pale jade and old gold; a feeling of clearing and relief, no symbols or human violence.
+
+## 临阵磨枪画心
+
+2026-12-10 使用内置 OpenAI ImageGen 生成。单名士兵在城门前磨枪，亮色枪尖与深色磨石取近景。
+
+- **jinnang:sharpen-spear**（临阵磨枪）— 项目生成素材，随本项目使用。420×420 WebP，46936 B。[画心](jinnang/sharpen-spear.webp)
+
+### 生成提示词
+
+```text
+Use case: historical-scene.
+Asset type: standalone square edge-to-edge image panel for a Chinese Three Kingdoms game card, where the art will be seen at under 60 pixels wide.
+Scene: outside a closed late Han Chinese city gate, one soldier in simple period lamellar armor crouches and sharpens his own long spear before battle. Foreground close-up of the soldier's hands, a single leaf-shaped iron spearhead, and the broad gray whetstone on a low block. The edge of the spearhead visibly rests on the top plane of the whetstone, with the attached wooden shaft clearly disappearing to the side. The soldier and the softly painted timber city gate behind him make the setting legible.
+Composition: a crisp light metal silhouette over the dark whetstone, with both occupying the central half of the frame. Keep this point of contact readable as a small icon. Simplify secondary details into broad shapes. Square full-bleed illustration with the center unobstructed.
+Style: traditional Chinese historical semi-realistic ink-and-gouache book illustration, weathered paper grain, subtle textured brush, muted antique ink, warm directional light, softly detailed distant background. Warm paper ochre, smoky slate, a little subdued russet, quiet preparation.
+Constraints: no text, no titles, no glyphs, no stamps, no frames, no watermark, no other people, no sparks, no combat, no blood, no photorealism.
+```
+
+### 编辑提示词
+
+```text
+Use case: precise-object-edit.
+Remove the small sign-like light marks from the wooden facing directly below the upper roof of the city gate in the upper-right corner. Replace those marks with a continuous, undecorated weathered timber board in the same muted brown. Keep the existing illustration, cropping, palette, soldier, hands, bright spearhead with shaft, dark flat whetstone and gate silhouette exactly as composed. The finished historical ink-and-gouache card art contains no lettering, glyphs, signs, seals, symbols, frames or added objects anywhere. Square and full bleed.
+```
 
 ## 略胜一筹与寻宝画心
 

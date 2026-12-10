@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
-import { treasureArtId } from "@app/components/card/treasure-art";
+import { groupHeldTreasures } from "@app/components/card/treasure-catalog";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf, type TreasureDef } from "@dafung/core/engine/treasures";
 import "./treasure-panel.css";
@@ -15,25 +15,16 @@ interface TreasurePanelProps {
 
 export function TreasurePanel({ treasures, hidden, inert }: TreasurePanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const groups = useMemo(() => {
-    const byId = new Map<string, { treasure: TreasureDef; quantity: number }>();
-    for (const treasure of treasures) {
-      const id = treasureArtId(treasure.id);
-      const group = byId.get(id);
-      if (group === undefined) byId.set(id, { treasure, quantity: 1 });
-      else group.quantity++;
-    }
-    return byId;
-  }, [treasures]);
-  const selected = selectedId === null ? undefined : groups.get(selectedId);
+  const groups = useMemo(() => groupHeldTreasures(treasures), [treasures]);
+  const selected = groups.find(({ id }) => id === selectedId);
 
   return (
     <section className="treasure-panel" aria-label="珍宝" hidden={hidden} inert={inert}>
-      {groups.size === 0 ? (
+      {groups.length === 0 ? (
         <p className="treasure-panel-empty">暂无珍宝</p>
       ) : (
         <div className="treasure-panel-grid">
-          {Array.from(groups, ([id, { treasure, quantity }]) => (
+          {groups.map(({ id, treasure, quantity }) => (
             <Button
               key={id}
               type="button"
