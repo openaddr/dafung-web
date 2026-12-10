@@ -407,7 +407,6 @@ it.each(["no-preference", "reduce"] as const)(
       expect(shownOrder()).toEqual(order);
 
       click(city);
-      expect(sounds).toEqual(["scrollOpen"]);
       expect(city.getAttribute("aria-pressed")).toBe("true");
       expect(panel.textContent).toContain(formatMoney(option.cost));
       expect(panel.textContent).toContain(formatMoney(snapshot.players[0].cash - option.cost));
@@ -430,7 +429,6 @@ it.each(["no-preference", "reduce"] as const)(
         cash: snapshot.players[0].cash,
       });
       click(city);
-      expect(sounds).toEqual(["scrollOpen"]);
       click(docQ(TESTIDS.confirmCapitalOk)!);
 
       await settle();
@@ -851,7 +849,6 @@ describe("右栏珍宝交易", () => {
 
   it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
     const handles = startGame();
-    const sounds = recordAudio();
     const propertyId = plantTrade(handles);
     const { engine, snap } = handles;
     const cityName = engine.board.tiles.find((tile) => tile.propertyId === propertyId)!.name;
@@ -868,7 +865,6 @@ describe("右栏珍宝交易", () => {
     expect(quote.textContent).not.toContain("升至");
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     expect(item.getAttribute("aria-pressed")).toBe("true");
-    expect(sounds).toEqual(["scrollOpen", "jinnangSelect"]);
     expect(quote.textContent).toContain(cityOutcome);
     expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
@@ -943,10 +939,8 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       { kind: "setCash", seat: 0, cash: 0 },
       { kind: "giveTreasure", seat: 0, treasures: [SMALL_HU] },
     ]);
-    const sounds = recordAudio();
     plant({ kind: "armDebt", amount: 1000, creditor: null });
     await settle();
-    expect(sounds).toEqual(["scrollOpen"]);
     click(assetTab("珍宝"));
 
     const commands = engine.log.filter((line) => line.category === "cmd").length;
@@ -957,7 +951,6 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     viewport!.scrollTop = 32;
     expect(docQ(TESTIDS.modalBackdrop)).not.toBeNull();
     click(asset());
-    expect(sounds).toEqual(["scrollOpen", "jinnangSelect"]);
     click(docQ(TESTIDS.modalBackdrop)!);
     await settle();
     expect(docQ(T.bankruptcyScroll)?.closest("[hidden]") != null).toBe(true);
@@ -975,7 +968,6 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     click(asset());
     expect(snap().pendingDebt?.amount).toBe(1000);
     expect(engine.log.filter((line) => line.category === "cmd")).toHaveLength(commands);
-    expect(sounds).toEqual(["scrollOpen", "jinnangSelect"]);
   });
 
   it("从认破产确认框最小化整栈，恢复确认；新债务换掉已失效的抉择", async () => {

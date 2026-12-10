@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
+import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import {
   getAudio,
   MediaAudioPlayer,
@@ -14,7 +16,7 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
 
-it("重叠开播和自然结束按实例配对，试听和界面提示不入诊断", async () => {
+it("重叠开播和自然结束按实例配对，试听不入诊断", async () => {
   const played: HTMLMediaElement[] = [];
   const ready = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
@@ -55,14 +57,9 @@ it("重叠开播和自然结束按实例配对，试听和界面提示不入诊�
       { ...second, kind: "end", atMs: 72, reason: "natural" },
     ]);
 
-    player.play("jinnangSelect");
-    player.play("lobbyJoined");
-    await clock.settle();
-    played[2].dispatchEvent(new Event("ended"));
-    played[3].dispatchEvent(new Event("ended"));
     player.audition("diceLand", () => {});
     await clock.settle();
-    played[4].dispatchEvent(new Event("ended"));
+    played[2].dispatchEvent(new Event("ended"));
     expect(events).toHaveLength(4);
   } finally {
     unsubscribe();
@@ -339,5 +336,63 @@ it("反应窗压低结算声的第一拍延迟时，恢复后仍分步变化", a
   } finally {
     player.dispose();
     clock.restore();
+  }
+});
+
+it("起兵号声实际播放时压低对局音乐，收声后继续同一播放位置", async () => {
+  const track = "/match.mp3";
+  const hornReady = Promise.withResolvers<void>();
+  const hornUrl = soundClipUrl(SOUND_CLIPS.gameStart);
+  const started: HTMLMediaElement[] = [];
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    started.push(this);
+    return this.getAttribute("src") === hornUrl ? hornReady.promise : Promise.resolve();
+  });
+  const clock = installControlledClock({ monotonic: true });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const preferenceKey = "dafung.matchMusic";
+  const previousPreference = localStorage.getItem(preferenceKey);
+  try {
+    localStorage.removeItem(preferenceKey);
+    act(() =>
+      root.render(
+        <AudioProvider musicTracks={{ home: null, room: null, match: track }}>
+          <BackgroundMusic scene="match" active />
+        </AudioProvider>,
+      ),
+    );
+    const music = host.querySelector("audio");
+    if (music === null) throw new Error("缺少背景音乐播放器");
+    music.currentTime = 12;
+    expect(music.volume).toBe(0.1);
+
+    getAudio().play("gameStart");
+    await clock.advance(80);
+    expect(music.volume).toBe(0.1);
+    hornReady.resolve();
+    await clock.settle();
+    await clock.advance(64);
+    const ducked = music.volume;
+    expect(ducked).toBeCloseTo(0.056, 3);
+
+    const horn = started.find((element) => element.getAttribute("src") === hornUrl);
+    if (horn === undefined) throw new Error("缺少起兵短号播放器");
+    horn.dispatchEvent(new Event("ended"));
+    await clock.advance(144);
+    expect(music.volume).toBeGreaterThan(ducked);
+    expect(music.volume).toBeLessThan(0.1);
+    await clock.advance(156);
+    expect(music.volume).toBe(0.1);
+    expect(music.currentTime).toBe(12);
+    expect(started.filter((element) => element === music)).toHaveLength(1);
+  } finally {
+    act(() => root.unmount());
+    if (previousPreference === null) localStorage.removeItem(preferenceKey);
+    else localStorage.setItem(preferenceKey, previousPreference);
+    clock.restore();
+    host.remove();
   }
 });

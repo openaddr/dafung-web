@@ -1458,13 +1458,10 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       expect(e.turnPhase).toBe("AwaitingReaction");
       await present(events, sink);
       expect(sink.calls).not.toContainEqual({ op: "sound", event: "reactionOpen" });
-      expect(sink.calls).not.toContainEqual({ op: "sound", event: "jinnangAnnounce" });
       expect(sink.calls.some((c) => c.op === "jinnangLine")).toBe(false);
       clock.tick(250);
-      expect(sink.calls.slice(-2)).toEqual([
-        { op: "sound", event: "jinnangAnnounce" },
-        expect.objectContaining({ op: "jinnangLine" }),
-      ]);
+      expect(sink.calls.at(-1)).toMatchObject({ op: "jinnangLine" });
+      expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([]);
     } finally {
       clock.uninstall();
     }

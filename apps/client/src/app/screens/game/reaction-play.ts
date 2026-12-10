@@ -179,9 +179,7 @@ function reactionPlay(
         selection: selectedCard,
         onSelect(handIndex: number) {
           if (!canAnswer()) return;
-          const result = act({ type: "selectCard", handIndex });
-          if (result.status === "draft" && handIndex !== selectedCard?.handIndex)
-            getAudio().play("jinnangSelect");
+          act({ type: "selectCard", handIndex });
         },
       },
       action: {

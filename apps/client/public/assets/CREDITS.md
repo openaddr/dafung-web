@@ -21,7 +21,7 @@
 - **font:kuhei** — 免费商用(站酷字体系列:可商用,不可转售/注册商标)/ 站酷 ZCOOL(站酷酷黑体体验版,© HuXiaoBo 2016) — 364044B(18 分片 woff2;项目语料频次桶 + latin/标点,扫描零缺字) — [source](https://www.zcool.com.cn/special/zcoolfonts)(获取通道:npm @fontpkg/zcool-ku-hei@3.12.0,已验真 name 表 ZCOOL_KuHei) — 2026-10-14
 - **audio:woodblock** — CC BY-SA 4.0 / Krol111 — 23057B (Ogg)，已核对原件 SHA-1。 [录音](https://commons.wikimedia.org/wiki/File:Blok_music.ogg) · [授权](https://creativecommons.org/licenses/by-sa/4.0/)
 - **audio:dice-land** — 裁剪 `audio:woodblock` 的首记木击，成品 `playback/woodblock-hit.ogg` 沿用 CC BY-SA 4.0。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:march-start / audio:halt-latch / audio:lobby-joined / audio:property-upgrade** — 木柜滑动和木门把手录音剪辑，按用途控制轻重和扣合次数。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:property-upgrade** — 取木门把手录音的两记扣合。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:victory-drum** — 取 `audio:bass-drum` 调整响度与余声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:coins-shake** — Public domain / ezwa (pdsounds.org) — 93992B (ogg) — [source](https://commons.wikimedia.org/wiki/File:Shaking_coins_in_palm.ogg) — 2026-08-07
 - **audio:gong-long** — CC0 / stephan — 33725B (ogg;Commons 原件 149KB 已按 50KB 预算裁剪) — [source](https://commons.wikimedia.org/wiki/File:Gong55.ogg) — 2026-08-07
@@ -31,7 +31,7 @@
 - **audio:property-purchase** — 预混 `audio:stamp-seal` 和 `audio:coins-shake`，成品 `playback/property-purchase.ogg`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:pay** — 取 `audio:flag-flaps` 的织物声和 `audio:coins-shake` 的钱响，压低音高并滤掉亮响。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:city-hit / audio:city-breach / audio:city-conquest** — 短石击取 `audio:stone-impact`，破防取 `audio:stone-crash` 配实录鼓声，攻陷取断木、旗帛、木门把手和实录鼓声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:jinnang-select / audio:jinnang-draw / audio:jinnang-announce / audio:jinnang-peek** — 取 `audio:scroll-unroll` 的短段制作纸扣、入手、宣布和窥探。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:jinnang-draw** — 取 `audio:scroll-unroll` 的短段制作入手声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:jinnang-countered / audio:jinnang-restored** — 以金属搭扣和颂钵录音混出铜扣与上行回声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:drum** — CC0 / Iwan Sounds and DIY — 30454B (ogg) — 早期批量入库,来源仅 manifest 授权/作者记录(无单独 URL) — 2026-08-07。已退役（#1639 改用项目合成的单鼓）。
 - **audio:guqin** — CC BY-SA 3.0 / Charlie Huang（Charles R Tsua）演奏《醉渔唱晚》。仓内 Ogg 为原录音前 4 秒的裁剪转码。 [原始录音](https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg) · [授权](https://creativecommons.org/licenses/by-sa/3.0/)
@@ -39,21 +39,21 @@
 - **audio:ledger-close** — 预混 `audio:scroll-unroll`、`audio:stamp-seal` 和 `audio:wood-latch`，取纸面与低沉接触声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:skill-learned** — 以 `audio:scroll-unroll` 接 `audio:guqin` 的短弦。成品沿用 CC BY-SA 3.0。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:victory** — CC0 / Wikimedia Commons — 52218B (ogg) — 早期批量入库,来源仅 manifest 授权/作者记录(无单独 URL) — 2026-08-07。已退役（#1639 改用与起兵同源的主题）。
-- **audio:game-start / audio:victory-theme** — 将 `audio:horn-note` 移调为三音主题，终局预混 `audio:stamp-seal`。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:game-start / audio:victory-theme** — 从 `audio:horn-note` 裁取有自然起音的圆号短音，终局预混 `audio:stamp-seal`。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **texture:xishan-qingyuan** — Public domain / 夏圭(Xia Gui,南宋) — 195018B (2880×311, image/webp;Commons 全卷扫描 24557×1210 中段裁带,纵向弃顶部印区、横向避开水印印 → webp q80) — [source](https://commons.wikimedia.org/wiki/File%3A%E6%BA%AA%E5%B1%B1%E6%B8%85%E8%BF%9C%E5%9B%BE.jpg) — 2026-08-30 ⚠️ 已退役(2026-10-14 #516:玄墨鎏金方向古画横带下架,深色素材接位;文件已删,条目留档)
 - **texture:zhulin** — noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用 / noname 项目(libccy/noname)打包;原画游卡桌游 — 40156B (1000×600, webp) — [source](https://cdn.jsdelivr.net/gh/libccy/noname@master/image/background/zhulin_bg.jpg) — 2026-10-14 ⚠️ review_required
 - **texture:lanting** — noname(开源三国杀)内置素材,源头为三国杀官方原画(游卡桌游);本项目仅限学习与朋友间娱乐,不商用 / noname 项目(libccy/noname)打包;原画游卡桌游 — 204908B (1360×768, webp) — [source](https://cdn.jsdelivr.net/gh/libccy/noname@master/image/background/lanting_bg.jpg) — 2026-10-14 ⚠️ 已退役(2026-10-31 #886 死资产退役:#843 平复帖换血后消费点归零;文件已删,条目留档)
 - **audio:tile-clack** — CC0 / poenia (Freesound) — 7521B (ogg;「Domino_sfx_moveTile」lq 预览) — [source](https://freesound.org/s/745028/) — 2026-10-14 ⚠️ 已退役(2026-10-20 #638 拼点签面单通道收口:拼点双印整线退役,骨牌叩无消费者;文件已删,条目留档)
 - **audio:coins-box** — CC0 / 5thWall (Freesound) — 49874B (ogg;「coins_into_box.wav」lq 预览) — [source](https://freesound.org/s/190945/) — 2026-10-14
-- **audio:rain** — CC0 / Opticreep (Freesound) — 43259B (ogg;「Rain (Field Recording)」lq 预览) — [source](https://freesound.org/s/320520/) — 2026-10-14
-- **audio:bankruptcy-ceremony** — 取 `audio:gong-long`、`audio:rain` 与 `audio:coins-box` 裁成出局仪式的锣、雨和撒币短响，成品见 `audio/playback/`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:rain** — CC0 / Opticreep (Freesound) — 43259B (ogg;「Rain (Field Recording)」lq 预览) — [source](https://freesound.org/s/320520/) — 2026-10-14。已退役（出局仪式收口为倒旗锣声和撒币声）。
+- **audio:bankruptcy-ceremony** — 取 `audio:gong-long` 和 `audio:coins-box` 裁成出局仪式的锣和撒币短响，成品见 `audio/playback/`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **treasure:edict** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art(藏品 Imperial Decree,清 1806,金;acc. 06.1025) — 84616B (500×454, webp) — [source](https://www.metmuseum.org/art/collection/search/61012) — 2026-10-31
 - **treasure:seal** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art(藏品 Seal,清 18 世纪,田黄型冻石兽钮印;acc. 2015.500.6.17) — 10006B (375×375, WebP) · [方裁原型](https://github.com/openaddr/dafung-web/blob/952817c1049e010b269b5876eca864c5ca6e0bca/docs/design/ui-reference/prototype-1409-1411/treasures/art/seal-photo.webp) — [source](https://www.metmuseum.org/art/collection/search/39853) — 2026-10-31
 - **treasure:lychee-photo-retired** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art(藏品 Box with lychees,明 16 世纪,剔红荔枝纹漆盒;acc. 2015.500.1.46a, b) — 11896B (500×375, webp) — [source](https://www.metmuseum.org/art/collection/search/40232) — 2026-10-31 ⚠️ 已退役（#1533 替换旧图）
 - **treasure:hu** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art(藏品 Ritual grain serving vessel (Dou),战国 5 世纪 BCE,青铜盛粮器;acc. 16.89a, b) — 12148B (500×375, webp) — [source](https://www.metmuseum.org/art/collection/search/49495) — 2026-10-31
 - **treasure:hat-photo-retired** — CC BY-SA 4.0 / Elekes Andor — 48112B (500×375, webp) — [source](https://commons.wikimedia.org/wiki/File%3ABamboo_hat_(blue)_-_Indonesia%2C_2012_(2).JPG) — 2026-10-15 ⚠️ 已退役（#1533 替换旧图）
 - **treasure:qingnang** — CC0 1.0 (Met Open Access) / The Metropolitan Museum of Art(藏品《大慈大悲救苦观世音菩萨》木刻印画,五代 947 敦煌;acc. CP5;弃左侧校色条) — 20414B (337×500, webp) — [source](https://www.metmuseum.org/art/collection/search/63182) — 2026-10-31
-- **audio:duel-clash** — CC0 / hollandm (Freesound) — 7148B (ogg;「Woodblock-hard.wav」lq 预览) — [source](https://freesound.org/s/692818/) — 2026-10-29
+- **audio:duel-clash** — CC0 / hollandm (Freesound) — 7148B (ogg;「Woodblock-hard.wav」lq 预览) — [source](https://freesound.org/s/692818/) — 2026-10-29。已退役（拼点声音集中在签面落定和判词）。
 - **audio:verdict-chime** — CC0 / R0teroktober (Freesound) — 33139B (Ogg)，已退役。 [录音](https://freesound.org/s/851382/)
 - **audio:verdict-chime-neutral / audio:verdict-chime-win / audio:verdict-chime-lose** — 从 `audio:singing-bowl` 剪出单音、上行双音和下行双音，并配平响度。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:halt-horn** — CC0 / nanoPlink (Freesound) — 39135B (ogg;「hunting-horn-bass.wav」lq 预览) — [source](https://freesound.org/s/148645/) — 2026-10-29。已退役（#1633 改用项目合成的短木闩）。
@@ -82,7 +82,7 @@
 - **audio:stone-crash** — CC0 / discofield (Freesound) — 23547B (ogg;「Stone crash」lq 预览) — [source](https://freesound.org/s/711657/) — 2026-11-26
 - **audio:gate-splinter** — CC0 / loganzsound (Freesound) — 32141B (ogg;「wood_tear」lq 预览) — [source](https://freesound.org/s/774268/) — 2026-11-26
 - **audio:flag-flaps** — CC0 / Maraboop (Freesound) — 52697B (ogg;「Cloth flaps」lq 预览) — [source](https://freesound.org/s/844390/) — 2026-11-26
-- **audio:wood-slide** — CC0 / Rudmer_Rotteveel (Freesound) — 59439B (ogg;「Sliding_Wooden_Cabinet_Door_2 (of 2)」lq 预览) — [source](https://freesound.org/s/364103/) — 2026-11-26
+- **audio:wood-slide** — CC0 / Rudmer_Rotteveel (Freesound) — 59439B (ogg;「Sliding_Wooden_Cabinet_Door_2 (of 2)」lq 预览) — [source](https://freesound.org/s/364103/) — 2026-11-26。已退役（行军起步留白）。
 - **audio:wood-latch** — CC0 / RutgerMuller (Freesound) — 9094B (ogg;「Door Handle Wood Clack.aif」lq 预览) — [source](https://freesound.org/s/104019/) — 2026-11-26
 - **audio:metal-clasp** — CC0 / _sinny_ (Freesound) — 5907B (ogg;「small metal clasp (open, close, switching)」lq 预览) — [source](https://freesound.org/s/822397/) — 2026-11-26
 - **audio:armor-buckle** — CC0 / IndigoRay (Freesound) — 11244B (ogg;「Belt Buckle」lq 预览) — [source](https://freesound.org/s/331719/) — 2026-11-26

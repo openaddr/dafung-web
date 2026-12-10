@@ -20,24 +20,10 @@ interface SoundRow {
 
 // 试听与对局共用 SoundEvent，新增声音时编译检查是否补齐了游戏触发说明。
 const rows: Record<SoundEvent, SoundRow> = {
-  jinnangSelect: {
-    group: "opening",
-    label: "选择纸扣",
-    when: "选中地图、国号、锦囊或其他有效选项",
-  },
-  scrollOpen: {
-    group: "opening",
-    label: "卷轴展开",
-    when: "首次打开新抉择",
-  },
-  lobbyJoined: { group: "opening", label: "入房软木扣", when: "建房或入房后，首次房间校准完成" },
   reconnectFailure: { group: "opening", label: "重连提示", when: "连接恢复失败，出现恢复操作" },
   stamp: { group: "opening", label: "石印", when: "定都「筑」章落定，以及对局的通用印章" },
-  gameStart: { group: "opening", label: "起兵主题", when: "全员定都，正式起兵" },
+  gameStart: { group: "opening", label: "起兵短号", when: "全员定都正式起兵，配乐暂时放轻" },
   diceLand: { group: "movement", label: "骰签落定", when: "骰签定面，或拼点签面依次落定" },
-  marchStart: { group: "movement", label: "行军起步", when: "棋子实际开始一段行军" },
-  haltLatch: { group: "movement", label: "驻跸门闩", when: "路过己方都城必停，驻跸条带首次出现" },
-  duelClash: { group: "movement", label: "拼点合击", when: "拼点的签面开始起摇" },
   verdictChime: {
     group: "movement",
     label: "判词磬·中性",
@@ -75,14 +61,8 @@ const rows: Record<SoundEvent, SoundRow> = {
     when: "出售资产后清偿债务。同次珍宝交割由交接声承接",
   },
   jinnangDraw: { group: "cards", label: "锦囊入手", when: "本座实际摸牌，同一段行军只响一次" },
-  jinnangAnnounce: {
-    group: "cards",
-    label: "出牌拂纸",
-    when: "公开出牌指示线或施展浮字出现，直接有结算音时由结算承接",
-  },
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破最终恢复原锦囊的效果" },
-  jinnangPeek: { group: "cards", label: "窥探翻页", when: "窥方实际打开军情密探弹层" },
   reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的响应窗" },
   reactionTick: { group: "cards", label: "末段提醒", when: "响应窗剩 3 秒，本座仍可应答" },
   treasure: { group: "skillsAndTreasures", label: "探得珍宝", when: "探宝成功，「得」印落定" },
@@ -93,13 +73,12 @@ const rows: Record<SoundEvent, SoundRow> = {
   },
   skillLearned: { group: "skillsAndTreasures", label: "习得技能", when: "习得技能的浮字出现" },
   bankrupt: { group: "finale", label: "倒旗起锣", when: "确认破产出局，倒旗起拍" },
-  rain: { group: "finale", label: "雨声铺底", when: "倒旗起拍铺雨，仪式交棒前收声" },
   coinsBox: { group: "finale", label: "撒币短响", when: "破产出局仪式中的撒币拍" },
   victoryDrum: { group: "finale", label: "终局单鼓", when: "正常终局的胜利卷轴登场" },
   victory: {
     group: "finale",
-    label: "称帝落印与角句",
-    when: "胜利卷轴朱印落定，接起兵主题的短角句",
+    label: "称帝落印与短号",
+    when: "胜利卷轴朱印落定，接起兵时的短号",
   },
 };
 

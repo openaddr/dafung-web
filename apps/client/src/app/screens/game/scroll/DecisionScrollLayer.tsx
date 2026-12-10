@@ -1,6 +1,6 @@
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {
   SeatIntent,
   SeatIntentResult,
@@ -9,7 +9,6 @@ import type {
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
-import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { gameArchiveFailureText } from "@app/game-diagnostic-record";
@@ -23,7 +22,7 @@ import { VictoryScreen } from "./VictoryScreen";
 import type { ScrollDecision } from "./scroll-decision";
 
 interface DecisionScrollLayerProps {
-  seatView: Pick<SeatInteractionView<GameSnapshot>, "snapshot" | "seat" | "decisionPoint">;
+  seatView: Pick<SeatInteractionView<GameSnapshot>, "snapshot" | "seat">;
   scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
   players: GameSnapshot["players"];
@@ -43,7 +42,7 @@ export function DecisionScrollLayer({
   act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
-  const { snapshot, seat, decisionPoint } = seatView;
+  const { snapshot, seat } = seatView;
   const scrollDecisionPoint = scrollDecision?.decisionPoint ?? null;
   const restarting = useRef(false);
   const victoryPreludePending = useFxStore(
@@ -135,19 +134,10 @@ export function DecisionScrollLayer({
     }
   })();
 
-  const visibleDecisionKey = child !== null && interactive ? scrollDecisionPoint : null;
-  const visibleDecision = visibleDecisionKey !== null;
+  const visibleDecision = child !== null && interactive && scrollDecisionPoint !== null;
   useLayoutEffect(() => {
     onDecisionVisibilityChange?.(visibleDecision);
   }, [onDecisionVisibilityChange, visibleDecision]);
-  // 同一抉择可短暂收起、失去操作权或被详情盖住，展纸声跟首次呈现走。
-  const announcedDecision = useRef<string | null>(null);
-  useEffect(() => {
-    if (decisionPoint === null) announcedDecision.current = null;
-    if (visibleDecisionKey === null || announcedDecision.current === visibleDecisionKey) return;
-    announcedDecision.current = visibleDecisionKey;
-    getAudio().play("scrollOpen");
-  }, [decisionPoint, visibleDecisionKey]);
 
   return (
     <>

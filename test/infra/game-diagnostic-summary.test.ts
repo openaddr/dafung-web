@@ -97,7 +97,7 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
       at: 3_000,
       changes: { turn: { ...scene.turn, round: 3, turnNumber: 12, activeIndex: 0 } },
     },
-    { kind: "audio", stage: "start", instanceId: 20, sound: "marchStart", at },
+    { kind: "audio", stage: "start", instanceId: 20, sound: "cityHit", at },
     {
       kind: "state",
       at: at + 200,
@@ -107,7 +107,7 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
       kind: "audio",
       stage: "end",
       instanceId: 20,
-      sound: "marchStart",
+      sound: "cityHit",
       reason: "background",
       at: at + 500,
     },
@@ -236,9 +236,9 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
   expect(summary.length).toBeLessThanOrEqual(8000);
   expect(summary).toMatch(/开采前权威锚[^\n]*#0–2/u);
   expect(summary).toMatch(/归档省略 7/u);
-  expect(summary).toMatch(/9000 音效 #20 marchStart 开始/u);
+  expect(summary).toMatch(/9000 音效 #20 cityHit 开始/u);
   expect(summary).toMatch(/9200 变化 锦囊入口=隐藏/u);
-  expect(summary).toMatch(/9500 音效 #20 marchStart 结束（切后台）/u);
+  expect(summary).toMatch(/9500 音效 #20 cityHit 结束（切后台）/u);
   const openingScenes = lines.filter((line) => line.startsWith("现场 "));
   expect(openingScenes[0]).toMatch(
     /3\/12[^\n]*行动座 0[^\n]*待操作[^\n]*兵粮寸断[^\n]*已连接[^\n]*锦囊入口 可用/u,
@@ -344,7 +344,7 @@ test.each([[false], [true]])("最近的完整操作链保留回执后的权威�
 
 test("连续收到权威日志后仍优先保留播放失败和命令拒绝", () => {
   const summary = summarizeTimeline([
-    { kind: "audio", stage: "end", reason: "failed", sound: "marchStart", instanceId: 8, at: 1100 },
+    { kind: "audio", stage: "end", reason: "failed", sound: "cityHit", instanceId: 8, at: 1100 },
     {
       kind: "command",
       stage: "result",
@@ -363,7 +363,7 @@ test("连续收到权威日志后仍优先保留播放失败和命令拒绝", ()
     })),
   ]);
 
-  expect(summary).toContain("音效 #8 marchStart 结束（播放失败）");
+  expect(summary).toContain("音效 #8 cityHit 结束（播放失败）");
   expect(summary).toContain("命令 #87 购地 被拒绝 该座位尚未轮到操作");
 });
 

@@ -288,10 +288,7 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
       sign.root.classList.add("duel-sign-windup");
     }
     if (!(await stillShowingAfter(DUEL.windupMs))) return;
-    // ── 并行起摇:骨牌合击音起手(duelClash,#746 条目 5:替换合成沙锤,拼点自此
-    // 有自己的声音),虚影轮换逐签错相(全速恒定)──
     stopShakers = signs.map((s) => startShaking(s));
-    getAudio().play("duelClash");
     if (!(await stillShowingAfter(DUEL.shakeMs))) return;
     // ── 依座位序错拍落定(数组序=座位升序,提取期已排;间隙=clackGap):每拍 diceLand 音 ──
     for (const [i, sign] of signs.entries()) {

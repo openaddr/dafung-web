@@ -180,7 +180,7 @@ export type PresentationEvent =
   | { kind: "landPulse"; tileIndex: number; x: number; y: number }
   | DuelSignsEvent
   /** 破产仪式(S7 #513):playerBankrupt 的三拍全屏演出——旌旗缓倒(倒旗)→
-   *  铭牌墨渍晕开 → 铜钱撒落;bankrupt 长锣/rain 雨床/coinsBox 入匣三音由 sink
+   *  铭牌墨渍晕开 → 铜钱撒落。长锣与入匣声由 sink
    *  按拍发起(x/y=破产者落点,提取期解析,锚墨渍与撒币现场)。 */
   | { kind: "bankruptCeremony"; playerId: string; x: number; y: number }
   /** 出牌指示线(#281 P2-E,ADR-0010 表现事件流的 UI 侧新事件类型):锦囊/反应锦囊
@@ -194,7 +194,6 @@ export type PresentationEvent =
       playerId: string;
       cardId: string;
       lines: { x1: number; y1: number; x2: number; y2: number }[];
-      sound?: SoundEvent;
     }
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened" }

@@ -21,7 +21,6 @@
 // 合成器插值,主线程只在段边界参与(ADR-0042 迁层动机)。
 import type { BoardPos } from "@dafung/core/engine/board";
 import { useFxStore } from "./fxStore";
-import { getAudio } from "./audio";
 import { delay, FX, MARCH, nextFrame } from "./timings";
 import type { MarchCues, MarchSegmentFrames, MarchStart } from "./presentation";
 import { LINE_PAINT, pathEffectBox, placeEffectViewport } from "./effect-viewport";
@@ -222,10 +221,6 @@ export async function animateMove(
   }
   token.style.transition = ""; // 锚定直切的内联豁免到此为止,逐帧过渡交还动画
   depart();
-  // #26 行军启动音:轻嗒瞬态(audio.ts 内置 50ms 去重 + 连发音量衰减,高频不吵)。
-  // 挪到节点确认之后,取消/未挂载的行军不出声。
-  getAudio().play("marchStart");
-
   /** 单帧推进:设置 transitionDuration → 写 transform(命令式)→ 同步 marchPos(供重渲对齐)。
    *  返回本帧结束后动画是否仍存活(会话身份比对:C5 取消/顶替即止)。 */
   const step = async (x: number, y: number): Promise<boolean> => {

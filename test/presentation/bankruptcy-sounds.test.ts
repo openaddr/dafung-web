@@ -136,21 +136,20 @@ function observeMedia() {
   };
 }
 
-it("追帧中的出局锣雨在起拍、铜钱在撒落拍，仪式交棒前停声", async () => {
+it("追帧中的出局锣声在起拍、铜钱在撒落拍，仪式交棒前停声", async () => {
   const events = declareExit();
   using media = observeMedia();
   const gong = soundClipUrl(SOUND_CLIPS.bankrupt);
-  const rain = soundClipUrl(SOUND_CLIPS.rain);
   const coins = soundClipUrl(SOUND_CLIPS.coinsBox);
 
   const playing = present([...events, { kind: "sound", event: "coin" }], createEngineSink());
-  expect(media.played.map((play) => play.src)).toEqual([gong, rain]);
+  expect(media.played.map((play) => play.src)).toEqual([gong]);
   expect(useFxStore.getState().coinBursts).toEqual([]);
   await media.advance(CEREMONY.blotAtMs);
   expect(useFxStore.getState().inkBlots).toHaveLength(1);
   await media.advance(CEREMONY.coinsAtMs - CEREMONY.blotAtMs);
   expect(useFxStore.getState().coinBursts).toHaveLength(1);
-  expect(media.played.map((play) => play.src)).toEqual([gong, rain, coins]);
+  expect(media.played.map((play) => play.src)).toEqual([gong, coins]);
 
   getAudio().play("reactionTick");
   const untilSettle = CEREMONY.settleMs - CEREMONY.coinsAtMs;
@@ -158,13 +157,11 @@ it("追帧中的出局锣雨在起拍、铜钱在撒落拍，仪式交棒前停�
   const beforeFade = media.volumes();
   await media.advance(100);
   const fading = media.volumes();
-  for (const src of [gong, rain]) {
-    expect(fading.get(src)).toBeGreaterThan(0);
-    expect(fading.get(src)).toBeLessThan(beforeFade.get(src)!);
-  }
+  expect(fading.get(gong)).toBeGreaterThan(0);
+  expect(fading.get(gong)).toBeLessThan(beforeFade.get(gong)!);
   await media.advance(25);
   await playing;
-  expect(media.played[4]).toEqual({
+  expect(media.played[3]).toEqual({
     src: soundClipUrl(SOUND_CLIPS.coin),
     alreadyPlaying: [soundClipUrl(SOUND_CLIPS.reactionTick)],
   });
@@ -184,7 +181,6 @@ it("仪式进行时重新开声，旧撒币拍保持静默", async () => {
 
   expect(media.played.map((play) => play.src)).toEqual([
     soundClipUrl(SOUND_CLIPS.bankrupt),
-    soundClipUrl(SOUND_CLIPS.rain),
     soundClipUrl(SOUND_CLIPS.coin),
   ]);
 });

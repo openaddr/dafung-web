@@ -6,7 +6,6 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { getAudio } from "@app/fx/audio";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { Stepper } from "@app/screens/shared/Stepper";
 import { Sym } from "@app/screens/shared/Sym";
@@ -88,7 +87,6 @@ function CreateRoomForm({ busy, onCreate }: Pick<LobbyEntryProps, "busy" | "onCr
               onValueChange={(value) => {
                 if (value === mode) return;
                 setMode(value);
-                getAudio().play("jinnangSelect");
               }}
               disabled={busy}
               className="flex flex-wrap gap-1.5"

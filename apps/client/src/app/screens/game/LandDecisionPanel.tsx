@@ -1,11 +1,10 @@
 // 组件收口：右栏原位抉择，复用 Base UI 按钮、折叠和对局弹层返回栈。
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect } from "react";
 import { Button } from "@base-ui/react/button";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { cityBuildingBox } from "@app/components/board/city-art";
 import { Building } from "@app/components/board/tile-building";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
-import { getAudio } from "@app/fx/audio";
 import {
   DialogPeekDecision,
   useDialogPeekSurface,
@@ -59,16 +58,10 @@ function LandDecisionContent({
 }: LandDecisionPanelProps) {
   const peek = useDialogPeekSurface(true);
   const headingId = useId();
-  const announced = useRef(false);
   useDialogStackSlot(!peek.hidden, false, peek.minimize);
   useLayoutEffect(() => {
     onDecisionVisibilityChange(!peek.hidden && interactive);
   }, [onDecisionVisibilityChange, peek.hidden, interactive]);
-  useEffect(() => {
-    if (peek.hidden || announced.current) return;
-    announced.current = true;
-    getAudio().play("scrollOpen");
-  }, [peek.hidden]);
 
   const city = seatBoard.cities[landing.tileIndex];
   if (city?.property.id !== landing.propertyId) {

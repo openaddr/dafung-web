@@ -3,6 +3,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { BackgroundMusicScene } from "./background-music-tracks";
 import { useAudio } from "./AudioProvider";
+import { subscribeOpeningMusicGain } from "./opening-music-duck";
 
 export const BackgroundMusic = memo(function BackgroundMusic({
   scene,
@@ -16,14 +17,24 @@ export const BackgroundMusic = memo(function BackgroundMusic({
   const volume = music?.volume;
   const playing = active && track != null && music?.enabled === true && music.volume > 0;
   const ref = useRef<HTMLAudioElement>(null);
+  const mix = useRef({ volume: 1, gain: 1 });
 
   useLayoutEffect(() => {
-    if (ref.current !== null && volume !== undefined) ref.current.volume = volume / 100;
+    if (ref.current === null || volume === undefined) return;
+    mix.current.volume = volume / 100;
+    ref.current.volume = mix.current.volume * mix.current.gain;
   }, [track, volume]);
 
   useLayoutEffect(() => {
     const media = ref.current;
     if (!playing || media === null) return;
+    const unsubscribeOpening =
+      scene === "match"
+        ? subscribeOpeningMusicGain((gain) => {
+            mix.current.gain = gain;
+            media.volume = mix.current.volume * gain;
+          })
+        : undefined;
     let disposed = false;
     let failed = false;
     const fail = (error: unknown) => {
@@ -58,6 +69,7 @@ export const BackgroundMusic = memo(function BackgroundMusic({
     start();
     return () => {
       disposed = true;
+      unsubscribeOpening?.();
       media.removeEventListener("error", onError);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       document.removeEventListener("pointerup", start, true);
