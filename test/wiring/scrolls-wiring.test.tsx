@@ -166,6 +166,14 @@ function click(el: Element): void {
   });
 }
 
+function broadcastTrigger(scope: ParentNode, title: string): HTMLButtonElement {
+  const row = Array.from(
+    scope.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button[aria-expanded]'),
+  ).find((button) => button.textContent.includes(title));
+  if (row === undefined) throw new Error(`播报缺少可展开的「${title}」行`);
+  return row;
+}
+
 /** 宏任务让步与业务延时分开:本拍只排零延时任务,不跨越退场/钤印节拍。 */
 const settle = () => clock.settle();
 
@@ -260,15 +268,16 @@ beforeAll(async () => {
       )
         throw new Error("卷轴未提交原决策点");
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
-      if (cmd.type === "resolveTreasureOwner") this.receiveEvents();
-      else this.resync();
+      if (cmd.type === "resolveTreasureOwner" || cmd.type === "confirmBankruptcySettle") {
+        this.receiveEvents();
+      } else this.resync();
     }
     private readDecision(): SeatDecision {
       let decision: SeatDecision = { decisionPoint: null };
       const reaction = this.e.pendingReaction;
       if (reaction?.view.kind === "march" && reaction.view.ownerSeat === this.mySeat) {
         decision = {
-          decisionPoint: `反应-${reaction.seq}`,
+          decisionPoint: `响应-${reaction.seq}`,
           decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
         };
       } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
@@ -554,6 +563,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     await clock.advance(BOT_STEP_MS);
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
     const viewport = sidebar.querySelector<HTMLElement>("[data-peek-scroll]")!;
+    click(q(sidebar, TESTIDS.pileTreasures)!);
     viewport.scrollTop = 72;
     if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang")
       click(q(el, TESTIDS.actionbarPass)!);
@@ -600,8 +610,10 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     );
     expect(settled.activeIndex).toBe(1);
     expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
-    expect(q(sidebar, TESTIDS.citySettlement)?.textContent).toContain("购地完成");
+    expect(q(sidebar, TESTIDS.pileTreasures)?.getAttribute("aria-pressed")).toBe("true");
     expect(viewport.scrollTop).toBe(72);
+    click(q(sidebar, TESTIDS.pileTreasures)!);
+    expect(broadcastTrigger(viewport, "购得泸水").textContent).toContain("−1800 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
     setSnapPin(false);
@@ -632,7 +644,145 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
   expect(findRow("旧战报 0") === oldRow).toBe(true);
 });
 
+it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完整判词", () => {
+  const engine = seedEngine();
+  const controller = newWiringController(engine);
+  setController(controller, guanzhongData);
+  act(() => controller.resync());
+  const el = mount();
+  const { round, turnNumber: turn } = engine;
+  const notices = [
+    {
+      seat: 0,
+      title: "失去银子",
+      text: "支付了三十五两。",
+      figure: { kind: "money", amount: -35 },
+    },
+    { seat: 1, title: "摸锦囊", text: "三张新锦囊已经入手。", figure: { kind: "cards", count: 3 } },
+  ] as const;
+  act(() =>
+    controller.broadcasts.setState(
+      [
+        {
+          id: `${round}/${turn}/turn`,
+          kind: "turn",
+          round,
+          turn,
+          actions: notices.map((notice, id) => ({
+            id,
+            source: { kind: "settlement", seat: notice.seat },
+            receipts: [
+              { ...notice, id: 0, turn, kind: "notice" },
+              { ...notice, id: 1, turn, kind: "notice", text: "结算完成。" },
+            ],
+            march: null,
+            exploration: null,
+            duel: null,
+          })),
+        },
+      ],
+      true,
+    ),
+  );
+
+  const loss = broadcastTrigger(el, "失去银子");
+  expect(loss.querySelector(".broadcast-seat")?.textContent).toBe(engine.players[0].guohao);
+  expect(loss.querySelector(".broadcast-edge .text-danger")?.textContent).toBe("−35 两");
+  const draw = broadcastTrigger(el, "摸锦囊");
+  expect(draw.querySelector(".broadcast-seat")?.textContent).toBe(engine.players[1].guohao);
+  expect(draw.querySelector(".broadcast-edge")?.textContent).toBe("3 张");
+
+  click(loss);
+  expect(document.getElementById(loss.getAttribute("aria-controls")!)?.textContent).toContain(
+    notices[0].text,
+  );
+});
+
 describe("右栏珍宝交易", () => {
+  it("单机房间的实际成交可原位展开同一笔收付与珍宝牌面", async () => {
+    setSnapPin(true);
+    localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
+    try {
+      const controller = new LocalController(
+        MAP,
+        { seats: SEATS.slice(0, 2), seed: 6727, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
+        roomClock,
+      );
+      setController(controller, guanzhongData);
+      const el = mount();
+      click(el.querySelector(TESTIDS.city(3))!);
+      click(docQ(TESTIDS.confirmCapitalOk)!);
+      await clock.advance(BOT_STEP_MS);
+      const owned = new Set(
+        controller.seatView.snapshot.players.flatMap((player) =>
+          player.properties.map(({ propertyId }) => propertyId),
+        ),
+      );
+      const city = MAP.board.tiles.find(
+        ({ propertyId }) => propertyId !== null && !owned.has(propertyId),
+      );
+      if (city?.propertyId == null) throw new Error("成交场景缺少可种植城池");
+      act(() => {
+        for (const op of [
+          { kind: "giveTreasure", seat: 0, treasures: [SMALL_HU] },
+          { kind: "setCash", seat: 1, cash: 5000 },
+          { kind: "grantProperty", seat: 0, propertyId: city.propertyId, level: 1 },
+          { kind: "placePlayer", seat: 1, position: city.index },
+          { kind: "armVisitor", propertyId: city.propertyId, ownerSeat: 0 },
+          { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingTreasureOwner" },
+        ] satisfies PlantOp[])
+          controller.plantForDebug(op);
+      });
+      const buyerBefore = controller.seatView.snapshot.players[1];
+      click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
+      click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+      click(docQ(TESTIDS.treasureTradeConfirm)!);
+      await settle();
+
+      const [seller, buyer] = controller.seatView.snapshot.players;
+      const paid = formatMoney(buyerBefore.cash - buyer.cash);
+      expect(paid).toBe(SMALL_HU_PRICE);
+      expect(buyer.treasures.some(({ id }) => id === SMALL_HU.id)).toBe(true);
+      const draft = controller.seatView.roundSkillDraft;
+      if (draft === null) throw new Error("成交后缺少次轮选技抉择");
+      act(() => {
+        controller.dispatchIntent({ type: "selectRoundSkill", skillId: draft.candidates[0].id });
+        controller.dispatchIntent({ type: "confirm" });
+      });
+      await clock.advance(BOT_STEP_MS);
+
+      const broadcast = el.querySelector('[aria-label="最近回合播报"]')!;
+      const trade = broadcastTrigger(el, "珍宝成交");
+      expect(trade.getAttribute("aria-expanded")).toBe("false");
+      expect(trade.textContent).toContain(`−${paid}`);
+      expect(broadcast.querySelector(".match-treasure-card")).toBeNull();
+
+      click(trade);
+      expect(trade.getAttribute("aria-expanded")).toBe("true");
+      const detail = document.getElementById(trade.getAttribute("aria-controls")!);
+      expect(detail?.textContent).toContain(`${seller.guohao} +${paid}`);
+      expect(detail?.textContent).toContain(`${buyer.guohao} −${paid}`);
+      const card = detail?.querySelector(".match-treasure-card");
+      expect(card?.textContent).toContain("小斛");
+      expect(card?.querySelector("img")?.getAttribute("src")).toEndWith("/v27-hu.webp");
+
+      click(q(el, TESTIDS.pileTreasures)!);
+      click(q(el, TESTIDS.pileTreasures)!);
+      const reopened = broadcastTrigger(el, "珍宝成交");
+      expect(reopened.getAttribute("aria-expanded")).toBe("true");
+      const round = broadcastTrigger(el, "轮结算");
+      click(round);
+      expect(reopened.getAttribute("aria-expanded")).toBe("false");
+      expect(round.getAttribute("aria-expanded")).toBe("true");
+      click(round);
+      expect(round.getAttribute("aria-expanded")).toBe("false");
+      expect(el.querySelector('[aria-label="最近回合播报"] .match-treasure-card')).toBeNull();
+    } finally {
+      setSnapPin(false);
+      localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
+    }
+  });
+
   it("访客在函谷关直接拦停，城主可在抵达后交易", async () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
@@ -685,24 +835,16 @@ describe("右栏珍宝交易", () => {
     expect(docQ(T.tileDetailScroll)).toBeNull();
     expect(docQ(TESTIDS.treasureTrade)?.hasAttribute("hidden")).toBe(false);
     expect(docQ(TESTIDS.treasureTradeSkip)?.hasAttribute("disabled")).toBe(false);
-    expect(docQ(TESTIDS.citySettlement)?.textContent).toContain(
-      `${owner.guohao} 打出半路杀出，${mover.guohao} 止步函谷关`,
-    );
 
     click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     click(docQ(TESTIDS.treasureTradeConfirm)!);
     await settle();
+    const trade = broadcastTrigger(el, "珍宝成交");
+    expect(trade.textContent).toContain("函谷关");
+    click(trade);
     const receipt = docQ(TESTIDS.citySettlement);
-    expect(
-      Array.from(
-        receipt?.querySelectorAll("ol > li:not(.city-settlement-notice)") ?? [],
-        (row) => row.textContent,
-      ),
-    ).toEqual([
-      expect.stringContaining("函谷关 · 升至 2 级"),
-      expect.stringContaining("珍宝成交 · 函谷关"),
-    ]);
+    expect(receipt?.textContent).toContain("函谷关 · 升至 2 级");
     expect(receipt?.textContent).toContain(`${owner.guohao} +${SMALL_HU_PRICE}`);
     expect(receipt?.textContent).toContain(`${mover.guohao} −${SMALL_HU_PRICE}`);
   });
@@ -757,11 +899,6 @@ describe("右栏珍宝交易", () => {
     expect(snap().players[1].treasures.some((t) => t.id === SMALL_HU.id)).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
-    const receipt = docQ(TESTIDS.citySettlement)?.textContent;
-    expect(receipt).toContain("珍宝成交");
-    expect(receipt).toContain("小斛");
-    expect(receipt).toContain(`${snap().players[0].guohao} +${SMALL_HU_PRICE}`);
-    expect(receipt).toContain(`${snap().players[1].guohao} −${SMALL_HU_PRICE}`);
   });
 
   it("满级城公道交易仅预览入账，成交后维持满级", async () => {
@@ -942,8 +1079,8 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     }
   });
 
-  it("切换清算分类保留实物草选，按原顺序提交一次清偿", async () => {
-    const { plant, snap, engine } = startGame();
+  it("切换清算分类保留实物草选，按原顺序提交一次清偿并查阅实际收付", async () => {
+    const { el, plant, snap, engine } = startGame();
     const propertyId = "prop-hanzhong";
     const [firstWine, secondWine] = TREASURE_DECK.filter(({ name }) => name === "浊酒");
     const [firstHu, secondHu] = TREASURE_DECK.filter(({ name }) => name === "小斛");
@@ -1011,6 +1148,13 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       false,
     );
     expect(snap().players[0].treasures.map(({ id }) => id)).toEqual([secondWine.id, secondHu.id]);
+
+    const clearance = broadcastTrigger(el, "清偿完成");
+    click(clearance);
+    const detail = document.getElementById(clearance.getAttribute("aria-controls")!);
+    expect(detail?.textContent).toContain("清偿 1800 两");
+    expect(detail?.textContent).toContain("变卖所得 1800 两");
+    expect(detail?.textContent).toContain("清偿后余银 100 两");
   });
 });
 
@@ -1200,7 +1344,7 @@ it("从最小化的战报查图时收到本席抉择，优先打开抉择，完�
   expect(docQ(TESTIDS.logDrawer)?.closest("[hidden]") === null).toBe(true);
 });
 
-it("看局面时换到下一座位，手牌架自动收起后仍能返回牌面详情", async () => {
+it("看局面时换到下一座位，原锦囊页和牌面详情仍可接续", async () => {
   const { el, plant } = startGame([
     { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
     { kind: "giveJinnang", seat: 0, cards: ["军情密探"] },
@@ -1214,7 +1358,7 @@ it("看局面时换到下一座位，手牌架自动收起后仍能返回牌面�
 
   plant({ kind: "armPhase", activeIndex: 2 });
   await settle();
-  expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+  expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
   expect(docQ(TESTIDS.modalRestore) !== null).toBe(true);
 
   click(docQ(TESTIDS.modalRestore)!);

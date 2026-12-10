@@ -106,7 +106,7 @@ export function ReactionAnnouncement({
         type="button"
         className="reaction-minimize"
         data-testid={TESTIDS.reactionMinimize}
-        aria-label="暂收反应窗"
+        aria-label="暂收响应窗"
         disabled={pending}
         onClick={onMinimize}
       >

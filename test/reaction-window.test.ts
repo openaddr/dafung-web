@@ -1,4 +1,4 @@
-// 反应窗全回路单测(#281,ADR-0017):整张识破/反识破/同窗座次/
+// 响应窗全回路单测(#281,ADR-0017):整张识破/反识破/同窗座次/
 // 拦停与放行/bot 即席代答口径/越权拒绝/快照往返/出牌指示线留痕。
 // 缝约定同 test/jinnang.test.ts:只测引擎公共面(构造/公共方法/snapshot/log/presentation)。
 import { describe, it, expect } from "bun:test";
@@ -150,7 +150,7 @@ function marchUp(opts: { ownerCards: string[]; ownerTreasure?: boolean; ownerBot
   return { e, mover, moverSeat, ownerSeat, owner };
 }
 
-describe("识破诡计(JinnangAnnounced 反应窗)", () => {
+describe("识破诡计(JinnangAnnounced 响应窗)", () => {
   it.each([
     ["投石只扣两点时，电脑保留识破", 40, false, false],
     ["投石将攻陷时，城主用识破取消城损", 2, true, false],
@@ -331,7 +331,7 @@ describe("识破诡计(JinnangAnnounced 反应窗)", () => {
   });
 });
 
-describe("拼点反应窗", () => {
+describe("拼点响应窗", () => {
   it("寻宝挂起后恢复快照，六点加一取得七级珍宝并回到出牌", () => {
     const e = prepared();
     const seat = e.activeIndex;
@@ -372,7 +372,7 @@ describe("拼点反应窗", () => {
   });
 });
 
-describe("反应窗应答与恢复", () => {
+describe("响应窗应答与恢复", () => {
   it("respondReaction 越权/重复/错牌/错牌位拒绝,不占应答名额;挂起态随快照往返并续答收窗", () => {
     const e = prepared(42, SEATS3);
     const user = e.activePlayer;
@@ -414,7 +414,7 @@ describe("反应窗应答与恢复", () => {
   });
 });
 
-describe("半路杀出(MarchPassedCity 反应窗)", () => {
+describe("半路杀出(MarchPassedCity 响应窗)", () => {
   // #1441:守行军挂起载荷经真实 JSON 往返后仍能续走;固定走廊、毫秒级,不比较两份实现。
   it("拦检挂起 JSON 恢复:拒拦后续走原落点,未用牌保留且源局不变", () => {
     const e = prepared();
@@ -615,7 +615,7 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
 });
 
 describe("主动技不可被识破(#229/#281 口径)", () => {
-  it("火攻不经反应窗:受害者持识破也拦不住,牌不耗", () => {
+  it("火攻不经响应窗:受害者持识破也拦不住,牌不耗", () => {
     const e = prepared();
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
@@ -653,7 +653,7 @@ describe("主动技不可被识破(#229/#281 口径)", () => {
 // 出牌线因果改事件批承载(jinnangAnnounced/jinnangVoided),批面由 test/game-events.test.ts
 // 「识破窗全程」钉死,表现直译(jinnangPlayed)由 test/presentation/presentation.test.ts 钉死——
 // 原留痕形状用例按退役处置,不重写(事件管线两层已全覆盖,重写即重复用例)。
-describe("反应窗窗实例号(#284)", () => {
+describe("响应窗实例号(#284)", () => {
   it("窗实例号随快照恢复推回(#284 残留半边)", () => {
     const e = prepared();
     const user = e.activePlayer;
@@ -866,14 +866,29 @@ describe("botReactionDecision 链环口径(#571)", () => {
   ) {
     const e = makeEngine(42, seats);
     finishSetup(e);
+    const root = { userSeat: opts.rootUserSeat, cardId: opts.rootCardId, targets: [] };
+    const targets = { kind: "seat", ids: opts.targetSeats } as const;
+    armReaction(
+      e,
+      {
+        kind: "jinnang",
+        cardId: root.cardId,
+        userSeat: root.userSeat,
+        targets,
+        queriedBySeat: [],
+        windowMs: REACTION_WINDOW_MS.jinnang,
+      },
+      { kind: "jinnang", ...root },
+    );
     armReaction(
       e,
       {
         kind: "jinnang",
         cardId: "识破诡计",
         userSeat: 2,
-        targets: { kind: "seat", ids: opts.targetSeats },
+        targets,
         counter: {
+          rootSeq: e.jinnangSeq,
           rootCardId: opts.rootCardId,
           rootUserSeat: opts.rootUserSeat,
           negatesRoot: opts.negatesRoot,
@@ -886,7 +901,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
         kind: "counter",
         userSeat: 2,
         cardId: "识破诡计",
-        root: { userSeat: opts.rootUserSeat, cardId: opts.rootCardId, targets: [] },
+        root,
         negatesRoot: opts.negatesRoot,
       },
     );

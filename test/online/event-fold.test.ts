@@ -1337,7 +1337,10 @@ describe("折叠投影器 · 锦囊族", () => {
     const replica = seatReplicaForTest(authority, 2);
     const submit = (command: GameCommand) => submitAndFold(authority, replica, 2, command);
     const reply = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
-    submit({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+    const root = submit({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 }).find(
+      (event) => event.kind === "reactionOpened",
+    );
+    if (root === undefined) throw new Error("根计缺少响应窗");
     submit({ ...reply, seat: 1, handIndex: 1 });
     submit({ ...reply, seat: 0, handIndex: 1 });
     const opened = submit({ ...reply, seat: 1, handIndex: 0 }).find(
@@ -1352,6 +1355,7 @@ describe("折叠投影器 · 锦囊族", () => {
     });
     if (published?.kind !== "jinnang") throw new Error("第三环缺少锦囊公告");
     expect(published.counter).toEqual({
+      rootSeq: root.seq,
       rootCardId: "横征暴敛",
       rootUserSeat: 0,
       negatesRoot: true,

@@ -1,16 +1,16 @@
+import { Button } from "@base-ui/react/button";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
+import { TESTIDS } from "./testids";
 import "./match-panel.css";
 
 interface MatchPanelProps {
   children: ReactNode;
-  /** 页签和快查在同一正文视口保存各自的滚动位置。 */
+  /** 播报、资源和快查在同一正文视口保存各自的滚动位置。 */
   contentRef?: Ref<HTMLDivElement>;
-  eventContext?: ReactNode;
-  event?: { key: string; content: ReactNode } | null;
-  prioritizeContent: boolean;
-  contentCovered: boolean;
+  context?: ReactNode;
+  broadcast?: { onScroll: () => void; onReturnToLatest?: () => void };
   actions: ReactNode;
   restore: ReactNode;
   resources: ReactNode;
@@ -20,10 +20,8 @@ interface MatchPanelProps {
 export function MatchPanel({
   children,
   contentRef,
-  eventContext,
-  event,
-  prioritizeContent,
-  contentCovered,
+  context,
+  broadcast,
   actions,
   restore,
   resources,
@@ -34,22 +32,27 @@ export function MatchPanel({
       aria-label="对局操作"
       style={{ ["--match-table-art" as string]: `url("${CITY_ART_URLS.table}")` }}
     >
-      {eventContext}
-      {event != null && !prioritizeContent && (
-        <div key={event.key} className="match-panel-event">
-          {event.content}
-        </div>
-      )}
+      {context}
       <div
         ref={contentRef}
         className="match-panel-content"
         data-peek-scroll=""
-        data-covered={contentCovered || undefined}
-        inert={contentCovered}
+        data-broadcast-scroll={broadcast === undefined ? undefined : ""}
+        tabIndex={broadcast === undefined ? undefined : -1}
+        onScroll={broadcast?.onScroll}
       >
         {children}
-        {prioritizeContent && event?.content}
       </div>
+      {broadcast?.onReturnToLatest !== undefined && (
+        <Button
+          type="button"
+          className="note-btn match-panel-latest"
+          data-testid={TESTIDS.broadcastLatest}
+          onClick={broadcast.onReturnToLatest}
+        >
+          回到最新
+        </Button>
+      )}
       {(actions != null || restore != null) && (
         <div className="match-panel-footer">
           {restore}

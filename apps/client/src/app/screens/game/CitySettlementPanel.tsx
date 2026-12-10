@@ -14,8 +14,14 @@ import { TESTIDS } from "./testids";
 import { TileThumb } from "./TileThumb";
 import "./city-settlement-panel.css";
 
-function signedMoney(amount: number): string {
+export function signedMoney(amount: number): string {
   return `${amount >= 0 ? "+" : "−"}${formatMoney(Math.abs(amount))}`;
+}
+
+function ReceiptAmount({ amount }: { amount: number }) {
+  return (
+    <span className={amount < 0 ? "text-danger" : "text-attr-cash"}>{signedMoney(amount)}</span>
+  );
 }
 
 function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard }) {
@@ -40,12 +46,12 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
         {cash.map((payment, index) => {
           const { seat, amount, kind } = payment;
           return (
-            <p key={index} className={amount < 0 ? "text-danger" : "text-attr-cash"}>
+            <p key={index}>
               {kind === "capitalLoss" && "失去银子 · "}
               {kind === "damage" && "即时奖励 · "}
               {kind === "conquest" && "攻陷奖励 · "}
               {kind === "pool" && "结算分池 · "}
-              {board.seats[seat].guohao} {signedMoney(amount)}
+              {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
               {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
             </p>
           );
@@ -63,38 +69,16 @@ export function CitySettlementPanel({
   seatBoard: SeatBoard;
 }) {
   return (
-    <section
-      className="city-settlement-panel"
-      data-testid={TESTIDS.citySettlement}
-      aria-label="结算"
-      aria-live="polite"
-    >
-      <ol className="city-settlement-entries">
-        {readout.map((entry, index) => {
+    <div className="city-settlement-panel" data-testid={TESTIDS.citySettlement}>
+      <ol className="broadcast-facts city-settlement-entries">
+        {readout.map((entry) => {
           switch (entry.kind) {
-            case "city": {
-              const previous = readout[index - 1];
-              const showHeading = previous?.kind !== "city" || previous.origin !== entry.origin;
-              const skill =
-                entry.origin === "fireWall"
-                  ? "火烧连营"
-                  : entry.origin === "fireBlast"
-                    ? "火攻"
-                    : null;
+            case "city":
               return (
                 <li key={entry.id}>
-                  {showHeading && (
-                    <h2>
-                      {entry.actorSeat !== null &&
-                        (entry.origin === "jinnang" || skill !== null) &&
-                        `${seatBoard.seats[entry.actorSeat].guohao} · `}
-                      {skill ?? "城池结算"}
-                    </h2>
-                  )}
                   <CityReceipt row={entry} board={seatBoard} />
                 </li>
               );
-            }
             case "trade":
               return (
                 <li key={entry.id}>
@@ -120,27 +104,20 @@ export function CitySettlementPanel({
                 </li>
               );
             case "notice":
-              return (
-                <li key={entry.id} className="city-settlement-notice">
-                  {entry.text}
-                </li>
-              );
+              return <li key={entry.id}>{entry.text}</li>;
           }
         })}
       </ol>
-    </section>
+    </div>
   );
-}
-
-function landingCashText(cash: LandingCashSettlement, board: SeatBoard): string {
-  return `${board.seats[cash.seat].guohao} ${signedMoney(cash.amount)} · ${cash.reason === "stock" ? "商市行情" : "都城补给"}`;
 }
 
 function LandingReceipt({ cash, board }: { cash: LandingCashSettlement; board: SeatBoard }) {
   return (
     <p className="city-settlement-change">
       {cash.arrival !== null && `${board.cities[cash.arrival.tileIndex].tile.name} · `}
-      {landingCashText(cash, board)}
+      {board.seats[cash.seat].guohao} <ReceiptAmount amount={cash.amount} />
+      {cash.reason === "stock" ? " · 商市行情" : " · 都城补给"}
     </p>
   );
 }
@@ -150,21 +127,21 @@ function TradeReceipt({ trade, board }: { trade: TreasureTradeSettlement; board:
   const buyer = board.seats[buyerSeat].guohao;
   const seller = board.seats[sellerSeat].guohao;
   return (
-    <>
-      <h2>珍宝成交{arrival !== null && ` · ${board.cities[arrival.tileIndex].tile.name}`}</h2>
-      <div className="city-settlement-trade">
-        <TreasureCardFace treasure={treasure} />
-        <div className="city-settlement-change">
-          <p>{buyer} 购得</p>
-          <p className="text-attr-cash">
-            {seller} {signedMoney(price)}
-          </p>
-          <p className="text-danger">
-            {buyer} {signedMoney(-price)}
-          </p>
-        </div>
+    <div className="city-settlement-trade">
+      <TreasureCardFace treasure={treasure} />
+      <div className="city-settlement-change">
+        <p>
+          {arrival !== null && `${board.cities[arrival.tileIndex].tile.name} · `}
+          {buyer} 购得
+        </p>
+        <p>
+          {buyer} <ReceiptAmount amount={-price} />
+        </p>
+        <p>
+          {seller} <ReceiptAmount amount={price} />
+        </p>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -175,12 +152,11 @@ function BankruptcyReceipt({
   clearance: BankruptcySettlement;
   board: SeatBoard;
 }) {
-  const { seat, saleProceeds, cashAfter } = clearance;
+  const { seat, amountPaid, saleProceeds, cashAfter } = clearance;
   return (
     <>
-      <h2>清偿完成</h2>
       <p className="city-settlement-change">
-        {board.seats[seat].guohao}
+        {board.seats[seat].guohao} · 清偿 {formatMoney(amountPaid)}
         {saleProceeds > 0 && ` · 变卖所得 ${formatMoney(saleProceeds)}`}
       </p>
       <p className="city-settlement-change">清偿后余银 {formatMoney(cashAfter)}</p>
@@ -192,13 +168,12 @@ function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoa
   const income = new Map<number, number>();
   for (const { seat, amount } of round.cash) income.set(seat, (income.get(seat) ?? 0) + amount);
   return (
-    <div className="city-settlement-income">
-      <h2>第 {round.number} 轮结算</h2>
+    <div>
       <p>守城收益</p>
-      <ul>
+      <ul className="broadcast-facts city-settlement-income">
         {Array.from(income, ([seat, amount]) => (
           <li key={seat}>
-            {board.seats[seat].guohao} {signedMoney(amount)}
+            {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
           </li>
         ))}
       </ul>

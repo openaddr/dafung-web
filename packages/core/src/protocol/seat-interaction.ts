@@ -567,14 +567,14 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       });
     }
     if (intent.type === "muteReactions") {
-      if (!reaction?.canRespond || reaction.muted) return unavailable("本席当前不能应答此反应窗");
+      if (!reaction?.canRespond || reaction.muted) return unavailable("本席当前不能应答此响应窗");
       this.mutedReactionTurn = reactionTurnOf(state);
       this.autoPassedPoint = decisionPoint;
       this.publish(state);
       return send(declineReaction(state.seat));
     }
     if (reaction !== null) {
-      if (!reaction.canRespond || reaction.muted) return unavailable("本席当前不能应答此反应窗");
+      if (!reaction.canRespond || reaction.muted) return unavailable("本席当前不能应答此响应窗");
       const { selectedCard } = reaction;
       switch (intent.type) {
         case "selectCard": {
@@ -600,7 +600,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
             ...selectedCard,
           });
         default:
-          return unavailable("当前处于反应窗");
+          return unavailable("当前处于响应窗");
       }
     }
     if (intent.type === "selectCapital") {

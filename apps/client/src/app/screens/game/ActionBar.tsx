@@ -12,7 +12,6 @@ export interface PrimaryAction {
 }
 
 interface ActionBarProps {
-  draftHidden: boolean;
   targeting: boolean;
   detail?: string;
   readingCardId?: string;
@@ -79,7 +78,6 @@ export function JinnangTargetReading({
 }
 
 export function ActionBar({
-  draftHidden,
   targeting,
   detail,
   readingCardId,
@@ -92,13 +90,6 @@ export function ActionBar({
   onPass,
   onCancel,
 }: ActionBarProps) {
-  if (draftHidden) {
-    return (
-      <div data-testid={TESTIDS.actionbar} className="match-action-copy" role="status">
-        出牌阶段
-      </div>
-    );
-  }
   const status = detail !== undefined && <ActionDetail detail={detail} />;
   const reading =
     readingCardId !== undefined ? (

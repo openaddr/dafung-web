@@ -1,50 +1,21 @@
 .treasure-exploration {
-  display: grid;
-  gap: 10px;
-  color: var(--color-paper);
-  font-family: var(--font-wenkai);
-}
-
-.treasure-exploration-heading {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: 8px;
-  color: var(--color-paper-dim);
-  font-size: 12px;
 }
 
-.treasure-exploration-heading h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.treasure-exploration-reading {
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.treasure-exploration p {
   margin: 0;
-  color: var(--color-paper);
-  font: 18px / 1.2 var(--font-brush);
-}
-
-.treasure-exploration-seal {
-  display: grid;
-  place-items: center;
-  inline-size: 20px;
-  block-size: 22px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 3px;
-  background: var(--exploring-seat);
-  color: var(--exploring-seat-text);
-  font-size: 14px;
-}
-
-.treasure-exploration-detail {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
 }
 
 .treasure-exploration-sign {
   display: grid;
-  justify-self: center;
   place-items: center;
   inline-size: 32px;
   block-size: 40px;
@@ -54,20 +25,4 @@
   color: var(--color-bg-deep);
   font: 23px / 1 var(--font-brush);
   box-shadow: var(--ink-shadow-sm);
-}
-.treasure-exploration-bonus {
-  font: 11px / 1 var(--font-wenkai);
-  color: var(--color-lacquer);
-}
-
-.treasure-exploration-result {
-  color: var(--color-paper-dim);
-  font-size: 12px;
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--color-gold-wash);
-  margin: 0;
-}
-
-.treasure-exploration-result[data-gained] {
-  color: var(--color-lacquer-gold);
 }

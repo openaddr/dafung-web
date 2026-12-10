@@ -1,15 +1,27 @@
 // #1421:公共入座/重连行为经生产 ReconnectingSocket 装配,底层 socket/timer 确定性驱动。
 // 守住原座凭证、摘要前上行锁和未开局大厅校准;不测 DOM/几何,不等待真实退避。
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
+import { IDBFactory } from "fake-indexeddb";
+import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armPhase, giveJinnang, setCash } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  giveTreasure,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setCash,
+  setJinnangPiles,
+} from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { useGameStore } from "@app/store/gameStore";
 import { getController, setController } from "@app/controllers/registry";
@@ -28,6 +40,7 @@ import {
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type: "json" };
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
+import { answerRoundSkillDraft } from "../round-skill-answers";
 
 const MAP_DATA = guanzhongData as MapData;
 const MAP = loadMap(MAP_DATA);
@@ -66,6 +79,8 @@ let sockets: FakeSocket[];
 let requests: string[];
 let originalFetch: typeof fetch;
 let originalStorage: PropertyDescriptor | undefined;
+let originalIndexedDb: PropertyDescriptor | undefined;
+const archive = new IDBFactory();
 
 beforeEach(() => {
   useGameStore.getState().reset();
@@ -74,6 +89,8 @@ beforeEach(() => {
   requests = [];
   originalFetch = globalThis.fetch;
   originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: archive });
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: { getItem: () => "http://recovery.test" },
@@ -105,6 +122,8 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
   else Reflect.deleteProperty(globalThis, "localStorage");
+  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
+  else Reflect.deleteProperty(globalThis, "indexedDB");
 });
 
 function roomFields(started: boolean, autoPilot = false, seatCount = 2): NetRoomFields {
@@ -199,6 +218,22 @@ function hydrate(
   });
 }
 
+function finishOpening(engine: GameEngine, ...unowned: string[]) {
+  while (engine.phase === "Setup") {
+    const tile = engine.offeredCapitals.find(
+      (index) => !unowned.some((id) => id === engine.board.at(index).propertyId),
+    );
+    if (tile === undefined) throw new Error("缺少满足播报场景的都城候选");
+    expect(engine.pickCapital(engine.currentSetupPlayerIndex, tile).ok).toBe(true);
+  }
+}
+
+function deliverEvents(socket: FakeSocket, engine: GameEngine) {
+  socket.receive(
+    JSON.parse(eventsMsg(redactEvents(engine.gameEvents, controller.seat), seatProgressOf(engine))),
+  );
+}
+
 function chooseCapital(tileIndex: number) {
   const selection = controller.dispatchIntent({ type: "selectCapital", tileIndex });
   if (selection.status !== "draft") return selection;
@@ -227,6 +262,295 @@ function replacementController(): OnlineController {
 }
 
 describe("OnlineController 原座恢复", () => {
+  it.each([
+    ["已收到后续开窗后", false],
+    ["断线期间错过后续开窗后", true],
+  ] as const)("%s重连，后续回执续在根锦囊", async (_opening, missed) => {
+    const engine = authority();
+    finishOpening(engine, "prop-jinyang", "prop-youzhou");
+    armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(engine, 0, ["火烧连营", "识破诡计", "火烧连营"]);
+    giveJinnang(engine, 1, ["识破诡计"]);
+    grantProperty(engine, 1, "prop-jinyang", 3);
+    grantProperty(engine, 1, "prop-youzhou", 3);
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    let socket = sockets[0]!;
+    socket.open();
+    hydrate(socket, engine);
+
+    function submit(command: GameCommand) {
+      expect(engine.submitCommand(command)).toBeUndefined();
+      deliverEvents(socket, engine);
+    }
+    const actions = () => controller.broadcasts.getState()[0]?.actions;
+    const announce = () => {
+      submit({ type: "useJinnang", cardId: "火烧连营" });
+      submit({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
+    };
+    announce();
+    const root = actions()?.[0];
+    expect(root?.source).toEqual({ kind: "jinnang", seat: 0, cardId: "火烧连营" });
+    const counter = { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" } as const;
+    if (!missed) submit(counter);
+    expect(actions()?.map(({ id }) => id)).toEqual([root?.id]);
+
+    socket.disconnect();
+    if (missed) expect(engine.submitCommand(counter)).toBeUndefined();
+    controller.reconnect();
+    socket = sockets[1]!;
+    socket.open();
+    hydrate(socket, engine);
+    expect(actions()?.map(({ id }) => id)).toEqual([root?.id]);
+    submit({ type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
+    const restored = actions()?.[0];
+    expect(restored?.id).toBe(root?.id);
+    const [attacker, defender] = engine.players;
+    expect(
+      readWarReport(controller.seatSnapshot!.log).some(
+        ({ player, brief }) => player === defender.guohao && brief.includes("打出【识破诡计】"),
+      ),
+    ).toBe(true);
+    expect(
+      restored?.receipts.flatMap((entry) => (entry.kind === "notice" ? [entry.text] : [])),
+    ).toEqual([
+      `${attacker.guohao} 打出「火烧连营」`,
+      ...(!missed ? [`${defender.guohao} 打出「识破诡计」`] : []),
+      `${attacker.guohao} 反识破，${defender.guohao}的「识破诡计」作废`,
+      `${attacker.guohao} 打出「识破诡计」`,
+      `${attacker.guohao}的「火烧连营」恢复生效`,
+    ]);
+    expect(restored?.receipts.filter(({ kind }) => kind === "city")).toMatchObject([
+      { tileIndex: 1, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
+      { tileIndex: 2, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
+    ]);
+    announce();
+    expect(actions()).toHaveLength(2);
+    expect(actions()?.[0].source).toEqual(root?.source);
+    expect(actions()?.[0].id).not.toBe(root?.id);
+    expect(actions()?.[1]).toBe(restored);
+  });
+
+  it("断线错过下一座城的拦检窗，重连后抵达仍接回原掷骰", async () => {
+    const engine = authority(3);
+    const route = ["prop-jieting", "prop-xianyang", "prop-liangzhou", "prop-hangu", "prop-ziwu"];
+    finishOpening(engine, ...route);
+    armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
+    placePlayer(engine, 0, 13);
+    grantProperty(engine, 1, "prop-jieting", 1);
+    grantProperty(engine, 2, "prop-liangzhou", 1);
+    for (const city of ["prop-xianyang", "prop-hangu", "prop-ziwu"]) {
+      grantProperty(engine, 0, city, 1);
+    }
+    giveJinnang(engine, 1, ["半路杀出"]);
+    giveJinnang(engine, 2, ["半路杀出"]);
+    setJinnangPiles(engine, ["识破诡计", "识破诡计", "识破诡计"], []);
+    pinDice(engine, "march", [5]);
+
+    serveRoom(roomFields(true, false, 3), 2);
+    await controller.joinRoom("SAME");
+    const socket = sockets[0]!;
+    socket.open();
+    hydrate(socket, engine);
+    const turn = engine.turnNumber;
+    const marches = () =>
+      controller.broadcasts
+        .getState()
+        .find((group) => group.kind === "turn" && group.turn === turn)
+        ?.actions.filter(({ source }) => source.kind === "march");
+
+    expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    deliverEvents(socket, engine);
+    const first = controller.seatSnapshot!.pendingReaction;
+    expect(first?.view).toMatchObject({ kind: "march", userSeat: 0, ownerSeat: 1, tileIndex: 14 });
+    const original = marches()?.[0];
+    expect(original?.march).toMatchObject({ die: 5, arrival: null });
+
+    socket.disconnect();
+    expect(engine.submitCommand({ type: "respondReaction", seat: 1, use: false })).toBeUndefined();
+    controller.reconnect();
+    const recovered = sockets[1]!;
+    recovered.open();
+    hydrate(recovered, engine);
+    expect(controller.seatSnapshot).toMatchObject({
+      turnNumber: turn,
+      turnPhase: "AwaitingReaction",
+      pendingReaction: { view: { kind: "march", userSeat: 0, ownerSeat: 2, tileIndex: 16 } },
+    });
+    expect(controller.seatSnapshot!.pendingReaction?.seq).not.toBe(first?.seq);
+    expect(
+      readWarReport(controller.seatSnapshot!.log).some(({ brief }) =>
+        brief.includes(`${engine.players[2].guohao} 的城池,可【半路杀出】拦检`),
+      ),
+    ).toBe(true);
+
+    expect(engine.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
+    deliverEvents(recovered, engine);
+    expect(marches()).toMatchObject([
+      {
+        id: original?.id,
+        march: {
+          die: 5,
+          arrival: { tileIndex: 18, walked: 5 },
+          passedDraws: [{ tileIndex: 17, count: 1 }],
+          arrivedDraws: [{ tileIndex: 18, count: 1 }],
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    ["保持连接收到摘要", false],
+    ["按原座短断重连", true],
+  ] as const)(
+    "%s时旁观公道买卖，升级、变卖、交割和清偿仍是同一行动",
+    async (_connection, reconnect) => {
+      const engine = authority(3);
+      finishOpening(engine, "prop-ziwu", "prop-jinyang");
+      const treasure = createTreasureDeck().find(({ id }) => id === "seal-1");
+      if (treasure === undefined) throw new Error("公道买卖缺少传国玉玺");
+      armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
+      placePlayer(engine, 0, 17);
+      grantProperty(engine, 0, "prop-jinyang", 1);
+      grantProperty(engine, 1, "prop-ziwu", 1);
+      giveTreasure(engine, 1, [treasure]);
+      setCash(engine, 0, 400);
+      pinDice(engine, "march", [1]);
+
+      serveRoom(roomFields(true, false, 3), 2);
+      await controller.joinRoom("SAME");
+      let socket = sockets[0]!;
+      socket.open();
+      hydrate(socket, engine);
+      function submit(command: GameCommand) {
+        expect(engine.submitCommand(command)).toBeUndefined();
+        deliverEvents(socket, engine);
+      }
+      const turn = engine.turnNumber;
+      const trades = () =>
+        controller.broadcasts
+          .getState()
+          .find((group) => group.kind === "turn" && group.turn === turn)
+          ?.actions.filter(({ source }) => source.kind === "trade");
+
+      submit({ type: "rollAndMove" });
+      expect(controller.seatSnapshot?.turnPhase).toBe("AwaitingTreasureOwner");
+      submit({ type: "resolveTreasureOwner", action: { type: "fair", treasureId: treasure.id } });
+      expect(trades()).toHaveLength(1);
+      const upgrade = trades()?.[0];
+      expect(upgrade?.receipts).toMatchObject([
+        { kind: "city", tileIndex: 18, holding: { seat: 1, level: 2 } },
+      ]);
+      expect(controller.seatView.decisionPoint).toBeNull();
+
+      if (reconnect) {
+        socket.disconnect();
+        controller.reconnect();
+        socket = sockets[1]!;
+        socket.open();
+      }
+      hydrate(socket, engine);
+      expect(controller.seatSnapshot?.turnPhase).toBe("AwaitingBankruptcySettle");
+      expect(controller.seatView.decisionPoint).toBeNull();
+      submit({
+        type: "confirmBankruptcySettle",
+        assets: [{ kind: "property", id: "prop-jinyang" }],
+      });
+
+      expect(trades()).toHaveLength(1);
+      expect(trades()?.[0]).toMatchObject({
+        id: upgrade?.id,
+        receipts: [
+          { kind: "city", tileIndex: 18, holding: { seat: 1, level: 2 } },
+          { kind: "notice", text: `${engine.players[0].guohao} 变卖资产 +900 两` },
+          { kind: "trade", price: 1200, buyerSeat: 0, sellerSeat: 1, arrival: { tileIndex: 18 } },
+          { kind: "bankruptcy", amountPaid: 1200, saleProceeds: 900, cashAfter: 100 },
+        ],
+      });
+    },
+  );
+
+  it("额外回合与两侧轮界跟随实际回次，断线越过一回合只收回执窗口", async () => {
+    const engine = authority();
+    finishOpening(engine, "prop-jinyang");
+    const firstSeat = engine.activeIndex;
+    const lastSeat = 1 - firstSeat;
+    const extra = "挟天子以令诸侯";
+    giveJinnang(engine, firstSeat, ["横征暴敛"]);
+    giveJinnang(engine, lastSeat, [extra]);
+    setJinnangPiles(engine, [], []);
+    grantProperty(engine, lastSeat, "prop-jinyang", 1);
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const socket = sockets[0]!;
+    socket.open();
+    hydrate(socket, engine);
+
+    function submit(command: GameCommand) {
+      expect(engine.submitCommand(command)).toBeUndefined();
+      deliverEvents(socket, engine);
+    }
+    function endTurn() {
+      armPhase(engine, { turnPhase: "AwaitingDecision" });
+      submit({ type: "endDecision" });
+    }
+    const groups = () =>
+      controller.broadcasts.getState().map(({ kind, round, turn }) => [kind, round, turn]);
+    armPhase(engine, { turnPhase: "AwaitingJinnang" });
+    submit({ type: "useJinnang", cardId: "横征暴敛" });
+    endTurn();
+    submit({ type: "useJinnang", cardId: extra });
+    endTurn();
+    expect(engine).toMatchObject({ activeIndex: lastSeat, round: 1, turnNumber: 3 });
+    expect(groups()).toEqual([
+      ["turn", 1, 3],
+      ["turn", 1, 2],
+      ["turn", 1, 1],
+    ]);
+    endTurn();
+    expect(engine.turnPhase).toBe("AwaitingRoundSkillDraft");
+    expect(groups()).toEqual([
+      ["roundEnd", 1, 3],
+      ["turn", 1, 3],
+      ["turn", 1, 2],
+      ["turn", 1, 1],
+    ]);
+    answerRoundSkillDraft(engine, submit);
+    expect(engine.turnNumber).toBe(4);
+    expect(groups()).toEqual([
+      ["turn", 2, 4],
+      ["roundStart", 2, 4],
+      ["roundEnd", 1, 3],
+      ["turn", 1, 3],
+      ["turn", 1, 2],
+    ]);
+    const income = controller.broadcasts.getState().find((group) => group.kind === "roundEnd");
+    expect(income?.actions.flatMap(({ receipts }) => receipts)).toContainEqual(
+      expect.objectContaining({ kind: "round", number: 1, complete: true }),
+    );
+
+    socket.disconnect();
+    armPhase(engine, { turnPhase: "AwaitingDecision" });
+    expect(engine.submitCommand({ type: "endDecision" })).toBeUndefined();
+    expect(engine.turnNumber).toBe(5);
+    armPhase(engine, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(engine, engine.activeIndex, ["急行令"]);
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+    controller.reconnect();
+    const recovered = sockets[1]!;
+    recovered.open();
+    hydrate(recovered, engine);
+    expect(groups()).toEqual([
+      ["turn", 2, 4],
+      ["roundStart", 2, 4],
+      ["roundEnd", 1, 3],
+      ["turn", 1, 3],
+    ]);
+    expect(
+      readWarReport(controller.seatSnapshot!.log).some(({ brief }) => brief.includes("急行令")),
+    ).toBe(true);
+  });
+
   it("自动重连校准或退出后旧地图加载均不能覆盖当前会话", async () => {
     controller.destroy();
     let retry!: () => void;

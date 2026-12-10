@@ -12,7 +12,7 @@
 
 调用 `wait_for_decision` 等本席抉择。等待由服务端续读本席事件，其他席可以继续提交。默认最长等待 25 秒，`timeoutMs: 0` 会即时检查。[等待时限 `MAX_MCP_SEAT_WAIT_MS`](../../scripts/mcp-seat-wait.ts)
 
-- `decision` 带当前候选、阶段、已选步骤和应答期限。取回复中的 `decision.decisionPoint` 作为 `act_as_seat` 的 `observedPoint`。本席在别人的回合也可能收到反应抉择。
+- `decision` 带当前候选、阶段、已选步骤和应答期限。取回复中的 `decision.decisionPoint` 作为 `act_as_seat` 的 `observedPoint`。本席在别人的回合也可能收到响应窗询问。
 - 轮首时，每席用自己的决策点发 `selectRoundSkill` 草选 `skillId`，再发 `confirm`。先确认的席位可在本席视图看到等待状态，其他席位仍可用原决策点应答。「随机应变」用 `selectSkillSwapCandidate` 选择新技、`selectSkillToReplace` 选择旧技，再发 `confirm`；发 `keepSkills` 可保留原技能。
 - `notice` 交付本席可见的相关事件，例如窥牌或珍宝交割。本席抉择失效或等待期间托管权限变化时，`permissions` 交付当前权限。`permissions.decisionPoint` 为 `null` 时丢弃旧抉择，`permissions.autopilot` 为 `{ on, decisionPoint }` 时可提交托管切换，为 `null` 时本席无此权限。
 - `eventGap: true` 表示游标过期后已重新锚定，旧事件存在缺口。`gameOver` 交付胜者和判胜原因。到时返回 `waiting`，程序可继续等待。
@@ -43,11 +43,11 @@ DAFUNG_SLOW=1 bun scripts/bun-release.ts --files \
   test/online/mcp-player-long-http.test.ts test/online/mcp-player-ledger.test.ts
 ```
 
-关中种子 11 的长局由四个独立 HTTP 客户端入座。第 14 回合在反应窗内终止 HTTP 会话并原座重连，第 133 回合变卖豆袋和临淄，第 137 回合四席看到交获胜。其余未停留核验的回合由托管推进。按回执行号核对秦向交清偿 3,000 两，再读终局日志。现金账本用同一局势分别验证变卖清偿和认破产。[四席长局](../../test/online/mcp-player-long-http.test.ts) · [现金账本](../../test/online/mcp-player-ledger.test.ts)
+关中种子 11 的长局由四个独立 HTTP 客户端入座。第 14 回合在响应窗内终止 HTTP 会话并原座重连，第 133 回合变卖豆袋和临淄，第 137 回合四席看到交获胜。其余未停留核验的回合由托管推进。按回执行号核对秦向交清偿 3,000 两，再读终局日志。现金账本用同一局势分别验证变卖清偿和认破产。[四席长局](../../test/online/mcp-player-long-http.test.ts) · [现金账本](../../test/online/mcp-player-ledger.test.ts)
 
 ### 长局负载样本
 
-现行规则下，优化前后的同一种子均跑至第 137 回合，四席终局现金一致。排除对局标识和时间戳后，2,036 行日志逐行一致。按 MCP 工具名与入参、单份回复文本计数。旧流程的续读行使用同场实测的游标回复。本次流程由程序推进时钟并增量观察，模型负载样本计入反应、清偿与终局停留时的 9 次等待和 5 次操作。测试由脚本决定操作，实际模型负载随行动次数及查阅范围变化。token 使用 `o200k_base`，16 个工具定义单独约占 3,034 token。
+现行规则下，优化前后的同一种子均跑至第 137 回合，四席终局现金一致。排除对局标识和时间戳后，2,036 行日志逐行一致。按 MCP 工具名与入参、单份回复文本计数。旧流程的续读行使用同场实测的游标回复。本次流程由程序推进时钟并增量观察，模型负载样本计入响应窗、清偿与终局停留时的 9 次等待和 5 次操作。测试由脚本决定操作，实际模型负载随行动次数及查阅范围变化。token 使用 `o200k_base`，16 个工具定义单独约占 3,034 token。
 
 | 口径                   | 调用数 | 请求 token | 回复 token | 总 token |
 | ---------------------- | -----: | ---------: | ---------: | -------: |

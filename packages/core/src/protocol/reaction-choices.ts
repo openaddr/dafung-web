@@ -21,7 +21,7 @@ export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
 export function reactionStatusForSeat(snapshot: ReactionSeatSnapshot, seat: number) {
   const { phase, turnPhase, pendingReaction } = snapshot;
   if (phase !== "Playing" || turnPhase !== "AwaitingReaction") return null;
-  if (pendingReaction === null) throw new Error("AwaitingReaction 相位缺少挂起反应窗");
+  if (pendingReaction === null) throw new Error("AwaitingReaction 相位缺少挂起响应窗");
   const { view, seq, answers } = pendingReaction;
   const asked = reactionQueriesSeat(view, seat);
   const answered = answers.some((answer) => answer.seat === seat);

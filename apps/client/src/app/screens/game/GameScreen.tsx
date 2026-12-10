@@ -47,9 +47,10 @@ import { SettingsDialog } from "./SettingsDialog";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { ActionBar, JinnangReading, JinnangTargetReading } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
-import { CitySettlementPanel } from "./CitySettlementPanel";
+import { BroadcastStatus } from "./BroadcastLine";
+import { useBroadcastReading } from "./broadcast-reading";
+import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
-import { TreasureExploration } from "./TreasureExploration";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
 import { pindianAnnouncement, reactionDiagnostics, useReactionPlay } from "./reaction-play";
@@ -180,15 +181,7 @@ function GameScreenLive({
   map: SeatBoardMap;
   controller: GameController;
 }) {
-  const {
-    snapshot,
-    interactive,
-    seat: viewSeat,
-    autopilotOn,
-    ownsJinnangPhase,
-    treasure,
-    decisionPoint,
-  } = seatView;
+  const { snapshot, interactive, seat: viewSeat, autopilotOn, treasure, decisionPoint } = seatView;
   // 本座位动作在途(「行军中…」提示源):与 interactive 同拍由控制器写入,
   // WaitingBar 与按钮同源消费——亮一起亮、灰一起灰。
   const selfPresenting = useGameStore((s) => s.selfPresenting);
@@ -275,18 +268,6 @@ function GameScreenLive({
     panelRef: panelContent,
   });
   const { peeking, minimized, readingSuspended, suspendReading } = dialogPeek;
-  const openReaction = useCallback(() => {
-    if (
-      !reactionVisible ||
-      reactionLocked ||
-      reactionScope === null ||
-      reactionDeadline === null ||
-      performance.now() >= reactionDeadline
-    )
-      return;
-    suspendReading();
-    setResponse({ scope: reactionScope, opened: true });
-  }, [reactionVisible, reactionLocked, reactionScope, reactionDeadline, suspendReading]);
   const [warlordsOpen, setWarlordsOpen] = useState(false);
   const [warlordsInspection, setWarlordsInspection] = useState(false);
   const [locatedSeat, setLocatedSeat] = useState<number>();
@@ -306,9 +287,6 @@ function GameScreenLive({
   // 行军期间 React 声明式定位让位给 useMarch 的逐段命令式动画。
   const marching = useFxStore((s) => s.marching);
   const marchStage = useFxStore((s) => s.marchReadout?.stage);
-  const marchTurn = useFxStore((s) => s.marchReadout?.turn);
-  const arrivalTurn = useFxStore((s) => s.marchArrival?.turn);
-  const settlement = useFxStore((s) => s.citySettlement);
   const exploration = useFxStore((s) => s.treasureExploration);
   const jinnang = useJinnangPlay(seatView, act);
   const visit = snapshot.turnPhase === "AwaitingTreasureOwner" ? snapshot.treasureVisitor : null;
@@ -352,8 +330,7 @@ function GameScreenLive({
       ? exploration
       : null;
   const shownExploration = jinnang === null ? liveExploration : null;
-  const showTreasurePane = shownExploration !== null || showOwnerTrade;
-  const quickLookAvailable = !responding && !showTreasurePane && !showLand;
+  const quickLookAvailable = !waitForReaction && !showOwnerTrade && !showLand;
   // 设置弹层与战报抽屉开合态;战报从设置内打开
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [warReportOpen, setWarReportOpen] = useState(false);
@@ -364,9 +341,8 @@ function GameScreenLive({
     const readIndex = warReport.findIndex(({ offset }) => offset === warReadOffset);
     return warReport.length - readIndex - 1;
   }, [warReport, warReadOffset]);
-  // null=随内容自动显隐;手动开/收只保持至下一次回合或决策窗边界。
-  const [rackManualHidden, setRackManualHidden] = useState<boolean | null>(null);
-  const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
+  // 未选资源时，右栏正文展示实时播报。
+  const [resourceTab, setResourceTab] = useState<ResourceTab | null>(null);
   const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target" | "skill-draft", number>());
   const handRack = useRef<HTMLElement>(null);
   const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
@@ -390,6 +366,32 @@ function GameScreenLive({
     closeInspection,
   } = useCapitalPick({ seatView, readOnly: peeking, keepInspection: minimized, act, preparing });
   const quickLook = inspection ?? tileDetail;
+  const resourcePanelsHidden = waitForReaction || quickLook !== null || showOwnerTrade || showLand;
+  const broadcastVisible =
+    resourceTab === null && !resourcePanelsHidden && opening === null && !preparing;
+  const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
+  const broadcastReading = useBroadcastReading(panelContent, broadcastActive);
+  const rememberBroadcastScroll = broadcastReading.rememberScroll;
+  const openReaction = useCallback(() => {
+    if (
+      !reactionVisible ||
+      reactionLocked ||
+      reactionScope === null ||
+      reactionDeadline === null ||
+      performance.now() >= reactionDeadline
+    )
+      return;
+    rememberBroadcastScroll();
+    suspendReading();
+    setResponse({ scope: reactionScope, opened: true });
+  }, [
+    reactionVisible,
+    reactionLocked,
+    reactionScope,
+    reactionDeadline,
+    rememberBroadcastScroll,
+    suspendReading,
+  ]);
   const quickTileIndex = quickLook?.tileIndex ?? null;
   const resourceScroll = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -398,7 +400,8 @@ function GameScreenLive({
     if (viewport === null) throw new Error("城池快查缺少右栏正文");
     if (quickTileIndex !== null) viewport.scrollTop = 0;
     else if (resourceScroll.current !== null) {
-      viewport.scrollTop = resourceScroll.current;
+      if (!viewport.hasAttribute("data-broadcast-scroll"))
+        viewport.scrollTop = resourceScroll.current;
       resourceScroll.current = null;
     }
   }, [quickTileIndex]);
@@ -416,7 +419,7 @@ function GameScreenLive({
   useLayoutEffect(() => {
     if (!responding) return;
     const viewport = panelContent.current;
-    if (viewport === null) throw new Error("反应窗缺少右栏正文");
+    if (viewport === null) throw new Error("响应窗缺少右栏正文");
     viewport.scrollTop = 0;
   }, [responding, reactionScope]);
   const closeQuickLook = () => {
@@ -439,9 +442,9 @@ function GameScreenLive({
       ? "jinnang-target"
       : resourceTab === "skills" && jinnang?.action.skillCard !== undefined
         ? "skill-draft"
-        : resourceTab;
+        : (resourceTab ?? "broadcast");
   const draftTargets = resourceTab === draftTab ? (jinnang?.targetStep ?? null) : null;
-  const targets = responding ? null : draftTargets;
+  const targets = waitForReaction ? null : draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
   const seatTargeting = targets?.domain === "seat";
@@ -452,9 +455,12 @@ function GameScreenLive({
       return;
     }
     if (quickLook === null && (peeking || snapshot.phase === "Playing")) {
-      const viewport = panelContent.current;
-      if (viewport === null) throw new Error("城池快查缺少右栏正文");
-      resourceScroll.current = viewport.scrollTop;
+      if (broadcastVisible) rememberBroadcastScroll();
+      else {
+        const viewport = panelContent.current;
+        if (viewport === null) throw new Error("城池快查缺少右栏正文");
+        resourceScroll.current = viewport.scrollTop;
+      }
     }
     onTileClick(tileIndex);
   };
@@ -481,8 +487,6 @@ function GameScreenLive({
     setWarReportOpen(true);
   }, [warReport]);
 
-  const treasureTabVisible = opening === null && !gameOver && resourceTab === "treasures";
-  const skillTabVisible = opening === null && !gameOver && resourceTab === "skills";
   const readDiagnosticDecisions = useCallback(
     (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
       capitalChoices:
@@ -496,44 +500,30 @@ function GameScreenLive({
     interactive && reactionVisible ? reaction.deadlineAt : null,
   );
   const myTurnUp = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
-  const windowUp = jinnang !== null;
-  const hasRackContent = hand.length > 0;
-  const autoRackHidden = !((myTurnUp || windowUp) && hasRackContent);
-  const rackHidden = targetingJinnang || (rackManualHidden ?? autoRackHidden);
-  const toggleRackHidden = useCallback(
-    () => setRackManualHidden((manual) => !(manual === null ? autoRackHidden : manual)),
-    [autoRackHidden],
-  );
   const changeResourceTab = (tab: ResourceTab) => {
-    if (tab === resourceTab) {
-      if (resourceView === "jinnang") toggleRackHidden();
-      return;
-    }
     const viewport = panelContent.current;
-    if (viewport === null) throw new Error("资源页签缺少右栏正文");
-    resourceOffsets.current.set(resourceView, viewport.scrollTop);
-    if (tab === "jinnang") setRackManualHidden(false);
-    setResourceTab(tab);
+    if (viewport === null) throw new Error("资源入口缺少右栏正文");
+    if (resourceView === "broadcast") rememberBroadcastScroll();
+    else resourceOffsets.current.set(resourceView, viewport.scrollTop);
+    setResourceTab(resourceTab === tab ? null : tab);
   };
   useLayoutEffect(() => {
+    if (resourceView === "broadcast") return;
     const viewport = panelContent.current;
     if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
   }, [resourceView]);
-  // 只在回合/本座实际窗态边界撤销手动控制;命令在途的交互锁不算关窗。
-  useEffect(() => {
-    setRackManualHidden(null);
-  }, [selfSeat, snapshot.phase, snapshot.activeIndex, snapshot.turnNumber, ownsJinnangPhase]);
-  const rackBreathe = !targetingJinnang && rackHidden && windowUp && hasRackContent;
+  const rackBreathe =
+    resourceTab !== "jinnang" && !targetingJinnang && jinnang !== null && hand.length > 0;
 
   const jinnangAction = (() => {
     if (
       jinnang === null ||
       peeking ||
-      responding ||
+      waitForReaction ||
       quickLook !== null ||
       opening !== null ||
       showLand ||
-      showTreasurePane
+      showOwnerTrade
     )
       return null;
     const { action } = jinnang;
@@ -554,14 +544,8 @@ function GameScreenLive({
     false,
     jinnangAction?.onCancel,
   );
-  const jinnangDraftHidden =
-    resourceTab === "jinnang" &&
-    rackHidden &&
-    jinnangAction?.targeting === false &&
-    jinnangAction.primaryAction !== null;
   const spotlightOn =
     jinnangAction?.primaryAction != null &&
-    !jinnangDraftHidden &&
     jinnang?.hand.selected?.available === true &&
     !jinnang.hand.targeting;
   useEffect(() => {
@@ -576,7 +560,7 @@ function GameScreenLive({
     !connDown && !autopilotOn && !pending,
   );
   const diagnosticJinnang = diagnosticControl(
-    !preparing && jinnangAction !== null && !jinnangDraftHidden,
+    !preparing && jinnangAction !== null,
     jinnangAction?.primaryAction === null ? jinnangAction.canPass : interactive,
   );
   const diagnosticReaction = diagnosticControl(reactionVisible, !reactionLocked);
@@ -674,17 +658,15 @@ function GameScreenLive({
       );
     }
     if (quickLook !== null) {
+      const backLabel = {
+        broadcast: "返回播报",
+        jinnang: "返回锦囊",
+        treasures: "返回珍宝",
+        skills: "返回技能",
+      }[resourceTab ?? "broadcast"];
       return (
         <CityQuickLookBack onBack={closeQuickLook}>
-          {peeking
-            ? parkedDecision
-              ? "返回抉择"
-              : "返回弹窗"
-            : resourceTab === "treasures"
-              ? "返回珍宝"
-              : resourceTab === "skills"
-                ? "返回技能"
-                : "返回锦囊"}
+          {peeking ? (parkedDecision ? "返回抉择" : "返回弹窗") : backLabel}
         </CityQuickLookBack>
       );
     }
@@ -716,7 +698,6 @@ function GameScreenLive({
         <ActionBar
           {...action}
           detail={targetCard === undefined ? detail : undefined}
-          draftHidden={jinnangDraftHidden}
           onPlay={play}
           onCancel={cancel}
         />
@@ -725,92 +706,10 @@ function GameScreenLive({
     return null;
   })();
 
-  const passiveEventVisible =
-    !preparing &&
-    !waitForReaction &&
-    !peeking &&
-    !showOwnerTrade &&
-    !showLand &&
-    opening === null &&
-    (shownExploration !== null || quickLook === null) &&
-    (priority === null || visitorMarching || marching.has(selfPlayer.id));
-  const showingMarch =
-    marchStage === "moving" ||
-    marchStage === "inspection" ||
-    (marchStage === undefined && inspectionMarch !== null);
-  const hasMarchReport = showingMarch || marchStage === "arrived";
-  const shownSettlement =
-    !showingMarch &&
-    settlement !== null &&
-    (arrivalTurn === undefined || settlement[settlement.length - 1].turn >= arrivalTurn)
-      ? settlement
-      : null;
-  const eventPane = (() => {
-    if (!passiveEventVisible) return null;
-    if (shownExploration !== null) {
-      const { seat, turn, tileIndex } = shownExploration;
-      return {
-        kind: "exploration",
-        content: <TreasureExploration event={shownExploration} selfSeat={selfSeat} />,
-        key: `explore/${turn}/${seat}/${tileIndex}`,
-        coversContent: true,
-        arrival: shownExploration,
-      };
-    }
-    if (waitingCity !== null && visitor !== null) {
-      return {
-        kind: "waiting",
-        content: <TreasureTradeWaiting city={waitingCity} visitor={visitor} />,
-        key: `trade/${snapshot.turnNumber}/${waitingCity.tile.index}`,
-        arrival: null,
-      };
-    }
-    if (shownSettlement !== null) {
-      return {
-        kind: "settlement",
-        content: <CitySettlementPanel readout={shownSettlement} seatBoard={seatBoard} />,
-        key: `settlement/${shownSettlement[0].id}`,
-        arrival: shownSettlement
-          .flatMap((entry) => ("arrival" in entry && entry.arrival !== null ? [entry.arrival] : []))
-          .at(-1),
-      };
-    }
-    if (
-      jinnang !== null ||
-      snapshot.phase !== "Playing" ||
-      (!hasMarchReport && snapshot.turnPhase !== "Roll")
-    )
-      return null;
-    return {
-      kind: "march",
-      content: <MarchPanel snapshot={snapshot} board={board} />,
-      key: `march/${marchTurn ?? snapshot.turnNumber}`,
-      arrival: null,
-    };
-  })();
-  const decisionArrival =
-    showLand || showOwnerTrade || eventPane?.kind === "waiting" ? landing : null;
-  const arrivalContext = decisionArrival ?? (jinnang === null ? eventPane?.arrival : null) ?? null;
-  const eventContext = (() => {
-    if (waitForReaction) return null;
-    if (arrivalContext !== null)
-      return <MarchPanel snapshot={snapshot} board={board} arrival={arrivalContext} />;
-    if (jinnang === null || !passiveEventVisible) return null;
-    if (liveExploration !== null)
-      return <TreasureExploration event={liveExploration} selfSeat={selfSeat} compact />;
-    return hasMarchReport ? <MarchPanel snapshot={snapshot} board={board} compact /> : null;
-  })();
-  const prioritizePanelContent =
-    jinnang !== null ||
-    (eventPane?.kind === "settlement" &&
-      (treasureTabVisible || skillTabVisible || (!rackHidden && rackManualHidden === false)));
-  const resourcePanelsHidden = responding || quickLook !== null || showOwnerTrade || showLand;
-  const resourceContentCovered = !prioritizePanelContent && eventPane?.coversContent === true;
-  const showHandRack = opening === null && !gameOver && resourceTab === "jinnang" && !rackHidden;
+  const showHandRack = opening === null && !gameOver && resourceView === "jinnang";
   const canRestoreHandFocus =
     showHandRack &&
     !resourcePanelsHidden &&
-    !resourceContentCovered &&
     !peeking &&
     !connDown &&
     !gameDialogOpen &&
@@ -851,33 +750,54 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
-  const reactionStatus = (() => {
-    if (responding) return null;
+  const broadcastStatus = (() => {
+    if (!broadcastVisible) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
-      const { text, range } = pindianAnnouncement(view, (seat) => snapshot.players[seat].guohao);
-      return `${text} · ${range}`;
+      const { subject, range } = pindianAnnouncement(view, (seat) => seatBoard.seats[seat].guohao);
+      return (
+        <BroadcastStatus
+          seat={seatBoard.seats[view.userSeat]}
+          title={`${subject} · 等待响应`}
+          secondary={range}
+          testId={TESTIDS.publicReactionStatus}
+        />
+      );
     }
     if (
-      publicFrame?.leaving === true ||
-      publicTable?.kind !== "jinnang" ||
-      publicTable.stage !== "waiting"
+      publicFrame?.leaving !== true &&
+      publicTable?.kind === "jinnang" &&
+      publicTable.stage === "waiting"
+    ) {
+      const { root, response, countered, negatesRoot } = publicTable;
+      return (
+        <BroadcastStatus
+          seat={seatBoard.seats[response === null ? root.seat : response.seat]}
+          title={
+            response === null
+              ? `「${root.cardId}」 · 等待响应`
+              : countered === null
+                ? "识破"
+                : "反识破"
+          }
+          secondary={
+            response === null ? undefined : `站住则${negatesRoot ? "原计作废" : "原计恢复"}`
+          }
+          testId={TESTIDS.publicReactionStatus}
+        />
+      );
+    }
+    if (waitingCity !== null && visitor !== null)
+      return <TreasureTradeWaiting city={waitingCity} visitor={visitor} />;
+    if (
+      snapshot.phase === "Playing" &&
+      (marchStage === "moving" ||
+        marchStage === "inspection" ||
+        inspectionMarch !== null ||
+        snapshot.turnPhase === "Roll")
     )
-      return null;
-    return publicTable.response === null
-      ? `「${publicTable.root.cardId}」 · 等待响应`
-      : `${seatBoard.seats[publicTable.response.seat].guohao} ${publicTable.countered === null ? "识破" : "反识破"} · 站住则${publicTable.negatesRoot ? "原计作废" : "原计恢复"}`;
-  })();
-  const pendingCardStatus =
-    reactionStatus === null ? null : (
-      <p className="match-wait" role="status" data-testid={TESTIDS.publicReactionStatus}>
-        {reactionStatus}
-      </p>
-    );
-  const latestNotice = prioritizePanelContent && !responding ? shownSettlement?.at(-1) : undefined;
-  const roundSkillDraftOpen = snapshot.turnPhase === "AwaitingRoundSkillDraft";
-  const waitingContext =
-    (roundSkillDraftOpen || eventPane === null) && !preparing && !peeking && !waitForReaction ? (
+      return <MarchPanel snapshot={snapshot} board={board} />;
+    return (
       <WaitingBar
         snapshot={snapshot}
         interactive={interactive}
@@ -885,7 +805,8 @@ function GameScreenLive({
         viewSeat={viewSeat}
         online={online}
       />
-    ) : null;
+    );
+  })();
 
   const game = (
     <>
@@ -996,27 +917,29 @@ function GameScreenLive({
           )}
         </section>
         <MatchPanel
-          event={eventPane}
-          prioritizeContent={prioritizePanelContent}
-          contentCovered={resourceContentCovered}
-          eventContext={
-            roundSkillDraftOpen
-              ? waitingContext
-              : (pendingCardStatus ??
-                eventContext ??
-                (latestNotice?.kind === "notice" ? (
-                  <p className="match-wait" role="status">
-                    {latestNotice.text}
-                  </p>
-                ) : (
-                  waitingContext
-                )))
+          context={
+            (showLand || showOwnerTrade) && landing !== null ? (
+              <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
+            ) : broadcastVisible ? (
+              <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
+                {broadcastStatus}
+              </div>
+            ) : null
           }
           contentRef={panelContent}
+          broadcast={
+            broadcastVisible
+              ? {
+                  onScroll: rememberBroadcastScroll,
+                  onReturnToLatest:
+                    broadcastActive && broadcastReading.reading
+                      ? broadcastReading.returnToLatest
+                      : undefined,
+                }
+              : undefined
+          }
           actions={
-            !showLand &&
-            (responding || !showTreasurePane) &&
-            (opening === null || quickLook !== null)
+            !showLand && !showOwnerTrade && (opening === null || quickLook !== null)
               ? panelActions
               : null
           }
@@ -1033,16 +956,11 @@ function GameScreenLive({
           resources={
             opening === null &&
             !gameOver && (
-              <div
-                hidden={responding || showOwnerTrade || showLand}
-                data-covered={(shownExploration !== null && !prioritizePanelContent) || undefined}
-              >
+              <div hidden={waitForReaction || showOwnerTrade || showLand}>
                 <PileButtons
-                  inert={peeking || responding || quickLook !== null}
+                  inert={peeking || quickLook !== null}
                   player={selfPlayer}
                   resourceTab={resourceTab}
-                  rackVisible={!rackHidden}
-                  targetingJinnang={targetingJinnang}
                   breathe={rackBreathe}
                   skillReady={jinnang?.skillReady === true}
                   onResourceTabChange={changeResourceTab}
@@ -1051,6 +969,15 @@ function GameScreenLive({
             )
           }
         >
+          {broadcastVisible && (
+            <RecentBroadcastPanel
+              store={controller.broadcasts}
+              seatBoard={seatBoard}
+              expandedAction={broadcastReading.expandedAction}
+              onExpandedActionChange={broadcastReading.changeExpandedAction}
+              onLayout={broadcastReading.restore}
+            />
+          )}
           {ownerTrade && (
             <TreasureTradePanel
               key={decisionPoint}
@@ -1095,7 +1022,7 @@ function GameScreenLive({
             {opening === null && !gameOver && resourceTab === "treasures" && (
               <TreasurePanel
                 treasures={selfPlayer.treasures}
-                hidden={!treasureTabVisible}
+                hidden={resourcePanelsHidden}
                 inert={peeking}
               />
             )}
@@ -1119,9 +1046,8 @@ function GameScreenLive({
                       }
                 }
                 hidden={
-                  !skillTabVisible ||
+                  resourceTab !== "skills" ||
                   resourcePanelsHidden ||
-                  resourceContentCovered ||
                   jinnangAction?.skillCard !== undefined
                 }
                 inert={peeking || connDown}
@@ -1175,11 +1101,6 @@ function GameScreenLive({
               )}
             </div>
           )}
-          {shownSettlement !== null &&
-            eventPane?.kind !== "settlement" &&
-            eventPane?.kind !== "exploration" &&
-            !preparing &&
-            !peeking && <CitySettlementPanel readout={shownSettlement} seatBoard={seatBoard} />}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
           {!preparing && !waitForReaction && dialogPeek.priorityReady && (

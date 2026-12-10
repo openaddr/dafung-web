@@ -207,7 +207,7 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     if (projected === null) return null;
     const detail = JSON.stringify(projected);
     return cmd.type === "respondReaction"
-      ? { ...line, player: null, brief: "提交反应命令", detail }
+      ? { ...line, player: null, brief: "响应窗应答", detail }
       : { ...line, detail };
   }
   if (line.category !== "system") return line;

@@ -13,7 +13,7 @@ const deadlines = new WeakMap<RoomSession, { deadline: ReactionDeadline; now: ()
 
 function pendingReactionOf(roomId: string, state: ReactionState) {
   if (state?.turnPhase !== "AwaitingReaction") return null;
-  if (state.pendingReaction == null) throw new Error(`房间 ${roomId} 缺少挂起的反应窗`);
+  if (state.pendingReaction == null) throw new Error(`房间 ${roomId} 缺少挂起的响应窗`);
   return state.pendingReaction;
 }
 
@@ -54,13 +54,13 @@ export function reactionDeadlineFromRecord(record: RoomRecord): ReactionDeadline
     Number.isFinite(deadline.deadlineAt)
   )
     return deadline;
-  throw new Error(`房间 ${record.roomId} 的反应窗截止记录损坏`);
+  throw new Error(`房间 ${record.roomId} 的响应窗截止记录损坏`);
 }
 
 export function reactionTimingOf(room: RoomSession): ReactionTiming {
   const current = deadlines.get(room);
   if (current == null || current.deadline.seq !== pendingReactionOf(room.roomId, room.engine)?.seq)
-    throw new Error(`房间 ${room.roomId} 的反应窗缺少权威截止时刻`);
+    throw new Error(`房间 ${room.roomId} 的响应窗缺少权威截止时刻`);
   const { deadline, now } = current;
   return { seq: deadline.seq, remainingMs: Math.max(0, deadline.deadlineAt - now()) };
 }

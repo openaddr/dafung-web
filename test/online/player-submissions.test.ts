@@ -264,7 +264,7 @@ it("决胜拼点保存失败后重试仍使用同一组钉骰，成功才消费"
   expect(engine.dice.rollDie()).toBe(2);
 });
 
-it("已保存的出牌仍在日志写入失败时下行并启动反应窗", async () => {
+it("已保存的出牌仍在日志写入失败时下行并启动响应窗", async () => {
   let failLog = false;
   const { room, roomId, registry, engine } = await playingRoom({
     logSink() {
@@ -341,13 +341,13 @@ it("权威时钟到期但回调未执行时拒绝首次应答，原回执不变�
   for (const cmd of [latePass, lateUse]) {
     expect(await registry.submitFromSeat(roomId, 2, cmd)).toMatchObject({
       outcome: "rejected",
-      reason: expect.stringContaining("原反应窗已结束"),
+      reason: expect.stringContaining("原响应窗已结束"),
     });
   }
   expect(engine.pendingReaction?.answers).toEqual([{ seat: 1, use: false }]);
   expect(engine.players[2].jinnangHand).toEqual(["识破诡计"]);
   const [watchdog] = callbacks.values();
-  if (watchdog === undefined) throw new Error("缺少反应窗看门狗回调");
+  if (watchdog === undefined) throw new Error("缺少响应窗看门狗回调");
   watchdog();
   expect(engine.pendingReaction).toBeNull();
   expect(engine.gameEvents).toContainEqual(
@@ -393,7 +393,7 @@ it("取消重开的目标段拒收旧指令，重启保留非法目标与有效�
   expect(rebooted.get(roomId)!.engine!.players[0].jinnangHand).toEqual(["兵粮寸断"]);
 });
 
-it("代答保存失败保留原反应窗和截止，重试只结算一次", async () => {
+it("代答保存失败保留原响应窗和截止，重试只结算一次", async () => {
   const { room, roomId, registry, persistence, engine } = await playingRoom();
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
@@ -417,7 +417,7 @@ it("代答保存失败保留原反应窗和截止，重试只结算一次", asyn
   expect(engine.log.filter(({ detail }) => detail.startsWith("reactionRespond "))).toHaveLength(1);
 });
 
-it("受问席提交收回托管后取回原反应窗授权与剩余时间", async () => {
+it("受问席提交收回托管后取回原响应窗授权与剩余时间", async () => {
   let now = 0;
   const clock = { now: () => now, setTimeout: () => 1, clearTimeout: () => {} };
   const { room, roomId, registry, persistence, engine } = await playingRoom({ clock });
@@ -468,7 +468,7 @@ it("受问席提交收回托管后取回原反应窗授权与剩余时间", asyn
         {
           roomId,
           seat: 1,
-          submissionId: "反应窗中收回托管",
+          submissionId: "响应窗中收回托管",
           decisionPoint: summary.autopilot.decisionPoint,
           cmd: { type: "setAutoPilot", on: false },
         },
@@ -493,7 +493,7 @@ it("受问席提交收回托管后取回原反应窗授权与剩余时间", asyn
       });
       expect(extra).toEqual([]);
     }
-    if (update?.decisionPoint == null) throw new Error("未收到原反应窗授权");
+    if (update?.decisionPoint == null) throw new Error("未收到原响应窗授权");
     expect(
       await rebooted.submitFromSeat(roomId, 1, {
         ...original,
@@ -564,7 +564,7 @@ it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留�
   expect(next.decisionPoint).not.toBe(late.decisionPoint);
   expect(await registry.submitFromSeat(roomId, 2, late)).toMatchObject({
     outcome: "rejected",
-    reason: expect.stringContaining("原反应窗已结束"),
+    reason: expect.stringContaining("原响应窗已结束"),
   });
   expect(engine.players[2].jinnangHand).toEqual(["识破诡计"]);
   expect(seatDecisionPointOf(room, 2)).toBe(next.decisionPoint);

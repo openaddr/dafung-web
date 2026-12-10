@@ -58,7 +58,7 @@ function singleOwnerDecisionPointOf(
   return `${engine.gameId}/${SINGLE_OWNER_DECISIONS[phase]}/${engine.turnNumber}/${room.submissions.decisionRevision}/${engine.decisionOwner}`;
 }
 
-/** 选都按当前选都席授权，反应窗各受问席独立，单属主抉择按权威进度编号。 */
+/** 选都按当前选都席授权，响应窗各受问席独立，单属主抉择按权威进度编号。 */
 export function seatDecisionPointOf(room: RoomSession, seat: number): string | null {
   const e = room.engine;
   if (!e || seat < 0 || seatControlled(room, seat)) return null;
@@ -138,9 +138,9 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
   if (cmd.type === "respondReaction") {
     if (cmd.seat !== seat) return { reasonCode: "wrongSeat", reason: "不能替其他座位应答" };
     if (decisionPoint !== seatDecisionPointOf(room, seat))
-      return { reasonCode: "staleDecisionPoint", reason: "原反应窗已结束或本席已应答" };
+      return { reasonCode: "staleDecisionPoint", reason: "原响应窗已结束或本席已应答" };
     if (e?.turnPhase !== "AwaitingReaction" || reactionTimingOf(room).remainingMs === 0)
-      return { reasonCode: "staleDecisionPoint", reason: "原反应窗已结束" };
+      return { reasonCode: "staleDecisionPoint", reason: "原响应窗已结束" };
     const reason = reactionAnswerError(e, e.pendingReaction!, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }

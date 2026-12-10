@@ -21,8 +21,8 @@
     inset -2px 0 3px color-mix(in srgb, var(--color-match-wood-rim) 28%, transparent);
 }
 
-.match-panel-content,
-.match-panel-event {
+.match-panel-content {
+  flex: 1;
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -31,27 +31,37 @@
   padding: 8px;
 }
 
-.match-panel-content {
-  flex: 1;
+.match-panel-content[data-broadcast-scroll] {
+  overflow-anchor: none;
 }
 
-.match-panel-event {
-  flex: 0 1 auto;
-  padding-block-end: 0;
+.match-panel-broadcast-status {
+  flex: none;
 }
 
-.match-panel-content[data-covered] {
-  display: none;
+.match-panel-broadcast-status:not(:empty) {
+  padding: 8px var(--match-panel-control-inset) 0 8px;
 }
 
-.match-panel [data-covered] {
-  visibility: hidden;
+.match-panel-broadcast-status:not(:empty) + .match-panel-content {
+  padding-block-start: 0;
 }
 
-.match-wait {
-  margin: 6px 8px 0;
-  color: var(--color-paper-dim);
-  font: 12px / 1.4 var(--font-wenkai);
+.match-panel-latest {
+  flex: none;
+  align-self: flex-end;
+  min-inline-size: var(--touch-target);
+  min-block-size: var(--touch-target);
+  margin-inline: 8px var(--match-panel-control-inset);
+  padding-inline: 10px;
+  border-radius: 4px;
+  font: 13px / 1 var(--font-wenkai);
+  touch-action: manipulation;
+}
+
+.match-panel-latest:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -2px;
 }
 
 .match-event-line {

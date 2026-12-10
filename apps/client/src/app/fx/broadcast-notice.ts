@@ -1,0 +1,156 @@
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
+import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
+import { activeSkillDefOf, eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
+import type { GameEvent } from "@dafung/core/engine/game-events";
+import { formatMoney } from "@dafung/core/engine/money";
+import { skillById } from "@dafung/core/engine/skills";
+import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+
+export type BroadcastResponse =
+  | { kind: "played" | "restored"; seat: number; cardId: string }
+  | {
+      kind: "voided";
+      seat: number;
+      cardId: string;
+      result: Extract<GameEvent, { kind: "jinnangVoided" }>["result"];
+    };
+
+export function broadcastResponse(
+  state: SeatPresentationState,
+  event: GameEvent,
+): BroadcastResponse | undefined {
+  if (event.kind === "jinnangVoided") {
+    return {
+      kind: "voided",
+      seat: eventSeat(state.players, event),
+      cardId: event.cardId,
+      result: event.result,
+    };
+  }
+  if (
+    event.kind === "jinnangRestored" ||
+    (event.kind === "jinnangAnnounced" && event.reaction === true)
+  ) {
+    return {
+      kind: event.kind === "jinnangRestored" ? "restored" : "played",
+      seat: eventSeat(state.players, event),
+      cardId: event.cardId,
+    };
+  }
+  return undefined;
+}
+
+export interface BroadcastNotice {
+  readonly text: string;
+  readonly seat: number | null;
+  readonly title: string;
+  readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
+}
+
+/** 即时回执和近期播报共用公开事件的文案；摘要保留座位、金额与张数。 */
+export function formatBroadcastNotice(
+  state: SeatPresentationState,
+  event: GameEvent,
+): BroadcastNotice | null {
+  const { board, players } = state;
+  const name = (seat: number) => eventSeatPlayer(players, seat, event.kind).guohao;
+  const actor = () => eventSeat(players, event);
+  const city = (propertyId: string) => board.at(tileIndexOfProperty(board, propertyId)).name;
+  const notice = (
+    title: string,
+    seat: number | null = null,
+    text = seat === null ? title : `${name(seat)} ${title}`,
+  ): BroadcastNotice => ({ text, seat, title });
+  switch (event.kind) {
+    case "marchArrived":
+      if (event.interceptedBy === undefined) return null;
+      return notice(
+        `打出半路杀出，${name(actor())} 止步${board.at(event.tileIndex).name}`,
+        event.interceptedBy.seat,
+      );
+    case "propertyDefenseRestored":
+      return notice(`「${city(event.propertyId)}」恢复 ${event.delta} 点防御值`);
+    case "propertyShieldChanged":
+      return notice(`「${city(event.propertyId)}」${formatCityShieldChange(event)}`);
+    case "cashChanged": {
+      const { delta, reason } = event;
+      if (
+        delta === 0 ||
+        reason === "supply" ||
+        reason === "stock" ||
+        event.cityReward !== undefined ||
+        event.cityCashLoss !== undefined ||
+        event.cityIncomePropertyId !== undefined
+      )
+        return null;
+      const seat = actor();
+      const gain = delta > 0;
+      return {
+        ...notice(
+          gain ? "银两到账" : "失去银子",
+          seat,
+          `${name(seat)} ${gain ? "+" : "−"}${formatMoney(Math.abs(delta))}`,
+        ),
+        figure: { kind: "money", amount: delta },
+      };
+    }
+    case "treasureReturnedToDeck":
+      return notice(`「${event.treasure.name}」回归珍宝牌堆`);
+    case "treasureStolen":
+      return notice(`窃得${name(event.victimSeat)}的「${event.treasureName}」`, actor());
+    case "assetLiquidated": {
+      const seat = actor();
+      return {
+        ...notice("变卖资产", seat, `${name(seat)} 变卖资产 +${formatMoney(event.amount)}`),
+        figure: { kind: "money", amount: event.amount },
+      };
+    }
+    case "jinnangAnnounced":
+      return notice(`打出「${event.cardId}」`, actor());
+    case "skillActivated":
+      return notice(`发动「${activeSkillDefOf(event.skillId).name}」`, actor());
+    case "skillFired":
+      return notice(`触发「${skillById(event.skillId).name}」`, actor());
+    case "skillGained": {
+      const learned = skillById(event.skillId).name;
+      const title =
+        event.replacedSkillId === null
+          ? `习得「${learned}」`
+          : `以「${learned}」换下「${skillById(event.replacedSkillId).name}」`;
+      return notice(title, actor());
+    }
+    case "jinnangVoided": {
+      const seat = actor();
+      if (event.result.kind === "counter") {
+        return notice(`反识破，${name(event.result.userSeat)}的「${event.cardId}」作废`, seat);
+      }
+      const title = `打出识破，${event.cardId}失效`;
+      return notice(title, seat, `${name(seat)}${title}`);
+    }
+    case "jinnangRestored": {
+      const seat = actor();
+      const title = `「${event.cardId}」恢复生效`;
+      return notice(title, seat, `${name(seat)}的${title}`);
+    }
+    case "jinnangInflicted":
+      return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
+    case "jinnangDrawn": {
+      const seat = actor();
+      const cityPrefix = event.reason === "turnStart" ? "" : `${board.at(event.tileIndex).name} · `;
+      return {
+        ...notice(
+          `${cityPrefix}摸锦囊`,
+          seat,
+          `${cityPrefix}${name(seat)} 摸 ${event.count} 张锦囊`,
+        ),
+        figure: { kind: "cards", count: event.count },
+      };
+    }
+    case "jinnangExhausted":
+      return notice("锦囊已空");
+    case "turnDrawSkipped":
+      return notice("跳过摸牌阶段", actor());
+    default:
+      return null;
+  }
+}

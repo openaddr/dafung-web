@@ -68,6 +68,10 @@ export abstract class GameController {
     return this.loadedMapId;
   }
 
+  get broadcasts() {
+    return this.fx.broadcasts.store;
+  }
+
   protected requireSeatSnapshot(): GameSnapshot {
     const snapshot = this.seatSnapshot;
     if (snapshot === null) throw new Error("尚未收到座位局面");
@@ -113,12 +117,19 @@ export abstract class GameController {
 
   protected acceptSeatSummary(msg: SnapshotMsg, receivedAt: number, reconnect = false): void {
     const before = this.seatSnapshot;
+    const previousDecision = this.decisionPoint;
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = hydrateSeatReplica(msg);
     if (reconnect || !sameGame) this.resetReactionTiming();
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     this.fx.play(prePositions);
+    const sameDecision =
+      sameGame &&
+      previousDecision !== null &&
+      previousDecision === this.decisionPoint &&
+      before.turnPhase === this.replica.snapshot.turnPhase;
+    this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board, sameDecision);
     this.checkRollSeal(sameGame);
   }
 
@@ -153,6 +164,7 @@ export abstract class GameController {
   destroy(): void {
     this.unsubMarching?.();
     finishGameDiagnostics(this, () => this.discardPresentation());
+    this.fx.broadcasts.clear();
     this.diagnosticListeners.clear();
     this.authorityLogAnchor = null;
     this.forgetCommandRequests();
@@ -336,7 +348,7 @@ export abstract class GameController {
     return this.pending || this.fxPlaying;
   }
 
-  /** 普通抉择属于决策座位。反应窗另按本席是否受询判定，可在他人回合应答。 */
+  /** 普通抉择属于决策座位。响应窗另按本席是否受询判定，可在他人回合应答。 */
   get interactive(): boolean {
     return this.commandBlockReason() === null;
   }
@@ -363,13 +375,13 @@ export abstract class GameController {
     if (snapshot.phase !== "Playing") return "对局未处于进行阶段";
     if (snapshot.turnPhase === "AwaitingReaction") {
       const pr = snapshot.pendingReaction;
-      if (pr === null) return "当前反应窗缺失";
+      if (pr === null) return "当前响应窗缺失";
       if (this.mySeat < 0) return "尚未入座";
       if (this.pending) return "已有命令在途";
       if (this.autoPilotOn) return "本座托管中";
       if (!reactionQueriesSeat(pr.view, this.mySeat)) return "本座未受询";
       if (pr.answers.some((answer) => answer.seat === this.mySeat)) return "本座已应答";
-      return this.decisionPoint === null ? "当前反应窗无可用应答" : null;
+      return this.decisionPoint === null ? "当前响应窗无可用应答" : null;
     }
     if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
       if (this.pending) return "已有命令在途";

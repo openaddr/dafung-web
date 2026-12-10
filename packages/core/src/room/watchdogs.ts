@@ -171,7 +171,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
       }
       if (e?.turnPhase !== "AwaitingReaction") return;
       const pending = e.pendingReaction;
-      if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的反应窗`);
+      if (pending == null) throw new Error(`房间 ${r.roomId} 缺少挂起的响应窗`);
       for (const seat of reactionQueriedOf(pending.view)) {
         if (pending.answers.some((a) => a.seat === seat)) {
           reactionWait.disarm(r.roomId, seat);

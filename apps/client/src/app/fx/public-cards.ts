@@ -65,7 +65,7 @@ type PublicCardsSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingRe
 /** 接入或校准快照时，只还原仍在等待的公开牌面。应答记录可能仍是意图。 */
 export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCardTable | null {
   if (snapshot.phase !== "Playing" || snapshot.turnPhase !== "AwaitingReaction") return null;
-  if (snapshot.pendingReaction === null) throw new Error("等待应答的对局缺少公开反应窗");
+  if (snapshot.pendingReaction === null) throw new Error("等待应答的对局缺少公开响应窗");
   const { view } = snapshot.pendingReaction;
   if (view.kind === "pindian") return null;
   return view.kind === "jinnang" ? publicJinnangCardsOf(view) : publicInspectionOf(view);
@@ -163,7 +163,7 @@ export function publicCardCues(
         if (closing?.kind === "march") {
           if (spent !== undefined) {
             if (spent.seat !== closing.ownerSeat || spent.cardId !== closing.cardId)
-              throw new Error("拦检实际扣牌与反应窗不符");
+              throw new Error("拦检实际扣牌与响应窗不符");
             show(
               {
                 ...publicInspectionOf(closing),

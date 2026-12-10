@@ -36,14 +36,15 @@ export const TESTIDS = {
   treasureTradeConfirm: "treasure-trade-confirm",
   treasureTradeSkip: "treasure-trade-skip",
 
-  // ── 右下三圆钮 ──
-  /** 三圆钮容器(坐姿渲染)。 */
+  // ── 右栏资源入口 ──
+  broadcastLatest: "broadcast-latest",
+  /** 锦囊、珍宝和技能入口容器。 */
   pileButtons: "pile-buttons",
-  /** 锦囊页入口。选目标时返回当前牌，卡牌段切换手牌架显隐。 */
+  /** 切换锦囊和播报。重开沿用暂存的出牌步骤。 */
   jinnangToggle: "jinnang-toggle",
   /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
-  /** 技能资源页签，角标显示持有数量。 */
+  /** 技能资源入口，角标显示持有数量。 */
   pileSkills: "pile-skills",
 
   // ── 设置弹层 ──
@@ -160,7 +161,7 @@ export const TESTIDS = {
   /** 中缝朱砂「拼」印(data-verdict = pending|win|tie 判词态;tie 钤变金「平」)。 */
   duelVerdict: "duel-verdict",
 
-  // ── 反应窗 ──
+  // ── 响应窗 ──
   /** 当前可答窗收起时的入口，位于顶栏或正查阅的弹窗题头。 */
   reactionEntry: "reaction-entry",
   publicReactionStatus: "public-reaction-status",
@@ -168,9 +169,9 @@ export const TESTIDS = {
   reactionHand: "reaction-hand",
   /** 进入应答后的右栏动作条。 */
   reactionBanner: "reaction-banner",
-  /** 反应窗的来者和事件名称。 */
+  /** 响应窗的来者和事件名称。 */
   reactionText: "reaction-text",
-  /** 反应窗倒计时。 */
+  /** 响应窗倒计时。 */
   reactionTimer: "reaction-timer",
   /** 「出牌」确认钮，选中可用反应锦囊即可提交。 */
   reactionConfirm: "reaction-confirm",
@@ -182,7 +183,7 @@ export const TESTIDS = {
   // ── 覆盖提示 ──
   hint: "hint", // App.tsx 的提示也共用此挂点
   thinking: "thinking",
-  waitingBar: "waiting-bar", // 知会槽内的等待状态条
+  waitingBar: "waiting-bar", // 右栏播报顶部的等待状态
   /** 沙盘知会槽，承载驻跸条带、等待条和公开亮牌。 */
   noticeBanner: "notice-banner",
   /** 掷骰签定位用的常驻锚点，位于沙盘上沿中线。 */

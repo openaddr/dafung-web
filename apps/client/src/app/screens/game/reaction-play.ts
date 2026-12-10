@@ -151,10 +151,10 @@ function reactionPlay(
   if (seq === null || scope === null || choices === null || (choices.muted && !pending))
     return { identity, scope, window: null };
   const { pendingReaction } = snapshot;
-  if (pendingReaction === null) throw new Error(`反应窗 ${seq} 缺少公告`);
+  if (pendingReaction === null) throw new Error(`响应窗 ${seq} 缺少公告`);
   const { view: reaction } = pendingReaction;
   const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
-  if (deadlineAt === null) throw new Error(`反应窗 ${seq} 缺少截止时刻`);
+  if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
   const seatLabel = (seat: number) => snapshot.players[seat].guohao;
   const cityName = (tileIndex: number) => board.at(tileIndex).name;

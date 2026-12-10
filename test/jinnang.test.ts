@@ -65,14 +65,14 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌都只能在反应窗使用", () => {
+  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌都只能在响应窗使用", () => {
     const multi = JINNANG_CARDS.filter((c) => c.tags.length === 2);
     expect(multi.map((c) => c.id)).toEqual(["兵粮寸断"]);
     expect(multi[0].tags).toEqual(["谋", "攻"]);
     const instant = JINNANG_CARDS.filter((c) => c.tags.includes("即时"));
     expect(instant.map((c) => c.id).sort()).toEqual(["半路杀出", "略胜一筹", "识破诡计"]);
     for (const c of instant) {
-      expect(c.targetDomain).toBe("reaction"); // 纯反应牌:只在反应窗打出
+      expect(c.targetDomain).toBe("reaction"); // 纯反应牌:只在响应窗打出
     }
   });
 
@@ -279,8 +279,8 @@ import { botAct } from "@dafung/core/engine/bot";
 import { JINNANG_LIVE_EFFECTS, hasUsableJinnang } from "@dafung/core/engine/choices";
 
 /** 把引擎摆到「当前玩家持 cards、停在锦囊相位」的测试态(相位为公开字段,直设同
- *  testEngine 落格后门口径)。同时清走他座的反应牌(#281)——常规锦囊回路不掺杂反应窗,
- *  反应窗全回路在 reaction-window.test 专项布置。 */
+ *  testEngine 落格后门口径)。同时清走他座的反应牌(#281)——常规锦囊回路不掺杂响应窗,
+ *  响应窗全回路在 reaction-window.test 专项布置。 */
 function armJinnang(e: GameEngine, cards: string[]) {
   const p = e.activePlayer;
   p.jinnangHand = [...cards];
@@ -316,7 +316,7 @@ describe("锦囊使用回路(T2)", () => {
     const p = armJinnang(e, ["识破诡计"]);
     const opt = e.choicesFor().find((o) => o.id === "识破诡计");
     expect(opt?.available).toBe(false);
-    expect(opt?.reason).toBe("唯反应(反应窗打出)");
+    expect(opt?.reason).toBe("唯反应(响应窗打出)");
     e.resolveJinnang("识破诡计"); // 硬闯:引擎按选项集拒绝(牌未消耗)
     expect(p.jinnangHand).toEqual(["识破诡计"]);
     expect(p.jinnangHandCount).toBe(1);
