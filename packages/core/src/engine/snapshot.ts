@@ -14,6 +14,7 @@ import type { GameEvent } from "./game-events";
 import type { PendingSkillSwap } from "./skill-swap";
 import type { MatchStatisticsState } from "./match-statistics";
 import { skillById } from "./skills";
+import { JINNANG_ATTACK_LIMIT_PER_TURN } from "./jinnang";
 import type { PendingReaction } from "./reaction-window";
 import {
   publicPlayerRecordOf,
@@ -101,6 +102,7 @@ export interface GameSnapshot {
   // 锦囊牌库/弃牌堆(#122):god-view 含牌序,联机投影只给数量(牌序决定未来抽牌,
   // 不可泄——ADR-0016 count-only 档);弃牌堆内容公开(打出的牌本就明置)。
   jinnangDeck: string[];
+  attackJinnangPlayed: number;
   /** 选目标时保留的实际牌位。 */
   pendingJinnang: import("./jinnang-execution").PendingJinnang | null;
   pendingSkillSwap: PendingSkillSwap | null;
@@ -328,6 +330,13 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) => [...e.jinnangDeck],
     write: (e, s) => {
       e.jinnangDeck = [...s.jinnangDeck];
+    },
+  },
+  {
+    key: "attackJinnangPlayed",
+    read: (e) => e.attackJinnangPlayed,
+    write: (e, s) => {
+      e.attackJinnangPlayed = s.attackJinnangPlayed;
     },
   },
   {
@@ -657,6 +666,12 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");
+  if (
+    !Number.isSafeInteger(s.attackJinnangPlayed) ||
+    s.attackJinnangPlayed < 0 ||
+    s.attackJinnangPlayed > JINNANG_ATTACK_LIMIT_PER_TURN
+  )
+    throw new Error("快照 attackJinnangPlayed 缺失或无效");
   if (s.matchStatistics === undefined || s.matchStatistics.seats.length !== s.players.length)
     throw new Error("快照缺少逐席对局统计");
   for (const f of SNAPSHOT_FIELDS) f.write(e, s);

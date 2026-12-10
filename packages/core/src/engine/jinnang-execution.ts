@@ -136,6 +136,7 @@ export function drawJinnangTraced(
 
 /** 实际回合开始先摸锦囊，再按摸牌后的可用选项决定是否进入出牌阶段。 */
 export function beginTurnJinnang(g: GameEngine): void {
+  g.attackJinnangPlayed = 0;
   const player = g.activePlayer;
   if (player.skipNextDraw) {
     player.skipNextDraw = false;
@@ -326,6 +327,7 @@ function settleJinnangPlay(
   targets: number[],
 ): void {
   consumeJinnangCard(g, user, def.id, handIndex); // 出牌即扣账，被识破也不回手。
+  if (def.tags.includes("攻")) g.attackJinnangPlayed += 1;
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
   let responseTargetSeats: number[];

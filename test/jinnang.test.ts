@@ -355,6 +355,60 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
+  it("混合标签与同名「攻」锦囊合计最多出三张，取消选目标不占次数", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["兵粮寸断", "横征暴敛", "横征暴敛", "火烧连营", "急行令"]);
+    const skipDraw = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+
+    e.submitCommand(skipDraw);
+    e.submitCommand({ ...skipDraw, cancel: true });
+    e.submitCommand(skipDraw);
+    e.submitCommand({ ...skipDraw, targets: [1] });
+    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+
+    expect(e.jinnangDiscard).toEqual(["兵粮寸断", "横征暴敛", "横征暴敛"]);
+    expect(e.choicesFor().find(({ id }) => id === "火烧连营")).toMatchObject({
+      available: false,
+      reason: "本回合已打出 3 张「攻」锦囊",
+    });
+    e.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
+    expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "jinnangUnavailable" });
+    expect(e.pendingJinnang).toBeNull();
+
+    e.submitCommand({ type: "useJinnang", cardId: "急行令" });
+    expect(e.activePlayer.jinnangHand).toEqual(["火烧连营"]);
+    expect(e.turnPhase).toBe("Roll");
+  });
+
+  it("被识破的「攻」锦囊占用次数，存档恢复后保留次数，额外回合重新计算", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["横征暴敛", "横征暴敛", "兵粮寸断", "火烧连营", "挟天子以令诸侯"]);
+    setJinnangPiles(e, ["急行令"], []);
+    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    giveJinnang(e, 1, ["识破诡计"]);
+    e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
+    e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] });
+    expect(e.turnPhase).toBe("AwaitingReaction");
+
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+    restored.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
+    expect(restored.gameEvents.some(({ kind }) => kind === "jinnangVoided")).toBe(true);
+    expect(restored.choicesFor().find(({ id }) => id === "火烧连营")?.available).toBe(false);
+
+    restored.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+    armPhase(restored, { turnPhase: "AwaitingDecision" });
+    restored.submitCommand({ type: "endDecision" });
+
+    expect(restored.activeIndex).toBe(0);
+    expect(restored.turnPhase).toBe("AwaitingJinnang");
+    expect(restored.choicesFor().find(({ id }) => id === "火烧连营")?.available).toBe(true);
+  });
+
   it("异类标签同回合可用，横征后还能使用随机应变", () => {
     const e = makeEngine(42);
     finishSetup(e);
