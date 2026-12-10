@@ -156,10 +156,9 @@
   opacity: 0.65;
 }
 .bv-token[data-pawn-focused] .bv-pawn-disc {
-  border-color: var(--color-gold-bright);
   box-shadow:
-    0 0 0 8px var(--color-gold-bright),
-    0 0 28px 8px var(--color-gold);
+    0 0 0 8px var(--color-paper),
+    0 0 0 16px var(--color-bg-deep);
 }
 .bv-token[data-pawn-picked] .bv-pawn-disc {
   border-color: color-mix(in srgb, var(--color-pawn-picked-ring) 30%, var(--color-paper));

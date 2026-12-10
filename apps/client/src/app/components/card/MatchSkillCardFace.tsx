@@ -1,9 +1,9 @@
 import { useState, type CSSProperties } from "react";
 import type { SkillDef } from "@dafung/core/engine/skills";
-import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { useGameStore } from "@app/store/gameStore";
 import { MatchCardFrame } from "./MatchCardFrame";
 import { skillCardArt } from "./skill-card-art";
+import { skillCategoryLabel } from "./skill-category-label";
 import "./match-skill-card.css";
 
 export interface SkillCardProps {

@@ -1,4 +1,4 @@
-// 组件收口：牌架按实际牌位排列，单张锦囊用 Base UI Button 传递手势。
+// 组件收口：牌架按锦囊首标签和目录陈列，单张锦囊用 Base UI Button 传递手势。
 import { memo, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
@@ -9,13 +9,28 @@ import { useLongPress } from "@app/hooks/use-long-press";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { getAudio } from "@app/fx/audio";
-import { jinnangCardOf, SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
+import {
+  JINNANG_CARDS,
+  jinnangCardOf,
+  SKILL_SWAP_CARD,
+  type JinnangTag,
+} from "@dafung/core/engine/jinnang";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import type { ReactionCardOption } from "@dafung/core/protocol/reaction-choices";
 import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
 import "./stacked-hand.css";
+
+const HAND_TAG_ORDER: Record<JinnangTag, number> = { 谋: 0, 攻: 1, 守: 2, 援: 3, 即时: 4 };
+
+const HAND_CARD_ORDER = new Map(
+  JINNANG_CARDS.map(({ id, tags }, catalogIndex) => {
+    const tagOrder = HAND_TAG_ORDER[tags[0]];
+    if (tagOrder === undefined) throw new Error(`锦囊 ${id} 的首标签不能用于手牌陈列`);
+    return [id, { tagOrder, catalogIndex }] as const;
+  }),
+);
 
 export function JinnangDetailSheet({
   cardId,
@@ -90,6 +105,7 @@ type CardState = "available" | "unavailable" | "reaction" | "target" | "inspect"
 interface RackCardProps {
   cardId: string;
   handIndex: number;
+  displayIndex: number;
   state: CardState;
   selected: boolean;
   locked: boolean;
@@ -101,6 +117,7 @@ interface RackCardProps {
 function RackCard({
   cardId,
   handIndex,
+  displayIndex,
   state,
   selected,
   locked,
@@ -137,7 +154,7 @@ function RackCard({
       data-testid={TESTIDS.jinnangCard(cardId)}
       data-hand-index={handIndex}
       data-card-state={state}
-      aria-label={`${cardId}，第 ${handIndex + 1} 张`}
+      aria-label={`${cardId}，第 ${displayIndex + 1} 张`}
       aria-pressed={onSelect === undefined ? undefined : selected}
       className={"stacked-hand-card" + (showGlow ? " press-glow" : "")}
       onPointerDown={(event) => {
@@ -246,6 +263,16 @@ export const HandRack = memo(function HandRack({
     playWindow.onSelect(option);
   };
 
+  const displayedCards = hand
+    .map((cardId, handIndex) => {
+      const order = HAND_CARD_ORDER.get(cardId);
+      if (order === undefined) throw new Error(`手牌位置 ${handIndex} 对应未登记锦囊 ${cardId}`);
+      return { cardId, handIndex, ...order };
+    })
+    .sort(
+      (a, b) =>
+        a.tagOrder - b.tagOrder || a.catalogIndex - b.catalogIndex || a.handIndex - b.handIndex,
+    );
   const seenCards = new Map<string, number>();
   return (
     <section
@@ -260,7 +287,7 @@ export const HandRack = memo(function HandRack({
           data-testid={TESTIDS.jinnangHand}
           className={hand.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
         >
-          {hand.map((cardId, handIndex) => {
+          {displayedCards.map(({ cardId, handIndex }, displayIndex) => {
             const occurrence = seenCards.get(cardId) ?? 0;
             seenCards.set(cardId, occurrence + 1);
             const key = `${cardId}:${occurrence}`;
@@ -299,6 +326,7 @@ export const HandRack = memo(function HandRack({
                 key={key}
                 cardId={cardId}
                 handIndex={handIndex}
+                displayIndex={displayIndex}
                 state={state}
                 selected={selected}
                 locked={playWindow !== undefined && !playWindow.canSelect}

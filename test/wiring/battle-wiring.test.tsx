@@ -374,7 +374,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("响应火烧时按原序展示完整手牌，暂收再打开仍从所选牌位出牌", async () => {
+  it("响应火烧时按首标签陈列完整手牌，暂收再打开仍从所选牌位出牌", async () => {
     const hand = ["识破诡计", "火烧连营", "识破诡计"];
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: hand },
@@ -401,8 +401,8 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     expect(notice()).toContain(`${engine.players[1].guohao} 用「火烧连营」`);
     expect(notice()).toContain(`受击城 ${cityName}`);
     const cards = [...rack().querySelectorAll<HTMLElement>("[data-hand-index]")];
-    expect(cards.map((card) => card.dataset.testid)).toEqual(hand.map(TESTIDS.jinnangCard));
-    click(cards[1]);
+    expect(cards.map((card) => card.dataset.handIndex)).toEqual(["1", "0", "2"]);
+    click(q(rack(), TESTIDS.jinnangCard("火烧连营"))!);
     const reading = q(document, TESTIDS.jinnangDetail)!;
     expect(reading.textContent).toContain("本次响应不可用");
     expect(confirm().hasAttribute("disabled")).toBe(true);

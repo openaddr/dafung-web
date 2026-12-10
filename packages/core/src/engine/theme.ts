@@ -44,7 +44,7 @@ export const Theme = {
   pawnPickedRing: hex("a0e6cc"), // V27 草选圆棋的浅青外环
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
   gold: hex("d9b95c"), // 鎏金(轮次/能量/金印/描边,不再作按钮底)
-  goldBright: hex("ecd28a"), // 亮金(都城光晕/行军拖影)
+  goldBright: hex("ecd28a"), // 亮金(都城旗帜/行军拖影)
   goldDeep: hex("c8a13a"), // 熟金(金字可读档:对 panel/paperHi 各底 ≥5:1,小字红线优先;
   // #509 就地调值——票面建议 #8a6a1c 对深底仅 ≈3.3:1 不达 4.5,故取亮一档)
   money: hex("79a965"), // 青绿(收入,深底提亮档)
@@ -148,8 +148,6 @@ export const Theme = {
     friendlyFireLight: hex("ffe2a0"),
     friendlyFireDark: hex("b65b24"),
     plaqueEdge: hex("584332"),
-    capitalEdge: hex("f5d994"),
-    capitalOuterEdge: hex("70512e"),
     defenseFill: hex("527d98"),
     shieldFill: hex("f3f0e8"),
     defenseEmpty: hex("1f2b34"),
@@ -211,34 +209,16 @@ export const playerColor = (index: number): Rgb =>
 export const playerSealText = (index: number): Rgb =>
   Theme.playerSealTexts[index % Theme.playerSealTexts.length];
 
-// 实色席印和城匾共用纹样，坐标为 0 0 12 4。
-const playerSealMarks = [
-  { darkInk: false, mark: "M1 1h10v2H1z" },
-  {
-    darkInk: false,
-    mark: "M4.35 2a1.35 1.35 0 1 1-2.7 0 1.35 1.35 0 0 1 2.7 0m6 0a1.35 1.35 0 1 1-2.7 0 1.35 1.35 0 0 1 2.7 0",
-  },
-  { darkInk: true, mark: "M0 4l3.4-4H5L1.6 4zm4 0 3.4-4H9L5.6 4zm4 0 3.4-4H12v1.3L9.6 4z" },
-  { darkInk: true, mark: "M1 1h4v2H1zm6 0h4v2H7z" },
-  { darkInk: true, mark: "M7.65 2a1.65 1.65 0 1 1-3.3 0 1.65 1.65 0 0 1 3.3 0" },
-  {
-    darkInk: false,
-    mark: "M3.2 2a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0m4 0a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0m4 0a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0",
-  },
-  { darkInk: true, mark: "M1 0h1.6l3 4H4zm8.4 0H11L8 4H6.4z" },
-  { darkInk: false, mark: "M2 0h8v1H2zm0 3h8v1H2z" },
-] as const;
+// 按席色顺序给实色席印选择明字或墨字。
+const playerSealUsesDarkInk = [false, false, true, true, true, false, true, false] as const;
 const seatDarkInk = hex("140f0c");
 const seatLightInk = hex("fff8e8");
-const seatLightMark = hex("ffe9b8");
 
 export function playerSealPaint(index: number) {
-  const { darkInk, mark } = playerSealMarks[index % playerSealMarks.length];
+  const darkInk = playerSealUsesDarkInk[index % playerSealUsesDarkInk.length];
   return {
     fill: playerColor(index),
     ink: darkInk ? seatDarkInk : seatLightInk,
-    markInk: darkInk ? seatDarkInk : seatLightMark,
-    mark,
   };
 }
 

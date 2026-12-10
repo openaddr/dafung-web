@@ -30,7 +30,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map<
   ["投石", { src: "/assets/jinnang/stone-shot.webp", alt: "投石飞向城墙，石缝扬起尘土" }],
   ["冲车", { src: "/assets/jinnang/ram.webp", alt: "装着撞木的冲车抵近城门" }],
   ["急行令", { src: "/assets/jinnang/march-order.webp", alt: "执红旗的骑手沿山路疾驰" }],
-  ["攻坚令", { src: "/assets/jinnang/siege-order.webp", alt: "军案上摆着城楼模型" }],
+  ["临阵磨枪", { src: "/assets/jinnang/sharpen-spear.webp", alt: "城门前的士兵在磨石上磨枪" }],
   ["布防", { src: "/assets/jinnang/fortify.webp", alt: "守军在城门内加固门闩" }],
   ["修缮", { src: "/assets/jinnang/city-mend.webp", alt: "工匠在城墙脚手架上修补垛口" }],
   ["增援", { src: "/assets/jinnang/reinforce.webp", alt: "载着修城物料的车沿路驶向城门" }],

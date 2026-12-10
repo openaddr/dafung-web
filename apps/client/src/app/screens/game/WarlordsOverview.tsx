@@ -2,6 +2,7 @@
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
+import { groupHeldTreasures } from "@app/components/card/treasure-catalog";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
@@ -147,7 +148,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const [seat, setSeat] = useState<number | null>(null);
   const [category, setCategory] = useState<Category>("city");
   const [cityIndex, setCityIndex] = useState<number | null>(null);
-  const [treasureChoices, setTreasureChoices] = useState<Record<number, string>>({});
+  const [treasureChoices, setTreasureChoices] = useState(() => new Map<number, string>());
   const scrollRoot = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string | null, number>());
   const page = seat === null ? null : `${seat}:${category}`;
@@ -166,8 +167,26 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   }, [page]);
 
   const player = seat === null ? null : warlords[seat];
-  const treasureName = seat === null ? undefined : treasureChoices[seat];
-  const treasure = player?.treasures.find((t) => t.name === treasureName) ?? player?.treasures[0];
+  const treasureGroups =
+    player !== null && category === "treasure" ? groupHeldTreasures(player.treasures) : [];
+
+  // 首次查看与失宝回退都选定首件，之后持有同款就继续保留。
+  let nextChoices = treasureChoices;
+  for (const [seatIndex, warlord] of warlords.entries()) {
+    const previousId = treasureChoices.get(seatIndex);
+    const viewingTreasures = seatIndex === seat && category === "treasure";
+    if (previousId === undefined && !viewingTreasures) continue;
+    const groups = viewingTreasures ? treasureGroups : groupHeldTreasures(warlord.treasures);
+    const selected = groups.find(({ id }) => id === previousId) ?? groups[0];
+    if (selected?.id === previousId) continue;
+    if (nextChoices === treasureChoices) nextChoices = new Map(treasureChoices);
+    if (selected === undefined) nextChoices.delete(seatIndex);
+    else nextChoices.set(seatIndex, selected.id);
+  }
+  if (nextChoices !== treasureChoices) setTreasureChoices(nextChoices);
+
+  const treasureId = seat === null ? undefined : nextChoices.get(seat);
+  const selectedTreasure = treasureGroups.find(({ id }) => id === treasureId);
   const close = () => {
     if (seat !== null) navigate(null);
     else onClose();
@@ -199,8 +218,10 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                 ))}
               </Tabs.List>
             )}
-            {player !== null && category === "treasure" && treasure !== undefined && (
-              <span className="pile-price">指导价 {formatMoney(guidePriceOf(treasure.level))}</span>
+            {selectedTreasure !== undefined && (
+              <span className="pile-price">
+                指导价 {formatMoney(guidePriceOf(selectedTreasure.treasure.level))}
+              </span>
             )}
           </header>
           <RoundClose testid={TESTIDS.modalClose} />
@@ -233,13 +254,10 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                 <Tabs.Panel value="treasure" keepMounted>
                   {category === "treasure" && (
                     <SeatTreasures
-                      treasures={player.treasures}
-                      selected={treasure}
-                      onSelect={(name) =>
-                        setTreasureChoices((choices) => ({
-                          ...choices,
-                          [seat]: name,
-                        }))
+                      groups={treasureGroups}
+                      selectedId={selectedTreasure?.id}
+                      onSelect={(id) =>
+                        setTreasureChoices((choices) => new Map(choices).set(seat, id))
                       }
                     />
                   )}

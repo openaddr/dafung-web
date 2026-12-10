@@ -3,7 +3,7 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync, existsSync } from "node:fs";
 import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
 import { TREASURES } from "@dafung/core/engine/treasures";
-import { treasureArtOf } from "@app/components/card/treasure-art";
+import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "@app/components/card/jinnang-face-data";
 
 describe("JINNANG_FAMILY(五标签映射:一标签一族)", () => {
@@ -89,21 +89,19 @@ describe("牌面 ↔ CSS 镜像钉(格式鲁棒:规则体匹配,不看排版)", 
   });
 });
 
-describe("treasureArtOf(珍宝画心)", () => {
+describe("珍宝目录与画心", () => {
   it("全部 16 项目录都有可呈现的画心文件", () => {
     expect(TREASURES).toHaveLength(16);
-    for (const t of TREASURES) {
-      const { image } = treasureArtOf(t);
-      expect(image, t.id).toStartWith("/assets/treasures/");
-      expect(existsSync(new URL(`../apps/client/public${image}`, import.meta.url)), t.id).toBe(
-        true,
-      );
+    for (const { id } of TREASURES) {
+      const { image } = treasureCatalogEntryOf(id);
+      expect(image, id).toStartWith("/assets/treasures/");
+      expect(existsSync(new URL(`../apps/client/public${image}`, import.meta.url)), id).toBe(true);
     }
   });
 
   it("实例 id(「目录 id-序号」)与裸目录 id 都能查到;目录外 id 抛错(零兜底)", () => {
-    expect(treasureArtOf({ id: "seal" }).image).toBe("/assets/treasures/treasure-seal.webp");
-    expect(treasureArtOf({ id: "seal-3" })).toEqual(treasureArtOf({ id: "seal" }));
-    expect(() => treasureArtOf({ id: "seal-invalid" })).toThrow(/TREASURES/);
+    expect(treasureCatalogEntryOf("seal").image).toBe("/assets/treasures/treasure-seal.webp");
+    expect(treasureCatalogEntryOf("seal-3")).toEqual(treasureCatalogEntryOf("seal"));
+    expect(() => treasureCatalogEntryOf("seal-invalid")).toThrow(/TREASURES/);
   });
 });

@@ -13,7 +13,7 @@ import type {
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decisions";
 import { TreasureArt } from "@app/components/card/TreasureArt";
-import { treasureArtId } from "@app/components/card/treasure-art";
+import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { getAudio } from "@app/fx/audio";
 import { TileThumb } from "../TileThumb";
 import { BannerShell, BannerButton } from "./BannerShell";
@@ -38,7 +38,7 @@ function groupSales(assets: readonly BankruptcySaleOption[], kind: BankruptcyAss
   const groups = new Map<string, BankruptcySaleOption[]>();
   for (const option of assets) {
     if (option.kind !== kind) continue;
-    const id = option.kind === "treasure" ? treasureArtId(option.id) : option.id;
+    const id = option.kind === "treasure" ? treasureCatalogEntryOf(option.id).id : option.id;
     const group = groups.get(id);
     if (group === undefined) groups.set(id, [option]);
     else group.push(option);

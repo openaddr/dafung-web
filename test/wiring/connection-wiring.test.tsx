@@ -504,11 +504,11 @@ it("新反识破先于旧窗回执时仍保留原应答，收到匹配回执后�
   });
   expect(controller.seatView.reaction).toMatchObject({ seq: next.seq, asked: true });
   expect(controller.seatView.snapshot.players[1].jinnangHand).toEqual(["军情密探", "识破诡计"]);
-  expect(
-    control<HTMLElement>(TESTIDS.reactionHand)
-      .querySelector('[aria-pressed="true"]')
-      ?.getAttribute("aria-label"),
-  ).toBe("识破诡计，第 1 张");
+  const retainedCard = control<HTMLElement>(TESTIDS.reactionHand).querySelector(
+    '[aria-pressed="true"]',
+  );
+  expect(retainedCard?.getAttribute("aria-label")).toBe("识破诡计，第 2 张");
+  expect(retainedCard?.getAttribute("data-hand-index")).toBe("0");
   expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
   expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
   await clock.advance(1100);

@@ -1,5 +1,5 @@
-// 棋盘氛围层(ADR-0039):状态驱动常驻装饰的 HTML 合成层——都城光晕/
-// 自机微光/回合方金环。动画只走 transform/opacity(Blink 对 HTML 元素的可合成
+// 棋盘氛围层(ADR-0039):状态驱动的 HTML 合成层，绘制选都候选、自机微光和回合方金环。
+// 动画只走 transform/opacity(Blink 对 HTML 元素的可合成
 // 属性走合成器线程,主线程零逐帧参与),与棋盘 SVG 分野——SVG 子元素逐帧变动令整张
 // SVG 每帧重算(layout+restyle),是低端 WebView 掉帧根因(ADR-0039 归因)。
 //
@@ -56,8 +56,6 @@ function AmbAnchor({
 interface AmbientLayerProps {
   board: Board;
   players: BoardPlayer[];
-  /** 有主都城的格索引集(BoardView 从 tileStates 单源派生)。 */
-  capitalTileIndexes: readonly number[];
   /** #762 当前回合方玩家 id(棋子金呼吸环)。 */
   activePlayerId?: string;
   /** L47:本地视角玩家 id(自己棋子玩家色微光圈)。 */
@@ -75,7 +73,6 @@ interface AmbientLayerProps {
 export const AmbientLayer = memo(function AmbientLayer({
   board,
   players,
-  capitalTileIndexes,
   activePlayerId,
   mineId,
   skipTokenIds,
@@ -100,14 +97,11 @@ export const AmbientLayer = memo(function AmbientLayer({
 
   return (
     <div className="bv-ambient" ref={rootRef} aria-hidden="true">
-      {" "}
-      {/* 共享 defs:都城光晕渐变(引用 CityDefs 同文档单源)+ 城台形挖孔 mask
-          (逐像素复刻「亮心被城台遮挡、只露外圈」的原观感;孔形=城池方牌)。
-          跨 svg url 引用同文档必然解析(TileThumb 同法先例)。 */}
+      {/* 选都候选金盘的城台挖孔。 */}
       <svg className="bv-amb-defs" width={0} height={0} aria-hidden="true">
         <defs>
           <mask
-            id="bv-amb-capital-hole"
+            id="bv-amb-select-hole"
             maskUnits="userSpaceOnUse"
             x={-70}
             y={-70}
@@ -119,9 +113,7 @@ export const AmbientLayer = memo(function AmbientLayer({
           </mask>
         </defs>
       </svg>
-      {/* 选都候选脉冲(架构体检 B 批出底板):可选城金盘+描边金环双通道呼吸。
-          金盘复用 capital 同款挖孔 mask(复刻原「金盘垫在卡面之下、只露边缘」
-          的 z 序观感),环叠卡面之上同原位;形体参数与原 Tile 件逐值相同。 */}
+      {/* 可选城的金盘只盖住城台外缘，描边金环叠在城台上。 */}
       {[...(selectableTiles ?? [])].map((idx) => {
         const t = board.tiles[idx];
         if (!t) return null;
@@ -138,7 +130,7 @@ export const AmbientLayer = memo(function AmbientLayer({
                 className="bv-amb-select-disc"
                 r={62}
                 fill={rgba(Theme.gold)}
-                mask="url(#bv-amb-capital-hole)"
+                mask="url(#bv-amb-select-hole)"
               />
               <rect
                 className="bv-amb-select-ring"
@@ -151,24 +143,6 @@ export const AmbientLayer = memo(function AmbientLayer({
                 stroke={rgba(Theme.goldBright)}
                 strokeWidth={3.5}
               />
-            </svg>
-          </AmbAnchor>
-        );
-      })}
-      {/* 都城光晕(原 Tile 内 bv-capital-glow,脉动随层) */}
-      {capitalTileIndexes.map((idx) => {
-        const t = board.tiles[idx];
-        if (!t) return null;
-        return (
-          <AmbAnchor
-            key={`glow-${idx}`}
-            x={t.position.x}
-            y={t.position.y}
-            size={140}
-            scale={TILE_SCALE}
-          >
-            <svg className="bv-amb-capital-glow" width={140} height={140} viewBox="-70 -70 140 140">
-              <circle r={70} fill="url(#bv-capital-glow-grad)" mask="url(#bv-amb-capital-hole)" />
             </svg>
           </AmbAnchor>
         );

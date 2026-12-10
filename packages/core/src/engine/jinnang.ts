@@ -67,7 +67,7 @@ const STONE_SHOT_DAMAGE = 3;
 const RAM_DAMAGE = 9;
 const RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
-const SIEGE_ORDER_BONUS = 1;
+const SHARPEN_SPEAR_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
 const CITY_MEND_DEFENSE = 9;
 const CITY_MEND_RANGE = 2;
@@ -174,12 +174,12 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     effect: { kind: "marchBonus", steps: MARCH_ORDER_STEPS },
   },
   {
-    id: "攻坚令",
+    id: "临阵磨枪",
     copies: 6,
     tags: ["谋"],
     targetDomain: "self",
-    text: `本回合内，你对城池造成的伤害 +${SIEGE_ORDER_BONUS}。`,
-    effect: { kind: "cityDamageBonus", amount: SIEGE_ORDER_BONUS },
+    text: `本回合内，你对城池造成的伤害 +${SHARPEN_SPEAR_BONUS}。`,
+    effect: { kind: "cityDamageBonus", amount: SHARPEN_SPEAR_BONUS },
   },
   {
     id: "布防",

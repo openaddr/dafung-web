@@ -6,9 +6,9 @@ import {
   captureSkillCardReadingOrigin,
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
+import { skillCategoryLabel } from "@app/components/card/skill-category-label";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { SKILLS, isActiveSkill, type SkillDef } from "@dafung/core/engine/skills";
-import { skillCategoryLabel } from "@dafung/core/room/skill-face";
 import { MANUAL_TID } from "./testids";
 import "./manual-skills.css";
 

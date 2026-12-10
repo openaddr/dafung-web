@@ -248,7 +248,7 @@ it.each([
   }
 });
 
-it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎石", async () => {
+it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响碎石", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
@@ -273,9 +273,9 @@ it("燃烧按攻坚令与布防的实扣逐城结算，只有实际降级响碎�
   }
   finishTurn();
   answerRoundSkillDraft(engine);
-  giveJinnang(engine, 0, ["攻坚令"]);
+  giveJinnang(engine, 0, ["临阵磨枪"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
-  expect(engine.submitCommand({ type: "useJinnang", cardId: "攻坚令" })).toBeUndefined();
+  expect(engine.submitCommand({ type: "useJinnang", cardId: "临阵磨枪" })).toBeUndefined();
   finishTurn();
 
   const calls = await play(engine);

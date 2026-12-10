@@ -3,15 +3,13 @@
 // 目录序陈列；详情叠层打开期间列表保持挂载，返回继续原位置。画心与价格消费单源。
 import { useState } from "react";
 import { Button } from "@base-ui/react/button";
-import { TREASURES, guidePriceOf, type TreasureDef } from "@dafung/core/engine/treasures";
+import { guidePriceOf, type TreasureDef } from "@dafung/core/engine/treasures";
 import { formatMoney } from "@dafung/core/engine/money";
 import { TreasureArt } from "@app/components/card/TreasureArt";
+import { TREASURE_CATALOG } from "@app/components/card/treasure-catalog";
 import { PileShell } from "@app/screens/game/PileModal";
 import { MANUAL_TID } from "./testids";
 import "./treasure-rows.css";
-
-/** 陈列序:level 升序(同级保持目录序;sort 稳定,模块级只排一次)。 */
-const TREASURE_ROWS = [...TREASURES].sort((a, b) => a.level - b.level);
 
 /** 珍宝大档详情体:画心大图(金框双线语义=漆金描边衬纸)+ 右列品级角标/指导价/描述。 */
 function TreasureDetailBody({ treasure }: { treasure: TreasureDef }) {
@@ -41,11 +39,11 @@ function TreasureDetailBody({ treasure }: { treasure: TreasureDef }) {
 /** 珍宝签:全目录图文行册 + 大档详情叠层。 */
 export default function ManualTreasuresTab() {
   const [detailId, setDetailId] = useState<string | null>(null);
-  const detail = detailId != null ? TREASURE_ROWS.find((t) => t.id === detailId) : null;
+  const detail = detailId != null ? TREASURE_CATALOG.find((t) => t.id === detailId) : null;
   return (
     <>
       <div className="manual-treasure-rows">
-        {TREASURE_ROWS.map((t) => (
+        {TREASURE_CATALOG.map((t) => (
           <Button
             key={t.id}
             data-testid={MANUAL_TID.card(t.id)}

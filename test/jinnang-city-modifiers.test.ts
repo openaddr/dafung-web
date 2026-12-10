@@ -38,7 +38,7 @@ function finishTurn(g: GameEngine): void {
   if (g.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(g);
 }
 
-it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {
+it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
@@ -54,8 +54,8 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   expect(g.activeIndex).toBe(0);
 
   armPhase(g, { turnPhase: "AwaitingJinnang" });
-  giveJinnang(g, 0, ["攻坚令", "投石"]);
-  play(g, "攻坚令");
+  giveJinnang(g, 0, ["临阵磨枪", "投石"]);
+  play(g, "临阵磨枪");
   const cashBeforeCounter = g.players[0].cash;
   play(g, "投石", TILE);
   g.submitCommand({ type: "respondReaction", seat: 1, use: true });
@@ -97,15 +97,15 @@ it("恢复后用本回合攻坚令结算到期燃烧，布防叠加挡下扣防�
   ]);
 });
 
-it("攻坚令在本回合的每笔城池伤害中生效，额外回合开始时清除", () => {
+it("临阵磨枪在本回合的每笔城池伤害中生效，额外回合开始时清除", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   const secondCity = g.board.at(TILE + 1).propertyId;
   grantProperty(g, 1, CITY, 1);
   grantProperty(g, 2, secondCity, 1);
-  giveJinnang(g, 0, ["攻坚令", "火烧连营", "投石", "挟天子以令诸侯"]);
+  giveJinnang(g, 0, ["临阵磨枪", "火烧连营", "投石", "挟天子以令诸侯"]);
 
-  play(g, "攻坚令");
+  play(g, "临阵磨枪");
   play(g, "火烧连营", TILE);
   play(g, "投石", TILE);
 
@@ -116,13 +116,13 @@ it("攻坚令在本回合的每笔城池伤害中生效，额外回合开始时�
   expect(g.snapshot()).toMatchObject({ activeIndex: 0, cityDamageBonus: 0 });
 });
 
-it("额外回合清除未用的攻坚令，升级后的布防照常抵挡冲车", () => {
+it("额外回合清除未用的临阵磨枪，升级后的布防照常抵挡冲车", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 0, CITY, 1);
   placePlayer(g, 0, TILE);
-  giveJinnang(g, 0, ["攻坚令", "布防", "挟天子以令诸侯"]);
-  play(g, "攻坚令");
+  giveJinnang(g, 0, ["临阵磨枪", "布防", "挟天子以令诸侯"]);
+  play(g, "临阵磨枪");
   play(g, "布防", TILE);
   play(g, "挟天子以令诸侯");
   const turn = g.turnNumber;

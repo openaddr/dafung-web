@@ -102,6 +102,10 @@ export function BoardView({
     }
     return indexes;
   }, [seatBoard.seats, locatedPlayer, selectedPawns, skipTokenIds, isSetupPhase]);
+  const location =
+    locatedPlayer !== undefined && seatLocations.has(locatedPlayer.position)
+      ? `${locatedPlayer.guohao} · ${board.at(locatedPlayer.position).name}`
+      : null;
   const sourceTileIndex = fireWallPreview?.sourceTileIndex;
   const casterSeat = fireWallPreview?.casterSeat;
   const announcedCityIds = announcedCities?.ids;
@@ -189,13 +193,6 @@ export function BoardView({
     inspectionTile,
   ]);
 
-  // 氛围层的光晕落点与城格都读同一个座位查询。
-  const capitalTileIndexes = useMemo(
-    () =>
-      cities.filter(({ state }) => state.capitalColorIndex !== null).map(({ tile }) => tile.index),
-    [cities],
-  );
-
   return (
     <div className={`bv-stack ${className ?? ""}`}>
       <CanvasBoard
@@ -222,12 +219,10 @@ export function BoardView({
       <BoardFxLayer svgRef={svgRef} board={board} />
       {/* 驿道流光宿主(#bv-flow 保号):useMarch.highlightSegment 命令式追加 mini-svg。 */}
       <BoardHost id="bv-flow" svgRef={svgRef} />
-      {/* 氛围层(ADR-0039):常驻装饰的 HTML 合成层,DOM 序居最上(pointer-events
-          none);矩阵同步自持(RO/viewBox MutationObserver/字体就绪,见 AmbientLayer)。 */}
+      {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
         board={board}
         players={seatBoard.seats}
-        capitalTileIndexes={capitalTileIndexes}
         activePlayerId={activePlayerId}
         mineId={viewSeat}
         skipTokenIds={skipTokenIds}
@@ -235,11 +230,9 @@ export function BoardView({
         setupUnselected={isSetupPhase}
         svgRef={svgRef}
       />
-      {locatedPlayer !== undefined && seatLocations.has(locatedPlayer.position) && (
-        <p className="bv-seat-location" role="status">
-          {locatedPlayer.guohao} · {board.at(locatedPlayer.position).name}
-        </p>
-      )}
+      <p className={location === null ? "sr-only" : "bv-seat-location"} role="status">
+        {location}
+      </p>
     </div>
   );
 }

@@ -2,19 +2,6 @@ import { memo } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 
-/** AmbientLayer 共用的都城光晕定义。 */
-export function CityDefs() {
-  return (
-    <defs>
-      <radialGradient id="bv-capital-glow-grad">
-        <stop offset="0%" stopColor={rgba(Theme.gold)} stopOpacity={0.4} />
-        <stop offset="55%" stopColor={rgba(Theme.gold)} stopOpacity={0.2} />
-        <stop offset="100%" stopColor={rgba(Theme.gold)} stopOpacity={0} />
-      </radialGradient>
-    </defs>
-  );
-}
-
 const ROAD_ARROW_D = "M-12 -10L0 0L-12 10";
 
 /** 两张地图沿真实环路逐段绘制，换图或取景变化时才重建底板。 */

@@ -1,7 +1,8 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
+import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, fitBoardViewport, type ViewBox } from "./board-viewport";
-import { TILE_SCALE, type CityScene } from "./city-scene";
+import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 import {
   canvasContext,
   paintBoard,
@@ -9,8 +10,8 @@ import {
   rasterizeCity,
   rasterizeTerrain,
 } from "./board-raster";
-import { CityDefs, RoadsLayer } from "./StaticLayers";
-import { Tile } from "./Tile";
+import { RoadsLayer } from "./StaticLayers";
+import { CapitalFlag, Tile } from "./Tile";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 const TerrainArt = memo(function TerrainArt({
@@ -35,12 +36,11 @@ interface CitySprite {
 function sameArt(a: CityScene, b: CityScene) {
   if (a.tile !== b.tile || a.tier !== b.tier) return false;
   if (a.state === b.state) return true;
-  // 火焰走独立读数层，压暗和灰化在合成时应用。
+  // 都城旗、席位所在城与燃烧读数在 SVG 上显示，压暗和灰化在合成时应用。
   const left = a.state;
   const right = b.state;
   return (
     left.ownerColorIndex === right.ownerColorIndex &&
-    left.capitalColorIndex === right.capitalColorIndex &&
     left.isActive === right.isActive &&
     left.capitalCandidateOrder === right.capitalCandidateOrder &&
     left.defense === right.defense &&
@@ -48,7 +48,6 @@ function sameArt(a: CityScene, b: CityScene) {
     left.level === right.level &&
     left.isCityPicked === right.isCityPicked &&
     left.isSeatHolding === right.isSeatHolding &&
-    left.isSeatLocation === right.isSeatLocation &&
     left.firePreview === right.firePreview &&
     left.reactionTarget === right.reactionTarget
   );
@@ -59,11 +58,28 @@ function samePaintInput(a: CityScene, b: CityScene) {
   const left = a.state;
   const right = b.state;
   return (
+    left.isCapital === right.isCapital &&
+    left.isSeatLocation === right.isSeatLocation &&
     left.isSelectable === right.isSelectable &&
     left.isTaken === right.isTaken &&
     left.ownerGuohao === right.ownerGuohao &&
     left.fireMarks === right.fireMarks &&
     left.fireProgress === right.fireProgress
+  );
+}
+
+const SEAT_LOCATION_OUTLINE = "M-50 -43H-64V-16M50 -43H64V-16";
+
+function SeatLocationOutline() {
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path
+        d={SEAT_LOCATION_OUTLINE}
+        stroke={rgba(Theme.cityArt.focusedPlinthEdge)}
+        strokeWidth={7}
+      />
+      <path d={SEAT_LOCATION_OUTLINE} stroke={rgba(Theme.cityArt.focusedPlaque)} strokeWidth={3} />
+    </g>
   );
 }
 
@@ -104,7 +120,7 @@ export function CanvasBoard({
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
   const paintCities = useMemo(() => {
-    // 定位与火攻底台随城池贴图合成，只在该城画面状态变化时重绘。
+    // 等绘制提交后一起更新城池标记与读数。
     const previous = previousPaintCities.current;
     return previous.length === cities.length &&
       previous.every((city, index) => samePaintInput(city, cities[index]))
@@ -239,6 +255,7 @@ export function CanvasBoard({
   }, [board, paintCities, fit, svgRef]);
 
   const ready = failure === undefined && painted?.board === board;
+  const paintedCities = ready ? painted.cities : [];
   const reportedFirstPaint = useRef(false);
   useLayoutEffect(() => {
     if (reportedFirstPaint.current) return;
@@ -259,16 +276,21 @@ export function CanvasBoard({
         preserveAspectRatio={BOARD_ASPECT_RATIO}
         className="bv-city-input"
       >
-        <CityDefs />
         <TerrainArt terrainRef={terrainRef} board={board} />
         <g ref={artRef} display="none" aria-hidden="true">
           {vectorCities}
         </g>
-        <BoardCityTargets
-          cities={cities}
-          paintedCities={ready ? painted.cities : []}
-          onTileClick={onTileClick}
-        />
+        <g aria-hidden="true" pointerEvents="none">
+          {paintedCities.map(({ tile, state }) =>
+            state.isCapital || state.isSeatLocation ? (
+              <g key={tile.index} transform={cityTransform(tile.position)}>
+                {state.isSeatLocation && <SeatLocationOutline />}
+                {state.isCapital && <CapitalFlag />}
+              </g>
+            ) : null,
+          )}
+        </g>
+        <BoardCityTargets cities={cities} paintedCities={paintedCities} onTileClick={onTileClick} />
       </svg>
       {failure !== undefined ? (
         <p className="bv-raster-error" role="alert">

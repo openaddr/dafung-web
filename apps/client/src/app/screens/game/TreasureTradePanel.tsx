@@ -4,7 +4,7 @@ import { Button } from "@base-ui/react/button";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
-import { treasureArtId } from "@app/components/card/treasure-art";
+import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { getAudio } from "@app/fx/audio";
@@ -84,14 +84,15 @@ function TreasureTradeContent({
   const groups = useMemo(() => {
     const byId = new Map<string, { treasure: TreasureTradeCandidate; quantity: number }>();
     for (const treasure of decision.candidates) {
-      const id = treasureArtId(treasure.id);
+      const { id } = treasureCatalogEntryOf(treasure.id);
       const group = byId.get(id);
       if (group === undefined) byId.set(id, { treasure, quantity: 1 });
       else group.quantity++;
     }
     return byId;
   }, [decision.candidates]);
-  const selectedGroup = selectedTreasure === null ? null : treasureArtId(selectedTreasure.id);
+  const selectedGroup =
+    selectedTreasure === null ? null : treasureCatalogEntryOf(selectedTreasure.id).id;
   const price =
     selectedTreasure === null || mode === null
       ? null
