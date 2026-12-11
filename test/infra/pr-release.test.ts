@@ -1,12 +1,20 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
 test.skipIf(!process.env.DAFUNG_SLOW)(
-  "合入后自动提交版本，上传中断后在原草稿补齐两项资产",
+  "合入后自动定档，续传并部署同版归档，公服核验通过后才公开",
   () => {
     const temp = mkdtempSync(join(tmpdir(), "dafung-pr-release-"));
     try {
@@ -43,6 +51,21 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
       );
       for (const file of ["pr-release.ts", "release.ts", "command-log.ts"])
         cpSync(join(ROOT, "scripts", file), join(main, "scripts", file));
+      const deployModule = JSON.stringify(join(ROOT, "scripts/deploy-vps.ts"));
+      writeFileSync(
+        join(main, "scripts/deploy-vps.ts"),
+        `
+import { readFileSync } from "node:fs";
+import { verifyPublicServerVersion as verifyNetwork } from ${deployModule};
+export { deployReleaseServer } from ${deployModule};
+export function verifyPublicServerVersion(version) {
+  return verifyNetwork(version, async (url) => {
+    if (new URL(url).pathname !== "/health") throw new Error("公网版本检查应读取 /health");
+    return Response.json({ ok: true, version: readFileSync("tmp/fixture-public-version", "utf8") });
+  });
+}
+`,
+      );
       const apkModule = readFileSync(join(ROOT, "scripts/android-apk.ts"), "utf8");
       writeFileSync(
         join(main, "scripts/android-apk.ts"),
@@ -86,12 +109,35 @@ const save = (path, content) => {
   writeFileSync(path, bytes);
   return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 };
+writeFileSync(join(out, "release.json"), JSON.stringify({ version: "2026.11.78", bunVersion: Bun.version }));
+const archive = Bun.spawnSync(["tar", "-czf", "-", "./release.json"], { cwd: out });
+if (archive.exitCode !== 0) throw new Error(archive.stderr.toString());
 writeFileSync(join(out, "prepared.json"), JSON.stringify({
   apk: { commit, apk, version: "2026.11.78", certificateSha256: "f".repeat(64),
     ...save(apk, "verified arm64 apk fixture") },
-  server: save(join(out, "dafung-server-v2026.11.78.tar.gz"), "server archive fixture"),
+  server: save(join(out, "dafung-server-v2026.11.78.tar.gz"), archive.stdout),
 }));
 `,
+      );
+      writeFileSync(
+        join(bin, "ssh"),
+        `#!${process.execPath}
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+const tag = "v2026.11.78";
+const release = JSON.parse(readFileSync("tmp/fixture-remote-release.json", "utf8"));
+const asset = release.assets.find(({ name }) => name === "dafung-server-" + tag + ".tar.gz");
+if (!release.draft || release.assets.length !== 2 || !asset) throw new Error("须在两项草稿资产齐备后部署");
+const uploaded = Bun.spawnSync(["tar", "-xOzf", "-", asset.name], { stdin: Buffer.from(await Bun.stdin.arrayBuffer()) });
+if (uploaded.exitCode !== 0) throw new Error(uploaded.stderr.toString());
+const digest = createHash("sha256").update(uploaded.stdout).digest("hex");
+const deployCommand = ["release", tag, Bun.version, "9981", digest].map((arg) => "'" + arg + "'").join(" ");
+if (!process.argv.at(-1).endsWith(deployCommand) || asset.digest !== "sha256:" + digest)
+  throw new Error("实际上传的归档与草稿摘要必须相同");
+writeFileSync("tmp/fixture-deployed-server", tag);
+console.log("部署命令已验证");
+`,
+        { mode: 0o755 },
       );
       writeFileSync(
         join(bin, "gh"),
@@ -168,9 +214,28 @@ if (endpoint === releases && method === "GET") {
       expect(run(main, "git", "ls-remote", "origin", "refs/tags/v2026.11.78")).toStartWith(release);
       const remotePath = join(main, "tmp/fixture-remote-release.json");
       expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
+      const deployed = join(main, "tmp/fixture-deployed-server");
+      const publicVersion = join(main, "tmp/fixture-public-version");
+      const receipt = join(main, "tmp/release", release, "report.json");
+      expect(existsSync(deployed)).toBe(false);
+
+      writeFileSync(publicVersion, "2026.11.77");
+      const stillOld = spawn(delivery, ...flow);
+      expect(stillOld.exitCode).not.toBe(0);
+      expect(stillOld.stderr.toString()).toContain("服务器 2026.11.77");
+      expect(readFileSync(deployed, "utf8")).toBe("v2026.11.78");
+      expect(existsSync(receipt)).toBe(false);
+      expect(JSON.parse(readFileSync(remotePath, "utf8"))).toMatchObject({ draft: true });
+
+      writeFileSync(publicVersion, "2026.11.78");
       const resumed = run(delivery, ...flow);
       expect(resumed).toContain("https://example.invalid/apk");
       expect(resumed).toContain("https://example.invalid/server");
+      expect(resumed).toContain("2026.11.78 已核验");
+      expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
+        version: "2026.11.78",
+        publicServer: { version: "2026.11.78" },
+      });
       expect(run(delivery, ...flow)).toContain("https://example.invalid/server");
       expect(rev(main, "master@origin")).toBe(release);
       const wrongPin = spawn(main, process.execPath, "run", "release", "--commit", feature);

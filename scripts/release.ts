@@ -1,16 +1,35 @@
-// 唯一发布入口:从固定提交构建 arm64 APK 和服务端发布包，通过同一个 GitHub Release 交付。
+// 唯一发布入口：构建并核验同版资产，部署公共服务器后公开 GitHub Release。
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { assertApkSource, buildApk, readLocalApkConfig, withApkBuildLock } from "./android-apk";
 import { reportCommandResult } from "./command-log";
+import {
+  deployReleaseServer,
+  verifyPublicServerVersion,
+  type PublicServerVerification,
+} from "./deploy-vps";
 
 const REPO = "openaddr/dafung-web";
 const RELEASES = `repos/${REPO}/releases`;
 type Execute = (argv: string[]) => string;
 type Fingerprint = { size: number; sha256: string };
 type ReleaseAsset = Fingerprint & { path: string };
+interface ReleaseDelivery {
+  releaseUrl: string;
+  downloadUrl: string;
+  serverArchive: ReleaseAsset & { downloadUrl: string };
+  publicServer?: PublicServerVerification;
+}
+type Publication =
+  | { draft: true }
+  | {
+      draft: false;
+      reusedPrepared: boolean;
+      deploy: () => Promise<void>;
+      verify: (version: string) => Promise<PublicServerVerification>;
+    };
 
 interface RemoteRelease {
   id: number;
@@ -103,15 +122,14 @@ function releaseTarget(tag: string, commit: string, execute: Execute, reusePubli
   return { ref, local, remoteCommit, release };
 }
 
-export function publishReleaseAssets(
+export async function publishReleaseAssets(
   tag: string,
-  apkReport: Pick<ReturnType<typeof buildApk>, "apk" | "size" | "sha256">,
+  apkReport: Pick<ReturnType<typeof buildApk>, "apk" | "size" | "sha256" | "version">,
   serverArchive: ReleaseAsset,
-  draft: boolean,
   execute: Execute,
   commit: string,
-  reusedPrepared = false,
-) {
+  publication: Publication,
+): Promise<ReleaseDelivery> {
   const apk = { path: apkReport.apk, size: apkReport.size, sha256: apkReport.sha256 };
   const archive = serverArchive.path;
   if (
@@ -120,6 +138,7 @@ export function publishReleaseAssets(
   ) {
     throw new Error(`待交付资产名称与标签不符:${tag}`);
   }
+  if (`v${apkReport.version}` !== tag) throw new Error(`APK 版本与发版标签不符:${tag}`);
   const expectedAssets = new Map(
     [apk, serverArchive].map((asset) => [basename(asset.path), asset]),
   );
@@ -154,9 +173,18 @@ export function publishReleaseAssets(
 
   assertAssetUnchanged(apk.path, apk);
   assertAssetUnchanged(archive, serverArchive);
-  const target = releaseTarget(tag, commit, execute, !draft && reusedPrepared);
+  const target = releaseTarget(
+    tag,
+    commit,
+    execute,
+    !publication.draft && publication.reusedPrepared,
+  );
   let release = target.release;
-  if (release?.draft === false) return reportFor(release);
+  if (!publication.draft && release?.draft === false) {
+    const report = reportFor(release);
+    const publicServer = await publication.verify(apkReport.version);
+    return { ...report, publicServer };
+  }
   if (release) verifyAssets(release);
   if (!target.local) execute(["git", "tag", tag, commit]);
   if (!target.remoteCommit) {
@@ -225,7 +253,11 @@ export function publishReleaseAssets(
   assertAssetUnchanged(apk.path, apk);
   assertAssetUnchanged(archive, serverArchive);
   const draftReport = reportFor(loadDraft());
-  if (draft) return draftReport;
+  if (publication.draft) return draftReport;
+  await publication.deploy();
+  reportFor(loadDraft());
+  await publication.verify(apkReport.version);
+
   const published = JSON.parse(
     execute([
       "gh",
@@ -249,7 +281,9 @@ export function publishReleaseAssets(
   ) {
     throw new Error(`远端 Release 发布状态不符:${tag}`);
   }
-  return reportFor(published);
+  const report = reportFor(published);
+  const publicServer = await publication.verify(apkReport.version);
+  return { ...report, publicServer };
 }
 
 interface PreparedRelease {
@@ -360,17 +394,28 @@ async function release(): Promise<void> {
       const remote = checkTarget().release;
       const prepared = prepareRelease(config, commit, tag, out, remote?.draft === false);
       report = prepared.report;
-      const published = publishReleaseAssets(
+      const published = await publishReleaseAssets(
         tag,
         report,
         prepared.archive,
-        draft,
         run,
         commit,
-        prepared.reused,
+        draft
+          ? { draft: true }
+          : {
+              draft: false,
+              reusedPrepared: prepared.reused,
+              deploy: async () => {
+                console.log(`[release] 部署公共服务器 ${tag}`);
+                console.log(await deployReleaseServer(tag, prepared.archive));
+              },
+              verify: verifyPublicServerVersion,
+            },
       );
       Object.assign(report, published);
       publication = ` · ${draft ? "草稿" : "发布"} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
+      if (published.publicServer)
+        publication += ` · 公共服务器 ${published.publicServer.version} 已核验`;
       console.log(`[release] ${published.downloadUrl}`);
       console.log(
         `[release] ${published.serverArchive.downloadUrl};SHA256=${published.serverArchive.sha256}`,
@@ -378,7 +423,9 @@ async function release(): Promise<void> {
     }
     assertAssetUnchanged(report.apk, report);
     const receipt = resolve(out, "report.json");
-    writeFileSync(receipt, `${JSON.stringify(report, null, 2)}\n`);
+    const pendingReceipt = `${receipt}.tmp`;
+    writeFileSync(pendingReceipt, `${JSON.stringify(report, null, 2)}\n`);
+    renameSync(pendingReceipt, receipt);
     console.log(`[release] 完成:${report.apk};SHA256=${report.sha256}`);
     return `${buildOnly ? "apk" : "release"} · ${tag} · APK ${report.apk}${publication} · 回执 ${receipt}`;
   });
