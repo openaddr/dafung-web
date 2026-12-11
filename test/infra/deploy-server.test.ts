@@ -202,6 +202,45 @@ test("同版重启沿用房间，跨版从空房启动，回滚恢复旧版数�
   }
 });
 
+test("启用 APK 下载后，部署和回滚在停服前核对对应 APK", async () => {
+  const host = sandbox();
+  try {
+    await host.run(await host.install(OLD));
+    const apks = join(host.installDir, "apks");
+    mkdirSync(apks);
+    const stage = (tag: string, bytes: string) => {
+      const apk = join(host.stateDir, `${tag}-aarch64.apk`);
+      writeFileSync(apk, bytes);
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      return ["stage-apk", "--tag", tag, "--apk", apk, "--sha256", sha256];
+    };
+    const next = await host.install(NEW);
+    const before = host.commands.length;
+    await expect(host.run(next)).rejects.toThrow(`缺少 ${NEW} 的下载包`);
+    const old = stage(OLD, "old signed APK");
+    await expect(host.run([...old.slice(0, -1), "0".repeat(64)])).rejects.toThrow(
+      "APK SHA-256 不符",
+    );
+    await host.run(old);
+    await host.run(stage(NEW, "new signed APK"));
+    expect(host.commands).toHaveLength(before);
+    await host.run(next);
+
+    const beforeRollback = host.commands.length;
+    const oldApk = join(apks, OLD, `${OLD}-aarch64.apk`);
+    writeFileSync(oldApk, "corrupted APK");
+    await expect(host.run(["rollback"])).rejects.toThrow("APK SHA-256 不符");
+    expect(host.commands).toHaveLength(beforeRollback);
+    expect(JSON.parse(host.current()).version).toBe(NEW.slice(1));
+
+    writeFileSync(oldApk, "old signed APK");
+    await host.run(["rollback"]);
+    expect(JSON.parse(host.current()).version).toBe(OLD.slice(1));
+  } finally {
+    host.clean();
+  }
+});
+
 test("同一发版号的运行文件有变化时在停服前拒绝", async () => {
   const host = sandbox();
   try {

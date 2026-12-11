@@ -7,7 +7,7 @@ import { assertApkSource, buildApk, readLocalApkConfig, withApkBuildLock } from 
 import { reportCommandResult } from "./command-log";
 import {
   deployReleaseServer,
-  verifyPublicServerVersion,
+  verifyPublicRelease,
   type PublicServerVerification,
 } from "./deploy-vps";
 
@@ -407,15 +407,22 @@ async function release(): Promise<void> {
               reusedPrepared: prepared.reused,
               deploy: async () => {
                 console.log(`[release] 部署公共服务器 ${tag}`);
-                console.log(await deployReleaseServer(tag, prepared.archive));
+                console.log(
+                  await deployReleaseServer(tag, prepared.archive, {
+                    path: report.apk,
+                    sha256: report.sha256,
+                  }),
+                );
               },
-              verify: verifyPublicServerVersion,
+              verify: (version) => verifyPublicRelease(version, report.size),
             },
       );
       Object.assign(report, published);
       publication = ` · ${draft ? "草稿" : "发布"} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
-      if (published.publicServer)
+      if (published.publicServer) {
         publication += ` · 公共服务器 ${published.publicServer.version} 已核验`;
+        console.log(`[release] 公共下载 ${published.publicServer.downloadUrl}`);
+      }
       console.log(`[release] ${published.downloadUrl}`);
       console.log(
         `[release] ${published.serverArchive.downloadUrl};SHA256=${published.serverArchive.sha256}`,

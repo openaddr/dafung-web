@@ -52,6 +52,7 @@ function fixture(local?: string, remote?: string) {
   const publicServer = {
     serverBase: "https://example.test",
     version: VERSION,
+    downloadUrl: "https://example.test/download",
     checkedAt: "2026-11-01T00:00:00.000Z",
   };
   let verifyPublicServer = async (_version: string) => publicServer;

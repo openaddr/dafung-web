@@ -56,12 +56,23 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
         join(main, "scripts/deploy-vps.ts"),
         `
 import { readFileSync } from "node:fs";
-import { verifyPublicServerVersion as verifyNetwork } from ${deployModule};
+import { verifyPublicRelease as verifyNetwork } from ${deployModule};
 export { deployReleaseServer } from ${deployModule};
-export function verifyPublicServerVersion(version) {
-  return verifyNetwork(version, async (url) => {
-    if (new URL(url).pathname !== "/health") throw new Error("公网版本检查应读取 /health");
-    return Response.json({ ok: true, version: readFileSync("tmp/fixture-public-version", "utf8") });
+export function verifyPublicRelease(version, size) {
+  return verifyNetwork(version, size, async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === "/health") {
+      return Response.json({ ok: true, version: readFileSync("tmp/fixture-public-version", "utf8") });
+    }
+    if (path !== "/download" || init.method !== "HEAD") throw new Error("公网下载检查应读取 HEAD /download");
+    const apkVersion = readFileSync("tmp/fixture-public-apk-version", "utf8");
+    const { assets } = JSON.parse(readFileSync("tmp/fixture-remote-release.json", "utf8"));
+    const apk = assets.find(({ name }) => name.endsWith(".apk"));
+    return new Response(null, { headers: {
+      "content-disposition": 'attachment; filename="v' + apkVersion + '-aarch64.apk"',
+      "content-length": String(apk.size),
+      "content-type": "application/vnd.android.package-archive",
+    } });
   });
 }
 `,
@@ -126,14 +137,20 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 const tag = "v2026.11.78";
 const release = JSON.parse(readFileSync("tmp/fixture-remote-release.json", "utf8"));
-const asset = release.assets.find(({ name }) => name === "dafung-server-" + tag + ".tar.gz");
-if (!release.draft || release.assets.length !== 2 || !asset) throw new Error("须在两项草稿资产齐备后部署");
-const uploaded = Bun.spawnSync(["tar", "-xOzf", "-", asset.name], { stdin: Buffer.from(await Bun.stdin.arrayBuffer()) });
-if (uploaded.exitCode !== 0) throw new Error(uploaded.stderr.toString());
-const digest = createHash("sha256").update(uploaded.stdout).digest("hex");
-const deployCommand = ["release", tag, Bun.version, "9981", digest].map((arg) => "'" + arg + "'").join(" ");
-if (!process.argv.at(-1).endsWith(deployCommand) || asset.digest !== "sha256:" + digest)
-  throw new Error("实际上传的归档与草稿摘要必须相同");
+if (!release.draft || release.assets.length !== 2) throw new Error("须在两项草稿资产齐备后部署");
+const bundle = Buffer.from(await Bun.stdin.arrayBuffer());
+const uploadedDigest = (name) => {
+  const asset = release.assets.find((entry) => entry.name === name);
+  const uploaded = Bun.spawnSync(["tar", "-xOzf", "-", name], { stdin: bundle });
+  if (uploaded.exitCode !== 0) throw new Error(uploaded.stderr.toString());
+  const digest = createHash("sha256").update(uploaded.stdout).digest("hex");
+  if (asset.digest !== "sha256:" + digest) throw new Error("实际上传的文件与草稿摘要必须相同 " + name);
+  return digest;
+};
+const server = uploadedDigest("dafung-server-" + tag + ".tar.gz");
+const apk = uploadedDigest(tag + "-aarch64.apk");
+const deployCommand = ["release", tag, Bun.version, "9981", server, apk].map((arg) => "'" + arg + "'").join(" ");
+if (!process.argv.at(-1).endsWith(deployCommand)) throw new Error("部署应核对服务器和 APK 的摘要");
 writeFileSync("tmp/fixture-deployed-server", tag);
 console.log("部署命令已验证");
 `,
@@ -216,6 +233,7 @@ if (endpoint === releases && method === "GET") {
       expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
       const deployed = join(main, "tmp/fixture-deployed-server");
       const publicVersion = join(main, "tmp/fixture-public-version");
+      const publicApkVersion = join(main, "tmp/fixture-public-apk-version");
       const receipt = join(main, "tmp/release", release, "report.json");
       expect(existsSync(deployed)).toBe(false);
 
@@ -228,13 +246,21 @@ if (endpoint === releases && method === "GET") {
       expect(JSON.parse(readFileSync(remotePath, "utf8"))).toMatchObject({ draft: true });
 
       writeFileSync(publicVersion, "2026.11.78");
+      writeFileSync(publicApkVersion, "2026.11.77");
+      const oldApk = spawn(delivery, ...flow);
+      expect(oldApk.exitCode).not.toBe(0);
+      expect(oldApk.stderr.toString()).toContain("未提供 v2026.11.78-aarch64.apk");
+      expect(JSON.parse(readFileSync(remotePath, "utf8"))).toMatchObject({ draft: true });
+
+      writeFileSync(publicApkVersion, "2026.11.78");
       const resumed = run(delivery, ...flow);
       expect(resumed).toContain("https://example.invalid/apk");
       expect(resumed).toContain("https://example.invalid/server");
+      expect(resumed).toContain("https://dafung.o-app.cn/download");
       expect(resumed).toContain("2026.11.78 已核验");
       expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
         version: "2026.11.78",
-        publicServer: { version: "2026.11.78" },
+        publicServer: { version: "2026.11.78", downloadUrl: "https://dafung.o-app.cn/download" },
       });
       expect(run(delivery, ...flow)).toContain("https://example.invalid/server");
       expect(rev(main, "master@origin")).toBe(release);

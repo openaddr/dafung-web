@@ -51,23 +51,29 @@ fi
 if [ "$mode" = check ]; then exit 0; fi
 sha256=$5
 archive=dafung-server-$tag.tar.gz
+apk=$tag-aarch64.apk
 stage=$(mktemp -d /tmp/dafung-deploy.XXXXXX)
-trap 'rm -f -- "$stage/deploy-server.js" "$stage/$archive"; rmdir -- "$stage"' EXIT
+trap 'rm -f -- "$stage/deploy-server.js" "$stage/$archive" "$stage/$apk"; rmdir -- "$stage"' EXIT
 tar -xzf - --no-same-owner --no-same-permissions -C "$stage"
-set --
-if [ "$mode" = release ]; then set -- --reuse-active; fi
+if [ "$mode" = release ]; then
+  "$bun" "$stage/deploy-server.js" stage-apk --tag "$tag" --apk "$stage/$apk" --sha256 "$6"
+  set -- --reuse-active
+else
+  set --
+fi
 "$bun" "$stage/deploy-server.js" install --tag "$tag" --archive "$stage/$archive" --sha256 "$sha256" --port "$port" "$@"
 `;
 
 type Execute = (args: string[], options?: { cwd?: string; input?: Buffer }) => Buffer;
-type ReleaseArchive = { path: string; sha256: string };
+type ReleaseFile = { path: string; sha256: string };
 type DeployTarget =
   | { kind: "source"; dryRun: boolean }
-  | { kind: "release"; tag: string; archive: ReleaseArchive };
+  | { kind: "release"; tag: string; archive: ReleaseFile; apk: ReleaseFile };
 
 export interface PublicServerVerification {
   serverBase: string;
   version: string;
+  downloadUrl: string;
   checkedAt: string;
 }
 
@@ -133,15 +139,23 @@ async function deployTarget(target: DeployTarget, execute: Execute): Promise<str
     });
     if (!tool.success) throw new AggregateError(tool.logs, "构建 VPS 安装器失败");
     phase = "准备上传文件";
-    const bundle = execute(
-      ["tar", "-czf", "-", "deploy-server.js", "-C", dirname(archive), filename],
-      {
-        cwd: stage,
-      },
-    );
+    const files = ["deploy-server.js", "-C", dirname(archive), filename];
+    const digests = [sha256];
+    if (target.kind === "release") {
+      const apk = resolve(target.apk.path);
+      if (
+        basename(apk) !== `${tag}-aarch64.apk` ||
+        createHash("sha256").update(readFileSync(apk)).digest("hex") !== target.apk.sha256
+      ) {
+        throw new Error(`APK 与发版回执不符:${apk}`);
+      }
+      files.push("-C", dirname(apk), basename(apk));
+      digests.push(target.apk.sha256);
+    }
+    const bundle = execute(["tar", "-czf", "-", ...files], { cwd: stage });
     phase = `上传并安装 ${SSH_HOST}`;
     const mode = target.kind === "release" ? "release" : "install";
-    const deployed = execute(sshCommand([mode, ...remote, sha256]), { input: bundle })
+    const deployed = execute(sshCommand([mode, ...remote, ...digests]), { input: bundle })
       .toString()
       .trim();
     return `${prepared}\n${deployed}`;
@@ -175,20 +189,23 @@ export async function deployVps(args: string[], execute: Execute = run): Promise
 
 export function deployReleaseServer(
   tag: string,
-  archive: ReleaseArchive,
+  archive: ReleaseFile,
+  apk: ReleaseFile,
   execute: Execute = run,
 ): Promise<string> {
-  return deployTarget({ kind: "release", tag, archive }, execute);
+  return deployTarget({ kind: "release", tag, archive, apk }, execute);
 }
 
-export async function verifyPublicServerVersion(
+export async function verifyPublicRelease(
   version: string,
-  fetchHealth: (url: string, init: RequestInit) => Promise<Response> = fetch,
+  apkSize: number,
+  fetchPublic: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<PublicServerVerification> {
+  const downloadUrl = new URL("/download", publicServerBase).href;
+  const headers = { "cache-control": "no-cache" };
   const api = new LobbyApi(
     () => publicServerBase,
-    (url, init) =>
-      fetchHealth(url, { ...init, redirect: "error", headers: { "cache-control": "no-cache" } }),
+    (url, init) => fetchPublic(url, { ...init, redirect: "error", headers }),
     version,
   );
   try {
@@ -197,7 +214,29 @@ export async function verifyPublicServerVersion(
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`公共服务器 ${publicServerBase} 版本核验失败：${reason}`, { cause: error });
   }
-  return { serverBase: publicServerBase, version, checkedAt: new Date().toISOString() };
+  const response = await fetchPublic(downloadUrl, {
+    method: "HEAD",
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+    headers,
+  });
+  const filename = `v${version}-aarch64.apk`;
+  if (
+    response.status !== 200 ||
+    response.headers.get("content-disposition") !== `attachment; filename="${filename}"` ||
+    response.headers.get("content-type") !== "application/vnd.android.package-archive" ||
+    response.headers.get("content-length") !== String(apkSize)
+  ) {
+    throw new Error(
+      `公共下载 ${downloadUrl} 未提供 ${filename}（${apkSize} 字节，HTTP ${response.status}）`,
+    );
+  }
+  return {
+    serverBase: publicServerBase,
+    version,
+    downloadUrl,
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 if (import.meta.main) {

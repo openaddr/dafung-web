@@ -107,16 +107,20 @@ export function preparePrRelease(): (feature: string) => void {
     ) as {
       commit: string;
       version: string;
-      downloadUrl: string;
       sha256: string;
       serverArchive: { downloadUrl: string; sha256: string };
       publicServer?: PublicServerVerification;
     };
     if (report.commit !== master) throw new Error(`发版回执与固定提交不符 ${master}`);
-    if (report.version !== version || report.publicServer?.version !== version)
+    if (
+      report.version !== version ||
+      report.publicServer?.version !== version ||
+      !report.publicServer.downloadUrl
+    ) {
       throw new Error(`发版回执缺少 ${version} 的 APK 与公共服务器同版核验`);
+    }
     console.log(`[pr-release] 公共服务器 ${report.publicServer.serverBase} · ${version} 已核验`);
-    console.log(`[pr-release] APK ${report.downloadUrl} · SHA-256 ${report.sha256}`);
+    console.log(`[pr-release] APK ${report.publicServer.downloadUrl} · SHA-256 ${report.sha256}`);
     console.log(
       `[pr-release] 服务端包 ${report.serverArchive.downloadUrl} · SHA-256 ${report.serverArchive.sha256}`,
     );

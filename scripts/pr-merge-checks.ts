@@ -42,7 +42,7 @@ const rules: Array<[RegExp, string[]]> = [
   ],
   [/^apps\/server\/src\//, ["typecheck:scripts", "test:protocol"]],
   [
-    /^scripts\/(?:build-server|deploy-server|deploy-vps|server-release-archive|server-systemd)\.ts$/,
+    /^scripts\/(?:build-server|deploy-server|deploy-vps|server-apk|server-release-archive|server-systemd)\.ts$/,
     [],
   ],
   [
