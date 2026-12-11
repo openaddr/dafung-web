@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import { AudioProvider } from "@app/fx/AudioProvider";
@@ -9,7 +9,10 @@ import { MediaAudioPlayer, getAudio, setAudio } from "@app/fx/audio";
 import { SOUND_CLIPS, soundClipUrl, type SoundEvent } from "@app/fx/sound-clips";
 import { HOME_TID } from "@app/screens/home/testids";
 import * as soundCandidates from "@app/screens/sound/sound-candidates";
+import { TID } from "@app/screens/setup/testids";
 import { SOUND_TID } from "@app/screens/sound/testids";
+import { useGameStore } from "@app/store/gameStore";
+import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import maps from "../../packages/core/maps/index.json";
 import pkg from "../../package.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -21,10 +24,13 @@ const mapSource: MapSource = {
   },
 };
 
+let HomeScreen: (typeof import("@app/screens/home/HomeScreen"))["HomeScreen"];
 let originalIndexedDb: PropertyDescriptor | undefined;
 
-beforeAll(() => {
+beforeAll(async () => {
   ensureHappyDom();
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  ({ HomeScreen } = await import("@app/screens/home/HomeScreen"));
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
@@ -43,10 +49,22 @@ function button(testId: string): HTMLButtonElement {
 
 const click = (testId: string) => act(async () => button(testId).click());
 
+function HomeWithSoundMenu() {
+  const [soundOpen, setSoundOpen] = useState(false);
+  return (
+    <HomeScreen
+      initialMapId="guanzhong"
+      mapSource={mapSource}
+      onSolo={() => {}}
+      onOnline={() => {}}
+      soundOpen={soundOpen}
+      onSoundOpenChange={setSoundOpen}
+    />
+  );
+}
+
 it("首页列出每条游戏音效的触发说明，换声和关闭会停止试听", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
-  const { HomeScreen } = await import("@app/screens/home/HomeScreen");
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const played: { player: HTMLMediaElement; src: string | null; rate: number }[] = [];
@@ -68,16 +86,7 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
   setAudio(gameAudio);
 
   try {
-    await act(async () =>
-      root.render(
-        <HomeScreen
-          initialMapId="guanzhong"
-          mapSource={mapSource}
-          onSolo={() => {}}
-          onOnline={() => {}}
-        />,
-      ),
-    );
+    await act(async () => root.render(<HomeWithSoundMenu />));
     await click(HOME_TID.soundAudition);
 
     expect(played).toHaveLength(0);
@@ -143,9 +152,7 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
 });
 
 it("首页为同一音效保存多个本机候选，换声立即生效，对局使用成品", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
-  const { HomeScreen } = await import("@app/screens/home/HomeScreen");
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const event = "coin";
@@ -175,12 +182,7 @@ it("首页为同一音效保存多个本机候选，换声立即生效，对局�
     await act(async () =>
       root.render(
         <AudioProvider>
-          <HomeScreen
-            initialMapId="guanzhong"
-            mapSource={mapSource}
-            onSolo={() => {}}
-            onOnline={() => {}}
-          />
+          <HomeWithSoundMenu />
         </AudioProvider>,
       ),
     );
@@ -232,38 +234,57 @@ it("首页为同一音效保存多个本机候选，换声立即生效，对局�
   }
 });
 
-it("首页循环播放首页配乐，打开音效试听时暂停", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
-  const { HomeScreen } = await import("@app/screens/home/HomeScreen");
+it("首页和单机准备页连续播放同一首配乐，打开音效试听时暂停", async () => {
+  const { App } = await import("@app/App");
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+  useGameStore.getState().reset();
+  localStorage.setItem("dafung.mapId", "guanzhong");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      if (input === "/maps/index.json") return Response.json(maps);
+      if (input === "/maps/guanzhong.json") return Response.json(guanzhongData);
+      throw new Error(`未布置的请求 ${String(input)}`);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+
   try {
-    await act(async () =>
-      root.render(
-        <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
-          <HomeScreen
-            initialMapId="guanzhong"
-            mapSource={mapSource}
-            onSolo={() => {}}
-            onOnline={() => {}}
-          />
-        </AudioProvider>,
-      ),
-    );
+    await act(async () => root.render(<App />));
     const player = host.querySelector("audio");
     if (player === null) throw new Error("首页缺少背景音乐播放器");
     expect(player.getAttribute("src")).toBe(BACKGROUND_MUSIC_TRACKS.home);
     expect(player.loop).toBe(true);
     expect(player.paused).toBe(false);
 
+    player.currentTime = 17;
+    using pause = spyOn(player, "pause");
+    using play = spyOn(player, "play");
+
+    await click(HOME_TID.solo);
+    expect(host.querySelector(`[data-testid="${TID.screen}"]`)).not.toBeNull();
+    expect(host.querySelector("audio") === player, "单机准备页沿用首页播放器").toBe(true);
+    await click(TID.backTop);
+    expect(host.querySelector(`[data-testid="${HOME_TID.screen}"]`)).not.toBeNull();
+    expect(host.querySelector("audio") === player, "返回首页沿用同一个播放器").toBe(true);
+    expect(player.currentTime).toBe(17);
+    expect(pause).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+
     await click(HOME_TID.soundAudition);
     expect(player.paused).toBe(true);
     await click(SOUND_TID.close);
     expect(player.paused).toBe(false);
+    expect(player.currentTime).toBe(17);
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    useGameStore.getState().reset();
+    localStorage.removeItem("dafung.mapId");
+    localStorage.removeItem("dafung.matchMusic");
+    globalThis.fetch = originalFetch;
     Reflect.deleteProperty(navigator, "webdriver");
   }
 });

@@ -2,7 +2,6 @@
 import { Button } from "@base-ui/react/button";
 import { useEffect, useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
-import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { getMapSource } from "@app/map-sources";
 import { startWarmup } from "@app/warmup";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
@@ -21,6 +20,8 @@ import "./home.css";
 interface HomeScreenProps {
   onSolo: () => void;
   onOnline: () => void;
+  soundOpen: boolean;
+  onSoundOpenChange: (open: boolean) => void;
   /** 初始选中的地图 id 来自 App 解析的清单首项或 localStorage 记忆。 */
   initialMapId: string;
   /** 接线方将选中地图持久化至 localStorage。 */
@@ -31,6 +32,8 @@ interface HomeScreenProps {
 export function HomeScreen({
   onSolo,
   onOnline,
+  soundOpen,
+  onSoundOpenChange,
   initialMapId,
   onMapChange,
   mapSource = getMapSource(),
@@ -39,7 +42,6 @@ export function HomeScreen({
   const [showMapSelect, setShowMapSelect] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
-  const [soundOpen, setSoundOpen] = useState(false);
   const isShortLandscape = useIsShortLandscape();
   const mapName = useMapName(mapSource, selectedMapId);
 
@@ -58,7 +60,6 @@ export function HomeScreen({
 
   return (
     <div data-testid={HOME_TID.screen} className="home-screen">
-      <BackgroundMusic scene="home" active={!soundOpen} />
       <div className="home-layout">
         <div className="home-cover">
           <div className="home-artwork" aria-hidden="true">
@@ -119,7 +120,7 @@ export function HomeScreen({
             <Button
               data-testid={HOME_TID.soundAudition}
               aria-haspopup="dialog"
-              onClick={() => setSoundOpen(true)}
+              onClick={() => onSoundOpenChange(true)}
               className="home-tool"
             >
               <Sym name="sound" />
@@ -137,7 +138,7 @@ export function HomeScreen({
       </div>
 
       <div className="home-version">v{VERSION}</div>
-      {soundOpen && <SoundMenu onClose={() => setSoundOpen(false)} />}
+      {soundOpen && <SoundMenu onClose={() => onSoundOpenChange(false)} />}
       {diagOpen && <GameDiagnosticDialog onClose={() => setDiagOpen(false)} />}
       {!isShortLandscape && showMapSelect && (
         <MapSelectPanel
