@@ -45,6 +45,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   const roomId = useNetStore((s) => s.roomId);
   const mySeat = useNetStore((s) => s.mySeat);
   const host = useNetStore((s) => s.host);
+  const started = useNetStore((s) => s.started);
   const mapId = useNetStore((s) => s.mapId);
   const seats = useNetStore((s) => s.seats);
   const dismissed = useNetStore((s) => s.dismissed);
@@ -97,6 +98,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
 
   const guard = async (fn: (owner: OnlineController) => Promise<unknown>) => {
     if (busy || start.pending) return;
+    start.clearFailure();
     if (!controller) {
       pushHint("联机会话已结束");
       return;
@@ -247,7 +249,17 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
                 {!start.pending && (copied ? "已复制" : "点击复制")}
               </p>
             </div>
-            <LobbyRoomSeats seats={seats} mySeat={mySeat} host={host} />
+            <LobbyRoomSeats
+              seats={seats}
+              mySeat={mySeat}
+              host={host}
+              actionsDisabled={roomActionsLocked}
+              onSetBotSeat={
+                isHost && !started && ready
+                  ? (seat, bot) => void guard((owner) => owner.setBotSeat(seat, bot))
+                  : undefined
+              }
+            />
           </div>
         </div>
 

@@ -116,6 +116,7 @@ export type RoomBotStopReason =
 export type RoomEvent =
   | { ev: "start"; mapId: string }
   | { ev: "map"; mapId: string }
+  | { ev: "bot-seat"; seat: number; bot: boolean }
   /** 托管开关拨动(ADR-0028 单一开关):by 分辨触发源——self=玩家自助(含收回),
    *  watchdog=看门狗代开(#118 停摆/#380 保留窗,只开不关)。对局日志行同形状。 */
   | { ev: "autopilot"; seat: number; on: boolean; by: "self" | "watchdog" }
@@ -520,6 +521,27 @@ export class RoomRegistry {
     return { room, seat: idx, token };
   }
 
+  /** 房主在开局前设置指定座位是否由电脑占用。 */
+  setBotSeat(roomId: string, hostToken: string, seat: number, bot: boolean): RoomSession {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new RoomError(404, "房间不存在");
+    if (room.engine) throw new RoomError(409, "对局已开始，无法调整电脑座位");
+    if (hostToken !== room.seats[room.hostSeat].token)
+      throw new RoomError(403, "仅房主可以调整电脑座位");
+    if (!Number.isInteger(seat) || seat < 0 || seat >= room.seatCount)
+      throw new RoomError(400, "座位号无效");
+    const current = room.seats[seat];
+    if (current.token !== null) throw new RoomError(409, "该座位已有真人玩家");
+    const kind = bot ? "bot" : "human";
+    if (current.kind === kind) return room;
+
+    const seats = [...room.seats];
+    seats[seat] = { ...current, kind };
+    this.commit(room, room.submissions, { seats });
+    this.observe(room, { ev: "bot-seat", seat, bot });
+    return room;
+  }
+
   /** host 选图:校验 caller 是 host、对局未开始、mapId 在清单内。
    *  validMapIds:服务器从清单读出的合法 id 集合(注入,room.ts 不读 fs;ADR-0007)。
    *  开局后调用 → 409(地图已锁定)。 */
@@ -650,7 +672,10 @@ export class RoomRegistry {
     onUpdate?: (room: RoomSession) => void,
   ): boolean {
     if (room.autoPilot.has(autopilot.seat) === autopilot.on) return false;
-    this.commit(room, room.submissions, this.stageAutopilot(room, autopilot, brief), autopilot);
+    this.commit(room, room.submissions, {
+      change: this.stageAutopilot(room, autopilot, brief),
+      autopilot,
+    });
     this.publishRoomChange(room, onUpdate, autopilot);
     return true;
   }
@@ -784,7 +809,7 @@ export class RoomRegistry {
         { seat, submissionId: submission.submissionId, payload, result },
       ],
     };
-    this.commit(room, submissions, change, autopilot);
+    this.commit(room, submissions, { change, autopilot });
     if (change !== undefined) {
       this.publishRoomChange(room, onUpdate, autopilot);
       void this.driveBots(room, onUpdate);
@@ -1059,8 +1084,11 @@ export class RoomRegistry {
   private commit(
     r: RoomSession,
     submissions: RoomSubmissions,
-    change?: StagedEngineChange,
-    autopilot?: AutopilotChange,
+    {
+      change,
+      autopilot,
+      seats = r.seats,
+    }: { change?: StagedEngineChange; autopilot?: AutopilotChange; seats?: SeatState[] } = {},
   ): void {
     const snapshot = change === undefined ? (r.engine?.snapshot() ?? null) : change.snapshot;
     const reactionDeadline = deriveReactionDeadline(r, snapshot, this.now);
@@ -1082,7 +1110,7 @@ export class RoomRegistry {
     const rec: RoomRecord = {
       roomId: r.roomId,
       seatCount: r.seatCount,
-      seats: r.seats.map((s): PersistedSeat => ({
+      seats: seats.map((s): PersistedSeat => ({
         kind: s.kind,
         token: s.token,
         guohao: s.guohao,
@@ -1099,6 +1127,7 @@ export class RoomRegistry {
     };
     this.persistence.save(rec);
     change?.commit();
+    r.seats = seats;
     r.autoPilot = autoPilot;
     r.autopilotRevisions = revisions;
     r.submissions = submissions;
@@ -1111,7 +1140,7 @@ export class RoomRegistry {
     const submissions = decisionAdvanced
       ? { ...r.submissions, decisionRevision: r.submissions.decisionRevision + 1 }
       : r.submissions;
-    this.commit(r, submissions, change);
+    this.commit(r, submissions, { change });
     // ADR-0014 对局日志:每手快照后把引擎新增日志行经钩子交传输层落盘(data/logs/<gameId>.jsonl)
     if (r.engine) this.writeGameLog(r);
   }

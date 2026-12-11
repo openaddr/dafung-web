@@ -19,6 +19,7 @@ export const LID = {
   // 房间区(已入座)
   roomCode: "room-code",
   seatRow: (n: number) => `lobby-seat-${n}` as const,
+  botSeat: (n: number) => `lobby-seat-${n}-bot` as const,
   // S7:在线点文字化后,e2e 用它断言在线/离线标签(不只靠颜色)
   seatOnline: (n: number) => `lobby-seat-online-${n}` as const,
   // E7(#19):座位行国号单字方章 + 重名冲突预告行(有预告 = 开局将被前缀改名)

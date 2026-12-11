@@ -1,6 +1,7 @@
 import type { WireRoomFields } from "./wire";
 
 export const LOBBY_VERSION_HEADER = "x-dafung-version";
+const BOT_SEAT_REQUEST_TIMEOUT_MS = 5_000;
 
 export interface RoomCreateOptions {
   seats?: number;
@@ -108,6 +109,31 @@ export class LobbyApi {
 
   async pickMap({ roomId, seatToken }: RoomCredentials, mapId: string): Promise<void> {
     await this.post("/room/map", { roomId, seatToken, mapId });
+  }
+
+  async setBotSeat(
+    { roomId, seatToken }: RoomCredentials,
+    seat: number,
+    bot: boolean,
+  ): Promise<void> {
+    const request = new AbortController();
+    const timeout = setTimeout(
+      () => request.abort(new Error("未收到电脑座位操作回执，请查看当前座位")),
+      BOT_SEAT_REQUEST_TIMEOUT_MS,
+    );
+    try {
+      await this.post(
+        "/room/bot-seat",
+        { roomId, seatToken, seat, bot },
+        undefined,
+        request.signal,
+      );
+    } catch (error) {
+      request.signal.throwIfAborted();
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async startGame({ roomId, seatToken }: RoomCredentials): Promise<void> {

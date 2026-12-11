@@ -62,7 +62,7 @@ export function seatMeta(r: RoomSession, onlineSeats: Set<number>) {
   return r.seats.map((s, i) => ({
     seat: i,
     kind: s.kind,
-    taken: s.token != null,
+    taken: s.kind === "bot" || s.token !== null,
     online: onlineSeats.has(i),
     // 托管中(bot 代打,但身份仍是真人;UI 据此显示「托管」标记,ADR-0028 单一开关)
     autoPilot: r.autoPilot.has(i),

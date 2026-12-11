@@ -46,6 +46,10 @@ export function useLobbyStart(hostRoomId: string | null) {
     })();
   }
 
+  function clearFailure(): void {
+    setProgress((current) => (current?.state.kind === "failed" ? null : current));
+  }
+
   const state = progress !== null && progress.roomId === hostRoomId ? progress.state : IDLE;
-  return { state, pending: isLobbyStartPending(state), submit };
+  return { state, pending: isLobbyStartPending(state), submit, clearFailure };
 }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import type { WireRoomFields } from "@dafung/core/protocol/wire";
 import { version } from "../../package.json";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
@@ -33,6 +34,41 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+});
+
+test("房主调整指定电脑席位，来宾同步占席变化后可加入释放的座位", async () => {
+  const api = new LobbyApi(
+    () => serverBase,
+    (url, init) => fetch(url, init),
+    version,
+  );
+  const host = await HeadlessLobby.createRoom(serverBase, { seats: 4, seed: 4 });
+  let guest: HeadlessLobby | undefined;
+  try {
+    const { roomId } = host.room;
+    guest = await HeadlessLobby.joinRoom(serverBase, roomId);
+    await expect(api.setBotSeat(guest.room, 2, true)).rejects.toMatchObject({ status: 403 });
+    await expect(api.setBotSeat(host.room, 1, true)).rejects.toMatchObject({ status: 409 });
+
+    await api.setBotSeat(host.room, 2, true);
+    const filled = await guest.waitForLobby((room) => room.seats[2].kind === "bot");
+    expect(filled.seats[2]).toMatchObject({ taken: true, online: false });
+    expect((await api.joinRoom(roomId)).seat).toBe(3);
+    await expect(api.setBotSeat(host.room, 3, true)).rejects.toMatchObject({ status: 409 });
+    await expect(api.joinRoom(roomId)).rejects.toMatchObject({ status: 409 });
+
+    await api.setBotSeat(host.room, 2, false);
+    await guest.waitForLobby(
+      (room) => room.seats[3].taken && room.seats[2].kind === "human" && !room.seats[2].taken,
+    );
+    expect((await api.joinRoom(roomId)).seat).toBe(2);
+    await host.pickMap("guanzhong");
+    await host.startGame();
+    await expect(api.setBotSeat(host.room, 2, false)).rejects.toMatchObject({ status: 409 });
+  } finally {
+    host.close();
+    guest?.close();
+  }
 });
 
 test("服务端在建房前拒绝版本缺失或不同的客户端", async () => {
