@@ -4,7 +4,9 @@
 
 ## 下载
 
-在[最新发布](https://github.com/openaddr/dafung-web/releases/latest)下载安卓安装包（APK），安装后打开「群雄逐鹿」。
+[下载安卓客户端（APK）](https://dafung.o-app.cn/download)
+
+安装后打开「群雄逐鹿」。下载的版本与公共联机服配套。[发版记录](https://github.com/openaddr/dafung-web/releases)
 
 ## 文档地图
 

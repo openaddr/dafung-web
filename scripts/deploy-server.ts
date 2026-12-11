@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { assertRetainedApk, stageServerApk } from "./server-apk";
 import { installedBunVersion, RELEASE_TAG, stageServerRelease } from "./server-release-archive";
 import {
   localSystemd,
@@ -28,6 +29,7 @@ import {
 
 const DEFAULT_PORT = 3000;
 const USAGE = `用法:
+  bun deploy-server.js stage-apk --tag v<CalVer> --apk <已签名APK> --sha256 <SHA-256>
   bun deploy-server.js install --tag v<CalVer> --archive <发布包> --sha256 <SHA-256> [--port <端口>] [--reuse-active]
   bun deploy-server.js rollback
   bun deploy-server.js uninstall`;
@@ -60,6 +62,7 @@ interface Selection {
 }
 
 type Command =
+  | { type: "stage-apk"; tag: string; apk: string; sha256: string }
   | {
       type: "install";
       tag: string;
@@ -72,6 +75,14 @@ type Command =
   | { type: "uninstall" };
 
 function parseCommand([command, ...args]: string[]): Command {
+  if (command === "stage-apk") {
+    const { values } = parseArgs({
+      args,
+      options: { tag: { type: "string" }, apk: { type: "string" }, sha256: { type: "string" } },
+    });
+    if (!values.tag || !values.apk || !values.sha256) throw new Error(USAGE);
+    return { type: command, tag: values.tag, apk: values.apk, sha256: values.sha256 };
+  }
   if ((command === "rollback" || command === "uninstall") && args.length === 0) {
     return { type: command };
   }
@@ -356,6 +367,7 @@ export async function deployServer(args: string[], host: DeploymentHost = vps): 
   const config = join(configDir, "app.env");
   const activations = join(stateDir, "activations");
   const releases = join(installDir, "releases");
+  const apks = join(installDir, "apks");
   const unit = serverUnit(current, config);
   mkdirSync(stateDir, { recursive: true, mode: 0o750 });
   const lock = join(stateDir, ".deploy-lock");
@@ -366,6 +378,10 @@ export async function deployServer(args: string[], host: DeploymentHost = vps): 
   }
 
   try {
+    if (command.type === "stage-apk") {
+      stageServerApk(apks, command);
+      return `已核验并保留 ${command.tag} 的 APK`;
+    }
     const unitExists = managedUnitExists(unitPath, unit);
     if (command.type === "uninstall") {
       systemd.run("daemon-reload");
@@ -386,8 +402,10 @@ export async function deployServer(args: string[], host: DeploymentHost = vps): 
     if (command.type === "rollback") {
       if (!before || !before.selection.previous) throw new Error("没有可回滚的部署");
       selection = { active: before.selection.previous, previous: before.selection.active };
+      assertRetainedApk(apks, selection.active.tag);
     } else {
       const bunVersion = await stageServerRelease(releases, command);
+      assertRetainedApk(apks, command.tag);
       retainRunningBun(installDir, bunVersion);
       const sameRelease = prior !== null && prior.tag === command.tag;
       const port = command.port === undefined ? (prior ? prior.port : DEFAULT_PORT) : command.port;
