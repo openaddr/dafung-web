@@ -6,6 +6,7 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { LobbyApi, LobbyVersionError } from "@app/net/lobby-api";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { Stepper } from "@app/screens/shared/Stepper";
 import { Sym } from "@app/screens/shared/Sym";
@@ -220,7 +221,7 @@ function ServerSettings({ busy }: Pick<LobbyEntryProps, "busy">) {
   const addressId = useId();
   const [serverBase, setConfiguredBase] = useState(getServerBase);
   const [address, setAddress] = useState(serverBase);
-  const [health, setHealth] = useState<"checking" | "connected" | "unreachable">("checking");
+  const [health, setHealth] = useState<{ label: string; connected: boolean } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -228,11 +229,11 @@ function ServerSettings({ busy }: Pick<LobbyEntryProps, "busy">) {
     const timeout = setTimeout(() => controller.abort(), 3000);
     const probe = async () => {
       try {
-        const response = await fetch(`${serverBase}/health`, { signal: controller.signal });
-        const connected = response.ok && ((await response.json()) as { ok: unknown }).ok === true;
-        if (active) setHealth(connected ? "connected" : "unreachable");
-      } catch {
-        if (active) setHealth("unreachable");
+        await new LobbyApi(() => serverBase).checkVersion(controller.signal);
+        if (active) setHealth({ label: "已连通", connected: true });
+      } catch (error) {
+        const label = error instanceof LobbyVersionError ? error.message : "未连通";
+        if (active) setHealth({ label, connected: false });
       } finally {
         clearTimeout(timeout);
       }
@@ -250,7 +251,7 @@ function ServerSettings({ busy }: Pick<LobbyEntryProps, "busy">) {
     const saved = getServerBase();
     setAddress(saved);
     if (saved !== serverBase) {
-      setHealth("checking");
+      setHealth(null);
       setConfiguredBase(saved);
     }
   };
@@ -264,16 +265,16 @@ function ServerSettings({ busy }: Pick<LobbyEntryProps, "busy">) {
           <Sym name="expand" size={12} className="group-data-panel-open:rotate-180" />
           高级
         </Collapsible.Trigger>
-        {health !== "checking" && (
+        {health !== null && (
           <span
             role="status"
             data-testid={LID.serverStatus}
-            className={`inline-flex items-center gap-1.5 text-xs ${
-              health === "connected" ? "text-success" : "text-danger"
+            className={`inline-flex items-start gap-1.5 text-xs ${
+              health.connected ? "text-success" : "text-danger"
             }`}
           >
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
-            {health === "connected" ? "已连通" : "未连通"}
+            <span aria-hidden="true" className="mt-1 size-2 shrink-0 rounded-full bg-current" />
+            {health.label}
           </span>
         )}
       </div>

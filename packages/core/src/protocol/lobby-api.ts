@@ -1,5 +1,7 @@
 import type { WireRoomFields } from "./wire";
 
+export const LOBBY_VERSION_HEADER = "x-dafung-version";
+
 export interface RoomCreateOptions {
   seats?: number;
   /** 逗号分隔的零基 bot 座位号。 */
@@ -29,6 +31,15 @@ export class LobbyHttpError extends Error {
   ) {
     super(message, options);
     this.name = "LobbyHttpError";
+  }
+}
+
+export class LobbyVersionError extends Error {
+  constructor(clientVersion: string | null, serverVersion: string | null) {
+    super(
+      `客户端 ${clientVersion ?? "未报告"}，服务器 ${serverVersion ?? "未报告"}。联机需使用同一发版号的 APK 和服务端。`,
+    );
+    this.name = "LobbyVersionError";
   }
 }
 
@@ -80,14 +91,19 @@ export class LobbyApi {
   constructor(
     private readonly getServerBase: () => string,
     private readonly fetch: LobbyFetch,
+    private readonly version: string,
   ) {}
 
-  async createRoom(options: RoomCreateOptions): Promise<RoomJoinReply> {
-    return readRoomReply(await this.post("/room/new", options));
+  checkVersion(signal?: AbortSignal): Promise<void> {
+    return this.checkVersionAt(this.getServerBase(), signal);
   }
 
-  async joinRoom(roomId: string, guohao?: string): Promise<RoomJoinReply> {
-    return readRoomReply(await this.post("/room/join", { roomId: roomId.toUpperCase(), guohao }));
+  createRoom(options: RoomCreateOptions, signal?: AbortSignal): Promise<RoomJoinReply> {
+    return this.admit("/room/new", options, signal);
+  }
+
+  joinRoom(roomId: string, guohao?: string, signal?: AbortSignal): Promise<RoomJoinReply> {
+    return this.admit("/room/join", { roomId: roomId.toUpperCase(), guohao }, signal);
   }
 
   async pickMap({ roomId, seatToken }: RoomCredentials, mapId: string): Promise<void> {
@@ -109,19 +125,49 @@ export class LobbyApi {
       room: roomId,
       seat: String(seat),
       token: seatToken,
+      version: this.version,
     }).toString();
     return url.href;
   }
 
-  private endpoint(path: string): URL {
-    return new URL(`${this.getServerBase().replace(/\/+$/, "")}${path}`);
+  private endpoint(path: string, serverBase = this.getServerBase()): URL {
+    return new URL(`${serverBase.replace(/\/+$/, "")}${path}`);
   }
 
-  private async post(path: string, body: object): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.endpoint(path).href, {
+  private async checkVersionAt(serverBase: string, signal?: AbortSignal): Promise<void> {
+    const response = await this.fetch(this.endpoint("/health", serverBase).href, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    });
+    signal?.throwIfAborted();
+    if (!response.ok)
+      throw new LobbyHttpError(response.status, `服务器连接失败(HTTP ${response.status})`);
+    const reply: unknown = await response.json();
+    if (!isObject(reply) || reply.ok !== true) throw new Error("服务器未确认就绪");
+    const serverVersion =
+      typeof reply.version === "string" && reply.version !== "" ? reply.version : null;
+    if (serverVersion !== this.version) throw new LobbyVersionError(this.version, serverVersion);
+  }
+
+  private async admit(path: string, body: object, signal?: AbortSignal): Promise<RoomJoinReply> {
+    const serverBase = this.getServerBase();
+    await this.checkVersionAt(serverBase, signal);
+    signal?.throwIfAborted();
+    return readRoomReply(await this.post(path, body, serverBase, signal));
+  }
+
+  private async post(
+    path: string,
+    body: object,
+    serverBase?: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.fetch(this.endpoint(path, serverBase).href, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: this.version },
       body: JSON.stringify(body),
+      signal,
     });
     const failure = `服务器连接失败(HTTP ${response.status})`;
     let reply: unknown;

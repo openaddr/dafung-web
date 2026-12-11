@@ -136,7 +136,10 @@ beforeEach(() => {
   localStorage.setItem("dafung.server-base", "http://connection.test");
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
-    async () => Response.json({ ok: true, seat: 1, seatToken: "same-seat", ...ROOM }),
+    async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === "/health"
+        ? Response.json({ ok: true, version: pkg.version })
+        : Response.json({ ok: true, seat: 1, seatToken: "same-seat", ...ROOM }),
     { preconnect: originalFetch.preconnect },
   );
   sockets = [];
@@ -280,7 +283,7 @@ async function mountLobby(
       const path = new URL(String(url), "http://connection.test").pathname;
       switch (path) {
         case "/health":
-          return Response.json({ ok: true });
+          return Response.json({ ok: true, version: pkg.version });
         case "/maps/index.json":
           return Response.json(maps);
         case "/maps/guanzhong.json":

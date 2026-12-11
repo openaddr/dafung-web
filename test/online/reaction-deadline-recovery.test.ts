@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,7 +148,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         if (server === undefined) throw new Error("服务端尚未启动");
         const port = await server.port;
         const peer = await OnlineClient.connect(
-          `ws://127.0.0.1:${port}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}`,
+          `ws://127.0.0.1:${port}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}&version=${version}`,
           { openTimeoutMs: WAIT_MS },
         );
         peers.push(peer);

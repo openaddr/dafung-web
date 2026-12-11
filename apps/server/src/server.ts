@@ -10,7 +10,7 @@
 //   POST /room/start {roomId,seatToken}    → host 开局:构造引擎(beginCapitalSelection 自动国号),
 //                                            停在 Setup·PickCapital(从当前至多三个候选中选都)
 //   POST /room/dismiss {roomId,seatToken}  → host 解散房间(广播 dismissed,断开所有连接)
-//   WS   /ws?room=&seat=&token=            → 入座连接;发 {type:"submit",submission:...}，
+//   WS   /ws?room=&seat=&token=&version=   → 入座连接;发 {type:"submit",submission:...}，
 //                                            原座收 submissionResult，房间校验座位和决策点；
 //                                            收 snapshot(首连摘要/校准,#381 起按接收
 //                                            座位投影)/events(#390 唯一状态通路,#381 起
@@ -38,6 +38,7 @@ import type { GameEngine, TurnPhase } from "@dafung/core/engine/authority";
 import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { EventBatchChannel } from "@dafung/core/room/event-batch";
+import { LOBBY_VERSION_HEADER, LobbyVersionError } from "@dafung/core/protocol/lobby-api";
 // wire 协议编解码单源(#429):上行 parse+dispatch、下行构造全部收口 wire.ts
 import {
   dismissedMsg,
@@ -64,12 +65,19 @@ import { loadExtensionPackages } from "./extension-loader";
 import { createBuiltinMapLoader, readMapCatalog } from "./map-files";
 import { FileRoomPersistence } from "./room-persistence";
 
-// 构建时标记发布包，发布包的地图和扩展与入口同目录。
+// 发布包的发版元数据、地图和扩展与入口同目录。开发服读取仓库发版号。
 declare const DAFUNG_SERVER_ARTIFACT: true | undefined;
-const CONTENT_DIR =
-  typeof DAFUNG_SERVER_ARTIFACT === "undefined"
-    ? dirname(fileURLToPath(import.meta.resolve("@dafung/core/package.json")))
-    : import.meta.dir;
+const PACKAGED = typeof DAFUNG_SERVER_ARTIFACT !== "undefined";
+const CONTENT_DIR = PACKAGED
+  ? import.meta.dir
+  : dirname(fileURLToPath(import.meta.resolve("@dafung/core/package.json")));
+const versionFile = resolve(import.meta.dir, PACKAGED ? "release.json" : "../../../package.json");
+const { version } = JSON.parse(readFileSync(versionFile, "utf8")) as {
+  version: unknown;
+};
+if (typeof version !== "string" || version.length === 0)
+  throw new Error(`缺少发版号：${versionFile}`);
+const RELEASE_VERSION = version;
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10);
 const HOST = process.env.HOST ?? "0.0.0.0"; // 默认监听所有网卡:局域网设备(手机)可访问
@@ -359,12 +367,20 @@ function toHttpError(err: unknown): { status: number; message: string } {
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": `Content-Type, ${LOBBY_VERSION_HEADER}`,
 };
 function sendJson(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", ...CORS_HEADERS },
+  });
+}
+function rejectVersion(clientVersion: string | null): Response | null {
+  if (clientVersion === RELEASE_VERSION) return null;
+  return sendJson(409, {
+    ok: false,
+    version: RELEASE_VERSION,
+    error: new LobbyVersionError(clientVersion, RELEASE_VERSION).message,
   });
 }
 async function readBody(req: Request): Promise<unknown> {
@@ -393,8 +409,10 @@ function intField(body: Record<string, unknown>, key: string, fallback: number):
 // ──────────────────────────── HTTP 路由 ────────────────────────────
 const HELP = {
   ok: true,
+  version: RELEASE_VERSION,
+  roomPostVersionHeader: LOBBY_VERSION_HEADER,
   endpoints: {
-    "GET /health": "存活 + 运行时长 + 房间数",
+    "GET /health": "存活 + 发版号 + 运行时长 + 房间数",
     "GET /help": "本接口列表",
     "POST /room/new": `建房 body:{seats?,bot?,seed?,target?,guohao?} → {seat:0,seatToken,...lobby}(seats 默认 ${STANDARD_SEAT_COUNT};mapId=null;guohao=host 预设国号)`,
     "POST /room/join":
@@ -404,7 +422,7 @@ const HELP = {
       "开局 body:{roomId,seatToken}(仅 host,需已选图;从本席候选中通过 WS submit 选都)",
     "POST /room/dismiss": "host 解散房间 body:{roomId,seatToken}",
     "GET  /room/debug?room=": "调试:实时房间状态(相位/座位/托管)+ 最近 50 条事件尾巴",
-    "WS  /ws?room=&seat=&token=":
+    "WS  /ws?room=&seat=&token=&version=":
       "入座连接；玩家发 {type:'submit',submission}，原席收 submissionResult",
   },
   retention:
@@ -440,11 +458,14 @@ async function handle(req: Request): Promise<Response> {
   if (method === "OPTIONS") return sendJson(204, {});
   if (method === "GET") {
     if (path === "/health") {
-      return sendJson(200, {
+      const response = sendJson(200, {
         ok: true,
+        version: RELEASE_VERSION,
         uptime: Math.floor((Date.now() - startedAt) / 1000),
         rooms: registry.size(),
       });
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     }
     if (path === "/help") return sendJson(200, HELP);
     // 调试端点:实时房间状态 + 最近事件尾巴(排障用;手机端无法开 devtools 时的现场)
@@ -472,6 +493,8 @@ async function handle(req: Request): Promise<Response> {
   }
   if (method !== "POST") throw httpError(405, `不支持的方法:${method}`);
 
+  const rejection = rejectVersion(req.headers.get(LOBBY_VERSION_HEADER));
+  if (rejection !== null) return rejection;
   const obj = asObject(await readBody(req));
 
   if (path === "/room/new") {
@@ -600,7 +623,8 @@ export const engineServer = Bun.serve<WsSeat>({
         return sendJson(status, { ok: false, error: message });
       });
     }
-    // WS 升级:/ws?room=&seat=&token= 鉴权失败 → 401(同旧 upgrade 通道)
+    const rejection = rejectVersion(url.searchParams.get("version"));
+    if (rejection !== null) return rejection;
     const roomId = url.searchParams.get("room");
     const seat = parseInt(url.searchParams.get("seat") ?? "", 10);
     const token = url.searchParams.get("token");

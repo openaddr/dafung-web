@@ -1,6 +1,7 @@
 // #1421:公共入座/重连行为经生产 ReconnectingSocket 装配,底层 socket/timer 确定性驱动。
 // 守住原座凭证、摘要前上行锁和未开局大厅校准;不测 DOM/几何,不等待真实退避。
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { version } from "../../package.json";
 import { IDBFactory } from "fake-indexeddb";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
@@ -146,6 +147,7 @@ function roomFields(started: boolean, autoPilot = false, seatCount = 2): NetRoom
 function serveRoom(fields: NetRoomFields, seat = 1): void {
   globalThis.fetch = (async (input) => {
     requests.push(String(input));
+    if (new URL(String(input)).pathname === "/health") return Response.json({ ok: true, version });
     return Response.json({ ok: true, seat, seatToken: "original-token", ...fields });
   }) as typeof fetch;
 }
@@ -642,12 +644,20 @@ describe("OnlineController 原座恢复", () => {
   it("退出后createRoom或joinRoom迟到均明确取消且不重新入座", async () => {
     for (const action of ["create", "join"] as const) {
       const reply = deferred<Response>();
-      globalThis.fetch = Object.assign(() => reply.promise, {
-        preconnect: originalFetch.preconnect,
-      });
+      const sent = deferred<void>();
+      globalThis.fetch = Object.assign(
+        async (input: string | URL | Request) => {
+          if (new URL(String(input)).pathname === "/health")
+            return Response.json({ ok: true, version });
+          sent.resolve();
+          return reply.promise;
+        },
+        { preconnect: originalFetch.preconnect },
+      );
       setController(controller, MAP_DATA);
       const pending =
         action === "create" ? controller.createRoom({ seats: 2 }) : controller.joinRoom("SAME");
+      await sent.promise;
       const replacement = replacementController();
       setController(replacement, MAP_DATA);
       useNetStore.getState().reset();
@@ -704,7 +714,7 @@ describe("OnlineController 原座恢复", () => {
     expect(current.url).toBe(first.url);
     expect(new URL(current.url).searchParams.get("token")).toBe("original-token");
     expect(controller.seat).toBe(1);
-    expect(requests).toEqual(["http://recovery.test/room/join"]);
+    expect(requests).toEqual(["http://recovery.test/health", "http://recovery.test/room/join"]);
     oldMessage({ data: JSON.stringify({ type: "dismissed", roomId: "SAME" }) });
     expect(useNetStore.getState().dismissed).toBe(false);
 
@@ -1073,6 +1083,6 @@ describe("OnlineController 原座恢复", () => {
     expect(controller.sessionReady).toBe(false);
     expect(sockets).toHaveLength(3);
     expect(current.closes).toBe(1);
-    expect(requests).toEqual(["http://recovery.test/room/new"]);
+    expect(requests).toEqual(["http://recovery.test/health", "http://recovery.test/room/new"]);
   });
 });

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, spyOn } from "b
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { LID } from "@app/screens/lobby/testids";
+import { version } from "../../package.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 let LobbyEntry: typeof import("@app/screens/lobby/LobbyEntry").LobbyEntry;
@@ -20,7 +21,7 @@ beforeEach(() => {
   root = createRoot(container);
   const fetchHost: Pick<Window, "fetch"> = globalThis;
   fetchHealth = spyOn(fetchHost, "fetch").mockImplementation(async () =>
-    Response.json({ ok: true }),
+    Response.json({ ok: true, version }),
   );
 });
 

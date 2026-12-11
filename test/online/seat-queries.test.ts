@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -113,7 +114,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     const players = [new HeadlessPlayer(roomId, 0), new HeadlessPlayer(roomId, 1)];
     const connect = async (seat: number) => {
       const socket = await OnlineClient.connect(
-        `ws://127.0.0.1:${listenPort}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}`,
+        `ws://127.0.0.1:${listenPort}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}&version=${version}`,
         { openTimeoutMs: WAIT_MS },
       );
       sockets.push(socket);
