@@ -799,7 +799,9 @@ async function mountOnlineJinnang(
 ) {
   setServerBase("http://android-room.test");
   const join = async (input: Parameters<typeof fetch>[0]) => {
-    expect(new URL(String(input)).pathname).toBe("/room/join");
+    const path = new URL(String(input)).pathname;
+    if (path === "/health") return Response.json({ ok: true, version: pkg.version });
+    expect(path).toBe("/room/join");
     return Response.json(room.joinReply(seat));
   };
   using _join = spyOn(globalThis, "fetch").mockImplementation(

@@ -1,3 +1,5 @@
+import { version } from "../../package.json";
+import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
 import type { HeldSkill } from "@dafung/core/engine/held-skills";
 // 双端对跑(ADR-0065):每端独立 Bun 子进程,各装配生产
 // OnlineController + gameStore/netStore,经生产 ReconnectingSocket 的真 WebSocket
@@ -131,7 +133,7 @@ async function dismissCurrentRoom(why: string): Promise<void> {
   if (roomId === "" || hostToken === "") return;
   const res = await fetch(`${serverBase}/room/dismiss`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: version },
     body: JSON.stringify({ roomId, seatToken: hostToken }),
   });
   expect(res.ok, `解散房间失败(${why};HTTP ${res.status}):${await res.text()}`).toBe(true);
@@ -353,7 +355,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     async function post(path: string, body: unknown) {
       const res = await fetch(`${serverBase}${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: version },
         body: JSON.stringify(body),
       });
       const reply = (await res.json()) as {
@@ -380,6 +382,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           room: roomId,
           seat: String(seat),
           token: seatToken,
+          version,
         }).toString();
         sockets[seat] = await OnlineClient.connect(url.toString());
         await players[seat].connect(sockets[seat]);

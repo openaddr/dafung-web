@@ -6,6 +6,7 @@ import {
 } from "@dafung/core/protocol/lobby-api";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
 import type { LobbyView } from "@dafung/core/room/seat-projection";
+import { version } from "../package.json";
 import { OnlineClient } from "./online-client";
 
 type DismissedMsg = Extract<ServerMsg, { type: "dismissed" }>;
@@ -14,6 +15,7 @@ function createLobbyApi(serverBase: string): LobbyApi {
   return new LobbyApi(
     () => serverBase,
     (url, init) => fetch(url, init),
+    version,
   );
 }
 
@@ -44,11 +46,13 @@ export class HeadlessLobby<Admission extends RoomSeatCredentials = RoomSeatCrede
   }
 
   /** 凭原座连接，当前大厅或对局摘要留在连接上供调用方接收。 */
-  static reconnect(
+  static async reconnect(
     serverBase: string,
     { roomId, seat, seatToken }: RoomSeatCredentials,
   ): Promise<HeadlessLobby> {
-    return this.connect(createLobbyApi(serverBase), { roomId, seat, seatToken });
+    const api = createLobbyApi(serverBase);
+    await api.checkVersion();
+    return this.connect(api, { roomId, seat, seatToken });
   }
 
   pickMap(mapId: string): Promise<void> {

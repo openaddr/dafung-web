@@ -1,3 +1,5 @@
+import { version } from "../../package.json";
+import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +68,7 @@ async function json<T>(base: string, path: string, body?: object): Promise<T> {
     base + path,
     body && {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
       body: JSON.stringify(body),
     },
   );
@@ -83,7 +85,6 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
     const runtime = join(work, "runtime");
     mkdirSync(unpacked);
     mkdirSync(runtime);
-    const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     const archive = join(work, `dafung-server-v${version}.tar.gz`);
     run([process.execPath, join(ROOT, "scripts/build-server.ts"), "--out-dir", work], work);
     run(["tar", "-xzf", archive, "-C", unpacked], work);
@@ -109,7 +110,7 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
 
     server = await startServer(unpacked, runtime);
     expect(server.stdout).toContain("扩展包(#378):无");
-    expect(await json(server.url, "/health")).toMatchObject({ rooms: 0 });
+    expect(await json(server.url, "/health")).toMatchObject({ rooms: 0, version });
     expect(await json(server.url, "/help")).toMatchObject({
       env: {
         HOST: "127.0.0.1",
@@ -128,7 +129,7 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
     const credentials = { roomId, seatToken };
     await json(server.url, "/room/map", { ...credentials, mapId: "zhongyuan" });
     await json(server.url, "/room/start", credentials);
-    const wsPath = `/ws?room=${roomId}&seat=${seat}&token=${seatToken}`;
+    const wsPath = `/ws?room=${roomId}&seat=${seat}&token=${seatToken}&version=${version}`;
     client = await OnlineClient.connect(server.url.replace(/^http:/, "ws:") + wsPath);
     const before = await client.waitSnapshot(
       (snapshot) => snapshot.currentSetupPlayerIndex === seat,

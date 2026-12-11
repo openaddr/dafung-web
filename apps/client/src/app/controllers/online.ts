@@ -12,7 +12,7 @@ import {
   type NetConnection,
   type NetRoomFields,
 } from "@app/store/netStore";
-import { LobbyApi, type RoomJoinReply } from "@app/net/lobby-api";
+import { LobbyApi, LobbyVersionError, type RoomJoinReply } from "@app/net/lobby-api";
 import { ReconnectingSocket, type ReconnectingSocketOptions } from "@app/net/reconnecting-socket";
 // wire 协议编解码单源(#429):下行消息类型(ServerMsg)与上行编码从这里 import——
 // 依赖方向 app → scripts(local.ts import room 先例成立),双端形状只有一份。
@@ -49,7 +49,7 @@ export class OnlineController extends GameController {
   /** 实例权威状态,netStore.connection 只是供 UI 订阅的投影。 */
   private connectionStatus: NetConnection = "idle";
   /** destroy 是实例生命终点;异步回包不能把已离开的会话重新入座。 */
-  private ended = false;
+  private readonly lifetime = new AbortController();
   private roomId: string | null = null;
   private seatToken: string | null = null;
   /** 战报与归档共用座位副本中的公开日志前缀。 */
@@ -135,7 +135,7 @@ export class OnlineController extends GameController {
     guohao?: string;
   }): Promise<RoomJoinReply> {
     this.requireLiveSession();
-    const reply = await this.api.createRoom(opts);
+    const reply = await this.api.createRoom(opts, this.lifetime.signal);
     this.requireLiveSession();
     this.adoptRoom(reply);
     return reply;
@@ -144,7 +144,7 @@ export class OnlineController extends GameController {
   /** 按房间码加入并连接。guohao=预设国号(重名时开局由服务器加方位前缀)。 */
   async joinRoom(roomId: string, guohao?: string): Promise<RoomJoinReply> {
     this.requireLiveSession();
-    const reply = await this.api.joinRoom(roomId, guohao);
+    const reply = await this.api.joinRoom(roomId, guohao, this.lifetime.signal);
     this.requireLiveSession();
     this.adoptRoom(reply);
     return reply;
@@ -176,7 +176,7 @@ export class OnlineController extends GameController {
   }
 
   private requireLiveSession(): void {
-    if (this.ended) throw new Error("联机会话已结束");
+    this.lifetime.signal.throwIfAborted();
   }
 
   /** REST 回包 / 广播里的房间字段 → netStore(lobby 与 snapshot 消息字段同构)。 */
@@ -237,8 +237,15 @@ export class OnlineController extends GameController {
     });
     sock.onError(() => {
       if (this.sock !== sock) return;
-      // 重连尝试期间的 error 不打扰(onclose 马上接管);仅正常在线时闪提示
-      if (useNetStore.getState().connected) useNetStore.getState().pushHint("连接异常");
+      if (this.sessionReady) {
+        useNetStore.getState().pushHint("连接异常");
+        return;
+      }
+      // WebSocket 升级拒绝的响应体无法从 WebView 读取。版本错误由健康接口确认。
+      void this.api.checkVersion(this.lifetime.signal).catch((error: unknown) => {
+        if (error instanceof LobbyVersionError && this.sock === sock && !this.sessionReady)
+          this.failCalibration(error.message);
+      });
     });
     sock.onMessage((data) => {
       if (this.sock !== sock) return;
@@ -485,8 +492,8 @@ export class OnlineController extends GameController {
   }
 
   destroy(): void {
-    if (this.ended) return;
-    this.ended = true;
+    if (this.lifetime.signal.aborted) return;
+    this.lifetime.abort(new Error("联机会话已结束"));
     this.mapLoad = null;
     super.destroy(); // 基类退订行军会话订阅(#611)
     // socket.close 内部先置 closedByUs 再关:onclose 不触发重连,退避定时器一并清

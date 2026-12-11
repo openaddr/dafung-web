@@ -10,6 +10,8 @@
 // spawn 端口按 workspace 名派生(#1181,单源 scripts/dev-ports.ts,基址 4280 与
 // protocol-online 的 4281 保持历史 1 间隔——同 workspace 两测试同跑各占一口):
 // 并行 workspace 同跑慢池不撞口;显式 env DAFUNG_CMD_ERROR_PORT 最高优先可覆盖。
+import { version } from "../../package.json";
+import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, afterAll, beforeAll, spyOn } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -182,7 +184,7 @@ async function startServer(): Promise<void> {
 function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   return fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
     body: JSON.stringify(body),
   }).then((r) => r.json() as Promise<Record<string, unknown>>);
 }
@@ -235,7 +237,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     for (const seats of [null, 2.5, "2 seats", [2]]) {
       const response = await fetch(`${BASE}/room/new`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
         body: JSON.stringify({ seats }),
       });
       expect(response.status).toBe(400);
@@ -250,7 +252,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     expect(created.ok).toBe(true);
     await post("/room/map", { roomId, seatToken: token, mapId: "guanzhong" });
     const ws = await OnlineClient.connect(
-      `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=0&token=${token}`,
+      `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=0&token=${token}&version=${version}`,
     );
     const timeoutMs = 2_000;
     const receipt = (label: string) =>
@@ -352,7 +354,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const restored = readFileSync(live.archive, "utf8").trimEnd().split("\n");
     expect(restored.slice(0, live.log.length)).toEqual(live.log);
     const peer = await OnlineClient.connect(
-      `ws://127.0.0.1:${PORT}/ws?room=${expired.roomId}&seat=1&token=${expired.tokens[1]}`,
+      `ws://127.0.0.1:${PORT}/ws?room=${expired.roomId}&seat=1&token=${expired.tokens[1]}&version=${version}`,
     );
     try {
       const snapshot = await peer.waitSnapshot(null, "过期归档对应房间的原座摘要", 2000);
@@ -372,7 +374,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
     const connect = (seat: number) =>
       OnlineClient.connect(
-        `ws://127.0.0.1:${PORT}/ws?room=${live.roomId}&seat=${seat}&token=${live.tokens[seat]}`,
+        `ws://127.0.0.1:${PORT}/ws?room=${live.roomId}&seat=${seat}&token=${live.tokens[seat]}&version=${version}`,
       );
     const peer = await connect(1);
     const other = await connect(2);
@@ -443,7 +445,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const connect = async (seat: number) => {
       const port = seat === 2 ? proxy.port : PORT;
       const peer = await OnlineClient.connect(
-        `ws://127.0.0.1:${port}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}`,
+        `ws://127.0.0.1:${port}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}&version=${version}`,
       );
       peers.push(peer);
       return peer;
@@ -623,7 +625,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const peers: OnlineClient[] = [];
     const connect = async (seat: number, token: string) => {
       const peer = await OnlineClient.connect(
-        `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=${seat}&token=${token}`,
+        `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=${seat}&token=${token}&version=${version}`,
       );
       peers.push(peer);
       return peer;

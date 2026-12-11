@@ -109,7 +109,10 @@ beforeAll(async () => {
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
-    async () => Response.json({ ...ROOM, ok: true, seat: 1, seatToken: "seat-only-secret" }),
+    async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === "/health"
+        ? Response.json({ ok: true, version: pkg.version })
+        : Response.json({ ...ROOM, ok: true, seat: 1, seatToken: "seat-only-secret" }),
     { preconnect: originalFetch.preconnect },
   );
   localStorage.setItem("dafung.server-base", "http://diagnostics.test");

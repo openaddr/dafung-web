@@ -1,5 +1,7 @@
 // 真服务器与故障代理只守硬断重连和确定性丢帧后的摘要校准。
 // DAFUNG_SLOW=1 定向执行;健康、隐私与反应窗由独立双端和领域测试覆盖。
+import { version } from "../../package.json";
+import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,14 +47,14 @@ async function waitHealthy(timeoutMs = 15000): Promise<void> {
 function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   return fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
     body: JSON.stringify(body),
   }).then((r) => r.json() as Promise<Record<string, unknown>>);
 }
 
 /** WS 建连 URL(客户端连代理端口;代理透传 path+search,真实服务器语义不变)。 */
 function wsUrl(proxyPort: number, roomId: string, seat: number, token: string): string {
-  return `ws://127.0.0.1:${proxyPort}/ws?room=${roomId}&seat=${seat}&token=${token}`;
+  return `ws://127.0.0.1:${proxyPort}/ws?room=${roomId}&seat=${seat}&token=${token}&version=${version}`;
 }
 
 describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客户端", () => {

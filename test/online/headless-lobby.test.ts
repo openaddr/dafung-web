@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { WireRoomFields } from "@dafung/core/protocol/wire";
+import { version } from "../../package.json";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import type { DualClientObservation } from "./dual-client-observation";
@@ -32,6 +33,97 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+});
+
+test("服务端在建房前拒绝版本缺失或不同的客户端", async () => {
+  const before = await (await fetch(serverBase + "/health")).json();
+  const preflight = await fetch(serverBase + "/room/new", {
+    method: "OPTIONS",
+    headers: {
+      origin: "http://tauri.localhost",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type, x-dafung-version",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-headers")).toContain("x-dafung-version");
+  for (const clientVersion of [null, "2026.12.10"]) {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (clientVersion !== null) headers.set("x-dafung-version", clientVersion);
+    const response = await fetch(serverBase + "/room/new", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ seats: 2 }),
+    });
+    expect(response.status).toBe(409);
+    const error = await response.json();
+    expect(error.error).toContain(version);
+    expect(error.error).toContain(clientVersion ?? "未报告");
+  }
+  expect(await (await fetch(serverBase + "/health")).json()).toMatchObject({
+    version,
+    rooms: before.rooms,
+  });
+});
+
+test("安卓端在占座前提示未报告发版号的服务器", async () => {
+  const requests: string[] = [];
+  const legacy = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname;
+      requests.push(`${request.method} ${path}`);
+      if (path === "/health") return Response.json({ ok: true, rooms: 1 });
+      return Response.json({ ok: false, error: "房间不存在" }, { status: 404 });
+    },
+  });
+  const android = new DualClientProcess("安卓来宾", legacy.url.origin);
+  try {
+    await expect(android.request({ kind: "joinRoom", roomId: "QNAM" })).rejects.toThrow(
+      `客户端 ${version}，服务器 未报告`,
+    );
+    expect(requests).toEqual(["GET /health"]);
+    const state = await android.observe();
+    expect(state.net.roomId).toBe("");
+    expect(state.wire.urls).toHaveLength(0);
+  } finally {
+    try {
+      await android.close();
+    } finally {
+      await legacy.stop(true);
+    }
+  }
+});
+
+test("原座凭证有效时仍拒绝不同版本的 WebSocket", async () => {
+  const host = await HeadlessLobby.createRoom(serverBase, { seats: 2 });
+  try {
+    const url = new URL(host.connection.url);
+    url.protocol = "http:";
+    url.searchParams.set("version", "2026.12.10");
+    const response = await fetch(url, {
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "sec-websocket-version": "13",
+      },
+      signal: AbortSignal.timeout(WAIT_MS),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      version,
+      error: expect.stringContaining("2026.12.10"),
+    });
+  } finally {
+    try {
+      await host.dismissRoom();
+    } finally {
+      host.close();
+    }
+  }
 });
 
 test("无界面与安卓经真实房间入座、开局，安卓主动离开后保留原座", async () => {
