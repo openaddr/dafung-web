@@ -39,11 +39,11 @@ it.each([
     rngState: 1,
     die: 1,
     trail: "treasureGain ",
-    sounds: ["treasure"],
+    sounds: ["stamp"],
   },
   { label: "落空", outcome: "missed", rngState: 45, die: 6, trail: "treasureMiss ", sounds: [] },
 ])(
-  "独立探宝$label时旁观席可读骰点与结果，得印和声音随结算",
+  "独立探宝 $label 时旁观席可读骰点与结果，得印和声音随结算",
   async ({ outcome, rngState, die, trail, sounds }) => {
     const engine = makeEngine();
     engine.beginCapitalSelection();
@@ -81,7 +81,7 @@ it.each([
   },
 );
 
-it("窃宝选人无结果声，得印闷拨与被动得银各随结算", async () => {
+it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   const treasure = TREASURES.find(({ id }) => id === "qingnang")!;
@@ -97,23 +97,19 @@ it("窃宝选人无结果声，得印闷拨与被动得银各随结算", async (
   });
 
   expect(engine.players[0].treasures).toEqual([treasure]);
-  expect(calls.filter((call) => call.op === "seal")).toMatchObject([
-    { char: "得", sound: "treasureStolen" },
-  ]);
+  expect(calls.filter((call) => call.op === "seal")).toMatchObject([{ char: "得", sound: null }]);
   expect(calls.filter((call) => call.op === "cashFly")).toMatchObject([
     { arrivalCues: [{ event: "coin" }] },
   ]);
   expect(calls.filter((call) => call.op === "sound")).toEqual([]);
 });
 
-it("习得技能时，学习声随公开宣告响起", async () => {
+it("习得技能时仅公开宣告", async () => {
   const engine = makeEngine();
   engine.gainSkill(0, "huogong");
   const sink = createMemorySink();
   await present(extractBatchEvents(engine, engine.gameEvents), sink);
-  expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([
-    { op: "sound", event: "skillLearned" },
-  ]);
+  expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([]);
   expect(sink.calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
     expect.objectContaining({ kind: "notice", text: "魏 习得「火攻」" }),
   );

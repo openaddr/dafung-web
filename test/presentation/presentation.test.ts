@@ -599,7 +599,7 @@ describe("事件→动效映射表(合成批)", () => {
       y: gainPos.y,
       char: "得",
       tone: "gold",
-      sound: "treasure",
+      sound: "stamp",
     });
     expect(gain).toHaveLength(1);
     // 恢复后收到清偿交割时，没有可靠的本次落格记录也能查到双方、宝物和价款。
@@ -641,6 +641,10 @@ describe("事件→动效映射表(合成批)", () => {
         sound: { event: "cashTransfer" },
       },
     ]);
+    expect(delivery.find((event) => event.kind === "sealStamped")).toMatchObject({
+      char: "得",
+      sound: null,
+    });
     // 破产(S7):仪式事件(三拍 sink 编排,extract 侧不再直出 bankrupt 音)
     expect(
       synth(e, [{ kind: "playerBankrupt", seat: 1, round: 1, turn: 1, creditorSeat: null }]),
@@ -1285,7 +1289,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     await present(
       [
         { kind: "supplyRain", playerId: "p2", amount: 300, x: 1, y: 2, atTile: null },
-        { kind: "sound", event: "treasure" },
+        { kind: "sound", event: "stamp" },
       ],
       sink,
     );
@@ -1293,7 +1297,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       { op: "coinRain", x: 1, y: 2 },
       // 飞行归账(#764):进账一枚铜钱,在下一个非进账事件(sound)前冲账起飞
       { op: "cashFly", playerId: "p2", amount: 300, x: 1, y: 2 },
-      { op: "sound", event: "treasure" },
+      { op: "sound", event: "stamp" },
     ]);
   });
 
@@ -1359,10 +1363,11 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     ]);
   });
 
-  it("拼点签面直通 sink(#637):duelSigns 整场 await 后才播下一事件(串行=签面收场后棋盘后效才登场)", async () => {
+  it("拼点签面收场后显示静音的得印并播放后续音效", async () => {
     const sink = createMemorySink();
     await present(
       [
+        { kind: "sealStamped", tileIndex: 0, x: 1, y: 2, char: "得", tone: "gold", sound: null },
         {
           kind: "duelSigns",
           sides: [
@@ -1384,6 +1389,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         ],
         winnerSeat: 0,
       },
+      { op: "seal", x: 1, y: 2, char: "得", tone: "gold", sound: null },
       { op: "sound", event: "pay" },
     ]);
   });
@@ -1533,8 +1539,8 @@ describe("终局封场 finishPresentation(present 事件边界收队)", () => {
     finishPresentation();
     resetFxOrchestration();
     const sink = createMemorySink();
-    await present([{ kind: "sound", event: "treasure" }], sink);
-    expect(sink.calls).toEqual([{ op: "sound", event: "treasure" }]);
+    await present([{ kind: "sound", event: "stamp" }], sink);
+    expect(sink.calls).toEqual([{ op: "sound", event: "stamp" }]);
   });
 });
 

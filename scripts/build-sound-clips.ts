@@ -87,8 +87,6 @@ function mixRecording(
   for (let i = 0; i < samples.length; i++) output[first + i] += samples[i] * gain;
 }
 
-const guqin = { id: "audio:guqin", lowAt: 3.168, highAt: 1.168 } as const;
-
 const campaignHornDuration = 0.5;
 
 function playCampaignHorn(output: Float32Array, offset: number, gain: number) {
@@ -182,21 +180,6 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
       });
       mixRecording(out, "audio:gate-splinter", 1.643, 0.256, 0.48, { lowPassHz: 7200 });
       mixRecording(out, "audio:flag-flaps", 1.364, 0.55, 0.51, { offset: 0.05, lowPassHz: 5400 });
-    }),
-  treasure: () =>
-    render(0.345, (out) => {
-      mixRecording(out, guqin.id, guqin.lowAt, 0.2, 0.44);
-      mixRecording(out, guqin.id, guqin.highAt, 0.23, 0.38, { offset: 0.115 });
-    }),
-  treasureStolen: () =>
-    render(0.2, (out) => {
-      mixRecording(out, guqin.id, guqin.lowAt, 0.11, 0.38, { lowPassHz: 950 });
-      mixRecording(out, guqin.id, guqin.highAt, 0.105, 0.34, { offset: 0.095, lowPassHz: 950 });
-    }),
-  skillLearned: () =>
-    render(0.3, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 1.264, 0.16, 1.5);
-      mixRecording(out, guqin.id, guqin.highAt, 0.18, 0.34, { offset: 0.12 });
     }),
   ledgerClose: () =>
     render(0.23, (out) => {

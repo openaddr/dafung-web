@@ -127,7 +127,7 @@ export interface CashPresentationEvent {
 }
 
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
-export type SealSound = "stamp" | "buy" | "treasure" | "treasureStolen" | null;
+export type SealSound = "stamp" | "buy" | null;
 
 export interface TreasureExplorationEvent {
   kind: "treasureExploration";

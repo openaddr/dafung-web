@@ -32,9 +32,6 @@ const clips = {
   cityHit: { kind: "mix", file: "city-hit.ogg" },
   cityBreach: { kind: "mix", file: "city-breach.ogg" },
   cityConquest: { kind: "mix", file: "city-conquest.ogg" },
-  treasure: { kind: "mix", file: "treasure-pluck.ogg" },
-  treasureStolen: { kind: "mix", file: "treasure-muted-pluck.ogg" },
-  skillLearned: { kind: "mix", file: "skill-learned.ogg" },
   ledgerClose: { kind: "mix", file: "ledger-close.ogg" },
   bankrupt: {
     kind: "recording",

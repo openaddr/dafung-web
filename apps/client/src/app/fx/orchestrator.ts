@@ -200,7 +200,8 @@ export async function present(
       }
       case "sealStamped": {
         const stamp = () => sink.stampSeal(ev.x, ev.y, ev.char, ev.tone, ev.sound);
-        if (ev.sound != null && deferSync) deferred.push(stamp);
+        // 显式安排的结算印章在拼点收场后显示，静音的得印也随结算。
+        if (ev.sound !== undefined && deferSync) deferred.push(stamp);
         else stamp();
         break;
       }
