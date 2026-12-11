@@ -217,6 +217,27 @@ test("同一发版号的运行文件有变化时在停服前拒绝", async () =>
   }
 });
 
+test("发版续跑核验已在服务的同版归档，保留当前连接与房间", async () => {
+  const host = sandbox();
+  try {
+    const archive = await host.install(NEW, { port: "3125" });
+    await host.run(archive);
+    const before = host.ready();
+    writeFileSync(join(before.roomsDir, "joined-room.json"), "joined after deployment");
+    host.commands.length = 0;
+
+    await host.run([...archive, "--reuse-active"]);
+    expect(host.commands).toEqual(["enable"]);
+    expect(host.readinessChecks()).toBe(2);
+    expect(host.ready()).toEqual(before);
+    expect(readFileSync(join(before.roomsDir, "joined-room.json"), "utf8")).toBe(
+      "joined after deployment",
+    );
+  } finally {
+    host.clean();
+  }
+});
+
 test("新版未就绪时恢复在运行的旧版，普通卸载保留配置和各版数据", async () => {
   const host = sandbox();
   try {

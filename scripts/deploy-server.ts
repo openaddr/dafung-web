@@ -28,7 +28,7 @@ import {
 
 const DEFAULT_PORT = 3000;
 const USAGE = `用法:
-  bun deploy-server.js install --tag v<CalVer> --archive <发布包> --sha256 <SHA-256> [--port <端口>]
+  bun deploy-server.js install --tag v<CalVer> --archive <发布包> --sha256 <SHA-256> [--port <端口>] [--reuse-active]
   bun deploy-server.js rollback
   bun deploy-server.js uninstall`;
 
@@ -60,7 +60,14 @@ interface Selection {
 }
 
 type Command =
-  | { type: "install"; tag: string; archive: string; sha256: string; port?: number }
+  | {
+      type: "install";
+      tag: string;
+      archive: string;
+      sha256: string;
+      port?: number;
+      reuseActive: boolean;
+    }
   | { type: "rollback" }
   | { type: "uninstall" };
 
@@ -76,17 +83,23 @@ function parseCommand([command, ...args]: string[]): Command {
       archive: { type: "string" },
       sha256: { type: "string" },
       port: { type: "string" },
+      "reuse-active": { type: "boolean" },
     },
   });
   if (!values.tag || !values.archive || !values.sha256) throw new Error(USAGE);
-  if (values.port === undefined) {
-    return { type: command, tag: values.tag, archive: values.archive, sha256: values.sha256 };
-  }
+  const install = {
+    type: command,
+    tag: values.tag,
+    archive: values.archive,
+    sha256: values.sha256,
+    reuseActive: values["reuse-active"] === true,
+  } as const;
+  if (values.port === undefined) return install;
   const port = Number(values.port);
   if (!/^[1-9]\d{0,4}$/.test(values.port) || port > 65535) {
     throw new Error(`非法监听端口:${values.port}`);
   }
-  return { type: command, tag: values.tag, archive: values.archive, sha256: values.sha256, port };
+  return { ...install, port };
 }
 
 function currentSelection(current: string, activations: string) {
@@ -377,11 +390,24 @@ export async function deployServer(args: string[], host: DeploymentHost = vps): 
       const bunVersion = await stageServerRelease(releases, command);
       retainRunningBun(installDir, bunVersion);
       const sameRelease = prior !== null && prior.tag === command.tag;
+      const port = command.port === undefined ? (prior ? prior.port : DEFAULT_PORT) : command.port;
+      if (
+        command.reuseActive &&
+        sameRelease &&
+        port === prior.port &&
+        unitExists &&
+        systemd.isActive()
+      ) {
+        systemd.assertUnitSource(unitPath);
+        await systemd.waitUntilReady(runningServer(host, prior));
+        systemd.run("enable");
+        return `已在运行 ${prior.tag}，监听 ${SERVICE_HOST}:${prior.port}`;
+      }
       selection = {
         active: {
           tag: command.tag,
           dataId: sameRelease ? prior.dataId : newData(stateDir),
-          port: command.port === undefined ? (prior ? prior.port : DEFAULT_PORT) : command.port,
+          port,
         },
         previous: sameRelease && before ? before.selection.previous : prior,
       };

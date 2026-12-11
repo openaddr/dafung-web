@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { inspect, parseArgs, stripVTControlCharacters } from "node:util";
+import { LobbyApi } from "@dafung/core/protocol/lobby-api";
+import { publicServerBase } from "../apps/client/src/app/net/server-address.json";
 import { buildServer } from "./build-server";
 import { createCommandLog } from "./command-log";
 import { RELEASE_TAG, releaseBunVersion } from "./server-release-archive";
@@ -52,10 +54,22 @@ archive=dafung-server-$tag.tar.gz
 stage=$(mktemp -d /tmp/dafung-deploy.XXXXXX)
 trap 'rm -f -- "$stage/deploy-server.js" "$stage/$archive"; rmdir -- "$stage"' EXIT
 tar -xzf - --no-same-owner --no-same-permissions -C "$stage"
-"$bun" "$stage/deploy-server.js" install --tag "$tag" --archive "$stage/$archive" --sha256 "$sha256" --port "$port"
+set --
+if [ "$mode" = release ]; then set -- --reuse-active; fi
+"$bun" "$stage/deploy-server.js" install --tag "$tag" --archive "$stage/$archive" --sha256 "$sha256" --port "$port" "$@"
 `;
 
 type Execute = (args: string[], options?: { cwd?: string; input?: Buffer }) => Buffer;
+type ReleaseArchive = { path: string; sha256: string };
+type DeployTarget =
+  | { kind: "source"; dryRun: boolean }
+  | { kind: "release"; tag: string; archive: ReleaseArchive };
+
+export interface PublicServerVerification {
+  serverBase: string;
+  version: string;
+  checkedAt: string;
+}
 
 class CommandFailure extends Error {
   constructor(
@@ -83,16 +97,12 @@ function sshCommand(args: string[]): string[] {
   return [...SSH, command];
 }
 
-export async function deployVps(args: string[], execute: Execute = run): Promise<string> {
-  const { values } = parseArgs({
-    args,
-    options: { "dry-run": { type: "boolean" }, help: { type: "boolean" } },
-  });
-  if (values.help) return USAGE;
+async function deployTarget(target: DeployTarget, execute: Execute): Promise<string> {
   const stage = mkdtempSync(join(tmpdir(), "dafung-vps-deploy-"));
-  let phase = "构建服务端包";
+  let phase = target.kind === "source" ? "构建服务端包" : "核对本地发布包";
   try {
-    const archive = await buildServer(stage);
+    const archive =
+      target.kind === "source" ? await buildServer(stage) : resolve(target.archive.path);
     phase = "核对本地发布包";
     const filename = basename(archive);
     const manifest = JSON.parse(execute(["tar", "-xOzf", archive, "./release.json"]).toString());
@@ -102,11 +112,14 @@ export async function deployVps(args: string[], execute: Execute = run): Promise
     }
     const bunVersion = releaseBunVersion(manifest, tag);
     const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
-    const prepared = `本地已构建 ${filename}\nSHA-256 ${sha256}`;
-    const target = [tag, bunVersion, PORT];
-    if (values["dry-run"]) {
+    if (target.kind === "release" && (tag !== target.tag || sha256 !== target.archive.sha256)) {
+      throw new Error(`服务端归档与发版回执不符:${archive}`);
+    }
+    const prepared = `${target.kind === "source" ? "本地已构建" : "已核对发布包"} ${filename}\nSHA-256 ${sha256}`;
+    const remote = [tag, bunVersion, PORT];
+    if (target.kind === "source" && target.dryRun) {
       phase = `SSH 预检 ${SSH_HOST}`;
-      const checked = execute(sshCommand(["check", ...target]))
+      const checked = execute(sshCommand(["check", ...remote]))
         .toString()
         .trim();
       return `${prepared}\n预检通过\n${checked}`;
@@ -120,11 +133,15 @@ export async function deployVps(args: string[], execute: Execute = run): Promise
     });
     if (!tool.success) throw new AggregateError(tool.logs, "构建 VPS 安装器失败");
     phase = "准备上传文件";
-    const bundle = execute(["tar", "-czf", "-", "--", "deploy-server.js", filename], {
-      cwd: stage,
-    });
+    const bundle = execute(
+      ["tar", "-czf", "-", "deploy-server.js", "-C", dirname(archive), filename],
+      {
+        cwd: stage,
+      },
+    );
     phase = `上传并安装 ${SSH_HOST}`;
-    const deployed = execute(sshCommand(["install", ...target, sha256]), { input: bundle })
+    const mode = target.kind === "release" ? "release" : "install";
+    const deployed = execute(sshCommand([mode, ...remote, sha256]), { input: bundle })
       .toString()
       .trim();
     return `${prepared}\n${deployed}`;
@@ -145,6 +162,42 @@ export async function deployVps(args: string[], execute: Execute = run): Promise
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
+}
+
+export async function deployVps(args: string[], execute: Execute = run): Promise<string> {
+  const { values } = parseArgs({
+    args,
+    options: { "dry-run": { type: "boolean" }, help: { type: "boolean" } },
+  });
+  if (values.help) return USAGE;
+  return deployTarget({ kind: "source", dryRun: values["dry-run"] === true }, execute);
+}
+
+export function deployReleaseServer(
+  tag: string,
+  archive: ReleaseArchive,
+  execute: Execute = run,
+): Promise<string> {
+  return deployTarget({ kind: "release", tag, archive }, execute);
+}
+
+export async function verifyPublicServerVersion(
+  version: string,
+  fetchHealth: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<PublicServerVerification> {
+  const api = new LobbyApi(
+    () => publicServerBase,
+    (url, init) =>
+      fetchHealth(url, { ...init, redirect: "error", headers: { "cache-control": "no-cache" } }),
+    version,
+  );
+  try {
+    await api.checkVersion(AbortSignal.timeout(5_000));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`公共服务器 ${publicServerBase} 版本核验失败：${reason}`, { cause: error });
+  }
+  return { serverBase: publicServerBase, version, checkedAt: new Date().toISOString() };
 }
 
 if (import.meta.main) {

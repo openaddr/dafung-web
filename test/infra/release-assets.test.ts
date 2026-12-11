@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { publishReleaseAssets } from "../../scripts/release";
 
 const TAG = "v2026.11.1";
+const VERSION = "2026.11.1";
 const COMMIT = "a".repeat(40);
 const RELEASES = "repos/openaddr/dafung-web/releases";
 const APK = {
@@ -34,6 +35,7 @@ function fixture(local?: string, remote?: string) {
   writeFileSync(apk, "apk");
   writeFileSync(archive, "server archive");
   const writes: string[] = [];
+  const versionChecks: { draft: boolean; version: string }[] = [];
   const release = {
     id: 123,
     tag_name: TAG,
@@ -47,6 +49,12 @@ function fixture(local?: string, remote?: string) {
   let uploadedAsset = (asset: typeof APK) => asset;
   let afterUpload = () => {};
   let afterPublish = () => {};
+  const publicServer = {
+    serverBase: "https://example.test",
+    version: VERSION,
+    checkedAt: "2026-11-01T00:00:00.000Z",
+  };
+  let verifyPublicServer = async (_version: string) => publicServer;
   const run = (argv: string[]) => {
     const [program, command, endpoint] = argv;
     const method = argv[argv.indexOf("--method") + 1];
@@ -94,10 +102,17 @@ function fixture(local?: string, remote?: string) {
     }
     throw new Error(`意外的发布命令:${argv.join(" ")}`);
   };
-  const apkReport = { apk, size: APK.size, sha256: APK.digest.slice("sha256:".length) };
+  const apkReport = {
+    apk,
+    version: VERSION,
+    size: APK.size,
+    sha256: APK.digest.slice("sha256:".length),
+  };
   return {
     writes,
+    versionChecks,
     release,
+    publicServer,
     uploadAs: (transform: typeof uploadedAsset) => {
       uploadedAsset = transform;
     },
@@ -107,25 +122,40 @@ function fixture(local?: string, remote?: string) {
     afterPublish: (callback: () => void) => {
       afterPublish = callback;
     },
-    publish: (draft: boolean, reusePrepared = false) =>
+    verifyWith: (check: typeof verifyPublicServer) => {
+      verifyPublicServer = check;
+    },
+    publish: (draft: boolean, reusedPrepared = false) =>
       publishReleaseAssets(
         TAG,
         apkReport,
         { path: archive, size: SERVER.size, sha256: SERVER.digest.slice("sha256:".length) },
-        draft,
         run,
         COMMIT,
-        reusePrepared,
+        draft
+          ? { draft: true }
+          : {
+              draft: false,
+              reusedPrepared,
+              deploy: async () => {
+                writes.push("deploy");
+              },
+              verify: (version) => {
+                versionChecks.push({ draft: release.draft, version });
+                return verifyPublicServer(version);
+              },
+            },
       ),
     archive,
   };
 }
 
-test("同一草稿 Release 上传并核验 arm64 APK 与服务端包", () => {
+test("同一草稿 Release 上传并核验 arm64 APK 与服务端包", async () => {
   const host = fixture();
-  const report = host.publish(true);
+  const report = await host.publish(true);
   expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name]);
   expect(host.release.draft).toBe(true);
+  expect(host.versionChecks).toEqual([]);
   expect(report).toEqual({
     releaseUrl: RELEASE_URL,
     downloadUrl: APK.browser_download_url,
@@ -138,27 +168,44 @@ test("同一草稿 Release 上传并核验 arm64 APK 与服务端包", () => {
   });
 });
 
-test("要求公开时，远端服务端包摘要核对失败的 Release 保留为草稿", () => {
+test("要求公开时，远端服务端包摘要核对失败的 Release 保留为草稿", async () => {
   const host = fixture();
   host.uploadAs((asset) => (asset.name === SERVER.name ? { ...asset, digest: APK.digest } : asset));
-  expect(() => host.publish(false)).toThrow("远端 Release 资产与本地文件不一致");
+  await expect(host.publish(false)).rejects.toThrow("远端 Release 资产与本地文件不一致");
   expect(host.release.draft).toBe(true);
   expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name]);
 });
 
-test("同一提交重试仅补齐缺少资产，再按已核验的草稿 ID 公开", () => {
-  const host = fixture(COMMIT, COMMIT);
-  host.release.assets = [APK];
-  expect(host.publish(false).downloadUrl).toBe(APK.browser_download_url);
-  expect(host.writes).toEqual([SERVER.name, "publish"]);
-  expect(host.release.draft).toBe(false);
-  expect(() => host.publish(false)).toThrow("已公开发布");
-  expect(host.writes).toEqual([SERVER.name, "publish"]);
+test("公共服务器版本与 APK 不一致时，两项资产保留在草稿", async () => {
+  const host = fixture();
+  host.verifyWith(async () => {
+    throw new Error("公共服务器仍在运行 2026.11.0");
+  });
+  await expect(host.publish(false)).rejects.toThrow("公共服务器仍在运行 2026.11.0");
+  expect(host.release.draft).toBe(true);
+  expect(host.release.assets).toHaveLength(2);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name, "deploy"]);
 });
 
-test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的草稿", () => {
+test("同一提交重试补齐缺少资产，核对公服与 APK 同版后公开", async () => {
+  const host = fixture(COMMIT, COMMIT);
+  host.release.assets = [APK];
+  const report = await host.publish(false);
+  expect(report.downloadUrl).toBe(APK.browser_download_url);
+  expect(report.publicServer).toEqual(host.publicServer);
+  expect(host.writes).toEqual([SERVER.name, "deploy", "publish"]);
+  expect(host.versionChecks).toEqual([
+    { draft: true, version: VERSION },
+    { draft: false, version: VERSION },
+  ]);
+  expect(host.release.draft).toBe(false);
+  await expect(host.publish(false)).rejects.toThrow("已公开发布");
+  expect(host.writes).toEqual([SERVER.name, "deploy", "publish"]);
+});
+
+test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的草稿", async () => {
   const wrongTag = fixture(COMMIT, "b".repeat(40));
-  expect(() => wrongTag.publish(false)).toThrow("指向其他提交");
+  await expect(wrongTag.publish(false)).rejects.toThrow("指向其他提交");
   expect(wrongTag.writes).toEqual([]);
 
   const badAssets = fixture(COMMIT, COMMIT);
@@ -169,7 +216,7 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
     [{ ...APK, digest: SERVER.digest }, SERVER],
   ]) {
     badAssets.release.assets = assets;
-    expect(() => badAssets.publish(false)).toThrow("远端 Release 资产");
+    await expect(badAssets.publish(false)).rejects.toThrow("远端 Release 资产");
     expect(badAssets.writes).toEqual([]);
   }
 
@@ -178,30 +225,33 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
   replaced.afterUpload(() => {
     replaced.release.id += 1;
   });
-  expect(() => replaced.publish(false)).toThrow("草稿身份发生变化");
+  await expect(replaced.publish(false)).rejects.toThrow("草稿身份发生变化");
   expect(replaced.release.draft).toBe(true);
   expect(replaced.writes).toEqual([SERVER.name]);
 });
 
-test("客户端签名核验后记录的两项摘要用于发布，服务端包被改写时不上传", () => {
+test("客户端签名核验后记录的两项摘要用于发布，服务端包被改写时不上传", async () => {
   const host = fixture(COMMIT, COMMIT);
   writeFileSync(host.archive, "modified archive");
-  expect(() => host.publish(false)).toThrow("交付前资产内容发生变化");
+  await expect(host.publish(false)).rejects.toThrow("交付前资产内容发生变化");
   expect(host.writes).toEqual([]);
 });
 
-test("公开请求已生效但丢失响应时，同一份本地回执可只读补验", () => {
+test("公开请求已生效但丢失响应时，只读补验资产与公服版本", async () => {
   const host = fixture(COMMIT, COMMIT);
   host.release.assets = [APK, SERVER];
   host.afterPublish(() => {
     throw new Error("发布响应丢失");
   });
-  expect(() => host.publish(false)).toThrow("发布响应丢失");
+  await expect(host.publish(false)).rejects.toThrow("发布响应丢失");
   expect(host.release.draft).toBe(false);
-  expect(() => host.publish(false)).toThrow("已公开发布");
-  expect(() => host.publish(true, true)).toThrow("已公开发布");
-  expect(host.publish(false, true).serverArchive.downloadUrl).toBe(SERVER.browser_download_url);
+  await expect(host.publish(false)).rejects.toThrow("已公开发布");
+  await expect(host.publish(true, true)).rejects.toThrow("已公开发布");
+  const resumed = await host.publish(false, true);
+  expect(resumed.serverArchive.downloadUrl).toBe(SERVER.browser_download_url);
+  expect(resumed.publicServer).toEqual(host.publicServer);
+  expect(host.versionChecks.at(-1)).toEqual({ draft: false, version: VERSION });
   host.release.assets = [APK];
-  expect(() => host.publish(false, true)).toThrow("远端 Release 资产缺失");
-  expect(host.writes).toEqual(["publish"]);
+  await expect(host.publish(false, true)).rejects.toThrow("远端 Release 资产缺失");
+  expect(host.writes).toEqual(["deploy", "publish"]);
 });

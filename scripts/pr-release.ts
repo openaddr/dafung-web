@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLocalApkConfig } from "./android-apk";
+import type { PublicServerVerification } from "./deploy-vps";
 
 function output(cwd: string, argv: string[]): string {
   const result = Bun.spawnSync(argv, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -105,11 +106,16 @@ export function preparePrRelease(): (feature: string) => void {
       readFileSync(join(main, "tmp/release", master, "report.json"), "utf8"),
     ) as {
       commit: string;
+      version: string;
       downloadUrl: string;
       sha256: string;
       serverArchive: { downloadUrl: string; sha256: string };
+      publicServer?: PublicServerVerification;
     };
     if (report.commit !== master) throw new Error(`发版回执与固定提交不符 ${master}`);
+    if (report.version !== version || report.publicServer?.version !== version)
+      throw new Error(`发版回执缺少 ${version} 的 APK 与公共服务器同版核验`);
+    console.log(`[pr-release] 公共服务器 ${report.publicServer.serverBase} · ${version} 已核验`);
     console.log(`[pr-release] APK ${report.downloadUrl} · SHA-256 ${report.sha256}`);
     console.log(
       `[pr-release] 服务端包 ${report.serverArchive.downloadUrl} · SHA-256 ${report.serverArchive.sha256}`,
