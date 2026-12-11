@@ -18,6 +18,7 @@ import { LocalController } from "@app/controllers/local";
 import { OnlineController } from "@app/controllers/online";
 import { setController } from "@app/controllers/registry";
 import { AudioProvider } from "@app/fx/AudioProvider";
+import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { getAudio } from "@app/fx/audio";
 import { returnHome } from "@app/screens/shared/return-home";
@@ -66,6 +67,8 @@ export function App() {
   const preparing =
     gameId !== undefined && (firstPaint?.gameId !== gameId || startError !== undefined);
   const shownScreen = preparing ? previousScreen : screen;
+  const [soundOpen, setSoundOpen] = useState(false);
+  if (shownScreen !== "setup" && soundOpen) setSoundOpen(false);
   const pushHint = useGameStore((s) => s.pushHint);
   const hint = useGameStore((s) => s.hint);
   const hintLevel = useGameStore((s) => s.hintLevel);
@@ -202,6 +205,8 @@ export function App() {
         <HomeScreen
           onSolo={() => setScreen("solo-setup")}
           onOnline={() => void handleOnline()}
+          soundOpen={soundOpen}
+          onSoundOpenChange={setSoundOpen}
           initialMapId={initialMapId}
           onMapChange={handleMapChange}
           mapSource={getMapSource()}
@@ -252,6 +257,9 @@ export function App() {
   return (
     <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
       <ConnectionFailureSound />
+      {initialMapId && (shownScreen === "setup" || shownScreen === "solo-setup") && (
+        <BackgroundMusic scene="home" active={!soundOpen} />
+      )}
       {screens}
     </AudioProvider>
   );
