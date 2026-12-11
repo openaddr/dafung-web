@@ -3,23 +3,20 @@ import { Button } from "@base-ui/react/button";
 import { useId, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { useAudio } from "@app/fx/AudioProvider";
 import type { SoundEvent } from "@app/fx/sound-clips";
-import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
-import { soundGroups } from "./sound-catalog";
-import { SoundTuningDialog } from "./SoundTuningDialog";
+import { soundGroups, type SoundRow } from "./sound-catalog";
+import { SoundCandidatesDialog } from "./SoundCandidatesDialog";
 import { SOUND_TID } from "./testids";
 import { useSoundAudition } from "./use-sound-audition";
 import "./sound-board.css";
 
 function SoundBoard() {
   const id = useId();
-  const tuning = useAudio()?.tuning;
-  const audition = useSoundAudition(tuning?.get);
-  const [editing, setEditing] = useState<{ event: SoundEvent; label: string } | null>(null);
+  const audition = useSoundAudition();
+  const [candidates, setCandidates] = useState<{ event: SoundEvent; row: SoundRow } | null>(null);
 
   return (
     <>
@@ -59,20 +56,19 @@ function SoundBoard() {
                           </span>
                         </span>
                       </Button>
-                      {tuning !== undefined && (
-                        <Button
-                          data-testid={SOUND_TID.tune(event)}
-                          aria-label={"调整 " + row.label}
-                          className="sound-audition-adjust note-btn"
-                          onClick={() => {
-                            audition.stop();
-                            audition.clearError();
-                            setEditing({ event, label: row.label });
-                          }}
-                        >
-                          调整
-                        </Button>
-                      )}
+                      <Button
+                        data-testid={SOUND_TID.candidates(event)}
+                        aria-label={row.label + "的试听候选"}
+                        aria-haspopup="dialog"
+                        className="sound-audition-action note-btn"
+                        onClick={() => {
+                          audition.stop();
+                          audition.clearError();
+                          setCandidates({ event, row });
+                        }}
+                      >
+                        候选
+                      </Button>
                     </li>
                   );
                 })}
@@ -81,12 +77,11 @@ function SoundBoard() {
           ))}
         </div>
       </ScrollArea>
-      {tuning !== undefined && editing !== null && (
-        <SoundTuningDialog
-          event={editing.event}
-          label={editing.label}
-          store={tuning}
-          onClose={() => setEditing((current) => (current === editing ? null : current))}
+      {candidates !== null && (
+        <SoundCandidatesDialog
+          event={candidates.event}
+          row={candidates.row}
+          onClose={() => setCandidates(null)}
         />
       )}
     </>
@@ -95,17 +90,15 @@ function SoundBoard() {
 
 export function SoundMenu({ onClose }: { onClose: () => void }) {
   return (
-    <DialogPeekInspection.Provider value={onClose}>
-      <Dialog open onOpenChange={(open) => !open && onClose()}>
-        <DialogContent data-testid={SOUND_TID.dialog} initialFocus={false} className="sound-menu">
-          <DialogDragHandle className="sound-audition-header">
-            <DialogTitle>音效试听</DialogTitle>
-            <RoundClose testid={SOUND_TID.close} />
-          </DialogDragHandle>
-          <SoundBoard />
-        </DialogContent>
-      </Dialog>
-    </DialogPeekInspection.Provider>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent data-testid={SOUND_TID.dialog} initialFocus={false} className="sound-menu">
+        <DialogDragHandle className="sound-audition-header">
+          <DialogTitle>音效试听</DialogTitle>
+          <RoundClose testid={SOUND_TID.close} />
+        </DialogDragHandle>
+        <SoundBoard />
+      </DialogContent>
+    </Dialog>
   );
 }
 

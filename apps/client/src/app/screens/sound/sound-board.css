@@ -1,5 +1,5 @@
 .sound-menu,
-.sound-tuning-panel {
+.sound-candidates-panel {
   left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
   top: calc(50% + (var(--safe-top) - var(--safe-bottom)) / 2);
 }
@@ -70,8 +70,7 @@
   gap: 4px;
 }
 
-.sound-audition-adjust,
-.sound-tuning-apply {
+.sound-audition-action {
   min-width: var(--touch-target);
   min-height: var(--touch-target);
   padding: 4px 10px;
@@ -79,62 +78,27 @@
   white-space: nowrap;
 }
 
-.sound-tuning-apply {
-  min-height: var(--touch-primary);
-  border-color: var(--color-gold);
-  color: var(--color-gold);
-}
-
-.sound-tuning-panel {
+.sound-candidates-panel {
   width: min(520px, calc(100dvw - var(--safe-left) - var(--safe-right) - 24px));
   height: min(306px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px));
   max-height: none;
   padding: 6px 16px 12px;
 }
 
-.sound-tuning-fields {
+.sound-candidate-rows {
   display: grid;
-  gap: 10px;
-  padding: 10px 6px 10px 0;
-}
-
-.sound-tuning-source,
-.sound-tuning-volume {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.sound-tuning-volume {
-  grid-template-columns: auto minmax(0, 1fr) 4ch;
-}
-
-.sound-tuning-file {
-  overflow-wrap: anywhere;
-  color: var(--color-paper);
-}
-
-.sound-tuning-value {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
-.sound-tuning-actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
+  margin: 0;
+  padding: 10px 12px 8px 0;
+  list-style: none;
 }
 
-.sound-tuning-footer {
+.sound-candidates-footer {
+  display: flex;
   flex: none;
   justify-content: flex-end;
   padding-top: 8px;
   border-top: 1px solid var(--hairline);
-}
-
-.sound-tuning-actions [aria-pressed="true"] {
-  border-color: var(--color-gold);
 }
 
 .sound-audition-row {
@@ -175,6 +139,7 @@
 .sound-audition-label {
   color: var(--color-paper);
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .sound-audition-when {

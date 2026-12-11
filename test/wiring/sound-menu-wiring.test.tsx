@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { MapSource } from "@dafung/core/engine/map-source";
@@ -7,6 +8,7 @@ import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { MediaAudioPlayer, getAudio, setAudio } from "@app/fx/audio";
 import { SOUND_CLIPS, soundClipUrl, type SoundEvent } from "@app/fx/sound-clips";
 import { HOME_TID } from "@app/screens/home/testids";
+import * as soundCandidates from "@app/screens/sound/sound-candidates";
 import { SOUND_TID } from "@app/screens/sound/testids";
 import maps from "../../packages/core/maps/index.json";
 import pkg from "../../package.json";
@@ -19,8 +21,19 @@ const mapSource: MapSource = {
   },
 };
 
-beforeAll(ensureHappyDom);
-afterAll(releaseHappyDom);
+let originalIndexedDb: PropertyDescriptor | undefined;
+
+beforeAll(() => {
+  ensureHappyDom();
+  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+});
+
+afterAll(async () => {
+  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
+  else Reflect.deleteProperty(globalThis, "indexedDB");
+  await releaseHappyDom();
+});
 
 function button(testId: string): HTMLButtonElement {
   const element = document.querySelector(`[data-testid="${testId}"]`);
@@ -98,12 +111,26 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
     await click(dice);
     expect(document.querySelector(`[data-testid="${SOUND_TID.error}"]`)).toBeNull();
     expect(played).toHaveLength(3);
+
+    await click(SOUND_TID.candidates("jinnangDraw"));
+    expect(paused).toContain(played[2].player);
+    const match = SOUND_TID.candidatePlay("match");
+    const recording = SOUND_TID.candidatePlay("scroll-unroll.ogg");
+    await click(match);
+    expect(played.at(-1)?.src).toBe(soundClipUrl(SOUND_CLIPS.jinnangDraw));
+    await click(recording);
+    expect(played.at(-1)?.src).toBe("/assets/audio/scroll-unroll.ogg");
+    expect(paused).toContain(played[3].player);
+    expect(button(match).getAttribute("aria-pressed")).toBe("false");
+    expect(button(recording).getAttribute("aria-pressed")).toBe("true");
+    await click(SOUND_TID.candidatesClose);
+    expect(paused).toContain(played[4].player);
+
     await click(SOUND_TID.close);
     expect(document.querySelector(`[data-testid="${SOUND_TID.dialog}"]`)).toBeNull();
-    expect(paused).toContain(played[2].player);
     expect(getAudio()).toBe(gameAudio);
     gameAudio.play("coin");
-    expect(played).toHaveLength(3);
+    expect(played).toHaveLength(5);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -111,6 +138,96 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
     warn.mockRestore();
     pause.mockRestore();
     play.mockRestore();
+    Reflect.deleteProperty(navigator, "webdriver");
+  }
+});
+
+it("首页为同一音效保存多个本机候选，换声立即生效，对局使用成品", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
+  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+  const { HomeScreen } = await import("@app/screens/home/HomeScreen");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const event = "coin";
+  const sources: (string | null)[] = [];
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    sources.push(this.getAttribute("src"));
+    return Promise.resolve();
+  });
+  using createUrl = spyOn(URL, "createObjectURL")
+    .mockReturnValueOnce("blob:first-option")
+    .mockReturnValueOnce("blob:second-option");
+  using revokeUrl = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  using load = spyOn(soundCandidates, "loadSoundCandidates");
+  using add = spyOn(soundCandidates, "addSoundCandidates");
+  using remove = spyOn(soundCandidates, "removeSoundCandidate");
+
+  const openCandidates = async () => {
+    await click(SOUND_TID.candidates(event));
+    await act(async () => {
+      await load.mock.results.at(-1)!.value;
+    });
+  };
+
+  try {
+    await act(async () =>
+      root.render(
+        <AudioProvider>
+          <HomeScreen
+            initialMapId="guanzhong"
+            mapSource={mapSource}
+            onSolo={() => {}}
+            onOnline={() => {}}
+          />
+        </AudioProvider>,
+      ),
+    );
+    await click(HOME_TID.soundAudition);
+    await openCandidates();
+
+    const input = document.querySelector(`[data-testid="${SOUND_TID.candidateFile}"]`);
+    if (!(input instanceof HTMLInputElement)) throw new Error("缺少候选音频文件选择器");
+    expect(input.multiple).toBe(true);
+    const files = [
+      new File(["sample 1"], "硬币一.ogg", { type: "audio/ogg" }),
+      new File(["sample 2"], "硬币二.mp3", { type: "audio/mpeg" }),
+    ];
+    Object.defineProperty(input, "files", { value: files });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await add.mock.results.at(-1)!.value;
+    });
+    await click(SOUND_TID.candidatesClose);
+    await openCandidates();
+    const first = SOUND_TID.candidatePlay("file-1");
+    const second = SOUND_TID.candidatePlay("file-2");
+    expect(button(first).textContent).toBe(files[0].name);
+    expect(button(second).textContent).toBe(files[1].name);
+    await click(first);
+    await click(second);
+    expect(sources).toEqual(["blob:first-option", "blob:second-option"]);
+    expect(createUrl.mock.calls.map(([file]) => (file as Blob).type)).toEqual([
+      "audio/ogg",
+      "audio/mpeg",
+    ]);
+    expect(revokeUrl).toHaveBeenCalledWith("blob:first-option");
+
+    await act(async () => {
+      button(SOUND_TID.removeCandidate("file-2")).click();
+      await remove.mock.results.at(-1)!.value;
+    });
+    expect(document.querySelector(`[data-testid="${second}"]`)).toBeNull();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:second-option");
+    await click(SOUND_TID.candidatesClose);
+    await click(SOUND_TID.close);
+    getAudio().play(event);
+    expect(sources.at(-1)).toBe(soundClipUrl(SOUND_CLIPS[event]));
+    expect(createUrl).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     Reflect.deleteProperty(navigator, "webdriver");
   }
 });

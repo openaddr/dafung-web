@@ -16,7 +16,6 @@ import {
   type BackgroundMusicPreference,
 } from "./background-music-preference";
 import type { BackgroundMusicTracks } from "./background-music-tracks";
-import { SoundTuningStore } from "./sound-tuning";
 
 interface BackgroundMusicSettings extends BackgroundMusicPreference {
   tracks: BackgroundMusicTracks;
@@ -28,7 +27,6 @@ interface AudioCtxValue {
   muted: boolean;
   toggleMuted: () => void;
   music: BackgroundMusicSettings | null;
-  tuning: SoundTuningStore;
 }
 
 const AudioCtx = createContext<AudioCtxValue | null>(null);
@@ -46,7 +44,6 @@ export function AudioProvider({
   musicTracks?: BackgroundMusicTracks;
 }) {
   const [muted, setMuted] = useState(false);
-  const [tuning] = useState(() => new SoundTuningStore());
   const [music, setMusic] = useState(() =>
     musicTracks === undefined ? DEFAULT_BACKGROUND_MUSIC : readBackgroundMusicPreference(),
   );
@@ -56,10 +53,7 @@ export function AudioProvider({
   }, [musicTracks, music]);
 
   useLayoutEffect(() => {
-    const audio = new MediaAudioPlayer({ getTuning: tuning.get });
-    void tuning.restore().catch((error) => {
-      console.warn("[audio] 本机音效设置读取失败", error);
-    });
+    const audio = new MediaAudioPlayer();
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") audio.stop("all");
     };
@@ -69,12 +63,11 @@ export function AudioProvider({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       setAudio(null);
     };
-  }, [tuning]);
+  }, []);
 
   const value = useMemo<AudioCtxValue>(
     () => ({
       muted,
-      tuning,
       toggleMuted: () => {
         const nextMuted = !muted;
         getAudio().setMuted(nextMuted);
@@ -90,7 +83,7 @@ export function AudioProvider({
               setVolume: (volume) => setMusic((previous) => ({ ...previous, volume })),
             },
     }),
-    [muted, musicTracks, music, tuning],
+    [muted, musicTracks, music],
   );
 
   return <AudioCtx.Provider value={value}>{children}</AudioCtx.Provider>;
