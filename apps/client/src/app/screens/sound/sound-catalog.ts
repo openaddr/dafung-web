@@ -12,10 +12,16 @@ const groups = [
 
 type Group = (typeof groups)[number][0];
 
-interface SoundRow {
+export interface SoundRecording {
+  readonly label: string;
+  readonly file: string;
+}
+
+export interface SoundRow {
   group: Group;
   label: string;
   when: string;
+  recordings?: readonly SoundRecording[];
 }
 
 // 试听与对局共用 SoundEvent，新增声音时编译检查是否补齐了游戏触发说明。
@@ -41,13 +47,19 @@ const rows: Record<SoundEvent, SoundRow> = {
   },
   buy: { group: "cities", label: "购地成交", when: "购地成功，「据」章钤定" },
   upgrade: { group: "cities", label: "扩军", when: "扩军或公道买卖实际提升城池等级" },
-  cityHit: { group: "cities", label: "城池受击", when: "火攻扣防。同次火烧连营只响最重城损" },
+  cityHit: {
+    group: "cities",
+    label: "城池受击",
+    when: "火攻扣防。同次火烧连营只响最重城损",
+    recordings: [{ label: "石击录音", file: "audio-stone-impact.ogg" }],
+  },
   cityBreach: { group: "cities", label: "破防", when: "城池被打至降级，或都城防御打空" },
   cityConquest: { group: "cities", label: "攻陷", when: "非都城被攻陷，随易主或归无主落定" },
   coin: {
     group: "cash",
     label: "银两归账",
     when: "一笔收入的首枚铜钱抵达席位，轮末持城收益合响一次",
+    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg" }],
   },
   pay: { group: "cash", label: "失去银子", when: "独立扣掉银两，负向金额出现" },
   cashTransfer: {
@@ -60,7 +72,12 @@ const rows: Record<SoundEvent, SoundRow> = {
     label: "账册合拢",
     when: "出售资产后清偿债务。同次珍宝交割由交接声承接",
   },
-  jinnangDraw: { group: "cards", label: "锦囊入手", when: "本座实际摸牌，同一段行军只响一次" },
+  jinnangDraw: {
+    group: "cards",
+    label: "锦囊入手",
+    when: "本座实际摸牌，同一段行军只响一次",
+    recordings: [{ label: "卷纸录音", file: "scroll-unroll.ogg" }],
+  },
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破最终恢复原锦囊的效果" },
   reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的响应窗" },

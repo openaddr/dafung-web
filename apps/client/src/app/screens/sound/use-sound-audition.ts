@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { MediaAudioPlayer, type SoundEvent } from "@app/fx/audio";
-import type { SoundTuning } from "@app/fx/sound-tuning";
 
-export function useSoundAudition(getTuning?: (event: SoundEvent) => SoundTuning | null) {
+export function useSoundAudition() {
   const player = useRef<MediaAudioPlayer | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,19 +25,14 @@ export function useSoundAudition(getTuning?: (event: SoundEvent) => SoundTuning 
     };
   }, []);
 
-  const play = (
-    event: SoundEvent,
-    label: string,
-    key: string = event,
-    tuning?: SoundTuning | null,
-  ) => {
+  const play = (event: SoundEvent, label: string, key: string = event, source?: string | Blob) => {
     setError(null);
     if (playing === key) {
       stop();
       return;
     }
     if (document.visibilityState === "hidden") return;
-    const audio = (player.current ??= new MediaAudioPlayer({ preload: false, getTuning }));
+    const audio = (player.current ??= new MediaAudioPlayer({ preload: false }));
     setPlaying(key);
     audio.audition(
       event,
@@ -46,7 +40,7 @@ export function useSoundAudition(getTuning?: (event: SoundEvent) => SoundTuning 
         setPlaying(null);
         if (!played) setError("「" + label + "」播放失败，请重试。");
       },
-      tuning,
+      source,
     );
   };
 

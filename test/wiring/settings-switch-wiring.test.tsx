@@ -1,15 +1,12 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
-import { AudioProvider, useAudio } from "@app/fx/AudioProvider";
+import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
-import { getAudio } from "@app/fx/audio";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { SoundTuningStore } from "@app/fx/sound-tuning";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
 import { TESTIDS } from "@app/screens/game/testids";
-import { SOUND_TID } from "@app/screens/sound/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
@@ -55,126 +52,6 @@ function findSwitchLabel(element: HTMLElement): HTMLLabelElement {
   }
   return label;
 }
-
-it("局内试听本机音频，应用后实播使用它，重开可恢复原声", async () => {
-  const { SettingsDialog } = await import("@app/screens/game/SettingsDialog");
-  const event = "jinnangDraw";
-  const builtin = soundClipUrl(SOUND_CLIPS[event]);
-  const localUrl = "blob:https://dafung.test/jinnang-sample";
-  const playback: { source: string | null; volume: number }[] = [];
-  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
-    this: HTMLMediaElement,
-  ) {
-    playback.push({ source: this.getAttribute("src"), volume: this.volume });
-    return Promise.resolve();
-  });
-  using createUrl = spyOn(URL, "createObjectURL").mockReturnValue(localUrl);
-  using revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  const preferenceKey = "dafung.soundTuning";
-  const previous = localStorage.getItem(preferenceKey);
-  localStorage.removeItem(preferenceKey);
-  let tuning!: SoundTuningStore;
-  const noop = () => {};
-
-  function Settings() {
-    tuning = useAudio()!.tuning;
-    return <SettingsDialog onClose={noop} onOpenWarReport={noop} onGoHome={noop} />;
-  }
-
-  const byTestid = (id: string) => document.querySelector('[data-testid="' + id + '"]');
-  const button = (id: string) => {
-    const element = byTestid(id);
-    if (!(element instanceof HTMLButtonElement)) throw new Error("缺少按钮 " + id);
-    expect(element.disabled).toBe(false);
-    return element;
-  };
-  const click = (id: string) => act(async () => button(id).click());
-  const render = (key: string) =>
-    act(async () => {
-      root.render(
-        <AudioProvider key={key}>
-          <Settings />
-        </AudioProvider>,
-      );
-    });
-  const openTuning = async () => {
-    await click(TESTIDS.settingsSoundMenu);
-    await click(SOUND_TID.tune(event));
-  };
-  const commit = async (id: string) => {
-    const done = Promise.withResolvers<void>();
-    const save = tuning.save.bind(tuning);
-    using _save = spyOn(tuning, "save").mockImplementation((sound, value) => {
-      const write = save(sound, value);
-      void write.then(done.resolve, done.reject);
-      return write;
-    });
-    await act(async () => {
-      button(id).click();
-      await done.promise;
-    });
-  };
-
-  try {
-    await render("first");
-    await openTuning();
-    const dialog = byTestid(SOUND_TID.tuningDialog);
-    const input = byTestid(SOUND_TID.tuningFile);
-    if (!(input instanceof HTMLInputElement)) throw new Error("缺少本机文件选择入口");
-    const file = new File([new Uint8Array([79, 103, 103, 83])], "锦囊试音.ogg", {
-      type: "audio/ogg",
-    });
-    Object.defineProperty(input, "files", { value: { item: () => file } });
-    await act(async () => {
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(dialog?.textContent).toContain(file.name);
-
-    const slider = byTestid(SOUND_TID.tuningVolume)?.querySelector('[data-slot="slider-control"]');
-    if (slider === undefined || slider === null) throw new Error("缺少音效音量滑杆");
-    using _sliderBounds = spyOn(slider, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, 0, 100, 40),
-    );
-    act(() => {
-      const touch = { bubbles: true, pointerType: "touch", clientX: 24, clientY: 20 };
-      slider.dispatchEvent(new PointerEvent("pointerdown", touch));
-      slider.dispatchEvent(new PointerEvent("pointerup", touch));
-    });
-    await click(SOUND_TID.tuningPreview);
-    expect(playback.at(-1)).toEqual({ source: localUrl, volume: 0.24 });
-    await click(SOUND_TID.tuningOriginal);
-    expect(playback.at(-1)).toEqual({ source: builtin, volume: 1 });
-    expect(revoke).toHaveBeenCalledWith(localUrl);
-
-    await commit(SOUND_TID.tuningApply);
-    expect(byTestid(SOUND_TID.tuningDialog)).toBeNull();
-    await click(SOUND_TID.close);
-    getAudio().play(event);
-    expect(playback.at(-1)).toEqual({ source: localUrl, volume: 0.24 });
-    expect(createUrl).toHaveBeenCalledTimes(2);
-
-    await render("reopened");
-    await tuning.restore();
-    expect(tuning.get(event)?.file?.name).toBe(file.name);
-    getAudio().play(event);
-    expect(playback.at(-1)).toEqual({ source: localUrl, volume: 0.24 });
-    await openTuning();
-    await commit(SOUND_TID.tuningReset);
-    expect(tuning.get(event)).toBeNull();
-    getAudio().play(event);
-    expect(playback.at(-1)).toEqual({ source: builtin, volume: 1 });
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    if (localStorage.getItem(preferenceKey) !== null) {
-      await new SoundTuningStore().save(event, null);
-    }
-    if (previous === null) localStorage.removeItem(preferenceKey);
-    else localStorage.setItem(preferenceKey, previous);
-  }
-});
 
 it("音效和托管整行独立切换，单机在同一个设置弹层收回操作", async () => {
   const { LocalController } = await import("@app/controllers/local");

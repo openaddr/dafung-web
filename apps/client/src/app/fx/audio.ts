@@ -1,5 +1,4 @@
 import { SOUND_CLIPS, soundClipGain, soundClipUrl, type SoundEvent } from "./sound-clips";
-import type { SoundTuning } from "./sound-tuning";
 
 export type { SoundEvent } from "./sound-clips";
 
@@ -104,13 +103,8 @@ export class MediaAudioPlayer implements AudioPlayer {
   private reaction: HTMLAudioElement | null = null;
   private mixTimer: Timer | undefined;
   private generation = 0;
-  private readonly getTuning: ((event: SoundEvent) => SoundTuning | null) | undefined;
 
-  constructor({
-    preload = true,
-    getTuning,
-  }: { preload?: boolean; getTuning?: (event: SoundEvent) => SoundTuning | null } = {}) {
-    this.getTuning = getTuning;
+  constructor({ preload = true }: { preload?: boolean } = {}) {
     if (!preload) return;
     for (const clip of Object.values(SOUND_CLIPS)) {
       const url = soundClipUrl(clip);
@@ -123,38 +117,30 @@ export class MediaAudioPlayer implements AudioPlayer {
   }
 
   /** 已点选的试听用素材原速，切换时收掉本播放器的上一声。 */
-  audition(
-    event: SoundEvent,
-    onComplete: (played: boolean) => void,
-    tuning?: SoundTuning | null,
-  ): void {
+  audition(event: SoundEvent, onComplete: (played: boolean) => void, source?: string | Blob): void {
     this.stop("all");
-    this.playClip(event, undefined, onComplete, tuning);
+    this.playClip(event, undefined, onComplete, source);
   }
 
   private playClip(
     event: SoundEvent,
     endWithinMs?: number,
     onAuditionComplete?: (played: boolean) => void,
-    auditionTuning?: SoundTuning | null,
+    auditionSource?: string | Blob,
   ): void {
     if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return;
 
     const auditioning = onAuditionComplete !== undefined;
     const clip = SOUND_CLIPS[event];
-    const tuning =
-      auditionTuning === undefined ? (this.getTuning?.(event) ?? null) : auditionTuning;
-    const file = tuning === null ? null : tuning.file;
-    const localFile = file !== null;
-    const volume = tuning === null ? soundClipGain(clip) : tuning.volume / 100;
+    const localFile = auditionSource instanceof Blob;
+    const volume = soundClipGain(clip);
     const isReaction = !auditioning && (event === "reactionOpen" || event === "reactionTick");
     if (isReaction && this.reaction !== null) {
       this.fadeOut(this.active.get(this.reaction)!, "replaced");
     }
-    const url =
-      file === null
-        ? soundClipUrl(clip)
-        : URL.createObjectURL(new Blob([file.bytes], { type: file.type }));
+    const url = localFile
+      ? URL.createObjectURL(auditionSource)
+      : (auditionSource ?? soundClipUrl(clip));
     const audio = this.idle.get(url) ?? new Audio(url);
     this.idle.delete(url);
     const duck = isReaction || this.reaction === null ? 1 : REACTION_DUCK_GAIN;
@@ -178,7 +164,7 @@ export class MediaAudioPlayer implements AudioPlayer {
     // 原声拟音轻微变调。预混成品保留已编排的音高关系。
     audio.preservesPitch = false;
     audio.playbackRate =
-      clip.kind === "recording" && !auditioning && !localFile ? 0.92 + Math.random() * 0.16 : 1;
+      clip.kind === "recording" && !auditioning ? 0.92 + Math.random() * 0.16 : 1;
 
     const fail = (error: unknown) => {
       if (!this.finish(audio, playback, "failed")) return;
