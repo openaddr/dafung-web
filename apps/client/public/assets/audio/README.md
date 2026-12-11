@@ -11,7 +11,7 @@
 | 锦囊入手 | [展开卷纸][paper] |
 | 扩军 | [木门把手扣合][latch] |
 | 重连提示、开窗轻叩、末段提醒 | [轻叩陶杯][ceramic] |
-| 石印 | [钤印][seal] |
+| 石印（含探得珍宝） | [钤印][seal] |
 | 起兵短号、称帝落印与短号 | [圆号实录][horn]。称帝时加[钤印][seal] |
 | 骰签落定 | [木块敲击][woodblock] |
 | 判词磬·中性、判词磬·己胜、判词磬·己败 | [敲击颂钵][bowl] |
@@ -24,8 +24,6 @@
 | 铜钱交接 | [硬币落到木地板][coin]、[掌中摇硬币][coinshake] |
 | 账册合拢 | [展开卷纸][paper]、[钤印][seal]、[木门把手扣合][latch] |
 | 识破铜扣、反识破回音 | [金属搭扣][clasp]、[敲击颂钵][bowl] |
-| 探得珍宝、窃得珍宝 | [古琴《醉渔唱晚》][qin] |
-| 习得技能 | [展开卷纸][paper]、[古琴《醉渔唱晚》][qin] |
 | 终局单鼓 | [大鼓][drum] |
 | 倒旗起锣 | [锣声][gong] |
 | 撒币短响 | [硬币入盒][coinsbox] |
@@ -61,6 +59,5 @@
 [cloth]: https://freesound.org/s/844390/
 [coin]: https://commons.wikimedia.org/wiki/File:Coin_dropped_on_wooden_floor.ogg
 [clasp]: https://freesound.org/s/822397/
-[qin]: https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg
 [gong]: https://commons.wikimedia.org/wiki/File:Gong55.ogg
 [coinsbox]: https://freesound.org/s/190945/

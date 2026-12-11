@@ -6,7 +6,6 @@ const groups = [
   ["cities", "城池攻防"],
   ["cash", "银两与交割"],
   ["cards", "锦囊与响应窗"],
-  ["skillsAndTreasures", "技能与珍宝"],
   ["finale", "破产与终局"],
 ] as const;
 
@@ -27,7 +26,7 @@ export interface SoundRow {
 // 试听与对局共用 SoundEvent，新增声音时编译检查是否补齐了游戏触发说明。
 const rows: Record<SoundEvent, SoundRow> = {
   reconnectFailure: { group: "opening", label: "重连提示", when: "连接恢复失败，出现恢复操作" },
-  stamp: { group: "opening", label: "石印", when: "定都「筑」章落定，以及对局的通用印章" },
+  stamp: { group: "opening", label: "石印", when: "定都「筑」章、探宝成功「得」印及通用印章" },
   gameStart: { group: "opening", label: "起兵短号", when: "全员定都正式起兵，配乐暂时放轻" },
   diceLand: { group: "movement", label: "骰签落定", when: "骰签定面，或拼点签面依次落定" },
   verdictChime: {
@@ -82,13 +81,6 @@ const rows: Record<SoundEvent, SoundRow> = {
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破最终恢复原锦囊的效果" },
   reactionOpen: { group: "cards", label: "开窗轻叩", when: "本座首次出现可应答的响应窗" },
   reactionTick: { group: "cards", label: "末段提醒", when: "响应窗剩 3 秒，本座仍可应答" },
-  treasure: { group: "skillsAndTreasures", label: "探得珍宝", when: "探宝成功，「得」印落定" },
-  treasureStolen: {
-    group: "skillsAndTreasures",
-    label: "窃得珍宝",
-    when: "窃宝成功，「得」印落定",
-  },
-  skillLearned: { group: "skillsAndTreasures", label: "习得技能", when: "习得技能的浮字出现" },
   bankrupt: { group: "finale", label: "倒旗起锣", when: "确认破产出局，倒旗起拍" },
   coinsBox: { group: "finale", label: "撒币短响", when: "破产出局仪式中的撒币拍" },
   victoryDrum: { group: "finale", label: "终局单鼓", when: "正常终局的胜利卷轴登场" },

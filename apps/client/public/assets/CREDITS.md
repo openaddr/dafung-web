@@ -34,10 +34,10 @@
 - **audio:jinnang-draw** — 取 `audio:scroll-unroll` 的短段制作入手声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:jinnang-countered / audio:jinnang-restored** — 以金属搭扣和颂钵录音混出铜扣与上行回声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:drum** — CC0 / Iwan Sounds and DIY — 30454B (ogg) — 早期批量入库,来源仅 manifest 授权/作者记录(无单独 URL) — 2026-08-07。已退役（#1639 改用项目合成的单鼓）。
-- **audio:guqin** — CC BY-SA 3.0 / Charlie Huang（Charles R Tsua）演奏《醉渔唱晚》。仓内 Ogg 为原录音前 4 秒的裁剪转码。 [原始录音](https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg) · [授权](https://creativecommons.org/licenses/by-sa/3.0/)
-- **audio:treasure-pluck / audio:treasure-muted-pluck** — 裁拼 `audio:guqin` 的两处拨弦，闷拨另加低通并收短余韵。成品沿用 CC BY-SA 3.0。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:guqin** — CC BY-SA 3.0 / Charlie Huang（Charles R Tsua）演奏《醉渔唱晚》。入库时裁取录音前 4 秒。2026-12-11 退役。 [原始录音](https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg) · [授权](https://creativecommons.org/licenses/by-sa/3.0/)
+- **audio:treasure-pluck / audio:treasure-muted-pluck** — 取 `audio:guqin` 的两处拨弦，成品沿用 CC BY-SA 3.0。已退役。探宝成功使用石印，窃得珍宝由画面和战报提示。
 - **audio:ledger-close** — 预混 `audio:scroll-unroll`、`audio:stamp-seal` 和 `audio:wood-latch`，取纸面与低沉接触声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:skill-learned** — 以 `audio:scroll-unroll` 接 `audio:guqin` 的短弦。成品沿用 CC BY-SA 3.0。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:skill-learned** — 以 `audio:scroll-unroll` 接 `audio:guqin` 的短弦。成品沿用 CC BY-SA 3.0。已退役。习得技能由画面和战报提示。
 - **audio:victory** — CC0 / Wikimedia Commons — 52218B (ogg) — 早期批量入库,来源仅 manifest 授权/作者记录(无单独 URL) — 2026-08-07。已退役（#1639 改用与起兵同源的主题）。
 - **audio:game-start / audio:victory-theme** — 从 `audio:horn-note` 裁取有自然起音的圆号短音，终局预混 `audio:stamp-seal`。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **texture:xishan-qingyuan** — Public domain / 夏圭(Xia Gui,南宋) — 195018B (2880×311, image/webp;Commons 全卷扫描 24557×1210 中段裁带,纵向弃顶部印区、横向避开水印印 → webp q80) — [source](https://commons.wikimedia.org/wiki/File%3A%E6%BA%AA%E5%B1%B1%E6%B8%85%E8%BF%9C%E5%9B%BE.jpg) — 2026-08-30 ⚠️ 已退役(2026-10-14 #516:玄墨鎏金方向古画横带下架,深色素材接位;文件已删,条目留档)

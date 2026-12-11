@@ -207,10 +207,10 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
   return `${event.round}/${event.turn}/${seat}/${treasureId}`;
 }
 
-/** 窃取和交割都先派得宝。同一批中某件珍宝可能多次转手，只给转移前最近一次得宝定声。 */
+/** 窃取和交割都先派得宝。同一批有多次转手时，只把转移前最近一次得宝标为转手。 */
 export function treasureTransfers(events: readonly GameEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
-  const sounds = new Map<GameEvent, "treasureStolen" | null>();
+  const transferredGains = new Set<GameEvent>();
   const trades = new Map<GameEvent, SeatTreasure>();
   for (const event of events) {
     if (event.kind === "treasureGained") {
@@ -223,11 +223,11 @@ export function treasureTransfers(events: readonly GameEvent[]) {
     const gain = latestGains.get(key);
     if (gain !== undefined) {
       if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
-      sounds.set(gain, event.kind === "treasureStolen" ? "treasureStolen" : null);
+      transferredGains.add(gain);
       latestGains.delete(key);
     }
   }
-  return { sounds, trades };
+  return { transferredGains, trades };
 }
 
 export function treasureExplorationOf(
@@ -628,8 +628,7 @@ export function extractBatchEvents(
         break;
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
-        const transferSound = transfers.sounds.get(ev);
-        const sound: SealSound = transferSound === undefined ? "treasure" : transferSound;
+        const sound: SealSound = transfers.transferredGains.has(ev) ? null : "stamp";
         events_.push(sealEvent(state, state.players[seat].position, "得", "gold", sound));
         break;
       }
@@ -747,10 +746,8 @@ export function extractBatchEvents(
         break;
       }
       case "skillFired":
-        note();
-        break;
       case "skillGained":
-        note("skillLearned");
+        note();
         break;
       case "jinnangVoided": {
         const seat = eventSeat(state.players, ev);

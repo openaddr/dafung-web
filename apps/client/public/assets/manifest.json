@@ -39,7 +39,10 @@
     "author": "Charlie Huang (Charles R Tsua)",
     "fetched_at": "2026-08-07",
     "review_required": false,
-    "source": "https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg"
+    "source": "https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg",
+    "retired": true,
+    "retired_at": "2026-12-11",
+    "retired_reason": "探宝成功共用石印，窃得珍宝和习得技能静音"
   },
   "audio:victory": {
     "path": "assets/audio/victory-fanfare.ogg",
