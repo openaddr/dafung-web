@@ -156,6 +156,11 @@ export class OnlineController extends GameController {
     await this.api.pickMap({ roomId: this.roomId, seatToken: this.seatToken }, mapId);
   }
 
+  async setBotSeat(seat: number, bot: boolean): Promise<void> {
+    if (!this.roomId || !this.seatToken) throw new Error("未入座");
+    await this.api.setBotSeat({ roomId: this.roomId, seatToken: this.seatToken }, seat, bot);
+  }
+
   /** 房主开局:引擎在服务器侧构造,本端只等首帧 snapshot 广播。 */
   async startGame(): Promise<void> {
     if (!this.roomId || !this.seatToken) throw new Error("未入座");

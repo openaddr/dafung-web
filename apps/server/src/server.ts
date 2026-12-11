@@ -7,6 +7,7 @@
 // 生命周期(ADR-0004 大厅 + ADR-0005 seatToken + ADR-0002 掉线):
 //   POST /room/new {seats?,bot?,seed?...}  → Lobby,建房者=Seat0(host),领 token
 //   POST /room/join {roomId}               → 凭码占第一个空 human Seat,领 token
+//   POST /room/bot-seat {roomId,seatToken,seat,bot} → 房主开局前设置指定电脑座位
 //   POST /room/start {roomId,seatToken}    → host 开局:构造引擎(beginCapitalSelection 自动国号),
 //                                            停在 Setup·PickCapital(从当前至多三个候选中选都)
 //   POST /room/dismiss {roomId,seatToken}  → host 解散房间(广播 dismissed,断开所有连接)
@@ -418,6 +419,7 @@ const HELP = {
     "POST /room/join":
       "入座 body:{roomId,guohao?} → {seat,seatToken,...lobby}(guohao=预设国号,重名开局时加方位前缀)",
     "POST /room/map": "host 选图 body:{roomId,seatToken,mapId} → {...lobby}(仅 host,开局前)",
+    "POST /room/bot-seat": "房主开局前设置电脑座位 body:{roomId,seatToken,seat,bot}",
     "POST /room/start":
       "开局 body:{roomId,seatToken}(仅 host,需已选图;从本席候选中通过 WS submit 选都)",
     "POST /room/dismiss": "host 解散房间 body:{roomId,seatToken}",
@@ -551,6 +553,17 @@ async function handle(req: Request): Promise<Response> {
     const room = registry.setMap(roomId, mapId, String(obj.seatToken ?? ""), VALID_MAP_IDS);
     broadcast(room.roomId); // 通知房间内其它人:地图已更新(map 事件由 observer 记流水)
     return sendJson(200, { ok: true, ...lobbyView(room, onlineSeatsOf(room.roomId)) });
+  }
+
+  if (path === "/room/bot-seat") {
+    const { roomId, seatToken, seat, bot } = obj;
+    if (typeof roomId !== "string" || typeof seatToken !== "string")
+      throw httpError(400, "缺少房间凭证");
+    if (typeof seat !== "number" || typeof bot !== "boolean")
+      throw httpError(400, "座位号或电脑设置无效");
+    const room = registry.setBotSeat(roomId, seatToken, seat, bot);
+    broadcast(room.roomId);
+    return sendJson(200, { ok: true });
   }
 
   if (path === "/room/start") {

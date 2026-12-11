@@ -275,7 +275,11 @@ it("恢复失败可重试与返回首页", async () => {
 });
 
 async function mountLobby(
-  respond: (path: string, body: unknown) => Response | Promise<Response>,
+  respond: (
+    path: string,
+    body: unknown,
+    signal: RequestInit["signal"],
+  ) => Response | Promise<Response>,
   render = () => <LobbyScreen onExit={returnHome} />,
 ): Promise<void> {
   globalThis.fetch = Object.assign(
@@ -291,7 +295,7 @@ async function mountLobby(
         case "/maps/zhongyuan.json":
           return Response.json(zhongyuanData);
         default:
-          return respond(path, JSON.parse(String(init?.body)));
+          return respond(path, JSON.parse(String(init?.body)), init?.signal);
       }
     },
     { preconnect: originalFetch.preconnect },
@@ -312,6 +316,104 @@ function control<T extends HTMLElement = HTMLButtonElement>(id: string): T {
 async function click(id: string): Promise<void> {
   await act(async () => control(id).click());
 }
+
+it("电脑席位按钮提交目标席号，按大厅广播更新并随房主移交收起", async () => {
+  const emptySeat = { ...ROOM.seats[1], seat: 2, taken: false, online: false };
+  const room = { ...ROOM, seats: [...ROOM.seats, emptySeat] };
+  const requested: unknown[] = [];
+  await mountLobby((path, body) => {
+    if (path === "/room/new")
+      return Response.json({ ok: true, seat: 0, seatToken: "host-seat", ...room });
+    if (path === "/room/bot-seat") {
+      requested.push(body);
+      return Response.json({ ok: true });
+    }
+    throw new Error(`意外请求 ${path}`);
+  });
+  await click(LID.create);
+  const botSeat = LID.botSeat(2);
+  expect(container.querySelector(`[data-testid="${botSeat}"]`)).toBeNull();
+  await act(async () => {
+    sockets[0].open();
+    sockets[0].lobby(room);
+  });
+  expect(control(botSeat).textContent).toBe("添加电脑");
+  await click(botSeat);
+  expect(control(botSeat).textContent).toBe("添加电脑");
+  await act(async () =>
+    sockets[0].lobby({
+      ...room,
+      seats: [...ROOM.seats, { ...emptySeat, kind: "bot", taken: true }],
+    }),
+  );
+  expect(control(botSeat).textContent).toBe("移除电脑");
+  await click(botSeat);
+  expect(requested).toEqual([
+    { roomId: room.roomId, seatToken: "host-seat", seat: 2, bot: true },
+    { roomId: room.roomId, seatToken: "host-seat", seat: 2, bot: false },
+  ]);
+  await act(async () => sockets[0].lobby({ ...room, host: 1 }));
+  expect(container.querySelector(`[data-testid="${botSeat}"]`)).toBeNull();
+});
+
+it("开局失败后调整电脑席位，显示最近一次失败的原因", async () => {
+  const room = {
+    ...ROOM,
+    seats: [ROOM.seats[0], { ...ROOM.seats[1], taken: false, online: false }],
+  };
+  await mountLobby((path) => {
+    if (path === "/room/new")
+      return Response.json({ ok: true, seat: 0, seatToken: "host-seat", ...room });
+    if (path === "/room/start")
+      return Response.json({ ok: false, error: "当前地图无法开局" }, { status: 409 });
+    if (path === "/room/bot-seat")
+      return Response.json({ ok: false, error: "该座位已有真人玩家" }, { status: 409 });
+    throw new Error(`意外请求 ${path}`);
+  });
+  await click(LID.create);
+  await act(async () => {
+    sockets[0].open();
+    sockets[0].lobby(room);
+  });
+  await click(LID.start);
+  expect(container.textContent).toContain("当前地图无法开局");
+  await click(LID.botSeat(1));
+  expect(container.textContent).toContain("该座位已有真人玩家");
+});
+
+it("已收到电脑占席广播时，迟到的 HTTP 回执超时后恢复大厅操作", async () => {
+  const clock = installControlledClock();
+  connectionClock = clock;
+  const emptySeat = { ...ROOM.seats[1], taken: false, online: false };
+  const room = { ...ROOM, seats: [ROOM.seats[0], emptySeat] };
+  await mountLobby((path, _body, signal) => {
+    if (path === "/room/new")
+      return Response.json({ ok: true, seat: 0, seatToken: "host-seat", ...room });
+    if (path === "/room/bot-seat")
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    throw new Error(`意外请求 ${path}`);
+  });
+  await click(LID.create);
+  await act(async () => {
+    sockets[0].open();
+    sockets[0].lobby(room);
+  });
+  const botSeat = LID.botSeat(1);
+  await click(botSeat);
+  await act(async () =>
+    sockets[0].lobby({
+      ...room,
+      seats: [ROOM.seats[0], { ...emptySeat, kind: "bot", taken: true }],
+    }),
+  );
+  expect(control(botSeat).textContent).toBe("移除电脑");
+  expect(control(botSeat).disabled).toBe(true);
+  await clock.advance(6_000);
+  expect(control(botSeat).disabled).toBe(false);
+  expect(container.textContent).toContain("未收到电脑座位操作回执");
+});
 
 function setupGameArchive(gameId: string): void {
   const indexedDb = new IDBFactory();

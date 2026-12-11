@@ -8,7 +8,7 @@ import { TREASURES } from "@dafung/core/engine/treasures";
 // 观测事件开局托管 7.4s / 托管可撤销 7.3s / 托管单节拍不瞬通 7.2s / 托管单节拍节奏
 // 3.0s(实测 2026-10-30);其余 68 例轻,常驻默认池。
 import { submitCapitalForSetup } from "./room-capitals";
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import type { RoomClock, SeatEndpoint } from "@dafung/core/room/room";
@@ -217,6 +217,30 @@ describe("RoomRegistry · 房间生命周期", () => {
 
     // 满员再加入 → 409
     await expectRoomError(() => reg.joinSeat(room.roomId), 409);
+  });
+
+  it("电脑占席成功保存后才生效，恢复房间时仍保留该席", () => {
+    const persistence = new MemoryRoomPersistence();
+    const registry = new RoomRegistry(persistence);
+    const { room, token } = registry.createRoom({
+      seatCount: 2,
+      botIdx: new Set(),
+      hostConfig: {},
+    });
+    const { roomId } = room;
+    using _fail = spyOn(persistence, "save").mockImplementationOnce(() => {
+      throw new Error("磁盘已满");
+    });
+    expect(() => registry.setBotSeat(roomId, token, 1, true)).toThrow("磁盘已满");
+    expect(lobbyView(room, new Set()).seats[1]).toMatchObject({ kind: "human", taken: false });
+
+    registry.setBotSeat(roomId, token, 1, true);
+    const restored = new RoomRegistry(persistence);
+    expect(restored.restoreAll()).toBe(1);
+    expect(lobbyView(restored.get(roomId)!, new Set()).seats[1]).toMatchObject({
+      kind: "bot",
+      taken: true,
+    });
   });
 
   it("startGame:开局停在 Setup·PickCapital(L41:真人三选一,不再 autoSetup)", async () => {
