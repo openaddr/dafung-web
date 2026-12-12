@@ -2,9 +2,13 @@ import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
+import { present, resetFxOrchestration } from "@app/fx/orchestrator";
+import { createEngineSink } from "@app/fx/sinks";
+import { useFxStore } from "@app/fx/fxStore";
 import {
   getAudio,
   MediaAudioPlayer,
+  setAudio,
   subscribeAudioPlayback,
   type AudioPlaybackEvent,
 } from "@app/fx/audio";
@@ -15,6 +19,86 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
+
+const draw = { kind: "sound", event: "jinnangDraw" } as const;
+const income = () => ({
+  kind: "cityIncome" as const,
+  turn: 2,
+  round: 1,
+  complete: true,
+  rewards: [{ seat: 0, playerId: "p0", guohao: "魏", amount: 5, cashBefore: 10, cashAfter: 15 }],
+});
+
+function listenForDraw() {
+  const play = spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const clock = installControlledClock({ monotonic: true });
+  const heard: [string, number][] = [];
+  const unsubscribe = subscribeAudioPlayback((event) => {
+    if (event.kind === "start") heard.push([event.sound, event.atMs]);
+  });
+  setAudio(new MediaAudioPlayer({ preload: false }));
+  return {
+    sink: createEngineSink(),
+    clock,
+    heard,
+    [Symbol.dispose]() {
+      unsubscribe();
+      setAudio(null);
+      resetFxOrchestration();
+      clock.restore();
+      play.mockRestore();
+    },
+  };
+}
+
+it("轮末归账不等摸牌，纸声随本席入手落定，单独摸牌仍在原拍", async () => {
+  using audio = listenForDraw();
+  const { sink, clock, heard } = audio;
+  await present([income(), draw], sink);
+  await clock.settle();
+  expect(heard).toEqual([["coin", 0]]);
+  await clock.advance(175);
+  expect(heard).toEqual([
+    ["coin", 0],
+    ["jinnangDraw", 175],
+  ]);
+
+  await clock.advance(300);
+  await present([draw], sink);
+  await clock.settle();
+  expect(heard.at(-1)).toEqual(["jinnangDraw", 475]);
+
+  // 上一批先到己城摸牌，下一批的末笔守城收益已入队，仍在本拍交接。
+  await clock.advance(300);
+  const payment = income();
+  useFxStore.setState({ strike: { pending: [payment], frame: null } });
+  await present([draw], sink);
+  await present([payment], sink);
+  await clock.advance(175);
+  expect(heard.slice(-2)).toEqual([
+    ["coin", 775],
+    ["jinnangDraw", 950],
+  ]);
+});
+
+it.each(["新响应窗", "吸附", "减少动态效果"])(
+  "%s 立即撤下待落的纸声和牌数高光",
+  async (boundary) => {
+    using audio = listenForDraw();
+    const { sink, clock, heard } = audio;
+    await present([income(), draw], sink);
+    await clock.advance(80);
+    if (boundary === "新响应窗") await present([{ kind: "reactionOpened" }], sink);
+    else if (boundary === "减少动态效果") useFxStore.getState().alignStrikes("reduce");
+    else {
+      sink.discardCashFlights();
+      getAudio().stop("presentation", "fade");
+    }
+    expect(useFxStore.getState().handDraw).toBeNull();
+    await clock.advance(120);
+    expect(heard).toEqual([["coin", 0]]);
+  },
+);
 
 it("重叠开播和自然结束按实例配对，试听不入诊断", async () => {
   const played: HTMLMediaElement[] = [];

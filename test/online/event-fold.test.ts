@@ -1031,6 +1031,55 @@ describe("座位副本从权威事件推进抉择与资产", () => {
 });
 
 describe("折叠投影器 · 城池族", () => {
+  it("火攻命中零防都城时公开零实扣，双方不交割，发动者能继续出牌", () => {
+    const engine = makeEngine();
+    finishSetupLeavingCitiesUnowned(engine);
+    const tile = engine.players[1].capitalIndex;
+    const { propertyId } = engine.board.at(tile);
+    armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    placePlayer(engine, 0, tile);
+    setDefense(engine, 1, propertyId, 0);
+    engine.gainSkill(0, "huogong");
+    giveJinnang(engine, 0, ["临阵磨枪"]);
+    const cash = engine.players.map((player) => player.cash);
+    const replica = seatReplicaForTest(engine, 0);
+    const submit = (command: GameCommand) =>
+      submitAndFold(engine, replica, 0, JSON.parse(JSON.stringify(command)));
+    const skill = { type: "useSkill", skillId: "huogong" } as const;
+    submit(skill);
+    submit({ ...skill, targets: [tile] });
+
+    const { events } = replica.snapshot;
+    expect(events).toMatchObject([
+      { kind: "skillActivated", skillId: "huogong", targetTileIndex: tile },
+      {
+        kind: "propertyDamaged",
+        origin: "fireBlast",
+        propertyId,
+        previousDefense: 0,
+        defenseLoss: 0,
+        shieldLoss: 0,
+        impact: null,
+      },
+      { kind: "jinnangPhaseResumed", turnPhase: "AwaitingJinnang" },
+    ]);
+    // 即使副本显示零防，也必须由这一次命中的回执结清原牌。
+    const missing = events.filter(({ kind }) => kind !== "propertyDamaged");
+    expect(() => extractBatchEvents(fxView(replica), missing)).toThrow(
+      "攻城缺少城损或作废判词：huogong",
+    );
+    for (const view of [engine, replica.snapshot]) {
+      expect(view.pendingDebt).toBeNull();
+      expect(view.turnPhase).toBe("AwaitingJinnang");
+      expect(view.players.map((player) => player.cash)).toEqual(cash);
+      expect(view.players[1].properties).toMatchObject([
+        { propertyId, level: 1, defense: 0, burning: null, damageRanking: [] },
+      ]);
+    }
+    submit({ type: "useJinnang", cardId: "临阵磨枪" });
+    expect(replica.snapshot.cityDamageBonus).toBe(1);
+  });
+
   it("布防只选全图有防御值的己城，非法提交保牌，两张布防叠到 12", () => {
     const authority = makeEngine();
     const own = MAP.board.at(1);

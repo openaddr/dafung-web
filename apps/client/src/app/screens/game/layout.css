@@ -231,6 +231,19 @@
   margin-inline-end: 1px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .game-layout .seat .ai[data-drawing] {
+    animation: seat-hand-draw var(--ease-sine);
+  }
+}
+
+@keyframes seat-hand-draw {
+  50% {
+    color: var(--color-gold-bright);
+    text-shadow: 0 0 5px var(--color-gold);
+  }
+}
+
 .game-layout .seat-income {
   border-radius: 2px;
   background: var(--color-panel);

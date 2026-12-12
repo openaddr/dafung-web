@@ -686,7 +686,7 @@
   },
   "audio:match-bgm": {
     "path": "assets/audio/music/match/match-bgm.mp3",
-    "source": "《天书奇谈》页游原版灵昌城配乐（本地归档）",
+    "source": "《天书奇谈》页游原版灵昌城配乐（本地归档，离线交叠首尾制作循环版）",
     "license": "unknown",
     "author": "待核",
     "fetched_at": "2026-11-30",

@@ -114,8 +114,12 @@ export class SnapshotEffects {
     return this.pendingChunks > 0;
   }
 
+  /** 立即对齐的实收也由本队列按原结算身份合响，摸牌沿用同一拍。 */
   alignStrikes(mode: "align" | "reduce" | "roundSkillDraft"): void {
-    for (const sound of useFxStore.getState().alignStrikes(mode)) this.fxSink.playSound(sound);
+    for (const payment of useFxStore.getState().alignStrikes(mode)) {
+      if (payment === "cashTransfer") this.fxSink.playSound(payment);
+      else this.fxSink.playCoin(payment);
+    }
   }
 
   /** 上一席可能仍在行军。提前读过的判词与得印不能在队列轮到时再播。 */
@@ -314,6 +318,9 @@ export class SnapshotEffects {
       this.cursors = createExtractCursors();
     }
     const events: GameEvent[] = net.lastEvents;
+    // 亮牌与连线可能仍在排队。任一席开窗时立即撤下旧摸牌，批内先后仍由 present 处理。
+    if (events.some(({ kind }) => kind === "reactionOpened"))
+      useFxStore.getState().cancelHandDraw();
     const victory = events.find((event) => event.kind === "gameOver");
     if (victory?.reason === "aborted") {
       this.cancelQueuedPlayback();

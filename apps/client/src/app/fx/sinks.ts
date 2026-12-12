@@ -6,6 +6,7 @@
 //   ② createMemorySink —— 测试 adapter:只录制调用序列,供单测断言
 //      present() 的播放顺序与内容,不碰 DOM/音频/store。
 import type { CityIncome, StrikeFrame } from "./city-strike";
+import { CashArrivalSound, CashWave } from "./cash-arrival";
 import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
@@ -29,7 +30,25 @@ import type {
 
 /** 印章视觉上抬(格中心 → 印面锚点的静态偏移):表现几何常量,非引擎态。 */
 const SEAL_LIFT_PX = 20;
-type FlightCues = Map<CashArrivalCue, () => void>;
+
+interface CashFlight {
+  readonly cues: Map<CashArrivalCue, () => void>;
+  withdraw(): void;
+  release?: () => void;
+}
+
+function finishFlight(flight: CashFlight): void {
+  flight.cues.clear();
+  flight.release?.();
+}
+
+function discardFlight(flight: CashFlight): void {
+  flight.withdraw();
+  finishFlight(flight);
+}
+
+const reducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 interface EngineSink extends FxSink {
   discardCashFlights(): void;
   discardSupplies(supplies: readonly CapitalSupply[]): void;
@@ -37,12 +56,7 @@ interface EngineSink extends FxSink {
 
 /** 主动查阅、操作和校准可随时交还正在展示的城况或收支。 */
 function holdReadout(ms: number, signal: AbortSignal): void | Promise<void> {
-  if (
-    ms === 0 ||
-    signal.aborted ||
-    (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-  )
-    return;
+  if (ms === 0 || signal.aborted || reducedMotion()) return;
   return new Promise<void>((resolve) => {
     const finish = () => {
       clearTimeout(timer);
@@ -56,29 +70,27 @@ function holdReadout(ms: number, signal: AbortSignal): void | Promise<void> {
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
 export function createEngineSink(): EngineSink {
+  const cashSound = new CashArrivalSound();
   const arrived = new WeakSet<CashArrivalCue>();
-  const flightCues = new WeakMap<() => void, FlightCues>();
-  const arrivalWaiters = new WeakMap<CashArrivalCue, () => void>();
-  const discardCues = (cues: FlightCues) => {
-    for (const cue of cues.keys()) arrivalWaiters.get(cue)?.();
-    cues.clear();
-  };
-  // 城损、印章等同步演出会把同一拍的进账拆成多次下发。按同步起飞分组，
-  // 一旦编排让出执行权，下一拨就有自己的归账声。抵达顺序由动画决定。
-  let launching: { coinPlayed: boolean } | undefined;
+  // 同一结算的不同铜钱可以共用 cue，等待和取消却只交还本枚。
+  const flights = new WeakMap<() => void, CashFlight>();
+  // 城损、印章等同步演出会把同拨进账拆成多次下发。按起飞分组，按抵达归账。
+  let launching: CashWave | undefined;
   function cashWave() {
-    if (launching === undefined) {
-      launching = { coinPlayed: false };
-      queueMicrotask(() => {
-        launching = undefined;
-      });
-    }
-    return launching;
+    if (launching !== undefined) return launching;
+    const wave = new CashWave();
+    launching = wave;
+    queueMicrotask(() => {
+      if (launching !== wave) return; // 断线、吸附或交棒已经收回本拨。
+      launching = undefined;
+      if (wave.staticCoin) cashSound.settle(wave, wave.staticCoin);
+    });
+    return wave;
   }
   // 每笔都要在真实抵达时结清跨批身份和等候的演出，即使同拨已有其他铜钱发声。
-  const claimArrival = (cues: FlightCues) => {
+  const claimArrival = (flight: CashFlight) => {
     const sounds: Partial<Record<CashArrivalCue["event"], () => void>> = {};
-    for (const [cue, play] of cues) {
+    for (const [cue, play] of flight.cues) {
       if (arrived.has(cue)) continue;
       arrived.add(cue);
       if (cue.skill) useFxStore.getState().showPassiveSkill(cue.skill);
@@ -97,14 +109,24 @@ export function createEngineSink(): EngineSink {
         }));
       }
       sounds[cue.event] = play;
-      arrivalWaiters.get(cue)?.();
     }
-    cues.clear();
+    finishFlight(flight);
     return sounds;
   };
   return {
     playSound(event: SoundEvent) {
-      getAudio().play(event);
+      const audio = getAudio();
+      if (event !== "jinnangDraw" || reducedMotion()) return audio.play(event);
+      const play = audio.defer(event);
+      useFxStore.getState().cueHandDraw(
+        () => {
+          if (!reducedMotion()) play();
+        },
+        () => cashSound.playedThisBeat,
+      );
+    },
+    playCoin(payment) {
+      cashSound.settle(payment, () => getAudio().play("coin"));
     },
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart) {
       beginMarch(playerId, keyframes, start);
@@ -192,11 +214,11 @@ export function createEngineSink(): EngineSink {
       useFxStore.setState(({ cashFlies, pendingSupplies }) => ({
         pendingSupplies: pendingSupplies.filter((supply) => !supplies.includes(supply)),
         cashFlies: cashFlies.filter(({ onArrival }) => {
-          const cues = onArrival && flightCues.get(onArrival);
-          if (!cues) return true;
-          for (const { supply } of cues.keys()) {
+          const flight = onArrival && flights.get(onArrival);
+          if (!flight) return true;
+          for (const { supply } of flight.cues.keys()) {
             if (supply && supplies.includes(supply)) {
-              discardCues(cues);
+              discardFlight(flight);
               return false;
             }
           }
@@ -205,10 +227,13 @@ export function createEngineSink(): EngineSink {
       }));
     },
     discardCashFlights() {
+      launching = undefined;
+      cashSound.reset();
       for (const { onArrival } of useFxStore.getState().cashFlies) {
-        const cues = onArrival && flightCues.get(onArrival);
-        if (cues) discardCues(cues);
+        const flight = onArrival && flights.get(onArrival);
+        if (flight) discardFlight(flight);
       }
+      useFxStore.getState().cancelHandDraw();
       useFxStore.setState({ pendingSupplies: [], cashFlies: [] });
     },
     settleIncome(income) {
@@ -227,26 +252,31 @@ export function createEngineSink(): EngineSink {
       return holdReadout(holdMs, signal);
     },
     cashFly(ev: CashFlyEvent, signal?: AbortSignal) {
+      if (signal?.aborted) return;
+      const reduced = reducedMotion();
       let onArrival: (() => void) | undefined;
       if (ev.arrivalCues !== undefined) {
         const wave = cashWave();
         const audio = getAudio();
-        const cues = new Map(ev.arrivalCues.map((cue) => [cue, audio.defer(cue.event)] as const));
+        const flight: CashFlight = {
+          cues: new Map(ev.arrivalCues.map((cue) => [cue, audio.defer(cue.event)])),
+          withdraw: wave.add(
+            ev.playerId,
+            ev.arrivalCues.filter((cue) => !arrived.has(cue)),
+          ),
+        };
         onArrival = () => {
-          const { cashTransfer, coin } = claimArrival(cues);
+          const { cashTransfer, coin } = claimArrival(flight);
           if (cashTransfer) cashTransfer();
-          else if (coin && !wave.coinPlayed) {
-            wave.coinPlayed = true;
-            coin();
+          else if (coin) {
+            if (reduced) wave.staticCoin = coin;
+            else cashSound.settle(wave, coin);
           }
         };
-        flightCues.set(onArrival, cues);
+        flights.set(onArrival, flight);
       }
       // 静态归账共用同拨收款回执，不能让下一笔清偿或判胜等动画结束。
-      if (
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
+      if (reduced) {
         onArrival?.();
         return;
       }
@@ -254,23 +284,22 @@ export function createEngineSink(): EngineSink {
       if (signal !== undefined) {
         const cue = ev.arrivalCues?.[0];
         if (!cue || !onArrival) throw new Error("等待归账缺少收款回执");
+        const flight = flights.get(onArrival)!;
         const arrival = new Promise<void>((resolve) => {
-          const finish = () => {
-            arrivalWaiters.delete(cue);
-            signal.removeEventListener("abort", discard);
-            resolve();
-          };
           const discard = () => {
-            flightCues.get(onArrival)?.clear();
             useFxStore.setState(({ cashFlies, pendingSupplies }) => ({
               cashFlies: cashFlies.filter((f) => f.onArrival !== onArrival),
               ...(cue.supply && {
                 pendingSupplies: pendingSupplies.filter((supply) => supply !== cue.supply),
               }),
             }));
-            finish();
+            discardFlight(flight);
           };
-          arrivalWaiters.set(cue, finish);
+          flight.release = () => {
+            delete flight.release;
+            signal.removeEventListener("abort", discard);
+            resolve();
+          };
           signal.addEventListener("abort", discard, { once: true });
         });
         const payments = cue.sellerCash;
@@ -337,6 +366,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     calls,
     playSound(event) {
       calls.push({ op: "sound", event });
+    },
+    playCoin() {
+      calls.push({ op: "sound", event: "coin" });
     },
     marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[]) {
       calls.push({ op: "marchBegin", playerId, keyframes: [...keyframes] });

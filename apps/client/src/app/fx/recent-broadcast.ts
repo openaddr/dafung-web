@@ -122,6 +122,7 @@ export function visibleStrikeAction(
     frame.loss !== null &&
     (frame.stage === "rebuilt" ||
       frame.stage === "taken" ||
+      frame.stage === "capitalBreach" ||
       frame.stage === "retained" ||
       (frame.stage === "defense" &&
         frame.loss.takeover === null &&

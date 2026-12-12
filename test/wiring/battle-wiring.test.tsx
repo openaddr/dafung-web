@@ -1,4 +1,5 @@
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
+import { recordAudio } from "./record-audio";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
@@ -6,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
+import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { CITY_STRIKE, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { marchStartTile } from "@app/fx/useMarch";
@@ -60,9 +62,9 @@ const SEATS: SeatConfig[] = [
 
 /** 种引擎到 Playing 停靠(公共命令链,模板 seedPlayingEngine 同款;非法态当场
  *  抛错不静默)。seed 67 落点:开局出牌阶段态(turnPhase=AwaitingJinnang、手各 1)。 */
-function seedPlayingEngine(): GameEngine {
+function seedPlayingEngine(seats = SEATS): GameEngine {
   const e = new GameEngine(MAP.board, MAP.catalog, createDice(SEED), {
-    seats: SEATS,
+    seats,
     targetNetWorth: MAP.targetNetWorth,
     startingCash: MAP.startingCash,
     startingTreasures: MAP.startingTreasures,
@@ -232,10 +234,17 @@ beforeAll(async () => {
         this.e.submitCommand(command);
         return seatEventBatch(this.e, this.mySeat);
       });
+      const decision = this.decision();
       this.acceptSeatEvents(
         {
           ...batches.at(-1)!,
-          ...this.decision(),
+          ...decision,
+          ...(decision.decisionOptions?.kind === "playJinnang" && {
+            decisionDetails: {
+              choices: [...decision.decisionOptions.choices],
+              roundSkillDraft: null,
+            },
+          }),
           events: batches.flatMap((batch) => batch.events),
         },
         performance.now(),
@@ -298,6 +307,7 @@ afterEach(async () => {
   if (container != null) container.remove();
   container = null;
   setController(null); // registry 换局销毁契约:控制器随例释放,不留活口
+  setAudio(null);
   useGameStore.getState().reset();
   useNetStore.getState().reset();
   useFxStore.getState().resetFx();
@@ -360,6 +370,75 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
   expect(cash()).toBe(paid);
 });
+
+function openRoundWithIncome() {
+  const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
+  // 已满五技，轮末归账后直接进入本席出牌阶段。
+  for (const seat of engine.players.keys())
+    for (const skill of ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"])
+      engine.gainSkill(seat, skill);
+  for (const op of [
+    { kind: "grantProperty", seat: 1, propertyId: engine.board.at(6).propertyId, level: 1 },
+    { kind: "giveJinnang", seat: 0, cards: ["冲车"] },
+    { kind: "giveJinnang", seat: 1, cards: ["识破诡计"] },
+    { kind: "placePlayer", seat: 1, position: 4 },
+    { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingDecision" },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  const sounds = recordAudio();
+  act(() => controller.play({ type: "endDecision" }));
+  return { controller, el, sounds };
+}
+
+it.each(["正常出队", "立即草选", "减少动态效果"])(
+  "轮首立即可出牌，守城归账与摸牌各响一次（%s）",
+  async (stage) => {
+    const motion = stage === "减少动态效果" ? "reduce" : "no-preference";
+    (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = motion;
+    const { el, sounds } = openRoundWithIncome();
+    const card = () => q(el, TESTIDS.jinnangCard("冲车"))!;
+    expect(card()).not.toBeNull();
+    if (stage === "立即草选") {
+      expect(sounds).toEqual([]);
+      click(card());
+      expect(card().getAttribute("aria-pressed")).toBe("true");
+      expect(sounds).toEqual(["coin"]);
+    }
+    // 出牌入口随收批同步开放，先让这一拍的表现队列出队，再推进计时器。
+    await act(() => Promise.resolve());
+    if (motion === "reduce") {
+      expect(sounds).toEqual(["coin", "jinnangDraw"]);
+      expect(useFxStore.getState().handDraw).toBeNull();
+    } else {
+      expect(sounds).toEqual(["coin"]);
+      expect(useFxStore.getState().handDraw).not.toBeNull();
+    }
+    await clock.advance(MARCH.drawMs / 2);
+    expect(sounds).toEqual(["coin", "jinnangDraw"]);
+  },
+);
+
+it.each(["摸牌尚未出队", "牌数已亮"])(
+  "%s时冲车触发其他席的响应窗，立即撤回旧提示",
+  async (stage) => {
+    const { controller, sounds } = openRoundWithIncome();
+    if (stage === "牌数已亮") {
+      await act(() => Promise.resolve());
+      await clock.advance(50);
+      expect(useFxStore.getState().handDraw).not.toBeNull();
+    }
+    const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    await act(async () => controller.play(play, { ...play, targets: [6] }));
+    expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingReaction");
+    expect(useFxStore.getState().handDraw).toBeNull();
+    await clock.advance(MARCH.drawMs / 2);
+    expect(sounds).toEqual(["coin"]);
+  },
+);
 
 function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
   const engine = seedPlayingEngine();

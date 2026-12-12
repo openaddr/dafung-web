@@ -6,7 +6,7 @@
 // 重渲还能自动对位,编排侧(控制器/行军)无需关心屏幕坐标。
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { CITY_STRIKE, FX, PUBLIC_CARDS } from "./timings";
+import { CITY_STRIKE, FX, MARCH, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
 import type {
   BankruptcyExitEvent,
@@ -19,7 +19,13 @@ import type {
   SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
-import { finalStrikeFrame, type StrikePlayback, type StrikeFrame } from "./city-strike";
+import {
+  finalStrikeFrame,
+  type CityIncome,
+  type StrikeGroup,
+  type StrikePlayback,
+  type StrikeFrame,
+} from "./city-strike";
 import type { PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -173,14 +179,19 @@ function expireAfter(clear: () => void, ms: number) {
 
 let nextId = 1;
 let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
+let handDrawGeneration = 0;
+type AlignedPayment = CityIncome | StrikeGroup | "cashTransfer";
 
 interface FxState {
+  handDraw: { id: number; durationMs: number } | null;
+  cueHandDraw(play: () => void, coinPlayed: () => boolean): void;
+  cancelHandDraw(): void;
   strike: StrikePlayback;
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
   alignStrikes(
     mode?: "clear" | "align" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
-  ): ("coin" | "cashTransfer")[];
+  ): AlignedPayment[];
   coinRains: CoinRainFx[];
   seals: SealFx[];
   publicCards: PublicCardsFx | null;
@@ -308,6 +319,7 @@ export const useFxStore = create<FxState>()(
     marchReadout: null,
     marchArrival: null,
     pendingSupplies: [],
+    handDraw: null,
     citySettlement: null,
     announces: new Map<number, TileAnnounce>(),
     burningPulses: new Map(),
@@ -322,6 +334,41 @@ export const useFxStore = create<FxState>()(
     overlayActive: false,
     victoryPresentation: null,
     pendingDuels: [],
+
+    cueHandDraw(play, coinPlayed) {
+      const generation = handDrawGeneration;
+      const reveal = () => {
+        if (generation !== handDrawGeneration) return;
+        if (!coinPlayed()) return play();
+        const draw = { id: nextId++, durationMs: MARCH.drawMs };
+        set({ handDraw: draw });
+        // 牌数亮到最强时响纸声，控制器和手牌触区不等待。
+        expireAfter(() => {
+          if (generation === handDrawGeneration) play();
+        }, draw.durationMs / 2);
+        expireAfter(() => {
+          if (get().handDraw === draw) set({ handDraw: null });
+        }, draw.durationMs);
+      };
+      // 末笔守城收入已入队时，在本拍末核对铜钱声。回都补给仍待飞抵时，守城归账还在下一拍。
+      const { strike, pendingSupplies } = get();
+      if (
+        !coinPlayed() &&
+        strike.pending.some(
+          (row) =>
+            row.kind === "cityIncome" &&
+            row.complete &&
+            !pendingSupplies.some((supply) => supply.turn === row.turn),
+        )
+      )
+        expireAfter(reveal, 0);
+      else reveal();
+    },
+
+    cancelHandDraw() {
+      handDrawGeneration++;
+      if (get().handDraw !== null) set({ handDraw: null });
+    },
 
     showStrike(frame) {
       set(({ strike }) => {
@@ -341,6 +388,7 @@ export const useFxStore = create<FxState>()(
       const { strike, strikeAbort, pendingPublicCards, publicCards } = get();
       const clear = mode === "clear";
       const snap = typeof mode === "object";
+      if (clear || snap || mode === "reduce") get().cancelHandDraw();
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
       const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
       const trading = strike.pending.find(
@@ -385,15 +433,12 @@ export const useFxStore = create<FxState>()(
       });
       if (!clear && cue) get().showPublicCards({ ...cue, enter: null });
       else if (publicCards?.strike && clear) get().dismissPublicCards();
-      const sounds: ("coin" | "cashTransfer")[] = [];
-      if (mode === "reduce" && trading?.kind === "treasureTraded") sounds.push("cashTransfer");
-      if (
-        !clear &&
-        (income?.complete === true ||
-          (latest?.group !== undefined && latest.group.rewards.length > 0))
-      )
-        sounds.push("coin");
-      return sounds;
+      if (clear || snap) return [];
+      const payments: AlignedPayment[] = [];
+      if (mode === "reduce" && trading?.kind === "treasureTraded") payments.push("cashTransfer");
+      if (latest?.group && latest.group.rewards.length > 0) payments.push(latest.group);
+      if (income?.complete) payments.push(income);
+      return payments;
     },
 
     queuePublicCards(cues) {
@@ -699,6 +744,7 @@ export const useFxStore = create<FxState>()(
         marchReadout: null,
         marchArrival: null,
         pendingSupplies: [],
+        handDraw: null,
         citySettlement: null,
         announces: new Map(),
         burningPulses: new Map(),

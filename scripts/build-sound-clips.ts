@@ -160,34 +160,48 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
   coin: () =>
     render(0.19, (out) => {
-      // 铜钱落木。轻木响托住金属起音，保留短促余响。
-      mixRecording(out, "audio:woodblock", 0.008, 0.11, 0.031, { speed: 0.8, lowPassHz: 1400 });
-      mixRecording(out, "audio:coin", 0.552, 0.19, 0.87, {
+      // 一枚铜钱落木。把木响和较低的回弹错开，减轻最初一碰的尖响。
+      mixRecording(out, "audio:coin", 0.552, 0.19, 0.73, {
         speed: 0.88,
-        lowPassHz: 4800,
+        lowPassHz: 3550,
         releaseMs: 65,
       });
-      mixRecording(out, "audio:coin", 0.864, 0.15, 0.054, {
-        offset: 0.04,
+      mixRecording(out, "audio:woodblock", 0.008, 0.15, 0.046, {
+        offset: 0.015,
+        speed: 0.73,
+        highPassHz: 300,
+        lowPassHz: 1550,
+        releaseMs: 42,
+      });
+      mixRecording(out, "audio:coin", 0.552, 0.16, 0.36, {
+        offset: 0.03,
+        speed: 0.71,
+        lowPassHz: 2900,
+        releaseMs: 65,
+      });
+      mixRecording(out, "audio:coin", 0.864, 0.147, 0.19, {
+        offset: 0.043,
         speed: 0.32,
-        lowPassHz: 4100,
-        releaseMs: 98,
+        lowPassHz: 1800,
+        releaseMs: 96,
         decay: "qua",
       });
     }),
   pay: () =>
     render(0.204, (out) => {
-      mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.2, {
-        speed: 0.86,
-        highPassHz: 150,
-        lowPassHz: 1580,
-        releaseMs: 58,
+      // 布袋摩擦包住摇钱声，金属先收，留下织物的低响。
+      mixRecording(out, "audio:flag-flaps", 0.065, 0.204, 0.98, {
+        speed: 0.88,
+        highPassHz: 360,
+        lowPassHz: 1450,
+        releaseMs: 36,
+        decay: "qua",
       });
-      mixRecording(out, "audio:coins-shake", 0.408, 0.145, 0.85, {
-        offset: 0.041,
-        speed: 0.6,
-        lowPassHz: 1580,
-        releaseMs: 55,
+      mixRecording(out, "audio:coins-shake", 0.408, 0.18, 0.6, {
+        offset: 0.023,
+        speed: 0.51,
+        lowPassHz: 1400,
+        releaseMs: 59,
       });
     }),
   buy: () =>
@@ -265,10 +279,18 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
   jinnangDraw: () =>
     render(0.244, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 1.538, 0.244, 1.34, {
+      // 纸边划过的清响下叠一层放慢的纸面摩擦，保持一次抽取的长度。
+      mixRecording(out, "audio:scroll-unroll", 1.544, 0.244, 1.44, {
         highPassHz: 145,
-        lowPassHz: 6200,
-        releaseMs: 62,
+        lowPassHz: 3850,
+        releaseMs: 56,
+      });
+      mixRecording(out, "audio:scroll-unroll", 1.55, 0.244, 3.15, {
+        speed: 0.84,
+        highPassHz: 125,
+        lowPassHz: 1080,
+        releaseMs: 46,
+        decay: "qua",
       });
     }),
   jinnangCountered: () =>
