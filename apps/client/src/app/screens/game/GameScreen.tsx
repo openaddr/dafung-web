@@ -710,9 +710,11 @@ function GameScreenLive({
       useFxStore.getState().dismissTreasureExploration();
   }, [deciding, readingDetails, exploration, liveWindow]);
   const waitingSupply = useFxStore((s) => s.pendingSupplies.length > 0);
+  const inspectingLanding = parkedDecision && landOptions !== null;
   useLayoutEffect(() => {
     // 轮首选技不是主动查阅，上席仍可在背后行军。
     const inspecting =
+      inspectingLanding ||
       visibleLocatedSeat !== undefined ||
       seatTargeting ||
       (readingDetails &&
@@ -722,6 +724,7 @@ function GameScreenLive({
       controller.alignMarches();
   }, [
     controller,
+    inspectingLanding,
     readingDetails,
     gameDialogOpen,
     scrollDecision,
@@ -733,20 +736,31 @@ function GameScreenLive({
     waitingSupply,
   ]);
   useLayoutEffect(() => {
-    if ((deciding || readingDetails || reducedMotion) && useFxStore.getState().alignStrikes())
-      getAudio().play("coin");
+    if (!deciding && !readingDetails && !reducedMotion) return;
+    const mode = deciding || readingDetails ? "align" : "reduce";
+    for (const sound of useFxStore.getState().alignStrikes(mode)) getAudio().play(sound);
   }, [deciding, readingDetails, reducedMotion, pendingStrikes, pendingCards]);
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  // 全范围免伤时没有城损回执。静摆原牌时沿用公告中的火源和空受击清单。
+  const emptyFireWall =
+    publicFrame?.enter === null &&
+    publicTable?.kind === "jinnang" &&
+    (publicTable.stage === "played" || publicTable.stage === "restored") &&
+    publicTable.targets.kind === "city" &&
+    publicTable.targets.fireWall !== undefined &&
+    publicTable.targets.ids.length === 0;
   const showingTargets =
     publicFrame?.leaving !== true &&
     (liveWindow !== undefined ||
       !publicFrame?.strike ||
+      emptyFireWall ||
       (strikeFrame?.strike === publicFrame.strike && strikeFrame.stage === "target"));
   const announcedTargets =
     !cityTargeting &&
     (publicTable?.kind === "jinnang" || publicTable?.kind === "skill") &&
     showingTargets &&
-    (publicTable.stage === "waiting" ||
+    (emptyFireWall ||
+      publicTable.stage === "waiting" ||
       publicTable.stage === "settling" ||
       (publicTable.stage === "played" && publicFrame?.enter === "root"))
       ? publicTable.targets
@@ -876,12 +890,13 @@ function GameScreenLive({
       marchStage === "moving" ||
       marchStage === "inspection" ||
       (marchStage === "arrived" && snapshot.turnPhase !== "Roll"));
+  const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
   const waitingForTrade =
     waitingCity !== null && visitor !== null && !resourcePanelsHidden && opening === null;
   const broadcastStatus = (() => {
     if (waitingForTrade)
       return <TreasureTradeWaiting city={waitingCity} visitor={visitor} settling={settlingTrade} />;
-    if (resourceMarch) return <MarchPanel snapshot={snapshot} board={board} />;
+    if (showMarchProgress) return <MarchPanel snapshot={snapshot} board={board} />;
     if (!broadcastVisible) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
@@ -1046,9 +1061,9 @@ function GameScreenLive({
           context={
             <>
               <div className="match-panel-cards" />
-              {(showLand || showOwnerTrade) && landing !== null ? (
+              {(showLand || showOwnerTrade) && !showMarchProgress && landing !== null ? (
                 <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
-              ) : broadcastVisible || resourceMarch || waitingForTrade ? (
+              ) : broadcastVisible || showMarchProgress || waitingForTrade ? (
                 <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
                   {broadcastStatus}
                 </div>
@@ -1135,6 +1150,7 @@ function GameScreenLive({
               seatBoard={seatBoard}
               actor={viewSeat}
               interactive={decisionScrollInteractive}
+              onInspect={() => controller.alignMarches()}
               onChoose={(command) => act({ type: "chooseLand", command })}
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />

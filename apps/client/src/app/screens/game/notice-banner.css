@@ -216,6 +216,16 @@
   inset-block: auto 4px;
 }
 
+.strike-receipt[data-group] {
+  width: max-content;
+  max-width: calc(100% - 12px);
+}
+
+/* 新一轮选城或选人时把地图完整让给当前目标。 */
+.board-area:has([data-city-target], .bv-token-target) .strike-receipt[data-group] {
+  display: none;
+}
+
 .strike-receipt[data-stage="upgrade"] {
   border-color: var(--color-gold-bright);
 }

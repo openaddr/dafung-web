@@ -231,6 +231,18 @@
   margin-inline-end: 1px;
 }
 
+.game-layout .seat-income {
+  border-radius: 2px;
+  background: var(--color-panel);
+  color: var(--color-money);
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .game-layout .seat-target {
   position: absolute;
   inset: 0;

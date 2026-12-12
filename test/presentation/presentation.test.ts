@@ -662,6 +662,7 @@ describe("事件→动效映射表(合成批)", () => {
         sellerSeat: 1,
         treasureId: "t1",
         price: 120,
+        sellerCashAfter: 1120,
         fromReserve: true,
       },
     ]);

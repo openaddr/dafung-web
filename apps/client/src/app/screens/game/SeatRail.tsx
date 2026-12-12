@@ -11,6 +11,7 @@ import { pendingStrikeCash, visibleCityCount } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { useSeatCash } from "@app/fx/seat-cash";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
+import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
@@ -113,11 +114,11 @@ const SeatCell = memo(function SeatCell({
   );
   const passive = useFxStore((s) => s.passiveSkills.get(seat));
   const cash = held === null ? p.cash : held;
-  const receipt = useFxStore(({ strike: { frame, income } }) => {
-    const payment = income?.rewards.find(
-      (reward) => reward.seat === seat && reward.cashAfter === cash,
-    );
-    if (payment) return payment.amount;
+  const income = useFxStore(({ strike }) =>
+    strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
+  );
+  const receipt = useFxStore(({ strike: { frame } }) => {
+    if (income) return income.amount;
     if (frame?.stage !== "paid" && frame?.stage !== "retained") return null;
     const { loss } = frame;
     if (loss === null) return null;
@@ -132,7 +133,8 @@ const SeatCell = memo(function SeatCell({
     return null;
   });
   useSeatCash(seat, cash, held !== null || receipt !== null);
-  const cashFloats = useDeltaFloat(cash, receipt);
+  const staticIncome = usePrefersReducedMotion() && income;
+  const cashFloats = useDeltaFloat(staticIncome ? null : cash, receipt);
   const seal = playerSealPaint(p.colorIndex);
   return (
     <li
@@ -181,10 +183,12 @@ const SeatCell = memo(function SeatCell({
             外层 relative 容器——textContent 不受串扰 */}
         <span className="cash relative">
           <span data-testid={TESTIDS.seatCash(seat)}>{cash}</span>
-          <DeltaFloats
-            floats={cashFloats}
-            fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
-          />
+          {!staticIncome && (
+            <DeltaFloats
+              floats={cashFloats}
+              fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
+            />
+          )}
         </span>
       </div>
       <div className="l2">
@@ -205,7 +209,12 @@ const SeatCell = memo(function SeatCell({
           {handCountText(handCount)}
         </span>
       </div>
-      {passive && (
+      {staticIncome && (
+        <span role="status" className="seat-income">
+          <span className="sr-only">{p.guohao}守城收益</span>+{formatMoney(staticIncome.amount)}
+        </span>
+      )}
+      {passive && !staticIncome && (
         <div
           role="status"
           className="seat-passive"

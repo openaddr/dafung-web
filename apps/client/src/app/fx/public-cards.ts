@@ -1,13 +1,8 @@
-import { eventSeat } from "@dafung/core/engine/event-tiers";
+import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { JinnangReactionView, MarchReactionView } from "@dafung/core/engine/reaction-window";
-import type {
-  SeatPresentationState,
-  SeatSnapshot,
-  SeatReaction,
-  SeatTreasure,
-} from "@dafung/core/protocol/seat-record";
+import type { SeatSnapshot, SeatReaction, SeatTreasure } from "@dafung/core/protocol/seat-record";
 import type { CityStrike } from "./city-strike";
 import type { TreasureExplorationEvent } from "./presentation";
 
@@ -23,7 +18,7 @@ export interface JinnangPublicCards {
   rootSeq: number | null;
   responses: readonly PublicCard[];
   negatesRoot: boolean;
-  targets: JinnangReactionView["targets"];
+  targets: ReturnType<typeof publicTargets>;
   stage: "waiting" | "settling" | "played" | "voided" | "failed" | "restored";
 }
 
@@ -93,7 +88,13 @@ export interface PublicCardsCue {
   retire: boolean;
 }
 
-function publicTargets(cardId: string, targets: JinnangReactionView["targets"]) {
+type PublicTokens = readonly { readonly position: number }[];
+
+function publicTargets(
+  cardId: string,
+  targets: JinnangReactionView["targets"],
+  tokens: PublicTokens,
+) {
   const card = jinnangCardOf(cardId);
   if (card.targetDomain === "one-city" && targets.kind !== "city")
     throw new Error(`城目标锦囊 ${cardId} 公告缺少受影响的城格`);
@@ -102,10 +103,17 @@ function publicTargets(cardId: string, targets: JinnangReactionView["targets"]) 
     (targets.kind !== "city" || !Number.isSafeInteger(targets.fireWall?.sourceTileIndex))
   )
     throw new Error("火烧连营公告缺少火源");
-  return targets;
+  if (targets.kind === "city") return targets;
+  // 座位号仍用于点亮国号，亮牌避让与指示线共用宣布当时的棋子位置。
+  const tileIndices = targets.ids.map((seat) => eventSeatPlayer(tokens, seat, cardId).position);
+  return { ...targets, tileIndices };
 }
 
-function publicJinnangCardsOf(view: JinnangReactionView, seq: number): JinnangPublicCards {
+function publicJinnangCardsOf(
+  view: JinnangReactionView,
+  seq: number,
+  tokens: PublicTokens,
+): JinnangPublicCards {
   const { counter } = view;
   const played = { seat: view.userSeat, cardId: view.cardId };
   const root =
@@ -116,7 +124,7 @@ function publicJinnangCardsOf(view: JinnangReactionView, seq: number): JinnangPu
     rootSeq: counter === undefined ? seq : counter.rootSeq,
     responses: counter === undefined ? [] : [...counter.previous, played],
     negatesRoot: counter?.negatesRoot === true,
-    targets: publicTargets(root.cardId, view.targets),
+    targets: publicTargets(root.cardId, view.targets, tokens),
     stage: "waiting",
   };
 }
@@ -125,7 +133,9 @@ function publicInspectionOf({ userSeat, tileIndex }: MarchReactionView): Inspect
   return { kind: "inspection", moverSeat: userSeat, tileIndex, response: null, stage: "waiting" };
 }
 
-type PublicCardsSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingReaction">;
+type PublicCardsSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingReaction"> & {
+  players: PublicTokens;
+};
 
 /** 接入或校准快照时，只还原仍在等待的公开牌面。应答记录可能仍是意图。 */
 export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCardTable | null {
@@ -133,7 +143,9 @@ export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCar
   if (snapshot.pendingReaction === null) throw new Error("等待应答的对局缺少公开响应窗");
   const { view, seq } = snapshot.pendingReaction;
   if (view.kind === "pindian") return null;
-  return view.kind === "jinnang" ? publicJinnangCardsOf(view, seq) : publicInspectionOf(view);
+  return view.kind === "jinnang"
+    ? publicJinnangCardsOf(view, seq, snapshot.players)
+    : publicInspectionOf(view);
 }
 
 export function samePublicWindow(current: PublicCardTable | null, table: PublicCardTable) {
@@ -192,35 +204,37 @@ function nextJinnangWindow(
   return null;
 }
 
-/** 逐条读取公告、实际扣牌和判词。快照只补齐本批开始前仍在等待的根牌。 */
-export function publicCardCues(
-  state: SeatPresentationState,
+/** 随批内行军逐条读取公告、实际扣牌和判词。上批未决原牌按批首位置恢复。 */
+export function createPublicCardReader(
+  gameId: string,
   events: readonly GameEvent[],
   previousReaction: Pick<SeatReaction, "seq" | "view"> | null,
-): ReadonlyMap<number, PublicCardsCue> {
-  const cues = new Map<number, PublicCardsCue>();
+  tokens: PublicTokens,
+) {
   let window = previousReaction?.view;
   let jinnang =
     previousReaction?.view.kind === "jinnang"
-      ? publicJinnangCardsOf(previousReaction.view, previousReaction.seq)
+      ? publicJinnangCardsOf(previousReaction.view, previousReaction.seq, tokens)
       : null;
-  for (const [i, event] of events.entries()) {
-    const show = (table: PublicCardTable, enter: PublicCardsCue["enter"], retire = false) => {
-      cues.set(i, { kind: "publicCards", gameId: state.gameId, table, enter, retire });
-    };
+  const show = (
+    table: PublicCardTable,
+    enter: PublicCardsCue["enter"],
+    retire = false,
+  ): PublicCardsCue => ({ kind: "publicCards", gameId, table, enter, retire });
+  return (i: number): PublicCardsCue | undefined => {
+    const event = events[i];
     switch (event.kind) {
       case "skillActivated":
-        show(
+        return show(
           {
             kind: "skill",
-            root: { seat: eventSeat(state.players, event), skillId: event.skillId },
+            root: { seat: eventSeat(tokens, event), skillId: event.skillId },
             targets: { kind: "city", ids: [event.targetTileIndex] },
             stage: "played",
           },
           "root",
           true,
         );
-        break;
       case "jinnangAnnounced": {
         const card = jinnangCardOf(event.cardId);
         // 寻宝和实际采用的加点共用一张公开珍宝牌。决胜拼点仍走原亮牌通路。
@@ -234,9 +248,9 @@ export function publicCardCues(
         )
           break;
         if (event.reaction === true && card.effect.kind !== "pindianBonus") break;
-        const root = { seat: eventSeat(state.players, event), cardId: event.cardId };
+        const root = { seat: eventSeat(tokens, event), cardId: event.cardId };
         const opening = nextJinnangWindow(events, i, root);
-        const targets: JinnangPublicCards["targets"] =
+        const targets: JinnangReactionView["targets"] =
           event.targetTiles === undefined
             ? { kind: "seat", ids: event.targetSeats }
             : { kind: "city", ids: event.targetTiles, fireWall: event.fireWall };
@@ -246,15 +260,14 @@ export function publicCardCues(
           rootSeq: opening === null ? null : opening.seq,
           responses: [],
           negatesRoot: false,
-          targets: publicTargets(root.cardId, targets),
+          targets: publicTargets(root.cardId, targets, tokens),
           stage: opening === null ? "played" : "waiting",
         };
-        show(jinnang, "root", opening === null);
-        break;
+        return show(jinnang, "root", opening === null);
       }
       case "reactionOpened":
         window = event.view;
-        if (window.kind === "jinnang") jinnang = publicJinnangCardsOf(window, event.seq);
+        if (window.kind === "jinnang") jinnang = publicJinnangCardsOf(window, event.seq, tokens);
         break;
       case "reactionAnswered": {
         if (event.spentCards === undefined) break;
@@ -265,7 +278,7 @@ export function publicCardCues(
           if (spent !== undefined) {
             if (spent.seat !== closing.ownerSeat || spent.cardId !== closing.cardId)
               throw new Error("拦检实际扣牌与响应窗不符");
-            show(
+            return show(
               {
                 ...publicInspectionOf(closing),
                 response: { seat: spent.seat, cardId: spent.cardId },
@@ -279,7 +292,8 @@ export function publicCardCues(
         }
         if (closing?.kind !== "jinnang" || jinnang === null) break;
         if (spent === undefined) {
-          if (closing.counter === undefined) show({ ...jinnang, stage: "played" }, null, true);
+          if (closing.counter === undefined)
+            return show({ ...jinnang, stage: "played" }, null, true);
           break;
         }
         const { seat, cardId } = spent;
@@ -291,22 +305,23 @@ export function publicCardCues(
           negatesRoot: !jinnang.negatesRoot,
           stage: opening === null ? "settling" : "waiting",
         };
-        show(jinnang, "response");
-        break;
+        return show(jinnang, "response");
       }
       case "jinnangVoided":
         if (event.result.kind === "whole" && jinnang !== null) {
-          show({ ...jinnang, stage: event.result.verdict }, null, true);
+          const result = show({ ...jinnang, stage: event.result.verdict }, null, true);
           jinnang = null;
+          return result;
         }
         break;
       case "jinnangRestored":
         if (jinnang !== null) {
-          show({ ...jinnang, stage: "restored" }, null, true);
+          const result = show({ ...jinnang, stage: "restored" }, null, true);
           jinnang = null;
+          return result;
         }
         break;
     }
-  }
-  return cues;
+    return undefined;
+  };
 }

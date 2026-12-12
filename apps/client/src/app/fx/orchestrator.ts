@@ -35,7 +35,10 @@ export function finishPresentation(): void {
 }
 
 /** 收回旧演出。吸附时可保留已结算的城况，离开对局时一并清空。 */
-export function dismissInFlightPresentation(strikes: "clear" | "align" = "clear"): void {
+export function dismissInFlightPresentation(snap?: {
+  keepStrike: boolean;
+  keepVerdict: boolean;
+}): void {
   useFxStore.getState().bankruptcyExit?.finish();
   useFxStore.setState({
     marchReadout: null,
@@ -50,8 +53,8 @@ export function dismissInFlightPresentation(strikes: "clear" | "align" = "clear"
     seals: [],
   });
   useFxStore.getState().setCitySettlement(null);
-  useFxStore.getState().alignStrikes(strikes === "clear");
-  useFxStore.getState().dismissPublicCards();
+  useFxStore.getState().alignStrikes(snap ?? "clear");
+  if (!snap?.keepVerdict) useFxStore.getState().dismissPublicCards();
   finishDuelSigns();
   useFxStore.getState().dismissTreasureExploration();
   for (const timer of delayedLineTimers) clearTimeout(timer);
@@ -75,12 +78,15 @@ export async function present(
     isCurrent = () => true,
     alignedMarches,
     strikeSignal = new AbortController().signal,
+    queuedAfter,
     publicCardsTiming = { readUntil: 0 },
     forVictory = false,
   }: {
     isCurrent?: () => boolean;
     alignedMarches?: ReadonlySet<number>;
     strikeSignal?: AbortSignal;
+    /** 城况可能已直接对齐到尚未播放的后续批。 */
+    queuedAfter?: (matches: (event: PresentationEvent) => boolean) => boolean;
     /** 同一队列跨批留出上一张牌的落定时间。 */
     publicCardsTiming?: { readUntil: number };
     forVictory?: boolean;
@@ -113,6 +119,17 @@ export async function present(
   /** 批内位次 i 之后是否还有全屏 overlay 事件(同步件延后判据;播放期零引擎读取,
    *  前视的是已提取的表现事件数组,ADR-0029 不变量①同域)。 */
   const overlayAheadFrom = (i: number) => events.slice(i + 1).some((e) => e.kind === "duelSigns");
+  // 城况对齐可能提前显示掷骰后的牌或回都恢复，分别用其事件身份核对先后。
+  const ahead = (i: number, matches: (event: PresentationEvent) => boolean) =>
+    events.some((next, index) => index > i && matches(next)) || queuedAfter?.(matches) === true;
+  const cardsAhead = (i: number) => {
+    if (!strikeSignal.aborted) return false;
+    const { publicCards } = useFxStore.getState();
+    return (
+      publicCards !== null &&
+      ahead(i, (next) => next.kind === "publicCards" && next.table === publicCards.table)
+    );
+  };
   const flushFlies = (defer: boolean) => {
     if (flyPend.size === 0) return;
     for (const [playerId, { cues, ...geometry }] of flyPend) {
@@ -165,18 +182,22 @@ export async function present(
       if (cardBeat !== undefined) await cardBeat;
       if (!canPlay()) break;
     }
-    // 先行吸附已展示同批末次城况，旧掷骰不能清掉其后的回都恢复。
+    if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
     if (
-      !strikeSignal.aborted &&
-      ((strike && ev.kind === "propertyChanged") ||
-        (!strike &&
-          (ev.kind === "diceRolled" ||
-            ev.kind === "treasureExploration" ||
-            (ev.kind === "publicCards" && ev.enter === "root"))))
+      (strike && ev.kind === "propertyChanged") ||
+      (!strike &&
+        (ev.kind === "diceRolled" ||
+          ev.kind === "treasureExploration" ||
+          (ev.kind === "publicCards" && ev.enter === "root")))
     ) {
       // 本次守城归账随上一行动退场，后续银两回到同一余额也不能复领该回执。
-      useFxStore.setState(({ strike }) => ({ strike: { pending: strike.pending, frame: null } }));
-      if (ev.kind === "diceRolled") useFxStore.getState().dismissPublicCards();
+      if (!strikeSignal.aborted)
+        useFxStore.setState(({ strike }) => ({ strike: { pending: strike.pending, frame: null } }));
+      else {
+        const { frame } = useFxStore.getState().strike;
+        if (frame && !ahead(i, (next) => next.strike === frame.strike))
+          useFxStore.setState(({ strike }) => ({ strike: { ...strike, frame: null } }));
+      }
     }
     switch (ev.kind) {
       case "cityIncome":
@@ -346,7 +367,7 @@ export async function present(
         if (forVictory) break;
         const cardBeat = waitForCardBeat();
         if (cardBeat !== undefined) await cardBeat;
-        if (!canPlay() || (strike && strikeSignal.aborted)) break;
+        if (!canPlay() || (strike && strikeSignal.aborted) || cardsAhead(i)) break;
         if (strike && ev.enter === "root") {
           await sink.showStrike(
             { strike, loss: null, stage: "source" },
@@ -392,6 +413,13 @@ export async function present(
       case "supplyRain": {
         const { playerId, x, y, amount, sound } = ev;
         const supply = ev.kind === "supplyRain";
+        // 卖家交割及紧接的收支各自归账，抵达才接下一笔。查阅或操作时直接对齐。
+        if (sound && sound !== "pay" && sound.sellerCash) {
+          flushFlies(deferSync);
+          if (!strikeSignal.aborted)
+            await sink.cashFly({ playerId, x, y, amount, arrivalCues: [sound] }, strikeSignal);
+          break;
+        }
         // 技能实收有自己的来源与触发时机，不能与前后的交易或另一项技能并账。
         const skill = sound && sound !== "pay" && sound.skill;
         if (skill) flushFlies(deferSync);
@@ -468,6 +496,7 @@ export async function present(
         break;
       }
       case "treasureExploration":
+        if (cardsAhead(i)) break;
         sink.showTreasureExploration(ev);
         break;
       case "bankruptCeremony":
@@ -480,6 +509,7 @@ export async function present(
       case "reactionOpened":
         break; // 错开公开指示线的时序标记。
       case "jinnangPlayed": {
+        if (cardsAhead(i)) break;
         // 同批合并了后续亮牌时就地画线，避免推迟到下一环。只有当前帧仍在场才能补发。
         const owner = useFxStore.getState().publicCards;
         const dispatchLines = () => {

@@ -1,7 +1,7 @@
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
-import { GameEngine } from "@dafung/core/engine/authority";
+import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
@@ -23,6 +23,7 @@ import { PUBLIC_CARDS } from "@app/fx/timings";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
+import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 
 const map = loadMap(guanzhongData);
 
@@ -108,6 +109,68 @@ it("识破先从拆牌人指回原席，再落废印，下一次行军收起整�
     clock.uninstall();
   }
 });
+
+it.each(["合批", "分批"])(
+  "横征和下一席投石%s对齐，旧牌不能顶替掷骰后的识破链",
+  async (delivery) => {
+    const game = match(false, true);
+    placePlayer(game, 0, 0);
+    placePlayer(game, 1, 0);
+    grantProperty(game, 0, "prop-liaodong", 1);
+    giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
+    giveJinnang(game, 1, ["识破诡计", "投石"]);
+    pinDice(game, "march", [2]);
+    const replica = seatReplicaForTest(game, 2);
+    const play = { type: "useJinnang", cardId: "投石" } as const;
+    const first: GameCommand[] = [
+      { type: "useJinnang", cardId: "横征暴敛" },
+      { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" },
+      { type: "respondReaction", seat: 0, use: false },
+      { type: "rollAndMove" },
+      { type: "endDecision" },
+    ];
+    const second: GameCommand[] = [
+      play,
+      { ...play, targets: [3] },
+      { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" },
+    ];
+    const fx = new SnapshotEffects(
+      () => ({ ...replica.snapshot, board: map.board }),
+      () => 2,
+    );
+    const clock = withGlobal(globalThis).install({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+    });
+    try {
+      for (const commands of delivery === "合批" ? [first.concat(second)] : [first, second]) {
+        const before = replica.snapshot;
+        const batch = commands.flatMap((command) => {
+          expect(game.submitCommand(command)).toBeUndefined();
+          return [...game.gameEvents];
+        });
+        applySeatEventsForTest(replica, game, 2, batch);
+        useNetStore.getState().pushEventBatch(replica.snapshot.events);
+        fx.play(before.players.map(({ position }) => position));
+      }
+      fx.alignMarch(0);
+      useFxStore.getState().alignStrikes("reduce");
+      await clock.tickAsync(4200);
+      expect(useFxStore.getState().publicCards?.table).toMatchObject({
+        root: { seat: 1, cardId: "投石" },
+        responses: [{ seat: 0, cardId: "识破诡计" }],
+        targets: { kind: "city", ids: [3] },
+        stage: "voided",
+      });
+      expect(useFxStore.getState().strike.frame).toMatchObject({
+        strike: { tileIndex: 3, cardId: "投石" },
+        stage: "voided",
+      });
+    } finally {
+      fx.resetEventFace();
+      clock.uninstall();
+    }
+  },
+);
 
 it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未采用的应答不亮牌", () => {
   const game = match(false, true);
@@ -280,15 +343,19 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
       if (frame !== null && !frame.leaving) frames.push({ at: performance.now(), frame });
     },
   );
-  function queue(command: Parameters<GameEngine["submitCommand"]>[0]) {
+  function queue(command: GameCommand) {
     const before = projectSeatSummary(game, 0);
     expect(game.submitCommand(command)).toBeUndefined();
-    useNetStore.getState().pushEventBatch(redactEvents(game.gameEvents, 0));
+    const events = redactEvents(game.gameEvents, 0);
+    const firstCash = events.findIndex((event) => event.kind === "cashChanged");
+    const income = firstCash < 0 ? [] : events.splice(firstCash);
+    useNetStore.getState().pushEventBatch(events);
     fx.play(
       before.players.map(({ position }) => position),
       null,
       before.pendingReaction,
     );
+    return income;
   }
   try {
     queue({ type: "useJinnang", cardId: "横征暴敛" });
@@ -298,7 +365,7 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     await clock.tickAsync(PUBLIC_CARDS.enterMs * 2);
     expect(frames).toHaveLength(3);
 
-    queue({ type: "respondReaction", seat: 1, use: false });
+    const income = queue({ type: "respondReaction", seat: 1, use: false });
     await clock.tickAsync(PUBLIC_CARDS.enterMs);
     expect(useFxStore.getState().jinnangLines).toEqual([]);
     expect(frames.map(({ frame }) => frame)).toMatchObject([
@@ -320,7 +387,21 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     for (const [index, { at }] of frames.slice(1).entries()) {
       expect(at - frames[index].at).toBeGreaterThanOrEqual(PUBLIC_CARDS.enterMs);
     }
+    // 横征生效后的收支另批吸附，未掷骰时仍可回看反识破和终判。
+    expect(income[0].kind).toBe("cashChanged");
+    setSnapPin(true);
+    useNetStore.getState().pushEventBatch(income);
+    fx.play(game.players.map(({ position }) => position));
+    await clock.tickAsync(4200);
+    expect(useFxStore.getState().publicCards?.table).toMatchObject({
+      responses: [{ seat: 1 }, { seat: 0 }],
+      stage: "restored",
+    });
+    queue({ type: "rollAndMove" });
+    await clock.tickAsync(0);
+    expect(useFxStore.getState().publicCards).toBeNull();
   } finally {
+    setSnapPin(false);
     unsubscribe();
     fx.resetEventFace();
     clock.uninstall();

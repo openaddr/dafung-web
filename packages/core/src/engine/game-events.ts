@@ -299,6 +299,8 @@ export interface TreasureTradedBody {
   sellerSeat: number;
   treasureId: string;
   price: number;
+  /** 交割时卖家已入账的余额，后续同批收支另计。 */
+  sellerCashAfter: number;
   /** 延后交割时，珍宝已随挂债一拍从卖家名下移出。 */
   fromReserve: boolean;
 }

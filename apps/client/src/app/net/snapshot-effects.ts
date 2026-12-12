@@ -10,6 +10,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import type { MarchInspection, MarchReadout, PresentationEvent } from "@app/fx/presentation";
+import type { StrikePlayback } from "@app/fx/city-strike";
 import { createCitySettlementCursor, type CitySettlementReadout } from "@app/fx/city-settlement";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { useFxStore } from "@app/fx/fxStore";
@@ -84,6 +85,8 @@ export class SnapshotEffects {
 
   /** 同拍交还棋子和触区，保留已走路径的最后一条公开读数。 */
   alignMarch(seat: number): void {
+    // 棋子可能已落位，补给铜钱仍在途中。先结清该席，再放开操作。
+    this.alignSupplies(seat);
     const { id } = this.getPresentationState().players[seat];
     if (!isMarching(id)) return;
     let latest: MarchReadout | null = null;
@@ -100,14 +103,16 @@ export class SnapshotEffects {
     abandonMarch(id);
   }
 
-  /** 主动查阅时交接实收，停止待发和仍在飞的补给。 */
-  alignSupplies(): void {
-    const pending = useFxStore.getState().pendingSupplies;
+  /** 落地操作只交接相关席位的补给，主动查阅时交接全部。 */
+  alignSupplies(seat?: number): void {
+    const pending = useFxStore
+      .getState()
+      .pendingSupplies.filter((supply) => seat === undefined || supply.seat === seat);
     if (pending.length === 0) return;
     for (const chunk of this.queued) {
       for (const { seat } of pending) chunk.alignedMarches.add(seat);
     }
-    this.fxSink.discardSupplies();
+    this.fxSink.discardSupplies(pending);
   }
 
   /** 起签印(#188 第 1 步):本端人类座位进入 Roll 等待态时,在行军者脚下钤「签」印——
@@ -226,6 +231,11 @@ export class SnapshotEffects {
       this.cursors,
       previousInspection,
       previousReaction,
+      useFxStore
+        .getState()
+        .strike.pending.filter(
+          (row) => row.kind === "treasureTraded" || row.kind === "sellerChange",
+        ),
     );
     // 快速放行和当场拦停都先撤掉旧批的在途前缀与暂驻提示。余段随后从暂驻城预锚。
     if (
@@ -246,7 +256,7 @@ export class SnapshotEffects {
         .strike.pending.find(
           (row) => row.kind === "cityIncome" && row.complete && row.round === victory?.round,
         );
-      if (income && lastTurnStart < 0) presentation.unshift(income);
+      if (income?.kind === "cityIncome" && lastTurnStart < 0) presentation.unshift(income);
       this.cancelQueuedPlayback(victory === undefined ? "immediate" : "fade");
       finishPresentation();
       abandonAllMarches();
@@ -262,14 +272,16 @@ export class SnapshotEffects {
         pendingSupplies: [...pendingSupplies, ...supplies],
       }));
     }
-    const pending =
-      gameOver?.reason === "aborted"
-        ? []
-        : presentation
-            .filter((row) => row.kind === "cityIncome" || row.kind === "strikeResult")
-            .filter(
-              (row) => !gameOver || row.kind === "cityIncome" || row.loss?.origin === "burning",
-            );
+    const pending: StrikePlayback["pending"][number][] = [];
+    if (gameOver?.reason !== "aborted") {
+      for (const row of presentation) {
+        if (row.kind === "cityIncome") pending.push(row);
+        if (row.kind === "strikeResult" && (!gameOver || row.loss?.origin === "burning"))
+          pending.push(row);
+        if (row.kind === "cashDelta" && row.sound && row.sound !== "pay" && row.sound.sellerCash)
+          pending.push(...row.sound.sellerCash);
+      }
+    }
     if (pending.length > 0) {
       useFxStore.setState(({ strike }) => ({
         strike: { ...strike, pending: [...strike.pending, ...pending] },
@@ -374,6 +386,12 @@ export class SnapshotEffects {
       isCurrent: () => !chunk.voided,
       alignedMarches: chunk.alignedMarches,
       strikeSignal: chunk.strikeSignal,
+      queuedAfter: (matches) => {
+        for (const next of this.queued) {
+          if (next !== chunk && !next.voided && next.events.some(matches)) return true;
+        }
+        return false;
+      },
       publicCardsTiming: this.publicCardsTiming,
     });
   }
@@ -390,28 +408,37 @@ export class SnapshotEffects {
     abandonAllMarches();
     const fx = useFxStore.getState();
     let march: MarchReadout | null = null;
-    let cards: PublicCardsCue | null = null;
+    // 没有新行动时沿用已落定的识破链；掷骰和寻宝显式收牌。
+    let cards: PublicCardsCue | null | undefined;
     let settlement: CitySettlementReadout | null = null;
     let keepStrike = false;
     for (const chunk of backlog) {
       for (const event of chunk.events) {
         if (event.kind === "publicCards") {
           cards = event;
-          if (event.enter === "root") march = null;
-          keepStrike = event.strike !== undefined;
+          if (event.enter === "root") {
+            march = null;
+            keepStrike = false;
+          }
         }
         if (event.kind === "diceRolled" || event.kind === "treasureExploration") {
           cards = null;
           march = null;
           keepStrike = false;
         }
-        if (event.kind === "strikeResult" || event.kind === "cityIncome") keepStrike = true;
+        if (event.kind === "strikeResult") keepStrike = true;
         if (event.kind === "marchReadout") march = event.readout;
         if (event.kind === "citySettlement") settlement = event.readout;
       }
     }
     fx.settlePublicCards(backlog.flatMap((chunk) => chunk.publicCards));
-    dismissInFlightPresentation(keepStrike ? "align" : "clear");
+    const prior = fx.publicCards?.table;
+    const keepVerdict =
+      cards === undefined &&
+      prior?.kind === "jinnang" &&
+      (prior.stage === "voided" || prior.stage === "failed" || prior.stage === "restored");
+    if (keepVerdict && fx.publicCards?.strike) keepStrike = true;
+    dismissInFlightPresentation({ keepStrike, keepVerdict });
     fx.setCitySettlement(settlement);
     if (march !== null)
       fx.setMarchReadout(march.stage === "arrived" ? { ...march, aligned: true } : march);
