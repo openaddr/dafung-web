@@ -118,6 +118,50 @@ end+=text(Z,Y+70,shield?'盾 6 → '+focus.sh:read(prev,lv)+' → '+read(focus.h
 if(v!==2)panel=text(x0,204,'锦囊',14,gold)+['识破诡计','冲车','修缮'].map((s,i)=>rect(B+15,218+i*30,W-B-30,36,'#e9d7b3','#896d41')+text(x0,240+i*30,s,14,ink)).join('')
 hint=place+'　'+desc+'　'+labels
 }
+function peaks(){
+const duel=branch===1||branch===4,ruin=branch===2,cap=branch===3,tie=branch===4,repeat=tie&&t>2.15,C=v===2?W/2:v===1?B/2:x,cy=v===2?H/2:v===1?214:177,unit=v===0?.72:1,final=t>=(tie?3.04:1.8),z=duel?0:ramp(.32,.72),dim=v===2?.92:v===1?.42:0
+if(duel){cash[0]='15000';cash[1]='15000';if(tie)cash[2]='15000'}
+title=duel?'决胜拼点':ruin?'清算结束':'魏  ·  投石'
+desc=duel?final?'魏  ·  富甲天下':repeat?'并列者重掷':tie&&t>=1.25?'蜀  ·  略胜一筹':'身价并列':ruin?'蜀  ·  破产':'晋阳'+(t<.84?'  ·  蜀':cap?'  ·  都城零防':'  ·  吴')
+status=duel?(final?'终局':tie&&!repeat&&t>1.25?'平局':''):cap&&t>.9?'蜀  −1825':!ruin&&t>.94?'吴累计伤害最高':''
+panel=text(x0,211,'本轮 · 结算',15,gold)+ln(B+22,225,W-22,225,'#86683c')+text(x0,258,duel?'身价  15000':ruin?'城池回到无主':'长安   晋阳   幽州',14)
+hint=title+'　'+desc+'　'+status
+if(!duel){
+cities[1].capital=cap||(ruin&&t<1.12)
+cities[1].hp=ruin?40:t<.4?2:t<.95||cap?0:40
+if(ruin&&t>1.12)for(let a of cities)if(a.s===1)a.s=-1
+if(!cap&&!ruin&&t>.95)cities[1].s=2
+impact=circ(x,y-4,33,'none',t<.88?red:gold,2.4)
+if(ruin){cash[1]=t>1.8?'出局':'0';if(t>1.8)pawns[1]=4}
+if(t>2.12&&!ruin){
+cash[0]=cap?'+1835':'+172';if(cap)cash[1]='−1825';else cash[2]='+108'
+}
+if(t>1.72&&t<2.12&&!ruin){let k=ramp(1.72,2.12);for(let j of cap?[0]:[0,2])end+=circ(x+(B/N*(j+.5)-x)*k,y+(22-y)*k-22*Math.sin(k*Math.PI),7,gold,ink,1.6)}
+}
+if(duel||t>.43&&t<(ruin?2.66:1.74)){
+const easeIn=duel?ramp(0,.22):ramp(.43,.74),q=1-(1-easeIn)**3
+let art=''
+if(duel){
+const n=tie&&!repeat?3:2
+art+=rect(-157,-80,314,160,'#191817','#90754c',9)+text(0,-55,repeat?'重掷':'决胜拼点',15,gold)
+for(let i=0;i<n;i++){
+const X=(i-(n-1)/2)*92,k=repeat?t-2.15:t,shown=k>(repeat?.32:.5)+i*.13
+const val=repeat?[6,3][i]:tie?[5,4,2][i]:[6,4][i]
+const tieOn=tie&&!repeat&&t>=1.25,win=final&&i===0
+art+=rect(X-32,-41,64,88,win?'#ffda81':final||tieOn&&i===2?'#827765':'#e6d1a5',win?paper:'#8c7759',5)+seal(X,-23,i,23)+text(X,27,shown?val:1+(Math.floor(k*20)+i)%6,32,ink)
+if(tieOn&&i===1)art+=tag(X+23,17,'+1',gold,36)
+}
+art+=text(0,70,final?'魏  ·  富甲天下':tie&&!repeat&&t>=1.25?'平  ·  魏、蜀重掷':'',15,gold)
+}else{
+art+=rect(-136,-54,272,108,'#201c18',gold,6)+rect(-131,-49,262,98,'none','#6e5730',4)
+art+=text(0,-25,ruin?'蜀  ·  破产':cap?'晋阳  ·  都城失守':'晋阳  ·  攻陷',15,gold)
+if(ruin){let angle=87*ramp(.56,1.44);art+='<g transform="rotate('+angle+' -23 24)">'+ln(-23,24,-23,-14,paper,2)+seal(-7,0,1,27)+'</g>'+text(48,10,t>1.12?'出局':'',18,paper)+text(0,42,t>1.15?'所辖城池归还无主':'',13)}
+else art+=seal(-52,3,1,27)+text(0,9,cap?'0 防':'→',19,paper)+(cap?text(54,8,'保旗',14,gold):t>.94?seal(52,3,2,27):'')+text(0,40,t>.94?cap?'蜀  −1825 两':'吴累计伤害最高':'破防',14,paper)
+}
+finale+=`<g opacity="${q}"><rect width="${W}" height="${H}" fill="#0c0e10" opacity="${dim}"/><g transform="translate(${C} ${cy+(1-q)*20}) scale(${unit*(.94+.06*q)})">${art}</g></g>`
+}
+if(duel&&t>=(tie?3.48:2.68))finale=rect(0,0,W,H,'#181c1c')+rect(48,50,W-96,H-100,'#e6d1a5','#c19e50')+seal(W*.33,141,0,65)+text(W*.33,213,'天下归一',26,ink)+text(W*.33,250,'富甲天下  ·  15000 两',16,ink)+text(W*.67,107,'终榜',20,ink)+text(W*.67,150,'魏     15000',16,ink)+text(W*.67,188,'蜀     15000',16,ink)+text(W*.67,224,tie?'吴     15000':'吴       5230',16,ink)+rect(W*.67-69,261,138,44,ink)+text(W*.67,289,'再战一局',16,paper)
+}
 if(kind==='march')march()
 if(kind==='chain')chain()
 if(kind==='city')city()
@@ -144,7 +188,7 @@ out+=text(x0,78,title,17,gold)+ln(B+14,94,W-14,94,'#85683b',1)+text(x0,122,desc,
 out+=rect(B+10,H-53,W-B-20,42,'#453527','#977648',5)+text(x0,H-26,'锦囊    珍宝    技能',14,paper)+finale
 return {W,H,hint,art:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="WenQuanYi Zen Hei, sans-serif"><defs><radialGradient id="field"><stop stop-color="#57604e"/><stop offset="1" stop-color="#293331"/></radialGradient></defs>${out}</svg>`}
 }
-const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["避让叠牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废","原牌与五张识破"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2]}
+const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["避让叠牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废","原牌与五张识破"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2],"peaks":["关键时刻",["原位","半幅","全场"],["攻陷","决胜拼点","破产","都城零防","平局重掷"],3.9]}
 const el=id=>document.getElementById(id),url=new URL(location.href),keys=Object.keys(tabs)
 let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):keys[0],variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
 el('kind').replaceChildren(...keys.map(k=>new Option(tabs[k][0],k)));el('kind').value=mode
