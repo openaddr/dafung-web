@@ -47,7 +47,7 @@ route.forEach((s,i)=>{const Y=193+i*32;if(i)panel+=ln(B+32,Y-28,B+32,Y-6,gold);p
 hint=desc+'　'+status
 }
 function chain(){
-const rock=branch>=3,voided=[1,4].includes(branch),back=branch===0,open=voided||back,src=rock?1:0,first=rock?'投石':'火烧连营',resolve=back?2.86:open?1.93:.88,settled=t>=resolve,hit=settled&&!voided,targets=rock?[1]:[0,1,2],list=[[first,0,0],['识破诡计',1,1.08],['识破诡计',0,2.07]].slice(0,back?3:open?2:1).filter(p=>p[2]<=t)
+const dense=branch===5,rock=branch===3||branch===4,voided=[1,4,5].includes(branch),back=branch===0,open=voided||back,src=rock?1:0,first=rock?'投石':'火烧连营',resolve=dense?3.45:back?2.86:open?1.93:.88,settled=t>=resolve,hit=settled&&!voided,targets=rock?[1]:[0,1,2],list=dense?Array.from({length:6},(_,i)=>[i?"识破诡计":first,i%2,i*.59]).filter(p=>p[2]<=t):[[first,0,0],['识破诡计',1,1.08],['识破诡计',0,2.07]].slice(0,back?3:open?2:1).filter(p=>p[2]<=t)
 cities[0].s=1;cities[2].s=2;cities[2].capital=false;pawns[0]=19
 if(rock){cities[1].lv=3;cities[1].hp=20;cities[1].sh=hit?3:6}
 let [sx,sy]=loc(pawns[0]),[tx,ty]=loc(src),f=ramp(.18,.52)
@@ -65,8 +65,21 @@ const ask=open&&!settled&&list.length===2&&back
 panel+=text(x0,188,ask?'可用锦囊  ·  1':'锦囊',14,gold)
 ;['识破诡计','冲车','修缮'].forEach((s,i)=>{panel+=rect(B+16,201+28*i,W-B-32,32,i===0&&ask?'#ffe3a0':'#ae9e83',ink)+text(x0,222+28*i,s,14,ink)})
 if(ask)panel+=text(x0,311,'不出        出牌',14,gold)
+if(dense&&v!==0){hint='高密度对照请切到 A';end+=tag(B/2,H/2,'六张叠牌请看 A',paper,142);return}
 if(v===1)end+=rect(16,H-74,B-32,62,'#151a1d','#b28f53',8)
 list.forEach(([name,id,start],i)=>{
+if(v===0){
+ const num=list.length,step=Math.min(75,(Math.min(B-50,330)-84)/Math.max(1,num-1)),shift=ease(ramp(list[num-1][2],list[num-1][2]+.24))
+ const mid=num===1?0:((num-2)*Math.min(75,(Math.min(B-50,330)-84)/Math.max(1,num-2))*(1-shift)+step*(num-1)*shift)/2
+ const gap=num<3?step:(Math.min(75,(Math.min(B-50,330)-84)/(num-2))*(1-shift)+step*shift)
+ const k=ease(ramp(start,start+.26)),X=(B/2-mid+i*gap-42)*k+(id*B/N+6)*(1-k),Y=(H-111)*k+4*(1-k)
+ const dead=settled&&(list.length-1-i)%2===1
+ end+=rect(X,Y,84,102,dead?'#564a3e':'#f4e2b4',gold,5)+rect(X+4,Y+4,76,94,'none','#82552c',2)+seal(X+19,Y+18,id,21)
+ Array.from(name).forEach((char,n)=>{end+=text(X+19,Y+45+16*n,char,15,dead?paper:ink)})
+ end+=circ(X+56,Y+54,17,'#453b32','#b48942',1.5)+text(X+56,Y+61,i?'识':rock?'石':'火',19,gold)
+ if(dead)end+=rect(X+23,Y+33,23,26,'#a52e23',paper,3)+text(X+34,Y+52,'废',16)
+ return
+}
 const k=ease(ramp(start,start+.26)),w=v===0?92:128,h=v===0?67:40,CX=(v===0?B/2+(i-(list.length-1)/2)*79:v===1?B/2+(i-1)*148:tx+(rock?14:-4)),CY=v===0?213:v===1?H-43:174+i*45
 const X=CX-w/2+(id*B/N+28-CX)*(1-k),Y=CY-h/2+(23-CY)*(1-k)
 const dead=settled&&((list.length-1-i)%2===1),stroke=dead?'#a57463':i===0?gold:'#cbb791'
@@ -131,7 +144,7 @@ out+=text(x0,78,title,17,gold)+ln(B+14,94,W-14,94,'#85683b',1)+text(x0,122,desc,
 out+=rect(B+10,H-53,W-B-20,42,'#453527','#977648',5)+text(x0,H-26,'锦囊    珍宝    技能',14,paper)+finale
 return {W,H,hint,art:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="WenQuanYi Zen Hei, sans-serif"><defs><radialGradient id="field"><stop stop-color="#57604e"/><stop offset="1" stop-color="#293331"/></radialGradient></defs>${out}</svg>`}
 }
-const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["原位亮牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2]}
+const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["避让叠牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废","原牌与五张识破"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2]}
 const el=id=>document.getElementById(id),url=new URL(location.href),keys=Object.keys(tabs)
 let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):keys[0],variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
 el('kind').replaceChildren(...keys.map(k=>new Option(tabs[k][0],k)));el('kind').value=mode
