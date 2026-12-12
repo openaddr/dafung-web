@@ -1,11 +1,5 @@
-// 表现事件(Wave1 统一表现事件流):把「一次引擎推进 / 一次快照 diff」翻译成
-// 与介质无关的判别联合。为什么要有这一层:此前单机(orchestrator.playStepEffects)
-// 与联机(online.playSnapshotEffects)各自拼装"骰子→行军→浮字→横幅"链,形状完全
-// 不同且已发生漂移(联机缺破产表现)。统一成事件数组后:
-//   - 提取器(local/online 两个 adapter)只负责"发生了什么"(纯数据);
-//   - 播放器 present() 只负责"按什么顺序怎么播"(消费 FxSink);
-//   - FxSink 收窄 audio/dice/fxStore/march 四个能力,生产 adapter 组装单例,
-//     测试用 createMemorySink() 录制调用断言顺序与内容(ADR-0006 预留位)。
+// 单机和联机共用 event-extract.ts，从座位事件批提取表现事件。
+// present() 按顺序播放，测试可用 createMemorySink() 记录 FxSink 调用。
 // 指示线、印章和铜钱的坐标在提取期写入事件，依赖提取时刻的玩家状态。
 // atTile 仅保留语义信息供测试断言。
 import type { BoardPos } from "@dafung/core/engine/board";
@@ -225,10 +219,7 @@ export type PresentationEvent =
   | { kind: "sound"; event: SoundEvent }
   | { kind: "cityDamageSound"; event: CityDamageSound; fireWallCue?: CashArrivalCue }
   | { kind: "cityBurned"; tileIndex: number; actualDamage: number }
-  /** 城池宣告(ADR-0015):扩军/易主的可播放信号,字段 = 引擎结算留痕
-   *  (PropertyChangeTrace)原样透传。消费端双路:sink.announceTileChange 经 fxStore
-   *  下发 nonce 驱动 Tile 重播宣告动画;与 sealStamped 等"浮层印"不同,宣告动效
-   *  (印重钤/楼生长/易主流光)锚在 Tile 本体,须由 Tile 订阅重播而非 FxLayer 叠加。 */
+  /** 根据城池结算事件与座位视图提取等级和归属变化，驱动沙盘城池演出。 */
   | ({ kind: "propertyChanged"; sound?: "upgrade" | CityDamageSound | null } & PropertyChangeTrace);
 
 /** propertyChanged 事件的独立类型(FxSink.announceTileChange 的窄签名用)。 */

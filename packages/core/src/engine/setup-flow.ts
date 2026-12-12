@@ -1,9 +1,4 @@
-// 开局域(#324,ADR-0019 委托式拆分):国号设定(setGuohao)、抽签排选都顺序
-// (beginCapitalSelection)、AI/服务器代选都步进(aiSetupStep/aiSetupStepFor)、选都
-// (pickCapital)、滚换候选(rollOfferedCapitals)与入局收尾(finishSetup)。
-// 域逻辑=自由函数,首参接 GameEngine 直接读写引擎状态;GameEngine 侧保留同名公共
-// 方法薄委托(authority.ts「开局:Setup」区段),aiChooseCapital/pickCapitalInternal/
-// skipCurrentDraftPick 域内自洽不留壳。
+// 预设国号由房间按座次处理重名，引擎补齐留空的座位。
 // 开局依次使用同一骰流分配国号、排列座位和生成候选。选都顺序与候选随 rngState
 // 序列化，供联机和恢复继续使用。
 import type { GameEngine } from "./authority";
@@ -12,30 +7,12 @@ import { GUOHAO_POOL } from "./theme";
 import { JINNANG_STARTING_HAND, buildJinnangDeck } from "./jinnang";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { createTreasureDeck } from "./treasures";
-import { isSingleCjk } from "./constants";
 import { formatMoney } from "./money";
 import { beginGameEventBatch, emitGameEvent } from "./game-events";
 import { seatHoldingOf } from "../protocol/seat-record";
 import { createPropertyHolding } from "./defense";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import type { TileDef } from "./board";
-
-/** 设置某座位的国号(单汉字);非法/冲突清空拒绝。 */
-export function setGuohao(g: GameEngine, seatIndex: number, char: string): boolean {
-  if (g.setupPhase !== "Guohao") return false;
-  if (seatIndex < 0 || seatIndex >= g.players.length) return false;
-  const trimmed = char.trim();
-  // 单个 CJK 字
-  const isCjk = isSingleCjk(trimmed);
-  if (!isCjk) return false;
-  // 冲突检查(其他座位已用)
-  for (let i = 0; i < g.players.length; i++) {
-    if (i !== seatIndex && g.players[i].guohao === trimmed) return false;
-  }
-  g.players[seatIndex].guohao = trimmed;
-  g.usedGuohao.add(trimmed);
-  return true;
-}
 
 /** 补齐空国号，抽签排定选都顺序并生成首位候选。 */
 export function beginCapitalSelection(g: GameEngine): void {

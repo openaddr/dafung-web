@@ -48,7 +48,7 @@ TypeScript + Vite + React 三国大富翁：公共逻辑在 `packages/core/`，�
 2. **GameEngine player-agnostic**:引擎只知道 `activeIndex`,不关心屏幕前是谁;不写 `if (player.isLocal)`。
 3. **所有状态变更走引擎公共方法**,不直接改属性——服务器可审计/序列化每次操作。
 4. **LocalController 是单机专用层**;联机走 `online.ts`;两者共享 `controller.ts` 基类。controller 不加引擎假设:引擎要做新事,先加引擎方法,controller 只调用。
-5. **序列化友好**:需同步的状态无函数、无循环引用、无 DOM 引用;联机状态通路=引擎产出的类型化事件批(唯一状态下行,快照只作重连锚,ADR-0020)。
+5. **序列化友好**:需同步的状态无函数、无循环引用、无 DOM 引用;对局按席交付，日常推进只用引擎事件批，摘要用于首连、重连与校准。见[同步模型](./docs/explanation/联机架构.md#5-同步模型)。
 6. **交互类 UI 组件必须收口 shadcn/Base UI**(取无头行为层、套水墨皮,不手搓交互语义);shadcn 变量经 `app.css` 桥接 `--color-*` token,**配色单源仍是 `core/theme.ts`**。附表与豁免见 [组件收口](./docs/design/组件收口.md)。
 7. **状态表达原则**(DESIGN §4.6):能用 UI 状态变化(边框/色彩/位移/光圈)标识的,不加文字标牌。
 8. **模块治理(常设)**:源文件单一主题、文件名必须是具体领域词——笼统聚合桶(game/utils/helpers/types 式)禁止,词汇表 `_Avoid` 词不上文件名;引擎壳 `authority.ts` 行数与内容禁区由 `scripts/check-core-purity.ts` 断言强制;拆分配方见 [ADR-0019](./docs/adr/0019-module-governance-principle.md)。

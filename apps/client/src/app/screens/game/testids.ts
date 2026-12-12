@@ -61,8 +61,6 @@ export const TESTIDS = {
   settingsHome: "settings-home",
   /** 从座位视图回读，通过座位意图切换本席托管。 */
   settingsAutopilot: "settings-autopilot",
-  /** 属性浮签内容件(Tip 组件的 Popup;长按/聚焦同签)。 */
-  attrTip: "attr-tip",
 
   // ── 战报弹窗──
   logDrawer: "log-drawer",
@@ -149,7 +147,6 @@ export const TESTIDS = {
   jinnangTargetCard: "jinnang-target-card",
   /** 架尾计数章:.many 压缩态显示,点按切换持续全展;计数含锦囊与技能。 */
   jinnangSpreadBadge: "jinnang-spread-badge",
-  diceFace: "dice-face",
   /** 决策卷轴内的操作按钮。 */
   actionButton: (action: string) => `action-${action}` as const, // action-buy / action-skip / …
 

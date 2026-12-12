@@ -635,14 +635,15 @@ describe("锦囊目标段(T3)", () => {
       damageRanking: [],
     });
     expect(victim.properties.some((h) => h.propertyId === loseTile.propertyId)).toBe(false);
-    const trace = e.propertyChanges[e.propertyChanges.length - 1];
-    expect(trace).toEqual({
-      tileIndex: loseTile.index,
-      level: 1,
-      ownerColorIndex: attacker.colorIndex,
-      levelChanged: false,
-      ownerChanged: true,
-    });
+    expect(e.gameEvents.filter(({ kind }) => kind === "assetTransferred")).toMatchObject([
+      {
+        seat: victimSeat,
+        propertyId: loseTile.propertyId,
+        toSeat: e.activeIndex,
+        holding: { level: 1, defense: 40 },
+        conquest: "fireWall",
+      },
+    ]);
     // 都城打空即停(absorbed):持仓恒在、防御 0
     expect(e.findOwner(capId)).toBe(victim);
     expect(victim.properties.find((h) => h.propertyId === capId)).toMatchObject({

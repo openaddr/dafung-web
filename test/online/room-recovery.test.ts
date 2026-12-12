@@ -8,6 +8,7 @@
 // 实测 8.0s(2026-10-30)——按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
 // 其余两例轻,常驻默认池。
+import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -58,7 +59,7 @@ async function playingRoom(reg: RoomRegistry): Promise<string> {
 
 /** 托管全场后经注入时钟泵到终局:fireAll 推进 guard 续链/看门狗,直到 GameOver。
  *  #580 泵法:托管链 2s/步全部经 ManualRoomClock 定时,fireAll 逐拍放行,步间延续
- *  (microtask)在 sleep(2) 的宏任务间隙跑完——setAutoPilot 已 fire-and-forget,
+ *  (microtask)在 sleep(2) 的宏任务间隙跑完——托管提交后驱动链在后台推进,
  *  全程零 await 整链,与生产「命令步间落地」同一通路。 */
 async function pumpToGameOver(
   reg: RoomRegistry,
@@ -98,7 +99,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         const e1 = () => reg1.get(roomId)!.engine!;
         // 推进半局:托管当前决策归属座位,链在另一真人的决策点停——真实「进行中」存档点
         const firstOwner = e1().decisionOwner;
-        await reg1.setAutoPilot(roomId, firstOwner, true);
+        await submitAutopilot(reg1, roomId, firstOwner, true);
         const other = 1 - firstOwner;
         expect(e1().phase).toBe("Playing");
         expect(e1().isOver).toBe(false);
@@ -119,8 +120,8 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         expect(JSON.stringify(restored.engine!.snapshot())).toBe(JSON.stringify(e1().snapshot()));
 
         // 双路续跑:A=原进程继续,B=恢复进程继续——同一存档点出发,终态一致
-        await reg1.setAutoPilot(roomId, other, true);
-        await reg2.setAutoPilot(roomId, other, true);
+        await submitAutopilot(reg1, roomId, other, true);
+        await submitAutopilot(reg2, roomId, other, true);
         await pumpToGameOver(reg1, roomId, clock1);
         await pumpToGameOver(reg2, roomId, clock2);
         expect(comparable(restored.engine!.snapshot())).toBe(comparable(e1().snapshot()));
@@ -145,8 +146,8 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
           clock,
         });
         const roomId = await playingRoom(reg1);
-        await reg1.setAutoPilot(roomId, 0, true);
-        await reg1.setAutoPilot(roomId, 1, true);
+        await submitAutopilot(reg1, roomId, 0, true);
+        await submitAutopilot(reg1, roomId, 1, true);
         await pumpToGameOver(reg1, roomId, clock);
         const finalSnap = reg1.get(roomId)!.engine!.snapshot();
 
@@ -183,7 +184,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         throw new Error("房间保存中断");
       });
       try {
-        await expect(registry.setAutoPilot(roomId, 1, true)).rejects.toThrow("房间保存中断");
+        await expect(submitAutopilot(registry, roomId, 1, true)).rejects.toThrow("房间保存中断");
       } finally {
         fail.mockRestore();
       }
@@ -195,7 +196,7 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       expect(archived).toEqual(savedLog);
       expect(archived).toEqual(restored.engine!.log);
       expect(snapshotsAtArchive[0]?.some((line) => line.category === "room")).toBe(true);
-      await rebooted.setAutoPilot(roomId, 1, true);
+      await submitAutopilot(rebooted, roomId, 1, true);
       expect(archived.slice(savedLog.length)).toContainEqual(
         expect.objectContaining({
           category: "room",
@@ -239,6 +240,27 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("两名电脑选都之间解散房间，下一步不会重新写出已删除的存档", async () => {
+    const clock = new ManualRoomClock();
+    const persistence = new MemoryRoomPersistence();
+    const registry = new RoomRegistry(persistence, undefined, undefined, { clock, botStepMs: 1 });
+    const { room, token } = registry.createRoom({
+      seatCount: 3,
+      botIdx: new Set([1, 2]),
+      hostConfig: { seed: 5 },
+      guohao: "魏",
+    });
+    registry.setMap(room.roomId, "guanzhong", token, VALID_MAP_IDS);
+    const started = registry.startGame(room.roomId, token, undefined, testMapProvider);
+    expect(room.engine!.currentDraftIndex).toBe(1);
+    expect(clock.size).toBe(1);
+    registry.dismissRoom(room.roomId, token);
+    clock.fireAll();
+    await Promise.resolve();
+    expect(persistence.exists(room.roomId)).toBe(false);
+    await started;
   });
 
   it("恢复真人提交后的交接点会继续原生 bot 出牌，原座重发取得原回执", async () => {
@@ -302,6 +324,28 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     expect(await rebooted.submitFromSeat(roomId, 0, submission)).toEqual(accepted);
   });
 
+  it("文件名与房间码不符时，告警并保留原文件，不会重复恢复同一房间", () => {
+    const dir = tmpDir("mismatched-room");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const persistence = new FileRoomPersistence(dir);
+      const { room } = new RoomRegistry(persistence).createRoom({
+        seatCount: 2,
+        botIdx: new Set(),
+        hostConfig: {},
+      });
+      writeFileSync(join(dir, "copy.json"), JSON.stringify(persistence.load(room.roomId)));
+      const registry = new RoomRegistry(persistence);
+      expect(registry.restoreAll(testMapProvider)).toBe(1);
+      expect(registry.get(room.roomId)).toBeDefined();
+      expect(persistence.exists("copy")).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("copy.json"));
+    } finally {
+      warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("损坏文件跳过:坏 JSON 走 persistence 跳过通道;结构损坏跳过并移除;好房间照常恢复", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const dir = tmpDir("corrupt");
@@ -310,9 +354,9 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
       const reg1 = new RoomRegistry(persistence);
       const created = reg1.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
       const goodId = created.room.roomId;
-      // 形态①:整文件坏 JSON(persistence 层 load/listIds 跳过 + 告警,文件保留)
-      writeFileSync(join(dir, "ZZZZ.json"), "{ not json", "utf-8");
-      expect(persistence.load("ZZZZ")).toBeNull();
+      // 形态①:整文件坏 JSON(load 跳过并告警，文件保留)
+      writeFileSync(join(dir, "invalid.json"), "{ not json", "utf-8");
+      expect(persistence.load("invalid")).toBeNull();
       // 形态②:JSON 合法但快照存在而缺 mapId(room 层 hydrate 抛 → 跳过并移除)
       persistence.save({
         roomId: "BROK",
@@ -327,14 +371,14 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         mapId: null,
         snapshot: {},
       } as unknown as RoomRecord);
-      expect(persistence.listIds().sort()).toEqual(["BROK", goodId].sort()); // ZZZZ 不入列
+      expect(persistence.listIds().sort()).toEqual(["BROK", "invalid", goodId].sort());
 
       const reg2 = new RoomRegistry(persistence);
       expect(reg2.restoreAll(testMapProvider)).toBe(1); // 只恢复好房间
       expect(reg2.get(goodId)).toBeDefined();
       expect(reg2.get("BROK")).toBeUndefined(); // 结构损坏:跳过
       expect(persistence.exists("BROK")).toBe(false); // 且移除记录文件
-      expect(persistence.exists("ZZZZ")).toBe(true); // 坏文件原样保留(不静默吞)
+      expect(persistence.exists("invalid")).toBe(true); // 坏文件原样保留(不静默吞)
       expect(warn.mock.calls.length).toBeGreaterThanOrEqual(2); // 两条损坏通道都告警过
     } finally {
       warn.mockRestore();

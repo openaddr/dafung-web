@@ -1,4 +1,4 @@
-// 棋盘氛围层(ADR-0039):状态驱动的 HTML 合成层，绘制选都候选、自机微光和回合方金环。
+// 棋盘氛围层(ADR-0039):状态驱动的 HTML 合成层，绘制本席微光和回合方金环。
 // 动画只走 transform/opacity(Blink 对 HTML 元素的可合成
 // 属性走合成器线程,主线程零逐帧参与),与棋盘 SVG 分野——SVG 子元素逐帧变动令整张
 // SVG 每帧重算(layout+restyle),是低端 WebView 掉帧根因(ADR-0039 归因)。
@@ -13,13 +13,12 @@
 import { memo, useRef, type ReactNode } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
-import { TILE_SCALE } from "./city-scene";
 import { useBoardMatrixSync } from "./boardHost";
 import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
 import "./ambient.css";
 
-/** 将城池或棋子的独立光晕盒定位到世界坐标。 */
+/** 将棋子光晕定位到世界坐标。 */
 function AmbAnchor({
   x,
   y,
@@ -62,8 +61,6 @@ interface AmbientLayerProps {
   mineId?: string;
   /** 行军动画接管中的玩家 id。 */
   skipTokenIds?: ReadonlySet<string>;
-  /** 选都期本地可选集(架构体检 B 批:候选脉冲出底板,金盘+描边金环呼吸挂本层)。 */
-  selectableTiles?: ReadonlySet<number>;
   /** setup 阶段未选都不显示棋子装饰。 */
   setupUnselected: boolean;
   /** 棋盘 svg 根(矩阵同步的 viewBox/尺寸真源)。 */
@@ -76,7 +73,6 @@ export const AmbientLayer = memo(function AmbientLayer({
   activePlayerId,
   mineId,
   skipTokenIds,
-  selectableTiles,
   setupUnselected,
   svgRef,
 }: AmbientLayerProps) {
@@ -97,56 +93,6 @@ export const AmbientLayer = memo(function AmbientLayer({
 
   return (
     <div className="bv-ambient" ref={rootRef} aria-hidden="true">
-      {/* 选都候选金盘的城台挖孔。 */}
-      <svg className="bv-amb-defs" width={0} height={0} aria-hidden="true">
-        <defs>
-          <mask
-            id="bv-amb-select-hole"
-            maskUnits="userSpaceOnUse"
-            x={-70}
-            y={-70}
-            width={140}
-            height={140}
-          >
-            <rect x={-70} y={-70} width={140} height={140} fill="#fff" />
-            <rect x={-52} y={-44} width={104} height={88} rx={10} fill="#000" />
-          </mask>
-        </defs>
-      </svg>
-      {/* 可选城的金盘只盖住城台外缘，描边金环叠在城台上。 */}
-      {[...(selectableTiles ?? [])].map((idx) => {
-        const t = board.tiles[idx];
-        if (!t) return null;
-        return (
-          <AmbAnchor
-            key={`sel-${idx}`}
-            x={t.position.x}
-            y={t.position.y}
-            size={140}
-            scale={TILE_SCALE}
-          >
-            <svg className="bv-amb-select-crown" width={140} height={140} viewBox="-70 -70 140 140">
-              <circle
-                className="bv-amb-select-disc"
-                r={62}
-                fill={rgba(Theme.gold)}
-                mask="url(#bv-amb-select-hole)"
-              />
-              <rect
-                className="bv-amb-select-ring"
-                x={-52}
-                y={-44}
-                width={104}
-                height={88}
-                rx={10}
-                fill="none"
-                stroke={rgba(Theme.goldBright)}
-                strokeWidth={3.5}
-              />
-            </svg>
-          </AmbAnchor>
-        );
-      })}
       {/* 自机微光(L47,#557 主环加粗 + 同色细外圈) */}
       {resting.map((s) => {
         if (!s.mine) return null;

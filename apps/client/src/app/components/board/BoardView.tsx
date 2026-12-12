@@ -22,17 +22,11 @@ interface BoardViewProps {
   /** 点击城池回调(索引)。 */
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
-  /** 可交互高亮城池集合(如选都阶段轮到本地的候选)。 */
-  selectableTiles?: ReadonlySet<number>;
-  /** 目标段选城候选(#1388 T2):主动技城目标段的合法城格集(引擎 choices 城选项,
-   *  可用性已闸)——金环呼吸复用选都氛围 crown 通路,选中格出列改实金停持环;
-   *  格上另挂 data-city-target 契约(e2e/选择器单源)。 */
+  /** 本席当前可选的都城或出牌目标城。 */
   cityTargetTiles?: ReadonlySet<number>;
-  /** 目标段选城·选中格(#1388 T2,#417 同族:首点选中/再点取消/点他城改选);
-   *  null=未选中。 */
+  /** 已草选的都城或目标城。 */
   cityPickedTileIndex?: number | null;
-  /** X4(#23) 选都候选集(引擎 offeredCapitals,滚出顺序):全座位可见——
-   *  静态低透明金圈 + 壹贰叁序号印是全座档;「轮到本地可点脉冲」由 selectableTiles 升档。 */
+  /** 全席按权威顺序看到的选都候选，用于绘制金环和序号印。 */
   candidateTiles?: readonly number[];
   /** 当前回合玩家所在城池索引(金描边高亮:Tile bv-tile-border 的 isActive 态)。 */
   activeTileIndex?: number | null;
@@ -73,7 +67,6 @@ export function BoardView({
   viewSeat,
   onTileClick,
   onFirstPaint,
-  selectableTiles,
   cityTargetTiles,
   cityPickedTileIndex,
   candidateTiles,
@@ -89,7 +82,6 @@ export function BoardView({
   className,
 }: BoardViewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const selectableFull = cityTargetTiles ?? selectableTiles;
   const locatedPlayer = locatedSeat === undefined ? undefined : seatBoard.seats[locatedSeat];
   const selectedPawns = pawnTargets?.selected;
   const seatLocations = useMemo(() => {
@@ -153,7 +145,6 @@ export function BoardView({
         ...holding,
         isActive: activeTileIndex === tile.index,
         isTaken: isSetupPhase && seatCity.capital !== null,
-        isSelectable: selectableFull?.has(tile.index) ?? false,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         isCityPicked: cityPickedTileIndex === tile.index,
@@ -180,7 +171,6 @@ export function BoardView({
     seatBoard.cities,
     activeTileIndex,
     isSetupPhase,
-    selectableFull,
     candidateOrder,
     cityTargetTiles,
     cityPickedTileIndex,
@@ -226,7 +216,6 @@ export function BoardView({
         activePlayerId={activePlayerId}
         mineId={viewSeat}
         skipTokenIds={skipTokenIds}
-        selectableTiles={selectableTiles}
         setupUnselected={isSetupPhase}
         svgRef={svgRef}
       />

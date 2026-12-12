@@ -41,14 +41,10 @@ export interface LandOutcome {
   resupply?: number; // 都城补给
 }
 
-// ── 决策载荷与表现态分离(spec #107 C2)──
-/** 待决策落格的决策种类:无主城可购 / 己城可扩军。 */
+/** 落格后可选择购入无主城或升级己城。 */
 export type PendingLandKind = "PropertyAvailable" | "OwnProperty";
 
-/** 待决策落格载荷:决策上下文(购地/扩军命令与选项集计算的唯一依据),与表现态
- *  LandOutcome 分离。只含最小可序列化上下文——propertyId 是唯一句柄,价格/等级口径
- *  由 catalog 按 id 现查,恢复/联机不丢引用(旧 lastLandOutcome 兼任决策载荷时,曾因
- *  property 引用的序列化缺口在恢复后丢失决策上下文)。 */
+/** 购地和城防升级只保存决策种类和城池编号，恢复后按编号查询城池定义。 */
 export interface PendingLand {
   kind: PendingLandKind;
   propertyId: string;
@@ -294,22 +290,13 @@ const PROPERTY_TRANSACTION_WARNING = {
   AlreadyMaxLevel: "propertyMaxLevel",
 } satisfies Record<Exclude<TransactionResult["status"], "Ok">, CommandWarningCode>;
 
-/** 购地(决策命令):购入 + 留痕(ADR-0015)+ 战报。 */
+/** 购地成功后记录战报并派发 PropertyBought。 */
 export function buyProperty(g: GameEngine): void {
   if (!g.assertPhase("AwaitingDecision", "BuyProperty")) return;
   const def = pendingLandDef(g);
   const buyer = g.activePlayer;
   const r = buy(buyer, def);
-  g.lastTransaction = r;
   if (r.status === "Ok") {
-    // 城池变更留痕(ADR-0015):购入即易主(无主 → 买家),等级维度不变(购入为 Lv.1)
-    g.propertyChanges.push({
-      tileIndex: buyer.position,
-      level: r.newLevel,
-      ownerColorIndex: buyer.colorIndex,
-      levelChanged: false,
-      ownerChanged: true,
-    });
     g.logEvent(
       "buy",
       buyer.guohao,
@@ -329,23 +316,14 @@ export function upgradeProperty(g: GameEngine): void {
   if (!g.assertPhase("AwaitingDecision", "UpgradeProperty")) return;
   const def = pendingLandDef(g);
   const r = upgrade(g.activePlayer, def);
-  g.lastTransaction = r;
   if (r.status === "Ok") {
-    // 城池变更留痕(ADR-0015):扩军 = 等级维度变更(印重钤 + 楼生长),归属不变
-    g.propertyChanges.push({
-      tileIndex: g.activePlayer.position,
-      level: r.newLevel,
-      ownerColorIndex: g.activePlayer.colorIndex,
-      levelChanged: true,
-      ownerChanged: false,
-    });
     g.logEvent(
       "upgrade",
       g.activePlayer.guohao,
       `${g.activePlayer.guohao} 将「${g.tileName(def)}」升至 ${r.newLevel} 级`,
       `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
     );
-    g.dispatchMoment("PropertyUpgraded", { subject: g.activeIndex, propertyId: def.id }); // 时机·PropertyUpgraded:扩军成功(两挂点之一,另一处在公道买卖成交)
+    g.dispatchMoment("PropertyUpgraded", { subject: g.activeIndex, propertyId: def.id });
   } else {
     g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `城防升级 ${def.id} 失败（${r.status}）`);
   }
@@ -448,10 +426,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   }
 }
 
-/** ADR-0013 决策收口:进入 AwaitingDecision 前先经注册表(choices.ts)计算选项集;
- *  除默认行为(skip)外无可用选项 → 直接自动执行默认行为(战报 + propertyRejected 事件宣告 + endTurn),
- *  不进决策相位,返回 false;否则进入 AwaitingDecision 等待玩家,返回 true。
- *  调用前须已置 pendingLand(注册表按其分购地/扩军选项)。 */
+/** 按 pendingLand 计算选项。只剩跳过时记录原因、发送 propertyRejected 并结束回合。 */
 function enterDecisionPhase(g: GameEngine): boolean {
   const options = computeChoices(g, "AwaitingDecision");
   const hasRealChoice = options.some((o) => o.available && o.id !== "skip");

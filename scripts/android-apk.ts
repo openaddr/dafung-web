@@ -35,7 +35,7 @@ function checked(argv: string[], cwd: string, stdin?: Uint8Array): Buffer {
   return p.stdout;
 }
 
-export function readApkConfig(file: string): ApkConfig {
+function readApkConfig(file: string): ApkConfig {
   const data: unknown = JSON.parse(readFileSync(file, "utf8"));
   if (!data || typeof data !== "object" || Array.isArray(data))
     throw new Error("APK 配置必须是 JSON 对象");

@@ -25,7 +25,7 @@ export function builtinMapCatalog() {
 
 export const loadBuiltinMapById = createBuiltinMapLoader(MAPS_DIR);
 
-// ──────────────────────────── 状态文件持久化(CLI 与 Server 共用格式) ────────────────────────────
+// ──────────────────────────── CLI 状态文件持久化 ────────────────────────────
 // state.json = { snapshot, config }。snapshot 完整可序列化;config 保存构造参数,
 // 这样 restoreFromSnapshot 时能用同 config 重建只读字段后再覆盖可变状态。
 export interface GameConfig {
@@ -42,7 +42,7 @@ export interface GameConfig {
   reactionWindowMs?: number;
 }
 
-export interface PersistedState {
+interface PersistedState {
   snapshot: ReturnType<GameEngine["snapshot"]>;
   config: GameConfig;
 }

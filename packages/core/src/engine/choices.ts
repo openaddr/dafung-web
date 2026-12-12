@@ -1,9 +1,5 @@
-// 决策相位选项集(choice-set)集中注册表(ADR-0013):
-// 每个决策相位一个计算器,选项带 available/reason——引擎在进入决策相位前先计算选项集,
-// 除默认行为外可用选项为 0 时直接自动执行默认行为(战报+浮字),不弹卷轴;
-// UI/bot/联机只消费结果(snapshot.choices 透出),禁止在 UI 层私自增删选项。
-// 扩展口:未来技能(低价买城)经时机框架在选项计算前修改玩家状态,
-// 此处计算结果随之变化——与 timing 框架同构,无需改引擎流程。
+// 购地、城防升级、珍宝交易、清算和出牌的选项集（ADR-0013）。
+// movement-flow 在落格时检查除跳过外是否还有可用选项，破产清算由欠款玩家确认。
 import type { GameEngine, TurnPhase } from "./authority";
 import { canUpgrade, sellValueOf } from "./economy";
 import { tileIndexOfProperty, type Board, type TileDef } from "./board";
@@ -518,7 +514,7 @@ export function hasUsableJinnang(e: GameEngine): boolean {
   );
 }
 
-/** 决策相位 → 选项计算器。未注册的相位(Roll/Land/EndTurn/GameOver)无决策。 */
+/** 通过 choicesFor 查询的选项集。轮首选技、换技与响应窗各自提供座位选项。 */
 export const PHASE_CHOICES: Partial<Record<TurnPhase, (e: GameEngine) => ChoiceOption[]>> = {
   AwaitingDecision: decisionChoices,
   AwaitingTreasureOwner: treasureOwnerChoices,
@@ -526,12 +522,7 @@ export const PHASE_CHOICES: Partial<Record<TurnPhase, (e: GameEngine) => ChoiceO
   AwaitingBankruptcySettle: bankruptcyChoices,
 };
 
-/** 自动执行例外名单(ADR-0013 决议 3):这些相位即使唯一选项也照常弹卷轴。 */
-export const EXCLUDED_FROM_AUTO: ReadonlySet<TurnPhase> = new Set(["AwaitingBankruptcySettle"]);
-
-/** 按相位查注册表计算选项集(引擎 choicesFor / 进入相位前的预检共用)。
- *  注册表查无计算器即空集(choices 通路(ADR-0013)是唯一问询通路;定制问询线
- *  已整线退役,#1065)。 */
+/** 当前相位查询与进入抉择前的预检共用注册表。 */
 export function computeChoices(e: GameEngine, phase: TurnPhase): ChoiceOption[] {
   return PHASE_CHOICES[phase]?.(e) ?? [];
 }

@@ -1,6 +1,4 @@
-// 地产交易:购买、升级、破产裁决(本作无过路费/升级费:自己到达己城可选免费扩军,
-// 他人落城走珍宝交涉——公道买卖成交才升级)。
-// 地产类型随域走(#326 types.ts 解散,ADR-0019):地产定义/交易结果/坐地起价公式由本文件拥有。
+// 城池购入、升级、估价及确认破产后的资产处置。付款与清算流程见 bankruptcy.ts。
 import type { Player, PropertyHolding } from "./model";
 import { createPropertyHolding, defenseAfterUpgrade } from "./defense";
 import { findHolding } from "./player";
@@ -32,8 +30,7 @@ export interface PropertyDef {
   tradeMult: number[];
 }
 
-/** 交易结果(判别联合):Ok/AlreadyMaxLevel 恒带 newLevel(等级口径唯一出处),
- *  其余失败态不带——ADR-0015 城池宣告读 newLevel 时由 status 窄化保证,无需兜底。 */
+/** 成交和已满级时返回实际等级，城防升级成功后按该等级记录战报。 */
 export type TransactionResult =
   | { status: "Ok"; newLevel: number }
   | { status: "InsufficientFunds" }
@@ -79,20 +76,6 @@ export function cityTradeTermsOf(
 ): { multiplier: number; addition: number } {
   const index = level - INITIAL_CITY_LEVEL;
   return { multiplier: def.tradeMult[index], addition: def.tradeAdd[index] };
-}
-
-/**
- * 破产裁决：玩家无法清偿债务时淘汰。城池回到无主，剩余现金和珍宝按债主关系处置。
- * 返回是否触发破产。都城补给为正收入,不走此路径。
- */
-export function settleDebt(player: Player, creditor: Player | null, amount: number): boolean {
-  if (player.cash >= amount) {
-    player.cash -= amount;
-    if (creditor) creditor.cash += amount;
-    return false;
-  }
-  seizeBankruptAssets(player, creditor);
-  return true;
 }
 
 /** 破产时解除所有城池的持有。债主取得余银和珍宝，无债主时余银归银行、珍宝销毁。 */

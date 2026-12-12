@@ -194,12 +194,11 @@ describe("城池伤害结算 applyCityDamage", () => {
     grantProperty(e, 0, pid, 1);
     expect(applyCityDamage(e, e.players[0], pid, 60, null).outcome.kind).toBe("lost");
     expect(e.findOwner(pid)).toBeNull();
-    expect(e.propertyChanges.at(-1)).toMatchObject({
-      tileIndex: tileIndexOfProperty(MAP.board, pid),
-      level: null,
-      ownerColorIndex: null,
-      levelChanged: false,
-      ownerChanged: true,
+    expect(e.gameEvents.find(({ kind }) => kind === "assetTransferred")).toMatchObject({
+      seat: 0,
+      propertyId: pid,
+      toSeat: null,
+      holding: null,
     });
   });
 

@@ -1057,11 +1057,11 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
     expect(p.cash).toBe(cash0 + 50); // 恰好得一次
   });
 
-  it("PlayerBankrupt:finalizeBankruptcy 善后尾派发(subject=破产者);变卖殆尽仍不足 → 出局+终局", () => {
+  it("确认破产后以出局玩家为主体派发 PlayerBankrupt，仅余一人时判胜", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
-    mover.cash = 0; // 一无所有:确认清算时仍不足 → settleDebt + finalizeBankruptcy(公共清算路径)
+    mover.cash = 0;
     const entries = recordMomentCtx(e);
     e.pendingDebt = { amount: 200, creditor: null };
     testEngine(e).forceTurnPhase("AwaitingBankruptcySettle");

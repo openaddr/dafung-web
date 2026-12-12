@@ -281,12 +281,14 @@ export class RoomRegistry {
     this.botStepMs = options?.botStepMs ?? 0;
     this.clock = options?.clock ?? globalClock;
     this.now = this.clock.now?.bind(this.clock) ?? (() => Date.now());
-    this.watchdogs = createWatchdogs(this.watchdogHost());
+    const host = this.watchdogHost();
+    this.watchdogs = createWatchdogs(host);
     this.ops = {
-      observe: (r, ev) => this.observe(r, ev),
+      isCurrentRoom: host.isCurrentRoom,
+      observe: host.observe,
       persist: (r) => this.persist(r, true),
-      applyCommand: (roomId, cmd, onUpdate) => this.applyCommand(roomId, cmd, onUpdate),
-      abortGame: (r, reason, onUpdate) => this.abortGame(r.roomId, reason, onUpdate),
+      applyCommand: host.applyCommand,
+      abortGame: host.abortGame,
       decisionTimeoutMs: this.decisionTimeoutMs,
       stallAbortMs: this.stallAbortMs,
       botStepMs: this.botStepMs,
@@ -626,25 +628,6 @@ export class RoomRegistry {
     return room;
   }
 
-  /** 房间内部直接切换。玩家通过携带控制权限和提交编号的座位通路切换。 */
-  async setAutoPilot(
-    roomId: string,
-    seat: number,
-    on: boolean,
-    onUpdate?: (room: RoomSession) => void,
-  ): Promise<RoomSession> {
-    const room = this.rooms.get(roomId);
-    if (!room || !room.engine || room.engine.isOver)
-      throw new RoomError(409, "对局未进行，不可托管");
-    if (!Number.isInteger(seat) || seat < 0 || seat >= room.seats.length)
-      throw new RoomError(400, "seat 非法");
-    if (room.engine.players[seat].isBot) throw new RoomError(400, "bot 座位无需托管");
-    const change = { seat, on, by: "self" } as const;
-    if (this.commitAutopilot(room, change, this.autopilotLogBrief(room.engine, change), onUpdate))
-      void this.driveBots(room, onUpdate);
-    return room;
-  }
-
   private autopilotLogBrief(engine: GameEngine, { seat, on }: AutopilotChange): string {
     const guohao = engine.players[seat].guohao;
     return on ? `${guohao} 开启托管,交由电脑代打` : `${guohao} 关闭托管,收回操作`;
@@ -704,8 +687,9 @@ export class RoomRegistry {
       this.logRoom(room, `房主解散房间(${room.roomId})`, JSON.stringify({ type: "dismiss" }));
       this.writeGameLog(room);
     }
-    // #118/#188/#281/#380:撤四组看门狗计时器(到点动作自身有房间存在重校验,此为即时清理)
+    // 解散即撤本房间全部看门狗。已挂起的电脑步进醒来时按房间实例核对。
     this.watchdogs.stall.clear(id);
+    this.watchdogs.stallAbort.clear(id);
     this.watchdogs.autoRoll.clear(id);
     this.watchdogs.reactionWait.clear(id);
     this.watchdogs.retention.clear(id);

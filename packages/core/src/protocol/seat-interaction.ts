@@ -251,8 +251,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (newDecision || !open) this.selected = null;
     if (newDecision || reactionDecision === null || muted) this.reactionCard = null;
     if (newDecision || !open) this.targetDraft = null;
-    else if (reconnect && this.targetDraft !== null)
-      this.targetDraft = { ids: this.targetDraft.ids };
+    else if (reconnect && this.targetDraft !== null) this.targetDraft = { id: this.targetDraft.id };
     const capitalOptions =
       decisionPoint !== null && decisionOptions?.kind === "pickCapital" && !autopilotOn
         ? decisionOptions.options
@@ -428,7 +427,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     const selection = targetSelection(step, this.targetDraft);
     if (this.targetDraft !== null)
-      this.targetDraft = { ...this.targetDraft, ids: selection.selected };
+      this.targetDraft = { ...this.targetDraft, id: selection.selected[0] };
     return { ...step, ...selection };
   }
 
@@ -670,7 +669,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       }
       case "toggleTarget": {
         if (targets === null) return unavailable("当前没有目标步骤");
-        this.targetDraft = toggleTarget(targets, targets.selected, intent.id);
+        this.targetDraft = toggleTarget(targets, targets.selected[0], intent.id);
         this.publish(state);
         return this.targetDraft.unavailableReason === undefined
           ? { status: "draft" }

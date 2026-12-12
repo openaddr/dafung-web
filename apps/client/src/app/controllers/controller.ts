@@ -17,7 +17,7 @@ import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
-import { stashEventBatch } from "@app/net/event-feed";
+import { useNetStore } from "@app/store/netStore";
 import { isMarching } from "@app/fx/useMarch";
 import type {
   EventBatchMsg,
@@ -136,7 +136,7 @@ export abstract class GameController {
   protected acceptSeatEvents(msg: EventBatchMsg, receivedAt: number): void {
     if (this.replica === null) {
       // 开局批可先于首份摘要到达。摘要确立局面，暂存的批只提供演出因果。
-      if (msg.events.length > 0) stashEventBatch(msg.events);
+      if (msg.events.length > 0) useNetStore.getState().pushEventBatch(msg.events);
       return;
     }
     const before = this.replica.snapshot;
@@ -145,7 +145,7 @@ export abstract class GameController {
     applySeatEventBatch(this.replica, msg);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
-      stashEventBatch(msg.events);
+      useNetStore.getState().pushEventBatch(msg.events);
       this.fx.play(prePositions, previousInspection, before.pendingReaction?.view);
     }
     this.checkRollSeal(true);

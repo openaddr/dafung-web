@@ -5,7 +5,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
@@ -44,9 +44,6 @@ import {
   seatProgressOf,
 } from "@dafung/core/room/seat-projection";
 import { encodeDownlink, type InboundMsg, type ServerMsg } from "@dafung/core/protocol/wire";
-
-// JSON 导入使 tier 字面量拓宽;沿接线模板在地图数据边界收窄。
-const DATA = guanzhongData as MapData;
 
 type BannerModule = typeof import("@app/screens/shared/ConnectionBanner");
 type OnlineModule = typeof import("@app/controllers/online");
@@ -143,7 +140,7 @@ beforeEach(() => {
     { preconnect: originalFetch.preconnect },
   );
   sockets = [];
-  controller = new OnlineController(loadMap(DATA), "guanzhong", {
+  controller = new OnlineController(loadMap(guanzhongData), "guanzhong", {
     maxAttempts: 0,
     socketFactory: () => {
       const socket = new BoundarySocket();
@@ -151,7 +148,7 @@ beforeEach(() => {
       return socket;
     },
   });
-  setController(controller, DATA);
+  setController(controller);
   container = document.createElement("div");
   document.body.append(container);
 });
@@ -262,7 +259,7 @@ it("恢复失败可重试与返回首页", async () => {
   expect(useGameStore.getState().screen).toBe("setup");
   expect(useNetStore.getState().roomId).toBe("");
   expect(useNetStore.getState().connection).toBe("idle");
-  expect(useNetStore.getState().pending).toBe(false);
+  expect(controller.diagnosticInteraction.pending).toBe(false);
   act(() => {
     lateOpen();
     lateMessage({ data: JSON.stringify({ type: "lobby", ...ROOM }) });
@@ -438,7 +435,7 @@ function setupGameArchive(gameId: string): void {
 }
 
 function startAuthority(): GameEngine {
-  const map = loadMap(DATA);
+  const map = loadMap(guanzhongData);
   const authority = new GameEngine(map.board, map.catalog, createDice(2), {
     seats: [
       { name: "甲", isBot: false },
@@ -894,7 +891,7 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(container.textContent).toContain("目标身价按地图默认");
   await act(async () => sockets[0]!.open());
   await act(async () => sockets[0]!.lobby());
-  expect(container.textContent).toContain(`地图默认 ${DATA.targetNetWorth} 两`);
+  expect(container.textContent).toContain(`地图默认 ${guanzhongData.targetNetWorth} 两`);
 
   await click(LID.start);
   expect(startRequests).toEqual([{ roomId: ROOM.roomId, seatToken: "host-seat" }]);
@@ -984,7 +981,7 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   expect(previousScreenCue.getAttribute("src")).toBeNull();
 });
 
-it("自定义目标随建房请求提交，换图期间可复制且目标由房主保留", async () => {
+it("自定义目标随建房请求提交，换图期间可复制，广播后复用预览的地图并保留目标", async () => {
   const createRequests: unknown[] = [];
   const mapRequests: unknown[] = [];
   const mapReply = Promise.withResolvers<Response>();
@@ -1033,10 +1030,13 @@ it("自定义目标随建房请求提交，换图期间可复制且目标由房�
   await click(LID.roomCode);
   expect(await navigator.clipboard.readText()).toBe(ROOM.roomId);
 
+  // 选图时已加载中原争霸。即便此时无法再取资源，广播也能直接切换棋盘。
+  using _offline = spyOn(globalThis, "fetch").mockRejectedValue(new Error("地图资源不可用"));
   await act(async () => {
     sockets[0]!.lobby({ ...ROOM, mapId: "zhongyuan" });
     mapReply.resolve(Response.json({ ok: true }));
   });
+  expect(controller.mapId).toBe("zhongyuan");
   expect(control(LID.mapName).textContent).toBe("中原争霸");
   expect(container.textContent).toContain("自定义目标 25000 两");
 });

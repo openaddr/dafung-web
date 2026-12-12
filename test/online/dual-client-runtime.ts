@@ -91,6 +91,7 @@ function observe(): DualClientObservation {
     seat: controller === null ? -1 : controller.seat,
     hydrated: snapshot !== null,
     sessionReady: controller !== null && controller.sessionReady,
+    pending: controller !== null && controller.diagnosticInteraction.pending,
     snapshot,
     game: {
       snapshot: game.snapshot,
@@ -106,12 +107,10 @@ function observe(): DualClientObservation {
       seats: net.seats,
       mySeat: net.mySeat,
       connection: net.connection,
-      connected: net.connected,
       connectionFailure: net.connectionFailure,
       reconnect: net.reconnect,
       eventBatchSeq: net.eventBatchSeq,
       lastEvents: net.lastEvents,
-      pending: net.pending,
     },
     wire: {
       urls: [...urls],

@@ -7,12 +7,14 @@ import { TREASURES } from "@dafung/core/engine/treasures";
 // (bun run test:slow),默认池 skip(skip 行可见)——托管全程骑局到终局 7.5s /
 // 观测事件开局托管 7.4s / 托管可撤销 7.3s / 托管单节拍不瞬通 7.2s / 托管单节拍节奏
 // 3.0s(实测 2026-10-30);其余 68 例轻,常驻默认池。
+import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import type { RoomClock, SeatEndpoint } from "@dafung/core/room/room";
 import {
+  autopilotDecisionOf,
   lobbyView,
   clientView,
   projectSeatSummary,
@@ -331,7 +333,7 @@ describe("RoomRegistry · 真人选都提交", () => {
     const e = reg.get(roomId)!.engine!;
     const cur = e.currentSetupPlayerIndex;
     const before = e.currentDraftIndex;
-    await reg.setAutoPilot(roomId, cur, true);
+    await submitAutopilot(reg, roomId, cur, true);
     expect(e.currentDraftIndex).toBe(before + 1); // 托管链已代选一步
     expect(e.players[cur].capitalIndex).not.toBe(-1);
   });
@@ -340,7 +342,7 @@ describe("RoomRegistry · 真人选都提交", () => {
     const { reg, roomId } = await startRoom({ seats: 2, bot: [1] });
     const e = reg.get(roomId)!.engine!;
     expect(e.phase).toBe("Setup"); // 开局停在真人 host
-    await reg.setAutoPilot(roomId, 0, true); // host 托管 → 全座位服务器驱动
+    await submitAutopilot(reg, roomId, 0, true); // host 托管 → 全座位服务器驱动
     // #580:fire-and-forget 单拍只代选一步,余下选都经时钟自续(2s/步)——轮询等 Setup 跑完
     for (let i = 0; i < 3000 && e.phase === "Setup"; i++) {
       await new Promise((r) => setTimeout(r, 10));
@@ -445,7 +447,7 @@ describe("RoomRegistry · 重连(attachSeat,ADR-0028)", () => {
   it("重连不清托管:attachSeat 后 autoPilot 仍在,拿回控制靠本人「收回」", async () => {
     // 回归锚:守「重连即夺回」旧口径不复活(ADR-0028 单一开关,重连不动开关)。用时 <1s。
     const { reg, roomId } = await setupStartedRoom({ seats: 3, bot: [2] });
-    await reg.setAutoPilot(roomId, 0, true);
+    await submitAutopilot(reg, roomId, 0, true);
     reg.attachSeat(roomId, 0); // 原玩家持 token 重连
     expect(reg.get(roomId)!.autoPilot.has(0)).toBe(true);
   });
@@ -620,7 +622,7 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
       const stops = events.filter((e) => e.event.ev === "bot-stop");
       expect(stops[0].event.reason).toBe("human-turn");
       // host 开启托管 seat0 → 全座位服务器驱动,自行终局(#580:fire-and-forget,链经时钟自续)
-      await reg.setAutoPilot(room.roomId, 0, true);
+      await submitAutopilot(reg, room.roomId, 0, true);
       expect(events.find((e) => e.event.ev === "autopilot")?.event).toMatchObject({
         seat: 0,
         on: true,
@@ -674,15 +676,15 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
   });
 });
 
-describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
+describe("RoomRegistry · 自助托管", () => {
   itSlow(
     "托管单节拍不瞬通(#580):fire-and-forget 单拍只进一步,泵送才续链,guard 续链跑到终局",
     async () => {
       const clock = new ManualRoomClock();
       const { reg, roomId } = await playingRoomWithClock(clock);
       const e = reg.get(roomId)!.engine!;
-      await reg.setAutoPilot(roomId, 0, true);
-      await reg.setAutoPilot(roomId, 1, true);
+      await submitAutopilot(reg, roomId, 0, true);
+      await submitAutopilot(reg, roomId, 1, true);
       // 零泵送:fire-and-forget 链至多同步走第一拍即挂时钟等下一拍(零延迟实现在此
       // 已整局瞬通直落终局)——步进延迟 = 对局不可能在单个宏任务里打完
       expect(e.isOver).toBe(false);
@@ -702,8 +704,8 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
       const clock = new ManualRoomClock();
       const { reg, roomId } = await playingRoomWithClock(clock);
       const e = reg.get(roomId)!.engine!;
-      await reg.setAutoPilot(roomId, 0, true);
-      await reg.setAutoPilot(roomId, 1, true);
+      await submitAutopilot(reg, roomId, 0, true);
+      await submitAutopilot(reg, roomId, 1, true);
       for (let i = 0; i < 5; i++) {
         clock.fireAll();
         await macroTick();
@@ -711,7 +713,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
       expect(e.phase).toBe("Playing"); // 推进几拍仍在对局中(步进保证)
       // 收回 seat0(误触切回)→ 泵到时钟排空:链在 seat0 的决策点停(human-turn 出口,
       // decisionTimeoutMs=0 无看门狗定时),对局不直落终局
-      await reg.setAutoPilot(roomId, 0, false);
+      await submitAutopilot(reg, roomId, 0, false);
       for (let i = 0; i < 20_000 && clock.size > 0; i++) {
         clock.fireAll();
         await macroTick();
@@ -720,7 +722,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
       expect(e.isOver).toBe(false);
       expect(e.decisionOwner).toBe(0); // 停在收回座位的真人决策门
       // 重开托管 → 续跑到终局(可恢复)
-      await reg.setAutoPilot(roomId, 0, true);
+      await submitAutopilot(reg, roomId, 0, true);
       for (let i = 0; i < 20_000 && !e.isOver; i++) {
         clock.fireAll();
         await macroTick();
@@ -732,10 +734,10 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
 
   it("部分托管:seat0 托管,推进到 seat1(真人)决策点停", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 3, bot: [] }); // 三真人
-    await reg.setAutoPilot(roomId, 0, true);
+    await submitAutopilot(reg, roomId, 0, true);
     const room = reg.get(roomId)!;
     expect(room.engine!.phase).toBe("Playing");
-    // #580:托管链 2s/步经真实时钟异步自续,setAutoPilot 已不 await 整链——
+    // #580:托管链 2s/步经真实时钟异步自续,托管提交不等待整条驱动链——
     // 轮询等链推进到非 seat0 的真人决策点停(human-turn 出口;一个座位的回合数步,
     // 超时按步数×2s 富余给)
     for (let i = 0; i < 3000 && room.engine!.decisionOwner === 0; i++) {
@@ -748,19 +750,29 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
 
   it("收回托管 → autoPilot 移除,后续停在 human-turn", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [1] });
-    await reg.setAutoPilot(roomId, 0, true);
-    await reg.setAutoPilot(roomId, 0, false);
+    await submitAutopilot(reg, roomId, 0, true);
+    await submitAutopilot(reg, roomId, 0, false);
     expect(reg.get(roomId)!.autoPilot.has(0)).toBe(false);
   });
 
-  it("bot 座位托管 → 400;未开局 → 409", async () => {
-    const { reg, roomId, hostToken } = await setupStartedRoom({ seats: 3, bot: [2] });
-    await expectRoomError(() => reg.setAutoPilot(roomId, 2, true), 400); // bot 座位
-    await expectRoomError(() => reg.setAutoPilot(roomId, 99, true), 400); // 越界
-    const reg2 = new RoomRegistry(new MemoryRoomPersistence());
-    const { room } = reg2.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
-    await expectRoomError(() => reg2.setAutoPilot(room.roomId, 0, true), 409); // 未开局
-    void hostToken;
+  it("bot 座位、越界座位和未开局房间不能使用真人的托管授权", async () => {
+    const { reg, roomId } = await setupStartedRoom({ seats: 3, bot: [2] });
+    const { decisionPoint } = autopilotDecisionOf(reg.get(roomId)!, 0)!;
+    const { room: lobby } = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
+    for (const [id, seat] of [
+      [roomId, 2],
+      [roomId, 99],
+      [lobby.roomId, 0],
+    ] as const) {
+      const result = await reg.submitFromSeat(id, seat, {
+        roomId: id,
+        seat,
+        decisionPoint,
+        submissionId: crypto.randomUUID(),
+        cmd: { type: "setAutoPilot", on: true },
+      });
+      expect(result).toMatchObject({ outcome: "rejected", reasonCode: "wrongSeat" });
+    }
   });
 
   itSlow(
@@ -777,14 +789,14 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
       });
       reg.setMap(created.room.roomId, "guanzhong", created.token, VALID_MAP_IDS);
       await reg.startGame(created.room.roomId, created.token, undefined, testMapProvider);
-      // 托管 seat0,不 await:链在后台走(整链到终局会花数分钟,测试只观察窗口)
-      void reg.setAutoPilot(created.room.roomId, 0, true);
+      // 等待托管提交回执，后台驱动继续按节拍推进。
+      await submitAutopilot(reg, created.room.roomId, 0, true);
       await new Promise((r) => setTimeout(r, 3000));
       const mine = events.filter((e) => e.ev === "bot-step" && e.seat === 0).length;
       expect(mine).toBeGreaterThanOrEqual(1); // 至少迈出第一步(0 延迟首步)
       expect(mine).toBeLessThanOrEqual(2); // 2s/步 → 3s 窗口内至多 2 步
       // 收尾:收回托管,后台链将在下一个检查点停
-      await reg.setAutoPilot(created.room.roomId, 0, false);
+      await submitAutopilot(reg, created.room.roomId, 0, false);
     },
     15000,
   );
@@ -797,7 +809,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
     const created = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: { seed: 5 } });
     reg.setMap(created.room.roomId, "guanzhong", created.token, VALID_MAP_IDS);
     await reg.startGame(created.room.roomId, created.token, undefined, testMapProvider);
-    await reg.setAutoPilot(created.room.roomId, 0, true);
+    await submitAutopilot(reg, created.room.roomId, 0, true);
     const ev = events.find((e) => e.ev === "autopilot");
     expect(ev).toMatchObject({ seat: 0, on: true });
   }, 30000);
@@ -821,13 +833,13 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
       roomRows().some((l) => l.detail.includes('"type":"start"') && l.brief.includes("房间开局")),
     ).toBe(true);
     // 托管开关行(开 → 关,机读 type=autopilot 供重放调整驱动座位集)
-    await reg.setAutoPilot(created.room.roomId, 0, true);
+    await submitAutopilot(reg, created.room.roomId, 0, true);
     expect(
       roomRows().some(
         (l) => l.detail.includes('"type":"autopilot"') && l.detail.includes('"on":true'),
       ),
     ).toBe(true);
-    await reg.setAutoPilot(created.room.roomId, 0, false);
+    await submitAutopilot(reg, created.room.roomId, 0, false);
     expect(
       roomRows().some(
         (l) => l.detail.includes('"type":"autopilot"') && l.detail.includes('"on":false'),
@@ -852,7 +864,7 @@ describe("RoomRegistry · 自助托管 setAutoPilot(spec: autopilot)", () => {
     });
     reg1.setMap(created.room.roomId, "guanzhong", created.token, VALID_MAP_IDS);
     await reg1.startGame(created.room.roomId, created.token, undefined, testMapProvider);
-    await reg1.setAutoPilot(created.room.roomId, 0, true);
+    await submitAutopilot(reg1, created.room.roomId, 0, true);
     const reg2 = new RoomRegistry(persistence);
     reg2.restoreAll(testMapProvider);
     expect(reg2.get(created.room.roomId)!.autoPilot.has(0)).toBe(true);
@@ -1222,7 +1234,7 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 0, ["横征暴敛"]);
     giveJinnang(e, 1, []);
-    await reg.setAutoPilot(roomId, 0, true);
+    await submitAutopilot(reg, roomId, 0, true);
     expect(e.gameEvents).toContainEqual(
       expect.objectContaining({ kind: "jinnangAnnounced", seat: 0, cardId: "横征暴敛" }),
     );
@@ -1238,8 +1250,8 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
     giveTreasure(e, 1, [TREASURES.find(({ id }) => id === "seal")!]);
     giveJinnang(e, 0, ["窃玉偷香"]);
     giveJinnang(e, 1, ["识破诡计"]);
-    await reg.setAutoPilot(roomId, 0, true);
-    await reg.setAutoPilot(roomId, 1, true);
+    await submitAutopilot(reg, roomId, 0, true);
+    await submitAutopilot(reg, roomId, 1, true);
     for (let i = 0; i < 4000 && e.players[1].jinnangHand.length > 0 && !e.isOver; i++) {
       clock.fireAll();
       await macroTick();
@@ -1291,8 +1303,8 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
       // 双端托管(onUpdate 接传输面广播:下行拍由此驱动)
       const broadcast = () => reg.transportBroadcast(roomId);
-      await reg.setAutoPilot(roomId, 0, true, broadcast);
-      await reg.setAutoPilot(roomId, 1, true, broadcast);
+      await submitAutopilot(reg, roomId, 0, true, broadcast);
+      await submitAutopilot(reg, roomId, 1, true, broadcast);
 
       // 手泵骑到终局(零墙钟;预算与既有泵送终局用例同款),随后排空在途 flush 残拍
       // (flush 定时器是真 setTimeout(0),循环出口处末批可能尚未下行)

@@ -91,8 +91,7 @@ export function App() {
   const handleStart = useCallback(
     async (config: SetupConfig) => {
       try {
-        const source = getMapSource();
-        const map = await loadMapById(source, config.mapId);
+        const map = await loadMapById(getMapSource(), config.mapId);
         const controller = new LocalController(map, {
           seats: config.seats,
           targetNetWorth: config.targetNetWorth,
@@ -100,9 +99,7 @@ export function App() {
           // ADR-0014 对局日志局头要素
           mapId: config.mapId,
         });
-        // registry 的 MapData 取同图原始数据(#1273 单源缓存:命中进程内 memo,
-        // 同图不再第二次 fetch+parse)
-        setController(controller, await source.loadMapData(config.mapId));
+        setController(controller);
         setScreen("game");
         return true;
       } catch (err) {
@@ -116,16 +113,10 @@ export function App() {
   // ── 联机入口(对照旧 enterOnline):加载默认内置图为占位 → OnlineController → 大厅屏。
   const handleOnline = useCallback(async () => {
     try {
-      // 图源走进程级单例(#1273 归位):绕开单例的那只私有实例退役,清单/地图缓存
-      // 与单机路径共用一份(同图双取双析在此一并消失)
-      const source = getMapSource();
       const mapId = await getDefaultMapId();
-      const map = await loadMapById(source, mapId);
-      // registry 的 MapData 取同图原始数据(单源缓存命中,不再二次 fetch):
-      // BoardView 在换图前先有东西可画
+      const map = await loadMapById(getMapSource(), mapId);
       // LobbyApi 每次调用都从 server-base 取当前服务器地址，大厅可修改。
-      const controller = new OnlineController(map, mapId);
-      setController(controller, await source.loadMapData(mapId));
+      setController(new OnlineController(map, mapId));
       setScreen("lobby");
     } catch (err) {
       pushHint(`进入联机失败:${(err as Error).message}`);

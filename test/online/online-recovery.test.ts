@@ -5,6 +5,7 @@ import { version } from "../../package.json";
 import { IDBFactory } from "fake-indexeddb";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import type { MapSource } from "@dafung/core/engine/map-source";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armPhase,
@@ -43,8 +44,7 @@ import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type:
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
 import { answerRoundSkillDraft } from "../round-skill-answers";
 
-const MAP_DATA = guanzhongData as MapData;
-const MAP = loadMap(MAP_DATA);
+const MAP = loadMap(guanzhongData);
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;
@@ -252,15 +252,20 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function replacementController(): OnlineController {
-  return new OnlineController(MAP, "guanzhong", {
-    maxAttempts: 0,
-    socketFactory: (url) => {
-      const socket = new FakeSocket(url);
-      sockets.push(socket);
-      return socket;
+function replacementController(mapSource?: MapSource): OnlineController {
+  return new OnlineController(
+    MAP,
+    "guanzhong",
+    {
+      maxAttempts: 0,
+      socketFactory: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
     },
-  });
+    mapSource,
+  );
 }
 
 describe("OnlineController 原座恢复", () => {
@@ -556,37 +561,44 @@ describe("OnlineController 原座恢复", () => {
   it("自动重连校准或退出后旧地图加载均不能覆盖当前会话", async () => {
     controller.destroy();
     let retry!: () => void;
-    controller = new OnlineController(MAP, "guanzhong", {
-      socketFactory: (url) => {
-        const socket = new FakeSocket(url);
-        sockets.push(socket);
-        return socket;
+    let mapReply = deferred<MapData>();
+    let requested = deferred<void>();
+    const mapSource: MapSource = {
+      listMaps: async () => mapCatalog,
+      loadMapData(id) {
+        if (id !== "zhongyuan") throw new Error("意外地图 " + id);
+        requested.resolve();
+        return mapReply.promise;
       },
-      maxAttempts: 1,
-      random: () => 0.5,
-      timer: {
-        setTimeout: (fn) => {
-          retry = fn;
-          return "retry";
+    };
+    controller = new OnlineController(
+      MAP,
+      "guanzhong",
+      {
+        socketFactory: (url) => {
+          const socket = new FakeSocket(url);
+          sockets.push(socket);
+          return socket;
         },
-        clearTimeout: () => {
-          throw new Error("本例已执行退避回调,不应残留退避定时器");
+        maxAttempts: 1,
+        random: () => 0.5,
+        timer: {
+          setTimeout: (fn) => {
+            retry = fn;
+            return "retry";
+          },
+          clearTimeout: () => {
+            throw new Error("本例已执行退避回调,不应残留退避定时器");
+          },
         },
       },
-    });
+      mapSource,
+    );
     serveRoom(roomFields(false));
     await controller.joinRoom("SAME");
-    setController(controller, MAP_DATA);
+    setController(controller);
     const previous = sockets[0]!;
     previous.open();
-    const mapReply = deferred<Response>();
-    const requested = deferred<void>();
-    globalThis.fetch = (async (input) => {
-      if (String(input) === "/maps/index.json") return Response.json(mapCatalog);
-      if (String(input) !== "/maps/zhongyuan.json") throw new Error(`意外请求:${String(input)}`);
-      requested.resolve();
-      return mapReply.promise;
-    }) as typeof fetch;
     previous.receive({ type: "lobby", seatCount: 2, ...roomFields(false), mapId: "zhongyuan" });
     await requested.promise;
     previous.disconnect();
@@ -598,7 +610,7 @@ describe("OnlineController 原座恢复", () => {
     expect(controller.sessionReady).toBe(true);
     const map = controller.mapContext;
     const snapshot = useGameStore.getState().snapshot;
-    mapReply.resolve(Response.json(zhongyuanData));
+    mapReply.resolve(zhongyuanData as MapData);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(controller.mapContext).toBe(map);
     expect(controller.seatSnapshot).toBeNull();
@@ -608,26 +620,20 @@ describe("OnlineController 原座恢复", () => {
     for (const outcome of ["resolve", "reject"] as const) {
       serveRoom(roomFields(false));
       await controller.joinRoom("SAME");
-      setController(controller, MAP_DATA);
+      setController(controller);
       const socket = sockets.at(-1)!;
       socket.open();
-      const mapReply = deferred<Response>();
-      const requested = deferred<void>();
-      globalThis.fetch = (async (input) => {
-        if (String(input) === "/maps/index.json") return Response.json(mapCatalog);
-        if (String(input) !== "/maps/zhongyuan.json") throw new Error(`意外请求:${String(input)}`);
-        requested.resolve();
-        return mapReply.promise;
-      }) as typeof fetch;
+      mapReply = deferred<MapData>();
+      requested = deferred<void>();
       socket.receive({ type: "lobby", seatCount: 2, ...roomFields(false), mapId: "zhongyuan" });
       await requested.promise;
-      const replacement = replacementController();
-      setController(replacement, MAP_DATA); // 生产换会话入口销毁旧控制器。
+      const replacement = replacementController(mapSource);
+      setController(replacement); // 生产换会话入口销毁旧控制器。
       useNetStore.getState().reset();
       useNetStore.getState().pushHint("新会话提示");
       useGameStore.getState().setScreen("setup");
       const snapshot = useGameStore.getState().snapshot;
-      if (outcome === "resolve") mapReply.resolve(Response.json(zhongyuanData));
+      if (outcome === "resolve") mapReply.resolve(zhongyuanData as MapData);
       else mapReply.reject(new Error("旧地图加载失败"));
       // 让本次响应的完整微任务链结束;不等待生产时钟或演出。
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -654,12 +660,12 @@ describe("OnlineController 原座恢复", () => {
         },
         { preconnect: originalFetch.preconnect },
       );
-      setController(controller, MAP_DATA);
+      setController(controller);
       const pending =
         action === "create" ? controller.createRoom({ seats: 2 }) : controller.joinRoom("SAME");
       await sent.promise;
       const replacement = replacementController();
-      setController(replacement, MAP_DATA);
+      setController(replacement);
       useNetStore.getState().reset();
       reply.resolve(Response.json({ ok: true, seat: 1, seatToken: "late", ...roomFields(false) }));
       await expect(pending).rejects.toThrow("联机会话已结束");
@@ -736,7 +742,7 @@ describe("OnlineController 原座恢复", () => {
     hydrate(current, engine);
     expect(controller.sessionReady).toBe(true);
     expect(useNetStore.getState().connection).toBe("open");
-    expect(useNetStore.getState().pending).toBe(true);
+    expect(controller.diagnosticInteraction.pending).toBe(true);
     chooseCapital(engine.offeredCapitals[0]);
     expect(current.sent).toEqual(first.sent);
     current.receive({
@@ -932,9 +938,9 @@ describe("OnlineController 原座恢复", () => {
 
     expect(controller.dispatchIntent({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
-    expect(useNetStore.getState().pending).toBe(true);
+    expect(controller.diagnosticInteraction.pending).toBe(true);
     socket.receive({ type: "error", error: "另一条消息失败" });
-    expect(useNetStore.getState().pending).toBe(true);
+    expect(controller.diagnosticInteraction.pending).toBe(true);
 
     const { requestId } = latest();
     expect(requestId).toBeDefined();
@@ -947,7 +953,7 @@ describe("OnlineController 原座恢复", () => {
       requestId,
     } as const;
     socket.receive(rejectedFrame);
-    expect(useNetStore.getState().pending).toBe(false);
+    expect(controller.diagnosticInteraction.pending).toBe(false);
     expect(useGameStore.getState().interactive).toBe(true);
     expect(controller.seatView.snapshot.pendingReaction?.view).toEqual(reaction);
     expect(outcomes()).toMatchObject([
@@ -956,7 +962,7 @@ describe("OnlineController 原座恢复", () => {
 
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     socket.receive(rejectedFrame);
-    expect(useNetStore.getState().pending).toBe(true);
+    expect(controller.diagnosticInteraction.pending).toBe(true);
     const accepted = latest();
     const logOffset = engine.log.length;
     if (accepted.submission.cmd.type !== "respondReaction") throw new Error("缺少反应应答提交");
@@ -1026,13 +1032,13 @@ describe("OnlineController 原座恢复", () => {
     } else {
       first.receive({ type: "error", requestId: sent.requestId! + 1, error: "另一条消息失败" });
       expect(controller.sessionReady).toBe(true);
-      expect(useNetStore.getState().pending).toBe(true);
+      expect(controller.diagnosticInteraction.pending).toBe(true);
       first.receive({ type: "error", requestId: sent.requestId, error: "磁盘已满" });
       expect(useNetStore.getState()).toMatchObject({
         connection: "failed",
         connectionFailure: "磁盘已满",
-        pending: true,
       });
+      expect(controller.diagnosticInteraction.pending).toBe(true);
       expect(first.closes).toBe(1);
     }
     controller.reconnect();
@@ -1051,7 +1057,7 @@ describe("OnlineController 原座恢复", () => {
       outcome: "accepted",
       logOffset: 8,
     });
-    expect(useNetStore.getState().pending).toBe(false);
+    expect(controller.diagnosticInteraction.pending).toBe(false);
     expect(results).toMatchObject([{ outcome: "accepted", logOffset: 8 }]);
     current.disconnect();
     controller.reconnect();

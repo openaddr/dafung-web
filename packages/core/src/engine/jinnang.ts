@@ -11,15 +11,11 @@ export type JinnangTargetDomain = "self" | "one" | "all-others" | "one-city" | "
 export const SINGLE_TARGET = { min: 1, max: 1 } as const;
 export const SKILL_SWAP_CARD = "随机应变";
 
-interface JinnangTargetSelection {
-  domain: "seat" | "city";
-  min: number;
-  max: number;
-}
+export type SingleTargetSelection = typeof SINGLE_TARGET & { readonly domain: "seat" | "city" };
 
 /** 选项、意图和引擎命令共用每张牌的目标数量与编号域。 */
 export const JINNANG_TARGET_SELECTIONS: Readonly<
-  Record<JinnangTargetDomain, JinnangTargetSelection | null>
+  Record<JinnangTargetDomain, SingleTargetSelection | null>
 > = {
   self: null,
   one: { domain: "seat", ...SINGLE_TARGET },

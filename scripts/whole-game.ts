@@ -25,7 +25,7 @@ const IDLE_TURN_LIMIT = 20;
  *  (如 botAct(e))或按录得的 choice-index 重放命令;引擎批界纪律适用——命令须走
  *  submitCommand/respondReaction 批界入口,直调裸方法会把旧批事件混进本步。全 bot
  *  语料不传 = 遇人类决策/反应窗当场炸(配置错误,不静默代打)。 */
-export interface DriveHooks {
+interface DriveHooks {
   /** 每个 botAct 步后回调(批界 #375:入参即本步事件批 e.gameEvents)。 */
   onStep?(events: GameEvent[]): void;
   /** 回合边界摘要(含终局/触上限收尾摘要)。 */
@@ -35,7 +35,7 @@ export interface DriveHooks {
 }
 
 /** 链式战报哈希的续跑种子:快照续跑端传截断点摘要的 {logHash, logCount}。 */
-export interface LogChainState {
+interface LogChainState {
   hash: string;
   count: number;
 }

@@ -1,12 +1,4 @@
-// 轻点/长按复合手势(2026-09-25 评审 smell 去重:HandRack 窗态牌、SkillCard、Tip
-// 三处同形接线——onPointer 族 + contextMenu 拦菜单 + fired 抑制补发 click——收拢为一,
-// 均消费本件;基于 use-long-press.ts 原语扩展)。
-// 口径:轻点 = click 且长按未触发 → onTap;长按 = 按满判定窗触发 onLongPress,触发后
-// 置 fired,随后的合成 click 由 onClick 首行吞掉(同一动作绝不发两次,use-long-press 同源)。
-// 消费差异走配置:onLongPress 为 null = 本次起按不武装(窗态牌仅选中态武装「长按=取消」)、
-// ms 可调(Tip 长按 400ms)。
-// 个别事件需在拦截之外追加自有动作时(如 Tip 触屏抬起即收签),在 spread 之后覆写同名
-// prop,先调本件再补自己的。
+// 轻点执行 onTap。长按触发后吞掉抬手补发的 click，避免同一次手势触发两次操作。
 import { useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useLongPress } from "./use-long-press";
@@ -30,7 +22,7 @@ export function useTapOrLongPress(opts: TapOrLongPressOptions) {
   return {
     /** 长按已触发 ref(消费方自定义 click 时读后即清;props.onClick 已内置吞抑制)。 */
     fired: press.fired,
-    /** 取消未满窗的长按(消费方覆写 pointer 收尾时用,如 Tip 触屏抬起即收签)。 */
+    /** 取消尚未触发的长按。 */
     cancel: press.cancel,
     /** onPointer 族 + contextMenu + onClick 整套装法(spread 用)。 */
     props: {
@@ -47,7 +39,7 @@ export function useTapOrLongPress(opts: TapOrLongPressOptions) {
       onPointerCancel: () => press.cancel(),
       onPointerLeave: () => press.cancel(),
       onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
-        e.preventDefault(); // 长按不出系统菜单(三处同口径)
+        e.preventDefault(); // 长按不出系统菜单
       },
       onClick: () => {
         if (press.fired.current) {

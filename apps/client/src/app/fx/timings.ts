@@ -143,7 +143,7 @@ export const MARCH = {
  *  animationDuration=本表 getter」(DuelSignsOverlay/FxLayer 同法),
  *  清理窗取「动画全长 + 余量」退居单侧,无两头同步账;#885 补收同病类残留
  *  (desk 震屏两档→DESK 表、旌旗缓倒→CEREMONY.fallMs、墨渍/铜钱 --dur-fx
- *  系→下方 inkBloomMs/coinRainMs),票面六处+四族全量入通道。coinMs/roadFlowMs
+ *  系→下方 inkBloomMs/coinRainMs),票面六处+四族全量入通道。roadFlowMs
  *  不等于任何 token,是编排窗口,保留字面量。回合横幅族(bannerMs/bannerHoldMs)
  *  已随 #958 全幅横幅退役删除,回合宣告无编排窗。 */
 export const FX = {
@@ -157,9 +157,6 @@ export const FX = {
   },
   /** 右栏逐城结算的阅读时间。 */
   citySettlementMs: 7200,
-  get coinMs() {
-    return scStage(1500);
-  },
   /** 朱砂/漆金印落章弧钤定段(#849 棒3):fx.css fx-seal-slam 时长经本值由 FxLayer
    *  消费点内联注入(keyframe 只管形不时刻度,随 e2e/追帧通道缩放)。 */
   get sealSlamMs() {

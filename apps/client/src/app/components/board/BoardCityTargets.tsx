@@ -37,7 +37,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   paintedCities: readonly CityScene[];
   onTileClick?: (index: number) => void;
 }) {
-  const focused = paintedCities.some(({ state }) => state.isSelectable);
+  const focused = paintedCities.some(({ state }) => state.isCityTarget);
   return (
     <g
       id="bv-tiles"
@@ -52,7 +52,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         return (
           <g
             className={
-              state.isSelectable ? "bv-tile bv-city-target bv-selectable" : "bv-tile bv-city-target"
+              state.isCityTarget ? "bv-tile bv-city-target bv-selectable" : "bv-tile bv-city-target"
             }
             key={tile.index}
             data-tile={tile.index}

@@ -75,6 +75,5 @@ function startTurn(g: GameEngine, kind: "scheduled" | "extra"): void {
   g.pendingLand = null;
   g.pendingJinnang = null;
   g.pendingReaction = null;
-  g.lastTransaction = null;
   beginTurnJinnang(g);
 }

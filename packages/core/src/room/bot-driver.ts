@@ -31,6 +31,8 @@ function stepDelayMs(r: RoomSession, seat: number, botStepMs: number): number {
 /** 驱动宿主:registry 注入的房间侧操作(bot-driver 不反向 import registry;
  *  与 watchdogs 的 WatchdogHost 同由 registry 内一个 ops 对象满足)。 */
 export interface DriveBotsHost {
+  /** 等待期间原房间可能解散，房间码可以再次分配。 */
+  isCurrentRoom(r: RoomSession): boolean;
   observe(r: RoomSession, event: RoomEvent): void;
   persist(r: RoomSession): void;
   applyCommand(roomId: string, cmd: GameCommand, onUpdate?: UpdateFn): Promise<void>;
@@ -76,7 +78,7 @@ export async function driveBots(
   onUpdate?: UpdateFn,
 ): Promise<void> {
   const e = r.engine;
-  if (!e) return;
+  if (!e || !host.isCurrentRoom(r)) return;
   if (r.skillDecisionTiming === undefined) host.watchdogs.stall.clear(r.roomId);
   host.watchdogs.autoRoll.clear(r.roomId); // #188:同撤自动起摇(链尾按停点重武装)
   host.watchdogs.syncDecisionTimers(r, onUpdate); // 链重开沿用当前窗的截止时刻。
@@ -99,9 +101,12 @@ export async function driveBots(
           }
           const delay = stepDelayMs(r, seat, host.botStepMs);
           await host.applyCommand(r.roomId, botRoundSkillCommand(e, seat), onUpdate);
+          if (!host.isCurrentRoom(r)) return;
           host.observe(r, { ev: "bot-step", seat, turnPhase: e.turnPhase, active: e.activeIndex });
-          if (delay > 0)
+          if (delay > 0) {
             await new Promise<void>((res) => host.clock.setTimeout(() => res(), delay));
+            if (!host.isCurrentRoom(r)) return;
+          }
           continue;
         }
         // 反应窗(#281,ADR-0017):bot 座位引擎开窗时已即席代答,这里只等人类座位——
@@ -126,6 +131,7 @@ export async function driveBots(
               },
               onUpdate,
             );
+            if (!host.isCurrentRoom(r)) return;
           }
           // 代发可能收窗续结算(march 续走下一城又开窗也在此链内),重读现场再定去留
           const current = e.pendingReaction;
@@ -177,7 +183,10 @@ export async function driveBots(
           reason = "no-progress";
           break;
         }
-        if (delay > 0) await new Promise<void>((res) => host.clock.setTimeout(() => res(), delay));
+        if (delay > 0) {
+          await new Promise<void>((res) => host.clock.setTimeout(() => res(), delay));
+          if (!host.isCurrentRoom(r)) return;
+        }
       }
     } catch (err) {
       // 出口①点火:异常摘要送进 abort reason(引擎终局行随对局日志落账)+ 常规下行

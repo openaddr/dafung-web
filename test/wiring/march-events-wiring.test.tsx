@@ -9,7 +9,7 @@ import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { IDBFactory } from "fake-indexeddb";
@@ -20,8 +20,7 @@ import rawMap from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
-const mapData = rawMap as MapData;
-const map = loadMap(mapData);
+const map = loadMap(rawMap);
 const roomClock: WorkerClock = {
   now: () => performance.now(),
   setTimeout: (callback, ms) => setTimeout(callback, ms),
@@ -177,7 +176,7 @@ async function startAtLand(ops: readonly PlantOp[]) {
     },
     roomClock,
   );
-  setController(controller, mapData);
+  setController(controller);
   host = document.createElement("div");
   document.body.append(host);
   const mounted = createRoot(host);

@@ -257,7 +257,7 @@ test("无界面与安卓经真实房间入座、开局，安卓主动离开后�
     ]);
     expect(offline).toMatchObject({ gameId, host: 0 });
     expect(offline.seats[2]).toMatchObject({ taken: true, online: false });
-    expect(left.net).toMatchObject({ mySeat: -1, connected: false });
+    expect(left.net).toMatchObject({ mySeat: -1, connection: "idle" });
     expect(left.wire).toMatchObject({ retryPending: 0, retryDelays: [] });
   } finally {
     host?.close();
@@ -399,7 +399,7 @@ test("安卓与无界面原座恢复已确认选都和托管，移交后的房�
         expect(member.connection.isClosed).toBe(true);
       }),
     ]);
-    expect(androidDismissed.net).toMatchObject({ connection: "idle", connected: false });
+    expect(androidDismissed.net).toMatchObject({ connection: "idle" });
     expect(androidDismissed.game.screen).toBe("lobby");
     expect(androidDismissed.wire.retryPending).toBe(0);
     expect(androidDismissed.wire.receivedTypes.filter((type) => type === "dismissed")).toEqual([

@@ -567,8 +567,9 @@ describeSlow("server WS 命令回报与对局日志", () => {
           cmd: { type: "respondReaction", seat: 0, use: false },
         }),
       );
+      // 重连时的出牌阶段校准摘要也可能仍在缓冲中。手答结算必须越过开窗日志。
       const settled = await resumed.waitSnapshot(
-        (snapshot) => snapshot.turnPhase !== "AwaitingReaction",
+        (s) => s.turnPhase !== "AwaitingReaction" && s.logCount > opened.logCount,
         "手答后的座位摘要",
         2000,
       );

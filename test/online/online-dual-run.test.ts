@@ -1,5 +1,5 @@
 import { version } from "../../package.json";
-import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
+import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
 import type { HeldSkill } from "@dafung/core/engine/held-skills";
 // 双端对跑(ADR-0065):每端独立 Bun 子进程,各装配生产
 // OnlineController + gameStore/netStore,经生产 ReconnectingSocket 的真 WebSocket
@@ -16,7 +16,7 @@ import type { HeldSkill } from "@dafung/core/engine/held-skills";
 //
 // 纯传输故障归 protocol-online;真实设备交互由用户在 APK 验收。
 // 退避由生产 timer 接缝推进,无墙钟等待。
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -351,6 +351,59 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     }
   }, 15_000);
 
+  it("房间码复用后，公开诊断只显示新房间的事件", async () => {
+    const lobby = new LobbyApi(() => serverBase, fetch, version);
+    const create = async (guohao: string) => {
+      // 只固定建房时生成房间码的随机数，座位凭证仍由宿主签发。
+      const draw = crypto.getRandomValues.bind(crypto);
+      const fixed = spyOn(crypto, "getRandomValues").mockImplementation(
+        <T extends ArrayBufferView>(buffer: T) => {
+          if (!(buffer instanceof Uint32Array) || buffer.length !== 1) return draw(buffer);
+          buffer.fill(0);
+          return buffer;
+        },
+      );
+      try {
+        return await lobby.createRoom({ guohao });
+      } finally {
+        fixed.mockRestore();
+      }
+    };
+    const first = await create("魏");
+    const url = lobby.wsUrl(first, first.seat);
+    const previous = await OnlineClient.connect(url);
+    const socket = await OnlineClient.connect(url);
+    await socket.waitFor((msg) => msg.type === "lobby", "新连接已归座", 2000);
+    await lobby.dismissRoom(first);
+    await socket.waitClosed(2000);
+    const next = await create("吴");
+    try {
+      expect(next.roomId).toBe(first.roomId);
+      // 同席重连替代了旧连接。其迟到命令不得写入复用房间码的新房间。
+      previous.sendSubmission(
+        {
+          roomId: first.roomId,
+          seat: first.seat,
+          submissionId: "迟到托管",
+          decisionPoint: "原房间授权",
+          cmd: { type: "setAutoPilot", on: true },
+        },
+        1,
+      );
+      const reply = await previous.waitFor(
+        (msg) => msg.type === "error" || msg.type === "submissionResult",
+        "拒绝旧连接",
+        2000,
+      );
+      expect(reply).toMatchObject({ type: "error", requestId: 1 });
+      const debug = await fetch(`${serverBase}/room/debug?room=${next.roomId}`);
+      expect(await debug.json()).toMatchObject({ events: [{ ev: "room-new", guohao: "吴" }] });
+    } finally {
+      previous.close();
+      await lobby.dismissRoom(next);
+    }
+  });
+
   it("两个无界面玩家从真房本席选项定都，双席观察各自起点与满防", async () => {
     async function post(path: string, body: unknown) {
       const res = await fetch(`${serverBase}${path}`, {
@@ -474,7 +527,6 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       for (const [seat, endpoint] of lobby.entries()) {
         expect(endpoint.net.mySeat, `端 ${seat} 的真实 netStore 座位`).toBe(seat);
         expect(endpoint.game.viewSeat, `端 ${seat} 的真实 gameStore 视角`).toBe(seat);
-        expect(endpoint.net.connected).toBe(true);
         expect(endpoint.net.connection).toBe("open");
         expect(endpoint.net.connectionFailure).toBeNull();
       }
@@ -521,7 +573,6 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         expect(endpoint.net.mySeat).toBe(seat);
         expect(endpoint.game.viewSeat).toBe(seat);
         expect(endpoint.net.connection).toBe("open");
-        expect(endpoint.net.connected).toBe(true);
         expect(endpoint.net.host).toBe(0);
         expect(endpoint.net.started).toBe(true);
         expect(endpoint.net.mapId).toBe("guanzhong");
@@ -532,12 +583,10 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       const hostAfterReset = await a.observe();
       expect(resetGuest.net.mySeat).toBe(-1);
       expect(resetGuest.net.connection).toBe("idle");
-      expect(resetGuest.net.connected).toBe(false);
       expect(resetGuest.game.viewSeat).toBe(-1);
       expect(resetGuest.game.snapshot).toBeNull();
       expect(hostAfterReset.net.mySeat).toBe(0);
       expect(hostAfterReset.net.connection).toBe("open");
-      expect(hostAfterReset.net.connected).toBe(true);
       expect(hostAfterReset.game.viewSeat).toBe(0);
       expect(hostAfterReset.game.snapshot!.players[0].jinnangHand).toEqual(
         final[0].game.snapshot!.players[0].jinnangHand,
@@ -594,11 +643,9 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       );
       assertLocalSeats(views);
       expect(views[0].sessionReady).toBe(true);
-      expect(views[0].net.connected).toBe(true);
       expect(views[0].net.reconnect).toBeNull();
       expect(views[1].sessionReady).toBe(false);
-      expect(views[1].net.connected).toBe(false);
-      expect(views[1].net.pending).toBe(false);
+      expect(views[1].pending).toBe(false);
       expect(views[1].wire.readyStates).toEqual([WebSocket.CLOSED]);
       expect(await readServerGuest()).toMatchObject({ online: false, autoPilot: true });
       expect(snapshotProjection(views[1].snapshot!)).toEqual(before);
@@ -627,7 +674,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         expect(view.snapshot!.currentSetupPlayerIndex).toBe(0);
         expect(view.snapshot!.offeredCapitals).toEqual(offered);
         expect(view.snapshot!.setupPhase).toBe("PickCapital");
-        expect(view.net.pending).toBe(false);
+        expect(view.pending).toBe(false);
         expect(view.net.connectionFailure).toBeNull();
         expect(view.game.snapshot!.players.map((player) => player.jinnangHand)).toEqual(
           view.snapshot!.players.map((player) => player.jinnangHand),
@@ -676,13 +723,11 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       );
       assertLocalSeats(views);
       expect(views[0].sessionReady).toBe(true);
-      expect(views[0].net.connected).toBe(true);
       expect(views[0].net.reconnect).toBeNull();
       expect(views[0].wire.readyStates).toEqual([WebSocket.OPEN]);
       expect(views[0].net.eventBatchSeq).toBe(hostSeq);
       expect(views[1].sessionReady).toBe(false);
-      expect(views[1].net.connected).toBe(false);
-      expect(views[1].net.pending).toBe(false);
+      expect(views[1].pending).toBe(false);
       expect(views[1].net.reconnect).toEqual({ attempt: 1, max: 10 });
       expect(views[1].wire.readyStates).toEqual([WebSocket.CLOSED]);
       expect(views[1].wire.retryDelays).toEqual([1_000]);
@@ -712,7 +757,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertPrivateHands(views);
       for (const [seat, view] of views.entries()) {
         expect(view.game.snapshot!.players[seat].jinnangHand).toEqual(ownHands[seat]);
-        expect(view.net.pending).toBe(false);
+        expect(view.pending).toBe(false);
         expect(view.net.connectionFailure).toBeNull();
       }
       // 固定 seed 30 首门为 guest 的购地决策，原座恢复后经生产交互提交不取。

@@ -1,17 +1,13 @@
+// 权威引擎壳保留状态、命令路由、快照和战报。各机制的结算由对应领域模块处理（ADR-0019）。
 import {
   chooseRoundSkill,
   type ChooseRoundSkill,
   type PendingRoundSkillDraft,
 } from "./round-skill-draft";
-// 引擎权威壳(#325 定形,原 game.ts):ADR-0019 委托式拆分收口后,壳 = 状态字段区 +
-// 构造器 + 公共薄委托 + submitCommand + 快照通道 + presentation getter;引擎自留职责
-// 仅回合状态机入口、时机派发器(dispatchMoment)与
-// 战报/落账底座(logEvent/pushFloater 级)。机制域流程在各域模块(reaction-window/
-// jinnang-execution/bankruptcy/treasure-flow/movement-flow/setup-flow(见下各 import 区段注释),壳内同名公共方法薄委托。#326 types.ts 解散(ADR-0019 类型随域走):回合状态机类型归本壳,其余各归域模块。
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
-import type { PropertyDef, TransactionResult } from "./economy";
+import type { PropertyDef } from "./economy";
 import type { TreasureDef } from "./treasures";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
@@ -43,9 +39,7 @@ import {
   type PendingJinnang,
   type PendingActiveSkill,
 } from "./jinnang-execution";
-// 破产清算+交割托管域(#321,ADR-0019):escrow 交割/退回、付款或清算、债务留痕结算、
-// 破产善后、整批出售并清偿与认破产在 bankruptcy.ts,壳内同名方法薄委托转发;
-// 与 economy.ts 分层(清算流程≠经济交易原语)。
+// 付款、清算和交割托管在 bankruptcy.ts，破产时的资产处置复用 economy.ts。
 import {
   declareBankruptcy,
   confirmBankruptcySettle,
@@ -69,16 +63,13 @@ import {
   settleMarchLanding,
   upgradeProperty,
 } from "./movement-flow";
-// 开局域(#324,ADR-0019):国号设定/抽签排选都顺序/AI 与服务器代选都/选都落子/
-// 候选滚换/入局收尾在 setup-flow.ts,壳内同名公共方法薄委托转发;setup 期骰流顺序
-// 敏感(offeredCapitals 随 rngState 序列化,联机/恢复必须一致),域内逐字保留。
+// 开局流程由 setup-flow.ts 按同一骰流补齐国号、抽签和生成候选。
 import {
   aiSetupStep,
   aiSetupStepFor,
   beginCapitalSelection,
   firstAvailableCapitalIndex,
   pickCapital,
-  setGuohao,
 } from "./setup-flow";
 import {
   beginGameEventBatch,
@@ -169,30 +160,7 @@ export type GameCommand =
   | ChooseRoundSkill
   | ({ type: "respondReaction" } & ReactionAnswer);
 
-/** 浮动金额反馈事件(+收入/-支出,位置=tile 索引或玩家);表现态 floaters 的行类型,
- *  经 engine.presentation.drainFloaters() 消费(破坏性读)。
- *  kind="msg" 为文案浮字(text 必填,amount 恒 0)。 */
-type FloaterEvent =
-  | {
-      playerIndex: number;
-      amount: number;
-      atTile?: number;
-      kind: "income" | "expense" | "supply";
-    }
-  | {
-      playerIndex: number;
-      amount: 0;
-      atTile?: number;
-      kind: "msg";
-      text: string;
-    };
-
-/** 城池变更留痕(ADR-0015 宣告动效):buy/upgrade/公道升级成交与破产资产转移的
- *  结算点写入,表现提取器经 engine.presentation.drainPropertyChanges() 一次性取走
- *  (破坏性读,同 drainFloaters 口径)。为什么留痕而不读 lastTransaction:endTurn
- *  随决策载荷清理将其置 null,提取发生在命令完成之后,读到的恒为 null——留痕在
- *  结算点写入,与时序无关。levelChanged/ownerChanged 标明变更维度(扩军 → 印章
- *  重钤 + 楼生长;易主 → 流光),携带的是变更后的完整归属态。 */
+/** 客户端从对局事件提取的城池变更，标明变更后的等级、归属及变化的维度。 */
 export interface PropertyChangeTrace {
   tileIndex: number;
   /** 变更后持有等级，回无主为 null。 */
@@ -294,70 +262,26 @@ export class GameEngine {
   winner: Player | null = null;
   winReason: VictoryReason = "None";
 
-  // ─── 表现态(Wave3 候选4 收口;spec #107 C2 决策载荷分离)───
-  // 四个字段语义曾散在注释里:floaters 读即破坏(渲染消费后清空)、
-  // lastMove 表现侧可写(applyPresentationMove)、lastRoll/lastTransaction 每帧重建。
-  // 对外统一经 presentation 视图(见 getter):
-  //  - 读:engine.presentation.lastRoll / lastMove / lastTransaction(只读);
-  //  - 浮字消费:engine.presentation.drainFloaters()(破坏性读,调用即清空);
-  //  - 表现写 lastMove 的唯一通道仍是 applyPresentationMove(保留原位)。
-  // 视图是方法的集合(非可序列化数据),不进 snapshot;序列化走 snapshot.ts 经视图读。
-  // #107 C2「字段本身不再 public」经 ADR-0019 条款 3 取代(2026-09-29,owner 授权):
-  // lastMove 随 #318、lastRoll/lastTransaction 随 #323 相应域抽出后,域模块经 g. 直写;
-  // 外部消费面不变(仍只走 presentation 视图),字段可见性仅对域模块放开。
-  // #323 去私有化(ADR-0019 条款 3 内部状态透明):movement-flow 域 rollAndMove/buyProperty
-  // /upgradeProperty 直写;外部消费仍只走 presentation 视图。
+  // 最近一次行军的骰点和路线供快照、座位摘要及行军事件使用。
   lastRoll: DiceRoll | null = null;
-  // 域模块(reaction-window.ts 等)经 g.lastMove 直写;外部消费仍只走 presentation 视图。
   lastMove: MovePath | null = null;
-  // 快照和座位摘要记录落格结果，购地与扩军命令通过 pendingLand 取得抉择上下文。
+  // 最近一次落格的公开结果，随快照和座位摘要交付。
   lastLandOutcome: LandOutcome | null = null;
-  // #323 去私有化(ADR-0019 条款 3 内部状态透明):movement-flow 域 buyProperty
-  // /upgradeProperty 直写交易结果;外部消费仍只走 presentation 视图。
-  lastTransaction: TransactionResult | null = null;
 
-  /** 待决策落格载荷(spec #107 C2):决策上下文的唯一出处。resolveLanding 落在无主可购/
-   *  己城可扩格时置值;决策命令(buyProperty/upgradeProperty/endDecision)消费;
-   *  决策完成(endTurn)清除。快照按 pendingLand 自身字段单点序列化/重建,
-   *  restore 后决策上下文不再依赖表现态字段。 */
+  /** 购地与城防升级的抉择上下文，随快照恢复，回合结束时清除。 */
   pendingLand: PendingLand | null = null;
 
   log: LogEvent[] = [];
-  /** 浮动金额反馈事件(+收入/-支出,位置=tile 索引或玩家),渲染层消费后清空。
-   *  #319 去 private(ADR-0019 条款 3 内部状态透明):jinnang-execution 域直写;外部消费仍只走 presentation.drainFloaters。 */
-  floaters: FloaterEvent[] = [];
-  /** 城池变更留痕(ADR-0015,类型注释见 PropertyChangeTrace):结算点写入,
-   *  提取器一次性取走;瞬态不序列化(同 floaters,restore 即清)。
-   *  #319 去 private(ADR-0019 条款 3 内部状态透明):jinnang-execution 域直写;外部消费仍只走 presentation.drainPropertyChanges。 */
-  propertyChanges: PropertyChangeTrace[] = [];
   gameEvents: GameEvent[] = []; // 事件流当前批(#375,ADR-0020):批界=编排入口开批,词汇表见 game-events.ts
 
-  /** 表现态只读视图:四个表现字段的唯一合法读口(字段已私有)。
-   *  drainFloaters / drainPropertyChanges 是破坏性读——取走全部并清空,消费方
-   *  (表现编排器)应一次取尽。 */
+  /** 快照和座位摘要共用的行军读数。 */
   get presentation(): {
     readonly lastRoll: DiceRoll | null;
     readonly lastMove: MovePath | null;
-    readonly lastTransaction: TransactionResult | null;
-    /** 破坏性读:返回并清空全部待播浮字。 */
-    drainFloaters(): FloaterEvent[];
-    /** 破坏性读:返回并清空全部城池变更留痕(ADR-0015)。 */
-    drainPropertyChanges(): PropertyChangeTrace[];
   } {
     return {
       lastRoll: this.lastRoll,
       lastMove: this.lastMove,
-      lastTransaction: this.lastTransaction,
-      drainFloaters: () => {
-        const f = this.floaters;
-        this.floaters = [];
-        return f;
-      },
-      drainPropertyChanges: () => {
-        const c = this.propertyChanges;
-        this.propertyChanges = [];
-        return c;
-      },
     };
   }
 
@@ -436,9 +360,7 @@ export class GameEngine {
       ? (this.treasureVisitor?.ownerIdx ?? this.activeIndex)
       : this.activeIndex;
   }
-  /** 当前决策相位的选项集(ADR-0013 choice-set 注册表,snapshot.choices 透出供 UI/调试)。
-   *  纯派生数据:由相位 + 玩家状态实时计算,不新增序列化状态;已注册相位返回计算器结果,
-   *  未注册相位(Roll/Land/EndTurn/GameOver 等无决策相位)返回空数组。 */
+  /** 按当前相位计算选项集，未在 PHASE_CHOICES 登记的相位返回空数组。 */
   choicesFor(): ChoiceOption[] {
     return computeChoices(this, this.turnPhase);
   }
@@ -454,23 +376,9 @@ export class GameEngine {
   }
 
   // ──────────────────────────── 开局:Setup ────────────────────────────
-  // 开局域(#324,ADR-0019 委托式拆分):国号设定(setGuohao)、抽签排选都顺序
-  // (beginCapitalSelection)、AI/服务器代选都步进(aiSetupStep/aiSetupStepFor)、选都
-  // (pickCapital)、滚换候选(rollOfferedCapitals)与入局收尾(finishSetup)均为
-  // 自由函数,在 setup-flow.ts,首参接引擎实例;aiChooseCapital/pickCapitalInternal/
-  // skipCurrentDraftPick 域内自洽不留壳。setup 期骰流顺序敏感(offeredCapitals 候选
-  // 随 rngState 序列化,联机/恢复必须一致),域内逐字保留消耗顺序;起手发牌经
-  // g.drawJinnang，首回合摸牌及出牌阶段入场复用 jinnang-execution.beginTurnJinnang。
-  // 壳内仅留本 getter(选都进度派生查询)与同名
-  // 公共方法薄委托(外部 importer 无感)。
 
   get currentSetupPlayerIndex(): number {
     return this.draftOrder[this.currentDraftIndex] ?? -1;
-  }
-
-  /** 设置某座位的国号(单汉字);非法/冲突清空拒绝:薄委托 → setup-flow.setGuohao。 */
-  setGuohao(seatIndex: number, char: string): boolean {
-    return setGuohao(this, seatIndex, char);
   }
 
   /** 补齐空国号，抽签排定选都顺序并开始选都。
@@ -568,7 +476,7 @@ export class GameEngine {
     buyProperty(this);
   }
 
-  /** 扩军(决策命令):薄委托 → movement-flow.upgradeProperty。 */
+  /** 到达己城后选择城防升级。 */
   upgradeProperty(): void {
     upgradeProperty(this);
   }
@@ -578,7 +486,6 @@ export class GameEngine {
     endDecision(this);
   }
 
-  // #322 去私有化(ADR-0019 条款 3):treasure-flow 交涉 fair 分支留痕经 g.tileName 直调。
   tileName(def: PropertyDef): string {
     return this.board.at(tileIndexOfProperty(this.board, def.id)).name;
   }
@@ -633,7 +540,7 @@ export class GameEngine {
 
   // ──────────────── 破产清算(变卖资产自救)+ 交割托管(#321,ADR-0019)────────────────
   // 域逻辑在 bankruptcy.ts(#321):托管交割及归回牌堆、
-  // 付款或清算(payOrLiquidate)、破产资产留痕(seizeBankruptAssetsTraced)、
+  // 付款或清算(payOrLiquidate)、破产资产处置及事件发布(seizeBankruptAssetsTraced)、
   // 破产善后(finalizeBankruptcy)、整批出售并清偿(confirmBankruptcySettle)与认破产
   // (declareBankruptcy)均为自由函数,首参接引擎实例;与 economy.ts 分层(清算
   // 流程≠经济交易原语)。壳内仅留同名方法薄委托。
@@ -650,9 +557,7 @@ export class GameEngine {
     return payOrLiquidate(this, mover, creditor, amount);
   }
 
-  /** propertyId → tile 索引(引擎数据不变量:catalog 地产恰在一格;查无 = 数据 bug,当场抛出)。
-   *  #321 去私有化(ADR-0019 条款 3):破产清算域 bankruptcy.ts 留痕路径经 g.tileIndexOfProperty 直调;
-   *  本体单源 core/board 同名自由函数(app 侧五消费面同源)。 */
+  /** 根据城池编号查找棋盘格，地图缺少该城时抛错。 */
   tileIndexOfProperty(propertyId: string): number {
     return tileIndexOfProperty(this.board, propertyId);
   }
@@ -817,16 +722,7 @@ export class GameEngine {
       warning,
     );
   }
-  /** 浮字入队(引擎内部结算时调用;对外消费走 presentation.drainFloaters)。
-   *  #319 去 private(ADR-0019 条款 3 内部状态透明):jinnang-execution 域同用。 */
-  pushFloater(
-    p: Player,
-    amount: number,
-    atTile: number,
-    kind: "income" | "expense" | "supply",
-  ): void {
-    this.floaters.push({ playerIndex: this.players.indexOf(p), amount, atTile, kind });
-  }
+
   // ──────────────── 锦囊+主动技+效果执行(#122/#188 档 3,ADR-0019)────────────────
   // 域逻辑在 jinnang-execution.ts(ADR-0019 委托式拆分,#319):抽牌/出牌阶段用牌与出技
   // 决策/出牌宣布与反应窗挂点/效果执行/主动技结算均为自由函数,
@@ -868,28 +764,12 @@ export class GameEngine {
     executeJinnang(this, user, userSeat, def, targets);
   }
 
-  /** 文案浮字入队(ADR-0013 唯一选项自动执行的轻提示,无金额):渲染为棋盘一行小字。 */
-  pushFloaterText(p: Player, text: string, atTile: number): void {
-    this.floaters.push({
-      playerIndex: this.players.indexOf(p),
-      amount: 0,
-      atTile,
-      kind: "msg",
-      text,
-    });
-  }
-
-  /** 表现轨迹回写通道(快照恢复专用,与 applyPresentationRoll 对偶):
-   *  序列化单点清单的恢复回写口(lastMove 私有、presentation 视图只读,恢复是唯一
-   *  合法外部写口);lastMove 本身是行军事件的产出契约输入(requireMovePath),动画
-   *  取径已随事件批走(#385),联机快照 diff 消费方已退役。
-   *  唯一允许表现侧设置 lastMove 的合法入口(红线 3:引擎态变更须走公共方法)。 */
+  /** 恢复快照中的行军路线，供后续行军事件使用。 */
   applyPresentationMove(path: MovePath | null): void {
     this.lastMove = path;
   }
 
-  /** 表现掷骰注入通道(与 applyPresentationMove 对偶):序列化单点清单的恢复回写专用
-   *  (lastRoll 私有、presentation 视图只读,快照恢复是唯一合法外部写口)。 */
+  /** 恢复快照中的行军骰点。 */
   applyPresentationRoll(roll: DiceRoll | null): void {
     this.lastRoll = roll;
   }
@@ -902,12 +782,8 @@ export class GameEngine {
   // ──────────────────────────── 跨进程重建(CLI 持久化 / 联机快照恢复) ────────────────────────────
   // 用 serialized snapshot 重建引擎状态。前提:构造时 seats/target/startingCash 已匹配快照;
   // 本方法只覆盖可变状态。哪些字段参与序列化、各自怎么读写的单点清单见 snapshot.ts 的
-  // SNAPSHOT_FIELDS(serialize 与 restore 共享成对表);无法恢复的瞬时字段(floaters/
-  // lastTransaction)在此清空,不参与清单。
+  // SNAPSHOT_FIELDS(serialize 与 restore 共享成对表)。
   restoreFromSnapshot(s: GameSnapshot): void {
     restoreGameSnapshot(this, s);
-    this.lastTransaction = null; // 瞬时不序列化:恢复即清
-    this.floaters = [];
-    this.propertyChanges = []; // 瞬时不序列化:恢复即清(ADR-0015 留痕同 floaters 口径)
   }
 }

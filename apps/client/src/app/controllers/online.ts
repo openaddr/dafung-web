@@ -1,10 +1,10 @@
 // 联机接入房间、恢复原座和加载静态地图。局内数据经座位摘要、事件和回执推进。
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-import { loadMapById } from "@dafung/core/engine/map-source";
+import { loadMapById, type MapSource } from "@dafung/core/engine/map-source";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { finishGameDiagnostics, recordGameDiagnosticError } from "@app/game-diagnostics";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
-import { FetchMapSource } from "@app/map-sources";
+import { getMapSource } from "@app/map-sources";
 import { useGameStore } from "@app/store/gameStore";
 import {
   myAutoPilotOn,
@@ -20,7 +20,6 @@ import type { PlayerCommand, GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/
 import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-interaction";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { abandonAllMarches } from "@app/fx/useMarch";
-import { setController } from "./registry";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
 import { GameController } from "./controller";
 
@@ -64,6 +63,7 @@ export class OnlineController extends GameController {
     map: LoadedMap,
     mapId?: string | null,
     private readonly socketOptions: Omit<ReconnectingSocketOptions, "url"> = {},
+    private readonly mapSource: MapSource = getMapSource(),
   ) {
     super(map, mapId ?? null);
     // LobbyApi 自取 server-base 单源(#279):地址在调用时读取,大厅改址即时生效
@@ -93,16 +93,15 @@ export class OnlineController extends GameController {
     useNetStore.getState().setConnection(status);
   }
 
-  private clearPending(): void {
+  private syncPending(): void {
     this.pending = this.outbox.waitingFor(this.decisionPoint);
-    useNetStore.getState().setPending(this.pending);
   }
   /** 我的座位托管中(netStore seats 广播回读,公式单源 myAutoPilotOn)。 */
   get autoPilotOn(): boolean {
     return this.autopilot === undefined ? myAutoPilotOn(useNetStore.getState()) : this.autopilot.on;
   }
 
-  // ─── 命令入口:发 WS,状态由服务器广播 snapshot 驱动 ───
+  // 命令经当前座位连接提交，按回执与最新决策点更新操作状态。
   protected override submitCommand(cmd: PlayerCommand, decisionPoint: string): void {
     const reason = this.commandBlockReason(cmd);
     if (reason !== null) {
@@ -117,10 +116,7 @@ export class OnlineController extends GameController {
     }
     const roomId = this.roomId;
     if (roomId === null) throw new Error("已连接的玩家缺少房间号");
-    if (cmd.type !== "setAutoPilot") {
-      this.pending = true;
-      useNetStore.getState().setPending(true);
-    }
+    if (cmd.type !== "setAutoPilot") this.pending = true;
     this.sendObservedCommand(cmd.type, (id) => {
       sock.send(this.outbox.encode(cmd, roomId, this.seat, decisionPoint, id));
     });
@@ -219,7 +215,7 @@ export class OnlineController extends GameController {
       if (this.sock !== sock) return;
       // 连接纪元变更后，旧地图请求与随车下行同时失效。
       this.mapLoad = null;
-      // 底层状态映射为控制器恢复状态后投影到 netStore,connected 由 store 派生。
+      // 底层状态映射为控制器恢复状态后投影到 netStore。
       // 断线边界(s!=="open")废弃在途事件批(#385):断线前收到但未随快照
       // 消费的暂存批不在重连后补播;重连成功(#388 重连语义=整房摘要+清批)则把事件面
       // 整体归零(暂存批+到达计数+演出消费游标)——重连前的旧批不被当新批消费,状态
@@ -281,7 +277,7 @@ export class OnlineController extends GameController {
       if (!this.outbox.acknowledge(msg)) return;
       this.observeCommandResult(msg, receivedAtMonotonic);
       if (msg.outcome === "rejected") useGameStore.getState().pushHint(msg.reason);
-      this.clearPending();
+      this.syncPending();
       this.sync();
       return;
     }
@@ -324,7 +320,7 @@ export class OnlineController extends GameController {
       const recovering = this.connectionStatus === "calibrating";
       this.acceptSeatSummary(msg, receivedAtMonotonic, recovering);
       const retries = recovering ? this.outbox.unacknowledged : [];
-      this.clearPending();
+      this.syncPending();
       // 先发布校准后的座位视图，再撤掉连接遮罩。
       this.connectionStatus = "open";
       this.sync({ reconnect: recovering });
@@ -345,7 +341,7 @@ export class OnlineController extends GameController {
       // 等待重连摘要的旧批不进入本次校准。
       if (!this.sessionReady) return;
       this.acceptSeatEvents(msg, receivedAtMonotonic);
-      this.clearPending();
+      this.syncPending();
       this.sync();
       return;
     }
@@ -380,7 +376,7 @@ export class OnlineController extends GameController {
     this.mapLoad = null;
     this.forgetCommandRequests(...this.outbox.requestIds);
     this.fx.dropStalledBatch();
-    this.clearPending();
+    this.syncPending();
     this.connectionStatus = "failed";
     useNetStore.getState().setConnectionFailure(reason);
     this.sync();
@@ -456,9 +452,8 @@ export class OnlineController extends GameController {
     const load: MapLoad = { mapId, snapshot, following: [] };
     this.mapLoad = load;
     let map: LoadedMap;
-    let data: import("@dafung/core/engine/board-loader").MapData;
     try {
-      ({ map, data } = await this.loadMapBundle(mapId));
+      map = await loadMapById(this.mapSource, mapId);
     } catch (err) {
       if (this.mapLoad !== load) return;
       this.mapLoad = null;
@@ -474,7 +469,6 @@ export class OnlineController extends GameController {
     this.fx.voidQueuedForBoardSwap();
     this.loadedMapId = mapId;
     this.map = map;
-    setController(this, data);
     if (load.snapshot === null) {
       this.replica = null;
       this.sync();
@@ -483,17 +477,6 @@ export class OnlineController extends GameController {
     for (const frame of [load.snapshot, ...load.following]) {
       this.onMessage(frame.msg, frame.receivedAt, frame.receivedAtMonotonic);
     }
-  }
-
-  /** 换图取材(清单回查 + 地图加载):rebuildForMap 的取图步,单独成方法 = 测试注入缝
-   *  (bun 单测覆写本方法即可驱动 rebuildForMap,不触网)。 */
-  private async loadMapBundle(
-    mapId: string,
-  ): Promise<{ map: LoadedMap; data: import("@dafung/core/engine/board-loader").MapData }> {
-    const source = new FetchMapSource();
-    const data = await source.loadMapData(mapId);
-    const map = await loadMapById(source, mapId);
-    return { map, data };
   }
 
   destroy(): void {
@@ -507,7 +490,7 @@ export class OnlineController extends GameController {
     sock?.close();
     this.gameLog = null;
     this.outbox = new PlayerCommandOutbox();
-    this.clearPending();
+    this.syncPending();
     this.setConnectionStatus("idle");
   }
 }

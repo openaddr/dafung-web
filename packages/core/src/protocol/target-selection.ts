@@ -1,4 +1,5 @@
 import type { ChoiceOption } from "../engine/choices";
+import type { SingleTargetSelection } from "../engine/jinnang";
 
 export interface TargetCandidate {
   readonly id: number;
@@ -7,10 +8,7 @@ export interface TargetCandidate {
   readonly reason?: string;
 }
 
-export interface TargetStep {
-  readonly domain: "seat" | "city";
-  readonly min: number;
-  readonly max: number;
+export interface TargetStep extends SingleTargetSelection {
   readonly candidates: readonly TargetCandidate[];
 }
 
@@ -38,7 +36,7 @@ export function targetCandidates(
 }
 
 export interface TargetDraft {
-  readonly ids?: readonly number[];
+  readonly id?: number;
   readonly unavailableReason?: string;
 }
 
@@ -50,39 +48,29 @@ export interface TargetSelection {
   readonly unavailableReason?: string;
 }
 
-export function targetSelection(
-  step: TargetStep | null,
-  draft: TargetDraft | null,
-): TargetSelection {
-  const available = (step?.candidates ?? []).filter((candidate) => candidate.available);
-  const selected = (draft?.ids ?? []).filter((id) =>
-    available.some((candidate) => candidate.id === id),
-  );
-  const selectedLabels = selected.map((id) => available.find((c) => c.id === id)!.label);
+export function targetSelection(step: TargetStep, draft: TargetDraft | null): TargetSelection {
+  const available = step.candidates.filter((candidate) => candidate.available);
+  const picked = available.find((candidate) => candidate.id === draft?.id);
   return {
     available,
-    selected,
-    selectedLabels,
-    canConfirm: step !== null && selected.length >= step.min && selected.length <= step.max,
+    selected: picked === undefined ? [] : [picked.id],
+    selectedLabels: picked === undefined ? [] : [picked.label],
+    canConfirm: picked !== undefined,
     unavailableReason: draft?.unavailableReason,
   };
 }
 
 export function toggleTarget(
   step: TargetStep,
-  selected: readonly number[],
+  selected: number | undefined,
   id: number,
 ): TargetDraft {
   const candidate = step.candidates.find((choice) => choice.id === id);
-  if (candidate === undefined) return { ids: selected, unavailableReason: "不在本次影响范围" };
+  if (candidate === undefined) return { id: selected, unavailableReason: "不在本次影响范围" };
   if (!candidate.available) {
     const reason = candidate.reason;
     if (reason === undefined) throw new Error(`目标 ${id} 缺少不可用原因`);
-    return { ids: selected, unavailableReason: `${candidate.label} · ${reason}` };
+    return { id: selected, unavailableReason: `${candidate.label} · ${reason}` };
   }
-  if (selected.includes(id)) return { ids: selected.filter((picked) => picked !== id) };
-  if (step.max === 1) return { ids: [id] };
-  if (selected.length >= step.max)
-    return { ids: selected, unavailableReason: `最多可选 ${step.max} 个目标` };
-  return { ids: [...selected, id] };
+  return { id: selected === id ? undefined : id };
 }

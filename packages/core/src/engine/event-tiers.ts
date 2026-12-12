@@ -121,7 +121,7 @@ export const EVENT_TIERS = {
   propertyUpgraded: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "将城池等级对齐 newLevel 并重置防御值",
+    why: "按升级后的持有记录更新等级和防御值，防御值不超过新上限",
   },
   propertyDamaged: {
     fold: "must-fold",
