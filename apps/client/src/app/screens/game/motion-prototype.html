@@ -46,6 +46,37 @@ route.forEach((s,i)=>{const Y=193+i*32;if(i)panel+=ln(B+32,Y-28,B+32,Y-6,gold);p
 }else panel+=text(x0,203,'锦囊   ·   3 张',13,gold)+['火烧连营','冲车','识破诡计'].map((s,i)=>rect(B+15,218+i*30,W-B-30,36,'#e9d7b3','#896d41')+text(x0,240+i*30,s,14,ink)).join('')
 hint=desc+'　'+status
 }
+function chain(){
+const rock=branch>=3,voided=[1,4].includes(branch),back=branch===0,open=voided||back,src=rock?1:0,first=rock?'投石':'火烧连营',resolve=back?2.86:open?1.93:.88,settled=t>=resolve,hit=settled&&!voided,targets=rock?[1]:[0,1,2],list=[[first,0,0],['识破诡计',1,1.08],['识破诡计',0,2.07]].slice(0,back?3:open?2:1).filter(p=>p[2]<=t)
+cities[0].s=1;cities[2].s=2;cities[2].capital=false;pawns[0]=19
+if(rock){cities[1].lv=3;cities[1].hp=20;cities[1].sh=hit?3:6}
+let [sx,sy]=loc(pawns[0]),[tx,ty]=loc(src),f=ramp(.18,.52)
+if(!settled&&f>0)fly+=ln(sx,sy,sx+(tx-sx)*f,sy+(ty-sy)*f,ink,6)+ln(sx,sy,sx+(tx-sx)*f,sy+(ty-sy)*f,gold,2)
+for(let j of targets){let a=cities[j];if(t<.43+(j-src)*.1||voided&&settled)continue
+const X=a.x,Y=a.y
+if(hit&&!rock)a.hp-=3
+if(!hit){top+=rect(a.s*B/N+2,1,B/N-4,42,'none','#dc8e09',2);a.mark=circ(X,Y-4,31,'none',gold,j===src?3:1.8,j===src?'':'6 4')}
+else{let k=ramp(resolve,resolve+.32);a.mark=circ(X,Y-4,30+3*k,'none',rock?paper:red,2.6)+tag(X,Y+48-6*k,rock?'盾 −3':'−3',rock?paper:red,rock?62:43)}
+}
+title=settled?voided?'整张作废':back?'原计恢复':'原计生效':'魏  ·  '+first
+desc=rock?'晋阳':'长安 · 晋阳 · 幽州'
+status=settled?voided?'未受击':rock?'盾 6 → 3':'三城各扣 3 防':open?(list.length===2&&back?'可反识破':'等待结算'):'公布目标'
+const ask=open&&!settled&&list.length===2&&back
+panel+=text(x0,188,ask?'可用锦囊  ·  1':'锦囊',14,gold)
+;['识破诡计','冲车','修缮'].forEach((s,i)=>{panel+=rect(B+16,201+28*i,W-B-32,32,i===0&&ask?'#ffe3a0':'#ae9e83',ink)+text(x0,222+28*i,s,14,ink)})
+if(ask)panel+=text(x0,311,'不出        出牌',14,gold)
+if(v===1)end+=rect(16,H-74,B-32,62,'#151a1d','#b28f53',8)
+list.forEach(([name,id,start],i)=>{
+const k=ease(ramp(start,start+.26)),w=v===0?92:128,h=v===0?67:40,CX=(v===0?B/2+(i-(list.length-1)/2)*79:v===1?B/2+(i-1)*148:tx+(rock?14:-4)),CY=v===0?213:v===1?H-43:174+i*45
+const X=CX-w/2+(id*B/N+28-CX)*(1-k),Y=CY-h/2+(23-CY)*(1-k)
+const dead=settled&&((list.length-1-i)%2===1),stroke=dead?'#a57463':i===0?gold:'#cbb791'
+if(v===1&&i>0)end+=text(CX-74,CY+6,'←',17,gold)
+end+=rect(X,Y,w,h,dead?'#65534a':'#30261f',stroke,5)+seal(X+(v===0?37:17),Y+(v===0?16:20),id,23)+text(X+(v===0?37:72),Y+(v===0?50:25),name,14,dead?'#dec4ac':paper)
+if(dead)end+=rect(X+w-25,Y-6,25,27,'#a52e23',paper,3)+text(X+w-12,Y+14,'废',17)
+else if(!i&&settled)end+=tag(X+w-11,Y+2,back?'复':'效',jade,26)
+})
+hint=list.map(a=>seats[a[1]]+a[0]).join('　←　')+'　'+status
+}
 if(kind==='march')march()
 if(kind==='chain')chain()
 if(kind==='city')city()
@@ -72,7 +103,7 @@ out+=text(x0,78,title,17,gold)+ln(B+14,94,W-14,94,'#85683b',1)+text(x0,122,desc,
 out+=rect(B+10,H-53,W-B-20,42,'#453527','#977648',5)+text(x0,H-26,'锦囊    珍宝    技能',14,paper)+finale
 return {W,H,hint,art:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="WenQuanYi Zen Hei, sans-serif"><defs><radialGradient id="field"><stop stop-color="#57604e"/><stop offset="1" stop-color="#293331"/></radialGradient></defs>${out}</svg>`}
 }
-const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5]}
+const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["原位亮牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废"],4.4]}
 const el=id=>document.getElementById(id),url=new URL(location.href),keys=Object.keys(tabs)
 let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):keys[0],variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
 el('kind').replaceChildren(...keys.map(k=>new Option(tabs[k][0],k)));el('kind').value=mode
