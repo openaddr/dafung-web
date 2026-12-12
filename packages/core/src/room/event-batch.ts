@@ -14,7 +14,7 @@
 //   - 节奏:每房间至多一个 setTimeout(0) 合并拍,回调先自摘句柄再执行 flush;
 //     已排定时未到点时 schedule 为无操作(本 tick 的脏标记由同一拍带走)。
 //   - 断线即丢(无排队无补发,ADR-0020 决策 4):袋内批只在本 tick 拍点下发,
-//     通道清理(dispose/forget)即弃,不复活。
+//     通道清理(dispose)即弃,不复活。
 import type { GameEvent } from "../engine/game-events";
 
 export class EventBatchChannel {
@@ -71,15 +71,7 @@ export class EventBatchChannel {
     this.seen.set(roomId, batch);
   }
 
-  /** 弃累积状态(seen + pending;房间散场路径,联机侧):已排定的拍不撤——迟到回调
-   *  点火时房间已不在,flush 空转即清残表(与拆分前 server.ts dismiss 行为一致)。 */
-  forget(roomId: string): void {
-    this.pending.delete(roomId);
-    this.seen.delete(roomId);
-  }
-
-  /** 全撤(含 clearTimeout;房间散场路径,单机侧):在途定时器一并撤销,
-   *  端点残表由调用方自理。 */
+  /** 解散时一并撤销待发批与合并拍，避免旧回调触及复用同一房间码的新房间。 */
   dispose(roomId: string): void {
     this.cancelScheduled(roomId);
     this.pending.delete(roomId);

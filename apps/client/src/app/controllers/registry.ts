@@ -1,28 +1,19 @@
 // 控制器注册表:各屏经此取当前 GameController,单机注册 LocalController,联机注册 OnlineController。
 // 实例持有方法与连接,放在模块级而不进入 zustand 可序列化状态。
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
-import type { MapData } from "@dafung/core/engine/board-loader";
 import type { GameController } from "./controller";
 
 let current: GameController | null = null;
-/** 当前对局地图原始数据(MapData)。快照不含地图(体积考虑),BoardView 需要它重建棋盘。 */
-let currentMap: MapData | null = null;
 
-/** 注册新对局的控制器与地图(换局时旧 controller 会先 destroy 释放 WS 等资源)。 */
-export function setController(controller: GameController | null, map: MapData | null = null): void {
+/** 切换对局时由旧控制器释放连接和演出资源。 */
+export function setController(controller: GameController | null): void {
   if (current && current !== controller) current.destroy();
   current = controller;
-  currentMap = map;
 }
 
 /** 取当前控制器(null = 尚未开局)。屏幕组件用它做交互入口。 */
 export function getController(): GameController | null {
   return current;
-}
-
-/** 取当前对局地图数据(BoardView 的 map prop 来源;null = 尚未开局)。 */
-export function getControllerMap(): MapData | null {
-  return currentMap;
 }
 
 /** 取当前对局的静态查询上下文(board/catalog;null = 尚未开局),供渲染层查城名与地产定义。 */
@@ -96,8 +87,7 @@ export function installDebugHooks(): void {
     });
     performance.measure("df.seed.ctor", { start: tCtor, end: performance.now() });
     const tSet = performance.now();
-    // map-sources 缓存同图数据,注册时复用加载结果。
-    setController(controller, await source.loadMapData(mapId));
+    setController(controller);
     performance.measure("df.seed.setController", { start: tSet, end: performance.now() });
     const tSync = performance.now();
     useGameStore.getState().setScreen("game");

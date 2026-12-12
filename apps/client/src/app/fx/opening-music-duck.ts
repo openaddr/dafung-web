@@ -1,6 +1,6 @@
 import { subscribeAudioPlayback } from "./audio";
 
-export const OPENING_MUSIC_DUCK = {
+const OPENING_MUSIC_DUCK = {
   gain: 10 ** (-5 / 20),
   attackMs: 64,
   releaseMs: 300,

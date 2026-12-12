@@ -246,7 +246,7 @@ export function paintBoard(
     viewport.y * yRatio,
   );
   const box = CITY_ART_BOX;
-  const focused = cities.some(({ state }) => state.isSelectable);
+  const focused = cities.some(({ state }) => state.isCityTarget);
   for (const [index, city] of cities.entries()) {
     context.globalAlpha = cityOpacity(city, focused);
     context.filter = city.state.isTaken ? "grayscale(1)" : "none";

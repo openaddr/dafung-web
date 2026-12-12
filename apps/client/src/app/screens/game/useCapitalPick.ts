@@ -11,11 +11,6 @@ import type {
 // V27 座次签的翻面与停留节拍，签面和接入选都共用。
 export const CAPITAL_DRAW = { flipMs: 420, stepMs: 205, holdMs: 550 } as const;
 
-export interface TileDetailRequest {
-  tileIndex: number;
-  onClose: () => void;
-}
-
 export interface CapitalPickPresentation {
   draftOrder: readonly number[];
   draftIndex: number;

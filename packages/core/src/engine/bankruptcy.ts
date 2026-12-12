@@ -123,13 +123,6 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
   recordMatchCash(g, fromSeat, -sweptCash);
   if (creditorSeat !== null) recordMatchCash(g, creditorSeat, sweptCash);
   for (const { propertyId } of properties) {
-    g.propertyChanges.push({
-      tileIndex: g.tileIndexOfProperty(propertyId),
-      level: null,
-      ownerColorIndex: null,
-      levelChanged: false,
-      ownerChanged: true,
-    });
     emitGameEvent(g, fromSeat, {
       kind: "assetTransferred",
       propertyId,
@@ -207,14 +200,6 @@ function liquidateProperty(g: GameEngine, propId: string): void {
   const gain = sellValueOf(g.catalog.get(propId)!, h.level);
   p.cash += gain;
   const tileIndex = g.tileIndexOfProperty(propId);
-  // 城池变更留痕(ADR-0015):变卖给银行即回无主,等级维度不变
-  g.propertyChanges.push({
-    tileIndex,
-    level: null,
-    ownerColorIndex: null,
-    levelChanged: false,
-    ownerChanged: true,
-  });
   g.logEvent(
     "system",
     p.guohao,

@@ -86,13 +86,13 @@ export interface GameSnapshot {
   rngState: number;
   skillPoolIds: string[];
   players: SnapshotPlayer[];
-  // 表现态字段经 presentation 视图读(Wave3 候选4:字段已私有,序列化格式不变)
+  // 行军骰点和路线经 presentation 视图读取。
   lastRoll: DiceRoll | null;
   // lastMove 全量坐标(waypoints)随快照序列化:它是行军事件的产出
   // 契约输入(requireMovePath 恢复回灌后读它把路径随事件带出,#385 路径随事件走);
   // 动效取径已改事件自带,快照里的 lastMove 不再是行军动画的取径来源。
   lastMove: MovePath | null;
-  // 最近一次落格结果，城池以 propertyId 记录。购地和扩军抉择由 pendingLand 驱动。
+  // 最近一次落格结果，城池以 propertyId 记录。购地和城防升级由 pendingLand 驱动。
   lastLandOutcome: LandOutcomeSnapshot | null;
   // 待决策落格(决策上下文单点,spec #107 C2):决策命令消费与恢复重建的唯一出处;
   // 只存 kind + propertyId 句柄,定义由 catalog 现查。
@@ -556,7 +556,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 表现态字段经 presentation 视图读;回写走 applyPresentationRoll(私有表现字段的恢复写口)
     key: "lastRoll",
     read: (e) => e.presentation.lastRoll,
     write: (e, s) => {
@@ -565,7 +564,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
   },
   {
     // lastMove 全量坐标:恢复回灌(它是行军事件产出契约的输入,见接口处注)。
-    // 回写走 applyPresentationMove(表现侧写 lastMove 的合法入口)。
     key: "lastMove",
     read: (e) => e.presentation.lastMove,
     write: (e, s) => {
@@ -660,8 +658,7 @@ export function serializeGame(e: GameEngine): GameSnapshot {
   return out as GameSnapshot;
 }
 
-/** 快照 → 引擎:按单点清单循环应用(各 write 独立,无跨键次序依赖)。
- *  瞬态字段(floaters/lastTransaction)不参与清单,由 GameEngine.restoreFromSnapshot 清空。 */
+/** 按快照字段清单恢复引擎，各字段独立写入。 */
 export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)

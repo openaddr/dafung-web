@@ -65,36 +65,9 @@ export const BoardHost = memo(function BoardHost({
   );
 });
 
-/** 「1 逻辑单位 = 多少屏幕像素」缓存(#1024):由 syncHostMatrix 在每个失效拍烤定
- *  ——挂载初始同步/双 RAF/ResizeObserver/viewBox MutationObserver/fonts.ready 全走
- *  syncHostMatrix,全仓一个事实源,不另造失效机械。消费方渲染期只读缓存,绝不触
- *  DOM:render 期 gBCR/gCS 在刚写过 DOM 后布局必脏,强制整页同步布局。 */
-let pxPerUnitCache: number | null = null;
-
-/** 缓存读数(零 DOM 触碰):null = 缓存尚未烤定——只应出现在首挂渲染期(底板 svg
- *  尚未入 DOM,同步钩子未跑),消费方以基准初始值渲染,commit 拍经
- *  ensureBoardPxPerUnit 取真值修正。 */
-export function boardPxPerUnit(): number | null {
-  return pxPerUnitCache;
-}
-
-/** commit 拍真值(useLayoutEffect 通路):从底板 svg 几何烤定并回填缓存——每挂载
- *  只调一次,恒重烤不短路:缓存跨卸载存活,短路会在「上局缓存+本局视口已变」时把
- *  真值降级成上会话值(评审 #1022-#1024 修复)。svg 缺席或几何不可用 = 对局屏
- *  接线 bug,显式炸出(零兜底)——本函数只在 commit 拍调,彼时底板 svg 必已随
- *  同一 commit 入 DOM,取不到就是接线错。 */
-export function ensureBoardPxPerUnit(svg: SVGSVGElement | null): number {
-  if (!svg) throw new Error("ensureBoardPxPerUnit:底板 svg 缺席(对局屏接线 bug)");
-  const m = readBoardViewport(svg);
-  if (!m) throw new Error("ensureBoardPxPerUnit:底板 viewBox/客户尺寸不可用(接线 bug)");
-  pxPerUnitCache = m.scale;
-  return m.scale;
-}
-
 function syncHostMatrix(svg: SVGSVGElement, el: HTMLElement): void {
   const viewport = readBoardViewport(svg);
   if (!viewport) return;
-  pxPerUnitCache = viewport.scale;
   el.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   el.style.setProperty("--bv-world-scale", String(viewport.scale));
 }

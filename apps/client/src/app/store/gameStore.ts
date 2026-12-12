@@ -10,11 +10,6 @@ import { UI } from "@app/fx/timings";
 /** core 玩家快照行,heldSkills 记录当前技能、冷却与标记。 */
 export type SnapshotPlayer = SeatPlayer;
 
-/** 快照里的珍宝行(serializeGame 只序列化 id/name/level/desc,不含价字段——价格由
- *  展示层 guidePriceOf(level) 等推导)。卷轴组件的 props 按此声明,避免把快照珍宝
- *  断言成含价字段的完整 TreasureDef。 */
-export type SnapshotTreasure = SnapshotPlayer["treasures"][number];
-
 /** 单机和联机均由控制器发布观察座位的局面。 */
 export type GameSnapshot = Readonly<SeatSnapshot>;
 

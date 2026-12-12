@@ -14,9 +14,8 @@ export interface TileVisualState {
   /** 选都阶段已被选。 */
   isTaken: boolean;
   /** 当前可点的选都候选或出牌目标。 */
-  isSelectable: boolean;
-  capitalCandidateOrder: number | null;
   isCityTarget: boolean;
+  capitalCandidateOrder: number | null;
   isCityPicked: boolean;
   isSeatLocation: boolean;
   isSeatHolding: boolean;
@@ -56,7 +55,6 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       isCapital: owner !== null && capital !== null,
       isActive: false,
       isTaken: false,
-      isSelectable: false,
       capitalCandidateOrder: null,
       isCityTarget: false,
       isCityPicked: false,
@@ -123,7 +121,7 @@ export function cityOpacity(city: CityScene, focused: boolean): number {
   const { state } = city;
   if (
     focused &&
-    !state.isSelectable &&
+    !state.isCityTarget &&
     state.capitalCandidateOrder === null &&
     state.firePreview === null
   )

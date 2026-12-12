@@ -256,12 +256,12 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
       defense: fullDefenseOf(1),
       damageRanking: [],
     });
-    expect(e.propertyChanges).toContainEqual({
-      tileIndex,
-      level: 1,
-      ownerColorIndex: user.colorIndex,
-      levelChanged: false,
-      ownerChanged: true,
+    expect(e.gameEvents.find(({ kind }) => kind === "assetTransferred")).toMatchObject({
+      seat: foeSeat,
+      propertyId,
+      toSeat: me,
+      holding: { level: 1, defense: 40 },
+      conquest: "fireBlast",
     });
     const line = e.log.find(
       (l) => l.detail.includes(`prop=${propertyId}`) && l.detail.includes("outcome=lost"),

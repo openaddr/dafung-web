@@ -349,13 +349,6 @@ function settleCityDamage(
   if (demolished) {
     h.level -= 1;
     resetToFull(h);
-    g.propertyChanges.push({
-      tileIndex,
-      level: h.level,
-      ownerColorIndex: victim.colorIndex,
-      levelChanged: true,
-      ownerChanged: false,
-    });
   }
 
   const attackerSeat =
@@ -404,13 +397,6 @@ function settleCityDamage(
       resetTransferredHolding(h);
       newOwner.properties.push(h);
     }
-    g.propertyChanges.push({
-      tileIndex,
-      level: newOwner === null ? null : h.level,
-      ownerColorIndex: newOwner === null ? null : newOwner.colorIndex,
-      levelChanged: false,
-      ownerChanged: true,
-    });
     emitGameEvent(g, ownerSeat, {
       kind: "assetTransferred",
       propertyId,

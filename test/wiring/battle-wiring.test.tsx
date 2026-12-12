@@ -16,7 +16,6 @@ import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
-import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
@@ -44,8 +43,7 @@ type WiringController = GameControllerClass & {
 };
 let newWiringController: (e: GameEngine) => WiringController;
 
-const guanzhongData = rawGuanzhongData as MapData; // JSON 导入 tier 丢字面量,cast 同 map-storage-wiring #1316 形
-const MAP = loadMap(guanzhongData);
+const MAP = loadMap(rawGuanzhongData);
 const SEED = 67; // 锦囊族既定锚(react-jinnang-use 同源:开局出牌阶段停靠)
 
 /** 座位表:与模板同(solo 口径 seat 0 = 自机)。 */
@@ -106,7 +104,7 @@ function startGame(ops: PlantOp[] = []): {
   const e = seedPlayingEngine();
   for (const op of ops) applyPlant(e, op);
   const c = newWiringController(e);
-  setController(c, guanzhongData); // 生产同款:连地图一起注册(卷轴层/棋盘挂载门卫)
+  setController(c);
   act(() => {
     c.resync();
   });
@@ -187,11 +185,7 @@ beforeAll(async () => {
   ensureHappyDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
-  // 环境缝(matchMedia stub 同族,#1284 配方):happy-dom 无排版引擎,底板 svg
-  // clientWidth/Height 恒 0——boardHost 的 commit 拍真值断言(ensureBoardPxPerUnit,
-  // 零兜底设计)当场炸;document.fonts.ready 同缺席。给中性真值(844×390 标准档)
-  // 让生产代码走通挂载,断言面不碰任何几何(断言宪法)。happy-dom 注册生命周期内
-  // 生效,release 后随注册体整体丢弃,零跨文件泄漏(模板同款)。
+  // happy-dom 不排版，提供标准横屏尺寸以同步棋盘宿主矩阵。
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     get: () => 844,
     configurable: true,
@@ -318,7 +312,7 @@ it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   expect(engine.submitCommand(play)).toBeUndefined();
   expect(engine.submitCommand({ ...play, targets: [tileIndex] })).toBeUndefined();
   const controller = newWiringController(engine);
-  setController(controller, guanzhongData);
+  setController(controller);
   act(() => controller.resync());
   const el = mount();
   const cityName = engine.board.at(tileIndex).name;
@@ -341,7 +335,7 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
     applyPlant(engine, op);
   engine.submitCommand({ type: "rollAndMove" });
   const controller = newWiringController(engine);
-  setController(controller, guanzhongData);
+  setController(controller);
   act(() => controller.resync());
   const el = mount();
   click(q(el, TESTIDS.reactionMinimize)!);

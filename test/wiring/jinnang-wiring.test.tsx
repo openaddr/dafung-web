@@ -19,7 +19,7 @@ import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { JINNANG_DECK_LIST, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
@@ -59,14 +59,12 @@ import { installControlledClock } from "./controlled-clock";
 /** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
  *  求值面零触碰,不破晚绑)。 */
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
-type TipModule = typeof import("@app/screens/game/Tip");
 type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
 type ExtractModule = typeof import("@app/fx/event-extract");
 type OrchestratorModule = typeof import("@app/fx/orchestrator");
 type SinksModule = typeof import("@app/fx/sinks");
 let GameScreen: GameScreenModule["GameScreen"];
-let Tip: TipModule["Tip"];
 let setController: RegistryModule["setController"];
 let OnlineController: (typeof import("@app/controllers/online"))["OnlineController"];
 let extractBatchEvents: ExtractModule["extractBatchEvents"];
@@ -815,7 +813,7 @@ async function mountOnlineJinnang(
       ) as unknown as WebSocketLike;
     },
   });
-  setController(controller, guanzhongData as MapData);
+  setController(controller);
   await controller.joinRoom(room.id);
   await waitForGameState("入座后的可操作局面", ready);
   return mount();
@@ -1519,11 +1517,7 @@ beforeAll(async () => {
   ensureHappyDom();
   // 根相对资源需要有效基址。happy-dom 仍关闭图片下载，由测试触发选定的错误事件。
   (window as unknown as HappyDomWindow).happyDOM.setURL("https://dafung.test");
-  // 环境缝(matchMedia stub 同族,#1284 配方):happy-dom 无排版引擎,底板 svg
-  // clientWidth/Height 恒 0——boardHost 的 commit 拍真值断言(ensureBoardPxPerUnit,
-  // 零兜底设计)当场炸;document.fonts.ready 同缺席。给中性真值(844×390 标准档)
-  // 让生产代码走通挂载,断言面不碰任何几何(断言宪法)。happy-dom 注册生命周期内
-  // 生效,release 后随注册体整体丢弃,零跨文件泄漏(模板同款)。
+  // happy-dom 不排版，提供标准横屏尺寸以同步棋盘宿主矩阵。
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     get: () => 844,
     configurable: true,
@@ -1541,7 +1535,6 @@ beforeAll(async () => {
   const orchMod = await import("@app/fx/orchestrator");
   const sinksMod = await import("@app/fx/sinks");
   GameScreen = screenMod.GameScreen;
-  Tip = (await import("@app/screens/game/Tip")).Tip;
   ({ OnlineController } = await import("@app/controllers/online"));
   setController = registryMod.setController;
   extractBatchEvents = extractMod.extractBatchEvents;
@@ -1650,42 +1643,6 @@ afterAll(async () => {
 });
 
 describe("手牌架内容与临时显隐", () => {
-  it("手指移出签面后取消长按，重新长按仍可查看浮签", async () => {
-    clock = installControlledClock();
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    act(() => {
-      root = createRoot(container!);
-      root.render(
-        <Tip tip={{ name: "签面", detail: "点数" }} testId={TESTIDS.diceFace}>
-          签
-        </Tip>,
-      );
-    });
-    const trigger = q(container, TESTIDS.diceFace)!;
-    const pointer = (type: string) =>
-      new PointerEvent(type, {
-        bubbles: true,
-        pointerType: "touch",
-        pointerId: 1,
-        isPrimary: true,
-        relatedTarget: type === "pointerout" ? document.body : null,
-      });
-    act(() => {
-      trigger.dispatchEvent(pointer("pointerdown"));
-      trigger.dispatchEvent(pointer("pointerout"));
-    });
-    await clock.advance(401);
-    expect(modalQ(TESTIDS.attrTip)).toBeNull();
-    act(() => {
-      document.body.dispatchEvent(pointer("pointerup"));
-      trigger.dispatchEvent(pointer("pointerdown"));
-    });
-    await clock.advance(401);
-    expect(modalQ(TESTIDS.attrTip)).not.toBeNull();
-    act(() => trigger.dispatchEvent(pointer("pointerup")));
-  });
-
   it("不可发动的技能可读牌，长按只查阅，切换资源页后仍可继续已选主动技", async () => {
     clock = installControlledClock();
     const { el, engine } = startGame((e) => {

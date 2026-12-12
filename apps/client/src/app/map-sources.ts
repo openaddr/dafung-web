@@ -14,13 +14,8 @@ import type { MapData } from "@dafung/core/engine/board-loader";
 const MAPS_BASE = "/maps/";
 const CATALOG_URL = `${MAPS_BASE}index.json`;
 
-/** 内置图源:fetch 清单文件 + 按 id 对应 file 名 fetch 地图 JSON。
- *  #1273 单源缓存:清单与地图数据都按「在途/已就绪 Promise」memo——同图在一次
- *  进程内只 fetch+parse 一次(App.handleStart/seedSolo/handleOnline 三处原「同图
- *  双取双析」全走这里收敛);启动竞态也一并消除(桥先于 React 挂载可用,seedSolo
- *  与 MapStrip 的清单拉取曾并发双飞)。失败不缓存:reject 即逐出,重试照常重拉,
- *  错误照常响亮抛出(零兜底:缓存只记成功,不吞错)。 */
-export class FetchMapSource implements MapSource {
+/** 选图预览、开局与联机换图共享清单和地图数据的在途及已完成请求。请求或解析失败时逐出。 */
+class FetchMapSource implements MapSource {
   /** 在途/已就绪的清单 Promise(null=尚未拉取)。 */
   private catalogPromise: Promise<CatalogFileEntry[]> | null = null;
   /** 按 id 的在途/已就绪地图数据 Promise。 */
@@ -82,10 +77,8 @@ export async function getDefaultMapId(): Promise<string> {
   return maps[0].id;
 }
 
-/** 进程级单例(整个 app 共用一个图源)。 */
-let _source: FetchMapSource | null = null;
+const source = new FetchMapSource();
 
-export function getMapSource(): FetchMapSource {
-  if (!_source) _source = new FetchMapSource();
-  return _source;
+export function getMapSource(): MapSource {
+  return source;
 }

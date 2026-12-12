@@ -57,10 +57,8 @@ export function finishTreasureExploration(
   const value = pindianValue(die, bonus);
   const gained = value >= treasure.level;
   if (gained) {
-    // 成功:获得珍宝(宣告走 treasureGained 事件:fx 面=金「得」印+treasure 音;得宝是
-    // 资产入册非现金收付,#617——不推金额浮字,指导价只入机读战报)
     mover.treasures.push(treasure);
-    // #617:得宝是资产入册非现金收付,不挂 amount;指导价降为机读估价(detail value=)
+    // 探宝只登记珍宝，指导价写入战报明细，不计入现金收支。
     g.logEvent(
       "system",
       mover.guohao,
@@ -133,22 +131,13 @@ export function resolveTreasureOwner(
   // 公道买卖且交易达成 → 城池 +1 级(满级封顶)。升级是对城主选择公道的奖励:
   // 交易达成时记录城防升级。买家破产后仍保留此次升级。
   if (action.type === "fair" && tryUpgradeHolding(holding)) {
-    // 城池变更留痕(ADR-0015):公道买卖成交升级(PropertyUpgraded 另一挂点),
-    // 与扩军同维度(等级变更、归属不变)
-    g.propertyChanges.push({
-      tileIndex: g.tileIndexOfProperty(def.id),
-      level: holding.level,
-      ownerColorIndex: owner.colorIndex,
-      levelChanged: true,
-      ownerChanged: false,
-    });
     g.logEvent(
       "upgrade",
       owner.guohao,
       `${owner.guohao} 公平交易,城池「${g.tileName(def)}」升 Lv.${holding.level}`,
       `fairUpgrade prop=${def.id} owner=${owner.id} visitor=${mover.id} level=${holding.level}`,
     );
-    g.dispatchMoment("PropertyUpgraded", { subject: tv.ownerIdx, propertyId: def.id }); // 时机·PropertyUpgraded:公道买卖成交升级(两挂点之一,另一处在扩军)
+    g.dispatchMoment("PropertyUpgraded", { subject: tv.ownerIdx, propertyId: def.id });
   }
 
   // 先付款后交货:珍宝进交割托管区,买家付清价款(可能经破产清算变卖其他资产自救)后才交割。
@@ -166,7 +155,6 @@ export function resolveTreasureOwner(
     return;
   }
   g.deliverEscrow(); // 付款到账:交货;清算中的认破产由 declareBankruptcy 退宝
-  // 直付交割银两浮字由 treasureTraded 事件在 fx 面派生(买家付/卖家收)。
   if (price > 0) g.dispatchMoment("CashLost", { subject: g.players.indexOf(mover), amount: price }); // 时机·CashLost:被动失银(珍宝交涉付款,访客不可拒)
   g.lastLandOutcome = {
     kind: "TreasureTrade",

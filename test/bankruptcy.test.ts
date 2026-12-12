@@ -141,13 +141,13 @@ describe("破产清算", () => {
     expect(p.isBankrupt).toBe(true);
   });
 
-  it("可卖资产足额仍可明确认破产,剩余资产清算且持技随离场清除", () => {
+  it("资产足以清偿时也可宣告破产，无债主时清空余银、珍宝、城池与持技", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
     const seat = e.activeIndex;
     e.gainSkill(seat, "huogong");
-    setCash(e, seat, 0);
+    setCash(e, seat, 100);
     giveTreasure(e, seat, [
       { id: "funds", name: "自救宝", level: 5 },
       { id: "kept", name: "余宝", level: 2 },

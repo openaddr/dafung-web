@@ -3,6 +3,7 @@
 // (autopilot by:"watchdog" 观测行 + 对局日志行 + 解冻续推,ADR-0028);token 是座位
 // 归属唯一凭证——保留窗到期不使 token 失效;重连不清托管,原玩家点「收回」拿回控制。
 // 窗口期冻结停摆语义不变(ADR-0002 默认冻结)。InMemory 持久化,零 fs / 零 WS。
+import { submitAutopilot } from "./room-autopilot";
 import { describe, it, expect } from "bun:test";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
@@ -161,7 +162,7 @@ describe("RoomRegistry · 掉线座位保留窗(#380)", () => {
     const controlled = reg
       .get(roomId)!
       .engine!.players.findIndex((p, i) => i !== stalled && !p.isBot);
-    await reg.setAutoPilot(roomId, controlled, true); // 托管 → 服务器驱动
+    await submitAutopilot(reg, roomId, controlled, true); // 托管 → 服务器驱动
     const before = clock.size;
     await reg.markSeatOffline(roomId, controlled, new Set([0]));
     expect(clock.size).toBe(before);

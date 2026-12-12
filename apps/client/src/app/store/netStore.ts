@@ -1,8 +1,5 @@
-// 联机状态 store(阶段 8):大厅/房间态的响应式数据源。
-// 与 gameStore 分开:gameStore 管「对局快照」,本 store 管「房间元数据」(座位在线/
-// 房主/选图/托管标记)——它们的生命周期不同(房间先于对局存在),混在一起会让
-// snapshot 浅比较被无关字段污染。协议字段单源 scripts/wire.ts WireRoomFields(#429
-// 协议形状;本 store 类型直投影,不再手抄「同形接口+注释互指」)。
+// 房间元数据、连接状态与提示由联机控制器发布。单机和联机共用事件批的演出游标。
+// 操作是否在途由控制器根据当前决策点和提交回执判定。
 import { create } from "zustand";
 import { useSyncExternalStore } from "react";
 import type { GameController } from "@app/controllers/controller";
@@ -10,7 +7,6 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { useGameStore } from "@app/store/gameStore";
 // #117 收编:提示 TTL 统一收口 fx/timings.ts(与 gameStore 同一常量 UI.hintTtlMs)。
 import { UI } from "@app/fx/timings";
-// 房间字段协议单源(wire.ts #429;app→scripts 类型导入,构建期擦除,先例 local.ts)。
 import type { WireRoomFields } from "@dafung/core/protocol/wire";
 // #494 重连进度形状单源(传输层产出,本 store 只透传暂存)。
 import type { ReconnectProgress } from "@app/net/reconnecting-socket";
@@ -36,10 +32,7 @@ export type NetConnection =
 interface NetStoreState extends NetRoomFields {
   /** 本端座位(-1 = 未入座)。 */
   mySeat: number;
-  /** WS 是否连着(连接屏态的展示位)。 */
-  connected: boolean;
-  /** 联机控制器连接状态的 UI 投影;connecting=建连中,calibrating=等待权威摘要,
-   *  open=校准完成。connected 仅表达底层 WS 连通,不能用它判断操作就绪。 */
+  /** calibrating 表示已建连，open 表示已完成校准。 */
   connection: NetConnection;
   /** 当前恢复尝试收到的明确错误;常驻至下一次尝试或离开会话。 */
   connectionFailure: string | null;
@@ -54,33 +47,22 @@ interface NetStoreState extends NetRoomFields {
   hint: string | null;
   /** 提示级别(error = 红底白字 chip;info = 灰字面板)。 */
   hintLevel: "error" | "info";
-  /** 命令已发出、快照未回(UI F3 的行军中… 态)。写入端点在 online.ts,读取端点在 HandPanel;
-   *  并行边界:本文件只允许这三行(pending 字段 + setter + EMPTY 初值),其余归本线独占。 */
-  pending: boolean;
-  /** 事件批下行通道(#390,ADR-0020 折叠切换①):最近收到的服务端事件批(一批发 =
-   *  一次编排转移的产出,词汇表见 core/game-events.ts)。纯暂存,不驱动任何 UI/行为——
-   *  折叠为本地状态的消费端归后续工单(伞票 #377)。null = 尚未收到过。 */
+  /** 供 SnapshotEffects 提取演出的最新座位事件批。 */
   lastEvents: GameEvent[] | null;
-  /** 事件批到达计数器:每收到一条 events 消息 +1(单调递增;后续折叠器锚定到达序用)。 */
+  /** 与 SnapshotEffects 的入队游标配对，避免同一批重复播放。 */
   eventBatchSeq: number;
 
   /** 入座成功(REST 回包)或收到广播后统一灌房间字段。 */
   setRoom: (v: Partial<NetRoomFields> & { roomId: string }) => void;
-  setPending: (pending: boolean) => void;
   setMySeat: (seat: number) => void;
-  /** 写入控制器恢复状态;connected 在此单点派生同步。 */
   setConnection: (status: NetConnection) => void;
   setConnectionFailure: (reason: string) => void;
   /** #494:重连进度入 store(透传,不加工)。 */
   setReconnect: (p: ReconnectProgress | null) => void;
   setDismissed: () => void;
   pushHint: (hint: string | null, level?: "error" | "info") => void;
-  /** #390:事件批入站暂存(容错:空批照存不炸;畸形字段透传,运行时不校验=零兜底)。 */
   pushEventBatch: (events: GameEvent[]) => void;
-  /** #388 重连清批:事件面归零(lastEvents 清空 + eventBatchSeq 回 0)。整房摘要水合前
-   *  调用(ADR-0020 决策 4:断线即丢、重连全量)——重连前的一切暂存批作废,状态唯一
-   *  来源 = 紧随其后的整房摘要。消费游标的同步归零在 SnapshotEffects.resetEventFace,
-   *  两处必须成对调用(拆开会出现「seq 撞号跳批」)。 */
+  /** 重连后在座位摘要水合前清空，同时重置 SnapshotEffects 的入队游标。 */
   resetEventFace: () => void;
   /** 退出联机(回设置屏)时清空,防止残留房间态泄漏到下一次会话。 */
   reset: () => void;
@@ -93,14 +75,12 @@ const EMPTY: Pick<
   | "mapId"
   | "seats"
   | "mySeat"
-  | "connected"
   | "connection"
   | "connectionFailure"
   | "reconnect"
   | "dismissed"
   | "hint"
   | "hintLevel"
-  | "pending"
   | "lastEvents"
   | "eventBatchSeq"
 > = {
@@ -109,14 +89,12 @@ const EMPTY: Pick<
   mapId: null,
   seats: [],
   mySeat: -1,
-  connected: false,
   connection: "idle",
   connectionFailure: null,
   reconnect: null,
   dismissed: false,
   hint: null,
   hintLevel: "error",
-  pending: false,
   lastEvents: null,
   eventBatchSeq: 0,
 };
@@ -146,31 +124,24 @@ export const useNetStore = create<NetStoreState>((set) => ({
     set(v.started ? { ...v, hint: null } : v);
   },
   setMySeat: (mySeat) => set({ mySeat }),
-  // F2:socket 全量状态入 store;connected 由此派生(onError 回调按 connected 判断
-  // "正常在线"才闪提示,gaveUp 后不该再走在线分支,故一并置 false)。#494:连上即清
-  // 重连进度(横幅随 connection 回 open 消失,进度不残留)。
-  setConnection: (status) =>
-    set(
-      status === "open" || status === "calibrating"
-        ? { connection: status, connected: true, reconnect: null, connectionFailure: null }
-        : {
-            connection: status,
-            connected: false,
-            connectionFailure: null,
-            ...(status === "connecting" || status === "idle" ? { reconnect: null } : {}),
-          },
-    ),
+  // 新一轮连接、底层连通和退出时清除旧的重连进度。
+  setConnection: (connection) =>
+    set({
+      connection,
+      connectionFailure: null,
+      ...(connection === "closed" || connection === "gaveUp" || connection === "failed"
+        ? {}
+        : { reconnect: null }),
+    }),
   setConnectionFailure: (connectionFailure) =>
-    set({ connection: "failed", connected: false, reconnect: null, connectionFailure }),
+    set({ connection: "failed", reconnect: null, connectionFailure }),
   // #494:重连进度透传(写入端 online.ts 订阅 ReconnectingSocket.onProgress)。
   setReconnect: (p) => set({ reconnect: p }),
-  setPending: (pending) => set({ pending }),
-  // #390:事件批整批覆盖暂存 + 到达计数单调递增(一条消息 = 一批;不驱动任何派生 UI)。
   pushEventBatch: (events) =>
     set((s) => ({ lastEvents: events, eventBatchSeq: s.eventBatchSeq + 1 })),
   // #388 重连清批:事件面归零(与 SnapshotEffects 消费游标成对,见接口注释)。
   resetEventFace: () => set({ lastEvents: null, eventBatchSeq: 0 }),
-  setDismissed: () => set({ dismissed: true, connected: false }),
+  setDismissed: () => set({ dismissed: true }),
   pushHint: (hint, level = "error") => {
     if (netHintTimer != null) clearTimeout(netHintTimer); // 重复 push 先清旧定时器
     // #494 分级 TTL:error 5s / info 1.8s(见 HINT_ERROR_TTL_MS 注)。

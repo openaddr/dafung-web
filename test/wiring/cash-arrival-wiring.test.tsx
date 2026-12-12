@@ -4,7 +4,6 @@ import { setSnapPin } from "@app/fx/catchup";
 import { FxLayer } from "@app/fx/FxLayer";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { stashEventBatch } from "@app/net/event-feed";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -94,7 +93,7 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     advance: clock.advance,
     async present(events: GameEvent[]) {
       await act(async () => {
-        stashEventBatch(events);
+        useNetStore.getState().pushEventBatch(events);
         effects.play(source.read().players.map((player) => player.position));
         useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
       });

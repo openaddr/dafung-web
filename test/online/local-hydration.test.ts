@@ -1,3 +1,4 @@
+import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { engineFromRecord, type RoomRecord } from "@dafung/core/room/room-record";
@@ -783,14 +784,14 @@ it("非校准拍房间托管元数据按变化下行,不依赖全量快照", asy
   const { registry, room, token, engine, messages, broadcast } = await playingRoom();
   try {
     const seat = 1 - engine.activeIndex;
-    await registry.setAutoPilot(room.roomId, seat, true, broadcast);
+    await submitAutopilot(registry, room.roomId, seat, true, broadcast);
     await downlinkTurn();
     expect(stateFrameTypes(messages)).toEqual(["lobby"]);
     const message = messages[0]!;
     if (message.type !== "lobby") throw new Error("缺少托管元数据消息");
     expect(message.seats[seat]!.autoPilot).toBe(true);
     messages.length = 0;
-    await registry.setAutoPilot(room.roomId, seat, false, broadcast);
+    await submitAutopilot(registry, room.roomId, seat, false, broadcast);
     await downlinkTurn();
     expect(stateFrameTypes(messages)).toEqual(["lobby"]);
     const returned = messages[0]!;

@@ -1,9 +1,4 @@
-// ADR-0013 决策相位选项集(choice-set)+ 唯一选项自动执行:
-// - 注册表各相位选项/available/reason;
-// - 自动执行:≤1 真实选项 → 不进决策相位,直接默认行为(战报 + 文案浮字);
-// - ≥2 真实选项绝不自动执行;破产清算 excludedFromAuto 例外;
-// - bot 先经 choicesFor 过滤后启发式(口径收敛,行为不回归);
-// - 快照 choices 派生字段 round-trip 一致。
+// 落格时只剩跳过就自动结束回合。清偿不可用时，玩家仍须确认破产（ADR-0013）。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -11,7 +6,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { armDebt, giveTreasure, setCash } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { EXCLUDED_FROM_AUTO, type ChoiceOption } from "@dafung/core/engine/choices";
+import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { botAct } from "@dafung/core/engine/bot";
 import { testEngine } from "@dafung/core/engine/testing";
@@ -51,7 +46,7 @@ function finishSetup(e: GameEngine) {
 const opt = (opts: ChoiceOption[], id: string): ChoiceOption | undefined =>
   opts.find((o) => o.id === id);
 
-/** 强制 AwaitingDecision(注册表按 pendingLand 分购地/扩军选项;窄口置决策上下文)。 */
+/** 通过 pendingLand 设置购地或城防升级的上下文。 */
 function armDecision(e: GameEngine, kind: "PropertyAvailable" | "OwnProperty", propId: string) {
   testEngine(e).armDecision(kind, propId);
 }
@@ -89,7 +84,7 @@ describe("选项集注册表(choices.ts)", () => {
     expect(buy.reason).toBe("银两不足");
   });
 
-  it("扩军:未满级可用;满级 → 不可用 reason 已满级,只剩 skip", () => {
+  it("城防升级在未满级时可用，满级时只剩放弃并显示原因", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
@@ -134,7 +129,6 @@ describe("选项集注册表(choices.ts)", () => {
     expect(e.choicesFor().map((o) => o.id)).toEqual(["settle", "bankrupt"]);
     expect(opt(e.choicesFor(), "settle")!.available).toBe(false);
     expect(opt(e.choicesFor(), "bankrupt")!.available).toBe(true);
-    expect(EXCLUDED_FROM_AUTO.has("AwaitingBankruptcySettle")).toBe(true);
     armDebt(e, 100, null);
     expect(opt(e.choicesFor(), "settle")!.available).toBe(true);
   });
@@ -150,8 +144,7 @@ describe("选项集注册表(choices.ts)", () => {
   });
 });
 
-// ─────────────────────── 唯一选项自动执行 ───────────────────────
-describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)", () => {
+describe("落格抉择与默认行为", () => {
   it("银两不足落无主城:不进 AwaitingDecision + 战报 + 宣告事件(reason=insufficient-cash)", () => {
     const e = makeEngine(1);
     finishSetup(e);
@@ -169,7 +162,7 @@ describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)"
       e
         .snapshot()
         .events.some((ev) => ev.kind === "propertyRejected" && ev.reason === "insufficient-cash"),
-    ).toBe(true); // 文案浮字由 fx 按 reason 派生(见 presentation.test)
+    ).toBe(true);
   });
 
   it("满级己城自动结束，战报和事件写明城池已满级", () => {
@@ -203,7 +196,7 @@ describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)"
     ).toBe(true);
   });
 
-  it("有两个真实选项时绝不自动执行:买得起必弹购地卷轴相位", () => {
+  it("银两足够时进入购地抉择", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
@@ -211,10 +204,10 @@ describe("唯一选项自动执行(≤1 真实选项 → 默认行为 + 浮字)"
     p.cash = def.purchasePrice;
     testEngine(e).landActiveAt(tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
-    expect(e.snapshot().events.some((ev) => ev.kind === "propertyRejected")).toBe(false); // 真两难不自动执行,无宣告(浮字随之无)
+    expect(e.snapshot().events.some((ev) => ev.kind === "propertyRejected")).toBe(false);
   });
 
-  it("未满级己城:必弹扩军卷轴相位", () => {
+  it("未满级己城进入城防升级抉择", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const me = e.activePlayer;
@@ -257,7 +250,7 @@ describe("bot 对齐:决策经选项集过滤后行为不回归", () => {
     expect(p.properties.length - props0).toBeLessThanOrEqual(1); // 买或没买,不越界
   });
 
-  it("可扩军相位:bot 必扩军;满级位引擎已自动按兵不动,bot 不再触达", () => {
+  it("电脑到达未满级的己城时选择城防升级", () => {
     const e = makeEngine(5, botSeats, 30000);
     finishSetup(e);
     const p = e.activePlayer;

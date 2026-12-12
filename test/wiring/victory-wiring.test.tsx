@@ -6,13 +6,12 @@ import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { CEREMONY, DUEL, FX } from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
-import { stashEventBatch } from "@app/net/event-feed";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
@@ -33,8 +32,7 @@ import rawMap from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
-const mapData = rawMap as MapData;
-const map = loadMap(mapData);
+const map = loadMap(rawMap);
 const indexedDb = new IDBFactory();
 
 type WiringController = import("@app/controllers/controller").GameController & {
@@ -103,7 +101,7 @@ beforeAll(async () => {
     }
 
     playCurrentBatch(): void {
-      stashEventBatch(this.authority.gameEvents);
+      useNetStore.getState().pushEventBatch(this.authority.gameEvents);
       this.resync();
     }
   }
@@ -174,7 +172,7 @@ function seedEngine(guohaos: string[]): GameEngine {
 
 function mount(engine: GameEngine): WiringController {
   const controller = createController(engine);
-  setController(controller, mapData);
+  setController(controller);
   clock = installControlledClock();
   host = document.createElement("div");
   document.body.append(host);

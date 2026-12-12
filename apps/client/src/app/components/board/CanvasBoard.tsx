@@ -62,7 +62,7 @@ function samePaintInput(a: CityScene, b: CityScene) {
   return (
     left.isCapital === right.isCapital &&
     left.isSeatLocation === right.isSeatLocation &&
-    left.isSelectable === right.isSelectable &&
+    left.isCityTarget === right.isCityTarget &&
     left.isTaken === right.isTaken &&
     left.ownerGuohao === right.ownerGuohao &&
     left.fireMarks === right.fireMarks &&

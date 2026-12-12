@@ -9,7 +9,7 @@ import { createWorkerClock } from "@app/net/worker-clock";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -63,9 +63,8 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
   const root = createRoot(container);
   setSnapPin(true);
   try {
-    const data = rawMap as MapData;
     const controller = new LocalController(
-      loadMap(data),
+      loadMap(rawMap),
       {
         seats: [
           { name: "玩家1", isBot: false, guohao: "魏" },
@@ -78,7 +77,7 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
       },
       roomClock,
     );
-    setController(controller, data);
+    setController(controller);
     const tileIndex = controller.seatView.capital!.options[0].tileIndex;
     controller.dispatchIntent({ type: "selectCapital", tileIndex });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");

@@ -18,7 +18,6 @@ import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
-import type { MapData } from "@dafung/core/engine/board-loader";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -57,8 +56,7 @@ let originalIndexedDb: PropertyDescriptor | undefined;
 type WiringController = GameControllerClass & { resync(): void; receiveEvents(): void };
 let newWiringController: (e: GameEngine) => WiringController;
 
-const guanzhongData = rawGuanzhongData as MapData; // JSON 导入 tier 丢字面量,cast 同 map-storage-wiring #1316 形
-const MAP = loadMap(guanzhongData);
+const MAP = loadMap(rawGuanzhongData);
 const TREASURE_DECK = createTreasureDeck();
 const SMALL_HU = TREASURE_DECK.find(({ name }) => name === "小斛")!;
 const SMALL_HU_PRICE = formatMoney(guidePriceOf(SMALL_HU.level));
@@ -131,7 +129,7 @@ function startGame(ops: PlantOp[] = []): {
   const e = seedEngine();
   for (const op of ops) applyPlant(e, op);
   const c = newWiringController(e);
-  setController(c, guanzhongData); // 生产同款:连地图一起注册(卷轴层挂载门卫)
+  setController(c);
   act(() => {
     c.resync();
   });
@@ -226,11 +224,7 @@ beforeAll(async () => {
   ensureHappyDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
-  // 环境缝(matchMedia stub 同族,#1284 配方):happy-dom 无排版引擎,底板 svg
-  // clientWidth/Height 恒 0——boardHost 的 commit 拍真值断言(ensureBoardPxPerUnit,
-  // 零兜底设计)当场炸;document.fonts.ready 同缺席。给中性真值(844×390 标准档)
-  // 让生产代码走通挂载,断言面不碰任何几何(断言宪法)。happy-dom 注册生命周期内
-  // 生效,release 后随注册体整体丢弃,零跨文件泄漏(模板同款)。
+  // happy-dom 不排版，提供标准横屏尺寸以同步棋盘宿主矩阵。
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     get: () => 844,
     configurable: true,
@@ -246,8 +240,6 @@ beforeAll(async () => {
   ({ LocalController } = await import("@app/controllers/local"));
   GameScreen = screenMod.GameScreen;
   setController = registryMod.setController;
-  // 注册带地图(生产 setController(controller, map) 同款):DecisionScrollLayer/
-  // BoardView 的挂载门卫要 registry 静态上下文(getControllerMap),缺图整层不渲染。
   // WiringController:生产基类最小子型——submitCommand 命令腿
   // + 基类 sync 状态桥(模板同款;房间编排/传输/看门狗是层③领域不进来)。
   const Base = ctrlMod.GameController;
@@ -380,7 +372,7 @@ it.each(["no-preference", "reduce"] as const)(
         { seats: SEATS.slice(0, 2), seed: SEED, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
         roomClock,
       );
-      setController(controller, guanzhongData);
+      setController(controller);
       const el = mount(true);
       const { capital, snapshot } = controller.seatView;
       const option = capital!.options.find((candidate) => candidate.available)!;
@@ -460,8 +452,7 @@ it.each(["no-preference", "reduce"] as const)(
 );
 
 it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八枚棋子各自入都", async () => {
-  const mapData = rawZhongyuanData as MapData;
-  const map = loadMap(mapData);
+  const map = loadMap(rawZhongyuanData);
   const seats = Array.from({ length: 8 }, (_, seat) => ({
     name: `座 ${seat + 1}`,
     isBot: seat !== 0,
@@ -472,7 +463,7 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
     { seats, seed: 7, mapId: "zhongyuan", botStepMs: BOT_STEP_MS },
     roomClock,
   );
-  setController(controller, mapData);
+  setController(controller);
   const el = mount();
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
   const observing = controller.seatView.snapshot;
@@ -521,7 +512,7 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
       { seats: SEATS.slice(0, 2), seed: SEED, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
       roomClock,
     );
-    setController(controller, guanzhongData);
+    setController(controller);
     const el = mount();
     await settle();
     expect(register).toHaveBeenCalledTimes(1);
@@ -565,7 +556,7 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
       roomClock,
     );
     controller.plantForDebug({ kind: "pinDice", channel: "march", values: [6] });
-    setController(controller, guanzhongData);
+    setController(controller);
     const el = mount();
     click(el.querySelector(TESTIDS.city(3))!);
     click(docQ(TESTIDS.confirmCapitalOk)!);
@@ -656,7 +647,7 @@ it("战报：阅读旧条目时上方新增，保留原条目及其 DOM 身份",
 it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完整判词", () => {
   const engine = seedEngine();
   const controller = newWiringController(engine);
-  setController(controller, guanzhongData);
+  setController(controller);
   act(() => controller.resync());
   const el = mount();
   const { round, turnNumber: turn } = engine;
@@ -717,7 +708,7 @@ describe("右栏珍宝交易", () => {
         { seats: SEATS.slice(0, 2), seed: 6727, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
         roomClock,
       );
-      setController(controller, guanzhongData);
+      setController(controller);
       const el = mount();
       click(el.querySelector(TESTIDS.city(3))!);
       click(docQ(TESTIDS.confirmCapitalOk)!);
@@ -809,7 +800,7 @@ describe("右栏珍宝交易", () => {
     engine.submitCommand({ type: "rollAndMove" });
     expect(engine.turnPhase).toBe("AwaitingReaction");
     const controller = newWiringController(engine);
-    setController(controller, guanzhongData);
+    setController(controller);
     act(() => controller.resync());
     const el = mount();
     const inspection = controller.seatView.snapshot.pendingReaction?.view;

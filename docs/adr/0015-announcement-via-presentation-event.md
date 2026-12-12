@@ -1,5 +1,7 @@
 # 宣告动效归表现事件流:CSS 只承担常驻氛围与纯状态样式
 
+**现行实现**　城池宣告仍由表现事件流统一编排。[事件流切换](./0020-event-stream-sync-model.md)后，单机和联机都由[事件提取器](../../apps/client/src/app/fx/event-extract.ts)读取座位事件批。`PropertyChangeTrace` 只描述宣告字段。下文的引擎留痕队列、破坏性读取、临时交易字段和相邻快照比较均为历史实现。
+
 R3(#96)给城池加了三拍宣告动效(扩军印章重钤、顶层生长、易主流光),实现走了组件内自触发:Tile.tsx 以 `key={state.level}` 重挂播 `bv-build-grow`/`bv-level-seal-pop`,以 `useOwnerChangeFlash` 上一值钩子播 `bv-own-flash`,动画定义在 board.css。这等于在表现事件流之外出现**没有播放器的第三个提取器**:同一逻辑事件被劈成两半——一次扩军,"音效走事件流、视觉宣告走 props diff",两半各自为政,宣告既不与骰子/行军/浮字排序,也无法测试。ADR-0010 的表现事件流已收口"提取器 → 播放器 → FxSink"单管道,本 ADR 记录把宣告动效收编进该管道的裁决(扩展收编,非重开)。
 
 ## 背景与问题

@@ -12,6 +12,7 @@ export interface DualClientObservation {
   seat: number;
   hydrated: boolean;
   sessionReady: boolean;
+  pending: boolean;
   snapshot: SeatSnapshot | null;
   game: Pick<ReturnType<typeof useGameStore.getState>, "viewSeat" | "screen" | "hint"> & {
     snapshot: SeatSnapshot | null;
@@ -25,12 +26,10 @@ export interface DualClientObservation {
     | "seats"
     | "mySeat"
     | "connection"
-    | "connected"
     | "connectionFailure"
     | "reconnect"
     | "eventBatchSeq"
     | "lastEvents"
-    | "pending"
   >;
   wire: {
     urls: string[];

@@ -39,7 +39,9 @@ export class FileRoomPersistence implements RoomPersistence {
     const p = this.path(roomId);
     if (!existsSync(p)) return null;
     try {
-      return JSON.parse(readFileSync(p, "utf-8")) as RoomRecord;
+      const record = JSON.parse(readFileSync(p, "utf-8")) as RoomRecord;
+      if (record.roomId !== roomId) throw new Error("存档房间码与文件名不符");
+      return record;
     } catch (e) {
       console.warn(
         `[room-persistence] 跳过损坏的房间文件 ${roomId}.json:${e instanceof Error ? e.message : e}`,
@@ -59,18 +61,9 @@ export class FileRoomPersistence implements RoomPersistence {
   }
 
   listIds(): string[] {
-    const ids: string[] = [];
-    for (const f of readdirSync(this.dir)) {
-      if (!f.endsWith(".json")) continue;
-      try {
-        const rec = JSON.parse(readFileSync(join(this.dir, f), "utf-8")) as RoomRecord;
-        ids.push(rec.roomId);
-      } catch (e) {
-        console.warn(
-          `[room-persistence] 跳过损坏的房间文件 ${f}:${e instanceof Error ? e.message : e}`,
-        );
-      }
-    }
-    return ids;
+    // 只枚举文件名，恢复时由 load 读取并校验一次。未提交的 .json.pending 不在其内。
+    return readdirSync(this.dir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => name.slice(0, -".json".length));
   }
 }

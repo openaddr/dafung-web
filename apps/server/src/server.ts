@@ -223,10 +223,10 @@ const removedOldLogs = cleanOldLogs();
 // ──────────────────────────── 可观测性:房间事件流水(JSONL)────────────────────────────
 // 目标:联机卡死类问题可事后归因。每房间两个落点:
 //   data/rooms/<code>.events.jsonl  —— 全量事件流(命令/bot 步进/停因/ws 连断,带时间戳)
-//   内存尾巴(每房最近 100 条) —— 供 GET /room/debug 免读盘快速返回
+//   内存中只留当前房间公开诊断所需的最近 50 条。
 // room.ts 的引擎侧事件经 RoomObserver 注入;传输层事件(cmd/ws-open/…)在此直接记录。
 const eventTail = new Map<string, unknown[]>();
-const TAIL_MAX = 100;
+const TAIL_MAX = 50;
 function recordEvent(roomId: string, ev: Record<string, unknown>, includeInDebug = true): void {
   const line = { t: new Date().toISOString(), ...ev };
   try {
@@ -488,7 +488,7 @@ async function handle(req: Request): Promise<Response> {
           autoPilot: [...room.autoPilot],
           seats: seatMeta(room, onlineSeatsOf(roomId)),
         },
-        events: (eventTail.get(roomId) ?? []).slice(-50),
+        events: eventTail.get(roomId) ?? [],
       });
     }
     throw httpError(404, `未知路由:${path}`);
@@ -581,20 +581,24 @@ async function handle(req: Request): Promise<Response> {
     const roomId = String(obj.roomId ?? "");
     const game = registry.get(roomId)?.engine;
     const id = registry.dismissRoom(roomId, String(obj.seatToken ?? ""));
+    // 解散已提交。先摘除连接，迟到的 close 不再写入公开诊断。
+    const sockets = socketsOf(id);
+    roomSockets.delete(id);
+    eventBatches.dispose(id);
+    lastRoomMeta.delete(id);
+    settledTurnPhase.delete(id);
+    eventTail.delete(id);
+    if (game) logWritten.delete(game.gameId);
     // dismissRoom 追加了解散行。先从各连接的游标交付余下日志，再通知解散。
     const capturedAt = Date.now();
     const msg = dismissedMsg(id);
-    for (const ws of socketsOf(id).values()) {
+    for (const ws of sockets.values()) {
       if (ws.readyState === WebSocket.OPEN) {
         if (game) sendGameLog(ws, game, capturedAt);
         ws.send(msg);
         ws.close();
       }
     }
-    roomSockets.delete(id);
-    eventBatches.forget(id); // #390/#388/#411:房间已散,累积状态一并清(在途拍不撤,迟到回调空转即清残表)
-    lastRoomMeta.delete(id);
-    settledTurnPhase.delete(id);
     return sendJson(200, { ok: true, dismissed: id });
   }
 
@@ -690,6 +694,9 @@ export const engineServer = Bun.serve<WsSeat>({
         typeof raw === "string" ? raw : Buffer.from(raw).toString(),
         {
           submit: (submission) => {
+            // 只接受当前归座连接。旧连接的操作不能进入当前房间的诊断或回执存档。
+            if (roomSockets.get(roomId)?.get(seat) !== ws)
+              throw new Error("本席连接已失效，请重新连接");
             recordEvent(roomId, {
               ev: "cmd",
               seat,
@@ -714,10 +721,11 @@ export const engineServer = Bun.serve<WsSeat>({
     },
     close(ws) {
       const { roomId, seat } = ws.data;
-      recordEvent(roomId, { ev: "ws-close", seat });
-      // 旧连接关掉时，重连后的当前座位仍然在线。
       const sockets = roomSockets.get(roomId);
-      if (sockets?.get(seat) !== ws) return;
+      const current = sockets?.get(seat) === ws;
+      // 解散或重连后旧连接的关闭仅写磁盘流水，不能影响同码房间或新连接。
+      recordEvent(roomId, { ev: "ws-close", seat }, current);
+      if (!current) return;
       sockets.delete(seat);
       // 算"还在线的座位"(不含刚断开的本 seat),交给 Room 做 host 移交 + 托管代开判断
       const stillOnline = onlineSeatsOf(roomId);

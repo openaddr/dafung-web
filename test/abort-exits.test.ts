@@ -7,6 +7,7 @@
 // 矩阵交叉钉(#643 终验):故障型×座位控制权两条交叉——失配注入落在托管座(人类+托管,
 // 非原生 bot)仍出口①响亮终局;断链指纹落在人类可决策座位(托管已收回)不武装任何
 // 看门狗、不 abort,维持现状等玩家。
+import { submitAutopilot } from "./online/room-autopilot";
 import { submitCapitalForSetup } from "./online/room-capitals";
 import { ManualRoomClock } from "./infra/manual-room-clock";
 import { describe, it, expect, spyOn } from "bun:test";
@@ -142,7 +143,7 @@ async function autoPilotRoom(options?: { stallAbortMs?: number }) {
   expect(e.phase).toBe("Setup");
   await submitCapitalForSetup(reg, roomId, 0, e.offeredCapitals[0]!); // 真人选都 → bot 接棒进 Playing,链停在真人座位
   expect(e.phase).toBe("Playing");
-  await reg.setAutoPilot(roomId, 0, true); // 托管:链重开,第一步后停在时钟 await(2s 步进挂 ManualRoomClock)
+  await submitAutopilot(reg, roomId, 0, true); // 托管:链重开,第一步后停在时钟 await(2s 步进挂 ManualRoomClock)
   return { reg, roomId, clock, e, token: created.token };
 }
 
@@ -209,7 +210,7 @@ describe("驱动链死亡出口(#642 三出口故障注入)", () => {
   it("交叉②(#643)断链指纹落在人类可决策座位:不武装 stallAbort、不 abort,维持现状等玩家", async () => {
     const { reg, roomId, clock, e, token } = await autoPilotRoom({ stallAbortMs: 5000 });
     // 人类经公开 API 收回托管(在途链持重入守卫,调度即返回;原链仍停在步进 await)
-    await reg.setAutoPilot(roomId, 0, false);
+    await submitAutopilot(reg, roomId, 0, false);
     // 注入出口②同款断链指纹,与出口②既有例唯一差别:决策座位控制权已回到人类
     openPurchase(e);
     using _stalled = spyOn(e, "buyProperty").mockImplementation(() => {});

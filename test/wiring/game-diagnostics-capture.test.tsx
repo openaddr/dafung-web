@@ -15,7 +15,7 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
+import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
@@ -35,8 +35,7 @@ import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
-const DATA = rawGuanzhongData as MapData;
-const MAP = loadMap(DATA);
+const MAP = loadMap(rawGuanzhongData);
 const ROOM = {
   roomId: "DIAG",
   seatCount: 2,
@@ -225,7 +224,7 @@ async function join() {
       return socket;
     },
   });
-  setController(controller, DATA);
+  setController(controller);
   await controller.joinRoom(ROOM.roomId);
   sockets[0]!.open();
   return { controller, sockets };
