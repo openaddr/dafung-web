@@ -198,6 +198,7 @@ if (endpoint === releases && method === "GET") {
   if (!remote.draft || remote.assets.length !== 2 || !args.includes("draft=false"))
     throw new Error("草稿发布状态有误");
   remote.draft = false;
+  remote.published_at = "2026-11-06T10:45:00Z";
   save(remote);
   console.log(JSON.stringify(remote));
 } else throw new Error("意外的 gh 命令 " + process.argv.slice(2));
@@ -254,6 +255,7 @@ if (endpoint === releases && method === "GET") {
 
       writeFileSync(publicApkVersion, "2026.11.78");
       const resumed = run(delivery, ...flow);
+      expect(resumed).toContain("发布于 2026-11-06T10:45:00Z");
       expect(resumed).toContain("https://example.invalid/apk");
       expect(resumed).toContain("https://example.invalid/server");
       expect(resumed).toContain("https://dafung.o-app.cn/download");
