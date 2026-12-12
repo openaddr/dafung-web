@@ -1,3 +1,5 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -19,6 +21,10 @@ android {
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.dafung.web"
+        // 更新只从随包预置的公服下载，联机大厅的自定义地址不参与。
+        val address = JsonSlurper().parse(file("../../../../src/app/net/server-address.json")) as Map<*, *>
+        val base = address["publicServerBase"] as String
+        buildConfigField("String", "UPDATE_URL", JsonOutput.toJson("$base/download"))
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

@@ -209,13 +209,19 @@
 }
 
 .home-version {
-  position: fixed;
-  right: max(12px, var(--safe-right));
-  bottom: max(8px, var(--safe-bottom));
-  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-left: 8px;
+  border-top: 1px solid var(--hairline);
   color: var(--color-paper-dim);
-  font: 10px var(--font-deco);
-  pointer-events: none;
+  font: 13px var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-version .home-tool {
+  color: var(--color-gold);
 }
 
 /* 墨晕限定在画心内，题字与晕边同拍。菜单保持在最终位置。 */

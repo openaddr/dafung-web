@@ -10,5 +10,9 @@ export const HOME_TID = {
   mapStrip: "home-map-strip",
   soundAudition: "home-sound-audition",
   diagExport: "home-diag-export",
+  checkUpdate: "home-check-update",
+  updateDownload: "home-update-download",
+  updateInstall: "home-update-install",
+  updateClose: "home-update-close",
   mapStripItem: (id: string) => `home-map-strip-item-${id}`,
 } as const;

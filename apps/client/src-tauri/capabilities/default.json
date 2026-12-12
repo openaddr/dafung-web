@@ -4,6 +4,10 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "client-update:allow-check",
+    "client-update:allow-download",
+    "client-update:allow-cancel",
+    "client-update:allow-install",
     "clipboard-manager:allow-write-text",
     "dialog:default",
     "fs:default",

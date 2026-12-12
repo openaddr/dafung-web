@@ -7,6 +7,15 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     .setup(|app| {
+      #[cfg(target_os = "android")]
+      app.handle().plugin(
+        tauri::plugin::Builder::<_, ()>::new("client-update")
+          .setup(|_, api| {
+            api.register_android_plugin("com.dafung.web", "ClientUpdatePlugin")?;
+            Ok(())
+          })
+          .build(),
+      )?;
       // 日志插件两档都挂(#1060):构建档位切 release 后不再丢 logcat 排查通道
       // (原 cfg!(debug_assertions) 门控使 release 包原生日志静默);级别仍 Info。
       app.handle().plugin(
