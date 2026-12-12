@@ -12,6 +12,7 @@ import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene"
 import { TokenLayer, type PawnTargets } from "./TokenLayer";
 import { strikePlaque } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import { marchStartTile } from "@app/fx/useMarch";
 import { BoardFxLayer } from "@app/fx/FxLayer";
 import "./board.css";
 
@@ -86,20 +87,35 @@ export function BoardView({
 }: BoardViewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const locatedPlayer = locatedSeat === undefined ? undefined : seatBoard.seats[locatedSeat];
+  const locatedTile = useFxStore(({ marching, marchReadout }) => {
+    if (!locatedPlayer || (isSetupPhase && locatedPlayer.capitalIndex < 0)) return undefined;
+    if (!marching.has(locatedPlayer.id)) return locatedPlayer.position;
+    // 预锚期间仍在出发格。起步后随已走格数更新，不能提前标出副本里的终点。
+    const start = marchStartTile(locatedPlayer.id);
+    if (start !== undefined) return start;
+    if (marchReadout === null || marchReadout.seat !== locatedSeat) return undefined;
+    return marchReadout.stage === "moving"
+      ? board.at(marchReadout.from + marchReadout.walked).index
+      : marchReadout.tileIndex;
+  });
   const selectedPawns = pawnTargets?.selected;
   const seatLocations = useMemo(() => {
     const indexes = new Set<number>();
+    if (locatedTile !== undefined) indexes.add(locatedTile);
     for (const player of seatBoard.seats) {
-      const tracked = player === locatedPlayer || selectedPawns?.has(player.id);
-      if (!tracked || skipTokenIds?.has(player.id) || (isSetupPhase && player.capitalIndex < 0))
+      if (
+        !selectedPawns?.has(player.id) ||
+        skipTokenIds?.has(player.id) ||
+        (isSetupPhase && player.capitalIndex < 0)
+      )
         continue;
       indexes.add(player.position);
     }
     return indexes;
-  }, [seatBoard.seats, locatedPlayer, selectedPawns, skipTokenIds, isSetupPhase]);
+  }, [seatBoard.seats, locatedTile, selectedPawns, skipTokenIds, isSetupPhase]);
   const location =
-    locatedPlayer !== undefined && seatLocations.has(locatedPlayer.position)
-      ? `${locatedPlayer.guohao} · ${board.at(locatedPlayer.position).name}`
+    locatedPlayer !== undefined && locatedTile !== undefined
+      ? `${locatedPlayer.guohao} · ${board.at(locatedTile).name}`
       : null;
   const announcedFire = announcedCities?.fireWall;
   const sourceTileIndex =

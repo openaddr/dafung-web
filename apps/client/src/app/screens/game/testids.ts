@@ -29,6 +29,7 @@ export const TESTIDS = {
 
   // ── 右栏探宝与珍宝交易 ──
   treasureExploration: "treasure-exploration",
+  treasureFlight: (seat: number) => `treasure-flight-${seat}` as const,
   treasureTrade: "treasure-trade",
   treasureTradeWaiting: "treasure-trade-waiting",
   treasureTradeReading: "treasure-trade-reading",

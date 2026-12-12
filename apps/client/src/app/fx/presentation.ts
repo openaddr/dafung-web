@@ -69,6 +69,8 @@ type MarchActor = MarchRoll & {
 
 export type MarchMoving = MarchActor & {
   stage: "moving";
+  /** 当次掷骰的出发格，拦检续走时仍从这里累计已走步数。 */
+  from: number;
   resuming: boolean;
   departureDraw?: { at: BoardPos; count: number };
 };
@@ -212,6 +214,8 @@ export interface TreasureExplorationEvent {
   colorIndex: number;
   cityName: string;
   outcome: TreasureExploredBody["outcome"];
+  /** 与本次探宝一同收束的得印。交易和窃取的得印独立。 */
+  gainSeal?: SealEvent;
 }
 
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有

@@ -160,8 +160,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       ...(scene.use && { cardId: "半路杀出", handIndex: 0 }),
     });
     anchorMarches(resolution, engineSink);
-    // 生产锚已收到下一批，早到的放行从咸阳续走，旧路不可再补播。
-    if (!scene.use) expect(marchStartTile(e.players[mover].id)).toBe(15);
+    // 内存出口读过前段，生产棋子尚未起步。早到的回复不能把它从汉中挪到咸阳。
+    expect(marchStartTile(e.players[mover].id)).toBe(13);
     expect(roadEnds(resolution)).toEqual(scene.resumed.map((tile) => e.board.positionOf(tile)));
     expect(e.players[mover].position).toBe(scene.destination);
     await present(resolution, sink);

@@ -7,6 +7,8 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
+import { useFxStore } from "@app/fx/fxStore";
+import { sameMarchArrival, type ArrivalContext } from "@app/fx/presentation";
 import {
   DialogPeekDecision,
   DialogPeekInspection,
@@ -26,6 +28,7 @@ import type {
   TreasureTradeIntent,
 } from "@dafung/core/room/treasure-decisions";
 import { BroadcastStatus } from "./BroadcastLine";
+import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
 import "./treasure-trade-panel.css";
@@ -255,18 +258,35 @@ function TreasureTradeContent({
 export function TreasureTradeWaiting({
   city,
   visitor,
+  landing,
   settling,
 }: {
   city: SeatCity;
-  visitor: TradeVisitor;
+  visitor: BoardSeat;
+  landing: ArrivalContext;
   settling: boolean;
 }) {
   const owner = tradeOwner(city);
+  const moving = useFxStore(({ marching }) => marching.has(visitor.id));
+  const readout = useFxStore(({ marchReadout, marchArrival }) => {
+    // 等待答复可能长于落点提示。只保留这次来访的读数，不借用上一席的行军。
+    if (marchArrival?.stage === "arrived" && sameMarchArrival(marchArrival, landing))
+      return marchArrival;
+    if (
+      marchReadout?.stage === "moving" &&
+      marchReadout.seat === landing.seat &&
+      marchReadout.turn === landing.turn
+    )
+      return marchReadout;
+    return null;
+  });
+  const verb = readout?.stage === "arrived" ? marchArrivalVerb(readout) : moving ? "前往" : "到达";
   return (
     <BroadcastStatus
       seat={visitor}
-      title={settling ? "正在清算 · 待付款" : `等待「${owner.guohao}」决定是否交易`}
-      figure={city.tile.name}
+      title={`${verb}${city.tile.name}`}
+      secondary={settling ? "清算中 · 待付款" : `交易待「${owner.guohao}」答复`}
+      figure={readout === null ? null : <MarchProgress readout={readout} />}
       testId={TESTIDS.treasureTradeWaiting}
     />
   );

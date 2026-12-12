@@ -1,4 +1,4 @@
-import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
@@ -233,33 +233,41 @@ beforeAll(async () => {
         return seatEventBatch(this.e, this.mySeat);
       });
       this.acceptSeatEvents(
-        { ...batches.at(-1)!, events: batches.flatMap((batch) => batch.events) },
+        {
+          ...batches.at(-1)!,
+          ...this.decision(),
+          events: batches.flatMap((batch) => batch.events),
+        },
         performance.now(),
       );
       this.sync();
     }
+    private decision(): SeatDecision {
+      const current = this.e.pendingReaction;
+      if (current !== null && reactionQueriesSeat(current.view, this.mySeat))
+        return {
+          decisionPoint: String(++this.decisionNumber),
+          decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
+        };
+      if (this.e.turnPhase !== "AwaitingJinnang" || this.e.decisionOwner !== this.mySeat)
+        return { decisionPoint: null };
+      return {
+        decisionPoint: String(++this.decisionNumber),
+        decisionOptions: {
+          kind: "playJinnang",
+          choices: this.e.choicesFor(),
+          pendingJinnang: this.e.pendingJinnang,
+          pendingSkill: this.e.pendingSkill,
+        },
+      };
+    }
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
     resync(remainingMs?: number): void {
       const current = this.e.pendingReaction;
-      const ownReaction = current !== null && reactionQueriesSeat(current.view, this.mySeat);
-      const ownJinnang =
-        this.e.turnPhase === "AwaitingJinnang" && this.e.decisionOwner === this.mySeat;
       const summary = seatSummary(
         this.e,
         this.mySeat,
-        {
-          decisionPoint: String(++this.decisionNumber),
-          decisionOptions: ownReaction
-            ? reactionChoicesForSeat(this.e, this.mySeat)
-            : ownJinnang
-              ? {
-                  kind: "playJinnang",
-                  choices: this.e.choicesFor(),
-                  pendingJinnang: this.e.pendingJinnang,
-                  pendingSkill: this.e.pendingSkill,
-                }
-              : undefined,
-        },
+        this.decision(),
         current === null
           ? undefined
           : { seq: current.seq, remainingMs: remainingMs ?? current.view.windowMs },
@@ -312,6 +320,45 @@ afterAll(async () => {
   if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
   else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
+});
+
+it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主和实收并保留草选", async () => {
+  const engine = seedPlayingEngine();
+  for (const op of [
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "placePlayer", seat: 0, position: 3 },
+    { kind: "giveJinnang", seat: 0, cards: ["冲车", "急行令"] },
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    { kind: "grantProperty", seat: 1, propertyId: "prop-linzi", level: 1 },
+    { kind: "setDefense", seat: 1, propertyId: "prop-linzi", defense: 1 },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  click(q(el, TESTIDS.jinnangToggle)!);
+  const cash = () => q(el, TESTIDS.seatCash(0))!.textContent;
+  const city = () => el.querySelector(TESTIDS.city(5))!.getAttribute("aria-description");
+  const before = cash();
+  const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+  await act(async () => controller.play(play, { ...play, targets: [5] }));
+  const paid = String(engine.players[0].cash);
+  expect(paid).not.toBe(before);
+  expect(controller.seatView.jinnang?.canPass).toBe(true);
+  expect(cash()).toBe(before);
+  await clock.advance(CITY_STRIKE.source(false));
+  expect(q(el, TESTIDS.noticeBanner)!.textContent).toContain("冲车");
+  expect(city()).toContain("防御 1／40");
+
+  const card = () => q(el, TESTIDS.jinnangCard("急行令"))!;
+  click(card());
+  expect(card().getAttribute("aria-pressed")).toBe("true");
+  expect(city()).toContain("魏持有，1 级，防御 40／40");
+  expect(cash()).toBe(paid);
+  await clock.advance(CITY_STRIKE.card(false));
+  expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
+  expect(cash()).toBe(paid);
 });
 
 function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
@@ -438,6 +485,7 @@ it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
         "reduce";
     const { el, cast } = fireWallBattle(mode === "中途查阅" ? "梁先达到" : "梁");
     click(q(el, TESTIDS.jinnangToggle)!);
+    if (mode === "中途查阅") click(el.querySelector(TESTIDS.city(2))!);
     await cast();
     if (mode !== "减少动态效果") {
       await clock.advance(CITY_STRIKE.source(false));
@@ -445,6 +493,10 @@ it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
       await clock.advance(CITY_STRIKE.line(false));
       expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toContain("梁接城");
       if (mode === "中途查阅") {
+        click(el.querySelector(TESTIDS.city(1))!);
+        expect(el.querySelector(TESTIDS.city(5))!.getAttribute("aria-description")).not.toContain(
+          "梁持有",
+        );
         await act(async () => click(el.querySelector(TESTIDS.city(5))!));
         expect(q(el, SCROLL_TESTIDS.tileDetailDefense)!.textContent).toBe("40/40");
         click(q(el, SCROLL_TESTIDS.scrollClose)!);

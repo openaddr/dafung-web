@@ -1,4 +1,4 @@
-import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
+import type { EventBatchMsg, PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
@@ -12,13 +12,13 @@ import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { E2E_DEBUG_BRIDGE_KEY, MARCH, nextFrame } from "@app/fx/timings";
+import { E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -29,6 +29,7 @@ import {
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { createTreasureDeck, guidePriceOf } from "@dafung/core/engine/treasures";
+import { landDecisionOf } from "@dafung/core/room/land-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { IDBFactory } from "fake-indexeddb";
@@ -54,7 +55,10 @@ let LocalController: typeof import("@app/controllers/local").LocalController;
 let originalIndexedDb: PropertyDescriptor | undefined;
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
-type WiringController = GameControllerClass & { resync(): void; receiveEvents(): void };
+type WiringController = GameControllerClass & {
+  resync(): void;
+  receiveEvents(frame?: EventBatchMsg): void;
+};
 let newWiringController: (e: GameEngine) => WiringController;
 
 const MAP = loadMap(rawGuanzhongData);
@@ -273,6 +277,11 @@ beforeAll(async () => {
           decisionPoint: `响应-${reaction.seq}`,
           decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
         };
+      } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingDecision") {
+        decision = {
+          decisionPoint: `落地-${this.e.turnNumber}`,
+          decisionOptions: landDecisionOf(this.e),
+        };
       } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
         decision = {
           decisionPoint: `出牌-${this.e.turnNumber}`,
@@ -321,8 +330,7 @@ beforeAll(async () => {
       this.sync();
     }
 
-    receiveEvents(): void {
-      const frame = seatEventBatch(this.e, this.mySeat);
+    receiveEvents(frame = seatEventBatch(this.e, this.mySeat)): void {
       this.acceptSeatEvents({ ...frame, ...this.readDecision() }, performance.now());
       this.sync();
     }
@@ -723,6 +731,51 @@ it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完�
   );
 });
 
+it("展开上一回合的驻跸只交还该笔补给，同席额外回合仍逐格前进", async () => {
+  clock.restore();
+  clock = installControlledClock({ monotonic: true });
+  const engine = seedEngine();
+  const capital = engine.players[1].capitalIndex;
+  for (const op of [
+    { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
+    {
+      kind: "placePlayer",
+      seat: 1,
+      position: (capital + engine.board.count - 2) % engine.board.count,
+    },
+    { kind: "giveJinnang", seat: 1, cards: ["挟天子以令诸侯"] },
+    { kind: "setJinnangPiles", deck: Array(8).fill("识破诡计"), discard: [] },
+    { kind: "pinDice", channel: "march", values: [3, 3] },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  const play = (command: GameCommand) =>
+    act(async () => {
+      engine.submitCommand(command);
+      controller.receiveEvents();
+    });
+  await play({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+  await clock.advance(AUTO_ROLL_DELAY_MS);
+  await play({ type: "rollAndMove" });
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  await clock.advance(MARCH.maxSegMs);
+  await clock.advance(AUTO_ROLL_DELAY_MS - 2 * MARCH.maxSegMs);
+  expect(engine.activeIndex).toBe(1);
+  await play({ type: "rollAndMove" });
+  const status = () => el.querySelector('[aria-label="事件播报"][role="status"]')?.textContent;
+  expect(status()).toContain("0/3");
+  expect(docQ(TESTIDS.cashFly(1))).not.toBeNull();
+  click(broadcastTrigger(el, "驻跸"));
+  expect(docQ(TESTIDS.cashFly(1))).toBeNull();
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  expect(status()).toContain("1/3");
+});
+
 describe("右栏珍宝交易", () => {
   it("单机房间的实际成交可原位展开同一笔收付与珍宝牌面", async () => {
     setSnapPin(true);
@@ -809,6 +862,123 @@ describe("右栏珍宝交易", () => {
       setSnapPin(false);
       localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
     }
+  });
+
+  it.each(["合批购地", "连续两批升级"])(
+    "本人寻宝接行军，%s仍可读判词并一次决定",
+    async (delivery) => {
+      const engine = seedEngine();
+      const buying = delivery === "合批购地";
+      applyPlant(engine, { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      applyPlant(engine, { kind: "giveJinnang", seat: 0, cards: ["寻宝"] });
+      applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
+      if (!buying)
+        applyPlant(engine, {
+          kind: "grantProperty",
+          seat: 0,
+          propertyId: "prop-changsha",
+          level: 1,
+        });
+      engine.dice.setRngState(45);
+      const controller = newWiringController(engine);
+      setController(controller);
+      act(() => controller.resync());
+      mount();
+      await act(async () => {
+        engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
+        const first = seatEventBatch(engine, 0);
+        if (!buying) controller.receiveEvents(first);
+        engine.submitCommand({ type: "rollAndMove" });
+        const march = seatEventBatch(engine, 0);
+        if (buying) march.events.unshift(...first.events);
+        controller.receiveEvents(march);
+      });
+      const result = () => docQ(TESTIDS.treasureExploration)?.textContent;
+      expect(result()).toBeDefined();
+      expect(result()).toContain("带血的诏书");
+      expect(result()).toContain("6 级");
+      expect(result()).toContain("原骰 6 点");
+      await clock.advance(700);
+      expect(result()).toContain("获得珍宝");
+      click(docQ(TESTIDS.actionButton(buying ? "buy" : "upgrade"))!);
+      expect(engine.players[0].properties).toContainEqual(
+        expect.objectContaining({ propertyId: "prop-changsha", level: buying ? 1 : 2 }),
+      );
+      await clock.advance(FX.treasureExplorationMs);
+      expect(result()).toBeUndefined();
+    },
+  );
+
+  it("寻宝、回都和判胜合批时亮牌一次，判词退场后查战报不再亮牌", async () => {
+    const engine = seedEngine();
+    const capital = engine.players[0].capitalIndex;
+    for (const op of [
+      { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+      { kind: "giveJinnang", seat: 0, cards: ["寻宝"] },
+      {
+        kind: "placePlayer",
+        seat: 0,
+        position: (capital + engine.board.count - 4) % engine.board.count,
+      },
+      { kind: "setCash", seat: 0, cash: 14000 },
+      { kind: "pinDice", channel: "march", values: [5] },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    engine.dice.setRngState(45);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    await act(async () => {
+      engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
+      const first = seatEventBatch(engine, 0);
+      engine.submitCommand({ type: "rollAndMove" });
+      const march = seatEventBatch(engine, 0);
+      march.events.unshift(...first.events);
+      controller.receiveEvents(march);
+    });
+    expect(engine.phase).toBe("GameOver");
+    const result = () => docQ(TESTIDS.treasureExploration)?.textContent;
+    expect(result()).toContain("获得珍宝");
+    await act(async () => nextFrame());
+    await clock.advance(FX.treasureExplorationMs);
+    expect(el.querySelector('[aria-label="事件播报"][role="status"]')?.textContent).toContain(
+      "正在行军",
+    );
+    expect(result()).toBeUndefined();
+    click(docQ(TESTIDS.settingsButton)!);
+    click(docQ(TESTIDS.settingsWarReport)!);
+    expect(result()).toBeUndefined();
+  });
+
+  it("旁观席停留在城池快查仍可见寻宝飞牌，下一张公开牌接替后得印不再补响", async () => {
+    const engine = seedEngine();
+    applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "急行令"] });
+    engine.dice.setRngState(45);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    mount();
+    const sounds = recordAudio();
+    const play = (cardId: string) =>
+      act(async () => {
+        engine.submitCommand({ type: "useJinnang", cardId, handIndex: 0 });
+        controller.receiveEvents();
+      });
+    click(document.querySelector(TESTIDS.city(3))!);
+    await play("寻宝");
+    expect(docQ(T.tileDetailScroll)).not.toBeNull();
+    const seal = docQ(TESTIDS.fxSeal("得"))!;
+    expect(docQ(TESTIDS.treasureFlight(1))).not.toBeNull();
+    await play("急行令");
+    expect(docQ(TESTIDS.treasureExploration)).toBeNull();
+    act(() =>
+      seal.dispatchEvent(
+        new AnimationEvent("animationend", { animationName: "fx-seal-slam", bubbles: true }),
+      ),
+    );
+    expect(sounds).not.toContain("stamp");
   });
 
   it("访客寻宝后在函谷关直接拦停，城主可在抵达后交易", async () => {

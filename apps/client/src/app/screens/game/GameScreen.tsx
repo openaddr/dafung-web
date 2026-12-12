@@ -6,7 +6,7 @@ import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { useGameStore, useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { getController, getControllerContext } from "@app/controllers/registry";
-import type { GameController } from "@app/controllers/controller";
+import { alignOnInput, type GameController } from "@app/controllers/controller";
 import { returnHome } from "@app/screens/shared/return-home";
 import { OnlineController } from "@app/controllers/online";
 import type { SeatIntent, SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
@@ -22,7 +22,7 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { AwaitingDuel, finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LatestDuelReceipt } from "./DuelReceipts";
 import { FxLayer } from "@app/fx/FxLayer";
-import { getAudio } from "@app/fx/audio";
+import { strikePlaque } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { visiblePublicCards } from "@app/fx/public-cards";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
@@ -81,6 +81,14 @@ import "./layout.css";
 
 function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";
+}
+
+/** 只在主动查阅时揭晓。保留上回合的明细不跳过后续的决胜拼点。 */
+function inspectDuel(): void {
+  const { victoryPresentation, pendingDuels } = useFxStore.getState();
+  if (victoryPresentation?.phase !== "prelude" || !victoryPresentation.hasDuel) return;
+  if (pendingDuels.length > 0) useFxStore.setState({ pendingDuels: [] });
+  finishDuelSigns();
 }
 
 type GameEntryProps = {
@@ -238,8 +246,8 @@ function GameScreenLive({
   const verdictPending = useFxStore((s) => s.pendingDuels.length > 0);
   // 决胜在判词拍揭晓。直接判胜要等本回合的退场、燃烧和归账交给画卷。
   const winnerPending = victoryPrelude !== null && (!duelPrelude || verdictPending);
-  // 决胜期间仍可查阅，实际操作权始终取座位副本。
-  const gameOver = snapshot.phase === "GameOver" && !duelPrelude;
+  // 画卷接管前保留当前资源页和查阅入口，实际操作权始终取座位副本。
+  const gameOver = snapshot.phase === "GameOver" && victoryPrelude === null;
   const scrollDecision = decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
@@ -299,9 +307,12 @@ function GameScreenLive({
   );
   const openWarlords = useCallback(() => {
     if (responding) return;
+    controller.alignMarches();
+    controller.alignStrikes();
+    inspectDuel();
     if (peeking) setWarlordsInspection(true);
     else setWarlordsOpen(true);
-  }, [peeking, responding]);
+  }, [controller, peeking, responding]);
   const closeWarlords = useCallback(() => setWarlordsOpen(false), []);
   const closeWarlordsInspection = useCallback(() => setWarlordsInspection(false), []);
   const parkedDecision = priority !== null && peeking;
@@ -497,6 +508,14 @@ function GameScreenLive({
       pickTarget(tileIndex);
       return;
     }
+    // 快查只交还此次查看的城格。停留或从其他面板返回时不打断后续行军。
+    if (snapshot.phase === "Playing") {
+      controller.alignTreasureExploration();
+      tokenBoard.seats.forEach((player, seat) => {
+        if (player.position === tileIndex) controller.alignMarch(seat);
+      });
+      if (strikePlaque(useFxStore.getState().strike, tileIndex) !== null) controller.alignStrikes();
+    }
     if (quickLook === null && (peeking || snapshot.phase === "Playing")) {
       if (broadcastVisible) rememberBroadcastScroll();
       else {
@@ -526,9 +545,13 @@ function GameScreenLive({
   }, []);
   const closeWarReport = useCallback(() => setWarReportOpen(false), []);
   const openWarReport = useCallback(() => {
+    controller.alignMarches();
+    controller.alignStrikes();
+    controller.alignTreasureExploration();
+    inspectDuel();
     setWarReadOffset(warReport.at(-1)?.offset ?? -1);
     setWarReportOpen(true);
-  }, [warReport]);
+  }, [controller, warReport]);
 
   const readDiagnosticDecisions = useCallback(
     (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
@@ -694,52 +717,37 @@ function GameScreenLive({
   const pendingStrikes = useFxStore((s) => s.strike.pending);
   const strikeFrame = useFxStore((s) => s.strike.frame);
   const reducedMotion = usePrefersReducedMotion();
-  const readingDetails =
-    quickLook !== null ||
-    gameDialogOpen ||
-    (broadcastActive && broadcastReading.expandedAction !== null);
+  // 打开弹窗时交还当前飞牌，停留期间收到的新探宝照常揭晓。
   useLayoutEffect(() => {
-    if (!duelPrelude || (!readingDetails && !reducedMotion)) return;
-    if (readingDetails && verdictPending) useFxStore.setState({ pendingDuels: [] });
-    finishDuelSigns();
-  }, [duelPrelude, readingDetails, reducedMotion, verdictPending]);
-  const deciding = decisionPoint !== null && seatView.decisionOptions !== null && !autopilotOn;
+    if (gameDialogOpen) controller.alignTreasureExploration();
+  }, [controller, gameDialogOpen]);
   useLayoutEffect(() => {
-    // 减少动态效果只跳过移交，合批行军后仍需用这条回执静显探宝结果。
-    if (exploration !== null && (deciding || readingDetails || liveWindow !== undefined))
-      useFxStore.getState().dismissTreasureExploration();
-  }, [deciding, readingDetails, exploration, liveWindow]);
+    if (duelPrelude && reducedMotion) finishDuelSigns();
+  }, [duelPrelude, reducedMotion]);
+  const alignExploration =
+    decisionPoint !== null &&
+    seatView.decisionOptions != null &&
+    !alignOnInput(seatView) &&
+    !autopilotOn;
+  useLayoutEffect(() => {
+    // 出牌和落地选项不打断飞牌。实际草选或提交由控制器同拍收束。
+    if (alignExploration || liveWindow !== undefined || reducedMotion)
+      controller.alignTreasureExploration();
+  }, [controller, alignExploration, exploration, liveWindow, reducedMotion]);
   const waitingSupply = useFxStore((s) => s.pendingSupplies.length > 0);
   const inspectingLanding = parkedDecision && landOptions !== null;
   useLayoutEffect(() => {
-    // 轮首选技不是主动查阅，上席仍可在背后行军。
-    const inspecting =
-      inspectingLanding ||
-      visibleLocatedSeat !== undefined ||
-      seatTargeting ||
-      (readingDetails &&
-        (scrollDecision === null || peeking) &&
-        (!gameDialogOpen || hasOpenGameDialog()));
-    if ((inspecting || reducedMotion) && (marching.size > 0 || waitingSupply))
-      controller.alignMarches();
-  }, [
-    controller,
-    inspectingLanding,
-    readingDetails,
-    gameDialogOpen,
-    scrollDecision,
-    peeking,
-    visibleLocatedSeat,
-    seatTargeting,
-    reducedMotion,
-    marching,
-    waitingSupply,
-  ]);
+    if (inspectingLanding) controller.alignForInput();
+  }, [controller, inspectingLanding]);
   useLayoutEffect(() => {
-    if (!deciding && !readingDetails && !reducedMotion) return;
-    const mode = deciding || readingDetails ? "align" : "reduce";
-    for (const sound of useFxStore.getState().alignStrikes(mode)) getAudio().play(sound);
-  }, [deciding, readingDetails, reducedMotion, pendingStrikes, pendingCards]);
+    if (seatTargeting) controller.alignMarches();
+  }, [controller, seatTargeting]);
+  useLayoutEffect(() => {
+    if (reducedMotion && (marching.size > 0 || waitingSupply)) controller.alignMarches();
+  }, [controller, reducedMotion, marching, waitingSupply]);
+  useLayoutEffect(() => {
+    if (reducedMotion) controller.alignStrikes("reduce");
+  }, [controller, reducedMotion, pendingStrikes, pendingCards]);
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
   // 全范围免伤时没有城损回执。静摆原牌时沿用公告中的火源和空受击清单。
   const emptyFireWall =
@@ -881,21 +889,41 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
-  const resourceMarch =
-    resourceTab !== null &&
-    !resourcePanelsHidden &&
-    snapshot.phase === "Playing" &&
-    !preparing &&
+  const supplying = useFxStore(
+    ({ marchReadout, pendingSupplies }) =>
+      marchReadout?.stage === "arrived" &&
+      marchReadout.supply !== undefined &&
+      pendingSupplies.includes(marchReadout.supply),
+  );
+  const liveMarch =
+    (snapshot.phase === "Playing" || victoryPrelude !== null) &&
     (inspectionMarch !== null ||
       marchStage === "moving" ||
       marchStage === "inspection" ||
-      (marchStage === "arrived" && snapshot.turnPhase !== "Roll"));
+      supplying);
+  const resourceMarch =
+    resourceTab !== null &&
+    !resourcePanelsHidden &&
+    !preparing &&
+    (liveMarch ||
+      (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll"));
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
   const waitingForTrade =
-    waitingCity !== null && visitor !== null && !resourcePanelsHidden && opening === null;
+    waitingCity !== null &&
+    visitor !== null &&
+    landing !== null &&
+    !resourcePanelsHidden &&
+    opening === null;
   const broadcastStatus = (() => {
     if (waitingForTrade)
-      return <TreasureTradeWaiting city={waitingCity} visitor={visitor} settling={settlingTrade} />;
+      return (
+        <TreasureTradeWaiting
+          city={waitingCity}
+          visitor={visitor}
+          landing={landing}
+          settling={settlingTrade}
+        />
+      );
     if (showMarchProgress) return <MarchPanel snapshot={snapshot} board={board} />;
     if (!broadcastVisible) return null;
     const view = snapshot.pendingReaction?.view;
@@ -930,14 +958,11 @@ function GameScreenLive({
         />
       );
     }
-    if (
-      snapshot.phase === "Playing" &&
-      (marchStage === "moving" ||
-        marchStage === "inspection" ||
-        inspectionMarch !== null ||
-        snapshot.turnPhase === "Roll")
-    )
-      return <MarchPanel snapshot={snapshot} board={board} />;
+    if (liveMarch) return <MarchPanel snapshot={snapshot} board={board} />;
+    if (snapshot.phase === "Playing" && snapshot.turnPhase === "Roll")
+      return (
+        <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />
+      );
     return (
       <WaitingBar
         snapshot={snapshot}
@@ -1119,7 +1144,14 @@ function GameScreenLive({
               store={controller.broadcasts}
               seatBoard={seatBoard}
               expandedAction={broadcastReading.expandedAction}
-              onExpandedActionChange={broadcastReading.changeExpandedAction}
+              onExpandedActionChange={(id, open, { march, strike, duel }) => {
+                broadcastReading.changeExpandedAction(id, open);
+                if (!open) return;
+                controller.alignTreasureExploration();
+                if (march) controller.alignMarch(march.seat, march.turn);
+                if (strike) controller.alignStrikes();
+                if (duel) inspectDuel();
+              }}
               onLayout={broadcastReading.restore}
             />
           )}
@@ -1150,7 +1182,7 @@ function GameScreenLive({
               seatBoard={seatBoard}
               actor={viewSeat}
               interactive={decisionScrollInteractive}
-              onInspect={() => controller.alignMarches()}
+              onInspect={() => controller.alignForInput()}
               onChoose={(command) => act({ type: "chooseLand", command })}
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />

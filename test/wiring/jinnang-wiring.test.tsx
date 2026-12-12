@@ -10,7 +10,7 @@ import * as tauriCore from "@tauri-apps/api/core";
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
-import { PUBLIC_CARDS } from "@app/fx/timings";
+import { FX, PUBLIC_CARDS } from "@app/fx/timings";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -1659,12 +1659,14 @@ afterAll(async () => {
 
 describe("手牌架内容与临时显隐", () => {
   it("手牌架内发动寻宝，按原骰应答，改判后可立即打出下一张牌", async () => {
+    clock = installControlledClock();
     const { el, engine } = startGame((e) => {
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
       giveJinnang(e, 0, ["寻宝", "略胜一筹", "急行令"]);
       e.dice.setRngState(46);
     });
     const notice = () => q(el, TESTIDS.noticeBanner)!.textContent;
+    const flying = () => modalQ(TESTIDS.treasureFlight(0)) !== null;
     const play = () => click(q(el, TESTIDS.actionbarPlay)!);
     click(q(el, TESTIDS.jinnangToggle)!);
     click(q(el, TESTIDS.jinnangCard("寻宝"))!);
@@ -1672,16 +1674,24 @@ describe("手牌架内容与临时显隐", () => {
     expect(notice()).toContain("传国玉玺");
     expect(notice()).toContain("原骰 6");
     expect(notice()).not.toContain("获得");
+    expect(flying()).toBe(false);
     click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("略胜一筹"))!);
     click(q(el, TESTIDS.reactionConfirm)!);
+    await presentCommandFx(engine);
+    await clock.advance(700);
     expect(notice()).toContain("6 + 1 = 7");
     expect(notice()).toContain("获得");
+    expect(flying()).toBe(true);
     expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
     click(q(el, TESTIDS.jinnangCard("急行令"))!);
+    expect(flying()).toBe(false);
+    expect(notice()).toContain("6 + 1 = 7");
     play();
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(notice()).not.toContain("传国玉玺");
-    await settle();
+    await clock.advance(FX.treasureExplorationMs);
+    expect(flying()).toBe(false);
+    expect(notice()).not.toContain("传国玉玺");
   });
 
   it("不可发动的技能可读牌，长按只查阅，切换资源页后仍可继续已选主动技", async () => {

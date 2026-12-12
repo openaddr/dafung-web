@@ -191,7 +191,8 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
   const { slot, position } = useCardPosition(table);
   const cue = useFxStore((state) => state.treasureExploration);
   const reducedMotion = usePrefersReducedMotion();
-  const active = !reducedMotion && position !== null && cue?.outcome === table.outcome;
+  const active =
+    !reducedMotion && position !== null && cue?.outcome === table.outcome && !cue.aligned;
   const [flight, setFlight] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (!active || cue.outcome.kind !== "gained") return;
@@ -211,7 +212,12 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
         table.outcome.kind === "gained" &&
         flight !== null &&
         createPortal(
-          <div className="exploration-flight" aria-hidden style={flight}>
+          <div
+            className="exploration-flight"
+            data-testid={TESTIDS.treasureFlight(cue.seat)}
+            aria-hidden
+            style={flight}
+          >
             <TreasureCardFace treasure={table.outcome.treasure} />
           </div>,
           document.body,

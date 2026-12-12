@@ -10,7 +10,7 @@ import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { animateMove, beginMarch } from "./orchestrator";
-import { CEREMONY } from "./timings";
+import { CEREMONY, FX } from "./timings";
 import type {
   BankruptcyExitEvent,
   CapitalSupply,
@@ -33,6 +33,25 @@ type FlightCues = Map<CashArrivalCue, () => void>;
 interface EngineSink extends FxSink {
   discardCashFlights(): void;
   discardSupplies(supplies: readonly CapitalSupply[]): void;
+}
+
+/** 主动查阅、操作和校准可随时交还正在展示的城况或收支。 */
+function holdReadout(ms: number, signal: AbortSignal): void | Promise<void> {
+  if (
+    ms === 0 ||
+    signal.aborted ||
+    (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  )
+    return;
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+  });
 }
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
@@ -205,22 +224,7 @@ export function createEngineSink(): EngineSink {
     },
     showStrike(frame, holdMs, signal) {
       useFxStore.getState().showStrike(frame);
-      if (
-        holdMs === 0 ||
-        signal.aborted ||
-        (typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-      )
-        return;
-      return new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer);
-          signal.removeEventListener("abort", finish);
-          resolve();
-        };
-        const timer = setTimeout(finish, holdMs);
-        signal.addEventListener("abort", finish, { once: true });
-      });
+      return holdReadout(holdMs, signal);
     },
     cashFly(ev: CashFlyEvent, signal?: AbortSignal) {
       let onArrival: (() => void) | undefined;
@@ -250,7 +254,7 @@ export function createEngineSink(): EngineSink {
       if (signal !== undefined) {
         const cue = ev.arrivalCues?.[0];
         if (!cue || !onArrival) throw new Error("等待归账缺少收款回执");
-        return new Promise<void>((resolve) => {
+        const arrival = new Promise<void>((resolve) => {
           const finish = () => {
             arrivalWaiters.delete(cue);
             signal.removeEventListener("abort", discard);
@@ -268,6 +272,22 @@ export function createEngineSink(): EngineSink {
           };
           arrivalWaiters.set(cue, finish);
           signal.addEventListener("abort", discard, { once: true });
+        });
+        const payments = cue.sellerCash;
+        if (!payments) return arrival;
+        // 同一席紧接着收守城收益时，先让上一笔金额完成回弹，避免同帧只读到轮末增量。
+        return arrival.then(() => {
+          const next = useFxStore
+            .getState()
+            .strike.pending.find((row) => row.kind !== "cityIncome" || row.complete);
+          if (
+            next?.kind === "cityIncome" &&
+            payments.some(
+              ({ turn, sellerSeat }) =>
+                turn === next.turn && next.rewards.some(({ seat }) => seat === sellerSeat),
+            )
+          )
+            return holdReadout(FX.cashBumpMs, signal);
         });
       }
       return undefined;
