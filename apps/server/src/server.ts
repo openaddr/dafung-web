@@ -231,7 +231,9 @@ function recordObservedRoomEvent(roomId: string, event: RoomEvent): void {
     event.ev === "bot-stop" &&
     event.reason === "human-turn" &&
     engine != null &&
-    isPrivateJinnangStepBatch(engine.turnPhase, engine.turnPhase, engine.gameEvents);
+    // 活窗等待会随每份应答重复记录，公开次数即可推断受问人数。
+    (engine.turnPhase === "AwaitingReaction" ||
+      isPrivateJinnangStepBatch(engine.turnPhase, engine.turnPhase, engine.gameEvents));
   recordEvent(roomId, event, !privateStep);
 }
 

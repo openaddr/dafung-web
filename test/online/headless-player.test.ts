@@ -230,10 +230,14 @@ it.each(["截止前手答", "到期代答"] as const)(
     ]);
     for (const frame of [fromShu, fromWu]) {
       if (frame.type !== "events") throw new Error("缺少结算事件批");
-      expect(frame.events.find((e) => e.kind === "reactionAnswered")).toMatchObject({
-        seat: 1,
-        use: manual,
-      });
+      const closing = frame.events.find((e) => e.kind === "reactionAnswered");
+      if (frame === fromShu) {
+        expect(closing).toMatchObject({
+          seat: null,
+          spentCards: manual ? [{ seat: 1, cardId: "识破诡计" }] : [],
+        });
+        expect(closing).not.toHaveProperty("use");
+      } else expect(closing).toMatchObject({ seat: 1, use: manual });
       expect(frame.events.some((e) => e.kind === "jinnangVoided")).toBe(manual);
       expect(frame.events.some((e) => e.kind === "jinnangInflicted")).toBe(!manual);
     }

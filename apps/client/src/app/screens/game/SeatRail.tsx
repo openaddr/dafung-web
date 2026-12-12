@@ -2,10 +2,15 @@
 // 顶栏按座次展示国号、银两、城池和锦囊张数。
 import { memo } from "react";
 import { Button } from "@base-ui/react/button";
+import { skillById } from "@dafung/core/engine/skills";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
+import { pendingStrikeCash, visibleCityCount } from "@app/fx/city-strike";
+import { useFxStore } from "@app/fx/fxStore";
+import { useSeatCash } from "@app/fx/seat-cash";
+import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { getController } from "@app/controllers/registry";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
@@ -83,17 +88,58 @@ const SeatCell = memo(function SeatCell({
   target,
   onLocateSeat,
 }: SeatCellProps) {
-  const seatLabel = active ? `${p.guohao} · 当前回合` : p.guohao;
+  const seatLabel = p.isBankrupt
+    ? `${p.guohao} · 已破产`
+    : active
+      ? `${p.guohao} · 当前回合`
+      : p.guohao;
   const reactionDescription = reactionTarget ? "本次锦囊的公开目标，待结算" : undefined;
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
   // 变化浮标(#495,全员含自机):首帧只立基准不浮,跨快照跳变才出标。浮标挂行内
   // relative 容器(带 testid 的数值本体保持纯文本,e2e textContent 断言不受浮标串扰)。
-  const cashFloats = useDeltaFloat(p.cash);
+  const moving = useFxStore(
+    ({ marchReadout }) => marchReadout?.stage === "moving" && marchReadout.seat === seat,
+  );
+  const held = useFxStore((s) => {
+    const supply = s.pendingSupplies.find((entry) => entry.seat === seat);
+    return pendingStrikeCash(s.strike, seat, supply);
+  });
+  const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
+  const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
+  const source = useFxStore(
+    ({ strike: { frame } }) =>
+      frame?.strike.seat === seat && (frame.stage === "source" || frame.stage === "card"),
+  );
+  const passive = useFxStore((s) => s.passiveSkills.get(seat));
+  const cash = held === null ? p.cash : held;
+  const receipt = useFxStore(({ strike: { frame, income } }) => {
+    const payment = income?.rewards.find(
+      (reward) => reward.seat === seat && reward.cashAfter === cash,
+    );
+    if (payment) return payment.amount;
+    if (frame?.stage !== "paid" && frame?.stage !== "retained") return null;
+    const { loss } = frame;
+    if (loss === null) return null;
+    if (frame.stage === "paid") {
+      const reward = (frame.group ? frame.group.rewards : loss.rewards).find(
+        (item) => item.seat === seat,
+      );
+      if (reward && reward.cashAfter === cash) return reward.amount;
+    }
+    if (loss.owner === seat && loss.capitalLoss !== null && loss.capitalLoss.cashAfter === cash)
+      return -loss.capitalLoss.amount;
+    return null;
+  });
+  useSeatCash(seat, cash, held !== null || receipt !== null);
+  const cashFloats = useDeltaFloat(cash, receipt);
   const seal = playerSealPaint(p.colorIndex);
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
+      data-strike-source={source || undefined}
+      data-march-source={moving || undefined}
+      aria-label={winner ? `${p.guohao} · 胜者` : undefined}
       data-seat-reaction-target={reactionTarget || undefined}
       className={
         "seat" +
@@ -134,7 +180,7 @@ const SeatCell = memo(function SeatCell({
         {/* 现金主数:无千分位省「两」(格上口径)。testid 挂内层纯数 span,浮标在
             外层 relative 容器——textContent 不受串扰 */}
         <span className="cash relative">
-          <span data-testid={TESTIDS.seatCash(seat)}>{p.cash}</span>
+          <span data-testid={TESTIDS.seatCash(seat)}>{cash}</span>
           <DeltaFloats
             floats={cashFloats}
             fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
@@ -145,20 +191,44 @@ const SeatCell = memo(function SeatCell({
         <span
           className="ai"
           data-testid={TESTIDS.seatAttr(seat, "city")}
-          aria-label={`城池 ${p.properties.length}`}
+          aria-label={`城池 ${cityCount}`}
         >
           <i className="ai-tag">城</i>
-          {p.properties.length}
+          {cityCount}
         </span>
         <span
           className="ai"
           data-testid={TESTIDS.seatAttr(seat, "hand")}
-          aria-label={`锦囊手牌 ${p.jinnangHandCount}`}
+          aria-label={`锦囊手牌 ${handCount}`}
         >
           <i className="ai-tag">牌</i>
-          {handCountText(p.jinnangHandCount)}
+          {handCountText(handCount)}
         </span>
       </div>
+      {passive && (
+        <div
+          role="status"
+          className="seat-passive"
+          data-changed={passive.cash !== undefined || passive.march !== undefined || undefined}
+        >
+          <span>
+            <span className="sr-only">{p.guohao}触发</span>
+            {skillById(passive.skillId).name}
+          </span>
+          {passive.cash !== undefined && (
+            <span className="text-money">
+              +{passive.cash}
+              <span className="sr-only">两</span>
+            </span>
+          )}
+          {passive.march && (
+            <span>
+              {passive.march.die}→{passive.march.totalSteps}
+              <span className="sr-only">步</span>
+            </span>
+          )}
+        </div>
+      )}
       {onLocateSeat && (
         <Button
           type="button"
@@ -166,7 +236,7 @@ const SeatCell = memo(function SeatCell({
           className="seat-target"
           aria-current={active || undefined}
           aria-pressed={located}
-          aria-label={`沙盘定位 · ${seatLabel}，现金 ${p.cash} 两，城池 ${p.properties.length} 座，锦囊 ${p.jinnangHandCount} 张`}
+          aria-label={`沙盘定位 · ${seatLabel}，现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张`}
           aria-description={reactionDescription}
           onClick={() => onLocateSeat(seat)}
         />

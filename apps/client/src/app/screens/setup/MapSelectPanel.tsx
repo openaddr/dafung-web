@@ -11,7 +11,8 @@
 // (深纹底+主路双层描+城点方形小印,质感对齐 DESIGN §5.4 印盘/界格语言)。
 // 矮档密度收放(清单/预览段间距)单源 ./MapSelectPanel.css。
 import { useEffect, useState } from "react";
-import type { MapEntry, MapSource } from "@dafung/core/engine/map-source";
+import { Button } from "@base-ui/react/button";
+import type { MapSource } from "@dafung/core/engine/map-source";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { formatMoney } from "@dafung/core/engine/money";
 import { getMapSource } from "@app/map-sources";
@@ -22,8 +23,6 @@ import { TID } from "./testids";
 import { TESTIDS } from "../game/testids";
 // 空态器物件(#768):清单加载=墨滴呼吸三点 / 清单空=斜放朱印+短注(制式单源 shared)
 import { InkBreathe, SealEmpty } from "@app/screens/shared/ArtifactEmpty";
-// S1(#34):面板入场复用现成卷轴展开动画(0.35s;reduced-motion 由 app.css 全局兜层瞬时化)。
-// 本面板被首页/配置页/大厅三处复用,css 在此引入保证每个宿主屏都带动画定义。
 // #832:矮横屏档密度收放(清单 34vh/预览段 8px),本面板专属不进共享文件。
 import "./MapSelectPanel.css";
 
@@ -32,7 +31,7 @@ interface MapSelectPanelProps {
   mapSource?: MapSource;
   /** 进来时已选中的地图 id;null = 房间尚未选图,无预选(不兜底选第一张)。 */
   currentMapId: string | null;
-  onConfirm: (mapId: string, name: string) => void;
+  onConfirm: (mapId: string) => void;
   onCancel: () => void;
 }
 
@@ -78,7 +77,7 @@ function MiniMap({ data }: { data: MapData }) {
     <svg
       data-testid={TID.mapPreview}
       viewBox={`0 0 ${vbW.toFixed(0)} ${vbH.toFixed(0)}`}
-      className="w-full max-h-[20vh] rounded-[3px] border border-gold/25 bg-[var(--color-bg-deep)]"
+      className="w-full h-full rounded-[3px] border border-gold/25 bg-[var(--color-bg-deep)]"
       role="img"
       aria-label="地图预览"
     >
@@ -156,6 +155,43 @@ function MiniMap({ data }: { data: MapData }) {
   );
 }
 
+// 预选和改选共用同一份加载。只按所选地图重挂预览，旧请求不能覆盖新图或报错。
+function MapPreview({ mapSource, mapId }: { mapSource: MapSource; mapId: string }) {
+  const [data, setData] = useState<MapData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    mapSource.loadMapData(mapId).then(
+      (map) => active && setData(map),
+      (err: Error) => active && setError(err.message),
+    );
+    return () => {
+      active = false;
+    };
+  }, [mapSource, mapId, retry]);
+
+  if (data) return <MiniMap data={data} />;
+  if (error === null) return <p className="text-xs text-paper-dim">预览加载中…</p>;
+  return (
+    <div className="flex items-center gap-3">
+      <p role="alert" className="text-danger text-sm">
+        加载失败:{error}
+      </p>
+      <Button
+        onClick={() => {
+          setError(null);
+          setRetry((n) => n + 1);
+        }}
+        className="note-btn min-h-(--touch-target) shrink-0 rounded-[3px] px-4 font-brush"
+      >
+        重试
+      </Button>
+    </div>
+  );
+}
+
 export function MapSelectPanel({
   mapSource = getMapSource(),
   currentMapId,
@@ -166,44 +202,6 @@ export function MapSelectPanel({
   const { entries, error, reload } = useMapCatalog(mapSource);
   // 临时选中态:确认后才回传(与旧二级屏行为一致,取消不改变外层选择)
   const [picked, setPicked] = useState<string | null>(currentMapId);
-  // 预览数据:点选时异步 loadMapData,一次只保留一张
-  const [preview, setPreview] = useState<{ id: string; data: MapData } | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  // 预览数据加载失败(点选/预选拉 loadMapData 一路):与清单错误同位显示,重试一并清
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const displayError = error ?? previewError;
-
-  const pick = (entry: MapEntry) => {
-    setPicked(entry.id);
-    setPreviewLoading(true);
-    setPreview(null);
-    setPreviewError(null);
-    mapSource
-      .loadMapData(entry.id)
-      .then((data) => setPreview({ id: entry.id, data }))
-      .catch((err) => setPreviewError((err as Error).message))
-      .finally(() => setPreviewLoading(false));
-  };
-
-  // R3-A3(#66):带预选打开(首页/单机页/大厅默认路径 mapId 恒非空)时,挂载即对初始
-  // picked 复用 pick() 的加载逻辑——否则预览区整块空白只剩一条死虚线。
-  // alive 卸载守卫照上方清单拉取的写法,防卸载后写状态;null = 房间尚未选图,无预选不加载。
-  useEffect(() => {
-    if (picked === null) return;
-    let alive = true;
-    setPreviewLoading(true);
-    setPreview(null);
-    mapSource
-      .loadMapData(picked)
-      .then((data) => alive && setPreview({ id: picked, data }))
-      .catch((err) => alive && setPreviewError((err as Error).message))
-      .finally(() => alive && setPreviewLoading(false));
-    return () => {
-      alive = false;
-    };
-    // 仅挂载时对初始预选拉一次,后续预览一律走 pick(依赖数组刻意留空)
-  }, []);
-
   return (
     // #173:壳归 ui/dialog——role=dialog、打开聚焦首个可交互件(清单未载入时为面板
     // 本体)、Tab 圈定、Esc 关、点遮罩关、关闭还焦打开前手柄,均由 Base UI 底件接管;
@@ -243,19 +241,15 @@ export function MapSelectPanel({
             <InkBreathe title="载入地图清单" />
           </div>
         )}
-        {displayError && (
+        {error && (
           <div className="flex flex-wrap items-center gap-3 py-2">
-            <p className="text-danger text-sm">加载失败:{displayError}</p>
-            {/* S-4:失败态提供重试(清预览错误 + 重新 listMaps) */}
-            <button
-              onClick={() => {
-                setPreviewError(null);
-                reload();
-              }}
-              className="note-btn rounded-[3px] px-4 min-h-(--touch-target) font-wenkai text-paper "
+            <p className="text-danger text-sm">加载失败:{error}</p>
+            <Button
+              onClick={reload}
+              className="note-btn rounded-[3px] px-4 min-h-(--touch-target) font-brush text-paper"
             >
               重试
-            </button>
+            </Button>
           </div>
         )}
         {entries && entries.length === 0 && (
@@ -271,15 +265,15 @@ export function MapSelectPanel({
               {entries.map((e) => {
                 const selected = e.id === picked;
                 return (
-                  <button
+                  <Button
                     key={e.id}
                     data-testid={TID.mapItem(e.id)}
-                    onClick={() => pick(e)}
+                    onClick={() => setPicked(e.id)}
                     // S-9:选中态语义化(切换语义用 aria-pressed 而非 aria-selected)
                     aria-pressed={selected}
                     // W2-包A:小控件圆角收敛 3px(DESIGN §4.2);选中=势(金)语义保留
                     className={
-                      "min-h-(--touch-target) shrink-0 text-left rounded-[3px] border px-3 py-2.5 transition-colors " +
+                      "min-h-(--touch-target) shrink-0 text-left rounded-[3px] border px-3 py-2.5 transition-colors duration-(--dur-fast) ease-(--ease-out) " +
                       (selected
                         ? // #497 ④:选中金色档与 SegmentedSelect 统一 gold/25(漂移收敛)
                           "border-gold bg-gold/25"
@@ -293,46 +287,42 @@ export function MapSelectPanel({
                       </span>
                     </div>
                     <div className="text-xs text-paper-dim mt-1">{e.desc}</div>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
 
-            {/* R3-A3(#66):条件渲染——未加载(无预选且未点选)时不渲染死虚线空槽。
-                msp-preview:矮横屏档间距收放锚点(MapSelectPanel.css mt/pt 8px)。 */}
-            {(previewLoading || preview) && (
-              <div className="msp-preview mt-3 border-t border-dashed border-paper/25 pt-3">
-                {previewLoading && (
-                  <p className="font-wenkai text-xs text-paper-dim py-2">预览加载中…</p>
+            <div className="msp-preview mt-3 border-t border-dashed border-paper/25 pt-3">
+              <div className="flex h-[20vh] items-center">
+                {picked !== null && (
+                  <MapPreview key={picked} mapId={picked} mapSource={mapSource} />
                 )}
-                {preview && !previewLoading && <MiniMap data={preview.data} />}
               </div>
-            )}
+            </div>
 
             {/* #832 主行动钉底:配方抄 setup.css .su-actions(sticky 锚 bottom=
                 --safe-bottom + 渐隐墨底),内容外滚时确认/取消恒钉弹层可视底;
                 负 margin 出血到弹层左右缘(px-5 补回内容对齐),滚动清单从渐隐带
                 下穿过;高视口档无外滚时 sticky 不表态,自然收尾同旧。 */}
             <div className="msp-actions mt-4 sticky bottom-[var(--safe-bottom)] -mx-5 flex justify-end gap-2.5 bg-[linear-gradient(180deg,transparent,var(--color-panel)_35%)] px-5 pt-0.5">
-              <button
+              <Button
                 data-testid={TID.mapCancel}
                 onClick={onCancel}
-                className="note-btn min-h-(--touch-target) rounded-[3px] px-4 py-2 font-wenkai text-paper"
+                className="note-btn min-h-(--touch-target) rounded-[3px] px-4 py-2 font-brush text-paper"
               >
                 取消
-              </button>
-              <button
+              </Button>
+              <Button
                 data-testid={TID.mapConfirm}
                 onClick={() => {
                   if (picked === null) return; // 未选时按钮已禁用,此行为类型收窄守卫
-                  const entry = entries.find((x) => x.id === picked);
-                  onConfirm(picked, entry ? entry.name : picked);
+                  onConfirm(picked);
                 }}
                 disabled={picked === null}
-                className="ink-btn min-h-(--touch-primary) rounded-[5px] px-4 py-2 font-wenkai disabled:opacity-40"
+                className="ink-btn min-h-(--touch-primary) rounded-[5px] px-4 py-2 font-brush disabled:opacity-40"
               >
                 确认选择
-              </button>
+              </Button>
             </div>
           </>
         )}

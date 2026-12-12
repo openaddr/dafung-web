@@ -63,6 +63,7 @@ export function planCityIncome(g: GameEngine): CityIncome[] {
 export function awardCityIncome(
   g: GameEngine,
   { seat, propertyId, tileIndex, amount }: CityIncome,
+  lastCityIncome: boolean,
 ): void {
   awardCityReward(
     g,
@@ -74,6 +75,6 @@ export function awardCityIncome(
       description: `得「${g.board.at(tileIndex).name}」守城收益`,
       audit: "cityIncome",
     },
-    { cityIncomePropertyId: propertyId },
+    { cityIncomePropertyId: propertyId, lastCityIncome },
   );
 }

@@ -18,7 +18,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
-import { isMarching } from "@app/fx/useMarch";
+import { isMarching, restoreMarch } from "@app/fx/useMarch";
 import type {
   EventBatchMsg,
   PlayerCommand,
@@ -121,9 +121,10 @@ export abstract class GameController {
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = hydrateSeatReplica(msg);
-    if (reconnect || !sameGame) this.resetReactionTiming();
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
+    if (reconnect || !sameGame) restoreMarch(this.replica.snapshot, this.map.board);
     this.fx.play(prePositions);
+    this.alignLandingDecision(this.replica.snapshot);
     const sameDecision =
       sameGame &&
       previousDecision !== null &&
@@ -146,9 +147,32 @@ export abstract class GameController {
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
       useNetStore.getState().pushEventBatch(msg.events);
-      this.fx.play(prePositions, previousInspection, before.pendingReaction?.view);
+      this.fx.play(prePositions, previousInspection, before.pendingReaction);
     }
+    this.alignLandingDecision(this.replica.snapshot);
     this.checkRollSeal(true);
+  }
+
+  /** 发布本席应答或落地操作前按公开进度落位。仍待拦检时只交还至暂驻城。 */
+  private alignLandingDecision(snapshot: GameSnapshot): void {
+    const inspection = marchInspectionOf(snapshot);
+    if (inspection !== null && this.decisionPoint !== null) this.fx.alignMarch(inspection.seat);
+    const landing =
+      this.decisionPoint !== null &&
+      (snapshot.turnPhase === "AwaitingDecision" || snapshot.turnPhase === "AwaitingTreasureOwner");
+    if (!landing && snapshot.turnPhase !== "AwaitingBankruptcySettle") return;
+    // 城主可能刚结束自己的行军。先交还城主，再留访客的落格读数。
+    if (snapshot.turnPhase === "AwaitingTreasureOwner") this.fx.alignMarch(snapshot.decisionOwner);
+    this.fx.alignMarch(snapshot.activeIndex);
+    useFxStore.getState().dismissTreasureExploration();
+  }
+
+  /** 主动查阅时，位置及其触区跟随已确认的公开进度。 */
+  alignMarches(): void {
+    this.requireSeatSnapshot().players.forEach(({ id }, seat) => {
+      if (isMarching(id)) this.fx.alignMarch(seat);
+    });
+    this.fx.alignSupplies();
   }
 
   /** 托管生效态:子类从房间座位下行状态回读,供 UI 显示「托管中」。 */
@@ -173,6 +197,11 @@ export abstract class GameController {
   /** 离开或恢复前台时，客户端从当前局面继续演出。 */
   discardPresentation(): void {
     this.fx.dropStalledBatch();
+  }
+
+  resumeBoard(): void {
+    this.discardPresentation();
+    restoreMarch(this.requireSeatSnapshot(), this.map.board);
   }
 
   get diagnosticInteraction(): Pick<
@@ -426,12 +455,7 @@ export abstract class GameController {
 
   private reactionDeadline: { gameId: string; seq: number; deadlineAt: number } | null = null;
 
-  /** 恢复摘要重新登记当前窗时，先清除上一连接观测到的时刻。 */
-  private resetReactionTiming(): void {
-    this.reactionDeadline = null;
-  }
-
-  /** 到达时投影为本机单调时刻。后续同窗消息只会收紧时限。 */
+  /** 到达时投影为本机单调时刻。同局同窗的后续消息（包括重连摘要）只能收紧时限。 */
   private observeReactionTiming(
     timing: ReactionTiming | null | undefined,
     receivedAt: number,

@@ -108,6 +108,7 @@ export function resolveTreasureOwner(
   const def = tv.def;
 
   if (action.type === "skip") {
+    emitGameEvent(g, tv.ownerIdx, { kind: "treasureTradeSkipped", propertyId: def.id });
     g.logEvent("system", owner.guohao, `${owner.guohao} 不交易`, `treasureSkip owner=${owner.id}`);
     g.treasureVisitor = null;
     g.endTurn();
@@ -131,14 +132,19 @@ export function resolveTreasureOwner(
 
   // 公道买卖且交易达成 → 城池 +1 级(满级封顶)。升级是对城主选择公道的奖励:
   // 交易达成时记录城防升级。买家破产后仍保留此次升级。
-  if (action.type === "fair" && tryUpgradeHolding(holding)) {
+  const beforeUpgrade = action.type === "fair" ? tryUpgradeHolding(holding) : null;
+  if (beforeUpgrade !== null) {
     g.logEvent(
       "upgrade",
       owner.guohao,
       `${owner.guohao}通过公道买卖将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
       `fairUpgrade prop=${def.id} owner=${owner.id} visitor=${mover.id} level=${holding.level}`,
     );
-    g.dispatchMoment("PropertyUpgraded", { subject: tv.ownerIdx, propertyId: def.id });
+    g.dispatchMoment("PropertyUpgraded", {
+      subject: tv.ownerIdx,
+      propertyId: def.id,
+      beforeUpgrade,
+    });
   }
 
   // 先付款后交货:珍宝进交割托管区,买家付清价款(可能经破产清算变卖其他资产自救)后才交割。

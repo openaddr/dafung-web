@@ -92,6 +92,7 @@ export interface GameSnapshot {
   // 契约输入(requireMovePath 恢复回灌后读它把路径随事件带出,#385 路径随事件走);
   // 动效取径已改事件自带,快照里的 lastMove 不再是行军动画的取径来源。
   lastMove: MovePath | null;
+  lastExploration: GameEngine["lastExploration"];
   // 最近一次落格结果，城池以 propertyId 记录。购地和城防升级由 pendingLand 驱动。
   lastLandOutcome: LandOutcomeSnapshot | null;
   // 待决策落格(决策上下文单点,spec #107 C2):决策命令消费与恢复重建的唯一出处;
@@ -553,6 +554,13 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
           return { ...seatHoldingOf(h), group: def.group, maxLevel: def.maxLevel };
         });
       });
+    },
+  },
+  {
+    key: "lastExploration",
+    read: (e) => structuredClone(e.lastExploration),
+    write: (e, s) => {
+      e.lastExploration = structuredClone(s.lastExploration);
     },
   },
   {

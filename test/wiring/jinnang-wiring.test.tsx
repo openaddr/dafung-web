@@ -418,7 +418,7 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
     0,
     undefined,
     null,
-    before.pendingReaction?.view,
+    before.pendingReaction,
   );
   await act(() => present(events, createEngineSink()));
   expect(status()).toBe(resumed);
@@ -901,6 +901,9 @@ it("安卓从牌架打出随机应变，选看完整效果后可保留或确认�
     const other = candidates.find(({ id }) => id === "yingzi")!;
     for (const { skillId } of before) expect(card(compare, skillId)).not.toBeNull();
     expect(button(compare, "选这项新技").disabled).toBe(true);
+    click(card(compare, other.id));
+    click(card(compare, other.id));
+    expect(button(compare, "选这项新技").disabled).toBe(true);
     click(card(compare, fire.id));
     click(card(compare, "yuli"));
     expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: null, oldSkillId: null });
@@ -913,6 +916,9 @@ it("安卓从牌架打出随机应变，选看完整效果后可保留或确认�
     expect(card(compare, "yuli").getAttribute("aria-label")).toContain("冷却剩 1 轮");
     click(card(compare, "yuli"));
     expect(reading(compare, "渔利")).toContain("冷却剩 1 轮");
+    click(card(compare, "yuli"));
+    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: null });
+    expect(button(compare, "确认换技").disabled).toBe(true);
     click(button(compare, "不换"));
     await waitForGameState("保留后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
     expect(heldSkills()).toEqual(before);
@@ -982,10 +988,15 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     setJinnangPiles(engine, ["识破诡计", "识破诡计"], []);
   });
   const observer = new HeadlessPlayer(room.id, 1);
+  const connectObserver = () =>
+    act(async () => {
+      const wire = await room.socket(1);
+      await observer.connect(wire);
+      return wire;
+    });
   try {
     const el = await mountOnlineJinnang(room);
-    const wire = await room.socket(1);
-    await observer.connect(wire);
+    const wire = await connectObserver();
     const board = () => observer.queries.board;
     const cityTarget = () => el.querySelector('#bv-tiles [data-tile="14"]')!;
     expect(board().seats.map(({ position }) => position)).toEqual([12, 10, 2]);
@@ -1020,11 +1031,13 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     await waitForGameState("结束出牌事件", (s) => s.snapshot?.turnPhase === "Roll");
     expect(state().seatView?.decisionPoint).toBeNull();
     expect(state().snapshot?.players[0].position).toBe(12);
-    await room.advance(AUTO_ROLL_DELAY_MS);
-    await observer.readUntil(
-      (m) => m.type === "events" && m.events.some((event) => event.kind === "marchArrived"),
-      "公开行军到达",
-    );
+    await act(async () => {
+      await room.advance(AUTO_ROLL_DELAY_MS);
+      await observer.readUntil(
+        (m) => m.type === "events" && m.events.some((event) => event.kind === "marchArrived"),
+        "公开行军到达",
+      );
+    });
     await waitForGameState("房间自动行军到达", (s) => s.snapshot?.players[0].position === 14);
     expect(observer.marches).toMatchObject([
       { kind: "marchArrived", seat: 0, path: { from: 12, traversed: [13, 14], landIndex: 14 } },
@@ -1041,10 +1054,12 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       (s) => s.interactive && s.seatView?.decisionOptions?.kind === "landDecision",
     );
     click(q(document, TESTIDS.actionButton("buy"))!);
-    await observer.readUntil(
-      (m) => m.type === "events" && m.events.some((event) => event.kind === "propertyBought"),
-      "公开购城结果",
-    );
+    await act(async () => {
+      await observer.readUntil(
+        (m) => m.type === "events" && m.events.some((event) => event.kind === "propertyBought"),
+        "公开购城结果",
+      );
+    });
     await waitForGameState(
       "安卓收到购城",
       (s) =>
@@ -1085,7 +1100,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(ledger.textContent).toContain(`${city.owner!.level} 级`);
     expect(ledger.textContent).toContain(`${city.owner!.sellValue} 两`);
 
-    await observer.connect(await room.socket(1));
+    await connectObserver();
     expect(board()).toEqual(purchased);
     expect(observer.marches).toEqual([]);
   } finally {
@@ -1643,6 +1658,32 @@ afterAll(async () => {
 });
 
 describe("手牌架内容与临时显隐", () => {
+  it("手牌架内发动寻宝，按原骰应答，改判后可立即打出下一张牌", async () => {
+    const { el, engine } = startGame((e) => {
+      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      giveJinnang(e, 0, ["寻宝", "略胜一筹", "急行令"]);
+      e.dice.setRngState(46);
+    });
+    const notice = () => q(el, TESTIDS.noticeBanner)!.textContent;
+    const play = () => click(q(el, TESTIDS.actionbarPlay)!);
+    click(q(el, TESTIDS.jinnangToggle)!);
+    click(q(el, TESTIDS.jinnangCard("寻宝"))!);
+    play();
+    expect(notice()).toContain("传国玉玺");
+    expect(notice()).toContain("原骰 6");
+    expect(notice()).not.toContain("获得");
+    click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("略胜一筹"))!);
+    click(q(el, TESTIDS.reactionConfirm)!);
+    expect(notice()).toContain("6 + 1 = 7");
+    expect(notice()).toContain("获得");
+    expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
+    click(q(el, TESTIDS.jinnangCard("急行令"))!);
+    play();
+    expect(engine.players[0].jinnangHand).toEqual([]);
+    expect(notice()).not.toContain("传国玉玺");
+    await settle();
+  });
+
   it("不可发动的技能可读牌，长按只查阅，切换资源页后仍可继续已选主动技", async () => {
     clock = installControlledClock();
     const { el, engine } = startGame((e) => {
@@ -1932,6 +1973,18 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     const button = (text: string) =>
       [...shell.querySelectorAll("button")].find((b) => b.textContent === text)!;
     const confirm = button("确认习得");
+    expect(confirm.disabled).toBe(true);
+    const candidate = q(shell, TESTIDS.skillCard(chosen.id))!;
+    click(candidate);
+    const pointer = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
+    act(() => {
+      candidate.dispatchEvent(new PointerEvent("pointerdown", pointer));
+      candidate.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientY: 30 }));
+      candidate.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    expect(state().seatView!.roundSkillDraft!.selectedSkillId).toBe(chosen.id);
+    click(candidate);
+    expect(state().seatView!.roundSkillDraft!.selectedSkillId).toBeNull();
     expect(confirm.disabled).toBe(true);
     click(q(shell, TESTIDS.skillCard(chosen.id))!);
     expect(confirm.disabled).toBe(false);

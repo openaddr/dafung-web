@@ -1,6 +1,6 @@
 import type { GameEngine } from "./authority";
 import type { PropertyDef } from "./economy";
-import { emitGameEvent, type CashChangedBody, type PropertyShieldChangedBody } from "./game-events";
+import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
 import { cashAfterGain, formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
 
@@ -18,9 +18,9 @@ export const CITY_DAMAGE_SEVERITY = {
 } satisfies Record<CityDamageImpact, number>;
 
 export interface CityRewardReceipt {
+  /** 本笔实收后、派发得银时机前的现金。 */
+  cashAfter: number;
   propertyId: string;
-  /** 火烧连营按施放编号归账，等待或跟随本次最重城损。 */
-  fireWall?: { castSeq: number; stage: "awaitingImpact" | "impactKnown" };
 }
 
 export function cityPriceShare(def: PropertyDef, percent: number): number {
@@ -92,13 +92,22 @@ export function awardCityReward(
   seat: number,
   propertyId: string,
   reward: Omit<CityReward, "seat">,
-  receipt: Pick<CashChangedBody, "cityReward" | "cityIncomePropertyId">,
+  receipt:
+    | { cityReward: Omit<CityRewardReceipt, "cashAfter"> }
+    | { cityIncomePropertyId: string; lastCityIncome: boolean },
 ): void {
   const { amount, reason, description, audit } = reward;
   if (amount === 0) return;
   const player = g.players[seat];
   player.cash = cashAfterGain(player.cash, amount, description);
-  emitGameEvent(g, seat, { kind: "cashChanged", delta: amount, reason, ...receipt });
+  emitGameEvent(g, seat, {
+    kind: "cashChanged",
+    delta: amount,
+    reason,
+    ...("cityReward" in receipt
+      ? { cityReward: { ...receipt.cityReward, cashAfter: player.cash } }
+      : { ...receipt, cashAfter: player.cash }),
+  });
   g.logEvent(
     "system",
     player.guohao,

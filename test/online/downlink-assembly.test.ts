@@ -10,6 +10,7 @@
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
+import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
@@ -103,16 +104,15 @@ function privacyBatch(): GameEvent[] {
 }
 
 describe("assembleDownlinkShot · 座位下行", () => {
-  it("座位看见自己的手牌、牌库余量及匿名询问人数", async () => {
+  it("座位看见自己的手牌、牌库余量及本席受问资格", async () => {
     const { reg, roomId } = await roomAtPlaying();
     const room = reg.get(roomId)!;
     const online = new Set([0, 1]);
     const shot = assembleDownlinkShot(room, online, 1, privacyBatch(), true);
-    // 事件批消息的 queriedBySeat 保留受问人数及本席身份。
     const msg = JSON.parse(shot.events!) as { type: string; events: GameEvent[] };
     expect(msg.type).toBe("events");
     expect(msg.events).toHaveLength(1);
-    expect(msg.events[0]).toMatchObject({ view: { queriedBySeat: [-1, 1] } });
+    expect(msg.events[0]).toMatchObject({ view: { queriedBySeat: [1] } });
     // 摘要消息:他人(host)手牌内容不出网、数量照发;牌库只给数量;自己手牌恒全量;
     // 响应窗询问集同口径(只留「我是否被询问」)
     const snap: SnapshotMsg = JSON.parse(shot.snapshot);
@@ -246,58 +246,94 @@ describe("assembleDownlinkShot · 座位下行", () => {
     }
   });
 
-  it("反应公告和应答进度公开，所选牌位只发给应答席", async () => {
+  it("同窗最后提交的识破未被采用，旁观席只收到按座次扣除的牌", async () => {
     const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying(3);
+    const room = reg.get(roomId)!;
+    const online = new Set([0, 1, 2]);
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
       giveJinnang(engine, 0, ["横征暴敛"]);
       giveJinnang(engine, 1, ["识破诡计"]);
-      giveJinnang(engine, 2, ["识破诡计"]);
+      const kept = ["识破诡计", "火烧连营", "识破诡计"];
+      giveJinnang(engine, 2, kept);
       await submit(0, "横征暴敛", { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
-      const beforeAnswer = [summary(1), summary(2)];
-      await submit(1, "应答", {
+      const beforeAnswer = [summary(0), summary(1), summary(2)];
+      const replicas = beforeAnswer.map(hydrateSeatReplica);
+      const broadcasts = replicas.map(({ snapshot }) => {
+        const broadcast = new RecentBroadcast();
+        broadcast.calibrate(snapshot, engine.board, false);
+        return broadcast;
+      });
+      const logCursor = assembleDownlinkShot(room, online, 0, [], true).logCursor;
+      const answer = { seat: 1, use: true, cardId: "识破诡计", handIndex: 0 };
+      await submit(1, "先答", { type: "respondReaction", ...answer });
+      for (const [seat, replica] of replicas.entries()) {
+        const shot = assembleDownlinkShot(room, online, seat, engine.gameEvents, true);
+        const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
+        if (seat === 1) {
+          const batch: EventBatchMsg = JSON.parse(shot.events!);
+          expect(batch.events).toMatchObject([{ kind: "reactionAnswered", ...answer }]);
+          applySeatEventBatch(replica, batch);
+          broadcasts[seat].accept({ ...replica.snapshot, board: engine.board }, batch.events);
+          expect(broadcasts[seat].store.getState()).toEqual([]);
+          expect(snapshot.decisionPoint).toBeNull();
+        } else {
+          expect(shot.events).toBeNull();
+          expect(snapshot.decisionPoint).toBe(beforeAnswer[seat].decisionPoint);
+        }
+        expect(snapshot.pendingReaction).not.toHaveProperty("payload");
+        expect(snapshot.pendingReaction?.answers).toEqual(seat === 1 ? [answer] : []);
+        expect(replica.snapshot.pendingReaction).toEqual(snapshot.pendingReaction);
+        expect(replica.decision.decisionPoint).toBe(snapshot.decisionPoint);
+      }
+      const first = assembleGameLogDelta(engine, logCursor, 0);
+      expect(first.message).toBeNull();
+      await submit(2, "末答", {
         type: "respondReaction",
-        seat: 1,
+        seat: 2,
         use: true,
         cardId: "识破诡计",
-        handIndex: 0,
+        handIndex: 2,
       });
-      for (const seat of [1, 2]) {
-        const shot = assembleDownlinkShot(
-          reg.get(roomId)!,
-          new Set([0, 1, 2]),
-          seat,
-          engine.gameEvents,
-          true,
-        );
+      for (const [seat, replica] of replicas.entries()) {
+        const shot = assembleDownlinkShot(room, online, seat, engine.gameEvents, true);
         const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
         const batch: EventBatchMsg = JSON.parse(shot.events!);
-        if (seat === 1) expect(snapshot.decisionPoint).toBeNull();
-        else expect(typeof snapshot.decisionPoint).toBe("string");
-        expect(batch.decisionPoint).toBe(snapshot.decisionPoint);
-        const answer = { seat: 1, use: true, cardId: "识破诡计" };
-        expect(snapshot).not.toHaveProperty("reaction");
-        expect(snapshot.pendingReaction).not.toHaveProperty("payload");
-        const visibleAnswer = seat === 1 ? { ...answer, handIndex: 0 } : answer;
-        expect(snapshot.pendingReaction?.answers).toEqual([visibleAnswer]);
-        const event = batch.events.find((entry) => entry.kind === "reactionAnswered");
-        expect(event).toMatchObject(visibleAnswer);
-        if (seat === 2) {
-          expect(event).not.toHaveProperty("handIndex");
-        }
-
-        const replica = hydrateSeatReplica(beforeAnswer[seat - 1]);
-        applySeatEventBatch(replica, batch);
-        expect(replica.snapshot.pendingReaction?.answers).toEqual([visibleAnswer]);
-        expect(replica.decision.decisionPoint).toBe(snapshot.decisionPoint);
-        expect(snapshot.pendingReaction?.view).toMatchObject({
-          cardId: "横征暴敛",
-          targets: { kind: "seat", ids: [1, 2] },
+        const [closing] = batch.events;
+        expect(closing).toEqual({
+          kind: "reactionAnswered",
+          round: engine.round,
+          turn: engine.turnNumber,
+          ...(seat === 2
+            ? { seat: 2, use: true, cardId: "识破诡计", handIndex: 2 }
+            : { seat: null }),
+          spentCards: [{ seat: 1, cardId: "识破诡计", ...(seat === 1 ? { handIndex: 0 } : {}) }],
         });
-        expect(
-          snapshot.log.find(({ detail }) => detail.includes('"type":"respondReaction"'))?.detail,
-        ).toBe('{"type":"respondReaction","use":true}');
+        applySeatEventBatch(replica, batch);
+        expect(replica.snapshot.pendingReaction).toBeNull();
+        expect(replica.snapshot.players).toEqual(snapshot.players);
+        expect(replica.snapshot.players[1].jinnangHandCount).toBe(0);
+        expect(replica.snapshot.players[2].jinnangHand).toEqual(seat === 2 ? kept : []);
+        const broadcast = broadcasts[seat];
+        broadcast.accept({ ...replica.snapshot, board: engine.board }, batch.events);
+        const plays = broadcast.store
+          .getState()
+          .flatMap(({ actions }) => actions)
+          .flatMap(({ receipts }) => receipts)
+          .flatMap((entry) =>
+            entry.kind === "notice" && entry.response?.kind === "played" ? [entry.response] : [],
+          );
+        expect(plays).toEqual([{ kind: "played", seat: 1, cardId: "识破诡计" }]);
       }
+      const { message } = assembleGameLogDelta(engine, first.next, 1);
+      expect(message?.offset).toBe(beforeAnswer[0].logCount);
+      expect(message?.lines).toEqual(summary(0).log.slice(beforeAnswer[0].logCount));
+      expect(JSON.stringify(message)).not.toMatch(
+        /respondReaction|reactionRespond|reactionCounterReturn/,
+      );
+      expect(
+        engine.log.some(({ detail }) => detail.startsWith("reactionCounterReturn seat=p2 ")),
+      ).toBe(true);
     } finally {
       reg.dismissRoom(roomId, token);
     }
@@ -478,7 +514,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "roundSkillDraftOpened" },
   { kind: "roundStarted", activeIndex: 0 },
   { kind: "gameOver", reason: "aborted", statistics: null },
-  { kind: "diceRolled", die: 3 },
+  { kind: "diceRolled", die: 3, totalSteps: 3 },
   {
     kind: "landingResolved",
     turnPhase: "AwaitingDecision",
@@ -545,6 +581,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   {
     kind: "propertyUpgraded",
+    previous: { level: 1, defense: 40, burning: null },
     propertyId: "luoyang",
     newLevel: 2,
     holding: {
@@ -559,6 +596,8 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "propertyRejected", propertyId: "xuchang", reason: "insufficient-cash" },
   {
     kind: "propertyDamaged",
+    sourceSeat: 1,
+    previousBurning: null,
     propertyId: "xuchang",
     previousLevel: 1,
     previousDefense: 40,
@@ -572,7 +611,15 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     burning: null,
     damageRanking: [{ seat: 1, damage: 3 }],
   },
-  { kind: "propertyDefenseRestored", propertyId: "xuchang", defense: 33, delta: 1 },
+  {
+    kind: "propertyDefenseRestored",
+    level: 1,
+    shieldPoints: 0,
+    burning: null,
+    propertyId: "xuchang",
+    defense: 33,
+    delta: 1,
+  },
   { kind: "fireWallImpact", castSeq: 1, propertyId: "xuchang", impact: "conquest" },
   {
     kind: "propertyBurningChanged",
@@ -602,6 +649,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 },
   },
   { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
+  { kind: "treasureTradeSkipped", propertyId: "prop-hanzhong" },
   { kind: "treasureReserved", treasureId: "golden-seal-1" },
   { kind: "treasureReturnedToDeck", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
   {
@@ -658,7 +706,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
   { kind: "skillSwapOpened" },
-  { kind: "reactionAnswered", use: false },
+  { kind: "reactionAnswered", use: false, spentCards: [] },
   {
     kind: "duelResolved",
     sides: [
@@ -697,6 +745,16 @@ const ALL_KIND_BODIES: GameEventBody[] = [
       userSeat: 0,
       ownerSeat: 1,
       tileIndex: 3,
+      die: 3,
+      totalSteps: 3,
+      path: {
+        from: 2,
+        traversed: [3],
+        landIndex: 3,
+        passedCapital: false,
+        capitalIndex: -1,
+        waypoints: [],
+      },
       windowMs: 15000,
     },
   },

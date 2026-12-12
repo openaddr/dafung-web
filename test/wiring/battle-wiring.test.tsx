@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
+import { CITY_STRIKE, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { marchStartTile } from "@app/fx/useMarch";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
@@ -20,6 +21,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { IDBFactory } from "fake-indexeddb";
+import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
@@ -39,7 +41,7 @@ let setController: RegistryModule["setController"];
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
 type WiringController = GameControllerClass & {
   resync(remainingMs?: number): void;
-  play(command: GameCommand): void;
+  play(...commands: GameCommand[]): void;
 };
 let newWiringController: (e: GameEngine) => WiringController;
 
@@ -154,7 +156,11 @@ function huoshaoWindow(userSeat: number, cityTile: number): PlantOp[] {
         kind: "jinnang",
         cardId: "火烧连营",
         userSeat,
-        targets: { kind: "city", ids: [cityTile] },
+        targets: {
+          kind: "city",
+          ids: [cityTile],
+          fireWall: { sourceTileIndex: cityTile, ownerSeats: [0], ownTiles: [] },
+        },
         queriedBySeat: [0],
         windowMs: 30000,
       },
@@ -219,9 +225,15 @@ beforeAll(async () => {
       this.resync();
     }
 
-    play(command: GameCommand): void {
-      this.e.submitCommand(command);
-      this.acceptSeatEvents(seatEventBatch(this.e, this.mySeat), performance.now());
+    play(...commands: GameCommand[]): void {
+      const batches = commands.map((command) => {
+        this.e.submitCommand(command);
+        return seatEventBatch(this.e, this.mySeat);
+      });
+      this.acceptSeatEvents(
+        { ...batches.at(-1)!, events: batches.flatMap((batch) => batch.events) },
+        performance.now(),
+      );
       this.sync();
     }
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
@@ -266,6 +278,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await settle();
+  (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion =
+    "no-preference";
   const gameId = useGameStore.getState().snapshot?.gameId;
   if (root != null) {
     act(() => root!.unmount());
@@ -298,6 +312,125 @@ afterAll(async () => {
   await releaseHappyDom();
 });
 
+it("旁观火烧连营攻陷两城，顶栏城数和定位读数随各城接手逐次更新", async () => {
+  const engine = seedPlayingEngine();
+  applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
+  for (const seat of engine.players.keys())
+    applyPlant(engine, { kind: "giveJinnang", seat, cards: seat === 1 ? ["火烧连营"] : [] });
+  for (const propertyId of ["prop-shangshi", "prop-linzi"]) {
+    applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
+    applyPlant(engine, {
+      kind: "setDefense",
+      seat: 2,
+      propertyId,
+      defense: propertyId === "prop-shangshi" ? 1 : 2,
+    });
+  }
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  const expectCities = (attacker: number, defender: number) => {
+    for (const [seat, count] of [
+      [1, attacker],
+      [2, defender],
+    ]) {
+      const city = q(el, TESTIDS.seatAttr(seat, "city"))!;
+      expect(city.textContent).toBe(`城${count}`);
+      expect(city.getAttribute("aria-label")).toBe(`城池 ${count}`);
+      expect(q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label")).toContain(
+        `城池 ${count} 座`,
+      );
+    }
+  };
+  const play = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
+  await act(async () => {
+    controller.play(play);
+    controller.play({ ...play, targets: [4] });
+  });
+  expect(engine.players[1].properties).toHaveLength(3);
+  expectCities(1, 3);
+  expect(el.textContent).toContain("防 −2");
+  expect(el.textContent).toContain("防 −1");
+  await clock.advance(CITY_STRIKE.breachMs);
+  expectCities(1, 3);
+  await clock.advance(CITY_STRIKE.vacateMs);
+  expectCities(2, 2);
+  await clock.advance(CITY_STRIKE.takeoverMs);
+  expectCities(2, 2);
+  await clock.advance(CITY_STRIKE.vacateMs);
+  expectCities(3, 1);
+  await clock.advance(CITY_STRIKE.takeoverMs);
+  expectCities(3, 1);
+});
+
+it("减少动态效果且手牌架展开，冲车被识破后仍能读到目标、整叠和终判", async () => {
+  (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = "reduce";
+  const engine = seedPlayingEngine();
+  const { tileIndex, propertyId } = plantableCityTile(engine);
+  applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
+  applyPlant(engine, { kind: "placePlayer", seat: 1, position: tileIndex + 1 });
+  applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
+  applyPlant(engine, { kind: "setBot", seat: 2, bot: false });
+  for (const seat of engine.players.keys())
+    applyPlant(engine, {
+      kind: "giveJinnang",
+      seat,
+      cards: seat === 1 ? ["冲车"] : seat === 2 ? ["识破诡计"] : [],
+    });
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  click(q(el, TESTIDS.jinnangToggle)!);
+  const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+  await act(async () => {
+    controller.play(
+      play,
+      { ...play, targets: [tileIndex] },
+      { type: "respondReaction", seat: 2, use: true, cardId: "识破诡计" },
+    );
+  });
+  await clock.advance(3000);
+  expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
+  const banner = q(el, TESTIDS.noticeBanner)!;
+  expect(banner.textContent).toContain(engine.board.at(tileIndex).name);
+  expect(banner.querySelector(".public-card-table")?.getAttribute("aria-label")).toBe(
+    `${engine.players[1].guohao}打出冲车，${engine.players[2].guohao}打出识破诡计，原计作废`,
+  );
+});
+
+it.each(["no-preference", "reduce"] as const)(
+  "旁观席手牌架展开，寻宝和行军合批仍能读到珍宝品级、原骰和得失（%s）",
+  async (motion) => {
+    (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = motion;
+    const engine = seedPlayingEngine();
+    applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
+    applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝"] });
+    applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
+    engine.dice.setRngState(45);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    click(q(el, TESTIDS.jinnangToggle)!);
+    await act(async () => {
+      controller.play(
+        { type: "useJinnang", cardId: "寻宝", handIndex: 0 },
+        { type: "rollAndMove" },
+      );
+    });
+    expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
+    const result = () => q(el, TESTIDS.treasureExploration)?.textContent;
+    expect(result()).toContain("原骰 6 点");
+    expect(result()).toContain("6 级");
+    expect(result()).toContain("获得珍宝");
+    expect(document.querySelector(".exploration-flight") !== null).toBe(motion === "no-preference");
+    await clock.advance(FX.treasureExplorationMs);
+    expect(result()).toBeUndefined();
+  },
+);
+
 it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   const engine = seedPlayingEngine();
   const { tileIndex, propertyId } = plantableCityTile(engine);
@@ -320,6 +453,37 @@ it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   expect(marked!.getAttribute("aria-description")).toContain("锦囊目标城，待结算");
   expect(marked!.getAttribute("aria-description")).not.toContain("火烧连营待结算");
   expect(q(el, TESTIDS.reactionText)!.textContent).toContain(`目标城 ${cityName}`);
+});
+
+it("本席展开手牌架行军，离开街亭前不显示已收到的锦囊", async () => {
+  const engine = seedPlayingEngine();
+  for (const op of [
+    { kind: "armPhase", activeIndex: 0, turnPhase: "Roll" },
+    { kind: "placePlayer", seat: 0, position: 13 },
+    { kind: "grantProperty", seat: 0, propertyId: "prop-jieting", level: 1 },
+    { kind: "grantProperty", seat: 1, propertyId: "prop-xianyang", level: 1 },
+    { kind: "setBot", seat: 1, bot: false },
+    { kind: "giveJinnang", seat: 0, cards: [] },
+    { kind: "giveJinnang", seat: 1, cards: ["半路杀出"] },
+    { kind: "setJinnangPiles", deck: ["横征暴敛"], discard: [] },
+    { kind: "pinDice", channel: "march", values: [3] },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  click(q(el, TESTIDS.jinnangToggle)!);
+  await act(async () => controller.play({ type: "rollAndMove" }));
+  expect(controller.seatView.snapshot.players[0].jinnangHand).toEqual(["横征暴敛"]);
+  const count = () => q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-label");
+  const card = () => q(el, TESTIDS.jinnangCard("横征暴敛"));
+  expect(count()).toContain("0 张");
+  expect(card() === null).toBe(true);
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  expect(count()).toContain("1 张");
+  expect(card()).not.toBeNull();
 });
 
 it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走余段", async () => {
@@ -400,7 +564,10 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     const reading = q(document, TESTIDS.jinnangDetail)!;
     expect(reading.textContent).toContain("本次响应不可用");
     expect(confirm().hasAttribute("disabled")).toBe(true);
-    click(reading.querySelector('[aria-label="关闭"]')!);
+    const backToAnswer = q(reading, TESTIDS.reactionEntry);
+    if (backToAnswer === null) throw new Error("应答时查阅牌面缺少题头返回入口");
+    click(backToAnswer);
+    expect(q(document, TESTIDS.jinnangDetail)).toBeNull();
     expect(q(el, TESTIDS.reactionMute)!.textContent).toBe("本回合不再询问");
     expect(q(el, TESTIDS.reactionDecline)!.textContent).toBe("不出");
     expect(confirm().textContent).toBe("出牌");

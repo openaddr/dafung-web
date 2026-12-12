@@ -33,7 +33,11 @@ export function Stepper({
       >
         −
       </button>
-      <span data-testid={testid} className="min-w-10 text-center font-deco text-base text-paper">
+      <span
+        key={value}
+        data-testid={testid}
+        className="setup-readout min-w-10 text-center font-deco text-base text-paper tabular-nums"
+      >
         {value}
       </span>
       <button

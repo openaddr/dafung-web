@@ -332,8 +332,10 @@ function settleJinnangPlay(
   let reactionTargets: JinnangReactionView["targets"];
   let responseTargetSeats: number[];
   if (def.effect.kind === "fireWall") {
-    const splash = fireWallSplashCities(g, requireCityTileIndex(def, targets));
+    const sourceTileIndex = requireCityTileIndex(def, targets);
+    const splash = fireWallSplashCities(g, sourceTileIndex);
     const cityIds: number[] = [];
+    const ownTiles: number[] = [];
     const owners = new Set<number>();
     const affectedOwners = new Set<number>();
     for (const { tileIndex, ownerSeat, immune } of splash) {
@@ -341,12 +343,17 @@ function settleJinnangPlay(
       owners.add(ownerSeat);
       if (!immune) {
         cityIds.push(tileIndex);
+        if (ownerSeat === userSeat) ownTiles.push(tileIndex);
         affectedOwners.add(ownerSeat);
       }
     }
     announcedSeats = [...owners].sort((a, b) => a - b);
-    reactionTargets = { kind: "city", ids: cityIds };
     responseTargetSeats = [...affectedOwners];
+    reactionTargets = {
+      kind: "city",
+      ids: cityIds,
+      fireWall: { sourceTileIndex, ownerSeats: responseTargetSeats, ownTiles },
+    };
   } else if (def.targetDomain === "one-city") {
     const { tile, ownerSeat } = requireOwnedCity(g, def, targets);
     announcedSeats = [ownerSeat];
@@ -369,6 +376,9 @@ function settleJinnangPlay(
     handIndex,
     targetSeats: announcedSeats,
     ...(reactionTargets.kind === "city" ? { targetTiles: reactionTargets.ids } : {}),
+    ...(reactionTargets.kind === "city" && reactionTargets.fireWall !== undefined
+      ? { fireWall: reactionTargets.fireWall }
+      : {}),
   }); // 时机·JinnangAnnounced:锦囊宣布、结算前(识破诡计反应窗挂点)
   const queried = counterResponders(g, userSeat, responseTargetSeats);
   if (queried.length === 0) {
@@ -852,10 +862,7 @@ function fireWallStrike(
       `${user.guohao} 使用锦囊【火烧连营】:${cityDamageLogText(resultTxt, settlement)}`,
       `jinnangFireWall card=${cardId} center=${center} tile=${tileIndex} prop=${propertyId} victim=${victim.id} outcome=${outcome.kind}${cityDamageLogState(g, propertyId, settlement)}`,
     );
-    settleCityDamageMoments(g, ownerSeat, settlement, {
-      castSeq,
-      stage: strongest === "published" ? "impactKnown" : "awaitingImpact",
-    });
+    settleCityDamageMoments(g, ownerSeat, settlement);
   }
   if (strongest !== "published" && strongest !== null)
     emitGameEvent(g, userSeat, { kind: "fireWallImpact", castSeq, ...strongest });

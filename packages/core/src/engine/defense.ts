@@ -112,6 +112,9 @@ function applyDefenseRestoration(
   if (damageRanking !== undefined) holding.damageRanking = damageRanking;
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDefenseRestored",
+    level: holding.level,
+    shieldPoints: holding.shield === undefined ? 0 : holding.shield.points,
+    burning: holding.burning,
     propertyId: holding.propertyId,
     defense,
     delta,
@@ -314,7 +317,12 @@ function settleCityDamage(
       rewards: [],
     };
   }
-  const { level: previousLevel, defense: previousDefense, shield: previousShield } = h;
+  const {
+    level: previousLevel,
+    defense: previousDefense,
+    shield: previousShield,
+    burning: previousBurning,
+  } = h;
   const source = damageSource.player;
   const bonus = source === g.activePlayer ? g.cityDamageBonus : 0;
   const { shieldLoss, defenseLoss } = cityDamageLoss(h, damage, bonus);
@@ -383,6 +391,8 @@ function settleCityDamage(
     );
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDamaged",
+    sourceSeat: source === null ? null : g.players.indexOf(source),
+    previousBurning,
     propertyId,
     previousLevel,
     previousDefense,
@@ -393,6 +403,7 @@ function settleCityDamage(
     defenseLoss,
     impact,
     origin: damageSource.kind,
+    ...(damageSource.kind === "fireWall" && { fireWallSeq: g.fireWallSeq }),
     burning: h.burning,
     damageRanking: h.damageRanking,
   });
@@ -411,6 +422,7 @@ function settleCityDamage(
       toSeat: conquest.toSeat,
       holding: newOwner === null ? null : seatHoldingOf(h),
       conquest: damageSource.kind,
+      succession: conquest.succession,
     });
   }
 

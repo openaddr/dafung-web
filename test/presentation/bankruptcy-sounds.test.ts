@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
+import type { Window as HappyDomWindow } from "happy-dom";
 import { getAudio, MediaAudioPlayer, setAudio } from "@app/fx/audio";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
-import { present, resetFxOrchestration } from "@app/fx/orchestrator";
+import { dismissInFlightPresentation, present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { CEREMONY, setCatchupScale } from "@app/fx/timings";
@@ -21,9 +22,9 @@ afterAll(releaseHappyDom);
 
 const map = loadMap(mapData);
 
-function makeEngine() {
+function makeEngine(names = ["魏", "蜀"]) {
   return new GameEngine(map.board, map.catalog, createDice(7), {
-    seats: ["魏", "蜀"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    seats: names.map((guohao) => ({ name: guohao, guohao, isBot: false })),
     targetNetWorth: 30_000,
     startingCash: 10_000,
     startingTreasures: 0,
@@ -91,13 +92,20 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
 });
 
 function declareExit() {
-  const engine = makeEngine();
+  const engine = makeEngine(["魏", "蜀", "吴"]);
   finishSetup(engine);
-  setCash(engine, engine.activeIndex, 0);
+  const seat = engine.activeIndex;
+  const observer = (seat + 1) % engine.players.length;
+  setCash(engine, seat, 0);
   armDebt(engine, 1000, null);
+  const replica = hydrateSeatReplica(seatSummary(engine, observer));
+  const positions = replica.snapshot.players.map((player) => player.position);
   engine.submitCommand({ type: "declareBankruptcy" });
-  expect(engine.isOver).toBe(true);
-  return extractBatchEvents(engine, engine.gameEvents);
+  const batch = seatEventBatch(engine, observer);
+  applySeatEventBatch(replica, batch);
+  expect(replica.snapshot.phase).toBe("Playing");
+  expect(replica.snapshot.players[seat].isBankrupt).toBe(true);
+  return extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions);
 }
 
 function observeMedia() {
@@ -165,6 +173,41 @@ it("追帧中的出局锣声在起拍、铜钱在撒落拍，仪式交棒前停�
     src: soundClipUrl(SOUND_CLIPS.coin),
     alreadyPlaying: [soundClipUrl(SOUND_CLIPS.reactionTick)],
   });
+});
+
+it("清退在途演出立即交还队列，恢复后不补旧破产的晕墨和撒币", async () => {
+  const events = declareExit();
+  using media = observeMedia();
+  let released = false;
+  const playing = present(events, createEngineSink()).then(() => {
+    released = true;
+  });
+  expect(media.played.map((play) => play.src)).toEqual([soundClipUrl(SOUND_CLIPS.bankrupt)]);
+  dismissInFlightPresentation();
+  await media.advance(0);
+  expect(released).toBe(true);
+  await media.advance(CEREMONY.blotAtMs);
+  expect(useFxStore.getState().inkBlots).toEqual([]);
+  await media.advance(CEREMONY.coinsAtMs - CEREMONY.blotAtMs);
+  expect(useFxStore.getState().coinBursts).toEqual([]);
+  expect(media.played.map((play) => play.src)).toEqual([soundClipUrl(SOUND_CLIPS.bankrupt)]);
+  await playing;
+});
+
+it("减少动态效果时按静态出局结果立即交棒，省去倒旗与撒币的声音", async () => {
+  using media = observeMedia();
+  const device = (window as unknown as HappyDomWindow).happyDOM.settings.device;
+  const motion = device.prefersReducedMotion;
+  device.prefersReducedMotion = "reduce";
+  try {
+    const events = declareExit();
+    const playing = present([...events, { kind: "sound", event: "coin" }], createEngineSink());
+    await media.advance(0);
+    expect(media.played.map((play) => play.src)).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
+    await playing;
+  } finally {
+    device.prefersReducedMotion = motion;
+  }
 });
 
 it("仪式进行时重新开声，旧撒币拍保持静默", async () => {

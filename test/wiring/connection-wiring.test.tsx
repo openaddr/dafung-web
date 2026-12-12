@@ -518,7 +518,7 @@ it("选都时循环对局配乐，全员定都后继续播放同一曲目", asyn
   expect(pause).not.toHaveBeenCalled();
 });
 
-it("新反识破先于旧窗回执时仍保留原应答，收到匹配回执后才在查阅题头提醒", async () => {
+it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，最后回到原查阅", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
@@ -621,28 +621,60 @@ it("新反识破先于旧窗回执时仍保留原应答，收到匹配回执后�
   });
   expect(controller.seatView.reaction).toMatchObject({ seq: next.seq, asked: true });
   expect(controller.seatView.snapshot.players[1].jinnangHand).toEqual(["军情密探", "识破诡计"]);
-  const retainedCard = control<HTMLElement>(TESTIDS.reactionHand).querySelector(
-    '[aria-pressed="true"]',
-  );
-  expect(retainedCard?.getAttribute("aria-label")).toBe("识破诡计，第 2 张");
-  expect(retainedCard?.getAttribute("data-hand-index")).toBe("0");
-  expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
+  expect(overview.closest("[hidden]") !== null).toBe(true);
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("11");
+  expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
   expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
   await clock.advance(1100);
-  expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("10");
+  await click(TESTIDS.jinnangCard("识破诡计"));
+  await click(TESTIDS.reactionConfirm);
+  const second = socket.sent.at(-1);
+  if (second?.submission.cmd.type !== "respondReaction") throw new Error("未提交反识破");
+  expect(second.submission.cmd).toEqual({ ...cmd, handIndex: 1 });
+  act(() => socket.disconnect());
+  await act(async () => {
+    controller.reconnect();
+    sockets[1].open();
+    sockets[1].receive({
+      type: "snapshot",
+      ...ROOM,
+      seatCount: authority.players.length,
+      ...projectSeatSummary(authority, 1),
+      started: true,
+      decisionPoint: `反识破/${next.seq}/1`,
+      decisionOptions: reactionChoicesForSeat(authority, 1),
+      reactionTiming: { seq: next.seq, remainingMs: 9900 },
+    });
+  });
+  expect(sockets[1].sent).toEqual([sent, second]);
   await act(async () =>
-    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId: "旧回执" }),
+    sockets[1].receive({ type: "submissionResult", outcome: "accepted", submissionId }),
   );
-  expect(control(TESTIDS.reactionBanner).textContent).toContain("正在提交");
+  expect(control(TESTIDS.reactionDecline).disabled).toBe(true);
+  expect(authority.submitCommand(second.submission.cmd)).toBeUndefined();
   await act(async () =>
-    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
+    sockets[1].receive({
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: null,
+      events: redactEvents(authority.gameEvents, 1),
+    }),
+  );
+  expect(overview.closest("[hidden]") !== null).toBe(true);
+  expect(document.querySelector(`[data-testid="${TESTIDS.reactionTimer}"]`)).toBeNull();
+  await act(async () =>
+    sockets[1].receive({
+      type: "submissionResult",
+      outcome: "accepted",
+      submissionId: second.submission.submissionId,
+    }),
   );
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionBanner}"]`)).toBeNull();
   expect(control(TESTIDS.warlordsOverview)).toBe(overview);
+  expect(overview.closest("[hidden]")).toBeNull();
   expect(viewport.scrollTop).toBe(29);
-  expect(overview.contains(control(TESTIDS.reactionEntry))).toBe(true);
-  expect(control(TESTIDS.reactionEntry).textContent).toContain("识破诡计");
-  expect(control(TESTIDS.reactionTimer).textContent).toBe("10");
+  expect(document.querySelector(`[data-testid="${TESTIDS.reactionEntry}"]`)).toBeNull();
 });
 
 it("受理回执先于拦检结算时，原查阅在接续本席交易前保持收起", async () => {
@@ -807,7 +839,7 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
 });
 
-it("原座重连保持同窗暂收，重开按校准后的权威截止时刻提醒一次", async () => {
+it("原座重连保持同窗暂收和有效草选，重开沿用原截止，失效草选撤下", async () => {
   (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
@@ -860,6 +892,7 @@ it("原座重连保持同窗暂收，重开按校准后的权威截止时刻提�
   });
   expect(useGameStore.getState().reactionDeadlineAt).toBe(5000);
   expect(reminders()).toEqual(["reactionOpen"]);
+  await click(TESTIDS.jinnangCard("识破诡计"));
   await click(TESTIDS.reactionMinimize);
   expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
   await clock.advance(1000);
@@ -869,13 +902,17 @@ it("原座重连保持同窗暂收，重开按校准后的权威截止时刻提�
     sockets[1].open();
     sockets[1].receive({ ...snapshot(), reactionTiming: timing(9000) });
   });
-  expect(useGameStore.getState().reactionDeadlineAt).toBe(10000);
+  expect(useGameStore.getState().reactionDeadlineAt).toBe(5000);
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionBanner}"]`)).toBeNull();
-  expect(control(TESTIDS.reactionTimer).textContent).toBe("9");
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("4");
   await click(TESTIDS.reactionEntry);
   expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
-  expect(control(TESTIDS.reactionTimer).textContent).toBe("9");
-  await clock.advance(5999);
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(false);
+  expect(control(TESTIDS.reactionTimer).textContent).toBe("4");
+  giveJinnang(authority, 1, ["军情密探", "识破诡计"]);
+  act(() => sockets[1].receive({ ...snapshot(), reactionTiming: timing(4000) }));
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
+  await clock.advance(999);
   expect(reminders()).toEqual(["reactionOpen"]);
   await clock.advance(1);
   expect(reminders()).toEqual(["reactionOpen", "reactionTick"]);

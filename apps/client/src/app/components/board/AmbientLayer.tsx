@@ -13,6 +13,7 @@
 import { memo, useRef, type ReactNode } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
+import { useFxStore } from "@app/fx/fxStore";
 import { useBoardMatrixSync } from "./boardHost";
 import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
@@ -89,13 +90,19 @@ export const AmbientLayer = memo(function AmbientLayer({
   });
   // 行军换装:接管中的棋子装饰暂隐(#30 行军强调补位);未选都(opacity 0)不渲染。
   const resting = slots.filter((s) => !s.marching && s.opacity > 0);
-  const activeSlot = resting.find((s) => s.active);
+  // 暂驻缺口环与落定环已标出行动棋，常驻金圈不能填平缺口。
+  const marked = useFxStore(({ marchReadout, marchArrival }) =>
+    marchReadout?.stage === "inspection" ? marchReadout.seat : marchArrival?.seat,
+  );
+  const activeSlot = resting.find(
+    (s) => s.active && (marked === undefined || s.player !== players[marked]),
+  );
 
   return (
     <div className="bv-ambient" ref={rootRef} aria-hidden="true">
       {/* 自机微光(L47,#557 主环加粗 + 同色细外圈) */}
       {resting.map((s) => {
-        if (!s.mine) return null;
+        if (!s.mine || (marked !== undefined && s.player === players[marked])) return null;
         const c = playerColor(s.player.colorIndex);
         return (
           <AmbAnchor

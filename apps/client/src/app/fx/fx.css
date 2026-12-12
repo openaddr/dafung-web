@@ -4,86 +4,13 @@
    时长/缓动同理引用 var(--dur-*)/var(--ease-*)(唯一源 core/theme.ts Motion)。
    #849 棒3 追帧时长统一:演出编排类 keyframe 一律「keyframe 只管形不时刻度」——
    眼下 animation 时长缺省 0s,由消费点(DuelSignsOverlay/FxLayer/
-   desk.ts)内联注入 fx/timings.ts 的 scStage getter(随 e2e 键与追帧倍率缩放,
+   BankruptcyExit)内联注入 fx/timings.ts 的 scStage getter(随 e2e 键与追帧倍率缩放,
    清理窗与动画全长同源),类与内联注入在同一消费点成对出现。票面六处(dice-
    sign-land/fx-dice-ring/fx-svg-seal/fx-svg-pulse/jline 三条/duel-sign-land)棒3
    收口(fx-dice-ring 已随 #927 退役,其注入消费点随之消失;清单系历史存档);
-   #885 补收同病类四族(desk 震屏 0.4s/0.45s→DESK 表、旌旗缓倒 1.1s→
+   #885 补收同病类(旌旗缓倒 1.1s→
    CEREMONY.fallMs、墨渍 1s→FX.inkBloomMs、铜钱雨 → FX.coinRainMs),编排类 keyframe 至此全量入通道,零字面量时长残留。
    例外:黑色阴影 rgba(0,0,0,*) 属投影而非色板,保留字面量。 */
-
-/* ── 桌面微震(S7 #492 拍板 4px 档,大事件限定;适用事件清单与原则单源
-   在 DESIGN §6 动效规范,此处只指路不枚举)──
-   挂 #board-wrap(desk.ts shakeDesk 注入类);走独立 translate 属性,
-   不碰容器既有 transform。#885 时长收口:keyframe 只管形,全长 DESK.shakeMs
-   (fx/timings.ts)由 desk.ts applyDeskShake 挂类拍内联注入,类自摘 timeout
-   同一 getter——全长与清理窗同源单值,追帧压缩天然同步。 */
-.fx-desk-shake {
-  animation: fx-desk-shake var(--ease-sine);
-}
-@keyframes fx-desk-shake {
-  0%,
-  100% {
-    translate: 0 0;
-  }
-  20% {
-    translate: -4px 2px;
-  }
-  40% {
-    translate: 3px -3px;
-  }
-  60% {
-    translate: -3px -2px;
-  }
-  80% {
-    translate: 2px 2px;
-  }
-}
-
-/* 震屏·大胜档(#849 棒1,P1-B3:拼点大胜判词拍与普通 4px 档同权=没有「哇」):
-   振幅分档 4→6px(DESIGN §6 拼点大胜负档位加压,普通档口径不动),节拍同形
-   1.5× 放大;#885 时长收口同 .fx-desk-shake:keyframe 只管形,全长 DESK.blowoutMs
-   由 desk.ts shakeDeskBlowout 挂类拍内联注入。挂类/重启配方同 .fx-desk-shake。 */
-.fx-desk-shake-blowout {
-  animation: fx-desk-shake-blowout var(--ease-sine);
-}
-@keyframes fx-desk-shake-blowout {
-  0%,
-  100% {
-    translate: 0 0;
-  }
-  20% {
-    translate: -6px 3px;
-  }
-  40% {
-    translate: 5px -5px;
-  }
-  60% {
-    translate: -5px -3px;
-  }
-  80% {
-    translate: 4px 4px;
-  }
-}
-
-/* 破产棋子沿底缘转倒并驻留，时长由 desk.ts 传入。 */
-.bv-pawn.fx-token-fall {
-  animation: fx-flag-fall var(--ease-sine) forwards;
-}
-@keyframes fx-flag-fall {
-  0% {
-    transform: rotate(0deg);
-  }
-  55% {
-    transform: rotate(-86deg);
-  }
-  75% {
-    transform: rotate(-70deg);
-  }
-  100% {
-    transform: rotate(-76deg);
-  }
-}
 
 /* ── 棋盘 SVG 内特效(D1:渲染进 #bv-fx 层,坐标/缩放随视图,不再脱锚)── */
 
@@ -525,7 +452,8 @@
 .duel-sign-bonus {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 4px;
+  inset-block-end: 6px;
+  z-index: 1;
   font: 14px / 1 var(--font-wenkai);
   color: var(--color-lacquer);
 }
@@ -629,12 +557,7 @@
   opacity: 0.8;
 }
 
-/* 大胜分级(#769):overlay 挂 duel-blowout(判定单源 isBlowout,与震屏同一处
-   常量 DUEL.blowoutMargin,分级判据写死一处)时——胜方 96px 点数 outBack 弹至
-   1.15 一次性驻留(fill both,判词停留窗 900ms 内读得住 --dur-slow 全程);
-   败方字面叠加一层角部墨渍，缩放微旋后驻留。减少动态效果直接显示终态。
-   #1540 胜签后一笔与淡金二次波共用 DUEL 的延迟和时长。洗幕从判词拍开始，
-   取胜方玩家色与既有洗幕时长。 */
+/* 大胜分级只落在签面。胜签后的金环与笔锋错开点数回弹，败签在四角溅墨。 */
 .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-face {
   transform: scale(1.15);
   animation: duel-blowout-pop var(--dur-slow) var(--ease-out-back) both;
@@ -695,23 +618,6 @@
   100% {
     opacity: 0;
     scale: 1;
-  }
-}
-.duel-overlay.duel-blowout::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, var(--duel-wash-color) 0%, transparent 62%);
-  opacity: 0;
-  animation: duel-blowout-wash var(--duel-wash-ms) var(--ease-out) both;
-}
-@keyframes duel-blowout-wash {
-  0% {
-    opacity: 0.35;
-  }
-  100% {
-    opacity: 0;
   }
 }
 .duel-overlay.duel-blowout .duel-sign.duel-sign-dim .duel-sign-face::after {
@@ -787,9 +693,10 @@
     opacity var(--dur-fast) var(--ease-out) calc(var(--dur-fast) * 2 / 3);
 }
 
-/* 朱砂「拼」印随幕启钤立，同点时钤为金「平」。双签印位由首签中点确定。 */
+/* 朱砂「拼」印随幕启钤立，同点时钤为金「平」。双签印位居中。 */
 .duel-seal {
   --duel-seal-rim: var(--color-paper);
+  top: 50%;
   position: absolute;
   left: 50%;
   z-index: 1;
@@ -850,11 +757,12 @@
   overflow-wrap: anywhere;
 }
 .duel-multi .duel-sign-face {
-  font-size: clamp(36px, 15vh, 64px);
+  font-size: clamp(36px, 13vh, 60px);
   line-height: 1;
-  padding: 4px 6px 10px;
+  padding: 3px 6px 22px;
 }
 .duel-multi .duel-seal {
+  top: auto;
   position: relative;
   left: auto;
   transform: rotate(-8deg);
@@ -918,6 +826,89 @@
     0 10px 26px rgba(0, 0, 0, 0.5);
 }
 
+/* 正在应答时，幕收在沙盘内，空出顶栏、右栏的应答与倒计时。 */
+.duel-live {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-bg-deep) 84%, transparent);
+  color: var(--color-paper);
+}
+.duel-overlay.duel-awaiting {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: none;
+  padding: 6px;
+  animation: none;
+}
+.duel-sign.duel-sign-open,
+.duel-awaiting .duel-seal {
+  opacity: 1;
+  animation: none;
+}
+.duel-awaiting .duel-sign-head {
+  font-size: 16px;
+  line-height: 1.3;
+}
+.duel-awaiting .duel-sign-face {
+  font-size: clamp(28px, 8.5vh, 46px);
+  line-height: 1.1;
+  padding: 6px 4px;
+}
+.duel-awaiting .duel-seal {
+  width: 38px;
+  height: 38px;
+  font-size: 24px;
+}
+.duel-awaiting:not(.duel-multi) .duel-sign {
+  min-width: 94px;
+}
+.duel-receipts {
+  flex: 1 0 100%;
+  min-width: 0;
+  width: 100%;
+  max-block-size: 5.4em;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  font: 14px / 1.4 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+.duel-live .duel-receipts {
+  flex: 0 0 auto;
+  margin: 0 8px 8px;
+  font-size: 12px;
+}
+.duel-receipts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 2px 0;
+}
+.duel-receipts span {
+  white-space: nowrap;
+}
+.duel-receipts [data-leading="true"] {
+  border-bottom: 2px solid currentColor;
+}
+.duel-receipts [data-leading="false"] {
+  opacity: 0.7;
+}
+.duel-receipts .duel-tie {
+  padding-inline: 3px;
+  border-radius: 2px;
+  background: var(--color-lacquer-gold);
+  color: var(--color-bg-deep);
+}
+
 /* ── 破产仪式(S7 #513)第二拍:铭牌墨渍晕开(radial)。径向渐变 fill 引
    BoardFxLayer 单例 defs(#fx-ink-grad),scale 晕开+消散。#885 时长收口:
    keyframe 只管形,全长 FX.inkBloomMs 由 FxLayer 消费点内联注入,清理窗
@@ -948,13 +939,8 @@
   .duel-sign.duel-sign-shaking .duel-sign-face {
     color: transparent;
   }
-  .fx-desk-shake,
-  .fx-desk-shake-blowout {
-    animation: none;
-  }
   .duel-blowout-stroke,
   .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-surface::before,
-  .duel-overlay.duel-blowout::after,
   .duel-seal.duel-seal-pulse::after {
     display: none;
     animation: none;
@@ -1098,5 +1084,120 @@
   }
   .bv-fx-svg .fx-svg-jline-feather {
     opacity: 1;
+  }
+}
+
+/* 待定只描轮廓。命中保留淡线，作废时立即收线。 */
+.fx-strike-ring {
+  stroke: var(--color-gold-bright);
+  stroke-dasharray: 32 12;
+}
+.fx-strike-ring:is([data-stage="shield"], [data-stage="defense"], [data-stage="lowered"]) {
+  stroke: var(--color-danger);
+  stroke-dasharray: none;
+}
+.fx-strike-ring[data-stage="restore"] {
+  stroke: var(--color-money);
+}
+.fx-strike-trace {
+  opacity: 0.38;
+}
+:is(.fx-strike-line, .fx-strike-trace) .fx-svg-jline :is(line, path) {
+  animation: none;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fx-strike-line .fx-svg-jline line {
+    animation: fx-strike-grow var(--fx-strike-grow) var(--ease-out) both;
+  }
+}
+@keyframes fx-strike-grow {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 数字与局部城匾同取城心，互动由下层原城格承接。 */
+.fx-city-delta {
+  pointer-events: none;
+  position: absolute;
+  display: grid;
+  translate: -50% -50%;
+  white-space: nowrap;
+  padding: 0.08em 0.3em;
+  border-radius: 0.25em;
+  background: var(--color-panel);
+  color: var(--color-danger);
+  font: max(58px, calc(11px / var(--bv-world-scale))) / 1.05 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+.fx-city-plaque,
+.fx-capital-shade,
+.fx-city-delta {
+  pointer-events: none;
+  animation: fx-city-linger var(--city-feedback) var(--ease-out) both;
+}
+.fx-capital-shade {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 30%,
+    color-mix(in srgb, var(--color-bg-deep) 47%, transparent) 57%,
+    transparent
+  );
+}
+.fx-city-delta[data-capital] {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  translate: clamp(var(--left-limit), -50%, calc(var(--right-limit) - 100%)) -100%;
+}
+@keyframes fx-city-linger {
+  0%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fx-city-vacated {
+    animation: fx-city-vacate var(--ease-out) both;
+  }
+  .fx-city-plaque [data-city-defense-bar] rect[style] {
+    animation-name: fx-city-fill;
+    animation-timing-function: var(--ease-out);
+  }
+  .fx-city-plaque [data-stage="upgrade"] [data-level-stone]:last-child {
+    animation: fx-city-stone var(--dur-med) var(--ease-out);
+  }
+}
+@keyframes fx-city-vacate {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fx-city-fill {
+  from {
+    width: var(--bar-width);
+    x: var(--bar-x);
+  }
+}
+@keyframes fx-city-stone {
+  from {
+    translate: 0 -3px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-city-delta {
+    animation: none;
   }
 }

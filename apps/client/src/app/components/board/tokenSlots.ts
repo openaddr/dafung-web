@@ -58,7 +58,7 @@ export interface TokenSlot {
   player: BoardPlayer;
   x: number;
   y: number;
-  /** 1=正常,0.15=破产淡出,0=隐藏(未选都)。 */
+  /** 1=正常，0=未选都。破产者由独立的倒旗演出送别。 */
   opacity: number;
   /** #30 行军接管中(强调态:金边拖影 + 落脚指示环)。 */
   marching: boolean;
@@ -84,14 +84,17 @@ export function computeTokenSlots(
 ): TokenSlot[] {
   const slotPlayers = players
     .filter((p) => !o.setupUnselected || p.capitalIndex >= 0)
-    .map((p) => {
-      const startTile = o.skipTokenIds?.has(p.id) ? marchStartTile(p.id) : undefined;
-      return startTile === undefined ? p : { ...p, position: startTile };
+    .flatMap((p) => {
+      if (!o.skipTokenIds?.has(p.id)) return [p];
+      // 起步拍保留原槽。一旦离开，不提前挤动尚未走到的城池里的棋子。
+      const startTile = marchStartTile(p.id);
+      return startTile === undefined ? [] : [{ ...p, position: startTile }];
     });
   const bySlot = tokenSlotGroups(slotPlayers);
 
   const slots: TokenSlot[] = [];
   for (const p of players) {
+    if (p.isBankrupt) continue;
     const mine = p.id === o.mineId;
     const active = p.id === o.activeId;
     if (o.setupUnselected && p.capitalIndex < 0) {
@@ -115,6 +118,7 @@ export function computeTokenSlots(
       // 动画结束 removeMarching 后 React 终态接管,强调态随之自然消退)。
       const mp = marchPos.get(p.id);
       if (!mp) continue;
+      const startTile = marchStartTile(p.id);
       slots.push({
         player: p,
         x: mp.x,
@@ -123,7 +127,9 @@ export function computeTokenSlots(
         marching: true,
         mine,
         active,
-        crowded: false,
+        crowded:
+          startTile !== undefined &&
+          bySlot.get(String(startTile))!.length > TOKEN_SLOT_OFFSETS.length,
       });
       continue;
     }
@@ -134,11 +140,11 @@ export function computeTokenSlots(
       player: p,
       x: pos.x + off.x,
       y: pos.y + off.y,
-      opacity: p.isBankrupt ? 0.15 : 1,
+      opacity: 1,
       marching: false,
       mine,
       active,
-      crowded: !p.isBankrupt && mates !== undefined && mates.length > TOKEN_SLOT_OFFSETS.length,
+      crowded: mates !== undefined && mates.length > TOKEN_SLOT_OFFSETS.length,
     });
   }
   return slots;

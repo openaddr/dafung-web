@@ -49,7 +49,7 @@ function LevelStones({ level }: { level: number }) {
       {Array.from({ length: level }, (_, index) => {
         const x = levelStoneCenter(level, index) - STONE_WIDTH / 2;
         return (
-          <g key={index} transform={`translate(${x} 0)`}>
+          <g key={index} data-level-stone={index + 1} transform={`translate(${x} 0)`}>
             <rect
               x={-0.9}
               y={2}

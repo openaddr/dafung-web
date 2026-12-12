@@ -1,15 +1,25 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
+import { withGlobal } from "@sinonjs/fake-timers";
+import { pendingStrikeCash, strikePlaque } from "@app/fx/city-strike";
+import { RecentBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { present } from "@app/fx/orchestrator";
+import { useFxStore } from "@app/fx/fxStore";
+import { useNetStore } from "@app/store/netStore";
+import { SnapshotEffects } from "@app/net/snapshot-effects";
+import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
+import { setAudio } from "@app/fx/audio";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import { applyCityDamage } from "@dafung/core/engine/defense";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
+  armLanding,
   armPhase,
   giveJinnang,
   grantProperty,
+  pinDice,
   placePlayer,
   setCash,
   setDefense,
@@ -21,6 +31,9 @@ import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "../round-skill-answers";
+import { recordAudio } from "../wiring/record-audio";
+
+afterEach(resetFxOrchestration);
 
 const { board, catalog } = loadMap(guanzhong);
 const JINYANG = "prop-jinyang";
@@ -45,7 +58,7 @@ async function play(engine: GameEngine) {
 it.each([
   { defense: 20, sound: "cityHit", cashAward: 50 },
   { defense: 1, sound: "cityBreach", cashAward: 55 },
-])("火攻把都城防御值从 $defense 扣低时播放 $sound", async ({ defense, sound, cashAward }) => {
+])("火攻把都城防御值从 $defense 扣低，回都只恢复零防", async ({ defense, sound, cashAward }) => {
   const engine = makeEngine();
   engine.beginCapitalSelection();
   while (engine.phase === "Setup")
@@ -60,14 +73,94 @@ it.each([
 
   const command = { type: "useSkill", skillId: "huogong" } as const;
   engine.submitCommand(command);
-  engine.submitCommand({ ...command, targets: [capital] });
-  const calls = await play(engine);
+  const { submit, replica } = watchJinyang(engine);
+  const events = submit({ ...command, targets: [capital] });
+  const sink = createMemorySink();
+  await present(events, sink);
+  const { calls } = sink;
+  if (defense === 1) {
+    const pending = events.filter((event) => event.kind === "strikeResult");
+    expect(pendingStrikeCash({ pending, frame: null }, 1)).toBe(101);
+    const frames = calls.flatMap((call) => (call.op === "siege" ? [call.frame] : []));
+    expect(frames.map(({ stage }) => stage)).toEqual([
+      "source",
+      "card",
+      "target",
+      "defense",
+      "retained",
+      "paid",
+    ]);
+    const retained = frames.find(({ stage }) => stage === "retained")!;
+    expect(strikePlaque({ pending, frame: retained }, capital)).toMatchObject({
+      isCapital: true,
+      ownerGuohao: "蜀",
+      level: 1,
+      defense: 0,
+    });
+    expect(retained.loss).toMatchObject({
+      takeover: null,
+      capitalLoss: { amount: 50, cashAfter: 51, toTreasury: false },
+      rewards: [{ seat: 0, amount: 55 }],
+    });
+    expect(pendingStrikeCash({ pending, frame: retained }, 1)).toBe(51);
+    expect(replica.snapshot.players[1]).toMatchObject({ capitalIndex: capital, cash: 51 });
+    const broadcast = new RecentBroadcast();
+    broadcast.accept({ ...replica.snapshot, board }, replica.snapshot.events, pending);
+    const action = broadcast.store.getState()[0].actions[0];
+    expect(visibleStrikeAction(action, { pending, frame: retained }).receipts).toContainEqual(
+      expect.objectContaining({
+        kind: "city",
+        cash: [{ seat: 1, amount: -50, kind: "capitalLoss", toTreasury: false }],
+      }),
+    );
+  }
   expect(calls.filter((call) => call.op === "sound" || call.op === "cashFly")).toMatchObject([
     { op: "sound", event: sound },
     ...(defense === 1 ? [{ op: "sound", event: "pay" }] : []),
     { op: "cashFly", amount: cashAward, arrivalCues: [{ event: "coin" }] },
   ]);
   expect(engine.findOwner(propertyId)).toBe(engine.players[1]);
+
+  armPhase(engine, { activeIndex: 1, turnPhase: "Roll" });
+  placePlayer(engine, 1, (capital + board.count - 1) % board.count);
+  pinDice(engine, "march", [3]);
+  const returning = watchJinyang(engine);
+  const positions = returning.replica.snapshot.players.map(({ position }) => position);
+  const arrival = returning.submit({ type: "rollAndMove" });
+  const restored = arrival.filter((event) => event.kind === "strikeResult");
+  if (defense === 1) {
+    expect(returning.replica.snapshot.players[1]).toMatchObject({
+      capitalIndex: capital,
+      cash: 1051,
+      properties: [{ propertyId, defense: 40, damageRanking: [] }],
+    });
+    expect(arrival.find((event) => event.kind === "marchReadout")).toMatchObject({
+      readout: { tileIndex: capital, cards: 1, capitalHalt: true },
+    });
+    const state = { ...returning.replica.snapshot, board };
+    const idle = Promise.withResolvers<void>();
+    const fx = new SnapshotEffects(
+      () => state,
+      () => 2,
+      idle.resolve,
+    );
+    try {
+      useNetStore.getState().pushEventBatch(state.events);
+      fx.play(positions);
+      useFxStore.getState().alignStrikes();
+      await idle.promise;
+      expect(useFxStore.getState().strike.frame).toMatchObject({
+        aligned: true,
+        stage: "restore",
+        strike: { tileIndex: capital },
+        loss: { owner: 1, beforeDefense: 0, restored: 40, rankingCleared: true },
+      });
+    } finally {
+      fx.resetEventFace();
+    }
+  } else {
+    expect(restored).toEqual([]);
+  }
 });
 
 it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和座次分银", async () => {
@@ -136,7 +229,7 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
 
 it.each([
   ["扣防", 1, 6, "cityHit"],
-  ["降级", 2, 1, "cityBreach"],
+  ["降级", 3, 1, "cityBreach"],
   ["攻陷", 1, 1, "cityConquest"],
 ] as const)("投石%s播放对应的城池受击声", async (_result, level, defense, sound) => {
   const engine = makeEngine();
@@ -144,12 +237,137 @@ it.each([
   grantProperty(engine, 1, JINYANG, level);
   setDefense(engine, 1, JINYANG, defense);
   giveJinnang(engine, 0, ["投石"]);
-  engine.submitCommand({ type: "useJinnang", cardId: "投石" });
-  engine.submitCommand({ type: "useJinnang", cardId: "投石", targets: [1] });
-
-  const calls = await play(engine);
+  const { submit } = watchJinyang(engine);
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  const playback = submit(card, { ...card, targets: [1] });
+  const sink = createMemorySink();
+  await present(playback, sink);
+  const { calls } = sink;
+  if (level === 3) {
+    const pending = playback.filter((event) => event.kind === "strikeResult");
+    const plaques = calls.flatMap((call) =>
+      call.op === "siege" && call.frame.loss !== null
+        ? [strikePlaque({ pending, frame: call.frame }, 1)]
+        : [],
+    );
+    expect(plaques.slice(0, 3)).toMatchObject([
+      { level: 3, defense: 0 },
+      { level: 2, defense: 0 },
+      { level: 2, defense: 30 },
+    ]);
+  }
   expect(calls.filter((call) => call.op === "sound" && citySounds.has(call.event))).toEqual([
     { op: "sound", event: sound },
+  ]);
+});
+
+it("直接对齐城况时，旁观席仍能看见处变不惊的实际得银", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 2);
+  engine.gainSkill(1, "chubianbujing");
+  giveJinnang(engine, 0, ["投石"]);
+  const { submit, replica } = watchJinyang(engine);
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  const events = submit(card, { ...card, targets: [1] });
+  const sink = createMemorySink();
+  await present(events, sink, { strikeSignal: AbortSignal.abort() });
+  expect(replica.snapshot.players[1].cash).toBe(10010);
+  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+    skillId: "chubianbujing",
+    cash: 10,
+  });
+  expect(sink.calls.some(({ op }) => op === "cashFly")).toBe(false);
+});
+
+function attackJinyang(hand: string[], counter = false) {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
+  engine.submitCommand({ type: "endDecision" });
+  grantProperty(engine, 1, JINYANG, 3);
+  giveJinnang(engine, 1, ["布防"]);
+  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
+  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
+
+  placePlayer(engine, 0, 0);
+  giveJinnang(engine, 0, hand);
+  if (counter) giveJinnang(engine, 1, ["识破诡计"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  return watchJinyang(engine);
+}
+
+function watchJinyang(engine: GameEngine) {
+  const observer = 2;
+  const replica = seatReplicaForTest(engine, observer);
+  const cursors = createExtractCursors();
+  const submit = (...commands: GameCommand[]) => {
+    const before = replica.snapshot;
+    const events = commands.flatMap((command) => {
+      expect(engine.submitCommand(command)).toBeUndefined();
+      return [...engine.gameEvents];
+    });
+    applySeatEventsForTest(replica, engine, observer, events);
+    return extractBatchEvents(
+      { ...replica.snapshot, board },
+      replica.snapshot.events,
+      before.players.map(({ position }) => position),
+      observer,
+      cursors,
+      null,
+      before.pendingReaction,
+    );
+  };
+  return { engine, replica, submit };
+}
+
+it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回填", async (defense) => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
+  grantProperty(engine, 0, JINYANG, 2);
+  setDefense(engine, 0, JINYANG, defense);
+  placePlayer(engine, 0, 1);
+  armLanding(engine, { kind: "OwnProperty", propertyId: JINYANG });
+  giveJinnang(engine, 1, ["修缮"]);
+  const { submit, replica } = watchJinyang(engine);
+  const repair = { type: "useJinnang", cardId: "修缮" } as const;
+  const sink = createMemorySink();
+  const events = submit(
+    { type: "upgradeProperty" },
+    ...(defense === 11 ? [repair, { ...repair, targets: [1] }] : []),
+  );
+  if (defense === 11) {
+    const broadcast = new RecentBroadcast();
+    const pending = events.filter((event) => event.kind === "strikeResult");
+    broadcast.accept({ ...replica.snapshot, board }, replica.snapshot.events, pending);
+    const action = broadcast.store.getState()[0].actions[0];
+    expect(action.receipts.at(-1)).toMatchObject({
+      kind: "notice",
+      text: expect.stringContaining("恢复 9 点"),
+    });
+    expect(visibleStrikeAction(action, { pending, frame: null }).receipts).not.toContainEqual(
+      action.receipts.at(-1),
+    );
+  }
+  await present(events, sink);
+  expect(
+    sink.calls.flatMap((call) =>
+      call.op === "siege" && call.frame.loss !== null ? [call.frame] : [],
+    ),
+  ).toMatchObject([
+    {
+      stage: "upgrade",
+      loss: {
+        beforeLevel: 2,
+        level: 3,
+        beforeDefense: defense,
+        defense: defense === 21 ? 20 : 11,
+        defenseLoss: 0,
+      },
+    },
+    ...(defense === 11
+      ? [{ stage: "restore", loss: { level: 3, beforeDefense: 11, defense: 20, restored: 9 } }]
+      : []),
   ]);
 });
 
@@ -157,19 +375,34 @@ it.each([
   { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: null },
   { cardId: "冲车", shieldLoss: 6, defenseLoss: 3, reward: 15, sound: "cityHit" },
 ])("$cardId 按实际扣盾与扣防播放攻城回执和战报", async (hit) => {
-  const engine = makeEngine();
-  grantProperty(engine, 1, JINYANG, 3);
-  giveJinnang(engine, 1, ["布防"]);
-  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
-  engine.submitCommand({ type: "useJinnang", cardId: "布防" });
-  engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [1] });
-
-  giveJinnang(engine, 0, [hit.cardId]);
-  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  engine.submitCommand({ type: "useJinnang", cardId: hit.cardId });
-  engine.submitCommand({ type: "useJinnang", cardId: hit.cardId, targets: [1] });
-
-  const calls = await play(engine);
+  const { engine, submit } = attackJinyang([hit.cardId]);
+  const play = { type: "useJinnang", cardId: hit.cardId } as const;
+  const sink = createMemorySink();
+  await present(submit(play, { ...play, targets: [1] }), sink);
+  const { calls } = sink;
+  if (hit.cardId === "冲车") {
+    expect(calls.filter((call) => call.op === "cashFly")).toMatchObject([
+      { ...board.positionOf(1), playerId: engine.players[0].id, amount: 15 },
+    ]);
+    expect(
+      calls.flatMap((call) => {
+        if (call.op === "siege") return [call.frame.stage];
+        if (call.op === "sound" || call.op === "cashFly") return [call.op];
+        return [];
+      }),
+    ).toEqual(["source", "card", "target", "sound", "shield", "defense", "cashFly", "paid"]);
+  } else {
+    expect(
+      calls.filter(
+        (call) => call.op === "cashFly" || (call.op === "siege" && call.frame.loss !== null),
+      ),
+    ).toMatchObject([
+      {
+        op: "siege",
+        frame: { stage: "shield", loss: { beforeShield: 6, shield: 3, defense: 20, rewards: [] } },
+      },
+    ]);
+  }
   const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
   const loss = `扣盾 ${hit.shieldLoss} 点，扣防 ${hit.defenseLoss} 点`;
   expect(readout?.filter((entry) => entry.kind === "city")).toMatchObject([
@@ -192,6 +425,201 @@ it.each([
   );
 });
 
+it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连不重播", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
+  engine.submitCommand({ type: "endDecision" });
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 1);
+  applyCityDamage(engine, engine.players[1], JINYANG, 24, engine.players[2]);
+  applyCityDamage(engine, engine.players[1], JINYANG, 14, engine.players[0]);
+  giveJinnang(engine, 0, ["投石"]);
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  engine.submitCommand(card);
+  const seats = engine.players.map((_, seat) => seatReplicaForTest(engine, seat));
+  const positions = seats[2].snapshot.players.map(({ position }) => position);
+  expect(engine.submitCommand({ ...card, targets: [1] })).toBeUndefined();
+  for (const [seat, replica] of seats.entries()) {
+    applySeatEventsForTest(replica, engine, seat);
+    const { events, players } = replica.snapshot;
+    expect(events.find((event) => event.kind === "propertyDamaged")).toMatchObject({
+      seat: 1,
+      sourceSeat: 0,
+      defenseLoss: 2,
+      damageRanking: [
+        { seat: 2, damage: 24 },
+        { seat: 0, damage: 16 },
+      ],
+    });
+    expect(events.find((event) => event.kind === "assetTransferred")).toMatchObject({
+      seat: 1,
+      toSeat: 2,
+      succession: "highestDamage",
+    });
+    expect(players.map((player) => player.cash)).toEqual([10172, 10000, 10108]);
+    expect(players[2].properties).toMatchObject([{ propertyId: JINYANG, level: 1, defense: 40 }]);
+  }
+  const state = { ...seats[2].snapshot, board };
+  const fx = new SnapshotEffects(
+    () => state,
+    () => 2,
+  );
+  const current = () => useFxStore.getState().strike;
+  const receipts = () =>
+    visibleStrikeAction(fx.broadcasts.store.getState()[0].actions[0], current()).receipts.filter(
+      (row) => row.kind === "city",
+    );
+  const sounds = recordAudio();
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    useNetStore.getState().pushEventBatch(state.events);
+    fx.play(positions);
+    expect(receipts()).toEqual([]);
+    expect(strikePlaque(current(), 1)).toMatchObject({ ownerGuohao: "蜀", defense: 2 });
+    await clock.runAllAsync();
+    expect(strikePlaque(current(), 1)).toMatchObject({ ownerGuohao: "吴", level: 1, defense: 40 });
+    expect(receipts()).toMatchObject([{ actorSeat: 0, holding: { seat: 2 }, cash: [] }]);
+    expect([0, 2].map((seat) => pendingStrikeCash(current(), seat))).toEqual([10000, 10000]);
+    const flights = useFxStore.getState().cashFlies;
+    expect(flights).toMatchObject([
+      { ...board.positionOf(1), playerId: state.players[0].id, amount: 172 },
+      { ...board.positionOf(1), playerId: state.players[2].id, amount: 108 },
+    ]);
+    for (const flight of flights) useFxStore.getState().removeCashFly(flight.id)!.onArrival!();
+    await clock.runAllAsync();
+    expect(current().pending).toEqual([]);
+    expect(receipts()).toMatchObject([
+      {
+        cash: [
+          { seat: 0, kind: "damage", amount: 10 },
+          { seat: 0, kind: "conquest", amount: 90 },
+          { seat: 0, kind: "pool", amount: 72 },
+          { seat: 2, kind: "pool", amount: 108 },
+        ],
+      },
+    ]);
+    fx.resetEventFace();
+    for (const flight of flights) flight.onArrival!();
+    await clock.runAllAsync();
+    expect(current()).toEqual({ pending: [], frame: null });
+    expect(sounds).toEqual(["cityConquest", "coin"]);
+  } finally {
+    fx.resetEventFace();
+    clock.uninstall();
+    setAudio(null);
+  }
+});
+
+it("同批连发冲车，先保留初值，主动查阅只吸附至末次实收，旧回调不能改回", async () => {
+  const { submit, replica } = attackJinyang(["冲车", "冲车"]);
+  const before = replica.snapshot;
+  const card = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+  const use = [card, { ...card, targets: [1] }];
+  submit(...use, ...use);
+  const state = { ...replica.snapshot, board };
+  const fx = new SnapshotEffects(
+    () => state,
+    () => 2,
+  );
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  const current = () => useFxStore.getState().strike;
+  const cityReceipts = () =>
+    fx.broadcasts.store
+      .getState()[0]
+      .actions.flatMap((action) =>
+        visibleStrikeAction(action, current()).receipts.filter((row) => row.kind === "city"),
+      );
+  const closeFlight = () => {
+    const [flight] = useFxStore.getState().cashFlies;
+    if (!flight?.onArrival) throw new Error("晋阳冲车缺少归账铜钱");
+    return flight;
+  };
+  try {
+    useNetStore.getState().pushEventBatch(state.events);
+    fx.play(before.players.map(({ position }) => position));
+    expect(state.players[0].cash).toBe(10060);
+    expect(strikePlaque(current(), 1)).toMatchObject({ defense: 20, shieldPoints: 6 });
+    expect(pendingStrikeCash(current(), 0)).toBe(10000);
+    expect(cityReceipts()).toEqual([]);
+    await clock.tickAsync(1000);
+    expect(strikePlaque(current(), 1)).toMatchObject({ defense: 17, shieldPoints: 0 });
+    expect(pendingStrikeCash(current(), 0)).toBe(10000);
+    expect(cityReceipts()).toMatchObject([{ cash: [] }]);
+    const first = closeFlight();
+    expect(first.amount).toBe(15);
+    useFxStore.getState().removeCashFly(first.id);
+    first.onArrival!();
+    await clock.tickAsync(1000);
+    expect(pendingStrikeCash(current(), 0)).toBe(10015);
+    const second = closeFlight();
+    expect(second.amount).toBe(45);
+    useFxStore.getState().alignStrikes();
+    second.onArrival!();
+    first.onArrival!();
+    await clock.tickAsync(1000);
+    expect(cityReceipts()).toMatchObject([{ cash: [{ amount: 45 }] }, { cash: [{ amount: 15 }] }]);
+    expect(useFxStore.getState()).toMatchObject({
+      strike: {
+        pending: [],
+        frame: { stage: "paid", loss: { defense: 8, rewards: [{ amount: 45 }] } },
+      },
+      cashFlies: [],
+    });
+  } finally {
+    fx.resetEventFace();
+    clock.uninstall();
+  }
+});
+
+it.each(["冲车", "投石"])("%s待定仅指向晋阳，识破后原牌作废，没有命中或发银", async (cardId) => {
+  const { submit, replica } = attackJinyang([cardId], true);
+  const card = { type: "useJinnang", cardId, handIndex: 0 } as const;
+  const sink = createMemorySink();
+  await present(submit(card, { ...card, targets: [1] }), sink);
+  expect(sink.calls.filter((call) => call.op === "siege").at(-1)).toMatchObject({
+    frame: { stage: "target", strike: { seat: 0, tileIndex: 1 }, loss: null },
+  });
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    const answer = submit({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      handIndex: 0,
+      cardId: "识破诡计",
+    });
+    const playback = present(answer, sink);
+    await clock.tickAsync(800);
+    await playback;
+    expect(sink.calls.filter((call) => call.op === "siege").at(-1)).toMatchObject({
+      frame: { stage: "voided", loss: null },
+    });
+    await clock.tickAsync(3_000);
+    expect(useFxStore.getState().publicCards?.table).toMatchObject({
+      root: { seat: 0, cardId },
+      targets: { kind: "city", ids: [1] },
+      responses: [{ seat: 1, cardId: "识破诡计" }],
+      stage: "voided",
+    });
+    expect(sink.calls.filter((call) => call.op === "cashFly" || call.op === "sound")).toEqual([
+      { op: "sound", event: "jinnangCountered" },
+    ]);
+    expect(replica.snapshot.players[0].cash).toBe(10000);
+    expect(replica.snapshot.players[1].properties[0]).toMatchObject({
+      defense: 20,
+      shield: { points: 6 },
+    });
+  } finally {
+    clock.uninstall();
+  }
+});
+
 it.each([
   { resolution: "放行", countered: false },
   { resolution: "反识破恢复", countered: true },
@@ -206,7 +634,7 @@ it.each([
 
   const cursors = createExtractCursors();
   function submit(command: GameCommand) {
-    const reaction = engine.pendingReaction?.view ?? null;
+    const reaction = engine.pendingReaction;
     expect(engine.submitCommand(command)).toBeUndefined();
     return extractBatchEvents(engine, engine.gameEvents, undefined, null, cursors, null, reaction);
   }
@@ -218,7 +646,7 @@ it.each([
 
   if (countered)
     submit({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计", handIndex: 0 });
-  const reaction = engine.pendingReaction?.view ?? null;
+  const reaction = engine.pendingReaction;
   const settled = submit(
     countered
       ? { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计", handIndex: 0 }
@@ -305,6 +733,7 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
     cities: [
       {
         tileIndex: 1,
+        actorSeat: 0,
         change: "燃烧到期，2 → 1 级 · 扣防 2 点",
         cash: [{ seat: 0, amount: 10, kind: "damage" }],
       },

@@ -121,6 +121,9 @@ function marchView(ownerSeat: number): ReactionView {
     cardId: "card-fake",
     userSeat: 1,
     ownerSeat,
+    die: 2,
+    totalSteps: 2,
+    path: GUANZHONG.map.board.computePath(3, 1, -1),
     tileIndex: 4,
     windowMs: 8000,
   };
@@ -238,12 +241,8 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
   it("反应窗按本席授权开启", () => {
     const reactionRows = [
       { name: "无挂起窗", view: null as ReactionView | null, queried: false },
-      { name: "锦囊窗·我在被询问集", view: jinnangView([0, 2]), queried: true },
-      { name: "锦囊窗·我不在集", view: jinnangView([1]), queried: false },
-      // 联机脱敏批把非己座位置换为 -1 占位(数量保留):未入座端(mySeat=-1)收到的
-      // 被询问集逐字拷贝后可含 -1,includes(-1) 可为真——钉死基类显式守卫(不靠
-      // 「集合只含真实座位」的推理)。
-      { name: "锦囊窗·被询问集含 -1 匿名占位", view: jinnangView([-1]), queried: false },
+      { name: "锦囊窗·本席受问", view: jinnangView([0]), queried: true },
+      { name: "锦囊窗·本席旁观", view: jinnangView([]), queried: false },
       { name: "行军拦检窗·我是城主", view: marchView(0), queried: true },
       { name: "行军拦检窗·我不是城主", view: marchView(1), queried: false },
     ];
@@ -262,8 +261,6 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
           );
           probe.setDecisionPoint(row.queried ? "反应窗" : null);
           probe.setPending(pending);
-          // 未入座(mySeat=-1)不可操作:基类显式守卫排除——被询问集可含 -1 匿名占位
-          // (脱敏批逐字拷贝,见上行表),includes(-1) 可为真,非「天然不在集内」。
           const expected = row.view != null && row.queried && mySeat >= 0 && !pending;
           expect(probe.interactive).toBe(expected);
         }

@@ -610,12 +610,12 @@ describe("时机框架:效果注册表(行为等价)", () => {
     const p = e.players[0];
     grantSkills(e, 0, ids);
     const cash0 = p.cash;
-    e.dispatchMoment("DieRolled", { subject: 0, die: 6 });
+    e.dispatchMoment("DieRolled", { subject: 0, die: 6, totalSteps: 6 });
     expect(p.cash).toBe(cash0 + 20);
     expect(p.heldSkills[0].lastFiredRound).toBe(e.round); // 生效才记冷却
     e.round += 1;
     const cash1 = p.cash;
-    e.dispatchMoment("DieRolled", { subject: 0, die: 3 });
+    e.dispatchMoment("DieRolled", { subject: 0, die: 3, totalSteps: 3 });
     expect(p.cash).toBe(cash1); // 条件不满足:无现金变化
     expect(p.heldSkills[0].lastFiredRound).toBe(e.round - 1); // 也不记冷却
   });
@@ -857,7 +857,11 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     e.upgradeProperty();
     const pu = entries.filter((x) => x.moment === "PropertyUpgraded");
     expect(pu).toHaveLength(1);
-    expect(pu[0].ctx).toEqual({ subject: e.players.indexOf(mover), propertyId: def.id });
+    expect(pu[0].ctx).toEqual({
+      subject: e.players.indexOf(mover),
+      propertyId: def.id,
+      beforeUpgrade: { level: 1, defense: 40, burning: null },
+    });
     expect(mover.properties.find((h) => h.propertyId === def.id)!.level).toBe(2);
   });
 
@@ -913,7 +917,11 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
       { subject: visitorSeat, ownerSeat, propertyId: def.id, tileIndex: tile.index },
     ]);
     expect(entries.filter((x) => x.moment === "PropertyUpgraded").map((x) => x.ctx)).toEqual([
-      { subject: ownerSeat, propertyId: def.id },
+      {
+        subject: ownerSeat,
+        propertyId: def.id,
+        beforeUpgrade: { level: 1, defense: 40, burning: null },
+      },
     ]);
     expect(entries.filter((x) => x.moment === "TreasureGained").map((x) => x.ctx)).toEqual([
       { subject: visitorSeat, treasureId: "trade-t" },

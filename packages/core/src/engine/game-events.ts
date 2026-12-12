@@ -18,9 +18,10 @@ import type { ChoiceOption } from "./choices";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
-import type { ReactionCardSpend, ReactionView } from "./reaction-window";
+import type { FireWallRange, ReactionCardSpend, ReactionView } from "./reaction-window";
 import type { PindianRoll } from "./pindian";
 import type { MovePath } from "./board";
+import type { CitySuccession } from "./city-conquest";
 import type {
   CityDamageEntry,
   CityDamageImpact,
@@ -32,6 +33,7 @@ import { findHolding } from "./player";
 import { netWorth } from "./networth";
 import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
 import {
+  nextExploration,
   seatHoldingOf,
   seatTreasureOf,
   type SeatHolding,
@@ -108,10 +110,11 @@ export interface GameOverBody {
   reason: VictoryReason;
   statistics: MatchStatistics | null;
 }
-/** 掷骰事件记录实际骰面。锦囊与技能的步数加成随后计入行军路径。 */
+/** 原骰与含锦囊、技能加成的计划总步数。提前止步不改计划。 */
 export interface DiceRolledBody {
   kind: "diceRolled";
   die: number;
+  totalSteps: number;
 }
 /** 行军落格(落位/拦停止步;驻跸走 capitalHalt)。path=本次行军的
  *  MovePath 摘要(#385:纯数据序列化友好,随事件走——fx 按事件内路径播动画,合并
@@ -156,6 +159,7 @@ export interface PropertyBoughtBody {
 /** 城池升级(扩军/公道买卖成交两路;newLevel=变更后等级)。 */
 export interface PropertyUpgradedBody {
   kind: "propertyUpgraded";
+  previous: import("./economy").BeforeUpgrade;
   propertyId: string;
   newLevel: number;
   holding: SeatHolding;
@@ -163,6 +167,9 @@ export interface PropertyUpgradedBody {
 /** 实扣护盾与防御值和结算后的持有状态。seat 为受击城主。 */
 export interface PropertyDamagedBody {
   kind: "propertyDamaged";
+  /** 实际来源，包括己城误伤和已出局的施火者。无来源的伤害为 null。 */
+  sourceSeat: number | null;
+  previousBurning: CityBurning | null;
   propertyId: string;
   previousLevel: number;
   previousDefense: number;
@@ -174,12 +181,17 @@ export interface PropertyDamagedBody {
   /** 护盾吸收全部伤害时无城损。 */
   impact: CityDamageImpact | null;
   origin: CityDamageOrigin;
+  /** 同一张火烧连营的所有命中共用施放编号，包括只扣盾的城。 */
+  fireWallSeq?: number;
   burning: CityBurning | null;
   damageRanking: readonly CityDamageEntry[];
 }
 /** seat 为当前城主，defense 为结算后的防御值，delta 为实际恢复量。 */
 export interface PropertyDefenseRestoredBody {
   kind: "propertyDefenseRestored";
+  level: number;
+  shieldPoints: number;
+  burning: CityBurning | null;
   propertyId: string;
   defense: number;
   delta: number;
@@ -234,12 +246,16 @@ export interface CashChangedBody {
   kind: "cashChanged";
   delta: number;
   reason: string;
+  /** 都城补给与逐城守城收益各笔入账后、派发得银时机前的余额。 */
+  cashAfter?: number;
   counterpartSeat?: number;
   cityReward?: CityRewardReceipt;
-  /** 都城攻陷实扣的城池与无合格分银者时的去向。 */
-  cityCashLoss?: { propertyId: string; toTreasury: boolean };
+  /** 都城攻陷实扣的城池、去向与派发失银时机前的余额。 */
+  cityCashLoss?: { propertyId: string; toTreasury: boolean; cashAfter: number };
   /** 轮末守城收益所属的城池，接收者随 seat。 */
   cityIncomePropertyId?: string;
+  /** 本轮最后一笔非零守城收益，跨批时也能确定归账拍。 */
+  lastCityIncome?: boolean;
 }
 /** 公开探宝结算。获得珍宝仍由 treasureGained 落账。 */
 export interface TreasureExploredBody {
@@ -260,6 +276,11 @@ export interface TreasureSoldBody {
   kind: "treasureSold";
   treasureId: string;
   amount: number;
+}
+/** 城主确认不交易。没有选宝或报价信息。 */
+export interface TreasureTradeSkippedBody {
+  kind: "treasureTradeSkipped";
+  propertyId: string;
 }
 /** 挂债后卖家的一件公开持有珍宝已离手。 */
 export interface TreasureReservedBody {
@@ -308,13 +329,12 @@ export interface BankruptcySweptBody {
   creditor: { seat: number; cashAfter: number; treasures: SeatTreasure[] } | null;
 }
 /** 城池易主，seat 为原城主；toSeat 为接手者，null 表示回无主。 */
-export interface AssetTransferredBody {
+export type AssetTransferredBody = {
   kind: "assetTransferred";
   propertyId: string;
   toSeat: number | null;
   holding: SeatHolding | null;
-  conquest?: CityDamageOrigin;
-}
+} & ({ conquest?: never } | { conquest: CityDamageOrigin; succession: CitySuccession });
 /** 玩家习得一项技能，可在同次结算中换下一项旧技。 */
 export interface SkillGainedBody {
   kind: "skillGained";
@@ -387,6 +407,8 @@ export interface JinnangAnnouncedBody {
   targetSeats: number[];
   /** 城目标锦囊公布目标城格，空数组表示本次没有受影响的城格。 */
   targetTiles?: number[];
+  /** 火源独立于受击清单，火源无主或全免伤时仍有值。 */
+  fireWall?: FireWallRange;
 }
 /** 回合开始或出牌结算完成后的权威相位。 */
 export interface JinnangPhaseResumedBody {
@@ -399,16 +421,16 @@ export interface ReactionOpenedBody {
   seq: number;
   view: ReactionView;
 }
-/** 响应窗应答。选择用牌时携带所选锦囊。 */
-export interface ReactionAnsweredBody {
-  kind: "reactionAnswered";
-  use: boolean;
-  cardId?: string;
-  /** 本席选用的手牌位置。 */
-  handIndex?: number;
-  /** 最终应答随附实际离手的反应锦囊。此窗无人出牌时为空数组。 */
-  spentCards?: ReactionCardSpend[];
-}
+/** 权威与应答席记录实际提交。其他席只收匿名收窗事件，空清单表示无人出牌。 */
+export type ReactionAnsweredBody =
+  | {
+      kind: "reactionAnswered";
+      use: boolean;
+      cardId?: string;
+      handIndex?: number;
+      spentCards?: ReactionCardSpend[];
+    }
+  | { kind: "reactionAnswered"; spentCards: ReactionCardSpend[] };
 /** 公开拼点结算，包含本次各参与座位的点数及胜者；平局 winnerSeat=null。
  *  用于决胜拼点。 */
 export interface DuelResolvedBody {
@@ -477,6 +499,7 @@ export type GameEventBody =
   | TreasureExploredBody
   | TreasureGainedBody
   | TreasureSoldBody
+  | TreasureTradeSkippedBody
   | TreasureReservedBody
   | TreasureReturnedToDeckBody
   | TreasureTradedBody
@@ -539,6 +562,7 @@ export const GAME_EVENT_KINDS = [
   "treasureExplored",
   "treasureGained",
   "treasureSold",
+  "treasureTradeSkipped",
   "treasureReserved",
   "treasureReturnedToDeck",
   "treasureTraded",
@@ -572,6 +596,7 @@ export const GAME_EVENT_KINDS = [
  *  双向事件的对手座走专属字段)。时刻戳在此统一盖章。 */
 export function emitGameEvent(g: GameEngine, seat: number | null, body: GameEventBody): void {
   const event: GameEvent = { ...body, seat, round: g.round, turn: g.turnNumber };
+  g.lastExploration = nextExploration(g.lastExploration, event);
   recordMatchEvent(g, event);
   g.gameEvents.push(event);
 }
@@ -627,6 +652,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
   DieRolled: (_g, ctx) => ({
     kind: "diceRolled",
     die: requireMomentField(ctx.die, "DieRolled.die"),
+    totalSteps: requireMomentField(ctx.totalSteps, "DieRolled.totalSteps"),
   }),
   CapitalHalt: (g, ctx) => ({
     kind: "capitalHalt",
@@ -652,6 +678,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     if (holding == null) throw new Error(`事件产出:城 ${propertyId} 无归属持有(数据 bug)`);
     return {
       kind: "propertyUpgraded",
+      previous: requireMomentField(ctx.beforeUpgrade, "PropertyUpgraded.beforeUpgrade"),
       propertyId,
       newLevel: holding.level,
       holding: seatHoldingOf(holding),
@@ -679,6 +706,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     ...(ctx.reaction === true ? { reaction: true } : {}),
     targetSeats: [...requireMomentField(ctx.targetSeats, "JinnangAnnounced.targetSeats")],
     ...(ctx.targetTiles === undefined ? {} : { targetTiles: [...ctx.targetTiles] }),
+    ...(ctx.fireWall === undefined ? {} : { fireWall: structuredClone(ctx.fireWall) }),
   }),
 };
 

@@ -7,7 +7,12 @@ import {
 import type { GameEvent, GameEventBody } from "../engine/game-events";
 import { netWorth } from "../engine/networth";
 import { applySkillGain, heldSkillOf } from "../engine/held-skills";
-import type { SeatHolding, SeatPlayer, SeatSnapshot } from "./seat-record";
+import {
+  nextExploration,
+  type SeatHolding,
+  type SeatPlayer,
+  type SeatSnapshot,
+} from "./seat-record";
 
 function holdingOf(player: SeatPlayer, propertyId: string): SeatHolding {
   const holding = player.properties.find((city) => city.propertyId === propertyId);
@@ -60,6 +65,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
     if (!Object.hasOwn(EVENT_TIERS, event.kind)) continue;
     next.round = event.round;
     next.turnNumber = event.turn;
+    next.lastExploration = nextExploration(next.lastExploration, event);
     next.events.push(event.kind === "peekApplied" ? { ...event, hand: [] } : event);
     switch (event.kind) {
       case "gameStarted":
@@ -237,20 +243,23 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       case "reactionOpened":
         eventSeat(players, event);
+        if (event.view.kind === "march") next.lastMove = event.view.path;
         next.pendingReaction = { seq: event.seq, view: event.view, answers: [] };
         break;
       case "reactionAnswered": {
         const pending = next.pendingReaction;
         if (pending === null) throw new Error("事件消费:反应应答缺少开窗公告");
-        const { use, cardId, handIndex, spentCards } = event;
-        pending.answers.push({
-          seat: eventSeat(players, event),
-          use,
-          ...(cardId === undefined ? {} : { cardId }),
-          ...(handIndex === undefined ? {} : { handIndex }),
-        });
-        if (spentCards !== undefined) {
-          for (const card of spentCards)
+        if ("use" in event) {
+          const { use, cardId, handIndex } = event;
+          pending.answers.push({
+            seat: eventSeat(players, event),
+            use,
+            ...(cardId === undefined ? {} : { cardId }),
+            ...(handIndex === undefined ? {} : { handIndex }),
+          });
+        }
+        if (event.spentCards !== undefined) {
+          for (const card of event.spentCards)
             consumeCard(
               next,
               eventSeatPlayer(players, card.seat, event.kind),

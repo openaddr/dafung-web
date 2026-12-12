@@ -5,6 +5,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 
 export type BroadcastResponse =
   | { kind: "played" | "restored"; seat: number; cardId: string }
@@ -69,7 +70,9 @@ export function formatBroadcastNotice(
         event.interceptedBy.seat,
       );
     case "propertyDefenseRestored":
-      return notice(`「${city(event.propertyId)}」恢复 ${event.delta} 点防御值`);
+      return notice(
+        `「${city(event.propertyId)}」恢复 ${event.delta} 点防御值${event.damageRanking?.length === 0 ? "，清空伤害排行榜" : ""}`,
+      );
     case "propertyShieldChanged":
       return notice(`「${city(event.propertyId)}」${formatCityShieldChange(event)}`);
     case "cashChanged": {
@@ -94,17 +97,25 @@ export function formatBroadcastNotice(
         figure: { kind: "money", amount: delta },
       };
     }
+    case "treasureTradeSkipped":
+      return notice(`${city(event.propertyId)} · 不交易`, actor());
     case "treasureReturnedToDeck":
       return notice(`「${event.treasure.name}」回归珍宝牌堆`);
     case "treasureStolen":
       return notice(`窃得${name(event.victimSeat)}的「${event.treasureName}」`, actor());
     case "assetLiquidated": {
       const seat = actor();
+      const { asset } = event;
+      const sold =
+        asset.kind === "property" ? city(asset.id) : treasureCatalogEntryOf(asset.id).name;
+      const title = `变卖「${sold}」`;
       return {
-        ...notice("变卖资产", seat, `${name(seat)} 变卖资产 +${formatMoney(event.amount)}`),
+        ...notice(title, seat, `${name(seat)} ${title} +${formatMoney(event.amount)}`),
         figure: { kind: "money", amount: event.amount },
       };
     }
+    case "playerBankrupt":
+      return notice("破产出局", actor());
     case "jinnangAnnounced":
       return notice(`打出「${event.cardId}」`, actor());
     case "skillActivated":

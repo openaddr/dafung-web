@@ -26,12 +26,10 @@ export function MapStrip({ mapSource, selectedMapId, onSelect }: MapStripProps) 
 
     const reveal = () => {
       const start = card.offsetLeft;
-      if (
-        start < strip.scrollLeft ||
-        start + card.offsetWidth > strip.scrollLeft + strip.clientWidth
-      ) {
-        strip.scrollLeft = start;
-      }
+      const end = start + card.offsetWidth;
+      if (start < strip.scrollLeft) strip.scrollLeft = start;
+      else if (end > strip.scrollLeft + strip.clientWidth)
+        strip.scrollLeft = end - strip.clientWidth;
     };
     reveal();
     const observer = new ResizeObserver(reveal);

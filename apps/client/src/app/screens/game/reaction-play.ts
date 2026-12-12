@@ -54,28 +54,27 @@ function reactionAnnouncement(
   };
   const { kind, ids } = view.targets;
   const label = kind === "city" ? cityName : seatLabel;
+  const objects = ids.map(label).join("、");
+  const fireRange =
+    view.targets.kind === "city" && view.targets.fireWall !== undefined
+      ? `火源 ${cityName(view.targets.fireWall.sourceTileIndex)} · 受击城 ${objects}`
+      : null;
   if (view.counter != null) {
     const { rootCardId, rootUserSeat, negatesRoot } = view.counter;
-    const objects = ids.map(label).join("、");
+    const range = fireRange ?? objects;
     const root = `${seatLabel(rootUserSeat)} 的「${rootCardId}」`;
     return {
       ...announcement,
-      range: `${negatesRoot ? "识破" : "恢复"} ${root}${objects ? ` · ${objects}` : ""}`,
+      range: `${negatesRoot ? "识破" : "恢复"} ${root}${range ? ` · ${range}` : ""}`,
     };
   }
+  if (kind === "city") return { ...announcement, range: fireRange ?? `目标城 ${objects}` };
   const card = jinnangCardOf(view.cardId);
-  if (kind === "city") {
-    const range = card.effect.kind === "fireWall" ? "受击城" : "目标城";
-    return { ...announcement, range: `${range} ${ids.map(label).join("、")}` };
-  }
   if (card.targetDomain === "all-others")
     return { ...announcement, range: `影响 ${ids.length} 位玩家` };
   return {
     ...announcement,
-    range:
-      ids.length === 1 && ids[0] === view.userSeat
-        ? "影响自身"
-        : `影响 ${ids.map(label).join("、")}`,
+    range: ids.length === 1 && ids[0] === view.userSeat ? "影响自身" : `影响 ${objects}`,
   };
 }
 
@@ -99,42 +98,28 @@ export function reactionDiagnostics(
 export function useReactionPlay(
   seatView: SeatInteractionView<GameSnapshot>,
   board: Board,
-  hand: readonly string[],
   act: (intent: SeatIntent) => SeatIntentResult,
   controller: GameController,
   pending: boolean,
 ) {
-  const [submitted, setSubmitted] = useState<{
-    point: string;
-    view: typeof seatView;
-    hand: typeof hand;
-  } | null>(null);
+  const [submitted, setSubmitted] = useState<string | null>(null);
   const { decisionPoint } = seatView;
-  const receipt = submitted === null ? null : controller.decisionReceiptAt(submitted.point);
-  // 事件与回执都可能先到。原窗仍有效时，受理回执也要等到权威应答或换步。
-  const retained =
-    submitted !== null &&
-    (receipt === "pending" ||
-      (receipt === "accepted" &&
-        decisionPoint === submitted.point &&
-        seatView.reaction?.answered === false))
-      ? submitted
-      : null;
+  const receipt = submitted === null ? null : controller.decisionReceiptAt(submitted);
+  // 回执先到则等原窗推进。事件先到只保留提交提示，新授权随到随用。
+  const awaitingReceipt =
+    seatView.snapshot.phase === "Playing" &&
+    !seatView.autopilotOn &&
+    (decisionPoint === null || decisionPoint === submitted) &&
+    (receipt === "pending" || (receipt === "accepted" && decisionPoint === submitted));
   useLayoutEffect(() => {
-    if (submitted !== null && retained === null) setSubmitted(null);
-  }, [submitted, retained]);
+    if (!awaitingReceipt) setSubmitted(null);
+  }, [awaitingReceipt]);
 
-  const play = reactionPlay(
-    retained?.view ?? seatView,
-    board,
-    act,
-    pending || retained !== null,
-    () => {
-      if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
-        setSubmitted({ point: decisionPoint, view: seatView, hand });
-    },
-  );
-  return { ...play, cards: retained?.hand ?? hand, awaitingReceipt: retained !== null };
+  const play = reactionPlay(seatView, board, act, pending, () => {
+    if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
+      setSubmitted(decisionPoint);
+  });
+  return { ...play, awaitingReceipt };
 }
 
 function reactionPlay(
@@ -162,8 +147,10 @@ function reactionPlay(
   const canAnswer = () => canRespond && !pending && performance.now() < deadlineAt;
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
     if (!canAnswer()) return;
-    getAudio().stop("reaction", "fade");
-    if (act({ type }).status === "submitted") onSubmit();
+    if (act({ type }).status === "submitted") {
+      getAudio().stop("reaction", "fade");
+      onSubmit();
+    }
   };
 
   return {

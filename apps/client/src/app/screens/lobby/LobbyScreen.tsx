@@ -24,10 +24,7 @@ import { LobbyRoomSeats } from "./LobbyRoomSeats";
 import { LobbyStartActions } from "./LobbyStartActions";
 import { LID } from "./testids";
 import { useLobbyStart } from "./use-lobby-start";
-// W2:大厅局部动画(座位点亮 keyframe 定义在此,见文件内注释)
 import "./lobby.css";
-// S1(#34):大厅卡片入场复用现成卷轴展开动画(0.35s;reduced-motion 由 app.css 全局兜层瞬时化)
-import "@app/screens/game/scroll/scroll.css";
 
 interface LobbyScreenProps {
   /** 退出联机回设置屏(接线方负责销毁 controller 与清 store)。 */
@@ -209,12 +206,12 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
     >
       <ConnectionBanner onReconnect={reconnect} onExit={onExit} />
       <BackgroundMusic scene="room" active={ready} />
-      <section className="lobby-room scroll-anim-unroll note-card">
+      <section className="lobby-room note-card">
         <header className="lobby-room-header">
           <h1 className="font-title text-2xl text-gold-bright">联机大厅</h1>
           <div className="min-w-0 wrap-anywhere text-right font-wenkai text-sm text-paper-dim">
             当前地图
-            <span data-testid={LID.mapName} className="ml-2 text-paper">
+            <span key={mapId} data-testid={LID.mapName} className="setup-readout ml-2 text-paper">
               {mapName ?? "未选择"}
             </span>
             {/* 自定义目标只来自本座的建房请求。重进和来宾可读取地图预设。 */}

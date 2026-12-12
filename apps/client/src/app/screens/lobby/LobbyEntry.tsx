@@ -30,7 +30,7 @@ const secondaryButton = `${buttonSkin} note-btn min-h-(--touch-target) min-w-(--
 const inputSkin =
   "min-h-(--touch-target) w-full min-w-0 rounded-[3px] border border-paper/30 bg-bg px-2.5 font-wenkai text-base tabular-nums text-paper aria-invalid:border-danger";
 const targetOptionSkin =
-  "inline-flex min-h-(--touch-target) items-center rounded-[5px] border border-paper/25 bg-bg/60 px-3 font-brush text-sm text-paper-dim data-checked:border-gold data-checked:bg-gold/25 data-checked:text-paper data-disabled:opacity-40";
+  "inline-flex min-h-(--touch-target) items-center rounded-[5px] border border-paper/25 bg-bg/60 px-3 font-brush text-sm text-paper-dim transition-colors duration-(--dur-fast) ease-(--ease-out) data-checked:border-gold data-checked:bg-gold/25 data-checked:text-paper data-disabled:opacity-40";
 const TARGET_MAX = 99_999_999;
 const targetExamples = TARGET_OPTIONS.map(
   ({ label, value }) => `${label} ${formatMoney(value)}`,
@@ -113,38 +113,40 @@ function CreateRoomForm({ busy, onCreate }: Pick<LobbyEntryProps, "busy" | "onCr
               </Radio.Root>
             </RadioGroup>
           </div>
-          {custom && (
-            <label className="flex items-center gap-2 text-sm text-paper">
-              <span className="sr-only">自定义目标身价（两）</span>
-              <Input
-                data-testid={LID.target}
-                value={target}
-                onInput={(event) => {
-                  setTarget(event.currentTarget.value);
-                  setTargetError(null);
-                }}
-                onBlur={() => setTargetError(validateTarget(target))}
-                required
-                inputMode="numeric"
-                enterKeyHint="go"
-                aria-invalid={targetError !== null}
-                aria-describedby={targetHelpId}
-                placeholder="输入目标身价"
-                className={inputSkin}
-              />
-              <span aria-hidden="true">两</span>
-            </label>
-          )}
-          <div id={targetHelpId} className="min-h-[18px] text-xs text-paper-dim">
-            {custom && targetError !== null ? (
-              <p role="alert" className="text-danger">
-                {targetError}
-              </p>
-            ) : custom ? (
-              `填正整数，可参考${targetExamples}。`
-            ) : (
-              "进房后选图，内置地图默认采用标准局目标。"
+          <div className="flex min-h-12 items-center gap-2">
+            {custom && (
+              <label className="flex w-32 shrink-0 items-center gap-2 text-sm text-paper">
+                <span className="sr-only">自定义目标身价（两）</span>
+                <Input
+                  data-testid={LID.target}
+                  value={target}
+                  onInput={(event) => {
+                    setTarget(event.currentTarget.value);
+                    setTargetError(null);
+                  }}
+                  onBlur={() => setTargetError(validateTarget(target))}
+                  required
+                  inputMode="numeric"
+                  enterKeyHint="go"
+                  aria-invalid={targetError !== null}
+                  aria-describedby={targetHelpId}
+                  placeholder="输入目标身价"
+                  className={inputSkin}
+                />
+                <span aria-hidden="true">两</span>
+              </label>
             )}
+            <div id={targetHelpId} className="min-h-[18px] text-xs text-paper-dim">
+              {custom && targetError !== null ? (
+                <p role="alert" className="text-danger">
+                  {targetError}
+                </p>
+              ) : custom ? (
+                `填正整数，可参考${targetExamples}。`
+              ) : (
+                "进房后选图，内置地图默认采用标准局目标。"
+              )}
+            </div>
           </div>
           <Button type="submit" data-testid={LID.create} disabled={busy} className={primaryButton}>
             创建房间
@@ -330,7 +332,7 @@ export function LobbyEntry({
       >
         联机对局
       </h1>
-      <div className="scroll-anim-unroll note-card @container flex flex-col gap-2 rounded-[8px] px-4 py-3">
+      <div className="note-card @container flex flex-col gap-2 rounded-[8px] px-4 py-3">
         <div className="grid gap-4 @xl:grid-cols-2">
           <CreateRoomForm busy={busy} onCreate={onCreate} />
           <JoinRoomForm busy={busy} lastRoom={lastRoom} onJoin={onJoin} />

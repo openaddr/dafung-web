@@ -1,3 +1,4 @@
+import { rgba, Theme } from "@dafung/core/engine/theme";
 import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox } from "./city-art";
 import { CITY_ART_BOX, TILE_SCALE, cityOpacity, type CityScene } from "./city-scene";
 import type { ViewBox, fitBoardViewport } from "./board-viewport";
@@ -245,6 +246,26 @@ export function paintBoard(
     viewport.x * xRatio,
     viewport.y * yRatio,
   );
+  // 火源到范围末端沿环道铺在城楼下方，与台基同拍提交，保留无主、免伤的途经格。
+  const source = cities.findIndex(({ state }) => state.firePreview !== null && state.isCityPicked);
+  if (source >= 0) {
+    const start = cities[source].tile.position;
+    context.save();
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    for (let offset = 1; offset < cities.length; offset++) {
+      const { state, tile } = cities[(source + offset) % cities.length];
+      if (state.firePreview === null) break;
+      context.lineTo(tile.position.x, tile.position.y);
+    }
+    context.strokeStyle = rgba(Theme.cityArt.firePlinthEdge);
+    context.lineWidth = 18;
+    context.stroke();
+    context.strokeStyle = rgba(Theme.cityArt.firePlinth);
+    context.lineWidth = 9;
+    context.stroke();
+    context.restore();
+  }
   const box = CITY_ART_BOX;
   const focused = cities.some(({ state }) => state.isCityTarget);
   for (const [index, city] of cities.entries()) {

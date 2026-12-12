@@ -7,7 +7,12 @@ import {
   placePlayer,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import { submissionMsg, type EventBatchMsg, type ServerMsg } from "@dafung/core/protocol/wire";
+import {
+  submissionMsg,
+  type EventBatchMsg,
+  type ServerMsg,
+  type SubmissionResultMsg,
+} from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
@@ -21,11 +26,7 @@ function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
     message.type === "events" && message.events.some((event) => event.kind === kind);
 }
 
-function answerFrame(seat: number) {
-  return (message: ServerMsg): message is EventBatchMsg =>
-    message.type === "events" &&
-    message.events.some((event) => event.kind === "reactionAnswered" && event.seat === seat);
-}
+const answered = eventFrame("reactionAnswered");
 
 async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
   expect(player.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
@@ -55,8 +56,8 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   await playLevy(shu, wu, wei);
   expect(shu.view.reaction).toMatchObject({ playable: [], canRespond: false });
   expect(shu.view.decisionOptions).toBeUndefined();
-  expect(shu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [-1, -1] });
-  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [1, -1] });
+  expect(shu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [] });
+  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [1] });
   expect(wu.view.reaction).toMatchObject({
     playable: [
       { cardId: "识破诡计", handIndex: 0 },
@@ -101,12 +102,20 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   expect(wei.view.decisionPoint).toBe(submission.decisionPoint);
   const firstPlay = submissionMsg(submission);
   weiWire.sendRaw(firstPlay);
-  const firstReceipt = await wei.readUntil(receiptFor(submission.submissionId), "魏的首次回执");
-  expect(firstReceipt).toMatchObject({ outcome: "accepted" });
-  const otherAnswer = await wu.readUntil(answerFrame(2), "吴收到魏的应答进度");
-  expect(otherAnswer.events.find((event) => event.kind === "reactionAnswered")).not.toHaveProperty(
-    "handIndex",
+  const firstReceipt = await weiWire.waitFor(
+    receiptFor(submission.submissionId),
+    "魏的首次回执",
+    5000,
   );
+  expect(firstReceipt).toMatchObject({ outcome: "accepted" });
+  expect(firstReceipt).not.toHaveProperty("logOffset");
+  await wei.readUntil(answered, "魏收到自己的应答");
+  expect(wei.view.decisionPoint).toBeNull();
+  expect(wei.view.reaction).toMatchObject({
+    answered: true,
+    canRespond: false,
+    deadlineAt: rootDeadline,
+  });
   expect(wei.view.snapshot.pendingReaction?.answers).toMatchObject([
     { seat: 2, use: true, handIndex: 2 },
   ]);
@@ -115,17 +124,18 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   await room.advance(125);
   await wu.connect(await room.socket(1));
   expect(wu.view.reaction?.deadlineAt).toBe(rootDeadline);
-  expect(wu.view.snapshot.pendingReaction?.answers).toEqual([
-    { seat: 2, use: true, cardId: "识破诡计" },
-  ]);
+  expect(wu.view.snapshot.pendingReaction?.answers).toEqual([]);
+  expect(JSON.stringify(wu.view.snapshot.log)).not.toMatch(
+    /respondReaction|reactionRespond|queried/,
+  );
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(wu.view.reaction).toMatchObject({ selectedCard: { handIndex: 2 }, canConfirm: true });
   expect(wu.view.snapshot.players[1].jinnangHand).toEqual(twoCounters);
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const [publicClose, ownClose] = await Promise.all([
-    shu.readUntil(answerFrame(1), "蜀收到吴的应答与反识破"),
-    wu.readUntil(answerFrame(1), "吴收窗并扣右侧牌"),
-    wei.readUntil(answerFrame(1), "魏收窗并保留牌序"),
+    shu.readUntil(answered, "蜀收到吴的应答与反识破"),
+    wu.readUntil(answered, "吴收窗并扣右侧牌"),
+    wei.readUntil(answered, "魏收窗并保留牌序"),
   ]);
   expect(publicClose.events.find((event) => event.kind === "reactionAnswered")).toMatchObject({
     spentCards: [{ seat: 1, cardId: "识破诡计" }],
@@ -157,7 +167,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const continued = await Promise.all(
-    [shu, wu, wei].map((peer) => peer.readUntil(answerFrame(0), "蜀反识破")),
+    [shu, wu, wei].map((peer) => peer.readUntil(answered, "蜀反识破")),
   );
   for (const frame of continued) {
     expect(frame.events).toContainEqual(
@@ -198,6 +208,14 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   expect(wuRulings).toEqual(shuRulings);
   expect(weiRulings).toEqual(shuRulings);
   for (const peer of [shu, wu, wei]) {
+    expect(JSON.stringify(peer.view.snapshot.log)).not.toMatch(
+      /respondReaction|reactionRespond|reactionCounterReturn|queried/,
+    );
+    expect(
+      peer.queries.warReport
+        .filter(({ brief }) => brief.includes("打出【识破诡计】,应对"))
+        .map(({ player }) => player),
+    ).toEqual(["吴", "蜀"]);
     expect(peer.view.snapshot.players.map((player) => player.cash)).toEqual([
       cash[0] + 40,
       cash[1] - 20,
@@ -212,7 +230,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
 it.each([
   ["取消整张并保留既有燃烧", false],
   ["反识破恢复整张的扣防与续火", true],
-] as const)("火烧连营%s，两席按权威结果同步", async (_description, restore) => {
+] as const)("火烧连营%s，出牌者、应答者和旁观者按权威结果同步", async (_description, restore) => {
   const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
     grantProperty(game, 1, "prop-jinyang", 1);
     grantProperty(game, 0, "prop-liaodong", 1);
@@ -257,20 +275,43 @@ it.each([
     1_000,
   );
   expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+  const wei = new HeadlessPlayer(room.id, 2);
+  await wei.connect(await room.socket(2));
+  peers.push(wei);
+  expect(wei.view.snapshot.pendingJinnang).toBeNull();
+  expect(wei.view.snapshot.pendingReaction).toBeNull();
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  await Promise.all(peers.map((peer) => peer.readUntil(eventFrame("reactionOpened"), "火烧开窗")));
-  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({
-    targets: { kind: "city", ids: [1, 2, 3] },
-  });
+  const targets = {
+    kind: "city",
+    ids: [1, 2, 3],
+    fireWall: { sourceTileIndex: 1, ownerSeats: [1, 2, 0], ownTiles: [3] },
+  };
+  for (const peer of peers) {
+    const frame = await peer.readUntil(eventFrame("reactionOpened"), "火烧开窗");
+    const announcement = frame.events.find(({ kind }) => kind === "jinnangAnnounced");
+    expect(announcement).toMatchObject({ fireWall: targets.fireWall, targetTiles: targets.ids });
+    if (peer !== shu) expect(announcement).not.toHaveProperty("handIndex");
+    expect(peer.view.snapshot.pendingReaction?.view).toMatchObject({
+      targets,
+      queriedBySeat: peer === wu ? [1] : [],
+    });
+    expect(holdings(peer)).toEqual(before);
+  }
   expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
 
   if (restore) {
-    await Promise.all(peers.map((peer) => peer.readUntil(answerFrame(1), "吴扣牌并开反识破窗")));
+    await Promise.all(peers.map((peer) => peer.readUntil(answered, "吴扣牌并开反识破窗")));
     expect(shu.view.snapshot.pendingReaction?.view).toMatchObject({
       userSeat: 1,
       counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });
+    await wei.connect(await room.socket(2));
+    for (const peer of peers)
+      expect(peer.view.snapshot.pendingReaction?.view).toMatchObject({
+        targets,
+        queriedBySeat: peer === shu ? [0] : [],
+      });
     expect(holdings(shu)).toEqual(before);
     expect(shu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
     expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
@@ -374,31 +415,33 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
 
   await playLevy(shu, wu, wei);
   expect(wei.act({ type: "muteReactions" })).toEqual({ status: "submitted" });
-  const [first, firstReceipt] = await Promise.all([
-    wu.readUntil(answerFrame(2), "魏以不用应答首窗"),
-    wei.readUntil(receipt, "首窗普通不出回执"),
-  ]);
+  const firstReceipt = await weiWire.waitFor<SubmissionResultMsg>(
+    receipt,
+    "首窗普通不出回执",
+    5000,
+  );
+  const first = await wei.readUntil(answered, "魏以不用应答首窗");
   expect(first.events.find((event) => event.kind === "reactionAnswered")).toMatchObject({
     seat: 2,
     use: false,
   });
   expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await shu.readUntil(answerFrame(1), "蜀恢复出牌");
+  await shu.readUntil(answered, "蜀恢复出牌");
 
   await playLevy(shu, wu, wei);
-  const [second, secondReceipt] = await Promise.all([
-    wu.readUntil(answerFrame(2), "魏自动以不用应答续窗"),
-    wei.readUntil(receipt, "后续窗普通不出回执"),
-  ]);
+  const secondReceipt = await weiWire.waitFor<SubmissionResultMsg>(
+    receipt,
+    "后续窗普通不出回执",
+    5000,
+  );
+  const second = await wei.readUntil(answered, "魏自动以不用应答续窗");
   expect(second.events.filter((event) => event.kind === "reactionAnswered")).toMatchObject([
     { seat: 2, use: false },
   ]);
   expect(wu.view.reaction).toMatchObject({ canRespond: true, muted: false });
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(["识破诡计"]);
   expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await Promise.all(
-    [shu, wei].map((peer) => peer.readUntil(answerFrame(1), "两席应答结束，蜀起摇")),
-  );
+  await Promise.all([shu, wei].map((peer) => peer.readUntil(answered, "两席应答结束，蜀起摇")));
   expect(firstReceipt).toMatchObject({ outcome: "accepted" });
   expect(secondReceipt).toMatchObject({ outcome: "accepted" });
   expect(weiWire.frames.filter(receipt)).toEqual([firstReceipt, secondReceipt]);
@@ -420,5 +463,5 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
   await playLevy(wu, shu, wei);
   expect(wei.view.reaction).toMatchObject({ canRespond: true, muted: false });
   expect(wei.act({ type: "pass" })).toEqual({ status: "submitted" });
-  await wu.readUntil(answerFrame(2), "魏自行应答新回合窗口");
+  await wei.readUntil(answered, "魏自行应答新回合窗口");
 });

@@ -385,7 +385,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(restored).toMatchObject({
         turnPhase: "AwaitingReaction",
         decisionPoint: live.point,
-        pendingReaction: { answers: [{ seat: 1, use: true, cardId: "识破诡计" }] },
+        pendingReaction: { answers: [] },
       });
       if (restored.decisionPoint === null) throw new Error("恢复原座缺少决策点");
       other.sendRaw(
@@ -403,12 +403,16 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const answered = await peer.waitFor(
         (msg) =>
           msg.type === "events" && msg.events.some((event) => event.kind === "reactionAnswered"),
-        "托管席收到本次应答",
+        "托管席收到本次收窗",
         2000,
       );
       expect(answered).toMatchObject({
         events: expect.arrayContaining([
-          expect.objectContaining({ kind: "reactionAnswered", seat: 2, use: false }),
+          expect.objectContaining({
+            kind: "reactionAnswered",
+            seat: null,
+            spentCards: [expect.objectContaining({ seat: 1, cardId: "识破诡计" })],
+          }),
         ]),
       });
       const lines = readFileSync(live.archive, "utf8").trimEnd().split("\n");
@@ -575,7 +579,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(settled.log.slice(0, opened.log.length)).toEqual(opened.log);
       expect(settled.log.slice(opened.log.length)).toContainEqual(
         expect.objectContaining({
-          detail: expect.stringContaining("reactionRespond "),
+          detail: expect.stringContaining("jinnangUse player=p2 card=兵粮寸断"),
         }),
       );
       await receiptLost;

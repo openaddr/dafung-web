@@ -96,18 +96,18 @@ export function rollAndMove(g: GameEngine): void {
   g.dispatchMoment("BeforeRoll", { subject: g.activeIndex }); // 时机·BeforeRoll:掷骰前、BeforeMarch 之后(骰子机制系技能挂点,与 BeforeMarch 的语义区分见 timing.ts)
   const roll = g.dice.roll(skillDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者七面
   g.lastRoll = roll;
-  g.dispatchMoment("DieRolled", { subject: g.activeIndex, die: roll.die }); // 时机·DieRolled:骰面已定(如掷金)
   const bonus = g.takeMarchBonus();
   const steps = roll.die + bonus;
+  g.dispatchMoment("DieRolled", { subject: g.activeIndex, die: roll.die, totalSteps: steps });
   const path = g.board.computePath(mover.position, steps, mover.capitalIndex);
   const fromPos = mover.position;
   g.lastMove = path;
-  const destName = g.board.at(path.landIndex).name;
+  // 只记已公开的起点与计划，拦检和都城必停都可能改变落点。
   g.logEvent(
     "roll",
     mover.guohao,
-    `${mover.guohao} 抽签 ${SIGN_FACES[roll.die - 1]}${bonus ? `(+${bonus})` : ""} → ${destName}`,
-    `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${bonus} from=#${fromPos} land=#${path.landIndex} passedCapital=${path.passedCapital} wps=${path.waypoints.length}`,
+    `${mover.guohao} 抽签 ${SIGN_FACES[roll.die - 1]}${bonus ? `(+${bonus})` : ""}`,
+    `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${bonus} from=#${fromPos}`,
   );
 
   // 逐格途经遍历,#281 反应窗可中途拦停
@@ -180,9 +180,19 @@ export function marchTraverse(
           (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT.march,
         );
         if (ambushId != null) {
+          if (g.lastRoll === null) throw new Error("拦检缺少行军骰点");
           openReactionWindow(
             g,
-            { kind: "march", cardId: ambushId, userSeat: moverSeat, ownerSeat, tileIndex: tIdx },
+            {
+              kind: "march",
+              cardId: ambushId,
+              userSeat: moverSeat,
+              ownerSeat,
+              tileIndex: tIdx,
+              die: g.lastRoll.die,
+              totalSteps: steps,
+              path: g.board.computePath(fromPos, walkedCount + 1, mover.capitalIndex),
+            },
             {
               kind: "march",
               moverSeat,
@@ -324,7 +334,11 @@ export function upgradeProperty(g: GameEngine): void {
       `${g.activePlayer.guohao}将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
       `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
     );
-    g.dispatchMoment("PropertyUpgraded", { subject: g.activeIndex, propertyId: def.id });
+    g.dispatchMoment("PropertyUpgraded", {
+      subject: g.activeIndex,
+      propertyId: def.id,
+      beforeUpgrade: r.previous,
+    });
   } else {
     g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `城防升级 ${def.id} 失败（${r.status}）`);
   }
@@ -492,6 +506,7 @@ function applyResupply(g: GameEngine, mover: Player, cause: "land" | "halt"): nu
       kind: "cashChanged",
       delta: supply,
       reason: "supply",
+      cashAfter: mover.cash,
     }); // 事件流(#375):金钱变更(补给铜钱雨由 fx 面按 reason=supply 派生,S7)
     g.dispatchMoment("CashGained", { subject: seat, amount: supply }); // 时机·CashGained:被动得银(都城补给,驻跸/落都城同挂)
   }

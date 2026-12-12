@@ -4,12 +4,16 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { createStore } from "zustand/vanilla";
+import {
+  strikeFrames,
+  type CityStrike,
+  type StrikeResult,
+  type StrikePlayback,
+} from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
 import {
   collectCitySettlement,
-  completeRoundSettlement,
   createCitySettlementCursor,
-  recordJinnangCityAttack,
   recordMatchNotice,
   recordTreasureTrade,
   type CitySettlementReadout,
@@ -42,6 +46,7 @@ type BroadcastMarchArrival = Pick<
 export interface BroadcastMarch {
   readonly seat: number;
   readonly die: number | null;
+  readonly totalSteps: number | null;
   readonly arrival: BroadcastMarchArrival | null;
   readonly passedDraws: readonly MarchCityDraw[];
   readonly arrivedDraws: readonly MarchCityDraw[];
@@ -53,9 +58,76 @@ export interface BroadcastAction {
   readonly id: number;
   readonly source: BroadcastActionSource;
   readonly receipts: CitySettlementReadout;
+  readonly strike?: { target: CityStrike; before: CitySettlementReadout };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
   readonly duel: ResolvedDuel | null;
+}
+
+/** 折叠时保留整项回执。点开详情直接读原项，收起的摘要随实际命中、归账揭晓。 */
+export function visibleStrikeAction(
+  action: BroadcastAction,
+  { pending, frame }: StrikePlayback,
+): BroadcastAction {
+  if (
+    action.receipts.some(
+      (row) =>
+        row.kind === "round" &&
+        pending.some((item) => item.kind === "cityIncome" && item.round === row.number),
+    )
+  )
+    return { ...action, receipts: action.receipts.filter((row) => row.kind !== "round") };
+  const { strike } = action;
+  if (
+    !strike ||
+    !pending.some((item) => item.kind === "strikeResult" && item.strike === strike.target)
+  )
+    return action;
+  // 公道买卖的升级与交割可跨批。升级待播只延后城况，收付始终取实际交割回执。
+  if (action.source.kind === "trade")
+    return { ...action, receipts: action.receipts.filter((row) => row.kind !== "city") };
+  if (frame?.group && frame.group.cities[0].strike === strike.target) {
+    const cities = strikeFrames(frame);
+    const receipts = action.receipts
+      .filter((row) => {
+        if (row.kind !== "city") return true;
+        const city = cities.find(({ strike }) => strike.tileIndex === row.tileIndex);
+        if (!city || !city.loss) return true;
+        return (
+          city.stage === "paid" ||
+          city.stage === "rebuilt" ||
+          city.stage === "taken" ||
+          city.stage === "retained" ||
+          (city.stage === "defense" && (city.loss.impact === "hit" || city.loss.impact === null))
+        );
+      })
+      .map((row) =>
+        row.kind === "city"
+          ? { ...row, cash: row.cash.filter(({ kind }) => kind === "capitalLoss") }
+          : row,
+      );
+    return { ...action, receipts };
+  }
+  const hit =
+    frame?.strike === strike.target &&
+    frame.loss !== null &&
+    (frame.stage === "rebuilt" ||
+      frame.stage === "taken" ||
+      frame.stage === "retained" ||
+      (frame.stage === "defense" &&
+        frame.loss.takeover === null &&
+        frame.loss.level === frame.loss.beforeLevel));
+  const receipts = hit
+    ? action.receipts.map((row) => {
+        if (row.kind !== "city") return row;
+        const cash =
+          frame.stage === "retained"
+            ? row.cash.filter((payment) => payment.kind === "capitalLoss")
+            : [];
+        return { ...row, cash };
+      })
+    : strike.before.filter((row) => row.kind === "notice" && row.response === undefined);
+  return { ...action, receipts };
 }
 
 const PREVIOUS_TURNS = 2;
@@ -142,7 +214,6 @@ export class RecentBroadcast {
     const continuesAction =
       this.action?.source.kind === "trade" ? sameVisit : sameReaction || sameMarch || sameDecision;
     if (!sameScope || !continuesAction) {
-      if (!sameScope) this.finishRoundSettlement();
       this.closeAction();
       this.city = createCitySettlementCursor();
     }
@@ -151,6 +222,13 @@ export class RecentBroadcast {
     if (snapshot.turnPhase === "AwaitingRoundSkillDraft") this.groupKind = "roundStart";
     else if (!sameScope) this.groupKind = "turn";
     this.reaction = reaction;
+    if (pendingReaction?.view.kind === "march" && this.action === null) {
+      const { userSeat: seat, die, totalSteps } = pendingReaction.view;
+      this.action = {
+        ...this.createAction({ kind: "march", seat }),
+        march: { seat, die, totalSteps, arrival: null, passedDraws: [], arrivedDraws: [] },
+      };
+    }
     if (visit !== null) {
       if (this.action?.source.kind !== "trade")
         this.openAction({ kind: "trade", seat: visit.seat });
@@ -159,10 +237,16 @@ export class RecentBroadcast {
     this.publish();
   }
 
-  accept(state: SeatPresentationState, events: readonly GameEvent[]): void {
+  accept(
+    state: SeatPresentationState,
+    events: readonly GameEvent[],
+    results: readonly StrikeResult[] = [],
+  ): void {
     if (this.gameId !== state.gameId) this.reset(state.gameId);
     const { trades } = treasureTransfers(events);
-    for (const event of events) {
+    let nextResult = 0;
+    for (const [i, event] of events.entries()) {
+      const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       this.moveTo(event);
       if (event.turn === 0) continue;
       this.routeAction(state, event);
@@ -195,6 +279,7 @@ export class RecentBroadcast {
         const action = this.action ?? this.createAction({ kind: "settlement", seat: event.seat });
         this.update({
           ...action,
+          ...(strike !== null && { strike: { target: strike, before: action.receipts } }),
           ...(receipts !== null && { receipts }),
           ...(march !== null && { march }),
           ...(exploration !== null && { exploration }),
@@ -221,23 +306,13 @@ export class RecentBroadcast {
     this.action = null;
     this.preparingMarch = false;
     this.city.readout = null;
-    this.city.cityAttack = null;
     this.city.saleProceeds = 0;
     this.reaction = null;
     this.lastDamage = undefined;
   }
 
-  private finishRoundSettlement(): void {
-    if (this.groupKind !== "roundEnd" || this.action === null) return;
-    const before = this.city.readout;
-    completeRoundSettlement(this.city);
-    const receipts = this.city.readout;
-    if (receipts !== null && receipts !== before) this.update({ ...this.action, receipts });
-  }
-
   private moveTo(event: GameEvent): void {
     if (event.turn > this.turn) {
-      this.finishRoundSettlement();
       this.closeAction();
       this.city = createCitySettlementCursor();
       this.turn = event.turn;
@@ -251,7 +326,6 @@ export class RecentBroadcast {
       (this.round !== null && this.round !== event.round)
     ) {
       if (this.groupKind !== "roundStart") {
-        this.finishRoundSettlement();
         this.closeAction();
       }
       this.groupKind = "roundStart";
@@ -264,7 +338,6 @@ export class RecentBroadcast {
   }
 
   private openAction(source: BroadcastActionSource): void {
-    if (source.kind === "duel") this.finishRoundSettlement();
     this.closeAction();
     this.action = this.createAction(source);
   }
@@ -338,8 +411,6 @@ export class RecentBroadcast {
         if (this.action === null && this.reaction !== null) {
           const { source } = this.reaction;
           this.openAction(source);
-          if (source.kind === "jinnang")
-            recordJinnangCityAttack(this.city, event.turn, source.seat, source.cardId);
         }
         break;
       case "treasureExplored":
@@ -370,13 +441,14 @@ export class RecentBroadcast {
     const march = this.action.march ?? {
       seat,
       die: null,
+      totalSteps: null,
       arrival: null,
       passedDraws: [],
       arrivedDraws: [],
     };
     switch (event.kind) {
       case "diceRolled":
-        return { ...march, die: event.die };
+        return { ...march, die: event.die, totalSteps: event.totalSteps };
       case "marchArrived":
       case "capitalHalt": {
         const { tileIndex } = event;

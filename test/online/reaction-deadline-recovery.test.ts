@@ -199,16 +199,25 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         cmd: { type: "respondReaction", seat: 2, use: false },
       };
       await server!.setTime(openedAt + 10_000);
+      const debugUrl = `http://127.0.0.1:${await server!.port}/room/debug?room=${roomId}`;
+      const publicDebug = async () => {
+        const response = await fetch(debugUrl);
+        expect(response.ok).toBe(true);
+        return response.json();
+      };
+      const beforeAnswer = await publicDebug();
       const receipt = await submit(first.peer, counter);
       expect(receipt).toMatchObject({ outcome: "accepted" });
-      const answered = await second.peer.waitFor<EventBatchMsg>(
+      expect(receipt).not.toHaveProperty("logOffset");
+      expect(await publicDebug()).toEqual(beforeAnswer);
+      const answered = await first.peer.waitFor<EventBatchMsg>(
         (message) =>
           message.type === "events" && message.events.some((e) => e.kind === "reactionAnswered"),
-        "同窗收到先答席的应答",
+        "先答席收到自己的应答",
         WAIT_MS,
       );
       expect(answered).toMatchObject({
-        decisionPoint: late.decisionPoint,
+        decisionPoint: null,
         reactionTiming: { seq, remainingMs: 50_000 },
       });
 
@@ -219,9 +228,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       expect(stillWaiting.snapshot.pendingReaction).toMatchObject({
         seq,
       });
-      expect(stillWaiting.snapshot.pendingReaction?.answers).toEqual([
-        { seat: 1, use: true, cardId: "识破诡计" },
-      ]);
+      expect(stillWaiting.snapshot.pendingReaction?.answers).toEqual([]);
       const alreadyAnswered = await connect(1);
       expect(alreadyAnswered.snapshot.decisionPoint).toBeNull();
       expect(alreadyAnswered.snapshot.pendingReaction?.answers).toMatchObject([
@@ -254,9 +261,10 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       expect(witness.snapshot.reactionTiming).toBeUndefined();
       expect(witness.snapshot.players[2].jinnangHand).toEqual(["识破诡计"]);
       expect(afterCounter.snapshot.players[1].jinnangHand).toEqual(["识破诡计", "火烧连营"]);
-      const responseAudit = next.snapshot.log.filter((line) =>
-        line.detail.startsWith("reactionRespond "),
-      );
+      expect(JSON.stringify(next.snapshot.log)).not.toContain("reactionRespond ");
+      const responseAudit = persistence
+        .load(roomId)!
+        .snapshot!.log.filter((line) => line.detail.startsWith("reactionRespond "));
       expect(responseAudit.map((line) => line.detail)).toEqual([
         `reactionRespond seat=${next.snapshot.players[1].id} use=1 card=识破诡计`,
         `reactionRespond seat=${next.snapshot.players[2].id} use=0 card=-`,

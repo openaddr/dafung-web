@@ -11,7 +11,6 @@ import {
   rasterizeTerrain,
 } from "./board-raster";
 import { RoadsLayer } from "./StaticLayers";
-import { CapitalFlag } from "./CapitalFlag";
 import { Tile } from "./Tile";
 import { buildingAppearanceKey } from "./tile-building";
 import { BoardCityTargets } from "./BoardCityTargets";
@@ -38,7 +37,7 @@ interface CitySprite {
 function sameArt(a: CityScene, b: CityScene) {
   if (a.tile !== b.tile || a.tier !== b.tier) return false;
   if (a.state === b.state) return true;
-  // 都城旗、席位所在城与燃烧读数在 SVG 上显示，压暗和灰化在合成时应用。
+  // 都城旗、席位所在城与燃烧读数单独显示，压暗和灰化在合成时应用。
   const left = a.state;
   const right = b.state;
   return (
@@ -289,10 +288,9 @@ export function CanvasBoard({
         </g>
         <g aria-hidden="true" pointerEvents="none">
           {paintedCities.map(({ tile, state }) =>
-            state.isCapital || state.isSeatLocation ? (
+            state.isSeatLocation ? (
               <g key={tile.index} transform={cityTransform(tile.position)}>
-                {state.isSeatLocation && <SeatLocationOutline />}
-                {state.isCapital && <CapitalFlag level={state.level} />}
+                <SeatLocationOutline />
               </g>
             ) : null,
           )}

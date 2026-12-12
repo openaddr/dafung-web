@@ -18,6 +18,7 @@ import { VERSION } from "../../../version";
 import "./home.css";
 
 interface HomeScreenProps {
+  intro?: boolean;
   onSolo: () => void;
   onOnline: () => void;
   soundOpen: boolean;
@@ -30,6 +31,7 @@ interface HomeScreenProps {
 }
 
 export function HomeScreen({
+  intro,
   onSolo,
   onOnline,
   soundOpen,
@@ -61,7 +63,7 @@ export function HomeScreen({
   return (
     <div data-testid={HOME_TID.screen} className="home-screen">
       <div className="home-layout">
-        <div className="home-cover">
+        <div className="home-cover" data-intro={intro || undefined}>
           <div className="home-artwork" aria-hidden="true">
             <div className="home-factions">
               <span>魏</span>
@@ -69,34 +71,27 @@ export function HomeScreen({
               <span>吴</span>
             </div>
           </div>
-          <h1 className="home-title-in home-title font-title">群雄逐鹿</h1>
+          <h1 className="home-title font-title">群雄逐鹿</h1>
         </div>
 
         <div className="home-menu">
-          <div className="home-btn-in" style={{ animationDelay: "300ms" }}>
-            <Button
-              data-testid={HOME_TID.solo}
-              onClick={onSolo}
-              className="home-menu-btn home-btn-brush home-primary ink-btn"
-            >
-              单机模式
-            </Button>
-          </div>
+          <Button
+            data-testid={HOME_TID.solo}
+            onClick={onSolo}
+            className="home-menu-btn home-btn-brush home-primary ink-btn"
+          >
+            单机模式
+          </Button>
           <div className="grid grid-cols-2 gap-2">
-            {secondary.map(({ tid, label, onClick }, index) => (
-              <div
+            {secondary.map(({ tid, label, onClick }) => (
+              <Button
                 key={tid}
-                className="home-btn-in"
-                style={{ animationDelay: `${380 + index * 80}ms` }}
+                data-testid={tid}
+                onClick={onClick}
+                className="home-menu-btn home-btn-brush note-btn"
               >
-                <Button
-                  data-testid={tid}
-                  onClick={onClick}
-                  className="home-menu-btn home-btn-brush note-btn"
-                >
-                  {label}
-                </Button>
-              </div>
+                {label}
+              </Button>
             ))}
           </div>
 
@@ -109,7 +104,11 @@ export function HomeScreen({
               className="home-map-trigger note-btn"
             >
               <span className="font-brush">选择地图</span>
-              <span data-testid={TID.currentMapName} className="home-map-name">
+              <span
+                key={selectedMapId}
+                data-testid={TID.currentMapName}
+                className="home-map-name setup-readout"
+              >
                 {mapName}
               </span>
               <Sym name="expand" size={11} className="shrink-0 text-paper-dim" />

@@ -68,7 +68,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "roundSkillDraftOpened" },
   { kind: "roundStarted", activeIndex: 0 },
   { kind: "gameOver", reason: "aborted", statistics: null },
-  { kind: "diceRolled", die: 3 },
+  { kind: "diceRolled", die: 3, totalSteps: 3 },
   { kind: "marchArrived", tileIndex: 7, path: path(7) },
   {
     kind: "landingResolved",
@@ -113,6 +113,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   },
   {
     kind: "propertyUpgraded",
+    previous: { level: 1, defense: 40, burning: null },
     propertyId: "luoyang",
     newLevel: 2,
     holding: {
@@ -127,6 +128,8 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "propertyRejected", propertyId: "xuchang", reason: "insufficient-cash" },
   {
     kind: "propertyDamaged",
+    sourceSeat: 1,
+    previousBurning: null,
     propertyId: "xuchang",
     previousLevel: 1,
     previousDefense: 40,
@@ -198,7 +201,6 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   },
   { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
   { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
-  { kind: "reactionAnswered", use: false },
   {
     kind: "duelResolved",
     sides: [
@@ -227,7 +229,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
     }
   });
 
-  it("jinnang 窗 queriedSeats:身份匿名、数量保留、自己座位保留", () => {
+  it("识破窗公开目标，只向应答席交付自己的资格", () => {
     // 三席被询问 [0,1,2],viewer=1 → 自己在列可见,他人全匿
     const opened = ev(3, {
       kind: "reactionOpened",
@@ -246,12 +248,12 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
       seq: 1,
       view: {
         targets: { kind: "seat", ids: [0, 1, 2] },
-        queriedBySeat: [-1, 1, -1],
+        queriedBySeat: [1],
       },
     });
-    // viewer 不在列:全匿,数量不动
+    // 旁观时也不显示人数。
     const viewer9 = redactEvents([opened], 9)[0] as Extract<GameEvent, { kind: "reactionOpened" }>;
-    expect(viewer9.view).toMatchObject({ queriedBySeat: [-1, -1, -1] });
+    expect(viewer9.view).toMatchObject({ queriedBySeat: [] });
     // 单人窗:被询问者见 [自己]
     const solo = redactEvents(
       [
@@ -283,6 +285,9 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
         userSeat: 0,
         ownerSeat: 1,
         tileIndex: 11,
+        die: 3,
+        totalSteps: 3,
+        path: path(11),
         windowMs: 15000,
       },
     });
@@ -437,17 +442,12 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     if (delta === null) throw new Error("命令后缺少日志尾段");
     expect(delta.offset).toBe(offset);
     expect(delta.lines).toEqual(snapshot.log.slice(offset));
-    expect(
-      delta.lines.filter((line) => line.category === "cmd").map((line) => JSON.parse(line.detail)),
-    ).toEqual([
-      { type: "respondReaction", use: true },
-      { type: "respondReaction", use: false },
-    ]);
+    expect(delta.lines.filter((line) => line.category === "cmd")).toEqual([]);
     const visible = JSON.stringify(snapshot.log);
     expect(visible).not.toContain("兵粮寸断");
     expect(visible).not.toContain("半路杀出");
-    expect(visible).not.toContain("queried=p1");
-    expect(visible).toContain("queriedCount=1");
+    expect(visible).not.toContain("queried");
+    expect(visible).not.toContain("reactionRespond");
     expect(visible).not.toContain("jinnangCancel");
     expect(visible).toContain("jinnangPass player=p0");
     expect(visible).toContain("[警告] 命令与当前操作步骤不符");
@@ -700,20 +700,20 @@ it("反应窗跨两次应答与重新水合保持逐席可见性", () => {
   const mine = seatReplicaForTest(engine, 1);
   const spectator = seatReplicaForTest(engine, 2);
   const myWindow = mine.snapshot.pendingReaction!.view;
-  expect(myWindow).toMatchObject({ queriedBySeat: [-1, 1] });
+  expect(myWindow).toMatchObject({ queriedBySeat: [1] });
   expect([1, 0, -1].map((seat) => reactionQueriesSeat(myWindow, seat))).toEqual([
     true,
     false,
     false,
   ]);
-  expect(spectator.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [-1, -1] });
+  expect(spectator.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [] });
   expect(reactionQueriesSeat(spectator.snapshot.pendingReaction!.view, 2)).toBe(false);
 
   engine.submitCommand({ type: "respondReaction", seat: 0, use: false });
   applySeatEventsForTest(mine, engine, 1);
   applySeatEventsForTest(spectator, engine, 2);
-  expect(mine.snapshot.pendingReaction?.answers).toEqual([{ seat: 0, use: false }]);
-  expect(spectator.snapshot.pendingReaction?.answers).toEqual([{ seat: 0, use: false }]);
+  expect(mine.snapshot.pendingReaction?.answers).toEqual([]);
+  expect(spectator.snapshot.pendingReaction?.answers).toEqual([]);
   const rejoined = seatReplicaForTest(engine, 1);
   expect(rejoined.snapshot.pendingReaction?.answers).toEqual(
     mine.snapshot.pendingReaction?.answers,

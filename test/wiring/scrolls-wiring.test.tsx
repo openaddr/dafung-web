@@ -8,6 +8,7 @@ import * as tauriCore from "@tauri-apps/api/core";
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
+import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
@@ -387,18 +388,15 @@ it.each(["no-preference", "reduce"] as const)(
         );
       const order = snapshot.draftOrder.map((seat) => snapshot.players[seat].guohao);
 
+      click(city);
+      expect(controller.seatView.capital?.selectedOption).toBeNull();
       act(() => root!.render(<GameScreen preparing={false} />));
-      if (motion === "no-preference") {
-        expect(title()).toBe("抽签");
-        expect(shownOrder()).toEqual(order);
-        click(city);
-        expect(controller.seatView.capital?.selectedOption).toBeNull();
-        await clock.advance(1300);
-      }
-      expect(title()).toBe("选择都城");
-      expect(shownOrder()).toEqual(order);
+      expect(title()).toBe(motion === "reduce" ? "选择都城" : "抽签");
 
       click(city);
+      expect(controller.seatView.capital?.selectedOption).toEqual(option);
+      expect(title()).toBe("选择都城");
+      expect(shownOrder()).toEqual(order);
       expect(city.getAttribute("aria-pressed")).toBe("true");
       expect(panel.textContent).toContain(formatMoney(option.cost));
       expect(panel.textContent).toContain(formatMoney(snapshot.players[0].cash - option.cost));
@@ -421,7 +419,21 @@ it.each(["no-preference", "reduce"] as const)(
         cash: snapshot.players[0].cash,
       });
       click(city);
-      click(docQ(TESTIDS.confirmCapitalOk)!);
+      const confirm = docQ(TESTIDS.confirmCapitalOk)!;
+      const pointer = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
+      // 在确认钮上滑动，WebView 抬指补发的点击不能提交。下一次轻触仍然有效。
+      act(() => {
+        confirm.dispatchEvent(new PointerEvent("pointerdown", pointer));
+        confirm.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientY: 30 }));
+        confirm.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientY: 30 }));
+        confirm.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+      expect(controller.seatView.capital?.selectedOption).toEqual(option);
+      act(() => {
+        confirm.dispatchEvent(new PointerEvent("pointerdown", pointer));
+        confirm.dispatchEvent(new PointerEvent("pointerup", pointer));
+        confirm.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
 
       await settle();
       const settled = controller.seatView.snapshot.players[0];
@@ -546,8 +558,7 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
   }
 });
 
-it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
-  setSnapPin(true);
+it("购地就绪即落位，恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
     const controller = new LocalController(
@@ -572,6 +583,8 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     await clock.advance(AUTO_ROLL_DELAY_MS + 1);
     const { snapshot, decisionOptions } = controller.seatView;
     expect(snapshot.players[0].position).toBe(9);
+    expect(useFxStore.getState().marching.has(snapshot.players[0].id)).toBe(false);
+    expect((docQ(TESTIDS.actionButton("buy")) as HTMLButtonElement).disabled).toBe(false);
     expect(decisionOptions).toMatchObject({
       kind: "landDecision",
       landing: { propertyId: "prop-lushui", tileIndex: 9 },
@@ -616,7 +629,6 @@ it("右栏购地恢复同一权威抉择，点击后经单机房间扣款进驻"
     expect(broadcastTrigger(viewport, "购得泸水").textContent).toContain("−1800 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
-    setSnapPin(false);
   }
 });
 
@@ -751,6 +763,9 @@ describe("右栏珍宝交易", () => {
       });
       await clock.advance(BOT_STEP_MS);
 
+      // 新回合有可用锦囊时自动打开手牌架，点回播报查阅上轮交割。
+      expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-pressed")).toBe("true");
+      click(q(el, TESTIDS.jinnangToggle)!);
       const broadcast = el.querySelector('[aria-label="最近回合播报"]')!;
       const trade = broadcastTrigger(el, "珍宝成交");
       expect(trade.getAttribute("aria-expanded")).toBe("false");
@@ -783,12 +798,13 @@ describe("右栏珍宝交易", () => {
     }
   });
 
-  it("访客在函谷关直接拦停，城主可在抵达后交易", async () => {
+  it("访客寻宝后在函谷关直接拦停，城主可在抵达后交易", async () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
     for (const op of [
-      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+      { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
+      { kind: "giveJinnang", seat: 1, cards: ["寻宝"] },
       { kind: "placePlayer", seat: 1, position: 16 },
       { kind: "setCash", seat: 1, cash: 5000 },
       { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
@@ -797,12 +813,23 @@ describe("右栏珍宝交易", () => {
       { kind: "pinDice", channel: "march", values: [2] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    engine.submitCommand({ type: "rollAndMove" });
-    expect(engine.turnPhase).toBe("AwaitingReaction");
     const controller = newWiringController(engine);
     setController(controller);
     act(() => controller.resync());
     const el = mount();
+    act(() => {
+      engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
+      controller.receiveEvents();
+    });
+    await settle();
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    expect(docQ(TESTIDS.treasureExploration)).not.toBeNull();
+    expect(controller.fxBusy).toBe(false);
+    act(() => {
+      engine.submitCommand({ type: "rollAndMove" });
+      controller.resync();
+    });
+    expect(engine.turnPhase).toBe("AwaitingReaction");
     const inspection = controller.seatView.snapshot.pendingReaction?.view;
     if (inspection?.kind !== "march") throw new Error("函谷关缺少拦检窗");
     const checkpoint = el.querySelector(TESTIDS.city(inspection.tileIndex))!;
@@ -870,6 +897,21 @@ describe("右栏珍宝交易", () => {
     expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
+    const other = docQ(TESTIDS.treasureTradeItem(snap().players[0].treasures[0].id))!;
+    const contact = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
+    act(() => other.dispatchEvent(new PointerEvent("pointerdown", contact)));
+    await clock.advance(500);
+    act(() => {
+      other.dispatchEvent(new PointerEvent("pointerup", contact));
+      other.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    const reading = docQ(TESTIDS.treasureTradeReading);
+    expect(reading !== null).toBe(true);
+    click(q(reading!, TESTIDS.modalClose)!);
+    await settle();
+    expect(shelf.scrollTop).toBe(58);
+    expect(item.getAttribute("aria-pressed")).toBe("true");
+    expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)?.level).toBe(2);
     const mapCity = handles.el.querySelector(TESTIDS.city(10))!;
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
@@ -899,6 +941,28 @@ describe("右栏珍宝交易", () => {
     expect(snap().players[1].treasures.some((t) => t.id === SMALL_HU.id)).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
+  });
+
+  it("访客清算期间仅升级，城主恢复后仍待付款，不提前交割", async () => {
+    const handles = startGame();
+    const propertyId = plantTrade(handles);
+    handles.plant({ kind: "setCash", seat: 1, cash: 0 });
+    const [seller, visitor] = handles.snap().players;
+    click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    click(docQ(TESTIDS.treasureTradeConfirm)!);
+    await settle();
+    expect(handles.snap().turnPhase).toBe("AwaitingBankruptcySettle");
+    expect(handles.snap().players[0].cash).toBe(seller.cash);
+    expect(
+      handles.snap().players[0].properties.find((p) => p.propertyId === propertyId)?.level,
+    ).toBe(2);
+    expect(handles.snap().players[1].treasures).toEqual(visitor.treasures);
+    expect(docQ(TESTIDS.treasureTrade)).toBeNull();
+    expect(docQ(TESTIDS.treasureTradeWaiting) !== null).toBe(true);
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(docQ(TESTIDS.treasureTradeWaiting) !== null).toBe(true);
+    expect(handles.el.textContent).not.toContain("珍宝成交");
   });
 
   it("满级城公道交易仅预览入账，成交后维持满级", async () => {
@@ -1075,7 +1139,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     }
   });
 
-  it("切换清算分类保留实物草选，按原顺序提交一次清偿并查阅实际收付", async () => {
+  it("清算到达即接管旧行军，跨分类保留草选，按原顺序一次清偿并查阅实际收付", async () => {
     const { el, plant, snap, engine } = startGame();
     const propertyId = "prop-hanzhong";
     const [firstWine, secondWine] = TREASURE_DECK.filter(({ name }) => name === "浊酒");
@@ -1085,10 +1149,15 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     plant({ kind: "giveTreasure", seat: 0, treasures });
     plant({ kind: "setCash", seat: 0, cash: 100 });
     plant({ kind: "armPhase", activeIndex: 0 });
+    const { id, position } = engine.activePlayer;
+    act(() =>
+      beginMarch(id, [], { tileIndex: position, position: engine.board.positionOf(position) }),
+    );
     plant({ kind: "armDebt", amount: 1800, creditor: null });
     const commandCount = engine.log.filter((line) => line.category === "cmd").length;
     const cityCard = () => docQ(T.bankruptcyAsset("property", propertyId))!;
     expect(cityCard()).not.toBeNull();
+    expect(useFxStore.getState().marching.has(id)).toBe(false);
     click(assetTab("珍宝"));
     const wineQuantity = () => docQ(T.bankruptcyQuantity("zhuojiu"))!;
     const viewportSelector = '[data-slot="scroll-area-viewport"]';

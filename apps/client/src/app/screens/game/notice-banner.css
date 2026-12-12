@@ -8,81 +8,99 @@
   pointer-events: none;
 }
 
-.public-card-slot {
-  position: absolute;
-  inset: 2px 8px auto;
+.notice-slot,
+.match-panel-cards {
+  --face-width: var(--match-card-width);
   container-type: inline-size;
-  display: grid;
-  justify-items: center;
+  pointer-events: none;
+}
+
+.match-panel-cards {
+  flex: none;
+}
+
+.public-card-slot {
+  --match-card-width: min(var(--face-width), calc((100cqw - 16px) / var(--stack-width)));
+  width: calc(var(--stack-width) * var(--match-card-width));
+  height: calc(var(--match-card-width) / (var(--match-card-aspect)) + 12px);
+  padding-block-start: 9px;
+  margin-inline: auto;
+}
+
+.notice-slot .public-card-slot {
+  position: absolute;
+  inset: 4px 0 auto;
+}
+
+.notice-slot .public-card-slot[data-edge="bottom"] {
+  inset-block: auto 4px;
+}
+
+.match-panel-cards .public-card-slot {
+  margin-block-start: 4px;
 }
 
 .public-card-table {
   display: flex;
-  align-items: center;
+  isolation: isolate;
   width: max-content;
-  max-width: 100%;
-  padding: 1px 6px 1px 4px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 6px;
-  color: var(--color-paper);
-  background: linear-gradient(105deg, var(--color-panel-hi), var(--color-panel));
-  box-shadow: var(--ink-shadow-sm);
 }
 
 .public-card-face {
-  --public-card-clearance: 8px;
-  --match-card-width: calc(
-    (var(--match-announce-height) - var(--public-card-clearance)) * (var(--match-card-aspect))
-  );
+  position: relative;
   flex: none;
-}
-
-.public-card-face:is([data-card-role="response"], [data-card-role="countered"]),
-.public-card-flight[data-card-role="response"] {
-  --public-card-clearance: 11px;
-  rotate: 6deg;
 }
 
 .public-card-face + .public-card-face {
-  margin-inline-start: 5px;
+  margin-inline-start: calc((var(--stack-pitch) - 1) * var(--match-card-width));
 }
 
-.public-card-face[data-card-role="countered"] {
-  filter: saturate(0.55) brightness(0.68);
+.public-card-face[data-root] + .public-card-face {
+  margin-inline-start: calc(
+    (var(--stack-pitch) + var(--stamp-space) - 1) * var(--match-card-width)
+  );
 }
 
 :is(.public-card-face, .public-card-flight) .match-card-frame-name {
-  inset-inline: 0;
-  padding-block: 1px 0;
-  font-size: 9px;
-  line-height: 1;
+  inset: 8px auto 0 0;
+  width: calc(var(--match-card-width) * 0.29);
+  padding: 0;
+  background: var(--card-paper);
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  white-space: nowrap;
+  font-size: min(
+    calc(var(--match-card-width) * 0.22),
+    calc(var(--match-card-width) * 1.1 / var(--characters))
+  );
+  line-height: calc(var(--match-card-width) * 0.29);
 }
 
 :is(.public-card-face, .public-card-flight) .match-card-frame-corner {
-  inset: 1px auto auto 1px;
-  max-width: calc(100% - 2px);
-  padding: 0 2px;
-  font-size: 8px;
-  line-height: 1;
-  white-space: nowrap;
+  display: none;
 }
 
 .public-card-seat {
-  flex: none;
-  padding: 1px 3px;
+  position: absolute;
+  inset: -9px auto auto 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: calc(var(--match-card-width) * 0.29);
+  height: 17px;
   border-radius: 2px;
-  font-size: 12px;
+  font: calc(var(--match-card-width) * 0.25) / 1 var(--font-brush);
+  box-shadow: 0 0 0 1px var(--color-gold);
 }
 
-.public-card-table:is([data-stage="voided"], [data-stage="failed"]) {
-  border-color: var(--color-danger);
+.public-card-table[data-pending] [data-root] .match-card-frame-art,
+.public-card-table:is([data-stage="voided"], [data-stage="failed"])
+  [data-root]
+  .match-card-frame-art {
+  filter: saturate(0.45) brightness(0.62);
 }
 
-.public-card-table:is([data-stage="voided"], [data-stage="failed"]) [data-card-role="root"] {
-  filter: saturate(0.55) brightness(0.68);
-}
-
-.public-card-table[data-stage="restored"] [data-card-role="root"] .match-card-frame {
+.public-card-table[data-stage="restored"] [data-root] .match-card-frame {
   box-shadow:
     0 0 0 1px var(--color-gold),
     0 0 9px var(--color-gold-wash);
@@ -93,7 +111,7 @@
   animation: public-card-exit var(--ease-in) both;
 }
 
-/* 飞行出沙盘裁切，落点仍由沙盘上沿的原牌确定。 */
+/* 从席位飞到整叠中的实际牌位，跨出沙盘裁切。 */
 .public-card-flight {
   position: fixed;
   z-index: 8;
@@ -129,10 +147,78 @@
 
 @media (prefers-reduced-motion: reduce) {
   .public-card-table[data-leaving="true"],
-  .public-card-table[data-stage="restored"] [data-card-role="root"] .match-card-frame {
+  .public-card-table[data-stage="restored"] [data-root] .match-card-frame {
     animation: none;
   }
-  .public-card-face:is([data-card-role="response"], [data-card-role="countered"]) {
-    rotate: none;
-  }
+}
+
+/* 只使用国号下的副行，席位触区和应答栏保持可操作。 */
+.game-layout .seat-passive {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  column-gap: 3px;
+  min-height: 18px;
+  background: var(--color-panel);
+  border-radius: 2px;
+  color: var(--color-paper);
+  font: 10px / 1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.game-layout .seat-passive[data-changed] {
+  box-shadow: 0 0 0 1px var(--color-gold);
+  color: var(--color-gold-bright);
+}
+
+.game-layout .seat:is([data-strike-source], [data-march-source]) .pseal {
+  outline: 2px solid var(--color-gold-bright);
+  box-shadow: 0 0 12px var(--color-gold);
+}
+
+.public-card-table:is([data-stage="voided"], [data-stage="failed"]) [data-root]::after {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--match-card-width) * 0.34);
+  margin: auto;
+  width: 1.2em;
+  height: 1.2em;
+  border: 2px double currentColor;
+  border-radius: 2px;
+  rotate: -10deg;
+  color: var(--color-danger);
+  background: var(--color-bg-deep);
+  content: "废";
+  text-align: center;
+  font: calc(var(--match-card-width) * 0.285) / 1 var(--font-brush);
+}
+
+.public-card-table[data-stage="failed"] [data-root]::after {
+  content: "空";
+}
+
+.strike-receipt {
+  position: absolute;
+  inset: 4px auto auto 6px;
+  padding: 3px 6px;
+  border-inline-start: 2px solid var(--color-danger);
+  border-radius: 2px;
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 12px/1.35 var(--font-wenkai);
+  box-shadow: var(--ink-shadow-sm);
+}
+
+.notice-slot:has(.public-card-slot[data-edge="top"]) .strike-receipt {
+  inset-block: auto 4px;
+}
+
+.strike-receipt[data-stage="upgrade"] {
+  border-color: var(--color-gold-bright);
+}
+.strike-receipt[data-stage="restore"] {
+  border-color: var(--color-money);
 }

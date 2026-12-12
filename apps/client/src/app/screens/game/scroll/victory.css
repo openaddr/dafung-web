@@ -3,7 +3,6 @@
 .victory-anim-overlay {
   --victory-ink: url("/assets/textures/texture-zhulin.webp");
   pointer-events: auto;
-  animation: fx-fade-in var(--dur-reveal) var(--ease-out);
   background:
     linear-gradient(
       95deg,
@@ -65,32 +64,11 @@
     0 0 28px 10px currentColor;
 }
 
-@keyframes victory-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.victory-step {
-  animation: victory-fade-up var(--dur-slow) var(--ease-out) backwards;
-}
-.victory-step-sub {
-  animation-delay: calc(var(--dur-reveal) / 2);
-}
-.victory-step-info {
-  animation-delay: var(--dur-reveal);
-}
-
-/* 落印时接短角句，减少动态效果时保留音效时点。 */
+/* 落印时接短角句，胜者国号从画卷首帧即可读。 */
 @keyframes victory-stamp-in {
   from {
-    opacity: var(--victory-stamp-opacity);
-    transform: var(--victory-stamp-start);
+    opacity: 0.8;
+    transform: scale(1.35) translateY(-4px);
   }
   to {
     opacity: 1;
@@ -166,16 +144,18 @@
   white-space: nowrap;
 }
 .victory-stamp-seal {
-  --victory-stamp-opacity: 0;
-  --victory-stamp-start: scale(1.8) translateY(-4px);
   min-inline-size: 39px;
   block-size: 42px;
   padding-inline: 5px;
   border: 2px solid var(--color-gold-deep);
   box-shadow: var(--ink-shadow-sm);
   font-size: 24px;
-  animation: victory-stamp-in var(--dur-fast) var(--ease-out-back)
-    calc(var(--dur-reveal) - var(--dur-fast)) backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .victory-body[data-celebrating] .victory-stamp-seal {
+    animation: victory-stamp-in var(--dur-fast) var(--ease-out-back)
+      calc(var(--dur-reveal) - var(--dur-fast)) backwards;
+  }
 }
 .victory-art {
   display: grid;
@@ -347,6 +327,10 @@ p.victory-capital {
   text-align: end;
   white-space: nowrap;
 }
+.victory-rank-money small {
+  display: block;
+  font-size: 12px;
+}
 .victory-restart {
   display: flex;
   justify-content: center;
@@ -359,7 +343,6 @@ p.victory-capital {
   padding-block: 5px;
   font-size: 17px;
   line-height: 1.2;
-  animation: victory-fade-up var(--dur-slow) var(--ease-out);
 }
 .victory-restart .ink-btn {
   border-color: var(--color-gold-deep);
@@ -410,18 +393,5 @@ p.victory-capital {
   .victory-standings {
     gap: 5px;
     padding: 9px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .victory-anim-overlay,
-  .victory-step,
-  .victory-restart .note-btn,
-  .victory-restart .ink-btn {
-    animation: none;
-  }
-  .victory-stamp-seal {
-    --victory-stamp-opacity: 1;
-    --victory-stamp-start: none;
   }
 }

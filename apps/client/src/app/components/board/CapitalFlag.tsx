@@ -1,5 +1,9 @@
 import { useId } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
+import { useFxStore } from "@app/fx/fxStore";
+import { FxViewport } from "@app/fx/FxViewport";
+import { MARCH } from "@app/fx/timings";
+import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 import { levelStoneCenter } from "./CityPlinth";
 
 const colors = Theme.cityArt.capitalFlag;
@@ -13,6 +17,40 @@ function FlagTimber({ d, width }: { d: string; width: number }) {
       <path d={d} stroke={rgba(colors.timberLight)} strokeWidth={width * 0.47} />
     </g>
   );
+}
+
+/** 本席筑印升旗，回都摆旗。其余席位和恢复局面直接在立石锚点静摆。 */
+export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) {
+  const founding = useFxStore(({ seals }) => seals.find((seal) => seal.char === "筑"));
+  const returning = useFxStore(({ marchArrival }) =>
+    marchArrival?.stage === "arrived" && marchArrival.ownCapital && !marchArrival.aligned
+      ? marchArrival.tileIndex
+      : null,
+  );
+  return cities.map(({ tile, state }) => {
+    if (!state.isCapital) return null;
+    const { x, y } = tile.position;
+    const raising = founding?.tileIndex === tile.index;
+    return (
+      <FxViewport
+        key={tile.index}
+        className={
+          raising ? "bv-capital-raise" : tile.index === returning ? "bv-capital-return" : ""
+        }
+        box={{
+          x: x - 4 * TILE_SCALE,
+          y: y - 43 * TILE_SCALE,
+          width: 68 * TILE_SCALE,
+          height: 48 * TILE_SCALE,
+        }}
+        style={{ animationDuration: `${raising ? founding.lingerMs : MARCH.flagMs}ms` }}
+      >
+        <g transform={cityTransform(tile.position)}>
+          <CapitalFlag level={state.level} />
+        </g>
+      </FxViewport>
+    );
+  });
 }
 
 /** 金色燕尾旗插在最右一块立石的顶面。 */

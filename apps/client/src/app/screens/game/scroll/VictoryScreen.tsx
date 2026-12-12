@@ -1,6 +1,6 @@
 // 组件收口:全屏终局沿用 DialogFocusScope、BannerButton 与 Base UI 按钮。
 import { Button } from "@base-ui/react/button";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import type { VictoryReason } from "@dafung/core/engine/authority";
 import { skillById } from "@dafung/core/engine/skills";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
@@ -9,10 +9,11 @@ import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import { finishPresentation } from "@app/fx/orchestrator";
-import { UI } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 import type { SnapshotPlayer } from "@app/store/gameStore";
+import { signedMoney } from "../CitySettlementPanel";
+import { DuelReceipts } from "../DuelReceipts";
 import { TileThumb } from "../TileThumb";
 import { BannerButton } from "./BannerShell";
 import { MatchStatisticsDialog, type StatisticsView } from "./MatchStatisticsDialog";
@@ -178,8 +179,11 @@ function sealColors(colorIndex: number) {
 function VictoryStandings({
   players,
   winner,
+  statistics,
   onSeat,
-}: Pick<VictoryResult, "players" | "winner"> & { onSeat: (seat: number) => void }) {
+}: Pick<VictoryResult, "players" | "winner" | "statistics"> & {
+  onSeat: (seat: number) => void;
+}) {
   const standings = players
     .map((player, seat) => ({ player, seat }))
     .sort(
@@ -193,6 +197,7 @@ function VictoryStandings({
       <ol className="victory-ranks" role="list">
         {standings.map(({ player, seat }, rank) => {
           const won = player.id === winner.id;
+          const { supply, burnGain, burnLoss, income } = statistics.seats[seat].lastTurn;
           return (
             <li key={player.id}>
               <Button
@@ -210,7 +215,21 @@ function VictoryStandings({
                 </span>
                 {won && <span className="victory-rank-status">胜者</span>}
                 {player.isBankrupt && <span className="victory-rank-status">破产</span>}
-                <span className="victory-rank-money">{formatMoney(player.cash)}</span>
+                <span className="victory-rank-money">
+                  {formatMoney(player.cash)}
+                  {supply > 0 && (
+                    <small className="text-attr-cash">补给 {signedMoney(supply)}</small>
+                  )}
+                  {burnLoss < 0 && (
+                    <small className="text-danger">燃烧 {signedMoney(burnLoss)}</small>
+                  )}
+                  {burnGain > 0 && (
+                    <small className="text-attr-cash">燃烧 {signedMoney(burnGain)}</small>
+                  )}
+                  {income > 0 && (
+                    <small className="text-attr-cash">守城 {signedMoney(income)}</small>
+                  )}
+                </span>
               </Button>
             </li>
           );
@@ -220,14 +239,9 @@ function VictoryStandings({
   );
 }
 
-function victoryCause({ winReason, winner, players }: VictoryResult): string {
+function victoryCause({ winReason, statistics }: VictoryResult): string {
   if (winReason === "LastStanding") return "群雄尽灭";
-  // 判胜后保留结束时的现金。即使只恢复终局摘要，也能识别本次是否经过判胜拼点。
-  return players.some(
-    (seat) => seat.id !== winner.id && !seat.isBankrupt && seat.cash === winner.cash,
-  )
-    ? "决胜拼点获胜"
-    : "身价达标";
+  return statistics.duels.length > 0 ? "决胜拼点获胜" : "身价达标";
 }
 
 function VictoryScroll({
@@ -256,21 +270,19 @@ function VictoryScroll({
         >
           {winner.guohao}
         </span>
-        <span className="victory-step victory-step-sub" data-testid={T.victorySub}>
-          获胜
-        </span>
+        <span data-testid={T.victorySub}>获胜</span>
       </h1>
       <div className="victory-art">
         <VictoryCapital winner={winner} seatBoard={seatBoard} />
         {winner.heldSkills.length > 0 && (
-          <ul className="victory-skills victory-step victory-step-sub" aria-label="胜者技能">
+          <ul className="victory-skills" aria-label="胜者技能">
             {winner.heldSkills.map(({ skillId }) => (
               <li key={skillId}>{skillById(skillId).name}</li>
             ))}
           </ul>
         )}
       </div>
-      <div data-testid={T.victoryInfo} className="victory-facts victory-step victory-step-info">
+      <div data-testid={T.victoryInfo} className="victory-facts">
         <p className="victory-balance">
           终局现金 <span>{formatMoney(winner.cash)}</span>
         </p>
@@ -278,6 +290,7 @@ function VictoryScroll({
           <span>{victoryCause(result)}</span>
           <span>第 {round} 轮</span>
         </p>
+        <DuelReceipts board={seatBoard} duels={result.statistics.duels} />
       </div>
     </section>
   );
@@ -287,32 +300,35 @@ function VictoryScroll({
 export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenProps) {
   const aborted = props.winReason === "aborted";
   const reducedMotion = usePrefersReducedMotion();
-  const revealImmediately = !aborted && reducedMotion;
-  const [actionsReady, setActionsReady] = useState(false);
   const [statisticsView, setStatisticsView] = useState<StatisticsView>(null);
-  const showActions = actionsReady || revealImmediately;
   const gameId = aborted ? null : props.gameId;
-  const playTheme = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (actionsReady) return;
-    if (revealImmediately) {
-      // 一旦亮出，恢复动态效果也不撤回终榜或已聚焦的再战。
-      setActionsReady(true);
-      return;
-    }
-    const delay = aborted ? UI.abortedRestartMs : UI.victoryStandingsMs;
-    const timer = window.setTimeout(() => setActionsReady(true), delay);
-    return () => window.clearTimeout(timer);
-  }, [aborted, revealImmediately, actionsReady]);
+  const celebrating = useFxStore(
+    ({ victoryPresentation }) =>
+      victoryPresentation?.phase === "celebrating" && victoryPresentation.gameId === gameId,
+  );
   useLayoutEffect(() => {
     finishPresentation();
     const fx = useFxStore.getState();
     const presentation = fx.victoryPresentation;
     if (presentation?.phase !== "scroll" || presentation.gameId !== gameId) return;
-    fx.setVictoryPresentation(null);
-    playTheme.current = presentation.playTheme;
+    // 只有刚交棒的胜局落印。恢复摘要没有在播的画卷，直接显示终态。
+    fx.setVictoryPresentation({
+      phase: "celebrating",
+      gameId,
+      playTheme: presentation.playTheme,
+    });
     presentation.playDrum();
   }, [gameId]);
+  const landSeal = useCallback(() => {
+    const fx = useFxStore.getState();
+    const presentation = fx.victoryPresentation;
+    if (presentation?.phase !== "celebrating" || presentation.gameId !== gameId) return;
+    fx.setVictoryPresentation(reducedMotion ? null : { ...presentation, playTheme: null });
+    presentation.playTheme?.();
+  }, [gameId, reducedMotion]);
+  useLayoutEffect(() => {
+    if (celebrating && reducedMotion) landSeal();
+  }, [celebrating, reducedMotion, landSeal]);
 
   return (
     <>
@@ -325,38 +341,28 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
           inert={statisticsView !== null}
           className="victory-anim-overlay fixed inset-0 z-40"
         >
-          {!aborted && !reducedMotion && <VictoryFireworks />}
+          {celebrating && !reducedMotion && <VictoryFireworks />}
           <div className="victory-layout">
             {props.winReason === "aborted" ? (
               <section className="victory-aborted">
-                <h1 data-testid={T.victoryAbortedTitle} className="victory-step font-brush">
+                <h1 data-testid={T.victoryAbortedTitle} className="font-brush">
                   对局作废
                 </h1>
-                <p data-testid={T.victoryAbortedNote} className="victory-step victory-step-info">
-                  本局胜负未分。详情见对局日志。
-                </p>
+                <p data-testid={T.victoryAbortedNote}>本局胜负未分。详情见对局日志。</p>
               </section>
             ) : (
-              <div className="victory-body">
-                <VictoryScroll
-                  result={props}
-                  onSealLanded={() => {
-                    const play = playTheme.current;
-                    playTheme.current = null;
-                    play?.();
-                  }}
+              <div className="victory-body" data-celebrating={celebrating || undefined}>
+                <VictoryScroll result={props} onSealLanded={landSeal} />
+                <VictoryStandings
+                  players={props.players}
+                  winner={props.winner}
+                  statistics={props.statistics}
+                  onSeat={(seat) => setStatisticsView({ seat })}
                 />
-                {showActions && (
-                  <VictoryStandings
-                    players={props.players}
-                    winner={props.winner}
-                    onSeat={(seat) => setStatisticsView({ seat })}
-                  />
-                )}
               </div>
             )}
             <footer className="victory-restart">
-              {showActions && !aborted && (
+              {!aborted && (
                 <BannerButton
                   testid={T.victoryStatistics}
                   onClick={() => setStatisticsView({ seat: null })}
@@ -364,11 +370,9 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
                   对局统计
                 </BannerButton>
               )}
-              {showActions && (
-                <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
-                  再战一局
-                </BannerButton>
-              )}
+              <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
+                再战一局
+              </BannerButton>
             </footer>
           </div>
         </div>

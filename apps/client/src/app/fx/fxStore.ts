@@ -6,9 +6,20 @@
 // 重渲还能自动对位,编排侧(控制器/行军)无需关心屏幕坐标。
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { FX, PUBLIC_CARDS } from "./timings";
+import { CITY_STRIKE, FX, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
-import type { MarchArrival, MarchReadout, TreasureExplorationEvent } from "./presentation";
+import type {
+  BankruptcyExitEvent,
+  CapitalSupply,
+  DuelSignsEvent,
+  MarchArrival,
+  MarchReadout,
+  MarchTrail,
+  PassiveSkillCue,
+  SealEvent,
+  TreasureExplorationEvent,
+} from "./presentation";
+import { finalStrikeFrame, type StrikePlayback, type StrikeFrame } from "./city-strike";
 import type { PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -37,13 +48,9 @@ interface CoinRainFx {
   coinScatter: ReadonlyArray<{ dx: number; dy: number }>;
 }
 
-export interface SealFx {
+export interface SealFx extends Omit<SealEvent, "kind" | "sound"> {
   id: number;
-  x: number;
-  y: number;
-  char: string;
-  /** 印色档(S7):缺省朱砂深底;gold=漆金印(探宝「得」)。 */
-  tone?: "gold";
+  lingerMs: number;
   onLanding?: () => void;
 }
 
@@ -95,8 +102,9 @@ export interface CashFlyFx {
 }
 
 type VictoryPresentation =
-  | { phase: "prelude"; gameId: string }
-  | { phase: "scroll"; gameId: string; playDrum: () => void; playTheme: () => void };
+  | { phase: "prelude"; gameId: string; hasDuel: boolean }
+  | { phase: "scroll"; gameId: string; playDrum: () => void; playTheme: () => void }
+  | { phase: "celebrating"; gameId: string; playTheme: (() => void) | null };
 
 /** 出牌指示线(#281 P2-E):「使用者 token → 目标 token」水墨墨线的两个端点
  *  (棋盘逻辑坐标,提取期已按当时牌局状态解析)。 */
@@ -142,11 +150,25 @@ export interface OwnFlashFx {
   colorIndex: number | null;
 }
 
+// 仅负责自清的过期任务。城池结算另有提前结束的通路。
+const expiryTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function expireAfter(clear: () => void, ms: number) {
+  const timer = setTimeout(() => {
+    expiryTimers.delete(timer);
+    clear();
+  }, ms);
+  expiryTimers.add(timer);
+}
+
 let nextId = 1;
 let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
-let finishTreasureExploration: (() => void) | undefined;
 
 interface FxState {
+  strike: StrikePlayback;
+  strikeAbort: AbortController;
+  showStrike(frame: StrikeFrame): void;
+  alignStrikes(clear?: boolean): boolean;
   coinRains: CoinRainFx[];
   seals: SealFx[];
   publicCards: PublicCardsFx | null;
@@ -169,7 +191,8 @@ interface FxState {
   /** 右栏按播放中的实际行军段更新，落点短暂停留。 */
   marchReadout: MarchReadout | null;
   /** 落地抉择可读取本次到达，即使正文演出已经退场。 */
-  marchArrival: MarchArrival | null;
+  marchArrival: MarchArrival | MarchTrail | null;
+  pendingSupplies: readonly CapitalSupply[];
   citySettlement: CitySettlementReadout | null;
   /** 城池宣告记录(ADR-0015),key = tileIndex。 */
   announces: ReadonlyMap<number, TileAnnounce>;
@@ -180,6 +203,14 @@ interface FxState {
   ownFlashes: OwnFlashFx[];
   /** 金圈一拍(技能施展定音,#850)。 */
   pulses: PulseFx[];
+  passiveSkills: ReadonlyMap<number, PassiveSkillCue>;
+  showPassiveSkill(cue: PassiveSkillCue): void;
+  bankruptcyExit: {
+    event: BankruptcyExitEvent;
+    fallMs: number;
+    settleMs: number;
+    finish(): void;
+  } | null;
   /** 破产仪式墨渍(S7)。 */
   inkBlots: InkBlotFx[];
   /** 破产仪式撒币(S7)。 */
@@ -194,16 +225,18 @@ interface FxState {
   overlayActive: boolean;
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
+  /** 实时终局尚未宣判的各轮签面，签面、顶栏和播报共用。 */
+  pendingDuels: readonly DuelSignsEvent[];
 
   spawnCoinRain(x: number, y: number): void;
-  stampSeal(x: number, y: number, char: string, tone?: "gold", onLanding?: () => void): void;
+  stampSeal(seal: Omit<SealFx, "id" | "lingerMs">): void;
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
   /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
    *  入参=表现事件减 id(整件透传,含 cardId 题名锚,#1067)。 */
   revealPeek(ev: Omit<PeekFx, "id">): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
-  showTreasureExploration(event: TreasureExplorationEvent): Promise<void>;
+  showTreasureExploration(event: TreasureExplorationEvent): void;
   dismissTreasureExploration(): void;
   /** 金圈一拍(技能施展定音,#850)。 */
   spawnPulse(x: number, y: number): void;
@@ -251,6 +284,8 @@ export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
     coinRains: [],
     seals: [],
+    strike: { pending: [], frame: null },
+    strikeAbort: new AbortController(),
     publicCards: null,
     pendingPublicCards: [],
     treasureExploration: null,
@@ -259,17 +294,68 @@ export const useFxStore = create<FxState>()(
     marching: new Set<string>(),
     marchReadout: null,
     marchArrival: null,
+    pendingSupplies: [],
     citySettlement: null,
     announces: new Map<number, TileAnnounce>(),
     burningPulses: new Map(),
     ownFlashes: [],
     pulses: [],
+    passiveSkills: new Map(),
+    bankruptcyExit: null,
     inkBlots: [],
     coinBursts: [],
     cashFlies: [],
     spotlight: false,
     overlayActive: false,
     victoryPresentation: null,
+    pendingDuels: [],
+
+    showStrike(frame) {
+      set(({ strike }) => {
+        const complete = frame.stage === finalStrikeFrame(frame).stage;
+        const pending = complete
+          ? strike.pending.filter(
+              (r) =>
+                r.kind === "cityIncome" ||
+                (frame.group ? r.group !== frame.group : r.strike !== frame.strike),
+            )
+          : strike.pending;
+        return { strike: { frame, pending } };
+      });
+    },
+
+    alignStrikes(clear = false) {
+      const { strike, strikeAbort, pendingPublicCards, publicCards } = get();
+      // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
+      const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
+      const income = strike.pending.filter((row) => row.kind === "cityIncome").at(-1);
+      const cue = pendingPublicCards.filter((card) => card.strike !== undefined).at(-1);
+      if (!clear && income && !latest && !cue && get().pendingSupplies.length > 0) return false;
+      const stale = strike.frame !== null && !strike.frame.aligned && strike.frame.loss !== null;
+      if (!clear && strike.pending.length === 0 && !cue && !stale) return false;
+      strikeAbort.abort();
+      const frame: StrikeFrame | null = clear
+        ? null
+        : cue?.strike && cue.table.stage === "waiting"
+          ? { strike: cue.strike, stage: "target", loss: null }
+          : latest
+            ? { ...finalStrikeFrame(latest), aligned: true }
+            : strike.frame === null
+              ? null
+              : { ...strike.frame, aligned: true };
+      set({
+        strikeAbort: new AbortController(),
+        strike: { pending: [], frame, ...(!clear && income && { income }) },
+        pendingPublicCards: pendingPublicCards.filter((card) => !card.strike),
+      });
+      if (!clear && cue) get().showPublicCards({ ...cue, enter: null });
+      else if (publicCards?.strike && clear) get().dismissPublicCards();
+      return (
+        !clear &&
+        (income?.complete === true ||
+          (latest?.group !== undefined && latest.group.rewards.length > 0))
+      );
+    },
 
     queuePublicCards(cues) {
       if (cues.length === 0) return;
@@ -288,18 +374,38 @@ export const useFxStore = create<FxState>()(
 
     showPublicCards(cue) {
       const { gameId, table, enter, retire } = cue;
-      const enterMs = PUBLIC_CARDS.enterMs;
+      const enterMs =
+        cue.strike &&
+        enter === "root" &&
+        (table.kind === "skill" || (table.kind === "jinnang" && table.rootSeq === null))
+          ? CITY_STRIKE.card(cue.strike.nearby) + CITY_STRIKE.source(cue.strike.nearby) / 2
+          : cue.strike && enter === "response"
+            ? CITY_STRIKE.responseMs
+            : PUBLIC_CARDS.enterMs;
       const exitMs = PUBLIC_CARDS.exitMs;
-      const shown = { id: nextId++, gameId, table, enter, enterMs, leaving: false, exitMs };
+      const shown = {
+        id: nextId++,
+        gameId,
+        table,
+        enter,
+        enterMs,
+        leaving: false,
+        exitMs,
+        strike: cue.strike,
+      };
       set((s) => ({
         publicCards: shown,
+        treasureExploration: null,
+        jinnangLines: [],
+        ...(enter === "root" && { marchArrival: null, marchReadout: null }),
         pendingPublicCards: s.pendingPublicCards.filter((pending) => pending !== cue),
       }));
-      if (retire) {
-        setTimeout(() => {
+      // 识破链保留完整牌序与终判，下一次主行动再一起撤下。
+      if (retire && !(table.kind === "jinnang" && table.responses.length > 0)) {
+        expireAfter(() => {
           if (get().publicCards?.id !== shown.id) return;
           set({ publicCards: { ...shown, leaving: true } });
-          setTimeout(() => {
+          expireAfter(() => {
             if (get().publicCards?.id === shown.id) set({ publicCards: null });
           }, exitMs);
         }, PUBLIC_CARDS.holdMs);
@@ -307,47 +413,56 @@ export const useFxStore = create<FxState>()(
     },
 
     dismissPublicCards() {
-      if (get().publicCards !== null) set({ publicCards: null });
+      if (get().publicCards !== null || get().jinnangLines.length > 0)
+        set({ publicCards: null, jinnangLines: [] });
     },
 
     spawnCoinRain(x, y) {
       const id = nextId++;
       const coinScatter = supplyCoinScatter();
       set((s) => ({ coinRains: [...s.coinRains, { id, x, y, coinScatter }] }));
-      setTimeout(() => {
+      expireAfter(() => {
         set((s) => ({ coinRains: s.coinRains.filter((rain) => rain.id !== id) }));
       }, FX.coinRainMs);
     },
 
-    stampSeal(x, y, char, tone, onLanding) {
+    stampSeal(seal) {
       const id = nextId++;
-      set((s) => ({ seals: [...s.seals, { id, x, y, char, tone, onLanding }] }));
-      setTimeout(() => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })), FX.sealMs);
+      const lingerMs = seal.char === "筑" ? FX.capitalRaiseMs : FX.sealLingerMs;
+      set((s) => ({ seals: [...s.seals, { id, lingerMs, ...seal }] }));
+      expireAfter(
+        () => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })),
+        seal.char === "筑" ? lingerMs : FX.sealMs,
+      );
     },
 
     showTreasureExploration(event) {
-      finishTreasureExploration?.();
-      return new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer);
-          finishTreasureExploration = undefined;
-          set({ treasureExploration: null });
-          resolve();
-        };
-        const timer = setTimeout(finish, FX.treasureExplorationMs);
-        finishTreasureExploration = finish;
-        set({ treasureExploration: event });
-      });
+      set({ treasureExploration: event, publicCards: null, jinnangLines: [] });
+      expireAfter(() => {
+        if (get().treasureExploration === event) get().dismissTreasureExploration();
+      }, FX.treasureExplorationMs);
     },
 
     dismissTreasureExploration() {
-      finishTreasureExploration?.();
+      if (get().treasureExploration !== null) set({ treasureExploration: null });
+    },
+
+    showPassiveSkill(cue) {
+      set((s) => ({ passiveSkills: new Map(s.passiveSkills).set(cue.seat, cue) }));
+      expireAfter(() => {
+        set((s) => {
+          if (s.passiveSkills.get(cue.seat) !== cue) return s;
+          const passiveSkills = new Map(s.passiveSkills);
+          passiveSkills.delete(cue.seat);
+          return { passiveSkills };
+        });
+      }, CITY_STRIKE.feedbackMs);
     },
 
     spawnPulse(x, y) {
       const id = nextId++;
       set((s) => ({ pulses: [...s.pulses, { id, x, y }] }));
-      setTimeout(
+      expireAfter(
         () => set((s) => ({ pulses: s.pulses.filter((p) => p.id !== id) })),
         FX.landPulseMs,
       );
@@ -356,7 +471,7 @@ export const useFxStore = create<FxState>()(
     spawnInkBlot(x, y) {
       const id = nextId++;
       set((s) => ({ inkBlots: [...s.inkBlots, { id, x, y }] }));
-      setTimeout(
+      expireAfter(
         () => set((s) => ({ inkBlots: s.inkBlots.filter((b) => b.id !== id) })),
         FX.inkBlotMs,
       );
@@ -367,7 +482,7 @@ export const useFxStore = create<FxState>()(
       set((s) => ({
         coinBursts: [...s.coinBursts, { id, x, y, count, scatter: burstCoinScatter(count) }],
       }));
-      setTimeout(
+      expireAfter(
         () => set((s) => ({ coinBursts: s.coinBursts.filter((b) => b.id !== id) })),
         FX.coinBurstMs,
       );
@@ -396,14 +511,14 @@ export const useFxStore = create<FxState>()(
     },
 
     setVictoryPresentation(presentation) {
-      set({ victoryPresentation: presentation });
+      set({ victoryPresentation: presentation, pendingDuels: [] });
     },
 
     spawnJinnangLine(x1, y1, x2, y2) {
       const id = nextId++;
       set((s) => ({ jinnangLines: [...s.jinnangLines, { id, x1, y1, x2, y2 }] }));
       // 超时自清:与 fx.css 的三段 keyframe 全长(FX.jinnangLineMs=700ms)硬同步
-      setTimeout(
+      expireAfter(
         () => set((s) => ({ jinnangLines: s.jinnangLines.filter((l) => l.id !== id) })),
         FX.jinnangLineMs,
       );
@@ -437,11 +552,11 @@ export const useFxStore = create<FxState>()(
 
     setMarchReadout(readout) {
       if (readout?.stage !== "arrived") {
-        set({ marchReadout: readout });
+        set({ marchReadout: readout, ...(readout !== null && { marchArrival: null }) });
         return;
       }
       set({ marchReadout: readout, marchArrival: readout });
-      setTimeout(() => {
+      expireAfter(() => {
         if (get().marchReadout === readout) set({ marchReadout: null });
       }, FX.marchArrivalMs);
     },
@@ -475,7 +590,7 @@ export const useFxStore = create<FxState>()(
     pushOwnFlash(tileIndex, colorIndex) {
       const id = nextId++;
       set((s) => ({ ownFlashes: [...s.ownFlashes, { id, tileIndex, colorIndex }] }));
-      setTimeout(() => {
+      expireAfter(() => {
         set((s) => ({ ownFlashes: s.ownFlashes.filter((f) => f.id !== id) }));
       }, FX.ownFlashMs);
     },
@@ -485,7 +600,7 @@ export const useFxStore = create<FxState>()(
       set((s) => ({
         burningPulses: new Map(s.burningPulses).set(tileIndex, { id, actualDamage }),
       }));
-      setTimeout(() => {
+      expireAfter(() => {
         set((s) => {
           if (s.burningPulses.get(tileIndex)?.id !== id) return s;
           const burningPulses = new Map(s.burningPulses);
@@ -496,12 +611,17 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
+      for (const timer of expiryTimers) clearTimeout(timer);
+      expiryTimers.clear();
+      get().bankruptcyExit?.finish();
+      get().strikeAbort.abort();
       clearTimeout(citySettlementTimer);
       citySettlementTimer = undefined;
-      finishTreasureExploration?.();
       set({
         coinRains: [],
         seals: [],
+        strike: { pending: [], frame: null },
+        strikeAbort: new AbortController(),
         publicCards: null,
         pendingPublicCards: [],
         treasureExploration: null,
@@ -510,17 +630,20 @@ export const useFxStore = create<FxState>()(
         marching: new Set<string>(),
         marchReadout: null,
         marchArrival: null,
+        pendingSupplies: [],
         citySettlement: null,
         announces: new Map(),
         burningPulses: new Map(),
         ownFlashes: [],
         pulses: [],
+        passiveSkills: new Map(),
         inkBlots: [],
         coinBursts: [],
         cashFlies: [],
         spotlight: false,
         overlayActive: false,
         victoryPresentation: null,
+        pendingDuels: [],
       });
     },
   })),

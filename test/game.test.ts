@@ -204,10 +204,10 @@ describe("诸侯技能", () => {
     const holder = e.players[1];
     e.gainSkill(1, "zhijin");
     const cash0 = holder.cash;
-    e.dispatchMoment("DieRolled", { subject: 0, die: 6 });
+    e.dispatchMoment("DieRolled", { subject: 0, die: 6, totalSteps: 6 });
     expect(holder.cash).toBe(cash0 + 20);
     const cash1 = holder.cash;
-    e.dispatchMoment("DieRolled", { subject: 0, die: 3 });
+    e.dispatchMoment("DieRolled", { subject: 0, die: 3, totalSteps: 3 });
     expect(holder.cash).toBe(cash1); // 非 6 不加
   });
 

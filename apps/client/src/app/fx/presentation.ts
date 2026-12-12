@@ -2,13 +2,15 @@
 // present() 按顺序播放，测试可用 createMemorySink() 记录 FxSink 调用。
 // 指示线、印章和铜钱的坐标在提取期写入事件，依赖提取时刻的玩家状态。
 // atTile 仅保留语义信息供测试断言。
-import type { BoardPos } from "@dafung/core/engine/board";
+import type { Board, BoardPos, MovePath } from "@dafung/core/engine/board";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
+import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
+import type { CityIncome, CityStrike, StrikeFrame, StrikeResult } from "./city-strike";
 import { DUEL } from "./timings";
 
 /** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
@@ -35,9 +37,11 @@ export interface MarchRoll {
   seat: number;
   turn: number;
   die: number;
+  totalSteps: number;
 }
 
 export interface MarchInspection extends MarchRoll {
+  walked: number;
   tileIndex: number;
 }
 
@@ -45,16 +49,18 @@ export interface MarchInspection extends MarchRoll {
 export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): MarchInspection | null {
   const reaction = snapshot?.pendingReaction?.view;
   if (snapshot?.turnPhase !== "AwaitingReaction" || reaction?.kind !== "march") return null;
-  if (snapshot.lastRoll === null) throw new Error("拦检摘要缺少本次行军骰点");
   return {
     seat: reaction.userSeat,
     turn: snapshot.turnNumber,
-    die: snapshot.lastRoll.die,
+    die: reaction.die,
+    totalSteps: reaction.totalSteps,
+    walked: reaction.path.traversed.length,
     tileIndex: reaction.tileIndex,
   };
 }
 
 type MarchActor = MarchRoll & {
+  origin: BoardPos;
   guohao: string;
   colorIndex: number;
   walked: number;
@@ -64,16 +70,33 @@ type MarchActor = MarchRoll & {
 export type MarchMoving = MarchActor & {
   stage: "moving";
   resuming: boolean;
+  departureDraw?: { at: BoardPos; count: number };
 };
 
 export type MarchArrival = MarchActor & {
   stage: "arrived";
+  lastRoad: [BoardPos, BoardPos];
   tileIndex: number;
   cityName: string;
   interceptedBy?: { guohao: string; cardId: string };
   capitalHalt: boolean;
   cards: number;
+  ownCapital: boolean;
+  supply?: CapitalSupply;
+  /** 已追平或主动查阅，保留轮廓，不再起旗、摸牌。 */
+  aligned?: boolean;
 };
+
+/** 读档只恢复棋盘留印。摘要没有结束时的加成、拦停者和收益，不重建判词。 */
+export type MarchTrail = Pick<MarchArrival, "seat" | "origin" | "tileIndex" | "lastRoad"> & {
+  stage: "restored";
+};
+
+export function lastMarchRoad(board: Board, path: MovePath): [BoardPos, BoardPos] {
+  const { traversed, from, landIndex } = path;
+  const before = traversed.length === 1 ? from : traversed[traversed.length - 2];
+  return [board.positionOf(before), board.positionOf(landIndex)];
+}
 
 export type ArrivalContext = Pick<MarchArrival, "seat" | "turn" | "tileIndex">;
 
@@ -83,7 +106,7 @@ export function sameMarchArrival(a: ArrivalContext, b: ArrivalContext): boolean 
 
 export type MarchReadout =
   | MarchMoving
-  | (MarchActor & { stage: "inspection"; cityName: string })
+  | (MarchActor & { stage: "inspection"; tileIndex: number; cityName: string })
   | MarchArrival;
 
 export interface MarchCues {
@@ -95,13 +118,34 @@ export interface MarchCues {
 export interface MarchStart {
   tileIndex: number;
   position: BoardPos;
-  /** 拦检放行可以分批到达，同一回合的行军继续沿原会话播放。 */
+  /** 当前行军段已发到副本、尚未在相应城池亮出的张数。 */
+  pendingDraws?: number;
+  /** 拦检余段与启程段沿用同一实际回合的行军读数。 */
   turn?: number;
+}
+
+/** 行军、顶栏和归账声音引用同一笔实收。 */
+export interface CapitalSupply {
+  seat: number;
+  turn: number;
+  amount: number;
+  cashBefore: number;
+}
+
+/** 技名随来源席短留。读数只取本次实收或原骰与含加成的计划步数。 */
+export interface PassiveSkillCue {
+  kind: "passiveSkill";
+  seat: number;
+  skillId: string;
+  cash?: number;
+  march?: Pick<MarchRoll, "die" | "totalSteps">;
 }
 
 /** 同一结算的铜钱共用一个 cue 对象，先抵达者认领声音。 */
 export interface CashArrivalCue {
   readonly event: "coin" | "cashTransfer";
+  readonly supply?: CapitalSupply;
+  readonly skill?: PassiveSkillCue;
 }
 
 export type CityDamageSound = "cityHit" | "cityBreach" | "cityConquest";
@@ -116,12 +160,33 @@ export interface CashPresentationEvent {
   atTile: number | null;
   /** 失银随结算发声，进账随铜钱抵达。 */
   sound?: "pay" | CashArrivalCue;
-  /** 火烧连营落定前先呈现到账金额，铜钱等代表城损起飞。 */
-  beforeFireWallImpact?: CashArrivalCue;
 }
 
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
 export type SealSound = "stamp" | "buy" | null;
+
+/** 印面和城格一起交给宿主，建都旗与筑印共享同一次播放和清理。 */
+export interface SealEvent {
+  kind: "sealStamped";
+  tileIndex: number;
+  /** 提取时定格城心，视觉上抬由 sink 承担。 */
+  x: number;
+  y: number;
+  char: "签" | "筑" | "据" | "驻" | "得";
+  /** 缺省朱砂深底，探宝「得」用漆金。 */
+  tone?: "gold";
+  sound?: SealSound;
+}
+
+/** 确认出局前一刻的棋子位置和身份。清算、都城失守均不产生本事件。 */
+export interface BankruptcyExitEvent {
+  kind: "bankruptCeremony";
+  playerId: string;
+  guohao: string;
+  colorIndex: number;
+  x: number;
+  y: number;
+}
 
 export interface TreasureExplorationEvent {
   kind: "treasureExploration";
@@ -137,7 +202,10 @@ export interface TreasureExplorationEvent {
 
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
  *  调用收口;新增表现 = 加判别分支,而不是在控制器里另起内联链。 */
-export type PresentationEvent =
+export type PresentationEvent = PresentationCue & { strike?: CityStrike };
+type PresentationCue =
+  | CityIncome
+  | StrikeResult
   | {
       kind: "diceRolled";
       die: number;
@@ -155,28 +223,14 @@ export type PresentationEvent =
   | { kind: "marchReadout"; readout: MarchReadout }
   | { kind: "citySettlement"; readout: CitySettlementReadout | null }
   | PublicCardsCue
+  | PassiveSkillCue
   | CashPresentationEvent
   | TreasureExplorationEvent
-  | {
-      kind: "sealStamped";
-      tileIndex: number;
-      /** 印章锚点(棋盘逻辑坐标,提取期按 tileIndex 换算;印章落点=格中心,视觉
-       *  上抬由 sink 的静态偏移承担)。 */
-      x: number;
-      y: number;
-      char: string;
-      /** 印色档(S7 #513):缺省=朱砂深底(据/筑/驻);gold=漆金印(探宝拼点「得」),
-       *  漆金化口径(#492:金印留给得/平语义,朱砂保留给危险/破产)。 */
-      tone?: "gold";
-      sound?: SealSound;
-    }
+  | SealEvent
   /** 技能施展的金圈，以 skillActivated 的施法者位置为锚点。 */
   | { kind: "landPulse"; tileIndex: number; x: number; y: number }
   | DuelSignsEvent
-  /** 破产仪式(S7 #513):playerBankrupt 的三拍全屏演出——旌旗缓倒(倒旗)→
-   *  铭牌墨渍晕开 → 铜钱撒落。长锣与入匣声由 sink
-   *  按拍发起(x/y=破产者落点,提取期解析,锚墨渍与撒币现场)。 */
-  | { kind: "bankruptCeremony"; playerId: string; x: number; y: number }
+  | BankruptcyExitEvent
   /** 出牌指示线(#281 P2-E,ADR-0010 表现事件流的 UI 侧新事件类型):锦囊/反应锦囊
    *  生效点由事件批直译(#385 event-extract:jinnangAnnounced/jinnangVoided/
    *  reactionAnswered → 本事件),按「使用者 → 各目标」展开为若干段墨线端点
@@ -184,6 +238,8 @@ export type PresentationEvent =
    *  CSS 三段(生长 200ms→停 200ms→淡出 300ms)自走,不占编排时长。 */
   | {
       kind: "jinnangPlayed";
+      /** 本环实际拆牌指向被拆者，在原计盖印收线前展示。 */
+      counter?: true;
       /** 使用者玩家 id(事件语义信息;线段端点已解析,渲染不再回查)。 */
       playerId: string;
       cardId: string;
@@ -191,15 +247,6 @@ export type PresentationEvent =
     }
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened" }
-  /** 出技指示线(#1388 T2):城目标域主动技(fireBlast)的「施术者 → 目标城格」指向线
-   *  ——出牌墨线同语系(skillActivated 事件直译,event-extract 生产;渲染复用
-   *  同一 sink 线件,生长→停持→淡出同节拍)。 */
-  | {
-      kind: "skillPointed";
-      /** 施术者玩家 id(事件语义信息;线段端点已解析,渲染不再回查)。 */
-      playerId: string;
-      lines: { x1: number; y1: number; x2: number; y2: number }[];
-    }
   /** 军情密探的 peekApplied 事件提供实际锦囊手牌。联机按座位裁剪（ADR-0016），
    *  只有 viewerSeat 对应的客户端打开牌列。牌列关闭即逝，事件不占演出锁。 */
   | {
@@ -217,7 +264,6 @@ export type PresentationEvent =
     }
   /** 语义音效(得宝/破产/扩军/买入等):不绑定视觉的纯声音事件。 */
   | { kind: "sound"; event: SoundEvent }
-  | { kind: "cityDamageSound"; event: CityDamageSound; fireWallCue?: CashArrivalCue }
   | { kind: "cityBurned"; tileIndex: number; actualDamage: number }
   /** 根据城池结算事件与座位视图提取等级和归属变化，驱动沙盘城池演出。 */
   | ({ kind: "propertyChanged"; sound?: "upgrade" | CityDamageSound | null } & PropertyChangeTrace);
@@ -243,8 +289,13 @@ export interface DuelSignsEvent {
   kind: "duelSigns";
   sides: DuelSide[];
   winnerSeat: number | null;
-  /** 终局拼点的每轮签面都在胜利页前展示。 */
-  forVictory?: true;
+  /** 与播报共享当轮公开掷点的对象身份。即使两轮点数完全相同也分别揭晓。 */
+  forVictory?: {
+    rolls: readonly PindianRoll[];
+    selfSeat: number | null;
+    /** 当前窗已经向玩家展示原骰，收窗只接加点和判词。 */
+    shown: boolean;
+  };
 }
 
 /** 单枚签面(拼点一方):座位身份元数据 + 掷点,提取期按引擎态解析齐。 */
@@ -262,9 +313,7 @@ export interface DuelSide {
   bonus?: number;
 }
 
-/** 拼点大胜负判定(S7 #492/DESIGN §6,#637 签面判词拍同源消费):点差
- *  |a−b| ≥ DUEL.blowoutMargin 判震屏。纯函数单测缝,边界行为由单测钉死
- * (#639 评审必修:行为断言取代时长表里的近恒真档位断言)。 */
+/** 签面大胜只看前两名的实际拼点值之差。 */
 export function isBlowout(aRoll: number, bRoll: number): boolean {
   return Math.abs(aRoll - bRoll) >= DUEL.blowoutMargin;
 }
@@ -291,15 +340,15 @@ export interface FxSink {
   spawnCoinRain(x: number, y: number): void;
   /** 朱砂印章(默认立即播放印声);坐标提取拍已烤进事件(qiqian 在到达同步点换算)。
    *  tone="gold"=漆金印(S7 探宝「得」印)。 */
-  stampSeal(x: number, y: number, char: string, tone?: "gold", sound?: SealSound): void;
+  stampSeal(event: SealEvent): void;
   /** 落格金圈一拍(#850 技能施展定音):同步下发 CSS 自走(坐标提取烤好)。 */
   landPulse(x: number, y: number): void;
   /** 拼点签面(#637,ADR-0030):全屏多签演出整场(幕启→摇→落→判词→渐出),
    *  await 到整幕收口——串行编排保证签面收场后棋盘后效才登场。 */
   showDuelSigns(ev: DuelSignsEvent): Promise<void>;
-  showTreasureExploration(ev: TreasureExplorationEvent): Promise<void>;
+  showTreasureExploration(ev: TreasureExplorationEvent): void;
   /** 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币),await 到仪式收口。 */
-  bankruptCeremony(ev: Extract<PresentationEvent, { kind: "bankruptCeremony" }>): Promise<void>;
+  bankruptCeremony(ev: BankruptcyExitEvent): Promise<void>;
   /** 出牌指示线(#281 P2-E):一段「使用者→目标」墨线端点(棋盘逻辑坐标),
    *  同步下发、CSS 三段自走(生产实现经 fxStore,渲染归 BoardFxLayer 的 #bv-fx 层)。 */
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
@@ -313,5 +362,8 @@ export interface FxSink {
   /** 金钱飞行归账(#764):进账从来源棋子格飞一枚铜钱至收账者席位格,抵达拍席位
    *  现金数字 bump。同步下发(无编排时长,飞行动画 CSS 自走、内联注入时长);
    *  同批同席位合并在 present 侧完成,sink 只收合并后的单枚。 */
-  cashFly(ev: CashFlyEvent): void;
+  cashFly(ev: CashFlyEvent, signal?: AbortSignal): void | Promise<void>;
+  /** 单拍城况同步交接，避免把同拍归账误拆成两次。 */
+  settleIncome(income: CityIncome): void;
+  showStrike(frame: StrikeFrame, holdMs: number, signal: AbortSignal): void | Promise<void>;
 }

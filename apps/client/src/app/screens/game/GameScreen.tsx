@@ -18,10 +18,14 @@ import {
 } from "@dafung/core/protocol/seat-queries";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { heldSkillOf } from "@dafung/core/engine/held-skills";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
+import { AwaitingDuel, finishDuelSigns } from "@app/fx/DuelSignsOverlay";
+import { LatestDuelReceipt } from "./DuelReceipts";
 import { FxLayer } from "@app/fx/FxLayer";
+import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { visiblePublicCards } from "@app/fx/public-cards";
+import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { marchInspectionOf, type ArrivalContext } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
 import {
@@ -188,9 +192,9 @@ function GameScreenLive({
   const hint = useGameStore((s) => s.hint);
   const hintLevel = useGameStore((s) => s.hintLevel);
   useEffect(() => {
-    const discardPresentation = () => controller.discardPresentation();
-    document.addEventListener("visibilitychange", discardPresentation);
-    return () => document.removeEventListener("visibilitychange", discardPresentation);
+    const resumeBoard = () => controller.resumeBoard();
+    document.addEventListener("visibilitychange", resumeBoard);
+    return () => document.removeEventListener("visibilitychange", resumeBoard);
   }, [controller]);
   // 联机态最小订阅:对局屏消费面仅「是否联机」——selector 收窄成
   // 布尔(zustand 按 Object.is 比对),联机每条事件批(座位广播/重连进度/
@@ -218,8 +222,24 @@ function GameScreenLive({
   // 挂载时已入座;座位缺位表示快照与座位表不一致,直取使接线错误暴露。
   const selfPlayer = players[selfSeat];
   const { warlords, hand } = useMemo(() => readSeatDetails(players, selfSeat), [players, selfSeat]);
+  const pendingDraws = usePendingMarchDraws(selfPlayer.id);
+  const visibleHand = useMemo(
+    () => (pendingDraws === 0 ? hand : hand.slice(0, -pendingDraws)),
+    [hand, pendingDraws],
+  );
   const activeSeat = snapshot.phase === "Playing" ? snapshot.activeIndex : null;
-  const gameOver = snapshot.phase === "GameOver";
+  const liveWindow = snapshot.pendingReaction?.view;
+  const victoryPrelude = useFxStore(({ victoryPresentation }) =>
+    victoryPresentation?.phase === "prelude" && victoryPresentation.gameId === snapshot.gameId
+      ? victoryPresentation
+      : null,
+  );
+  const duelPrelude = victoryPrelude?.hasDuel === true;
+  const verdictPending = useFxStore((s) => s.pendingDuels.length > 0);
+  // 决胜在判词拍揭晓。直接判胜要等本回合的退场、燃烧和归账交给画卷。
+  const winnerPending = victoryPrelude !== null && (!duelPrelude || verdictPending);
+  // 决胜期间仍可查阅，实际操作权始终取座位副本。
+  const gameOver = snapshot.phase === "GameOver" && !duelPrelude;
   const scrollDecision = decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
@@ -236,12 +256,12 @@ function GameScreenLive({
     identity: reactionIdentity,
     scope: reactionScope,
     window: reaction,
-    cards: reactionCards,
     awaitingReceipt: awaitingReactionReceipt,
-  } = useReactionPlay(seatView, board, hand, act, controller, pending);
+  } = useReactionPlay(seatView, board, act, controller, pending);
   const [response, setResponse] = useState<{ scope: string; opened: boolean } | null>(null);
   const [responseInspection, setResponseInspection] = useState<RackInspection | null>(null);
-  const responding = reaction !== null && response?.scope === reactionScope && response.opened;
+  // 连续询问沿用已展开的操作区。暂收只对原窗有效。
+  const responding = reaction !== null && response?.opened === true;
   const waitForReaction = responding || awaitingReactionReceipt;
   const minimizeReaction = useCallback(() => {
     if (reactionScope === null || awaitingReactionReceipt) return;
@@ -249,10 +269,12 @@ function GameScreenLive({
     setResponseInspection(null);
   }, [reactionScope, awaitingReactionReceipt]);
   useLayoutEffect(() => {
-    if (!responding) setResponseInspection(null);
-  }, [responding]);
+    if (reactionScope === null && !awaitingReactionReceipt) setResponse(null);
+    setResponseInspection(null);
+  }, [reactionScope, awaitingReactionReceipt]);
   useDialogStackSlot(responding && !connDown, false, minimizeReaction);
   const reactionVisible = reaction !== null && !connDown && !preparing;
+  const showReactionEntry = reactionVisible && (!responding || responseInspection !== null);
   const reactionDeadline = reaction === null ? null : reaction.deadlineAt;
   const reactionExpired = useReactionExpired(reactionDeadline);
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
@@ -264,7 +286,7 @@ function GameScreenLive({
     enabled: !gameOver || responding,
     priority,
     responding: waitForReaction,
-    accessory: reactionVisible && !responding,
+    accessory: showReactionEntry,
     panelRef: panelContent,
   });
   const { peeking, minimized, readingSuspended, suspendReading } = dialogPeek;
@@ -289,7 +311,12 @@ function GameScreenLive({
   const marchStage = useFxStore((s) => s.marchReadout?.stage);
   const exploration = useFxStore((s) => s.treasureExploration);
   const jinnang = useJinnangPlay(seatView, act);
-  const visit = snapshot.turnPhase === "AwaitingTreasureOwner" ? snapshot.treasureVisitor : null;
+  const settlingTrade =
+    snapshot.turnPhase === "AwaitingBankruptcySettle" && snapshot.treasureVisitor !== null;
+  const visit =
+    snapshot.turnPhase === "AwaitingTreasureOwner" || settlingTrade
+      ? snapshot.treasureVisitor
+      : null;
   const visitTileIndex = visit === null ? null : tileIndexOfProperty(board, visit.propertyId);
   const landingTileIndex = landOptions === null ? visitTileIndex : landOptions.landing.tileIndex;
   const landing: ArrivalContext | null =
@@ -299,37 +326,27 @@ function GameScreenLive({
   if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
     throw new Error("珍宝交易缺少落格城池及城主");
   const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
-  const visitorMarching = visitor !== null && marching.has(visitor.id);
-  const tradeReady = !preparing && !peeking && visitor !== null && !visitorMarching;
+  const tradeReady = !preparing && !peeking && visitor !== null;
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
   const showOwnerTrade = !waitForReaction && tradeReady && ownerTrade && dialogPeek.priorityReady;
   const waitingCity =
-    tradeReady && !ownerTrade && !waitForReaction && visitTileIndex !== null
+    tradeReady &&
+    !ownerTrade &&
+    !waitForReaction &&
+    visitTileIndex !== null &&
+    (!settlingTrade || viewSeat !== snapshot.activeIndex)
       ? seatBoard.cities[visitTileIndex]
       : null;
   const landDecision =
     !preparing &&
     !autopilotOn &&
     !waitForReaction &&
-    !marching.has(selfPlayer.id) &&
     dialogPeek.priorityReady &&
     decisionPoint !== null &&
     landOptions !== null
       ? { point: decisionPoint, decision: landOptions }
       : null;
   const showLand = landDecision !== null && !parkedDecision;
-  const liveExploration =
-    exploration?.gameId === snapshot.gameId &&
-    !preparing &&
-    !gameOver &&
-    !peeking &&
-    !waitForReaction &&
-    priority === null &&
-    !showOwnerTrade &&
-    !showLand
-      ? exploration
-      : null;
-  const shownExploration = jinnang === null ? liveExploration : null;
   const quickLookAvailable = !waitForReaction && !showOwnerTrade && !showLand;
   // 设置弹层与战报抽屉开合态;战报从设置内打开
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -342,7 +359,18 @@ function GameScreenLive({
     return warReport.length - readIndex - 1;
   }, [warReport, warReadOffset]);
   // 未选资源时，右栏正文展示实时播报。
-  const [resourceTab, setResourceTab] = useState<ResourceTab | null>(null);
+  // 自动打开的牌架只属于本回合，玩家手动选择后由玩家收起。
+  const [resource, setResource] = useState<ResourceTab | { turn: number } | null>(null);
+  const resourceTab =
+    resource === null || typeof resource === "string"
+      ? resource
+      : resource.turn === snapshot.turnNumber &&
+          (snapshot.turnPhase === "AwaitingJinnang" ||
+            snapshot.turnPhase === "AwaitingSkillSwap" ||
+            (snapshot.turnPhase === "AwaitingReaction" &&
+              snapshot.pendingReaction?.view.kind !== "march"))
+        ? "jinnang"
+        : null;
   const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target" | "skill-draft", number>());
   const handRack = useRef<HTMLElement>(null);
   const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
@@ -364,7 +392,14 @@ function GameScreenLive({
     tileDetail,
     inspection,
     closeInspection,
-  } = useCapitalPick({ seatView, readOnly: peeking, keepInspection: minimized, act, preparing });
+  } = useCapitalPick({
+    seatView,
+    readOnly: peeking,
+    keepInspection: minimized,
+    act,
+    preparing,
+    interrupted: connDown || gameDialogOpen,
+  });
   const quickLook = inspection ?? tileDetail;
   const resourcePanelsHidden = waitForReaction || quickLook !== null || showOwnerTrade || showLand;
   const broadcastVisible =
@@ -376,11 +411,16 @@ function GameScreenLive({
     if (
       !reactionVisible ||
       reactionLocked ||
+      controller.seatView.decisionPoint !== decisionPoint ||
       reactionScope === null ||
       reactionDeadline === null ||
       performance.now() >= reactionDeadline
     )
       return;
+    if (responding) {
+      setResponseInspection(null);
+      return;
+    }
     rememberBroadcastScroll();
     suspendReading();
     setResponse({ scope: reactionScope, opened: true });
@@ -389,6 +429,9 @@ function GameScreenLive({
     reactionLocked,
     reactionScope,
     reactionDeadline,
+    controller,
+    decisionPoint,
+    responding,
     rememberBroadcastScroll,
     suspendReading,
   ]);
@@ -406,7 +449,7 @@ function GameScreenLive({
     }
   }, [quickTileIndex]);
   useLayoutEffect(() => {
-    // 弹窗可能在本拍挂载。以提交后的栈为准，并等前一窗恢复查阅。
+    // 弹窗可能在本拍挂载，以提交后的栈为准。
     if (
       reactionScope !== null &&
       response?.scope !== reactionScope &&
@@ -505,15 +548,38 @@ function GameScreenLive({
     if (viewport === null) throw new Error("资源入口缺少右栏正文");
     if (resourceView === "broadcast") rememberBroadcastScroll();
     else resourceOffsets.current.set(resourceView, viewport.scrollTop);
-    setResourceTab(resourceTab === tab ? null : tab);
+    setResource(resourceTab === tab ? null : tab);
   };
   useLayoutEffect(() => {
     if (resourceView === "broadcast") return;
     const viewport = panelContent.current;
     if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
   }, [resourceView]);
-  const rackBreathe =
-    resourceTab !== "jinnang" && !targetingJinnang && jinnang !== null && hand.length > 0;
+  const usableCard =
+    jinnang?.hand.options.some((option) => option.handIndex !== undefined && option.available) ===
+    true;
+  const rackBreathe = resourceTab !== "jinnang" && !targetingJinnang && usableCard;
+  // 首次挂载已在出牌阶段时沿用恢复的视图，不重放本回合开场。
+  const evaluatedTurn = useRef(snapshot.phase === "Playing" ? snapshot.turnNumber : null);
+  useLayoutEffect(() => {
+    if (evaluatedTurn.current === snapshot.turnNumber || !jinnang?.hand.canSelect) return;
+    // 出牌授权可与前一抉择卸载同拍到达。先恢复原查阅，按提交后的弹层栈判断一次。
+    if (readingSuspended || gameDialogOpen !== hasOpenGameDialog()) return;
+    evaluatedTurn.current = snapshot.turnNumber;
+    if (!broadcastActive || broadcastReading.reading || peeking || !usableCard) return;
+    rememberBroadcastScroll();
+    setResource({ turn: snapshot.turnNumber });
+  }, [
+    snapshot.turnNumber,
+    jinnang?.hand.canSelect,
+    readingSuspended,
+    gameDialogOpen,
+    broadcastActive,
+    broadcastReading.reading,
+    peeking,
+    usableCard,
+    rememberBroadcastScroll,
+  ]);
 
   const jinnangAction = (() => {
     if (
@@ -552,9 +618,7 @@ function GameScreenLive({
     useFxStore.getState().setSpotlight(spotlightOn);
     return () => useFxStore.getState().setSpotlight(false);
   }, [spotlightOn]);
-  const bankruptcyReady = shownExploration === null && !marching.has(selfPlayer.id);
-  const decisionScrollInteractive =
-    interactive && !connDown && !peeking && !responding && shownExploration === null;
+  const decisionScrollInteractive = interactive && !connDown && !peeking && !responding;
   const diagnosticCapital = diagnosticControl(
     !preparing && !peeking && selectableTiles !== undefined,
     !connDown && !autopilotOn && !pending,
@@ -627,14 +691,61 @@ function GameScreenLive({
       : undefined;
   const playedCards = useFxStore((s) => s.publicCards);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
-  const { table: publicTable, frame: publicFrame } = visiblePublicCards(
-    snapshot,
-    playedCards,
-    pendingCards,
-  );
-  const announcedTargets =
-    publicTable?.kind === "jinnang" &&
+  const pendingStrikes = useFxStore((s) => s.strike.pending);
+  const strikeFrame = useFxStore((s) => s.strike.frame);
+  const reducedMotion = usePrefersReducedMotion();
+  const readingDetails =
+    quickLook !== null ||
+    gameDialogOpen ||
+    (broadcastActive && broadcastReading.expandedAction !== null);
+  useLayoutEffect(() => {
+    if (!duelPrelude || (!readingDetails && !reducedMotion)) return;
+    if (readingDetails && verdictPending) useFxStore.setState({ pendingDuels: [] });
+    finishDuelSigns();
+  }, [duelPrelude, readingDetails, reducedMotion, verdictPending]);
+  const deciding = decisionPoint !== null && seatView.decisionOptions !== null && !autopilotOn;
+  useLayoutEffect(() => {
+    // 减少动态效果只跳过移交，合批行军后仍需用这条回执静显探宝结果。
+    if (exploration !== null && (deciding || readingDetails || liveWindow !== undefined))
+      useFxStore.getState().dismissTreasureExploration();
+  }, [deciding, readingDetails, exploration, liveWindow]);
+  const waitingSupply = useFxStore((s) => s.pendingSupplies.length > 0);
+  useLayoutEffect(() => {
+    // 轮首选技不是主动查阅，上席仍可在背后行军。
+    const inspecting =
+      visibleLocatedSeat !== undefined ||
+      seatTargeting ||
+      (readingDetails &&
+        (scrollDecision === null || peeking) &&
+        (!gameDialogOpen || hasOpenGameDialog()));
+    if ((inspecting || reducedMotion) && (marching.size > 0 || waitingSupply))
+      controller.alignMarches();
+  }, [
+    controller,
+    readingDetails,
+    gameDialogOpen,
+    scrollDecision,
+    peeking,
+    visibleLocatedSeat,
+    seatTargeting,
+    reducedMotion,
+    marching,
+    waitingSupply,
+  ]);
+  useLayoutEffect(() => {
+    if ((deciding || readingDetails || reducedMotion) && useFxStore.getState().alignStrikes())
+      getAudio().play("coin");
+  }, [deciding, readingDetails, reducedMotion, pendingStrikes, pendingCards]);
+  const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  const showingTargets =
     publicFrame?.leaving !== true &&
+    (liveWindow !== undefined ||
+      !publicFrame?.strike ||
+      (strikeFrame?.strike === publicFrame.strike && strikeFrame.stage === "target"));
+  const announcedTargets =
+    !cityTargeting &&
+    (publicTable?.kind === "jinnang" || publicTable?.kind === "skill") &&
+    showingTargets &&
     (publicTable.stage === "waiting" ||
       publicTable.stage === "settling" ||
       (publicTable.stage === "played" && publicFrame?.enter === "root"))
@@ -657,6 +768,12 @@ function GameScreenLive({
         />
       );
     }
+    if (awaitingReactionReceipt)
+      return (
+        <div className="reaction-action-bar" role="status">
+          正在提交…
+        </div>
+      );
     if (quickLook !== null) {
       const backLabel = {
         broadcast: "返回播报",
@@ -750,7 +867,21 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
+  const resourceMarch =
+    resourceTab !== null &&
+    !resourcePanelsHidden &&
+    snapshot.phase === "Playing" &&
+    !preparing &&
+    (inspectionMarch !== null ||
+      marchStage === "moving" ||
+      marchStage === "inspection" ||
+      (marchStage === "arrived" && snapshot.turnPhase !== "Roll"));
+  const waitingForTrade =
+    waitingCity !== null && visitor !== null && !resourcePanelsHidden && opening === null;
   const broadcastStatus = (() => {
+    if (waitingForTrade)
+      return <TreasureTradeWaiting city={waitingCity} visitor={visitor} settling={settlingTrade} />;
+    if (resourceMarch) return <MarchPanel snapshot={snapshot} board={board} />;
     if (!broadcastVisible) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
@@ -764,31 +895,26 @@ function GameScreenLive({
         />
       );
     }
-    if (
-      publicFrame?.leaving !== true &&
-      publicTable?.kind === "jinnang" &&
-      publicTable.stage === "waiting"
-    ) {
-      const { root, response, countered, negatesRoot } = publicTable;
+    if (showingTargets && publicTable?.kind === "jinnang" && publicTable.stage === "waiting") {
+      const { root, responses, negatesRoot } = publicTable;
+      const response = responses.at(-1);
       return (
         <BroadcastStatus
-          seat={seatBoard.seats[response === null ? root.seat : response.seat]}
+          seat={seatBoard.seats[response === undefined ? root.seat : response.seat]}
           title={
-            response === null
+            response === undefined
               ? `「${root.cardId}」 · 等待响应`
-              : countered === null
+              : responses.length === 1
                 ? "识破"
                 : "反识破"
           }
           secondary={
-            response === null ? undefined : `站住则${negatesRoot ? "原计作废" : "原计恢复"}`
+            response === undefined ? undefined : `站住则${negatesRoot ? "原计作废" : "原计恢复"}`
           }
           testId={TESTIDS.publicReactionStatus}
         />
       );
     }
-    if (waitingCity !== null && visitor !== null)
-      return <TreasureTradeWaiting city={waitingCity} visitor={visitor} />;
     if (
       snapshot.phase === "Playing" &&
       (marchStage === "moving" ||
@@ -824,7 +950,7 @@ function GameScreenLive({
           overviewOpen={peeking ? warlordsInspection : warlordsOpen}
           onOpenOverview={openWarlords}
           reactionEntry={
-            reactionVisible && !responding ? (
+            showReactionEntry ? (
               <ReactionEntry
                 key={reactionScope}
                 actor={reaction.notice.actor}
@@ -841,11 +967,15 @@ function GameScreenLive({
             warlords={warlords}
             selfSeat={selfSeat}
             activeSeat={opening?.drawing === false ? opening.activeSeat : activeSeat}
-            winner={snapshot.isOver ? snapshot.winner : null}
+            winner={snapshot.isOver && !winnerPending ? snapshot.winner : null}
             locatedSeat={visibleLocatedSeat}
             onLocateSeat={locateSeat}
             targets={seatTargets}
-            announcedSeats={announcedTargets?.kind === "seat" ? announcedTargets.ids : undefined}
+            announcedSeats={
+              announcedTargets?.kind === "seat"
+                ? announcedTargets.ids
+                : announcedTargets?.fireWall?.ownerSeats
+            }
           />
         </GameTopBar>
         <section id="board-wrap" className="board-area" aria-label="沙盘" inert={responding}>
@@ -866,17 +996,7 @@ function GameScreenLive({
               cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
             }
             fireWallPreview={cityTargeting && !peeking ? jinnang?.fireWallPreview : undefined}
-            announcedCities={
-              publicTable?.kind === "jinnang" && announcedTargets?.kind === "city"
-                ? {
-                    kind:
-                      jinnangCardOf(publicTable.root.cardId).effect.kind === "fireWall"
-                        ? "fire"
-                        : "city",
-                    ids: announcedTargets.ids,
-                  }
-                : undefined
-            }
+            announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}
             inspectionTile={announcedInspectionTile}
             locatedSeat={visibleLocatedSeat}
             candidateTiles={offeredCapitals ?? undefined}
@@ -907,6 +1027,12 @@ function GameScreenLive({
             skipTokenIds={marching}
           />
           <FxLayer />
+          {liveWindow?.kind === "pindian" && liveWindow.preview.kind === "victory" && (
+            <div className="duel-live">
+              <AwaitingDuel rolls={liveWindow.preview.rolls} board={seatBoard} />
+              <LatestDuelReceipt board={seatBoard} />
+            </div>
+          )}
           <NoticeBanner snapshot={snapshot} table={publicTable} frame={publicFrame} />
           {!responding && (
             <HintBar
@@ -918,13 +1044,16 @@ function GameScreenLive({
         </section>
         <MatchPanel
           context={
-            (showLand || showOwnerTrade) && landing !== null ? (
-              <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
-            ) : broadcastVisible ? (
-              <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
-                {broadcastStatus}
-              </div>
-            ) : null
+            <>
+              <div className="match-panel-cards" />
+              {(showLand || showOwnerTrade) && landing !== null ? (
+                <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
+              ) : broadcastVisible || resourceMarch || waitingForTrade ? (
+                <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
+                  {broadcastStatus}
+                </div>
+              ) : null}
+            </>
           }
           contentRef={panelContent}
           broadcast={
@@ -960,6 +1089,7 @@ function GameScreenLive({
                 <PileButtons
                   inert={peeking || quickLook !== null}
                   player={selfPlayer}
+                  handCount={visibleHand.length}
                   resourceTab={resourceTab}
                   breathe={rackBreathe}
                   skillReady={jinnang?.skillReady === true}
@@ -1070,7 +1200,7 @@ function GameScreenLive({
                 <HandRack
                   ref={handRack}
                   key={`${selfSeat}:${selfPlayer.id}`}
-                  hand={hand}
+                  hand={visibleHand}
                   detailKey={rackInspection?.key ?? null}
                   skillSwapUnavailable={snapshot.skillSwapUnavailable}
                   onInspect={setRackInspection}
@@ -1090,7 +1220,7 @@ function GameScreenLive({
               <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reactionLocked}>
                 <HandRack
                   key={reactionScope}
-                  hand={reactionCards}
+                  hand={hand}
                   detailKey={responseInspection?.key ?? null}
                   onInspect={setResponseInspection}
                   reaction={reaction.hand}
@@ -1110,7 +1240,6 @@ function GameScreenLive({
               seatBoard={seatBoard}
               players={players}
               interactive={decisionScrollInteractive}
-              bankruptcyReady={bankruptcyReady}
               act={act}
               onDecisionVisibilityChange={
                 opening === null && !ownerTrade && landDecision === null

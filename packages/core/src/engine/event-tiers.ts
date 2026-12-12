@@ -90,7 +90,7 @@ export const EVENT_TIERS = {
   diceRolled: {
     fold: "must-fold",
     fx: "presented",
-    why: "lastRoll 落账+行军加成消费(引擎 DieRolled 派发后取走);表现=骰子动画",
+    why: "lastRoll 记录原骰，含加成步数作为本次行军的计划总数",
   },
   marchArrived: {
     fold: "must-fold",
@@ -136,7 +136,7 @@ export const EVENT_TIERS = {
   fireWallImpact: {
     fold: "declarative",
     fx: "presented",
-    why: "随施放编号公布最重实际城损，续接同一次火烧连营的逐城归账",
+    why: "按施放编号指定火烧连营的声音重拍，城况与实收逐城公布",
   },
   propertyBurningChanged: {
     fold: "must-fold",
@@ -189,6 +189,11 @@ export const EVENT_TIERS = {
     fold: "fold+calibration",
     fx: "silent",
     why: "成交时由 treasureTraded 对账，变卖时由 assetLiquidated 对账；保留既有窗沿校准",
+  },
+  treasureTradeSkipped: {
+    fold: "declarative",
+    fx: "presented",
+    why: "城主已确认不交易，公开城池与决定，交涉随回合结束收起",
   },
   treasureReserved: {
     fold: "must-fold",

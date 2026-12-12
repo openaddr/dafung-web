@@ -12,7 +12,7 @@ interface DeltaFloat {
  * 跨快照数值差值浮标:传入被展示的数值(null = 暂无数据,重置基准不浮)。
  * 值变化 → 生成一条 {id, delta},1.25s 后自行出列;hook 完全自持,调用方只渲染。
  */
-export function useDeltaFloat(value: number | null): DeltaFloat[] {
+export function useDeltaFloat(value: number | null, receipt: number | null): DeltaFloat[] {
   const prevRef = useRef<number | null>(null);
   const idRef = useRef(0);
   const [floats, setFloats] = useState<DeltaFloat[]>([]);
@@ -24,15 +24,19 @@ export function useDeltaFloat(value: number | null): DeltaFloat[] {
     const prev = prevRef.current;
     prevRef.current = value;
     if (prev == null || prev === value) return;
-    const delta = value - prev;
+    // 单独显示本次归账实收，避免把另一次都城失守或得银技能抵进同一拨。
+    const delta = receipt === null ? value - prev : receipt;
     if (delta === 0) return;
     const id = ++idRef.current;
-    setFloats((f) => [...f, { id, delta }]);
+    setFloats([{ id, delta }]);
+  }, [value, receipt]);
+  useEffect(() => {
+    if (floats.length === 0) return;
     const timer = setTimeout(() => {
-      setFloats((f) => f.filter((x) => x.id !== id));
+      setFloats([]);
     }, Motion.dur.fx - 50); // 比 --dur-fx(1300ms)浮字动画提前 50ms 清理防闪尾(#117 评审收口)
     return () => clearTimeout(timer);
-  }, [value]);
+  }, [floats]);
   return floats;
 }
 

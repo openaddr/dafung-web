@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，操作区沿用对局最小化与按钮。
-import { useId, useLayoutEffect, useMemo, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -9,9 +9,12 @@ import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import {
   DialogPeekDecision,
+  DialogPeekInspection,
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
+import { useLongPress } from "@app/hooks/use-long-press";
+import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
@@ -23,6 +26,7 @@ import type {
   TreasureTradeIntent,
 } from "@dafung/core/room/treasure-decisions";
 import { BroadcastStatus } from "./BroadcastLine";
+import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
 import "./treasure-trade-panel.css";
 
@@ -66,6 +70,14 @@ function TreasureTradeContent({
   onDecisionVisibilityChange,
 }: TreasureTradePanelProps) {
   const { decision, mode, selectedTreasure } = view;
+  const press = useLongPress();
+  const [readingId, setReadingId] = useState<string | null>(null);
+  const reading = decision.candidates.find(({ id }) => id === readingId);
+  const closeReading = () => setReadingId(null);
+  const confirm = useTapOrLongPress({ onTap: () => onIntent({ type: "confirm" }) });
+  const skip = useTapOrLongPress({
+    onTap: () => onIntent({ type: "chooseTreasureMode", mode: "skip" }),
+  });
   const peek = useDialogPeekSurface(true);
   const visible = open && !peek.hidden;
   const enabled = visible && interactive;
@@ -129,6 +141,16 @@ function TreasureTradeContent({
               value={id}
               className="treasure-trade-card"
               data-testid={TESTIDS.treasureTradeItem(treasure.id)}
+              data-tap-target=""
+              onPointerDown={(event) => press.start(event, () => setReadingId(treasure.id))}
+              onPointerMove={press.move}
+              onPointerUp={press.end}
+              onPointerCancel={press.end}
+              onPointerLeave={press.end}
+              onContextMenu={(event) => event.preventDefault()}
+              onClick={(event) => {
+                if (press.consumeClick(event)) event.preventBaseUIHandler();
+              }}
             >
               <TreasureCardFace treasure={treasure} quantity={quantity} />
             </Toggle>
@@ -162,14 +184,12 @@ function TreasureTradeContent({
           <output className="treasure-trade-quote" aria-live="polite">
             {price !== null && (
               <>
-                <span>
-                  {upgrade !== null
-                    ? `升至 ${nextLevel} 级 · 防御 ${upgrade.defense}/${upgrade.fullDefense}`
-                    : "成交后"}
-                </span>
-                <strong>
-                  {owner.guohao} +{formatMoney(price)}
-                </strong>
+                {upgrade !== null && (
+                  <span>
+                    升至 {nextLevel} 级 · 防御 {upgrade.defense}/{upgrade.fullDefense}
+                  </span>
+                )}
+                <strong>预览 +{formatMoney(price)}</strong>
               </>
             )}
           </output>
@@ -192,7 +212,7 @@ function TreasureTradeContent({
               className="note-btn"
               data-testid={TESTIDS.treasureTradeSkip}
               disabled={!enabled}
-              onClick={() => onIntent({ type: "chooseTreasureMode", mode: "skip" })}
+              {...skip}
             >
               不交易
             </Button>
@@ -202,22 +222,50 @@ function TreasureTradeContent({
             className="ink-btn"
             data-testid={TESTIDS.treasureTradeConfirm}
             disabled={!enabled || !view.canConfirm}
-            onClick={() => onIntent({ type: "confirm" })}
+            {...confirm}
           >
             成交
           </Button>
         </div>
       </footer>
+      {reading !== undefined && (
+        <DialogPeekInspection.Provider value={closeReading}>
+          <PileShell
+            title={reading.name}
+            seal="宝"
+            sub={`${tile.name} · 交易预览`}
+            testid={TESTIDS.treasureTradeReading}
+            onClose={closeReading}
+          >
+            <div className="flex items-center justify-center gap-5 py-3 font-wenkai">
+              <TreasureCardFace treasure={reading} size="detail" />
+              <div className="grid max-w-xs gap-2 text-sm">
+                <p>公道买卖 · 指导价 {formatMoney(reading.guidePrice)}</p>
+                <p>坐地起价 · {formatMoney(reading.premiumPrice)}</p>
+                {reading.desc && <p className="text-paper-dim">{reading.desc}</p>}
+              </div>
+            </div>
+          </PileShell>
+        </DialogPeekInspection.Provider>
+      )}
     </section>
   );
 }
 
-export function TreasureTradeWaiting({ city, visitor }: { city: SeatCity; visitor: TradeVisitor }) {
+export function TreasureTradeWaiting({
+  city,
+  visitor,
+  settling,
+}: {
+  city: SeatCity;
+  visitor: TradeVisitor;
+  settling: boolean;
+}) {
   const owner = tradeOwner(city);
   return (
     <BroadcastStatus
       seat={visitor}
-      title={`等待「${owner.guohao}」决定是否交易`}
+      title={settling ? "正在清算 · 待付款" : `等待「${owner.guohao}」决定是否交易`}
       figure={city.tile.name}
       testId={TESTIDS.treasureTradeWaiting}
     />

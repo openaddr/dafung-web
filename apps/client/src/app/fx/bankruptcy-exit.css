@@ -1,0 +1,57 @@
+/* 局部降亮和退场都留在棋子原位，独立的旗杆沿旗脚倒下。 */
+.fx-bankruptcy-exit {
+  --pawn-diameter: max(134px, calc(28px / var(--bv-world-scale)));
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: calc(var(--pawn-diameter) * 2.8);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    var(--color-bg-deep) 25%,
+    color-mix(in srgb, var(--color-bg-deep) 70%, transparent) 55%,
+    transparent
+  );
+  animation: fx-bankruptcy-exit var(--ease-sine) both;
+}
+
+.fx-bankruptcy-exit .bv-pawn-disc {
+  position: relative;
+  padding: 0;
+}
+
+.fx-falling-flag {
+  position: absolute;
+  left: 60%;
+  bottom: 38%;
+  width: 24%;
+  transform-origin: 17% 91%;
+  animation: fx-falling-flag var(--ease-in) both;
+}
+
+@keyframes fx-falling-flag {
+  from {
+    transform: rotate(0);
+  }
+  78% {
+    transform: rotate(97deg);
+  }
+  to {
+    transform: rotate(88deg);
+  }
+}
+
+@keyframes fx-bankruptcy-exit {
+  0%,
+  42% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+}

@@ -82,7 +82,7 @@ export class LagCalibrator {
       this.streak = 0; // 吸附后重开观察窗:下一批从 1 重新计数
       catchupCounters.snapBatches += 1;
       console.debug(
-        `[落后校准] 吸附:连续 ${LAG.consecutiveForSnap} 批超线(差 ${gapBatches} 批/批龄 ${Math.round(waitMs)}ms),本批未播块作废`,
+        `[落后校准] 吸附:连续 ${LAG.consecutiveForSnap} 批超线(差 ${gapBatches} 批/批龄 ${Math.round(waitMs)}ms),已积压的未播块作废`,
       );
       return { tier: "snap", runtimeScale: scale };
     }

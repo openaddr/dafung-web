@@ -252,7 +252,11 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat,
-      targets: { kind: "city", ids: [capTile] },
+      targets: {
+        kind: "city",
+        ids: [capTile],
+        fireWall: { sourceTileIndex: capTile, ownerSeats: [victimSeat], ownTiles: [] },
+      },
       queriedBySeat: [victimSeat],
       windowMs: 30_000, // 权威开窗时长随 view 走
     });
@@ -461,6 +465,9 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
       userSeat: moverSeat,
       ownerSeat,
       tileIndex: PASSED,
+      die: 2,
+      totalSteps: 2,
+      path: e.board.computePath(START, 1, mover.capitalIndex),
       windowMs: 30_000, // 行军途经城池使用同一时长
     });
     expect(mover.position).toBe(START); // 挂起中未落位
@@ -747,6 +754,9 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
         userSeat: 2,
         ownerSeat: 1,
         tileIndex: 10,
+        die: 2,
+        totalSteps: 2,
+        path: e.board.computePath(9, 1, e.players[2].capitalIndex),
         windowMs: REACTION_WINDOW_MS.march,
       },
       answers: [],
@@ -892,7 +902,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
           rootCardId: opts.rootCardId,
           rootUserSeat: opts.rootUserSeat,
           negatesRoot: opts.negatesRoot,
-          countered: opts.negatesRoot ? null : { seat: 0, cardId: "识破诡计" },
+          previous: opts.negatesRoot ? [] : [{ seat: 0, cardId: "识破诡计" }],
         },
         queriedBySeat: [],
         windowMs: REACTION_WINDOW_MS.jinnang,

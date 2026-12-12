@@ -164,6 +164,24 @@
   block-size: 100%;
   border-radius: inherit;
   background: var(--color-gold-wash);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .match-statistics-track > span {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .match-statistics-value {
+    animation: statistics-value-in var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes statistics-value-in {
+  from {
+    opacity: 0.75;
+    transform: translateY(2px);
+  }
 }
 
 .match-statistics-chart-row[data-self] .match-statistics-track > span {

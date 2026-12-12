@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
+import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import {
   CITY_FRAME,
   CITY_HIT_RADIUS,
@@ -38,14 +39,11 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   onTileClick?: (index: number) => void;
 }) {
   const focused = paintedCities.some(({ state }) => state.isCityTarget);
+  const press = useTapOrLongPress<SVGGElement>({
+    onTap: (city) => onTileClick?.(Number(city.dataset.tile)),
+  });
   return (
-    <g
-      id="bv-tiles"
-      onClick={(event) => {
-        const target = (event.target as Element).closest("[data-tile]");
-        if (target) onTileClick?.(Number(target.getAttribute("data-tile")));
-      }}
-    >
+    <g id="bv-tiles">
       {cities.map((city, index) => {
         const { tile, state } = city;
         const painted = paintedCities[index];
@@ -58,7 +56,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-tile={tile.index}
             data-name={tile.name}
             data-city-target={state.isCityTarget || undefined}
-            data-city-target-selected={state.isCityPicked || undefined}
+            data-city-target-selected={(state.isCityTarget && state.isCityPicked) || undefined}
             data-city-seat-location={state.isSeatLocation || undefined}
             data-city-seat-holding={state.isSeatHolding || undefined}
             data-city-fire={state.firePreview ?? undefined}
@@ -69,6 +67,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={onTileClick ? 0 : undefined}
+            {...(onTileClick && press)}
             transform={cityTransform(tile.position)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;

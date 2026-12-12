@@ -90,10 +90,7 @@ export function lobbyView(r: RoomSession, onlineSeats: Set<number>): LobbyView {
   };
 }
 
-/** 锦囊反应窗以匿名占位保留受问人数。该占位不授予应答权。 */
-const ANON_SEAT = -1;
-
-/** 事件与摘要共用逐席公告投影。询问名单只保留本席身份，拦检公告全席可见。 */
+/** 询问名单只保留本席。匿名占位的数量与顺序也可推断他席是否持牌。 */
 function redactReactionView(v: ReactionView, seat: number): ReactionView {
   if (v.kind === "march") return v;
   return {
@@ -101,22 +98,19 @@ function redactReactionView(v: ReactionView, seat: number): ReactionView {
     ...(v.kind === "jinnang" && v.counter !== undefined
       ? { counter: copyJinnangCounterView(v.counter) }
       : {}),
-    queriedBySeat: v.queriedBySeat.map((s) => (s === seat ? seat : ANON_SEAT)),
+    queriedBySeat: v.queriedBySeat.filter((responder) => responder === seat),
   };
 }
 
-/** 应答者可回读自己的用牌位置，其他座位只见公告与应答进度。 */
+/** 活窗仅回读本席的提交，收窗后由扣牌清单公布实际出牌。 */
 function projectSeatReaction(pending: PendingReaction | null, seat: number): SeatReaction | null {
   if (pending === null) return null;
   return {
     seq: pending.seq,
     view: redactReactionView(pending.view, seat),
-    answers: pending.answers.map(({ seat: responder, use, cardId, handIndex }) => ({
-      seat: responder,
-      use,
-      ...(cardId === undefined ? {} : { cardId }),
-      ...(responder === seat && handIndex !== undefined ? { handIndex } : {}),
-    })),
+    answers: pending.answers
+      .filter((answer) => answer.seat === seat)
+      .map((answer) => ({ ...answer })),
   };
 }
 
@@ -172,10 +166,9 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
     case "chooseRoundSkill":
     case "resolveSkillSwap":
     case "useJinnang":
-      // 选中、选目标与结算走同一命令。公开战报记录宣布和结算结果。
-      return null;
     case "respondReaction":
-      return { type, use: typeof cmd.use === "boolean" ? cmd.use : undefined };
+      // 私有选择留在权威日志，公开战报另有实际宣布和结算行。
+      return null;
     default: {
       void (cmd satisfies never);
       // 上行只校验外层，未知命令的内容也可能留在权威日志。
@@ -203,21 +196,22 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     const cmd = JSON.parse(line.detail) as LoggedCommand;
     const projected = projectLogCommand(cmd);
     if (projected === null) return null;
-    const detail = JSON.stringify(projected);
-    return cmd.type === "respondReaction"
-      ? { ...line, player: null, brief: "响应窗应答", detail }
-      : { ...line, detail };
+    return { ...line, detail: JSON.stringify(projected) };
   }
   if (line.category !== "system") return line;
-  if (line.detail.startsWith("jinnangCancel ") || line.detail.startsWith("skillCancel "))
+  if (
+    line.detail.startsWith("jinnangCancel ") ||
+    line.detail.startsWith("skillCancel ") ||
+    line.detail.startsWith("reactionRespond ") ||
+    line.detail.startsWith("reactionCounterReturn ")
+  )
     return null;
   if (
     line.detail.startsWith("reactionWindow kind=jinnang ") ||
     line.detail.startsWith("reactionWindow kind=pindian ")
   ) {
-    const [announcement, queried] = line.detail.split(" queried=");
-    const count = queried === "" ? 0 : queried.split("+").length;
-    return { ...line, detail: `${announcement} queriedCount=${count}` };
+    const [announcement] = line.detail.split(" queried=");
+    return { ...line, detail: announcement };
   }
   if (isLogWarning(line)) {
     const reason = `${publicLogWarningReason(line)}，原文见服务器日志`;
@@ -350,7 +344,11 @@ function projectSeatSummaryWithLog(
       jinnangHandCount: p.jinnangHandCount,
     })),
     lastRoll: e.presentation.lastRoll,
-    lastMove: e.presentation.lastMove,
+    lastExploration: e.lastExploration,
+    lastMove:
+      e.pendingReaction?.view.kind === "march"
+        ? e.pendingReaction.view.path
+        : e.presentation.lastMove,
     pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
     pendingSkill: pendingSkill === null ? null : { ...pendingSkill },
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
@@ -410,14 +408,12 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *    · 锦囊族 jinnangReshuffled(座位+洗回张数:弃堆本明置、洗回张数公开,洗后牌序不外传——
  *      比 ADR-0016 保密口径只少不多)/
  *      jinnangVoided/jinnangRestored/jinnangInflicted/
- *      reactionAnswered(应答逐条公开记入战报——ADR-0016「应答记录不裁」,use=false
- *      无手牌信息,use=true 的牌已面明打出)/
  *      duelResolved(#636/ADR-0030:拼点本就公开信息,座位/点数/胜者全员同见);
  *  - 裁剪:
  *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位、张数和来源（含城格）公开。
  *    · jinnangTargetStepChanged 仅交付操作座位。
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
- *    · reactionAnswered 只给持牌席回读自己的应答牌位与实际扣牌位置。
+ *    · reactionAnswered 提交只发本人，收窗时全席可见实际出牌，牌位仅本人可见。
  *    · reactionOpened 与座位摘要共用 redactReactionView。
  *    · peekApplied(#575)——hand 是被窥者锦囊手牌内容,per-seat private:仅窥方
  *      (viewerSeat)座位保留(窥探弹层的阅览权随事件走,快照无窥探放行),其余座位
@@ -453,20 +449,13 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
         return announcement;
       }
       case "reactionAnswered": {
-        const { handIndex, spentCards, ...answer } = ev;
-        return {
-          ...answer,
-          ...(ev.seat === seat && handIndex !== undefined ? { handIndex } : {}),
-          ...(spentCards === undefined
-            ? {}
-            : {
-                spentCards: spentCards.map((card) => {
-                  if (card.seat === seat) return card;
-                  const { handIndex: _handIndex, ...announced } = card;
-                  return announced;
-                }),
-              }),
-        };
+        if (ev.spentCards === undefined) return ev.seat === seat ? ev : [];
+        const spentCards = ev.spentCards.map((card) =>
+          card.seat === seat ? card : { seat: card.seat, cardId: card.cardId },
+        );
+        // 末答席未必获选。其他座位只收扣牌清单。
+        if (ev.seat === seat) return { ...ev, spentCards };
+        return { kind: ev.kind, seat: null, round: ev.round, turn: ev.turn, spentCards };
       }
       // ── 透传族(全桌公开,原样)──
       case "setupCompleted":
@@ -495,6 +484,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "treasureExplored":
       case "treasureGained":
       case "treasureSold":
+      case "treasureTradeSkipped":
       case "treasureReserved":
       case "treasureReturnedToDeck":
       case "treasureTraded":

@@ -139,6 +139,15 @@ export interface RoomSession {
 
 type AutopilotChange = { seat: number; on: boolean; by: "self" | "watchdog" };
 
+/** 同窗应答以窗号和座位授权。单席决策编号若逐份递增，下一位决策者就能反推受问人数。 */
+function advancedDecisionRevision(room: RoomSession, change?: StagedEngineChange): number {
+  const { decisionRevision } = room.submissions;
+  const pending = room.engine!.pendingReaction;
+  if (pending !== null && change?.snapshot.pendingReaction?.seq === pending.seq)
+    return decisionRevision;
+  return decisionRevision + 1;
+}
+
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ"; // 去掉易混 I/L/O
 const CODE_LEN = 4;
 
@@ -732,8 +741,9 @@ export class RoomRegistry {
           };
     const submissions = {
       decisionRevision:
-        room.submissions.decisionRevision +
-        (autopilot === undefined && result.outcome === "accepted" ? 1 : 0),
+        autopilot === undefined && result.outcome === "accepted"
+          ? advancedDecisionRevision(room, change)
+          : room.submissions.decisionRevision,
       entries: [
         ...room.submissions.entries,
         { seat, submissionId: submission.submissionId, payload, result },
@@ -960,7 +970,7 @@ export class RoomRegistry {
 
   private persist(r: RoomSession, decisionAdvanced = false, change?: StagedEngineChange): void {
     const submissions = decisionAdvanced
-      ? { ...r.submissions, decisionRevision: r.submissions.decisionRevision + 1 }
+      ? { ...r.submissions, decisionRevision: advancedDecisionRevision(r, change) }
       : r.submissions;
     this.commit(r, submissions, { change });
     // ADR-0014 对局日志:每手快照后把引擎新增日志行经钩子交传输层落盘(data/logs/<gameId>.jsonl)
