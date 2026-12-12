@@ -90,7 +90,7 @@ export function MapStrip({ mapSource, selectedMapId, onSelect }: MapStripProps) 
             <span className="home-map-name">{entry.name}</span>
             <span className="home-map-details">
               <span>{entry.tileCount} 城 ·</span>{" "}
-              <span>目标 {formatMoney(entry.targetNetWorth)}</span>
+              <span>默认目标 {formatMoney(entry.targetNetWorth)}</span>
             </span>
           </Button>
         );

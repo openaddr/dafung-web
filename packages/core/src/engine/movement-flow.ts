@@ -11,7 +11,7 @@
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
 import { capitalSupplyAmountOf } from "./city-income";
-import { restoreCapitalDefense } from "./defense";
+import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
 import { jinnangCardOf } from "./jinnang";
@@ -317,10 +317,11 @@ export function upgradeProperty(g: GameEngine): void {
   const def = pendingLandDef(g);
   const r = upgrade(g.activePlayer, def);
   if (r.status === "Ok") {
+    const holding = findHolding(g.activePlayer, def.id)!;
     g.logEvent(
       "upgrade",
       g.activePlayer.guohao,
-      `${g.activePlayer.guohao} 将「${g.tileName(def)}」升至 ${r.newLevel} 级`,
+      `${g.activePlayer.guohao}将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
       `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
     );
     g.dispatchMoment("PropertyUpgraded", { subject: g.activeIndex, propertyId: def.id });
@@ -384,7 +385,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
       g.logEvent(
         "upgrade",
         mover.guohao,
-        `${mover.guohao} 到达己城「${tile.name}」，可免费城防升级`,
+        `${mover.guohao}到达己城「${tile.name}」，可免费升一级`,
         `own player=${mover.id} prop=${def.id}`,
       );
     }

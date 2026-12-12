@@ -101,7 +101,10 @@ function LandDecisionContent({
           </svg>
         )}
         <div>
-          <p>{label}</p>
+          <p>
+            {label}
+            {!buying && " · 保留当前防御，不超过新上限"}
+          </p>
           <h2 id={headingId}>{city.tile.name}</h2>
         </div>
       </header>

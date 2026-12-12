@@ -289,7 +289,7 @@ export function MapSelectPanel({
                     <div className="flex justify-between items-baseline gap-2">
                       <span className="font-wenkai text-[15px] text-paper">{e.name}</span>
                       <span className="text-xs text-paper-dim shrink-0">
-                        {e.tileCount} 城 · 目标 {formatMoney(e.targetNetWorth)}
+                        {e.tileCount} 城 · 默认目标 {formatMoney(e.targetNetWorth)}
                       </span>
                     </div>
                     <div className="text-xs text-paper-dim mt-1">{e.desc}</div>
