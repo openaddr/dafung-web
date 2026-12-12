@@ -77,6 +77,34 @@ else if(!i&&settled)end+=tag(X+w-11,Y+2,back?'复':'效',jade,26)
 })
 hint=list.map(a=>seats[a[1]]+a[0]).join('　←　')+'　'+status
 }
+function city(){
+const b=branch,cap=b===2,flipped=b===1,down=b===0,shield=b===3||b===4,repair=b===5,up=b===6,damage=b===7,breach=b<3,lv=flipped||cap?1:up?2:3,prev=breach?(down?1:2):repair?10:up?21:20,after=[30,40,0,20,17,19,20,17][b],nowlv=down?2:up?3:lv,place=cities[1].name,names=['破防降级','攻陷易主','都城失守','护盾吸收','先盾后防','修缮','升级','投石'],stamp=['三级 → 二级','蜀 → 吴','蜀 · 旗仍在','盾 −3','盾 −6   防 −3','防 +9','二级 → 三级','防 −3'][b]
+const t1=t>=.68,t2=t>=(breach?1.24:b===4?.94:.72),ready=t>=1.63,who=up?1:0,focus=cities[1],tone=up?gold:repair?jade:b===3?paper:red
+pawns[0]=second?0:27
+if(second)pawns[7]=7
+if(up)pawns[1]=1
+Object.assign(focus,{s:t2&&flipped?2:1,capital:cap,lv:t2?nowlv:lv,hp:t2?after:t1&&breach?0:prev,sh:shield?(t1?(b===3?3:0):6):0})
+title=seats[who]+'  ·  '+(up?'城防升级':repair?'修缮':b===4?'冲车':'投石')
+desc=place+'    '+seats[focus.s]+'   '+focus.lv+' 级'
+status=t2?names[b]:t1&&breach?'破防':''
+let [a,h]=loc(pawns[0])
+if(!up&&!t1){let f=ease(ramp(.18,.62));fly+=ln(a,h,a+(x-a)*f,h+(y-h)*f,gold,3)}
+impact=circ(x,y-3,32,'none',t1?tone:gold,2.6,t1?'':'5 5')
+if(t1&&breach&&t<1.55){for(let i=0;i<9;i++){let u=i*Math.PI/4.5,g=32+14*ramp(.68,1.55);impact+=ln(x+Math.cos(u)*g,y+Math.sin(u)*g,x+Math.cos(u)*(g+5),y+Math.sin(u)*(g+5),red,2)}}
+const labels=t2?stamp:t1?(breach?'防 −'+prev:'盾 −6'):''
+if(ready&&!second){if(flipped){cash[0]='+172';cash[2]='+108'}else if(cap){cash[1]='−1825';cash[0]='+1835'}else if(down)cash[0]='+5';else if(b===4||damage)cash[0]='+15'}
+const board=v===1,Z=board?Math.min(B-88,x):x0,Y=board?y+58:185
+if(v===0&&labels)end+=tag(x,y+47,labels,tone)
+if(v!==0&&t>=.37){const width=154
+if(board)end+=ln(x,y+29,Z,Y,gold,1.5,'4 3')
+end+=rect(Z-width/2,Y,width,121,'#191c1c',gold,7)+text(Z,Y+23,place,16)+seal(Z-52,Y+18,focus.s,21)
+for(let i=0;i<focus.lv;i++)end+=rect(Z-5*focus.lv+10*i,Y+33,7,12,paper)
+if(cap)end+=text(Z+48,Y+22,'都',14,gold)
+let read=(p,l)=>p+'/'+(50-10*l)
+end+=text(Z,Y+70,shield?'盾 6 → '+focus.sh:read(prev,lv)+' → '+read(focus.hp,focus.lv),15,paper)+ln(Z-55,Y+80,Z+55,Y+80,'#816f4b',1)+text(Z,Y+104,labels||'·',15,tone)}
+if(v!==2)panel=text(x0,204,'锦囊',14,gold)+['识破诡计','冲车','修缮'].map((s,i)=>rect(B+15,218+i*30,W-B-30,36,'#e9d7b3','#896d41')+text(x0,240+i*30,s,14,ink)).join('')
+hint=place+'　'+desc+'　'+labels
+}
 if(kind==='march')march()
 if(kind==='chain')chain()
 if(kind==='city')city()
@@ -103,7 +131,7 @@ out+=text(x0,78,title,17,gold)+ln(B+14,94,W-14,94,'#85683b',1)+text(x0,122,desc,
 out+=rect(B+10,H-53,W-B-20,42,'#453527','#977648',5)+text(x0,H-26,'锦囊    珍宝    技能',14,paper)+finale
 return {W,H,hint,art:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="WenQuanYi Zen Hei, sans-serif"><defs><radialGradient id="field"><stop stop-color="#57604e"/><stop offset="1" stop-color="#293331"/></radialGradient></defs>${out}</svg>`}
 }
-const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["原位亮牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废"],4.4]}
+const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["原位亮牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2]}
 const el=id=>document.getElementById(id),url=new URL(location.href),keys=Object.keys(tabs)
 let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):keys[0],variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
 el('kind').replaceChildren(...keys.map(k=>new Option(tabs[k][0],k)));el('kind').value=mode
