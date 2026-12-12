@@ -4,6 +4,7 @@ import { guidePriceOf, premiumPriceOf } from "./treasures";
 import { findHolding } from "./player";
 import { formatMoney } from "./money";
 import { tryUpgradeHolding } from "./economy";
+import { formatCityUpgrade } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { openPindianWindow, pindianValue, type Pindian, type PindianRoll } from "./pindian";
 import { skillDieFaces } from "./skills";
@@ -134,7 +135,7 @@ export function resolveTreasureOwner(
     g.logEvent(
       "upgrade",
       owner.guohao,
-      `${owner.guohao} 公平交易,城池「${g.tileName(def)}」升 Lv.${holding.level}`,
+      `${owner.guohao}通过公道买卖将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
       `fairUpgrade prop=${def.id} owner=${owner.id} visitor=${mover.id} level=${holding.level}`,
     );
     g.dispatchMoment("PropertyUpgraded", { subject: tv.ownerIdx, propertyId: def.id });

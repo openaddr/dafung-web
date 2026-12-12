@@ -40,6 +40,14 @@ export function defenseAfterUpgrade(current: number, nextLevel: number) {
   return { defense: Math.min(current, fullDefense), fullDefense };
 }
 
+/** 战报按实际升级结果显示防御值。 */
+export function formatCityUpgrade({
+  level,
+  defense,
+}: Pick<PropertyHolding, "level" | "defense">): string {
+  return `升至 ${level} 级，防御 ${defense}/${fullDefenseOf(level)}`;
+}
+
 /** 回到当前等级满防并清除异常。 */
 export function resetToFull(h: PropertyHolding): void {
   h.defense = fullDefenseOf(h.level);

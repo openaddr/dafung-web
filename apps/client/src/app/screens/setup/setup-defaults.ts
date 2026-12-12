@@ -6,9 +6,9 @@ import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 
 export const DEFAULT_TARGET_NET_WORTH = 15000;
 export const TARGET_OPTIONS = [
-  { value: 10000, label: "速战" },
-  { value: DEFAULT_TARGET_NET_WORTH, label: "标准" },
-  { value: 20000, label: "鏖战" },
+  { value: 10000, label: "快速局" },
+  { value: DEFAULT_TARGET_NET_WORTH, label: "标准局" },
+  { value: 20000, label: "鏖战局" },
 ] as const;
 export const DEFAULT_GUOHAO = "魏";
 

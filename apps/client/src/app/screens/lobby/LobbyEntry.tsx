@@ -5,9 +5,11 @@ import { Input } from "@base-ui/react/input";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
+import { formatMoney } from "@dafung/core/engine/money";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { LobbyApi, LobbyVersionError } from "@app/net/lobby-api";
 import { getServerBase, setServerBase } from "@app/net/server-base";
+import { TARGET_OPTIONS } from "@app/screens/setup/setup-defaults";
 import { Stepper } from "@app/screens/shared/Stepper";
 import { Sym } from "@app/screens/shared/Sym";
 import { LID } from "./testids";
@@ -30,6 +32,9 @@ const inputSkin =
 const targetOptionSkin =
   "inline-flex min-h-(--touch-target) items-center rounded-[5px] border border-paper/25 bg-bg/60 px-3 font-brush text-sm text-paper-dim data-checked:border-gold data-checked:bg-gold/25 data-checked:text-paper data-disabled:opacity-40";
 const TARGET_MAX = 99_999_999;
+const targetExamples = TARGET_OPTIONS.map(
+  ({ label, value }) => `${label} ${formatMoney(value)}`,
+).join("、");
 
 function validateTarget(value: string): string | null {
   const trimmed = value.trim();
@@ -136,9 +141,9 @@ function CreateRoomForm({ busy, onCreate }: Pick<LobbyEntryProps, "busy" | "onCr
                 {targetError}
               </p>
             ) : custom ? (
-              "填写正整数。"
+              `填正整数，可参考${targetExamples}。`
             ) : (
-              "进房后选图，目标取所选地图的默认值。"
+              "进房后选图，内置地图默认采用标准局目标。"
             )}
           </div>
           <Button type="submit" data-testid={LID.create} disabled={busy} className={primaryButton}>

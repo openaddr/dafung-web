@@ -16,7 +16,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
 const MAP = loadMap(guanzhongData);
-/** 速战局按地图起手现金开局。 */
+/** 快速局按地图起手现金开局。 */
 const TARGET = 10000;
 /** 单局步数上限打满仍未终局 → 断言失败,红出来。 */
 const STEP_LIMIT = 20_000;

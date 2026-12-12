@@ -42,6 +42,9 @@ export default function ManualTreasuresTab() {
   const detail = detailId != null ? TREASURE_CATALOG.find((t) => t.id === detailId) : null;
   return (
     <>
+      <p className="mb-2 text-sm text-paper-dim">
+        公道买卖按指导价成交，未满级的城池升一级。升级不恢复防御值，超过新上限的部分舍去。
+      </p>
       <div className="manual-treasure-rows">
         {TREASURE_CATALOG.map((t) => (
           <Button

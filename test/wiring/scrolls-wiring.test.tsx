@@ -851,10 +851,9 @@ describe("右栏珍宝交易", () => {
 
   it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
     const handles = startGame();
-    const propertyId = plantTrade(handles);
+    const propertyId = plantTrade(handles, 2);
+    handles.plant({ kind: "setDefense", seat: 0, propertyId, defense: 11 });
     const { engine, snap } = handles;
-    const cityName = engine.board.tiles.find((tile) => tile.propertyId === propertyId)!.name;
-    const cityOutcome = `成交后 · [${cityName}]升至 2 级`;
     const panel = docQ(TESTIDS.treasureTrade)!;
     const shelf = panel.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
     const item = docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!;
@@ -867,7 +866,7 @@ describe("右栏珍宝交易", () => {
     expect(quote.textContent).not.toContain("升至");
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     expect(item.getAttribute("aria-pressed")).toBe("true");
-    expect(quote.textContent).toContain(cityOutcome);
+    expect(quote.textContent).toContain("升至 3 级 · 防御 11/20");
     expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
@@ -893,7 +892,10 @@ describe("右栏珍宝交易", () => {
       type: "resolveTreasureOwner",
       action: { type: "fair", treasureId: SMALL_HU.id },
     });
-    expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)!.level).toBe(2);
+    expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)).toMatchObject({
+      level: 3,
+      defense: 11,
+    });
     expect(snap().players[1].treasures.some((t) => t.id === SMALL_HU.id)).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();

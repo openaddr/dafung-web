@@ -12,6 +12,7 @@ import {
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
+import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
@@ -94,6 +95,11 @@ function TreasureTradeContent({
         : selectedTreasure.premiumPrice;
   const owner = tradeOwner(city);
   const { tile } = city;
+  const nextLevel = owner.level + 1;
+  const upgrade =
+    mode === "fair" && decision.fairUpgradesCity
+      ? defenseAfterUpgrade(owner.defense, nextLevel)
+      : null;
 
   return (
     <section
@@ -157,8 +163,8 @@ function TreasureTradeContent({
             {price !== null && (
               <>
                 <span>
-                  {mode === "fair" && decision.fairUpgradesCity
-                    ? `成交后 · [${tile.name}]升至 ${owner.level + 1} 级`
+                  {upgrade !== null
+                    ? `升至 ${nextLevel} 级 · 防御 ${upgrade.defense}/${upgrade.fullDefense}`
                     : "成交后"}
                 </span>
                 <strong>
