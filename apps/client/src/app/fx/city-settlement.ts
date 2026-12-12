@@ -1,14 +1,14 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
+import { eventSeat } from "@dafung/core/engine/event-tiers";
 import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type {
   SeatHolding,
   SeatPresentationState,
   SeatTreasure,
 } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
+import { cityTakeover } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
 
 interface CityCash {
@@ -85,7 +85,6 @@ interface CitySettlementCursor {
   nextEntry: number;
   arrival: ArrivalContext | null;
   visit: (ArrivalContext & { sellerSeat: number }) | null;
-  cityAttack: { turn: number; seat: number; origin: "fireWall" | "fireBlast" | "jinnang" } | null;
   saleProceeds: number;
 }
 
@@ -95,21 +94,8 @@ export function createCitySettlementCursor(): CitySettlementCursor {
     nextEntry: 0,
     arrival: null,
     visit: null,
-    cityAttack: null,
     saleProceeds: 0,
   };
-}
-
-export function recordJinnangCityAttack(
-  cursor: CitySettlementCursor,
-  turn: number,
-  seat: number,
-  cardId: string,
-): void {
-  const { kind } = jinnangCardOf(cardId).effect;
-  if (kind === "fireWall" || kind === "cityDamage") {
-    cursor.cityAttack = { turn, seat, origin: kind === "fireWall" ? "fireWall" : "jinnang" };
-  }
 }
 
 type CityDamage = Extract<GameEvent, { kind: "propertyDamaged" }>;
@@ -177,17 +163,6 @@ function cashKind(reason: string): CityRewardKind {
   }
 }
 
-export function completeRoundSettlement(cursor: CitySettlementCursor): void {
-  const readout = cursor.readout;
-  if (readout === null) return;
-  const round = readout.filter((entry) => entry.kind === "round").at(-1);
-  if (round?.kind === "round" && !round.complete) {
-    cursor.readout = readout.map((entry) =>
-      entry === round ? { ...round, complete: true } : entry,
-    );
-  }
-}
-
 /** 同次行动的结算可以跨技能选择续发。城况随每条事件定格，到账仅按权威回执追加。 */
 export function collectCitySettlement(
   cursor: CitySettlementCursor,
@@ -212,21 +187,11 @@ export function collectCitySettlement(
     const arrival = eventArrival?.tileIndex === tileIndex ? eventArrival : null;
     add({ kind: "city", tileIndex, arrival, ...row });
   };
-  const attacker = (origin: CityDamageOrigin) => {
-    const { cityAttack } = cursor;
-    return cityAttack?.turn === event.turn && cityAttack.origin === origin ? cityAttack.seat : null;
-  };
-
   switch (event.kind) {
     case "diceRolled":
     case "jinnangAnnounced":
     case "skillActivated":
       if (!hasResultInBatch) cursor.readout = null;
-      if (event.kind === "jinnangAnnounced" && event.reaction !== true) {
-        recordJinnangCityAttack(cursor, event.turn, seat(), event.cardId);
-      } else if (event.kind === "skillActivated" && event.skillKind === "fireBlast") {
-        cursor.cityAttack = { turn: event.turn, seat: seat(), origin: "fireBlast" };
-      }
       break;
     case "marchArrived":
     case "capitalHalt":
@@ -245,7 +210,6 @@ export function collectCitySettlement(
     case "turnEnded":
       cursor.arrival = null;
       cursor.visit = null;
-      cursor.cityAttack = null;
       break;
     case "propertyBought": {
       const { level, defense, burning } = event.holding;
@@ -274,7 +238,7 @@ export function collectCitySettlement(
       if (event.impact === "conquest") break;
       const { level, defense, burning, shield } = event;
       addCity(event.propertyId, {
-        actorSeat: attacker(event.origin),
+        actorSeat: event.sourceSeat,
         change: damageChange(event),
         holding: {
           seat: seat(),
@@ -297,11 +261,12 @@ export function collectCitySettlement(
       )
         throw new Error(`城池攻陷缺少实扣回执：${event.propertyId}`);
       const { holding, toSeat } = event;
+      const { ownerGuohao, reason } = cityTakeover(state, previousEvent, event);
       const losses = formatCityDamageLoss(previousEvent);
       const prefix = event.conquest === "burning" ? "燃烧到期，" : "";
       if (toSeat === null) {
         addCity(event.propertyId, {
-          actorSeat: attacker(event.conquest),
+          actorSeat: previousEvent.sourceSeat,
           change: `${prefix}被攻陷，城池回到无主 · ${losses}`,
           holding: null,
           cash: [],
@@ -310,11 +275,10 @@ export function collectCitySettlement(
         break;
       }
       if (holding === null) throw new Error("城池攻陷：接手者缺少持有记录");
-      const { guohao } = eventSeatPlayer(state.players, toSeat, "攻陷接城");
       const { level, defense, burning } = holding;
       addCity(event.propertyId, {
-        actorSeat: attacker(event.conquest),
-        change: `${prefix}被攻陷，${guohao}成为新城主 · ${losses}`,
+        actorSeat: previousEvent.sourceSeat,
+        change: `${prefix}被攻陷，${ownerGuohao}成为新城主${reason ? "（" + reason + "）" : ""} · ${losses}`,
         holding: { seat: toSeat, level, defense, burning },
         cash: [],
         origin: event.conquest,
@@ -348,13 +312,19 @@ export function collectCitySettlement(
         );
         if (round?.kind === "round") {
           cursor.readout = readout.map((entry) =>
-            entry === round ? { ...round, cash: [...round.cash, payment] } : entry,
+            entry === round
+              ? {
+                  ...round,
+                  complete: event.lastCityIncome === true,
+                  cash: [...round.cash, payment],
+                }
+              : entry,
           );
         } else {
           add({
             kind: "round",
             number: event.round,
-            complete: false,
+            complete: event.lastCityIncome === true,
             cash: [payment],
           });
         }
@@ -395,10 +365,5 @@ export function collectCitySettlement(
       }
       break;
     }
-    case "roundSkillDraftOpened":
-    case "roundStarted":
-    case "gameOver":
-      completeRoundSettlement(cursor);
-      break;
   }
 }

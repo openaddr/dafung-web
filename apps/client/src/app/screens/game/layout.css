@@ -140,8 +140,17 @@
 }
 
 .game-layout .seat.bankrupt {
-  opacity: 0.58;
   filter: grayscale(1);
+}
+
+.game-layout .seat.bankrupt .pseal::after {
+  position: absolute;
+  width: 135%;
+  height: 2px;
+  content: "";
+  transform: rotate(-45deg);
+  background: var(--color-bg-deep);
+  box-shadow: 0 0 0 1px var(--color-paper);
 }
 
 .game-layout .seat.won {

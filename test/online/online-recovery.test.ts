@@ -402,7 +402,7 @@ describe("OnlineController 原座恢复", () => {
         id: upgrade?.id,
         receipts: [
           { kind: "city", tileIndex: 18, holding: { seat: 1, level: 2 } },
-          { kind: "notice", text: `${engine.players[0].guohao} 变卖资产 +900 两` },
+          { kind: "notice", text: `${engine.players[0].guohao} 变卖「晋阳」 +900 两` },
           { kind: "trade", price: 1200, buyerSeat: 0, sellerSeat: 1, arrival: { tileIndex: 18 } },
           { kind: "bankruptcy", amountPaid: 1200, saleProceeds: 900, cashAfter: 100 },
         ],

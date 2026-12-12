@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Button } from "@base-ui/react/button";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import { getDefaultMapId, getMapSource } from "@app/map-sources";
 import { LocalController } from "@app/controllers/local";
@@ -21,6 +22,7 @@ import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { getAudio } from "@app/fx/audio";
+import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { returnHome } from "@app/screens/shared/return-home";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -30,8 +32,6 @@ import { SoloSetupScreen, type SetupConfig } from "@app/screens/setup/SoloSetupS
 import { SoundBoardPage } from "@app/screens/sound/SoundBoard";
 import { ConnectionFailureSound } from "@app/screens/shared/ConnectionBanner";
 import { HintBar } from "@app/screens/shared/HintBar";
-// R3-C2(#89) 屏间转场(#771 墨韵化:墨晕盖入+内容浮现):keyed 外壳动画与对局屏棋盘缓推的 keyframes 集中于此
-import "./styles/screen-transition.css";
 
 // 主页首次绘制后，主页预热同一个懒加载模块。
 const GameScreen = lazy(() =>
@@ -55,6 +55,17 @@ export function App() {
   const roomMapId = useNetStore((s) => s.mapId);
   const [previousScreen, setPreviousScreen] = useState<Exclude<typeof screen, "game">>("setup");
   if (screen !== "game" && screen !== previousScreen) setPreviousScreen(screen);
+
+  // 只有冷启动到首页时题字。离屏、切后台或减少动态效果均结束本次开场。
+  const reducedMotion = usePrefersReducedMotion();
+  const [homeIntro, setHomeIntro] = useState(() => screen === "setup" && !document.hidden);
+  if (homeIntro && (screen !== "setup" || reducedMotion)) setHomeIntro(false);
+  useEffect(() => {
+    if (!homeIntro) return;
+    const finish = () => setHomeIntro(false);
+    document.addEventListener("visibilitychange", finish);
+    return () => document.removeEventListener("visibilitychange", finish);
+  }, [homeIntro]);
 
   const [firstPaint, setFirstPaint] = useState<{ gameId: string; error?: string } | null>(null);
   const reportFirstPaint = useCallback(
@@ -194,6 +205,7 @@ export function App() {
     content = (
       <div className="relative h-full">
         <HomeScreen
+          intro={homeIntro}
           onSolo={() => setScreen("solo-setup")}
           onOnline={() => void handleOnline()}
           soundOpen={soundOpen}
@@ -211,8 +223,7 @@ export function App() {
   const screens = (
     <div className="relative h-full w-full">
       {content !== null && (
-        <div key={shownScreen} className="screen-in relative h-full w-full" inert={preparing}>
-          <div className="screen-ink" aria-hidden="true" />
+        <div key={shownScreen} className="relative h-full w-full" inert={preparing}>
           {content}
         </div>
       )}
@@ -228,16 +239,20 @@ export function App() {
         </div>
       )}
       {preparing && (
-        <div className="absolute inset-0 z-50 grid place-items-center bg-bg-deep/55">
+        <div className="absolute inset-0 z-50 grid place-items-center">
           <div className="max-w-[80vw] rounded border border-gold/30 bg-panel px-6 py-4 text-center">
             {startError === undefined ? (
               <p role="status">正在绘制棋盘…</p>
             ) : (
               <>
                 <p role="alert">棋盘绘制失败。{startError}</p>
-                <button type="button" className="ink-btn mt-2 min-h-11 px-4" onClick={returnHome}>
+                <Button
+                  type="button"
+                  className="ink-btn mt-2 min-h-11 px-4 font-brush"
+                  onClick={returnHome}
+                >
                   回到首页
-                </button>
+                </Button>
               </>
             )}
           </div>

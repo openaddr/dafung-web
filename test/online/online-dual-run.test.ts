@@ -817,37 +817,32 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           expect(pending.seq).toBe(seq);
           expect(pending.answers).toEqual([]);
           expect(reaction.windowMs).toBe(30_000);
-          expect(reaction.queriedBySeat).toEqual(seat === 0 ? [0, -1] : [-1, 1]);
+          expect(reaction.queriedBySeat).toEqual([seat]);
         }
         expect(view.wire.events.filter((event) => event.kind === "reactionAnswered")).toEqual([]);
         const opened = view.wire.events.find((event) => event.kind === "reactionOpened");
         if (opened?.view.kind !== "jinnang") throw new Error("缺少真实锦囊开窗事件");
-        expect(opened.view.queriedBySeat).toEqual(seat === 0 ? [0, -1] : [-1, 1]);
+        expect(opened.view.queriedBySeat).toEqual([seat]);
       }
       await host.request({ kind: "passReaction" });
-      views = await pair.wait("host 有效应答在两端事件与挂起窗恰记一次", (current) =>
-        current.every(
-          (view) =>
-            view.wire.events.filter(
-              (event) => event.kind === "reactionAnswered" && event.seat === 0,
-            ).length === 1 &&
-            view.snapshot!.pendingReaction?.seq === seq &&
-            view.snapshot!.pendingReaction.answers.length === 1,
-        ),
+      views = await pair.wait(
+        "host 收到本席应答，guest 仍有权应答",
+        ([host, guest]) =>
+          host.snapshot!.pendingReaction?.answers.length === 1 &&
+          guest.snapshot!.pendingReaction?.seq === seq,
       );
       const assertHostAnsweredOnce = (current: ClientPair): void => {
         for (const [seat, view] of current.entries()) {
+          const answers = seat === 0 ? [{ seat: 0, use: false }] : [];
           expect(
-            view.wire.events
-              .filter((event) => event.kind === "reactionAnswered")
-              .map((event) => ({ seat: event.seat, use: event.use })),
-          ).toEqual([{ seat: 0, use: false }]);
+            view.wire.events.filter((event) => event.kind === "reactionAnswered"),
+          ).toMatchObject(answers);
           for (const snapshot of [view.snapshot!, view.game.snapshot!]) {
             expect(snapshot.pendingReaction!.seq).toBe(seq);
-            expect(snapshot.pendingReaction!.answers).toEqual([{ seat: 0, use: false }]);
+            expect(snapshot.pendingReaction!.answers).toEqual(answers);
             expect(snapshot.turnPhase).toBe("AwaitingReaction");
             expect(snapshot.pendingReaction!.view).toMatchObject({
-              queriedBySeat: seat === 0 ? [0, -1] : [-1, 1],
+              queriedBySeat: [seat],
             });
           }
         }
@@ -871,7 +866,6 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         current.every(
           (view) =>
             view.snapshot!.pendingReaction?.seq !== seq &&
-            view.wire.events.filter((event) => event.kind === "reactionAnswered").length === 2 &&
             view.wire.events.some(
               (event) => event.kind === "cashChanged" && event.reason === "levyAll",
             ),
@@ -892,14 +886,15 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       assertLocalSeats(views);
       assertPrivateHands(views);
       for (const [seat, view] of views.entries()) {
-        expect(
-          view.wire.events
-            .filter((event) => event.kind === "reactionAnswered")
-            .map((event) => ({ seat: event.seat, use: event.use })),
-        ).toEqual([
-          { seat: 0, use: false },
-          { seat: 1, use: false },
-        ]);
+        const answers = view.wire.events.filter((event) => event.kind === "reactionAnswered");
+        expect(answers).toMatchObject(
+          seat === 0
+            ? [
+                { seat: 0, use: false },
+                { seat: null, spentCards: [] },
+              ]
+            : [{ seat: 1, use: false, spentCards: [] }],
+        );
         expect(view.snapshot!.pendingReaction?.seq).not.toBe(seq);
         expect(view.game.snapshot!.pendingReaction?.seq).not.toBe(seq);
         const drawnAfterWindow = view.wire.events.slice(eventOffsets[seat]).flatMap((event) => {

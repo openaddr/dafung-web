@@ -214,7 +214,9 @@ export function BankruptcyScroll({
             <div className="bankruptcy-footer">
               <div data-testid={T.bankruptcyProgress} role="status" className="bankruptcy-totals">
                 <div className="bankruptcy-funds">
-                  <span>已选 {formatMoney(selectedValue)}</span>
+                  <span>
+                    预选 {selected.length} 项 · {formatMoney(selectedValue)}
+                  </span>
                   <span className="bankruptcy-gap" data-shortfall={gap > 0 || undefined}>
                     {gap === 0
                       ? "已凑足"

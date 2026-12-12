@@ -40,7 +40,6 @@
       color-mix(in srgb, var(--color-bg-deep) 75%, transparent) 97%
     ),
     url(/assets/textures/texture-home-sand-table.webp) right center / cover no-repeat;
-  animation: home-art-in var(--dur-slow) var(--ease-out) 120ms both;
 }
 
 .home-title {
@@ -150,8 +149,10 @@
   text-align: left;
   scroll-snap-align: start;
   transition:
-    background-color var(--dur-fast),
-    border-color var(--dur-fast);
+    scale var(--press-duration) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .home-map-strip[data-many="true"] .home-map-card {
@@ -161,6 +162,7 @@
 .home-map-card[aria-pressed="true"] {
   border-color: var(--color-gold);
   background: color-mix(in srgb, var(--color-gold) 25%, var(--color-bg));
+  box-shadow: inset 0 -2px var(--color-gold);
 }
 
 .home-map-card:focus-visible {
@@ -216,33 +218,50 @@
   pointer-events: none;
 }
 
-/* 沿用标题先行、画心随后、按钮错拍。按钮包裹层承接入场位移以保留按压反馈。 */
-.home-title-in {
-  animation: home-title-in var(--dur-med) var(--ease-out) both;
+/* 墨晕限定在画心内，题字与晕边同拍。菜单保持在最终位置。 */
+@media (prefers-reduced-motion: no-preference) {
+  .home-cover[data-intro] {
+    --home-intro: calc(var(--dur-med) + var(--dur-instant));
+  }
+
+  .home-cover[data-intro] .home-artwork::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 31% 42% at 30% 68%, var(--color-bg-deep) 16%, transparent 88%),
+      radial-gradient(
+        ellipse 59% 52% at 44% 52%,
+        var(--color-bg-deep) 35%,
+        color-mix(in srgb, var(--color-gold) 36%, transparent) 66%,
+        transparent 85%
+      );
+    opacity: 0;
+    transform-origin: 32% 72%;
+    animation: home-ink var(--home-intro) var(--ease-out);
+  }
+
+  .home-cover[data-intro] .home-title {
+    animation: home-title-in var(--home-intro) var(--ease-out);
+  }
+}
+
+@keyframes home-ink {
+  from {
+    opacity: 0.85;
+    transform: scale(0.32);
+  }
+  45% {
+    opacity: 0.7;
+  }
 }
 
 @keyframes home-title-in {
   from {
     opacity: 0;
     transform: translateY(6px);
-  }
-}
-
-@keyframes home-art-in {
-  from {
-    opacity: 0;
-    transform: scaleX(0.985);
-  }
-}
-
-.home-btn-in {
-  animation: home-btn-in var(--dur-slow) var(--ease-out) both;
-}
-
-@keyframes home-btn-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }
 
@@ -260,7 +279,12 @@
   background: var(--color-gold);
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform var(--dur-med) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-btn-brush::after {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
 }
 
 .home-btn-brush:focus-visible::after {

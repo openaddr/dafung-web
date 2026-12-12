@@ -1,5 +1,13 @@
 // 组件收口：牌架按锦囊首标签和目录陈列，单张锦囊用 Base UI Button 传递手势。
-import { memo, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type Ref,
+} from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
@@ -141,9 +149,9 @@ function RackCard({
       setCharging(false);
     }
   };
-  const stopPress = () => {
-    press.cancel();
-    stopCharging();
+  const stopPress = (event: PointerEvent) => {
+    press.end(event);
+    if (!press.armed()) stopCharging();
   };
   const showGlow = charging || (inspectedByHold && detailOpen);
   return (
@@ -152,6 +160,7 @@ function RackCard({
       disabled={locked}
       data-testid={TESTIDS.jinnangCard(cardId)}
       data-hand-index={handIndex}
+      data-tap-target=""
       data-card-state={state}
       aria-label={`${cardId}，第 ${displayIndex + 1} 张`}
       aria-pressed={onSelect === undefined ? undefined : selected}
@@ -175,11 +184,8 @@ function RackCard({
       onPointerCancel={stopPress}
       onPointerLeave={stopPress}
       onContextMenu={(event) => event.preventDefault()}
-      onClick={() => {
-        if (press.fired.current) {
-          press.fired.current = false;
-          return;
-        }
+      onClick={(event) => {
+        if (press.consumeClick(event)) return;
         setInspectedByHold(false);
         if (onSelect !== undefined) onSelect();
         else onInspect();

@@ -10,6 +10,7 @@ export type ResourceTab = "jinnang" | "treasures" | "skills";
 interface PileButtonsProps {
   inert: boolean;
   player: SnapshotPlayer;
+  handCount: number;
   resourceTab: ResourceTab | null;
   breathe: boolean;
   skillReady: boolean;
@@ -19,12 +20,12 @@ interface PileButtonsProps {
 export const PileButtons = memo(function PileButtons({
   inert,
   player,
+  handCount,
   resourceTab,
   breathe,
   skillReady,
   onResourceTabChange,
 }: PileButtonsProps) {
-  const handCount = player.jinnangHandCount;
   const treasureCount = player.treasures.length;
   const skillCount = player.heldSkills.length;
 

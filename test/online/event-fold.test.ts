@@ -28,6 +28,7 @@ import type { GameSnapshot } from "@dafung/core/engine/snapshot";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { anchorMarches, extractBatchEvents } from "@app/fx/event-extract";
+import { marchInspectionOf } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
@@ -96,6 +97,111 @@ function loneTokenPosition(tile: number) {
   return { x: center.x + slot.x, y: center.y + slot.y };
 }
 
+function marchParty(start: number) {
+  resetFxOrchestration();
+  const game = makeEngine(
+    16,
+    ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+  );
+  game.beginCapitalSelection();
+  for (const [seat, tile] of [2, 3, 12].entries())
+    expect(game.pickCapital(seat, tile).ok).toBe(true);
+  for (const seat of [0, 1, 2]) {
+    giveJinnang(game, seat, []);
+    placePlayer(game, seat, start);
+  }
+  return game;
+}
+
+it.each([
+  { die: 1, totalSteps: 1, destination: 8 },
+  { die: 6, totalSteps: 9, destination: 16 },
+])(
+  "同城行军 $totalSteps 格，掷骰和落位分开，末段沿真实驿道静留",
+  async ({ die, totalSteps, destination }) => {
+    const game = marchParty(7);
+    if (die === 6) {
+      game.gainSkill(0, "jixing");
+      giveJinnang(game, 0, ["急行令", "急行令"]);
+      for (const handIndex of [1, 0])
+        game.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex });
+    } else game.submitCommand({ type: "useJinnang", cardId: null });
+    pinDice(game, "march", [die]);
+    const replica = seatReplicaForTest(game, 2);
+    const before = replica.snapshot.players.map(({ position }) => position);
+    const events = submitAndFold(game, replica, 2, { type: "rollAndMove" });
+    const effects = extractBatchEvents(fxView(replica), events, before, 2);
+    const sink = createMemorySink();
+    await present(effects, sink);
+    const readouts = sink.calls.filter((call) => call.op === "marchReadout");
+    expect(readouts[0].readout).toMatchObject({ die, totalSteps, walked: 0 });
+    expect(readouts.at(-1)?.readout).toMatchObject({
+      stage: "arrived",
+      die,
+      totalSteps,
+      walked: totalSteps,
+      tileIndex: destination,
+      origin: MAP.board.positionOf(7),
+      lastRoad: [MAP.board.positionOf(destination - 1), MAP.board.positionOf(destination)],
+    });
+    expect(replica.snapshot.players[0].position).toBe(destination);
+  },
+);
+
+it("同城启程，疾行掷五，三席在晋阳只见已走两格，重连放行到己都仍为三格共六格", async () => {
+  const game = marchParty(27);
+  game.gainSkill(0, "jixing");
+  grantProperty(game, 0, "prop-changan", 1);
+  grantProperty(game, 1, "prop-jinyang", 1);
+  giveJinnang(game, 1, ["半路杀出"]);
+  game.submitCommand({ type: "useJinnang", cardId: null });
+  pinDice(game, "march", [5]);
+  const replicas = game.players.map((_, seat) => seatReplicaForTest(game, seat));
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  for (const [seat, replica] of replicas.entries()) {
+    applySeatEventsForTest(replica, game, seat);
+    const restored = seatReplicaForTest(game, seat);
+    for (const { snapshot } of [replica, restored]) {
+      expect(snapshot.lastMove?.traversed).toEqual([0, 1]);
+      expect(marchInspectionOf(snapshot)).toMatchObject({
+        die: 5,
+        walked: 2,
+        totalSteps: 6,
+        tileIndex: 1,
+      });
+    }
+    expect(restored.snapshot.log.find((row) => row.category === "roll")?.detail).not.toContain(
+      "land=",
+    );
+    replicas[seat] = restored;
+  }
+  expect(game.submitCommand({ type: "respondReaction", seat: 1, use: false })).toBeUndefined();
+  for (const [seat, replica] of replicas.entries()) {
+    const inspection = marchInspectionOf(replica.snapshot);
+    const pre = replica.snapshot.players.map((p) => p.position);
+    applySeatEventsForTest(replica, game, seat);
+    const sink = createMemorySink();
+    const events = extractBatchEvents(
+      fxView(replica),
+      redactEvents(game.gameEvents, seat),
+      pre,
+      seat,
+      undefined,
+      inspection,
+    );
+    await present(events, sink);
+    expect(sink.calls.find((c) => c.op === "march")?.keyframes).toHaveLength(1);
+    expect(sink.calls.filter((c) => c.op === "marchReadout").at(-1)?.readout).toMatchObject({
+      stage: "arrived",
+      die: 5,
+      walked: 3,
+      totalSteps: 6,
+      tileIndex: 2,
+    });
+    expect(replica.snapshot.players[0].position).toBe(2);
+  }
+});
+
 describe("反应窗与出牌宣布的联机契约", () => {
   function apply(authority: GameEngine, replica: SeatReplica, command: GameCommand) {
     return submitAndFold(authority, replica, 1, command);
@@ -125,7 +231,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     );
   });
 
-  it("同主两城只指向城主棋子一次，整张识破指向原用计者", () => {
+  it("火烧连营指向无主火源，两座受击城只亮一次城主，整张识破指向原用计者", () => {
     const authority = makeEngine();
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["火烧连营"]);
@@ -139,16 +245,22 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const replica = seatReplicaForTest(authority, 1);
     const use = { type: "useJinnang", cardId: "火烧连营" } as const;
     apply(authority, replica, use);
-    const announce = apply(authority, replica, { ...use, targets: [1] });
+    const announce = apply(authority, replica, { ...use, targets: [CHANGAN] });
+    const fireWall = { sourceTileIndex: CHANGAN, ownerSeats: [1], ownTiles: [] };
     expect(replica.snapshot.pendingReaction?.view).toMatchObject({
-      targets: { kind: "city", ids: [1, 2] },
+      targets: { kind: "city", ids: [1, 2], fireWall },
     });
     expect(seatReplicaForTest(authority, 1).snapshot.pendingReaction?.view).toEqual(
       replica.snapshot.pendingReaction?.view,
     );
-    expect(announce[0]).toMatchObject({ kind: "jinnangAnnounced", targetSeats: [1] });
+    expect(announce[0]).toMatchObject({
+      kind: "jinnangAnnounced",
+      targetSeats: [1],
+      targetTiles: [1, 2],
+      fireWall,
+    });
     const from = loneTokenPosition(4);
-    const to = loneTokenPosition(9);
+    const to = MAP.board.positionOf(CHANGAN);
     expect(
       extractBatchEvents(fxView(replica), announce).find((event) => event.kind === "jinnangPlayed"),
     ).toMatchObject({ lines: [{ x1: from.x, y1: from.y, x2: to.x, y2: to.y }] });
@@ -170,11 +282,12 @@ describe("反应窗与出牌宣布的联机契约", () => {
         result: { kind: "whole", userSeat: 0, verdict: "voided" },
       }),
     );
+    const responder = loneTokenPosition(9);
     expect(extractBatchEvents(fxView(replica), settled)).toContainEqual(
       expect.objectContaining({
         kind: "jinnangPlayed",
         cardId: "火烧连营",
-        lines: [{ x1: to.x, y1: to.y, x2: from.x, y2: from.y }],
+        lines: [{ x1: responder.x, y1: responder.y, x2: from.x, y2: from.y }],
       }),
     );
   });
@@ -202,9 +315,20 @@ describe("反应窗与出牌宣布的联机契约", () => {
       targetSeats: [1],
       targetTiles: [],
     });
-    expect(
-      extractBatchEvents(fxView(replica), settled).find(({ kind }) => kind === "publicCards"),
-    ).toMatchObject({ table: { targets: { kind: "city", ids: [] } } });
+    const presentation = extractBatchEvents(fxView(replica), settled);
+    expect(presentation.find(({ kind }) => kind === "publicCards")).toMatchObject({
+      table: {
+        targets: {
+          kind: "city",
+          ids: [],
+          fireWall: { sourceTileIndex: center, ownerSeats: [], ownTiles: [] },
+        },
+      },
+    });
+    const { x, y } = MAP.board.positionOf(center);
+    expect(presentation.find(({ kind }) => kind === "jinnangPlayed")).toMatchObject({
+      lines: [{ x2: x, y2: y }],
+    });
     expect(replica.snapshot.players[1].cash).toBe(before + 10);
     expect(replica.snapshot.players[1].jinnangHand).toEqual(["识破诡计"]);
     expect(replica.snapshot.jinnangDiscard.at(-1)).toBe("火烧连营");
@@ -554,7 +678,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
     const result = decline(1);
     const firstCash = result.findIndex(({ kind }) => kind === "cashChanged");
     expect(result.slice(firstCash - 2, firstCash)).toMatchObject([
-      { kind: "reactionAnswered", seat: 1, use: false, spentCards: [] },
+      { kind: "reactionAnswered", seat: null, spentCards: [] },
       { kind: "jinnangRestored", cardId: "横征暴敛", seat: 0 },
     ]);
     expect(replica.snapshot.players.map(({ cash }) => cash)).toEqual([10060, 9980, 9980, 9980]);
@@ -1291,12 +1415,11 @@ describe("折叠投影器 · 城池族", () => {
       { brief: expect.stringContaining("「临淄」实扣 1 点防御值，得即时奖励 5 两"), amount: 5 },
       { brief: expect.stringContaining("「下邳」实扣 1 点防御值，得即时奖励 5 两"), amount: 5 },
     ]);
-    expect(
-      extractBatchEvents(fxView(replica), events).filter((event) => event.kind === "cashDelta"),
-    ).toMatchObject([
-      { playerId: e.players[0].id, amount: 5 },
-      { playerId: e.players[0].id, amount: 5 },
+    const cues = extractBatchEvents(fxView(replica), events);
+    expect(cues.filter((event) => event.kind === "strikeResult")).toMatchObject([
+      { group: { rewards: [{ seat: 0, amount: 10, cashAfter: 10010 }] } },
     ]);
+    expect(cues.some((event) => event.kind === "cashDelta")).toBe(false);
   });
 });
 
@@ -1328,12 +1451,12 @@ describe("折叠投影器 · 商市收支", () => {
 });
 
 describe("折叠投影器 · 锦囊族", () => {
-  it("第三张识破的公开公告和重连只保留当前环及实际被拆的上一张", () => {
+  it("原计加五张识破按实扣顺序公开，折叠与活窗恢复一致", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const authority = makeEngine(7, seats);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(authority, 0, ["横征暴敛", "识破诡计", "识破诡计"]);
-    giveJinnang(authority, 1, ["识破诡计", "识破诡计"]);
+    giveJinnang(authority, 0, ["横征暴敛", "识破诡计", "识破诡计", "识破诡计"]);
+    giveJinnang(authority, 1, ["识破诡计", "识破诡计", "识破诡计"]);
     const replica = seatReplicaForTest(authority, 2);
     const submit = (command: GameCommand) => submitAndFold(authority, replica, 2, command);
     const reply = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
@@ -1341,8 +1464,7 @@ describe("折叠投影器 · 锦囊族", () => {
       (event) => event.kind === "reactionOpened",
     );
     if (root === undefined) throw new Error("根计缺少响应窗");
-    submit({ ...reply, seat: 1, handIndex: 1 });
-    submit({ ...reply, seat: 0, handIndex: 1 });
+    for (const seat of [1, 0, 1, 0]) submit({ ...reply, seat, handIndex: 1 });
     const opened = submit({ ...reply, seat: 1, handIndex: 0 }).find(
       (event) => event.kind === "reactionOpened",
     );
@@ -1351,15 +1473,15 @@ describe("折叠投影器 · 锦囊族", () => {
       kind: "jinnang",
       userSeat: 1,
       cardId: "识破诡计",
-      queriedBySeat: [-1],
+      queriedBySeat: [],
     });
-    if (published?.kind !== "jinnang") throw new Error("第三环缺少锦囊公告");
+    if (published?.kind !== "jinnang") throw new Error("第五环缺少锦囊公告");
     expect(published.counter).toEqual({
       rootSeq: root.seq,
       rootCardId: "横征暴敛",
       rootUserSeat: 0,
       negatesRoot: true,
-      countered: { seat: 0, cardId: "识破诡计" },
+      previous: [1, 0, 1, 0].map((seat) => ({ seat, cardId: "识破诡计" })),
     });
     expect(replica.snapshot.pendingReaction?.view).toEqual(published);
 
@@ -1367,9 +1489,9 @@ describe("折叠投影器 · 锦囊族", () => {
     const saved = authority.snapshot();
     const savedView = saved.pendingReaction?.view;
     if (active?.kind !== "jinnang" || savedView?.kind !== "jinnang")
-      throw new Error("第三环缺少权威快照");
-    expect(published.counter?.countered).not.toBe(active.counter?.countered);
-    expect(savedView.counter?.countered).not.toBe(active.counter?.countered);
+      throw new Error("第五环缺少权威快照");
+    expect(published.counter?.previous[0]).not.toBe(active.counter?.previous[0]);
+    expect(savedView.counter?.previous[0]).not.toBe(active.counter?.previous[0]);
     const restored = makeEngine(7, seats);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(saved)));
     expect(seatReplicaForTest(restored, 2).snapshot.pendingReaction?.view).toEqual(published);
@@ -1405,7 +1527,7 @@ describe("折叠投影器 · 锦囊族", () => {
     expect(replica.snapshot.pendingReaction?.view).toMatchObject({
       cardId: "识破诡计",
       targets: { kind: "city", ids: [1, 2] },
-      queriedBySeat: [-1],
+      queriedBySeat: [],
       counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });
     const recovered = seatReplicaForTest(authority, 1);
@@ -1413,7 +1535,7 @@ describe("折叠投影器 · 锦囊族", () => {
     expect(
       replica.snapshot.events.find((event) => event.kind === "reactionOpened")?.view,
     ).toMatchObject({
-      queriedBySeat: [-1],
+      queriedBySeat: [],
     });
 
     submit({ type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });

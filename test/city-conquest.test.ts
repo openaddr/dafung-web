@@ -184,6 +184,10 @@ it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励�
   const replica = seatReplicaForTest(e, 3);
   e.submitCommand({ type: "useSkill", skillId: "huogong", targets: [TILE] });
   applySeatEventsForTest(replica, e, 3);
+  expect(replica.snapshot.events.find((event) => event.kind === "assetTransferred")).toMatchObject({
+    toSeat: 1,
+    succession: "firstToReach",
+  });
 
   for (const state of [e.snapshot(), replica.snapshot]) {
     expect(
@@ -203,6 +207,25 @@ it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励�
     { seat: 0, reason: "city-conquest-pool", delta: 120 },
     { seat: 1, reason: "city-conquest-pool", delta: 120 },
   ]);
+});
+
+it("火烧连营误伤己城，无合格接城者时回到无主且无人领赏", () => {
+  const e = makeEngine();
+  grantProperty(e, 2, CITY, 1);
+  setDefense(e, 2, CITY, 1);
+  armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  giveJinnang(e, 2, ["火烧连营"]);
+  e.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
+  const replica = seatReplicaForTest(e, 1);
+  e.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
+  applySeatEventsForTest(replica, e, 1);
+  const { events, players } = replica.snapshot;
+  expect(
+    events.filter((event) => event.kind === "assetTransferred" || event.kind === "cashChanged"),
+  ).toMatchObject([
+    { kind: "assetTransferred", seat: 2, toSeat: null, holding: null, succession: "unowned" },
+  ]);
+  expect(players[2].properties).toEqual([]);
 });
 
 it("己方火烧攻陷时按存活敌方的既有伤害接城，从当前席依次分满 300 两", () => {

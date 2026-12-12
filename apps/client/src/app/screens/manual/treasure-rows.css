@@ -22,6 +22,7 @@
   font-family: var(--font-brush);
   text-align: left;
   transition:
+    scale var(--press-duration) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
 }

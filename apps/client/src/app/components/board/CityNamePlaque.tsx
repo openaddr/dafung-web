@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { CITY_PLAQUE, CITY_READOUT_FONT, cityPlaqueSize } from "./city-plaque-geometry";
@@ -24,14 +24,23 @@ const defenseNumberPaint = {
   paintOrder: "stroke",
 } as const;
 
+/** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
+interface PlaqueTransition {
+  defense: number;
+  shield: number;
+  duration: number;
+}
+
 export function CityNamePlaque({
   name,
   state,
   highlight,
+  transition,
 }: {
   name: string;
   state: TileVisualState;
   highlight: CityHighlight;
+  transition?: PlaqueTransition;
 }) {
   const { level, defense, shieldPoints, isCityPicked, capitalCandidateOrder } = state;
   const owned = level !== null && defense !== null;
@@ -47,6 +56,7 @@ export function CityNamePlaque({
       {owned ? (
         <CityDefensePaint
           width={width}
+          transition={transition}
           defense={defense}
           level={level}
           shieldPoints={shieldPoints}
@@ -81,11 +91,13 @@ function CityDefensePaint({
   defense,
   level,
   shieldPoints,
+  transition,
 }: {
   width: number;
   defense: number;
   level: number;
   shieldPoints: number;
+  transition?: PlaqueTransition;
 }) {
   const clipId = useId();
   const fill = {
@@ -94,9 +106,20 @@ function CityDefensePaint({
     width: width - 3.2,
     height: CITY_PLAQUE.height - 3,
   };
-  const capacity = Math.max(fullDefenseOf(level), defense + shieldPoints);
-  const defenseWidth = (fill.width * defense) / capacity;
-  const shieldWidth = (fill.width * shieldPoints) / capacity;
+  const widths = (value: number, shield: number) => {
+    const capacity = Math.max(fullDefenseOf(level), value + shield);
+    return { blue: (fill.width * value) / capacity, white: (fill.width * shield) / capacity };
+  };
+  const { blue, white } = widths(defense, shieldPoints);
+  const before = transition && widths(transition.defense, transition.shield);
+  const slide = (segment: "blue" | "white") =>
+    before &&
+    transition &&
+    ({
+      "--bar-width": `${before[segment]}px`,
+      "--bar-x": `${fill.x + (segment === "white" ? before.blue : 0)}px`,
+      animationDuration: `${transition.duration}ms`,
+    } as CSSProperties);
   return (
     <g data-city-defense-bar data-defense={defense} pointerEvents="none">
       <defs>
@@ -106,8 +129,14 @@ function CityDefensePaint({
       </defs>
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
-        <rect {...fill} width={defenseWidth} fill={rgba(colors.defense)} />
-        <rect {...fill} x={fill.x + defenseWidth} width={shieldWidth} fill={rgba(colors.shield)} />
+        <rect {...fill} style={slide("blue")} width={blue} fill={rgba(colors.defense)} />
+        <rect
+          {...fill}
+          style={slide("white")}
+          x={fill.x + blue}
+          width={white}
+          fill={rgba(colors.shield)}
+        />
       </g>
       <CityDefenseReadout defense={defense} shieldPoints={shieldPoints} />
     </g>

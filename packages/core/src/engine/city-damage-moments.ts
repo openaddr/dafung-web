@@ -1,5 +1,5 @@
 import type { GameEngine } from "./authority";
-import { awardCityReward, type CityRewardReceipt } from "./city-damage";
+import { awardCityReward } from "./city-damage";
 import type { CityDamageOutcome, CityDamageSettlement } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { formatMoney } from "./money";
@@ -9,7 +9,6 @@ export function settleCityDamageMoments(
   g: GameEngine,
   originalOwnerSeat: number,
   settlement: CityDamageSettlement,
-  fireWall?: CityRewardReceipt["fireWall"],
 ): void {
   const { outcome, rewards, capitalCashLoss } = settlement;
   const { propertyId, tileIndex } = outcome;
@@ -17,7 +16,7 @@ export function settleCityDamageMoments(
     settleCapitalCashLoss(g, originalOwnerSeat, outcome, capitalCashLoss);
     g.dispatchMoment("CashLost", { subject: originalOwnerSeat, amount: capitalCashLoss.amount });
   }
-  const cityReward = { propertyId, ...(fireWall === undefined ? {} : { fireWall }) };
+  const cityReward = { propertyId };
   for (const reward of rewards) {
     awardCityReward(g, reward.seat, propertyId, reward, { cityReward });
   }
@@ -42,7 +41,7 @@ function settleCapitalCashLoss(
     kind: "cashChanged",
     reason: "capital-conquest-loss",
     delta: -amount,
-    cityCashLoss: { propertyId, toTreasury },
+    cityCashLoss: { propertyId, toTreasury, cashAfter: owner.cash },
   });
   g.logEvent(
     "system",

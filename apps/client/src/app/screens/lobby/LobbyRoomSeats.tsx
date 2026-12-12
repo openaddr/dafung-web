@@ -49,7 +49,8 @@ export function LobbyRoomSeats({
             data-testid={LID.seatRow(seat.seat)}
             data-own={own}
             data-taken={seat.taken}
-            className={seat.taken ? "lobby-room-seat lobby-seat-in" : "lobby-room-seat"}
+            data-offline={(takenHuman && !seat.online) || undefined}
+            className="lobby-room-seat"
           >
             {seat.guohao != null ? (
               <span

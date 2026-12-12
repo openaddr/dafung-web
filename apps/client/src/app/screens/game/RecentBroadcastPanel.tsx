@@ -4,6 +4,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@app/components/ui/collapsible";
+import { useFxStore } from "@app/fx/fxStore";
+import { marchTurn } from "@app/fx/useMarch";
+import { visibleStrikeAction } from "@app/fx/recent-broadcast";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -14,7 +17,7 @@ import { useLayoutEffect } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
 import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
-import { marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
+import { arrivalGain, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
 function groupLabel({ kind, round, turn }: BroadcastGroup) {
@@ -30,7 +33,11 @@ function moneyFigure(amount: number): Pick<BroadcastLineSummary, "figure" | "fig
   };
 }
 
-function marchSummary(march: BroadcastMarch, board: SeatBoard): BroadcastLineSummary {
+function marchSummary(
+  march: BroadcastMarch,
+  board: SeatBoard,
+  supply?: number,
+): BroadcastLineSummary {
   const { arrival, die, passedDraws, arrivedDraws } = march;
   const seat = board.seats[march.seat];
   if (arrival === null) {
@@ -47,12 +54,12 @@ function marchSummary(march: BroadcastMarch, board: SeatBoard): BroadcastLineSum
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
     secondary:
       marchInterceptionText(arrival) ??
-      (drawCount > 0
-        ? `落地摸 ${drawCount} 张锦囊`
-        : passed === undefined
-          ? undefined
-          : `${passed.cityName} · 锦囊 +${passed.count}`),
-    figure: `${arrival.walked} 格`,
+      arrivalGain(drawCount, supply) ??
+      (passed === undefined ? undefined : `${passed.cityName} · 锦囊 +${passed.count}`),
+    figure:
+      march.totalSteps === null
+        ? `${arrival.walked} 格`
+        : `骰 ${die} · ${arrival.walked}/${march.totalSteps}`,
   };
 }
 
@@ -66,7 +73,11 @@ function noticeSummary(
   return { ...summary, figure: `${figure.count} 张` };
 }
 
-function actionSummary(action: BroadcastAction, board: SeatBoard): BroadcastLineSummary {
+function actionSummary(
+  action: BroadcastAction,
+  board: SeatBoard,
+  supplyPending: boolean,
+): BroadcastLineSummary {
   const { source, receipts, march, exploration, duel } = action;
   const actor = source.seat === null ? undefined : board.seats[source.seat];
   const trade = receipts.find((entry) => entry.kind === "trade");
@@ -80,7 +91,14 @@ function actionSummary(action: BroadcastAction, board: SeatBoard): BroadcastLine
     };
   }
   if (exploration !== null) return explorationSummary(exploration);
-  if (march !== null) return marchSummary(march, board);
+  if (march !== null) {
+    const supply = receipts.find((r) => r.kind === "landingCash" && r.reason === "supply");
+    return marchSummary(
+      march,
+      board,
+      !supplyPending && supply?.kind === "landingCash" ? supply.amount : undefined,
+    );
+  }
   if (duel !== null) {
     const winner = duel.sides.find(({ seat }) => seat === duel.winnerSeat);
     if (duel.winnerSeat !== null && winner === undefined) throw new Error("拼点结果缺少胜出席");
@@ -146,6 +164,15 @@ function actionSummary(action: BroadcastAction, board: SeatBoard): BroadcastLine
           : lead === undefined
             ? firstCity.change
             : noticeSummary(lead, board).title;
+    const capitalLoss = firstCity.cash.find((payment) => payment.kind === "capitalLoss");
+    if (names.length === 1 && capitalLoss) {
+      return {
+        seat: board.seats[capitalLoss.seat],
+        title: `${name} · 都城被攻陷`,
+        secondary: cityActor === undefined ? title : `${cityActor.guohao} · ${title}`,
+        ...moneyFigure(capitalLoss.amount),
+      };
+    }
     const payment = firstCity.cash.length === 1 ? firstCity.cash[0] : undefined;
     return {
       seat: cityActor,
@@ -165,6 +192,7 @@ function actionSummary(action: BroadcastAction, board: SeatBoard): BroadcastLine
       ...moneyFigure(cash.amount),
     };
   }
+  if (!lead && source.kind === "jinnang") return { seat: actor, title: `打出「${source.cardId}」` };
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
   return noticeSummary(lead, board);
 }
@@ -174,7 +202,11 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
   const intercepted = arrival === null ? null : marchInterceptionText(arrival);
   return (
     <ul className="broadcast-facts">
-      {die !== null && <li>主骰 · {die} 点</li>}
+      {die !== null && (
+        <li>
+          主骰 · {die} 点 · 计划 {march.totalSteps} 格
+        </li>
+      )}
       {arrival !== null && (
         <li>
           已行 {arrival.walked} 格{arrival.capitalHalt && " · 都城必停"}
@@ -242,13 +274,51 @@ export function RecentBroadcastPanel({
   onLayout: () => void;
 }) {
   const groups = useStore(store);
-  useLayoutEffect(onLayout, [groups, expandedAction, onLayout]);
+  const strike = useFxStore((s) => s.strike);
+  const marching = useFxStore((s) => s.marching);
+  const supplies = useFxStore((s) => s.pendingSupplies);
+  const pendingDuels = useFxStore((s) => s.pendingDuels);
+  useLayoutEffect(onLayout, [
+    groups,
+    expandedAction,
+    onLayout,
+    strike,
+    marching,
+    supplies,
+    pendingDuels,
+  ]);
   return (
     <section aria-label="最近回合播报" className="recent-broadcast">
       {groups.map((group) => (
         <ol aria-label={groupLabel(group)} key={group.id} className="recent-broadcast-group">
           {group.actions.map((action) => {
-            const summary = actionSummary(action, seatBoard);
+            const { march, duel } = action;
+            const pending =
+              duel === null
+                ? -1
+                : pendingDuels.findIndex((ev) => ev.forVictory?.rolls === duel.sides);
+            if (pending > 0) return null;
+            const visible = visibleStrikeAction(action, strike);
+            // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
+            if (
+              visible !== action &&
+              (action.source.kind === "settlement" || action.source.kind === "trade") &&
+              visible.receipts.length === 0
+            )
+              return null;
+            // 预锚后有时还在等上一组演出，此时摘要也不能提前给出终点。
+            const summary =
+              pending === 0
+                ? { title: "决胜拼点" }
+                : march !== null && marchTurn(seatBoard.seats[march.seat].id) === group.turn
+                  ? marchSummary({ ...march, arrival: null }, seatBoard)
+                  : actionSummary(
+                      visible,
+                      seatBoard,
+                      supplies.some(
+                        ({ seat, turn }) => seat === march?.seat && turn === group.turn,
+                      ),
+                    );
             return (
               <li key={action.id} data-broadcast-action={action.id}>
                 {hasActionDetail(action) ? (

@@ -2,7 +2,7 @@ import { answerRoundSkillDraft } from "./round-skill-answers";
 import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { present, resetFxOrchestration, type PendingFireWallRewards } from "@app/fx/orchestrator";
+import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
 import {
   applySeatEventBatch,
@@ -114,7 +114,7 @@ function playJinnang(g: GameEngine, cardId: string, target: number): void {
   submit(g, { type: "useJinnang", cardId, targets: [target] });
 }
 
-it("火烧连营连续结算降级和攻陷，只奏最重一击并归账", async () => {
+it("火烧连营同拍标出各城实扣，降级、接城后按席归账", async () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 2);
@@ -125,7 +125,6 @@ it("火烧连营连续结算降级和攻陷，只奏最重一击并归账", asyn
   giveJinnang(g, 0, ["火烧连营"]);
   const replica = replicaOf(g, 1);
   const sink = createMemorySink();
-  const pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
   const cursors = createExtractCursors();
   const play = async (events: GameEvent[]) => {
     const presentation = extractBatchEvents(
@@ -135,7 +134,7 @@ it("火烧连营连续结算降级和攻陷，只奏最重一击并归账", asyn
       null,
       cursors,
     );
-    await present(presentation, sink, { pendingFireWallRewards });
+    await present(presentation, sink);
     return presentation.filter((event) => event.kind === "citySettlement").at(-1)?.readout;
   };
   const downlink = (engine: GameEngine) => receive(engine, replica, 1);
@@ -188,13 +187,35 @@ it("火烧连营连续结算降级和攻陷，只奏最重一击并归账", asyn
     sink.calls.filter(
       (call) =>
         call.op === "cashFly" ||
+        call.op === "siege" ||
         call.op === "sound" ||
         (call.op === "announceTile" && call.ownerChanged),
     ),
   ).toMatchObject([
-    { op: "announceTile", tileIndex: 2, ownerColorIndex: 0, ownerChanged: true },
+    {
+      op: "siege",
+      frame: {
+        stage: "defense",
+        group: {
+          cities: [
+            { strike: { tileIndex: TILE }, loss: { defenseLoss: 1, burning: null } },
+            { strike: { tileIndex: 2 }, loss: { defenseLoss: 3, burning: null } },
+            { strike: { tileIndex: 3 }, loss: { defenseLoss: 3, burning: { marks: 3 } } },
+          ],
+        },
+      },
+    },
+    { op: "siege", frame: { stage: "lowered", strike: { tileIndex: TILE } } },
+    { op: "siege", frame: { stage: "rebuilt", strike: { tileIndex: TILE } } },
+    { op: "siege", frame: { stage: "vacated", strike: { tileIndex: 2 } } },
     { op: "sound", event: "cityConquest" },
-    { op: "cashFly", amount: 305, arrivalCues: [{ event: "coin" }] },
+    { op: "announceTile", tileIndex: 2, ownerColorIndex: 0, ownerChanged: true },
+    { op: "siege", frame: { stage: "taken", strike: { tileIndex: 2 } } },
+    {
+      op: "siege",
+      frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 305, cashAfter: 10305 }] } },
+    },
+    { op: "sound", event: "coin" },
   ]);
 });
 
@@ -218,12 +239,8 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
 
   playJinnang(g, "火烧连营", TILE);
   const sink = createMemorySink();
-  const pendingFireWallRewards: PendingFireWallRewards = new WeakMap();
   const cursors = createExtractCursors();
-  const play = () =>
-    present(extractBatchEvents(g, g.gameEvents, undefined, null, cursors), sink, {
-      pendingFireWallRewards,
-    });
+  const play = () => present(extractBatchEvents(g, g.gameEvents, undefined, null, cursors), sink);
   expect(g.findOwner(LATER_CITY)).toBeNull();
   const impact = g.gameEvents.filter((event) => event.kind === "fireWallImpact");
   expect(impact).toMatchObject([{ propertyId: CITY, impact: "demolished" }]);

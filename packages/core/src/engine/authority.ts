@@ -265,6 +265,7 @@ export class GameEngine {
   // 最近一次行军的骰点和路线供快照、座位摘要及行军事件使用。
   lastRoll: DiceRoll | null = null;
   lastMove: MovePath | null = null;
+  lastExploration: Extract<GameEvent, { kind: "treasureExplored" }> | null = null;
   // 最近一次落格的公开结果，随快照和座位摘要交付。
   lastLandOutcome: LandOutcome | null = null;
 

@@ -58,7 +58,7 @@ it("没有应答窗的锦囊仍从实际席位亮出，短停后收牌", async (
         kind: "jinnang",
         root: { seat: 0, cardId: "横征暴敛" },
         targets: { kind: "seat", ids: [1] },
-        response: null,
+        responses: [],
         stage: "played",
       },
     });
@@ -69,66 +69,112 @@ it("没有应答窗的锦囊仍从实际席位亮出，短停后收牌", async (
   }
 });
 
-it("收窗只亮实际扣除的识破，重连后的反识破仍恢复原牌", () => {
+it("识破先从拆牌人指回原席，再落废印，下一次行军收起整叠", async () => {
+  const game = match();
+  giveJinnang(game, 0, ["横征暴敛"]);
+  giveJinnang(game, 1, ["识破诡计"]);
+  placePlayer(game, 0, 1);
+  placePlayer(game, 1, 5);
+  game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  const previous = projectSeatSummary(game, 0);
+  game.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
+  const events = extractBatchEvents(
+    game,
+    game.gameEvents,
+    undefined,
+    0,
+    undefined,
+    null,
+    previous.pendingReaction,
+  );
+  const sink = createMemorySink();
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    const playback = present(events, sink);
+    expect(sink.calls.filter(({ op }) => op === "jinnangLine")).toHaveLength(1);
+    expect(useFxStore.getState().publicCards?.table.stage).toBe("settling");
+    await clock.tickAsync(3_000);
+    await playback;
+    expect(useFxStore.getState().publicCards?.table).toMatchObject({
+      root: { seat: 0, cardId: "横征暴敛" },
+      responses: [{ seat: 1, cardId: "识破诡计" }],
+      stage: "voided",
+    });
+    await present([{ kind: "diceRolled", die: 1 }], sink);
+    expect(useFxStore.getState().publicCards).toBeNull();
+  } finally {
+    clock.uninstall();
+  }
+});
+
+it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未采用的应答不亮牌", () => {
   const game = match(false, true);
-  giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
-  giveJinnang(game, 1, ["识破诡计", "识破诡计"]);
+  giveJinnang(game, 0, ["横征暴敛", "识破诡计", "识破诡计", "识破诡计"]);
+  giveJinnang(game, 1, ["识破诡计", "识破诡计", "识破诡计"]);
   giveJinnang(game, 2, ["识破诡计"]);
   expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+  const rootSeq = game.pendingReaction!.seq;
+  const combined = [...redactEvents(game.gameEvents, 0)];
   const play = (seat: number) => {
     const previous = projectSeatSummary(game, 0);
     expect(
       game.submitCommand({ type: "respondReaction", seat, use: true, cardId: "识破诡计" }),
     ).toBeUndefined();
+    const batch = redactEvents(game.gameEvents, 0);
+    combined.push(...batch);
     return extractBatchEvents(
       game,
-      redactEvents(game.gameEvents, 0),
+      batch,
       previous.players.map(({ position }) => position),
       0,
       undefined,
       null,
-      previous.pendingReaction?.view,
-    ).filter(({ kind }) => kind === "publicCards");
+      previous.pendingReaction,
+    ).filter((cue) => cue.kind === "publicCards");
   };
 
   expect(play(2)).toEqual([]);
-  expect(play(1)).toMatchObject([
-    {
-      enter: "response",
-      table: { root: { seat: 0 }, response: { seat: 1 }, stage: "waiting", negatesRoot: true },
-    },
-  ]);
-  expect(game.players[2].jinnangHand).toEqual(["识破诡计"]);
-  expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toMatchObject({
+  const responses = [1, 0, 1, 0, 1].map((seat) => ({ seat, cardId: "识破诡计" }));
+  for (const [index, { seat }] of responses.entries()) {
+    const turn = play(seat);
+    expect(turn).toMatchObject([{ enter: "response", table: { stage: "waiting", rootSeq } }]);
+    const table = turn[0].table;
+    if (table.kind !== "jinnang") throw new Error("缺少亮牌");
+    expect(table.responses).toEqual(responses.slice(0, index + 1));
+    for (const viewer of [0, 1, 2]) {
+      const live = projectSeatSummary(game, viewer);
+      expect(visiblePublicCards(live, null)).toEqual({ table, frame: null });
+    }
+  }
+  const cards = extractBatchEvents(game, combined).filter((cue) => cue.kind === "publicCards");
+  expect(cards).toHaveLength(6);
+  const live = projectSeatSummary(game, 2);
+  const table = publicCardsForSnapshot(live);
+  expect(table).toMatchObject({
     root: { seat: 0, cardId: "横征暴敛" },
-    response: { seat: 1, cardId: "识破诡计" },
-    countered: null,
+    rootSeq,
+    responses,
     negatesRoot: true,
-    stage: "waiting",
   });
-  expect(play(0)).toMatchObject([
-    {
-      enter: "response",
-      table: {
-        root: { seat: 0 },
-        countered: { seat: 1, cardId: "识破诡计" },
-        response: { seat: 0 },
-        negatesRoot: false,
-        stage: "waiting",
-      },
-    },
-  ]);
-  expect(game.players[0].jinnangHand).toEqual([]);
+  expect(table).toEqual(cards.at(-1)!.table);
+  expect(visiblePublicCards(live, cards[1])).toEqual({ table, frame: null });
   expect(game.players[2].jinnangHand).toEqual(["识破诡计"]);
-  expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toMatchObject({
-    root: { seat: 0, cardId: "横征暴敛" },
-    countered: { seat: 1, cardId: "识破诡计" },
-    response: { seat: 0, cardId: "识破诡计" },
-    negatesRoot: false,
-    stage: "waiting",
+  expect(game.submitCommand({ type: "respondReaction", seat: 0, use: false })).toBeUndefined();
+  const settled = extractBatchEvents(
+    game,
+    redactEvents(game.gameEvents, 2),
+    undefined,
+    2,
+    undefined,
+    null,
+    live.pendingReaction,
+  );
+  expect(settled.find((cue) => cue.kind === "publicCards")).toMatchObject({
+    enter: null,
+    table: { rootSeq, responses, stage: "voided" },
   });
-  expect(game.respondReaction(1, false)).toBeUndefined();
-  expect(game.players[0].cash).toBe(10040);
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 
@@ -157,7 +203,7 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
     0,
     undefined,
     null,
-    before.pendingReaction?.view,
+    before.pendingReaction,
   );
   const sink = createMemorySink();
   await present(events, sink);
@@ -203,12 +249,12 @@ it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废",
     await clock.tickAsync(1_100);
     await playback;
     expect(frames).toMatchObject([
-      { enter: "root", table: { root: { seat: 0, cardId: play.cardId }, response: null } },
+      { enter: "root", table: { root: { seat: 0, cardId: play.cardId }, responses: [] } },
       {
         enter: "response",
-        table: { root: { seat: 0 }, response: { seat: 1, cardId: "识破诡计" } },
+        table: { root: { seat: 0 }, responses: [{ seat: 1, cardId: "识破诡计" }] },
       },
-      { enter: null, table: { root: { seat: 0 }, response: { seat: 1 }, stage: "failed" } },
+      { enter: null, table: { root: { seat: 0 }, responses: [{ seat: 1 }], stage: "failed" } },
     ]);
   } finally {
     unsubscribe();
@@ -241,7 +287,7 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     fx.play(
       before.players.map(({ position }) => position),
       null,
-      before.pendingReaction?.view,
+      before.pendingReaction,
     );
   }
   try {
@@ -254,21 +300,21 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
 
     queue({ type: "respondReaction", seat: 1, use: false });
     await clock.tickAsync(PUBLIC_CARDS.enterMs);
+    expect(useFxStore.getState().jinnangLines).toEqual([]);
     expect(frames.map(({ frame }) => frame)).toMatchObject([
-      { enter: "root", table: { root: { seat: 0, cardId: "横征暴敛" }, response: null } },
-      { enter: "response", table: { response: { seat: 1 }, stage: "waiting" } },
+      { enter: "root", table: { root: { seat: 0, cardId: "横征暴敛" }, responses: [] } },
+      { enter: "response", table: { responses: [{ seat: 1 }], stage: "waiting" } },
       {
         enter: "response",
         table: {
-          response: { seat: 0 },
-          countered: { seat: 1 },
+          responses: [{ seat: 1 }, { seat: 0 }],
           stage: "waiting",
           negatesRoot: false,
         },
       },
       {
         enter: null,
-        table: { response: { seat: 0 }, countered: { seat: 1 }, stage: "restored" },
+        table: { responses: [{ seat: 1 }, { seat: 0 }], stage: "restored" },
       },
     ]);
     for (const [index, { at }] of frames.slice(1).entries()) {
@@ -298,7 +344,7 @@ it("丢弃积压时撤下旧牌，仍在等答的反识破可从摘要恢复", a
     fx.play(
       before.players.map(({ position }) => position),
       null,
-      before.pendingReaction?.view,
+      before.pendingReaction,
     );
   };
   try {
@@ -311,7 +357,7 @@ it("丢弃积压时撤下旧牌，仍在等答的反识破可从摘要恢复", a
     expect(useFxStore.getState().publicCards).toBeNull();
     expect(publicCardsForSnapshot(projectSeatSummary(game, 0))).toMatchObject({
       root: { seat: 0, cardId: "横征暴敛" },
-      response: { seat: 1, cardId: "识破诡计" },
+      responses: [{ seat: 1, cardId: "识破诡计" }],
       stage: "waiting",
     });
   } finally {
@@ -321,7 +367,7 @@ it("丢弃积压时撤下旧牌，仍在等答的反识破可从摘要恢复", a
   }
 });
 
-it("同回合两张横征依次亮牌和结算，再亮出第二张的识破", async () => {
+it("同回合连发两次横征，第一张的旧牌和结算不能覆盖第二张的活窗", async () => {
   const game = match();
   giveJinnang(game, 0, ["横征暴敛", "横征暴敛", "识破诡计"]);
   giveJinnang(game, 1, ["识破诡计"]);
@@ -338,7 +384,7 @@ it("同回合两张横征依次亮牌和结算，再亮出第二张的识破", a
     (frame) => {
       if (frame === null || frame.leaving) return;
       const visible = visiblePublicCards(projectSeatSummary(game, 0), frame);
-      seen.push({ table: visible.table, enter: visible.frame?.enter });
+      seen.push(visible);
     },
   );
   try {
@@ -354,16 +400,17 @@ it("同回合两张横征依次亮牌和结算，再亮出第二张的识破", a
       fx.play(
         before.players.map(({ position }) => position),
         null,
-        before.pendingReaction?.view,
+        before.pendingReaction,
       );
     }
     expect(game.pendingReaction?.view).toMatchObject({ cardId: "识破诡计", userSeat: 1 });
     await clock.tickAsync(PUBLIC_CARDS.enterMs * 2 + PUBLIC_CARDS.readMs);
+    const current = publicCardsForSnapshot(projectSeatSummary(game, 0));
     expect(seen).toMatchObject([
-      { enter: "root", table: { root: { cardId: "横征暴敛" }, response: null, stage: "waiting" } },
-      { enter: null, table: { root: { cardId: "横征暴敛" }, response: null, stage: "played" } },
-      { enter: "root", table: { root: { cardId: "横征暴敛" }, response: null, stage: "waiting" } },
-      { enter: "response", table: { response: { seat: 1, cardId: "识破诡计" }, stage: "waiting" } },
+      { table: current, frame: null },
+      { table: current, frame: null },
+      { table: current, frame: null },
+      { table: current, frame: { enter: "response" } },
     ]);
   } finally {
     stop();

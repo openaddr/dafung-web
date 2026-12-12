@@ -47,21 +47,30 @@ export function buy(buyer: Player, def: PropertyDef): TransactionResult {
   return { status: "Ok", newLevel: INITIAL_CITY_LEVEL };
 }
 
+export type BeforeUpgrade = Pick<PropertyHolding, "level" | "defense" | "burning">;
+
 /** 免费升级自有城池，满级或未持有时拒绝。 */
-export function upgrade(owner: Player, def: PropertyDef): TransactionResult {
+export function upgrade(
+  owner: Player,
+  def: PropertyDef,
+):
+  | { status: "Ok"; newLevel: number; previous: BeforeUpgrade }
+  | Exclude<TransactionResult, { status: "Ok" }> {
   const h = findHolding(owner, def.id);
   if (!h) return { status: "NotOwned" };
-  if (!tryUpgradeHolding(h)) return { status: "AlreadyMaxLevel", newLevel: h.level };
-  return { status: "Ok", newLevel: h.level };
+  const previous = tryUpgradeHolding(h);
+  if (previous === null) return { status: "AlreadyMaxLevel", newLevel: h.level };
+  return { status: "Ok", newLevel: h.level, previous };
 }
 
 /** 城防升级与公道买卖共用。实际升级才清除燃烧，护盾和伤害排行保留。 */
-export function tryUpgradeHolding(h: PropertyHolding): boolean {
-  if (!canUpgrade(h)) return false;
+export function tryUpgradeHolding(h: PropertyHolding): BeforeUpgrade | null {
+  if (!canUpgrade(h)) return null;
+  const previous = { level: h.level, defense: h.defense, burning: h.burning };
   h.level += 1;
   h.defense = defenseAfterUpgrade(h.defense, h.level).defense;
   h.burning = null;
-  return true;
+  return previous;
 }
 
 /** 变卖价由地图的 valueByLevel 按 1..maxLevel 逐级定义。 */

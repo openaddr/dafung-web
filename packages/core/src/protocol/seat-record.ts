@@ -126,6 +126,23 @@ export interface SeatReaction {
   answers: SeatReactionAnswer[];
 }
 
+/** 权威与各席只在下一次公开行动时收起探宝回执。私有选牌和批次切换均不影响。 */
+export function nextExploration(previous: SeatSummary["lastExploration"], event: GameEvent) {
+  switch (event.kind) {
+    case "treasureExplored":
+      return event;
+    case "jinnangAnnounced":
+    case "skillActivated":
+    case "skillFired":
+    case "diceRolled":
+    case "turnEnded":
+    case "gameOver":
+      return null;
+    default:
+      return previous;
+  }
+}
+
 /** 权威提供的逐席决策与诊断选项。 */
 export interface SeatDecisionDetails {
   roundSkillDraft: RoundSkillDecision | null;
@@ -168,6 +185,7 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   players: SeatPlayer[];
   lastRoll: DiceRoll | null;
   lastMove: MovePath | null;
+  lastExploration: Extract<GameEvent, { kind: "treasureExplored" }> | null;
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingActiveSkill | null;
   pendingReaction: SeatReaction | null;

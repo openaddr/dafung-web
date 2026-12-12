@@ -68,11 +68,8 @@ async function typeGuohao(value: string): Promise<void> {
   });
 }
 
-it("预览其他地图后取消仍保留原地图", async () => {
-  const previews = new Map<string, MapData>([
-    ["guanzhong", guanzhong as MapData],
-    ["zhongyuan", zhongyuan as MapData],
-  ]);
+it("快速切图只显示最后选中的预览，取消仍保留原地图", async () => {
+  const firstMap = Promise.withResolvers<MapData>();
   const onMapChange = mock((_mapId: string) => {});
   await act(async () =>
     root.render(
@@ -81,9 +78,9 @@ it("预览其他地图后取消仍保留原地图", async () => {
         mapSource={{
           listMaps: mapSource.listMaps,
           loadMapData: async (id) => {
-            const preview = previews.get(id);
-            if (preview === undefined) throw new Error(`缺少地图测试数据 ${id}`);
-            return preview;
+            if (id === "guanzhong") return firstMap.promise;
+            if (id === "zhongyuan") return zhongyuan as MapData;
+            throw new Error(`缺少地图测试数据 ${id}`);
           },
         }}
         onStart={async () => true}
@@ -94,10 +91,12 @@ it("预览其他地图后取消仍保留原地图", async () => {
   );
 
   await click(TID.selectMap);
-  await click(TID.mapItem("guanzhong"));
   await click(TID.mapItem("zhongyuan"));
+  const selectedCities = find(TID.mapPreview)?.textContent;
+  expect(selectedCities).toBeTruthy();
+  await act(async () => firstMap.resolve(guanzhong as MapData));
+  expect(find(TID.mapPreview)?.textContent).toBe(selectedCities);
   expect(find(TID.mapItem("zhongyuan"))?.getAttribute("aria-pressed")).toBe("true");
-  await click(TID.mapItem("zhongyuan"));
   await click(TID.mapCancel);
   expect(onMapChange).not.toHaveBeenCalled();
 });

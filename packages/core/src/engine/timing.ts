@@ -1,6 +1,7 @@
 // 游戏时机总线:集中定义所有时机点(GameMoment)。效果通道现仅技能挂用
 // (TriggerSkill.when);珍宝/地块/全局规则暂无时机挂点——宣称以实况为准。
 // 新增时机先在 GameMoment 与 MOMENTS 登记，再在对应的结算点用 dispatchMoment 派发。
+import type { FireWallRange } from "./reaction-window";
 
 /** 时机类型。各条注释说明派发点、主体座位和额外上下文。 */
 export type GameMoment =
@@ -105,6 +106,8 @@ export type MomentStage = (typeof MOMENT_STAGES)[number];
 export interface MomentCtx {
   /** 时机主体座位(骰是谁掷的/银是谁得的/城是谁买的…)。 */
   subject: number;
+  /** 含加成的计划总步数(DieRolled)。 */
+  totalSteps?: number;
   /** 骰面(DieRolled)。 */
   die?: number;
   /** 时机涉及金额(CashLost 失银额/CashGained 得银额/TreasureSold 售价/TradeSettled 成交价/BankruptcySettle 变卖所得)。 */
@@ -123,6 +126,8 @@ export interface MomentCtx {
   tileIndex?: number;
   /** 涉事城 id(PropertyBought/PropertyUpgraded/LandedOnProperty)。 */
   propertyId?: string;
+  /** PropertyUpgraded 继承并按新上限截断前的城况。 */
+  beforeUpgrade?: import("./economy").BeforeUpgrade;
   /** 涉事珍宝 id(TreasureGained/TreasureSold)。 */
   treasureId?: string;
   /** 锦囊牌 id(JinnangAnnounced)。 */
@@ -135,6 +140,8 @@ export interface MomentCtx {
   targetSeats?: number[];
   /** 城目标锦囊的实际受击城格。城池全免伤时为空数组。 */
   targetTiles?: number[];
+  /** 火烧连营实际指定的火源与当次受击城归属。 */
+  fireWall?: FireWallRange;
   /** 实际入手张数(JinnangGained;牌库空落空不派发,恒 ≥1)。 */
   count?: number;
   /** 单一目标座位(PeekApplied 被窥者)。 */

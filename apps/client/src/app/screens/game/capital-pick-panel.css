@@ -75,8 +75,8 @@
   inline-size: 100%;
   block-size: 100%;
   transform-style: preserve-3d;
-  animation: capital-pick-flip var(--capital-draw-speed) cubic-bezier(0.38, 0.1, 0.32, 1)
-    var(--capital-draw-delay) both;
+  animation: capital-pick-flip var(--capital-draw-speed) var(--ease-sine) var(--capital-draw-delay)
+    both;
 }
 
 .capital-pick-back,

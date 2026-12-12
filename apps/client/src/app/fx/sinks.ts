@@ -5,13 +5,14 @@
 //      引擎」的编译期证明。
 //   ② createMemorySink —— 测试 adapter:只录制调用序列,供单测断言
 //      present() 的播放顺序与内容,不碰 DOM/音频/store。
+import type { CityIncome, StrikeFrame } from "./city-strike";
 import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
-import { fallTokenFlag, shakeDesk } from "./desk";
 import { useFxStore } from "./fxStore";
 import { animateMove, beginMarch } from "./orchestrator";
-import { CEREMONY, delay } from "./timings";
+import { CEREMONY } from "./timings";
 import type {
+  BankruptcyExitEvent,
   CashArrivalCue,
   CashFlyEvent,
   DuelSide,
@@ -21,7 +22,7 @@ import type {
   MarchSegmentFrames,
   MarchStart,
   PropertyChangedEvent,
-  SealSound,
+  SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
 
@@ -29,25 +30,19 @@ import type {
 const SEAL_LIFT_PX = 20;
 type FlightCues = Map<CashArrivalCue, () => void>;
 interface EngineSink extends FxSink {
-  hasLaunchedCash(cue: CashArrivalCue): boolean;
-  discardCashFlights(keep?: CashArrivalCue): void;
-  /** 终局等当轮首枚铜钱抵达。已入账或已弃播的铜钱无需等待。 */
-  waitForCashArrival(
-    cue: CashArrivalCue,
-    signal: AbortSignal,
-    willLaunch: boolean,
-  ): Promise<void> | undefined;
+  discardCashFlights(): void;
+  discardSupplies(): void;
 }
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
 export function createEngineSink(): EngineSink {
   const arrived = new WeakSet<CashArrivalCue>();
   const flightCues = new WeakMap<() => void, FlightCues>();
-  const arrivalWaiters = new WeakMap<CashArrivalCue, { play: () => void; finish: () => void }>();
-  const isCashInFlight = (cue: CashArrivalCue) =>
-    useFxStore
-      .getState()
-      .cashFlies.some((fly) => fly.onArrival && flightCues.get(fly.onArrival)?.has(cue));
+  const arrivalWaiters = new WeakMap<CashArrivalCue, () => void>();
+  const discardCues = (cues: FlightCues) => {
+    for (const cue of cues.keys()) arrivalWaiters.get(cue)?.();
+    cues.clear();
+  };
   // 城损、印章等同步演出会把同一拍的进账拆成多次下发。按同步起飞分组，
   // 一旦编排让出执行权，下一拨就有自己的归账声。抵达顺序由动画决定。
   let launching: { coinPlayed: boolean } | undefined;
@@ -60,15 +55,20 @@ export function createEngineSink(): EngineSink {
     }
     return launching;
   }
-  // 每笔都要在真实抵达时结清跨批身份和终局等待，即使同拨已有其他铜钱发声。
+  // 每笔都要在真实抵达时结清跨批身份和等候的演出，即使同拨已有其他铜钱发声。
   const claimArrival = (cues: FlightCues) => {
     const sounds: Partial<Record<CashArrivalCue["event"], () => void>> = {};
     for (const [cue, play] of cues) {
       if (arrived.has(cue)) continue;
       arrived.add(cue);
-      const waiter = arrivalWaiters.get(cue);
-      sounds[cue.event] = waiter ? waiter.play : play;
-      waiter?.finish();
+      if (cue.skill) useFxStore.getState().showPassiveSkill(cue.skill);
+      if (cue.supply) {
+        useFxStore.setState(({ pendingSupplies }) => ({
+          pendingSupplies: pendingSupplies.filter((supply) => supply !== cue.supply),
+        }));
+      }
+      sounds[cue.event] = play;
+      arrivalWaiters.get(cue)?.();
     }
     cues.clear();
     return sounds;
@@ -92,7 +92,7 @@ export function createEngineSink(): EngineSink {
     spawnCoinRain(x, y) {
       useFxStore.getState().spawnCoinRain(x, y);
     },
-    stampSeal(x, y, char, tone, sound) {
+    stampSeal({ kind: _kind, sound, ...seal }) {
       const audio = getAudio();
       if (sound === undefined) audio.play("stamp");
       let playLanding = sound == null ? undefined : audio.defer(sound);
@@ -103,7 +103,7 @@ export function createEngineSink(): EngineSink {
           playLanding = undefined;
           play?.();
         });
-      useFxStore.getState().stampSeal(x, y - SEAL_LIFT_PX, char, tone, onLanding);
+      useFxStore.getState().stampSeal({ ...seal, y: seal.y - SEAL_LIFT_PX, onLanding });
     },
     landPulse(x, y) {
       useFxStore.getState().spawnPulse(x, y);
@@ -113,23 +113,34 @@ export function createEngineSink(): EngineSink {
       return duelSignsApi.play(ev);
     },
     showTreasureExploration(ev) {
-      return useFxStore.getState().showTreasureExploration(ev);
+      useFxStore.getState().showTreasureExploration(ev);
     },
-    async bankruptCeremony(ev) {
-      const { blotAtMs, coinsAtMs, settleMs, coinCount } = CEREMONY;
-      const coinsTailMs = settleMs - coinsAtMs;
+    bankruptCeremony(event) {
+      // 原席的出局标记与城池归属直接读取公开局面，无须等待装饰性演出。
+      if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        return Promise.resolve();
+      const { fallMs, blotAtMs, coinsAtMs, settleMs, coinCount } = CEREMONY;
       const audio = getAudio();
-      const playCoins = audio.defer("coinsBox", coinsTailMs);
+      const playCoins = audio.defer("coinsBox", settleMs - coinsAtMs);
       // 锣声贴倒旗起拍，撒币另占一拍。交棒前渐出，卡顿恢复后收完余声。
       audio.play("bankrupt", settleMs);
-      shakeDesk();
-      fallTokenFlag(ev.playerId);
-      await delay(blotAtMs);
-      useFxStore.getState().spawnInkBlot(ev.x, ev.y);
-      await delay(coinsAtMs - blotAtMs);
-      playCoins();
-      useFxStore.getState().spawnCoinBurst(ev.x, ev.y, coinCount);
-      await delay(coinsTailMs);
+      return new Promise<void>((resolve) => {
+        const { x, y } = event;
+        const blot = setTimeout(() => useFxStore.getState().spawnInkBlot(x, y), blotAtMs);
+        const coins = setTimeout(() => {
+          playCoins();
+          useFxStore.getState().spawnCoinBurst(x, y, coinCount);
+        }, coinsAtMs);
+        const finish = () => {
+          clearTimeout(blot);
+          clearTimeout(coins);
+          clearTimeout(end);
+          useFxStore.setState({ bankruptcyExit: null });
+          resolve();
+        };
+        const end = setTimeout(finish, settleMs);
+        useFxStore.setState({ bankruptcyExit: { event, fallMs, settleMs, finish } });
+      });
     },
     spawnJinnangLine(x1, y1, x2, y2) {
       useFxStore.getState().spawnJinnangLine(x1, y1, x2, y2);
@@ -148,38 +159,55 @@ export function createEngineSink(): EngineSink {
     showBurningPulse(tileIndex, actualDamage) {
       useFxStore.getState().showBurningPulse(tileIndex, actualDamage);
     },
-    hasLaunchedCash(cue) {
-      return arrived.has(cue) || isCashInFlight(cue);
-    },
-    discardCashFlights(keep) {
+    discardSupplies() {
       useFxStore.setState(({ cashFlies }) => ({
+        pendingSupplies: [],
         cashFlies: cashFlies.filter(({ onArrival }) => {
           const cues = onArrival && flightCues.get(onArrival);
-          if (cues === undefined) return false;
-          const play = keep && cues.get(keep);
-          cues.clear();
-          if (keep === undefined || play === undefined) return false;
-          cues.set(keep, play);
-          return true;
+          if (!cues || !Array.from(cues.keys()).some((cue) => cue.supply)) return true;
+          discardCues(cues);
+          return false;
         }),
       }));
     },
-    waitForCashArrival(cue, signal, willLaunch) {
-      if (arrived.has(cue) || signal.aborted) return undefined;
-      if (!willLaunch && !isCashInFlight(cue)) return undefined;
-      // 同一轮可能上一批已起飞。终局封场后，由当前演出接回这一声。
-      const play = getAudio().defer(cue.event);
-      return new Promise((resolve) => {
+    discardCashFlights() {
+      for (const { onArrival } of useFxStore.getState().cashFlies) {
+        const cues = onArrival && flightCues.get(onArrival);
+        if (cues) discardCues(cues);
+      }
+      useFxStore.setState({ pendingSupplies: [], cashFlies: [] });
+    },
+    settleIncome(income) {
+      useFxStore.setState(({ strike }) => ({
+        strike: {
+          ...strike,
+          income,
+          pending: strike.pending.filter(
+            (row) => row.kind !== "cityIncome" || row.round !== income.round,
+          ),
+        },
+      }));
+    },
+    showStrike(frame, holdMs, signal) {
+      useFxStore.getState().showStrike(frame);
+      if (
+        holdMs === 0 ||
+        signal.aborted ||
+        (typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      )
+        return;
+      return new Promise<void>((resolve) => {
         const finish = () => {
-          arrivalWaiters.delete(cue);
+          clearTimeout(timer);
           signal.removeEventListener("abort", finish);
           resolve();
         };
-        arrivalWaiters.set(cue, { play, finish });
+        const timer = setTimeout(finish, holdMs);
         signal.addEventListener("abort", finish, { once: true });
       });
     },
-    cashFly(ev: CashFlyEvent) {
+    cashFly(ev: CashFlyEvent, signal?: AbortSignal) {
       let onArrival: (() => void) | undefined;
       if (ev.arrivalCues !== undefined) {
         const wave = cashWave();
@@ -195,22 +223,56 @@ export function createEngineSink(): EngineSink {
         };
         flightCues.set(onArrival, cues);
       }
+      // 静态归账共用同拨收款回执，不能让下一笔清偿或判胜等动画结束。
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        onArrival?.();
+        return;
+      }
       useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.x, ev.y, onArrival);
+      if (signal !== undefined) {
+        const cue = ev.arrivalCues?.[0];
+        if (!cue || !onArrival) throw new Error("等待归账缺少收款回执");
+        return new Promise<void>((resolve) => {
+          const finish = () => {
+            arrivalWaiters.delete(cue);
+            signal.removeEventListener("abort", discard);
+            resolve();
+          };
+          const discard = () => {
+            flightCues.get(onArrival)?.clear();
+            useFxStore.setState(({ cashFlies, pendingSupplies }) => ({
+              cashFlies: cashFlies.filter((f) => f.onArrival !== onArrival),
+              ...(cue.supply && {
+                pendingSupplies: pendingSupplies.filter((supply) => supply !== cue.supply),
+              }),
+            }));
+            finish();
+          };
+          arrivalWaiters.set(cue, finish);
+          signal.addEventListener("abort", discard, { once: true });
+        });
+      }
+      return undefined;
     },
   };
 }
 
 /** memorySink 录制的调用记录(op + 参数):测试断言的就是这个序列。 */
 type FxSinkCall =
+  | { op: "siege"; frame: StrikeFrame }
+  | { op: "income"; income: CityIncome }
   | { op: "sound"; event: SoundEvent }
   | { op: "marchBegin"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "march"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "marchReadout"; readout: MarchReadout }
   | { op: "coinRain"; x: number; y: number }
-  | { op: "seal"; x: number; y: number; char: string; tone?: "gold"; sound?: SealSound }
+  | ({ op: "seal" } & Omit<SealEvent, "kind">)
   | { op: "landPulse"; x: number; y: number }
   | { op: "duelSigns"; sides: DuelSide[]; winnerSeat: number | null }
-  | { op: "bankruptCeremony"; playerId: string; x: number; y: number }
+  | ({ op: "bankruptCeremony" } & Omit<BankruptcyExitEvent, "kind">)
   | { op: "jinnangLine"; x1: number; y1: number; x2: number; y2: number }
   | {
       op: "peekRevealed";
@@ -260,15 +322,8 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     spawnCoinRain(x, y) {
       calls.push({ op: "coinRain", x, y });
     },
-    stampSeal(x, y, char, tone, sound) {
-      calls.push({
-        op: "seal",
-        x,
-        y,
-        char,
-        ...(tone == null ? {} : { tone }),
-        ...(sound === undefined ? {} : { sound }),
-      });
+    stampSeal({ kind: _kind, ...seal }) {
+      calls.push({ op: "seal", ...seal });
     },
     landPulse(x, y) {
       calls.push({ op: "landPulse", x, y });
@@ -276,11 +331,11 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     async showDuelSigns(ev) {
       calls.push({ op: "duelSigns", sides: ev.sides, winnerSeat: ev.winnerSeat });
     },
-    async showTreasureExploration(event) {
+    showTreasureExploration(event) {
       calls.push({ op: "treasureExploration", event });
     },
-    async bankruptCeremony(ev) {
-      calls.push({ op: "bankruptCeremony", playerId: ev.playerId, x: ev.x, y: ev.y });
+    async bankruptCeremony({ kind: _kind, ...exit }) {
+      calls.push({ op: "bankruptCeremony", ...exit });
     },
     spawnJinnangLine(x1, y1, x2, y2) {
       calls.push({ op: "jinnangLine", x1, y1, x2, y2 });
@@ -307,6 +362,12 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     showBurningPulse(tileIndex, actualDamage) {
       calls.push({ op: "burningPulse", tileIndex, actualDamage });
+    },
+    settleIncome(income) {
+      calls.push({ op: "income", income });
+    },
+    showStrike(frame) {
+      calls.push({ op: "siege", frame });
     },
     cashFly(ev: CashFlyEvent) {
       calls.push({ op: "cashFly", ...ev });

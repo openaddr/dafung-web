@@ -32,8 +32,9 @@
   -webkit-touch-callout: none;
 }
 
-.stacked-hand-card:not(:disabled):active {
-  transform: none;
+/* 外层触区保持不动，按下和长按微光都只作用于牌面。 */
+.stacked-hand-card[data-pressing] {
+  scale: none;
 }
 
 .stacked-hand-card {
@@ -53,8 +54,14 @@
   inset: 0 auto auto 0;
   pointer-events: none;
   transition:
+    scale var(--dur-fast) var(--ease-out),
     transform var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.stacked-hand-card[data-pressing] > .match-card-frame {
+  scale: 0.96;
+  transition-duration: var(--dur-instant);
 }
 
 .stacked-hand-card:is([data-card-state="available"], [data-card-state="reaction"])

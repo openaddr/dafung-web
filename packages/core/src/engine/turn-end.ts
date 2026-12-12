@@ -36,7 +36,9 @@ export function endTurn(g: GameEngine): void {
   }
 
   g.dispatchMoment("RoundEnd", { subject: g.roundAnchor });
-  for (const city of planCityIncome(g)) awardCityIncome(g, city);
+  const incomes = planCityIncome(g).filter(({ amount }) => amount > 0);
+  for (const [index, city] of incomes.entries())
+    awardCityIncome(g, city, index === incomes.length - 1);
   if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活玩家");
   if (declareVictory(g)) return;
   g.round += 1;

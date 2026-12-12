@@ -1,5 +1,6 @@
 // 响应窗的开窗、应答与续结算。
 // 被询问席通过 GameEngine.respondReaction 应答，收窗后回到挂起的结算点。
+import type { MovePath } from "./board";
 import type { GameEngine } from "./authority";
 import { botReactionDecision } from "./bot";
 import { jinnangCardOf, type JinnangEffect } from "./jinnang";
@@ -14,8 +15,8 @@ export interface JinnangCounterView {
   rootCardId: string;
   rootUserSeat: number;
   negatesRoot: boolean;
-  /** 上一张被本环实际拆掉的识破。直接拆根计时没有上一张识破。 */
-  countered: Pick<ReactionCardSpend, "seat" | "cardId"> | null;
+  /** 本环之前实际打出的全部识破，按出牌先后。当前牌仍由公告本身给出。 */
+  previous: readonly Pick<ReactionCardSpend, "seat" | "cardId">[];
 }
 
 export function copyJinnangCounterView({
@@ -23,23 +24,30 @@ export function copyJinnangCounterView({
   rootCardId,
   rootUserSeat,
   negatesRoot,
-  countered,
+  previous,
 }: JinnangCounterView): JinnangCounterView {
   return {
     rootSeq,
     rootCardId,
     rootUserSeat,
     negatesRoot,
-    countered: countered === null ? null : { seat: countered.seat, cardId: countered.cardId },
+    previous: previous.map(({ seat, cardId }) => ({ seat, cardId })),
   };
+}
+
+/** 宣布时确定火源和受击城归属。后续易主、免伤都不改变这次公开范围。 */
+export interface FireWallRange {
+  sourceTileIndex: number;
+  /** 有效受击城的城主，按驿道顺序去重，含施放者。 */
+  ownerSeats: number[];
+  /** 当次受击的施放者己城。 */
+  ownTiles: number[];
 }
 
 /** 锦囊宣布响应窗的公开载荷:挂起点公告(哪个结算点、牌、使用者、目标)+ 被询问集。
  *  可见性登记(ADR-0016 逐座位投影):
  *  - public:cardId/userSeat/targets/counter —— 出牌本就公开事件,全员可见;
- *  - per-seat private:queriedBySeat —— god-view 为被询问座位全集;联机 redact 时
- *    **身份匿名、数量保留**(自己座位保留,他人一律置换 -1 匿名占位,投影单口
- *    packages/core/src/room/seat-projection.ts redactReactionView)。 */
+ *  - per-seat private:queriedBySeat 在权威记录受问全集，逐席只保留接收席自身。 */
 export interface JinnangReactionView {
   kind: "jinnang";
   /** 被公告的锦囊 id(识破的对象)。 */
@@ -47,7 +55,9 @@ export interface JinnangReactionView {
   /** 锦囊使用者座位。 */
   userSeat: number;
   /** 原锦囊的受击城格或受影响座位，随反识破链沿用。 */
-  targets: { kind: "city" | "seat"; ids: number[] };
+  targets:
+    | { kind: "city"; ids: number[]; fireWall?: FireWallRange }
+    | { kind: "seat"; ids: number[] };
   /** 当前识破站住时，根计作废或恢复。 */
   counter?: JinnangCounterView;
   /** [per-seat private] 被询问座位集(符合应答资格的持牌目标;god-view 全集,投影见类型头注释)。 */
@@ -68,6 +78,10 @@ export interface MarchReactionView {
   userSeat: number;
   /** 城主座位(=被询问者/拦检者)。 */
   ownerSeat: number;
+  /** 原骰、含加成的计划总步数和截至拦检城的实际路径。 */
+  die: number;
+  totalSteps: number;
+  path: MovePath;
   /** 行人途经的拦检城格。 */
   tileIndex: number;
   /** 开窗时长(毫秒,#284):同 JinnangReactionView.windowMs。 */
@@ -244,7 +258,7 @@ export function openReactionWindow(
   if (g.pendingReaction === pr) g.turnPhase = "AwaitingReaction";
 }
 
-/** 拦检窗只询问城主。逐席投影的询问名单可以含匿名占位。 */
+/** 拦检窗只询问城主。锦囊和拼点窗的询问名单按席投影。 */
 export function reactionQueriedOf(view: ReactionView): readonly number[] {
   return view.kind === "march" ? [view.ownerSeat] : view.queriedBySeat;
 }
@@ -278,7 +292,7 @@ function selectedReactionPlays(pr: PendingReaction): ReactionPlay[] {
   );
 }
 
-/** 应答入账(校验后的唯一写口):占座 + 战报。 */
+/** 应答入账：记录本席选择供权威审计，收齐后公布扣牌清单。 */
 function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAnswer): void {
   pr.answers.push(a);
   const p = g.players[a.seat];
@@ -395,8 +409,7 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
       result: { kind: "counter", userSeat: payload.userSeat },
     });
   }
-  const rootSeq = view.counter === undefined ? pr.seq : view.counter.rootSeq;
-  announceCounterLink(g, play, payload, view.targets, rootSeq);
+  announceCounterLink(g, play, payload, view, pr.seq);
 }
 
 /** 反识破公告沿用根计影响范围，应答资格按本张识破针对的座位决定。 */
@@ -404,8 +417,8 @@ function announceCounterLink(
   g: GameEngine,
   { seat, cardId }: ReactionPlay,
   previous: Extract<ReactionPayload, { kind: "jinnang" | "counter" }>,
-  targets: JinnangReactionView["targets"],
-  rootSeq: number,
+  { targets, counter }: JinnangReactionView,
+  seq: number,
 ): void {
   const {
     userSeat: rootUserSeat,
@@ -446,12 +459,14 @@ function announceCounterLink(
       targets,
       queriedBySeat: queried,
       counter: {
-        rootSeq,
+        rootSeq: counter === undefined ? seq : counter.rootSeq,
         rootCardId,
         rootUserSeat,
         negatesRoot,
-        countered:
-          previous.kind === "counter" ? { seat: counteredSeat, cardId: previous.cardId } : null,
+        previous:
+          counter === undefined
+            ? []
+            : [...counter.previous, { seat: counteredSeat, cardId: previous.cardId }],
       },
     },
     payload,
@@ -497,7 +512,7 @@ function executeRootJinnang(g: GameEngine, { userSeat, cardId, targets }: Jinnan
   g.executeJinnang(g.players[userSeat], userSeat, jinnangCardOf(cardId), targets);
 }
 
-/** 座次落后的应答只留战报，原有手牌位置未变。 */
+/** 未采用的应答只留在权威日志，原有手牌位置未变。 */
 function logSupersededCounters(g: GameEngine, pr: PendingReaction, winnerSeat: number): void {
   const superseded = pr.answers
     .filter((answer) => answer.use && answer.seat !== winnerSeat)

@@ -1,6 +1,7 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { setSnapPin } from "@app/fx/catchup";
+import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
@@ -226,10 +227,18 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   ]);
   const mover = controller.seatView.snapshot.players[1];
   const die = () => rail.querySelector('[aria-label="掷骰 3 点"]');
+  setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingReaction");
   expect(button(TESTIDS.reactionDecline).disabled).toBe(false);
+  expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
+  expect(useFxStore.getState().marchReadout).toMatchObject({
+    stage: "inspection",
+    walked: 2,
+    totalSteps: 3,
+    tileIndex: 15,
+  });
   expect(die() === null).toBe(true);
 
   click(TESTIDS.reactionMinimize);
@@ -250,18 +259,38 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
 
   click(TESTIDS.pileTreasures);
   viewport.scrollTop = 123;
-  expect(die()).toBeNull();
+  expect(liveBroadcast(rail)?.textContent).toContain("2/3");
+  expect(die()?.closest("[data-peek-scroll]")).toBeNull();
 
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(useFxStore.getState().marchReadout).toMatchObject({
+    stage: "inspection",
+    origin: map.board.positionOf(13),
+    tileIndex: 15,
+  });
   click(TESTIDS.reactionEntry);
   expect(viewport.scrollTop).toBe(0);
   click(TESTIDS.reactionDecline);
   await time.settle();
   expect(controller.seatView.snapshot.players[1].position).toBe(16);
+  expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
   expect(rail.textContent).toContain(`${mover.guohao} 到达凉州`);
   expect(rail.textContent).toContain("街亭 · 锦囊 +1");
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(useFxStore.getState().marchArrival).toMatchObject({
+    seat: 1,
+    tileIndex: 16,
+    origin: map.board.positionOf(13),
+    lastRoad: [map.board.positionOf(15), map.board.positionOf(16)],
+  });
 
   const [treasure] = controller.seatView.snapshot.players[0].treasures;
+  setSnapPin(true);
   click(TESTIDS.treasureTradeItem(treasure.id));
   click(TESTIDS.treasureTradeMode("fair"));
   click(TESTIDS.treasureTradeConfirm);
@@ -310,9 +339,8 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   });
   expect(liveBroadcast(rail)?.textContent).toContain(mover.guohao);
   expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
-  click(TESTIDS.jinnangToggle);
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
   expect(viewport.querySelector('[aria-label$="第 36 张"]')).not.toBeNull();
-  expect(liveBroadcast(rail)).toBeNull();
   expect(viewport.contains(button(TESTIDS.actionbarPass))).toBe(false);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   click(TESTIDS.jinnangToggle);
@@ -357,9 +385,11 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   expect(viewport.scrollTop).toBe(0);
   expect(rail.querySelector(`[data-testid="${TESTIDS.broadcastLatest}"]`)).toBeNull();
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
+  click(TESTIDS.jinnangToggle);
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("本席出牌期间可读前一席途经摸牌和驻跸，演出退场后仍可查阅回执", async () => {
@@ -382,19 +412,41 @@ it("本席出牌期间可读前一席途经摸牌和驻跸，演出退场后仍�
   });
   const pass = button(TESTIDS.actionbarPass);
   expect(pass.disabled).toBe(false);
+  const seatLabel = () => button(TESTIDS.seatLocate(1)).getAttribute("aria-label");
+  expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
+  expect(seatLabel()).toContain("锦囊 1 张");
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
   expect(liveBroadcast(rail)?.textContent).toContain("长安 · 锦囊 +1");
+  expect(seatLabel()).toContain("锦囊 2 张");
 
+  click(TESTIDS.jinnangToggle);
   using feed = measureBroadcast(viewport, rail);
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
+  expect(history?.textContent).not.toContain("驻跸晋阳");
+  await time.advance(MARCH.maxSegMs);
   const arrival = Array.from(history?.querySelectorAll("button") ?? []).find((row) =>
     row.textContent.includes("驻跸晋阳"),
   );
   if (arrival === undefined) throw new Error("播报缺少可展开的驻跸回执");
   expect(arrival.textContent).toContain(mover.guohao);
+  expect(arrival.textContent).toContain("2/3");
+  expect(seatLabel()).toContain("锦囊 3 张");
+  expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
+  const supply = document.querySelector(`[data-testid="${TESTIDS.cashFly(1)}"]`);
+  if (supply === null) throw new Error("回都缺少补给铜钱");
+  act(() => {
+    supply.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  const received = controller.seatView.snapshot.players[1].cash;
+  expect(received).toBe(5244);
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("5100");
+  await time.settle();
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
+    String(received),
+  );
   const row = arrival.closest("li[data-broadcast-action]");
   if (!(row instanceof HTMLElement)) throw new Error("缺少驻跸播报行");
   feed.scroll(feed.offset(row) - 48);
@@ -437,6 +489,7 @@ it("已展开的播报随回合到期后，停在最近的留存动作", async (
   await time.settle();
   await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot.turnNumber).toBe(3);
+  click(TESTIDS.jinnangToggle);
   using feed = measureBroadcast(viewport);
   const expiring = feed.rows().find((row) => row.textContent.includes("到达泸水"));
   const nearest = viewport.querySelector('ol[aria-label="第 2 回合"] > li:last-child');

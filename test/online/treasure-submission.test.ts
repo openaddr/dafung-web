@@ -198,6 +198,16 @@ it.each([
           "交涉结束换席",
         );
         const traded = settled.events.filter((event) => event.kind === "treasureTraded");
+        if (mode === "skip")
+          expect(settled.events.filter(({ kind }) => kind === "treasureTradeSkipped")).toEqual([
+            {
+              kind: "treasureTradeSkipped",
+              seat: 0,
+              propertyId: "prop-hanzhong",
+              turn: 1,
+              round: 1,
+            },
+          ]);
         expect(traded).toEqual(
           mode === "skip"
             ? []

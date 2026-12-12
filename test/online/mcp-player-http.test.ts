@@ -186,8 +186,8 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     const { view: afterReaction, events } = await observe(guest);
     expect(afterReaction.reaction).toBeNull();
     expect(events.find(({ kind }) => kind === "reactionAnswered")).toMatchObject({
-      seat: 0,
-      use: false,
+      seat: null,
+      spentCards: [],
     });
 
     expect(await guest.act({ type: "pass" }, afterReaction.decisionPoint)).toMatchObject({

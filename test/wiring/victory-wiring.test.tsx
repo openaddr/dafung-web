@@ -1,10 +1,12 @@
-import { seatSummary } from "./seat-summary";
+import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import { seatEventBatch, seatSummary } from "./seat-summary";
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
-import { MediaAudioPlayer, setAudio, type SoundEvent } from "@app/fx/audio";
+import { MediaAudioPlayer, setAudio, subscribeAudioPlayback, type SoundEvent } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { CEREMONY, DUEL, FX } from "@app/fx/timings";
+import { CEREMONY, CITY_STRIKE, DUEL, MARCH, nextFrame } from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -21,9 +23,13 @@ import {
   giveJinnang,
   grantProperty,
   pinDice,
+  placePlayer,
   setCash,
+  setDefense,
 } from "@dafung/core/engine/planter";
-import { IDBFactory } from "fake-indexeddb";
+import * as tauriApp from "@tauri-apps/api/app";
+import * as tauriCore from "@tauri-apps/api/core";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -38,6 +44,7 @@ const indexedDb = new IDBFactory();
 type WiringController = import("@app/controllers/controller").GameController & {
   resync(): void;
   playCurrentBatch(): void;
+  playDuelBatch(remainingMs: number): void;
 };
 let createController: (engine: GameEngine) => WiringController;
 let setController: typeof import("@app/controllers/registry").setController;
@@ -54,6 +61,7 @@ beforeAll(async () => {
   dom = (window as unknown as HappyDomWindow).happyDOM;
   // 给根相对资源一个有效基址，happy-dom 禁用图像下载，只核对实际资源路径。
   dom.setURL("https://dafung.test");
+  dom.settings.navigator.userAgent = "Android";
   // 给无排版的 happy-dom 提供棋盘挂载尺寸，版本取 Vite 注入同源值。
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     get: () => 844,
@@ -80,8 +88,22 @@ beforeAll(async () => {
       return this.authority.decisionOwner;
     }
 
-    protected override submitCommand(): void {
-      throw new Error("终局卷轴不发游戏命令");
+    protected override submitCommand(command: PlayerCommand): void {
+      if (command.type !== "respondReaction") throw new Error("终局卷轴不发游戏命令");
+      this.authority.submitCommand(command);
+      this.playDuelBatch(0);
+    }
+
+    playDuelBatch(remainingMs: number): void {
+      const reaction = this.authority.pendingReaction;
+      const frame = seatEventBatch(this.authority, this.mySeat);
+      if (reaction !== null && !reaction.answers.some(({ seat }) => seat === this.mySeat)) {
+        frame.decisionPoint = `拼点/${reaction.seq}`;
+        frame.decisionOptions = reactionChoicesForSeat(this.authority, this.mySeat);
+        frame.reactionTiming = { seq: reaction.seq, remainingMs };
+      }
+      this.acceptSeatEvents(frame, performance.now());
+      this.sync();
     }
 
     resync(): void {
@@ -112,7 +134,6 @@ afterEach(async () => {
   setAudio(null);
   restoreMediaPlay?.();
   restoreMediaPlay = undefined;
-  setSnapPin(false);
   dom.settings.device.prefersReducedMotion = "no-preference";
   if (root === undefined) return;
   await clock.settle();
@@ -173,7 +194,7 @@ function seedEngine(guohaos: string[]): GameEngine {
 function mount(engine: GameEngine): WiringController {
   const controller = createController(engine);
   setController(controller);
-  clock = installControlledClock();
+  clock = installControlledClock({ monotonic: true });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -181,6 +202,9 @@ function mount(engine: GameEngine): WiringController {
   act(() => {
     controller.resync();
     mounted.render(<GameScreen />);
+  });
+  Object.defineProperty(document.getElementById("board"), "getScreenCTM", {
+    value: () => new DOMMatrix(),
   });
   return controller;
 }
@@ -193,6 +217,7 @@ async function expectRestart(restart: HTMLButtonElement, gameId: string) {
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   try {
     await act(async () => {
+      restart.click();
       restart.click();
       await waitForGameArchive(gameId);
       await Bun.sleep(0);
@@ -238,6 +263,21 @@ function finishVictorySeal() {
   });
 }
 
+function androidBack() {
+  const native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
+  const listener = new tauriCore.PluginListener("app", "back-button", 0);
+  const unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
+  const register = spyOn(tauriApp, "onBackButtonPress").mockResolvedValue(listener);
+  return {
+    press: () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false })),
+    [Symbol.dispose]() {
+      register.mockRestore();
+      unregister.mockRestore();
+      native.mockRestore();
+    },
+  };
+}
+
 function simulateBackgroundReturn() {
   const previous = Object.getOwnPropertyDescriptor(document, "visibilityState");
   try {
@@ -274,7 +314,7 @@ it("全员实际定都后只播放一次起兵主题，校准与回前台不重�
   expect(sounds.filter((sound) => sound === "gameStart")).toHaveLength(1);
 });
 
-it("正常胜局在终榜一拍开放入口，并走原再战路由", async () => {
+it("正常胜局在画卷出现时立即开放终榜、统计和再战", async () => {
   const engine = seedEngine(["东魏", "蜀", "吴", "魏", "燕", "赵", "楚", "齐"]);
   const target = engine.players[1].capitalIndex;
   for (const [activeIndex, cardId] of [
@@ -300,17 +340,10 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
     controller.playCurrentBatch();
   });
 
-  await clock.advance(899);
-  expect(find(T.victoryScreen) !== null).toBe(true);
-  expect(find(T.victoryStandings) !== null).toBe(false);
-  expect(find(T.victoryRestart) !== null).toBe(false);
-  expect(find(T.victoryStatistics)).toBeNull();
+  expect(find(T.victoryScreen)).not.toBeNull();
+  expect(find(T.victoryStandings)).not.toBeNull();
+  expect(find<HTMLButtonElement>(T.victoryRestart)?.disabled).toBe(false);
   expect(sounds).toEqual(["victoryDrum"]);
-  finishVictorySeal();
-  finishVictorySeal();
-  expect(sounds).toEqual(["victoryDrum", "victory"]);
-
-  await clock.advance(1);
   const rows = Array.from(find(T.victoryStandings)!.querySelectorAll("li"));
   expect(rows).toHaveLength(8);
   expect(rows[0].textContent).toContain("胜者");
@@ -345,6 +378,7 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
       metric.dispatchEvent(new Event("change", { bubbles: true }));
     });
   };
+  using back = androidBack();
   tap(T.victoryStatistics, host);
   const categories = document.querySelectorAll('[aria-label="统计维度"] [role="tab"]');
   expect(Array.from(categories, (tab) => tab.textContent)).toEqual(["经济", "城池", "锦囊"]);
@@ -361,26 +395,29 @@ it("正常胜局在终榜一拍开放入口，并走原再战路由", async () =
   expect(stat(T.statisticsDetail)?.textContent).toContain("32000 两");
   tap(T.statisticsChooseSeat(0));
   expect(stat(T.statisticsDetail)?.textContent).toContain("30480 两");
-  tap(T.statisticsBack);
+  tap(T.statisticsCategory("cards"));
+  back.press();
   expect(find<HTMLSelectElement>(T.statisticsMetric, document)?.value).toBe("startingCash");
-  tap(T.statisticsBack);
+  back.press();
   expect(stat(T.statisticsDialog)).toBeNull();
   tap(T.victoryRankSeat(1), host);
   expect(stat(T.statisticsDetail)?.textContent).toContain("32000 两");
   expect(stat(T.statisticsChooseSeat(1))?.getAttribute("aria-pressed")).toBe("true");
   tap(T.statisticsBack);
+  tap(T.statisticsCategory("city"));
+  expect(find<HTMLSelectElement>(T.statisticsMetric, document)?.value).toBe("blocked");
   tap(T.statisticsBack);
 
   const restart = find<HTMLButtonElement>(T.victoryRestart)!;
-  expect(restart.disabled).toBe(false);
   restart.focus();
   expect(document.activeElement === restart).toBe(true);
   await expectRestart(restart, engine.gameId);
+  finishVictorySeal();
+  expect(sounds).toEqual(["victoryDrum"]);
 });
 
 it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
-  dom.settings.device.prefersReducedMotion = "reduce";
   const lastSeat = (engine.roundAnchor + 2) % engine.players.length;
   armPhase(engine, { activeIndex: lastSeat, phase: "Playing", turnPhase: "EndTurn" });
   for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
@@ -392,7 +429,12 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   pinDice(engine, "duel", [5, 4, 5, 6, 6, 2, 5]);
   const controller = mount(engine);
   const sounds = observeSounds();
-  setSnapPin(true);
+  const ended: SoundEvent[] = [];
+  using _audio = {
+    [Symbol.dispose]: subscribeAudioPlayback((event) => {
+      if (event.kind === "end") ended.push(event.sound);
+    }),
+  };
 
   await act(async () => {
     beginGameEventBatch(engine);
@@ -401,47 +443,47 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   });
   const sign = (seat: number) => find(TESTIDS.duelSign(seat), document.body);
   const signTexts = (...seats: number[]) => seats.map((seat) => sign(seat)?.textContent?.trim());
-  const firstCoin = find(TESTIDS.cashFly(1), document.body);
-  const secondCoin = find(TESTIDS.cashFly(0), document.body);
-  if (firstCoin === null || secondCoin === null) throw new Error("两枚归账铜钱应已起飞");
+  const winnerRevealed = (revealed: boolean) => {
+    expect(find(TESTIDS.seat(2))?.getAttribute("aria-label") === "吴 · 胜者").toBe(revealed);
+    expect(host.textContent?.includes("决胜拼点胜出")).toBe(revealed);
+  };
+  winnerRevealed(false);
+  expect(find(TESTIDS.cashFly(0), document.body)).toBeNull();
+  expect(find(TESTIDS.cashFly(1), document.body)).toBeNull();
+  for (const seat of [0, 1])
+    expect(find(TESTIDS.seatCash(seat))?.textContent).toBe(String(engine.targetNetWorth));
   expect(find(T.victoryScreen) === null).toBe(true);
-  await clock.advance(FX.cashFlyMs + 1);
-  expect(find(TESTIDS.duelOverlay, document.body) === null).toBe(true);
-  expect(sounds).toEqual([]);
-  await act(async () => {
-    firstCoin.dispatchEvent(new Event("animationend", { bubbles: true }));
-  });
   expect(sounds).toEqual(["coin"]);
   expect(signTexts(0, 1, 2)).toEqual(["魏", "蜀", "吴"]);
-  act(() => {
-    secondCoin.dispatchEvent(new Event("animationend", { bubbles: true }));
-  });
 
-  async function reachVerdict(sides: number) {
-    await clock.advance(DUEL.curtainMs);
+  const curtain = find(TESTIDS.duelOverlay, document.body);
+  async function reachVerdict(sides: number, repeat = false) {
+    if (!repeat) await clock.advance(DUEL.curtainMs);
     await clock.advance(DUEL.windupMs);
-    await clock.advance(DUEL.shakeMs);
+    await clock.advance(repeat ? DUEL.shakeMs / 2 : DUEL.shakeMs);
     for (let side = 1; side < sides; side++) await clock.advance(DUEL.clackGapMs);
+    winnerRevealed(false);
     await clock.advance(DUEL.verdictMs);
   }
   await reachVerdict(3);
+  expect(ended).toContain("coin");
   expect(signTexts(0, 1, 2)).toEqual(["魏五", "蜀四", "吴五"]);
   expect(sounds).toEqual(["coin", "diceLand", "diceLand", "diceLand", "verdictChime"]);
   expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
   await clock.advance(DUEL.holdMs);
-  await clock.advance(DUEL.fadeOutMs);
   expect(find(T.victoryScreen)).toBeNull();
-  expect(sign(1)).toBeNull();
+  expect(sign(1) === null).toBe(true);
+  expect(find(TESTIDS.duelOverlay, document.body) === curtain).toBe(true);
 
-  await reachVerdict(2);
+  await reachVerdict(2, true);
   expect(signTexts(0, 2)).toEqual(["魏六", "吴六"]);
-  expect(sign(1)).toBeNull();
+  expect(sign(1) === null).toBe(true);
   expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
   await clock.advance(DUEL.holdMs);
-  await clock.advance(DUEL.fadeOutMs);
   expect(find(T.victoryScreen)).toBeNull();
 
-  await reachVerdict(2);
+  await reachVerdict(2, true);
+  winnerRevealed(true);
   expect(signTexts(0, 2)).toEqual(["魏二", "吴五"]);
   expect(sounds.slice(-3)).toEqual(["diceLand", "diceLand", "verdictChimeLose"]);
   await clock.advance(DUEL.holdMs);
@@ -452,8 +494,59 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   expect(find(T.victoryTitle)?.textContent).toBe("吴获胜");
   expect(find(T.victoryInfo)?.textContent).toContain("决胜拼点获胜");
   expect(sounds.at(-1)).toBe("victoryDrum");
+  await clock.advance(DUEL.fadeOutMs);
+  expect(ended).toContain("verdictChimeLose");
+  finishVictorySeal();
   finishVictorySeal();
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
+});
+
+it("幽州燃烧降级后先归账再决胜，切回前台保留实收且不补响判词", async () => {
+  const engine = seedEngine(["魏", "蜀", "吴", "汉"]);
+  grantProperty(engine, 0, "prop-youzhou", 2);
+  setDefense(engine, 0, "prop-youzhou", 11);
+  placePlayer(engine, 1, 2);
+  engine.gainSkill(1, "huogong");
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
+  engine.submitCommand({ type: "useSkill", skillId: "huogong" });
+  engine.submitCommand({ type: "useSkill", skillId: "huogong", targets: [2] });
+  for (let i = 0; i < 3; i++) {
+    armPhase(engine, { turnPhase: "AwaitingDecision" });
+    engine.submitCommand({ type: "endDecision" });
+  }
+  for (const seat of engine.players.keys()) giveJinnang(engine, seat, []);
+  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 1, engine.targetNetWorth - 5);
+  pinDice(engine, "duel", [5, 4]);
+  armPhase(engine, { turnPhase: "AwaitingDecision" });
+  const controller = mount(engine);
+  const sounds = observeSounds();
+  await act(async () => {
+    engine.submitCommand({ type: "endDecision" });
+    controller.playDuelBatch(0);
+  });
+  expect(sounds).toEqual(["cityBreach"]);
+  await clock.advance(CITY_STRIKE.breachMs);
+  await clock.advance(CITY_STRIKE.stoneMs);
+  await clock.advance(CITY_STRIKE.stoneMs);
+  const balance = (seat: number) => Number(find(TESTIDS.seatCash(seat))?.textContent);
+  const curtain = () => find(TESTIDS.duelOverlay, document.body);
+  expect([balance(0), balance(1)]).toEqual([14946, 14995]);
+  expect(curtain()).toBeNull();
+  const coin = find(TESTIDS.cashFly(1), document.body)!;
+  await act(async () => {
+    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  expect([balance(0), balance(1)]).toEqual([15000, 15000]);
+  expect(curtain()).not.toBeNull();
+  expect(sounds).toEqual(["cityBreach", "coin", "coin"]);
+  simulateBackgroundReturn();
+  expect(curtain()).toBeNull();
+  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +54 两");
+  expect(find(T.victoryRankSeat(1))?.textContent).toContain("燃烧 +5 两");
+  expect(find(T.victoryInfo)?.textContent).toContain("决胜拼点获胜");
+  finishVictorySeal();
+  expect(sounds).toEqual(["cityBreach", "coin", "coin"]);
 });
 
 it("末席破产判胜时，先播同次结算的破产仪式", async () => {
@@ -478,16 +571,102 @@ it("末席破产判胜时，先播同次结算的破产仪式", async () => {
   ]);
   expect(sounds).toEqual(["bankrupt"]);
   expect(find(T.victoryScreen)).toBeNull();
+  const survivor = engine.roundAnchor;
+  const winnerMark = () =>
+    find(survivor === 0 ? TESTIDS.seatSelf : TESTIDS.seat(survivor))?.getAttribute("aria-label");
+  expect(winnerMark()).toBeNull();
   await clock.advance(CEREMONY.blotAtMs);
   await clock.advance(CEREMONY.coinsAtMs - CEREMONY.blotAtMs);
   expect(sounds).toEqual(["bankrupt", "coinsBox"]);
+  expect(winnerMark()).toBeNull();
   await clock.advance(CEREMONY.settleMs - CEREMONY.coinsAtMs);
-  expect(sounds.at(-1)).toBe("victoryDrum");
+  expect(winnerMark()).toBe(`${engine.players[survivor].guohao} · 胜者`);
+  expect(find(T.victoryInfo)?.textContent).toContain("群雄尽灭");
+  expect(find(T.victoryRankSeat(lastSeat))?.textContent).toContain("破产");
+  finishVictorySeal();
+  expect(sounds).toEqual(["bankrupt", "coinsBox", "victoryDrum", "victory"]);
 });
 
-it("决胜反应结算沿用上一批在飞的守城收益", async () => {
+it("末席破产吸附直达终榜，不补播退场和授印", async () => {
   const engine = seedEngine(["魏", "蜀"]);
-  dom.settings.device.prefersReducedMotion = "reduce";
+  const last = 1 - engine.roundAnchor;
+  armPhase(engine, { activeIndex: last });
+  armDebt(engine, engine.activePlayer.cash + 1000, null);
+  const controller = mount(engine);
+  const sounds = observeSounds();
+  setSnapPin(true);
+  try {
+    await act(async () => {
+      engine.submitCommand({ type: "declareBankruptcy" });
+      controller.playCurrentBatch();
+    });
+  } finally {
+    setSnapPin(false);
+  }
+  expect(find(T.victoryInfo)?.textContent).toContain("群雄尽灭");
+  expect(find<HTMLButtonElement>(T.victoryRestart)?.disabled).toBe(false);
+  finishVictorySeal();
+  await clock.advance(CEREMONY.settleMs);
+  expect(sounds).toEqual([]);
+});
+
+it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签面", async () => {
+  const engine = seedEngine(["魏", "蜀"]);
+  armPhase(engine, { activeIndex: 1 - engine.roundAnchor, turnPhase: "EndTurn" });
+  grantProperty(engine, 0, "prop-youzhou", 1);
+  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 1, engine.targetNetWorth);
+  giveJinnang(engine, 0, ["略胜一筹"]);
+  giveJinnang(engine, 1, []);
+  pinDice(engine, "duel", [4, 5, 6, 2]);
+  beginGameEventBatch(engine);
+  engine.endTurn();
+  engine.submitCommand({
+    type: "respondReaction",
+    seat: 0,
+    use: true,
+    cardId: "略胜一筹",
+    handIndex: 0,
+  });
+  const restored = makeSetupEngine(["魏", "蜀"]);
+  restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
+  const sounds = observeSounds();
+  mount(restored);
+  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +54 两");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 1 = 5");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 6 点");
+  expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
+  expect(sounds).toEqual([]);
+});
+
+it("两席先后横征回到守城后的余额，浮标只报最后一笔横征", async () => {
+  const engine = seedEngine(["魏", "蜀"]);
+  armPhase(engine, { activeIndex: 1 - engine.roundAnchor, turnPhase: "AwaitingDecision" });
+  armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
+  grantProperty(engine, 0, "prop-youzhou", 1);
+  for (const seat of [0, 1]) giveJinnang(engine, seat, ["横征暴敛"]);
+  const controller = mount(engine);
+  const float = () => find(TESTIDS.seatSelf)?.querySelector(".game-cash-float")?.textContent;
+  await act(async () => {
+    engine.submitCommand({ type: "endDecision" });
+    controller.playDuelBatch(0);
+  });
+  const balance = engine.players[0].cash;
+  expect(float()).toBe("+54 两");
+  for (const seat of [1, 0]) {
+    armPhase(engine, { activeIndex: seat, turnPhase: "AwaitingJinnang" });
+    await act(async () => {
+      engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+      controller.playDuelBatch(0);
+    });
+    if (seat === 1) expect(float()).toBe("−20 两");
+  }
+  expect(engine.players[0].cash).toBe(balance);
+  expect(float()).toBe("+20 两");
+});
+
+it("决胜反应立即可答，判词不重响上一批的守城收益", async () => {
+  const engine = seedEngine(["魏", "蜀"]);
   const last = 1 - engine.roundAnchor;
   armPhase(engine, { activeIndex: last, turnPhase: "AwaitingDecision" });
   armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
@@ -502,13 +681,14 @@ it("决胜反应结算沿用上一批在飞的守城收益", async () => {
 
   await act(async () => {
     engine.submitCommand({ type: "endDecision" });
-    controller.playCurrentBatch();
+    controller.playDuelBatch(8000);
   });
   expect(engine.turnPhase).toBe("AwaitingReaction");
   expect(engine.pendingReaction?.view.kind).toBe("pindian");
   expect(engine.players[0].cash).toBe(engine.players[1].cash);
-  const coin = find(TESTIDS.cashFly(0), document.body);
-  if (coin === null) throw new Error("守城收益的归账铜钱尚未起飞");
+  expect(find(TESTIDS.cashFly(0), document.body)).toBeNull();
+  expect(find(TESTIDS.seatCash(0))?.textContent).toBe(String(engine.targetNetWorth));
+  expect(sounds.filter((sound) => sound === "coin")).toEqual(["coin"]);
 
   await act(async () => {
     engine.submitCommand({
@@ -518,7 +698,7 @@ it("决胜反应结算沿用上一批在飞的守城收益", async () => {
       cardId: "略胜一筹",
       handIndex: 0,
     });
-    controller.playCurrentBatch();
+    controller.playDuelBatch(0);
   });
   expect(
     engine.gameEvents.filter(({ kind }) => kind === "duelResolved" || kind === "gameOver"),
@@ -533,75 +713,118 @@ it("决胜反应结算沿用上一批在飞的守城收益", async () => {
     },
     { kind: "gameOver", seat: 0 },
   ]);
-  expect(find(TESTIDS.cashFly(0), document.body)).toBe(coin);
-  expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
   expect(find(T.victoryScreen)).toBeNull();
-  await act(async () => {
-    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
-  });
   expect(sounds.filter((sound) => sound === "coin")).toEqual(["coin"]);
   expect(find(TESTIDS.duelOverlay, document.body)).not.toBeNull();
   await clock.advance(DUEL.curtainMs);
-  await clock.advance(DUEL.windupMs);
-  await clock.advance(DUEL.shakeMs);
-  await clock.advance(DUEL.clackGapMs);
-  await clock.advance(DUEL.verdictMs);
+  expect(sounds).not.toContain("diceLand");
+  const face = () => find(TESTIDS.duelSign(0), document.body)?.textContent?.trim();
+  expect(face()).toBe("魏五");
+  expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
+  await clock.advance(DUEL.landMs);
+  expect(face()).toBe("魏五+1 = 6");
+  expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
+  await clock.advance(DUEL.verdictMs - DUEL.landMs);
+  expect(host.textContent?.includes("决胜拼点胜出")).toBe(true);
+  expect(sounds.at(-1)).toBe("verdictChimeWin");
   await clock.advance(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
 });
 
-it("终局画卷切回前台时，旧的落印和短角句随演出退场", async () => {
-  const engine = seedEngine(["魏", "蜀"]);
-  const winner = engine.roundAnchor;
-  armPhase(engine, { activeIndex: winner, phase: "Playing", turnPhase: "EndTurn" });
-  setCash(engine, winner, engine.targetNetWorth);
+it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减少动态效果直接查读判词", async () => {
+  const engine = seedEngine(["魏", "蜀", "吴"]);
+  dom.settings.device.prefersReducedMotion = "reduce";
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "EndTurn" });
+  for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
+  giveJinnang(engine, 0, ["略胜一筹"]);
+  giveJinnang(engine, 1, ["略胜一筹"]);
+  giveJinnang(engine, 2, []);
+  pinDice(engine, "duel", [5, 4, 2, 4, 3]);
   const controller = mount(engine);
   const sounds = observeSounds();
-
+  const points = (seat: number) => find(TESTIDS.duelSign(seat), document.body)?.textContent?.trim();
   await act(async () => {
     beginGameEventBatch(engine);
     engine.endTurn();
-    controller.playCurrentBatch();
+    controller.playDuelBatch(4000);
   });
-  expect(sounds).toEqual(["victoryDrum"]);
-  simulateBackgroundReturn();
-  finishVictorySeal();
-  await clock.advance(900);
-  expect(sounds).toEqual(["victoryDrum"]);
-  expect(find<HTMLButtonElement>(T.victoryRestart)?.disabled).toBe(false);
-});
-
-it("归账等待被切前后台作废时，胜利画卷照常出现，旧铜钱抵达保持静默", async () => {
-  const engine = seedEngine(["魏", "蜀"]);
-  const lastSeat = (engine.roundAnchor + 1) % engine.players.length;
-  armPhase(engine, { activeIndex: lastSeat, phase: "Playing", turnPhase: "EndTurn" });
-  grantProperty(engine, 0, "prop-youzhou", 1);
-  setCash(engine, 0, engine.targetNetWorth - 54);
-  const controller = mount(engine);
-  const sounds = observeSounds();
-
+  const first = controller.seatView.reaction!;
+  expect(first.canRespond).toBe(true);
+  expect([points(0), points(1), points(2)]).toEqual(["魏五", "蜀四", "吴二"]);
+  await act(async () => find<HTMLButtonElement>(TESTIDS.reactionDecline)!.click());
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
-    controller.playCurrentBatch();
+    engine.submitCommand({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "略胜一筹",
+      handIndex: 0,
+    });
+    controller.playDuelBatch(11000);
   });
-  const coin = find(TESTIDS.cashFly(0), document.body);
-  if (coin === null) throw new Error("首枚归账铜钱尚未起飞");
-  expect(find(T.victoryScreen) === null).toBe(true);
+  const next = controller.seatView.reaction!;
+  expect(next.seq).toBeGreaterThan(first.seq);
+  expect(next.deadlineAt!).toBeGreaterThan(first.deadlineAt!);
+  expect(next.canRespond).toBe(true);
   simulateBackgroundReturn();
-  expect(find(T.victoryScreen) !== null).toBe(true);
-  act(() => {
-    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
-  });
-  finishVictorySeal();
-  expect(sounds).toEqual([]);
+  expect([points(0), points(1), points(2)]).toEqual(["魏四", "蜀三", undefined]);
+  expect(controller.seatView.reaction?.deadlineAt).toBe(next.deadlineAt);
+  await act(async () => find<HTMLButtonElement>(TESTIDS.jinnangCard("略胜一筹"))!.click());
+  await act(async () => find<HTMLButtonElement>(TESTIDS.reactionConfirm)!.click());
+  expect(engine.players[0].jinnangHand).toEqual([]);
+  expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
+  expect(find(T.victoryInfo)?.textContent).toContain("蜀 4 + 1 = 5");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 1 = 5");
+  expect(sounds.filter((sound) => sound === "reactionOpen")).toHaveLength(2);
+  expect(sounds).not.toContain("diceLand");
+  expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
 });
 
-it("减少动态效果时，恢复胜者未持技能的双席对局时立即显示实际都城、终榜及可点入口", () => {
+it.each(["no-preference", "reduce"] as const)(
+  "回都补给归账后判胜，切回前台不补响短角句（%s）",
+  async (motion) => {
+    dom.settings.device.prefersReducedMotion = motion;
+    const engine = seedEngine(["魏", "蜀"]);
+    const winner = engine.roundAnchor;
+    const capital = engine.players[winner].capitalIndex;
+    placePlayer(engine, winner, (capital + engine.board.count - 1) % engine.board.count);
+    armPhase(engine, { turnPhase: "Roll" });
+    pinDice(engine, "march", [3]);
+    setCash(engine, winner, engine.targetNetWorth - 1000);
+    const controller = mount(engine);
+    const sounds = observeSounds();
+
+    await act(async () => {
+      engine.submitCommand({ type: "rollAndMove" });
+      controller.playDuelBatch(0);
+    });
+    if (motion === "no-preference") {
+      await act(async () => nextFrame());
+      await clock.advance(MARCH.maxSegMs + MARCH.segSlackMs);
+      const coin = find(TESTIDS.cashFly(winner), document.body)!;
+      expect(coin).not.toBeNull();
+      expect(find(T.victoryScreen) === null).toBe(true);
+      expect(find(TESTIDS.seatCash(winner))?.textContent).toBe("14000");
+      await act(async () => {
+        coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+      });
+      expect(sounds.slice(-2)).toEqual(["coin", "victoryDrum"]);
+    }
+    const result = find(T.victoryRankSeat(winner))?.textContent;
+    expect(result).toContain("补给 +1000 两");
+    expect(result).not.toContain("守城");
+    const played = [...sounds];
+    simulateBackgroundReturn();
+    finishVictorySeal();
+    expect(sounds).toEqual(played);
+    expect(find<HTMLButtonElement>(T.victoryRestart)?.disabled).toBe(false);
+  },
+);
+
+it("恢复已结束的双席对局时立即显示实际都城、终榜及可点入口", () => {
   const engine = seedEngine(["魏", "蜀"]);
   const debtor = engine.activePlayer;
-  dom.settings.device.prefersReducedMotion = "reduce";
   const controller = mount(engine);
   const sounds = observeSounds();
   act(() => {
@@ -623,7 +846,7 @@ it("减少动态效果时，恢复胜者未持技能的双席对局时立即显�
   expect(sounds).toEqual([]);
 });
 
-it("减少动态效果时，作废面板保留独立的 1.8 秒出口", async () => {
+it("减少动态效果时，作废面板立即开放独立的再战出口", async () => {
   const engine = seedEngine(["魏", "蜀"]);
   dom.settings.device.prefersReducedMotion = "reduce";
   const controller = mount(engine);
@@ -634,12 +857,24 @@ it("减少动态效果时，作废面板保留独立的 1.8 秒出口", async ()
     controller.playCurrentBatch();
   });
   expect(find(T.victoryAbortedTitle)?.textContent).toBe("对局作废");
-  await clock.advance(1799);
-  expect(find(T.victoryRestart) !== null).toBe(false);
-  await clock.advance(1);
+  expect(find(T.victoryStatistics)).toBeNull();
   const restart = find<HTMLButtonElement>(T.victoryRestart)!;
   expect(restart.disabled).toBe(false);
   expect(find(T.victoryStandings) !== null).toBe(false);
   expect(sounds).toEqual([]);
+
+  // 作废没有统计页。再战时归档失败，安卓返回应撤销确认并允许重试。
+  using back = androidBack();
+  await waitForGameArchive(engine.gameId);
+  using _fail = spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new Error("对局归档写入失败");
+  });
+  await act(async () => {
+    restart.click();
+    await waitForGameArchive(engine.gameId);
+  });
+  expect(find(T.confirmDialog, document)).not.toBeNull();
+  back.press();
+  expect(find(T.confirmDialog, document)).toBeNull();
   await expectRestart(restart, engine.gameId);
 });

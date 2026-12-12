@@ -1,12 +1,18 @@
 import { submissionMsg, type PlayerCommand, type SubmissionResultMsg } from "./wire";
 
 type SubmissionScope = "decision" | "autopilot";
-type PendingSubmission = { id: string; frame: string; point: string; requestId?: number };
+type PendingSubmission = {
+  id: string;
+  frame: string;
+  point: string;
+  scope: SubmissionScope;
+  requestId?: number;
+};
 
 /** 原座重连时重发首次编码的指令。另一笔回执不能解锁当前提交。 */
 export class PlayerCommandOutbox {
-  private readonly pending = new Map<SubmissionScope, PendingSubmission>();
-  private readonly settlingPoints = new Map<SubmissionScope, string>();
+  private readonly pending = new Map<string, PendingSubmission>();
+  private readonly latest = new Map<SubmissionScope, PendingSubmission>();
 
   get unacknowledged(): string[] {
     return [...this.pending.values()].map(({ frame }) => frame);
@@ -18,15 +24,18 @@ export class PlayerCommandOutbox {
       .filter((id) => id !== undefined);
   }
 
-  /** 回执可能先于事件批。原步获准后维持操作锁，直到本座看到下一步。 */
+  /** 新决策点不等旧回执。托管仍按独立授权串行切换。 */
   waitingFor(point: string | null, scope: SubmissionScope = "decision"): boolean {
-    return this.pending.has(scope) || this.settlingPoints.get(scope) === point;
+    if (scope === "decision") return point !== null && this.decisionReceiptAt(point) !== null;
+    const last = this.latest.get(scope);
+    return last !== undefined && (this.pending.has(last.id) || last.point === point);
   }
 
   /** 只查询这一步的提交和受理回执，局面可以已经推进到下一步。 */
   decisionReceiptAt(point: string): "pending" | "accepted" | null {
-    if (this.pending.get("decision")?.point === point) return "pending";
-    return this.settlingPoints.get("decision") === point ? "accepted" : null;
+    for (const entry of this.pending.values())
+      if (entry.scope === "decision" && entry.point === point) return "pending";
+    return this.latest.get("decision")?.point === point ? "accepted" : null;
   }
 
   encode(
@@ -41,7 +50,15 @@ export class PlayerCommandOutbox {
     if (decisionPoint === null) throw new Error("当前座位没有可提交的决策点");
     const submissionId = crypto.randomUUID();
     const frame = submissionMsg({ cmd, roomId, seat, decisionPoint, submissionId }, requestId);
-    this.pending.set(scope, { id: submissionId, frame, point: decisionPoint, requestId });
+    const entry = {
+      id: submissionId,
+      frame,
+      point: decisionPoint,
+      requestId,
+      scope,
+    } satisfies PendingSubmission;
+    this.pending.set(submissionId, entry);
+    this.latest.set(scope, entry);
     return frame;
   }
 
@@ -52,18 +69,20 @@ export class PlayerCommandOutbox {
   /** 内存通路会直接提示失败，释放相应提交以允许玩家重试。 */
   discardFailed(requestId: number | undefined): void {
     if (requestId === undefined) return;
-    for (const [scope, entry] of this.pending)
-      if (entry.requestId === requestId) this.pending.delete(scope);
+    for (const entry of this.pending.values())
+      if (entry.requestId === requestId) this.finish(entry, false);
   }
 
   acknowledge(result: SubmissionResultMsg): boolean {
-    for (const [scope, entry] of this.pending) {
-      if (result.submissionId !== entry.id) continue;
-      if (result.outcome === "accepted") this.settlingPoints.set(scope, entry.point);
-      else this.settlingPoints.delete(scope);
-      this.pending.delete(scope);
-      return true;
-    }
-    return false;
+    const entry = this.pending.get(result.submissionId);
+    if (entry === undefined) return false;
+    this.finish(entry, result.outcome === "accepted");
+    return true;
+  }
+
+  private finish(entry: PendingSubmission, accepted: boolean): void {
+    this.pending.delete(entry.id);
+    // 回执先到时保留原步的锁。迟到的回执只结束自己的重发，不能改写后一步。
+    if (!accepted && this.latest.get(entry.scope) === entry) this.latest.delete(entry.scope);
   }
 }

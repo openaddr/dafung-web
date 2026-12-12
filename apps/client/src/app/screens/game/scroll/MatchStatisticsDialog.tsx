@@ -88,9 +88,11 @@ function StatisticsComparison({
           >
             <StatisticsSeal player={players[seat]} />
             <span className="match-statistics-track" aria-hidden="true">
-              <span style={{ width: maximum > 0 ? `${(value / maximum) * 100}%` : 0 }} />
+              <span style={{ transform: `scaleX(${maximum > 0 ? value / maximum : 0})` }} />
             </span>
-            <span>{value}</span>
+            <span key={value} className="match-statistics-value">
+              {value}
+            </span>
           </Button>
         </li>
       ))}
@@ -106,18 +108,25 @@ export function MatchStatisticsDialog({
   view,
   onViewChange,
 }: MatchStatisticsDialogProps) {
-  const [category, setCategory] = useState<StatisticsCategory>("city");
+  const [comparisonCategory, setComparisonCategory] = useState<StatisticsCategory>("city");
+  const [detailCategory, setDetailCategory] = useState<StatisticsCategory | null>(null);
   const [metrics, setMetrics] = useState<Partial<Record<StatisticsCategory, string>>>({});
   const [diagnostic, setDiagnostic] = useState<CurrentDiagnosticGame | null>(null);
   if (view === null) return null;
   const { seat } = view;
   const setSeat = (index: number) => onViewChange({ seat: index });
+  // 单席从当前对照维度打开，换席沿用明细页签，返回时放下临时选择。
+  const category = detailCategory === null ? comparisonCategory : detailCategory;
+  const setCategory = seat === null ? setComparisonCategory : setDetailCategory;
   const current = STATISTICS_CATEGORIES[category];
   const panels: readonly { label: string; metrics: readonly StatisticsMetric[] }[] = current.panels;
   const metricKey = metrics[category] ?? panels[0].metrics[0][0];
   const metric = panels.flatMap((panel) => panel.metrics).find(([key]) => key === metricKey);
   if (metric === undefined) throw new Error(`对局统计缺少对照指标 ${category}/${metricKey}`);
-  const back = () => onViewChange(seat === null ? null : { seat: null });
+  const back = () => {
+    setDetailCategory(null);
+    onViewChange(seat === null ? null : { seat: null });
+  };
   const openDiagnostic = () => {
     const captureError = checkpointGameDiagnostics(gameId).then(
       () => null,

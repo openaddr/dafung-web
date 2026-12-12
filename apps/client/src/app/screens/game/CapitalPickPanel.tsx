@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
+import { CAPITAL_DRAW } from "@app/fx/timings";
+import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import {
   DialogPeekDecision,
   useDialogPeekSurface,
@@ -14,7 +16,7 @@ import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
 import { TileThumb } from "./TileThumb";
 import { TESTIDS } from "./testids";
-import { CAPITAL_DRAW, type CapitalPickPresentation } from "./useCapitalPick";
+import type { CapitalPickPresentation } from "./useCapitalPick";
 import "./capital-pick-panel.css";
 
 interface CapitalPickPanelProps {
@@ -39,7 +41,9 @@ function CapitalPickContent({
   const { drawing, activeSeat, decision, draftOrder, draftIndex } = opening;
   const actor = seatBoard.seats[activeSeat];
   const option = decision?.view.selectedOption ?? null;
-  const choosing = !drawing && decision !== null;
+  const confirm = useTapOrLongPress({ onTap: decision?.onConfirm });
+  const cancel = useTapOrLongPress({ onTap: decision?.onCancel });
+  const choosing = decision !== null;
   const peek = useDialogPeekSurface(choosing);
   const visible = choosing && !peek.hidden;
   const previewVisible = visible && option !== null;
@@ -99,7 +103,7 @@ function CapitalPickContent({
             );
           })}
         </ol>
-        {!drawing && decision !== null && option !== null && (
+        {decision !== null && option !== null && (
           <CapitalPreview
             city={seatBoard.cities[option.tileIndex]}
             option={option}
@@ -107,11 +111,13 @@ function CapitalPickContent({
             cash={actor.cash}
           />
         )}
-        {!drawing && option === null && decision?.interactive && (
-          <p className="capital-pick-hint">请选择候选城池</p>
+        {option === null && decision !== null && (
+          <p className="capital-pick-hint" role="status">
+            {decision.interactive ? "请选择候选城池" : "正在确认建城…"}
+          </p>
         )}
       </div>
-      {!drawing && decision !== null && (
+      {decision !== null && (
         <div className="capital-pick-controls">
           {peek.minimize !== undefined && (
             <Button
@@ -130,7 +136,7 @@ function CapitalPickContent({
                 type="button"
                 className="note-btn capital-pick-cancel"
                 data-testid={TESTIDS.confirmCapitalCancel}
-                onClick={decision.onCancel}
+                {...cancel}
               >
                 返回
               </Button>
@@ -139,7 +145,7 @@ function CapitalPickContent({
                 className="ink-btn capital-pick-confirm"
                 data-testid={TESTIDS.confirmCapitalOk}
                 disabled={!decision.view.canConfirm}
-                onClick={decision.onConfirm}
+                {...confirm}
               >
                 确认建城
               </Button>

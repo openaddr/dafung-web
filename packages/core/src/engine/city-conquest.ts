@@ -5,6 +5,8 @@ import type { PropertyHolding } from "./model";
 const CONQUEST_REWARD_PERCENT = 5;
 const CONQUEST_POOL_PERCENT = 10;
 
+export type CitySuccession = "highestDamage" | "firstToReach" | "unowned";
+
 export interface CapitalCashLoss {
   amount: number;
   toTreasury: boolean;
@@ -55,10 +57,13 @@ export function planCityConquest(
   holding: PropertyHolding,
   attackerSeat: number | null,
   tileIndex: number,
-): { toSeat: number | null; rewards: CityReward[] } {
+): { toSeat: number | null; succession: CitySuccession; rewards: CityReward[] } {
   const eligible = eligibleDamage(g, ownerSeat, holding);
   const winner = eligible[0];
-  if (winner === undefined) return { toSeat: null, rewards: [] };
+  if (winner === undefined) return { toSeat: null, succession: "unowned", rewards: [] };
+  // 只和合格接城者比较，在改按发奖顺序排列之前定格。
+  const succession =
+    eligible.length > 1 && eligible[1].damage === winner.damage ? "firstToReach" : "highestDamage";
 
   const property = g.catalog.get(holding.propertyId);
   if (property === null) throw new Error(`攻陷奖励:城 ${holding.propertyId} 不在目录`);
@@ -75,7 +80,11 @@ export function planCityConquest(
   }
   rewards.push(...splitConquestPool(cityPriceShare(property, CONQUEST_POOL_PERCENT), eligible));
   rewards.sort(compareSeats);
-  return { toSeat: winner.seat, rewards: describeConquestRewards(g, tileIndex, rewards) };
+  return {
+    toSeat: winner.seat,
+    succession,
+    rewards: describeConquestRewards(g, tileIndex, rewards),
+  };
 }
 
 function splitConquestPool(pool: number, eligible: CityDamageEntry[]): ConquestReward[] {

@@ -9,7 +9,7 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
-import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -37,6 +37,8 @@ import {
   type MarchSegmentFrames,
   type PresentationEvent,
 } from "../../apps/client/src/app/fx/presentation";
+import { setAudio } from "@app/fx/audio";
+import { recordAudio } from "../wiring/record-audio";
 import { testEngine } from "@dafung/core/engine/testing";
 import {
   armPhase,
@@ -158,7 +160,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       ...(scene.use && { cardId: "半路杀出", handIndex: 0 }),
     });
     anchorMarches(resolution, engineSink);
-    expect(marchStartTile(e.players[mover].id)).toBe(13);
+    // 生产锚已收到下一批，早到的放行从咸阳续走，旧路不可再补播。
+    if (!scene.use) expect(marchStartTile(e.players[mover].id)).toBe(15);
     expect(roadEnds(resolution)).toEqual(scene.resumed.map((tile) => e.board.positionOf(tile)));
     expect(e.players[mover].position).toBe(scene.destination);
     await present(resolution, sink);
@@ -313,6 +316,34 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(ks).not.toContain("sound");
   });
 
+  it("购地与下一席来访成交同批时，先购入一级城，再按公道买卖回执升级", () => {
+    const e = makeEngine(7, undefined, 999999);
+    finishSetup(e);
+    const owner = e.activeIndex;
+    const visitor = 1 - owner;
+    const tile = prepareCityArrival(e);
+    placePlayer(e, visitor, e.activePlayer.position);
+    const treasure = TREASURES.find(({ id }) => id === "hat")!;
+    giveTreasure(e, owner, [treasure]);
+    pinDice(e, "march", [1, 1]);
+    const pre = e.players.map(({ position }) => position);
+    const events: GameEvent[] = [];
+    const run = (cmd: Parameters<GameEngine["submitCommand"]>[0]) => {
+      expect(e.submitCommand(cmd)).toBeUndefined();
+      events.push(...e.gameEvents);
+    };
+    run({ type: "rollAndMove" });
+    run({ type: "buyProperty" });
+    if (e.turnPhase === "AwaitingJinnang") run({ type: "useJinnang", cardId: null });
+    run({ type: "rollAndMove" });
+    run({ type: "resolveTreasureOwner", action: { type: "fair", treasureId: treasure.id } });
+    const played = extractBatchEvents(e, events, pre);
+    expect(played.filter((ev) => ev.kind === "propertyChanged")).toMatchObject([
+      { tileIndex: tile.index, level: 1 },
+      { tileIndex: tile.index, level: 2 },
+    ]);
+  });
+
   it("商市欠款跨批清偿后，右栏报实际变卖所得和清偿后余银", async () => {
     const e = makeEngine(1, undefined, 999999);
     const asset = TREASURES.find(({ id }) => id === "hu")!;
@@ -405,15 +436,13 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     finishSetup(rescued);
     const rescuedPlayer = rescued.activePlayer;
     setCash(rescued, rescued.activeIndex, 0);
-    giveTreasure(rescued, rescued.activeIndex, [
-      ...rescuedPlayer.treasures,
-      { id: "t1", name: "宝", level: 5 },
-    ]);
+    const lychee = TREASURES.find(({ id }) => id === "lychee")!;
+    giveTreasure(rescued, rescued.activeIndex, [lychee]);
     rescued.payOrLiquidate(rescuedPlayer, null, 500);
     const sellEvents = stepEvents(rescued, () =>
       rescued.submitCommand({
         type: "confirmBankruptcySettle",
-        assets: [{ kind: "treasure", id: "t1" }],
+        assets: [{ kind: "treasure", id: lychee.id }],
       }),
     );
     expect(sellEvents).toContainEqual(expect.objectContaining({ kind: "cashDelta", amount: 600 }));
@@ -421,7 +450,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const capTile = e.board.at(p.capitalIndex);
-    p.cash = 0;
+    setCash(e, e.activeIndex, 0);
     e.payOrLiquidate(p, null, 500);
     const settleEvents = stepEvents(e, () => e.submitCommand({ type: "declareBankruptcy" }));
     expect(p.isBankrupt).toBe(true);
@@ -436,17 +465,15 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       expect(pc.levelChanged).toBe(false);
     }
     expect(settleEvents.some((ev) => ev.kind === "sound" && ev.event === "bankrupt")).toBe(false);
-    // S7 破产仪式(#513):playerBankrupt → bankruptCeremony(倒旗/墨渍/撒币三拍由
-    // sink 编排，三音随拍发起)。
-    const ceremony = settleEvents.find((ev) => ev.kind === "bankruptCeremony");
-    expect(ceremony).toBeDefined();
-    if (ceremony?.kind === "bankruptCeremony") {
-      expect(ceremony.playerId).toBe(p.id);
-      const pos = e.board.positionOf(p.position);
-      expect(ceremony.x).toBe(pos.x);
-      expect(ceremony.y).toBe(pos.y);
-    }
-    expect(settleEvents.at(-1)).toEqual(ceremony);
+    const pos = e.board.positionOf(p.position);
+    expect(settleEvents.at(-1)).toEqual({
+      kind: "bankruptCeremony",
+      playerId: p.id,
+      guohao: p.guohao,
+      colorIndex: p.colorIndex,
+      x: pos.x + TOKEN_SLOT_OFFSETS[0].x,
+      y: pos.y + TOKEN_SLOT_OFFSETS[0].y,
+    });
   });
 
   it("浮字事件携带提取期解析的逻辑坐标(锚玩家位置)", () => {
@@ -494,6 +521,8 @@ describe("事件→动效映射表(合成批)", () => {
         },
         {
           kind: "propertyDamaged",
+          sourceSeat: 1,
+          previousBurning: { sourceSeat: 1, marks: 1, progress: 2, ignitedTurn: 1 },
           seat: 0,
           round: 2,
           turn: 4,
@@ -515,6 +544,10 @@ describe("事件→动效映射表(合成批)", () => {
     );
     expect(sink.calls).toMatchObject([
       {
+        op: "siege",
+        frame: { stage: "shield", loss: { beforeShield: 5, shield: 4, defense: 20, rewards: [] } },
+      },
+      {
         op: "citySettlement",
         readout: [
           {
@@ -533,8 +566,16 @@ describe("事件→动效映射表(合成批)", () => {
     const e = E();
     const out = synth(e, [
       { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: -200, reason: "stock" },
-      { kind: "diceRolled", seat: 1, round: 1, turn: 2, die: 3 },
-      { kind: "cashChanged", seat: 1, round: 1, turn: 2, delta: 300, reason: "supply" },
+      { kind: "diceRolled", seat: 1, round: 1, turn: 2, die: 3, totalSteps: 3 },
+      {
+        kind: "cashChanged",
+        seat: 1,
+        round: 1,
+        turn: 2,
+        delta: 300,
+        cashAfter: 700,
+        reason: "supply",
+      },
     ]);
     const pos1 = e.board.positionOf(e.players[1].position);
     const sink = createMemorySink();
@@ -548,18 +589,18 @@ describe("事件→动效映射表(合成批)", () => {
       { op: "sound", event: "diceLand" },
       { op: "coinRain", ...pos1 },
       {
+        op: "cashFly",
+        playerId: e.players[1].id,
+        amount: 300,
+        ...pos1,
+        arrivalCues: [{ event: "coin", supply: { seat: 1, amount: 300, cashBefore: 400 } }],
+      },
+      {
         op: "citySettlement",
         readout: [
           { kind: "landingCash", reason: "stock", seat: 0, amount: -200 },
           { kind: "landingCash", reason: "supply", seat: 1, amount: 300 },
         ],
-      },
-      {
-        op: "cashFly",
-        playerId: e.players[1].id,
-        amount: 300,
-        ...pos1,
-        arrivalCues: [{ event: "coin" }],
       },
     ]);
   });
@@ -652,8 +693,10 @@ describe("事件→动效映射表(合成批)", () => {
       {
         kind: "bankruptCeremony",
         playerId: e.players[1].id,
-        x: e.board.positionOf(e.players[1].position).x,
-        y: e.board.positionOf(e.players[1].position).y,
+        guohao: "蜀",
+        colorIndex: e.players[1].colorIndex,
+        x: e.board.positionOf(e.players[1].position).x + TOKEN_SLOT_OFFSETS[1].x,
+        y: e.board.positionOf(e.players[1].position).y + TOKEN_SLOT_OFFSETS[1].y,
       },
     ]);
     expect(
@@ -663,57 +706,46 @@ describe("事件→动效映射表(合成批)", () => {
     ).toEqual([]);
   });
 
-  it("capitalSelected:筑章 + 建城宣告(易主维度);assetLiquidated(property):浮字 + 回无主宣告", () => {
+  it("确认建都只给本席的实际都城钤筑章，其他席只见公开归属", async () => {
     const e = E();
-    const cap = e.players[0].capitalIndex;
-    const capProp = e.board.at(cap).propertyId;
-    // 直译按提取时刻引擎态解析归属:先落持有(建城后玩家 0 持有都城)
-    e.players[0].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: capProp,
-      group: "g",
-      level: 1,
-      maxLevel: 4,
-      defense: 40,
+    e.beginCapitalSelection();
+    const seat = e.currentSetupPlayerIndex;
+    const cap = e.offeredCapitals[1];
+    expect(e.pickCapital(seat, cap).ok).toBe(true);
+    const watch = async (viewer: number) => {
+      const sink = createMemorySink();
+      await present(extractBatchEvents(e, e.gameEvents, undefined, viewer), sink);
+      return sink.calls;
+    };
+    const other = await watch(1 - seat);
+    expect(other.filter((call) => call.op === "seal")).toEqual([]);
+    expect(other.find((call) => call.op === "announceTile")).toMatchObject({
+      tileIndex: cap,
+      ownerChanged: true,
+      levelChanged: false,
+      ownerColorIndex: e.players[seat].colorIndex,
     });
-    const out = synth(e, [
+    const own = await watch(seat);
+    expect(own.filter((call) => call.op === "seal")).toEqual([
       {
-        kind: "capitalSelected",
-        seat: 0,
-        round: 0,
-        turn: 0,
+        op: "seal",
         tileIndex: cap,
-        propertyId: capProp,
-        cost: 100,
-        holding: e.players[0].properties[0],
+        ...e.board.positionOf(cap),
+        char: "筑",
+        sound: "stamp",
       },
     ]);
-    const capPos = e.board.positionOf(cap);
-    expect(out[0]).toEqual({
-      kind: "sealStamped",
-      tileIndex: cap,
-      x: capPos.x,
-      y: capPos.y,
-      char: "筑",
-      sound: "stamp",
-    });
-    if (out[1].kind === "propertyChanged") {
-      expect(out[1].ownerChanged).toBe(true);
-      expect(out[1].levelChanged).toBe(false);
-      expect(out[1].ownerColorIndex).toBe(0);
-    } else {
-      throw new Error("capitalSelected 应产建城宣告");
-    }
-    // 变卖:持有离手(回无主),直译按无归属解析。
-    e.players[0].properties = [];
+  });
+
+  it("变卖城池后显示所得与回无主宣告", () => {
+    const e = E();
     const out2 = synth(e, [
       {
         kind: "assetLiquidated",
         seat: 0,
         round: 1,
         turn: 1,
-        asset: { kind: "property", id: capProp },
+        asset: { kind: "property", id: "prop-jinyang" },
         amount: 200,
       },
     ]);
@@ -736,7 +768,7 @@ describe("事件→动效映射表(合成批)", () => {
       pre,
       null,
       cursors,
-      { seat: 0, turn: 1, die: 4, tileIndex: pre[0] },
+      { seat: 0, turn: 1, die: 4, tileIndex: pre[0], totalSteps: 4, walked: 1 },
     );
     expect(events).toEqual([]);
     expect(cursors.marchInspection).toBeNull();
@@ -1082,14 +1114,13 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
   });
 });
 
-// ─────────────── 大胜负震屏判定(#639 评审必修:行为断言取代时长表近恒真档)───────────────
-describe("isBlowout(拼点大胜负震屏判定:|a−b| ≥ DUEL.blowoutMargin,判词拍消费)", () => {
-  it("点差 3(恰等 margin)=震屏;方向无关", () => {
+describe("大胜签面按实际拼点差分级", () => {
+  it("相差三点，顺序不影响大胜判定", () => {
     expect(isBlowout(6, 3)).toBe(true);
     expect(isBlowout(3, 6)).toBe(true);
   });
 
-  it("点差 2(不足 margin)=不震", () => {
+  it("相差两点沿用普通判词", () => {
     expect(isBlowout(5, 3)).toBe(false);
     expect(isBlowout(3, 5)).toBe(false);
   });
@@ -1305,9 +1336,9 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const sink = createMemorySink();
     await present(
       [
-        // 连续进账(合并批常态):成交 +300 与补给 +200 紧邻并一枚,出账 −100 不进账本
+        // 同源进账 +300 与 +200 紧邻并一枚，出账 −100 不进账本。
         { kind: "cashDelta", playerId: "p1", amount: 300, x: 1, y: 1, atTile: 0 },
-        { kind: "supplyRain", playerId: "p1", amount: 200, x: 3, y: 4, atTile: 1 },
+        { kind: "cashDelta", playerId: "p1", amount: 200, x: 3, y: 4, atTile: 1 },
         { kind: "cashDelta", playerId: "p1", amount: -100, x: 5, y: 6, atTile: 2 },
       ],
       sink,
@@ -1353,13 +1384,13 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     await present(
       [
         { kind: "landPulse", tileIndex: 3, x: 30, y: 40 },
-        { kind: "bankruptCeremony", playerId: "p1", x: 3, y: 4 },
+        { kind: "bankruptCeremony", playerId: "p1", guohao: "魏", colorIndex: 0, x: 3, y: 4 },
       ],
       sink,
     );
     expect(sink.calls).toEqual([
       { op: "landPulse", x: 30, y: 40 },
-      { op: "bankruptCeremony", playerId: "p1", x: 3, y: 4 },
+      { op: "bankruptCeremony", playerId: "p1", guohao: "魏", colorIndex: 0, x: 3, y: 4 },
     ]);
   });
 
@@ -1389,7 +1420,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         ],
         winnerSeat: 0,
       },
-      { op: "seal", x: 1, y: 2, char: "得", tone: "gold", sound: null },
+      { op: "seal", tileIndex: 0, x: 1, y: 2, char: "得", tone: "gold", sound: null },
       { op: "sound", event: "pay" },
     ]);
   });
@@ -1757,24 +1788,81 @@ describe("remainingMarchPath(反应窗余段行军截短,#281 拦停/续走)", (
 });
 
 // ─────────────── 技能演出直译(#850:UI二轮19)───────────────
-describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签", () => {
-  it("skillActivated:施法者 token 金圈一拍(landPulse 通道,锚当下格)在前 + 施展浮字升档(cast 档,玩家色提取烤定)", () => {
+describe("技能演出", () => {
+  it("火攻确认后才公开技能牌，合批行军不改变出技时的来源和目标", () => {
     const e = makeEngine(3);
     finishSetup(e);
     const user = e.activePlayer;
     e.gainSkill(e.activeIndex, "huogong");
-    e.turnPhase = "AwaitingJinnang";
-    beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
-    const enemy = e.players[1 - e.activeIndex].capitalIndex;
-    placePlayer(e, e.activeIndex, enemy);
-    e.resolveSkill("huogong");
-    const out = stepEvents(e, () => e.resolveSkill("huogong", [enemy]));
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    const seat = e.activeIndex;
+    const enemy = e.players[1 - seat].capitalIndex;
+    const source = (enemy + 1) % MAP.board.count;
+    placePlayer(e, seat, source);
+    const skill = { type: "useSkill", skillId: "huogong" } as const;
+    expect(kinds(stepEvents(e, () => e.submitCommand(skill)))).not.toContain("publicCards");
+    const positions = e.players.map(({ position }) => position);
+    e.submitCommand({ ...skill, targets: [enemy] });
+    const activation = [...e.gameEvents];
+    pinDice(e, "march", [1]);
+    e.submitCommand({ type: "rollAndMove" });
+    expect(user.position).not.toBe(source);
+    const out = extractBatchEvents(e, [...activation, ...e.gameEvents], positions);
     const pulse = out.find((event) => event.kind === "landPulse");
-    expect(pulse?.tileIndex).toBe(user.position);
+    expect(pulse?.tileIndex).toBe(source);
+    expect(out.find((event) => event.kind === "publicCards")).toMatchObject({
+      table: { kind: "skill", root: { seat, skillId: "huogong" } },
+      strike: {
+        seat,
+        tileIndex: enemy,
+        from: out.find((event) => event.kind === "tokenMoved")!.start.position,
+        to: MAP.board.positionOf(enemy),
+      },
+    });
     expect(noticeTexts(out)).toContain(`${user.guohao} 发动「火攻」`);
   });
 
-  it("skillFired:token 侧技名小签(tag 档)先行——疾行随 rollAndMove 批产出,提取序=小签→骰子(播放侧 overlay 互斥延后归 orchestrator,提取不摆)", () => {
+  it("连续两次横征分别归账，处变不惊随本次实收亮起，恢复后旧铜钱不再触发", async () => {
+    const e = makeEngine(7);
+    finishSetup(e);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["横征暴敛", "横征暴敛"]);
+    e.gainSkill(1, "chubianbujing");
+    const play = () => {
+      e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+      return [...e.gameEvents];
+    };
+    const events = extractBatchEvents(e, [...play(), ...play()]);
+    const sink = createEngineSink();
+    const sounds = recordAudio();
+    const clock = withGlobal(globalThis).install({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+    });
+    try {
+      const playback = present(events, sink);
+      await clock.runAllAsync();
+      await playback;
+      const fx = useFxStore.getState();
+      const skills = fx.cashFlies.filter(({ playerId }) => playerId === e.players[1].id);
+      expect(skills.map(({ amount }) => amount)).toEqual([10, 10]);
+      expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
+      fx.removeCashFly(skills[0].id)!.onArrival!();
+      expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+        skillId: "chubianbujing",
+        cash: 10,
+      });
+      sink.discardCashFlights();
+      resetFxOrchestration();
+      skills[1].onArrival!();
+      expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
+      expect(sounds).toEqual(["coin"]);
+    } finally {
+      clock.uninstall();
+      setAudio(null);
+    }
+  });
+
+  it("疾行随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;
@@ -1790,10 +1878,13 @@ describe("技能演出补课(#850):施展金圈+升档浮字/被动技名小签"
     });
     expect(target).toBeDefined();
     const seat = e.players.indexOf(mover);
-    const t = testEngine(e);
-    t.place(seat, target!.index);
-    beginGameEventBatch(e); // 开新批:直译只吃本转移(vocab 测试同款批界)
-    const out = stepEvents(e, () => e.rollAndMove());
+    placePlayer(e, seat, target!.index);
+    const out = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
+    await present(out, createMemorySink());
+    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+      skillId: "jixing",
+      march: { die, totalSteps: steps },
+    });
     const roll = out.findIndex((event) => event.kind === "diceRolled");
     const notice = out.findIndex((event) => event.kind === "citySettlement");
     expect(notice).toBeGreaterThanOrEqual(0);

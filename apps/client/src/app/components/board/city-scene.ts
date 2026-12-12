@@ -89,8 +89,8 @@ export function cityAccessibleDescription(
   if (isSeatHolding) parts.push("当前所选席位名下城池");
   if (firePreview !== null && isCityPicked) parts.push("火源");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
-  if (firePreview === "affected") parts.push("将受火焰伤害");
-  if (firePreview === "own") parts.push("己城将受火焰伤害");
+  if (firePreview === "affected") parts.push("火焰影响范围");
+  if (firePreview === "own") parts.push("波及出牌者己城");
   if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("行军暂驻，等待拦检");

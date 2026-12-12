@@ -218,25 +218,30 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     );
     // 同步入队 K 批:第 k 块出队时 gap = K-k+1(主尺机器时间)。连超长度 = K-gapBatches+1,
     // 须 ≥ consecutiveForSnap → K ≥ gapBatches+consecutiveForSnap(#730 再定标后 5+6=11):
-    // 块 1..6 连续超线(第 6 块吸附),其后落回线下(浮字照播);
+    // 第 N 块吸附至当前局面，末笔收入应当留回执，不可再从过期批起飞。
     // 行军只挂 1/2/N 三块:吸附块的锚定会话必须被收回(不收回 = 棋子冻结起点挂金边)
     const K = LAG.gapBatches + LAG.consecutiveForSnap;
     const countersBefore = { ...catchupCounters };
+    const amounts = Array.from({ length: K }, (_, i) => (i === K - 1 ? 100 : -(i + 1)));
     enqueueBatches(
       fx,
-      Array.from({ length: K }, (_, i) =>
-        presentableBatch(e, (i + 1) % 2, -(i + 1), [1, 2, LAG.consecutiveForSnap].includes(i + 1)),
+      amounts.map((amount, i) =>
+        presentableBatch(e, (i + 1) % 2, amount, [1, 2, LAG.consecutiveForSnap].includes(i + 1)),
       ),
     );
     expect(useFxStore.getState().marching.size).toBeGreaterThan(0); // 锚定先行(play 拍)
     await drain(fx);
     expect(useFxStore.getState().marching.size).toBe(0);
-    expect(receiptAmounts()).toEqual(Array.from({ length: K }, (_, i) => -(i + 1)));
+    expect(receiptAmounts()).toEqual(amounts);
+    expect(useFxStore.getState().cashFlies).toEqual([]);
     // 诊断桥计数随判定推进(端到端:出队点判档真发生)
     expect(catchupCounters.snapBatches).toBe(countersBefore.snapBatches + 1);
     expect(catchupCounters.catchupBatches).toBe(
-      countersBefore.catchupBatches + LAG.consecutiveForSnap,
+      countersBefore.catchupBatches + LAG.consecutiveForSnap - 1,
     );
+    enqueueBatches(fx, [presentableBatch(e, 0, 25, false)]);
+    await drain(fx);
+    expect(useFxStore.getState().cashFlies.map((fly) => fly.amount)).toEqual([25]);
   });
 
   it("浅积压不升档:单批演出全量照播(判据不误触发)", async () => {

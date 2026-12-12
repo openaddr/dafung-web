@@ -2,6 +2,7 @@ import type { GameEngine } from "./authority";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import { CITY_BURN_TURNS } from "./constants";
 import { setCityBurning, settleBurningDamage } from "./defense";
+import { recordBurningCash } from "./match-statistics";
 import { findHolding } from "./player";
 
 /** 当前城的结算完成后，再读取后一格的归属与燃烧。 */
@@ -20,6 +21,7 @@ export function settleCityBurning(g: GameEngine): void {
     } else {
       const settlement = settleBurningDamage(g, owner, propertyId, burning);
       settleCityDamageMoments(g, ownerSeat, settlement);
+      recordBurningCash(g, ownerSeat, settlement);
     }
   }
 }

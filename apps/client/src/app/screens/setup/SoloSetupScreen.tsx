@@ -101,22 +101,26 @@ export function SoloSetupScreen({
           <h1 className="su-title font-title">单机模式</h1>
         </header>
 
-        <div className="su-card note-card scroll-anim-unroll">
+        <div className="su-card note-card">
           <div className="su-content">
             <section className="su-column su-config" aria-label="对局配置">
               <h2 className="su-section-title">对局配置</h2>
 
               <div className="su-config-row">
                 <span className="text-paper-dim">地图</span>
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span data-testid={TID.currentMapName} className="min-w-0 wrap-anywhere">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    key={currentMap}
+                    data-testid={TID.currentMapName}
+                    className="setup-readout min-w-0 flex-1 wrap-anywhere"
+                  >
                     {mapName}
                   </span>
                   <Button
                     aria-label="更换地图"
                     data-testid={TID.selectMap}
                     onClick={() => setShowMapSelect(true)}
-                    className="su-secondary note-btn font-brush"
+                    className="su-secondary note-btn shrink-0 font-brush"
                   >
                     更换
                   </Button>

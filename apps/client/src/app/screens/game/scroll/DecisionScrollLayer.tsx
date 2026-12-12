@@ -27,7 +27,6 @@ interface DecisionScrollLayerProps {
   seatBoard: SeatBoard;
   players: GameSnapshot["players"];
   interactive: boolean;
-  bankruptcyReady: boolean;
   act: (intent: SeatIntent) => SeatIntentResult;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
@@ -38,37 +37,45 @@ export function DecisionScrollLayer({
   seatBoard,
   players,
   interactive,
-  bankruptcyReady,
   act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
   const { snapshot, seat } = seatView;
   const scrollDecisionPoint = scrollDecision?.decisionPoint ?? null;
-  const restarting = useRef(false);
+  const restarting = useRef<"idle" | "saving" | "leaving">("idle");
   const victoryPreludePending = useFxStore(
     ({ victoryPresentation }) =>
       victoryPresentation?.phase === "prelude" && victoryPresentation.gameId === snapshot.gameId,
   );
   const [restartError, setRestartError] = useState<string | null>(null);
+  const { gameId } = snapshot;
+  const leave = useCallback(() => {
+    if (restarting.current !== "saving" || getController()?.seatSnapshot?.gameId !== gameId) return;
+    restarting.current = "leaving";
+    location.reload();
+  }, [gameId]);
   const restartGame = useCallback(() => {
-    if (restarting.current) return;
-    restarting.current = true;
-    const { gameId } = snapshot;
+    const controller = getController();
+    if (restarting.current !== "idle" || controller?.seatSnapshot?.gameId !== gameId) return;
+    restarting.current = "saving";
+    // 落印可能还未结束。先撤旧局的演出队列、回调和余音，再等本局归档。
+    controller.discardPresentation();
+    useFxStore.getState().resetFx();
     void (async () => {
       const captureFailure = await checkpointGameDiagnostics(gameId).then(
         () => null,
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
       );
       const failures = await waitForGameArchive(gameId);
-      if (getController()?.seatSnapshot?.gameId !== gameId) return;
+      if (getController() !== controller || controller.seatSnapshot?.gameId !== gameId) return;
       const messages = failures.map(gameArchiveFailureText);
       if (captureFailure !== null && !failures.some((failure) => failure.kind === "capture")) {
         messages.push(gameArchiveFailureText({ kind: "capture", message: captureFailure }));
       }
-      if (messages.length === 0) location.reload();
+      if (messages.length === 0) leave();
       else setRestartError(messages.join("；"));
     })();
-  }, [snapshot.gameId]);
+  }, [gameId, leave]);
 
   const child = (() => {
     if (snapshot.phase === "GameOver") {
@@ -104,7 +111,6 @@ export function DecisionScrollLayer({
     };
     switch (scrollDecision.kind) {
       case "bankruptcy":
-        if (!bankruptcyReady) return null;
         return (
           <BankruptcyScroll
             {...controls}
@@ -156,9 +162,9 @@ export function DecisionScrollLayer({
           confirmLabel="继续再战"
           cancelLabel="返回终局"
           danger
-          onConfirm={() => location.reload()}
+          onConfirm={leave}
           onCancel={() => {
-            restarting.current = false;
+            restarting.current = "idle";
             setRestartError(null);
           }}
         >

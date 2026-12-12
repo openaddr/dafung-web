@@ -64,9 +64,7 @@ it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后�
           board={board}
           seatBoard={seatBoard}
           announcedCities={
-            table?.kind === "jinnang" && table.targets.kind === "city"
-              ? { kind: "fire", ids: table.targets.ids }
-              : undefined
+            table?.kind === "jinnang" && table.targets.kind === "city" ? table.targets : undefined
           }
           inspectionTile={table?.kind === "inspection" ? table.tileIndex : undefined}
         />,
@@ -84,11 +82,14 @@ it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后�
     const pendingFire = "火烧连营待结算";
     expect(game.submitCommand(play)).toBeUndefined();
     expect(game.submitCommand({ ...play, targets: [0] })).toBeUndefined();
+    expectMarkedCities(0, "火源", ["洛阳"]);
     expectMarkedCities(0, pendingFire, ["虎牢关", "开封"]);
     expectMarkedCities(1, pendingFire, ["虎牢关", "开封"]);
     expect(game.respondReaction(1, true, "识破诡计", 0)).toBeUndefined();
+    expectMarkedCities(0, "火源", ["洛阳"]);
     expectMarkedCities(0, pendingFire, ["虎牢关", "开封"]);
     expect(game.respondReaction(0, true, "识破诡计", 0)).toBeUndefined();
+    expectMarkedCities(0, "火源", []);
     expectMarkedCities(0, pendingFire, []);
 
     const pendingInspection = "行军暂驻，等待拦检";

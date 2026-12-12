@@ -4,6 +4,77 @@
   gap: 8px;
 }
 
+.public-card-slot.exploration-slot {
+  --match-card-width: var(--face-width);
+  width: min(208px, 100cqw);
+  height: auto;
+  padding: 4px 8px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-gold-deep);
+  border-radius: 5px;
+  color: var(--color-paper);
+  font: 13px/1.28 var(--font-wenkai);
+  box-shadow: var(--ink-shadow-sm);
+}
+
+.exploration-slot .treasure-exploration {
+  align-items: center;
+  justify-content: center;
+}
+
+.explorer-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 2px;
+  font: 16px/1 var(--font-brush);
+}
+
+.exploration-flight {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .exploration-slot[data-reveal] {
+    animation: exploration-reveal var(--ease-out);
+  }
+
+  .exploration-flight {
+    animation: exploration-gain var(--ease-in) both;
+  }
+}
+
+@keyframes exploration-reveal {
+  0% {
+    opacity: 0.65;
+    transform: translateY(-4px);
+  }
+  22%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes exploration-gain {
+  0%,
+  55% {
+    opacity: 0;
+  }
+  56% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.35);
+  }
+}
+
 .treasure-exploration-reading {
   display: grid;
   gap: 3px;

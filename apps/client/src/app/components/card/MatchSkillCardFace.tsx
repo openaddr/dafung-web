@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import type { SkillDef } from "@dafung/core/engine/skills";
 import { useGameStore } from "@app/store/gameStore";
 import { MatchCardFrame } from "./MatchCardFrame";
@@ -16,7 +16,8 @@ export function MatchSkillCardFace({
   skill,
   cooldownLeft = 0,
   size,
-}: SkillCardProps & { size?: "standard" | "detail" }) {
+  children,
+}: SkillCardProps & { size?: "standard" | "detail"; children?: ReactNode }) {
   const artwork = skillCardArt(skill.id);
   const [failedArtworkUrl, setFailedArtworkUrl] = useState<string | null>(null);
   if (typeof skill.desc !== "string" || skill.desc.trim() === "")
@@ -36,6 +37,7 @@ export function MatchSkillCardFace({
     <MatchCardFrame
       name={skill.name}
       size={size}
+      style={{ "--characters": skill.name.length } as CSSProperties}
       className="match-skill-card"
       corner={skillCategoryLabel(skill)}
       art={
@@ -70,6 +72,7 @@ export function MatchSkillCardFace({
           </span>
         </span>
       )}
+      {children}
     </MatchCardFrame>
   );
 }

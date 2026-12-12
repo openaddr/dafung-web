@@ -486,7 +486,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       if (roundDraft === null) return unavailable("本席当前没有待选技能");
       if (!roundDraft.candidates.some((candidate) => candidate.id === intent.skillId))
         return unavailable("本轮本席没有此候选技能");
-      this.selectedRoundSkillId = intent.skillId;
+      this.selectedRoundSkillId =
+        roundDraft.selectedSkillId === intent.skillId ? null : intent.skillId;
       this.publish(state);
       return { status: "draft" };
     }
@@ -524,7 +525,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       if (skillSwap === null || skillSwap.newSkillId === null) return unavailable("请先选择新技能");
       if (!skillSwap.held.some(({ id }) => id === intent.skillId))
         return unavailable("请选择自己当前持有的技能");
-      this.oldSwapSkill = intent.skillId;
+      this.oldSwapSkill = skillSwap.oldSkillId === intent.skillId ? null : intent.skillId;
       this.publish(state);
       return { status: "draft" };
     }

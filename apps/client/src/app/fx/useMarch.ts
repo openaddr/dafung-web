@@ -5,7 +5,7 @@
 // transform,连棋盘对象都不摸(FxSink 签名已编译期禁引擎)。
 // 单写者(ADR-0029 不变量②/#609):每枚棋子的视觉位置同一时刻只有一个写入者,归属
 // 单位 = per-id 行军会话(sessions:棋子 id → 会话)。会话持令牌与待播段队列:
-//   - 同批或同一次行军的拦检余段：追加进同一会话，保留已在播放的驿道。
+//   - 同批多段追加进同一会话。拦检放行跨批时从暂驻城直切续走。
 //   - 跨批新行军 = 顶替:旧会话令牌随 Map 覆写作废,旧动画在段边界因身份比对失败
 //     自终止,新会话直切到自己的出发槽位(禁 glide);
 //   - 边界(abandonMarch/abandonAllMarches/resetFx)按 id 作废会话。
@@ -19,14 +19,50 @@
 // 动画本体命令式:直接改 data-token-player 包装节点的 style.transform +
 // transitionDuration(CSS transition 见 board.css .bv-token);HTML transform 过渡由
 // 合成器插值,主线程只在段边界参与(ADR-0042 迁层动机)。
-import type { BoardPos } from "@dafung/core/engine/board";
+import type { Board, BoardPos } from "@dafung/core/engine/board";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { useFxStore } from "./fxStore";
 import { delay, FX, MARCH, nextFrame } from "./timings";
 import type { MarchCues, MarchSegmentFrames, MarchStart } from "./presentation";
+import { lastMarchRoad, marchInspectionOf } from "./presentation";
 import { LINE_PAINT, pathEffectBox, placeEffectViewport } from "./effect-viewport";
 
 /** 行军接管中的棋子当前坐标(逻辑系)。只在 beginMarch/帧推进时写入,被 TokenLayer 读取。 */
 export const marchPos = new Map<string, { x: number; y: number }>();
+
+/** 摘要只还原仍有效的暂驻或已走末段。没有行军会话，也不派发落地效果。 */
+export function restoreMarch(snapshot: SeatSnapshot, board: Board): void {
+  const path = snapshot.lastMove;
+  if (snapshot.phase !== "Playing" || path === null) return;
+  const origin = board.positionOf(path.from);
+  const inspection = marchInspectionOf(snapshot);
+  if (inspection !== null) {
+    const { guohao, colorIndex } = snapshot.players[inspection.seat];
+    useFxStore.getState().setMarchReadout({
+      ...inspection,
+      stage: "inspection",
+      guohao,
+      colorIndex,
+      cityName: board.at(inspection.tileIndex).name,
+      origin,
+      passedDraws: [],
+    });
+    return;
+  }
+  if (snapshot.pendingReaction !== null) return;
+  // 各席都城互异。破产离场后不再为该棋留印。
+  const seat = snapshot.players.findIndex((p) => p.capitalIndex === path.capitalIndex);
+  if (seat < 0 || snapshot.players[seat].isBankrupt) return;
+  useFxStore.setState({
+    marchArrival: {
+      stage: "restored",
+      seat,
+      origin,
+      tileIndex: path.landIndex,
+      lastRoad: lastMarchRoad(board, path),
+    },
+  });
+}
 
 // ── per-id 行军会话(单写者归属单位,#609)──
 /** 会话:令牌 = 对象身份(sessions.get(id) === session 即在册),段队列 = 同批追加的
@@ -34,6 +70,7 @@ export const marchPos = new Map<string, { x: number; y: number }>();
  *  不挂墙钟(ADR-0029 §2)。 */
 interface MarchSession {
   batch: number;
+  pendingDraws: number;
   turn: number | undefined;
   segments: Array<readonly MarchSegmentFrames[]>;
   startTile: number | undefined;
@@ -46,6 +83,19 @@ let marchBatch = 0;
  *  落定 = 播完/追帧放完/吸附或边界作废任一路径删会话后,即查即否。 */
 export function isMarching(playerId: string): boolean {
   return sessions.has(playerId);
+}
+
+/** 非行军棋子没有待揭晓的摸牌。 */
+export function usePendingMarchDraws(playerId: string): number {
+  return useFxStore(({ marching }) => {
+    if (!marching.has(playerId)) return 0;
+    return sessions.get(playerId)!.pendingDraws;
+  });
+}
+
+/** 同席可能有多个历史回合，只有已接管且尚未落定的这一回合要暂藏落点。 */
+export function marchTurn(playerId: string): number | undefined {
+  return sessions.get(playerId)?.turn;
 }
 
 /** 棋子启程前仍占出发格的槽位。 */
@@ -92,8 +142,9 @@ function cutTokenTo(moverId: string, start: { x: number; y: number }): void {
   if (token == null) return;
   token.style.transition = "none";
   token.style.transform = `translate(${start.x}px, ${start.y}px)`;
+  const owner = sessions.get(moverId);
   void nextFrame().then(() => {
-    if (token.isConnected) token.style.transition = "";
+    if (token.isConnected && sessions.get(moverId) === owner) token.style.transition = "";
   });
 }
 
@@ -109,33 +160,33 @@ function releaseTokenCut(moverId: string): void {
   if (token == null) return;
   token.style.transitionDuration = "";
   token.style.transition = "none";
+  const owner = sessions.get(moverId);
   void nextFrame().then(() => {
-    if (token.isConnected) token.style.transition = "";
+    if (token.isConnected && sessions.get(moverId) === owner) token.style.transition = "";
   });
 }
 
 /** 命令提交后、sync 渲染前调用(生产入口 = anchorMarches 经 sink.marchBegin):把
  *  mover 放进接管集并锚在提取时烤好的出发槽位。
- *  同批或同一次行军的拦检余段继续排队。新批开启另一场行军时直切到新起点。 */
+ *  同批的余段继续排队。新批直切到该段起点，放行时也不补走旧路。 */
 export function beginMarch(
   moverId: string,
   keyframes: readonly MarchSegmentFrames[],
   start: MarchStart,
 ): void {
   const existing = sessions.get(moverId);
-  if (
-    existing != null &&
-    (existing.batch === marchBatch || (start.turn !== undefined && existing.turn === start.turn))
-  ) {
-    existing.batch = marchBatch;
+  const { pendingDraws = 0 } = start;
+  if (existing?.batch === marchBatch) {
     existing.turn = start.turn;
     existing.segments.push(keyframes);
+    existing.pendingDraws += pendingDraws;
     return;
   }
   sessions.set(moverId, {
     batch: marchBatch,
     turn: start.turn,
     segments: [keyframes],
+    pendingDraws,
     startTile: start.tileIndex,
   });
   marchPos.set(moverId, { ...start.position });
@@ -191,6 +242,10 @@ export async function animateMove(
   const session = sessions.get(moverId);
   if (session == null || !session.segments.includes(keyframes)) return;
   const alive = (): boolean => sessions.get(moverId) === session;
+  const leaveCity = (segment: MarchSegmentFrames) => {
+    if (segment.cityDraw !== undefined) session.pendingDraws -= segment.cityDraw.count;
+    cues?.depart(segment);
+  };
   /** 会话收尾判据:本段 = 段队列末段才收会话;非末段保持接管,衔接同会话下一段。 */
   const endIfLast = (): void => {
     if (session.segments[session.segments.length - 1] !== keyframes) return;
@@ -199,17 +254,21 @@ export async function animateMove(
   const depart = (): void => {
     if (session.startTile === undefined) return;
     session.startTile = undefined;
-    // 棋子层随行军接管集刷新，出发格与目的格在启程时重新排槽。
+    // 离开第一段后才让同城棋子重新排槽，略收时留在原位。
     useFxStore.setState(({ marching }) => ({ marching: new Set(marching) }));
   };
-  // 无 DOM 运行时(bun 单测):无渲染面可写,段簿记照走真实收尾语义。
-  if (typeof document === "undefined") {
+  // 减少动态效果保留读数与落位，不等渲染帧，也不启动逐格过渡。
+  if (
+    typeof document === "undefined" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     depart();
     for (const [index, segment] of keyframes.entries()) {
-      cues?.depart(segment);
+      leaveCity(segment);
       cues?.arrive(index);
     }
     endIfLast();
+    if (!sessions.has(moverId)) releaseTokenCut(moverId);
     return;
   }
   // 等 React 把「跳过声明式定位 + marchPos 起点」渲染出来,再拿节点开始动画。
@@ -220,7 +279,6 @@ export async function animateMove(
     return;
   }
   token.style.transition = ""; // 锚定直切的内联豁免到此为止,逐帧过渡交还动画
-  depart();
   /** 单帧推进:设置 transitionDuration → 写 transform(命令式)→ 同步 marchPos(供重渲对齐)。
    *  返回本帧结束后动画是否仍存活(会话身份比对:C5 取消/顶替即止)。 */
   const step = async (x: number, y: number): Promise<boolean> => {
@@ -234,13 +292,14 @@ export async function animateMove(
   };
 
   for (const [index, seg] of keyframes.entries()) {
-    cues?.depart(seg);
+    leaveCity(seg);
     for (let i = 1; i < seg.points.length; i++) {
       if (!(await step(seg.points[i].x, seg.points[i].y))) {
         endMarch(moverId, session); // 会话已死→幂等空转;节点失联→无接管可交接,收会话
         return;
       }
     }
+    if (index === 0) depart();
     highlightSegment(seg.flow);
     cues?.arrive(index);
   }
@@ -279,6 +338,7 @@ export function abandonMarch(moverId: string): void {
  *  ——「旧演出无因果意义」(ADR-0029 §2/③同族语义);与 #610 的清待播队列共用动作,
  *  本票只清会话,不动队列。 */
 export function abandonAllMarches(): void {
+  if (typeof document !== "undefined") document.getElementById("bv-flow")?.replaceChildren();
   // 迭代中只删当前 key(Map 语义安全),无需快照数组
   for (const id of sessions.keys()) abandonMarch(id);
 }

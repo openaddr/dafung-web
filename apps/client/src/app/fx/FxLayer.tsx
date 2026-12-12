@@ -11,17 +11,20 @@
 // 坐标换算只在起飞拍做一次——飞行全程 450ms 级,中途布局变化不重定向):
 //   ① 出牌窗聚光(开关态 fxStore.spotlight,HandRack 窗态选中挂摘);
 //   ② 金钱飞行归账(fxStore.cashFlies,进账铜钱从来源棋子格飞向席位格,抵达 bump)。
-// 席位现金 count-up 订阅(seat-cash.ts)也随本件挂载/卸载。
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { playerColor, rgba, Theme } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "@app/components/board/boardHost";
-import { TILE_SCALE } from "@app/components/board/city-scene";
+import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
+import { strikeFrames } from "./city-strike";
+import { CityStrikeMark } from "./CityStrikeMark";
+import { visiblePublicCards } from "./public-cards";
 import { useFxStore, type CashFlyFx, type SealFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
+import { BankruptcyExit } from "./BankruptcyExit";
 import {
   POINT_MOTION,
   LINE_PAINT,
@@ -34,8 +37,8 @@ import {
   type EffectBox,
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
-import { bumpSeatCash, startSeatCashCount } from "./seat-cash";
-import { FX } from "./timings";
+import { bumpSeatCash } from "./seat-cash";
+import { CITY_STRIKE, FX } from "./timings";
 import "./fx.css";
 
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
@@ -231,7 +234,7 @@ function Seal({ seal }: { seal: SealFx }) {
               className={`fx-svg-seal${seal.tone === "gold" ? " fx-svg-seal-gold" : ""}`}
               data-testid={TESTIDS.fxSeal(seal.char)}
               style={{
-                animationDuration: `${FX.sealSlamMs}ms, ${FX.sealLingerMs}ms`,
+                animationDuration: `${FX.sealSlamMs}ms, ${seal.lingerMs}ms`,
               }}
               onAnimationEnd={(event) => {
                 if (event.animationName === "fx-seal-slam") onLanding?.();
@@ -264,14 +267,35 @@ function Seal({ seal }: { seal: SealFx }) {
 export const BoardFxLayer = memo(function BoardFxLayer({
   svgRef,
   board,
+  cities,
 }: {
+  cities: readonly CityScene[];
   svgRef: React.RefObject<SVGSVGElement | null>;
   /** 底板数据(易主流光按 tileIndex 查世界落位;架构体检 B 批出底板)。 */
   board: import("@dafung/core/engine/board").Board;
 }) {
   const coinRains = useFxStore((s) => s.coinRains);
   const seals = useFxStore((s) => s.seals);
-  const jinnangLines = useFxStore((s) => s.jinnangLines);
+  // 牌与指示线一起让位给新窗，包括播放器还未追上的时段。
+  const live = useGameStore((s) =>
+    s.snapshot?.turnPhase === "AwaitingReaction" ? s.snapshot : null,
+  );
+  const current = useFxStore((s) =>
+    live === null ? null : visiblePublicCards(live, s.publicCards).frame,
+  );
+  const queuedLines = useFxStore((s) => s.jinnangLines);
+  const lines = live !== null && current === null ? [] : queuedLines;
+  const frame = useFxStore((s) =>
+    live !== null && current?.strike !== s.strike.frame?.strike ? null : s.strike.frame,
+  );
+  const strike = frame && frame.stage !== "source" && frame.stage !== "card" ? frame.strike : null;
+  const jinnangLines =
+    strike && strike.cardId !== null && frame?.stage !== "voided"
+      ? [
+          ...lines,
+          { id: "strike", x1: strike.from.x, y1: strike.from.y, x2: strike.to.x, y2: strike.to.y },
+        ]
+      : lines;
   const pulses = useFxStore((s) => s.pulses);
   const inkBlots = useFxStore((s) => s.inkBlots);
   const coinBursts = useFxStore((s) => s.coinBursts);
@@ -287,9 +311,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       <svg className="bv-fx-defs" width={0} height={0} aria-hidden="true">
         <defs>
           <radialGradient id="fx-ink-grad">
-            <stop offset="0%" stopColor="var(--color-paper)" stopOpacity="0.85" />
-            <stop offset="55%" stopColor="var(--color-paper)" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="var(--color-paper)" stopOpacity="0" />
+            <stop offset="0%" stopColor="var(--color-bg-deep)" stopOpacity="0.95" />
+            <stop offset="55%" stopColor="var(--color-bg-deep)" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="var(--color-bg-deep)" stopOpacity="0" />
           </radialGradient>
         </defs>
       </svg>
@@ -361,6 +385,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </FxViewport>
         );
       })}
+      <BankruptcyExit />
       {/* 破产仪式(S7):铭牌墨渍晕开 + 铜钱撒落(8–12 枚一次性径向抛散)。
           #885 时长收口:墨渍全长 FX.inkBloomMs 内联注入(清理窗 inkBlotMs 同通道);
           撒币错拍步长 FX.coinStaggerMs(c%4 三步封顶,随通道缩放)。 */}
@@ -409,10 +434,17 @@ export const BoardFxLayer = memo(function BoardFxLayer({
             与主线同拍同 keyframes 生长),g 上不再挂滤镜逐帧重跑。 */
         <FxViewport
           key={l.id}
-          className="fx-jline-fade"
+          className={
+            l.id === "strike"
+              ? frame?.stage === "target"
+                ? "fx-strike-line"
+                : "fx-strike-trace"
+              : "fx-jline-fade"
+          }
           box={jinnangEffectBox(l)}
           style={{
             animationDuration: `${FX.jinnangLineMs}ms`,
+            ["--fx-strike-grow" as string]: strike && `${CITY_STRIKE.line(strike.nearby)}ms`,
             ["--fx-jline-stroke" as string]: jline.stroke,
             ["--fx-jline-halo-stroke" as string]: jline.haloStroke,
             ["--fx-jline-feather-stroke" as string]: jline.featherStroke,
@@ -427,7 +459,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               x2={l.x2}
               y2={l.y2}
               pathLength={1}
-              style={{ animationDuration: `${FX.jinnangLineMs}ms` }}
+              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
             />
             <line
               className="fx-svg-jline-stroke"
@@ -437,7 +469,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               x2={l.x2}
               y2={l.y2}
               pathLength={1}
-              style={{ animationDuration: `${FX.jinnangLineMs}ms` }}
+              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
             />
             <circle className="fx-svg-jline-anchor" cx={l.x1} cy={l.y1} r={jline.anchorRadius} />
             <path
@@ -447,11 +479,41 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               transform={`translate(${l.x2} ${l.y2}) rotate(${
                 (Math.atan2(l.y2 - l.y1, l.x2 - l.x1) * 180) / Math.PI
               })`}
-              style={{ animationDuration: `${FX.jinnangLineMs}ms` }}
+              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
             />
           </g>
         </FxViewport>
       ))}
+      {frame &&
+        strike &&
+        frame.stage !== "voided" &&
+        strikeFrames(frame).map((city) => {
+          const { tileIndex, to } = city.strike;
+          const focus =
+            !frame.group ||
+            (city.strike === frame.strike &&
+              city.stage !== "defense" &&
+              city.stage !== "shield" &&
+              city.stage !== "paid");
+          return (
+            <Fragment key={tileIndex}>
+              <FxViewport box={pointCircleBox(to.x, to.y, 160)}>
+                <circle
+                  className="fx-strike-ring"
+                  data-stage={city.stage}
+                  cx={to.x}
+                  cy={to.y}
+                  r={151}
+                  fill="none"
+                  strokeWidth={7}
+                />
+              </FxViewport>
+              {city.loss && (
+                <CityStrikeMark frame={city} loss={city.loss} cities={cities} focus={focus} />
+              )}
+            </Fragment>
+          );
+        })}
     </BoardHost>
   );
 });
@@ -547,12 +609,10 @@ function FlyCoin({ fly }: { fly: CashFlyFx }) {
  *  顶中知会横幅槽(NoticeBanner),本层不再渲染知会件。
  *  #764:聚光层 + 金钱飞行归账经 body portal 出 .board-area(overflow:hidden
  *  裁切与右缘 104px 让位都会剪掉飞往席位格的铜钱;z 序:聚光 z-3 压盘面、让位
- *  席位/手牌/动作条,铜钱 z-8 全程可见)。席位现金 count-up 订阅随挂载起、随卸载收。 */
+ *  席位/手牌/动作条,铜钱 z-8 全程可见)。 */
 export function FxLayer() {
   const cashFlies = useFxStore((s) => s.cashFlies);
   const spotlight = useFxStore((s) => s.spotlight);
-  // 席位现金 count-up(#764):订阅随本件挂载起、随卸载收(与对局屏同生命周期)。
-  useEffect(() => startSeatCashCount(), []);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-fx-layer>
       <DuelSignsOverlay />

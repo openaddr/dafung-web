@@ -29,28 +29,57 @@ function lastPassedDrawText({ passedDraws }: MarchReadout): string | null {
   return draw === undefined ? null : `${draw.cityName} · 锦囊 +${draw.count}`;
 }
 
-function MarchStatus({ readout }: { readout: Exclude<MarchReadout, MarchArrival> }) {
-  const { stage, die, walked } = readout;
+export function arrivalGain(cards: number, supply?: number): string | null {
+  const gains: string[] = [];
+  if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
+  if (supply !== undefined) gains.push(`补给 +${supply}`);
+  return gains.length === 0 ? null : gains.join(" · ");
+}
+
+function MarchProgress({ readout }: { readout: MarchReadout }) {
+  const { die, walked, totalSteps } = readout;
+  return (
+    <>
+      <span role="img" aria-label={`掷骰 ${die} 点`}>
+        骰 {die}
+      </span>
+      {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
+      {" · "}
+      {walked}/{totalSteps}
+    </>
+  );
+}
+
+function MarchStatus({ readout }: { readout: MarchReadout }) {
+  const { stage } = readout;
   const draw = lastPassedDrawText(readout);
+  const supply = useFxStore(({ pendingSupplies }) =>
+    stage === "arrived" && readout.supply && !pendingSupplies.includes(readout.supply)
+      ? readout.supply.amount
+      : undefined,
+  );
+  const detail =
+    stage === "arrived"
+      ? (marchInterceptionText(readout) ?? arrivalGain(readout.cards, supply) ?? draw)
+      : stage === "inspection"
+        ? draw === null
+          ? "待拦检"
+          : `待拦检 · ${draw}`
+        : draw;
   return (
     <BroadcastStatus
       seat={readout}
       title={
-        stage === "inspection"
-          ? `暂停于${readout.cityName}`
-          : readout.resuming
-            ? "继续行军"
-            : "正在行军"
+        stage === "arrived"
+          ? `${marchArrivalVerb(readout)}${readout.cityName}`
+          : stage === "inspection"
+            ? `暂停于${readout.cityName}`
+            : readout.resuming
+              ? "继续行军"
+              : "正在行军"
       }
-      secondary={stage === "inspection" ? (draw === null ? "待拦检" : `待拦检 · ${draw}`) : draw}
-      figure={
-        <>
-          {walked} 格 ·{" "}
-          <span role="img" aria-label={`掷骰 ${die} 点`}>
-            骰 {die}
-          </span>
-        </>
-      }
+      secondary={detail}
+      figure={<MarchProgress readout={readout} />}
     />
   );
 }
@@ -78,13 +107,19 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
       <MatchEventLine
         colorIndex={readout.colorIndex}
         title={`${readout.guohao} ${marchArrivalVerb(readout)}${readout.cityName}`}
-        detail={detail}
+        detail={
+          <>
+            <MarchProgress readout={readout} />
+            {detail !== null && ` · ${detail}`}
+          </>
+        }
       />
     );
   }
   if (
     readout !== null &&
-    readout.stage !== "arrived" &&
+    readout.stage !== "restored" &&
+    (readout.stage !== "arrived" || (inspection === null && snapshot.turnPhase !== "Roll")) &&
     (inspection === null || readout.turn === inspection.turn || approaching)
   )
     return <MarchStatus readout={readout} />;
@@ -93,9 +128,9 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
       <MarchStatus
         readout={{
           ...inspection,
+          origin: board.positionOf(atInspection.position),
           guohao: atInspection.guohao,
           colorIndex: atInspection.colorIndex,
-          walked: board.forwardDistance(atInspection.position, inspection.tileIndex),
           passedDraws: [],
           stage: "inspection",
           cityName: board.at(inspection.tileIndex).name,

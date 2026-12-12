@@ -2,7 +2,7 @@
 // CSS 动效 token 唯一源为 core/theme.ts Motion,gen:theme 产出 tokens.css。
 // 与 --dur-* 同值的字段直接引用 Motion;其余编排窗口保留独立调参。
 // 下方时长表按取数时的倍率求值,分两条缩放通道:
-//   演出编排(MARCH/FX/DUEL/CEREMONY/DESK)经 scStage:先做 sc 缩放,再除追帧速度倍率;
+//   演出编排(MARCH/FX/DUEL/CEREMONY)经 scStage:先做 sc 缩放,再除追帧速度倍率;
 //   界面/节拍(UI、反应窗倒计时弧、判据时距)只吃 sc(e2e 键),保持与权威节拍对齐。
 // 追帧积压越深播得越快(ADR-0029);倍率变化即时作用于播放期取数。
 // 无倍率键且无追帧时逐位恒等,不落地板。
@@ -80,10 +80,48 @@ export const scStage = (ms: number): number => {
   return catchupScale === 1 ? base : Math.round(base / catchupScale);
 };
 
+/** 开局翻签只影响签面，选都触区随座位决策点开放。 */
+export const CAPITAL_DRAW = {
+  flipMs: sc(Motion.dur.slow),
+  stepMs: sc(205),
+  holdMs: sc(550),
+} as const;
+
+/** 普通跨区攻城在 320ms 连线、600ms 命中；近处压到 300ms 内命中。 */
+export const CITY_STRIKE = {
+  get responseMs() {
+    return scStage(220);
+  },
+  source: (nearby: boolean) => scStage(nearby ? 60 : 120),
+  card: (nearby: boolean) => scStage(nearby ? 100 : 200),
+  line: (nearby: boolean) => scStage(nearby ? 140 : 280),
+  shield: (nearby: boolean) => scStage(nearby ? 100 : 140),
+  get feedbackMs() {
+    return scStage(Motion.dur.fx);
+  },
+  get breachMs() {
+    return scStage(220);
+  },
+  // 单城攻陷从旧防见底到新归属定格约 1200ms，之后才发奖。
+  get vacateMs() {
+    return scStage(300);
+  },
+  get takeoverMs() {
+    return scStage(680);
+  },
+  // 都城先见底，再保旗揭晓实扣。有收款席时连同飞钱共约 1600ms。
+  get retainedMs() {
+    return scStage(930);
+  },
+  get stoneMs() {
+    return scStage(180);
+  },
+};
+
 /** 公开牌面的席位飞入、读牌停留和退场，共用演出时钟。 */
 export const PUBLIC_CARDS = {
   get enterMs() {
-    return scStage(Motion.dur.slow);
+    return scStage(Motion.dur.med);
   },
   /** 合并批的下一张牌或签面切入前，留一拍读完已落定的牌面。 */
   get readMs() {
@@ -123,6 +161,15 @@ export const LAG = {
 /** 令牌行军(旧 animate.ts animateMove 的逐段节奏,语义不变):
  *  每段时长 ∝ 距离(匀速),夹在 [minSegMs, maxSegMs] 之间。演出编排族(吃 scStage)。 */
 export const MARCH = {
+  get closeMs() {
+    return scStage(180);
+  },
+  get flagMs() {
+    return scStage(Motion.dur.slow);
+  },
+  get drawMs() {
+    return scStage(350);
+  },
   get minSegMs() {
     return scStage(80);
   },
@@ -142,7 +189,7 @@ export const MARCH = {
  *  #849 棒3 起,fx.css 编排类 keyframe 的时长一律「keyframe 只管形、消费点内联
  *  animationDuration=本表 getter」(DuelSignsOverlay/FxLayer 同法),
  *  清理窗取「动画全长 + 余量」退居单侧,无两头同步账;#885 补收同病类残留
- *  (desk 震屏两档→DESK 表、旌旗缓倒→CEREMONY.fallMs、墨渍/铜钱 --dur-fx
+ *  (旌旗缓倒→CEREMONY.fallMs、墨渍/铜钱 --dur-fx
  *  系→下方 inkBloomMs/coinRainMs),票面六处+四族全量入通道。roadFlowMs
  *  不等于任何 token,是编排窗口,保留字面量。回合横幅族(bannerMs/bannerHoldMs)
  *  已随 #958 全幅横幅退役删除,回合宣告无编排窗。 */
@@ -151,16 +198,20 @@ export const FX = {
   get marchArrivalMs() {
     return scStage(3200);
   },
-  /** 留给全席查看抽中的珍宝和骰点。 */
+  /** 珍宝亮牌和签面落定后留住读数，不占用后续动作的时间。 */
   get treasureExplorationMs() {
-    return scStage(1700);
+    return scStage(1000);
   },
   /** 右栏逐城结算的阅读时间。 */
   citySettlementMs: 7200,
   /** 朱砂/漆金印落章弧钤定段(#849 棒3):fx.css fx-seal-slam 时长经本值由 FxLayer
    *  消费点内联注入(keyframe 只管形不时刻度,随 e2e/追帧通道缩放)。 */
   get sealSlamMs() {
-    return scStage(150);
+    return scStage(Motion.dur.fast);
+  },
+  /** 建都时筑印与升旗同拍完成。 */
+  get capitalRaiseMs() {
+    return scStage(450);
   },
   /** 朱砂/漆金印钤定停持+消隐全长(#849 棒3):fx.css fx-svg-seal-linger 时长,
    *  内联注入同 sealSlamMs;linger 全长 ≤ sealMs 清理窗(choreography-invariants 钉)。 */
@@ -256,6 +307,10 @@ export const DUEL = {
   get shakeMs() {
     return scStage(600);
   },
+  /** 重掷沿用幕面，起摇减半。浅积压先省掉重复起摇，保留实际点数。 */
+  get rerollShakeMs() {
+    return catchupScale > 1 ? 0 : this.shakeMs / 2;
+  },
   /** 签面·座位序错拍落定间隙(第二签延迟落定的空拍;各拍落定自发声) */
   get clackGapMs() {
     return scStage(150);
@@ -267,7 +322,7 @@ export const DUEL = {
   get landMs() {
     return scStage(260);
   },
-  /** 签面·末签落定→判词拍:金圈/沉暗/金「平」钤落(stamp 音,大胜负同拍震屏) */
+  /** 签面·末签落定→判词拍:金圈/沉暗/金「平」钤落(判词磬同拍) */
   get verdictMs() {
     return scStage(520);
   },
@@ -281,8 +336,7 @@ export const DUEL = {
   get fadeOutMs() {
     return scStage(Motion.dur.med);
   },
-  /** 拼点大胜负点差(S7 #492 震屏大事件档):|a−b|≥本值判词拍震屏(DESIGN §6)。
-   *  时间表里只此一个非时长字段,签面判词拍同源取数。 */
+  /** 大胜签面强调取最高点与次高点的差。 */
   blowoutMargin: 3,
   /** 大胜峰值·金圈二次冲击波全长(#849 棒1,P1-B3):胜方金环 scale 1→1.55 涨散。
    *  DuelSignsOverlay 经 --duel-wave-ms 内联注入 fx.css(keyframe 只管形不时刻度)。 */
@@ -294,21 +348,10 @@ export const DUEL = {
   get blowoutWaveDelayMs() {
     return scStage(300);
   },
-  /** 大胜峰值·金色洗幕一闪(#849 棒1):胜方玩家色 radial 0.35→0 全屏一闪。
-   *  经 --duel-wash-ms 注入。 */
-  get blowoutWashMs() {
-    return scStage(240);
-  },
 } as const;
 
-/** 破产仪式时间轴(S7 #513,三拍:倒旗→墨渍→撒币;演出编排族,吃 scStage):累计毫秒锚点,
- *  sinks.bankruptCeremony 串行消费。#885 起三段动画全长不再与 fx.css 字面量两头同步:
- *  旗倒全长=本表 fallMs(desk.ts fallTokenFlag 内联注入 fx.css fx-flag-fall)、墨渍全长=
- *  FX.inkBloomMs、撒币全长=FX.coinRainMs(FxLayer 内联),各清理窗单侧同通道。 */
+/** 破产局部演出相对倒旗起拍的时间。退出时取消未到的晕墨、撒币和交棒等待。 */
 export const CEREMONY = {
-  /** 旌旗缓倒全长(S7):既是仪式时间轴锚点(#885 起兼作 fx.css fx-flag-fall 的
-   *  动画全长注入源,keyframe 只管形),墨渍在其尾段 blotAtMs 拍开晕(不脱拍由
-   *  choreography-invariants 钉)。 */
   get fallMs() {
     return scStage(1100);
   },
@@ -324,41 +367,12 @@ export const CEREMONY = {
   coinCount: 10, // 撒币枚数(8–12 档中值,#492 决议)
 } as const;
 
-/** 桌面级震屏全长(desk.ts 消费,挂 #board-wrap 整体位移)两档:普通 4px/0.4s
- *  (#492 定档,大事件限定)、大胜 6px/0.45s(#849 棒1 拼点大胜负档位加压,
- *  节拍同形 1.5× 放大,DESIGN §6)。演出编排族(吃 scStage,F4 作用域拆分;
- *  原 desk.ts 模块内私函数,#885 入表与五族同席——identity 快照与不变量测试
- *  才有公共锚)。#885 起 fx.css .fx-desk-shake(-blowout) keyframe 只管形:
- *  desk.ts applyDeskShake 挂类拍内联注入 animationDuration=本表 getter,类自摘
- *  timeout 同值——全长与清理窗同源单值,追帧压缩天然同步。 */
-export const DESK = {
-  /** 普通档震屏全长(4px/0.4s;唯一生产触发口 = 破产仪式开锣拍,sinks.ts)。 */
-  get shakeMs() {
-    return scStage(400);
-  },
-  /** 大胜档震屏全长(6px/0.45s;唯一生产触发口 = 拼点大胜判词拍,
-   *  DuelSignsOverlay.isBlowout 同源判定)。 */
-  get blowoutMs() {
-    return scStage(450);
-  },
-} as const;
-
 export const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** 界面层反馈节奏(#117 收编,非棋盘特效):提示/状态条的自动清除 TTL 与胜利屏
- *  交互件的延后挂载。UI 直改即生效的反馈,不吃编排链,独立于 FX 调参;
- *  只吃 sc 不吃追帧(F4 作用域拆分)。 */
+/** 界面反馈时长只随调试倍率 sc 缩放，独立于棋盘演出的追帧速度。 */
 export const UI = {
   /** F4 三屏统一提示 TTL(gameStore.pushHint / netStore.pushHint 单一口径)。 */
   get hintTtlMs() {
-    return sc(1800);
-  },
-  /** 正常胜局的终榜和再战共用第四拍(#1541)。 */
-  get victoryStandingsMs() {
-    return sc(900);
-  },
-  /** 作废面板独立的再战出口节拍(#642)。 */
-  get abortedRestartMs() {
     return sc(1800);
   },
   /** 大厅国号复制成功反馈的自动熄灭(L-7:ref 计时防重复点击提前熄灭)。 */

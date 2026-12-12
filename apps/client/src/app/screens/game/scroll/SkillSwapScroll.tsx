@@ -94,7 +94,7 @@ export function SkillSwapScroll({
               cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
               selectedSkillId={candidateId}
               interactive={interactive}
-              onSelect={setCandidateId}
+              onSelect={(skillId) => setCandidateId(candidateId === skillId ? null : skillId)}
             />
           </section>
           <section className="skill-swap-held">

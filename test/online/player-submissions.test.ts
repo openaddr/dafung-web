@@ -516,6 +516,34 @@ it("受问席提交收回托管后取回原响应窗授权与剩余时间", asyn
   }
 });
 
+it("同一局出牌后重新取得的授权不能透露另一席是否持有识破", async () => {
+  const { registry, persistence, roomId } = await playingRoom();
+  const parallel = registryFor(persistence);
+  expect(parallel.restoreAll(() => MAP)).toBe(1);
+  async function resume(host: RoomRegistry, extra: boolean) {
+    const room = host.get(roomId)!;
+    const game = room.engine!;
+    armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    giveJinnang(game, 0, ["横征暴敛", "兵粮寸断"]);
+    giveJinnang(game, 1, ["识破诡计"]);
+    giveJinnang(game, 2, [extra ? "识破诡计" : "火烧连营"]);
+    const play = submission(room, 0, "出牌", {
+      type: "useJinnang",
+      cardId: "横征暴敛",
+      handIndex: 0,
+    });
+    await host.submitFromSeat(roomId, 0, play);
+    if (extra) await host.applyCommand(roomId, { type: "respondReaction", seat: 2, use: false });
+    const pass = submission(room, 1, "不出", { type: "respondReaction", seat: 1, use: false });
+    const receipt = await host.submitFromSeat(roomId, 1, pass);
+    const point = seatDecisionPointOf(room, 0);
+    expect(point).not.toBeNull();
+    expect(point).not.toBe(play.decisionPoint);
+    return { point, receipt };
+  }
+  expect(await resume(parallel, true)).toEqual(await resume(registry, false));
+});
+
 it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留手牌和新窗机会", async () => {
   const { room, roomId, registry, engine } = await playingRoom();
   giveJinnang(engine, 0, ["军情密探", "横征暴敛"]);

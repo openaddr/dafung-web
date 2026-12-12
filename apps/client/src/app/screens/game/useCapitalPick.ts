@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CAPITAL_DRAW } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import type {
@@ -7,9 +8,6 @@ import type {
   SeatIntentResult,
   SeatInteractionView,
 } from "@dafung/core/protocol/seat-interaction";
-
-// V27 座次签的翻面与停留节拍，签面和接入选都共用。
-export const CAPITAL_DRAW = { flipMs: 420, stepMs: 205, holdMs: 550 } as const;
 
 export interface CapitalPickPresentation {
   draftOrder: readonly number[];
@@ -31,12 +29,14 @@ export function useCapitalPick({
   keepInspection,
   act,
   preparing,
+  interrupted,
 }: {
   seatView: SeatInteractionView<GameSnapshot>;
   readOnly: boolean;
   keepInspection: boolean;
   act: (intent: SeatIntent) => SeatIntentResult;
   preparing?: boolean;
+  interrupted: boolean;
 }) {
   const { snapshot, capital, interactive, decisionPoint } = seatView;
   const [detailTile, setDetailTile] = useState<number | null>(null);
@@ -46,21 +46,27 @@ export function useCapitalPick({
   const reducedMotion = usePrefersReducedMotion();
   const setup = snapshot.phase === "Setup" && snapshot.setupPhase === "PickCapital";
   const revealPending = setup && !preparing && !drawn;
-  const drawing = revealPending && !reducedMotion;
+  const drawing = revealPending && !reducedMotion && !interrupted && !readOnly;
   const seats = snapshot.draftOrder.length;
 
   useEffect(() => {
     if (!revealPending) return;
-    if (reducedMotion) {
+    if (!drawing || document.hidden) {
       setDrawn(true);
       return;
     }
     const ms = CAPITAL_DRAW.flipMs + (seats - 1) * CAPITAL_DRAW.stepMs + CAPITAL_DRAW.holdMs;
-    const finish = window.setTimeout(() => setDrawn(true), ms);
-    return () => window.clearTimeout(finish);
-  }, [revealPending, reducedMotion, seats]);
+    const finish = () => setDrawn(true);
+    const timer = window.setTimeout(finish, ms);
+    document.addEventListener("visibilitychange", finish);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", finish);
+    };
+  }, [revealPending, drawing, seats]);
 
-  const localCapital = setup && !drawing && !preparing && !readOnly && interactive ? capital : null;
+  // 首画已包含这一拍的候选和触区。绘制时由来源屏隔开，翻签不锁操作。
+  const localCapital = setup && !readOnly && interactive ? capital : null;
   // 快照可以换引用，候选未变时保留给沙盘的同一集合。
   const availableKey = localCapital?.options
     .filter(({ available }) => available)
@@ -76,12 +82,14 @@ export function useCapitalPick({
     if (result.status === "unavailable") useGameStore.getState().pushHint(result.reason, "error");
   };
   const onTileClick = (tileIndex: number) => {
+    if (preparing) return;
     if (readOnly) {
       setInspectionTile(tileIndex);
     } else if (snapshot.phase === "Playing") {
       setDetailTile(tileIndex);
     } else if (localCapital !== null) {
       if (localCapital.options.some((option) => option.tileIndex === tileIndex)) {
+        setDrawn(true);
         handleCapital({ type: "selectCapital", tileIndex });
       } else {
         const taken = snapshot.takenCapitalIndices.includes(tileIndex);
@@ -112,7 +120,7 @@ export function useCapitalPick({
     : null;
   return {
     opening,
-    offeredCapitals: setup && !drawing && !preparing ? snapshot.offeredCapitals : null,
+    offeredCapitals: setup ? snapshot.offeredCapitals : null,
     selectableTiles,
     selectedCapitalTile: readOnly ? null : (capital?.selectedOption?.tileIndex ?? null),
     onTileClick,

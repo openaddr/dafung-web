@@ -31,6 +31,7 @@ export const TESTIDS = {
   treasureExploration: "treasure-exploration",
   treasureTrade: "treasure-trade",
   treasureTradeWaiting: "treasure-trade-waiting",
+  treasureTradeReading: "treasure-trade-reading",
   treasureTradeItem: (id: string) => `treasure-trade-item-${id}` as const,
   treasureTradeMode: (mode: "fair" | "premium") => `treasure-trade-mode-${mode}` as const,
   treasureTradeConfirm: "treasure-trade-confirm",
