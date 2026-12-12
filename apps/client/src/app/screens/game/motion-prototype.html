@@ -1,15 +1,15 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>群雄逐鹿 · 动效对照原型</title>
 <style>*{box-sizing:border-box}body{margin:0 auto;background:#171719;color:#fff4de;font:15px system-ui;max-width:1000px}header,footer,aside{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px}strong{color:#f5d27f}header{font-size:14px}button,select{font:inherit;border-radius:7px;min-height:40px;color:inherit;background:#2c2b2b;border:1px solid #595246;padding:6px 12px}button.on{color:#1a1714;background:#f6d28b}svg{width:100%;height:auto;display:block}footer{background:#403b35;position:sticky;bottom:4px;border-radius:12px;justify-content:center;box-shadow:0 3px 10px #0006}aside{color:#ddccaa}input{flex:1;accent-color:#f2c575;min-width:94px}p{padding:0 10px;font-size:13px;color:#bcb4ac}main{background:#292824}#hint{font-weight:600} @media(orientation:landscape) and (max-height:460px){main svg{max-height:78vh}footer{position:static}button,select{font-size:13px}header{padding:2px 8px}}</style>
-<header><strong>群雄逐鹿 · 动效对照</strong><select id="kind"></select><select id="branch"></select><select id="size"><option>667×375</option><option>844×390</option></select><select id="count"><option>6 席</option><option>8 席</option></select><select id="region"><option>关中</option><option>中原争霸</option></select></header>
+<header><strong>群雄逐鹿 · 动效对照</strong><select id="kind"></select><select id="branch"></select><select id="size"><option>667×375</option><option>844×390</option><option>932×430</option></select><select id="count"><option>6 席</option><option>8 席</option></select><select id="region"><option>关中</option><option>中原争霸</option></select></header>
 <main id="stage"></main><aside><button id="play">暂停</button><input type="range" id="seek" min="0" max="1000" value="0"><button id="last">静帧</button><span id="hint"></span></aside><footer id="variants"></footer>
-<p>原型对照 · 席位和城池为示意，演示压缩应答等待，可暂停拖动。未连接对局，图中操作用于判断布局。中原争霸用虎牢关对照城况。重复播放仅供比较。</p>
+<p>独立场景串看，非同一局回放。席位、品级、画面与时长均为示意，演示压缩应答等待，可暂停拖动。未连接对局，图中操作用于判断布局。中原争霸用虎牢关对照城况。重复播放仅供比较。A、B、C 均保留候选版本，最终选择见实施规格。</p>
 <script>
 const maps=[[{"name":"长安","pos":[-380,-480]},{"name":"晋阳","pos":[0,-480]},{"name":"幽州","pos":[380,-480]},{"name":"辽东","pos":[760,-480]},{"name":"襄平","pos":[1140,-480]},{"name":"临淄","pos":[1140,-160]},{"name":"下邳","pos":[1140,160]},{"name":"吴郡","pos":[1140,480]},{"name":"会稽","pos":[760,480]},{"name":"泸水","pos":[380,480]},{"name":"长沙","pos":[0,480]},{"name":"成都","pos":[-380,480]},{"name":"剑阁","pos":[-760,480]},{"name":"汉中","pos":[-1140,480]},{"name":"街亭","pos":[-1140,160]},{"name":"咸阳","pos":[-1140,-160]},{"name":"凉州","pos":[-1140,-480]},{"name":"函谷关","pos":[-760,-480]},{"name":"子午谷","pos":[-760,-160]},{"name":"襄阳","pos":[-760,160]},{"name":"卧龙岗","pos":[-380,160]},{"name":"赤壁","pos":[0,160]},{"name":"合肥","pos":[380,160]},{"name":"南徐","pos":[760,160]},{"name":"受禅台","pos":[760,-160]},{"name":"邺城","pos":[380,-160]},{"name":"许昌","pos":[0,-160]},{"name":"洛阳","pos":[-380,-160]}],[{"name":"洛阳","pos":[0,-560]},{"name":"虎牢关","pos":[420,-380]},{"name":"开封","pos":[540,100]},{"name":"颍川","pos":[350,510]},{"name":"宛城","pos":[0,600]},{"name":"新野","pos":[-350,510]},{"name":"河内","pos":[-540,100]},{"name":"孟津","pos":[-420,-380]}]];
-function paint(kind,v,branch,t,N=6,compact=false,second=false){
+function paint(kind,v,branch,t,N=6,compact=false,second=false,wide=false){
 const ink='#201b18',deep='#151b1e',gold='#f8ce71',paper='#fff2d2',red='#fa816d',jade='#a3dfc9',seats=['魏','蜀','吴','燕','齐','楚','赵','汉'],colors=['#083098','#ac333c','#257764','#aa591a','#97791d','#7b5db0','#167389','#5b2147']
 const c=x=>Math.max(0,Math.min(1,x)),ramp=(a,b)=>c((t-a)/(b-a)),ease=f=>.5-.5*Math.cos(f*Math.PI);
-const W=compact?667:844,H=compact?375:390,B=W-(compact?170:212),S=(H-68)/4;
+const W=compact?667:wide?932:844,H=compact?375:wide?430:390,B=W-(compact?170:212),S=(H-68)/4;
 let out='',end='',title='',desc='',cash={},pawns=[27,4,6,15,12,20,9,23],fly='',result='',header='',top='',status='',hint='',panel='',impact='',spot=-1,finale=''
 const rect=(x,y,w,h,b,k='none',rad=4)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}" fill="${b}" stroke="${k}"/>`
 const text=(x,y,s,z=14,color=paper,anchor='middle',weight=600)=>`<text x="${x}" y="${y}" font-size="${z}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${s}</text>`
@@ -94,8 +94,8 @@ function city(){
 const b=branch,cap=b===2,flipped=b===1,down=b===0,shield=b===3||b===4,repair=b===5,up=b===6,damage=b===7,breach=b<3,lv=flipped||cap?1:up?2:3,prev=breach?(down?1:2):repair?10:up?21:20,after=[30,40,0,20,17,19,20,17][b],nowlv=down?2:up?3:lv,place=cities[1].name,names=['破防降级','攻陷易主','都城失守','护盾吸收','先盾后防','修缮','升级','投石'],stamp=['三级 → 二级','蜀 → 吴','蜀 · 旗仍在','盾 −3','盾 −6   防 −3','防 +9','二级 → 三级','防 −3'][b]
 const t1=t>=.68,t2=t>=(breach?1.24:b===4?.94:.72),ready=t>=1.63,who=up?1:0,focus=cities[1],tone=up?gold:repair?jade:b===3?paper:red
 pawns[0]=second?0:27
-if(second)pawns[7]=7
-if(up)pawns[1]=1
+if(second){pawns[7]=5;pawns[3]=6;pawns[5]=4;cities[2].capital=false}
+if(up){pawns[1]=1;pawns[0]=second?5:27}
 Object.assign(focus,{s:t2&&flipped?2:1,capital:cap,lv:t2?nowlv:lv,hp:t2?after:t1&&breach?0:prev,sh:shield?(t1?(b===3?3:0):6):0})
 title=seats[who]+'  ·  '+(up?'城防升级':repair?'修缮':b===4?'冲车':'投石')
 desc=place+'    '+seats[focus.s]+'   '+focus.lv+' 级'
@@ -122,9 +122,9 @@ function peaks(){
 const duel=branch===1||branch===4,ruin=branch===2,cap=branch===3,tie=branch===4,repeat=tie&&t>2.15,C=v===2?W/2:v===1?B/2:x,cy=v===2?H/2:v===1?214:177,unit=v===0?.72:1,final=t>=(tie?3.04:1.8),z=duel?0:ramp(.32,.72),dim=v===2?.92:v===1?.42:0
 if(duel){cash[0]='15000';cash[1]='15000';if(tie)cash[2]='15000'}
 title=duel?'决胜拼点':ruin?'清算结束':'魏  ·  投石'
-desc=duel?final?'魏  ·  富甲天下':repeat?'并列者重掷':tie&&t>=1.25?'蜀  ·  略胜一筹':'身价并列':ruin?'蜀  ·  破产':'晋阳'+(t<.84?'  ·  蜀':cap?'  ·  都城零防':'  ·  吴')
-status=duel?(final?'终局':tie&&!repeat&&t>1.25?'平局':''):cap&&t>.9?'蜀  −1825':!ruin&&t>.94?'吴累计伤害最高':''
-panel=text(x0,211,'本轮 · 结算',15,gold)+ln(B+22,225,W-22,225,'#86683c')+text(x0,258,duel?'身价  15000':ruin?'城池回到无主':'长安   晋阳   幽州',14)
+desc=duel?final?'魏  ·  富甲天下':repeat?'并列者重掷':tie&&t>=1.25?'蜀  ·  略胜一筹':'身价并列':ruin?'蜀  ·  破产':'晋阳'+(t<.95?'  ·  蜀':cap?'  ·  都城零防':'  ·  吴')
+status=duel?(final?'终局':tie&&!repeat&&t>1.25?'平局':''):cap?(t>.94?'蜀  −1825':''):!ruin&&t>.94?'吴累计伤害最高':''
+panel=text(x0,211,'本轮 · 结算',15,gold)+ln(B+22,225,W-22,225,'#86683c')+text(x0,258,duel?'身价  15000':ruin?'城池归还无主':'长安   晋阳   幽州',14)
 hint=title+'　'+desc+'　'+status
 if(!duel){
 cities[1].capital=cap||(ruin&&t<1.12)
@@ -132,7 +132,7 @@ cities[1].hp=ruin?40:t<.4?2:t<.95||cap?0:40
 if(ruin&&t>1.12)for(let a of cities)if(a.s===1)a.s=-1
 if(!cap&&!ruin&&t>.95)cities[1].s=2
 impact=circ(x,y-4,33,'none',t<.88?red:gold,2.4)
-if(ruin){cash[1]=t>1.8?'出局':'0';if(t>1.8)pawns[1]=4}
+if(ruin){cash[1]=t>1.8?'出局':'0';if(t>1.8)pawns[1]=-1}
 if(t>2.12&&!ruin){
 cash[0]=cap?'+1835':'+172';if(cap)cash[1]='−1825';else cash[2]='+108'
 }
@@ -155,7 +155,7 @@ art+=text(0,70,final?'魏  ·  富甲天下':tie&&!repeat&&t>=1.25?'平  ·  魏
 }else{
 art+=rect(-136,-54,272,108,'#201c18',gold,6)+rect(-131,-49,262,98,'none','#6e5730',4)
 art+=text(0,-25,ruin?'蜀  ·  破产':cap?'晋阳  ·  都城失守':'晋阳  ·  攻陷',15,gold)
-if(ruin){let angle=87*ramp(.56,1.44);art+='<g transform="rotate('+angle+' -23 24)">'+ln(-23,24,-23,-14,paper,2)+seal(-7,0,1,27)+'</g>'+text(48,10,t>1.12?'出局':'',18,paper)+text(0,42,t>1.15?'所辖城池归还无主':'',13)}
+if(ruin){let angle=87*ramp(.56,1.44);art+='<g transform="rotate('+angle+' -23 24)">'+ln(-23,24,-23,-14,paper,2)+seal(-7,0,1,27)+'</g>'+text(48,10,t>1.12?'出局':'',18,paper)+text(0,42,t>1.15?'所辖城池回到无主':'',13)}
 else art+=seal(-52,3,1,27)+text(0,9,cap?'0 防':'→',19,paper)+(cap?text(54,8,'保旗',14,gold):t>.94?seal(52,3,2,27):'')+text(0,40,t>.94?cap?'蜀  −1825 两':'吴累计伤害最高':'破防',14,paper)
 }
 finale+=`<g opacity="${q}"><rect width="${W}" height="${H}" fill="#0c0e10" opacity="${dim}"/><g transform="translate(${C} ${cy+(1-q)*20}) scale(${unit*(.94+.06*q)})">${art}</g></g>`
@@ -178,24 +178,34 @@ out+=rect(-w/2,7,w,17,s<0?'#e1cda9':'#b4b4ad',ink,2)
 if(s>=0){let limit=Math.max(50-lv*10,hp+(a.sh||0));out+=rect(-w/2,7,w*hp/limit,17,'#82abc6','none',1);if(a.sh)out+=rect(-w/2+w*hp/limit,7,w*a.sh/limit,17,'#f3f0e8','none',1)}
 out+=text(0,20,name,13,'#162232')+(s<0?'':text(0,37,hp+(a.sh?' │ '+a.sh:''),12,paper))+'</g>'+mark
 }
-for(let i=N-1;i>0;i--){let [a,b]=loc(pawns[i]);out+=pawn(a+20,b-10,i,10)}
+for(let i=N-1;i>0;i--){if(pawns[i]<0)continue;let [a,b]=loc(pawns[i]);out+=pawn(a+20,b-10,i,10)}
 if(kind!=='march')out+=pawn(loc(pawns[0])[0]-15,loc(pawns[0])[1]-15,0,14)
 out+=impact+end
 let sw=B/N
-for(let i=0;i<N;i++){const u=i*sw;out+=rect(u,0,sw,45,i===0?'#ffe3a0':'#e9d7b3','#a8946a',0)+seal(u+16,20,i,23)+text(u+sw/2+13,18,cash[i]||[4800,3650,5230,3120,6310,5080,5430,4660][i],compact?11:13,cash[i]?'#8c2d14':ink)+text(u+sw/2+13,34,`城${i===0?4:3}`,11,ink)}
+for(let i=0;i<N;i++){const u=i*sw;out+=rect(u,0,sw,45,i===0?'#ffe3a0':'#e9d7b3','#a8946a',0)+seal(u+16,20,i,23)+text(u+sw/2+13,18,cash[i]||[4800,3650,5230,3120,6310,5080,5430,4660][i],compact?11:13,cash[i]?'#8c2d14':ink)+text(u+sw/2+13,34,`城${cities.filter(a=>a.s===i).length}`,11,ink)}
 out+=rect(B,0,W-B,46,'#e9d7b3','#a8946a',0)+text(x0,28,'第 7 轮   ·   目标 15000',14,ink)+top
 out+=text(x0,78,title,17,gold)+ln(B+14,94,W-14,94,'#85683b',1)+text(x0,122,desc,15)+text(x0,148,status,14,jade)+panel
 out+=rect(B+10,H-53,W-B-20,42,'#453527','#977648',5)+text(x0,H-26,'锦囊    珍宝    技能',14,paper)+finale
 return {W,H,hint,art:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="WenQuanYi Zen Hei, sans-serif"><defs><radialGradient id="field"><stop stop-color="#57604e"/><stop offset="1" stop-color="#293331"/></radialGradient></defs>${out}</svg>`}
 }
 const tabs={"march":["行军",["轻提示","原位环","逐站记录"],["放行到都城","半路杀出","短途","六步"],3.5],"chain":["锦囊",["避让叠牌","横排应答","目标旁"],["反识破","作废","无人应答","投石扣盾","投石作废","原牌与五张识破"],4.4],"city":["城池",["原城","局部放大","右栏对照"],["降级","攻陷","都城","只扣盾","盾破扣防","修缮","升级","只扣防"],3.2],"peaks":["关键时刻",["原位","半幅","全场"],["攻陷","决胜拼点","破产","都城零防","平局重掷"],3.9]}
-const el=id=>document.getElementById(id),url=new URL(location.href),keys=Object.keys(tabs)
-let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):keys[0],variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
+const selections=[["chain",0,0,3.9,"魏出牌　蜀识破　魏反识破"],["city",1,0,2.25,"晋阳　见底后降为二级"],["march",1,0,3.25,"晋阳暂驻　放行后到幽州"],["peaks",0,0,2.63,"魏最后一击　吴接城"],["peaks",1,2,2.82,"蜀破产　倒旗退场"],["peaks",2,4,4.55,"加点追平　重掷决胜"]]
+function review(time,n,short,wide){
+let offset=0,idx=0
+for(const [key,v,branch,len,desc] of selections){
+idx++
+if(time<offset+len||idx===selections.length){const r=paint(key,v,branch,time-offset,n,short,false,wide);r.hint=idx+' / '+selections.length+'　'+desc+'　·　'+r.hint;return r}
+offset+=len
+}
+}
+tabs.review=['已选方案连看',['连续播放'],['独立场景对照'],19.4]
+const el=id=>document.getElementById(id),url=new URL(location.href),keys=['review',...Object.keys(tabs).filter(k=>k!=='review')];if(url.protocol==='file:'&&url.hash.startsWith('#scene='))url.search=url.hash.substring(1)
+let mode=keys.includes(url.searchParams.get('scene'))?url.searchParams.get('scene'):'review',variant=Math.max(0,['a','b','c'].indexOf(url.searchParams.get('variant'))),br=0,t=0,on=!matchMedia('(prefers-reduced-motion: reduce)').matches,prev=performance.now()
 el('kind').replaceChildren(...keys.map(k=>new Option(tabs[k][0],k)));el('kind').value=mode
 function configure(){el('branch').replaceChildren(...tabs[mode][2].map((s,i)=>new Option(s,i)));el('region').disabled=mode!=='city';if(mode!=='city')el('region').selectedIndex=0;br=0;choose(variant)}
-function choose(i){variant=i;t=on?0:tabs[mode][3];url.searchParams.set('scene',mode);url.searchParams.set('variant','abc'[i]);history.replaceState(null,'',url)
+function choose(i){if(mode==='review')i=0;variant=i;t=on?0:tabs[mode][3];url.searchParams.set('scene',mode);url.searchParams.set('variant','abc'[i]);if(url.protocol==='file:')history.replaceState(null,'','#'+url.searchParams.toString());else history.replaceState(null,'',url)
 el('variants').replaceChildren(...tabs[mode][1].map((s,n)=>{let b=document.createElement('button');b.textContent='ABC'[n]+' · '+s;b.className=n===i?'on':'';b.onclick=()=>choose(n);return b}));draw()}
-function draw(){const {art,hint}=paint(mode,variant,br,t,el('count').selectedIndex?8:6,!el('size').selectedIndex,!!el('region').selectedIndex);el('stage').innerHTML=art;el('hint').textContent=hint;el('play').textContent=on?'暂停':'播放';el('seek').value=t/tabs[mode][3]*1000}
+function draw(){const {art,hint}=mode==='review'?review(t,el('count').selectedIndex?8:6,!el('size').selectedIndex,el('size').selectedIndex===2):paint(mode,variant,br,t,el('count').selectedIndex?8:6,!el('size').selectedIndex,!!el('region').selectedIndex,el('size').selectedIndex===2);el('stage').innerHTML=art;el('hint').textContent=hint;el('play').textContent=on?'暂停':'播放';el('seek').value=t/tabs[mode][3]*1000}
 el('kind').onchange=e=>{mode=e.target.value;configure()};el('branch').onchange=e=>{br=Number(e.target.value);choose(variant)}
 for(let k of ['size','count','region'])el(k).onchange=draw
 el('play').onclick=()=>{on=!on;if(t>=tabs[mode][3])t=0;draw()};el('seek').oninput=e=>{on=false;t=e.target.value/1000*tabs[mode][3];draw()};el('last').onclick=()=>{on=false;t=tabs[mode][3];draw()}
