@@ -1,5 +1,6 @@
-// 组件收口:模式、地图、手册、试听与诊断入口沿用 Base UI Button。
+// 组件收口:模式、地图、手册、试听、诊断与更新入口沿用 Base UI Button。
 import { Button } from "@base-ui/react/button";
+import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import { getMapSource } from "@app/map-sources";
@@ -14,6 +15,7 @@ import { Sym } from "@app/screens/shared/Sym";
 import { SoundMenu } from "@app/screens/sound/SoundBoard";
 import { HOME_TID } from "./testids";
 import { MapStrip } from "./MapStrip";
+import { ClientUpdate } from "./ClientUpdate";
 import { VERSION } from "../../../version";
 import "./home.css";
 
@@ -133,10 +135,13 @@ export function HomeScreen({
               对局诊断
             </Button>
           </div>
+          <div className="home-version">
+            <span>v{VERSION}</span>
+            {isTauri() && <ClientUpdate />}
+          </div>
         </div>
       </div>
 
-      <div className="home-version">v{VERSION}</div>
       {soundOpen && <SoundMenu onClose={() => onSoundOpenChange(false)} />}
       {diagOpen && <GameDiagnosticDialog onClose={() => setDiagOpen(false)} />}
       {!isShortLandscape && showMapSelect && (
