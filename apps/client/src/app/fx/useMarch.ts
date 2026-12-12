@@ -5,7 +5,7 @@
 // transform,连棋盘对象都不摸(FxSink 签名已编译期禁引擎)。
 // 单写者(ADR-0029 不变量②/#609):每枚棋子的视觉位置同一时刻只有一个写入者,归属
 // 单位 = per-id 行军会话(sessions:棋子 id → 会话)。会话持令牌与待播段队列:
-//   - 同批多段追加进同一会话。拦检放行跨批时从暂驻城直切续走。
+//   - 同批多段和同一回合的跨批拦检续行都追加进同一会话。
 //   - 跨批新行军 = 顶替:旧会话令牌随 Map 覆写作废,旧动画在段边界因身份比对失败
 //     自终止,新会话直切到自己的出发槽位(禁 glide);
 //   - 边界(abandonMarch/abandonAllMarches/resetFx)按 id 作废会话。
@@ -66,9 +66,7 @@ export function restoreMarch(snapshot: SeatSnapshot, board: Board): void {
 }
 
 // ── per-id 行军会话(单写者归属单位,#609)──
-/** 会话:令牌 = 对象身份(sessions.get(id) === session 即在册),段队列 = 同批追加的
- *  keyframes 序列。batch = 会话所属锚定批(openMarchBatch 递增),同批判定挂批到达序,
- *  不挂墙钟(ADR-0029 §2)。 */
+/** 会话令牌为对象身份。batch 记录最近追加的锚定批，turn 标识实际行军回合。 */
 interface MarchSession {
   batch: number;
   pendingDraws: number;
@@ -110,8 +108,7 @@ export function marchStartTile(playerId: string): number | undefined {
   return sessions.get(playerId)?.startTile;
 }
 
-/** 开新锚定批(anchorMarches 每轮调用):此后至下一批的同 id 重复锚定 = 同会话追加段;
- *  此前的在途会话 = 跨批顶替对象。 */
+/** 每轮 anchorMarches 开新批。跨批只有同一行军的续段可以追加。 */
 export function openMarchBatch(): void {
   marchBatch++;
 }
@@ -175,7 +172,8 @@ function releaseTokenCut(moverId: string): void {
 
 /** 命令提交后、sync 渲染前调用(生产入口 = anchorMarches 经 sink.marchBegin):把
  *  mover 放进接管集并锚在提取时烤好的出发槽位。
- *  同批的余段继续排队。新批直切到该段起点，放行时也不补走旧路。 */
+ *  同一回合的拦检续行跨批追加，保留在途的位置和未揭晓的摸牌。
+ *  已到暂驻城或已为操作落位时，会话已交还，余段从该城另起。 */
 export function beginMarch(
   moverId: string,
   keyframes: readonly MarchSegmentFrames[],
@@ -183,7 +181,11 @@ export function beginMarch(
 ): void {
   const existing = sessions.get(moverId);
   const { pendingDraws = 0 } = start;
-  if (existing?.batch === marchBatch) {
+  if (
+    existing &&
+    (existing.batch === marchBatch || (start.turn !== undefined && start.turn === existing.turn))
+  ) {
+    existing.batch = marchBatch;
     existing.turn = start.turn;
     existing.segments.push(keyframes);
     existing.pendingDraws += pendingDraws;

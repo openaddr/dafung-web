@@ -35,7 +35,7 @@ import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { useFxStore } from "@app/fx/fxStore";
 import { setSnapPin } from "@app/fx/catchup";
 import { setAudio } from "@app/fx/audio";
-import { MARCH, nextFrame } from "@app/fx/timings";
+import { FX, LAG, MARCH, nextFrame, setCatchupScale } from "@app/fx/timings";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -887,6 +887,21 @@ it.each(["reduce", "no-preference", "snap"])(
   },
 );
 
+async function deliverRoundDraft(authority: GameEngine, events: GameEvent[]) {
+  const draft = roundSkillDecisionOf(authority, 1)!;
+  await act(async () =>
+    sockets[0].receive({
+      type: "events",
+      progress: seatProgressOf(authority),
+      decisionPoint: roundSkillDecisionPointOf(authority, 1),
+      decisionOptions: draft,
+      decisionDetails: { roundSkillDraft: draft, choices: [] },
+      events: redactEvents(events, 1),
+    }),
+  );
+  return draft;
+}
+
 it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连不补播", async () => {
   device().prefersReducedMotion = "reduce";
   const { authority, summary, closeRound, deliver, balances, coins } = await mountRoundIncome();
@@ -901,17 +916,7 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
   expect(balances()).toEqual([10054, 10000, 10000]);
   expect(coins()).toHaveLength(0);
 
-  const draft = roundSkillDecisionOf(authority, 1)!;
-  await act(async () =>
-    sockets[0].receive({
-      type: "events",
-      progress: seatProgressOf(authority),
-      decisionPoint: roundSkillDecisionPointOf(authority, 1),
-      decisionOptions: draft,
-      decisionDetails: { roundSkillDraft: draft, choices: [] },
-      events: [],
-    }),
-  );
+  const draft = await deliverRoundDraft(authority, []);
   expect(balances()).toEqual([10108, 10000, 10000]);
   expect(coins()).toHaveLength(0);
   await click(TESTIDS.skillCard(draft.candidates[0].id));
@@ -930,6 +935,69 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
   expect(control(TESTIDS.seatRail).textContent).not.toContain("+");
   expect(coins()).toHaveLength(1);
 });
+
+it.each(["fair", "premium"] as const)(
+  "卖家成交接轮首选技，铜钱抵达前可草选（%s）",
+  async (mode) => {
+    const authority = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
+    const seller = 1;
+    const buyer = 3;
+    grantProperty(authority, seller, "prop-liaodong", 1);
+    armPhase(authority, { activeIndex: buyer, turnPhase: "Roll" });
+    placePlayer(authority, buyer, 2);
+    pinDice(authority, "march", [1]);
+    authority.submitCommand({ type: "rollAndMove" });
+    expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
+    const treasureId = authority.players[seller].treasures[0].id;
+    const { socket, sounds, clock } = await mountSettlement(authority);
+    authority.submitCommand({ type: "resolveTreasureOwner", action: { type: mode, treasureId } });
+    const draft = await deliverRoundDraft(authority, authority.gameEvents);
+    const { players } = controller.seatView.snapshot;
+    expect(players[buyer].cash).toBe(mode === "fair" ? 4000 : 3900);
+    expect(players[buyer].treasures.map(({ id }) => id)).toContain(treasureId);
+    expect(players[seller].treasures.map(({ id }) => id)).not.toContain(treasureId);
+    const cash = () => control(TESTIDS.seatCash(seller)).textContent;
+    const payments = () => sounds.filter((s) => s === "cashTransfer" || s === "coin");
+    expect(cash()).toBe("4100");
+    const coin = control(TESTIDS.cashFly(seller));
+    await clock.advance(200);
+    expect(coin.isConnected).toBe(true);
+    expect(cash()).toBe("4100");
+    expect(container.textContent).not.toContain("珍宝成交");
+    expect(payments()).toEqual([]);
+    const skillId = draft.candidates[0].id;
+    await click(TESTIDS.skillCard(skillId));
+    expect(controller.seatView.roundSkillDraft?.selectedSkillId).toBe(skillId);
+    const confirm = [...control(SCROLL_TESTIDS.scrollShell).querySelectorAll("button")].find(
+      (button) => button.textContent === "确认习得",
+    )!;
+    await act(async () => confirm.click());
+    expect(socket.sent.at(-1)?.submission.cmd).toEqual({
+      type: "chooseRoundSkill",
+      seat: seller,
+      skillId,
+    });
+    expect(coin.isConnected).toBe(true);
+    // 快档追帧时席位数字仍按 --dur-fast 回弹，下一笔守城收益不能覆盖本笔成交。
+    setCatchupScale(LAG.scaleMax);
+    try {
+      await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+      await clock.advance(Motion.dur.fast - 1);
+    } finally {
+      setCatchupScale(1);
+    }
+    expect(payments()).toEqual(["cashTransfer"]);
+    expect(container.textContent).toContain("珍宝成交");
+    expect(cash()).toBe(mode === "fair" ? "4200" : "4300");
+    expect(control(TESTIDS.seatSelf).textContent).toContain(
+      mode === "fair" ? "+100 两" : "+200 两",
+    );
+    await clock.advance(1);
+    expect(cash()).toBe(mode === "fair" ? "4272" : "4354");
+    expect(control(TESTIDS.seatSelf).textContent).toContain(mode === "fair" ? "+72 两" : "+54 两");
+    expect(payments()).toEqual(["cashTransfer", "coin"]);
+  },
+);
 
 it.each(["旁观", "旁观后续横征", "访客查阅", "减少动态效果"])(
   "坐地起价的卖家实收、交割摘要和交接声同步揭晓（%s）",
@@ -1085,6 +1153,79 @@ it.each(["起飞前", "飞行中", "合批"])("回都后开放珍宝交易时只
   const detail = document.getElementById(receipt.getAttribute("aria-controls")!);
   expect(detail?.textContent).toContain("都城补给");
   expect(detail?.textContent).toContain("+1000 两");
+});
+
+it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本次行军", async () => {
+  const authority = playingAuthority(2, ["甲", "乙", "丙"]);
+  const visitor = 1;
+  const owner = authority.players[0];
+  armPhase(authority, { activeIndex: visitor, turnPhase: "Roll" });
+  placePlayer(authority, visitor, owner.capitalIndex - 6);
+  authority.gainSkill(visitor, "jixing");
+  pinDice(authority, "march", [5]);
+  const { deliver, clock } = await mountSettlement(authority);
+  await click(TESTIDS.jinnangToggle);
+  authority.submitCommand({ type: "rollAndMove" });
+  await deliver(authority.gameEvents);
+  const waiting = () => control(TESTIDS.treasureTradeWaiting).textContent;
+  expect(waiting()).toContain("0/6");
+  expect(waiting()).toContain("骰 5+1");
+  expect(waiting()).toContain(owner.guohao);
+  expect(waiting()).toContain("前往函谷关");
+  expect(control(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
+  await act(async () => nextFrame());
+  for (let step = 1; step <= 6; step++) {
+    await clock.advance(MARCH.maxSegMs);
+    expect(waiting()).toContain(`${step}/6`);
+    if (step === 1 || step === 4) await click(TESTIDS.pileTreasures);
+  }
+  await clock.advance(FX.marchArrivalMs);
+  expect(waiting()).toContain("到达函谷关");
+  expect(waiting()).toContain("6/6");
+  authority.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } });
+  await deliver(authority.gameEvents);
+  expect(container.querySelector(`[data-testid="${TESTIDS.treasureTradeWaiting}"]`)).toBeNull();
+});
+
+it.each(["合批", "途中报价"])("第三席看到待付款后仍能看完访客行军（%s）", async (stage) => {
+  const authority = playingAuthority(2, ["甲", "乙", "丙"]);
+  const owner = authority.players[0];
+  const visitor = 2;
+  armPhase(authority, { activeIndex: visitor, turnPhase: "Roll" });
+  placePlayer(authority, visitor, owner.capitalIndex - 6);
+  setCash(authority, visitor, 0);
+  pinDice(authority, "march", [6]);
+  const { deliver, clock, socket, summary } = await mountSettlement(authority);
+  const waiting = () => control(TESTIDS.treasureTradeWaiting).textContent;
+  authority.submitCommand({ type: "rollAndMove" });
+  const march = [...authority.gameEvents];
+  const walked = stage === "合批" ? 0 : 1;
+  if (stage === "途中报价") {
+    await deliver(march);
+    await act(async () => nextFrame());
+    await clock.advance(MARCH.maxSegMs);
+    expect(waiting()).toContain("1/6");
+  }
+  authority.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: owner.treasures[0].id },
+  });
+  const quote = authority.gameEvents;
+  await deliver(stage === "合批" ? [...march, ...quote] : quote);
+  // 进入清算时还会收到校准摘要，两个入口都只向欠款席交还操作。
+  await act(async () => socket.receive(summary()));
+  expect(controller.seatView.bankruptcy).toBeNull();
+  expect(waiting()).toContain("待付款");
+  expect(waiting()).toContain(`${walked}/6`);
+  await act(async () => nextFrame());
+  for (let step = walked + 1; step <= 6; step++) {
+    await clock.advance(MARCH.maxSegMs);
+    expect(waiting()).toContain(`${step}/6`);
+  }
+  expect(useFxStore.getState().marchArrival).toMatchObject({
+    seat: visitor,
+    tileIndex: owner.capitalIndex,
+  });
 });
 
 it("提交后断线和校准期间保留清算正文与草选，拒绝回执后恢复操作", async () => {

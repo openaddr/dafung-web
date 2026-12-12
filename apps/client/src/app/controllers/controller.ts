@@ -23,6 +23,7 @@ import type {
   EventBatchMsg,
   PlayerCommand,
   ReactionTiming,
+  SeatDecision,
   ServerMsg,
   SnapshotMsg,
 } from "@dafung/core/protocol/wire";
@@ -50,6 +51,11 @@ type CommandObservation = DiagnosticRequest & { kind: "command"; at: number } & 
 export type GameControllerDiagnosticEvent = CommandObservation | AuthorityLogObservation;
 
 const MAX_COMMAND_REQUESTS = 128;
+
+/** 续牌和落地选项立即可用，等玩家实际操作时才揭晓已经确认的城况与收支。 */
+export function alignOnInput({ decisionOptions }: SeatDecision): boolean {
+  return decisionOptions?.kind === "playJinnang" || decisionOptions?.kind === "landDecision";
+}
 
 /** 单机和联机均从座位水合副本发布局面。 */
 export abstract class GameController {
@@ -97,15 +103,22 @@ export abstract class GameController {
 
   protected outbox = new PlayerCommandOutbox();
   private readonly interaction = new SeatInteraction<GameSnapshot>((command, point) => {
-    // 已通过决策点和选项校验。先交还本席，再送出可能直接推进下一回合的命令。
-    if (command.type !== "setAutoPilot" && this.canActDuringMarch) this.fx.alignMarch(this.mySeat);
+    // 命令可能直接推进下一回合，必须在提交前交还当前演出。
+    if (command.type !== "setAutoPilot") this.alignForInput();
     this.submitCommand(command, point);
   });
 
+  /** 接受草选、命令或主动查阅时交接。授权到达和无效输入均不打断演出。 */
+  alignForInput(): void {
+    if (!this.canActDuringMarch) return;
+    this.alignMarch(this.mySeat);
+    this.alignTreasureExploration();
+    this.alignStrikes();
+  }
+
   private get canActDuringMarch(): boolean {
     if (this.replica === null || this.decisionPoint === null) return false;
-    const kind = this.replica.decision.decisionOptions?.kind;
-    return kind === "playJinnang" || kind === "landDecision";
+    return alignOnInput(this.replica.decision);
   }
 
   get seatView() {
@@ -119,7 +132,7 @@ export abstract class GameController {
   dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     if (this.seatSnapshot === null) return { status: "unavailable", reason: "尚未收到座位局面" };
     const result = this.interaction.act(intent, observedPoint);
-    if (result.status === "draft" && this.canActDuringMarch) this.fx.alignMarch(this.mySeat);
+    if (result.status === "draft") this.alignForInput();
     if (result.status !== "submitted") useGameStore.setState({ seatView: this.seatView });
     return result;
   }
@@ -133,7 +146,7 @@ export abstract class GameController {
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (reconnect || !sameGame) restoreMarch(this.replica.snapshot, this.map.board);
     this.fx.play(prePositions);
-    this.alignLandingDecision(this.replica.snapshot);
+    this.alignForDecision(this.replica);
     const sameDecision =
       sameGame &&
       previousDecision !== null &&
@@ -158,28 +171,53 @@ export abstract class GameController {
       useNetStore.getState().pushEventBatch(msg.events);
       this.fx.play(prePositions, previousInspection, before.pendingReaction);
     }
-    this.alignLandingDecision(this.replica.snapshot);
+    this.alignForDecision(this.replica);
     this.checkRollSeal(true);
   }
 
-  /** 拦检应答、交易与清算即时落位。购地和升级先交还探宝，棋子可继续逐格行军。 */
-  private alignLandingDecision(snapshot: GameSnapshot): void {
+  /** 事件和授权同拍交付。拦检、交易与清算需要先落位，购地和升级仍逐格行军。 */
+  private alignForDecision({ snapshot, decision }: SeatReplica): void {
+    if (decision.decisionPoint === null) return;
+    // 决胜只需本轮原骰，开窗和应答都不打断末回合的回都、燃烧与归账。
+    const view = snapshot.pendingReaction?.view;
+    if (view?.kind === "pindian" && view.preview.kind === "victory") return;
     const inspection = marchInspectionOf(snapshot);
-    if (inspection !== null && this.decisionPoint !== null) this.fx.alignMarch(inspection.seat);
-    const landing =
-      this.decisionPoint !== null &&
-      (snapshot.turnPhase === "AwaitingDecision" || snapshot.turnPhase === "AwaitingTreasureOwner");
-    if (!landing && snapshot.turnPhase !== "AwaitingBankruptcySettle") return;
-    // 城主可能刚结束自己的行军。先交还城主，再留访客的落格读数。
-    if (snapshot.turnPhase === "AwaitingTreasureOwner") this.fx.alignMarch(snapshot.decisionOwner);
-    if (snapshot.turnPhase !== "AwaitingDecision") this.fx.alignMarch(snapshot.activeIndex);
-    useFxStore.getState().dismissTreasureExploration();
+    if (inspection !== null) this.alignMarch(inspection.seat);
+    if (
+      snapshot.turnPhase === "AwaitingTreasureOwner" ||
+      snapshot.turnPhase === "AwaitingBankruptcySettle"
+    ) {
+      // 城主可能刚结束自己的行军。先交还城主，再留访客的落格读数。
+      if (snapshot.turnPhase === "AwaitingTreasureOwner") this.alignMarch(snapshot.decisionOwner);
+      this.alignMarch(snapshot.activeIndex);
+    }
+    if (!this.autoPilotOn && !alignOnInput(decision))
+      this.alignStrikes(
+        decision.decisionOptions?.kind === "roundSkillDraft" ? "roundSkillDraft" : "align",
+      );
   }
 
-  /** 主动查阅时，位置及其触区跟随已确认的公开进度。 */
+  /** 只对齐指定席位的棋子、触区和在途补给。 */
+  alignMarch(seat: number, turn?: number): void {
+    this.fx.alignMarch(seat, turn);
+  }
+
+  /** 续牌和应答时静读摘要。掷骰已清摘要时，留住事件带来的完整读数。 */
+  alignTreasureExploration(): void {
+    const { lastExploration, pendingReaction } = this.requireSeatSnapshot();
+    const source = lastExploration === null && pendingReaction === null ? "event" : "snapshot";
+    this.fx.alignTreasureExploration(source);
+  }
+
+  /** 操作、查阅和减动共用城况与归账的交接点。 */
+  alignStrikes(mode: "align" | "reduce" | "roundSkillDraft" = "align"): void {
+    this.fx.alignStrikes(mode);
+  }
+
+  /** 对齐全桌的棋子和在途补给。 */
   alignMarches(): void {
     this.requireSeatSnapshot().players.forEach(({ id }, seat) => {
-      if (isMarching(id)) this.fx.alignMarch(seat);
+      if (isMarching(id)) this.alignMarch(seat);
     });
     this.fx.alignSupplies();
   }

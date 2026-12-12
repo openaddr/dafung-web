@@ -284,6 +284,8 @@ export const FX = {
   get cashFlyMs() {
     return scStage(450);
   },
+  /** 席位数字回弹由 CSS 的 --dur-fast 驱动，追帧时也要留足这一拍。 */
+  cashBumpMs: Motion.dur.fast,
 } as const;
 
 /** 拼点演出节拍(#637,ADR-0030,全屏签面 DuelSignsOverlay 消费):错拍/判词两拍

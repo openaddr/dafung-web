@@ -22,6 +22,7 @@ import {
   giveTreasure,
   grantProperty,
   pinDice,
+  placePlayer,
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
@@ -383,6 +384,7 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
   giveTreasure(engine, seller, [treasure]);
   giveTreasure(engine, buyer, [asset]);
   grantProperty(engine, seller, city.propertyId, 1);
+  placePlayer(engine, buyer, city.index);
   armVisitor(engine, city.propertyId, seller);
   armPhase(engine, { activeIndex: buyer, turnPhase: "AwaitingTreasureOwner" });
   setCash(engine, buyer, 0);
@@ -410,6 +412,9 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
     expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
     finishCashFly(cashFly(buyer));
     expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
+    expect(useFxStore.getState().cashFlies).toMatchObject([
+      { playerId: engine.players[seller].id, amount: 100, ...engine.board.positionOf(city.index) },
+    ]);
     finishCashFly(cashFly(seller));
   }
   expect(useFxStore.getState().cashFlies).toEqual([]);

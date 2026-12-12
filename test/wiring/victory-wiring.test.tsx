@@ -1,4 +1,5 @@
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
@@ -26,6 +27,7 @@ import {
   placePlayer,
   setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import * as tauriApp from "@tauri-apps/api/app";
 import * as tauriCore from "@tauri-apps/api/core";
@@ -84,10 +86,6 @@ beforeAll(async () => {
       super(authority);
     }
 
-    get viewSeat(): number {
-      return this.authority.decisionOwner;
-    }
-
     protected override submitCommand(command: PlayerCommand): void {
       if (command.type !== "respondReaction") throw new Error("终局卷轴不发游戏命令");
       this.authority.submitCommand(command);
@@ -97,7 +95,11 @@ beforeAll(async () => {
     playDuelBatch(remainingMs: number): void {
       const reaction = this.authority.pendingReaction;
       const frame = seatEventBatch(this.authority, this.mySeat);
-      if (reaction !== null && !reaction.answers.some(({ seat }) => seat === this.mySeat)) {
+      if (
+        reaction !== null &&
+        reactionQueriesSeat(reaction.view, this.mySeat) &&
+        !reaction.answers.some(({ seat }) => seat === this.mySeat)
+      ) {
         frame.decisionPoint = `拼点/${reaction.seq}`;
         frame.decisionOptions = reactionChoicesForSeat(this.authority, this.mySeat);
         frame.reactionTiming = { seq: reaction.seq, remainingMs };
@@ -165,8 +167,7 @@ afterAll(async () => {
   await releaseHappyDom();
 });
 
-function makeSetupEngine(guohaos: string[]): GameEngine {
-  const seed = 1416;
+function makeSetupEngine(guohaos: string[], seed = 1416): GameEngine {
   const engine = new GameEngine(map.board, map.catalog, createDice(seed), {
     seats: guohaos.map((guohao) => ({ name: guohao, guohao, isBot: false })),
     targetNetWorth: map.targetNetWorth,
@@ -179,8 +180,8 @@ function makeSetupEngine(guohaos: string[]): GameEngine {
   return engine;
 }
 
-function seedEngine(guohaos: string[]): GameEngine {
-  const engine = makeSetupEngine(guohaos);
+function seedEngine(guohaos: string[], seed?: number): GameEngine {
+  const engine = makeSetupEngine(guohaos, seed);
   while (engine.phase === "Setup") {
     const result = engine.pickCapital(
       engine.currentSetupPlayerIndex,
@@ -665,6 +666,182 @@ it("两席先后横征回到守城后的余额，浮标只报最后一笔横征"
   expect(float()).toBe("+20 两");
 });
 
+// 关中固定首动为蜀，魏掷 5 点走 4 格回都。只有蜀能应答决胜拼点。
+function capitalDuel(activeIndex: number, guarding: boolean) {
+  const engine = seedEngine(["魏", "蜀"], 1417);
+  for (const seat of [0, 1]) {
+    const capital = engine.players[seat].capitalIndex;
+    placePlayer(engine, seat, (capital + engine.board.count - 4) % engine.board.count);
+  }
+  armPhase(engine, { activeIndex, turnPhase: "Roll" });
+  pinDice(engine, "march", [5, 5]);
+  pinDice(engine, "duel", [5, 3]);
+  giveJinnang(engine, 0, []);
+  giveJinnang(engine, 1, ["略胜一筹"]);
+  setJinnangPiles(engine, Array(8).fill("横征暴敛"), []);
+  if (guarding) grantProperty(engine, 1, "prop-youzhou", 1);
+  setCash(engine, 0, 14000);
+  setCash(engine, 1, guarding ? 14946 : 15000);
+  return engine;
+}
+
+it.each([
+  { when: "行军中", income: 54 },
+  { when: "飞钱中", income: 54 },
+  { when: "到账后", income: 54 },
+  { when: "飞钱中", income: 0 },
+])(
+  "末席回都并列，$when 收到决胜结果仍按序归账一次（守城 $income 两）",
+  async ({ when, income }) => {
+    const engine = capitalDuel(0, income > 0);
+    const before = engine.players.map((player) => player.cash);
+    const controller = mount(engine);
+    const sounds = observeSounds();
+    const balances = () => [0, 1].map((seat) => Number(find(TESTIDS.seatCash(seat))?.textContent));
+    const decline = async () => {
+      await act(async () => {
+        engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
+        controller.playDuelBatch(0);
+      });
+      expect(engine.phase).toBe("GameOver");
+      expect(host.textContent).not.toContain("决胜拼点胜出");
+    };
+    await act(async () => {
+      engine.submitCommand({ type: "rollAndMove" });
+      controller.playDuelBatch(8000);
+    });
+    await act(async () => nextFrame());
+    await clock.advance(MARCH.maxSegMs);
+    if (when === "行军中") await decline();
+    expect(balances()).toEqual(before);
+    for (let step = 1; step < 4; step++) {
+      expect(host.textContent).not.toContain("驻跸");
+      await clock.advance(MARCH.maxSegMs);
+    }
+    const coin = find(TESTIDS.cashFly(0), document.body)!;
+    if (when === "飞钱中") await decline();
+    expect(coin.isConnected).toBe(true);
+    expect(balances()).toEqual(before);
+    expect(host.textContent).toContain("驻跸");
+    expect(host.textContent).toContain("4/5");
+    expect(host.textContent).not.toContain("补给 +1000");
+    expect(sounds).toEqual(["diceLand", "jinnangDraw"]);
+    await act(async () => {
+      coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    if (when === "到账后") await decline();
+    expect(balances()).toEqual([15000, 15000]);
+    expect(host.textContent).toContain("补给 +1000");
+    expect(sounds).toEqual(
+      income ? ["diceLand", "jinnangDraw", "coin", "coin"] : ["diceLand", "jinnangDraw", "coin"],
+    );
+    await clock.advance(DUEL.curtainMs);
+    expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
+    await clock.advance(DUEL.verdictMs);
+    expect(sounds.at(-1)).toBe("verdictChimeWin");
+  },
+);
+
+it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后再结守城收益", async () => {
+  const engine = capitalDuel(0, true);
+  const capital = engine.players[0].capitalIndex;
+  setDefense(engine, 0, engine.board.at(capital).propertyId!, 0);
+  giveJinnang(engine, 0, ["略胜一筹"]);
+  giveJinnang(engine, 1, []);
+  const controller = mount(engine);
+  const sounds = observeSounds();
+  const defense = () => host.querySelector(TESTIDS.city(capital))!.getAttribute("aria-description");
+  const balances = () => [0, 1].map((seat) => Number(find(TESTIDS.seatCash(seat))?.textContent));
+  await act(async () => {
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(8000);
+  });
+  const reaction = controller.seatView.reaction!;
+  expect(reaction.canRespond).toBe(true);
+  expect(defense()).toContain("防御 0／40");
+  expect(balances()).toEqual([14000, 14946]);
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  expect(controller.seatView.reaction!.deadlineAt).toBe(reaction.deadlineAt);
+  await act(async () => find<HTMLButtonElement>(TESTIDS.reactionDecline)!.click());
+  expect(engine.phase).toBe("GameOver");
+  expect(defense()).toContain("防御 0／40");
+  for (let step = 1; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  expect(defense()).toContain("防御 40／40");
+  expect(balances()).toEqual([14000, 14946]);
+  const coin = find(TESTIDS.cashFly(0), document.body)!;
+  await act(async () => {
+    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  expect(balances()).toEqual([15000, 15000]);
+  expect(sounds.filter((sound) => sound === "coin")).toHaveLength(2);
+});
+
+it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给", async () => {
+  const engine = capitalDuel(1, true);
+  setCash(engine, 1, 13946);
+  const controller = mount(engine);
+  const sounds = observeSounds();
+  await act(async () => {
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(0);
+    engine.submitCommand({ type: "useJinnang", cardId: null });
+    controller.playDuelBatch(0);
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(8000);
+    engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
+    controller.playDuelBatch(0);
+  });
+  expect(engine.phase).toBe("GameOver");
+  expect(find(TESTIDS.seatCash(1))?.textContent).toBe("14946");
+  expect(find(TESTIDS.seatCash(0))?.textContent).toBe("14000");
+  await act(async () => nextFrame());
+  for (let step = 0; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  expect(find(TESTIDS.cashFly(1), document.body)).toBeNull();
+  expect(find(TESTIDS.cashFly(0), document.body)).not.toBeNull();
+  expect(sounds.filter((sound) => sound === "diceLand")).toHaveLength(1);
+});
+
+it("停留在上一回合的行军明细时，末席回都后仍等决胜判词才标出胜者", async () => {
+  const engine = capitalDuel(1, true);
+  setCash(engine, 1, 13946);
+  const controller = mount(engine);
+  await act(async () => {
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(0);
+  });
+  const history = host.querySelector('[aria-label="最近回合播报"]')!;
+  const row = Array.from(history.querySelectorAll("button")).find((button) =>
+    button.textContent.includes("掷骰"),
+  )!;
+  await act(async () => row.click());
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => {
+    engine.submitCommand({ type: "useJinnang", cardId: null });
+    controller.playDuelBatch(0);
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(8000);
+  });
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  await act(async () => {
+    engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
+    controller.playDuelBatch(0);
+  });
+  const winner = () => find(TESTIDS.seatSelf)!.getAttribute("aria-label");
+  expect(winner()).toBeNull();
+  for (let step = 1; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  const coin = find(TESTIDS.cashFly(0), document.body)!;
+  await act(async () => {
+    coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  await clock.advance(DUEL.curtainMs);
+  expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
+  expect(winner()).toBeNull();
+  await clock.advance(DUEL.verdictMs);
+  expect(winner()).toBe("魏 · 胜者");
+});
+
 it("决胜反应立即可答，判词不重响上一批的守城收益", async () => {
   const engine = seedEngine(["魏", "蜀"]);
   const last = 1 - engine.roundAnchor;
@@ -781,18 +958,28 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
 });
 
-it.each(["no-preference", "reduce"] as const)(
-  "回都补给归账后判胜，切回前台不补响短角句（%s）",
-  async (motion) => {
+it.each([
+  { motion: "no-preference", cash: 13000 },
+  { motion: "no-preference", cash: 14000 },
+  { motion: "reduce", cash: 14000 },
+] as const)(
+  "回都抵达才恢复零防都城，补给归账后交给下席或胜利画卷 · $cash 两 · $motion",
+  async ({ motion, cash }) => {
     dom.settings.device.prefersReducedMotion = motion;
     const engine = seedEngine(["魏", "蜀"]);
-    const winner = engine.roundAnchor;
-    const capital = engine.players[winner].capitalIndex;
-    placePlayer(engine, winner, (capital + engine.board.count - 1) % engine.board.count);
+    const seat = engine.roundAnchor;
+    const capital = engine.players[seat].capitalIndex;
+    setDefense(engine, seat, engine.board.at(capital).propertyId!, 0);
+    placePlayer(engine, seat, (capital + engine.board.count - 2) % engine.board.count);
     armPhase(engine, { turnPhase: "Roll" });
     pinDice(engine, "march", [3]);
-    setCash(engine, winner, engine.targetNetWorth - 1000);
+    setCash(engine, seat, cash);
+    // 下席没有可用牌，未判胜时会直接进入自动掷骰。
+    giveJinnang(engine, 1 - seat, []);
+    setJinnangPiles(engine, ["横征暴敛", "识破诡计", "识破诡计"], []);
     const controller = mount(engine);
+    const toggleRack = () => act(() => find<HTMLButtonElement>(TESTIDS.jinnangToggle)!.click());
+    toggleRack();
     const sounds = observeSounds();
 
     await act(async () => {
@@ -800,18 +987,42 @@ it.each(["no-preference", "reduce"] as const)(
       controller.playDuelBatch(0);
     });
     if (motion === "no-preference") {
+      const defense = () =>
+        host.querySelector(TESTIDS.city(capital))!.getAttribute("aria-description");
+      const status = () =>
+        host.querySelector('[aria-label="事件播报"][role="status"]')?.textContent;
+      expect(defense()).toContain("防御 0／40");
+      expect(status()).toContain("0/3");
+      expect(status()).toContain("魏");
+      expect(status()).toContain("骰 3");
+      expect(find(TESTIDS.jinnangRack)).not.toBeNull();
       await act(async () => nextFrame());
-      await clock.advance(MARCH.maxSegMs + MARCH.segSlackMs);
-      const coin = find(TESTIDS.cashFly(winner), document.body)!;
+      await clock.advance(MARCH.maxSegMs);
+      expect(defense()).toContain("防御 0／40");
+      expect(status()).toContain("1/3");
+      toggleRack();
+      expect(status()).toContain("1/3");
+      await clock.advance(MARCH.maxSegMs);
+      expect(defense()).toContain("防御 40／40");
+      expect(host.textContent).toContain("防 0→40 (+40)");
+      expect(status()).toContain("2/3");
+      expect(status()).toContain("驻跸");
+      expect(status()).toContain("摸 1 张锦囊");
+      expect(sounds).toEqual(["diceLand", "jinnangDraw"]);
+      const coin = find(TESTIDS.cashFly(seat), document.body)!;
       expect(coin).not.toBeNull();
       expect(find(T.victoryScreen) === null).toBe(true);
-      expect(find(TESTIDS.seatCash(winner))?.textContent).toBe("14000");
+      expect(find(TESTIDS.seatCash(seat))?.textContent).toBe(String(cash));
       await act(async () => {
         coin.dispatchEvent(new Event("animationend", { bubbles: true }));
       });
+      if (cash === 13000) {
+        expect(status()).toContain("自动掷骰行军");
+        return;
+      }
       expect(sounds.slice(-2)).toEqual(["coin", "victoryDrum"]);
     }
-    const result = find(T.victoryRankSeat(winner))?.textContent;
+    const result = find(T.victoryRankSeat(seat))?.textContent;
     expect(result).toContain("补给 +1000 两");
     expect(result).not.toContain("守城");
     const played = [...sounds];

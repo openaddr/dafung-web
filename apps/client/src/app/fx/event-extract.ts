@@ -77,6 +77,8 @@ type MarchDrawCue = NonNullable<MarchSegmentFrames["cityDraw"]>;
 
 /** 归账线索随同一次对局的演出消费跨批保存。 */
 interface ExtractCursors {
+  /** 合批时最后一个实际回合从哪条表现事件开始。 */
+  lastTurnStart: number;
   strike: CityStrike | null;
   marchRoll: ExtractedMarch | null;
   marchInspection: { seat: number; turn: number; tileIndex: number } | null;
@@ -88,6 +90,7 @@ interface ExtractCursors {
 
 export function createExtractCursors(): ExtractCursors {
   return {
+    lastTurnStart: 0,
     strike: null,
     marchRoll: null,
     marchInspection: null,
@@ -107,17 +110,6 @@ const CITY_DAMAGE_SOUND: Record<CityDamageImpact, CityDamageSound> = {
 // ─────────────────────── 取数辅助(契约违反当场炸出,零兜底) ───────────────────────
 function guohaoOf(state: SeatPresentationState, seat: number): string {
   return state.players[seat].guohao;
-}
-
-/** 玩家锚点(逻辑坐标):当前格。 */
-function playerAnchor(
-  state: SeatPresentationState,
-  seat: number,
-): { x: number; y: number; atTile: number } {
-  const p = state.players[seat];
-  const board = state.board;
-  const pos = board.positionOf(p.position);
-  return { x: pos.x, y: pos.y, atTile: p.position };
 }
 
 /** propertyId → 棋盘格(单源 core/board tileIndexOfProperty,城不在棋盘=数据 bug 炸出)。 */
@@ -161,6 +153,7 @@ function propertyChangedEvent(
 function cashMotion(
   state: SeatPresentationState,
   seat: number,
+  atTile: number,
   delta: number,
   supply: boolean,
   sound?: CashPresentationEvent["sound"],
@@ -169,7 +162,8 @@ function cashMotion(
     kind: supply ? "supplyRain" : "cashDelta",
     playerId: state.players[seat].id,
     amount: delta,
-    ...playerAnchor(state, seat),
+    atTile,
+    ...state.board.positionOf(atTile),
     ...(sound === undefined ? {} : { sound }),
   };
 }
@@ -372,12 +366,6 @@ function marchEvent(
 }
 
 // ─────────────────────── 主提取 ───────────────────────
-/** 终局从合并批内最后一个实际开始的回合切批。 */
-export function lastTurnStartIndex(events: readonly GameEvent[]): number {
-  for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === "turnStarted") return i;
-  return -1;
-}
-
 /**
  * 事件批 → 表现事件(单机/联机共用;数组顺序=播放顺序)。
  * @param state        转移后的座位局面及静态棋盘，供解析坐标和座位归属
@@ -396,6 +384,7 @@ export function extractBatchEvents(
   pendingSellers: readonly SellerCash[] = [],
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
+  cursors.lastTurnStart = 0;
   const marchSkills: PassiveSkillCue[] = [];
   let paidSkill: GameEvent | undefined;
   // 横征逐席扣款时先派发失银技能，最后一笔才是出牌席的汇总款。
@@ -485,6 +474,7 @@ export function extractBatchEvents(
   const moving = (roll: ExtractedMarch, walked: number): MarchMoving => ({
     ...marchActor(roll, walked),
     stage: "moving",
+    from: roll.from,
     resuming: walked > 0,
   });
   const showUnpairedDraws = (draws: typeof passedCityDraws, playSound: boolean) => {
@@ -540,6 +530,7 @@ export function extractBatchEvents(
   let duelShown =
     previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind === "victory";
   let hasSettlementInBatch = false;
+  let gainSeal: SealEvent | undefined;
   let fireSource: CityStrike["fireSource"];
   const hits = new Map<string, StrikeLoss>();
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
@@ -818,6 +809,7 @@ export function extractBatchEvents(
         const cash = cashMotion(
           state,
           seat,
+          tokens[seat].position,
           ev.delta,
           ev.reason === "supply",
           ev.reason === "levyAll" && ev.delta > 0 ? levyReceipt() : cashChangeSound(ev, cursors),
@@ -845,11 +837,9 @@ export function extractBatchEvents(
             if (change) levyPayments.push(change);
             levyBonus = { cash, skill };
           } else if (change) cash.sound = { ...cash.sound, sellerCash: [change] };
-          Object.assign(cash, tokenAnchor(seat), { atTile: tokens[seat].position });
+          Object.assign(cash, tokenAnchor(seat));
         }
         if (cash.kind === "supplyRain") {
-          const atTile = tokens[seat].position;
-          Object.assign(cash, board.positionOf(atTile), { atTile });
           if (arrivalReport?.turn === ev.turn && arrivalReport.seat === seat) {
             if (!cash.sound || cash.sound === "pay" || !cash.sound.supply)
               throw new Error("都城补给缺少实际收入");
@@ -860,13 +850,25 @@ export function extractBatchEvents(
         events_.push(cash);
         break;
       }
-      case "treasureExplored":
-        events_.push(treasureExplorationOf(state, ev));
+      case "treasureExplored": {
+        const exploration = treasureExplorationOf(state, ev);
+        if (ev.outcome.kind === "gained") exploration.gainSeal = gainSeal;
+        events_.push(exploration);
+        gainSeal = undefined;
         break;
+      }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
-        const sound: SealSound = transfers.transferredGains.has(ev) ? null : "stamp";
-        events_.push(sealEvent(state, tokens[seat].position, "得", "gold", sound));
+        const transfer = transfers.transferredGains.has(ev);
+        const seal = sealEvent(
+          state,
+          tokens[seat].position,
+          "得",
+          "gold",
+          transfer ? null : "stamp",
+        );
+        if (!transfer) gainSeal = seal;
+        events_.push(seal);
         break;
       }
       case "treasureTraded": {
@@ -876,8 +878,9 @@ export function extractBatchEvents(
           throw new Error(`珍宝交割卖家余额无效：${ev.treasureId}`);
         sellerBalances.set(ev.sellerSeat, ev.sellerCashAfter);
         recordTreasureTrade(cursors.citySettlement, ev, treasure);
+        // 交易发生在访客停驻的城，城主本人的棋子可能远在别处。
         events_.push(
-          cashMotion(state, ev.sellerSeat, ev.price, false, {
+          cashMotion(state, ev.sellerSeat, tokens[ev.buyerSeat].position, ev.price, false, {
             event: "cashTransfer",
             sellerCash: [ev],
           }),
@@ -893,7 +896,7 @@ export function extractBatchEvents(
         // 逐件显示变卖所得及城池易主，集中在整批清偿时发声。
         const seat = eventSeat(state.players, ev);
         note();
-        events_.push(cashMotion(state, seat, ev.amount, false));
+        events_.push(cashMotion(state, seat, tokens[seat].position, ev.amount, false));
         if (ev.asset.kind === "property")
           events_.push(propertyChangedEvent(state, ev.asset.id, null, null));
         break;
@@ -1109,6 +1112,7 @@ export function extractBatchEvents(
         note();
         break;
       case "turnStarted":
+        cursors.lastTurnStart = firstCue;
         cursors.marchInspection = null;
         cursors.marchRoll = null;
         break;
@@ -1147,9 +1151,8 @@ export function extractBatchEvents(
 
 /** 行军锚定(present 前、sync 渲染前调用):把 tokenMoved 烤好的 keyframes 直传
  *  sink 锚定 marchBegin(不变量①:出发槽位和逐帧坐标随表现事件走,播放期
- *  零引擎读取;合并批多段行军各持各的序列)。开批语义(#609 单写者):每轮调用
- *  = 一个锚定批——批内同 id 重复锚定 = 同会话追加段(段队列);此前在途的同 id
- *  会话 = 跨批顶替对象;判据 = 批到达序(ADR-0029 §2)。 */
+ *  零引擎读取;合并批多段行军各持各的序列)。每轮调用开启一个锚定批。批内同一棋子
+ *  各段追加到同一会话。同一实际回合的拦检续走跨批追加，不同回合跨批顶替。 */
 export function anchorMarches(events: PresentationEvent[], sink: FxSink): void {
   openMarchBatch();
   for (const ev of events) {

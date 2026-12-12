@@ -54,6 +54,16 @@ export interface SealFx extends Omit<SealEvent, "kind" | "sound"> {
   onLanding?: () => void;
 }
 
+interface TreasureExplorationFx extends TreasureExplorationEvent {
+  aligned: boolean;
+  sealId: number | undefined;
+}
+
+function withoutExplorationSeal({ treasureExploration, seals }: FxState) {
+  const id = treasureExploration?.sealId;
+  return id === undefined ? seals : seals.filter((seal) => seal.id !== id);
+}
+
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   id: number;
   enterMs: number;
@@ -169,7 +179,7 @@ interface FxState {
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
   alignStrikes(
-    mode?: "clear" | "align" | "reduce" | { keepStrike: boolean },
+    mode?: "clear" | "align" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
   ): ("coin" | "cashTransfer")[];
   coinRains: CoinRainFx[];
   seals: SealFx[];
@@ -180,7 +190,7 @@ interface FxState {
   settlePublicCards(cues: readonly PublicCardsCue[]): void;
   showPublicCards(cue: PublicCardsCue): void;
   dismissPublicCards(): void;
-  treasureExploration: TreasureExplorationEvent | null;
+  treasureExploration: TreasureExplorationFx | null;
   /** 出牌指示线(#281 P2-E)。 */
   jinnangLines: JinnangLineFx[];
   /** 窥探弹层(#575):null=关闭(关闭即清,无任何残留)。 */
@@ -238,7 +248,8 @@ interface FxState {
   revealPeek(ev: Omit<PeekFx, "id">): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
-  showTreasureExploration(event: TreasureExplorationEvent): void;
+  showTreasureExploration(event: TreasureExplorationEvent, aligned?: boolean): void;
+  alignTreasureExploration(source: "event" | "snapshot"): void;
   dismissTreasureExploration(): void;
   /** 金圈一拍(技能施展定音,#850)。 */
   spawnPulse(x: number, y: number): void;
@@ -337,6 +348,8 @@ export const useFxStore = create<FxState>()(
       );
       const incomes = strike.pending.filter((row) => row.kind === "cityIncome");
       const last = incomes.at(-1);
+      // 轮首候选不依赖余额。其他席确认选技时，交易和紧接的轮末归账仍可按次序播完。
+      if (mode === "roundSkillDraft" && (trading || last?.complete)) return [];
       const cue = pendingPublicCards.filter((card) => card.strike !== undefined).at(-1);
       if (!clear && last && !latest && !trading && !cue && get().pendingSupplies.length > 0)
         return [];
@@ -421,6 +434,7 @@ export const useFxStore = create<FxState>()(
       };
       set((s) => ({
         publicCards: shown,
+        seals: withoutExplorationSeal(s),
         treasureExploration: null,
         jinnangLines: [],
         ...(enter === "root" && { marchArrival: null, marchReadout: null }),
@@ -462,11 +476,39 @@ export const useFxStore = create<FxState>()(
       );
     },
 
-    showTreasureExploration(event) {
-      set({ treasureExploration: event, publicCards: null, jinnangLines: [] });
+    showTreasureExploration(event, aligned = false) {
+      // 得宝先落账后发探宝判词。只撤本次探宝的得印，保留同城后续的钤印。
+      const seals = withoutExplorationSeal(get());
+      const seal = seals.at(-1);
+      const sealId =
+        !aligned &&
+        event.outcome.kind === "gained" &&
+        seal?.char === "得" &&
+        seal.tileIndex === event.tileIndex
+          ? seal.id
+          : undefined;
+      set({
+        treasureExploration: { ...event, sealId, aligned },
+        seals,
+        publicCards: null,
+        jinnangLines: [],
+      });
       expireAfter(() => {
-        if (get().treasureExploration === event) get().dismissTreasureExploration();
+        if (get().treasureExploration?.outcome === event.outcome)
+          get().dismissTreasureExploration();
       }, FX.treasureExplorationMs);
+    },
+
+    // 保留原回执的阅读时间，收束飞牌，未落下的得印不再补响。
+    alignTreasureExploration(source) {
+      const { treasureExploration } = get();
+      if (treasureExploration === null || (treasureExploration.aligned && source === "event"))
+        return;
+      set({
+        treasureExploration:
+          source === "snapshot" ? null : { ...treasureExploration, aligned: true },
+        seals: withoutExplorationSeal(get()),
+      });
     },
 
     dismissTreasureExploration() {

@@ -270,7 +270,15 @@ export function RecentBroadcastPanel({
   store: StoreApi<readonly BroadcastGroup[]>;
   seatBoard: SeatBoard;
   expandedAction: number | null;
-  onExpandedActionChange: (actionId: number, open: boolean) => void;
+  onExpandedActionChange: (
+    actionId: number,
+    open: boolean,
+    pending: {
+      march?: { seat: number; turn: number };
+      strike: boolean;
+      duel: boolean;
+    },
+  ) => void;
   onLayout: () => void;
 }) {
   const groups = useStore(store);
@@ -307,24 +315,32 @@ export function RecentBroadcastPanel({
             )
               return null;
             // 预锚后有时还在等上一组演出，此时摘要也不能提前给出终点。
+            const moving =
+              march !== null && marchTurn(seatBoard.seats[march.seat].id) === group.turn;
+            const supplyPending =
+              march !== null &&
+              supplies.some(({ seat, turn }) => seat === march.seat && turn === group.turn);
             const summary =
               pending === 0
                 ? { title: "决胜拼点" }
-                : march !== null && marchTurn(seatBoard.seats[march.seat].id) === group.turn
+                : moving
                   ? marchSummary({ ...march, arrival: null }, seatBoard)
-                  : actionSummary(
-                      visible,
-                      seatBoard,
-                      supplies.some(
-                        ({ seat, turn }) => seat === march?.seat && turn === group.turn,
-                      ),
-                    );
+                  : actionSummary(visible, seatBoard, supplyPending);
             return (
               <li key={action.id} data-broadcast-action={action.id}>
                 {hasActionDetail(action) ? (
                   <Collapsible
                     open={expandedAction === action.id}
-                    onOpenChange={(open) => onExpandedActionChange(action.id, open)}
+                    onOpenChange={(open) =>
+                      onExpandedActionChange(action.id, open, {
+                        march:
+                          moving || supplyPending
+                            ? { seat: march.seat, turn: group.turn }
+                            : undefined,
+                        strike: visible !== action,
+                        duel: pending === 0,
+                      })
+                    }
                   >
                     <CollapsibleTrigger className="broadcast-line" type="button">
                       <BroadcastLineCopy {...summary} expandable />

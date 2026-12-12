@@ -36,7 +36,7 @@ export function arrivalGain(cards: number, supply?: number): string | null {
   return gains.length === 0 ? null : gains.join(" · ");
 }
 
-function MarchProgress({ readout }: { readout: MarchReadout }) {
+export function MarchProgress({ readout }: { readout: MarchReadout }) {
   const { die, walked, totalSteps } = readout;
   return (
     <>
@@ -97,7 +97,6 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
   const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
   const approaching = useFxStore((s) => atInspection !== null && s.marching.has(atInspection.id));
-  if (snapshot.phase !== "Playing") return null;
   if (arrival !== undefined) {
     if (readout?.stage !== "arrived" || !sameMarchArrival(readout, arrival)) return null;
     const detail =
@@ -119,7 +118,7 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
   if (
     readout !== null &&
     readout.stage !== "restored" &&
-    (readout.stage !== "arrived" || (inspection === null && snapshot.turnPhase !== "Roll")) &&
+    (readout.stage !== "arrived" || inspection === null) &&
     (inspection === null || readout.turn === inspection.turn || approaching)
   )
     return <MarchStatus readout={readout} />;
@@ -138,6 +137,5 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
       />
     );
   }
-  if (snapshot.turnPhase !== "Roll") return null;
-  return <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />;
+  return null;
 }

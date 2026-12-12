@@ -54,7 +54,13 @@ export function publicExploration(
   snapshot: SeatSnapshot,
   cue: TreasureExplorationEvent | null,
 ): PublicExploration | null {
-  if (snapshot.phase !== "Playing") return null;
+  // 回都与判胜合批时，末回合仍可亮出正在播放的探宝。终局摘要不补演。
+  const live = cue !== null && cue.gameId === snapshot.gameId;
+  if (
+    snapshot.phase !== "Playing" &&
+    !(snapshot.phase === "GameOver" && live && cue.turn === snapshot.turnNumber)
+  )
+    return null;
   const readout = (
     seat: number,
     tileIndex: number,
@@ -70,7 +76,7 @@ export function publicExploration(
   }
   if (view) return null;
   // 合批时后续行军已经清掉摘要读数，当前亮牌仍用事件自带的探宝城和回执。
-  if (cue !== null && cue.gameId === snapshot.gameId) {
+  if (live) {
     const { guohao, colorIndex, tileIndex, outcome } = cue;
     return { kind: "treasure", guohao, colorIndex, tileIndex, outcome };
   }
