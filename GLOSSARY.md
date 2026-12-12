@@ -23,6 +23,18 @@ Room 开局前的等待态——在引擎 Setup 之前,玩家在此加入并占 
 房间中由一名玩家占用的席位。
 _Avoid_: player、slot(已废)
 
+**座位令牌（seatToken）**
+
+证明玩家在房间内的座位归属，随房间保留。断线和换端后仍可凭它主动归座。见 [ADR-0005](./docs/adr/0005-seat-ownership-by-token.md)。
+
+**归座身份（reconnectId）**
+
+客户端为一次主动归座生成的标识。自动重连沿用它，下一次主动归座成功后原身份失效。房间保存当前身份，重启后仍可识别原端。见 [ADR-0083](./docs/adr/0083-seat-connections.md#主动归座和自动重连)。
+
+**连接授权（connectionToken）**
+
+服务端为当前 WebSocket 签发的房间管理凭证。断开或被替换时失效，每次重连都重新签发。见 [ADR-0083](./docs/adr/0083-seat-connections.md#房间管理授权)。
+
 **玩家(Player)**:
 占用一个席位参与对局的真人或电脑。
 _Avoid_: 诸侯(旧称)

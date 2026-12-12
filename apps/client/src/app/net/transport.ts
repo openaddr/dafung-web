@@ -1,13 +1,5 @@
-// 统一传输原语(#397 单机统一 A):消息收发/断线通知/座位归属三类原语。
-// 唯一在役实现 = MemorySocket(同进程内存双工,「服务器住在本进程」的单机对端);
-// 联机侧不经本接口,OnlineController 直用 ReconnectingSocket——曾设计的第二实现
-// WsSeatTransport 零生产消费,随裁决删除(联机侧将来若统一到接口再重建)。
-// 线上载荷一律是 JSON 字符串(与 WS wire format 逐字对齐),解析归协议消费方
-// (controllers),本层不认识任何消息类型。
-//
-// 房间编排侧(scripts/room.ts)对端点的最小视图是 SeatEndpoint(seat/send/open 三样,
-// 见该文件传输面节);MemoryHostEnd 结构超集,可直接传入 registry.connectSeat。
-// 设计语境:ADR-0020 事件流同步 + #379 单机统一(单机=联机同架构)。
+// 内存双工的两端都收发原始 JSON。宿主端同步确认接收，随后才调用客户端。
+import type { SeatEndpoint, SeatMessageKind } from "@dafung/core/room/seat-connections";
 
 /** 座位端点传输原语:一个已入座连接的收发面。
  *  - 消息收发:send(上行)/ onMessage(下行),载荷=原始 JSON 字符串;
@@ -27,16 +19,10 @@ export interface SeatTransport {
   onClose(cb: () => void): void;
 }
 
-/** 内存双工的宿主侧端点(房间编排把单机连接接到这里):客户端消息回调 + 下行 send。
- *  结构上是 room.ts SeatEndpoint 的超集,可直接传 registry.connectSeat。 */
-export interface MemoryHostEnd {
+/** 内存连接的宿主侧，按到达顺序转交上行与断开事件。 */
+export interface MemoryHostEnd extends SeatEndpoint {
   readonly seat: number;
-  /** 对偶连接是否完好(任一端 close 即 false,与 WS 对端断开同语义)。 */
-  readonly open: boolean;
-  /** 下行一条消息(原始 JSON 字符串)。连接断开后抛错。 */
-  send(data: string): void;
-  /** 宿主侧主动断开:客户端收 onClose。幂等。 */
-  close(): void;
+  send(data: string, kind?: SeatMessageKind, accepted?: () => void): void;
   /** 客户端上行消息(原始字符串,到达序 = 发送序)。 */
   onClientMessage(cb: (data: string) => void): void;
   /** 客户端断开通知(客户端 close 触发一次)。 */
@@ -96,11 +82,16 @@ export function createMemorySocketPair(seat: number): {
     get open() {
       return pairOpen;
     },
-    send(data: string): void {
+    onAttached(connection) {
+      host.onClientMessage((raw) => void connection.receive(raw));
+      host.onClientClose(connection.disconnect);
+    },
+    send(data, _kind, accepted): void {
       if (!pairOpen)
         throw new Error(
           `MemorySocket:宿主端点已关闭(${closedBy === "host" ? "本端主动" : "对端断开"}),不可发送`,
         );
+      accepted?.();
       for (const cb of clientMessageCbs) cb(data);
     },
     close(): void {

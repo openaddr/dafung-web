@@ -1,7 +1,7 @@
 // wire 协议编解码单源(#429)单测:锁消息形状 + 错误分类。
 // 守卫两条契约:①下行构造函数产出的线上形状逐字固定(收编自 server.ts/room.ts 双写);
 // ②上行 dispatch 的错误回报是返回值的一部分(badJson/unknownShape/rejected 三类),
-// 任何失败都不抛出到传输层之外(非法命令→错误回报值,#428 口径的 codec 侧对偶)。
+// 发送失败单独交给传输层处理。
 import { describe, it, expect } from "bun:test";
 import type { SeatProgress } from "@dafung/core/protocol/seat-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
@@ -134,6 +134,21 @@ describe("wire 上行 dispatch(#429 错误回报=返回值)", () => {
       },
     ]);
     expect(seen).toEqual([submission, autopilot]);
+  });
+
+  it("提交已受理后发送回执抛错，向传输层报告原错误", async () => {
+    const failure = new Error("回执发送失败");
+    await expect(
+      dispatchInbound(
+        submissionMsg(submission, 8),
+        { submit: async () => ({ outcome: "accepted" }) },
+        {
+          sendCommandResult() {
+            throw failure;
+          },
+        },
+      ),
+    ).rejects.toBe(failure);
   });
 
   it("托管提交保存失败保留诊断请求号", async () => {

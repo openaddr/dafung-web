@@ -49,6 +49,7 @@ export type DualClientOperation =
   | { kind: "joinRoom"; roomId: string }
   | { kind: "pickMap"; mapId: string }
   | { kind: "startGame" }
+  | { kind: "dismissRoom" }
   | { kind: "pickCapital"; tileIndex: number }
   | { kind: "declineJinnang" }
   | { kind: "closeSocket" }

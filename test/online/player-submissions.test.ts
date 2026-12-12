@@ -1,3 +1,5 @@
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./recording-seat";
 import { submitCapitalForSetup } from "./room-capitals";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { linkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -180,12 +182,14 @@ it("上行把回执只发给连接座位，诊断请求号可换；旧命令不�
 it("内存入座和提交后的校准各自只拿本席手牌", async () => {
   const { registry, room, roomId } = await playingRoom();
   const messages = [[], []] as ServerMsg[][];
+  const connections = new SeatConnections(registry);
   for (const seat of [0, 1]) {
-    registry.connectSeat(roomId, seat, room.seats[seat].token!, {
+    connections.connect(
+      roomId,
       seat,
-      open: true,
-      send: (frame) => messages[seat].push(JSON.parse(frame)),
-    });
+      room.seats[seat].token!,
+      recordingSeat(seat, (frame) => messages[seat].push(JSON.parse(frame))),
+    );
   }
   function ownHands() {
     return messages.map(
@@ -199,8 +203,8 @@ it("内存入座和提交后的校准各自只拿本席手牌", async () => {
     cardId: "兵粮寸断",
     handIndex: 1,
   });
-  await registry.submitFromSeat(roomId, 0, open, () => registry.transportBroadcast(roomId));
-  registry.flushTransportNow(roomId);
+  await registry.submitFromSeat(roomId, 0, open, connections.broadcast);
+  connections.forceSnapshot(room);
   expect(ownHands()).toEqual([["兵粮寸断", "兵粮寸断"], []]);
 });
 
@@ -433,7 +437,8 @@ it("受问席提交收回托管后取回原响应窗授权与剩余时间", asyn
   // 模拟进程在托管保存后、授权交给驱动链前退出。
   persistence.save({ ...saved, autoPilot: [1], autopilotRevisions: [0, 1, 0] });
   const rebooted = registryFor(persistence, { clock });
-  expect(rebooted.restoreAll(() => MAP)).toBe(1);
+  const connections = new SeatConnections(rebooted);
+  expect(rebooted.restoreAll(() => MAP, connections.restore, connections.broadcast)).toBe(1);
   const messages: ServerMsg[][] = [[], [], []];
   let resolveLobby!: () => void;
   const lobby = new Promise<void>((resolve) => {
@@ -441,15 +446,16 @@ it("受问席提交收回托管后取回原响应窗授权与剩余时间", asyn
   });
   try {
     for (const seat of [0, 1, 2]) {
-      rebooted.connectSeat(roomId, seat, room.seats[seat].token!, {
+      connections.connect(
+        roomId,
         seat,
-        open: true,
-        send(frame) {
+        room.seats[seat].token!,
+        recordingSeat(seat, (frame) => {
           const message = JSON.parse(frame) as ServerMsg;
           messages[seat].push(message);
           if (seat === 1 && message.type === "lobby") resolveLobby();
-        },
-      });
+        }),
+      );
     }
     const summary = messages[1][0];
     expect(summary).toMatchObject({
@@ -460,7 +466,7 @@ it("受问席提交收回托管后取回原响应窗授权与剩余时间", asyn
     if (summary.type !== "snapshot" || summary.autopilot === undefined)
       throw new Error("受问席缺少托管授权");
     now = 250;
-    const broadcast = () => rebooted.transportBroadcast(roomId);
+    const broadcast = connections.broadcast;
     expect(
       await rebooted.submitFromSeat(
         roomId,
@@ -506,7 +512,7 @@ it("受问席提交收回托管后取回原响应窗授权与剩余时间", asyn
       { seat: 1, use: false },
     ]);
   } finally {
-    rebooted.dismissRoom(roomId, room.seats[0].token!);
+    connections.dismissRoom(roomId, room.seats[0].token!);
   }
 });
 

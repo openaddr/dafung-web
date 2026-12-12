@@ -20,6 +20,8 @@ export interface HostConfig {
 export interface PersistedSeat {
   kind: "human" | "bot";
   token: string | null;
+  /** 最近一次归座的重连身份。null 只表示从未建立过连接。 */
+  reconnectId: string | null;
   /** 加入者预设国号(旧记录无此字段 → null);重名前缀在开局时统一分配。 */
   guohao: string | null;
 }

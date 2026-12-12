@@ -1,5 +1,4 @@
-// 单机通路单测(#398 单机统一 B):LocalController = 进程内房间编排(scripts/room.ts
-// RoomRegistry)+ MemorySocket 内存双工。断言面:
+// 单机通路测试。LocalController 通过内存双工连接 SeatConnections，由 RoomRegistry 编排对局。
 //   ① 构造即经房间编排就位(startGame 同步段建引擎 + bot 选都驱动到人类);
 //   ② 命令真的走内存双工上行(选都提交 → room.submitFromSeat 生效),
 //      下行拍(events 先行)驱动 netStore 暂存通道与 store 快照;

@@ -1,6 +1,9 @@
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./recording-seat";
 import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { RoomRegistry } from "@dafung/core/room/room";
+import { SeatDownlink, type DownlinkKind } from "@dafung/core/room/seat-downlink";
 import { engineFromRecord, type RoomRecord } from "@dafung/core/room/room-record";
 import { createClock } from "@sinonjs/fake-timers";
 import {
@@ -25,7 +28,6 @@ import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import {
-  dispatchInbound,
   type EventBatchMsg,
   type PlayerCommand,
   type ServerMsg,
@@ -260,20 +262,33 @@ async function playingRoom(
     return replicaState;
   };
   const messages: ServerMsg[] = [];
-  const connect = () =>
-    registry.connectSeat(room.roomId, observeSeat, tokens[observeSeat], {
-      seat: observeSeat,
-      open: true,
-      send: (raw) => {
+  const connections = new SeatConnections(registry);
+  const replies: SubmissionResultMsg[] = [];
+  const attach = (seat: number) =>
+    connections.connect(
+      room.roomId,
+      seat,
+      tokens[seat],
+      recordingSeat(seat, (raw) => {
         const message = JSON.parse(raw) as ServerMsg;
+        if (message.type === "error") throw new Error(message.error);
+        if (message.type === "submissionResult") {
+          replies.push(message);
+          return;
+        }
+        // 新旧端共用观察数组，旧端收到的替换通知不属于新端的水合序列。
+        if (seat !== observeSeat || message.type === "replaced") return;
         messages.push(message);
         if (message.type === "snapshot") replicaState = hydrateSeatReplica(message);
         if (message.type === "events") applySeatEventBatch(replica(), message);
         if (message.type === "gameLog") appendSeatReplicaLog(replica(), message);
-      },
-    });
-  connect();
-  const broadcast = () => registry.transportBroadcast(room.roomId);
+      }),
+    );
+  const active = tokens.map((_, seat) => attach(seat));
+  const connect = () => {
+    active[observeSeat] = attach(observeSeat);
+  };
+  const broadcast = () => connections.broadcast(room);
   broadcast();
   await downlinkTurn();
   messages.length = 0;
@@ -285,26 +300,17 @@ async function playingRoom(
     messages.length = 0;
     const outbox = new PlayerCommandOutbox();
     const frame = outbox.encode(cmd, room.roomId, seat, decisionPoint);
-    let rejectReason: string | null = null;
-    const result = await dispatchInbound(
-      frame,
-      {
-        submit: (submission) => registry.submitFromSeat(room.roomId, seat, submission, broadcast),
-      },
-      {
-        sendCommandResult: (raw) => {
-          const receipt: ServerMsg = JSON.parse(raw);
-          if (receipt.type === "submissionResult" && receipt.outcome === "rejected")
-            rejectReason = receipt.reason;
-        },
-      },
-    );
+    await active[seat].receive(frame);
+    const result = replies.shift();
+    if (!result) throw new Error("缺少座位提交回执");
     await downlinkTurn();
-    if (rejectReason !== null) return { ok: false, reason: "rejected", message: rejectReason };
-    return result;
+    if (result.outcome === "rejected")
+      return { ok: false, reason: "rejected", message: result.reason };
+    return { ok: true };
   };
   return {
     registry,
+    connections,
     room,
     token,
     engine,
@@ -319,7 +325,7 @@ async function playingRoom(
 }
 
 it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才消耗并结算", async () => {
-  const { registry, room, token, engine, replica, messages, sendCommand } = await playingRoom(
+  const { connections, room, token, engine, replica, messages, sendCommand } = await playingRoom(
     (authority) => {
       for (let seat = 0; seat < 4; seat++) {
         giveJinnang(authority, seat, seat === 0 ? ["兵粮寸断"] : []);
@@ -367,7 +373,7 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
     const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
     expect(events.filter((event) => event.kind === "jinnangInflicted")).toHaveLength(1);
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });
 
@@ -482,7 +488,7 @@ it("单机投石攻陷都城后保留城况和银两，并进入下一处购地�
 });
 
 it("投石攻陷都城的扣款、城况和下一步在权威存档、事件副本与同座重连一致", async () => {
-  const { registry, room, token, engine, replica, messages, connect, sendCommand, records } =
+  const { connections, room, token, engine, replica, messages, connect, sendCommand, records } =
     await playingRoom((authority) => {
       giveJinnang(authority, 0, ["投石"]);
       giveJinnang(authority, 1, []);
@@ -550,7 +556,6 @@ it("投石攻陷都城的扣款、城况和下一步在权威存档、事件副�
     expect(readState(saved)).toEqual(settled);
 
     messages.length = 0;
-    registry.disconnectSeat(room.roomId, 0);
     connect();
     expect(stateFrameTypes(messages)).toEqual(["snapshot"]);
     expect(readState(replica().snapshot)).toEqual(settled);
@@ -564,12 +569,12 @@ it("投石攻陷都城的扣款、城况和下一步在权威存档、事件副�
       expect(state).not.toHaveProperty("pendingMoment");
     }
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });
 
 it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", async () => {
-  const { registry, room, token, engine, replica, messages, sendCommand, records } =
+  const { connections, room, token, engine, replica, messages, sendCommand, records } =
     await playingRoom((authority) => {
       giveJinnang(authority, 0, ["兵粮寸断"]);
       giveJinnang(authority, 1, ["识破诡计"]);
@@ -638,12 +643,12 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
     expect(replica().snapshot.pendingReaction).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("Roll");
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });
 
 it("落到咸阳，真实下行将交易交给城主并可续行下一回合", async () => {
-  const { registry, room, token, engine, replica, messages, broadcast, sendCommand } =
+  const { registry, connections, room, token, engine, replica, messages, broadcast, sendCommand } =
     await playingRoom(
       (authority) => {
         for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
@@ -686,22 +691,32 @@ it("落到咸阳，真实下行将交易交给城主并可续行下一回合", a
     expect(replica().snapshot.decisionOwner).toBe(engine.decisionOwner);
     expect(replica().snapshot.treasureVisitor).toBeNull();
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });
 
 it("落到无主城，事件批与重连摘要均可恢复购地抉择", async () => {
-  const { registry, room, token, engine, replica, messages, connect, broadcast, sendCommand } =
-    await playingRoom(
-      (authority) => {
-        for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
-        armPhase(authority, { phase: "Playing", turnPhase: "Roll", activeIndex: 3 });
-        placePlayer(authority, 3, 9);
-        setCash(authority, 3, authority.catalog.get("prop-xianyang")!.purchasePrice + 200);
-        pinDice(authority, "march", [6]);
-      },
-      { seatCount: 4, observeSeat: 3 },
-    );
+  const {
+    registry,
+    connections,
+    room,
+    token,
+    engine,
+    replica,
+    messages,
+    connect,
+    broadcast,
+    sendCommand,
+  } = await playingRoom(
+    (authority) => {
+      for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
+      armPhase(authority, { phase: "Playing", turnPhase: "Roll", activeIndex: 3 });
+      placePlayer(authority, 3, 9);
+      setCash(authority, 3, authority.catalog.get("prop-xianyang")!.purchasePrice + 200);
+      pinDice(authority, "march", [6]);
+    },
+    { seatCount: 4, observeSeat: 3 },
+  );
   try {
     const first = replica().snapshot;
     expect(first.lastLandOutcome).toBeNull();
@@ -728,7 +743,6 @@ it("落到无主城，事件批与重连摘要均可恢复购地抉择", async (
     });
 
     messages.length = 0;
-    registry.disconnectSeat(room.roomId, 3);
     connect();
     expect(stateFrameTypes(messages)).toEqual(["snapshot"]);
     const summary = messages[0];
@@ -751,12 +765,12 @@ it("落到无主城，事件批与重连摘要均可恢复购地抉择", async (
     expect(replica().snapshot.turnNumber).toBe(turn + 1);
     expect(replica().snapshot.turnPhase).toBe(engine.turnPhase);
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });
 
 it("首连水合后以事件批续行,非校准节点不恒发快照", async () => {
-  const { registry, room, token, engine, replica, messages, broadcast, sendCommand } =
+  const { registry, connections, room, token, engine, replica, messages, broadcast, sendCommand } =
     await playingRoom();
   try {
     broadcast();
@@ -776,12 +790,111 @@ it("首连水合后以事件批续行,非校准节点不恒发快照", async () 
     expect(replica().snapshot.turnNumber).toBe(engine.turnNumber);
     expect(replica().snapshot.turnNumber).toBe(turn + 1);
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
+  }
+});
+
+it("下行被拒的摘要、操作权、房间信息和战报各自保留原来的交付进度", async () => {
+  const { registry, connections, room, token, engine } = await playingRoom();
+  const seat = 1 - engine.activeIndex;
+  const seats = new Map<number, ServerMsg[]>();
+  const received: ServerMsg[] = [];
+  let rejected: DownlinkKind | null = null;
+  const downlink = new SeatDownlink<ServerMsg[]>({
+    seats: () => seats,
+    isOpen: () => true,
+    send(endpoint, frame, kind, accepted) {
+      if (kind === rejected) return;
+      accepted();
+      endpoint.push(JSON.parse(frame));
+    },
+  });
+  try {
+    seats.set(seat, received);
+    downlink.attach(room, seat, received);
+    const anchor = received.shift()!;
+    if (anchor.type !== "snapshot") throw new Error("缺少归座摘要");
+    await submitAutopilot(registry, room.roomId, seat, true);
+    rejected = "snapshot";
+    downlink.forceSnapshot(room);
+    for (const [kind, seen] of [
+      ["events", []],
+      ["lobby", ["events"]],
+      ["gameLog", ["events", "lobby"]],
+      [null, ["events", "lobby", "gameLog"]],
+    ] as const) {
+      rejected = kind;
+      downlink.broadcast(room);
+      await downlinkTurn();
+      expect(received.map((message) => message.type)).toEqual([...seen]);
+    }
+    expect(received).toMatchObject([
+      { type: "events", events: [], autopilot: { on: true } },
+      { type: "lobby" },
+      {
+        type: "gameLog",
+        offset: anchor.logCount,
+        lines: [{ brief: expect.stringContaining("开启托管") }],
+      },
+    ]);
+  } finally {
+    connections.dismissRoom(room.roomId, token);
+    downlink.dismiss(room, seats);
+  }
+});
+
+it("收到托管授权后同步收回并触发另一席归座，各席按顺序接收两拍且战报不重发", async () => {
+  const { registry, connections, room, token, messages, broadcast } = await playingRoom(
+    (engine) => armPhase(engine, { turnPhase: "Roll", activeIndex: 2 }),
+    { seatCount: 3, observeSeat: 1 },
+  );
+  const { roomId } = room;
+  const first: ServerMsg[] = [];
+  const toggle = (on: boolean) =>
+    [0, 1].map((seat) => submitAutopilot(registry, roomId, seat, on, broadcast));
+  const pending: Promise<void>[] = [];
+  try {
+    connections.connect(
+      roomId,
+      0,
+      token,
+      recordingSeat(0, (raw) => {
+        const frame: ServerMsg = JSON.parse(raw);
+        first.push(frame);
+        if (frame.type === "events" && frame.autopilot?.on) {
+          pending.push(...toggle(false));
+          connections.connect(
+            roomId,
+            2,
+            room.seats[2].token!,
+            recordingSeat(2, () => {}),
+          );
+        }
+      }),
+    );
+    await Promise.all(toggle(true));
+    await downlinkTurn();
+    await Promise.all(pending);
+    broadcast();
+    await downlinkTurn();
+    for (const frames of [first, messages]) {
+      expect(frames.filter((m) => m.type === "events").map((m) => m.autopilot!.on)).toEqual([
+        true,
+        false,
+      ]);
+      expect(frames.filter((m) => m.type === "lobby").map((m) => m.seats[0].autoPilot)).toEqual([
+        true,
+        false,
+      ]);
+      expect(frames.filter((m) => m.type === "gameLog").flatMap((m) => m.lines)).toHaveLength(4);
+    }
+  } finally {
+    connections.dismissRoom(roomId, token);
   }
 });
 
 it("非校准拍房间托管元数据按变化下行,不依赖全量快照", async () => {
-  const { registry, room, token, engine, messages, broadcast } = await playingRoom();
+  const { registry, connections, room, token, engine, messages, broadcast } = await playingRoom();
   try {
     const seat = 1 - engine.activeIndex;
     await submitAutopilot(registry, room.roomId, seat, true, broadcast);
@@ -798,6 +911,6 @@ it("非校准拍房间托管元数据按变化下行,不依赖全量快照", asy
     if (returned.type !== "lobby") throw new Error("缺少收回托管元数据消息");
     expect(returned.seats[seat]!.autoPilot).toBe(false);
   } finally {
-    registry.dismissRoom(room.roomId, token);
+    connections.dismissRoom(room.roomId, token);
   }
 });

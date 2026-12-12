@@ -1,13 +1,10 @@
+import { SeatConnections, type SeatConnection } from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./recording-seat";
 import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  dispatchInbound,
-  submissionMsg,
-  type PlayerSubmission,
-  type ServerMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type PlayerSubmission, type ServerMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
@@ -30,28 +27,22 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
   const tokens = [token, registry.joinSeat(roomId).token];
   const streams: ServerMsg[][] = [[], []];
   const send = (seat: number, frame: string) => streams[seat].push(JSON.parse(frame));
-  const broadcast = () => registry.transportBroadcast(roomId);
+  let connections = new SeatConnections(registry);
+  const active: SeatConnection[] = [];
   const summary = (seat: number) => streams[seat].filter((msg) => msg.type === "snapshot").at(-1)!;
   function connect() {
     for (const [seat, seatToken] of tokens.entries()) {
-      registry.connectSeat(roomId, seat, seatToken, {
+      active[seat] = connections.connect(
+        roomId,
         seat,
-        open: true,
-        send: (frame) => send(seat, frame),
-      });
+        seatToken,
+        recordingSeat(seat, (frame) => send(seat, frame)),
+      );
     }
   }
   async function submit(seat: number, submission: PlayerSubmission) {
-    expect(
-      await dispatchInbound(
-        submissionMsg(submission),
-        {
-          submit: (cmd) => registry.submitFromSeat(roomId, seat, cmd, broadcast),
-        },
-        { sendCommandResult: (frame) => send(seat, frame) },
-      ),
-    ).toEqual({ ok: true });
-    registry.flushTransportNow(roomId);
+    await active[seat].receive(submissionMsg(submission));
+    connections.forceSnapshot(registry.get(roomId)!);
     return streams[seat].filter((msg) => msg.type === "submissionResult").at(-1);
   }
 
@@ -148,9 +139,10 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
       if (turn === 0) {
         const nextPoint = summary(1 - seat).decisionPoint;
         expect(nextPoint).not.toBe(actor.decisionPoint);
-        for (const number of [0, 1]) registry.disconnectSeat(roomId, number);
+        connections.shutdown(room);
         registry = makeRegistry();
-        expect(registry.restoreAll(() => map)).toBe(1);
+        connections = new SeatConnections(registry);
+        expect(registry.restoreAll(() => map, connections.restore, connections.broadcast)).toBe(1);
         connect();
         expect(summary(1 - seat).decisionPoint).toBe(nextPoint);
         expect(await submit(seat, request)).toEqual(receipt);
@@ -178,7 +170,7 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
     }
     expect(new Set(picked).size).toBe(2);
   } finally {
-    registry.dismissRoom(roomId, token);
+    connections.dismissRoom(roomId, token);
     rmSync(dir, { recursive: true, force: true });
   }
 });

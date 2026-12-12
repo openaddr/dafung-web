@@ -13,10 +13,21 @@ import {
   type NetRoomFields,
 } from "@app/store/netStore";
 import { LobbyApi, LobbyVersionError, type RoomJoinReply } from "@app/net/lobby-api";
+import {
+  matchesSeatRoom,
+  readConnectionAuthorization,
+  type RoomManagementCredentials,
+} from "@dafung/core/protocol/lobby-api";
 import { ReconnectingSocket, type ReconnectingSocketOptions } from "@app/net/reconnecting-socket";
 // wire 协议编解码单源(#429):下行消息类型(ServerMsg)与上行编码从这里 import——
 // 依赖方向 app → scripts(local.ts import room 先例成立),双端形状只有一份。
-import type { PlayerCommand, GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
+import {
+  SEAT_REPLACED,
+  type PlayerCommand,
+  type GameLogMsg,
+  type ServerMsg,
+  type SnapshotMsg,
+} from "@dafung/core/protocol/wire";
 import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-interaction";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { abandonAllMarches } from "@app/fx/useMarch";
@@ -51,6 +62,9 @@ export class OnlineController extends GameController {
   private readonly lifetime = new AbortController();
   private roomId: string | null = null;
   private seatToken: string | null = null;
+  #connectionToken: string | null = null;
+  /** 首次入座或确认被替换后，下一次手动拨号才可主动归座。 */
+  private reconnectId: string | null = null;
   /** 战报与归档共用座位副本中的公开日志前缀。 */
   private gameLog: GameLogPrefix | null = null;
   seat = -1;
@@ -72,7 +86,11 @@ export class OnlineController extends GameController {
   }
 
   override redactDiagnosticCredentials(message: string): string {
-    return this.seatToken === null ? message : message.replaceAll(this.seatToken, "[凭证已隐去]");
+    if (this.seatToken !== null) message = message.replaceAll(this.seatToken, "[凭证已隐去]");
+    if (this.reconnectId !== null) message = message.replaceAll(this.reconnectId, "[凭证已隐去]");
+    if (this.#connectionToken !== null)
+      message = message.replaceAll(this.#connectionToken, "[凭证已隐去]");
+    return message;
   }
   /** 当前连接已用权威摘要(未开局时为 lobby)完成校准。 */
   get sessionReady(): boolean {
@@ -91,6 +109,14 @@ export class OnlineController extends GameController {
   private setConnectionStatus(status: NetConnection): void {
     this.connectionStatus = status;
     useNetStore.getState().setConnection(status);
+  }
+
+  /** 先发布本席已校准的可操作状态，再撤下连接遮罩。 */
+  private completeCalibration(recovering: boolean): void {
+    this.sock!.markCalibrated();
+    this.connectionStatus = "open";
+    this.sync({ reconnect: recovering });
+    useNetStore.getState().setConnection("open");
   }
 
   private syncPending(): void {
@@ -146,21 +172,33 @@ export class OnlineController extends GameController {
     return reply;
   }
 
+  private managementCredentials(): RoomManagementCredentials {
+    if (!this.roomId || !this.seatToken) throw new Error("未入座");
+    if (!this.sessionReady || !this.sock?.isOpen || this.#connectionToken === null)
+      throw new Error("本席连接未就绪");
+    return {
+      roomId: this.roomId,
+      seatToken: this.seatToken,
+      connectionToken: this.#connectionToken,
+    };
+  }
+
   /** 房主选图:只发请求;本地换图由 lobby 广播单路径驱动(房主/非房主同路)。 */
   async pickMap(mapId: string): Promise<void> {
-    if (!this.roomId || !this.seatToken) throw new Error("未入座");
-    await this.api.pickMap({ roomId: this.roomId, seatToken: this.seatToken }, mapId);
+    await this.api.pickMap(this.managementCredentials(), mapId);
   }
 
   async setBotSeat(seat: number, bot: boolean): Promise<void> {
-    if (!this.roomId || !this.seatToken) throw new Error("未入座");
-    await this.api.setBotSeat({ roomId: this.roomId, seatToken: this.seatToken }, seat, bot);
+    await this.api.setBotSeat(this.managementCredentials(), seat, bot);
   }
 
   /** 房主开局:引擎在服务器侧构造,本端只等首帧 snapshot 广播。 */
   async startGame(): Promise<void> {
-    if (!this.roomId || !this.seatToken) throw new Error("未入座");
-    await this.api.startGame({ roomId: this.roomId, seatToken: this.seatToken });
+    await this.api.startGame(this.managementCredentials());
+  }
+
+  async dismissRoom(): Promise<void> {
+    await this.api.dismissRoom(this.managementCredentials());
   }
 
   /** 从已收窄的入座回包取凭证并建立 WS;房间字段灌 netStore(大厅屏初渲染)。 */
@@ -171,6 +209,8 @@ export class OnlineController extends GameController {
     this.roomId = reply.roomId;
     this.seat = reply.seat;
     this.seatToken = reply.seatToken;
+    this.#connectionToken = null;
+    this.reconnectId = null;
     this.applyRoomFields(reply);
     useNetStore.getState().setMySeat(this.seat);
     this.connect();
@@ -186,14 +226,13 @@ export class OnlineController extends GameController {
       roomId: r.roomId,
       host: r.host,
       started: r.started,
-      mapId: r.mapId ?? null,
-      seats: r.seats ?? [],
+      mapId: r.mapId,
+      seats: r.seats,
     });
   }
 
   // ─── WS 连接(建连与退避重连细节封装在 ReconnectingSocket,这里只接状态与消息)──
-  /** 建立带自动重连的 WS(重连沿用原 seatToken 重升级——ADR-0002:token 夺回座位,
-   *  重连成功后首帧 snapshot 照常 hydrate,与正常入座同路径)。 */
+  /** 在首次拨号前确定重连身份，即使漏收首帧也可以安全重试。 */
   private connect(): void {
     this.requireLiveSession();
     if (!this.roomId || this.seat < 0 || !this.seatToken) return;
@@ -206,21 +245,22 @@ export class OnlineController extends GameController {
     this.fx.dropStalledBatch();
     this.setConnectionStatus("connecting");
     this.sync();
+    const credentials = { roomId: this.roomId, seatToken: this.seatToken };
+    const id = this.reconnectId === null ? crypto.randomUUID() : this.reconnectId;
+    const retry = this.api.wsUrl(credentials, this.seat, { resume: id });
+    const initial =
+      this.reconnectId === null ? this.api.wsUrl(credentials, this.seat, { claim: id }) : retry;
+    this.reconnectId = id;
     const sock = new ReconnectingSocket({
       ...this.socketOptions,
-      url: this.api.wsUrl({ roomId: this.roomId, seatToken: this.seatToken }, this.seat),
+      url: { initial, retry },
     });
     this.sock = sock;
     sock.onStatus((s) => {
       if (this.sock !== sock) return;
-      // 连接纪元变更后，旧地图请求与随车下行同时失效。
+      // 换连接后清除旧授权、地图请求和待播消息。SeatDownlink 从最新摘要恢复交付。
+      this.#connectionToken = null;
       this.mapLoad = null;
-      // 底层状态映射为控制器恢复状态后投影到 netStore。
-      // 断线边界(s!=="open")废弃在途事件批(#385):断线前收到但未随快照
-      // 消费的暂存批不在重连后补播;重连成功(#388 重连语义=整房摘要+清批)则把事件面
-      // 整体归零(暂存批+到达计数+演出消费游标)——重连前的旧批不被当新批消费,状态
-      // 唯一来源 = 紧随其后的整房摘要(ADR-0020 决策 4;服务器重启旧批重发的归口在
-      // server.ts 恢复登记,见 seenBatches 恢复基线)。
       if (s === "open") {
         this.fx.resetEventFace();
       } else {
@@ -236,7 +276,7 @@ export class OnlineController extends GameController {
       if (this.sock !== sock) return;
       useNetStore.getState().setReconnect(p);
     });
-    sock.onError(() => {
+    sock.onError((isLatestAttempt) => {
       if (this.sock !== sock) return;
       if (this.sessionReady) {
         useNetStore.getState().pushHint("连接异常");
@@ -244,7 +284,7 @@ export class OnlineController extends GameController {
       }
       // WebSocket 升级拒绝的响应体无法从 WebView 读取。版本错误由健康接口确认。
       void this.api.checkVersion(this.lifetime.signal).catch((error: unknown) => {
-        if (error instanceof LobbyVersionError && this.sock === sock && !this.sessionReady)
+        if (error instanceof LobbyVersionError && isLatestAttempt() && !this.sessionReady)
           this.failCalibration(error.message);
       });
     });
@@ -252,7 +292,30 @@ export class OnlineController extends GameController {
       if (this.sock !== sock) return;
       const receivedAtMonotonic = performance.now();
       const receivedAt = Date.now();
-      this.onMessage(JSON.parse(data) as ServerMsg, receivedAt, receivedAtMonotonic);
+      const msg = JSON.parse(data) as ServerMsg;
+      try {
+        const authorization = readConnectionAuthorization(msg);
+        if (authorization !== null) {
+          if (this.#connectionToken !== null) throw new Error("重复的连接授权");
+          this.#connectionToken = authorization;
+          return;
+        }
+      } catch (error) {
+        this.failCalibration((error as Error).message);
+        return;
+      }
+      if (this.#connectionToken === null && msg.type !== "replaced" && msg.type !== "error") {
+        this.failCalibration("未收到本席连接授权");
+        return;
+      }
+      if (
+        (msg.type === "lobby" || msg.type === "snapshot") &&
+        !matchesSeatRoom(msg, this.roomId, this.seat)
+      ) {
+        this.failCalibration("服务器房间信息不完整或与本席不符");
+        return;
+      }
+      this.onMessage(msg, receivedAt, receivedAtMonotonic);
     });
     sock.connect();
   }
@@ -273,6 +336,12 @@ export class OnlineController extends GameController {
     receivedAt: number,
     receivedAtMonotonic = performance.now(),
   ): void {
+    if (msg.type === "replaced") {
+      this.reconnectId = null;
+      this.outbox = new PlayerCommandOutbox();
+      this.failCalibration(`${SEAT_REPLACED}。点「重新连接」取回座位`);
+      return;
+    }
     if (msg.type === "submissionResult") {
       if (!this.outbox.acknowledge(msg)) return;
       this.observeCommandResult(msg, receivedAtMonotonic);
@@ -295,13 +364,15 @@ export class OnlineController extends GameController {
       else this.mapLoad = null;
       // started 元数据不是对局摘要;未开局 lobby 本身就是完整房间校准。
       if (!msg.started && this.connectionStatus === "calibrating") {
-        this.setConnectionStatus("open");
-        this.sync();
+        this.completeCalibration(false);
       } else if (this.autoPilotOn !== previousAutoPilot) this.sync();
       return;
     }
     if (msg.type === "snapshot") {
-      if (msg.mapId === null) throw new Error("联机对局摘要缺少地图");
+      if (!msg.started || msg.mapId === null) {
+        this.failCalibration("服务器对局摘要缺少开局或地图信息");
+        return;
+      }
       if (msg.mapId !== this.loadedMapId) {
         const snapshot = { msg, receivedAt, receivedAtMonotonic };
         if (load?.mapId === msg.mapId) load.snapshot = snapshot;
@@ -321,10 +392,7 @@ export class OnlineController extends GameController {
       this.acceptSeatSummary(msg, receivedAtMonotonic, recovering);
       const retries = recovering ? this.outbox.unacknowledged : [];
       this.syncPending();
-      // 先发布校准后的座位视图，再撤掉连接遮罩。
-      this.connectionStatus = "open";
-      this.sync({ reconnect: recovering });
-      useNetStore.getState().setConnection("open");
+      this.completeCalibration(recovering);
       this.anchorGameLog(msg, receivedAt, receivedAtMonotonic);
       if (retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
@@ -370,15 +438,18 @@ export class OnlineController extends GameController {
   }
 
   private failCalibration(reason: string): void {
+    // 断开后诊断仍会读取失败原因，先用本次连接的凭证脱敏。
+    const failure = this.redactDiagnosticCredentials(reason);
     const sock = this.sock;
     this.sock = null;
+    this.#connectionToken = null;
     sock?.close();
     this.mapLoad = null;
     this.forgetCommandRequests(...this.outbox.requestIds);
     this.fx.dropStalledBatch();
     this.syncPending();
     this.connectionStatus = "failed";
-    useNetStore.getState().setConnectionFailure(reason);
+    useNetStore.getState().setConnectionFailure(failure);
     this.sync();
   }
 
@@ -482,6 +553,7 @@ export class OnlineController extends GameController {
   destroy(): void {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort(new Error("联机会话已结束"));
+    this.#connectionToken = null;
     this.mapLoad = null;
     super.destroy(); // 基类退订行军会话订阅(#611)
     // socket.close 内部先置 closedByUs 再关:onclose 不触发重连,退避定时器一并清

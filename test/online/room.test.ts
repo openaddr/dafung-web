@@ -1,3 +1,5 @@
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./recording-seat";
 import { TREASURES } from "@dafung/core/engine/treasures";
 // Room 模块单测(ADR-0007):房间逻辑首次可不开 socket / 不碰磁盘单测。
 // 覆盖 ADR-0002 掉线/解散与 ADR-0028 托管(接管即自动托管)语义 —— 这些 e2e 不覆盖
@@ -12,7 +14,7 @@ import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
-import type { RoomClock, SeatEndpoint } from "@dafung/core/room/room";
+import type { RoomClock } from "@dafung/core/room/room";
 import {
   autopilotDecisionOf,
   lobbyView,
@@ -448,7 +450,7 @@ describe("RoomRegistry · 重连(attachSeat,ADR-0028)", () => {
     // 回归锚:守「重连即夺回」旧口径不复活(ADR-0028 单一开关,重连不动开关)。用时 <1s。
     const { reg, roomId } = await setupStartedRoom({ seats: 3, bot: [2] });
     await submitAutopilot(reg, roomId, 0, true);
-    reg.attachSeat(roomId, 0); // 原玩家持 token 重连
+    reg.attachSeat(roomId, 0, crypto.randomUUID()); // 原玩家持 token 重连
     expect(reg.get(roomId)!.autoPilot.has(0)).toBe(true);
   });
 });
@@ -1287,22 +1289,22 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
         { seat: 0, token, msgs: [] as ServerMsg[] },
         { seat: 1, token: guestToken, msgs: [] as ServerMsg[] },
       ];
+      const connections = new SeatConnections(reg);
       for (const f of feeds) {
-        const ep: SeatEndpoint = {
-          seat: f.seat,
-          open: true,
-          send: (data) => f.msgs.push(JSON.parse(data) as ServerMsg),
-        };
-        reg.connectSeat(roomId, f.seat, f.token, ep);
+        connections.connect(
+          roomId,
+          f.seat,
+          f.token,
+          recordingSeat(f.seat, (data) => f.msgs.push(JSON.parse(data) as ServerMsg)),
+        );
       }
-      // 首连整房摘要恰一份(每端点 connectSeat 同步首发,未开局广播不掺行)
       expect(
         feeds.every((f) => f.msgs.length === 1 && f.msgs[0]!.type === "snapshot"),
         "首连整房摘要恰一份",
       ).toBe(true);
 
       // 双端托管(onUpdate 接传输面广播:下行拍由此驱动)
-      const broadcast = () => reg.transportBroadcast(roomId);
+      const broadcast = connections.broadcast;
       await submitAutopilot(reg, roomId, 0, true, broadcast);
       await submitAutopilot(reg, roomId, 1, true, broadcast);
 
@@ -1367,12 +1369,12 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
         expect(replica.snapshot.log).toEqual(projectSeatSummary(e, f.seat).log);
 
         const reconnect: ServerMsg[] = [];
-        reg.disconnectSeat(roomId, f.seat);
-        reg.connectSeat(roomId, f.seat, f.token, {
-          seat: f.seat,
-          open: true,
-          send: (data) => reconnect.push(JSON.parse(data) as ServerMsg),
-        });
+        connections.connect(
+          roomId,
+          f.seat,
+          f.token,
+          recordingSeat(f.seat, (data) => reconnect.push(JSON.parse(data) as ServerMsg)),
+        );
         const summary = reconnect[0];
         if (summary?.type !== "snapshot") throw new Error("端点缺少重连快照");
         expect(summary.phase).toBe("GameOver");

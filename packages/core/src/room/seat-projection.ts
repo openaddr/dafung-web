@@ -6,9 +6,7 @@ import { roundSkillDecisionOf } from "./round-skill-decisions";
 // 类型化 + 档位表覆盖对账)+ 服务器驱动判定 + 廉价进展指纹。
 // 纯函数,零 WS/HTTP/fs 依赖;room.ts 持会话模型,server.ts(传输层)与测试直接消费。
 //
-// clientView/lobbyView 自 2026-08-14(架构待办③)起:snapshot 消息补齐 seatCount/started/mapId,
-// 与 lobby 消息的房间字段对齐——客户端从任一消息都能直接得到完整房间态,无需手抄推断。
-// (个人项目,不考虑旧协议兼容;客户端 network-client.ts 同步改。)
+// 座位摘要和大厅消息共用房间字段，客户端从任一消息都能读取完整房间信息。
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import { SKILL_SWAP_CARD } from "../engine/jinnang";

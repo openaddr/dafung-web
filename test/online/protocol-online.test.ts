@@ -1,7 +1,7 @@
 // 真服务器与故障代理只守硬断重连和确定性丢帧后的摘要校准。
 // DAFUNG_SLOW=1 定向执行;健康、隐私与反应窗由独立双端和领域测试覆盖。
 import { version } from "../../package.json";
-import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
+import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ const PORT =
   process.env.DAFUNG_PROTOCOL_PORT ||
   String(protocolTestPort(basename(join(import.meta.dir, "..", ".."))));
 const BASE = `http://127.0.0.1:${PORT}`;
+const lobby = new LobbyApi(() => BASE, fetch, version);
 const WS_ORIGIN = `ws://127.0.0.1:${PORT}`;
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 
@@ -44,17 +45,20 @@ async function waitHealthy(timeoutMs = 15000): Promise<void> {
   throw new Error(`服务器 ${timeoutMs}ms 内未就绪;stderr:${serverStderr.text()}`);
 }
 
-function post(path: string, body: unknown): Promise<Record<string, unknown>> {
-  return fetch(`${BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
-    body: JSON.stringify(body),
-  }).then((r) => r.json() as Promise<Record<string, unknown>>);
-}
-
-/** WS 建连 URL(客户端连代理端口;代理透传 path+search,真实服务器语义不变)。 */
-function wsUrl(proxyPort: number, roomId: string, seat: number, token: string): string {
-  return `ws://127.0.0.1:${proxyPort}/ws?room=${roomId}&seat=${seat}&token=${token}&version=${version}`;
+/** 两种故障均在房主开启托管后注入，重拨时沿用开局的归座身份。 */
+async function startAutopilotRoom(proxyPort: number, seed: number) {
+  const { roomId, seatToken } = await lobby.createRoom({ seats: 2, bot: "1", seed });
+  const api = new LobbyApi(() => `http://127.0.0.1:${proxyPort}`, fetch, version);
+  const id = crypto.randomUUID();
+  const client = await OnlineClient.connect(api.wsUrl({ roomId, seatToken }, 0, { claim: id }));
+  const hostAuth = { roomId, seatToken, connectionToken: client.connectionToken };
+  await lobby.pickMap(hostAuth, "guanzhong");
+  await lobby.startGame(hostAuth);
+  await drivePickCapital(client, 0);
+  await client.waitSnapshot((s) => s.phase === "Playing", "进 Playing", 15000);
+  await setAutoPilotEchoed(client, 0, true);
+  const resume = api.wsUrl({ roomId, seatToken }, 0, { resume: id });
+  return { roomId, seatToken, client, resume };
 }
 
 describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客户端", () => {
@@ -126,17 +130,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
   it("场景二 断线重连:代理硬断两侧→持 token 重连收整房摘要校准→续局不炸", async () => {
     const proxy = FaultProxy.start({ targetOrigin: WS_ORIGIN });
     try {
-      // 建房(2 座:座位 1 bot)→ 开局 → 选都 → 开托管,游戏进入服务器代打推进
-      const created = await post("/room/new", { seats: 2, bot: "1", seed: 2 });
-      expect(created.ok).toBe(true);
-      const roomId = created.roomId as string;
-      const hostToken = created.seatToken as string;
-      await post("/room/map", { roomId, seatToken: hostToken, mapId: "guanzhong" });
-      await post("/room/start", { roomId, seatToken: hostToken });
-      const a = await OnlineClient.connect(wsUrl(proxy.port, roomId, 0, hostToken));
-      await drivePickCapital(a, 0);
-      await a.waitSnapshot((s) => s.phase === "Playing", "进 Playing", 15000);
-      await setAutoPilotEchoed(a, 0, true);
+      const { roomId, seatToken, client: a, resume } = await startAutopilotRoom(proxy.port, 2);
       await waitTurnStarted(a, 2, 45000, "推进 2 回合");
 
       // 旋钮③实战:硬断两侧连接(对局中;非优雅挥手)。客户端确定性等到关闭。
@@ -149,9 +143,8 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       const health = await fetch(`${BASE}/health`);
       expect(health.ok).toBe(true);
 
-      // 持原 token 原地重连(代理继续监听,原 URL 直连得全新连接对;ADR-0005:token
-      // 是座位归属唯一凭证)。首帧必为整房摘要校准(重连=摘要水合,断线期间事件不补发)。
-      const a2 = await OnlineClient.connect(wsUrl(proxy.port, roomId, 0, hostToken));
+      // 原座重连的首帧为整房摘要，断线期间事件不补发。
+      const a2 = await OnlineClient.connect(resume);
       const summary = (await a2.next(5000, "重连整房摘要")) as SnapshotMsg;
       expect(summary.type).toBe("snapshot");
       expect(summary.roomId).toBe(roomId);
@@ -163,8 +156,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       expect(a2.errors, "重连后零 error 下行").toEqual([]);
 
       // 收尾:解散房间(服务器侧停驱动,重连端收 dismissed)
-      const dismissed = await post("/room/dismiss", { roomId, seatToken: hostToken });
-      expect(dismissed.ok).toBe(true);
+      await lobby.dismissRoom({ roomId, seatToken, connectionToken: a2.connectionToken });
       await a2.waitFor((m) => m.type === "dismissed", "重连端收解散通知", 5000);
       await a2.waitClosed(5000);
     } finally {
@@ -181,16 +173,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       onNotice: (n) => notices.push(n),
     });
     try {
-      const created = await post("/room/new", { seats: 2, bot: "1", seed: 3 });
-      expect(created.ok).toBe(true);
-      const roomId = created.roomId as string;
-      const hostToken = created.seatToken as string;
-      await post("/room/map", { roomId, seatToken: hostToken, mapId: "guanzhong" });
-      await post("/room/start", { roomId, seatToken: hostToken });
-      const a = await OnlineClient.connect(wsUrl(proxy.port, roomId, 0, hostToken));
-      await drivePickCapital(a, 0);
-      await a.waitSnapshot((s) => s.phase === "Playing", "进 Playing", 15000);
-      await setAutoPilotEchoed(a, 0, true);
+      const { roomId, seatToken, client: a, resume } = await startAutopilotRoom(proxy.port, 3);
       await waitTurnStarted(a, 1, 45000, "零故障推进 1 回合");
       const staleView = a.snapshot?.turnNumber;
       expect(staleView, "饿死前客户端有校准锚").toBeGreaterThanOrEqual(1);
@@ -239,7 +222,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       proxy.killNow();
       await a.waitClosed(5000);
       expect(proxy.getStats().kills).toBe(1);
-      const a2 = await OnlineClient.connect(wsUrl(proxy.port, roomId, 0, hostToken));
+      const a2 = await OnlineClient.connect(resume);
       const summary = (await a2.next(5000, "重连整房摘要")) as SnapshotMsg;
       expect(summary.phase).toBe("Playing");
       expect(summary.turnNumber, "重连摘要不落后于饿死前客户端视图").toBeGreaterThanOrEqual(
@@ -255,8 +238,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       await waitTurnStarted(a2, 1, 45000, "重连后续局推进");
       expect(a2.errors, "重连后零 error 下行").toEqual([]);
 
-      const dismissed = await post("/room/dismiss", { roomId, seatToken: hostToken });
-      expect(dismissed.ok).toBe(true);
+      await lobby.dismissRoom({ roomId, seatToken, connectionToken: a2.connectionToken });
       await a2.waitFor((m) => m.type === "dismissed", "重连端收解散通知", 5000);
       await a2.waitClosed(5000);
     } finally {

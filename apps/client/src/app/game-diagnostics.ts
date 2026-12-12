@@ -58,7 +58,7 @@ function diagnosticMessage(controller: GameController, message: string): string 
     .split(/\r?\n/u, 1)[0]
     .replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/giu, "[地址已隐去]")
     .replace(
-      /\b(seatToken|token|authorization)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|(?:bearer\s+)?[^\s,;&}]+)/giu,
+      /\b(seatToken|connectionToken|token|authorization|claim|resume|reconnectId)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|(?:bearer\s+)?[^\s,;&}]+)/giu,
       "$1=[凭证已隐去]",
     )
     .slice(0, MAX_ERROR_LENGTH);

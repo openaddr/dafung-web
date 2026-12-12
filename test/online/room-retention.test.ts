@@ -115,7 +115,7 @@ describe("RoomRegistry · 掉线座位保留窗(#380)", () => {
     await reg.markSeatOffline(roomId, others[0], new Set([cur]));
     await reg.markSeatOffline(roomId, others[1], new Set([cur]));
     expect(clock.size).toBe(2); // 各自计时
-    reg.attachSeat(roomId, others[0]); // 座位 0 重连:只撤自己的窗
+    reg.attachSeat(roomId, others[0], crypto.randomUUID()); // 座位 0 重连:只撤自己的窗
     expect(clock.size).toBe(1);
     clock.fireAll();
     await sleep(30);
@@ -134,7 +134,7 @@ describe("RoomRegistry · 掉线座位保留窗(#380)", () => {
     await sleep(30);
     expect(reg.get(roomId)!.autoPilot.has(stalled)).toBe(true); // 已被代开托管
     expect(reg.validateSeat(roomId, stalled, token)).toBe(true); // token 未失效
-    reg.attachSeat(roomId, stalled); // 持原 token 重连归座
+    reg.attachSeat(roomId, stalled, crypto.randomUUID()); // 持原 token 重连归座
     expect(reg.get(roomId)!.autoPilot.has(stalled)).toBe(true); // 重连不动开关:点「收回」拿回控制
   });
 

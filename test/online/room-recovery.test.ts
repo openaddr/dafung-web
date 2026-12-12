@@ -1,25 +1,25 @@
 // 服务器崩溃恢复实测收口(#380,ADR-0007 持久化通路):落盘 → 新 registry 恢复 →
 // 对局继续推进,覆盖三形态——进行中对局(双路续跑终态一致)/ 已终局(原样保留)/
 // 损坏文件跳过(坏 JSON 走 persistence 层「跳过+console.warn」通道,结构损坏走
-// room 层 hydrate 抛错→跳过并移除)。另有 #388 恢复播种(seenBatches/settledTurnPhase)
-// 与恢复路径的咬合测试。全程 FileRoomPersistence 真落盘(worktree tmp/ 下,用后即清),
-// 定时一律注入 ManualRoomClock,零真实等待。
+// room 层 hydrate 抛错→跳过并移除)。另用真实内存连接检查恢复后的座位下行。
 // 慢例池(测试管线提速批):两条整局续跑恢复例——进行中对局恢复实测 14.8s / 已终局恢复
 // 实测 8.0s(2026-10-30)——按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
-// 其余两例轻,常驻默认池。
+// 其余用例常驻默认池。
 import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RoomRegistry } from "@dafung/core/room/room";
-import type { RoomLogSink, RoomSession } from "@dafung/core/room/room";
+import type { RoomLogSink } from "@dafung/core/room/room";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
+import { recordingSeat } from "./recording-seat";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { ManualRoomClock } from "../infra/manual-room-clock";
 import type { RoomRecord } from "@dafung/core/room/room-record";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
 import { armLanding, armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
@@ -84,7 +84,7 @@ function comparable(snap: GameSnapshot): string {
   });
 }
 
-describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () => {
+describe("RoomRegistry · 崩溃恢复", () => {
   itSlow(
     "进行中对局:落盘 → 新 registry 恢复保真 → 双路续跑到终局,终态一致",
     async () => {
@@ -362,8 +362,8 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         roomId: "BROK",
         seatCount: 2,
         seats: [
-          { kind: "human", token: "t", guohao: null },
-          { kind: "bot", token: null, guohao: null },
+          { kind: "human", token: "t", guohao: null, reconnectId: null },
+          { kind: "bot", token: null, guohao: null, reconnectId: null },
         ],
         hostSeat: 0,
         autoPilot: [],
@@ -371,13 +371,21 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
         mapId: null,
         snapshot: {},
       } as unknown as RoomRecord);
-      expect(persistence.listIds().sort()).toEqual(["BROK", "invalid", goodId].sort());
+      const badIdentity = persistence.load(goodId)!;
+      badIdentity.seats[0].reconnectId = "";
+      persistence.save({ ...badIdentity, roomId: "bad-id" });
+      expect(persistence.listIds().sort()).toEqual(["BROK", "bad-id", "invalid", goodId].sort());
 
       const reg2 = new RoomRegistry(persistence);
       expect(reg2.restoreAll(testMapProvider)).toBe(1); // 只恢复好房间
       expect(reg2.get(goodId)).toBeDefined();
       expect(reg2.get("BROK")).toBeUndefined(); // 结构损坏:跳过
       expect(persistence.exists("BROK")).toBe(false); // 且移除记录文件
+      expect(persistence.exists("bad-id")).toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("bad-id"),
+        expect.stringContaining("归座身份损坏"),
+      );
       expect(persistence.exists("invalid")).toBe(true); // 坏文件原样保留(不静默吞)
       expect(warn.mock.calls.length).toBeGreaterThanOrEqual(2); // 两条损坏通道都告警过
     } finally {
@@ -386,78 +394,53 @@ describe("RoomRegistry · 崩溃恢复(#380 三形态 + #388 播种咬合)", () 
     }
   });
 
-  it("#388 恢复播种咬合:恢复批基线按引用去重,重启后旧批不重发;新转移只追加新批", async () => {
-    const persistence = new MemoryRoomPersistence(); // 播种语义与介质无关,内存表聚焦引用契约
-    const clock1 = new ManualRoomClock();
-    const reg1 = new RoomRegistry(persistence, undefined, undefined, { clock: clock1 });
-    const created = reg1.createRoom({
-      seatCount: 2,
-      botIdx: new Set([1]),
-      hostConfig: { seed: 8 },
-    });
-    const roomId = created.room.roomId;
-    reg1.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
-    await reg1.startGame(roomId, created.token, undefined, testMapProvider);
-    const e1 = () => reg1.get(roomId)!.engine!;
-    // host 选都 → 服务器驱动余下 bot 座位接棒,直到停下(必有非空事件批)
-    for (let i = 0; i < 20 && e1().phase === "Setup"; i++) {
-      await submitCapitalForSetup(
-        reg1,
-        roomId,
-        e1().currentSetupPlayerIndex,
-        e1().offeredCapitals[0]!,
-      );
-    }
-    const batchAtCrash = e1().gameEvents;
-    expect(batchAtCrash.length).toBeGreaterThan(0);
-    const firstEventAtCrash = batchAtCrash[0];
+  it("恢复后归座不重播开局事件，今不用提交后重复通知也只交付一次", async () => {
+    const persistence = new MemoryRoomPersistence();
+    const registry = () =>
+      new RoomRegistry(persistence, undefined, undefined, { clock: new ManualRoomClock() });
+    const original = registry();
+    const roomId = await playingRoom(original);
+    const { seats, engine } = original.get(roomId)!;
+    const seat = engine!.decisionOwner;
 
-    // 模拟 server.ts restoreAll 回调的 #388 播种(seenBatches/settledTurnPhase;
-    // server.ts 模块顶层 Bun.serve 不可 import,此处按同一回调契约钉住咬合)
-    const seenBatches = new Map<string, GameEvent[]>();
-    const settledTurnPhase = new Map<string, string | null>();
-    const reg2 = new RoomRegistry(persistence);
-    reg2.restoreAll(testMapProvider, (room) => {
-      const e = room.engine;
-      if (e) {
-        seenBatches.set(room.roomId, e.gameEvents);
-        settledTurnPhase.set(room.roomId, e.turnPhase);
-      }
+    const restored = registry();
+    const connections = new SeatConnections(restored);
+    expect(restored.restoreAll(testMapProvider, connections.restore, connections.broadcast)).toBe(
+      1,
+    );
+    const room = restored.get(roomId)!;
+    const frames: ServerMsg[] = [];
+    const connection = connections.connect(
+      roomId,
+      seat,
+      seats[seat].token!,
+      recordingSeat(seat, (frame) => frames.push(JSON.parse(frame))),
+    );
+    const summary = frames[0];
+    if (summary.type !== "snapshot" || summary.decisionPoint === null)
+      throw new Error("恢复后未收到本席决策点");
+    expect(summary.turnPhase).toBe("AwaitingJinnang");
+    connections.broadcast(room);
+    await connection.receive(
+      submissionMsg({
+        roomId,
+        seat,
+        decisionPoint: summary.decisionPoint,
+        submissionId: "恢复后今不用",
+        cmd: { type: "useJinnang", cardId: null },
+      }),
+    );
+    connections.broadcast(room);
+    await sleep(0);
+    expect(frames.find((frame) => frame.type === "submissionResult")).toMatchObject({
+      outcome: "accepted",
     });
-    const e2 = reg2.get(roomId)!.engine!;
-    const turnPhaseAtRestore = e2.turnPhase;
-    const seededBatch = seenBatches.get(roomId)!;
-    // 咬合 1:恢复引擎的当前批引用 === 播种引用(server 端按引用去重的凭据)
-    expect(e2.gameEvents).toBe(seededBatch);
-    // 咬合 2:按 server 的 accumulate 口径(同引用不重收)——恢复批不重发
-    const accumulate = (room: RoomSession): GameEvent[] => {
-      const batch = room.engine?.gameEvents;
-      if (!batch) return [];
-      if (seenBatches.get(room.roomId) === batch) return [];
-      seenBatches.set(room.roomId, batch);
-      return batch.length > 0 ? [...batch] : [];
-    };
-    expect(accumulate(reg2.get(roomId)!)).toEqual([]);
-    // 咬合 3:恢复后新转移 → 批引用换新,只追加新批事件,旧批不混入。
-    // 按停点相位发真人命令(锦囊「今不用」/起摇),驱动一次真实转移。
-    let appended: GameEvent[] = [];
-    for (let i = 0; i < 50; i++) {
-      const room2 = reg2.get(roomId)!;
-      const e = room2.engine!;
-      if (e.phase !== "Playing") break;
-      const acc = accumulate(room2);
-      if (acc.length > 0) {
-        appended = acc;
-        break;
-      }
-      if (e.turnPhase === "AwaitingJinnang")
-        await reg2.applyCommand(roomId, { type: "useJinnang", cardId: null });
-      else if (e.turnPhase === "Roll") await reg2.applyCommand(roomId, { type: "rollAndMove" });
-      else break;
-    }
-    expect(appended.length).toBeGreaterThan(0);
-    expect(appended[0]).not.toBe(firstEventAtCrash);
-    // 咬合 4:结算相位基线 = 恢复引擎当时 turnPhase(决策窗退出检测的起点)
-    expect(settledTurnPhase.get(roomId)).toBe(turnPhaseAtRestore);
+    expect(frames.filter((frame) => frame.type === "events")).toMatchObject([
+      {
+        events: [{ kind: "jinnangPhaseResumed", seat, turnPhase: "Roll" }],
+        decisionPoint: null,
+      },
+    ]);
+    connections.shutdown(room);
   });
 });

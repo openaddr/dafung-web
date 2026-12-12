@@ -11,6 +11,7 @@ import {
 } from "@app/fx/audio";
 import { loadArchivedGame } from "@app/gameLogArchive";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
+import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { useGameStore } from "@app/store/gameStore";
@@ -63,6 +64,7 @@ let container: HTMLDivElement | null = null;
 let controlledClock: ReturnType<typeof installControlledClock> | null = null;
 
 class BoundarySocket implements WebSocketLike {
+  readonly connectionToken = crypto.randomUUID();
   readyState = 0;
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
@@ -81,6 +83,7 @@ class BoundarySocket implements WebSocketLike {
   open(): void {
     this.readyState = 1;
     this.onopen!();
+    this.onmessage!({ data: connectionAuthorizationMsg(this.connectionToken) });
   }
 
   disconnect(): void {
@@ -562,6 +565,35 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   expect(summary).toContain(copyError);
 });
 
+it("未决提交遇到连接错误，导出的诊断隐去当前授权及迟到错误中的连接授权", async () => {
+  const authority = startAuthority();
+  const { controller, sockets } = await join();
+  const socket = sockets[0]!;
+  socket.receive(snapshotOf(authority));
+  mountGame();
+  const previous = crypto.randomUUID();
+  act(() => {
+    controller.dispatchIntent({ type: "selectCapital", tileIndex: authority.offeredCapitals[0] });
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+    const frame = JSON.parse(socket.sent!) as InboundMsg;
+    if (frame.type !== "submit") throw new Error("选都缺少座位提交");
+    socket.receive({
+      type: "error",
+      requestId: frame.requestId,
+      error: `连接失败 ${socket.connectionToken}`,
+    });
+    window.dispatchEvent(
+      new ErrorEvent("error", { message: `旧连接 connectionToken=${previous}` }),
+    );
+  });
+  await openDiagnostics(authority.gameId);
+  const text = JSON.stringify(await saveDiagnosticFile("content://diagnostics/connection.json"));
+  expect(text).toContain("连接失败");
+  expect(text).toContain("旧连接");
+  expect(text.includes(socket.connectionToken)).toBe(false);
+  expect(text.includes(previous)).toBe(false);
+});
+
 it("保存时刷新归档失败，会注明失败并导出已有记录", async () => {
   const authority = startAuthority();
   const { sockets } = await join();
@@ -668,7 +700,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
       submissionId: frame.submission.submissionId,
       outcome: "rejected",
       reasonCode: "wrongSeat",
-      reason: "令牌失效：token=seat-only-secret wss://diagnostics.test/ws",
+      reason: `令牌失效：${socket.connectionToken} token=seat-only-secret wss://diagnostics.test/ws`,
     });
     controller.dispatchIntent({ type: "selectCard", handIndex: 0 });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
@@ -704,6 +736,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
     perf: { stoppedAt: expect.any(Number) },
   });
   expect(firstText).not.toContain("seat-only-secret");
+  expect(firstText).not.toContain(sockets[1].connectionToken);
   expect(firstText).not.toContain("wss://diagnostics.test");
   expect(firstText).not.toContain("火烧连营");
   const events = first?.capture?.timeline?.events;
