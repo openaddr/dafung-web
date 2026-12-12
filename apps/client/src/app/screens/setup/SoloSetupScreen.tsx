@@ -18,7 +18,12 @@ import { Sym } from "@app/screens/shared/Sym";
 import { cn } from "@app/utils/cn";
 import { GuohaoPicker } from "./GuohaoPicker";
 import { MapSelectPanel } from "./MapSelectPanel";
-import { DEFAULT_GUOHAO, DEFAULT_TARGET_NET_WORTH, defaultSetupSeats } from "./setup-defaults";
+import {
+  DEFAULT_GUOHAO,
+  DEFAULT_TARGET_NET_WORTH,
+  TARGET_OPTIONS,
+  defaultSetupSeats,
+} from "./setup-defaults";
 import { TID } from "./testids";
 import { useMapName } from "./useMapName";
 import "./setup.css";
@@ -39,12 +44,6 @@ interface SoloSetupScreenProps {
   /** 确认换图后回传地图 id，由接线方记忆。 */
   onMapChange?: (mapId: string) => void;
 }
-
-const TARGET_OPTIONS = [
-  { value: 15000, label: "速战" },
-  { value: 30000, label: "标准" },
-  { value: 60000, label: "鏖战" },
-] as const;
 
 /** 单机起兵后记录的国号，也是联机预设。 */
 export const GUOHAO_PREF_KEY = "dafung.guohao";

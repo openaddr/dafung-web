@@ -3,8 +3,7 @@ import type { GameEngine } from "./authority";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
 import { findHolding } from "./player";
 import { formatMoney } from "./money";
-import { canUpgrade } from "./economy";
-import { resetToFull } from "./defense";
+import { tryUpgradeHolding } from "./economy";
 import { emitGameEvent } from "./game-events";
 import { openPindianWindow, pindianValue, type Pindian, type PindianRoll } from "./pindian";
 import { skillDieFaces } from "./skills";
@@ -133,9 +132,7 @@ export function resolveTreasureOwner(
 
   // 公道买卖且交易达成 → 城池 +1 级(满级封顶)。升级是对城主选择公道的奖励:
   // 交易达成时记录城防升级。买家破产后仍保留此次升级。
-  if (action.type === "fair" && canUpgrade(holding)) {
-    holding.level += 1;
-    resetToFull(holding); // 成交升级=等级变动,防御重置满值(升级回满=奖励,#1386)
+  if (action.type === "fair" && tryUpgradeHolding(holding)) {
     // 城池变更留痕(ADR-0015):公道买卖成交升级(PropertyUpgraded 另一挂点),
     // 与扩军同维度(等级变更、归属不变)
     g.propertyChanges.push({

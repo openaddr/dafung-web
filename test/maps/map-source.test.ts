@@ -9,6 +9,7 @@ import {
 } from "@dafung/core/engine/map-source";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
+import mapCatalog from "../../packages/core/maps/index.json";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 
 /** 内存 MapSource(单测用):不依赖 fetch/localStorage。 */
@@ -23,27 +24,18 @@ function makeMemorySource(entries: MapEntry[], data: Record<string, MapData>): M
 }
 
 describe("loadMapById(统一加载入口)", () => {
+  const src = makeMemorySource(mapCatalog.map(entryFromFile), {
+    guanzhong: guanzhongData as MapData,
+    zhongyuan: zhongyuanData as MapData,
+  });
+
   it("按 id 从源加载并构建 LoadedMap", async () => {
-    const src = makeMemorySource(
-      [{ id: "guanzhong", name: "关中图", desc: "", tileCount: 28, targetNetWorth: 30000 }],
-      { guanzhong: guanzhongData as MapData },
-    );
     const m = await loadMapById(src, "guanzhong");
     expect(m.tiles.length).toBe(28);
-    expect(m.targetNetWorth).toBe(30000); // 经济 v2
+    expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
   });
 
   it("不同 id 加载到不同地图", async () => {
-    const src = makeMemorySource(
-      [
-        { id: "guanzhong", name: "关中图", desc: "", tileCount: 28, targetNetWorth: 30000 },
-        { id: "zhongyuan", name: "中原争霸", desc: "", tileCount: 8, targetNetWorth: 5000 },
-      ],
-      {
-        guanzhong: guanzhongData as MapData,
-        zhongyuan: zhongyuanData as MapData,
-      },
-    );
     const [a, b] = await Promise.all([
       loadMapById(src, "guanzhong"),
       loadMapById(src, "zhongyuan"),

@@ -11,7 +11,7 @@ import {
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { cityTradeTermsOf, sellValueOf } from "@dafung/core/engine/economy";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
@@ -176,7 +176,7 @@ function UpgradeComparison({
   owner: NonNullable<SeatCity["owner"]>;
   nextLevel: number;
 }) {
-  const nextDefense = fullDefenseOf(nextLevel);
+  const next = defenseAfterUpgrade(owner.defense, nextLevel);
   const nextTrade = cityTradeTermsOf(city.property, nextLevel);
   return (
     <>
@@ -194,12 +194,12 @@ function UpgradeComparison({
           <TileThumb
             city={{
               ...city,
-              owner: { ...owner, level: nextLevel, defense: nextDefense, burning: null },
+              owner: { ...owner, level: nextLevel, ...next, burning: null },
             }}
             className="land-decision-thumb"
           />
           <figcaption>
-            {nextLevel} 级 · 防御 {nextDefense}/{nextDefense}
+            {nextLevel} 级 · 防御 {next.defense}/{next.fullDefense}
           </figcaption>
         </figure>
       </div>

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "targetNetWorth": 30000,
+  "targetNetWorth": 15000,
   "startingCash": 5000,
   "startingTreasures": 2,
   "maxLevel": 4,

@@ -1,17 +1,23 @@
-// 防御值系统单测(#1387 T1 棒1):满值表与越界抛错 / 等级变动重置挂点(购入/扩军/公道
-// 买卖成交/火焰伤害降级)/ 火焰伤害结算单点(扣减→降级回满→失城、都城打空
-// 即停+免疫、无主城抛错)/ 快照往返 / 种植件 setDefense / 外敌乘虚共用城池伤害结算。
-// 只测外部行为(返回值+引擎状态),不镜像实现;布景一律走种植件(#1295)。
+// 城池持有、升级、受击与快照恢复时的防御值。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage, fullDefenseOf, resetToFull } from "@dafung/core/engine/defense";
-import { buy, upgrade } from "@dafung/core/engine/economy";
-import { createPlayer } from "@dafung/core/engine/player";
+import { buy } from "@dafung/core/engine/economy";
+import { findHolding } from "@dafung/core/engine/player";
 import { serializeGame, restoreGameSnapshot } from "@dafung/core/engine/snapshot";
-import { applyPlant, grantProperty, setCash, setDefense } from "@dafung/core/engine/planter";
-import { testEngine } from "@dafung/core/engine/testing";
+import {
+  applyPlant,
+  armLanding,
+  armPhase,
+  armVisitor,
+  giveTreasure,
+  grantProperty,
+  placePlayer,
+  setCash,
+  setDefense,
+} from "@dafung/core/engine/planter";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -79,24 +85,31 @@ describe("1–4 级满防", () => {
   });
 });
 
-describe("等级变动重置挂点(等级一变一律回满,升级回满=奖励)", () => {
-  it("购入即满值;扩军升级回新等级满值(经济路径 buy/upgrade)", () => {
-    const p = createPlayer({
-      id: "p",
-      name: "A",
-      guohao: "魏",
-      colorIndex: 0,
-      isBot: false,
-      startingCash: 100000,
-    });
+describe("城池初始防御与升级", () => {
+  it("购入从 1 级满防起步", () => {
+    const p = makeEngine().players[0];
     const changan = MAP.catalog.get("prop-changan")!;
     buy(p, changan);
     expect(p.properties[0]).toMatchObject({ level: 1, defense: 40 });
-    upgrade(p, changan);
-    expect(p.properties[0]).toMatchObject({ level: 2, defense: 30 });
-    upgrade(p, changan);
-    upgrade(p, changan);
-    expect(p.properties[0]).toMatchObject({ level: 4, defense: 10 });
+  });
+
+  it.each([
+    [21, 20],
+    [11, 11],
+  ])("城防升级从 2 级的 %i/30 变为 3 级的 %i/20", (before, after) => {
+    const e = makeEngine();
+    finishSetup(e);
+    const city = freeCity(e);
+    const seat = e.activeIndex;
+    grantProperty(e, seat, city, 2);
+    setDefense(e, seat, city, before);
+    placePlayer(e, seat, tileIndexOfProperty(e.board, city));
+    armLanding(e, { kind: "OwnProperty", propertyId: city });
+    armPhase(e, { turnPhase: "AwaitingDecision" });
+
+    e.upgradeProperty();
+
+    expect(findHolding(e.players[seat], city)).toMatchObject({ level: 3, defense: after });
   });
 
   it("建都从 1 级满防起步", () => {
@@ -108,7 +121,7 @@ describe("等级变动重置挂点(等级一变一律回满,升级回满=奖励)
     }
   });
 
-  it("grantProperty 拉级=等级变动,防御重置满值(种植件与生产同口径)", () => {
+  it("grantProperty 按指定等级构造满防城池", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const pid = freeCity(e);
@@ -120,22 +133,22 @@ describe("等级变动重置挂点(等级一变一律回满,升级回满=奖励)
     expect(() => grantProperty(e, 0, pid, 5)).toThrow(); // 越界等级在满值表处响亮抛错(种不出的状态不静默)
   });
 
-  it("公道买卖成交升级回满(城主奖励挂点,treasure-flow 路径)", () => {
+  it("公道买卖成交升级保留受损城池的防御值", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const mover = e.activePlayer;
-    const ownerSeat = e.players.findIndex((p) => p !== mover);
-    const owner = e.players[ownerSeat];
-    const def = MAP.catalog.get("prop-luoyang")!;
-    grantProperty(e, ownerSeat, "prop-luoyang", 1);
-    setDefense(e, ownerSeat, "prop-luoyang", 3);
-    owner.treasures.push({ id: "t0", name: "测试珍宝", level: 1, count: 1, desc: "" });
-    e.treasureVisitor = { def, ownerIdx: ownerSeat };
-    testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
+    const ownerSeat = e.players.findIndex((p) => p !== e.activePlayer);
+    const city = freeCity(e);
+    grantProperty(e, ownerSeat, city, 1);
+    setDefense(e, ownerSeat, city, 3);
+    giveTreasure(e, ownerSeat, [{ id: "t0", name: "测试珍宝", level: 1 }]);
+    armVisitor(e, city, ownerSeat);
+    armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
+
     e.resolveTreasureOwner({ type: "fair", treasureId: "t0" });
-    expect(owner.properties.find((h) => h.propertyId === "prop-luoyang")).toMatchObject({
+
+    expect(findHolding(e.players[ownerSeat], city)).toMatchObject({
       level: 2,
-      defense: 30,
+      defense: 3,
     });
   });
 });
