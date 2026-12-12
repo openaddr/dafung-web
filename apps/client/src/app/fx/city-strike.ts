@@ -92,6 +92,7 @@ export interface StrikeFrame {
     | "rebuilt"
     | "vacated"
     | "taken"
+    | "capitalBreach"
     | "retained"
     | "upgrade"
     | "restore"
@@ -427,6 +428,7 @@ export function strikePlaque({ pending, frame }: StrikePlayback, tile: number) {
     case "shield":
       return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: shield };
     case "defense":
+    case "capitalBreach":
       return {
         ...marks,
         level: beforeLevel,
@@ -512,6 +514,9 @@ export function finalStrikeFrame({
 }: Pick<StrikeResult, "strike" | "loss" | "group">): StrikeFrame {
   if (group) return { strike, loss, group, stage: "paid" };
   if (loss === null) return { strike, loss, stage: "voided" };
+  // 火攻命中已经打空的都城，公布零实扣后停在目标城。
+  if (loss.origin === "fireBlast" && loss.shieldLoss === 0 && loss.defenseLoss === 0)
+    return { strike, loss, stage: "target" };
   if (loss.origin === "upgrade" || loss.origin === "restore")
     return { strike, loss, stage: loss.origin };
   if (loss.rewards.length > 0) return { strike, loss, stage: "paid" };

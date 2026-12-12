@@ -10,7 +10,14 @@ import type { SoundEvent } from "./audio";
 import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
-import type { CityIncome, CityStrike, StrikeFrame, StrikeResult } from "./city-strike";
+import type {
+  CityIncome,
+  CityStrike,
+  StrikeFrame,
+  StrikeGroup,
+  StrikeLoss,
+  StrikeResult,
+} from "./city-strike";
 import { DUEL } from "./timings";
 
 /** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
@@ -83,6 +90,8 @@ export type MarchArrival = MarchActor & {
   interceptedBy?: { guohao: string; cardId: string };
   capitalHalt: boolean;
   cards: number;
+  /** 本席实际摸到，且这段行军经过己城时尚未响过。 */
+  audibleDraw?: true;
   ownCapital: boolean;
   supply?: CapitalSupply;
   /** 已追平或主动查阅，保留轮廓，不再起旗、摸牌。 */
@@ -155,6 +164,13 @@ export type SellerCash =
       sellerCashAfter: number;
     };
 
+/** 处变不惊在宣布时已进账，原锦囊的实际城损可能随收窗另批到达。 */
+export interface JinnangSettlement {
+  readonly gameId: string;
+  readonly rootSeq: number | null;
+  city?: StrikeResult & { loss: StrikeLoss };
+}
+
 /** 同一结算的铜钱共用一个 cue 对象，先抵达者认领声音。 */
 export interface CashArrivalCue {
   readonly event: "coin" | "cashTransfer";
@@ -162,6 +178,9 @@ export interface CashArrivalCue {
   /** 交割和后续收支分拍揭晓。一次横征可以扣到多位刚成交的卖家。 */
   readonly sellerCash?: readonly SellerCash[];
   readonly skill?: PassiveSkillCue;
+  readonly jinnang?: JinnangSettlement;
+  /** 深沟高垒随本次掷骰跨批续行。每笔实收各有 cue，只共用行军身份。 */
+  readonly passedCityMarch?: MarchRoll;
 }
 
 export type CityDamageSound = "cityHit" | "cityBreach" | "cityConquest";
@@ -344,6 +363,8 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
 export interface FxSink {
   /** 播一条语义音效(带声音的事件本身如骰子/印章/横幅由对应方法内发声)。 */
   playSound(event: SoundEvent): void;
+  /** 多城奖励和轮末守城收益直接在席位归账，与抵达的铜钱共用同拍声音。 */
+  playCoin(payment: CityIncome | StrikeGroup): void;
   /** 同步把棋子锚在烤好的出发槽位，必须先于 React 渲染终态。 */
   marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart): void;
   /** 行军动画(异步):逐帧消费烤好的 keyframes 写 transform(哑渲染,零引擎读取)。 */

@@ -70,6 +70,8 @@ export function CityStrikeMark({
   const { x, y } = strike.to;
   const still = reduced || frame.aligned;
   const capital = loss.impact === "capitalBreached";
+  const shadeCapital =
+    capital && (stage === "defense" || stage === "capitalBreach" || stage === "retained");
   const retained = capital && (stage === "retained" || stage === "paid");
   const capitalMark = capital || loss.rankingCleared;
   const breached = loss.impact === "demolished" || loss.takeover !== null;
@@ -105,7 +107,7 @@ export function CityStrikeMark({
   };
   return (
     <>
-      {focus && !still && capital && (stage === "defense" || stage === "retained") && (
+      {focus && !still && shadeCapital && (
         <div
           className="fx-capital-shade"
           style={{ ...style, left: x, top: y, width: CITY_ART_BOX.w * TILE_SCALE * 3 }}

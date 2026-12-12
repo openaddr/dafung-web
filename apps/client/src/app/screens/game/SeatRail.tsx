@@ -107,6 +107,7 @@ const SeatCell = memo(function SeatCell({
     return pendingStrikeCash(s.strike, seat, supply);
   });
   const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
+  const handDraw = useFxStore((s) => (self ? s.handDraw : null));
   const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
   const source = useFxStore(
     ({ strike: { frame } }) =>
@@ -201,8 +202,11 @@ const SeatCell = memo(function SeatCell({
           {cityCount}
         </span>
         <span
+          key={handDraw?.id}
           className="ai"
           data-testid={TESTIDS.seatAttr(seat, "hand")}
+          data-drawing={handDraw !== null || undefined}
+          style={handDraw === null ? undefined : { animationDuration: `${handDraw.durationMs}ms` }}
           aria-label={`锦囊手牌 ${handCount}`}
         >
           <i className="ai-tag">牌</i>

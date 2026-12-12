@@ -1,13 +1,13 @@
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
-import { pendingStrikeCash, strikePlaque } from "@app/fx/city-strike";
+import { pendingStrikeCash, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
 import { RecentBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { useNetStore } from "@app/store/netStore";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
-import { createMemorySink } from "@app/fx/sinks";
+import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { setAudio } from "@app/fx/audio";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
@@ -55,10 +55,33 @@ async function play(engine: GameEngine) {
   return sink.calls;
 }
 
-it.each([
-  { defense: 20, sound: "cityHit", cashAward: 50 },
-  { defense: 1, sound: "cityBreach", cashAward: 55 },
-])("火攻把都城防御值从 $defense 扣低，回都只恢复零防", async ({ defense, sound, cashAward }) => {
+async function strikeTimeline(events: ReturnType<typeof extractBatchEvents>) {
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  const sounds: [string, number][] = [];
+  const frames: { at: number; frame: StrikeFrame }[] = [];
+  const { showStrike } = createEngineSink();
+  try {
+    const playback = present(events, {
+      ...createMemorySink(),
+      playSound(event) {
+        sounds.push([event, clock.now]);
+      },
+      showStrike(frame, hold, signal) {
+        if (frame.loss) frames.push({ at: clock.now, frame });
+        return showStrike(frame, hold, signal);
+      },
+    });
+    await clock.runAllAsync();
+    await playback;
+    return { sounds, frames };
+  } finally {
+    clock.uninstall();
+  }
+}
+
+function prepareCapitalFireBlast(defense: number) {
   const engine = makeEngine();
   engine.beginCapitalSelection();
   while (engine.phase === "Setup")
@@ -73,6 +96,61 @@ it.each([
 
   const command = { type: "useSkill", skillId: "huogong" } as const;
   engine.submitCommand(command);
+  return { engine, command, capital, propertyId };
+}
+
+it.each(["播放", "静显"])("火攻命中零防都城，跨批%s公开目标与零实扣，无声收尾", async (mode) => {
+  const { engine, command, capital } = prepareCapitalFireBlast(0);
+  const { submit, replica } = watchJinyang(engine);
+  submit({ ...command, targets: [capital] });
+  const state = { ...replica.snapshot, board };
+  const positions = state.players.map(({ position }) => position);
+  const fx = new SnapshotEffects(
+    () => state,
+    () => 2,
+  );
+  const sounds = recordAudio();
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    for (const batch of [state.events.slice(0, 1), state.events.slice(1)]) {
+      useNetStore.getState().pushEventBatch(batch);
+      fx.play(positions);
+    }
+    if (mode === "静显") {
+      expect(useFxStore.getState().alignStrikes("reduce")).toEqual([]);
+      expect(useFxStore.getState().strike.pending).toEqual([]);
+      expect(useFxStore.getState().publicCards?.table).toMatchObject({
+        kind: "skill",
+        root: { seat: 0, skillId: "huogong" },
+        targets: { ids: [capital] },
+        stage: "played",
+      });
+    }
+    await clock.runAllAsync();
+    expect(useFxStore.getState().strike).toMatchObject({
+      pending: [],
+      frame: {
+        stage: "target",
+        strike: { cardId: "huogong", tileIndex: capital },
+        loss: { defense: 0, defenseLoss: 0, shieldLoss: 0, rewards: [] },
+      },
+    });
+    expect(useFxStore.getState().publicCards).toBeNull();
+    expect(sounds).toEqual([]);
+  } finally {
+    fx.resetEventFace();
+    clock.uninstall();
+    setAudio(null);
+  }
+});
+
+it.each([
+  { defense: 20, sound: "cityHit", cashAward: 50 },
+  { defense: 1, sound: "cityBreach", cashAward: 55 },
+])("火攻把都城防御值从 $defense 扣低，回都只恢复零防", async ({ defense, sound, cashAward }) => {
+  const { engine, command, capital, propertyId } = prepareCapitalFireBlast(defense);
   const { submit, replica } = watchJinyang(engine);
   const events = submit({ ...command, targets: [capital] });
   const sink = createMemorySink();
@@ -208,6 +286,17 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
   expect(online.filter((event) => event.kind === "citySettlement").at(-1)?.readout).toEqual(
     readout,
   );
+  const { sounds, frames } = await strikeTimeline(online);
+  const pending = online.filter((event) => event.kind === "strikeResult");
+  const breach = frames.find(({ frame }) => frame.stage === "capitalBreach")!;
+  const retained = frames.find(({ frame }) => frame.stage === "retained")!;
+  expect(sounds).toEqual([
+    ["cityBreach", breach.at],
+    ["pay", retained.at],
+  ]);
+  expect(pendingStrikeCash({ pending, frame: breach.frame }, owner)).toBe(11);
+  expect(pendingStrikeCash({ pending, frame: retained.frame }, owner)).toBe(6);
+  expect(retained.at).toBeGreaterThan(breach.at);
   for (const log of [
     engine.log.slice(logCursor.rawOffset),
     replica.snapshot.log.slice(logCursor.publicOffset),
@@ -626,6 +715,28 @@ it.each([
   } finally {
     clock.uninstall();
   }
+});
+
+it("反识破恢复冲车时先响回音，晋阳降级才响碎石", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 3);
+  setDefense(engine, 1, JINYANG, 1);
+  giveJinnang(engine, 0, ["冲车", "识破诡计"]);
+  giveJinnang(engine, 1, ["识破诡计"]);
+  const { submit } = watchJinyang(engine);
+  const play = { type: "useJinnang", cardId: "冲车" } as const;
+  const counter = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
+  submit(play, { ...play, targets: [1] }, { ...counter, seat: 1 });
+  const events = submit({ ...counter, seat: 0 });
+  const { sounds, frames } = await strikeTimeline(events);
+  const defense = frames.find(({ frame }) => frame.stage === "defense")!;
+  const lowered = frames.find(({ frame }) => frame.stage === "lowered")!;
+  expect(sounds).toEqual([
+    ["jinnangRestored", defense.at],
+    ["cityBreach", lowered.at],
+  ]);
+  expect(lowered.at).toBeGreaterThan(defense.at);
 });
 
 it.each([

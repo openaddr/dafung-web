@@ -1380,6 +1380,49 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     ]);
   });
 
+  it("跨批同一笔奖励只领一声，等待随每枚抵达或取消，下一拍的新款照响", async () => {
+    const sink = createEngineSink();
+    const sounds = recordAudio();
+    const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const paid: string[] = [];
+      const flight = async (playerId: string, cue: { event: "coin" }, signal: AbortSignal) => {
+        await sink.cashFly({ playerId, amount: 5, x: 3, y: 4, arrivalCues: [cue] }, signal);
+        paid.push(playerId);
+      };
+      const shared = { event: "coin" } as const;
+      const signal = new AbortController().signal;
+      const first = flight("魏", shared, signal);
+      await Promise.resolve();
+      const other = new AbortController();
+      const second = flight("吴", shared, other.signal);
+      const fx = useFxStore.getState();
+      const [wei, wu] = fx.cashFlies;
+      fx.removeCashFly(wei.id)!.onArrival!();
+      await Promise.resolve();
+      expect(paid).toEqual(["魏"]);
+      other.abort();
+      await Promise.all([first, second]);
+      wu.onArrival!();
+      wei.onArrival!();
+      const freshPayment = async () => {
+        const next = flight("魏", { event: "coin" }, signal);
+        const [fresh] = useFxStore.getState().cashFlies;
+        fx.removeCashFly(fresh.id)!.onArrival!();
+        await next;
+      };
+      await freshPayment();
+      expect(sounds).toEqual(["coin"]);
+      clock.tick(1);
+      await freshPayment();
+      expect(sounds).toEqual(["coin", "coin"]);
+    } finally {
+      sink.discardCashFlights();
+      clock.uninstall();
+      setAudio(null);
+    }
+  });
+
   it("S7 演出直通 sink:landPulse/bankruptCeremony(memorySink 录制)", async () => {
     const sink = createMemorySink();
     await present(
@@ -1852,11 +1895,16 @@ describe("技能演出", () => {
         skillId: "chubianbujing",
         cash: 10,
       });
+      expect(sounds).toEqual([]);
+      const [first, second] = fx.cashFlies.filter(({ playerId }) => playerId === e.players[0].id);
+      fx.removeCashFly(first.id)!.onArrival!();
+      expect(sounds).toEqual(["cashTransfer"]);
       sink.discardCashFlights();
       resetFxOrchestration();
       skills[1].onArrival!();
+      second.onArrival!();
       expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
-      expect(sounds).toEqual(["coin"]);
+      expect(sounds).toEqual(["cashTransfer"]);
     } finally {
       clock.uninstall();
       setAudio(null);

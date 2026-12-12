@@ -303,11 +303,43 @@ function settleCityDamage(
   const ownerSeat = g.players.indexOf(victim);
   const tileIndex = tileIndexOfProperty(g.board, propertyId);
   const isCapital = tileIndex === victim.capitalIndex;
+  const {
+    level: previousLevel,
+    defense: previousDefense,
+    shield: previousShield,
+    burning: previousBurning,
+  } = h;
+  const source = damageSource.player;
+  const publishDamage = (
+    shieldLoss: number,
+    defenseLoss: number,
+    impact: CityDamageImpact | null,
+  ) =>
+    emitGameEvent(g, ownerSeat, {
+      kind: "propertyDamaged",
+      sourceSeat: source === null ? null : g.players.indexOf(source),
+      previousBurning,
+      propertyId,
+      previousLevel,
+      previousDefense,
+      level: h.level,
+      defense: h.defense,
+      shield: h.shield === undefined ? null : h.shield,
+      shieldLoss,
+      defenseLoss,
+      impact,
+      origin: damageSource.kind,
+      ...(damageSource.kind === "fireWall" && { fireWallSeq: g.fireWallSeq }),
+      burning: h.burning,
+      damageRanking: h.damageRanking,
+    });
   if (h.defense === 0) {
     if (h.level !== INITIAL_CITY_LEVEL || !isCapital)
       throw new Error(
         `applyCityDamage:城 ${propertyId} 防御为 0 但非打空都城(等级=${h.level},都城=${isCapital})`,
       );
+    // 单城火攻以这座都城的零实扣回执收尾。火烧连营仍按整张牌结算。
+    if (damageSource.kind === "fireBlast") publishDamage(0, 0, null);
     return {
       outcome: { kind: "absorbed", propertyId, tileIndex },
       shieldLoss: 0,
@@ -317,13 +349,6 @@ function settleCityDamage(
       rewards: [],
     };
   }
-  const {
-    level: previousLevel,
-    defense: previousDefense,
-    shield: previousShield,
-    burning: previousBurning,
-  } = h;
-  const source = damageSource.player;
   const bonus = source === g.activePlayer ? g.cityDamageBonus : 0;
   const { shieldLoss, defenseLoss } = cityDamageLoss(h, damage, bonus);
   const shield =
@@ -389,24 +414,7 @@ function settleCityDamage(
       defenseLoss,
       impact,
     );
-  emitGameEvent(g, ownerSeat, {
-    kind: "propertyDamaged",
-    sourceSeat: source === null ? null : g.players.indexOf(source),
-    previousBurning,
-    propertyId,
-    previousLevel,
-    previousDefense,
-    level: h.level,
-    defense: h.defense,
-    shield,
-    shieldLoss,
-    defenseLoss,
-    impact,
-    origin: damageSource.kind,
-    ...(damageSource.kind === "fireWall" && { fireWallSeq: g.fireWallSeq }),
-    burning: h.burning,
-    damageRanking: h.damageRanking,
-  });
+  publishDamage(shieldLoss, defenseLoss, impact);
 
   const conquest = lost ? planCityConquest(g, ownerSeat, h, attackerSeat, tileIndex) : null;
   if (conquest !== null) {

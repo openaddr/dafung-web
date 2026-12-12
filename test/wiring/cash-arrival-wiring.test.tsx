@@ -3,8 +3,9 @@ import { MediaAudioPlayer, setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
+import { marchInspectionOf } from "@app/fx/presentation";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { CITY_STRIKE } from "@app/fx/timings";
+import { CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -57,6 +58,16 @@ function makeEngine(): GameEngine {
   });
 }
 
+function startPlaying() {
+  const engine = makeEngine();
+  engine.beginCapitalSelection();
+  while (engine.phase === "Setup") {
+    const outcome = engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
+    if (!outcome.ok) throw new Error(`选都失败 ${outcome.reason}`);
+  }
+  return engine;
+}
+
 function mountPresentation(source: { board: GameEngine["board"]; read: () => SeatSummary }) {
   const clock = installControlledClock({ monotonic: true });
   const host = document.body.appendChild(document.createElement("div"));
@@ -106,9 +117,10 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     async present(events: GameEvent[], previousReaction: SeatSummary["pendingReaction"] = null) {
       await act(async () => {
         useNetStore.getState().pushEventBatch(events);
+        const before = useGameStore.getState().snapshot!;
         effects.play(
-          source.read().players.map((player) => player.position),
-          null,
+          before.players.map((player) => player.position),
+          marchInspectionOf(before),
           previousReaction,
         );
         useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
@@ -116,6 +128,9 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     },
     disconnect() {
       act(() => effects.dropStalledBatch());
+    },
+    alignSupplies() {
+      act(() => effects.alignSupplies());
     },
     swapBoard() {
       act(() => effects.voidQueuedForBoardSwap());
@@ -187,7 +202,134 @@ it("掷金和深沟高垒同拨归账，三席八笔只在首枚铜钱抵达时�
   expect(coins()).toHaveLength(1);
 });
 
-it("横征暴敛和渔利同枚到账只响交接，其他席位的渔利共响一次归账", async () => {
+it("深沟高垒在拦检续行时每位城主只响一次，回到旧城主仍静默，新行军重新提示", async () => {
+  device().prefersReducedMotion = "reduce";
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
+  for (const owner of [1, 2]) {
+    engine.gainSkill(owner, "shengougolei");
+    giveJinnang(engine, owner, ["半路杀出"]);
+  }
+  const owners = [1, 1, 1, 2, 1];
+  for (const [index, owner] of owners.entries()) {
+    grantProperty(engine, owner, engine.board.at(index + 1).propertyId, 1);
+  }
+  pinDice(engine, "march", [6, 5]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+  const step = async (command: Parameters<GameEngine["submitCommand"]>[0]) => {
+    engine.submitCommand(command);
+    await view.present(seatEventBatch(engine, 0).events);
+    await view.advance(0);
+  };
+  const cues: number[] = [];
+  const pass = async (seat: number) => {
+    await step({ type: "respondReaction", seat, use: false });
+    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+      skillId: "shengougolei",
+      cash: 20,
+    });
+    cues.push(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin)).length);
+  };
+  await step({ type: "rollAndMove" });
+  // 首笔随积压批作废，放行后下一笔仍应响。其间的实收照常入账。
+  setSnapPin(true);
+  try {
+    await step({ type: "respondReaction", seat: 1, use: false });
+    expect(view.played).not.toContain(soundClipUrl(SOUND_CLIPS.coin));
+  } finally {
+    setSnapPin(false);
+  }
+  for (const owner of owners.slice(1)) await pass(owner);
+  await step({ type: "endDecision" });
+  await step({ type: "rollAndMove" });
+  await pass(2);
+  expect(cues).toEqual([1, 1, 2, 2, 3]);
+});
+
+const modes = ["no-preference", "reduce"];
+it.each(modes)("纯岁俸静默，各席仍各自收到技名和实收（%s）", async (motion) => {
+  device().prefersReducedMotion = motion;
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "EndTurn" });
+  const holders = motion === "reduce" ? [1] : [0, 2];
+  for (const seat of holders) engine.gainSkill(seat, "suifeng");
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  beginGameEventBatch(engine);
+  engine.endTurn();
+  await view.present(seatEventBatch(engine, 0).events);
+  for (const seat of holders) {
+    if (motion === "no-preference") finishCashFly(cashFly(seat));
+    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+      skillId: "suifeng",
+      cash: 2,
+    });
+  }
+  expect(view.played).not.toContain(soundClipUrl(SOUND_CLIPS.coin));
+});
+
+it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时按剩余收入归账", async (mode) => {
+  const engine = startPlaying();
+  const seat = engine.roundAnchor;
+  const next = (seat + 1) % engine.players.length;
+  engine.gainSkill(next, "suifeng");
+  const { capitalIndex } = engine.players[seat];
+  placePlayer(engine, seat, (capitalIndex + engine.board.count - 1) % engine.board.count);
+  armPhase(engine, { turnPhase: "Roll" });
+  pinDice(engine, "march", [1]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, seat),
+  });
+  engine.submitCommand({ type: "rollAndMove" });
+  const { events } = seatEventBatch(engine, seat);
+  // 只交付回都后的收支，省去前段行军。
+  await view.present(events.slice(events.findIndex((e) => e.kind === "cashChanged")));
+  const supply = cashFly(seat);
+  if (mode === "撤回") view.alignSupplies();
+  expect(supply.isConnected).toBe(mode === "在途");
+  finishCashFly(cashFly(next));
+  expect(useFxStore.getState().passiveSkills.get(next)).toMatchObject({ skillId: "suifeng" });
+  const expected = mode === "在途" ? [soundClipUrl(SOUND_CLIPS.coin)] : [];
+  expect(view.played).toEqual(expected);
+  finishCashFly(supply);
+  expect(view.played).toEqual(expected);
+});
+
+it("跨回合的攻陷分银和岁俸各 2 两，同拨时先到的岁俸仍带响整拨", async () => {
+  const engine = makeEngine();
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+  const salary = { seat: 1, round: 1, turn: 2 };
+  await view.present([
+    {
+      kind: "cashChanged",
+      seat: 0,
+      round: 1,
+      turn: 1,
+      delta: 2,
+      reason: "city-conquest-pool",
+      cityReward: { propertyId: "prop-jieting", cashAfter: 10002 },
+    },
+    { kind: "cashChanged", ...salary, delta: 2, reason: "skill" },
+    { kind: "skillFired", ...salary, skillId: "suifeng", moment: "TurnStart" },
+  ]);
+  finishCashFly(cashFly(1));
+  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
+  finishCashFly(cashFly(0));
+  expect(view.played).toHaveLength(1);
+});
+
+it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利仍有回执（%s）", async (motion) => {
+  device().prefersReducedMotion = motion;
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
   for (const seat of [0, 1, 2]) engine.gainSkill(seat, "yuli");
@@ -199,21 +341,22 @@ it("横征暴敛和渔利同枚到账只响交接，其他席位的渔利共响�
 
   engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   await view.present(engine.snapshot().events);
-  const collector = engine.players[0].id;
-  expect(
-    useFxStore.getState().cashFlies.filter(({ playerId }) => playerId === collector),
-  ).toMatchObject([{ amount: 60 }]);
-  expect(useFxStore.getState().passiveSkills.get(0)).toBeUndefined();
-  expect(view.played).toEqual([]);
-  finishCashFly(cashFly(0));
-  expect(useFxStore.getState().passiveSkills.get(0)).toMatchObject({ skillId: "yuli", cash: 20 });
+  if (motion === "no-preference") {
+    const collector = engine.players[0].id;
+    expect(
+      useFxStore.getState().cashFlies.filter(({ playerId }) => playerId === collector),
+    ).toMatchObject([{ amount: 60 }]);
+    finishCashFly(cashFly(1));
+    expect(useFxStore.getState().passiveSkills.get(0)).toBeUndefined();
+    expect(view.played).toEqual([]);
+    finishCashFly(cashFly(0));
+    finishCashFly(cashFly(2));
+  }
+  for (const seat of [0, 1, 2]) {
+    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({ skillId: "yuli" });
+  }
+  expect(useFxStore.getState().passiveSkills.get(0)?.cash).toBe(20);
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
-  finishCashFly(cashFly(1));
-  finishCashFly(cashFly(2));
-  expect(view.played).toEqual([
-    soundClipUrl(SOUND_CLIPS.cashTransfer),
-    soundClipUrl(SOUND_CLIPS.coin),
-  ]);
 });
 
 it.each(["断线", "吸附", "换图"] as const)(
@@ -307,6 +450,85 @@ it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一�
   expect(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin))).toHaveLength(1);
 });
 
+it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和实收", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  engine.gainSkill(1, "chubianbujing");
+  giveJinnang(engine, 0, ["火烧连营"]);
+  for (const city of ["prop-jieting", "prop-xianyang"]) grantProperty(engine, 1, city, 1);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  castFireWall(engine, 14);
+  await view.present(seatEventBatch(engine, 0).events);
+  await reachFireWallHit(view);
+  await view.advance(CITY_STRIKE.breachMs);
+  const expected = [soundClipUrl(SOUND_CLIPS.cityHit), soundClipUrl(SOUND_CLIPS.coin)];
+  expect(view.played).toEqual(expected);
+  await view.advance(FX.cashFlyMs - CITY_STRIKE.breachMs);
+  finishCashFly(cashFly(1));
+  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+    skillId: "chubianbujing",
+    cash: 10,
+  });
+  expect(view.played).toEqual(expected);
+});
+
+it("处变不惊在等答时独立发声，连续两批识破的收益让出恢复回音", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  for (const seat of [0, 1]) engine.gainSkill(seat, "chubianbujing");
+  giveJinnang(engine, 0, ["兵粮寸断", "识破诡计"]);
+  giveJinnang(engine, 1, ["识破诡计"]);
+  const read = () => projectSeatSummary(engine, 2);
+  using view = mountPresentation({ board: engine.board, read });
+  engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
+  engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] });
+  await view.present(seatEventBatch(engine, 2).events);
+  await view.advance(FX.cashFlyMs);
+  finishCashFly(cashFly(1));
+  const coin = soundClipUrl(SOUND_CLIPS.coin);
+  expect(view.played).toEqual([coin]);
+
+  for (const seat of [1, 0]) {
+    const { pendingReaction } = read();
+    engine.submitCommand({ type: "respondReaction", seat, use: true, cardId: "识破诡计" });
+    await view.present(seatEventBatch(engine, 2).events, pendingReaction);
+  }
+  await view.advance(PUBLIC_CARDS.enterMs);
+  await view.advance(FX.cashFlyMs - PUBLIC_CARDS.enterMs);
+  finishCashFly(cashFly(0));
+  await view.advance(PUBLIC_CARDS.enterMs);
+  finishCashFly(cashFly(1));
+  expect(view.played).toEqual([coin, soundClipUrl(SOUND_CLIPS.jinnangRestored)]);
+});
+
+it("放行另批到达，处变不惊正赶上同一座城破防时留白", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  engine.gainSkill(1, "chubianbujing");
+  giveJinnang(engine, 0, ["火烧连营"]);
+  giveJinnang(engine, 1, ["识破诡计"]);
+  grantProperty(engine, 1, "prop-jieting", 2);
+  setDefense(engine, 1, "prop-jieting", 1);
+  const read = () => projectSeatSummary(engine, 2);
+  using view = mountPresentation({ board: engine.board, read });
+  castFireWall(engine, 14);
+  await view.present(seatEventBatch(engine, 2).events);
+  await view.advance(CITY_STRIKE.source(false));
+  await view.advance(CITY_STRIKE.card(false));
+  await view.advance(CITY_STRIKE.line(false));
+  await view.advance(FX.cashFlyMs - 100);
+  const { pendingReaction } = read();
+  engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
+  await view.present(seatEventBatch(engine, 2).events, pendingReaction);
+  await view.advance(100);
+  finishCashFly(cashFly(1));
+  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cityBreach)]);
+});
+
 it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新归账声", async () => {
   let authority = makeEngine();
   const observer = 2;
@@ -363,15 +585,9 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   expect(sounds()).toHaveLength(2);
 });
 
-const modes = ["no-preference", "reduce"];
 it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
-  const engine = makeEngine();
-  engine.beginCapitalSelection();
-  while (engine.phase === "Setup") {
-    const outcome = engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
-    if (!outcome.ok) throw new Error(`选都失败 ${outcome.reason}`);
-  }
+  const engine = startPlaying();
   const buyer = engine.roundAnchor;
   const seller = (buyer + 1) % engine.players.length;
   const city = engine.board.tiles.find(

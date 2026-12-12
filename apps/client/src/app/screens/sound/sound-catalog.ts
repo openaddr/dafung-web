@@ -76,7 +76,7 @@ const rows: Record<SoundEvent, SoundRow> = {
     group: "cash",
     label: "银两归账",
     when: "同拨普通收入在首枚铜钱抵达时合响一次，轮末守城收益每轮只响一次",
-    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg", volume: 0.04 }],
+    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg", volume: 0.035 }],
   },
   pay: { group: "cash", label: "失去银子", when: "独立扣掉银两，负向金额出现" },
   cashTransfer: {

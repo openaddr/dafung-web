@@ -3,6 +3,7 @@
 // 掷骰、行军和落地读数在右栏依次更新。地图保留棋子移动、指示线和图形标记。
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { MovePath } from "@dafung/core/engine/board";
+import { finalStrikeFrame } from "./city-strike";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
@@ -133,6 +134,11 @@ export async function present(
   // 城况对齐可能提前显示掷骰后的牌或回都恢复，分别用其事件身份核对先后。
   const ahead = (i: number, matches: (event: PresentationEvent) => boolean) =>
     events.some((next, index) => index > i && matches(next)) || queuedAfter?.(matches) === true;
+  const opensWindow = (event: PresentationEvent) => event.kind === "reactionOpened";
+  // 同段行军只提示首次实际摸牌，后续批开窗则撤回旧提示。
+  const playMarchDraw = () => {
+    if (!queuedAfter?.(opensWindow)) sink.playSound("jinnangDraw");
+  };
   const cardsAhead = (i: number) => {
     if (!strikeSignal.aborted) return false;
     const { publicCards } = useFxStore.getState();
@@ -210,13 +216,14 @@ export async function present(
       case "cityIncome":
         if (ev.complete && strikeCurrent()) {
           sink.settleIncome(ev);
-          sink.playSound("coin");
+          sink.playCoin(ev);
         }
         break;
       case "strikeResult": {
         const { strike, loss } = ev;
-        if (loss === null) {
-          await sink.showStrike({ strike, loss, stage: "voided" }, 0, strikeSignal);
+        const final = finalStrikeFrame(ev);
+        if (loss === null || final.stage === "target") {
+          await sink.showStrike(final, 0, strikeSignal);
           break;
         }
         if (loss.origin === "upgrade" || loss.origin === "restore") {
@@ -238,7 +245,8 @@ export async function present(
         const cities = group ? group.cities : [{ strike, loss }];
         const hit = cities.find(({ loss }) => loss.sound === "cityHit");
         if (hit) sink.playSound("cityHit");
-        if (cities.some(({ loss }) => loss.shieldLoss > 0)) {
+        const shield = cities.some(({ loss }) => loss.shieldLoss > 0);
+        if (shield) {
           await sink.showStrike(
             { strike, loss, group, stage: "shield" },
             CITY_STRIKE.shield(strike.nearby),
@@ -246,9 +254,18 @@ export async function present(
           );
           if (!strikeCurrent()) break;
         }
+        // 恢复与扣防同拍时，把碎石留给降级或都城见底。退盾已隔开两声，多城原本就按城揭晓。
+        const card = useFxStore.getState().publicCards;
+        const breachAtResult =
+          group !== undefined ||
+          (!shield &&
+            card?.table.stage === "restored" &&
+            (card.strike === strike ||
+              (strike.fireSource !== undefined &&
+                card.strike?.tileIndex === strike.fireSource.tileIndex)));
         if (cities.some(({ loss }) => loss.defenseLoss > 0)) {
           const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
-          if (!group && loss.sound === "cityBreach") sink.playSound(loss.sound);
+          if (!breachAtResult && loss.sound === "cityBreach") sink.playSound(loss.sound);
           const hold = sink.showStrike(
             { strike, loss, group, stage: "defense" },
             breach || group ? CITY_STRIKE.breachMs : 0,
@@ -258,9 +275,9 @@ export async function present(
           if (!strikeCurrent()) break;
         }
         for (const { strike, loss } of cities) {
-          const breached = loss.impact === "demolished";
-          if (group && loss.sound === "cityBreach") sink.playSound(loss.sound);
-          if (breached) {
+          const breachHere = breachAtResult && loss.sound === "cityBreach";
+          if (breachHere) sink.playSound("cityBreach");
+          if (loss.impact === "demolished") {
             await sink.showStrike(
               { strike, loss, group, stage: "lowered" },
               CITY_STRIKE.stoneMs,
@@ -299,10 +316,21 @@ export async function present(
             if (!strikeCurrent()) break;
           }
           if (loss.impact === "capitalBreached") {
+            // 同拍才从保旗时间内分一拍聚焦零防都城，实扣、余额与声音仍一起揭晓。
+            const focusMs = breachHere && loss.capitalLoss !== null ? CITY_STRIKE.breachMs : 0;
+            const retainedMs = CITY_STRIKE.retainedMs - focusMs;
+            if (focusMs > 0) {
+              await sink.showStrike(
+                { strike, loss, group, stage: "capitalBreach" },
+                focusMs,
+                strikeSignal,
+              );
+              if (!strikeCurrent()) break;
+            }
             if (loss.capitalLoss !== null) sink.playSound("pay");
             await sink.showStrike(
               { strike, loss, group, stage: "retained" },
-              CITY_STRIKE.retainedMs,
+              retainedMs,
               strikeSignal,
             );
             if (!strikeCurrent()) break;
@@ -311,7 +339,7 @@ export async function present(
         if (!strikeCurrent()) break;
         if (group) {
           sink.showStrike({ strike, loss, group, stage: "paid" }, 0, strikeSignal);
-          if (group.rewards.length > 0 && strikeCurrent()) sink.playSound("coin");
+          if (group.rewards.length > 0 && strikeCurrent()) sink.playCoin(group);
         } else if (loss.rewards.length > 0) {
           // 同步起飞，共用 sink 的一拨归账声。每枚仍独立响应抵达和取消。
           await Promise.all(
@@ -341,13 +369,18 @@ export async function present(
       case "tokenMoved": {
         // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
         let readout = ev.march;
-        if (readout && alignedMarchTurns?.has(readout.turn)) break;
+        if (readout && alignedMarchTurns?.has(readout.turn)) {
+          // 减动时棋子已落位，不再经过离城回调。
+          if (reducedMotion() && ev.keyframes.some(({ cityDraw }) => cityDraw?.audible))
+            playMarchDraw();
+          break;
+        }
         if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
           depart({ cityDraw, flow }) {
             if (cityDraw === undefined || !canPlay()) return;
             const { audible, ...draw } = cityDraw;
-            if (audible) sink.playSound("jinnangDraw");
+            if (audible) playMarchDraw();
             if (readout === undefined) return;
             readout = {
               ...readout,
@@ -369,7 +402,7 @@ export async function present(
         break;
       case "marchReadout": {
         const { readout } = ev;
-        if (alignedMarchTurns?.has(readout.turn)) break;
+        const aligned = alignedMarchTurns?.has(readout.turn);
         // 走到这一格时若已放行或拦停，直接接续行或结算，避免再次显示「待拦检」。
         if (
           readout.stage === "inspection" &&
@@ -382,7 +415,17 @@ export async function present(
           )
         )
           break;
-        sink.setMarchReadout(readout);
+        if (!aligned) sink.setMarchReadout(readout);
+        // 减动直接提示实际摸牌，查阅对齐不补响。同批决胜仍可立即应答。
+        if (
+          readout.stage === "arrived" &&
+          readout.audibleDraw &&
+          (!aligned || reducedMotion()) &&
+          (forVictory ||
+            readout.turn === supplyBeforeDuel ||
+            !events.slice(i + 1).some(opensWindow))
+        )
+          playMarchDraw();
         break;
       }
       case "publicCards": {
@@ -529,10 +572,14 @@ export async function present(
         await sink.bankruptCeremony(ev);
         break;
       case "sound":
+        // 摸牌尚未播出时，响应窗可能已随本批或后续批到达。窗后的新摸牌照常提示。
+        if (ev.event === "jinnangDraw" && ahead(i, opensWindow)) break;
         sink.playSound(ev.event);
         break;
       case "reactionOpened":
-        break; // 错开公开指示线的时序标记。
+        // 降噪口或无需本席应答时也交还上一手，不靠开窗声触发清理。
+        useFxStore.getState().cancelHandDraw();
+        break;
       case "jinnangPlayed": {
         if (cardsAhead(i)) break;
         // 同批合并了后续亮牌时就地画线，避免推迟到下一环。只有当前帧仍在场才能补发。

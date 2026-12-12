@@ -29,6 +29,19 @@
 | 倒旗起锣 | [锣声][gong] |
 | 撒币短响 | [硬币入盒][coinsbox] |
 
+## 银两与纸声的制作和试听
+
+从仓库根运行 `bun scripts/build-sound-clips.ts coin pay jinnangDraw`。三条都直接取上表的原录音。每次触发只播放一条成品，叠加与渐隐在生成时完成。
+
+| 条目 | 制作与辨认 | 最响 100 毫秒 |
+| --- | --- | --- |
+| 银两归账 | 单枚硬币先落下，低一些的木响托住起音，最后轻轻弹起。 | −38.7 dBFS |
+| 失去银子 | 放慢摇钱声，保留短促的金属响，收尾留给布料摩擦。 | −36.9 dBFS |
+| 铜钱交接 | 保留掌心的碎响接碰币，和单枚落木对照。 | −36.9 dBFS |
+| 锦囊入手 | 纸边的清响下叠一层放慢的卷纸声，拉长纸面划过的部分。 | −36.9 dBFS |
+
+上表取原速成品按局内增益播放时，滑动 100 毫秒窗口的最大均方根。首页主行和「对局成品」用同一增益。切到内置原录音时按[试听目录](../../../src/app/screens/sound/sound-catalog.ts)单独配平。本机导入的归账录音按 0.8 倍试听，制作同响度对照文件时须提前放大至 1.25 倍。失去银子、锦囊入手的本机录音按原音量试听。
+
 ## 背景音乐目录
 
 背景音乐的 MP3 放在 `music/` 下。播放文件由[曲目配置](../../../src/app/fx/background-music-tracks.ts)指定，添加或更换文件时更新对应路径，并在素材账本登记来源。
@@ -38,6 +51,31 @@
 | `music/home/`  | 首页、单机准备页 |
 | `music/room/`  | 联机房间         |
 | `music/match/` | 对局             |
+
+### 灵昌城循环版
+
+对局只循环播放[这一条 MP3](music/match/match-bgm.mp3)。原曲首尾的重拍约在 1.52 秒和 57.56 秒。取前 60.3 秒，让曲尾余响与下一圈的引子等功率交叠 1.3 秒，在重拍前完成渐变。循环长 59 秒，两次重拍之间留约 3 秒。文件边界放在交叠开始后 0.6 秒的弱音处，两端各渐变 25 毫秒。原曲解码峰值超过满刻度，重编码前只限制尖峰，保持整体响度。
+
+在有完整 Git 历史的工作区根目录用 Bash 重建。每次从[入库原曲](https://github.com/openaddr/dafung-web/blob/ece395e1497b0adab0c9721978173f4b9f9f3d2a/apps/client/public/assets/audio/music/match/match-bgm.mp3)取材，避免反复有损编码。成品使用 FFmpeg 9.0.2 和 libmp3lame，解码为 44.1 kHz 双声道，每声道 2,601,900 个采样点。
+
+```bash
+(
+  set -e
+  track=apps/client/public/assets/audio/music/match/match-bgm.mp3
+  mkdir -p "$PWD/tmp"
+  git show "ece395e1497b0adab0c9721978173f4b9f9f3d2a:$track" > "$PWD/tmp/lingchang-original.mp3"
+  echo 'b894df5dd72431d7b9fe7b8cc2155099ae6b99f645d87725ed132bb30ba58f98  tmp/lingchang-original.mp3' | sha256sum -c -
+  ffmpeg -v error -y -i "$PWD/tmp/lingchang-original.mp3" -filter_complex '
+    atrim=end=60.3,asplit=3[a][b][c];
+    [a][b]acrossfade=d=1.3:c1=qsin:c2=qsin[ab];
+    [ab][c]acrossfade=d=1.3:c1=qsin:c2=qsin,
+    atrim=start=59.6:duration=59,asetpts=N/SR/TB,
+    afade=t=in:d=0.025,afade=t=out:st=58.975:d=0.025,
+    alimiter=limit=0.94:attack=0.8:release=5:level=0:latency=1
+  ' -c:a libmp3lame -q:a 1 -fflags +bitexact "$PWD/tmp/lingchang-loop.mp3"
+  mv "$PWD/tmp/lingchang-loop.mp3" "$PWD/$track"
+)
+```
 
 ## 维护
 

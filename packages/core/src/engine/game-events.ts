@@ -178,7 +178,7 @@ export interface PropertyDamagedBody {
   shield: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
-  /** 护盾吸收全部伤害时无城损。 */
+  /** 护盾吸收全部伤害或火攻命中零防都城时为 null，后者扣盾与扣防均为 0。 */
   impact: CityDamageImpact | null;
   origin: CityDamageOrigin;
   /** 同一张火烧连营的所有命中共用施放编号，包括只扣盾的城。 */

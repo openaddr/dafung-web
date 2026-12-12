@@ -26,12 +26,12 @@
 - **audio:coins-shake** — Public domain / ezwa (pdsounds.org) — 93992B (ogg) — [source](https://commons.wikimedia.org/wiki/File:Shaking_coins_in_palm.ogg) — 2026-08-07
 - **audio:gong-long** — CC0 / stephan — 33725B (ogg;Commons 原件 149KB 已按 50KB 预算裁剪) — [source](https://commons.wikimedia.org/wiki/File:Gong55.ogg) — 2026-08-07
 - **audio:coin** — Public domain / ezwa (pdsounds.org) — 42577B (Ogg)，已核对原件 SHA-1。 [录音](https://commons.wikimedia.org/wiki/File:Coin_dropped_on_wooden_floor.ogg)
-- **audio:cash-arrival** — 裁剪 `audio:coin` 的到账瞬态，成品 `playback/coin-drop.ogg`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:cash-arrival** — 裁剪、移调 ezwa 的 `audio:coin`，叠加 Krol111 的 `audio:woodblock`，制成铜钱落木和轻弹。成品 `playback/coin-drop.ogg` 沿用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:cash-transfer** — 预混 `audio:coins-shake` 和 `audio:coin`，成品 `playback/cash-transfer.ogg`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:property-purchase** — 预混 `audio:stamp-seal` 和 `audio:coins-shake`，成品 `playback/property-purchase.ogg`。2026-11-26。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:pay** — 取 `audio:flag-flaps` 的织物声和 `audio:coins-shake` 的钱响，压低音高并滤掉亮响。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:pay** — 放慢、滤波并叠加 ezwa 的 `audio:coins-shake` 和 Maraboop 的 `audio:flag-flaps`，用布料摩擦收尾。成品 `playback/pay.ogg`。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:city-hit / audio:city-breach / audio:city-conquest** — 短石击取 `audio:stone-impact`，破防取 `audio:stone-crash` 配实录鼓声，攻陷取断木、旗帛、木门把手和实录鼓声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
-- **audio:jinnang-draw** — 取 `audio:scroll-unroll` 的短段制作入手声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
+- **audio:jinnang-draw** — 取 leoanderson67 的 `audio:scroll-unroll`，叠加原速纸响和放慢的纸擦。成品 `playback/jinnang-draw.ogg`。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:jinnang-countered / audio:jinnang-restored** — 以金属搭扣和颂钵录音混出铜扣与上行回声。 [生成脚本](../../../../scripts/build-sound-clips.ts)
 - **audio:drum** — CC0 / Iwan Sounds and DIY — 30454B (ogg) — 早期批量入库,来源仅 manifest 授权/作者记录(无单独 URL) — 2026-08-07。已退役（#1639 改用项目合成的单鼓）。
 - **audio:guqin** — CC BY-SA 3.0 / Charlie Huang（Charles R Tsua）演奏《醉渔唱晚》。入库时裁取录音前 4 秒。2026-12-11 退役。 [原始录音](https://commons.wikimedia.org/wiki/File:Guqin-Zuiyu_Changwan.ogg) · [授权](https://creativecommons.org/licenses/by-sa/3.0/)
@@ -116,7 +116,7 @@
 - **treasure:v27-pushan** — 项目生成素材，随本项目使用 / ImageGen（#1533 同底同光静物） — 1660B（126×126，V27 原型第 1169 行 WebP 原字节） — 蒲扇 · [入库图](treasures/v27-pushan.webp) · [既有画稿](treasures/treasure-pushan.webp)
 - **treasure:v27-qingmei** — 项目生成素材，随本项目使用 / ImageGen（#1409 A 案样张） — 822B（126×126，V27 原型第 1170 行 WebP 原字节） — 青梅 · [入库图](treasures/v27-qingmei.webp) · [既有画稿](treasures/treasure-qingmei.webp)
 
-- **audio:match-bgm** — 《天书奇谈》页游原版灵昌城配乐（本地归档），作者和授权待核 — 737593B（MP3） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/match/match-bgm.mp3)
+- **audio:match-bgm** — 《天书奇谈》页游原版灵昌城配乐（本地归档），作者和授权待核 — 原曲 737593B，循环版 1297941B（MP3） — 2026-11-30 ⚠️ review_required · [原曲与制作方法](audio/README.md#灵昌城循环版) · [曲目文件](audio/music/match/match-bgm.mp3)
 - **audio:home-bgm** — 《天书奇谈》页游登录加载界面配乐（scene1，本地归档），作者和授权待核 — 464480B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/home/home-bgm.mp3)
 - **audio:room-bgm** — 《天书奇谈》页游通用城镇配乐（scene2，本地归档），作者和授权待核 — 512545B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/room/room-bgm.mp3)
 

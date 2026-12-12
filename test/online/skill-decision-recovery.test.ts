@@ -159,6 +159,8 @@ it("掉线保留窗到期的两席在轮首托管，代答间重启仍补上未�
     await Promise.all(players.map((p) => connect(room, p)));
     const witness = players[players[0].view.snapshot.activeIndex];
     const controlled = players.filter((p) => p !== witness);
+    // 归座摘要先确认三席在线，避免另两席同拍上线又离线被合并成无变化。
+    await connect(room, witness);
     for (const p of controlled) p.close();
     await witness.readUntil(
       (frame) =>

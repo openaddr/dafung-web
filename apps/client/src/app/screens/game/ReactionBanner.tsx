@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
+import { useFxStore } from "@app/fx/fxStore";
 import { ReactionCountdown } from "./ReactionCountdown";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
@@ -34,6 +35,8 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
   useEffect(() => {
     const audio = getAudio();
     if (scope !== (current.current?.scope ?? null)) {
+      // 本席问询可先于排队中的公开牌面出现。
+      if (scope !== null) useFxStore.getState().cancelHandDraw();
       audio.stop("reaction", "fade");
       current.current =
         scope === null ? null : { scope, opened: false, armed: false, warned: false };

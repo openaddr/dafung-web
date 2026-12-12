@@ -52,6 +52,7 @@ import type {
   CityDamageSound,
   DuelSide,
   FxSink,
+  JinnangSettlement,
   MarchArrival,
   MarchCityDraw,
   MarchInspection,
@@ -80,6 +81,7 @@ interface ExtractCursors {
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
   strike: CityStrike | null;
+  jinnang: JinnangSettlement | null;
   marchRoll: ExtractedMarch | null;
   marchInspection: { seat: number; turn: number; tileIndex: number } | null;
   /** 按实际收款席跨批续接，权威末笔到达时一次交接。 */
@@ -92,6 +94,7 @@ export function createExtractCursors(): ExtractCursors {
   return {
     lastTurnStart: 0,
     strike: null,
+    jinnang: null,
     marchRoll: null,
     marchInspection: null,
     cityIncome: null,
@@ -550,6 +553,11 @@ export function extractBatchEvents(
       const { table, enter } = cardCue;
       if (enter === "root") cursors.strike = null;
       if (
+        table.kind === "jinnang" &&
+        (enter === "root" || cursors.jinnang?.rootSeq !== table.rootSeq)
+      )
+        cursors.jinnang = { gameId: state.gameId, rootSeq: table.rootSeq };
+      if (
         cursors.strike === null &&
         (table.kind === "skill" ||
           (table.kind === "jinnang" &&
@@ -567,8 +575,14 @@ export function extractBatchEvents(
     }
     if (ev.kind === "jinnangPhaseResumed" && cursors.strike)
       throw new Error(`攻城缺少城损或作废判词：${cursors.strike.cardId}`);
-    if (ev.kind === "turnStarted" || ev.kind === "diceRolled" || ev.kind === "jinnangPhaseResumed")
+    if (
+      ev.kind === "turnStarted" ||
+      ev.kind === "diceRolled" ||
+      ev.kind === "jinnangPhaseResumed"
+    ) {
       cursors.strike = null;
+      cursors.jinnang = null;
+    }
     const strike = cursors.strike;
     // 链终后各城按命中回执定位，保留原牌的真实火源供静态查阅。
     if (
@@ -722,6 +736,9 @@ export function extractBatchEvents(
           eventIndex,
           loss,
         } as const;
+        // 火烧连营的首笔随后收齐同次施放各城和合计实收。
+        if (cursors.jinnang && (ev.origin === "jinnang" || ev.origin === "fireWall"))
+          cursors.jinnang.city ??= result;
         if (ev.origin !== "fireWall" && ev.origin !== "burning") {
           events_.push(result);
           break;
@@ -832,7 +849,17 @@ export function extractBatchEvents(
             cash: ev.delta,
           } as const;
           // 交割派发的技能收入另飞一枚。横征收款席的渔利仍与汇总款同枚交接。
-          cash.sound = { ...cash.sound, skill };
+          cash.sound = {
+            ...cash.sound,
+            skill,
+            ...(next.skillId === "chubianbujing" &&
+              cursors.jinnang && { jinnang: cursors.jinnang }),
+          };
+          if (next.skillId === "shengougolei") {
+            const march = cursors.marchRoll;
+            if (march?.turn !== ev.turn) throw new Error("深沟高垒收入缺少本次行军");
+            cash.sound = { ...cash.sound, passedCityMarch: march };
+          }
           if (seat === levyCollector && next.moment === "CashLost") {
             if (change) levyPayments.push(change);
             levyBonus = { cash, skill };
@@ -1096,14 +1123,17 @@ export function extractBatchEvents(
           });
         } else {
           // 到达己城仍沿用行军摸牌声。行军未在此批报告实际摸牌时，沿用城格反馈。
-          if (ownDraw && !arrivalDrawCovered) events_.push(drawSound);
-          if (
-            arrivalReport === null ||
-            !sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex }) ||
-            arrivalReport.cards === 0
-          ) {
-            note();
+          const arrival =
+            arrivalReport !== null &&
+            sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex }) &&
+            arrivalReport.cards > 0
+              ? arrivalReport
+              : null;
+          if (ownDraw && !arrivalDrawCovered) {
+            if (arrival?.ownCapital) arrival.audibleDraw = true;
+            else events_.push(drawSound);
           }
+          if (!arrival) note();
         }
         break;
       }
