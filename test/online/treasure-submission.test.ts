@@ -164,7 +164,7 @@ async function verifyOwnerAccess({
 }
 
 it.each([
-  ["公道买卖", "fair", 800, 2, 30],
+  ["公道买卖", "fair", 800, 2, 7],
   ["坐地起价", "premium", 1000, 1, 7],
   ["不交易", "skip", 0, 1, 7],
 ] as const)(
@@ -257,7 +257,7 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
     expect(debt.players[0].treasures.map(({ id }) => id)).toEqual(["hat-0"]);
     expect(debt.players[1].treasures).toEqual([]);
     expect(debt.players[0].properties).toContainEqual(
-      expect.objectContaining({ propertyId: "prop-hanzhong", level: 2, defense: 30 }),
+      expect.objectContaining({ propertyId: "prop-hanzhong", level: 2, defense: 7 }),
     );
   }, 200);
 });

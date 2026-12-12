@@ -27,9 +27,7 @@ export interface PropertyHolding {
   group: string;
   level: number;
   maxLevel: number;
-  /** 防御值(#1386/#1387):城池等级附带的受损额度,持有态恒有。等级一变(升级/降级/
-   *  易主)即重置满值(单口 resetToFull,满值表单源 defense.ts;升级回满=奖励),
-   *  平时不回复;扣减经 applyCityDamage。 */
+  /** 当前防御值。升级时保留至新上限，降级或易主时回满。 */
   defense: number;
   burning: CityBurning | null;
   /** 当前持有期的布防护盾。 */

@@ -7,7 +7,7 @@ describe("地图加载器(合法)", () => {
     const m = loadMap(guanzhongData);
     expect(m.tiles.length).toBe(28); // 关中图:4×7 满格螺旋 28 城
     expect(m.board.count).toBe(m.tiles.length);
-    expect(m.targetNetWorth).toBe(30000);
+    expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
     expect(m.startingCash).toBe(5000);
     expect(m.catalog.get("prop-changan")?.purchasePrice).toBe(4800); // ADR-0041 回调:长安=名城 48 档
     expect(m.catalog.get("prop-changan")?.tier).toBe("名"); // ADR-0042:tier 显式注入 PropertyDef

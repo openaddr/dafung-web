@@ -34,7 +34,13 @@ export function fullDefenseOf(level: number): number {
   return full;
 }
 
-/** 升降级后回当前等级满防并清除异常，沿用本次持有期。 */
+/** 升级继承当前防御，超出新上限的部分舍去。 */
+export function defenseAfterUpgrade(current: number, nextLevel: number) {
+  const fullDefense = fullDefenseOf(nextLevel);
+  return { defense: Math.min(current, fullDefense), fullDefense };
+}
+
+/** 回到当前等级满防并清除异常。 */
 export function resetToFull(h: PropertyHolding): void {
   h.defense = fullDefenseOf(h.level);
   h.burning = null;

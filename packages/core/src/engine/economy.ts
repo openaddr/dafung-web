@@ -2,7 +2,7 @@
 // 他人落城走珍宝交涉——公道买卖成交才升级)。
 // 地产类型随域走(#326 types.ts 解散,ADR-0019):地产定义/交易结果/坐地起价公式由本文件拥有。
 import type { Player, PropertyHolding } from "./model";
-import { createPropertyHolding, resetToFull } from "./defense";
+import { createPropertyHolding, defenseAfterUpgrade } from "./defense";
 import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL } from "./constants";
 
@@ -50,15 +50,21 @@ export function buy(buyer: Player, def: PropertyDef): TransactionResult {
   return { status: "Ok", newLevel: INITIAL_CITY_LEVEL };
 }
 
-/** 升级自有地产(L+1,免费——自己到达己城可选扩军,本作无升级费)。满级/未持有拒绝。
- *  升级=等级变动,防御重置新等级满值(升级回满=奖励,#1386)。 */
+/** 免费升级自有城池，满级或未持有时拒绝。 */
 export function upgrade(owner: Player, def: PropertyDef): TransactionResult {
   const h = findHolding(owner, def.id);
   if (!h) return { status: "NotOwned" };
-  if (!canUpgrade(h)) return { status: "AlreadyMaxLevel", newLevel: h.level };
-  h.level += 1;
-  resetToFull(h);
+  if (!tryUpgradeHolding(h)) return { status: "AlreadyMaxLevel", newLevel: h.level };
   return { status: "Ok", newLevel: h.level };
+}
+
+/** 城防升级与公道买卖共用。实际升级才清除燃烧，护盾和伤害排行保留。 */
+export function tryUpgradeHolding(h: PropertyHolding): boolean {
+  if (!canUpgrade(h)) return false;
+  h.level += 1;
+  h.defense = defenseAfterUpgrade(h.defense, h.level).defense;
+  h.burning = null;
+  return true;
 }
 
 /** 变卖价由地图的 valueByLevel 按 1..maxLevel 逐级定义。 */

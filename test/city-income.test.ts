@@ -133,9 +133,10 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
   submit(e, { type: "endDecision" });
   expect(e.activeIndex).toBe(3);
 
-  setCash(e, 0, 30000);
-  setCash(e, 2, 29940);
-  setCash(e, 3, 29856);
+  const target = e.targetNetWorth;
+  setCash(e, 0, target);
+  setCash(e, 2, target - 60);
+  setCash(e, 3, target - 144);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, 2);
@@ -143,7 +144,12 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
   applySeatEventsForTest(replica, e, 2);
 
   for (const state of [e.snapshot(), replica.snapshot]) {
-    expect(state.players.map(({ cash }) => cash)).toEqual([30000, 10000, 30030, 30030]);
+    expect(state.players.map(({ cash }) => cash)).toEqual([
+      target,
+      10000,
+      target + 30,
+      target + 30,
+    ]);
     expect(state.winner).toBe(state.players[3].id);
     const queried = readSeatBoard(state.players, { board, catalog });
     expect(

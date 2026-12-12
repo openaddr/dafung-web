@@ -130,8 +130,9 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
   expect(guohaoInput().value).toBe("巴");
   expect(find(TID.seatRow(0))?.textContent).toContain("巴");
 
-  await click(`${TID.target}-60000`);
-  await click(`${TID.target}-60000`);
+  expect(find(`${TID.target}-15000`)?.getAttribute("aria-pressed")).toBe("true");
+  await click(`${TID.target}-20000`);
+  await click(`${TID.target}-20000`);
   await click(TID.startGame);
   expect(onStart).toHaveBeenCalledTimes(1);
   expect(onStart).toHaveBeenCalledWith({
@@ -143,16 +144,18 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
       { name: "玩家5", isBot: true },
       { name: "玩家6", isBot: true },
     ],
-    targetNetWorth: 60000,
+    targetNetWorth: 20000,
     mapId: "guanzhong",
   });
   expect(localStorage.getItem(GUOHAO_PREF_KEY)).toBe("楚");
   expect(find(TID.startGame)?.hasAttribute("disabled")).toBe(false);
 
   await click(`${TID.seatCount}-minus`);
+  await click(`${TID.target}-10000`);
   await click(TID.startGame);
   expect(onStart).toHaveBeenCalledTimes(2);
   expect(onStart.mock.calls[1][0].seats).toHaveLength(5);
+  expect(onStart.mock.calls[1][0].targetNetWorth).toBe(10000);
 
   await act(async () => root.render(null));
   await act(async () => root.render(render()));

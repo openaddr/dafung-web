@@ -16,8 +16,8 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
 const MAP = loadMap(guanzhongData);
-/** 速战目标(经济 v2):终局快但胜负判定/终局行都走真路径。 */
-const TARGET = 15000;
+/** 速战局按地图起手现金开局。 */
+const TARGET = 10000;
 /** 单局步数上限打满仍未终局 → 断言失败,红出来。 */
 const STEP_LIMIT = 20_000;
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
@@ -30,7 +30,7 @@ function makeEngine(seed: number, seatCount: number): GameEngine {
   const cfg: EngineConfig = {
     seats,
     targetNetWorth: TARGET,
-    startingCash: 10000,
+    startingCash: MAP.startingCash,
     startingTreasures: 0,
   };
   return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);

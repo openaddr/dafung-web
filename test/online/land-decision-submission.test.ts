@@ -195,7 +195,7 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     for (const player of players) {
       expect(player.view.snapshot.players[1]).toMatchObject({ position: 18, cash: generalCash });
       expect(player.view.snapshot.players[1].properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-ziwu", level: 2, defense: 30 }),
+        expect.objectContaining({ propertyId: "prop-ziwu", level: 2, defense: 7 }),
       );
     }
 

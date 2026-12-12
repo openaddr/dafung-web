@@ -78,8 +78,8 @@ const ZY_COUNTS: Record<CityTier, number> = { 县: 3, 郡: 2, 奇: 2, 名: 1 };
 
 function checkMap(name: string, data: unknown, counts: Record<CityTier, number>) {
   const m = loadMap(data);
-  it(`${name}:全局数值(目标 30000 / 起手 5000 / 补给 1000)`, () => {
-    expect(m.targetNetWorth).toBe(30000);
+  it(`${name} 的标准局目标、起手现金与都城基础补给`, () => {
+    expect(m.targetNetWorth).toBe(15000);
     expect(m.startingCash).toBe(5000);
     for (const p of m.properties) expect(p.resupply, `${p.id} resupply`).toBe(1000);
   });

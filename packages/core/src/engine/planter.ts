@@ -305,7 +305,7 @@ export function grantProperty(
   const held = p.properties.find((h) => h.propertyId === propertyId);
   if (held) {
     held.level = level;
-    resetToFull(held); // 等级一变防御即重置满值(与生产升级/降级同口径,#1386)
+    resetToFull(held);
     return;
   }
   p.properties.push(createPropertyHolding(def, level));
