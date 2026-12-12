@@ -1,6 +1,7 @@
 // 席位只补间当前已经揭晓的读数。归账与主动查阅直接对齐，旧帧随读数切换撤销。
 import { useLayoutEffect, useRef } from "react";
 import { TESTIDS } from "@app/screens/game/testids";
+import { useFxStore } from "./fxStore";
 import { UI } from "./timings";
 
 /** 大额阈值(#764 口径「小额 ~500ms / 大额 ~900ms」的分界):|Δ| 达此值走长档。 */
@@ -22,6 +23,17 @@ function seatCashEl(seat: number): HTMLElement {
 export function useSeatCash(seat: number, cash: number, immediate: boolean): void {
   const shown = useRef(cash);
   const wasHeld = useRef(false);
+  // 回都和访客落地可合批，React 首次渲染交易时可能已经看不到待收补给。
+  useLayoutEffect(
+    () =>
+      useFxStore.subscribe(
+        (s) => s.pendingSupplies,
+        (supplies) => {
+          if (supplies.some((entry) => entry.seat === seat)) wasHeld.current = true;
+        },
+      ),
+    [seat],
+  );
   useLayoutEffect(() => {
     const released = wasHeld.current;
     wasHeld.current = immediate;

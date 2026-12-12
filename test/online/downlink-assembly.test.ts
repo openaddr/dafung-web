@@ -405,6 +405,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
             fromReserve: true,
             treasureId: offered.id,
             price: 400,
+            sellerCashAfter: sellerCash + 400,
           }),
         );
         expect(frame.events).toContainEqual(
@@ -658,6 +659,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     sellerSeat: 1,
     treasureId: "golden-seal-1",
     price: 900,
+    sellerCashAfter: 1200,
     fromReserve: false,
   },
   { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },

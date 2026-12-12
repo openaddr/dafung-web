@@ -12,7 +12,7 @@ import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { E2E_DEBUG_BRIDGE_KEY } from "@app/fx/timings";
+import { E2E_DEBUG_BRIDGE_KEY, MARCH, nextFrame } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -558,7 +558,7 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
   }
 });
 
-it("购地就绪即落位，恢复同一权威抉择，点击后经单机房间扣款进驻", async () => {
+it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉择后经单机房间扣款进驻", async () => {
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
     const controller = new LocalController(
@@ -582,9 +582,22 @@ it("购地就绪即落位，恢复同一权威抉择，点击后经单机房间�
     expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     await clock.advance(AUTO_ROLL_DELAY_MS + 1);
     const { snapshot, decisionOptions } = controller.seatView;
-    expect(snapshot.players[0].position).toBe(9);
-    expect(useFxStore.getState().marching.has(snapshot.players[0].id)).toBe(false);
+    expect(snapshot.lastMove).toMatchObject({
+      from: 3,
+      traversed: [4, 5, 6, 7, 8, 9],
+      landIndex: 9,
+    });
+    const pawn = el.querySelector(`[data-token-player="${snapshot.players[0].id}"]`)!;
+    expect(pawn.getAttribute("data-pawn-tile")).toBeNull();
     expect((docQ(TESTIDS.actionButton("buy")) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => nextFrame());
+    for (const progress of ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]) {
+      expect(sidebar.textContent).toContain(progress);
+      await clock.advance(MARCH.maxSegMs);
+    }
+    expect(sidebar.textContent).toContain("到达泸水");
+    expect(sidebar.textContent).toContain("6/6");
+    expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
     expect(decisionOptions).toMatchObject({
       kind: "landDecision",
       landing: { propertyId: "prop-lushui", tileIndex: 9 },
@@ -802,6 +815,7 @@ describe("右栏珍宝交易", () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
+    engine.gainSkill(0, "yuli");
     for (const op of [
       { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
       { kind: "giveJinnang", seat: 1, cards: ["寻宝"] },
@@ -867,6 +881,13 @@ describe("右栏珍宝交易", () => {
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     click(docQ(TESTIDS.treasureTradeConfirm)!);
     await settle();
+    expect(el.textContent).not.toContain("珍宝成交");
+    const coin = docQ(TESTIDS.cashFly(0))!;
+    await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain(`+${SMALL_HU_PRICE}`);
+    const skill = docQ(TESTIDS.cashFly(0))!;
+    await act(async () => skill.dispatchEvent(new Event("animationend", { bubbles: true })));
+    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔利+20");
     const trade = broadcastTrigger(el, "珍宝成交");
     expect(trade.textContent).toContain("函谷关");
     click(trade);

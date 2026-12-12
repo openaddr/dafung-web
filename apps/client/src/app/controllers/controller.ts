@@ -96,9 +96,17 @@ export abstract class GameController {
   }
 
   protected outbox = new PlayerCommandOutbox();
-  private readonly interaction = new SeatInteraction<GameSnapshot>((command, point) =>
-    this.submitCommand(command, point),
-  );
+  private readonly interaction = new SeatInteraction<GameSnapshot>((command, point) => {
+    // 已通过决策点和选项校验。先交还本席，再送出可能直接推进下一回合的命令。
+    if (command.type !== "setAutoPilot" && this.canActDuringMarch) this.fx.alignMarch(this.mySeat);
+    this.submitCommand(command, point);
+  });
+
+  private get canActDuringMarch(): boolean {
+    if (this.replica === null || this.decisionPoint === null) return false;
+    const kind = this.replica.decision.decisionOptions?.kind;
+    return kind === "playJinnang" || kind === "landDecision";
+  }
 
   get seatView() {
     return this.interaction.view;
@@ -111,6 +119,7 @@ export abstract class GameController {
   dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     if (this.seatSnapshot === null) return { status: "unavailable", reason: "尚未收到座位局面" };
     const result = this.interaction.act(intent, observedPoint);
+    if (result.status === "draft" && this.canActDuringMarch) this.fx.alignMarch(this.mySeat);
     if (result.status !== "submitted") useGameStore.setState({ seatView: this.seatView });
     return result;
   }
@@ -153,7 +162,7 @@ export abstract class GameController {
     this.checkRollSeal(true);
   }
 
-  /** 发布本席应答或落地操作前按公开进度落位。仍待拦检时只交还至暂驻城。 */
+  /** 拦检应答、交易与清算即时落位。购地和升级先交还探宝，棋子可继续逐格行军。 */
   private alignLandingDecision(snapshot: GameSnapshot): void {
     const inspection = marchInspectionOf(snapshot);
     if (inspection !== null && this.decisionPoint !== null) this.fx.alignMarch(inspection.seat);
@@ -163,7 +172,7 @@ export abstract class GameController {
     if (!landing && snapshot.turnPhase !== "AwaitingBankruptcySettle") return;
     // 城主可能刚结束自己的行军。先交还城主，再留访客的落格读数。
     if (snapshot.turnPhase === "AwaitingTreasureOwner") this.fx.alignMarch(snapshot.decisionOwner);
-    this.fx.alignMarch(snapshot.activeIndex);
+    if (snapshot.turnPhase !== "AwaitingDecision") this.fx.alignMarch(snapshot.activeIndex);
     useFxStore.getState().dismissTreasureExploration();
   }
 
@@ -433,7 +442,7 @@ export abstract class GameController {
     if (player.isBot) return "当前由 bot 决策";
     if (this.pending) return "已有命令在途";
     if (this.autoPilotOn) return "本座托管中";
-    if (this.fxPlaying) return "本座行军仍在演出";
+    if (this.fxPlaying && !this.canActDuringMarch) return "本座行军仍在演出";
     return null;
   }
 

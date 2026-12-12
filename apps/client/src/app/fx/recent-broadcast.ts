@@ -19,7 +19,12 @@ import {
   type CitySettlementReadout,
 } from "./city-settlement";
 import { treasureExplorationOf, treasureTransfers } from "./event-extract";
-import type { MarchArrival, MarchCityDraw, TreasureExplorationEvent } from "./presentation";
+import type {
+  MarchArrival,
+  MarchCityDraw,
+  TreasureDelivery,
+  TreasureExplorationEvent,
+} from "./presentation";
 
 type GroupKind = "turn" | "roundStart" | "roundEnd";
 
@@ -59,6 +64,7 @@ export interface BroadcastAction {
   readonly source: BroadcastActionSource;
   readonly receipts: CitySettlementReadout;
   readonly strike?: { target: CityStrike; before: CitySettlementReadout };
+  readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
   readonly duel: ResolvedDuel | null;
@@ -69,6 +75,9 @@ export function visibleStrikeAction(
   action: BroadcastAction,
   { pending, frame }: StrikePlayback,
 ): BroadcastAction {
+  // 保留交割前已公开的变卖与升级，收付和后续技能摘要等卖家的铜钱抵达。
+  if (action.trade && pending.includes(action.trade.payment))
+    action = { ...action, receipts: action.trade.before };
   if (
     action.receipts.some(
       (row) =>
@@ -280,6 +289,9 @@ export class RecentBroadcast {
         this.update({
           ...action,
           ...(strike !== null && { strike: { target: strike, before: action.receipts } }),
+          ...(event.kind === "treasureTraded" && {
+            trade: { payment: event, before: action.receipts },
+          }),
           ...(receipts !== null && { receipts }),
           ...(march !== null && { march }),
           ...(exploration !== null && { exploration }),

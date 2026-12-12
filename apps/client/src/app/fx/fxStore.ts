@@ -168,7 +168,9 @@ interface FxState {
   strike: StrikePlayback;
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
-  alignStrikes(clear?: boolean): boolean;
+  alignStrikes(
+    mode?: "clear" | "align" | "reduce" | { keepStrike: boolean },
+  ): ("coin" | "cashTransfer")[];
   coinRains: CoinRainFx[];
   seals: SealFx[];
   publicCards: PublicCardsFx | null;
@@ -316,7 +318,7 @@ export const useFxStore = create<FxState>()(
         const pending = complete
           ? strike.pending.filter(
               (r) =>
-                r.kind === "cityIncome" ||
+                r.kind !== "strikeResult" ||
                 (frame.group ? r.group !== frame.group : r.strike !== frame.strike),
             )
           : strike.pending;
@@ -324,37 +326,61 @@ export const useFxStore = create<FxState>()(
       });
     },
 
-    alignStrikes(clear = false) {
+    alignStrikes(mode = "align") {
       const { strike, strikeAbort, pendingPublicCards, publicCards } = get();
+      const clear = mode === "clear";
+      const snap = typeof mode === "object";
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
       const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
-      const income = strike.pending.filter((row) => row.kind === "cityIncome").at(-1);
+      const trading = strike.pending.find(
+        (row) => row.kind === "treasureTraded" || row.kind === "sellerChange",
+      );
+      const incomes = strike.pending.filter((row) => row.kind === "cityIncome");
+      const last = incomes.at(-1);
       const cue = pendingPublicCards.filter((card) => card.strike !== undefined).at(-1);
-      if (!clear && income && !latest && !cue && get().pendingSupplies.length > 0) return false;
+      if (!clear && last && !latest && !trading && !cue && get().pendingSupplies.length > 0)
+        return [];
+      // 减动和吸附只跳过演出，尚未到齐的守城收益仍等末笔。
+      const waiting = (mode === "reduce" || snap) && last && !last.complete ? last : null;
+      const income = waiting ? incomes.filter((row) => row.complete).at(-1) : last;
       const stale = strike.frame !== null && !strike.frame.aligned && strike.frame.loss !== null;
-      if (!clear && strike.pending.length === 0 && !cue && !stale) return false;
+      if (!clear && !snap && !latest && !income && !trading && !cue && !stale) return [];
       strikeAbort.abort();
-      const frame: StrikeFrame | null = clear
-        ? null
-        : cue?.strike && cue.table.stage === "waiting"
-          ? { strike: cue.strike, stage: "target", loss: null }
-          : latest
-            ? { ...finalStrikeFrame(latest), aligned: true }
-            : strike.frame === null
-              ? null
-              : { ...strike.frame, aligned: true };
+      // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
+      const frame: StrikeFrame | null =
+        clear || (snap && !mode.keepStrike)
+          ? null
+          : cue?.strike && cue.table.stage === "waiting"
+            ? { strike: cue.strike, stage: "target", loss: null }
+            : latest
+              ? { ...finalStrikeFrame(latest), aligned: true }
+              : strike.frame === null
+                ? null
+                : { ...strike.frame, aligned: true };
       set({
         strikeAbort: new AbortController(),
-        strike: { pending: [], frame, ...(!clear && income && { income }) },
+        strike: {
+          pending: waiting ? [waiting] : [],
+          frame,
+          income: clear
+            ? undefined
+            : waiting && strike.income?.round === waiting.round
+              ? strike.income
+              : income,
+        },
         pendingPublicCards: pendingPublicCards.filter((card) => !card.strike),
       });
       if (!clear && cue) get().showPublicCards({ ...cue, enter: null });
       else if (publicCards?.strike && clear) get().dismissPublicCards();
-      return (
+      const sounds: ("coin" | "cashTransfer")[] = [];
+      if (mode === "reduce" && trading?.kind === "treasureTraded") sounds.push("cashTransfer");
+      if (
         !clear &&
         (income?.complete === true ||
           (latest?.group !== undefined && latest.group.rewards.length > 0))
-      );
+      )
+        sounds.push("coin");
+      return sounds;
     },
 
     queuePublicCards(cues) {

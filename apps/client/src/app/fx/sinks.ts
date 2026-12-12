@@ -13,6 +13,7 @@ import { animateMove, beginMarch } from "./orchestrator";
 import { CEREMONY } from "./timings";
 import type {
   BankruptcyExitEvent,
+  CapitalSupply,
   CashArrivalCue,
   CashFlyEvent,
   DuelSide,
@@ -31,7 +32,7 @@ const SEAL_LIFT_PX = 20;
 type FlightCues = Map<CashArrivalCue, () => void>;
 interface EngineSink extends FxSink {
   discardCashFlights(): void;
-  discardSupplies(): void;
+  discardSupplies(supplies: readonly CapitalSupply[]): void;
 }
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
@@ -65,6 +66,15 @@ export function createEngineSink(): EngineSink {
       if (cue.supply) {
         useFxStore.setState(({ pendingSupplies }) => ({
           pendingSupplies: pendingSupplies.filter((supply) => supply !== cue.supply),
+        }));
+      }
+      const settled = cue.sellerCash;
+      if (settled) {
+        useFxStore.setState(({ strike }) => ({
+          strike: {
+            ...strike,
+            pending: strike.pending.filter((row) => !settled.some((payment) => payment === row)),
+          },
         }));
       }
       sounds[cue.event] = play;
@@ -159,14 +169,19 @@ export function createEngineSink(): EngineSink {
     showBurningPulse(tileIndex, actualDamage) {
       useFxStore.getState().showBurningPulse(tileIndex, actualDamage);
     },
-    discardSupplies() {
-      useFxStore.setState(({ cashFlies }) => ({
-        pendingSupplies: [],
+    discardSupplies(supplies) {
+      useFxStore.setState(({ cashFlies, pendingSupplies }) => ({
+        pendingSupplies: pendingSupplies.filter((supply) => !supplies.includes(supply)),
         cashFlies: cashFlies.filter(({ onArrival }) => {
           const cues = onArrival && flightCues.get(onArrival);
-          if (!cues || !Array.from(cues.keys()).some((cue) => cue.supply)) return true;
-          discardCues(cues);
-          return false;
+          if (!cues) return true;
+          for (const { supply } of cues.keys()) {
+            if (supply && supplies.includes(supply)) {
+              discardCues(cues);
+              return false;
+            }
+          }
+          return true;
         }),
       }));
     },

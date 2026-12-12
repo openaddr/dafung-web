@@ -158,6 +158,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     sellerSeat: 1,
     treasureId: "golden-seal-1",
     price: 900,
+    sellerCashAfter: 1200,
     fromReserve: false,
   },
   { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },

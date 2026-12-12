@@ -14,6 +14,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { IDBFactory } from "fake-indexeddb";
+import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
@@ -72,6 +73,8 @@ afterEach(async () => {
   useNetStore.getState().reset();
   resetFxOrchestration();
   setSnapPin(false);
+  (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion =
+    "no-preference";
   localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
   clock?.restore();
   clock = undefined;
@@ -159,7 +162,10 @@ function observeBroadcastResize(viewport: HTMLElement) {
   };
 }
 
-async function startAtLand(ops: readonly PlantOp[]) {
+async function startTurn(
+  ops: readonly PlantOp[],
+  { seed, capitalIndex, seats }: { seed: number; capitalIndex: number; seats: number },
+) {
   const time = installControlledClock({ monotonic: true });
   clock = time;
   setSnapPin(true);
@@ -169,9 +175,9 @@ async function startAtLand(ops: readonly PlantOp[]) {
     {
       seats: [
         { name: "甲", guohao: "魏", isBot: false },
-        { name: "乙", isBot: true },
+        ...Array.from({ length: seats - 1 }, (_, i) => ({ name: `座 ${i + 2}`, isBot: true })),
       ],
-      seed: 2,
+      seed,
       mapId: "guanzhong",
       botStepMs: 0,
     },
@@ -185,8 +191,8 @@ async function startAtLand(ops: readonly PlantOp[]) {
   act(() => mounted.render(<GameScreen />));
   const rail = host.querySelector<HTMLElement>('aside[aria-label="对局操作"]');
   const viewport = rail?.querySelector<HTMLElement>("[data-peek-scroll]");
-  const capital = host.querySelector(TESTIDS.city(3));
-  if (!rail || !viewport || !capital) throw new Error("缺少右栏或辽东选都场景");
+  const capital = host.querySelector(TESTIDS.city(capitalIndex));
+  if (!rail || !viewport || !capital) throw new Error("缺少右栏或选都场景");
 
   act(() => capital.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   click(TESTIDS.confirmCapitalOk);
@@ -194,6 +200,16 @@ async function startAtLand(ops: readonly PlantOp[]) {
   act(() => {
     for (const op of ops) controller.plantForDebug(op);
   });
+  return { controller, rail, viewport, time };
+}
+
+async function startAtLand(ops: readonly PlantOp[], playback: "snap" | "normal" = "snap") {
+  const { controller, rail, viewport, time } = await startTurn(ops, {
+    seed: 2,
+    capitalIndex: 3,
+    seats: 2,
+  });
+  setSnapPin(playback === "snap");
   if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
@@ -212,6 +228,107 @@ async function confirmRoundSkill(
     controller.dispatchIntent({ type: "confirm" });
   });
   await time.settle();
+}
+
+it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位，升级仅执行一次", async (action) => {
+  const { controller, rail, time } = await startAtLand(
+    [
+      { kind: "grantProperty", seat: 0, propertyId: "prop-lushui", level: 1 },
+      { kind: "pinDice", channel: "march", values: [6, 1] },
+    ],
+    "normal",
+  );
+  const id = controller.seatView.snapshot.players[0].id;
+  const pawn = host.querySelector(`[data-token-player="${id}"]`)!;
+  await act(async () => nextFrame());
+  await time.advance(MARCH.maxSegMs);
+  expect(liveBroadcast(rail)?.textContent).toContain("1/6");
+  expect(pawn.getAttribute("data-pawn-tile")).toBeNull();
+  const upgrade = TESTIDS.actionButton("upgrade");
+  expect(button(upgrade).disabled).toBe(false);
+  if (action === "查阅") {
+    const values = Array.from(rail.querySelectorAll("button")).find(
+      (b) => b.textContent === "各级数据",
+    );
+    if (values === undefined) throw new Error("城防升级缺少各级数据入口");
+    act(() => values.click());
+    expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+    expect(rail.textContent).toContain("到达泸水");
+  }
+  click(upgrade);
+  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  await time.settle();
+  await time.advance(MARCH.maxSegMs);
+  expect(controller.seatView.snapshot.players[0].properties).toContainEqual(
+    expect.objectContaining({ propertyId: "prop-lushui", level: 2 }),
+  );
+  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+});
+
+for (const motion of ["no-preference", "reduce"]) {
+  it.each(["寻宝", "结束出牌"])(`额外回合收到决定即能首次点按%s（${motion}）`, async (action) => {
+    (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = motion;
+    const { controller, time } = await startTurn(
+      [
+        { kind: "placePlayer", seat: 0, position: 13 },
+        { kind: "grantProperty", seat: 1, propertyId: "prop-xianyang", level: 1 },
+        { kind: "giveTreasure", seat: 1, treasures: [] },
+        { kind: "grantProperty", seat: 0, propertyId: "prop-jieting", level: 1 },
+        { kind: "giveJinnang", seat: 0, cards: ["挟天子以令诸侯", "急行令"] },
+        { kind: "setJinnangPiles", deck: ["横征暴敛", "寻宝"], discard: [] },
+        { kind: "pinDice", channel: "march", values: [2] },
+      ],
+      { seed: 67, capitalIndex: 7, seats: 4 },
+    );
+    setSnapPin(false);
+    click(TESTIDS.jinnangCard("挟天子以令诸侯"));
+    click(TESTIDS.actionbarPlay);
+    await time.settle();
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    await time.advance(AUTO_ROLL_DELAY_MS + 1);
+    const { snapshot, decisionOptions, decisionPoint } = controller.seatView;
+    expect(snapshot).toMatchObject({
+      activeIndex: 0,
+      decisionOwner: 0,
+      turnPhase: "AwaitingJinnang",
+      lastMove: { from: 13, traversed: [14, 15], landIndex: 15 },
+    });
+    expect(decisionPoint).not.toBeNull();
+    expect(decisionOptions?.kind).toBe("playJinnang");
+    const pawnTile = () =>
+      host
+        .querySelector(`[data-token-player="${snapshot.players[0].id}"]`)
+        ?.getAttribute("data-pawn-tile");
+    expect(pawnTile()).toBe(motion === "reduce" ? "15" : null);
+    // 途经街亭摸到寻宝，额外回合再摸横征暴敛。手牌架和席位条立即开放完整手牌。
+    expect(button(TESTIDS.jinnangCard("横征暴敛")).getAttribute("data-hand-index")).toBe("2");
+    expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 3 张");
+    const accepted: string[] = [];
+    controller.subscribeDiagnostics((event) => {
+      if (event.kind === "command" && event.stage === "result" && event.outcome === "accepted")
+        accepted.push(event.command);
+    });
+    if (action === "寻宝") {
+      const card = TESTIDS.jinnangCard("寻宝");
+      click(card);
+      expect(button(card).getAttribute("aria-pressed")).toBe("true");
+      expect(pawnTile()).toBe("15");
+      click(TESTIDS.actionbarPlay);
+      await time.settle();
+      expect(useNetStore.getState().lastEvents).toContainEqual(
+        expect.objectContaining({ kind: "jinnangAnnounced", cardId: "寻宝", handIndex: 1 }),
+      );
+      click(TESTIDS.jinnangCard("急行令"));
+      await time.advance(FX.marchArrivalMs + 1);
+      expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
+    } else {
+      click(TESTIDS.actionbarPass);
+      await time.settle();
+      expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    }
+    expect(accepted).toEqual(["useJinnang"]);
+    expect(pawnTile()).toBe("15");
+  });
 }
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {

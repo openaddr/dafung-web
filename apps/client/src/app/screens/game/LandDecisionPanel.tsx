@@ -37,6 +37,7 @@ interface LandDecisionPanelProps {
   seatBoard: SeatBoard;
   actor: number;
   interactive: boolean;
+  onInspect: () => void;
   onChoose: (command: LandDecisionCommand["type"]) => void;
   onDecisionVisibilityChange: (visible: boolean) => void;
 }
@@ -54,6 +55,7 @@ function LandDecisionContent({
   seatBoard,
   actor,
   interactive,
+  onInspect,
   onChoose,
   onDecisionVisibilityChange,
 }: LandDecisionPanelProps) {
@@ -123,7 +125,12 @@ function LandDecisionContent({
           )
         )}
         {!apply.available && <p className="land-decision-rejection">{apply.reason}</p>}
-        <Collapsible.Root className="land-decision-values">
+        <Collapsible.Root
+          className="land-decision-values"
+          onOpenChange={(open) => {
+            if (open) onInspect();
+          }}
+        >
           <Collapsible.Trigger className="note-btn">各级数据</Collapsible.Trigger>
           <Collapsible.Panel>
             <ValueTable

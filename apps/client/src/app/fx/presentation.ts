@@ -7,7 +7,7 @@ import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
-import type { TreasureExploredBody } from "@dafung/core/engine/game-events";
+import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
 import type { CityIncome, CityStrike, StrikeFrame, StrikeResult } from "./city-strike";
@@ -141,10 +141,24 @@ export interface PassiveSkillCue {
   march?: Pick<MarchRoll, "die" | "totalSteps">;
 }
 
+/** 付清后才有交割回执，铜钱、席位条和播报共用其身份。 */
+export type TreasureDelivery = Extract<GameEvent, { kind: "treasureTraded" }>;
+export type SellerCash =
+  | TreasureDelivery
+  | {
+      kind: "sellerChange";
+      turn: number;
+      sellerSeat: number;
+      cashBefore: number;
+      sellerCashAfter: number;
+    };
+
 /** 同一结算的铜钱共用一个 cue 对象，先抵达者认领声音。 */
 export interface CashArrivalCue {
   readonly event: "coin" | "cashTransfer";
   readonly supply?: CapitalSupply;
+  /** 交割和后续收支分拍揭晓。一次横征可以扣到多位刚成交的卖家。 */
+  readonly sellerCash?: readonly SellerCash[];
   readonly skill?: PassiveSkillCue;
 }
 

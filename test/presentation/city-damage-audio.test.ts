@@ -575,13 +575,21 @@ it("同批连发冲车，先保留初值，主动查阅只吸附至末次实收�
   }
 });
 
-it.each(["冲车", "投石"])("%s待定仅指向晋阳，识破后原牌作废，没有命中或发银", async (cardId) => {
+it.each([
+  ["冲车", 1],
+  ["投石", 1],
+  ["火烧连营", 0], // 无主长安作火源，只有晋阳受击。
+] as const)("%s待定指向指定城，作废后无命中或发银", async (cardId, tileIndex) => {
   const { submit, replica } = attackJinyang([cardId], true);
   const card = { type: "useJinnang", cardId, handIndex: 0 } as const;
   const sink = createMemorySink();
-  await present(submit(card, { ...card, targets: [1] }), sink);
+  await present(submit(card, { ...card, targets: [tileIndex] }), sink);
   expect(sink.calls.filter((call) => call.op === "siege").at(-1)).toMatchObject({
-    frame: { stage: "target", strike: { seat: 0, tileIndex: 1 }, loss: null },
+    frame: {
+      stage: "target",
+      strike: { seat: 0, tileIndex, to: board.positionOf(tileIndex) },
+      loss: null,
+    },
   });
   const clock = withGlobal(globalThis).install({
     toFake: ["setTimeout", "clearTimeout", "performance"],

@@ -21,6 +21,7 @@
 // 合成器插值,主线程只在段边界参与(ADR-0042 迁层动机)。
 import type { Board, BoardPos } from "@dafung/core/engine/board";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import { useGameStore } from "@app/store/gameStore";
 import { useFxStore } from "./fxStore";
 import { delay, FX, MARCH, nextFrame } from "./timings";
 import type { MarchCues, MarchSegmentFrames, MarchStart } from "./presentation";
@@ -85,10 +86,16 @@ export function isMarching(playerId: string): boolean {
   return sessions.has(playerId);
 }
 
-/** 非行军棋子没有待揭晓的摸牌。 */
+/** 同席连续行动时，新回合已可出牌，沿途所得也须按真实牌位立即开放。 */
 export function usePendingMarchDraws(playerId: string): number {
+  const playingCards = useGameStore(
+    ({ seatView }) =>
+      seatView !== null &&
+      seatView.jinnang !== null &&
+      seatView.snapshot.players[seatView.seat].id === playerId,
+  );
   return useFxStore(({ marching }) => {
-    if (!marching.has(playerId)) return 0;
+    if (playingCards || !marching.has(playerId)) return 0;
     return sessions.get(playerId)!.pendingDraws;
   });
 }

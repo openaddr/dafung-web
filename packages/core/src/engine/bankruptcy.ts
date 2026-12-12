@@ -47,6 +47,7 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
     sellerSeat: e.sellerIdx,
     treasureId: e.treasure.id,
     price: e.price,
+    sellerCashAfter: seller.cash,
     fromReserve,
   }); // 事件流(#375):珍宝交割(交易的最终事实;买卖双方银两动账已含 price)
 }

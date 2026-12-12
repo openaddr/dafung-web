@@ -30,8 +30,9 @@ import {
 } from "../../apps/client/src/app/fx/timings";
 import { AUTOPILOT_STEP_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig } from "@dafung/core/engine/authority";
+import type { EngineConfig, GameCommand } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
+import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -39,6 +40,8 @@ import { testEngine } from "@dafung/core/engine/testing";
 import { anchorMarches, extractBatchEvents } from "../../apps/client/src/app/fx/event-extract";
 import { present, resetFxOrchestration } from "../../apps/client/src/app/fx/orchestrator";
 import { createMemorySink } from "../../apps/client/src/app/fx/sinks";
+import { publicCardsForSnapshot } from "@app/fx/public-cards";
+import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 
 it("燃烧实际扣防先于同批掷骰显示", async () => {
   resetFxOrchestration();
@@ -203,6 +206,64 @@ function frozenMarchScene(seed = 7): {
 }
 
 describe("不变量①提取即定格(ADR-0029 #608)", () => {
+  it("兵粮寸断后目标从襄平走到长沙，合批、分批与活窗恢复的亮牌仍避让宣布时的襄平", () => {
+    const game = choreoEngine();
+    const use = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+    armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    for (const seat of [0, 1]) setCash(game, seat, 5000);
+    placePlayer(game, 0, 16);
+    placePlayer(game, 1, 4);
+    giveJinnang(game, 0, [use.cardId]);
+    giveJinnang(game, 1, ["识破诡计"]);
+    pinDice(game, "march", [1, 6]);
+    const merged = seatReplicaForTest(game, 0);
+    const split = seatReplicaForTest(game, 0);
+    const deliver = (replica: typeof merged, batch: GameEngine["gameEvents"]) => {
+      const before = replica.snapshot.players.map((p) => p.position);
+      const pending = replica.snapshot.pendingReaction;
+      applySeatEventsForTest(replica, game, 0, batch);
+      const { gameId, players, events } = replica.snapshot;
+      return extractBatchEvents(
+        { gameId, players, board: game.board },
+        events,
+        before,
+        0,
+        undefined,
+        null,
+        pending,
+      );
+    };
+    const submit = (command: GameCommand) => {
+      expect(game.submitCommand(command)).toBeUndefined();
+      return [...game.gameEvents];
+    };
+    const announce = [...submit(use), ...submit({ ...use, targets: [1] })];
+    const opening = deliver(split, announce);
+    const live = publicCardsForSnapshot(seatReplicaForTest(game, 0).snapshot);
+    const rest = [
+      ...submit({ type: "respondReaction", seat: 1, use: false }),
+      ...submit({ type: "rollAndMove" }),
+      ...submit({ type: "endDecision" }),
+      ...submit({ type: "rollAndMove" }),
+    ];
+    const separate = [...opening, ...deliver(split, rest)];
+    const together = deliver(merged, [...announce, ...rest]);
+    expect(merged.snapshot.players[1].position).toBe(10);
+    const city = game.board.positionOf(4);
+    const slot = TOKEN_SLOT_OFFSETS[0];
+    const targets = { kind: "seat", ids: [1], tileIndices: [4] };
+    for (const cues of [together, separate]) {
+      expect(cues.find((cue) => cue.kind === "jinnangPlayed")).toMatchObject({
+        lines: [{ x2: city.x + slot.x, y2: city.y + slot.y }],
+      });
+      expect(cues.filter((cue) => cue.kind === "publicCards")).toMatchObject([
+        { table: { stage: "waiting", targets } },
+        { table: { stage: "played", targets } },
+      ]);
+    }
+    expect(live).toMatchObject({ targets });
+  });
+
   it("提取拍烤 keyframes:段序列=起点中心→终点恒直线(#928/ADR-0044),末帧=批终落位中心+槽位偏移(与声明式分组同源规格)", () => {
     const { e, march, startTile } = frozenMarchScene();
     const board = e.board;

@@ -41,7 +41,7 @@ import {
   type CityStrike,
   type StrikeLoss,
 } from "./city-strike";
-import { publicCardCues } from "./public-cards";
+import { createPublicCardReader } from "./public-cards";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
 import { lastMarchRoad, sameMarchArrival } from "./presentation";
@@ -64,6 +64,7 @@ import type {
   PropertyChangedEvent,
   SealEvent,
   SealSound,
+  SellerCash,
   TreasureExplorationEvent,
 } from "./presentation";
 
@@ -177,8 +178,7 @@ function cashChangeSound(
   ev: Extract<GameEvent, { kind: "cashChanged" }>,
   cursors: ExtractCursors,
 ): CashPresentationEvent["sound"] {
-  // 横征的收款方是一笔汇总，没有单个 counterpartSeat。
-  const transfer = ev.counterpartSeat !== undefined || ev.reason === "levyAll";
+  const transfer = ev.counterpartSeat !== undefined;
   if (ev.delta === 0) return undefined;
   if (ev.delta < 0) return transfer ? undefined : "pay";
   if (ev.reason === "supply") {
@@ -393,9 +393,9 @@ export function extractBatchEvents(
   cursors = createExtractCursors(),
   previousInspection: MarchInspection | null = null,
   previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
+  pendingSellers: readonly SellerCash[] = [],
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
-  const cardCues = publicCardCues(state, events, previousReaction);
   const marchSkills: PassiveSkillCue[] = [];
   let paidSkill: GameEvent | undefined;
   // 横征逐席扣款时先派发失银技能，最后一笔才是出牌席的汇总款。
@@ -407,6 +407,20 @@ export function extractBatchEvents(
   let arrivalReport: MarchArrival | null = null;
   const transfers = treasureTransfers(events);
   const deliveries = events.filter((ev) => ev.kind === "treasureTraded");
+  // 只续记交割仍在途的卖家。横征逐席实扣与收款席的汇总铜钱同拍揭晓。
+  const sellerBalances = new Map(
+    pendingSellers.map((row) => [row.sellerSeat, row.sellerCashAfter]),
+  );
+  let levyPayments: SellerCash[] = [];
+  function levyReceipt(skill?: PassiveSkillCue): CashArrivalCue {
+    const payments = levyPayments;
+    levyPayments = [];
+    return {
+      event: "cashTransfer",
+      ...(skill && { skill }),
+      ...(payments.length > 0 && { sellerCash: payments }),
+    };
+  }
   const isDeliveryTurn = (ev: GameEvent, seat: number) =>
     deliveries.some(
       (deal) => deal.buyerSeat === seat && deal.turn === ev.turn && deal.round === ev.round,
@@ -435,6 +449,7 @@ export function extractBatchEvents(
     // 本批稍后破产的棋子在那之前仍占槽。
     if (ev.kind === "playerBankrupt") tokens[eventSeat(state.players, ev)].isBankrupt = false;
   }
+  const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
   const tokenAnchor = (seat: number): BoardPos => {
     const token = tokens[seat];
     const center = state.board.positionOf(token.position);
@@ -525,6 +540,7 @@ export function extractBatchEvents(
   let duelShown =
     previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind === "victory";
   let hasSettlementInBatch = false;
+  let fireSource: CityStrike["fireSource"];
   const hits = new Map<string, StrikeLoss>();
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
   for (let i = 0; i < events.length; i++) {
@@ -538,7 +554,7 @@ export function extractBatchEvents(
       if (notice !== null) recordMatchNotice(cursors.citySettlement, ev.turn, notice);
       if (sound !== undefined) events_.push({ kind: "sound", event: sound });
     };
-    const cardCue = cardCues.get(i);
+    const cardCue = readPublicCard(i);
     if (cardCue !== undefined && ev.kind !== "duelResolved") {
       const { table, enter } = cardCue;
       if (enter === "root") cursors.strike = null;
@@ -546,7 +562,7 @@ export function extractBatchEvents(
         cursors.strike === null &&
         (table.kind === "skill" ||
           (table.kind === "jinnang" &&
-            ["cityDamage", "cityDefenseRecovery"].includes(
+            ["cityDamage", "cityDefenseRecovery", "fireWall"].includes(
               jinnangCardOf(table.root.cardId).effect.kind,
             )))
       ) {
@@ -563,6 +579,17 @@ export function extractBatchEvents(
     if (ev.kind === "turnStarted" || ev.kind === "diceRolled" || ev.kind === "jinnangPhaseResumed")
       cursors.strike = null;
     const strike = cursors.strike;
+    // 链终后各城按命中回执定位，保留原牌的真实火源供静态查阅。
+    if (
+      cardCue?.retire &&
+      cardCue.table.kind === "jinnang" &&
+      cardCue.table.targets.kind === "city" &&
+      cardCue.table.targets.fireWall
+    ) {
+      const tileIndex = cardCue.table.targets.fireWall.sourceTileIndex;
+      fireSource = { tileIndex, cityName: board.at(tileIndex).name };
+      cursors.strike = null;
+    }
     switch (ev.kind) {
       case "roundSkillDraftOpened":
       case "roundStarted":
@@ -681,6 +708,10 @@ export function extractBatchEvents(
           ? strike
           : localStrike(state, ev.sourceSeat === null ? owner : ev.sourceSeat, ev.propertyId);
         if (action === null) throw new Error("攻城命中缺少原牌");
+        if (ev.origin === "fireWall") {
+          if (fireSource === undefined) throw new Error("火烧连营命中缺少已公布的火源");
+          action.fireSource = fireSource;
+        }
         // 火烧连营沿用整张牌的最重音。逐城读数不依赖声音。
         const sound =
           ev.impact === null ||
@@ -738,6 +769,22 @@ export function extractBatchEvents(
         break;
       }
       case "cashChanged": {
+        const seat = eventSeat(state.players, ev);
+        const cashBefore = sellerBalances.get(seat);
+        let change: SellerCash | undefined;
+        if (cashBefore !== undefined && ev.delta !== 0) {
+          if (ev.reason === "levyAll" || ev.reason === "skill") {
+            const sellerCashAfter = cashBefore + ev.delta;
+            sellerBalances.set(seat, sellerCashAfter);
+            change = {
+              kind: "sellerChange",
+              turn: ev.turn,
+              sellerSeat: seat,
+              cashBefore,
+              sellerCashAfter,
+            };
+          } else sellerBalances.delete(seat);
+        }
         if (ev.reason === "city-income") {
           events_.push(recordIncome(state, ev, cursors));
           break;
@@ -753,16 +800,16 @@ export function extractBatchEvents(
           addStrikeReward(state, hit, ev);
           break;
         }
-        const seat = eventSeat(state.players, ev);
         if (ev.reason === "levyAll") {
           // 实扣为零时不触发失银，整张零实收也没有汇总事件。
           levyCollector = ev.delta < 0 ? ev.counterpartSeat : undefined;
           if (ev.delta < 0 && levyCollector === undefined) throw new Error("横征扣款缺少收款席");
+          if (change) levyPayments.push(change);
           if (ev.delta > 0 && levyBonus) {
             if (levyBonus.skill.seat !== seat) throw new Error("横征汇总款与收款席不符");
             // 共用该席已定格的技能起点。交接响一次，技能读数保留自身实收。
             levyBonus.cash.amount += ev.delta;
-            levyBonus.cash.sound = { event: "cashTransfer", skill: levyBonus.skill };
+            levyBonus.cash.sound = levyReceipt(levyBonus.skill);
             levyBonus = undefined;
             note();
             break;
@@ -773,7 +820,7 @@ export function extractBatchEvents(
           seat,
           ev.delta,
           ev.reason === "supply",
-          cashChangeSound(ev, cursors),
+          ev.reason === "levyAll" && ev.delta > 0 ? levyReceipt() : cashChangeSound(ev, cursors),
         );
         // 时机派发器在效果落账后立即报告触发。只把同席紧邻的技能实收交给该枚铜钱。
         const next = events[i + 1];
@@ -792,8 +839,12 @@ export function extractBatchEvents(
             skillId: next.skillId,
             cash: ev.delta,
           } as const;
+          // 交割派发的技能收入另飞一枚。横征收款席的渔利仍与汇总款同枚交接。
           cash.sound = { ...cash.sound, skill };
-          if (seat === levyCollector && next.moment === "CashLost") levyBonus = { cash, skill };
+          if (seat === levyCollector && next.moment === "CashLost") {
+            if (change) levyPayments.push(change);
+            levyBonus = { cash, skill };
+          } else if (change) cash.sound = { ...cash.sound, sellerCash: [change] };
           Object.assign(cash, tokenAnchor(seat), { atTile: tokens[seat].position });
         }
         if (cash.kind === "supplyRain") {
@@ -821,9 +872,16 @@ export function extractBatchEvents(
       case "treasureTraded": {
         const treasure = transfers.trades.get(ev);
         if (treasure === undefined) throw new Error(`珍宝交割缺少得宝回执：${ev.treasureId}`);
+        if (!Number.isSafeInteger(ev.sellerCashAfter) || ev.sellerCashAfter < ev.price)
+          throw new Error(`珍宝交割卖家余额无效：${ev.treasureId}`);
+        sellerBalances.set(ev.sellerSeat, ev.sellerCashAfter);
         recordTreasureTrade(cursors.citySettlement, ev, treasure);
-        // 卖家的归账铜钱沿用交接声，双方读数由右栏显示。
-        events_.push(cashMotion(state, ev.sellerSeat, ev.price, false, { event: "cashTransfer" }));
+        events_.push(
+          cashMotion(state, ev.sellerSeat, ev.price, false, {
+            event: "cashTransfer",
+            sellerCash: [ev],
+          }),
+        );
         break;
       }
       case "treasureTradeSkipped":

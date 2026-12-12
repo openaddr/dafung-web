@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { MediaAudioPlayer, setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
-import { pendingStrikeCash } from "@app/fx/city-strike";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
+import { CITY_STRIKE } from "@app/fx/timings";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -102,10 +102,14 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     played,
     active,
     advance: clock.advance,
-    async present(events: GameEvent[]) {
+    async present(events: GameEvent[], previousReaction: SeatSummary["pendingReaction"] = null) {
       await act(async () => {
         useNetStore.getState().pushEventBatch(events);
-        effects.play(source.read().players.map((player) => player.position));
+        effects.play(
+          source.read().players.map((player) => player.position),
+          null,
+          previousReaction,
+        );
         useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
       });
     },
@@ -211,37 +215,6 @@ it("横征暴敛和渔利同枚到账只响交接，其他席位的渔利共响�
   ]);
 });
 
-it("守城收益跨批按席合计，末笔到达才同拍归账一次", async () => {
-  const engine = makeEngine();
-  grantProperty(engine, 0, "prop-youzhou", 1);
-  grantProperty(engine, 0, "prop-jinyang", 1);
-  grantProperty(engine, 1, "prop-xiapi", 1);
-  const replica = hydrateSeatReplica(JSON.parse(JSON.stringify(seatSummary(engine, 0))));
-  using view = mountPresentation({ board: engine.board, read: () => replica.snapshot });
-  const balances = () =>
-    replica.snapshot.players.map(
-      ({ cash }, seat) => pendingStrikeCash(useFxStore.getState().strike, seat) ?? cash,
-    );
-  const incomes = closeRound(engine);
-  const deliver = async (events: GameEvent[]) => {
-    const batch = seatEventBatch(engine, 0);
-    batch.events = JSON.parse(JSON.stringify(events));
-    applySeatEventBatch(replica, batch);
-    await view.present(batch.events);
-  };
-  await deliver(incomes.slice(0, 2));
-  expect(replica.snapshot.players[0].cash).toBe(10108);
-  expect(balances()).toEqual([10000, 10000, 10000]);
-  expect(view.played).toEqual([]);
-  await deliver(incomes.slice(2));
-  expect(balances()).toEqual([10108, 10090, 10000]);
-  expect(useFxStore.getState().cashFlies).toEqual([]);
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
-  await deliver(closeRound(engine));
-  expect(balances()).toEqual([10216, 10180, 10000]);
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin), soundClipUrl(SOUND_CLIPS.coin)]);
-});
-
 it.each(["断线", "吸附", "换图"] as const)(
   "%s收回已起飞的归账，迟到的抵达保持静默",
   async (boundary) => {
@@ -305,6 +278,15 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
 
+async function reachFireWallHit(view: ReturnType<typeof mountPresentation>) {
+  const hits = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.cityHit));
+  await view.advance(CITY_STRIKE.source(false));
+  await view.advance(CITY_STRIKE.card(false));
+  expect(hits()).toHaveLength(0);
+  await view.advance(CITY_STRIKE.line(false));
+  expect(hits()).toHaveLength(1);
+}
+
 it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一次普通归账", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -318,6 +300,7 @@ it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一�
 
   castFireWall(engine, 14);
   await view.present(engine.snapshot().events);
+  await reachFireWallHit(view);
   finishCashFly(cashFly(1));
   finishCashFly(cashFly(0));
   expect(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin))).toHaveLength(1);
@@ -346,14 +329,16 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   };
   const deliver = async () => {
     const frame = seatEventBatch(authority, observer);
+    const { pendingReaction } = replica.snapshot;
     applySeatEventBatch(replica, frame);
-    await view.present(frame.events);
+    await view.present(frame.events, pendingReaction);
   };
   const coinSound = soundClipUrl(SOUND_CLIPS.coin);
   const sounds = () => view.played.filter((sound) => sound === coinSound);
 
   castFireWall(authority, 14);
   await deliver();
+  await reachFireWallHit(view);
   finishCashFly(cashFly(0));
   expect(sounds()).toHaveLength(1);
   const turn = authority.turnNumber;

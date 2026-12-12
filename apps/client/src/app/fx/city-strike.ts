@@ -4,7 +4,7 @@ import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/cit
 import type { CityBurning } from "@dafung/core/engine/model";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
-import type { CapitalSupply, CityDamageSound } from "./presentation";
+import type { CapitalSupply, CityDamageSound, SellerCash } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 
 /** 同局每张原牌一个对象。应答、恢复与实扣沿用原牌，连发同名牌重新分配。 */
@@ -15,6 +15,8 @@ export interface CityStrike {
   guohao: string;
   cityName: string;
   tileIndex: number;
+  /** 实际命中城与原牌公布的火源可以不同。 */
+  fireSource?: Pick<CityStrike, "cityName" | "tileIndex">;
   from: BoardPos;
   to: BoardPos;
   nearby: boolean;
@@ -104,15 +106,13 @@ export function strikeOf(
   origin: number,
   from: BoardPos,
 ): CityStrike {
-  if (
-    table.kind === "inspection" ||
-    table.targets.kind !== "city" ||
-    table.targets.ids.length !== 1
-  )
-    throw new Error("攻城牌缺少唯一目标城");
+  if (table.kind === "inspection" || table.targets.kind !== "city")
+    throw new Error("攻城牌缺少目标城");
+  const { ids, fireWall } = table.targets;
+  if (!fireWall && ids.length !== 1) throw new Error("攻城牌缺少唯一目标城");
   const { seat } = table.root;
   const cardId = table.kind === "skill" ? table.root.skillId : table.root.cardId;
-  const [tileIndex] = table.targets.ids;
+  const tileIndex = fireWall === undefined ? ids[0] : fireWall.sourceTileIndex;
   return cityAction(state, seat, tileIndex, cardId, origin, from);
 }
 
@@ -359,7 +359,7 @@ export interface CityIncome {
 }
 
 export interface StrikePlayback {
-  pending: readonly (StrikeResult | CityIncome)[];
+  pending: readonly (StrikeResult | CityIncome | SellerCash)[];
   income?: CityIncome;
   frame: StrikeFrame | null;
 }
@@ -376,8 +376,8 @@ export function strikeFrames(frame: StrikeFrame): StrikeFrame[] {
   });
 }
 
-function pendingCities(item: StrikeResult | CityIncome): StrikeCity[] {
-  if (item.kind === "cityIncome") return [];
+function pendingCities(item: StrikeResult | CityIncome | SellerCash): StrikeCity[] {
+  if (item.kind !== "strikeResult") return [];
   if (item.group) return item.group.cities;
   return item.loss === null ? [] : [{ strike: item.strike, loss: item.loss }];
 }
@@ -461,7 +461,7 @@ export function visibleCityCount({ pending, frame }: StrikePlayback, seat: numbe
 }
 
 export function pendingStrikeCash(
-  { pending, frame }: StrikePlayback,
+  { pending, frame, income }: StrikePlayback,
   seat: number,
   supply?: CapitalSupply,
 ): number | null {
@@ -470,10 +470,21 @@ export function pendingStrikeCash(
       supply &&
       (supply.turn < item.turn ||
         (supply.turn === item.turn &&
-          (item.kind === "cityIncome" || item.loss?.origin === "burning")))
+          (item.kind === "cityIncome" ||
+            (item.kind === "strikeResult" && item.loss?.origin === "burning"))))
     )
       return supply.cashBefore;
+    if (item.kind === "treasureTraded" || item.kind === "sellerChange") {
+      if (item.sellerSeat === seat)
+        return item.kind === "sellerChange" ? item.cashBefore : item.sellerCashAfter - item.price;
+      continue;
+    }
     if (item.kind === "cityIncome") {
+      // 玩家查阅过本轮的一部分。其余回执等到末笔再揭晓，已公开的余额保留。
+      if (income?.round === item.round) {
+        const shown = income.rewards.find((entry) => entry.seat === seat);
+        if (shown) return shown.cashAfter;
+      }
       const reward = item.rewards.find((entry) => entry.seat === seat);
       if (reward) return reward.cashBefore;
       continue;
