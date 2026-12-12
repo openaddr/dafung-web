@@ -26,9 +26,11 @@ function render(duration: number, mix: (output: Float32Array) => void) {
 
 interface RecordingEdit {
   offset?: number;
+  highPassHz?: number;
   lowPassHz?: number;
   speed?: number;
   releaseMs?: number;
+  decay?: "qua" | "exp";
 }
 
 function mixRecording(
@@ -37,7 +39,14 @@ function mixRecording(
   startAt: number,
   duration: number,
   gain: number,
-  { offset = 0, lowPassHz, speed = 1, releaseMs = 35 }: RecordingEdit = {},
+  {
+    offset = 0,
+    highPassHz,
+    lowPassHz,
+    speed = 1,
+    releaseMs = 35,
+    decay = "exp",
+  }: RecordingEdit = {},
 ) {
   const filters: string[] = [];
   if (speed !== 1) {
@@ -49,9 +58,14 @@ function mixRecording(
   }
   // 裁剪和渐隐使用片段内的时间，避免录音的原始偏移影响时长。
   filters.push("asetpts=N/SR/TB");
+  if (highPassHz !== undefined) filters.push(`highpass=f=${highPassHz}`);
   if (lowPassHz !== undefined) filters.push(`lowpass=f=${lowPassHz}`);
-  const release = Math.min(releaseMs / 1000, duration / 2);
-  filters.push("afade=t=in:d=0.004", `afade=t=out:st=${duration - release}:d=${release}:curve=exp`);
+  // 磬和号声用较长的平方曲线保留渐弱过程，短拟音快速收尾。
+  const release = Math.min(releaseMs / 1000, duration);
+  filters.push(
+    "afade=t=in:d=0.004",
+    `afade=t=out:st=${duration - release}:d=${release}:curve=${decay}`,
+  );
   const decoded = Bun.spawnSync(
     [
       "ffmpeg",
@@ -87,23 +101,32 @@ function mixRecording(
   for (let i = 0; i < samples.length; i++) output[first + i] += samples[i] * gain;
 }
 
-const campaignHornDuration = 0.5;
+const campaignHornDuration = 0.64;
 
 function playCampaignHorn(output: Float32Array, offset: number, gain: number) {
   mixRecording(output, "audio:horn-note", 0.026, campaignHornDuration, gain, {
     offset,
-    releaseMs: 142,
+    releaseMs: 348,
+    decay: "qua",
   });
 }
 
 function verdictChime(speeds: readonly number[], targetRms: number) {
-  const samples = render(0.41, (out) => {
+  const samples = render(0.58, (out) => {
     for (const [note, speed] of speeds.entries()) {
       const hasSecond = speeds.length > 1 && note === 0;
-      mixRecording(out, "audio:singing-bowl", 0.036, hasSecond ? 0.19 : 0.285, 1, {
-        offset: note * 0.116,
+      const offset = note * 0.144;
+      mixRecording(out, "audio:woodblock", 0.008, 0.102, 0.065, {
+        offset,
+        speed: 0.8,
+        lowPassHz: 1250,
+      });
+      mixRecording(out, "audio:singing-bowl", 0.036, hasSecond ? 0.25 : 0.426, 1, {
+        offset,
         speed,
-        releaseMs: hasSecond ? 66 : 92,
+        lowPassHz: 1850,
+        releaseMs: hasSecond ? 210 : 385,
+        decay: "qua",
       });
     }
   });
@@ -115,48 +138,85 @@ function verdictChime(speeds: readonly number[], targetRms: number) {
 }
 
 const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
-  gameStart: () => render(campaignHornDuration, (out) => playCampaignHorn(out, 0, 1.78)),
+  gameStart: () => render(campaignHornDuration, (out) => playCampaignHorn(out, 0, 1.04)),
   victoryDrum: () =>
     render(0.39, (out) => {
-      mixRecording(out, "audio:bass-drum", 0.055, 0.39, 0.54, { releaseMs: 100 });
+      mixRecording(out, "audio:bass-drum", 0.055, 0.39, 0.32, { releaseMs: 100 });
     }),
   victory: () => {
     const hornAt = 0.124;
     return render(hornAt + campaignHornDuration, (out) => {
-      mixRecording(out, "audio:stamp-seal", 0.284, 0.178, 0.85);
-      playCampaignHorn(out, hornAt, 2.45);
+      mixRecording(out, "audio:stamp-seal", 0.284, 0.178, 0.65);
+      playCampaignHorn(out, hornAt, 1.58);
     });
   },
+  coinsBox: () =>
+    render(0.185, (out) => {
+      mixRecording(out, "audio:coins-box", 0.695, 0.185, 0.37, {
+        speed: 0.78,
+        lowPassHz: 6100,
+        releaseMs: 65,
+      });
+    }),
+  coin: () =>
+    render(0.19, (out) => {
+      // 铜钱落木。轻木响托住金属起音，保留短促余响。
+      mixRecording(out, "audio:woodblock", 0.008, 0.11, 0.031, { speed: 0.8, lowPassHz: 1400 });
+      mixRecording(out, "audio:coin", 0.552, 0.19, 0.87, {
+        speed: 0.88,
+        lowPassHz: 4800,
+        releaseMs: 65,
+      });
+      mixRecording(out, "audio:coin", 0.864, 0.15, 0.054, {
+        offset: 0.04,
+        speed: 0.32,
+        lowPassHz: 4100,
+        releaseMs: 98,
+        decay: "qua",
+      });
+    }),
   pay: () =>
     render(0.204, (out) => {
-      mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.09, {
+      mixRecording(out, "audio:flag-flaps", 0.063, 0.204, 0.2, {
         speed: 0.86,
+        highPassHz: 150,
         lowPassHz: 1580,
         releaseMs: 58,
       });
-      mixRecording(out, "audio:coins-shake", 0.408, 0.145, 1.25, {
+      mixRecording(out, "audio:coins-shake", 0.408, 0.145, 0.85, {
         offset: 0.041,
-        speed: 0.8,
-        lowPassHz: 1740,
+        speed: 0.6,
+        lowPassHz: 1580,
         releaseMs: 55,
       });
     }),
   buy: () =>
     render(0.23, (out) => {
-      mixRecording(out, "audio:stamp-seal", 0.281, 0.125, 0.6);
-      mixRecording(out, "audio:coins-shake", 0.392, 0.168, 0.15, { offset: 0.062 });
+      mixRecording(out, "audio:stamp-seal", 0.281, 0.125, 0.47);
+      mixRecording(out, "audio:coins-shake", 0.392, 0.168, 0.18, {
+        offset: 0.062,
+        lowPassHz: 5400,
+      });
     }),
   cashTransfer: () =>
-    render(0.17, (out) => {
-      mixRecording(out, "audio:coin", 0.552, 0.15, 0.79);
-      mixRecording(out, "audio:coins-shake", 0.392, 0.125, 0.065, { offset: 0.045 });
+    render(0.215, (out) => {
+      // 交接先听到掌心的碎响，再听到接过的一碰。
+      mixRecording(out, "audio:coins-shake", 0.4, 0.121, 0.27, { speed: 0.76, lowPassHz: 4100 });
+      mixRecording(out, "audio:coin", 0.555, 0.115, 0.82, {
+        offset: 0.1,
+        lowPassHz: 5000,
+      });
     }),
   upgrade: () =>
     render(0.222, (out) => {
-      mixRecording(out, "audio:wood-latch", 0.002, 0.076, 0.2, { lowPassHz: 2900 });
-      mixRecording(out, "audio:wood-latch", 0.073, 0.127, 0.28, {
+      mixRecording(out, "audio:wood-latch", 0.002, 0.076, 0.18, {
+        highPassHz: 120,
+        lowPassHz: 2900,
+      });
+      mixRecording(out, "audio:wood-latch", 0.073, 0.127, 0.23, {
         offset: 0.095,
         speed: 0.86,
+        highPassHz: 120,
         lowPassHz: 2600,
         releaseMs: 51,
       });
@@ -167,19 +227,35 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
   cityBreach: () =>
     render(0.63, (out) => {
-      mixRecording(out, "audio:stone-crash", 0.003, 0.63, 0.25, { lowPassHz: 5200 });
-      mixRecording(out, "audio:bass-drum", 0.063, 0.183, 0.12, { speed: 0.91, lowPassHz: 810 });
+      mixRecording(out, "audio:stone-crash", 0.003, 0.63, 0.19, {
+        highPassHz: 95,
+        lowPassHz: 4600,
+      });
+      mixRecording(out, "audio:bass-drum", 0.063, 0.183, 0.09, { speed: 0.91, lowPassHz: 810 });
     }),
   cityConquest: () =>
     render(0.6, (out) => {
-      mixRecording(out, "audio:wood-latch", 0.002, 0.158, 0.25, { speed: 0.76, lowPassHz: 2100 });
-      mixRecording(out, "audio:bass-drum", 0.069, 0.198, 0.25, {
+      mixRecording(out, "audio:wood-latch", 0.002, 0.158, 0.33, {
+        speed: 0.76,
+        highPassHz: 125,
+        lowPassHz: 2450,
+      });
+      mixRecording(out, "audio:bass-drum", 0.069, 0.198, 0.19, {
         offset: 0.006,
         speed: 0.83,
         lowPassHz: 860,
       });
-      mixRecording(out, "audio:gate-splinter", 1.643, 0.256, 0.48, { lowPassHz: 7200 });
-      mixRecording(out, "audio:flag-flaps", 1.364, 0.55, 0.51, { offset: 0.05, lowPassHz: 5400 });
+      mixRecording(out, "audio:gate-splinter", 1.643, 0.256, 0.72, {
+        highPassHz: 150,
+        lowPassHz: 5600,
+      });
+      // 旗帛与断木错开，滤去录音中压住碎裂细节的低频风声。
+      mixRecording(out, "audio:flag-flaps", 1.364, 0.45, 1.05, {
+        offset: 0.15,
+        highPassHz: 200,
+        lowPassHz: 5400,
+        releaseMs: 82,
+      });
     }),
   ledgerClose: () =>
     render(0.23, (out) => {
@@ -188,22 +264,40 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
       mixRecording(out, "audio:wood-latch", 0.072, 0.122, 0.15, { offset: 0.073, lowPassHz: 980 });
     }),
   jinnangDraw: () =>
-    render(0.145, (out) => {
-      mixRecording(out, "audio:scroll-unroll", 0.327, 0.145, 1.53);
+    render(0.244, (out) => {
+      mixRecording(out, "audio:scroll-unroll", 1.538, 0.244, 1.34, {
+        highPassHz: 145,
+        lowPassHz: 6200,
+        releaseMs: 62,
+      });
     }),
   jinnangCountered: () =>
-    render(0.127, (out) => {
-      mixRecording(out, "audio:metal-clasp", 0.131, 0.06, 0.26, { lowPassHz: 6400, releaseMs: 19 });
-      mixRecording(out, "audio:singing-bowl", 0.036, 0.115, 0.35, { offset: 0.012, speed: 1.09 });
+    render(0.155, (out) => {
+      mixRecording(out, "audio:metal-clasp", 0.119, 0.074, 0.32, {
+        lowPassHz: 4450,
+        releaseMs: 19,
+      });
+      mixRecording(out, "audio:singing-bowl", 0.036, 0.143, 0.27, {
+        offset: 0.012,
+        speed: 0.72,
+        releaseMs: 68,
+      });
     }),
   jinnangRestored: () =>
-    render(0.24, (out) => {
-      mixRecording(out, "audio:metal-clasp", 0.13, 0.061, 0.155, { releaseMs: 20 });
-      mixRecording(out, "audio:singing-bowl", 0.036, 0.12, 0.36, { offset: 0.008, speed: 1.09 });
-      mixRecording(out, "audio:singing-bowl", 0.036, 0.154, 0.36, {
-        offset: 0.083,
-        speed: 1.37,
-        releaseMs: 59,
+    render(0.313, (out) => {
+      mixRecording(out, "audio:metal-clasp", 0.119, 0.074, 0.21, {
+        lowPassHz: 4450,
+        releaseMs: 20,
+      });
+      mixRecording(out, "audio:singing-bowl", 0.036, 0.17, 0.28, {
+        offset: 0.008,
+        speed: 0.72,
+        releaseMs: 80,
+      });
+      mixRecording(out, "audio:singing-bowl", 0.036, 0.22, 0.29, {
+        offset: 0.093,
+        speed: 0.91,
+        releaseMs: 108,
       });
     }),
   reconnectFailure: () =>
@@ -216,19 +310,26 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
         releaseMs: 45,
       });
     }),
-  verdictChime: () => verdictChime([1.12], 0.031),
-  verdictChimeWin: () => verdictChime([1, 1.26], 0.036),
-  verdictChimeLose: () => verdictChime([1.26, 1], 0.036),
+  verdictChime: () => verdictChime([0.84], 0.017),
+  verdictChimeWin: () => verdictChime([0.75, 0.945], 0.018),
+  verdictChimeLose: () => verdictChime([0.945, 0.75], 0.018),
   reactionOpen: () =>
-    render(0.083, (out) => {
-      mixRecording(out, "audio:ceramic-tap", 0.017, 0.083, 0.094, { speed: 1.08, releaseMs: 32 });
+    render(0.165, (out) => {
+      mixRecording(out, "audio:woodblock", 0.008, 0.102, 0.05, { speed: 0.84, lowPassHz: 1700 });
+      mixRecording(out, "audio:ceramic-tap", 0.017, 0.165, 0.12, {
+        speed: 0.91,
+        lowPassHz: 3600,
+        releaseMs: 115,
+        decay: "qua",
+      });
     }),
   reactionTick: () =>
-    render(0.062, (out) => {
-      mixRecording(out, "audio:ceramic-tap", 0.018, 0.062, 0.11, {
-        speed: 0.79,
-        lowPassHz: 2750,
-        releaseMs: 26,
+    render(0.135, (out) => {
+      mixRecording(out, "audio:ceramic-tap", 0.018, 0.135, 0.13, {
+        speed: 0.73,
+        lowPassHz: 2900,
+        releaseMs: 85,
+        decay: "qua",
       });
     }),
 };
@@ -286,6 +387,8 @@ for (const event of events) {
     String(startAt),
     "-i",
     sourcePath,
+    "-ac",
+    "1",
     "-t",
     String(duration),
     "-af",

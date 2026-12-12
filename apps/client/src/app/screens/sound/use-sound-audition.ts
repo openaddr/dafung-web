@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { MediaAudioPlayer, type SoundEvent } from "@app/fx/audio";
+import { MediaAudioPlayer, type AuditionSource, type SoundEvent } from "@app/fx/audio";
 
 export function useSoundAudition() {
   const player = useRef<MediaAudioPlayer | null>(null);
@@ -25,7 +25,7 @@ export function useSoundAudition() {
     };
   }, []);
 
-  const play = (event: SoundEvent, label: string, key: string = event, source?: string | Blob) => {
+  const play = (event: SoundEvent, label: string, key: string = event, source?: AuditionSource) => {
     setError(null);
     if (playing === key) {
       stop();

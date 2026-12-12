@@ -21,6 +21,7 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  pinDice,
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
@@ -144,7 +145,55 @@ function closeRound(engine: GameEngine) {
     );
 }
 
-it("轮末持城收益分两批播，第一枚铜钱抵达才响，同一轮只响一次", async () => {
+it("掷金和深沟高垒同拨归账，三席八笔只在首枚铜钱抵达时响一声", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
+  for (const seat of [0, 1, 2]) engine.gainSkill(seat, "zhijin");
+  for (const seat of [1, 2]) engine.gainSkill(seat, "shengougolei");
+  for (const city of ["prop-jinyang", "prop-youzhou", "prop-liaodong"]) {
+    grantProperty(engine, 1, city, 1);
+  }
+  for (const city of ["prop-shangshi", "prop-linzi"]) grantProperty(engine, 2, city, 1);
+  pinDice(engine, "march", [6]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  engine.submitCommand({ type: "rollAndMove" });
+  await view.present(engine.snapshot().events);
+  const coins = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin));
+  expect(coins()).toHaveLength(0);
+  finishCashFly(cashFly(1));
+  expect(coins()).toHaveLength(1);
+  finishCashFly(cashFly(2));
+  finishCashFly(cashFly(0));
+  expect(coins()).toHaveLength(1);
+});
+
+it("横征暴敛和渔利同枚到账只响交接，其他席位的渔利共响一次归账", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
+  for (const seat of [0, 1, 2]) engine.gainSkill(seat, "yuli");
+  giveJinnang(engine, 0, ["横征暴敛"]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  await view.present(engine.snapshot().events);
+  finishCashFly(cashFly(0));
+  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+  finishCashFly(cashFly(1));
+  finishCashFly(cashFly(2));
+  expect(view.played).toEqual([
+    soundClipUrl(SOUND_CLIPS.cashTransfer),
+    soundClipUrl(SOUND_CLIPS.coin),
+  ]);
+});
+
+it("轮末守城收益分两批播，第一枚铜钱抵达才响，同一轮只响一次", async () => {
   const engine = makeEngine();
   grantProperty(engine, 0, "prop-youzhou", 1);
   grantProperty(engine, 1, "prop-xiapi", 1);
@@ -231,6 +280,24 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
+
+it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一次普通归账", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  engine.gainSkill(1, "chubianbujing");
+  giveJinnang(engine, 0, ["火烧连营"]);
+  grantProperty(engine, 1, "prop-jieting", 1);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  castFireWall(engine, 14);
+  await view.present(engine.snapshot().events);
+  finishCashFly(cashFly(1));
+  finishCashFly(cashFly(0));
+  expect(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin))).toHaveLength(1);
+});
 
 it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新归账声", async () => {
   let authority = makeEngine();
