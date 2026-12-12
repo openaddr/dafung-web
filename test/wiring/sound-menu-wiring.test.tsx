@@ -49,6 +49,20 @@ function button(testId: string): HTMLButtonElement {
 
 const click = (testId: string) => act(async () => button(testId).click());
 
+function createSoundMenuRoot() {
+  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  return {
+    root,
+    async unmount() {
+      await act(async () => root.unmount());
+      host.remove();
+      Reflect.deleteProperty(navigator, "webdriver");
+    },
+  };
+}
+
 function HomeWithSoundMenu() {
   const [soundOpen, setSoundOpen] = useState(false);
   return (
@@ -64,9 +78,7 @@ function HomeWithSoundMenu() {
 }
 
 it("首页列出每条游戏音效的触发说明，换声和关闭会停止试听", async () => {
-  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
+  const { root, unmount } = createSoundMenuRoot();
   const played: { player: HTMLMediaElement; src: string | null; rate: number }[] = [];
   const paused: HTMLMediaElement[] = [];
   const play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
@@ -141,26 +153,59 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
     gameAudio.play("coin");
     expect(played).toHaveLength(5);
   } finally {
-    await act(async () => root.unmount());
-    host.remove();
+    await unmount();
     setAudio(null);
     warn.mockRestore();
     pause.mockRestore();
     play.mockRestore();
-    Reflect.deleteProperty(navigator, "webdriver");
+  }
+});
+
+it("首页切到硬币和石击原录音时降低试听增益，对局仍按成品播放", async () => {
+  const { root, unmount } = createSoundMenuRoot();
+  const played: { src: string | null; volume: number }[] = [];
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    played.push({ src: this.getAttribute("src"), volume: this.volume });
+    return Promise.resolve();
+  });
+  const gameAudio = new MediaAudioPlayer({ preload: false });
+  try {
+    await act(async () => root.render(<HomeWithSoundMenu />));
+    await click(HOME_TID.soundAudition);
+    for (const [event, file] of [
+      ["coin", "coin-drop.ogg"],
+      ["cityHit", "audio-stone-impact.ogg"],
+    ] as const) {
+      await click(SOUND_TID.candidates(event));
+      await click(SOUND_TID.candidatePlay("match"));
+      const match = played.at(-1)!;
+      await click(SOUND_TID.candidatePlay(file));
+      const recording = played.at(-1)!;
+      expect(recording.src).toBe("/assets/audio/" + file);
+      expect(recording.volume).toBeGreaterThan(0);
+      expect(recording.volume).toBeLessThan(match.volume / 2);
+      await click(SOUND_TID.candidatesClose);
+      gameAudio.play(event);
+      expect(played.at(-1)).toEqual(match);
+    }
+  } finally {
+    gameAudio.dispose();
+    await unmount();
   }
 });
 
 it("首页为同一音效保存多个本机候选，换声立即生效，对局使用成品", async () => {
-  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  const event = "coin";
+  const { root, unmount } = createSoundMenuRoot();
+  const event = "coinsBox";
+  const volumes: number[] = [];
   const sources: (string | null)[] = [];
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
     this: HTMLMediaElement,
   ) {
     sources.push(this.getAttribute("src"));
+    volumes.push(this.volume);
     return Promise.resolve();
   });
   using createUrl = spyOn(URL, "createObjectURL")
@@ -210,6 +255,8 @@ it("首页为同一音效保存多个本机候选，换声立即生效，对局�
     await click(first);
     await click(second);
     expect(sources).toEqual(["blob:first-option", "blob:second-option"]);
+    // 撒币成品改为预混后，已存的手机录音仍按原试听音量播放。
+    expect(volumes).toEqual([0.26, 0.26]);
     expect(createUrl.mock.calls.map(([file]) => (file as Blob).type)).toEqual([
       "audio/ogg",
       "audio/mpeg",
@@ -228,9 +275,7 @@ it("首页为同一音效保存多个本机候选，换声立即生效，对局�
     expect(sources.at(-1)).toBe(soundClipUrl(SOUND_CLIPS[event]));
     expect(createUrl).toHaveBeenCalledTimes(2);
   } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    Reflect.deleteProperty(navigator, "webdriver");
+    await unmount();
   }
 });
 

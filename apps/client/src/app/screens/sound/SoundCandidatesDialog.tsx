@@ -13,7 +13,7 @@ import {
   removeSoundCandidate,
   type LocalSoundCandidate,
 } from "./sound-candidates";
-import type { SoundRow } from "./sound-catalog";
+import { localCandidateVolume, type SoundRow } from "./sound-catalog";
 import { SOUND_TID } from "./testids";
 import { useSoundAudition } from "./use-sound-audition";
 
@@ -74,10 +74,10 @@ export function SoundCandidatesDialog({
 
   const choices = [
     { key: "match", label: "对局成品", source: undefined },
-    ...(row.recordings ?? []).map(({ file, label }) => ({
+    ...(row.recordings ?? []).map(({ file, label, volume }) => ({
       key: file,
       label,
-      source: "/assets/audio/" + file,
+      source: { media: "/assets/audio/" + file, volume },
     })),
     ...local.map((file) => ({ key: "file-" + file.id, label: file.name, source: file })),
   ];
@@ -98,7 +98,7 @@ export function SoundCandidatesDialog({
           <ul className="sound-candidate-rows">
             {choices.map(({ key, label, source }) => {
               const active = audition.playing === key;
-              const file = typeof source === "object" ? source : undefined;
+              const localFile = source !== undefined && "bytes" in source;
               return (
                 <li key={key} className="sound-audition-entry">
                   <Button
@@ -111,8 +111,11 @@ export function SoundCandidatesDialog({
                         event,
                         label,
                         key,
-                        typeof source === "object"
-                          ? new Blob([source.bytes], { type: source.type })
+                        localFile
+                          ? {
+                              media: new Blob([source.bytes], { type: source.type }),
+                              volume: localCandidateVolume(event),
+                            }
                           : source,
                       )
                     }
@@ -122,7 +125,7 @@ export function SoundCandidatesDialog({
                     </span>
                     <span className="sound-audition-label">{label}</span>
                   </Button>
-                  {file !== undefined && (
+                  {localFile && (
                     <Button
                       className="sound-audition-action note-btn"
                       aria-label={"移除 " + label}
@@ -130,7 +133,7 @@ export function SoundCandidatesDialog({
                       disabled={pending}
                       onClick={() => {
                         if (active) audition.stop();
-                        void changeLocal(() => removeSoundCandidate(event, file.id));
+                        void changeLocal(() => removeSoundCandidate(event, source.id));
                       }}
                     >
                       移除

@@ -37,6 +37,7 @@ function reportPlayback(instance: PlaybackInstance | null, change: PlaybackChang
 
 type PlaybackScope = "reaction" | "presentation" | "all";
 export type PlaybackStopMode = "immediate" | "fade";
+export type AuditionSource = { readonly media: string | Blob; readonly volume: number };
 type GainRamp = { from: number; to: number; startAt: number; endAt: number; updatedAt: number };
 type FadeReason = Exclude<AudioPlaybackEndReason, "natural" | "failed">;
 type Timer = ReturnType<typeof setTimeout>;
@@ -117,7 +118,11 @@ export class MediaAudioPlayer implements AudioPlayer {
   }
 
   /** 已点选的试听用素材原速，切换时收掉本播放器的上一声。 */
-  audition(event: SoundEvent, onComplete: (played: boolean) => void, source?: string | Blob): void {
+  audition(
+    event: SoundEvent,
+    onComplete: (played: boolean) => void,
+    source?: AuditionSource,
+  ): void {
     this.stop("all");
     this.playClip(event, undefined, onComplete, source);
   }
@@ -126,21 +131,22 @@ export class MediaAudioPlayer implements AudioPlayer {
     event: SoundEvent,
     endWithinMs?: number,
     onAuditionComplete?: (played: boolean) => void,
-    auditionSource?: string | Blob,
+    auditionSource?: AuditionSource,
   ): void {
     if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return;
 
     const auditioning = onAuditionComplete !== undefined;
     const clip = SOUND_CLIPS[event];
-    const localFile = auditionSource instanceof Blob;
-    const volume = soundClipGain(clip);
     const isReaction = !auditioning && (event === "reactionOpen" || event === "reactionTick");
     if (isReaction && this.reaction !== null) {
       this.fadeOut(this.active.get(this.reaction)!, "replaced");
     }
-    const url = localFile
-      ? URL.createObjectURL(auditionSource)
-      : (auditionSource ?? soundClipUrl(clip));
+    const { media, volume } =
+      auditionSource === undefined
+        ? { media: soundClipUrl(clip), volume: soundClipGain(clip) }
+        : auditionSource;
+    const localFile = media instanceof Blob;
+    const url = localFile ? URL.createObjectURL(media) : media;
     const audio = this.idle.get(url) ?? new Audio(url);
     this.idle.delete(url);
     const duck = isReaction || this.reaction === null ? 1 : REACTION_DUCK_GAIN;

@@ -236,8 +236,6 @@ export const FX = {
   get cashFlyMs() {
     return scStage(450);
   },
-  /** 从真实抵达起留完补给声。归账铜钱裁剪约 182ms，最低播放倍率 0.92。 */
-  capitalSupplyHandoffMs: 200,
 } as const;
 
 /** 拼点演出节拍(#637,ADR-0030,全屏签面 DuelSignsOverlay 消费):错拍/判词两拍

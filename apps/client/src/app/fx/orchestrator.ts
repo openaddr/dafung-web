@@ -193,7 +193,7 @@ export async function present(
           const cues = pend?.cues ?? new Set<CashArrivalCue>();
           if (sound !== undefined && sound !== "pay") cues.add(sound);
           if (beforeFireWallImpact !== undefined) cues.add(beforeFireWallImpact);
-          // 合并枚沿用最后一笔进账的来源坐标，各结算仍各自占一个声音落点。
+          // 合并枚沿用最后一笔进账的来源坐标，各结算的身份保留到实际抵达时再合并发声。
           flights.set(playerId, { x, y, amount: (pend?.amount ?? 0) + amount, cues });
         }
         break;

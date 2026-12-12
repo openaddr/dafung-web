@@ -27,6 +27,7 @@ import type {
 
 /** 印章视觉上抬(格中心 → 印面锚点的静态偏移):表现几何常量,非引擎态。 */
 const SEAL_LIFT_PX = 20;
+type FlightCues = Map<CashArrivalCue, () => void>;
 interface EngineSink extends FxSink {
   hasLaunchedCash(cue: CashArrivalCue): boolean;
   discardCashFlights(keep?: CashArrivalCue): void;
@@ -41,12 +42,37 @@ interface EngineSink extends FxSink {
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
 export function createEngineSink(): EngineSink {
   const arrived = new WeakSet<CashArrivalCue>();
-  const flightCues = new WeakMap<() => void, Map<CashArrivalCue, () => void>>();
+  const flightCues = new WeakMap<() => void, FlightCues>();
   const arrivalWaiters = new WeakMap<CashArrivalCue, { play: () => void; finish: () => void }>();
   const isCashInFlight = (cue: CashArrivalCue) =>
     useFxStore
       .getState()
       .cashFlies.some((fly) => fly.onArrival && flightCues.get(fly.onArrival)?.has(cue));
+  // 城损、印章等同步演出会把同一拍的进账拆成多次下发。按同步起飞分组，
+  // 一旦编排让出执行权，下一拨就有自己的归账声。抵达顺序由动画决定。
+  let launching: { coinPlayed: boolean } | undefined;
+  function cashWave() {
+    if (launching === undefined) {
+      launching = { coinPlayed: false };
+      queueMicrotask(() => {
+        launching = undefined;
+      });
+    }
+    return launching;
+  }
+  // 每笔都要在真实抵达时结清跨批身份和终局等待，即使同拨已有其他铜钱发声。
+  const claimArrival = (cues: FlightCues) => {
+    const sounds: Partial<Record<CashArrivalCue["event"], () => void>> = {};
+    for (const [cue, play] of cues) {
+      if (arrived.has(cue)) continue;
+      arrived.add(cue);
+      const waiter = arrivalWaiters.get(cue);
+      sounds[cue.event] = waiter ? waiter.play : play;
+      waiter?.finish();
+    }
+    cues.clear();
+    return sounds;
+  };
   return {
     playSound(event: SoundEvent) {
       getAudio().play(event);
@@ -156,17 +182,16 @@ export function createEngineSink(): EngineSink {
     cashFly(ev: CashFlyEvent) {
       let onArrival: (() => void) | undefined;
       if (ev.arrivalCues !== undefined) {
+        const wave = cashWave();
         const audio = getAudio();
         const cues = new Map(ev.arrivalCues.map((cue) => [cue, audio.defer(cue.event)] as const));
         onArrival = () => {
-          for (const [cue, play] of cues) {
-            if (arrived.has(cue)) continue;
-            arrived.add(cue);
-            const waiter = arrivalWaiters.get(cue);
-            (waiter?.play ?? play)();
-            waiter?.finish();
+          const { cashTransfer, coin } = claimArrival(cues);
+          if (cashTransfer) cashTransfer();
+          else if (coin && !wave.coinPlayed) {
+            wave.coinPlayed = true;
+            coin();
           }
-          cues.clear();
         };
         flightCues.set(onArrival, cues);
       }

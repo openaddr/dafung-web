@@ -14,6 +14,8 @@ type Group = (typeof groups)[number][0];
 export interface SoundRecording {
   readonly label: string;
   readonly file: string;
+  /** 原录音的绝对试听音量，按最响的 100 ms 与对局成品配平。 */
+  readonly volume: number;
 }
 
 export interface SoundRow {
@@ -21,6 +23,22 @@ export interface SoundRow {
   label: string;
   when: string;
   recordings?: readonly SoundRecording[];
+}
+
+/** 手机导入的录音保留各条目原有试听音量，独立于成品的裁剪、混制与调音。 */
+export function localCandidateVolume(event: SoundEvent): number {
+  switch (event) {
+    case "diceLand":
+    case "stamp":
+    case "bankrupt":
+      return 0.3;
+    case "coin":
+      return 0.8;
+    case "coinsBox":
+      return 0.26;
+    default:
+      return 1;
+  }
 }
 
 // 试听与对局共用 SoundEvent，新增声音时编译检查是否补齐了游戏触发说明。
@@ -45,20 +63,20 @@ const rows: Record<SoundEvent, SoundRow> = {
     when: "中缝印落下时，拼点失利的本座听见下行双音",
   },
   buy: { group: "cities", label: "购地成交", when: "购地成功，「据」章钤定" },
-  upgrade: { group: "cities", label: "扩军", when: "扩军或公道买卖实际提升城池等级" },
+  upgrade: { group: "cities", label: "城防升级", when: "城防升级或公道买卖实际提升城池等级" },
   cityHit: {
     group: "cities",
     label: "城池受击",
     when: "火攻扣防。同次火烧连营只响最重城损",
-    recordings: [{ label: "石击录音", file: "audio-stone-impact.ogg" }],
+    recordings: [{ label: "石击录音", file: "audio-stone-impact.ogg", volume: 0.2 }],
   },
   cityBreach: { group: "cities", label: "破防", when: "城池被打至降级，或都城防御打空" },
   cityConquest: { group: "cities", label: "攻陷", when: "非都城被攻陷，随易主或归无主落定" },
   coin: {
     group: "cash",
     label: "银两归账",
-    when: "一笔收入的首枚铜钱抵达席位，轮末持城收益合响一次",
-    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg" }],
+    when: "同拨普通收入在首枚铜钱抵达时合响一次，轮末守城收益每轮只响一次",
+    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg", volume: 0.04 }],
   },
   pay: { group: "cash", label: "失去银子", when: "独立扣掉银两，负向金额出现" },
   cashTransfer: {
@@ -75,7 +93,7 @@ const rows: Record<SoundEvent, SoundRow> = {
     group: "cards",
     label: "锦囊入手",
     when: "本座实际摸牌，同一段行军只响一次",
-    recordings: [{ label: "卷纸录音", file: "scroll-unroll.ogg" }],
+    recordings: [{ label: "卷纸录音", file: "scroll-unroll.ogg", volume: 1 }],
   },
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破最终恢复原锦囊的效果" },

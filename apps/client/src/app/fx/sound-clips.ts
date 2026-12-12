@@ -12,14 +12,10 @@ const clips = {
   diceLand: {
     kind: "recording",
     file: "woodblock-hit.ogg",
+    volume: 0.21,
     trim: { startAt: 0.008, stopAt: 0.13, releaseMs: 32 },
   },
-  coin: {
-    kind: "recording",
-    file: "coin-drop.ogg",
-    volume: 0.8,
-    trim: { startAt: 0.552, stopAt: 0.794, releaseMs: 48 },
-  },
+  coin: { kind: "mix", file: "coin-drop.ogg" },
   pay: { kind: "mix", file: "pay.ogg" },
   stamp: {
     kind: "recording",
@@ -45,12 +41,7 @@ const clips = {
   jinnangCountered: { kind: "mix", file: "jinnang-countered.ogg" },
   jinnangRestored: { kind: "mix", file: "jinnang-restored.ogg" },
   reconnectFailure: { kind: "mix", file: "reconnect-failure.ogg" },
-  coinsBox: {
-    kind: "recording",
-    file: "audio-coins-box.ogg",
-    volume: 0.26,
-    trim: { startAt: 0.695, stopAt: 0.88, releaseMs: 65 },
-  },
+  coinsBox: { kind: "mix", file: "audio-coins-box.ogg" },
   verdictChime: { kind: "mix", file: "verdict-chime.ogg" },
   verdictChimeWin: { kind: "mix", file: "verdict-chime-win.ogg" },
   verdictChimeLose: { kind: "mix", file: "verdict-chime-lose.ogg" },
