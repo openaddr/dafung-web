@@ -3,6 +3,7 @@ import {
   type RoomCreateOptions,
   type RoomJoinReply,
   type RoomSeatCredentials,
+  type RoomManagementCredentials,
 } from "@dafung/core/protocol/lobby-api";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
 import type { LobbyView } from "@dafung/core/room/seat-projection";
@@ -45,7 +46,7 @@ export class HeadlessLobby<Admission extends RoomSeatCredentials = RoomSeatCrede
     return this.connect(api, await api.joinRoom(roomId, guohao));
   }
 
-  /** 凭原座连接，当前大厅或对局摘要留在连接上供调用方接收。 */
+  /** 凭座位令牌主动归座，取代此前的连接。 */
   static async reconnect(
     serverBase: string,
     { roomId, seat, seatToken }: RoomSeatCredentials,
@@ -55,16 +56,25 @@ export class HeadlessLobby<Admission extends RoomSeatCredentials = RoomSeatCrede
     return this.connect(api, { roomId, seat, seatToken });
   }
 
-  pickMap(mapId: string): Promise<void> {
-    return this.api.pickMap(this.room, mapId);
+  private managementCredentials(): RoomManagementCredentials {
+    const { roomId, seatToken } = this.room;
+    return { roomId, seatToken, connectionToken: this.connection.connectionToken };
   }
 
-  startGame(): Promise<void> {
-    return this.api.startGame(this.room);
+  async pickMap(mapId: string): Promise<void> {
+    await this.api.pickMap(this.managementCredentials(), mapId);
   }
 
-  dismissRoom(): Promise<void> {
-    return this.api.dismissRoom(this.room);
+  async setBotSeat(seat: number, bot: boolean): Promise<void> {
+    await this.api.setBotSeat(this.managementCredentials(), seat, bot);
+  }
+
+  async startGame(): Promise<void> {
+    await this.api.startGame(this.managementCredentials());
+  }
+
+  async dismissRoom(): Promise<void> {
+    await this.api.dismissRoom(this.managementCredentials());
   }
 
   /** 大厅等待只消费大厅帧，开局摘要留在同一连接上供局内接管。 */

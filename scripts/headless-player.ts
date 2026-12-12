@@ -16,7 +16,7 @@ import {
   hydrateSeatReplica,
   type SeatReplica,
 } from "@dafung/core/protocol/seat-replica";
-import type { ServerMsg } from "@dafung/core/protocol/wire";
+import { SEAT_REPLACED, type ServerMsg } from "@dafung/core/protocol/wire";
 import { createBuiltinMapLoader } from "../apps/server/src/map-files";
 import type { OnlineClient } from "./online-client";
 
@@ -38,7 +38,7 @@ export class HeadlessPlayer {
   private failure: string | null = null;
   private autoPilotOn = false;
   private deadline: { seq: number; at: number } | null = null;
-  private readonly outbox = new PlayerCommandOutbox();
+  private outbox = new PlayerCommandOutbox();
   private requestId = 0;
   private readonly interaction = new SeatInteraction<SeatSnapshot>((command, point) => {
     const socket = this.socket!;
@@ -101,6 +101,8 @@ export class HeadlessPlayer {
     const params = new URL(socket.url).searchParams;
     if (params.get("room") !== this.roomId || params.get("seat") !== String(this.seat))
       throw new Error("认证连接与玩家所在房间或座位不符");
+    // 旧端可能没收到替换通知。主动归座也不能把上次的未决指令带进来。
+    if (params.has("claim") || this.socket?.replaced) this.outbox = new PlayerCommandOutbox();
     this.close();
     this.socket = socket;
     this.nextFrame = 0;
@@ -181,8 +183,12 @@ export class HeadlessPlayer {
       this.publish();
     } else if (message.type === "submissionResult") {
       if (this.outbox.acknowledge(message)) this.publish();
-    } else if (message.type === "error" && this.outbox.matchesRequest(message.requestId)) {
-      this.failure = message.error;
+    } else if (
+      message.type === "replaced" ||
+      (message.type === "error" && this.outbox.matchesRequest(message.requestId))
+    ) {
+      if (message.type === "replaced") this.outbox = new PlayerCommandOutbox();
+      this.failure = message.type === "replaced" ? SEAT_REPLACED : message.error;
       this.socket!.close();
       this.ready = false;
       this.publish();

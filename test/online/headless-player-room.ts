@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
-import { dispatchInbound, errorMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
+import { version } from "../../package.json";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { seatEndpoint, type WsSeat } from "../../apps/server/src/seat-endpoint";
 import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
@@ -16,6 +20,7 @@ import { OnlineClient } from "../../scripts/online-client";
 export async function startProductionRoomServer(options?: { botStepMs: number }) {
   const root = join(import.meta.dir, "..", "..");
   const work = mkdtempSync(join(tmpdir(), "dafung-production-room-"));
+  const roomsDir = join(work, "rooms");
   const extensions = join(work, "extensions");
   mkdirSync(extensions);
   const listening = Promise.withResolvers<number>();
@@ -33,7 +38,7 @@ export async function startProductionRoomServer(options?: { botStepMs: number })
         ...process.env,
         HOST: "127.0.0.1",
         PORT: "0",
-        ROOMS_DIR: join(work, "rooms"),
+        ROOMS_DIR: roomsDir,
         LOGS_DIR: join(work, "logs"),
         EXTENSIONS_DIR: extensions,
         MAPS_DIR: join(root, "packages", "core", "maps"),
@@ -62,7 +67,7 @@ export async function startProductionRoomServer(options?: { botStepMs: number })
       }),
       timeout.promise,
     ]);
-    return { base: `http://127.0.0.1:${port}`, close };
+    return { base: `http://127.0.0.1:${port}`, roomsDir, close };
   } catch (error) {
     await close();
     throw error;
@@ -128,81 +133,63 @@ export async function openHeadlessTestRoom(
   prepare?.(engine);
 
   let holdReceipt: ((result: SubmissionResultMsg) => void) | null = null;
-  type Connection = { seat: number; token: string; registry: RoomRegistry };
-  const seats = new Map<number, Bun.ServerWebSocket<Connection>>();
-  let closing = false;
-  const server = Bun.serve<Connection>({
+  let connections = new SeatConnections(registry);
+  const stopConnections = () => connections.shutdown(registry.get(id)!);
+  const server = Bun.serve<WsSeat>({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
       const params = new URL(request.url).searchParams;
       const seat = Number(params.get("seat"));
-      const token = params.get("token");
-      if (params.get("room") !== id || token === null || !registry.validateSeat(id, seat, token))
-        return new Response("Unauthorized", { status: 401 });
-      if (!server.upgrade(request, { data: { seat, token, registry } }))
+      const entry = readSeatEntry(params);
+      if (!entry) return new Response("Invalid seat entry", { status: 400 });
+      const admit = connections.authorize(id, seat, params.get("token"), entry);
+      if (params.get("room") !== id || !admit) return new Response("Unauthorized", { status: 401 });
+      if (!server.upgrade(request, { data: { roomId: id, seat, admit, connection: null } }))
         return new Response("Upgrade failed", { status: 400 });
       return undefined;
     },
     websocket: {
       open(ws) {
-        const { registry, seat, token } = ws.data;
-        seats.set(seat, ws);
-        registry.connectSeat(id, seat, token, {
-          seat,
-          get open() {
-            return ws.readyState === WebSocket.OPEN;
-          },
-          send: (frame) => ws.send(frame),
-        });
+        const endpoint = seatEndpoint(ws);
+        const send = endpoint.send;
+        endpoint.send = (frame, kind, accepted) => {
+          if (holdReceipt === null || kind !== "submissionResult") {
+            send(frame, kind, accepted);
+            return;
+          }
+          const held = holdReceipt;
+          holdReceipt = null;
+          stopConnections();
+          held(JSON.parse(frame) as SubmissionResultMsg);
+        };
+        ws.data.connection = ws.data.admit(endpoint);
       },
       async message(ws, raw) {
-        const { registry, seat } = ws.data;
-        const broadcast = () => registry.transportBroadcast(id);
-        const result = await dispatchInbound(
-          String(raw),
-          {
-            submit: (submission) => registry.submitFromSeat(id, seat, submission, broadcast),
-          },
-          {
-            sendCommandResult(frame) {
-              if (holdReceipt !== null) {
-                const receipt = JSON.parse(frame) as SubmissionResultMsg;
-                if (receipt.type !== "submissionResult") throw new Error("预期玩家提交回执");
-                const held = holdReceipt;
-                holdReceipt = null;
-                for (const peer of seats.values()) peer.close();
-                held(receipt);
-                return;
-              }
-              ws.send(frame);
-            },
-          },
-        );
-        if (!result.ok)
-          ws.send(errorMsg(result.message, "requestId" in result ? result.requestId : undefined));
+        if (ws.data.connection) await ws.data.connection.receive(String(raw));
       },
       close(ws) {
-        const { seat, registry: connected } = ws.data;
-        if (seats.get(seat) !== ws) return;
-        seats.delete(seat);
-        connected.disconnectSeat(id, seat);
-        if (!closing && connected === registry)
-          void connected.markSeatOffline(id, seat, new Set(seats.keys()), () =>
-            connected.transportBroadcast(id),
-          );
+        ws.data.connection?.disconnect();
       },
     },
   });
 
-  const wsUrl = (seat: number) =>
-    `ws://127.0.0.1:${server.port}/ws?room=${id}&seat=${seat}&token=${tokens[seat]}`;
+  const api = new LobbyApi(() => server.url.origin, fetch, version);
+  const reconnectIds = new Map<number, string>();
+  const wsUrl = (seat: number) => {
+    const credentials = { roomId: id, seatToken: tokens[seat] };
+    const resume = reconnectIds.get(seat);
+    if (resume !== undefined) return api.wsUrl(credentials, seat, { resume });
+    const claim = crypto.randomUUID();
+    reconnectIds.set(seat, claim);
+    return api.wsUrl(credentials, seat, { claim });
+  };
   return {
     id,
     now,
     wsUrl,
     joinReply: (seat: number) => ({
-      ...lobbyView(registry.get(id)!, new Set(seats.keys())),
+      ...lobbyView(registry.get(id)!, connections.onlineSeats(registry.get(id)!)),
       ok: true as const,
       seat,
       seatToken: tokens[seat],
@@ -218,18 +205,15 @@ export async function openHeadlessTestRoom(
         holdReceipt = resolve;
       }),
     restart() {
-      for (const peer of seats.values()) peer.close();
+      stopConnections();
       time = createClock(time.now);
       registry = makeRegistry();
-      const restored = registry.restoreAll(
-        () => MAP,
-        undefined,
-        (room) => registry.transportBroadcast(room.roomId),
-      );
+      connections = new SeatConnections(registry);
+      const restored = registry.restoreAll(() => MAP, connections.restore, connections.broadcast);
       if (restored !== 1) throw new Error("测试房重启后未恢复原房间");
     },
     async close() {
-      closing = true;
+      stopConnections();
       await server.stop(true);
       rmSync(directory, { recursive: true, force: true });
     },

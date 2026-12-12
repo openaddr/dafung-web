@@ -38,7 +38,7 @@ interface NetStoreState extends NetRoomFields {
   connectionFailure: string | null;
   /** #494 重连进度(attempt = 正在进行的第 n 次尝试,max = 放弃上限;null = 非重连中)。
    *  写入端 online.ts(透传自 ReconnectingSocket.onProgress),读取端 ConnectionBanner;
-   *  底层连上(calibrating)或启动新链时由 setConnection 归零。 */
+   *  校准完成、启动新链或退出时由 setConnection 归零。 */
   reconnect: ReconnectProgress | null;
   /** 房主已解散(大厅/对局都该退出)。 */
   dismissed: boolean;
@@ -124,14 +124,12 @@ export const useNetStore = create<NetStoreState>((set) => ({
     set(v.started ? { ...v, hint: null } : v);
   },
   setMySeat: (mySeat) => set({ mySeat }),
-  // 新一轮连接、底层连通和退出时清除旧的重连进度。
+  // 重拨已建连但未校准时，仍保留当前尝试序号。
   setConnection: (connection) =>
     set({
       connection,
       connectionFailure: null,
-      ...(connection === "closed" || connection === "gaveUp" || connection === "failed"
-        ? {}
-        : { reconnect: null }),
+      ...(connection === "closed" || connection === "calibrating" ? {} : { reconnect: null }),
     }),
   setConnectionFailure: (connectionFailure) =>
     set({ connection: "failed", reconnect: null, connectionFailure }),

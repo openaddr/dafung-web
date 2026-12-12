@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { createMemorySocketPair } from "@app/net/transport";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
-  dispatchInbound,
-  errorMsg,
   submissionMsg,
   type EventBatchMsg,
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
@@ -66,7 +65,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   function record(step: string, receipt?: SubmissionResultMsg) {
     const states = players.map((player) => {
       const view = player.view;
-      // 对局日志经独立日志帧交付。这里只采样事件和它们产生的座位局面。
+      // 日志可由独立帧交付，等末行到达后再对账整份战报。
       const {
         gameId: _game,
         log: _log,
@@ -170,6 +169,20 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   }
 
   const actor = players[1];
+  expect(players[0].view.snapshot.players[1]).toMatchObject({
+    jinnangHand: [],
+    jinnangHandCount: 2,
+  });
+  expect(actor.view.snapshot.players[1].jinnangHand).toEqual(["横征暴敛", "投石"]);
+  expect(actor.act({ type: "selectCard", handIndex: 1 })).toEqual({ status: "draft" });
+  for (const type of ["confirm", "cancel"] as const) {
+    expect(actor.act({ type })).toEqual({ status: "submitted" });
+    const receipt = await accepted(1, "投石目标段回执");
+    await sockets[1].waitFor(eventsWith("jinnangTargetStepChanged"), "投石目标段", timeoutMs);
+    expect(actor.view.jinnang?.stage).toBe(type === "confirm" ? "target" : "hand");
+    expect(players[0].view.snapshot.pendingJinnang).toBeNull();
+    record(`投石目标段 ${type}`, receipt);
+  }
   const cashBeforeLevy = actor.view.snapshot.players.map(({ cash }) => cash);
   expect(actor.view.snapshot.activeIndex).toBe(1);
   const levy = actor.view.jinnang?.options.find(({ id }) => id === "横征暴敛");
@@ -269,7 +282,29 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     expect(player.view.decisionPoint).toBeNull();
   }
   record("购城结算及终局", bought);
-  return trace;
+  const reports = await Promise.all(
+    sockets.map(async (socket, seat) => {
+      await socket.waitFor(
+        (frame) =>
+          frame.type === "gameLog" && frame.lines.some((line) => line.category === "final"),
+        "终局日志",
+        timeoutMs,
+      );
+      let offset = 0;
+      for (const frame of socket.frames) {
+        if (frame.type === "snapshot") offset = frame.log.length;
+        if (frame.type === "gameLog") {
+          expect(frame.offset).toBe(offset);
+          offset += frame.lines.length;
+        }
+      }
+      expect(players[seat].view.snapshot.logCount).toBe(offset);
+      return players[seat].queries.warReport;
+    }),
+  );
+  expect(reports[0]).toEqual(reports[1]);
+  expect(sockets[0].frames.some(eventsWith("jinnangTargetStepChanged"))).toBe(false);
+  return { trace, reports };
 }
 
 async function playViaWebSocket() {
@@ -297,39 +332,23 @@ async function playViaMemorySocket() {
   const { room, token } = registry.createRoom({ seatCount, botIdx: new Set(), hostConfig });
   const { roomId } = room;
   const sockets: OnlineClient[] = [];
-  const broadcast = () => registry.transportBroadcast(roomId);
+  const connections = new SeatConnections(registry);
   function connect(seat: number, token: string) {
     const pair = createMemorySocketPair(seat);
     const url = `ws://localhost/ws?room=${roomId}&seat=${seat}&token=${token}`;
     const connection = OnlineClient.attach(url, pair.client);
     sockets.push(connection);
-    pair.host.onClientMessage((raw) => {
-      const send = (frame: string) => {
-        if (pair.host.open) pair.host.send(frame);
-      };
-      void dispatchInbound(
-        raw,
-        {
-          submit: (submission) => registry.submitFromSeat(roomId, seat, submission, broadcast),
-        },
-        { sendCommandResult: send },
-      ).then((result) => {
-        if (!result.ok)
-          send(errorMsg(result.message, "requestId" in result ? result.requestId : undefined));
-      });
-    });
-    pair.host.onClientClose(() => registry.disconnectSeat(roomId, seat));
-    registry.connectSeat(roomId, seat, token, pair.host);
+    connections.connect(roomId, seat, token, pair.host);
     return connection;
   }
   try {
     const guest = registry.joinSeat(roomId);
     const seated: PlayerRoom["sockets"] = [connect(0, token), connect(1, guest.token)];
     registry.setMap(roomId, mapId, token, new Set([mapId]));
-    await registry.startGame(roomId, token, broadcast, () => MAP);
+    await registry.startGame(roomId, token, connections.broadcast, () => MAP);
     return await playToTheEnd({ roomId, sockets: seated });
   } finally {
-    registry.dismissRoom(roomId, token);
+    connections.dismissRoom(roomId, token);
     for (const socket of sockets) socket.close();
     rmSync(directory, { recursive: true, force: true });
   }

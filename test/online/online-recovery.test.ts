@@ -21,19 +21,14 @@ import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
-import type { WebSocketLike } from "@app/net/reconnecting-socket";
+import { FakeSocket, installSeatServer, roomFields } from "./online-seat-socket";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { useGameStore } from "@app/store/gameStore";
 import { getController, setController } from "@app/controllers/registry";
-import { useNetStore, type NetRoomFields } from "@app/store/netStore";
-import {
-  eventsMsg,
-  type DecisionOptions,
-  type InboundMsg,
-  type ServerMsg,
-} from "@dafung/core/protocol/wire";
+import { useNetStore } from "@app/store/netStore";
+import { eventsMsg, type DecisionOptions, type InboundMsg } from "@dafung/core/protocol/wire";
 import {
   redactEvents,
   projectSeatSummary,
@@ -46,40 +41,10 @@ import { answerRoundSkillDraft } from "../round-skill-answers";
 
 const MAP = loadMap(guanzhongData);
 
-class FakeSocket implements WebSocketLike {
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  sent: string[] = [];
-  closes = 0;
-  constructor(readonly url: string) {}
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.closes++;
-    this.readyState = 3;
-  }
-  open(): void {
-    this.readyState = 1;
-    this.onopen!();
-  }
-  disconnect(): void {
-    this.readyState = 3;
-    this.onclose!();
-  }
-  receive(message: ServerMsg): void {
-    this.onmessage!({ data: JSON.stringify(message) });
-  }
-}
-
 let controller: OnlineController;
 let sockets: FakeSocket[];
-let requests: string[];
-let originalFetch: typeof fetch;
-let originalStorage: PropertyDescriptor | undefined;
+let server: ReturnType<typeof installSeatServer>;
+let serveRoom: typeof server.serveRoom;
 let originalIndexedDb: PropertyDescriptor | undefined;
 const archive = new IDBFactory();
 
@@ -87,15 +52,10 @@ beforeEach(() => {
   useGameStore.getState().reset();
   useNetStore.getState().reset();
   sockets = [];
-  requests = [];
-  originalFetch = globalThis.fetch;
-  originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  server = installSeatServer();
+  serveRoom = server.serveRoom;
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: archive });
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: { getItem: () => "http://recovery.test" },
-  });
   controller = new OnlineController(MAP, "guanzhong", {
     socketFactory: (url) => {
       const socket = new FakeSocket(url);
@@ -120,37 +80,10 @@ afterEach(() => {
   controller.destroy();
   useGameStore.getState().reset();
   useNetStore.getState().reset();
-  globalThis.fetch = originalFetch;
-  if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
-  else Reflect.deleteProperty(globalThis, "localStorage");
+  server.restore();
   if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
   else Reflect.deleteProperty(globalThis, "indexedDB");
 });
-
-function roomFields(started: boolean, autoPilot = false, seatCount = 2): NetRoomFields {
-  return {
-    roomId: "SAME",
-    host: 0,
-    mapId: "guanzhong",
-    started,
-    seats: Array.from({ length: seatCount }, (_, seat) => ({
-      seat,
-      kind: "human",
-      taken: true,
-      online: true,
-      autoPilot,
-      guohao: null,
-    })),
-  };
-}
-
-function serveRoom(fields: NetRoomFields, seat = 1): void {
-  globalThis.fetch = (async (input) => {
-    requests.push(String(input));
-    if (new URL(String(input)).pathname === "/health") return Response.json({ ok: true, version });
-    return Response.json({ ok: true, seat, seatToken: "original-token", ...fields });
-  }) as typeof fetch;
-}
 
 function authority(seatCount = 2): GameEngine {
   const seed = 2;
@@ -558,19 +491,9 @@ describe("OnlineController 原座恢复", () => {
     ).toBe(true);
   });
 
-  it("自动重连校准或退出后旧地图加载均不能覆盖当前会话", async () => {
+  function withOneRetry(mapSource?: MapSource) {
     controller.destroy();
     let retry!: () => void;
-    let mapReply = deferred<MapData>();
-    let requested = deferred<void>();
-    const mapSource: MapSource = {
-      listMaps: async () => mapCatalog,
-      loadMapData(id) {
-        if (id !== "zhongyuan") throw new Error("意外地图 " + id);
-        requested.resolve();
-        return mapReply.promise;
-      },
-    };
     controller = new OnlineController(
       MAP,
       "guanzhong",
@@ -594,6 +517,84 @@ describe("OnlineController 原座恢复", () => {
       },
       mapSource,
     );
+    return () => retry();
+  }
+
+  it("自动重拨后只采纳本次拨号的版本检查，旧响应不能中断当前校准", async () => {
+    const retry = withOneRetry();
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const health = deferred<void>();
+    globalThis.fetch = Object.assign(
+      async () => {
+        await health.promise;
+        return Response.json({ ok: true, version: "other" });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    sockets[0].open();
+    sockets[0].onerror!();
+    sockets[0].disconnect();
+    retry();
+    const current = sockets[1];
+    current.open();
+    health.resolve();
+    await Bun.sleep(0);
+    expect(current.closes).toBe(0);
+    expect(useNetStore.getState().connection).toBe("calibrating");
+
+    // 升级失败时 WebSocket 可能先关闭，同次拨号的版本错误仍须提示。
+    current.onerror!();
+    current.disconnect();
+    await Bun.sleep(0);
+    expect(useNetStore.getState().connection).toBe("failed");
+    expect(useNetStore.getState().connectionFailure).toContain("服务器 other");
+  });
+
+  it("自动重连只建连未收摘要时耗尽，手动恢复后原提交只在校准后重发", async () => {
+    const retry = withOneRetry();
+    const engine = authority();
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    sockets[0].open();
+    hydrate(sockets[0], engine);
+    expect(chooseCapital(engine.offeredCapitals[0])).toEqual({ status: "submitted" });
+    sockets[0].disconnect();
+    retry();
+    sockets[1].open();
+    sockets[1].receive({ type: "lobby", seatCount: 2, ...roomFields(true) });
+    expect(sockets[1].sent).toEqual([]);
+    sockets[1].disconnect();
+    expect(useNetStore.getState().connection).toBe("gaveUp");
+
+    controller.reconnect();
+    sockets[2].open();
+    sockets[2].disconnect();
+    retry();
+    sockets[3].open();
+    expect(useNetStore.getState().reconnect).toEqual({ attempt: 1, max: 1 });
+    expect(sockets[3].sent).toEqual([]);
+    hydrate(sockets[3], engine);
+    expect(sockets[3].sent).toEqual(sockets[0].sent);
+    expect(useNetStore.getState().reconnect).toBeNull();
+    sockets[3].disconnect();
+    expect(useNetStore.getState().connection).toBe("closed");
+    retry();
+    expect(sockets).toHaveLength(5);
+  });
+
+  it("自动重连校准或退出后旧地图加载均不能覆盖当前会话", async () => {
+    let mapReply = deferred<MapData>();
+    let requested = deferred<void>();
+    const mapSource: MapSource = {
+      listMaps: async () => mapCatalog,
+      loadMapData(id) {
+        if (id !== "zhongyuan") throw new Error("意外地图 " + id);
+        requested.resolve();
+        return mapReply.promise;
+      },
+    };
+    const retry = withOneRetry(mapSource);
     serveRoom(roomFields(false));
     await controller.joinRoom("SAME");
     setController(controller);
@@ -658,7 +659,7 @@ describe("OnlineController 原座恢复", () => {
           sent.resolve();
           return reply.promise;
         },
-        { preconnect: originalFetch.preconnect },
+        { preconnect: globalThis.fetch.preconnect },
       );
       setController(controller);
       const pending =
@@ -717,10 +718,15 @@ describe("OnlineController 原座恢复", () => {
     expect(first.readyState).toBe(3);
     expect(useNetStore.getState().connection).toBe("connecting");
     const current = sockets[1]!;
-    expect(current.url).toBe(first.url);
+    const identity = new URL(first.url).searchParams.get("claim");
+    expect(identity).toBeString();
+    expect(new URL(current.url).searchParams.get("resume")).toBe(identity);
     expect(new URL(current.url).searchParams.get("token")).toBe("original-token");
     expect(controller.seat).toBe(1);
-    expect(requests).toEqual(["http://recovery.test/health", "http://recovery.test/room/join"]);
+    expect(server.requests).toEqual([
+      "http://recovery.test/health",
+      "http://recovery.test/room/join",
+    ]);
     oldMessage({ data: JSON.stringify({ type: "dismissed", roomId: "SAME" }) });
     expect(useNetStore.getState().dismissed).toBe(false);
 
@@ -808,6 +814,38 @@ describe("OnlineController 原座恢复", () => {
       },
       requestId: expect.any(Number),
     });
+  });
+
+  it("原端在校准时才得知被替换，停止重发，点重新连接后主动取回", async () => {
+    const engine = authority();
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const first = sockets[0]!;
+    first.open();
+    hydrate(first, engine);
+    chooseCapital(engine.offeredCapitals[0]);
+    expect(first.sent).toHaveLength(1);
+    first.disconnect();
+    controller.reconnect();
+    const retry = sockets[1]!;
+    retry.open();
+    retry.receive({ type: "replaced" });
+    retry.disconnect();
+    expect(useNetStore.getState()).toMatchObject({
+      connection: "failed",
+      dismissed: false,
+      connectionFailure: expect.stringContaining("其他设备"),
+    });
+    expect(controller.diagnosticInteraction.pending).toBe(false);
+    controller.reconnect();
+    const current = sockets[2]!;
+    const claim = new URL(current.url).searchParams.get("claim");
+    expect(claim).toBeString();
+    expect(claim).not.toBe(new URL(first.url).searchParams.get("claim"));
+    current.open();
+    hydrate(current, engine);
+    expect(current.sent).toEqual([]);
+    expect(controller.sessionReady).toBe(true);
   });
 
   it("校准期间锁住选都草稿，摘要保留仍能建都的候选", async () => {
@@ -1066,14 +1104,37 @@ describe("OnlineController 原座恢复", () => {
     expect(sockets[2]!.sent).toHaveLength(0);
   });
 
+  it("缺少本席的大厅信息不能完成校准，完整的未选图大厅才恢复重试次数", async () => {
+    const retry = withOneRetry();
+    const lobby = { ...roomFields(false), mapId: null, type: "lobby" as const, seatCount: 2 };
+    serveRoom(lobby);
+    await controller.joinRoom("SAME");
+    sockets[0].open();
+    sockets[0].receive({ ...lobby, seats: lobby.seats.slice(0, 1) });
+    expect(controller.sessionReady).toBe(false);
+    expect(useNetStore.getState().connection).toBe("failed");
+    controller.reconnect();
+    sockets[1].disconnect();
+    retry();
+    sockets[2].open();
+    sockets[2].receive(lobby);
+    expect(controller.sessionReady).toBe(true);
+    expect(useNetStore.getState().reconnect).toBeNull();
+    sockets[2].disconnect();
+    retry();
+    expect(sockets).toHaveLength(4);
+  });
+
   it("未开局大厅以当前lobby完成校准,再次耗尽仍可恢复且销毁后不复活", async () => {
     serveRoom(roomFields(false), 0);
     await controller.createRoom({ seats: 2 });
     sockets[0]!.open();
     expect(useNetStore.getState().connection).toBe("calibrating");
+    await expect(controller.pickMap("zhongyuan")).rejects.toThrow("本席连接未就绪");
     sockets[0]!.receive({ type: "lobby", seatCount: 2, ...roomFields(false) });
     expect(controller.sessionReady).toBe(true);
     sockets[0]!.disconnect();
+    await expect(controller.startGame()).rejects.toThrow("本席连接未就绪");
     controller.reconnect();
     sockets[1]!.disconnect();
     expect(useNetStore.getState().connection).toBe("gaveUp");
@@ -1089,6 +1150,9 @@ describe("OnlineController 原座恢复", () => {
     expect(controller.sessionReady).toBe(false);
     expect(sockets).toHaveLength(3);
     expect(current.closes).toBe(1);
-    expect(requests).toEqual(["http://recovery.test/health", "http://recovery.test/room/new"]);
+    expect(server.requests).toEqual([
+      "http://recovery.test/health",
+      "http://recovery.test/room/new",
+    ]);
   });
 });

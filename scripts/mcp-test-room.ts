@@ -4,9 +4,6 @@ import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import { readSeatDetails } from "@dafung/core/protocol/seat-queries";
 import {
-  dispatchInbound,
-  dismissedMsg,
-  errorMsg,
   type InboundMsg,
   type PlayerSubmission,
   type ServerMsg,
@@ -14,9 +11,10 @@ import {
 } from "@dafung/core/protocol/wire";
 import { RoomError, RoomRegistry, type CreateRoomConfig } from "@dafung/core/room/room";
 import type { RoomPersistence } from "@dafung/core/room/room-persistence";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { createClock } from "@sinonjs/fake-timers";
-import { createMemorySocketPair, type MemoryHostEnd } from "../apps/client/src/app/net/transport";
+import { createMemorySocketPair } from "../apps/client/src/app/net/transport";
 import { HeadlessPlayer } from "./headless-player";
 import type { McpSeatDecision } from "./mcp-seat-decision";
 import { McpSeatWait } from "./mcp-seat-wait";
@@ -38,9 +36,8 @@ interface SeatEvents {
   recent: GameEvent[];
 }
 
-interface SeatConnection {
+interface SeatSession {
   socket: OnlineClient;
-  host: MemoryHostEnd;
   player: HeadlessPlayer;
   playing: boolean;
   events: SeatEvents;
@@ -55,7 +52,7 @@ export class EventCursorExpired extends RoomError {
 }
 
 function eventPage(
-  { socket, player, events: stream }: SeatConnection,
+  { socket, player, events: stream }: SeatSession,
   cursor?: string,
   untilCursor?: string,
 ) {
@@ -150,8 +147,8 @@ export class McpTestRoom {
   private readonly now = () => this.clock.now;
   private readonly registry: RoomRegistry;
   private readonly players = new Map<number, HeadlessPlayer>();
-  private readonly connections = new Map<number, SeatConnection>();
-  private readonly broadcast = () => this.registry.transportBroadcast(this.host.roomId);
+  private readonly sessions = new Map<number, SeatSession>();
+  private readonly connections: SeatConnections;
 
   constructor(persistence: RoomPersistence, config: CreateRoomConfig) {
     this.registry = new RoomRegistry(persistence, undefined, undefined, {
@@ -162,6 +159,7 @@ export class McpTestRoom {
           this.clock.clearTimeout(id as ReturnType<typeof this.clock.setTimeout>),
       },
     });
+    this.connections = new SeatConnections(this.registry);
     const { room, seat, token } = this.registry.createRoom(config);
     this.host = { roomId: room.roomId, seat, seatToken: token };
     this.connect(this.host);
@@ -177,8 +175,8 @@ export class McpTestRoom {
 
   pickMap(credentials: RoomSeatCredentials, mapId: string, mapIds: Set<string>): void {
     this.authenticate(credentials);
-    this.registry.setMap(credentials.roomId, mapId, credentials.seatToken, mapIds);
-    this.broadcast();
+    const room = this.registry.setMap(credentials.roomId, mapId, credentials.seatToken, mapIds);
+    this.connections.broadcast(room);
   }
 
   async start(credentials: RoomSeatCredentials, loadMap: (mapId: string) => LoadedMap) {
@@ -186,10 +184,10 @@ export class McpTestRoom {
     await this.registry.startGame(
       credentials.roomId,
       credentials.seatToken,
-      this.broadcast,
+      this.connections.broadcast,
       loadMap,
     );
-    await Promise.all([...this.connections.values()].map((connection) => this.hydrate(connection)));
+    await Promise.all([...this.sessions.values()].map((connection) => this.hydrate(connection)));
   }
 
   async reconnect(credentials: RoomSeatCredentials, onAttached?: () => void): Promise<void> {
@@ -198,7 +196,7 @@ export class McpTestRoom {
     if (connection.socket.snapshot !== null) await this.hydrate(connection);
   }
 
-  private connect(credentials: RoomSeatCredentials): SeatConnection {
+  private connect(credentials: RoomSeatCredentials): SeatSession {
     this.authenticate(credentials);
     const { roomId, seat, seatToken } = credentials;
     const pair = createMemorySocketPair(seat);
@@ -206,51 +204,23 @@ export class McpTestRoom {
     url.search = new URLSearchParams({ room: roomId, seat: String(seat) }).toString();
     const socket = OnlineClient.attach(url.href, pair.client, this.now);
     const player = this.players.get(seat) ?? new HeadlessPlayer(roomId, seat);
-    const connection: SeatConnection = {
+    const connection: SeatSession = {
       socket,
-      host: pair.host,
       player,
       playing: false,
       events: { id: crypto.randomUUID(), batchesRead: 0, count: 0, recent: [] },
       wait: new McpSeatWait(),
       sent: null,
     };
-    const previous = this.connections.get(seat);
-    pair.host.onClientClose(() => {
-      if (this.connections.get(seat) !== connection) return;
-      this.connections.delete(seat);
-      this.registry.disconnectSeat(roomId, seat);
-      void this.registry.markSeatOffline(
-        roomId,
-        seat,
-        new Set(this.connections.keys()),
-        this.broadcast,
-      );
-    });
     pair.host.onClientMessage((raw) => {
       connection.sent = JSON.parse(raw) as InboundMsg;
-      const send = (frame: string) => {
-        if (pair.host.open) pair.host.send(frame);
-      };
-      void dispatchInbound(
-        raw,
-        {
-          submit: (submission) =>
-            this.registry.submitFromSeat(roomId, seat, submission, this.broadcast),
-        },
-        { sendCommandResult: send },
-      ).then((result) => {
-        if (!result.ok)
-          send(
-            errorMsg(result.message, result.reason === "rejected" ? result.requestId : undefined),
-          );
-      });
     });
-    this.registry.connectSeat(roomId, seat, seatToken, pair.host);
+    this.connections.connect(roomId, seat, seatToken, pair.host);
+    pair.host.onClientClose(() => {
+      if (this.sessions.get(seat) === connection) this.sessions.delete(seat);
+    });
     this.players.set(seat, player);
-    this.connections.set(seat, connection);
-    previous?.socket.close();
-    this.broadcast();
+    this.sessions.set(seat, connection);
     return connection;
   }
 
@@ -272,7 +242,7 @@ export class McpTestRoom {
     const connection = this.connectedSeat(credentials);
     const session = this.registry.get(credentials.roomId);
     if (session === undefined) throw new Error("已认证座位缺少房间");
-    const room = lobbyView(session, new Set(this.connections.keys()));
+    const room = lobbyView(session, this.connections.onlineSeats(session));
     const nowMs = this.now();
     const view = room.started ? decisionView(this.playingSeat(connection).view) : null;
     return { room, nowMs, view, ...eventPage(connection, eventCursor, untilEventCursor) };
@@ -353,15 +323,15 @@ export class McpTestRoom {
 
   dismiss(credentials: RoomSeatCredentials): void {
     this.authenticate(credentials);
-    const roomId = this.registry.dismissRoom(credentials.roomId, credentials.seatToken);
-    for (const { host } of this.connections.values()) host.send(dismissedMsg(roomId));
+    this.connections.dismissRoom(credentials.roomId, credentials.seatToken);
     this.close();
   }
 
   close(): void {
     this.clock.reset();
-    for (const { host } of this.connections.values()) host.close();
-    this.connections.clear();
+    const room = this.registry.get(this.host.roomId);
+    if (room) this.connections.shutdown(room);
+    this.sessions.clear();
     this.players.clear();
   }
 
@@ -370,24 +340,24 @@ export class McpTestRoom {
       throw new RoomError(401, "座位鉴权失败");
   }
 
-  private connectedSeat(credentials: RoomSeatCredentials): SeatConnection {
+  private connectedSeat(credentials: RoomSeatCredentials): SeatSession {
     this.authenticate(credentials);
-    const connection = this.connections.get(credentials.seat);
+    const connection = this.sessions.get(credentials.seat);
     if (connection === undefined) throw new RoomError(409, "座位连接已关闭，请使用原凭证重连");
     return connection;
   }
 
-  private async hydrate(connection: SeatConnection): Promise<void> {
+  private async hydrate(connection: SeatSession): Promise<void> {
     await connection.player.connect(connection.socket);
     connection.playing = true;
   }
 
-  private playingSeat(connection: SeatConnection): HeadlessPlayer {
+  private playingSeat(connection: SeatSession): HeadlessPlayer {
     if (!connection.playing) throw new RoomError(409, "对局未开始");
     return connection.player;
   }
 
-  private async readReply(connection: SeatConnection, submissionId: string, requestId?: number) {
+  private async readReply(connection: SeatSession, submissionId: string, requestId?: number) {
     const response = await connection.socket.waitFor<Reply>(
       (frame) =>
         (frame.type === "submissionResult" &&

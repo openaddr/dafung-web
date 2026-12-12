@@ -3,8 +3,7 @@
 // 看门狗(#188 自动起摇/#281 反应窗/#118 停摆)与托管步进挂在主线程即被卡死——
 // 联机的节拍住在常驻前台的服务器,单机「服务器住在本进程」后同构的最后一环就是
 // 把定时原语搬进 Web Worker:Worker 事件循环不受页面节流,到点 postMessage 唤醒
-// 主线程(消息事件不被节流),失焦照跑。注入通道:RoomRegistryOptions.clock
-// (scripts/room.ts RoomClock);服务器/测试缺省走宿主全局定时器,零行为变化。
+// 主线程。单机通过 RoomRegistryOptions.clock 注入 RoomClock，服务器默认使用宿主定时器。
 //
 // 暂停闸(#421 调试观测面):pause() 后到点的回调挂起不执行,resume() 按到点序补放
 // (冻结期被 clearTimeout 的回调丢弃)。仅经 window.__dafung.clockPause/clockResume

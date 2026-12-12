@@ -7,11 +7,9 @@
 // 生命周期(ADR-0004 大厅 + ADR-0005 seatToken + ADR-0002 掉线):
 //   POST /room/new {seats?,bot?,seed?...}  → Lobby,建房者=Seat0(host),领 token
 //   POST /room/join {roomId}               → 凭码占第一个空 human Seat,领 token
-//   POST /room/bot-seat {roomId,seatToken,seat,bot} → 房主开局前设置指定电脑座位
-//   POST /room/start {roomId,seatToken}    → host 开局:构造引擎(beginCapitalSelection 自动国号),
-//                                            停在 Setup·PickCapital(从当前至多三个候选中选都)
-//   POST /room/dismiss {roomId,seatToken}  → host 解散房间(广播 dismissed,断开所有连接)
-//   WS   /ws?room=&seat=&token=&version=   → 入座连接;发 {type:"submit",submission:...}，
+//   POST /room/map|bot-seat|start|dismiss  → 当前房主经本席连接授权管理房间，字段见 /help
+//   WS   /ws?room=&seat=&token=&version=   → 加 claim 主动归座，或 resume 自动重连
+//                                            发 {type:"submit",submission:...}，
 //                                            原座收 submissionResult，房间校验座位和决策点；
 //                                            收 snapshot(首连摘要/校准,#381 起按接收
 //                                            座位投影)/events(#390 唯一状态通路,#381 起
@@ -35,32 +33,17 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { GameEngine, TurnPhase } from "@dafung/core/engine/authority";
 import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { BOT_STEP_MS } from "@dafung/core/engine/timings";
-import { EventBatchChannel } from "@dafung/core/room/event-batch";
-import { LOBBY_VERSION_HEADER, LobbyVersionError } from "@dafung/core/protocol/lobby-api";
-// wire 协议编解码单源(#429):上行 parse+dispatch、下行构造全部收口 wire.ts
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import {
-  dismissedMsg,
-  dispatchInbound,
-  encodeDownlink,
-  errorMsg,
-} from "@dafung/core/protocol/wire";
+  LOBBY_VERSION_HEADER,
+  LobbyVersionError,
+  readSeatEntry,
+} from "@dafung/core/protocol/lobby-api";
+import { seatEndpoint, type WsSeat } from "./seat-endpoint";
 import { RoomRegistry, RoomError, type RoomEvent, type RoomSession } from "@dafung/core/room/room";
-import {
-  assembleDownlinkShot,
-  assembleGameLogDelta,
-  INITIAL_GAME_LOG_CURSOR,
-  isPrivateJinnangStepBatch,
-  lobbyView,
-  prepareDownlinkShot,
-  seatMeta,
-  shouldCalibrate,
-  type DownlinkShot,
-  type GameLogCursor,
-  type SeatDecisionCursor,
-} from "@dafung/core/room/seat-projection";
+import { isPrivateJinnangStepBatch, lobbyView, seatMeta } from "@dafung/core/room/seat-projection";
 import type { HostConfig } from "@dafung/core/room/room-record";
 import { loadExtensionPackages } from "./extension-loader";
 import { createBuiltinMapLoader, readMapCatalog } from "./map-files";
@@ -242,13 +225,6 @@ function recordEvent(roomId: string, ev: Record<string, unknown>, includeInDebug
   eventTail.set(roomId, tail);
 }
 
-// ──────────────────────────── 房间下行(ADR-0020)────────────────────────────
-const eventBatches = new EventBatchChannel();
-/** 房间元数据指纹变化时随校准摘要交付，或独立发送 lobby。 */
-const lastRoomMeta = new Map<string, string>();
-/** 上次拍终或连接建立时的相位，用于识别决策窗闭沿。 */
-const settledTurnPhase = new Map<string, TurnPhase | null>();
-
 function recordObservedRoomEvent(roomId: string, event: RoomEvent): void {
   const engine = registry.get(roomId)?.engine;
   const privateStep =
@@ -265,86 +241,14 @@ const registry = new RoomRegistry(persistence, recordObservedRoomEvent, flushGam
   retentionWindowMs: RETENTION_WINDOW_MS,
   botStepMs: BOT_STEP_MS_EFFECTIVE,
 });
-// ──────────────────────────── WS 句柄归传输层(ADR-0007 关键不变量 1)────────────────────────────
-// 房间 → 座位 → 当前 WebSocket。Room 模块不持有 WS,只有这里持有。
-// Bun 的 ServerWebSocket 以 data 携带座位标识和该连接的诊断日志游标。
-export interface WsSeat {
-  roomId: string;
-  seat: number;
-  logCursor: GameLogCursor;
-  decisions: SeatDecisionCursor;
-}
-type SeatSocket = import("bun").ServerWebSocket<WsSeat>;
-
-const roomSockets = new Map<string, Map<number, SeatSocket>>();
-
-function socketsOf(roomId: string): Map<number, SeatSocket> {
-  let m = roomSockets.get(roomId);
-  if (!m) {
-    m = new Map();
-    roomSockets.set(roomId, m);
-  }
-  return m;
-}
-
-/** 算出当前在线座位集合(只有传输层知道谁连着 WS;ADR-0007 关键不变量 2)。 */
-function onlineSeatsOf(roomId: string): Set<number> {
-  const set = new Set<number>();
-  for (const [seat, ws] of socketsOf(roomId)) {
-    if (ws.readyState === WebSocket.OPEN) set.add(seat);
-  }
-  return set;
-}
-
-function sendDownlinkShot(ws: SeatSocket, shot: DownlinkShot): void {
-  // Bun.send 的 0 表示丢弃，-1 表示已排队。游标随已接受的下行推进。
-  if (shot.events !== null && ws.send(shot.events) !== 0) {
-    ws.data.decisions = shot.decisionCursor;
-  }
-  if (shot.snapshot !== null && ws.readyState === WebSocket.OPEN && ws.send(shot.snapshot) !== 0) {
-    ws.data.logCursor = shot.logCursor;
-    ws.data.decisions = shot.decisionCursor;
-  }
-}
-
-function sendGameLog(ws: SeatSocket, engine: GameEngine, capturedAt: number): void {
-  const { message, next } = assembleGameLogDelta(engine, ws.data.logCursor, capturedAt);
-  if (message === null || ws.send(encodeDownlink(message)) !== 0) ws.data.logCursor = next;
-}
-
-/** 本 tick 的通知由共享事件通道按发生顺序累积，统一排一次下行。 */
-function broadcast(roomId: string): void {
-  const room = registry.get(roomId);
-  if (!room) return;
-  eventBatches.accumulate(roomId, room.engine?.gameEvents);
-  eventBatches.schedule(roomId, () => flushRoom(roomId));
-}
-
-/** 定时拍与连线前排空共用。先发事件，再发摘要或房间元数据及日志尾段。 */
-function flushRoom(roomId: string): void {
-  const batch = eventBatches.drain(roomId) ?? [];
-  const r = registry.get(roomId);
-  if (!r) return;
-  const online = onlineSeatsOf(roomId);
-  const e = r.engine;
-  const prev = settledTurnPhase.get(roomId) ?? null;
-  settledTurnPhase.set(roomId, e?.turnPhase ?? null);
-  const withSnapshot = shouldCalibrate(e, prev, batch);
-  const metaJson = encodeDownlink(lobbyView(r, online));
-  const metaChanged = lastRoomMeta.get(roomId) !== metaJson;
-  lastRoomMeta.set(roomId, metaJson);
-  if (online.size === 0) return;
-  const capturedAt = Date.now();
-  const assembleForSeat = prepareDownlinkShot(r, online, batch, withSnapshot);
-  for (const ws of socketsOf(roomId).values()) {
-    if (ws.readyState !== WebSocket.OPEN) continue;
-    const shot = assembleForSeat(ws.data.seat, ws.data.decisions);
-    sendDownlinkShot(ws, shot);
-    if (shot.snapshot !== null || ws.readyState !== WebSocket.OPEN) continue;
-    if (metaChanged) ws.send(metaJson);
-    if (e !== null && ws.readyState === WebSocket.OPEN) sendGameLog(ws, e, capturedAt);
-  }
-}
+const connections = new SeatConnections(registry, (roomId, seat, submission) => {
+  recordEvent(roomId, {
+    ev: "cmd",
+    seat,
+    cmd: submission.cmd.type,
+    submissionId: submission.submissionId,
+  });
+});
 
 // ──────────────────────────── HTTP 工具 ────────────────────────────
 class HttpError extends Error {
@@ -418,14 +322,15 @@ const HELP = {
     "POST /room/new": `建房 body:{seats?,bot?,seed?,target?,guohao?} → {seat:0,seatToken,...lobby}(seats 默认 ${STANDARD_SEAT_COUNT};mapId=null;guohao=host 预设国号)`,
     "POST /room/join":
       "入座 body:{roomId,guohao?} → {seat,seatToken,...lobby}(guohao=预设国号,重名开局时加方位前缀)",
-    "POST /room/map": "host 选图 body:{roomId,seatToken,mapId} → {...lobby}(仅 host,开局前)",
-    "POST /room/bot-seat": "房主开局前设置电脑座位 body:{roomId,seatToken,seat,bot}",
+    "POST /room/map": "房主开局前选图 body:{roomId,seatToken,connectionToken,mapId} → {...lobby}",
+    "POST /room/bot-seat":
+      "房主开局前设置电脑座位 body:{roomId,seatToken,connectionToken,seat,bot}，seat 为目标席",
     "POST /room/start":
-      "开局 body:{roomId,seatToken}(仅 host,需已选图;从本席候选中通过 WS submit 选都)",
-    "POST /room/dismiss": "host 解散房间 body:{roomId,seatToken}",
+      "房主选图后开局 body:{roomId,seatToken,connectionToken}，从本席候选中通过 WS submit 选都",
+    "POST /room/dismiss": "房主解散房间 body:{roomId,seatToken,connectionToken}",
     "GET  /room/debug?room=": "调试:实时房间状态(相位/座位/托管)+ 最近 50 条事件尾巴",
     "WS  /ws?room=&seat=&token=&version=":
-      "入座连接；玩家发 {type:'submit',submission}，原席收 submissionResult",
+      "加 claim=<新 UUID> 主动归座，或 resume=<原 UUID> 重连。归座先收 {type:'connectionAuthorization',connectionToken}，仅本次连接有效。收到 replaced 后停止重试。玩家发 {type:'submit',submission}，原席收 submissionResult",
   },
   retention:
     "掉线座位保留窗口(#380):对局中断线的座位保留 RETENTION_WINDOW_MS(env 可调,默认 600000=10 分钟,0=关);" +
@@ -451,6 +356,18 @@ const HELP = {
     RETENTION_WINDOW_MS,
   },
 };
+
+function requireCurrentSeat(obj: Record<string, unknown>) {
+  const { roomId, seatToken, connectionToken } = obj;
+  if (
+    typeof roomId !== "string" ||
+    typeof seatToken !== "string" ||
+    typeof connectionToken !== "string"
+  )
+    throw httpError(401, "缺少房间、座位凭证或连接授权");
+  connections.requireCurrent({ roomId, seatToken, connectionToken });
+  return { roomId, seatToken };
+}
 
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -486,7 +403,7 @@ async function handle(req: Request): Promise<Response> {
           hostSeat: room.hostSeat,
           mapId: room.mapId,
           autoPilot: [...room.autoPilot],
-          seats: seatMeta(room, onlineSeatsOf(roomId)),
+          seats: seatMeta(room, connections.onlineSeats(room)),
         },
         events: eventTail.get(roomId) ?? [],
       });
@@ -528,7 +445,7 @@ async function handle(req: Request): Promise<Response> {
       ok: true,
       seat,
       seatToken: token,
-      ...lobbyView(room, onlineSeatsOf(room.roomId)),
+      ...lobbyView(room, connections.onlineSeats(room)),
     });
   }
 
@@ -538,68 +455,45 @@ async function handle(req: Request): Promise<Response> {
     const guohao = obj.guohao == null ? undefined : String(obj.guohao);
     const { room, seat, token } = registry.joinSeat(roomId, guohao);
     recordEvent(roomId, { ev: "room-join", seat, guohao: guohao ?? null });
-    broadcast(room.roomId); // 通知其它人:有人加入
+    connections.broadcast(room); // 通知其它人:有人加入
     return sendJson(200, {
       ok: true,
       seat,
       seatToken: token,
-      ...lobbyView(room, onlineSeatsOf(room.roomId)),
+      ...lobbyView(room, connections.onlineSeats(room)),
     });
   }
 
   if (path === "/room/map") {
-    const roomId = String(obj.roomId ?? "");
-    const mapId = String(obj.mapId ?? "");
-    const room = registry.setMap(roomId, mapId, String(obj.seatToken ?? ""), VALID_MAP_IDS);
-    broadcast(room.roomId); // 通知房间内其它人:地图已更新(map 事件由 observer 记流水)
-    return sendJson(200, { ok: true, ...lobbyView(room, onlineSeatsOf(room.roomId)) });
+    const { roomId, seatToken } = requireCurrentSeat(obj);
+    if (typeof obj.mapId !== "string") throw httpError(400, "未知地图");
+    const room = registry.setMap(roomId, obj.mapId, seatToken, VALID_MAP_IDS);
+    connections.broadcast(room); // 通知房间内其它人:地图已更新(map 事件由 observer 记流水)
+    return sendJson(200, { ok: true, ...lobbyView(room, connections.onlineSeats(room)) });
   }
 
   if (path === "/room/bot-seat") {
-    const { roomId, seatToken, seat, bot } = obj;
-    if (typeof roomId !== "string" || typeof seatToken !== "string")
-      throw httpError(400, "缺少房间凭证");
+    const { roomId, seatToken } = requireCurrentSeat(obj);
+    const { seat, bot } = obj;
     if (typeof seat !== "number" || typeof bot !== "boolean")
       throw httpError(400, "座位号或电脑设置无效");
     const room = registry.setBotSeat(roomId, seatToken, seat, bot);
-    broadcast(room.roomId);
+    connections.broadcast(room);
     return sendJson(200, { ok: true });
   }
 
   if (path === "/room/start") {
-    const roomId = String(obj.roomId ?? "");
-    await registry.startGame(
-      roomId,
-      String(obj.seatToken ?? ""),
-      () => broadcast(roomId),
-      loadBuiltinMapById,
-    );
+    const { roomId, seatToken } = requireCurrentSeat(obj);
+    await registry.startGame(roomId, seatToken, connections.broadcast, loadBuiltinMapById);
     return sendJson(200, { ok: true });
   }
 
   if (path === "/room/dismiss") {
-    const roomId = String(obj.roomId ?? "");
-    const game = registry.get(roomId)?.engine;
-    const id = registry.dismissRoom(roomId, String(obj.seatToken ?? ""));
-    // 解散已提交。先摘除连接，迟到的 close 不再写入公开诊断。
-    const sockets = socketsOf(id);
-    roomSockets.delete(id);
-    eventBatches.dispose(id);
-    lastRoomMeta.delete(id);
-    settledTurnPhase.delete(id);
-    eventTail.delete(id);
-    if (game) logWritten.delete(game.gameId);
-    // dismissRoom 追加了解散行。先从各连接的游标交付余下日志，再通知解散。
-    const capturedAt = Date.now();
-    const msg = dismissedMsg(id);
-    for (const ws of sockets.values()) {
-      if (ws.readyState === WebSocket.OPEN) {
-        if (game) sendGameLog(ws, game, capturedAt);
-        ws.send(msg);
-        ws.close();
-      }
-    }
-    return sendJson(200, { ok: true, dismissed: id });
+    const { roomId, seatToken } = requireCurrentSeat(obj);
+    const room = connections.dismissRoom(roomId, seatToken);
+    eventTail.delete(roomId);
+    if (room.engine) logWritten.delete(room.engine.gameId);
+    return sendJson(200, { ok: true, dismissed: roomId });
   }
 
   throw httpError(404, `未知路由:${path}`);
@@ -609,20 +503,15 @@ const restored = registry.restoreAll(
   loadBuiltinMapById,
   (room) => {
     restoreGameLog(room);
-    // 恢复的当前批视作已交付。后续超时或托管推进从恢复的日志与结算相位继续。
-    const e = room.engine;
-    if (e) {
-      eventBatches.seedSeen(room.roomId, e.gameEvents);
-      settledTurnPhase.set(room.roomId, e.turnPhase);
-    }
+    connections.restore(room);
   },
-  (room) => broadcast(room.roomId),
+  connections.broadcast,
 );
 
 // ──────────────────────────── WebSocket(升级在 fetch 里做,生命周期在 handlers)────────────────────────────
 // 编程内起缝(#1283 双端对跑层):导出 Bun.serve 句柄本身,不另设装配函数。判词:本文件
-// 的全部装配(registry/事件批通道/socket 表/落盘目录)是**进程单例长驻设计**——模块作用域
-// 状态被 broadcast/flushRoom/handle/WS 处理器闭包共享,改成「可多次调用的装配函数」要整体
+// 的全部装配(房间/座位连接/落盘目录)是**进程单例长驻设计**——模块作用域
+// 状态被 handle/WS 处理器闭包共享,改成「可多次调用的装配函数」要整体
 // 重排数百行闭包链,而双端对跑层同进程一实例即够(多实例零需求);故缝取最小=把已存在的
 // serve 结果导出成句柄。端口与路径复用既有 env 面:PORT=0 即随机临时端口(句柄 .port 取
 // 实际口),ROOMS_DIR/LOGS_DIR/MAPS_DIR/EXTENSIONS_DIR 本就可注入——测试在
@@ -643,93 +532,35 @@ export const engineServer = Bun.serve<WsSeat>({
     const rejection = rejectVersion(url.searchParams.get("version"));
     if (rejection !== null) return rejection;
     const roomId = url.searchParams.get("room");
-    const seat = parseInt(url.searchParams.get("seat") ?? "", 10);
-    const token = url.searchParams.get("token");
-    if (!roomId || !registry.validateSeat(roomId, seat, token)) {
-      return new Response("Unauthorized", { status: 401 });
-    }
-    if (
-      !srv.upgrade(req, {
-        data: {
-          roomId,
-          seat,
-          logCursor: INITIAL_GAME_LOG_CURSOR,
-          decisions: { decisionPoint: null, autopilotDecisionPoint: null },
-        },
-      })
-    ) {
+    const rawSeat = url.searchParams.get("seat");
+    const seat = rawSeat !== null && /^\d+$/.test(rawSeat) ? Number(rawSeat) : NaN;
+    if (!roomId) return new Response("Unauthorized", { status: 401 });
+    const entry = readSeatEntry(url.searchParams);
+    if (!entry) return new Response("Invalid seat entry", { status: 400 });
+    const admit = connections.authorize(roomId, seat, url.searchParams.get("token"), entry);
+    if (!admit) return new Response("Unauthorized", { status: 401 });
+    if (!srv.upgrade(req, { data: { roomId, seat, admit, connection: null } })) {
       return new Response("WebSocket upgrade failed", { status: 500 });
     }
-    return undefined; // upgrade 成功后由 handlers 接管
+    return undefined;
   },
   websocket: {
     open(ws) {
-      // 重连归座(ADR-0002/0005):token 是 Seat 归属唯一凭证。托管开关不动(ADR-0028:
-      // 重连不清托管,回来的人点「收回」拿回控制)。
-      const { roomId, seat } = ws.data;
-      const room = registry.attachSeat(roomId, seat, () => broadcast(roomId));
-      if (!room) {
-        ws.close();
-        return;
-      }
-      // 强制排空(#388 摘要/累积器竞态封口):此刻累积器里未 flush 的转移批若晚于摘要
-      // 到达,重连端会「摘要(已含该批状态)+ 事件批(同批)」各收一次——事件折叠非幂等
-      // (现金/入册双计),必须先排空给旧连接、再发摘要。排空时新 socket 尚未注册,
-      // 天然收不到这份事件;之后注册、发摘要(保证 ⊇ 累积器全部内容)。
-      if (eventBatches.cancelScheduled(roomId)) flushRoom(roomId);
-      socketsOf(roomId).set(seat, ws);
-      recordEvent(roomId, { ev: "ws-open", seat });
-      const shot = assembleDownlinkShot(room, onlineSeatsOf(roomId), seat, [], true);
-      sendDownlinkShot(ws, shot);
-      settledTurnPhase.set(roomId, room.engine?.turnPhase ?? null);
-      // 在线集变化通知他人:flush 按元数据指纹差异补发 lobby(③);结算相位基线已登记
-      broadcast(roomId);
+      const { roomId, seat, admit } = ws.data;
+      // 首帧在 admit 返回前同步发送，若发送失败，本连接已经离线。
+      const connection = admit(seatEndpoint(ws));
+      if (connection?.isCurrent()) recordEvent(roomId, { ev: "ws-open", seat });
     },
-    message(ws, raw) {
-      const { roomId, seat } = ws.data;
-      // 上行解析+分发收口 wire.dispatchInbound(#429):错误回报是
-      // 返回值的一部分——传输面只负责把失败送到 WS 通道(error 消息下行,#428 口径
-      // 全分支同款,漏 catch 无处藏身);观测流水在 ops 闭包内记(仅已识别形状,同旧)。
-      void dispatchInbound(
-        typeof raw === "string" ? raw : Buffer.from(raw).toString(),
-        {
-          submit: (submission) => {
-            // 只接受当前归座连接。旧连接的操作不能进入当前房间的诊断或回执存档。
-            if (roomSockets.get(roomId)?.get(seat) !== ws)
-              throw new Error("本席连接已失效，请重新连接");
-            recordEvent(roomId, {
-              ev: "cmd",
-              seat,
-              cmd: submission.cmd.type,
-              submissionId: submission.submissionId,
-            });
-            return registry.submitFromSeat(roomId, seat, submission, () => broadcast(roomId));
-          },
-        },
-        {
-          sendCommandResult: (frame) => {
-            if (ws.readyState === WebSocket.OPEN) ws.send(frame);
-          },
-          unknownShapeText: registry.get(roomId)?.engine ? undefined : "对局未开始",
-        },
-      ).then((result) => {
-        if (!result.ok && ws.readyState === WebSocket.OPEN)
-          ws.send(
-            errorMsg(result.message, result.reason === "rejected" ? result.requestId : undefined),
-          );
-      });
+    async message(ws, raw) {
+      const { connection } = ws.data;
+      if (connection === null) return;
+      await connection.receive(typeof raw === "string" ? raw : Buffer.from(raw).toString());
     },
     close(ws) {
-      const { roomId, seat } = ws.data;
-      const sockets = roomSockets.get(roomId);
-      const current = sockets?.get(seat) === ws;
-      // 解散或重连后旧连接的关闭仅写磁盘流水，不能影响同码房间或新连接。
+      const { roomId, seat, connection } = ws.data;
+      // 过期连接的关闭只写磁盘流水，不进入同码新房间的公开诊断。
+      const current = connection !== null && connection.disconnect();
       recordEvent(roomId, { ev: "ws-close", seat }, current);
-      if (!current) return;
-      sockets.delete(seat);
-      // 算"还在线的座位"(不含刚断开的本 seat),交给 Room 做 host 移交 + 托管代开判断
-      const stillOnline = onlineSeatsOf(roomId);
-      void registry.markSeatOffline(roomId, seat, stillOnline, () => broadcast(roomId));
     },
   },
 } satisfies import("bun").ServeOptions<WsSeat> | undefined);

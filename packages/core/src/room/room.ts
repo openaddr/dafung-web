@@ -7,7 +7,7 @@
 // bot-driver.ts(纯搬)、看门狗 watchdogs.ts(三组收敛为通用工厂);registry 经 ops
 // 对象注入宿主操作面,投影消费方直引 seat-projection.ts(不留再导出转接层)。
 // 设计见 docs/adr/0007-room-module-extraction.md;语义不变量见 ADR-0001/0002/0004/0005。
-import type { GameCommand, GameEngine, SeatConfig, TurnPhase } from "../engine/authority";
+import type { GameCommand, GameEngine, SeatConfig } from "../engine/authority";
 import { isSingleCjk, MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "../engine/constants";
 import { decisionSeatOf } from "../engine/decision-seat";
 import { isLogWarning } from "../engine/model";
@@ -18,26 +18,15 @@ import type { LoadedMap } from "../engine/board-loader";
 import type { RoomPersistence } from "./room-persistence";
 import { createEngine, engineFromRecord, skillDecisionKey } from "./room-record";
 import type { HostConfig, PersistedSeat, RoomRecord } from "./room-record";
-import { EventBatchChannel } from "./event-batch";
 import {
-  assembleDownlinkShot,
   autopilotDecisionOf,
-  assembleGameLogDelta,
   INITIAL_GAME_LOG_CURSOR,
-  lobbyView,
-  prepareDownlinkShot,
   projectGameLog,
   seatControlled,
-  shouldCalibrate,
   type GameLogCursor,
-  type SeatDecisionCursor,
 } from "./seat-projection";
-// seat-projection 统一判定校准并装配下行。此处管理批次、端点与发送游标。
-import {
-  encodeDownlink,
-  type PlayerSubmission,
-  type PlayerSubmissionResult,
-} from "../protocol/wire";
+import type { PlayerSubmission, PlayerSubmissionResult } from "../protocol/wire";
+import { isUuid } from "../protocol/lobby-api";
 import {
   stageEngineChange,
   stagePlayerSubmission,
@@ -97,11 +86,7 @@ const toBase64Url = (bytes: Uint8Array): string => {
 
 // ──────────────────────────── 数据形状 ────────────────────────────
 /** 座位状态:无 WebSocket 句柄(WS 归传输层;ADR-0007 关键不变量 1)。 */
-export interface SeatState {
-  kind: "human" | "bot"; // bot 座位:服务器驱动,人类不可领
-  token: string | null; // human 座位:未领=null,领后=不可猜 token(ADR-0005)
-  guohao: string | null; // 加入者预设国号(单汉字);null=未指定,开局由引擎分配
-}
+export type SeatState = PersistedSeat;
 
 // ──────────────────────────── 观测事件(可观测性基建)────────────────────────────
 // room.ts 不落盘(ADR-0007):关键转移以回调注入观察者,由传输层(server.ts)写 JSONL 流水。
@@ -156,22 +141,6 @@ type AutopilotChange = { seat: number; on: boolean; by: "self" | "watchdog" };
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ"; // 去掉易混 I/L/O
 const CODE_LEN = 4;
-
-// ──────────────────────────── 传输面(#397 单机统一 A)────────────────────────────
-// 房间编排经传输抽象收发:对端点的最小要求是「座位归属 + 下行 send + 在线否」三样
-// (ADR-0007 不变量保持:WS 句柄与内存双工端点在此同一视图,本模块仍零 WS 依赖)。
-// 联机由服务器持有 WS、广播和排空。单机经 connectSeat 挂上 MemorySocket 的
-// 宿主端点，编排每次可见变化经 onUpdate →
-// transportBroadcast 合并成一拍下行——事件批消息先行(因果在前)、校准摘要随后
-// (形状/封装收口 wire.ts #429,单源;消费端为折叠/直译的既有接收面)。
-export interface SeatEndpoint {
-  /** 座位归属(入座即绑定;token 鉴权在 connectSeat 入口)。 */
-  readonly seat: number;
-  /** 下行一条消息(原始 JSON 字符串,与 WS wire format 同契约)。 */
-  send(data: string): void;
-  /** 连接是否完好(断开后不再下发)。 */
-  readonly open: boolean;
-}
 
 // ──────────────────────────── RoomRegistry:深模块 ────────────────────────────
 export interface CreateRoomConfig {
@@ -252,18 +221,6 @@ export class RoomRegistry {
   /** 驱动/看门狗共用的宿主操作面:闭包桥接 registry 私有方法(observe/persist/
    *  applyCommand/…),拆分后 bot-driver/watchdogs 不反向 import 本模块。 */
   private readonly ops: DriveBotsHost;
-
-  // ── 传输面状态(#397):roomId → 座位 → 端点,及下行合并的批通道 ──
-  private readonly seatEndpoints = new Map<string, Map<number, SeatEndpoint>>();
-  private readonly seatDecisions = new WeakMap<SeatEndpoint, SeatDecisionCursor>();
-  private readonly transportLogCursors = new WeakMap<SeatEndpoint, GameLogCursor>();
-  /** 事件批累积/去重/排空/合并拍归共享通道(#411,event-batch.ts)——
-   *  与 server.ts 联机通路同一份批语义,双端行为零变化。 */
-  private readonly batches = new EventBatchChannel();
-  /** 上次下行的结算相位,用于检测共享校准窗退出沿。 */
-  private readonly settledTurnPhase = new Map<string, TurnPhase | null>();
-  /** 非校准拍按房间字段差异发送 lobby 元数据,与服务器同口径。 */
-  private readonly lastRoomMeta = new Map<string, string>();
 
   constructor(
     persistence: RoomPersistence,
@@ -409,10 +366,12 @@ export class RoomRegistry {
       )
     )
       throw new Error(`房间 ${rec.roomId} 的托管修订记录损坏`);
+    if (rec.seats.some((s) => s.reconnectId !== null && !isUuid(s.reconnectId)))
+      throw new Error(`房间 ${rec.roomId} 的归座身份损坏`);
     const room: RoomSession = {
       roomId: rec.roomId,
       seatCount: rec.seatCount,
-      seats: rec.seats.map((s) => ({ kind: s.kind, token: s.token, guohao: s.guohao ?? null })),
+      seats: rec.seats.map((s) => ({ ...s })),
       hostSeat: rec.hostSeat,
       autoPilot: new Set(rec.autoPilot),
       autopilotRevisions: rec.autopilotRevisions,
@@ -485,6 +444,7 @@ export class RoomRegistry {
     const seats: SeatState[] = Array.from({ length: seatCount }, (_, i) => ({
       kind: botIdx.has(i) ? "bot" : "human",
       token: null,
+      reconnectId: null,
       guohao: null,
     }));
     const token = this.newToken();
@@ -674,9 +634,8 @@ export class RoomRegistry {
     onUpdate?.(room);
   }
 
-  /** host 解散房间:从内存和 persistence 删除。返回被删的 roomId。
-   *  WS 句柄关闭由传输层负责(broadcast dismissed 后断开连接)。 */
-  dismissRoom(roomId: string, hostToken: string): string {
+  /** 删除存档成功后撤销看门狗。返回原房间供连接交付日志尾段。 */
+  dismissRoom(roomId: string, hostToken: string): RoomSession {
     const room = this.rooms.get(roomId);
     if (!room) throw new RoomError(404, "房间不存在");
     if (hostToken !== room.seats[room.hostSeat].token) throw new RoomError(403, "仅 host 可解散");
@@ -693,21 +652,8 @@ export class RoomRegistry {
     this.watchdogs.autoRoll.clear(id);
     this.watchdogs.reactionWait.clear(id);
     this.watchdogs.retention.clear(id);
-    // 传输面残表一并清(#397):端点/在途累积批/已排定的 flush 定时器随房同撤
-    // (#411:批三表与定时器清理归共享通道 dispose)
-    this.batches.dispose(id);
-    this.settledTurnPhase.delete(id);
-    this.lastRoomMeta.delete(id);
-    const endpoints = this.seatEndpoints.get(id);
-    this.seatEndpoints.delete(id);
     this.rooms.delete(id);
-    if (room.engine !== null && endpoints !== undefined) {
-      const capturedAt = Date.now();
-      for (const ep of endpoints.values()) {
-        if (ep.open) this.sendTransportLog(ep, room.engine, capturedAt);
-      }
-    }
-    return id;
+    return room;
   }
 
   // ──────────────────────────── 命令 + 掉线 ────────────────────────────
@@ -897,127 +843,23 @@ export class RoomRegistry {
     return true;
   }
 
-  /** WS 连接建立时调用(ADR-0002/0005):token 是 Seat 归属唯一凭证 → 连上即归座。
-   *  传输层随后发整房摘要给该 WS。托管开关不动(ADR-0028:重连不清托管,回来的人
-   *  点「收回」拿回控制)。
-   *  #380:重连即撤本座位保留窗(到期不误托管已归来的在线座位)。 */
+  /** 主动归座先持久化重连身份，再撤本席保留窗。托管开关保持原样。 */
   attachSeat(
     roomId: string,
     seat: number,
+    reconnectId: string,
     onUpdate?: (room: RoomSession) => void,
   ): RoomSession | undefined {
     const room = this.rooms.get(roomId);
     if (!room) return undefined;
+    if (room.seats[seat].reconnectId !== reconnectId) {
+      const seats = [...room.seats];
+      seats[seat] = { ...seats[seat], reconnectId };
+      this.commit(room, room.submissions, { seats });
+    }
     this.watchdogs.retention.disarm(roomId, seat);
     this.watchdogs.syncDecisionTimers(room, onUpdate);
     return room;
-  }
-
-  // ──────────────────────────── 传输面端点(#397 单机统一 A)────────────────────────────
-  /** 内存端点入座(单机通路):鉴权同 WS upgrade(validateSeat)→ attachSeat 语义
-   *  (持 token 重连归座;托管开关不动,ADR-0028)→ 立即经装配单口下发首连整房摘要
-   *  (与 server.ts open 处理器共用逐座位装配)。
-   *  此后编排每次可见变化都会经 transportBroadcast 合并下行到本端点。 */
-  connectSeat(roomId: string, seat: number, token: string, ep: SeatEndpoint): RoomSession {
-    if (!this.validateSeat(roomId, seat, token)) throw new RoomError(401, "座位鉴权失败");
-    const room = this.attachSeat(roomId, seat, () => this.transportBroadcast(roomId));
-    if (!room) throw new RoomError(404, "房间不存在");
-    // 重连只接当前摘要。待交付的旧拍先给原连接，无端点时累积的拍由摘要覆盖。
-    if (this.batches.cancelScheduled(roomId)) this.flushTransport(roomId);
-    else this.batches.drain(roomId);
-    if (room.engine) this.batches.seedSeen(roomId, room.engine.gameEvents);
-    let eps = this.seatEndpoints.get(roomId);
-    if (!eps) {
-      eps = new Map();
-      this.seatEndpoints.set(roomId, eps);
-    }
-    eps.set(seat, ep);
-    const shot = assembleDownlinkShot(room, this.transportOnlineSeats(roomId), seat, [], true);
-    this.seatDecisions.set(ep, shot.decisionCursor);
-    this.transportLogCursors.set(ep, shot.logCursor);
-    ep.send(shot.snapshot);
-    this.settledTurnPhase.set(roomId, room.engine?.turnPhase ?? null);
-    this.lastRoomMeta.set(
-      roomId,
-      encodeDownlink(lobbyView(room, this.transportOnlineSeats(roomId))),
-    );
-    return room;
-  }
-
-  /** 内存端点离座(单机销毁路径):仅摘端点,房间状态不动(解散走 dismissRoom,
-   *  它会一并清传输面残表)。 */
-  disconnectSeat(roomId: string, seat: number): void {
-    const eps = this.seatEndpoints.get(roomId);
-    if (!eps) return;
-    eps.delete(seat);
-    if (eps.size === 0) this.seatEndpoints.delete(roomId);
-  }
-
-  /** 端点在线座位集(ADR-0007 不变量 2 的内存端点版:在线状态归传输面)。 */
-  private transportOnlineSeats(roomId: string): Set<number> {
-    return new Set(this.seatEndpoints.get(roomId)?.keys() ?? []);
-  }
-
-  /** 传输面广播(单机通路;由宿主以 onUpdate 回调喂入):引擎当前批以「数组引用换新」
-   *  为界累积(#411 起批语义归共享通道 event-batch.ts,与 server.ts 同一份代码:
-   *  引用不变 = 同一转移的重复通知,不重收),本 tick 内合并,setTimeout(0) 统一 flush。
-   *  无端点的房间(联机自持通路)只累积不排定时器,行为即无操作。 */
-  transportBroadcast(roomId: string): void {
-    const room = this.rooms.get(roomId);
-    if (!room) return;
-    this.batches.accumulate(roomId, room.engine?.gameEvents);
-    if (this.seatEndpoints.get(roomId) == null) return;
-    this.batches.schedule(roomId, () => this.flushTransport(roomId));
-  }
-
-  /** 事件先发，校准摘要随后。异常终局通过 forceSnapshot 立即发完整状态。 */
-  private flushTransport(roomId: string, forceSnapshot = false): void {
-    const room = this.rooms.get(roomId);
-    const eps = this.seatEndpoints.get(roomId);
-    if (!room || !eps || eps.size === 0) {
-      this.batches.drain(roomId);
-      return;
-    }
-    const batch = this.batches.drain(roomId) ?? [];
-    const e = room.engine;
-    const prev = this.settledTurnPhase.get(roomId) ?? null;
-    this.settledTurnPhase.set(roomId, e?.turnPhase ?? null);
-    const withSnapshot = forceSnapshot || shouldCalibrate(e, prev, batch);
-    const online = this.transportOnlineSeats(roomId);
-    const metaJson = encodeDownlink(lobbyView(room, online));
-    const metaChanged = this.lastRoomMeta.get(roomId) !== metaJson;
-    const capturedAt = Date.now();
-    const assembleForSeat = prepareDownlinkShot(room, online, batch, withSnapshot);
-    for (const [seat, ep] of eps) {
-      if (!ep.open) continue;
-      const shot = assembleForSeat(seat, this.seatDecisions.get(ep));
-      if (shot.events !== null || shot.snapshot !== null)
-        this.seatDecisions.set(ep, shot.decisionCursor);
-      if (shot.events !== null) ep.send(shot.events);
-      if (shot.snapshot !== null) {
-        this.transportLogCursors.set(ep, shot.logCursor);
-        ep.send(shot.snapshot);
-      } else {
-        if (metaChanged) ep.send(metaJson);
-        if (e !== null) this.sendTransportLog(ep, e, capturedAt);
-      }
-    }
-    this.lastRoomMeta.set(roomId, metaJson);
-  }
-
-  private sendTransportLog(ep: SeatEndpoint, engine: GameEngine, capturedAt: number): void {
-    const cursor = this.transportLogCursors.get(ep);
-    if (cursor === undefined) throw new Error("座位端点缺少对局日志锚点");
-    const { message, next } = assembleGameLogDelta(engine, cursor, capturedAt);
-    this.transportLogCursors.set(ep, next);
-    if (message !== null) ep.send(encodeDownlink(message));
-  }
-
-  /** 时钟挂死的异常终局立即下行,不等待已失效的驱动节拍。 */
-  flushTransportNow(roomId: string): void {
-    this.batches.cancelScheduled(roomId);
-    this.batches.accumulate(roomId, this.rooms.get(roomId)?.engine?.gameEvents);
-    this.flushTransport(roomId, true);
   }
 
   // ──────────────────────────── host 移交(ADR-0002)────────────────────────────
@@ -1094,11 +936,7 @@ export class RoomRegistry {
     const rec: RoomRecord = {
       roomId: r.roomId,
       seatCount: r.seatCount,
-      seats: seats.map((s): PersistedSeat => ({
-        kind: s.kind,
-        token: s.token,
-        guohao: s.guohao,
-      })),
+      seats: seats.map((s) => ({ ...s })),
       hostSeat: r.hostSeat,
       autoPilot: [...autoPilot],
       autopilotRevisions: revisions,

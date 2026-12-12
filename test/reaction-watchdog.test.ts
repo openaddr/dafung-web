@@ -1,3 +1,5 @@
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./online/recording-seat";
 // 反应窗超时看门狗直驱单测(room/watchdogs 编排层,#281/#284,ADR-0017):
 // 权威语义面「窗内不应答 → 定时代发『不用』,结算照走,对局不冻结」由 #1181 从浏览器
 // e2e 迁入无头层(原承载:e2e/react-reaction.spec.ts「超时兜底」+ e2e/react-reaction-online
@@ -112,13 +114,16 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
 
     // 命令过公共路径(内部通路):宣布 → 开窗 → 链为待应答真人武装 per-seat 定时器
     const messages: ServerMsg[] = [];
-    const endpoint = {
-      seat: 1,
-      open: true,
-      send: (raw: string) => messages.push(JSON.parse(raw)),
-    };
-    reg.connectSeat(roomId, 1, guestToken, endpoint);
-    const broadcast = () => reg.transportBroadcast(roomId);
+    const connections = new SeatConnections(reg);
+    const connect = () =>
+      connections.connect(
+        roomId,
+        1,
+        guestToken,
+        recordingSeat(1, (raw) => messages.push(JSON.parse(raw))),
+      );
+    const connection = connect();
+    const broadcast = connections.broadcast;
     await reg.applyCommand(roomId, { type: "useJinnang", cardId: "横征暴敛" }, broadcast);
     expect<string>(e.turnPhase).toBe("AwaitingReaction"); // 显式宽化:赋值窄化不绑架断言
     const view = e.pendingReaction?.view;
@@ -133,9 +138,9 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     expect(messages.find((msg) => msg.type === "events")).toMatchObject({
       reactionTiming: { seq, remainingMs: windowMs - 200 },
     });
-    reg.disconnectSeat(roomId, 1);
+    connection.disconnect();
     clock.advanceBy(500);
-    reg.connectSeat(roomId, 1, guestToken, endpoint);
+    connect();
     expect(messages.at(-1)).toMatchObject({
       type: "snapshot",
       reactionTiming: { seq, remainingMs: windowMs - 700 },

@@ -26,7 +26,7 @@
 
 单机、联机和无界面玩家都按座位取得局面、选项集、操作结果和事件。吴通常只知道魏有几张锦囊，魏当前能打出的牌和未公开的目标只给魏。若吴的「军情密探」生效，魏的牌面只在这次窥探中交付给吴。这些限制在数据交给玩家接口前生效。
 
-此决定修订了此前允许单机界面隐藏暗牌的做法。此前单机首连取得完整快照，联机摘要也携带行动者的出牌选项和待选锦囊。两条路径现统一按接收座位交付数据。见[原决策 ADR-0016](./0016-per-seat-snapshot-redaction.md)、[房间首连](../../packages/core/src/room/room.ts)和[座位投影](../../packages/core/src/room/seat-projection.ts)。
+此决定修订了此前允许单机界面隐藏暗牌的做法。此前单机首连取得完整快照，联机摘要也携带行动者的出牌选项和待选锦囊。两条路径现统一按接收座位交付数据。见[原决策 ADR-0016](./0016-per-seat-snapshot-redaction.md)、[座位连接](../../packages/core/src/room/seat-connections.ts)和[座位投影](../../packages/core/src/room/seat-projection.ts)。
 
 ## 选都
 

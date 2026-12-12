@@ -1,3 +1,6 @@
+import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { LobbyApi } from "@dafung/core/protocol/lobby-api";
+import { recordingSeat } from "./recording-seat";
 import { version } from "../../package.json";
 import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -112,9 +115,10 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       }),
     ]);
     const players = [new HeadlessPlayer(roomId, 0), new HeadlessPlayer(roomId, 1)];
+    const lobby = new LobbyApi(() => `http://127.0.0.1:${listenPort}`, fetch, version);
     const connect = async (seat: number) => {
       const socket = await OnlineClient.connect(
-        `ws://127.0.0.1:${listenPort}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}&version=${version}`,
+        lobby.wsUrl({ roomId, seatToken: tokens[seat] }, seat),
         { openTimeoutMs: WAIT_MS },
       );
       sockets.push(socket);
@@ -225,15 +229,17 @@ it("单机座位从摘要接续普通拍和解散尾段，公开行号连续", a
     const { registry, roomId, tokens } = await seedRoom(new FileRoomPersistence(directory));
     const frames: ServerMsg[] = [];
     const logArrived = Promise.withResolvers<GameLogMsg>();
-    registry.connectSeat(roomId, 0, tokens[0], {
-      seat: 0,
-      open: true,
-      send(frame) {
+    const connections = new SeatConnections(registry);
+    connections.connect(
+      roomId,
+      0,
+      tokens[0],
+      recordingSeat(0, (frame) => {
         const message = JSON.parse(frame) as ServerMsg;
         frames.push(message);
         if (message.type === "gameLog") logArrived.resolve(message);
-      },
-    });
+      }),
+    );
     const anchor = frames[0];
     if (anchor.type !== "snapshot" || anchor.decisionPoint === null)
       throw new Error("单机座位缺少出牌摘要");
@@ -247,7 +253,7 @@ it("单机座位从摘要接续普通拍和解散尾段，公开行号连续", a
         submissionId: "单机今不用",
         cmd: { type: "useJinnang", cardId: null },
       },
-      () => registry.transportBroadcast(roomId),
+      connections.broadcast,
     );
     expect(result.outcome).toBe("accepted");
     const tail = await Promise.race([
@@ -258,8 +264,9 @@ it("单机座位从摘要接续普通拍和解散尾段，公开行号连续", a
     ]);
     expect(tail.offset).toBe(anchor.logCount);
     expect(tail.lines).toContainEqual(expect.objectContaining({ brief: "蜀 锦囊今不用" }));
-    registry.dismissRoom(roomId, tokens[0]);
-    expect(frames.at(-1)).toMatchObject({
+    connections.dismissRoom(roomId, tokens[0]);
+    expect(frames.at(-1)).toEqual({ type: "dismissed", roomId });
+    expect(frames.at(-2)).toMatchObject({
       type: "gameLog",
       offset: tail.offset + tail.lines.length,
       lines: [expect.objectContaining({ category: "room", detail: '{"type":"dismiss"}' })],

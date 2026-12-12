@@ -74,7 +74,7 @@ function makeSocket(url = "ws://x/ws?room=R&seat=0&token=T") {
   FakeWebSocket.instances = [];
   const timer = new FakeTimer();
   const sock = new ReconnectingSocket({
-    url,
+    url: { initial: url, retry: url },
     socketFactory: (u) => new FakeWebSocket(u),
     timer,
     random: () => 0.5,
@@ -158,7 +158,7 @@ describe("ReconnectingSocket", () => {
     expect(got).toEqual(['{"type":"lobby"}']);
   });
 
-  it("状态回调:onopen → open,断线 onclose → closed;连上后退避计数清零", () => {
+  it("建连后仍按上次失败次数退避，确认校准才重新计数", () => {
     const { sock, timer } = makeSocket();
     const statuses: string[] = [];
     sock.onStatus((s) => statuses.push(s));
@@ -166,9 +166,13 @@ describe("ReconnectingSocket", () => {
     FakeWebSocket.instances[0]!.emitOpen();
     FakeWebSocket.instances[0]!.emitClose();
     expect(statuses).toEqual(["open", "closed"]);
-    expect(timer.runNext()).toBe(1000); // 第一次退避 1s(清零后重新起)
-    FakeWebSocket.instances[1]!.emitOpen(); // 重连成功 → 计数清零
+    expect(timer.runNext()).toBe(1000);
+    FakeWebSocket.instances[1]!.emitOpen();
     FakeWebSocket.instances[1]!.emitClose();
+    expect(timer.runNext()).toBe(2000);
+    FakeWebSocket.instances[2]!.emitOpen();
+    sock.markCalibrated();
+    FakeWebSocket.instances[2]!.emitClose();
     expect(timer.runNext()).toBe(1000); // 又从 1s 起步
   });
 

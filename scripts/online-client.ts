@@ -20,7 +20,8 @@ import type {
   ServerMsg,
   SnapshotMsg,
 } from "@dafung/core/protocol/wire";
-import { submissionMsg } from "@dafung/core/protocol/wire";
+import { SEAT_REPLACED, submissionMsg } from "@dafung/core/protocol/wire";
+import { matchesSeatRoom, readConnectionAuthorization } from "@dafung/core/protocol/lobby-api";
 
 /** 连接关闭信息(等待者与诊断用)。 */
 export interface CloseInfo {
@@ -67,6 +68,7 @@ export class OnlineClient {
   private readonly buffer: ServerMsg[] = [];
   private readonly arrivals = new WeakMap<ServerMsg, number>();
   private readonly waiters: Waiter[] = [];
+  #connectionToken: string | null = null;
   private openFlag = false;
   private closedFlag = false;
   private readonly closedInternal: Promise<CloseInfo>;
@@ -86,35 +88,44 @@ export class OnlineClient {
     });
   }
 
-  /** 建连并等 open(open 超时/建连失败当场抛;URL 形状与直连服务器一致,可经
-   *  fault-proxy 的端口,代理只透传 path+search)。 */
+  /** 等待私有握手与首次归座消息，首份大厅或摘要仍留给调用方读取。 */
   static connect(url: string, options: OnlineClientOptions = {}): Promise<OnlineClient> {
     const timeoutMs = options.openTimeoutMs ?? 5000;
     const ws = new WebSocket(url);
     return new Promise<OnlineClient>((resolve, reject) => {
+      const client = new OnlineClient(ws, url, options.now ?? (() => performance.now()));
       const timer = setTimeout(() => {
-        reject(new Error(`WS 建连超时(${timeoutMs}ms):${url}`));
+        reject(new Error(`WS 建连超时(${timeoutMs}ms)`));
+        client.close();
       }, timeoutMs);
-      ws.addEventListener(
-        "open",
-        () => {
+      ws.addEventListener("message", ({ data }) => {
+        if (client.frames.length > 0) return client.ingest(data);
+        try {
+          client.ingest(data);
+          const first = client.frames[0];
+          if (!first) return; // 私有授权已收，尚未收到座位消息。
+          const params = new URL(url).searchParams;
+          if (
+            first.type !== "replaced" &&
+            (!client.#connectionToken ||
+              (first.type !== "lobby" && first.type !== "snapshot") ||
+              !matchesSeatRoom(first, params.get("room"), Number(params.get("seat"))) ||
+              first.started !== (first.type === "snapshot"))
+          )
+            throw new Error("未收到本席连接授权或归座消息");
           clearTimeout(timer);
-          // 在 open 任务内挂接收端，以便接收紧随连接的入座摘要。
-          const client = new OnlineClient(ws, url, options.now ?? (() => performance.now()));
-          ws.addEventListener("message", (event) => client.ingest(event.data));
-          ws.addEventListener("close", (event) => client.onClose(event));
           resolve(client);
-        },
-        { once: true },
-      );
-      ws.addEventListener(
-        "error",
-        () => {
+        } catch (error) {
           clearTimeout(timer);
-          reject(new Error(`WS 建连失败:${url}`));
-        },
-        { once: true },
-      );
+          reject(error);
+          client.close();
+        }
+      });
+      ws.addEventListener("close", (event) => {
+        client.onClose(event);
+        clearTimeout(timer);
+        if (client.frames.length === 0) reject(new Error("WS 建连失败"));
+      });
     });
   }
 
@@ -150,6 +161,16 @@ export class OnlineClient {
     return this.closedFlag;
   }
 
+  get replaced(): boolean {
+    return this.frames.at(-1)?.type === "replaced";
+  }
+
+  get connectionToken(): string {
+    if (this.replaced) throw new Error(SEAT_REPLACED);
+    if (!this.openFlag || this.#connectionToken === null) throw new Error("本席连接未就绪");
+    return this.#connectionToken;
+  }
+
   receivedAt(frame: ServerMsg): number {
     const at = this.arrivals.get(frame);
     if (at === undefined) throw new Error("下行帧不属于当前连接");
@@ -162,7 +183,7 @@ export class OnlineClient {
     return await Promise.race([
       this.closedInternal,
       Bun.sleep(timeoutMs).then((): CloseInfo => {
-        throw new Error(`等待连接关闭超时(${timeoutMs}ms):${this.url}`);
+        throw new Error(`等待连接关闭超时(${timeoutMs}ms)`);
       }),
     ]);
   }
@@ -183,6 +204,7 @@ export class OnlineClient {
   ): Promise<T> {
     const hit = this.buffer.findIndex(pred);
     if (hit >= 0) return this.buffer.splice(hit, 1)[0]! as T;
+    if (this.replaced) throw new Error(SEAT_REPLACED);
     return await new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         const i = this.waiters.findIndex((w) => w.timer === timer);
@@ -230,13 +252,14 @@ export class OnlineClient {
   close(): void {
     if (this.openFlag) {
       this.openFlag = false;
+      this.#connectionToken = null;
       this.transport.close();
     }
   }
 
   /** 发送由 wire 或 PlayerCommandOutbox 编码的原始帧；重发沿用原编号与决策点。 */
   sendRaw(text: string): void {
-    if (!this.openFlag) throw new Error(`连接已不在开放态,拒绝上行:${this.url}`);
+    if (!this.openFlag) throw new Error("连接已不在开放态,拒绝上行");
     this.transport.send(text);
   }
 
@@ -246,20 +269,27 @@ export class OnlineClient {
   private ingest(raw: unknown): void {
     const receivedAt = this.now();
     if (typeof raw !== "string") {
-      throw new Error(`下行帧非文本(协议全文本 JSON):${String(raw).slice(0, 120)}`);
+      throw new Error("下行帧非文本(协议全文本 JSON)");
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new Error(`下行帧非 JSON:${raw.slice(0, 200)}`);
+      throw new Error("下行帧非 JSON");
     }
     if (
       typeof parsed !== "object" ||
       parsed == null ||
       typeof (parsed as ServerMsg).type !== "string"
     ) {
-      throw new Error(`下行帧非 ServerMsg 形状(缺 type 判别):${raw.slice(0, 200)}`);
+      throw new Error("下行帧非 ServerMsg 形状(缺 type 判别)");
+    }
+    const authorization = readConnectionAuthorization(parsed);
+    if (authorization !== null) {
+      if (this.#connectionToken !== null || this.frames.length > 0)
+        throw new Error("重复的连接授权");
+      this.#connectionToken = authorization;
+      return;
     }
     const msg = parsed as ServerMsg;
     this.arrivals.set(msg, receivedAt);
@@ -281,6 +311,7 @@ export class OnlineClient {
   /** close 事件:关闭态落定 + 全部在等等待者当场抛(等待的帧永远不会来了,裸等
    *  到超时只会掩盖断连事实)。 */
   private onClose({ code, reason }: CloseInfo): void {
+    this.#connectionToken = null;
     this.closedFlag = true;
     this.openFlag = false;
     this.closedInfo = { code, reason };
@@ -289,7 +320,11 @@ export class OnlineClient {
     this.waiters.length = 0;
     for (const w of waiters) {
       clearTimeout(w.timer);
-      w.reject(new Error(`连接已关闭,等待落空(${w.desc};close code=${code}):${this.url}`));
+      w.reject(
+        new Error(
+          this.replaced ? SEAT_REPLACED : `连接已关闭,等待落空(${w.desc};close code=${code})`,
+        ),
+      );
     }
   }
 }

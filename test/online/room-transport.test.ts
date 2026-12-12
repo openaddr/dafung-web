@@ -1,10 +1,15 @@
-// Room 传输面单测(#397 单机统一 A):房间编排经传输抽象下行——connectSeat 鉴权/
-// 首连摘要、transportBroadcast 合并节奏、事件批先行/整房摘要随后的单拍下行次序。
-// InMemory 持久化注入(同 room.test.ts 口径),零 fs / 零 WS。
+import {
+  SeatConnections,
+  type SeatEndpoint,
+  type SeatMessageKind,
+} from "@dafung/core/room/seat-connections";
+import { recordingSeat } from "./recording-seat";
 import { describe, it, expect } from "bun:test";
-import { RoomRegistry, RoomError, type SeatEndpoint } from "@dafung/core/room/room";
+import type { ServerMsg } from "@dafung/core/protocol/wire";
+import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
+import { submitCapitalForSetup } from "./room-capitals";
 
 /** 记录型端点:收到的消息逐条入列,可手动断开(open 翻 false 模拟端点失效)。 */
 class RecordingEndpoint implements SeatEndpoint {
@@ -14,11 +19,12 @@ class RecordingEndpoint implements SeatEndpoint {
   get open(): boolean {
     return this.isOpen;
   }
-  send(data: string): void {
+  send(data: string, _kind: SeatMessageKind, accepted?: () => void): void {
     if (!this.isOpen) throw new Error("RecordingEndpoint 已断开");
+    accepted?.();
     this.sent.push(data);
   }
-  drop(): void {
+  close(): void {
     this.isOpen = false;
   }
   /** 按类型取消息(消息契约:type 判别)。 */
@@ -37,17 +43,17 @@ function makeStartedRoom(seed = 42) {
   });
   const roomId = created.room.roomId;
   reg.setMap(roomId, "guanzhong", created.token, new Set(["guanzhong"]));
-  return { reg, roomId, token: created.token };
+  return { reg, connections: new SeatConnections(reg), roomId, token: created.token };
 }
 
-describe("RoomRegistry 传输面(#397)", () => {
-  it("connectSeat:鉴权失败 401;成功即收首连整房摘要(god-view snapshot 形状)", () => {
-    const { reg, roomId, token } = makeStartedRoom();
-    expect(() => reg.connectSeat(roomId, 0, "bad-token", new RecordingEndpoint(0))).toThrow(
+describe("公共座位连接下行", () => {
+  it("鉴权失败拒绝入座，成功即收大厅首帧", () => {
+    const { connections, roomId, token } = makeStartedRoom();
+    expect(() => connections.connect(roomId, 0, "bad-token", new RecordingEndpoint(0))).toThrow(
       RoomError,
     );
     const ep = new RecordingEndpoint(0);
-    reg.connectSeat(roomId, 0, token, ep);
+    connections.connect(roomId, 0, token, ep);
     expect(ep.sent.length).toBe(1);
     const msg = JSON.parse(ep.sent[0]) as { type: string; roomId: string; started: boolean };
     expect(msg.type).toBe("lobby"); // 未开局房间:首连摘要退化为 lobbyView(与 server.ts open 同形)
@@ -55,16 +61,11 @@ describe("RoomRegistry 传输面(#397)", () => {
   });
 
   it("单拍下行次序:事件批消息先行(因果在前)、整房摘要随后;引用未换新的重复通知不重收", async () => {
-    const { reg, roomId, token } = makeStartedRoom();
+    const { reg, connections, roomId, token } = makeStartedRoom();
     const ep = new RecordingEndpoint(0);
-    reg.connectSeat(roomId, 0, token, ep);
+    connections.connect(roomId, 0, token, ep);
     ep.sent.length = 0; // 清掉首连摘要,只看对局下行
-    await reg.startGame(
-      roomId,
-      token,
-      () => reg.transportBroadcast(roomId),
-      () => MAP,
-    );
+    await reg.startGame(roomId, token, connections.broadcast, () => MAP);
     // flush 是 setTimeout(0) 合并拍:开局链(startGame 内 driveBots 全 bot 驱动)合为一拍
     await new Promise((r) => setTimeout(r, 10));
     const types = ep.sent.map((d) => (JSON.parse(d) as { type: string }).type);
@@ -77,34 +78,116 @@ describe("RoomRegistry 传输面(#397)", () => {
     expect(snap.seats.length).toBe(2);
   });
 
+  it("同拍内存回调里另一席重新归座，新连接只收当前摘要", async () => {
+    const reg = new RoomRegistry(new MemoryRoomPersistence());
+    const { room, token } = reg.createRoom({
+      seatCount: 2,
+      botIdx: new Set(),
+      hostConfig: { seed: 42 },
+    });
+    const { roomId } = room;
+    const guest = reg.joinSeat(roomId);
+    const connections = new SeatConnections(reg);
+    const replacement = new RecordingEndpoint(1);
+    connections.connect(
+      roomId,
+      0,
+      token,
+      recordingSeat(0, (frame) => {
+        if (JSON.parse(frame).type === "events")
+          connections.connect(roomId, 1, guest.token, replacement);
+      }),
+    );
+    connections.connect(roomId, 1, guest.token, new RecordingEndpoint(1));
+    reg.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
+    const broadcast = connections.broadcast;
+    await reg.startGame(roomId, token, broadcast, () => MAP);
+    const engine = room.engine!;
+    await submitCapitalForSetup(
+      reg,
+      roomId,
+      engine.currentSetupPlayerIndex,
+      engine.offeredCapitals[0],
+      broadcast,
+    );
+    connections.forceSnapshot(reg.get(roomId)!);
+    expect(replacement.sent.map((frame) => JSON.parse(frame).type)).toEqual(["snapshot"]);
+    connections.dismissRoom(roomId, token);
+  });
+
+  it("内存回调内时钟异常强制校准后，不能再用原拍摘要覆盖终局", async () => {
+    const { reg, connections, roomId, token } = makeStartedRoom();
+    const snapshots: string[] = [];
+    let aborted = false;
+    connections.connect(
+      roomId,
+      0,
+      token,
+      recordingSeat(0, (frame) => {
+        const message = JSON.parse(frame) as ServerMsg;
+        if (message.type === "snapshot") snapshots.push(message.phase);
+        if (message.type === "events" && !aborted) {
+          aborted = true;
+          reg.abortGame(roomId, "时钟异常", connections.forceSnapshot);
+        }
+      }),
+    );
+    await reg.startGame(roomId, token, connections.broadcast, () => MAP);
+    connections.forceSnapshot(reg.get(roomId)!);
+    expect(snapshots).toEqual(["GameOver"]);
+    connections.dismissRoom(roomId, token);
+  });
+
+  it("归座前排空引起新转移，当前摘要已包含的事件不再补发", async () => {
+    const { reg, connections, roomId, token } = makeStartedRoom();
+    const broadcast = connections.broadcast;
+    const replacement = new RecordingEndpoint(0);
+    connections.connect(
+      roomId,
+      0,
+      token,
+      recordingSeat(0, (frame) => {
+        const message = JSON.parse(frame) as ServerMsg;
+        if (
+          message.type === "events" &&
+          message.events.some((event) => event.kind === "capitalSelected")
+        ) {
+          reg.abortGame(roomId, "作废", broadcast);
+        }
+      }),
+    );
+    await reg.startGame(roomId, token, broadcast, () => MAP);
+    connections.connect(roomId, 0, token, replacement);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(replacement.sent.map((frame) => JSON.parse(frame))).toMatchObject([
+      { type: "snapshot", phase: "GameOver" },
+    ]);
+    connections.dismissRoom(roomId, token);
+  });
+
   it("合并节奏:同一 tick 内多次 onUpdate 只排一拍 flush(setTimeout(0))", async () => {
-    const { reg, roomId, token } = makeStartedRoom();
+    const { reg, connections, roomId, token } = makeStartedRoom();
     const ep = new RecordingEndpoint(0);
-    reg.connectSeat(roomId, 0, token, ep);
+    connections.connect(roomId, 0, token, ep);
     ep.sent.length = 0;
     // 未开局房间反复广播:无引擎批、无转移,不产生事件消息,也不重排定时器
-    reg.transportBroadcast(roomId);
-    reg.transportBroadcast(roomId);
+    connections.broadcast(reg.get(roomId)!);
+    connections.broadcast(reg.get(roomId)!);
     await new Promise((r) => setTimeout(r, 10));
     expect(ep.byType("events").length).toBe(0);
   });
 
   it("端点断开后不再下发;dismissRoom 清传输面残表(在途定时器一并撤)", async () => {
-    const { reg, roomId, token } = makeStartedRoom();
+    const { reg, connections, roomId, token } = makeStartedRoom();
     const ep = new RecordingEndpoint(0);
-    reg.connectSeat(roomId, 0, token, ep);
-    ep.drop();
-    await reg.startGame(
-      roomId,
-      token,
-      () => reg.transportBroadcast(roomId),
-      () => MAP,
-    );
+    const current = connections.connect(roomId, 0, token, ep);
+    ep.close();
+    await reg.startGame(roomId, token, connections.broadcast, () => MAP);
     const before = ep.sent.length;
     await new Promise((r) => setTimeout(r, 10));
     expect(ep.sent.length).toBe(before); // 断开端点零下发(open 门控)
-    reg.disconnectSeat(roomId, 0);
-    reg.dismissRoom(roomId, token); // 残表清理路径不抛即达(断言面:房间可解散)
+    current.disconnect();
+    connections.dismissRoom(roomId, token); // 残表清理路径不抛即达(断言面:房间可解散)
     expect(reg.get(roomId)).toBeUndefined();
   });
 });

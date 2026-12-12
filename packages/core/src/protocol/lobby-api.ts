@@ -22,6 +22,39 @@ export interface RoomJoinReply extends WireRoomFields {
 export type RoomSeatCredentials = Pick<RoomJoinReply, "roomId" | "seat" | "seatToken">;
 
 type RoomCredentials = Pick<RoomSeatCredentials, "roomId" | "seatToken">;
+
+/** 座位令牌随房间保留，连接授权只在当前 WebSocket 有效。 */
+export type RoomManagementCredentials = RoomCredentials & { connectionToken: string };
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
+}
+
+/** 一次主动归座及其全部重试共用同一身份。 */
+export type SeatEntry = { claim: string } | { resume: string };
+
+/** 升级请求必须且只能指明一种归座意图，身份由发起端在首次拨号前生成。 */
+export function readSeatEntry(params: URLSearchParams): SeatEntry | null {
+  const claims = params.getAll("claim");
+  const retries = params.getAll("resume");
+  if (claims.length + retries.length !== 1) return null;
+  const id = claims.length === 1 ? claims[0] : retries[0];
+  if (!isUuid(id)) return null;
+  return claims.length === 1 ? { claim: id } : { resume: id };
+}
+
+/** 传输层单独交付，不进入座位投影、对局消息或战报。 */
+export function connectionAuthorizationMsg(connectionToken: string): string {
+  return JSON.stringify({ type: "connectionAuthorization", connectionToken });
+}
+
+/** 两端在归档和折叠前取走私有帧。其他消息留给座位协议。 */
+export function readConnectionAuthorization(frame: unknown): string | null {
+  if (!isObject(frame) || frame.type !== "connectionAuthorization") return null;
+  if (!isUuid(frame.connectionToken)) throw new Error("服务器下发的连接授权无效");
+  return frame.connectionToken;
+}
+
 type LobbyFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export class LobbyHttpError extends Error {
@@ -60,8 +93,40 @@ function isRoomSeat(row: unknown, index: number): row is WireRoomFields["seats"]
   );
 }
 
+/** 入座回包和下行校准帧都要给出完整的房间信息，包含接收方的座位。 */
+function isRoomFields(value: unknown, seat: number): value is WireRoomFields {
+  if (!isObject(value)) return false;
+  const { roomId, host, started, mapId, seats } = value;
+  return (
+    typeof roomId === "string" &&
+    roomId.length > 0 &&
+    Array.isArray(seats) &&
+    seats.every(isRoomSeat) &&
+    Number.isSafeInteger(seat) &&
+    seat >= 0 &&
+    seat < seats.length &&
+    typeof host === "number" &&
+    Number.isSafeInteger(host) &&
+    host >= 0 &&
+    host < seats.length &&
+    typeof started === "boolean" &&
+    (typeof mapId === "string" || mapId === null)
+  );
+}
+
+/** 本席只接受所连房间的完整大厅或摘要。 */
+export function matchesSeatRoom(
+  frame: WireRoomFields & { seatCount: number },
+  roomId: string | null,
+  seat: number,
+): boolean {
+  return (
+    isRoomFields(frame, seat) && frame.roomId === roomId && frame.seatCount === frame.seats.length
+  );
+}
+
 function readRoomReply(reply: Record<string, unknown>): RoomJoinReply {
-  const { roomId, seat, seatToken, host, started, mapId, seats } = reply;
+  const { roomId, seat, seatToken } = reply;
   if (
     typeof roomId !== "string" ||
     roomId.length === 0 ||
@@ -72,18 +137,8 @@ function readRoomReply(reply: Record<string, unknown>): RoomJoinReply {
     seat < 0
   )
     throw new Error("服务器入座回包缺少有效的房间或座位凭证");
-  if (
-    !Array.isArray(seats) ||
-    !seats.every(isRoomSeat) ||
-    seat >= seats.length ||
-    typeof host !== "number" ||
-    !Number.isSafeInteger(host) ||
-    host < 0 ||
-    host >= seats.length ||
-    typeof started !== "boolean" ||
-    (typeof mapId !== "string" && mapId !== null)
-  )
-    throw new Error("服务器入座回包的房间状态无效");
+  if (!isRoomFields(reply, seat)) throw new Error("服务器入座回包的房间状态无效");
+  const { host, started, mapId, seats } = reply;
   return { ok: true, roomId, seat, seatToken, host, started, mapId, seats };
 }
 
@@ -107,12 +162,12 @@ export class LobbyApi {
     return this.admit("/room/join", { roomId: roomId.toUpperCase(), guohao }, signal);
   }
 
-  async pickMap({ roomId, seatToken }: RoomCredentials, mapId: string): Promise<void> {
-    await this.post("/room/map", { roomId, seatToken, mapId });
+  async pickMap(credentials: RoomManagementCredentials, mapId: string): Promise<void> {
+    await this.post("/room/map", { ...credentials, mapId });
   }
 
   async setBotSeat(
-    { roomId, seatToken }: RoomCredentials,
+    credentials: RoomManagementCredentials,
     seat: number,
     bot: boolean,
   ): Promise<void> {
@@ -122,12 +177,7 @@ export class LobbyApi {
       BOT_SEAT_REQUEST_TIMEOUT_MS,
     );
     try {
-      await this.post(
-        "/room/bot-seat",
-        { roomId, seatToken, seat, bot },
-        undefined,
-        request.signal,
-      );
+      await this.post("/room/bot-seat", { ...credentials, seat, bot }, undefined, request.signal);
     } catch (error) {
       request.signal.throwIfAborted();
       throw error;
@@ -136,15 +186,19 @@ export class LobbyApi {
     }
   }
 
-  async startGame({ roomId, seatToken }: RoomCredentials): Promise<void> {
-    await this.post("/room/start", { roomId, seatToken });
+  async startGame(credentials: RoomManagementCredentials): Promise<void> {
+    await this.post("/room/start", credentials);
   }
 
-  async dismissRoom({ roomId, seatToken }: RoomCredentials): Promise<void> {
-    await this.post("/room/dismiss", { roomId, seatToken });
+  async dismissRoom(credentials: RoomManagementCredentials): Promise<void> {
+    await this.post("/room/dismiss", credentials);
   }
 
-  wsUrl({ roomId, seatToken }: RoomCredentials, seat: number): string {
+  wsUrl(
+    { roomId, seatToken }: RoomCredentials,
+    seat: number,
+    entry: SeatEntry = { claim: crypto.randomUUID() },
+  ): string {
     const url = this.endpoint("/ws");
     url.protocol = url.protocol.replace(/^http/, "ws");
     url.search = new URLSearchParams({
@@ -152,6 +206,7 @@ export class LobbyApi {
       seat: String(seat),
       token: seatToken,
       version: this.version,
+      ...entry,
     }).toString();
     return url.href;
   }

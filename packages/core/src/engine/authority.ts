@@ -576,10 +576,7 @@ export class GameEngine {
     confirmBankruptcySettle(this, assets);
   }
 
-  // ──────────────────────────── 命令接口(联机预留) ────────────────────────────
-  // 所有玩家操作通过 submitCommand 统一入口提交;state.ts(热座)和将来的
-  // network-client.ts(联机)都调用这一个方法。联机时服务器的消息处理器只需:
-  //   socket.on("command", cmd => engine.submitCommand(cmd))
+  // 房间校验玩家提交的座位和决策点，再将对局命令交给引擎裁决。
   /** 被拒的反应窗应答返回原因，供房间编排回执。 */
   submitCommand(cmd: GameCommand): string | void {
     if (!Object.hasOwn(CMD_BRIEF, cmd.type)) throw new Error(`未知对局命令：${cmd.type}`);

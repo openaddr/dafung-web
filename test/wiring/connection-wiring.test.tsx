@@ -5,6 +5,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
+import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
@@ -64,6 +65,7 @@ let connectionClock: ReturnType<typeof installControlledClock> | undefined;
 let closeGameArchive: (() => Promise<void>) | undefined;
 
 class BoundarySocket implements WebSocketLike {
+  readonly connectionToken = crypto.randomUUID();
   readonly sent: InboundMsg[] = [];
   readyState = 0;
   onopen: (() => void) | null = null;
@@ -79,6 +81,7 @@ class BoundarySocket implements WebSocketLike {
   open(): void {
     this.readyState = 1;
     this.onopen!();
+    this.onmessage!({ data: connectionAuthorizationMsg(this.connectionToken) });
   }
   disconnect(): void {
     this.readyState = 3;
@@ -346,8 +349,20 @@ it("电脑席位按钮提交目标席号，按大厅广播更新并随房主移�
   expect(control(botSeat).textContent).toBe("移除电脑");
   await click(botSeat);
   expect(requested).toEqual([
-    { roomId: room.roomId, seatToken: "host-seat", seat: 2, bot: true },
-    { roomId: room.roomId, seatToken: "host-seat", seat: 2, bot: false },
+    {
+      roomId: room.roomId,
+      seatToken: "host-seat",
+      connectionToken: sockets[0].connectionToken,
+      seat: 2,
+      bot: true,
+    },
+    {
+      roomId: room.roomId,
+      seatToken: "host-seat",
+      connectionToken: sockets[0].connectionToken,
+      seat: 2,
+      bot: false,
+    },
   ]);
   await act(async () => sockets[0].lobby({ ...room, host: 1 }));
   expect(container.querySelector(`[data-testid="${botSeat}"]`)).toBeNull();
@@ -894,7 +909,9 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(container.textContent).toContain(`地图默认 ${guanzhongData.targetNetWorth} 两`);
 
   await click(LID.start);
-  expect(startRequests).toEqual([{ roomId: ROOM.roomId, seatToken: "host-seat" }]);
+  expect(startRequests).toEqual([
+    { roomId: ROOM.roomId, seatToken: "host-seat", connectionToken: sockets[0].connectionToken },
+  ]);
   expect(container.textContent).toContain("正在开局…");
   await act(async () => response.resolve(Response.json({ ok: true })));
   expect(container.textContent).toContain("正在同步棋局…");
@@ -1024,8 +1041,18 @@ it("自定义目标随建房请求提交，换图期间可复制，广播后复�
   await click(TID.mapItem("zhongyuan"));
   await click(TID.mapConfirm);
   expect(mapRequests).toEqual([
-    { roomId: ROOM.roomId, seatToken: "host-seat", mapId: "guanzhong" },
-    { roomId: ROOM.roomId, seatToken: "host-seat", mapId: "zhongyuan" },
+    {
+      roomId: ROOM.roomId,
+      seatToken: "host-seat",
+      connectionToken: sockets[0].connectionToken,
+      mapId: "guanzhong",
+    },
+    {
+      roomId: ROOM.roomId,
+      seatToken: "host-seat",
+      connectionToken: sockets[0].connectionToken,
+      mapId: "zhongyuan",
+    },
   ]);
   await click(LID.roomCode);
   expect(await navigator.clipboard.readText()).toBe(ROOM.roomId);

@@ -8,17 +8,13 @@ import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx/timings";
-import { createMemorySocketPair, type MemoryHostEnd, type SeatTransport } from "@app/net/transport";
+import { createMemorySocketPair, type SeatTransport } from "@app/net/transport";
 import { createWorkerClock, type WorkerClock } from "@app/net/worker-clock";
 import { BOT_STEP_MS, STALL_ABORT_MS } from "@dafung/core/engine/timings";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
-import {
-  dispatchInbound,
-  errorMsg,
-  type PlayerCommand,
-  type ServerMsg,
-} from "@dafung/core/protocol/wire";
+import type { PlayerCommand, ServerMsg } from "@dafung/core/protocol/wire";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { GameController } from "./controller";
 
 /** 单机开局配置(房间通路):与联机 createRoom/hostConfig 同构。座位表只取
@@ -39,6 +35,7 @@ export interface SoloRoomConfig {
 export class LocalController extends GameController {
   /** 房间编排注册表(进程内单实例,随控制器生灭;联机同构的引擎侧宿主)。 */
   private readonly registry: RoomRegistry;
+  private readonly connections: SeatConnections;
   /** Worker 时钟(#399):看门狗/托管节拍挂 Worker,失焦照跑(后台节流免疫)。 */
   private readonly clock: WorkerClock;
   private readonly roomId: string;
@@ -76,14 +73,13 @@ export class LocalController extends GameController {
       botStepMs,
       ...(reactionWindowMs > 0 ? { reactionWindowMs } : {}),
     });
+    this.connections = new SeatConnections(this.registry);
     // #642 出口③:时钟挂死(worker 崩溃/内部异常)= 编排节拍永久不可靠 → 对局作废
     // 响亮终局,错误摘要进 abort reason 与对局日志(经房间 abortGame 常规 persist/下行)。
-    // 终局拍显式同步直下(flushTransportNow):作废是单条终局转移,无合并可等,副本
+    // 终局拍显式同步直下(forceSnapshot):作废是单条终局转移,无合并可等,副本
     // 与权威的终局观感同拍成立(#1241 起客户端状态=水合副本,等排程拍即多一拍迟滞)。
     this.clock.onFatal((message) => {
-      this.registry.abortGame(this.roomId, `时钟挂死:${message}`, () =>
-        this.registry.flushTransportNow(this.roomId),
-      );
+      this.registry.abortGame(this.roomId, `时钟挂死:${message}`, this.connections.forceSnapshot);
     });
     const created = this.registry.createRoom({
       seatCount: config.seats.length,
@@ -106,18 +102,12 @@ export class LocalController extends GameController {
     // 开局:startGame 同步段建引擎(beginCapitalSelection)+ driveBots 驱动 bot 选都(配速 0 =
     // 同步跑完到轮到人类;配速 >0 = 首步落子后链挂步进定时器)。同步段直抛 = 起兵
     // 失败(App catch 显式报错);引擎未产出 = 同段异常,响亮炸出(零兜底)。
-    void this.registry.startGame(
-      this.roomId,
-      created.token,
-      () => this.registry.transportBroadcast(this.roomId),
-      () => map,
-    );
+    void this.registry.startGame(this.roomId, created.token, this.connections.broadcast, () => map);
     // 内存连接同步交付首份摘要，构造返回前对局与座位状态均已就位。
     const pair = createMemorySocketPair(created.seat);
     this.sock = pair.client;
     pair.client.onMessage((data) => this.onMessage(JSON.parse(data) as ServerMsg));
-    pair.host.onClientMessage((data) => this.hostDispatch(data, pair.host));
-    this.registry.connectSeat(this.roomId, created.seat, created.token, pair.host);
+    this.connections.connect(this.roomId, created.seat, created.token, pair.host);
     this.requireSeatSnapshot();
     this.requireRoomSeat();
   }
@@ -126,10 +116,10 @@ export class LocalController extends GameController {
   plantForDebug(op: PlantOp): void {
     if (!import.meta.env.DEV && globalThis.localStorage?.getItem(E2E_DEBUG_BRIDGE_KEY) == null)
       throw new Error("单机种植需要启用调试桥");
-    const authority = this.registry.get(this.roomId)?.engine;
-    if (authority == null) throw new Error("plant:无活动单机房间");
-    applyPlant(authority, op);
-    this.registry.flushTransportNow(this.roomId);
+    const room = this.registry.get(this.roomId);
+    if (room?.engine == null) throw new Error("plant:无活动单机房间");
+    applyPlant(room.engine, op);
+    this.connections.forceSnapshot(room);
   }
 
   override redactDiagnosticCredentials(message: string): string {
@@ -169,7 +159,7 @@ export class LocalController extends GameController {
   override destroy(): void {
     super.destroy();
     try {
-      this.registry.dismissRoom(this.roomId, this.seatToken);
+      this.connections.dismissRoom(this.roomId, this.seatToken);
     } finally {
       this.sock.close();
       this.clock.dispose();
@@ -215,7 +205,7 @@ export class LocalController extends GameController {
       this.sync();
       return;
     }
-    if (msg.type === "dismissed") return; // 单机解散由 destroy 主动发起。
+    if (msg.type === "dismissed" || msg.type === "replaced") return; // 房间端已结束本连接。
     if (msg.type === "gameLog") {
       const replica = this.replica;
       if (replica === null) throw new Error("单机收到未校准的日志增量");
@@ -253,29 +243,5 @@ export class LocalController extends GameController {
   /** 下行房间字段投影(applyRoomFields 同联机,落点控制器私有,见字段注)。 */
   private applyRoomFields(seats: NetSeatMeta[]): void {
     this.roomSeats = seats;
-  }
-
-  // ─── 宿主侧消息分发(= server.ts ws message 处理器的进程内对应物,同一 codec 本体)───
-  /** 单机与联机经相同的编解码和回执形状，结构性上行失败显式暴露。 */
-  private hostDispatch(raw: string, host: MemoryHostEnd): void {
-    const broadcast = () => this.registry.transportBroadcast(this.roomId);
-    const send = (frame: string) => {
-      if (host.open) host.send(frame);
-    };
-    void dispatchInbound(
-      raw,
-      {
-        submit: (submission) =>
-          this.registry.submitFromSeat(this.roomId, this.seat, submission, broadcast),
-      },
-      { sendCommandResult: send },
-    ).then((result) => {
-      if (result.ok) return;
-      if (result.reason === "rejected") {
-        send(errorMsg(result.message, result.requestId));
-        return;
-      }
-      throw new Error(`hostDispatch:上行消息结构性失败(${result.reason}):${result.message}`);
-    });
   }
 }

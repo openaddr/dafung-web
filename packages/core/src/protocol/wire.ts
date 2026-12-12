@@ -1,20 +1,7 @@
+// 单机与联机共用的 JSON 协议。上行解析与提交异常由 InboundResult 报告，
+// 已完成的裁决经 submissionResult 交还发起者。发送异常交给连接处理。
 import type { ChooseRoundSkill } from "../engine/round-skill-draft";
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
-// wire 协议编解码单源(#429):一条上行消息长什么样、如何分发、失败怎么回报,
-// 一条下行消息如何构造,全部收口本模块——server.ts(联机 WS)与 local.ts(单机内存
-// 双工)两侧逐 type 双写与「注释互指同契约」就此退役。
-//
-// 单机客户端和联机服务器共用。只导入包内的引擎和房间类型。
-//
-// 契约:
-// - 上行包括带决策点的玩家提交与普通游戏命令。dispatchInbound 一次完成
-//   解析 + 分发,**错误回报是返回值的一部分**(InboundResult),任何失败都不抛出到
-//   传输层之外——传输面(adapter)只负责把失败送到各自通道:WS = error 消息下行,
-//   内存 = pushHint(结构性失败在内存面属自身 bug,adapter 自行抛出,零兜底)。
-// - 下行(ServerMsg):lobby / snapshot / gameLog 由 seat-projection 装配,
-//   events / commandResult / submissionResult / dismissed / error 由本模块封装。redaction 归属在 seat-projection。
-// - 穷尽纪律:dispatch 对 InboundMsg 穷尽 switch(新增消息类型漏分支 = 编译红,
-//   default 收 never),与 seat-projection redactEvents 同机器。
 import type { ChoiceOption } from "../engine/choices";
 import type { GameEvent } from "../engine/game-events";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
@@ -183,6 +170,8 @@ export type SnapshotMsg = {
   SeatDecision &
   SeatSummary;
 
+export const SEAT_REPLACED = "其他设备已接替本席";
+
 /** 下行消息 union(线上形状单源;客户端 online.ts/local.ts 从此 import)。 */
 export type ServerMsg =
   | LobbyView
@@ -190,6 +179,7 @@ export type ServerMsg =
   | EventBatchMsg
   | GameLogMsg
   | SubmissionResultMsg
+  | { type: "replaced" }
   | { type: "dismissed"; roomId: string }
   | { type: "error"; error: string; requestId?: number };
 
@@ -361,9 +351,7 @@ function parseInboundMsg(m: unknown): InboundMsg | null {
   return null;
 }
 
-/** 解析 + 分发一条上行消息(单机/联机两侧消息处理器的唯一本体):
- *  逐族进 ops,执行抛错(含异步拒绝)捕获为 rejected——非法命令→错误回报值,
- *  不抛到传输层外(#428 口径收编为 codec 契约,漏 catch 无处藏身)。 */
+/** 只有提交本身失败才返回 rejected。发送回执时，房间裁决已经完成。 */
 export async function dispatchInbound(
   raw: string,
   ops: InboundOps,
@@ -385,16 +373,9 @@ export async function dispatchInbound(
   }
   const { requestId, submission } = msg;
   const request = requestId === undefined ? {} : { requestId };
+  let outcome: PlayerSubmissionResult;
   try {
-    const outcome = await ops.submit(submission);
-    opts.sendCommandResult(
-      encodeDownlink({
-        type: "submissionResult",
-        submissionId: submission.submissionId,
-        requestId,
-        ...outcome,
-      }),
-    );
+    outcome = await ops.submit(submission);
   } catch (err) {
     return {
       ok: false,
@@ -403,5 +384,13 @@ export async function dispatchInbound(
       ...request,
     };
   }
+  opts.sendCommandResult(
+    encodeDownlink({
+      type: "submissionResult",
+      submissionId: submission.submissionId,
+      requestId,
+      ...outcome,
+    }),
+  );
   return { ok: true, ...request };
 }

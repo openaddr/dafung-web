@@ -4,11 +4,12 @@
 // 重连的 socket」:构造/升级 URL 后的建连、onopen/onmessage/onclose 接线、退避调度、放弃计数,
 // 不 import 任何 store/引擎——纯净可注入假 WebSocket 与假 timer 做确定性单测。
 // 退避参数与语义逐项照搬拆分前实现:1s 起步 ×2、上限 30s、每次 ±30% 随机抖动
-// (防多端同时断线同步风暴)、连上即清零、超过 10 次放弃、close 后不再重试。
+// (防多端同时断线同步风暴)、校准后清零、超过 10 次放弃、close 后不再重试。
 
 /** socket 生命周期状态:onopen → open;非主动关闭的 onclose → closed(已置 disconnected);
  *  10 次重连耗尽 → gaveUp(由宿主决定如何提示,本层不做 UI)。 */
 type SocketStatus = "open" | "closed" | "gaveUp";
+type SocketErrorListener = (isLatestAttempt: () => boolean) => void;
 
 /** 重连进度(#494):attempt = 已排定/正在进行的第 n 次重连尝试(1 起),
  *  max = 放弃上限(退避次数耗尽即 gaveUp)。消费端 ConnectionBanner 显示「第 n/N 次」。 */
@@ -35,8 +36,8 @@ interface TimerLike {
 }
 
 export interface ReconnectingSocketOptions {
-  /** 完整 WS URL(含 query:room/seat/token)——升级换协议与拼参归调用方(lobby-api)。 */
-  url: string;
+  /** 仅首次拨号可使用主动归座地址，此后所有重拨都使用重连地址。 */
+  url: { initial: string; retry: string };
   /** socket 工厂(默认 new WebSocket;测试注入假实现断言建连次数)。 */
   socketFactory?: (url: string) => WebSocketLike;
   timer?: TimerLike;
@@ -51,7 +52,7 @@ export interface ReconnectingSocketOptions {
 const OPEN = 1; // WebSocket.OPEN(避免为读一个常量引入 DOM 类型依赖)
 
 export class ReconnectingSocket {
-  private readonly url: string;
+  private readonly url: ReconnectingSocketOptions["url"];
   private readonly socketFactory: (url: string) => WebSocketLike;
   private readonly timer: TimerLike;
   private readonly random: () => number;
@@ -69,7 +70,7 @@ export class ReconnectingSocket {
   private readonly messageCbs = new Set<(data: string) => void>();
   private readonly statusCbs = new Set<(status: SocketStatus) => void>();
   private readonly progressCbs = new Set<(p: ReconnectProgress) => void>();
-  private readonly errorCbs = new Set<() => void>();
+  private readonly errorCbs = new Set<SocketErrorListener>();
 
   constructor(opts: ReconnectingSocketOptions) {
     this.url = opts.url;
@@ -98,12 +99,13 @@ export class ReconnectingSocket {
 
   private spawn(): void {
     const generation = ++this.generation;
-    const ws = this.socketFactory(this.url);
+    const ws = this.socketFactory(generation === 1 ? this.url.initial : this.url.retry);
     this.ws = ws;
-    const current = () => !this.closedByUs && this.generation === generation && this.ws === ws;
+    // 升级被拒时，版本检查可能晚于 onclose 完成。直到下次拨号才让它失效。
+    const isLatestAttempt = () => !this.closedByUs && this.generation === generation;
+    const current = () => isLatestAttempt() && this.ws === ws;
     ws.onopen = () => {
       if (!current()) return;
-      this.reconnectAttempts = 0; // 连上即清零,下次断线从 base 重新起退避
       this.statusCbs.forEach((cb) => cb("open"));
     };
     ws.onmessage = (ev) => {
@@ -114,14 +116,18 @@ export class ReconnectingSocket {
     ws.onclose = () => {
       if (!current()) return;
       this.ws = null;
-      this.generation++;
       this.statusCbs.forEach((cb) => cb("closed"));
       this.scheduleReconnect();
     };
     ws.onerror = () => {
       if (!current()) return;
-      this.errorCbs.forEach((cb) => cb());
+      this.errorCbs.forEach((cb) => cb(isLatestAttempt));
     };
+  }
+
+  /** 由协议层在应用当前连接的大厅信息或对局摘要后确认。仅建连仍消耗重试次数。 */
+  markCalibrated(): void {
+    this.reconnectAttempts = 0;
   }
 
   /** 当前是否可发送(对应原 `ws && ws.readyState === WebSocket.OPEN` 守卫)。 */
@@ -145,14 +151,14 @@ export class ReconnectingSocket {
   }
 
   /** 订阅重连进度(#494):每次排定新一轮重连尝试(退避定时已挂)后回调,attempt 为
-   *  即将进行的尝试序号;连上(open)后的归零由宿主经 netStore 承担,本层不持 UI 态。 */
+   *  即将进行的尝试序号;校准后的进度清理由宿主经 netStore 承担。 */
   onProgress(cb: (p: ReconnectProgress) => void): () => void {
     this.progressCbs.add(cb);
     return () => this.progressCbs.delete(cb);
   }
 
   /** 原始 onerror 透传(重连尝试期间的 error 不打扰;仅正常在线时闪提示——判定归协议桥)。 */
-  onError(cb: () => void): () => void {
+  onError(cb: SocketErrorListener): () => void {
     this.errorCbs.add(cb);
     return () => this.errorCbs.delete(cb);
   }

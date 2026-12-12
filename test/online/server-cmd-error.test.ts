@@ -11,7 +11,7 @@
 // protocol-online 的 4281 保持历史 1 间隔——同 workspace 两测试同跑各占一口):
 // 并行 workspace 同跑慢池不撞口;显式 env DAFUNG_CMD_ERROR_PORT 最高优先可覆盖。
 import { version } from "../../package.json";
-import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
+import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, afterAll, beforeAll, spyOn } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -42,6 +42,7 @@ const PORT =
   process.env.DAFUNG_CMD_ERROR_PORT ||
   String(cmdErrorTestPort(basename(join(import.meta.dir, "..", ".."))));
 const BASE = `http://127.0.0.1:${PORT}`;
+const lobby = new LobbyApi(() => BASE, fetch, version);
 const skillOutOfPhase = {
   type: "useSkill",
   skillId: "huogong",
@@ -250,10 +251,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const roomId = created.roomId as string;
     const token = created.seatToken as string;
     expect(created.ok).toBe(true);
-    await post("/room/map", { roomId, seatToken: token, mapId: "guanzhong" });
-    const ws = await OnlineClient.connect(
-      `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=0&token=${token}&version=${version}`,
-    );
+    const ws = await OnlineClient.connect(lobby.wsUrl({ roomId, seatToken: token }, 0));
     const timeoutMs = 2_000;
     const receipt = (label: string) =>
       ws.waitFor<SubmissionResultMsg>(
@@ -264,6 +262,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
     try {
       expect((await ws.next(timeoutMs)).type).toBe("lobby");
+      const hostAuth = { roomId, seatToken: token, connectionToken: ws.connectionToken };
+      await lobby.pickMap(hostAuth, "guanzhong");
       ws.sendRaw('{"type":"cmd","cmd":{"type":"rollAndMove"},"requestId":5}');
       expect(
         await ws.waitFor((message) => message.type !== "lobby", "开局前旧帧拒绝", timeoutMs),
@@ -272,7 +272,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         error: "对局未开始",
       });
 
-      const started = await post("/room/start", { roomId, seatToken: token });
+      const started = await post("/room/start", hostAuth);
       expect(started).toEqual({ ok: true });
       const first = await ws.waitSnapshot(null, "开局摘要", timeoutMs);
       expect(first.currentSetupPlayerIndex).toBe(0);
@@ -354,7 +354,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const restored = readFileSync(live.archive, "utf8").trimEnd().split("\n");
     expect(restored.slice(0, live.log.length)).toEqual(live.log);
     const peer = await OnlineClient.connect(
-      `ws://127.0.0.1:${PORT}/ws?room=${expired.roomId}&seat=1&token=${expired.tokens[1]}&version=${version}`,
+      lobby.wsUrl({ roomId: expired.roomId, seatToken: expired.tokens[1] }, 1),
     );
     try {
       const snapshot = await peer.waitSnapshot(null, "过期归档对应房间的原座摘要", 2000);
@@ -374,7 +374,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
     const connect = (seat: number) =>
       OnlineClient.connect(
-        `ws://127.0.0.1:${PORT}/ws?room=${live.roomId}&seat=${seat}&token=${live.tokens[seat]}&version=${version}`,
+        lobby.wsUrl({ roomId: live.roomId, seatToken: live.tokens[seat] }, seat),
       );
     const peer = await connect(1);
     const other = await connect(2);
@@ -424,8 +424,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const created = await post("/room/new", { seats: 3, seed: 1488 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
-    const hostAuth = { roomId, seatToken: created.seatToken as string };
-    const tokens = [hostAuth.seatToken];
+    const tokens = [created.seatToken as string];
     for (const seat of [1, 2]) {
       const joined = await post("/room/join", { roomId });
       expect(joined).toMatchObject({ ok: true, seat });
@@ -444,9 +443,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
     });
     const connect = async (seat: number) => {
       const port = seat === 2 ? proxy.port : PORT;
-      const peer = await OnlineClient.connect(
-        `ws://127.0.0.1:${port}/ws?room=${roomId}&seat=${seat}&token=${tokens[seat]}&version=${version}`,
-      );
+      const api = new LobbyApi(() => `http://127.0.0.1:${port}`, fetch, version);
+      const peer = await OnlineClient.connect(api.wsUrl({ roomId, seatToken: tokens[seat] }, seat));
       peers.push(peer);
       return peer;
     };
@@ -454,8 +452,9 @@ describeSlow("server WS 命令回报与对局日志", () => {
       for (const seat of [0, 1, 2]) await connect(seat);
       const observer = peers[0];
       const actor = peers[2];
-      expect((await post("/room/map", { ...hostAuth, mapId: "guanzhong" })).ok).toBe(true);
-      expect((await post("/room/start", hostAuth)).ok).toBe(true);
+      const hostAuth = { roomId, seatToken: tokens[0], connectionToken: observer.connectionToken };
+      await lobby.pickMap(hostAuth, "guanzhong");
+      await lobby.startGame(hostAuth);
       for (let index = 0; index < 3; index++) {
         const setup = await actor.waitSnapshot(
           (s) => s.currentDraftIndex === index,
@@ -619,15 +618,10 @@ describeSlow("server WS 命令回报与对局日志", () => {
     const joined = await post("/room/join", { roomId });
     expect(joined.ok).toBe(true);
     const guestToken = joined.seatToken as string;
-    const hostAuth = { roomId, seatToken: hostToken };
-    expect((await post("/room/map", { ...hostAuth, mapId: "guanzhong" })).ok).toBe(true);
-    expect((await post("/room/start", hostAuth)).ok).toBe(true);
 
     const peers: OnlineClient[] = [];
     const connect = async (seat: number, token: string) => {
-      const peer = await OnlineClient.connect(
-        `ws://127.0.0.1:${PORT}/ws?room=${roomId}&seat=${seat}&token=${token}&version=${version}`,
-      );
+      const peer = await OnlineClient.connect(lobby.wsUrl({ roomId, seatToken: token }, seat));
       peers.push(peer);
       return peer;
     };
@@ -636,8 +630,10 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
     try {
       const host = await connect(0, hostToken);
-      const first = await host.next(2000, "首连整房摘要");
-      if (first.type !== "snapshot") throw new Error(`首帧不是整房摘要:${first.type}`);
+      const hostAuth = { roomId, seatToken: hostToken, connectionToken: host.connectionToken };
+      await lobby.pickMap(hostAuth, "guanzhong");
+      await lobby.startGame(hostAuth);
+      const first = await host.waitSnapshot(null, "开局整房摘要", 2000);
       expect(first.log[0]?.category).toBe("header");
       const guest = await connect(1, guestToken);
 
@@ -767,7 +763,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         reason: "原决策点已结束，请按当前步骤重新选择",
       });
 
-      expect((await post("/room/dismiss", hostAuth)).ok).toBe(true);
+      await lobby.dismissRoom(hostAuth);
       for (const peer of [host, reconnected]) {
         await peer.waitClosed(2000);
         expect(peer.frames.slice(-2)).toEqual([

@@ -4,10 +4,15 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap, type LoadedMap, type MapData } from "@dafung/core/engine/board-loader";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { OnlineController } from "@app/controllers/online";
+import type { OnlineController } from "@app/controllers/online";
 import { useGameStore } from "@app/store/gameStore";
 import { seatProgressOf } from "@dafung/core/room/seat-projection";
-import { seatSummary } from "../wiring/seat-summary";
+import {
+  openFirstSeat,
+  openingLobby,
+  openingSnapshot,
+  type FakeSocket,
+} from "./online-seat-socket";
 import { useNetStore } from "@app/store/netStore";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 
@@ -15,11 +20,6 @@ const GUANZHONG: { map: LoadedMap; data: MapData } = {
   map: loadMap(guanzhongData),
   data: guanzhongData as unknown as MapData,
 };
-
-interface TestAccess {
-  onMessage(msg: unknown): void;
-  connectionStatus: "calibrating";
-}
 
 /** 三座房开局期事件批:bot(座位 2)先行代选都城长安——开局 flush 首个 events 消息
  *  的形状(服务器 beginCapitalSelection 后 driveBots 立即代选,capitalSelected 是开局首事件)。 */
@@ -70,9 +70,9 @@ function startAuthority(): GameEngine {
 describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
   let controller: OnlineController;
 
-  beforeEach(() => {
-    controller = new OnlineController(GUANZHONG.map, "guanzhong");
-    controller.seat = 0;
+  let socket: FakeSocket;
+  beforeEach(async () => {
+    ({ controller, socket } = await openFirstSeat(GUANZHONG.map));
   });
 
   afterEach(() => {
@@ -82,47 +82,36 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
   });
 
   it("开局批先到时保持大厅空态，首份摘要发布实际三席", () => {
-    const c = controller;
-    const x = c as unknown as TestAccess;
-    expect(c.seatSnapshot).toBeNull();
+    expect(controller.seatSnapshot).toBeNull();
 
     const authority = startAuthority();
-    x.connectionStatus = "calibrating";
-    x.onMessage({
-      type: "lobby",
-      roomId: "TEST",
-      host: 0,
-      started: false,
-      mapId: "guanzhong",
-      seatCount: 3,
-      seats: [],
-    });
+    socket.receive(openingLobby("guanzhong"));
     expect(() =>
-      x.onMessage({
+      socket.receive({
         type: "events",
         decisionPoint: null,
         progress: seatProgressOf(authority),
         events: firstBatchCapitalSelected(),
       }),
     ).not.toThrow();
-    expect(c.seatSnapshot).toBeNull();
+    expect(controller.seatSnapshot).toBeNull();
     expect(useGameStore.getState().seatView).toBeNull();
     expect(useNetStore.getState().lastEvents).toEqual(firstBatchCapitalSelected());
 
     // 同 flush 的校准快照紧随:水合即状态(3 座 + bot 已定都)
-    x.onMessage(seatSummary(authority, 0));
-    expect(c.seatSnapshot?.players).toHaveLength(3);
-    expect(c.seatSnapshot?.players[2].capitalIndex).toBe(authority.players[2].capitalIndex);
+    socket.receive(openingSnapshot(authority));
+    expect(controller.seatSnapshot?.players).toHaveLength(3);
+    expect(controller.seatSnapshot?.players[2].capitalIndex).toBe(
+      authority.players[2].capitalIndex,
+    );
   });
 
   it("水合后的 events 批照常折叠(门只开在水合前)", () => {
-    const c = controller;
-    const x = c as unknown as TestAccess;
     const authority = startAuthority();
-    x.onMessage(seatSummary(authority, 0));
+    socket.receive(openingSnapshot(authority));
     // 第二位真人落子，事件批直接折扣款与入册。
     expect(() =>
-      x.onMessage({
+      socket.receive({
         type: "events",
         decisionPoint: null,
         progress: seatProgressOf(authority),
@@ -147,6 +136,6 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
         ],
       }),
     ).not.toThrow();
-    expect(c.seatSnapshot?.players[0].capitalIndex).toBe(3);
+    expect(controller.seatSnapshot?.players[0].capitalIndex).toBe(3);
   });
 });

@@ -5,6 +5,7 @@ import { setController } from "@app/controllers/registry";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
+import { readConnectionAuthorization } from "@dafung/core/protocol/lobby-api";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import type {
@@ -52,6 +53,7 @@ let controller: OnlineController | null = new OnlineController(
       urls.push(url);
       socket.addEventListener("message", (message) => {
         const data = JSON.parse(String(message.data)) as ServerMsg;
+        if (readConnectionAuthorization(data) !== null) return;
         receivedTypes.push(data.type);
         if (data.type === "events") events.push(...data.events);
         if (data.type === "error") errors.push(data.error);
@@ -159,6 +161,9 @@ async function execute(operation: DualClientOperation): Promise<void> {
       return;
     case "startGame":
       await controller.startGame();
+      return;
+    case "dismissRoom":
+      await controller.dismissRoom();
       return;
     case "pickCapital": {
       if (

@@ -1,5 +1,5 @@
 import { version } from "../../package.json";
-import { LOBBY_VERSION_HEADER } from "@dafung/core/protocol/lobby-api";
+import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,10 +127,12 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
       seatToken: string;
     }>(server.url, "/room/new", { seats: 2, bot: "1", seed: 2 });
     const credentials = { roomId, seatToken };
-    await json(server.url, "/room/map", { ...credentials, mapId: "zhongyuan" });
-    await json(server.url, "/room/start", credentials);
-    const wsPath = `/ws?room=${roomId}&seat=${seat}&token=${seatToken}&version=${version}`;
-    client = await OnlineClient.connect(server.url.replace(/^http:/, "ws:") + wsPath);
+    const id = crypto.randomUUID();
+    const lobby = new LobbyApi(() => server!.url, fetch, version);
+    client = await OnlineClient.connect(lobby.wsUrl(credentials, seat, { claim: id }));
+    const authorization = { ...credentials, connectionToken: client.connectionToken };
+    await lobby.pickMap(authorization, "zhongyuan");
+    await lobby.startGame(authorization);
     const before = await client.waitSnapshot(
       (snapshot) => snapshot.currentSetupPlayerIndex === seat,
       "房主选都",
@@ -142,8 +144,9 @@ test("解包后独立运行 HTTP 大厅和 WebSocket，同版本重启后持原�
 
     server = await startServer(unpacked, runtime);
     expect(await json(server.url, "/health")).toMatchObject({ rooms: 1 });
-    client = await OnlineClient.connect(server.url.replace(/^http:/, "ws:") + wsPath);
+    client = await OnlineClient.connect(lobby.wsUrl(credentials, seat, { resume: id }));
     const restored = await client.waitSnapshot(null, "原座恢复摘要", 2000);
+    await expect(lobby.dismissRoom(authorization)).rejects.toMatchObject({ status: 401 });
     expect(restored).toMatchObject({
       roomId,
       mapId: "zhongyuan",

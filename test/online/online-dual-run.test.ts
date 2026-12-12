@@ -1,5 +1,5 @@
 import { version } from "../../package.json";
-import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
+import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import type { HeldSkill } from "@dafung/core/engine/held-skills";
 // 双端对跑(ADR-0065):每端独立 Bun 子进程,各装配生产
 // OnlineController + gameStore/netStore,经生产 ReconnectingSocket 的真 WebSocket
@@ -24,6 +24,7 @@ import type { MovePath } from "@dafung/core/engine/board";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { NetSeatMeta } from "@app/store/netStore";
+import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { DualClientProcess } from "./dual-client-process";
@@ -40,7 +41,6 @@ function setEnv(key: string, value: string | undefined): void {
   else process.env[key] = value;
 }
 let roomId = "";
-let hostToken = "";
 
 // 公共字段在双方座位摘要及游戏状态中应一致。
 interface PlayerRowLike {
@@ -129,18 +129,6 @@ function snapshotProjection(s: SeatSnapshot): PublicProjection {
 const sameProjection = (x: PublicProjection | null, y: PublicProjection | null): boolean =>
   JSON.stringify(x) === JSON.stringify(y);
 
-async function dismissCurrentRoom(why: string): Promise<void> {
-  if (roomId === "" || hostToken === "") return;
-  const res = await fetch(`${serverBase}/room/dismiss`, {
-    method: "POST",
-    headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: version },
-    body: JSON.stringify({ roomId, seatToken: hostToken }),
-  });
-  expect(res.ok, `解散房间失败(${why};HTTP ${res.status}):${await res.text()}`).toBe(true);
-  roomId = "";
-  hostToken = "";
-}
-
 type ClientPair = [DualClientObservation, DualClientObservation];
 interface IsolatedPair {
   clients: [DualClientProcess, DualClientProcess];
@@ -184,7 +172,8 @@ async function withIsolatedPair(
     await body({ clients, read, wait });
   } finally {
     try {
-      await dismissCurrentRoom("隔离恢复/应答例收摊");
+      if (roomId !== "") await clients[0].request({ kind: "dismissRoom" });
+      roomId = "";
     } finally {
       await closeClients();
     }
@@ -206,7 +195,6 @@ async function startIsolatedPair(
   });
   if (created.credentials === null) throw new Error("host 建房未返回凭证");
   roomId = created.credentials.roomId;
-  hostToken = created.credentials.seatToken;
   await guest.request({ kind: "joinRoom", roomId });
   await pair.wait("两端各自大厅校准", (views) =>
     views.every(
@@ -340,9 +328,8 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
 
   afterAll(async () => {
     try {
-      await dismissCurrentRoom("suite 收摊");
+      await serverMod?.engineServer.stop(true);
     } finally {
-      serverMod?.engineServer.stop(true);
       for (const [key, value] of savedEnv) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -370,76 +357,77 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       }
     };
     const first = await create("魏");
-    const url = lobby.wsUrl(first, first.seat);
-    const previous = await OnlineClient.connect(url);
-    const socket = await OnlineClient.connect(url);
+    const id = crypto.randomUUID();
+    const previous = await OnlineClient.connect(lobby.wsUrl(first, first.seat, { claim: id }));
+    await previous.waitFor((msg) => msg.type === "lobby", "首次归座", 2000);
+    const beforeResume = {
+      roomId: first.roomId,
+      seatToken: first.seatToken,
+      connectionToken: previous.connectionToken,
+    };
+    // 同一端恢复也必须重新取得管理授权。
+    const recovered = await OnlineClient.connect(lobby.wsUrl(first, first.seat, { resume: id }));
+    await recovered.waitFor((msg) => msg.type === "lobby", "原端闪断恢复", 2000);
+    await previous.waitClosed(2000);
+    expect(previous.frames.at(-1)).toEqual({ type: "replaced" });
+    await expect(lobby.dismissRoom(beforeResume)).rejects.toMatchObject({ status: 401 });
+    const socket = await OnlineClient.connect(lobby.wsUrl(first, first.seat));
     await socket.waitFor((msg) => msg.type === "lobby", "新连接已归座", 2000);
-    await lobby.dismissRoom(first);
+    await recovered.waitClosed(2000);
+    const late = await OnlineClient.connect(lobby.wsUrl(first, first.seat, { resume: id }));
+    expect(await late.next(2000)).toEqual({ type: "replaced" });
+    await late.waitClosed(2000);
+    const previousAuth = {
+      roomId: first.roomId,
+      seatToken: first.seatToken,
+      connectionToken: socket.connectionToken,
+    };
+    await lobby.dismissRoom(previousAuth);
     await socket.waitClosed(2000);
+    expect(socket.frames.at(-1)).toMatchObject({ type: "dismissed" });
     const next = await create("吴");
+    let nextHost: HeadlessLobby | undefined;
     try {
       expect(next.roomId).toBe(first.roomId);
       // 同席重连替代了旧连接。其迟到命令不得写入复用房间码的新房间。
-      previous.sendSubmission(
-        {
-          roomId: first.roomId,
-          seat: first.seat,
-          submissionId: "迟到托管",
-          decisionPoint: "原房间授权",
-          cmd: { type: "setAutoPilot", on: true },
-        },
-        1,
-      );
-      const reply = await previous.waitFor(
-        (msg) => msg.type === "error" || msg.type === "submissionResult",
-        "拒绝旧连接",
-        2000,
-      );
-      expect(reply).toMatchObject({ type: "error", requestId: 1 });
+      expect(() =>
+        previous.sendSubmission(
+          {
+            roomId: first.roomId,
+            seat: first.seat,
+            submissionId: "迟到托管",
+            decisionPoint: "原房间授权",
+            cmd: { type: "setAutoPilot", on: true },
+          },
+          1,
+        ),
+      ).toThrow("连接已不在开放态");
+      await expect(
+        OnlineClient.connect(lobby.wsUrl(first, first.seat, { resume: id })),
+      ).rejects.toThrow("WS 建连失败");
+      const saved = JSON.parse(readFileSync(join(tmpDir!, "rooms", `${next.roomId}.json`), "utf8"));
+      expect(saved.submissions.entries).toEqual([]);
       const debug = await fetch(`${serverBase}/room/debug?room=${next.roomId}`);
       expect(await debug.json()).toMatchObject({ events: [{ ev: "room-new", guohao: "吴" }] });
+      nextHost = await HeadlessLobby.reconnect(serverBase, next);
+      await expect(lobby.dismissRoom(previousAuth)).rejects.toMatchObject({ status: 401 });
+      await nextHost.dismissRoom();
     } finally {
-      previous.close();
-      await lobby.dismissRoom(next);
+      nextHost?.close();
     }
   });
 
   it("两个无界面玩家从真房本席选项定都，双席观察各自起点与满防", async () => {
-    async function post(path: string, body: unknown) {
-      const res = await fetch(`${serverBase}${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: version },
-        body: JSON.stringify(body),
-      });
-      const reply = (await res.json()) as {
-        ok: true;
-        roomId: string;
-        seat: number;
-        seatToken: string;
-      };
-      expect(reply.ok).toBe(true);
-      return reply;
-    }
-    const host = await post("/room/new", { seats: 2, seed: 1 });
-    roomId = host.roomId;
-    hostToken = host.seatToken;
+    const host = await HeadlessLobby.createRoom(serverBase, { seats: 2, seed: 1 });
+    const { roomId } = host.room;
     const players = [new HeadlessPlayer(roomId, 0), new HeadlessPlayer(roomId, 1)];
-    const sockets: OnlineClient[] = [];
+    let guest: HeadlessLobby | undefined;
     try {
-      const guest = await post("/room/join", { roomId });
-      await post("/room/map", { roomId, seatToken: hostToken, mapId: "guanzhong" });
-      await post("/room/start", { roomId, seatToken: hostToken });
-      for (const { seat, seatToken } of [host, guest]) {
-        const url = new URL("/ws", serverBase.replace(/^http/, "ws"));
-        url.search = new URLSearchParams({
-          room: roomId,
-          seat: String(seat),
-          token: seatToken,
-          version,
-        }).toString();
-        sockets[seat] = await OnlineClient.connect(url.toString());
-        await players[seat].connect(sockets[seat]);
-      }
+      guest = await HeadlessLobby.joinRoom(serverBase, roomId);
+      await host.pickMap("guanzhong");
+      await host.startGame();
+      const sockets = [host.connection, guest.connection];
+      for (const player of players) await player.connect(sockets[player.seat]);
 
       const capitals: number[] = [];
       for (let draft = 0; draft < 2; draft++) {
@@ -497,9 +485,11 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       }
     } finally {
       try {
-        await dismissCurrentRoom("无界面选都例收摊");
+        await host.dismissRoom();
       } finally {
         for (const player of players) player.close();
+        host.close();
+        guest?.close();
       }
     }
   });
@@ -513,7 +503,6 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       const created = await a.request({ kind: "createRoom", seats: 2, seed: 1 });
       if (created.credentials === null) throw new Error("host 建房未返回凭证");
       roomId = created.credentials.roomId;
-      hostToken = created.credentials.seatToken;
       await b.request({ kind: "joinRoom", roomId });
       const lobby = await wait("双方各自 store 入座并在线", (pair) =>
         pair.every(
@@ -664,8 +653,11 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         ),
       );
       assertLocalSeats(views);
-      expect(views[1].wire.urls).toEqual([originalUrl, originalUrl]);
+      expect(views[1].wire.urls).toHaveLength(2);
       const recoveredUrl = new URL(views[1].wire.urls[1]!);
+      expect(recoveredUrl.searchParams.get("resume")).toBe(
+        new URL(originalUrl).searchParams.get("claim"),
+      );
       expect(recoveredUrl.searchParams.get("room")).toBe(originalCredentials.roomId);
       expect(recoveredUrl.searchParams.get("seat")).toBe("1");
       expect(recoveredUrl.searchParams.get("token")).toBe(originalCredentials.seatToken);
@@ -744,7 +736,10 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
       );
       assertLocalSeats(views);
       expect(views[0].wire.urls).toHaveLength(1);
-      expect(views[1].wire.urls).toEqual([originalUrl, originalUrl]);
+      expect(views[1].wire.urls).toHaveLength(2);
+      expect(new URL(views[1].wire.urls[1]).searchParams.get("resume")).toBe(
+        new URL(originalUrl).searchParams.get("claim"),
+      );
       expect(views[1].wire.readyStates).toEqual([WebSocket.CLOSED, WebSocket.OPEN]);
       expect(views[1].wire.retryPending).toBe(0);
       expect(views[1].net.reconnect).toBeNull();

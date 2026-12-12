@@ -47,24 +47,24 @@ test("房主调整指定电脑席位，来宾同步占席变化后可加入释�
   try {
     const { roomId } = host.room;
     guest = await HeadlessLobby.joinRoom(serverBase, roomId);
-    await expect(api.setBotSeat(guest.room, 2, true)).rejects.toMatchObject({ status: 403 });
-    await expect(api.setBotSeat(host.room, 1, true)).rejects.toMatchObject({ status: 409 });
+    await expect(guest.setBotSeat(2, true)).rejects.toMatchObject({ status: 403 });
+    await expect(host.setBotSeat(1, true)).rejects.toMatchObject({ status: 409 });
 
-    await api.setBotSeat(host.room, 2, true);
+    await host.setBotSeat(2, true);
     const filled = await guest.waitForLobby((room) => room.seats[2].kind === "bot");
     expect(filled.seats[2]).toMatchObject({ taken: true, online: false });
     expect((await api.joinRoom(roomId)).seat).toBe(3);
-    await expect(api.setBotSeat(host.room, 3, true)).rejects.toMatchObject({ status: 409 });
+    await expect(host.setBotSeat(3, true)).rejects.toMatchObject({ status: 409 });
     await expect(api.joinRoom(roomId)).rejects.toMatchObject({ status: 409 });
 
-    await api.setBotSeat(host.room, 2, false);
+    await host.setBotSeat(2, false);
     await guest.waitForLobby(
       (room) => room.seats[3].taken && room.seats[2].kind === "human" && !room.seats[2].taken,
     );
     expect((await api.joinRoom(roomId)).seat).toBe(2);
     await host.pickMap("guanzhong");
     await host.startGame();
-    await expect(api.setBotSeat(host.room, 2, false)).rejects.toMatchObject({ status: 409 });
+    await expect(host.setBotSeat(2, false)).rejects.toMatchObject({ status: 409 });
   } finally {
     host.close();
     guest?.close();
@@ -159,6 +159,44 @@ test("原座凭证有效时仍拒绝不同版本的 WebSocket", async () => {
     } finally {
       host.close();
     }
+  }
+});
+
+test("安卓漏收替换通知，已排队的自动重连不挤走无界面玩家，明确取回后才换座", async () => {
+  const host = await HeadlessLobby.createRoom(serverBase, { seats: 2, seed: 1 });
+  const { roomId } = host.room;
+  const android = new DualClientProcess("安卓来宾", serverBase, "held");
+  let next: HeadlessLobby | undefined;
+  try {
+    const { credentials, seat } = await android.request({ kind: "joinRoom", roomId });
+    await host.pickMap("guanzhong");
+    await host.startGame();
+    await waitForAndroid(android, (v) => v.hydrated, "选都摘要");
+    await android.request({ kind: "closeSocket" });
+    await waitForAndroid(android, (v) => v.wire.retryPending === 1, "排队重连");
+    next = await HeadlessLobby.reconnect(serverBase, { ...credentials!, seat });
+    const player = new HeadlessPlayer(roomId, seat);
+    await player.connect(next.connection);
+    await android.request({ kind: "advanceReconnect" });
+    const stopped = await waitForAndroid(
+      android,
+      (v) => v.net.connection === "failed" || v.sessionReady,
+      "重连结果",
+    );
+    expect(stopped.net.connectionFailure).toContain("其他设备");
+    expect(stopped.wire.retryPending).toBe(0);
+    expect(player.act({ type: "setAutoPilot", on: true })).toEqual({ status: "submitted" });
+    await player.readUntil((m) => m.type === "submissionResult", "托管回执");
+    await android.request({ kind: "reconnect" });
+    const taken = await waitForAndroid(android, (v) => v.sessionReady, "主动取回原座");
+    expect(taken.net.seats[seat]).toMatchObject({ online: true, autoPilot: true });
+    await next.connection.waitClosed(WAIT_MS);
+    expect(player.connectionFailure).toContain("其他设备");
+    expect(player.view.autopilotInteractive).toBe(false);
+  } finally {
+    next?.close();
+    await android.close();
+    host.close();
   }
 });
 
@@ -330,7 +368,10 @@ test("安卓与无界面原座恢复已确认选都和托管，移交后的房�
     );
     expect(opening.wire.urls).toHaveLength(1);
     const [originalUrl] = opening.wire.urls;
-    expect(recovered.wire.urls).toEqual([originalUrl, originalUrl]);
+    expect(recovered.wire.urls).toHaveLength(2);
+    expect(new URL(recovered.wire.urls[1]).searchParams.get("resume")).toBe(
+      new URL(originalUrl).searchParams.get("claim"),
+    );
     expect(recovered.net).toMatchObject({ roomId, mySeat: 2 });
     expect(recovered.net.seats[2].autoPilot).toBe(true);
     expect(recovered.game.snapshot).toMatchObject({
@@ -341,13 +382,18 @@ test("安卓与无界面原座恢复已确认选都和托管，移交后的房�
     await android.request({ kind: "setAutoPilot", on: false });
     await waitForAndroid(android, (view) => !view.net.seats[2].autoPilot, "安卓收回原座");
 
+    const closed = { roomId, seatToken, connectionToken: host.connection.connectionToken };
     host.close();
+    await expect(host.dismissRoom()).rejects.toThrow("本席连接未就绪");
     const transferred = (room: WireRoomFields) => room.host === 1 && !room.seats[seat].online;
     const [newHost] = await Promise.all([
       guest.connection.waitSnapshot(transferred, "原房主离线后向最低在线席移交", WAIT_MS),
       waitForAndroid(android, (view) => transferred(view.net), "安卓收到房主移交"),
     ]);
     expect(newHost.seats[seat]).toMatchObject({ taken: true, autoPilot: true });
+    await expect(
+      new LobbyApi(() => serverBase, fetch, version).dismissRoom(closed),
+    ).rejects.toMatchObject({ status: 401 });
 
     restored = await HeadlessLobby.reconnect(serverBase, { roomId, seat, seatToken });
     const player = new HeadlessPlayer(roomId, seat);
