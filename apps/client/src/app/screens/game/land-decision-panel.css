@@ -118,6 +118,26 @@
   color: color-mix(in srgb, var(--color-danger) 50%, var(--color-bg-deep));
 }
 
+/* 矮横屏内优先露出三笔金额，数据表仍可在正文中展开和滚动。 */
+@container match-panel (height < 310px) {
+  .land-decision-body {
+    padding-block: 2px;
+  }
+
+  .land-decision-purchase .land-decision-numbers {
+    gap: 3px;
+  }
+
+  .land-decision-purchase .land-decision-numbers > div {
+    min-block-size: 28px;
+    padding-block: 1px;
+  }
+
+  .land-decision-purchase .land-decision-numbers > div:nth-child(2) {
+    min-block-size: 30px;
+  }
+}
+
 .land-decision-comparison {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

@@ -1,35 +1,49 @@
 // 席位格用跨快照现金差值显示上浮金额，动画时长取 --dur-fx。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Motion } from "@dafung/core/engine/theme";
+import { useFxStore } from "@app/fx/fxStore";
 
 /** 一条浮标:跨快照差值 + 自增 id(列表 key 与定时移除用)。 */
 interface DeltaFloat {
   id: number;
   delta: number;
+  still: boolean;
 }
 
 /**
  * 跨快照数值差值浮标:传入被展示的数值(null = 暂无数据,重置基准不浮)。
  * 值变化 → 生成一条 {id, delta},1.25s 后自行出列;hook 完全自持,调用方只渲染。
  */
-export function useDeltaFloat(value: number | null, receipt: number | null): DeltaFloat[] {
-  const prevRef = useRef<number | null>(null);
+export function useDeltaFloat(
+  value: number | null,
+  receipt: number | null,
+  reduced: boolean,
+): DeltaFloat[] {
+  const baseline = useFxStore((s) => s.cashBaselineId);
+  const prevRef = useRef({ baseline, value });
   const idRef = useRef(0);
   const [floats, setFloats] = useState<DeltaFloat[]>([]);
-  useEffect(() => {
-    if (value == null) {
-      prevRef.current = null;
+  useLayoutEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = { baseline, value };
+    if (value === null || prev.baseline !== baseline) {
+      setFloats((current) => (current.length === 0 ? current : []));
       return;
     }
-    const prev = prevRef.current;
-    prevRef.current = value;
-    if (prev == null || prev === value) return;
+    if (prev.value === null || prev.value === value) {
+      // 保留当前收支。关闭减动后只让下一笔新收支起动。
+      if (reduced)
+        setFloats((current) =>
+          current.length === 0 || current[0].still ? current : [{ ...current[0], still: true }],
+        );
+      return;
+    }
     // 单独显示本次归账实收，避免把另一次都城失守或得银技能抵进同一拨。
-    const delta = receipt === null ? value - prev : receipt;
+    const delta = receipt === null ? value - prev.value : receipt;
     if (delta === 0) return;
     const id = ++idRef.current;
-    setFloats([{ id, delta }]);
-  }, [value, receipt]);
+    setFloats([{ id, delta, still: reduced }]);
+  }, [value, receipt, baseline, reduced]);
   useEffect(() => {
     if (floats.length === 0) return;
     const timer = setTimeout(() => {
@@ -40,7 +54,7 @@ export function useDeltaFloat(value: number | null, receipt: number | null): Del
   return floats;
 }
 
-/** 浮标锚定在现金金额右上，入账用现金色，出账用朱砂。 */
+/** 浮标占席位格内独立一行，入账用现金色，出账用朱砂。 */
 export function DeltaFloats({
   floats,
   fmt,
@@ -53,11 +67,9 @@ export function DeltaFloats({
       {floats.map((f) => (
         <span
           key={f.id}
+          data-still={f.still || undefined}
           aria-hidden="true"
-          className={
-            "game-cash-float pointer-events-none absolute -top-2 right-0 font-brush text-sm " +
-            (f.delta > 0 ? "text-attr-cash" : "text-danger")
-          }
+          className={"game-cash-float " + (f.delta > 0 ? "text-attr-cash" : "text-danger")}
         >
           {fmt(f.delta)}
         </span>

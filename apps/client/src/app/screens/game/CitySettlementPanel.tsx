@@ -1,4 +1,5 @@
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
+import { cityDamageComparison, cityLevelReading } from "@app/fx/city-settlement";
 import type {
   BankruptcySettlement,
   CitySettlementReadout,
@@ -26,7 +27,8 @@ function ReceiptAmount({ amount }: { amount: number }) {
 
 function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard }) {
   const city = board.cities[row.tileIndex];
-  const { holding, cash } = row;
+  const { holding, previous, cash, conquest } = row;
+  const source = row.actorSeat === null ? null : board.seats[row.actorSeat].guohao;
   const owner = holding == null ? null : { ...board.seats[holding.seat], ...holding };
   return (
     <div className="city-settlement-row">
@@ -37,9 +39,21 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
         <p>
           {city.tile.name} · {row.change}
         </p>
+        {conquest && (
+          <p>
+            {board.seats[conquest.formerOwner].guohao} 防 {conquest.previousDefense}→0
+            {source !== null && row.actorSeat !== holding?.seat && ` · ${source}最后一击`}
+            {conquest.decision && owner && (
+              <> · 累计伤害 {cityDamageComparison(conquest.decision, owner.guohao, source)}</>
+            )}
+          </p>
+        )}
         {owner !== null && (
           <p className="city-settlement-bonus">
-            {owner.guohao} · {owner.level} 级 · 防御 {owner.defense}/{fullDefenseOf(owner.level)}
+            {owner.guohao} ·{" "}
+            {previous
+              ? `${cityLevelReading(previous.level, previous.defense)}${previous.level > owner.level ? " → 0" : ""} → ${cityLevelReading(owner.level, owner.defense)}`
+              : `${owner.level} 级 · 防御 ${owner.defense}/${fullDefenseOf(owner.level)}`}
             {owner.shield !== undefined && ` · 护盾 ${owner.shield.points}`}
           </p>
         )}

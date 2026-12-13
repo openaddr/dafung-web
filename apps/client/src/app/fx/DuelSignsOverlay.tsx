@@ -3,8 +3,9 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
 import { pindianValue, type PindianRoll } from "@dafung/core/engine/pindian";
-import { playerColor, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { TESTIDS } from "@app/screens/game/testids";
+import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { getAudio } from "./audio";
 import { useFxStore } from "./fxStore";
 import { isBlowout, type DuelSignsEvent, type DuelSide } from "./presentation";
@@ -51,11 +52,17 @@ interface SignHandle {
  *  写 face.textContent 不触墨旋。 */
 function buildSign(side: DuelSide): SignHandle {
   const root = document.createElement("div");
-  root.className = "duel-sign"; // 幕启虚位基态(半透立起、字面缺席,fx.css)
+  root.className = "duel-sign";
   root.setAttribute("data-testid", TESTIDS.duelSign(side.seat));
-  root.style.setProperty("--player-color", rgba(playerColor(side.colorIndex)));
+  // 摇签轮换的字是虚影，读屏只在真面和加点实际出现时更新。
+  root.setAttribute("role", "img");
+  root.setAttribute("aria-label", `${side.guohao}，待开签`);
+  const { fill, ink } = playerSealPaint(side.colorIndex);
+  root.style.setProperty("--player-color", rgba(fill));
+  root.style.setProperty("--player-ink", rgba(ink));
   const surface = document.createElement("div");
   surface.className = "duel-sign-surface";
+  surface.setAttribute("aria-hidden", "true");
   surface.innerHTML = `
     <svg class="duel-sign-grain" viewBox="-70 -86 140 172" preserveAspectRatio="none"
          aria-hidden="true" focusable="false">
@@ -139,21 +146,25 @@ function startShaking(sign: SignHandle): () => void {
   };
 }
 
+function revealRoll({ root, face, side: { guohao, roll } }: SignHandle): void {
+  face.textContent = SIGN_FACES[roll - 1];
+  root.setAttribute("aria-label", `${guohao}，原骰 ${roll} 点`);
+}
+
 /** 落定:真面 outBack 钤落 + diceLand 音(音画同拍,同掷骰签面落定口径);蓄势位移
  *  (#746 条目 2)同拍松开,transition 80ms 回中与钤落弹跳叠合——落锤把蓄势吃掉。 */
 function landSign(sign: SignHandle): void {
   sign.root.classList.remove("duel-sign-shaking", "duel-sign-windup");
   sign.root.classList.add("duel-sign-land");
   sign.root.style.animationDuration = `${DUEL.landMs}ms`; // #849 棒3:keyframe 只管形,钤落弧时长随通道缩放
-  sign.face.textContent = SIGN_FACES[sign.side.roll - 1];
+  revealRoll(sign);
   getAudio().play("diceLand");
 }
 
 /** 判词只在签身与落印处强调。旁观与平局共用中性磬声。 */
 function applyVerdict(
   ev: DuelSignsEvent,
-  signs: SignHandle[],
-  seal: HTMLDivElement,
+  { signs, seal, status }: ReturnType<typeof setRound>,
   overlay: HTMLDivElement,
 ): void {
   // 大胜看最高点与次高点的差值。同点重掷时低于最高点的签面沉暗。
@@ -167,15 +178,18 @@ function applyVerdict(
     seal.textContent = "平";
   } else seal.dataset.verdict = "win";
 
+  const leaders: string[] = [];
   for (const sign of signs) {
     const { roll, bonus } = sign.side;
     if (sign.side.seat === ev.winnerSeat) {
       sign.root.classList.add("duel-sign-win");
+      status.textContent = `${sign.side.guohao}获胜`;
       if (blowout) addBlowoutStroke(sign.root);
     } else if (pindianValue(roll, bonus) < highest) {
       sign.root.classList.add("duel-sign-dim");
-    }
+    } else leaders.push(sign.side.guohao);
   }
+  if (ev.winnerSeat === null) status.textContent = `平局，${leaders.join("、")}重掷`;
   const mySeat = ev.forVictory?.selfSeat;
   const self = signs.find((s) => s.side.seat === mySeat);
   if (self != null) {
@@ -216,17 +230,22 @@ function setRound(overlay: HTMLDivElement, sides: DuelSide[]) {
   const seal = document.createElement("div");
   seal.className = "duel-seal duel-seal-slam";
   seal.setAttribute("data-testid", TESTIDS.duelVerdict);
+  seal.setAttribute("aria-hidden", "true");
   seal.dataset.verdict = "pending";
   seal.textContent = "拼";
+  const status = document.createElement("span");
+  status.className = "sr-only";
+  status.setAttribute("role", "status");
+  status.textContent = "拼点";
   const signs = sides.map(buildSign);
   row.append(...signs.map(({ root }) => root));
-  overlay.replaceChildren(seal, row);
-  return { signs, seal };
+  overlay.replaceChildren(seal, row, status);
+  return { signs, seal, status };
 }
 
 function showRoll(sign: SignHandle): void {
   sign.root.classList.add("duel-sign-open");
-  sign.face.textContent = SIGN_FACES[sign.side.roll - 1];
+  revealRoll(sign);
 }
 
 /** 窗内只展示本轮已公开的原骰。重连也由活窗直接还原，不起摇、不提示旧判词。 */
@@ -256,7 +275,7 @@ export function AwaitingDuel({
 async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
   // 后一轮活窗已占用沙盘时，前一轮直接留在签下。主动查阅与静态终榜同样直读回执。
   if (ev.forVictory !== undefined && !useFxStore.getState().pendingDuels.includes(ev)) return;
-  if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (document.hidden || prefersReducedMotion()) {
     finishDuelSigns();
     return;
   }
@@ -267,9 +286,13 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
   }
   const curtain = active;
   const { overlay } = curtain;
-  const { signs, seal } = setRound(overlay, ev.sides);
-  overlay.style.animationDuration = `${DUEL.curtainMs}ms`;
-  const shakeMs = ev.forVictory?.shown ? 0 : repeat ? DUEL.rerollShakeMs : DUEL.shakeMs;
+  const round = setRound(overlay, ev.sides);
+  const { signs } = round;
+  // 已在响应窗亮过原骰，换幕首帧沿用公开读数，实际加点仍等落定拍。
+  const shown = ev.forVictory?.shown;
+  if (!repeat) overlay.style.animationDuration = shown ? "0ms" : `${DUEL.curtainMs}ms`;
+  if (shown) signs.forEach(showRoll);
+  const shakeMs = shown ? 0 : repeat ? DUEL.rerollShakeMs : DUEL.shakeMs;
   let stopShakers: (() => void)[] = [];
   let keepCurtain = false;
   try {
@@ -285,14 +308,12 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
       stopShakers = signs.map(startShaking);
       if (!(await hold(curtain, shakeMs))) return;
     }
-    for (const [i, sign] of signs.entries()) {
-      if (ev.forVictory?.shown) {
-        showRoll(sign);
-        continue;
+    if (!shown) {
+      for (const [i, sign] of signs.entries()) {
+        if (i > 0 && !(await hold(curtain, DUEL.clackGapMs))) return;
+        if (shakeMs > 0) stopShakers[i]();
+        landSign(sign);
       }
-      if (i > 0 && !(await hold(curtain, DUEL.clackGapMs))) return;
-      if (shakeMs > 0) stopShakers[i]();
-      landSign(sign);
     }
     // 原骰落定后才填加点。无加点时保留原来的判词节拍。
     const adjusted = signs.filter(({ side }) => side.bonus !== undefined);
@@ -300,17 +321,24 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
       if (!(await hold(curtain, DUEL.landMs))) return;
       for (const {
         face,
-        side: { roll, bonus },
+        root,
+        side: { guohao, roll, bonus },
       } of adjusted) {
         const tally = document.createElement("span");
         tally.className = "duel-sign-bonus";
-        tally.textContent = `+${bonus} = ${pindianValue(roll, bonus)}`;
-        face.append(tally);
+        const points = pindianValue(roll, bonus);
+        tally.textContent = `+${bonus} = ${points}`;
+        root.setAttribute(
+          "aria-label",
+          `${guohao}，原骰 ${roll} 点，加 ${bonus}，拼点值 ${points} 点`,
+        );
+        // 加点留在签底，大胜回弹只放大骰面。
+        face.after(tally);
       }
     }
     const untilVerdict = adjusted.length > 0 ? DUEL.verdictMs - DUEL.landMs : DUEL.verdictMs;
     if (!(await hold(curtain, untilVerdict))) return;
-    applyVerdict(ev, signs, seal, overlay);
+    applyVerdict(ev, round, overlay);
     if (!(await hold(curtain, DUEL.holdMs))) return;
     if (ev.winnerSeat === null && useFxStore.getState().pendingDuels.length > 0) {
       keepCurtain = true;

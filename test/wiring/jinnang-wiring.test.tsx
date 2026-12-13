@@ -1959,6 +1959,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
       reader,
     );
     for (const peer of [mover, next]) await peer.connect(await room.socket(peer.seat));
+    click(q(el, TESTIDS.pileSkills)!);
     click(q(el, TESTIDS.settingsButton)!);
     await settle();
     click(modalQ(TESTIDS.settingsWarReport)!);
@@ -1979,10 +1980,8 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     );
     const state = () => useGameStore.getState();
     const chosen = state().seatView!.roundSkillDraft!.candidates.find(({ id }) => id === "yuli")!;
-    const shell = q(document, SCROLL_TESTIDS.scrollShell)!;
-    const button = (text: string) =>
-      [...shell.querySelectorAll("button")].find((b) => b.textContent === text)!;
-    const confirm = button("确认习得");
+    const shell = q(el, TESTIDS.roundSkillDraft)!;
+    const confirm = q(shell, TESTIDS.roundSkillConfirm) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     const candidate = q(shell, TESTIDS.skillCard(chosen.id))!;
     click(candidate);
@@ -2004,8 +2003,8 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     expect(state().seatView!.roundSkillDraft!.selectedSkillId).toBe(chosen.id);
     const viewport = shell.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
     viewport.scrollTop = 32;
-    const heldEntry = button("已持有 1/5");
-    expect(heldEntry).toBeDefined();
+    const heldEntry = q(shell, TESTIDS.roundSkillHeld)!;
+    expect(heldEntry.textContent).toContain("1/5");
     click(heldEntry);
     await settle();
     const held = document.querySelector('[role="dialog"][aria-label="已持有技能"]')!;
@@ -2019,6 +2018,14 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     await settle();
     expect(viewport.scrollTop).toBe(32);
     expect(document.activeElement).toBe(heldEntry);
+    click(q(shell, TESTIDS.modalMinimize)!);
+    await settle();
+    viewport.scrollTop = 0;
+    click(q(el, TESTIDS.modalRestore)!);
+    await settle();
+    expect(viewport.scrollTop).toBe(32);
+    expect(candidate.getAttribute("aria-pressed")).toBe("true");
+    expect(report.closest("[hidden]")).not.toBeNull();
     click(confirm);
     await waitForGameState(
       "本席确认后等待",
@@ -2032,6 +2039,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     await settle();
     click(modalQ(TESTIDS.settingsDialog)!.querySelector('button[aria-label="关闭"]')!);
     await settle();
+    expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-pressed")).toBe("true");
     expect(q(el, TESTIDS.waitingBar)?.textContent).toContain(
       `已确认「${chosen.name}」，等待其他玩家选技`,
     );

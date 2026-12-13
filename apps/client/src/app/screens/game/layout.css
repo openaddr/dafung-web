@@ -1,6 +1,9 @@
 /* 顶栏跨两列。安全区由屏根下发，左侧取景和右栏正文分别测量。 */
 .game-layout {
   --match-header-height: 52px;
+  /* 百分比取扣过安全区的网格内宽。标准档保住五张常态牌一排，
+     再让出 32px 时两图已受取景高度限制。极窄窗口才收小右栏下限。 */
+  --match-panel-min: clamp(205px, 40%, 246px);
   --match-board-height: calc(
     100dvh - var(--match-header-height) - var(--safe-top) - var(--safe-bottom)
   );
@@ -9,7 +12,7 @@
   display: grid;
   grid-template:
     var(--match-header-height) minmax(0, 1fr)
-    / minmax(0, 1fr) clamp(246px, 34%, 284px);
+    / minmax(0, 1fr) clamp(var(--match-panel-min), 34%, 284px);
   inline-size: 100%;
   block-size: 100%;
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
@@ -109,8 +112,10 @@
 
 .game-layout .seat-rail {
   display: grid;
-  grid-template-columns: repeat(var(--seat-count), minmax(0, 1fr));
-  gap: 2px;
+  grid-template-columns: repeat(var(--seat-count), minmax(auto, 1fr));
+  gap: 1px;
+  overflow-x: auto;
+  scrollbar-width: none;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -118,13 +123,19 @@
 
 .game-layout .seat {
   position: relative;
+  container-type: inline-size;
   display: grid;
   align-content: center;
   justify-items: stretch;
   gap: 1px;
-  min-width: 0;
-  min-height: var(--touch-primary);
-  padding: 1px clamp(1px, 0.45vw, 5px);
+  /* 文楷数字每位占 0.6em。余额至少 11px，实收另留正负号和单位。 */
+  min-width: max(
+    50px,
+    calc(var(--cash-digits) * 6.6px + 6px),
+    calc(var(--receipt-digits) * 6px + 24px)
+  );
+  min-height: 50px;
+  padding: 0 1px;
   border: 1px solid transparent;
   border-radius: 4px;
   font-family: var(--font-wenkai);
@@ -158,38 +169,47 @@
   box-shadow: inset 0 0 0 1px var(--color-gold);
 }
 
-.game-layout .seat .l1 {
-  display: flex;
+.game-layout .seat-readout {
+  display: grid;
+  grid-template:
+    "seal cash" auto
+    "counts counts" auto / auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 1px;
+  gap: 1px 3px;
+  padding-inline: clamp(0px, 10cqi - 6px, 5px);
+}
+
+/* 按实际格宽排版。密集时给现金整行，城数和手牌数排到印章旁。 */
+@container (width < 55px) {
+  .game-layout .seat-readout {
+    grid-template-areas: "seal counts" "cash cash";
+  }
+}
+@container (width < 110px) {
+  .game-layout .seat-readout[data-long-cash] {
+    grid-template-areas: "seal counts" "cash cash";
+    padding-inline: 0;
+  }
 }
 
 .game-layout .seat .pseal {
+  grid-area: seal;
   position: relative;
-  flex: none;
   display: grid;
   place-items: center;
-  width: clamp(14px, 2.3vw, 20px);
+  width: clamp(16px, 25cqi, 20px);
   height: 18px;
   border-radius: 3px;
   border: 1px solid var(--pc);
   background: var(--pc);
   color: var(--pc-seal);
-  font: 11px / 1 var(--font-title);
+  font: clamp(12px, 20cqi, 14px) / 1 var(--font-title);
 }
 
 .game-layout .seat.self .pseal {
   box-shadow:
     0 0 0 1px var(--color-paper),
     0 0 0 2px var(--pc);
-}
-
-.game-layout .seat.active .l1 .pseal::before {
-  inset: 0 auto auto 0;
-  width: 4px;
-  height: 5px;
-  transform: none;
 }
 
 .game-layout .seat .hosted {
@@ -206,29 +226,34 @@
 }
 
 .game-layout .seat .cash {
+  grid-area: cash;
   white-space: nowrap;
-  font-size: clamp(9px, 1.4vw, 12px);
+  text-align: end;
+  font-size: clamp(11px, 20cqi, 14px);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
-.game-layout .seat .l2 {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: stretch;
-  gap: 1px 3px;
+.game-layout .seat [data-long-cash] .cash {
+  font-size: min(clamp(11px, 20cqi, 14px), calc((100cqi - 1px) / (0.6 * var(--cash-digits))));
+}
+
+.game-layout .seat .seat-counts {
+  grid-area: counts;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   font-variant-numeric: tabular-nums;
 }
 
 .game-layout .seat .ai {
   white-space: nowrap;
-  font-size: 9px;
+  font-size: clamp(10px, 15cqi, 12px);
   line-height: 1;
 }
 
 .game-layout .seat .ai-tag {
   font-style: normal;
-  margin-inline-end: 1px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -239,21 +264,51 @@
 
 @keyframes seat-hand-draw {
   50% {
-    color: var(--color-gold-bright);
+    box-shadow: 0 0 0 1px var(--color-gold-deep);
     text-shadow: 0 0 5px var(--color-gold);
   }
 }
 
-.game-layout .seat-income {
+.game-layout :is(.seat-income, .game-cash-float) {
+  grid-area: 2 / 1;
   border-radius: 2px;
-  background: var(--color-panel);
-  color: var(--color-money);
-  font-size: 11px;
-  line-height: 13px;
+  background: var(--color-bg-deep);
+  font-size: min(11px, calc(100cqi / (2 + 0.6 * var(--receipt-digits))));
+  word-spacing: -0.2em;
+  line-height: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.game-layout .seat-income {
+  color: var(--color-money);
+}
+.game-layout .seat-income[data-loss] {
+  color: var(--color-danger);
+}
+
+/* 被动技和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */
+.game-layout .seat .seat-passive {
+  position: relative;
+  grid-area: 2 / 1;
+  min-height: 12px;
+  z-index: 1;
+}
+.game-layout .seat:has(.seat-passive) {
+  row-gap: 0;
+}
+@container (width < 64px) {
+  .game-layout .seat:has(.seat-passive) .seat-readout {
+    row-gap: 0;
+  }
+  .game-layout .seat:has(.seat-passive) .ai {
+    line-height: 9px;
+  }
+  .game-layout .seat:has(.seat-passive) .cash {
+    font-size: 11px;
+  }
 }
 
 .game-layout .seat-target {
@@ -265,18 +320,6 @@
   background: transparent;
   padding: 0;
   touch-action: manipulation;
-}
-
-@media (orientation: landscape) and (max-width: 620px) {
-  .game-layout {
-    grid-template-columns: minmax(0, 1fr) clamp(205px, 38%, 246px);
-  }
-
-  .game-layout .seat-rail {
-    grid-template-columns: repeat(var(--seat-count), minmax(var(--touch-target), 1fr));
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -295,17 +338,20 @@
 }
 
 /* 席位格现金浮标。 */
-.game-layout .game-cash-float {
-  animation: game-cash-float var(--dur-fx) var(--ease-out) forwards;
+@media (prefers-reduced-motion: no-preference) {
+  .game-layout .game-cash-float:not([data-still]) {
+    animation: game-cash-float var(--dur-fx) var(--ease-out) forwards;
+  }
 }
 @keyframes game-cash-float {
   0% {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateY(2px);
   }
-  100% {
+  70% {
+    opacity: 1;
+  }
+  to {
     opacity: 0;
-    transform: translateY(-20px);
   }
 }
 

@@ -1,0 +1,117 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
+import { cityPlacement } from "@app/fx/city-placement";
+import type { StrikeFrame } from "@app/fx/city-strike";
+
+/** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */
+function moveMark(node: HTMLElement, host: BoardRect, spot: BoardRect | null) {
+  node.style.visibility = spot ? "visible" : "hidden";
+  if (spot)
+    node.style.translate = `calc(${spot.left - host.left}px / var(--bv-world-scale)) calc(${spot.top - host.top}px / var(--bv-world-scale))`;
+}
+
+/** 城格实扣、特写、整笔回执一次排完，避免逐城测量时互遮。 */
+function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFrame) {
+  const geometry = readBoardOccupancy(board, receipt);
+  const deltas = board.querySelectorAll<HTMLElement>(".fx-city-delta");
+  const closeup = board.querySelector<HTMLElement>(".fx-city-closeup:not([data-compact])");
+  const compact = board.querySelector<HTMLElement>(".fx-city-closeup[data-compact]");
+  const sizes = new Map<number, BoardRect>();
+  for (const node of deltas) {
+    if (node.childElementCount > 0)
+      sizes.set(Number(node.dataset.strikeTile), node.getBoundingClientRect());
+  }
+  const cities = frame.group ? frame.group.cities : [frame];
+  const marks = cities.map(({ strike: { tileIndex } }) => ({
+    tile: tileIndex,
+    delta: sizes.get(tileIndex) ?? null,
+    ...(closeup &&
+      Number(closeup.dataset.strikeTile) === tileIndex && {
+        closeup: closeup.getBoundingClientRect(),
+        compact: compact?.getBoundingClientRect(),
+      }),
+  }));
+  const placement = cityPlacement(
+    geometry,
+    marks,
+    receipt.getBoundingClientRect(),
+    cities[0].strike.fireSource?.tileIndex,
+  );
+  if (closeup || deltas.length > 0) {
+    const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
+    for (const node of deltas)
+      moveMark(node, host, placement.deltas.get(Number(node.dataset.strikeTile)) ?? null);
+    if (closeup) moveMark(closeup, host, placement.compact ? null : placement.closeup);
+    if (compact) moveMark(compact, host, placement.compact ? placement.closeup : null);
+  }
+  if (placement.receipt) {
+    const { top, left } = placement.receipt;
+    receipt.style.inset = `${top - geometry.bounds.top}px auto auto ${left - geometry.bounds.left}px`;
+    return null;
+  }
+  const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
+  if (!panel) throw new Error("城况回执缺少右栏状态区");
+  return panel;
+}
+
+export function CityStrikeReceipt({
+  frame,
+  children,
+}: {
+  frame: StrikeFrame;
+  children: ReactNode;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const receipt = slot.current!;
+    const board = receipt.closest(".board-area");
+    if (!board) throw new Error("城况回执缺少沙盘");
+    const position = () => setPanel(positionReceipt(board, receipt, frame));
+    position();
+    const resize = new ResizeObserver(position);
+    resize.observe(receipt);
+    resize.observe(board);
+    for (const item of board.querySelectorAll("#board, [data-strike-tile], .public-card-slot"))
+      resize.observe(item);
+    // 活窗、选城、选人或安全区变化后仍需让出实际入口。只观察占位变动，不跟踪逐帧样式。
+    const changes = new MutationObserver(position);
+    changes.observe(board, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: [
+        "data-edge",
+        "data-city-target",
+        "data-city-seat-location",
+        "data-pressing",
+      ],
+    });
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+    };
+  }, [frame]);
+  return (
+    <>
+      <div
+        ref={slot}
+        className="strike-receipt"
+        role="status"
+        data-stage={frame.stage}
+        aria-hidden={panel !== null}
+        style={{ visibility: panel ? "hidden" : "visible" }}
+      >
+        {children}
+      </div>
+      {panel &&
+        createPortal(
+          <div className="strike-receipt" role="status" data-stage={frame.stage}>
+            {children}
+          </div>,
+          panel,
+        )}
+    </>
+  );
+}

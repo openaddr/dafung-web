@@ -477,6 +477,16 @@ describe("反应窗与出牌宣布的联机契约", () => {
       }).map(({ x, y }) => ({ x, y }));
     const atLine: ReturnType<typeof renderedSlots>[] = [];
     const engineSink = createEngineSink();
+    // 原牌指向随公开牌静留，识破仍是一次性拆牌线。两次落笔都不能用后续行军的槽位。
+    const stop = useFxStore.subscribe(
+      (state) => state.publicCards,
+      (frame) => {
+        if (frame?.enter === "root") {
+          expect(frame.aim?.lines).toEqual([{ x1: left, y1: y, x2: right, y2: y }]);
+          atLine.push(renderedSlots());
+        }
+      },
+    );
     const sink = {
       ...createMemorySink(),
       marchBegin: engineSink.marchBegin,
@@ -496,6 +506,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
       expect(atLine).toEqual([atBoth, atBoth]);
       expect(renderedSlots()[1]).toEqual({ x: left, y }); // 行军落定后同格槽位交还。
     } finally {
+      stop();
       abandonAllMarches();
     }
   });

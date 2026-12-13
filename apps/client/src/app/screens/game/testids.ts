@@ -71,6 +71,9 @@ export const TESTIDS = {
 
   // ── 玩家持技 ──
   heldSkills: "held-skills",
+  roundSkillDraft: "round-skill-draft",
+  roundSkillHeld: "round-skill-held",
+  roundSkillConfirm: "round-skill-confirm",
   modalClose: "modal-close",
   modalMinimize: "modal-minimize",
   modalBackdrop: "modal-backdrop",

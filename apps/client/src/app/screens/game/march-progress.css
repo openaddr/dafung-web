@@ -1,0 +1,29 @@
+.march-progress {
+  display: inline-grid;
+  justify-items: end;
+  gap: 1px;
+  vertical-align: middle;
+  white-space: nowrap;
+  line-height: 1.1;
+}
+
+.march-numbers {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.28em;
+}
+
+.march-numbers > :last-child {
+  padding-inline-start: 0.38em;
+  border-inline-start: 1px solid var(--color-gold-wash);
+}
+
+.march-bonuses {
+  font-size: 11px;
+  color: var(--color-gold-bright);
+}
+
+.broadcast-status:has(.march-bonuses) {
+  column-gap: 4px;
+  padding-block: 3px;
+}

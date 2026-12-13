@@ -1,0 +1,48 @@
+import { expect, it } from "bun:test";
+import type { JinnangPublicCards } from "@app/fx/public-cards";
+import { publicCardPlacement, publicCardStack } from "@app/screens/game/public-card-placement";
+
+// 中原争霸 667×375 横屏。原片 (198,129) 位于洛阳，宛城在下沿。
+const bounds = { left: 0, top: 52, width: 421, height: 323 };
+const cities = new Map([
+  [0, { left: 183, top: 112, width: 55, height: 57 }],
+  [4, { left: 183, top: 311, width: 55, height: 57 }],
+  [5, { left: 123, top: 295, width: 55, height: 57 }],
+  [6, { left: 90, top: 225, width: 55, height: 57 }],
+]);
+const table: JinnangPublicCards = {
+  kind: "jinnang",
+  root: { seat: 0, cardId: "火烧连营" },
+  sourceTileIndex: 0,
+  rootSeq: 1,
+  responses: [],
+  stage: "waiting",
+  negatesRoot: false,
+  targets: {
+    kind: "city",
+    ids: [5, 6],
+    fireWall: { sourceTileIndex: 4, ownerSeats: [1, 2], ownTiles: [] },
+  },
+};
+
+it("洛阳出手、宛城为无主火源时，首张即为全链让出魏棋和火源，避开右侧触区", () => {
+  const occupied = [
+    { left: 320, top: 63, width: 40, height: 40 },
+    { left: 320, top: 310, width: 40, height: 40 },
+  ];
+  const stack = { width: publicCardStack(table, 1).width * 54, height: 84 };
+  const spot = publicCardPlacement(table, stack, { bounds, cities, occupied });
+  expect(spot).toMatchObject({ edge: "top" });
+  expect(spot!.left).toBeGreaterThanOrEqual(0);
+  expect(spot!.left + stack.width).toBeLessThan(183);
+  for (const count of [2, 3, 6]) {
+    const width = publicCardStack(table, count).width * 54;
+    expect(publicCardPlacement(table, { ...stack, width }, { bounds, cities, occupied })).toEqual(
+      spot,
+    );
+  }
+
+  // 再开放一个必须点按的入口。两沿都挤时整叠转到右栏。
+  occupied.push({ left: 60, top: 103, width: 40, height: 40 });
+  expect(publicCardPlacement(table, stack, { bounds, cities, occupied })).toBeNull();
+});

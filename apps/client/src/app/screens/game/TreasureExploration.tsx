@@ -81,6 +81,9 @@ export function TreasureExploration({
             )}
           </>
         )}
+        {outcome.kind !== "waiting" && (
+          <p className="text-paper-dim">持有珍宝共 {event.treasureCount} 件</p>
+        )}
       </div>
     </div>
   );

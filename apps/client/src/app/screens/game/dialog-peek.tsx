@@ -49,6 +49,7 @@ function restoreDialogs(dialogs: Dialogs) {
 interface Reading {
   dialogs: Dialogs;
   restorePanel: (() => void) | null;
+  focus: HTMLElement | null;
 }
 
 export function useGameDialogPeek({
@@ -95,7 +96,14 @@ export function useGameDialogPeek({
     const panel = panelRef.current;
     const restorePanel =
       panel === null || panel.hasAttribute("data-broadcast-scroll") ? null : rememberScroll(panel);
-    setReading({ dialogs, restorePanel });
+    const active = document.activeElement;
+    const focus =
+      active instanceof HTMLElement &&
+      (panel?.contains(active) ||
+        Array.from(dialogs.values()).some(({ element }) => element.current?.contains(active)))
+        ? active
+        : null;
+    setReading({ dialogs, restorePanel, focus });
   }, [panelRef, reading, session]);
   useLayoutEffect(() => {
     if (enabled && (responding || priority !== null)) {
@@ -111,6 +119,11 @@ export function useGameDialogPeek({
     restoreReading.current = null;
     restoreDialogs(saved.dialogs);
     if (panelRef.current?.hasAttribute("data-broadcast-scroll") !== true) saved.restorePanel?.();
+    // Base UI 在弹层重新挂入焦点栈后解除 inert。
+    queueMicrotask(() => {
+      if (saved.focus?.isConnected && !saved.focus.closest("[hidden], [inert], :disabled"))
+        saved.focus.focus({ preventScroll: true });
+    });
   }, [panelRef, reading]);
 
   const minimize = useCallback(

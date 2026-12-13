@@ -155,19 +155,7 @@
   overflow: visible;
 }
 
-/* 驿道流光(行军逐段高亮,由 useMarch 命令式追加到 #bv-flow)。
-   #1140:drop-shadow 曾挂在逐帧渐隐的 path 上(SVG 子件进不了合成器)——行军
-   全程每帧「重绘 path + 重跑滤镜」双税;现金辉烤进 halo 底描边(宽·低透明,
-   静态),渐隐动画上移 mini-svg 根(HTML 盒,opacity 走合成器,halo+主线一起
-   淡出,path 自身零逐帧参与)。 */
-.bv-flow-fade {
-  opacity: 0;
-}
-.bv-flow-fade.active {
-  /* 高亮渐隐是退场:时长归 --dur-slow(0.5s→0.4s),缓动 --ease-in;
-     fx/timings.ts FX.roadFlowMs=700 仍作存留清理,余量更足 */
-  animation: fx-flow-fade var(--dur-slow) var(--ease-in) forwards;
-}
+/* 驿道路迹与末段留印共用画笔。揭线与留印见 board.css。 */
 .road-flow {
   fill: none;
   stroke: var(--color-gold-bright);
@@ -183,15 +171,6 @@
   stroke-miterlimit: var(--fx-line-miter-limit);
   opacity: 0.3;
 }
-@keyframes fx-flow-fade {
-  0% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 /* 易主流光(架构体检 B 批出底板,原 board.css bv-own-flash 原样迁层):铭牌顶缘
    横穿一道玩家色流光一次(回无主转金)。几何/虚线在 FxLayer 按 TILE_SCALE 世界化
    内联,扫掠偏移走 --of-from/--of-to 变量(同一换算单源);时长取半 --dur-fx 拍
@@ -215,92 +194,112 @@
   }
 }
 
-/* 出牌指示线(#281 P2-E;#849 棒2 提粗三件套):「使用者 token → 目标 token」水墨
-   墨线 + 起点小圆锚点 + 终点箭羽(棋盘驿道人字羽同语,#73)。生长 200ms → 停 200ms
-   → 淡出 300ms,三段编进三条同长 keyframes 的百分比刻度(fx-jline-life/grow/
-   feather-in,棒2 拆条)。#849 棒3 时长收口:全长唯一事实源 = fx/timings.ts
-   FX.jinnangLineMs(清理窗与动画全长同源单值),FxLayer 消费点内联注入三条
-   animationDuration(追帧压缩天然同步);keyframe 只管形不时刻度。
-   pathLength=1 归一化,生长段 dashoffset 1→0「笔锋引出」。
-   #849 棒2(P1-B4 发丝线翻案):stroke 4→10(总览缩放 ≈0.4px/unit 下屏显 ≈4px);
-   生死在线、生长在线,锚点/箭羽随组同寿,箭羽于生长段末张羽(fx-jline-feather-in:
-   线到,羽才张)。墨色取正文焦墨 token;减少动态效果保留完整线/羽静帧至原TTL。
-   #1140:组级 drop-shadow 金晕烤成 halo 底线(宽·低透明,与主线同拍同 keyframes
-   生长)——滤镜曾随 dashoffset 逐帧生长每帧重跑;生死淡出(fx-jline-life)上移
-   svg 根(HTML 盒,opacity 走合成器,纯淡出段零重绘)。 */
-.fx-jline-fade {
-  opacity: 0;
-  animation: fx-jline-life var(--ease-out) forwards;
-}
-.fx-svg-jline {
+/* 原牌用墨底托出亮金，端点让开国号。未决只保留空心范围与断线，最后一环结算才恢复实线。 */
+.fx-jline {
   pointer-events: none;
 }
+.fx-jline line,
+.fx-svg-jline-feather {
+  stroke-linecap: round;
+  stroke: var(--color-gold-bright);
+  stroke-width: var(--fx-jline-stroke);
+}
+.fx-jline .fx-svg-jline-halo {
+  stroke: var(--color-bg-deep);
+  stroke-width: var(--fx-jline-halo-stroke);
+}
+.fx-svg-jline-anchor {
+  fill: var(--color-gold-bright);
+}
+.fx-svg-jline-feather {
+  stroke-width: var(--fx-jline-feather-stroke);
+  stroke-miterlimit: var(--fx-line-miter-limit);
+}
+.fx-jline-pending line {
+  stroke-dasharray: 34 36;
+}
+.fx-jline-pending .fx-svg-jline-feather,
+.fx-jline-pending .fx-svg-jline-anchor {
+  visibility: hidden;
+}
+.fx-jline-trace {
+  opacity: 0.48;
+}
+.fx-strike-ring {
+  stroke: var(--color-gold-bright);
+}
+.fx-strike-ring[data-stage="pending"] {
+  stroke-dasharray: 32 18;
+}
+.fx-strike-ring:is([data-stage="shield"], [data-stage="defense"], [data-stage="lowered"]) {
+  stroke: var(--color-danger);
+}
+.fx-strike-ring[data-stage="restore"] {
+  stroke: var(--color-money);
+}
+.fx-strike-ring:is([data-stage="trace"], [data-stage="paid"]) {
+  opacity: 0.66;
+}
+/* 目标选择优先，原牌读数照常保留。 */
+.bv-stack:has([data-city-target], .bv-token-target) :is(.fx-jline, .fx-strike-ring) {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fx-jline-strike line {
+    stroke-dasharray: 1;
+    animation: fx-strike-grow var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;
+  }
+  .fx-jline-strike .fx-svg-jline-feather {
+    animation: fx-jline-land var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;
+  }
+  .fx-jline-pending.fx-jline-enter {
+    animation: fx-jline-appear var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;
+  }
+  /* 拆牌与拦检为短时指向，留出落笔、张羽与收线的三拍。 */
+  .fx-jline-transient {
+    animation: fx-jline-life var(--fx-line-ms) var(--ease-out) both;
+  }
+  .fx-jline-transient line {
+    stroke-dasharray: 1;
+    animation: fx-strike-grow calc(var(--fx-line-ms) * 2 / 7) var(--ease-out) both;
+  }
+  .fx-jline-transient .fx-svg-jline-feather {
+    animation: fx-jline-appear calc(var(--fx-line-ms) / 10) var(--ease-out)
+      calc(var(--fx-line-ms) * 2 / 7) both;
+  }
+}
+@keyframes fx-jline-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @keyframes fx-jline-life {
-  0% {
-    opacity: 0.9;
-  }
-  /* 200ms 停持(400/700) */
+  0%,
   57% {
-    opacity: 0.9;
+    opacity: 1;
   }
-  /* 300ms 淡出 */
   100% {
     opacity: 0;
   }
 }
-.fx-svg-jline-stroke {
-  stroke: var(--color-paper);
-  stroke-width: var(--fx-jline-stroke);
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  animation: fx-jline-grow var(--ease-out) forwards;
+@keyframes fx-jline-land {
+  0%,
+  75% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
 }
-@keyframes fx-jline-grow {
-  0% {
+@keyframes fx-strike-grow {
+  from {
     stroke-dashoffset: 1;
   }
-  /* 200ms 生长完(200/700) */
-  28.5% {
+  to {
     stroke-dashoffset: 0;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-/* 金晕底线(#1140):宽·低透明·同拍同 keyframes 生长(烤形替代组级 drop-shadow,
-   主线 10 + 两侧各 3 出晕 ≈ 6px 原滤镜外扩)。 */
-.fx-svg-jline-halo {
-  stroke: var(--color-gold-bright);
-  stroke-width: var(--fx-jline-halo-stroke);
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  opacity: 0.3;
-  animation: fx-jline-grow var(--ease-out) forwards;
-}
-/* 起点小圆锚点(r=5 逻辑单位,#849 棒2):随组同寿,落点即出发锚。 */
-.fx-svg-jline-anchor {
-  fill: var(--color-paper);
-}
-/* 终点箭羽(#849 棒2):棋盘驿道人字羽同形(StaticLayers ROAD_ARROW_D),旋向
-   行进向(旋转矩阵在 FxLayer 渲染拍算好);生长段末张羽,随组淡出。 */
-.fx-svg-jline-feather {
-  stroke: var(--color-paper);
-  stroke-width: var(--fx-jline-feather-stroke);
-  stroke-linecap: round;
-  stroke-miterlimit: var(--fx-line-miter-limit);
-  opacity: 0;
-  animation: fx-jline-feather-in var(--ease-out) forwards;
-}
-@keyframes fx-jline-feather-in {
-  0%,
-  28.5% {
-    opacity: 0;
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
   }
 }
 
@@ -345,8 +344,7 @@
    平局中缝钤金「平」)→ 停留渐出。节拍单源 fx/timings.ts DUEL;渐入/渐出时长由
    DuelSignsOverlay 经 style 内联注入(随 e2e 倍率同步),keyframe 只管形不时刻度。
    骨牌底材质字面量同 .dice-sign(「骰面」视觉身份的存续,非色板色),黑色阴影属
-   投影保留字面量;签头字用玄墨深字(#509 教训:浅字压玩家色 1.9-2.9:1 不可读,
-   玩家色已按 #509 提亮,深字全 8 色 ≥3:1 大字可读)。 */
+   投影保留字面量。签头沿用国号印的实色底与明暗字。 */
 .duel-overlay {
   position: fixed;
   inset: 0;
@@ -379,8 +377,8 @@
 }
 
 /* 单枚签卡:签头(玩家色底+国号)+ 签身(骨牌底毛笔大字)。
-   幕启虚位基态 = 半透立起、字面缺席;蓄势态向中缝轻推内倾(#746 条目 2);摇签态
-   整卡虚影、字面轮换;落定态真面 outBack。蓄势位移/内倾走独立 translate/rotate
+   幕启和摇签时只压暗签身，保留签头实色。蓄势态向中缝轻推内倾(#746 条目 2)，
+   摇签时字面轮换，落定态真面 outBack。蓄势位移/内倾走独立 translate/rotate
    属性,与落定拍 transform 钤落弧(duel-sign-land)分属性复合不互抹;transition
    时长与 fx/timings.ts DUEL.windupMs(80ms)硬同步,改任一侧须两处同改。 */
 .duel-sign {
@@ -389,7 +387,6 @@
   min-width: 150px;
   text-align: center;
   pointer-events: none;
-  opacity: 0.45;
   transition:
     translate 80ms var(--ease-out),
     rotate 80ms var(--ease-out),
@@ -419,6 +416,13 @@
   height: 100%;
   border-radius: 6px;
   overflow: hidden;
+  background-color: color-mix(in srgb, var(--color-bg-deep) 55%, transparent);
+}
+.duel-sign-shaking .duel-sign-grain {
+  background-color: color-mix(in srgb, var(--color-bg-deep) 45%, transparent);
+}
+.duel-sign:is(.duel-sign-land, .duel-sign-open) .duel-sign-grain {
+  background-color: transparent;
 }
 /* 蓄势(#746 条目 2):--windup-x/--windup-rot 由 DuelSignsOverlay 按排布位注入
    (左签 +8px/+1.5°,右签 −8px/−1.5°,朝中缝轻推内倾);落定拍摘类,transition
@@ -434,8 +438,8 @@
   line-height: 1.6;
   letter-spacing: 8px;
   text-indent: 8px; /* 抵消末字间距,视觉居中 */
-  color: #2b2317; /* 玄墨深字(签头可读性口径见本节头注) */
-  background: var(--player-color, var(--color-gold));
+  color: var(--player-ink);
+  background: var(--player-color);
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-paper) 55%, transparent);
   /* 签头色底吃满上缘圆角(原 .duel-sign overflow:hidden 的职责,#849 棒1 摘
      overflow 后移交给本圆角):内缘半径 = 签卡外径 10px − 边框 4px = 6px。 */
@@ -446,25 +450,28 @@
   font-family: var(--font-brush);
   font-size: 96px;
   line-height: 1.25;
-  padding: 4px 26px 14px;
-  color: #2b2317;
+  padding: 4px 26px 22px;
+  color: var(--color-panel);
 }
 .duel-sign-bonus {
   position: absolute;
-  inset-inline: 0;
-  inset-block-end: 6px;
+  inset-inline: 8px;
+  inset-block-end: 7px;
+  width: max-content;
+  margin-inline: auto;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: var(--color-paper);
   z-index: 1;
-  font: 14px / 1 var(--font-wenkai);
-  color: var(--color-lacquer);
-}
-.duel-sign.duel-sign-shaking {
-  opacity: 0.55;
+  font: 15px / 1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-bg-deep);
 }
 .duel-sign.duel-sign-shaking .duel-sign-surface {
   box-shadow: inset 0 -2px 2px color-mix(in srgb, var(--color-lacquer) 35%, transparent);
 }
 .duel-sign.duel-sign-shaking .duel-sign-face {
-  opacity: 0.55; /* 墨字虚影(轮换由 JS 驱动;掷骰签侧同机制已随 #927 静态化退役,拼点侧保留) */
+  opacity: 0.3; /* 摇签的虚影只落在轮换点数上。 */
 }
 /* 摇签墨旋(#769):空签身底纹——自绘墨涡 SVG(交替半圆三匝,零位图)浮在虚影字上
    旋转(虚影字净透明度 ~0.3,墨旋 DOM 序在其后=衬其上,才读得出转)。周期 =
@@ -486,7 +493,7 @@
   stroke: var(--color-paper);
 }
 .duel-sign.duel-sign-shaking .duel-sign-swirl {
-  opacity: 0.45;
+  opacity: 0.25;
   animation: duel-swirl-spin calc(var(--dur-ambient) / 2) var(--ease-sine) infinite;
 }
 @keyframes duel-swirl-spin {
@@ -501,20 +508,14 @@
    单段式修订退役)——outBack 钤落须落在 clackGap
    间隙预算内,时长由 DuelSignsOverlay 落定拍内联注入 DUEL.landMs(随通道缩放)。 */
 .duel-sign.duel-sign-land {
-  opacity: 1;
   animation: duel-sign-land var(--ease-out-back) both;
 }
 @keyframes duel-sign-land {
   from {
     transform: scale(1.5);
-    opacity: 0.4;
-  }
-  60% {
-    opacity: 1;
   }
   to {
     transform: scale(1);
-    opacity: 1;
   }
 }
 
@@ -535,7 +536,7 @@
   box-shadow:
     inset 0 0 14px color-mix(in srgb, var(--color-gold-bright) 45%, transparent),
     0 0 32px color-mix(in srgb, var(--color-gold-bright) 70%, transparent),
-    0 0 48px color-mix(in srgb, var(--player-color, var(--color-gold)) 45%, transparent);
+    0 0 48px color-mix(in srgb, var(--player-color) 45%, transparent);
   pointer-events: none;
   animation: duel-win-ring 0.5s var(--ease-out) both;
 }
@@ -553,8 +554,14 @@
   }
 }
 .duel-sign.duel-sign-dim {
-  filter: saturate(0.25) brightness(0.72);
-  opacity: 0.8;
+  filter: saturate(0.25);
+}
+/* 未领先的签保留国号明暗与加点墨色，降亮只落在数字下方的骨纹层。 */
+.duel-sign.duel-sign-dim .duel-sign-grain {
+  background-color: color-mix(in srgb, var(--color-bg-deep) 22%, transparent);
+}
+.duel-sign-dim .duel-sign-face {
+  color: var(--color-bg-deep);
 }
 
 /* 大胜分级只落在签面。胜签后的金环与笔锋错开点数回弹，败签在四角溅墨。 */
@@ -685,12 +692,13 @@
   scale: 1.06;
 }
 /* 己方胜:金圈先行 ~100ms——「我赢」先于「他输」抵达。先行量 = --dur-fast 的
-   2/3(150×2/3,token 组合表达不裸写 ms),败签沉暗的 filter/opacity 过渡按目标态
+   2/3(150×2/3,token 组合表达不裸写 ms),败签沉暗的过渡按目标态
    生效(类挂上即带 transition),延迟半拍起步、--dur-fast 渐入。 */
-.duel-overlay.duel-self-win .duel-sign.duel-sign-dim {
-  transition:
-    filter var(--dur-fast) var(--ease-out) calc(var(--dur-fast) * 2 / 3),
-    opacity var(--dur-fast) var(--ease-out) calc(var(--dur-fast) * 2 / 3);
+.duel-self-win .duel-sign-dim {
+  transition: filter var(--dur-fast) var(--ease-out) calc(var(--dur-fast) * 2 / 3);
+}
+.duel-self-win .duel-sign-dim .duel-sign-grain {
+  transition: background-color var(--dur-fast) var(--ease-out) calc(var(--dur-fast) * 2 / 3);
 }
 
 /* 朱砂「拼」印随幕启钤立，同点时钤为金「平」。双签印位居中。 */
@@ -759,7 +767,7 @@
 .duel-multi .duel-sign-face {
   font-size: clamp(36px, 13vh, 60px);
   line-height: 1;
-  padding: 3px 6px 22px;
+  padding: 3px 6px 24px;
 }
 .duel-multi .duel-seal {
   top: auto;
@@ -883,7 +891,9 @@
 }
 .duel-live .duel-receipts {
   flex: 0 0 auto;
+  width: auto;
   margin: 0 8px 8px;
+  pointer-events: auto;
   font-size: 12px;
 }
 .duel-receipts li {
@@ -892,6 +902,9 @@
   align-items: center;
   gap: 2px 6px;
   padding: 2px 0;
+}
+.duel-receipts li + li {
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 }
 .duel-receipts span {
   white-space: nowrap;
@@ -950,6 +963,7 @@
   .duel-overlay.duel-blowout .duel-sign.duel-sign-dim .duel-sign-face::after {
     animation: none;
   }
+  .duel-self-win .duel-sign-dim .duel-sign-grain,
   .duel-overlay.duel-self-win .duel-sign.duel-sign-dim,
   .duel-overlay.duel-self-weighted .duel-sign {
     transition-delay: 0ms;
@@ -983,8 +997,7 @@
    只管形不时刻度);offset-rotate 钉 0deg 保「泉」字可读,翻滚由独立 rotate 属性
    承担(与 offset-distance 同 keyframe 双属性推进,fx-svg-coin-rain 同法)。
    z-8:压席位格(4)/手牌区(5)/顶栏(6)/动作条与圆钮(7),让位决策卷轴(30);
-   body portal 直挂,position:fixed 即视口坐标。reduced-motion:M-4 兜层压 0.01ms
-   =瞬时抵达(动画照常结束,animationend 照发,bump 不丢)。 ── */
+   body portal 直挂,position:fixed 即视口坐标。减动时由 FxLayer 直接认领在途铜钱。 ── */
 .fx-cash-fly {
   position: fixed;
   left: 0;
@@ -1020,7 +1033,7 @@
   }
 }
 
-/* ── 席位现金数字归账 bump(#764):铜钱抵达拍 scale 1.15→1 一拍(--dur-fast
+/* ── 席位现金数字归账 bump(#764):铜钱抵达拍纵向弹起，不向两侧越过席位边缘(--dur-fast
    token,--ease-out)。类由 seat-cash.ts 挂摘到席位现金 testid span(该 span 无
    className 属性,React 不覆写);span 是 inline,补 display:inline-block 使
    transform 生效(tabular-nums 已由 layout.css .seat .cash 提供,滚动不抖)。 ── */
@@ -1030,7 +1043,7 @@
 }
 @keyframes fx-cash-bump {
   0% {
-    transform: scale(1.15);
+    transform: scaleY(1.15);
   }
   100% {
     transform: scale(1);
@@ -1039,17 +1052,18 @@
 
 /* 点状件的减少动态效果:保留语义有效帧,寿命仍由原store清理窗掌管。
    限定棋盘局部视口,不改全局M-4及卡面/拼点共享落章弧。 */
+.bv-fx-svg .fx-svg-seal[data-aligned] {
+  animation-name: none;
+  opacity: 1;
+  rotate: var(--fx-seal-rest-angle);
+  scale: 1;
+}
 @media (prefers-reduced-motion: reduce) {
-  .bv-fx-svg .fx-svg-seal,
   .bv-fx-svg .fx-svg-coin,
   .bv-fx-svg .fx-svg-pulse,
   .bv-fx-svg .fx-svg-inkblot {
     animation-name: none;
     opacity: 1;
-  }
-  .bv-fx-svg .fx-svg-seal {
-    rotate: var(--fx-seal-rest-angle);
-    scale: 1;
   }
   .bv-fx-svg .fx-svg-coin {
     translate: calc(var(--dx) / 2) calc(var(--dy) / 2);
@@ -1059,104 +1073,39 @@
   .bv-fx-svg .fx-svg-inkblot {
     transform: scale(1);
   }
-  /* 线状件同样保留有效静帧;只停绘制动画,不改事件、行军接管与清理计时。 */
-  .bv-fx-svg.fx-jline-fade,
-  .bv-fx-svg.bv-flow-fade.active,
-  .bv-fx-svg .fx-ownflash-line,
-  .bv-fx-svg .fx-svg-jline-stroke,
-  .bv-fx-svg .fx-svg-jline-halo,
-  .bv-fx-svg .fx-svg-jline-feather {
+  .bv-fx-svg .fx-ownflash-line {
     animation-name: none;
-  }
-  .bv-fx-svg.fx-jline-fade {
-    opacity: 0.9;
-  }
-  .bv-fx-svg.bv-flow-fade.active,
-  .bv-fx-svg .fx-ownflash-line {
     opacity: 0.95;
-  }
-  .bv-fx-svg .fx-ownflash-line {
     stroke-dashoffset: calc((var(--of-from) + var(--of-to)) / 2);
-  }
-  .bv-fx-svg .fx-svg-jline-stroke,
-  .bv-fx-svg .fx-svg-jline-halo {
-    stroke-dashoffset: 0;
-  }
-  .bv-fx-svg .fx-svg-jline-feather {
-    opacity: 1;
-  }
-}
-
-/* 待定只描轮廓。命中保留淡线，作废时立即收线。 */
-.fx-strike-ring {
-  stroke: var(--color-gold-bright);
-  stroke-dasharray: 32 12;
-}
-.fx-strike-ring:is([data-stage="shield"], [data-stage="defense"], [data-stage="lowered"]) {
-  stroke: var(--color-danger);
-  stroke-dasharray: none;
-}
-.fx-strike-ring[data-stage="restore"] {
-  stroke: var(--color-money);
-}
-.fx-strike-trace {
-  opacity: 0.38;
-}
-:is(.fx-strike-line, .fx-strike-trace) .fx-svg-jline :is(line, path) {
-  animation: none;
-  stroke-dashoffset: 0;
-  opacity: 1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .fx-strike-line .fx-svg-jline line {
-    animation: fx-strike-grow var(--fx-strike-grow) var(--ease-out) both;
-  }
-}
-@keyframes fx-strike-grow {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
   }
 }
 
 /* 数字与局部城匾同取城心，互动由下层原城格承接。 */
-.fx-city-delta {
-  pointer-events: none;
-  position: absolute;
-  display: grid;
-  translate: -50% -50%;
-  white-space: nowrap;
-  padding: 0.08em 0.3em;
-  border-radius: 0.25em;
-  background: var(--color-panel);
-  color: var(--color-danger);
-  font: max(58px, calc(11px / var(--bv-world-scale))) / 1.05 var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
-}
 .fx-city-plaque,
 .fx-capital-shade,
+.fx-capital-retained,
+.fx-city-closeup,
 .fx-city-delta {
   pointer-events: none;
   animation: fx-city-linger var(--city-feedback) var(--ease-out) both;
 }
 .fx-capital-shade {
   position: absolute;
-  aspect-ratio: 1;
   translate: -50% -50%;
   background: radial-gradient(
-    circle closest-side,
-    transparent 30%,
-    color-mix(in srgb, var(--color-bg-deep) 47%, transparent) 57%,
+    ellipse closest-side,
+    color-mix(in srgb, var(--color-bg-deep) 53%, transparent),
+    color-mix(in srgb, var(--color-bg-deep) 27%, transparent) 58%,
     transparent
   );
+  mask-image: radial-gradient(
+    circle,
+    transparent var(--capital-radius),
+    var(--color-paper) calc(var(--capital-radius) * 1.55)
+  );
 }
-.fx-city-delta[data-capital] {
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
-  translate: clamp(var(--left-limit), -50%, calc(var(--right-limit) - 100%)) -100%;
+.fx-capital-retained {
+  filter: drop-shadow(0 0 calc(1.5px / var(--bv-world-scale)) var(--color-gold-bright));
 }
 @keyframes fx-city-linger {
   0%,
@@ -1196,8 +1145,6 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fx-city-delta {
-    animation: none;
-  }
+.fx-city-delta[data-aligned] {
+  animation: none;
 }

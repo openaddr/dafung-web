@@ -221,7 +221,7 @@ export function MapSelectPanel({
         // 分层 utilities,故加 ! 钉住 lg)。宽度/内滚不动;定位改由底件接管。
         // block 抵消底件 Popup 的 flex 档,保持原块级布局(内滚滚动语义不变);
         // note-card(非分层)自压底件的纸底/发丝边 utilities,水墨皮不变。
-        className="map-select-panel note-card block w-[min(680px,92vw)] max-h-[86dvh] overflow-y-auto rounded-[8px] p-5 shadow-[var(--ink-shadow-lg)]!"
+        className="map-select-panel note-card block w-[min(680px,92vw)] overflow-y-auto rounded-[8px] p-5 shadow-[var(--ink-shadow-lg)]!"
       >
         {/* 笺头制式(视觉重做 v2):「图」字朱印 + 标签 + 发丝线(用法同 game/StatusBar);
             兼拖动把手(#674,DialogDragHandle 消费 DialogContent 下发的原语) */}
@@ -300,11 +300,8 @@ export function MapSelectPanel({
               </div>
             </div>
 
-            {/* #832 主行动钉底:配方抄 setup.css .su-actions(sticky 锚 bottom=
-                --safe-bottom + 渐隐墨底),内容外滚时确认/取消恒钉弹层可视底;
-                负 margin 出血到弹层左右缘(px-5 补回内容对齐),滚动清单从渐隐带
-                下穿过;高视口档无外滚时 sticky 不表态,自然收尾同旧。 */}
-            <div className="msp-actions mt-4 sticky bottom-[var(--safe-bottom)] -mx-5 flex justify-end gap-2.5 bg-[linear-gradient(180deg,transparent,var(--color-panel)_35%)] px-5 pt-0.5">
+            {/* 弹层已避让系统栏和键盘，操作区直接贴住弹层可视底。 */}
+            <div className="msp-actions mt-4 sticky bottom-0 -mx-5 flex justify-end gap-2.5 bg-[linear-gradient(180deg,transparent,var(--color-panel)_35%)] px-5 pt-0.5">
               <Button
                 data-testid={TID.mapCancel}
                 onClick={onCancel}

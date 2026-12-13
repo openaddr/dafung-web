@@ -1,5 +1,6 @@
 .lobby-safe {
-  padding-bottom: max(1.5rem, var(--safe-bottom));
+  padding: max(1.5rem, var(--safe-top)) max(1.5rem, var(--safe-right))
+    max(1.5rem, var(--safe-bottom)) max(1.5rem, var(--safe-left));
 }
 
 .lobby-room-root {
@@ -239,7 +240,7 @@
 /* 断点同 useIsShortLandscape；恢复横幅在场时收紧桌案，给八席与操作区留空间。 */
 @media (orientation: landscape) and (max-height: 500px) {
   .lobby-root {
-    padding-top: 0.375rem;
+    padding-top: max(0.375rem, var(--safe-top));
     padding-bottom: max(0.375rem, var(--safe-bottom));
     padding-left: max(0.75rem, var(--safe-left));
     padding-right: max(0.75rem, var(--safe-right));

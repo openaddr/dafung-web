@@ -1,12 +1,16 @@
 // React 层入口(react-rewrite 分支)。
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { isTauri } from "@tauri-apps/api/core";
+import { installAndroidSafeArea } from "./android-safe-area";
 import { App } from "./App";
 import { installDebugHooks } from "./controllers/registry";
 import { loadInstalledExtensionPackages } from "./extensions/loader";
 import "./styles/app.css";
 // 纯 opacity 演出原语(fx-fade-in/out、fx-breathe)单源,全屏共用一次导入
 import "./styles/motion.css";
+
+if (isTauri()) installAndroidSafeArea(window);
 
 // window.__dafung 单次辅助调试桥。
 installDebugHooks();

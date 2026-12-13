@@ -251,11 +251,14 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
   await play();
   expect(
     sink.calls.filter(
-      (call) => call.op === "cashFly" || (call.op === "sound" && call.event === "cityBreach"),
+      (call) =>
+        call.op === "cashFly" ||
+        (call.op === "sound" && (call.event === "cityBreach" || call.event === "coin")),
     ),
   ).toMatchObject([
     { op: "sound", event: "cityBreach" },
-    { op: "cashFly", amount: 5, arrivalCues: [{ event: "coin" }] },
+    { op: "cashFly", amount: 5 },
+    { op: "sound", event: "coin" },
   ]);
 });
 

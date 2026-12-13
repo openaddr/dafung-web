@@ -1,0 +1,124 @@
+/* 同一拍量好实扣和特写。沙盘宿主统一缩放，位置在排好之前不可见。 */
+.fx-city-delta,
+.fx-city-closeup {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  gap: 0.25em;
+  padding: 0.08em 0.3em;
+  border-radius: 0.25em;
+  background: var(--color-panel);
+  color: var(--color-danger);
+  font: max(58px, calc(11px / var(--bv-world-scale))) / 1.05 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-city-delta:empty {
+  display: none;
+}
+
+.fx-city-closeup {
+  padding: 0.14em 0.32em;
+  border-inline-start: calc(2px / var(--bv-world-scale)) solid var(--color-danger);
+  color: var(--color-paper);
+  font-size: max(64px, calc(12px / var(--bv-world-scale)));
+}
+
+.fx-city-closeup[data-compact] {
+  padding-inline: 0.2em;
+}
+
+/* 给下一拍的新等级留足一位等级和两位防御，避免同一座城换拍时横跳。 */
+.fx-city-closeup .city-lowered {
+  display: inline-block;
+  min-inline-size: 6.4em;
+}
+
+.fx-city-closeup[data-compact] .city-lowered {
+  min-inline-size: 3.8em;
+}
+
+.fx-city-closeup .font-brush {
+  padding: 0.08em;
+  border-radius: 0.12em;
+}
+
+/* 零防到实扣保留同一枚原主印。读数留位，不提前揭晓余额。 */
+.fx-city-capital .city-capital-loss {
+  min-inline-size: 4em;
+}
+
+.fx-city-capital[data-stage="retained"] {
+  border-color: var(--color-gold-bright);
+}
+
+.fx-city-capital[data-stage="retained"] .font-brush {
+  outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
+}
+
+/* 旧印与击破值保持在同一行。两行高度放不下时，沿邻城屋面排成一行。 */
+.fx-city-takeover {
+  flex-direction: column;
+  gap: 0;
+  padding-block: 0.08em;
+  font-size: max(58px, calc(11px / var(--bv-world-scale)));
+}
+
+.fx-city-takeover[data-compact] {
+  flex-direction: row;
+  gap: 0.3em;
+}
+
+.fx-city-takeover .city-ownership,
+.fx-city-takeover .city-successor {
+  display: flex;
+  align-items: center;
+  gap: 0.22em;
+}
+
+.fx-city-takeover .city-successor {
+  min-inline-size: 6.8em;
+  color: var(--color-gold-bright);
+}
+
+/* 新主接手后才开始计算短留，排在后面的城也能完整读完新印。 */
+.fx-city-takeover:not([data-stage="taken"]) {
+  animation: none;
+}
+
+.fx-city-takeover[data-stage="taken"] {
+  border-color: var(--color-gold-bright);
+}
+
+.fx-city-takeover[data-stage="taken"] .city-ownership > .font-brush {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+
+.fx-city-takeover .city-successor .font-brush {
+  outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fx-city-delta[data-vacating] .font-brush,
+  .fx-city-takeover[data-stage="vacated"] .city-ownership > .font-brush {
+    animation: city-seal-withdraw var(--city-vacate) var(--ease-out) both;
+  }
+}
+
+@keyframes city-seal-withdraw {
+  to {
+    filter: grayscale(1);
+    opacity: 0.8;
+  }
+}
+
+.city-level-change {
+  color: var(--color-paper-dim);
+  font-variant-numeric: tabular-nums;
+}

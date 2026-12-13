@@ -65,6 +65,7 @@ export interface BroadcastAction {
   readonly receipts: CitySettlementReadout;
   readonly strike?: { target: CityStrike; before: CitySettlementReadout };
   readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout };
+  readonly levy?: { first: GameEvent; before: CitySettlementReadout };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
   readonly duel: ResolvedDuel | null;
@@ -78,6 +79,9 @@ export function visibleStrikeAction(
   // 保留交割前已公开的变卖与升级，收付和后续技能摘要等卖家的铜钱抵达。
   if (action.trade && pending.includes(action.trade.payment))
     action = { ...action, receipts: action.trade.before };
+  const { levy } = action;
+  if (levy && pending.some((item) => item.kind === "levy" && item.first === levy.first))
+    return { ...action, receipts: levy.before };
   if (
     action.receipts.some(
       (row) =>
@@ -276,7 +280,7 @@ export class RecentBroadcast {
       if (notice !== null)
         recordMatchNotice(this.city, event.turn, notice, broadcastResponse(state, event));
       const exploration =
-        event.kind === "treasureExplored" ? treasureExplorationOf(state, event) : null;
+        event.kind === "treasureExplored" ? treasureExplorationOf(state, event, events, i) : null;
       const duel =
         event.kind === "duelResolved" ? { sides: event.sides, winnerSeat: event.winnerSeat } : null;
       const receipts = this.city.readout;
@@ -293,6 +297,12 @@ export class RecentBroadcast {
           ...(event.kind === "treasureTraded" && {
             trade: { payment: event, before: action.receipts },
           }),
+          ...(event.kind === "cashChanged" &&
+            event.reason === "levyAll" &&
+            event.delta < 0 &&
+            !action.levy && {
+              levy: { first: event, before: action.receipts },
+            }),
           ...(receipts !== null && { receipts }),
           ...(march !== null && { march }),
           ...(exploration !== null && { exploration }),

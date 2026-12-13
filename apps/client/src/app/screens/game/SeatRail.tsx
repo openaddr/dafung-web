@@ -8,7 +8,7 @@ import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { pendingStrikeCash, visibleCityCount } from "@app/fx/city-strike";
-import { useFxStore } from "@app/fx/fxStore";
+import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useSeatCash } from "@app/fx/seat-cash";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
@@ -97,8 +97,6 @@ const SeatCell = memo(function SeatCell({
   const reactionDescription = reactionTarget ? "本次锦囊的公开目标，待结算" : undefined;
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
-  // 变化浮标(#495,全员含自机):首帧只立基准不浮,跨快照跳变才出标。浮标挂行内
-  // relative 容器(带 testid 的数值本体保持纯文本,e2e textContent 断言不受浮标串扰)。
   const moving = useFxStore(
     ({ marchReadout }) => marchReadout?.stage === "moving" && marchReadout.seat === seat,
   );
@@ -109,11 +107,11 @@ const SeatCell = memo(function SeatCell({
   const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
   const handDraw = useFxStore((s) => (self ? s.handDraw : null));
   const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
-  const source = useFxStore(
-    ({ strike: { frame } }) =>
-      frame?.strike.seat === seat && (frame.stage === "source" || frame.stage === "card"),
-  );
+  const source = useFxStore((state) => cardSourceSeat(state) === seat);
   const passive = useFxStore((s) => s.passiveSkills.get(seat));
+  const exit = useFxStore(({ bankruptcyExit }) =>
+    bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
+  );
   const cash = held === null ? p.cash : held;
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
@@ -133,15 +131,35 @@ const SeatCell = memo(function SeatCell({
       return -loss.capitalLoss.amount;
     return null;
   });
-  useSeatCash(seat, cash, held !== null || receipt !== null);
-  const staticIncome = usePrefersReducedMotion() && income;
-  const cashFloats = useDeltaFloat(staticIncome ? null : cash, receipt);
+  const reduced = usePrefersReducedMotion();
+  const rolling = useFxStore(
+    ({ strike: { frame }, victoryPresentation }) =>
+      !reduced &&
+      !income &&
+      receipt !== null &&
+      receipt > 0 &&
+      frame?.stage === "paid" &&
+      !frame.aligned &&
+      victoryPresentation === null,
+  );
+  useSeatCash(
+    seat,
+    cash,
+    rolling ? "reward" : held !== null || receipt !== null ? "held" : "live",
+    reduced,
+  );
+  const staticReceipt = reduced && receipt !== null && receipt !== 0;
+  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, receipt, reduced);
+  const receiptDigits = staticReceipt
+    ? String(Math.abs(receipt)).length
+    : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
   const seal = playerSealPaint(p.colorIndex);
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
       data-strike-source={source || undefined}
       data-march-source={moving || undefined}
+      data-exiting={exit !== null || undefined}
       aria-label={winner ? `${p.guohao} · 胜者` : undefined}
       data-seat-reaction-target={reactionTarget || undefined}
       className={
@@ -158,10 +176,12 @@ const SeatCell = memo(function SeatCell({
       style={{
         ["--pc" as string]: rgba(seal.fill),
         ["--pc-seal" as string]: rgba(seal.ink),
+        ["--cash-digits" as string]: String(cash).length,
+        ["--receipt-digits" as string]: receiptDigits,
+        ["--flag-fall" as string]: exit === null ? undefined : `${exit.fallMs}ms`,
       }}
     >
-      {/* 首行保留国号、托管状态与银两。 */}
-      <div className="l1">
+      <div className="seat-readout" data-long-cash={cash >= 100000 || undefined}>
         <span className="pseal">
           {p.guohao.charAt(0)}
           {hosted && (
@@ -180,49 +200,54 @@ const SeatCell = memo(function SeatCell({
             </span>
           )}
         </span>
-        {/* 现金主数:无千分位省「两」(格上口径)。testid 挂内层纯数 span,浮标在
-            外层 relative 容器——textContent 不受串扰 */}
-        <span className="cash relative">
+        {/* 现金数字独立锚定飞钱和滚动补间。 */}
+        <span className="cash">
           <span data-testid={TESTIDS.seatCash(seat)}>{cash}</span>
-          {!staticIncome && (
-            <DeltaFloats
-              floats={cashFloats}
-              fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
-            />
-          )}
         </span>
+        <div className="seat-counts">
+          <span
+            className="ai"
+            data-testid={TESTIDS.seatAttr(seat, "city")}
+            aria-label={`城池 ${cityCount}`}
+          >
+            <i className="ai-tag">城</i>
+            {cityCount}
+          </span>
+          <span
+            key={handDraw?.id}
+            className="ai"
+            data-testid={TESTIDS.seatAttr(seat, "hand")}
+            data-drawing={handDraw !== null || undefined}
+            style={
+              handDraw === null ? undefined : { animationDuration: `${handDraw.durationMs}ms` }
+            }
+            aria-label={`锦囊手牌 ${handCount}`}
+          >
+            <i className="ai-tag">牌</i>
+            {handCountText(handCount)}
+          </span>
+        </div>
       </div>
-      <div className="l2">
-        <span
-          className="ai"
-          data-testid={TESTIDS.seatAttr(seat, "city")}
-          aria-label={`城池 ${cityCount}`}
-        >
-          <i className="ai-tag">城</i>
-          {cityCount}
+      {staticReceipt ? (
+        <span role="status" className="seat-income" data-loss={receipt < 0 || undefined}>
+          <span className="sr-only">
+            {p.guohao}
+            {receipt < 0 ? "都城失银" : income ? "守城收益" : "城池奖励"}
+          </span>
+          {receipt < 0 ? "−" : "+"}
+          {formatMoney(Math.abs(receipt))}
         </span>
-        <span
-          key={handDraw?.id}
-          className="ai"
-          data-testid={TESTIDS.seatAttr(seat, "hand")}
-          data-drawing={handDraw !== null || undefined}
-          style={handDraw === null ? undefined : { animationDuration: `${handDraw.durationMs}ms` }}
-          aria-label={`锦囊手牌 ${handCount}`}
-        >
-          <i className="ai-tag">牌</i>
-          {handCountText(handCount)}
-        </span>
-      </div>
-      {staticIncome && (
-        <span role="status" className="seat-income">
-          <span className="sr-only">{p.guohao}守城收益</span>+{formatMoney(staticIncome.amount)}
-        </span>
+      ) : (
+        <DeltaFloats
+          floats={cashFloats}
+          fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
+        />
       )}
-      {passive && !staticIncome && (
+      {passive && !staticReceipt && (
         <div
           role="status"
           className="seat-passive"
-          data-changed={passive.cash !== undefined || passive.march !== undefined || undefined}
+          data-changed={passive.cash || passive.steps ? true : undefined}
         >
           <span>
             <span className="sr-only">{p.guohao}触发</span>
@@ -234,12 +259,7 @@ const SeatCell = memo(function SeatCell({
               <span className="sr-only">两</span>
             </span>
           )}
-          {passive.march && (
-            <span>
-              {passive.march.die}→{passive.march.totalSteps}
-              <span className="sr-only">步</span>
-            </span>
-          )}
+          {passive.steps !== undefined && <span>+{passive.steps}步</span>}
         </div>
       )}
       {onLocateSeat && (

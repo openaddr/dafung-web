@@ -7,6 +7,7 @@
 // 追帧积压越深播得越快(ADR-0029);倍率变化即时作用于播放期取数。
 // 无倍率键且无追帧时逐位恒等,不落地板。
 import { Motion } from "@dafung/core/engine/theme";
+import { motionPreference } from "@app/hooks/use-media-query";
 
 /** 调试时间倍率:按需辅助在模块加载前写入 localStorage;未注入时 S===1,
  *  sc 直通(不落地板——80ms 级短拍必须保持原值)。 */
@@ -96,6 +97,8 @@ export const CITY_STRIKE = {
   card: (nearby: boolean) => scStage(nearby ? 100 : 200),
   line: (nearby: boolean) => scStage(nearby ? 140 : 280),
   shield: (nearby: boolean) => scStage(nearby ? 100 : 140),
+  improve: (cardId: string | null) =>
+    scStage(cardId === "增援" ? Motion.dur.fast : Motion.dur.slow),
   get feedbackMs() {
     return scStage(Motion.dur.fx);
   },
@@ -117,6 +120,10 @@ export const CITY_STRIKE = {
     return scStage(180);
   },
 };
+
+/** 座位目标的原牌入叠到落线，总时长与沙盘指向动画一致。 */
+export const cardImpactMs = (nearby: boolean) =>
+  CITY_STRIKE.source(nearby) + CITY_STRIKE.card(nearby) + CITY_STRIKE.line(nearby);
 
 /** 公开牌面的席位飞入、读牌停留和退场，共用演出时钟。 */
 export const PUBLIC_CARDS = {
@@ -369,7 +376,43 @@ export const CEREMONY = {
   coinCount: 10, // 撒币枚数(8–12 档中值,#492 决议)
 } as const;
 
-export const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** 只等演出。首触交还或取消会话时，同拍释放队列，不等下一格或下一帧。 */
+function waitForPlayback(
+  schedule: (finish: () => void) => () => void,
+  signal?: AbortSignal,
+  motion?: MediaQueryList | null,
+): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      signal?.removeEventListener("abort", cancel);
+      motion?.removeEventListener("change", cancel);
+      resolve();
+    };
+    const cancel = () => {
+      stop();
+      finish();
+    };
+    const stop = schedule(finish);
+    signal?.addEventListener("abort", cancel, { once: true });
+    motion?.addEventListener("change", cancel);
+  });
+}
+
+/** 读牌、城况、归账与行军的停顿。已在减动时直接显示，途中开启也撤销原计时。 */
+export function holdReadout(ms: number, signal?: AbortSignal): Promise<void> | void {
+  if (ms <= 0 || signal?.aborted) return;
+  const motion = motionPreference();
+  if (motion?.matches) return;
+  return waitForPlayback(
+    (finish) => {
+      const timer = setTimeout(finish, ms);
+      return () => clearTimeout(timer);
+    },
+    signal,
+    motion,
+  );
+}
 
 /** 界面反馈时长只随调试倍率 sc 缩放，独立于棋盘演出的追帧速度。 */
 export const UI = {
@@ -392,5 +435,10 @@ export const UI = {
 } as const;
 
 /** 等一帧(requestAnimationFrame 两拍:先让 React commit,再拿稳定 DOM)。 */
-export const nextFrame = (): Promise<void> =>
-  new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+export const nextFrame = (signal?: AbortSignal): Promise<void> =>
+  waitForPlayback((finish) => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(finish);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, signal);

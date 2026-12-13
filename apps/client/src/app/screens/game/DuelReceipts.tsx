@@ -12,35 +12,39 @@ export function LatestDuelReceipt({ board }: { board: SeatBoard }) {
   const groups = useStore(controller.broadcasts);
   for (const { actions } of groups)
     for (const { duel } of actions)
-      if (duel !== null) return <DuelReceipts board={board} duels={[duel]} />;
+      if (duel !== null && duel.winnerSeat === null)
+        return <DuelReceipts board={board} duels={[duel]} previous />;
   return null;
 }
 
 export function DuelReceipts({
   board,
   duels,
+  previous = false,
 }: {
   board: SeatBoard;
   duels: MatchStatistics["duels"];
+  previous?: boolean;
 }) {
   if (duels.length === 0) return null;
   return (
-    <ol className="duel-receipts" aria-label="决胜拼点记录">
+    <ol className="duel-receipts" aria-label="决胜拼点记录" reversed>
       {[...duels].reverse().map((duel, index) => {
+        const attempt = duels.length - index;
+        const tied = duel.winnerSeat === null;
         const highest = Math.max(...duel.sides.map(({ roll, bonus }) => pindianValue(roll, bonus)));
         return (
-          <li key={index}>
-            {duel.winnerSeat === null && <span className="duel-tie">平</span>}
+          <li key={attempt}>
+            <span>{previous ? "上轮" : `第 ${attempt} 次`}</span>
+            {tied && <span className="duel-tie">平</span>}
             {duel.sides.map(({ seat, roll, bonus }) => {
-              const leading = pindianValue(roll, bonus) === highest;
-              const points = `${board.seats[seat].guohao} ${pindianPoints(roll, bonus)}`;
+              const leading = tied
+                ? pindianValue(roll, bonus) === highest
+                : seat === duel.winnerSeat;
               return (
-                <span
-                  key={seat}
-                  data-leading={leading}
-                  aria-label={leading ? `${points}，领先` : points}
-                >
-                  {points}
+                <span key={seat} data-leading={leading}>
+                  {board.seats[seat].guohao} {pindianPoints(roll, bonus)}
+                  {leading && <span className="sr-only">{tied ? "，重掷" : "，获胜"}</span>}
                 </span>
               );
             })}

@@ -30,6 +30,8 @@ export interface MarchSegmentFrames {
   /** 驿道流光折线(格中心系,与 points 同途经、终点不含槽位偏移),逐段一次性
    *  下发 CSS 自走(#bv-flow 层,M 首 L 余)。 */
   flow: BoardPos[];
+  /** 已打出急行令，只有当次行军真正起步的第一格带流光。 */
+  marchOrder?: true;
   /** 本段从己城继续前进时，该城实际摸到的牌。 */
   cityDraw?: MarchCityDraw & { audible: boolean };
 }
@@ -40,16 +42,24 @@ export interface MarchCityDraw {
   count: number;
 }
 
+export type MarchBonus =
+  | { kind: "jinnang"; cardId: string; steps: number }
+  | { kind: "skill"; seat: number; skillId: string; steps: number };
+
 export interface MarchRoll {
   seat: number;
   turn: number;
   die: number;
   totalSteps: number;
+  /** 此次掷骰前收到的公开来源。恢复时可能只有原骰和总步数。 */
+  bonuses?: readonly MarchBonus[];
 }
 
 export interface MarchInspection extends MarchRoll {
   walked: number;
   tileIndex: number;
+  /** 从原起点到本次拦检城逐格走过的城心，不含起点。 */
+  approach: readonly BoardPos[];
 }
 
 /** 摘要可恢复仍在等答的拦检。权威位置字段在行军结束时才结算。 */
@@ -63,6 +73,7 @@ export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): Marc
     totalSteps: reaction.totalSteps,
     walked: reaction.path.traversed.length,
     tileIndex: reaction.tileIndex,
+    approach: reaction.path.waypoints,
   };
 }
 
@@ -78,7 +89,8 @@ export type MarchMoving = MarchActor & {
   stage: "moving";
   /** 当次掷骰的出发格，拦检续走时仍从这里累计已走步数。 */
   from: number;
-  resuming: boolean;
+  /** 续行保留上一次拦检之前的路迹，当前段仍由行军会话逐格揭开。 */
+  approach: readonly BoardPos[];
   departureDraw?: { at: BoardPos; count: number };
 };
 
@@ -117,7 +129,7 @@ export function sameMarchArrival(a: ArrivalContext, b: ArrivalContext): boolean 
 
 export type MarchReadout =
   | MarchMoving
-  | (MarchActor & { stage: "inspection"; tileIndex: number; cityName: string })
+  | (MarchActor & MarchInspection & { stage: "inspection"; cityName: string })
   | MarchArrival;
 
 export interface MarchCues {
@@ -143,17 +155,25 @@ export interface CapitalSupply {
   cashBefore: number;
 }
 
-/** 技名随来源席短留。读数只取本次实收或原骰与含加成的计划步数。 */
+/** 技名随来源席短留，只标出本技能的实收或增步。 */
 export interface PassiveSkillCue {
   kind: "passiveSkill";
   seat: number;
   skillId: string;
   cash?: number;
-  march?: Pick<MarchRoll, "die" | "totalSteps">;
+  steps?: number;
 }
 
 /** 付清后才有交割回执，铜钱、席位条和播报共用其身份。 */
 export type TreasureDelivery = Extract<GameEvent, { kind: "treasureTraded" }>;
+/** 横征逐席实扣以首笔非零回执为同组标识，收款席汇总铜钱抵达时一起揭晓。 */
+export interface LevyPayment {
+  kind: "levy";
+  turn: number;
+  first: GameEvent;
+  balances: ReadonlyMap<number, number>;
+}
+
 export type SellerCash =
   | TreasureDelivery
   | {
@@ -177,6 +197,7 @@ export interface CashArrivalCue {
   readonly supply?: CapitalSupply;
   /** 交割和后续收支分拍揭晓。一次横征可以扣到多位刚成交的卖家。 */
   readonly sellerCash?: readonly SellerCash[];
+  readonly levy?: LevyPayment;
   readonly skill?: PassiveSkillCue;
   readonly jinnang?: JinnangSettlement;
   /** 深沟高垒随本次掷骰跨批续行。每笔实收各有 cue，只共用行军身份。 */
@@ -213,7 +234,7 @@ export interface SealEvent {
   sound?: SealSound;
 }
 
-/** 确认出局前一刻的棋子位置和身份。清算、都城失守均不产生本事件。 */
+/** 确认出局前一刻的棋子和都城。只有先前已见过都城才有旧旗可倒。 */
 export interface BankruptcyExitEvent {
   kind: "bankruptCeremony";
   playerId: string;
@@ -221,6 +242,7 @@ export interface BankruptcyExitEvent {
   colorIndex: number;
   x: number;
   y: number;
+  capital: (BoardPos & { level: number }) | null;
 }
 
 export interface TreasureExplorationEvent {
@@ -233,6 +255,8 @@ export interface TreasureExplorationEvent {
   colorIndex: number;
   cityName: string;
   outcome: TreasureExploredBody["outcome"];
+  /** 本次判词落定时已持有的珍宝，后续得宝或转手不改写这笔读数。 */
+  treasureCount: number;
   /** 与本次探宝一同收束的得印。交易和窃取的得印独立。 */
   gainSeal?: SealEvent;
 }
@@ -363,8 +387,10 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
 export interface FxSink {
   /** 播一条语义音效(带声音的事件本身如骰子/印章/横幅由对应方法内发声)。 */
   playSound(event: SoundEvent): void;
-  /** 多城奖励和轮末守城收益直接在席位归账，与抵达的铜钱共用同拍声音。 */
-  playCoin(payment: CityIncome | StrikeGroup): void;
+  /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
+  playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;
+  /** 发奖时预备一声，所有收款席同时揭晓时调用。静音或切后台后失效。 */
+  deferStrikeCoin(payment: StrikeLoss | StrikeGroup): () => void;
   /** 同步把棋子锚在烤好的出发槽位，必须先于 React 渲染终态。 */
   marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart): void;
   /** 行军动画(异步):逐帧消费烤好的 keyframes 写 transform(哑渲染,零引擎读取)。 */
@@ -398,10 +424,11 @@ export interface FxSink {
    *  下发 nonce(Tile 订阅,nonce 变化即重挂重播);测试实现录制供断言序列。 */
   announceTileChange(ev: PropertyChangedEvent): void;
   showBurningPulse(tileIndex: number, actualDamage: number): void;
-  /** 金钱飞行归账(#764):进账从来源棋子格飞一枚铜钱至收账者席位格,抵达拍席位
-   *  现金数字 bump。同步下发(无编排时长,飞行动画 CSS 自走、内联注入时长);
-   *  同批同席位合并在 present 侧完成,sink 只收合并后的单枚。 */
+  /** 从实际来源飞到收款席。传入 signal 时等本枚抵达或撤回。
+   *  攻城发奖的声音由 deferStrikeCoin 统一交接，每枚自身不带声音。 */
   cashFly(ev: CashFlyEvent, signal?: AbortSignal): void | Promise<void>;
+  /** 轮末另批到达时，只交接本回合仍在途的补给。 */
+  waitForSupply(turn: number, signal: AbortSignal): Promise<void> | undefined;
   /** 单拍城况同步交接，避免把同拍归账误拆成两次。 */
   settleIncome(income: CityIncome): void;
   showStrike(frame: StrikeFrame, holdMs: number, signal: AbortSignal): void | Promise<void>;

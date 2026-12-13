@@ -117,8 +117,6 @@ body,
   overflow: hidden;
 }
 
-/* ── P0-9 safe-area:刘海/圆角/手势条 insets(index.html 已开 viewport-fit=cover)──
-   四个变量是唯一取值口,组件用 var() 消费,不各自写 env()。 */
 /* ── A9(#72) 正文默认字体:霞鹜文楷 ──
    无此规则时未挂字体类的正文实走 Tailwind preflight 系统栈,宣纸风在正文层断裂。
    --font-wenkai 由 gen:theme 产出(tokens.css):首选 LXGW WenKai(public/fonts/wenkai/
@@ -130,11 +128,18 @@ body {
   background: var(--color-bg);
 }
 
+/* 开发页使用环境值。APK 由 android-safe-area.ts 在根元素上覆盖这四项，
+   屏根与 Portal 各自读取，子控件不再叠加 env()。 */
 :root {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
+  /* Portal 以同一块可用窗口定位，三键导航只占一侧时中线也随之偏移。 */
+  --safe-width: calc(100dvw - var(--safe-left) - var(--safe-right));
+  --safe-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+  --safe-center-x: calc(var(--safe-left) + var(--safe-width) / 2);
+  --safe-center-y: calc(var(--safe-top) + var(--safe-height) / 2);
 }
 
 /* DESIGN §4.7 安卓触达下限，器物自身的视觉尺寸由组件决定。 */
@@ -162,12 +167,15 @@ button:not(:disabled):where(:active:not([data-tap-target]), [data-pressing]) {
   scale: 0.98;
 }
 
-/* ── M-4 reduced-motion 全局兜层:除棋盘专属动画(board.css 另行处理)外,
-   其余 UI 的 CSS 动画/过渡在系统「减弱动态效果」下全部瞬时完成。 ── */
+/* 减动时伪元素也立即到位，清掉错拍延时。真实倒计时由响应窗按权威截止更新。 */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
 }

@@ -10,6 +10,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import type {
+  CapitalSupply,
   MarchInspection,
   MarchReadout,
   PresentationEvent,
@@ -57,8 +58,6 @@ interface QueuedChunk {
   readonly alignedMarchTurns: Set<number>;
   readonly strikeSignal: AbortSignal;
   readonly impact: ReturnType<typeof pendingHit>;
-  /** 生命周期边界统一作废旧演出，出队或事件之间检查。 */
-  voided: boolean;
 }
 
 const nowMs = (): number => performance.now();
@@ -78,20 +77,17 @@ export class SnapshotEffects {
 
   /** 各段行军和结算按到达顺序交接。同回合的攻城命中后，行军可以先走。 */
   private fxQueue: Promise<void> = Promise.resolve();
-  /** 在途表现块计数(>0 = 骰子/行军/横幅仍在播)。曾是 interactive 的演出门
-   *  (L42),#611 交互锁解绑后 interactive 改绑本座位行军会话(useMarch.isMarching),
-   *  本量降为全局队列观察口(controller.fxBusy,测试/诊断读数)+ onIdle 忙→闲回调。 */
-  private pendingChunks = 0;
   /** 到达序入队游标:最近一次入队(或确认纯状态跳过)的批——一条 events 消息只
    *  入队一次的去重锚。 */
   private enqueuedBatchSeq = 0;
   /** 落后即校准判据(#610):出队点观察混合尺定档。 */
   private readonly calibrator = new LagCalibrator();
-  /** 待播块集(边界作废标记的靶子;出队处置时移除)。落后度主尺的在队项 =
+  /** 在播和待播块。恢复时清空，旧回调只认原块身份。落后度主尺的在队项 =
    *  本集合大小,与「到达未入队 surplus(eventBatchSeq − enqueuedBatchSeq)」
    *  合成未消费批数——纯状态批(无表现档)入队游标照推进、不进集合,不计入落后
    *  (无可播之物,不算积压)。 */
   private readonly queued = new Set<QueuedChunk>();
+  private readonly alignedSupplies = new WeakSet<CapitalSupply>();
   private readonly alignedExplorations = new WeakSet<PresentationEvent>();
   /** 表现出口:全坐标化(ADR-0029/#608)后 sink 零引擎依赖,无状态可换——单例形状。 */
   private readonly fxSink = createEngineSink();
@@ -111,12 +107,27 @@ export class SnapshotEffects {
 
   /** 表现队列是否仍在播放(快照数据已落地,但骰子/行军/横幅未完)。 */
   get playing(): boolean {
-    return this.pendingChunks > 0;
+    return this.queued.size > 0;
+  }
+
+  /** 限时应答或本席已开始操作。只交还当前和排队的退场，不影响结算与判胜。 */
+  dismissBankruptcyExits(): void {
+    for (const chunk of this.queued) {
+      for (const event of chunk.events) {
+        if (event.kind === "bankruptCeremony") this.fxSink.discardBankruptcy(event);
+      }
+    }
   }
 
   /** 立即对齐的实收也由本队列按原结算身份合响，摸牌沿用同一拍。 */
   alignStrikes(mode: "align" | "reduce" | "roundSkillDraft"): void {
-    for (const payment of useFxStore.getState().alignStrikes(mode)) {
+    const fx = useFxStore.getState();
+    if (
+      mode === "reduce" ||
+      (mode === "align" && fx.strike.pending.some((row) => row.kind === "levy"))
+    )
+      this.publicCardsTiming.readUntil = 0;
+    for (const payment of fx.alignStrikes(mode)) {
       if (payment === "cashTransfer") this.fxSink.playSound(payment);
       else this.fxSink.playCoin(payment);
     }
@@ -126,7 +137,6 @@ export class SnapshotEffects {
   alignTreasureExploration(source: "event" | "snapshot"): void {
     let pending: TreasureExplorationEvent | undefined;
     for (const chunk of this.queued) {
-      if (chunk.voided) continue;
       for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
         const event = chunk.events[i];
         if (event.kind === "publicCards") pending = undefined;
@@ -142,15 +152,18 @@ export class SnapshotEffects {
     else fx.alignTreasureExploration(source);
   }
 
-  /** 同拍交还棋子和触区，保留已走路径的最后一条公开读数。 */
+  /** 棋子可能已落位，补给铜钱仍在途中。需要核账的操作一起交还。 */
   alignMarch(seat: number, turn?: number): void {
-    // 棋子可能已落位，补给铜钱仍在途中。先结清该席，再放开操作。
     this.alignSupplies(seat, turn);
+    this.alignMarchPosition(seat, turn);
+  }
+
+  /** 同拍交还棋子和触区，保留已走路径的最后一条公开读数。 */
+  alignMarchPosition(seat: number, turn?: number): void {
     const { id } = this.getPresentationState().players[seat];
     if (!isMarching(id) || (turn !== undefined && marchTurn(id) !== turn)) return;
     let latest: MarchReadout | null = null;
     for (const chunk of this.queued) {
-      if (chunk.voided) continue;
       for (const event of chunk.events) {
         const march =
           event.kind === "marchReadout"
@@ -169,6 +182,24 @@ export class SnapshotEffects {
     abandonMarch(id);
   }
 
+  /** 回前台时以最新已确认的暂驻或落位为准，也包括还没走完的路段。 */
+  latestMarch(): MarchReadout | null {
+    const { marchReadout, marchArrival } = useFxStore.getState();
+    let latest = marchReadout ?? (marchArrival?.stage === "arrived" ? marchArrival : null);
+    for (const chunk of this.queued) {
+      for (const event of chunk.events) {
+        if (event.kind === "marchReadout") latest = event.readout;
+        if (
+          event.kind === "diceRolled" ||
+          event.kind === "treasureExploration" ||
+          (event.kind === "publicCards" && event.enter === "root")
+        )
+          latest = null;
+      }
+    }
+    return latest;
+  }
+
   /** 落地操作只交接相关席位的补给，主动查阅时交接全部。 */
   alignSupplies(seat?: number, turn?: number): void {
     const pending = useFxStore
@@ -179,9 +210,7 @@ export class SnapshotEffects {
           (turn === undefined || supply.turn === turn),
       );
     if (pending.length === 0) return;
-    for (const chunk of this.queued) {
-      for (const { turn } of pending) chunk.alignedMarchTurns.add(turn);
-    }
+    for (const supply of pending) this.alignedSupplies.add(supply);
     this.fxSink.discardSupplies(pending);
   }
 
@@ -204,6 +233,7 @@ export class SnapshotEffects {
   /** 断线、前后台切换和离局时对齐到达序，收回旧演出并重新观察积压。 */
   dropStalledBatch(): void {
     this.cancelQueuedPlayback();
+    useFxStore.getState().resetCashBaseline();
     abandonAllMarches();
     this.enqueuedBatchSeq = useNetStore.getState().eventBatchSeq;
     this.calibrator.reset();
@@ -230,17 +260,25 @@ export class SnapshotEffects {
     this.cursors = createExtractCursors();
   }
 
-  private cancelQueuedPlayback(soundExit: PlaybackStopMode = "immediate"): void {
+  /** 旧行军可能仍在等渲染帧。恢复后的第一批直接开播，旧块不能再结算或计入积压。 */
+  private detachQueue(): QueuedChunk[] {
     const queued = Array.from(this.queued);
-    for (const chunk of queued) chunk.voided = true;
+    for (const chunk of queued) chunk.impact?.release();
+    this.queued.clear();
+    this.fxQueue = Promise.resolve();
     this.publicCardsTiming = { readUntil: 0 };
+    useFxStore.getState().settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
+    return queued;
+  }
+
+  private cancelQueuedPlayback(soundExit: PlaybackStopMode = "immediate"): void {
+    this.detachQueue();
     this.cursors.cityRewards.clear();
     this.cursors.cityIncome = null;
     this.cursors.strike = null;
     this.cursors.citySettlement = createCitySettlementCursor();
     dismissInFlightPresentation();
     const fx = useFxStore.getState();
-    fx.settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
     this.fxSink.discardCashFlights();
     getAudio().stop("all", soundExit);
     fx.setVictoryPresentation(null);
@@ -248,7 +286,7 @@ export class SnapshotEffects {
 
   /** 并行仅发生在同一回合。队首仍属旧回合时，末回合一定尚未开播。 */
   private retainVictoryTurn(turn: number): PresentationEvent[] {
-    const queue = Array.from(this.queued).filter((chunk) => !chunk.voided);
+    const queue = Array.from(this.queued);
     const head = queue[0];
     if (!head || (head.turn === turn && head.lastTurnStart === 0)) {
       // 一般回合的补给可以独立于行军队列飞行。
@@ -271,7 +309,7 @@ export class SnapshotEffects {
           event.sound !== "pay" &&
           event.sound.supply
         )
-          return !chunk.alignedMarchTurns.has(event.sound.supply.turn);
+          return !this.alignedSupplies.has(event.sound.supply);
         return !chunk.strikeSignal.aborted || (!event.strike && event.kind !== "cityIncome");
       });
     });
@@ -307,6 +345,7 @@ export class SnapshotEffects {
     prePositions: ReadonlyArray<number | null>,
     previousInspection: MarchInspection | null = null,
     previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
+    previousPlayers: SeatPresentationState["players"] | null = null,
   ): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
@@ -333,7 +372,7 @@ export class SnapshotEffects {
     // 再被拽回);行军 keyframes 随表现事件直传 sink(不变量①提取即定格,播放零引擎
     // 读取)——后续座位局面变化也不影响在途序列,合并批多段行军各播各段。
     const extracted = extractBatchEvents(
-      state,
+      { gameId, board: state.board, players: state.players, previousPlayers },
       events,
       prePositions,
       this.getSelfSeat(),
@@ -366,8 +405,10 @@ export class SnapshotEffects {
     const pending: StrikePlayback["pending"][number][] = [];
     for (const row of presentation) {
       if (row.kind === "cityIncome" || row.kind === "strikeResult") pending.push(row);
-      if (row.kind === "cashDelta" && row.sound && row.sound !== "pay" && row.sound.sellerCash)
-        pending.push(...row.sound.sellerCash);
+      if (row.kind === "cashDelta" && row.sound && row.sound !== "pay") {
+        if (row.sound.sellerCash) pending.push(...row.sound.sellerCash);
+        if (row.sound.levy) pending.push(row.sound.levy);
+      }
     }
     if (pending.length > 0) {
       useFxStore.setState(({ strike }) => ({
@@ -384,7 +425,6 @@ export class SnapshotEffects {
     const overlap =
       finale === null &&
       previous &&
-      !previous.voided &&
       !previous.strikeSignal.aborted &&
       previous.impact &&
       first?.kind === "diceRolled" &&
@@ -409,29 +449,26 @@ export class SnapshotEffects {
       impact: pendingHit(presentation),
       publicCards:
         finale === null ? presentation.filter((event) => event.kind === "publicCards") : [],
-      voided: false,
     };
     this.queued.add(chunk);
-    this.pendingChunks++;
     const fx = useFxStore.getState();
     fx.queuePublicCards(chunk.publicCards);
     const settle = (completed: boolean) => {
-      // 吸附或旧批作废时，可能不会再走到命中拍。
+      if (!this.queued.delete(chunk)) return;
+      // 提前交还的攻城可能跳过了命中拍。
       chunk.impact?.release();
-      this.queued.delete(chunk);
-      this.pendingChunks--;
       const fx = useFxStore.getState();
       fx.settlePublicCards(chunk.publicCards);
       if (finale !== null && fx.victoryPresentation === finale.pending)
-        fx.setVictoryPresentation(completed && !chunk.voided ? finale.scroll() : null);
-      if (this.pendingChunks === 0 && !chunk.voided) this.onIdle?.();
+        fx.setVictoryPresentation(completed ? finale.scroll() : null);
+      if (!this.playing) this.onIdle?.();
     };
     const prior = this.fxQueue;
     this.fxQueue = (overlap ? overlap.ready : prior)
       .then(async () => {
         if (finale === null) {
           await this.dequeueChunk(chunk, overlap ? prior : undefined);
-        } else if (!chunk.voided) {
+        } else if (this.queued.has(chunk)) {
           const lag = this.calibrator.observe({
             gapBatches: backlog,
             waitMs: nowMs() - chunk.enqueuedAt,
@@ -444,7 +481,7 @@ export class SnapshotEffects {
           // 前序按权威末笔合计归账，返回即接判胜，不等待数字滚动。
           setCatchupScale(lag.runtimeScale);
           const isCurrent = () =>
-            !chunk.voided && useFxStore.getState().victoryPresentation === finale.pending;
+            this.queued.has(chunk) && useFxStore.getState().victoryPresentation === finale.pending;
           const options = {
             isCurrent,
             forVictory: true,
@@ -453,6 +490,7 @@ export class SnapshotEffects {
               chunk.nextEvent++;
             },
             alignedMarchTurns: chunk.alignedMarchTurns,
+            alignedSupplies: this.alignedSupplies,
             strikeSignal,
             alignedExplorations: this.alignedExplorations,
           };
@@ -483,7 +521,7 @@ export class SnapshotEffects {
    *  位置,声明式渲染接管);追帧档经 scStage 时长除法加速播(演出仍在,只是更快);
    *  steady 照常。吸附只收回已到达的积压，后续新批照常入队。 */
   private async dequeueChunk(chunk: QueuedChunk, settlement?: Promise<void>): Promise<void> {
-    if (chunk.voided) return; // 边界作废:出队检查即弃(会话已由边界统一收回)
+    if (!this.queued.has(chunk)) return;
     // 瞬空钉直接走吸附档,不进入产品落后度判据;只弃未播演出、棋子直切声明式终态。
     // 实体与写入口见 catchup.setSnapPin,默认关闭,使用边界见 ADR-0065。
     if (isSnapPinned()) return this.snapQueue();
@@ -495,7 +533,7 @@ export class SnapshotEffects {
     setCatchupScale(decision.runtimeScale);
     if (decision.tier === "snap") return this.snapQueue();
     await present(chunk.events, this.fxSink, {
-      isCurrent: () => !chunk.voided,
+      isCurrent: () => this.queued.has(chunk),
       supplyBeforeDuel: chunk.victoryWindowTurn,
       priorStrike: settlement,
       onEvent: (index) => {
@@ -504,13 +542,14 @@ export class SnapshotEffects {
         if (chunk.events[index] === chunk.impact?.hit) chunk.impact.release();
       },
       alignedMarchTurns: chunk.alignedMarchTurns,
+      alignedSupplies: this.alignedSupplies,
       alignedExplorations: this.alignedExplorations,
       strikeSignal: chunk.strikeSignal,
       queuedAfter: (matches) => {
         let after = false;
         for (const next of this.queued) {
           if (next === chunk) after = true;
-          else if (after && !next.voided && next.events.some(matches)) return true;
+          else if (after && next.events.some(matches)) return true;
         }
         return false;
       },
@@ -520,15 +559,13 @@ export class SnapshotEffects {
 
   /** 副本已经折叠至队尾。收回全部旧批，静留最后一次公开行动与收支。 */
   private snapQueue(): void {
-    const backlog = Array.from(this.queued).filter((chunk) => !chunk.voided);
-    for (const chunk of backlog) chunk.voided = true;
-    this.queued.clear();
-    this.publicCardsTiming = { readUntil: 0 };
+    const backlog = this.detachQueue();
     setCatchupScale(1);
     this.fxSink.discardCashFlights();
     getAudio().stop("presentation", "fade");
     abandonAllMarches();
     const fx = useFxStore.getState();
+    fx.resetCashBaseline();
     let march: MarchReadout | null = null;
     // 没有新行动时沿用已落定的识破链；掷骰和寻宝显式收牌。
     let cards: PublicCardsCue | null | undefined;
@@ -553,7 +590,7 @@ export class SnapshotEffects {
         if (event.kind === "citySettlement") settlement = event.readout;
       }
     }
-    fx.settlePublicCards(backlog.flatMap((chunk) => chunk.publicCards));
+    if (fx.victoryPresentation?.phase === "prelude") fx.setVictoryPresentation(null);
     const prior = fx.publicCards?.table;
     const keepVerdict =
       cards === undefined &&

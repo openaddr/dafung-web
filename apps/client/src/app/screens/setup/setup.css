@@ -3,6 +3,8 @@
   align-items: center;
   justify-content: center;
   height: 100%;
+  /* 按扣完系统栏和键盘的内容区排版。页头和安全内距不参加滚动。 */
+  container-type: size;
   padding-top: max(clamp(6px, 2dvh, 24px), var(--safe-top));
   padding-right: max(16px, var(--safe-right));
   padding-bottom: max(clamp(8px, 2dvh, 24px), var(--safe-bottom));
@@ -17,6 +19,7 @@
   gap: clamp(8px, 2dvh, 14px);
   width: min(100%, 920px);
   height: min(100%, 456px);
+  min-height: 0;
 }
 
 .su-header {
@@ -237,6 +240,21 @@
   opacity: 0.6;
 }
 
+/* 键盘展开后先压缩行间距，保留返回、国号和起兵的完整触区。 */
+@container (height < 180px) {
+  .su-wrap {
+    gap: 4px;
+  }
+
+  .su-column {
+    padding-block: 4px;
+  }
+
+  .su-actions {
+    padding-block: 2px;
+  }
+}
+
 .su-busy {
   position: relative;
   isolation: isolate;
@@ -262,8 +280,8 @@
 }
 
 .su-picker {
-  width: min(620px, calc(100% - 2 * max(12px, var(--safe-left), var(--safe-right))));
-  max-height: min(86dvh, calc(100% - 2 * max(8px, var(--safe-top), var(--safe-bottom))));
+  width: min(620px, calc(var(--safe-width) - 24px));
+  max-height: min(86dvh, calc(var(--safe-height) - 16px));
   padding-inline: 24px;
 }
 
@@ -329,5 +347,19 @@
 
   .su-start {
     width: calc(100% - 2 * var(--su-gutter));
+  }
+}
+
+/* 连三行也放不下时，只让手札和操作区一起滚，页头仍留在安全区。 */
+@container (height < 144px) {
+  .su-card {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .su-content,
+  .su-column {
+    overflow: visible;
   }
 }

@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { MediaAudioPlayer, setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
+import { pendingStrikeCash } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
+import { cardImpactMs, CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -34,7 +35,7 @@ import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 import { installControlledClock } from "./controlled-clock";
-import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 let FxLayer: typeof import("@app/fx/FxLayer").FxLayer;
 beforeAll(async () => {
@@ -48,10 +49,10 @@ afterEach(() => {
   device().prefersReducedMotion = "no-preference";
 });
 
-function makeEngine(): GameEngine {
+function makeEngine(kingdoms = ["魏", "蜀", "吴"]): GameEngine {
   const { board, catalog } = loadMap(mapData);
   return new GameEngine(board, catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    seats: kingdoms.map((guohao) => ({ name: guohao, guohao, isBot: false })),
     targetNetWorth: 30_000,
     startingCash: 10_000,
     startingTreasures: 0,
@@ -342,6 +343,7 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
   engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   await view.present(engine.snapshot().events);
   if (motion === "no-preference") {
+    await view.advance(cardImpactMs(true));
     const collector = engine.players[0].id;
     expect(
       useFxStore.getState().cashFlies.filter(({ playerId }) => playerId === collector),
@@ -357,6 +359,30 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
   }
   expect(useFxStore.getState().passiveSkills.get(0)?.cash).toBe(20);
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+});
+
+it("飞钱途中开启减动立即交割并保留实收，关掉后的旧抵达不能再认领", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
+  engine.gainSkill(1, "yuli");
+  giveJinnang(engine, 0, ["横征暴敛"]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  await view.present(engine.snapshot().events);
+  await view.advance(cardImpactMs(true));
+  const transfer = cashFly(0);
+  const skill = cashFly(1);
+  changeMotion("reduce");
+  expect(useFxStore.getState().cashFlies).toHaveLength(0);
+  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
+  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+  changeMotion("no-preference");
+  finishCashFly(transfer);
+  finishCashFly(skill);
+  expect(view.played).toHaveLength(1);
 });
 
 it.each(["断线", "吸附", "换图"] as const)(
@@ -422,6 +448,50 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
 
+it.each(["合批", "分批"])(
+  "临淄燃烧攻陷后同席还领守城收益，%s两次增量不互相覆盖",
+  async (delivery) => {
+    const engine = makeEngine(["魏", "蜀", "吴", "汉"]);
+    armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    grantProperty(engine, 1, "prop-linzi", 1);
+    setDefense(engine, 1, "prop-linzi", 4);
+    giveJinnang(engine, 0, ["火烧连营"]);
+    castFireWall(engine, 5);
+    const endTurn = () => {
+      armPhase(engine, { turnPhase: "AwaitingDecision" });
+      engine.submitCommand({ type: "endDecision" });
+    };
+    for (let i = 0; i < 3; i++) endTurn();
+    setCash(engine, 0, 3500);
+    using view = mountPresentation({
+      board: engine.board,
+      read: () => projectSeatSummary(engine, 0),
+    });
+    endTurn();
+    const { events } = seatEventBatch(engine, 0);
+    if (delivery === "分批") {
+      const split = events.findIndex(({ kind }) => kind === "roundEnded");
+      await view.present(events.slice(0, split));
+      await view.present(events.slice(split));
+    } else await view.present(events);
+    const balance = () => {
+      const held = pendingStrikeCash(useFxStore.getState().strike, 0);
+      return held === null ? engine.players[0].cash : held;
+    };
+    const coins = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin));
+    for (const ms of [CITY_STRIKE.breachMs, CITY_STRIKE.vacateMs, CITY_STRIKE.takeoverMs])
+      await view.advance(ms);
+    expect(balance()).toBe(3500);
+    finishCashFly(cashFly(0));
+    await view.advance(0);
+    expect(balance()).toBe(3775);
+    expect(coins()).toHaveLength(1);
+    await view.advance(FX.cashBumpMs);
+    expect(balance()).toBe(3829);
+    expect(coins()).toHaveLength(2);
+  },
+);
+
 async function reachFireWallHit(view: ReturnType<typeof mountPresentation>) {
   const hits = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.cityHit));
   await view.advance(CITY_STRIKE.source(false));
@@ -447,6 +517,7 @@ it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一�
   await reachFireWallHit(view);
   finishCashFly(cashFly(1));
   finishCashFly(cashFly(0));
+  await view.advance(0);
   expect(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin))).toHaveLength(1);
 });
 
@@ -563,6 +634,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   await deliver();
   await reachFireWallHit(view);
   finishCashFly(cashFly(0));
+  await view.advance(0);
   expect(sounds()).toHaveLength(1);
   const turn = authority.turnNumber;
   view.disconnect();

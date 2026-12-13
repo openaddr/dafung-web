@@ -10,7 +10,7 @@ import { CanvasBoard } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
 import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene";
 import { TokenLayer, type PawnTargets } from "./TokenLayer";
-import { strikePlaque } from "@app/fx/city-strike";
+import { strikeFrames, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchStartTile } from "@app/fx/useMarch";
 import { BoardFxLayer } from "@app/fx/FxLayer";
@@ -44,6 +44,8 @@ interface BoardViewProps {
   locatedSeat?: number;
   /** 权威目标段中的火源草选与施放席位。 */
   fireWallPreview?: { sourceTileIndex: number; casterSeat: number };
+  /** 结算时火源仍是原格，受击与归属改读逐城回执。 */
+  fireWallResult?: StrikeFrame;
   /** 公告中的锦囊目标城与拦检暂驻城。 */
   announcedCities?: Extract<JinnangReactionView["targets"], { kind: "city" }>;
   inspectionTile?: number;
@@ -80,6 +82,7 @@ export function BoardView({
   pawnTargets,
   locatedSeat,
   fireWallPreview,
+  fireWallResult,
   announcedCities,
   inspectionTile,
   activePlayerId,
@@ -118,17 +121,19 @@ export function BoardView({
       ? `${locatedPlayer.guohao} · ${board.at(locatedTile).name}`
       : null;
   const announcedFire = announcedCities?.fireWall;
-  const sourceTileIndex =
-    announcedFire === undefined ? fireWallPreview?.sourceTileIndex : announcedFire.sourceTileIndex;
+  const sourceTileIndex = fireWallResult
+    ? fireWallResult.strike.fireSource!.tileIndex
+    : announcedFire === undefined
+      ? fireWallPreview?.sourceTileIndex
+      : announcedFire.sourceTileIndex;
   const casterSeat = fireWallPreview?.casterSeat;
   const announcedCityIds = announcedCities?.ids;
+  // 保持驿道顺序，经过环路末格后仍从真正的火源向前展开。
   const fireTiles = useMemo(
     () =>
-      new Set(
-        sourceTileIndex === undefined
-          ? []
-          : fireWallSplashTiles(board, sourceTileIndex).map(({ index }) => index),
-      ),
+      sourceTileIndex === undefined
+        ? []
+        : fireWallSplashTiles(board, sourceTileIndex).map(({ index }) => index),
     [board, sourceTileIndex],
   );
   // ADR-0027:总览视口按当图城池包围盒动态推导(不再硬编码 FIT_VIEW),地图引用不变
@@ -149,14 +154,22 @@ export function BoardView({
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
+    const hits = fireWallResult && strikeFrames(fireWallResult);
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
       const { owner, capital } = seatCity;
       const targeted = announcedCityIds?.includes(tile.index) === true;
       let firePreview: TileVisualState["firePreview"] = null;
-      if (fireTiles.has(tile.index)) {
+      if (fireTiles.includes(tile.index)) {
         // 草选按当前城况预览。公布后沿用原计的受击清单和归属，不受批末易主影响。
-        if (announcedFire !== undefined) {
+        if (hits) {
+          const hit = hits.find(({ strike }) => strike.tileIndex === tile.index);
+          firePreview = !hit
+            ? "range"
+            : hit.loss!.owner === hit.loss!.sourceSeat
+              ? "own"
+              : "affected";
+        } else if (announcedFire !== undefined) {
           firePreview = !targeted
             ? "range"
             : announcedFire.ownTiles.includes(tile.index)
@@ -174,14 +187,14 @@ export function BoardView({
       }
       const state: TileVisualState = {
         ...holding,
-        ...strikePlaque(strike, tile.index),
+        isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
+        ...strikePlaque(strike, tile.index, locatedSeat),
         isActive: activeTileIndex === tile.index,
         isTaken: isSetupPhase && seatCity.capital !== null,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
-        isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
         firePreview,
         reactionTarget:
           tile.index === inspectionTile
@@ -215,6 +228,7 @@ export function BoardView({
     fireTiles,
     announcedCityIds,
     announcedFire,
+    fireWallResult,
     sourceTileIndex,
     inspectionTile,
   ]);
@@ -229,6 +243,8 @@ export function BoardView({
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
       />
+      {/* 路迹落在棋子、起印和沿途摸牌下方。 */}
+      <BoardHost id="bv-flow" svgRef={svgRef} />
       {/* 棋子 HTML 宿主与底板 viewBox 同拍，外层 transform 由行军逐段接管。 */}
       <TokenLayer
         board={board}
@@ -243,9 +259,7 @@ export function BoardView({
       {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
           世界坐标直铺,随宿主矩阵跟随。D1 注释沿革:曾直画进 SVG(坐标系与棋盘一致,
           恒总览取景不脱锚)——HTML 宿主矩阵同步承接同一保证。 */}
-      <BoardFxLayer svgRef={svgRef} board={board} cities={cities} />
-      {/* 驿道流光宿主(#bv-flow 保号):useMarch.highlightSegment 命令式追加 mini-svg。 */}
-      <BoardHost id="bv-flow" svgRef={svgRef} />
+      <BoardFxLayer svgRef={svgRef} board={board} cities={cities} fireTiles={fireTiles} />
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
         board={board}

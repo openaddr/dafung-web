@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { BoardPos } from "@dafung/core/engine/board";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { FxViewport } from "@app/fx/FxViewport";
@@ -9,6 +10,20 @@ import { levelStoneCenter } from "./CityPlinth";
 const colors = Theme.cityArt.capitalFlag;
 const FLAG_TOP = -36;
 const FLAG_FOOT = 1.5;
+
+/** 常驻旗和退场旗共用图稿盒与旗脚。 */
+export function capitalFlagBox({ x, y }: BoardPos) {
+  return {
+    x: x - 4 * TILE_SCALE,
+    y: y - 43 * TILE_SCALE,
+    width: 68 * TILE_SCALE,
+    height: 48 * TILE_SCALE,
+  };
+}
+
+export function capitalFlagFoot(level: number) {
+  return { x: levelStoneCenter(level, level - 1) + 2, y: FLAG_FOOT };
+}
 
 function FlagTimber({ d, width }: { d: string; width: number }) {
   return (
@@ -21,7 +36,9 @@ function FlagTimber({ d, width }: { d: string; width: number }) {
 
 /** 本席筑印升旗，回都摆旗。其余席位和恢复局面直接在立石锚点静摆。 */
 export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) {
-  const founding = useFxStore(({ seals }) => seals.find((seal) => seal.char === "筑"));
+  const founding = useFxStore(({ seals }) =>
+    seals.find((seal) => seal.char === "筑" && !seal.aligned),
+  );
   const returning = useFxStore(({ marchArrival }) =>
     marchArrival?.stage === "arrived" && marchArrival.ownCapital && !marchArrival.aligned
       ? marchArrival.tileIndex
@@ -29,7 +46,6 @@ export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) 
   );
   return cities.map(({ tile, state }) => {
     if (!state.isCapital) return null;
-    const { x, y } = tile.position;
     const raising = founding?.tileIndex === tile.index;
     return (
       <FxViewport
@@ -37,12 +53,7 @@ export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) 
         className={
           raising ? "bv-capital-raise" : tile.index === returning ? "bv-capital-return" : ""
         }
-        box={{
-          x: x - 4 * TILE_SCALE,
-          y: y - 43 * TILE_SCALE,
-          width: 68 * TILE_SCALE,
-          height: 48 * TILE_SCALE,
-        }}
+        box={capitalFlagBox(tile.position)}
         style={{ animationDuration: `${raising ? founding.lingerMs : MARCH.flagMs}ms` }}
       >
         <g transform={cityTransform(tile.position)}>
@@ -57,7 +68,7 @@ export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) 
 export function CapitalFlag({ level }: { level: number | null }) {
   const cloth = useId();
   if (level === null) throw new Error("都城缺少城池等级");
-  const poleX = levelStoneCenter(level, level - 1) + 2;
+  const poleX = capitalFlagFoot(level).x;
   return (
     <g transform={`translate(${poleX} 0)`} strokeLinecap="round" strokeLinejoin="round">
       <defs>

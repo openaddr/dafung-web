@@ -1,4 +1,5 @@
 import type { Board } from "@dafung/core/engine/board";
+import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
 import {
   marchInspectionOf,
@@ -10,6 +11,7 @@ import {
 import type { GameSnapshot } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
 import { MatchEventLine } from "./MatchPanel";
+import "./march-progress.css";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
 
@@ -37,16 +39,29 @@ export function arrivalGain(cards: number, supply?: number): string | null {
 }
 
 export function MarchProgress({ readout }: { readout: MarchReadout }) {
-  const { die, walked, totalSteps } = readout;
+  const { die, walked, totalSteps, bonuses } = readout;
   return (
-    <>
-      <span role="img" aria-label={`掷骰 ${die} 点`}>
-        骰 {die}
+    <span className="march-progress">
+      <span className="march-numbers">
+        <span role="img" aria-label={`掷骰 ${die} 点`}>
+          骰 {die}
+        </span>
+        {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
+        <span role="img" aria-label={`已走 ${walked} 格，计划 ${totalSteps} 格`}>
+          {walked}/{totalSteps}
+        </span>
       </span>
-      {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
-      {" · "}
-      {walked}/{totalSteps}
-    </>
+      {bonuses && (
+        <span className="march-bonuses">
+          {bonuses
+            .map((bonus) => {
+              const name = bonus.kind === "jinnang" ? bonus.cardId : skillById(bonus.skillId).name;
+              return bonus.steps === totalSteps - die ? name : `${name}+${bonus.steps}`;
+            })
+            .join(" ")}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -74,7 +89,7 @@ function MarchStatus({ readout }: { readout: MarchReadout }) {
           ? `${marchArrivalVerb(readout)}${readout.cityName}`
           : stage === "inspection"
             ? `暂停于${readout.cityName}`
-            : readout.resuming
+            : readout.approach.length > 0
               ? "继续行军"
               : "正在行军"
       }

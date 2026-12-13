@@ -4,7 +4,7 @@
 
 ## 决策
 
-- 购地、城防升级、珍宝交涉和破产清算等抉择由卷轴呈现。轮首选技使用同一入口。对局弹层由 `DecisionScrollLayer` 挂载。
+- 早期的购地、城防升级、珍宝交易和轮首选技共用抉择卷轴。现行入口见[抉择操作区](../design/DESIGN.md#抉择操作区)。这些操作已移到右栏，便于对照沙盘和行军进度。换技和破产清算继续使用由 [`DecisionScrollLayer`](../../apps/client/src/app/screens/game/scroll/DecisionScrollLayer.tsx) 挂载的居中卷轴。
 - 出牌阶段在右栏选择锦囊或主动技，再按各自的目标与确认流程执行。反应锦囊的手牌与操作见 [ADR-0017](./0017-non-blocking-reaction-windows.md)。
 - 「你可」技能触发后使用技能选择卡。进入掷骰阶段自动行军。阶段与出牌入口见[回合与行军](../reference/rules/03-回合与行军.md)。
 

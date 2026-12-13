@@ -110,6 +110,12 @@ export abstract class GameController {
 
   /** 接受草选、命令或主动查阅时交接。授权到达和无效输入均不打断演出。 */
   alignForInput(): void {
+    this.fx.dismissBankruptcyExits();
+    if (this.replica?.decision.decisionOptions?.kind === "roundSkillDraft") {
+      // 选技不使用余额。只交还本席本回合的棋子，补给与轮末结算按原次序归账。
+      this.fx.alignMarchPosition(this.mySeat, this.replica.snapshot.turnNumber);
+      return;
+    }
     if (!this.canActDuringMarch) return;
     this.alignMarch(this.mySeat);
     this.alignTreasureExploration();
@@ -144,8 +150,11 @@ export abstract class GameController {
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = hydrateSeatReplica(msg);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
-    if (reconnect || !sameGame) restoreMarch(this.replica.snapshot, this.map.board);
-    this.fx.play(prePositions);
+    if (reconnect || !sameGame) {
+      useFxStore.getState().resetCashBaseline();
+      restoreMarch(this.replica.snapshot, this.map.board);
+    }
+    this.fx.play(prePositions, null, null, sameGame ? before.players : null);
     this.alignForDecision(this.replica);
     const sameDecision =
       sameGame &&
@@ -153,7 +162,7 @@ export abstract class GameController {
       previousDecision === this.decisionPoint &&
       before.turnPhase === this.replica.snapshot.turnPhase;
     this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board, sameDecision);
-    this.checkRollSeal(sameGame);
+    this.checkRollSeal(sameGame && !reconnect);
   }
 
   protected acceptSeatEvents(msg: EventBatchMsg, receivedAt: number): void {
@@ -169,7 +178,7 @@ export abstract class GameController {
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
       useNetStore.getState().pushEventBatch(msg.events);
-      this.fx.play(prePositions, previousInspection, before.pendingReaction);
+      this.fx.play(prePositions, previousInspection, before.pendingReaction, before.players);
     }
     this.alignForDecision(this.replica);
     this.checkRollSeal(true);
@@ -177,6 +186,7 @@ export abstract class GameController {
 
   /** 事件和授权同拍交付。拦检、交易与清算需要先落位，购地和升级仍逐格行军。 */
   private alignForDecision({ snapshot, decision }: SeatReplica): void {
+    if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
     // 决胜只需本轮原骰，开窗和应答都不打断末回合的回都、燃烧与归账。
     const view = snapshot.pendingReaction?.view;
@@ -247,8 +257,9 @@ export abstract class GameController {
   }
 
   resumeBoard(): void {
+    const march = this.fx.latestMarch();
     this.discardPresentation();
-    restoreMarch(this.requireSeatSnapshot(), this.map.board);
+    restoreMarch(this.requireSeatSnapshot(), this.map.board, march);
   }
 
   get diagnosticInteraction(): Pick<

@@ -1,0 +1,25 @@
+@media (prefers-reduced-motion: no-preference) {
+  .fx-fire-road {
+    stroke-dasharray: 1;
+    animation: fx-strike-grow linear both;
+  }
+  .fx-fire-rim {
+    animation: fx-jline-appear both;
+  }
+  .fx-fire-embers {
+    animation: fx-fire-drift var(--ease-out) both;
+  }
+}
+
+@keyframes fx-fire-drift {
+  from {
+    translate: 0 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    translate: 0 var(--ember-rise);
+    opacity: 0;
+  }
+}

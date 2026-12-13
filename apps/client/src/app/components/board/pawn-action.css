@@ -1,0 +1,36 @@
+/* 出手只抬亮棋面。棋子中心、目标线和触区继续使用宣布时的槽位。 */
+.bv-token[data-card-source] {
+  z-index: 3;
+}
+
+.bv-token[data-card-source] .bv-pawn-disc {
+  border-color: var(--color-gold-bright);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bv-token[data-card-source] .bv-pawn {
+    transform-origin: center;
+    transform: scale(1.08);
+  }
+
+  /* 和第一段共用裁切与时长。亮笔走在已揭开的墨线内，不穿过城匾。 */
+  .bv-march-road .road-flow-order {
+    fill: none;
+    stroke: var(--color-paper);
+    stroke-linecap: round;
+    stroke-width: var(--fx-flow-halo-stroke);
+    stroke-dasharray: 0.32 1;
+    animation: bv-march-order var(--ease-sine) both;
+    animation-duration: inherit;
+  }
+}
+
+@keyframes bv-march-order {
+  from {
+    stroke-dashoffset: 0.32;
+  }
+  to {
+    stroke-dashoffset: -0.68;
+    opacity: 0;
+  }
+}

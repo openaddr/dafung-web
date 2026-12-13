@@ -324,7 +324,7 @@ export function LobbyEntry({
   hint,
 }: LobbyEntryProps) {
   return (
-    <div className="m-auto w-full max-w-[756px] font-wenkai">
+    <div className="m-auto min-h-0 w-full max-w-[756px] overflow-y-auto overscroll-contain font-wenkai">
       <h1
         className={`mb-3 pl-[0.1em] text-center font-title tracking-widest text-paper ${
           shortLandscape ? "text-3xl leading-none" : "text-4xl"
