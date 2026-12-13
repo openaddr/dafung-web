@@ -19,10 +19,12 @@ import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "@app/components/board/boardHost";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
-import { strikeFrames } from "./city-strike";
+import { cardAimOf, strikeFrames, type CardAim, type StrikeFrame } from "./city-strike";
 import { CityStrikeMark } from "./CityStrikeMark";
-import { visiblePublicCards } from "./public-cards";
-import { useFxStore, type CashFlyFx, type SealFx } from "./fxStore";
+import { CityStrikeApproach } from "./CityStrikeMotion";
+import { FireWall } from "./FireWall";
+import { samePublicWindow, visiblePublicCards } from "./public-cards";
+import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
 import { BankruptcyExit } from "./BankruptcyExit";
 import {
@@ -182,7 +184,6 @@ function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenk
 }
 
 function Seal({ seal }: { seal: SealFx }) {
-  const reducedMotion = usePrefersReducedMotion();
   const shape = POINT_MOTION.seal;
   const glyph = useGlyphBox(seal.char, shape.fontSize, "title");
   const local =
@@ -204,11 +205,11 @@ function Seal({ seal }: { seal: SealFx }) {
       glyph.sealScale,
     );
   const visible = Boolean(box);
-  const { onLanding } = seal;
+  const { onLanding, aligned } = seal;
   useLayoutEffect(() => {
     // 减少动态时直接显示钤定静帧，CSS 不发动画结束事件。
-    if (visible && reducedMotion) onLanding?.();
-  }, [visible, reducedMotion, onLanding]);
+    if (visible && aligned) onLanding?.();
+  }, [visible, aligned, onLanding]);
   const style = { "--fx-seal-stroke": shape.stroke } as CSSProperties;
   return (
     <>
@@ -232,6 +233,7 @@ function Seal({ seal }: { seal: SealFx }) {
           <g transform={`translate(${seal.x} ${seal.y})`}>
             <g
               className={`fx-svg-seal${seal.tone === "gold" ? " fx-svg-seal-gold" : ""}`}
+              data-aligned={aligned || undefined}
               data-testid={TESTIDS.fxSeal(seal.char)}
               style={{
                 animationDuration: `${FX.sealSlamMs}ms, ${seal.lingerMs}ms`,
@@ -258,6 +260,143 @@ function Seal({ seal }: { seal: SealFx }) {
   );
 }
 
+const jline = LINE_PAINT.jinnang;
+const CITY_RING_RADIUS = 151;
+const RING_STROKE = 8;
+type CardLine = CardAim["lines"][number];
+
+/** 起止位置始终取公告，墨线让开棋面和城匾。同格两棋之间留出一小段可辨方向的笔画。 */
+function lineBetween(line: CardLine, start: number, end: number): CardLine {
+  const { x1, y1, x2, y2 } = line;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const length = Math.hypot(dx, dy);
+  const from = Math.min(start / length, 0.32);
+  const to = Math.min(end / length, 0.32);
+  return { x1: x1 + dx * from, y1: y1 + dy * from, x2: x2 - dx * to, y2: y2 - dy * to };
+}
+
+function JinnangLine({
+  line,
+  mode,
+  growMs,
+  waitMs = 0,
+  entering = false,
+}: {
+  line: CardLine;
+  mode: "pending" | "strike" | "trace" | "transient";
+  growMs: number;
+  waitMs?: number;
+  entering?: boolean;
+}) {
+  const { x1, y1, x2, y2 } = line;
+  const pathLength = mode === "pending" ? undefined : 1;
+  return (
+    <FxViewport
+      className={`fx-jline fx-jline-${mode}${entering ? " fx-jline-enter" : ""}`}
+      box={jinnangEffectBox(line)}
+      style={
+        {
+          "--fx-line-ms": `${growMs}ms`,
+          "--fx-line-wait": `${waitMs}ms`,
+          "--fx-jline-stroke": jline.stroke,
+          "--fx-jline-halo-stroke": jline.haloStroke,
+          "--fx-jline-feather-stroke": jline.featherStroke,
+          "--fx-line-miter-limit": LINE_PAINT.miterLimit,
+        } as CSSProperties
+      }
+    >
+      <line className="fx-svg-jline-halo" {...line} pathLength={pathLength} />
+      <line
+        className="fx-svg-jline-stroke"
+        data-fx-jinnang-line=""
+        {...line}
+        pathLength={pathLength}
+      />
+      <circle className="fx-svg-jline-anchor" cx={x1} cy={y1} r={jline.anchorRadius} />
+      <path
+        className="fx-svg-jline-feather"
+        d={JINNANG_FEATHER_D}
+        fill="none"
+        transform={`translate(${x2} ${y2}) rotate(${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI})`}
+      />
+    </FxViewport>
+  );
+}
+
+function AimRing({ x, y, radius, stage }: { x: number; y: number; radius: number; stage: string }) {
+  return (
+    <FxViewport box={pointCircleBox(x, y, radius + RING_STROKE / 2)}>
+      <circle
+        className="fx-strike-ring"
+        data-stage={stage}
+        cx={x}
+        cy={y}
+        r={radius}
+        fill="none"
+        strokeWidth={RING_STROKE}
+      />
+    </FxViewport>
+  );
+}
+
+/** 首拍亮棋，待定虚线跨环保留。终判收线或改实线，落定后只留上一组起止。 */
+function CardDirection({
+  aim,
+  current,
+  frame,
+  pending,
+  fireWall,
+  spreadMs,
+}: {
+  aim: CardAim;
+  current: PublicCardsFx | null;
+  frame: StrikeFrame | null;
+  pending: boolean;
+  fireWall: boolean;
+  spreadMs: number;
+}) {
+  const stage = frame?.stage;
+  if (stage === "voided" || current?.table.stage === "voided" || current?.table.stage === "failed")
+    return null;
+  const starting = stage === "source" || stage === "card";
+  const grow =
+    !frame?.aligned &&
+    !current?.aligned &&
+    ((stage === "target" && frame?.loss === null) ||
+      (frame === null && current?.enter === "root") ||
+      (current?.table.stage === "restored" && frame === null));
+  const mode = pending ? "pending" : grow ? "strike" : "trace";
+  const waitMs =
+    frame === null && current?.enter === "root"
+      ? CITY_STRIKE.source(aim.nearby) + CITY_STRIKE.card(aim.nearby)
+      : 0;
+  return (
+    <>
+      <AimRing {...aim.from} radius={aim.radius + RING_STROKE} stage={starting ? "source" : mode} />
+      {!starting &&
+        aim.lines.map((line, index) => {
+          const radius =
+            aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
+          return (
+            <Fragment key={index}>
+              <JinnangLine
+                line={lineBetween(line, aim.radius, radius)}
+                mode={mode}
+                growMs={CITY_STRIKE.line(aim.nearby) - spreadMs}
+                waitMs={waitMs}
+                entering={current?.enter === "root" && !frame?.aligned}
+              />
+              {!fireWall && (aim.seatRadii !== null || frame === null) && (
+                <AimRing x={line.x2} y={line.y2} radius={radius} stage={mode} />
+              )}
+            </Fragment>
+          );
+        })}
+    </>
+  );
+}
+
 /** 棋盘特效层(ADR-0045 第三波 HTML 版,BoardView 挂载):铜钱雨 + 朱砂/漆金
  *  印章 + 出牌指示线 + 技能施展金圈(landPulse 通道)+ 破产墨渍/撒币(S7)。拼点演出
  *  归全屏签面(DuelSignsOverlay,ADR-0030 单通道)。
@@ -268,8 +407,10 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   svgRef,
   board,
   cities,
+  fireTiles,
 }: {
   cities: readonly CityScene[];
+  fireTiles: readonly number[];
   svgRef: React.RefObject<SVGSVGElement | null>;
   /** 底板数据(易主流光按 tileIndex 查世界落位;架构体检 B 批出底板)。 */
   board: import("@dafung/core/engine/board").Board;
@@ -280,22 +421,38 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   const live = useGameStore((s) =>
     s.snapshot?.turnPhase === "AwaitingReaction" ? s.snapshot : null,
   );
-  const current = useFxStore((s) =>
-    live === null ? null : visiblePublicCards(live, s.publicCards).frame,
+  const cards = useFxStore((s) => s.publicCards);
+  const visible = live === null ? null : visiblePublicCards(live, cards);
+  const current = visible === null ? cards : visible.frame;
+  const table = visible === null ? current?.table : visible.table;
+  const queued = useFxStore((s) =>
+    live !== null && table?.kind === "jinnang" && !current
+      ? s.pendingPublicCards.find(
+          (cue) => cue.gameId === live.gameId && samePublicWindow(table, cue.table),
+        )
+      : undefined,
   );
   const queuedLines = useFxStore((s) => s.jinnangLines);
   const lines = live !== null && current === null ? [] : queuedLines;
   const frame = useFxStore((s) =>
-    live !== null && current?.strike !== s.strike.frame?.strike ? null : s.strike.frame,
+    live !== null && (current ?? queued)?.strike !== s.strike.frame?.strike ? null : s.strike.frame,
   );
   const strike = frame && frame.stage !== "source" && frame.stage !== "card" ? frame.strike : null;
-  const jinnangLines =
-    strike && strike.cardId !== null && frame?.stage !== "voided"
-      ? [
-          ...lines,
-          { id: "strike", x1: strike.from.x, y1: strike.from.y, x2: strike.to.x, y2: strike.to.y },
-        ]
-      : lines;
+  const pending = table?.stage === "waiting" || table?.stage === "settling";
+  const hits = frame && strike && frame.stage !== "voided" ? strikeFrames(frame) : [];
+  const spreadMs =
+    fireTiles.length > 0 && frame?.stage === "target" && !frame.aligned && current?.enter === "root"
+      ? CITY_STRIKE.line(frame.strike.nearby) / 2
+      : 0;
+  // 新活窗先于旧队列。只有没有在播或排队事件的活窗（重连、吸附）才从公开摘要静摆。
+  const aim =
+    live !== null && table?.kind === "jinnang" && !current && !queued
+      ? cardAimOf(board, live.players, table)
+      : frame !== null
+        ? frame.strike.fireSource
+          ? frame.strike.fireSource.aim
+          : frame.strike.aim
+        : current?.aim;
   const pulses = useFxStore((s) => s.pulses);
   const inkBlots = useFxStore((s) => s.inkBlots);
   const coinBursts = useFxStore((s) => s.coinBursts);
@@ -303,7 +460,6 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   const pulse = POINT_MOTION.pulse;
   const ink = POINT_MOTION.ink;
   const own = LINE_PAINT.own;
-  const jline = LINE_PAINT.jinnang;
   return (
     <BoardHost id="bv-fx" svgRef={svgRef}>
       {/* 墨渍径向渐变(破产仪式第二拍):单例 defs,实例经 fill=url(#) 跨 svg 同文档
@@ -385,7 +541,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </FxViewport>
         );
       })}
-      <BankruptcyExit />
+      <BankruptcyExit board={board} />
       {/* 破产仪式(S7):铭牌墨渍晕开 + 铜钱撒落(8–12 枚一次性径向抛散)。
           #885 时长收口:墨渍全长 FX.inkBloomMs 内联注入(清理窗 inkBlotMs 同通道);
           撒币错拍步长 FX.coinStaggerMs(c%4 三步封顶,随通道缩放)。 */}
@@ -419,75 +575,36 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           burst={true}
         />
       ))}
-      {/* 出牌指示线(#281 P2-E;#849 棒2 提粗三件套):「使用者→目标」水墨墨线 +
-          起点小圆锚点 + 终点箭羽(棋盘驿道人字羽同语,StaticLayers ROAD_ARROW_D 同形)。
-          组管生死(opacity+金晕 drop-shadow)、线管生长(dashoffset),锚点/箭羽随组同寿、
-          箭羽于生长段末张羽——三条 keyframes 同长,全长单源 FX.jinnangLineMs,#849 棒3
-          起由本消费点内联注入三条 animationDuration(清理窗=同一 getter,追帧压缩
-          天然同步)。端点错位/零长线不设防(零兜底):坐标提取拍已烤定,错位是
-          提取侧 bug 该当场露形。data-fx-jinnang-line 供 e2e 单次 evaluate 采样,仍在
-          <line> 上(契约不变);fx 层内部 data 属性不进 TESTIDS 单源,同层 data-fx-layer
-          先例;pathLength=1 归一化供生长动画。 */}
-      {jinnangLines.map((l) => (
-        /* #1140:生死淡出(fx-jline-life)上移 svg 根(HTML 盒,opacity 走合成器,
-            停持后的纯淡出段零重绘);金晕 drop-shadow 烤成 halo 底线(宽·低透明,
-            与主线同拍同 keyframes 生长),g 上不再挂滤镜逐帧重跑。 */
-        <FxViewport
-          key={l.id}
-          className={
-            l.id === "strike"
-              ? frame?.stage === "target"
-                ? "fx-strike-line"
-                : "fx-strike-trace"
-              : "fx-jline-fade"
+      {/* 活窗先于在播牌面到达时，城主已可应答。原牌尚未落线前不抢先闪出整条驿道。 */}
+      {fireTiles.length > 0 && queued?.enter !== "root" && (frame === null || strike !== null) && (
+        <FireWall
+          cities={cities}
+          tiles={fireTiles}
+          pending={pending}
+          hits={frame?.loss?.origin === "fireWall" ? hits : []}
+          spreadMs={spreadMs}
+        />
+      )}
+      {aim && (
+        <CardDirection
+          key={
+            table?.kind === "jinnang" && table.rootSeq !== null
+              ? `root-${table.rootSeq}`
+              : current?.id
           }
-          box={jinnangEffectBox(l)}
-          style={{
-            animationDuration: `${FX.jinnangLineMs}ms`,
-            ["--fx-strike-grow" as string]: strike && `${CITY_STRIKE.line(strike.nearby)}ms`,
-            ["--fx-jline-stroke" as string]: jline.stroke,
-            ["--fx-jline-halo-stroke" as string]: jline.haloStroke,
-            ["--fx-jline-feather-stroke" as string]: jline.featherStroke,
-            ["--fx-line-miter-limit" as string]: LINE_PAINT.miterLimit,
-          }}
-        >
-          <g className="fx-svg-jline">
-            <line
-              className="fx-svg-jline-halo"
-              x1={l.x1}
-              y1={l.y1}
-              x2={l.x2}
-              y2={l.y2}
-              pathLength={1}
-              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
-            />
-            <line
-              className="fx-svg-jline-stroke"
-              data-fx-jinnang-line=""
-              x1={l.x1}
-              y1={l.y1}
-              x2={l.x2}
-              y2={l.y2}
-              pathLength={1}
-              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
-            />
-            <circle className="fx-svg-jline-anchor" cx={l.x1} cy={l.y1} r={jline.anchorRadius} />
-            <path
-              className="fx-svg-jline-feather"
-              d={JINNANG_FEATHER_D}
-              fill="none"
-              transform={`translate(${l.x2} ${l.y2}) rotate(${
-                (Math.atan2(l.y2 - l.y1, l.x2 - l.x1) * 180) / Math.PI
-              })`}
-              style={l.id === "strike" ? undefined : { animationDuration: `${FX.jinnangLineMs}ms` }}
-            />
-          </g>
-        </FxViewport>
+          aim={aim}
+          frame={frame}
+          current={current}
+          pending={pending}
+          fireWall={fireTiles.length > 0}
+          spreadMs={spreadMs}
+        />
+      )}
+      {lines.map(({ id, ...line }) => (
+        <JinnangLine key={id} line={line} mode="transient" growMs={FX.jinnangLineMs} />
       ))}
       {frame &&
-        strike &&
-        frame.stage !== "voided" &&
-        strikeFrames(frame).map((city) => {
+        hits.map((city) => {
           const { tileIndex, to } = city.strike;
           const focus =
             !frame.group ||
@@ -497,17 +614,18 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               city.stage !== "paid");
           return (
             <Fragment key={tileIndex}>
-              <FxViewport box={pointCircleBox(to.x, to.y, 160)}>
-                <circle
-                  className="fx-strike-ring"
-                  data-stage={city.stage}
-                  cx={to.x}
-                  cy={to.y}
-                  r={151}
-                  fill="none"
-                  strokeWidth={7}
+              {fireTiles.length === 0 && (
+                <AimRing
+                  {...to}
+                  radius={CITY_RING_RADIUS}
+                  stage={pending ? "pending" : city.stage}
                 />
-              </FxViewport>
+              )}
+              {city.stage === "target" &&
+                !city.aligned &&
+                (table?.stage === "played" || table?.stage === "restored") && (
+                  <CityStrikeApproach strike={city.strike} />
+                )}
               {city.loss && (
                 <CityStrikeMark frame={city} loss={city.loss} cities={cities} focus={focus} />
               )}
@@ -613,6 +731,15 @@ function FlyCoin({ fly }: { fly: CashFlyFx }) {
 export function FxLayer() {
   const cashFlies = useFxStore((s) => s.cashFlies);
   const spotlight = useFxStore((s) => s.spotlight);
+  const reduced = usePrefersReducedMotion();
+  useLayoutEffect(() => {
+    // 中途切换时不再等 CSS 抵达。和正常抵达共用按 id 认领的出口，校准已撤回的铜钱不补响。
+    if (!reduced) return;
+    for (const { id } of cashFlies) {
+      const arrived = useFxStore.getState().removeCashFly(id);
+      if (arrived) arrived.onArrival?.();
+    }
+  }, [cashFlies, reduced]);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-fx-layer>
       <DuelSignsOverlay />
@@ -621,9 +748,7 @@ export function FxLayer() {
           {/* 出牌窗聚光(#764):常驻 DOM 开关态(fx-spotlight.on),opacity 过渡
               --dur-med;reduced-motion 由 app.css M-4 兜层压瞬时=直切。 */}
           <div className={"fx-spotlight" + (spotlight ? " on" : "")} data-fx-spotlight="" />
-          {cashFlies.map((f) => (
-            <FlyCoin key={f.id} fly={f} />
-          ))}
+          {!reduced && cashFlies.map((f) => <FlyCoin key={f.id} fly={f} />)}
         </>,
         document.body,
       )}

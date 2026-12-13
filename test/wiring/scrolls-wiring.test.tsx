@@ -8,6 +8,7 @@ import * as tauriCore from "@tauri-apps/api/core";
 // 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
 // 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
+import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
@@ -341,7 +342,7 @@ beforeAll(async () => {
 beforeEach(() => {
   useGameStore.getState().reset();
   useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
+  resetFxOrchestration();
   clock = installControlledClock();
 });
 
@@ -357,7 +358,8 @@ afterEach(async () => {
   setController(null); // registry 换局销毁契约:控制器随例释放,不留活口
   useGameStore.getState().reset();
   useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
+  // 判胜会封场。测试复用同一进程，换局时也要重新开放演出队列。
+  resetFxOrchestration();
   clock.restore();
 });
 
@@ -1563,12 +1565,17 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     expect(entry()?.closest('[aria-hidden="true"]') === null).toBe(true);
     expect(docQ(TESTIDS.reactionBanner) === null).toBe(true);
     const deadline = useGameStore.getState().reactionDeadlineAt;
+    const reportFocus = q(report, TESTIDS.modalClose) as HTMLButtonElement;
+    reportFocus.focus();
+    expect(document.activeElement === reportFocus).toBe(true);
     click(entry()!);
     expect(report.closest("[hidden]") !== null).toBe(true);
-    expect(docQ(TESTIDS.reactionDecline) !== null).toBe(true);
+    (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();
     const pressBack = () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
     pressBack();
     expect(report.closest("[hidden]") === null).toBe(true);
+    await settle();
+    expect(document.activeElement === reportFocus).toBe(true);
     expect(list.scrollTop).toBe(72);
     expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
     click(entry()!);
@@ -1596,6 +1603,7 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     expect(docQ(TESTIDS.logDrawer) === report).toBe(true);
     expect(report.closest("[hidden]") === null).toBe(true);
     expect(list.scrollTop).toBe(72);
+    expect(document.activeElement === reportFocus).toBe(true);
   } finally {
     if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
     else Object.defineProperty(navigator, "userAgent", userAgent);

@@ -25,11 +25,10 @@ const defenseNumberPaint = {
 } as const;
 
 /** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
-interface PlaqueTransition {
-  defense: number;
+export type PlaqueTransition = {
   shield: number;
   duration: number;
-}
+} & ({ kind: "fortify" } | { kind: "damage" | "restore" | "mend" | "reinforce"; defense: number });
 
 export function CityNamePlaque({
   name,
@@ -111,7 +110,13 @@ function CityDefensePaint({
     return { blue: (fill.width * value) / capacity, white: (fill.width * shield) / capacity };
   };
   const { blue, white } = widths(defense, shieldPoints);
-  const before = transition && widths(transition.defense, transition.shield);
+  const before =
+    transition &&
+    widths(transition.kind === "fortify" ? defense : transition.defense, transition.shield);
+  const repaired =
+    before && (transition?.kind === "mend" || transition?.kind === "reinforce")
+      ? { x: fill.x + before.blue, width: blue - before.blue }
+      : null;
   const slide = (segment: "blue" | "white") =>
     before &&
     transition &&
@@ -130,6 +135,22 @@ function CityDefensePaint({
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
         <rect {...fill} style={slide("blue")} width={blue} fill={rgba(colors.defense)} />
+        {repaired && (
+          <g className="fx-city-repair">
+            <rect
+              {...fill}
+              {...repaired}
+              style={
+                {
+                  "--bar-width": "0px",
+                  "--bar-x": `${repaired.x}px`,
+                  animationDuration: "var(--city-improve)",
+                } as CSSProperties
+              }
+              fill="var(--color-pawn-picked-ring)"
+            />
+          </g>
+        )}
         <rect
           {...fill}
           style={slide("white")}
@@ -138,6 +159,16 @@ function CityDefensePaint({
           fill={rgba(colors.shield)}
         />
       </g>
+      {repaired && transition?.kind === "mend" && (
+        <g
+          className="fx-city-sparks"
+          transform={`translate(${repaired.x + repaired.width / 2} ${CITY_PLAQUE.y - 5})`}
+        >
+          <path d="M0 -4L1 -1L4 0L1 1L0 4L-1 1L-4 0L-1 -1Z" />
+          <circle cx="-7" cy="2" r="1.9" />
+          <circle cx="6" cy="-2" r="1.8" />
+        </g>
+      )}
       <CityDefenseReadout defense={defense} shieldPoints={shieldPoints} />
     </g>
   );

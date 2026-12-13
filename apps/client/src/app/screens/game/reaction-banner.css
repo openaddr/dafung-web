@@ -1,14 +1,19 @@
 .reaction-response {
+  position: relative;
+  display: flow-root;
   color: var(--color-paper);
   font-family: var(--font-wenkai);
 }
 
 .reaction-request {
   display: grid;
+  block-size: var(--public-card-panel-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   grid-template-columns: minmax(0, 1fr) var(--touch-target);
-  align-items: start;
+  align-items: center;
   gap: 4px;
-  margin: 0 8px;
+  margin: var(--public-card-panel-gap) 8px 0;
   padding: 3px 3px 3px 9px;
   border-inline-start: 3px solid var(--color-gold);
   border-radius: 3px;
@@ -17,20 +22,21 @@
 }
 
 .reaction-request-title {
-  margin-block: 5px 3px;
+  margin-block: 3px 2px;
   color: var(--color-gold-bright);
   font-size: 16px;
   line-height: 1.2;
 }
 
 .reaction-range {
-  padding-block-end: 4px;
   color: var(--color-paper-dim);
   font-size: 13px;
   line-height: 1.3;
 }
 
 .reaction-minimize {
+  position: absolute;
+  inset: var(--public-card-panel-gap) 4px auto auto;
   display: grid;
   min-width: var(--touch-target);
   min-height: var(--touch-target);

@@ -1,4 +1,4 @@
-// 席位只补间当前已经揭晓的读数。归账与主动查阅直接对齐，旧帧随读数切换撤销。
+// 席位只补间已经揭晓的读数。攻城奖励从归账拍起滚动，主动查阅或交接时撤销旧帧。
 import { useLayoutEffect, useRef } from "react";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useFxStore } from "./fxStore";
@@ -20,7 +20,14 @@ function seatCashEl(seat: number): HTMLElement {
   return el;
 }
 
-export function useSeatCash(seat: number, cash: number, immediate: boolean): void {
+export function useSeatCash(
+  seat: number,
+  cash: number,
+  mode: "live" | "held" | "reward",
+  reduced: boolean,
+): void {
+  const baseline = useFxStore((s) => s.cashBaselineId);
+  const previous = useRef(baseline);
   const shown = useRef(cash);
   const wasHeld = useRef(false);
   // 回都和访客落地可合批，React 首次渲染交易时可能已经看不到待收补给。
@@ -36,11 +43,14 @@ export function useSeatCash(seat: number, cash: number, immediate: boolean): voi
   );
   useLayoutEffect(() => {
     const released = wasHeld.current;
-    wasHeld.current = immediate;
+    wasHeld.current = mode !== "live";
+    const reset = previous.current !== baseline;
+    previous.current = baseline;
     const from = shown.current;
-    if (cash === from) return;
+    if (!reset && !reduced && cash === from) return;
     const el = seatCashEl(seat);
-    if (immediate || released || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (reset || reduced) el.classList.remove("fx-cash-bump");
+    if (reset || mode === "held" || (mode === "live" && released) || reduced) {
       el.textContent = String(cash);
       shown.current = cash;
       return;
@@ -50,13 +60,14 @@ export function useSeatCash(seat: number, cash: number, immediate: boolean): voi
     el.textContent = String(from);
     let raf = requestAnimationFrame(step);
     function step(now: number) {
-      const t = Math.min(1, (now - start) / ms);
+      // 首帧时间戳可能早于本次归账的 performance.now()，这时仍显示原余额。
+      const t = Math.min(1, Math.max(0, now - start) / ms);
       shown.current = Math.round(from + (cash - from) * easeOutCubic(t));
       el.textContent = String(shown.current);
       if (t < 1) raf = requestAnimationFrame(step);
     }
     return () => cancelAnimationFrame(raf);
-  }, [seat, cash, immediate]);
+  }, [seat, cash, mode, baseline, reduced]);
 }
 
 /** 金钱归账抵达 bump(#764):席位现金数字 scale 1.15→1 一拍(--dur-fast token)。

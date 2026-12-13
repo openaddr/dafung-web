@@ -32,5 +32,9 @@ const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)"
 /** 矮横屏档:见 SHORT_LANDSCAPE_QUERY。 */
 export const useIsShortLandscape = () => useMediaQuery(SHORT_LANDSCAPE_QUERY);
 
-/** 系统减少动态效果的偏好，可在对局期间改变。 */
-export const usePrefersReducedMotion = () => useMediaQuery("(prefers-reduced-motion: reduce)");
+/** 演出开始、途中和 React 组件共用系统偏好。无界面的表现测试没有媒体查询。 */
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+export const motionPreference = () =>
+  typeof window === "undefined" ? null : window.matchMedia(REDUCED_MOTION);
+export const prefersReducedMotion = () => motionPreference()?.matches === true;
+export const usePrefersReducedMotion = () => useMediaQuery(REDUCED_MOTION);

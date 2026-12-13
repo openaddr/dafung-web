@@ -2,6 +2,8 @@
 // 全局 preload 会改变 useMarch.animateMove 的无 DOM 快路,污染无浏览器测试。
 // Bun 跨文件共享模块注册表,以 GlobalRegistrator.isRegistered 为准;ensure/release 须成对。
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { Window as HappyDomWindow } from "happy-dom";
+import { act } from "react";
 import { readFileSync } from "node:fs";
 import { MOBILE_VIEWPORTS } from "../../scripts/mobile-context";
 
@@ -9,6 +11,14 @@ const fxStyles = readFileSync(
   new URL("../../apps/client/src/app/fx/fx.css", import.meta.url),
   "utf8",
 );
+
+/** happy-dom 在 resize 时派发媒体查询变化。调用方在卸载后还原本例的设备偏好。 */
+export function changeMotion(value: "reduce" | "no-preference"): void {
+  act(() => {
+    (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = value;
+    window.dispatchEvent(new Event("resize"));
+  });
+}
 
 /** 本文件运行时装上 happy-dom 全局(document/window/navigator/…,幂等):
  *  在 beforeAll 调;IS_REACT_ACT_ENVIRONMENT 供 react act() 驱动渲染。 */

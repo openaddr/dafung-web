@@ -41,10 +41,12 @@ function SheetOverlay({
 
 /** 四向停靠尺寸和圆角，贴缘侧无圆角。 */
 const SIDE_CLASSES: Record<"top" | "right" | "bottom" | "left", string> = {
-  right: "inset-y-0 right-0 h-full w-80 max-w-[85vw] border-l rounded-l-[8px]",
-  left: "inset-y-0 left-0 h-full w-80 max-w-[85vw] border-r rounded-r-[8px]",
-  top: "inset-x-0 top-0 w-full max-w-full border-b rounded-b-[8px]",
-  bottom: "inset-x-0 bottom-0 w-full max-w-full border-t rounded-t-[8px]",
+  right:
+    "top-(--safe-top) right-(--safe-right) h-(--safe-height) w-80 max-w-[min(85vw,var(--safe-width))] border-l rounded-l-[8px]",
+  left: "top-(--safe-top) left-(--safe-left) h-(--safe-height) w-80 max-w-[min(85vw,var(--safe-width))] border-r rounded-r-[8px]",
+  top: "left-(--safe-left) top-(--safe-top) w-(--safe-width) max-h-(--safe-height) border-b rounded-b-[8px]",
+  bottom:
+    "left-(--safe-left) bottom-(--safe-bottom) w-(--safe-width) max-h-(--safe-height) border-t rounded-t-[8px]",
 };
 
 function SheetContent({

@@ -206,7 +206,7 @@ function frozenMarchScene(seed = 7): {
 }
 
 describe("不变量①提取即定格(ADR-0029 #608)", () => {
-  it("兵粮寸断后目标从襄平走到长沙，合批、分批与活窗恢复的亮牌仍避让宣布时的襄平", () => {
+  it("兵粮寸断双方随后行军，合批、分批与活窗恢复的亮牌仍避让宣布时的出手城和目标城", () => {
     const game = choreoEngine();
     const use = { type: "useJinnang", cardId: "兵粮寸断" } as const;
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
@@ -248,6 +248,7 @@ describe("不变量①提取即定格(ADR-0029 #608)", () => {
     ];
     const separate = [...opening, ...deliver(split, rest)];
     const together = deliver(merged, [...announce, ...rest]);
+    expect(merged.snapshot.players[0].position).toBe(17);
     expect(merged.snapshot.players[1].position).toBe(10);
     const city = game.board.positionOf(4);
     const slot = TOKEN_SLOT_OFFSETS[0];
@@ -257,11 +258,11 @@ describe("不变量①提取即定格(ADR-0029 #608)", () => {
         lines: [{ x2: city.x + slot.x, y2: city.y + slot.y }],
       });
       expect(cues.filter((cue) => cue.kind === "publicCards")).toMatchObject([
-        { table: { stage: "waiting", targets } },
-        { table: { stage: "played", targets } },
+        { table: { stage: "waiting", sourceTileIndex: 16, targets } },
+        { table: { stage: "played", sourceTileIndex: 16, targets } },
       ]);
     }
-    expect(live).toMatchObject({ targets });
+    expect(live).toMatchObject({ sourceTileIndex: 16, targets });
   });
 
   it("提取拍烤 keyframes:段序列=起点中心→终点恒直线(#928/ADR-0044),末帧=批终落位中心+槽位偏移(与声明式分组同源规格)", () => {

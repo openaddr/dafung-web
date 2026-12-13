@@ -241,7 +241,8 @@ export const playerSealText = (index: number): Rgb =>
 // 按席色顺序给实色席印选择明字或墨字。
 const playerSealUsesDarkInk = [false, false, true, true, true, false, true, false] as const;
 const seatDarkInk = hex("140f0c");
-const seatLightInk = hex("fff8e8");
+// 深席色上的小字在叠加对局金光和纸纹后仍需足够亮，紫底余量最小。
+const seatLightInk = hex("ffffff");
 
 export function playerSealPaint(index: number) {
   const darkInk = playerSealUsesDarkInk[index % playerSealUsesDarkInk.length];

@@ -6,7 +6,8 @@
 // 重渲还能自动对位,编排侧(控制器/行军)无需关心屏幕坐标。
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { CITY_STRIKE, FX, MARCH, PUBLIC_CARDS } from "./timings";
+import { prefersReducedMotion } from "@app/hooks/use-media-query";
+import { cardImpactMs, CITY_STRIKE, FX, MARCH, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
 import type {
   BankruptcyExitEvent,
@@ -23,10 +24,11 @@ import {
   finalStrikeFrame,
   type CityIncome,
   type StrikeGroup,
+  type StrikeLoss,
   type StrikePlayback,
   type StrikeFrame,
 } from "./city-strike";
-import type { PublicCardsCue } from "./public-cards";
+import { confirmedFireWall, directLevy, type PublicCardsCue } from "./public-cards";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
 const SUPPLY_COINS = 6;
@@ -56,11 +58,13 @@ interface CoinRainFx {
 
 export interface SealFx extends Omit<SealEvent, "kind" | "sound"> {
   id: number;
+  aligned: boolean;
   lingerMs: number;
   onLanding?: () => void;
 }
 
 interface TreasureExplorationFx extends TreasureExplorationEvent {
+  id: number;
   aligned: boolean;
   sealId: number | undefined;
 }
@@ -72,6 +76,7 @@ function withoutExplorationSeal({ treasureExploration, seals }: FxState) {
 
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   id: number;
+  aligned: boolean;
   enterMs: number;
   leaving: boolean;
   exitMs: number;
@@ -180,9 +185,12 @@ function expireAfter(clear: () => void, ms: number) {
 let nextId = 1;
 let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
 let handDrawGeneration = 0;
-type AlignedPayment = CityIncome | StrikeGroup | "cashTransfer";
+type AlignedPayment = CityIncome | StrikeGroup | StrikeLoss | "cashTransfer";
 
 interface FxState {
+  /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
+  cashBaselineId: number;
+  resetCashBaseline(): void;
   handDraw: { id: number; durationMs: number } | null;
   cueHandDraw(play: () => void, coinPlayed: () => boolean): void;
   cancelHandDraw(): void;
@@ -200,6 +208,7 @@ interface FxState {
   queuePublicCards(cues: readonly PublicCardsCue[]): void;
   settlePublicCards(cues: readonly PublicCardsCue[]): void;
   showPublicCards(cue: PublicCardsCue): void;
+  freezeBoardMotion(): void;
   dismissPublicCards(): void;
   treasureExploration: TreasureExplorationFx | null;
   /** 出牌指示线(#281 P2-E)。 */
@@ -252,7 +261,7 @@ interface FxState {
   pendingDuels: readonly DuelSignsEvent[];
 
   spawnCoinRain(x: number, y: number): void;
-  stampSeal(seal: Omit<SealFx, "id" | "lingerMs">): void;
+  stampSeal(seal: Omit<SealFx, "id" | "lingerMs" | "aligned">): void;
   spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
   /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
    *  入参=表现事件减 id(整件透传,含 cardId 题名锚,#1067)。 */
@@ -304,8 +313,21 @@ interface FxState {
   resetFx(): void;
 }
 
+/** 国号与棋子只在同一次公开出手时抬亮。城池牌和主动技共用来源拍与亮牌拍。 */
+export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): number | null {
+  if (frame !== null)
+    return frame.stage === "source" || frame.stage === "card" ? frame.strike.seat : null;
+  if (publicCards?.enter === "root" && publicCards.aim && publicCards.table.kind === "jinnang")
+    return publicCards.table.root.seat;
+  return null;
+}
+
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
+    cashBaselineId: 0,
+    resetCashBaseline() {
+      set({ cashBaselineId: nextId++ });
+    },
     coinRains: [],
     seals: [],
     strike: { pending: [], frame: null },
@@ -391,28 +413,35 @@ export const useFxStore = create<FxState>()(
       if (clear || snap || mode === "reduce") get().cancelHandDraw();
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
       const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
-      const trading = strike.pending.find(
-        (row) => row.kind === "treasureTraded" || row.kind === "sellerChange",
+      const trading = strike.pending.some(
+        (row) =>
+          row.kind === "treasureTraded" || row.kind === "sellerChange" || row.kind === "levy",
       );
       const incomes = strike.pending.filter((row) => row.kind === "cityIncome");
       const last = incomes.at(-1);
       // 轮首候选不依赖余额。其他席确认选技时，交易和紧接的轮末归账仍可按次序播完。
       if (mode === "roundSkillDraft" && (trading || last?.complete)) return [];
-      const cue = pendingPublicCards.filter((card) => card.strike !== undefined).at(-1);
+      const cue = pendingPublicCards
+        .filter((card) => card.strike !== undefined || directLevy(card.table))
+        .at(-1);
       if (!clear && last && !latest && !trading && !cue && get().pendingSupplies.length > 0)
         return [];
       // 减动和吸附只跳过演出，尚未到齐的守城收益仍等末笔。
       const waiting = (mode === "reduce" || snap) && last && !last.complete ? last : null;
       const income = waiting ? incomes.filter((row) => row.complete).at(-1) : last;
-      const stale = strike.frame !== null && !strike.frame.aligned && strike.frame.loss !== null;
+      const stale =
+        strike.frame !== null &&
+        !strike.frame.aligned &&
+        (strike.frame.loss !== null || mode === "reduce");
       if (!clear && !snap && !latest && !income && !trading && !cue && !stale) return [];
       strikeAbort.abort();
       // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
       const frame: StrikeFrame | null =
-        clear || (snap && !mode.keepStrike)
+        clear || (snap && !mode.keepStrike) || (cue && directLevy(cue.table))
           ? null
-          : cue?.strike && cue.table.stage === "waiting"
-            ? { strike: cue.strike, stage: "target", loss: null }
+          : cue?.strike &&
+              (cue.table.stage === "waiting" || confirmedFireWall(cue.table)?.ids.length === 0)
+            ? { strike: cue.strike, stage: "target", loss: null, aligned: true }
             : latest
               ? { ...finalStrikeFrame(latest), aligned: true }
               : strike.frame === null
@@ -429,14 +458,22 @@ export const useFxStore = create<FxState>()(
               ? strike.income
               : income,
         },
-        pendingPublicCards: pendingPublicCards.filter((card) => !card.strike),
+        pendingPublicCards: pendingPublicCards.filter(
+          (card) => !card.strike && !directLevy(card.table),
+        ),
       });
       if (!clear && cue) get().showPublicCards({ ...cue, enter: null });
       else if (publicCards?.strike && clear) get().dismissPublicCards();
       if (clear || snap) return [];
       const payments: AlignedPayment[] = [];
-      if (mode === "reduce" && trading?.kind === "treasureTraded") payments.push("cashTransfer");
-      if (latest?.group && latest.group.rewards.length > 0) payments.push(latest.group);
+      if (
+        mode === "reduce" &&
+        strike.pending.some((item) => item.kind === "treasureTraded" || item.kind === "levy")
+      )
+        payments.push("cashTransfer");
+      // 飞行中切换减动也由原结算认领，不按铜钱或收款席另发一声。
+      const reward = latest?.group ?? (mode === "reduce" ? latest?.loss : null);
+      if (reward && reward.rewards.length > 0) payments.push(reward);
       if (income?.complete) payments.push(income);
       return payments;
     },
@@ -456,13 +493,30 @@ export const useFxStore = create<FxState>()(
       });
     },
 
+    // 已经静读的牌叠、末段和落点继续留在原位。关掉减动后只允许新事件起动。
+    freezeBoardMotion() {
+      const { publicCards, marchArrival, marchReadout, seals } = get();
+      set({
+        publicCards: publicCards && { ...publicCards, enter: null, aligned: true },
+        seals: seals.map((seal) => ({ ...seal, aligned: true })),
+        coinRains: [],
+        pulses: [],
+        ownFlashes: [],
+        jinnangLines: [],
+      });
+      if (marchArrival?.stage === "arrived" && !marchArrival.aligned) {
+        const aligned = { ...marchArrival, aligned: true };
+        if (marchReadout === marchArrival) get().setMarchReadout(aligned);
+        else set({ marchArrival: aligned });
+      }
+    },
+
     showPublicCards(cue) {
       const { gameId, table, enter, retire } = cue;
+      const aligned = prefersReducedMotion();
       const enterMs =
-        cue.strike &&
-        enter === "root" &&
-        (table.kind === "skill" || (table.kind === "jinnang" && table.rootSeq === null))
-          ? CITY_STRIKE.card(cue.strike.nearby) + CITY_STRIKE.source(cue.strike.nearby) / 2
+        cue.aim && enter === "root"
+          ? CITY_STRIKE.card(cue.aim.nearby)
           : cue.strike && enter === "response"
             ? CITY_STRIKE.responseMs
             : PUBLIC_CARDS.enterMs;
@@ -471,10 +525,12 @@ export const useFxStore = create<FxState>()(
         id: nextId++,
         gameId,
         table,
-        enter,
+        enter: aligned ? null : enter,
+        aligned,
         enterMs,
         leaving: false,
         exitMs,
+        aim: cue.aim,
         strike: cue.strike,
       };
       set((s) => ({
@@ -485,10 +541,27 @@ export const useFxStore = create<FxState>()(
         ...(enter === "root" && { marchArrival: null, marchReadout: null }),
         pendingPublicCards: s.pendingPublicCards.filter((pending) => pending !== cue),
       }));
-      // 识破链保留完整牌序与终判，下一次主行动再一起撤下。
-      if (retire && !(table.kind === "jinnang" && table.responses.length > 0)) {
+      // 城旁实扣接替无应答的攻城牌。没有受击城时保留原牌与火源，直至下一次主行动。
+      if (!retire || confirmedFireWall(table)?.ids.length === 0) return;
+      if (cue.aim && !cue.strike && enter === "root") {
+        if (aligned) return;
+        // 座位或自用牌没有城况接棒。落线后转为静留，撤掉国号和待结算提示。
+        const { nearby } = cue.aim;
         expireAfter(() => {
-          if (get().publicCards?.id !== shown.id) return;
+          if (get().publicCards === shown) set({ publicCards: { ...shown, enter: null } });
+        }, cardImpactMs(nearby));
+      } else if (
+        !cue.aim ||
+        table.kind !== "jinnang" ||
+        (cue.strike && table.responses.length === 0)
+      ) {
+        expireAfter(() => {
+          const current = get().publicCards;
+          if (current?.id !== shown.id) return;
+          if (current.aligned) {
+            set({ publicCards: null });
+            return;
+          }
           set({ publicCards: { ...shown, leaving: true } });
           expireAfter(() => {
             if (get().publicCards?.id === shown.id) set({ publicCards: null });
@@ -514,7 +587,8 @@ export const useFxStore = create<FxState>()(
     stampSeal(seal) {
       const id = nextId++;
       const lingerMs = seal.char === "筑" ? FX.capitalRaiseMs : FX.sealLingerMs;
-      set((s) => ({ seals: [...s.seals, { id, lingerMs, ...seal }] }));
+      const aligned = prefersReducedMotion();
+      set((s) => ({ seals: [...s.seals, { id, lingerMs, aligned, ...seal }] }));
       expireAfter(
         () => set((s) => ({ seals: s.seals.filter((f) => f.id !== id) })),
         seal.char === "筑" ? lingerMs : FX.sealMs,
@@ -533,7 +607,7 @@ export const useFxStore = create<FxState>()(
           ? seal.id
           : undefined;
       set({
-        treasureExploration: { ...event, sealId, aligned },
+        treasureExploration: { ...event, id: nextId++, sealId, aligned },
         seals,
         publicCards: null,
         jinnangLines: [],
@@ -668,9 +742,11 @@ export const useFxStore = create<FxState>()(
         set({ marchReadout: readout, ...(readout !== null && { marchArrival: null }) });
         return;
       }
-      set({ marchReadout: readout, marchArrival: readout });
+      const arrival =
+        !readout.aligned && prefersReducedMotion() ? { ...readout, aligned: true } : readout;
+      set({ marchReadout: arrival, marchArrival: arrival });
       expireAfter(() => {
-        if (get().marchReadout === readout) set({ marchReadout: null });
+        if (get().marchReadout === arrival) set({ marchReadout: null });
       }, FX.marchArrivalMs);
     },
 
@@ -731,6 +807,7 @@ export const useFxStore = create<FxState>()(
       clearTimeout(citySettlementTimer);
       citySettlementTimer = undefined;
       set({
+        cashBaselineId: 0,
         coinRains: [],
         seals: [],
         strike: { pending: [], frame: null },

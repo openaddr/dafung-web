@@ -63,16 +63,12 @@ export function JinnangDetailSheet({
             Esc 直关即可;底件 finalFocus 默认还焦触发元素,不另配。 */
         initialFocus={false}
         aria-label={`锦囊详情:${def.id}`}
-        // 底件默认屏幕居中(fixed top-1/2 left-1/2 + translate 消费 --drag-x/y),
-        // 两形态都改贴底:冲突组(top/translate-y/max-h 等)由 cn(twMerge)按后者覆盖;
-        // 居中面板的 translate-y 改消费拖动变量(#674,缺省 0px = 原贴底)。
-        // #708:壳夹高视口−64px、自身 overflow-hidden,滚动归体部 jinnang-detail-scroll。
+        // 抽屉贴安全区底边，关闭和最小化的 48px 触区随整个面板内移。
+        // 宽裕屏沿用安全区中线和拖动位移。两种形态都只滚动正文。
         className={
           isNarrow
-            ? // 窄屏:贴底全宽抽屉(上圆角 + 抓手上条,原型 .xiang-sheet 制式)
-              "jinnang-detail-sheet inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-w-full flex flex-col overflow-hidden max-h-[calc(100dvh-64px)] rounded-b-none rounded-t-[14px] px-5 pb-[calc(var(--safe-bottom)+16px)]"
-            : // 较宽视口:底部居中面板(下缘让出安全区)
-              "jinnang-detail-sheet bottom-[calc(var(--safe-bottom)+16px)] top-auto translate-y-[var(--drag-y,0px)] w-max max-w-[92vw] flex flex-col overflow-hidden max-h-[calc(100dvh-64px)] px-6 pb-5"
+            ? "jinnang-detail-sheet left-(--safe-left) bottom-(--safe-bottom) top-auto translate-x-0 translate-y-0 w-(--safe-width) overflow-hidden max-h-[min(calc(100dvh-64px),var(--safe-height))] rounded-b-none rounded-t-[14px] px-5 pb-4"
+            : "jinnang-detail-sheet bottom-[calc(var(--safe-bottom)+16px)] top-auto translate-y-[var(--drag-y,0px)] w-max max-w-[min(92vw,var(--safe-width))] overflow-hidden max-h-[min(calc(100dvh-64px),calc(var(--safe-height)-16px))] px-6 pb-5"
         }
       >
         {/* × 关闭钮(#530):弹层内唯一可见出口;制式单源 shared/RoundClose(C8)。
@@ -121,6 +117,11 @@ interface RackCardProps {
   onInspect: () => void;
 }
 
+// 限时应答接管右栏时，原牌架仍挂载。尚未完成的轻触和长按都随原牌架暂停。
+function cardBlocked(button: Element) {
+  return button.closest("[hidden], [inert], :disabled") !== null;
+}
+
 function RackCard({
   cardId,
   handIndex,
@@ -133,6 +134,7 @@ function RackCard({
   onInspect,
 }: RackCardProps) {
   const press = useLongPress();
+  const pointer = useRef<number | null>(null);
   const chargeTimer = useRef<number | null>(null);
   const [charging, setCharging] = useState(false);
   const [inspectedByHold, setInspectedByHold] = useState(false);
@@ -167,7 +169,11 @@ function RackCard({
       className={"stacked-hand-card" + (showGlow ? " press-glow" : "")}
       onPointerDown={(event) => {
         if (!event.isPrimary) return;
+        const button = event.currentTarget;
+        pointer.current = event.pointerId;
         press.start(event, () => {
+          stopCharging();
+          if (cardBlocked(button)) return;
           setInspectedByHold(true);
           onInspect();
         });
@@ -185,7 +191,14 @@ function RackCard({
       onPointerLeave={stopPress}
       onContextMenu={(event) => event.preventDefault()}
       onClick={(event) => {
-        if (press.consumeClick(event)) return;
+        // 换牌、换窗或抬手时改投到其他按钮的尾随点击没有对应的起按。无障碍激活不带触点。
+        if (event.detail !== 0) {
+          if (pointer.current === null) return;
+          if ("pointerId" in event.nativeEvent && event.nativeEvent.pointerId !== pointer.current)
+            return;
+          pointer.current = null;
+        }
+        if (press.consumeClick(event) || cardBlocked(event.currentTarget)) return;
         setInspectedByHold(false);
         if (onSelect !== undefined) onSelect();
         else onInspect();
@@ -234,6 +247,8 @@ export const HandRack = memo(function HandRack({
   onInspect,
 }: HandRackProps) {
   const targeting = playWindow?.targeting === true;
+  // 同名牌也按实际牌位区分。换序或切换操作时卸载旧按钮，一并撤销未完成的长按。
+  const rackKey = JSON.stringify([hand, reaction?.seq, playWindow?.canSelect]);
   const cardListRef = useRef<HTMLDivElement>(null);
   const selectedHandIndex =
     playWindow === undefined ? reaction?.selection?.handIndex : playWindow.selectedHandIndex;
@@ -242,7 +257,7 @@ export const HandRack = memo(function HandRack({
     cardListRef.current
       ?.querySelector(".stacked-hand-card[aria-pressed='true']")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedHandIndex, targeting]);
+  }, [rackKey, selectedHandIndex, targeting]);
 
   const responseSlots = new Set<number>();
   if (reaction !== undefined) {
@@ -277,7 +292,6 @@ export const HandRack = memo(function HandRack({
       (a, b) =>
         a.tagOrder - b.tagOrder || a.catalogIndex - b.catalogIndex || a.handIndex - b.handIndex,
     );
-  const seenCards = new Map<string, number>();
   return (
     <section
       ref={ref}
@@ -287,14 +301,13 @@ export const HandRack = memo(function HandRack({
     >
       {hand.length > 0 ? (
         <div
+          key={rackKey}
           ref={cardListRef}
           data-testid={TESTIDS.jinnangHand}
           className={hand.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
         >
           {displayedCards.map(({ cardId, handIndex }, displayIndex) => {
-            const occurrence = seenCards.get(cardId) ?? 0;
-            seenCards.set(cardId, occurrence + 1);
-            const key = `${cardId}:${occurrence}`;
+            const key = `${cardId}:${handIndex}`;
             const option = cardOptions.get(handIndex);
             if (playWindow !== undefined && !targeting && option?.id !== cardId)
               throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);

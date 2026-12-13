@@ -1,17 +1,21 @@
 /* 右栏正文负责纵向滚动。可见的牌架接管左右留白，给末张牌留出空间。 */
 .match-panel-content:has(> :not([hidden]) .stacked-hand-cards) {
   padding-inline: 0;
+  padding-block-end: 0;
 }
 
 .stacked-hand-cards {
-  --hand-pitch: var(--touch-target);
+  --hand-zoom: 1.08;
+  /* 即使左邻抬起、右邻叠在上方，两列间距扣去整张放大的牌仍留一个触区。 */
+  --hand-pitch: calc((var(--match-card-width) * var(--hand-zoom) + var(--touch-target)) / 2);
   --hand-inset: 4px;
+  --hand-headroom: 14px;
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--match-card-width));
   grid-auto-rows: var(--match-card-height);
-  gap: 12px 4px;
+  gap: var(--hand-headroom) 4px;
   isolation: isolate;
-  padding: 14px var(--hand-inset) 6px;
+  padding: var(--hand-headroom) var(--hand-inset) 6px;
   touch-action: pan-y;
 }
 
@@ -21,41 +25,58 @@
   padding-inline-end: calc(var(--hand-inset) + var(--match-card-width) - var(--hand-pitch));
 }
 
+/* 五张常态牌需 277.6px。窄栏或矮栏从起手到收窗共用紧凑牌架。
+   两端各留 2px 容纳抬起的牌角，五张共 235.68px，能放进带滚动条的 237px 正文。 */
+@container match-panel (width < 278px) or (height < 302px) {
+  .stacked-hand-cards {
+    --hand-inset: 2px;
+    --match-card-width: 48px;
+    --match-card-height: calc(var(--match-card-width) / (var(--match-card-aspect)));
+    padding-block-end: 2px;
+  }
+
+  .stacked-hand-card .match-card-frame-name {
+    font-size: 10px;
+  }
+}
+
 .stacked-hand-card {
   position: relative;
+  z-index: 0;
   width: var(--match-card-width);
   padding: 0;
   border: 0;
+  border-radius: 4px;
   background: transparent;
+  scroll-margin-block: var(--hand-headroom) 6px;
   touch-action: pan-y;
   user-select: none;
   -webkit-touch-callout: none;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
-/* 外层触区保持不动，按下和长按微光都只作用于牌面。 */
+/* 抬起整颗按钮。绘制层与触区一起移动，原位不留透明热区。 */
+.stacked-hand-card[aria-pressed="true"] {
+  z-index: 2;
+  transform: translateY(-9px) scale(var(--hand-zoom));
+}
+
+.stacked-hand-card:focus-visible {
+  z-index: 1;
+  outline: none;
+}
+
+/* 触点按下后只轻压牌面，按钮及其邻牌留在各自位置。 */
 .stacked-hand-card[data-pressing] {
   scale: none;
 }
 
-.stacked-hand-card {
-  scroll-margin-block: 14px 6px;
-}
-
-.stacked-hand-card[aria-pressed="true"]::before {
-  position: absolute;
-  inset: -12px 0 auto;
-  height: 12px;
-  content: "";
-}
-
-/* 牌面可以越过相邻牌。按钮保留 DOM 画序和原始边界，相邻的 40px 仍可点。 */
 .stacked-hand-card > .match-card-frame {
   position: absolute;
   inset: 0 auto auto 0;
   pointer-events: none;
   transition:
     scale var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
 }
 
@@ -89,24 +110,16 @@
 }
 
 .stacked-hand-card.press-glow > .match-card-frame {
-  z-index: 1;
-  transform: translateY(-2px);
   box-shadow: 0 0 10px var(--color-gold);
 }
 
 .stacked-hand-card[aria-pressed="true"] > .match-card-frame {
-  z-index: 2;
-  transform: translateY(-9px) scale(1.08);
   outline: 2px solid var(--color-gold-bright);
+  outline-offset: -2px;
   box-shadow: 0 6px 9px var(--color-bg-deep);
 }
 
-.stacked-hand-card:focus-visible {
-  outline: none;
-}
-
 .stacked-hand-card:focus-visible > .match-card-frame {
-  z-index: 3;
   outline: 2px dashed var(--color-gold-bright);
   outline-offset: 2px;
 }
@@ -129,6 +142,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .stacked-hand-card,
   .stacked-hand-card > .match-card-frame {
     transition: none;
   }

@@ -452,7 +452,13 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const capTile = e.board.at(p.capitalIndex);
     setCash(e, e.activeIndex, 0);
     e.payOrLiquidate(p, null, 500);
-    const settleEvents = stepEvents(e, () => e.submitCommand({ type: "declareBankruptcy" }));
+    const previousPlayers = structuredClone(e.players);
+    e.submitCommand({ type: "declareBankruptcy" });
+    const settleEvents = extractBatchEvents(
+      { board: e.board, gameId: e.gameId, players: e.players, previousPlayers },
+      e.gameEvents,
+      previousPlayers.map(({ position }) => position),
+    );
     expect(p.isBankrupt).toBe(true);
     // 破产批:清算资产逐城易主(#385)→ 易主宣告(都城回无主,归属色=null);
     // playerBankrupt 播放破产仪式，随后终局由胜利卷轴接手。
@@ -471,6 +477,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       playerId: p.id,
       guohao: p.guohao,
       colorIndex: p.colorIndex,
+      capital: { ...capTile.position, level: 1 },
       x: pos.x + TOKEN_SLOT_OFFSETS[0].x,
       y: pos.y + TOKEN_SLOT_OFFSETS[0].y,
     });
@@ -616,7 +623,7 @@ describe("事件→动效映射表(合成批)", () => {
     expect(out.flatMap((ev) => (ev.kind === "cashDelta" ? [[ev.amount, ev.sound]] : []))).toEqual([
       [10, { event: "coin" }],
       [-200, undefined],
-      [200, { event: "cashTransfer" }],
+      [200, expect.objectContaining({ event: "cashTransfer" })],
     ]);
   });
 
@@ -696,6 +703,7 @@ describe("事件→动效映射表(合成批)", () => {
         playerId: e.players[1].id,
         guohao: "蜀",
         colorIndex: e.players[1].colorIndex,
+        capital: null,
         x: e.board.positionOf(e.players[1].position).x + TOKEN_SLOT_OFFSETS[1].x,
         y: e.board.positionOf(e.players[1].position).y + TOKEN_SLOT_OFFSETS[1].y,
       },
@@ -769,7 +777,15 @@ describe("事件→动效映射表(合成批)", () => {
       pre,
       null,
       cursors,
-      { seat: 0, turn: 1, die: 4, tileIndex: pre[0], totalSteps: 4, walked: 1 },
+      {
+        seat: 0,
+        turn: 1,
+        die: 4,
+        tileIndex: pre[0],
+        totalSteps: 4,
+        walked: 1,
+        approach: [e.board.positionOf(pre[0])],
+      },
     );
     expect(events).toEqual([]);
     expect(cursors.marchInspection).toBeNull();
@@ -1145,6 +1161,21 @@ function extractLevyStep(seed = 7): { e: GameEngine; events: PresentationEvent[]
 }
 
 describe("出牌指示线(#281/P2-E,事件批直译)", () => {
+  async function playThroughImpact(events: PresentationEvent[]) {
+    const clock = withGlobal(globalThis).install({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+    });
+    const sink = createMemorySink();
+    try {
+      const playback = present(events, sink);
+      await clock.runAllAsync();
+      await playback;
+      return sink;
+    } finally {
+      clock.uninstall();
+    }
+  }
+
   it("火攻发动后，横征的转账仍播放到账声", async () => {
     const e = makeEngine(7);
     finishSetup(e);
@@ -1159,8 +1190,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     const activation = [...e.gameEvents];
     e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
 
-    const sink = createMemorySink();
-    await present(extractBatchEvents(e, [...activation, ...e.gameEvents]), sink);
+    const sink = await playThroughImpact(extractBatchEvents(e, [...activation, ...e.gameEvents]));
     expect(sink.calls).toContainEqual(
       expect.objectContaining({
         op: "citySettlement",
@@ -1275,14 +1305,13 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(noticeTexts(events)).toContain(`${e.players[1].guohao}打出识破，横征暴敛失效`);
   });
 
-  it("present 播放:jinnangPlayed 每段线一次 spawnJinnangLine(memorySink 逐段录制)", async () => {
+  it("横征的每个目标都随原牌留存，不与临时拆牌线重复", async () => {
     const { events } = extractLevyStep();
     const play = events.find((ev) => ev.kind === "jinnangPlayed");
     if (play == null || play.kind !== "jinnangPlayed") throw new Error("前置场景未产出指示线事件");
-    const sink = createMemorySink();
-    await present(events, sink);
-    const lines = sink.calls.filter((c) => c.op === "jinnangLine");
-    expect(lines.length).toBe(play.lines.length);
+    const sink = await playThroughImpact(events);
+    expect(useFxStore.getState().publicCards?.aim?.lines).toEqual(play.lines);
+    expect(sink.calls.some((c) => c.op === "jinnangLine")).toBe(false);
   });
 });
 
@@ -1428,13 +1457,29 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     await present(
       [
         { kind: "landPulse", tileIndex: 3, x: 30, y: 40 },
-        { kind: "bankruptCeremony", playerId: "p1", guohao: "魏", colorIndex: 0, x: 3, y: 4 },
+        {
+          kind: "bankruptCeremony",
+          playerId: "p1",
+          guohao: "魏",
+          colorIndex: 0,
+          x: 3,
+          y: 4,
+          capital: null,
+        },
       ],
       sink,
     );
     expect(sink.calls).toEqual([
       { op: "landPulse", x: 30, y: 40 },
-      { op: "bankruptCeremony", playerId: "p1", guohao: "魏", colorIndex: 0, x: 3, y: 4 },
+      {
+        op: "bankruptCeremony",
+        playerId: "p1",
+        guohao: "魏",
+        colorIndex: 0,
+        x: 3,
+        y: 4,
+        capital: null,
+      },
     ]);
   });
 
@@ -1526,24 +1571,39 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     ).toEqual(["jinnangLine", "march"]);
   });
 
-  it("出牌开窗时，公开演出错开指示线且不响本座开窗声", async () => {
+  it("长时间等答仍保留出牌时两枚棋子的槽位指向，不响本座开窗声", async () => {
     const e = makeEngine(7);
     finishSetup(e);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 0, ["横征暴敛"]);
     giveJinnang(e, 1, ["识破诡计"]);
+    placePlayer(e, 0, 1);
+    placePlayer(e, 1, 1);
     const events = stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
-    const sink = createMemorySink();
+    const sink = createEngineSink();
+    const sounds = recordAudio();
     const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       expect(e.turnPhase).toBe("AwaitingReaction");
       await present(events, sink);
-      expect(sink.calls).not.toContainEqual({ op: "sound", event: "reactionOpen" });
-      expect(sink.calls.some((c) => c.op === "jinnangLine")).toBe(false);
-      clock.tick(250);
-      expect(sink.calls.at(-1)).toMatchObject({ op: "jinnangLine" });
-      expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([]);
+      clock.tick(8_000);
+      const { x, y } = e.board.positionOf(1);
+      expect(useFxStore.getState().publicCards).toMatchObject({
+        table: { stage: "waiting" },
+        aim: {
+          lines: [
+            {
+              x1: x + TOKEN_SLOT_OFFSETS[0].x,
+              y1: y + TOKEN_SLOT_OFFSETS[0].y,
+              x2: x + TOKEN_SLOT_OFFSETS[1].x,
+              y2: y + TOKEN_SLOT_OFFSETS[1].y,
+            },
+          ],
+        },
+      });
+      expect(sounds).toEqual([]);
     } finally {
+      setAudio(null);
       clock.uninstall();
     }
   });
@@ -1885,30 +1945,110 @@ describe("技能演出", () => {
     try {
       const playback = present(events, sink);
       await clock.runAllAsync();
-      await playback;
-      const fx = useFxStore.getState();
-      const skills = fx.cashFlies.filter(({ playerId }) => playerId === e.players[1].id);
-      expect(skills.map(({ amount }) => amount)).toEqual([10, 10]);
+      const wave = () => {
+        const { cashFlies } = useFxStore.getState();
+        expect(cashFlies).toHaveLength(2);
+        const skill = cashFlies.find(({ playerId }) => playerId === e.players[1].id)!;
+        expect(skill.amount).toBe(10);
+        const levy = cashFlies.find(({ playerId }) => playerId === e.players[0].id)!;
+        return { skill, levy };
+      };
+      const first = wave();
       expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
-      fx.removeCashFly(skills[0].id)!.onArrival!();
+      useFxStore.getState().removeCashFly(first.skill.id)!.onArrival!();
       expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
         skillId: "chubianbujing",
         cash: 10,
       });
       expect(sounds).toEqual([]);
-      const [first, second] = fx.cashFlies.filter(({ playerId }) => playerId === e.players[0].id);
-      fx.removeCashFly(first.id)!.onArrival!();
+      useFxStore.getState().removeCashFly(first.levy.id)!.onArrival!();
       expect(sounds).toEqual(["cashTransfer"]);
+      await clock.runAllAsync();
+      await playback;
+      const second = wave();
       sink.discardCashFlights();
       resetFxOrchestration();
-      skills[1].onArrival!();
-      second.onArrival!();
+      second.skill.onArrival!();
+      second.levy.onArrival!();
       expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
       expect(sounds).toEqual(["cashTransfer"]);
     } finally {
       clock.uninstall();
       setAudio(null);
     }
+  });
+
+  it("两张急行令叠加疾行，疾行只标自身增步，拦停仍读实走两格和原计划四格", async () => {
+    const e = makeEngine(42, undefined, 99999);
+    finishSetup(e);
+    const mover = e.activeIndex;
+    const owner = 1 - mover;
+    placePlayer(e, mover, 13);
+    grantProperty(e, owner, "prop-xianyang", 1);
+    giveJinnang(e, owner, ["半路杀出"]);
+    giveJinnang(e, mover, ["急行令", "急行令"]);
+    e.gainSkill(mover, "jixing");
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    pinDice(e, "march", [1]);
+    const cursors = createExtractCursors();
+    const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
+      const pre = e.players.map(({ position }) => position);
+      expect(e.submitCommand(command)).toBeUndefined();
+      return extractBatchEvents(e, e.gameEvents, pre, owner, cursors);
+    };
+    for (const handIndex of [1, 0]) step({ type: "useJinnang", cardId: "急行令", handIndex });
+    const opening = step({ type: "rollAndMove" });
+    const sink = createMemorySink();
+    await present(opening, sink);
+    expect(useFxStore.getState().passiveSkills.get(mover)).toMatchObject({
+      skillId: "jixing",
+      steps: 1,
+    });
+    const frames = opening.find((event) => event.kind === "tokenMoved")!.keyframes;
+    expect(frames.map((frame) => frame.marchOrder)).toEqual([true, undefined]);
+    const stopped = step({
+      type: "respondReaction",
+      seat: owner,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+    });
+    expect(kinds(stopped)).not.toContain("tokenMoved");
+    await present(stopped, sink);
+    expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)?.readout).toMatchObject({
+      stage: "arrived",
+      cityName: "咸阳",
+      walked: 2,
+      die: 1,
+      totalSteps: 4,
+      bonuses: [
+        { kind: "jinnang", cardId: "急行令", steps: 2 },
+        { kind: "skill", skillId: "jixing", steps: 1 },
+      ],
+    });
+  });
+
+  it("错过实际回合切换后在同席额外回合恢复，未用的急行令不再点亮", () => {
+    const e = makeEngine(42, undefined, 99999);
+    finishSetup(e);
+    const seat = e.activeIndex;
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, seat, ["急行令", "挟天子以令诸侯"]);
+    const cursors = createExtractCursors();
+    e.submitCommand({ type: "useJinnang", cardId: "急行令" });
+    extractBatchEvents(e, e.gameEvents, undefined, seat, cursors);
+    // 断线期间已收尾，重连摘要不重发 turnStarted。
+    e.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+    e.endTurn();
+    expect(e.activeIndex).toBe(seat);
+    if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
+    pinDice(e, "march", [1]);
+    const pre = e.players.map(({ position }) => position);
+    e.submitCommand({ type: "rollAndMove" });
+    const out = extractBatchEvents(e, e.gameEvents, pre, seat, cursors);
+    const moved = out.find((event) => event.kind === "tokenMoved")!;
+    expect(moved.march?.bonuses).toBeUndefined();
+    expect(moved.keyframes[0].marchOrder).toBeUndefined();
   });
 
   it("疾行随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
@@ -1929,10 +2069,15 @@ describe("技能演出", () => {
     const seat = e.players.indexOf(mover);
     placePlayer(e, seat, target!.index);
     const out = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
-    await present(out, createMemorySink());
+    const sink = createMemorySink();
+    await present(out, sink);
     expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
       skillId: "jixing",
-      march: { die, totalSteps: steps },
+      steps: 1,
+    });
+    expect(sink.calls.find((call) => call.op === "marchReadout")?.readout).toMatchObject({
+      die,
+      totalSteps: steps,
     });
     const roll = out.findIndex((event) => event.kind === "diceRolled");
     const notice = out.findIndex((event) => event.kind === "citySettlement");

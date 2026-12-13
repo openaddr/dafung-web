@@ -144,7 +144,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
     return (
       <div
         data-testid={LID.screen}
-        className="lobby-safe lobby-root relative flex h-full flex-col overflow-y-auto bg-bg p-6"
+        className="lobby-safe lobby-root relative flex h-full flex-col bg-bg p-6"
         style={connectionSpace}
       >
         <ConnectionBanner onReconnect={reconnect} onExit={onExit} />

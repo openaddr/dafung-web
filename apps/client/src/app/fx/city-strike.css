@@ -1,0 +1,117 @@
+.fx-strike-ring[data-stage="fortify"] {
+  stroke: var(--color-paper);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fx-city-stone-shot {
+    animation: city-shot linear both;
+  }
+  .fx-city-ram {
+    animation: city-ram var(--ease-in) both;
+  }
+  .fx-city-gate {
+    animation: city-force var(--ease-out) both;
+  }
+  .fx-city-shard {
+    animation: city-shatter var(--ease-out) both;
+  }
+  .fx-city-ward {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: city-ward var(--ease-sine) both;
+  }
+  .fx-city-repair {
+    animation: city-restored var(--city-improve) linear both;
+  }
+  .fx-city-sparks {
+    fill: var(--color-pawn-picked-ring);
+    stroke: var(--color-pawn-picked-edge);
+    stroke-width: 0.9;
+    animation: city-sparks var(--city-improve) var(--ease-out) both;
+  }
+}
+
+@keyframes city-shot {
+  from {
+    translate: var(--launch);
+  }
+  25% {
+    translate: var(--rise);
+  }
+  50% {
+    translate: var(--peak);
+  }
+  75% {
+    translate: var(--fall);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes city-ram {
+  from {
+    translate: var(--run) 0;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes city-force {
+  0% {
+    translate: 0 0;
+  }
+  42% {
+    translate: var(--recoil);
+  }
+  to {
+    translate: 0 0;
+    opacity: 0;
+  }
+}
+
+@keyframes city-shatter {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: var(--cast);
+    opacity: 0;
+  }
+}
+
+@keyframes city-ward {
+  from {
+    scale: 0.45;
+  }
+  60% {
+    scale: 1;
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes city-restored {
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes city-sparks {
+  from {
+    translate: 0 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    translate: 0 -10px;
+    opacity: 0;
+  }
+}

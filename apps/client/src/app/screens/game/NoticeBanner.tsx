@@ -1,15 +1,26 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
+import {
+  boardClearance,
+  boardTargets,
+  readBoardOccupancy,
+} from "@app/components/board/board-occupancy";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
-import type { StrikeCity, StrikeGroup, StrikeReward } from "@app/fx/city-strike";
+import {
+  strikeFrames,
+  type StrikeFrame,
+  type StrikeLoss,
+  type StrikeReward,
+} from "@app/fx/city-strike";
+import { CapitalLoss, CityLevelChange } from "@app/fx/CityCloseup";
+import { cityDamageComparison } from "@app/fx/city-settlement";
+import { CityStrikeReceipt } from "./CityStrikeReceipt";
 import { FX, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   publicExploration,
@@ -21,69 +32,10 @@ import {
 } from "@app/fx/public-cards";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { GameSnapshot } from "@app/store/gameStore";
+import { publicCardPlacement, publicCardStack } from "./public-card-placement";
 import { TESTIDS } from "./testids";
 import { TreasureExploration } from "./TreasureExploration";
 import "./notice-banner.css";
-
-// 按公开目录预留整链。间距以牌宽为单位，第一张另留作废印的位置。
-const counterCount = JINNANG_CARDS.reduce(
-  (sum, card) => (card.effect.kind === "counter" ? sum + card.copies : sum),
-  0,
-);
-const pitch = (count: number) => 0.35 + 0.3 / count;
-const stamp = 0.34;
-
-/** 亮牌和归账共用实际触区投影，负值表示遮住目标。 */
-function noticeClearance(board: Element, slot: Element, targets: Set<number>) {
-  const obstacles = Array.from(
-    board.querySelectorAll("[data-tile], .bv-token-target, .public-card-slot"),
-  )
-    .filter(
-      (node) =>
-        node !== slot &&
-        (node.matches("[data-city-target], .bv-token-target, .public-card-slot") ||
-          targets.has(Number(node.getAttribute("data-tile")))),
-    )
-    .map((node) => node.getBoundingClientRect());
-  const rect = slot.getBoundingClientRect();
-  const clearance = (left: number, top: number) =>
-    Math.min(
-      ...obstacles.map((box) =>
-        Math.max(
-          box.left - left - rect.width,
-          left - box.right,
-          top - box.bottom,
-          box.top - top - rect.height,
-        ),
-      ),
-    );
-  return { rect, clearance };
-}
-
-function stackPosition(slot: HTMLDivElement, table: PublicCardTable | PublicExploration) {
-  const board = slot.closest(".board-area");
-  if (!board) throw new Error("亮牌缺少沙盘");
-  const targets = new Set<number>();
-  if (table.kind === "inspection" || table.kind === "treasure") targets.add(table.tileIndex);
-  else if (table.targets.kind === "city") {
-    for (const tile of table.targets.ids) targets.add(tile);
-    if (table.targets.fireWall) targets.add(table.targets.fireWall.sourceTileIndex);
-  } else {
-    for (const tile of table.targets.tileIndices) targets.add(tile);
-  }
-
-  // 沿用沙盘触区的实际投影，整叠只在原牌出现时选位一次。
-  const bounds = board.getBoundingClientRect();
-  const { rect: stack, clearance } = noticeClearance(board, slot, targets);
-  const above = clearance(stack.left, stack.top);
-  const below = clearance(stack.left, bounds.bottom - (stack.top - bounds.top) - stack.height);
-  if (above < 0 && below < 0) {
-    const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
-    if (!panel) throw new Error("亮牌缺少右栏状态区");
-    return panel;
-  }
-  return below > above ? "bottom" : "top";
-}
 
 /** 公开出牌从国号飞入，探宝成功沿相同锚点反向交给得宝席。 */
 function cardFlight(target: Element | null, seat: number, duration: number) {
@@ -141,6 +93,7 @@ function PublicCardFace({
   const source = (
     <span
       className="public-card-seat"
+      data-long={player.guohao.length > 1 || undefined}
       style={{ backgroundColor: rgba(seal.fill), color: rgba(seal.ink) }}
     >
       {player.guohao}
@@ -178,12 +131,63 @@ function PublicCardFace({
   );
 }
 
+function stackPosition(board: Element, slot: Element, table: PublicCardTable | PublicExploration) {
+  const geometry = readBoardOccupancy(board, slot);
+  const spot = publicCardPlacement(table, slot.getBoundingClientRect(), geometry);
+  // 跨栏时 Portal 会重新挂载，已经入叠的牌不再从国号飞一遍。
+  const shown = slot.querySelectorAll(".public-card-face").length;
+  if (spot)
+    return { edge: spot.edge, style: { left: spot.left, top: spot.top }, panel: null, shown };
+  const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
+  if (!panel) throw new Error("亮牌缺少右栏状态区");
+  return { edge: "panel", style: {}, panel, shown };
+}
+
 function useCardPosition(table: PublicCardTable | PublicExploration) {
   const slot = useRef<HTMLDivElement>(null);
+  const [announcement] = useState(table);
   const [position, setPosition] = useState<ReturnType<typeof stackPosition> | null>(null);
+  const targets = useRef(new Set<Element>());
   useLayoutEffect(() => {
-    if (position === null && slot.current) setPosition(stackPosition(slot.current, table));
-  }, [position, table]);
+    const board = slot.current!.closest(".board-area");
+    if (!board) throw new Error("亮牌缺少沙盘");
+    const map = board.querySelector("#board");
+    if (!map) throw new Error("亮牌缺少城格投影");
+    targets.current = new Set(boardTargets(board));
+    setPosition(stackPosition(board, slot.current!, announcement));
+    // 观察沙盘留位及安全区内的真实取景，即使牌叠已转入右栏也可重新落回。
+    let width = board.clientWidth;
+    let height = board.clientHeight;
+    let mapHeight = map.clientHeight;
+    const resize = new ResizeObserver(() => {
+      if (
+        width === board.clientWidth &&
+        height === board.clientHeight &&
+        mapHeight === map.clientHeight
+      )
+        return;
+      width = board.clientWidth;
+      height = board.clientHeight;
+      mapHeight = map.clientHeight;
+      setPosition(stackPosition(board, slot.current!, announcement));
+    });
+    resize.observe(board);
+    resize.observe(map);
+    return () => resize.disconnect();
+  }, [announcement]);
+  // 旧判词可跨到下一次选目标。只检查新开放的入口，真正挡住时才让位。
+  useLayoutEffect(() => {
+    if (!position || position.panel) return;
+    const node = slot.current!;
+    const board = node.closest(".board-area")!;
+    const choices = boardTargets(board);
+    const opened = choices.filter((choice) => !targets.current.has(choice));
+    targets.current = new Set(choices);
+    if (opened.length === 0) return;
+    const occupied = opened.map((choice) => choice.getBoundingClientRect());
+    if (boardClearance(node.getBoundingClientRect(), occupied) < 0)
+      setPosition(stackPosition(board, node, announcement));
+  });
   return { slot, position };
 }
 
@@ -203,9 +207,12 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
     <div
       className="public-card-slot exploration-slot"
       ref={slot}
-      data-edge={typeof position === "string" ? position : undefined}
+      data-edge={position?.edge}
       data-reveal={active || undefined}
-      style={{ animationDuration: active ? `${FX.treasureExplorationMs}ms` : undefined }}
+      style={{
+        ...position?.style,
+        animationDuration: active ? `${FX.treasureExplorationMs}ms` : undefined,
+      }}
     >
       <TreasureExploration event={table} />
       {active &&
@@ -224,9 +231,7 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
         )}
     </div>
   );
-  return position !== null && typeof position !== "string"
-    ? createPortal(notice, position)
-    : notice;
+  return position?.panel ? createPortal(notice, position.panel) : notice;
 }
 
 function PublicCardsNotice({
@@ -256,13 +261,13 @@ function PublicCardsNotice({
           ? []
           : [table.response];
   const count = cards.length;
-  const capacity =
-    table.kind === "jinnang" && table.rootSeq !== null ? Math.max(count, 1 + counterCount) : count;
-  const style = {
-    "--stack-width": capacity === 1 ? 1 : 1 + stamp + (capacity - 1) * pitch(capacity),
-    "--stack-pitch": pitch(count),
-    "--stamp-space": stamp,
-  } as CSSProperties;
+  const layout = publicCardStack(table, count);
+  const style: CSSProperties & Record<`--${string}`, number> = {
+    ...position?.style,
+    "--stack-width": layout.width,
+    "--stack-pitch": layout.pitch,
+    "--stamp-space": layout.stamp,
+  };
   const label = cards
     .map((card) => {
       const action =
@@ -275,26 +280,23 @@ function PublicCardsNotice({
     table.stage === "voided" || table.stage === "failed" || table.stage === "restored"
       ? "，" + verdict[table.stage]
       : "";
-  const enterMs = reducedMotion
-    ? null
-    : queued
-      ? PUBLIC_CARDS.enterMs
-      : frame !== null && frame.enter !== null && !frame.leaving
-        ? frame.enterMs
-        : null;
+  const enterMs =
+    reducedMotion || (position !== null && count <= position.shown)
+      ? null
+      : queued
+        ? PUBLIC_CARDS.enterMs
+        : frame !== null && frame.enter !== null && !frame.leaving
+          ? frame.enterMs
+          : null;
   const stack = (
-    <div
-      className="public-card-slot"
-      style={style}
-      ref={slot}
-      data-edge={typeof position === "string" ? position : undefined}
-    >
+    <div className="public-card-slot" style={style} ref={slot} data-edge={position?.edge}>
       {position !== null && (
         <div
           className="public-card-table"
           role="status"
           aria-label={label + result}
           data-stage={table.stage}
+          data-aligned={frame?.aligned || undefined}
           data-pending={
             (table.kind === "jinnang" &&
               table.responses.length > 0 &&
@@ -317,12 +319,13 @@ function PublicCardsNotice({
       )}
     </div>
   );
-  return position !== null && typeof position !== "string" ? createPortal(stack, position) : stack;
+  return position?.panel ? createPortal(stack, position.panel) : stack;
 }
 
 const CITY_ACTION = {
   upgrade: "升级",
   restore: "恢复",
+  fortify: "布防",
   normal: "受击",
   burning: "燃烧",
   fireWall: "火烧连营",
@@ -342,74 +345,129 @@ function StrikeRewards({ rewards }: { rewards: readonly StrikeReward[] }) {
   );
 }
 
-/** 火烧连营共用出牌国号，到期燃烧按城保留各自的施火者。 */
-function ConquestReceipt({ strike, loss }: StrikeCity) {
-  const { takeover, shieldLoss, defenseLoss } = loss;
-  if (takeover === null) return null;
+function StrikeValues({
+  stage,
+  loss,
+  grouped,
+}: {
+  stage: StrikeFrame["stage"];
+  loss: StrikeLoss;
+  grouped: boolean;
+}) {
+  if (loss.origin === "fortify")
+    return (
+      <span>
+        盾 {loss.beforeShield}→{loss.shield} (+{loss.shieldGain})
+      </span>
+    );
+  if (loss.origin === "restore")
+    return (
+      <span className="text-money">
+        防 {loss.beforeDefense}→{loss.defense} (+{loss.restored})
+        {loss.rankingCleared && " · 伤害榜已清"}
+      </span>
+    );
+  const defense = stage !== "shield" && (loss.defenseLoss > 0 || loss.shieldLoss === 0);
   return (
-    <div className="tabular-nums">
-      {strike.cityName}
-      {loss.origin === "burning" && loss.sourceSeat !== null && ` · ${strike.guohao}`}
-      <span className="text-danger">
-        {shieldLoss > 0 && ` 盾 −${shieldLoss}`} 防 −{defenseLoss}
-      </span>
-      <span className="text-gold-bright">
-        {" · "}
-        {takeover.ownerGuohao === null ? "无主" : `${takeover.ownerGuohao}接城`}
-      </span>
-      {takeover.reason && ` · ${takeover.reason}`}
-    </div>
+    <>
+      {loss.shieldLoss > 0 && (
+        <span className="text-danger">
+          {grouped ? `盾 −${loss.shieldLoss} ` : `盾 ${loss.beforeShield}→${loss.shield} `}
+        </span>
+      )}
+      {defense &&
+        (loss.origin === "upgrade" || loss.impact === "demolished" ? (
+          <CityLevelChange loss={loss} stage={stage} />
+        ) : (
+          <span className="text-danger">
+            {grouped && loss.impact !== "capitalBreached"
+              ? `防 −${loss.defenseLoss}`
+              : `防 ${loss.beforeDefense}→${loss.beforeDefense - loss.defenseLoss}`}
+          </span>
+        ))}
+    </>
   );
 }
 
-/** 受击城可能紧邻。回执沿沙盘两边择空放置，不扩展城边国号或挤占手牌架。 */
-function useGroupReceipt(group: StrikeGroup | undefined) {
-  const receipt = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!group) return;
-    const node = receipt.current!;
-    const board = node.closest(".board-area");
-    if (!board) throw new Error("多城回执缺少沙盘");
-    const targets = new Set(group.cities.map(({ strike }) => strike.tileIndex));
-    const source = group.cities[0].strike.fireSource;
-    if (source) targets.add(source.tileIndex);
-    const position = () => {
-      const bounds = board.getBoundingClientRect();
-      const { rect, clearance } = noticeClearance(board, node, targets);
-      const { width, height } = rect;
-      const spots = [6, bounds.width - width - 6].flatMap((x) =>
-        [4, bounds.height - height - 4, (bounds.height - height) / 2].map((y) => ({
-          x,
-          y,
-          space: clearance(bounds.left + x, bounds.top + y),
-        })),
-      );
-      const best = spots.reduce((a, b) => (a.space >= b.space ? a : b));
-      node.style.inset = `${best.y}px auto auto ${best.x}px`;
-    };
-    position();
-    const observer = new ResizeObserver(position);
-    observer.observe(node);
-    observer.observe(board);
-    return () => {
-      observer.disconnect();
-      node.style.removeProperty("inset");
-    };
-  }, [group]);
-  return receipt;
+/** 多城在同一次实际命中后分别揭晓。到期燃烧也保留每座城自己的施火者。 */
+function StrikeFacts({
+  frame,
+  groupStage,
+}: {
+  frame: StrikeFrame;
+  groupStage?: StrikeFrame["stage"];
+}) {
+  const { strike, loss, stage } = frame;
+  if (!loss || (stage === "shield" && loss.shieldLoss === 0)) return null;
+  const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
+  const grouped = groupStage !== undefined;
+  const capital = loss.impact === "capitalBreached";
+  // 逐城揭晓时让当前城排在右栏最前。整组归账后，手牌架上沿优先显示都城实扣。
+  const focus =
+    grouped &&
+    (groupStage === "paid"
+      ? capital
+      : stage !== "shield" && stage !== "defense" && stage !== "paid");
+  return (
+    <div className="tabular-nums" data-strike-focus={focus || undefined}>
+      {grouped && (
+        <>
+          {strike.cityName}
+          {loss.origin === "burning" && loss.sourceSeat !== null && ` · ${strike.guohao}`}{" "}
+        </>
+      )}
+      {loss.takeover && !takeover && <span>{loss.ownerGuohao} </span>}
+      {capital && stage !== "shield" && (
+        <span className="text-gold-bright">
+          {loss.ownerGuohao}都城 {loss.level}级{" "}
+        </span>
+      )}
+      <StrikeValues loss={loss} stage={stage} grouped={grouped} />
+      {capital && (
+        <>
+          {" "}
+          <CapitalLoss stage={stage} loss={loss} />
+        </>
+      )}
+      {takeover && (
+        <>
+          <span className="text-gold-bright">
+            {" · "}
+            {!grouped && `${loss.ownerGuohao}→`}
+            {takeover.ownerGuohao === null
+              ? "无主"
+              : grouped
+                ? `${takeover.ownerGuohao}接城`
+                : takeover.ownerGuohao}
+          </span>
+          {grouped && takeover.decision && ` · ${takeover.decision.reason}`}
+          {grouped &&
+            loss.origin !== "fortify" &&
+            ` · ${loss.ownerGuohao}防 ${loss.beforeDefense}→0`}
+          {takeover.level !== null && ` · ${takeover.level}级 ${takeover.defense}防`}
+          {takeover.decision && (
+            <div className="text-paper-dim">
+              {!grouped && `${takeover.decision.reason} · `}
+              {grouped && loss.sourceSeat !== null && `${strike.guohao}最后一击 · `}
+              {cityDamageComparison(takeover.decision, takeover.ownerGuohao, strike.guohao)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
 
 /** 短时牌面收起以后，手牌展开时也能读到最近一次实扣与归账。 */
 function StrikeReceipt() {
   const frame = useFxStore((s) => s.strike.frame);
-  const receipt = useGroupReceipt(frame?.stage === "paid" ? frame.group : undefined);
   if (frame === null) return null;
-  const { strike, loss, stage } = frame;
+  const { strike, loss, stage, group } = frame;
   if (stage === "voided")
     return (
-      <div className="strike-receipt" data-stage={stage} role="status">
+      <CityStrikeReceipt frame={frame}>
         {strike.guohao} · {strike.cardId} · {strike.cityName} · 作废
-      </div>
+      </CityStrikeReceipt>
     );
   if (loss === null) return null;
   const label =
@@ -418,76 +476,21 @@ function StrikeReceipt() {
       : loss.origin === "fireBlast"
         ? activeSkillById(strike.cardId).name
         : strike.cardId;
-  const { group } = frame;
-  const source = strike.fireSource && ` · 火源${strike.fireSource.cityName}`;
-  if (group && (stage === "shield" || stage === "defense" || stage === "paid"))
-    return (
-      <div className="strike-receipt" data-stage={stage} data-group="" role="status" ref={receipt}>
-        <div>
-          {loss.origin === "fireWall" && `${strike.guohao} · `}
-          {label}
-          {source} · {group.cities.length} 城
-        </div>
-        {stage === "paid" && (
-          <>
-            {group.cities.map((city) => (
-              <ConquestReceipt key={city.strike.tileIndex} {...city} />
-            ))}
-            <StrikeRewards rewards={group.rewards} />
-          </>
-        )}
-      </div>
-    );
-  const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
   return (
-    <div className="strike-receipt" data-stage={stage} role="status">
+    <CityStrikeReceipt frame={frame}>
       <div>
-        {loss.sourceSeat !== null && `${strike.guohao} · `}
+        {loss.sourceSeat !== null && (!group || loss.origin !== "burning") && `${strike.guohao} · `}
         {label}
-        {source}
-        {strike.fireSource?.tileIndex !== strike.tileIndex && ` · ${strike.cityName}`}
-        {takeover && (
-          <span className="text-gold-bright">
-            {" "}
-            · {loss.ownerGuohao}→{takeover.ownerGuohao === null ? "无主" : takeover.ownerGuohao}
-          </span>
-        )}
+        {strike.fireSource && ` · 火源${strike.fireSource.cityName}`}
+        {group
+          ? ` · ${group.cities.length} 城`
+          : strike.fireSource?.tileIndex !== strike.tileIndex && ` · ${strike.cityName}`}
       </div>
-      <div className="tabular-nums">
-        {loss.shieldLoss > 0 && (
-          <span>
-            盾 {loss.beforeShield}→{loss.shield}{" "}
-          </span>
-        )}
-        {stage === "upgrade" ? (
-          <span>
-            {loss.beforeLevel}→{loss.level}级 · {loss.beforeDefense}/
-            {fullDefenseOf(loss.beforeLevel)}→{loss.defense}/{fullDefenseOf(loss.level)}
-          </span>
-        ) : stage === "restore" ? (
-          <span className="text-money">
-            防 {loss.beforeDefense}→{loss.defense} (+{loss.restored})
-          </span>
-        ) : (
-          stage !== "shield" && (
-            <span>
-              防 {loss.beforeDefense}→{loss.beforeDefense - loss.defenseLoss}
-              {loss.level < loss.beforeLevel &&
-                stage !== "defense" &&
-                ` · ${loss.beforeLevel}→${loss.level}级`}
-              {loss.level < loss.beforeLevel &&
-                (stage === "rebuilt" || stage === "paid") &&
-                ` 防 ${loss.defense}`}
-              {takeover &&
-                takeover.level !== null &&
-                ` · ${takeover.level}级 防 ${takeover.defense}`}
-            </span>
-          )
-        )}
-      </div>
-      {takeover && takeover.reason && <div>{takeover.reason}</div>}
-      {stage === "paid" && <StrikeRewards rewards={loss.rewards} />}
-    </div>
+      {strikeFrames(frame).map((city) => (
+        <StrikeFacts key={city.strike.tileIndex} frame={city} groupStage={group && stage} />
+      ))}
+      {stage === "paid" && <StrikeRewards rewards={group ? group.rewards : loss.rewards} />}
+    </CityStrikeReceipt>
   );
 }
 
@@ -501,14 +504,17 @@ export function NoticeBanner({
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
 }) {
-  const exploration = publicExploration(
-    snapshot,
-    useFxStore((state) => state.treasureExploration),
-  );
+  const cue = useFxStore((state) => state.treasureExploration);
+  const exploration = publicExploration(snapshot, cue);
   if (exploration !== null)
     return (
       <div className="notice-slot" data-testid={TESTIDS.noticeBanner}>
-        <ExplorationNotice table={exploration} />
+        <ExplorationNotice
+          key={
+            cue?.outcome === exploration.outcome ? `exploration-${cue.id}` : exploration.tileIndex
+          }
+          table={exploration}
+        />
       </div>
     );
   return (

@@ -24,7 +24,7 @@ import { LatestDuelReceipt } from "./DuelReceipts";
 import { FxLayer } from "@app/fx/FxLayer";
 import { strikePlaque } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
-import { visiblePublicCards } from "@app/fx/public-cards";
+import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { marchInspectionOf, type ArrivalContext } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
@@ -55,6 +55,7 @@ import { BroadcastStatus } from "./BroadcastLine";
 import { useBroadcastReading } from "./broadcast-reading";
 import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
+import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
 import { pindianAnnouncement, reactionDiagnostics, useReactionPlay } from "./reaction-play";
@@ -66,6 +67,7 @@ import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
 import { decisionScrollOf } from "./scroll/scroll-decision";
 import {
   DialogPeekContext,
+  DialogPeekDecision,
   DialogPeekInspection,
   hasOpenGameDialog,
   useDialogStackSlot,
@@ -83,7 +85,7 @@ function diagnosticControl(visible: boolean, available: boolean): GameDiagnostic
   return !visible ? "hidden" : available ? "available" : "locked";
 }
 
-/** 只在主动查阅时揭晓。保留上回合的明细不跳过后续的决胜拼点。 */
+/** 主动查阅或减动时揭晓。保留上回合的明细不跳过后续的决胜拼点。 */
 function inspectDuel(): void {
   const { victoryPresentation, pendingDuels } = useFxStore.getState();
   if (victoryPresentation?.phase !== "prelude" || !victoryPresentation.hasDuel) return;
@@ -251,8 +253,16 @@ function GameScreenLive({
   const scrollDecision = decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
+  // 已确认席的摘要仍含本席候选。只有仍获授权的决策点占用右栏。
+  const roundSkill =
+    seatView.decisionOptions?.kind === "roundSkillDraft" &&
+    seatView.roundSkillDraft !== null &&
+    decisionPoint !== null &&
+    !autopilotOn
+      ? { point: decisionPoint, view: seatView.roundSkillDraft }
+      : null;
   const decisionKey =
-    seatView.capital !== null || treasure !== null || landOptions !== null
+    seatView.capital !== null || treasure !== null || landOptions !== null || roundSkill !== null
       ? decisionPoint
       : (scrollDecision?.decisionPoint ?? null);
   const act = useCallback(
@@ -266,16 +276,35 @@ function GameScreenLive({
     window: reaction,
     awaitingReceipt: awaitingReactionReceipt,
   } = useReactionPlay(seatView, board, act, controller, pending);
+  const panelContent = useRef<HTMLDivElement>(null);
+  const responseRack = useRef<HTMLElement>(null);
+  const responseKey =
+    reactionScope === null ? null : JSON.stringify([reactionScope, decisionPoint, hand]);
+  const savedResponse = useRef<{
+    key: string;
+    scrollTop: number;
+    handIndex: string | undefined;
+  } | null>(null);
   const [response, setResponse] = useState<{ scope: string; opened: boolean } | null>(null);
   const [responseInspection, setResponseInspection] = useState<RackInspection | null>(null);
   // 连续询问沿用已展开的操作区。暂收只对原窗有效。
   const responding = reaction !== null && response?.opened === true;
   const waitForReaction = responding || awaitingReactionReceipt;
   const minimizeReaction = useCallback(() => {
-    if (reactionScope === null || awaitingReactionReceipt) return;
+    if (reactionScope === null || responseKey === null || awaitingReactionReceipt) return;
+    const viewport = panelContent.current;
+    const rack = responseRack.current;
+    if (viewport === null || rack === null) throw new Error("暂收响应窗缺少右栏牌架");
+    // 激活减号时焦点已经离开牌架，沿用同一响应窗最后聚焦的牌位。
+    savedResponse.current = {
+      key: responseKey,
+      scrollTop: viewport.scrollTop,
+      handIndex:
+        savedResponse.current?.key === responseKey ? savedResponse.current.handIndex : undefined,
+    };
     setResponse({ scope: reactionScope, opened: false });
     setResponseInspection(null);
-  }, [reactionScope, awaitingReactionReceipt]);
+  }, [reactionScope, responseKey, awaitingReactionReceipt]);
   useLayoutEffect(() => {
     if (reactionScope === null && !awaitingReactionReceipt) setResponse(null);
     setResponseInspection(null);
@@ -287,7 +316,6 @@ function GameScreenLive({
   const reactionExpired = useReactionExpired(reactionDeadline);
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
   const gameDialogOpen = useGameDialogOpen();
-  const panelContent = useRef<HTMLDivElement>(null);
   // 本席的必答决策点优先于查阅，轮首选技时多席同时持有各自的决策点。
   const priority = !waitForReaction && !autopilotOn ? decisionKey : null;
   const dialogPeek = useGameDialogPeek({
@@ -358,7 +386,11 @@ function GameScreenLive({
       ? { point: decisionPoint, decision: landOptions }
       : null;
   const showLand = landDecision !== null && !parkedDecision;
-  const quickLookAvailable = !waitForReaction && !showOwnerTrade && !showLand;
+  const draftReady =
+    roundSkill !== null && !preparing && !waitForReaction && dialogPeek.priorityReady;
+  const showRoundSkill = draftReady && !parkedDecision;
+  const showPanelDecision = showOwnerTrade || showLand || showRoundSkill;
+  const panelOccupied = waitForReaction || showPanelDecision;
   // 设置弹层与战报抽屉开合态;战报从设置内打开
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [warReportOpen, setWarReportOpen] = useState(false);
@@ -412,7 +444,7 @@ function GameScreenLive({
     interrupted: connDown || gameDialogOpen,
   });
   const quickLook = inspection ?? tileDetail;
-  const resourcePanelsHidden = waitForReaction || quickLook !== null || showOwnerTrade || showLand;
+  const resourcePanelsHidden = panelOccupied || quickLook !== null;
   const broadcastVisible =
     resourceTab === null && !resourcePanelsHidden && opening === null && !preparing;
   const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
@@ -471,17 +503,28 @@ function GameScreenLive({
       openReaction();
   }, [reactionScope, response, readingSuspended, gameDialogOpen, openReaction]);
   useLayoutEffect(() => {
+    // 暂收后只接续同一窗、同一决策点和原手牌。连续开窗时从新公告读起。
+    if (savedResponse.current?.key !== responseKey) savedResponse.current = null;
     if (!responding) return;
     const viewport = panelContent.current;
     if (viewport === null) throw new Error("响应窗缺少右栏正文");
-    viewport.scrollTop = 0;
-  }, [responding, reactionScope]);
+    const saved = savedResponse.current;
+    savedResponse.current = null;
+    viewport.scrollTop = saved === null ? 0 : saved.scrollTop;
+    if (saved?.handIndex !== undefined) {
+      const card = responseRack.current?.querySelector<HTMLButtonElement>(
+        `[data-hand-index="${saved.handIndex}"]`,
+      );
+      if (!card) throw new Error(`响应窗缺少手牌位置 ${saved.handIndex}`);
+      card.focus({ preventScroll: true });
+    }
+  }, [responding, responseKey]);
   const closeQuickLook = () => {
     if (quickLook === null) return;
     quickLook.onClose();
     if (peeking) dialogPeek.restore();
   };
-  useDialogStackSlot(quickLook !== null && quickLookAvailable, false, closeQuickLook);
+  useDialogStackSlot(quickLook !== null && !panelOccupied, false, closeQuickLook);
   useLayoutEffect(() => {
     if (!minimized) {
       closeInspection();
@@ -605,16 +648,7 @@ function GameScreenLive({
   ]);
 
   const jinnangAction = (() => {
-    if (
-      jinnang === null ||
-      peeking ||
-      waitForReaction ||
-      quickLook !== null ||
-      opening !== null ||
-      showLand ||
-      showOwnerTrade
-    )
-      return null;
+    if (jinnang === null || peeking || resourcePanelsHidden || opening !== null) return null;
     const { action } = jinnang;
     if (resourceTab === draftTab || action.primaryAction === null) return action;
     if (action.targeting) return null;
@@ -722,7 +756,12 @@ function GameScreenLive({
     if (gameDialogOpen) controller.alignTreasureExploration();
   }, [controller, gameDialogOpen]);
   useLayoutEffect(() => {
-    if (duelPrelude && reducedMotion) finishDuelSigns();
+    if (reducedMotion) useFxStore.getState().freezeBoardMotion();
+  }, [reducedMotion]);
+  useLayoutEffect(() => {
+    if (!reducedMotion) return;
+    if (duelPrelude) inspectDuel();
+    else finishDuelSigns();
   }, [duelPrelude, reducedMotion]);
   const alignExploration =
     decisionPoint !== null &&
@@ -749,14 +788,9 @@ function GameScreenLive({
     if (reducedMotion) controller.alignStrikes("reduce");
   }, [controller, reducedMotion, pendingStrikes, pendingCards]);
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  const fireWall = confirmedFireWall(publicTable);
   // 全范围免伤时没有城损回执。静摆原牌时沿用公告中的火源和空受击清单。
-  const emptyFireWall =
-    publicFrame?.enter === null &&
-    publicTable?.kind === "jinnang" &&
-    (publicTable.stage === "played" || publicTable.stage === "restored") &&
-    publicTable.targets.kind === "city" &&
-    publicTable.targets.fireWall !== undefined &&
-    publicTable.targets.ids.length === 0;
+  const emptyFireWall = publicFrame?.enter === null && fireWall?.ids.length === 0;
   const showingTargets =
     publicFrame?.leaving !== true &&
     (liveWindow !== undefined ||
@@ -767,7 +801,7 @@ function GameScreenLive({
     !cityTargeting &&
     (publicTable?.kind === "jinnang" || publicTable?.kind === "skill") &&
     showingTargets &&
-    (emptyFireWall ||
+    (fireWall !== null ||
       publicTable.stage === "waiting" ||
       publicTable.stage === "settling" ||
       (publicTable.stage === "played" && publicFrame?.enter === "root"))
@@ -835,6 +869,7 @@ function GameScreenLive({
       };
       return (
         <ActionBar
+          key={decisionPoint}
           {...action}
           detail={targetCard === undefined ? detail : undefined}
           onPlay={play}
@@ -901,13 +936,16 @@ function GameScreenLive({
       marchStage === "moving" ||
       marchStage === "inspection" ||
       supplying);
-  const resourceMarch =
-    resourceTab !== null &&
-    !resourcePanelsHidden &&
-    !preparing &&
-    (liveMarch ||
-      (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll"));
+  const showMarch =
+    liveMarch ||
+    (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll");
+  const resourceMarch = resourceTab !== null && !resourcePanelsHidden && !preparing && showMarch;
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
+  // 已确认的本席回到原资源页，等待其余席选定的回执仍留在上沿。
+  const showRoundWait =
+    !resourcePanelsHidden &&
+    seatView.roundSkillDraft !== null &&
+    seatView.roundSkillDraft.confirmedSkillId !== null;
   const waitingForTrade =
     waitingCity !== null &&
     visitor !== null &&
@@ -925,7 +963,7 @@ function GameScreenLive({
         />
       );
     if (showMarchProgress) return <MarchPanel snapshot={snapshot} board={board} />;
-    if (!broadcastVisible) return null;
+    if (!broadcastVisible && !showRoundWait) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
       const { subject, range } = pindianAnnouncement(view, (seat) => seatBoard.seats[seat].guohao);
@@ -1025,7 +1063,7 @@ function GameScreenLive({
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
-              quickLookAvailable || (cityTargeting && !peeking) ? handleTileClick : undefined
+              !panelOccupied || (cityTargeting && !peeking) ? handleTileClick : undefined
             }
             cityTargetTiles={
               cityTargeting && !peeking
@@ -1037,6 +1075,14 @@ function GameScreenLive({
             }
             fireWallPreview={cityTargeting && !peeking ? jinnang?.fireWallPreview : undefined}
             announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}
+            fireWallResult={
+              !cityTargeting &&
+              !seatTargeting &&
+              liveWindow === undefined &&
+              strikeFrame?.strike.fireSource
+                ? strikeFrame
+                : undefined
+            }
             inspectionTile={announcedInspectionTile}
             locatedSeat={visibleLocatedSeat}
             candidateTiles={offeredCapitals ?? undefined}
@@ -1088,7 +1134,7 @@ function GameScreenLive({
               <div className="match-panel-cards" />
               {(showLand || showOwnerTrade) && !showMarchProgress && landing !== null ? (
                 <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
-              ) : broadcastVisible || showMarchProgress || waitingForTrade ? (
+              ) : broadcastVisible || showMarchProgress || waitingForTrade || showRoundWait ? (
                 <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
                   {broadcastStatus}
                 </div>
@@ -1108,9 +1154,7 @@ function GameScreenLive({
               : undefined
           }
           actions={
-            !showLand && !showOwnerTrade && (opening === null || quickLook !== null)
-              ? panelActions
-              : null
+            !showPanelDecision && (opening === null || quickLook !== null) ? panelActions : null
           }
           restore={
             peeking && quickLook === null ? (
@@ -1125,7 +1169,7 @@ function GameScreenLive({
           resources={
             opening === null &&
             !gameOver && (
-              <div hidden={waitForReaction || showOwnerTrade || showLand}>
+              <div hidden={panelOccupied}>
                 <PileButtons
                   inert={peeking || quickLook !== null}
                   player={selfPlayer}
@@ -1187,8 +1231,22 @@ function GameScreenLive({
               onDecisionVisibilityChange={onDecisionVisibilityChange}
             />
           )}
+          {draftReady && (
+            <DialogPeekDecision.Provider key={roundSkill.point} value={roundSkill.point}>
+              <RoundSkillDraftPanel
+                view={roundSkill.view}
+                round={snapshot.round}
+                heldSkills={selfPlayer.heldSkills}
+                march={showMarch ? <MarchPanel snapshot={snapshot} board={board} /> : null}
+                interactive={decisionScrollInteractive}
+                pending={pending}
+                onIntent={act}
+                onDecisionVisibilityChange={onDecisionVisibilityChange}
+              />
+            </DialogPeekDecision.Provider>
+          )}
           {quickLook !== null && (
-            <div hidden={!quickLookAvailable}>
+            <div hidden={panelOccupied}>
               <CityQuickLook
                 city={seatBoard.cities[quickLook.tileIndex]}
                 seats={seatBoard.seats}
@@ -1265,8 +1323,18 @@ function GameScreenLive({
                 pending={awaitingReactionReceipt}
                 onMinimize={minimizeReaction}
               />
-              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={reactionLocked}>
+              <fieldset
+                className="m-0 min-w-0 border-0 p-0"
+                disabled={reactionLocked}
+                onFocus={({ target }) => {
+                  if (responseKey === null || !(target instanceof HTMLButtonElement)) return;
+                  const { handIndex } = target.dataset;
+                  if (handIndex !== undefined)
+                    savedResponse.current = { key: responseKey, handIndex, scrollTop: 0 };
+                }}
+              >
                 <HandRack
+                  ref={responseRack}
                   key={reactionScope}
                   hand={hand}
                   detailKey={responseInspection?.key ?? null}
@@ -1290,7 +1358,7 @@ function GameScreenLive({
               interactive={decisionScrollInteractive}
               act={act}
               onDecisionVisibilityChange={
-                opening === null && !ownerTrade && landDecision === null
+                opening === null && !ownerTrade && landDecision === null && !draftReady
                   ? onDecisionVisibilityChange
                   : undefined
               }

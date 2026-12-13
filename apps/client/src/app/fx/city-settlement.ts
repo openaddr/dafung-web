@@ -1,5 +1,6 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
+import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type {
@@ -8,7 +9,7 @@ import type {
   SeatTreasure,
 } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
-import { cityTakeover } from "./city-strike";
+import { cityTakeover, type CityDecision } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
 
 interface CityCash {
@@ -24,12 +25,31 @@ interface SettledHolding extends Pick<SeatHolding, "level" | "defense" | "burnin
   seat: number;
 }
 
+export function cityLevelReading(level: number, defense: number) {
+  return `${level}级 ${defense}/${fullDefenseOf(level)}`;
+}
+
+export function cityDamageComparison(
+  { ownerDamage, sourceDamage }: CityDecision,
+  owner: string,
+  source: string | null,
+) {
+  return `${owner} ${ownerDamage}` + (sourceDamage === null ? "" : ` · ${source} ${sourceDamage}`);
+}
+
 export interface CitySettlementRow {
   readonly kind: "city";
   readonly arrival: ArrivalContext | null;
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
+  /** 升降级的前值来自本笔回执，升级截顶时无法从新值反推。 */
+  readonly previous?: Pick<SeatHolding, "level" | "defense">;
+  readonly conquest?: {
+    formerOwner: number;
+    previousDefense: number;
+    decision: CityDecision | null;
+  };
   /** null 表示城池归无主。只报告实扣为零或补报银两时省略持有态。 */
   readonly holding?: SettledHolding | null;
   readonly cash: readonly CityPayment[];
@@ -228,6 +248,7 @@ export function collectCitySettlement(
       addCity(event.propertyId, {
         actorSeat: owner,
         change: `升至 ${event.newLevel} 级`,
+        previous: { level: event.previous.level, defense: event.previous.defense },
         holding: { seat: owner, level, defense, burning, shield },
         cash: [],
       });
@@ -240,6 +261,9 @@ export function collectCitySettlement(
       addCity(event.propertyId, {
         actorSeat: event.sourceSeat,
         change: damageChange(event),
+        ...(event.impact === "demolished" && {
+          previous: { level: event.previousLevel, defense: event.previousDefense },
+        }),
         holding: {
           seat: seat(),
           level,
@@ -261,13 +285,19 @@ export function collectCitySettlement(
       )
         throw new Error(`城池攻陷缺少实扣回执：${event.propertyId}`);
       const { holding, toSeat } = event;
-      const { ownerGuohao, reason } = cityTakeover(state, previousEvent, event);
+      const { ownerGuohao, decision } = cityTakeover(state, previousEvent, event);
+      const conquest = {
+        formerOwner: seat(),
+        previousDefense: previousEvent.previousDefense,
+        decision,
+      };
       const losses = formatCityDamageLoss(previousEvent);
       const prefix = event.conquest === "burning" ? "燃烧到期，" : "";
       if (toSeat === null) {
         addCity(event.propertyId, {
           actorSeat: previousEvent.sourceSeat,
           change: `${prefix}被攻陷，城池回到无主 · ${losses}`,
+          conquest,
           holding: null,
           cash: [],
           origin: event.conquest,
@@ -278,7 +308,8 @@ export function collectCitySettlement(
       const { level, defense, burning } = holding;
       addCity(event.propertyId, {
         actorSeat: previousEvent.sourceSeat,
-        change: `${prefix}被攻陷，${ownerGuohao}成为新城主${reason ? "（" + reason + "）" : ""} · ${losses}`,
+        change: `${prefix}被攻陷，${ownerGuohao}成为新城主${decision ? "（" + decision.reason + "）" : ""} · ${losses}`,
+        conquest,
         holding: { seat: toSeat, level, defense, burning },
         cash: [],
         origin: event.conquest,

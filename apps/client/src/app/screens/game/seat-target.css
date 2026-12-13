@@ -1,15 +1,17 @@
-/* 回合标记锚定国号印，和席位格的选中状态并存。 */
-.game-layout .seat.active .pseal::before {
+/* 当前行动看上沿金签，定位看整格青框。两者可落在同一席。 */
+.game-layout .seat.active::before {
   content: "";
   position: absolute;
-  right: calc(100% + 2px);
-  top: 50%;
-  width: 8px;
-  height: 10px;
+  inset: -1px 25% auto;
+  height: 4px;
+  border: 1px solid var(--color-panel);
+  border-radius: 0 0 3px 3px;
   background: var(--color-gold-bright);
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
-  transform: translateY(-50%);
   pointer-events: none;
+}
+
+.game-layout .seat-target:active {
+  box-shadow: inset 0 0 0 2px var(--color-match-wood-surface);
 }
 
 .game-layout .seat:is(.candidate, .picked) {
@@ -30,7 +32,7 @@
   color: var(--color-paper);
 }
 
-.game-layout .seat.unavailable .l2 {
+.game-layout .seat.unavailable .seat-counts {
   opacity: 0.68;
 }
 
@@ -38,24 +40,21 @@
   border-color: var(--color-match-wood-surface);
   background: var(--color-seat-picked-surface);
   box-shadow:
-    inset 0 0 0 2px var(--color-gold-bright),
-    inset 0 0 0 4px var(--color-match-wood-rim),
+    inset 0 0 0 1px var(--color-gold-bright),
+    inset 0 0 0 2px var(--color-match-wood-rim),
     inset 0 0 13px color-mix(in srgb, var(--color-match-wood-rim) 36%, transparent);
 }
 
 .game-layout .seat.picked .pseal {
   transform: translateY(1px);
-  box-shadow:
-    inset 0 0 0 1px var(--color-gold-bright),
-    inset 0 2px 5px color-mix(in srgb, var(--color-bg-deep) 55%, transparent),
-    0 0 0 1px var(--color-match-wood-rim);
+  box-shadow: 0 0 0 1px var(--color-match-wood-rim);
 }
 
 .game-layout .seat.located {
-  border-color: var(--color-gold-bright);
-  outline: 1px solid var(--color-gold-bright);
+  border-color: var(--color-pawn-picked-edge);
+  outline: 1px solid var(--color-pawn-picked-edge);
   outline-offset: -2px;
-  background: color-mix(in srgb, var(--color-gold) 18%, var(--color-panel));
+  background: var(--color-paper);
 }
 
 .game-layout .seat[data-seat-reaction-target] .pseal {

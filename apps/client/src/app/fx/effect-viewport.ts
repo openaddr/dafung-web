@@ -1,3 +1,6 @@
+import type { BoardPos } from "@dafung/core/engine/board";
+import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
+
 /** 动态宿主内的世界坐标绘制盒(ADR-0045):一个逻辑单位仍是一个宿主px。 */
 export interface EffectBox {
   x: number;
@@ -32,17 +35,18 @@ export const POINT_MOTION = {
 export const LINE_PAINT = {
   own: { halfLength: 46, y: -39, stroke: 8, dash: 30, gap: 138, dashEnd: -92 },
   jinnang: {
-    stroke: 10,
-    haloStroke: 16,
-    anchorRadius: 5,
-    featherStroke: 5,
+    stroke: 14,
+    haloStroke: 25,
+    anchorRadius: 7,
+    featherStroke: 11,
     feather: [
-      { x: -9, y: -7 },
-      { x: 5, y: 0 },
-      { x: -9, y: 7 },
+      { x: -20, y: -17 },
+      { x: 7, y: 0 },
+      { x: -20, y: 17 },
     ],
   },
-  flow: { stroke: 5, haloStroke: 11 },
+  // 路迹按屏幕 CSS 像素定宽，局部盒和笔画一起反算到棋盘。
+  flow: { stroke: 2.5, haloStroke: 5 },
   // SVG默认miter连接的最大伸出;折线/箭羽绘制端也显式消费同值。
   miterLimit: 4,
 } as const;
@@ -138,13 +142,30 @@ export function effectViewport(box: EffectBox) {
   };
 }
 
-/** 命令式驿道流光与React载体复用的布置口。 */
-export function placeEffectViewport(svg: SVGSVGElement, box: EffectBox): void {
-  const viewport = effectViewport(box);
-  svg.setAttribute("width", String(viewport.width));
-  svg.setAttribute("height", String(viewport.height));
-  svg.setAttribute("viewBox", viewport.viewBox);
-  for (const [key, value] of Object.entries(viewport.style)) {
-    svg.style.setProperty(key, `${value}px`);
-  }
+/** 一格驿道一只沿路旋转的局部盒。墨线两侧与圆帽各留半笔，随宿主缩放重算。
+ *  朝下的城边让出整块城匾与确数。保留让出的距离，揭线时仍跟随原程进度。 */
+export function marchRoad([from, to]: readonly BoardPos[]) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  const halfWidth = (CITY_ART_BOX.w / 2) * TILE_SCALE;
+  const bottom = (CITY_ART_BOX.y + CITY_ART_BOX.h) * TILE_SCALE;
+  const edge = length / Math.max(Math.abs(dx) / halfWidth, Math.abs(dy) / bottom);
+  const start = dy > 0 ? edge : 0;
+  const end = dy < 0 ? edge : 0;
+  const visible = length - start - end;
+  const { stroke, haloStroke } = LINE_PAINT.flow;
+  return {
+    d: `M0 0 H${visible}`,
+    style: {
+      left: `${from.x + (dx * start) / length}px`,
+      top: `${from.y + (dy * start) / length}px`,
+      rotate: `${Math.atan2(dy, dx)}rad`,
+      width: `calc(${visible}px + var(--fx-flow-halo-stroke))`,
+      "--fx-flow-stroke": `calc(${stroke}px / var(--bv-world-scale))`,
+      "--fx-flow-halo-stroke": `calc(${haloStroke}px / var(--bv-world-scale))`,
+      "--march-start": `${start}px`,
+      "--march-end": `${end}px`,
+    },
+  };
 }

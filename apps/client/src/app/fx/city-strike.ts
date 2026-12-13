@@ -1,11 +1,61 @@
-import { tileIndexOfProperty, type BoardPos } from "@dafung/core/engine/board";
+import { tileIndexOfProperty, type Board, type BoardPos } from "@dafung/core/engine/board";
+import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { CityBurning } from "@dafung/core/engine/model";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
-import type { CapitalSupply, CityDamageSound, SellerCash } from "./presentation";
+import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
+import type { CapitalSupply, CityDamageSound, LevyPayment, SellerCash } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
+
+type Tokens = readonly Pick<
+  SeatPresentationState["players"][number],
+  "id" | "position" | "isBankrupt"
+>[];
+
+/** 只在提取事件或静摆活窗时读取棋子槽位。 */
+export function tokenAnchorOf(board: Board, tokens: Tokens, seat: number): BoardPos {
+  const token = eventSeatPlayer(tokens, seat, "出牌棋子");
+  const center = board.positionOf(token.position);
+  const slot = tokenSlotOffset(tokens, token);
+  return { x: center.x + slot.x, y: center.y + slot.y };
+}
+
+/** 同一原牌的空心指向与生效实线共用端点。自用牌只亮来源，拆牌线另由判词给出。 */
+export function cardAimOf(
+  board: Board,
+  tokens: Tokens,
+  { root, targets, sourceTileIndex }: Exclude<PublicCardsCue["table"], { kind: "inspection" }>,
+) {
+  const radius = (tile: number) => {
+    const count = tokens.filter((p) => !p.isBankrupt && p.position === tile).length;
+    return pawnDiameter(count > TOKEN_SLOT_OFFSETS.length) / 2;
+  };
+  const from = tokenAnchorOf(board, tokens, root.seat);
+  const seats = targets.kind === "seat" ? targets.ids.filter((seat) => seat !== root.seat) : [];
+  const tiles =
+    targets.kind === "seat"
+      ? seats.map((seat) => tokens[seat].position)
+      : targets.fireWall
+        ? [targets.fireWall.sourceTileIndex]
+        : targets.ids;
+  return {
+    from,
+    radius: radius(sourceTileIndex),
+    seatRadii: targets.kind === "seat" ? tiles.map(radius) : null,
+    nearby: tiles.every((tile) => board.distance(sourceTileIndex, tile) <= 1),
+    lines: tiles.map((tile, index) => {
+      const to =
+        targets.kind === "seat"
+          ? tokenAnchorOf(board, tokens, seats[index])
+          : board.positionOf(tile);
+      return { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
+    }),
+  };
+}
+
+export type CardAim = ReturnType<typeof cardAimOf>;
 
 /** 同局每张原牌一个对象。应答、恢复与实扣沿用原牌，连发同名牌重新分配。 */
 export interface CityStrike {
@@ -15,8 +65,9 @@ export interface CityStrike {
   guohao: string;
   cityName: string;
   tileIndex: number;
+  aim?: CardAim;
   /** 实际命中城与原牌公布的火源可以不同。 */
-  fireSource?: Pick<CityStrike, "cityName" | "tileIndex">;
+  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim">;
   from: BoardPos;
   to: BoardPos;
   nearby: boolean;
@@ -31,21 +82,14 @@ export interface StrikeReward {
   cashAfter: number;
 }
 
-export interface StrikeLoss {
+interface StrikeChange {
   sourceSeat: number | null;
   owner: number;
   ownerColorIndex: number;
   ownerGuohao: string;
   impact: CityDamageImpact | null;
-  origin: CityDamageOrigin | "upgrade" | "restore";
   restored: number;
   rankingCleared: boolean;
-  beforeBurning: CityBurning | null;
-  burning: CityBurning | null;
-  beforeLevel: number;
-  level: number;
-  beforeDefense: number;
-  defense: number;
   beforeShield: number;
   shield: number;
   shieldLoss: number;
@@ -55,6 +99,21 @@ export interface StrikeLoss {
   capitalLoss: { amount: number; cashAfter: number; toTreasury: boolean } | null;
   rewards: StrikeReward[];
 }
+
+/** 布防回执只改变护盾。其余读数沿用这座城下一笔待播变化的前值或当前城匾。 */
+export type StrikeLoss = StrikeChange &
+  (
+    | {
+        origin: CityDamageOrigin | "upgrade" | "restore";
+        beforeBurning: CityBurning | null;
+        burning: CityBurning | null;
+        beforeLevel: number;
+        level: number;
+        beforeDefense: number;
+        defense: number;
+      }
+    | { origin: "fortify"; shieldGain: number; beforeLevel?: never; level?: never }
+  );
 
 export interface StrikeCity {
   strike: CityStrike;
@@ -96,6 +155,7 @@ export interface StrikeFrame {
     | "retained"
     | "upgrade"
     | "restore"
+    | "fortify"
     | "paid"
     | "voided";
   loss: StrikeLoss | null;
@@ -104,8 +164,7 @@ export interface StrikeFrame {
 export function strikeOf(
   state: SeatPresentationState,
   table: PublicCardsCue["table"],
-  origin: number,
-  from: BoardPos,
+  aim: CardAim,
 ): CityStrike {
   if (table.kind === "inspection" || table.targets.kind !== "city")
     throw new Error("攻城牌缺少目标城");
@@ -114,7 +173,7 @@ export function strikeOf(
   const { seat } = table.root;
   const cardId = table.kind === "skill" ? table.root.skillId : table.root.cardId;
   const tileIndex = fireWall === undefined ? ids[0] : fireWall.sourceTileIndex;
-  return cityAction(state, seat, tileIndex, cardId, origin, from);
+  return cityAction(state, seat, tileIndex, cardId, aim);
 }
 
 function cityAction(
@@ -122,9 +181,9 @@ function cityAction(
   seat: number,
   tileIndex: number,
   cardId: string | null,
-  origin: number,
-  from: BoardPos,
+  aim?: CardAim,
 ): CityStrike {
+  const to = state.board.positionOf(tileIndex);
   return {
     gameId: state.gameId,
     seat,
@@ -132,16 +191,64 @@ function cityAction(
     tileIndex,
     guohao: state.players[seat].guohao,
     cityName: state.board.at(tileIndex).name,
-    from,
-    to: state.board.positionOf(tileIndex),
-    nearby: state.board.distance(origin, tileIndex) <= 1,
+    to,
+    ...(aim ? { from: aim.from, nearby: aim.nearby, aim } : { from: to, nearby: true }),
   };
 }
 
 /** 非出牌的变化只作用于城格，不从当前棋子位置补画指示线。 */
 export function localStrike(state: SeatPresentationState, seat: number, propertyId: string) {
   const tile = tileIndexOfProperty(state.board, propertyId);
-  return cityAction(state, seat, tile, null, tile, state.board.positionOf(tile));
+  return cityAction(state, seat, tile, null);
+}
+
+export function cityFortification(
+  state: SeatPresentationState,
+  event: Extract<GameEvent, { kind: "propertyShieldChanged"; reason: "granted" }>,
+  eventIndex: number,
+  strike: CityStrike | null,
+): StrikeResult {
+  const owner = eventSeat(state.players, event);
+  const {
+    amount,
+    shield: { points },
+  } = event;
+  if (
+    strike === null ||
+    strike.cardId !== "布防" ||
+    strike.seat !== owner ||
+    state.board.at(strike.tileIndex).propertyId !== event.propertyId ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    !Number.isSafeInteger(points) ||
+    points < amount
+  )
+    throw new Error(`布防回执与原牌或护盾读数不符：${event.propertyId}`);
+  return {
+    kind: "strikeResult",
+    turn: event.turn,
+    eventIndex,
+    strike,
+    loss: {
+      origin: "fortify",
+      sourceSeat: strike.seat,
+      owner,
+      ownerColorIndex: state.players[owner].colorIndex,
+      ownerGuohao: state.players[owner].guohao,
+      shieldGain: amount,
+      beforeShield: points - amount,
+      shield: points,
+      impact: null,
+      restored: 0,
+      rankingCleared: false,
+      shieldLoss: 0,
+      defenseLoss: 0,
+      sound: null,
+      takeover: null,
+      capitalLoss: null,
+      rewards: [],
+    },
+  };
 }
 
 /** 升级前值不能由新等级的上限还原。修复用本笔实补量，不计算整批差额。 */
@@ -219,7 +326,14 @@ export function recordCapitalLoss(
   loss.capitalLoss = { amount: -delta, cashAfter, toTreasury };
 }
 
-/** 攻陷依据紧随命中的交割，不能从批末持有记录或已清空的伤害榜反推。 */
+/** 最后一击与接城人不同时才并列双方的累计伤害。误伤等未上榜的来源没有分值。 */
+export interface CityDecision {
+  reason: "同分先达到" | "累计伤害最高";
+  ownerDamage: number;
+  sourceDamage: number | null;
+}
+
+/** 接城人和判据只认交割，累计数只认最后一击后的公开伤害榜。 */
 export function cityTakeover(
   state: SeatPresentationState,
   hit: Hit,
@@ -240,8 +354,8 @@ export function cityTakeover(
       ownerGuohao: null,
       level: null,
       defense: null,
-      reason: "",
-    };
+      decision: null,
+    } as const;
   if (
     toSeat === null ||
     holding === null ||
@@ -250,16 +364,25 @@ export function cityTakeover(
   )
     throw new Error(`攻陷缺少接城依据：${hit.propertyId}`);
   const { guohao, colorIndex } = eventSeatPlayer(state.players, toSeat, "攻陷接城");
-  const reason =
-    hit.sourceSeat === toSeat ? "" : succession === "firstToReach" ? "同分先达到" : "累计伤害最高";
+  let decision: CityDecision | null = null;
+  if (hit.sourceSeat !== toSeat) {
+    const owner = hit.damageRanking.find(({ seat }) => seat === toSeat);
+    if (!owner) throw new Error(`伤害榜缺少接城人：${hit.propertyId}`);
+    const source = hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat);
+    decision = {
+      reason: succession === "firstToReach" ? "同分先达到" : "累计伤害最高",
+      ownerDamage: owner.damage,
+      sourceDamage: source === undefined ? null : source.damage,
+    };
+  }
   return {
     toSeat,
     ownerColorIndex: colorIndex,
     ownerGuohao: guohao,
     level: holding.level,
     defense: holding.defense,
-    reason,
-  };
+    decision,
+  } as const;
 }
 
 /** 同一城的奖励按实收席合计。保留首笔前值，避免把中途技能收益算进城池奖励。 */
@@ -360,7 +483,7 @@ export interface CityIncome {
 }
 
 export interface StrikePlayback {
-  pending: readonly (StrikeResult | CityIncome | SellerCash)[];
+  pending: readonly (StrikeResult | CityIncome | SellerCash | LevyPayment)[];
   income?: CityIncome;
   frame: StrikeFrame | null;
 }
@@ -377,19 +500,32 @@ export function strikeFrames(frame: StrikeFrame): StrikeFrame[] {
   });
 }
 
-function pendingCities(item: StrikeResult | CityIncome | SellerCash): StrikeCity[] {
+function pendingCities(item: StrikePlayback["pending"][number]): StrikeCity[] {
   if (item.kind !== "strikeResult") return [];
   if (item.group) return item.group.cities;
   return item.loss === null ? [] : [{ strike: item.strike, loss: item.loss }];
 }
 
 /** 前台只遮住尚未揭晓的读数。当前对局、决策和查询始终由座位副本提供。 */
-export function strikePlaque({ pending, frame }: StrikePlayback, tile: number) {
-  const result = pending.flatMap(pendingCities).find(({ strike }) => strike.tileIndex === tile);
-  if (!result) return null;
+export function strikePlaque(
+  { pending, frame }: StrikePlayback,
+  tile: number,
+  locatedSeat?: number,
+) {
+  const cities = pending.flatMap(pendingCities).filter(({ strike }) => strike.tileIndex === tile);
+  const first = cities[0];
+  if (!first) return null;
+  const beforeShield =
+    frame?.strike === first.strike && frame.stage === "fortify"
+      ? first.loss.shield
+      : first.loss.beforeShield;
+  const result = cities.find(
+    (item): item is StrikeCity & { loss: Exclude<StrikeLoss, { origin: "fortify" }> } =>
+      item.loss.origin !== "fortify",
+  );
+  if (!result) return { shieldPoints: beforeShield };
   const city = frame && strikeFrames(frame).find(({ strike }) => strike === result.strike);
-  const { beforeLevel, beforeDefense, beforeShield, defenseLoss, level, defense, shield } =
-    result.loss;
+  const { beforeLevel, beforeDefense, defenseLoss, level, defense, shield } = result.loss;
   const stage = city?.stage;
   const fire = city && city.loss !== null ? result.loss.burning : result.loss.beforeBurning;
   const marks = {
@@ -398,6 +534,8 @@ export function strikePlaque({ pending, frame }: StrikePlayback, tile: number) {
     }),
     ownerColorIndex: result.loss.ownerColorIndex,
     ownerGuohao: result.loss.ownerGuohao,
+    // 定位与读屏保留原主到接城拍，不能先按批末副本圈出新主的城。
+    isSeatHolding: result.loss.owner === locatedSeat,
     fireMarks: fire === null ? 0 : fire.marks,
     fireProgress: fire === null ? 0 : fire.progress,
   };
@@ -420,6 +558,7 @@ export function strikePlaque({ pending, frame }: StrikePlayback, tile: number) {
         ...marks,
         ownerColorIndex,
         ownerGuohao,
+        isSeatHolding: takeover.toSeat === locatedSeat,
         level: takeover.level,
         defense: takeover.defense,
         shieldPoints: 0,
@@ -476,6 +615,11 @@ export function pendingStrikeCash(
             (item.kind === "strikeResult" && item.loss?.origin === "burning"))))
     )
       return supply.cashBefore;
+    if (item.kind === "levy") {
+      const before = item.balances.get(seat);
+      if (before !== undefined) return before;
+      continue;
+    }
     if (item.kind === "treasureTraded" || item.kind === "sellerChange") {
       if (item.sellerSeat === seat)
         return item.kind === "sellerChange" ? item.cashBefore : item.sellerCashAfter - item.price;
@@ -517,7 +661,7 @@ export function finalStrikeFrame({
   // 火攻命中已经打空的都城，公布零实扣后停在目标城。
   if (loss.origin === "fireBlast" && loss.shieldLoss === 0 && loss.defenseLoss === 0)
     return { strike, loss, stage: "target" };
-  if (loss.origin === "upgrade" || loss.origin === "restore")
+  if (loss.origin === "upgrade" || loss.origin === "restore" || loss.origin === "fortify")
     return { strike, loss, stage: loss.origin };
   if (loss.rewards.length > 0) return { strike, loss, stage: "paid" };
   if (loss.impact === "capitalBreached") return { strike, loss, stage: "retained" };

@@ -3,7 +3,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { JinnangReactionView, MarchReactionView } from "@dafung/core/engine/reaction-window";
 import type { SeatSnapshot, SeatReaction, SeatTreasure } from "@dafung/core/protocol/seat-record";
-import type { CityStrike } from "./city-strike";
+import type { CardAim, CityStrike } from "./city-strike";
 import type { TreasureExplorationEvent } from "./presentation";
 
 export interface PublicCard {
@@ -14,6 +14,8 @@ export interface PublicCard {
 export interface JinnangPublicCards {
   kind: "jinnang";
   root: PublicCard;
+  /** 原计宣布时的出手城格，和火烧连营的火源分别保留。 */
+  sourceTileIndex: number;
   /** 有响应窗的原牌按局内窗号关联各环。无窗的出牌各自独立。 */
   rootSeq: number | null;
   responses: readonly PublicCard[];
@@ -25,6 +27,7 @@ export interface JinnangPublicCards {
 export interface InspectionPublicCards {
   kind: "inspection";
   moverSeat: number;
+  sourceTileIndex: number;
   tileIndex: number;
   response: PublicCard | null;
   stage: "waiting" | "stopped";
@@ -33,17 +36,37 @@ export interface InspectionPublicCards {
 export interface SkillPublicCard {
   kind: "skill";
   root: { seat: number; skillId: string };
+  sourceTileIndex: number;
   targets: Extract<JinnangReactionView["targets"], { kind: "city" }>;
   stage: "played";
 }
 
 export type PublicCardTable = JinnangPublicCards | InspectionPublicCards | SkillPublicCard;
 
+export function directLevy(table: PublicCardTable): boolean {
+  return (
+    table.kind === "jinnang" &&
+    table.rootSeq === null &&
+    jinnangCardOf(table.root.cardId).effect.kind === "levyAll"
+  );
+}
+
+/** 全范围免伤时也有已生效的火源，此时受击城清单为空。 */
+export function confirmedFireWall(table: PublicCardTable | null) {
+  return table?.kind === "jinnang" &&
+    (table.stage === "played" || table.stage === "restored") &&
+    table.targets.kind === "city" &&
+    table.targets.fireWall !== undefined
+    ? table.targets
+    : null;
+}
+
 export interface PublicExploration {
   kind: "treasure";
   tileIndex: number;
   guohao: string;
   colorIndex: number;
+  treasureCount: number;
   outcome:
     | { kind: "waiting"; treasure: SeatTreasure; die: number }
     | NonNullable<SeatSnapshot["lastExploration"]>["outcome"];
@@ -66,8 +89,15 @@ export function publicExploration(
     tileIndex: number,
     outcome: PublicExploration["outcome"],
   ): PublicExploration => {
-    const { guohao, colorIndex } = snapshot.players[seat];
-    return { kind: "treasure", guohao, colorIndex, tileIndex, outcome };
+    const { guohao, colorIndex, treasures } = snapshot.players[seat];
+    return {
+      kind: "treasure",
+      guohao,
+      colorIndex,
+      tileIndex,
+      outcome,
+      treasureCount: treasures.length,
+    };
   };
   const view = snapshot.pendingReaction?.view;
   if (view?.kind === "pindian" && view.preview.kind === "treasure") {
@@ -77,8 +107,8 @@ export function publicExploration(
   if (view) return null;
   // 合批时后续行军已经清掉摘要读数，当前亮牌仍用事件自带的探宝城和回执。
   if (live) {
-    const { guohao, colorIndex, tileIndex, outcome } = cue;
-    return { kind: "treasure", guohao, colorIndex, tileIndex, outcome };
+    const { guohao, colorIndex, tileIndex, outcome, treasureCount } = cue;
+    return { kind: "treasure", guohao, colorIndex, tileIndex, outcome, treasureCount };
   }
   const event = snapshot.lastExploration;
   if (event === null || event.turn !== snapshot.turnNumber) return null;
@@ -86,6 +116,7 @@ export function publicExploration(
 }
 
 export interface PublicCardsCue {
+  aim?: CardAim;
   strike?: CityStrike;
   kind: "publicCards";
   gameId: string;
@@ -127,6 +158,7 @@ function publicJinnangCardsOf(
   return {
     kind: "jinnang",
     root,
+    sourceTileIndex: eventSeatPlayer(tokens, root.seat, root.cardId).position,
     rootSeq: counter === undefined ? seq : counter.rootSeq,
     responses: counter === undefined ? [] : [...counter.previous, played],
     negatesRoot: counter?.negatesRoot === true,
@@ -135,8 +167,18 @@ function publicJinnangCardsOf(
   };
 }
 
-function publicInspectionOf({ userSeat, tileIndex }: MarchReactionView): InspectionPublicCards {
-  return { kind: "inspection", moverSeat: userSeat, tileIndex, response: null, stage: "waiting" };
+function publicInspectionOf(
+  { userSeat, ownerSeat, cardId, tileIndex }: MarchReactionView,
+  tokens: PublicTokens,
+): InspectionPublicCards {
+  return {
+    kind: "inspection",
+    moverSeat: userSeat,
+    sourceTileIndex: eventSeatPlayer(tokens, ownerSeat, cardId).position,
+    tileIndex,
+    response: null,
+    stage: "waiting",
+  };
 }
 
 type PublicCardsSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingReaction"> & {
@@ -151,7 +193,7 @@ export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCar
   if (view.kind === "pindian") return null;
   return view.kind === "jinnang"
     ? publicJinnangCardsOf(view, seq, snapshot.players)
-    : publicInspectionOf(view);
+    : publicInspectionOf(view, snapshot.players);
 }
 
 export function samePublicWindow(current: PublicCardTable | null, table: PublicCardTable) {
@@ -230,17 +272,20 @@ export function createPublicCardReader(
   return (i: number): PublicCardsCue | undefined => {
     const event = events[i];
     switch (event.kind) {
-      case "skillActivated":
+      case "skillActivated": {
+        const seat = eventSeat(tokens, event);
         return show(
           {
             kind: "skill",
-            root: { seat: eventSeat(tokens, event), skillId: event.skillId },
+            root: { seat, skillId: event.skillId },
+            sourceTileIndex: tokens[seat].position,
             targets: { kind: "city", ids: [event.targetTileIndex] },
             stage: "played",
           },
           "root",
           true,
         );
+      }
       case "jinnangAnnounced": {
         const card = jinnangCardOf(event.cardId);
         // 寻宝和实际采用的加点共用一张公开珍宝牌。决胜拼点仍走原亮牌通路。
@@ -263,6 +308,7 @@ export function createPublicCardReader(
         jinnang = {
           kind: "jinnang",
           root,
+          sourceTileIndex: tokens[root.seat].position,
           rootSeq: opening === null ? null : opening.seq,
           responses: [],
           negatesRoot: false,
@@ -286,7 +332,7 @@ export function createPublicCardReader(
               throw new Error("拦检实际扣牌与响应窗不符");
             return show(
               {
-                ...publicInspectionOf(closing),
+                ...publicInspectionOf(closing, tokens),
                 response: { seat: spent.seat, cardId: spent.cardId },
                 stage: "stopped",
               },

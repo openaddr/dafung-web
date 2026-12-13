@@ -8,6 +8,19 @@
   pointer-events: none;
 }
 
+.game-layout {
+  --public-card-limit: min(
+    var(--match-card-width),
+    max(54px, calc((100dvw - var(--safe-left) - var(--safe-right)) * 0.08))
+  );
+  --public-card-trim: 12px;
+  --public-card-panel-gap: 4px;
+  /* 整叠与应答公告互换等高的题头。手牌起点和暂收钮保持不动。 */
+  --public-card-panel-height: calc(
+    var(--public-card-limit) / (var(--match-card-aspect)) + var(--public-card-trim)
+  );
+}
+
 .notice-slot,
 .match-panel-cards {
   --face-width: var(--match-card-width);
@@ -20,24 +33,54 @@
 }
 
 .public-card-slot {
-  --match-card-width: min(var(--face-width), calc((100cqw - 16px) / var(--stack-width)));
+  --match-card-width: min(var(--public-card-limit), calc((100cqw - 16px) / var(--stack-width)));
   width: calc(var(--stack-width) * var(--match-card-width));
-  height: calc(var(--match-card-width) / (var(--match-card-aspect)) + 12px);
+  height: calc(var(--match-card-width) / (var(--match-card-aspect)) + var(--public-card-trim));
   padding-block-start: 9px;
   margin-inline: auto;
 }
 
 .notice-slot .public-card-slot {
   position: absolute;
-  inset: 4px 0 auto;
-}
-
-.notice-slot .public-card-slot[data-edge="bottom"] {
-  inset-block: auto 4px;
+  margin: 0;
 }
 
 .match-panel-cards .public-card-slot {
-  margin-block-start: 4px;
+  margin-block-start: var(--public-card-panel-gap);
+}
+
+/* 双沿都挤时，在牌叠右侧为暂收留位。手牌在正文开头，说明仍可滚动查阅。 */
+.match-panel-cards .public-card-slot:has(.public-card-table) {
+  --match-card-width: min(
+    var(--public-card-limit),
+    calc((100cqw - var(--touch-target) - 12px) / var(--stack-width))
+  );
+  height: var(--public-card-panel-height);
+  margin-inline-start: max(
+    4px,
+    calc((100% - var(--stack-width) * var(--match-card-width) - var(--touch-target)) / 2)
+  );
+}
+
+.match-panel:has(.match-panel-cards .public-card-table) .reaction-response {
+  position: static;
+  display: flex;
+  flex-direction: column;
+}
+
+.match-panel:has(.match-panel-cards .public-card-table) .reaction-response > fieldset {
+  order: -1;
+}
+
+.match-panel:has(.match-panel-cards .public-card-table) .reaction-request {
+  display: block;
+  block-size: auto;
+  padding-block-start: 0;
+}
+
+/* 667×375 三键横屏在牌架和倒计时之间还剩 25px，先露全来者和牌名。 */
+.match-panel:has(.match-panel-cards .public-card-table) .reaction-request-title {
+  margin-block-start: 0;
 }
 
 .public-card-table {
@@ -49,6 +92,13 @@
 .public-card-face {
   position: relative;
   flex: none;
+}
+
+/* 只有实牌（含伸出的国号）和探宝笺挡住底城。整链留白和飞行层不接管触摸。 */
+.public-card-face,
+.public-card-slot.exploration-slot {
+  pointer-events: auto;
+  user-select: none;
 }
 
 .public-card-face + .public-card-face {
@@ -93,6 +143,22 @@
   box-shadow: 0 0 0 1px var(--color-gold);
 }
 
+.public-card-seat[data-long] {
+  height: 26px;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: calc(var(--match-card-width) * 0.21);
+}
+
+:is(.public-card-face, .public-card-flight):has(.public-card-seat[data-long])
+  .match-card-frame-name {
+  top: 18px;
+  font-size: min(
+    calc(var(--match-card-width) * 0.22),
+    calc(var(--match-card-width) * 0.9 / var(--characters))
+  );
+}
+
 .public-card-table[data-pending] [data-root] .match-card-frame-art,
 .public-card-table:is([data-stage="voided"], [data-stage="failed"])
   [data-root]
@@ -104,10 +170,13 @@
   box-shadow:
     0 0 0 1px var(--color-gold),
     0 0 9px var(--color-gold-wash);
+}
+
+.public-card-table[data-stage="restored"]:not([data-aligned]) [data-root] .match-card-frame {
   animation: public-card-restore var(--dur-reveal) var(--ease-out);
 }
 
-.public-card-table[data-leaving="true"] {
+.public-card-table[data-leaving="true"]:not([data-aligned]) {
   animation: public-card-exit var(--ease-in) both;
 }
 
@@ -201,8 +270,6 @@
 }
 
 .strike-receipt {
-  position: absolute;
-  inset: 4px auto auto 6px;
   padding: 3px 6px;
   border-inline-start: 2px solid var(--color-danger);
   border-radius: 2px;
@@ -212,18 +279,33 @@
   box-shadow: var(--ink-shadow-sm);
 }
 
-.notice-slot:has(.public-card-slot[data-edge="top"]) .strike-receipt {
-  inset-block: auto 4px;
-}
-
-.strike-receipt[data-group] {
+.notice-slot .strike-receipt {
+  position: absolute;
+  inset: 0 auto auto 0;
   width: max-content;
   max-width: calc(100% - 12px);
 }
 
-/* 新一轮选城或选人时把地图完整让给当前目标。 */
-.board-area:has([data-city-target], .bv-token-target) .strike-receipt[data-group] {
-  display: none;
+/* 城旁没有空位时保留手牌和固定操作。多城明细在同一小块内纵向查阅。 */
+.match-panel-cards .strike-receipt {
+  display: flex;
+  flex-direction: column;
+  margin: 4px var(--match-panel-control-inset) 0 6px;
+  max-block-size: var(--touch-target);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-gold-wash) transparent;
+}
+
+.match-panel-cards .strike-receipt > * {
+  flex: none;
+}
+
+.match-panel-cards .strike-receipt [data-strike-focus] {
+  order: -1;
 }
 
 .strike-receipt[data-stage="upgrade"] {

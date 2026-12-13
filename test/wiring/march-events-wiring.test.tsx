@@ -22,7 +22,7 @@ import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "./controlled-clock";
-import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
 
 const map = loadMap(rawMap);
@@ -310,7 +310,10 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     coin.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   await time.settle();
-  expect(cash()).toBe(String(received));
+  expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain(`现金 ${received} 两`);
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!.textContent).toContain(
+    "+275 两",
+  );
   expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
   click(TESTIDS.actionButton("buy"));
   await time.settle();
@@ -389,6 +392,37 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
     }
   }
   expect(location.textContent).toBe("魏 · 泸水");
+});
+
+it("六步途中开启减动即交还队列，关掉后不补走，首次点按购地只付一次", async () => {
+  const { controller, rail, time } = await startAtLand(
+    [{ kind: "pinDice", channel: "march", values: [6] }],
+    "normal",
+  );
+  const mover = () => controller.seatView.snapshot.players[0];
+  const pawn = host.querySelector(`[data-token-player="${mover().id}"]`)!;
+  await act(async () => nextFrame());
+  await time.advance(MARCH.maxSegMs);
+  expect(liveBroadcast(rail)?.textContent).toContain("1/6");
+  changeMotion("reduce");
+  await time.settle();
+  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  expect(rail.textContent).toContain("6/6");
+  expect(controller.fxBusy).toBe(false);
+  changeMotion("no-preference");
+  const accepted: string[] = [];
+  controller.subscribeDiagnostics((event) => {
+    if (event.kind === "command" && event.stage === "result" && event.outcome === "accepted")
+      accepted.push(event.command);
+  });
+  click(TESTIDS.actionButton("buy"));
+  await time.settle();
+  await time.advance(MARCH.maxSegMs);
+  expect(accepted).toEqual(["buyProperty"]);
+  expect(mover().properties.filter(({ propertyId }) => propertyId === "prop-lushui")).toHaveLength(
+    1,
+  );
+  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
 });
 
 it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位，升级仅执行一次", async (action) => {
@@ -547,6 +581,7 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     stage: "inspection",
     origin: map.board.positionOf(13),
     tileIndex: 15,
+    passedDraws: [{ tileIndex: 14, count: 1 }],
   });
   click(TESTIDS.reactionEntry);
   expect(viewport.scrollTop).toBe(0);
@@ -565,6 +600,9 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     tileIndex: 16,
     origin: map.board.positionOf(13),
     lastRoad: [map.board.positionOf(15), map.board.positionOf(16)],
+    walked: 3,
+    totalSteps: 3,
+    aligned: true,
   });
 
   const [treasure] = controller.seatView.snapshot.players[0].treasures;
@@ -752,13 +790,13 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
   const supply = document.querySelector(`[data-testid="${TESTIDS.cashFly(1)}"]`);
   if (supply === null) throw new Error("回都缺少补给铜钱");
-  act(() => {
+  await act(async () => {
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
   expect(received).toBe(5244);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("5100");
-  await time.settle();
+  await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
     String(received),
   );

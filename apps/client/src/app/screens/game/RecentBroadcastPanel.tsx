@@ -7,6 +7,7 @@ import {
 import { useFxStore } from "@app/fx/fxStore";
 import { marchTurn } from "@app/fx/useMarch";
 import { visibleStrikeAction } from "@app/fx/recent-broadcast";
+import type { CitySettlementRow } from "@app/fx/city-settlement";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -73,6 +74,27 @@ function noticeSummary(
   return { ...summary, figure: `${figure.count} 张` };
 }
 
+/** 只汇总本次行动已揭晓的城池奖励。失银、交割与轮末收入各有独立回执。 */
+function cityRewards(cities: CitySettlementRow[], board: SeatBoard) {
+  const rewards = new Map<number, number>();
+  for (const city of cities) {
+    for (const { seat, amount, kind } of city.cash) {
+      if (kind === "damage" || kind === "conquest" || kind === "pool")
+        rewards.set(seat, (rewards.get(seat) ?? 0) + amount);
+    }
+  }
+  if (rewards.size === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-x-2 text-attr-cash">
+      {Array.from(rewards, ([seat, amount]) => (
+        <span key={seat}>
+          {board.seats[seat].guohao} {signedMoney(amount)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function actionSummary(
   action: BroadcastAction,
   board: SeatBoard,
@@ -85,7 +107,7 @@ function actionSummary(
     const city = trade.arrival === null ? null : board.cities[trade.arrival.tileIndex].tile.name;
     return {
       seat: board.seats[trade.buyerSeat],
-      title: "珍宝成交",
+      title: `珍宝成交 · 付给${board.seats[trade.sellerSeat].guohao}`,
       secondary: city === null ? trade.treasure.name : `${city} · ${trade.treasure.name}`,
       ...moneyFigure(-trade.price),
     };
@@ -138,12 +160,20 @@ function actionSummary(
   const cities = receipts.filter((entry) => entry.kind === "city");
   const firstCity = cities[0];
   if (firstCity !== undefined) {
+    // 这里只读已揭晓的城况回执。当前持有记录可能已是下一次易主后的结果。
     const names = Array.from(
-      new Set(cities.map(({ tileIndex }) => board.cities[tileIndex].tile.name)),
+      new Set(
+        cities.map(({ tileIndex, conquest, holding }) => {
+          const name = board.cities[tileIndex].tile.name;
+          if (!conquest) return name;
+          const owner = holding === null ? "无主" : board.seats[holding!.seat].guohao;
+          return `${name} ${board.seats[conquest.formerOwner].guohao}→${owner}`;
+        }),
+      ),
     );
     const [name] = names;
     const cityActor = firstCity.actorSeat === null ? actor : board.seats[firstCity.actorSeat];
-    if (firstCity.origin === undefined) {
+    if (firstCity.origin === undefined && !firstCity.resumedPayment) {
       const purchase = firstCity.cash.find(({ kind }) => kind === "purchase");
       const { holding } = firstCity;
       return {
@@ -169,15 +199,30 @@ function actionSummary(
       return {
         seat: board.seats[capitalLoss.seat],
         title: `${name} · 都城被攻陷`,
-        secondary: cityActor === undefined ? title : `${cityActor.guohao} · ${title}`,
+        secondary: (
+          <>
+            {cityActor === undefined ? title : `${cityActor.guohao} · ${title}`}
+            {cityRewards(cities, board)}
+          </>
+        ),
         ...moneyFigure(capitalLoss.amount),
       };
     }
-    const payment = firstCity.cash.length === 1 ? firstCity.cash[0] : undefined;
+    const payment =
+      cities.length === 1 &&
+      firstCity.cash.length === 1 &&
+      firstCity.cash[0].seat === firstCity.actorSeat
+        ? firstCity.cash[0]
+        : undefined;
     return {
       seat: cityActor,
       title,
-      secondary: names.join("、"),
+      secondary: (
+        <>
+          <span className="whitespace-normal">{names.join("、")}</span>
+          {!payment && cityRewards(cities, board)}
+        </>
+      ),
       ...(names.length > 1
         ? { figure: `${names.length} 城受击` }
         : payment !== undefined && moneyFigure(payment.amount)),

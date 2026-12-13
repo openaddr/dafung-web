@@ -144,7 +144,7 @@ function DialogContent({
     "data-slot": "dialog-content",
     "data-peek-available": showMinimize || undefined,
     className: cn(
-      "paper-skin fixed top-1/2 left-1/2 z-50 flex max-h-[86dvh] translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))] flex-col rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo px-6 py-5 text-paper shadow-[var(--ink-shadow-sm)]",
+      "paper-skin fixed top-(--safe-center-y) left-(--safe-center-x) z-50 flex max-h-[min(86dvh,var(--safe-height))] max-w-(--safe-width) translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))] flex-col rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo px-6 py-5 text-paper shadow-[var(--ink-shadow-sm)]",
       className,
     ),
     ...props,

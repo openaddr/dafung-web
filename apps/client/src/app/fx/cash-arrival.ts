@@ -1,5 +1,5 @@
 import type { CashArrivalCue, JinnangSettlement, MarchRoll } from "./presentation";
-import type { CityIncome, StrikeGroup } from "./city-strike";
+import type { CityIncome, StrikeGroup, StrikeLoss } from "./city-strike";
 import { useFxStore } from "./fxStore";
 
 function yieldsToJinnang({ gameId, rootSeq, city }: JinnangSettlement): boolean {
@@ -70,10 +70,12 @@ export class CashWave {
   }
 }
 
+type Payment = CashWave | CityIncome | StrikeGroup | StrikeLoss;
+
 /** 每个表现队列一份。单城奖励或补给抵达的回调可能唤醒正在等它的下一笔，
  *  甚至下一批。首声立即播放，在同一任务内让这些同步交接与微任务共用本拍。 */
 export class CashArrivalSound {
-  private readonly settled = new WeakSet<CashWave | CityIncome | StrikeGroup>();
+  private readonly settled = new WeakSet<Payment>();
   private readonly promptedOwners = new WeakMap<MarchRoll, Set<string>>();
   private beat: ReturnType<typeof setTimeout> | undefined;
   private round: number | undefined;
@@ -82,7 +84,7 @@ export class CashArrivalSound {
     return this.beat !== undefined;
   }
 
-  settle(payment: CashWave | CityIncome | StrikeGroup, play: () => void): void {
+  settle(payment: Payment, play: () => void): void {
     if (this.settled.has(payment)) return;
     this.settled.add(payment);
     if ("round" in payment) {

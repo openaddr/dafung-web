@@ -16,7 +16,6 @@ import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { RoundSkillDraftScroll } from "./RoundSkillDraftScroll";
 import { SkillSwapScroll } from "./SkillSwapScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import type { ScrollDecision } from "./scroll-decision";
@@ -116,15 +115,6 @@ export function DecisionScrollLayer({
             {...controls}
             guohao={players[seat].guohao}
             seatBoard={seatBoard}
-            view={scrollDecision.view}
-          />
-        );
-      case "roundSkillDraft":
-        return (
-          <RoundSkillDraftScroll
-            {...controls}
-            round={snapshot.round}
-            heldSkills={players[seat].heldSkills}
             view={scrollDecision.view}
           />
         );

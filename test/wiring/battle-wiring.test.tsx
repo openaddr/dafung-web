@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { useFxStore } from "@app/fx/fxStore";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
-import { CITY_STRIKE, FX, MARCH, nextFrame } from "@app/fx/timings";
+import { CITY_STRIKE, FX, MARCH, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
 import { marchStartTile } from "@app/fx/useMarch";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
@@ -31,7 +31,7 @@ import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "./controlled-clock";
-import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
 
 /** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
@@ -44,7 +44,7 @@ let setController: RegistryModule["setController"];
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
 type WiringController = GameControllerClass & {
-  resync(remainingMs?: number): void;
+  resync(remainingMs?: number, reconnect?: boolean): void;
   play(...commands: GameCommand[]): void;
 };
 let newWiringController: (e: GameEngine) => WiringController;
@@ -271,7 +271,8 @@ beforeAll(async () => {
       };
     }
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
-    resync(remainingMs?: number): void {
+    resync(remainingMs?: number, reconnect = false): void {
+      if (reconnect) this.fx.resetEventFace();
       const current = this.e.pendingReaction;
       const summary = seatSummary(
         this.e,
@@ -281,8 +282,8 @@ beforeAll(async () => {
           ? undefined
           : { seq: current.seq, remainingMs: remainingMs ?? current.view.windowMs },
       );
-      this.acceptSeatSummary(summary, performance.now());
-      this.sync();
+      this.acceptSeatSummary(summary, performance.now(), reconnect);
+      this.sync({ reconnect });
     }
   }
   newWiringController = (e) => new WiringControllerImpl(e);
@@ -351,6 +352,8 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   const cash = () => q(el, TESTIDS.seatCash(0))!.textContent;
   const city = () => el.querySelector(TESTIDS.city(5))!.getAttribute("aria-description");
   const before = cash();
+  click(q(el, TESTIDS.jinnangCard("冲车"))!);
+  const oldConfirm = q(el, TESTIDS.actionbarPlay)!;
   const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
   await act(async () => controller.play(play, { ...play, targets: [5] }));
   const paid = String(engine.players[0].cash);
@@ -361,6 +364,9 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   expect(q(el, TESTIDS.noticeBanner)!.textContent).toContain("冲车");
   expect(city()).toContain("防御 1／40");
 
+  // 冲车已结算。旧确认钮的尾随点击不能在新的决策点变成「结束出牌」。
+  click(oldConfirm);
+  expect(engine.turnPhase).toBe("AwaitingJinnang");
   const card = () => q(el, TESTIDS.jinnangCard("急行令"))!;
   click(card());
   expect(card().getAttribute("aria-pressed")).toBe("true");
@@ -370,6 +376,43 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
   expect(cash()).toBe(paid);
 });
+
+it.each([
+  { cash: 101, remaining: 51, loss: "−50 两", reward: "+55 两" },
+  { cash: 1, remaining: 1, loss: "失银 0 两", reward: "+5 两" },
+])(
+  "手牌展开并减动，静态回执区分都城原主实扣与攻城者实收（原有 $cash 两）",
+  async ({ cash, remaining, loss, reward }) => {
+    (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = "reduce";
+    const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
+    const tile = engine.players[1].capitalIndex;
+    for (const op of [
+      { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+      { kind: "giveJinnang", seat: 0, cards: ["冲车", "急行令"] },
+      { kind: "giveJinnang", seat: 1, cards: [] },
+      { kind: "setCash", seat: 1, cash },
+      { kind: "setDefense", seat: 1, propertyId: engine.board.at(tile).propertyId, defense: 1 },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    click(q(el, TESTIDS.jinnangToggle)!);
+    const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    await act(async () => controller.play(play, { ...play, targets: [tile] }));
+    expect(el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")).toContain(
+      "蜀都城，1 级，防御 0／40",
+    );
+    expect(q(el, TESTIDS.seatCash(1))!.textContent).toBe(String(remaining));
+    const receipt = el.querySelector(
+      '.strike-receipt[role="status"]:not([aria-hidden="true"])',
+    )!.textContent;
+    expect(receipt).toContain("蜀都城");
+    expect(receipt).toContain(loss);
+    expect(receipt).toContain(`魏 ${reward}`);
+  },
+);
 
 function openRoundWithIncome() {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
@@ -440,15 +483,72 @@ it.each(["摸牌尚未出队", "牌数已亮"])(
   },
 );
 
+it.each(["起初减动", "途中减动", "重连"] as const)(
+  "单城分奖%s，按同一笔结算响一次，重连和迟到的抵达保持静默",
+  async (mode) => {
+    if (mode === "起初减动") changeMotion("reduce");
+    const engine = seedPlayingEngine();
+    applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
+    applyPlant(engine, { kind: "placePlayer", seat: 1, position: 0 });
+    for (const seat of engine.players.keys())
+      applyPlant(engine, { kind: "giveJinnang", seat, cards: seat === 1 ? ["投石"] : [] });
+    const propertyId = "prop-linzi";
+    applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
+    applyCityDamage(engine, engine.players[2], propertyId, 38, engine.players[3]);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    const sounds = recordAudio();
+    const coins = () => sounds.filter((sound) => sound === "coin");
+    const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+    await act(async () => controller.play(play, { ...play, targets: [5] }));
+    if (mode !== "起初减动") {
+      for (const ms of [
+        CITY_STRIKE.source(false),
+        CITY_STRIKE.card(false),
+        CITY_STRIKE.line(false),
+        CITY_STRIKE.breachMs,
+        CITY_STRIKE.vacateMs,
+        CITY_STRIKE.takeoverMs,
+      ])
+        await clock.advance(ms);
+      const [first, last] = [1, 3].map((seat) => q(document, TESTIDS.cashFly(seat))!);
+      const arrive = (coin: Element) => {
+        act(() => {
+          coin.dispatchEvent(new Event("animationend", { bubbles: true }));
+        });
+      };
+      arrive(first);
+      await settle();
+      expect(coins()).toHaveLength(0);
+      if (mode === "重连") act(() => controller.resync(undefined, true));
+      else changeMotion("reduce");
+      expect(coins()).toHaveLength(mode === "重连" ? 0 : 1);
+      changeMotion("no-preference");
+      arrive(last);
+    }
+    await settle();
+    for (const seat of [1, 3]) {
+      expect(q(document, TESTIDS.cashFly(seat))).toBeNull();
+      expect(q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label")).toContain(
+        `现金 ${engine.players[seat].cash} 两`,
+      );
+    }
+    expect(coins()).toHaveLength(mode === "重连" ? 0 : 1);
+  },
+);
+
 function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
   const engine = seedPlayingEngine();
   applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
   applyPlant(engine, { kind: "placePlayer", seat: 1, position: 0 });
+  const cards = leader === "全无主" ? ["投石", "火烧连营"] : ["火烧连营"];
   for (const seat of engine.players.keys())
     applyPlant(engine, {
       kind: "giveJinnang",
       seat,
-      cards: seat === 1 ? ["火烧连营"] : seat === 0 ? ["冲车"] : [],
+      cards: seat === 1 ? cards : seat === 0 ? ["冲车"] : [],
     });
   for (const [propertyId, defense] of [
     ["prop-shangshi", 1],
@@ -472,29 +572,53 @@ function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
       controller.play(play);
       controller.play({ ...play, targets: [3] });
     });
-  return { engine, el, cast };
+  return { engine, el, cast, controller };
 }
 
-it("减动下火烧连营全范围无主仍标出火源，不报受损或奖励", async () => {
-  (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = "reduce";
-  const { engine, el, cast } = fireWallBattle("全无主");
-  const cash = q(el, TESTIDS.seatCash(1))!.textContent;
-  await cast();
-  expect(engine.gameEvents.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
-    fireWall: { sourceTileIndex: 3, ownerSeats: [] },
-    targetTiles: [],
-  });
-  expect(engine.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(false);
-  for (const tile of [3, 4, 5]) {
-    const city = el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
-    expect(city).toContain("无主");
-    expect(city.includes("火源")).toBe(tile === 3);
-    expect(city).not.toContain("火烧连营待结算");
-  }
-  expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/防 −|盾 −|\+\d+ 两/);
-  expect(q(el, TESTIDS.seatCash(1))!.textContent).toBe(cash);
-  expect(q(el, TESTIDS.cashFly(1))).toBeNull();
-});
+it.each(["reduce", "no-preference"] as const)(
+  "火烧连营全范围无主仍标出火源，不沿用上次城损或奖励（%s）",
+  async (motion) => {
+    changeMotion(motion);
+    const { engine, el, cast, controller } = fireWallBattle("全无主");
+    const stone = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+    await act(async () =>
+      controller.play(stone, { ...stone, targets: [engine.players[2].capitalIndex] }),
+    );
+    const aim = async () => {
+      await clock.advance(CITY_STRIKE.source(false));
+      await clock.advance(CITY_STRIKE.card(false));
+      await clock.advance(CITY_STRIKE.line(false));
+    };
+    if (motion === "no-preference") {
+      await aim();
+      await act(async () =>
+        q(document, TESTIDS.cashFly(1))!.dispatchEvent(
+          new Event("animationend", { bubbles: true }),
+        ),
+      );
+    }
+    expect(useFxStore.getState().strike.frame?.loss?.origin).toBe("jinnang");
+    const cash = engine.players[1].cash;
+    await cast();
+    if (motion === "no-preference") await aim();
+    expect(engine.gameEvents.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
+      fireWall: { sourceTileIndex: 3, ownerSeats: [] },
+      targetTiles: [],
+    });
+    expect(engine.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(false);
+    expect(useFxStore.getState().strike.frame?.loss).toBeNull();
+    await clock.advance(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+    for (const tile of [3, 4, 5]) {
+      const city = el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
+      expect(city).toContain("无主");
+      expect(city.includes("火源")).toBe(tile === 3);
+      expect(city).not.toContain("火烧连营待结算");
+    }
+    expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/防 −|盾 −|\+\d+ 两/);
+    expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain(`现金 ${cash} 两`);
+    expect(q(document, TESTIDS.cashFly(1))).toBeNull();
+  },
+);
 
 it("旁观火烧连营先指向无主火源，再同拍扣防，顶栏城数和定位读数随各城接手逐次更新", async () => {
   const { engine, el, cast } = fireWallBattle("陇");
@@ -512,12 +636,17 @@ it("旁观火烧连营先指向无主火源，再同拍扣防，顶栏城数和�
     }
   };
   const city = (tile: number) =>
-    el.querySelector(`[data-tile="${tile}"]`)!.getAttribute("aria-description");
+    el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
+  click(q(el, TESTIDS.seatLocate(1))!);
+  const located = () => [4, 5].filter((tile) => city(tile).includes("当前所选席位名下城池"));
+  const ownership = `${engine.players[2].guohao}→${engine.players[1].guohao}`;
+  const history = () => el.querySelector('[aria-label="最近回合播报"]')!.textContent;
   const cash = () => q(el, TESTIDS.seatCash(1))!.textContent;
   const before = cash();
   await cast();
   expect(engine.players[1].properties).toHaveLength(3);
   expectCities(1, 3);
+  expect(located()).toEqual([]);
   expect(el.textContent).not.toContain("防 −2");
   expect(el.textContent).not.toContain("防 −1");
   await clock.advance(CITY_STRIKE.source(false));
@@ -541,19 +670,37 @@ it("旁观火烧连营先指向无主火源，再同拍扣防，顶栏城数和�
   await clock.advance(1);
   expect(el.textContent).toContain("防 −2");
   expect(el.textContent).toContain("防 −1");
+  expect(city(3)).toContain("火源");
+  for (const tile of [4, 5]) expect(city(tile)).not.toContain("火烧连营待结算");
   expect(cash()).toBe(before);
   await clock.advance(CITY_STRIKE.breachMs);
   expectCities(1, 3);
+  expect(located()).toEqual([]);
+  expect(city(4)).toContain("防御 0／40");
+  expect(el.textContent).not.toContain(ownership);
   await clock.advance(CITY_STRIKE.vacateMs);
   expectCities(2, 2);
+  expect(located()).toEqual([4]);
+  expect(el.textContent).toContain(`襄平 ${ownership}`);
+  expect(el.textContent).not.toContain(`临淄 ${ownership}`);
   await clock.advance(CITY_STRIKE.takeoverMs);
   expectCities(2, 2);
   await clock.advance(CITY_STRIKE.vacateMs);
   expectCities(3, 1);
+  expect(located()).toEqual([4, 5]);
+  expect(el.textContent).toContain(`临淄 ${ownership}`);
+  expect(history()).not.toContain("陇 +555 两");
+  expect(cash()).toBe(before);
   await clock.advance(CITY_STRIKE.takeoverMs);
   expectCities(3, 1);
-  expect(cash()).toBe(String(engine.players[1].cash));
+  expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain(
+    `现金 ${engine.players[1].cash} 两`,
+  );
+  expect(q(el, TESTIDS.seat(1))!.textContent).toContain("+555 两");
+  expect(history()).toContain("陇 +555 两");
   expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/累计伤害最高|同分先达到/);
+  await act(async () => click(q(el, TESTIDS.topbarOverview)!));
+  expect(cash()).toBe(String(engine.players[1].cash));
 });
 
 it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
@@ -607,6 +754,7 @@ it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
       expect(receipt).toContain("临淄 防 −2 · 梁接城 · 累计伤害最高");
       expect(receipt.match(/. \+\d+ 两/g)).toEqual(["陇 +209 两", "梁 +346 两"]);
     }
+    expect(useFxStore.getState().cashFlies).toEqual([]);
     for (const tile of [4, 5]) {
       expect(el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")).toContain(
         "梁持有，1 级，防御 40／40",
@@ -614,6 +762,43 @@ it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
     }
   },
 );
+
+it("识破入叠中开启减动直接显示终判，关闭后新行动不等旧牌", async () => {
+  const engine = seedPlayingEngine();
+  applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
+  applyPlant(engine, { kind: "setBot", seat: 2, bot: false });
+  for (const seat of engine.players.keys())
+    applyPlant(engine, {
+      kind: "giveJinnang",
+      seat,
+      cards: seat === 1 ? ["横征暴敛", "急行令"] : seat === 2 ? ["识破诡计"] : [],
+    });
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  mount();
+  await act(async () => {
+    controller.play(
+      { type: "useJinnang", cardId: "横征暴敛" },
+      { type: "respondReaction", seat: 2, use: true, cardId: "识破诡计" },
+    );
+  });
+  expect(engine.pendingReaction).toBeNull();
+  expect(controller.fxBusy).toBe(true);
+  changeMotion("reduce");
+  await settle();
+  expect(controller.fxBusy).toBe(false);
+  expect(useFxStore.getState().publicCards?.table).toMatchObject({
+    root: { seat: 1, cardId: "横征暴敛" },
+    responses: [{ seat: 2, cardId: "识破诡计" }],
+    stage: "voided",
+  });
+  changeMotion("no-preference");
+  await act(async () => controller.play({ type: "useJinnang", cardId: "急行令" }));
+  expect(useFxStore.getState().publicCards?.table).toMatchObject({
+    root: { seat: 1, cardId: "急行令" },
+  });
+});
 
 it.each(["减动分批", "减动合批", "轮末吸附"])(
   "冲车被识破，%s掷骰后收起整叠和终判",
@@ -709,6 +894,55 @@ it.each(["no-preference", "reduce"] as const)(
     expect(document.querySelector(".exploration-flight") !== null).toBe(motion === "no-preference");
     await clock.advance(FX.treasureExplorationMs);
     expect(result()).toBeUndefined();
+  },
+);
+
+it.each(["合批", "分批"])(
+  "六席手牌架展开时连续两次得宝，按次揭晓牌面、件数和得印（%s）",
+  async (mode) => {
+    const engine = seedPlayingEngine([
+      ...SEATS,
+      { name: "座 5", isBot: true },
+      { name: "座 6", isBot: true },
+    ]);
+    applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
+    engine.dice.setRngState(28);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    click(q(el, TESTIDS.jinnangToggle)!);
+    const sounds = recordAudio();
+    const land = () =>
+      act(() => {
+        q(document, TESTIDS.fxSeal("得"))!.dispatchEvent(
+          new AnimationEvent("animationend", { animationName: "fx-seal-slam", bubbles: true }),
+        );
+      });
+    const play = { type: "useJinnang", cardId: "寻宝", handIndex: 0 } as const;
+    if (mode === "合批") await act(async () => controller.play(play, play));
+    else {
+      await act(async () => controller.play(play));
+      await act(async () => controller.play(play));
+    }
+    const result = () => q(el, TESTIDS.treasureExploration)?.textContent;
+    expect(result()).toContain("青囊书残卷");
+    expect(result()).toContain("4 级");
+    expect(result()).toContain("原骰 5 点");
+    expect(result()).toContain("共 3 件");
+    const firstFlight = q(document, TESTIDS.treasureFlight(1))!;
+    land();
+    expect(sounds.filter((sound) => sound === "stamp")).toHaveLength(1);
+    await clock.advance(FX.treasureExplorationMs);
+    expect(result()).toContain("蒲扇");
+    expect(result()).toContain("共 4 件");
+    expect(firstFlight.isConnected).toBe(false);
+    expect(q(document, TESTIDS.treasureFlight(1)) !== null).toBe(true);
+    land();
+    await clock.advance(FX.treasureExplorationMs);
+    expect(q(document, TESTIDS.treasureFlight(1)) === null).toBe(true);
+    expect(sounds.filter((sound) => sound === "stamp")).toHaveLength(2);
   },
 );
 
@@ -813,7 +1047,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
 });
 
 describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
-  it("响应火烧时按首标签陈列完整手牌，暂收再打开仍从所选牌位出牌", async () => {
+  it("响应火烧时按首标签陈列手牌，暂收再打开恢复滚动和焦点，从所选牌位出牌", async () => {
     const hand = ["识破诡计", "火烧连营", "识破诡计"];
     const { el, engine, plant, snap } = startGame([
       { kind: "giveJinnang", seat: 0, cards: hand },
@@ -863,10 +1097,16 @@ describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
     click(counters()[1]);
     expect(confirm().hasAttribute("disabled")).toBe(true);
     click(counters()[1]);
+    const viewport = rack().closest<HTMLElement>("[data-peek-scroll]")!;
+    (counters()[1] as HTMLButtonElement).focus();
+    viewport.scrollTop = 63;
+    (q(el, TESTIDS.reactionMinimize) as HTMLButtonElement).focus();
     minimize();
     expect(q(el, TESTIDS.reactionHand)).toBeNull();
     expect(banner() === null).toBe(true);
     reopen();
+    expect(viewport.scrollTop).toBe(63);
+    expect(document.activeElement === counters()[1]).toBe(true);
     expect(counters()[0].getAttribute("aria-pressed")).toBe("false");
     expect(counters()[1].getAttribute("aria-pressed")).toBe("true");
     expect(notice()).toContain(`受击城 ${cityName}`);

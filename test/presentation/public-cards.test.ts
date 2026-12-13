@@ -44,26 +44,35 @@ function match(secondIsBot = false, thirdSeat = false) {
 
 afterEach(resetFxOrchestration);
 
-it("没有应答窗的锦囊仍从实际席位亮出，短停后收牌", async () => {
+it("横征无人能应答时保留本次来源和实际目标，下一次主行动才收起", async () => {
   const game = match();
+  placePlayer(game, 0, 1);
+  placePlayer(game, 1, 5);
   giveJinnang(game, 0, ["横征暴敛"]);
   expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
   expect(game.pendingReaction).toBeNull();
 
-  const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
   try {
-    await present(extractBatchEvents(game, game.gameEvents), createMemorySink());
+    const sink = createMemorySink();
+    const playback = present(extractBatchEvents(game, game.gameEvents), sink);
+    expect(useFxStore.getState().publicCards?.enter).toBe("root");
+    await clock.tickAsync(2_000);
+    await playback;
     expect(useFxStore.getState().publicCards).toMatchObject({
-      enter: "root",
+      enter: null,
       table: {
         kind: "jinnang",
         root: { seat: 0, cardId: "横征暴敛" },
-        targets: { kind: "seat", ids: [1] },
+        sourceTileIndex: 1,
+        targets: { kind: "seat", ids: [1], tileIndices: [5] },
         responses: [],
         stage: "played",
       },
     });
-    clock.tick(2_000);
+    await present([{ kind: "diceRolled", die: 1 }], sink);
     expect(useFxStore.getState().publicCards).toBeNull();
   } finally {
     clock.uninstall();

@@ -6,6 +6,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { MARCH, nextFrame } from "@app/fx/timings";
+import { restoreMarch } from "@app/fx/useMarch";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
@@ -68,6 +69,13 @@ function march(viewer: number) {
     );
   }
   return {
+    board,
+    reconnect() {
+      act(() => {
+        fx.resetEventFace();
+        restoreMarch(replica.snapshot, board);
+      });
+    },
     async submit(command: GameCommand) {
       const before = replica.snapshot;
       expect(engine.submitCommand(command)).toBeUndefined();
@@ -96,6 +104,29 @@ function march(viewer: number) {
     },
   };
 }
+
+it("行军中重连后立即接收咸阳拦停，不等旧路段结束，也不再出现暂驻", async () => {
+  using run = march(2);
+  await run.submit({ type: "rollAndMove" });
+  await run.step();
+  run.reconnect();
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "inspection", walked: 4 });
+  await run.submit({
+    type: "respondReaction",
+    seat: 1,
+    use: true,
+    cardId: "半路杀出",
+    handIndex: 0,
+  });
+  const arrived = useFxStore.getState().marchReadout;
+  expect(arrived).toMatchObject({
+    stage: "arrived",
+    tileIndex: 15,
+    interceptedBy: { guohao: "蜀", cardId: "半路杀出" },
+  });
+  await run.step();
+  expect(useFxStore.getState().marchReadout).toBe(arrived);
+});
 
 it("走完一格收到半路杀出，旁观席看完到咸阳的四格才闭环", async () => {
   using run = march(2);
@@ -147,8 +178,18 @@ it("起步即获放行，行军者离开街亭才摸牌，只在仍待应答的�
       await run.step();
     }
     expect(stops).toEqual([16]);
-    expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "inspection", walked: 5 });
+    const approach = [12, 13, 14, 15, 16].map((tile) => run.board.positionOf(tile));
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "inspection",
+      walked: 5,
+      approach,
+    });
     await run.submit({ type: "respondReaction", seat: 2, use: false });
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "moving",
+      walked: 5,
+      approach,
+    });
     await run.step();
     expect(useFxStore.getState().marchArrival).toMatchObject({
       stage: "arrived",

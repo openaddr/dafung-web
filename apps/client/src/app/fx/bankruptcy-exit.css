@@ -1,33 +1,102 @@
-/* 局部降亮和退场都留在棋子原位，独立的旗杆沿旗脚倒下。 */
+/* 半幅收暗，旧槽和判词另托一层浓墨。字号随取景反算，窄屏也保持可读。 */
 .fx-bankruptcy-exit {
-  --pawn-diameter: max(134px, calc(28px / var(--bv-world-scale)));
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: calc(var(--pawn-diameter) * 2.8);
-  aspect-ratio: 1;
-  translate: -50% -50%;
+  --exit-unit: calc(1px / var(--bv-world-scale));
+  --pawn-diameter: calc(38 * var(--exit-unit));
   pointer-events: none;
-  background: radial-gradient(
-    closest-side,
-    var(--color-bg-deep) 25%,
-    color-mix(in srgb, var(--color-bg-deep) 70%, transparent) 55%,
-    transparent
-  );
-  animation: fx-bankruptcy-exit var(--ease-sine) both;
 }
 
-.fx-bankruptcy-exit .bv-pawn-disc {
-  position: relative;
+.fx-bankruptcy-shade {
+  position: absolute;
+  translate: -50% -50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-bg-deep) 67%, transparent),
+    color-mix(in srgb, var(--color-bg-deep) 50%, transparent) 52%,
+    transparent
+  );
+  animation: fx-bankruptcy-ink var(--exit-time) var(--ease-sine) both;
+}
+
+.fx-bankruptcy-ink {
+  --lift: -6;
+  --angle: -6deg;
+  position: absolute;
+}
+
+.fx-bankruptcy-ink[data-top-row] {
+  --lift: -40;
+  --angle: -35deg;
+}
+
+.fx-bankruptcy-ink::before,
+.fx-bankruptcy-ink::after {
+  content: "";
+  position: absolute;
+  animation: fx-bankruptcy-ink var(--exit-time) var(--ease-sine) both;
+}
+
+.fx-bankruptcy-ink::before {
+  width: calc(84 * var(--exit-unit));
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: radial-gradient(closest-side, var(--color-bg-deep), transparent);
+}
+
+/* 从棋子旧槽向内拖一笔，与倒旗和随后按原位撒落的铜钱相接。 */
+.fx-bankruptcy-ink::after {
+  width: calc(70 * var(--exit-unit));
+  height: calc(15 * var(--exit-unit));
+  translate: 0 -50%;
+  transform-origin: left center;
+  transform: scaleX(var(--exit-direction)) rotate(var(--angle));
+  background: var(--color-bg-deep);
+  clip-path: polygon(0 40%, 30% 10%, 100% 0, 100% 91%, 53% 72%, 19% 83%, 38% 64%);
+}
+
+.fx-bankruptcy-mark {
+  --pull: calc(56 * var(--exit-direction) * var(--exit-unit));
+  --rise: calc(var(--lift) * var(--exit-unit));
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--exit-unit));
+  translate: -50% -50%;
+  animation: fx-bankruptcy-mark var(--exit-time) var(--ease-out) both;
+}
+
+.fx-bankruptcy-mark::before {
+  content: "";
+  position: absolute;
+  inset: -54% -52%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    var(--color-bg-deep),
+    color-mix(in srgb, var(--color-bg-deep) 92%, transparent) 56%,
+    transparent
+  );
+}
+
+.fx-bankruptcy-mark .bv-pawn-disc {
   padding: 0;
+  flex: none;
+}
+
+.fx-bankruptcy-verdict {
+  flex: none;
+  padding: 0.16em 0.2em;
+  border: 0.08em solid var(--color-danger);
+  border-radius: 0.12em;
+  rotate: -6deg;
+  font: calc(19 * var(--exit-unit)) / 1 var(--font-brush);
+  color: var(--color-paper);
+  background: var(--color-bg-deep);
+  white-space: nowrap;
+  animation: fx-bankruptcy-ink var(--exit-time) var(--ease-out) both;
 }
 
 .fx-falling-flag {
-  position: absolute;
-  left: 60%;
-  bottom: 38%;
-  width: 24%;
-  transform-origin: 17% 91%;
   animation: fx-falling-flag var(--ease-in) both;
 }
 
@@ -36,22 +105,58 @@
     transform: rotate(0);
   }
   78% {
-    transform: rotate(97deg);
+    transform: rotate(calc(97deg * var(--fall-direction))) scale(1.35);
+    opacity: 1;
   }
   to {
-    transform: rotate(88deg);
+    transform: rotate(calc(88deg * var(--fall-direction))) scale(1.35);
+    opacity: 0;
   }
 }
 
-@keyframes fx-bankruptcy-exit {
-  0%,
-  42% {
-    opacity: 1;
-    transform: scale(1);
+@keyframes fx-bankruptcy-mark {
+  from {
+    transform: scale(0.74) translateX(calc(27 * var(--exit-unit)));
   }
-  75%,
-  100% {
+  14%,
+  77% {
+    transform: translate(var(--pull), var(--rise));
+    opacity: 1;
+  }
+  to {
+    transform: translate(calc(var(--pull) * 0.55), calc(var(--rise) * 0.5)) scale(0.75);
     opacity: 0;
-    transform: scale(0.55);
+  }
+}
+
+@keyframes fx-bankruptcy-ink {
+  from,
+  to {
+    opacity: 0;
+  }
+  14%,
+  77% {
+    opacity: 1;
+  }
+}
+
+/* 静态灰印和划线仍由席位的破产状态决定。只有这次倒旗才带入场动作。 */
+@media (prefers-reduced-motion: no-preference) {
+  .game-layout .seat.bankrupt[data-exiting] {
+    box-shadow: inset 0 0 0 2px var(--color-panel);
+  }
+
+  .game-layout .seat.bankrupt[data-exiting] .pseal::after {
+    animation: fx-bankruptcy-strike var(--flag-fall) var(--ease-out) both;
+  }
+}
+
+@keyframes fx-bankruptcy-strike {
+  from {
+    scale: 0 1;
+  }
+  60%,
+  to {
+    scale: 1;
   }
 }

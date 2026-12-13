@@ -12,7 +12,7 @@ import {
 } from "@app/screens/shared/GameDiagnosticDialog";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import {
   formatStatistic,
   STATISTICS_CATEGORIES,
@@ -40,14 +40,12 @@ const categories = Object.entries(STATISTICS_CATEGORIES) as [
 ][];
 
 function StatisticsSeal({ player }: { player: SnapshotPlayer }) {
+  const { fill, ink } = playerSealPaint(player.colorIndex);
   return (
     <span
       className="match-statistics-seal"
       data-bankrupt={player.isBankrupt || undefined}
-      style={{
-        backgroundColor: rgba(playerColor(player.colorIndex)),
-        color: rgba(playerSealText(player.colorIndex)),
-      }}
+      style={{ backgroundColor: rgba(fill), color: rgba(ink) }}
     >
       {player.guohao}
     </span>

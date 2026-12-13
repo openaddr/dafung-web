@@ -1,0 +1,127 @@
+.round-skill-draft-panel {
+  display: grid;
+  grid-template-rows: var(--match-progress-height) minmax(0, 1fr) auto;
+  block-size: 100%;
+  min-block-size: 0;
+  gap: 4px;
+}
+
+.round-skill-draft-panel[hidden] {
+  display: none;
+}
+
+/* 行军、途中摸牌和落位共用两行空间，进度撤下时保留原触区。 */
+.round-skill-draft-heading {
+  display: grid;
+  align-items: center;
+}
+
+.round-skill-draft-heading h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 6px;
+  color: var(--color-gold-bright);
+  font: 19px / 1.3 var(--font-title);
+}
+
+.round-skill-draft-heading h2 span {
+  color: var(--color-paper-dim);
+  font: 14px / 1.4 var(--font-wenkai);
+}
+
+.round-skill-draft-body {
+  min-block-size: 0;
+  container-type: inline-size;
+}
+
+.round-skill-draft-body [data-slot="scroll-area-viewport"] {
+  overscroll-behavior: contain;
+}
+
+.round-skill-draft-body .skill-candidate-cards {
+  gap: 7px;
+}
+
+.round-skill-draft-body .skill-candidate-card .match-card-frame {
+  inline-size: clamp(var(--touch-target), (100cqi - 28px) / 3, var(--match-card-width));
+}
+
+.round-skill-draft-body .skill-candidate-reading {
+  padding: 6px 10px 4px 4px;
+}
+
+.round-skill-draft-body .skill-card-details {
+  display: block;
+}
+
+/* 草选牌面就在上方。正文铺满栏宽，长按查阅时仍显示大牌。 */
+.round-skill-draft-body .skill-card-details > .match-card-frame {
+  display: none;
+}
+
+.round-skill-draft-body .skill-card-details-copy {
+  font-size: 14px;
+}
+
+.round-skill-draft-actions {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--color-gold-wash);
+}
+
+.round-skill-draft-actions .dialog-control {
+  position: static;
+}
+
+.round-skill-draft-actions :is(.note-btn, .ink-btn) {
+  min-block-size: var(--touch-dialog-control);
+  border-radius: 5px;
+  font: 14px / 1.2 var(--font-brush);
+  touch-action: manipulation;
+}
+
+.round-skill-draft-held-count {
+  display: inline-block;
+  font-family: var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.round-skill-draft-actions button:disabled {
+  opacity: 0.55;
+}
+
+.round-skill-held-inspection {
+  top: var(--safe-center-y);
+  left: var(--safe-center-x);
+  width: min(420px, calc(var(--safe-width) - 24px));
+  max-height: calc(var(--safe-height) - 24px);
+  padding: 0 12px 8px;
+}
+
+.round-skill-held-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: calc(var(--touch-dialog-control) + 4px);
+  padding-inline-end: var(--touch-dialog-control);
+  border-block-end: 1px solid var(--hairline);
+}
+
+.round-skill-held-title {
+  color: var(--color-gold);
+  font: 19px / 1.2 var(--font-wenkai);
+}
+
+.round-skill-held-body {
+  min-height: 0;
+  padding: 6px 0;
+}
+
+.round-skill-held-body [data-slot="scroll-area-viewport"] {
+  overscroll-behavior: contain;
+}
