@@ -27,7 +27,7 @@ import { TREASURE_PRICE } from "@dafung/core/engine/treasures";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
-/** 两图共用标准表(ADR-0041 两图统一;关中图侧 make-guanzhong-map.ts TIERS 同源同值),
+/** 两图共用标准表(ADR-0041 两图统一),
  *  键 = 城池档位单字口径(economy.CityTier,逐城 tier 字段)。购价百两速记:
  *  县 18 档/郡·奇 30 档/名 48 档;变卖价 = 购价 × [50%, 70%, 90%, 110%](#1077);建城费 = 购价 50%。 */
 const STANDARD: Record<
@@ -70,10 +70,8 @@ const STANDARD: Record<
   },
 };
 
-/** 各图各档数量盘子(ADR-0034 拍板的分配盘子,防逐城微调悄悄改盘子;
- *  关中图 28 城(#938):环游图盘子按 7/9 等比缩,县城同样含 5 座(#960 专名改定
- *  [襄平/泸水/卧龙岗/南徐/受禅台])。 */
-const GUANZHONG_COUNTS: Record<CityTier, number> = { 县: 12, 郡: 9, 奇: 4, 名: 3 };
+/** 各图四档城池数量见 ADR-0034 和 ADR-0084。 */
+const GUANZHONG_COUNTS: Record<CityTier, number> = { 县: 10, 郡: 8, 奇: 3, 名: 3 };
 const ZY_COUNTS: Record<CityTier, number> = { 县: 3, 郡: 2, 奇: 2, 名: 1 };
 
 function checkMap(name: string, data: unknown, counts: Record<CityTier, number>) {

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
+import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { cityPlacement } from "@app/fx/city-placement";
 import type { StrikeFrame } from "@app/fx/city-strike";
 
@@ -72,8 +73,10 @@ export function CityStrikeReceipt({
     position();
     const resize = new ResizeObserver(position);
     resize.observe(receipt);
-    resize.observe(board);
-    for (const item of board.querySelectorAll("#board, [data-strike-tile], .public-card-slot"))
+    const map = board.querySelector("#board");
+    if (!map) throw new Error("城况回执缺少城格投影");
+    const stop = observeBoardViewport(map, position);
+    for (const item of board.querySelectorAll("[data-strike-tile], .public-card-slot"))
       resize.observe(item);
     // 活窗、选城、选人或安全区变化后仍需让出实际入口。只观察占位变动，不跟踪逐帧样式。
     const changes = new MutationObserver(position);
@@ -89,6 +92,7 @@ export function CityStrikeReceipt({
       ],
     });
     return () => {
+      stop();
       resize.disconnect();
       changes.disconnect();
     };

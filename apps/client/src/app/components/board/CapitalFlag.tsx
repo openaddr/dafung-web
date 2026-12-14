@@ -4,6 +4,7 @@ import { Theme, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { FxViewport } from "@app/fx/FxViewport";
 import { MARCH } from "@app/fx/timings";
+import type { CityCenters } from "./board-viewport";
 import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 import { levelStoneCenter } from "./CityPlinth";
 
@@ -35,7 +36,13 @@ function FlagTimber({ d, width }: { d: string; width: number }) {
 }
 
 /** 本席筑印升旗，回都摆旗。其余席位和恢复局面直接在立石锚点静摆。 */
-export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) {
+export function BoardCapitalFlags({
+  centers,
+  cities,
+}: {
+  centers: CityCenters;
+  cities: readonly CityScene[];
+}) {
   const founding = useFxStore(({ seals }) =>
     seals.find((seal) => seal.char === "筑" && !seal.aligned),
   );
@@ -46,6 +53,7 @@ export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) 
   );
   return cities.map(({ tile, state }) => {
     if (!state.isCapital) return null;
+    const center = centers[tile.index];
     const raising = founding?.tileIndex === tile.index;
     return (
       <FxViewport
@@ -53,10 +61,10 @@ export function BoardCapitalFlags({ cities }: { cities: readonly CityScene[] }) 
         className={
           raising ? "bv-capital-raise" : tile.index === returning ? "bv-capital-return" : ""
         }
-        box={capitalFlagBox(tile.position)}
+        box={capitalFlagBox(center)}
         style={{ animationDuration: `${raising ? founding.lingerMs : MARCH.flagMs}ms` }}
       >
-        <g transform={cityTransform(tile.position)}>
+        <g transform={cityTransform(center)}>
           <CapitalFlag level={state.level} />
         </g>
       </FxViewport>

@@ -1,13 +1,12 @@
 import { type CSSProperties, useLayoutEffect } from "react";
-import type { Board } from "@dafung/core/engine/board";
+import type { BoardPos } from "@dafung/core/engine/board";
 import { CapitalFlag, capitalFlagBox, capitalFlagFoot } from "@app/components/board/CapitalFlag";
 import { PawnFace } from "@app/components/board/TokenLayer";
-import { computeFitView } from "@app/components/board/board-viewport";
+import { anchorPosition, type BoardLayout } from "@app/components/board/board-viewport";
 import { CITY_ART_BOX, TILE_SCALE, cityTransform } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FxViewport } from "./FxViewport";
-import type { BankruptcyExitEvent } from "./presentation";
 import "./bankruptcy-exit.css";
 
 function FallingFlag({
@@ -15,7 +14,7 @@ function FallingFlag({
   fallMs,
   center,
 }: {
-  capital: NonNullable<BankruptcyExitEvent["capital"]>;
+  capital: BoardPos & { level: number };
   fallMs: number;
   center: number;
 }) {
@@ -41,7 +40,7 @@ function FallingFlag({
 }
 
 /** 出局者已交还槽位。原旗从旧立石倒下，棋子从旧槽退向盘内，不参与同城选席。 */
-export function BankruptcyExit({ board }: { board: Board }) {
+export function BankruptcyExit({ layout }: { layout: BoardLayout }) {
   const exit = useFxStore((s) => s.bankruptcyExit);
   const reduced = usePrefersReducedMotion();
   useLayoutEffect(() => {
@@ -49,11 +48,12 @@ export function BankruptcyExit({ board }: { board: Board }) {
   }, [exit, reduced]);
   if (exit === null || reduced) return null;
   const { event, fallMs, settleMs } = exit;
-  const view = computeFitView(board.tiles);
+  const { centers, fit: view } = layout;
+  const { x, y } = anchorPosition(centers, event.pawn);
   const center = view.x + view.w / 2;
   const middle = view.y + view.h / 2;
   // 上沿借用本行城楼上方的留白。其余行平移，避开上一行的城匾。
-  const topRow = event.y < view.y - CITY_ART_BOX.y * TILE_SCALE;
+  const topRow = y < view.y - CITY_ART_BOX.y * TILE_SCALE;
   return (
     <div
       key={event.playerId}
@@ -64,8 +64,8 @@ export function BankruptcyExit({ board }: { board: Board }) {
       <div
         className="fx-bankruptcy-shade"
         style={{
-          left: event.x + (center - event.x) * 0.15,
-          top: event.y + (middle - event.y) * 0.3,
+          left: x + (center - x) * 0.15,
+          top: y + (middle - y) * 0.3,
           width: view.w * 0.8,
           height: view.h * 1.6,
         }}
@@ -74,9 +74,9 @@ export function BankruptcyExit({ board }: { board: Board }) {
         className="fx-bankruptcy-ink"
         data-top-row={topRow || undefined}
         style={{
-          left: event.x,
-          top: event.y,
-          ["--exit-direction" as string]: event.x > center ? -1 : 1,
+          left: x,
+          top: y,
+          ["--exit-direction" as string]: x > center ? -1 : 1,
         }}
       >
         <div className="fx-bankruptcy-mark">
@@ -85,7 +85,11 @@ export function BankruptcyExit({ board }: { board: Board }) {
         </div>
       </div>
       {event.capital !== null && (
-        <FallingFlag capital={event.capital} fallMs={fallMs} center={center} />
+        <FallingFlag
+          capital={{ ...centers[event.capital.tileIndex], level: event.capital.level }}
+          fallMs={fallMs}
+          center={center}
+        />
       )}
     </div>
   );

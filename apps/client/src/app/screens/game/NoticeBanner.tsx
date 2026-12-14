@@ -8,6 +8,7 @@ import {
   boardTargets,
   readBoardOccupancy,
 } from "@app/components/board/board-occupancy";
+import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
@@ -153,27 +154,24 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
     if (!board) throw new Error("亮牌缺少沙盘");
     const map = board.querySelector("#board");
     if (!map) throw new Error("亮牌缺少城格投影");
+    const location = board.querySelector("#bv-seat-location");
+    if (!location) throw new Error("亮牌缺少席位定位回执");
     targets.current = new Set(boardTargets(board));
-    setPosition(stackPosition(board, slot.current!, announcement));
-    // 观察沙盘留位及安全区内的真实取景，即使牌叠已转入右栏也可重新落回。
-    let width = board.clientWidth;
-    let height = board.clientHeight;
-    let mapHeight = map.clientHeight;
+    const place = () => setPosition(stackPosition(board, slot.current!, announcement));
+    place();
+    const stop = observeBoardViewport(map, place);
+    // 切席或逐格行军时回执沿用同一节点。只有变宽后真的压到牌叠才重新找空位。
     const resize = new ResizeObserver(() => {
-      if (
-        width === board.clientWidth &&
-        height === board.clientHeight &&
-        mapHeight === map.clientHeight
-      )
-        return;
-      width = board.clientWidth;
-      height = board.clientHeight;
-      mapHeight = map.clientHeight;
-      setPosition(stackPosition(board, slot.current!, announcement));
+      const node = slot.current!;
+      if (!board.contains(node) || !location.matches(".bv-seat-location")) return;
+      if (boardClearance(node.getBoundingClientRect(), [location.getBoundingClientRect()]) < 0)
+        place();
     });
-    resize.observe(board);
-    resize.observe(map);
-    return () => resize.disconnect();
+    resize.observe(location);
+    return () => {
+      stop();
+      resize.disconnect();
+    };
   }, [announcement]);
   // 旧判词可跨到下一次选目标。只检查新开放的入口，真正挡住时才让位。
   useLayoutEffect(() => {

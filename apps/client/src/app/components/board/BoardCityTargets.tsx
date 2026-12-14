@@ -2,6 +2,7 @@ import { memo } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
+import type { CityCenters } from "./board-viewport";
 import {
   CITY_FRAME,
   CITY_HIT_RADIUS,
@@ -30,10 +31,12 @@ function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
 }
 
 export const BoardCityTargets = memo(function BoardCityTargets({
+  centers,
   cities,
   onTileClick,
   paintedCities,
 }: {
+  centers: CityCenters;
   cities: readonly CityScene[];
   paintedCities: readonly CityScene[];
   onTileClick?: (index: number) => void;
@@ -68,7 +71,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={onTileClick ? 0 : undefined}
             {...(onTileClick && press)}
-            transform={cityTransform(tile.position)}
+            transform={cityTransform(centers[tile.index])}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();

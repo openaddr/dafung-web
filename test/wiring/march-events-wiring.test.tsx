@@ -166,10 +166,7 @@ function observeBroadcastResize(viewport: HTMLElement) {
   };
 }
 
-async function startTurn(
-  ops: readonly PlantOp[],
-  { seed, capitalIndex, seats }: { seed: number; capitalIndex: number; seats: number },
-) {
+async function startTurn(seed: number, seats: number) {
   const time = installControlledClock({ monotonic: true });
   clock = time;
   setSnapPin(true);
@@ -195,31 +192,58 @@ async function startTurn(
   act(() => mounted.render(<GameScreen />));
   const rail = host.querySelector<HTMLElement>('aside[aria-label="对局操作"]');
   const viewport = rail?.querySelector<HTMLElement>("[data-peek-scroll]");
+  const { tileIndex: capitalIndex } = controller.seatView.capital!.options.find(
+    ({ available, propertyId }) => available && map.catalog.get(propertyId)!.tier === "县",
+  )!;
   const capital = host.querySelector(TESTIDS.city(capitalIndex));
   if (!rail || !viewport || !capital) throw new Error("缺少右栏或选都场景");
 
   act(() => capital.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   click(TESTIDS.confirmCapitalOk);
   await time.settle();
-  act(() => {
-    for (const op of ops) controller.plantForDebug(op);
-  });
-  return { controller, rail, viewport, time };
+  const plant = (ops: readonly PlantOp[]) =>
+    act(() => {
+      for (const op of ops) controller.plantForDebug(op);
+    });
+  return { controller, rail, viewport, time, plant, capital: map.board.at(capitalIndex) };
 }
 
-async function startAtLand(ops: readonly PlantOp[], playback: "snap" | "normal" = "snap") {
-  const { controller, rail, viewport, time } = await startTurn(ops, {
-    seed: 2,
-    capitalIndex: 3,
-    seats: 2,
-  });
-  setSnapPin(playback === "snap");
-  if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
-  await time.settle();
-  expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
-  await time.advance(AUTO_ROLL_DELAY_MS + 1);
-  expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingDecision");
-  return { controller, rail, viewport, time };
+/** 前三席行动后，挑一段仍无主的路线，第一、二步都是县城。 */
+async function startLastSeat() {
+  const turn = await startTurn(67, 4);
+  const owned = new Set(
+    turn.controller.seatView.snapshot.players.flatMap((p) => p.properties.map((h) => h.propertyId)),
+  );
+  const start = map.board.tiles.find(({ index }) =>
+    [1, 2].every((step) => {
+      const { propertyId } = map.board.at(index + step);
+      return !owned.has(propertyId) && map.catalog.get(propertyId)!.tier === "县";
+    }),
+  );
+  if (!start) throw new Error("缺少可连续到达的两座无主县城");
+  return {
+    ...turn,
+    start,
+    first: map.board.at(start.index + 1),
+    second: map.board.at(start.index + 2),
+  };
+}
+
+async function startSixStepTurn() {
+  const turn = await startTurn(2, 2);
+  const { controller, time, plant, capital } = turn;
+  const landing = map.board.at(capital.index + 6);
+  const home = map.board.at(controller.seatView.snapshot.players[1].capitalIndex);
+  const roll = async (ops: readonly PlantOp[], playback: "snap" | "normal" = "snap") => {
+    plant(ops);
+    setSnapPin(playback === "snap");
+    if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
+    await time.settle();
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    await time.advance(AUTO_ROLL_DELAY_MS + 1);
+    expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingDecision");
+  };
+  return { ...turn, landing, home, roll };
 }
 
 async function confirmRoundSkill(
@@ -234,7 +258,7 @@ async function confirmRoundSkill(
   await time.settle();
 }
 
-/** 辽东出手攻陷临淄。掷 1 购襄平，掷 2 回到刚接手的临淄升级。 */
+/** 攻陷前方第二座县城。掷 1 购地，掷 2 到刚接手的城升级。 */
 async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   const cards: PlantOp[] =
     attack === "火攻"
@@ -243,18 +267,16 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
           { kind: "armHeldSkill", seat: 0, skillId: "huogong" },
         ]
       : [{ kind: "giveJinnang", seat: 0, cards: [attack] }];
-  const { controller, rail, time } = await startTurn(
-    [
-      { kind: "grantProperty", seat: 1, propertyId: "prop-linzi", level: 1 },
-      { kind: "setDefense", seat: 1, propertyId: "prop-linzi", defense: 1 },
-      { kind: "placePlayer", seat: 0, position: 3 },
-      { kind: "setCash", seat: 0, cash: 1750 },
-      ...cards,
-      { kind: "giveJinnang", seat: 1, cards: [] },
-      { kind: "pinDice", channel: "march", values: [steps] },
-    ],
-    { seed: 67, capitalIndex: 7, seats: 4 },
-  );
+  const { controller, rail, time, plant, start, first, second } = await startLastSeat();
+  plant([
+    { kind: "grantProperty", seat: 1, propertyId: second.propertyId, level: 1 },
+    { kind: "setDefense", seat: 1, propertyId: second.propertyId, defense: 1 },
+    { kind: "placePlayer", seat: 0, position: start.index },
+    { kind: "setCash", seat: 0, cash: 1750 },
+    ...cards,
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    { kind: "pinDice", channel: "march", values: [steps] },
+  ]);
   setSnapPin(false);
   const sounds = recordAudio();
   act(() => {
@@ -267,14 +289,14 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   });
   await time.settle();
   act(() => {
-    controller.dispatchIntent({ type: "toggleTarget", id: 5 });
+    controller.dispatchIntent({ type: "toggleTarget", id: second.index });
     controller.dispatchIntent({ type: "confirm" });
   });
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
   const cash = () => host.querySelector(`[data-testid="${TESTIDS.seatCash(0)}"]`)!.textContent;
   const received = controller.seatView.snapshot.players[0].cash;
-  const start = performance.now();
+  const strikeAt = performance.now();
   for (const duration of [
     CITY_STRIKE.source(false),
     CITY_STRIKE.card(false),
@@ -284,26 +306,26 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
     await time.advance(duration);
   const vacated = performance.now();
   expect(useFxStore.getState().strike.frame?.stage).toBe("vacated");
-  await time.advance(start + AUTO_ROLL_DELAY_MS + 1 - vacated);
+  await time.advance(strikeAt + AUTO_ROLL_DELAY_MS + 1 - vacated);
   expect(liveBroadcast(rail)?.textContent).toContain(`0/${steps}`);
   expect(sounds).toContain("diceLand");
   expect(cash()).toBe("1750");
-  return { controller, rail, time, sounds, received, cash, vacated };
+  return { controller, rail, time, sounds, received, cash, vacated, first, second };
 }
 
 it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱继续", async () => {
-  const { controller, rail, time, sounds, received, cash, vacated } = await rollAfterConquest(
-    "冲车",
-    1,
-  );
+  const { controller, rail, time, sounds, received, cash, vacated, first, second } =
+    await rollAfterConquest("冲车", 1);
   const turn = controller.seatView.snapshot.turnNumber;
   expect(button(TESTIDS.actionButton("buy")).disabled).toBe(false);
   expect(rail.textContent).toContain(`${received} → ${received - 1800} 两`);
   await time.advance(vacated + CITY_STRIKE.vacateMs - performance.now());
-  expect(host.querySelector(TESTIDS.city(5))!.getAttribute("aria-description")).toContain("魏持有");
+  expect(
+    host.querySelector(TESTIDS.city(second.index))!.getAttribute("aria-description"),
+  ).toContain("魏持有");
   await act(async () => nextFrame());
   await time.advance(CITY_STRIKE.takeoverMs);
-  expect(rail.textContent).toContain("到达襄平");
+  expect(rail.textContent).toContain(`到达${first.name}`);
   expect(cash()).toBe("1750");
   const coin = document.querySelector(`[data-testid="${TESTIDS.cashFly(0)}"]`)!;
   act(() => {
@@ -323,13 +345,13 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     .find((g) => g.kind === "turn" && g.turn === turn)!.actions;
   const cities = actions.flatMap((action) => action.receipts.filter((row) => row.kind === "city"));
   expect(cities.map((row) => [row.tileIndex, row.cash.map((c) => c.amount)])).toEqual([
-    [4, [-1800]],
-    [5, [5, 90, 180]],
+    [first.index, [-1800]],
+    [second.index, [5, 90, 180]],
   ]);
 });
 
 it("火攻攻陷后自动掷骰到同城，首次升级交还棋子和归属，不补播攻陷", async () => {
-  const { controller, time, sounds, received, cash } = await rollAfterConquest("火攻", 2);
+  const { controller, time, sounds, received, cash, second } = await rollAfterConquest("火攻", 2);
   const player = () => controller.seatView.snapshot.players[0];
   const pawn = host.querySelector(`[data-token-player="${player().id}"]`)!;
   const accepted: string[] = [];
@@ -338,27 +360,29 @@ it("火攻攻陷后自动掷骰到同城，首次升级交还棋子和归属，�
       accepted.push(event.command);
   });
   click(TESTIDS.actionButton("upgrade"));
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("5");
-  expect(host.querySelector(TESTIDS.city(5))!.getAttribute("aria-description")).toContain("魏持有");
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(second.index));
+  expect(
+    host.querySelector(TESTIDS.city(second.index))!.getAttribute("aria-description"),
+  ).toContain("魏持有");
   expect(cash()).toBe(String(received));
   await time.settle();
   await time.advance(CITY_STRIKE.vacateMs + CITY_STRIKE.takeoverMs);
   expect(accepted).toEqual(["upgradeProperty"]);
   expect(player().properties).toContainEqual(
-    expect.objectContaining({ propertyId: "prop-linzi", level: 2 }),
+    expect.objectContaining({ propertyId: second.propertyId, level: 2 }),
   );
   expect(sounds).not.toContain("cityConquest");
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
 });
 
 it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步", async () => {
-  const { controller, rail, time } = await startTurn(
-    [
-      { kind: "grantProperty", seat: 0, propertyId: "prop-xiapi", level: 1 },
-      { kind: "pinDice", channel: "march", values: [6] },
-    ],
-    { seed: 2, capitalIndex: 3, seats: 2 },
-  );
+  const { controller, rail, time, capital, landing, plant } = await startSixStepTurn();
+  const first = map.board.at(capital.index + 1);
+  const own = map.board.at(capital.index + 3);
+  plant([
+    { kind: "grantProperty", seat: 0, propertyId: own.propertyId, level: 1 },
+    { kind: "pinDice", channel: "march", values: [6] },
+  ]);
   setSnapPin(false);
   if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
   await time.settle();
@@ -367,17 +391,17 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   const location = host.querySelector('#board-wrap [role="status"]')!;
   expect(liveBroadcast(rail)?.textContent).toContain("0/6");
-  expect(location.textContent).toBe("魏 · 辽东");
+  expect(location.textContent).toBe(`魏 · ${capital.name}`);
   expect(sounds).toContain("diceLand");
   await act(async () => nextFrame());
   for (const step of [1, 2, 3, 4, 5, 6]) {
     await time.advance(MARCH.maxSegMs);
     expect(rail.textContent).toContain(`${step}/6`);
     if (step === 1) {
-      expect(location.textContent).toBe("魏 · 襄平");
-      expect(host.querySelector(TESTIDS.city(4))?.hasAttribute("data-city-seat-location")).toBe(
-        true,
-      );
+      expect(location.textContent).toBe(`魏 · ${first.name}`);
+      expect(
+        host.querySelector(TESTIDS.city(first.index))?.hasAttribute("data-city-seat-location"),
+      ).toBe(true);
       click(TESTIDS.seatLocate(1));
     }
     if (step === 2) {
@@ -387,18 +411,16 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
     }
     if (step === 3) {
       click(TESTIDS.seatLocate(0));
-      expect(location.textContent).toBe("魏 · 下邳");
+      expect(location.textContent).toBe(`魏 · ${own.name}`);
       expect(sounds).toContain("jinnangDraw");
     }
   }
-  expect(location.textContent).toBe("魏 · 泸水");
+  expect(location.textContent).toBe(`魏 · ${landing.name}`);
 });
 
 it("六步途中开启减动即交还队列，关掉后不补走，首次点按购地只付一次", async () => {
-  const { controller, rail, time } = await startAtLand(
-    [{ kind: "pinDice", channel: "march", values: [6] }],
-    "normal",
-  );
+  const { controller, rail, time, landing, roll } = await startSixStepTurn();
+  await roll([{ kind: "pinDice", channel: "march", values: [6] }], "normal");
   const mover = () => controller.seatView.snapshot.players[0];
   const pawn = host.querySelector(`[data-token-player="${mover().id}"]`)!;
   await act(async () => nextFrame());
@@ -406,7 +428,7 @@ it("六步途中开启减动即交还队列，关掉后不补走，首次点按�
   expect(liveBroadcast(rail)?.textContent).toContain("1/6");
   changeMotion("reduce");
   await time.settle();
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
   expect(rail.textContent).toContain("6/6");
   expect(controller.fxBusy).toBe(false);
   changeMotion("no-preference");
@@ -419,16 +441,17 @@ it("六步途中开启减动即交还队列，关掉后不补走，首次点按�
   await time.settle();
   await time.advance(MARCH.maxSegMs);
   expect(accepted).toEqual(["buyProperty"]);
-  expect(mover().properties.filter(({ propertyId }) => propertyId === "prop-lushui")).toHaveLength(
-    1,
-  );
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  expect(
+    mover().properties.filter(({ propertyId }) => propertyId === landing.propertyId),
+  ).toHaveLength(1);
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
 });
 
 it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位，升级仅执行一次", async (action) => {
-  const { controller, rail, time } = await startAtLand(
+  const { controller, rail, time, landing, roll } = await startSixStepTurn();
+  await roll(
     [
-      { kind: "grantProperty", seat: 0, propertyId: "prop-lushui", level: 1 },
+      { kind: "grantProperty", seat: 0, propertyId: landing.propertyId, level: 1 },
       { kind: "pinDice", channel: "march", values: [6, 1] },
     ],
     "normal",
@@ -447,34 +470,32 @@ it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位�
     );
     if (values === undefined) throw new Error("城防升级缺少各级数据入口");
     act(() => values.click());
-    expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
-    expect(rail.textContent).toContain("到达泸水");
+    expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
+    expect(rail.textContent).toContain(`到达${landing.name}`);
   }
   click(upgrade);
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
   await time.settle();
   await time.advance(MARCH.maxSegMs);
   expect(controller.seatView.snapshot.players[0].properties).toContainEqual(
-    expect.objectContaining({ propertyId: "prop-lushui", level: 2 }),
+    expect.objectContaining({ propertyId: landing.propertyId, level: 2 }),
   );
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
 });
 
 for (const motion of ["no-preference", "reduce"]) {
   it.each(["寻宝", "结束出牌"])(`额外回合收到决定即能首次点按%s（${motion}）`, async (action) => {
     (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = motion;
-    const { controller, time } = await startTurn(
-      [
-        { kind: "placePlayer", seat: 0, position: 13 },
-        { kind: "grantProperty", seat: 1, propertyId: "prop-xianyang", level: 1 },
-        { kind: "giveTreasure", seat: 1, treasures: [] },
-        { kind: "grantProperty", seat: 0, propertyId: "prop-jieting", level: 1 },
-        { kind: "giveJinnang", seat: 0, cards: ["挟天子以令诸侯", "急行令"] },
-        { kind: "setJinnangPiles", deck: ["横征暴敛", "寻宝"], discard: [] },
-        { kind: "pinDice", channel: "march", values: [2] },
-      ],
-      { seed: 67, capitalIndex: 7, seats: 4 },
-    );
+    const { controller, time, plant, start, first, second } = await startLastSeat();
+    plant([
+      { kind: "placePlayer", seat: 0, position: start.index },
+      { kind: "grantProperty", seat: 1, propertyId: second.propertyId, level: 1 },
+      { kind: "giveTreasure", seat: 1, treasures: [] },
+      { kind: "grantProperty", seat: 0, propertyId: first.propertyId, level: 1 },
+      { kind: "giveJinnang", seat: 0, cards: ["挟天子以令诸侯", "急行令"] },
+      { kind: "setJinnangPiles", deck: ["横征暴敛", "寻宝"], discard: [] },
+      { kind: "pinDice", channel: "march", values: [2] },
+    ]);
     setSnapPin(false);
     click(TESTIDS.jinnangCard("挟天子以令诸侯"));
     click(TESTIDS.actionbarPlay);
@@ -486,7 +507,11 @@ for (const motion of ["no-preference", "reduce"]) {
       activeIndex: 0,
       decisionOwner: 0,
       turnPhase: "AwaitingJinnang",
-      lastMove: { from: 13, traversed: [14, 15], landIndex: 15 },
+      lastMove: {
+        from: start.index,
+        traversed: [first.index, second.index],
+        landIndex: second.index,
+      },
     });
     expect(decisionPoint).not.toBeNull();
     expect(decisionOptions?.kind).toBe("playJinnang");
@@ -494,8 +519,8 @@ for (const motion of ["no-preference", "reduce"]) {
       host
         .querySelector(`[data-token-player="${snapshot.players[0].id}"]`)
         ?.getAttribute("data-pawn-tile");
-    expect(pawnTile()).toBe(motion === "reduce" ? "15" : null);
-    // 途经街亭摸到寻宝，额外回合再摸横征暴敛。手牌架和席位条立即开放完整手牌。
+    expect(pawnTile()).toBe(motion === "reduce" ? String(second.index) : null);
+    // 途经己城摸到寻宝，额外回合再摸横征暴敛。手牌架和席位条立即开放完整手牌。
     expect(button(TESTIDS.jinnangCard("横征暴敛")).getAttribute("data-hand-index")).toBe("2");
     expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 3 张");
     const accepted: string[] = [];
@@ -507,7 +532,7 @@ for (const motion of ["no-preference", "reduce"]) {
       const card = TESTIDS.jinnangCard("寻宝");
       click(card);
       expect(button(card).getAttribute("aria-pressed")).toBe("true");
-      expect(pawnTile()).toBe("15");
+      expect(pawnTile()).toBe(String(second.index));
       click(TESTIDS.actionbarPlay);
       await time.settle();
       expect(useNetStore.getState().lastEvents).toContainEqual(
@@ -522,16 +547,21 @@ for (const motion of ["no-preference", "reduce"]) {
       expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     }
     expect(accepted).toEqual(["useJinnang"]);
-    expect(pawnTile()).toBe("15");
+    expect(pawnTile()).toBe(String(second.index));
   });
 }
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {
-  const { controller, rail, viewport, time } = await startAtLand([
-    { kind: "placePlayer", seat: 1, position: 13 },
-    { kind: "grantProperty", seat: 1, propertyId: "prop-jieting", level: 1 },
-    { kind: "grantProperty", seat: 0, propertyId: "prop-xianyang", level: 1 },
-    { kind: "grantProperty", seat: 0, propertyId: "prop-liangzhou", level: 1 },
+  const { controller, rail, viewport, time, landing, roll } = await startSixStepTurn();
+  // 本席落地后让下一席依次途经己城、被拦检，放行后到达本席另一座城。
+  const [start, own, checkpoint, tradeCity] = [1, 2, 3, 4].map((step) =>
+    map.board.at(landing.index + step),
+  );
+  await roll([
+    { kind: "placePlayer", seat: 1, position: start.index },
+    { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
+    { kind: "grantProperty", seat: 0, propertyId: checkpoint.propertyId, level: 1 },
+    { kind: "grantProperty", seat: 0, propertyId: tradeCity.propertyId, level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出", "横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
@@ -549,15 +579,15 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     stage: "inspection",
     walked: 2,
     totalSteps: 3,
-    tileIndex: 15,
+    tileIndex: checkpoint.index,
   });
   expect(die() === null).toBe(true);
 
   click(TESTIDS.reactionMinimize);
   const inspection = liveBroadcast(rail);
   expect(inspection?.textContent).toContain(mover.guohao);
-  expect(inspection?.textContent).toContain("暂停于咸阳");
-  expect(inspection?.textContent).toContain("待拦检 · 街亭 · 锦囊 +1");
+  expect(inspection?.textContent).toContain(`暂停于${checkpoint.name}`);
+  expect(inspection?.textContent).toContain(`待拦检 · ${own.name} · 锦囊 +1`);
   expect(rail.textContent).not.toContain("随机应变");
   expect(die()?.closest("[data-peek-scroll]")).toBeNull();
   using feed = measureBroadcast(viewport);
@@ -579,27 +609,27 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   });
   expect(useFxStore.getState().marchReadout).toMatchObject({
     stage: "inspection",
-    origin: map.board.positionOf(13),
-    tileIndex: 15,
-    passedDraws: [{ tileIndex: 14, count: 1 }],
+    origin: start.index,
+    tileIndex: checkpoint.index,
+    passedDraws: [{ tileIndex: own.index, count: 1 }],
   });
   click(TESTIDS.reactionEntry);
   expect(viewport.scrollTop).toBe(0);
   click(TESTIDS.reactionDecline);
   await time.settle();
-  expect(controller.seatView.snapshot.players[1].position).toBe(16);
+  expect(controller.seatView.snapshot.players[1].position).toBe(tradeCity.index);
   expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
-  expect(rail.textContent).toContain(`${mover.guohao} 到达凉州`);
-  expect(rail.textContent).toContain("街亭 · 锦囊 +1");
+  expect(rail.textContent).toContain(`${mover.guohao} 到达${tradeCity.name}`);
+  expect(rail.textContent).toContain(`${own.name} · 锦囊 +1`);
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   expect(useFxStore.getState().marchArrival).toMatchObject({
     seat: 1,
-    tileIndex: 16,
-    origin: map.board.positionOf(13),
-    lastRoad: [map.board.positionOf(15), map.board.positionOf(16)],
+    tileIndex: tradeCity.index,
+    origin: start.index,
+    lastRoad: [checkpoint.index, tradeCity.index],
     walked: 3,
     totalSteps: 3,
     aligned: true,
@@ -614,18 +644,18 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   await confirmRoundSkill(controller, time);
   expect(button(TESTIDS.pileTreasures).getAttribute("aria-pressed")).toBe("true");
   expect(viewport.scrollTop).toBe(123);
-  expect(rail.textContent).not.toContain(`${mover.guohao} 到达凉州`);
+  expect(rail.textContent).not.toContain(`${mover.guohao} 到达${tradeCity.name}`);
   expect(viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`)).toBeNull();
   click(TESTIDS.pileTreasures);
   const broadcast = viewport.querySelector('[aria-label="最近回合播报"]');
   const trade = Array.from(broadcast?.querySelectorAll("button") ?? []).find((row) =>
     row.textContent.includes("珍宝成交"),
   );
-  expect(trade?.textContent).toContain("凉州");
+  expect(trade?.textContent).toContain(tradeCity.name);
   expect(broadcast?.textContent).toContain("第 1 轮结算");
   const resumed = feed.rows().find((row) => row.getAttribute("data-broadcast-action") === marchId);
   if (resumed === undefined) throw new Error("续行缺少原行军回执");
-  expect(resumed.textContent).toContain("到达凉州");
+  expect(resumed.textContent).toContain(`到达${tradeCity.name}`);
   expect(resumed.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
   expect(feed.offset(resumed)).toBe(marchOffset);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
@@ -635,9 +665,11 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
 });
 
 it("切到锦囊收到新行动后，回播报保留上一席行军的位置并可回到最新", async () => {
-  const { controller, rail, viewport, time } = await startAtLand([
-    { kind: "placePlayer", seat: 1, position: 16 },
-    { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
+  const { controller, rail, viewport, time, capital, landing, roll } = await startSixStepTurn();
+  const cityToVisit = map.board.at(landing.index + 1);
+  await roll([
+    { kind: "placePlayer", seat: 1, position: landing.index },
+    { kind: "grantProperty", seat: 0, propertyId: cityToVisit.propertyId, level: 1 },
     { kind: "giveTreasure", seat: 0, treasures: [] },
     { kind: "giveJinnang", seat: 0, cards: Array.from({ length: 36 }, () => "横征暴敛") },
     { kind: "giveJinnang", seat: 1, cards: [] },
@@ -664,10 +696,10 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
   expect(viewport.querySelector('[aria-label="最近回合播报"]')?.textContent).toContain(
-    "到达函谷关",
+    `到达${cityToVisit.name}`,
   );
   using feed = measureBroadcast(viewport);
-  const arrival = feed.rows().find((row) => row.textContent.includes("到达函谷关"));
+  const arrival = feed.rows().find((row) => row.textContent.includes(`到达${cityToVisit.name}`));
   if (arrival === undefined) throw new Error("播报缺少已收到的行军抵达");
   const id = arrival.getAttribute("data-broadcast-action");
   feed.scroll(feed.offset(arrival) + 7);
@@ -686,8 +718,8 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   expect(feed.rows()[0].textContent).toContain("横征暴敛");
   expect(feed.offset(restored())).toBe(-7);
 
-  const city = host.querySelector(TESTIDS.city(3));
-  if (city === null) throw new Error("快查缺少辽东城格");
+  const city = host.querySelector(TESTIDS.city(capital.index));
+  if (city === null) throw new Error("快查缺少本席都城");
   act(() => city.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   expect(
     viewport.querySelector(`[data-testid="${SCROLL_TESTIDS.tileDetailScroll}"]`),
@@ -709,9 +741,11 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
 });
 
 it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或补印", async () => {
-  const { controller, rail, time } = await startAtLand([
-    { kind: "placePlayer", seat: 1, position: 16 },
-    { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
+  const { controller, rail, time, landing, roll } = await startSixStepTurn();
+  const cityToVisit = map.board.at(landing.index + 1);
+  await roll([
+    { kind: "placePlayer", seat: 1, position: landing.index },
+    { kind: "grantProperty", seat: 0, propertyId: cityToVisit.propertyId, level: 1 },
     { kind: "giveTreasure", seat: 0, treasures: [] },
     { kind: "giveJinnang", seat: 0, cards: ["寻宝", "急行令"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
@@ -741,9 +775,11 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
 });
 
 it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，退场后可查阅回执", async () => {
-  const { controller, rail, viewport, time } = await startAtLand([
-    { kind: "placePlayer", seat: 1, position: 27 },
-    { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
+  const { controller, rail, viewport, time, home, roll } = await startSixStepTurn();
+  const own = map.board.at(home.index - 1);
+  await roll([
+    { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
+    { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
@@ -769,7 +805,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
-  expect(liveBroadcast(rail)?.textContent).toContain("长安 · 锦囊 +1");
+  expect(liveBroadcast(rail)?.textContent).toContain(`${own.name} · 锦囊 +1`);
   expect(useFxStore.getState().marchReadout).toMatchObject({ departureDraw: { count: 1 } });
   expect(sounds).not.toContain("jinnangDraw");
   expect(seatLabel()).toContain("锦囊 2 张");
@@ -778,10 +814,10 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   using feed = measureBroadcast(viewport, rail);
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
-  expect(history?.textContent).not.toContain("驻跸晋阳");
+  expect(history?.textContent).not.toContain(`驻跸${home.name}`);
   await time.advance(MARCH.maxSegMs);
   const arrival = Array.from(history?.querySelectorAll("button") ?? []).find((row) =>
-    row.textContent.includes("驻跸晋阳"),
+    row.textContent.includes(`驻跸${home.name}`),
   );
   if (arrival === undefined) throw new Error("播报缺少可展开的驻跸回执");
   expect(arrival.textContent).toContain(mover.guohao);
@@ -813,7 +849,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(pass.disabled).toBe(false);
   const receipt = document.getElementById(arrival.getAttribute("aria-controls")!);
   expect(receipt?.textContent).toContain("主骰 · 3 点");
-  expect(receipt?.textContent).toContain("长安 · 途经己城 · 锦囊 +1");
+  expect(receipt?.textContent).toContain(`${own.name} · 途经己城 · 锦囊 +1`);
   expect(receipt?.textContent).toContain("都城补给");
 
   await time.advance(FX.marchArrivalMs + 1);
@@ -831,14 +867,21 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
 });
 
 it("已展开的播报随回合到期后，停在最近的留存动作", async () => {
-  const { controller, viewport, time } = await startAtLand([
-    { kind: "placePlayer", seat: 1, position: 27 },
-    { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
+  const { controller, viewport, time, home, landing, roll } = await startSixStepTurn();
+  await roll([
+    { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
+    {
+      kind: "grantProperty",
+      seat: 1,
+      propertyId: map.board.at(home.index - 1).propertyId,
+      level: 1,
+    },
     { kind: "setCash", seat: 0, cash: 6000 },
     { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
-    { kind: "pinDice", channel: "march", values: [6, 3, 1] },
+    // 第二轮双方各走一步到无主城，避免访客交易截断轮末选技。
+    { kind: "pinDice", channel: "march", values: [6, 3, 1, 1] },
   ]);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
@@ -846,7 +889,7 @@ it("已展开的播报随回合到期后，停在最近的留存动作", async (
   expect(controller.seatView.snapshot.turnNumber).toBe(3);
   click(TESTIDS.jinnangToggle);
   using feed = measureBroadcast(viewport);
-  const expiring = feed.rows().find((row) => row.textContent.includes("到达泸水"));
+  const expiring = feed.rows().find((row) => row.textContent.includes(`到达${landing.name}`));
   const nearest = viewport.querySelector('ol[aria-label="第 2 回合"] > li:last-child');
   const expand = expiring?.querySelector("button");
   if (expiring === undefined || nearest === null || expand == null)
@@ -869,7 +912,7 @@ it("已展开的播报随回合到期后，停在最近的留存动作", async (
   expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
   click(TESTIDS.modalMinimize);
   await time.settle();
-  expect(feed.rows().some((row) => row.textContent.includes("到达泸水"))).toBe(false);
+  expect(feed.rows().some((row) => row.textContent.includes(`到达${landing.name}`))).toBe(false);
   const retained = feed
     .rows()
     .find((row) => row.getAttribute("data-broadcast-action") === nearestId);

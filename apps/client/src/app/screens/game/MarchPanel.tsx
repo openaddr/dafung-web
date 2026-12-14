@@ -142,7 +142,7 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
       <MarchStatus
         readout={{
           ...inspection,
-          origin: board.positionOf(atInspection.position),
+          origin: atInspection.position,
           guohao: atInspection.guohao,
           colorIndex: atInspection.colorIndex,
           passedDraws: [],

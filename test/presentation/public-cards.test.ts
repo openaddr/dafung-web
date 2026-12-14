@@ -22,6 +22,7 @@ import { createMemorySink } from "@app/fx/sinks";
 import { PUBLIC_CARDS } from "@app/fx/timings";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
+import { unownedRoute } from "../city-route";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 
@@ -123,9 +124,10 @@ it.each(["合批", "分批"])(
   "横征和下一席投石%s对齐，旧牌不能顶替掷骰后的识破链",
   async (delivery) => {
     const game = match(false, true);
-    placePlayer(game, 0, 0);
-    placePlayer(game, 1, 0);
-    grantProperty(game, 0, "prop-liaodong", 1);
+    const [start, , , target] = unownedRoute(game, 4);
+    placePlayer(game, 0, start.index);
+    placePlayer(game, 1, start.index);
+    grantProperty(game, 0, target.propertyId, 1);
     giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
     giveJinnang(game, 1, ["识破诡计", "投石"]);
     pinDice(game, "march", [2]);
@@ -140,7 +142,7 @@ it.each(["合批", "分批"])(
     ];
     const second: GameCommand[] = [
       play,
-      { ...play, targets: [3] },
+      { ...play, targets: [target.index] },
       { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" },
     ];
     const fx = new SnapshotEffects(
@@ -167,11 +169,11 @@ it.each(["合批", "分批"])(
       expect(useFxStore.getState().publicCards?.table).toMatchObject({
         root: { seat: 1, cardId: "投石" },
         responses: [{ seat: 0, cardId: "识破诡计" }],
-        targets: { kind: "city", ids: [3] },
+        targets: { kind: "city", ids: [target.index] },
         stage: "voided",
       });
       expect(useFxStore.getState().strike.frame).toMatchObject({
-        strike: { tileIndex: 3, cardId: "投石" },
+        strike: { tileIndex: target.index, cardId: "投石" },
         stage: "voided",
       });
     } finally {
@@ -253,15 +255,16 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
 it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
   const game = match();
   armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
-  placePlayer(game, 0, 14);
-  grantProperty(game, 1, "prop-xianyang", 2);
+  const [start, checkpoint] = unownedRoute(game, 3);
+  placePlayer(game, 0, start.index);
+  grantProperty(game, 1, checkpoint.propertyId, 2);
   giveJinnang(game, 1, ["半路杀出"]);
   pinDice(game, "march", [2]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const before = projectSeatSummary(game, 0);
   expect(publicCardsForSnapshot(before)).toMatchObject({
     moverSeat: 0,
-    tileIndex: 15,
+    tileIndex: checkpoint.index,
     response: null,
   });
   expect(
@@ -281,18 +284,25 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
   await present(events, sink);
   expect(useFxStore.getState().publicCards).toMatchObject({
     enter: "response",
-    table: { tileIndex: 15, stage: "stopped", response: { seat: 1, cardId: "半路杀出" } },
+    table: {
+      tileIndex: checkpoint.index,
+      stage: "stopped",
+      response: { seat: 1, cardId: "半路杀出" },
+    },
   });
   expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
   expect(sink.calls).toContainEqual(
     expect.objectContaining({
       op: "citySettlement",
       readout: expect.arrayContaining([
-        expect.objectContaining({ kind: "notice", text: "吴 打出半路杀出，魏 止步咸阳" }),
+        expect.objectContaining({
+          kind: "notice",
+          text: `吴 打出半路杀出，魏 止步${checkpoint.name}`,
+        }),
       ]),
     }),
   );
-  expect(game.players[0].position).toBe(15);
+  expect(game.players[0].position).toBe(checkpoint.index);
 });
 
 it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废", async () => {

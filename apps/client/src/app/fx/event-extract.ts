@@ -4,12 +4,10 @@
 // 印章/音效/城池宣告/横幅),单机与联机共用
 // 同一函数——diff 启发式随本模块落地退役(lastJinnangPlay 留痕旁路已随 #412 移除)。
 //
-// 坐标口径:提取期将事件指定的棋盘格或玩家当前位置换算为逻辑坐标;行军/印章/落格
-// 脉冲的播放几何同样在提取拍算死(不变量①提取即定格,
-// ADR-0029/#608:tokenMoved 全烤 keyframes、印章与落格脉冲自带坐标),播放期零读
-// 可变引擎态。落格和拦检只按事件自带路径定格已走段；
-// 后续行军段从该城续走。每段分别定格，合并批不依赖快照的 lastMove。
+// 提取时定格当时的城格和槽位偏移，播放时只用显示城心投影（ADR-0029）。
+// 拦检只取实际走过的前缀，放行后从该城续走。合并批各段沿用对应事件的路径。
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
+import type { BoardAnchor } from "@app/components/board/board-viewport";
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import type { CityDamageImpact, CityRewardReceipt } from "@dafung/core/engine/city-damage";
@@ -134,14 +132,14 @@ function tileOfProperty(state: SeatPresentationState, propertyId: string): numbe
 function jinnangLines(
   playerId: string,
   cardId: string,
-  from: BoardPos,
-  targets: readonly BoardPos[],
+  from: BoardAnchor,
+  targets: readonly BoardAnchor[],
 ): Extract<PresentationEvent, { kind: "jinnangPlayed" }> {
   return {
     kind: "jinnangPlayed",
     playerId,
     cardId,
-    lines: targets.map((to) => ({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })),
+    lines: targets.map((to) => ({ from, to })),
   };
 }
 
@@ -175,8 +173,7 @@ function cashMotion(
     kind: supply ? "supplyRain" : "cashDelta",
     playerId: state.players[seat].id,
     amount: delta,
-    atTile,
-    ...state.board.positionOf(atTile),
+    from: { tileIndex: atTile },
     ...(sound === undefined ? {} : { sound }),
   };
 }
@@ -324,20 +321,16 @@ export function treasureExplorationOf(
   };
 }
 
-/** 格中心在提取期换算进事件。建都时，旗与印共用这个城格。 */
+/** 提取时定格城格。建都时，旗与印共用这个城格。 */
 function sealEvent(
-  state: SeatPresentationState,
   tileIndex: number,
   char: SealEvent["char"],
   tone?: "gold",
   sound?: SealSound,
 ): SealEvent {
-  const pos = state.board.positionOf(tileIndex);
   return {
     kind: "sealStamped",
     tileIndex,
-    x: pos.x,
-    y: pos.y,
     char,
     ...(tone === undefined ? {} : { tone }),
     ...(sound === undefined ? {} : { sound }),
@@ -349,6 +342,7 @@ function sealEvent(
 function bakeMarchKeyframes(
   board: SeatPresentationState["board"],
   remainder: MovePath,
+  start: MarchStart,
   slot: BoardPos,
   draws: readonly MarchDrawCue[],
 ): MarchSegmentFrames[] {
@@ -356,12 +350,15 @@ function bakeMarchKeyframes(
   let prev = remainder.from;
   for (const [index, tile] of remainder.traversed.entries()) {
     const isLast = index === remainder.traversed.length - 1;
-    const center = board.positionOf(tile);
-    const end = isLast ? { x: center.x + slot.x, y: center.y + slot.y } : center;
+    const a = board.positionOf(prev);
+    const b = board.positionOf(tile);
+    const dx = b.x - a.x + (isLast ? slot.x : 0) - (index === 0 ? start.offset.x : 0);
+    const dy = b.y - a.y + (isLast ? slot.y : 0) - (index === 0 ? start.offset.y : 0);
     const cityDraw = draws.find(({ tileIndex }) => tileIndex === prev);
     segments.push({
-      points: [board.positionOf(prev), end],
-      flow: [board.positionOf(prev), center],
+      from: prev,
+      distance: Math.hypot(dx, dy),
+      to: isLast ? { tileIndex: tile, offset: slot } : { tileIndex: tile },
       ...(cityDraw === undefined ? {} : { cityDraw }),
     });
     prev = tile;
@@ -394,7 +391,7 @@ function marchEvent(
   if (!onPath) return null;
   const remainder = remainingMarchPath(path, start.tileIndex, ev.tileIndex);
   if (remainder == null) return null; // 挂起点即落点:无余段可播
-  const keyframes = bakeMarchKeyframes(state.board, remainder, slot, draws);
+  const keyframes = bakeMarchKeyframes(state.board, remainder, start, slot, draws);
   if (moving?.walked === 0 && moving.bonuses?.some(({ kind }) => kind === "jinnang"))
     keyframes[0].marchOrder = true;
   return {
@@ -483,7 +480,7 @@ function departingCapital(
   }
   if (capital === null) return null;
   return {
-    ...board.positionOf(tileIndexOfProperty(board, capital.propertyId)),
+    tileIndex: tileIndexOfProperty(board, capital.propertyId),
     level: capital.level,
   };
 }
@@ -566,11 +563,9 @@ export function extractBatchEvents(
     if (ev.kind === "playerBankrupt") tokens[eventSeat(state.players, ev)].isBankrupt = false;
   }
   const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
-  const tokenAnchor = (seat: number) => tokenAnchorOf(state.board, tokens, seat);
+  const tokenAnchor = (seat: number) => tokenAnchorOf(tokens, seat);
   const marchStart = (seat: number): MarchStart | null =>
-    pre(seat) === null && pendingInspection?.seat !== seat
-      ? null
-      : { tileIndex: tokens[seat].position, position: tokenAnchor(seat) };
+    pre(seat) === null && pendingInspection?.seat !== seat ? null : tokenAnchor(seat);
   const board = state.board;
   const rollFor = (seat: number, turn: number) => {
     const roll = cursors.marchRoll;
@@ -596,13 +591,12 @@ export function extractBatchEvents(
       colorIndex,
       walked,
       passedDraws,
-      origin: board.positionOf(from),
+      origin: from,
     };
   };
-  const moving = (roll: ExtractedMarch, approach: readonly BoardPos[]): MarchMoving => ({
+  const moving = (roll: ExtractedMarch, approach: readonly number[]): MarchMoving => ({
     ...marchActor(roll, approach.length),
     stage: "moving",
-    from: roll.from,
     approach,
   });
   const showUnpairedDraws = (draws: typeof passedCityDraws, playSound: boolean) => {
@@ -641,7 +635,7 @@ export function extractBatchEvents(
       start,
       tokenSlotOffset(tokens, tokens[seat]),
       cues,
-      roll === null ? undefined : moving(roll, ev.path.waypoints.slice(0, walked)),
+      roll === null ? undefined : moving(roll, ev.path.traversed.slice(0, walked)),
     );
     // 移动时在离城拍揭示摸牌。暂停和到达读数包含已结算的全段结果，也供吸附或无余段时读取。
     if (roll !== null && cues.length > 0) {
@@ -706,8 +700,7 @@ export function extractBatchEvents(
         if (table.kind === "skill")
           events_.push({
             kind: "landPulse",
-            tileIndex: table.sourceTileIndex,
-            ...cardCue.aim.from,
+            at: cardCue.aim.from,
           });
       }
       if (ev.kind !== "jinnangVoided") events_.push(cardCue);
@@ -799,7 +792,7 @@ export function extractBatchEvents(
           arrivalReport = {
             ...marchActor(roll, ev.path.traversed.length),
             stage: "arrived",
-            lastRoad: lastMarchRoad(board, ev.path),
+            lastRoad: lastMarchRoad(ev.path),
             tileIndex: ev.tileIndex,
             cityName: board.at(ev.tileIndex).name,
             ...(interceptedBy !== undefined && { interceptedBy }),
@@ -809,7 +802,7 @@ export function extractBatchEvents(
           };
           events_.push({ kind: "marchReadout", readout: arrivalReport });
         }
-        if (ownCapital) events_.push(sealEvent(state, ev.tileIndex, "驻", undefined, null));
+        if (ownCapital) events_.push(sealEvent(ev.tileIndex, "驻", undefined, null));
         cursors.marchInspection = null;
         cursors.marchRoll = null;
         break;
@@ -818,8 +811,7 @@ export function extractBatchEvents(
         // 每席都更新归属和落位，只有本席的建都事件触发落印升旗。
         const seat = eventSeat(state.players, ev);
         tokens[seat].position = ev.tileIndex;
-        if (seat === selfSeat)
-          events_.push(sealEvent(state, ev.tileIndex, "筑", undefined, "stamp"));
+        if (seat === selfSeat) events_.push(sealEvent(ev.tileIndex, "筑", undefined, "stamp"));
         events_.push(propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level));
         break;
       }
@@ -827,7 +819,7 @@ export function extractBatchEvents(
         // 购地把印章和铜钱入囊合在钤定拍，价款由右栏回执显示。
         const seat = eventSeat(state.players, ev);
         events_.push(
-          sealEvent(state, tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
+          sealEvent(tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
           propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
         );
         break;
@@ -1012,7 +1004,7 @@ export function extractBatchEvents(
             if (change) levyPayments.push(change);
             levyBonus = { cash, skill };
           } else if (change) cash.sound = { ...cash.sound, sellerCash: [change] };
-          Object.assign(cash, tokenAnchor(seat));
+          cash.from = tokenAnchor(seat);
         }
         if (cash.kind === "supplyRain") {
           if (arrivalReport?.turn === ev.turn && arrivalReport.seat === seat) {
@@ -1035,13 +1027,7 @@ export function extractBatchEvents(
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
         const transfer = transfers.transferredGains.has(ev);
-        const seal = sealEvent(
-          state,
-          tokens[seat].position,
-          "得",
-          "gold",
-          transfer ? null : "stamp",
-        );
+        const seal = sealEvent(tokens[seat].position, "得", "gold", transfer ? null : "stamp");
         if (!transfer) gainSeal = seal;
         events_.push(seal);
         break;
@@ -1116,7 +1102,7 @@ export function extractBatchEvents(
           guohao,
           colorIndex,
           capital: departingCapital(state, seat, events.slice(0, i)),
-          ...tokenAnchor(seat),
+          pawn: tokenAnchor(seat),
         });
         tokens[seat].isBankrupt = true;
         break;
@@ -1220,7 +1206,7 @@ export function extractBatchEvents(
               readout: {
                 ...marchActor(roll, path.traversed.length),
                 stage: "inspection",
-                approach: path.waypoints,
+                approach: path.traversed.slice(),
                 tileIndex,
                 cityName: board.at(tileIndex).name,
               },

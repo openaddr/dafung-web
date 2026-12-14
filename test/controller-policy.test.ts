@@ -171,18 +171,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
   //   本座位行军在途 → 关;他座位行军在途(队列积压的常态形态)→ 开——
   //   「队列积压但本座位无演出」对公式不可分辨 = 结构性无此输入(全局队列
   //   pendingChunks 不进公式),行为级旁证由 local-room 排空独立断言承担。
-  const marchKF: MarchSegmentFrames[] = [
-    {
-      points: [
-        { x: 0, y: 0 },
-        { x: 1, y: 1 },
-      ],
-      flow: [
-        { x: 0, y: 0 },
-        { x: 1, y: 1 },
-      ],
-    },
-  ];
+  const marchKF: MarchSegmentFrames[] = [{ from: 0, to: { tileIndex: 1 }, distance: 380 }];
   const sessionProbe = (): PolicyProbe =>
     new PolicyProbe(
       fakeSnapshot({
@@ -198,7 +187,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
 
   it("演出锁改绑本座位(#611):他座位行军在途不关门——决策卷轴照弹,别人的棋子照飞", () => {
     try {
-      beginMarch("p2", marchKF, { tileIndex: 0, position: marchKF[0].points[0] });
+      beginMarch("p2", marchKF, { tileIndex: 0, offset: { x: 0, y: 0 } });
       expect(sessionProbe().interactive).toBe(true);
     } finally {
       abandonAllMarches();
@@ -207,7 +196,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
 
   it("演出锁改绑本座位(#611):本座位行军在途关门,会话落定(播完/作废删会话)即开门", () => {
     try {
-      beginMarch("p1", marchKF, { tileIndex: 0, position: marchKF[0].points[0] });
+      beginMarch("p1", marchKF, { tileIndex: 0, offset: { x: 0, y: 0 } });
       expect(sessionProbe().interactive).toBe(false);
       abandonMarch("p1");
       expect(sessionProbe().interactive).toBe(true);

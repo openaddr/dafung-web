@@ -1,11 +1,11 @@
 // FxSink 的两个实现(表现事件的"出口"):
 //   ① createEngineSink —— 生产 adapter:把接口组装到既有单例(getAudio/diceApi/
-//      useFxStore/useMarch)。不变量①全坐标化(ADR-0029/#608):一切坐标随事件
-//      烤好进来,sink 零引擎读取——createEngineSink 无参数,签名即「播放期摸不到
+//      useFxStore/useMarch)。演出锚点随事件定格（ADR-0029）,sink 零引擎读取——createEngineSink 无参数,签名即「播放期摸不到
 //      引擎」的编译期证明。
 //   ② createMemorySink —— 测试 adapter:只录制调用序列,供单测断言
 //      present() 的播放顺序与内容,不碰 DOM/音频/store。
-import type { CityIncome, StrikeFrame } from "./city-strike";
+import type { BoardAnchor } from "@app/components/board/board-viewport";
+import type { CardLine, CityIncome, StrikeFrame } from "./city-strike";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { CashArrivalSound, CashWave } from "./cash-arrival";
 import { getAudio, type SoundEvent } from "./audio";
@@ -28,9 +28,6 @@ import type {
   SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
-
-/** 印章视觉上抬(格中心 → 印面锚点的静态偏移):表现几何常量,非引擎态。 */
-const SEAL_LIFT_PX = 20;
 
 interface CashFlight {
   readonly cues: Map<CashArrivalCue, () => void>;
@@ -152,8 +149,8 @@ export function createEngineSink(): EngineSink {
     setCitySettlement(readout) {
       useFxStore.getState().setCitySettlement(readout);
     },
-    spawnCoinRain(x, y) {
-      if (!prefersReducedMotion()) useFxStore.getState().spawnCoinRain(x, y);
+    spawnCoinRain(at) {
+      if (!prefersReducedMotion()) useFxStore.getState().spawnCoinRain(at);
     },
     stampSeal({ kind: _kind, sound, ...seal }) {
       const audio = getAudio();
@@ -166,10 +163,10 @@ export function createEngineSink(): EngineSink {
           playLanding = undefined;
           play?.();
         });
-      useFxStore.getState().stampSeal({ ...seal, y: seal.y - SEAL_LIFT_PX, onLanding });
+      useFxStore.getState().stampSeal({ ...seal, onLanding });
     },
-    landPulse(x, y) {
-      if (!prefersReducedMotion()) useFxStore.getState().spawnPulse(x, y);
+    landPulse(at) {
+      if (!prefersReducedMotion()) useFxStore.getState().spawnPulse(at);
     },
     showDuelSigns(ev) {
       // 多签演出经模块桥直调，组件在整幕收口后返回。
@@ -193,11 +190,11 @@ export function createEngineSink(): EngineSink {
       // 锣声贴倒旗起拍，撒币另占一拍。交棒前渐出，卡顿恢复后收完余声。
       audio.play("bankrupt", settleMs);
       return new Promise<void>((resolve) => {
-        const { x, y } = event;
-        const blot = setTimeout(() => useFxStore.getState().spawnInkBlot(x, y), blotAtMs);
+        const { pawn } = event;
+        const blot = setTimeout(() => useFxStore.getState().spawnInkBlot(pawn), blotAtMs);
         const coins = setTimeout(() => {
           playCoins();
-          useFxStore.getState().spawnCoinBurst(x, y, coinCount);
+          useFxStore.getState().spawnCoinBurst(pawn, coinCount);
         }, coinsAtMs);
         const settle = () => {
           clearTimeout(blot);
@@ -215,8 +212,8 @@ export function createEngineSink(): EngineSink {
         useFxStore.setState({ bankruptcyExit: { event, fallMs, settleMs, finish } });
       });
     },
-    spawnJinnangLine(x1, y1, x2, y2) {
-      useFxStore.getState().spawnJinnangLine(x1, y1, x2, y2);
+    spawnJinnangLine(line) {
+      useFxStore.getState().spawnJinnangLine(line);
     },
     revealPeek(ev) {
       useFxStore.getState().revealPeek(ev);
@@ -308,7 +305,7 @@ export function createEngineSink(): EngineSink {
         return;
       }
       flights.set(onArrival, flight);
-      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.x, ev.y, onArrival);
+      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.from, onArrival);
       const cue = ev.arrivalCues?.[0];
       const supply = cue?.supply;
       if (signal === undefined && !supply) return;
@@ -348,12 +345,12 @@ type FxSinkCall =
   | { op: "marchBegin"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "march"; playerId: string; keyframes: MarchSegmentFrames[] }
   | { op: "marchReadout"; readout: MarchReadout }
-  | { op: "coinRain"; x: number; y: number }
+  | { op: "coinRain"; at: BoardAnchor }
   | ({ op: "seal" } & Omit<SealEvent, "kind">)
-  | { op: "landPulse"; x: number; y: number }
+  | { op: "landPulse"; at: BoardAnchor }
   | { op: "duelSigns"; sides: DuelSide[]; winnerSeat: number | null }
   | ({ op: "bankruptCeremony" } & Omit<BankruptcyExitEvent, "kind">)
-  | { op: "jinnangLine"; x1: number; y1: number; x2: number; y2: number }
+  | ({ op: "jinnangLine" } & CardLine)
   | {
       op: "peekRevealed";
       viewerSeat: number;
@@ -405,14 +402,14 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     setCitySettlement(readout) {
       calls.push({ op: "citySettlement", readout });
     },
-    spawnCoinRain(x, y) {
-      calls.push({ op: "coinRain", x, y });
+    spawnCoinRain(at) {
+      calls.push({ op: "coinRain", at });
     },
     stampSeal({ kind: _kind, ...seal }) {
       calls.push({ op: "seal", ...seal });
     },
-    landPulse(x, y) {
-      calls.push({ op: "landPulse", x, y });
+    landPulse(at) {
+      calls.push({ op: "landPulse", at });
     },
     async showDuelSigns(ev) {
       calls.push({ op: "duelSigns", sides: ev.sides, winnerSeat: ev.winnerSeat });
@@ -423,8 +420,8 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     async bankruptCeremony({ kind: _kind, ...exit }) {
       calls.push({ op: "bankruptCeremony", ...exit });
     },
-    spawnJinnangLine(x1, y1, x2, y2) {
-      calls.push({ op: "jinnangLine", x1, y1, x2, y2 });
+    spawnJinnangLine(line) {
+      calls.push({ op: "jinnangLine", ...line });
     },
     revealPeek(ev) {
       calls.push({

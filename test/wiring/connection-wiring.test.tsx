@@ -50,6 +50,7 @@ import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { LID } from "@app/screens/lobby/testids";
 import { TID } from "@app/screens/setup/testids";
+import { grantIncomeCity, unownedRoute, unownedRouteTo } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -704,8 +705,9 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
     ).toBe(true);
   }
   armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
-  placePlayer(authority, 0, 16);
-  grantProperty(authority, 1, "prop-hangu", 1);
+  const [start, checkpoint] = unownedRoute(authority, 3);
+  placePlayer(authority, 0, start.index);
+  grantProperty(authority, 1, checkpoint.propertyId, 1);
   giveJinnang(authority, 1, ["半路杀出"]);
   pinDice(authority, "march", [2]);
   pinDice(authority, "duel", [6, 1]);
@@ -745,7 +747,7 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   });
   const entry = control(TESTIDS.reactionEntry);
   expect(settings.contains(entry)).toBe(true);
-  expect(entry.textContent).toContain("途经函谷关");
+  expect(entry.textContent).toContain(`途经${checkpoint.name}`);
   await click(TESTIDS.reactionEntry);
   await click(TESTIDS.jinnangCard("半路杀出"));
   await click(TESTIDS.reactionConfirm);
@@ -821,9 +823,9 @@ async function mountSettlement(authority: GameEngine) {
 async function mountRoundIncome() {
   const authority = playingAuthority(5, ["甲", "乙", "丙"]);
   for (const seat of [0, 1, 2]) setCash(authority, seat, 10000);
-  grantProperty(authority, 0, "prop-youzhou", 1);
-  grantProperty(authority, 0, "prop-jinyang", 1);
-  grantProperty(authority, 1, "prop-xiapi", 1);
+  grantIncomeCity(authority, 0, "县");
+  grantIncomeCity(authority, 0, "县");
+  const prefecture = grantIncomeCity(authority, 1, "郡").propertyId;
   giveJinnang(authority, 1, ["识破诡计"]);
   const { summary, deliver, sounds, clock } = await mountSettlement(authority);
   const closeRound = () => {
@@ -840,6 +842,7 @@ async function mountRoundIncome() {
     [0, 1, 2].map((seat) => Number(control(TESTIDS.seatCash(seat)).textContent));
   return {
     authority,
+    prefecture,
     summary,
     closeRound,
     deliver,
@@ -853,7 +856,8 @@ it.each(["reduce", "no-preference", "snap"])(
   "守城收益跨批按席合计，末笔到达才同拍归账一次（%s）",
   async (motion) => {
     device().prefersReducedMotion = motion === "snap" ? "no-preference" : motion;
-    const { authority, closeRound, deliver, balances, coins, advance } = await mountRoundIncome();
+    const { authority, prefecture, closeRound, deliver, balances, coins, advance } =
+      await mountRoundIncome();
     expect(balances()).toEqual([10000, 10000, 10000]);
     const incomes = closeRound();
     setSnapPin(motion === "snap");
@@ -878,7 +882,7 @@ it.each(["reduce", "no-preference", "snap"])(
     expect(control(TESTIDS.seat(0)).textContent).toContain("+108 两");
     expect(control(TESTIDS.seatSelf).textContent).toContain("+90 两");
     expect(control(TESTIDS.seat(2)).textContent).not.toContain("+");
-    grantProperty(authority, 1, "prop-xiapi", 2);
+    grantProperty(authority, 1, prefecture, 2);
     await deliver(closeRound());
     expect(balances()).toEqual([10216, 10210, 10000]);
     expect(control(TESTIDS.seatSelf).textContent).toContain("+120 两");
@@ -936,8 +940,13 @@ it.each([0, 3, 6])("末席行军第 %i 步在右栏首次草选即落位，确�
   const authority = playingAuthority(13, ["甲", "乙", "丙", "丁"]);
   const seat = 1;
   armPhase(authority, { activeIndex: seat, turnPhase: "Roll" });
-  placePlayer(authority, seat, 18);
-  grantProperty(authority, seat, "prop-wolong", 1);
+  const [start, , own, , , , landing] = unownedRoute(authority, 7, (route) =>
+    [route[2], route[6]].every(
+      ({ propertyId }) => authority.catalog.get(propertyId)!.tier === "县",
+    ),
+  );
+  placePlayer(authority, seat, start.index);
+  grantProperty(authority, seat, own.propertyId, 1);
   setCash(authority, seat, 300);
   pinDice(authority, "march", [6]);
   const { socket, clock } = await mountSettlement(authority);
@@ -957,8 +966,8 @@ it.each([0, 3, 6])("末席行军第 %i 步在右栏首次草选即落位，确�
   expect(controller.seatView.roundSkillDraft!.selectedSkillId).toBe(candidates[0].id);
   const id = authority.players[seat].id;
   const pawn = container.querySelector(`[data-token-player="${id}"]`)!;
-  expect(pawn.getAttribute("data-pawn-tile")).toBe("24");
-  expect(panel.textContent).toContain("到达受禅台");
+  expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
+  expect(panel.textContent).toContain(`到达${landing.name}`);
   const second = candidates[1].id;
   await click(TESTIDS.skillCard(second));
   expect(controller.seatView.roundSkillDraft!.selectedSkillId).toBe(second);
@@ -976,8 +985,9 @@ it("放行后末席回都接选技，旧应答回执不撤草选，补给仍交�
   const authority = playingAuthority(9, ["甲", "乙", "丙", "丁"]);
   const mover = 2;
   armPhase(authority, { activeIndex: mover, turnPhase: "Roll" });
-  placePlayer(authority, mover, 18);
-  grantProperty(authority, 1, "prop-xiangyang", 1);
+  const capital = authority.players[mover].capitalIndex;
+  placePlayer(authority, mover, authority.board.at(capital - 2).index);
+  grantProperty(authority, 1, authority.board.at(capital - 1).propertyId, 1);
   giveJinnang(authority, 1, ["半路杀出"]);
   pinDice(authority, "march", [2]);
   const { socket, clock } = await mountSettlement(authority);
@@ -1023,9 +1033,13 @@ it.each([
   async ({ seed, mover, other, splitBatch, select }) => {
     const authority = playingAuthority(seed, ["甲", "乙", "丙", "丁"]);
     armPhase(authority, { activeIndex: mover, turnPhase: "Roll" });
-    placePlayer(authority, mover, authority.players[mover].capitalIndex - 1);
-    grantProperty(authority, mover, mover === 1 ? "prop-youzhou" : "prop-liaodong", 1);
-    grantProperty(authority, other, "prop-xiapi", 1);
+    placePlayer(
+      authority,
+      mover,
+      authority.board.at(authority.players[mover].capitalIndex - 1).index,
+    );
+    grantIncomeCity(authority, mover, "县");
+    grantIncomeCity(authority, other, "郡");
     pinDice(authority, "march", [1]);
     const { clock, sounds, deliver } = await mountSettlement(authority);
     const balances = () =>
@@ -1110,9 +1124,10 @@ it.each(["fair", "premium"] as const)(
     const authority = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
     const seller = 1;
     const buyer = 3;
-    grantProperty(authority, seller, "prop-liaodong", 1);
+    const [start, saleCity] = unownedRouteTo(authority, 2, "县");
+    grantProperty(authority, seller, saleCity.propertyId, 1);
     armPhase(authority, { activeIndex: buyer, turnPhase: "Roll" });
-    placePlayer(authority, buyer, 2);
+    placePlayer(authority, buyer, start.index);
     pinDice(authority, "march", [1]);
     authority.submitCommand({ type: "rollAndMove" });
     expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
@@ -1419,8 +1434,9 @@ it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本�
   const authority = playingAuthority(2, ["甲", "乙", "丙"]);
   const visitor = 1;
   const owner = authority.players[0];
+  const capital = authority.board.at(owner.capitalIndex);
   armPhase(authority, { activeIndex: visitor, turnPhase: "Roll" });
-  placePlayer(authority, visitor, owner.capitalIndex - 6);
+  placePlayer(authority, visitor, authority.board.at(capital.index - 6).index);
   authority.gainSkill(visitor, "jixing");
   pinDice(authority, "march", [5]);
   const { deliver, clock } = await mountSettlement(authority);
@@ -1431,7 +1447,7 @@ it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本�
   expect(waiting()).toContain("0/6");
   expect(waiting()).toContain("骰 5+1");
   expect(waiting()).toContain(owner.guohao);
-  expect(waiting()).toContain("前往函谷关");
+  expect(waiting()).toContain(`前往${capital.name}`);
   expect(control(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
   await act(async () => nextFrame());
   for (let step = 1; step <= 6; step++) {
@@ -1440,7 +1456,7 @@ it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本�
     if (step === 1 || step === 4) await click(TESTIDS.pileTreasures);
   }
   await clock.advance(FX.marchArrivalMs);
-  expect(waiting()).toContain("到达函谷关");
+  expect(waiting()).toContain(`到达${capital.name}`);
   expect(waiting()).toContain("6/6");
   authority.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } });
   await deliver(authority.gameEvents);

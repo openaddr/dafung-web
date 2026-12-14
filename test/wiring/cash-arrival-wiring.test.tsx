@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { computeBoardLayout, type CityCenters } from "@app/components/board/board-viewport";
 import { MediaAudioPlayer, setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { pendingStrikeCash } from "@app/fx/city-strike";
@@ -33,6 +34,7 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
+import { unownedRoute } from "../city-route";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -95,23 +97,35 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     active.delete(this);
   });
   setAudio(new MediaAudioPlayer());
-  act(() => {
-    useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
+  function render(centers: CityCenters) {
     root.render(
       <>
         <svg id="board" />
-        {source.read().players.map((player, seat) => (
-          <span key={player.id} data-testid={TESTIDS.seatCash(seat)} />
-        ))}
-        <FxLayer />
+        <div data-testid={TESTIDS.seatRail}>
+          {source.read().players.map((player, seat) => (
+            <span key={player.id} data-testid={TESTIDS.seatCash(seat)} />
+          ))}
+        </div>
+        <FxLayer centers={centers} />
       </>,
     );
+  }
+  act(() => {
+    useGameStore.setState({ snapshot: { ...source.read(), events: [] } });
+    render(computeBoardLayout(source.board).centers);
   });
   // happy-dom 不做棋盘排版，铜钱只需有可供换算的屏幕矩阵。
+  const screen = new DOMMatrix();
   Object.defineProperty(document.getElementById("board"), "getScreenCTM", {
-    value: () => new DOMMatrix(),
+    value: () => screen,
   });
   return {
+    screen,
+    moveCity(tileIndex: number) {
+      const centers = [...computeBoardLayout(source.board).centers];
+      centers[tileIndex] = { x: 120, y: 310 };
+      act(() => render(centers));
+    },
     played,
     active,
     advance: clock.advance,
@@ -182,10 +196,9 @@ it("掷金和深沟高垒同拨归账，三席八笔只在首枚铜钱抵达时�
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
   for (const seat of [0, 1, 2]) engine.gainSkill(seat, "zhijin");
   for (const seat of [1, 2]) engine.gainSkill(seat, "shengougolei");
-  for (const city of ["prop-jinyang", "prop-youzhou", "prop-liaodong"]) {
-    grantProperty(engine, 1, city, 1);
+  for (const [offset, owner] of [1, 1, 1, 2, 2].entries()) {
+    grantProperty(engine, owner, engine.board.at(offset + 1).propertyId, 1);
   }
-  for (const city of ["prop-shangshi", "prop-linzi"]) grantProperty(engine, 2, city, 1);
   pinDice(engine, "march", [6]);
   using view = mountPresentation({
     board: engine.board,
@@ -449,14 +462,19 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
 }
 
 it.each(["合批", "分批"])(
-  "临淄燃烧攻陷后同席还领守城收益，%s两次增量不互相覆盖",
+  "县城燃烧攻陷后同席还领守城收益，%s两次增量不互相覆盖",
   async (delivery) => {
     const engine = makeEngine(["魏", "蜀", "吴", "汉"]);
     armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    grantProperty(engine, 1, "prop-linzi", 1);
-    setDefense(engine, 1, "prop-linzi", 4);
+    const [city] = unownedRoute(
+      engine,
+      1,
+      ([target]) => engine.catalog.get(target.propertyId)!.tier === "县",
+    );
+    grantProperty(engine, 1, city.propertyId, 1);
+    setDefense(engine, 1, city.propertyId, 4);
     giveJinnang(engine, 0, ["火烧连营"]);
-    castFireWall(engine, 5);
+    castFireWall(engine, city.index);
     const endTurn = () => {
       armPhase(engine, { turnPhase: "AwaitingDecision" });
       engine.submitCommand({ type: "endDecision" });
@@ -506,13 +524,14 @@ it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一�
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   engine.gainSkill(1, "chubianbujing");
   giveJinnang(engine, 0, ["火烧连营"]);
-  grantProperty(engine, 1, "prop-jieting", 1);
+  const [source] = unownedRoute(engine, 1);
+  grantProperty(engine, 1, source.propertyId, 1);
   using view = mountPresentation({
     board: engine.board,
     read: () => projectSeatSummary(engine, 0),
   });
 
-  castFireWall(engine, 14);
+  castFireWall(engine, source.index);
   await view.present(engine.snapshot().events);
   await reachFireWallHit(view);
   finishCashFly(cashFly(1));
@@ -526,13 +545,14 @@ it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和�
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   engine.gainSkill(1, "chubianbujing");
   giveJinnang(engine, 0, ["火烧连营"]);
-  for (const city of ["prop-jieting", "prop-xianyang"]) grantProperty(engine, 1, city, 1);
+  const [source, next] = unownedRoute(engine, 2);
+  for (const city of [source, next]) grantProperty(engine, 1, city.propertyId, 1);
   using view = mountPresentation({
     board: engine.board,
     read: () => projectSeatSummary(engine, 0),
   });
 
-  castFireWall(engine, 14);
+  castFireWall(engine, source.index);
   await view.present(seatEventBatch(engine, 0).events);
   await reachFireWallHit(view);
   await view.advance(CITY_STRIKE.breachMs);
@@ -582,11 +602,12 @@ it("放行另批到达，处变不惊正赶上同一座城破防时留白", asyn
   engine.gainSkill(1, "chubianbujing");
   giveJinnang(engine, 0, ["火烧连营"]);
   giveJinnang(engine, 1, ["识破诡计"]);
-  grantProperty(engine, 1, "prop-jieting", 2);
-  setDefense(engine, 1, "prop-jieting", 1);
+  const [source] = unownedRoute(engine, 1);
+  grantProperty(engine, 1, source.propertyId, 2);
+  setDefense(engine, 1, source.propertyId, 1);
   const read = () => projectSeatSummary(engine, 2);
   using view = mountPresentation({ board: engine.board, read });
-  castFireWall(engine, 14);
+  castFireWall(engine, source.index);
   await view.present(seatEventBatch(engine, 2).events);
   await view.advance(CITY_STRIKE.source(false));
   await view.advance(CITY_STRIKE.card(false));
@@ -605,12 +626,14 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   const observer = 2;
   armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 0, ["火烧连营", "火烧连营"]);
-  grantProperty(authority, 1, "prop-jieting", 1);
-  for (const city of ["prop-jinyang", "prop-youzhou"]) {
-    grantProperty(authority, 1, city, 1);
-    setDefense(authority, 1, city, 3);
+  // 首张只命中一城，隔开两格，第二张才会同时命中三城。
+  const [first, , , second, neighbor, last] = unownedRoute(authority, 6);
+  grantProperty(authority, 1, first.propertyId, 1);
+  for (const city of [second, neighbor]) {
+    grantProperty(authority, 1, city.propertyId, 1);
+    setDefense(authority, 1, city.propertyId, 3);
   }
-  grantProperty(authority, 1, "prop-liaodong", 1);
+  grantProperty(authority, 1, last.propertyId, 1);
 
   const rehydrate = () =>
     hydrateSeatReplica(JSON.parse(JSON.stringify(seatSummary(authority, observer))));
@@ -630,7 +653,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   const coinSound = soundClipUrl(SOUND_CLIPS.coin);
   const sounds = () => view.played.filter((sound) => sound === coinSound);
 
-  castFireWall(authority, 14);
+  castFireWall(authority, first.index);
   await deliver();
   await reachFireWallHit(view);
   finishCashFly(cashFly(0));
@@ -641,7 +664,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   restartAuthority();
 
   giveJinnang(authority, 1, ["识破诡计"]);
-  castFireWall(authority, 1);
+  castFireWall(authority, second.index);
   expect(authority.turnPhase).toBe("AwaitingReaction");
   replica = rehydrate();
   restartAuthority();
@@ -701,9 +724,29 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
     finishCashFly(cashFly(buyer));
     expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
     expect(useFxStore.getState().cashFlies).toMatchObject([
-      { playerId: engine.players[seller].id, amount: 100, ...engine.board.positionOf(city.index) },
+      { playerId: engine.players[seller].id, amount: 100, from: { tileIndex: city.index } },
     ]);
-    finishCashFly(cashFly(seller));
+    const payment = cashFly(seller) as SVGSVGElement;
+    view.moveCity(city.index);
+    expect(cashFly(seller)).toBe(payment);
+    expect(payment.style.offsetPath).toContain("M 120 310 ");
+    // 左右安全区换边不改沙盘宽高。席位条横滑则只移动收款端。
+    const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
+    const cash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seller)}"]`)!;
+    view.screen.e = -48;
+    cash.getBoundingClientRect = () => new DOMRect(184, 20, 32, 12);
+    act(() => {
+      window.dispatchEvent(new Event("dafung-safe-area"));
+    });
+    expect(payment.style.offsetPath).toContain("M 72 310 ");
+    expect(payment.style.offsetPath).toContain(" 200 26");
+    cash.getBoundingClientRect = () => new DOMRect(114, 20, 32, 12);
+    act(() => {
+      rail.dispatchEvent(new Event("scroll"));
+    });
+    expect(payment.style.offsetPath).toContain(" 130 26");
+    expect(cashFly(seller)).toBe(payment);
+    finishCashFly(payment);
   }
   expect(useFxStore.getState().cashFlies).toEqual([]);
   expect(view.played).toEqual([

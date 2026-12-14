@@ -3,18 +3,27 @@ import assert from "node:assert/strict";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
+import { MAP } from "../../scripts/engine-helpers";
 import { projectMcpSeatDecision } from "../../scripts/mcp-seat-decision";
 import type { McpTestRoom } from "../../scripts/mcp-test-room";
 import { McpTestRooms } from "../../scripts/mcp-test-rooms";
 
-async function pickCapitals(room: McpTestRoom, seats: readonly RoomSeatCredentials[]) {
+async function pickCapitals(
+  room: McpTestRoom,
+  seats: readonly RoomSeatCredentials[],
+  accept: (seat: number, index: number, capitals: readonly number[]) => boolean = () => true,
+) {
+  const capitals: number[] = [];
   for (const _ of seats) {
     const view = seats
       .map((seat) => projectMcpSeatDecision(room.observe(seat)))
       .find((view) => view.status === "decision");
     assert.ok(view?.decision.kind === "pickCapital");
-    const candidate = view.decision.options.find(({ available }) => available);
+    const candidate = view.decision.options.find(
+      ({ available, tileIndex }) => available && accept(view.seat, tileIndex, capitals),
+    );
     assert.ok(candidate);
+    capitals[view.seat] = candidate.tileIndex;
     const actor = seats[view.seat];
     await room.act(
       actor,
@@ -26,6 +35,7 @@ async function pickCapitals(room: McpTestRoom, seats: readonly RoomSeatCredentia
       receipt: { outcome: "accepted" },
     });
   }
+  return capitals;
 }
 
 function decisionFor(room: McpTestRoom, seat: RoomSeatCredentials) {
@@ -116,7 +126,13 @@ it("两席轮首同时获得选项，先确认的席位等待且另一席可持�
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    await pickCapitals(room, [host, guest]);
+    // 首动席持冲车。两都相距超过两格时，没有可用目标，直接进入行军。
+    await pickCapitals(
+      room,
+      [host, guest],
+      (seat, index, capitals) =>
+        seat === guest.seat || MAP.board.distance(index, capitals[guest.seat]) > 2,
+    );
     await room.advance(clockToken, AUTO_ROLL_DELAY_MS + 1);
     await act(room, guest, { type: "chooseLand", command: "endDecision" });
     await act(room, host, { type: "pass" });
@@ -186,9 +202,10 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     await rooms.start(host);
     await pickCapitals(room, [host, guest]);
 
-    const { board } = room.readBoard(host, [21, 0, 21]);
-    expect(board.cities.map(({ tile }) => tile.index)).toEqual([0, 21]);
-    expect(board.cities[1].property.id).toBe("prop-chibi");
+    const last = MAP.board.tiles.at(-1)!;
+    const { board } = room.readBoard(host, [last.index, 0, last.index]);
+    expect(board.cities.map(({ tile }) => tile.index)).toEqual([0, last.index]);
+    expect(board.cities[1].property.id).toBe(last.propertyId);
     expect(() => room.readBoard(host, [-1])).toThrow("城格");
     expect(() => room.readBoard(host, [10_000])).toThrow("城格");
 
@@ -312,8 +329,14 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    await pickCapitals(room, [host, guest]);
-
+    // 本局首摇两步，选择前方两格是县城的都城。
+    const capitals = await pickCapitals(
+      room,
+      [host, guest],
+      (seat, index) =>
+        seat !== guest.seat || MAP.catalog.get(MAP.board.at(index + 2).propertyId)!.tier === "县",
+    );
+    const destination = MAP.board.at(capitals[guest.seat] + 2);
     const opening = decisionFor(room, guest);
     assert.ok(opening.decision.kind === "playJinnang" && opening.decision.stage === "hand");
     const levy = opening.decision.options.find(
@@ -333,7 +356,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
 
     expect(decisionFor(room, guest).decision).toMatchObject({
       kind: "landDecision",
-      landing: { tileIndex: 12, propertyId: "prop-jiange" },
+      landing: { tileIndex: destination.index, propertyId: destination.propertyId },
       options: expect.arrayContaining([
         expect.objectContaining({ command: "buyProperty", cost: 1_800, available: true }),
       ]),

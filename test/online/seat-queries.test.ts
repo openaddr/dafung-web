@@ -20,6 +20,7 @@ import { TREASURES } from "@dafung/core/engine/treasures";
 import type { GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
+import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
@@ -49,10 +50,11 @@ async function seedRoom(persistence: FileRoomPersistence) {
       engine.currentSetupPlayerIndex,
       engine.offeredCapitals[0],
     );
-  // 固定谱：从幽州行军五步到吴郡，途经己方临淄，收到一张锦囊。
-  placePlayer(engine, 0, 2);
-  grantProperty(engine, 0, "prop-linzi", 2);
-  setDefense(engine, 0, "prop-linzi", 23);
+  // 续局行军五步，第三步经过己城并摸一张锦囊。
+  const [start, , , passed, , end] = unownedRoute(engine, 6);
+  placePlayer(engine, 0, start.index);
+  grantProperty(engine, 0, passed.propertyId, 2);
+  setDefense(engine, 0, passed.propertyId, 23);
   setCash(engine, 0, 4160);
   giveTreasure(engine, 0, [
     { ...TREASURES.find(({ id }) => id === "suanchou")!, id: "suanchou-18" },
@@ -68,7 +70,7 @@ async function seedRoom(persistence: FileRoomPersistence) {
   // 续局首摇在七面骰上得五，六面骰只得四。
   engine.dice.setRngState(1);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
-  return { registry, roomId, tokens };
+  return { registry, roomId, tokens, start, passed, end };
 }
 
 it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原座重连接回同一战报行号", async () => {
@@ -80,7 +82,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     const logs = join(directory, "logs");
     const extensions = join(directory, "extensions");
     mkdirSync(extensions);
-    const { roomId, tokens } = await seedRoom(new FileRoomPersistence(rooms));
+    const { roomId, tokens, start, passed, end } = await seedRoom(new FileRoomPersistence(rooms));
     const port = Promise.withResolvers<number>();
     server = Bun.spawn(
       [
@@ -136,10 +138,10 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     expect(structuredClone(initialWarlords[0])).toMatchObject({
       guohao: "蜀",
       cash: 4160,
-      position: 2,
+      position: start.index,
       jinnangHandCount: 1,
       properties: expect.arrayContaining([
-        expect.objectContaining({ propertyId: "prop-linzi", level: 2, defense: 23 }),
+        expect.objectContaining({ propertyId: passed.propertyId, level: 2, defense: 23 }),
       ]),
       heldSkills: [{ skillId: "yingzi", lastFiredRound: null }],
       treasures: [
@@ -175,7 +177,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
           : [],
       );
       expect(draws).toHaveLength(1);
-      expect(draws[0]).toMatchObject({ count: 1, reason: "cityPassed", tileIndex: 5 });
+      expect(draws[0]).toMatchObject({ count: 1, reason: "cityPassed", tileIndex: passed.index });
       if (seat === 0) expect(draws[0]).toHaveProperty("cardIds", ["随机应变"]);
       else expect(draws[0]).not.toHaveProperty("cardIds");
       const deliveredLog = [...anchor.log];
@@ -188,7 +190,11 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       expect(players[seat].view.snapshot.log).toEqual(deliveredLog);
       const drawIndex = tail.lines.findIndex(({ detail }) => detail.startsWith("jinnangDraw "));
       const { queries } = players[seat];
-      expect(queries.warlords[0]).toMatchObject({ position: 7, cash: 4160, jinnangHandCount: 2 });
+      expect(queries.warlords[0]).toMatchObject({
+        position: end.index,
+        cash: 4160,
+        jinnangHandCount: 2,
+      });
       expect(queries.hand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : ["识破诡计"]);
       expect(queries.warReport).toContainEqual({
         offset: tail.offset + drawIndex,
@@ -211,7 +217,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
       const { offset, lines } = tails[seat];
       expect(snapshot.log.slice(offset, offset + lines.length)).toEqual(lines);
       expect(players[seat].queries).toEqual(beforeReconnect[seat]);
-      expect(snapshot.players[0]).toMatchObject({ position: 7, jinnangHandCount: 2 });
+      expect(snapshot.players[0]).toMatchObject({ position: end.index, jinnangHandCount: 2 });
       expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : []);
       expect(snapshot.players[1].jinnangHand).toEqual(seat === 1 ? ["识破诡计"] : []);
     }

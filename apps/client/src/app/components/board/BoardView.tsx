@@ -1,11 +1,12 @@
 // 棋盘装配：底板 Canvas，触达和燃烧走轻量 SVG，棋子与特效走独立宿主。
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Board } from "@dafung/core/engine/board";
 import { fireWallSplashTiles, isFireWallCityImmune } from "@dafung/core/engine/choices";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { AmbientLayer } from "./AmbientLayer";
-import { computeFitView } from "./board-viewport";
+import { computeBoardLayout } from "./board-viewport";
 import { CanvasBoard } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
 import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene";
@@ -13,13 +14,14 @@ import { TokenLayer, type PawnTargets } from "./TokenLayer";
 import { strikeFrames, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchStartTile } from "@app/fx/useMarch";
-import { BoardFxLayer } from "@app/fx/FxLayer";
+import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
 import "./board.css";
 
 export type BoardPlayer = BoardSeat;
 
 interface BoardViewProps {
   board: Board;
+  mapId: string | null;
   seatBoard: SeatBoard;
   /** 当前视角玩家 id(L47:自己棋子加玩家色微光圈;未开局不传)。 */
   viewSeat?: string;
@@ -69,6 +71,7 @@ function tileStateEqual(a: TileVisualState, b: TileVisualState): boolean {
 
 export function BoardView({
   board,
+  mapId,
   seatBoard,
   viewSeat,
   onTileClick,
@@ -98,7 +101,7 @@ export function BoardView({
     if (start !== undefined) return start;
     if (marchReadout === null || marchReadout.seat !== locatedSeat) return undefined;
     return marchReadout.stage === "moving"
-      ? board.at(marchReadout.from + marchReadout.walked).index
+      ? board.at(marchReadout.origin + marchReadout.walked).index
       : marchReadout.tileIndex;
   });
   const selectedPawns = pawnTargets?.selected;
@@ -136,11 +139,27 @@ export function BoardView({
         : fireWallSplashTiles(board, sourceTileIndex).map(({ index }) => index),
     [board, sourceTileIndex],
   );
-  // ADR-0027:总览视口按当图城池包围盒动态推导(不再硬编码 FIT_VIEW),地图引用不变
-  // 则视口不变;#946 取景恒定格于此——viewBox 由 React 声明式下发(底板 svg 同一
-  // fitBox 落 DOM,宿主矩阵同源见 boardHost),拖动/滚轮/捏合全形态删,无第二写入者。
-  // (驿道恒直线 #928/ADR-0044,绘制在 RoadsLayer 内做)
-  const fit = useMemo(() => computeFitView(board.tiles), [board.tiles]);
+  // SVG 已让出安全区、顶栏、右栏和亮牌区。用与画布相同的整数视口，在首画前量一次。
+  const [area, setArea] = useState<{ width: number; height: number }>();
+  useLayoutEffect(() => {
+    const svg = svgRef.current!;
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = svg;
+      if (width <= 0 || height <= 0) return;
+      setArea((last) =>
+        last?.width === width && last.height === height ? last : { width, height },
+      );
+    };
+    measure();
+    // ResizeObserver 在出帧前通知。同拍切换城心、画布与棋子宿主，避免旧画布被拉伸一帧。
+    const resize = new ResizeObserver(() => flushSync(measure));
+    resize.observe(svg);
+    return () => resize.disconnect();
+  }, []);
+  const layout = useMemo(
+    () => computeBoardLayout(board, area && { mapId, ...area }),
+    [board, mapId, area],
+  );
 
   // X4(#23) 候选序号表:滚出顺序 → 1 基序号(Tile 内读作 壹/贰/叁 印)。
   const candidateOrder = useMemo(() => {
@@ -233,12 +252,11 @@ export function BoardView({
     inspectionTile,
   ]);
 
-  return (
+  const stack = (
     <div className={`bv-stack ${className ?? ""}`}>
       <CanvasBoard
         svgRef={svgRef}
-        board={board}
-        fit={fit}
+        layout={layout}
         cities={cities}
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
@@ -247,7 +265,7 @@ export function BoardView({
       <BoardHost id="bv-flow" svgRef={svgRef} />
       {/* 棋子 HTML 宿主与底板 viewBox 同拍，外层 transform 由行军逐段接管。 */}
       <TokenLayer
-        board={board}
+        centers={layout.centers}
         cities={cities}
         players={seatBoard.seats}
         setupUnselected={isSetupPhase}
@@ -259,10 +277,16 @@ export function BoardView({
       {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
           世界坐标直铺,随宿主矩阵跟随。D1 注释沿革:曾直画进 SVG(坐标系与棋盘一致,
           恒总览取景不脱锚)——HTML 宿主矩阵同步承接同一保证。 */}
-      <BoardFxLayer svgRef={svgRef} board={board} cities={cities} fireTiles={fireTiles} />
+      <BoardFxLayer
+        svgRef={svgRef}
+        board={board}
+        layout={layout}
+        cities={cities}
+        fireTiles={fireTiles}
+      />
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
-        board={board}
+        centers={layout.centers}
         players={seatBoard.seats}
         activePlayerId={activePlayerId}
         mineId={viewSeat}
@@ -270,9 +294,20 @@ export function BoardView({
         setupUnselected={isSetupPhase}
         svgRef={svgRef}
       />
-      <p className={location === null ? "sr-only" : "bv-seat-location"} role="status">
+      <p
+        id="bv-seat-location"
+        className={location === null ? "sr-only" : "bv-seat-location"}
+        data-map-id={mapId}
+        role="status"
+      >
         {location}
       </p>
     </div>
+  );
+  return (
+    <>
+      {stack}
+      <FxLayer centers={layout.centers} />
+    </>
   );
 }

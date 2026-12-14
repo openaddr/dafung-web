@@ -1,3 +1,4 @@
+import type { TileDef } from "@dafung/core/engine/board";
 import { expect, it } from "bun:test";
 import {
   giveTreasure,
@@ -18,12 +19,15 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRouteTo } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
 
-type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
+type TestRoom = Awaited<
+  ReturnType<typeof openHeadlessTestRoom<{ capital: TileDef; sale: TileDef; visit: TileDef }>>
+>;
 type TestSocket = Awaited<ReturnType<TestRoom["socket"]>>;
 
 async function withBankruptcyRoom(
@@ -36,10 +40,14 @@ async function withBankruptcyRoom(
   ) => Promise<void>,
 ): Promise<void> {
   const room = await openHeadlessTestRoom([], (engine) => {
-    placePlayer(engine, 0, 17);
+    const capital = engine.board.at(engine.players[0].capitalIndex);
+    const [sale] = unownedRouteTo(engine, 1, "县");
+    const [start, visit] = unownedRouteTo(engine, 2, "奇");
+    placePlayer(engine, 0, start.index);
+    setCash(engine, 1, 4100);
     setCash(engine, 0, 100);
-    grantProperty(engine, 0, "prop-jinyang", 1);
-    setDefense(engine, 0, "prop-jinyang", 7);
+    grantProperty(engine, 0, sale.propertyId, 1);
+    setDefense(engine, 0, sale.propertyId, 7);
     const deck = createTreasureDeck();
     giveTreasure(
       engine,
@@ -48,10 +56,12 @@ async function withBankruptcyRoom(
     );
     engine.gainSkill(0, "huogong");
     setBot(engine, 2, true);
-    grantProperty(engine, 1, "prop-ziwu", 1);
+    grantProperty(engine, 1, visit.propertyId, 1);
     giveTreasure(engine, 1, [deck.find(({ id }) => id === "seal-1")!]);
     pinDice(engine, "march", [1]);
+    return { capital, sale, visit };
   });
+  const { visit } = room.scenario!;
   const debtor = new HeadlessPlayer(room.id, 0);
   const creditor = new HeadlessPlayer(room.id, 1);
   try {
@@ -63,8 +73,10 @@ async function withBankruptcyRoom(
     await creditor.readUntil(
       (message) =>
         message.type === "events" &&
-        message.events.some((event) => event.kind === "marchArrived" && event.tileIndex === 18),
-      "到子午谷",
+        message.events.some(
+          (event) => event.kind === "marchArrived" && event.tileIndex === visit.index,
+        ),
+      `到${visit.name}`,
     );
     expect(creditor.act({ type: "chooseTreasureMode", mode: "fair" })).toEqual({ status: "draft" });
     expect(creditor.act({ type: "selectTreasure", treasureId: "seal-1" })).toEqual({
@@ -137,6 +149,7 @@ async function observeContinuedTurn(
 
 it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒绝，重发只清偿一次", async () => {
   await withBankruptcyRoom(async (room, debtor, creditor, debtorSocket, creditorSocket) => {
+    const { capital, sale, visit } = room.scenario!;
     expect(debtor.view.decisionOptions).toMatchObject({
       kind: "bankruptcy",
       cash: 100,
@@ -144,7 +157,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       assets: [
         { kind: "treasure", id: "hat-8", price: 100 },
         { kind: "treasure", id: "hu-5", price: 200 },
-        { kind: "property", id: "prop-jinyang", price: 900, level: 1 },
+        { kind: "property", id: sale.propertyId, price: 900, level: 1 },
       ],
     });
     const decisionPoint = debtor.view.decisionPoint;
@@ -156,7 +169,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       expect(warlords[0].heldSkills.map((skill) => skill.skillId)).toEqual(["huogong"]);
       expect(warlords[0].cash).toBe(100);
       expect(
-        board.cities.find(({ property }) => property.id === "prop-jinyang")?.owner,
+        board.cities.find(({ property }) => property.id === sale.propertyId)?.owner,
       ).toMatchObject({ seat: 0, level: 1, defense: 7 });
       expect(warlords.flatMap(({ treasures }) => treasures.map(({ id }) => id))).not.toContain(
         "seal-1",
@@ -164,7 +177,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
     }
     const hat = { kind: "treasure", id: "hat-8" } as const;
     const hu = { kind: "treasure", id: "hu-5" } as const;
-    const city = { kind: "property", id: "prop-jinyang" } as const;
+    const city = { kind: "property", id: sale.propertyId } as const;
     const assets = [hat, city, hu];
     const settlement = {
       roomId: room.id,
@@ -187,7 +200,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
     for (const { submissionId, assets, reason } of [
       {
         submissionId: "变卖都城",
-        assets: [hat, { kind: "property", id: "prop-hangu" } as const, city],
+        assets: [hat, { kind: "property", id: capital.propertyId } as const, city],
         reason: "都城不可变卖",
       },
       {
@@ -251,7 +264,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       expect(warReport.map(({ brief }) => brief)).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/变卖「草帽」.*100 两/),
-          expect.stringMatching(/变卖城池「晋阳」.*900 两/),
+          expect.stringMatching(new RegExp(`变卖城池「${sale.name}」.*900 两`)),
           expect.stringMatching(/蜀 向 吴 清偿 1200 两/),
           expect.stringMatching(/吴 .*实收.*1200 两/),
           expect.stringMatching(/交割.*「传国玉玺」.*吴.*蜀/),
@@ -259,19 +272,21 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       );
       const [buyer, seller] = warlords;
       expect(buyer.cash).toBe(100);
-      // 清偿款到账后，债主再领 2 级子午谷的 120 两守城收益。
+      // 清偿款到账后，债主再领 2 级奇城的 120 两守城收益。
       expect(seller.cash).toBe(5420);
       expect(buyer.isBankrupt).toBe(false);
-      expect(buyer.properties.map(({ propertyId }) => propertyId)).toEqual(["prop-hangu"]);
+      expect(buyer.properties.map(({ propertyId }) => propertyId)).toEqual([capital.propertyId]);
       expect(buyer.treasures.map(({ id }) => id)).toEqual(["seal-1"]);
-      expect(board.cities.find(({ property }) => property.id === "prop-jinyang")?.owner).toBeNull();
-      expect(board.cities.find(({ property }) => property.id === "prop-ziwu")?.owner).toMatchObject(
-        {
-          seat: 1,
-          level: 2,
-          defense: 30,
-        },
-      );
+      expect(
+        board.cities.find(({ property }) => property.id === sale.propertyId)?.owner,
+      ).toBeNull();
+      expect(
+        board.cities.find(({ property }) => property.id === visit.propertyId)?.owner,
+      ).toMatchObject({
+        seat: 1,
+        level: 2,
+        defense: 30,
+      });
     }
 
     debtor.close();
@@ -293,6 +308,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
 
 it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍宝回牌堆", async () => {
   await withBankruptcyRoom(async (room, debtor, creditor) => {
+    const { capital, sale } = room.scenario!;
     expect(debtor.act({ type: "declareBankruptcy" })).toEqual({ status: "submitted" });
     expect(await debtor.readUntil(isReceipt, "认破产回执")).toMatchObject({ outcome: "accepted" });
     const players = [debtor, creditor];
@@ -304,13 +320,13 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
       expect(events.filter(({ kind }) => kind === "assetTransferred")).toEqual([
         expect.objectContaining({
           seat: 0,
-          propertyId: "prop-hangu",
+          propertyId: capital.propertyId,
           toSeat: null,
           holding: null,
         }),
         expect.objectContaining({
           seat: 0,
-          propertyId: "prop-jinyang",
+          propertyId: sale.propertyId,
           toSeat: null,
           holding: null,
         }),
@@ -339,7 +355,11 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
       const player = players[index];
       expect(player.queries.warReport.map(({ brief }) => brief)).toEqual(
         expect.arrayContaining([
-          expect.stringMatching(/蜀 .*破产.*函谷关.*晋阳.*回到无主.*余银 100 两.*草帽.*小斛.*吴/),
+          expect.stringMatching(
+            new RegExp(
+              `蜀 .*破产.*${capital.name}.*${sale.name}.*回到无主.*余银 100 两.*草帽.*小斛.*吴`,
+            ),
+          ),
           expect.stringMatching(/托管珍宝「传国玉玺」.*回归牌堆.*未成交/),
           expect.stringMatching(/吴 .*实收 100 两.*未成交/),
         ]),
@@ -364,10 +384,10 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
         properties: [],
         treasures: [],
       });
-      // 4100 现钱 + 100 扫账 + 2 级子午谷的 120 两守城收益。
+      // 4100 现钱 + 100 扫账 + 2 级奇城的 120 两守城收益。
       expect(seller.cash).toBe(4320);
       expect(seller.heldSkills.map(({ skillId }) => skillId)).not.toContain("huogong");
-      for (const id of ["prop-hangu", "prop-jinyang"]) {
+      for (const id of [capital.propertyId, sale.propertyId]) {
         expect(
           player.queries.board.cities.find(({ property }) => property.id === id),
         ).toMatchObject({ owner: null, capital: null });

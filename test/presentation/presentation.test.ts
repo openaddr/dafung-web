@@ -11,6 +11,7 @@ import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
+import { unownedRoute } from "../city-route";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
@@ -107,17 +108,19 @@ function noticeTexts(events: readonly PresentationEvent[]): string[] {
 // ─────────────── 事件批直译:引擎真实转移批 ───────────────
 describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
-    { result: "出牌止步", use: true, destination: 15, resumed: [] },
-    { result: "不出续走", use: false, destination: 16, resumed: [16] },
-  ])("途经己城后暂驻咸阳，拦检 $result 时只走实际余段", async (scene) => {
+    { result: "出牌止步", use: true },
+    { result: "不出续走", use: false },
+  ])("途经己城后暂驻敌城，拦检 $result 时只走实际余段", async (scene) => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
     const owner = 1 - mover;
-    grantProperty(e, mover, "prop-jieting", 1);
-    grantProperty(e, owner, "prop-xianyang", 1);
+    const [start, passed, checkpoint, end] = unownedRoute(e, 4);
+    const destination = scene.use ? checkpoint : end;
+    grantProperty(e, mover, passed.propertyId, 1);
+    grantProperty(e, owner, checkpoint.propertyId, 1);
     giveJinnang(e, owner, ["半路杀出"]);
-    placePlayer(e, mover, 13); // 汉中 → 街亭（己城）→ 咸阳（拦检）→ 凉州。
+    placePlayer(e, mover, start.index);
     pinDice(e, "march", [3]);
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
@@ -127,16 +130,16 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     };
     const roadEnds = (events: PresentationEvent[]) =>
       events.flatMap((event) =>
-        event.kind === "tokenMoved" ? event.keyframes.map(({ flow }) => flow.at(-1)) : [],
+        event.kind === "tokenMoved" ? event.keyframes.map(({ to }) => to.tileIndex) : [],
       );
 
     const opening = step({ type: "rollAndMove" });
     expect(e.turnPhase).toBe("AwaitingReaction");
-    expect(roadEnds(opening)).toEqual([e.board.positionOf(14), e.board.positionOf(15)]);
+    expect(roadEnds(opening)).toEqual([passed.index, checkpoint.index]);
     const engineSink = createEngineSink();
     anchorMarches(opening, engineSink);
     const sink = createMemorySink();
-    const passedDraws = [{ tileIndex: 14, cityName: "街亭", count: 1 }];
+    const passedDraws = [{ tileIndex: passed.index, cityName: passed.name, count: 1 }];
     const marchReadouts = () =>
       sink.calls.flatMap((call) => (call.op === "marchReadout" ? [call.readout] : []));
     await present(opening, sink);
@@ -145,13 +148,15 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     ).toMatchObject([{ passedDraws: [] }, { passedDraws }]);
     expect(marchReadouts().at(-1)).toMatchObject({
       stage: "inspection",
-      cityName: "咸阳",
+      cityName: checkpoint.name,
       walked: 2,
       seat: mover,
       die: 3,
       passedDraws,
     });
-    expect(noticeTexts(opening)).not.toContainEqual(expect.stringMatching(/街亭.*锦囊/));
+    expect(noticeTexts(opening)).not.toContainEqual(
+      expect.stringMatching(new RegExp(`${passed.name}.*锦囊`)),
+    );
 
     const resolution = step({
       type: "respondReaction",
@@ -160,14 +165,14 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       ...(scene.use && { cardId: "半路杀出", handIndex: 0 }),
     });
     anchorMarches(resolution, engineSink);
-    // 内存出口读过前段，生产棋子尚未起步。早到的回复不能把它从汉中挪到咸阳。
-    expect(marchStartTile(e.players[mover].id)).toBe(13);
-    expect(roadEnds(resolution)).toEqual(scene.resumed.map((tile) => e.board.positionOf(tile)));
-    expect(e.players[mover].position).toBe(scene.destination);
+    // 内存出口读过前段，生产棋子尚未起步。早到的回复不能把它从出发城挪到拦检城。
+    expect(marchStartTile(e.players[mover].id)).toBe(start.index);
+    expect(roadEnds(resolution)).toEqual(scene.use ? [] : [end.index]);
+    expect(e.players[mover].position).toBe(destination.index);
     await present(resolution, sink);
     expect(marchReadouts().at(-1)).toMatchObject({
       stage: "arrived",
-      cityName: e.board.at(scene.destination).name,
+      cityName: destination.name,
       passedDraws,
     });
     const arrival = marchReadouts().at(-1);
@@ -181,10 +186,9 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const e = makeEngine(42);
     finishSetup(e);
     const seat = e.activeIndex;
-    for (const id of ["prop-jieting", "prop-xianyang", "prop-liangzhou"]) {
-      grantProperty(e, seat, id, 1);
-    }
-    placePlayer(e, seat, 13); // 汉中 → 街亭 → 咸阳 → 凉州。
+    const [start, ...cities] = unownedRoute(e, 4);
+    for (const { propertyId } of cities) grantProperty(e, seat, propertyId, 1);
+    placePlayer(e, seat, start.index);
     pinDice(e, "march", [3]);
     const pre = e.players.map((p) => p.position);
     e.submitCommand({ type: "rollAndMove" });
@@ -215,7 +219,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
         // 不变量①提取即定格(#608):首帧=路径起点中心,段数=实走格数
         const kf = events[1].keyframes;
         expect(kf.length).toBe(e.presentation.lastMove.traversed.length);
-        expect(kf[0].points[0]).toEqual(e.board.positionOf(e.presentation.lastMove.from));
+        expect(kf[0].from).toBe(e.presentation.lastMove.from);
       }
     }
     const ks = kinds(events);
@@ -237,9 +241,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     pinDice(e, "march", [die]);
     const events = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
     const march = events.find((event) => event.kind === "tokenMoved");
-    expect(march?.keyframes.map((road) => road.flow.at(-1))).toEqual([
-      e.board.positionOf(capitalIndex),
-    ]);
+    expect(march?.keyframes.map(({ to }) => to.tileIndex)).toEqual([capitalIndex]);
     expect(events.find((event) => event.kind === "marchReadout")).toMatchObject({
       readout: {
         stage: "arrived",
@@ -471,29 +473,14 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       expect(pc.levelChanged).toBe(false);
     }
     expect(settleEvents.some((ev) => ev.kind === "sound" && ev.event === "bankrupt")).toBe(false);
-    const pos = e.board.positionOf(p.position);
     expect(settleEvents.at(-1)).toEqual({
       kind: "bankruptCeremony",
       playerId: p.id,
       guohao: p.guohao,
       colorIndex: p.colorIndex,
-      capital: { ...capTile.position, level: 1 },
-      x: pos.x + TOKEN_SLOT_OFFSETS[0].x,
-      y: pos.y + TOKEN_SLOT_OFFSETS[0].y,
+      capital: { tileIndex: capTile.index, level: 1 },
+      pawn: { tileIndex: p.position, offset: TOKEN_SLOT_OFFSETS[0] },
     });
-  });
-
-  it("浮字事件携带提取期解析的逻辑坐标(锚玩家位置)", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const events = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
-    for (const ev of events) {
-      if (ev.kind === "cashDelta" || ev.kind === "supplyRain") {
-        expect(Number.isFinite(ev.x)).toBe(true);
-        expect(Number.isFinite(ev.y)).toBe(true);
-        expect(typeof ev.playerId).toBe("string");
-      }
-    }
   });
 });
 
@@ -584,7 +571,7 @@ describe("事件→动效映射表(合成批)", () => {
         reason: "supply",
       },
     ]);
-    const pos1 = e.board.positionOf(e.players[1].position);
+    const source = { tileIndex: e.players[1].position };
     const sink = createMemorySink();
     await present(out, sink);
     expect(sink.calls.filter((call) => call.op !== "marchReadout")).toMatchObject([
@@ -594,12 +581,12 @@ describe("事件→动效映射表(合成批)", () => {
         readout: [{ kind: "landingCash", reason: "stock", seat: 0, amount: -200 }],
       },
       { op: "sound", event: "diceLand" },
-      { op: "coinRain", ...pos1 },
+      { op: "coinRain", at: source },
       {
         op: "cashFly",
         playerId: e.players[1].id,
         amount: 300,
-        ...pos1,
+        from: source,
         arrivalCues: [{ event: "coin", supply: { seat: 1, amount: 300, cashBefore: 400 } }],
       },
       {
@@ -639,12 +626,9 @@ describe("事件→动效映射表(合成批)", () => {
         treasure: { id: "t1", name: "草帽", level: 1 },
       },
     ]);
-    const gainPos = e.board.positionOf(e.players[0].position);
     expect(gain[0]).toEqual({
       kind: "sealStamped",
       tileIndex: e.players[0].position,
-      x: gainPos.x,
-      y: gainPos.y,
       char: "得",
       tone: "gold",
       sound: "stamp",
@@ -704,8 +688,7 @@ describe("事件→动效映射表(合成批)", () => {
         guohao: "蜀",
         colorIndex: e.players[1].colorIndex,
         capital: null,
-        x: e.board.positionOf(e.players[1].position).x + TOKEN_SLOT_OFFSETS[1].x,
-        y: e.board.positionOf(e.players[1].position).y + TOKEN_SLOT_OFFSETS[1].y,
+        pawn: { tileIndex: e.players[1].position, offset: TOKEN_SLOT_OFFSETS[1] },
       },
     ]);
     expect(
@@ -739,7 +722,6 @@ describe("事件→动效映射表(合成批)", () => {
       {
         op: "seal",
         tileIndex: cap,
-        ...e.board.positionOf(cap),
         char: "筑",
         sound: "stamp",
       },
@@ -784,7 +766,7 @@ describe("事件→动效映射表(合成批)", () => {
         tileIndex: pre[0],
         totalSteps: 4,
         walked: 1,
-        approach: [e.board.positionOf(pre[0])],
+        approach: [pre[0]],
       },
     );
     expect(events).toEqual([]);
@@ -983,12 +965,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     );
     expect(marches).toHaveLength(2); // 旧行为:非末段依赖 lastMove 单槽,只有末段能播
     // 各段各播:末段流光终点=各自落格中心(几何提取拍烤死,#608 不变量①)
-    expect(marches[0].keyframes[marches[0].keyframes.length - 1].flow.at(-1)).toEqual(
-      e.board.positionOf(path0.landIndex),
-    );
-    expect(marches[1].keyframes[marches[1].keyframes.length - 1].flow.at(-1)).toEqual(
-      e.board.positionOf(path1.landIndex),
-    );
+    expect(marches[0].keyframes.at(-1)!.to.tileIndex).toBe(path0.landIndex);
+    expect(marches[1].keyframes.at(-1)!.to.tileIndex).toBe(path1.landIndex);
   });
 
   it("反应窗余段截短逻辑保持:事件内路径 + 挂起点前置位置 → 余段 tokenMoved", () => {
@@ -1009,7 +987,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     expect(march).toBeDefined();
     if (march != null) {
       // 不拽回起点:首帧=挂起点中心续走;段数=余段格数(路径截短,#281)
-      expect(march.keyframes[0].points[0]).toEqual(e.board.positionOf(ambushTile));
+      expect(march.keyframes[0].from).toBe(ambushTile);
       expect(march.keyframes.length).toBe(path.traversed.slice(2).length);
     }
   });
@@ -1246,14 +1224,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     if (play.kind !== "jinnangPlayed") return; // 判别联合收窄
     const others = e.players.filter((p) => p !== e.players[0]);
     expect(play.lines.length).toBe(others.length);
-    const from = e.board.positionOf(e.players[0].position);
-    const to = e.board.positionOf(others[0].position);
-    const slot = TOKEN_SLOT_OFFSETS[0];
     expect(play.lines[0]).toEqual({
-      x1: from.x + slot.x,
-      y1: from.y + slot.y,
-      x2: to.x + slot.x,
-      y2: to.y + slot.y,
+      from: { tileIndex: e.players[0].position, offset: TOKEN_SLOT_OFFSETS[0] },
+      to: { tileIndex: others[0].position, offset: TOKEN_SLOT_OFFSETS[0] },
     });
     const lineIdx = events.indexOf(play);
     const textIdx = events.findIndex((ev) => ev.kind === "citySettlement");
@@ -1292,14 +1265,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     const play = events.find((ev) => ev.kind === "jinnangPlayed");
     expect(play).toBeDefined();
     if (play?.kind === "jinnangPlayed") {
-      const from = e.board.positionOf(e.players[1].position);
-      const to = e.board.positionOf(e.players[0].position);
-      const slot = TOKEN_SLOT_OFFSETS[0];
       expect(play.lines[0]).toEqual({
-        x1: from.x + slot.x,
-        y1: from.y + slot.y,
-        x2: to.x + slot.x,
-        y2: to.y + slot.y,
+        from: { tileIndex: e.players[1].position, offset: TOKEN_SLOT_OFFSETS[0] },
+        to: { tileIndex: e.players[0].position, offset: TOKEN_SLOT_OFFSETS[0] },
       });
     }
     expect(noticeTexts(events)).toContain(`${e.players[1].guohao}打出识破，横征暴敛失效`);
@@ -1322,8 +1290,8 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     await present(
       [
         { kind: "diceRolled", die: 5 },
-        moved("p1", marchFrames({ x: 0, y: 0 }, { x: 7, y: 8 })),
-        { kind: "cashDelta", playerId: "p1", amount: -120, x: 10, y: 20, atTile: 1, sound: "pay" },
+        moved("p1", marchFrames(0, 1)),
+        { kind: "cashDelta", playerId: "p1", amount: -120, from: { tileIndex: 1 }, sound: "pay" },
       ],
       sink,
     );
@@ -1332,15 +1300,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     expect(sink.calls[1]).toEqual({
       op: "march",
       playerId: "p1",
-      keyframes: [
-        {
-          points: [
-            { x: 0, y: 0 },
-            { x: 7, y: 8 },
-          ],
-          flow: [{ x: 0, y: 0 }],
-        },
-      ],
+      keyframes: [{ from: 0, to: { tileIndex: 1 }, distance: 380 }],
     });
     expect(sink.calls[2]).toEqual({ op: "sound", event: "pay" });
   });
@@ -1349,15 +1309,15 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const sink = createMemorySink();
     await present(
       [
-        { kind: "supplyRain", playerId: "p2", amount: 300, x: 1, y: 2, atTile: null },
+        { kind: "supplyRain", playerId: "p2", amount: 300, from: { tileIndex: 2 } },
         { kind: "sound", event: "stamp" },
       ],
       sink,
     );
     expect(sink.calls).toEqual([
-      { op: "coinRain", x: 1, y: 2 },
+      { op: "coinRain", at: { tileIndex: 2 } },
       // 飞行归账(#764):进账一枚铜钱,在下一个非进账事件(sound)前冲账起飞
-      { op: "cashFly", playerId: "p2", amount: 300, x: 1, y: 2 },
+      { op: "cashFly", playerId: "p2", amount: 300, from: { tileIndex: 2 } },
       { op: "sound", event: "stamp" },
     ]);
   });
@@ -1367,45 +1327,45 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     await present(
       [
         // 同源进账 +300 与 +200 紧邻并一枚，出账 −100 不进账本。
-        { kind: "cashDelta", playerId: "p1", amount: 300, x: 1, y: 1, atTile: 0 },
-        { kind: "cashDelta", playerId: "p1", amount: 200, x: 3, y: 4, atTile: 1 },
-        { kind: "cashDelta", playerId: "p1", amount: -100, x: 5, y: 6, atTile: 2 },
+        { kind: "cashDelta", playerId: "p1", amount: 300, from: { tileIndex: 0 } },
+        { kind: "cashDelta", playerId: "p1", amount: 200, from: { tileIndex: 1 } },
+        { kind: "cashDelta", playerId: "p1", amount: -100, from: { tileIndex: 2 } },
       ],
       sink,
     );
     expect(sink.calls.filter((c) => c.op === "cashFly")).toEqual([
-      // 批尾冲账:一枚总差额 500,来源锚点=最后一笔进账现场(3,4)
-      { op: "cashFly", playerId: "p1", amount: 500, x: 3, y: 4 },
+      // 批尾冲账:一枚总差额 500,来源锚点=最后一笔进账现场
+      { op: "cashFly", playerId: "p1", amount: 500, from: { tileIndex: 1 } },
     ]);
 
     // 任何非进账事件(同步印章也算)隔开即分飞:前账在印章前冲账起飞,不吞后账
     const sink2 = createMemorySink();
     await present(
       [
-        { kind: "cashDelta", playerId: "p1", amount: 300, x: 1, y: 1, atTile: 0 },
-        { kind: "sealStamped", tileIndex: 0, x: 1, y: 1, char: "得" },
-        { kind: "supplyRain", playerId: "p1", amount: 200, x: 3, y: 4, atTile: 1 },
+        { kind: "cashDelta", playerId: "p1", amount: 300, from: { tileIndex: 0 } },
+        { kind: "sealStamped", tileIndex: 0, char: "得" },
+        { kind: "supplyRain", playerId: "p1", amount: 200, from: { tileIndex: 1 } },
       ],
       sink2,
     );
     expect(sink2.calls.filter((c) => c.op === "cashFly")).toEqual([
-      { op: "cashFly", playerId: "p1", amount: 300, x: 1, y: 1 },
-      { op: "cashFly", playerId: "p1", amount: 200, x: 3, y: 4 },
+      { op: "cashFly", playerId: "p1", amount: 300, from: { tileIndex: 0 } },
+      { op: "cashFly", playerId: "p1", amount: 200, from: { tileIndex: 1 } },
     ]);
 
     // 隔了占编排时长的演出(骰子)同理分帧各飞
     const sink3 = createMemorySink();
     await present(
       [
-        { kind: "cashDelta", playerId: "p1", amount: 300, x: 1, y: 1, atTile: 0 },
+        { kind: "cashDelta", playerId: "p1", amount: 300, from: { tileIndex: 0 } },
         { kind: "diceRolled", die: 4 },
-        { kind: "cashDelta", playerId: "p1", amount: 200, x: 3, y: 4, atTile: 1 },
+        { kind: "cashDelta", playerId: "p1", amount: 200, from: { tileIndex: 1 } },
       ],
       sink3,
     );
     expect(sink3.calls.filter((c) => c.op === "cashFly")).toEqual([
-      { op: "cashFly", playerId: "p1", amount: 300, x: 1, y: 1 },
-      { op: "cashFly", playerId: "p1", amount: 200, x: 3, y: 4 },
+      { op: "cashFly", playerId: "p1", amount: 300, from: { tileIndex: 0 } },
+      { op: "cashFly", playerId: "p1", amount: 200, from: { tileIndex: 1 } },
     ]);
   });
 
@@ -1416,7 +1376,10 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     try {
       const paid: string[] = [];
       const flight = async (playerId: string, cue: { event: "coin" }, signal: AbortSignal) => {
-        await sink.cashFly({ playerId, amount: 5, x: 3, y: 4, arrivalCues: [cue] }, signal);
+        await sink.cashFly(
+          { playerId, amount: 5, from: { tileIndex: 1 }, arrivalCues: [cue] },
+          signal,
+        );
         paid.push(playerId);
       };
       const shared = { event: "coin" } as const;
@@ -1456,28 +1419,26 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const sink = createMemorySink();
     await present(
       [
-        { kind: "landPulse", tileIndex: 3, x: 30, y: 40 },
+        { kind: "landPulse", at: { tileIndex: 3 } },
         {
           kind: "bankruptCeremony",
           playerId: "p1",
           guohao: "魏",
           colorIndex: 0,
-          x: 3,
-          y: 4,
+          pawn: { tileIndex: 4, offset: TOKEN_SLOT_OFFSETS[0] },
           capital: null,
         },
       ],
       sink,
     );
     expect(sink.calls).toEqual([
-      { op: "landPulse", x: 30, y: 40 },
+      { op: "landPulse", at: { tileIndex: 3 } },
       {
         op: "bankruptCeremony",
         playerId: "p1",
         guohao: "魏",
         colorIndex: 0,
-        x: 3,
-        y: 4,
+        pawn: { tileIndex: 4, offset: TOKEN_SLOT_OFFSETS[0] },
         capital: null,
       },
     ]);
@@ -1487,7 +1448,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const sink = createMemorySink();
     await present(
       [
-        { kind: "sealStamped", tileIndex: 0, x: 1, y: 2, char: "得", tone: "gold", sound: null },
+        { kind: "sealStamped", tileIndex: 0, char: "得", tone: "gold", sound: null },
         {
           kind: "duelSigns",
           sides: [
@@ -1509,7 +1470,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         ],
         winnerSeat: 0,
       },
-      { op: "seal", tileIndex: 0, x: 1, y: 2, char: "得", tone: "gold", sound: null },
+      { op: "seal", tileIndex: 0, char: "得", tone: "gold", sound: null },
       { op: "sound", event: "pay" },
     ]);
   });
@@ -1553,9 +1514,10 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
   it("拦检结算先画出牌线，再显示行军余段", async () => {
     const e = makeEngine(7, undefined, 999999);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
-    placePlayer(e, 0, 14);
-    placePlayer(e, 1, 15);
-    grantProperty(e, 1, "prop-xianyang", 2);
+    const [start, checkpoint] = unownedRoute(e, 3);
+    placePlayer(e, 0, start.index);
+    placePlayer(e, 1, checkpoint.index);
+    grantProperty(e, 1, checkpoint.propertyId, 2);
     giveJinnang(e, 1, ["半路杀出"]);
     pinDice(e, "march", [2]);
     e.submitCommand({ type: "rollAndMove" });
@@ -1587,16 +1549,13 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       expect(e.turnPhase).toBe("AwaitingReaction");
       await present(events, sink);
       clock.tick(8_000);
-      const { x, y } = e.board.positionOf(1);
       expect(useFxStore.getState().publicCards).toMatchObject({
         table: { stage: "waiting" },
         aim: {
           lines: [
             {
-              x1: x + TOKEN_SLOT_OFFSETS[0].x,
-              y1: y + TOKEN_SLOT_OFFSETS[0].y,
-              x2: x + TOKEN_SLOT_OFFSETS[1].x,
-              y2: y + TOKEN_SLOT_OFFSETS[1].y,
+              from: { tileIndex: 1, offset: TOKEN_SLOT_OFFSETS[0] },
+              to: { tileIndex: 1, offset: TOKEN_SLOT_OFFSETS[1] },
             },
           ],
         },
@@ -1611,17 +1570,6 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
 
 // ─────────────── 终局封场(present 事件边界收队,orchestrator.finishPresentation)───────────────
 describe("终局封场 finishPresentation(present 事件边界收队)", () => {
-  /** 合成 tokenMoved 的最小 keyframes(memory sink 不渲染,形状合法即可)。 */
-  const kfOf = (n: number): MarchSegmentFrames[] => [
-    {
-      points: [
-        { x: n, y: 0 },
-        { x: n, y: 1 },
-      ],
-      flow: [{ x: n, y: 0 }],
-    },
-  ];
-
   it("播中封场:在途事件播完即收队——剩余事件不播、未开播行军接管被收回,正常 resolve 不 reject", async () => {
     useFxStore.getState().resetFx();
     const sink = createMemorySink();
@@ -1640,8 +1588,8 @@ describe("终局封场 finishPresentation(present 事件边界收队)", () => {
     };
     const events: PresentationEvent[] = [
       { kind: "diceRolled", die: 3 },
-      moved("p1", kfOf(2)),
-      moved("p2", kfOf(5)),
+      moved("p1", marchFrames(2, 3)),
+      moved("p2", marchFrames(5, 6)),
     ];
     const done = present(events, sinkGate);
     await tick(); // 骰子已播,p1 行军挂起中
@@ -1660,8 +1608,8 @@ describe("终局封场 finishPresentation(present 事件边界收队)", () => {
     finishPresentation();
     await present(
       [
-        moved("p9", kfOf(3)),
-        { kind: "cashDelta", playerId: "p9", amount: 5, x: 0, y: 0, atTile: 3 },
+        moved("p9", marchFrames(3, 4)),
+        { kind: "cashDelta", playerId: "p9", amount: 5, from: { tileIndex: 3 } },
       ],
       sink,
     );
@@ -1736,14 +1684,13 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
 });
 
 // ─────────────── 行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变量②)───────────────
-/** 行军会话用例的最小 keyframes:单段两帧(起点→终点),几何合法即可。 */
-function marchFrames(...pts: Array<{ x: number; y: number }>): MarchSegmentFrames[] {
-  return [{ points: pts, flow: [pts[0]] }];
+function marchFrames(from: number, tileIndex: number): MarchSegmentFrames[] {
+  return [{ from, to: { tileIndex }, distance: 380 }];
 }
 const moved = (playerId: string, keyframes: MarchSegmentFrames[]): PresentationEvent => ({
   kind: "tokenMoved",
   playerId,
-  start: { tileIndex: 0, position: keyframes[0].points[0] },
+  start: { tileIndex: keyframes[0].from, offset: TOKEN_SLOT_OFFSETS[0] },
   keyframes,
 });
 
@@ -1752,27 +1699,24 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
   const anchor = (events: PresentationEvent[]) => anchorMarches(events, createEngineSink());
 
   it("同批同 id 双预塞=段队列追加:锚点保持第一段首帧,不覆写(双预塞错接起点 bug 修复)", () => {
-    anchor([
-      moved("p1", marchFrames({ x: 1, y: 1 }, { x: 2, y: 2 })),
-      moved("p1", marchFrames({ x: 2, y: 2 }, { x: 3, y: 3 })),
-    ]);
-    expect(marchPos.get("p1")).toEqual({ x: 1, y: 1 }); // 旧实现覆写成第二段起点
+    anchor([moved("p1", marchFrames(1, 2)), moved("p1", marchFrames(2, 3))]);
+    expect(marchPos.get("p1")?.tileIndex).toBe(1); // 旧实现覆写成第二段起点
     expect(useFxStore.getState().marching.has("p1")).toBe(true);
   });
 
   it("跨批顶替:新批锚=新会话首帧直切;旧批 animateMove 段边界自终止,不收新主之尾", async () => {
-    const stale = marchFrames({ x: 0, y: 0 }, { x: 5, y: 0 });
+    const stale = marchFrames(0, 1);
     anchor([moved("p1", stale)]); // 批 1:锚定(队列中,未播)
-    anchor([moved("p1", marchFrames({ x: 9, y: 9 }, { x: 10, y: 9 }))]); // 批 2:顶替
-    expect(marchPos.get("p1")).toEqual({ x: 9, y: 9 });
+    anchor([moved("p1", marchFrames(9, 10))]); // 批 2:顶替
+    expect(marchPos.get("p1")?.tileIndex).toBe(9);
     await animateMove("p1", stale); // 旧批演出迟到:必须无主自终止,不得触碰新主接管
-    expect(marchPos.get("p1")).toEqual({ x: 9, y: 9 });
+    expect(marchPos.get("p1")?.tileIndex).toBe(9);
     expect(useFxStore.getState().marching.has("p1")).toBe(true);
   });
 
   it("段队列收尾:同批两段逐段播——非末段保持接管,末段才会话收尾", async () => {
-    const first = marchFrames({ x: 1, y: 1 }, { x: 2, y: 2 });
-    const second = marchFrames({ x: 2, y: 2 }, { x: 3, y: 3 });
+    const first = marchFrames(1, 2);
+    const second = marchFrames(2, 3);
     anchor([moved("p1", first), moved("p1", second)]);
     await animateMove("p1", first);
     expect(useFxStore.getState().marching.has("p1")).toBe(true); // 非末段:会话仍在
@@ -1782,12 +1726,12 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
   });
 
   it("abandonMarch per-id:只作废目标会话,他 id 在途会话不殃及", async () => {
-    const kb = marchFrames({ x: 0, y: 5 }, { x: 1, y: 5 });
-    anchor([moved("pA", marchFrames({ x: 0, y: 0 }, { x: 1, y: 0 })), moved("pB", kb)]);
+    const kb = marchFrames(5, 6);
+    anchor([moved("pA", marchFrames(0, 1)), moved("pB", kb)]);
     abandonMarch("pA");
     expect(marchPos.has("pA")).toBe(false);
     expect(useFxStore.getState().marching.has("pA")).toBe(false);
-    expect(marchPos.get("pB")).toEqual({ x: 0, y: 5 }); // B 会话健在
+    expect(marchPos.get("pB")?.tileIndex).toBe(5); // B 会话健在
     await animateMove("pB", kb); // B 仍按会话主人正常收尾(旧全局代际会误杀 → 红)
     expect(useFxStore.getState().marching.has("pB")).toBe(false);
   });
@@ -1799,14 +1743,11 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
       () => e,
       () => null,
     );
-    anchor([
-      moved("pX", marchFrames({ x: 0, y: 0 }, { x: 1, y: 0 })),
-      moved("pY", marchFrames({ x: 0, y: 2 }, { x: 1, y: 2 })),
-    ]);
+    anchor([moved("pX", marchFrames(0, 1)), moved("pY", marchFrames(2, 3))]);
     fx.dropStalledBatch(); // 断线边界
     expect(marchPos.size).toBe(0);
     expect(useFxStore.getState().marching.size).toBe(0);
-    anchor([moved("pX", marchFrames({ x: 4, y: 4 }, { x: 5, y: 4 }))]);
+    anchor([moved("pX", marchFrames(4, 5))]);
     fx.resetEventFace(); // 重连成功边界
     expect(marchPos.size).toBe(0);
     expect(useFxStore.getState().marching.size).toBe(0);
@@ -1913,14 +1854,13 @@ describe("技能演出", () => {
     expect(user.position).not.toBe(source);
     const out = extractBatchEvents(e, [...activation, ...e.gameEvents], positions);
     const pulse = out.find((event) => event.kind === "landPulse");
-    expect(pulse?.tileIndex).toBe(source);
+    expect(pulse?.at.tileIndex).toBe(source);
     expect(out.find((event) => event.kind === "publicCards")).toMatchObject({
       table: { kind: "skill", root: { seat, skillId: "huogong" } },
       strike: {
         seat,
         tileIndex: enemy,
-        from: out.find((event) => event.kind === "tokenMoved")!.start.position,
-        to: MAP.board.positionOf(enemy),
+        from: { tileIndex: source, offset: TOKEN_SLOT_OFFSETS[0] },
       },
     });
     expect(noticeTexts(out)).toContain(`${user.guohao} 发动「火攻」`);
@@ -1983,8 +1923,9 @@ describe("技能演出", () => {
     finishSetup(e);
     const mover = e.activeIndex;
     const owner = 1 - mover;
-    placePlayer(e, mover, 13);
-    grantProperty(e, owner, "prop-xianyang", 1);
+    const [start, , checkpoint] = unownedRoute(e, 5);
+    placePlayer(e, mover, start.index);
+    grantProperty(e, owner, checkpoint.propertyId, 1);
     giveJinnang(e, owner, ["半路杀出"]);
     giveJinnang(e, mover, ["急行令", "急行令"]);
     e.gainSkill(mover, "jixing");
@@ -2017,7 +1958,7 @@ describe("技能演出", () => {
     await present(stopped, sink);
     expect(sink.calls.filter((call) => call.op === "marchReadout").at(-1)?.readout).toMatchObject({
       stage: "arrived",
-      cityName: "咸阳",
+      cityName: checkpoint.name,
       walked: 2,
       die: 1,
       totalSteps: 4,

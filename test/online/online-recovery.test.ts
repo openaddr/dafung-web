@@ -37,6 +37,7 @@ import {
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type: "json" };
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
+import { unownedRoute, unownedRouteTo } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 
 const MAP = loadMap(guanzhongData);
@@ -207,12 +208,13 @@ describe("OnlineController 原座恢复", () => {
     ["断线期间错过后续开窗后", true],
   ] as const)("%s重连，后续回执续在根锦囊", async (_opening, missed) => {
     const engine = authority();
-    finishOpening(engine, "prop-jinyang", "prop-youzhou");
+    finishOpening(engine);
+    const [source, neighbor] = unownedRoute(engine, 3);
     armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(engine, 0, ["火烧连营", "识破诡计", "火烧连营"]);
     giveJinnang(engine, 1, ["识破诡计"]);
-    grantProperty(engine, 1, "prop-jinyang", 3);
-    grantProperty(engine, 1, "prop-youzhou", 3);
+    grantProperty(engine, 1, source.propertyId, 3);
+    grantProperty(engine, 1, neighbor.propertyId, 3);
     serveRoom(roomFields(true));
     await controller.joinRoom("SAME");
     let socket = sockets[0]!;
@@ -226,7 +228,7 @@ describe("OnlineController 原座恢复", () => {
     const actions = () => controller.broadcasts.getState()[0]?.actions;
     const announce = () => {
       submit({ type: "useJinnang", cardId: "火烧连营" });
-      submit({ type: "useJinnang", cardId: "火烧连营", targets: [1] });
+      submit({ type: "useJinnang", cardId: "火烧连营", targets: [source.index] });
     };
     announce();
     const root = actions()?.[0];
@@ -261,8 +263,8 @@ describe("OnlineController 原座恢复", () => {
       `${attacker.guohao}的「火烧连营」恢复生效`,
     ]);
     expect(restored?.receipts.filter(({ kind }) => kind === "city")).toMatchObject([
-      { tileIndex: 1, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
-      { tileIndex: 2, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
+      { tileIndex: source.index, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
+      { tileIndex: neighbor.index, holding: { defense: 17 }, cash: [{ seat: 0, amount: 15 }] },
     ]);
     announce();
     expect(actions()).toHaveLength(2);
@@ -273,15 +275,13 @@ describe("OnlineController 原座恢复", () => {
 
   it("断线错过下一座城的拦检窗，重连后抵达仍接回原掷骰", async () => {
     const engine = authority(3);
-    const route = ["prop-jieting", "prop-xianyang", "prop-liangzhou", "prop-hangu", "prop-ziwu"];
-    finishOpening(engine, ...route);
+    finishOpening(engine);
+    const [start, firstStop, early, secondStop, late, end] = unownedRoute(engine, 6);
     armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
-    placePlayer(engine, 0, 13);
-    grantProperty(engine, 1, "prop-jieting", 1);
-    grantProperty(engine, 2, "prop-liangzhou", 1);
-    for (const city of ["prop-xianyang", "prop-hangu", "prop-ziwu"]) {
-      grantProperty(engine, 0, city, 1);
-    }
+    placePlayer(engine, 0, start.index);
+    grantProperty(engine, 1, firstStop.propertyId, 1);
+    grantProperty(engine, 2, secondStop.propertyId, 1);
+    for (const city of [early, late, end]) grantProperty(engine, 0, city.propertyId, 1);
     giveJinnang(engine, 1, ["半路杀出"]);
     giveJinnang(engine, 2, ["半路杀出"]);
     setJinnangPiles(engine, ["识破诡计", "识破诡计", "识破诡计"], []);
@@ -302,7 +302,12 @@ describe("OnlineController 原座恢复", () => {
     expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
     deliverEvents(socket, engine);
     const first = controller.seatSnapshot!.pendingReaction;
-    expect(first?.view).toMatchObject({ kind: "march", userSeat: 0, ownerSeat: 1, tileIndex: 14 });
+    expect(first?.view).toMatchObject({
+      kind: "march",
+      userSeat: 0,
+      ownerSeat: 1,
+      tileIndex: firstStop.index,
+    });
     const original = marches()?.[0];
     expect(original?.march).toMatchObject({ die: 5, arrival: null });
 
@@ -315,7 +320,9 @@ describe("OnlineController 原座恢复", () => {
     expect(controller.seatSnapshot).toMatchObject({
       turnNumber: turn,
       turnPhase: "AwaitingReaction",
-      pendingReaction: { view: { kind: "march", userSeat: 0, ownerSeat: 2, tileIndex: 16 } },
+      pendingReaction: {
+        view: { kind: "march", userSeat: 0, ownerSeat: 2, tileIndex: secondStop.index },
+      },
     });
     expect(controller.seatSnapshot!.pendingReaction?.seq).not.toBe(first?.seq);
     expect(
@@ -331,9 +338,9 @@ describe("OnlineController 原座恢复", () => {
         id: original?.id,
         march: {
           die: 5,
-          arrival: { tileIndex: 18, walked: 5 },
-          passedDraws: [{ tileIndex: 17, count: 1 }],
-          arrivedDraws: [{ tileIndex: 18, count: 1 }],
+          arrival: { tileIndex: end.index, walked: 5 },
+          passedDraws: [{ tileIndex: late.index, count: 1 }],
+          arrivedDraws: [{ tileIndex: end.index, count: 1 }],
         },
       },
     ]);
@@ -346,13 +353,15 @@ describe("OnlineController 原座恢复", () => {
     "%s时旁观公道买卖，升级、变卖、交割和清偿仍是同一行动",
     async (_connection, reconnect) => {
       const engine = authority(3);
-      finishOpening(engine, "prop-ziwu", "prop-jinyang");
+      finishOpening(engine);
+      const [sale] = unownedRouteTo(engine, 1, "县");
+      const [start, visit] = unownedRouteTo(engine, 2, "奇");
       const treasure = createTreasureDeck().find(({ id }) => id === "seal-1");
       if (treasure === undefined) throw new Error("公道买卖缺少传国玉玺");
       armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
-      placePlayer(engine, 0, 17);
-      grantProperty(engine, 0, "prop-jinyang", 1);
-      grantProperty(engine, 1, "prop-ziwu", 1);
+      placePlayer(engine, 0, start.index);
+      grantProperty(engine, 0, sale.propertyId, 1);
+      grantProperty(engine, 1, visit.propertyId, 1);
       giveTreasure(engine, 1, [treasure]);
       setCash(engine, 0, 400);
       pinDice(engine, "march", [1]);
@@ -379,7 +388,7 @@ describe("OnlineController 原座恢复", () => {
       expect(trades()).toHaveLength(1);
       const upgrade = trades()?.[0];
       expect(upgrade?.receipts).toMatchObject([
-        { kind: "city", tileIndex: 18, holding: { seat: 1, level: 2 } },
+        { kind: "city", tileIndex: visit.index, holding: { seat: 1, level: 2 } },
       ]);
       expect(controller.seatView.decisionPoint).toBeNull();
 
@@ -394,16 +403,22 @@ describe("OnlineController 原座恢复", () => {
       expect(controller.seatView.decisionPoint).toBeNull();
       submit({
         type: "confirmBankruptcySettle",
-        assets: [{ kind: "property", id: "prop-jinyang" }],
+        assets: [{ kind: "property", id: sale.propertyId }],
       });
 
       expect(trades()).toHaveLength(1);
       expect(trades()?.[0]).toMatchObject({
         id: upgrade?.id,
         receipts: [
-          { kind: "city", tileIndex: 18, holding: { seat: 1, level: 2 } },
-          { kind: "notice", text: `${engine.players[0].guohao} 变卖「晋阳」 +900 两` },
-          { kind: "trade", price: 1200, buyerSeat: 0, sellerSeat: 1, arrival: { tileIndex: 18 } },
+          { kind: "city", tileIndex: visit.index, holding: { seat: 1, level: 2 } },
+          { kind: "notice", text: `${engine.players[0].guohao} 变卖「${sale.name}」 +900 两` },
+          {
+            kind: "trade",
+            price: 1200,
+            buyerSeat: 0,
+            sellerSeat: 1,
+            arrival: { tileIndex: visit.index },
+          },
           { kind: "bankruptcy", amountPaid: 1200, saleProceeds: 900, cashAfter: 100 },
         ],
       });

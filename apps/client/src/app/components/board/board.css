@@ -68,6 +68,10 @@
   font: 13px / 1.2 var(--font-wenkai);
   pointer-events: none;
 }
+/* 关中图左下的成都贴近边缘，定位回执与公开牌共用上沿留位。 */
+.bv-seat-location[data-map-id="guanzhong"] {
+  inset-block: 6px auto;
+}
 .bv-raster-error {
   position: absolute;
   inset: 25% 12% auto;

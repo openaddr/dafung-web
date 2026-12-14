@@ -1,4 +1,5 @@
-import { tileIndexOfProperty, type Board, type BoardPos } from "@dafung/core/engine/board";
+import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
+import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
@@ -15,11 +16,14 @@ type Tokens = readonly Pick<
 >[];
 
 /** 只在提取事件或静摆活窗时读取棋子槽位。 */
-export function tokenAnchorOf(board: Board, tokens: Tokens, seat: number): BoardPos {
+export function tokenAnchorOf(tokens: Tokens, seat: number) {
   const token = eventSeatPlayer(tokens, seat, "出牌棋子");
-  const center = board.positionOf(token.position);
-  const slot = tokenSlotOffset(tokens, token);
-  return { x: center.x + slot.x, y: center.y + slot.y };
+  return { tileIndex: token.position, offset: tokenSlotOffset(tokens, token) };
+}
+
+export interface CardLine {
+  from: BoardAnchor;
+  to: BoardAnchor;
 }
 
 /** 同一原牌的空心指向与生效实线共用端点。自用牌只亮来源，拆牌线另由判词给出。 */
@@ -32,7 +36,7 @@ export function cardAimOf(
     const count = tokens.filter((p) => !p.isBankrupt && p.position === tile).length;
     return pawnDiameter(count > TOKEN_SLOT_OFFSETS.length) / 2;
   };
-  const from = tokenAnchorOf(board, tokens, root.seat);
+  const from = tokenAnchorOf(tokens, root.seat);
   const seats = targets.kind === "seat" ? targets.ids.filter((seat) => seat !== root.seat) : [];
   const tiles =
     targets.kind === "seat"
@@ -45,13 +49,10 @@ export function cardAimOf(
     radius: radius(sourceTileIndex),
     seatRadii: targets.kind === "seat" ? tiles.map(radius) : null,
     nearby: tiles.every((tile) => board.distance(sourceTileIndex, tile) <= 1),
-    lines: tiles.map((tile, index) => {
-      const to =
-        targets.kind === "seat"
-          ? tokenAnchorOf(board, tokens, seats[index])
-          : board.positionOf(tile);
-      return { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
-    }),
+    lines: tiles.map((tileIndex, index): CardLine => ({
+      from,
+      to: targets.kind === "seat" ? tokenAnchorOf(tokens, seats[index]) : { tileIndex },
+    })),
   };
 }
 
@@ -68,8 +69,7 @@ export interface CityStrike {
   aim?: CardAim;
   /** 实际命中城与原牌公布的火源可以不同。 */
   fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim">;
-  from: BoardPos;
-  to: BoardPos;
+  from: BoardAnchor;
   nearby: boolean;
 }
 
@@ -183,7 +183,6 @@ function cityAction(
   cardId: string | null,
   aim?: CardAim,
 ): CityStrike {
-  const to = state.board.positionOf(tileIndex);
   return {
     gameId: state.gameId,
     seat,
@@ -191,8 +190,7 @@ function cityAction(
     tileIndex,
     guohao: state.players[seat].guohao,
     cityName: state.board.at(tileIndex).name,
-    to,
-    ...(aim ? { from: aim.from, nearby: aim.nearby, aim } : { from: to, nearby: true }),
+    ...(aim ? { from: aim.from, nearby: aim.nearby, aim } : { from: { tileIndex }, nearby: true }),
   };
 }
 

@@ -1,7 +1,7 @@
-import type { Board } from "@dafung/core/engine/board";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { marchPos, marchStartTile } from "@app/fx/useMarch";
 import type { BoardPlayer } from "./BoardView";
+import { anchorPosition, pawnPosition, type CityCenters } from "./board-viewport";
 import { tokenSlotGroups, pawnOffset } from "./pawn-geometry";
 
 export { pawnDiameter } from "./pawn-geometry";
@@ -25,7 +25,7 @@ export interface TokenSlot {
 /** 槽位推导单源(ADR-0039 抽取):本层声明式定位与氛围层装饰落点共用的同一公式体
  *  ——分组/偏移走 tokenSlots 单源,行军接管读 marchPos 当前段坐标。 */
 export function computeTokenSlots(
-  board: Board,
+  centers: CityCenters,
   players: BoardPlayer[],
   o: {
     setupUnselected: boolean;
@@ -73,8 +73,7 @@ export function computeTokenSlots(
       const startTile = marchStartTile(p.id);
       slots.push({
         player: p,
-        x: mp.x,
-        y: mp.y,
+        ...anchorPosition(centers, mp),
         opacity: 1,
         marching: true,
         mine,
@@ -84,13 +83,10 @@ export function computeTokenSlots(
       });
       continue;
     }
-    const pos = board.positionOf(p.position);
     const mates = bySlot.get(p.position);
-    const off = pawnOffset(p, mates);
     slots.push({
       player: p,
-      x: pos.x + off.x,
-      y: pos.y + off.y,
+      ...pawnPosition(centers, p.position, pawnOffset(p, mates)),
       opacity: 1,
       marching: false,
       mine,

@@ -165,19 +165,6 @@ function choreoSetup(e: GameEngine) {
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
 }
 
-/** 独立规格:落格槽位偏移(批终占用,分组=剔破产、组内序=玩家数组序、取模槽位圆周)。
- *  本函数是公式锚:提取烤制与 TokenLayer 声明式分组必须与之同源,任一侧分叉先在此红。 */
-function specSlotOffset(
-  players: readonly { id: string; position: number; isBankrupt: boolean }[],
-  self: { id: string; position: number },
-): { x: number; y: number } {
-  const mates = players
-    .filter((p) => !p.isBankrupt && p.position === self.position)
-    .map((p) => p.id);
-  const idx = Math.max(0, mates.indexOf(self.id));
-  return TOKEN_SLOT_OFFSETS[idx % TOKEN_SLOT_OFFSETS.length];
-}
-
 /** 定格场景(合成批,无掷骰随机性):座 1 行军 4 格,座 0 先占其落格——mover 在
  *  同格分组中排第 2,槽位偏移取 TOKEN_SLOT_OFFSETS[1] 而非 [0],规格断言才有区分度。 */
 function frozenMarchScene(seed = 7): {
@@ -250,12 +237,11 @@ describe("不变量①提取即定格(ADR-0029 #608)", () => {
     const together = deliver(merged, [...announce, ...rest]);
     expect(merged.snapshot.players[0].position).toBe(17);
     expect(merged.snapshot.players[1].position).toBe(10);
-    const city = game.board.positionOf(4);
     const slot = TOKEN_SLOT_OFFSETS[0];
     const targets = { kind: "seat", ids: [1], tileIndices: [4] };
     for (const cues of [together, separate]) {
       expect(cues.find((cue) => cue.kind === "jinnangPlayed")).toMatchObject({
-        lines: [{ x2: city.x + slot.x, y2: city.y + slot.y }],
+        lines: [{ from: { tileIndex: 16, offset: slot }, to: { tileIndex: 4, offset: slot } }],
       });
       expect(cues.filter((cue) => cue.kind === "publicCards")).toMatchObject([
         { table: { stage: "waiting", sourceTileIndex: 16, targets } },
@@ -265,34 +251,21 @@ describe("不变量①提取即定格(ADR-0029 #608)", () => {
     expect(live).toMatchObject({ sourceTileIndex: 16, targets });
   });
 
-  it("提取拍烤 keyframes:段序列=起点中心→终点恒直线(#928/ADR-0044),末帧=批终落位中心+槽位偏移(与声明式分组同源规格)", () => {
+  it("实际经过的城逐段定格，仅末格使用与先到棋子同城的第二槽位", () => {
     const { e, march, startTile } = frozenMarchScene();
-    const board = e.board;
-    const path = board.computePath(startTile, 4, e.players[1].capitalIndex);
-    // 段数 = 实走格数;首帧 = 起点中心
-    expect(march.keyframes.length).toBe(path.traversed.length);
-    expect(march.keyframes[0].points[0]).toEqual(board.positionOf(path.from));
-    // 逐段:流光折线两端=格中心(不含槽位偏移),恒直线无途经点(每段两点)
-    let prev = path.from;
-    for (const [i, seg] of march.keyframes.entries()) {
-      const tile = path.traversed[i];
-      expect(seg.flow.length).toBe(2);
-      expect(seg.flow[0]).toEqual(board.positionOf(prev));
-      expect(seg.flow[seg.flow.length - 1]).toEqual(board.positionOf(tile));
-      expect(seg.points.length).toBe(seg.flow.length);
-      expect(seg.points[0]).toEqual(board.positionOf(prev));
-      prev = tile;
-    }
-    // 末帧 = 批终落位中心 + 槽位偏移(独立规格复算:mover 与座 0 同格、排位第 2 → 槽 1)
-    const off = specSlotOffset(e.players, e.players[1]);
-    expect(off).toBe(TOKEN_SLOT_OFFSETS[1]); // 场景确有区分度:不是槽 0
-    const last = march.keyframes[march.keyframes.length - 1];
-    expect(last.points[last.points.length - 1]).toEqual({
-      x: board.positionOf(path.landIndex).x + off.x,
-      y: board.positionOf(path.landIndex).y + off.y,
-    });
-    // 末段流光终点仍是格中心(落格槽位偏移不污染驿道流光折线)
-    expect(last.flow[last.flow.length - 1]).toEqual(board.positionOf(path.landIndex));
+    const path = e.board.computePath(startTile, 4, e.players[1].capitalIndex);
+    expect(march.start).toMatchObject({ tileIndex: startTile, offset: TOKEN_SLOT_OFFSETS[0] });
+    expect(march.keyframes.map(({ from }) => from)).toEqual([
+      startTile,
+      ...path.traversed.slice(0, -1),
+    ]);
+    expect(march.keyframes.map(({ to }) => to.tileIndex)).toEqual(path.traversed);
+    expect(march.keyframes.map(({ to }) => to.offset)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      TOKEN_SLOT_OFFSETS[1],
+    ]);
   });
 
   it("定格:提取后引擎继续推进+篡改 players 位置,再播放(marchBegin/marchToken)逐帧坐标与提取拍预计算完全一致", async () => {

@@ -9,6 +9,7 @@ import {
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import type { OnlineClient } from "../../scripts/online-client";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 const receipt = (frame: ServerMsg): frame is SubmissionResultMsg =>
@@ -47,7 +48,12 @@ function prepareLastLanding(game: GameEngine, fullSeat = 2) {
     turnPhase: "AwaitingDecision",
     activeIndex: (game.roundAnchor + 2) % 3,
   });
-  armLanding(game, { kind: "PropertyAvailable", propertyId: "prop-wolong" });
+  const [city] = unownedRoute(
+    game,
+    1,
+    ([target]) => game.catalog.get(target.propertyId)!.tier === "县",
+  );
+  armLanding(game, { kind: "PropertyAvailable", propertyId: city.propertyId });
 }
 
 it.each(["原房停摆", "重启停摆", "重启手答"])(

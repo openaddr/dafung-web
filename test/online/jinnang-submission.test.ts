@@ -6,6 +6,7 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
@@ -157,13 +158,15 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
 });
 
 it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只授盾一次", async () => {
-  const city = "prop-jieting";
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["布防"]);
-    grantProperty(engine, 0, city, 2);
+    const [city] = unownedRoute(engine, 1);
+    grantProperty(engine, 0, city.propertyId, 2);
     const capital = engine.board.at(engine.players[0].capitalIndex);
     setDefense(engine, 0, capital.propertyId, 0);
+    return city;
   });
+  const { propertyId: city, index: target } = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -173,8 +176,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
     expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
     await submitTargetStep(actor, "confirm");
     const point = actor.view.decisionPoint;
-    const target = actor.view.jinnang?.targets?.available[0]?.id;
-    if (typeof point !== "string" || target === undefined) throw new Error("布防缺少目标或决策点");
+    if (typeof point !== "string") throw new Error("布防缺少决策点");
     expect(actor.view.jinnang?.targets?.available.map(({ id }) => id)).toEqual([target]);
     const { players, round } = actor.view.snapshot;
     const card = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
@@ -243,11 +245,14 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
 it("在真实房间确认火源城格，两席观察相邻两座有主城各受击一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["火烧连营"]);
-    grantProperty(engine, 0, "prop-jieting", 2);
-    setDefense(engine, 0, "prop-jieting", 12);
-    grantProperty(engine, 1, "prop-xianyang", 2);
-    setDefense(engine, 1, "prop-xianyang", 13);
+    const [source, own, enemy] = unownedRoute(engine, 3);
+    grantProperty(engine, 0, own.propertyId, 2);
+    setDefense(engine, 0, own.propertyId, 12);
+    grantProperty(engine, 1, enemy.propertyId, 2);
+    setDefense(engine, 1, enemy.propertyId, 13);
+    return { source, own, enemy };
   });
+  const { source, own, enemy } = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -260,10 +265,10 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
       min: 1,
       max: 1,
       available: expect.arrayContaining([
-        expect.objectContaining({ id: 13, label: "汉中(无主,作火源自身免伤)" }),
+        expect.objectContaining({ id: source.index, label: `${source.name}(无主,作火源自身免伤)` }),
       ]),
     });
-    expect(actor.act({ type: "toggleTarget", id: 13 })).toEqual({ status: "draft" });
+    expect(actor.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
     expect(await actor.readUntil(isReceipt, "火烧连营出牌回执")).toMatchObject({
       outcome: "accepted",
@@ -276,8 +281,8 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
         "火烧连营生效事件",
       );
       expect(batch.events.filter((event) => event.kind === "propertyDamaged")).toMatchObject([
-        { seat: 0, propertyId: "prop-jieting", defense: 9, origin: "fireWall" },
-        { seat: 1, propertyId: "prop-xianyang", defense: 10, origin: "fireWall" },
+        { seat: 0, propertyId: own.propertyId, defense: 9, origin: "fireWall" },
+        { seat: 1, propertyId: enemy.propertyId, defense: 10, origin: "fireWall" },
       ]);
       expect(player.view.snapshot.jinnangDiscard).toEqual(["火烧连营"]);
       expect(player.view.snapshot.players[0].jinnangHandCount).toBe(0);
@@ -292,13 +297,17 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
 it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣防奖励", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["冲车"]);
-    placePlayer(engine, 0, 16);
-    placePlayer(engine, 1, 5);
-    grantProperty(engine, 0, "prop-xianyang", 1);
-    grantProperty(engine, 1, "prop-jieting", 2);
-    setDefense(engine, 1, "prop-jieting", 3);
-    grantProperty(engine, 1, "prop-hanzhong", 1);
+    // 从行人身后第三格起排布，前方两格也保持无主。
+    const [far, enemy, own, origin] = unownedRoute(engine, 6);
+    placePlayer(engine, 0, origin.index);
+    placePlayer(engine, 1, far.index);
+    grantProperty(engine, 0, own.propertyId, 1);
+    grantProperty(engine, 1, enemy.propertyId, 2);
+    setDefense(engine, 1, enemy.propertyId, 3);
+    grantProperty(engine, 1, far.propertyId, 1);
+    return { far, enemy, own };
   });
+  const { far, enemy, own } = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -310,11 +319,11 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
     await submitTargetStep(actor, "confirm");
     expect(actor.view.jinnang?.targets).toMatchObject({
       domain: "city",
-      available: [expect.objectContaining({ id: 14, label: "街亭" })],
+      available: [expect.objectContaining({ id: enemy.index, label: enemy.name })],
     });
 
     const point = actor.view.decisionPoint!;
-    for (const id of [13, 15]) {
+    for (const id of [far.index, own.index]) {
       actorWire.sendSubmission({
         roomId: room.id,
         seat: 0,
@@ -330,7 +339,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
       expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["冲车"]);
     }
 
-    expect(actor.act({ type: "toggleTarget", id: 14 })).toEqual({ status: "draft" });
+    expect(actor.act({ type: "toggleTarget", id: enemy.index })).toEqual({ status: "draft" });
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
     expect(await actor.readUntil(isReceipt, "冲车出牌回执")).toMatchObject({ outcome: "accepted" });
     for (const player of [actor, peer]) {
@@ -344,7 +353,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
         cardId: "冲车",
         seat: 0,
         targetSeats: [1],
-        targetTiles: [14],
+        targetTiles: [enemy.index],
       });
       // 开窗后的校准摘要仍是受伤前的局面，后续城损由事件同步。
       await player.readUntil((message) => message.type === "snapshot", "开窗校准摘要");
@@ -361,13 +370,13 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
       );
       expect(batch.events.find((event) => event.kind === "propertyDamaged")).toMatchObject({
         seat: 1,
-        propertyId: "prop-jieting",
+        propertyId: enemy.propertyId,
         impact: "demolished",
         origin: "jinnang",
       });
       const snapshot = player.view.snapshot;
       expect(
-        snapshot.players[1].properties.find((holding) => holding.propertyId === "prop-jieting"),
+        snapshot.players[1].properties.find((holding) => holding.propertyId === enemy.propertyId),
       ).toMatchObject({
         level: 1,
         defense: 40,
@@ -377,7 +386,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
       expect(snapshot.players[0]).toMatchObject({ cash: cash + 15, jinnangHandCount: 0 });
       expect(snapshot.jinnangDiscard).toContain("冲车");
       const isRamReport = ({ brief }: { brief: string }) =>
-        brief.includes("使用锦囊【冲车】") && brief.includes("街亭」降为 1 级");
+        brief.includes("使用锦囊【冲车】") && brief.includes(`${enemy.name}」降为 1 级`);
       await player.readUntil(
         (message) => message.type === "gameLog" && message.lines.some(isRamReport),
         "冲车战报",

@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import type { TileDef } from "@dafung/core/engine/board";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import {
   armPhase,
@@ -22,10 +23,12 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type TreasureVisit = {
+  city: TileDef;
   room: TestRoom;
   players: HeadlessPlayer[];
   sockets: Awaited<ReturnType<TestRoom["socket"]>>[];
@@ -35,11 +38,7 @@ type TreasureVisit = {
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
 
-function prepareTreasureVisit(
-  engine: GameEngine,
-  visitorCash: number,
-  city: "hanzhong" | "hangu",
-): void {
+function prepareTreasureVisit(engine: GameEngine, visitorCash: number, tier: "郡" | "县") {
   const treasure = (id: string) => ({
     ...TREASURES.find((item) => item.id === id)!,
     id: `${id}-0`,
@@ -48,23 +47,29 @@ function prepareTreasureVisit(
   giveTreasure(engine, 1, []);
   setCash(engine, 0, 3000);
   setCash(engine, 1, visitorCash);
-  grantProperty(engine, 0, `prop-${city}`, 1);
-  setDefense(engine, 0, `prop-${city}`, 7);
-  placePlayer(engine, 1, city === "hangu" ? 16 : 12);
+  const [start, city] = unownedRoute(
+    engine,
+    2,
+    ([, tile]) => engine.catalog.get(tile.propertyId)!.tier === tier,
+  );
+  grantProperty(engine, 0, city.propertyId, 1);
+  setDefense(engine, 0, city.propertyId, 7);
+  placePlayer(engine, 1, start.index);
   giveJinnang(engine, 0, []);
   giveJinnang(engine, 1, ["军情密探"]);
   setJinnangPiles(engine, [], []);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
   pinDice(engine, "march", [1]);
+  return city;
 }
 
 async function withTreasureVisit(
   check: (visit: TreasureVisit) => Promise<void>,
   visitorCash = 6500,
-  city: "hanzhong" | "hangu" = "hanzhong",
+  tier: "郡" | "县" = "郡",
 ): Promise<void> {
   const room = await openHeadlessTestRoom([], (engine) =>
-    prepareTreasureVisit(engine, visitorCash, city),
+    prepareTreasureVisit(engine, visitorCash, tier),
   );
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const visitor = players[1];
@@ -91,7 +96,7 @@ async function withTreasureVisit(
         ),
       ),
     );
-    await check({ room, players, sockets, landings });
+    await check({ room, players, sockets, landings, city: room.scenario! });
   } finally {
     for (const player of players) player.close();
     await room.close();
@@ -99,6 +104,7 @@ async function withTreasureVisit(
 }
 
 async function verifyOwnerAccess({
+  city,
   room,
   players,
   sockets,
@@ -109,7 +115,7 @@ async function verifyOwnerAccess({
   expect(landings[0].decisionPoint).toEqual(expect.any(String));
   expect(landings[0].decisionOptions).toMatchObject({
     kind: "treasureOwner",
-    tileIndex: 13,
+    tileIndex: city.index,
     visitorSeat: 1,
     modes: ["skip", "fair", "premium"],
     fairUpgradesCity: true,
@@ -171,7 +177,7 @@ it.each([
   "%s由城主提交，访客从事件看到结算与换席",
   async (label, mode, price, level, defense) => {
     await withTreasureVisit(async (visit) => {
-      const { room, players } = visit;
+      const { room, players, city } = visit;
       const [owner] = players;
       if (mode === "fair") await verifyOwnerAccess(visit);
       const chosen = owner.act({ type: "chooseTreasureMode", mode });
@@ -203,7 +209,7 @@ it.each([
             {
               kind: "treasureTradeSkipped",
               seat: 0,
-              propertyId: "prop-hanzhong",
+              propertyId: city.propertyId,
               turn: 1,
               round: 1,
             },
@@ -231,7 +237,7 @@ it.each([
           mode === "skip" ? [] : ["edict-0"],
         );
         expect(snapshot.players[0].properties).toContainEqual(
-          expect.objectContaining({ propertyId: "prop-hanzhong", level, defense }),
+          expect.objectContaining({ propertyId: city.propertyId, level, defense }),
         );
       }
     });
@@ -239,7 +245,7 @@ it.each([
 );
 
 it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在托管中", async () => {
-  await withTreasureVisit(async ({ room, players }) => {
+  await withTreasureVisit(async ({ room, players, city }) => {
     const [owner, visitor] = players;
     owner.act({ type: "chooseTreasureMode", mode: "fair" });
     owner.act({ type: "selectTreasure", treasureId: "edict-0" });
@@ -267,14 +273,14 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
     expect(debt.players[0].treasures.map(({ id }) => id)).toEqual(["hat-0"]);
     expect(debt.players[1].treasures).toEqual([]);
     expect(debt.players[0].properties).toContainEqual(
-      expect.objectContaining({ propertyId: "prop-hanzhong", level: 2, defense: 7 }),
+      expect.objectContaining({ propertyId: city.propertyId, level: 2, defense: 7 }),
     );
   }, 200);
 });
 
-it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一次", async () => {
+it("县城正常开放珍宝交易，同一笔成交重发只交割一次", async () => {
   await withTreasureVisit(
-    async ({ room, players, sockets, landings }) => {
+    async ({ room, players, sockets, landings, city }) => {
       const [owner] = players;
       const [ownerSocket] = sockets;
       for (const [seat, landing] of landings.entries()) {
@@ -287,7 +293,7 @@ it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一�
       }
       expect(landings[0].decisionOptions).toMatchObject({
         kind: "treasureOwner",
-        tileIndex: 17,
+        tileIndex: city.index,
         fairUpgradesCity: true,
       });
       for (const landing of landings.slice(1)) expect(landing.decisionOptions).toBeUndefined();
@@ -348,11 +354,11 @@ it("函谷关按普通城开放珍宝交易，同一笔成交重发只交割一�
         expect(buyer.treasures.map(({ id }) => id)).toEqual(["edict-0"]);
         expect(seller.treasures.map(({ id }) => id)).toEqual(["hat-0"]);
         expect(seller.properties).toContainEqual(
-          expect.objectContaining({ propertyId: "prop-hangu", level: 2 }),
+          expect.objectContaining({ propertyId: city.propertyId, level: 2 }),
         );
       }
     },
     6500,
-    "hangu",
+    "县",
   );
 });

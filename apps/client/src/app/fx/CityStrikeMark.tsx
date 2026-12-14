@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CapitalFlag, capitalFlagBox } from "@app/components/board/CapitalFlag";
-import { computeFitView } from "@app/components/board/board-viewport";
+import type { BoardLayout } from "@app/components/board/board-viewport";
 import { CITY_PLAQUE } from "@app/components/board/city-plaque-geometry";
 import {
   CITY_ART_BOX,
@@ -33,18 +33,21 @@ export function CityStrikeMark({
   frame,
   loss,
   cities,
+  layout,
   focus,
 }: {
   frame: StrikeFrame;
   focus: boolean;
   loss: StrikeLoss;
   cities: readonly CityScene[];
+  layout: BoardLayout;
 }) {
   const reduced = usePrefersReducedMotion();
   const { strike, stage } = frame;
   const city = cities[strike.tileIndex];
   if (selectingCity(city.state) || (stage === "shield" && loss.shieldLoss === 0)) return null;
-  const { x, y } = strike.to;
+  const center = layout.centers[strike.tileIndex];
+  const { x, y } = center;
   const still = reduced || frame.aligned;
   const capital = loss.origin !== "fortify" && loss.impact === "capitalBreached";
   const shade =
@@ -52,7 +55,7 @@ export function CityStrikeMark({
     !still &&
     capital &&
     (stage === "defense" || stage === "capitalBreach" || stage === "retained")
-      ? computeFitView(cities.map(({ tile }) => tile))
+      ? layout.fit
       : null;
   const retained = capital && (stage === "retained" || stage === "paid");
   const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
@@ -103,8 +106,8 @@ export function CityStrikeMark({
       )}
       {/* 与立石上的原旗同图同锚，保旗拍提到同城圆棋前，旗脚不动。 */}
       {capital && shade && stage === "retained" && (
-        <FxViewport box={capitalFlagBox(strike.to)} className="fx-capital-retained" style={style}>
-          <g transform={cityTransform(strike.to)}>
+        <FxViewport box={capitalFlagBox(center)} className="fx-capital-retained" style={style}>
+          <g transform={cityTransform(center)}>
             <CapitalFlag level={loss.level} />
           </g>
         </FxViewport>
@@ -146,7 +149,7 @@ export function CityStrikeMark({
         </FxViewport>
       )}
       {!still && (stage === "shield" || stage === "defense" || stage === "fortify") && (
-        <CityImpact strike={strike} />
+        <CityImpact strike={strike} centers={layout.centers} />
       )}
       <div
         key={takeover || retained ? "owner" : "change"}

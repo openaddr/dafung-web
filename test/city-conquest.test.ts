@@ -135,7 +135,13 @@ it.each([
   { cash: 1, remaining: 1, loss: 0, yuli: 0 },
 ])("火烧连营误伤己都城，现金 $cash 两实扣 $loss 两归国库", ({ cash, remaining, loss, yuli }) => {
   const e = makeCapitalEngine();
-  const owner = 2;
+  // 火源前方两格都无主，排除误伤其他都城带来的即时奖励。
+  const owner = e.players.findIndex(
+    ({ capitalIndex }, seat) =>
+      seat !== 0 &&
+      [1, 2].every((step) => e.findOwner(e.board.at(capitalIndex + step).propertyId) === null),
+  );
+  expect(owner).toBeGreaterThan(0);
   const { capitalIndex } = e.players[owner];
   const { propertyId } = e.board.at(capitalIndex);
   armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });

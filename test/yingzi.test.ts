@@ -15,9 +15,11 @@ import {
   skillById,
 } from "@dafung/core/engine/skills";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { armPhase, giveJinnang, pinDice, setCash } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
+
+import { unownedRoute } from "./city-route";
 
 const MAP = loadMap(guanzhongData);
 
@@ -62,28 +64,11 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
   return e;
 }
 
-// ── 行军走廊(关中环位,同 test/skill-expansion.test.ts 口径):街亭 P14 起步,骰 7 落赤壁 ──
-const AT = (pid: string) => MAP.board.tiles.find((t) => t.propertyId === pid)!.index;
-const START = AT("prop-jieting"); // 街亭 P14
-const LAND7 = AT("prop-chibi"); // 赤壁 P21:骰 7 落点(环位 14+7)
-const PATH_IDX = [AT("prop-xianyang"), AT("prop-liangzhou"), AT("prop-hangu"), LAND7];
-
-/** 走廊布场:全员让出走廊房产、双方都城挪出路径(长安 P0/辽东 P3)、mover 摆到街亭、
- *  置 Roll 相位。骰值由调用方 pinDice 钉(契约通道本身即被测面)。 */
 function marchCorridor(e: GameEngine, moverSeat: number) {
-  for (const p of e.players) {
-    p.properties = p.properties.filter(
-      (h) =>
-        !PATH_IDX.includes(MAP.board.tiles.findIndex((t) => t.propertyId === h.propertyId)) &&
-        h.propertyId !== "prop-jieting",
-    );
-  }
-  e.players[moverSeat].capitalIndex = AT("prop-changan");
-  for (let i = 0; i < e.players.length; i++) {
-    if (i !== moverSeat) e.players[i].capitalIndex = AT("prop-liaodong");
-  }
-  e.players[moverSeat].position = START;
-  e.turnPhase = "Roll";
+  const route = unownedRoute(e, 8);
+  placePlayer(e, moverSeat, route[0].index);
+  armPhase(e, { turnPhase: "Roll" });
+  return route;
 }
 
 /** 拼点结算事件速读(同 test/reaction-window.test.ts 口径)。 */
@@ -124,10 +109,10 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     e.gainSkill(moverSeat, YINGZI_SKILL_ID);
-    marchCorridor(e, moverSeat);
+    const route = marchCorridor(e, moverSeat);
     pinDice(e, "march", [7]); // 契约合法面:持英姿钉 7
     e.rollAndMove();
-    expect(e.players[moverSeat].position).toBe(LAND7);
+    expect(e.players[moverSeat].position).toBe(route[7].index);
     const roll = e.log.filter((l) => l.category === "roll").pop()!;
     expect(roll.brief).toContain("七"); // 签面字表随域(SIGN_FACES 单源)
     expect(roll.detail).toContain("die=7");
@@ -137,13 +122,13 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   it("行军对照:无英姿者仍六面——钉 7 在消费点响亮炸(点名场景),掷 6 照常", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
-    marchCorridor(e, moverSeat);
+    const route = marchCorridor(e, moverSeat);
     pinDice(e, "march", [7]); // 种植点放行 1..7;无英姿消费时炸
     expect(() => e.rollAndMove()).toThrow(/钉值 7 超本次掷骰面数 6/);
     // 同一场换钉 6:六面世界行军照常(替身消费炸前已耗尽自还原,可重钉)
     pinDice(e, "march", [6]);
     e.rollAndMove();
-    expect(e.players[moverSeat].position).toBe(START + 6);
+    expect(e.players[moverSeat].position).toBe(route[6].index);
   });
 
   it("拼点:持英姿方掷出 7 可达且按 7 结算(胜过 5);无英姿方消费 7 炸", () => {

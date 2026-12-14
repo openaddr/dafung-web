@@ -4,6 +4,7 @@ import { rgba, Theme } from "@dafung/core/engine/theme";
 import { CITY_PLAQUE } from "@app/components/board/city-plaque-geometry";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
+import type { CityCenters } from "@app/components/board/board-viewport";
 import type { StrikeFrame } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
@@ -37,12 +38,14 @@ function roadEnd(a: BoardPos, b: BoardPos) {
 /** 原牌指向火源后，用同一落线拍的后半段沿路展开。续窗、重连和草选静显整条范围。 */
 export function FireWall({
   cities,
+  centers,
   tiles,
   pending,
   hits,
   spreadMs,
 }: {
   cities: readonly CityScene[];
+  centers: CityCenters;
   tiles: readonly number[];
   pending: boolean;
   hits: readonly StrikeFrame[];
@@ -50,12 +53,10 @@ export function FireWall({
 }) {
   const step = spreadMs / (tiles.length - 1);
   return tiles.map((tile, i) => {
-    const {
-      state,
-      tile: { position },
-    } = cities[tile];
+    const { state } = cities[tile];
+    const position = centers[tile];
     const { x, y } = position;
-    const prior = i === 0 ? null : cities[tiles[i - 1]].tile.position;
+    const prior = i === 0 ? null : centers[tiles[i - 1]];
     const road = prior && [roadEnd(prior, position), roadEnd(position, prior)];
     const hit = hits.find(({ strike }) => strike.tileIndex === tile);
     const impact = hit && !hit.aligned && hit.stage !== "paid";
@@ -109,7 +110,7 @@ export function FireWall({
           </g>
         </FxViewport>
         {impact && (hit.stage === "shield" || hit.stage === "defense") && (
-          <FireEmbers {...hit.strike.to} />
+          <FireEmbers {...position} />
         )}
       </Fragment>
     );

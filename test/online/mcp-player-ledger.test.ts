@@ -34,22 +34,22 @@ function expectCashLedger(
   );
 }
 
+// 关中种子 1662 第 104 回合，滇欠幽 2,400 两，手头仅有 2,117 两。
+const seed = 1662;
 const settlements = [
   {
-    seed: 11,
-    turn: 133,
     label: "变卖清偿",
     assets: [
-      { kind: "treasure", id: "doudai-28" },
-      { kind: "property", id: "prop-linzi" },
+      { kind: "treasure", id: "suanchou-18" },
+      { kind: "property", id: "prop-xiapi" },
     ],
   },
-  { seed: 11, turn: 133, label: "认破产", assets: [] },
+  { label: "认破产", assets: [] },
 ] as const;
 
 // 两局都走完选都、托管和终局，定向验证时才运行。
 const itSlow = it.skipIf(!process.env.DAFUNG_SLOW);
-for (const { seed, turn, label, assets } of settlements) {
+for (const { label, assets } of settlements) {
   itSlow(
     `关中种子 ${seed} ${label}后可按对局日志逐席回算终局现金`,
     async () => {
@@ -111,7 +111,7 @@ for (const { seed, turn, label, assets } of settlements) {
         const debt = await advanceUntil(
           ({ turnPhase }) => turnPhase === "AwaitingBankruptcySettle",
         );
-        expect(debt).toMatchObject({ turnNumber: turn, decisionOwner: 0 });
+        expect(debt).toMatchObject({ turnNumber: 104, decisionOwner: 3 });
         const debtor = debt.decisionOwner;
         await act(debtor, { type: "setAutoPilot", on: false });
         for (const asset of assets)

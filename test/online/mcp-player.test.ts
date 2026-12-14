@@ -234,6 +234,12 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     }
 
     const { view: opening } = await observe(guest);
+    // 种子 761 首动席从所选都城走五步，终点须是可购的郡城。
+    const { cities, seats } = (await call<{ board: SeatBoard }>("read_board", guest)).board;
+    const from = seats[1].capitalIndex;
+    const { tile: destination, owner, property } = cities[(from + 5) % cities.length];
+    expect(owner).toBeNull();
+    expect(property.tier).toBe("郡");
     const levy = opening.jinnang?.options.find(({ id }) => id === "横征暴敛");
     if (levy?.handIndex === undefined) throw new Error("首动席缺少横征暴敛");
     const activeHandCount = opening.snapshot.players[1].jinnangHandCount;
@@ -273,10 +279,10 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     } = await observe(guest, beforeMarch.eventCursor);
     expect(events.find(({ kind }) => kind === "marchArrived")).toMatchObject({
       seat: 1,
-      tileIndex: 25,
-      path: { landIndex: 25 },
+      tileIndex: destination.index,
+      path: { from, landIndex: destination.index },
     });
-    expect(landing.snapshot.lastLandOutcome?.propertyId).toBe("prop-ye");
+    expect(landing.snapshot.lastLandOutcome?.propertyId).toBe(destination.propertyId);
     expect(landing.decisionOptions).toMatchObject({
       kind: "landDecision",
       options: expect.arrayContaining([
@@ -307,7 +313,11 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         reason: "TargetNetWorth",
       });
       const { board } = await call<{ board: SeatBoard }>("read_board", observer);
-      expect(board.cities[25].owner).toMatchObject({ seat: 1, level: 1, defense: 40 });
+      expect(board.cities[destination.index].owner).toMatchObject({
+        seat: 1,
+        level: 1,
+        defense: 40,
+      });
       const { logCount } = end.view.snapshot;
       expect(await readLog(observer, logCount, 1)).toMatchObject({
         logCount,

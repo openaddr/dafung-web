@@ -31,7 +31,8 @@ describe("loadMapById(统一加载入口)", () => {
 
   it("按 id 从源加载并构建 LoadedMap", async () => {
     const m = await loadMapById(src, "guanzhong");
-    expect(m.tiles.length).toBe(28);
+    const entry = (await src.listMaps()).find((item) => item.id === "guanzhong")!;
+    expect(m.tiles).toHaveLength(entry.tileCount);
     expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
   });
 

@@ -1,16 +1,24 @@
 // 组件收口：棋子是器物。点选沿用 Base UI Button，同城选席沿用 Popover。
 import { Button } from "@base-ui/react/button";
 import { Popover } from "@base-ui/react/popover";
-import { memo, useEffect, useState, type CSSProperties, type MouseEvent } from "react";
-import type { Board } from "@dafung/core/engine/board";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from "react";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { marchRoad } from "@app/fx/effect-viewport";
 import { MARCH } from "@app/fx/timings";
-import { marchStartTile } from "@app/fx/useMarch";
+import { alignMarchLayout, marchStartTile } from "@app/fx/useMarch";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
+import type { CityCenters } from "./board-viewport";
 import { BoardCapitalFlags } from "./CapitalFlag";
 import type { CityScene } from "./city-scene";
 import { computeTokenSlots, pawnDiameter, type TokenSlot } from "./tokenSlots";
@@ -26,7 +34,7 @@ export interface PawnTargets {
 }
 
 interface TokenLayerProps {
-  board: Board;
+  centers: CityCenters;
   cities: readonly CityScene[];
   players: BoardPlayer[];
   setupUnselected: boolean;
@@ -83,15 +91,15 @@ function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: strin
 }
 
 /** 沿途只在实际离城时露牌背，落定后只留起点与最后一段。 */
-function MarchMarks() {
+function MarchMarks({ centers }: { centers: CityCenters }) {
   const readout = useFxStore((s) => s.marchReadout ?? s.marchArrival);
   if (readout === null) return null;
-  const { origin } = readout;
+  const origin = centers[readout.origin];
   const roads =
     readout.stage === "arrived" || readout.stage === "restored"
-      ? [marchRoad(readout.lastRoad)]
+      ? [marchRoad(readout.lastRoad.map((tile) => centers[tile]))]
       : readout.approach.map((to, index, points) =>
-          marchRoad([index === 0 ? origin : points[index - 1], to]),
+          marchRoad([index === 0 ? origin : centers[points[index - 1]], centers[to]]),
         );
   const draw =
     readout.stage === "moving"
@@ -120,10 +128,14 @@ function MarchMarks() {
       />
       {draw !== undefined && (
         <span
-          key={`${draw.at.x}-${draw.at.y}`}
+          key={draw.at}
           className="bv-march-draw"
           aria-hidden="true"
-          style={{ left: draw.at.x, top: draw.at.y, animationDuration: `${MARCH.drawMs}ms` }}
+          style={{
+            left: centers[draw.at].x,
+            top: centers[draw.at].y,
+            animationDuration: `${MARCH.drawMs}ms`,
+          }}
         >
           +{draw.count}
         </span>
@@ -133,6 +145,7 @@ function MarchMarks() {
 }
 
 const Token = memo(function Token({
+  centers,
   slot,
   targets,
   focused,
@@ -141,6 +154,7 @@ const Token = memo(function Token({
   yielding,
   ring,
 }: {
+  centers: CityCenters;
   slot: TokenSlot;
   targets?: PawnTargets;
   focused: boolean;
@@ -150,11 +164,19 @@ const Token = memo(function Token({
   ring: "inspection" | "arrived" | "restored" | null;
 }) {
   const { player, x, y, opacity, marching, crowded } = slot;
+  const token = useRef<HTMLDivElement>(null);
+  const transform = `translate(${x}px, ${y}px)`;
+  useLayoutEffect(() => {
+    // 行军期间由会话接管 transform。交还时 React 必须重新写入槽位，即使绕一圈回到原点。
+    if (marching) token.current!.style.transform = transform;
+    alignMarchLayout(player.id, token.current!, centers);
+  }, [player.id, centers, marching, transform]);
   const available = targets?.available.has(player.id) === true;
   const picked = targets?.selected.has(player.id) === true;
   const diameter = pawnDiameter(crowded && !lifted);
   return (
     <div
+      ref={token}
       className={marching ? "bv-token bv-token-marching" : "bv-token"}
       data-token-player={player.id}
       data-card-source={playingCard || undefined}
@@ -170,7 +192,7 @@ const Token = memo(function Token({
           "--pawn-diameter": lifted
             ? `max(${diameter}px, calc(24px / var(--bv-world-scale)))`
             : `${diameter}px`,
-          transform: `translate(${x}px, ${y}px)`,
+          transform: marching ? undefined : transform,
           opacity,
         } as CSSProperties
       }
@@ -264,7 +286,7 @@ function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: P
 }
 
 export const TokenLayer = memo(function TokenLayer({
-  board,
+  centers,
   cities,
   players,
   setupUnselected,
@@ -274,7 +296,7 @@ export const TokenLayer = memo(function TokenLayer({
   svgRef,
 }: TokenLayerProps) {
   // 行军保留 #bv-tokens 与 data-token-player 接管口，声明式坐标沿用行军当前段锚点。
-  const slots = computeTokenSlots(board, players, { setupUnselected, skipTokenIds });
+  const slots = computeTokenSlots(centers, players, { setupUnselected, skipTokenIds });
   const cardSource = useFxStore(cardSourceSeat);
   const moving = useFxStore(({ marchReadout }) =>
     marchReadout?.stage === "moving" ? marchReadout.seat : null,
@@ -297,11 +319,12 @@ export const TokenLayer = memo(function TokenLayer({
 
   return (
     <BoardHost id="bv-tokens" svgRef={svgRef} decorative={targets === undefined}>
-      <BoardCapitalFlags cities={cities} />
-      <MarchMarks />
+      <BoardCapitalFlags centers={centers} cities={cities} />
+      <MarchMarks centers={centers} />
       {slots.map((slot) => (
         <Token
           key={slot.player.id}
+          centers={centers}
           slot={slot}
           targets={targets}
           focused={slot.player.id === focusedId}

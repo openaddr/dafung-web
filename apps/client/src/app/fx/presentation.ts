@@ -1,8 +1,8 @@
 // 单机和联机共用 event-extract.ts，从座位事件批提取表现事件。
 // present() 按顺序播放，测试可用 createMemorySink() 记录 FxSink 调用。
-// 指示线、印章和铜钱的坐标在提取期写入事件，依赖提取时刻的玩家状态。
-// atTile 仅保留语义信息供测试断言。
-import type { Board, BoardPos, MovePath } from "@dafung/core/engine/board";
+// 以城格和定格槽位描述每个端点。城距改变时只在显示层重投影，不重新提取事件。
+import type { BoardPos, MovePath } from "@dafung/core/engine/board";
+import type { BoardAnchor } from "@app/components/board/board-viewport";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
@@ -11,6 +11,7 @@ import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-e
 import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
 import type {
+  CardLine,
   CityIncome,
   CityStrike,
   StrikeFrame,
@@ -20,16 +21,13 @@ import type {
 } from "./city-strike";
 import { DUEL } from "./timings";
 
-/** 行军逐帧段(不变量①提取即定格,ADR-0029/#608):一段行走 = 「起点中心 → 终点」
- *  的坐标数组(驿道恒直线 #928/ADR-0044,无途经点),提取拍算死、播放期零读引擎。只烤
- *  几何不烤时长——段时长由 useMarch 按 timings.MARCH 现算(保 scStage 缩放:e2e 键×追帧除法)。 */
+/** 一格一段。提取时定格实际经过的城与末格槽位，播放时只按显示城心投影。
+ *  路迹始终连两座城的城心，棋子从上一落点（首段用出发槽）走到本段终点。 */
 export interface MarchSegmentFrames {
-  /** 逐帧行走点:首点=本段起点(上一段终点),播放器从下标 1 起逐帧写 transform;
-   *  末段末点含落格槽位偏移(按批终占用算,与 TokenLayer 声明式分组同源 tokenSlots)。 */
-  points: BoardPos[];
-  /** 驿道流光折线(格中心系,与 points 同途经、终点不含槽位偏移),逐段一次性
-   *  下发 CSS 自走(#bv-flow 层,M 首 L 余)。 */
-  flow: BoardPos[];
+  from: number;
+  to: BoardAnchor;
+  /** 固定地图上的步长（含起止槽位），屏幕重排不改变行军节奏。 */
+  distance: number;
   /** 已打出急行令，只有当次行军真正起步的第一格带流光。 */
   marchOrder?: true;
   /** 本段从己城继续前进时，该城实际摸到的牌。 */
@@ -58,8 +56,8 @@ export interface MarchRoll {
 export interface MarchInspection extends MarchRoll {
   walked: number;
   tileIndex: number;
-  /** 从原起点到本次拦检城逐格走过的城心，不含起点。 */
-  approach: readonly BoardPos[];
+  /** 从原起点到本次拦检城实际走过的城格，不含起点。 */
+  approach: readonly number[];
 }
 
 /** 摘要可恢复仍在等答的拦检。权威位置字段在行军结束时才结算。 */
@@ -73,12 +71,12 @@ export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): Marc
     totalSteps: reaction.totalSteps,
     walked: reaction.path.traversed.length,
     tileIndex: reaction.tileIndex,
-    approach: reaction.path.waypoints,
+    approach: reaction.path.traversed.slice(),
   };
 }
 
 type MarchActor = MarchRoll & {
-  origin: BoardPos;
+  origin: number;
   guohao: string;
   colorIndex: number;
   walked: number;
@@ -87,16 +85,14 @@ type MarchActor = MarchRoll & {
 
 export type MarchMoving = MarchActor & {
   stage: "moving";
-  /** 当次掷骰的出发格，拦检续走时仍从这里累计已走步数。 */
-  from: number;
   /** 续行保留上一次拦检之前的路迹，当前段仍由行军会话逐格揭开。 */
-  approach: readonly BoardPos[];
-  departureDraw?: { at: BoardPos; count: number };
+  approach: readonly number[];
+  departureDraw?: { at: number; count: number };
 };
 
 export type MarchArrival = MarchActor & {
   stage: "arrived";
-  lastRoad: [BoardPos, BoardPos];
+  lastRoad: [number, number];
   tileIndex: number;
   cityName: string;
   interceptedBy?: { guohao: string; cardId: string };
@@ -115,10 +111,10 @@ export type MarchTrail = Pick<MarchArrival, "seat" | "origin" | "tileIndex" | "l
   stage: "restored";
 };
 
-export function lastMarchRoad(board: Board, path: MovePath): [BoardPos, BoardPos] {
+export function lastMarchRoad(path: MovePath): [number, number] {
   const { traversed, from, landIndex } = path;
   const before = traversed.length === 1 ? from : traversed[traversed.length - 2];
-  return [board.positionOf(before), board.positionOf(landIndex)];
+  return [before, landIndex];
 }
 
 export type ArrivalContext = Pick<MarchArrival, "seat" | "turn" | "tileIndex">;
@@ -140,7 +136,7 @@ export interface MarchCues {
 /** 行军播出前棋子停留的格与槽位坐标。 */
 export interface MarchStart {
   tileIndex: number;
-  position: BoardPos;
+  offset: BoardPos;
   /** 当前行军段已发到副本、尚未在相应城池亮出的张数。 */
   pendingDraws?: number;
   /** 拦检余段与启程段沿用同一实际回合的行军读数。 */
@@ -210,10 +206,7 @@ export interface CashPresentationEvent {
   kind: "cashDelta" | "supplyRain";
   playerId: string;
   amount: number;
-  /** 棋盘逻辑坐标，提取拍定格。 */
-  x: number;
-  y: number;
-  atTile: number | null;
+  from: BoardAnchor;
   /** 失银随结算发声，进账随铜钱抵达。 */
   sound?: "pay" | CashArrivalCue;
 }
@@ -225,9 +218,6 @@ export type SealSound = "stamp" | "buy" | null;
 export interface SealEvent {
   kind: "sealStamped";
   tileIndex: number;
-  /** 提取时定格城心，视觉上抬由 sink 承担。 */
-  x: number;
-  y: number;
   char: "签" | "筑" | "据" | "驻" | "得";
   /** 缺省朱砂深底，探宝「得」用漆金。 */
   tone?: "gold";
@@ -240,9 +230,8 @@ export interface BankruptcyExitEvent {
   playerId: string;
   guohao: string;
   colorIndex: number;
-  x: number;
-  y: number;
-  capital: (BoardPos & { level: number }) | null;
+  pawn: BoardAnchor;
+  capital: { tileIndex: number; level: number } | null;
 }
 
 export interface TreasureExplorationEvent {
@@ -289,13 +278,13 @@ type PresentationCue =
   | TreasureExplorationEvent
   | SealEvent
   /** 技能施展的金圈，以 skillActivated 的施法者位置为锚点。 */
-  | { kind: "landPulse"; tileIndex: number; x: number; y: number }
+  | { kind: "landPulse"; at: BoardAnchor }
   | DuelSignsEvent
   | BankruptcyExitEvent
   /** 出牌指示线(#281 P2-E,ADR-0010 表现事件流的 UI 侧新事件类型):锦囊/反应锦囊
    *  生效点由事件批直译(#385 event-extract:jinnangAnnounced/jinnangVoided/
    *  reactionAnswered → 本事件),按「使用者 → 各目标」展开为若干段墨线端点
-   *  (棋盘逻辑坐标,提取期按当时牌局状态解析)。播放为同步下发、
+   *  (城格与槽位偏移,提取期按当时牌局状态解析)。播放为同步下发、
    *  CSS 三段(生长 200ms→停 200ms→淡出 300ms)自走,不占编排时长。 */
   | {
       kind: "jinnangPlayed";
@@ -304,7 +293,7 @@ type PresentationCue =
       /** 使用者玩家 id(事件语义信息;线段端点已解析,渲染不再回查)。 */
       playerId: string;
       cardId: string;
-      lines: { x1: number; y1: number; x2: number; y2: number }[];
+      lines: CardLine[];
     }
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened" }
@@ -334,14 +323,12 @@ export type PropertyChangedEvent = Extract<PresentationEvent, { kind: "propertyC
 
 /** 金钱飞行归账事件(#764)的独立类型(FxSink.cashFly 的窄签名用):cashDelta/
  *  supplyRain 进账的直译载荷,present 侧已按「同席位同帧合并总差额」收敛——
- *  sink 只收合并后的单枚(坐标随事件烤定,不变量①同族)。 */
+ *  sink 只收合并后的单枚(锚点随事件定格,不变量①同族)。 */
 export interface CashFlyEvent {
   playerId: string;
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
-  /** 来源锚点(棋盘逻辑坐标,提取拍烤定)。 */
-  x: number;
-  y: number;
+  from: BoardAnchor;
   arrivalCues?: readonly CashArrivalCue[];
 }
 
@@ -402,21 +389,21 @@ export interface FxSink {
   setMarchReadout(readout: MarchReadout): void;
   setCitySettlement(readout: CitySettlementReadout | null): void;
   /** 沙盘显示补给铜钱，金额在右栏读出。 */
-  spawnCoinRain(x: number, y: number): void;
-  /** 朱砂印章(默认立即播放印声);坐标提取拍已烤进事件(qiqian 在到达同步点换算)。
+  spawnCoinRain(at: BoardAnchor): void;
+  /** 朱砂印章(默认立即播放印声);城格在提取时定格（起签在到达同步点定格）。
    *  tone="gold"=漆金印(S7 探宝「得」印)。 */
   stampSeal(event: SealEvent): void;
-  /** 落格金圈一拍(#850 技能施展定音):同步下发 CSS 自走(坐标提取烤好)。 */
-  landPulse(x: number, y: number): void;
+  /** 落格金圈一拍(#850 技能施展定音):同步下发 CSS 自走（锚点随事件定格）。 */
+  landPulse(at: BoardAnchor): void;
   /** 拼点签面(#637,ADR-0030):全屏多签演出整场(幕启→摇→落→判词→渐出),
    *  await 到整幕收口——串行编排保证签面收场后棋盘后效才登场。 */
   showDuelSigns(ev: DuelSignsEvent): Promise<void>;
   showTreasureExploration(ev: TreasureExplorationEvent): void;
   /** 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币),await 到仪式收口。 */
   bankruptCeremony(ev: BankruptcyExitEvent): Promise<void>;
-  /** 出牌指示线(#281 P2-E):一段「使用者→目标」墨线端点(棋盘逻辑坐标),
+  /** 出牌指示线(#281 P2-E):一段「使用者→目标」墨线端点(城格与槽位偏移),
    *  同步下发、CSS 三段自走(生产实现经 fxStore,渲染归 BoardFxLayer 的 #bv-fx 层)。 */
-  spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
+  spawnJinnangLine(line: CardLine): void;
   /** 窥探弹层(#575):viewer-only 一次性演出开关态下发(fxStore.peek,关闭即清);
    *  同步、无编排时长,非 viewer 座位由弹层组件自门。 */
   revealPeek(ev: Extract<PresentationEvent, { kind: "peekRevealed" }>): void;
