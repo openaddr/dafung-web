@@ -64,7 +64,7 @@ _Avoid_: 胜利、卡死、软锁、投降(已废)
 _Avoid_: 官方地图、默认地图(已废)
 
 **关中图**:
-以内置关中城池为题的螺旋环道地图，见[关中图配置](./packages/core/maps/guanzhong.json)。
+城池排满矩形沙盘的**内置地图**。驿道沿横向或纵向连接相邻城池，围成一条闭合环道。见[关中图配置](./packages/core/maps/guanzhong.json)和[排布决策](./docs/adr/0084-guanzhong-24-cities.md)。
 _Avoid_: 小图、缩图(已废)
 
 **选都顺序**:
