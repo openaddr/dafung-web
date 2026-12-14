@@ -10,6 +10,7 @@ import {
   type SeatReplica,
 } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { applyCityDamage } from "@dafung/core/engine/defense";
 import { createDice } from "@dafung/core/engine/dice";
@@ -33,8 +34,10 @@ import guanzhong from "../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
 const CITY = "prop-jinyang";
-const TILE = 1;
-const LATER_CITY = "prop-youzhou";
+const TILE = tileIndexOfProperty(board, CITY);
+const later = board.at(TILE + 1);
+const LATER_CITY = later.propertyId;
+const last = board.at(TILE + 2);
 
 const temporarySkills: TriggerSkill[] = [];
 
@@ -121,7 +124,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
   setDefense(g, 1, CITY, 1);
   grantProperty(g, 1, LATER_CITY, 1);
   setDefense(g, 1, LATER_CITY, 3);
-  grantProperty(g, 2, "prop-liaodong", 1);
+  grantProperty(g, 2, last.propertyId, 1);
   giveJinnang(g, 0, ["火烧连营"]);
   const replica = replicaOf(g, 1);
   const sink = createMemorySink();
@@ -152,7 +155,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
   expect(damage).toMatchObject([
     { propertyId: CITY, impact: "demolished" },
     { propertyId: LATER_CITY, impact: "conquest" },
-    { propertyId: "prop-liaodong", impact: "hit" },
+    { propertyId: last.propertyId, impact: "hit" },
   ]);
   expect(events.filter((event) => event.kind === "fireWallImpact")).toMatchObject([
     { propertyId: LATER_CITY, impact: "conquest" },
@@ -167,7 +170,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
       cash: [{ seat: 0, amount: 5, kind: "damage" }],
     },
     {
-      tileIndex: 2,
+      tileIndex: later.index,
       change: "被攻陷，魏成为新城主 · 扣防 3 点",
       holding: { seat: 0, level: 1, defense: 40 },
       cash: [
@@ -177,7 +180,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
       ],
     },
     {
-      tileIndex: 3,
+      tileIndex: last.index,
       change: "防御 40 → 37 · 扣防 3 点",
       holding: { seat: 2, defense: 37, burning: { marks: 3 } },
       cash: [{ seat: 0, amount: 15, kind: "damage" }],
@@ -202,18 +205,18 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
         group: {
           cities: [
             { strike: { tileIndex: TILE }, loss: { defenseLoss: 1, burning: null } },
-            { strike: { tileIndex: 2 }, loss: { defenseLoss: 3, burning: null } },
-            { strike: { tileIndex: 3 }, loss: { defenseLoss: 3, burning: { marks: 3 } } },
+            { strike: { tileIndex: later.index }, loss: { defenseLoss: 3, burning: null } },
+            { strike: { tileIndex: last.index }, loss: { defenseLoss: 3, burning: { marks: 3 } } },
           ],
         },
       },
     },
     { op: "siege", frame: { stage: "lowered", strike: { tileIndex: TILE } } },
     { op: "siege", frame: { stage: "rebuilt", strike: { tileIndex: TILE } } },
-    { op: "siege", frame: { stage: "vacated", strike: { tileIndex: 2 } } },
+    { op: "siege", frame: { stage: "vacated", strike: { tileIndex: later.index } } },
     { op: "sound", event: "cityConquest" },
-    { op: "announceTile", tileIndex: 2, ownerColorIndex: 0, ownerChanged: true },
-    { op: "siege", frame: { stage: "taken", strike: { tileIndex: 2 } } },
+    { op: "announceTile", tileIndex: later.index, ownerColorIndex: 0, ownerChanged: true },
+    { op: "siege", frame: { stage: "taken", strike: { tileIndex: later.index } } },
     {
       op: "siege",
       frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 305, cashAfter: 10305 }] } },
@@ -416,7 +419,7 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
     },
     {
       kind: "city",
-      tileIndex: 2,
+      tileIndex: later.index,
       holding: { seat: 1, level: 1, defense: 40 },
       cash: [{ seat: 0, amount: 5, kind: "damage" }],
     },

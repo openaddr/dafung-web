@@ -2,7 +2,7 @@
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice, type Dice } from "@dafung/core/engine/dice";
+import { createDice } from "@dafung/core/engine/dice";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
@@ -11,6 +11,7 @@ import {
   armVisitor,
   giveTreasure,
   grantProperty,
+  pinDice,
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
@@ -20,6 +21,8 @@ import { projectGameLog } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { loadMap } from "@dafung/core/engine/board-loader";
+
+import { unownedRoute } from "./city-route";
 
 const MAP = loadMap(guanzhongData);
 
@@ -74,49 +77,15 @@ function prepared(seed?: number, seats?: SeatConfig[]) {
 /** 扩展包现役技能。 */
 const NEW_IDS = ["delongwangshu", "shengougolei", "chubianbujing", "suifeng"] as const;
 
-// ── 行军走廊(关中环位,同 test/reaction-window.test.ts 口径)──
 const AT = (pid: string) => MAP.board.tiles.find((t) => t.propertyId === pid)!.index;
-const START = AT("prop-jieting"); // 街亭 P14:走廊起点
-const LAND = AT("prop-liangzhou"); // 凉州 P16:骰 2 落点
 
-/** 骰子替身(readonly 只挡编译,测试注入走断言,同 reaction-window scriptDice 口径)。 */
-function scriptDice(e: GameEngine, die: number) {
-  const dice: Dice = {
-    roll: () => ({ die }),
-    rollDie: () => die,
-    nextFloat: () => 0.99,
-    getRngState: () => 0,
-    setRngState: () => {},
-  };
-  (e as unknown as { dice: Dice }).dice = dice;
-}
-
-/** 走廊布场:全员让出三格房产、双方都城挪出路径、mover 摆到街亭、置骰。 */
-function marchCorridor(e: GameEngine, moverSeat: number, die: number) {
-  const pathProps = ["prop-jieting", "prop-xianyang", "prop-liangzhou"];
-  for (const p of e.players) {
-    p.properties = p.properties.filter((h) => !pathProps.includes(h.propertyId));
-  }
-  e.players[moverSeat].capitalIndex = AT("prop-changan");
-  for (let i = 0; i < e.players.length; i++) {
-    if (i !== moverSeat) e.players[i].capitalIndex = AT("prop-liaodong");
-  }
-  e.players[moverSeat].position = START;
-  e.turnPhase = "Roll";
-  scriptDice(e, die);
-}
-
-/** 给 seat 一座非都城房产(城主布场;等级不参与本包任一判定)。 */
-function grantCity(e: GameEngine, seat: number, propertyId: string) {
-  e.players[seat].properties.push({
-    burning: null,
-    damageRanking: [],
-    propertyId,
-    group: "a",
-    level: 3,
-    maxLevel: 4,
-    defense: 20,
-  });
+function marchCorridor(e: GameEngine, owner: number, die: number) {
+  const [start, passed, end] = unownedRoute(e, 3);
+  grantProperty(e, owner, passed.propertyId, 3);
+  placePlayer(e, e.activeIndex, start.index);
+  armPhase(e, { turnPhase: "Roll" });
+  pinDice(e, "march", [die]);
+  return end.index;
 }
 
 describe("技能扩展内容包:数据形制(#1145)", () => {
@@ -246,24 +215,22 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
   });
 
   it("深沟高垒:他人途经你城不停留 +20 两(受益人=城主);落点即你城不算;途经他人城不触发", () => {
-    // 命中:骰 2 街亭 → 途经咸阳 → 落凉州(MarchPassedCity 真实派发点)
+    // 掷两步经过技能持有者的城，再停在无主城。
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (moverSeat + 1) % e.players.length;
     e.gainSkill(holderSeat, "shengougolei");
-    marchCorridor(e, moverSeat, 2);
-    grantCity(e, holderSeat, "prop-xianyang");
+    const destination = marchCorridor(e, holderSeat, 2);
     const cash0 = e.players[holderSeat].cash;
     e.rollAndMove();
-    expect(e.players[moverSeat].position).toBe(LAND); // 不停留
+    expect(e.players[moverSeat].position).toBe(destination); // 不停留
     expect(e.players[holderSeat].cash).toBe(cash0 + 20);
     // 不命中一:落点即城主城(骰 1)——落点格引擎不派 MarchPassedCity
     const e2 = prepared();
     const mover2 = e2.players.indexOf(e2.activePlayer);
     const holder2 = (mover2 + 1) % e2.players.length;
     e2.gainSkill(holder2, "shengougolei");
-    marchCorridor(e2, mover2, 1);
-    grantCity(e2, holder2, "prop-xianyang");
+    marchCorridor(e2, holder2, 1);
     const cash2 = e2.players[holder2].cash;
     e2.rollAndMove();
     expect(e2.players[holder2].cash).toBe(cash2);
@@ -273,8 +240,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const holder3 = (mover3 + 1) % 3;
     const third3 = (mover3 + 2) % 3;
     e3.gainSkill(holder3, "shengougolei");
-    marchCorridor(e3, mover3, 2);
-    grantCity(e3, third3, "prop-xianyang");
+    marchCorridor(e3, third3, 2);
     const cash3 = e3.players[holder3].cash;
     e3.rollAndMove();
     expect(e3.players[holder3].cash).toBe(cash3);

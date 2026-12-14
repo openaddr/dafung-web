@@ -8,7 +8,7 @@
 // 屏幕级拼点签面经演出桥挂载(DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi
 // 模块桥——签面 overlay 自行 append 到 body,ADR-0030)。
 // #764:屏幕级再添两件(经 body portal 出 .board-area 的 overflow 裁切与几何让位,
-// 坐标换算只在起飞拍做一次——飞行全程 450ms 级,中途布局变化不重定向):
+// 重排时只更新飞行弧线，保持原铜钱和归账回调):
 //   ① 出牌窗聚光(开关态 fxStore.spotlight,HandRack 窗态选中挂摘);
 //   ② 金钱飞行归账(fxStore.cashFlies,进账铜钱从来源棋子格飞向席位格,抵达 bump)。
 import { Fragment, memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
@@ -17,9 +17,21 @@ import { playerColor, rgba, Theme } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "@app/screens/game/testids";
+import {
+  anchorPosition,
+  observeBoardViewport,
+  type BoardLayout,
+  type CityCenters,
+} from "@app/components/board/board-viewport";
 import { BoardHost } from "@app/components/board/boardHost";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
-import { cardAimOf, strikeFrames, type CardAim, type StrikeFrame } from "./city-strike";
+import {
+  cardAimOf,
+  strikeFrames,
+  type CardAim,
+  type CardLine,
+  type StrikeFrame,
+} from "./city-strike";
 import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikeApproach } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
@@ -183,7 +195,10 @@ function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenk
   return { ref, box, sealScale };
 }
 
-function Seal({ seal }: { seal: SealFx }) {
+const SEAL_LIFT_PX = 20;
+
+function Seal({ seal, centers }: { seal: SealFx; centers: CityCenters }) {
+  const { x, y } = centers[seal.tileIndex];
   const shape = POINT_MOTION.seal;
   const glyph = useGlyphBox(seal.char, shape.fontSize, "title");
   const local =
@@ -201,7 +216,10 @@ function Seal({ seal }: { seal: SealFx }) {
     local &&
     glyph.sealScale != null &&
     rotatingScaleBox(
-      expandEffectBox({ ...local, x: local.x + seal.x, y: local.y + seal.y }, shape.stroke / 2),
+      expandEffectBox(
+        { ...local, x: local.x + x, y: local.y + y - SEAL_LIFT_PX },
+        shape.stroke / 2,
+      ),
       glyph.sealScale,
     );
   const visible = Boolean(box);
@@ -230,7 +248,7 @@ function Seal({ seal }: { seal: SealFx }) {
       </svg>
       {box && (
         <FxViewport box={box} style={style}>
-          <g transform={`translate(${seal.x} ${seal.y})`}>
+          <g transform={`translate(${x} ${y - SEAL_LIFT_PX})`}>
             <g
               className={`fx-svg-seal${seal.tone === "gold" ? " fx-svg-seal-gold" : ""}`}
               data-aligned={aligned || undefined}
@@ -263,10 +281,16 @@ function Seal({ seal }: { seal: SealFx }) {
 const jline = LINE_PAINT.jinnang;
 const CITY_RING_RADIUS = 151;
 const RING_STROKE = 8;
-type CardLine = CardAim["lines"][number];
+type ProjectedLine = Parameters<typeof jinnangEffectBox>[0];
+
+function projectLine(centers: CityCenters, { from, to }: CardLine): ProjectedLine {
+  const start = anchorPosition(centers, from);
+  const end = anchorPosition(centers, to);
+  return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+}
 
 /** 起止位置始终取公告，墨线让开棋面和城匾。同格两棋之间留出一小段可辨方向的笔画。 */
-function lineBetween(line: CardLine, start: number, end: number): CardLine {
+function lineBetween(line: ProjectedLine, start: number, end: number): ProjectedLine {
   const { x1, y1, x2, y2 } = line;
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -283,7 +307,7 @@ function JinnangLine({
   waitMs = 0,
   entering = false,
 }: {
-  line: CardLine;
+  line: ProjectedLine;
   mode: "pending" | "strike" | "trace" | "transient";
   growMs: number;
   waitMs?: number;
@@ -342,6 +366,7 @@ function AimRing({ x, y, radius, stage }: { x: number; y: number; radius: number
 
 /** 首拍亮棋，待定虚线跨环保留。终判收线或改实线，落定后只留上一组起止。 */
 function CardDirection({
+  centers,
   aim,
   current,
   frame,
@@ -349,6 +374,7 @@ function CardDirection({
   fireWall,
   spreadMs,
 }: {
+  centers: CityCenters;
   aim: CardAim;
   current: PublicCardsFx | null;
   frame: StrikeFrame | null;
@@ -373,9 +399,14 @@ function CardDirection({
       : 0;
   return (
     <>
-      <AimRing {...aim.from} radius={aim.radius + RING_STROKE} stage={starting ? "source" : mode} />
+      <AimRing
+        {...anchorPosition(centers, aim.from)}
+        radius={aim.radius + RING_STROKE}
+        stage={starting ? "source" : mode}
+      />
       {!starting &&
-        aim.lines.map((line, index) => {
+        aim.lines.map((anchors, index) => {
+          const line = projectLine(centers, anchors);
           const radius =
             aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
           return (
@@ -406,15 +437,17 @@ function CardDirection({
 export const BoardFxLayer = memo(function BoardFxLayer({
   svgRef,
   board,
+  layout,
   cities,
   fireTiles,
 }: {
   cities: readonly CityScene[];
   fireTiles: readonly number[];
   svgRef: React.RefObject<SVGSVGElement | null>;
-  /** 底板数据(易主流光按 tileIndex 查世界落位;架构体检 B 批出底板)。 */
+  layout: BoardLayout;
   board: import("@dafung/core/engine/board").Board;
 }) {
+  const { centers } = layout;
   const coinRains = useFxStore((s) => s.coinRains);
   const seals = useFxStore((s) => s.seals);
   // 牌与指示线一起让位给新窗，包括播放器还未追上的时段。
@@ -473,42 +506,45 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </radialGradient>
         </defs>
       </svg>
-      {coinRains.map(({ id, x, y, coinScatter }) => (
-        <Coins key={id} x={x} y={y} scatter={coinScatter} burst={false} />
+      {coinRains.map(({ id, at, coinScatter }) => (
+        <Coins key={id} {...anchorPosition(centers, at)} scatter={coinScatter} burst={false} />
       ))}
       {/* 技能施展金圈(#850,landPulse 通道唯一生产者;S7 落格定音原产者随 #826 退役)。
           #849 棒3:keyframe 只管形,
           全长 FX.pulseRingMs 内联注入(随 e2e/追帧通道缩放,清理窗 landPulseMs 同源) */}
-      {pulses.map((p) => (
-        <FxViewport
-          key={p.id}
-          box={pointCircleBox(
-            p.x,
-            p.y,
-            (pulse.radius + pulse.stroke / 2 + pulse.shadowBlur * 3) * pulse.peakScale,
-          )}
-          style={
-            {
-              "--fx-pulse-stroke": pulse.stroke,
-              "--fx-pulse-shadow-blur": pulse.shadowBlur + "px",
-              "--fx-pulse-start-scale": pulse.startScale,
-              "--fx-pulse-peak-scale": pulse.peakScale,
-            } as CSSProperties
-          }
-        >
-          <circle
-            className="fx-svg-pulse"
-            cx={p.x}
-            cy={p.y}
-            r={pulse.radius}
-            style={{ animationDuration: `${FX.pulseRingMs}ms` }}
-          />
-        </FxViewport>
-      ))}
+      {pulses.map(({ id, at }) => {
+        const { x, y } = anchorPosition(centers, at);
+        return (
+          <FxViewport
+            key={id}
+            box={pointCircleBox(
+              x,
+              y,
+              (pulse.radius + pulse.stroke / 2 + pulse.shadowBlur * 3) * pulse.peakScale,
+            )}
+            style={
+              {
+                "--fx-pulse-stroke": pulse.stroke,
+                "--fx-pulse-shadow-blur": pulse.shadowBlur + "px",
+                "--fx-pulse-start-scale": pulse.startScale,
+                "--fx-pulse-peak-scale": pulse.peakScale,
+              } as CSSProperties
+            }
+          >
+            <circle
+              className="fx-svg-pulse"
+              cx={x}
+              cy={y}
+              r={pulse.radius}
+              style={{ animationDuration: `${FX.pulseRingMs}ms` }}
+            />
+          </FxViewport>
+        );
+      })}
       {/* 朱砂印章(漆金档见 .fx-svg-seal-gold):坐标即逻辑坐标。#849 棒3:双动画
           各自时长(FX.sealSlamMs/sealLingerMs)按列表序逗号内联注入 */}
       {seals.map((s) => (
-        <Seal key={s.id} seal={s} />
+        <Seal key={s.id} seal={s} centers={centers} />
       ))}
       {/* 易主流光(架构体检 B 批出底板):铭牌顶缘横穿流光一次——原 Tile 内 SVG 线的
           逐帧动画在底板栅格空间重绘城区,现 mini-svg 挂 fx 宿主(合成层隔离)。
@@ -516,12 +552,12 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           内联(null=回无主转金),动画时长走 fx.css --dur-fx/2 token,TTL=ownFlashMs。 */}
       {ownFlashes.map((f) => {
         // 严格 loadMap 下 tileIndex 必在册(#826 全城池制),查无=上游 bug,直接炸
-        const t = board.tiles[f.tileIndex]!;
+        const center = centers[f.tileIndex];
         const start = {
-          x: t.position.x - own.halfLength * TILE_SCALE,
-          y: t.position.y + own.y * TILE_SCALE,
+          x: center.x - own.halfLength * TILE_SCALE,
+          y: center.y + own.y * TILE_SCALE,
         };
-        const end = { x: t.position.x + own.halfLength * TILE_SCALE, y: start.y };
+        const end = { x: center.x + own.halfLength * TILE_SCALE, y: start.y };
         return (
           <FxViewport key={f.id} box={pathEffectBox([start, end], (own.stroke * TILE_SCALE) / 2)}>
             <line
@@ -541,36 +577,38 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </FxViewport>
         );
       })}
-      <BankruptcyExit board={board} />
+      <BankruptcyExit layout={layout} />
       {/* 破产仪式(S7):铭牌墨渍晕开 + 铜钱撒落(8–12 枚一次性径向抛散)。
           #885 时长收口:墨渍全长 FX.inkBloomMs 内联注入(清理窗 inkBlotMs 同通道);
           撒币错拍步长 FX.coinStaggerMs(c%4 三步封顶,随通道缩放)。 */}
-      {inkBlots.map((b) => (
-        <FxViewport
-          key={b.id}
-          box={pointCircleBox(b.x, b.y, ink.radius * ink.peakScale)}
-          style={
-            {
-              "--fx-ink-start-scale": ink.startScale,
-              "--fx-ink-peak-scale": ink.peakScale,
-            } as CSSProperties
-          }
-        >
-          <circle
-            className="fx-svg-inkblot"
-            cx={b.x}
-            cy={b.y}
-            r={ink.radius}
-            fill="url(#fx-ink-grad)"
-            style={{ animationDuration: `${FX.inkBloomMs}ms` }}
-          />
-        </FxViewport>
-      ))}
+      {inkBlots.map(({ id, at }) => {
+        const { x, y } = anchorPosition(centers, at);
+        return (
+          <FxViewport
+            key={id}
+            box={pointCircleBox(x, y, ink.radius * ink.peakScale)}
+            style={
+              {
+                "--fx-ink-start-scale": ink.startScale,
+                "--fx-ink-peak-scale": ink.peakScale,
+              } as CSSProperties
+            }
+          >
+            <circle
+              className="fx-svg-inkblot"
+              cx={x}
+              cy={y}
+              r={ink.radius}
+              fill="url(#fx-ink-grad)"
+              style={{ animationDuration: `${FX.inkBloomMs}ms` }}
+            />
+          </FxViewport>
+        );
+      })}
       {coinBursts.map((b) => (
         <Coins
           key={b.id}
-          x={b.x}
-          y={b.y}
+          {...anchorPosition(centers, b.at)}
           scatter={b.scatter.slice(0, COIN_BURST_MAX)}
           burst={true}
         />
@@ -578,6 +616,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       {/* 活窗先于在播牌面到达时，城主已可应答。原牌尚未落线前不抢先闪出整条驿道。 */}
       {fireTiles.length > 0 && queued?.enter !== "root" && (frame === null || strike !== null) && (
         <FireWall
+          centers={centers}
           cities={cities}
           tiles={fireTiles}
           pending={pending}
@@ -592,6 +631,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               ? `root-${table.rootSeq}`
               : current?.id
           }
+          centers={centers}
           aim={aim}
           frame={frame}
           current={current}
@@ -601,11 +641,16 @@ export const BoardFxLayer = memo(function BoardFxLayer({
         />
       )}
       {lines.map(({ id, ...line }) => (
-        <JinnangLine key={id} line={line} mode="transient" growMs={FX.jinnangLineMs} />
+        <JinnangLine
+          key={id}
+          line={projectLine(centers, line)}
+          mode="transient"
+          growMs={FX.jinnangLineMs}
+        />
       ))}
       {frame &&
         hits.map((city) => {
-          const { tileIndex, to } = city.strike;
+          const { tileIndex } = city.strike;
           const focus =
             !frame.group ||
             (city.strike === frame.strike &&
@@ -616,7 +661,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
             <Fragment key={tileIndex}>
               {fireTiles.length === 0 && (
                 <AimRing
-                  {...to}
+                  {...centers[tileIndex]}
                   radius={CITY_RING_RADIUS}
                   stage={pending ? "pending" : city.stage}
                 />
@@ -624,10 +669,16 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               {city.stage === "target" &&
                 !city.aligned &&
                 (table?.stage === "played" || table?.stage === "restored") && (
-                  <CityStrikeApproach strike={city.strike} />
+                  <CityStrikeApproach strike={city.strike} centers={centers} />
                 )}
               {city.loss && (
-                <CityStrikeMark frame={city} loss={city.loss} cities={cities} focus={focus} />
+                <CityStrikeMark
+                  layout={layout}
+                  frame={city}
+                  loss={city.loss}
+                  cities={cities}
+                  focus={focus}
+                />
               )}
             </Fragment>
           );
@@ -636,11 +687,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   );
 });
 
-/** 棋盘逻辑坐标 → 屏幕像素(起飞拍一次性换算,旧 getScreenCTM 方案#764 复用):
+/** 显示城心 → 屏幕像素(起飞与重排时换算):
  *  矩阵换算自带 preserveAspectRatio letterboxing 与现行取景,比手拆 viewBox 稳。 */
-function boardToScreen(x: number, y: number): { x: number; y: number } {
-  const svg = document.getElementById("board") as SVGSVGElement | null;
-  if (!svg) throw new Error("cash-fly:#board 不在文档(对局屏接线 bug)");
+function boardToScreen(svg: SVGSVGElement, x: number, y: number): { x: number; y: number } {
   const ctm = svg.getScreenCTM();
   if (!ctm) throw new Error("cash-fly:#board getScreenCTM 不可用");
   const p = new DOMPoint(x, y).matrixTransform(ctm);
@@ -651,42 +700,59 @@ function boardToScreen(x: number, y: number): { x: number; y: number } {
  *  沿上抛二次贝塞尔弧飞(FX.cashFlyMs 内联注入时长,DuelSignsOverlay 同法);
  *  抵达拍(animationend)席位现金数字 bump 一拍 + 自摘。渲染走 store→React,
  *  零直改 DOM(铜钱本体);bump 是对既有 testid span 的类挂摘,见 seat-cash.ts。 */
-function FlyCoin({ fly }: { fly: CashFlyFx }) {
+function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   const snap = useGameStore((s) => s.snapshot);
   // 快照缺位 = 对局屏接线 bug(本件只在对局屏挂载),炸出不兜底(零兜底)。
   if (snap == null) throw new Error("cash-fly:快照缺位(接线 bug)");
   const seat = snap.players.findIndex((p) => p.id === fly.playerId);
   // 收账玩家不在快照 = 提取/投影接线 bug,炸出不兜底(零兜底)。
   if (seat < 0) throw new Error(`cash-fly:收账玩家 ${fly.playerId} 不在快照(接线 bug)`);
-  const [geo, setGeo] = useState<{ path: string; ms: number } | null>(null);
+  const [duration] = useState(() => FX.cashFlyMs);
+  const [path, setPath] = useState<string | null>(null);
   useLayoutEffect(() => {
-    const from = boardToScreen(fly.x, fly.y);
-    const el = document.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
-    if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
-    const r = el.getBoundingClientRect();
-    const x1 = r.left + r.width / 2;
-    const y1 = r.top + r.height / 2;
-    // 控制点 = 线段中点沿法线上抛:弧顶朝上(法线取 y 分量向上的一支),抬升量随
-    // 距离收窄(近飞浅弧、远飞高抛,上限 90px 不出屏)。棋盘格与席位格几何上恒不
-    // 重合,长度为零无防御分支(零兜底:真到了就是布局 bug,NaN 会当场炸出)。
-    const dx = x1 - from.x;
-    const dy = y1 - from.y;
-    const len = Math.hypot(dx, dy);
-    const lift = Math.min(90, 40 + len * 0.18);
-    let nx = -dy / len;
-    let ny = dx / len;
-    if (ny > 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-    const cx = (from.x + x1) / 2 + nx * lift;
-    const cy = (from.y + y1) / 2 + ny * lift;
-    setGeo({
-      path: `path('M ${from.x} ${from.y} Q ${cx} ${cy} ${x1} ${y1}')`,
-      ms: FX.cashFlyMs,
-    });
-  }, [fly.id, fly.x, fly.y, seat]);
-  if (!geo) return null;
+    const svg = document.getElementById("board") as SVGSVGElement | null;
+    if (!svg) throw new Error("cash-fly:#board 不在文档(对局屏接线 bug)");
+    const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`);
+    if (!rail) throw new Error("cash-fly:席位条不在文档(对局屏接线 bug)");
+    const { x, y } = anchorPosition(centers, fly.from);
+    const place = () => {
+      const from = boardToScreen(svg, x, y);
+      const el = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
+      if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
+      const r = el.getBoundingClientRect();
+      const x1 = r.left + r.width / 2;
+      const y1 = r.top + r.height / 2;
+      // 控制点 = 线段中点沿法线上抛:弧顶朝上(法线取 y 分量向上的一支),抬升量随
+      // 距离收窄(近飞浅弧、远飞高抛,上限 90px 不出屏)。棋盘格与席位格几何上恒不
+      // 重合,长度为零无防御分支(零兜底:真到了就是布局 bug,NaN 会当场炸出)。
+      const dx = x1 - from.x;
+      const dy = y1 - from.y;
+      const len = Math.hypot(dx, dy);
+      const lift = Math.min(90, 40 + len * 0.18);
+      let nx = -dy / len;
+      let ny = dx / len;
+      if (ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const cx = (from.x + x1) / 2 + nx * lift;
+      const cy = (from.y + y1) / 2 + ny * lift;
+      setPath(`path('M ${from.x} ${from.y} Q ${cx} ${cy} ${x1} ${y1}')`);
+    };
+    place();
+    // 安全区换边和席位条横滑都可能只改变屏幕坐标。只换弧线，沿用在途进度和归账回调。
+    const stop = observeBoardViewport(svg, place);
+    window.addEventListener("dafung-safe-area", place);
+    window.addEventListener("resize", place);
+    rail.addEventListener("scroll", place);
+    return () => {
+      stop();
+      window.removeEventListener("dafung-safe-area", place);
+      window.removeEventListener("resize", place);
+      rail.removeEventListener("scroll", place);
+    };
+  }, [fly.from, centers, seat]);
+  if (!path) return null;
   return (
     /* 盒 24→28(#1140):halo 底圈(烤形,同 Coin)外沿 r14 须在 viewBox 内 */
     <svg
@@ -699,8 +765,8 @@ function FlyCoin({ fly }: { fly: CashFlyFx }) {
       aria-hidden="true"
       style={{
         ...COIN_STYLE,
-        offsetPath: geo.path,
-        animationDuration: `${geo.ms}ms`,
+        offsetPath: path,
+        animationDuration: `${duration}ms`,
       }}
       onAnimationEnd={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -721,14 +787,14 @@ function FlyCoin({ fly }: { fly: CashFlyFx }) {
   );
 }
 
-/** 屏幕级特效覆盖层(GameScreen 挂在 board-wrap 内):拼点签面演出桥
+/** 屏幕级特效覆盖层(与 BoardView 同拍挂在 board-wrap 内):拼点签面演出桥
  *  (DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi 模块桥——签面
  *  overlay 自行 append 到 body,ADR-0030)。#732 起回合横幅/都城停条带已迁
  *  顶中知会横幅槽(NoticeBanner),本层不再渲染知会件。
  *  #764:聚光层 + 金钱飞行归账经 body portal 出 .board-area(overflow:hidden
  *  裁切与右缘 104px 让位都会剪掉飞往席位格的铜钱;z 序:聚光 z-3 压盘面、让位
  *  席位/手牌/动作条,铜钱 z-8 全程可见)。 */
-export function FxLayer() {
+export function FxLayer({ centers }: { centers: CityCenters }) {
   const cashFlies = useFxStore((s) => s.cashFlies);
   const spotlight = useFxStore((s) => s.spotlight);
   const reduced = usePrefersReducedMotion();
@@ -748,7 +814,7 @@ export function FxLayer() {
           {/* 出牌窗聚光(#764):常驻 DOM 开关态(fx-spotlight.on),opacity 过渡
               --dur-med;reduced-motion 由 app.css M-4 兜层压瞬时=直切。 */}
           <div className={"fx-spotlight" + (spotlight ? " on" : "")} data-fx-spotlight="" />
-          {!reduced && cashFlies.map((f) => <FlyCoin key={f.id} fly={f} />)}
+          {!reduced && cashFlies.map((f) => <FlyCoin key={f.id} fly={f} centers={centers} />)}
         </>,
         document.body,
       )}

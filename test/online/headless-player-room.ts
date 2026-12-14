@@ -77,9 +77,9 @@ export async function startProductionRoomServer(options?: { botStepMs: number })
 }
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
-export async function openHeadlessTestRoom(
+export async function openHeadlessTestRoom<Scenario = void>(
   guestHand: string[] = [],
-  prepare?: (engine: GameEngine) => void,
+  prepare?: (engine: GameEngine) => Scenario,
   options?: Pick<RoomRegistryOptions, "decisionTimeoutMs" | "retentionWindowMs">,
 ) {
   const directory = mkdtempSync(join(tmpdir(), "dafung-headless-"));
@@ -130,7 +130,7 @@ export async function openHeadlessTestRoom(
   giveJinnang(engine, 1, guestHand);
   giveJinnang(engine, 2, []);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  prepare?.(engine);
+  const scenario = prepare?.(engine);
 
   let holdReceipt: ((result: SubmissionResultMsg) => void) | null = null;
   let connections = new SeatConnections(registry);
@@ -186,6 +186,7 @@ export async function openHeadlessTestRoom(
   };
   return {
     id,
+    scenario,
     now,
     wsUrl,
     joinReply: (seat: number) => ({

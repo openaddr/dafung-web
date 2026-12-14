@@ -2,6 +2,7 @@
 //   提取器(event-extract.ts,#385 起事件批直译)→ PresentationEvent[] → present()(how to play)→ FxSink。
 // 掷骰、行军和落地读数在右栏依次更新。地图保留棋子移动、指示线和图形标记。
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
+import type { BoardAnchor } from "@app/components/board/board-viewport";
 import type { MovePath } from "@dafung/core/engine/board";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { finalStrikeFrame } from "./city-strike";
@@ -59,7 +60,7 @@ export function dismissInFlightPresentation(snap?: {
 }
 
 // ─────────────────────── 播放器 ───────────────────────
-type CashFlights = Map<string, { amount: number; x: number; y: number; cues: Set<CashArrivalCue> }>;
+type CashFlights = Map<string, { amount: number; from: BoardAnchor; cues: Set<CashArrivalCue> }>;
 
 /** 播放一组表现事件:串行 await,顺序 = 数组顺序。所有外设经 FxSink 驱动
  *  (生产 = createEngineSink 单例组装;测试 = createMemorySink 录制)。
@@ -382,7 +383,10 @@ export async function present(
           // 同一座城各席同拍起飞。抵达事件可能分开派发，收齐后再一起揭晓和发声。
           await Promise.all(
             payment.rewards.map(({ playerId, amount }) =>
-              sink.cashFly({ playerId, ...strike.to, amount }, strikeSignal),
+              sink.cashFly(
+                { playerId, from: { tileIndex: strike.tileIndex }, amount },
+                strikeSignal,
+              ),
             ),
           );
           if (!strikeCurrent()) break;
@@ -422,7 +426,7 @@ export async function present(
         }
         if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
-          depart({ cityDraw, flow }) {
+          depart({ cityDraw, from }) {
             if (cityDraw === undefined || !canPlay()) return;
             const { audible, ...draw } = cityDraw;
             if (audible) playMarchDraw();
@@ -430,7 +434,7 @@ export async function present(
             readout = {
               ...readout,
               passedDraws: [...readout.passedDraws, draw],
-              departureDraw: { at: flow[0], count: draw.count },
+              departureDraw: { at: from, count: draw.count },
             };
             sink.setMarchReadout(readout);
           },
@@ -543,13 +547,13 @@ export async function present(
       }
       case "cashDelta":
       case "supplyRain": {
-        const { playerId, x, y, amount, sound } = ev;
+        const { playerId, from, amount, sound } = ev;
         const supply = ev.kind === "supplyRain";
         // 卖家交割及紧接的收支各自归账，抵达才接下一笔。查阅或操作时直接对齐。
         if (sound && sound !== "pay" && sound.sellerCash) {
           flushFlies(deferSync);
           if (!strikeSignal.aborted)
-            await sink.cashFly({ playerId, x, y, amount, arrivalCues: [sound] }, strikeSignal);
+            await sink.cashFly({ playerId, from, amount, arrivalCues: [sound] }, strikeSignal);
           break;
         }
         if (sound && sound !== "pay" && sound.levy) {
@@ -558,7 +562,7 @@ export async function present(
             if (strikeSignal.aborted) return;
             const card = useFxStore.getState().publicCards;
             const arrival = sink.cashFly(
-              { playerId, x, y, amount, arrivalCues: [sound] },
+              { playerId, from, amount, arrivalCues: [sound] },
               strikeSignal,
             );
             if (arrival && card && directLevy(card.table)) publicCardsTiming.levyArrival = arrival;
@@ -590,13 +594,13 @@ export async function present(
                     (event.kind === "strikeResult" && event.loss?.origin === "burning"),
                 ))
           ) {
-            sink.spawnCoinRain(x, y);
-            await sink.cashFly({ playerId, x, y, amount, arrivalCues: [sound] }, strikeSignal);
+            sink.spawnCoinRain(from);
+            await sink.cashFly({ playerId, from, amount, arrivalCues: [sound] }, strikeSignal);
             break;
           }
         }
         const spawn = () => {
-          if (supply) sink.spawnCoinRain(x, y);
+          if (supply) sink.spawnCoinRain(from);
           if (sound === "pay") sink.playSound(sound);
         };
         if (deferSync) deferred.push(spawn);
@@ -606,7 +610,7 @@ export async function present(
           const cues = pend?.cues ?? new Set<CashArrivalCue>();
           if (sound !== undefined && sound !== "pay") cues.add(sound);
           // 合并枚沿用最后一笔进账的来源坐标，各结算的身份保留到实际抵达时再合并发声。
-          flyPend.set(playerId, { x, y, amount: (pend?.amount ?? 0) + amount, cues });
+          flyPend.set(playerId, { from, amount: (pend?.amount ?? 0) + amount, cues });
         }
         if (supply || skill) flushFlies(deferSync);
         break;
@@ -625,7 +629,7 @@ export async function present(
         break;
       case "landPulse":
         // 落格定音(S7):金圈一拍,同步下发 CSS 自走(坐标提取烤好)。
-        sink.landPulse(ev.x, ev.y);
+        sink.landPulse(ev.at);
         break;
       case "duelSigns": {
         // 拼点签面(#637,ADR-0030):全屏多签演出整场,await 到收口——串行编排
@@ -668,7 +672,7 @@ export async function present(
         const dispatchLines = () => {
           if (owner !== useFxStore.getState().publicCards || owner?.table.stage === "voided")
             return;
-          for (const l of ev.lines) sink.spawnJinnangLine(l.x1, l.y1, l.x2, l.y2);
+          for (const line of ev.lines) sink.spawnJinnangLine(line);
         };
         if (ev.counter) {
           if (prefersReducedMotion()) break;

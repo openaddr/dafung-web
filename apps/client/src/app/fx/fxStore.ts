@@ -1,9 +1,8 @@
 // 瞬时表现的事件队列(zustand):浮动金额 / 驻跸知会 / 朱砂印章 / 行军接管集。
 // 设计:与 gameStore 分开——gameStore 是引擎快照真源,本 store 只装"一次性、
 // 自动过期"的表现事件(带自增 id + 超时自清),FxLayer 订阅渲染。
-// 坐标统一存「棋盘逻辑坐标」(SVG viewBox 系),由 FxLayer 在渲染时换算成
-// 容器像素(对照旧 svgCoordHelpers.getScreenCTM 方案)——pan/zoom 后下一次
-// 重渲还能自动对位,编排侧(控制器/行军)无需关心屏幕坐标。
+// 表现事件保留提取时的城格与偏移，屏幕投影随沙盘城心变化。
+import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -22,6 +21,7 @@ import type {
 } from "./presentation";
 import {
   finalStrikeFrame,
+  type CardLine,
   type CityIncome,
   type StrikeGroup,
   type StrikeLoss,
@@ -51,8 +51,7 @@ function burstCoinScatter(count: number): Array<{ dx: number; dy: number }> {
 
 interface CoinRainFx {
   id: number;
-  x: number;
-  y: number;
+  at: BoardAnchor;
   coinScatter: ReadonlyArray<{ dx: number; dy: number }>;
 }
 
@@ -85,23 +84,20 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 /** 金圈一拍(#850 技能施展定音;S7 落格定音原产者已随 #826 退役,通道转正给施法):一拍即散。 */
 export interface PulseFx {
   id: number;
-  x: number;
-  y: number;
+  at: BoardAnchor;
 }
 
 /** 铭牌墨渍(S7 破产仪式第二拍):径向晕开即散。 */
 export interface InkBlotFx {
   id: number;
-  x: number;
-  y: number;
+  at: BoardAnchor;
 }
 
 /** 铜钱撒落(S7 破产仪式第三拍):count 枚一次性径向抛撒(≠补给铜钱雨的定数 6)。
  *  scatter = 每枚落点(spawn 拍烤死,归产线固定，避免重绘抽新落点)。 */
 export interface CoinBurstFx {
   id: number;
-  x: number;
-  y: number;
+  at: BoardAnchor;
   count: number;
   scatter: ReadonlyArray<{ dx: number; dy: number }>;
 }
@@ -115,9 +111,7 @@ export interface CashFlyFx {
   playerId: string;
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
-  /** 来源锚点(棋盘逻辑坐标,cashDelta/supplyRain 事件自带,提取拍烤定)。 */
-  x: number;
-  y: number;
+  from: BoardAnchor;
   /** 音效随铜钱存活，动画抵达后才执行。 */
   onArrival?: () => void;
 }
@@ -128,13 +122,9 @@ type VictoryPresentation =
   | { phase: "celebrating"; gameId: string; playTheme: (() => void) | null };
 
 /** 出牌指示线(#281 P2-E):「使用者 token → 目标 token」水墨墨线的两个端点
- *  (棋盘逻辑坐标,提取期已按当时牌局状态解析)。 */
-export interface JinnangLineFx {
+ *  (城格与槽位偏移在提取时按当时牌局状态定格)。 */
+export interface JinnangLineFx extends CardLine {
   id: number;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
 }
 
 /** 窥探弹层(#575,军情密探即时窥探):viewer-only 一次性演出的开关态——被窥者
@@ -163,7 +153,7 @@ export interface TileAnnounce {
 }
 
 /** 易主流光件(架构体检 B 批出底板):铭牌顶缘横穿流光,世界坐标在 FxLayer 按
- *  board.tiles 查表落位(tileIndex 单源,流光几何走 fx.css 类,stroke 色随件内联)。 */
+ *  显示城心查表落位(tileIndex 单源,流光几何走 fx.css 类,stroke 色随件内联)。 */
 export interface OwnFlashFx {
   id: number;
   tileIndex: number;
@@ -260,9 +250,9 @@ interface FxState {
   /** 实时终局尚未宣判的各轮签面，签面、顶栏和播报共用。 */
   pendingDuels: readonly DuelSignsEvent[];
 
-  spawnCoinRain(x: number, y: number): void;
+  spawnCoinRain(at: BoardAnchor): void;
   stampSeal(seal: Omit<SealFx, "id" | "lingerMs" | "aligned">): void;
-  spawnJinnangLine(x1: number, y1: number, x2: number, y2: number): void;
+  spawnJinnangLine(line: CardLine): void;
   /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
    *  入参=表现事件减 id(整件透传,含 cardId 题名锚,#1067)。 */
   revealPeek(ev: Omit<PeekFx, "id">): void;
@@ -272,19 +262,13 @@ interface FxState {
   alignTreasureExploration(source: "event" | "snapshot"): void;
   dismissTreasureExploration(): void;
   /** 金圈一拍(技能施展定音,#850)。 */
-  spawnPulse(x: number, y: number): void;
+  spawnPulse(at: BoardAnchor): void;
   /** 破产仪式墨渍晕开(S7)。 */
-  spawnInkBlot(x: number, y: number): void;
+  spawnInkBlot(at: BoardAnchor): void;
   /** 破产仪式铜钱撒落(S7)。 */
-  spawnCoinBurst(x: number, y: number, count: number): void;
+  spawnCoinBurst(at: BoardAnchor, count: number): void;
   /** 金钱飞行归账(#764):下发一枚在途铜钱(进账;合并已在 present 侧完成)。 */
-  spawnCashFly(
-    playerId: string,
-    amount: number,
-    x: number,
-    y: number,
-    onArrival?: () => void,
-  ): void;
+  spawnCashFly(playerId: string, amount: number, from: BoardAnchor, onArrival?: () => void): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
   /** 出牌窗聚光(#764):开关态(HandRack 窗态选中挂摘;unmount 兜摘由调用方负责)。 */
@@ -575,10 +559,10 @@ export const useFxStore = create<FxState>()(
         set({ publicCards: null, jinnangLines: [] });
     },
 
-    spawnCoinRain(x, y) {
+    spawnCoinRain(at) {
       const id = nextId++;
       const coinScatter = supplyCoinScatter();
-      set((s) => ({ coinRains: [...s.coinRains, { id, x, y, coinScatter }] }));
+      set((s) => ({ coinRains: [...s.coinRains, { id, at, coinScatter }] }));
       expireAfter(() => {
         set((s) => ({ coinRains: s.coinRains.filter((rain) => rain.id !== id) }));
       }, FX.coinRainMs);
@@ -646,28 +630,28 @@ export const useFxStore = create<FxState>()(
       }, CITY_STRIKE.feedbackMs);
     },
 
-    spawnPulse(x, y) {
+    spawnPulse(at) {
       const id = nextId++;
-      set((s) => ({ pulses: [...s.pulses, { id, x, y }] }));
+      set((s) => ({ pulses: [...s.pulses, { id, at }] }));
       expireAfter(
         () => set((s) => ({ pulses: s.pulses.filter((p) => p.id !== id) })),
         FX.landPulseMs,
       );
     },
 
-    spawnInkBlot(x, y) {
+    spawnInkBlot(at) {
       const id = nextId++;
-      set((s) => ({ inkBlots: [...s.inkBlots, { id, x, y }] }));
+      set((s) => ({ inkBlots: [...s.inkBlots, { id, at }] }));
       expireAfter(
         () => set((s) => ({ inkBlots: s.inkBlots.filter((b) => b.id !== id) })),
         FX.inkBlotMs,
       );
     },
 
-    spawnCoinBurst(x, y, count) {
+    spawnCoinBurst(at, count) {
       const id = nextId++;
       set((s) => ({
-        coinBursts: [...s.coinBursts, { id, x, y, count, scatter: burstCoinScatter(count) }],
+        coinBursts: [...s.coinBursts, { id, at, count, scatter: burstCoinScatter(count) }],
       }));
       expireAfter(
         () => set((s) => ({ coinBursts: s.coinBursts.filter((b) => b.id !== id) })),
@@ -675,9 +659,9 @@ export const useFxStore = create<FxState>()(
       );
     },
 
-    spawnCashFly(playerId, amount, x, y, onArrival) {
+    spawnCashFly(playerId, amount, from, onArrival) {
       const id = nextId++;
-      set((s) => ({ cashFlies: [...s.cashFlies, { id, playerId, amount, x, y, onArrival }] }));
+      set((s) => ({ cashFlies: [...s.cashFlies, { id, playerId, amount, from, onArrival }] }));
       // 无超时自清:存活期 = CSS 飞行全程,animationend 拍走 removeCashFly
       //(时长单源 FX.cashFlyMs,内联注入动画——超时账本是第二事实源,不设)。
     },
@@ -701,9 +685,9 @@ export const useFxStore = create<FxState>()(
       set({ victoryPresentation: presentation, pendingDuels: [] });
     },
 
-    spawnJinnangLine(x1, y1, x2, y2) {
+    spawnJinnangLine(line) {
       const id = nextId++;
-      set((s) => ({ jinnangLines: [...s.jinnangLines, { id, x1, y1, x2, y2 }] }));
+      set((s) => ({ jinnangLines: [...s.jinnangLines, { id, ...line }] }));
       // 超时自清:与 fx.css 的三段 keyframe 全长(FX.jinnangLineMs=700ms)硬同步
       expireAfter(
         () => set((s) => ({ jinnangLines: s.jinnangLines.filter((l) => l.id !== id) })),

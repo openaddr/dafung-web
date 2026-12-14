@@ -109,21 +109,21 @@ async function advanceUntil(
 async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) {
   const { decision: bankruptcy, decisionPoint, own } = await currentDecision(debtor);
   assert.equal(bankruptcy.kind, "bankruptcy");
-  expect(own.cash).toBe(2_563);
-  expect(bankruptcy.debt).toMatchObject({ amount: 3_000, creditorSeat: 2 });
+  expect(own.cash).toBe(2_117);
+  expect(bankruptcy.debt).toMatchObject({ amount: 2_400, creditorSeat: 0 });
   expect((await creditor.observe()).view.bankruptcy).toBeNull();
-  const treasureOption = bankruptcy.assets.find(({ id }) => id === "doudai-28");
-  const cityOption = bankruptcy.assets.find(({ id }) => id === "prop-linzi");
+  const treasureOption = bankruptcy.assets.find(({ id }) => id === "suanchou-18");
+  const cityOption = bankruptcy.assets.find(({ id }) => id === "prop-xiapi");
   assert.ok(treasureOption && cityOption, "精简抉择缺少可变卖资产");
   expect(treasureOption).toMatchObject({ kind: "treasure", price: 100 });
-  expect(cityOption).toMatchObject({ kind: "property", price: 1_620 });
+  expect(cityOption).toMatchObject({ kind: "property", price: 2_100 });
   const treasure = { kind: treasureOption.kind, id: treasureOption.id };
   const city = { kind: cityOption.kind, id: cityOption.id };
   const reserved = owed.events.find(
-    (event) => event.kind === "treasureReserved" && event.turn === 133,
+    (event) => event.kind === "treasureReserved" && event.turn === 104,
   );
-  expect(reserved).toMatchObject({ seat: 2, treasureId: "lychee-3" });
-  expect(bankruptcy.assets.some(({ id }) => id === "lychee-3")).toBe(false);
+  expect(reserved).toMatchObject({ seat: 0, treasureId: "edict-0" });
+  expect(bankruptcy.assets.some(({ id }) => id === "edict-0")).toBe(false);
 
   expect(await debtor.act({ type: "addBankruptcyAsset", asset: treasure }, decisionPoint)).toEqual({
     status: "draft",
@@ -140,7 +140,7 @@ async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) 
   });
   const insufficient: PlayerSubmission = {
     roomId: owed.room.roomId,
-    seat: 0,
+    seat: 3,
     decisionPoint,
     submissionId: "insufficient-sale",
     cmd: { type: "confirmBankruptcySettle", assets: [treasure] },
@@ -150,7 +150,7 @@ async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) 
   expect(await debtor.submit(insufficient)).toEqual(rejected);
   const stillOwed = await debtor.observe(short.eventCursor);
   expect(stillOwed.view.decisionPoint).toBe(decisionPoint);
-  expect(stillOwed.view.snapshot.players[0].cash).toBe(2_563);
+  expect(stillOwed.view.snapshot.players[3].cash).toBe(2_117);
   expect(stillOwed.events).toEqual([]);
 
   expect(await debtor.act({ type: "addBankruptcyAsset", asset: city }, decisionPoint)).toEqual({
@@ -159,7 +159,7 @@ async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) 
   const ready = await currentDecision(debtor);
   expect(ready.decision).toMatchObject({
     kind: "bankruptcy",
-    selectedValue: 1_720,
+    selectedValue: 2_200,
     canConfirm: true,
   });
   const confirmed = await debtor.accept({ type: "confirm" }, ready.decisionPoint);
@@ -170,26 +170,27 @@ async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) 
       .map(({ asset, amount }) => ({ asset, amount })),
   ).toEqual([
     { asset: treasure, amount: 100 },
-    { asset: city, amount: 1_620 },
+    { asset: city, amount: 2_100 },
   ]);
   expect(paid.events.filter(({ kind }) => kind === "treasureTraded")).toMatchObject([
-    { buyerSeat: 0, sellerSeat: 2, treasureId: "lychee-3", price: 3_000, fromReserve: true },
+    { buyerSeat: 3, sellerSeat: 0, treasureId: "edict-0", price: 2_400, fromReserve: true },
   ]);
+  // 交割时「得陇望蜀」另入账 20 两，回合结束时「岁俸」再入账 2 两。
   expect(paid.events.filter(({ kind }) => kind === "bankruptcySettled")).toMatchObject([
-    { seat: 0, cashAfter: 1_283, creditor: { seat: 2, cashAfter: 8_239 } },
+    { seat: 3, cashAfter: 1_937, creditor: { seat: 0, cashAfter: 6_788 } },
   ]);
-  expect(paid.view.snapshot).toMatchObject({ pendingDebt: null, turnNumber: 134, activeIndex: 1 });
-  expect(paid.view.snapshot.players[0]).toMatchObject({ cash: 1_617, isBankrupt: false });
+  expect(paid.view.snapshot).toMatchObject({ pendingDebt: null, turnNumber: 105, activeIndex: 0 });
+  expect(paid.view.snapshot.players[3]).toMatchObject({ cash: 1_939, isBankrupt: false });
   expect(await debtor.seat.waitForDecision(0)).toMatchObject({
     status: "notice",
     notices: expect.arrayContaining([
-      expect.objectContaining({ kind: "treasureTraded", treasureId: "lychee-3" }),
-      expect.objectContaining({ kind: "bankruptcySettled", seat: 0 }),
+      expect.objectContaining({ kind: "treasureTraded", treasureId: "edict-0" }),
+      expect.objectContaining({ kind: "bankruptcySettled", seat: 3 }),
     ]),
   });
-  const { warlords } = await debtor.seat.readSeatDetails(0);
+  const { warlords } = await debtor.seat.readSeatDetails(3);
   expect(warlords).toHaveLength(1);
-  expect(warlords[0].treasures.map(({ id }) => id)).toContain("lychee-3");
+  expect(warlords[0].treasures.map(({ id }) => id)).toContain("edict-0");
   expect(warlords[0].treasures.map(({ id }) => id)).not.toContain(treasure.id);
   const cityTile = (await creditor.seat.readMap()).find(({ property }) => property.id === city.id);
   assert.ok(cityTile, "地图缺少变卖的城格");
@@ -201,7 +202,7 @@ async function settleDebt(debtor: Player, creditor: Player, owed: ObservedSeat) 
   );
   const replayed = await debtor.observeNext();
   expect(replayed.events).toEqual([]);
-  expect(replayed.view.snapshot.players[0].cash).toBe(1_617);
+  expect(replayed.view.snapshot.players[3].cash).toBe(1_939);
   assert.ok("logOffset" in confirmed.receipt, "清偿回执缺少日志行号");
   const brief = await debtor.seat.readReceiptLog(confirmed.submission.submissionId);
   expect(brief.offset).toBe(confirmed.receipt.logOffset);
@@ -240,12 +241,12 @@ async function readLogPage(seat: Player, offset: number, limit: number) {
 
 // 真环回 HTTP 跑固定种子的完整对局，本地约 15 秒，默认池跳过。
 it.skipIf(!process.env.DAFUNG_SLOW)(
-  "四个独立 MCP HTTP 客户端接续反应窗，完成关中长局",
+  "四个独立 MCP HTTP 客户端接续响应窗，完成关中长局",
   async () => {
     const http = await serveMcpPlayerHttp(0);
     const clients = Array.from({ length: 4 }, (_, seat) => session(http.url, `long-game-${seat}`));
     const resumedClient = session(http.url, "long-game-resumed");
-    const [hostClient, guestClient] = clients;
+    const [hostClient, guestClient, , dianClient] = clients;
     try {
       await Promise.all(clients.map((client) => client.connect()));
       const sessionIds = clients.map(({ transport }) => transport.sessionId);
@@ -254,7 +255,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const { credentials: owner, clockToken } = await hostClient.call<{
         credentials: RoomSeatCredentials;
         clockToken: string;
-      }>("create_room", { seats: 4, seed: 11, target: 10_000 });
+      }>("create_room", { seats: 4, seed: 1662, target: 10_000 });
       const { roomId } = owner;
       const credentials = [owner];
       for (const client of clients.slice(1)) {
@@ -267,58 +268,61 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       }
       expect(new Set(credentials.map(({ seatToken }) => seatToken)).size).toBe(4);
       const seats = clients.map((client, seat) => player(client, credentials[seat]));
-      const [host, guest] = seats;
+      const [host, guest, , beforeDisconnect] = seats;
       const advance = (ms: number) =>
         guestClient.call("advance_room_clock", { roomId, clockToken, ms });
 
       await host.call("pick_map", { mapId: "guanzhong" });
       await host.call("start_game");
       const { view } = await host.observe();
-      expect(view.snapshot.players.map(({ guohao }) => guohao)).toEqual(["秦", "魏", "交", "巴"]);
+      expect(view.snapshot.players.map(({ guohao }) => guohao)).toEqual(["幽", "赵", "魏", "滇"]);
       const firstCapitalSeat = seats[view.snapshot.currentSetupPlayerIndex];
       // 齐备后再让首个选都席启用托管，以固定开局节拍。
       for (const seat of seats.filter((seat) => seat !== firstCapitalSeat))
         await toggleAutopilot(seat, true, await seat.observe());
       await toggleAutopilot(firstCapitalSeat, true, await firstCapitalSeat.observe());
 
-      const turn14 = await advanceUntil(
-        host,
+      const turn49 = await advanceUntil(
+        beforeDisconnect,
         advance,
         2_000,
         150,
-        "第 14 回合",
-        ({ view }) => view.snapshot.turnNumber >= 14,
+        "第 49 回合",
+        ({ view }) => view.snapshot.turnNumber >= 49,
       );
-      expect(turn14.view.snapshot.turnNumber).toBe(14);
-      await toggleAutopilot(host, false, turn14);
+      expect(turn49.view.snapshot.turnNumber).toBe(49);
+      await toggleAutopilot(beforeDisconnect, false, turn49);
       const march = await advanceUntil(
-        host,
+        beforeDisconnect,
         advance,
         250,
         40,
-        "行军反应窗",
+        "行军响应窗",
         ({ view }) => view.reaction?.kind === "march" && view.reaction.canRespond,
       );
       const { reaction, decisionPoint } = march.view;
       assert.ok(reaction && reaction.deadlineAt !== null && decisionPoint !== null);
-      expect(march.view.snapshot).toMatchObject({ turnNumber: 14, activeIndex: 1 });
+      expect(march.view.snapshot).toMatchObject({ turnNumber: 49, activeIndex: 0 });
       expect(reaction.playable).toEqual([expect.objectContaining({ cardId: "半路杀出" })]);
       expect(reaction.deadlineAt).toBeGreaterThan(march.nowMs);
 
-      await hostClient.transport.terminateSession();
-      await hostClient.close();
-      expect((await guest.observe()).room.seats[0].online).toBe(false);
+      await dianClient.transport.terminateSession();
+      await dianClient.close();
+      expect((await guest.observe()).room.seats[3].online).toBe(false);
       await advance(100);
 
       await resumedClient.connect();
       expect(resumedClient.transport.sessionId).toBeString();
       expect(sessionIds).not.toContain(resumedClient.transport.sessionId);
-      await expect(resumedClient.call("observe_seat", { ...owner })).rejects.toMatchObject({
-        status: 409,
-      });
-      const qin = player(resumedClient, owner);
-      const resumed = await qin.reconnect();
-      expect(resumed.room.seats[0].online).toBe(true);
+      await expect(resumedClient.call("observe_seat", { ...credentials[3] })).rejects.toMatchObject(
+        {
+          status: 409,
+        },
+      );
+      const dian = player(resumedClient, credentials[3]);
+      const resumed = await dian.reconnect();
+      seats[3] = dian;
+      expect(resumed.room.seats[3].online).toBe(true);
       expect(resumed.nowMs).toBe(march.nowMs + 100);
       expect(resumed.nowMs).toBeLessThan(reaction.deadlineAt);
       expect(resumed.view).toMatchObject({
@@ -331,10 +335,10 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         },
       });
 
-      const response = await currentDecision(qin);
+      const response = await currentDecision(dian);
       expect(response).toMatchObject({
         decisionPoint,
-        activeIndex: 1,
+        activeIndex: 0,
         decision: {
           kind: "respondReaction",
           window: { kind: "march" },
@@ -342,56 +346,56 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
           playable: [{ cardId: "半路杀出" }],
         },
       });
-      const pass = await qin.accept({ type: "pass" }, response.decisionPoint);
+      const pass = await dian.accept({ type: "pass" }, response.decisionPoint);
       expect(pass.submission).toMatchObject({
         decisionPoint,
-        cmd: { type: "respondReaction", seat: 0, use: false },
+        cmd: { type: "respondReaction", seat: 3, use: false },
       });
-      const answered = await qin.observe(resumed.eventCursor);
+      const answered = await dian.observe(resumed.eventCursor);
       expect(
-        answered.events.filter((event) => event.kind === "reactionAnswered" && event.seat === 0),
-      ).toMatchObject([{ turn: 14, use: false }]);
-      expect(await qin.seat.retrySubmission(pass.submission.submissionId)).toEqual(
+        answered.events.filter((event) => event.kind === "reactionAnswered" && event.seat === 3),
+      ).toMatchObject([{ turn: 49, use: false }]);
+      expect(await dian.seat.retrySubmission(pass.submission.submissionId)).toEqual(
         receiptForRetry(pass.receipt),
       );
-      expect((await qin.observe(answered.eventCursor)).events).toEqual([]);
-      await toggleAutopilot(qin, true, answered);
+      expect((await dian.observe(answered.eventCursor)).events).toEqual([]);
+      await toggleAutopilot(dian, true, answered);
 
       const late = await advanceUntil(
-        qin,
+        dian,
         advance,
         2_000,
         600,
-        "第 131 回合",
-        ({ view }) => view.snapshot.turnNumber >= 131,
+        "第 102 回合",
+        ({ view }) => view.snapshot.turnNumber >= 102,
       );
-      expect(late.view.snapshot.turnNumber).toBe(131);
-      await observeIdle(qin);
+      expect(late.view.snapshot.turnNumber).toBe(102);
+      await observeIdle(dian);
       const debt = await advanceUntil(
-        qin,
+        dian,
         advance,
         2_000,
         40,
         "破产清算",
         ({ view }) => view.snapshot.turnPhase === "AwaitingBankruptcySettle",
       );
-      expect(debt.view.snapshot).toMatchObject({ turnNumber: 133, decisionOwner: 0 });
-      await toggleAutopilot(qin, false, debt);
-      const settlementOffset = await settleDebt(qin, seats[2], await qin.observe());
+      expect(debt.view.snapshot).toMatchObject({ turnNumber: 104, decisionOwner: 3 });
+      await toggleAutopilot(dian, false, debt);
+      const settlementOffset = await settleDebt(dian, host, await dian.observe());
       const settlementPage = await readLogPage(guest, settlementOffset, 8);
       expect(settlementPage.hasMore).toBe(true);
       expect(settlementPage.entries[0]).toMatchObject({
-        turn: 133,
+        turn: 104,
         category: "cmd",
         detail: expect.stringContaining("confirmBankruptcySettle"),
       });
       expect(settlementPage.entries.slice(-2)).toMatchObject([
-        { turn: 133, player: "秦", category: "system", amount: -3_000 },
-        { turn: 133, player: "交", category: "trade", amount: 3_000 },
+        { turn: 104, player: "滇", category: "system", amount: -2_400 },
+        { turn: 104, player: "幽", category: "trade", amount: 2_400 },
       ]);
 
       const terminal = await advanceUntil(
-        qin,
+        dian,
         advance,
         2_000,
         100,
@@ -401,33 +405,30 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       expect(terminal.events.find(({ kind }) => kind === "gameOver")).toMatchObject({
         reason: "TargetNetWorth",
       });
-      const end = await observeIdle(qin);
+      const end = await observeIdle(dian);
       const victory = {
         winner: "p2",
         phase: "GameOver",
         winReason: "TargetNetWorth",
-        turnNumber: 137,
+        turnNumber: 126,
       };
-      const endingCash = [2_241, 5_223, 10_045, 7_327];
-      const peers = await Promise.all(seats.slice(1).map((seat) => seat.observe()));
+      const endingCash = [4_647, 9_380, 10_075, 4_602];
+      const peers = await Promise.all(seats.slice(0, 3).map((seat) => seat.observe()));
       for (const snapshot of [end, ...peers.map(({ view }) => view.snapshot)]) {
         expect(snapshot).toMatchObject(victory);
         expect(snapshot.players.map(({ cash }) => cash)).toEqual(endingCash);
       }
-      const finalReplies = await Promise.all(
-        [qin, ...seats.slice(1)].map(({ seat }) => seat.waitForDecision(0)),
-      );
+      const finalReplies = await Promise.all(seats.map(({ seat }) => seat.waitForDecision(0)));
       for (const reply of finalReplies)
         expect(reply).toMatchObject({ status: "gameOver", decision: victory });
       const endingPage = await readLogPage(seats[2], end.logCount - 4, 4);
       expect(endingPage).toMatchObject({ hasMore: false, logCount: end.logCount });
       expect(endingPage.entries.at(-1)).toMatchObject({
-        turn: 137,
-        player: "交",
+        turn: 126,
+        player: "魏",
         category: "final",
       });
-      const connected = [qin, ...seats.slice(1)];
-      await connected[terminal.room.host].call("dismiss_room");
+      await seats[terminal.room.host].call("dismiss_room");
     } finally {
       await Promise.all([
         ...clients.map((client) => client.close()),

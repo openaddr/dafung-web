@@ -13,6 +13,7 @@ import { describe, it, expect } from "bun:test";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
+import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import {
@@ -445,8 +446,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
     try {
       armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
       engine.gainSkill(0, "huogong");
-      grantProperty(engine, 1, "prop-jinyang", 2);
-      placePlayer(engine, 0, 1);
+      const [city] = unownedRoute(engine, 1);
+      grantProperty(engine, 1, city.propertyId, 2);
+      placePlayer(engine, 0, city.index);
       const skill = { type: "useSkill", skillId: "huogong" } as const;
       const publicLog = summary(1).log;
       await submit(0, "选择火攻", skill);
@@ -458,7 +460,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
       await submit(0, "作罢火攻", { ...skill, cancel: true });
       expect(summary(1).log).toEqual(publicLog);
       await submit(0, "重选火攻", skill);
-      await submit(0, "发动火攻", { ...skill, targets: [1] });
+      await submit(0, "发动火攻", { ...skill, targets: [city.index] });
       const shot = assembleDownlinkShot(
         reg.get(roomId)!,
         new Set([0, 1]),
@@ -471,14 +473,13 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect.objectContaining({
           kind: "skillActivated",
           skillId: "huogong",
-          targetTileIndex: 1,
+          targetTileIndex: city.index,
         }),
       );
       expect(summary(1).log.slice(publicLog.length)).toContainEqual(
         expect.objectContaining({
           category: "skill",
-          detail:
-            "skillActivate owner=p0 skill=huogong kind=fireBlast target=prop=prop-jinyang tile=1",
+          detail: `skillActivate owner=p0 skill=huogong kind=fireBlast target=prop=${city.propertyId} tile=${city.index}`,
         }),
       );
     } finally {

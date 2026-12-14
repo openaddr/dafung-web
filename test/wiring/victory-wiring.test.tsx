@@ -48,6 +48,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
+import { grantIncomeCity } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
@@ -434,9 +435,9 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   const lastSeat = (engine.roundAnchor + 2) % engine.players.length;
   armPhase(engine, { activeIndex: lastSeat, phase: "Playing", turnPhase: "EndTurn" });
   for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
-  grantProperty(engine, 0, "prop-jinyang", 1);
-  grantProperty(engine, 1, "prop-xiapi", 1);
-  // 晋阳和下邳分别到账 54、90 两，到账后方三家并列。
+  grantIncomeCity(engine, 0, "县");
+  grantIncomeCity(engine, 1, "郡");
+  // 县城和郡城分别到账 54、90 两，到账后方三家并列。
   setCash(engine, 0, engine.targetNetWorth - 54);
   setCash(engine, 1, engine.targetNetWorth - 90);
   pinDice(engine, "duel", [5, 4, 5, 6, 6, 6, 6, 2, 5]);
@@ -522,15 +523,15 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
 });
 
-it("幽州燃烧奖励与守城收益同拍合响再决胜，切回前台保留实收且不补响判词", async () => {
+it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留实收且不补响判词", async () => {
   const engine = seedEngine(["魏", "蜀", "吴", "汉"]);
-  grantProperty(engine, 0, "prop-youzhou", 2);
-  setDefense(engine, 0, "prop-youzhou", 11);
-  placePlayer(engine, 1, 2);
+  const city = grantIncomeCity(engine, 0, "县", 2);
+  setDefense(engine, 0, city.propertyId, 11);
+  placePlayer(engine, 1, city.index);
   engine.gainSkill(1, "huogong");
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   engine.submitCommand({ type: "useSkill", skillId: "huogong" });
-  engine.submitCommand({ type: "useSkill", skillId: "huogong", targets: [2] });
+  engine.submitCommand({ type: "useSkill", skillId: "huogong", targets: [city.index] });
   for (let i = 0; i < 3; i++) {
     armPhase(engine, { turnPhase: "AwaitingDecision" });
     engine.submitCommand({ type: "endDecision" });
@@ -623,9 +624,8 @@ it("与债主同城破产时在原都城倒旗，回前台不补演或重复收�
   });
   expect(useFxStore.getState().bankruptcyExit?.event).toMatchObject({
     playerId: debtor.id,
-    x: visit.position.x + TOKEN_SLOT_OFFSETS[0].x,
-    y: visit.position.y + TOKEN_SLOT_OFFSETS[0].y,
-    capital: { ...capital.position, level: 3 },
+    pawn: { tileIndex: visit.index, offset: TOKEN_SLOT_OFFSETS[0] },
+    capital: { tileIndex: capital.index, level: 3 },
   });
   expect(useGameStore.getState().snapshot!.players[0].properties).toEqual([]);
   expect(find(TESTIDS.seatCash(0))?.textContent).toBe("0");

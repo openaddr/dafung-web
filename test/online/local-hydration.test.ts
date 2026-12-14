@@ -35,6 +35,7 @@ import {
 } from "@dafung/core/protocol/wire";
 import { expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
+import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
@@ -251,7 +252,7 @@ async function playingRoom(
       registry,
       room.roomId,
       engine.currentSetupPlayerIndex,
-      engine.offeredCapitals.find((index) => index < 9 || index > 15)!,
+      engine.firstAvailableCapitalIndex(),
     );
   }
   await registry.applyCommand(room.roomId, { type: "useJinnang", cardId: null });
@@ -647,14 +648,15 @@ it("目标锦囊进入反应窗，经房间拒绝错误应答后可重答", asyn
   }
 });
 
-it("落到咸阳，真实下行将交易交给城主并可续行下一回合", async () => {
+it("落到敌城，真实下行将交易交给城主并可续行下一回合", async () => {
   const { registry, connections, room, token, engine, replica, messages, broadcast, sendCommand } =
     await playingRoom(
       (authority) => {
         for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
         armPhase(authority, { phase: "Playing", turnPhase: "Roll", activeIndex: 3 });
-        placePlayer(authority, 3, 9);
-        grantProperty(authority, 0, "prop-xianyang", 2);
+        const route = unownedRoute(authority, 7);
+        placePlayer(authority, 3, route[0].index);
+        grantProperty(authority, 0, route[6].propertyId, 2);
         giveTreasureFromDeck(authority, 0, 3);
         pinDice(authority, "march", [6]);
       },
@@ -711,28 +713,30 @@ it("落到无主城，事件批与重连摘要均可恢复购地抉择", async (
     (authority) => {
       for (let seat = 0; seat < 4; seat++) giveJinnang(authority, seat, []);
       armPhase(authority, { phase: "Playing", turnPhase: "Roll", activeIndex: 3 });
-      placePlayer(authority, 3, 9);
-      setCash(authority, 3, authority.catalog.get("prop-xianyang")!.purchasePrice + 200);
+      const route = unownedRoute(authority, 7);
+      placePlayer(authority, 3, route[0].index);
+      setCash(authority, 3, authority.catalog.get(route[6].propertyId)!.purchasePrice + 200);
       pinDice(authority, "march", [6]);
     },
     { seatCount: 4, observeSeat: 3 },
   );
   try {
     const first = replica().snapshot;
+    const end = engine.board.at(first.players[3].position + 6);
     expect(first.lastLandOutcome).toBeNull();
     await registry.applyCommand(room.roomId, { type: "rollAndMove" }, broadcast);
     await downlinkTurn();
     expect(stateFrameTypes(messages)).toEqual(["events"]);
     const { snapshot: landed, decision } = replica();
-    expect(landed.players[3].position).toBe(15);
+    expect(landed.players[3].position).toBe(end.index);
     expect(landed.turnPhase).toBe("AwaitingDecision");
     expect(landed.pendingLand).toEqual({
       kind: "PropertyAvailable",
-      propertyId: "prop-xianyang",
+      propertyId: end.propertyId,
     });
     expect(landed.lastLandOutcome).toMatchObject({
       kind: "PropertyAvailable",
-      propertyId: "prop-xianyang",
+      propertyId: end.propertyId,
     });
     expect(decision.decisionOptions).toMatchObject({
       kind: "landDecision",
@@ -749,7 +753,7 @@ it("落到无主城，事件批与重连摘要均可恢复购地抉择", async (
     if (summary?.type !== "snapshot") throw new Error("缺少购地抉择的重连摘要");
     expect(summary.lastLandOutcome).toEqual(landed.lastLandOutcome);
     const { snapshot: rejoined } = replica();
-    expect(rejoined.players[3].position).toBe(15);
+    expect(rejoined.players[3].position).toBe(end.index);
     expect(rejoined.lastLandOutcome).toEqual(landed.lastLandOutcome);
     expect(rejoined.pendingLand).toEqual(landed.pendingLand);
     expect(replica().decision).toEqual(decision);

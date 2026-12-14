@@ -5,7 +5,7 @@
 // 掉帧主源);动态内容(棋子/特效)迁入本宿主后,逐帧失效收敛到各件自身小盒。
 // 氛围层(ADR-0039)与棋子/特效层(ADR-0042)共用同一同步钩子,单源不复制。
 import { memo, useEffect, useRef } from "react";
-import { readBoardViewport } from "./board-viewport";
+import { observeBoardViewport, readBoardViewport } from "./board-viewport";
 
 /** 矩阵同步钩子(AmbientLayer 同款自持生命周期,#608 单源抽取):
  *  每拍一次「读 svg 盒+viewBox → 写容器 transform」,仅在事件拍发生,无常驻逐帧开销。 */
@@ -22,15 +22,11 @@ export function useBoardMatrixSync(
     let raf = requestAnimationFrame(() => {
       raf = requestAnimationFrame(sync);
     });
-    const ro = new ResizeObserver(sync);
-    ro.observe(svg);
-    const mo = new MutationObserver(sync);
-    mo.observe(svg, { attributes: true, attributeFilter: ["viewBox"] });
+    const stop = observeBoardViewport(svg, sync);
     document.fonts.ready.then(sync);
     return () => {
       cancelAnimationFrame(raf);
-      ro.disconnect();
-      mo.disconnect();
+      stop();
     };
   }, [svgRef, rootRef]);
 }

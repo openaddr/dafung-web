@@ -17,25 +17,39 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
 
-function prepareMarches(engine: GameEngine, cash: number, level: number): void {
+function prepareMarches(engine: GameEngine, cash: number, level: number) {
   // 所有席位已满五技，跨轮时能直接观察地产落格后的交接。
   for (const seat of engine.players.keys()) {
     for (const skill of ["yingzi", "yuli", "shengougolei", "delongwangshu", "chubianbujing"])
       engine.gainSkill(seat, skill);
   }
   setCash(engine, 0, cash);
-  grantProperty(engine, 1, "prop-ziwu", level);
-  setDefense(engine, 1, "prop-ziwu", 7);
-  placePlayer(engine, 0, 19);
-  placePlayer(engine, 1, 16);
+  const [generalFrom, passed, own] = unownedRoute(
+    engine,
+    3,
+    ([, , tile]) => engine.catalog.get(tile.propertyId)!.tier === "奇",
+  );
+  grantProperty(engine, 1, own.propertyId, level);
+  setDefense(engine, 1, own.propertyId, 7);
+  const [buyerFrom, buy] = unownedRoute(
+    engine,
+    2,
+    ([, tile]) => tile !== passed && engine.catalog.get(tile.propertyId)!.tier === "县",
+  );
+  const [nextFrom, first, second, skip] = unownedRoute(engine, 4, (route) => !route.includes(buy));
+  placePlayer(engine, 0, buyerFrom.index);
+  placePlayer(engine, 1, generalFrom.index);
+  placePlayer(engine, 2, nextFrom.index);
   setJinnangPiles(engine, [], []);
   pinDice(engine, "march", [1, 2, 3]);
+  return { buyerFrom, buy, generalFrom, passed, own, nextFrom, first, second, skip };
 }
 
 async function connect(room: TestRoom, player: HeadlessPlayer) {
@@ -103,8 +117,10 @@ async function observeNextTurn(
   }
 }
 
-it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重发原购买只扣一次", async () => {
+it("无界面玩家经真实房间购入县城、城防升级和放弃，重发原购买只扣一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 6500, 1));
+  const { buyerFrom, buy, generalFrom, passed, own, nextFrom, first, second, skip } =
+    room.scenario!;
   const buyer = new HeadlessPlayer(room.id, 0);
   const general = new HeadlessPlayer(room.id, 1);
   const next = new HeadlessPlayer(room.id, 2);
@@ -113,10 +129,10 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     const [buyerSocket, guestSocket] = await Promise.all(
       players.map((player) => connect(room, player)),
     );
-    await march(room, players, buyer, 19, [20]);
+    await march(room, players, buyer, buyerFrom.index, [buy.index]);
     expect(buyer.view.decisionOptions).toEqual({
       kind: "landDecision",
-      landing: { kind: "PropertyAvailable", propertyId: "prop-wolong", tileIndex: 20 },
+      landing: { kind: "PropertyAvailable", propertyId: buy.propertyId, tileIndex: buy.index },
       options: [
         { command: "buyProperty", label: "购地", available: true, cost: 1800 },
         { command: "endDecision", label: "不取", available: true, cost: 0 },
@@ -158,9 +174,9 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     await observeNextTurn(room, players, 2, 1);
     for (const player of players) {
       // 买地恰逢轮末，扣 1800 后收回一轮 54 两。
-      expect(player.view.snapshot.players[0]).toMatchObject({ position: 20, cash: 4754 });
+      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 4754 });
       expect(player.view.snapshot.players[0].properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-wolong", level: 1, defense: 40 }),
+        expect.objectContaining({ propertyId: buy.propertyId, level: 1, defense: 40 }),
       );
     }
     buyer.close();
@@ -177,10 +193,10 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     });
     expect(buyer.view.snapshot.players[0].cash).toBe(4754);
 
-    await march(room, players, general, 16, [17, 18]);
+    await march(room, players, general, generalFrom.index, [passed.index, own.index]);
     expect(general.view.decisionOptions).toEqual({
       kind: "landDecision",
-      landing: { kind: "OwnProperty", propertyId: "prop-ziwu", tileIndex: 18 },
+      landing: { kind: "OwnProperty", propertyId: own.propertyId, tileIndex: own.index },
       options: [
         { command: "upgradeProperty", label: "城防升级", available: true, cost: 0 },
         { command: "endDecision", label: "放弃", available: true, cost: 0 },
@@ -193,13 +209,16 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     expect(await general.readUntil(isReceipt, "扩军回执")).toMatchObject({ outcome: "accepted" });
     await observeNextTurn(room, players, 3, 2);
     for (const player of players) {
-      expect(player.view.snapshot.players[1]).toMatchObject({ position: 18, cash: generalCash });
+      expect(player.view.snapshot.players[1]).toMatchObject({
+        position: own.index,
+        cash: generalCash,
+      });
       expect(player.view.snapshot.players[1].properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-ziwu", level: 2, defense: 7 }),
+        expect.objectContaining({ propertyId: own.propertyId, level: 2, defense: 7 }),
       );
     }
 
-    await march(room, players, next, 2, [3, 4, 5]);
+    await march(room, players, next, nextFrom.index, [first.index, second.index, skip.index]);
     const nextCash = next.view.snapshot.players[2].cash;
     expect(next.act({ type: "chooseLand", command: "endDecision" })).toEqual({
       status: "submitted",
@@ -207,9 +226,12 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
     expect(await next.readUntil(isReceipt, "不取回执")).toMatchObject({ outcome: "accepted" });
     await observeNextTurn(room, players, 4, 0);
     for (const player of players) {
-      expect(player.view.snapshot.players[2]).toMatchObject({ position: 5, cash: nextCash });
+      expect(player.view.snapshot.players[2]).toMatchObject({
+        position: skip.index,
+        cash: nextCash,
+      });
       expect(player.view.snapshot.players[2].properties).not.toContainEqual(
-        expect.objectContaining({ propertyId: "prop-linzi" }),
+        expect.objectContaining({ propertyId: skip.propertyId }),
       );
     }
   } finally {
@@ -220,17 +242,18 @@ it("无界面玩家经真实房间购入卧龙岗、城防升级和放弃，重�
 
 it("银两不足自动不取，己城满级自动结束，均直接换席", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 1799, 4));
+  const { buyerFrom, buy, generalFrom, passed, own } = room.scenario!;
   const buyer = new HeadlessPlayer(room.id, 0);
   const general = new HeadlessPlayer(room.id, 1);
   const players = [buyer, general];
   try {
     await Promise.all(players.map((player) => connect(room, player)));
-    const withoutCash = await march(room, players, buyer, 19, [20]);
+    const withoutCash = await march(room, players, buyer, buyerFrom.index, [buy.index]);
     for (const [index, batch] of withoutCash.entries()) {
       expect(batch.events).toContainEqual(
         expect.objectContaining({
           kind: "propertyRejected",
-          propertyId: "prop-wolong",
+          propertyId: buy.propertyId,
           reason: "insufficient-cash",
         }),
       );
@@ -243,12 +266,15 @@ it("银两不足自动不取，己城满级自动结束，均直接换席", asyn
       expect(players[index].view.snapshot.players[0].cash).toBe(1799);
     }
 
-    const fullLevel = await march(room, players, general, 16, [17, 18]);
+    const fullLevel = await march(room, players, general, generalFrom.index, [
+      passed.index,
+      own.index,
+    ]);
     for (const [index, batch] of fullLevel.entries()) {
       expect(batch.events).toContainEqual(
         expect.objectContaining({
           kind: "propertyRejected",
-          propertyId: "prop-ziwu",
+          propertyId: own.propertyId,
           reason: "maxed",
         }),
       );
@@ -256,7 +282,7 @@ it("银两不足自动不取，己城满级自动结束，均直接换席", asyn
       const { snapshot } = players[index].view;
       expect(snapshot).toMatchObject({ activeIndex: 2, turnNumber: 3, pendingLand: null });
       expect(snapshot.players[1].properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-ziwu", level: 4, defense: 7 }),
+        expect.objectContaining({ propertyId: own.propertyId, level: 4, defense: 7 }),
       );
     }
   } finally {

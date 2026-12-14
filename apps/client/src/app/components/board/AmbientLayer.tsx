@@ -8,13 +8,12 @@
 //
 // 落点 = TokenLayer 同源槽位公式(computeTokenSlots,单源不复制 #608);层容器
 // transform 由 boardHost.useBoardMatrixSync 自持同步(ADR-0042 起:RO/viewBox
-// MutationObserver/fonts.ready;#946 平移缩放退役后 viewBox 恒 computeFitView
-// 总览定格、仅换图变化,同步只剩挂载/容器尺寸/换图/字体就绪几个事件拍)。
+// MutationObserver/fonts.ready)。沙盘可用宽高变化时，关中图会同步调整城距。
 import { memo, useRef, type ReactNode } from "react";
-import type { Board } from "@dafung/core/engine/board";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useBoardMatrixSync } from "./boardHost";
+import type { CityCenters } from "./board-viewport";
 import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
 import "./ambient.css";
@@ -54,7 +53,7 @@ function AmbAnchor({
 }
 
 interface AmbientLayerProps {
-  board: Board;
+  centers: CityCenters;
   players: BoardPlayer[];
   /** #762 当前回合方玩家 id(棋子金呼吸环)。 */
   activePlayerId?: string;
@@ -69,7 +68,7 @@ interface AmbientLayerProps {
 }
 
 export const AmbientLayer = memo(function AmbientLayer({
-  board,
+  centers,
   players,
   activePlayerId,
   mineId,
@@ -82,7 +81,7 @@ export const AmbientLayer = memo(function AmbientLayer({
   // 仅在事件拍发生,无常驻逐帧开销。
   useBoardMatrixSync(svgRef, rootRef);
 
-  const slots = computeTokenSlots(board, players, {
+  const slots = computeTokenSlots(centers, players, {
     setupUnselected,
     skipTokenIds,
     mineId,

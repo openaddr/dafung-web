@@ -21,7 +21,6 @@ import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { AwaitingDuel, finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LatestDuelReceipt } from "./DuelReceipts";
-import { FxLayer } from "@app/fx/FxLayer";
 import { strikePlaque } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
@@ -1058,6 +1057,7 @@ function GameScreenLive({
         </GameTopBar>
         <section id="board-wrap" className="board-area" aria-label="沙盘" inert={responding}>
           <BoardView
+            mapId={controller.mapId}
             board={board}
             seatBoard={tokenBoard}
             onFirstPaint={onFirstPaint}
@@ -1112,7 +1112,6 @@ function GameScreenLive({
             isSetupPhase={snapshot.phase === "Setup"}
             skipTokenIds={marching}
           />
-          <FxLayer />
           {liveWindow?.kind === "pindian" && liveWindow.preview.kind === "victory" && (
             <div className="duel-live">
               <AwaitingDuel rolls={liveWindow.preview.rolls} board={seatBoard} />

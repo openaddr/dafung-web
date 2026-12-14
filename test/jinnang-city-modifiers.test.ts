@@ -1,6 +1,7 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { findHolding } from "@dafung/core/engine/player";
@@ -15,7 +16,7 @@ import guanzhong from "../packages/core/maps/guanzhong.json";
 
 const { board, catalog } = loadMap(guanzhong);
 const CITY = "prop-jinyang";
-const TILE = 1;
+const TILE = tileIndexOfProperty(board, CITY);
 
 function makeEngine(): GameEngine {
   return new GameEngine(board, catalog, createDice(7), {

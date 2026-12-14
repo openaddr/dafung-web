@@ -7,10 +7,12 @@ export interface BoardOccupancy {
   occupied: readonly BoardRect[];
 }
 
-/** 当前必须可点的城格、圆棋和同城入口。 */
+/** 新开放的触区和新出现的定位回执都要让已亮出的牌避开。 */
 export function boardTargets(board: Element) {
   return Array.from(
-    board.querySelectorAll("[data-city-target], .bv-token-target, .bv-pawn-group-trigger"),
+    board.querySelectorAll(
+      "[data-city-target], .bv-token-target, .bv-pawn-group-trigger, .bv-seat-location",
+    ),
   );
 }
 

@@ -3,6 +3,7 @@ import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { MAP } from "../../scripts/engine-helpers";
 import { serveMcpPlayerHttp } from "../../scripts/mcp-player-http";
 import {
   McpSeatClient,
@@ -79,7 +80,9 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     const { submissionId } = capital.submission;
     const beforeDisconnect = await observe(guest);
     const map = await guest.readMap();
-    expect(map).toHaveLength(28);
+    expect(map.map(({ tile }) => tile.propertyId)).toEqual(
+      MAP.board.tiles.map(({ propertyId }) => propertyId),
+    );
     expect(map[0]).not.toHaveProperty("owner");
     const { receipt: foreign } = await hostClient.call<{ receipt: SubmissionResultMsg }>(
       "submit_as_seat",
@@ -132,6 +135,9 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     expect(rejoined.eventGap).toBeNull();
     const { view: opening } = rejoined;
     if (opening === null) throw new Error("客席重连缺少开局摘要");
+    // 种子 107571 首动席走五步，按选定都城预先确定落点。
+    const from = opening.snapshot.players[1].capitalIndex;
+    const destination = map[(from + 5) % map.length].tile;
     const levy = opening.jinnang?.options.find(
       ({ id, available }) => id === "横征暴敛" && available,
     );
@@ -197,6 +203,7 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     expect((await observe(guest)).view.snapshot.turnPhase).toBe("Roll");
     await advance(1);
     const { view: landing } = await observe(guest);
+    expect(landing.snapshot.players[1].position).toBe(destination.index);
     dropLandReply = true;
     await expect(
       guest.act({ type: "chooseLand", command: "buyProperty" }, landing.decisionPoint),
@@ -207,13 +214,11 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
 
     const guestEnd = await observe(guest);
     expect(guestEnd.events.find(({ kind }) => kind === "propertyBought")).toMatchObject({
-      propertyId: "prop-xianyang",
+      propertyId: destination.propertyId,
       seat: 1,
     });
     const { board } = await guest.readBoard();
-    expect(board.cities.find(({ property }) => property.id === "prop-xianyang")?.owner?.seat).toBe(
-      1,
-    );
+    expect(board.cities[destination.index].owner?.seat).toBe(1);
     for (const { view } of [await observe(host), guestEnd]) {
       expect(view.snapshot).toMatchObject({
         phase: "GameOver",

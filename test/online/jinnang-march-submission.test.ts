@@ -15,6 +15,7 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
@@ -24,11 +25,14 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["横征暴敛", "识破诡计", "横征暴敛"]);
     setJinnangPiles(engine, ["随机应变", "兵粮寸断"], []);
-    placePlayer(engine, 0, 13);
-    grantProperty(engine, 0, "prop-jieting", 1);
-    grantProperty(engine, 0, "prop-xianyang", 1);
+    const [start, first, second, end] = unownedRoute(engine, 4);
+    placePlayer(engine, 0, start.index);
+    grantProperty(engine, 0, first.propertyId, 1);
+    grantProperty(engine, 0, second.propertyId, 1);
     pinDice(engine, "march", [3]);
+    return [start, first, second, end];
   });
+  const [start, first, second, end] = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -109,7 +113,7 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
       type: "error",
       error: "expected {type:'submit',submission:...}",
     });
-    expect(actor.view.snapshot.players[0].position).toBe(13);
+    expect(actor.view.snapshot.players[0].position).toBe(start.index);
 
     await room.advance(AUTO_ROLL_DELAY_MS);
     for (const player of [actor, peer]) {
@@ -126,19 +130,19 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
         expect.objectContaining({
           kind: "marchArrived",
           seat: 0,
-          tileIndex: 16,
-          path: expect.objectContaining({ traversed: [14, 15, 16] }),
+          tileIndex: end.index,
+          path: expect.objectContaining({ traversed: [first.index, second.index, end.index] }),
         }),
       );
       const supply = batch.events.filter((event) => event.kind === "jinnangDrawn");
       expect(supply).toMatchObject([
-        { reason: "cityPassed", seat: 0, tileIndex: 14, count: 1 },
-        { reason: "cityPassed", seat: 0, tileIndex: 15, count: 1 },
+        { reason: "cityPassed", seat: 0, tileIndex: first.index, count: 1 },
+        { reason: "cityPassed", seat: 0, tileIndex: second.index, count: 1 },
       ]);
       expect(supply.map((event) => event.cardIds)).toEqual(
         player === actor ? [["兵粮寸断"], ["随机应变"]] : [undefined, undefined],
       );
-      expect(player.view.snapshot.players[0].position).toBe(16);
+      expect(player.view.snapshot.players[0].position).toBe(end.index);
       expect(player.view.snapshot.turnPhase).toBe("AwaitingDecision");
     }
   } finally {
@@ -151,7 +155,7 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
 it("最后一张可出牌结算后失联，恢复原回执并由房间继续起摇", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["横征暴敛", "识破诡计"]);
-    placePlayer(engine, 0, 13);
+    return engine.players[0].capitalIndex;
   });
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
@@ -186,7 +190,7 @@ it("最后一张可出牌结算后失联，恢复原回执并由房间继续起�
         "恢复后的自动起摇",
         500,
       );
-      expect(player.view.snapshot.players[0].position).not.toBe(13);
+      expect(player.view.snapshot.players[0].position).not.toBe(room.scenario!);
     }
   } finally {
     actor.close();

@@ -14,6 +14,7 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 const openRooms: Awaited<ReturnType<typeof openHeadlessTestRoom>>[] = [];
@@ -232,24 +233,28 @@ it.each([
   ["反识破恢复整张的扣防与续火", true],
 ] as const)("火烧连营%s，出牌者、应答者和旁观者按权威结果同步", async (_description, restore) => {
   const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
-    grantProperty(game, 1, "prop-jinyang", 1);
-    grantProperty(game, 0, "prop-liaodong", 1);
+    const [source, middle, own] = unownedRoute(game, 3);
+    grantProperty(game, 1, source.propertyId, 1);
+    grantProperty(game, 2, middle.propertyId, 1);
+    grantProperty(game, 0, own.propertyId, 1);
     game.gainSkill(2, "huogong");
-    placePlayer(game, 2, 1);
+    placePlayer(game, 2, source.index);
     armPhase(game, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
     const fire = { type: "useSkill", skillId: "huogong" } as const;
     expect(game.submitCommand(fire)).toBeUndefined();
-    expect(game.submitCommand({ ...fire, targets: [1] })).toBeUndefined();
+    expect(game.submitCommand({ ...fire, targets: [source.index] })).toBeUndefined();
     armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(game, 0, restore ? ["火烧连营", "识破诡计"] : ["火烧连营"]);
+    return [source, middle, own];
   });
+  const [source, middle, own] = room.scenario!;
   openRooms.push(room);
   const shu = new HeadlessPlayer(room.id, 0);
   const wu = new HeadlessPlayer(room.id, 1);
   const peers = [shu, wu];
   await Promise.all(peers.map(async (peer) => peer.connect(await room.socket(peer.seat))));
   const holdings = (peer: HeadlessPlayer) =>
-    ["prop-jinyang", "prop-youzhou", "prop-liaodong"].map((id) => {
+    [source, middle, own].map(({ propertyId: id }) => {
       const holding = peer.view.snapshot.players
         .flatMap(({ properties }) => properties)
         .find(({ propertyId }) => propertyId === id);
@@ -274,7 +279,7 @@ it.each([
     "蜀进入火源选择",
     1_000,
   );
-  expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+  expect(shu.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });
   const wei = new HeadlessPlayer(room.id, 2);
   await wei.connect(await room.socket(2));
   peers.push(wei);
@@ -283,8 +288,8 @@ it.each([
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const targets = {
     kind: "city",
-    ids: [1, 2, 3],
-    fireWall: { sourceTileIndex: 1, ownerSeats: [1, 2, 0], ownTiles: [3] },
+    ids: [source.index, middle.index, own.index],
+    fireWall: { sourceTileIndex: source.index, ownerSeats: [1, 2, 0], ownTiles: [own.index] },
   };
   for (const peer of peers) {
     const frame = await peer.readUntil(eventFrame("reactionOpened"), "火烧开窗");
@@ -361,10 +366,13 @@ it.each([
 
 it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   const room = await openHeadlessTestRoom(["半路杀出", "火烧连营", "半路杀出"], (game) => {
-    placePlayer(game, 0, 13);
-    grantProperty(game, 1, "prop-xianyang", 2);
+    const [start, , checkpoint] = unownedRoute(game, 4);
+    placePlayer(game, 0, start.index);
+    grantProperty(game, 1, checkpoint.propertyId, 2);
     pinDice(game, "march", [3]);
+    return checkpoint;
   });
+  const checkpoint = room.scenario!;
   openRooms.push(room);
   const shu = new HeadlessPlayer(room.id, 0);
   const wu = new HeadlessPlayer(room.id, 1);
@@ -373,32 +381,33 @@ it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   expect(shu.act({ type: "pass" })).toEqual({ status: "submitted" });
   await shu.readUntil(eventFrame("jinnangPhaseResumed"), "蜀结束出牌");
   await room.advance(AUTO_ROLL_DELAY_MS);
-  await wu.readUntil(eventFrame("reactionOpened"), "吴收到咸阳拦检窗");
+  await wu.readUntil(eventFrame("reactionOpened"), `吴收到${checkpoint.name}拦检窗`);
   expect(wu.view.reaction).toMatchObject({ kind: "march", canRespond: true });
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const arrivals = await Promise.all(
-    [shu, wu].map((peer) => peer.readUntil(eventFrame("marchArrived"), "蜀止步咸阳")),
+    [shu, wu].map((peer) => peer.readUntil(eventFrame("marchArrived"), `蜀止步${checkpoint.name}`)),
   );
   for (const { events } of arrivals) {
     expect(events).toContainEqual(
       expect.objectContaining({
         kind: "marchArrived",
-        tileIndex: 15,
+        tileIndex: checkpoint.index,
         interceptedBy: { seat: 1, cardId: "半路杀出" },
       }),
     );
     expect(events.some(({ kind }) => kind === "duelResolved")).toBe(false);
   }
   expect(wu.view.snapshot.players[1].jinnangHand).toEqual(["半路杀出", "火烧连营"]);
-  expect(shu.view.snapshot.players[0].position).toBe(15);
+  expect(shu.view.snapshot.players[0].position).toBe(checkpoint.index);
 });
 
 it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢复询问", async () => {
   const room = await openHeadlessTestRoom(["横征暴敛", "识破诡计"], (game) => {
     giveJinnang(game, 0, ["横征暴敛", "横征暴敛"]);
     giveJinnang(game, 2, ["识破诡计"]);
-    placePlayer(game, 0, 13);
+    const [start] = unownedRoute(game, 2);
+    placePlayer(game, 0, start.index);
     pinDice(game, "march", [1]);
   });
   openRooms.push(room);

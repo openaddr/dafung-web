@@ -125,20 +125,23 @@ test("本地 CLI 如实报告火攻生效，仍可继续出牌，并报告相位
   engine.gainSkill(0, "huogong");
   giveJinnang(engine, 0, ["横征暴敛"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
-  grantProperty(engine, 1, "prop-jinyang", 2);
-  placePlayer(engine, 0, 1);
+  const propertyId = "prop-jinyang";
+  const tileIndex = engine.tileIndexOfProperty(propertyId);
+  grantProperty(engine, 1, propertyId, 2);
+  placePlayer(engine, 0, tileIndex);
   game.save();
   expect(run("cmd", JSON.stringify({ type: "useSkill", skillId: "huogong" }))).toMatchObject({
     ok: true,
     turnPhase: "AwaitingJinnang",
   });
-  const result = run("cmd", JSON.stringify({ type: "useSkill", skillId: "huogong", targets: [1] }));
+  const result = run(
+    "cmd",
+    JSON.stringify({ type: "useSkill", skillId: "huogong", targets: [tileIndex] }),
+  );
   const { snapshot } = run("full");
-  expect(
-    snapshot.players[1].properties.find(
-      ({ propertyId }: { propertyId: string }) => propertyId === "prop-jinyang",
-    )?.defense,
-  ).toBe(20);
+  expect(snapshot.players[1].properties).toContainEqual(
+    expect.objectContaining({ propertyId, defense: 20 }),
+  );
   expect(snapshot.players[0].heldSkills).toMatchObject([
     { skillId: "huogong", lastFiredRound: snapshot.round },
   ]);

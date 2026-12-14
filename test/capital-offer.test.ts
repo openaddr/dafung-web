@@ -67,10 +67,8 @@ describe("选都三选一:候选生成", () => {
     }
   });
 
-  it("地理分散:三候选两两间距足够远(固定 seed 断言)", () => {
-    // 生成算法本就是纯几何选点(距离排名,setup-flow rollOfferedCapitals),group 只是
-    // 地理 proxy。按真不变量断言:阈值 640 ≈ 关中两格步距(步距 320/380),观测
-    // seed 1-8 最小两两间距 760,聚到邻格(≤380)即炸。
+  it("关中图固定种子的首席候选没有横竖相邻的两城", () => {
+    // 选都看固定城心坐标。种子 1 的柴桑和吴郡隔着一个对角，近于两段行距。
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       const e = makeEngine(seed, humans(2));
       e.beginCapitalSelection();
@@ -81,25 +79,23 @@ describe("选都三选一:候选生成", () => {
             ts[a].position.x - ts[b].position.x,
             ts[a].position.y - ts[b].position.y,
           );
-          expect(d).toBeGreaterThanOrEqual(640);
+          expect(d).toBeGreaterThan(380);
         }
       }
     }
   });
 
-  it("不同玩家的候选集互不重复(不与已选都、不与历史候选重叠)", () => {
-    const e = makeEngine(42, humans(4));
+  it("关中图八人每席三座候选，整桌恰好展示每座城一次", () => {
+    const e = makeEngine(42, humans(8));
     e.beginCapitalSelection();
-    const seen = new Set<number>();
-    for (let i = 0; i < 3; i++) {
-      for (const c of e.offeredCapitals) {
-        expect(seen.has(c)).toBe(false);
-        seen.add(c);
-      }
-      const idx = e.currentSetupPlayerIndex;
-      e.pickCapital(idx, e.offeredCapitals[0]);
+    const offered: number[] = [];
+    for (let i = 0; i < e.players.length; i++) {
+      expect(e.offeredCapitals).toHaveLength(3);
+      offered.push(...e.offeredCapitals);
+      expect(e.pickCapital(e.currentSetupPlayerIndex, e.offeredCapitals[0]).ok).toBe(true);
     }
-    expect(seen.size).toBe(9); // 3 轮 × 3 候选,零复用
+    expect(offered.sort((a, b) => a - b)).toEqual(e.board.tiles.map((t) => t.index));
+    expect(e.phase).toBe("Playing");
   });
 });
 
@@ -117,25 +113,26 @@ describe("选都三选一:pickCapital 校验与 bot", () => {
     expect(e.offeredCapitals).toHaveLength(3);
   });
 
-  it("bot 从自己的三候选中选", () => {
-    const e = makeEngine(7, [
-      { name: "A", isBot: true },
-      { name: "B", isBot: true },
-      { name: "C", isBot: true },
-    ]);
+  it("关中图八名电脑均从自己的三座候选中定都", () => {
+    const e = makeEngine(
+      11,
+      Array.from({ length: 8 }, (_, i) => ({ name: `B${i}`, isBot: true })),
+    );
     e.beginCapitalSelection();
-    while (e.setupPhase === "PickCapital") {
+    for (let i = 0; i < e.players.length; i++) {
       const idx = e.currentSetupPlayerIndex;
       const offered = [...e.offeredCapitals];
+      expect(offered).toHaveLength(3);
       expect(e.aiSetupStep()).toBe(true);
       expect(offered).toContain(e.players[idx].capitalIndex);
     }
     expect(e.phase).toBe("Playing");
+    expect(new Set(e.players.map((p) => p.capitalIndex)).size).toBe(8);
   });
 });
 
 describe("选都三选一:快照与极端地图", () => {
-  it("六席选都中途恢复时保留顺序、当前候选与后续骰流", () => {
+  it("关中图六席选都中途恢复，候选、落点与扣款一致，最后留下十八座无主城", () => {
     const seats = humans(6);
     const a = makeEngine(21, seats);
     stepToDraft(a, 2);
@@ -143,25 +140,17 @@ describe("选都三选一:快照与极端地图", () => {
     const b = makeEngine(999, seats);
     b.restoreFromSnapshot(snap);
     expect(b.snapshot()).toEqual(snap);
-    const picker = snap.currentSetupPlayerIndex;
-    const chosen = snap.offeredCapitals[0];
-    expect(a.pickCapital(picker, chosen).ok).toBe(true);
-    expect(b.pickCapital(picker, chosen).ok).toBe(true);
+    for (let i = snap.currentDraftIndex; i < seats.length; i++) {
+      const picker = a.currentSetupPlayerIndex;
+      const chosen = a.offeredCapitals[0];
+      expect(b.offeredCapitals).toEqual(a.offeredCapitals);
+      expect(a.pickCapital(picker, chosen).ok).toBe(true);
+      expect(b.pickCapital(picker, chosen).ok).toBe(true);
+      expect(b.players[picker].position).toBe(chosen);
+    }
+    expect(b.board.tiles.filter((t) => b.findOwner(t.propertyId) === null)).toHaveLength(18);
     // 续走只比较对局状态，两次提交各自写入战报时间戳。
     expect({ ...b.snapshot(), log: [] }).toEqual({ ...a.snapshot(), log: [] });
-  });
-
-  it("8 人局(关中 28 城)候选不耗尽,全员有都城", () => {
-    const e = makeEngine(
-      11,
-      Array.from({ length: 8 }, (_, i) => ({ name: `B${i}`, isBot: true })),
-    );
-    e.beginCapitalSelection();
-    let guard = 0;
-    while (e.phase === "Setup" && guard++ < 100) e.aiSetupStep();
-    expect(e.phase).toBe("Playing");
-    expect(e.players.every((p) => p.capitalIndex >= 0)).toBe(true);
-    expect(new Set(e.players.map((p) => p.capitalIndex)).size).toBe(8);
   });
 
   it("zhongyuan 8 城小地图退化:8 人仍可全部完成选都", () => {

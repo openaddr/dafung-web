@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/core/engine/planter";
 import type { EventBatchMsg, ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
@@ -15,18 +16,21 @@ function playFirstCard(player: HeadlessPlayer): void {
 }
 
 it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
-  const propertyId = "prop-jieting";
   const room = await openHeadlessTestRoom(["识破诡计", "识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["修缮", "修缮", "识破诡计"]);
-    placePlayer(engine, 0, 16);
-    placePlayer(engine, 1, 5);
+    const [far, target, full, origin] = unownedRoute(engine, 4);
+    const { propertyId } = target;
+    placePlayer(engine, 0, origin.index);
+    placePlayer(engine, 1, far.index);
     grantProperty(engine, 1, propertyId, 2);
     setDefense(engine, 1, propertyId, 29);
-    grantProperty(engine, 1, "prop-hanzhong", 1);
-    setDefense(engine, 1, "prop-hanzhong", 39);
-    grantProperty(engine, 0, "prop-xianyang", 1);
+    grantProperty(engine, 1, far.propertyId, 1);
+    setDefense(engine, 1, far.propertyId, 39);
+    grantProperty(engine, 0, full.propertyId, 1);
     engine.gainSkill(1, "chubianbujing");
+    return target;
   });
+  const { index, name, propertyId } = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -38,9 +42,9 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
       await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "修缮目标段");
       expect(actor.view.jinnang?.targets).toMatchObject({
         domain: "city",
-        available: [expect.objectContaining({ id: 14, label: "街亭" })],
+        available: [expect.objectContaining({ id: index, label: name })],
       });
-      expect(actor.act({ type: "toggleTarget", id: 14 })).toEqual({ status: "draft" });
+      expect(actor.act({ type: "toggleTarget", id: index })).toEqual({ status: "draft" });
       expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
 
       const [, announcement] = await Promise.all(
@@ -71,7 +75,7 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
     await peer.readUntil(
       (message) =>
         message.type === "gameLog" &&
-        message.lines.some(({ brief }) => brief.includes("「街亭」恢复 1 点防御值")),
+        message.lines.some(({ brief }) => brief.includes(`「${name}」恢复 1 点防御值`)),
       "修缮实补点数战报",
     );
   } finally {

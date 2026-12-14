@@ -21,10 +21,10 @@
 
 ## 从开局到终局
 
-1. 房主调用 `create_room`，传入 `{"seats":2,"seed":22,"target":3900}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
-2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。
-3. 首个出牌席从本席选项找「横征暴敛」的 `handIndex`，依次发 `selectCard`、`confirm` 和 `pass`。协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
-4. 行动席在赤壁发 `{"type":"chooseLand","command":"buyProperty"}`。两席查询后可看到终局。胜者为 `p0`，现金 3,900 两，判胜原因为 `TargetNetWorth`。
+1. 房主调用 `create_room`，传入 `{"seats":2,"seed":761,"target":3900}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
+2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席先选长沙，房主再选幽州。
+3. 客席从本席选项找「横征暴敛」的 `handIndex`，依次发 `selectCard`、`confirm` 和 `pass`。协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
+4. 客席从长沙走五步到凉州，发 `{"type":"chooseLand","command":"buyProperty"}`。两席查询后可看到终局。房主 `p0` 以 4,080 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
 
 ## 观察、回执与恢复
 
@@ -43,11 +43,15 @@ DAFUNG_SLOW=1 bun scripts/bun-release.ts --files \
   test/online/mcp-player-long-http.test.ts test/online/mcp-player-ledger.test.ts
 ```
 
-关中种子 11 的长局由四个独立 HTTP 客户端入座。第 14 回合在响应窗内终止 HTTP 会话并原座重连，第 133 回合变卖豆袋和临淄，第 137 回合四席看到交获胜。其余未停留核验的回合由托管推进。按回执行号核对秦向交清偿 3,000 两，再读终局日志。现金账本用同一局势分别验证变卖清偿和认破产。[四席长局](../../test/online/mcp-player-long-http.test.ts) · [现金账本](../../test/online/mcp-player-ledger.test.ts)
+[四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":1662,"target":10000}`。幽、赵、魏、滇各用一个 HTTP 客户端入座。幽、魏、滇先开启托管，首个选都的赵最后开启。除以下操作外，全程由托管推进。
+
+1. 第 49 回合，滇收回托管。幽行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
+2. 第 104 回合，滇欠幽 2,400 两，手头仅有 2,117 两。滇在清算时收回托管。仅选算筹不足以清偿，再选下邳后可确认变卖。按回执的日志行号核对双方收支，确认「带血的诏书」已交割，再开启托管。
+3. 第 126 回合，四席均看到魏获胜。核对四席现金和终局日志。[现金账本](../../test/online/mcp-player-ledger.test.ts)从同一个清算局面分别走变卖清偿和宣告破产两条路径，按日志逐席回算终局现金。
 
 ### 长局负载样本
 
-现行规则下，优化前后的同一种子均跑至第 137 回合，四席终局现金一致。排除对局标识和时间戳后，2,036 行日志逐行一致。按 MCP 工具名与入参、单份回复文本计数。旧流程的续读行使用同场实测的游标回复。本次流程由程序推进时钟并增量观察，模型负载样本计入响应窗、清偿与终局停留时的 9 次等待和 5 次操作。测试由脚本决定操作，实际模型负载随行动次数及查阅范围变化。token 使用 `o200k_base`，16 个工具定义单独约占 3,034 token。
+以下负载和游标样本采自 28 城关中图，使用种子 11 和采样时的规则。优化前后均跑至第 137 回合，四席终局现金一致。排除对局标识和时间戳后，2,036 行日志逐行一致。按 MCP 工具名与入参、单份回复文本计数。旧流程的续读行使用同场实测的游标回复。本次流程由程序推进时钟并增量观察，模型负载样本计入响应窗、清偿与终局停留时的 9 次等待和 5 次操作。测试由脚本决定操作，实际模型负载随行动次数及查阅范围变化。token 使用 `o200k_base`，16 个工具定义单独约占 3,034 token。
 
 | 口径                   | 调用数 | 请求 token | 回复 token | 总 token |
 | ---------------------- | -----: | ---------: | ---------: | -------: |

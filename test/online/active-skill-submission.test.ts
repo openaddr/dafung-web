@@ -4,6 +4,7 @@ import { skillOptionId } from "@dafung/core/engine/choices";
 import { grantProperty, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
@@ -49,10 +50,13 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     engine.gainSkill(0, fire.skillId);
     engine.gainSkill(1, fire.skillId);
     setCash(engine, 0, 1000);
-    grantProperty(engine, 1, "prop-jinyang", 2);
-    grantProperty(engine, 2, "prop-youzhou", 2);
-    placePlayer(engine, 0, 1);
+    const [target, alternative] = unownedRoute(engine, 2);
+    grantProperty(engine, 1, target.propertyId, 2);
+    grantProperty(engine, 2, alternative.propertyId, 2);
+    placePlayer(engine, 0, target.index);
+    return { target, alternative };
   });
+  const { target, alternative } = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -92,8 +96,8 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       actor.view.jinnang?.targets?.candidates
         .filter(({ available }) => available)
         .map(({ id }) => id),
-    ).toEqual(expect.arrayContaining([1, 2]));
-    expect(actor.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+    ).toEqual(expect.arrayContaining([target.index, alternative.index]));
+    expect(actor.act({ type: "toggleTarget", id: target.index })).toEqual({ status: "draft" });
     expect(actor.act({ type: "cancel" })).toEqual({ status: "submitted" });
     expect(await actor.readUntil(isReply, "作罢火攻回执")).toMatchObject({
       type: "submissionResult",
@@ -106,7 +110,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.view.snapshot.players[0].cash).toBe(1000);
     expect(
       actor.view.snapshot.players[1].properties.find(
-        ({ propertyId }) => propertyId === "prop-jinyang",
+        ({ propertyId }) => propertyId === target.propertyId,
       )?.defense,
     ).toBe(30);
 
@@ -118,18 +122,18 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     await room.advance(1);
     const targetPoint = await nextHandStep(actor, restoredHandPoint);
     expect(targetPoint).not.toBe(firstTargetPoint);
-    expect(actor.act({ type: "toggleTarget", id: 2 })).toEqual({ status: "draft" });
+    expect(actor.act({ type: "toggleTarget", id: alternative.index })).toEqual({ status: "draft" });
     actorSocket.close();
     await actorSocket.waitClosed(1000);
     const resumedSocket = await connect(room, actor);
     expect(actor.view.decisionPoint).toBe(targetPoint);
     expect(actor.view.jinnang).toMatchObject({
       pendingSkill: { skillId: "huogong" },
-      targets: { selected: [2] },
+      targets: { selected: [alternative.index] },
       canConfirm: true,
     });
 
-    const confirm = { ...fire, targets: [1] };
+    const confirm = { ...fire, targets: [target.index] };
     peerSocket.sendRaw(skillSubmission(room, 1, targetPoint, "越席火攻", confirm));
     expect(await peer.readUntil(isReply, "越席火攻拒绝")).toMatchObject({
       type: "submissionResult",
@@ -150,16 +154,14 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       outcome: "rejected",
       reasonCode: "invalidCandidate",
     });
-    resumedSocket.sendRaw(
-      '{"type":"cmd","cmd":{"type":"useSkill","skillId":"huogong","targets":[1]},"requestId":33}',
-    );
+    resumedSocket.sendRaw(JSON.stringify({ type: "cmd", cmd: confirm, requestId: 33 }));
     expect(await actor.readUntil(isReply, "旧主动技入口拒绝")).toEqual({
       type: "error",
       error: "expected {type:'submit',submission:...}",
     });
     expect(actor.view.decisionPoint).toBe(targetPoint);
 
-    expect(actor.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+    expect(actor.act({ type: "toggleTarget", id: target.index })).toEqual({ status: "draft" });
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
     const accepted = await actor.readUntil(isReply, "发动火攻回执");
     if (accepted.type !== "submissionResult") throw new Error("缺少座位提交回执");
@@ -176,7 +178,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
           expect.objectContaining({
             kind: "skillActivated",
             skillId: "huogong",
-            targetTileIndex: 1,
+            targetTileIndex: target.index,
           }),
         ]),
       });
@@ -188,7 +190,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       expect(caster.cash).toBe(1050);
       expect(
         player.view.snapshot.players[1].properties.find(
-          ({ propertyId }) => propertyId === "prop-jinyang",
+          ({ propertyId }) => propertyId === target.propertyId,
         )?.defense,
       ).toBe(20);
     }
@@ -203,7 +205,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       (message) =>
         message.type === "snapshot" &&
         message.players[1].properties.some(
-          ({ propertyId, defense }) => propertyId === "prop-jinyang" && defense === 20,
+          ({ propertyId, defense }) => propertyId === target.propertyId && defense === 20,
         ),
       "火攻后的公开战报摘要",
     );
@@ -233,7 +235,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.view.snapshot.players[0].cash).toBe(1050);
     expect(
       actor.view.snapshot.players[1].properties.find(
-        ({ propertyId }) => propertyId === "prop-jinyang",
+        ({ propertyId }) => propertyId === target.propertyId,
       )?.defense,
     ).toBe(20);
     expect(actor.view.jinnang?.options.find(({ id }) => id === fireOption)).toMatchObject(cooling);

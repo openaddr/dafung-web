@@ -18,7 +18,7 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
-import { tileIndexOfProperty } from "@dafung/core/engine/board";
+import { tileIndexOfProperty, type TileDef } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { JINNANG_DECK_LIST, jinnangCardOf } from "@dafung/core/engine/jinnang";
@@ -50,6 +50,7 @@ import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "../online/headless-player-room";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -976,17 +977,26 @@ it("安卓从牌架打出随机应变，选看完整效果后可保留或确认�
 
 it("安卓结束出牌后与同房无界面座位观察同一次行军落格、购城及原座恢复", async () => {
   const previousServer = getServerBase();
+  let route!: TileDef[];
+  let capitals!: number[];
   const room = await openHeadlessTestRoom([], (engine) => {
     // 购城会进入下一轮。让各席已满额，本例聚焦城池结算及查阅。
     for (const [seat] of engine.players.entries())
       for (const skillId of ["yingzi", "shengougolei", "delongwangshu", "zhijin", "chubianbujing"])
         engine.gainSkill(seat, skillId);
     giveJinnang(engine, 0, ["横征暴敛", "识破诡计", "横征暴敛"]);
-    placePlayer(engine, 0, 12);
+    capitals = engine.players.map(({ capitalIndex }) => capitalIndex);
+    route = unownedRoute(
+      engine,
+      3,
+      ([, , city]) => engine.catalog.get(city.propertyId)!.tier === "奇",
+    );
+    placePlayer(engine, 0, route[0].index);
     pinDice(engine, "march", [2]);
     // 下一席得到反应牌，直接进入起摇，不打开需要校准的出牌窗。
     setJinnangPiles(engine, ["识破诡计", "识破诡计"], []);
   });
+  const [start, via, target] = route;
   const observer = new HeadlessPlayer(room.id, 1);
   const connectObserver = () =>
     act(async () => {
@@ -998,13 +1008,17 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     const el = await mountOnlineJinnang(room);
     const wire = await connectObserver();
     const board = () => observer.queries.board;
-    const cityTarget = () => el.querySelector('#bv-tiles [data-tile="14"]')!;
-    expect(board().seats.map(({ position }) => position)).toEqual([12, 10, 2]);
-    expect(board().cities).toHaveLength(28);
-    expect(cityTarget().getAttribute("aria-label")).toBe(board().cities[14].tile.name);
-    expect(board().cities[14]).toMatchObject({
-      tile: { name: "街亭" },
-      property: { id: "prop-jieting", purchasePrice: 3000 },
+    const cityTarget = () => el.querySelector(`#bv-tiles ${TESTIDS.city(target.index)}`)!;
+    expect(board().seats.map(({ position }) => position)).toEqual([
+      start.index,
+      capitals[1],
+      capitals[2],
+    ]);
+    expect(board().cities).toHaveLength(MAP.board.count);
+    expect(cityTarget().getAttribute("aria-label")).toBe(target.name);
+    expect(board().cities[target.index]).toMatchObject({
+      tile: { name: target.name },
+      property: { id: target.propertyId, purchasePrice: 3000 },
       owner: null,
       income: 90,
     });
@@ -1030,7 +1044,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     click(q(el, TESTIDS.actionbarPass)!);
     await waitForGameState("结束出牌事件", (s) => s.snapshot?.turnPhase === "Roll");
     expect(state().seatView?.decisionPoint).toBeNull();
-    expect(state().snapshot?.players[0].position).toBe(12);
+    expect(state().snapshot?.players[0].position).toBe(start.index);
     await act(async () => {
       await room.advance(AUTO_ROLL_DELAY_MS);
       await observer.readUntil(
@@ -1038,9 +1052,16 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
         "公开行军到达",
       );
     });
-    await waitForGameState("房间自动行军到达", (s) => s.snapshot?.players[0].position === 14);
+    await waitForGameState(
+      "房间自动行军到达",
+      (s) => s.snapshot?.players[0].position === target.index,
+    );
     expect(observer.marches).toMatchObject([
-      { kind: "marchArrived", seat: 0, path: { from: 12, traversed: [13, 14], landIndex: 14 } },
+      {
+        kind: "marchArrived",
+        seat: 0,
+        path: { from: start.index, traversed: [via.index, target.index], landIndex: target.index },
+      },
     ]);
     expect(board().seats.map(({ position }) => position)).toEqual(
       state().seatView!.snapshot.players.map(({ position }) => position),
@@ -1064,12 +1085,12 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       "安卓收到购城",
       (s) =>
         s.snapshot?.players[0].properties.some(
-          ({ propertyId }) => propertyId === "prop-jieting",
+          ({ propertyId }) => propertyId === target.propertyId,
         ) === true,
     );
     expect(wire.frames.filter(({ type }) => type === "snapshot")).toHaveLength(snapshotCount);
     const purchased = board();
-    const city = purchased.cities[14];
+    const city = purchased.cities[target.index];
     expect(city.owner).toMatchObject({
       seat: 0,
       guohao: "蜀",
@@ -1079,12 +1100,12 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       sellValue: 1500,
       trade: { multiplier: 2, addition: 0 },
     });
-    // 同批进入下一轮，街亭随即入账 90 两持城收益。
+    // 同批进入下一轮，新购奇城随即入账 90 两持城收益。
     expect(purchased.seats[0].cash).toBe(cashBefore - 3000 + 90);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(el.querySelector(TESTIDS.cityDefenseBar(14))?.getAttribute("data-defense")).toBe(
-      String(city.owner!.defense),
-    );
+    expect(
+      el.querySelector(TESTIDS.cityDefenseBar(target.index))?.getAttribute("data-defense"),
+    ).toBe(String(city.owner!.defense));
 
     click(cityTarget());
     const detail = q(document, SCROLL_TESTIDS.tileDetailScroll)!;

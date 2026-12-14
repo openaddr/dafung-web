@@ -276,7 +276,7 @@ describe("armReaction(挂反应载荷,裸写形)", () => {
       kind: "jinnang",
       cardId: "火烧连营",
       userSeat: 1,
-      targets: { kind: "city", ids: [28] }, // 关中图共 28 格。
+      targets: { kind: "city", ids: [e.board.count] },
       queriedBySeat: [0],
       windowMs: 1000,
     };

@@ -1,6 +1,7 @@
 import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox } from "./city-art";
 import { CITY_ART_BOX, TILE_SCALE, cityOpacity, type CityScene } from "./city-scene";
-import type { ViewBox, fitBoardViewport } from "./board-viewport";
+import type { CityCenters, ViewBox, fitBoardViewport } from "./board-viewport";
+import { paintRoads } from "./StaticLayers";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const sceneImages = new Map<string, Promise<string>>();
@@ -49,7 +50,7 @@ async function rasterize(svg: SVGSVGElement, width: number, height: number) {
   }
 }
 
-// 被序列化的 SVG 只能读取内嵌图片，地形与建筑图册按路径共用一次加载。
+// 被序列化的 SVG 只能读取内嵌图片，建筑图册按路径共用一次加载。
 async function inlineRasterImages(source: SVGSVGElement) {
   await Promise.all(
     Array.from(source.querySelectorAll("image, feImage"), async (element) => {
@@ -68,32 +69,11 @@ async function inlineRasterImages(source: SVGSVGElement) {
   );
 }
 
-export async function rasterizeTerrain(
-  source: SVGGElement,
-  viewport: ReturnType<typeof fitBoardViewport>,
-  width: number,
-  height: number,
-) {
-  const { scale, x, y } = viewport;
-  const box = {
-    x: -x / scale,
-    y: -y / scale,
-    w: viewport.width / scale,
-    h: viewport.height / scale,
-  };
-  const svg = pictureDocument(box, width, height);
-  const image = document.createElementNS(SVG_NS, "image");
-  image.setAttribute("href", CITY_ART_URLS.terrain);
-  image.setAttribute("x", String(box.x));
-  image.setAttribute("y", String(box.y));
-  image.setAttribute("width", String(box.w));
-  image.setAttribute("height", String(box.h));
-  image.setAttribute("preserveAspectRatio", "none");
-  const roads = source.cloneNode(true) as SVGGElement;
-  roads.removeAttribute("display");
-  svg.append(image, roads);
-  await inlineRasterImages(svg);
-  return rasterize(svg, width, height);
+export async function decodeTerrain() {
+  const image = new Image();
+  image.src = CITY_ART_URLS.terrain;
+  await image.decode();
+  return image;
 }
 
 /** 城楼底片按外观栅格化一次，棋盘缩放和同外观的城池共享。 */
@@ -225,6 +205,7 @@ export function paintBoard(
   terrain: CanvasImageSource,
   width: number,
   height: number,
+  centers: CityCenters,
   cities: readonly CityScene[],
   sprites: readonly CanvasImageSource[],
 ) {
@@ -245,15 +226,17 @@ export function paintBoard(
     viewport.x * xRatio,
     viewport.y * yRatio,
   );
+  paintRoads(context, centers);
   const box = CITY_ART_BOX;
   const focused = cities.some(({ state }) => state.isCityTarget);
   for (const [index, city] of cities.entries()) {
+    const center = centers[city.tile.index];
     context.globalAlpha = cityOpacity(city, focused);
     context.filter = city.state.isTaken ? "grayscale(1)" : "none";
     context.drawImage(
       sprites[index],
-      city.tile.position.x + box.x * TILE_SCALE,
-      city.tile.position.y + box.y * TILE_SCALE,
+      center.x + box.x * TILE_SCALE,
+      center.y + box.y * TILE_SCALE,
       box.w * TILE_SCALE,
       box.h * TILE_SCALE,
     );

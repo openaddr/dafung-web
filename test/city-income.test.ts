@@ -192,9 +192,9 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   const mover = (anchor + 3) % e.players.length;
   const later = (anchor + 1) % e.players.length;
   armPhase(e, { activeIndex: mover, turnPhase: "AwaitingJinnang" });
-  const eligibleCities = ["prop-jinyang", "prop-youzhou", "prop-liaodong", "prop-shangshi"].filter(
-    (propertyId) => e.findOwner(propertyId) == null,
-  );
+  const eligibleCities = e.board.tiles
+    .map(({ propertyId }) => propertyId)
+    .filter((id) => e.findOwner(id) === null && e.catalog.get(id)!.tier === "县");
   expect(eligibleCities.length).toBeGreaterThanOrEqual(2);
   grantProperty(e, anchor, eligibleCities[0], 1);
   grantProperty(e, later, eligibleCities[1], 1);

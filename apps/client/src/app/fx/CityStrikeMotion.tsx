@@ -1,13 +1,16 @@
 import type { CSSProperties } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
+import { anchorPosition, type CityCenters } from "@app/components/board/board-viewport";
 import type { CityStrike } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 
 // 只画最后一段。起势和城门受力共用宣布时的方向，同城出手也保留真实棋子偏移。
-function gateOf({ from, to }: CityStrike) {
+function gateOf(strike: CityStrike, centers: CityCenters) {
+  const from = anchorPosition(centers, strike.from);
+  const to = centers[strike.tileIndex];
   const gate = { x: to.x, y: to.y - 22 };
   const dx = gate.x - from.x;
   const dy = gate.y - from.y;
@@ -21,10 +24,16 @@ const RAM_LENGTH = 116;
 const RAM_HALF = 23;
 
 /** 只在已生效的实线拍入场。飞石沿短抛物线落下，冲车沿出手方向径直撞向城门。 */
-export function CityStrikeApproach({ strike }: { strike: CityStrike }) {
+export function CityStrikeApproach({
+  strike,
+  centers,
+}: {
+  strike: CityStrike;
+  centers: CityCenters;
+}) {
   const reduced = usePrefersReducedMotion();
   if (reduced || (strike.cardId !== "投石" && strike.cardId !== "冲车")) return null;
-  const { gate, dx, dy, distance } = gateOf(strike);
+  const { gate, dx, dy, distance } = gateOf(strike, centers);
   const duration = `${CITY_STRIKE.line(strike.nearby)}ms`;
   const at = (back: number, side = 0) => ({
     x: gate.x - back * dx - side * dy,
@@ -113,8 +122,8 @@ export function CityStrikeApproach({ strike }: { strike: CityStrike }) {
 }
 
 /** 退盾和扣防之间保持同一件，整次命中只落一次。 */
-export function CityImpact({ strike }: { strike: CityStrike }) {
-  const { x, y } = strike.to;
+export function CityImpact({ strike, centers }: { strike: CityStrike; centers: CityCenters }) {
+  const { x, y } = centers[strike.tileIndex];
   if (strike.cardId === "布防") {
     const half = 63;
     const top = y - 108;
@@ -153,7 +162,7 @@ export function CityImpact({ strike }: { strike: CityStrike }) {
     );
   }
   if (strike.cardId !== "投石" && strike.cardId !== "冲车") return null;
-  const { gate, dx, dy } = gateOf(strike);
+  const { gate, dx, dy } = gateOf(strike, centers);
   const duration = `${CITY_STRIKE.breachMs}ms`;
   if (strike.cardId === "冲车") {
     const shift = 25;

@@ -146,19 +146,8 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     const { c, socket, loads } = await changingMap();
     socket.receive(openingLobby("zhongyuan"));
     // 伪批锚定一枚在途会话(烤的是旧板几何;无 DOM 环境 beginMarch 只走簿记)
-    const kf = [
-      {
-        points: [
-          { x: 0, y: 0 },
-          { x: 10, y: 0 },
-        ],
-        flow: [
-          { x: 0, y: 0 },
-          { x: 10, y: 0 },
-        ],
-      },
-    ];
-    beginMarch("p-f5", kf, { tileIndex: 0, position: kf[0].points[0] });
+    const kf = [{ from: 0, to: { tileIndex: 1 }, distance: 380 }];
+    beginMarch("p-f5", kf, { tileIndex: 0, offset: { x: 0, y: 0 } });
     expect(isMarching("p-f5")).toBe(true);
     loads[0]();
     await drain();

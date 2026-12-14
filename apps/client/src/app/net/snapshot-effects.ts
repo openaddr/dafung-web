@@ -89,7 +89,7 @@ export class SnapshotEffects {
   private readonly queued = new Set<QueuedChunk>();
   private readonly alignedSupplies = new WeakSet<CapitalSupply>();
   private readonly alignedExplorations = new WeakSet<PresentationEvent>();
-  /** 表现出口:全坐标化(ADR-0029/#608)后 sink 零引擎依赖,无状态可换——单例形状。 */
+  /** 表现事件已带定格锚点（ADR-0029），sink 不依赖引擎。 */
   private readonly fxSink = createEngineSink();
   private publicCardsTiming = { readUntil: 0 };
   private cueGameId: string | null = null;
@@ -217,15 +217,13 @@ export class SnapshotEffects {
   /** 起签印(#188 第 1 步):本端人类座位进入 Roll 等待态时,在行军者脚下钤「签」印——
    *  服务器 ~1s 后自动起摇,骰子/行军经事件批正常播出(单机 autoRoll 同款表现,
    *  复用 sealStamped 印章通道,不新增事件类型)。纯表现,无同步语义。
-   *  到达同步点换算坐标(ADR-0029/#608):此刻读取本座局面换算 x/y 进 sink,sink 侧
-   *  零引擎读取。 */
+   *  到达同步点定格城格(ADR-0029/#608)，sink 侧零引擎读取。 */
   qiqian(seat: number): void {
     const state = this.getPresentationState();
     const tileIndex = state.players[seat].position;
     this.fxSink.stampSeal({
       kind: "sealStamped",
       tileIndex,
-      ...state.board.positionOf(tileIndex),
       char: "签",
     });
   }

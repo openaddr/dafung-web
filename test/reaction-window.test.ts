@@ -4,7 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice, type Dice } from "@dafung/core/engine/dice";
+import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
@@ -19,17 +19,16 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setBot,
+  setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
+import { unownedRoute } from "./city-route";
+
 const MAP = loadMap(guanzhongData);
-// 半路杀出走廊(关中环位):起点街亭 P14 → 途经咸阳 P15(城主城)→ 落点凉州 P16
-const AT = (pid: string) => MAP.board.tiles.find((t) => t.propertyId === pid)!.index;
-const START = AT("prop-jieting");
-const PASSED = AT("prop-xianyang");
-const LAND = AT("prop-liangzhou");
 
 const SEATS2: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
@@ -83,33 +82,6 @@ function armUser(e: GameEngine, seat: number, cards: string[]) {
   e.turnPhase = "AwaitingJinnang";
 }
 
-/** 骰子替身:rollDie 按脚本出点、roll 出固定骰面、nextFloat 恒 0.99(dice 字段 readonly
- *  只挡编译,测试注入走断言,同 test/bot-jinnang.test.ts stubDice 口径)。 */
-function scriptDice(e: GameEngine, opts: { die?: number; rollDies?: number[] }) {
-  let di = 0;
-  const dice: Dice = {
-    roll: () => ({ die: opts.die ?? 1 }),
-    rollDie: () => opts.rollDies?.[di++] ?? 1,
-    nextFloat: () => 0.99,
-    getRngState: () => 0,
-    setRngState: () => {},
-  };
-  (e as unknown as { dice: Dice }).dice = dice;
-}
-
-/** 给 seat 一座非都城房产(拦检/火烧布场),capitalIndex 挪出路径格。 */
-function grantCity(e: GameEngine, seat: number, propertyId: string) {
-  e.players[seat].properties.push({
-    burning: null,
-    damageRanking: [],
-    propertyId,
-    group: "a",
-    level: 3,
-    maxLevel: 4,
-    defense: 20,
-  });
-}
-
 /** 拼点结算事件速读(#636):当前批内 duelResolved(断言前自行 beginGameEventBatch 划批)。 */
 const duelEventsOf = (e: GameEngine) =>
   e
@@ -125,29 +97,28 @@ function jinnangView(e: GameEngine) {
   return v;
 }
 
-/** 布场:行人(active)摆到赤壁,城主持武昌城,掷 2 点途经武昌、落江夏(ADR-0027 环位
- *  30→31→32)。路径格上的既有持仓清走(选都落点不确定)、都城挪到长安/辽东,
- *  避免必停/途经都城干扰。返回(引擎,行人座,城主座,城主)。 */
-function marchUp(opts: { ownerCards: string[]; ownerTreasure?: boolean; ownerBot?: boolean }) {
+/** 行人从无主城出发，途经城主的非都城，原定在下一座无主城落格。 */
+function marchUp(opts: {
+  ownerCards: string[];
+  ownerTreasure?: boolean;
+  ownerBot?: boolean;
+  steps?: number;
+}) {
   const e = prepared();
   const mover = e.activePlayer;
   const moverSeat = e.players.indexOf(mover);
   const ownerSeat = moverSeat === 0 ? 1 : 0;
   const owner = e.players[ownerSeat];
-  const pathProps = ["prop-jieting", "prop-xianyang", "prop-liangzhou"];
-  for (const p of e.players) {
-    p.properties = p.properties.filter((h) => !pathProps.includes(h.propertyId));
-  }
-  mover.position = START;
-  mover.capitalIndex = AT("prop-changan"); // 都城挪出路径
-  owner.capitalIndex = AT("prop-liaodong");
-  if (opts.ownerBot) owner.isBot = true; // bot 城主:开窗即席代答(ADR-0017 §3)
-  grantCity(e, ownerSeat, "prop-xianyang"); // 格 15 咸阳,城主城
-  setHand(e, ownerSeat, opts.ownerCards);
-  if (opts.ownerTreasure) owner.treasures.push({ id: "t1", name: "和氏璧", level: 3 });
-  e.turnPhase = "Roll";
-  scriptDice(e, { die: 2 });
-  return { e, mover, moverSeat, ownerSeat, owner };
+  const [start, checkpoint, destination] = unownedRoute(e, 3);
+  placePlayer(e, moverSeat, start.index);
+  if (opts.ownerBot) setBot(e, ownerSeat, true);
+  grantProperty(e, ownerSeat, checkpoint.propertyId, 3);
+  giveJinnang(e, ownerSeat, opts.ownerCards);
+  if (opts.ownerTreasure) giveTreasure(e, ownerSeat, [TREASURES[0]]);
+  armPhase(e, { turnPhase: "Roll" });
+  const { steps = 2 } = opts;
+  pinDice(e, "march", [steps]);
+  return { e, mover, moverSeat, ownerSeat, owner, start, checkpoint, destination };
 }
 
 describe("识破诡计(JinnangAnnounced 响应窗)", () => {
@@ -421,15 +392,11 @@ describe("响应窗应答与恢复", () => {
 describe("半路杀出(MarchPassedCity 响应窗)", () => {
   // #1441:守行军挂起载荷经真实 JSON 往返后仍能续走;固定走廊、毫秒级,不比较两份实现。
   it("拦检挂起 JSON 恢复:拒拦后续走原落点,未用牌保留且源局不变", () => {
-    const e = prepared();
-    const moverSeat = e.activeIndex;
-    const ownerSeat = 1 - moverSeat;
+    const { e, moverSeat, ownerSeat, start, checkpoint, destination } = marchUp({
+      ownerCards: ["半路杀出"],
+    });
     for (const player of e.players)
-      expect([START, PASSED, LAND]).not.toContain(player.capitalIndex);
-    placePlayer(e, moverSeat, START);
-    grantProperty(e, ownerSeat, "prop-xianyang", 3);
-    giveJinnang(e, ownerSeat, ["半路杀出"]);
-    pinDice(e, "march", [2]);
+      expect([start.index, checkpoint.index, destination.index]).not.toContain(player.capitalIndex);
     e.rollAndMove();
     expect(e.turnPhase).toBe("AwaitingReaction");
     const snapshot = JSON.parse(JSON.stringify(e.snapshot())) as ReturnType<GameEngine["snapshot"]>;
@@ -439,21 +406,21 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     beginGameEventBatch(restored);
     restored.respondReaction(ownerSeat, false);
     expect(restored.pendingReaction).toBeNull();
-    expect(restored.players[moverSeat].position).toBe(LAND);
+    expect(restored.players[moverSeat].position).toBe(destination.index);
     expect(restored.turnPhase).toBe("AwaitingDecision");
     expect(restored.players[ownerSeat].jinnangHand).toEqual(["半路杀出"]);
     expect(restored.jinnangDiscard).not.toContain("半路杀出");
     expect(
       restored.snapshot().events.filter((event) => event.kind === "marchArrived"),
-    ).toMatchObject([{ tileIndex: LAND }]);
+    ).toMatchObject([{ tileIndex: destination.index }]);
     expect(duelEventsOf(restored)).toEqual([]);
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect(e.pendingReaction?.view.kind).toBe("march");
-    expect(e.players[moverSeat].position).toBe(START);
+    expect(e.players[moverSeat].position).toBe(start.index);
   });
 
   it("半路杀出打出后直接拦停，在拦检城照常结算", () => {
-    const { e, mover, moverSeat, ownerSeat } = marchUp({
+    const { e, mover, moverSeat, ownerSeat, start, checkpoint } = marchUp({
       ownerCards: ["半路杀出"],
       ownerTreasure: true,
     });
@@ -464,18 +431,25 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
       cardId: "半路杀出",
       userSeat: moverSeat,
       ownerSeat,
-      tileIndex: PASSED,
+      tileIndex: checkpoint.index,
       die: 2,
       totalSteps: 2,
-      path: e.board.computePath(START, 1, mover.capitalIndex),
+      path: {
+        from: start.index,
+        traversed: [checkpoint.index],
+        landIndex: checkpoint.index,
+        passedCapital: false,
+        capitalIndex: mover.capitalIndex,
+        waypoints: [checkpoint.position],
+      },
       windowMs: 30_000, // 行军途经城池使用同一时长
     });
-    expect(mover.position).toBe(START); // 挂起中未落位
-    scriptDice(e, { rollDies: [1, 6] }); // 如果再掷骰，城主会输。
+    expect(mover.position).toBe(start.index); // 挂起中未落位
+    pinDice(e, "duel", [1, 6]); // 如果再掷骰，城主会输。
     beginGameEventBatch(e); // 批界=拦检结算(事件断言用)
     e.respondReaction(ownerSeat, true, "半路杀出");
     expect(e.pendingReaction).toBeNull();
-    expect(mover.position).toBe(PASSED); // 止步拦检城
+    expect(mover.position).toBe(checkpoint.index); // 止步拦检城
     expect(e.turnPhase).toBe("AwaitingTreasureOwner"); // 照常落格:城主有珍宝 → 交涉
     expect(e.jinnangDiscard).toContain("半路杀出");
     expect(e.players[ownerSeat].jinnangHand).toEqual([]);
@@ -483,7 +457,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     expect(e.gameEvents).toContainEqual(
       expect.objectContaining({
         kind: "marchArrived",
-        tileIndex: PASSED,
+        tileIndex: checkpoint.index,
         interceptedBy: { seat: ownerSeat, cardId: "半路杀出" },
       }),
     );
@@ -493,7 +467,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     const a = marchUp({ ownerCards: ["半路杀出"] });
     a.e.rollAndMove();
     a.e.respondReaction(a.ownerSeat, false);
-    expect(a.mover.position).toBe(LAND);
+    expect(a.mover.position).toBe(a.destination.index);
     expect(a.e.jinnangDiscard).not.toContain("半路杀出"); // 不用不耗牌
     expect(a.e.turnPhase).toBe("AwaitingDecision");
 
@@ -501,17 +475,17 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     b.e.rollAndMove();
     expect(b.e.turnPhase).not.toBe("AwaitingReaction");
     expect(b.e.pendingReaction).toBeNull();
-    expect(b.mover.position).toBe(LAND);
+    expect(b.mover.position).toBe(b.destination.index);
   });
 
   it("拦停成功即止:同程多座己城,拦停后后续城不再问(窗只开一次)", () => {
-    const { e, mover, ownerSeat } = marchUp({ ownerCards: ["半路杀出"] });
-    grantCity(e, ownerSeat, "prop-hefei"); // 落点也是城主城
+    const { e, mover, ownerSeat, checkpoint, destination } = marchUp({ ownerCards: ["半路杀出"] });
+    grantProperty(e, ownerSeat, destination.propertyId, 3); // 落点也是城主城
     e.rollAndMove();
     expect(e.turnPhase).toBe("AwaitingReaction");
-    scriptDice(e, { rollDies: [5, 3] });
+    pinDice(e, "duel", [5, 3]);
     e.respondReaction(ownerSeat, true, "半路杀出");
-    expect(mover.position).toBe(PASSED); // 止步第一座拦检城
+    expect(mover.position).toBe(checkpoint.index); // 止步第一座拦检城
     expect(e.log.filter((l) => l.detail.includes("reactionWindow")).length).toBe(1);
     // 止步落格结算:途经城城主无珍宝 → 无事发生收尾
     expect(e.activePlayer).not.toBe(mover);
@@ -519,13 +493,15 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
 });
 
 it.each([
-  { route: "原定落点", steps: 1, stop: false, destination: PASSED, payout: 0 },
-  { route: "拦停落点", steps: 2, stop: true, destination: PASSED, payout: 0 },
-  { route: "拦检后通过", steps: 2, stop: false, destination: LAND, payout: 20 },
-])("$route 只在真正离开敌城时结算深沟高垒", ({ steps, stop, destination, payout }) => {
-  const { e, mover, ownerSeat, owner } = marchUp({ ownerCards: ["半路杀出"] });
+  { route: "原定落点", steps: 1, stop: false, arrival: "checkpoint", payout: 0 },
+  { route: "拦停落点", steps: 2, stop: true, arrival: "checkpoint", payout: 0 },
+  { route: "拦检后通过", steps: 2, stop: false, arrival: "destination", payout: 20 },
+])("$route 只在真正离开敌城时结算深沟高垒", ({ steps, stop, arrival, payout }) => {
+  const { e, mover, ownerSeat, owner, checkpoint, destination } = marchUp({
+    ownerCards: ["半路杀出"],
+    steps,
+  });
   e.gainSkill(ownerSeat, "shengougolei");
-  pinDice(e, "march", [steps]);
   const cash = owner.cash;
 
   e.rollAndMove();
@@ -537,7 +513,7 @@ it.each([
     e.respondReaction(ownerSeat, stop, stop ? "半路杀出" : undefined);
   }
   expect(e.pendingReaction).toBeNull();
-  expect(mover.position).toBe(destination);
+  expect(mover.position).toBe(arrival === "checkpoint" ? checkpoint.index : destination.index);
   expect(owner.cash).toBe(cash + payout);
 });
 
@@ -604,19 +580,19 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
   it("bot 拦检启发:行人现金全场第一才拦(确定性),否则不用续走", () => {
     // 行人现金第一 → 即席拦检
     const a = marchUp({ ownerCards: ["半路杀出"], ownerBot: true });
-    a.e.players[a.moverSeat].cash = 99999; // 行人现金第一
-    scriptDice(a.e, { die: 2, rollDies: [5, 3] });
+    setCash(a.e, a.moverSeat, 99999); // 行人现金第一
+    pinDice(a.e, "duel", [5, 3]);
     a.e.rollAndMove();
     expect(a.e.turnPhase).not.toBe("AwaitingReaction"); // bot 即席应答+结算
-    expect(a.mover.position).toBe(PASSED); // 拦停成功
+    expect(a.mover.position).toBe(a.checkpoint.index); // 拦停成功
     expect(a.owner.jinnangHand).toEqual([]);
 
     // 行人现金非第一 → 不拦,窗不开(即席不用),照常落原点
     const b = marchUp({ ownerCards: ["半路杀出"], ownerBot: true });
-    b.e.players[b.ownerSeat].cash = 99999; // 城主更富,行人非第一
+    setCash(b.e, b.ownerSeat, 99999); // 城主更富,行人非第一
     b.e.rollAndMove();
     expect(b.e.turnPhase).not.toBe("AwaitingReaction");
-    expect(b.mover.position).toBe(LAND);
+    expect(b.mover.position).toBe(b.destination.index);
     expect(b.owner.jinnangHand).toEqual(["半路杀出"]); // 牌未耗
   });
 });

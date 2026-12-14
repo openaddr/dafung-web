@@ -14,6 +14,7 @@ import { extractBatchEvents } from "@app/fx/event-extract";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 
+import { unownedRoute } from "./city-route";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
@@ -48,10 +49,10 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
-  for (const id of ["prop-hanzhong", "prop-jieting", "prop-xianyang", "prop-liangzhou"]) {
-    grantProperty(e, seat, id, 1);
-  }
-  placePlayer(e, seat, 13); // 汉中 → 街亭 → 咸阳 → 凉州
+  const route = unownedRoute(e, 4);
+  const [start, first, second, arrival] = route;
+  for (const { propertyId } of route) grantProperty(e, seat, propertyId, 1);
+  placePlayer(e, seat, start.index);
   pinDice(e, "march", [3]);
   const before = [...mover.jinnangHand];
   const drawn = e.jinnangDeck.slice(-3).reverse();
@@ -64,44 +65,48 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
   expect(mover.jinnangHand).toEqual([...before, ...drawn]);
   const events: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, observer)));
   expect(events.filter((event) => event.kind === "jinnangDrawn")).toMatchObject([
-    { seat, count: 1, reason: "cityPassed", tileIndex: 14 },
-    { seat, count: 1, reason: "cityPassed", tileIndex: 15 },
-    { seat, count: 1, reason: "cityArrived", tileIndex: 16 },
+    { seat, count: 1, reason: "cityPassed", tileIndex: first.index },
+    { seat, count: 1, reason: "cityPassed", tileIndex: second.index },
+    { seat, count: 1, reason: "cityArrived", tileIndex: arrival.index },
   ]);
   applySeatEventsForTest(replica, e, observer);
   const fx = extractBatchEvents({ ...replica.snapshot, board: MAP.board }, events, prePositions);
   const march = fx.find((event) => event.kind === "tokenMoved");
-  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([undefined, 14, 15]);
+  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([
+    undefined,
+    first.index,
+    second.index,
+  ]);
   expect(fx.find((event) => event.kind === "marchReadout")?.readout).toMatchObject({
     stage: "arrived",
-    tileIndex: 16,
+    tileIndex: arrival.index,
     cards: 1,
   });
   const receipt = fx.filter((event) => event.kind === "citySettlement").at(-1)?.readout ?? [];
   expect(receipt).not.toContainEqual(
-    expect.objectContaining({ text: expect.stringMatching(/凉州.*摸/) }),
+    expect.objectContaining({ text: expect.stringMatching(new RegExp(`${arrival.name}.*摸`)) }),
   );
   expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: before.length + 3,
   });
-  expect(mover.position).toBe(16);
-  expect(e.pendingLand).toMatchObject({ kind: "OwnProperty", propertyId: "prop-liangzhou" });
+  expect(mover.position).toBe(arrival.index);
+  expect(e.pendingLand).toMatchObject({ kind: "OwnProperty", propertyId: arrival.propertyId });
 });
 
 it.each([
-  { mode: "止步", use: true, landing: 15, drawn: 1 },
-  { mode: "续走", use: false, landing: 18, drawn: 3 },
-])("拦检重连后 $mode 按实际路线结算且已摸的牌只发一次", ({ use, landing, drawn }) => {
+  { mode: "止步", use: true, drawn: 1 },
+  { mode: "续走", use: false, drawn: 3 },
+])("拦检重连后 $mode 按实际路线结算且已摸的牌只发一次", ({ use, drawn }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const owner = 1 - seat;
-  for (const id of ["prop-jieting", "prop-liangzhou", "prop-ziwu"]) {
-    grantProperty(e, seat, id, 1);
-  }
-  grantProperty(e, owner, "prop-xianyang", 1);
+  const [start, first, checkpoint, second, nextCheckpoint, destination] = unownedRoute(e, 6);
+  const landing = use ? checkpoint : destination;
+  for (const city of [first, second, destination]) grantProperty(e, seat, city.propertyId, 1);
+  for (const city of [checkpoint, nextCheckpoint]) grantProperty(e, owner, city.propertyId, 1);
   giveJinnang(e, owner, ["半路杀出"]);
-  placePlayer(e, seat, 13); // 先离开己城街亭，再到咸阳受拦检
+  placePlayer(e, seat, start.index);
   pinDice(e, "march", [5]);
   const before = [...e.activePlayer.jinnangHand];
   const cards = e.jinnangDeck.slice(-3).reverse();
@@ -111,6 +116,7 @@ it.each([
   submit(e, { type: "rollAndMove" });
 
   expect(e.turnPhase).toBe("AwaitingReaction");
+  expect(e.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: checkpoint.index });
   const opening: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, owner)));
   applySeatEventsForTest(beforeMarch, e, owner);
   const march = extractBatchEvents(
@@ -118,7 +124,10 @@ it.each([
     opening,
     prePositions,
   ).find((event) => event.kind === "tokenMoved");
-  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([undefined, 14]);
+  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([
+    undefined,
+    first.index,
+  ]);
   expect(seatReplicaForTest(e, seat).snapshot.players[seat].jinnangHand).toEqual([
     ...before,
     cards[0],
@@ -138,38 +147,46 @@ it.each([
   });
   applySeatEventsForTest(replica, resumed, owner);
   if (!use) {
-    expect(resumed.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: 17 });
+    expect(resumed.pendingReaction?.view).toMatchObject({
+      kind: "march",
+      tileIndex: nextCheckpoint.index,
+    });
     submit(resumed, { type: "respondReaction", seat: owner, use: false });
     applySeatEventsForTest(replica, resumed, owner);
   }
 
   expect(resumed.players[seat].jinnangHand).toEqual([...before, ...cards.slice(0, drawn)]);
   expect(replica.snapshot.players[seat]).toMatchObject({
-    position: landing,
+    position: landing.index,
     jinnangHand: [],
     jinnangHandCount: before.length + drawn,
   });
 });
 
-it("南徐按普通城购入，本次到达不摸牌，下次到达己城摸一张", () => {
+it("购入无主县城，本次到达不摸牌，下次到达己城摸一张", () => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const handSize = mover.jinnangHandCount;
-  placePlayer(e, seat, 22); // 合肥 → 南徐
+  const [start, city] = unownedRoute(
+    e,
+    2,
+    ([, target]) => e.catalog.get(target.propertyId)!.tier === "县",
+  );
+  placePlayer(e, seat, start.index);
   pinDice(e, "march", [1, 1]);
 
   submit(e, { type: "rollAndMove" });
 
   expect(mover.jinnangHandCount).toBe(handSize);
-  expect(e.pendingLand?.kind).toBe("PropertyAvailable");
+  expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId: city.propertyId });
   submit(e, { type: "buyProperty" });
   expect(mover.jinnangHandCount).toBe(handSize);
   armPhase(e, { activeIndex: seat, turnPhase: "Roll" });
-  placePlayer(e, seat, 22);
+  placePlayer(e, seat, start.index);
   submit(e, { type: "rollAndMove" });
 
-  expect(e.pendingLand?.kind).toBe("OwnProperty");
+  expect(e.pendingLand).toEqual({ kind: "OwnProperty", propertyId: city.propertyId });
   expect(mover.jinnangHandCount).toBe(handSize + 1);
 });
 

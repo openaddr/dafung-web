@@ -13,11 +13,13 @@ import {
 import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 
+import { unownedRoute } from "./city-route";
+
 const map = loadMap(guanzhongData);
 const wolong = map.board.tiles.find((tile) => tile.propertyId === "prop-wolong")!;
 
-function startGame(seed = 1): GameEngine {
-  const e = new GameEngine(map.board, map.catalog, createDice(seed), {
+function startGame(): GameEngine {
+  const e = new GameEngine(map.board, map.catalog, createDice(1), {
     seats: [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: false, guohao: "蜀" },
@@ -27,13 +29,16 @@ function startGame(seed = 1): GameEngine {
     startingTreasures: 0,
   });
   e.beginCapitalSelection();
-  while (e.phase === "Setup") e.pickCapital(e.currentSetupPlayerIndex, e.offeredCapitals[0]);
+  while (e.phase === "Setup") {
+    const choice = e.offeredCapitals.find((index) => index !== wolong.index)!;
+    expect(e.pickCapital(e.currentSetupPlayerIndex, choice).ok).toBe(true);
+  }
   if (e.turnPhase === "AwaitingJinnang") e.submitCommand({ type: "useJinnang", cardId: null });
   return e;
 }
 
 function march(e: GameEngine, from: number, steps: number): void {
-  placePlayer(e, e.activeIndex, from);
+  placePlayer(e, e.activeIndex, e.board.at(from).index);
   pinDice(e, "march", [steps]);
   e.submitCommand({ type: "rollAndMove" });
 }
@@ -80,16 +85,16 @@ describe("关中图城池落格", () => {
     expect(e.activePlayer).toBe(owner);
   });
 
-  it.each([1, 2])("卧龙岗为自己都城，距一格掷 %i 步均在该城补给一次并换席", (steps) => {
-    const e = startGame(2); // 首位选都候选的首项为卧龙岗。
+  it.each([1, 2])("距己都一格掷 %i 步均在该城补给一次并换席", (steps) => {
+    const e = startGame();
     const mover = e.activePlayer;
-    expect(mover.capitalIndex).toBe(wolong.index);
+    const capital = mover.capitalIndex;
     const { cash, jinnangHandCount } = mover;
 
-    march(e, wolong.index - 1, steps);
+    march(e, capital - 1, steps);
 
     expect(mover).toMatchObject({
-      position: wolong.index,
+      position: capital,
       cash: cash + 1000,
       jinnangHandCount: jinnangHandCount + 1,
     });
@@ -111,20 +116,18 @@ describe("关中图城池落格", () => {
     expect(e.activeIndex).toBe(ownerSeat);
   });
 
-  it.each(["prop-liaodong", "prop-xiapi", "prop-hangu", "prop-shangshi"])(
-    "到达 %s 按无主城处理",
-    (propertyId) => {
-      const e = startGame();
-      const city = map.board.tiles.find((tile) => tile.propertyId === propertyId)!;
-      const { cash } = e.activePlayer;
+  it.each(["县", "郡", "奇", "名"])("到达无主%s城可购地，不触发探宝", (tier) => {
+    const e = startGame();
+    const [city] = unownedRoute(e, 1, ([tile]) => e.catalog.get(tile.propertyId)!.tier === tier);
+    const propertyId = city.propertyId;
+    const { cash } = e.activePlayer;
 
-      march(e, city.index - 1, 1);
+    march(e, city.index - 1, 1);
 
-      expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId });
-      expect(e.activePlayer.cash).toBe(cash);
-      expect(e.gameEvents.some(({ kind }) => kind === "treasureExplored")).toBe(false);
-    },
-  );
+    expect(e.pendingLand).toEqual({ kind: "PropertyAvailable", propertyId });
+    expect(e.activePlayer.cash).toBe(cash);
+    expect(e.gameEvents.some(({ kind }) => kind === "treasureExplored")).toBe(false);
+  });
 });
 
 describe("地图格型", () => {

@@ -33,6 +33,7 @@ import {
 } from "@dafung/core/protocol/wire";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
+import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
@@ -519,11 +520,13 @@ async function saveDiagnosticFile(target: string): Promise<unknown> {
 it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   const authority = startAuthority();
   while (authority.phase === "Setup") {
-    const capital = authority.offeredCapitals.find((tileIndex) => tileIndex !== 1)!;
-    expect(authority.pickCapital(authority.currentSetupPlayerIndex, capital).ok).toBe(true);
+    expect(
+      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
+    ).toBe(true);
   }
+  const [start, landing] = unownedRoute(authority, 2);
   armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
-  placePlayer(authority, 0, 0);
+  placePlayer(authority, 0, start.index);
   setCash(authority, 0, 5_000);
   pinDice(authority, "march", [1]);
   expect(authority.submitCommand({ type: "rollAndMove" })).toBeUndefined();
@@ -539,7 +542,7 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
     gameId: authority.gameId,
     client: {
       lastLandOutcomeKind: "PropertyAvailable",
-      lastLandOutcomeProperty: "prop-jinyang",
+      lastLandOutcomeProperty: landing.propertyId,
     },
     log: expect.arrayContaining([expect.objectContaining({ category: "header" })]),
     timeline: {

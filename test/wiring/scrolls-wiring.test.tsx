@@ -40,6 +40,7 @@ import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import rawZhongyuanData from "../../packages/core/maps/zhongyuan.json";
+import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -568,7 +569,7 @@ it("安卓系统返回最小化选都，未选时可恢复，已选时保留原�
   }
 });
 
-it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉择后经单机房间扣款进驻", async () => {
+it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉择后经单机房间扣款进驻", async () => {
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
     const controller = new LocalController(
@@ -579,7 +580,12 @@ it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉�
     controller.plantForDebug({ kind: "pinDice", channel: "march", values: [6] });
     setController(controller);
     const el = mount();
-    click(el.querySelector(TESTIDS.city(3))!);
+    const { tileIndex: capital } = controller.seatView.capital!.options.find(
+      ({ available, tileIndex }) =>
+        available && MAP.catalog.get(MAP.board.at(tileIndex + 6).propertyId)!.tier === "县",
+    )!;
+    const landing = MAP.board.at(capital + 6);
+    click(el.querySelector(TESTIDS.city(capital))!);
     click(docQ(TESTIDS.confirmCapitalOk)!);
     await clock.advance(BOT_STEP_MS);
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
@@ -593,9 +599,9 @@ it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉�
     await clock.advance(AUTO_ROLL_DELAY_MS + 1);
     const { snapshot, decisionOptions } = controller.seatView;
     expect(snapshot.lastMove).toMatchObject({
-      from: 3,
-      traversed: [4, 5, 6, 7, 8, 9],
-      landIndex: 9,
+      from: capital,
+      traversed: [1, 2, 3, 4, 5, 6].map((step) => MAP.board.at(capital + step).index),
+      landIndex: landing.index,
     });
     const pawn = el.querySelector(`[data-token-player="${snapshot.players[0].id}"]`)!;
     expect(pawn.getAttribute("data-pawn-tile")).toBeNull();
@@ -605,12 +611,12 @@ it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉�
       expect(sidebar.textContent).toContain(progress);
       await clock.advance(MARCH.maxSegMs);
     }
-    expect(sidebar.textContent).toContain("到达泸水");
+    expect(sidebar.textContent).toContain(`到达${landing.name}`);
     expect(sidebar.textContent).toContain("6/6");
-    expect(pawn.getAttribute("data-pawn-tile")).toBe("9");
+    expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
     expect(decisionOptions).toMatchObject({
       kind: "landDecision",
-      landing: { propertyId: "prop-lushui", tileIndex: 9 },
+      landing: { propertyId: landing.propertyId, tileIndex: landing.index },
       options: [
         { command: "buyProperty", cost: 1800 },
         { command: "endDecision", cost: 0 },
@@ -627,7 +633,7 @@ it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉�
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
     expect(decision.textContent).toContain(formatMoney(1800));
     const point = controller.seatView.decisionPoint;
-    const mapCity = el.querySelector(TESTIDS.city(10))!;
+    const mapCity = el.querySelector(TESTIDS.city(MAP.board.next(landing.index)))!;
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
     click(q(decision, TESTIDS.modalMinimize)!);
@@ -642,14 +648,14 @@ it("购地就绪可立即操作，等待时逐格到达泸水，恢复同一抉�
     const settled = controller.seatView.snapshot;
     expect(settled.players[0].cash).toBe(snapshot.players[0].cash - 1800);
     expect(settled.players[0].properties).toContainEqual(
-      expect.objectContaining({ propertyId: "prop-lushui", level: 1, defense: 40 }),
+      expect.objectContaining({ propertyId: landing.propertyId, level: 1, defense: 40 }),
     );
     expect(settled.activeIndex).toBe(1);
     expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
     expect(q(sidebar, TESTIDS.pileTreasures)?.getAttribute("aria-pressed")).toBe("true");
     expect(viewport.scrollTop).toBe(72);
     click(q(sidebar, TESTIDS.pileTreasures)!);
-    expect(broadcastTrigger(viewport, "购得泸水").textContent).toContain("−1800 两");
+    expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1800 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
   }
@@ -871,6 +877,12 @@ describe("右栏珍宝交易", () => {
     async (delivery) => {
       const engine = seedEngine();
       const buying = delivery === "合批购地";
+      const [start, city] = unownedRoute(
+        engine,
+        2,
+        ([, target]) => engine.catalog.get(target.propertyId)!.tier === "县",
+      );
+      applyPlant(engine, { kind: "placePlayer", seat: 0, position: start.index });
       applyPlant(engine, { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" });
       applyPlant(engine, { kind: "giveJinnang", seat: 0, cards: ["寻宝"] });
       applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
@@ -878,7 +890,7 @@ describe("右栏珍宝交易", () => {
         applyPlant(engine, {
           kind: "grantProperty",
           seat: 0,
-          propertyId: "prop-changsha",
+          propertyId: city.propertyId,
           level: 1,
         });
       engine.dice.setRngState(45);
@@ -904,7 +916,7 @@ describe("右栏珍宝交易", () => {
       expect(result()).toContain("获得珍宝");
       click(docQ(TESTIDS.actionButton(buying ? "buy" : "upgrade"))!);
       expect(engine.players[0].properties).toContainEqual(
-        expect.objectContaining({ propertyId: "prop-changsha", level: buying ? 1 : 2 }),
+        expect.objectContaining({ propertyId: city.propertyId, level: buying ? 1 : 2 }),
       );
       await clock.advance(FX.treasureExplorationMs);
       expect(result()).toBeUndefined();
@@ -983,17 +995,22 @@ describe("右栏珍宝交易", () => {
     expect(sounds).not.toContain("stamp");
   });
 
-  it("访客寻宝后在函谷关直接拦停，城主可在抵达后交易", async () => {
+  it("访客寻宝后在途经城直接拦停，城主可在抵达后交易", async () => {
     clock.restore();
     clock = installControlledClock({ monotonic: true });
     const engine = seedEngine();
     engine.gainSkill(0, "yuli");
+    const [start, city] = unownedRoute(
+      engine,
+      3,
+      ([, target]) => engine.catalog.get(target.propertyId)!.tier === "县",
+    );
     for (const op of [
       { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
       { kind: "giveJinnang", seat: 1, cards: ["寻宝"] },
-      { kind: "placePlayer", seat: 1, position: 16 },
+      { kind: "placePlayer", seat: 1, position: start.index },
       { kind: "setCash", seat: 1, cash: 5000 },
-      { kind: "grantProperty", seat: 0, propertyId: "prop-hangu", level: 1 },
+      { kind: "grantProperty", seat: 0, propertyId: city.propertyId, level: 1 },
       { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
       { kind: "giveTreasure", seat: 0, treasures: [SMALL_HU] },
       { kind: "pinDice", channel: "march", values: [2] },
@@ -1017,7 +1034,8 @@ describe("右栏珍宝交易", () => {
     });
     expect(engine.turnPhase).toBe("AwaitingReaction");
     const inspection = controller.seatView.snapshot.pendingReaction?.view;
-    if (inspection?.kind !== "march") throw new Error("函谷关缺少拦检窗");
+    if (inspection?.kind !== "march") throw new Error(`${city.name}缺少拦检窗`);
+    expect(inspection.tileIndex).toBe(city.index);
     const checkpoint = el.querySelector(TESTIDS.city(inspection.tileIndex))!;
     expect(checkpoint.getAttribute("data-city-reaction-target")).toBe("march");
 
@@ -1041,7 +1059,7 @@ describe("右栏珍宝交易", () => {
     expect(checkpoint.hasAttribute("data-city-reaction-target")).toBe(false);
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
     const arrival = el.querySelector(".match-event-line");
-    expect(arrival?.textContent).toContain(`${mover.guohao} 止步函谷关`);
+    expect(arrival?.textContent).toContain(`${mover.guohao} 止步${city.name}`);
     expect(arrival?.textContent).toContain(`${owner.guohao} 打出「半路杀出」`);
     expect(docQ(TESTIDS.treasureExploration)).toBeNull();
     click(el.querySelector(TESTIDS.city(10))!);
@@ -1061,10 +1079,10 @@ describe("右栏珍宝交易", () => {
     await act(async () => skill.dispatchEvent(new Event("animationend", { bubbles: true })));
     expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔利+20");
     const trade = broadcastTrigger(el, "珍宝成交");
-    expect(trade.textContent).toContain("函谷关");
+    expect(trade.textContent).toContain(city.name);
     click(trade);
     const receipt = docQ(TESTIDS.citySettlement);
-    expect(receipt?.textContent).toContain("函谷关 · 升至 2 级");
+    expect(receipt?.textContent).toContain(`${city.name} · 升至 2 级`);
     expect(receipt?.textContent).toContain(`${owner.guohao} +${SMALL_HU_PRICE}`);
     expect(receipt?.textContent).toContain(`${mover.guohao} −${SMALL_HU_PRICE}`);
   });
@@ -1343,9 +1361,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     plant({ kind: "setCash", seat: 0, cash: 100 });
     plant({ kind: "armPhase", activeIndex: 0 });
     const { id, position } = engine.activePlayer;
-    act(() =>
-      beginMarch(id, [], { tileIndex: position, position: engine.board.positionOf(position) }),
-    );
+    act(() => beginMarch(id, [], { tileIndex: position, offset: { x: 0, y: 0 } }));
     plant({ kind: "armDebt", amount: 1800, creditor: null });
     const commandCount = engine.log.filter((line) => line.category === "cmd").length;
     const cityCard = () => docQ(T.bankruptcyAsset("property", propertyId))!;

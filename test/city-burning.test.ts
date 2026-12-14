@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { findHolding } from "@dafung/core/engine/player";
@@ -20,7 +21,7 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replic
 
 const MAP = loadMap(guanzhongData);
 const CITY = "prop-jinyang";
-const TILE = 1;
+const TILE = tileIndexOfProperty(MAP.board, CITY);
 const VIEW_SEAT = 2;
 
 function makeEngine(): GameEngine {
@@ -146,7 +147,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   const authority = armFireBlast(3);
   castFireBlast(authority, reconnect(authority));
   setDefense(authority, 1, CITY, 3);
-  grantProperty(authority, 2, "prop-youzhou", 1);
+  grantProperty(authority, 2, MAP.board.at(TILE + 1).propertyId, 1);
   armPhase(authority, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 2, ["布防", "火烧连营", "识破诡计"]);
   authority.submitCommand({ type: "useJinnang", cardId: "布防" });
@@ -172,7 +173,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
     defense: 3,
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
   });
-  expect(findHolding(protectedResult.players[2], "prop-youzhou")).toMatchObject({
+  expect(findHolding(protectedResult.players[2], MAP.board.at(TILE + 1).propertyId)).toMatchObject({
     defense: 40,
     shield: { points: 6, expiresRound: 2 },
     burning: null,
@@ -192,7 +193,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   expect(replica.snapshot.players[1].properties).toEqual(
     authority.players[1].properties.map(seatHoldingOf),
   );
-  expect(findHolding(authority.players[2], "prop-youzhou")).toMatchObject({
+  expect(findHolding(authority.players[2], MAP.board.at(TILE + 1).propertyId)).toMatchObject({
     defense: 40,
     shield: { points: 3, expiresRound: 2 },
     burning: { sourceSeat: 2, marks: 3 },
@@ -201,7 +202,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
 
 it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续承伤", () => {
   const authority = armFireBlast(1);
-  grantProperty(authority, 1, "prop-youzhou", 1);
+  grantProperty(authority, 1, MAP.board.at(TILE + 1).propertyId, 1);
   let replica = reconnect(authority);
   castFireBlast(authority, replica);
   armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });

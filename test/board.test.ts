@@ -5,7 +5,6 @@ import { createBoard, tileIndexOfProperty, type TileDef } from "@dafung/core/eng
 
 const loaded = loadMap(guanzhongData);
 const board = loaded.board;
-// 用名字查 index,避免 boards.json 增删格后 index 位移导致单测脆弱
 const idx = (name: string) => board.tiles.find((t) => t.name === name)!.index;
 
 describe("棋盘路径(单环)", () => {
@@ -23,11 +22,10 @@ describe("棋盘路径(单环)", () => {
     expect(p.from).toBe(from);
   });
 
-  it("computePath 环绕过尾", () => {
-    const last = board.count - 1;
-    const p = board.computePath(last, 3, -1); // 末→0→1→2
-    expect(p.traversed).toEqual([0, 1, 2]);
-    expect(p.landIndex).toBe(2);
+  it("从成都沿最左列经剑阁、街亭回到凉州，下一步向东到咸阳", () => {
+    const p = board.computePath(idx("成都"), 4, -1);
+    expect(p.traversed.map((i) => board.at(i).name)).toEqual(["剑阁", "街亭", "凉州", "咸阳"]);
+    expect(p.landIndex).toBe(idx("咸阳"));
   });
 
   it("经过都城触发 passedCapital,落点为都城则不触发驻跸", () => {
@@ -75,7 +73,7 @@ describe("tileIndexOfProperty(propertyId 反查单源)", () => {
 });
 
 describe("距离谓词(#1386:默认「距离」=双向最短,单向必写「前方距离」)", () => {
-  const from = idx("长安"); // 关中图 28 格单环,蛇头长安=tile 0
+  const from = idx("凉州");
 
   it("自己格距离为 0(拷问 Q3:玩家所落格=距离 0)", () => {
     expect(board.distance(from, from)).toBe(0);
@@ -87,13 +85,17 @@ describe("距离谓词(#1386:默认「距离」=双向最短,单向必写「前�
     expect(board.forwardDistance(from, from + 1)).toBe(1);
   });
 
-  it("双向取环上较短一侧:正向 26 格的城按反向 2 格计(火攻射程门的核心语义)", () => {
-    expect(board.forwardDistance(from, from + 26)).toBe(26);
-    expect(board.distance(from, from + 26)).toBe(2);
+  it("从凉州到剑阁按反向两格算距离，向前走则要绕过大半圈", () => {
+    expect(board.forwardDistance(from, idx("剑阁"))).toBe(22);
+    expect(board.distance(from, idx("剑阁"))).toBe(2);
   });
 
-  it("对跖点两侧等长,距离=半环(28 格→14)", () => {
-    expect(board.distance(from, from + 14)).toBe(14);
+  it("咸阳在长安正上方，沿环道相距九步", () => {
+    expect(board.distance(idx("咸阳"), idx("长安"))).toBe(9);
+  });
+
+  it("从凉州到襄阳两侧等长，距离为半环", () => {
+    expect(board.distance(from, idx("襄阳"))).toBe(12);
   });
 
   it("反向格正向数要跨尾:前方距离=正向步数(火烧连营溅射语义)", () => {

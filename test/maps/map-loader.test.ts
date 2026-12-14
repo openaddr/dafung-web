@@ -5,7 +5,6 @@ import guanzhongData from "../../packages/core/maps/guanzhong.json";
 describe("地图加载器(合法)", () => {
   it("内置三国地图加载成功", () => {
     const m = loadMap(guanzhongData);
-    expect(m.tiles.length).toBe(28); // 关中图:4×7 满格螺旋 28 城
     expect(m.board.count).toBe(m.tiles.length);
     expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
     expect(m.startingCash).toBe(5000);
@@ -13,11 +12,21 @@ describe("地图加载器(合法)", () => {
     expect(m.catalog.get("prop-changan")?.tier).toBe("名"); // ADR-0042:tier 显式注入 PropertyDef
   });
 
-  it("主路按 tiles 数组顺序闭合", () => {
-    const m = loadMap(guanzhongData);
-    let cur = 0;
-    for (let i = 0; i < m.board.count; i++) cur = m.board.next(cur);
-    expect(cur).toBe(0);
+  it("关中图四行六列排满，沿环道每步只进相邻行或列，共转弯八次", () => {
+    const { board } = loadMap(guanzhongData);
+    const columns = [...new Set(board.tiles.map((t) => t.position.x))].sort((a, b) => a - b);
+    const rows = [...new Set(board.tiles.map((t) => t.position.y))].sort((a, b) => a - b);
+    expect(columns).toHaveLength(6);
+    expect(rows).toHaveLength(4);
+    expect(board.count).toBe(columns.length * rows.length);
+    const horizontal = board.tiles.map(({ index, name, position }) => {
+      const next = board.positionOf(board.next(index));
+      const dx = Math.abs(columns.indexOf(position.x) - columns.indexOf(next.x));
+      const dy = Math.abs(rows.indexOf(position.y) - rows.indexOf(next.y));
+      expect(dx + dy, `从${name}出发的驿道`).toBe(1);
+      return dx === 1;
+    });
+    expect(horizontal.filter((edge, i) => edge !== horizontal[board.next(i)])).toHaveLength(8);
   });
 });
 
