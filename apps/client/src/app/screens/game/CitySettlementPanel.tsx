@@ -191,6 +191,14 @@ function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoa
           </li>
         ))}
       </ul>
+      <ul className="broadcast-facts" aria-label="逐城收益">
+        {round.cash.map(({ seat, tileIndex, amount }) => (
+          <li key={tileIndex}>
+            {board.seats[seat].guohao} · {board.cities[tileIndex].tile.name}{" "}
+            <ReceiptAmount amount={amount} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

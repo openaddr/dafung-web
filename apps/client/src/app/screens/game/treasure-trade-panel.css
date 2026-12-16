@@ -1,9 +1,10 @@
 .treasure-trade-panel {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(var(--touch-target), 1fr) auto;
   block-size: 100%;
   min-block-size: 0;
-  gap: 6px;
+  gap: 4px;
+  color: var(--color-paper);
 }
 
 .treasure-trade-panel[hidden] {
@@ -20,7 +21,8 @@
 .treasure-trade-heading h2 {
   margin: 0;
   flex-shrink: 0;
-  font: 16px / 1.2 var(--font-wenkai);
+  color: var(--color-gold-bright);
+  font: 17px / 1.2 var(--font-wenkai);
 }
 
 .treasure-trade-location {
@@ -28,7 +30,7 @@
   align-items: center;
   gap: 5px;
   color: var(--color-paper-dim);
-  font: 11px / 1.2 var(--font-wenkai);
+  font: 13px / 1.2 var(--font-wenkai);
 }
 
 .treasure-trade-seal {
@@ -45,21 +47,38 @@
 }
 
 .treasure-trade-shelf {
+  grid-row: 2;
+  container-type: size;
   min-block-size: 0;
 }
 
+.treasure-trade-shelf [data-slot="scroll-area-viewport"] {
+  overscroll-behavior: contain;
+}
+
 .treasure-trade-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, var(--match-card-width));
-  align-content: start;
-  gap: 6px;
-  padding: 3px 3px 6px;
+  /* 预留选中描边和抬牌高度，更多藏品只滚动牌架。 */
+  --match-card-width: max(var(--touch-target), min(74px, 29cqi, (100cqb - 13px) * 0.75));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: 10px 6px;
+  min-block-size: 100cqb;
+  padding: 9px 5px 4px;
 }
 
 .treasure-trade-card {
   display: block;
+  flex: none;
+  padding: 0;
   border-radius: 4px;
-  touch-action: manipulation;
+  touch-action: pan-y;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.treasure-trade-card:is([data-pressing], [data-pressed]) {
+  transform: translateY(-5px);
 }
 
 .treasure-trade-card[data-pressed] {
@@ -67,32 +86,42 @@
   outline-offset: 1px;
 }
 
+.treasure-trade-card[data-pressed] .match-card-frame-name {
+  background: var(--color-gold);
+  color: var(--card-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .treasure-trade-card {
+    transition: none;
+  }
+}
+
 .treasure-trade-footer {
+  grid-row: 3;
   display: grid;
-  gap: 5px;
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--color-gold-wash);
+  gap: 4px;
 }
 
 .treasure-trade-pricing {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
+  display: flex;
+  gap: 5px;
 }
 
 .treasure-trade-modes {
   display: flex;
-  gap: 4px;
+  flex: 1;
+  gap: 5px;
 }
 
 .treasure-trade-modes button,
 .treasure-trade-actions :is(.note-btn, .ink-btn) {
+  flex: 1;
   min-inline-size: var(--touch-target);
   min-block-size: var(--touch-target);
-  padding-inline: 4px;
+  padding-inline: 2px;
   border-radius: 5px;
-  font: 12px / 1.2 var(--font-brush);
+  font: 14px / 1.2 var(--font-wenkai);
   white-space: nowrap;
   touch-action: manipulation;
 }
@@ -117,20 +146,31 @@
 }
 
 .treasure-trade-quote {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  color: var(--color-paper);
-  font: 12px / 1.2 var(--font-wenkai);
-  text-align: end;
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--color-paper-dim);
+  font: 12px / 1.3 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
 }
 
-.treasure-trade-quote strong {
+.treasure-trade-quote > span > span {
+  display: block;
+  color: var(--color-paper);
+}
+
+.treasure-trade-income {
+  text-align: end;
+}
+
+.treasure-trade-income strong {
+  display: block;
   color: var(--color-gold-bright);
-  font-size: 16px;
+  font-size: clamp(14px, 6.4cqi, 16px);
+  line-height: 1;
   font-weight: inherit;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .treasure-trade-actions {
@@ -145,9 +185,30 @@
 }
 
 .treasure-trade-actions :is(.note-btn, .ink-btn) {
-  flex: 1;
   min-block-size: var(--touch-dialog-control);
-  font-size: 14px;
+  font: 17px / 1 var(--font-brush);
+}
+
+@container match-panel (height < 300px) {
+  /* 城主看到的是已抵达的读数，按骰点与加成的实际行高排版，不再预留途中播报的高度。 */
+  .match-event-line:has(+ .match-panel-content > .treasure-trade-panel:not([hidden])) {
+    min-block-size: 0;
+    margin-block-start: 2px;
+  }
+
+  .treasure-trade-panel,
+  .treasure-trade-footer {
+    gap: 2px;
+  }
+
+  .treasure-trade-quote {
+    line-height: 1.2;
+  }
+
+  /* 行军上沿已展示访客与城名，矮屏只保留一处。 */
+  .match-event-line + .match-panel-content .treasure-trade-heading {
+    display: none;
+  }
 }
 
 .treasure-trade-actions .ink-btn:enabled {

@@ -14,6 +14,7 @@
 //  2. 显式产出(emitGameEvent):行军落格、响应窗开合、玩家技能、抽锦囊、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, VictoryReason } from "./authority";
+import { recordBroadcast } from "./broadcast-record";
 import type { ChoiceOption } from "./choices";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
@@ -205,12 +206,11 @@ export interface FireWallImpactBody {
   propertyId: string;
   impact: CityDamageImpact;
 }
-/** 燃烧计时独立变化；seat 为当前城主。 */
-export interface PropertyBurningChangedBody {
+/** 燃烧计时独立变化，seat 为当前城主。净化时保留实际清除的燃烧记录。 */
+export type PropertyBurningChangedBody = {
   kind: "propertyBurningChanged";
   propertyId: string;
-  burning: CityBurning | null;
-}
+} & ({ burning: CityBurning } | { burning: null; cleared: CityBurning });
 /** 授予或清除护盾，amount 为授予或清除的点数，seat 为城主。承伤随城损事件。 */
 export type PropertyShieldChangedBody = {
   kind: "propertyShieldChanged";
@@ -600,6 +600,7 @@ export function emitGameEvent(g: GameEngine, seat: number | null, body: GameEven
   const event: GameEvent = { ...body, seat, round: g.round, turn: g.turnNumber };
   g.lastExploration = nextExploration(g.lastExploration, event);
   recordMatchEvent(g, event);
+  recordBroadcast(g, event);
   g.gameEvents.push(event);
 }
 

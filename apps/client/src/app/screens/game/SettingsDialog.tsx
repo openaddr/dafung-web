@@ -4,9 +4,10 @@ import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { Slider } from "@app/components/ui/slider";
 import { Switch } from "@app/components/ui/switch";
+import { ManualModal } from "@app/screens/manual/ManualModal";
+import { formatMoney } from "@dafung/core/engine/money";
 import { useAudio } from "@app/fx/AudioProvider";
 import { useGameStore } from "@app/store/gameStore";
-import { useNetStore } from "@app/store/netStore";
 import { getController } from "@app/controllers/registry";
 import {
   GameDiagnosticDialog,
@@ -14,16 +15,18 @@ import {
 } from "@app/screens/shared/GameDiagnosticDialog";
 import { Sym } from "@app/screens/shared/Sym";
 import { RoundClose } from "@app/screens/shared/RoundClose";
-import { ConfirmDialog } from "./scroll/ConfirmDialog";
 import { VERSION } from "../../../version";
 import { TESTIDS } from "./testids";
 import "./settings-dialog.css";
 
 interface SettingsDialogProps {
+  targetNetWorth: number;
   onClose: () => void;
+  onOpenOverview: () => void;
+  onOpenJinnangPiles: () => void;
   onOpenWarReport: () => void;
-  warReport?: ReactNode;
-  /** 回到主页行:弃局离屏(控制器销毁 + 切 setup),接线归 GameScreen。 */
+  children?: ReactNode;
+  /** 与系统返回共用 GameScreen 的离局确认。 */
   onGoHome: () => void;
   onCaptureDiagnostic?: (gameId: string) => Promise<void>;
 }
@@ -63,9 +66,12 @@ function SettingsSwitchRow({
 
 /** 回调引用稳定，快照只订阅局 ID，演出中设置不会随每拍同步重渲染。 */
 export const SettingsDialog = memo(function SettingsDialog({
+  targetNetWorth,
   onClose,
+  onOpenOverview,
+  onOpenJinnangPiles,
   onOpenWarReport,
-  warReport,
+  children,
   onGoHome,
   onCaptureDiagnostic,
 }: SettingsDialogProps) {
@@ -74,10 +80,9 @@ export const SettingsDialog = memo(function SettingsDialog({
   const controller = getController();
   const autopilot = useGameStore((s) => s.seatView?.autopilot);
   const canChangeAutopilot = useGameStore((s) => s.seatView?.autopilotInteractive === true);
-  const roomId = useNetStore((s) => s.roomId);
-  const [confirmHome, setConfirmHome] = useState(false);
   const gameId = useGameStore((s) => s.snapshot?.gameId);
   const [diagnostic, setDiagnostic] = useState<CurrentDiagnosticGame | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const closeDiagnostic = () => setDiagnostic(null);
 
   return (
@@ -93,9 +98,19 @@ export const SettingsDialog = memo(function SettingsDialog({
         className="settings-panel settings-dialog"
       >
         <header className="settings-panel-heading" data-dialog-heading>
-          <DialogTitle className="settings-panel-title">设置</DialogTitle>
+          <DialogTitle className="settings-panel-title">对局设置</DialogTitle>
         </header>
         <div className="settings-options" data-peek-scroll>
+          <Button
+            data-testid={TESTIDS.settingsOverview}
+            className="settings-row settings-control settings-action"
+            aria-haspopup="dialog"
+            onClick={onOpenOverview}
+          >
+            玩家详情
+            <span className="settings-summary">目标身价 {formatMoney(targetNetWorth)}</span>
+            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
+          </Button>
           {audio && (
             <SettingsSwitchRow
               label="音效"
@@ -135,11 +150,28 @@ export const SettingsDialog = memo(function SettingsDialog({
             />
           )}
           <Button
+            data-testid={TESTIDS.settingsJinnangPiles}
+            className="settings-row settings-control settings-action"
+            aria-haspopup="dialog"
+            onClick={onOpenJinnangPiles}
+          >
+            牌库与弃牌
+            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
+          </Button>
+          <Button
             data-testid={TESTIDS.settingsWarReport}
             className="settings-row settings-control settings-action"
             onClick={onOpenWarReport}
           >
             战报
+            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
+          </Button>
+          <Button
+            data-testid={TESTIDS.settingsManual}
+            className="settings-row settings-control settings-action"
+            onClick={() => setManualOpen(true)}
+          >
+            手册
             <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
           </Button>
           {gameId !== undefined && onCaptureDiagnostic !== undefined && (
@@ -164,7 +196,7 @@ export const SettingsDialog = memo(function SettingsDialog({
           <Button
             data-testid={TESTIDS.settingsHome}
             className="settings-row settings-control settings-action settings-leave"
-            onClick={() => setConfirmHome(true)}
+            onClick={onGoHome}
           >
             回到主页
             <Sym name="expand" size={13} className="rotate-[-90deg]" />
@@ -174,25 +206,10 @@ export const SettingsDialog = memo(function SettingsDialog({
             <span>{VERSION}</span>
           </div>
         </div>
-        {confirmHome && (
-          <ConfirmDialog
-            title="弃局回到主页?"
-            confirmLabel="弃局回主页"
-            cancelLabel="继续对局"
-            danger
-            onConfirm={() => {
-              setConfirmHome(false);
-              onClose();
-              onGoHome();
-            }}
-            onCancel={() => setConfirmHome(false)}
-          >
-            {roomId !== "" ? "将退出房间。" : "本局进度将丢弃。"}
-          </ConfirmDialog>
-        )}
         <RoundClose />
       </DialogContent>
-      {warReport}
+      {children}
+      <ManualModal open={manualOpen} onClose={() => setManualOpen(false)} />
       {diagnostic !== null && diagnostic.gameId === gameId && (
         <GameDiagnosticDialog
           current={diagnostic}

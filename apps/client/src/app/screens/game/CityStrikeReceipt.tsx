@@ -64,7 +64,12 @@ export function CityStrikeReceipt({
   children: ReactNode;
 }) {
   const slot = useRef<HTMLDivElement>(null);
+  const panelReceipt = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Element | null>(null);
+  // 逐城查阅期间实收尚未揭晓。到账时只把这笔回执移回顶部，不动手牌或播报的阅读位置。
+  useLayoutEffect(() => {
+    if (panel !== null && frame.stage === "paid") panelReceipt.current!.scrollTop = 0;
+  }, [panel, frame.stage, frame.strike]);
   useLayoutEffect(() => {
     const receipt = slot.current!;
     const board = receipt.closest(".board-area");
@@ -111,7 +116,7 @@ export function CityStrikeReceipt({
       </div>
       {panel &&
         createPortal(
-          <div className="strike-receipt" role="status" data-stage={frame.stage}>
+          <div ref={panelReceipt} className="strike-receipt" role="status" data-stage={frame.stage}>
             {children}
           </div>,
           panel,

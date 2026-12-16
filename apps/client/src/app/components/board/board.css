@@ -23,7 +23,6 @@
   pointer-events: none;
 }
 .bv-city-input {
-  height: calc(100% - var(--match-announce-height));
   touch-action: none;
   overscroll-behavior: contain;
   user-select: none;
@@ -31,18 +30,16 @@
 .bv-deck[aria-busy="true"] #bv-tiles {
   visibility: hidden;
 }
-.bv-city-press-halo {
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-.bv-city-target[data-pressing] .bv-city-press-halo {
-  transition-duration: var(--dur-instant);
-  opacity: 0.16;
+.bv-city-target[data-pressing] .bv-city-press {
+  fill-opacity: 0.16;
 }
 .bv-city-press {
+  fill-opacity: 0;
   stroke-width: 2;
   stroke-opacity: 0;
-  transition: stroke-opacity var(--dur-fast) var(--ease-out);
+  transition:
+    stroke-opacity var(--dur-fast) var(--ease-out),
+    fill-opacity var(--dur-fast) var(--ease-out);
 }
 .bv-city-target[data-pressing] .bv-city-press,
 .bv-city-target:focus-visible .bv-city-press {
@@ -80,27 +77,19 @@
   background: var(--color-panel);
   padding: 0.75rem;
 }
-/* 世界坐标宿主(氛围层 .bv-ambient 与棋子/特效 .bv-bhost 同款,单源不复制):
-   铺满手势栈(DOM 序即层序),容器 transform = 世界→客户端矩阵
-   (boardHost.syncHostMatrix 单写者:viewBox MutationObserver/RO/fonts.ready
-   各自触发),子元素一律世界坐标(逻辑单位=px)直铺。 */
+/* 世界坐标宿主共用同一份城心投影，动效只改变各自局部小盒。 */
 .bv-bhost,
 .bv-ambient {
+  transform: var(--bv-world-transform);
   position: absolute;
   inset: 0;
   pointer-events: none;
   transform-origin: 0 0;
 }
-/* SVG 触区与 HTML 坐标宿主的上沿共用亮牌留位，画布铺到沙盘上沿。 */
-.bv-city-input,
-.bv-bhost,
-.bv-ambient {
-  inset-block-start: var(--match-announce-height);
-}
 /* #1013 fx/flow 宿主提升(ADR-0045 修订段):特效逐帧失效源(驿道路迹/
    印章/浮字/墨渍,SVG 子元素永不为合成层动画)各自重栅时只落在宿主自身小层,
    不再连底板城池一起重画。tokens 宿主不提升:其内容是逐个自提升的棋子包装
-   (board.css .bv-token will-change),宿主自身零直接绘制,提升=白费一层;
+   (board.css .bv-token-marching will-change),宿主自身零直接绘制,提升=白费一层;
    氛围层子件动画只许 transform/opacity(ambient.css 铁律),Blink 对活跃
    transform/opacity 动画的 HTML 子件自动提升,根容器无需常驻层。 */
 #bv-fx,
@@ -123,31 +112,14 @@
   stroke: var(--color-bg-deep);
   opacity: 1;
 }
-#bv-flow .bv-march-road {
-  animation-name: bv-march-trace;
-  animation-timing-function: var(--ease-sine);
-  animation-fill-mode: both;
-  transition-property: opacity;
-  transition-timing-function: var(--ease-out);
-}
 #bv-tokens .bv-march-road {
   opacity: 0.78;
 }
-#bv-flow .bv-march-road:not(:last-child),
 #bv-tokens .bv-march-road[data-traversed] {
   opacity: 0.42;
 }
-#bv-flow .bv-march-road:not(:last-child) .road-flow,
-#bv-tokens .bv-march-road[data-traversed] .road-flow {
+.bv-march-road[data-traversed] .road-flow {
   stroke: var(--color-gold-deep);
-}
-@keyframes bv-march-trace {
-  from {
-    clip-path: inset(0 calc(100% + var(--march-start)) 0 0);
-  }
-  to {
-    clip-path: inset(0 calc(-1 * var(--march-end)) 0 0);
-  }
 }
 
 /* 棋子外层的 transform 由声明式落位或行军接管，圆棋和环跟随同一锚点。 */
@@ -155,16 +127,25 @@
   position: absolute;
   left: 0;
   top: 0;
-  transition: transform var(--dur-med) linear;
-  will-change: transform;
   pointer-events: none;
 }
+/* 只为行军保留合成层。驻留棋子换向即按新倍率排字，不放大旧图层。 */
 .bv-token.bv-token-marching {
-  transition-timing-function: var(--ease-sine);
+  will-change: transform;
 }
 .bv-token[data-pawn-focused],
 .bv-token[data-pawn-picked] {
   z-index: 1;
+}
+.bv-token[data-pawn-together][data-pawn-active] {
+  z-index: 2;
+}
+.bv-token[data-pawn-together][data-pawn-active] .bv-pawn {
+  transform: translateY(-6%);
+}
+.bv-token[data-pawn-together]:not([data-pawn-active], [data-march-yielding]) .bv-pawn {
+  transform-origin: center;
+  transform: scale(0.96);
 }
 .bv-pawn,
 .bv-token-target,
@@ -197,6 +178,10 @@
 }
 .bv-token[data-march-lifted] .bv-pawn {
   transform: translateY(-22%) scale(1.08);
+}
+.bv-token[data-march-lifted] .bv-token-target {
+  /* 触区可能大于棋面。按棋径跟随抬升及从底边放大后的中心。 */
+  transform: translateY(calc(-0.26 * var(--pawn-diameter)));
 }
 .bv-token[data-march-yielding] .bv-pawn {
   transform: scale(0.78);
@@ -234,6 +219,11 @@
 .bv-token[data-pawn-focused] .bv-march-ring {
   --ring-gap: calc(16px + 5px / var(--bv-world-scale));
 }
+.bv-token[data-pawn-together] .bv-march-ring {
+  --ring-gap: 7px;
+  --ring-outline: 9px;
+  stroke-width: 5px;
+}
 .bv-token[data-march-stop="inspection"] .bv-march-ring circle {
   stroke-dasharray: var(--ring-open);
   stroke-dashoffset: var(--ring-offset);
@@ -242,14 +232,23 @@
   animation-name: bv-march-close;
   animation-timing-function: var(--ease-out);
 }
+/* 换席只淡化已合拢的落点。即使决策先到下一席，本次合环仍以原亮度播完。 */
+.bv-token:is([data-march-stop="arrived"], [data-march-stop="restored"]):not([data-pawn-active])
+  .bv-march-ring
+  circle {
+  opacity: 0.28;
+}
 @keyframes bv-march-close {
   from {
+    opacity: 1;
     stroke-dasharray: var(--ring-open);
     stroke-dashoffset: var(--ring-offset);
   }
+  to {
+    opacity: 1;
+  }
 }
 .bv-capital-raise {
-  transform-origin: 50% 93%;
   animation-name: bv-capital-raise;
   animation-timing-function: var(--ease-out);
 }
@@ -267,13 +266,13 @@
   }
 }
 .bv-capital-return {
-  transform-origin: 50% 90%;
   animation-name: bv-capital-return;
   animation-timing-function: var(--ease-out);
 }
 @keyframes bv-capital-return {
   42% {
-    transform: skewX(-14deg) scaleY(1.18);
+    /* 加高后仍留在右侧邻城的棋子之前。 */
+    transform: skewX(-7deg) scaleY(1.18);
   }
 }
 .bv-march-origin {
@@ -331,8 +330,7 @@
   place-items: center;
   width: var(--pawn-diameter);
   height: var(--pawn-diameter);
-  padding: 7%;
-  border: max(1px, calc(var(--pawn-diameter) * 0.044)) solid var(--color-paper);
+  border: max(1px, calc(var(--pawn-diameter) * 0.05)) solid var(--color-gold-bright);
   border-radius: 50%;
   background: radial-gradient(
     circle at 32% 20%,
@@ -340,12 +338,42 @@
     var(--pawn-fill) 76%
   );
   color: var(--pawn-ink);
-  box-shadow: var(--ink-shadow-sm);
-  font: calc(var(--pawn-diameter) * 0.48) / 1 var(--font-brush);
+  box-shadow:
+    0 0 0 calc(var(--pawn-diameter) * 0.05) var(--color-match-wood-shade),
+    0 0 0 calc(var(--pawn-diameter) * 0.09) var(--color-paper),
+    var(--ink-shadow-sm);
+  font: calc(var(--pawn-diameter) * 0.74) / 1 var(--font-brush);
   white-space: nowrap;
 }
+.bv-token .bv-pawn-disc {
+  border-color: var(--color-paper);
+}
+.bv-token[data-pawn-together] .bv-pawn-disc {
+  background: var(--pawn-fill);
+  box-shadow: 0 0 0 4px var(--color-match-wood-shade);
+}
+.bv-token[data-pawn-together] .bv-pawn-disc:not([data-name-length]) {
+  font-size: calc(var(--pawn-diameter) * 0.81);
+}
+.bv-token:is([data-pawn-active], [data-march-lifted], [data-march-stop="inspection"])
+  .bv-pawn-disc {
+  border-color: var(--color-gold-bright);
+}
+/* 决策席的金边贴棋面，同城随棋径收窄。行军、停点和选人各留出自己的环。 */
+.bv-token[data-pawn-active]:where(
+    :not([data-march-lifted], [data-march-stop], [data-pawn-available])
+  )
+  .bv-pawn-disc {
+  box-shadow:
+    0 0 0 calc(var(--pawn-diameter) * 0.06) var(--color-gold),
+    0 0 0 calc(var(--pawn-diameter) * 0.11) var(--color-bg-deep),
+    var(--ink-shadow-sm);
+}
+.bv-token[data-pawn-available] .bv-pawn-disc {
+  outline: 5px dashed var(--color-gold-bright);
+}
 .bv-pawn-disc[data-name-length="long"] {
-  font-size: calc(var(--pawn-diameter) * 0.34);
+  font-size: calc(var(--pawn-diameter) * 0.38);
 }
 .bv-token[data-pawn-unavailable] .bv-pawn-disc {
   opacity: 0.65;
@@ -362,6 +390,16 @@
     0 0 0 calc(var(--pawn-diameter) * 0.148) var(--color-pawn-picked-ring),
     0 0 calc(var(--pawn-diameter) * 0.37) calc(var(--pawn-diameter) * 0.185)
       color-mix(in srgb, var(--color-seal-qing) 62%, transparent);
+}
+.bv-token[data-pawn-together][data-pawn-focused] .bv-pawn-disc {
+  box-shadow:
+    0 0 0 4px var(--color-paper),
+    0 0 0 8px var(--color-bg-deep);
+}
+.bv-token[data-pawn-together][data-pawn-picked] .bv-pawn-disc {
+  box-shadow:
+    0 0 0 4px var(--color-pawn-picked-edge),
+    0 0 0 8px var(--color-pawn-picked-ring);
 }
 .bv-token-target,
 .bv-pawn-group-trigger {
@@ -393,10 +431,17 @@
 .bv-pawn-picker-positioner {
   z-index: 12;
 }
-.bv-pawn-picker {
+.bv-pawn-picker,
+.bv-pawn-choices {
   display: grid;
   grid-template-columns: repeat(4, var(--touch-primary));
   gap: 2px;
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+.bv-pawn-picker {
+  max-height: min(var(--safe-height), var(--available-height));
+  overflow-y: auto;
   padding: 5px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 6px;
@@ -417,7 +462,18 @@
 }
 .bv-pawn-picker-button[aria-pressed="true"] {
   border-color: var(--color-gold);
+  box-shadow: inset 0 0 0 2px var(--color-pawn-picked-edge);
   background: color-mix(in srgb, var(--color-gold) 18%, var(--color-panel));
+}
+.bv-pawn-picker-button[aria-pressed="true"] .bv-pawn-disc {
+  transform: translateY(2px);
+}
+.bv-pawn-picker-city {
+  grid-column: 1 / -1;
+  min-height: var(--touch-primary);
+  background: var(--color-panel-hi);
+  color: var(--color-gold-bright);
+  font: 17px/1 var(--font-brush);
 }
 .bv-pawn-picker-button:disabled {
   opacity: 0.48;
@@ -463,12 +519,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bv-token,
+  .bv-token.bv-token-marching,
   .bv-pawn {
     transition: none;
   }
   .bv-march-draw,
-  #bv-flow .bv-march-road,
   .bv-token[data-march-stop="arrived"] .bv-march-ring circle,
   .bv-capital-raise,
   .bv-capital-return,
@@ -476,4 +531,41 @@
   .bv-city-level-flash {
     animation: none;
   }
+}
+
+.bv-city-group {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
+.bv-city-group:active,
+.bv-city-group[data-popup-open] {
+  box-shadow: inset 0 0 0 2px var(--color-gold);
+}
+.bv-city-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(64px, 1fr));
+  max-height: min(60dvh, var(--available-height));
+  overflow-y: auto;
+  padding: 5px;
+  gap: 2px;
+  border: 1px solid var(--color-gold-wash);
+  border-radius: 6px;
+  background: var(--color-panel);
+  box-shadow: var(--ink-shadow-lg);
+}
+.bv-city-picker > button {
+  min-height: var(--touch-primary);
+  background: var(--color-panel-hi);
+  color: var(--color-paper);
+  font: 16px/1 var(--font-brush);
+}
+.bv-city-picker > button[aria-pressed] {
+  box-shadow: inset 0 0 0 1px var(--color-gold);
+}
+.bv-city-picker > button[aria-pressed="true"] {
+  background: var(--color-gold);
+  color: var(--color-bg-deep);
 }

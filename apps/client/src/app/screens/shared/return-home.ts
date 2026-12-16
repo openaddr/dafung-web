@@ -6,5 +6,5 @@ import { useNetStore } from "@app/store/netStore";
 export function returnHome(): void {
   setController(null);
   useNetStore.getState().reset();
-  useGameStore.getState().setScreen("setup");
+  useGameStore.getState().reset();
 }

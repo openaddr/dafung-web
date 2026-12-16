@@ -1,9 +1,6 @@
-// 组件收口：右栏原位抉择，复用 Base UI 按钮、折叠和对局弹层返回栈。
+// 组件收口：右栏原位抉择，复用 Base UI 按钮、城池详情和对局弹层返回栈。
 import { useId, useLayoutEffect } from "react";
 import { Button } from "@base-ui/react/button";
-import { Collapsible } from "@base-ui/react/collapsible";
-import { cityBuildingBox } from "@app/components/board/city-art";
-import { Building } from "@app/components/board/tile-building";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import {
   DialogPeekDecision,
@@ -13,23 +10,16 @@ import {
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
-import { cityTradeTermsOf, sellValueOf } from "@dafung/core/engine/economy";
 import { formatMoney } from "@dafung/core/engine/money";
+import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { DecisionOptions, LandDecisionCommand } from "@dafung/core/protocol/wire";
 import { AffordRow } from "./scroll/AffordRow";
-import { ValueTable } from "./scroll/ValueTable";
+import { CityLevelsButton } from "./CityLevelsDialog";
+import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
-import { TileThumb } from "./TileThumb";
+import { CityPortrait, TileThumb } from "./TileThumb";
 import "./land-decision-panel.css";
-
-const purchaseBuildingBox = cityBuildingBox(null);
-const purchaseBuildingViewBox = [
-  purchaseBuildingBox.x,
-  purchaseBuildingBox.y,
-  purchaseBuildingBox.width,
-  purchaseBuildingBox.height,
-].join(" ");
 
 interface LandDecisionPanelProps {
   point: string;
@@ -80,12 +70,6 @@ function LandDecisionContent({
   if (buying && city.owner !== null) throw new Error("购地抉择：落点已有城主");
   const upgradeOwner = buying ? null : city.owner;
   if (!buying && upgradeOwner?.seat !== actor) throw new Error("城防升级：城主与抉择席不一致");
-  const nextLevel = buying
-    ? INITIAL_CITY_LEVEL
-    : apply.available && upgradeOwner !== null
-      ? upgradeOwner.level + 1
-      : undefined;
-  const label = buying ? "购地" : "城防升级";
 
   return (
     <section
@@ -96,61 +80,30 @@ function LandDecisionContent({
       hidden={peek.hidden}
     >
       <header className="land-decision-heading">
-        {buying && (
-          <svg
-            className="land-decision-city-icon"
-            aria-hidden="true"
-            viewBox={purchaseBuildingViewBox}
-          >
-            <Building tier={city.property.tier} ownerColorIndex={null} />
-          </svg>
-        )}
+        {buying && <CityPortrait city={city} className="land-decision-city-icon" />}
         <div>
           <p>
-            {label}
-            {!buying && " · 保留当前防御，不超过新上限"}
+            {buying ? `${Theme.cityTierNames[city.property.tier]} · 无主` : "免费升级 · 不恢复防御"}
           </p>
           <h2 id={headingId}>{city.tile.name}</h2>
         </div>
+        <CityLevelsButton city={city} onInspect={onInspect} label="各级数据" />
       </header>
       <div className="land-decision-body" data-peek-scroll="">
         {buying ? (
-          <div className="land-decision-purchase">
-            <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
-          </div>
+          <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
         ) : (
           upgradeOwner !== null &&
-          nextLevel !== undefined && (
-            <UpgradeComparison city={city} owner={upgradeOwner} nextLevel={nextLevel} />
-          )
+          apply.available && <UpgradeComparison city={city} owner={upgradeOwner} />
         )}
         {!apply.available && <p className="land-decision-rejection">{apply.reason}</p>}
-        <Collapsible.Root
-          className="land-decision-values"
-          onOpenChange={(open) => {
-            if (open) onInspect();
-          }}
-        >
-          <Collapsible.Trigger className="note-btn">各级数据</Collapsible.Trigger>
-          <Collapsible.Panel>
-            <ValueTable
-              property={city.property}
-              second={city.capital !== null ? "supply" : "sell"}
-              highlight={
-                nextLevel === undefined
-                  ? undefined
-                  : { level: nextLevel, label: buying ? "购入档" : "升级后" }
-              }
-            />
-          </Collapsible.Panel>
-        </Collapsible.Root>
       </div>
       <footer className="land-decision-controls">
         {peek.minimize !== undefined && (
           <Button
             type="button"
             className="dialog-control land-decision-minimize"
-            aria-label={`最小化${label}`}
+            aria-label={`最小化${apply.label}`}
             data-testid={TESTIDS.modalMinimize}
             onClick={peek.minimize}
           >
@@ -183,56 +136,66 @@ function LandDecisionContent({
 function UpgradeComparison({
   city,
   owner,
-  nextLevel,
 }: {
   city: SeatCity;
   owner: NonNullable<SeatCity["owner"]>;
-  nextLevel: number;
 }) {
-  const next = defenseAfterUpgrade(owner.defense, nextLevel);
-  const nextTrade = cityTradeTermsOf(city.property, nextLevel);
+  const rows = cityLevelsOf(city.property);
+  const index = owner.level - INITIAL_CITY_LEVEL;
+  const current = rows[index];
+  const next = rows[index + 1];
+  const { defense } = defenseAfterUpgrade(owner.defense, next.level);
   return (
-    <>
-      <div className="land-decision-comparison">
-        <figure>
-          <TileThumb city={city} className="land-decision-thumb" />
-          <figcaption>
-            {owner.level} 级 · 防御 {owner.defense}/{owner.fullDefense}
-          </figcaption>
-        </figure>
-        <span className="land-decision-arrow" aria-label="升级为">
-          →
-        </span>
-        <figure>
-          <TileThumb
-            city={{
-              ...city,
-              owner: { ...owner, level: nextLevel, ...next, burning: null },
-            }}
-            className="land-decision-thumb"
-          />
-          <figcaption>
-            {nextLevel} 级 · 防御 {next.defense}/{next.fullDefense}
-          </figcaption>
-        </figure>
-      </div>
-      <dl className="land-decision-numbers">
-        <div>
-          <dt>交易加成</dt>
-          <dd>
-            ×{owner.trade.multiplier} +{owner.trade.addition} → ×{nextTrade.multiplier} +
-            {formatMoney(nextTrade.addition)}
-          </dd>
-        </div>
-        {city.capital === null && (
-          <div>
-            <dt>变卖价</dt>
-            <dd>
-              {owner.sellValue} → {formatMoney(sellValueOf(city.property, nextLevel))}
-            </dd>
-          </div>
+    <table className="land-decision-comparison" aria-label={`${city.tile.name}升级前后`}>
+      <thead>
+        <tr>
+          <th scope="col">等级</th>
+          <th scope="col">
+            <TileThumb city={city} className="land-decision-thumb" />
+            当前 {current.level} 级
+          </th>
+          <th scope="col">
+            <TileThumb
+              city={{ ...city, owner: { ...owner, level: next.level, defense, burning: null } }}
+              className="land-decision-thumb"
+            />
+            升至 {next.level} 级
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">防御</th>
+          <td>
+            {owner.defense}/{current.defense}
+          </td>
+          <td>
+            {defense}/{next.defense}
+          </td>
+        </tr>
+        {owner.shield !== undefined && (
+          <tr>
+            <th scope="row">护盾</th>
+            <td>{owner.shield.points}</td>
+            <td>{owner.shield.points}</td>
+          </tr>
         )}
-      </dl>
-    </>
+        <tr>
+          <th scope="row">交易加成</th>
+          <td>{current.trade}</td>
+          <td>{next.trade}</td>
+        </tr>
+        <tr>
+          <th scope="row">守城收益</th>
+          <td>{formatMoney(current.income)}</td>
+          <td>{formatMoney(next.income)}</td>
+        </tr>
+        <tr>
+          <th scope="row">变卖价</th>
+          <td>{formatMoney(current.sale)}</td>
+          <td>{formatMoney(next.sale)}</td>
+        </tr>
+      </tbody>
+    </table>
   );
 }

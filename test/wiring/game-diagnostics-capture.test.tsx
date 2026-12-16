@@ -387,9 +387,11 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   const city = document.querySelector(TESTIDS.city(authority.offeredCapitals[0]));
   if (city === null) throw new Error("缺少选都候选城");
   act(() => city.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  expect(document.querySelector(`[data-testid="${TESTIDS.confirmCapitalOk}"]`)).not.toBeNull();
-  act(() => clickTestId(TESTIDS.confirmCapitalCancel));
-  expect(document.querySelector(`[data-testid="${TESTIDS.confirmCapitalOk}"]`)).toBeNull();
+  const confirmCapital = () =>
+    document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.confirmCapitalOk}"]`);
+  expect(confirmCapital()?.disabled).toBe(false);
+  act(() => clickTestId(TESTIDS.capitalCandidate(authority.offeredCapitals[0])));
+  expect(confirmCapital()?.disabled).toBe(true);
   await checkpointGameDiagnostics(authority.gameId);
   const capitalTimeline = (await loadArchivedGame(authority.gameId))?.capture?.timeline;
   expect(
@@ -651,7 +653,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   expect(passButton()?.disabled).toBe(false);
   act(() => clickTestId(TESTIDS.jinnangToggle));
   expect(passButton()?.disabled).toBe(false);
-  act(() => clickTestId(TESTIDS.jinnangToggle));
+  act(() => clickTestId(TESTIDS.pileBroadcast));
   await act(async () => getAudio().play("cityHit"));
   Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
   try {

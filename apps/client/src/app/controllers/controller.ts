@@ -15,7 +15,9 @@ import type { GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { finishGameDiagnostics, observeGameDiagnosticState } from "@app/game-diagnostics";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
-import { marchInspectionOf } from "@app/fx/presentation";
+import { resetFxOrchestration } from "@app/fx/orchestrator";
+import { marchInspectionOf, type MarchReadout } from "@app/fx/presentation";
+import type { StrikeAlignment } from "@app/fx/settlement-reading";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
 import { isMarching, restoreMarch } from "@app/fx/useMarch";
@@ -102,11 +104,12 @@ export abstract class GameController {
   }
 
   protected outbox = new PlayerCommandOutbox();
-  private readonly interaction = new SeatInteraction<GameSnapshot>((command, point) => {
+  private readonly submitIntent = (command: PlayerCommand, point: string) => {
     // 命令可能直接推进下一回合，必须在提交前交还当前演出。
     if (command.type !== "setAutoPilot") this.alignForInput();
     this.submitCommand(command, point);
-  });
+  };
+  private interaction = new SeatInteraction<GameSnapshot>(this.submitIntent);
 
   /** 接受草选、命令或主动查阅时交接。授权到达和无效输入均不打断演出。 */
   alignForInput(): void {
@@ -117,8 +120,19 @@ export abstract class GameController {
       return;
     }
     if (!this.canActDuringMarch) return;
-    this.alignMarch(this.mySeat);
     this.alignTreasureExploration();
+    if (this.replica?.decision.decisionOptions?.kind === "playJinnang") {
+      // 额外回合先交还棋子。上一回合的补给、成交与本次选牌无关，仍按实际抵达归账。
+      this.fx.alignMarchPosition(this.mySeat);
+      const { strike, pendingSupplies } = useFxStore.getState();
+      const { turnNumber } = this.replica.snapshot;
+      if (
+        (pendingSupplies.length > 0 ||
+          strike.pending.some((row) => row.kind === "treasureTraded")) &&
+        strike.pending.every((row) => row.turn < turnNumber)
+      )
+        return;
+    } else this.alignMarch(this.mySeat);
     this.alignStrikes();
   }
 
@@ -143,25 +157,24 @@ export abstract class GameController {
     return result;
   }
 
-  protected acceptSeatSummary(msg: SnapshotMsg, receivedAt: number, reconnect = false): void {
+  protected acceptSeatSummary(
+    msg: SnapshotMsg,
+    receivedAt: number,
+    reconnect = false,
+    knownMarch: MarchReadout | null = null,
+  ): void {
     const before = this.seatSnapshot;
-    const previousDecision = this.decisionPoint;
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = hydrateSeatReplica(msg);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (reconnect || !sameGame) {
       useFxStore.getState().resetCashBaseline();
-      restoreMarch(this.replica.snapshot, this.map.board);
+      restoreMarch(this.replica.snapshot, this.map.board, sameGame ? knownMarch : null);
     }
     this.fx.play(prePositions, null, null, sameGame ? before.players : null);
     this.alignForDecision(this.replica);
-    const sameDecision =
-      sameGame &&
-      previousDecision !== null &&
-      previousDecision === this.decisionPoint &&
-      before.turnPhase === this.replica.snapshot.turnPhase;
-    this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board, sameDecision);
+    this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board);
     this.checkRollSeal(sameGame && !reconnect);
   }
 
@@ -220,7 +233,7 @@ export abstract class GameController {
   }
 
   /** 操作、查阅和减动共用城况与归账的交接点。 */
-  alignStrikes(mode: "align" | "reduce" | "roundSkillDraft" = "align"): void {
+  alignStrikes(mode: StrikeAlignment = "align"): void {
     this.fx.alignStrikes(mode);
   }
 
@@ -244,11 +257,26 @@ export abstract class GameController {
   /** 子类须先调用基类，保留退出前的交互现场。 */
   destroy(): void {
     this.unsubMarching?.();
-    finishGameDiagnostics(this, () => this.discardPresentation());
-    this.fx.broadcasts.clear();
+    this.finishMatch();
     this.diagnosticListeners.clear();
+  }
+
+  /** 仅在离局或对局编号更换时清场。同局归座保留未决提交与有效草选。 */
+  protected finishMatch(): void {
+    finishGameDiagnostics(this, () => this.fx.resetEventFace());
+    resetFxOrchestration();
+    this.fx.broadcasts.clear();
+    this.outbox = new PlayerCommandOutbox();
+    this.pending = false;
     this.authorityLogAnchor = null;
     this.forgetCommandRequests();
+  }
+
+  /** 解散尾段日志交付完毕后，再释放本席私有局面和草选。 */
+  protected releaseSeat(): void {
+    this.replica = null;
+    this.interaction = new SeatInteraction<GameSnapshot>(this.submitIntent);
+    this.reactionDeadline = null;
   }
 
   /** 离开或恢复前台时，客户端从当前局面继续演出。 */

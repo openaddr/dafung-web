@@ -3,7 +3,7 @@ import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import type { SeatConfig } from "@dafung/core/engine/authority";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { useGameStore } from "@app/store/gameStore";
-import { useNetStore, type NetSeatMeta } from "@app/store/netStore";
+import type { NetSeatMeta } from "@app/store/netStore";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
@@ -163,7 +163,7 @@ export class LocalController extends GameController {
     } finally {
       this.sock.close();
       this.clock.dispose();
-      useNetStore.getState().resetEventFace();
+      this.releaseSeat();
     }
   }
 

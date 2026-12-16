@@ -7,13 +7,13 @@ export interface BoardOccupancy {
   occupied: readonly BoardRect[];
 }
 
-/** 新开放的触区和新出现的定位回执都要让已亮出的牌避开。 */
+const cityFocus =
+  "[data-city-target], [data-city-fire], [data-city-reaction-target], [data-city-seat-location], [data-city-readout]";
+const boardControls = ".bv-token-target, .bv-pawn-group-trigger, .bv-city-group, .bv-seat-location";
+
+/** 首次亮牌和链中新增的操作、定位与城防确数共用同一组边界。 */
 export function boardTargets(board: Element) {
-  return Array.from(
-    board.querySelectorAll(
-      "[data-city-target], .bv-token-target, .bv-pawn-group-trigger, .bv-seat-location",
-    ),
-  );
+  return Array.from(board.querySelectorAll(`${cityFocus}, ${boardControls}`));
 }
 
 /** 只在布置时测量。保留每个实际圆棋，后续谁会识破尚未公开。 */
@@ -23,18 +23,16 @@ export function readBoardOccupancy(board: Element, self: Element): BoardOccupanc
   for (const tile of board.querySelectorAll<SVGGElement>("#bv-tiles [data-tile]")) {
     const box = tile.getBoundingClientRect();
     cities.set(Number(tile.dataset.tile), box);
-    if (
-      tile.matches(
-        "[data-city-target], [data-city-fire], [data-city-reaction-target], [data-city-seat-location], [data-pressing]",
-      )
-    )
-      occupied.push(box);
+    if (tile.matches(`${cityFocus}, [data-pressing]`)) occupied.push(box);
   }
   const marks = board.querySelectorAll(
-    ".bv-pawn, .bv-token-target, .bv-pawn-group-trigger, .bv-march-ring, .bv-march-origin, .bv-march-draw, #bv-flow > svg, #bv-tokens > svg, .bv-seat-location, .public-card-slot",
+    `${boardControls}, .bv-pawn, .bv-march-ring, .bv-march-origin, .bv-march-draw, .bv-march-road, .public-card-slot`,
   );
   for (const mark of marks) {
-    if (mark !== self) occupied.push(mark.getBoundingClientRect());
+    if (mark === self) continue;
+    const start = mark.getAttribute("data-march-start");
+    if (start !== null && Number(document.timeline.currentTime) < Number(start)) continue;
+    occupied.push(mark.getBoundingClientRect());
   }
   return { bounds: board.getBoundingClientRect(), cities, occupied };
 }

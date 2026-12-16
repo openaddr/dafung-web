@@ -1,8 +1,9 @@
-import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
+import type { Board } from "@dafung/core/engine/board";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import type { ReactionView } from "@dafung/core/engine/reaction-window";
+import { broadcastFact, type BroadcastRecord } from "@dafung/core/engine/broadcast-record";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
 import { createStore } from "zustand/vanilla";
 import {
   strikeFrames,
@@ -11,6 +12,7 @@ import {
   type StrikePlayback,
 } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
+import type { PublicCardsCue } from "./public-cards";
 import {
   collectCitySettlement,
   createCitySettlementCursor,
@@ -18,7 +20,7 @@ import {
   recordTreasureTrade,
   type CitySettlementReadout,
 } from "./city-settlement";
-import { treasureExplorationOf, treasureTransfers } from "./event-extract";
+import { explorationAt, treasureExplorationOf, treasureTransfers } from "./event-extract";
 import type {
   MarchArrival,
   MarchCityDraw,
@@ -26,7 +28,7 @@ import type {
   TreasureExplorationEvent,
 } from "./presentation";
 
-type GroupKind = "turn" | "roundStart" | "roundEnd";
+type GroupKind = "opening" | "turn" | "roundStart" | "roundEnd";
 
 export interface BroadcastGroup {
   readonly id: string;
@@ -34,6 +36,8 @@ export interface BroadcastGroup {
   readonly round: number;
   /** 实际回次。轮首跟随即将开始的首回合，轮末跟随刚结束的末回合。 */
   readonly turn: number;
+  readonly seat?: number;
+  readonly extra?: true;
   readonly actions: readonly BroadcastAction[];
 }
 
@@ -50,6 +54,7 @@ type BroadcastMarchArrival = Pick<
 
 export interface BroadcastMarch {
   readonly seat: number;
+  readonly beforeMove: CitySettlementReadout;
   readonly die: number | null;
   readonly totalSteps: number | null;
   readonly arrival: BroadcastMarchArrival | null;
@@ -61,17 +66,72 @@ type ResolvedDuel = Pick<Extract<GameEvent, { kind: "duelResolved" }>, "sides" |
 
 export interface BroadcastAction {
   readonly id: number;
+  readonly lastSeq: number;
   readonly source: BroadcastActionSource;
+  readonly targets?: string;
   readonly receipts: CitySettlementReadout;
-  readonly strike?: { target: CityStrike; before: CitySettlementReadout };
-  readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout };
-  readonly levy?: { first: GameEvent; before: CitySettlementReadout };
+  readonly verdict?: {
+    event: NonNullable<PublicCardsCue["verdict"]>;
+    before: CitySettlementReadout;
+  };
+  readonly strike?: { target: CityStrike; before: CitySettlementReadout; seq: number };
+  readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout; seq: number };
+  readonly levy?: { first: GameEvent; before: CitySettlementReadout; seq: number };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
   readonly duel: ResolvedDuel | null;
 }
 
-/** 折叠时保留整项回执。点开详情直接读原项，收起的摘要随实际命中、归账揭晓。 */
+/** 战报的一行有时同时交代扣防、攻陷和接手人，等该行涉及的城都揭晓。
+ * 后续分奖简报可没有新的公开事件，沿同一行动等到实际归账。 */
+export function visibleWarReport(
+  entries: WarReportEntry[],
+  log: SeatSnapshot["log"],
+  groups: readonly BroadcastGroup[],
+  playback: StrikePlayback,
+) {
+  if (!playback.pending.length) return entries;
+  const hidden = new Set<number>();
+  const revealedCities = new Set<number>();
+  const pendingTrades = new Set(
+    playback.pending.filter((row) => row.kind === "treasureTraded").map((row) => row.turn),
+  );
+  for (const group of groups) {
+    for (const action of group.actions) {
+      const visible = visibleStrikeAction(action, playback);
+      if (visible === action) continue;
+      const cities = action.receipts.filter((row) => row.kind === "city");
+      if (
+        action.strike &&
+        cities.length &&
+        visible.receipts.filter((row) => row.kind === "city").length === cities.length
+      )
+        revealedCities.add(action.strike.seq);
+      const start = action.strike?.seq ?? action.levy?.seq ?? action.trade?.seq ?? action.id;
+      for (let seq = start; seq <= action.lastSeq; seq++) hidden.add(seq);
+    }
+  }
+  if (!hidden.size && !pendingTrades.size) return entries;
+  let pendingTurn: number | null = null;
+  return entries.filter(({ offset }) => {
+    const { broadcast, turn, amount, category } = log[offset];
+    // 每个实际回合只落格一次。交割后的双向记账可无公开事件，也可能挂着
+    // 回合结束，两行都等卖家实收。落格时已公开的交易选项不带金额。
+    if (category === "trade" && pendingTrades.has(turn) && amount !== undefined) return false;
+    if (broadcast) {
+      const last = broadcast.at(-1)!;
+      pendingTurn = last.kind === "cashChanged" && hidden.has(last.seq) ? turn : null;
+      // 收付记录可挂在主判词所在行，主判词与首条城况一起揭晓。
+      return (
+        broadcast.some(({ seq }) => revealedCities.has(seq)) ||
+        !broadcast.some(({ seq }) => hidden.has(seq))
+      );
+    }
+    return pendingTurn !== turn || amount === undefined;
+  });
+}
+
+/** 折叠时保留整项回执。摘要和已打开的明细随实际命中、归账揭晓。 */
 export function visibleStrikeAction(
   action: BroadcastAction,
   { pending, frame }: StrikePlayback,
@@ -144,125 +204,91 @@ export function visibleStrikeAction(
   return { ...action, receipts };
 }
 
-const PREVIOUS_TURNS = 2;
-const GROUP_ORDER: Record<GroupKind, number> = { roundEnd: 2, turn: 1, roundStart: 0 };
+const TURNS_PER_PAGE = 5;
+const GROUP_ORDER: Record<GroupKind, number> = { opening: -1, roundEnd: 2, turn: 1, roundStart: 0 };
 
-function reactionSource(view: ReactionView): BroadcastActionSource {
-  switch (view.kind) {
-    case "jinnang":
-      return view.counter === undefined
-        ? { kind: "jinnang", seat: view.userSeat, cardId: view.cardId }
-        : { kind: "jinnang", seat: view.counter.rootUserSeat, cardId: view.counter.rootCardId };
-    case "march":
-      return { kind: "march", seat: view.userSeat };
-    case "pindian":
-      return view.preview.kind === "treasure"
-        ? { kind: "explore", seat: view.userSeat }
-        : { kind: "duel", seat: null };
-  }
+export function firstBroadcastTurn(through: number) {
+  return Math.max(1, through - TURNS_PER_PAGE + 1);
 }
 
-function reactionActionSeq(seq: number, view: ReactionView): number {
-  return view.kind === "jinnang" && view.counter !== undefined ? view.counter.rootSeq : seq;
-}
-
-/** 按权威事件到达顺序收录。演出是否入队、快进或作废，不改变已经收录的播报。 */
-export class RecentBroadcast {
-  readonly store = createStore<readonly BroadcastGroup[]>(() => []);
-
-  private gameId: string | null = null;
+/** 一段按席公开事实的归组游标。实时批和按需读取的历史共用因果边界。 */
+class BroadcastWindow {
   private round: number | null = null;
-  private turn = 0;
+  turn = 0;
   private groupKind: GroupKind = "turn";
-  private groups: readonly BroadcastGroup[] = [];
+  groups: readonly BroadcastGroup[] = [];
   private action: BroadcastAction | null = null;
-  private nextId = 0;
+  private seq = -1;
+  private lastTurn: { turn: number; seat: number; round: number; extra?: true } | null = null;
   private preparingMarch = false;
   private city = createCitySettlementCursor();
   private lastDamage: Extract<GameEvent, { kind: "propertyDamaged" }> | undefined;
-  private reaction: { actionSeq: number; source: BroadcastActionSource } | null = null;
 
-  clear(): void {
-    this.reset(null);
-    this.publish();
+  read(snapshot: SeatSnapshot, board: Board, through: number, first = firstBroadcastTurn(through)) {
+    const { log, gameId, players } = snapshot;
+    // 轮首授技盖着上一回合号，多取一回合来判明轮界。只折叠所查的一段。
+    let index = 0;
+    let end = log.length;
+    while (index < end) {
+      const mid = Math.floor((index + end) / 2);
+      if (log[mid].turn < first - 1) index = mid + 1;
+      else end = mid;
+    }
+    const records: BroadcastRecord[] = [];
+    const events: GameEvent[] = [];
+    for (; index < log.length; index++) {
+      const { round, turn, category, player, brief, amount, broadcast } = log[index];
+      if (turn > through) break;
+      if (category === "setup" && first === 1) {
+        const seat = player === null ? null : players.findIndex(({ guohao }) => guohao === player);
+        if (seat === -1) throw new Error(`开局播报缺少座位 ${player}`);
+        this.round = round;
+        this.groupKind = "opening";
+        const notice = {
+          kind: "notice",
+          seat,
+          text: brief,
+          title: brief,
+          id: index,
+          turn: 0,
+          ...(amount !== undefined && { figure: { kind: "money" as const, amount } }),
+        } as const;
+        this.update({
+          ...this.createAction({ kind: "settlement", seat }),
+          id: -index - 1,
+          receipts: [notice],
+        });
+      }
+      if (broadcast !== undefined) {
+        for (const record of broadcast) {
+          records.push(record);
+          events.push({ ...record, round, turn });
+        }
+      }
+    }
+    this.closeAction();
+    this.fold({ gameId, players, board }, events, [], records);
+    this.turn = through;
+    this.trim(through === snapshot.turnNumber, first);
   }
 
-  /** 摘要校准后，同一响应行动、交易来访或决策点继续接收明细。 */
-  calibrate(snapshot: SeatSnapshot, board: Board, sameDecision: boolean): void {
-    if (snapshot.gameId !== this.gameId) this.reset(snapshot.gameId);
-    const { activeIndex, pendingReaction, round, treasureVisitor, turnNumber, turnPhase } =
-      snapshot;
-    const sameScope = this.round === round && this.turn === turnNumber;
-    const reaction =
-      pendingReaction === null
-        ? null
-        : {
-            actionSeq: reactionActionSeq(pendingReaction.seq, pendingReaction.view),
-            source: reactionSource(pendingReaction.view),
-          };
-    const sameReaction = reaction !== null && this.reaction?.actionSeq === reaction.actionSeq;
-    // 放行后继续同次行军，下一城的拦检有独立窗号。
-    const sameMarch =
-      turnPhase === "AwaitingReaction" &&
-      reaction?.source.kind === "march" &&
-      this.action?.march?.arrival === null &&
-      this.action.march.seat === reaction.source.seat;
-    const visit =
-      treasureVisitor !== null &&
-      (turnPhase === "AwaitingTreasureOwner" || turnPhase === "AwaitingBankruptcySettle")
-        ? {
-            seat: activeIndex,
-            sellerSeat: treasureVisitor.ownerIdx,
-            turn: turnNumber,
-            tileIndex: tileIndexOfProperty(board, treasureVisitor.propertyId),
-          }
-        : null;
-    const previousVisit = this.city.visit;
-    const sameVisit =
-      visit !== null &&
-      previousVisit !== null &&
-      visit.turn === previousVisit.turn &&
-      visit.seat === previousVisit.seat &&
-      visit.sellerSeat === previousVisit.sellerSeat &&
-      visit.tileIndex === previousVisit.tileIndex;
-    const continuesAction =
-      this.action?.source.kind === "trade" ? sameVisit : sameReaction || sameMarch || sameDecision;
-    if (!sameScope || !continuesAction) {
-      this.closeAction();
-      this.city = createCitySettlementCursor();
-    }
-    this.round = round;
-    this.turn = turnNumber;
-    if (snapshot.turnPhase === "AwaitingRoundSkillDraft") this.groupKind = "roundStart";
-    else if (!sameScope) this.groupKind = "turn";
-    this.reaction = reaction;
-    if (pendingReaction?.view.kind === "march" && this.action === null) {
-      const { userSeat: seat, die, totalSteps } = pendingReaction.view;
-      this.action = {
-        ...this.createAction({ kind: "march", seat }),
-        march: { seat, die, totalSteps, arrival: null, passedDraws: [], arrivedDraws: [] },
-      };
-    }
-    if (visit !== null) {
-      if (this.action?.source.kind !== "trade")
-        this.openAction({ kind: "trade", seat: visit.seat });
-      this.city.visit = visit;
-    }
-    this.publish();
-  }
-
-  accept(
+  fold(
     state: SeatPresentationState,
     events: readonly GameEvent[],
     results: readonly StrikeResult[] = [],
+    records?: readonly BroadcastRecord[],
   ): void {
-    if (this.gameId !== state.gameId) this.reset(state.gameId);
     const { trades } = treasureTransfers(events);
     let nextResult = 0;
     for (const [i, event] of events.entries()) {
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
+      if (records === undefined) {
+        if (broadcastFact(event) === null) continue;
+        this.seq++;
+      } else {
+        this.seq = records[i].seq;
+      }
       this.moveTo(event);
-      if (event.turn === 0) continue;
       this.routeAction(state, event);
       collectCitySettlement(this.city, state, event, true, this.lastDamage);
       this.lastDamage = event.kind === "propertyDamaged" ? event : undefined;
@@ -279,8 +305,15 @@ export class RecentBroadcast {
           : formatBroadcastNotice(state, event);
       if (notice !== null)
         recordMatchNotice(this.city, event.turn, notice, broadcastResponse(state, event));
-      const exploration =
-        event.kind === "treasureExplored" ? treasureExplorationOf(state, event, events, i) : null;
+      let exploration: TreasureExplorationEvent | null = null;
+      if (event.kind === "treasureExplored") {
+        if (records === undefined) exploration = treasureExplorationOf(state, event, events, i);
+        else {
+          const fact = records[i];
+          if (fact.kind !== "treasureExplored") throw new Error("探宝播报缺少当次持有件数");
+          exploration = explorationAt(state, event, fact.treasureCount);
+        }
+      }
       const duel =
         event.kind === "duelResolved" ? { sides: event.sides, winnerSeat: event.winnerSeat } : null;
       const receipts = this.city.readout;
@@ -293,15 +326,25 @@ export class RecentBroadcast {
         const action = this.action ?? this.createAction({ kind: "settlement", seat: event.seat });
         this.update({
           ...action,
-          ...(strike !== null && { strike: { target: strike, before: action.receipts } }),
+          ...(((event.kind === "jinnangVoided" && event.result.kind === "whole") ||
+            event.kind === "jinnangRestored") && {
+            verdict: {
+              event,
+              // 合批时反识破判词已在回执里。原牌入叠时先保留原计与目标。
+              before: action.receipts.filter((row) => row.kind !== "notice" || !row.response),
+            },
+          }),
+          ...(strike !== null && {
+            strike: { target: strike, before: action.receipts, seq: this.seq },
+          }),
           ...(event.kind === "treasureTraded" && {
-            trade: { payment: event, before: action.receipts },
+            trade: { payment: event, before: action.receipts, seq: this.seq },
           }),
           ...(event.kind === "cashChanged" &&
             event.reason === "levyAll" &&
             event.delta < 0 &&
             !action.levy && {
-              levy: { first: event, before: action.receipts },
+              levy: { first: event, before: action.receipts, seq: this.seq },
             }),
           ...(receipts !== null && { receipts }),
           ...(march !== null && { march }),
@@ -311,18 +354,6 @@ export class RecentBroadcast {
       }
       if (event.kind === "duelResolved") this.closeAction();
     }
-    this.publish();
-  }
-
-  private reset(gameId: string | null): void {
-    this.gameId = gameId;
-    this.round = null;
-    this.turn = 0;
-    this.groupKind = "turn";
-    this.groups = [];
-    this.nextId = 0;
-    this.closeAction();
-    this.city = createCitySettlementCursor();
   }
 
   private closeAction(): void {
@@ -330,7 +361,6 @@ export class RecentBroadcast {
     this.preparingMarch = false;
     this.city.readout = null;
     this.city.saleProceeds = 0;
-    this.reaction = null;
     this.lastDamage = undefined;
   }
 
@@ -357,7 +387,15 @@ export class RecentBroadcast {
   }
 
   private createAction(source: BroadcastActionSource): BroadcastAction {
-    return { id: this.nextId++, source, receipts: [], march: null, exploration: null, duel: null };
+    return {
+      id: this.seq,
+      lastSeq: this.seq,
+      source,
+      receipts: [],
+      march: null,
+      exploration: null,
+      duel: null,
+    };
   }
 
   private openAction(source: BroadcastActionSource): void {
@@ -369,6 +407,13 @@ export class RecentBroadcast {
     const current = this.action?.source.kind;
     const seat = () => eventSeat(state.players, event);
     switch (event.kind) {
+      case "turnStarted": {
+        const actor = seat();
+        const { round, turn } = event;
+        const extra = this.lastTurn?.round === round && this.lastTurn.seat === actor;
+        this.lastTurn = { round, turn, seat: actor, ...(extra && { extra: true }) };
+        break;
+      }
       case "diceRolled":
       case "skillFired": {
         const beforeRoll = event.kind === "skillFired";
@@ -382,10 +427,27 @@ export class RecentBroadcast {
       case "jinnangAnnounced":
         if (event.reaction !== true) {
           this.openAction({ kind: "jinnang", seat: seat(), cardId: event.cardId });
+          const targets =
+            event.targetTiles === undefined
+              ? event.targetSeats.map((index) => state.players[index].guohao)
+              : event.targetTiles.map((index) => state.board.at(index).name);
+          if (event.fireWall) {
+            const target = state.board.at(event.fireWall.sourceTileIndex).name;
+            const range = targets.length === 0 ? "无受击城" : `受击范围 ${targets.join("、")}`;
+            this.action = { ...this.action!, targets: `${target} · ${range}` };
+          } else if (targets.length > 0)
+            this.action = { ...this.action!, targets: targets.join("、") };
+        } else if (current !== "jinnang" && current !== "march" && current !== "duel") {
+          // 决胜加点在决胜判词之前公布。寻宝加点则仍属于原锦囊。
+          this.openAction({ kind: "duel", seat: null });
         }
+        break;
+      case "jinnangDrawn":
+        if (event.reason === "turnStart") this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "skillActivated":
         this.openAction({ kind: "skill", seat: seat(), skillId: event.skillId });
+        this.action = { ...this.action!, targets: state.board.at(event.targetTileIndex).name };
         break;
       case "skillGained":
         if (current !== "jinnang")
@@ -413,29 +475,6 @@ export class RecentBroadcast {
           this.action = { ...this.action, source: { kind: "trade", seat: event.buyerSeat } };
         }
         break;
-      case "reactionOpened": {
-        const source = reactionSource(event.view);
-        const actionSeq = reactionActionSeq(event.seq, event.view);
-        const differentRoot =
-          source.kind === "jinnang" &&
-          this.reaction?.source.kind === "jinnang" &&
-          this.reaction.actionSeq !== actionSeq;
-        if (
-          this.action === null ||
-          differentRoot ||
-          (current !== "jinnang" && current !== source.kind)
-        ) {
-          this.openAction(source);
-        }
-        this.reaction = { actionSeq, source };
-        break;
-      }
-      case "reactionAnswered":
-        if (this.action === null && this.reaction !== null) {
-          const { source } = this.reaction;
-          this.openAction(source);
-        }
-        break;
       case "treasureExplored":
         if (current !== "jinnang" && current !== "explore") {
           this.openAction({ kind: "explore", seat: seat() });
@@ -444,7 +483,6 @@ export class RecentBroadcast {
       case "duelResolved":
         if (current !== "duel") this.openAction({ kind: "duel", seat: null });
         break;
-      case "jinnangPhaseResumed":
       case "turnEnded":
         this.closeAction();
         break;
@@ -463,6 +501,7 @@ export class RecentBroadcast {
     const seat = eventSeat(state.players, event);
     const march = this.action.march ?? {
       seat,
+      beforeMove: this.action.receipts,
       die: null,
       totalSteps: null,
       arrival: null,
@@ -502,6 +541,7 @@ export class RecentBroadcast {
   }
 
   private update(action: BroadcastAction): void {
+    action = { ...action, lastSeq: this.seq };
     this.action = action;
     const kind = this.groupKind;
     const turn = kind === "roundStart" ? this.turn + 1 : this.turn;
@@ -509,8 +549,9 @@ export class RecentBroadcast {
     if (round === null) throw new Error("播报缺少收到事件的轮次");
     const id = `${round}/${turn}/${kind}`;
     const group = this.groups.find((item) => item.id === id);
+    const owner = kind === "turn" && this.lastTurn?.turn === turn ? this.lastTurn : null;
     if (group === undefined) {
-      this.groups = [...this.groups, { id, round, turn, kind, actions: [action] }].sort(
+      this.groups = [...this.groups, { id, round, turn, kind, ...owner, actions: [action] }].sort(
         (a, b) => b.turn - a.turn || GROUP_ORDER[b.kind] - GROUP_ORDER[a.kind],
       );
       return;
@@ -518,16 +559,99 @@ export class RecentBroadcast {
     const actions = group.actions.some((item) => item.id === action.id)
       ? group.actions.map((item) => (item.id === action.id ? action : item))
       : [action, ...group.actions];
-    this.groups = this.groups.map((item) => (item === group ? { ...group, actions } : item));
+    this.groups = this.groups.map((item) =>
+      item === group ? { ...group, ...owner, actions } : item,
+    );
   }
 
-  private publish(): void {
-    const keepFrom = this.turn - PREVIOUS_TURNS;
-    const keepThrough = this.groupKind === "roundStart" ? this.turn + 1 : this.turn;
+  trim(includeRoundStart = true, first = firstBroadcastTurn(this.turn)) {
+    const keepFrom = first === 1 ? 0 : first;
+    const keepThrough =
+      includeRoundStart && this.groupKind === "roundStart" ? this.turn + 1 : this.turn;
     const inWindow = ({ turn }: BroadcastGroup) => turn >= keepFrom && turn <= keepThrough;
-    if (!this.groups.every(inWindow)) {
-      this.groups = this.groups.filter(inWindow);
+    if (!this.groups.every(inWindow)) this.groups = this.groups.filter(inWindow);
+  }
+
+  /** 事件先到、摘要随后时，演出引用仍指向在途的命中和铜钱。 */
+  retainPlayback(previous: readonly BroadcastGroup[]) {
+    const live = new Map(
+      previous.flatMap((group) => group.actions.map((action) => [action.id, action] as const)),
+    );
+    this.groups = this.groups.map((group) => ({
+      ...group,
+      actions: group.actions.map((action) => {
+        const prior = live.get(action.id);
+        if (!prior) return action;
+        const merged = {
+          ...action,
+          ...(prior.strike && { strike: prior.strike }),
+          ...(prior.verdict && { verdict: prior.verdict }),
+          ...(prior.levy && { levy: prior.levy }),
+          ...(prior.trade && { trade: prior.trade }),
+          ...(prior.exploration && { exploration: prior.exploration }),
+          ...(prior.duel && { duel: prior.duel }),
+        };
+        if (this.action === action) this.action = merged;
+        return merged;
+      }),
+    }));
+  }
+}
+
+/** 向前翻页用上页 firstTurn - 1。实时窗口移动时，指定首回合只补刚移出的那一段。 */
+export function readBroadcastHistory(
+  snapshot: SeatSnapshot,
+  board: Board,
+  through = snapshot.turnNumber,
+  firstTurn = firstBroadcastTurn(through),
+) {
+  const window = new BroadcastWindow();
+  window.read(snapshot, board, through, firstTurn);
+  if (through < snapshot.turnNumber) {
+    const turns = new Set(
+      window.groups.filter(({ kind }) => kind === "turn").map(({ turn }) => turn),
+    );
+    for (let turn = firstTurn; turn <= through; turn++) {
+      if (!turns.has(turn)) throw new Error(`公开播报缺少第 ${turn} 回合`);
     }
-    this.store.setState(this.groups, true);
+    if (firstTurn === 1 && !window.groups.some(({ kind }) => kind === "opening"))
+      throw new Error("公开播报缺少开局记录");
+  }
+  return { groups: window.groups, firstTurn, hasMore: firstTurn > 1 };
+}
+
+/** 新事件立即续写当前行动，摘要按公开记录恢复同局游标。更早的组由查阅者按需读取。 */
+export class RecentBroadcast {
+  readonly store = createStore<readonly BroadcastGroup[]>(() => []);
+  private gameId: string | null = null;
+  private window = new BroadcastWindow();
+
+  clear(): void {
+    this.gameId = null;
+    this.window = new BroadcastWindow();
+    this.store.setState([], true);
+  }
+
+  calibrate(snapshot: SeatSnapshot, board: Board): void {
+    const next = new BroadcastWindow();
+    next.read(snapshot, board, snapshot.turnNumber);
+    if (snapshot.gameId === this.gameId) next.retainPlayback(this.window.groups);
+    this.gameId = snapshot.gameId;
+    this.window = next;
+    this.store.setState(next.groups, true);
+  }
+
+  accept(
+    state: SeatPresentationState,
+    events: readonly GameEvent[],
+    results: readonly StrikeResult[] = [],
+  ): void {
+    if (this.gameId !== state.gameId) {
+      this.gameId = state.gameId;
+      this.window = new BroadcastWindow();
+    }
+    this.window.fold(state, events, results);
+    this.window.trim();
+    this.store.setState(this.window.groups, true);
   }
 }

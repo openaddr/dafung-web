@@ -116,6 +116,10 @@ export function publicExploration(
 }
 
 export interface PublicCardsCue {
+  /** 和近期播报共用原计的终判事件，连发同名锦囊也能逐张揭晓。 */
+  verdict?: Extract<GameEvent, { kind: "jinnangVoided" | "jinnangRestored" }>;
+  /** 同一原窗各环共用，查阅终判只跳过这一叠的读牌停顿。 */
+  reading?: AbortController;
   aim?: CardAim;
   strike?: CityStrike;
   kind: "publicCards";
@@ -363,14 +367,14 @@ export function createPublicCardReader(
         if (event.result.kind === "whole" && jinnang !== null) {
           const result = show({ ...jinnang, stage: event.result.verdict }, null, true);
           jinnang = null;
-          return result;
+          return { ...result, verdict: event };
         }
         break;
       case "jinnangRestored":
         if (jinnang !== null) {
           const result = show({ ...jinnang, stage: "restored" }, null, true);
           jinnang = null;
-          return result;
+          return { ...result, verdict: event };
         }
         break;
     }

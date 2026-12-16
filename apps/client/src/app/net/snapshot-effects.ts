@@ -16,6 +16,7 @@ import type {
   PresentationEvent,
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
+import type { StrikeAlignment } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { createCitySettlementCursor, type CitySettlementReadout } from "@app/fx/city-settlement";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
@@ -23,7 +24,13 @@ import { useFxStore } from "@app/fx/fxStore";
 import type { PublicCardsCue } from "@app/fx/public-cards";
 import { createEngineSink } from "@app/fx/sinks";
 import { anchorMarches, createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { abandonAllMarches, abandonMarch, isMarching, marchTurn } from "@app/fx/useMarch";
+import {
+  abandonAllMarches,
+  abandonMarch,
+  hasMarchTurn,
+  isMarching,
+  reconcileMarchDraws,
+} from "@app/fx/useMarch";
 import { dismissInFlightPresentation, finishPresentation, present } from "@app/fx/orchestrator";
 import { setCatchupScale } from "@app/fx/timings";
 import { isSnapPinned, LagCalibrator } from "@app/fx/catchup";
@@ -88,7 +95,7 @@ export class SnapshotEffects {
    *  (无可播之物,不算积压)。 */
   private readonly queued = new Set<QueuedChunk>();
   private readonly alignedSupplies = new WeakSet<CapitalSupply>();
-  private readonly alignedExplorations = new WeakSet<PresentationEvent>();
+  private readonly alignedExplorations = new WeakSet<TreasureExplorationEvent>();
   /** 表现事件已带定格锚点（ADR-0029），sink 不依赖引擎。 */
   private readonly fxSink = createEngineSink();
   private publicCardsTiming = { readUntil: 0 };
@@ -120,14 +127,16 @@ export class SnapshotEffects {
   }
 
   /** 立即对齐的实收也由本队列按原结算身份合响，摸牌沿用同一拍。 */
-  alignStrikes(mode: "align" | "reduce" | "roundSkillDraft"): void {
+  alignStrikes(mode: StrikeAlignment): void {
     const fx = useFxStore.getState();
     if (
       mode === "reduce" ||
       (mode === "align" && fx.strike.pending.some((row) => row.kind === "levy"))
     )
       this.publicCardsTiming.readUntil = 0;
-    for (const payment of fx.alignStrikes(mode)) {
+    const sounds =
+      typeof mode === "object" ? fx.inspectPayments(mode.payments) : fx.alignStrikes(mode);
+    for (const payment of sounds) {
       if (payment === "cashTransfer") this.fxSink.playSound(payment);
       else this.fxSink.playCoin(payment);
     }
@@ -135,18 +144,19 @@ export class SnapshotEffects {
 
   /** 上一席可能仍在行军。提前读过的判词与得印不能在队列轮到时再播。 */
   alignTreasureExploration(source: "event" | "snapshot"): void {
+    const fx = useFxStore.getState();
     let pending: TreasureExplorationEvent | undefined;
+    for (const row of fx.pendingExplorations) if (row.reveal) pending = row.event;
     for (const chunk of this.queued) {
       for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
         const event = chunk.events[i];
         if (event.kind === "publicCards") pending = undefined;
         if (event.kind !== "treasureExploration" || this.alignedExplorations.has(event)) continue;
         this.alignedExplorations.add(event);
-        if (event.gainSeal) this.alignedExplorations.add(event.gainSeal);
         pending = event;
       }
     }
-    const fx = useFxStore.getState();
+    if (fx.pendingExplorations.length > 0) useFxStore.setState({ pendingExplorations: [] });
     if (source === "event" && pending && pending.outcome !== fx.treasureExploration?.outcome)
       fx.showTreasureExploration(pending, true);
     else fx.alignTreasureExploration(source);
@@ -161,7 +171,7 @@ export class SnapshotEffects {
   /** 同拍交还棋子和触区，保留已走路径的最后一条公开读数。 */
   alignMarchPosition(seat: number, turn?: number): void {
     const { id } = this.getPresentationState().players[seat];
-    if (!isMarching(id) || (turn !== undefined && marchTurn(id) !== turn)) return;
+    if (!isMarching(id) || (turn !== undefined && !hasMarchTurn(id, turn))) return;
     let latest: MarchReadout | null = null;
     for (const chunk of this.queued) {
       for (const event of chunk.events) {
@@ -171,7 +181,7 @@ export class SnapshotEffects {
             : event.kind === "diceRolled" || event.kind === "tokenMoved"
               ? event.march
               : undefined;
-        if (march?.seat !== seat || (turn !== undefined && march.turn !== turn)) continue;
+        if (march?.seat !== seat || (turn !== undefined && march.turn > turn)) continue;
         chunk.alignedMarchTurns.add(march.turn);
         if (event.kind === "marchReadout") latest = event.readout;
       }
@@ -179,7 +189,7 @@ export class SnapshotEffects {
     useFxStore
       .getState()
       .setMarchReadout(latest?.stage === "arrived" ? { ...latest, aligned: true } : latest);
-    abandonMarch(id);
+    abandonMarch(id, turn);
   }
 
   /** 回前台时以最新已确认的暂驻或落位为准，也包括还没走完的路段。 */
@@ -265,6 +275,8 @@ export class SnapshotEffects {
     this.queued.clear();
     this.fxQueue = Promise.resolve();
     this.publicCardsTiming = { readUntil: 0 };
+    if (useFxStore.getState().pendingExplorations.length > 0)
+      useFxStore.setState({ pendingExplorations: [] });
     useFxStore.getState().settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
     return queued;
   }
@@ -401,13 +413,19 @@ export class SnapshotEffects {
       }));
     }
     const pending: StrikePlayback["pending"][number][] = [];
+    const explorations: TreasureExplorationEvent[] = [];
     for (const row of presentation) {
+      if (row.kind === "treasureExploration") explorations.push(row);
       if (row.kind === "cityIncome" || row.kind === "strikeResult") pending.push(row);
       if (row.kind === "cashDelta" && row.sound && row.sound !== "pay") {
         if (row.sound.sellerCash) pending.push(...row.sound.sellerCash);
         if (row.sound.levy) pending.push(row.sound.levy);
       }
     }
+    if (explorations.length > 0)
+      useFxStore.setState(({ pendingExplorations }) => ({
+        pendingExplorations: [...pendingExplorations, ...explorations.map((event) => ({ event }))],
+      }));
     if (pending.length > 0) {
       useFxStore.setState(({ strike }) => ({
         strike: { ...strike, pending: [...strike.pending, ...pending] },
@@ -415,7 +433,8 @@ export class SnapshotEffects {
     }
     const results = received.filter((row) => row.kind === "strikeResult");
     this.broadcasts.accept(state, events, results);
-    if (victory === undefined && presentation.length === 0) return;
+    if (victory === undefined && presentation.length === 0)
+      return reconcileMarchDraws(events, state.players);
     const finale = victory === undefined ? null : this.stageVictory(gameId, presentation);
     const previous = Array.from(this.queued).at(-1);
     const first = presentation.find((event) => event.kind !== "citySettlement");
@@ -457,6 +476,13 @@ export class SnapshotEffects {
       chunk.impact?.release();
       const fx = useFxStore.getState();
       fx.settlePublicCards(chunk.publicCards);
+      // 已由后续亮牌接管的探宝不再上桌，播报仍保留实际判词。
+      if (explorations.length && fx.pendingExplorations.length)
+        useFxStore.setState({
+          pendingExplorations: fx.pendingExplorations.filter(
+            ({ event, reveal }) => reveal || !explorations.includes(event),
+          ),
+        });
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(completed ? finale.scroll() : null);
       if (!this.playing) this.onIdle?.();
@@ -512,6 +538,7 @@ export class SnapshotEffects {
       );
     // 行军锚定可同步触发局面发布，先登记同批探宝。
     anchorMarches(presentation, this.fxSink);
+    reconcileMarchDraws(events, state.players);
   }
 
   /** 出队点判档(#610 落地挂点,present 前):瞬空钉住(#1254)一律走吸附档;其余按

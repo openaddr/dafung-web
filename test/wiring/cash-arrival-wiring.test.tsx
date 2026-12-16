@@ -191,7 +191,7 @@ function closeRound(engine: GameEngine) {
     );
 }
 
-it("掷金和深沟高垒同拨归账，三席八笔只在首枚铜钱抵达时响一声", async () => {
+it("掷金和深沟高垒同拨归账，各席依次显示自身技名，三席八笔只响一声", async () => {
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
   for (const seat of [0, 1, 2]) engine.gainSkill(seat, "zhijin");
@@ -211,9 +211,18 @@ it("掷金和深沟高垒同拨归账，三席八笔只在首枚铜钱抵达时�
   expect(coins()).toHaveLength(0);
   finishCashFly(cashFly(1));
   expect(coins()).toHaveLength(1);
-  finishCashFly(cashFly(2));
-  finishCashFly(cashFly(0));
+  for (const seat of [2, 0, 1, 1, 1, 2, 2]) finishCashFly(cashFly(seat));
+  const receipt = (seat: number) => useFxStore.getState().passiveSkills.get(seat);
+  for (const seat of [0, 1, 2])
+    expect(receipt(seat)).toMatchObject({ skillId: "zhijin", cash: 20 });
+  await view.advance(CITY_STRIKE.feedbackMs);
+  expect(receipt(0)).toBeUndefined();
+  for (const seat of [1, 2])
+    expect(receipt(seat)).toMatchObject({ skillId: "shengougolei", cash: 20 });
   expect(coins()).toHaveLength(1);
+  view.disconnect();
+  await view.advance(CITY_STRIKE.feedbackMs);
+  expect(receipt(1)).toBeUndefined();
 });
 
 it("深沟高垒在拦检续行时每位城主只响一次，回到旧城主仍静默，新行军重新提示", async () => {
@@ -678,6 +687,53 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
     await view.advance(200);
   expect(useFxStore.getState().cashFlies).toEqual([]);
   expect(sounds()).toHaveLength(2);
+});
+
+it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接一次且不抢滚动", async (stage) => {
+  const engine = startPlaying();
+  const buyer = engine.roundAnchor;
+  const seller = (buyer + 1) % engine.players.length;
+  const city = engine.board.at(engine.players[seller].capitalIndex);
+  giveTreasure(engine, seller, [{ id: "hat", name: "草帽", level: 1 }]);
+  placePlayer(engine, buyer, city.index);
+  armVisitor(engine, city.propertyId!, seller);
+  armPhase(engine, { activeIndex: buyer, turnPhase: "AwaitingTreasureOwner" });
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, buyer),
+  });
+  const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
+  const cash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seller)}"]`)!;
+  Object.defineProperties(rail, {
+    clientHeight: { value: 80 },
+    scrollHeight: { value: 120 },
+  });
+  rail.getBoundingClientRect = () => new DOMRect(0, 0, 80, 80);
+  cash.getBoundingClientRect = () => new DOMRect(0, 16 - rail.scrollTop, 32, 12);
+  if (stage === "起飞前") rail.scrollTop = 40;
+  const before = engine.players[seller].cash;
+  expect(
+    engine.submitCommand({
+      type: "resolveTreasureOwner",
+      action: { type: "premium", treasureId: "hat" },
+    }),
+  ).toBeUndefined();
+  await view.present(engine.snapshot().events);
+  const heldCash = () => pendingStrikeCash(useFxStore.getState().strike, seller);
+  if (stage === "飞行中") {
+    expect(heldCash()).toBe(before);
+    const coin = cashFly(seller);
+    await act(async () => {
+      rail.scrollTop = 40;
+      rail.dispatchEvent(new Event("scroll"));
+    });
+    expect(coin.isConnected).toBe(false);
+    finishCashFly(coin);
+  }
+  expect(heldCash()).toBeNull();
+  expect(rail.scrollTop).toBe(40);
+  expect(useFxStore.getState().cashFlies).toHaveLength(0);
+  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
 });
 
 it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）", async (motion) => {

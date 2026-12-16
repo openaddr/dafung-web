@@ -15,10 +15,8 @@ import "./skill-candidate-cards.css";
 
 interface SkillCandidateCardsProps {
   cards: readonly SkillCardDetailsProps[];
-  comparisonCard?: SkillCardDetailsProps;
   selectedSkillId: string | null;
   interactive: boolean;
-  readOnly?: boolean;
   onSelect: (skillId: string) => void;
 }
 
@@ -29,51 +27,36 @@ interface CandidateInspection {
 
 export function SkillCandidateCards({
   cards,
-  comparisonCard,
   selectedSkillId,
   interactive,
-  readOnly = false,
   onSelect,
 }: SkillCandidateCardsProps) {
   const [inspection, setInspection] = useState<CandidateInspection | null>(null);
-  const [readingComparison, setReadingComparison] = useState(false);
-  const selected = cards.find(({ skill }) => skill.id === selectedSkillId);
-  if (selectedSkillId !== null && selected === undefined)
+  const reading = cards.find(({ skill }) => skill.id === selectedSkillId);
+  if (selectedSkillId !== null && reading === undefined)
     throw new Error(`缺少草选的候选技能牌 ${selectedSkillId}`);
-  const reading = readingComparison || selected === undefined ? comparisonCard : selected;
-  const row = comparisonCard === undefined ? cards : [comparisonCard, ...cards];
 
   return (
     <>
       <div className="skill-candidate-cards">
-        {row.map((card) => {
-          const comparing = card === comparisonCard;
-          const viewing = readOnly || comparing;
-          return (
-            <SkillCardButton
-              {...card}
-              key={card.skill.id}
-              data-testid={TESTIDS.skillCard(card.skill.id)}
-              className="skill-candidate-card"
-              data-comparison-card={comparing || undefined}
-              aria-description={comparing ? "已选新技" : undefined}
-              aria-expanded={viewing ? reading === card : undefined}
-              aria-pressed={viewing ? undefined : card.skill.id === selectedSkillId}
-              disabled={!interactive}
-              onTap={() => {
-                setReadingComparison(comparing);
-                if (!comparing) onSelect(card.skill.id);
-              }}
-              onLongPress={(trigger) =>
-                setInspection({ card, origin: captureSkillCardReadingOrigin(trigger) })
-              }
-            />
-          );
-        })}
+        {cards.map((card) => (
+          <SkillCardButton
+            {...card}
+            key={card.skill.id}
+            data-testid={TESTIDS.skillCard(card.skill.id)}
+            className="skill-candidate-card"
+            aria-pressed={card.skill.id === selectedSkillId}
+            disabled={!interactive}
+            onTap={() => onSelect(card.skill.id)}
+            onLongPress={(trigger) =>
+              setInspection({ card, origin: captureSkillCardReadingOrigin(trigger) })
+            }
+          />
+        ))}
       </div>
       {reading !== undefined && (
         <section className="skill-candidate-reading" aria-label={`${reading.skill.name}牌文`}>
-          <SkillCardDetails {...reading} />
+          <SkillCardDetails {...reading} textOnly />
         </section>
       )}
       {inspection !== null && (

@@ -1,56 +1,49 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
-import { BOARD_ASPECT_RATIO, fitBoardViewport, type BoardLayout } from "./board-viewport";
+import { BOARD_ASPECT_RATIO, type BoardLayout } from "./board-viewport";
 import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 import {
   canvasContext,
   decodeTerrain,
   paintBoard,
-  rasterizeBuilding,
+  loadBoardFonts,
+  buildingBitmap,
+  clearBuildingBitmaps,
   rasterizeCity,
 } from "./board-raster";
-import { Tile } from "./Tile";
+import { cityHighlight, Tile } from "./Tile";
 import { buildingAppearanceKey } from "./tile-building";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 interface CitySprite {
-  city: CityScene;
   scale: number;
   bitmap: Promise<HTMLCanvasElement>;
 }
 
-function sameArt(a: CityScene, b: CityScene) {
-  if (a.tile !== b.tile || a.tier !== b.tier) return false;
-  if (a.state === b.state) return true;
-  // 都城旗、席位所在城与燃烧读数单独显示，压暗和灰化在合成时应用。
-  const left = a.state;
-  const right = b.state;
-  return (
-    left.ownerColorIndex === right.ownerColorIndex &&
-    left.isActive === right.isActive &&
-    left.capitalCandidateOrder === right.capitalCandidateOrder &&
-    left.defense === right.defense &&
-    left.shieldPoints === right.shieldPoints &&
-    left.level === right.level &&
-    left.isCityPicked === right.isCityPicked &&
-    left.isSeatHolding === right.isSeatHolding &&
-    left.firePreview === right.firePreview &&
-    left.reactionTarget === right.reactionTarget
-  );
+// 城名、读数和候选印在输入层。火烧等非选都目标仍按实际选中状态绘制台基。
+function cityArtKey({ tier, state }: CityScene) {
+  return [
+    buildingAppearanceKey({ tier, ownerColorIndex: state.ownerColorIndex }),
+    state.isActive,
+    state.isCapital,
+    state.level,
+    state.capitalCandidateOrder === null && state.isCityPicked,
+    cityHighlight(state),
+  ].join("/");
 }
 
 function samePaintInput(a: CityScene, b: CityScene) {
-  if (!sameArt(a, b)) return false;
+  if (a.tile !== b.tile || a.tier !== b.tier) return false;
+  if (a.state === b.state) return true;
   const left = a.state;
   const right = b.state;
   return (
-    left.isCapital === right.isCapital &&
-    left.isSeatLocation === right.isSeatLocation &&
     left.isCityTarget === right.isCityTarget &&
     left.isTaken === right.isTaken &&
-    left.ownerGuohao === right.ownerGuohao &&
-    left.fireMarks === right.fireMarks &&
-    left.fireProgress === right.fireProgress
+    (left.capitalCandidateOrder === null) === (right.capitalCandidateOrder === null) &&
+    // 台基高亮相同时，是否在火烧范围内仍影响整城的透明度。
+    (left.firePreview === null) === (right.firePreview === null) &&
+    cityArtKey(a) === cityArtKey(b)
   );
 }
 
@@ -70,8 +63,11 @@ function SeatLocationOutline() {
 }
 
 interface RasterCache {
-  sprites: Map<number, CitySprite>;
+  sprites: Map<string, CitySprite>;
+  scale: number;
+  plinths: Map<string, Promise<HTMLCanvasElement>>;
   terrain: Promise<HTMLImageElement>;
+  fonts: Promise<void>;
 }
 
 interface BoardImage {
@@ -83,10 +79,6 @@ interface BoardImage {
 
 interface PaintedBoard {
   layout: BoardLayout;
-  width: number;
-  height: number;
-  topInset: number;
-  dpr: number;
   image: BoardImage;
 }
 
@@ -96,25 +88,26 @@ export function CanvasBoard({
   cities,
   onTileClick,
   onFirstPaint,
+  children,
 }: {
   svgRef: React.RefObject<SVGSVGElement | null>;
   layout: BoardLayout;
   cities: readonly CityScene[];
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
+  children?: React.ReactNode;
 }) {
   const { fit, centers } = layout;
-  const deckRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const artRef = useRef<SVGGElement>(null);
   const cache = useRef<RasterCache | null>(null);
-  const buildings = useRef(new Map<string, Promise<HTMLCanvasElement>>());
   const lastPaint = useRef<PaintedBoard | null>(null);
   const [painted, setPainted] = useState<readonly CityScene[] | null>(null);
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
+  const displayed = useRef({ artwork: painted, cities });
   const paintCities = useMemo(() => {
-    // 等绘制提交后一起更新城池标记与读数。
+    // 仅底图变化才等待异步栅格化，纯读数和逐格定位可直接更新。
     const previous = previousPaintCities.current;
     return previous.length === cities.length &&
       previous.every((city, index) => samePaintInput(city, cities[index]))
@@ -123,36 +116,42 @@ export function CanvasBoard({
   }, [cities]);
   useLayoutEffect(() => {
     previousPaintCities.current = paintCities;
-  }, [paintCities]);
+    // 城匾和读屏可能比贴图更新。换图期间保留该画面最后展示的读数。
+    if (painted === paintCities) displayed.current = { artwork: painted, cities };
+  }, [paintCities, painted, cities]);
   const sameMap =
     painted === paintCities ||
     (painted !== null &&
       painted.length === paintCities.length &&
       painted.every((city, index) => city.tile === paintCities[index].tile));
-  const vectorCities = useMemo(
-    () => paintCities.map((city) => <Tile key={city.tile.index} {...city} rasterSource />),
-    [paintCities],
-  );
+  const art = useMemo(() => {
+    // 按首次出现顺序各挂一份图稿，显示位置、透明度和触区仍逐城投影。
+    const sources = new Map<string, CityScene>();
+    const keys = paintCities.map((city) => {
+      const key = cityArtKey(city);
+      if (!sources.has(key)) sources.set(key, city);
+      return key;
+    });
+    const entries = Array.from(sources);
+    const vectors = entries.map(([, city]) => (
+      <Tile key={city.tile.index} {...city} rasterSource />
+    ));
+    return { keys, entries, vectors };
+  }, [paintCities]);
 
   useLayoutEffect(() => {
-    const deck = deckRef.current!;
+    if (!layout.projection) return;
+    const { viewport } = layout.projection;
     const canvas = canvasRef.current!;
-    const svg = svgRef.current!;
     let revision = 0;
     let disposed = false;
     let pending: number | null = null;
 
     async function draw(ticket: number) {
-      const { clientWidth: cssWidth, clientHeight: cssHeight } = deck;
-      const cityHeight = svg.clientHeight;
-      if (cssWidth <= 0 || cssHeight <= 0 || cityHeight <= 0) return;
-      // SVG 与 HTML 坐标宿主从亮牌区下方起算。画布从整幅地形的上沿起算。
-      const topInset = cssHeight - cityHeight;
       const dpr = window.devicePixelRatio;
       if (canvasContext(canvas).isContextLost?.()) return;
-      const viewport = fitBoardViewport(fit, cssWidth, cssHeight, topInset);
-      const width = Math.round(cssWidth * dpr);
-      const height = Math.round(cssHeight * dpr);
+      const width = Math.round(viewport.width * dpr);
+      const height = Math.round(viewport.height * dpr);
       // 按整倍像素密度缓存，放大超过当前分辨率时才重制贴图。
       const scale = Math.ceil(viewport.scale * dpr * TILE_SCALE);
       function present(image: BoardImage) {
@@ -166,62 +165,55 @@ export function CanvasBoard({
           image.cities,
           image.sprites,
         );
-        lastPaint.current = { layout, width: cssWidth, height: cssHeight, topInset, dpr, image };
+        lastPaint.current = { layout, image };
         setPainted(image.cities);
         setFailure(undefined);
       }
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
       const last = lastPaint.current;
       if (sameMap && last) {
-        if (
-          last.layout !== layout ||
-          last.width !== cssWidth ||
-          last.height !== cssHeight ||
-          last.topInset !== topInset ||
-          last.dpr !== dpr
-        )
-          present(last.image);
+        if (last.layout !== layout) present(last.image);
         if (last.image.cities === paintCities && last.image.scale >= scale) return;
       }
-      if (cache.current === null) cache.current = { sprites: new Map(), terrain: decodeTerrain() };
+      if (cache.current === null)
+        cache.current = {
+          sprites: new Map(),
+          scale,
+          plinths: new Map(),
+          terrain: decodeTerrain(),
+          fonts: loadBoardFonts(paintCities),
+        };
       const prepared = cache.current;
-      const art = artRef.current!;
-      const images = paintCities.map((city, index) => {
-        const previous = prepared.sprites.get(city.tile.index);
-        if (previous && previous.scale >= scale && sameArt(previous.city, city))
-          return previous.bitmap;
-        const source = art.children[index] as SVGGElement;
+      if (prepared.scale !== scale) {
+        prepared.scale = scale;
+        prepared.plinths.clear();
+      }
+      const spritesByArt = new Map<string, CitySprite>();
+      art.entries.forEach(([key, city], index) => {
+        const previous = prepared.sprites.get(key);
+        if (previous && previous.scale >= scale) {
+          spritesByArt.set(key, previous);
+          return;
+        }
+        const source = artRef.current!.children[index] as SVGGElement;
         if (source.getAttribute("data-city-art") !== String(city.tile.index))
           throw new Error("城池贴图与盘面状态顺序不一致");
         const { ownerColorIndex } = city.state;
-        const key = buildingAppearanceKey({ tier: city.tier, ownerColorIndex });
-        let building = buildings.current.get(key);
-        if (building === undefined) {
-          const facade = source.querySelector<SVGSVGElement>("[data-city-building]");
-          if (facade === null) throw new Error("城池贴图缺少城楼图稿 " + city.tile.index);
-          building = rasterizeBuilding(facade).catch((error) => {
-            buildings.current.delete(key);
-            throw error;
-          });
-          buildings.current.set(key, building);
-        }
-        const bitmap = rasterizeCity(source, building, ownerColorIndex, scale);
-        prepared.sprites.set(city.tile.index, { city, scale, bitmap });
-        return bitmap;
+        const buildingKey = buildingAppearanceKey({ tier: city.tier, ownerColorIndex });
+        const building = buildingBitmap(buildingKey, source);
+        const bitmap = rasterizeCity(source, building, ownerColorIndex, scale, prepared.plinths);
+        spritesByArt.set(key, { scale, bitmap });
       });
-      const [terrain, sprites] = await Promise.all([prepared.terrain, Promise.all(images)]);
+      // 只留本批在用的贴图，换主、升级和高亮不会积累旧版本。
+      prepared.sprites = spritesByArt;
+      const images = art.keys.map((key) => spritesByArt.get(key)!.bitmap);
+      const [terrain, sprites] = await Promise.all([
+        prepared.terrain,
+        Promise.all(images),
+        prepared.fonts,
+      ]);
       // 仅把最新一批完整画面提交到屏幕。
       if (disposed || ticket !== revision || canvasContext(canvas).isContextLost?.()) return;
-      // 解码期间布局可能已变，ResizeObserver 还没来得及通知。旧投影不能盖到新触区。
-      if (
-        deck.clientWidth !== cssWidth ||
-        deck.clientHeight !== cssHeight ||
-        svg.clientHeight !== cityHeight ||
-        window.devicePixelRatio !== dpr
-      ) {
-        refresh();
-        return;
-      }
       present({ terrain, sprites, scale, cities: paintCities });
     }
 
@@ -248,29 +240,30 @@ export function CanvasBoard({
 
     function restore() {
       cache.current = null;
-      buildings.current.clear();
+      clearBuildingBitmaps();
       refresh();
     }
 
     if (sameMap && lastPaint.current?.layout !== layout) redraw();
     else refresh();
-    const resize = new ResizeObserver(refresh);
-    // 只跟随沙盘实测尺寸，窗口 resize 可能早于城心重排。DPR 改变时 CSS 宽高可能不变。
-    resize.observe(deck, { box: "device-pixel-content-box" });
-    resize.observe(svg);
     canvas.addEventListener("contextlost", loseContext);
     canvas.addEventListener("contextrestored", restore);
     return () => {
       disposed = true;
       if (pending !== null) cancelAnimationFrame(pending);
-      resize.disconnect();
       canvas.removeEventListener("contextlost", loseContext);
       canvas.removeEventListener("contextrestored", restore);
     };
-  }, [layout, centers, paintCities, fit, svgRef, sameMap]);
+  }, [layout, centers, paintCities, sameMap, art]);
 
   const ready = failure === undefined && sameMap;
-  const paintedCities = ready ? painted : [];
+  const paintedCities = !ready
+    ? []
+    : painted === paintCities
+      ? cities
+      : displayed.current.artwork === painted
+        ? displayed.current.cities
+        : painted;
   const reportedFirstPaint = useRef(false);
   useLayoutEffect(() => {
     if (reportedFirstPaint.current) return;
@@ -282,7 +275,7 @@ export function CanvasBoard({
     }
   }, [ready, failure, onFirstPaint]);
   return (
-    <div className="bv-deck" aria-busy={!ready} ref={deckRef}>
+    <div className="bv-deck" aria-busy={!ready}>
       <canvas className="bv-city-canvas" ref={canvasRef} aria-hidden="true" hidden={!ready} />
       <svg
         id="board"
@@ -292,7 +285,7 @@ export function CanvasBoard({
         className="bv-city-input"
       >
         <g ref={artRef} display="none" aria-hidden="true">
-          {vectorCities}
+          {art.vectors}
         </g>
         <g aria-hidden="true" pointerEvents="none">
           {paintedCities.map(({ tile, state }) =>
@@ -304,12 +297,13 @@ export function CanvasBoard({
           )}
         </g>
         <BoardCityTargets
-          centers={centers}
+          layout={layout}
           cities={cities}
           paintedCities={paintedCities}
           onTileClick={onTileClick}
         />
       </svg>
+      {ready && children}
       {failure !== undefined ? (
         <p className="bv-raster-error" role="alert">
           棋盘绘制失败。{failure}

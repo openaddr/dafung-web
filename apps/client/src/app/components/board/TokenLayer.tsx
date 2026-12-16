@@ -18,7 +18,7 @@ import { MARCH } from "@app/fx/timings";
 import { alignMarchLayout, marchStartTile } from "@app/fx/useMarch";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
-import type { CityCenters } from "./board-viewport";
+import { BOARD_TOUCH_SIZE, type BoardLayout, type CityCenters } from "./board-viewport";
 import { BoardCapitalFlags } from "./CapitalFlag";
 import type { CityScene } from "./city-scene";
 import { computeTokenSlots, pawnDiameter, type TokenSlot } from "./tokenSlots";
@@ -39,9 +39,12 @@ interface TokenLayerProps {
   players: BoardPlayer[];
   setupUnselected: boolean;
   skipTokenIds?: ReadonlySet<string>;
-  targets?: PawnTargets;
+  action?: PawnAction;
+  previewPawns?: ReadonlySet<string>;
+  projection?: BoardLayout["projection"];
   focusedId?: string;
-  svgRef: React.RefObject<SVGSVGElement | null>;
+  activeId?: string;
+  onTileClick?: (index: number) => void;
 }
 
 export function PawnFace({ player }: { player: Pick<BoardPlayer, "guohao" | "colorIndex"> }) {
@@ -66,7 +69,7 @@ function distanceSquaredToCenter(
   return (x - left - width / 2) ** 2 + (y - top - height / 2) ** 2;
 }
 
-/** 触区与棋面共用中心。独立棋子的触区重叠时，取中心离触点最近的一枚。 */
+/** 换向重排期间触区短暂相交时，取中心离触点最近的一枚。 */
 function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: string): string {
   if (event.detail === 0) return playerId;
   const { currentTarget: button, clientX: x, clientY: y } = event;
@@ -144,10 +147,40 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
   );
 }
 
+/** 圆棋不动，扩大的热区往格内收，不能伸进邻城。 */
+function pawnTouch(
+  projection: BoardLayout["projection"] | undefined,
+  tile: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  if (!projection) return { left: x, top: y };
+  const box = projection.targets[tile];
+  const minimum = BOARD_TOUCH_SIZE / projection.viewport.scale;
+  const rx = Math.max(minimum, width) / 2;
+  const ry = Math.max(minimum, height) / 2;
+  return {
+    left: Math.max(box.x + rx, Math.min(x, box.x + box.width - rx)),
+    top: Math.max(box.y + ry, Math.min(y, box.y + box.height - ry)),
+  };
+}
+
 const Token = memo(function Token({
   centers,
-  slot,
+  player,
+  x,
+  y,
+  opacity,
+  marching,
+  groupSize,
+  active,
+  projection,
+  grouped,
   targets,
+  picked,
+  onBrowse,
   focused,
   playingCard,
   lifted,
@@ -155,25 +188,34 @@ const Token = memo(function Token({
   ring,
 }: {
   centers: CityCenters;
-  slot: TokenSlot;
+  projection?: BoardLayout["projection"];
+  grouped: boolean;
   targets?: PawnTargets;
+  picked: boolean;
+  onBrowse?: (player: BoardPlayer) => void;
   focused: boolean;
   playingCard: boolean;
   lifted: boolean;
   yielding: boolean;
   ring: "inspection" | "arrived" | "restored" | null;
-}) {
-  const { player, x, y, opacity, marching, crowded } = slot;
+} & TokenSlot) {
   const token = useRef<HTMLDivElement>(null);
   const transform = `translate(${x}px, ${y}px)`;
   useLayoutEffect(() => {
     // 行军期间由会话接管 transform。交还时 React 必须重新写入槽位，即使绕一圈回到原点。
-    if (marching) token.current!.style.transform = transform;
-    alignMarchLayout(player.id, token.current!, centers);
+    alignMarchLayout(player.id, token.current!, centers, marching ? transform : undefined);
   }, [player.id, centers, marching, transform]);
   const available = targets?.available.has(player.id) === true;
-  const picked = targets?.selected.has(player.id) === true;
-  const diameter = pawnDiameter(crowded && !lifted);
+  const diameter = pawnDiameter(lifted ? 1 : groupSize);
+  // 在途棋的触区随国号位移。副本可能早已到达，不能按批末的城格边界夹住它。
+  const hit =
+    targets &&
+    (marching
+      ? { left: x, top: y }
+      : !grouped &&
+        groupSize === 1 &&
+        opacity === 1 &&
+        pawnTouch(projection, player.position, x, y, diameter, diameter));
   return (
     <div
       ref={token}
@@ -184,7 +226,10 @@ const Token = memo(function Token({
       data-march-yielding={yielding || undefined}
       data-march-stop={ring ?? undefined}
       data-pawn-tile={marching || opacity === 0 ? undefined : player.position}
+      data-pawn-together={(groupSize > 1 && !lifted) || undefined}
+      data-pawn-active={active || undefined}
       data-pawn-focused={focused || undefined}
+      data-pawn-available={(available && !picked) || undefined}
       data-pawn-picked={picked || undefined}
       data-pawn-unavailable={(targets !== undefined && !available && !picked) || undefined}
       style={
@@ -214,26 +259,95 @@ const Token = memo(function Token({
           </svg>
         )}
       </div>
-      {available && !crowded && opacity === 1 && targets !== undefined && (
+      {hit && (
         <Button
           type="button"
           className="bv-token-target"
           data-testid={TESTIDS.pawnTarget(player.id)}
-          disabled={targets.locked}
+          style={{ left: hit.left - x, top: hit.top - y }}
+          disabled={targets.locked || !available}
           aria-label={`指定 ${player.guohao} 为目标`}
           aria-pressed={picked}
           onClick={(event) => targets.onPick(pawnTargetOfClick(event, player.id))}
+        />
+      )}
+      {marching && onBrowse && (
+        <Button
+          type="button"
+          className="bv-token-target"
+          aria-label={`${focused ? "查看玩家详情" : "沙盘定位"} · ${player.guohao}`}
+          aria-haspopup={focused ? "dialog" : undefined}
+          onClick={() => onBrowse(player)}
         />
       )}
     </div>
   );
 });
 
-function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: PawnTargets }) {
+export type PawnAction =
+  | PawnTargets
+  | { onBrowse: (player: BoardPlayer) => void; focusedId?: string };
+
+/** 同城入口与极窄沙盘的合并入口共用国号按钮，均不拥有草选。 */
+export function PawnChoices({
+  players,
+  action,
+  onClose,
+}: {
+  players: BoardPlayer[];
+  action: PawnAction;
+  onClose: () => void;
+}) {
+  const targeting = "available" in action;
+  const locked = targeting && action.locked;
+  return players.map((player) => {
+    const selected = targeting ? action.selected.has(player.id) : action.focusedId === player.id;
+    const disabled = targeting && !action.available.has(player.id);
+    return (
+      <Button
+        type="button"
+        className="bv-pawn-picker-button"
+        key={player.id}
+        data-testid={targeting ? TESTIDS.pawnTarget(player.id) : undefined}
+        aria-pressed={selected}
+        aria-label={
+          targeting
+            ? `指定 ${player.guohao} 为目标`
+            : `${selected ? "查看玩家详情" : "沙盘定位"} · ${player.guohao}`
+        }
+        aria-haspopup={!targeting && selected ? "dialog" : undefined}
+        disabled={disabled || locked}
+        onClick={() => {
+          onClose();
+          if (targeting) action.onPick(player.id);
+          else action.onBrowse(player);
+        }}
+      >
+        <PawnFace player={player} />
+      </Button>
+    );
+  });
+}
+
+function PawnGroup({
+  slots,
+  action,
+  city,
+  onTileClick,
+  projection,
+}: {
+  projection?: BoardLayout["projection"];
+  slots: readonly TokenSlot[];
+  action: PawnAction;
+  city: CityScene;
+  onTileClick?: (index: number) => void;
+}) {
+  const targeting = "available" in action;
+  const locked = targeting && action.locked;
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (targets.locked) setOpen(false);
-  }, [targets.locked]);
+    if (locked) setOpen(false);
+  }, [locked]);
   useDialogStackSlot(open, false, () => setOpen(false));
 
   const xs = slots.map(({ x }) => x);
@@ -242,17 +356,24 @@ function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: P
   const right = Math.max(...xs);
   const top = Math.min(...ys);
   const bottom = Math.max(...ys);
-  const diameter = pawnDiameter(true);
+  const diameter = pawnDiameter(slots[0].groupSize);
   return (
-    <Popover.Root open={open && !targets.locked} onOpenChange={setOpen}>
+    <Popover.Root open={open && !locked} onOpenChange={setOpen}>
       <Popover.Trigger
         className="bv-pawn-group-trigger"
-        aria-label={`选择同城的 ${slots.length} 位玩家`}
-        disabled={targets.locked}
+        aria-label={`${targeting ? "选择" : "查看"}同城的 ${slots.length} 位玩家`}
+        aria-description={`${city.tile.name}，${slots.map(({ player }) => player.guohao).join("、")}`}
+        disabled={locked}
         style={
           {
-            left: (left + right) / 2,
-            top: (top + bottom) / 2,
+            ...pawnTouch(
+              projection,
+              city.tile.index,
+              (left + right) / 2,
+              (top + bottom) / 2,
+              right - left + diameter,
+              bottom - top + diameter,
+            ),
             "--pawn-group-width": `${right - left + diameter}px`,
             "--pawn-group-height": `${bottom - top + diameter}px`,
           } as CSSProperties
@@ -261,23 +382,22 @@ function PawnGroup({ slots, targets }: { slots: readonly TokenSlot[]; targets: P
       <Popover.Portal>
         <Popover.Positioner className="bv-pawn-picker-positioner" sideOffset={5}>
           <Popover.Popup className="bv-pawn-picker" aria-label="同城玩家" initialFocus={false}>
-            {slots.map(({ player }) => (
+            <PawnChoices
+              players={slots.map((s) => s.player)}
+              action={action}
+              onClose={() => setOpen(false)}
+            />
+            {!targeting && onTileClick && (
               <Button
-                type="button"
-                className="bv-pawn-picker-button"
-                key={player.id}
-                data-testid={TESTIDS.pawnTarget(player.id)}
-                aria-pressed={targets.selected.has(player.id)}
-                aria-label={`指定 ${player.guohao} 为目标`}
-                disabled={!targets.available.has(player.id)}
+                className="bv-pawn-picker-city"
                 onClick={() => {
-                  targets.onPick(player.id);
                   setOpen(false);
+                  onTileClick(city.tile.index);
                 }}
               >
-                <PawnFace player={player} />
+                {city.tile.name}
               </Button>
-            ))}
+            )}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -291,12 +411,15 @@ export const TokenLayer = memo(function TokenLayer({
   players,
   setupUnselected,
   skipTokenIds,
-  targets,
+  action,
+  previewPawns,
+  projection,
   focusedId,
-  svgRef,
+  activeId,
+  onTileClick,
 }: TokenLayerProps) {
   // 行军保留 #bv-tokens 与 data-token-player 接管口，声明式坐标沿用行军当前段锚点。
-  const slots = computeTokenSlots(centers, players, { setupUnselected, skipTokenIds });
+  const slots = computeTokenSlots(centers, players, { setupUnselected, skipTokenIds, activeId });
   const cardSource = useFxStore(cardSourceSeat);
   const moving = useFxStore(({ marchReadout }) =>
     marchReadout?.stage === "moving" ? marchReadout.seat : null,
@@ -308,9 +431,12 @@ export const TokenLayer = memo(function TokenLayer({
   const ring =
     stop === null ? null : stop.stage === "arrived" && stop.aligned ? "restored" : stop.stage;
   const crowded = new Map<number, TokenSlot[]>();
-  if (targets !== undefined) {
+  const targets = action && "available" in action ? action : undefined;
+  const grouped = (tile: number) =>
+    Boolean(onTileClick && projection?.groups.some((group) => group.tiles.includes(tile)));
+  if (action !== undefined) {
     for (const slot of slots) {
-      if (!slot.crowded || slot.marching) continue;
+      if (slot.groupSize === 1 || slot.marching || grouped(slot.player.position)) continue;
       const group = crowded.get(slot.player.position);
       if (group === undefined) crowded.set(slot.player.position, [slot]);
       else group.push(slot);
@@ -318,29 +444,42 @@ export const TokenLayer = memo(function TokenLayer({
   }
 
   return (
-    <BoardHost id="bv-tokens" svgRef={svgRef} decorative={targets === undefined}>
+    <BoardHost id="bv-tokens" decorative={action === undefined}>
       <BoardCapitalFlags centers={centers} cities={cities} />
       <MarchMarks centers={centers} />
       {slots.map((slot) => (
         <Token
           key={slot.player.id}
           centers={centers}
-          slot={slot}
+          {...slot}
+          projection={projection}
+          grouped={grouped(slot.player.position)}
           targets={targets}
+          picked={(targets?.selected ?? previewPawns)?.has(slot.player.id) === true}
+          onBrowse={action && "onBrowse" in action ? action.onBrowse : undefined}
           focused={slot.player.id === focusedId}
           playingCard={cardSource !== null && slot.player.id === players[cardSource].id}
           lifted={slot.marching && moving !== null && slot.player.id === players[moving].id}
           yielding={!slot.marching && slot.player.position === source}
           ring={
-            !slot.marching && stop !== null && slot.player.id === players[stop.seat].id
+            stop !== null &&
+            slot.player.id === players[stop.seat].id &&
+            (!slot.marching || marchStartTile(slot.player.id) === stop.tileIndex)
               ? ring
               : null
           }
         />
       ))}
-      {targets !== undefined &&
+      {action !== undefined &&
         [...crowded].map(([tile, group]) => (
-          <PawnGroup key={`${targets.scope}:${tile}`} slots={group} targets={targets} />
+          <PawnGroup
+            key={`${targets ? targets.scope : "browse"}:${tile}`}
+            slots={group}
+            projection={projection}
+            action={action}
+            city={cities[tile]}
+            onTileClick={onTileClick}
+          />
         ))}
     </BoardHost>
   );

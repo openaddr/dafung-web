@@ -4,6 +4,8 @@
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
+import { eventSeatPlayer } from "@dafung/core/engine/event-tiers";
+import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
@@ -11,6 +13,7 @@ import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-e
 import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
 import type {
+  CardAim,
   CardLine,
   CityIncome,
   CityStrike,
@@ -87,6 +90,8 @@ export type MarchMoving = MarchActor & {
   stage: "moving";
   /** 续行保留上一次拦检之前的路迹，当前段仍由行军会话逐格揭开。 */
   approach: readonly number[];
+  /** 只有在途读数跟随棋子的本次播放。暂停、静态对齐和恢复均不沿用。 */
+  timeline?: MarchTimeline;
   departureDraw?: { at: number; count: number };
 };
 
@@ -106,9 +111,10 @@ export type MarchArrival = MarchActor & {
   aligned?: boolean;
 };
 
-/** 读档只恢复棋盘留印。摘要没有结束时的加成、拦停者和收益，不重建判词。 */
+/** 读档只恢复棋盘留印和仍在等待的行军读数，不重放落地效果。 */
 export type MarchTrail = Pick<MarchArrival, "seat" | "origin" | "tileIndex" | "lastRoad"> & {
   stage: "restored";
+  progress?: MarchRoll & { stage: "restored"; walked: number; tileIndex: number };
 };
 
 export function lastMarchRoad(path: MovePath): [number, number] {
@@ -128,7 +134,14 @@ export type MarchReadout =
   | (MarchActor & MarchInspection & { stage: "inspection"; cityName: string })
   | MarchArrival;
 
+export interface MarchTimeline {
+  /** 文档时间轴上的起步时刻。各到格时间相对起步计，首项为出发格 0。 */
+  startTime: number;
+  stops: readonly number[];
+}
+
 export interface MarchCues {
+  start(timeline: MarchTimeline): void;
   depart(segment: MarchSegmentFrames): void;
   arrive(segmentIndex: number): void;
 }
@@ -167,7 +180,11 @@ export interface LevyPayment {
   kind: "levy";
   turn: number;
   first: GameEvent;
+  /** 同一次横征的亮牌、落线、卖家余额变化和汇总款共同交接。 */
+  aim?: CardAim;
+  sellerChanges: readonly SellerCash[];
   balances: ReadonlyMap<number, number>;
+  changes: ReadonlyMap<number, number>;
 }
 
 export type SellerCash =
@@ -342,8 +359,27 @@ export interface DuelSignsEvent {
     rolls: readonly PindianRoll[];
     selfSeat: number | null;
     /** 当前窗已经向玩家展示原骰，收窗只接加点和判词。 */
-    shown: boolean;
+    shown: readonly DuelSide[] | null;
   };
+}
+
+type DuelSeats = readonly Pick<SeatSnapshot["players"][number], "id" | "colorIndex" | "guohao">[];
+
+export function duelSide(roll: PindianRoll, seats: DuelSeats): DuelSide {
+  const { id, colorIndex, guohao } = eventSeatPlayer(seats, roll.seat, "duelResolved.sides.seat");
+  return { ...roll, playerId: id, colorIndex, guohao };
+}
+
+/** 重掷沿用此前退出拼点的签面。活窗和收窗都只保留每席最后一次公开的点数。 */
+export function settledDuelSides(
+  rolls: readonly PindianRoll[],
+  ties: MatchStatistics["duels"],
+  seats: DuelSeats,
+) {
+  const previous = new Map<number, PindianRoll>();
+  for (const { sides } of ties) for (const side of sides) previous.set(side.seat, side);
+  for (const { seat } of rolls) previous.delete(seat);
+  return Array.from(previous.values(), (roll) => duelSide(roll, seats));
 }
 
 /** 单枚签面(拼点一方):座位身份元数据 + 掷点,提取期按引擎态解析齐。 */

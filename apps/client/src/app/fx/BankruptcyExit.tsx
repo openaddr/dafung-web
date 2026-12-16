@@ -1,9 +1,14 @@
 import { type CSSProperties, useLayoutEffect } from "react";
 import type { BoardPos } from "@dafung/core/engine/board";
-import { CapitalFlag, capitalFlagBox, capitalFlagFoot } from "@app/components/board/CapitalFlag";
+import { CapitalFlag, capitalFlagBox, capitalFlagOrigin } from "@app/components/board/CapitalFlag";
 import { PawnFace } from "@app/components/board/TokenLayer";
 import { anchorPosition, type BoardLayout } from "@app/components/board/board-viewport";
-import { CITY_ART_BOX, TILE_SCALE, cityTransform } from "@app/components/board/city-scene";
+import {
+  CITY_ART_BOX,
+  TILE_SCALE,
+  cityTransform,
+  type CityScene,
+} from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FxViewport } from "./FxViewport";
@@ -11,36 +16,46 @@ import "./bankruptcy-exit.css";
 
 function FallingFlag({
   capital,
+  city,
+  departingHere,
   fallMs,
   center,
 }: {
   capital: BoardPos & { level: number };
+  city: CityScene;
+  departingHere: boolean;
   fallMs: number;
   center: number;
 }) {
-  const box = capitalFlagBox(capital);
-  const foot = capitalFlagFoot(capital.level);
-  const x = capital.x + foot.x * TILE_SCALE - box.x;
-  const y = capital.y + foot.y * TILE_SCALE - box.y;
   return (
     <FxViewport
-      box={box}
+      box={capitalFlagBox(capital)}
       className="fx-falling-flag"
       style={{
-        transformOrigin: `${x}px ${y}px`,
+        transformOrigin: capitalFlagOrigin(capital.level),
         animationDuration: `${fallMs}ms`,
         ["--fall-direction" as string]: capital.x > center ? -1 : 1,
       }}
     >
       <g transform={cityTransform(capital)}>
-        <CapitalFlag level={capital.level} />
+        <CapitalFlag
+          level={capital.level}
+          tier={city.tier}
+          occupantCount={city.state.occupantCount + (departingHere ? 1 : 0)}
+        />
       </g>
     </FxViewport>
   );
 }
 
 /** 出局者已交还槽位。原旗从旧立石倒下，棋子从旧槽退向盘内，不参与同城选席。 */
-export function BankruptcyExit({ layout }: { layout: BoardLayout }) {
+export function BankruptcyExit({
+  layout,
+  cities,
+}: {
+  layout: BoardLayout;
+  cities: readonly CityScene[];
+}) {
   const exit = useFxStore((s) => s.bankruptcyExit);
   const reduced = usePrefersReducedMotion();
   useLayoutEffect(() => {
@@ -87,6 +102,8 @@ export function BankruptcyExit({ layout }: { layout: BoardLayout }) {
       {event.capital !== null && (
         <FallingFlag
           capital={{ ...centers[event.capital.tileIndex], level: event.capital.level }}
+          city={cities[event.capital.tileIndex]}
+          departingHere={event.pawn.tileIndex === event.capital.tileIndex}
           fallMs={fallMs}
           center={center}
         />

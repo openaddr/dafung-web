@@ -138,7 +138,12 @@ function bankruptcyChoices(e: GameEngine): ChoiceOption[] {
 
 /** 席位目标须在场。兵粮寸断可指定自己，其余牌按牌面校验对手。 */
 export function jinnangTargetOk(
-  e: GameEngine,
+  e: {
+    readonly players: readonly {
+      readonly isBankrupt: boolean;
+      readonly treasures: readonly unknown[];
+    }[];
+  },
   user: number,
   target: number,
   effect: JinnangEffect,
@@ -186,7 +191,7 @@ export interface SkillCityTarget {
 }
 
 export function skillCityTargets(
-  e: GameEngine,
+  e: CityTargetBoard,
   userSeat: number,
   skill: ActiveSkillDef,
 ): SkillCityTarget[] {
@@ -253,9 +258,22 @@ interface OwnedJinnangCityTarget extends Pick<PropertyHolding, "shield"> {
   defense: number;
 }
 
+/** 锦囊与主动技草选只需公开城况，座位副本和权威引擎共用同一候选计算。 */
+interface CityTargetBoard {
+  readonly board: Board;
+  readonly players: readonly {
+    readonly position: number;
+    readonly isBankrupt: boolean;
+    readonly properties: readonly Pick<
+      PropertyHolding,
+      "propertyId" | "level" | "defense" | "shield" | "burning"
+    >[];
+  }[];
+}
+
 /** 有主城池的可选条件随牌效而定，出牌阶段与电脑共享候选。 */
 export function ownedJinnangCityTargets(
-  e: GameEngine,
+  e: CityTargetBoard,
   userSeat: number,
   effect: JinnangEffect,
 ): OwnedJinnangCityTarget[] {
@@ -375,7 +393,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
       const targets: ChoiceOption[] = jinnangCityTargets(e, userSeat, def.effect).map(
         (c): ChoiceOption => ({
           id: cityTargetOptionId(c.tileIndex),
-          label: c.ownerSeat == null ? `${c.name}(无主,作火源自身免伤)` : c.name,
+          label: c.ownerSeat == null ? `${c.name}（无主，可作目标，本城免伤）` : c.name,
           available: true,
           targetPropertyId: c.propertyId,
           targetOwnerSeat: c.ownerSeat ?? undefined,

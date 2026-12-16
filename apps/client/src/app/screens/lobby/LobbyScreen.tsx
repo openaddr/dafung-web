@@ -18,6 +18,8 @@ import {
   useConnDown,
 } from "@app/screens/shared/ConnectionBanner";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
+import { useScreenBack } from "@app/hooks/dialog-stack";
+import { ConfirmDialog } from "@app/screens/game/scroll/ConfirmDialog";
 import { useMapCatalog } from "@app/screens/setup/useMapCatalog";
 import { LobbyEntry } from "./LobbyEntry";
 import { LobbyRoomSeats } from "./LobbyRoomSeats";
@@ -55,7 +57,9 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   const [createdRoom, setCreatedRoom] = useState<{ id: string; target: number | undefined } | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const busy = progress !== null;
+  const requestInFlight = useRef(false);
   const [showMapSelect, setShowMapSelect] = useState(false);
   // W2:房间码「已复制」小态(1s 自清;不用 pushHint——那是错误/流程通道,复制是即时确认)
   const [copied, setCopied] = useState(false);
@@ -81,6 +85,9 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   }, []);
 
   const isHost = host === mySeat;
+  const canManage = isHost && ready && !started && !dismissed;
+  // 连接或房主资格变化后，旧弹层不能继续提交，也不能在归座时自动重开。
+  if (showMapSelect && !canManage) setShowMapSelect(false);
   const start = useLobbyStart(isHost && roomId ? roomId : null);
   const takenCount = seats.filter((seat) => seat.taken).length;
   const knownRoomTarget = createdRoom?.id === roomId && isHost ? createdRoom : null;
@@ -93,21 +100,25 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
     controller.reconnect();
   };
 
-  const guard = async (fn: (owner: OnlineController) => Promise<unknown>) => {
-    if (busy || start.pending) return;
+  const guard = async (message: string, fn: (owner: OnlineController) => Promise<void>) => {
+    if (requestInFlight.current || start.pending) return;
     start.clearFailure();
+    pushHint(null);
     if (!controller) {
       pushHint("联机会话已结束");
       return;
     }
     const owner = controller;
-    setBusy(true);
+    // 同帧内输入法提交和点按可能都先于按钮禁用。入房、换图和电脑席共用一次请求。
+    requestInFlight.current = true;
+    setProgress(message);
     try {
       await fn(owner);
     } catch (err) {
       if (getController() === owner) pushHint((err as Error).message);
     } finally {
-      if (getController() === owner) setBusy(false);
+      requestInFlight.current = false;
+      if (getController() === owner) setProgress(null);
     }
   };
 
@@ -116,7 +127,20 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
     setLastRoom(id);
   };
   const roomActionsLocked = busy || start.pending;
-  const hintBar = hint ? <HintBar hint={hint} level={hintLevel} variant="inline" /> : null;
+  const [leavingRoom, setLeavingRoom] = useState<string | null>(null);
+  const requestExit = () => {
+    if (dismissed || !roomId) onExit();
+    // 开局请求已受理也可能收不到棋局。连接横幅和系统返回始终能发起离房确认。
+    else if (connDown || !roomActionsLocked) setLeavingRoom(roomId);
+  };
+  useScreenBack(requestExit);
+  const hintBar = busy ? (
+    <p role="status" className="text-sm text-paper-dim">
+      {progress}
+    </p>
+  ) : hint ? (
+    <HintBar hint={hint} level={hintLevel} variant="inline" />
+  ) : null;
   const vacancyNote = takenCount < seats.length && (
     <p className="text-paper-dim">开局时空位由电脑补齐</p>
   );
@@ -153,7 +177,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
           shortLandscape={isShortLandscape}
           lastRoom={lastRoom}
           onCreate={(seats, target) => {
-            void guard(async (owner) => {
+            void guard("正在创建房间…", async (owner) => {
               const reply = await owner.createRoom({
                 seats,
                 target,
@@ -165,7 +189,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
             });
           }}
           onJoin={(code) => {
-            void guard(async (owner) => {
+            void guard("正在加入房间…", async (owner) => {
               const reply = await owner.joinRoom(
                 code,
                 localStorage.getItem(GUOHAO_PREF_KEY) ?? undefined,
@@ -204,8 +228,20 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
       className="lobby-room-root relative flex h-full bg-bg"
       style={connectionSpace}
     >
-      <ConnectionBanner onReconnect={reconnect} onExit={onExit} />
+      <ConnectionBanner onReconnect={reconnect} onExit={requestExit} />
       <BackgroundMusic scene="room" active={ready} />
+      {leavingRoom === roomId && (
+        <ConfirmDialog
+          title="离开房间？"
+          confirmLabel="确认离开"
+          cancelLabel="留在房间"
+          danger
+          onConfirm={onExit}
+          onCancel={() => setLeavingRoom(null)}
+        >
+          将断开与房间 {roomId} 的连接。
+        </ConfirmDialog>
+      )}
       <section className="lobby-room note-card">
         <header className="lobby-room-header">
           <h1 className="font-title text-2xl text-gold-bright">联机大厅</h1>
@@ -252,8 +288,9 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
               host={host}
               actionsDisabled={roomActionsLocked}
               onSetBotSeat={
-                isHost && !started && ready
-                  ? (seat, bot) => void guard((owner) => owner.setBotSeat(seat, bot))
+                canManage
+                  ? (seat, bot) =>
+                      void guard("正在调整座位…", (owner) => owner.setBotSeat(seat, bot))
                   : undefined
               }
             />
@@ -264,7 +301,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
           <Button
             data-testid={LID.leave}
             disabled={roomActionsLocked}
-            onClick={onExit}
+            onClick={requestExit}
             className="note-btn min-h-(--touch-target) min-w-(--touch-target) shrink-0 whitespace-nowrap px-3 font-brush text-sm disabled:opacity-40 sm:px-4"
           >
             离开房间
@@ -273,13 +310,13 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
             <LobbyStartActions
               state={start.state}
               mapSelected={mapId !== null}
-              disabled={busy}
+              disabled={busy || !canManage}
               connectionDown={connDown}
               hint={hintBar}
               idleNote={vacancyNote}
               onSelectMap={() => setShowMapSelect(true)}
               onStart={() => {
-                if (roomActionsLocked || connDown || !mapId) return;
+                if (requestInFlight.current || start.pending || !canManage || !mapId) return;
                 if (showMapSelect) {
                   setShowMapSelect(false);
                   pushHint("请先在地图面板点「确认选择」", "info");
@@ -312,7 +349,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
           onConfirm={(id) => {
             setShowMapSelect(false);
             // 只发请求;本地换图由 lobby 广播单路径驱动(见 online.ts rebuildForMap)
-            void guard((owner) => owner.pickMap(id));
+            void guard("正在更换地图…", (owner) => owner.pickMap(id));
           }}
           onCancel={() => setShowMapSelect(false)}
         />

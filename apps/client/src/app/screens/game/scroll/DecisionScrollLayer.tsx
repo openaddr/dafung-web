@@ -14,6 +14,7 @@ import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { gameArchiveFailureText } from "@app/game-diagnostic-record";
 import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
+import { returnHome } from "@app/screens/shared/return-home";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { SkillSwapScroll } from "./SkillSwapScroll";
@@ -51,7 +52,8 @@ export function DecisionScrollLayer({
   const leave = useCallback(() => {
     if (restarting.current !== "saving" || getController()?.seatSnapshot?.gameId !== gameId) return;
     restarting.current = "leaving";
-    location.reload();
+    // 整页重载会跳过 React 卸载，留在原生 Activity 上的旧监听会截获首页返回。
+    returnHome();
   }, [gameId]);
   const restartGame = useCallback(() => {
     const controller = getController();
@@ -113,7 +115,8 @@ export function DecisionScrollLayer({
         return (
           <BankruptcyScroll
             {...controls}
-            guohao={players[seat].guohao}
+            debtor={players[seat]}
+            awaitingDelivery={snapshot.treasureVisitor !== null}
             seatBoard={seatBoard}
             view={scrollDecision.view}
           />
@@ -121,7 +124,8 @@ export function DecisionScrollLayer({
       case "skillSwap":
         return (
           <SkillSwapScroll
-            {...controls}
+            interactive={interactive}
+            onIntent={act}
             round={snapshot.round}
             heldSkills={players[seat].heldSkills}
             view={scrollDecision.view}

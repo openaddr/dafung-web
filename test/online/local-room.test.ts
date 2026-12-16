@@ -12,7 +12,9 @@
 // 慢例池(测试管线提速批):托管走内存双工例整局托管骑局,实测 4.2s(2026-10-30)——
 // 按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md「把测试跑起来」),
 // DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);其余四例轻,常驻默认池。
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
+import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
+import { latestWorkerClock } from "@app/net/worker-clock";
 import { MAP } from "../../scripts/engine-helpers";
 import { LocalController } from "../../apps/client/src/app/controllers/local";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
@@ -130,14 +132,27 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
 
   it("销毁:进程内房间解散,在途看门狗随房清撤(销毁后对局不再自行推进)", async () => {
     const c = makeController();
-    chooseCapital(c);
-    await sleep(100);
-    expect(c.seatSnapshot!.phase).toBe("Playing");
-    c.destroy();
-    // 人类 Roll 等待态的 #188 自动起摇看门狗已随 dismissRoom 撤表:对局停摆即正确
-    const turn = c.seatSnapshot!.turnNumber;
-    await sleep(1500); // 大于 AUTO_ROLL_DELAY_MS(1s):若看门狗未被清,此处必推进
-    expect(c.seatSnapshot!.turnNumber).toBe(turn);
+    const clock = latestWorkerClock()!;
+    clock.pause(); // 只冻结到点投递，仍由真实 Worker 时钟登记并撤销自动起摇。
+    using armed = spyOn(clock, "setTimeout");
+    using cleared = spyOn(clock, "clearTimeout");
+    let autoRoll: unknown;
+    try {
+      chooseCapital(c);
+      await sleep(0); // 等本次下行合并拍
+      expect(c.dispatchIntent({ type: "pass" }).status).toBe("submitted");
+      await sleep(0);
+      expect(c.seatSnapshot).toMatchObject({ phase: "Playing", turnPhase: "Roll" });
+      const index = armed.mock.calls.findIndex(([, ms]) => ms === AUTO_ROLL_DELAY_MS);
+      expect(index).toBeGreaterThanOrEqual(0);
+      autoRoll = armed.mock.results[index].value;
+      expect(cleared).not.toHaveBeenCalledWith(autoRoll);
+    } finally {
+      c.destroy();
+    }
+    expect(cleared).toHaveBeenCalledWith(autoRoll);
+    expect(latestWorkerClock()).toBeNull();
+    expect(c.seatSnapshot).toBeNull();
     expect(useNetStore.getState().eventBatchSeq).toBe(0); // 事件面已归零(destroy)
-  }, 20_000);
+  });
 });

@@ -9,6 +9,7 @@ import { marchInspectionOf } from "@app/fx/presentation";
 import { MARCH, nextFrame } from "@app/fx/timings";
 import { restoreMarch } from "@app/fx/useMarch";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
+import { MarchPanel } from "@app/screens/game/MarchPanel";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -63,18 +64,25 @@ function march(viewer: number) {
   function Pawns() {
     const marching = useFxStore((s) => s.marching);
     return (
-      <TokenLayer
-        centers={centers}
-        players={replica.snapshot.players}
-        setupUnselected={false}
-        skipTokenIds={marching}
-        cities={[]}
-        svgRef={{ current: null }}
-      />
+      <>
+        <TokenLayer
+          centers={centers}
+          players={replica.snapshot.players}
+          setupUnselected={false}
+          skipTokenIds={marching}
+          cities={[]}
+        />
+        <aside>
+          <MarchPanel snapshot={replica.snapshot} board={board} />
+        </aside>
+      </>
     );
   }
   return {
     route,
+    get status() {
+      return host.querySelector("aside")!.textContent;
+    },
     reconnect() {
       centers = computeBoardLayout(board, { mapId: "guanzhong", width: 648, height: 319 }).centers;
       act(() => {
@@ -171,7 +179,11 @@ it("走完一格收到半路杀出，旁观席看完到首座拦检城的四格�
 it("起步即获放行，行军者离开己城才摸牌，只在仍待应答的第二座城暂驻", async () => {
   using run = march(0);
   await run.submit({ type: "rollAndMove" });
+  expect(run.status).toContain("蜀");
+  expect(run.status).not.toContain("半路杀出");
   await run.submit({ type: "respondReaction", seat: 1, use: false });
+  expect(run.status).not.toContain("蜀");
+  expect(run.status).toContain("吴");
   const stops: number[] = [];
   const unsubscribe = useFxStore.subscribe(
     (s) => s.marchReadout,
@@ -195,7 +207,9 @@ it("起步即获放行，行军者离开己城才摸牌，只在仍待应答的�
       walked: 5,
       approach,
     });
+    expect(run.status).toContain("吴");
     await run.submit({ type: "respondReaction", seat: 2, use: false });
+    expect(run.status).not.toContain("吴");
     expect(useFxStore.getState().marchReadout).toMatchObject({
       stage: "moving",
       walked: 5,

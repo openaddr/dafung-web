@@ -12,6 +12,7 @@ import {
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import { getMapSource } from "@app/map-sources";
+import { useScreenBack } from "@app/hooks/dialog-stack";
 import { SegmentedSelect } from "@app/screens/shared/SegmentedSelect";
 import { Stepper } from "@app/screens/shared/Stepper";
 import { Sym } from "@app/screens/shared/Sym";
@@ -39,7 +40,7 @@ export interface SetupConfig {
 interface SoloSetupScreenProps {
   onStart: (config: SetupConfig) => Promise<boolean>;
   onBack: () => void;
-  mapId: string;
+  mapId: string | null;
   mapSource?: MapSource;
   /** 确认换图后回传地图 id，由接线方记忆。 */
   onMapChange?: (mapId: string) => void;
@@ -60,9 +61,14 @@ export function SoloSetupScreen({
   const [guohao, setGuohao] = useState(
     () => localStorage.getItem(GUOHAO_PREF_KEY) ?? DEFAULT_GUOHAO,
   );
-  const [currentMap, setCurrentMap] = useState(mapId);
+  const [pickedMap, setPickedMap] = useState<string | null>(null);
+  const currentMap = pickedMap === null ? mapId : pickedMap;
   const [showMapSelect, setShowMapSelect] = useState(false);
   const [busy, setBusy] = useState(false);
+  const starting = useRef(false);
+  useScreenBack(() => {
+    if (!starting.current) onBack();
+  });
   const guohaoInputId = useId();
   // 打开字盘时收起输入法，让系统返回键交给字盘。
   const guohaoInputRef = useRef<HTMLInputElement>(null);
@@ -73,6 +79,8 @@ export function SoloSetupScreen({
   const seats = defaultSetupSeats(trimmedGuohao, seatCount);
 
   const start = async () => {
+    if (currentMap === null || starting.current) return;
+    starting.current = true;
     setBusy(true);
     try {
       const started = await onStart({
@@ -82,6 +90,7 @@ export function SoloSetupScreen({
       });
       if (started) localStorage.setItem(GUOHAO_PREF_KEY, trimmedGuohao);
     } finally {
+      starting.current = false;
       setBusy(false);
     }
   };
@@ -93,6 +102,7 @@ export function SoloSetupScreen({
           <Button
             data-testid={TID.backTop}
             aria-label="返回首页"
+            disabled={busy}
             onClick={onBack}
             className="note-btn flex size-(--touch-target) items-center justify-center rounded-[3px]"
           >
@@ -102,7 +112,7 @@ export function SoloSetupScreen({
         </header>
 
         <div className="su-card note-card">
-          <div className="su-content">
+          <div className="su-content" inert={busy}>
             <section className="su-column su-config" aria-label="对局配置">
               <h2 className="su-section-title">对局配置</h2>
 
@@ -231,7 +241,7 @@ export function SoloSetupScreen({
             <Button
               data-testid={TID.startGame}
               onClick={() => void start()}
-              disabled={guohaoInvalid || busy}
+              disabled={currentMap === null || guohaoInvalid || busy}
               className={cn("ink-btn su-start font-brush", busy && "su-busy")}
             >
               {busy ? "调兵遣将中…" : "起兵"}
@@ -245,7 +255,7 @@ export function SoloSetupScreen({
           mapSource={mapSource}
           currentMapId={currentMap}
           onConfirm={(id) => {
-            setCurrentMap(id);
+            setPickedMap(id);
             setShowMapSelect(false);
             onMapChange?.(id);
           }}

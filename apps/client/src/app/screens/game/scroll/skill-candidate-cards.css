@@ -1,12 +1,13 @@
 .skill-candidate-cards {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 4px;
+  gap: 8px;
+  padding: 10px 4px 5px;
 }
 
 .skill-candidate-card {
+  flex: none;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -15,9 +16,18 @@
   user-select: none;
 }
 
+.skill-candidate-card[aria-pressed="true"] {
+  translate: 0 -5px;
+}
+
 .skill-candidate-card[aria-pressed="true"] > .match-card-frame {
+  border-color: var(--card-xin);
   outline: 2px solid var(--color-gold-bright);
-  outline-offset: 1px;
+  box-shadow: 0 4px 6px var(--color-bg-deep);
+}
+
+.skill-candidate-card[aria-pressed="true"] .match-card-frame-name {
+  color: color-mix(in srgb, var(--color-danger) 60%, var(--color-bg-deep));
 }
 
 .skill-candidate-card:focus-visible {
@@ -26,7 +36,10 @@
 }
 
 .skill-candidate-reading {
-  margin-block-start: 8px;
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--hairline);
+  padding-block: 6px 4px;
+}
+
+.skill-candidate-reading .skill-card-details-copy {
+  gap: 3px;
+  font: 15px / 1.32 var(--font-wenkai);
 }

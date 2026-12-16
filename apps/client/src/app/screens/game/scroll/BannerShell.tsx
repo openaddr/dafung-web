@@ -32,6 +32,8 @@ interface BannerShellProps {
   headingAside?: ReactNode;
   /** 可放弃的弹层提供关闭钮。 */
   onClose?: () => void;
+  /** 有可撤销的步骤时，先退一步，保留卷轴。 */
+  onBack?: () => void;
   /** 外层容器上的 data-testid(各决策弹层用自己的 id;e2e 契约:scroll-* 前缀保留)。 */
   testid?: string;
   /** 全高抉择固定居中，系统返回时最小化。 */
@@ -80,6 +82,7 @@ export function BannerShell({
   summary,
   headingAside,
   onClose,
+  onBack,
   testid,
   fullHeight,
   bodyKey,
@@ -88,11 +91,10 @@ export function BannerShell({
   // 叠层开栈(#767):栈深>1 且本层为上层时
   // 遮罩消费减淡档 --mask-dim-stacked(alpha 单源 app.css,rgb 三元组与两档同族)。
   const peek = useDialogPeekSurface(true);
-  const onBack = onClose ?? peek.minimize;
   const { stacked, frontmost, attachAccessory } = useDialogStackSlot(
     !peek.hidden,
     false,
-    onBack,
+    onBack ?? onClose ?? peek.minimize,
     peek.inGame,
   );
 

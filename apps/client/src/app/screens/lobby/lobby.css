@@ -3,6 +3,15 @@
     max(1.5rem, var(--safe-bottom)) max(1.5rem, var(--safe-left));
 }
 
+/* 原生安全区变化时会滚到焦点。按剩余高度把输入框下的提交键一起露出。 */
+.lobby-root form:has(button[type="submit"]) input {
+  scroll-margin-block-end: clamp(
+    0px,
+    var(--safe-height) - var(--touch-target) - 16px,
+    var(--touch-primary) + 12px
+  );
+}
+
 .lobby-room-root {
   padding-block: max(1rem, var(--safe-top)) max(1rem, var(--safe-bottom));
   padding-inline: max(clamp(0.75rem, 3vw, 1.5rem), var(--safe-left))

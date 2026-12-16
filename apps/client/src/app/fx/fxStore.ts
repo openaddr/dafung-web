@@ -3,6 +3,7 @@
 // 自动过期"的表现事件(带自增 id + 超时自清),FxLayer 订阅渲染。
 // 表现事件保留提取时的城格与偏移，屏幕投影随沙盘城心变化。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -29,6 +30,7 @@ import {
   type StrikeFrame,
 } from "./city-strike";
 import { confirmedFireWall, directLevy, type PublicCardsCue } from "./public-cards";
+import { settlementSignal, settlePayments } from "./settlement-reading";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
 const SUPPLY_COINS = 6;
@@ -68,6 +70,14 @@ interface TreasureExplorationFx extends TreasureExplorationEvent {
   sealId: number | undefined;
 }
 
+export type ExplorationStep = "die" | "points" | "result";
+
+interface PendingExploration {
+  readonly event: TreasureExplorationEvent;
+  /** 走到本笔才可接替上一张探宝，排在前序行动之后的回执仍只占播报位置。 */
+  readonly reveal?: () => void;
+}
+
 function withoutExplorationSeal({ treasureExploration, seals }: FxState) {
   const id = treasureExploration?.sealId;
   return id === undefined ? seals : seals.filter((seal) => seal.id !== id);
@@ -85,6 +95,12 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 export interface PulseFx {
   id: number;
   at: BoardAnchor;
+}
+
+/** 同席只有一行技名。保留正在展示的回执和本席随后到账的技能。 */
+interface PassiveSkillFx extends PassiveSkillCue {
+  id: number;
+  pending: readonly PassiveSkillCue[];
 }
 
 /** 铭牌墨渍(S7 破产仪式第二拍):径向晕开即散。 */
@@ -187,6 +203,7 @@ interface FxState {
   strike: StrikePlayback;
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
+  inspectPayments(payments: StrikePlayback["pending"]): AlignedPayment[];
   alignStrikes(
     mode?: "clear" | "align" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
   ): AlignedPayment[];
@@ -201,6 +218,9 @@ interface FxState {
   freezeBoardMotion(): void;
   dismissPublicCards(): void;
   treasureExploration: TreasureExplorationFx | null;
+  /** 只有换牌或收束才交还公开位，揭晓加点时保留同一张牌与同一个得印。 */
+  explorationStep: ExplorationStep;
+  pendingExplorations: readonly PendingExploration[];
   /** 出牌指示线(#281 P2-E)。 */
   jinnangLines: JinnangLineFx[];
   /** 窥探弹层(#575):null=关闭(关闭即清,无任何残留)。 */
@@ -225,7 +245,7 @@ interface FxState {
   ownFlashes: OwnFlashFx[];
   /** 金圈一拍(技能施展定音,#850)。 */
   pulses: PulseFx[];
-  passiveSkills: ReadonlyMap<number, PassiveSkillCue>;
+  passiveSkills: ReadonlyMap<number, PassiveSkillFx>;
   showPassiveSkill(cue: PassiveSkillCue): void;
   bankruptcyExit: {
     event: BankruptcyExitEvent;
@@ -239,10 +259,6 @@ interface FxState {
   coinBursts: CoinBurstFx[];
   /** 金钱飞行归账(#764):在途铜钱集(进账方向,present 合帧后单枚下发)。 */
   cashFlies: CashFlyFx[];
-  /** 出牌窗聚光(#764):窗态选中牌放大 1.6× 时的全屏 radial 压暗层开关——
-   *  HandRack 卡牌段选中/取消即挂摘,FxLayer 经 body portal 渲染(opacity 过渡
-   *  走 --dur-med;开关是本机窗态,非表现事件,不进 present 管线)。 */
-  spotlight: boolean;
   /** 拼点签面在场。编排器在关幕后补发遮挡期间的同步演出。 */
   overlayActive: boolean;
   /** 实时胜局的归账、拼点和卷轴交棒。 */
@@ -271,8 +287,6 @@ interface FxState {
   spawnCashFly(playerId: string, amount: number, from: BoardAnchor, onArrival?: () => void): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
-  /** 出牌窗聚光(#764):开关态(HandRack 窗态选中挂摘;unmount 兜摘由调用方负责)。 */
-  setSpotlight(on: boolean): void;
   /** 全屏签面 overlay 活动标志(#849 棒2):present 在两张签面 overlay 的挂→摘区间
    *  调用(挂 true / 摘 false),resetFx 一并复位。 */
   setOverlayActive(on: boolean): void;
@@ -319,6 +333,8 @@ export const useFxStore = create<FxState>()(
     publicCards: null,
     pendingPublicCards: [],
     treasureExploration: null,
+    explorationStep: "result",
+    pendingExplorations: [],
     jinnangLines: [],
     peek: null,
     marching: new Set<string>(),
@@ -336,7 +352,6 @@ export const useFxStore = create<FxState>()(
     inkBlots: [],
     coinBursts: [],
     cashFlies: [],
-    spotlight: false,
     overlayActive: false,
     victoryPresentation: null,
     pendingDuels: [],
@@ -386,8 +401,46 @@ export const useFxStore = create<FxState>()(
                 (frame.group ? r.group !== frame.group : r.strike !== frame.strike),
             )
           : strike.pending;
-        return { strike: { frame, pending } };
+        return { strike: { frame, pending, inspected: strike.inspected } };
       });
+    },
+
+    inspectPayments(payments) {
+      if (!payments.length) return [];
+      const { pending, inspected, income } = settlePayments(get().strike, payments);
+      const { strike, pendingPublicCards, publicCards, treasureExploration } = get();
+      const cards = pendingPublicCards.filter((card) => settlementSignal(card)?.aborted);
+      const cue = cards.at(-1);
+      const currentAim = publicCards?.aim;
+      const sameCard = currentAim && cards.some((card) => card.aim?.lines === currentAim.lines);
+      for (const card of cards) card.reading?.abort();
+      const strikes = payments.filter((row) => row.kind === "strikeResult");
+      const latest = strikes.at(-1);
+      const current = strike.frame;
+      const aligned =
+        latest &&
+        (!current ||
+          current.aligned ||
+          strikes.some(
+            (item) =>
+              item.strike === current.strike || (item.group && item.group === current.group),
+          ));
+      set({
+        strike: {
+          ...strike,
+          pending,
+          inspected,
+          frame: aligned ? { ...finalStrikeFrame(latest), aligned: true } : current,
+          ...(income && { income }),
+        },
+        pendingPublicCards: pendingPublicCards.filter((card) => !cards.includes(card)),
+      });
+      if (cue && !treasureExploration && (!publicCards || sameCard))
+        get().showPublicCards({ ...cue, enter: null });
+      const sounds: AlignedPayment[] = [];
+      if (latest?.group && latest.group.rewards.length > 0) sounds.push(latest.group);
+      if (income?.complete) sounds.push(income);
+      return sounds;
     },
 
     alignStrikes(mode = "align") {
@@ -418,6 +471,17 @@ export const useFxStore = create<FxState>()(
         !strike.frame.aligned &&
         (strike.frame.loss !== null || mode === "reduce");
       if (!clear && !snap && !latest && !income && !trading && !cue && !stale) return [];
+      // 横征恢复后主动查账，已确认的收付和本次反识破一起静显，续牌无需再等判词。
+      if (mode === "align" && strike.pending.some((item) => item.kind === "levy")) {
+        for (const card of [publicCards, ...pendingPublicCards]) {
+          if (
+            card?.table.kind === "jinnang" &&
+            card.table.stage === "restored" &&
+            jinnangCardOf(card.table.root.cardId).effect.kind === "levyAll"
+          )
+            card.reading?.abort();
+        }
+      }
       strikeAbort.abort();
       // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
       const frame: StrikeFrame | null =
@@ -497,7 +561,7 @@ export const useFxStore = create<FxState>()(
 
     showPublicCards(cue) {
       const { gameId, table, enter, retire } = cue;
-      const aligned = prefersReducedMotion();
+      const aligned = prefersReducedMotion() || cue.reading?.signal.aborted === true;
       const enterMs =
         cue.aim && enter === "root"
           ? CITY_STRIKE.card(cue.aim.nearby)
@@ -515,12 +579,16 @@ export const useFxStore = create<FxState>()(
         leaving: false,
         exitMs,
         aim: cue.aim,
+        reading: cue.reading,
         strike: cue.strike,
       };
       set((s) => ({
         publicCards: shown,
         seals: withoutExplorationSeal(s),
         treasureExploration: null,
+        ...(s.pendingExplorations.some((row) => row.reveal) && {
+          pendingExplorations: s.pendingExplorations.filter((row) => !row.reveal),
+        }),
         jinnangLines: [],
         ...(enter === "root" && { marchArrival: null, marchReadout: null }),
         pendingPublicCards: s.pendingPublicCards.filter((pending) => pending !== cue),
@@ -590,44 +658,78 @@ export const useFxStore = create<FxState>()(
         seal.tileIndex === event.tileIndex
           ? seal.id
           : undefined;
+      const id = nextId++;
+      const reveal = !aligned && event.outcome.kind !== "empty" && !prefersReducedMotion();
       set({
-        treasureExploration: { ...event, id: nextId++, sealId, aligned },
+        treasureExploration: { ...event, id, sealId, aligned },
+        explorationStep: reveal ? "die" : "result",
+        pendingExplorations: get().pendingExplorations.filter((item) => item.event !== event),
         seals,
         publicCards: null,
         jinnangLines: [],
       });
+      if (reveal) {
+        const show = (step: ExplorationStep) => {
+          const current = get().treasureExploration;
+          if (current?.id === id && !current.aligned) set({ explorationStep: step });
+        };
+        // 先亮原骰，下一拍读实际加点，得印落定时再公布判词。不占用行动队列。
+        expireAfter(() => show("points"), FX.sealSlamMs);
+        expireAfter(() => show("result"), 2 * FX.sealSlamMs);
+      }
       expireAfter(() => {
-        if (get().treasureExploration?.outcome === event.outcome)
-          get().dismissTreasureExploration();
+        const { treasureExploration, pendingExplorations } = get();
+        if (treasureExploration?.id !== id) return;
+        const next = pendingExplorations[0]?.reveal;
+        if (next) next();
+        else set({ treasureExploration: null });
       }, FX.treasureExplorationMs);
     },
 
     // 保留原回执的阅读时间，收束飞牌，未落下的得印不再补响。
     alignTreasureExploration(source) {
-      const { treasureExploration } = get();
+      const { treasureExploration, pendingExplorations } = get();
       if (treasureExploration === null || (treasureExploration.aligned && source === "event"))
         return;
       set({
         treasureExploration:
           source === "snapshot" ? null : { ...treasureExploration, aligned: true },
+        explorationStep: "result",
         seals: withoutExplorationSeal(get()),
       });
+      pendingExplorations[0]?.reveal?.();
     },
 
     dismissTreasureExploration() {
-      if (get().treasureExploration !== null) set({ treasureExploration: null });
+      if (get().treasureExploration !== null || get().pendingExplorations.length)
+        set({ treasureExploration: null, pendingExplorations: [] });
     },
 
     showPassiveSkill(cue) {
-      set((s) => ({ passiveSkills: new Map(s.passiveSkills).set(cue.seat, cue) }));
-      expireAfter(() => {
-        set((s) => {
-          if (s.passiveSkills.get(cue.seat) !== cue) return s;
-          const passiveSkills = new Map(s.passiveSkills);
-          passiveSkills.delete(cue.seat);
-          return { passiveSkills };
-        });
-      }, CITY_STRIKE.feedbackMs);
+      const { seat } = cue;
+      const display = (fx: PassiveSkillFx) =>
+        set((s) => ({ passiveSkills: new Map(s.passiveSkills).set(seat, fx) }));
+      const current = get().passiveSkills.get(seat);
+      if (current) {
+        display({ ...current, pending: [...current.pending, cue] });
+        return;
+      }
+      // 只在本席交替技名，其他席的反馈、归账和操作都不用等。
+      function show(active: PassiveSkillCue, pending: readonly PassiveSkillCue[]) {
+        const id = nextId++;
+        display({ ...active, id, pending });
+        expireAfter(() => {
+          const { passiveSkills } = get();
+          const shown = passiveSkills.get(seat);
+          if (shown?.id !== id) return;
+          const [next, ...rest] = shown.pending;
+          if (next) return show(next, rest);
+          const remaining = new Map(passiveSkills);
+          remaining.delete(seat);
+          set({ passiveSkills: remaining });
+        }, CITY_STRIKE.feedbackMs);
+      }
+      show(cue, []);
     },
 
     spawnPulse(at) {
@@ -671,10 +773,6 @@ export const useFxStore = create<FxState>()(
       if (fly == null) return undefined;
       set((s) => ({ cashFlies: s.cashFlies.filter((f) => f.id !== id) }));
       return fly;
-    },
-
-    setSpotlight(on) {
-      set({ spotlight: on });
     },
 
     setOverlayActive(on) {
@@ -799,6 +897,8 @@ export const useFxStore = create<FxState>()(
         publicCards: null,
         pendingPublicCards: [],
         treasureExploration: null,
+        explorationStep: "result",
+        pendingExplorations: [],
         jinnangLines: [],
         peek: null,
         marching: new Set<string>(),
@@ -815,7 +915,6 @@ export const useFxStore = create<FxState>()(
         inkBlots: [],
         coinBursts: [],
         cashFlies: [],
-        spotlight: false,
         overlayActive: false,
         victoryPresentation: null,
         pendingDuels: [],

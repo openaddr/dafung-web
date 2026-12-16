@@ -42,7 +42,7 @@ export function CityLevelChange({
   compact = false,
 }: {
   stage: Stage;
-  loss: Exclude<StrikeLoss, { origin: "fortify" }>;
+  loss: Extract<StrikeLoss, { level: number }>;
   compact?: boolean;
 }) {
   const { beforeLevel, beforeDefense, level, defense } = loss;
@@ -79,7 +79,7 @@ export function CityCloseup({
   source: string | null;
   style: CSSProperties;
 }) {
-  if (loss.origin === "fortify") return null;
+  if (loss.beforeLevel === undefined) return null;
   const { state, tile } = city;
   const former = <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />;
   if (loss.impact === "capitalBreached") {

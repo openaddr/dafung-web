@@ -1,22 +1,28 @@
 .banner-overlay:has(> .bankruptcy-shell) {
-  padding: calc(7px + var(--safe-top)) calc(9px + var(--safe-right)) calc(7px + var(--safe-bottom))
+  padding: calc(5px + var(--safe-top)) calc(9px + var(--safe-right)) calc(5px + var(--safe-bottom))
     calc(9px + var(--safe-left));
 }
 
 .bankruptcy-shell {
+  container: bankruptcy / inline-size;
   width: min(100%, 750px);
-  padding: 4px 10px 8px;
+  padding: 2px 10px 4px;
+  font: 15px / 1.25 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
 
 .bankruptcy-shell .banner-heading {
   justify-content: flex-start;
-  gap: 8px;
-  padding: 0 calc(var(--touch-dialog-control) + 6px) 2px 2px;
+  gap: 12px;
+  padding: 0 calc(var(--touch-dialog-control) + 6px) 0 2px;
+}
+
+.bankruptcy-shell .banner-heading > span[aria-hidden="true"] {
+  display: none;
 }
 
 .bankruptcy-shell .banner-heading h2 {
-  font-size: 20px;
+  font: 19px / 1.2 var(--font-wenkai);
   letter-spacing: 1px;
   white-space: nowrap;
 }
@@ -24,10 +30,9 @@
 .bankruptcy-summary,
 .bankruptcy-account,
 .bankruptcy-tabs,
-.bankruptcy-footer,
 .bankruptcy-funds,
-.bankruptcy-actions,
-.bankruptcy-stepper {
+.bankruptcy-stepper,
+.bankruptcy-totals > small {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -39,15 +44,16 @@
 }
 
 .bankruptcy-account {
+  justify-content: end;
   flex-wrap: wrap;
-  gap: 1px 12px;
+  gap: 1px 14px;
   color: var(--color-paper-dim);
   font-size: 14px;
 }
 
 .bankruptcy-account > span,
-.bankruptcy-tabs > button,
-.bankruptcy-actions > button {
+.bankruptcy-funds > span,
+.bankruptcy-stepper > span {
   white-space: nowrap;
 }
 
@@ -56,55 +62,73 @@
 }
 
 .bankruptcy-tabs > button,
-.bankruptcy-stepper > button,
-.bankruptcy-declare {
+.bankruptcy-stepper > button {
   min-width: var(--touch-target);
   min-height: var(--touch-target);
   border: 1px solid var(--color-gold-wash);
   border-radius: 4px;
-  padding-inline: 8px;
   background: var(--color-panel);
   color: var(--color-paper);
-  font: 15px/1 var(--font-brush);
+  touch-action: manipulation;
 }
 
-.bankruptcy-tabs > button[aria-selected="true"] {
+.bankruptcy-tabs > button {
+  padding-inline: clamp(8px, 2cqi, 16px);
+  font: 16px / 1 var(--font-brush);
+  white-space: nowrap;
+}
+
+.bankruptcy-tabs > button[aria-selected="true"],
+.bankruptcy-card:is([aria-pressed="true"], [data-selected]) {
   border-color: var(--color-gold-bright);
-  background: var(--color-gold-deep);
-  color: var(--color-bg-deep);
+  background-color: color-mix(in srgb, var(--color-gold-wash) 38%, var(--color-lacquer));
+  box-shadow:
+    inset 0 0 0 2px var(--color-lacquer),
+    inset 0 0 0 3px var(--color-gold-wash);
+  color: var(--color-gold-bright);
 }
 
 .bankruptcy-shell [data-slot="scroll-area-viewport"] {
-  overscroll-behavior-y: contain;
+  overscroll-behavior: contain;
 }
 
 .bankruptcy-shell .banner-body-content {
-  padding: 8px 10px 10px;
+  padding: 6px 10px;
 }
 
 .bankruptcy-grid {
+  --match-card-width: clamp(48px, 16dvh, 60px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
-  align-items: start;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 214px), 1fr));
+  gap: 7px;
+}
+
+.bankruptcy-city {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
 }
 
 .bankruptcy-card {
-  position: relative;
   display: grid;
-  width: 100%;
-  gap: 2px;
+  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  min-height: 80px;
+  padding: 4px;
+  gap: 0 4px;
   border: 1px solid var(--color-gold-wash);
-  border-radius: 4px;
-  padding: 5px;
-  background: var(--color-paper);
-  color: var(--color-bg-deep);
+  border-radius: 5px;
+  background: var(--color-panel);
+  color: var(--color-paper);
   text-align: center;
+  touch-action: pan-y;
 }
 
-.bankruptcy-card:is([aria-pressed="true"], [data-selected]) {
-  border-color: var(--color-gold-deep);
-  box-shadow: 0 0 0 2px var(--color-gold-bright);
+.bankruptcy-card > :first-child {
+  grid-row: 1 / 3;
 }
 
 .bankruptcy-card:disabled,
@@ -112,48 +136,23 @@
   opacity: 0.5;
 }
 
-.bankruptcy-property-grid .bankruptcy-card {
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
 .bankruptcy-city-art {
-  width: 100%;
-  height: 82px;
+  width: 65px;
+  height: 49px;
 }
 
-.bankruptcy-treasure-grid .bankruptcy-card {
-  aspect-ratio: 3 / 4;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-}
-
-.bankruptcy-treasure-name {
-  font-size: 13px;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.bankruptcy-price {
-  color: var(--color-panel-hi);
-  font-size: 13px;
+.bankruptcy-account strong,
+.bankruptcy-price,
+.bankruptcy-gap {
+  color: var(--color-gold-bright);
+  font: 17px / 1.2 var(--font-deco);
   white-space: nowrap;
 }
 
-.bankruptcy-stock {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  min-width: 21px;
-  border-radius: 3px;
-  padding-inline: 3px;
-  background: var(--color-panel);
-  color: var(--color-paper);
-  font-size: 12px;
-}
-
 .bankruptcy-stepper {
+  width: 100%;
   justify-content: space-between;
-  gap: 2px;
-  margin-top: 4px;
+  gap: 4px;
 }
 
 .bankruptcy-stepper > button {
@@ -162,64 +161,82 @@
   font-size: 20px;
 }
 
-.bankruptcy-stepper > output {
-  flex: 1;
-  color: var(--color-paper);
-  font-size: 15px;
-  text-align: center;
-}
-
 .bankruptcy-empty {
-  margin: 4px;
+  margin: 8px;
   color: var(--color-paper-dim);
 }
 
 .bankruptcy-shell .banner-footer {
-  padding-inline: 2px;
+  padding: 2px 2px 0;
 }
 
 .bankruptcy-footer {
-  justify-content: space-between;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 40%);
+  align-items: center;
+  gap: 14px;
 }
 
 .bankruptcy-totals {
   color: var(--color-paper);
-  font-size: 15px;
 }
 
-.bankruptcy-funds {
+.bankruptcy-funds,
+.bankruptcy-totals > small {
+  justify-content: space-between;
   flex-wrap: wrap;
+  row-gap: 1px;
 }
 
-.bankruptcy-gap {
-  color: var(--color-gold-bright);
+.bankruptcy-totals > progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  margin-block: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.bankruptcy-totals > progress::-webkit-progress-bar {
+  background: var(--color-bg-deep);
+}
+
+.bankruptcy-totals > progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--color-gold-deep), var(--color-gold-bright));
 }
 
 .bankruptcy-gap[data-shortfall],
-.bankruptcy-totals > small {
+.bankruptcy-totals > small,
+.bankruptcy-actions .target-action-button.bankruptcy-declare {
   color: var(--color-danger);
 }
 
-.bankruptcy-totals > small {
-  display: block;
-  font-size: 12px;
-}
-
-.bankruptcy-actions {
-  margin-inline-start: auto;
-}
-
-.bankruptcy-actions > button {
-  min-height: var(--touch-primary);
-}
-
-.bankruptcy-declare {
+.bankruptcy-actions .target-action-button.bankruptcy-declare::after {
   border-color: var(--color-danger);
-  color: var(--color-danger);
 }
 
 .bankruptcy-shell button:focus-visible {
-  outline: 2px dashed var(--color-gold-deep);
+  outline: 2px dashed var(--color-gold-bright);
   outline-offset: 2px;
+}
+
+@container bankruptcy (max-width: 510px) {
+  .bankruptcy-shell .banner-heading h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .bankruptcy-account strong,
+  .bankruptcy-gap {
+    font-size: 15px;
+  }
+
+  .bankruptcy-footer {
+    grid-template-columns: minmax(0, 1fr) 185px;
+    gap: 8px;
+  }
 }

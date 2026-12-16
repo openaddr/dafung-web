@@ -2,6 +2,7 @@
 // 判定标准:谁拥有概念,类型住谁的文件;唯有多域共用、不属于任何单一机制域的
 // 基础记录(Player/PropertyHolding/LogEvent)集中于此。纯数据,无 DOM 依赖。
 import type { TurnPhase } from "./authority";
+import type { BroadcastRecord } from "./broadcast-record";
 import type { CityDamageEntry } from "./city-damage";
 import type { HeldSkill } from "./held-skills";
 import type { TreasureDef } from "./treasures";
@@ -90,6 +91,7 @@ export interface LogEvent {
   detail: string; // 机读审计行(英文键值;cmd/room/header/final 为 JSON)
   category:
     | "header"
+    | "broadcast"
     | "system"
     | "roll"
     | "buy"
@@ -104,6 +106,8 @@ export interface LogEvent {
     | "cmd"
     | "room";
   amount?: number; // 仅现金收付(+收入 / -支出);非现金资产估价走 detail value=(#617)
+  /** 整桌共同可见的行动事实，不重复登记现金。 */
+  broadcast?: BroadcastRecord[];
   /** 权威日志的结构化告警，座位投影只交付公开说明。 */
   warning?:
     | { kind: "phaseMismatch"; expected: TurnPhase; actual: TurnPhase }
@@ -114,4 +118,15 @@ export const LOG_WARNING_PREFIX = "warn: ";
 
 export function isLogWarning(line: LogEvent): boolean {
   return line.category === "system" && line.detail.startsWith(LOG_WARNING_PREFIX);
+}
+
+/** 私有操作日志既不承载公开播报，也不进入座位投影。 */
+export function isPrivateLogLine(line: LogEvent) {
+  return (
+    line.category === "system" &&
+    (line.detail.startsWith("jinnangCancel ") ||
+      line.detail.startsWith("skillCancel ") ||
+      line.detail.startsWith("reactionRespond ") ||
+      line.detail.startsWith("reactionCounterReturn "))
+  );
 }

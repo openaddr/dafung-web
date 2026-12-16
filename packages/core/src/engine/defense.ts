@@ -195,11 +195,13 @@ export function setCityBurning(
   holding: PropertyHolding,
   burning: CityBurning | null,
 ): void {
+  const previous = holding.burning;
+  if (previous === null) throw new Error(`城池没有可推进或清除的燃烧：${holding.propertyId}`);
   holding.burning = burning;
   emitGameEvent(g, ownerSeat, {
     kind: "propertyBurningChanged",
     propertyId: holding.propertyId,
-    burning,
+    ...(burning === null ? { burning, cleared: previous } : { burning }),
   });
 }
 

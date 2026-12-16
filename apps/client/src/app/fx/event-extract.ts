@@ -36,7 +36,8 @@ import {
   type StrikeResult,
   type CityIncome,
   cityImprovement,
-  cityFortification,
+  cityStatusChange,
+  cityStatusBefore,
   localStrike,
   recordCapitalLoss,
   strikeOf,
@@ -47,7 +48,7 @@ import {
 import { createPublicCardReader } from "./public-cards";
 import { openMarchBatch } from "./useMarch";
 import { remainingMarchPath } from "./orchestrator";
-import { lastMarchRoad, sameMarchArrival } from "./presentation";
+import { duelSide, settledDuelSides, lastMarchRoad, sameMarchArrival } from "./presentation";
 import type { SoundEvent } from "./sound-clips";
 import type {
   BankruptcyExitEvent,
@@ -87,7 +88,7 @@ interface ExtractCursors {
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
   strike: CityStrike | null;
-  jinnang: (JinnangSettlement & { aim: CardAim }) | null;
+  jinnang: (JinnangSettlement & { aim: CardAim; reading?: AbortController }) | null;
   marchRoll: ExtractedMarch | null;
   marchBonuses: { turn: number; sources: MarchBonus[] } | null;
   marchInspection: { seat: number; turn: number; tileIndex: number } | null;
@@ -284,7 +285,6 @@ export function treasureExplorationOf(
   index: number,
 ): TreasureExplorationEvent {
   const seat = eventSeat(state.players, event);
-  const { guohao, colorIndex } = state.players[seat];
   // 事件批从批首顺推。首份摘要和播报只有批末持有记录，扣回本次判词之后的转手。
   const before = state.previousPlayers;
   let treasureCount = (before == null ? state.players : before)[seat].treasures.length;
@@ -307,6 +307,17 @@ export function treasureExplorationOf(
       if (change.seat === seat) treasureCount -= step * change.creditor.treasures.length;
     }
   }
+  return explorationAt(state, event, treasureCount);
+}
+
+/** 探宝后的持有数由结算当时的公开记录或当批事件提供。 */
+export function explorationAt(
+  state: BatchState,
+  event: Extract<GameEvent, { kind: "treasureExplored" }>,
+  treasureCount: number,
+): TreasureExplorationEvent {
+  const seat = eventSeat(state.players, event);
+  const { guohao, colorIndex } = state.players[seat];
   return {
     kind: "treasureExploration",
     gameId: state.gameId,
@@ -414,14 +425,18 @@ function levyPayment(
   events: readonly GameEvent[],
   start: number,
   end: number,
+  sellerChanges: readonly SellerCash[],
+  aim?: CardAim,
 ): LevyPayment {
   const before = state.previousPlayers;
   const players = before == null ? state.players : before;
   const balances = new Map<number, number>();
+  const amounts = new Map<number, number>();
   for (const event of events.slice(start, end + 1)) {
     if (event.kind !== "cashChanged" || event.delta === 0) continue;
     const seat = eventSeat(players, event);
     balances.set(seat, players[seat].cash);
+    amounts.set(seat, (amounts.get(seat) ?? 0) + event.delta);
   }
   // 权威批从批首顺推。只有批末公开资料的首份摘要从尾部扣回尚未揭晓的变化。
   const changes = before == null ? events.slice(start).reverse() : events.slice(0, start);
@@ -448,7 +463,7 @@ function levyPayment(
     }
   }
   const first = events[start];
-  return { kind: "levy", turn: first.turn, first, balances };
+  return { kind: "levy", turn: first.turn, first, balances, changes: amounts, aim, sellerChanges };
 }
 
 function departingCapital(
@@ -523,7 +538,7 @@ export function extractBatchEvents(
   let levyStart: number | undefined;
   function levyReceipt(end: number, skill?: PassiveSkillCue): CashArrivalCue {
     if (levyStart === undefined) throw new Error("横征汇总款缺少对应实扣");
-    const levy = levyPayment(state, events, levyStart, end);
+    const levy = levyPayment(state, events, levyStart, end, levyPayments, cursors.jinnang?.aim);
     levyStart = undefined;
     const payments = levyPayments;
     levyPayments = [];
@@ -656,6 +671,16 @@ export function extractBatchEvents(
   let fireSource: CityStrike["fireSource"];
   const hits = new Map<string, StrikeLoss>();
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
+  const appendCity = (key: string, result: StrikeResult & { loss: StrikeLoss }) => {
+    const first = groups.get(key);
+    if (!first) {
+      groups.set(key, result);
+      events_.push(result);
+    } else {
+      first.group ??= { cities: [{ strike: first.strike, loss: first.loss }], rewards: [] };
+      first.group.cities.push({ strike: result.strike, loss: result.loss });
+    }
+  };
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     const firstCue = events_.length;
@@ -681,8 +706,10 @@ export function extractBatchEvents(
             gameId: state.gameId,
             rootSeq: table.rootSeq,
             aim: cardAimOf(board, tokens, table),
+            ...(table.rootSeq !== null && { reading: new AbortController() }),
           };
         }
+        cardCue.reading = cursors.jinnang.reading;
         if (jinnangCardOf(table.root.cardId).targetDomain !== "reaction")
           cardCue.aim = cursors.jinnang.aim;
       }
@@ -691,7 +718,7 @@ export function extractBatchEvents(
         cursors.strike === null &&
         (table.kind === "skill" ||
           (table.kind === "jinnang" &&
-            ["cityDamage", "cityDefenseRecovery", "fortify", "fireWall"].includes(
+            ["cityDamage", "cityDefenseRecovery", "fortify", "fireWall", "purify"].includes(
               jinnangCardOf(table.root.cardId).effect.kind,
             )))
       ) {
@@ -808,11 +835,13 @@ export function extractBatchEvents(
         break;
       }
       case "capitalSelected": {
-        // 每席都更新归属和落位，只有本席的建都事件触发落印升旗。
+        // 以公开建都事件为准，所有席位在实际都城落印升旗。
         const seat = eventSeat(state.players, ev);
         tokens[seat].position = ev.tileIndex;
-        if (seat === selfSeat) events_.push(sealEvent(ev.tileIndex, "筑", undefined, "stamp"));
-        events_.push(propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level));
+        events_.push(
+          sealEvent(ev.tileIndex, "筑", undefined, "stamp"),
+          propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
+        );
         break;
       }
       case "propertyBought": {
@@ -861,6 +890,12 @@ export function extractBatchEvents(
             ? null
             : CITY_DAMAGE_SOUND[ev.impact];
         const loss = strikeLoss(state, action, ev, events, i, sound);
+        if (loss.beforeShield > 0)
+          loss.shieldExpiresRound =
+            ev.shield === null
+              ? cityStatusBefore(state.previousPlayers, events, i, owner, ev.propertyId).shield
+                  ?.expiresRound
+              : ev.shield.expiresRound;
         hits.set(ev.propertyId, loss);
         // 攻陷的播报条目由下一条易主回执创建。
         const eventIndex = loss.takeover === null ? i : i + 1;
@@ -881,14 +916,7 @@ export function extractBatchEvents(
         if (ev.origin === "fireWall" && !Number.isSafeInteger(ev.fireWallSeq))
           throw new Error("火烧连营命中缺少施放编号");
         const key = ev.origin === "fireWall" ? `fireWall/${ev.fireWallSeq}` : `burning/${ev.turn}`;
-        const first = groups.get(key);
-        if (!first) {
-          groups.set(key, result);
-          events_.push(result);
-        } else {
-          first.group ??= { cities: [{ strike: first.strike, loss: first.loss }], rewards: [] };
-          first.group.cities.push({ strike: action, loss });
-        }
+        appendCity(key, result);
         break;
       }
       case "propertyDefenseRestored":
@@ -896,13 +924,28 @@ export function extractBatchEvents(
         cursors.strike = null;
         note();
         break;
-      case "propertyShieldChanged":
-        if (ev.reason === "granted") {
-          events_.push(cityFortification(state, ev, i, strike));
-          cursors.strike = null;
+      case "propertyBurningChanged":
+      case "propertyShieldChanged": {
+        if (ev.kind === "propertyBurningChanged" && ev.burning !== null) break;
+        if (ev.kind === "propertyBurningChanged" || ev.reason !== "ownershipChanged") {
+          const before = cityStatusBefore(
+            state.previousPlayers,
+            events,
+            i,
+            eventSeat(state.players, ev),
+            ev.propertyId,
+          );
+          const result = cityStatusChange(state, ev, i, strike, before);
+          if (result.loss.origin === "expired")
+            appendCity(`expired/${ev.round}/${ev.seat}`, result);
+          else {
+            events_.push(result);
+            cursors.strike = null;
+          }
         }
         note();
         break;
+      }
       case "fireWallImpact": {
         // 一张牌只奏一次重音，绑定实际命中它的城。整组读数独立于声音。
         const first = groups.get(`fireWall/${ev.castSeq}`);
@@ -1224,24 +1267,26 @@ export function extractBatchEvents(
           throw new Error(`事件消费:duelResolved.winnerSeat=${ev.winnerSeat} 不在拼点座位中`);
         const sides: DuelSide[] = [...ev.sides]
           .sort((a, b) => a.seat - b.seat)
-          .map(({ seat, roll, bonus }) => {
-            const p = eventSeatPlayer(state.players, seat, "duelResolved.sides.seat");
-            return {
-              seat,
-              playerId: p.id,
-              guohao: p.guohao,
-              colorIndex: p.colorIndex,
-              roll,
-              ...(bonus === undefined ? {} : { bonus }),
-            };
-          });
+          .map((roll) => duelSide(roll, state.players));
+        let shown: DuelSide[] | null = null;
+        if (duelShown) {
+          const final = events.find((event) => event.kind === "gameOver");
+          // 没有终局时，下一轮活窗直接接管沙盘，不排签面演出。
+          if (final) {
+            if (!final.statistics) throw new Error("决胜拼点收窗缺少终局统计");
+            const rounds = events.slice(i).filter((event) => event.kind === "duelResolved");
+            shown = settledDuelSides(
+              ev.sides,
+              final.statistics.duels.slice(0, -rounds.length),
+              state.players,
+            );
+          }
+        }
         events_.push({
           kind: "duelSigns",
           sides,
           winnerSeat: ev.winnerSeat,
-          ...(ev.seat === null
-            ? { forVictory: { rolls: ev.sides, selfSeat, shown: duelShown } }
-            : {}),
+          ...(ev.seat === null ? { forVictory: { rolls: ev.sides, selfSeat, shown } } : {}),
         });
         duelShown = false;
         if (cardCue !== undefined) events_.push(cardCue);
@@ -1325,7 +1370,7 @@ export function extractBatchEvents(
 /** 行军锚定(present 前、sync 渲染前调用):把 tokenMoved 烤好的 keyframes 直传
  *  sink 锚定 marchBegin(不变量①:出发槽位和逐帧坐标随表现事件走,播放期
  *  零引擎读取;合并批多段行军各持各的序列)。每轮调用开启一个锚定批。批内同一棋子
- *  各段追加到同一会话。同一实际回合的拦检续走跨批追加，不同回合跨批顶替。 */
+ *  各段追加到同一会话。跨批的拦检续行和下一回合行军只要首尾相接就依次播放。 */
 export function anchorMarches(events: PresentationEvent[], sink: FxSink): void {
   openMarchBatch();
   for (const ev of events) {

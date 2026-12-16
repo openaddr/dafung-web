@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { MAX_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import type { CityHighlight, TileVisualState } from "./city-scene";
 
@@ -14,8 +15,10 @@ interface CityPlinthProps {
   highlight: CityHighlight;
 }
 
-export function levelStoneCenter(level: number, index: number) {
-  return (index - (level - 1) / 2) * STONE_SPACING;
+export function levelStoneCenter(level: number, index: number, capital: boolean) {
+  // 普通城居中。都城从右端的旗座向左添石，升降级时旗脚不在楼面上横移。
+  const right = ((capital ? MAX_CITY_LEVEL : level) - 1) / 2;
+  return (right - (level - 1 - index)) * STONE_SPACING;
 }
 
 function plinthFill(highlight: CityHighlight, surface: "top" | "front") {
@@ -36,7 +39,7 @@ export function CityPlinthBack({ highlight }: CityPlinthProps) {
   );
 }
 
-function LevelStones({ level }: { level: number }) {
+function LevelStones({ level, capital }: { level: number; capital: boolean }) {
   const face = useId();
   return (
     <>
@@ -47,7 +50,7 @@ function LevelStones({ level }: { level: number }) {
         </linearGradient>
       </defs>
       {Array.from({ length: level }, (_, index) => {
-        const x = levelStoneCenter(level, index) - STONE_WIDTH / 2;
+        const x = levelStoneCenter(level, index, capital) - STONE_WIDTH / 2;
         return (
           <g key={index} data-level-stone={index + 1} transform={`translate(${x} 0)`}>
             <rect
@@ -111,7 +114,11 @@ export function CityPlinth({ state, highlight }: CityPlinthProps) {
       />
       <path d="M-49 1H49L46 3H-46Z" fill={rgba(plinthBase.upperRim)} />
       <path d="M-47 14H47L42 16H-42Z" fill={rgba(plinthBase.lowerRim)} />
-      {state.level !== null && <LevelStones level={state.level} />}
+      {state.level !== null && (
+        <g opacity={0.35}>
+          <LevelStones level={state.level} capital={state.isCapital} />
+        </g>
+      )}
     </g>
   );
 }

@@ -140,8 +140,8 @@ export const EVENT_TIERS = {
   },
   propertyBurningChanged: {
     fold: "must-fold",
-    fx: "silent",
-    why: "按权威进度更新城池燃烧",
+    fx: "presented",
+    why: "净化生效后熄火，普通燃烧进度只随座位副本更新",
   },
   propertyShieldChanged: {
     fold: "must-fold",

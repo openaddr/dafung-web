@@ -1,7 +1,11 @@
-import type { Board } from "@dafung/core/engine/board";
+import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameController } from "@app/controllers/controller";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import type { PindianReactionView, ReactionView } from "@dafung/core/engine/reaction-window";
+import type {
+  JinnangReactionView,
+  PindianReactionView,
+  ReactionView,
+} from "@dafung/core/engine/reaction-window";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type {
   SeatIntent,
@@ -17,34 +21,55 @@ export function pindianAnnouncement(
   seatLabel: (seat: number) => string,
 ) {
   const actor = seatLabel(userSeat);
-  const points = preview.rolls.map(({ seat, roll }) => `${seatLabel(seat)} ${roll} 点`).join("、");
   if (preview.kind === "treasure") {
     const { name, level } = preview.treasure;
     return {
       actor,
       subject: "探宝",
       text: `${actor} 探宝`,
-      range: `「${name}」${level} 级 · ${points}`,
+      range: `「${name}」${level} 级 · 原骰 ${preview.rolls[0].roll} 点`,
     };
   }
   const subject = "决胜拼点";
-  return { actor, subject, text: subject, range: points };
+  const points = preview.rolls.map(({ seat, roll }) => `${seatLabel(seat)} ${roll} 点`).join("、");
+  return { actor, subject, text: subject, range: `原骰 ${points}` };
 }
 
-function reactionAnnouncement(
-  view: ReactionView,
+/** 每一环沿用原计的公开范围。被询问的座位只决定能否应答。 */
+function jinnangRange(
+  { targets, cardId, counter }: JinnangReactionView,
+  board: SeatBoard,
   seatLabel: (seat: number) => string,
-  cityName: (tileIndex: number) => string,
 ) {
+  const { ids } = targets;
+  if (targets.kind === "seat") {
+    const players = ids.map(seatLabel).join("、");
+    const card = jinnangCardOf(counter === undefined ? cardId : counter.rootCardId);
+    return card.targetDomain === "all-others"
+      ? `影响 ${ids.length} 位玩家 · ${players}`
+      : `目标 ${players}`;
+  }
+  if (targets.fireWall !== undefined) {
+    const { sourceTileIndex, ownerSeats } = targets.fireWall;
+    const cities = ids.map((index) => board.cities[index].tile.name).join("、");
+    return `目标 ${board.cities[sourceTileIndex].tile.name} · 受击城 ${cities} · 城主 ${ownerSeats.map(seatLabel).join("、")}`;
+  }
+  const { tile, owner } = board.cities[ids[0]];
+  if (owner === null) throw new Error(`响应窗缺少目标城 ${tile.name} 的城主`);
+  return `目标城 ${tile.name} · 城主 ${owner.guohao}`;
+}
+
+function reactionAnnouncement(view: ReactionView, board: SeatBoard) {
+  const seatLabel = (seat: number) => board.seats[seat].guohao;
   if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
   const user = seatLabel(view.userSeat);
   if (view.kind === "march") {
-    const city = cityName(view.tileIndex);
+    const city = board.cities[view.tileIndex].tile.name;
     return {
       actor: user,
       subject: `途经${city}`,
-      text: `${user} 行军途经`,
-      range: `${seatLabel(view.ownerSeat)} 的「${city}」`,
+      text: `${user} 途经${city}`,
+      range: `城主 ${seatLabel(view.ownerSeat)} · 原骰 ${view.die} 点`,
     };
   }
   const announcement = {
@@ -52,29 +77,20 @@ function reactionAnnouncement(
     subject: view.cardId,
     text: `${user} 用「${view.cardId}」`,
   };
-  const { kind, ids } = view.targets;
-  const label = kind === "city" ? cityName : seatLabel;
-  const objects = ids.map(label).join("、");
-  const fireRange =
-    view.targets.kind === "city" && view.targets.fireWall !== undefined
-      ? `火源 ${cityName(view.targets.fireWall.sourceTileIndex)} · 受击城 ${objects}`
-      : null;
-  if (view.counter != null) {
-    const { rootCardId, rootUserSeat, negatesRoot } = view.counter;
-    const range = fireRange ?? objects;
-    const root = `${seatLabel(rootUserSeat)} 的「${rootCardId}」`;
-    return {
-      ...announcement,
-      range: `${negatesRoot ? "识破" : "恢复"} ${root}${range ? ` · ${range}` : ""}`,
-    };
-  }
-  if (kind === "city") return { ...announcement, range: fireRange ?? `目标城 ${objects}` };
-  const card = jinnangCardOf(view.cardId);
-  if (card.targetDomain === "all-others")
-    return { ...announcement, range: `影响 ${ids.length} 位玩家` };
+  const range = jinnangRange(view, board, seatLabel);
+  if (view.counter === undefined) return { ...announcement, range };
+  const { rootCardId, rootUserSeat, negatesRoot, previous } = view.counter;
+  const last = previous.at(-1);
+  const verdict = negatesRoot ? "识破" : "恢复";
+  const root = seatLabel(rootUserSeat);
+  const relation =
+    last === undefined
+      ? `将${verdict}${root}的「${rootCardId}」`
+      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」 · 若生效，${verdict} ${root} 的「${rootCardId}」`;
   return {
     ...announcement,
-    range: ids.length === 1 && ids[0] === view.userSeat ? "影响自身" : `影响 ${objects}`,
+    // 响应窗首屏始终从原计的对象读起，后续识破只追加本环指向和待定结果。
+    range: `${range}\n${relation}`,
   };
 }
 
@@ -97,7 +113,7 @@ export function reactionDiagnostics(
 
 export function useReactionPlay(
   seatView: SeatInteractionView<GameSnapshot>,
-  board: Board,
+  board: SeatBoard,
   act: (intent: SeatIntent) => SeatIntentResult,
   controller: GameController,
   pending: boolean,
@@ -124,7 +140,7 @@ export function useReactionPlay(
 
 function reactionPlay(
   { snapshot, seat, autopilotOn, reaction: choices }: SeatInteractionView<GameSnapshot>,
-  board: Board,
+  board: SeatBoard,
   act: (intent: SeatIntent) => SeatIntentResult,
   pending: boolean,
   onSubmit: () => void,
@@ -141,9 +157,7 @@ function reactionPlay(
   const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
-  const seatLabel = (seat: number) => snapshot.players[seat].guohao;
-  const cityName = (tileIndex: number) => board.at(tileIndex).name;
-  const notice = reactionAnnouncement(reaction, seatLabel, cityName);
+  const notice = reactionAnnouncement(reaction, board);
   const canAnswer = () => canRespond && !pending && performance.now() < deadlineAt;
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
     if (!canAnswer()) return;

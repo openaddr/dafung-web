@@ -157,6 +157,8 @@ export function marchRoad([from, to]: readonly BoardPos[]) {
   const { stroke, haloStroke } = LINE_PAINT.flow;
   return {
     d: `M0 0 H${visible}`,
+    revealFrom: start / length,
+    revealTo: 1 - end / length,
     style: {
       left: `${from.x + (dx * start) / length}px`,
       top: `${from.y + (dy * start) / length}px`,
@@ -164,8 +166,6 @@ export function marchRoad([from, to]: readonly BoardPos[]) {
       width: `calc(${visible}px + var(--fx-flow-halo-stroke))`,
       "--fx-flow-stroke": `calc(${stroke}px / var(--bv-world-scale))`,
       "--fx-flow-halo-stroke": `calc(${haloStroke}px / var(--bv-world-scale))`,
-      "--march-start": `${start}px`,
-      "--march-end": `${end}px`,
     },
   };
 }

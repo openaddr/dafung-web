@@ -14,8 +14,21 @@
 }
 
 .march-numbers > :last-child {
+  overflow: clip;
   padding-inline-start: 0.38em;
   border-inline-start: 1px solid var(--color-gold-wash);
+}
+
+/* 可视窗口只占一行，原读数和读屏标签随实际过格更新。 */
+.march-step-strip {
+  display: block;
+  height: 1lh;
+  text-align: end;
+  white-space: pre;
+}
+
+.march-step-strip::before {
+  content: attr(data-steps);
 }
 
 .march-bonuses {

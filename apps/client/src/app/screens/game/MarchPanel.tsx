@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
@@ -7,6 +8,7 @@ import {
   type ArrivalContext,
   type MarchArrival,
   type MarchReadout,
+  type MarchTrail,
 } from "@app/fx/presentation";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
@@ -38,8 +40,33 @@ export function arrivalGain(cards: number, supply?: number): string | null {
   return gains.length === 0 ? null : gains.join(" · ");
 }
 
-export function MarchProgress({ readout }: { readout: MarchReadout }) {
+export function MarchProgress({
+  readout,
+}: {
+  readout: MarchReadout | NonNullable<MarchTrail["progress"]>;
+}) {
   const { die, walked, totalSteps, bonuses } = readout;
+  const timeline = readout.stage === "moving" ? readout.timeline : undefined;
+  const counter = useRef<HTMLSpanElement>(null);
+  // 过城回调可能晚于合成帧。只在棋子到格的时刻换行，切页重挂也沿用原起点。
+  useLayoutEffect(() => {
+    if (!timeline) return;
+    const { stops, startTime } = timeline;
+    const duration = stops.at(-1)!;
+    const animation = counter.current!.animate(
+      stops.map((at, index) => ({
+        transform: `translateY(${-100 * index}%)`,
+        offset: at / duration,
+        easing: "step-end",
+      })),
+      { duration, fill: "both" },
+    );
+    animation.startTime = startTime;
+    return () => {
+      animation.finish();
+      animation.cancel();
+    };
+  }, [timeline]);
   return (
     <span className="march-progress">
       <span className="march-numbers">
@@ -48,7 +75,23 @@ export function MarchProgress({ readout }: { readout: MarchReadout }) {
         </span>
         {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
         <span role="img" aria-label={`已走 ${walked} 格，计划 ${totalSteps} 格`}>
-          {walked}/{totalSteps}
+          {readout.stage === "moving" && timeline ? (
+            <>
+              <span className="sr-only">
+                {walked}/{totalSteps}
+              </span>
+              <span
+                aria-hidden="true"
+                className="march-step-strip"
+                ref={counter}
+                data-steps={timeline.stops
+                  .map((_, i) => `${readout.approach.length + i}/${totalSteps}`)
+                  .join("\n")}
+              />
+            </>
+          ) : (
+            `${walked}/${totalSteps}`
+          )}
         </span>
       </span>
       {bonuses && (
@@ -65,7 +108,7 @@ export function MarchProgress({ readout }: { readout: MarchReadout }) {
   );
 }
 
-function MarchStatus({ readout }: { readout: MarchReadout }) {
+function MarchStatus({ readout, snapshot }: { readout: MarchReadout; snapshot: GameSnapshot }) {
   const { stage } = readout;
   const draw = lastPassedDrawText(readout);
   const supply = useFxStore(({ pendingSupplies }) =>
@@ -73,14 +116,21 @@ function MarchStatus({ readout }: { readout: MarchReadout }) {
       ? readout.supply.amount
       : undefined,
   );
+  // 棋子仍在走前段时，城主可能已经放行。等候只认这次行军当前公开的拦检窗。
+  const view = snapshot.pendingReaction?.view;
+  const waiting =
+    view?.kind === "march" &&
+    view.userSeat === readout.seat &&
+    snapshot.turnNumber === readout.turn &&
+    (stage === "moving" || (stage === "inspection" && view.tileIndex === readout.tileIndex))
+      ? `拦检待「${snapshot.players[view.ownerSeat].guohao}」答复`
+      : null;
   const detail =
     stage === "arrived"
       ? (marchInterceptionText(readout) ?? arrivalGain(readout.cards, supply) ?? draw)
-      : stage === "inspection"
-        ? draw === null
-          ? "待拦检"
-          : `待拦检 · ${draw}`
-        : draw;
+      : waiting === null || draw === null
+        ? (waiting ?? draw)
+        : `${waiting} · ${draw}`;
   return (
     <BroadcastStatus
       seat={readout}
@@ -136,10 +186,11 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
     (readout.stage !== "arrived" || inspection === null) &&
     (inspection === null || readout.turn === inspection.turn || approaching)
   )
-    return <MarchStatus readout={readout} />;
+    return <MarchStatus readout={readout} snapshot={snapshot} />;
   if (inspection !== null && atInspection !== null && !approaching) {
     return (
       <MarchStatus
+        snapshot={snapshot}
         readout={{
           ...inspection,
           origin: atInspection.position,

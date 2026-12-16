@@ -1,6 +1,9 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
+import { useId } from "react";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
+import type { JinnangScope } from "./jinnang-targets";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -13,8 +16,6 @@ export interface PrimaryAction {
 
 interface ActionBarProps {
   targeting: boolean;
-  detail?: string;
-  readingCardId?: string;
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
   canConfirm: boolean;
@@ -26,7 +27,7 @@ interface ActionBarProps {
 }
 
 /** 选牌、选目标和应答共用的锦囊全文。 */
-export function JinnangReading({ cardId }: { cardId: string }) {
+export function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?: string }) {
   const card = jinnangCardOf(cardId);
   return (
     <div
@@ -35,6 +36,7 @@ export function JinnangReading({ cardId }: { cardId: string }) {
       data-testid={TESTIDS.selectedJinnangText}
       role="region"
       aria-label={`${card.id}牌文`}
+      aria-describedby={describedBy}
       tabIndex={0}
     >
       {card.text}
@@ -50,14 +52,38 @@ function ActionDetail({ detail }: { detail: string }) {
   );
 }
 
+function ScopeObjects({ scope }: { scope: JinnangScope }) {
+  if (scope.objects.length === 0) return null;
+  return (
+    <div className="match-scope-objects" role="group" aria-label={scope.label}>
+      {scope.objects.map(({ id, player, city }) => {
+        const color = playerSealPaint(player.colorIndex);
+        return (
+          <span key={id}>
+            <span
+              className="match-actor"
+              style={{ backgroundColor: rgba(color.fill), color: rgba(color.ink) }}
+            >
+              {player.guohao}
+            </span>
+            {city}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function JinnangTargetReading({
   cardId,
   handIndex,
   detail,
+  scope,
 }: {
   cardId: string;
   handIndex: number;
   detail?: string;
+  scope?: JinnangScope;
 }) {
   return (
     <div className="match-target-card">
@@ -70,8 +96,71 @@ export function JinnangTargetReading({
         aria-label={cardId}
       />
       <div className="match-target-card-copy">
+        <div role="status" className="match-target-summary">
+          {detail !== undefined && <span>{detail}</span>}
+          {scope && (
+            <>
+              <span>{scope.summary}</span>
+              <ScopeObjects scope={scope} />
+            </>
+          )}
+        </div>
         <JinnangReading cardId={cardId} />
-        {detail !== undefined && <ActionDetail detail={detail} />}
+      </div>
+    </div>
+  );
+}
+
+export function ActionReading({
+  detail,
+  readingCardId,
+  scope,
+}: {
+  detail?: string;
+  readingCardId?: string;
+  scope?: JinnangScope;
+}) {
+  const summaryId = useId();
+  const facts = (
+    <>
+      {detail !== undefined && <ActionDetail detail={detail} />}
+      {scope && <ScopeObjects scope={scope} />}
+    </>
+  );
+  if (readingCardId === undefined) return <div className="match-card-action-reading">{facts}</div>;
+  return (
+    <div className="match-card-action-reading">
+      <div className="match-card-subject" id={summaryId}>
+        <span aria-hidden="true">{readingCardId}</span>
+        {scope?.summary !== undefined && <span>{scope.summary}</span>}
+        {facts}
+      </div>
+      <JinnangReading
+        cardId={readingCardId}
+        describedBy={detail !== undefined || scope !== undefined ? summaryId : undefined}
+      />
+    </div>
+  );
+}
+
+/** 切走时不能盲提交，原位只提供回到草选的操作。 */
+export function ReturnToDraft({
+  tab,
+  onReturn,
+}: {
+  tab: "jinnang" | "skills";
+  onReturn: () => void;
+}) {
+  return (
+    <div className="match-card-actions">
+      <div className="match-card-action-buttons">
+        <TargetActionButton
+          variant="primary"
+          data-testid={TESTIDS.actionbarReturn}
+          onClick={onReturn}
+        >
+          {tab === "jinnang" ? "返回锦囊" : "返回技能"}
+        </TargetActionButton>
       </div>
     </div>
   );
@@ -79,8 +168,6 @@ export function JinnangTargetReading({
 
 export function ActionBar({
   targeting,
-  detail,
-  readingCardId,
   primaryAction,
   cancelLabel,
   canConfirm,
@@ -90,19 +177,8 @@ export function ActionBar({
   onPass,
   onCancel,
 }: ActionBarProps) {
-  const status = detail !== undefined && <ActionDetail detail={detail} />;
-  const reading =
-    readingCardId !== undefined ? (
-      <>
-        {status}
-        <JinnangReading cardId={readingCardId} />
-      </>
-    ) : (
-      status
-    );
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
-      {reading && <div className="match-card-action-reading">{reading}</div>}
       <div className="match-card-action-buttons">
         {cancelLabel !== undefined && (
           <TargetActionButton
@@ -115,6 +191,7 @@ export function ActionBar({
         )}
         {primaryAction === null ? (
           <TargetActionButton
+            key="pass"
             variant="commit"
             data-testid={TESTIDS.actionbarPass}
             disabled={!canPass}

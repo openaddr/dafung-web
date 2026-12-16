@@ -15,6 +15,7 @@ import { dispatchMoment } from "./moment-stages";
 import { grantSkillCash, type EffectCtx } from "./effects";
 import { computeChoices, type ChoiceOption } from "./choices";
 import { endTurn } from "./turn-end";
+import { appendLogLine } from "./broadcast-record";
 import { createMatchStatistics, type MatchStatisticsState } from "./match-statistics";
 import { createPlayer, findHolding } from "./player";
 import { acquireSkill, drawSkillCandidates } from "./held-skills";
@@ -683,7 +684,7 @@ export class GameEngine {
     warning?: LogEvent["warning"],
     loggedAt?: number,
   ): void {
-    this.log.push({
+    appendLogLine(this, {
       ts: loggedAt ?? Date.now(),
       round: this.round,
       turn: this.turnNumber,

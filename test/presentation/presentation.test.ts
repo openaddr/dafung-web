@@ -698,34 +698,25 @@ describe("事件→动效映射表(合成批)", () => {
     ).toEqual([]);
   });
 
-  it("确认建都只给本席的实际都城钤筑章，其他席只见公开归属", async () => {
+  it("建都成功后本人和旁观席在同一座实际都城钤一次筑章、显示归属", async () => {
     const e = E();
     e.beginCapitalSelection();
     const seat = e.currentSetupPlayerIndex;
     const cap = e.offeredCapitals[1];
     expect(e.pickCapital(seat, cap).ok).toBe(true);
-    const watch = async (viewer: number) => {
+    for (const viewer of [seat, 1 - seat]) {
       const sink = createMemorySink();
       await present(extractBatchEvents(e, e.gameEvents, undefined, viewer), sink);
-      return sink.calls;
-    };
-    const other = await watch(1 - seat);
-    expect(other.filter((call) => call.op === "seal")).toEqual([]);
-    expect(other.find((call) => call.op === "announceTile")).toMatchObject({
-      tileIndex: cap,
-      ownerChanged: true,
-      levelChanged: false,
-      ownerColorIndex: e.players[seat].colorIndex,
-    });
-    const own = await watch(seat);
-    expect(own.filter((call) => call.op === "seal")).toEqual([
-      {
-        op: "seal",
+      expect(sink.calls.filter((call) => call.op === "seal")).toEqual([
+        { op: "seal", tileIndex: cap, char: "筑", sound: "stamp" },
+      ]);
+      expect(sink.calls.find((call) => call.op === "announceTile")).toMatchObject({
         tileIndex: cap,
-        char: "筑",
-        sound: "stamp",
-      },
-    ]);
+        ownerChanged: true,
+        levelChanged: false,
+        ownerColorIndex: e.players[seat].colorIndex,
+      });
+    }
   });
 
   it("变卖城池后显示所得与回无主宣告", () => {
@@ -1270,7 +1261,9 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
         to: { tileIndex: e.players[0].position, offset: TOKEN_SLOT_OFFSETS[0] },
       });
     }
-    expect(noticeTexts(events)).toContain(`${e.players[1].guohao}打出识破，横征暴敛失效`);
+    expect(noticeTexts(events)).toContain(
+      `${e.players[1].guohao} 识破${e.players[0].guohao}的「横征暴敛」，原计作废`,
+    );
   });
 
   it("横征的每个目标都随原牌留存，不与临时拆牌线重复", async () => {

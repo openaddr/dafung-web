@@ -10,26 +10,108 @@ afterAll(releaseHappyDom);
 
 const touch = { bubbles: true, pointerType: "touch", pointerId: 5, isPrimary: true };
 
-function down(card: Element) {
+function point(card: Element, type: string, clientX = 0, clientY = 0) {
   act(() => {
-    card.dispatchEvent(new PointerEvent("pointerdown", touch));
+    card.dispatchEvent(new PointerEvent(type, { ...touch, clientX, clientY }));
+    if (type === "pointerup")
+      card.dispatchEvent(new PointerEvent("click", { ...touch, detail: 1 }));
   });
 }
 
-function release(card: Element) {
-  act(() => {
-    card.dispatchEvent(new PointerEvent("pointerup", touch));
-    card.dispatchEvent(new PointerEvent("click", { ...touch, detail: 1 }));
-  });
-}
+it("火烧连营可点末字撤选、滑到冲车换选，松手事件迟到也能区分轻触和长按", async () => {
+  const { HandRack } = await import("@app/screens/game/HandRack");
+  const clock = installControlledClock({ monotonic: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const picks: (number | null)[] = [];
+  const readings: string[] = [];
+  const hand = ["冲车", "火烧连营", "冲车"];
+  const options = hand.map((id, handIndex) => ({ id, handIndex, label: id, available: true }));
+  try {
+    act(() =>
+      root.render(
+        <HandRack
+          hand={hand}
+          detailKey={null}
+          onInspect={({ key }) => readings.push(key)}
+          playWindow={{
+            options,
+            targeting: false,
+            selected: options[1],
+            selectedHandIndex: 1,
+            canSelect: true,
+            onSelect: (choice) => picks.push(choice === null ? null : choice.handIndex!),
+          }}
+        />,
+      ),
+    );
+    const fire = host.querySelector(`[data-testid="${TESTIDS.jinnangCard("火烧连营")}"]`)!;
+    const [near, far] = host.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("冲车")}"]`);
+    fire.getBoundingClientRect = () => new DOMRect(10, 8, 59, 78);
+    near.getBoundingClientRect = () => new DOMRect(40, 20, 59, 78);
+    far.getBoundingClientRect = () => new DOMRect(70, 20, 59, 78);
+    point(fire, "pointerdown", 62, 80);
+    point(fire, "pointerup", 64, 80);
+    expect(picks.splice(0)).toEqual([null]);
 
-it("应答期间同名锦囊换位，旧触点不改选，新触点选中实际牌位", async () => {
+    for (const interrupt of [
+      "pointercancel",
+      "lostpointercapture",
+      "blur",
+      "outside",
+      "vertical",
+    ]) {
+      point(near, "pointerdown", 60, 94);
+      if (interrupt === "blur")
+        act(() => {
+          window.dispatchEvent(new Event("blur"));
+        });
+      else if (interrupt === "outside") point(near, "pointermove", 180, 94);
+      else if (interrupt === "vertical") point(near, "pointermove", 61, 60);
+      else point(near, interrupt, 60, 94);
+      point(near, "pointerup", 60, 94);
+    }
+    expect(picks).toEqual([]);
+
+    // 安卓短触的按下、松开同一时间戳，松开晚了 760 毫秒才送到应用。
+    point(near, "pointerdown", 60, 94);
+    const lateRelease = new PointerEvent("pointerup", { ...touch, clientX: 60, clientY: 94 });
+    await clock.advance(760);
+    act(() => {
+      near.dispatchEvent(lateRelease);
+    });
+    expect(readings).toEqual([]);
+    expect(picks.splice(0)).toEqual([0]);
+
+    point(near, "pointerdown", 60, 94);
+    await clock.advance(500);
+    expect(readings).toEqual([]);
+    point(near, "pointerup", 60, 94);
+    expect(readings).toEqual(["冲车:0"]);
+    expect(picks).toEqual([]);
+
+    point(fire, "pointerdown", 20, 55);
+    point(fire, "pointermove", 90, 55);
+    await clock.advance(500);
+    expect(picks).toEqual([]);
+    point(fire, "pointerup", 50, 55);
+    expect(picks).toEqual([0]);
+    expect(readings).toEqual(["冲车:0"]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    clock.restore();
+  }
+});
+
+async function mountReactionRack() {
   const { HandRack } = await import("@app/screens/game/HandRack");
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const picks: number[] = [];
-  const render = (hand: string[], slots: number[]) =>
+  const render = (hand: string[], slots: number[], seq: number) =>
     act(() => {
       root.render(
         <HandRack
@@ -39,7 +121,7 @@ it("应答期间同名锦囊换位，旧触点不改选，新触点选中实际�
             throw new Error("轻触不应打开查阅");
           }}
           reaction={{
-            seq: 3,
+            seq,
             playable: slots.map((handIndex) => ({ handIndex, cardId: "识破诡计" })),
             selection: null,
             onSelect: (handIndex) => picks.push(handIndex),
@@ -47,16 +129,64 @@ it("应答期间同名锦囊换位，旧触点不改选，新触点选中实际�
         />,
       );
     });
+  return { host, root, picks, render };
+}
+
+it("换牌时旧触点的兼容点击落在邻牌或空白，松手仍只选新牌，真正失焦则撤销", async () => {
+  const { host, root, picks, render } = await mountReactionRack();
+  try {
+    render(["识破诡计", "识破诡计"], [0, 1], 1);
+    const rack = host.querySelector<HTMLElement>(`[data-testid="${TESTIDS.jinnangHand}"]`)!;
+    const [old, current] = rack.querySelectorAll("button");
+    const previous = { ...touch, pointerId: 4 };
+    for (const target of [old, rack]) {
+      current.focus();
+      act(() => {
+        old.dispatchEvent(new PointerEvent("pointerdown", previous));
+        old.dispatchEvent(new PointerEvent("pointerup", previous));
+      });
+      point(current, "pointerdown");
+      act(() => {
+        // happy-dom 不执行 WebView 的兼容按下默认移焦，补上未阻止时的焦点变化。
+        const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 });
+        if (target.dispatchEvent(down)) {
+          if (target === rack) current.blur();
+          else old.focus();
+        }
+        target.dispatchEvent(new PointerEvent("click", { ...previous, detail: 1 }));
+      });
+      expect(picks).toEqual([0]);
+      point(current, "pointerup");
+      expect(picks.splice(0)).toEqual([0, 1]);
+    }
+    point(current, "pointerdown");
+    act(() => current.blur());
+    point(current, "pointerup");
+    expect(picks).toEqual([]);
+    act(() => current.click());
+    expect(picks).toEqual([1]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("应答期间同名锦囊换位或换窗，旧触点不改选，新触点选中实际牌位", async () => {
+  const { host, root, picks, render } = await mountReactionRack();
   const secondCounter = () =>
     host.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`)[1];
   try {
-    render(["急行令", "火烧连营", "冲车", "识破诡计", "识破诡计"], [3, 4]);
-    down(secondCounter());
-    render(["识破诡计", "急行令", "识破诡计", "火烧连营", "冲车"], [0, 2]);
-    release(secondCounter());
+    render(["急行令", "火烧连营", "冲车", "识破诡计", "识破诡计"], [3, 4], 3);
+    point(secondCounter(), "pointerdown");
+    const shifted = ["识破诡计", "急行令", "识破诡计", "火烧连营", "冲车"];
+    render(shifted, [0, 2], 3);
+    point(secondCounter(), "pointerup");
+    point(secondCounter(), "pointerdown");
+    render(shifted, [0, 2], 4);
+    point(secondCounter(), "pointerup");
     expect(picks).toEqual([]);
-    down(secondCounter());
-    release(secondCounter());
+    point(secondCounter(), "pointerdown");
+    point(secondCounter(), "pointerup");
     expect(picks).toEqual([2]);
   } finally {
     act(() => root.unmount());
@@ -66,7 +196,7 @@ it("应答期间同名锦囊换位，旧触点不改选，新触点选中实际�
 
 it("响应窗接管右栏后，原手牌架尚未完成的长按和轻触不会弹出旧牌详情", async () => {
   const { HandRack } = await import("@app/screens/game/HandRack");
-  const clock = installControlledClock();
+  const clock = installControlledClock({ monotonic: true });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -83,17 +213,17 @@ it("响应窗接管右栏后，原手牌架尚未完成的长按和轻触不会�
     });
     const card = host.querySelector(`[data-testid="${TESTIDS.jinnangCard("火烧连营")}"]`)!;
     for (const hold of [true, false]) {
-      down(card);
+      point(card, "pointerdown");
       // 普通牌架保留挂载，响应窗另起牌架。
       host.hidden = true;
       if (hold) await clock.advance(500);
-      release(card);
+      point(card, "pointerup");
       expect(readings).toEqual([]);
       host.hidden = false;
     }
-    down(card);
+    point(card, "pointerdown");
     await clock.advance(500);
-    release(card);
+    point(card, "pointerup");
     expect(readings).toEqual(["火烧连营"]);
   } finally {
     act(() => root.unmount());

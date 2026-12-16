@@ -7,12 +7,10 @@
 // 金边拖影+落脚指示环(#30),落定即回(同一响应式 marching 集,无逐帧同步)。
 //
 // 落点 = TokenLayer 同源槽位公式(computeTokenSlots,单源不复制 #608);层容器
-// transform 由 boardHost.useBoardMatrixSync 自持同步(ADR-0042 起:RO/viewBox
-// MutationObserver/fonts.ready)。沙盘可用宽高变化时，关中图会同步调整城距。
-import { memo, useRef, type ReactNode } from "react";
+// 各宿主随 BoardView 同拍换算。
+import { memo, type ReactNode } from "react";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
-import { useBoardMatrixSync } from "./boardHost";
 import type { CityCenters } from "./board-viewport";
 import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
@@ -63,8 +61,6 @@ interface AmbientLayerProps {
   skipTokenIds?: ReadonlySet<string>;
   /** setup 阶段未选都不显示棋子装饰。 */
   setupUnselected: boolean;
-  /** 棋盘 svg 根(矩阵同步的 viewBox/尺寸真源)。 */
-  svgRef: React.RefObject<SVGSVGElement | null>;
 }
 
 export const AmbientLayer = memo(function AmbientLayer({
@@ -74,13 +70,7 @@ export const AmbientLayer = memo(function AmbientLayer({
   mineId,
   skipTokenIds,
   setupUnselected,
-  svgRef,
 }: AmbientLayerProps) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  // 矩阵同步自持(boardHost 共享钩子,棋子/特效宿主同款):每拍一次「读盒+写容器」,
-  // 仅在事件拍发生,无常驻逐帧开销。
-  useBoardMatrixSync(svgRef, rootRef);
-
   const slots = computeTokenSlots(centers, players, {
     setupUnselected,
     skipTokenIds,
@@ -98,7 +88,7 @@ export const AmbientLayer = memo(function AmbientLayer({
   );
 
   return (
-    <div className="bv-ambient" ref={rootRef} aria-hidden="true">
+    <div className="bv-ambient" aria-hidden="true">
       {/* 自机微光(L47,#557 主环加粗 + 同色细外圈) */}
       {resting.map((s) => {
         if (!s.mine || (marked !== undefined && s.player === players[marked])) return null;
@@ -109,7 +99,7 @@ export const AmbientLayer = memo(function AmbientLayer({
             x={s.x}
             y={s.y}
             size={48}
-            scale={(pawnDiameter(s.crowded) + 20) / 40}
+            scale={(pawnDiameter(s.groupSize) + (s.groupSize > 1 ? 8 : 20)) / 40}
             opacity={s.opacity}
           >
             <svg className="bv-amb-mine-halo" width={48} height={48} viewBox="-24 -24 48 48">
@@ -125,7 +115,7 @@ export const AmbientLayer = memo(function AmbientLayer({
           x={activeSlot.x}
           y={activeSlot.y}
           size={44}
-          scale={(pawnDiameter(activeSlot.crowded) + 29) / 36}
+          scale={(pawnDiameter(activeSlot.groupSize) + (activeSlot.groupSize > 1 ? 8 : 29)) / 36}
         >
           <svg className="bv-amb-token-ring" width={44} height={44} viewBox="-22 -22 44 44">
             <circle r={18} fill="none" stroke={rgba(Theme.goldBright, 0.9)} strokeWidth={1.5} />

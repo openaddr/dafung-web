@@ -1,11 +1,10 @@
 // data-testid 单源:测试与明确请求的单次辅助从这里导入,避免字符串拼写漂移。
 // 命名用 kebab-case;棋盘格定位由 BoardView/Tile 的 data-tile 承载。
 export const TESTIDS = {
-  // ── 顶部浮层与席位格 ──
-  topBar: "top-bar",
-  /** 顶左详情钮,打开玩家详情弹窗。 */
+  // ── 对局菜单与席位格 ──
+  /** 题头国号印打开玩家详情弹窗。 */
   topbarOverview: "topbar-overview",
-  /** 顶左设置钮(开设置弹层)。 */
+  /** 三横菜单打开设置弹层。 */
   settingsButton: "settings-button",
   /** 设置钮上的战报未读金点,打开抽屉即清;已读游标归 GameScreen 本地态。 */
   settingsUnreadDot: "settings-unread-dot",
@@ -40,18 +39,25 @@ export const TESTIDS = {
 
   // ── 右栏资源入口 ──
   broadcastLatest: "broadcast-latest",
-  /** 锦囊、珍宝和技能入口容器。 */
+  broadcastEarlier: "broadcast-earlier",
+  /** 锦囊、珍宝、技能和播报的页签栏。 */
   pileButtons: "pile-buttons",
-  /** 切换锦囊和播报。重开沿用暂存的出牌步骤。 */
+  /** 锦囊页入口，重开沿用暂存的出牌步骤。 */
   jinnangToggle: "jinnang-toggle",
   /** 珍宝页入口，角标是珍宝件数。 */
   pileTreasures: "pile-treasures",
   /** 技能资源入口，角标显示持有数量。 */
   pileSkills: "pile-skills",
+  pileBroadcast: "pile-broadcast",
 
   // ── 设置弹层 ──
   /** 弹层容器(ui/dialog 底件,题名可拖)。 */
   settingsDialog: "settings-dialog",
+  settingsOverview: "settings-overview",
+  settingsJinnangPiles: "settings-jinnang-piles",
+  jinnangPiles: "jinnang-piles",
+  discardCard: (index: number) => `discard-card-${index}` as const,
+  settingsManual: "settings-manual",
   /** 音效开关(Base UI Switch;开=有声,接原 AudioProvider 单通道静音账本)。 */
   settingsSfx: "settings-sfx",
   settingsMusic: "settings-music",
@@ -109,7 +115,7 @@ export const TESTIDS = {
   // ── 出牌动作条 ──
   /** 右栏出牌动作条。 */
   actionbar: "actionbar",
-  /** 卡牌段主按钮「选目标」「出牌」或「发动」。 */
+  /** 卡牌段主按钮「选择目标」「出牌」或「发动」。 */
   actionbarPlay: "actionbar-play",
   /** 无草选时的「结束出牌」按钮。 */
   actionbarPass: "actionbar-pass",
@@ -117,8 +123,11 @@ export const TESTIDS = {
   actionbarTarget: "actionbar-target",
   /** 目标段「取消」或「作罢」。 */
   actionbarCancel: "actionbar-cancel",
-  /** 席位格上的沙盘定位入口。 */
+  actionbarReturn: "actionbar-return",
+  /** 席位格定位，再点进入该席详情。 */
   seatLocate: (seat: number) => `seat-locate-${seat}` as const,
+  /** 定位期间题头国号印取消定位。 */
+  seatLocateCancel: "seat-locate-cancel",
   /** 目标段席位按钮(含自机);首点选中、再点取消,打出经动作条确认。 */
   seatTarget: (seat: number) => `seat-target-${seat}` as const,
   /** 沙盘上对应已高亮棋子的目标按钮。 */
@@ -131,12 +140,6 @@ export const TESTIDS = {
   /** 全局计数选择器，核对候选和选中总数。 */
   cityTargetAny: "[data-city-target]",
   cityTargetPickedAny: "[data-city-target-selected]",
-
-  /** 沙盘与 TileThumb 共用匾底和读数。传城格索引时限定沙盘图稿。 */
-  cityDefenseBar: (tileIndex?: number) => {
-    const bar = "[data-city-defense-bar]";
-    return tileIndex === undefined ? bar : `#board [data-city-art="${tileIndex}"] ${bar}`;
-  },
 
   // ── 手牌架 ──
   /** 己方手牌行,有牌才挂载;牌架本体另挂 jinnangRack。 */
@@ -188,18 +191,14 @@ export const TESTIDS = {
   waitingBar: "waiting-bar", // 右栏播报顶部的等待状态
   /** 沙盘知会槽，承载驻跸条带、等待条和公开亮牌。 */
   noticeBanner: "notice-banner",
-  /** 掷骰签定位用的常驻锚点，位于沙盘上沿中线。 */
-  /** 「请横屏」提示层常驻 DOM,显隐由 layout.css 媒询决定。 */
-  rotateHint: "rotate-hint",
 
   landDecision: "land-decision",
   citySettlement: "city-settlement",
 
   // ── 选都确认 ──
+  capitalCandidate: (tile: number) => `capital-candidate-${tile}` as const,
   /** 右栏选都的「确认建城」按钮。 */
   confirmCapitalOk: "confirm-capital-ok",
-  /** 右栏选都的「返回」按钮，取消当前草选。 */
-  confirmCapitalCancel: "confirm-capital-cancel",
 
   // ── 未开局空态 ──
   /** 「尚未开局」卡片的「回到首页」按钮(快照缺失时的引导逃生口)。 */

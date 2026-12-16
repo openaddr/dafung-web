@@ -1,7 +1,7 @@
 import { useId, type CSSProperties } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { Theme, rgba } from "@dafung/core/engine/theme";
-import { CITY_PLAQUE, CITY_READOUT_FONT, cityPlaqueSize } from "./city-plaque-geometry";
+import { CITY_PLAQUE, cityPlaqueSize } from "./city-plaque-geometry";
 import type { CityHighlight, TileVisualState } from "./city-scene";
 
 const colors = Theme.cityArt.nameplate;
@@ -11,73 +11,93 @@ const highlightEdges = {
   own: Theme.cityArt.firePlinthHalo,
   range: null,
 };
-const defenseNumberPaint = {
-  ...CITY_READOUT_FONT,
-  y: CITY_PLAQUE.readoutY,
-  dominantBaseline: "central",
-  textAnchor: "middle",
-  fontSize: 18,
-  fill: rgba(colors.ink),
-  stroke: rgba(colors.readoutStroke),
-  strokeWidth: 2.1,
-  strokeLinejoin: "round",
-  paintOrder: "stroke",
-} as const;
 
 /** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
 export type PlaqueTransition = {
   shield: number;
   duration: number;
-} & ({ kind: "fortify" } | { kind: "damage" | "restore" | "mend" | "reinforce"; defense: number });
+} & (
+  | { kind: "shield" }
+  | { kind: "defense" | "mend"; defense: number }
+  | { kind: "upgrade"; defense: number; level: number }
+);
 
 export function CityNamePlaque({
   name,
   state,
   highlight,
+  maxWidth = CITY_PLAQUE.width,
   transition,
 }: {
   name: string;
   state: TileVisualState;
   highlight: CityHighlight;
+  maxWidth?: number;
   transition?: PlaqueTransition;
 }) {
-  const { level, defense, shieldPoints, isCityPicked, capitalCandidateOrder } = state;
+  const { level, defense, shieldPoints, isCityPicked } = state;
   const owned = level !== null && defense !== null;
-  const { width, fontSize } = cityPlaqueSize(name);
-  const { y, height, nameY } = CITY_PLAQUE;
-  const frame = { x: -width / 2, y, width, height, rx: owned ? 3.5 : 3.4 };
+  const { width, gradeWidth, textLength } = cityPlaqueSize(name, maxWidth, owned);
+  const { y, height, nameY, nameFontSize, barHeight } = CITY_PLAQUE;
+  const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
   const highlightEdge = highlight === null ? null : highlightEdges[highlight];
-  const accent = isCityPicked || capitalCandidateOrder !== null ? Theme.goldBright : highlightEdge;
+  const accent = isCityPicked ? Theme.goldBright : highlightEdge;
+  const paper = state.isCityTarget ? Theme.seatCandidateSurface : colors.neutralFill;
   return (
-    <g>
+    <g textAnchor="middle">
       {accent !== null && <rect {...frame} fill="none" stroke={rgba(accent)} strokeWidth={5} />}
       <rect {...frame} fill={rgba(owned ? colors.frame : colors.neutralFrame)} />
-      {owned ? (
-        <CityDefensePaint
-          width={width}
-          transition={transition}
-          defense={defense}
-          level={level}
-          shieldPoints={shieldPoints}
-        />
-      ) : (
-        <rect
-          x={frame.x + 1.5}
-          y={y + 1.5}
-          width={width - 3}
-          height={height - 3}
-          rx={2.3}
-          fill={rgba(colors.neutralFill)}
-        />
+      <rect
+        x={frame.x + 1.5}
+        y={y + 1.5}
+        width={width - 3}
+        height={height - 3}
+        rx={2}
+        fill={rgba(isCityPicked ? Theme.lacquer : paper)}
+      />
+      {owned && (
+        <>
+          <rect
+            x={frame.x + 1}
+            y={y + 1}
+            width={gradeWidth - 1}
+            height={height - 2}
+            rx={1.5}
+            fill={rgba(Theme.bg)}
+          />
+          <text
+            x={frame.x + gradeWidth / 2 + 0.5}
+            y={nameY}
+            dominantBaseline="central"
+            fontFamily="system-ui, sans-serif"
+            fontSize={21}
+            fontWeight={600}
+            fill={rgba(Theme.goldBright)}
+          >
+            {level}
+          </text>
+          <CityDefensePaint
+            width={width}
+            transition={transition}
+            defense={defense}
+            level={level}
+            shieldPoints={shieldPoints}
+          />
+          {state.showDefenseReadout && (
+            <CityDefenseReadout width={width} defense={defense} shieldPoints={shieldPoints} />
+          )}
+        </>
       )}
       <text
+        x={gradeWidth / 2}
         y={nameY}
         dominantBaseline="central"
-        textAnchor="middle"
         fontFamily="var(--font-deco)"
-        fontSize={fontSize}
+        fontSize={nameFontSize}
+        textLength={textLength}
+        lengthAdjust="spacingAndGlyphs"
         fontWeight={400}
-        fill={rgba(colors.ink)}
+        fill={rgba(isCityPicked ? Theme.goldBright : colors.ink)}
       >
         {name}
       </text>
@@ -100,41 +120,75 @@ function CityDefensePaint({
 }) {
   const clipId = useId();
   const fill = {
-    x: -width / 2 + 1.6,
-    y: CITY_PLAQUE.y + 1.5,
-    width: width - 3.2,
-    height: CITY_PLAQUE.height - 3,
+    x: -width / 2 + 1.5,
+    y: CITY_PLAQUE.y + CITY_PLAQUE.height,
+    width: width - 3,
+    height: CITY_PLAQUE.barHeight - 1.5,
   };
-  const widths = (value: number, shield: number) => {
-    const capacity = Math.max(fullDefenseOf(level), value + shield);
-    return { blue: (fill.width * value) / capacity, white: (fill.width * shield) / capacity };
+  const measure = (value: number, shield: number, grade: number) => {
+    const unit = fill.width / Math.max(fullDefenseOf(grade), value + shield);
+    return { value, unit, blue: value * unit, white: shield * unit };
   };
-  const { blue, white } = widths(defense, shieldPoints);
+  const { blue, white, unit } = measure(defense, shieldPoints, level);
   const before =
     transition &&
-    widths(transition.kind === "fortify" ? defense : transition.defense, transition.shield);
+    measure(
+      transition.kind === "shield" ? defense : transition.defense,
+      transition.shield,
+      transition.kind === "upgrade" ? transition.level : level,
+    );
+  // 溢出盾按旧量程只收白段。升级先换等级，再整条换到新上限，避免把量程缩短演成回防。
+  const rescale =
+    before &&
+    (transition.kind === "upgrade" || (transition.kind === "shield" && before.unit < unit));
   const repaired =
-    before && (transition?.kind === "mend" || transition?.kind === "reinforce")
+    before && defense > before.value && transition?.kind === "mend"
       ? { x: fill.x + before.blue, width: blue - before.blue }
       : null;
-  const slide = (segment: "blue" | "white") =>
-    before &&
+  const slide = (x: number, width: number, endWidth = width) =>
     transition &&
     ({
-      "--bar-width": `${before[segment]}px`,
-      "--bar-x": `${fill.x + (segment === "white" ? before.blue : 0)}px`,
+      "--bar-width": `${width}px`,
+      "--bar-x": `${x}px`,
+      ...(rescale && { "--bar-end-width": `${endWidth}px` }),
       animationDuration: `${transition.duration}ms`,
     } as CSSProperties);
+  const ticks = Math.floor(Math.max(before ? before.value : defense, defense) / 5);
   return (
-    <g data-city-defense-bar data-defense={defense} pointerEvents="none">
+    <g
+      data-city-defense-bar
+      data-defense={defense}
+      data-rescale={rescale || undefined}
+      pointerEvents="none"
+    >
       <defs>
         <clipPath id={clipId}>
-          <rect {...fill} rx={2.1} />
+          <rect {...fill} rx={2} />
+        </clipPath>
+        <clipPath id={clipId + "-blue"}>
+          <rect {...fill} width={blue} style={before && slide(fill.x, before.blue)} />
         </clipPath>
       </defs>
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
-        <rect {...fill} style={slide("blue")} width={blue} fill={rgba(colors.defense)} />
+        <g clipPath={`url(#${clipId}-blue)`}>
+          <rect {...fill} fill={rgba(colors.defense)} />
+          {Array.from({ length: ticks }, (_, i) => {
+            const value = (i + 1) * 5;
+            const x = (step: number) => fill.x + value * step - 1.5;
+            return (
+              <rect
+                key={value}
+                x={x(unit)}
+                y={fill.y}
+                width={1.5}
+                height={fill.height * (value % 10 === 0 ? 0.61 : 0.29)}
+                fill={rgba(colors.ink, 0.8)}
+                style={before && slide(x(before.unit), 1.5)}
+              />
+            );
+          })}
+        </g>
         {repaired && (
           <g className="fx-city-repair">
             <rect
@@ -153,63 +207,58 @@ function CityDefensePaint({
         )}
         <rect
           {...fill}
-          style={slide("white")}
+          style={before && slide(fill.x + before.blue, before.white, shieldPoints * before.unit)}
           x={fill.x + blue}
           width={white}
           fill={rgba(colors.shield)}
         />
       </g>
-      {repaired && transition?.kind === "mend" && (
+      {repaired && (
         <g
           className="fx-city-sparks"
-          transform={`translate(${repaired.x + repaired.width / 2} ${CITY_PLAQUE.y - 5})`}
+          transform={`translate(${repaired.x + repaired.width / 2} ${fill.y - 5})`}
         >
           <path d="M0 -4L1 -1L4 0L1 1L0 4L-1 1L-4 0L-1 -1Z" />
           <circle cx="-7" cy="2" r="1.9" />
           <circle cx="6" cy="-2" r="1.8" />
         </g>
       )}
-      <CityDefenseReadout defense={defense} shieldPoints={shieldPoints} />
     </g>
   );
 }
 
-function CityDefenseReadout({ defense, shieldPoints }: { defense: number; shieldPoints: number }) {
-  const hasShield = shieldPoints > 0;
-  const defenseWidth = 4 + String(defense).length * 11;
-  const shieldWidth = hasShield ? 4 + String(shieldPoints).length * 11 : 0;
-  const dividerGap = hasShield ? 10 : 0;
-  const left = -(defenseWidth + dividerGap + shieldWidth) / 2;
-  const dividerX = left + defenseWidth + dividerGap / 2;
-  const { readoutY } = CITY_PLAQUE;
+function CityDefenseReadout({
+  defense,
+  shieldPoints,
+  width,
+}: {
+  defense: number;
+  shieldPoints: number;
+  width: number;
+}) {
+  const digits =
+    String(defense).length * 12 + (shieldPoints > 0 ? 16 + String(shieldPoints).length * 12 : 0);
   return (
-    <>
-      <text {...defenseNumberPaint} x={left + defenseWidth / 2}>
-        {defense}
-      </text>
-      {hasShield && (
+    <text
+      y={CITY_PLAQUE.readoutY}
+      dominantBaseline="central"
+      fontFamily="monospace"
+      fontSize={CITY_PLAQUE.readoutSize}
+      textLength={digits > width - 4 ? width - 4 : undefined}
+      lengthAdjust="spacingAndGlyphs"
+      fill={rgba(colors.ink)}
+      stroke={rgba(colors.readoutStroke, 0.9)}
+      strokeWidth={2}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+    >
+      {defense}
+      {shieldPoints > 0 && (
         <>
-          <rect
-            x={dividerX - 1.8}
-            y={readoutY - 6.2}
-            width={3.6}
-            height={12.4}
-            rx={1.5}
-            fill={rgba(colors.readoutStroke)}
-          />
-          <rect
-            x={dividerX - 0.9}
-            y={readoutY - 5.2}
-            width={1.8}
-            height={10.4}
-            rx={0.8}
-            fill={rgba(colors.divider)}
-          />
-          <text {...defenseNumberPaint} x={left + defenseWidth + dividerGap + shieldWidth / 2}>
-            {shieldPoints}
-          </text>
+          <tspan fontSize={16}>＋</tspan>
+          <tspan fontSize={19}>{shieldPoints}</tspan>
         </>
       )}
-    </>
+    </text>
   );
 }

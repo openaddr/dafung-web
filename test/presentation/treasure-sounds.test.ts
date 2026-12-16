@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
@@ -130,6 +131,17 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", handIndex: 1, targets: [1] });
   applySeatEventsForTest(resumed, engine, 1);
   expect(resumed.snapshot.lastExploration).toBeNull();
+  giveTreasure(engine, 0, []);
+  const history = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, MAP.board);
+  const explorations = history.groups
+    .flatMap((group) => group.actions)
+    .filter((action) => action.exploration !== null);
+  expect(explorations).toMatchObject([
+    {
+      source: { kind: "jinnang", cardId: "寻宝" },
+      exploration: { treasureCount: 1, outcome: { kind: "gained", die: 6, bonus: 1 } },
+    },
+  ]);
 });
 
 it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {

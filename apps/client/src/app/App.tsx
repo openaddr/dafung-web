@@ -23,6 +23,7 @@ import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { getAudio } from "@app/fx/audio";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
+import { useApplicationBack } from "@app/hooks/dialog-stack";
 import { returnHome } from "@app/screens/shared/return-home";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -78,6 +79,7 @@ export function App() {
   const preparing =
     gameId !== undefined && (firstPaint?.gameId !== gameId || startError !== undefined);
   const shownScreen = preparing ? previousScreen : screen;
+  useApplicationBack(screen !== "setup", preparing);
   const [soundOpen, setSoundOpen] = useState(false);
   if (shownScreen !== "setup" && soundOpen) setSoundOpen(false);
   const pushHint = useGameStore((s) => s.pushHint);
@@ -121,18 +123,30 @@ export function App() {
     [pushHint, setScreen],
   );
 
-  // ── 联机入口(对照旧 enterOnline):加载默认内置图为占位 → OnlineController → 大厅屏。
-  const handleOnline = useCallback(async () => {
-    try {
-      const mapId = await getDefaultMapId();
-      const map = await loadMapById(getMapSource(), mapId);
-      // LobbyApi 每次调用都从 server-base 取当前服务器地址，大厅可修改。
-      setController(new OnlineController(map, mapId));
-      setScreen("lobby");
-    } catch (err) {
-      pushHint(`进入联机失败:${(err as Error).message}`);
+  // 默认地图加载期间允许改选单机。离开首页后，迟到的结果不能覆盖新页面。
+  const [openingLobby, setOpeningLobby] = useState(false);
+  if (openingLobby && screen !== "setup") setOpeningLobby(false);
+  useEffect(() => {
+    if (!openingLobby) return;
+    let active = true;
+    async function openLobby() {
+      try {
+        const mapId = await getDefaultMapId();
+        const map = await loadMapById(getMapSource(), mapId);
+        if (!active) return;
+        setController(new OnlineController(map, mapId));
+        setScreen("lobby");
+      } catch (err) {
+        if (!active) return;
+        setOpeningLobby(false);
+        pushHint(`进入联机失败:${(err as Error).message}`);
+      }
     }
-  }, [pushHint, setScreen]);
+    void openLobby();
+    return () => {
+      active = false;
+    };
+  }, [openingLobby, pushHint, setScreen]);
 
   // 退出联机回设置屏:销毁 controller(关 WS)+ 清房间态,避免残留泄漏到单机局
   const handleExitLobby = returnHome;
@@ -176,17 +190,8 @@ export function App() {
 
   if (shownScreen === "lobby") {
     content = <LobbyScreen onExit={handleExitLobby} />;
-  } else if ((shownScreen === "setup" || shownScreen === "solo-setup") && !initialMapId) {
-    // 地图 id 未解析出(localStorage 无记忆且清单未回/失败)时不进依赖地图的屏:
-    // 首页/配置页的地图名都以它为入参,无值比给假默认更诚实。
-    content = (
-      <div className="relative h-full">
-        <p className="p-8 font-deco text-paper-dim">地图清单加载中…</p>
-        <HintBar hint={hint} level={hintLevel} />
-      </div>
-    );
-  } else if (shownScreen === "solo-setup" && initialMapId) {
-    // 单机配置页:首页「单机模式」进入;起兵走原 handleStart;地图由首页选定后传入
+  } else if (shownScreen === "solo-setup") {
+    // 冷启动时先开放设置，地图清单只影响选图和起兵。
     content = (
       <div className="relative h-full">
         <SoloSetupScreen
@@ -200,14 +205,14 @@ export function App() {
         <HintBar hint={hint} level={hintLevel} />
       </div>
     );
-  } else if (shownScreen === "setup" && initialMapId) {
+  } else if (shownScreen === "setup") {
     // 首页:三个模式入口(单机 / 联机 / 选图),对局配置在 solo-setup 次级页
     content = (
       <div className="relative h-full">
         <HomeScreen
           intro={homeIntro}
           onSolo={() => setScreen("solo-setup")}
-          onOnline={() => void handleOnline()}
+          onOnline={openingLobby ? undefined : () => setOpeningLobby(true)}
           soundOpen={soundOpen}
           onSoundOpenChange={setSoundOpen}
           initialMapId={initialMapId}
@@ -263,7 +268,7 @@ export function App() {
   return (
     <AudioProvider musicTracks={BACKGROUND_MUSIC_TRACKS}>
       <ConnectionFailureSound />
-      {initialMapId && (shownScreen === "setup" || shownScreen === "solo-setup") && (
+      {(shownScreen === "setup" || shownScreen === "solo-setup") && (
         <BackgroundMusic scene="home" active={!soundOpen} />
       )}
       {screens}

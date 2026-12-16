@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CapitalFlag, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import type { BoardLayout } from "@app/components/board/board-viewport";
-import { CITY_PLAQUE } from "@app/components/board/city-plaque-geometry";
+import { plaqueBottom, plaqueTransform } from "@app/components/board/city-plaque-geometry";
 import {
   CITY_ART_BOX,
   TILE_SCALE,
@@ -16,16 +16,20 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 import { CapitalLoss, CityCloseup, CityLevelChange } from "./CityCloseup";
 import { CityImpact } from "./CityStrikeMotion";
+import { FireEmbers } from "./FireWall";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 import "./city-strike.css";
 
 const HALF_WIDTH = 52;
-const BOTTOM = CITY_PLAQUE.readoutY + 13;
 
 /** 已公布的受击火源仍有描金，只有本席选城需要让出反馈。 */
 function selectingCity(state: CityScene["state"]) {
-  return state.isCityTarget || (state.isCityPicked && state.firePreview === null);
+  return (
+    state.showDefenseReadout ||
+    state.isCityTarget ||
+    (state.isCityPicked && state.firePreview === null)
+  );
 }
 
 /** 逐笔换读数，只有此局部视口在白、蓝段退让期间更新。 */
@@ -46,10 +50,12 @@ export function CityStrikeMark({
   const { strike, stage } = frame;
   const city = cities[strike.tileIndex];
   if (selectingCity(city.state) || (stage === "shield" && loss.shieldLoss === 0)) return null;
+  if (!layout.projection) return null;
+  const { plaque } = layout.projection;
   const center = layout.centers[strike.tileIndex];
   const { x, y } = center;
   const still = reduced || frame.aligned;
-  const capital = loss.origin !== "fortify" && loss.impact === "capitalBreached";
+  const capital = loss.beforeLevel !== undefined && loss.impact === "capitalBreached";
   const shade =
     focus &&
     !still &&
@@ -64,26 +70,33 @@ export function CityStrikeMark({
   const seal =
     owner && owner.ownerColorIndex !== null ? playerSealPaint(owner.ownerColorIndex) : null;
   const scale = TILE_SCALE;
-  const width = (HALF_WIDTH + (strike.cardId === "修缮" ? 4 : 0)) * scale;
+  const width =
+    Math.max(HALF_WIDTH, (plaque.width / 2 + (strike.cardId === "修缮" ? 9 : 3)) * plaque.scale) *
+    scale;
   const improveMs = CITY_STRIKE.improve(strike.cardId);
-  const restoreKind =
-    strike.cardId === "修缮" ? "mend" : strike.cardId === "增援" ? "reinforce" : "restore";
-  const transition: PlaqueTransition | undefined =
-    loss.origin === "fortify"
-      ? { kind: "fortify", shield: loss.beforeShield, duration: improveMs }
-      : stage === "shield" || stage === "defense" || stage === "restore"
-        ? {
-            kind: stage === "restore" ? restoreKind : "damage",
-            defense: loss.beforeDefense,
-            shield: stage === "shield" ? loss.beforeShield : loss.shield,
-            duration:
-              stage === "shield"
-                ? CITY_STRIKE.shield(strike.nearby)
-                : stage === "restore" && strike.cardId !== null
-                  ? improveMs
-                  : CITY_STRIKE.stoneMs,
-          }
-        : undefined;
+  let transition: PlaqueTransition | undefined;
+  if (loss.origin === "upgrade") {
+    transition = {
+      kind: "upgrade",
+      level: loss.beforeLevel,
+      defense: loss.beforeDefense,
+      shield: loss.beforeShield,
+      duration: CITY_STRIKE.stoneMs,
+    };
+  } else if (stage === "fortify" || stage === "expired" || stage === "shield") {
+    transition = {
+      kind: "shield",
+      shield: loss.beforeShield,
+      duration: stage === "fortify" ? improveMs : CITY_STRIKE.barMs,
+    };
+  } else if (loss.beforeLevel !== undefined && (stage === "defense" || stage === "restore")) {
+    transition = {
+      kind: strike.cardId === "修缮" ? "mend" : "defense",
+      defense: loss.beforeDefense,
+      shield: loss.shield,
+      duration: stage === "restore" && strike.cardId !== null ? improveMs : CITY_STRIKE.barMs,
+    };
+  }
   const style = {
     "--city-feedback": `${CITY_STRIKE.feedbackMs}ms`,
     "--city-improve": `${improveMs}ms`,
@@ -108,7 +121,11 @@ export function CityStrikeMark({
       {capital && shade && stage === "retained" && (
         <FxViewport box={capitalFlagBox(center)} className="fx-capital-retained" style={style}>
           <g transform={cityTransform(center)}>
-            <CapitalFlag level={loss.level} />
+            <CapitalFlag
+              level={loss.level}
+              tier={city.tier}
+              occupantCount={city.state.occupantCount}
+            />
           </g>
         </FxViewport>
       )}
@@ -133,24 +150,36 @@ export function CityStrikeMark({
           key={stage}
           className="fx-city-plaque"
           style={style}
-          box={{ x: x - width, y: y - 3 * scale, width: width * 2, height: (BOTTOM + 3) * scale }}
+          box={{
+            x: x - width,
+            y: y - 3 * scale,
+            width: width * 2,
+            height: (plaqueBottom(plaque.scale) + 3) * scale,
+          }}
         >
           <g transform={`translate(${x} ${y}) scale(${scale})`} data-stage={stage}>
             {(stage === "upgrade" || stage === "lowered") && (
               <CityPlinth state={city.state} highlight={null} />
             )}
-            <CityNamePlaque
-              state={city.state}
-              name={city.tile.name}
-              highlight={null}
-              transition={transition}
-            />
+            <g transform={plaqueTransform(plaque.scale)}>
+              <CityNamePlaque
+                state={city.state}
+                name={city.tile.name}
+                maxWidth={plaque.width}
+                highlight={null}
+                transition={transition}
+              />
+            </g>
           </g>
         </FxViewport>
       )}
-      {!still && (stage === "shield" || stage === "defense" || stage === "fortify") && (
-        <CityImpact strike={strike} centers={layout.centers} />
-      )}
+      {!still &&
+        (stage === "shield" || stage === "defense") &&
+        (loss.origin === "fireBlast" ? (
+          <FireEmbers {...center} />
+        ) : (
+          <CityImpact strike={strike} centers={layout.centers} />
+        ))}
       <div
         key={takeover || retained ? "owner" : "change"}
         className="fx-city-delta"
@@ -168,12 +197,18 @@ export function CityStrikeMark({
             {owner.ownerGuohao === null ? "无主" : owner.ownerGuohao}
           </span>
         )}
-        {loss.origin === "fortify" && <span className="text-paper">盾 +{loss.shieldGain}</span>}
+        {loss.origin === "fortify" && (
+          <span className="text-paper">盾 +{loss.shield - loss.beforeShield}</span>
+        )}
+        {loss.origin === "expired" && (
+          <span className="text-paper">盾到期 −{loss.beforeShield}</span>
+        )}
+        {loss.origin === "purify" && <span className="text-paper">熄火</span>}
         {!takeover && loss.shieldLoss > 0 && <span>盾 −{loss.shieldLoss}</span>}
         {!takeover && stage !== "shield" && loss.defenseLoss > 0 && (
           <span>防 −{loss.defenseLoss}</span>
         )}
-        {loss.origin !== "fortify" &&
+        {loss.beforeLevel !== undefined &&
           (stage === "paid" || stage === "rebuilt" || stage === "lowered") &&
           loss.level < loss.beforeLevel && (
             <span>

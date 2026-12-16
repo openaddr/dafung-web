@@ -3,19 +3,6 @@
   z-index: 2;
 }
 
-.match-skill-art-error {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding-inline: 2px;
-  background: var(--color-bg-deep);
-  color: var(--color-paper);
-  font: 11px / 1.2 var(--font-wenkai);
-  text-align: center;
-  text-wrap: balance;
-}
-
 .match-skill-cooldown-film {
   position: absolute;
   inset: 0;
@@ -33,16 +20,12 @@
 .match-skill-card-state {
   position: absolute;
   z-index: 2;
-  inset: auto 3px 17px auto;
+  inset: auto 3px calc(var(--card-legend) + 2px) auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
   pointer-events: none;
-}
-
-.match-skill-card[data-size="detail"] .match-skill-card-state {
-  inset-block-end: 23px;
 }
 
 .match-skill-card-state > span {

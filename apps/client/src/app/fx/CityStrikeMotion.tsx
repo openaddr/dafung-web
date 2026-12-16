@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { Theme, rgba } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { anchorPosition, type CityCenters } from "@app/components/board/board-viewport";
 import type { CityStrike } from "./city-strike";
@@ -123,44 +122,6 @@ export function CityStrikeApproach({
 
 /** 退盾和扣防之间保持同一件，整次命中只落一次。 */
 export function CityImpact({ strike, centers }: { strike: CityStrike; centers: CityCenters }) {
-  const { x, y } = centers[strike.tileIndex];
-  if (strike.cardId === "布防") {
-    const half = 63;
-    const top = y - 108;
-    const bottom = y + 34;
-    const shield = rgba(Theme.cityArt.nameplate.shield);
-    return (
-      <FxViewport
-        box={pathEffectBox(
-          [
-            { x: x - half, y: top },
-            { x: x + half, y: bottom },
-          ],
-          STROKE,
-        )}
-      >
-        <g
-          className="fx-city-ward"
-          style={{ animationDuration: `${CITY_STRIKE.improve(strike.cardId)}ms` }}
-        >
-          <path
-            d={`M${x} ${top}l${half} 20Q${x + half} ${y + 6} ${x} ${bottom}Q${x - half} ${y + 6} ${x - half} ${top + 20}Z`}
-            fill="var(--color-panel)"
-            fillOpacity={0.72}
-            stroke={shield}
-            strokeLinejoin="round"
-            strokeWidth={STROKE * 2}
-          />
-          <path
-            d={`M${x - 31} ${top + 52}l31 -13 31 13M${x} ${top + 39}v62`}
-            fill="none"
-            stroke={shield}
-            strokeWidth={STROKE}
-          />
-        </g>
-      </FxViewport>
-    );
-  }
   if (strike.cardId !== "投石" && strike.cardId !== "冲车") return null;
   const { gate, dx, dy } = gateOf(strike, centers);
   const duration = `${CITY_STRIKE.breachMs}ms`;

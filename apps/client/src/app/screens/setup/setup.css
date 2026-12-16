@@ -350,8 +350,26 @@
   }
 }
 
-/* 连三行也放不下时，只让手札和操作区一起滚，页头仍留在安全区。 */
+/* 小屏弹出键盘后，把返回键移到侧边，给国号和固定的起兵区留出两行。 */
 @container (height < 144px) {
+  .su-wrap {
+    grid-template-columns: var(--touch-target) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .su-header {
+    align-self: start;
+    grid-template-columns: var(--touch-target);
+  }
+
+  .su-title {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* 两行完整触区也放不下时，手札和操作区一起滚动。 */
+@container (height < 100px) {
   .su-card {
     display: block;
     overflow-y: auto;

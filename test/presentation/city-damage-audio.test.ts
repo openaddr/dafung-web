@@ -948,11 +948,13 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   }
   finishTurn();
   finishTurn();
-  giveJinnang(engine, 2, ["布防", "布防"]);
+  const other = board.at(jinyangIndex + 2);
+  grantProperty(engine, 2, other.propertyId, 1);
+  giveJinnang(engine, 2, ["布防", "布防", "布防"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
-  for (let i = 0; i < 2; i++) {
+  for (const tile of [neighbor, neighbor, other]) {
     engine.submitCommand({ type: "useJinnang", cardId: "布防" });
-    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [neighbor.index] });
+    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile.index] });
   }
   finishTurn();
   answerRoundSkillDraft(engine);
@@ -1012,7 +1014,32 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   });
 
   finishTurn();
-  const expiry = (await play(engine)).filter((call) => call.op === "citySettlement").at(-1);
+  const expired = await play(engine);
+  const expiry = expired.filter((call) => call.op === "citySettlement").at(-1);
+  expect(
+    expired.filter(
+      (call) => call.op === "siege" || (call.op === "sound" && citySounds.has(call.event)),
+    ),
+  ).toMatchObject([
+    {
+      op: "siege",
+      frame: {
+        stage: "expired",
+        group: {
+          cities: [
+            {
+              strike: { tileIndex: neighbor.index },
+              loss: { beforeShield: 10, shield: 0, shieldLoss: 0, defenseLoss: 0 },
+            },
+            {
+              strike: { tileIndex: other.index },
+              loss: { beforeShield: 6, shield: 0, shieldLoss: 0, defenseLoss: 0 },
+            },
+          ],
+        },
+      },
+    },
+  ]);
   expect(expiry?.readout).toContainEqual(
     expect.objectContaining({ kind: "notice", text: `「${neighbor.name}」护盾到期，清除 10 点` }),
   );
@@ -1041,6 +1068,7 @@ it("破产使城池回到无主并播放倒旗演出", async () => {
   expect(
     calls.filter(
       (call) =>
+        call.op === "siege" ||
         call.op === "announceTile" ||
         call.op === "bankruptCeremony" ||
         (call.op === "sound" && citySounds.has(call.event)),

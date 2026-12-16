@@ -46,3 +46,24 @@ it("洛阳出手、宛城为无主火源时，首张即为全链让出魏棋和�
   occupied.push({ left: 60, top: 103, width: 40, height: 40 });
   expect(publicCardPlacement(table, stack, { bounds, cities, occupied })).toBeNull();
 });
+
+it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链让到右翼", () => {
+  const shot: JinnangPublicCards = {
+    ...table,
+    root: { seat: 0, cardId: "投石" },
+    targets: { kind: "city", ids: [5] },
+  };
+  const board = {
+    bounds: { left: 82, top: 0, width: 340, height: 320 },
+    cities: new Map([
+      [0, { left: 90, top: 8, width: 50, height: 68 }],
+      [5, { left: 364, top: 8, width: 50, height: 68 }],
+    ]),
+    occupied: [{ left: 232, top: 248, width: 40, height: 40 }],
+  };
+  const stack = { width: publicCardStack(shot, 1).width * 54, height: 84 };
+  expect(publicCardPlacement(shot, stack, board)).toBeNull();
+  expect(publicCardPlacement(shot, stack, { ...board, occupied: [] })?.edge).toBe("bottom");
+  board.cities.set(5, { left: 364, top: 244, width: 50, height: 68 });
+  expect(publicCardPlacement(shot, stack, board)?.edge).toBe("top");
+});

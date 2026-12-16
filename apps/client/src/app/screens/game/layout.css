@@ -1,124 +1,115 @@
-/* 顶栏跨两列。安全区由屏根下发，左侧取景和右栏正文分别测量。 */
+/* 左右翼从同一安全宽度取值。画布、输入层和演出宿主直接使用中列矩形。 */
 .game-layout {
-  --match-header-height: 52px;
-  /* 百分比取扣过安全区的网格内宽。标准档保住五张常态牌一排，
-     再让出 32px 时两图已受取景高度限制。极窄窗口才收小右栏下限。 */
-  --match-panel-min: clamp(205px, 40%, 246px);
-  --match-board-height: calc(
-    100dvh - var(--match-header-height) - var(--safe-top) - var(--safe-bottom)
-  );
-  --match-announce-height: clamp(48px, calc(var(--match-board-height) * 0.155), 62px);
   position: relative;
   display: grid;
-  grid-template:
-    var(--match-header-height) minmax(0, 1fr)
-    / minmax(0, 1fr) clamp(var(--match-panel-min), 34%, 284px);
+  grid-template: minmax(0, 1fr) / var(--seat-rail-width) minmax(0, 1fr) clamp(218px, 29.4%, 276px);
   inline-size: 100%;
   block-size: 100%;
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   overflow: hidden;
-  background: var(--color-panel);
+  background: var(--match-board-art) center / cover var(--color-panel);
   color: var(--color-paper);
 }
 
 .game-layout .board-area {
   position: relative;
-  min-width: 0;
-  min-height: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow: hidden;
 }
 
-.game-layout .topbar {
+/* 扩展两翼材质到屏边。轮次只读，可占可见的手势区；触区始终在安全矩形内。 */
+.seat-wing {
+  --round-space: calc(var(--seat-bottom) - var(--safe-bottom));
   position: relative;
-  z-index: 6;
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: clamp(4px, 0.9vw, 8px);
-  padding-inline: clamp(5px, 1vw, 10px);
-  border-bottom: 1px solid var(--color-gold-wash);
-  background: color-mix(in srgb, var(--color-paper) 91%, var(--color-paper-dim));
-  color: var(--color-panel);
-}
-
-.game-layout .topbtns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.game-layout .tbtn {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: calc(var(--touch-target) + 2px);
-  height: calc(var(--touch-target) + 2px);
-  border-radius: 6px;
-  padding: 0;
-  color: var(--color-paper);
   isolation: isolate;
-  touch-action: manipulation;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin-inline-start: calc(-1 * var(--safe-left));
+  padding: 0 0 var(--round-space) var(--safe-left);
 }
 
-.game-layout .tbtn::before {
+.seat-wing::before {
   content: "";
   position: absolute;
-  inset: 3px;
   z-index: -1;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 6px;
-  background: linear-gradient(var(--color-panel-hi), var(--color-panel));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-panel) 26%, transparent);
+  inset: calc(-1 * var(--safe-top)) 0 calc(-1 * var(--safe-bottom));
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-bg-deep),
+      color-mix(in srgb, var(--color-panel) 88%, transparent)
+    ),
+    var(--match-table-art) center / cover;
+  box-shadow: inset -2px 0 var(--color-match-wood-rim);
 }
 
-.game-layout .tbtn:is(:active, [aria-expanded="true"])::before {
-  border-color: var(--color-gold-deep);
-  background: var(--color-lacquer);
-}
-
-.game-layout .tbtn:disabled {
-  opacity: 0.5;
-}
-
-.game-layout .tbtn:focus-visible,
-.game-layout .seat-target:focus-visible {
-  outline: 2px dashed var(--color-gold-wash);
-  outline-offset: -2px;
-}
-
-.match-goal {
-  display: grid;
-  justify-items: end;
-  align-content: center;
-  min-height: var(--touch-primary);
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid color-mix(in srgb, var(--color-gold-wash) 58%, transparent);
-  color: var(--color-panel);
-  white-space: nowrap;
-  font-family: var(--font-wenkai);
+.match-round {
+  position: absolute;
+  inset: auto 0 calc(var(--visible-bottom) - var(--safe-bottom)) var(--safe-left);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  block-size: calc(var(--seat-bottom) - var(--visible-bottom));
+  border-block-start: 1px solid var(--color-gold-wash);
+  color: var(--color-gold);
+  font: 14px/1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
-.match-round,
-.match-goal-value {
-  font-size: 11px;
-  line-height: 1.1;
-}
-
-.match-goal-value strong {
-  font-size: clamp(13px, 1.8vw, 16px);
+.match-round::before,
+.match-round::after {
+  content: "";
+  inline-size: 5px;
+  block-size: 5px;
+  border: 1px solid var(--color-gold-wash);
+  rotate: 45deg;
 }
 
 .game-layout .seat-rail {
+  --visible-seats: var(--seat-count);
+  block-size: 100%;
   display: grid;
-  grid-template-columns: repeat(var(--seat-count), minmax(auto, 1fr));
-  gap: 1px;
-  overflow-x: auto;
+  grid-template: repeat(
+      var(--seat-count),
+      max(var(--touch-target), 100% / var(--visible-seats))
+    ) / minmax(0, 1fr);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  overflow-anchor: none;
+  touch-action: pan-y;
   scrollbar-width: none;
-  margin: 0;
+  margin: 0 0 0 var(--left-tools-overlap);
   padding: 0;
   list-style: none;
+}
+
+.seat-scroll-gauge {
+  position: absolute;
+  inset: 0 0 var(--round-space) auto;
+  width: 2px;
+  z-index: 4;
+  background: var(--color-bg-deep);
+  pointer-events: none;
+}
+
+.seat-wing[data-full-height] .seat-rail {
+  block-size: calc(100% + var(--round-space));
+}
+
+.seat-wing[data-full-height] .seat-scroll-gauge {
+  inset-block-end: 0;
+}
+
+.seat-scroll-gauge::before {
+  content: "";
+  position: absolute;
+  inset: clamp(0%, calc(var(--progress) * 62%), 62%) 0 auto;
+  height: 38%;
+  background: var(--color-gold);
 }
 
 .game-layout .seat {
@@ -127,27 +118,21 @@
   display: grid;
   align-content: center;
   justify-items: stretch;
-  gap: 1px;
-  /* 文楷数字每位占 0.6em。余额至少 11px，实收另留正负号和单位。 */
-  min-width: max(
-    50px,
-    calc(var(--cash-digits) * 6.6px + 6px),
-    calc(var(--receipt-digits) * 6px + 24px)
+  min-block-size: var(--touch-target);
+  scroll-snap-align: start;
+  background-image: linear-gradient(
+    transparent calc(100% - 1px),
+    color-mix(in srgb, var(--color-gold-wash) 52%, transparent) 0
   );
-  min-height: 50px;
-  padding: 0 1px;
-  border: 1px solid transparent;
-  border-radius: 4px;
   font-family: var(--font-wenkai);
 }
 
-.game-layout .seat + .seat {
-  border-inline-start-color: color-mix(in srgb, var(--color-gold-wash) 30%, transparent);
-}
-
 .game-layout .seat.active {
-  border-color: var(--pc);
-  background: color-mix(in srgb, var(--pc) 16%, var(--color-paper));
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--color-gold-wash) 50%, transparent),
+    transparent
+  );
 }
 
 .game-layout .seat.bankrupt {
@@ -170,26 +155,18 @@
 }
 
 .game-layout .seat-readout {
+  --seal-width: clamp(22px, 28cqi, 32px);
+  --tally-gap: clamp(3px, 7cqi, 8px);
+  grid-area: 1 / 1;
   display: grid;
   grid-template:
     "seal cash" auto
-    "counts counts" auto / auto 1fr;
+    "seal counts" auto / var(--seal-width) minmax(0, max-content);
   align-items: center;
-  gap: 1px 3px;
-  padding-inline: clamp(0px, 10cqi - 6px, 5px);
-}
-
-/* 按实际格宽排版。密集时给现金整行，城数和手牌数排到印章旁。 */
-@container (width < 55px) {
-  .game-layout .seat-readout {
-    grid-template-areas: "seal counts" "cash cash";
-  }
-}
-@container (width < 110px) {
-  .game-layout .seat-readout[data-long-cash] {
-    grid-template-areas: "seal counts" "cash cash";
-    padding-inline: 0;
-  }
+  justify-content: center;
+  gap: 2px var(--tally-gap);
+  padding-inline: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .game-layout .seat .pseal {
@@ -197,19 +174,25 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: clamp(16px, 25cqi, 20px);
-  height: 18px;
-  border-radius: 3px;
-  border: 1px solid var(--pc);
-  background: var(--pc);
+  width: var(--seal-width);
+  height: calc(var(--seal-width) + 2px);
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--pc) 68%, var(--color-paper));
+  background:
+    linear-gradient(125deg, color-mix(in srgb, var(--color-paper) 18%, transparent), transparent),
+    var(--pc);
   color: var(--pc-seal);
-  font: clamp(12px, 20cqi, 14px) / 1 var(--font-title);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-paper) 22%, transparent),
+    var(--ink-shadow-sm);
+  font: clamp(16px, 21cqi, 21px) / 1 var(--font-brush);
 }
 
 .game-layout .seat.self .pseal {
   box-shadow:
-    0 0 0 1px var(--color-paper),
-    0 0 0 2px var(--pc);
+    0 0 0 1px var(--color-panel),
+    0 0 0 2px var(--color-gold),
+    0 0 6px var(--color-gold-wash);
 }
 
 .game-layout .seat .hosted {
@@ -228,32 +211,78 @@
 .game-layout .seat .cash {
   grid-area: cash;
   white-space: nowrap;
-  text-align: end;
-  font-size: clamp(11px, 20cqi, 14px);
-  line-height: 1;
+  text-align: center;
+  font: 400 clamp(13px, 15cqi, 16px) / 1.04 system-ui;
   font-variant-numeric: tabular-nums;
 }
 
 .game-layout .seat [data-long-cash] .cash {
-  font-size: min(clamp(11px, 20cqi, 14px), calc((100cqi - 1px) / (0.6 * var(--cash-digits))));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(
+    11px,
+    calc((100cqi - 8px - var(--seal-width) - var(--tally-gap)) / (0.62 * var(--cash-digits))),
+    15px
+  );
 }
 
 .game-layout .seat .seat-counts {
   grid-area: counts;
   display: flex;
-  flex-wrap: wrap;
+  gap: 4px;
   justify-content: space-between;
-  font-variant-numeric: tabular-nums;
+  color: var(--color-paper-dim);
 }
 
 .game-layout .seat .ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   white-space: nowrap;
-  font-size: clamp(10px, 15cqi, 12px);
-  line-height: 1;
+  font: 400 11px / 1 system-ui;
+  font-variant-numeric: tabular-nums;
 }
 
-.game-layout .seat .ai-tag {
-  font-style: normal;
+.game-layout .seat .ai svg {
+  width: clamp(9px, 11cqi, 11px);
+  height: 11px;
+}
+
+@container (width < 84px) {
+  .game-layout .seat-readout {
+    --seal-width: 22px;
+    --tally-gap: 3px;
+    padding-inline: 3px;
+  }
+  .game-layout .seat .seat-counts {
+    gap: 1px;
+  }
+  .game-layout .seat .ai {
+    gap: 0;
+  }
+}
+
+/* 现金与城牌都保留，短时增量占独立一行。 */
+.game-layout .seat:has(.seat-income, .game-cash-float, .seat-passive) .seat-readout {
+  row-gap: 1px;
+}
+.game-layout
+  .seat:has(.seat-income, .game-cash-float, .seat-passive)
+  .seat-readout:not([data-long-cash])
+  .cash {
+  font-size: 12px;
+}
+.game-layout .seat:has(.seat-income, .game-cash-float, .seat-passive) .pseal {
+  height: 23px;
+  font-size: 16px;
+}
+
+/* 联机重名带方位前缀，保留两个字的完整印文。 */
+.game-layout .seat .seat-readout .pseal[data-long],
+.game-layout .match-actor[data-long] {
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -272,7 +301,6 @@
 .game-layout :is(.seat-income, .game-cash-float) {
   grid-area: 2 / 1;
   border-radius: 2px;
-  background: var(--color-bg-deep);
   font-size: min(11px, calc(100cqi / (2 + 0.6 * var(--receipt-digits))));
   word-spacing: -0.2em;
   line-height: 12px;
@@ -299,18 +327,6 @@
 .game-layout .seat:has(.seat-passive) {
   row-gap: 0;
 }
-@container (width < 64px) {
-  .game-layout .seat:has(.seat-passive) .seat-readout {
-    row-gap: 0;
-  }
-  .game-layout .seat:has(.seat-passive) .ai {
-    line-height: 9px;
-  }
-  .game-layout .seat:has(.seat-passive) .cash {
-    font-size: 11px;
-  }
-}
-
 .game-layout .seat-target {
   position: absolute;
   inset: 0;
@@ -319,13 +335,7 @@
   border-radius: inherit;
   background: transparent;
   padding: 0;
-  touch-action: manipulation;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .game-layout .tbtn .war-unread-dot {
-    animation: none;
-  }
+  touch-action: pan-y;
 }
 
 /* ── G-3/16/21 等待状态条(WaitingBar.tsx)的 waiting-dots:原宿主 panels.css 随侧栏
@@ -352,68 +362,5 @@
   }
   to {
     opacity: 0;
-  }
-}
-
-/* 设置上的战报未读使用静态金点。 */
-.game-layout .tbtn .war-unread-dot {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-gold);
-  box-shadow:
-    0 0 0 1px var(--color-lacquer-gold),
-    0 0 4px color-mix(in srgb, var(--color-gold) 60%, transparent);
-}
-
-/* ── C 竖屏手机「请横屏」提示层(#276 纠偏定案:移动端只做横屏形态,
-   竖屏不做游戏布局)── 常驻 DOM(RotateHintOverlay,GameScreen 挂),显隐全在
-   CSS:竖屏 + 窄幅 + 粗指针时全屏接管挡住对局。漆木渐变/漆金字同 .dash 既有族(#510 收口 token)。 */
-.game-layout .rotate-hint {
-  display: none;
-}
-@media (orientation: portrait) and (max-width: 700px) and (pointer: coarse) {
-  .game-layout .rotate-hint {
-    display: flex;
-    position: absolute;
-    inset: 0;
-    z-index: 60; /* 压过动作条 z-7 与战报抽屉 z-50:竖屏下对局整体不可交互 */
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 16px;
-    background: linear-gradient(
-      180deg,
-      var(--color-panel-hi),
-      var(--color-lacquer) 60%,
-      var(--color-paper-lo)
-    );
-    color: var(--color-lacquer-gold);
-    font-family: var(--font-brush);
-    font-size: 21px;
-    letter-spacing: 0.25em;
-    text-indent: 0.25em;
-    pointer-events: auto;
-  }
-  .game-layout .rotate-hint svg {
-    width: 56px;
-    height: 56px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .game-layout .rotate-hint svg {
-    animation: rotate-hint-turn 2.6s ease-in-out infinite;
-  }
-}
-@keyframes rotate-hint-turn {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  50% {
-    transform: rotate(90deg);
   }
 }

@@ -265,7 +265,10 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
       min: 1,
       max: 1,
       available: expect.arrayContaining([
-        expect.objectContaining({ id: source.index, label: `${source.name}(无主,作火源自身免伤)` }),
+        expect.objectContaining({
+          id: source.index,
+          label: `${source.name}（无主，可作目标，本城免伤）`,
+        }),
       ]),
     });
     expect(actor.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });

@@ -35,6 +35,31 @@
   --settings-panel-width: 380px;
 }
 
+.jinnang-piles {
+  --settings-panel-width: 540px;
+}
+
+.jinnang-discard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 10px 3px;
+}
+
+.jinnang-discard > button {
+  border-radius: 4px;
+}
+
+.jinnang-discard > .seal-empty {
+  margin: 16px auto;
+}
+
+.jinnang-piles [role="status"] {
+  margin: 6px 0;
+  color: var(--color-gold);
+  font-size: 14px;
+}
+
 [data-current-diagnostics] {
   --settings-panel-width: 520px;
 }
@@ -88,6 +113,13 @@
 
 .settings-action:active {
   background: var(--color-panel-hi);
+}
+
+.settings-summary {
+  margin-inline-start: auto;
+  color: var(--color-paper-dim);
+  font: 14px/1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-action:focus-visible {

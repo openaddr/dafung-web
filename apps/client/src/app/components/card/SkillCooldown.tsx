@@ -4,19 +4,17 @@ import "./skill-cooldown.css";
 export function SkillCooldown({
   period,
   remaining,
-  id,
 }: {
   period: number | undefined;
   remaining?: number;
-  id?: string;
 }) {
-  if (period === undefined) return null;
+  if (period === undefined || period === 0) return null;
   return (
-    <span id={id} className="skill-cooldown">
-      <span>
-        冷却周期 <span className="skill-cooldown-value">{period} 轮</span>
-      </span>
-      {remaining !== undefined && remaining > 0 && <span>冷却剩 {remaining} 轮</span>}
+    <span className="skill-cooldown">
+      <span>· 冷却周期 {period} 轮</span>
+      {remaining !== undefined && remaining > 0 && (
+        <span className="skill-cooldown-left">冷却剩 {remaining} 轮</span>
+      )}
     </span>
   );
 }

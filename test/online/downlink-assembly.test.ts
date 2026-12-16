@@ -10,7 +10,7 @@
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
-import { RecentBroadcast } from "@app/fx/recent-broadcast";
+import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { unownedRoute } from "../city-route";
@@ -262,7 +262,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const replicas = beforeAnswer.map(hydrateSeatReplica);
       const broadcasts = replicas.map(({ snapshot }) => {
         const broadcast = new RecentBroadcast();
-        broadcast.calibrate(snapshot, engine.board, false);
+        broadcast.calibrate(snapshot, engine.board);
         return broadcast;
       });
       const logCursor = assembleDownlinkShot(room, online, 0, [], true).logCursor;
@@ -275,8 +275,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
           const batch: EventBatchMsg = JSON.parse(shot.events!);
           expect(batch.events).toMatchObject([{ kind: "reactionAnswered", ...answer }]);
           applySeatEventBatch(replica, batch);
+          const announced = broadcasts[seat].store.getState();
           broadcasts[seat].accept({ ...replica.snapshot, board: engine.board }, batch.events);
-          expect(broadcasts[seat].store.getState()).toEqual([]);
+          expect(broadcasts[seat].store.getState()).toBe(announced);
           expect(snapshot.decisionPoint).toBeNull();
         } else {
           expect(shot.events).toBeNull();
@@ -329,6 +330,19 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const { message } = assembleGameLogDelta(engine, first.next, 1);
       expect(message?.offset).toBe(beforeAnswer[0].logCount);
       expect(message?.lines).toEqual(summary(0).log.slice(beforeAnswer[0].logCount));
+      for (const seat of [0, 1, 2]) {
+        const rejoined = hydrateSeatReplica(summary(seat));
+        expect(JSON.stringify(rejoined.snapshot.log)).not.toMatch(
+          /handIndex|queriedBySeat|cardIds|reactionRespond/,
+        );
+        const { groups } = readBroadcastHistory(rejoined.snapshot, engine.board);
+        expect(
+          groups
+            .flatMap((group) => group.actions)
+            .flatMap((action) => action.receipts)
+            .filter((row) => row.kind === "notice" && row.response?.kind === "played"),
+        ).toMatchObject([{ seat: 1, response: { cardId: "识破诡计" } }]);
+      }
       expect(JSON.stringify(message)).not.toMatch(
         /respondReaction|reactionRespond|reactionCounterReturn/,
       );
@@ -431,6 +445,18 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect(appendSeatReplicaLog(replica, log)).not.toBeNull();
         expect(appendSeatReplicaLog(replica, log)).toBeNull();
         expect(replica.snapshot.log).toEqual(summary(seat).log);
+        const trades = readBroadcastHistory(replica.snapshot, engine.board)
+          .groups.flatMap((group) => group.actions)
+          .filter((action) => action.source.kind === "trade");
+        expect(trades).toMatchObject([
+          {
+            receipts: [
+              { kind: "notice", figure: { kind: "money", amount: 400 } },
+              { kind: "trade", treasure: { id: offered.id }, price: 400 },
+              { kind: "bankruptcy", amountPaid: 400, cashAfter: 0 },
+            ],
+          },
+        ]);
         if (seat === seller) {
           applySeatEventBatch(rejoined, frame);
           expect(rejoined.snapshot.players).toEqual(replica.snapshot.players);

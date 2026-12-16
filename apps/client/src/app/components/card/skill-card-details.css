@@ -5,11 +5,14 @@
   gap: 12px;
 }
 
+.skill-card-details[data-text-only] {
+  display: block;
+}
+
 .skill-card-details-copy {
   display: grid;
-  justify-items: start;
   gap: 6px;
-  font: 15px / 1.55 var(--font-wenkai);
+  font: 15px / 1.45 var(--font-wenkai);
   overflow-wrap: anywhere;
 }
 
@@ -17,29 +20,16 @@
   margin: 0;
 }
 
-.skill-card-details-fields {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  color: var(--color-paper-dim);
-  font-size: 13px;
-}
-
-.skill-card-details-fields > div {
+.skill-card-details-attributes {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
-}
-
-.skill-card-details-fields dt {
+  gap: 2px 5px;
+  font-size: 14px;
   color: var(--color-gold);
-  white-space: nowrap;
-}
-
-.skill-card-details-fields dd {
-  margin: 0;
 }
 
 .skill-card-details-unavailable {
   color: var(--color-paper-dim);
+  font-size: 13px;
 }

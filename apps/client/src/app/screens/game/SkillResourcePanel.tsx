@@ -46,6 +46,8 @@ function activeSkillOffer(
   if (option === undefined) throw new Error(`出牌窗缺少技能选项 ${skill.id}`);
   if (!option.available) {
     if (option.reason === undefined) throw new Error(`选项 ${option.id} 缺少不可用原因`);
+    // 持有牌和读屏名已标出剩余轮数，避免再读一遍冷却原因。
+    if (option.skillCooldownLeft !== undefined && option.skillCooldownLeft > 0) return null;
     return { unavailableReason: option.reason };
   }
   if (!play.canSelect) return { unavailableReason: "本座此刻不能操作" };
@@ -95,6 +97,7 @@ export function SkillResourcePanel({
 }) {
   const visible = !hidden && !inert;
   const [readingId, setReadingId] = useState<string>();
+  const [readingLost, setReadingLost] = useState(false);
   const [inspection, setInspection] = useState<{
     skillId: string;
     origin: SkillCardReadingOrigin;
@@ -109,8 +112,14 @@ export function SkillResourcePanel({
   const passiveCards = cards.filter(({ card }) => !isActiveSkill(card.skill));
   const reading = cards.find(({ card }) => card.skill.id === readingId);
   const inspected = cards.find(({ card }) => card.skill.id === inspection?.skillId);
-  if (readingId !== undefined && reading === undefined) setReadingId(undefined);
-  if (inspection !== null && inspected === undefined) setInspection(null);
+  if (
+    (readingId !== undefined && reading === undefined) ||
+    (inspection !== null && inspected === undefined)
+  ) {
+    setReadingId(undefined);
+    setInspection(null);
+    setReadingLost(true);
+  }
   const showingReading = reading !== undefined;
   const back = () => setReadingId(undefined);
   useDialogStackSlot(showingReading && visible, false, back);
@@ -132,6 +141,11 @@ export function SkillResourcePanel({
   return (
     <>
       <section className="skill-resource-panel" aria-label="技能" hidden={hidden} inert={inert}>
+        {readingLost && (
+          <p className="skill-resource-lost" role="status">
+            已不再持有原先查阅的技能
+          </p>
+        )}
         {heldSkills.length === 0 && (
           <div className="skill-resource-empty">
             <p>暂无技能</p>
@@ -146,11 +160,13 @@ export function SkillResourcePanel({
               <section className="skill-card-row" key={category} aria-label={category}>
                 {group.map(({ card, offer }) => {
                   const { skill } = card;
-                  const inspect = (trigger: HTMLElement) =>
+                  const inspect = (trigger: HTMLElement) => {
+                    setReadingLost(false);
                     setInspection({
                       skillId: skill.id,
                       origin: captureSkillCardReadingOrigin(trigger, { includeMatchPanel: true }),
                     });
+                  };
                   return (
                     <SkillCardButton
                       {...card}
@@ -164,6 +180,7 @@ export function SkillResourcePanel({
                         readOnly
                           ? inspect
                           : (trigger) => {
+                              setReadingLost(false);
                               shelfReturn.current = {
                                 ...captureSkillCardReadingOrigin(trigger, {
                                   includeMatchPanel: true,

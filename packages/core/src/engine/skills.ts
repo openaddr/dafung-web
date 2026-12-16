@@ -82,7 +82,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "jixing",
     name: "疾行",
-    desc: "你的行军步数加 1。",
+    desc: "每次行军掷骰前，你的行军步数加 1。",
     when: "BeforeMarch",
     stage: "during",
     effect: "moveBonus",
@@ -92,7 +92,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yuli",
     name: "渔利",
-    desc: "每轮首次有其他玩家实际失去银子时，你获得 20 两。",
+    desc: "每轮首次有其他玩家实际失去银子时，你获得 20 两。主动花费银两不触发。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
@@ -103,7 +103,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "zhijin",
     name: "掷金",
-    desc: "任一玩家行军掷出 6 点时，你获得 20 两。",
+    desc: "任一玩家行军掷出 6 点时，你获得 20 两。只看骰点，不计步数加成。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
@@ -123,7 +123,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "其他玩家经过一座你的城池时，你获得 20 两。",
+    desc: "其他玩家行军途中每经过一座你的城池并继续前进，你获得 20 两。停在城中不触发。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -134,7 +134,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "其他玩家使用锦囊指向你或你名下城池时，你获得 10 两。",
+    desc: "其他玩家打出锦囊指向你或你名下的城池时，你立即获得 10 两。每张只触发一次，即使锦囊随后被识破。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -145,7 +145,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "suifeng",
     name: "岁俸",
-    desc: "每个回合开始时，你获得 2 两。",
+    desc: "每个回合开始时，你获得 2 两。其他玩家的回合和额外回合也算。",
     when: "TurnStart",
     stage: "during",
     effect: "gainCash",
@@ -156,7 +156,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yingzi",
     name: "英姿",
-    desc: "你的骰子增加一面，新增点数为原最大点数加 1。",
+    desc: "此技常驻。你在行军、拼点和探宝时改掷七面骰，可掷出 1 至 7 点。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
   {
@@ -164,7 +164,7 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "对 5 格内一座敌城造成 10 点火焰伤害，并施加燃烧。",
+    desc: "你的出牌阶段，可免费对 5 格内的一座敌城造成 10 点火焰伤害。若该城在原等级仍有防御，施加燃烧。火攻无法被识破。",
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },

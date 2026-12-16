@@ -69,8 +69,10 @@
 .pile-modal .pile-seal {
   display: inline-grid;
   place-items: center;
-  width: 21px;
+  min-width: 21px;
   height: 21px;
+  padding-inline: 0.2em;
+  white-space: nowrap;
   margin-left: 6px;
   vertical-align: 3px;
   font-size: 13px;
