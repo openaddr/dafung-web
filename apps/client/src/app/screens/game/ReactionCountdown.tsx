@@ -78,11 +78,13 @@ export function ReactionEntry({
   subject,
   deadlineAt,
   durationMs,
+  expired,
   locked,
   onPress,
 }: ReactionTiming & {
   actor: string;
   subject: string;
+  expired: boolean;
   locked: boolean;
   onPress: () => void;
 }) {
@@ -92,13 +94,14 @@ export function ReactionEntry({
       type="button"
       className="reaction-entry"
       data-testid={TESTIDS.reactionEntry}
-      aria-label={`打开响应窗，${actor}，${subject}`}
+      aria-label={`${expired ? "应答已截止" : "打开响应窗"}，${actor}，${subject}`}
       aria-describedby={countdown}
       disabled={locked}
       onClick={onPress}
     >
-      <span className="reaction-entry-short">应答</span>
-      <span className="reaction-entry-actor">{actor}</span>
+      <span className="reaction-entry-actor">
+        {actor} · {expired ? "已截止" : "应答"}
+      </span>
       <span className="reaction-entry-subject">{subject}</span>
       <ReactionCountdown id={countdown} deadlineAt={deadlineAt} durationMs={durationMs} />
     </Button>

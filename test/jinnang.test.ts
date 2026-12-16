@@ -549,7 +549,7 @@ describe("锦囊目标段(T3)", () => {
     const unowned = opts.find(
       (o) => o.targetPropertyId != null && e.findOwner(o.targetPropertyId) == null,
     );
-    expect(unowned?.label).toContain("(无主,作火源自身免伤)");
+    expect(unowned?.label).toContain("（无主，可作目标，本城免伤）");
     const owned = opts.find(
       (o) => o.targetPropertyId != null && e.findOwner(o.targetPropertyId) != null,
     );

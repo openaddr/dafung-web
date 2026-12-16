@@ -9,22 +9,100 @@ const { width, height }: { width: number; height: number } = MOBILE_VIEWPORTS.st
 function landscape(density: number) {
   const right = width * density;
   const bottom = height * density;
+  const hidden = { visible: false, top: 0, right: 0, bottom: 0, left: 0 };
   return {
+    generation: 0,
     density,
-    safe: { left: 0, top: 24 * density, right: right - 48 * density, bottom },
+    display: { width: right, height: bottom, rotation: 0, multiWindow: false },
+    fontScale: 1,
+    root: { left: 0, top: 0, right, bottom },
+    status: { ...hidden, visible: true, top: 24 * density },
+    navigation: { ...hidden, visible: true, right: 48 * density },
+    caption: hidden,
+    gestures: { ...hidden, visible: true, right: 48 * density },
+    cutout: {
+      ...hidden,
+      rects: [] as Array<{ left: number; top: number; right: number; bottom: number }>,
+      waterfallLeft: 0,
+    },
+    ime: { ...hidden },
     view: { left: 0, top: 0, right, bottom },
   };
 }
 
+it("横屏两种密度下手势区只留一次，隐藏的系统栏不继续占用触区", async () => {
+  ensureHappyDom();
+  try {
+    for (const density of [1.5, 3]) {
+      const screen = landscape(density);
+      screen.navigation.right = 0;
+      screen.navigation.bottom = 24 * density;
+      screen.gestures = {
+        visible: true,
+        left: 18 * density,
+        right: 18 * density,
+        top: 0,
+        bottom: 30 * density,
+      };
+      const host = webView(density, () => JSON.stringify(screen));
+      installAndroidSafeArea(host);
+      const margins = () =>
+        ["top", "right", "bottom", "left"].map((edge) =>
+          document.documentElement.style.getPropertyValue(`--safe-${edge}`),
+        );
+      expect(margins()).toEqual(["24px", "18px", "30px", "18px"]);
+      screen.status.visible = screen.navigation.visible = false;
+      host.dispatchEvent(new Event("dafung-safe-area"));
+      expect(margins()).toEqual(["0px", "18px", "30px", "18px"]);
+      expect(document.documentElement.style.getPropertyValue("--visible-bottom")).toBe("0px");
+    }
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
 function webView(devicePixelRatio: number, current: () => string | null) {
   const requests: Array<{ width: number; height: number; density: number }> = [];
+  const measurements: unknown[] = [];
+  const projected: number[] = [];
+  const layouts = new Set<() => void>();
   return Object.assign(new EventTarget(), {
     devicePixelRatio,
     innerWidth: width,
     innerHeight: height,
+    visualViewport: Object.assign(new EventTarget(), {
+      width,
+      height,
+      offsetLeft: 0,
+      offsetTop: 0,
+    }),
     requests,
+    measurements,
+    projected,
+    layout() {
+      for (const notify of layouts) notify();
+    },
+    ResizeObserver: class extends window.ResizeObserver {
+      private notify: () => void;
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        this.notify = () => callback([], this);
+      }
+      override observe() {
+        layouts.add(this.notify);
+      }
+      override disconnect() {
+        layouts.delete(this.notify);
+      }
+    },
     DafungSafeArea: {
       current,
+      projected(generation: number) {
+        projected.push(generation);
+      },
+      record(snapshot: string) {
+        measurements.push(JSON.parse(snapshot));
+      },
       remeasure(width: number, height: number, density: number) {
         requests.push({ width, height, density });
       },
@@ -32,6 +110,108 @@ function webView(devicePixelRatio: number, current: () => string | null) {
     matchMedia: window.matchMedia.bind(window),
   });
 }
+
+it("改档时不把旧视口交给原生绘制，连续翻向只提交最后一次排版", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    const resize = (w: number, h: number) => {
+      host.innerWidth = host.visualViewport.width = w;
+      host.innerHeight = host.visualViewport.height = h;
+      host.dispatchEvent(new Event("resize"));
+    };
+    screen.view.right = screen.root.right = 932;
+    screen.view.bottom = screen.root.bottom = 430;
+    resize(932, 430);
+    await installAndroidSafeArea(host);
+    host.layout();
+    expect(host.projected).toEqual([]);
+
+    screen.generation = 1;
+    screen.view.right = screen.root.right = 854;
+    screen.view.bottom = screen.root.bottom = 378;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    host.layout();
+    expect(host.measurements.at(-1)).toMatchObject({ aligned: false });
+    expect(host.projected).toEqual([]);
+
+    resize(854, 378);
+    screen.generation = 2;
+    screen.navigation.left = screen.gestures.left = 48;
+    screen.navigation.right = screen.gestures.right = 0;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(host.projected).toEqual([]);
+    host.layout();
+    expect(host.projected).toEqual([2]);
+    expect(document.documentElement.style.getPropertyValue("--safe-left")).toBe("48px");
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("系统强制竖屏给出横向小窗时仍提示横屏，分屏和自然横屏平板不误判", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    screen.view.right = screen.root.right = host.innerWidth = host.visualViewport.width = 390;
+    screen.view.bottom = screen.root.bottom = host.innerHeight = host.visualViewport.height = 180;
+    screen.display = { width: 1080, height: 2400, rotation: 0, multiWindow: false };
+    await installAndroidSafeArea(host);
+    const portrait = () => document.documentElement.hasAttribute("data-portrait-display");
+    expect(portrait()).toBe(true);
+    screen.display.multiWindow = true;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(portrait()).toBe(false);
+    screen.display = { width: 2560, height: 1600, rotation: 0, multiWindow: false };
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(portrait()).toBe(false);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("首次可操作前对齐左缺口与手势，翻到右侧或上下放不下工具时立即撤销左侧触区", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(2);
+    screen.navigation.visible = false;
+    screen.gestures = { visible: true, left: 36, right: 36, top: 0, bottom: 48 };
+    screen.cutout.visible = true;
+    screen.cutout.left = 88;
+    screen.cutout.rects = [{ left: 0, top: 280, right: 88, bottom: 500 }];
+    let measured = false;
+    const host = webView(2, () => (measured ? JSON.stringify(screen) : null));
+    let firstTouch: string | undefined;
+    const ready = installAndroidSafeArea(host).then(() => {
+      firstTouch = document.documentElement.style.getPropertyValue("--safe-left");
+    });
+    await Promise.resolve();
+    expect(firstTouch).toBeUndefined();
+    measured = true;
+    const root = document.documentElement;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    await ready;
+    expect(firstTouch).toBe("44px");
+    expect(root.hasAttribute("data-left-tools")).toBe(true);
+    expect(root.style.getPropertyValue("--left-tools-start")).toBe("18px");
+    expect(root.style.getPropertyValue("--left-tools-overlap")).toBe("14px");
+    screen.cutout.rects[0].top = 160;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(root.hasAttribute("data-left-tools")).toBe(false);
+    screen.cutout.left = 0;
+    screen.cutout.right = 88;
+    screen.cutout.rects = [{ left: 1600, top: 280, right: 1688, bottom: 500 }];
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(root.hasAttribute("data-left-tools")).toBe(false);
+    expect(root.style.getPropertyValue("--safe-left")).toBe("18px");
+    expect(root.style.getPropertyValue("--safe-right")).toBe("44px");
+    expect(root.style.getPropertyValue("--left-tools-overlap")).toBe("0px");
+  } finally {
+    await releaseHappyDom();
+  }
+});
 
 it("WebView 124 初始安全区为零时读取已到达的系统栏，横屏换向后替换旧边距", async () => {
   ensureHappyDom();
@@ -46,7 +226,8 @@ it("WebView 124 初始安全区为零时读取已到达的系统栏，横屏换�
     installAndroidSafeArea(host);
     expect(insets()).toEqual(["24px", "48px", "0px", "0px"]);
 
-    screen.safe = { ...screen.safe, left: 48 * screen.density, right: screen.view.right };
+    screen.navigation.left = screen.gestures.left = 48 * screen.density;
+    screen.navigation.right = screen.gestures.right = 0;
     host.dispatchEvent(new Event("dafung-safe-area"));
     expect(insets()).toEqual(["24px", "0px", "0px", "48px"]);
   } finally {
@@ -73,16 +254,19 @@ it("先改尺寸再从 320 降到 160 dpi，像素比更新后仅重测一次滞
     expect(style.getPropertyValue("--safe-top")).toBe("24px");
     expect(style.getPropertyValue("--safe-right")).toBe("48px");
     expect(host.requests).toEqual([]);
+    expect(document.body.inert).toBe(true);
 
     // 同局诊断此时仍为半宽半高，DPR 变化没有再带来 resize。
     host.devicePixelRatio = 1;
     resolution.dispatchEvent(new Event("change"));
     expect(host.requests).toEqual([{ width, height, density: 1 }]);
     host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(document.body.inert).toBe(true);
     host.innerWidth = width;
     host.innerHeight = height;
     host.dispatchEvent(new Event("resize"));
     expect(host.requests).toHaveLength(1);
+    expect(document.body.inert).toBe(false);
     expect(style.getPropertyValue("--safe-right")).toBe("48px");
 
     // 换回时原生和页面已对齐，保留现有布局。
@@ -95,29 +279,101 @@ it("先改尺寸再从 320 降到 160 dpi，像素比更新后仅重测一次滞
   }
 });
 
+it("输入期间分屏缩窄要等新宽度，键盘压低视口不阻止提交也不打断输入", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
+    screen.ime.visible = true;
+    screen.ime.bottom = 180;
+    host.innerHeight = host.visualViewport.height = height - 180;
+    screen.generation = 1;
+    screen.view.right = screen.root.right = 640;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+    expect(document.body.inert).toBe(false);
+
+    host.innerWidth = host.visualViewport.width = 640;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([1]);
+    expect(document.activeElement).toBe(input);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("键盘展开时上下分屏变矮，旧页面超过根窗口不能交接", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    screen.ime.visible = true;
+    screen.ime.bottom = 180;
+    screen.root.bottom = screen.view.bottom = host.innerHeight = host.visualViewport.height = 400;
+    await installAndroidSafeArea(host);
+    screen.generation = 1;
+    screen.root.bottom = screen.view.bottom = 320;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+
+    host.innerHeight = host.visualViewport.height = 320;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([1]);
+
+    // 旧系统实际缩短了 WebView，布局视口仍在根窗口内。
+    screen.generation = 2;
+    screen.view.bottom = host.visualViewport.height = 140;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    host.layout();
+    expect(host.projected).toEqual([1, 2]);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
 it("键盘只让出仍与 WebView 重叠的部分，收起后恢复手势条留白", async () => {
   ensureHappyDom();
   try {
-    const screen = {
-      density: 1,
-      safe: { left: 32, top: 24, right: width, bottom: 160 },
-      view: { left: 32, top: 24, right: width, bottom: 210 },
-    };
+    const screen = landscape(1);
+    screen.navigation.visible = false;
+    screen.gestures = { visible: true, left: 32, top: 0, right: 0, bottom: 24 };
+    screen.ime.visible = true;
+    screen.ime.bottom = height - 160;
+    screen.view = { left: 32, top: 24, right: width, bottom: 210 };
     let current: string | null = null;
     const host = webView(1, () => current);
-    installAndroidSafeArea(host);
-    const update = () => {
+    const ready = installAndroidSafeArea(host);
+    const update = (layoutHeight: number) => {
+      host.innerWidth = host.visualViewport.width = width - 32;
+      host.innerHeight = host.visualViewport.height = layoutHeight;
       current = JSON.stringify(screen);
       host.dispatchEvent(new Event("dafung-safe-area"));
       const style = document.documentElement.style;
       return ["top", "left", "bottom"].map((edge) => style.getPropertyValue(`--safe-${edge}`));
     };
-    expect(update()).toEqual(["0px", "0px", "50px"]);
+    expect(update(186)).toEqual(["0px", "0px", "50px"]);
+    await ready;
+    // 除了原生 WebView 已少的高度，页面视口又自行减少了 20，余下只让 30。
+    expect(update(166)).toEqual(["0px", "0px", "30px"]);
+    host.visualViewport.height = 110;
+    host.visualViewport.dispatchEvent(new Event("resize"));
+    expect(document.documentElement.style.getPropertyValue("--safe-bottom")).toBe("56px");
+    expect(host.measurements.at(-1)).toMatchObject({
+      viewport: { width: 812, height: 166, visualHeight: 110 },
+      safe: { bottom: 56 },
+    });
     screen.view.bottom = 152;
-    expect(update()).toEqual(["0px", "0px", "0px"]);
+    expect(update(128)).toEqual(["0px", "0px", "0px"]);
     screen.view.bottom = height;
-    screen.safe.bottom = height - 24;
-    expect(update()).toEqual(["0px", "0px", "24px"]);
+    screen.ime.visible = false;
+    expect(update(366)).toEqual(["0px", "0px", "24px"]);
     expect(host.requests).toEqual([]);
   } finally {
     await releaseHappyDom();

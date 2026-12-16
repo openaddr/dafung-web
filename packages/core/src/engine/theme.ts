@@ -199,8 +199,11 @@ export const Theme = {
 export const Motion = {
   /** 时长阶梯(毫秒):短→长依次承担 反馈 → 面板 → 大件 → 演出 → 常驻。 */
   dur: {
+    /** 锦囊滑选要跟得上逐张掠过，回位稍缓，便于辨认原牌位。 */
+    handRaise: 55,
     /** 按压/hover 即时反馈(80ms,一触即应)。 */
     instant: 80,
+    handLower: 95,
     /** 遮罩、高亮等轻量快过渡(150ms;对齐旧 fast 0.15s 口径)。 */
     fast: 150,
     /** 面板入退场、屏幕切换(250ms;对齐旧 mid 0.25s 口径)。 */

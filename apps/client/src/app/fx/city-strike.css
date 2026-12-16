@@ -1,4 +1,4 @@
-.fx-strike-ring[data-stage="fortify"] {
+.fx-strike-ring:is([data-stage="fortify"], [data-stage="expired"]) {
   stroke: var(--color-paper);
 }
 
@@ -15,10 +15,8 @@
   .fx-city-shard {
     animation: city-shatter var(--ease-out) both;
   }
-  .fx-city-ward {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: city-ward var(--ease-sine) both;
+  .fx-city-plaque [data-city-defense-bar][data-rescale] rect[style] {
+    animation-name: city-shield-retreat;
   }
   .fx-city-repair {
     animation: city-restored var(--city-improve) linear both;
@@ -81,16 +79,14 @@
   }
 }
 
-@keyframes city-ward {
+@keyframes city-shield-retreat {
   from {
-    scale: 0.45;
-  }
-  60% {
-    scale: 1;
-    opacity: 1;
+    x: var(--bar-x);
+    width: var(--bar-width);
   }
   to {
-    opacity: 0;
+    x: var(--bar-x);
+    width: var(--bar-end-width);
   }
 }
 

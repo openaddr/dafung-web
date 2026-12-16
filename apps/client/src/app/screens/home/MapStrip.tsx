@@ -9,7 +9,7 @@ import { HOME_TID } from "./testids";
 
 interface MapStripProps {
   mapSource: MapSource;
-  selectedMapId: string;
+  selectedMapId: string | null;
   onSelect: (mapId: string) => void;
 }
 

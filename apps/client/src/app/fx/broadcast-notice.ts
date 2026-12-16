@@ -75,6 +75,10 @@ export function formatBroadcastNotice(
       );
     case "propertyShieldChanged":
       return notice(`「${city(event.propertyId)}」${formatCityShieldChange(event)}`);
+    case "propertyBurningChanged":
+      return event.burning === null
+        ? notice(`「${city(event.propertyId)}」清除燃烧 ${event.cleared.marks} 枚`)
+        : null;
     case "cashChanged": {
       const { delta, reason } = event;
       if (
@@ -100,7 +104,7 @@ export function formatBroadcastNotice(
     case "treasureTradeSkipped":
       return notice(`${city(event.propertyId)} · 不交易`, actor());
     case "treasureReturnedToDeck":
-      return notice(`「${event.treasure.name}」回归珍宝牌堆`);
+      return notice(`未成交 · 「${event.treasure.name}」回归珍宝牌堆`);
     case "treasureStolen":
       return notice(`窃得${name(event.victimSeat)}的「${event.treasureName}」`, actor());
     case "assetLiquidated": {
@@ -135,8 +139,11 @@ export function formatBroadcastNotice(
       if (event.result.kind === "counter") {
         return notice(`反识破，${name(event.result.userSeat)}的「${event.cardId}」作废`, seat);
       }
-      const title = `打出识破，${event.cardId}失效`;
-      return notice(title, seat, `${name(seat)}${title}`);
+      const verdict = event.result.verdict === "voided" ? "作废" : "落空";
+      return notice(
+        `识破${name(event.result.userSeat)}的「${event.cardId}」，原计${verdict}`,
+        seat,
+      );
     }
     case "jinnangRestored": {
       const seat = actor();

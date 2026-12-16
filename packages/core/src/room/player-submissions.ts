@@ -130,7 +130,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
   const e = room.engine;
   if (cmd.type === "chooseRoundSkill") {
     if (cmd.seat !== seat || seatControlled(room, seat))
-      return { reasonCode: "wrongSeat", reason: "不能替其他座位选技" };
+      return { reasonCode: "wrongSeat", reason: "不能替其他玩家选择技能" };
     if (e === null || decisionPoint !== roundSkillDecisionPointOf(e, seat)) return STALE_DECISION;
     const reason = roundSkillAnswerError(e, seat, cmd.skillId);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
@@ -149,7 +149,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       room,
       submission,
       "AwaitingSkillSwap",
-      "只有出牌者可以决定是否换技",
+      "只有出牌者可以决定是否替换技能",
     );
   }
   if (cmd.type === "resolveTreasureOwner") {

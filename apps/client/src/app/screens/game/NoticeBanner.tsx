@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
@@ -13,6 +13,7 @@ import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
+import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
 import {
   strikeFrames,
   type StrikeFrame,
@@ -39,11 +40,12 @@ import { TreasureExploration } from "./TreasureExploration";
 import "./notice-banner.css";
 
 /** 公开出牌从国号飞入，探宝成功沿相同锚点反向交给得宝席。 */
-function cardFlight(target: Element | null, seat: number, duration: number) {
-  const seatCash = document.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
+function cardFlight(target: Element | null, seat: number, duration: number, rail = seatRail()) {
+  const seatCash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
   const origin = seatCash?.closest(".seat")?.querySelector(".pseal");
   if (origin == null || target === null) throw new Error(`亮牌缺少席位 ${seat} 或牌面锚点`);
-  const from = origin.getBoundingClientRect();
+  const from = visibleSeatAnchor(rail, origin);
+  if (from === null) return null;
   const to = target.getBoundingClientRect();
   return {
     left: to.x,
@@ -102,12 +104,7 @@ function PublicCardFace({
   );
   const face =
     "cardId" in card ? (
-      <MatchJinnangCardFace
-        cardId={card.cardId}
-        style={{ "--characters": card.cardId.length } as CSSProperties}
-      >
-        {source}
-      </MatchJinnangCardFace>
+      <MatchJinnangCardFace cardId={card.cardId}>{source}</MatchJinnangCardFace>
     ) : (
       <MatchSkillCardFace skill={activeSkillById(card.skillId)}>{source}</MatchSkillCardFace>
     );
@@ -133,22 +130,46 @@ function PublicCardFace({
 }
 
 function stackPosition(board: Element, slot: Element, table: PublicCardTable | PublicExploration) {
+  // 叠牌始终保留沙盘外框。探宝在右翼会缩窄、限高，换向时先回原容器实测。
+  if (table.kind === "treasure" && !board.contains(slot)) return null;
   const geometry = readBoardOccupancy(board, slot);
   const spot = publicCardPlacement(table, slot.getBoundingClientRect(), geometry);
-  // 跨栏时 Portal 会重新挂载，已经入叠的牌不再从国号飞一遍。
-  const shown = slot.querySelectorAll(".public-card-face").length;
+  // 跨栏时 Portal 会重新挂载，记住已入叠的牌与已显示的判词，避免重播。
+  const stack = slot.querySelector<HTMLElement>(".public-card-table");
+  const shown = stack === null ? 0 : stack.childElementCount;
+  const restored = stack?.dataset.stage === "restored";
   if (spot)
-    return { edge: spot.edge, style: { left: spot.left, top: spot.top }, panel: null, shown };
+    return {
+      edge: spot.edge,
+      style: { left: spot.left, top: spot.top },
+      panel: null,
+      shown,
+      restored,
+    };
   const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
   if (!panel) throw new Error("亮牌缺少右栏状态区");
-  return { edge: "panel", style: {}, panel, shown };
+  return { edge: "panel", style: {}, panel, shown, restored };
 }
 
 function useCardPosition(table: PublicCardTable | PublicExploration) {
   const slot = useRef<HTMLDivElement>(null);
   const [announcement] = useState(table);
-  const [position, setPosition] = useState<ReturnType<typeof stackPosition> | null>(null);
+  const [{ position, relocated }, setPlacement] = useState<{
+    position: ReturnType<typeof stackPosition>;
+    relocated: boolean;
+  }>({ position: null, relocated: false });
   const targets = useRef(new Set<Element>());
+  const place = useCallback(
+    (board: Element) => {
+      const next = stackPosition(board, slot.current!, announcement);
+      setPlacement((last) => ({
+        position: next,
+        relocated:
+          last.relocated || (last.position !== null && last.position.panel !== next?.panel),
+      }));
+    },
+    [announcement],
+  );
   useLayoutEffect(() => {
     const board = slot.current!.closest(".board-area");
     if (!board) throw new Error("亮牌缺少沙盘");
@@ -157,49 +178,64 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
     const location = board.querySelector("#bv-seat-location");
     if (!location) throw new Error("亮牌缺少席位定位回执");
     targets.current = new Set(boardTargets(board));
-    const place = () => setPosition(stackPosition(board, slot.current!, announcement));
-    place();
-    const stop = observeBoardViewport(map, place);
+    const stop = observeBoardViewport(map, () => place(board));
     // 切席或逐格行军时回执沿用同一节点。只有变宽后真的压到牌叠才重新找空位。
     const resize = new ResizeObserver(() => {
       const node = slot.current!;
       if (!board.contains(node) || !location.matches(".bv-seat-location")) return;
       if (boardClearance(node.getBoundingClientRect(), [location.getBoundingClientRect()]) < 0)
-        place();
+        place(board);
     });
     resize.observe(location);
     return () => {
       stop();
       resize.disconnect();
     };
-  }, [announcement]);
-  // 旧判词可跨到下一次选目标。只检查新开放的入口，真正挡住时才让位。
+  }, [place]);
   useLayoutEffect(() => {
-    if (!position || position.panel) return;
+    if (position?.panel) return;
     const node = slot.current!;
     const board = node.closest(".board-area")!;
+    if (!position) {
+      place(board);
+      return;
+    }
+    // 旧判词可跨到下一次选目标。只检查新开放的入口，真正挡住时才让位。
     const choices = boardTargets(board);
     const opened = choices.filter((choice) => !targets.current.has(choice));
     targets.current = new Set(choices);
     if (opened.length === 0) return;
     const occupied = opened.map((choice) => choice.getBoundingClientRect());
-    if (boardClearance(node.getBoundingClientRect(), occupied) < 0)
-      setPosition(stackPosition(board, node, announcement));
+    if (boardClearance(node.getBoundingClientRect(), occupied) < 0) place(board);
   });
-  return { slot, position };
+  return { slot, position, relocated };
 }
 
 function ExplorationNotice({ table }: { table: PublicExploration }) {
-  const { slot, position } = useCardPosition(table);
+  const { slot, position, relocated } = useCardPosition(table);
   const cue = useFxStore((state) => state.treasureExploration);
   const reducedMotion = usePrefersReducedMotion();
   const active =
-    !reducedMotion && position !== null && cue?.outcome === table.outcome && !cue.aligned;
+    !reducedMotion &&
+    !relocated &&
+    position !== null &&
+    cue?.outcome === table.outcome &&
+    !cue.aligned;
   const [flight, setFlight] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (!active || cue.outcome.kind !== "gained") return;
     const face = slot.current!.querySelector(".match-treasure-card");
-    setFlight(cardFlight(face, cue.seat, FX.treasureExplorationMs));
+    const rail = seatRail();
+    const duration = FX.treasureExplorationMs;
+    // 手动滚动只改在途落点。离开可见范围就收牌，滚回时不重播。
+    const place = () => {
+      const next = cardFlight(face, cue.seat, duration, rail);
+      setFlight(next);
+      if (next === null) rail.removeEventListener("scroll", place);
+    };
+    rail.addEventListener("scroll", place);
+    place();
+    return () => rail.removeEventListener("scroll", place);
   }, [active, cue, slot]);
   const notice = (
     <div
@@ -260,6 +296,18 @@ function PublicCardsNotice({
           : [table.response];
   const count = cards.length;
   const layout = publicCardStack(table, count);
+  const panel = position?.panel;
+  useLayoutEffect(() => {
+    if (!panel) return;
+    // 叠牌和应答说明在不同挂载点。预留整链定牌宽，正文只让出已经公开的部分。
+    const wing = panel.parentElement!;
+    wing.style.setProperty("--public-reserved", String(layout.width));
+    wing.style.setProperty("--public-visible", String(layout.visibleWidth));
+    return () => {
+      wing.style.removeProperty("--public-reserved");
+      wing.style.removeProperty("--public-visible");
+    };
+  }, [panel, layout.width, layout.visibleWidth]);
   const style: CSSProperties & Record<`--${string}`, number> = {
     ...position?.style,
     "--stack-width": layout.width,
@@ -291,10 +339,18 @@ function PublicCardsNotice({
       {position !== null && (
         <div
           className="public-card-table"
-          role="status"
+          // 活窗由应答公告通知。整叠按序可查，只在揭晓后主动报告判词。
+          role={table.stage === "waiting" ? "img" : "status"}
           aria-label={label + result}
+          aria-description={
+            table.stage === "waiting"
+              ? "等待响应"
+              : table.stage === "settling"
+                ? "待结算"
+                : undefined
+          }
           data-stage={table.stage}
-          data-aligned={frame?.aligned || undefined}
+          data-aligned={frame?.aligned || position.restored || undefined}
           data-pending={
             (table.kind === "jinnang" &&
               table.responses.length > 0 &&
@@ -324,6 +380,8 @@ const CITY_ACTION = {
   upgrade: "升级",
   restore: "恢复",
   fortify: "布防",
+  expired: "护盾到期",
+  purify: "净化",
   normal: "受击",
   burning: "燃烧",
   fireWall: "火烧连营",
@@ -352,10 +410,12 @@ function StrikeValues({
   loss: StrikeLoss;
   grouped: boolean;
 }) {
-  if (loss.origin === "fortify")
+  if (loss.origin === "purify") return <span>清除燃烧 {loss.beforeBurning.marks} 枚</span>;
+  if (loss.beforeLevel === undefined)
     return (
       <span>
-        盾 {loss.beforeShield}→{loss.shield} (+{loss.shieldGain})
+        盾 {loss.beforeShield}→{loss.shield} ({loss.origin === "fortify" ? "+" : "−"}
+        {Math.abs(loss.shield - loss.beforeShield)})
       </span>
     );
   if (loss.origin === "restore")
@@ -440,7 +500,7 @@ function StrikeFacts({
           </span>
           {grouped && takeover.decision && ` · ${takeover.decision.reason}`}
           {grouped &&
-            loss.origin !== "fortify" &&
+            loss.beforeLevel !== undefined &&
             ` · ${loss.ownerGuohao}防 ${loss.beforeDefense}→0`}
           {takeover.level !== null && ` · ${takeover.level}级 ${takeover.defense}防`}
           {takeover.decision && (
@@ -476,18 +536,22 @@ function StrikeReceipt() {
         : strike.cardId;
   return (
     <CityStrikeReceipt frame={frame}>
-      <div>
-        {loss.sourceSeat !== null && (!group || loss.origin !== "burning") && `${strike.guohao} · `}
-        {label}
-        {strike.fireSource && ` · 火源${strike.fireSource.cityName}`}
-        {group
-          ? ` · ${group.cities.length} 城`
-          : strike.fireSource?.tileIndex !== strike.tileIndex && ` · ${strike.cityName}`}
+      <div className="strike-summary">
+        <span>
+          {loss.sourceSeat !== null &&
+            (!group || loss.origin !== "burning") &&
+            `${strike.guohao} · `}
+          {label}
+          {strike.fireSource && ` · 目标${strike.fireSource.cityName}`}
+          {group
+            ? ` · ${group.cities.length} 城`
+            : strike.fireSource?.tileIndex !== strike.tileIndex && ` · ${strike.cityName}`}
+        </span>
+        {stage === "paid" && <StrikeRewards rewards={group ? group.rewards : loss.rewards} />}
       </div>
       {strikeFrames(frame).map((city) => (
         <StrikeFacts key={city.strike.tileIndex} frame={city} groupStage={group && stage} />
       ))}
-      {stage === "paid" && <StrikeRewards rewards={group ? group.rewards : loss.rewards} />}
     </CityStrikeReceipt>
   );
 }

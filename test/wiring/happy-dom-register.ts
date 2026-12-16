@@ -12,6 +12,12 @@ const fxStyles = readFileSync(
   "utf8",
 );
 
+/** 记录画心交给 2D 画布的图源和取景，不模拟像素。棋盘用自己的平台替身。 */
+export const cardPaints = new WeakMap<
+  HTMLCanvasElement,
+  { image: HTMLImageElement; rect: number[] }
+>();
+
 /** happy-dom 在 resize 时派发媒体查询变化。调用方在卸载后还原本例的设备偏好。 */
 export function changeMotion(value: "reduce" | "no-preference"): void {
   act(() => {
@@ -24,7 +30,22 @@ export function changeMotion(value: "reduce" | "no-preference"): void {
  *  在 beforeAll 调;IS_REACT_ACT_ENVIRONMENT 供 react act() 驱动渲染。 */
 export function ensureHappyDom(): void {
   if (!GlobalRegistrator.isRegistered) {
+    // 演出队列跨文件持有取消信号。注册前后统一用 Bun 的构造器，避免 AbortSignal.any 混用两种信号。
+    const { AbortController, AbortSignal } = globalThis;
     GlobalRegistrator.register(MOBILE_VIEWPORTS.standard);
+    Object.assign(globalThis, { AbortController, AbortSignal });
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      writable: true,
+      value(this: HTMLCanvasElement, type: string) {
+        if (type !== "2d" || !this.hasAttribute("role")) return null;
+        return {
+          drawImage: (image: HTMLImageElement, ...rect: number[]) => {
+            cardPaints.set(this, { image, rect });
+          },
+        };
+      },
+    });
     // Happy DOM无字体资源加载器;接线层提供事件/Promise接口形状,不证明字形几何。
     // 真实字体、视口与像素交由用户在 APK 中验收。
     (document as unknown as { fonts: unknown }).fonts = Object.assign(new EventTarget(), {

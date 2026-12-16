@@ -9,6 +9,7 @@
 // → modal="trap-focus"(只陷阱焦点,不锁滚、不拦外部指针)——选都确认态下棋盘保持
 // 可点,玩家点另一座候选城即可换选择,弹窗内容跟随不关(旧版确认框同体验)。
 import { useEffect, useRef, type ReactNode } from "react";
+import { Button } from "@base-ui/react/button";
 import "./banner.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@app/components/ui/dialog";
 import { BannerButton } from "./BannerShell";
@@ -118,20 +119,20 @@ export function ConfirmDialog({
           style: backdropBlocks ? undefined : { pointerEvents: "none" },
         }}
         className={
-          "banner-card banner-shell inset-0 m-auto h-max w-max max-w-[400px] translate-x-0 translate-y-0 px-7 py-5" +
+          "banner-card banner-shell w-max max-w-[min(400px,var(--safe-width))] px-7 py-5" +
           (backdropBlocks ? "" : " pointer-events-auto")
         }
       >
-        <DialogTitle data-testid={T.scrollTitle} className="mb-2 text-center text-xl">
+        <DialogTitle data-testid={T.scrollTitle} className="mb-2 shrink-0 text-center text-xl">
           {title}
         </DialogTitle>
-        <div>
+        <div className="flex min-h-0 flex-col">
           {/* W2 包E(审计 A5):正文是动态 children(地图名/城名等),字族迁 wenkai 不落小薇。
               底件 DialogTitle/DialogDescription 白拿 aria-labelledby/aria-describedby 口径。 */}
-          <DialogDescription className="mb-3.5 font-wenkai text-[17px] text-paper">
+          <DialogDescription className="mb-3.5 min-h-0 overflow-y-auto overscroll-contain font-wenkai text-[17px] wrap-anywhere text-paper">
             {children}
           </DialogDescription>
-          <div className="flex flex-wrap justify-center gap-3">
+          <div className="flex shrink-0 flex-wrap justify-center gap-3">
             {/* 传了专用 testid 时按钮随容器命名(<tid>-ok / <tid>-cancel),
                 e2e 无需知道通用/专用两套名字。danger 变体(#836):confirm 转
                 「认破产」同款朱砂警示钮(BankruptcyScroll footer 破产拍正例,
@@ -139,14 +140,14 @@ export function ConfirmDialog({
                 权重对调但 DOM 序与 testid 不动。 */}
             {danger ? (
               <>
-                <button
+                <Button
                   type="button"
                   data-testid={testid ? `${testid}-ok` : T.confirmOk}
                   onClick={onConfirm}
                   className=" rounded border border-danger/70 bg-transparent px-4 py-2 font-brush text-base text-danger transition-colors "
                 >
                   {confirmLabel}
-                </button>
+                </Button>
                 <BannerButton
                   primary
                   testid={testid ? `${testid}-cancel` : T.confirmCancel}

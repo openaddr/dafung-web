@@ -96,7 +96,12 @@ export const CITY_STRIKE = {
   source: (nearby: boolean) => scStage(nearby ? 60 : 120),
   card: (nearby: boolean) => scStage(nearby ? 100 : 200),
   line: (nearby: boolean) => scStage(nearby ? 140 : 280),
-  shield: (nearby: boolean) => scStage(nearby ? 100 : 140),
+  get barMs() {
+    return scStage(185);
+  },
+  get embersMs() {
+    return scStage(160);
+  },
   improve: (cardId: string | null) =>
     scStage(cardId === "增援" ? Motion.dur.fast : Motion.dur.slow),
   get feedbackMs() {
@@ -185,10 +190,6 @@ export const MARCH = {
   },
   /** 像素/秒:距离 ÷ speed = 段时长(旧实现 dist / 720,单位 px/s) */
   speed: 720,
-  /** 每段 transition 结束后的额外缓冲。S6(#39):10→0——缓动改 easeInOutSine
-   *  (board.css .bv-token-marching)后段尾速度趋零,10ms 硬等待反成顿挫;
-   *  无缝衔接读作一气呵成,终点落定感由缓动尾段承担。 */
-  segSlackMs: 0,
 } as const;
 
 /** 瞬时特效存活时长(演出编排族,吃 scStage)。CSS 侧时长/缓动唯一源 core/theme.ts

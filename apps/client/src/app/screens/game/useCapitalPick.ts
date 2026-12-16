@@ -39,12 +39,16 @@ export function useCapitalPick({
   interrupted: boolean;
 }) {
   const { snapshot, capital, interactive, decisionPoint } = seatView;
-  const [detailTile, setDetailTile] = useState<number | null>(null);
+  const [detail, setDetail] = useState<{ tileIndex: number; draftIndex: number | null } | null>(
+    null,
+  );
   const [inspectionTile, setInspectionTile] = useState<number | null>(null);
   // 开板时在可见的首帧播放一次。已经就位的屏从当前局面继续。
   const [drawn, setDrawn] = useState(!preparing);
   const reducedMotion = usePrefersReducedMotion();
   const setup = snapshot.phase === "Setup" && snapshot.setupPhase === "PickCapital";
+  const draftIndex = setup ? snapshot.currentDraftIndex : null;
+  if (detail !== null && detail.draftIndex !== draftIndex) setDetail(null);
   const revealPending = setup && !preparing && !drawn;
   const drawing = revealPending && !reducedMotion && !interrupted && !readOnly;
   const seats = snapshot.draftOrder.length;
@@ -67,38 +71,50 @@ export function useCapitalPick({
 
   // 首画已包含这一拍的候选和触区。绘制时由来源屏隔开，翻签不锁操作。
   const localCapital = setup && !readOnly && interactive ? capital : null;
-  // 快照可以换引用，候选未变时保留给沙盘的同一集合。
-  const availableKey = localCapital?.options
-    .filter(({ available }) => available)
-    .map(({ tileIndex }) => tileIndex)
-    .join(",");
+  // 费用只限制确认，沙盘和右栏都能草选任一候选，比较建城费和差额。
+  const candidateKey = localCapital?.options.map(({ tileIndex }) => tileIndex).join(",");
   const selectableTiles = useMemo(
-    () => (availableKey ? new Set(availableKey.split(",").map(Number)) : undefined),
-    [availableKey],
+    () => (candidateKey ? new Set(candidateKey.split(",").map(Number)) : undefined),
+    [candidateKey],
   );
   const closeInspection = useCallback(() => setInspectionTile(null), []);
-  const handleCapital = (intent: SeatIntent) => {
-    const result = act(intent);
-    if (result.status === "unavailable") useGameStore.getState().pushHint(result.reason, "error");
-  };
-  const onTileClick = (tileIndex: number) => {
-    if (preparing) return;
-    if (readOnly) {
-      setInspectionTile(tileIndex);
-    } else if (snapshot.phase === "Playing") {
-      setDetailTile(tileIndex);
-    } else if (localCapital !== null) {
-      if (localCapital.options.some((option) => option.tileIndex === tileIndex)) {
-        setDrawn(true);
-        handleCapital({ type: "selectCapital", tileIndex });
-      } else {
-        const taken = snapshot.takenCapitalIndices.includes(tileIndex);
-        useGameStore
-          .getState()
-          .pushHint(taken ? "该城已被占据，另择他城" : "只能选择当前候选城", "error");
+  const handleCapital = useCallback(
+    (intent: SeatIntent) => {
+      const result = act(intent);
+      if (result.status === "unavailable") useGameStore.getState().pushHint(result.reason, "error");
+    },
+    [act],
+  );
+  const selectedTile = localCapital?.selectedOption?.tileIndex;
+  const onTileClick = useCallback(
+    (tileIndex: number) => {
+      if (preparing) return;
+      if (readOnly) {
+        setInspectionTile(tileIndex);
+      } else if (selectableTiles?.has(tileIndex)) {
+        setDetail(null);
+        // 从快查点回原候选只关闭查阅。选都面板上再次点同一城才撤回草选。
+        handleCapital(
+          detail === null && selectedTile === tileIndex
+            ? { type: "cancel" }
+            : { type: "selectCapital", tileIndex },
+        );
+      } else if (setup || snapshot.phase === "Playing") {
+        setDetail({ tileIndex, draftIndex });
       }
-    }
-  };
+    },
+    [
+      preparing,
+      readOnly,
+      selectableTiles,
+      detail,
+      selectedTile,
+      handleCapital,
+      setup,
+      snapshot.phase,
+      draftIndex,
+    ],
+  );
 
   const opening: CapitalPickPresentation | null = setup
     ? {
@@ -125,8 +141,8 @@ export function useCapitalPick({
     selectedCapitalTile: readOnly ? null : (capital?.selectedOption?.tileIndex ?? null),
     onTileClick,
     tileDetail:
-      detailTile !== null && snapshot.phase === "Playing"
-        ? { tileIndex: detailTile, onClose: () => setDetailTile(null) }
+      detail !== null && (setup || snapshot.phase === "Playing")
+        ? { tileIndex: detail.tileIndex, onClose: () => setDetail(null) }
         : null,
     inspection:
       (readOnly || keepInspection) && inspectionTile !== null

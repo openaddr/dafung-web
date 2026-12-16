@@ -44,8 +44,8 @@ interface GameStoreState {
   /** 短暂提示,过期由 store 统一管理;重复 push 重新计时,level 决定样式。 */
   pushHint: (hint: string | null, level?: "error" | "info") => void;
   setScreen: (screen: Screen) => void;
-  /** 测试显式重置模块单例，避免 Bun 跨文件共享状态串扰(ADR-0065)。 */
-  reset: () => void;
+  /** 离局时清空本席局面、操作权和提示，同时切换到首页或解散面板。 */
+  reset: (screen?: "setup" | "lobby") => void;
 }
 
 export const useGameStore = create<GameStoreState>((set) => ({
@@ -66,7 +66,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
     set({ hint, hintLevel: level });
   },
   setScreen: (screen) => set({ screen }),
-  reset: () => {
+  reset: (screen = "setup") => {
     if (gameHintTimer != null) clearTimeout(gameHintTimer);
     gameHintTimer = null;
     set({
@@ -76,7 +76,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       viewSeat: -1,
       interactive: false,
       selfPresenting: false,
-      screen: "setup",
+      screen,
       hint: null,
       hintLevel: "error",
     });

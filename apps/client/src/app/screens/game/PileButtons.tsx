@@ -1,89 +1,62 @@
-// 组件收口：资源入口使用 Base UI Button。
-import { Button } from "@base-ui/react/button";
+// 组件收口：右翼使用 Base UI Tabs，四签各自对应一页。
+import { Tabs } from "@base-ui/react/tabs";
 import { memo } from "react";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
 
-export type ResourceTab = "jinnang" | "treasures" | "skills";
+export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 
 interface PileButtonsProps {
   inert: boolean;
   player: SnapshotPlayer;
   handCount: number;
-  resourceTab: ResourceTab | null;
-  breathe: boolean;
+  handReady: boolean;
   skillReady: boolean;
-  onResourceTabChange: (tab: ResourceTab) => void;
 }
 
 export const PileButtons = memo(function PileButtons({
   inert,
   player,
   handCount,
-  resourceTab,
-  breathe,
+  handReady,
   skillReady,
-  onResourceTabChange,
 }: PileButtonsProps) {
   const treasureCount = player.treasures.length;
   const skillCount = player.heldSkills.length;
-
   return (
-    <div
+    <Tabs.List
       className="pilebtns"
       data-testid={TESTIDS.pileButtons}
-      role="group"
-      aria-label="我的资源"
+      aria-label="资源与播报"
       inert={inert}
     >
-      <Button
-        type="button"
+      <Tabs.Tab
+        value="jinnang"
         data-testid={TESTIDS.jinnangToggle}
-        aria-label={`锦囊手牌，${handCount} 张`}
-        aria-pressed={resourceTab === "jinnang"}
-        onClick={() => onResourceTabChange("jinnang")}
-        className={"gbtn" + (breathe ? " breathe" : "")}
+        data-ready={handReady}
+        aria-label={`锦囊手牌，${handCount} 张${handReady ? "，有可用锦囊" : ""}`}
       >
-        <span className="resource-icon resource-icon-deck" aria-hidden />
-        锦囊
-        {handCount > 0 && (
-          <span className="cnt" aria-hidden>
-            {handCount}
-          </span>
-        )}
-      </Button>
-      <Button
-        type="button"
+        锦囊<span aria-hidden>{handCount}</span>
+      </Tabs.Tab>
+      <Tabs.Tab
+        value="treasures"
         data-testid={TESTIDS.pileTreasures}
         aria-label={`珍宝，${treasureCount} 件`}
-        aria-pressed={resourceTab === "treasures"}
-        onClick={() => onResourceTabChange("treasures")}
-        className="gbtn"
       >
-        <span className="resource-icon resource-icon-chest" aria-hidden />
-        珍宝
-        {treasureCount > 0 && (
-          <span className="cnt" aria-hidden>
-            {treasureCount}
-          </span>
-        )}
-      </Button>
-      <Button
-        type="button"
+        珍宝<span aria-hidden>{treasureCount}</span>
+      </Tabs.Tab>
+      <Tabs.Tab
+        value="skills"
         data-testid={TESTIDS.pileSkills}
-        data-skill-ready={skillReady}
-        aria-label={`技能 ${skillCount}/${HELD_SKILL_LIMIT}`}
-        aria-pressed={resourceTab === "skills"}
-        onClick={() => onResourceTabChange("skills")}
-        className="gbtn"
+        data-ready={skillReady}
+        aria-label={`技能 ${skillCount}/${HELD_SKILL_LIMIT}${skillReady ? "，有可用技能" : ""}`}
       >
-        <span className="resource-icon resource-icon-skill" aria-hidden />
-        技能
-        <span className="cnt" aria-hidden>
-          {skillCount}/{HELD_SKILL_LIMIT}
-        </span>
-      </Button>
-    </div>
+        技能<span aria-hidden>{skillCount}</span>
+      </Tabs.Tab>
+      <Tabs.Tab value="broadcast" data-testid={TESTIDS.pileBroadcast}>
+        播报
+      </Tabs.Tab>
+    </Tabs.List>
   );
 });

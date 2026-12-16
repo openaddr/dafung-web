@@ -15,15 +15,19 @@ export interface TileVisualState {
   isTaken: boolean;
   /** 当前可点的选都候选或出牌目标。 */
   isCityTarget: boolean;
+  showDefenseReadout: boolean;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
   isSeatLocation: boolean;
   isSeatHolding: boolean;
+  occupants: string;
+  occupantCount: number;
   firePreview: "range" | "affected" | "own" | null;
   reactionTarget: "city" | "fire" | "march" | null;
   /** 这些读数来自当前持有记录，无主城无防御值、护盾和燃烧。 */
   defense: number | null;
   shieldPoints: number;
+  shieldExpiresRound: number | null;
   fireMarks: number;
   fireProgress: number;
 }
@@ -57,13 +61,17 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       isTaken: false,
       capitalCandidateOrder: null,
       isCityTarget: false,
+      showDefenseReadout: false,
       isCityPicked: false,
       isSeatLocation: false,
       isSeatHolding: false,
+      occupants: "",
+      occupantCount: 0,
       firePreview: null,
       reactionTarget: null,
       defense: owner?.defense ?? null,
       shieldPoints: shield === undefined ? 0 : shield.points,
+      shieldExpiresRound: shield === undefined ? null : shield.expiresRound,
       fireMarks: owner?.burning?.marks ?? 0,
       fireProgress: owner?.burning?.progress ?? 0,
     },
@@ -78,16 +86,22 @@ export function cityAccessibleDescription(
   { tier, state }: CityScene,
   {
     isSeatLocation,
+    capitalCandidateOrder,
     isSeatHolding,
+    showDefenseReadout,
+    occupants,
     isCityPicked,
     firePreview,
     reactionTarget,
   }: TileVisualState = state,
 ): string {
   const parts = [Theme.cityTierNames[tier]];
+  if (capitalCandidateOrder !== null) parts.push(`第${capitalCandidateOrder}座候选城`);
   if (isSeatLocation) parts.push("当前所选棋子所在城");
   if (isSeatHolding) parts.push("当前所选席位名下城池");
-  if (firePreview !== null && isCityPicked) parts.push("火源");
+  if (showDefenseReadout) parts.push("攻城预览");
+  if (occupants) parts.push("同城" + occupants);
+  if (firePreview !== null && isCityPicked) parts.push("火烧连营目标");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
   if (firePreview === "affected") parts.push("火焰影响范围");
   if (firePreview === "own") parts.push("波及出牌者己城");
@@ -101,7 +115,11 @@ export function cityAccessibleDescription(
     "防御 " + state.defense + "／" + fullDefenseOf(state.level),
     "护盾 " + state.shieldPoints,
   );
+  if (state.shieldPoints > 0 && state.shieldExpiresRound !== null) {
+    parts.push(`第 ${state.shieldExpiresRound} 轮轮到${state.ownerGuohao}时到期`);
+  }
   if (state.fireMarks > 0) {
+    parts.push(`燃烧剩余 ${state.fireMarks} 次`);
     parts.push("距下次燃烧结算 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");
   }
   return parts.join("，");
@@ -110,8 +128,6 @@ export function cityAccessibleDescription(
 /** 城楼、触区、缩略图和城池贴图共享同一局部坐标。 */
 export const TILE_SCALE = 2.6;
 export const CITY_ART_BOX = { x: -70, y: -76, w: 140, h: 144 };
-export const CITY_HIT_RADIUS = 62;
-export const CITY_FRAME = { x: -60, y: -66, width: 120, height: 118, rx: 10 };
 
 export function cityTransform(position: BoardPos): string {
   return `translate(${position.x} ${position.y}) scale(${TILE_SCALE})`;
@@ -120,12 +136,12 @@ export function cityTransform(position: BoardPos): string {
 export function cityOpacity(city: CityScene, focused: boolean): number {
   const { state } = city;
   if (
-    focused &&
-    !state.isCityTarget &&
-    state.capitalCandidateOrder === null &&
-    state.firePreview === null
+    state.isTaken ||
+    (focused &&
+      !state.isCityTarget &&
+      state.capitalCandidateOrder === null &&
+      state.firePreview === null)
   )
-    return 0.45;
-  if (state.isTaken) return 0.4;
+    return 0.72;
   return 1;
 }

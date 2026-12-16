@@ -1,5 +1,5 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@base-ui/react/button";
 import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
@@ -8,13 +8,12 @@ import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
 import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
-import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { TileThumb } from "./TileThumb";
-import { ValueTable } from "./scroll/ValueTable";
+import { CityLevelsButton } from "./CityLevelsDialog";
+import { tradePremiumText } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
 import "./city-quick-look.css";
 
@@ -33,19 +32,21 @@ function CityDamageRanking({
       <ol>
         {entries.map(({ seat, damage }) => (
           <li key={seat}>
-            <span className={seats[seat].isBankrupt ? "line-through" : undefined}>
-              {seats[seat].guohao}
-              {seats[seat].isBankrupt && <span className="sr-only">已破产</span>}
-            </span>
-            <span className="city-quick-damage-track" aria-hidden="true">
-              <i
-                style={{
-                  width: `${(damage / maxDamage) * 100}%`,
-                  backgroundColor: rgba(playerColor(seats[seat].colorIndex)),
-                }}
-              />
-            </span>
-            <strong>{damage} 点</strong>
+            <div>
+              <span className={seats[seat].isBankrupt ? "line-through" : undefined}>
+                {seats[seat].guohao}
+                {seats[seat].isBankrupt && <span className="sr-only">已破产</span>}
+              </span>
+              <span className="city-quick-damage-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${(damage / maxDamage) * 100}%`,
+                    backgroundColor: rgba(playerColor(seats[seat].colorIndex)),
+                  }}
+                />
+              </span>
+              <strong>{damage} 点</strong>
+            </div>
           </li>
         ))}
       </ol>
@@ -59,59 +60,67 @@ type CityQuickLookProps = {
   round: number;
 };
 
-export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
+export function CityQuickLook({
+  city,
+  seats,
+  round,
+  titleRef,
+}: CityQuickLookProps & { titleRef?: Ref<HTMLHeadingElement> }) {
   const { tile, property, owner, capital } = city;
   const isCapital = owner !== null && capital?.seat === owner.seat;
   const burning = owner === null ? null : owner.burning;
   const shield = owner?.shield;
-  const level = owner === null ? INITIAL_CITY_LEVEL : owner.level;
-  const fullDefense = owner === null ? fullDefenseOf(level) : owner.fullDefense;
-  const defense = owner === null ? fullDefense : owner.defense;
+  // 开局未定都的席位临时停在格 0，不算同城。
+  const present = seats.filter(
+    (seat) => !seat.isBankrupt && seat.capitalIndex >= 0 && seat.position === tile.index,
+  );
   const ownership = owner === null ? "无主" : `${owner.guohao}${isCapital ? "都城" : "持有"}`;
   return (
     <article className="city-quick" data-testid={SCROLL_TESTIDS.tileDetailScroll}>
       <header className="city-quick-header">
         <TileThumb city={city} className="city-quick-thumb" />
         <div>
-          <h2 data-testid={SCROLL_TESTIDS.scrollTitle}>{tile.name}</h2>
+          <h2 ref={titleRef} tabIndex={-1} data-testid={SCROLL_TESTIDS.scrollTitle}>
+            {tile.name}
+          </h2>
           <p>
             {Theme.cityTierNames[property.tier]} · {ownership}
           </p>
         </div>
       </header>
-      <dl className="city-quick-facts">
-        <div>
-          <dt>{owner === null ? "进驻后等级" : "等级"}</dt>
-          <dd>{level} 级</dd>
-        </div>
-        <div>
-          <dt>{owner === null ? "进驻后防御" : "防御"}</dt>
-          <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
-            {defense}/{fullDefense}
-          </dd>
-        </div>
-        {owner !== null && (
+      <CityLevelsButton key={tile.index} city={city} />
+      {owner !== null && (
+        <dl className="city-quick-facts">
+          <div>
+            <dt>等级</dt>
+            <dd>{owner.level} 级</dd>
+          </div>
+          <div>
+            <dt>防御 / 上限</dt>
+            <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
+              {owner.defense}/{owner.fullDefense}
+            </dd>
+          </div>
           <div className="city-quick-shield">
             <dt>护盾</dt>
             <dd>{shield === undefined ? 0 : shield.points}</dd>
             {shield !== undefined && (
               <dd className="city-quick-shield-expiry">
-                {shield.expiresRound === round ? "本轮" : "下一轮"}轮到{owner.guohao}时到期
+                {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}轮到
+                {owner.guohao}时到期
               </dd>
             )}
           </div>
-        )}
-      </dl>
+        </dl>
+      )}
       {burning !== null && (
         <p className="city-quick-burning">
-          <span aria-hidden="true">
-            🔥×{burning.marks}　{seats[burning.sourceSeat].guohao}
-          </span>
-          <span className="sr-only">
-            燃烧 {burning.marks} 层，{seats[burning.sourceSeat].guohao}施加，
-            {cityBurnTurnsRemaining(burning.progress)} 个实际回合后结算燃烧
-          </span>
+          {seats[burning.sourceSeat].guohao}施加燃烧，剩余 {burning.marks} 枚火焰标记，
+          {cityBurnTurnsRemaining(burning.progress)} 个实际回合后结算
         </p>
+      )}
+      {present.length > 0 && (
+        <p className="city-quick-seats">同城 · {present.map(({ guohao }) => guohao).join("、")}</p>
       )}
       {owner !== null && <CityDamageRanking entries={owner.damageRanking} seats={seats} />}
       <dl className="city-quick-facts">
@@ -120,7 +129,7 @@ export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
           <dd>{formatMoney(property.purchasePrice)}</dd>
         </div>
         <div>
-          <dt>{isCapital ? "都城补给" : "每轮守城收益"}</dt>
+          <dt>{owner === null ? "购入后每轮收益" : isCapital ? "都城补给" : "每轮守城收益"}</dt>
           <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
         </div>
         {owner !== null && !isCapital && (
@@ -132,17 +141,10 @@ export function CityQuickLook({ city, seats, round }: CityQuickLookProps) {
         {owner !== null && (
           <div>
             <dt>交易加成</dt>
-            <dd>
-              ×{owner.trade.multiplier} +{formatMoney(owner.trade.addition)}
-            </dd>
+            <dd>{tradePremiumText(owner.trade)}</dd>
           </div>
         )}
       </dl>
-      <ValueTable
-        property={property}
-        second={isCapital ? "supply" : "sell"}
-        highlight={owner === null ? undefined : { level, label: "当前" }}
-      />
     </article>
   );
 }

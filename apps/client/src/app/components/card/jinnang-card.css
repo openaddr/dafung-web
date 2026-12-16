@@ -56,8 +56,12 @@
 }
 .jinnang-card .seal,
 .jinnang-detail .seal {
-  width: 2.3em;
+  /* 单字保留方印，「即时」按印文横向撑开。 */
+  width: max-content;
+  min-width: 2.3em;
   height: 2.3em;
+  padding-inline: 0.25em;
+  white-space: nowrap;
   /* 朱印深底(#510 残留必修,约定见 layout.css 文件头):纸字对深朱 ≥5:1 */
   background: color-mix(in srgb, var(--color-danger) 62%, var(--color-bg-deep));
   color: var(--color-paper);
@@ -102,9 +106,8 @@
   overflow: hidden;
   min-height: 4.5em; /* 4.5em(#556):为笺脚 1.32em 字级让位(原 6em) */
 }
-/* 竖笺的矮画框略向下取景，保留画面下部动作和笺脚空间。 */
-.jinnang-card .yang > .jinnang-story-art,
-.jinnang-detail .dt-art > .jinnang-story-art {
+.jinnang-card .yang > canvas,
+.jinnang-detail .dt-art > canvas {
   position: absolute;
   inset: 0;
   display: block;
@@ -113,6 +116,7 @@
   object-fit: cover;
   pointer-events: none;
 }
+/* 竖笺的单幅画略向下取景，图集格保持居中。 */
 .jinnang-card .yang > .jinnang-story-art {
   object-position: center 70%;
 }
@@ -174,7 +178,7 @@
 .jinnang-detail .seal {
   position: static;
   flex: none;
-  width: 22px;
+  min-width: 22px;
   height: 22px;
   font-size: 13px;
 }

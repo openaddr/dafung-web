@@ -7,10 +7,8 @@
 // 渲染期不再 gBCR 强制同步布局;首挂由 commit 拍取真值修正,svg 缺席炸出不回退。
 // 屏幕级拼点签面经演出桥挂载(DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi
 // 模块桥——签面 overlay 自行 append 到 body,ADR-0030)。
-// #764:屏幕级再添两件(经 body portal 出 .board-area 的 overflow 裁切与几何让位,
-// 重排时只更新飞行弧线，保持原铜钱和归账回调):
-//   ① 出牌窗聚光(开关态 fxStore.spotlight,HandRack 窗态选中挂摘);
-//   ② 金钱飞行归账(fxStore.cashFlies,进账铜钱从来源棋子格飞向席位格,抵达 bump)。
+// 进账铜钱经 body portal 从来源棋子格飞向席位格，避开沙盘裁切。
+// 重排时只更新飞行弧线，保持原铜钱和归账回调。
 import { Fragment, memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { playerColor, rgba, Theme } from "@dafung/core/engine/theme";
@@ -51,7 +49,7 @@ import {
   type EffectBox,
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
-import { bumpSeatCash } from "./seat-cash";
+import { bumpSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
 import { CITY_STRIKE, FX } from "./timings";
 import "./fx.css";
 
@@ -198,6 +196,8 @@ function useGlyphBox(text: string, size: number, font: "brush" | "title" | "wenk
 const SEAL_LIFT_PX = 20;
 
 function Seal({ seal, centers }: { seal: SealFx; centers: CityCenters }) {
+  const exploring = useFxStore((s) => s.treasureExploration?.sealId === seal.id);
+  const delay = exploring && !seal.aligned ? FX.sealSlamMs : 0;
   const { x, y } = centers[seal.tileIndex];
   const shape = POINT_MOTION.seal;
   const glyph = useGlyphBox(seal.char, shape.fontSize, "title");
@@ -254,7 +254,8 @@ function Seal({ seal, centers }: { seal: SealFx; centers: CityCenters }) {
               data-aligned={aligned || undefined}
               data-testid={TESTIDS.fxSeal(seal.char)}
               style={{
-                animationDuration: `${FX.sealSlamMs}ms, ${seal.lingerMs}ms`,
+                animationDelay: `${delay}ms`,
+                animationDuration: `${FX.sealSlamMs}ms, ${seal.lingerMs - delay}ms`,
               }}
               onAnimationEnd={(event) => {
                 if (event.animationName === "fx-seal-slam") onLanding?.();
@@ -435,7 +436,6 @@ function CardDirection({
  *  是低端 WebView 掉帧主源;现迁 HTML 宿主(BoardHost,#bv-fx 保号),每件特效独立
  *  mini-svg(世界坐标原绘原类;点状视口依全动画包络布置),逐帧失效收敛到自身小盒。 */
 export const BoardFxLayer = memo(function BoardFxLayer({
-  svgRef,
   board,
   layout,
   cities,
@@ -443,7 +443,6 @@ export const BoardFxLayer = memo(function BoardFxLayer({
 }: {
   cities: readonly CityScene[];
   fireTiles: readonly number[];
-  svgRef: React.RefObject<SVGSVGElement | null>;
   layout: BoardLayout;
   board: import("@dafung/core/engine/board").Board;
 }) {
@@ -494,7 +493,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   const ink = POINT_MOTION.ink;
   const own = LINE_PAINT.own;
   return (
-    <BoardHost id="bv-fx" svgRef={svgRef}>
+    <BoardHost id="bv-fx">
       {/* 墨渍径向渐变(破产仪式第二拍):单例 defs,实例经 fill=url(#) 跨 svg 同文档
           引用(氛围层 capital-glow 同法先例) */}
       <svg className="bv-fx-defs" width={0} height={0} aria-hidden="true">
@@ -577,7 +576,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           </FxViewport>
         );
       })}
-      <BankruptcyExit layout={layout} />
+      <BankruptcyExit layout={layout} cities={cities} />
       {/* 破产仪式(S7):铭牌墨渍晕开 + 铜钱撒落(8–12 枚一次性径向抛散)。
           #885 时长收口:墨渍全长 FX.inkBloomMs 内联注入(清理窗 inkBlotMs 同通道);
           撒币错拍步长 FX.coinStaggerMs(c%4 三步封顶,随通道缩放)。 */}
@@ -616,7 +615,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       {/* 活窗先于在播牌面到达时，城主已可应答。原牌尚未落线前不抢先闪出整条驿道。 */}
       {fireTiles.length > 0 && queued?.enter !== "root" && (frame === null || strike !== null) && (
         <FireWall
-          centers={centers}
+          layout={layout}
           cities={cities}
           tiles={fireTiles}
           pending={pending}
@@ -696,6 +695,14 @@ function boardToScreen(svg: SVGSVGElement, x: number, y: number): { x: number; y
   return { x: p.x, y: p.y };
 }
 
+/** 屏外和减动都直接交接，只有真飞抵的铜钱触发回弹。旧动画结束时不能重复认领。 */
+function settleCashFly(id: number, visibleSeat?: number): void {
+  const arrived = useFxStore.getState().removeCashFly(id);
+  if (!arrived) return;
+  if (visibleSeat !== undefined) bumpSeatCash(visibleSeat);
+  arrived.onArrival?.();
+}
+
 /** 归账铜钱一枚(#764):起飞拍换算「来源格中心 → 席位现金数字中心」屏幕几何,
  *  沿上抛二次贝塞尔弧飞(FX.cashFlyMs 内联注入时长,DuelSignsOverlay 同法);
  *  抵达拍(animationend)席位现金数字 bump 一拍 + 自摘。渲染走 store→React,
@@ -712,14 +719,14 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   useLayoutEffect(() => {
     const svg = document.getElementById("board") as SVGSVGElement | null;
     if (!svg) throw new Error("cash-fly:#board 不在文档(对局屏接线 bug)");
-    const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`);
-    if (!rail) throw new Error("cash-fly:席位条不在文档(对局屏接线 bug)");
+    const rail = seatRail();
     const { x, y } = anchorPosition(centers, fly.from);
     const place = () => {
-      const from = boardToScreen(svg, x, y);
       const el = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
       if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
-      const r = el.getBoundingClientRect();
+      const r = visibleSeatAnchor(rail, el);
+      if (r === null) return settleCashFly(fly.id);
+      const from = boardToScreen(svg, x, y);
       const x1 = r.left + r.width / 2;
       const y1 = r.top + r.height / 2;
       // 控制点 = 线段中点沿法线上抛:弧顶朝上(法线取 y 分量向上的一支),抬升量随
@@ -740,7 +747,7 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       setPath(`path('M ${from.x} ${from.y} Q ${cx} ${cy} ${x1} ${y1}')`);
     };
     place();
-    // 安全区换边和席位条横滑都可能只改变屏幕坐标。只换弧线，沿用在途进度和归账回调。
+    // 安全区换边和席位条滚动都可能只改变屏幕坐标。仍可见时只换弧线。
     const stop = observeBoardViewport(svg, place);
     window.addEventListener("dafung-safe-area", place);
     window.addEventListener("resize", place);
@@ -751,7 +758,7 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       window.removeEventListener("resize", place);
       rail.removeEventListener("scroll", place);
     };
-  }, [fly.from, centers, seat]);
+  }, [fly.id, fly.from, centers, seat]);
   if (!path) return null;
   return (
     /* 盒 24→28(#1140):halo 底圈(烤形,同 Coin)外沿 r14 须在 viewBox 内 */
@@ -770,10 +777,7 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       }}
       onAnimationEnd={(event) => {
         if (event.target !== event.currentTarget) return;
-        const arrived = useFxStore.getState().removeCashFly(fly.id);
-        if (arrived == null) return;
-        bumpSeatCash(seat);
-        arrived.onArrival?.();
+        settleCashFly(fly.id, seat);
       }}
     >
       {/* 铜钱雨同款素材语言:泉字金币(金圆底+墨字,#764 复用,色吃 token);
@@ -790,34 +794,23 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
 /** 屏幕级特效覆盖层(与 BoardView 同拍挂在 board-wrap 内):拼点签面演出桥
  *  (DuelSignsOverlay 渲染 null,仅在挂载期绑定 duelSignsApi 模块桥——签面
  *  overlay 自行 append 到 body,ADR-0030)。#732 起回合横幅/都城停条带已迁
- *  顶中知会横幅槽(NoticeBanner),本层不再渲染知会件。
- *  #764:聚光层 + 金钱飞行归账经 body portal 出 .board-area(overflow:hidden
- *  裁切与右缘 104px 让位都会剪掉飞往席位格的铜钱;z 序:聚光 z-3 压盘面、让位
- *  席位/手牌/动作条,铜钱 z-8 全程可见)。 */
+ *  顶中知会横幅槽(NoticeBanner),本层不再渲染知会件。 */
 export function FxLayer({ centers }: { centers: CityCenters }) {
   const cashFlies = useFxStore((s) => s.cashFlies);
-  const spotlight = useFxStore((s) => s.spotlight);
   const reduced = usePrefersReducedMotion();
   useLayoutEffect(() => {
     // 中途切换时不再等 CSS 抵达。和正常抵达共用按 id 认领的出口，校准已撤回的铜钱不补响。
     if (!reduced) return;
-    for (const { id } of cashFlies) {
-      const arrived = useFxStore.getState().removeCashFly(id);
-      if (arrived) arrived.onArrival?.();
-    }
+    for (const { id } of cashFlies) settleCashFly(id);
   }, [cashFlies, reduced]);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-fx-layer>
       <DuelSignsOverlay />
-      {createPortal(
-        <>
-          {/* 出牌窗聚光(#764):常驻 DOM 开关态(fx-spotlight.on),opacity 过渡
-              --dur-med;reduced-motion 由 app.css M-4 兜层压瞬时=直切。 */}
-          <div className={"fx-spotlight" + (spotlight ? " on" : "")} data-fx-spotlight="" />
-          {!reduced && cashFlies.map((f) => <FlyCoin key={f.id} fly={f} centers={centers} />)}
-        </>,
-        document.body,
-      )}
+      {!reduced &&
+        createPortal(
+          cashFlies.map((f) => <FlyCoin key={f.id} fly={f} centers={centers} />),
+          document.body,
+        )}
     </div>
   );
 }

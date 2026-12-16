@@ -2,7 +2,7 @@
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { loadMapById, type MapSource } from "@dafung/core/engine/map-source";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
-import { finishGameDiagnostics, recordGameDiagnosticError } from "@app/game-diagnostics";
+import { recordGameDiagnosticError } from "@app/game-diagnostics";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { getMapSource } from "@app/map-sources";
 import { useGameStore } from "@app/store/gameStore";
@@ -30,6 +30,7 @@ import {
 } from "@dafung/core/protocol/wire";
 import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-interaction";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
+import type { MarchReadout } from "@app/fx/presentation";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
 import { GameController } from "./controller";
@@ -58,6 +59,7 @@ export class OnlineController extends GameController {
   private sock: ReconnectingSocket | null = null;
   /** 实例权威状态,netStore.connection 只是供 UI 订阅的投影。 */
   private connectionStatus: NetConnection = "idle";
+  private disconnectedMarch: MarchReadout | null = null;
   /** destroy 是实例生命终点;异步回包不能把已离开的会话重新入座。 */
   private readonly lifetime = new AbortController();
   private roomId: string | null = null;
@@ -232,6 +234,13 @@ export class OnlineController extends GameController {
   }
 
   // ─── WS 连接(建连与退避重连细节封装在 ReconnectingSocket,这里只接状态与消息)──
+  private suspendSession(): void {
+    // 只在有效连接断开时记一次。退避和再次拨号期间，旧演出已经撤下。
+    if (this.sessionReady) this.disconnectedMarch = this.fx.latestMarch();
+    this.forgetCommandRequests(...this.outbox.requestIds);
+    this.fx.dropStalledBatch();
+  }
+
   /** 在首次拨号前确定重连身份，即使漏收首帧也可以安全重试。 */
   private connect(): void {
     this.requireLiveSession();
@@ -241,8 +250,7 @@ export class OnlineController extends GameController {
     const previous = this.sock;
     this.sock = null;
     previous?.close();
-    this.forgetCommandRequests(...this.outbox.requestIds);
-    this.fx.dropStalledBatch();
+    this.suspendSession();
     this.setConnectionStatus("connecting");
     this.sync();
     const credentials = { roomId: this.roomId, seatToken: this.seatToken };
@@ -264,8 +272,7 @@ export class OnlineController extends GameController {
       if (s === "open") {
         this.fx.resetEventFace();
       } else {
-        this.forgetCommandRequests(...this.outbox.requestIds);
-        this.fx.dropStalledBatch();
+        this.suspendSession();
       }
       this.setConnectionStatus(s === "open" ? "calibrating" : s);
       this.sync();
@@ -384,12 +391,13 @@ export class OnlineController extends GameController {
       this.mapLoad = null;
       const firstSummary = this.seatSnapshot === null;
       if (!firstSummary && this.seatSnapshot?.gameId !== msg.gameId) {
-        finishGameDiagnostics(this, () => this.discardPresentation());
-        this.forgetCommandRequests(...this.outbox.requestIds);
+        this.finishMatch();
+        useGameStore.getState().pushHint("房间已换局，原局操作已失效", "info");
       }
       this.applyRoomFields(msg);
       const recovering = this.connectionStatus === "calibrating";
-      this.acceptSeatSummary(msg, receivedAtMonotonic, recovering);
+      this.acceptSeatSummary(msg, receivedAtMonotonic, recovering, this.disconnectedMarch);
+      this.disconnectedMarch = null;
       const retries = recovering ? this.outbox.unacknowledged : [];
       this.syncPending();
       this.completeCalibration(recovering);
@@ -417,10 +425,9 @@ export class OnlineController extends GameController {
       const snapshot = this.seatSnapshot;
       if (snapshot !== null) recordGameDiagnosticError(this, snapshot.gameId, "房主已解散房间");
       this.destroy();
+      useNetStore.getState().reset();
       useNetStore.getState().setDismissed();
-      useGameStore.getState().pushHint("房主已解散房间");
-      // 回大厅屏展示解散面板(对照旧 dismissed → 800ms 后回连接屏)
-      useGameStore.getState().setScreen("lobby");
+      useGameStore.getState().reset("lobby");
       return;
     }
     if (this.outbox.matchesRequest(msg.requestId)) {
@@ -445,8 +452,7 @@ export class OnlineController extends GameController {
     this.#connectionToken = null;
     sock?.close();
     this.mapLoad = null;
-    this.forgetCommandRequests(...this.outbox.requestIds);
-    this.fx.dropStalledBatch();
+    this.suspendSession();
     this.syncPending();
     this.connectionStatus = "failed";
     useNetStore.getState().setConnectionFailure(failure);
@@ -553,6 +559,7 @@ export class OnlineController extends GameController {
   destroy(): void {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort(new Error("联机会话已结束"));
+    this.disconnectedMarch = null;
     this.#connectionToken = null;
     this.mapLoad = null;
     super.destroy(); // 基类退订行军会话订阅(#611)
@@ -561,8 +568,9 @@ export class OnlineController extends GameController {
     this.sock = null;
     sock?.close();
     this.gameLog = null;
-    this.outbox = new PlayerCommandOutbox();
-    this.syncPending();
+    this.seatToken = null;
+    this.reconnectId = null;
+    this.releaseSeat();
     this.setConnectionStatus("idle");
   }
 }

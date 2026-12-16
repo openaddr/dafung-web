@@ -1,19 +1,20 @@
 // 组件收口：牌架按锦囊首标签和目录陈列，单张锦囊用 Base UI Button 传递手势。
 import {
   memo,
-  useEffect,
+  useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  type PointerEvent,
+  type CSSProperties,
   type Ref,
+  type RefObject,
 } from "react";
 import { Button } from "@base-ui/react/button";
 import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
-import { useLongPress } from "@app/hooks/use-long-press";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import {
@@ -25,11 +26,14 @@ import {
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import type { ReactionCardOption } from "@dafung/core/protocol/reaction-choices";
 import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
+import { handRackGroups } from "./hand-rack-rows";
+import { cardBlocked, useHandRackGesture } from "./use-hand-rack-gesture";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
 import "./stacked-hand.css";
 
 const HAND_TAG_ORDER: Record<JinnangTag, number> = { 谋: 0, 攻: 1, 守: 2, 援: 3, 即时: 4 };
+const RackFace = memo(MatchJinnangCardFace);
 
 const HAND_CARD_ORDER = new Map(
   JINNANG_CARDS.map(({ id, tags }, catalogIndex) => {
@@ -105,110 +109,6 @@ export function JinnangDetailSheet({
 
 type CardState = "available" | "unavailable" | "reaction" | "target" | "inspect";
 
-interface RackCardProps {
-  cardId: string;
-  handIndex: number;
-  displayIndex: number;
-  state: CardState;
-  selected: boolean;
-  locked: boolean;
-  detailOpen: boolean;
-  onSelect?: () => void;
-  onInspect: () => void;
-}
-
-// 限时应答接管右栏时，原牌架仍挂载。尚未完成的轻触和长按都随原牌架暂停。
-function cardBlocked(button: Element) {
-  return button.closest("[hidden], [inert], :disabled") !== null;
-}
-
-function RackCard({
-  cardId,
-  handIndex,
-  displayIndex,
-  state,
-  selected,
-  locked,
-  detailOpen,
-  onSelect,
-  onInspect,
-}: RackCardProps) {
-  const press = useLongPress();
-  const pointer = useRef<number | null>(null);
-  const chargeTimer = useRef<number | null>(null);
-  const [charging, setCharging] = useState(false);
-  const [inspectedByHold, setInspectedByHold] = useState(false);
-  useEffect(
-    () => () => {
-      if (chargeTimer.current !== null) window.clearTimeout(chargeTimer.current);
-    },
-    [],
-  );
-  const stopCharging = () => {
-    if (chargeTimer.current !== null) {
-      window.clearTimeout(chargeTimer.current);
-      chargeTimer.current = null;
-      setCharging(false);
-    }
-  };
-  const stopPress = (event: PointerEvent) => {
-    press.end(event);
-    if (!press.armed()) stopCharging();
-  };
-  const showGlow = charging || (inspectedByHold && detailOpen);
-  return (
-    <Button
-      type="button"
-      disabled={locked}
-      data-testid={TESTIDS.jinnangCard(cardId)}
-      data-hand-index={handIndex}
-      data-tap-target=""
-      data-card-state={state}
-      aria-label={`${cardId}，第 ${displayIndex + 1} 张`}
-      aria-pressed={onSelect === undefined ? undefined : selected}
-      className={"stacked-hand-card" + (showGlow ? " press-glow" : "")}
-      onPointerDown={(event) => {
-        if (!event.isPrimary) return;
-        const button = event.currentTarget;
-        pointer.current = event.pointerId;
-        press.start(event, () => {
-          stopCharging();
-          if (cardBlocked(button)) return;
-          setInspectedByHold(true);
-          onInspect();
-        });
-        if (state === "inspect") {
-          stopCharging();
-          chargeTimer.current = window.setTimeout(() => setCharging(true), 300);
-        }
-      }}
-      onPointerMove={(event) => {
-        press.move(event);
-        if (!press.armed()) stopCharging();
-      }}
-      onPointerUp={stopPress}
-      onPointerCancel={stopPress}
-      onPointerLeave={stopPress}
-      onContextMenu={(event) => event.preventDefault()}
-      onClick={(event) => {
-        // 换牌、换窗或抬手时改投到其他按钮的尾随点击没有对应的起按。无障碍激活不带触点。
-        if (event.detail !== 0) {
-          if (pointer.current === null) return;
-          if ("pointerId" in event.nativeEvent && event.nativeEvent.pointerId !== pointer.current)
-            return;
-          pointer.current = null;
-        }
-        if (press.consumeClick(event) || cardBlocked(event.currentTarget)) return;
-        setInspectedByHold(false);
-        if (onSelect !== undefined) onSelect();
-        else onInspect();
-      }}
-    >
-      <MatchJinnangCardFace cardId={cardId} />
-    </Button>
-  );
-}
-
 export interface HandPlayWindow {
   options: readonly ChoiceOption[];
   targeting: boolean;
@@ -225,11 +125,29 @@ export interface HandReactionWindow {
   onSelect: (handIndex: number) => void;
 }
 
-export type RackInspection = { key: string; cardId: string; unavailableReason?: string };
+export type RackInspection = {
+  key: string;
+  handIndex: number;
+  cardId: string;
+  unavailableReason?: string;
+};
+
+export interface HandRackPosition {
+  key: string;
+  group: number;
+  handIndex: number;
+}
+
+export interface HandRackHandle {
+  focusCard: (handIndex: number) => void;
+}
 
 interface HandRackProps {
   skillSwapUnavailable?: string;
-  ref?: Ref<HTMLElement>;
+  ref?: Ref<HandRackHandle>;
+  memory?: RefObject<HandRackPosition | null>;
+  scope?: string | null;
+  suspended?: boolean;
   hand: readonly string[];
   playWindow?: HandPlayWindow;
   reaction?: HandReactionWindow;
@@ -237,8 +155,119 @@ interface HandRackProps {
   onInspect: (inspection: RackInspection) => void;
 }
 
+interface RackActions {
+  press: ReturnType<typeof useHandRackGesture>["press"];
+  read: (index: number) => void;
+}
+
+const RackButton = memo(function RackButton({
+  cardId,
+  handIndex,
+  index,
+  first,
+  state,
+  disabled,
+  selected,
+  raised,
+  glow,
+  reason,
+  measured,
+  actions,
+}: {
+  cardId: string;
+  handIndex: number;
+  index: number;
+  first: number;
+  state: CardState;
+  disabled: boolean;
+  selected?: boolean;
+  raised: boolean;
+  glow: boolean;
+  reason?: string;
+  measured: boolean;
+  actions: RefObject<RackActions>;
+}) {
+  const action = selected
+    ? "取消选择"
+    : reason !== undefined
+      ? "查看牌文"
+      : state === "reaction"
+        ? "选择应答锦囊"
+        : "选择锦囊";
+  return (
+    <Button
+      type="button"
+      disabled={disabled}
+      data-testid={TESTIDS.jinnangCard(cardId)}
+      data-hand-index={handIndex}
+      data-tap-target=""
+      data-card-state={state}
+      data-raised={raised || undefined}
+      aria-label={`${cardId}，第 ${index + 1} 张`}
+      aria-description={reason === undefined ? action : `${action}，${reason}`}
+      aria-haspopup={selected === undefined ? "dialog" : undefined}
+      aria-pressed={selected}
+      className={"stacked-hand-card" + (glow ? " press-glow" : "")}
+      onPointerDown={(event) => actions.current.press(event, index, first)}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        // 触屏在松手时完成。读屏激活没有触点，单独响应无触点点击。
+        if (event.detail === 0 && !cardBlocked(event.currentTarget)) actions.current.read(index);
+      }}
+    >
+      {measured && <RackFace cardId={cardId} />}
+    </Button>
+  );
+});
+
+function useHandRows(count: number, rackKey: string, index: number, preferredGroup: number) {
+  const cardListRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; cardWidth: number } | null>(null);
+  // 先测等宽按钮，首帧绘制前只为分排后实际可见的牌位挂载画心。
+  const groups = useMemo(
+    () =>
+      size === null
+        ? [[{ first: 0, count, pitch: 0 }]]
+        : handRackGroups(count, size.width, size.cardWidth),
+    [count, size],
+  );
+  const contains = ({ first, count }: { first: number; count: number }) =>
+    first <= index && index < first + count;
+  // 安全区变化后按原牌位重新定位，不沿用已经失效的组号。
+  const group = groups[preferredGroup]?.some(contains)
+    ? preferredGroup
+    : groups.findIndex((rows) => rows.some(contains));
+  const rows = count === 0 ? [] : groups[group];
+  useLayoutEffect(() => {
+    if (count === 0) return;
+    const list = cardListRef.current!;
+    const card = list.querySelector(".stacked-hand-card")!;
+    const measure = () => {
+      // 暂收和查阅时牌架仍挂载，等恢复布局再量。计算样式保留小数且不计抬牌变换。
+      if (list.clientWidth === 0) return;
+      const width = parseFloat(getComputedStyle(list).width);
+      const cardWidth = parseFloat(getComputedStyle(card).width);
+      if (!(width > 0 && cardWidth > 0)) throw new Error("手牌架缺少有效的内宽或牌宽");
+      setSize((previous) =>
+        previous !== null && previous.width === width && previous.cardWidth === cardWidth
+          ? previous
+          : { width, cardWidth },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [count, rackKey, rows]);
+  return { cardListRef, groups, group, rows, size };
+}
+
 export const HandRack = memo(function HandRack({
   ref,
+  memory,
+  scope,
+  suspended,
   hand,
   skillSwapUnavailable,
   playWindow,
@@ -248,16 +277,9 @@ export const HandRack = memo(function HandRack({
 }: HandRackProps) {
   const targeting = playWindow?.targeting === true;
   // 同名牌也按实际牌位区分。换序或切换操作时卸载旧按钮，一并撤销未完成的长按。
-  const rackKey = JSON.stringify([hand, reaction?.seq, playWindow?.canSelect]);
-  const cardListRef = useRef<HTMLDivElement>(null);
+  const rackKey = JSON.stringify([scope, hand, reaction?.seq]);
   const selectedHandIndex =
     playWindow === undefined ? reaction?.selection?.handIndex : playWindow.selectedHandIndex;
-  useLayoutEffect(() => {
-    if (selectedHandIndex == null || targeting) return;
-    cardListRef.current
-      ?.querySelector(".stacked-hand-card[aria-pressed='true']")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [rackKey, selectedHandIndex, targeting]);
 
   const responseSlots = new Set<number>();
   if (reaction !== undefined) {
@@ -277,24 +299,151 @@ export const HandRack = memo(function HandRack({
     }
   }
 
-  const select = (option: ChoiceOption | null) => {
-    if (playWindow?.canSelect !== true) return;
-    playWindow.onSelect(option);
+  const order = useMemo(
+    () =>
+      hand
+        .map((cardId, handIndex) => {
+          const order = HAND_CARD_ORDER.get(cardId);
+          if (order === undefined)
+            throw new Error(`手牌位置 ${handIndex} 对应未登记锦囊 ${cardId}`);
+          return { cardId, handIndex, ...order };
+        })
+        .sort(
+          (a, b) =>
+            a.tagOrder - b.tagOrder || a.catalogIndex - b.catalogIndex || a.handIndex - b.handIndex,
+        ),
+    [hand],
+  );
+  const displayedCards = order.map(({ cardId, handIndex }) => {
+    const key = `${cardId}:${handIndex}`;
+    const option = cardOptions.get(handIndex);
+    if (playWindow !== undefined && !targeting && option?.id !== cardId)
+      throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
+    const selected = selectedHandIndex === handIndex;
+    const canRespond = responseSlots.has(handIndex);
+    const state: CardState = targeting
+      ? "target"
+      : option !== undefined
+        ? option.available
+          ? "available"
+          : "unavailable"
+        : reaction !== undefined
+          ? canRespond
+            ? "reaction"
+            : "unavailable"
+          : "inspect";
+    const unavailableReason =
+      state === "inspect"
+        ? cardId === SKILL_SWAP_CARD && skillSwapUnavailable !== undefined
+          ? skillSwapUnavailable
+          : JINNANG_WRONG_PHASE
+        : option !== undefined && !option.available
+          ? jinnangUnavailableReason(option)
+          : state === "unavailable"
+            ? "本次响应不可用"
+            : undefined;
+
+    return { cardId, handIndex, key, option, state, selected, canRespond, unavailableReason };
+  });
+
+  // 切页时牌架会卸载。回来优先展示有效草选，未选时继续原组，新窗从首张可答牌读起。
+  const [position, setPosition] = useState<HandRackPosition | null>(() =>
+    selectedHandIndex != null || memory === undefined ? null : memory.current,
+  );
+  const saved = position?.key === rackKey ? position : null;
+  const anchor = saved === null ? selectedHandIndex : saved.handIndex;
+  const index =
+    anchor == null
+      ? responseSlots.size === 0
+        ? 0
+        : displayedCards.findIndex(({ canRespond }) => canRespond)
+      : displayedCards.findIndex(({ handIndex }) => handIndex === anchor);
+  if (index < 0) throw new Error(`手牌架找不到原牌位 ${anchor}`);
+  const { cardListRef, groups, group, rows, size } = useHandRows(
+    hand.length,
+    rackKey,
+    index,
+    saved === null ? 0 : saved.group,
+  );
+  const focus = useRef<number | null>(null);
+  const touched = useRef<number | null>(null);
+  const locate = (handIndex: number, page: number) => {
+    const next = { key: rackKey, group: page, handIndex };
+    setPosition(next);
+    if (memory !== undefined) memory.current = next;
+  };
+  useImperativeHandle(ref, () => ({
+    focusCard(handIndex) {
+      if (hand[handIndex] === undefined) throw new Error(`手牌架缺少手牌位置 ${handIndex}`);
+      focus.current = handIndex;
+      locate(handIndex, group);
+    },
+  }));
+  useLayoutEffect(() => {
+    const list = cardListRef.current;
+    if (list === null) return;
+    if (focus.current !== null) {
+      const button = list.querySelector<HTMLButtonElement>(`[data-hand-index="${focus.current}"]`);
+      if (button === null) throw new Error(`当前组缺少手牌位置 ${focus.current}`);
+      button.focus({ preventScroll: true });
+      focus.current = null;
+    }
+    // 触点已命中当前排。只在读屏、重排和恢复选择时请求滚动，避免松手强制布局。
+    if (selectedHandIndex != null && !targeting && selectedHandIndex !== touched.current) {
+      list
+        .querySelector("[aria-pressed='true']")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    touched.current = null;
+  }, [position, rows, selectedHandIndex, targeting]);
+  const flip = (direction: -1 | 1) => {
+    const next = group + direction;
+    if (next < 0 || next >= groups.length) return;
+    const { handIndex } = displayedCards[groups[next][0].first];
+    focus.current = handIndex;
+    locate(handIndex, next);
   };
 
-  const displayedCards = hand
-    .map((cardId, handIndex) => {
-      const order = HAND_CARD_ORDER.get(cardId);
-      if (order === undefined) throw new Error(`手牌位置 ${handIndex} 对应未登记锦囊 ${cardId}`);
-      return { cardId, handIndex, ...order };
-    })
-    .sort(
-      (a, b) =>
-        a.tagOrder - b.tagOrder || a.catalogIndex - b.catalogIndex || a.handIndex - b.handIndex,
-    );
+  const activate = (index: number, kind: "tap" | "slide" | "inspect" | "read") => {
+    const { cardId, handIndex, key, option, selected, canRespond, unavailableReason } =
+      displayedCards[index];
+    if (kind === "slide") focus.current = handIndex;
+    if (kind === "tap" || kind === "slide") touched.current = handIndex;
+    locate(handIndex, group);
+    if (kind === "inspect" || (option === undefined && !canRespond)) {
+      onInspect({ key, handIndex, cardId, unavailableReason });
+      return;
+    }
+    if (kind === "slide" && selected) return;
+    if (playWindow !== undefined && option !== undefined) {
+      if (playWindow.canSelect) playWindow.onSelect(selected ? null : option);
+    } else if (reaction !== undefined) reaction.onSelect(handIndex);
+  };
+  const gesture = useHandRackGesture(
+    JSON.stringify([
+      rackKey,
+      size,
+      group,
+      suspended,
+      playWindow?.canSelect,
+      selectedHandIndex,
+      detailKey,
+    ]),
+    activate,
+    flip,
+  );
+  // 只有预览、草选或可用性变化的按钮需要更新。事件始终读取最近一次提交的牌序和授权。
+  const currentActions: RackActions = {
+    press: gesture.press,
+    read: (index) => activate(index, "read"),
+  };
+  const actions = useRef(currentActions);
+  useLayoutEffect(() => {
+    actions.current = currentActions;
+  });
+
   return (
     <section
-      ref={ref}
       data-testid={reaction === undefined ? TESTIDS.jinnangRack : TESTIDS.reactionHand}
       aria-label="手牌架"
       className="stacked-hand"
@@ -303,56 +452,67 @@ export const HandRack = memo(function HandRack({
         <div
           key={rackKey}
           ref={cardListRef}
+          {...gesture.events}
           data-testid={TESTIDS.jinnangHand}
-          className={hand.length > 3 ? "stacked-hand-cards overlapping" : "stacked-hand-cards"}
+          className="stacked-hand-cards"
+          data-split={rows.length === 2 || undefined}
+          data-grouped={groups.length > 1 || undefined}
         >
-          {displayedCards.map(({ cardId, handIndex }, displayIndex) => {
-            const key = `${cardId}:${handIndex}`;
-            const option = cardOptions.get(handIndex);
-            if (playWindow !== undefined && !targeting && option?.id !== cardId)
-              throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
-            const selected = selectedHandIndex === handIndex;
-            const canRespond = responseSlots.has(handIndex);
-            const state = targeting
-              ? "target"
-              : option !== undefined
-                ? option.available
-                  ? "available"
-                  : "unavailable"
-                : reaction !== undefined
-                  ? canRespond
-                    ? "reaction"
-                    : "unavailable"
-                  : "inspect";
-            const unavailableReason =
-              state === "inspect"
-                ? cardId === SKILL_SWAP_CARD && skillSwapUnavailable !== undefined
-                  ? skillSwapUnavailable
-                  : JINNANG_WRONG_PHASE
-                : option !== undefined && !option.available
-                  ? jinnangUnavailableReason(option)
-                  : state === "unavailable"
-                    ? "本次响应不可用"
-                    : undefined;
-            let onPick: (() => void) | undefined;
-            if (option !== undefined) onPick = () => select(selected ? null : option);
-            else if (reaction !== undefined && canRespond)
-              onPick = () => reaction.onSelect(handIndex);
-            return (
-              <RackCard
-                key={key}
-                cardId={cardId}
-                handIndex={handIndex}
-                displayIndex={displayIndex}
-                state={state}
-                selected={selected}
-                locked={playWindow !== undefined && !playWindow.canSelect}
-                detailOpen={detailKey === key}
-                onSelect={onPick}
-                onInspect={() => onInspect({ key, cardId, unavailableReason })}
+          {group > 0 && (
+            <Button className="sr-only" onClick={() => flip(-1)}>
+              上一组锦囊
+            </Button>
+          )}
+          {rows.map(({ first, count, pitch }) => (
+            <div
+              key={first}
+              className="stacked-hand-row"
+              style={{ "--hand-pitch": `${pitch}px` } as CSSProperties}
+            >
+              {displayedCards.slice(first, first + count).map((card, column) => {
+                const index = first + column;
+                const preview = gesture.preview === index;
+                return (
+                  <RackButton
+                    key={card.key}
+                    cardId={card.cardId}
+                    handIndex={card.handIndex}
+                    index={index}
+                    first={first}
+                    state={card.state}
+                    disabled={playWindow !== undefined && !playWindow.canSelect}
+                    selected={
+                      card.option !== undefined || card.canRespond ? card.selected : undefined
+                    }
+                    raised={gesture.preview === null ? card.selected : preview}
+                    glow={(preview && gesture.charging) || detailKey === card.key}
+                    reason={card.unavailableReason}
+                    measured={size !== null}
+                    actions={actions}
+                  />
+                );
+              })}
+            </div>
+          ))}
+          {groups.length > 1 && (
+            <div className="hand-group-position" role="status">
+              <span className="sr-only">
+                锦囊第 {group + 1} 组，共 {groups.length} 组
+              </span>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: `${100 / groups.length}%`,
+                  transform: `translateX(${group * 100}%)`,
+                }}
               />
-            );
-          })}
+            </div>
+          )}
+          {group + 1 < groups.length && (
+            <Button className="sr-only" onClick={() => flip(1)}>
+              下一组锦囊
+            </Button>
+          )}
         </div>
       ) : (
         <p className="hand-rack-empty">暂无锦囊</p>

@@ -1,26 +1,39 @@
 export const CITY_PLAQUE = {
-  y: 18,
-  height: 23,
-  nameY: 29.9,
-  readoutY: 48.5,
-  burningPulseY: 22,
+  y: 12,
+  width: 97,
+  nameFontSize: 22,
+  height: 25,
+  nameY: 24.5,
+  barHeight: 14,
+  readoutY: 61,
+  readoutSize: 20,
 };
 
-export const CITY_READOUT_FONT = {
-  fontFamily: "system-ui, sans-serif",
-  fontWeight: 600,
-} as const;
-
-export function cityPlaqueSize(name: string) {
-  const characters = [...name].length;
-  const padding = 12;
-  const neededWidth = characters * 21 + padding;
-  const width = Math.min(94, Math.max(64, neededWidth));
-  const fontSize = neededWidth > width ? (width - padding) / characters : 22;
-  return { width, fontSize };
+export interface PlaqueProjection {
+  readonly scale: number;
+  readonly width: number;
 }
 
-export function cityBurningBadgePosition(name: string) {
-  const { width } = cityPlaqueSize(name);
-  return { x: -width / 2 - 9, y: CITY_PLAQUE.y + CITY_PLAQUE.height };
+/** 留足薄条下的一整行确数。静态画面、局部攻城演出与驿道避让共用下界。 */
+export function plaqueBottom(scale: number) {
+  const { y, readoutY, readoutSize } = CITY_PLAQUE;
+  return y + (readoutY + readoutSize / 2 - y) * scale;
+}
+
+export function cityPlaqueSize(name: string, maxWidth: number, owned: boolean) {
+  const nameWidth = [...name].length * CITY_PLAQUE.nameFontSize;
+  const width = owned ? maxWidth : Math.min(maxWidth, Math.max(60, nameWidth + 7));
+  const gradeWidth = owned ? Math.max(19, Math.min(24, width - nameWidth - 5)) : 0;
+  const space = width - gradeWidth - 5;
+  return {
+    width,
+    gradeWidth,
+    // 极窄城格只收字间和字面宽度，笔画高度仍与同图其他城名一致。
+    textLength: nameWidth > space ? space : undefined,
+  };
+}
+
+/** 城名与攻城确数按屏幕字级缩放。上沿贴着台基，换向和显数都不挪楼。 */
+export function plaqueTransform(scale: number) {
+  return `translate(0 ${CITY_PLAQUE.y * (1 - scale)}) scale(${scale})`;
 }

@@ -446,7 +446,7 @@
   border-radius: 6px 6px 0 0;
 }
 .duel-sign-face {
-  position: relative; /* 大胜档败方泼墨溅 ::after 的锚(#769) */
+  position: relative;
   font-family: var(--font-brush);
   font-size: 96px;
   line-height: 1.25;
@@ -564,7 +564,7 @@
   color: var(--color-bg-deep);
 }
 
-/* 大胜分级只落在签面。胜签后的金环与笔锋错开点数回弹，败签在四角溅墨。 */
+/* 大胜的局部冲击只落在胜签与印上，签后接一圈淡金波纹。 */
 .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-face {
   transform: scale(1.15);
   animation: duel-blowout-pop var(--dur-slow) var(--ease-out-back) both;
@@ -627,59 +627,6 @@
     scale: 1;
   }
 }
-.duel-overlay.duel-blowout .duel-sign.duel-sign-dim .duel-sign-face::after {
-  content: "";
-  position: absolute;
-  inset: -6% -2%;
-  opacity: 0.55;
-  pointer-events: none;
-  /* 墨渍四角锚定(#849 棒1,P2:旧四渍聚中糊住败方点数)——自卡角钤入。圆径取
-     px 字面量(卡角处 closest-side 会塌到 12-15% 卡宽,渍缩成点);实芯平顶到
-     55% 再收 88% 短缘(径向渐变长羽化会在卡面融成一片晕,读不出「渍」;
-     实芯短缘才是钤上去的墨),四渍互不相连,卡心字面由 mask 挖孔双保险。
-     墨色=#2b2317 字面量(.duel-sign-face 墨字同款「骰面材质」,非色板色):
-     旧引用 --color-paper 经 #509 换血后是深底纸色(#f4ecd8),泼墨溅沿它渲成
-     米白洗版——正是 P2「糊住点数」观感的根因之一,本批随挪角一并纠正。 */
-  background:
-    radial-gradient(
-      circle 52px at 12% 18%,
-      color-mix(in srgb, #2b2317 82%, transparent) 0%,
-      color-mix(in srgb, #2b2317 82%, transparent) 55%,
-      transparent 88%
-    ),
-    radial-gradient(
-      circle 48px at 88% 22%,
-      color-mix(in srgb, #2b2317 92%, transparent) 0%,
-      color-mix(in srgb, #2b2317 92%, transparent) 55%,
-      transparent 88%
-    ),
-    radial-gradient(
-      circle 50px at 15% 85%,
-      color-mix(in srgb, #2b2317 70%, transparent) 0%,
-      color-mix(in srgb, #2b2317 70%, transparent) 55%,
-      transparent 88%
-    ),
-    radial-gradient(
-      circle 45px at 85% 82%,
-      color-mix(in srgb, #2b2317 55%, transparent) 0%,
-      color-mix(in srgb, #2b2317 55%, transparent) 55%,
-      transparent 88%
-    );
-  /* 中央挖孔 mask(#849 棒1:败方点数要可读):渍只在卡缘带驻墨,中心字面镂空。 */
-  mask: radial-gradient(closest-side at 50% 50%, transparent 0 38%, #000 68%);
-  animation: duel-ink-splat var(--dur-slow) var(--ease-out) both;
-}
-@keyframes duel-ink-splat {
-  from {
-    opacity: 0;
-    scale: 0.3;
-    rotate: -14deg;
-  }
-  70% {
-    opacity: 0.62;
-  }
-}
-
 /* 判词段己方加权(#760):本机签在签内时判词拍挂 duel-self-weighted(overlay)+
    duel-sign-self(己签根)——己签放大 1.06、他签缩 0.96,「哪枚是我的」一眼可辨;
    金光圈/沉暗/平印状态语言本身不变。scale 走独立属性,与落定拍 transform 钤落弧
@@ -834,9 +781,10 @@
     0 10px 26px rgba(0, 0, 0, 0.5);
 }
 
-/* 正在应答时，幕收在沙盘内，空出顶栏、右栏的应答与倒计时。 */
+/* 独占沙盘同一格，仍由沙盘的 inert 锁住底下棋子，拼点记录可独立触摸和查读。 */
 .duel-live {
   position: absolute;
+  grid-area: 1 / 2;
   inset: 0;
   z-index: 4;
   display: flex;
@@ -868,6 +816,13 @@
   line-height: 1.1;
   padding: 6px 4px;
 }
+.duel-awaiting .duel-sign-dim .duel-sign-face {
+  padding-bottom: 22px;
+}
+.duel-awaiting .duel-sign-bonus {
+  font-size: 12px;
+  inset-inline: 0;
+}
 .duel-awaiting .duel-seal {
   width: 38px;
   height: 38px;
@@ -895,6 +850,20 @@
   margin: 0 8px 8px;
   pointer-events: auto;
   font-size: 12px;
+}
+.duel-history {
+  position: fixed;
+  inset: auto calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 6px)
+    calc(var(--safe-left) + 12px);
+  z-index: 46;
+  color: var(--color-paper);
+}
+.duel-history .duel-receipts {
+  max-block-size: min(12vh, 3.8em);
+  touch-action: pan-y;
+}
+.duel-history li {
+  justify-content: center;
 }
 .duel-receipts li {
   display: flex;
@@ -947,7 +916,7 @@
   }
 }
 
-/* 减少动态效果时隐去换字虚影和瞬态演出，判词直接呈现主金圈、沉暗、角墨与定格点数。 */
+/* 减少动态效果时隐去换字虚影和瞬态演出，判词直接呈现主金圈、沉暗与定格点数。 */
 @media (prefers-reduced-motion: reduce) {
   .duel-sign.duel-sign-shaking .duel-sign-face {
     color: transparent;
@@ -959,8 +928,7 @@
     animation: none;
   }
   .duel-sign.duel-sign-win .duel-sign-surface::after,
-  .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-face,
-  .duel-overlay.duel-blowout .duel-sign.duel-sign-dim .duel-sign-face::after {
+  .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-face {
     animation: none;
   }
   .duel-self-win .duel-sign-dim .duel-sign-grain,
@@ -969,26 +937,6 @@
     transition-delay: 0ms;
     transition-duration: 0.01ms;
   }
-}
-
-/* ── 出牌窗聚光(#764):窗态选中牌放大 1.6× 时的全屏 radial 压暗层——骰子/拼点
-   overlay 同族 radial 语言(墨褐压暗,中心透明→边缘暗),锚点偏向下缘放大牌驻留带
-   (50% 72%,手牌区放大 1.6× 的占中位)。经 FxLayer 的 body portal 渲染(常驻
-   DOM 开关态 .on),z 序=根层叠 z-3:压盘面(board-area z-auto)、让位席位格(z-4)/
-   手牌区(z-5)/顶栏(z-6)/动作条与圆钮(z-7)——放大牌与动作条不被压暗。
-   出现/消失 opacity 过渡 --dur-med;reduced-motion 由 app.css M-4 兜层压瞬时=直切。
-   颜色与 .dice-overlay 同值(墨褐 30,23,12 档),投影黑保留字面量同规。 ── */
-.fx-spotlight {
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 50% 72%, rgba(30, 23, 12, 0), rgba(18, 13, 6, 0.62));
-  opacity: 0;
-  transition: opacity var(--dur-med) var(--ease-out);
-}
-.fx-spotlight.on {
-  opacity: 1;
 }
 
 /* ── 金钱飞行归账铜钱(#764):进账一枚「泉」字金币沿贝塞尔弧飞向收账席位格

@@ -1,68 +1,52 @@
-import { useId } from "react";
-import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
-import { CITY_PLAQUE, CITY_READOUT_FONT, cityBurningBadgePosition } from "./city-plaque-geometry";
-import { cityBurnTurnsRemaining } from "./city-scene";
+import { CITY_PLAQUE } from "./city-plaque-geometry";
 
-const FLAME_PATH = "M 0 -13 C -3 -7 -10 0 -2 6 C 6 10 11 -1 5 -5 C 6 0 -1 -3 0 -13 Z";
-
-/** 火焰位于城匾左侧，填充表现本次燃烧进度。 */
-export function CityBurningBadge({ name, progress }: { name: string; progress: number }) {
-  const fillId = useId();
-  const turns = cityBurnTurnsRemaining(progress);
-  const boundary = turns / CITY_BURN_TURNS;
-  const { flame, ink } = Theme.cityArt.burning;
-  const fill = progress === 0 ? rgba(flame) : `url(#${fillId})`;
-  const { x, y } = cityBurningBadgePosition(name);
+/** 火纹收在等级上方。余量和倒计时由快查和城格读屏给出。 */
+export function CityBurningBadge({ width }: { width: number }) {
   return (
-    <g transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset={boundary} stopColor={rgba(flame)} />
-          <stop offset={boundary} stopColor={rgba(Theme.cityArt.burnFill)} />
-        </linearGradient>
-      </defs>
-      <path d={FLAME_PATH} fill={fill} />
-      <text
-        {...CITY_READOUT_FONT}
-        x={0.5}
-        y={1.5}
-        dominantBaseline="central"
-        textAnchor="middle"
-        fontSize={14}
-        fill={rgba(ink)}
-      >
-        {turns}
-      </text>
+    <g
+      transform={`translate(${-width / 2 - 1} ${CITY_PLAQUE.y - 29})`}
+      pointerEvents="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M9 1C11 9 3 11 6 17Q3 15 3 11C-4 22 5 31 15 27C24 24 23 15 18 10Q18 14 16 15C17 9 14 5 9 1Z"
+        fill={rgba(Theme.cityArt.burning.flame)}
+        stroke={rgba(Theme.cityArt.burning.ink)}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 10C12 17 5 18 7 24C10 30 20 25 17 18L14 21Q16 15 12 10Z"
+        fill={rgba(Theme.cityArt.firePlinth)}
+      />
     </g>
   );
 }
 
-/** 到期演出单独报实际扣防，火焰仍读当前燃烧周期。 */
+/** 只在到期实际扣防时短显损失，常态火纹静置。 */
 export function BoardCityBurning({
   tileIndex,
-  name,
+  width,
   marks,
-  progress,
 }: {
   tileIndex: number;
-  name: string;
+  width: number;
   marks: number;
-  progress: number;
 }) {
   const pulse = useFxStore((state) => state.burningPulses.get(tileIndex));
   return (
     <>
-      {marks > 0 ? <CityBurningBadge name={name} progress={progress} /> : null}
-      {pulse !== undefined ? (
+      {marks > 0 && <CityBurningBadge width={width} />}
+      {pulse !== undefined && (
         <text
-          x={cityBurningBadgePosition(name).x}
-          y={CITY_PLAQUE.burningPulseY}
+          x={-width / 2 + 10}
+          y={CITY_PLAQUE.y - 9}
           dominantBaseline="central"
           textAnchor="middle"
           fontFamily="var(--font-wenkai)"
-          fontSize={14}
+          fontSize={17}
           fill={rgba(Theme.paper)}
           stroke={rgba(Theme.bgDeep)}
           strokeWidth={2}
@@ -70,7 +54,7 @@ export function BoardCityBurning({
         >
           −{pulse.actualDamage}
         </text>
-      ) : null}
+      )}
     </>
   );
 }

@@ -6,11 +6,22 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // AndroidX 倒序分发。先于 Tauri 注册，只有页面和 WebView 都无处可退时才到这里。
+    // 根任务退到后台，避免返回键触发 Activity 销毁时的 HWUI 崩溃。
+    if (isTaskRoot) {
+      onBackPressedDispatcher.addCallback(this) {
+        if (!moveTaskToBack(false)) {
+          Toast.makeText(this@MainActivity, "无法将游戏切到后台", Toast.LENGTH_SHORT).show()
+        }
+      }
+    }
     // 各屏边缘均为玄墨底，系统图标保持浅色。
     val transparent = SystemBarStyle.dark(Color.TRANSPARENT)
     enableEdgeToEdge(statusBarStyle = transparent, navigationBarStyle = transparent)
@@ -31,7 +42,7 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    SafeArea(webView).attach()
+    SafeArea(webView, this).attach()
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

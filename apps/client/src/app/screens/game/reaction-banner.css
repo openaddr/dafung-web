@@ -1,20 +1,31 @@
 .reaction-response {
   position: relative;
-  display: flow-root;
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
   color: var(--color-paper);
   font-family: var(--font-wenkai);
+}
+
+/* 应答期间常规题头和四签都已收起，仍沿用普通出牌的牌面尺寸。 */
+.match-panel .match-panel-content .reaction-response .stacked-hand {
+  --resource-height: calc(100cqh - 2 * var(--touch-primary) - 1px);
+}
+
+.reaction-response > fieldset {
+  flex: none;
 }
 
 .reaction-request {
   display: grid;
   block-size: var(--public-card-panel-height);
+  min-block-size: var(--touch-dialog-control);
   overflow-y: auto;
   overscroll-behavior: contain;
-  grid-template-columns: minmax(0, 1fr) var(--touch-target);
-  align-items: center;
-  gap: 4px;
-  margin: var(--public-card-panel-gap) 8px 0;
-  padding: 3px 3px 3px 9px;
+  grid-template-columns: minmax(0, 1fr) var(--touch-dialog-control);
+  align-items: safe center;
+  margin-block-start: var(--public-card-panel-gap);
+  padding: 2px 0 2px 5px;
   border-inline-start: 3px solid var(--color-gold);
   border-radius: 3px;
   background: var(--color-panel);
@@ -34,21 +45,9 @@
   line-height: 1.3;
 }
 
-.reaction-minimize {
-  position: absolute;
-  inset: var(--public-card-panel-gap) 4px auto auto;
-  display: grid;
-  min-width: var(--touch-target);
-  min-height: var(--touch-target);
-  place-items: center;
-  border-radius: 4px;
-  color: var(--color-paper-dim);
+.dialog-control.reaction-minimize {
+  inset: var(--public-card-panel-gap) 0 auto auto;
   touch-action: manipulation;
-}
-
-.reaction-minimize:focus-visible {
-  outline: 2px dashed var(--color-gold);
-  outline-offset: -3px;
 }
 
 .reaction-minimize:disabled {
@@ -56,7 +55,8 @@
 }
 
 .reaction-response > .match-card-reading {
-  margin: 4px 8px 0;
+  flex: none;
+  margin-block-start: 4px;
 }
 
 .reaction-action-bar {
@@ -84,6 +84,21 @@
   color: var(--color-danger);
 }
 
-.reaction-action-buttons .target-action-button {
-  min-height: var(--touch-primary);
+.reaction-action-buttons {
+  grid-template-columns: 1fr 2fr;
+}
+
+.reaction-action-buttons .target-action-button:disabled {
+  filter: grayscale(1);
+}
+
+@container match-panel (height < 360px) {
+  .match-panel-footer:has(.reaction-action-bar) {
+    padding-block-end: 1px;
+  }
+
+  .reaction-action-bar {
+    gap: 1px;
+    padding-block-start: 0;
+  }
 }

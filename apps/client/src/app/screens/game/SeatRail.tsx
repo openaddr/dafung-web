@@ -1,13 +1,13 @@
 // 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
-// 顶栏按座次展示国号、银两、城池和锦囊张数。
-import { memo } from "react";
+// 左翼按座次展示国号、银两、城池和锦囊张数。
+import { memo, useLayoutEffect, useRef } from "react";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
-import { pendingStrikeCash, visibleCityCount } from "@app/fx/city-strike";
+import { pendingStrikeCash, strikeCashDelta, visibleCityCount } from "@app/fx/city-strike";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useSeatCash } from "@app/fx/seat-cash";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
@@ -31,11 +31,6 @@ interface SeatTargetSlot extends SeatTargetState {
   onUnavailable: (seat: number, reason: string) => void;
 }
 
-/** 手牌计数封顶(#743 判词 A/#751 C 批):≥10 显示「9+」。 */
-const HAND_COUNT_CAP = 9;
-const handCountText = (count: number): string =>
-  count > HAND_COUNT_CAP ? `${HAND_COUNT_CAP}+` : String(count);
-
 interface SeatCellProps {
   p: WarlordDetails;
   seat: number;
@@ -47,6 +42,7 @@ interface SeatCellProps {
   reactionTarget: boolean;
   target?: SeatTargetSlot;
   onLocateSeat?: (seat: number) => void;
+  onInspectSeat?: (seat: number) => void;
 }
 
 /** 只比较席位格展示的数据。位置和其他席位的资产变化可以独立更新。 */
@@ -67,6 +63,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.located === b.located &&
     a.reactionTarget === b.reactionTarget &&
     a.onLocateSeat === b.onLocateSeat &&
+    a.onInspectSeat === b.onInspectSeat &&
     a.target?.available === b.target?.available &&
     a.target?.selected === b.target?.selected &&
     a.target?.reason === b.target?.reason &&
@@ -88,12 +85,19 @@ const SeatCell = memo(function SeatCell({
   reactionTarget,
   target,
   onLocateSeat,
+  onInspectSeat,
 }: SeatCellProps) {
-  const seatLabel = p.isBankrupt
-    ? `${p.guohao} · 已破产`
-    : active
-      ? `${p.guohao} · 当前回合`
-      : p.guohao;
+  const seatLabel = [
+    p.guohao,
+    `第${seat + 1}席`,
+    self && "本席",
+    located && "已定位",
+    hosted && "托管中",
+    p.isBankrupt ? "已破产" : active && "当前行动",
+    winner && "胜者",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const reactionDescription = reactionTarget ? "本次锦囊的公开目标，待结算" : undefined;
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
@@ -113,25 +117,14 @@ const SeatCell = memo(function SeatCell({
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
   const cash = held === null ? p.cash : held;
+  const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张`;
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
-  const receipt = useFxStore(({ strike: { frame } }) => {
-    if (income) return income.amount;
-    if (frame?.stage !== "paid" && frame?.stage !== "retained") return null;
-    const { loss } = frame;
-    if (loss === null) return null;
-    if (frame.stage === "paid") {
-      const reward = (frame.group ? frame.group.rewards : loss.rewards).find(
-        (item) => item.seat === seat,
-      );
-      if (reward && reward.cashAfter === cash) return reward.amount;
-    }
-    if (loss.owner === seat && loss.capitalLoss !== null && loss.capitalLoss.cashAfter === cash)
-      return -loss.capitalLoss.amount;
-    return null;
-  });
   const reduced = usePrefersReducedMotion();
+  const receipt = useFxStore(({ strike: { frame } }) =>
+    income ? income.amount : strikeCashDelta(frame, seat, cash, reduced),
+  );
   const rolling = useFxStore(
     ({ strike: { frame }, victoryPresentation }) =>
       !reduced &&
@@ -148,12 +141,21 @@ const SeatCell = memo(function SeatCell({
     rolling ? "reward" : held !== null || receipt !== null ? "held" : "live",
     reduced,
   );
-  const staticReceipt = reduced && receipt !== null && receipt !== 0;
+  const staticReceipt = receipt !== null && (reduced || receipt === 0);
+  const receiptLabel = useFxStore(({ strike: { frame } }) => {
+    if (!staticReceipt) return null;
+    if (income) return "守城收益";
+    if (frame?.group) return "城池收支合计";
+    return receipt < 0 ? "都城失银" : "城池奖励";
+  });
   const cashFloats = useDeltaFloat(staticReceipt ? null : cash, receipt, reduced);
   const receiptDigits = staticReceipt
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
   const seal = playerSealPaint(p.colorIndex);
+  // 出局席已无棋可定位。限时应答展开期间照常暂停查人。
+  const inspect = p.isBankrupt || (located && onInspectSeat !== undefined);
+  const onPress = inspect ? onInspectSeat : onLocateSeat;
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
@@ -181,9 +183,10 @@ const SeatCell = memo(function SeatCell({
         ["--flag-fall" as string]: exit === null ? undefined : `${exit.fallMs}ms`,
       }}
     >
-      <div className="seat-readout" data-long-cash={cash >= 100000 || undefined}>
-        <span className="pseal">
-          {p.guohao.charAt(0)}
+      {/* 只由当前席位按钮读出已揭晓的数字，跳过余额滚动的中间值。 */}
+      <div className="seat-readout" data-long-cash={cash >= 100000 || undefined} aria-hidden>
+        <span className="pseal" data-long={p.guohao.length > 1 || undefined}>
+          {p.guohao}
           {hosted && (
             <span
               className="hosted"
@@ -210,7 +213,15 @@ const SeatCell = memo(function SeatCell({
             data-testid={TESTIDS.seatAttr(seat, "city")}
             aria-label={`城池 ${cityCount}`}
           >
-            <i className="ai-tag">城</i>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            >
+              <path d="M1 14h14M2 14V6h3v2h1V3h4v5h1V6h3v8M6 14v-3a2 2 0 0 1 4 0v3" />
+            </svg>
             {cityCount}
           </span>
           <span
@@ -223,8 +234,16 @@ const SeatCell = memo(function SeatCell({
             }
             aria-label={`锦囊手牌 ${handCount}`}
           >
-            <i className="ai-tag">牌</i>
-            {handCountText(handCount)}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            >
+              <path d="m4 12-2-1.5V2h8v1M6 4l8 1.5-1.5 9-8-1.5zM7 7l5 1m-5 1.5 4 1" />
+            </svg>
+            {handCount}
           </span>
         </div>
       </div>
@@ -232,9 +251,9 @@ const SeatCell = memo(function SeatCell({
         <span role="status" className="seat-income" data-loss={receipt < 0 || undefined}>
           <span className="sr-only">
             {p.guohao}
-            {receipt < 0 ? "都城失银" : income ? "守城收益" : "城池奖励"}
+            {receiptLabel}
           </span>
-          {receipt < 0 ? "−" : "+"}
+          {receipt < 0 ? "−" : receipt === 0 ? "±" : "+"}
           {formatMoney(Math.abs(receipt))}
         </span>
       ) : (
@@ -268,10 +287,12 @@ const SeatCell = memo(function SeatCell({
           data-testid={TESTIDS.seatLocate(seat)}
           className="seat-target"
           aria-current={active || undefined}
-          aria-pressed={located}
-          aria-label={`沙盘定位 · ${seatLabel}，现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张`}
+          disabled={onPress === undefined}
+          aria-pressed={p.isBankrupt ? undefined : located}
+          aria-label={`${inspect ? "查看玩家详情" : located ? "取消定位" : "沙盘定位"} · ${seatLabel}，${assets}`}
+          aria-haspopup={inspect ? "dialog" : undefined}
           aria-description={reactionDescription}
-          onClick={() => onLocateSeat(seat)}
+          onClick={onPress && (() => onPress(seat))}
         />
       )}
       {target && (
@@ -282,7 +303,9 @@ const SeatCell = memo(function SeatCell({
           disabled={target.locked}
           aria-pressed={target.available || target.selected ? target.selected : undefined}
           aria-label={
-            target.available ? `指定 ${seatLabel} 为目标` : `查看 ${seatLabel} · ${target.reason}`
+            target.available
+              ? `${target.selected ? "取消指定" : "指定"} ${seatLabel} 为目标，${assets}`
+              : `查看 ${seatLabel} · ${target.reason}，${assets}`
           }
           aria-description={reactionDescription}
           onClick={() => {
@@ -297,6 +320,8 @@ const SeatCell = memo(function SeatCell({
 
 /** 全员按座序显示。selfSeat 是屏前身份，热座也独立于当前回合和决策视角。 */
 interface SeatRailProps {
+  round: number | null;
+  onRoundInHeadingChange: (inHeading: boolean) => void;
   warlords: readonly WarlordDetails[];
   selfSeat: number;
   activeSeat: number | null;
@@ -304,6 +329,7 @@ interface SeatRailProps {
   locatedSeat?: number;
   announcedSeats?: readonly number[];
   onLocateSeat: (seat: number) => void;
+  onInspectSeat?: (seat: number) => void;
   targets?: {
     bySeat: Map<number, SeatTargetState>;
     locked?: boolean;
@@ -313,6 +339,8 @@ interface SeatRailProps {
 }
 
 export function SeatRail({
+  round,
+  onRoundInHeadingChange,
   warlords,
   selfSeat,
   activeSeat,
@@ -320,6 +348,7 @@ export function SeatRail({
   locatedSeat,
   announcedSeats,
   onLocateSeat,
+  onInspectSeat,
   targets,
 }: SeatRailProps) {
   // 托管常驻微标(#770)每席位取值,与 useAutopilotOn 同一双源分式:
@@ -344,28 +373,92 @@ export function SeatRail({
     };
   };
 
+  const wing = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLOListElement>(null);
+  const gauge = useRef<HTMLSpanElement>(null);
+  const count = warlords.length;
+  useLayoutEffect(() => {
+    const frame = wing.current!;
+    const list = rail.current!;
+    const progress = gauge.current!;
+    const measure = () => {
+      // 先按全部安全高度算整行数。轮次挤掉一整行时才借题头，测量不受借位影响。
+      const height = frame.getBoundingClientRect().height;
+      if (height === 0) return;
+      const style = getComputedStyle(frame);
+      const minimum = parseFloat(style.getPropertyValue("--touch-target"));
+      if (!(minimum > 0)) throw new Error("席位条缺少有效的最小触区高度");
+      const rows = Math.min(count, Math.max(1, Math.floor(height / minimum)));
+      onRoundInHeadingChange(height - parseFloat(style.paddingBottom) < rows * minimum);
+      list.style.setProperty("--visible-seats", String(rows));
+      if (rows < count) list.setAttribute("aria-description", `每屏 ${rows} 席，可上下滑动`);
+      else list.removeAttribute("aria-description");
+      progress.hidden = rows === count;
+      updateSeatGauge(list, progress);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    // 手势区高度变化时，安全高度与轮次占高可能同增同减，翼内正文高度不变。
+    observer.observe(frame.parentElement!);
+    return () => observer.disconnect();
+  }, [count, onRoundInHeadingChange]);
+
+  // 只把新行动席带进可见范围。到账、翻页和定位都不改变手动阅读的位置。
+  useLayoutEffect(() => {
+    const list = rail.current!;
+    if (activeSeat === null || list.scrollHeight <= list.clientHeight) return;
+    const height = list.scrollHeight / count;
+    const first = Math.round(list.scrollTop / height);
+    const visible = Math.round(list.clientHeight / height);
+    if (activeSeat < first) list.scrollTop = activeSeat * height;
+    else if (activeSeat >= first + visible) list.scrollTop = (activeSeat + 1 - visible) * height;
+    updateSeatGauge(list, gauge.current!);
+  }, [activeSeat, count]);
+
   return (
-    <ol
-      data-testid={TESTIDS.seatRail}
-      aria-label="玩家席位"
-      className="seat-rail"
-      style={{ ["--seat-count" as string]: warlords.length }}
+    <aside
+      ref={wing}
+      className="seat-wing"
+      aria-label="座次与轮次"
+      data-full-height={round === null || undefined}
     >
-      {warlords.map((p, seat) => (
-        <SeatCell
-          key={p.id}
-          p={p}
-          seat={seat}
-          self={seat === selfSeat}
-          active={seat === activeSeat}
-          winner={winner === p.id}
-          hosted={hosted(seat)}
-          located={targets == null && locatedSeat === seat}
-          reactionTarget={announcedSeats?.includes(seat) === true}
-          target={targetSlot(seat)}
-          onLocateSeat={targets == null ? onLocateSeat : undefined}
-        />
-      ))}
-    </ol>
+      <ol
+        ref={rail}
+        onScroll={(event) => updateSeatGauge(event.currentTarget, gauge.current!)}
+        data-testid={TESTIDS.seatRail}
+        aria-label="玩家席位"
+        className="seat-rail"
+        style={{ ["--seat-count" as string]: count }}
+      >
+        {warlords.map((p, seat) => (
+          <SeatCell
+            key={p.id}
+            p={p}
+            seat={seat}
+            self={seat === selfSeat}
+            active={seat === activeSeat}
+            winner={winner === p.id}
+            hosted={hosted(seat)}
+            located={locatedSeat === seat}
+            reactionTarget={announcedSeats?.includes(seat) === true}
+            target={targetSlot(seat)}
+            onLocateSeat={targets == null ? onLocateSeat : undefined}
+            onInspectSeat={onInspectSeat}
+          />
+        ))}
+      </ol>
+      <span className="seat-scroll-gauge" ref={gauge} aria-hidden hidden />
+      {round !== null && (
+        <div className="match-round">
+          第 <span>{round}</span> 轮
+        </div>
+      )}
+    </aside>
   );
+}
+
+function updateSeatGauge(rail: HTMLElement, gauge: HTMLElement) {
+  const range = rail.scrollHeight - rail.clientHeight;
+  if (range > 0) gauge.style.setProperty("--progress", String(rail.scrollTop / range));
 }

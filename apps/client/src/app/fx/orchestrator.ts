@@ -7,11 +7,18 @@ import type { MovePath } from "@dafung/core/engine/board";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { finalStrikeFrame } from "./city-strike";
 import { finishDuelSigns } from "./DuelSignsOverlay";
+import { settlementSignal } from "./settlement-reading";
 import { useFxStore } from "./fxStore";
 import { directLevy } from "./public-cards";
 import { abandonMarch, animateMove, beginMarch } from "./useMarch";
 import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "./timings";
-import type { CapitalSupply, CashArrivalCue, FxSink, PresentationEvent } from "./presentation";
+import type {
+  CapitalSupply,
+  CashArrivalCue,
+  FxSink,
+  PresentationEvent,
+  TreasureExplorationEvent,
+} from "./presentation";
 
 // ─────────────────────── 终局封场(D2 全层化)───────────────────────
 // D2 的生命周期规则(对局结束 = 表现层使命终结)从骰子 overlay 升格到整个表现层:
@@ -80,7 +87,7 @@ export async function present(
     alignedMarchTurns,
     alignedSupplies,
     alignedExplorations,
-    strikeSignal = new AbortController().signal,
+    strikeSignal: queueSignal = new AbortController().signal,
     queuedAfter,
     publicCardsTiming = { readUntil: 0 },
     forVictory = false,
@@ -94,7 +101,7 @@ export async function present(
     supplyBeforeDuel?: number;
     alignedMarchTurns?: ReadonlySet<number>;
     alignedSupplies?: WeakSet<CapitalSupply>;
-    alignedExplorations?: WeakSet<PresentationEvent>;
+    alignedExplorations?: WeakSet<TreasureExplorationEvent>;
     strikeSignal?: AbortSignal;
     /** 后续批可能已确认拦检结果，或已有直接对齐的城况。 */
     queuedAfter?: (matches: (event: PresentationEvent) => boolean) => boolean;
@@ -112,7 +119,9 @@ export async function present(
       delete publicCardsTiming.levyArrival;
       return levyArrival;
     }
-    return holdReadout(publicCardsTiming.readUntil - performance.now(), strikeSignal);
+    const reading = useFxStore.getState().publicCards?.reading;
+    const signal = reading ? AbortSignal.any([queueSignal, reading.signal]) : queueSignal;
+    return holdReadout(publicCardsTiming.readUntil - performance.now(), signal);
   };
   // ③ overlay 互斥补发账本(#849 棒2):指示线与飞钱是即发即忘的短命演出。
   // 同批内随后开场全屏拼点时,其残余寿命整个画在
@@ -141,7 +150,7 @@ export async function present(
     if (!queuedAfter?.(opensWindow)) sink.playSound("jinnangDraw");
   };
   const cardsAhead = (i: number) => {
-    if (!strikeSignal.aborted) return false;
+    if (!queueSignal.aborted) return false;
     const { publicCards } = useFxStore.getState();
     return (
       publicCards !== null &&
@@ -164,29 +173,6 @@ export async function present(
   };
   for (const [i, ev] of events.entries()) {
     if (!isCurrent()) return; // 作废边界已收回旧会话。
-    // 只在连续寻宝共用公开位时等前一张读完。操作、开窗和校准收回飞牌时立即让位。
-    // 得印在判词之前到达，等待时游标仍留在本笔，提前查阅才能连同得印一起交还。
-    if (
-      (ev.kind === "treasureExploration" ||
-        (ev.kind === "sealStamped" &&
-          events.some((item) => item.kind === "treasureExploration" && item.gainSeal === ev))) &&
-      !alignedExplorations?.has(ev) &&
-      !prefersReducedMotion()
-    ) {
-      const current = useFxStore.getState().treasureExploration;
-      if (current && !current.aligned) {
-        await new Promise<void>((resolve) => {
-          const unsubscribe = useFxStore.subscribe(
-            (s) => s.treasureExploration,
-            () => {
-              unsubscribe();
-              resolve();
-            },
-          );
-        });
-        if (!canPlay()) return;
-      }
-    }
     onEvent?.(i);
     if (sealed && !forVictory) {
       for (const rest of events.slice(i)) {
@@ -200,6 +186,9 @@ export async function present(
     if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain" && ev.kind !== "citySettlement")
       flushFlies(deferSync);
     const { strike } = ev;
+    const local = settlementSignal(ev);
+    if (local?.aborted) continue;
+    const strikeSignal = local ? AbortSignal.any([queueSignal, local]) : queueSignal;
     // 城况吸附后只静显技能，不补响。减少动态效果仍由归账出口同拍交接。
     if (
       strikeSignal.aborted &&
@@ -237,7 +226,9 @@ export async function present(
     ) {
       // 本次守城归账随上一行动退场，后续银两回到同一余额也不能复领该回执。
       if (!strikeSignal.aborted)
-        useFxStore.setState(({ strike }) => ({ strike: { pending: strike.pending, frame: null } }));
+        useFxStore.setState(({ strike }) => ({
+          strike: { pending: strike.pending, inspected: strike.inspected, frame: null },
+        }));
       else {
         const { frame } = useFxStore.getState().strike;
         if (frame && !ahead(i, (next) => next.strike === frame.strike))
@@ -258,11 +249,9 @@ export async function present(
           await sink.showStrike(final, 0, strikeSignal);
           break;
         }
-        if (loss.origin === "upgrade" || loss.origin === "restore" || loss.origin === "fortify") {
-          const nextHit = ahead(
-            i,
-            (event) => event.kind === "strikeResult" && event.strike.tileIndex === strike.tileIndex,
-          );
+        // 升级、修复、布防、盾到期和净化各有独立回执，下一笔城况到来时依次揭晓。
+        if (final.stage === loss.origin) {
+          const nextHit = ahead(i, (event) => event.kind === "strikeResult");
           const nextAction =
             strike.cardId !== null &&
             ahead(
@@ -272,12 +261,8 @@ export async function present(
                 (event.kind === "publicCards" && event.enter === "root"),
             );
           const duration =
-            strike.cardId === null ? CITY_STRIKE.stoneMs : CITY_STRIKE.improve(strike.cardId);
-          const hold = sink.showStrike(
-            { strike, loss, stage: loss.origin },
-            nextHit || nextAction ? duration : 0,
-            strikeSignal,
-          );
+            strike.cardId === null ? CITY_STRIKE.barMs : CITY_STRIKE.improve(strike.cardId);
+          const hold = sink.showStrike(final, nextHit || nextAction ? duration : 0, strikeSignal);
           if (hold !== undefined) await hold;
           break;
         }
@@ -289,7 +274,7 @@ export async function present(
         if (shield) {
           await sink.showStrike(
             { strike, loss, group, stage: "shield" },
-            CITY_STRIKE.shield(strike.nearby),
+            CITY_STRIKE.barMs,
             strikeSignal,
           );
           if (!strikeCurrent()) break;
@@ -426,6 +411,11 @@ export async function present(
         }
         if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
+          start(timeline) {
+            if (readout === undefined || !canPlay()) return;
+            readout = { ...readout, timeline };
+            sink.setMarchReadout(readout);
+          },
           depart({ cityDraw, from }) {
             if (cityDraw === undefined || !canPlay()) return;
             const { audible, ...draw } = cityDraw;
@@ -483,6 +473,7 @@ export async function present(
         if (cardBeat !== undefined) await cardBeat;
         if (
           !canPlay() ||
+          local?.aborted ||
           ((strike || directLevy(ev.table)) && strikeSignal.aborted) ||
           cardsAhead(i)
         )
@@ -539,6 +530,10 @@ export async function present(
           break;
         }
         useFxStore.getState().showPublicCards(ev);
+        if (ev.reading?.signal.aborted) {
+          publicCardsTiming.readUntil = 0;
+          break;
+        }
         if (prefersReducedMotion()) break;
         publicCardsTiming.readUntil = performance.now();
         if (ev.enter !== null) publicCardsTiming.readUntil += PUBLIC_CARDS.enterMs;
@@ -616,12 +611,12 @@ export async function present(
         break;
       }
       case "sealStamped": {
-        const stamp = () => {
-          if (!alignedExplorations?.has(ev)) sink.stampSeal(ev);
-        };
+        // 探宝的得印跟随该次判词。交易和窃取仍在原位落印。
+        if (events.some((item) => item.kind === "treasureExploration" && item.gainSeal === ev))
+          break;
         // 显式安排的结算印章在拼点收场后显示，静音的得印也随结算。
-        if (ev.sound !== undefined && deferSync) deferred.push(stamp);
-        else stamp();
+        if (ev.sound !== undefined && deferSync) deferred.push(() => sink.stampSeal(ev));
+        else sink.stampSeal(ev);
         break;
       }
       case "passiveSkill":
@@ -648,15 +643,34 @@ export async function present(
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
       }
-      case "treasureExploration":
+      case "treasureExploration": {
         if (alignedExplorations?.has(ev) || cardsAhead(i)) break;
-        sink.showTreasureExploration(ev);
+        const reveal = () => {
+          if (ev.gainSeal) sink.stampSeal(ev.gainSeal);
+          sink.showTreasureExploration(ev);
+        };
+        // 连探只让出公开位，自动掷骰、行军与限时应答继续推进。
+        const current = useFxStore.getState().treasureExploration;
+        if (current && !current.aligned && !prefersReducedMotion()) {
+          useFxStore.setState(({ pendingExplorations }) => ({
+            pendingExplorations: pendingExplorations.map((row) =>
+              row.event === ev ? { event: ev, reveal } : row,
+            ),
+          }));
+        } else reveal();
         break;
+      }
       case "bankruptCeremony":
         // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币，锣声和撒币声贴拍),await 到收口。
         await sink.bankruptCeremony(ev);
         break;
       case "sound":
+        // 查过的终判可能仍排在前一张牌后面，到它时只交接静态牌面。
+        if (
+          (ev.event === "jinnangCountered" || ev.event === "jinnangRestored") &&
+          useFxStore.getState().publicCards?.reading?.signal.aborted
+        )
+          break;
         // 摸牌尚未播出时，响应窗可能已随本批或后续批到达。窗后的新摸牌照常提示。
         if (ev.event === "jinnangDraw" && ahead(i, opensWindow)) break;
         sink.playSound(ev.event);
@@ -669,6 +683,7 @@ export async function present(
         if (cardsAhead(i)) break;
         // 同批合并了后续亮牌时就地画线，避免推迟到下一环。只有当前帧仍在场才能补发。
         const owner = useFxStore.getState().publicCards;
+        if (owner?.reading?.signal.aborted) break;
         const dispatchLines = () => {
           if (owner !== useFxStore.getState().publicCards || owner?.table.stage === "voided")
             return;
@@ -765,9 +780,7 @@ export function remainingMarchPath(
   };
 }
 
-/** 重置编排态(重开局时调用):表现 store 一并清,终局封场一并解封(生产 = 整页
- *  reload 天然新态;单测 beforeEach 靠此隔离,防封场态跨文件泄漏——bun test 单进程
- *  顺序跑,模块态跨文件存活,而 local-room.test.ts 无 beforeEach reset)。 */
+/** 离局时清除封场、私有窥探和计时器。同进程进入下一局时可以重新播放。 */
 export function resetFxOrchestration(): void {
   sealed = false;
   dismissInFlightPresentation();

@@ -9,7 +9,7 @@ import { RoundClose } from "@app/screens/shared/RoundClose";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import {
   readOwnedCities,
   type SeatBoard,
@@ -30,10 +30,16 @@ const CATEGORIES = [
 type Category = (typeof CATEGORIES)[number]["id"];
 
 function seatSealStyle(colorIndex: number): CSSProperties {
+  const seal = playerSealPaint(colorIndex);
   return {
-    ["--pc" as string]: rgba(playerColor(colorIndex)),
-    ["--pc-seal" as string]: rgba(playerSealText(colorIndex)),
+    ["--pc" as string]: rgba(seal.fill),
+    ["--pc-seal" as string]: rgba(seal.ink),
   };
+}
+
+function capitalName(player: WarlordDetails, board: SeatBoard) {
+  if (player.isBankrupt) return "无";
+  return player.capitalIndex < 0 ? "未定" : board.cities[player.capitalIndex].tile.name;
 }
 
 function WarlordsTable({
@@ -77,9 +83,7 @@ function WarlordsTable({
             <td className="zl-cash" data-testid={TESTIDS.warlordsCash(seat)}>
               {player.cash}
             </td>
-            <td>
-              {player.capitalIndex < 0 ? "未定" : seatBoard.cities[player.capitalIndex].tile.name}
-            </td>
+            <td>{capitalName(player, seatBoard)}</td>
             <td className="zl-city" data-testid={TESTIDS.warlordsCities(seat)}>
               {player.properties.length}
             </td>
@@ -109,14 +113,20 @@ function SeatSummary({
   return (
     <dl className="zl-summary">
       <div>
-        <dt>当前位于</dt>
-        <dd>【{seatBoard.cities[seatBoard.seats[seat].position].tile.name}】</dd>
+        <dt>{player.isBankrupt ? "状态" : "当前位于"}</dt>
+        <dd>
+          【
+          {player.isBankrupt
+            ? "已破产"
+            : player.capitalIndex < 0
+              ? "未定"
+              : seatBoard.cities[seatBoard.seats[seat].position].tile.name}
+          】
+        </dd>
       </div>
       <div>
         <dt>都城</dt>
-        <dd>
-          【{player.capitalIndex < 0 ? "未定" : seatBoard.cities[player.capitalIndex].tile.name}】
-        </dd>
+        <dd>【{capitalName(player, seatBoard)}】</dd>
       </div>
       <div>
         <dt>现金</dt>
@@ -126,29 +136,43 @@ function SeatSummary({
         <dt>锦囊</dt>
         <dd>【{player.jinnangHandCount}张】</dd>
       </div>
+      <div>
+        <dt>技能</dt>
+        <dd>
+          【{player.heldSkills.length}/{HELD_SKILL_LIMIT}】
+        </dd>
+      </div>
     </dl>
   );
 }
 
 export const WarlordsOverview = memo(function WarlordsOverview({
+  initialSeat,
+  onInspect,
   warlords,
   seatBoard,
   selfSeat,
   activeSeat,
   round,
+  targetNetWorth,
   onClose,
 }: {
+  initialSeat: number | null;
+  onInspect: (seat: number | null) => void;
   warlords: readonly WarlordDetails[];
   seatBoard: SeatBoard;
   selfSeat: number;
   activeSeat: number | null;
   round: number;
+  targetNetWorth: number;
   onClose: () => void;
 }) {
-  const [seat, setSeat] = useState<number | null>(null);
+  const [seat, setSeat] = useState(initialSeat);
+  const visitedOverview = useRef(initialSeat === null);
   const [category, setCategory] = useState<Category>("city");
   const [cityIndex, setCityIndex] = useState<number | null>(null);
   const [treasureChoices, setTreasureChoices] = useState(() => new Map<number, string>());
+  const [treasureLost, setTreasureLost] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string | null, number>());
   const page = seat === null ? null : `${seat}:${category}`;
@@ -157,7 +181,10 @@ export const WarlordsOverview = memo(function WarlordsOverview({
 
   function navigate(nextSeat: number | null, nextCategory = category) {
     if (nextSeat === seat && nextCategory === category) return;
+    if (nextSeat !== seat && !visitedOverview.current) onInspect(nextSeat);
+    if (nextSeat === null) visitedOverview.current = true;
     positions.current.set(page, viewport().scrollTop);
+    setTreasureLost(false);
     setSeat(nextSeat);
     setCategory(nextCategory);
   }
@@ -179,6 +206,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
     const groups = viewingTreasures ? treasureGroups : groupHeldTreasures(warlord.treasures);
     const selected = groups.find(({ id }) => id === previousId) ?? groups[0];
     if (selected?.id === previousId) continue;
+    if (viewingTreasures && previousId !== undefined) setTreasureLost(true);
     if (nextChoices === treasureChoices) nextChoices = new Map(treasureChoices);
     if (selected === undefined) nextChoices.delete(seatIndex);
     else nextChoices.set(seatIndex, selected.id);
@@ -188,7 +216,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const treasureId = seat === null ? undefined : nextChoices.get(seat);
   const selectedTreasure = treasureGroups.find(({ id }) => id === treasureId);
   const close = () => {
-    if (seat !== null) navigate(null);
+    if (seat !== null && visitedOverview.current) navigate(null);
     else onClose();
   };
 
@@ -209,6 +237,9 @@ export const WarlordsOverview = memo(function WarlordsOverview({
             <DialogTitle className="zl-title">
               {player === null ? "玩家详情" : player.guohao}
             </DialogTitle>
+            {player === null && (
+              <span className="pile-price">目标身价 {formatMoney(targetNetWorth)}</span>
+            )}
             {player !== null && (
               <Tabs.List className="zl-categories" aria-label="详情分类">
                 {CATEGORIES.map(({ id, title }) => (
@@ -227,6 +258,11 @@ export const WarlordsOverview = memo(function WarlordsOverview({
           <RoundClose testid={TESTIDS.modalClose} />
           {seat !== null && player !== null && (
             <SeatSummary player={player} seatBoard={seatBoard} seat={seat} />
+          )}
+          {treasureLost && (
+            <p role="status" className="m-0 text-sm text-gold">
+              原选珍宝已离手
+            </p>
           )}
           <ScrollArea className="zl-scroll" ref={scrollRoot}>
             {seat === null || player === null ? (
@@ -256,9 +292,10 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                     <SeatTreasures
                       groups={treasureGroups}
                       selectedId={selectedTreasure?.id}
-                      onSelect={(id) =>
-                        setTreasureChoices((choices) => new Map(choices).set(seat, id))
-                      }
+                      onSelect={(id) => {
+                        setTreasureLost(false);
+                        setTreasureChoices((choices) => new Map(choices).set(seat, id));
+                      }}
                     />
                   )}
                 </Tabs.Panel>
@@ -282,7 +319,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                 className="zl-seat"
                 aria-label={`查看${entry.guohao}的详情`}
                 aria-pressed={seat === index}
-                onClick={() => navigate(index, seat === null ? "city" : category)}
+                onClick={() => navigate(index)}
                 style={seatSealStyle(entry.colorIndex)}
               >
                 <span className="zl-seal">{entry.guohao}</span>

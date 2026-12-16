@@ -88,7 +88,14 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
     await act(async () => {
       root.render(
         <AudioProvider>
-          <SettingsDialog onClose={noop} onOpenWarReport={noop} onGoHome={noop} />
+          <SettingsDialog
+            targetNetWorth={rawMap.targetNetWorth}
+            onClose={noop}
+            onOpenOverview={noop}
+            onOpenJinnangPiles={noop}
+            onOpenWarReport={noop}
+            onGoHome={noop}
+          />
         </AudioProvider>,
       );
     });
@@ -144,7 +151,14 @@ it("设置独立控制局内音乐，音量和开关随重开应用保留", asyn
       root.render(
         <AudioProvider key={providerKey} musicTracks={{ home: null, room: null, match: track }}>
           <BackgroundMusic scene="match" active={active} />
-          <SettingsDialog onClose={noop} onOpenWarReport={noop} onGoHome={noop} />
+          <SettingsDialog
+            targetNetWorth={rawMap.targetNetWorth}
+            onClose={noop}
+            onOpenOverview={noop}
+            onOpenJinnangPiles={noop}
+            onOpenWarReport={noop}
+            onGoHome={noop}
+          />
         </AudioProvider>,
       ),
     );

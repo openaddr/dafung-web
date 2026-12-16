@@ -1,0 +1,10 @@
+/* WebView 会在 SVG 组外另画白框。读屏与方向焦点沿实际城格画墨色虚线。 */
+.bv-city-input .bv-city-target:focus {
+  outline: none;
+}
+.bv-city-input .bv-city-target:focus-visible .bv-city-press {
+  stroke: var(--color-lacquer);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}

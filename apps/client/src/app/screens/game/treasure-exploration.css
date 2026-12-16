@@ -8,18 +8,83 @@
   --match-card-width: var(--face-width);
   width: min(208px, 100cqw);
   height: auto;
-  padding: 4px 8px;
+  padding: 4px 6px;
   background: var(--color-panel);
   border: 1px solid var(--color-gold-deep);
   border-radius: 5px;
   color: var(--color-paper);
-  font: 13px/1.28 var(--font-wenkai);
+  font: 13px/1.2 var(--font-wenkai);
   box-shadow: var(--ink-shadow-sm);
 }
 
 .exploration-slot .treasure-exploration {
   align-items: center;
   justify-content: center;
+}
+
+.treasure-exploration .match-treasure-card {
+  flex: none;
+}
+
+.treasure-exploration-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+}
+
+.treasure-exploration-roll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--color-gold-bright);
+}
+
+.treasure-exploration[data-outcome="waiting"] .treasure-exploration-heading {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* 探宝移入右翼时，牌面和原骰共用应答题头，双排手牌时也给暂收钮留足位置。 */
+.match-panel:has(.reaction-response) .match-panel-cards .exploration-slot {
+  --match-card-width: min(
+    var(--face-width),
+    calc((var(--public-card-panel-height) - 4px) * (var(--match-card-aspect)))
+  );
+  display: grid;
+  align-items: center;
+  width: calc(100% - var(--touch-dialog-control) - 8px);
+  height: var(--public-card-panel-height);
+  padding: 1px 4px;
+  margin-inline-start: 4px;
+}
+
+.match-panel-cards .treasure-exploration {
+  gap: 4px;
+}
+
+.match-panel-cards .treasure-exploration-sign {
+  block-size: min(32px, calc(var(--public-card-panel-height) - 26px));
+}
+
+.match-panel:has(.match-panel-cards .exploration-slot) .reaction-response {
+  position: static;
+}
+
+.match-panel:has(.match-panel-cards .exploration-slot) .reaction-request {
+  display: contents;
+}
+
+.match-panel:has(.match-panel-cards .exploration-slot) .reaction-request > [role="status"] {
+  display: none;
+}
+
+/* 判词仍在时，下一张牌的说明和四签保持可触，窄屏允许在正文内翻看两排。 */
+.match-panel:has(.match-panel-cards .exploration-slot)
+  .match-panel-content:has(.handzone .stacked-hand-cards:is([data-split], [data-grouped])) {
+  flex: 1;
+  padding-block: 0;
 }
 
 .explorer-seal {
@@ -79,7 +144,7 @@
 
 .treasure-exploration-reading {
   display: grid;
-  gap: 3px;
+  gap: 1px;
   min-inline-size: 0;
 }
 
@@ -87,15 +152,20 @@
   margin: 0;
 }
 
+/* 以最终尺寸做亮牌避让，揭晓时不挪动牌面和飞牌起点。 */
+.treasure-exploration-reading > p[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .treasure-exploration-sign {
   display: grid;
   place-items: center;
-  inline-size: 32px;
-  block-size: 40px;
+  inline-size: 26px;
+  block-size: 32px;
   border: 1px solid var(--color-gold-deep);
   border-radius: 4px;
   background: linear-gradient(140deg, var(--color-paper), var(--color-gold-wash));
   color: var(--color-bg-deep);
-  font: 23px / 1 var(--font-brush);
+  font: 19px / 1 var(--font-brush);
   box-shadow: var(--ink-shadow-sm);
 }

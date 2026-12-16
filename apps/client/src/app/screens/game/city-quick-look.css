@@ -62,10 +62,13 @@
   color: var(--color-paper-dim);
   font-size: 11px;
 }
+.city-quick-seats,
 .city-quick-burning {
   margin: 0;
-  color: var(--color-danger);
   font-size: 12px;
+}
+.city-quick-burning {
+  color: var(--color-danger);
 }
 .city-quick-damage {
   padding: 4px 5px;
@@ -83,14 +86,18 @@
   padding-inline-start: 21px;
   list-style: decimal;
 }
-.city-quick-damage li > * {
-  display: inline-block;
-  vertical-align: middle;
+.city-quick-damage li > div {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+}
+.city-quick-damage strong {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .city-quick-damage-track {
-  width: 50%;
   height: 5px;
-  margin-inline: 5px;
   overflow: hidden;
   border-radius: 3px;
   background: var(--color-panel-hi);
@@ -108,7 +115,7 @@
   gap: 5px;
   padding-inline: 10px;
   border-radius: 4px;
-  font: 14px/1.2 var(--font-wenkai);
+  font: 15px/1.2 var(--font-brush);
 }
 .city-quick-back:focus-visible {
   outline: 2px solid var(--color-gold);

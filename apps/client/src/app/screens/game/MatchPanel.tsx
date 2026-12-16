@@ -1,16 +1,19 @@
-import { Button } from "@base-ui/react/button";
+// 组件收口：正文和底栏共用 Base UI Tabs，抉择临时接管正文。
+import { Tabs } from "@base-ui/react/tabs";
 import type { CSSProperties, ReactNode, Ref } from "react";
-import { CITY_ART_URLS } from "@app/components/board/city-art";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
-import { TESTIDS } from "./testids";
+import type { ResourceTab } from "./PileButtons";
 import "./match-panel.css";
 
 interface MatchPanelProps {
+  heading: ReactNode;
   children: ReactNode;
   /** 播报、资源和快查在同一正文视口保存各自的滚动位置。 */
   contentRef?: Ref<HTMLDivElement>;
   context?: ReactNode;
-  broadcast?: { onScroll: () => void; onReturnToLatest?: () => void };
+  onBroadcastScroll?: () => void;
+  resourceTab: ResourceTab;
+  onResourceTabChange: (tab: ResourceTab) => void;
   actions: ReactNode;
   restore: ReactNode;
   resources: ReactNode;
@@ -18,48 +21,40 @@ interface MatchPanelProps {
 
 /** 右栏的正文可滚动，操作和资源入口固定在同一处。 */
 export function MatchPanel({
+  heading,
   children,
   contentRef,
   context,
-  broadcast,
+  onBroadcastScroll,
+  resourceTab,
+  onResourceTabChange,
   actions,
   restore,
   resources,
 }: MatchPanelProps) {
   return (
-    <aside
-      className="match-panel"
-      aria-label="对局操作"
-      style={{ ["--match-table-art" as string]: `url("${CITY_ART_URLS.table}")` }}
-    >
-      {context}
-      <div
-        ref={contentRef}
-        className="match-panel-content"
-        data-peek-scroll=""
-        data-broadcast-scroll={broadcast === undefined ? undefined : ""}
-        tabIndex={broadcast === undefined ? undefined : -1}
-        onScroll={broadcast?.onScroll}
-      >
-        {children}
-      </div>
-      {broadcast?.onReturnToLatest !== undefined && (
-        <Button
-          type="button"
-          className="note-btn match-panel-latest"
-          data-testid={TESTIDS.broadcastLatest}
-          onClick={broadcast.onReturnToLatest}
+    <aside className="match-wing" aria-label="对局操作">
+      {heading}
+      <Tabs.Root className="match-panel" value={resourceTab} onValueChange={onResourceTabChange}>
+        {context}
+        <div
+          ref={contentRef}
+          className="match-panel-content"
+          data-peek-scroll=""
+          data-broadcast-scroll={onBroadcastScroll === undefined ? undefined : ""}
+          tabIndex={onBroadcastScroll === undefined ? undefined : -1}
+          onScroll={onBroadcastScroll}
         >
-          回到最新
-        </Button>
-      )}
-      {(actions != null || restore != null) && (
-        <div className="match-panel-footer">
-          {restore}
-          {actions}
+          {children}
         </div>
-      )}
-      {resources}
+        {(actions != null || restore != null) && (
+          <div className="match-panel-footer">
+            {restore}
+            {actions}
+          </div>
+        )}
+        {resources}
+      </Tabs.Root>
     </aside>
   );
 }

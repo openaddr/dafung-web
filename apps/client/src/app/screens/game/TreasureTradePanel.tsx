@@ -4,7 +4,7 @@ import { Button } from "@base-ui/react/button";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
-import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { useFxStore } from "@app/fx/fxStore";
@@ -23,11 +23,10 @@ import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import type {
-  TreasureTradeCandidate,
-  TreasureTradeIntent,
-} from "@dafung/core/room/treasure-decisions";
+import type { TreasureTradeIntent } from "@dafung/core/room/treasure-decisions";
 import { BroadcastStatus } from "./BroadcastLine";
+import { CityLevelsButton } from "./CityLevelsDialog";
+import { tradePremiumText } from "./city-levels";
 import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
@@ -44,7 +43,7 @@ interface TreasureTradePanelProps {
   view: TradeView;
   open: boolean;
   interactive: boolean;
-  onIntent: (intent: TreasureTradeIntent | { type: "confirm" }) => void;
+  onIntent: (intent: TreasureTradeIntent | { type: "confirm" | "cancel" }) => void;
   onDecisionVisibilityChange: (visible: boolean) => void;
 }
 
@@ -85,21 +84,18 @@ function TreasureTradeContent({
   const visible = open && !peek.hidden;
   const enabled = visible && interactive;
   const headingId = useId();
-  useDialogStackSlot(visible, false, peek.minimize);
+  useDialogStackSlot(
+    visible,
+    false,
+    enabled && (mode !== null || selectedTreasure !== null)
+      ? () => onIntent({ type: "cancel" })
+      : peek.minimize,
+  );
   useLayoutEffect(() => {
     onDecisionVisibilityChange(visible);
   }, [onDecisionVisibilityChange, visible]);
 
-  const groups = useMemo(() => {
-    const byId = new Map<string, { treasure: TreasureTradeCandidate; quantity: number }>();
-    for (const treasure of decision.candidates) {
-      const { id } = treasureCatalogEntryOf(treasure.id);
-      const group = byId.get(id);
-      if (group === undefined) byId.set(id, { treasure, quantity: 1 });
-      else group.quantity++;
-    }
-    return byId;
-  }, [decision.candidates]);
+  const groups = useMemo(() => groupHeldTreasures(decision.candidates), [decision.candidates]);
   const selectedGroup =
     selectedTreasure === null ? null : treasureCatalogEntryOf(selectedTreasure.id).id;
   const price =
@@ -111,10 +107,12 @@ function TreasureTradeContent({
   const owner = tradeOwner(city);
   const { tile } = city;
   const nextLevel = owner.level + 1;
-  const upgrade =
-    mode === "fair" && decision.fairUpgradesCity
-      ? defenseAfterUpgrade(owner.defense, nextLevel)
-      : null;
+  const upgrade = decision.fairUpgradesCity ? defenseAfterUpgrade(owner.defense, nextLevel) : null;
+  const current = `${owner.level} 级 · 防御 ${owner.defense}/${owner.fullDefense}`;
+  const fairResult =
+    upgrade === null
+      ? "已满级"
+      : `升至 ${nextLevel} 级 · 防御 ${upgrade.defense}/${upgrade.fullDefense}`;
 
   return (
     <section
@@ -133,16 +131,18 @@ function TreasureTradeContent({
           disabled={!enabled}
           onValueChange={([id]) => {
             if (id === undefined) return;
-            const group = groups.get(id);
+            const group = groups.find((entry) => entry.id === id);
             if (group === undefined) throw new Error(`珍宝交易缺少所选珍宝 ${id}`);
             onIntent({ type: "selectTreasure", treasureId: group.treasure.id });
           }}
         >
-          {Array.from(groups, ([id, { treasure, quantity }]) => (
+          {groups.map(({ id, treasure, quantity }) => (
             <Toggle
               key={id}
               value={id}
               className="treasure-trade-card"
+              aria-label={`${treasure.name}，${treasure.level} 级，${quantity} 件`}
+              aria-description="点选一件，长按比较两种报价"
               data-testid={TESTIDS.treasureTradeItem(treasure.id)}
               data-tap-target=""
               onPointerDown={(event) => press.start(event, () => setReadingId(treasure.id))}
@@ -184,19 +184,22 @@ function TreasureTradeContent({
               ),
             )}
           </ToggleGroup>
-          <output className="treasure-trade-quote" aria-live="polite">
-            {price !== null && (
-              <>
-                {upgrade !== null && (
-                  <span>
-                    升至 {nextLevel} 级 · 防御 {upgrade.defense}/{upgrade.fullDefense}
-                  </span>
-                )}
-                <strong>预览 +{formatMoney(price)}</strong>
-              </>
-            )}
-          </output>
+          <CityLevelsButton city={city} label="各级" />
         </div>
+        <output className="treasure-trade-quote" aria-live="polite">
+          <span>
+            {current}
+            <span>
+              {mode === "fair" ? fairResult : mode === "premium" ? "不升级" : "长按珍宝比较报价"}
+            </span>
+          </span>
+          {price !== null && (
+            <span className="treasure-trade-income">
+              预计收入
+              <strong>+{formatMoney(price)}</strong>
+            </span>
+          )}
+        </output>
         <div className="treasure-trade-actions">
           {peek.minimize !== undefined && (
             <Button
@@ -214,6 +217,7 @@ function TreasureTradeContent({
               type="button"
               className="note-btn"
               data-testid={TESTIDS.treasureTradeSkip}
+              aria-description="保留珍宝，结束交涉"
               disabled={!enabled}
               {...skip}
             >
@@ -236,15 +240,24 @@ function TreasureTradeContent({
           <PileShell
             title={reading.name}
             seal="宝"
-            sub={`${tile.name} · 交易预览`}
+            sub={`${tile.name} · ${current}`}
             testid={TESTIDS.treasureTradeReading}
             onClose={closeReading}
           >
             <div className="flex items-center justify-center gap-5 py-3 font-wenkai">
               <TreasureCardFace treasure={reading} size="detail" />
               <div className="grid max-w-xs gap-2 text-sm">
-                <p>公道买卖 · 指导价 {formatMoney(reading.guidePrice)}</p>
-                <p>坐地起价 · {formatMoney(reading.premiumPrice)}</p>
+                <div>
+                  <p>公道买卖 · 指导价 {formatMoney(reading.guidePrice)}</p>
+                  <p className="text-paper-dim">{fairResult}</p>
+                </div>
+                <div>
+                  <p>坐地起价 · {formatMoney(reading.premiumPrice)}</p>
+                  <p className="text-paper-dim">
+                    本级加成 {tradePremiumText(owner.trade)} · 不升级
+                  </p>
+                </div>
+                <p>访客付清后交货收款</p>
                 {reading.desc && <p className="text-paper-dim">{reading.desc}</p>}
               </div>
             </div>
@@ -273,6 +286,12 @@ export function TreasureTradeWaiting({
     if (marchArrival?.stage === "arrived" && sameMarchArrival(marchArrival, landing))
       return marchArrival;
     if (
+      marchArrival?.stage === "restored" &&
+      marchArrival.progress &&
+      sameMarchArrival(marchArrival.progress, landing)
+    )
+      return marchArrival.progress;
+    if (
       marchReadout?.stage === "moving" &&
       marchReadout.seat === landing.seat &&
       marchReadout.turn === landing.turn
@@ -285,7 +304,9 @@ export function TreasureTradeWaiting({
     <BroadcastStatus
       seat={visitor}
       title={`${verb}${city.tile.name}`}
-      secondary={settling ? "清算中 · 待付款" : `交易待「${owner.guohao}」答复`}
+      secondary={
+        settling ? `待付款 · 「${visitor.guohao}」清算中` : `交易待「${owner.guohao}」答复`
+      }
       figure={readout === null ? null : <MarchProgress readout={readout} />}
       testId={TESTIDS.treasureTradeWaiting}
     />
@@ -316,7 +337,7 @@ function TradeHeading({
         >
           {visitor.guohao}
         </span>
-        {cityName}
+        至{cityName}
       </span>
     </header>
   );

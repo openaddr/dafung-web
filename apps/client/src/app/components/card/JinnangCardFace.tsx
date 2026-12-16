@@ -3,15 +3,21 @@ import type { ComponentProps, HTMLAttributes } from "react";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
 import { JINNANG_STORY_ART } from "./jinnang-art";
-import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
+import { MatchCardFrame } from "./MatchCardFrame";
+import { CardArt } from "./CardArt";
 import "./jinnang-card.css";
 
 /** 牌面和详情按同一目录 id 取画心，画框裁切由各处样式负责。 */
 function JinnangArt({ cardId }: { cardId: string }) {
   const story = JINNANG_STORY_ART.get(cardId);
   if (story === undefined) throw new Error(`锦囊缺少画心:${cardId}`);
-  if ("column" in story) return <MatchCardAtlasArt {...story} />;
-  return <img className="jinnang-story-art" src={story.src} alt={story.alt} draggable={false} />;
+  return (
+    <CardArt
+      {...story}
+      className={"column" in story ? undefined : "jinnang-story-art"}
+      label={`锦囊「${cardId}」`}
+    />
+  );
 }
 
 type MatchJinnangCardFaceProps = Omit<

@@ -6,7 +6,11 @@ import { createRoot } from "react-dom/client";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import type { SetupConfig } from "@app/screens/setup/SoloSetupScreen";
+import { HOME_TID } from "@app/screens/home/testids";
+import { setController } from "@app/controllers/registry";
 import { TID } from "@app/screens/setup/testids";
+import { useGameStore } from "@app/store/gameStore";
+import { version } from "../../package.json";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import maps from "../../packages/core/maps/index.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
@@ -67,6 +71,36 @@ async function typeGuohao(value: string): Promise<void> {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("冷启动首帧能进入单机，清单到达才开放起兵并保留刚输入的国号", async () => {
+  (globalThis as Record<string, unknown>).__APP_VERSION__ = version;
+  const { App } = await import("@app/App");
+  const fetchHost: Pick<Window, "fetch"> = globalThis;
+  using _maps = spyOn(fetchHost, "fetch").mockImplementation(async (url) => {
+    if (url === "/maps/index.json") return Response.json(maps);
+    if (url === "/maps/guanzhong.json") return Response.json(guanzhong);
+    throw new Error(`未布置的请求 ${url}`);
+  });
+  Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+  localStorage.removeItem("dafung.mapId");
+  useGameStore.getState().reset();
+  try {
+    act(() => root.render(<App />));
+    act(() => find(HOME_TID.online)!.click());
+    act(() => find(HOME_TID.solo)!.click());
+    expect(find(TID.startGame)?.hasAttribute("disabled")).toBe(true);
+    await typeGuohao("燕");
+    expect(useGameStore.getState().screen).toBe("solo-setup");
+    expect(guohaoInput().value).toBe("燕");
+    expect(find(TID.currentMapName)?.textContent).toBe(maps[0].name);
+    expect(find(TID.startGame)?.hasAttribute("disabled")).toBe(false);
+  } finally {
+    await act(async () => root.render(null));
+    setController(null);
+    useGameStore.getState().reset();
+    Reflect.deleteProperty(navigator, "webdriver");
+  }
+});
 
 it("快速切图只显示最后选中的预览，取消仍保留原地图", async () => {
   const firstMap = Promise.withResolvers<MapData>();
@@ -132,7 +166,11 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
   expect(find(`${TID.target}-15000`)?.getAttribute("aria-pressed")).toBe("true");
   await click(`${TID.target}-20000`);
   await click(`${TID.target}-20000`);
-  await click(TID.startGame);
+  await act(async () => {
+    const start = find(TID.startGame)!;
+    start.click();
+    start.click();
+  });
   expect(onStart).toHaveBeenCalledTimes(1);
   expect(onStart).toHaveBeenCalledWith({
     seats: [
@@ -161,8 +199,9 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
   expect(guohaoInput().value).toBe("巴");
 });
 
-it("安卓返回收起字盘并保留国号，关闭后清理已注册和在途监听", async () => {
+it("安卓返回先收字盘并保留国号，再回首页，离屏后清理已注册和在途监听", async () => {
   const { SoloSetupScreen } = setup;
+  const onBack = mock(() => {});
   const isTauri = spyOn(tauriCore, "isTauri").mockReturnValue(true);
   Object.defineProperty(navigator, "userAgent", {
     configurable: true,
@@ -178,17 +217,18 @@ it("安卓返回收起字盘并保留国号，关闭后清理已注册和在途�
     .mockReturnValueOnce(late.promise);
 
   try {
-    await act(async () =>
-      root.render(
-        <SoloSetupScreen
-          mapId="guanzhong"
-          mapSource={mapSource}
-          onStart={async () => true}
-          onBack={() => {}}
-        />,
-      ),
-    );
-    expect(register).toHaveBeenCalledTimes(0);
+    const show = () =>
+      act(async () =>
+        root.render(
+          <SoloSetupScreen
+            mapId="guanzhong"
+            mapSource={mapSource}
+            onStart={async () => true}
+            onBack={onBack}
+          />,
+        ),
+      );
+    await show();
     await typeGuohao("燕");
     guohaoInput().focus();
     await click(TID.guohaoTrigger);
@@ -200,8 +240,13 @@ it("安卓返回收起字盘并保留国号，关闭后清理已注册和在途�
     expect(find(TID.guohaoPool)).toBeNull();
     expect(document.activeElement).toBe(find(TID.guohaoTrigger));
     expect(guohaoInput().value).toBe("燕");
+    expect(onBack).not.toHaveBeenCalled();
+    await act(async () => pressBack({ canGoBack: false }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(null));
     expect(unregister).toHaveBeenCalledTimes(1);
 
+    await show();
     await click(TID.guohaoTrigger);
     expect(register).toHaveBeenCalledTimes(2);
     await act(async () => pressBack({ canGoBack: false }));

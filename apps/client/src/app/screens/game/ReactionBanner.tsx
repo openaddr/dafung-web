@@ -107,7 +107,7 @@ export function ReactionAnnouncement({
       </div>
       <Button
         type="button"
-        className="reaction-minimize"
+        className="dialog-control reaction-minimize"
         data-testid={TESTIDS.reactionMinimize}
         aria-label="暂收响应窗"
         disabled={pending}
@@ -138,7 +138,7 @@ export function ReactionBanner({
       {pending ? (
         <span role="status">正在提交…</span>
       ) : expired ? (
-        <span role="status">等待房间结算…</span>
+        <span role="status">应答已截止，等待房间结算…</span>
       ) : error !== null ? (
         <span role="alert">{error}</span>
       ) : null}

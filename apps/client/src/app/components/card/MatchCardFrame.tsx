@@ -20,27 +20,22 @@ export function MatchCardFrame({
 }: MatchCardFrameProps) {
   const classes = ["match-card-frame", className].filter(Boolean).join(" ");
   return (
-    <div className={classes} data-size={size} {...props}>
+    <div
+      className={classes}
+      data-size={size}
+      data-mark={typeof corner === "string" ? corner : undefined}
+      {...props}
+    >
       <div className="match-card-frame-art">{art}</div>
       {corner != null && <div className="match-card-frame-corner">{corner}</div>}
-      <div className="match-card-frame-name">{name}</div>
+      <div
+        className="match-card-frame-name"
+        style={{ "--characters": name.length } as CSSProperties}
+        data-long={name.length > 5 || undefined}
+      >
+        <span>{name}</span>
+      </div>
       {children}
     </div>
   );
-}
-
-interface MatchCardAtlasArtProps {
-  src: string;
-  alt: string;
-  column: 0 | 1 | 2 | 3;
-  row: 0 | 1;
-}
-
-/** 从 V27 的 4×2 图集取一格，按画心大小居中裁切。 */
-export function MatchCardAtlasArt({ src, alt, column, row }: MatchCardAtlasArtProps) {
-  const style = {
-    "--card-atlas-url": `url("${src}")`,
-    "--card-atlas-position": `${(column * 100) / 3}% ${row * 100}%`,
-  } as CSSProperties;
-  return <div className="match-card-atlas" role="img" aria-label={alt} style={style} />;
 }

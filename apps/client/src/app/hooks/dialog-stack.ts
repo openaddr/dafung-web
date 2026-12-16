@@ -2,6 +2,7 @@
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { isTauri, type PluginListener } from "@tauri-apps/api/core";
 import { useGameStore } from "@app/store/gameStore";
+import { flushSync } from "react-dom";
 import {
   createContext,
   useCallback,
@@ -26,6 +27,8 @@ const stack: {
 const listeners = new Set<() => void>();
 let nextOrder = 0;
 let releaseBackListener: (() => void) | null = null;
+let screenBack: RefObject<() => void> | null = null;
+let preparingBoard: RefObject<boolean> | null = null;
 
 function notifyStack() {
   for (const notify of listeners) notify();
@@ -57,7 +60,7 @@ export function useDialogAccessoryHost() {
 }
 
 function syncAndroidBackListener() {
-  if (!stack.some((entry) => entry.back !== undefined)) {
+  if (preparingBoard === null && screenBack === null && stack.length === 0) {
     releaseBackListener?.();
     releaseBackListener = null;
     return;
@@ -69,20 +72,59 @@ function syncAndroidBackListener() {
   let listener: PluginListener | undefined;
   const reportError = (error: unknown) => {
     const detail = error instanceof Error ? error.message : String(error);
-    useGameStore.getState().pushHint(`弹层返回键监听失败：${detail}`, "error");
+    useGameStore.getState().pushHint(`系统返回监听失败：${detail}`, "error");
   };
   releaseBackListener = () => {
     listening = false;
     if (listener !== undefined) void listener.unregister().catch(reportError);
   };
   void onBackButtonPress(() => {
-    if (listening) stack.at(-1)?.back?.();
+    if (!listening || preparingBoard?.current) return;
+    // 同步提交本层的卸载。即使连续返回，下一次也只能读到新的顶层。
+    flushSync(() => {
+      const top = stack.at(-1);
+      if (top !== undefined) top.back?.();
+      else screenBack?.current();
+    });
   })
     .then(async (registered) => {
       if (listening) listener = registered;
       else await registered.unregister();
     })
     .catch(reportError);
+}
+
+/** 离开首页到返回首页共用一次订阅。棋盘预绘时来源屏和新局都不可操作。 */
+export function useApplicationBack(active: boolean, preparing: boolean) {
+  const blocked = useRef(preparing);
+  useLayoutEffect(() => {
+    blocked.current = preparing;
+  }, [preparing]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    preparingBoard = blocked;
+    syncAndroidBackListener();
+    return () => {
+      preparingBoard = null;
+      syncAndroidBackListener();
+    };
+  }, [active]);
+}
+
+/** 页面根层不计入遮罩层数。弹窗关闭、草选变化时保持同一个原生监听。 */
+export function useScreenBack(onBack: () => void) {
+  const back = useRef(onBack);
+  useLayoutEffect(() => {
+    back.current = onBack;
+  }, [onBack]);
+  useLayoutEffect(() => {
+    screenBack = back;
+    syncAndroidBackListener();
+    return () => {
+      if (screenBack === back) screenBack = null;
+      syncAndroidBackListener();
+    };
+  }, []);
 }
 
 /** 本实例是否为叠层中的上层:栈深>1 且本实例下标>0。底层实例恒 false(全档遮罩)。

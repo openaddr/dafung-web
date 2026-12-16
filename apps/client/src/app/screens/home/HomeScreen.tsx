@@ -22,11 +22,11 @@ import "./home.css";
 interface HomeScreenProps {
   intro?: boolean;
   onSolo: () => void;
-  onOnline: () => void;
+  onOnline: (() => void) | undefined;
   soundOpen: boolean;
   onSoundOpenChange: (open: boolean) => void;
   /** 初始选中的地图 id 来自 App 解析的清单首项或 localStorage 记忆。 */
-  initialMapId: string;
+  initialMapId: string | null;
   /** 接线方将选中地图持久化至 localStorage。 */
   onMapChange?: (mapId: string) => void;
   mapSource?: MapSource;
@@ -42,7 +42,8 @@ export function HomeScreen({
   onMapChange,
   mapSource = getMapSource(),
 }: HomeScreenProps) {
-  const [selectedMapId, setSelectedMapId] = useState(initialMapId);
+  const [pickedMap, setPickedMap] = useState<string | null>(null);
+  const selectedMapId = pickedMap === null ? initialMapId : pickedMap;
   const [showMapSelect, setShowMapSelect] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -54,7 +55,7 @@ export function HomeScreen({
   }, []);
 
   const pickMap = (mapId: string) => {
-    setSelectedMapId(mapId);
+    setPickedMap(mapId);
     onMapChange?.(mapId);
   };
   const secondary = [
@@ -89,8 +90,10 @@ export function HomeScreen({
               <Button
                 key={tid}
                 data-testid={tid}
+                disabled={onClick === undefined}
+                aria-busy={onClick === undefined}
                 onClick={onClick}
-                className="home-menu-btn home-btn-brush note-btn"
+                className="home-menu-btn home-btn-brush note-btn disabled:opacity-50"
               >
                 {label}
               </Button>

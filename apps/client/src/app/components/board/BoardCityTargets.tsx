@@ -2,18 +2,15 @@ import { memo } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
-import type { CityCenters } from "./board-viewport";
-import {
-  CITY_FRAME,
-  CITY_HIT_RADIUS,
-  cityAccessibleDescription,
-  cityOpacity,
-  cityTransform,
-  type CityScene,
-} from "./city-scene";
+import type { BoardLayout } from "./board-viewport";
+import { TILE_SCALE, cityAccessibleDescription, cityTransform, type CityScene } from "./city-scene";
 import { BoardCityBurning } from "./CityBurningBadge";
+import { CapitalCandidate, cityHighlight } from "./Tile";
+import { CityNamePlaque } from "./CityNamePlaque";
+import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
+import "./board-city-targets.css";
 
-function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
+const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
   const change = useFxStore((state) => state.announces.get(tileIndex)?.level);
   if (change === undefined || change === 0) return null;
   return (
@@ -28,20 +25,64 @@ function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
       strokeWidth={4}
     />
   );
-}
+});
+
+const CityReadout = memo(function CityReadout({
+  city,
+  painted,
+  projection,
+}: {
+  city: CityScene;
+  painted: CityScene;
+  projection: PlaqueProjection;
+}) {
+  const { tile, state } = city;
+  if (state.capitalCandidateOrder !== null) {
+    return (
+      <CapitalCandidate
+        name={tile.name}
+        order={state.capitalCandidateOrder}
+        picked={state.isCityPicked}
+        projection={projection}
+      />
+    );
+  }
+  // 本席草选和撤选立即反映在匾上，归属与防御仍与当前可见的城楼一起更换。
+  const plaque =
+    city === painted
+      ? state
+      : {
+          ...painted.state,
+          capitalCandidateOrder: null,
+          isCityPicked: state.isCityPicked,
+          isCityTarget: state.isCityTarget,
+          showDefenseReadout: state.showDefenseReadout,
+        };
+  return (
+    <g transform={plaqueTransform(projection.scale)}>
+      <CityNamePlaque
+        name={tile.name}
+        state={plaque}
+        highlight={cityHighlight(plaque)}
+        maxWidth={projection.width}
+      />
+      <BoardCityBurning tileIndex={tile.index} width={projection.width} marks={plaque.fireMarks} />
+    </g>
+  );
+});
 
 export const BoardCityTargets = memo(function BoardCityTargets({
-  centers,
+  layout,
   cities,
   onTileClick,
   paintedCities,
 }: {
-  centers: CityCenters;
+  layout: BoardLayout;
   cities: readonly CityScene[];
   paintedCities: readonly CityScene[];
   onTileClick?: (index: number) => void;
 }) {
-  const focused = paintedCities.some(({ state }) => state.isCityTarget);
+  const { centers, projection } = layout;
   const press = useTapOrLongPress<SVGGElement>({
     onTap: (city) => onTileClick?.(Number(city.dataset.tile)),
   });
@@ -50,6 +91,9 @@ export const BoardCityTargets = memo(function BoardCityTargets({
       {cities.map((city, index) => {
         const { tile, state } = city;
         const painted = paintedCities[index];
+        const hit = projection?.targets[tile.index];
+        const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
+        const click = grouped ? undefined : onTileClick;
         return (
           <g
             className={
@@ -59,56 +103,59 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-tile={tile.index}
             data-name={tile.name}
             data-city-target={state.isCityTarget || undefined}
+            data-city-readout={state.showDefenseReadout || undefined}
             data-city-target-selected={(state.isCityTarget && state.isCityPicked) || undefined}
             data-city-seat-location={state.isSeatLocation || undefined}
             data-city-seat-holding={state.isSeatHolding || undefined}
             data-city-fire={state.firePreview ?? undefined}
             data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
             data-city-reaction-target={state.reactionTarget ?? undefined}
-            role={onTileClick ? "button" : "img"}
+            role={click ? "button" : "img"}
             aria-label={tile.name}
             aria-description={cityAccessibleDescription(painted ?? city, state)}
-            aria-pressed={state.isCityTarget ? state.isCityPicked : undefined}
-            tabIndex={onTileClick ? 0 : undefined}
-            {...(onTileClick && press)}
+            aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}
+            tabIndex={click ? 0 : undefined}
+            {...(click && press)}
             transform={cityTransform(centers[tile.index])}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
-              if (!event.repeat) onTileClick?.(tile.index);
+              if (!event.repeat) click?.(tile.index);
             }}
           >
-            <circle r={CITY_HIT_RADIUS} fill={rgba(Theme.gold)} className="bv-city-press-halo" />
-            <rect
-              {...CITY_FRAME}
-              className="bv-city-press"
-              fill="transparent"
-              stroke={rgba(Theme.goldBright)}
-            />
-            {state.isCityTarget && state.firePreview === null && !state.isCityPicked && (
-              <ellipse
-                className="bv-city-choice-edge"
-                cy={16}
-                rx={61}
-                ry={15}
-                aria-hidden="true"
-                pointerEvents="none"
+            {hit && (
+              <rect
+                x={(hit.x - centers[tile.index].x) / TILE_SCALE}
+                y={(hit.y - centers[tile.index].y) / TILE_SCALE}
+                width={hit.width / TILE_SCALE}
+                height={hit.height / TILE_SCALE}
+                className="bv-city-press"
+                pointerEvents={grouped ? "none" : "fill"}
+                fill={rgba(Theme.gold)}
+                stroke={rgba(Theme.goldBright)}
               />
             )}
-            {painted ? (
+            {state.isCityTarget &&
+              state.capitalCandidateOrder === null &&
+              state.firePreview === null &&
+              !state.isCityPicked && (
+                <ellipse
+                  className="bv-city-choice-edge"
+                  cy={16}
+                  rx={61}
+                  ry={15}
+                  aria-hidden="true"
+                  pointerEvents="none"
+                />
+              )}
+            {painted && projection ? (
               <g
                 aria-hidden="true"
                 pointerEvents="none"
                 data-level={painted.state.level === null ? undefined : painted.state.level}
-                opacity={cityOpacity(painted, focused)}
               >
                 <CityLevelFlash tileIndex={tile.index} />
-                <BoardCityBurning
-                  tileIndex={tile.index}
-                  name={tile.name}
-                  marks={painted.state.fireMarks}
-                  progress={painted.state.fireProgress}
-                />
+                <CityReadout city={city} painted={painted} projection={projection.plaque} />
               </g>
             ) : null}
           </g>

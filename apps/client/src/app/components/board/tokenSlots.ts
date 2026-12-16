@@ -1,4 +1,3 @@
-import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { marchPos, marchStartTile } from "@app/fx/useMarch";
 import type { BoardPlayer } from "./BoardView";
 import { anchorPosition, pawnPosition, type CityCenters } from "./board-viewport";
@@ -18,8 +17,8 @@ export interface TokenSlot {
   mine: boolean;
   /** #762 当前回合方棋子(金呼吸环,氛围层渲染;同时至多一枚有环)。 */
   active: boolean;
-  /** 超过两席时用紧凑行列，点同格棋子群打开大触区。 */
-  crowded: boolean;
+  /** 同城在场人数，决定圆棋、光环和选人入口。 */
+  groupSize: number;
 }
 
 /** 槽位推导单源(ADR-0039 抽取):本层声明式定位与氛围层装饰落点共用的同一公式体
@@ -58,18 +57,14 @@ export function computeTokenSlots(
         marching: false,
         mine,
         active,
-        crowded: false,
+        groupSize: 1,
       });
       continue;
     }
     if (o.skipTokenIds?.has(p.id)) {
-      // 行军接管中:不按声明式(引擎终态)定位,改用 useMarch 维护的「当前段坐标」——
-      // 保证行军中任何重渲(如 bot 步进 sync)把 transform 写成当前段目标而非终点,
-      // 命令式逐段动画不被 React 拽回。接管刚建立(尚无坐标)则暂不渲染(等一帧起点锚定)。
-      // #30:接管中即标 marching → 金边拖影 + 落脚指示环(强调效果挂在动画路径上,
-      // 动画结束 removeMarching 后 React 终态接管,强调态随之自然消退)。
+      // 接管集只在预锚后发布。在途位移由同一棋子承接，重渲时不读取副本终点。
       const mp = marchPos.get(p.id);
-      if (!mp) continue;
+      if (!mp) throw new Error(`行军棋子 ${p.id} 缺少已确认的位置`);
       const startTile = marchStartTile(p.id);
       slots.push({
         player: p,
@@ -78,12 +73,11 @@ export function computeTokenSlots(
         marching: true,
         mine,
         active,
-        crowded:
-          startTile !== undefined && bySlot.get(startTile)!.length > TOKEN_SLOT_OFFSETS.length,
+        groupSize: startTile === undefined ? 1 : bySlot.get(startTile)!.length,
       });
       continue;
     }
-    const mates = bySlot.get(p.position);
+    const mates = bySlot.get(p.position)!;
     slots.push({
       player: p,
       ...pawnPosition(centers, p.position, pawnOffset(p, mates)),
@@ -91,7 +85,7 @@ export function computeTokenSlots(
       marching: false,
       mine,
       active,
-      crowded: mates !== undefined && mates.length > TOKEN_SLOT_OFFSETS.length,
+      groupSize: mates.length,
     });
   }
   return slots;

@@ -140,6 +140,38 @@ body {
   --safe-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   --safe-center-x: calc(var(--safe-left) + var(--safe-width) / 2);
   --safe-center-y: calc(var(--safe-top) + var(--safe-height) / 2);
+  /* 轮次为只读，允许利用手势区，完整触区由 --safe-* 限定。 */
+  --visible-bottom: var(--safe-bottom);
+  --seat-bottom: max(var(--safe-bottom), calc(var(--visible-bottom) + 28px));
+  --left-tools-start: 0px;
+  --left-tools-overlap: 0px;
+}
+
+/* 方向受系统强制时，提示覆盖所有页面和 Portal。横屏恢复时保留原页面状态。 */
+.portrait-prompt {
+  display: none;
+  position: fixed;
+  inset: 0;
+  place-items: center;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: linear-gradient(var(--color-panel-hi), var(--color-lacquer), var(--color-paper-lo));
+  color: var(--color-lacquer-gold);
+  font: 400 21px var(--font-brush);
+  letter-spacing: 0.25em;
+}
+:root[data-portrait-display] body > :not(.portrait-prompt) {
+  visibility: hidden;
+}
+:root[data-portrait-display] .portrait-prompt {
+  display: grid;
+}
+@media (orientation: portrait) {
+  body > :not(.portrait-prompt) {
+    visibility: hidden;
+  }
+  .portrait-prompt {
+    display: grid;
+  }
 }
 
 /* DESIGN §4.7 安卓触达下限，器物自身的视觉尺寸由组件决定。 */
@@ -155,6 +187,12 @@ body {
 :where(button, a, input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
   outline: 2px dashed var(--color-paper);
   outline-offset: 2px;
+}
+
+/* 避免安卓长按控件时弹出选字拖柄。子项文字随控件禁选，正文与输入框保留原生选择。 */
+:where(button, [role="button"], [role="radio"], [role="switch"], .settings-switch > label) {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* 独立 scale 保留控件原有的位移。带手势判定的按钮在主指滑出时即撤下反馈。 */

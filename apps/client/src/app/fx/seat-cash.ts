@@ -13,6 +13,22 @@ const countMs = (delta: number): number =>
 /** --ease-out 语义的 JS 镜像(cubic-bezier(0.22,1,0.36,1) 的标准 ease-out 近似)。 */
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
+export function seatRail(): Element {
+  const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`);
+  if (!rail) throw new Error("席位条不在对局屏");
+  return rail;
+}
+
+/** 左翼只沿竖向滚动。国号或现金已被裁切时，不把飞行落点移给相邻席。 */
+export function visibleSeatAnchor(rail: Element, anchor: Element): DOMRect | null {
+  const rect = anchor.getBoundingClientRect();
+  if (rail.scrollHeight > rail.clientHeight) {
+    const bounds = rail.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) return null;
+  }
+  return rect;
+}
+
 function seatCashEl(seat: number): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
   // 席位格与对局屏同挂同卸,数字 span 缺席 = 接线 bug,炸出不兜底(零兜底)。

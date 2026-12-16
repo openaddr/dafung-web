@@ -1,12 +1,16 @@
-// 组件收口：整行展开使用 shadcn/Base UI Collapsible。
+// 组件收口：整行展开使用 shadcn/Base UI Collapsible，加载历史使用 Base UI Button。
+import { Button } from "@base-ui/react/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@app/components/ui/collapsible";
-import { useFxStore } from "@app/fx/fxStore";
-import { marchTurn } from "@app/fx/useMarch";
+import { useGameStore } from "@app/store/gameStore";
+import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
+import { hasMarchTurn, pendingMarchDraws } from "@app/fx/useMarch";
 import { visibleStrikeAction } from "@app/fx/recent-broadcast";
+import { inspectedPayments } from "@app/fx/settlement-reading";
+import type { StrikePlayback } from "@app/fx/city-strike";
 import type { CitySettlementRow } from "@app/fx/city-settlement";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
@@ -14,14 +18,17 @@ import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { pindianValue } from "@dafung/core/engine/pindian";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
+import type { useBroadcastReading } from "./broadcast-reading";
+import { TESTIDS } from "./testids";
 import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
 import { arrivalGain, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
 function groupLabel({ kind, round, turn }: BroadcastGroup) {
+  if (kind === "opening") return "开局";
   if (kind === "roundStart") return `第 ${round} 轮开始`;
   if (kind === "roundEnd") return `第 ${round} 轮结算`;
   return `第 ${turn} 回合`;
@@ -99,6 +106,7 @@ function actionSummary(
   action: BroadcastAction,
   board: SeatBoard,
   supplyPending: boolean,
+  explorationStep: ExplorationStep,
 ): BroadcastLineSummary {
   const { source, receipts, march, exploration, duel } = action;
   const actor = source.seat === null ? undefined : board.seats[source.seat];
@@ -112,7 +120,7 @@ function actionSummary(
       ...moneyFigure(-trade.price),
     };
   }
-  if (exploration !== null) return explorationSummary(exploration);
+  if (exploration !== null) return explorationSummary(exploration, explorationStep);
   if (march !== null) {
     const supply = receipts.find((r) => r.kind === "landingCash" && r.reason === "supply");
     return marchSummary(
@@ -239,7 +247,23 @@ function actionSummary(
   }
   if (!lead && source.kind === "jinnang") return { seat: actor, title: `打出「${source.cardId}」` };
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
-  return noticeSummary(lead, board);
+  return {
+    ...noticeSummary(lead, board),
+    secondary: action.targets && `目标 · ${action.targets}`,
+  };
+}
+
+/** 保留已揭晓的途经摸牌，收到拦检续段时原地展开的明细也随棋子前进。 */
+function movingMarch(march: BroadcastMarch, playerId: string, turn: number): BroadcastMarch {
+  let hidden = pendingMarchDraws(playerId, turn);
+  for (const draw of march.arrivedDraws) hidden -= draw.count;
+  const passedDraws = march.passedDraws.slice();
+  while (hidden > 0) {
+    const draw = passedDraws.pop();
+    if (!draw) throw new Error("行军待揭晓摸牌与公开记录不符");
+    hidden -= draw.count;
+  }
+  return { ...march, arrival: null, arrivedDraws: [], passedDraws };
 }
 
 function MarchReceipt({ march }: { march: BroadcastMarch }) {
@@ -252,17 +276,18 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
           主骰 · {die} 点 · 计划 {march.totalSteps} 格
         </li>
       )}
-      {arrival !== null && (
-        <li>
-          已行 {arrival.walked} 格{arrival.capitalHalt && " · 都城必停"}
-        </li>
-      )}
-      {intercepted !== null && <li>{intercepted}</li>}
-      {passedDraws.map(({ tileIndex, cityName, count }) => (
-        <li key={`passed-${tileIndex}`}>
+      {passedDraws.map(({ tileIndex, cityName, count }, index) => (
+        <li key={`passed-${tileIndex}-${index}`}>
           {cityName} · 途经己城 · 锦囊 +{count}
         </li>
       ))}
+      {intercepted !== null && <li>{intercepted}</li>}
+      {arrival !== null && (
+        <li>
+          已行 {arrival.walked} 格 · {arrival.cityName}
+          {arrival.capitalHalt && " · 都城必停"}
+        </li>
+      )}
       {arrivedDraws.map(({ tileIndex, cityName, count }) => (
         <li key={`arrived-${tileIndex}`}>
           {cityName} · 摸 {count} 张锦囊
@@ -272,23 +297,27 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
   );
 }
 
-function hasActionDetail({ march, exploration, duel, receipts }: BroadcastAction): boolean {
-  return (
-    march !== null ||
-    exploration !== null ||
-    duel !== null ||
-    receipts.length > 1 ||
-    receipts.some(
-      ({ kind }) =>
-        kind === "city" || kind === "trade" || kind === "round" || kind === "bankruptcy",
-    )
-  );
+/** 轮首和轮末沿用各自的因果序，仅在所属实际回合画一次题头。 */
+function turnSections(groups: readonly BroadcastGroup[]) {
+  const sections = new Map<number, BroadcastGroup[]>();
+  for (const group of groups) {
+    const section = sections.get(group.turn);
+    if (section === undefined) sections.set(group.turn, [group]);
+    // 校准重叠时实时组优先，保留它关联的在途演出。
+    else if (!section.some(({ id }) => id === group.id)) section.push(group);
+  }
+  return Array.from(sections, ([turn, rows]) => ({
+    turn,
+    rows,
+    owner: rows.find((group) => group.kind === "turn"),
+  }));
 }
 
 function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatBoard }) {
   const { march, exploration, duel, receipts } = action;
   return (
     <>
+      {action.targets && <p>目标 · {action.targets}</p>}
       {march !== null && <MarchReceipt march={march} />}
       {receipts.length > 0 && <CitySettlementPanel readout={receipts} seatBoard={board} />}
       {exploration !== null && <TreasureExploration event={exploration} />}
@@ -307,12 +336,14 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
 
 export function RecentBroadcastPanel({
   store,
+  history,
   seatBoard,
   expandedAction,
   onExpandedActionChange,
   onLayout,
 }: {
   store: StoreApi<readonly BroadcastGroup[]>;
+  history: ReturnType<typeof useBroadcastReading>["history"];
   seatBoard: SeatBoard;
   expandedAction: number | null;
   onExpandedActionChange: (
@@ -320,90 +351,184 @@ export function RecentBroadcastPanel({
     open: boolean,
     pending: {
       march?: { seat: number; turn: number };
-      strike: boolean;
-      duel: boolean;
+      payments: StrikePlayback["pending"];
+      exploration: BroadcastAction["exploration"];
     },
   ) => void;
   onLayout: () => void;
 }) {
   const groups = useStore(store);
+  const sections = useMemo(
+    () => turnSections(groups.concat(history.groups)),
+    [groups, history.groups],
+  );
+  const current = useGameStore((state) => state.snapshot?.turnNumber);
+  const gameId = useGameStore((state) => state.snapshot?.gameId);
   const strike = useFxStore((s) => s.strike);
+  const pendingCards = useFxStore((s) => s.pendingPublicCards);
   const marching = useFxStore((s) => s.marching);
   const supplies = useFxStore((s) => s.pendingSupplies);
   const pendingDuels = useFxStore((s) => s.pendingDuels);
+  const pendingExplorations = useFxStore((s) => s.pendingExplorations);
+  const exploration = useFxStore((s) => s.treasureExploration);
+  const step = useFxStore((s) => s.explorationStep);
   useLayoutEffect(onLayout, [
     groups,
+    history.groups,
     expandedAction,
     onLayout,
     strike,
+    pendingCards,
     marching,
     supplies,
     pendingDuels,
+    pendingExplorations,
+    exploration,
+    step,
   ]);
   return (
     <section aria-label="最近回合播报" className="recent-broadcast">
-      {groups.map((group) => (
-        <ol aria-label={groupLabel(group)} key={group.id} className="recent-broadcast-group">
-          {group.actions.map((action) => {
-            const { march, duel } = action;
-            const pending =
-              duel === null
-                ? -1
-                : pendingDuels.findIndex((ev) => ev.forVictory?.rolls === duel.sides);
-            if (pending > 0) return null;
-            const visible = visibleStrikeAction(action, strike);
-            // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
-            if (
-              visible !== action &&
-              (action.source.kind === "settlement" || action.source.kind === "trade") &&
-              visible.receipts.length === 0
-            )
-              return null;
-            // 预锚后有时还在等上一组演出，此时摘要也不能提前给出终点。
-            const moving =
-              march !== null && marchTurn(seatBoard.seats[march.seat].id) === group.turn;
-            const supplyPending =
-              march !== null &&
-              supplies.some(({ seat, turn }) => seat === march.seat && turn === group.turn);
-            const summary =
-              pending === 0
-                ? { title: "决胜拼点" }
-                : moving
-                  ? marchSummary({ ...march, arrival: null }, seatBoard)
-                  : actionSummary(visible, seatBoard, supplyPending);
-            return (
-              <li key={action.id} data-broadcast-action={action.id}>
-                {hasActionDetail(action) ? (
-                  <Collapsible
-                    open={expandedAction === action.id}
-                    onOpenChange={(open) =>
-                      onExpandedActionChange(action.id, open, {
-                        march:
-                          moving || supplyPending
-                            ? { seat: march.seat, turn: group.turn }
-                            : undefined,
-                        strike: visible !== action,
-                        duel: pending === 0,
-                      })
+      {sections.map(({ turn, rows, owner }) => (
+        <section
+          className="broadcast-turn"
+          key={turn}
+          data-broadcast-turn={turn}
+          data-broadcast-game={gameId}
+        >
+          <div className="broadcast-turn-heading broadcast-line">
+            <BroadcastLineCopy
+              seat={owner?.seat === undefined ? undefined : seatBoard.seats[owner.seat]}
+              title={turn === 0 ? "开局" : `第 ${rows[0].round} 轮`}
+              figure={
+                owner?.extra ? "额外回合" : current === turn && turn > 0 ? "当前回合" : undefined
+              }
+            />
+          </div>
+          {rows.map((group) => (
+            <ol aria-label={groupLabel(group)} key={group.id} className="recent-broadcast-group">
+              {group.actions.map((action) => {
+                const { march, duel } = action;
+                if (
+                  action.exploration &&
+                  pendingExplorations.some(
+                    ({ event }) => event.outcome === action.exploration?.outcome,
+                  )
+                )
+                  return null;
+                const pending =
+                  duel === null
+                    ? -1
+                    : pendingDuels.findIndex((ev) => ev.forVictory?.rolls === duel.sides);
+                if (pending > 0) return null;
+                // 没有城损和实收的终判只关联原窗，不能让同批下一张牌一起落定。
+                const { verdict } = action;
+                const card = verdict && pendingCards.find((cue) => cue.verdict === verdict.event);
+                const reading = !action.strike && !action.levy ? card?.reading : undefined;
+                const visible =
+                  card && !reading?.signal.aborted
+                    ? { ...action, receipts: verdict.before }
+                    : visibleStrikeAction(action, strike);
+                // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
+                if (
+                  visible !== action &&
+                  (action.source.kind === "settlement" || action.source.kind === "trade") &&
+                  visible.receipts.length === 0
+                )
+                  return null;
+                // 预锚后有时还在等上一组演出，此时摘要也不能提前给出终点。
+                const moving =
+                  march !== null && hasMarchTurn(seatBoard.seats[march.seat].id, group.turn);
+                const supplyPending =
+                  march !== null &&
+                  supplies.some(({ seat, turn }) => seat === march.seat && turn === group.turn);
+                const detail =
+                  pending === 0
+                    ? { ...visible, duel: null }
+                    : moving
+                      ? {
+                          ...visible,
+                          march: movingMarch(march, seatBoard.seats[march.seat].id, group.turn),
+                          receipts: march.beforeMove,
+                        }
+                      : supplyPending
+                        ? {
+                            ...visible,
+                            receipts: visible.receipts.filter(
+                              (row) => row.kind !== "landingCash" || row.reason !== "supply",
+                            ),
+                          }
+                        : visible;
+                const summary =
+                  pending === 0
+                    ? { title: "决胜拼点" }
+                    : moving
+                      ? marchSummary({ ...march, arrival: null }, seatBoard)
+                      : actionSummary(
+                          visible,
+                          seatBoard,
+                          supplyPending,
+                          exploration && exploration.outcome === action.exploration?.outcome
+                            ? step
+                            : "result",
+                        );
+                return (
+                  <li
+                    key={action.id}
+                    data-broadcast-action={action.id}
+                    data-turn-seat={
+                      owner?.seat !== undefined && summary.seat === seatBoard.seats[owner.seat]
+                        ? ""
+                        : undefined
                     }
                   >
-                    <CollapsibleTrigger className="broadcast-line" type="button">
-                      <BroadcastLineCopy {...summary} expandable />
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="broadcast-detail">
-                      <ActionDetail action={action} board={seatBoard} />
-                    </CollapsibleContent>
-                  </Collapsible>
-                ) : (
-                  <div className="broadcast-line">
-                    <BroadcastLineCopy {...summary} />
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+                    <Collapsible
+                      open={expandedAction === action.id}
+                      onOpenChange={(open) => {
+                        if (open) reading?.abort();
+                        onExpandedActionChange(action.id, open, {
+                          march:
+                            moving || supplyPending
+                              ? { seat: march.seat, turn: group.turn }
+                              : undefined,
+                          payments: inspectedPayments(action, strike.pending),
+                          exploration: action.exploration,
+                        });
+                      }}
+                    >
+                      <CollapsibleTrigger className="broadcast-line" type="button">
+                        <BroadcastLineCopy {...summary} expandable />
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="broadcast-detail">
+                        <ActionDetail action={detail} board={seatBoard} />
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </li>
+                );
+              })}
+            </ol>
+          ))}
+        </section>
       ))}
+      {history.failure !== undefined && (
+        <p role="alert" className="text-danger">
+          {history.failure}
+        </p>
+      )}
+      {history.waiting ? (
+        <p role="status" className="text-center text-paper-dim">
+          等待公开播报…
+        </p>
+      ) : (
+        history.hasMore && (
+          <Button
+            className="broadcast-earlier"
+            data-testid={TESTIDS.broadcastEarlier}
+            onClick={history.loadEarlier}
+          >
+            {history.failure === undefined ? "加载更多" : "重试"}
+          </Button>
+        )
+      )}
     </section>
   );
 }

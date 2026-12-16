@@ -406,17 +406,70 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
     }
     if (step === 2) {
       expect(sounds).not.toContain("jinnangDraw");
-      click(TESTIDS.seatLocate(1));
+      click(TESTIDS.seatLocateCancel);
       expect(location.textContent).toBe("");
     }
     if (step === 3) {
-      click(TESTIDS.seatLocate(0));
+      // 右栏已给出购地选项，沙盘上的在途国号也应能定位，余下三格仍逐格走完。
+      const pawn = host.querySelector<HTMLButtonElement>(
+        `[data-token-player="${controller.seatView.snapshot.players[0].id}"] button[aria-label="沙盘定位 · 魏"]`,
+      );
+      if (!pawn) throw new Error("购地抉择期间在途棋子缺少定位入口");
+      act(() => pawn.click());
       expect(location.textContent).toBe(`魏 · ${own.name}`);
       expect(sounds).toContain("jinnangDraw");
     }
   }
   expect(location.textContent).toBe(`魏 · ${landing.name}`);
 });
+
+it.each(["原牌库", "中途洗回"])(
+  "同一批途经两座己城，牌库余量与实际离城同步（%s）",
+  async (source) => {
+    const { time, roll, capital } = await startSixStepTurn();
+    const reshuffled = source === "中途洗回";
+    await roll(
+      [
+        {
+          kind: "grantProperty",
+          seat: 0,
+          propertyId: map.board.at(capital.index + 1).propertyId,
+          level: 1,
+        },
+        {
+          kind: "grantProperty",
+          seat: 0,
+          propertyId: map.board.at(capital.index + 3).propertyId,
+          level: 1,
+        },
+        {
+          kind: "setJinnangPiles",
+          deck: reshuffled ? ["急行令"] : ["寻宝", "急行令"],
+          discard: reshuffled ? ["寻宝"] : [],
+        },
+        { kind: "pinDice", channel: "march", values: [6] },
+      ],
+      "normal",
+    );
+    await act(nextFrame);
+    click(TESTIDS.settingsButton);
+    await time.settle();
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.settingsJinnangPiles}"]`)!
+        .click(),
+    );
+    await time.settle();
+    const piles = document.querySelector(`[data-testid="${TESTIDS.jinnangPiles}"]`)!;
+    expect(piles.textContent).toContain(`牌库余 ${reshuffled ? 1 : 2} 张`);
+    expect(piles.textContent).not.toMatch(/急行令|寻宝/);
+    await time.advance(MARCH.maxSegMs);
+    expect(piles.textContent).toContain("牌库余 1 张");
+    await time.advance(MARCH.maxSegMs);
+    await time.advance(MARCH.maxSegMs);
+    expect(piles.textContent).toContain("牌库余 0 张");
+  },
+);
 
 it("六步途中开启减动即交还队列，关掉后不补走，首次点按购地只付一次", async () => {
   const { controller, rail, time, landing, roll } = await startSixStepTurn();
@@ -465,13 +518,14 @@ it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位�
   const upgrade = TESTIDS.actionButton("upgrade");
   expect(button(upgrade).disabled).toBe(false);
   if (action === "查阅") {
-    const values = Array.from(rail.querySelectorAll("button")).find(
-      (b) => b.textContent === "各级数据",
-    );
-    if (values === undefined) throw new Error("城防升级缺少各级数据入口");
-    act(() => values.click());
+    click(SCROLL_TESTIDS.cityLevels(landing.index));
     expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
     expect(rail.textContent).toContain(`到达${landing.name}`);
+    const dialog = `[data-testid="${SCROLL_TESTIDS.cityLevelsDialog}"]`;
+    const close = document.querySelector<HTMLButtonElement>(`${dialog} button[aria-label="关闭"]`);
+    if (close === null) throw new Error("城池详情缺少关闭按钮");
+    act(() => close.click());
+    expect(document.querySelector(dialog)).toBeNull();
   }
   click(upgrade);
   expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
@@ -501,6 +555,7 @@ for (const motion of ["no-preference", "reduce"]) {
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    expect(button(TESTIDS.pileBroadcast).getAttribute("aria-selected")).toBe("true");
     await time.advance(AUTO_ROLL_DELAY_MS + 1);
     const { snapshot, decisionOptions, decisionPoint } = controller.seatView;
     expect(snapshot).toMatchObject({
@@ -551,6 +606,51 @@ for (const motion of ["no-preference", "reduce"]) {
   });
 }
 
+it.each(["回都", "成交"])("%s接额外回合，提前选牌即落位，铜钱抵达时归账", async (action) => {
+  const { controller, time, plant, capital, start, second } = await startLastSeat();
+  const supply = action === "回都";
+  const seat = supply ? 0 : 1;
+  const landing = supply ? capital : second;
+  if (!supply) plant([{ kind: "grantProperty", seat: 1, propertyId: second.propertyId, level: 1 }]);
+  plant([
+    {
+      kind: "placePlayer",
+      seat: 0,
+      position: supply ? map.board.at(capital.index - 2).index : start.index,
+    },
+    { kind: "giveJinnang", seat: 0, cards: ["挟天子以令诸侯", "兵粮寸断"] },
+    { kind: "setJinnangPiles", deck: ["横征暴敛", "寻宝"], discard: [] },
+    { kind: "pinDice", channel: "march", values: [supply ? 3 : 2] },
+  ]);
+  const { players } = controller.seatView.snapshot;
+  const pawn = host.querySelector<HTMLElement>(`[data-token-player="${players[0].id}"]`)!;
+  setSnapPin(false);
+  click(TESTIDS.jinnangCard("挟天子以令诸侯"));
+  click(TESTIDS.actionbarPlay);
+  await time.settle();
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  await act(nextFrame);
+  await time.advance(MARCH.maxSegMs);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 1, stage: "moving" });
+  const received = controller.seatView.snapshot.players[seat].cash;
+  expect(received).toBeGreaterThan(players[seat].cash);
+  click(TESTIDS.jinnangCard("兵粮寸断"));
+  expect(pawn.dataset.pawnTile).toBe(String(landing.index));
+  expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
+  await time.settle();
+  const coin = document.querySelector(`[data-testid="${TESTIDS.cashFly(seat)}"]`);
+  if (!coin) throw new Error(`额外回合的草选撤掉了${action}铜钱`);
+  const cash = () => host.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`)!.textContent;
+  expect(cash()).toBe(String(players[seat].cash));
+  click(TESTIDS.actionbarPlay);
+  await time.settle();
+  click(TESTIDS.seatTarget(1));
+  expect(coin.isConnected).toBe(true);
+  await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+  expect(cash()).toBe(String(received));
+  expect(controller.seatView.jinnang?.targets?.selected).toEqual([1]);
+});
+
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {
   const { controller, rail, viewport, time, landing, roll } = await startSixStepTurn();
   // 本席落地后让下一席依次途经己城、被拦检，放行后到达本席另一座城。
@@ -587,9 +687,15 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   const inspection = liveBroadcast(rail);
   expect(inspection?.textContent).toContain(mover.guohao);
   expect(inspection?.textContent).toContain(`暂停于${checkpoint.name}`);
-  expect(inspection?.textContent).toContain(`待拦检 · ${own.name} · 锦囊 +1`);
+  expect(inspection?.textContent).toContain(`拦检待「魏」答复 · ${own.name} · 锦囊 +1`);
   expect(rail.textContent).not.toContain("随机应变");
   expect(die()?.closest("[data-peek-scroll]")).toBeNull();
+  const tile = host.querySelector(TESTIDS.city(checkpoint.index))!;
+  act(() => tile.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(
+    viewport.querySelector(`[data-testid="${SCROLL_TESTIDS.tileDetailScroll}"]`)?.textContent,
+  ).toContain(mover.guohao);
+  click(SCROLL_TESTIDS.scrollClose);
   using feed = measureBroadcast(viewport);
   const stopped = feed.rows().find((row) => row.textContent.includes("掷骰"));
   const stoppedTrigger = stopped?.querySelector("button");
@@ -642,11 +748,11 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   click(TESTIDS.treasureTradeConfirm);
   await time.settle();
   await confirmRoundSkill(controller, time);
-  expect(button(TESTIDS.pileTreasures).getAttribute("aria-pressed")).toBe("true");
+  expect(button(TESTIDS.pileTreasures).getAttribute("aria-selected")).toBe("true");
   expect(viewport.scrollTop).toBe(123);
   expect(rail.textContent).not.toContain(`${mover.guohao} 到达${tradeCity.name}`);
   expect(viewport.querySelector(`[data-testid="${TESTIDS.citySettlement}"]`)).toBeNull();
-  click(TESTIDS.pileTreasures);
+  click(TESTIDS.pileBroadcast);
   const broadcast = viewport.querySelector('[aria-label="最近回合播报"]');
   const trade = Array.from(broadcast?.querySelectorAll("button") ?? []).find((row) =>
     row.textContent.includes("珍宝成交"),
@@ -687,11 +793,11 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   });
   expect(liveBroadcast(rail)?.textContent).toContain(mover.guohao);
   expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
-  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   expect(viewport.querySelector('[aria-label$="第 36 张"]')).not.toBeNull();
   expect(viewport.contains(button(TESTIDS.actionbarPass))).toBe(false);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
-  click(TESTIDS.jinnangToggle);
+  click(TESTIDS.pileBroadcast);
 
   await act(async () => nextFrame());
   await time.advance(MARCH.maxSegMs);
@@ -709,7 +815,7 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   click(TESTIDS.jinnangCard("横征暴敛"));
   click(TESTIDS.actionbarPlay);
   await time.settle();
-  click(TESTIDS.jinnangToggle);
+  click(TESTIDS.pileBroadcast);
   const restored = () => {
     const row = feed.rows().find((entry) => entry.getAttribute("data-broadcast-action") === id);
     if (row === undefined) throw new Error("原行军仍在最近回合窗口内");
@@ -737,7 +843,7 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
-  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-pressed")).toBe("true");
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
 });
 
 it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或补印", async () => {
@@ -810,7 +916,16 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(sounds).not.toContain("jinnangDraw");
   expect(seatLabel()).toContain("锦囊 2 张");
 
-  click(TESTIDS.jinnangToggle);
+  const pawn = host.querySelector<HTMLButtonElement>(
+    `[data-token-player="${mover.id}"] button[aria-label="沙盘定位 · ${mover.guohao}"]`,
+  );
+  if (!pawn) throw new Error("缺少在途棋子随身的定位入口");
+  act(() => pawn.click());
+  expect(host.querySelector('#board-wrap [role="status"]')!.textContent).toBe(
+    `${mover.guohao} · ${own.name}`,
+  );
+
+  click(TESTIDS.pileBroadcast);
   using feed = measureBroadcast(viewport, rail);
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
@@ -866,7 +981,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(rail.textContent).toContain("正在行军");
 });
 
-it("已展开的播报随回合到期后，停在最近的留存动作", async () => {
+it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回合", async () => {
   const { controller, viewport, time, home, landing, roll } = await startSixStepTurn();
   await roll([
     { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
@@ -887,15 +1002,12 @@ it("已展开的播报随回合到期后，停在最近的留存动作", async (
   await time.settle();
   await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot.turnNumber).toBe(3);
-  click(TESTIDS.jinnangToggle);
+  click(TESTIDS.pileBroadcast);
   using feed = measureBroadcast(viewport);
   const expiring = feed.rows().find((row) => row.textContent.includes(`到达${landing.name}`));
-  const nearest = viewport.querySelector('ol[aria-label="第 2 回合"] > li:last-child');
   const expand = expiring?.querySelector("button");
-  if (expiring === undefined || nearest === null || expand == null)
-    throw new Error("播报缺少跨回合的可读行军");
-  expect(nearest.textContent).toContain("摸锦囊");
-  const nearestId = nearest.getAttribute("data-broadcast-action");
+  if (expiring === undefined || expand == null) throw new Error("播报缺少跨回合的可读行军");
+  const selectedId = expiring.getAttribute("data-broadcast-action");
   feed.scroll(feed.offset(expiring) - 58);
   act(() => expand.click());
   expect(expand.getAttribute("aria-expanded")).toBe("true");
@@ -912,10 +1024,10 @@ it("已展开的播报随回合到期后，停在最近的留存动作", async (
   expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
   click(TESTIDS.modalMinimize);
   await time.settle();
-  expect(feed.rows().some((row) => row.textContent.includes(`到达${landing.name}`))).toBe(false);
   const retained = feed
     .rows()
-    .find((row) => row.getAttribute("data-broadcast-action") === nearestId);
-  if (retained === undefined) throw new Error("第 2 回合的摸锦囊仍在最近回合窗口内");
+    .find((row) => row.getAttribute("data-broadcast-action") === selectedId);
+  if (retained === undefined) throw new Error("第 1 回合的行军仍在最近五回合内");
+  expect(retained.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
   expect(feed.offset(retained)).toBe(58);
 });

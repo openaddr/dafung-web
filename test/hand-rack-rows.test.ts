@@ -1,0 +1,34 @@
+import { expect, it } from "bun:test";
+import { handRackGroups, handRackRows } from "@app/screens/game/hand-rack-rows";
+
+it("锦囊露出恰好 40 像素或六成牌宽仍为单排，任一不足即分排", () => {
+  expect(handRackRows(5, 220, 60)).toEqual([{ first: 0, count: 5, pitch: 40 }]);
+  expect(handRackRows(5, 219.9, 60).map((row) => row.count)).toEqual([3, 2]);
+  expect(handRackRows(5, 238, 70)).toEqual([{ first: 0, count: 5, pitch: 42 }]);
+  expect(handRackRows(5, 237.9, 70).map((row) => row.count)).toEqual([3, 2]);
+});
+
+it("空架不占排，独张独占一排，窄栏十一张在第七张处接排", () => {
+  expect(handRackRows(0, 202, 58.58)).toEqual([]);
+  expect(handRackRows(1, 202, 58.58)).toEqual([{ first: 0, count: 1, pitch: 0 }]);
+  const groups = handRackGroups(11, 202, 58.58);
+  expect(groups).toHaveLength(1);
+  const [rows] = groups;
+  expect(rows.map(({ first, count }) => [first, count])).toEqual([
+    [0, 6],
+    [6, 5],
+  ]);
+  expect(rows[0].pitch).toBeCloseTo(30.3, 1);
+});
+
+it("按半张和 30 像素两项上限翻组，整组连续，尾组从自己的第一张均分", () => {
+  const layout = (count: number, width: number, cardWidth: number) =>
+    handRackGroups(count, width, cardWidth).map((rows) => rows.map((row) => row.count));
+  expect(layout(13, 200, 58)).toEqual([[6, 6], [1]]);
+  expect(layout(13, 199.9, 58)).toEqual([[5, 5], [3]]);
+  expect(layout(17, 237, 70)).toEqual([
+    [6, 6],
+    [3, 2],
+  ]);
+  expect(layout(13, 236.9, 70)).toEqual([[5, 5], [3]]);
+});

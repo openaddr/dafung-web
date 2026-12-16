@@ -1,0 +1,118 @@
+// 组件收口：菜单与玩家详情使用 Base UI Button。只有两处完整触区都足够时才移到左缺口两端。
+import { Button } from "@base-ui/react/button";
+import type { ReactElement, ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
+import { useDialogAccessoryHost, useGameDialogOpen } from "@app/hooks/dialog-stack";
+import { Sym } from "@app/screens/shared/Sym";
+import { TESTIDS } from "./testids";
+
+interface MatchHeadingProps {
+  children?: ReactNode;
+  round: number | null;
+  player: BoardSeat;
+  decisionPlayer: BoardSeat | null;
+  location: string | null;
+  overviewOpen: boolean;
+  reactionEntry: ReactElement | null;
+  onOpenOverview: () => void;
+  onCancelLocation?: () => void;
+  onReturnToLatest?: () => void;
+  warUnread: number;
+  onOpenSettings: () => void;
+  settingsDisabled: boolean;
+  responding: boolean;
+}
+
+function MatchSeal({ player }: { player: BoardSeat }) {
+  const paint = playerSealPaint(player.colorIndex);
+  return (
+    <span
+      className="match-actor"
+      data-long={player.guohao.length > 1 || undefined}
+      style={{ backgroundColor: rgba(paint.fill), color: rgba(paint.ink) }}
+    >
+      {player.guohao}
+    </span>
+  );
+}
+
+export function MatchHeading({
+  children,
+  round,
+  player,
+  decisionPlayer,
+  location,
+  warUnread,
+  onOpenSettings,
+  settingsDisabled,
+  overviewOpen,
+  onOpenOverview,
+  onCancelLocation,
+  onReturnToLatest,
+  reactionEntry,
+  responding,
+}: MatchHeadingProps) {
+  const accessory = useDialogAccessoryHost();
+  const inlineReaction = useGameDialogOpen() ? null : reactionEntry;
+  return (
+    <header className="match-heading">
+      {!responding && (
+        <div className="match-tools">
+          <Button
+            type="button"
+            data-testid={TESTIDS.settingsButton}
+            aria-label={warUnread > 0 ? "对局菜单与设置，战报有新条目" : "对局菜单与设置"}
+            aria-haspopup="dialog"
+            onClick={onOpenSettings}
+            disabled={settingsDisabled}
+            className="match-menu"
+          >
+            <Sym name="overview" size={26} />
+            {warUnread > 0 && (
+              <i data-testid={TESTIDS.settingsUnreadDot} className="war-unread-dot" aria-hidden />
+            )}
+          </Button>
+          <Button
+            type="button"
+            data-testid={onCancelLocation ? TESTIDS.seatLocateCancel : TESTIDS.topbarOverview}
+            aria-label={`${onCancelLocation ? "取消定位" : "玩家详情"}，${player.guohao}${location === null ? "" : "，" + location}${round === null ? "" : `，第${round}轮`}`}
+            aria-haspopup={onCancelLocation ? undefined : "dialog"}
+            aria-expanded={onCancelLocation ? undefined : overviewOpen}
+            onClick={onCancelLocation ? onCancelLocation : onOpenOverview}
+            className="match-overview"
+          >
+            <span className="match-identity">
+              <MatchSeal player={player} />
+              {round !== null && <span>{round}轮</span>}
+            </span>
+            {location !== null && <span className="match-location">{location}</span>}
+            {onCancelLocation && <Sym name="close" size={12} />}
+          </Button>
+        </div>
+      )}
+      {decisionPlayer !== null && (
+        <span
+          className="match-decision-seat"
+          data-separate={decisionPlayer.id !== player.id || undefined}
+        >
+          <span className="sr-only">当前行动</span>
+          <MatchSeal player={decisionPlayer} />
+        </span>
+      )}
+      {inlineReaction === null && onReturnToLatest !== undefined && (
+        <Button
+          type="button"
+          className="match-panel-latest"
+          data-testid={TESTIDS.broadcastLatest}
+          onClick={onReturnToLatest}
+        >
+          回到最新
+        </Button>
+      )}
+      {inlineReaction ?? children}
+      {accessory !== null && reactionEntry !== null && createPortal(reactionEntry, accessory)}
+    </header>
+  );
+}

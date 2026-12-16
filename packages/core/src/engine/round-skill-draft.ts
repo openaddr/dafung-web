@@ -52,7 +52,7 @@ function grantRoundSkills(g: GameEngine, offers: readonly RoundSkillOffer[]): vo
 }
 
 export function roundSkillAnswerError(g: GameEngine, seat: number, skillId: string): string | null {
-  if (g.turnPhase !== "AwaitingRoundSkillDraft") return "本轮选技已结束";
+  if (g.turnPhase !== "AwaitingRoundSkillDraft") return "本轮选择技能的时机已过";
   const offer = g.pendingRoundSkillDraft!.offers.find((entry) => entry.seat === seat);
   if (!offer || offer.confirmedSkillId !== null) return "本席没有待确认的轮首技能";
   return offer.candidates.includes(skillId) ? null : "本轮本席没有此候选技能";

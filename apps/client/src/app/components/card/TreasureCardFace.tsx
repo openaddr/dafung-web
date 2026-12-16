@@ -1,43 +1,22 @@
 // 组件收口：牌面为纯展示，右栏及公开详情由各自容器提供交互。
 import type { ComponentProps } from "react";
 import type { TreasureDef } from "@dafung/core/engine/treasures";
-import { MatchCardAtlasArt, MatchCardFrame } from "./MatchCardFrame";
-import { MATCH_CARD_ART_ATLAS } from "./jinnang-art";
+import { CardArt } from "./CardArt";
+import { MatchCardFrame } from "./MatchCardFrame";
+import { treasureCardArt } from "./treasure-art";
 import { TreasureArt } from "./TreasureArt";
 import { treasureCatalogEntryOf } from "./treasure-catalog";
 import "./treasure-card-face.css";
 
-const V27_TREASURE_IMAGES = new Set([
-  "duanxian",
-  "edict",
-  "hat",
-  "hu",
-  "hubing",
-  "liangce",
-  "lychee",
-  "pushan",
-  "qingmei",
-  "qingnang",
-  "suanchou",
-  "suoyi",
-]);
-
 function TreasureIllustration({ treasure }: { treasure: TreasureDef }) {
-  const { id } = treasureCatalogEntryOf(treasure.id);
-  if (id === "zhuojiu" || id === "seal") {
-    return (
-      <MatchCardAtlasArt
-        src={MATCH_CARD_ART_ATLAS}
-        alt={treasure.name}
-        column={id === "zhuojiu" ? 0 : 1}
-        row={1}
-      />
-    );
-  }
-  if (V27_TREASURE_IMAGES.has(id)) {
-    return <img src={`/assets/treasures/v27-${id}.webp`} alt="" draggable={false} />;
-  }
-  return <TreasureArt treasure={treasure} className="match-treasure-catalog-art" />;
+  const art = treasureCardArt(treasureCatalogEntryOf(treasure.id));
+  const label = `珍宝「${treasure.name}」`;
+  if (art.kind === "atlas")
+    return <CardArt src={art.src} label={label} alt={treasure.name} column={art.column} row={1} />;
+  if (art.kind === "card") return <CardArt src={art.src} label={label} alt="" />;
+  return (
+    <TreasureArt treasure={treasure} className="match-treasure-catalog-art" cardLabel={label} />
+  );
 }
 
 interface TreasureCardFaceProps {

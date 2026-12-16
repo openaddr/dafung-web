@@ -23,7 +23,8 @@ export default function ManualSkillsTab() {
     <>
       <div className="mx-auto flex w-[min(720px,94%)] flex-col gap-3 pb-2">
         <p className="m-0 text-[14px] text-paper-dim">
-          从第 2 轮开始，每轮同时选技，每名玩家最多持有 {HELD_SKILL_LIMIT} 项。
+          从第 2 轮起，每轮开始时同时选择技能，每名玩家最多持有 {HELD_SKILL_LIMIT} 项。
+          点牌查看完整效果与冷却周期。额外回合不减少冷却轮数。
         </p>
         {groups
           .filter((skills) => skills.length > 0)

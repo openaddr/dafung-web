@@ -8,9 +8,9 @@
 //   ②idle 分片:主页立刻可交互,族与族之间让出 idle,用户看主页的几秒里拉完,
 //     进对局时全热;一次预热管本次启动会话(进程死即归零,每次启动重征一遍小税,
 //     这是平台天花板——运行态的解码产物/JIT/字形缓存不落盘)。#1273 起第一波 =
-//     对局屏 React.lazy chunk 预取(起兵→进对局首切现拉现 eval 会是可感顿点);
-//   ③失败零兜底:预热只是提前触发浏览器原生按需加载——任何一波失败,整链就地停
-//     并 console 留痕,对局内首现走原生路径照常工作,不写第二条容错链;
+//     对局屏 React.lazy chunk 与对局牌面并行预热，避免等完所有字体才加载牌画;
+//   ③任何一波失败，停止后续批次并报告。牌面首见与预热共用同一解码入口，
+//     各张完成即可绘制，不等待其他图片或字体；
 //   ④JS 首执行税不归它管:单包代码常驻内存、函数首次执行才编译,加载救不了
 //     (chunk 级下载+模块求值归它管见 ②;组件隐藏热身收益小侵入大,拍板不做)。
 // 对局图片预热复用各展示位的图片清单，避免和实际画心路径分叉。
@@ -18,9 +18,10 @@
 // manifest.json 是授权台账非资产清单(含已退役路径,盘上不存在),预热不吃它。
 
 import { CITY_ART_URLS } from "@app/components/board/city-art";
+import { cardImage } from "@app/components/card/card-image";
 import { JINNANG_ART_URLS } from "@app/components/card/jinnang-art";
 import { SKILL_ART_URLS } from "@app/components/card/skill-card-art";
-import { TREASURE_ART_URLS } from "@app/components/card/treasure-art";
+import { TREASURE_ART_URLS, TREASURE_CATALOG_ART_URLS } from "@app/components/card/treasure-art";
 
 /** 沙盘素材与终局画卷使用的纹理。 */
 const TEXTURE_URLS = [
@@ -29,9 +30,13 @@ const TEXTURE_URLS = [
   ...Object.values(CITY_ART_URLS),
 ];
 
-/** 可能在对局中用到的图片。 */
-function imageUrlSet(): string[] {
-  return [...TREASURE_ART_URLS, ...JINNANG_ART_URLS, ...SKILL_ART_URLS, ...TEXTURE_URLS];
+// 只读公开图稿清单，锦囊和珍宝共用的图集解码一次。无须读取任何座位的持牌。
+const CARD_URLS: readonly string[] = [
+  ...new Set([...JINNANG_ART_URLS, ...SKILL_ART_URLS, ...TREASURE_ART_URLS]),
+];
+
+export function warmupCardImages() {
+  return Promise.all(CARD_URLS.map(cardImage));
 }
 
 /** 下一拍浏览器空闲(idle 链节拍器;timeout 上限防高负载下饿死整链)。 */
@@ -63,10 +68,9 @@ async function warmupFonts(): Promise<void> {
   }
 }
 
-/** 图片全量 fetch+decode 进位图缓存(decode 含网络加载与解码两步)。 */
-async function warmupImages(): Promise<void> {
+async function warmupImages(urls: readonly string[]) {
   await Promise.all(
-    imageUrlSet().map(async (url) => {
+    urls.map(async (url) => {
       const img = new Image();
       img.src = url;
       await img.decode();
@@ -83,7 +87,15 @@ function warmupGameScreenChunk(): Promise<unknown> {
   return import("@app/screens/game/GameScreen");
 }
 
-let started = false;
+let session: Promise<void> | undefined;
+
+async function warmup() {
+  await nextPaintedFrame();
+  await nextIdle();
+  await Promise.all([warmupGameScreenChunk(), warmupCardImages()]);
+  await warmupFonts();
+  await warmupImages([...TREASURE_CATALOG_ART_URLS, ...TEXTURE_URLS]);
+}
 
 /** 主页挂载即调:排 idle 分片预热链,fire-and-forget;启动后重复调用忽略
  *  (StrictMode 双挂载 / 路由回主页均幂等,加载已热资产是原生级 no-op)。
@@ -91,17 +103,9 @@ let started = false;
  *  首现税,每例新 context 重拉 ~300 资产纯属全量墙钟税(#730 配速 env 关同族的
  *  通道豁免)。 */
 export function startWarmup(): void {
-  if (navigator.webdriver) return;
-  if (started) return;
-  started = true;
-  void (async () => {
-    await nextPaintedFrame();
-    await nextIdle();
-    await warmupGameScreenChunk();
-    await warmupFonts();
-    await warmupImages();
-  })().catch((err: unknown) => {
-    // 文件头 ③:失败 = 原生按需路径接管,只响亮留痕,不重试不写兜底链
-    console.warn("[warmup] 资产预热中断(对局内首现走原生按需加载):", err);
+  if (navigator.webdriver || session !== undefined) return;
+  session = warmup();
+  void session.catch((err: unknown) => {
+    console.warn("[warmup] 资产预热中断:", err);
   });
 }

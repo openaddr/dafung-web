@@ -19,6 +19,8 @@ import {
 } from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
+import { useFxStore } from "@app/fx/fxStore";
+import { readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import { FakeSocket, installSeatServer, roomFields } from "./online-seat-socket";
@@ -27,6 +29,7 @@ import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { useGameStore } from "@app/store/gameStore";
 import { getController, setController } from "@app/controllers/registry";
+import { returnHome } from "@app/screens/shared/return-home";
 import { useNetStore } from "@app/store/netStore";
 import { eventsMsg, type DecisionOptions, type InboundMsg } from "@dafung/core/protocol/wire";
 import {
@@ -203,6 +206,37 @@ function replacementController(mapSource?: MapSource): OnlineController {
 }
 
 describe("OnlineController 原座恢复", () => {
+  it.each(["主动离局", "房主解散"])("%s后不保留本席手牌和窥探回执", async (exit) => {
+    const engine = authority();
+    finishOpening(engine);
+    armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    giveJinnang(engine, 1, ["军情密探", "急行令"]);
+    giveJinnang(engine, 0, ["冲车"]);
+    serveRoom(roomFields(true));
+    setController(controller);
+    await controller.joinRoom("SAME");
+    const socket = sockets[0];
+    socket.open();
+    hydrate(socket, engine);
+    for (const targets of [undefined, [0]]) {
+      expect(
+        engine.submitCommand({ type: "useJinnang", cardId: "军情密探", targets }),
+      ).toBeUndefined();
+      deliverEvents(socket, engine);
+    }
+    expect(useNetStore.getState().lastEvents).toContainEqual(
+      expect.objectContaining({ kind: "peekApplied", hand: ["冲车"] }),
+    );
+    expect(useGameStore.getState().snapshot!.players[1].jinnangHand).toEqual(["急行令"]);
+    if (exit === "主动离局") returnHome();
+    else socket.receive({ type: "dismissed", roomId: "SAME" });
+    expect(useGameStore.getState().seatView).toBeNull();
+    expect(useGameStore.getState().snapshot).toBeNull();
+    expect(useNetStore.getState().lastEvents).toBeNull();
+    expect(controller.seatSnapshot).toBeNull();
+    expect(() => controller.seatView).toThrow("尚未收到座位局面");
+  });
+
   it.each([
     ["已收到后续开窗后", false],
     ["断线期间错过后续开窗后", true],
@@ -225,7 +259,10 @@ describe("OnlineController 原座恢复", () => {
       expect(engine.submitCommand(command)).toBeUndefined();
       deliverEvents(socket, engine);
     }
-    const actions = () => controller.broadcasts.getState()[0]?.actions;
+    const actions = () =>
+      controller.broadcasts
+        .getState()[0]
+        ?.actions.filter(({ source }) => source.kind === "jinnang");
     const announce = () => {
       submit({ type: "useJinnang", cardId: "火烧连营" });
       submit({ type: "useJinnang", cardId: "火烧连营", targets: [source.index] });
@@ -257,7 +294,7 @@ describe("OnlineController 原座恢复", () => {
       restored?.receipts.flatMap((entry) => (entry.kind === "notice" ? [entry.text] : [])),
     ).toEqual([
       `${attacker.guohao} 打出「火烧连营」`,
-      ...(!missed ? [`${defender.guohao} 打出「识破诡计」`] : []),
+      `${defender.guohao} 打出「识破诡计」`,
       `${attacker.guohao} 反识破，${defender.guohao}的「识破诡计」作废`,
       `${attacker.guohao} 打出「识破诡计」`,
       `${attacker.guohao}的「火烧连营」恢复生效`,
@@ -325,6 +362,12 @@ describe("OnlineController 原座恢复", () => {
       },
     });
     expect(controller.seatSnapshot!.pendingReaction?.seq).not.toBe(first?.seq);
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "inspection",
+      tileIndex: secondStop.index,
+      walked: 3,
+      totalSteps: 5,
+    });
     expect(
       readWarReport(controller.seatSnapshot!.log).some(({ brief }) =>
         brief.includes(`${engine.players[2].guohao} 的城池,可【半路杀出】拦检`),
@@ -339,7 +382,10 @@ describe("OnlineController 原座恢复", () => {
         march: {
           die: 5,
           arrival: { tileIndex: end.index, walked: 5 },
-          passedDraws: [{ tileIndex: late.index, count: 1 }],
+          passedDraws: [
+            { tileIndex: early.index, count: 1 },
+            { tileIndex: late.index, count: 1 },
+          ],
           arrivedDraws: [{ tileIndex: end.index, count: 1 }],
         },
       },
@@ -425,7 +471,7 @@ describe("OnlineController 原座恢复", () => {
     },
   );
 
-  it("额外回合与两侧轮界跟随实际回次，断线越过一回合只收回执窗口", async () => {
+  it("额外回合与两侧轮界跟随实际回次，重连补全五回合，跨过第六回合可再读开局", async () => {
     const engine = authority();
     finishOpening(engine, "prop-jinyang");
     const firstSeat = engine.activeIndex;
@@ -437,7 +483,7 @@ describe("OnlineController 原座恢复", () => {
     grantProperty(engine, lastSeat, "prop-jinyang", 1);
     serveRoom(roomFields(true));
     await controller.joinRoom("SAME");
-    const socket = sockets[0]!;
+    let socket = sockets[0]!;
     socket.open();
     hydrate(socket, engine);
 
@@ -461,6 +507,7 @@ describe("OnlineController 原座恢复", () => {
       ["turn", 1, 3],
       ["turn", 1, 2],
       ["turn", 1, 1],
+      ["opening", 1, 0],
     ]);
     endTurn();
     expect(engine.turnPhase).toBe("AwaitingRoundSkillDraft");
@@ -469,6 +516,7 @@ describe("OnlineController 原座恢复", () => {
       ["turn", 1, 3],
       ["turn", 1, 2],
       ["turn", 1, 1],
+      ["opening", 1, 0],
     ]);
     answerRoundSkillDraft(engine, submit);
     expect(engine.turnNumber).toBe(4);
@@ -478,6 +526,8 @@ describe("OnlineController 原座恢复", () => {
       ["roundEnd", 1, 3],
       ["turn", 1, 3],
       ["turn", 1, 2],
+      ["turn", 1, 1],
+      ["opening", 1, 0],
     ]);
     const income = controller.broadcasts.getState().find((group) => group.kind === "roundEnd");
     expect(income?.actions.flatMap(({ receipts }) => receipts)).toContainEqual(
@@ -492,18 +542,45 @@ describe("OnlineController 原座恢复", () => {
     giveJinnang(engine, engine.activeIndex, ["急行令"]);
     expect(engine.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
     controller.reconnect();
-    const recovered = sockets[1]!;
-    recovered.open();
-    hydrate(recovered, engine);
+    socket = sockets[1]!;
+    socket.open();
+    hydrate(socket, engine);
     expect(groups()).toEqual([
+      ["turn", 2, 5],
       ["turn", 2, 4],
       ["roundStart", 2, 4],
       ["roundEnd", 1, 3],
       ["turn", 1, 3],
+      ["turn", 1, 2],
+      ["turn", 1, 1],
+      ["opening", 1, 0],
     ]);
-    expect(
-      readWarReport(controller.seatSnapshot!.log).some(({ brief }) => brief.includes("急行令")),
-    ).toBe(true);
+    const recent = controller.broadcasts.getState();
+    expect(recent[0].actions[0].source).toMatchObject({ kind: "jinnang", cardId: "急行令" });
+    expect(recent.find((group) => group.turn === 3 && group.kind === "turn")).toMatchObject({
+      seat: lastSeat,
+      extra: true,
+    });
+    endTurn();
+    answerRoundSkillDraft(engine, submit);
+    expect(engine.turnNumber).toBe(6);
+    const live = controller.broadcasts.getState();
+    expect(live.filter((group) => group.kind === "turn").map((group) => group.turn)).toEqual([
+      6, 5, 4, 3, 2,
+    ]);
+    hydrate(socket, engine);
+    const latest = readBroadcastHistory(controller.seatSnapshot!, MAP.board);
+    expect(latest.groups.map((group) => group.actions.map((action) => action.id))).toEqual(
+      live.map((group) => group.actions.map((action) => action.id)),
+    );
+    expect(latest.hasMore).toBe(true);
+    const oldest = readBroadcastHistory(controller.seatSnapshot!, MAP.board, latest.firstTurn - 1);
+    expect(oldest.hasMore).toBe(false);
+    expect(oldest.groups.map((group) => group.kind)).toEqual(["turn", "opening"]);
+    expect(oldest.groups[0].actions[0].source).toMatchObject({
+      kind: "jinnang",
+      cardId: "横征暴敛",
+    });
   });
 
   function withOneRetry(mapSource?: MapSource) {
@@ -829,6 +906,40 @@ describe("OnlineController 原座恢复", () => {
       },
       requestId: expect.any(Number),
     });
+  });
+
+  it("重连摘要已经换局时，不重发旧局选都与托管，迟到的拒绝不影响新局", async () => {
+    const previous = authority();
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const first = sockets[0];
+    first.open();
+    hydrate(first, previous);
+    expect(chooseCapital(previous.offeredCapitals[0]).status).toBe("submitted");
+    controller.setAutoPilot(true);
+    expect(first.sent).toHaveLength(2);
+    first.disconnect();
+
+    const next = authority();
+    controller.reconnect();
+    const current = sockets[1];
+    current.open();
+    hydrate(current, next);
+    expect(current.sent).toEqual([]);
+    expect(controller.seatView.capital?.selectedOption).toBeNull();
+    expect(controller.seatView.autopilotInteractive).toBe(true);
+    expect(chooseCapital(next.offeredCapitals[0]).status).toBe("submitted");
+    const old = JSON.parse(first.sent[0]) as InboundMsg;
+    current.receive({
+      type: "submissionResult",
+      submissionId: old.submission.submissionId,
+      outcome: "rejected",
+      reasonCode: "staleDecisionPoint",
+      reason: "旧局选都已结束",
+    });
+    expect(useGameStore.getState().hint).toContain("换局");
+    expect(controller.interactive).toBe(false);
+    expect(current.sent).toHaveLength(1);
   });
 
   it("原端在校准时才得知被替换，停止重发，点重新连接后主动取回", async () => {

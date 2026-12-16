@@ -33,8 +33,7 @@ export function canvasContext(canvas: HTMLCanvasElement): CanvasRenderingContext
   return context;
 }
 
-async function rasterize(svg: SVGSVGElement, width: number, height: number) {
-  const xml = new XMLSerializer().serializeToString(svg);
+async function rasterize(xml: string, width: number, height: number) {
   const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
   try {
     const image = new Image();
@@ -76,67 +75,51 @@ export async function decodeTerrain() {
   return image;
 }
 
-/** 城楼底片按外观栅格化一次，棋盘缩放和同外观的城池共享。 */
-export async function rasterizeBuilding(source: SVGSVGElement) {
+// 四档和各席色最多 36 种，与城名、等级、取景和设备像素比无关。
+const buildings = new Map<string, Promise<HTMLCanvasElement>>();
+const stamps = new WeakMap<HTMLCanvasElement, string>();
+
+export function buildingBitmap(key: string, art: SVGElement) {
+  const cached = buildings.get(key);
+  if (cached) return cached;
+  const source = art.querySelector<SVGSVGElement>("[data-city-building]");
+  if (!source) throw new Error("缺少城楼图稿 " + key);
+  const preparing = rasterizeBuilding(source).catch((error) => {
+    if (buildings.get(key) === preparing) buildings.delete(key);
+    throw error;
+  });
+  buildings.set(key, preparing);
+  return preparing;
+}
+
+export function clearBuildingBitmaps() {
+  buildings.clear();
+}
+
+/** 缩略图直接嵌入底板使用的原寸合成片，换主不会分开缩放屋檐和城墙。 */
+export function buildingStamp(bitmap: HTMLCanvasElement) {
+  const cached = stamps.get(bitmap);
+  if (cached) return cached;
+  const stamp = bitmap.toDataURL("image/png");
+  stamps.set(bitmap, stamp);
+  return stamp;
+}
+
+async function rasterizeBuilding(source: SVGSVGElement) {
   const svg = source.cloneNode(true) as SVGSVGElement;
   const { width, height } = CITY_ART_CELL;
-  svg.removeAttribute("x");
-  svg.removeAttribute("y");
-  svg.setAttribute("width", String(width));
-  svg.setAttribute("height", String(height));
   await inlineRasterImages(svg);
-  return rasterize(svg, width, height);
+  return rasterize(new XMLSerializer().serializeToString(svg), width, height);
 }
 
-function glyphMatrix(glyph: SVGTextElement, city: SVGGElement): DOMMatrix {
-  let matrix = new DOMMatrix();
-  for (let node: Element = glyph; node !== city; node = node.parentElement!) {
-    if (!node.hasAttribute("transform")) continue;
-    const list = (node as SVGGraphicsElement).transform.baseVal;
-    let local = new DOMMatrix();
-    for (let i = 0; i < list.numberOfItems; i++) local = local.multiply(list.getItem(i).matrix);
-    matrix = local.multiply(matrix);
-  }
-  return matrix;
-}
-
-function readGlyphs(source: SVGGElement) {
-  const styles = getComputedStyle(document.documentElement);
-  return Array.from(source.querySelectorAll("text"), (node) => {
-    const family = node.getAttribute("font-family");
-    const size = node.getAttribute("font-size");
-    const fill = node.getAttribute("fill");
-    const anchor = node.getAttribute("text-anchor");
-    if (
-      !family ||
-      !size ||
-      !fill ||
-      (anchor !== "start" && anchor !== "middle" && anchor !== "end")
-    )
-      throw new Error("城池字形需要字号、色值、字族和有效锚点");
-    const variable = family.match(/^var\((--[^)]+)\)$/)?.[1];
-    const fontFamily = variable === undefined ? family : styles.getPropertyValue(variable).trim();
-    if (!fontFamily) throw new Error("城池缺少字族 " + family);
-    const weight = node.getAttribute("font-weight");
-    const align: CanvasTextAlign = anchor === "middle" ? "center" : anchor;
-    const baseline: CanvasTextBaseline =
-      node.getAttribute("dominant-baseline") === "central" ? "middle" : "alphabetic";
-    const lineJoin: CanvasLineJoin =
-      node.getAttribute("stroke-linejoin") === "round" ? "round" : "miter";
-    return {
-      matrix: glyphMatrix(node, source),
-      text: node.textContent,
-      x: Number(node.getAttribute("x")),
-      y: Number(node.getAttribute("y")),
-      align,
-      baseline,
-      font: (weight === null ? "" : weight + " ") + size + "px " + fontFamily,
-      fill,
-      stroke: node.getAttribute("stroke"),
-      lineWidth: Number(node.getAttribute("stroke-width")),
-      lineJoin,
-    };
-  });
+/** 读数在输入层按设备像素绘制。首画仍等城名与序号字形，避免换字族闪动。 */
+export async function loadBoardFonts(cities: readonly CityScene[]) {
+  const family = getComputedStyle(document.documentElement).getPropertyValue("--font-deco").trim();
+  if (!family) throw new Error("城池缺少字族 --font-deco");
+  await document.fonts.load(
+    "22px " + family,
+    cities.map((city) => city.tile.name).join("") + "壹贰叁",
+  );
 }
 
 export async function rasterizeCity(
@@ -144,25 +127,31 @@ export async function rasterizeCity(
   building: Promise<HTMLCanvasElement>,
   ownerColorIndex: number | null,
   scale: number,
+  plinths: Map<string, Promise<HTMLCanvasElement>>,
 ) {
   const box = CITY_ART_BOX;
   const width = Math.ceil(box.w * scale);
   const height = Math.ceil(box.h * scale);
   const svg = pictureDocument(box, width, height);
   const city = source.cloneNode(true) as SVGGElement;
-  city.querySelectorAll("text, [data-city-building]").forEach((node) => node.remove());
+  city.querySelectorAll("[data-city-building]").forEach((node) => node.remove());
   const back = city.querySelector<SVGGElement>("[data-city-plinth-back]");
   if (back === null || back.children.length === 0) throw new Error("城池贴图缺少台基背层");
   const underlay = pictureDocument(box, width, height);
   underlay.append(back);
   svg.append(city);
-  // 字形由主文档的字体绘制，复用现役字体和 Unicode 子集。
-  const glyphs = readGlyphs(source);
+  // 背层不含城号、城名和渐变 ID，整份图稿即为同尺度的外观键。
+  const serializer = new XMLSerializer();
+  const background = serializer.serializeToString(underlay);
+  let plinth = plinths.get(background);
+  if (!plinth) {
+    plinth = rasterize(background, width, height);
+    plinths.set(background, plinth);
+  }
   const [bitmap, facade, plinthBack] = await Promise.all([
-    rasterize(svg, width, height),
+    rasterize(serializer.serializeToString(svg), width, height),
     building,
-    rasterize(underlay, width, height),
-    Promise.all(glyphs.map(({ font, text }) => document.fonts.load(font, text))),
+    plinth,
   ]);
   const context = canvasContext(bitmap);
   context.setTransform(
@@ -173,23 +162,6 @@ export async function rasterizeCity(
     (-box.x * width) / box.w,
     (-box.y * height) / box.h,
   );
-  for (const glyph of glyphs) {
-    context.save();
-    const { a, b, c, d, e, f } = glyph.matrix;
-    context.transform(a, b, c, d, e, f);
-    context.textAlign = glyph.align;
-    context.textBaseline = glyph.baseline;
-    context.font = glyph.font;
-    if (glyph.stroke !== null) {
-      context.strokeStyle = glyph.stroke;
-      context.lineWidth = glyph.lineWidth;
-      context.lineJoin = glyph.lineJoin;
-      context.strokeText(glyph.text, glyph.x, glyph.y);
-    }
-    context.fillStyle = glyph.fill;
-    context.fillText(glyph.text, glyph.x, glyph.y);
-    context.restore();
-  }
   const placement = cityBuildingBox(ownerColorIndex);
   // 正面城池图稿、城楼和台基背面依次向后合成。
   context.globalCompositeOperation = "destination-over";
@@ -232,7 +204,6 @@ export function paintBoard(
   for (const [index, city] of cities.entries()) {
     const center = centers[city.tile.index];
     context.globalAlpha = cityOpacity(city, focused);
-    context.filter = city.state.isTaken ? "grayscale(1)" : "none";
     context.drawImage(
       sprites[index],
       center.x + box.x * TILE_SCALE,
@@ -242,5 +213,4 @@ export function paintBoard(
     );
   }
   context.globalAlpha = 1;
-  context.filter = "none";
 }

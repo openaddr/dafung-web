@@ -6,12 +6,76 @@
 
 .recent-broadcast-group {
   margin: 0;
-  padding: 5px 0;
+  padding: 0;
   list-style: none;
 }
 
-.recent-broadcast-group + .recent-broadcast-group {
+.broadcast-turn + .broadcast-turn {
+  margin-block-start: 3px;
+  padding-block-start: 4px;
   border-block-start: 1px solid var(--hairline);
+}
+
+.recent-broadcast .broadcast-turn-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: linear-gradient(
+    100deg,
+    var(--color-match-wood-surface),
+    var(--color-match-wood-shade)
+  );
+  min-block-size: 30px;
+  font: 15px/1 var(--font-deco);
+}
+
+.broadcast-turn:first-child .broadcast-turn-heading,
+.broadcast-turn-heading .broadcast-edge {
+  color: var(--color-gold);
+}
+
+.broadcast-turn-heading .broadcast-edge {
+  font: 12px/1 var(--font-wenkai);
+}
+
+.recent-broadcast-group > li {
+  position: relative;
+}
+
+.recent-broadcast-group > li::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 15px;
+  inline-size: 1px;
+  background: var(--hairline);
+  pointer-events: none;
+}
+
+.recent-broadcast-group > li:last-child::before {
+  inset-block-end: calc(100% - 20px);
+}
+
+.recent-broadcast-group > li > [data-slot="collapsible"] {
+  position: relative;
+}
+
+.recent-broadcast-group .broadcast-seat {
+  position: relative;
+}
+
+.recent-broadcast-group [data-turn-seat] .broadcast-seat {
+  color: transparent;
+  background: transparent;
+  border: none;
+}
+
+.recent-broadcast-group [data-turn-seat] .broadcast-seat::after {
+  content: "";
+  position: absolute;
+  inline-size: 4px;
+  block-size: 4px;
+  background: var(--color-paper-dim);
+  transform: rotate(45deg);
 }
 
 .broadcast-line {
@@ -29,9 +93,9 @@
 }
 
 button.broadcast-line {
-  min-block-size: var(--touch-target);
+  min-block-size: max(40px, var(--touch-target));
   border: 0;
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 
 button.broadcast-line:is(:active, [aria-expanded="true"]) {
@@ -79,9 +143,7 @@ button.broadcast-line:focus-visible {
 
 button.broadcast-line .broadcast-copy > span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .broadcast-edge {
@@ -126,4 +188,14 @@ button.broadcast-line .broadcast-copy > span {
 
 .broadcast-facts > li {
   padding-block: 2px;
+}
+
+.broadcast-earlier {
+  inline-size: 100%;
+  min-block-size: var(--touch-primary);
+  margin-block-start: 3px;
+  border-block-start: 1px solid var(--hairline);
+  color: var(--color-gold);
+  font: 16px/1 var(--font-brush);
+  touch-action: pan-y;
 }

@@ -14,6 +14,7 @@ import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
   COMMAND_WARNING_REASONS,
   isLogWarning,
+  isPrivateLogLine,
   LOG_WARNING_PREFIX,
   type LogEvent,
 } from "../engine/model";
@@ -23,6 +24,7 @@ import {
   type ReactionView,
 } from "../engine/reaction-window";
 import type { GameEvent } from "../engine/game-events";
+import { publicJinnangFact } from "../engine/broadcast-record";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { createTreasureDeck } from "../engine/treasures";
@@ -199,13 +201,7 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     return { ...line, detail: JSON.stringify(projected) };
   }
   if (line.category !== "system") return line;
-  if (
-    line.detail.startsWith("jinnangCancel ") ||
-    line.detail.startsWith("skillCancel ") ||
-    line.detail.startsWith("reactionRespond ") ||
-    line.detail.startsWith("reactionCounterReturn ")
-  )
-    return null;
+  if (isPrivateLogLine(line)) return null;
   if (
     line.detail.startsWith("reactionWindow kind=jinnang ") ||
     line.detail.startsWith("reactionWindow kind=pindian ")
@@ -436,18 +432,11 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
         return { ...ev, view: redactReactionView(ev.view, seat) };
       case "peekApplied":
         return ev.viewerSeat === seat ? ev : { ...ev, hand: [] };
-      case "jinnangDrawn": {
-        if (ev.seat === seat) return ev;
-        const { cardIds: _cardIds, ...publicDraw } = ev;
-        return publicDraw;
-      }
+      case "jinnangDrawn":
+      case "jinnangAnnounced":
+        return ev.seat === seat ? ev : publicJinnangFact(ev);
       case "jinnangTargetStepChanged":
         return ev.seat === seat ? ev : [];
-      case "jinnangAnnounced": {
-        if (ev.seat === seat) return ev;
-        const { handIndex: _handIndex, ...announcement } = ev;
-        return announcement;
-      }
       case "reactionAnswered": {
         if (ev.spentCards === undefined) return ev.seat === seat ? ev : [];
         const spentCards = ev.spentCards.map((card) =>

@@ -337,11 +337,6 @@ export function LobbyEntry({
           <CreateRoomForm busy={busy} onCreate={onCreate} />
           <JoinRoomForm busy={busy} lastRoom={lastRoom} onJoin={onJoin} />
         </div>
-        {busy && (
-          <p role="status" className="text-sm text-paper-dim">
-            处理中…
-          </p>
-        )}
         {hint}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
           <ServerSettings busy={busy} />
