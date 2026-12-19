@@ -9,6 +9,7 @@ import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import { finishPresentation } from "@app/fx/orchestrator";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 import type { SnapshotPlayer } from "@app/store/gameStore";
@@ -33,6 +34,7 @@ type VictoryResult = {
 
 type VictoryScreenProps = (VictoryResult | { winReason: "aborted" }) & {
   onRestart: () => void;
+  restarting: boolean;
 };
 
 // 烟花配色(S3/S4 收编):主体五色引用 tokens.css 的 var(--color-*),单源 core/theme.ts;
@@ -71,7 +73,7 @@ interface Particle {
  *  圆心用容器百分比(水平 15%-85%、垂直 12%-60%),任意窗口尺寸都不贴边/不挤中。
  *  E3:飞散距离(60-140px 基准)与时长按视口宽缩放——大屏不再显小,小屏不再爆开。
  *  返回本波粒子与最长滞留时长(ms,供清理定时器跟随缩放,不提前掐灭)。 */
-function spawnBurst(keyPrefix: number): { burst: Particle[]; lingerMs: number } {
+function spawnBurst(): { burst: Particle[]; lingerMs: number } {
   const cxPct = 15 + Math.random() * 70;
   const cyPct = 12 + Math.random() * 48;
   const count = 28 + Math.floor(Math.random() * 13);
@@ -81,7 +83,7 @@ function spawnBurst(keyPrefix: number): { burst: Particle[]; lingerMs: number } 
     const angle = (Math.PI * 2 * i) / count + Math.random() * 0.3;
     const dist = (60 + Math.random() * 80) * scale;
     out.push({
-      key: `${keyPrefix}-${i}`,
+      key: String(i),
       cxPct,
       cyPct,
       dx: Math.cos(angle) * dist,
@@ -93,7 +95,7 @@ function spawnBurst(keyPrefix: number): { burst: Particle[]; lingerMs: number } 
   }
   if (Math.random() < 0.03) {
     out.push({
-      key: `${keyPrefix}-main`,
+      key: "main",
       cxPct,
       cyPct,
       dx: (Math.random() * 24 - 12) * scale,
@@ -109,27 +111,19 @@ function spawnBurst(keyPrefix: number): { burst: Particle[]; lingerMs: number } 
   return { burst: out, lingerMs };
 }
 
-/** 粒子自持到期清理，切换减少动态效果时整层卸载。 */
+/** 只在终榜开场放一轮，停留查阅时不再定时创建粒子。 */
 function VictoryFireworks() {
   const [particles, setParticles] = useState<Particle[]>([]);
   useEffect(() => {
-    let wave = 0;
-    const removals = new Set<number>();
-    const spawner = window.setInterval(() => {
-      const { burst, lingerMs } = spawnBurst(wave++);
-      setParticles((prev) => [...prev.slice(-260), ...burst]);
-      const removal = window.setTimeout(() => {
-        removals.delete(removal);
-        setParticles((prev) => prev.filter((particle) => !burst.includes(particle)));
-      }, lingerMs);
-      removals.add(removal);
+    let timer = window.setTimeout(() => {
+      const { burst, lingerMs } = spawnBurst();
+      setParticles(burst);
+      timer = window.setTimeout(() => setParticles([]), lingerMs);
     }, 1000);
-    return () => {
-      window.clearInterval(spawner);
-      for (const removal of removals) window.clearTimeout(removal);
-    };
+    return () => window.clearTimeout(timer);
   }, []);
 
+  if (!particles.length) return null;
   return (
     <div className="victory-fireworks" aria-hidden="true">
       {particles.map((p) => (
@@ -180,8 +174,10 @@ function VictoryStandings({
   players,
   winner,
   statistics,
+  touch,
   onSeat,
 }: Pick<VictoryResult, "players" | "winner" | "statistics"> & {
+  touch: ReturnType<typeof useButtonTouch>;
   onSeat: (seat: number) => void;
 }) {
   const standings = players
@@ -201,6 +197,7 @@ function VictoryStandings({
           return (
             <li key={player.id}>
               <Button
+                {...touch}
                 className="victory-rank"
                 data-winner={won}
                 data-bankrupt={player.isBankrupt}
@@ -301,6 +298,13 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
   const aborted = props.winReason === "aborted";
   const reducedMotion = usePrefersReducedMotion();
   const [statisticsView, setStatisticsView] = useState<StatisticsView>(null);
+  const [fireworks, setFireworks] = useState(true);
+  const openStatistics = (seat: number | null) => {
+    setFireworks(false);
+    setStatisticsView({ seat });
+  };
+  const available = statisticsView === null && !props.restarting;
+  const touch = useButtonTouch(available);
   const gameId = aborted ? null : props.gameId;
   const celebrating = useFxStore(
     ({ victoryPresentation }) =>
@@ -332,17 +336,18 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
 
   return (
     <>
-      <DialogFocusScope asChild active={statisticsView === null}>
+      <DialogFocusScope asChild active={available}>
         <div
           data-testid={T.victoryScreen}
           role="dialog"
           aria-modal="true"
+          aria-busy={props.restarting}
           aria-label="终局"
           inert={statisticsView !== null}
           className="victory-anim-overlay fixed inset-0 z-40"
         >
-          {celebrating && !reducedMotion && <VictoryFireworks />}
-          <div className="victory-layout">
+          {celebrating && fireworks && !reducedMotion && <VictoryFireworks />}
+          <div className="victory-layout" inert={props.restarting}>
             {props.winReason === "aborted" ? (
               <section className="victory-aborted">
                 <h1 data-testid={T.victoryAbortedTitle} className="font-brush">
@@ -357,20 +362,28 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
                   players={props.players}
                   winner={props.winner}
                   statistics={props.statistics}
-                  onSeat={(seat) => setStatisticsView({ seat })}
+                  touch={touch}
+                  onSeat={openStatistics}
                 />
               </div>
             )}
             <footer className="victory-restart">
               {!aborted && (
                 <BannerButton
+                  touch={touch}
                   testid={T.victoryStatistics}
-                  onClick={() => setStatisticsView({ seat: null })}
+                  onClick={() => openStatistics(null)}
                 >
                   对局统计
                 </BannerButton>
               )}
-              <BannerButton primary testid={T.victoryRestart} onClick={props.onRestart}>
+              <BannerButton
+                primary
+                touch={touch}
+                disabled={props.restarting}
+                testid={T.victoryRestart}
+                onClick={props.onRestart}
+              >
                 再战一局
               </BannerButton>
             </footer>

@@ -231,9 +231,13 @@ function find<T extends Element = HTMLElement>(id: string, scope: ParentNode = h
 async function expectRestart(restart: HTMLButtonElement, back: ReturnType<typeof androidBack>) {
   using reload = spyOn(location, "reload").mockImplementation(() => {});
   expect(back.intercepted).toBe(true);
+  act(() => {
+    restart.click();
+    restart.click();
+  });
+  expect(restart.disabled).toBe(true);
+  await clock.settle();
   await act(async () => {
-    restart.click();
-    restart.click();
     await waitForGameArchive(mountedGameId);
     await Bun.sleep(0);
   });
@@ -415,6 +419,86 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   await expectRestart(restart, back);
   finishVictorySeal(seal);
   expect(sounds).toEqual(["victoryDrum"]);
+});
+
+async function mountVictory() {
+  const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
+  setCash(engine, 0, engine.targetNetWorth);
+  const controller = mount(engine);
+  await act(async () => {
+    beginGameEventBatch(engine);
+    engine.endTurn();
+    controller.playCurrentBatch();
+  });
+  return engine;
+}
+
+function press(id: string, end: "pointerup" | "pointercancel" = "pointerup") {
+  const button = find<HTMLButtonElement>(id, document)!;
+  using _hit = spyOn(document, "elementFromPoint").mockReturnValue(button);
+  const touch = { bubbles: true, pointerType: "touch", pointerId: 7, isPrimary: true };
+  for (const type of ["pointerdown", end]) {
+    act(() => {
+      button.dispatchEvent(new PointerEvent(type, touch));
+    });
+  }
+  return button;
+}
+
+it("终榜首触无 click 可进退统计和再战，迟到点击不多退一层", async () => {
+  const engine = await mountVictory();
+  press(T.victoryStatistics);
+  expect(find(T.statisticsDialog, document)).not.toBeNull();
+  press(T.statisticsBack);
+  expect(find(T.statisticsDialog, document)).toBeNull();
+  press(T.victoryRankSeat(1));
+  expect(find(T.statisticsDetail, document)).not.toBeNull();
+  const back = press(T.statisticsBack);
+  act(() => {
+    back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  expect(find(T.statisticsMetric, document)).not.toBeNull();
+  press(T.statisticsBack);
+  press(T.victoryRestart);
+  await clock.settle();
+  await act(async () => {
+    await waitForGameArchive(engine.gameId);
+    await Bun.sleep(0);
+  });
+  expect(useGameStore.getState().screen).toBe("setup");
+});
+
+it("等待后首按再战遭安卓取消不离场，连续再战只归档一次终局现场", async () => {
+  using back = androidBack();
+  await mountVictory();
+  await clock.advance(36846);
+  using writes = spyOn(IDBObjectStore.prototype, "put");
+  const restart = press(T.victoryRestart, "pointercancel");
+  await clock.settle();
+  expect(restart.disabled).toBe(false);
+  expect(useGameStore.getState().screen).toBe("game");
+  expect(writes).not.toHaveBeenCalled();
+  await expectRestart(restart, back);
+  const captures = writes.mock.calls.filter(([record]) => record.client?.phase === "GameOver");
+  expect(captures).toHaveLength(1);
+  expect(captures[0][0].perf.stoppedAt).toBeNumber();
+});
+
+it("再战刚受理即切后台，后台保存与回首页共用同一次终局归档", async () => {
+  const engine = await mountVictory();
+  using writes = spyOn(IDBObjectStore.prototype, "put");
+  press(T.victoryRestart);
+  simulateBackgroundReturn();
+  await clock.settle();
+  await act(async () => {
+    await waitForGameArchive(engine.gameId);
+    await Bun.sleep(0);
+  });
+  expect(useGameStore.getState().screen).toBe("setup");
+  expect(writes.mock.calls.filter(([record]) => record.client?.phase === "GameOver")).toHaveLength(
+    1,
+  );
 });
 
 it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
@@ -1416,8 +1500,9 @@ it("减少动态效果时，作废面板立即开放独立的再战出口", asyn
   using _fail = spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new Error("对局归档写入失败");
   });
+  act(() => restart.click());
+  await clock.settle();
   await act(async () => {
-    restart.click();
     await waitForGameArchive(engine.gameId);
   });
   expect(find(T.confirmDialog, document)).not.toBeNull();
