@@ -253,7 +253,8 @@ export const BoardView = memo(function BoardView({
         isTaken: isSetupPhase && seatCity.capital !== null,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
-        showDefenseReadout: cityReadoutTiles?.has(tile.index) === true,
+        // 公开后各环沿用原计实际影响的城池，无主火源和免伤城只标范围。
+        showDefenseReadout: targeted || cityReadoutTiles?.has(tile.index) === true,
         isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
         occupants: occupants.map((player) => player.guohao).join("、"),

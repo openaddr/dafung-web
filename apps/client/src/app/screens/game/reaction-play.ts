@@ -108,11 +108,11 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: Mar
   const relation =
     last === undefined
       ? `将${verdict}${root}的「${rootCardId}」`
-      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」 · 若生效，${verdict} ${root} 的「${rootCardId}」`;
+      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」\n若生效，${verdict} ${root} 的「${rootCardId}」`;
   return {
     ...announcement,
-    // 响应窗首屏始终从原计的对象读起，后续识破只追加本环指向和待定结果。
-    range: `${range}\n${relation}`,
+    // 先读本环拆谁与可能的结果，再列原计影响的城池或席位。
+    range: `${relation}\n${range}`,
   };
 }
 

@@ -53,6 +53,25 @@
   padding-block: 2px 0;
 }
 
+/* 末席抵达后，守城收益紧跟行军读数。按席折行，候选与确认钮原位保留。 */
+.round-skill-draft-copy .broadcast-status + .broadcast-status {
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 4px;
+  min-block-size: 0;
+  padding-block: 2px;
+  font-size: 12px;
+}
+
+.round-skill-draft-copy
+  .broadcast-status
+  + .broadcast-status
+  :is(.broadcast-copy, .city-settlement-income) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
+
 .round-skill-draft-actions.match-card-action-buttons {
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
   align-items: center;

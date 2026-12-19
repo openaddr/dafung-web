@@ -1563,9 +1563,14 @@ it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   expect(q(el, TESTIDS.reactionText)!.textContent).toContain(`目标城 ${cityName}`);
 });
 
-it("连续识破冲车，选牌和同窗重开先交代原目标与城主，再读本环判词", () => {
+it("连续识破冲车，选牌和同窗重开先读本环指向与判词，保留原目标和防盾", () => {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "东吴", isBot: false }]);
   const target = engine.board.at(engine.players[1].capitalIndex);
+  applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["布防"] });
+  const fortify = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  expect(engine.submitCommand(fortify)).toBeUndefined();
+  expect(engine.submitCommand({ ...fortify, targets: [target.index] })).toBeUndefined();
   const others = engine.jinnangDeck.filter((card) => card !== "识破诡计" && card !== "冲车");
   for (const op of [
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
@@ -1591,9 +1596,13 @@ it("连续识破冲车，选牌和同窗重开先交代原目标与城主，再�
   const check = () => {
     expect(card().getAttribute("aria-pressed")).toBe("true");
     expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
+    const city = el.querySelector(TESTIDS.city(target.index))!;
+    expect(city.hasAttribute("data-city-readout")).toBe(true);
+    expect(city.getAttribute("aria-description")).toContain("护盾 6");
     const [announcement, verdict] = q(el, TESTIDS.reactionText)!.textContent!.split("若生效");
-    expect(announcement).toContain(`目标城 ${target.name} · 城主 东吴`);
+    expect(announcement).toContain("目标 魏 的「识破诡计」");
     expect(verdict).toContain("识破 魏 的「冲车」");
+    expect(verdict).toContain(`目标城 ${target.name} · 城主 东吴`);
   };
   click(card());
   check();

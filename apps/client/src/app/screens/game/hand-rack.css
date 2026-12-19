@@ -26,7 +26,7 @@
   touch-action: pan-y;
 }
 
-/* 双排和分组的尾页都保留两行说明。三个操作并排，倒计时独占上行。 */
+/* 双排和分组的尾页都保留说明。三个操作并排，倒计时通常独占上行。 */
 .reaction-response:has(.stacked-hand-cards:is([data-split], [data-grouped])) > .match-card-reading {
   font-size: 12px;
   line-height: 14px;
@@ -53,6 +53,31 @@
 .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
   .reaction-action-buttons {
   grid-template-columns: 1fr 1fr;
+}
+
+/* 右翼还要摆整叠时，倒计时和三个操作同排，给本环拆牌关系让出一行。 */
+.match-panel:has(.match-panel-cards [data-chain]):has(
+    .reaction-response :is([data-split], [data-grouped])
+  )
+  .reaction-action-bar {
+  grid-template-columns: minmax(0, 1fr) 52px 90px;
+}
+
+.match-panel:has(.match-panel-cards [data-chain])
+  .reaction-action-bar
+  .reaction-timing-row
+  .reaction-countdown {
+  grid-column: auto;
+  gap: 2px;
+}
+
+.match-panel:has(.match-panel-cards [data-chain]):has(
+    .reaction-response :is([data-split], [data-grouped])
+  )
+  .reaction-mute {
+  padding-inline: 1px;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .jinnang-detail-sheet .jinnang-detail-scroll {

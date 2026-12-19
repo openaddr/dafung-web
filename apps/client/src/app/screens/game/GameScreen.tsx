@@ -1650,12 +1650,15 @@ function GameScreenLive({
                 round={snapshot.round}
                 heldSkills={selfPlayer.heldSkills}
                 status={
-                  previousIncome?.complete ? (
-                    <BroadcastStatus
-                      seat="轮"
-                      title={`第 ${previousIncome.number} 轮 · 守城收益`}
-                      secondary={<RoundIncome round={previousIncome} board={seatBoard} />}
-                    />
+                  previousIncome?.complete && (!showMarch || marchStage === "arrived") ? (
+                    <>
+                      {showMarch && marchPanel}
+                      <BroadcastStatus
+                        seat="轮"
+                        title={`第 ${previousIncome.number} 轮 · 守城收益`}
+                        secondary={<RoundIncome round={previousIncome} board={seatBoard} />}
+                      />
+                    </>
                   ) : showMarch ? (
                     marchPanel
                   ) : null

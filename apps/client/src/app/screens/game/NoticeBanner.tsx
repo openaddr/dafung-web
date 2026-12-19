@@ -67,11 +67,13 @@ function cardFlight(target: Element | null, seat: number, duration: number, rail
 function PublicCardFace({
   card,
   root,
+  reply,
   player,
   enterMs,
 }: {
   card: PublicCard | SkillPublicCard["root"];
   root: boolean;
+  reply: boolean;
   player: GameSnapshot["players"][number];
   enterMs: number | null;
 }) {
@@ -116,6 +118,17 @@ function PublicCardFace({
       <MatchSkillCardFace skill={activeSkillById(card.skillId)}>{source}</MatchSkillCardFace>
     );
   const flying = flight !== null && enterMs !== null;
+  // 后续识破从既有叠牌背后入位。仍从出手席起飞，不跨到原计的国号、竖题上方。
+  const moving = flying && (
+    <div
+      className="public-card-flight"
+      aria-hidden
+      style={reply ? { ...flight, left: 0, top: 0 } : flight}
+      ref={overlay}
+    >
+      {face}
+    </div>
+  );
   return (
     <div
       className="public-card-face"
@@ -125,13 +138,7 @@ function PublicCardFace({
       aria-hidden
     >
       {face}
-      {flying &&
-        createPortal(
-          <div className="public-card-flight" aria-hidden style={flight} ref={overlay}>
-            {face}
-          </div>,
-          document.body,
-        )}
+      {reply ? moving : flying && createPortal(moving, document.body)}
     </div>
   );
 }
@@ -306,7 +313,7 @@ function PublicCardsNotice({
   const panel = position?.panel;
   useLayoutEffect(() => {
     if (!panel) return;
-    // 叠牌和应答说明在不同挂载点。预留整链定牌宽，正文只让出已经公开的部分。
+    // 叠牌和城况回执在不同挂载点。预留整链定牌宽，回执只让出已经公开的部分。
     const wing = panel.parentElement!;
     wing.style.setProperty("--public-reserved", String(layout.width));
     wing.style.setProperty("--public-visible", String(layout.visibleWidth));
@@ -357,6 +364,7 @@ function PublicCardsNotice({
                 : undefined
           }
           data-stage={table.stage}
+          data-chain={(table.kind === "jinnang" && table.rootSeq !== null) || undefined}
           data-aligned={frame?.aligned || position.restored || undefined}
           data-pending={
             (table.kind === "jinnang" &&
@@ -373,6 +381,7 @@ function PublicCardsNotice({
               card={card}
               player={snapshot.players[card.seat]}
               root={table.kind === "jinnang" && index === 0}
+              reply={index > 0}
               enterMs={index === count - 1 ? enterMs : null}
             />
           ))}
