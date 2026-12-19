@@ -5,6 +5,7 @@ import { RecentBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { useNetStore } from "@app/store/netStore";
+import { cityRecoveryPreview } from "@app/screens/game/jinnang-play";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
@@ -25,7 +26,7 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
@@ -450,6 +451,28 @@ function watchJinyang(engine: GameEngine) {
   return { engine, replica, submit };
 }
 
+it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾开始", () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 0, JINYANG, 3);
+  giveJinnang(engine, 0, ["布防", "布防", "修缮"]);
+  const preview = (cardId: string) => {
+    const { players, round } = seatReplicaForTest(engine, 0).snapshot;
+    const city = readSeatBoard(players, { board, catalog }).cities[jinyangIndex];
+    return cityRecoveryPreview(cardId, city, round);
+  };
+  setDefense(engine, 0, JINYANG, 19);
+  expect(preview("修缮")).toContain("19→20");
+  setDefense(engine, 0, JINYANG, 8);
+  expect(preview("修缮")).toContain("8→17");
+  expect(preview("布防")).toContain("0→6");
+  const card = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  engine.submitCommand(card);
+  engine.submitCommand({ ...card, targets: [jinyangIndex] });
+  expect(preview("布防")).toContain("6→12");
+  expect(engine.players[0].jinnangHand).toEqual(["布防", "修缮"]);
+});
+
 it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一点防御值", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
@@ -480,8 +503,8 @@ it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一�
   );
   const { frames } = await strikeTimeline(events);
   expect(frames.map(({ frame }) => frame)).toMatchObject([
-    { stage: "fortify", loss: { beforeShield: 0, shield: 6 } },
-    { stage: "fortify", loss: { beforeShield: 6, shield: 12 } },
+    { stage: "fortify", loss: { beforeShield: 0, shield: 6, defense: 19, shieldExpiresRound: 2 } },
+    { stage: "fortify", loss: { beforeShield: 6, shield: 12, defense: 19, shieldExpiresRound: 2 } },
     { stage: "restore", loss: { beforeDefense: 19, defense: 20, restored: 1, shield: 12 } },
   ]);
   expect(frames[0].at).toBeLessThan(frames[1].at);

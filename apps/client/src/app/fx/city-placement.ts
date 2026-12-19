@@ -58,8 +58,17 @@ function beside(
   const across = [city.top - height - GAP, city.top + city.height + GAP];
   if (y < bounds.top + bounds.height / 2) across.reverse();
   const spots: [number, number][] = [];
-  if (allowRoof)
+  if (allowRoof) {
     spots.push([center, city.top - height / 2], [center, (city.top + roof) / 2], [center, roof]);
+    // 棋子压住正中时，先试棋子与上一排城匾之间的空隙，再试本城屋面两侧。
+    for (const box of obstacles) {
+      if (box.left >= center + width || box.left + box.width <= center) continue;
+      for (const top of [box.top - height - GAP, box.top + box.height + GAP])
+        if (top >= city.top - height - GAP && top <= roof) spots.push([center, top]);
+    }
+    for (const left of [city.left, city.left + city.width - width])
+      spots.push([left, city.top], [left, roof]);
+  }
   for (const side of sides) spots.push([side, roof], [side, y - height / 2]);
   // 上下沿被棋子或别城实扣占了一端时，仍可贴本城横向让出这段。城心须在特写边内。
   const left = Math.max(bounds.left + GAP, x - width);
@@ -85,6 +94,7 @@ export function cityPlacement(
   const targets = new Set(marks.map(({ tile }) => tile));
   if (fireSource !== undefined) targets.add(fireSource);
   const obstacles = [...boardObstacles(board, targets), ...boardReadouts(board)];
+  const buildings = [...board.cities.values()];
   let closeup: BoardRect | null = null;
   let compact = false;
   const deltas = new Map<number, BoardRect>();
@@ -108,7 +118,7 @@ export function cityPlacement(
       bounds,
       city,
       delta,
-      obstacles.filter((box) => box !== city),
+      [...obstacles, ...buildings].filter((box) => box !== city),
       true,
     );
     if (spot) {
@@ -126,11 +136,16 @@ export function cityPlacement(
     deltas,
     receipt: panel
       ? null
-      : available(bounds, receipt, obstacles, [
-          [left, bottom],
-          [left, top],
-          [right, bottom],
-          [right, top],
-        ]),
+      : available(
+          bounds,
+          receipt,
+          [...obstacles, ...buildings],
+          [
+            [left, bottom],
+            [left, top],
+            [right, bottom],
+            [right, top],
+          ],
+        ),
   };
 }

@@ -415,13 +415,15 @@ function StrikeValues({
     return (
       <span>
         盾 {loss.beforeShield}→{loss.shield} ({loss.origin === "fortify" ? "+" : "−"}
-        {Math.abs(loss.shield - loss.beforeShield)})
+        {Math.abs(loss.shield - loss.beforeShield)}) · 防 {loss.defense} 不变
+        {loss.origin === "fortify" && ` · 第${loss.shieldExpiresRound}轮${loss.ownerGuohao}席到期`}
       </span>
     );
   if (loss.origin === "restore")
     return (
       <span className="text-money">
         防 {loss.beforeDefense}→{loss.defense} (+{loss.restored})
+        {!loss.rankingCleared && ` · 盾 ${loss.shield} 不变`}
         {loss.rankingCleared && " · 伤害榜已清"}
       </span>
     );
@@ -432,6 +434,17 @@ function StrikeValues({
         <span className="text-danger">
           {grouped ? `盾 −${loss.shieldLoss} ` : `盾 ${loss.beforeShield}→${loss.shield} `}
         </span>
+      )}
+      {!grouped && loss.origin === "jinnang" && (
+        <>
+          {loss.shieldLoss === 0 && <span>盾 {loss.shield} · </span>}
+          {!defense && (
+            <span>
+              防 {loss.beforeDefense}
+              {loss.defenseLoss === 0 && " 不变"}
+            </span>
+          )}
+        </>
       )}
       {defense &&
         (loss.origin === "upgrade" || loss.impact === "demolished" ? (
