@@ -474,6 +474,20 @@ function GameScreenLive({
     pendingDraws,
   ]);
   const groups = useStore(controller.broadcasts);
+  const logFailure = controller instanceof OnlineController ? controller.publicLogFailure : null;
+  // 事件先到时，同一实际回合内也可能还有新的收付没有写到战报。
+  const reportWaiting = useMemo(() => {
+    if (query !== "report") return false;
+    let seq = -1;
+    for (let i = snapshot.log.length - 1; i >= 0; --i) {
+      const records = snapshot.log[i].broadcast;
+      if (records !== undefined) {
+        seq = records.at(-1)!.seq;
+        break;
+      }
+    }
+    return groups.some((group) => group.actions.some((action) => action.lastSeq > seq));
+  }, [query, snapshot.log, groups]);
   const warReport = useMemo(
     () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress),
     [reportEntries, snapshot.log, groups, playback, progress],
@@ -1604,7 +1618,17 @@ function GameScreenLive({
                   if (payments.length) controller.alignStrikes({ payments });
                 }}
                 onLayout={broadcastReading.restore}
-                history={broadcastReading.history}
+                history={
+                  logFailure === null
+                    ? broadcastReading.history
+                    : {
+                        ...broadcastReading.history,
+                        failure: logFailure.message,
+                        waiting: false,
+                        hasMore: true,
+                        loadEarlier: logFailure.retry,
+                      }
+                }
               />
             </Tabs.Panel>
           )}
@@ -1861,6 +1885,8 @@ function GameScreenLive({
             {query === "report" ? (
               <WarReportDrawer
                 report={warReport}
+                waiting={reportWaiting || connDown}
+                failure={logFailure}
                 warlords={warlords}
                 onRead={setWarReadOffset}
                 onClose={closeQuery}

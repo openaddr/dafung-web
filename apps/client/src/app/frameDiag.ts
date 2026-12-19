@@ -15,7 +15,15 @@
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import { useFxStore } from "./fx/fxStore";
 
-type FrameWork = "fold" | "stage" | "publish" | "archive";
+type FrameWork =
+  | "fold"
+  | "stage"
+  | "publish"
+  | "archive"
+  | "cardDecodeWait"
+  | "cardPaint"
+  | "detailCommitWait"
+  | "reportCommitWait";
 type LongestWork = Partial<Record<FrameWork, { startTime: number; duration: number }>>;
 
 interface FrameWindow {
@@ -41,7 +49,7 @@ interface FrameWindow {
   loafCount: number;
   loafScriptMs: number;
   loafStyleLayoutMs: number;
-  /** 各环节本窗内最长的一次同步执行。无该环节则不设值。 */
+  /** 各环节本窗最长耗时。Wait 为实际等待，其他项只计同步执行。 */
   longestWork?: LongestWork;
   /** 演出上下文快照(fxStore 计数)。 */
   ctx: PerfCtx;
@@ -294,7 +302,7 @@ function sealWindow(s: DiagSession, t1: number): void {
   s.longestWork = {};
 }
 
-/** 同局、同一前台段内计时。只包同步调用，不把排队、存储提交或演出等待计为脚本执行。 */
+/** 同局、同一前台段内计时。解码就绪与视图提交的等待单列，不计为脚本执行。 */
 export function recordFrameWork(gameId: string, work: FrameWork, startTime: number): void {
   const s = session;
   if (s === null || s.gameId !== gameId) return;

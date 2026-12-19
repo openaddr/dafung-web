@@ -255,3 +255,9 @@
   padding: 2px;
   text-align: start;
 }
+
+/* 详情小牌沿用目录图的裁切与暗底，省去画心内外两次离屏滤镜合成。 */
+.zl-treasure .treasure-art-scene,
+.zl-treasure .treasure-art-image {
+  filter: none;
+}

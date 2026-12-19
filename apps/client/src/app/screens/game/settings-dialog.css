@@ -116,6 +116,11 @@
   background: var(--color-panel-hi);
 }
 
+/* 切层前用底色回应点按，让整行和文字留在设置列表的原绘制层。 */
+button.settings-action:not(:disabled) {
+  scale: none;
+}
+
 .settings-summary {
   margin-inline-start: auto;
   color: var(--color-paper-dim);

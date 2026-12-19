@@ -1,7 +1,7 @@
 // 战报条目和公开行号由座位查询提供，战报按最新优先呈现。
 // 用户离开列表顶部后保留浏览范围，新条目插在上方，旧条目沿公开行号保留身份。
 import { Button } from "@base-ui/react/button";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
 import type { WarReportEntry, WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import {
@@ -12,6 +12,9 @@ import {
   useDialogMinimize,
 } from "@app/components/ui/dialog";
 import { RoundClose } from "@app/screens/shared/RoundClose";
+import { InkBreathe } from "@app/screens/shared/ArtifactEmpty";
+import { recordFrameWork } from "@app/frameDiag";
+import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
 import "./settings-dialog.css";
 import "./war-report.css";
@@ -35,6 +38,8 @@ function readingAnchor(list: HTMLUListElement) {
 
 interface WarReportBodyProps {
   report: readonly WarReportEntry[];
+  waiting: boolean;
+  failure: { message: string; retry: () => void } | null;
   warlords: readonly WarlordDetails[];
   onRead: (offset: number) => void;
 }
@@ -60,7 +65,8 @@ export const WarReportDrawer = memo(function WarReportDrawer({
   );
 });
 
-function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
+function WarReportBody({ report, warlords, onRead, waiting, failure }: WarReportBodyProps) {
+  const started = performance.now();
   const hidden = useDialogMinimize()!.hidden;
   const [windowSize, setWindowSize] = useState(WAR_WINDOW);
   const [readingStart, setReadingStart] = useState<number | null>(null);
@@ -70,7 +76,11 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
   const total = report.length;
   const windowStart = expandedAll ? 0 : Math.max(0, total - windowSize);
   const visibleStart = readingStart == null ? windowStart : Math.min(windowStart, readingStart);
-  const entries = report.slice(visibleStart).reverse();
+  const entries = useMemo(() => report.slice(visibleStart).reverse(), [report, visibleStart]);
+  useLayoutEffect(() => {
+    const gameId = useGameStore.getState().snapshot?.gameId;
+    if (gameId !== undefined) recordFrameWork(gameId, "reportCommitWait", started);
+  });
   // 暂收或被抉择接管时上方仍会插入条目。由战报自己复位，避免通用滚动恢复写回旧像素值。
   const latest = entries[0]?.offset;
   useLayoutEffect(() => {
@@ -79,8 +89,8 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
       const { list, row, inset } = anchor.current;
       const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top - inset;
       if (delta !== 0) list.scrollTop += delta;
-    } else if (latest !== undefined) onRead(latest);
-  }, [hidden, latest, readingStart, onRead]);
+    } else if (!waiting && failure === null && latest !== undefined) onRead(latest);
+  }, [hidden, latest, readingStart, onRead, waiting, failure]);
 
   // 行动方国号 → 玩家色(#495):国号局内唯一(setup-flow 非空校验),开局未定国号的
   // 空串不建键;查不到(无主行为 player=null)条目不出色条,不造假。
@@ -97,7 +107,7 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
 
   return (
     <>
-      {entries.length === 0 ? (
+      {entries.length === 0 && !waiting && failure === null && (
         // 空态(#768 空态器物化):空白笺+虚线格——「一行小字」退役,一张待墨的
         // 空笺(三道虚线空行)表达「尚无战况」;语义走 role=status,视觉零文字。
         <div className="war-blank" role="status" aria-label="战报尚无条目">
@@ -105,7 +115,8 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
           <i />
           <i />
         </div>
-      ) : (
+      )}
+      {entries.length > 0 && (
         <ul
           className="war-list"
           onScroll={(event) => {
@@ -131,6 +142,16 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
         </ul>
       )}
       <footer className="war-footer">
+        {failure !== null ? (
+          <div role="alert">
+            {failure.message}
+            <Button className="note-btn" onClick={failure.retry}>
+              重试
+            </Button>
+          </div>
+        ) : (
+          waiting && <InkBreathe title="正在读取战报" />
+        )}
         {visibleStart > 0 && (
           <Button data-testid={TESTIDS.logEarlier} onClick={loadEarlier} className="note-btn">
             加载更早

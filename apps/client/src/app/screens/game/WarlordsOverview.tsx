@@ -1,8 +1,10 @@
 // 组件收口:玩家详情共用 ui/dialog 和 ScrollArea，分类用 Base UI Tabs、切席用 Button。
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
-import { groupHeldTreasures } from "@app/components/card/treasure-catalog";
+import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import { recordFrameWork } from "@app/frameDiag";
+import { useGameStore } from "@app/store/gameStore";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
@@ -175,12 +177,14 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const [treasureLost, setTreasureLost] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string | null, number>());
+  const navigationStart = useRef<number | null>(null);
   const page = seat === null ? null : `${seat}:${category}`;
   const viewport = () =>
     scrollRoot.current!.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
 
   function navigate(nextSeat: number | null, nextCategory = category) {
     if (nextSeat === seat && nextCategory === category) return;
+    navigationStart.current = performance.now();
     if (nextSeat !== seat && !visitedOverview.current) onInspect(nextSeat);
     if (nextSeat === null) visitedOverview.current = true;
     positions.current.set(page, viewport().scrollTop);
@@ -191,11 +195,18 @@ export const WarlordsOverview = memo(function WarlordsOverview({
 
   useLayoutEffect(() => {
     if (scrollRoot.current !== null) viewport().scrollTop = positions.current.get(page) ?? 0;
+    const gameId = useGameStore.getState().snapshot?.gameId;
+    if (gameId !== undefined && navigationStart.current !== null)
+      recordFrameWork(gameId, "detailCommitWait", navigationStart.current);
+    navigationStart.current = null;
   }, [page]);
 
   const player = seat === null ? null : warlords[seat];
-  const treasureGroups =
-    player !== null && category === "treasure" ? groupHeldTreasures(player.treasures) : [];
+  // 切签、默认选中和改选共用同一次归组。
+  const treasureGroups = useMemo(
+    () => (player !== null && category === "treasure" ? groupHeldTreasures(player.treasures) : []),
+    [player, category],
+  );
 
   // 首次查看与失宝回退都选定首件，之后持有同款就继续保留。
   let nextChoices = treasureChoices;
@@ -203,6 +214,12 @@ export const WarlordsOverview = memo(function WarlordsOverview({
     const previousId = treasureChoices.get(seatIndex);
     const viewingTreasures = seatIndex === seat && category === "treasure";
     if (previousId === undefined && !viewingTreasures) continue;
+    // 其他已查阅席位只核对原选品是否仍在，失去最后一件才重排。
+    if (
+      !viewingTreasures &&
+      warlord.treasures.some(({ id }) => treasureCatalogEntryOf(id).id === previousId)
+    )
+      continue;
     const groups = viewingTreasures ? treasureGroups : groupHeldTreasures(warlord.treasures);
     const selected = groups.find(({ id }) => id === previousId) ?? groups[0];
     if (selected?.id === previousId) continue;

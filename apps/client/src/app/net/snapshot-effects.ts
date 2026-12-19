@@ -268,6 +268,8 @@ export class SnapshotEffects {
   /** 断线、前后台切换和离局时对齐到达序，收回旧演出并重新观察积压。 */
   dropStalledBatch(): void {
     this.cancelQueuedPlayback();
+    // 窥探只授权本次事件，归座摘要和恢复前台都不能重新打开旧手牌。
+    useFxStore.getState().closePeek();
     useFxStore.getState().resetCashBaseline();
     abandonAllMarches();
     this.enqueuedBatchSeq = useNetStore.getState().eventBatchSeq;

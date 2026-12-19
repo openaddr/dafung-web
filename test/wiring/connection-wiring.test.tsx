@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
@@ -31,7 +32,8 @@ import {
   roundSkillDecisionPointOf,
 } from "@dafung/core/room/round-skill-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
-import { waitForGameArchive } from "@app/gameLogArchive";
+import { loadArchivedGame, waitForGameArchive } from "@app/gameLogArchive";
+import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore, type NetRoomFields } from "@app/store/netStore";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
@@ -1270,6 +1272,102 @@ it("先到事件等公开日志，旧页缺回合时原位报错，校准后重�
   await click(TESTIDS.broadcastEarlier);
   expect(feed.querySelector('[role="alert"]')).toBeNull();
   expect(broadcastTurns()).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+});
+
+it("战报读取等公开日志，断档后原位重试，旧连接迟到的回包不能改写新页", async () => {
+  const authority = playingAuthority(2, ["甲", "乙"]);
+  const initial = readWarReport(projectSeatSummary(authority, 1).log).length;
+  for (let i = initial; i < 141; i++) authority.logEvent("system", null, `旧战报 ${i}`, `old=${i}`);
+  const { socket, summary, deliver } = await mountSettlement(authority);
+  const offset = summary().log.length;
+  beginGameEventBatch(authority);
+  authority.endTurn();
+  await deliver(authority.gameEvents);
+  await click(TESTIDS.settingsButton);
+  await click(TESTIDS.settingsWarReport);
+  const report = control<HTMLElement>(TESTIDS.logDrawer);
+  expect(report.querySelector('[role="status"]')).not.toBeNull();
+  const unread = () =>
+    document.querySelector(`[data-testid="${TESTIDS.settingsUnreadDot}"]`) !== null;
+  expect(unread()).toBe(true);
+  const list = report.querySelector("ul")!;
+  const oldRow = list.firstElementChild!;
+  const scroll = (top: number) =>
+    act(() => {
+      list.scrollTop = top;
+      list.dispatchEvent(new Event("scroll"));
+    });
+  expect(list.childElementCount).toBe(100);
+  scroll(64);
+  await click(TESTIDS.logEarlier);
+  expect(list.childElementCount).toBe(141);
+  expect(list.firstElementChild === oldRow).toBe(true);
+  expect(list.scrollTop).toBe(64);
+  authority.logEvent("system", null, "断档补回", "recovered");
+  const late = socket.onmessage!;
+  await act(async () =>
+    socket.receive({
+      type: "gameLog",
+      gameId: authority.gameId,
+      offset: offset + 1,
+      lines: summary().log.slice(offset + 1),
+      capturedAt: Date.now(),
+    }),
+  );
+  expect(report.querySelector('[role="alert"]')?.textContent).toContain("断档");
+  expect(list.textContent).not.toContain("断档补回");
+  const retry = report.querySelector<HTMLButtonElement>('[role="alert"] button')!;
+  await act(async () => {
+    retry.click();
+    retry.click();
+  });
+  expect(sockets).toHaveLength(2);
+  expect(control(TESTIDS.connectionBanner).textContent).toContain("正在重新连接");
+  await act(async () => {
+    sockets[1].open();
+    sockets[1].receive(summary());
+    authority.logEvent("system", null, "旧连接回包", "late");
+    late({ data: encodeDownlink(summary()) });
+  });
+  expect(report.querySelector('[role="alert"], [role="status"]')).toBeNull();
+  expect(list.contains(oldRow)).toBe(true);
+  expect(list.firstElementChild!.textContent).toContain("断档补回");
+  expect(list.textContent).not.toContain("旧连接回包");
+  expect(unread()).toBe(true);
+  scroll(0);
+  expect(unread()).toBe(false);
+});
+
+it("军情密探只在本次授权内显示暗牌，短断即撤，原座校准不重放", async () => {
+  const authority = playingAuthority(1, ["甲", "乙"]);
+  armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(authority, 1, ["军情密探"]);
+  giveJinnang(authority, 0, ["冲车"]);
+  const { socket, summary, deliver, clock } = await mountSettlement(authority);
+  for (const targets of [undefined, [0]]) {
+    expect(
+      authority.submitCommand({ type: "useJinnang", cardId: "军情密探", targets }),
+    ).toBeUndefined();
+    await deliver(authority.gameEvents);
+  }
+  await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
+  await clock.advance(cardImpactMs(false));
+  await click(TESTIDS.peekCard("冲车"));
+  expect(control(TESTIDS.jinnangDetail).textContent).toContain("冲车");
+  act(() => socket.disconnect());
+  const peekOpen = () => document.querySelector(`[data-testid="${TESTIDS.peekModal}"]`) !== null;
+  expect(peekOpen()).toBe(false);
+  await click(TESTIDS.connectionRetry);
+  await act(async () => {
+    sockets[1].open();
+    sockets[1].receive(summary());
+  });
+  expect(peekOpen()).toBe(false);
+  expect(control(TESTIDS.seatAttr(0, "hand")).getAttribute("aria-label")).toContain("1");
+  await checkpointGameDiagnostics(authority.gameId);
+  const exported = JSON.stringify(await loadArchivedGame(authority.gameId));
+  expect(exported).toContain("军情密探");
+  expect(exported).not.toContain("冲车");
 });
 
 it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦囊可用", async () => {
