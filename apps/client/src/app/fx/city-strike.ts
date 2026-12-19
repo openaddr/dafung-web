@@ -73,7 +73,7 @@ export interface CityStrike {
   tileIndex: number;
   aim?: CardAim;
   /** 实际命中城与原牌公布的火源可以不同。 */
-  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim">;
+  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & { turn: number };
   from: BoardAnchor;
   nearby: boolean;
 }

@@ -232,10 +232,15 @@ export async function present(
       if (!current || ev.progress.seq > current.seq) useFxStore.setState({ progress: ev.progress });
     }
     if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
+    // 本回合火烧的逐城读数随行军留到落位。下一次出牌或另一回合掷骰照常收回。
+    const fireMarch =
+      ev.kind === "diceRolled" &&
+      ev.march &&
+      useFxStore.getState().strike.frame?.strike.fireSource?.turn === ev.march.turn;
     if (
       (strike && ev.kind === "propertyChanged") ||
       (!strike &&
-        ((ev.kind === "diceRolled" && !priorStrike) ||
+        ((ev.kind === "diceRolled" && !priorStrike && !fireMarch) ||
           ev.kind === "treasureExploration" ||
           (ev.kind === "publicCards" && ev.enter === "root")))
     ) {

@@ -772,7 +772,12 @@ export function extractBatchEvents(
       cardCue.table.targets.fireWall
     ) {
       const tileIndex = cardCue.table.targets.fireWall.sourceTileIndex;
-      fireSource = { tileIndex, cityName: board.at(tileIndex).name, aim: cardCue.aim };
+      fireSource = {
+        turn: ev.turn,
+        tileIndex,
+        cityName: board.at(tileIndex).name,
+        aim: cardCue.aim,
+      };
       cursors.strike = null;
     }
     switch (ev.kind) {

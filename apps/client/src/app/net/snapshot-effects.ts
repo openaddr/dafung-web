@@ -622,6 +622,7 @@ export class SnapshotEffects {
     let cards: PublicCardsCue | null | undefined;
     let settlement: CitySettlementReadout | null = null;
     let keepStrike = false;
+    let fireTurn = fx.strike.frame?.strike.fireSource?.turn;
     let upgrade = false;
     for (const chunk of backlog) {
       for (const event of chunk.events) {
@@ -630,15 +631,19 @@ export class SnapshotEffects {
           if (event.enter === "root") {
             march = null;
             keepStrike = false;
+            fireTurn = undefined;
           }
         }
         if (event.kind === "diceRolled" || event.kind === "treasureExploration") {
           cards = null;
           march = null;
-          keepStrike = false;
+          keepStrike =
+            event.kind === "diceRolled" && fireTurn !== undefined && event.march?.turn === fireTurn;
+          fireTurn = undefined;
         }
         if (event.kind === "strikeResult") {
           keepStrike = true;
+          fireTurn = event.strike.fireSource?.turn;
           upgrade = event.loss?.origin === "upgrade";
         }
         if (event.kind === "roundOpened" && upgrade) keepStrike = false;

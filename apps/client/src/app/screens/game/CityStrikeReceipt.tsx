@@ -5,6 +5,10 @@ import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { cityPlacement } from "@app/fx/city-placement";
 import type { StrikeFrame } from "@app/fx/city-strike";
 
+function fireReceipt({ loss, group }: StrikeFrame) {
+  return loss?.origin === "fireWall" || (group !== undefined && loss?.origin === "burning");
+}
+
 /** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */
 function moveMark(node: HTMLElement, host: BoardRect, spot: BoardRect | null) {
   node.style.visibility = spot ? "visible" : "hidden";
@@ -79,7 +83,7 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
     (frame.loss.origin === "fortify" ||
       frame.loss.origin === "restore" ||
       frame.loss.origin === "jinnang");
-  if (placement.receipt && !singleCard) {
+  if (placement.receipt && !singleCard && !fireReceipt(frame)) {
     const { top, left } = placement.receipt;
     receipt.style.inset = `${top - geometry.bounds.top}px auto auto ${left - geometry.bounds.left}px`;
     return null;
@@ -149,7 +153,13 @@ export function CityStrikeReceipt({
       </div>
       {panel &&
         createPortal(
-          <div ref={panelReceipt} className="strike-receipt" role="status" data-stage={frame.stage}>
+          <div
+            ref={panelReceipt}
+            className="strike-receipt"
+            role="status"
+            data-stage={frame.stage}
+            data-fire={fireReceipt(frame) || undefined}
+          >
             {children}
           </div>,
           panel,

@@ -460,16 +460,42 @@
   order: -1;
 }
 
+/* 三城各占一行。题头和按席实收窄时可分两行，单城降级和易主也留足判词位置。 */
+.match-panel-cards .strike-receipt:is([data-fire], :has(.strike-takeover, .city-lowered)) {
+  max-block-size: 5lh;
+  line-height: 14px;
+  padding-inline: 3px;
+}
+
+/* 牌叠也进右翼时只与题头并排，下面三城仍用整行宽度。 */
+.match-panel:has(.match-panel-cards .strike-receipt[data-fire]) {
+  --public-card-panel-height: 48px;
+}
+
+.match-panel-cards:has(.public-card-table):has(.strike-receipt[data-fire]) {
+  block-size: auto;
+}
+
+.match-panel .match-panel-cards:has(.public-card-table) .strike-receipt[data-fire] {
+  position: static;
+  max-block-size: calc(var(--public-card-panel-height) + 3lh);
+}
+
+.match-panel-cards:has(.public-card-table) .strike-receipt[data-fire] .strike-summary {
+  order: -2;
+  align-content: center;
+  min-block-size: var(--public-card-panel-height);
+  padding-inline-start: calc(10px + var(--public-visible) * var(--public-width));
+}
+
+/* 多城同批易主时，末击与接城不同的城还要列出累计伤害和判据。 */
+.match-panel .match-panel-cards .strike-receipt[data-fire]:has(.strike-takeover ~ div) {
+  max-block-size: 9lh;
+}
+
 .strike-receipt[data-stage="upgrade"] {
   border-color: var(--color-gold-bright);
 }
 .strike-receipt[data-stage="restore"] {
   border-color: var(--color-money);
-}
-
-/* 单城结算在矮屏保留题头、两席实收、归属和累计伤害。 */
-.match-panel-cards .strike-receipt:not([data-fire]):has(.strike-takeover, .city-lowered) {
-  max-block-size: 5lh;
-  line-height: 14px;
-  padding-inline: 3px;
 }
