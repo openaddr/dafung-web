@@ -88,24 +88,28 @@ export function useGameDialogPeek({
   }, []);
 
   // 反应与紧接着的本席抉择共用同一份查阅位置。抉择最小化时，可另开沙盘查阅。
-  const suspendReading = useCallback(() => {
-    if (reading !== null) return;
-    const dialogs = saveDialogs(
-      surfaces.current.values(),
-      (entry) => entry.decision === null && session?.has(entry.id) !== true,
-    );
-    const panel = panelRef.current;
-    const restorePanel =
-      panel === null || panel.hasAttribute("data-broadcast-scroll") ? null : rememberScroll(panel);
-    const active = document.activeElement;
-    const focus =
-      active instanceof HTMLElement &&
-      (panel?.contains(active) ||
-        Array.from(dialogs.values()).some(({ element }) => element.current?.contains(active)))
-        ? active
-        : null;
-    setReading({ dialogs, restorePanel, focus });
-  }, [panelRef, reading, session]);
+  const suspendReading = useCallback(
+    (active = document.activeElement) => {
+      if (reading !== null) return;
+      const dialogs = saveDialogs(
+        surfaces.current.values(),
+        (entry) => entry.decision === null && session?.has(entry.id) !== true,
+      );
+      const panel = panelRef.current;
+      const restorePanel =
+        panel === null || panel.hasAttribute("data-broadcast-scroll")
+          ? null
+          : rememberScroll(panel);
+      const focus =
+        active instanceof HTMLElement &&
+        (panel?.contains(active) ||
+          Array.from(dialogs.values()).some(({ element }) => element.current?.contains(active)))
+          ? active
+          : null;
+      setReading({ dialogs, restorePanel, focus });
+    },
+    [panelRef, reading, session],
+  );
   useLayoutEffect(() => {
     if (enabled && (responding || priority !== null)) {
       suspendReading();

@@ -15,7 +15,7 @@
 }
 
 .settings-panel-heading,
-[data-current-diagnostics] > [data-dialog-heading] {
+[data-current-diagnostics] [data-dialog-heading] {
   display: flex;
   flex: none;
   align-items: center;
@@ -25,7 +25,7 @@
 }
 
 .settings-panel-title,
-[data-current-diagnostics] > [data-dialog-heading] {
+[data-current-diagnostics] [data-dialog-heading] {
   color: var(--color-gold);
   font-size: 19px;
   line-height: 1.2;

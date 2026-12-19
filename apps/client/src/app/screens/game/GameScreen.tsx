@@ -591,34 +591,37 @@ function GameScreenLive({
   const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
   const broadcastReading = useBroadcastReading(panelContent, broadcastActive, snapshot, map.board);
   const rememberBroadcastScroll = broadcastReading.rememberScroll;
-  const openReaction = useCallback(() => {
-    if (
-      !reactionVisible ||
-      reactionLocked ||
-      controller.seatView.decisionPoint !== decisionPoint ||
-      reactionScope === null ||
-      reactionDeadline === null ||
-      performance.now() >= reactionDeadline
-    )
-      return;
-    if (responding) {
-      setResponseInspection(null);
-      return;
-    }
-    rememberBroadcastScroll();
-    suspendReading();
-    setResponse({ scope: reactionScope, opened: true });
-  }, [
-    reactionVisible,
-    reactionLocked,
-    reactionScope,
-    reactionDeadline,
-    controller,
-    decisionPoint,
-    responding,
-    rememberBroadcastScroll,
-    suspendReading,
-  ]);
+  const openReaction = useCallback(
+    (origin?: Element | null) => {
+      if (
+        !reactionVisible ||
+        reactionLocked ||
+        controller.seatView.decisionPoint !== decisionPoint ||
+        reactionScope === null ||
+        reactionDeadline === null ||
+        performance.now() >= reactionDeadline
+      )
+        return;
+      if (responding) {
+        setResponseInspection(null);
+        return;
+      }
+      rememberBroadcastScroll();
+      suspendReading(origin);
+      setResponse({ scope: reactionScope, opened: true });
+    },
+    [
+      reactionVisible,
+      reactionLocked,
+      reactionScope,
+      reactionDeadline,
+      controller,
+      decisionPoint,
+      responding,
+      rememberBroadcastScroll,
+      suspendReading,
+    ],
+  );
   const quickTileIndex = quickLook?.tileIndex ?? null;
   const quickTitle = useRef<HTMLHeadingElement>(null);
   const quickOrigin = useRef<HTMLElement | SVGElement | null>(null);

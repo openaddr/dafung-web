@@ -2313,6 +2313,41 @@ it("从手册返回与关闭对局诊断都回到同一个设置弹层", async (
   expect(docQ(TESTIDS.settingsDialog) === settings).toBe(true);
 });
 
+it("从玩家详情的城池等级表应答不出，回到原题名和原行，系统返回只退出等级表", async () => {
+  using back = androidBack();
+  const { el, engine, writeEngine } = startGame([
+    { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
+    { kind: "giveJinnang", seat: 1, cards: ["横征暴敛"] },
+    { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
+  ]);
+  const seat = engine.players[0];
+  const capital = engine.board.at(seat.capitalIndex);
+  click(q(el, TESTIDS.topbarOverview)!);
+  await settle();
+  click(docQ(TESTIDS.warlordsOverview)!.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
+  click(docQ(TESTIDS.cityLedgerRow(capital.propertyId))!);
+  click(docQ(T.cityLevels(capital.index))!);
+  await settle();
+  const detail = docQ(T.cityLevelsDialog)!;
+  const title = detail.querySelector<HTMLElement>('[data-slot="dialog-title"]')!;
+  const body = detail.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  body.scrollTop = 63;
+  title.focus();
+  writeEngine((game) =>
+    game.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 }),
+  );
+  expect(document.activeElement === title).toBe(true);
+  click(q(detail, TESTIDS.reactionEntry)!);
+  click(docQ(TESTIDS.reactionDecline)!);
+  await settle();
+  expect(docQ(TESTIDS.reactionEntry)).toBeNull();
+  expect(document.activeElement === title).toBe(true);
+  expect(body.scrollTop).toBe(63);
+  back.press();
+  expect(docQ(T.cityLevelsDialog)).toBeNull();
+  expect(docQ(T.tileDetailScroll)).not.toBeNull();
+});
+
 it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成本席珍宝报价再回战报", async () => {
   const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
   Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
@@ -2359,6 +2394,8 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     const reportFocus = q(report, TESTIDS.modalClose) as HTMLButtonElement;
     reportFocus.focus();
     expect(document.activeElement === reportFocus).toBe(true);
+    // 读屏先聚焦题头入口，再激活。入口本身随应答撤下。
+    (entry() as HTMLButtonElement).focus();
     click(entry()!);
     expect(report.closest("[hidden]") !== null).toBe(true);
     (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();

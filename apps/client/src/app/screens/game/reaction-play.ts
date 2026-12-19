@@ -62,6 +62,19 @@ function jinnangRange(
   return `目标城 ${tile.name} · 城主 ${owner.guohao}`;
 }
 
+/** 查阅题头只报当前牌指向谁。火烧指向火源，识破指向被拆牌的出牌席。 */
+function entryTarget({ targets, counter }: JinnangReactionView, board: SeatBoard) {
+  if (counter !== undefined) {
+    const last = counter.previous.at(-1);
+    return board.seats[last === undefined ? counter.rootUserSeat : last.seat].guohao;
+  }
+  const { ids } = targets;
+  if (targets.kind === "seat")
+    return ids.length === 1 ? board.seats[ids[0]].guohao : `其余${ids.length}席`;
+  const index = targets.fireWall === undefined ? ids[0] : targets.fireWall.sourceTileIndex;
+  return board.cities[index].tile.name;
+}
+
 function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: MarchRoll["bonuses"]) {
   const seatLabel = (seat: number) => board.seats[seat].guohao;
   if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
@@ -83,7 +96,7 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: Mar
   }
   const announcement = {
     actor: user,
-    subject: view.cardId,
+    subject: `${view.cardId}→${entryTarget(view, board)}`,
     text: `${user} 用「${view.cardId}」`,
   };
   const range = jinnangRange(view, board, seatLabel);

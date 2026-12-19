@@ -104,7 +104,9 @@ export function ReactionAnnouncement({
   return (
     <div className="reaction-request">
       <div data-testid={TESTIDS.reactionText} role="status">
-        <div className="reaction-request-title">{text}</div>
+        <h2 className="reaction-request-title" tabIndex={-1}>
+          {text}
+        </h2>
         <div className="reaction-range">{range}</div>
       </div>
       <Button

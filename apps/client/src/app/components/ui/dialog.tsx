@@ -155,7 +155,7 @@ function DialogContent({
     <DialogDragProvider value={drag} enabled={peek?.inGame !== true}>
       <DialogControlsActive.Provider value={!panel.inert}>
         <DialogAccessoryContext.Provider
-          value={peek?.accessory && !hidden ? attachAccessory : null}
+          value={peek?.accessory && !hidden && frontmost ? attachAccessory : null}
         >
           {children}
         </DialogAccessoryContext.Provider>
@@ -192,18 +192,21 @@ function DialogContent({
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   const attachAccessory = React.useContext(DialogAccessoryContext);
+  const inGame = useDialogMinimize()?.inGame;
   const title = (
     <DialogPrimitive.Title
       data-slot="dialog-title"
+      tabIndex={inGame ? -1 : undefined}
       className={cn("m-0 font-title text-[22px] tracking-[3px] text-paper", className)}
       {...props}
     />
   );
-  if (attachAccessory === null) return title;
+  if (!inGame) return title;
+  // 入口随响应窗进出，读屏所在的题名始终保留原节点。
   return (
-    <div className="game-dialog-title-row">
+    <div className={attachAccessory === null ? "contents" : "game-dialog-title-row"}>
       {title}
-      <span ref={attachAccessory} className="game-dialog-accessory" />
+      {attachAccessory !== null && <span ref={attachAccessory} className="game-dialog-accessory" />}
     </div>
   );
 }
