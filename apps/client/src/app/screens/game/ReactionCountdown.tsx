@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { TESTIDS } from "./testids";
 import "./reaction-countdown.css";
 
@@ -40,7 +41,9 @@ export function ReactionCountdown({
   durationMs,
   id,
 }: ReactionTiming & { id?: string }) {
-  const [seconds, setSeconds] = useState(() => secondsLeft(deadlineAt));
+  // 计时器只负责唤醒。长帧或同窗校准后，直接按原截止读数。
+  const seconds = secondsLeft(deadlineAt);
+  const [, setSeconds] = useState(seconds);
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
     const beat = () => {
@@ -89,8 +92,10 @@ export function ReactionEntry({
   onPress: () => void;
 }) {
   const countdown = useId();
+  const touch = useButtonTouch(locked);
   return (
     <Button
+      {...touch}
       type="button"
       className="reaction-entry"
       data-testid={TESTIDS.reactionEntry}

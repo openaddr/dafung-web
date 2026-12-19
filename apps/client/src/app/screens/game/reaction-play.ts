@@ -6,7 +6,7 @@ import type {
   PindianReactionView,
   ReactionView,
 } from "@dafung/core/engine/reaction-window";
-import type { GameSnapshot } from "@app/store/gameStore";
+import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import type {
   SeatIntent,
   SeatIntentResult,
@@ -145,12 +145,12 @@ function reactionPlay(
   pending: boolean,
   onSubmit: () => void,
 ) {
-  const seq = choices?.asked ? choices.seq : null;
+  // 免询由座位交互层自动回复。在途也不创建本人的提醒、入口或倒计时。
+  const seq = choices?.asked && !choices.muted ? choices.seq : null;
   // 已答仍是同一权威窗。提醒的身份跟窗号走，可操作范围另看是否已答。
   const identity = seq !== null ? JSON.stringify([snapshot.gameId, seat, seq]) : null;
   const scope = choices != null && !choices.answered && !autopilotOn ? identity : null;
-  if (seq === null || scope === null || choices === null || (choices.muted && !pending))
-    return { identity, scope, window: null };
+  if (seq === null || scope === null || choices === null) return { identity, scope, window: null };
   const { pendingReaction } = snapshot;
   if (pendingReaction === null) throw new Error(`响应窗 ${seq} 缺少公告`);
   const { view: reaction } = pendingReaction;
@@ -158,10 +158,18 @@ function reactionPlay(
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
   const notice = reactionAnnouncement(reaction, board);
-  const canAnswer = () => canRespond && !pending && performance.now() < deadlineAt;
+  const locked = !canRespond || pending;
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
-    if (!canAnswer()) return;
-    if (act({ type }).status === "submitted") {
+    if (locked) return;
+    // 长帧后可能先派发松手，截止计时器尚未锁住按钮。
+    if (performance.now() >= deadlineAt) {
+      useGameStore.getState().pushHint("应答已截止，本次未提交");
+      return;
+    }
+    const result = act({ type });
+    if (result.status === "unavailable") {
+      useGameStore.getState().pushHint(`应答未提交，${result.reason}`);
+    } else if (result.status === "submitted") {
       getAudio().stop("reaction", "fade");
       onSubmit();
     }
@@ -179,13 +187,13 @@ function reactionPlay(
         seq,
         selection: selectedCard,
         onSelect(handIndex: number) {
-          if (!canAnswer()) return;
+          if (locked || performance.now() >= deadlineAt) return;
           act({ type: "selectCard", handIndex });
         },
       },
       action: {
         confirmEnabled: canConfirm,
-        locked: !canRespond || pending,
+        locked,
         pending,
         onConfirm: () => submit("confirm"),
         onDecline: () => submit("pass"),
