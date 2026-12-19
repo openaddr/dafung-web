@@ -2,6 +2,7 @@
 import { Button } from "@base-ui/react/button";
 import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
 import { Slider } from "@app/components/ui/slider";
 import { Switch } from "@app/components/ui/switch";
 import { ManualModal } from "@app/screens/manual/ManualModal";
@@ -36,22 +37,26 @@ function SettingsSwitchRow({
   testid,
   checked,
   disabled,
+  decisionPoint,
   onCheckedChange,
 }: {
   label: string;
   testid: string;
   checked: boolean;
   disabled?: boolean;
+  decisionPoint?: string;
   onCheckedChange: (checked: boolean) => void;
 }) {
   const controlId = useId();
   const labelId = `${controlId}-label`;
+  const touch = useDialogButtonTouch(disabled ? null : (decisionPoint ?? checked));
   return (
     <div className="settings-row settings-control settings-switch">
-      <label id={labelId} htmlFor={controlId}>
+      <label {...touch} id={labelId} htmlFor={controlId} aria-disabled={disabled}>
         {label}
       </label>
       <Switch
+        {...touch}
         id={controlId}
         aria-labelledby={labelId}
         className="z-1"
@@ -146,6 +151,7 @@ export const SettingsDialog = memo(function SettingsDialog({
               testid={TESTIDS.settingsAutopilot}
               checked={autopilot.on}
               disabled={!canChangeAutopilot}
+              decisionPoint={autopilot.decisionPoint}
               onCheckedChange={(next) => controller.setAutoPilot(next, autopilot.decisionPoint)}
             />
           )}

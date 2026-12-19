@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
 import { useDialogAccessoryHost, useGameDialogOpen } from "@app/hooks/dialog-stack";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
 
@@ -55,17 +56,23 @@ export function MatchHeading({
   responding,
 }: MatchHeadingProps) {
   const accessory = useDialogAccessoryHost();
-  const inlineReaction = useGameDialogOpen() ? null : reactionEntry;
+  const dialogOpen = useGameDialogOpen();
+  const inlineReaction = dialogOpen ? null : reactionEntry;
+  const menuTouch = useButtonTouch(settingsDisabled || responding || dialogOpen);
   return (
     <header className="match-heading">
       {!responding && (
         <div className="match-tools">
           <Button
+            {...menuTouch}
             type="button"
             data-testid={TESTIDS.settingsButton}
             aria-label={warUnread > 0 ? "对局菜单与设置，战报有新条目" : "对局菜单与设置"}
             aria-haspopup="dialog"
-            onClick={onOpenSettings}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onOpenSettings();
+            }}
             disabled={settingsDisabled}
             className="match-menu"
           >

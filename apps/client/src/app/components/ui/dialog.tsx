@@ -22,7 +22,7 @@ import {
 } from "@app/hooks/use-dialog-drag";
 import { useDialogPeekSurface, useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { TESTIDS } from "@app/screens/game/testids";
-import { DialogMinimize } from "./dialog-controls";
+import { DialogControlsActive, DialogMinimize } from "./dialog-controls";
 
 const DialogMinimizeContext = React.createContext<
   (ReturnType<typeof useDialogPeekSurface> & { active: boolean; closeFromBack: () => void }) | null
@@ -128,7 +128,7 @@ function DialogContent({
   const drag = useDialogDrag({ popupRef });
   // 叠层开栈(#767):本件挂载即活弹层入栈(Portal 随 open 挂载,卸载=关闭出栈),
   // 栈深>1 且本层为上层 → 遮罩消费减淡档 --mask-dim-stacked。
-  const { stacked, attachAccessory } = useDialogStackSlot(
+  const { stacked, frontmost, attachAccessory } = useDialogStackSlot(
     peek?.active === true && !hidden,
     true,
     peek?.closeFromBack,
@@ -149,14 +149,18 @@ function DialogContent({
     ),
     ...props,
     ref: setPanel,
-    inert: hidden || props.inert,
+    inert: hidden || !frontmost || props.inert,
   };
   const body = (
     <DialogDragProvider value={drag} enabled={peek?.inGame !== true}>
-      <DialogAccessoryContext.Provider value={peek?.accessory && !hidden ? attachAccessory : null}>
-        {children}
-      </DialogAccessoryContext.Provider>
-      {showMinimize && <DialogMinimize onClick={minimize} />}
+      <DialogControlsActive.Provider value={!panel.inert}>
+        <DialogAccessoryContext.Provider
+          value={peek?.accessory && !hidden ? attachAccessory : null}
+        >
+          {children}
+        </DialogAccessoryContext.Provider>
+        {showMinimize && <DialogMinimize onClick={minimize} />}
+      </DialogControlsActive.Provider>
     </DialogDragProvider>
   );
   const focus = { initialFocus, finalFocus: hidden ? (false as const) : finalFocus, render };

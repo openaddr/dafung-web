@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@base-ui/react/button";
-import type { DialogPeekSurface } from "@app/hooks/dialog-stack";
+import { useGameDialogOpen, type DialogPeekSurface } from "@app/hooks/dialog-stack";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
 import "./dialog-peek.css";
@@ -210,8 +211,11 @@ export function RestoreGameDialog({
   buttonRef: React.RefObject<HTMLButtonElement | null>;
   onRestore: () => void;
 }) {
+  const dialogOpen = useGameDialogOpen();
+  const touch = useButtonTouch(locked || dialogOpen ? null : decision);
   return (
     <Button
+      {...touch}
       ref={buttonRef}
       className="game-dialog-restore"
       data-testid={TESTIDS.modalRestore}
