@@ -666,6 +666,28 @@ it("留在战报时收到投石，原页随接城揭晓新主", async () => {
   expect(report()).toContain("攻陷奖励");
 });
 
+it("三城归账后切回播报，折叠行保留降级满防、末击与两座城各自的接城依据", async () => {
+  changeMotion("reduce");
+  const { engine, controller, el, cast, source, first, second } = fireWallBattle("梁先达到");
+  applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId: source.propertyId, level: 3 });
+  applyPlant(engine, { kind: "setDefense", seat: 2, propertyId: source.propertyId, defense: 1 });
+  act(() => controller.resync());
+  click(q(el, TESTIDS.jinnangToggle)!);
+  await cast();
+  click(q(el, TESTIDS.pileBroadcast)!);
+  const row = [
+    ...el.querySelectorAll('[aria-label="最近回合播报"] button[aria-expanded="false"]'),
+  ].find((button) => button.textContent.includes("火烧连营"))!.textContent;
+  expect(row).toContain(`${source.name} 降至2级 30/30`);
+  expect(row).toContain("陇末击");
+  expect(row).toContain(`${first.name} ${engine.players[2].guohao}→梁`);
+  expect(row).toContain("梁 39 · 陇 1");
+  expect(row).toContain(`${second.name} ${engine.players[2].guohao}→梁`);
+  expect(row).toContain("梁同分先达到");
+  expect(row).toContain("梁 20 · 陇 20");
+  expect(row).toContain("梁 +265 两");
+});
+
 it.each(["起初减动", "途中减动", "重连"] as const)(
   "单城分奖%s，按同一笔结算响一次，重连和迟到的抵达保持静默",
   async (mode) => {

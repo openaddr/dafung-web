@@ -466,3 +466,10 @@
 .strike-receipt[data-stage="restore"] {
   border-color: var(--color-money);
 }
+
+/* 单城结算在矮屏保留题头、两席实收、归属和累计伤害。 */
+.match-panel-cards .strike-receipt:not([data-fire]):has(.strike-takeover, .city-lowered) {
+  max-block-size: 5lh;
+  line-height: 14px;
+  padding-inline: 3px;
+}

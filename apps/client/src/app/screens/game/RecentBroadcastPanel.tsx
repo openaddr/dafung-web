@@ -11,7 +11,11 @@ import { hasMarchTurn, pendingMarchDraws } from "@app/fx/useMarch";
 import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { inspectedPayments } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import type { CitySettlementRow } from "@app/fx/city-settlement";
+import {
+  cityDecisionReading,
+  cityLevelReading,
+  type CitySettlementRow,
+} from "@app/fx/city-settlement";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -105,6 +109,25 @@ function cityRewards(cities: CitySettlementRow[], board: SeatBoard) {
   );
 }
 
+/** 切页和追读只查当时的城况回执，后续持有期已重新累计伤害。 */
+function citySummary(row: CitySettlementRow, board: SeatBoard) {
+  const { tileIndex, actorSeat, conquest, previous, holding } = row;
+  const name = board.cities[tileIndex].tile.name;
+  if (previous && holding && previous.level > holding.level)
+    return `${name} 降至${cityLevelReading(holding.level, holding.defense)}`;
+  if (!conquest) return name;
+  if (holding === undefined) throw new Error(`攻陷缺少归属回执：${name}`);
+  const former = board.seats[conquest.formerOwner].guohao;
+  const source = actorSeat === null ? null : board.seats[actorSeat].guohao;
+  const hit = source === null ? "" : ` · ${source}末击`;
+  if (holding === null) return `${name} ${former}→无主${hit} · 无人符合接城条件`;
+  const owner = board.seats[holding.seat].guohao;
+  const result = `${name} ${former}→${owner}${hit} · ${cityLevelReading(holding.level, holding.defense)}`;
+  return conquest.decision
+    ? `${result}\n${cityDecisionReading(conquest.decision, owner, source)}`
+    : result;
+}
+
 function actionSummary(
   action: BroadcastAction,
   board: SeatBoard,
@@ -170,17 +193,7 @@ function actionSummary(
   const cities = receipts.filter((entry) => entry.kind === "city");
   const firstCity = cities[0];
   if (firstCity !== undefined) {
-    // 这里只读已揭晓的城况回执。当前持有记录可能已是下一次易主后的结果。
-    const names = Array.from(
-      new Set(
-        cities.map(({ tileIndex, conquest, holding }) => {
-          const name = board.cities[tileIndex].tile.name;
-          if (!conquest) return name;
-          const owner = holding === null ? "无主" : board.seats[holding!.seat].guohao;
-          return `${name} ${board.seats[conquest.formerOwner].guohao}→${owner}`;
-        }),
-      ),
-    );
+    const names = Array.from(new Set(cities.map((row) => citySummary(row, board))));
     const [name] = names;
     const cityActor = firstCity.actorSeat === null ? actor : board.seats[firstCity.actorSeat];
     if (firstCity.origin === undefined && !firstCity.resumedPayment) {
@@ -224,16 +237,17 @@ function actionSummary(
       firstCity.cash[0].seat === firstCity.actorSeat
         ? firstCity.cash[0]
         : undefined;
+    const separate = cities.some(({ previous, conquest }) => previous || conquest);
     return {
       seat: cityActor,
-      title,
+      title: separate && names.length > 1 ? `${title} · ${names.length} 城受击` : title,
       secondary: (
         <>
-          <span className="whitespace-normal">{names.join("、")}</span>
+          <span className="whitespace-pre-line">{names.join(separate ? "\n" : "、")}</span>
           {!payment && cityRewards(cities, board)}
         </>
       ),
-      ...(names.length > 1
+      ...(names.length > 1 && !separate
         ? { figure: `${names.length} 城受击` }
         : payment !== undefined && moneyFigure(payment.amount)),
     };

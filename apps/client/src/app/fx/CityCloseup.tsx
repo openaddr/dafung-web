@@ -56,8 +56,8 @@ export function CityLevelChange({
       <span className={lowered ? "city-lowered text-paper" : "text-gold-bright"}>
         {stage !== "defense" && (
           <>
-            {compact ? "→" : " → "}
-            {reading(level, stage === "lowered" ? 0 : defense)}
+            {lowered && !compact ? " 降至" : compact ? "→" : " → "}
+            {stage === "lowered" ? `${level}级` : reading(level, defense)}
           </>
         )}
       </span>
@@ -132,7 +132,7 @@ export function CityCloseup({
               <>
                 →
                 <CitySeal guohao={revealed.ownerGuohao} color={revealed.ownerColorIndex} />
-                {revealed.level}级 {revealed.defense}防
+                {cityLevelReading(revealed.level, revealed.defense)}
               </>
             )}
           </span>

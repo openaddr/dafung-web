@@ -21,7 +21,11 @@ import {
   type StrikeReward,
 } from "@app/fx/city-strike";
 import { CapitalLoss, CityLevelChange } from "@app/fx/CityCloseup";
-import { cityDamageComparison } from "@app/fx/city-settlement";
+import {
+  cityDamageComparison,
+  cityDecisionReading,
+  cityLevelReading,
+} from "@app/fx/city-settlement";
 import { CityStrikeReceipt } from "./CityStrikeReceipt";
 import { FX, PUBLIC_CARDS } from "@app/fx/timings";
 import {
@@ -451,7 +455,9 @@ function StrikeValues({
           <CityLevelChange loss={loss} stage={stage} />
         ) : (
           <span className="text-danger">
-            {grouped && loss.impact !== "capitalBreached"
+            {grouped &&
+            loss.impact !== "capitalBreached" &&
+            !((stage === "taken" || stage === "paid") && loss.takeover?.decision === null)
               ? `防 −${loss.defenseLoss}`
               : `防 ${loss.beforeDefense}→${loss.beforeDefense - loss.defenseLoss}`}
           </span>
@@ -502,25 +508,26 @@ function StrikeFacts({
       )}
       {takeover && (
         <>
-          <span className="text-gold-bright">
+          <span className="strike-takeover text-gold-bright">
             {" · "}
-            {!grouped && `${loss.ownerGuohao}→`}
-            {takeover.ownerGuohao === null
-              ? "无主"
-              : grouped
-                ? `${takeover.ownerGuohao}接城`
-                : takeover.ownerGuohao}
+            {grouped && takeover.decision
+              ? `${takeover.ownerGuohao}接城`
+              : `${loss.ownerGuohao}→${takeover.toSeat === null ? "无主" : takeover.ownerGuohao}`}
           </span>
           {grouped && takeover.decision && ` · ${takeover.decision.reason}`}
           {grouped &&
+            takeover.decision &&
             loss.beforeLevel !== undefined &&
             ` · ${loss.ownerGuohao}防 ${loss.beforeDefense}→0`}
-          {takeover.level !== null && ` · ${takeover.level}级 ${takeover.defense}防`}
+          {takeover.level !== null && ` · ${cityLevelReading(takeover.level, takeover.defense)}`}
           {takeover.decision && (
             <div className="text-paper-dim">
-              {!grouped && `${takeover.decision.reason} · `}
-              {grouped && loss.sourceSeat !== null && `${strike.guohao}最后一击 · `}
-              {cityDamageComparison(takeover.decision, takeover.ownerGuohao, strike.guohao)}
+              {grouped && loss.sourceSeat !== null && `${strike.guohao}末击 · `}
+              {(grouped ? cityDamageComparison : cityDecisionReading)(
+                takeover.decision,
+                takeover.ownerGuohao,
+                loss.sourceSeat === null ? null : strike.guohao,
+              )}
             </div>
           )}
         </>
@@ -547,13 +554,14 @@ function StrikeReceipt() {
       : loss.origin === "fireBlast"
         ? activeSkillById(strike.cardId).name
         : strike.cardId;
+  const lastHit = !group && loss.takeover !== null && (stage === "taken" || stage === "paid");
   return (
     <CityStrikeReceipt frame={frame}>
       <div className="strike-summary">
         <span>
           {loss.sourceSeat !== null &&
             (!group || loss.origin !== "burning") &&
-            `${strike.guohao} · `}
+            `${strike.guohao}${lastHit ? "末击" : ""} · `}
           {label}
           {strike.fireSource && ` · 目标${strike.fireSource.cityName}`}
           {group

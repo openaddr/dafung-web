@@ -89,18 +89,17 @@ interface BoardImage {
   sprites: (HTMLCanvasElement | null)[];
 }
 
-// 首连时整档城池都有人持有，第一次变卖可能没有现成无主贴图。
-// 贴图解码期间在原城心显示同一份无主图稿，城匾仍由触区层统一绘制。
-function VacantCity({ tier, state }: CityScene) {
+// 归属或等级已交接时，贴图解码期间在原城心直接显示同一份图稿。城匾仍由触区层绘制。
+function PendingCity({ tier, state }: CityScene) {
   const highlight = cityHighlight(state);
   return (
     <>
       <CityPlinthBack state={state} highlight={highlight} />
       <svg
-        {...cityBuildingBox(null)}
+        {...cityBuildingBox(state.ownerColorIndex)}
         viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
       >
-        <BuildingSource tier={tier} ownerColorIndex={null} />
+        <BuildingSource tier={tier} ownerColorIndex={state.ownerColorIndex} />
       </svg>
       <CityPlinth state={state} highlight={highlight} />
     </>
@@ -186,13 +185,15 @@ export function CanvasBoard({
     let revision = 0;
     let disposed = false;
     let pending: number | null = null;
-    const released =
+    const changed =
       sameMap && lastPaint.current !== null
-        ? lastPaint.current.image.cities.flatMap(({ state }, index) =>
-            state.ownerColorIndex !== null && paintCities[index].state.ownerColorIndex === null
+        ? lastPaint.current.image.cities.flatMap(({ state }, index) => {
+            const next = paintCities[index].state;
+            // 退色拍屋面已灰，转无主还要在揭晓拍撤下等级和空槽。
+            return state.ownerColorIndex !== next.ownerColorIndex || state.level !== next.level
               ? [index]
-              : [],
-          )
+              : [];
+          })
         : [];
 
     async function draw(ticket: number) {
@@ -219,8 +220,8 @@ export function CanvasBoard({
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
       const last = lastPaint.current;
       if (sameMap && last) {
-        if (released.length) {
-          // 清偿可能和下一席行军合批。只立即交还本次变卖的城，其余城况等待各自图稿。
+        if (changed.length) {
+          // 只立即替换已交接的城，其余城况等待各自图稿。
           const cities = [
             ...(displayed.current.artwork === last.image.cities
               ? displayed.current.cities
@@ -228,20 +229,23 @@ export function CanvasBoard({
           ];
           const sprites = [...last.image.sprites];
           let complete = last.image.scale >= scale && !sprites.includes(null);
-          for (const index of released) {
+          for (const index of changed) {
             const city = paintCities[index];
             cities[index] = city;
             const ready = cache.current!.vacant.get(art.keys[index]);
             if (ready === undefined || ready.scale < scale) complete = false;
             sprites[index] = ready === undefined ? null : ready.bitmap;
           }
-          if (complete && cities.every((city, index) => samePaintInput(city, paintCities[index]))) {
-            present({ ...last.image, cities: paintCities, sprites });
-            return;
-          }
-          present({ ...last.image, cities, sprites });
+          const current = cities.every((city, index) => samePaintInput(city, paintCities[index]));
+          present({ ...last.image, cities: current ? paintCities : cities, sprites });
+          if (current && complete) return;
         } else if (last.layout !== layout) present(last.image);
-        if (last.image.cities === paintCities && last.image.scale >= scale) return;
+        if (
+          last.image.cities === paintCities &&
+          last.image.scale >= scale &&
+          !last.image.sprites.includes(null)
+        )
+          return;
       }
       if (cache.current === null)
         cache.current = {
@@ -323,7 +327,7 @@ export function CanvasBoard({
       refresh();
     }
 
-    if (released.length || (sameMap && lastPaint.current?.layout !== layout)) redraw();
+    if (changed.length || (sameMap && lastPaint.current?.layout !== layout)) redraw();
     else refresh();
     canvas.addEventListener("contextlost", loseContext);
     canvas.addEventListener("contextrestored", restore);
@@ -374,7 +378,7 @@ export function CanvasBoard({
             const loading = image!.sprites[index] === null;
             return located || reading || loading ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
-                {loading && <VacantCity {...city} />}
+                {loading && <PendingCity {...city} />}
                 {(located || reading) && <SeatLocationOutline />}
                 {reading && (
                   <ellipse

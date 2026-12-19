@@ -912,9 +912,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(game.submitCommand(ram)).toBeUndefined();
     expect(game.submitCommand({ ...ram, targets: [tile.index] })).toBeUndefined();
     const conquered = readCity();
-    // 仍是燕的瓦色，城匾和读屏不抢先报魏。
+    // 新贴图尚未解码，接城首帧就要撤下燕的屋面，与读屏一起显示魏的满防。
+    const formerRoof = paintedTiles[0];
     act(() => renderBoard(citySceneOf(conquered), conquered));
-    expect(cityTarget.getAttribute("aria-description")).toContain("燕持有，1 级");
+    expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，1 级，防御 40／40");
+    expect(paintedTiles[0] === formerRoof).toBe(false);
     await commitCity(citySceneOf(conquered), conquered);
     await expectSharedRoof();
     expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，1 级");

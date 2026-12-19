@@ -37,6 +37,10 @@ export function cityDamageComparison(
   return `${owner} ${ownerDamage}` + (sourceDamage === null ? "" : ` · ${source} ${sourceDamage}`);
 }
 
+export function cityDecisionReading(decision: CityDecision, owner: string, source: string | null) {
+  return `${owner}${decision.reason} · ${cityDamageComparison(decision, owner, source)}`;
+}
+
 export interface CitySettlementRow {
   readonly kind: "city";
   readonly arrival: ArrivalContext | null;
