@@ -1,5 +1,7 @@
+import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import {
   pendingCities,
+  pendingStrikeCash,
   type CityStrike,
   type PendingPayment as Payment,
   type StrikePlayback,
@@ -12,6 +14,24 @@ export type StrikeAlignment =
   | "reduce"
   | "roundSkillDraft"
   | { payments: StrikePlayback["pending"] };
+
+/** 珍宝页、四签与已打开的玩家详情只读已交接的公开资产。
+ * 同一件宝物可能连续转手，倒序撤回未揭晓的交割。入托管时卖家已经离手。 */
+export function visibleTradePlayers(players: WarlordDetails[], playback: StrikePlayback) {
+  const trades = playback.pending.filter((row) => row.kind === "treasureTraded").reverse();
+  if (!trades.length) return players;
+  return players.map((player, seat) => {
+    if (!trades.some((row) => row.buyerSeat === seat || row.sellerSeat === seat)) return player;
+    let { treasures } = player;
+    for (const trade of trades) {
+      if (trade.buyerSeat === seat)
+        treasures = treasures.filter((item) => item.id !== trade.treasureId);
+      if (trade.sellerSeat === seat && !trade.fromReserve)
+        treasures = [...treasures, trade.treasure];
+    }
+    return { ...player, treasures, cash: pendingStrikeCash(playback, seat)! };
+  });
+}
 
 /** 公开指向在每次出牌时单独定格，同一原窗的后续响应沿用。 */
 function strikeKey(strike: CityStrike) {
@@ -72,7 +92,7 @@ export function inspectedPayments(action: BroadcastAction, pending: StrikePlayba
       case "levy":
         return row.first === action.levy?.first;
       case "treasureTraded":
-        return row === action.trade?.payment;
+        return row.payment === action.trade?.payment;
       case "strikeResult":
         return strikes.has(row.strike);
       case "cityIncome":
@@ -106,7 +126,10 @@ export function settlePayments(playback: StrikePlayback, payments: readonly Paym
       continue;
     }
     if (row.kind === "levy") row.changes.forEach((amount, seat) => add(seat, amount));
-    if (row.kind === "treasureTraded") add(row.sellerSeat, row.price);
+    if (row.kind === "treasureTraded") {
+      add(row.sellerSeat, row.price);
+      add(row.buyerSeat, -row.price);
+    }
     // 横征中的卖家变动已在实扣里。同轮守城回执逐笔累加，只读本次最后一份。
     if (row === income) for (const reward of income.rewards) add(reward.seat, reward.amount);
     for (const { loss } of pendingCities(row)) {

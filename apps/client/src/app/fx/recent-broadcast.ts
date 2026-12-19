@@ -187,8 +187,12 @@ export function visibleStrikeAction(
   { pending, frame }: StrikePlayback,
 ): BroadcastAction {
   // 保留交割前已公开的变卖与升级，收付和后续技能摘要等卖家的铜钱抵达。
-  if (action.trade && pending.includes(action.trade.payment))
-    action = { ...action, receipts: action.trade.before };
+  const { trade } = action;
+  if (
+    trade &&
+    pending.some((row) => row.kind === "treasureTraded" && row.payment === trade.payment)
+  )
+    action = { ...action, receipts: trade.before };
   const { levy } = action;
   if (levy && pending.some((item) => item.kind === "levy" && item.first === levy.first))
     return { ...action, receipts: levy.before };

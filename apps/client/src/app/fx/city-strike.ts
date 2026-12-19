@@ -735,6 +735,8 @@ export function pendingStrikeCash(
       continue;
     }
     if (item.kind === "treasureTraded" || item.kind === "sellerChange") {
+      if (item.kind === "treasureTraded" && item.buyerSeat === seat)
+        return shown(item.buyerCashBefore);
       if (item.sellerSeat === seat)
         return shown(
           item.kind === "sellerChange" ? item.cashBefore : item.sellerCashAfter - item.price,

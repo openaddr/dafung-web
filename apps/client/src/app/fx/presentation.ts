@@ -7,7 +7,7 @@ import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import { eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
-import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { SeatSnapshot, SeatTreasure } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
@@ -188,7 +188,12 @@ export interface LevyPayment {
 }
 
 export type SellerCash =
-  | TreasureDelivery
+  | (TreasureDelivery & {
+      /** 保留播报使用的原回执身份，付清前的公开读数只留在本次演出。 */
+      payment: TreasureDelivery;
+      buyerCashBefore: number;
+      treasure: SeatTreasure;
+    })
   | {
       kind: "sellerChange";
       turn: number;
@@ -210,6 +215,8 @@ export interface CashArrivalCue {
   readonly supply?: CapitalSupply;
   /** 交割和后续收支分拍揭晓。一次横征可以扣到多位刚成交的卖家。 */
   readonly sellerCash?: readonly SellerCash[];
+  /** 交易的得印与交接声由同一笔到账认领。 */
+  readonly gainSeal?: Omit<SealEvent, "kind" | "sound">;
   readonly levy?: LevyPayment;
   readonly skill?: PassiveSkillCue;
   readonly jinnang?: JinnangSettlement;

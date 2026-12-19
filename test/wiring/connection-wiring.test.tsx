@@ -9,6 +9,7 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { Motion } from "@dafung/core/engine/theme";
 import {
@@ -1720,6 +1721,115 @@ it.each([
   expect(gains()).toEqual(["+20 两"]);
   expect(payments()).toHaveLength(5);
   expect(heard()).toHaveLength(2);
+});
+
+it("访客在途收到公道买卖，双方收付和新宝等落地后的同一枚铜钱交接", async () => {
+  const authority = playingAuthority(2, ["魏", "蜀", "晋"]);
+  const owner = authority.players[0];
+  const treasure = owner.treasures[0];
+  armPhase(authority, { activeIndex: 1, turnPhase: "Roll" });
+  placePlayer(authority, 1, authority.board.at(owner.capitalIndex - 6).index);
+  pinDice(authority, "march", [6]);
+  setCash(authority, 0, 6380);
+  setCash(authority, 1, 5270);
+  giveTreasure(authority, 1, []);
+  const { deliver, clock, sounds } = await mountSettlement(authority);
+  await click(TESTIDS.pileTreasures);
+  const shown = () => ({
+    cash: [1, 0].map((seat) => control(TESTIDS.seatCash(seat)).textContent),
+    changes: [...container.querySelectorAll(".game-cash-float")].map((row) => row.textContent),
+    count: control(TESTIDS.pileTreasures).getAttribute("aria-label"),
+    received: container.querySelector('[aria-label="珍宝"]')!.textContent.includes(treasure.name),
+    stamped: container.querySelector(`[data-testid="${TESTIDS.fxSeal("得")}"]`) !== null,
+    sounds: sounds.filter((sound) => sound === "cashTransfer").length,
+  });
+  const before = shown();
+  authority.submitCommand({ type: "rollAndMove" });
+  const march = [...authority.gameEvents];
+  authority.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: treasure.id },
+  });
+  await deliver([...march, ...authority.gameEvents]);
+  expect(controller.seatView.snapshot.players[1].cash).toBe(5170);
+  expect(shown()).toEqual(before);
+  await act(async () => nextFrame());
+  for (let step = 1; step <= 6; step++) {
+    await clock.advance(MARCH.maxSegMs);
+    expect(shown()).toEqual(before);
+  }
+  const coin = control(TESTIDS.cashFly(0));
+  await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+  expect(shown()).toEqual({
+    cash: ["5170", "6480"],
+    changes: ["+100 两", "−100 两"],
+    count: "珍宝，1 件",
+    received: true,
+    stamped: true,
+    sounds: 1,
+  });
+  await click(TESTIDS.pileBroadcast);
+  expect(container.textContent).toContain("珍宝成交");
+});
+
+it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达不冲掉下一笔", async () => {
+  const authority = playingAuthority(1, ["蜀", "魏", "晋", "青"]);
+  const seal = createTreasureDeck().find((item) => item.name === "传国玉玺")!;
+  const other = authority.players[0].treasures[0];
+  giveTreasure(authority, 0, [seal, other]);
+  setCash(authority, 0, 5270);
+  setCash(authority, 1, 1160);
+  grantProperty(authority, 0, "prop-changan", 1);
+  grantProperty(authority, 1, "prop-xiapi", 1);
+  armPhase(authority, { activeIndex: 1, turnPhase: "Roll" });
+  placePlayer(authority, 1, authority.tileIndexOfProperty("prop-changan") - 1);
+  placePlayer(authority, 2, authority.players[0].capitalIndex - 1);
+  pinDice(authority, "march", [1, 1]);
+  authority.submitCommand({ type: "rollAndMove" });
+  authority.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "premium", treasureId: seal.id },
+  });
+  expect(authority.turnPhase).toBe("AwaitingBankruptcySettle");
+  const { deliver, sounds, clock } = await mountSettlement(authority);
+  await click(TESTIDS.topbarOverview);
+  authority.submitCommand({
+    type: "confirmBankruptcySettle",
+    assets: [{ kind: "property", id: "prop-xiapi" }],
+  });
+  await deliver(authority.gameEvents);
+  const balances = () => [1, 0].map((seat) => control(TESTIDS.warlordsCash(seat)).textContent);
+  expect(balances()).toEqual(["2660", "5270"]);
+  authority.submitCommand({ type: "useJinnang", cardId: null });
+  const events = [...authority.gameEvents];
+  authority.submitCommand({ type: "rollAndMove" });
+  events.push(...authority.gameEvents);
+  authority.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: other.id },
+  });
+  await deliver([...events, ...authority.gameEvents]);
+  const deals = () => container.textContent.match(/珍宝成交/g)?.length;
+  expect(balances()).toEqual(["2660", "5270"]);
+  expect(control(TESTIDS.warlordsGems(0)).textContent).toBe("1");
+  expect(container.textContent).not.toContain("珍宝成交");
+  const arrive = () =>
+    act(async () =>
+      control(TESTIDS.cashFly(0)).dispatchEvent(new Event("animationend", { bubbles: true })),
+    );
+  const first = useFxStore.getState().cashFlies.find((fly) => fly.amount === 2600)!.onArrival!;
+  await arrive();
+  expect(balances()).toEqual(["60", "7870"]);
+  expect(deals()).toBe(1);
+  expect(container.textContent).toContain(seal.name);
+  await act(async () => nextFrame());
+  await clock.advance(MARCH.maxSegMs);
+  await act(async () => first());
+  expect(balances()).toEqual(["60", "7870"]);
+  await arrive();
+  expect(balances()).toEqual(["60", "7970"]);
+  expect(deals()).toBe(2);
+  expect(sounds.filter((sound) => sound === "cashTransfer")).toHaveLength(2);
 });
 
 it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征", "访客查阅", "减少动态效果"])(

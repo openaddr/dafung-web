@@ -29,6 +29,7 @@ import { LiveDuel } from "./DuelReceipts";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { visibleWarReport } from "@app/fx/recent-broadcast";
+import { visibleTradePlayers } from "@app/fx/settlement-reading";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { marchInspectionOf, type ArrivalContext } from "@app/fx/presentation";
@@ -195,7 +196,15 @@ function GameScreenLive({
   }, [seatBoard, inspectionSeat, inspectionTile]);
   // 挂载时已入座;座位缺位表示快照与座位表不一致,直取使接线错误暴露。
   const selfPlayer = players[selfSeat];
-  const { warlords, hand } = useMemo(() => readSeatDetails(players, selfSeat), [players, selfSeat]);
+  const { warlords: publicSeats, hand } = useMemo(
+    () => readSeatDetails(players, selfSeat),
+    [players, selfSeat],
+  );
+  const playback = useFxStore((s) => s.strike);
+  const warlords = useMemo(
+    () => visibleTradePlayers(publicSeats, playback),
+    [publicSeats, playback],
+  );
   const pendingDraws = usePendingMarchDraws(selfPlayer.id);
   const visibleHand = useMemo(
     () => (pendingDraws === 0 ? hand : hand.slice(0, -pendingDraws)),
@@ -410,7 +419,6 @@ function GameScreenLive({
       ? entries.filter(({ offset }) => snapshot.log[offset].category !== "victory")
       : entries;
   }, [snapshot.log, snapshot.logCount, winnerPending]);
-  const playback = useFxStore((s) => s.strike);
   const progress = useFxStore((s) => s.progress);
   const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
   // 权威手牌和决策始终取最新副本。席位格与读屏只提前交还需要即时操作的本席。
@@ -1443,7 +1451,7 @@ function GameScreenLive({
               <div hidden={panelOccupied}>
                 <PileButtons
                   inert={peeking || quickLook !== null}
-                  player={selfPlayer}
+                  player={warlords[selfSeat]}
                   handCount={visibleHand.length}
                   handReady={handReady}
                   skillReady={jinnang?.skillReady === true}
@@ -1536,7 +1544,7 @@ function GameScreenLive({
               <Tabs.Panel value="treasures" keepMounted>
                 <TreasurePanel
                   key={selfSeat}
-                  treasures={selfPlayer.treasures}
+                  treasures={warlords[selfSeat].treasures}
                   hidden={resourcePanelsHidden || resourceTab !== "treasures"}
                   inert={peeking}
                 />

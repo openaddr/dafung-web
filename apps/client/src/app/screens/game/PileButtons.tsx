@@ -10,7 +10,7 @@ export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 
 interface PileButtonsProps {
   inert: boolean;
-  player: SnapshotPlayer;
+  player: Pick<SnapshotPlayer, "treasures" | "heldSkills">;
   handCount: number;
   handReady: boolean;
   skillReady: boolean;

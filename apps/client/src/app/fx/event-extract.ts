@@ -261,7 +261,7 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
 /** 窃取和交割都先派得宝。同一批有多次转手时，只把转移前最近一次得宝标为转手。 */
 export function treasureTransfers(events: readonly GameEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
-  const transferredGains = new Set<GameEvent>();
+  const transferredGains = new Map<GameEvent, "treasureStolen" | "treasureTraded">();
   const trades = new Map<GameEvent, SeatTreasure>();
   for (const event of events) {
     if (event.kind === "treasureGained") {
@@ -274,7 +274,7 @@ export function treasureTransfers(events: readonly GameEvent[]) {
     const gain = latestGains.get(key);
     if (gain !== undefined) {
       if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
-      transferredGains.add(gain);
+      transferredGains.set(gain, event.kind);
       latestGains.delete(key);
     }
   }
@@ -422,25 +422,17 @@ type BatchState = SeatPresentationState & {
   previousPlayers?: SeatPresentationState["players"] | null;
 };
 
-/** 只沿公开收支移动余额。横征按首笔实扣前的读数遮住本组变化，绝不按人数推算。 */
-function levyPayment(
+/** 只沿公开收支移动余额。清算交割前已变卖的资产计入付款前余额。 */
+function balancesBefore(
   state: BatchState,
   events: readonly GameEvent[],
   start: number,
-  end: number,
-  sellerChanges: readonly SellerCash[],
-  aim?: CardAim,
-): LevyPayment {
+  seats: Iterable<number>,
+) {
   const before = state.previousPlayers;
   const players = before == null ? state.players : before;
   const balances = new Map<number, number>();
-  const amounts = new Map<number, number>();
-  for (const event of events.slice(start, end + 1)) {
-    if (event.kind !== "cashChanged" || event.delta === 0) continue;
-    const seat = eventSeat(players, event);
-    balances.set(seat, players[seat].cash);
-    amounts.set(seat, (amounts.get(seat) ?? 0) + event.delta);
-  }
+  for (const seat of seats) balances.set(seat, players[seat].cash);
   // 权威批从批首顺推。只有批末公开资料的首份摘要从尾部扣回尚未揭晓的变化。
   const changes = before == null ? events.slice(start).reverse() : events.slice(0, start);
   const add = (seat: number, delta: number) => {
@@ -457,14 +449,38 @@ function levyPayment(
       add(event.sellerSeat, event.price);
     }
     if (event.kind === "bankruptcySettled" || event.kind === "bankruptcySwept") {
-      if (before == null) throw new Error("横征接清算缺少批首余额");
       const seat = eventSeat(players, event);
+      if (before == null) {
+        // 倒查时，付给城主的清偿已由 treasureTraded 扣回，只有银行债单独还原。
+        if (event.kind === "bankruptcySwept") throw new Error("破产扫账缺少批首余额");
+        if (event.creditor === null) add(seat, -event.amountPaid);
+        continue;
+      }
       if (balances.has(seat))
         balances.set(seat, event.kind === "bankruptcySettled" ? event.cashAfter : 0);
       if (event.creditor && balances.has(event.creditor.seat))
         balances.set(event.creditor.seat, event.creditor.cashAfter);
     }
   }
+  return balances;
+}
+
+/** 横征按首笔实扣前的读数遮住本组变化，绝不按人数推算。 */
+function levyPayment(
+  state: BatchState,
+  events: readonly GameEvent[],
+  start: number,
+  end: number,
+  sellerChanges: readonly SellerCash[],
+  aim?: CardAim,
+): LevyPayment {
+  const amounts = new Map<number, number>();
+  for (const event of events.slice(start, end + 1)) {
+    if (event.kind !== "cashChanged" || event.delta === 0) continue;
+    const seat = eventSeat(state.players, event);
+    amounts.set(seat, (amounts.get(seat) ?? 0) + event.delta);
+  }
+  const balances = balancesBefore(state, events, start, amounts.keys());
   const first = events[start];
   return { kind: "levy", turn: first.turn, first, balances, changes: amounts, aim, sellerChanges };
 }
@@ -1075,7 +1091,8 @@ export function extractBatchEvents(
       }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
-        const transfer = transfers.transferredGains.has(ev);
+        const transfer = transfers.transferredGains.get(ev);
+        if (transfer === "treasureTraded") break;
         const seal = sealEvent(tokens[seat].position, "得", "gold", transfer ? null : "stamp");
         if (!transfer) gainSeal = seal;
         events_.push(seal);
@@ -1087,12 +1104,15 @@ export function extractBatchEvents(
         if (!Number.isSafeInteger(ev.sellerCashAfter) || ev.sellerCashAfter < ev.price)
           throw new Error(`珍宝交割卖家余额无效：${ev.treasureId}`);
         sellerBalances.set(ev.sellerSeat, ev.sellerCashAfter);
+        const buyerCashBefore = balancesBefore(state, events, i, [ev.buyerSeat]).get(ev.buyerSeat)!;
         recordTreasureTrade(cursors.citySettlement, ev, treasure);
         // 交易发生在访客停驻的城，城主本人的棋子可能远在别处。
+        const tileIndex = tokens[ev.buyerSeat].position;
         events_.push(
-          cashMotion(state, ev.sellerSeat, tokens[ev.buyerSeat].position, ev.price, false, {
+          cashMotion(state, ev.sellerSeat, tileIndex, ev.price, false, {
             event: "cashTransfer",
-            sellerCash: [ev],
+            gainSeal: { tileIndex, char: "得", tone: "gold" },
+            sellerCash: [{ ...ev, payment: ev, treasure, buyerCashBefore }],
           }),
         );
         break;
