@@ -42,6 +42,7 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    webView.setBackgroundColor(getColor(R.color.launch_background))
     SafeArea(webView, this).attach()
   }
 

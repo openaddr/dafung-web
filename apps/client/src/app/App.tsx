@@ -87,16 +87,18 @@ export function App() {
   const hintLevel = useGameStore((s) => s.hintLevel);
 
   useLayoutEffect(() => {
+    // 画面与全屏纹理同次提交，不在交接后再切换纹理。
+    document.body.dataset.screen = shownScreen;
     getAudio().stop("all");
   }, [shownScreen]);
 
-  // R3-B15(#87):当前屏显式挂到 body[data-screen],app.css 的宣纸纹理据此分场景取浓度
-  // (菜单屏 0.45 纸感主角 / 对局屏 0.36 纹理退后让格线清晰)。
-  // 五屏逐一写入、无缺省分支;首帧前 body 无该属性,CSS 基准值即菜单屏浓度,
-  // 与 store 初始屏 setup 一致,无闪变。
-  useEffect(() => {
-    document.body.dataset.screen = shownScreen;
-  }, [shownScreen]);
+  // 布局提交只代表棋盘和触区交给 WebView。上屏与首触还要对照系统合成和输入。
+  useLayoutEffect(() => {
+    if (gameId === undefined) return;
+    const marker = preparing ? "df.map.preparing" : "df.map.layout";
+    performance.clearMarks(marker);
+    performance.mark(marker);
+  }, [gameId, preparing]);
 
   // 正式开局:加载地图 → 构造单机控制器(进程内房间编排,#398:引擎在房间 startGame
   // 同步段建好并驱动 bot 选都到轮到人类,不再有本地 beginCapitalSelection/aiSetupStep 直驱)→
@@ -177,6 +179,11 @@ export function App() {
     if (selectedMapId === null || (screen !== "solo-setup" && screen !== "lobby")) return;
     void getMapSource()
       .loadMapData(selectedMapId)
+      .then(async ({ tiles }) => {
+        if (navigator.webdriver) return;
+        const { prepareBoardArt } = await import("@app/components/board/board-raster");
+        await prepareBoardArt(tiles);
+      })
       .catch((error: Error) => {
         console.warn("地图预热失败", error);
       });

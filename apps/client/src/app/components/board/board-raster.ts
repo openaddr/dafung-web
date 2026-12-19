@@ -5,6 +5,7 @@ import { paintRoads } from "./StaticLayers";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const sceneImages = new Map<string, Promise<string>>();
+const terrains = new WeakMap<Document, Promise<HTMLImageElement>>();
 
 async function inlineImage(url: string): Promise<string> {
   const response = await fetch(url);
@@ -49,30 +50,44 @@ async function rasterize(xml: string, width: number, height: number) {
   }
 }
 
-// 被序列化的 SVG 只能读取内嵌图片，建筑图册按路径共用一次加载。
+// 被序列化的 SVG 只能读取内嵌图片。准备页和城楼首次合成都取同一份内嵌图册。
+function sceneImage(href: string) {
+  let data = sceneImages.get(href);
+  if (data === undefined) {
+    data = inlineImage(href).catch((error) => {
+      sceneImages.delete(href);
+      throw error;
+    });
+    sceneImages.set(href, data);
+  }
+  return data;
+}
+
 async function inlineRasterImages(source: SVGSVGElement) {
   await Promise.all(
     Array.from(source.querySelectorAll("image, feImage"), async (element) => {
       const href = element.getAttribute("href");
       if (href === null) throw new Error("棋盘图稿缺少素材路径");
-      let data = sceneImages.get(href);
-      if (data === undefined) {
-        data = inlineImage(href).catch((error) => {
-          sceneImages.delete(href);
-          throw error;
-        });
-        sceneImages.set(href, data);
-      }
-      element.setAttribute("href", await data);
+      element.setAttribute("href", await sceneImage(href));
     }),
   );
 }
 
-export async function decodeTerrain() {
+export function decodeTerrain() {
+  const page = document;
+  const cached = terrains.get(page);
+  if (cached) return cached;
   const image = new Image();
   image.src = CITY_ART_URLS.terrain;
-  await image.decode();
-  return image;
+  const loading = image.decode().then(
+    () => image,
+    (error) => {
+      terrains.delete(page);
+      throw error;
+    },
+  );
+  terrains.set(page, loading);
+  return loading;
 }
 
 // 四档和各席色最多 36 种，与城名、等级、取景和设备像素比无关。
@@ -113,13 +128,26 @@ async function rasterizeBuilding(source: SVGSVGElement) {
 }
 
 /** 读数在输入层按设备像素绘制。首画仍等城名与序号字形，避免换字族闪动。 */
-export async function loadBoardFonts(cities: readonly CityScene[]) {
+export function loadBoardFonts(cities: readonly CityScene[]) {
+  return loadCityNames(cities.map(({ tile }) => tile.name).join(""));
+}
+
+async function loadCityNames(names: string) {
   const family = getComputedStyle(document.documentElement).getPropertyValue("--font-deco").trim();
   if (!family) throw new Error("城池缺少字族 --font-deco");
-  await document.fonts.load(
-    "22px " + family,
-    cities.map((city) => city.tile.name).join("") + "壹贰叁",
-  );
+  await document.fonts.load("22px " + family, names + "壹贰叁");
+}
+
+/** 选图时只准备公开资源。城况、取景与可交互的候选仍取开局后的真实布局。 */
+export async function prepareBoardArt(tiles: readonly { name: string }[]) {
+  const start = performance.now();
+  await Promise.all([
+    decodeTerrain(),
+    sceneImage(CITY_ART_URLS.buildings),
+    sceneImage(CITY_ART_URLS.roof),
+    loadCityNames(tiles.map(({ name }) => name).join("")),
+  ]);
+  performance.measure("df.map.prepareArt", { start });
 }
 
 export async function rasterizeCity(

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { skillById } from "@dafung/core/engine/skills";
-import { warmupCardImages } from "@app/warmup";
+import { prepareManualCover, warmupCardImages } from "@app/warmup";
 import { useGameStore } from "@app/store/gameStore";
 import { MATCH_CARD_ART_ATLAS } from "@app/components/card/jinnang-art";
 import { cardPaints, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -12,16 +12,36 @@ import { cardPaints, ensureHappyDom, releaseHappyDom } from "./happy-dom-registe
 beforeEach(ensureHappyDom);
 afterEach(releaseHappyDom);
 
+it("冷启首触进手册时，首张技能画心已可绘制，无须等对局代码或空闲帧", async () => {
+  using _image = spyOn(Image.prototype, "decode").mockResolvedValue(undefined);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await prepareManualCover();
+    act(() => root.render(<MatchSkillCardFace skill={skillById("huogong")} />));
+    const first = host.querySelector("canvas")!;
+    expect(cardPaints.get(first)?.image.getAttribute("src")).toBe("/assets/skills/huogong.webp");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
 it("锦囊换架、亮牌和画布恢复直接取已解码的图集格，未完成的牌共用预热请求", async () => {
+  Object.defineProperty(window, "requestIdleCallback", { value: (run: () => void) => run() });
   const requests = new Map<string, HTMLImageElement>();
   const shotUrl = "/assets/jinnang/stone-shot.webp";
   const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
   using _image = spyOn(Image.prototype, "decode").mockImplementation(async function (
     this: HTMLImageElement,
   ) {
     const url = this.getAttribute("src")!;
     if (!requests.has(url)) requests.set(url, this);
-    if (url === shotUrl) return pending.promise;
+    if (url === shotUrl) {
+      started.resolve();
+      return pending.promise;
+    }
     if (url === MATCH_CARD_ART_ATLAS) {
       Object.defineProperties(this, {
         naturalWidth: { value: 1100 },
@@ -33,9 +53,12 @@ it("锦囊换架、亮牌和画布恢复直接取已解码的图集格，未完�
   const root = createRoot(host);
   const warming = warmupCardImages();
   try {
+    await started.promise;
     const atlas = requests.get(MATCH_CARD_ART_ATLAS);
     const stone = requests.get(shotUrl);
     expect(atlas !== undefined && stone !== undefined).toBe(true);
+    // 首批未消化前，后面的珍宝不能一起挤进解码队列。
+    expect(requests.has("/assets/treasures/v27-edict.webp")).toBe(false);
     await act(async () => root.render(<MatchJinnangCardFace cardId="火烧连营" />));
     act(() => root.render(null));
     act(() =>
@@ -58,6 +81,7 @@ it("锦囊换架、亮牌和画布恢复直接取已解码的图集格，未完�
     expect(cardPaints.has(shot)).toBe(false);
     pending.resolve();
     await warming;
+    expect(requests.has("/assets/treasures/v27-edict.webp")).toBe(true);
     expect(cardPaints.get(shot)?.image === stone).toBe(true);
   } finally {
     pending.resolve();

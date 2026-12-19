@@ -22,6 +22,7 @@ import {
   type BoardLayout,
 } from "@app/components/board/board-viewport";
 import { CITY_ART_CELL, CITY_ART_URLS } from "@app/components/board/city-art";
+import { prepareBoardArt } from "@app/components/board/board-raster";
 import {
   CITY_ART_BOX,
   TILE_SCALE,
@@ -705,6 +706,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
   try {
     using thumbs = observeResize(".city-ledger-thumb");
+    // 准备页先解码底图，起兵时直接用这一张。
+    await prepareBoardArt(map.tiles);
     act(() =>
       root.render(
         <>
