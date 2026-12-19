@@ -653,6 +653,124 @@ it("安卓选都从非候选快查退到原草选，连退只撤草选、请求�
   expect(controller.seatView.snapshot.players[0].capitalIndex).toBe(-1);
 });
 
+const touch = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 7 };
+
+function point(at: Element, type: string, clientX = 750, clientY = 54) {
+  act(() => {
+    at.dispatchEvent(
+      new PointerEvent(type, { ...touch, clientX, clientY, detail: type === "click" ? 1 : 0 }),
+    );
+  });
+}
+
+it("关中首按结束出牌和不取，WebView 未派发 click 也各只发一笔命令", async () => {
+  const { engine, plant, writeEngine } = startGame([
+    { kind: "giveJinnang", seat: 0, cards: ["急行令"] },
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "pinDice", channel: "march", values: [1] },
+  ]);
+  const [start, landing] = unownedRoute(engine, 2);
+  plant({ kind: "placePlayer", seat: 0, position: start.index });
+  const pass = docQ(TESTIDS.actionbarPass)!;
+  using hit = spyOn(document, "elementFromPoint").mockReturnValue(pass);
+  using commands = spyOn(engine, "submitCommand");
+  point(pass, "pointerdown");
+  await clock.advance(756, { stalled: true });
+  expect(commands).not.toHaveBeenCalled();
+  point(pass, "pointerup");
+  expect(engine.turnPhase).toBe("Roll");
+  writeEngine((e) => e.submitCommand({ type: "rollAndMove" }));
+  const skip = docQ(TESTIDS.actionButton("skip"))!;
+  hit.mockReturnValue(skip);
+  point(skip, "pointerdown", 665, 358);
+  point(skip, "pointerup", 665, 358);
+  await settle();
+  expect(engine.activeIndex).toBe(1);
+  expect(engine.findOwner(landing.propertyId)).toBeNull();
+  expect(commands.mock.calls.map(([cmd]) => cmd.type)).toEqual([
+    "useJinnang",
+    "rollAndMove",
+    "endDecision",
+  ]);
+});
+
+it("首按滑出、失焦、遮挡、取消或换代不提交，尾击不穿透，仍可无触点激活", async () => {
+  const { engine, plant } = startGame([
+    { kind: "giveJinnang", seat: 0, cards: ["急行令"] },
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+  ]);
+  const pass = docQ(TESTIDS.actionbarPass)!;
+  using hit = spyOn(document, "elementFromPoint").mockReturnValue(pass);
+  for (const interrupt of [
+    "pointercancel",
+    "lostpointercapture",
+    "slide",
+    "outside",
+    "blur",
+    "cover",
+  ]) {
+    point(pass, "pointerdown");
+    if (interrupt === "slide") point(pass, "pointermove", 723);
+    else if (interrupt === "outside") {
+      hit.mockReturnValueOnce(document.body);
+      point(pass, "pointermove", 748);
+    } else if (interrupt === "blur") window.dispatchEvent(new Event("blur"));
+    else if (interrupt === "cover") hit.mockReturnValueOnce(document.body);
+    else point(pass, interrupt);
+    point(pass, "pointerup");
+    point(pass, "click");
+    expect(engine.turnPhase, interrupt).toBe("AwaitingJinnang");
+  }
+  point(pass, "pointerdown");
+  plant({ kind: "armPhase", activeIndex: 0, turnPhase: "Roll" });
+  plant({ kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  const fresh = docQ(TESTIDS.actionbarPass)!;
+  hit.mockReturnValue(fresh);
+  point(fresh, "pointerup");
+  act(() => {
+    fresh.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  expect(engine.turnPhase).toBe("AwaitingJinnang");
+  click(fresh);
+  expect(engine.turnPhase).toBe("Roll");
+  await settle();
+});
+
+it("首按锦囊和连切四签只认当前触点，迟到的兼容点击不切回旧签", async () => {
+  const { el } = startGame([{ kind: "armPhase", activeIndex: 0, turnPhase: "Roll" }]);
+  using hit = spyOn(document, "elementFromPoint");
+  const hand = docQ(TESTIDS.jinnangToggle)!;
+  const broadcast = docQ(TESTIDS.pileBroadcast)!;
+  expect(broadcast.getAttribute("aria-selected")).toBe("true");
+  let previous = broadcast;
+  for (const tab of [
+    hand,
+    hand,
+    docQ(TESTIDS.pileTreasures)!,
+    docQ(TESTIDS.pileSkills)!,
+    broadcast,
+  ]) {
+    const target = tab === broadcast ? tab : tab.querySelector("span")!;
+    hit.mockReturnValue(target);
+    point(target, "pointerdown");
+    point(target, "pointerup");
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    point(previous, "click");
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    previous = tab;
+  }
+  // 查城接管后回到同一个可用页签，不得续接上个窗口的触点。
+  hit.mockReturnValue(hand);
+  point(hand, "pointerdown");
+  click(el.querySelector(TESTIDS.city(1))!);
+  click(docQ(T.scrollClose)!);
+  point(hand, "pointerup");
+  expect(broadcast.getAttribute("aria-selected")).toBe("true");
+  click(hand);
+  expect(hand.getAttribute("aria-selected")).toBe("true");
+  await settle();
+});
+
 it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉择后经单机房间扣款进驻", async () => {
   using back = androidBack();
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");

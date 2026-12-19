@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 
 const PRESS_MOVE_SLOP_PX = 10;
 
@@ -15,15 +15,15 @@ export function useLongPress() {
   const contact = useRef<Contact | null>(null);
   const consumed = useRef<Contact | null>(null);
 
-  const release = () => {
+  const release = useCallback(() => {
     contact.current?.target.removeAttribute("data-pressing");
     contact.current = null;
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
     }
-  };
-  useEffect(() => release, []);
+  }, []);
+  useEffect(() => release, [release]);
 
   const move = (e: PointerEvent) => {
     const down = contact.current;
@@ -35,6 +35,7 @@ export function useLongPress() {
   };
 
   return {
+    release,
     armed: () => timer.current !== null,
     start(e: PointerEvent, onFire?: () => void, ms = 500) {
       if (!e.isPrimary) return;
@@ -53,10 +54,12 @@ export function useLongPress() {
     },
     move,
     end(e: PointerEvent) {
-      if (e.pointerId !== contact.current?.pointerId) return;
+      const down = contact.current;
+      if (down === null || e.pointerId !== down.pointerId) return false;
       if (e.type === "pointerup") move(e);
       else consumed.current = contact.current;
       release();
+      return consumed.current !== down && e.currentTarget === down.target;
     },
     consumeClick(e: MouseEvent) {
       const down = consumed.current;

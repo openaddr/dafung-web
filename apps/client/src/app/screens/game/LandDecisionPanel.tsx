@@ -7,7 +7,7 @@ import {
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
-import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -41,6 +41,7 @@ export function LandDecisionPanel(props: LandDecisionPanelProps) {
 }
 
 function LandDecisionContent({
+  point,
   decision: { landing, options },
   seatBoard,
   actor,
@@ -62,8 +63,7 @@ function LandDecisionContent({
   }
   const buying = landing.kind === "PropertyAvailable";
   const command = buying ? "buyProperty" : "upgradeProperty";
-  const confirmPress = useTapOrLongPress({ onTap: () => onChoose(command) });
-  const skipPress = useTapOrLongPress({ onTap: () => onChoose("endDecision") });
+  const touch = useButtonTouch(interactive && !peek.hidden ? point : null);
   const apply = options.find((option) => option.command === command);
   const skip = options.find((option) => option.command === "endDecision");
   if (apply === undefined || skip === undefined) throw new Error("城池抉择：缺少权威选项");
@@ -115,7 +115,8 @@ function LandDecisionContent({
           className="note-btn"
           data-testid={TESTIDS.actionButton("skip")}
           disabled={!interactive || !skip.available}
-          {...skipPress}
+          {...touch}
+          onClick={() => onChoose("endDecision")}
         >
           {skip.label}
         </Button>
@@ -124,7 +125,8 @@ function LandDecisionContent({
           className="ink-btn"
           data-testid={TESTIDS.actionButton(buying ? "buy" : "upgrade")}
           disabled={!interactive || !apply.available}
-          {...confirmPress}
+          {...touch}
+          onClick={() => onChoose(command)}
         >
           {apply.label}
         </Button>
