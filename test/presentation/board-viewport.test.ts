@@ -130,7 +130,12 @@ it("缺口换边后两图各城可独立点按，首末城和三字城名落在�
             ).toEqual([i]);
         }
         const next = centers[(i + 1) % centers.length];
-        expect(tilesAt((center.x + next.x) / 2, (center.y + next.y) / 2)).toEqual([]);
+        // 驿道中点向任一城偏 1 个屏幕像素，依然是空白。
+        for (const offset of [-1, 0, 1]) {
+          const dx = (Math.sign(next.x - center.x) * offset) / viewport.scale;
+          const dy = (Math.sign(next.y - center.y) * offset) / viewport.scale;
+          expect(tilesAt((center.x + next.x) / 2 + dx, (center.y + next.y) / 2 + dy)).toEqual([]);
+        }
         for (const other of targets.slice(i + 1)) {
           expect(
             hit.x + hit.width < other.x ||

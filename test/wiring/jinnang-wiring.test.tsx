@@ -811,6 +811,36 @@ it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", a
   expect(snap().players[0].jinnangHand).toEqual(["军情密探"]);
 });
 
+it("投石出牌前可查城，等待目标回执时快点不误开快查，回执后只改选合法城", () => {
+  const { el, engine, completeCommand } = startGame((e) => {
+    // 三座敌都再加十四座普通敌城。
+    const free = e.board.tiles.filter((tile) => e.findOwner(tile.propertyId) === null);
+    for (const tile of free.slice(0, 14)) grantProperty(e, 1, tile.propertyId, 1);
+    giveJinnang(e, 0, ["投石"]);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  }, true);
+  const tile = engine.players[1].capitalIndex;
+  const city = () => el.querySelector(TESTIDS.city(tile))!;
+  const cash = engine.players[0].cash;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  click(city());
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).not.toBeNull();
+  click(q(el, SCROLL_TESTIDS.scrollClose)!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(city());
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll) === null).toBe(true);
+  completeCommand();
+  expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(17);
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny) === null).toBe(true);
+  click(city());
+  expect(useGameStore.getState().seatView!.jinnang!.targets!.selected).toEqual([tile]);
+  click(q(el, TESTIDS.actionbarCancel)!);
+  completeCommand();
+  expect(engine.players[0].jinnangHand).toEqual(["投石"]);
+  expect(engine.players[0].cash).toBe(cash);
+});
+
 it("连续快查两座城，一次返回原锦囊和右栏滚动位置", () => {
   const { el } = startGame((e) => {
     giveJinnang(e, 0, ["火烧连营", "军情密探"]);

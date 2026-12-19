@@ -834,6 +834,23 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     act(() => renderBoard(shielded));
     expect(cityTarget.textContent).not.toContain("30");
     expect(visiblePaints).toBe(1);
+    // 撤销目标时旧火烧框不能留在底图，连同防盾读数一起撤下，期间无需解码新贴图。
+    const beforeDraft = cityDecodes.length;
+    act(() =>
+      renderBoard({
+        ...exact,
+        state: { ...exact.state, isCityTarget: true, isCityPicked: true, firePreview: "own" },
+      }),
+    );
+    await act(async () => {
+      runFrames();
+      await Bun.sleep(0);
+    });
+    expect(cityTarget.textContent).toContain("30＋6");
+    act(() => renderBoard(shielded));
+    expect(cityTarget.hasAttribute("data-city-fire")).toBe(false);
+    expect(cityTarget.textContent).not.toContain("30");
+    expect(cityDecodes).toHaveLength(beforeDraft);
     // 只增减护盾时同步切换读数，不再栅格化整座城池。
     act(() => renderBoard(citySceneOf(beforeFortify), beforeFortify));
     await act(async () => {
@@ -1024,6 +1041,26 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
     expect(openings).toEqual([1, 0]);
+    // 三键横屏实录的城格边界。即使 WebView 把空隙按下后的 click 派给邻城，也不能开快查。
+    const tap = (index: number, bounds: DOMRect, clientX: number, clientY: number) => {
+      const hit = deck.querySelector(TESTIDS.city(index))!.querySelector("rect")!;
+      using _bounds = spyOn(hit, "getBoundingClientRect").mockReturnValue(bounds);
+      const touch = { bubbles: true, pointerId: 1, isPrimary: true, clientX, clientY };
+      hit.dispatchEvent(new PointerEvent("pointerdown", touch));
+      hit.dispatchEvent(new PointerEvent("pointerup", touch));
+      hit.dispatchEvent(new MouseEvent("click", { ...touch, detail: 1 }));
+    };
+    const liangzhou = new DOMRect(111.15, 43.1, 65.73, 79.93);
+    const xianyang = new DOMRect(185.05, 43.1, 65.73, 79.93);
+    const wide = new DOMRect(187.32, 40.99, 66.58, 80.96);
+    tap(0, liangzhou, 180, 82);
+    tap(1, xianyang, 181, 82);
+    tap(1, wide, 183, 80);
+    tap(1, wide, 183, 118);
+    expect(openings).toEqual([1, 0]);
+    tap(0, liangzhou, 176, 82);
+    tap(1, xianyang, 186, 82);
+    expect(openings).toEqual([1, 0, 0, 1]);
     expect(firstPaintReports).toStrictEqual([undefined]);
   } finally {
     act(() => root.unmount());

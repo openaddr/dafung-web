@@ -12,7 +12,7 @@ import { BoardHost } from "./boardHost";
 import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene";
 import { TokenLayer, type PawnAction, type PawnTargets } from "./TokenLayer";
 import { CityGroupPicker } from "./CityGroupPicker";
-import { strikeFrames, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
+import { strikeFrames, strikePlaque, tokenAnchorOf, type StrikeFrame } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchStartTile } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
@@ -292,6 +292,17 @@ export const BoardView = memo(function BoardView({
   ]);
 
   const viewport = layout.projection?.viewport;
+  // 只在本席攻城草选时指向实际指定格。即便火烧范围全免伤，指定格也不变。
+  const draftLine =
+    cityPickedTileIndex != null && cityReadoutTiles !== undefined
+      ? {
+          from: tokenAnchorOf(
+            seatBoard.seats,
+            seatBoard.seats.findIndex(({ id }) => id === viewSeat),
+          ),
+          to: { tileIndex: cityPickedTileIndex },
+        }
+      : undefined;
   const pawnAction = useMemo<PawnAction | undefined>(
     () =>
       pawnTargets ??
@@ -352,7 +363,13 @@ export const BoardView = memo(function BoardView({
       {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
           世界坐标直铺,随宿主矩阵跟随。D1 注释沿革:曾直画进 SVG(坐标系与棋盘一致,
           恒总览取景不脱锚)——HTML 宿主矩阵同步承接同一保证。 */}
-      <BoardFxLayer board={board} layout={layout} cities={cities} fireTiles={fireTiles} />
+      <BoardFxLayer
+        board={board}
+        layout={layout}
+        cities={cities}
+        fireTiles={fireTiles}
+        draftLine={draftLine}
+      />
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
         centers={layout.centers}

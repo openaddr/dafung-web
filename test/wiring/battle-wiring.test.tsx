@@ -410,6 +410,7 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   click(card());
   expect(card().getAttribute("aria-pressed")).toBe("true");
   expect(city()).toContain("魏持有，1 级，防御 40／40");
+  expect(el.querySelectorAll(".strike-receipt")).toHaveLength(0);
   expect(cash()).toBe(paid);
   await clock.advance(CITY_STRIKE.card(false));
   expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);

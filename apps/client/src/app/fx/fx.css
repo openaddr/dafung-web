@@ -215,6 +215,7 @@
   stroke-width: var(--fx-jline-feather-stroke);
   stroke-miterlimit: var(--fx-line-miter-limit);
 }
+.fx-jline-preview line,
 .fx-jline-pending line {
   stroke-dasharray: 34 36;
 }
@@ -241,7 +242,8 @@
   opacity: 0.66;
 }
 /* 目标选择优先，原牌读数照常保留。 */
-.bv-stack:has([data-city-target], .bv-token-target) :is(.fx-jline, .fx-strike-ring) {
+.bv-stack:has([data-city-target], .bv-token-target)
+  :is(.fx-jline:not(.fx-jline-preview), .fx-strike-ring) {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {

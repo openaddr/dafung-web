@@ -20,7 +20,16 @@ interface CitySprite {
   bitmap: Promise<HTMLCanvasElement>;
 }
 
-// 城名、读数和候选印在输入层。火烧等非选都目标仍按实际选中状态绘制台基。
+// 选城草选随输入层即时增撤，不能烧进异步底图。选都候选、已公布的城况仍照常绘制。
+function cityBackground(city: CityScene): CityScene {
+  const { state } = city;
+  if (!state.isCityTarget || state.capitalCandidateOrder !== null) return city;
+  return {
+    ...city,
+    state: { ...state, isCityTarget: false, isCityPicked: false, firePreview: null },
+  };
+}
+
 function cityArtKey({ tier, state }: CityScene) {
   return [
     buildingAppearanceKey({ tier, ownerColorIndex: state.ownerColorIndex }),
@@ -109,10 +118,11 @@ export function CanvasBoard({
   const paintCities = useMemo(() => {
     // 仅底图变化才等待异步栅格化，纯读数和逐格定位可直接更新。
     const previous = previousPaintCities.current;
-    return previous.length === cities.length &&
-      previous.every((city, index) => samePaintInput(city, cities[index]))
+    const background = cities.map(cityBackground);
+    return previous.length === background.length &&
+      previous.every((city, index) => samePaintInput(city, background[index]))
       ? previous
-      : cities;
+      : background;
   }, [cities]);
   useLayoutEffect(() => {
     previousPaintCities.current = paintCities;

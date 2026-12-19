@@ -231,7 +231,18 @@ function GameScreenLive({
       ? decisionPoint
       : (scrollDecision?.decisionPoint ?? null);
   const act = useCallback(
-    (intent: SeatIntent) => controller.dispatchIntent(intent, decisionPoint),
+    (intent: SeatIntent) => {
+      const result = controller.dispatchIntent(intent, decisionPoint);
+      if (
+        result.status === "draft" &&
+        (intent.type === "selectCard" || intent.type === "selectSkill")
+      ) {
+        // 控制器已对齐上次城损，只撤去其回执，保留其他待归账的收支。
+        const { strike } = useFxStore.getState();
+        if (strike.frame?.aligned) useFxStore.setState({ strike: { ...strike, frame: null } });
+      }
+      return result;
+    },
     [controller, decisionPoint],
   );
   const [savedRack, setSavedRack] = useState<{
@@ -638,6 +649,8 @@ function GameScreenLive({
   const targets = waitForReaction ? null : draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
+  // 已提交选目标，等权威候选到达再接受新的城格手势，期间不切入快查。
+  const awaitingTargets = pending && seatView.jinnang?.confirmAction === "selectTargets";
   const seatTargeting = targets?.domain === "seat";
   const visibleLocatedSeat = !seatTargeting || peeking ? locatedSeat : undefined;
   const handleTileClick = useCallback(
@@ -1251,7 +1264,9 @@ function GameScreenLive({
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
-              !panelOccupied || (cityTargeting && !peeking) ? handleTileClick : undefined
+              !awaitingTargets && (!panelOccupied || (cityTargeting && !peeking))
+                ? handleTileClick
+                : undefined
             }
             cityTargetTiles={
               cityTargeting && !peeking
