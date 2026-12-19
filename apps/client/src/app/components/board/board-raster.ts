@@ -179,7 +179,7 @@ export function paintBoard(
   height: number,
   centers: CityCenters,
   cities: readonly CityScene[],
-  sprites: readonly CanvasImageSource[],
+  sprites: readonly (CanvasImageSource | null)[],
 ) {
   const context = canvasContext(canvas);
   if (canvas.width !== width) canvas.width = width;
@@ -202,10 +202,12 @@ export function paintBoard(
   const box = CITY_ART_BOX;
   const focused = cities.some(({ state }) => state.isCityTarget);
   for (const [index, city] of cities.entries()) {
+    const sprite = sprites[index];
+    if (sprite === null) continue; // 首次回无主的城在输入层直接显示图稿，旧屋面同拍移除。
     const center = centers[city.tile.index];
     context.globalAlpha = cityOpacity(city, focused);
     context.drawImage(
-      sprites[index],
+      sprite,
       center.x + box.x * TILE_SCALE,
       center.y + box.y * TILE_SCALE,
       box.w * TILE_SCALE,

@@ -1656,9 +1656,10 @@ describe("右栏珍宝交易", () => {
     ).toBe(2);
     expect(handles.snap().players[1].treasures).toEqual(visitor.treasures);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
-    expect(docQ(TESTIDS.treasureTradeWaiting) !== null).toBe(true);
+    expect(docQ(TESTIDS.treasureTradeWaiting)?.textContent).toContain(SMALL_HU.name);
+    expect(docQ(T.bankruptcyScroll)).toBeNull();
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(docQ(TESTIDS.treasureTradeWaiting) !== null).toBe(true);
+    expect(docQ(TESTIDS.treasureTradeWaiting)?.textContent).toContain(SMALL_HU.name);
     expect(handles.el.textContent).not.toContain("珍宝成交");
   });
 
@@ -1739,14 +1740,29 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     using back = androidBack();
     const propertyId = "prop-hanzhong";
     const [first, second] = TREASURE_DECK.filter(({ name }) => name === "胡饼");
-    const { plant, snap } = startGame([
-      { kind: "armPhase", activeIndex: 0 },
+    const seal = TREASURE_DECK.find(({ name }) => name === "传国玉玺")!;
+    const { plant, snap, writeEngine, engine } = startGame([
+      { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
+      { kind: "giveTreasure", seat: 1, treasures: [seal] },
       { kind: "grantProperty", seat: 0, propertyId, level: 2 },
       { kind: "setCash", seat: 0, cash: 460 },
       { kind: "giveTreasure", seat: 0, treasures: [first, second] },
-      { kind: "armDebt", amount: 2600, creditor: 1 },
+      { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
+      { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
     ]);
     const creditorCash = snap().players[1].cash;
+    writeEngine((engine) =>
+      engine.submitCommand({
+        type: "resolveTreasureOwner",
+        action: { type: "premium", treasureId: seal.id },
+      }),
+    );
+    const checkDebt = (label: string) => {
+      const text = docQ(label)?.textContent;
+      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "460", "2140"])
+        expect(text).toContain(value);
+    };
+    checkDebt(T.bankruptcyDebt);
     const progress = () => docQ(T.bankruptcyProgress)!.textContent;
     const confirm = () => docQ(T.bankruptcyConfirm) as HTMLButtonElement;
     click(docQ(T.bankruptcyAsset("property", propertyId))!);
@@ -1754,23 +1770,36 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(progress()).toContain("还差 40 两");
     click(assetTab("珍宝"));
     click(docQ(T.bankruptcyIncrease("hubing"))!);
-    expect(progress()).toContain("超出 60 两");
+    expect(progress()).toContain("清偿后余 60 两");
     expect(confirm().disabled).toBe(false);
     back.press();
     await settle();
+    checkDebt(TESTIDS.treasureTradeWaiting);
+    expect(snap().players[1].cash).toBe(creditorCash);
     plant({ kind: "giveTreasure", seat: 0, treasures: [second] });
     click(docQ(TESTIDS.modalRestore)!);
     await settle();
+    checkDebt(T.bankruptcyDebt);
     expect(confirm().disabled).toBe(true);
     expect(progress()).toContain("失效");
     expect(progress()).toContain("还差 40 两");
     expect(snap().players[0].cash).toBe(460);
     click(docQ(T.bankruptcyAsset("treasure", "hubing"))!);
     expect(progress()).not.toContain("失效");
-    click(confirm());
+    const submit = confirm();
+    using hit = spyOn(document, "elementFromPoint").mockReturnValue(submit);
+    point(submit, "pointerdown");
+    point(submit, "pointerup");
+    const skills = docQ(TESTIDS.pileSkills)!;
+    hit.mockReturnValue(skills);
+    point(skills, "pointerup");
+    point(skills, "click");
     await settle();
     expect(snap().pendingDebt).toBeNull();
-    expect(snap().players[0]).toMatchObject({ cash: 60, treasures: [] });
+    expect(skills.getAttribute("aria-selected")).toBe("false");
+    expect(engine.gameEvents.filter(({ kind }) => kind === "treasureTraded")).toHaveLength(1);
+    expect(engine.gameEvents.filter(({ kind }) => kind === "bankruptcySettled")).toHaveLength(1);
+    expect(snap().players[0]).toMatchObject({ cash: 60, treasures: [{ id: seal.id }] });
     expect(snap().players[1].cash).toBe(creditorCash + 2600);
   });
 

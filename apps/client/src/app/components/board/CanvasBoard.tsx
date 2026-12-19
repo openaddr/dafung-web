@@ -12,7 +12,9 @@ import {
   rasterizeCity,
 } from "./board-raster";
 import { cityHighlight, Tile } from "./Tile";
-import { buildingAppearanceKey } from "./tile-building";
+import { buildingAppearanceKey, BuildingSource } from "./tile-building";
+import { CITY_ART_CELL, cityBuildingBox } from "./city-art";
+import { CityPlinth, CityPlinthBack } from "./CityPlinth";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 interface CitySprite {
@@ -73,6 +75,7 @@ export function SeatLocationOutline() {
 
 interface RasterCache {
   sprites: Map<string, CitySprite>;
+  vacant: Map<string, { scale: number; bitmap: HTMLCanvasElement }>;
   scale: number;
   plinths: Map<string, Promise<HTMLCanvasElement>>;
   terrain: Promise<HTMLImageElement>;
@@ -83,7 +86,25 @@ interface BoardImage {
   cities: readonly CityScene[];
   scale: number;
   terrain: HTMLImageElement;
-  sprites: HTMLCanvasElement[];
+  sprites: (HTMLCanvasElement | null)[];
+}
+
+// 首连时整档城池都有人持有，第一次变卖可能没有现成无主贴图。
+// 贴图解码期间在原城心显示同一份无主图稿，城匾仍由触区层统一绘制。
+function VacantCity({ tier, state }: CityScene) {
+  const highlight = cityHighlight(state);
+  return (
+    <>
+      <CityPlinthBack state={state} highlight={highlight} />
+      <svg
+        {...cityBuildingBox(null)}
+        viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
+      >
+        <BuildingSource tier={tier} ownerColorIndex={null} />
+      </svg>
+      <CityPlinth state={state} highlight={highlight} />
+    </>
+  );
 }
 
 interface PaintedBoard {
@@ -113,7 +134,8 @@ export function CanvasBoard({
   const artRef = useRef<SVGGElement>(null);
   const cache = useRef<RasterCache | null>(null);
   const lastPaint = useRef<PaintedBoard | null>(null);
-  const [painted, setPainted] = useState<readonly CityScene[] | null>(null);
+  const [image, setImage] = useState<BoardImage | null>(null);
+  const painted = image === null ? null : image.cities;
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
   const displayed = useRef({ artwork: painted, cities });
@@ -158,6 +180,14 @@ export function CanvasBoard({
     let revision = 0;
     let disposed = false;
     let pending: number | null = null;
+    const released =
+      sameMap && lastPaint.current !== null
+        ? lastPaint.current.image.cities.flatMap(({ state }, index) =>
+            state.ownerColorIndex !== null && paintCities[index].state.ownerColorIndex === null
+              ? [index]
+              : [],
+          )
+        : [];
 
     async function draw(ticket: number) {
       const dpr = window.devicePixelRatio;
@@ -178,18 +208,40 @@ export function CanvasBoard({
           image.sprites,
         );
         lastPaint.current = { layout, image };
-        setPainted(image.cities);
+        setImage(image);
         setFailure(undefined);
       }
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
       const last = lastPaint.current;
       if (sameMap && last) {
-        if (last.layout !== layout) present(last.image);
+        if (released.length) {
+          // 清偿可能和下一席行军合批。只立即交还本次变卖的城，其余城况等待各自图稿。
+          const cities = [
+            ...(displayed.current.artwork === last.image.cities
+              ? displayed.current.cities
+              : last.image.cities),
+          ];
+          const sprites = [...last.image.sprites];
+          let complete = last.image.scale >= scale && !sprites.includes(null);
+          for (const index of released) {
+            const city = paintCities[index];
+            cities[index] = city;
+            const ready = cache.current!.vacant.get(art.keys[index]);
+            if (ready === undefined || ready.scale < scale) complete = false;
+            sprites[index] = ready === undefined ? null : ready.bitmap;
+          }
+          if (complete && cities.every((city, index) => samePaintInput(city, paintCities[index]))) {
+            present({ ...last.image, cities: paintCities, sprites });
+            return;
+          }
+          present({ ...last.image, cities, sprites });
+        } else if (last.layout !== layout) present(last.image);
         if (last.image.cities === paintCities && last.image.scale >= scale) return;
       }
       if (cache.current === null)
         cache.current = {
           sprites: new Map(),
+          vacant: new Map(),
           scale,
           plinths: new Map(),
           terrain: decodeTerrain(),
@@ -226,6 +278,16 @@ export function CanvasBoard({
       ]);
       // 仅把最新一批完整画面提交到屏幕。
       if (disposed || ticket !== revision || canvasContext(canvas).isContextLost?.()) return;
+      // 每档仅保留一份已完成的普通无主贴图，不为清算额外解码或延迟首画。
+      paintCities.forEach(({ state }, index) => {
+        if (
+          state.ownerColorIndex === null &&
+          !state.isActive &&
+          !state.isCityPicked &&
+          cityHighlight(state) === null
+        )
+          prepared.vacant.set(art.keys[index], { scale, bitmap: sprites[index] });
+      });
       present({ terrain, sprites, scale, cities: paintCities });
     }
 
@@ -247,7 +309,7 @@ export function CanvasBoard({
     function loseContext() {
       revision++;
       lastPaint.current = null;
-      setPainted(null);
+      setImage(null);
     }
 
     function restore() {
@@ -256,7 +318,7 @@ export function CanvasBoard({
       refresh();
     }
 
-    if (sameMap && lastPaint.current?.layout !== layout) redraw();
+    if (released.length || (sameMap && lastPaint.current?.layout !== layout)) redraw();
     else refresh();
     canvas.addEventListener("contextlost", loseContext);
     canvas.addEventListener("contextrestored", restore);
@@ -300,13 +362,17 @@ export function CanvasBoard({
           {art.vectors}
         </g>
         <g aria-hidden="true" pointerEvents="none">
-          {paintedCities.map(({ tile, state }) =>
-            state.isSeatLocation && tile.index !== movingLocation ? (
+          {paintedCities.map((city, index) => {
+            const { tile, state } = city;
+            const located = state.isSeatLocation && tile.index !== movingLocation;
+            const loading = image!.sprites[index] === null;
+            return located || loading ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
-                <SeatLocationOutline />
+                {loading && <VacantCity {...city} />}
+                {located && <SeatLocationOutline />}
               </g>
-            ) : null,
-          )}
+            ) : null;
+          })}
         </g>
         <BoardCityTargets
           layout={layout}

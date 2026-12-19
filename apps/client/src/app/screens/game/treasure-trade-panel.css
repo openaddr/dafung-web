@@ -219,3 +219,9 @@
   );
   color: var(--color-paper);
 }
+.treasure-trade-debt {
+  display: grid;
+  gap: 1px;
+  color: var(--color-paper);
+  font-size: 14px;
+}

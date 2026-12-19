@@ -6,6 +6,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import {
+  armDebt,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -970,12 +971,40 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expect(visibleWorldTransform).toEqual([0.35, 0, 0, 0.35, 140, 235]);
     expect(visiblePaints).toBe(beforeDecode + 1);
+    // 清偿回执和左翼减城同拍，不等下一帧或下一次贴图解码。
+    const ownedRoof = paintedTiles[0];
+    armDebt(game, game.activePlayer.cash + 1, null);
+    game.submitCommand({
+      type: "confirmBankruptcySettle",
+      assets: [{ kind: "property", id: tile.propertyId }],
+    });
+    const sold = readCity();
+    expect(sold.owner).toBeNull();
+    const vacantDecode = Promise.withResolvers<number>();
+    const vacantPaint = Promise.withResolvers<void>();
+    nextCityDecode = vacantDecode.resolve;
+    nextPaint = vacantPaint.resolve;
+    act(() => renderBoard(citySceneOf(sold), sold));
+    expect(cityTarget.getAttribute("aria-description")).toContain("无主");
+    expect(cityTarget.querySelector("[data-level]") === null).toBe(true);
+    expect(paintedTiles[0] !== ownedRoof).toBe(true);
+    expect(
+      [...deck.querySelectorAll("[data-city-building]")].some(
+        (el) => !el.closest('[display="none"]'),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      cityDecodes[await vacantDecode.promise]();
+      await vacantPaint.promise;
+    });
+    const vacantRoof = paintedTiles[0];
+    expect(vacantRoof).toBeDefined();
     // 同一候选城只变顺序和草选，读屏与选中环都不应等待新一轮贴图解码。
     const candidate = {
       ...initial,
       state: { ...initial.state, capitalCandidateOrder: 1, isCityTarget: true },
     };
-    await commitCity(candidate);
+    act(() => renderBoard(candidate));
     const readyDecodes = cityDecodes.length;
     act(() =>
       renderBoard({
@@ -990,6 +1019,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       await Bun.sleep(0);
     });
     expect(cityDecodes).toHaveLength(readyDecodes);
+    // 再次读到同档城回无主，已有无主图稿可立刻贴回。
+    await commitCity(citySceneOf(upgraded), upgraded);
+    expect(paintedTiles[0] === vacantRoof).toBe(false);
+    act(() => renderBoard(citySceneOf(sold), sold));
+    expect(paintedTiles[0] === vacantRoof).toBe(true);
     // 更换地图时不能把同序号的旧城贴到新地图。
     const nextMap = loadMap(guanzhong);
     const nextCities = nextMap.board.tiles.map((tile) =>

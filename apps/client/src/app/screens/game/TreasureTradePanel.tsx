@@ -272,12 +272,12 @@ export function TreasureTradeWaiting({
   city,
   visitor,
   landing,
-  settling,
+  debt,
 }: {
   city: SeatCity;
   visitor: BoardSeat;
   landing: ArrivalContext;
-  settling: boolean;
+  debt: SeatSnapshot["pendingDebt"];
 }) {
   const owner = tradeOwner(city);
   const moving = useFxStore(({ marching }) => marching.has(visitor.id));
@@ -305,7 +305,19 @@ export function TreasureTradeWaiting({
       seat={visitor}
       title={`${verb}${city.tile.name}`}
       secondary={
-        settling ? `待付款 · 「${visitor.guohao}」清算中` : `交易待「${owner.guohao}」答复`
+        debt === null ? (
+          `交易待「${owner.guohao}」答复`
+        ) : (
+          <span className="treasure-trade-debt">
+            <span>
+              待付款 · 向{owner.guohao}支付 {formatMoney(debt.amount)}
+            </span>
+            <span>{treasureCatalogEntryOf(debt.reservedTreasureId!).name}托管中</span>
+            <span>
+              现银 {formatMoney(visitor.cash)} · 缺口 {formatMoney(debt.amount - visitor.cash)}
+            </span>
+          </span>
+        )
       }
       figure={readout === null ? null : <MarchProgress readout={readout} />}
       testId={TESTIDS.treasureTradeWaiting}

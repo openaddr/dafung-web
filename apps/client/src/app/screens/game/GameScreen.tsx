@@ -386,7 +386,7 @@ function GameScreenLive({
   if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
     throw new Error("珍宝交易缺少落格城池及城主");
   const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
-  const tradeReady = !preparing && !peeking && visitor !== null;
+  const tradeReady = !preparing && (!peeking || settlingTrade) && visitor !== null;
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
   const showOwnerTrade = !waitForReaction && tradeReady && ownerTrade && dialogPeek.priorityReady;
   const waitingCity =
@@ -394,7 +394,7 @@ function GameScreenLive({
     !ownerTrade &&
     !waitForReaction &&
     visitTileIndex !== null &&
-    (!settlingTrade || viewSeat !== snapshot.activeIndex)
+    (!settlingTrade || viewSeat !== snapshot.activeIndex || peeking)
       ? seatBoard.cities[visitTileIndex]
       : null;
   const landDecision =
@@ -1137,7 +1137,7 @@ function GameScreenLive({
           city={waitingCity}
           visitor={visitor}
           landing={landing}
-          settling={settlingTrade}
+          debt={snapshot.pendingDebt}
         />
       );
     if (marchOrder !== null)

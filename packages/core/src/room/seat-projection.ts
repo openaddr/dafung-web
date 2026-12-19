@@ -268,7 +268,11 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
     pendingDebt:
       pendingDebt === null
         ? null
-        : { amount: pendingDebt.amount, creditor: pendingDebt.creditor?.id ?? null },
+        : {
+            amount: pendingDebt.amount,
+            creditor: pendingDebt.creditor?.id ?? null,
+            reservedTreasureId: e.escrowTreasure === null ? null : e.escrowTreasure.treasure.id,
+          },
     treasureVisitor:
       treasureVisitor === null
         ? null

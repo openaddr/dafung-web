@@ -116,7 +116,7 @@ export function DecisionScrollLayer({
           <BankruptcyScroll
             {...controls}
             debtor={players[seat]}
-            awaitingDelivery={snapshot.treasureVisitor !== null}
+            reservedTreasureId={snapshot.pendingDebt!.reservedTreasureId}
             seatBoard={seatBoard}
             view={scrollDecision.view}
           />
