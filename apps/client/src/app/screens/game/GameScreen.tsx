@@ -23,6 +23,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { heldSkillOf } from "@dafung/core/engine/held-skills";
 import { SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
+import { Theme } from "@dafung/core/engine/theme";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LiveDuel } from "./DuelReceipts";
@@ -640,7 +641,8 @@ function GameScreenLive({
     quickLook.onClose();
     if (peeking) dialogPeek.restore();
   };
-  useDialogStackSlot(quickLook !== null && !panelOccupied, false, closeQuickLook);
+  const quickLookVisible = quickLook !== null && !panelOccupied;
+  useDialogStackSlot(quickLookVisible, false, closeQuickLook);
   useLayoutEffect(() => {
     if (!minimized) {
       closeInspection();
@@ -1231,6 +1233,7 @@ function GameScreenLive({
       : null;
   const headingLocation =
     opening !== null ||
+    quickLookVisible ||
     showRoundSkill ||
     showOwnerTrade ||
     marching.has(headingPlayer.id) ||
@@ -1310,6 +1313,7 @@ function GameScreenLive({
                 : undefined
             }
             inspectionTile={announcedInspectionTile}
+            quickLookTile={quickLookVisible ? quickLook.tileIndex : undefined}
             locatedSeat={visibleLocatedSeat}
             onLocateSeat={
               !waitForReaction && !seatTargeting && !cityTargeting && snapshot.phase === "Playing"
@@ -1392,7 +1396,9 @@ function GameScreenLive({
                 ) : null
               }
             >
-              {opening !== null && quickLook === null ? (
+              {quickLookVisible ? (
+                <h2>城池快查</h2>
+              ) : opening !== null ? (
                 <>
                   <h2>
                     {opening.drawing && opening.decision?.view.selectedOption == null
@@ -1400,8 +1406,12 @@ function GameScreenLive({
                       : "选择都城"}
                   </h2>
                   <span className="capital-pick-progress" role="status">
-                    {seatBoard.seats[opening.activeSeat].guohao} {opening.draftIndex + 1}/
-                    {opening.draftOrder.length}
+                    {selectedCapitalTile === null
+                      ? seatBoard.seats[opening.activeSeat].guohao
+                      : Theme.cityTierNames[
+                          seatBoard.cities[selectedCapitalTile].property.tier
+                        ]}{" "}
+                    {opening.draftIndex + 1}/{opening.draftOrder.length}
                   </span>
                 </>
               ) : showRoundSkill ? (

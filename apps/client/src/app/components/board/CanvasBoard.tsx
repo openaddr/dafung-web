@@ -118,6 +118,7 @@ export function CanvasBoard({
   layout,
   cities,
   movingLocation,
+  quickLookTile,
   onTileClick,
   onFirstPaint,
   children,
@@ -127,6 +128,7 @@ export function CanvasBoard({
   layout: BoardLayout;
   cities: readonly CityScene[];
   movingLocation?: number;
+  quickLookTile?: number;
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
   children?: React.ReactNode;
@@ -368,11 +370,22 @@ export function CanvasBoard({
           {paintedCities.map((city, index) => {
             const { tile, state } = city;
             const located = state.isSeatLocation && tile.index !== movingLocation;
+            const reading = tile.index === quickLookTile;
             const loading = image!.sprites[index] === null;
-            return located || loading ? (
+            return located || reading || loading ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
                 {loading && <VacantCity {...city} />}
-                {located && <SeatLocationOutline />}
+                {(located || reading) && <SeatLocationOutline />}
+                {reading && (
+                  <ellipse
+                    cy={10}
+                    rx={63}
+                    ry={19}
+                    fill={rgba(Theme.cityArt.focusedPlinth, 0.4)}
+                    stroke={rgba(Theme.cityArt.focusedPlinthEdge)}
+                    strokeWidth={5}
+                  />
+                )}
               </g>
             ) : null;
           })}

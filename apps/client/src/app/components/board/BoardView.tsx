@@ -65,6 +65,8 @@ interface BoardViewProps {
   /** 公告中的锦囊目标城与拦检暂驻城。 */
   announcedCities?: Extract<JinnangReactionView["targets"], { kind: "city" }>;
   inspectionTile?: number;
+  /** 本席正在快查的城池，与拦检和草选分别标记。 */
+  quickLookTile?: number;
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
   activePlayerId?: string;
   className?: string;
@@ -107,6 +109,7 @@ export const BoardView = memo(function BoardView({
   fireWallResult,
   announcedCities,
   inspectionTile,
+  quickLookTile,
   activePlayerId,
   className,
 }: BoardViewProps) {
@@ -335,6 +338,7 @@ export const BoardView = memo(function BoardView({
         layout={layout}
         cities={cities}
         movingLocation={timeline && locatedTile}
+        quickLookTile={quickLookTile}
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
       >

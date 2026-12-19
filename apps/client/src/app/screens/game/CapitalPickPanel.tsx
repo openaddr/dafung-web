@@ -6,7 +6,7 @@ import { CAPITAL_DRAW } from "@app/fx/timings";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerColor, playerSealText, rgba, Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
 import { CityLevelsButton } from "./CityLevelsDialog";
@@ -89,7 +89,8 @@ export function CapitalPickPanel({
         </ol>
         <div className="capital-candidates" role="group" aria-label="候选都城">
           {candidates.map((tile, index) => {
-            const name = seatBoard.cities[tile].tile.name;
+            const city = seatBoard.cities[tile];
+            const name = city.tile.name;
             const selected = option?.tileIndex === tile;
             const action = decision === null ? "查看" : selected ? "取消选择" : "选择";
             return (
@@ -97,7 +98,7 @@ export function CapitalPickPanel({
                 key={tile}
                 type="button"
                 data-testid={TESTIDS.capitalCandidate(tile)}
-                aria-label={`${action}第${index + 1}座候选城${name}`}
+                aria-label={`${action}第${index + 1}座候选城${name}，${Theme.cityTierNames[city.property.tier]}`}
                 aria-pressed={decision === null ? undefined : selected}
                 disabled={decision !== null && !decision.interactive}
                 onClick={() => onCandidate(tile)}
@@ -158,7 +159,7 @@ function CapitalPreview({
   const balance = cash - option.cost;
   const rows = cityLevelsOf(city.property);
   return (
-    <>
+    <div className="capital-pick-preview">
       <dl className="capital-pick-costs" aria-live="polite" aria-atomic="true">
         <div>
           <dt>
@@ -207,6 +208,6 @@ function CapitalPreview({
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }
