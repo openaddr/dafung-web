@@ -10,6 +10,51 @@
   font: 13px / 1.4 var(--font-wenkai);
 }
 
+/* 选牌前后共用同一内宽。滚动条只占牌文自己的空间，牌架和倒计时留在原位。 */
+.match-panel-content:has(> .reaction-response)::-webkit-scrollbar {
+  width: 0;
+}
+
+.match-panel-content > .reaction-response > .match-card-reading {
+  flex: 1 1 0;
+  min-block-size: 1lh;
+  margin-block: 0;
+  padding-block: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+}
+
+/* 双排和分组的尾页都保留两行说明。三个操作并排，倒计时独占上行。 */
+.reaction-response:has(.stacked-hand-cards:is([data-split], [data-grouped])) > .match-card-reading {
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+  .reaction-action-bar {
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 4px;
+  padding-block-start: 0;
+}
+
+.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+  .reaction-timing-row {
+  display: contents;
+}
+
+.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+  .reaction-action-bar
+  :is(.reaction-countdown, [role="status"], [role="alert"]) {
+  grid-column: 1 / -1;
+}
+
+.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+  .reaction-action-buttons {
+  grid-template-columns: 1fr 1fr;
+}
+
 .jinnang-detail-sheet .jinnang-detail-scroll {
   flex: 1 1 auto;
   min-height: 0;

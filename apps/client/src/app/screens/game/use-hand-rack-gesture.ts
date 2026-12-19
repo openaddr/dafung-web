@@ -7,10 +7,17 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react";
+import { createStore } from "zustand/vanilla";
 
 const DIRECTION_THRESHOLD = 5;
 const FLIP_DISTANCE = 24;
 const LONG_PRESS_MS = 500;
+
+export interface RackPreview {
+  index: number | null;
+  charging: boolean;
+}
+const IDLE: RackPreview = { index: null, charging: false };
 
 interface RackContact {
   origin: HTMLElement;
@@ -59,16 +66,15 @@ export function useHandRackGesture(
   flip: (direction: -1 | 1) => void,
 ) {
   const active = useRef<RackContact | null>(null);
-  const [preview, setPreview] = useState<number | null>(null);
-  const [charging, setCharging] = useState(false);
+  // 每架独立。按钮各自订阅是否抬起和蓄光，指尖换牌不重算整手的排序、可用性和分组。
+  const [preview] = useState(() => createStore<RackPreview>(() => IDLE));
   const cancel = useCallback(() => {
     const contact = active.current;
     if (contact === null) return;
     active.current = null;
     stopGlow(contact);
-    setPreview(null);
-    setCharging(false);
-  }, []);
+    preview.setState(IDLE, true);
+  }, [preview]);
 
   useLayoutEffect(() => {
     window.addEventListener("blur", cancel);
@@ -116,9 +122,9 @@ export function useHandRackGesture(
       index,
       band: measureRow(card.parentElement!),
       pressedAt: event.nativeEvent.timeStamp,
-      glow: window.setTimeout(() => setCharging(true), 300),
+      glow: window.setTimeout(() => preview.setState({ charging: true }), 300),
     };
-    setPreview(index);
+    preview.setState({ index, charging: false });
   };
 
   const move = (event: PointerEvent) => {
@@ -131,9 +137,9 @@ export function useHandRackGesture(
       const dy = Math.abs(y - contact.y);
       if (Math.max(dx, dy) < DIRECTION_THRESHOLD) return;
       stopGlow(contact);
-      setCharging(false);
       contact.axis = dy > dx ? "vertical" : "horizontal";
-      if (contact.axis === "vertical") setPreview(null);
+      if (contact.axis === "vertical") preview.setState(IDLE, true);
+      else if (preview.getState().charging) preview.setState({ charging: false });
     }
     if (contact.axis === "vertical" || contact.row === null) return;
     const { first, edges, right, top, bottom } = contact.row.band;
@@ -142,7 +148,7 @@ export function useHandRackGesture(
     for (let i = 1; i < edges.length && edges[i] <= x; i++) index++;
     if (index !== contact.row.index) {
       contact.row.index = index;
-      setPreview(index);
+      preview.setState({ index });
     }
   };
 
@@ -170,7 +176,6 @@ export function useHandRackGesture(
 
   return {
     preview,
-    charging,
     events: {
       onPointerDown: press,
       onPointerMove: move,

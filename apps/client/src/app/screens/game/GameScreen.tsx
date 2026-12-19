@@ -1593,6 +1593,7 @@ function GameScreenLive({
                   <HandRack
                     ref={handRack}
                     memory={handPosition}
+                    memoryScope={JSON.stringify([snapshot.gameId, selfSeat])}
                     scope={JSON.stringify([snapshot.gameId, selfSeat, decisionPoint])}
                     suspended={resourcePanelsHidden || peeking || gameDialogOpen || connDown}
                     key={`${selfSeat}:${selfPlayer.id}`}
