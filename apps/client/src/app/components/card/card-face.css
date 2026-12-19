@@ -16,7 +16,7 @@
   position: relative;
   isolation: isolate;
   width: 15em;
-  height: 20em;
+  min-height: 20em;
   flex: 0 0 auto;
   /* 漆金描边 + 纸上墨色发丝衬里(B 案:墨框退役,框归漆金;衬里改纸上淡墨) */
   border: 0.2em solid color-mix(in srgb, var(--color-lacquer-gold) 38%, transparent);

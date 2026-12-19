@@ -60,6 +60,12 @@
   min-height: 0;
 }
 
+/* 限时应答入口出现时，题头接替正文内的吸顶牌名。两者都给首行留净区。 */
+.jinnang-detail-sheet > .game-dialog-title-row {
+  flex-wrap: wrap;
+  min-height: var(--touch-dialog-control);
+}
+
 .jinnang-detail-sheet .dt-ming {
   position: sticky;
   top: 0;
