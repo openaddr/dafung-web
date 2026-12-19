@@ -1109,18 +1109,21 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
-  const supplying = useFxStore(
+  // 拦检后的止步、续行落点和回都补给均保留到实际换骰或落点回执退场。
+  const showingStop = useFxStore(
     ({ marchReadout, pendingSupplies }) =>
       marchReadout?.stage === "arrived" &&
-      marchReadout.supply !== undefined &&
-      pendingSupplies.includes(marchReadout.supply),
+      (marchReadout.interceptedBy !== undefined ||
+        marchReadout.resumed === true ||
+        (marchReadout.ownCapital && snapshot.turnPhase === "Roll") ||
+        (marchReadout.supply !== undefined && pendingSupplies.includes(marchReadout.supply))),
   );
   const liveMarch =
     (snapshot.phase === "Playing" || victoryPrelude !== null) &&
     (inspectionMarch !== null ||
       marchStage === "moving" ||
       marchStage === "inspection" ||
-      supplying);
+      showingStop);
   const showMarch =
     liveMarch ||
     (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll");
@@ -1696,7 +1699,11 @@ function GameScreenLive({
             </Tabs.Panel>
           </div>
           {responding && (
-            <div key={responseKey} className="reaction-response">
+            <div
+              key={responseKey}
+              className="reaction-response"
+              data-inspection={inspectionMarch !== null || undefined}
+            >
               <ReactionAnnouncement
                 text={reaction.notice.text}
                 range={

@@ -76,6 +76,8 @@ type BroadcastMarchArrival = Pick<
 >;
 
 export interface BroadcastMarch {
+  /** 回到零防都城时与清榜一同确认的实补量。 */
+  readonly capitalRecovery?: number;
   readonly seat: number;
   readonly rollIncome?: string;
   readonly maxed?: true;
@@ -582,6 +584,14 @@ class BroadcastWindow {
 
   private readMarch(state: SeatPresentationState, event: GameEvent): BroadcastMarch | null {
     const current = this.action?.march;
+    if (
+      current?.arrival &&
+      event.kind === "propertyDefenseRestored" &&
+      event.damageRanking?.length === 0 &&
+      current.seat === event.seat &&
+      state.board.at(current.arrival.tileIndex).propertyId === event.propertyId
+    )
+      return { ...current, capitalRecovery: event.delta };
     if (current && event.kind === "propertyRejected" && event.reason === "maxed")
       return { ...current, maxed: true };
     // 掷骰后先派实收、再派触发。多个持有人各认自己的实收，共用当次掷骰者。

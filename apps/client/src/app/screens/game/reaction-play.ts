@@ -14,7 +14,10 @@ import type {
 } from "@dafung/core/protocol/seat-interaction";
 import type { GameDiagnosticDecisions } from "@app/game-diagnostic-record";
 import { getAudio } from "@app/fx/audio";
+import { useFxStore } from "@app/fx/fxStore";
+import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
 import { useLayoutEffect, useState } from "react";
+import { marchBonusText } from "./MarchPanel";
 
 export function pindianAnnouncement(
   { preview, userSeat }: PindianReactionView,
@@ -59,17 +62,23 @@ function jinnangRange(
   return `目标城 ${tile.name} · 城主 ${owner.guohao}`;
 }
 
-function reactionAnnouncement(view: ReactionView, board: SeatBoard) {
+function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: MarchRoll["bonuses"]) {
   const seatLabel = (seat: number) => board.seats[seat].guohao;
   if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
   const user = seatLabel(view.userSeat);
   if (view.kind === "march") {
     const city = board.cities[view.tileIndex].tile.name;
+    const { die, totalSteps, path } = view;
+    const bonus = bonuses
+      ? marchBonusText(bonuses)
+      : totalSteps > die
+        ? `+${totalSteps - die}`
+        : "";
     return {
       actor: user,
       subject: `途经${city}`,
-      text: `${user} 途经${city}`,
-      range: `城主 ${seatLabel(view.ownerSeat)} · 原骰 ${view.die} 点`,
+      text: `${user} 途经${city} · 城主 ${seatLabel(view.ownerSeat)}`,
+      range: `原骰 ${die} 点${bonus && ` ${bonus}`} · ${path.traversed.length}/${totalSteps}`,
     };
   }
   const announcement = {
@@ -131,7 +140,21 @@ export function useReactionPlay(
     if (!awaitingReceipt) setSubmitted(null);
   }, [awaitingReceipt]);
 
-  const play = reactionPlay(seatView, board, act, pending, () => {
+  // 应答始终取当前窗的实走路径。仅同一次行军、同一暂驻城可以补上来源名。
+  const { pendingReaction, turnNumber } = seatView.snapshot;
+  const bonuses = useFxStore(({ marchReadout }) => {
+    const view = pendingReaction?.view;
+    return view?.kind === "march" &&
+      marchReadout?.stage === "inspection" &&
+      sameMarchArrival(marchReadout, {
+        seat: view.userSeat,
+        turn: turnNumber,
+        tileIndex: view.tileIndex,
+      })
+      ? marchReadout.bonuses
+      : undefined;
+  });
+  const play = reactionPlay(seatView, board, act, pending, bonuses, () => {
     if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
       setSubmitted(decisionPoint);
   });
@@ -143,6 +166,7 @@ function reactionPlay(
   board: SeatBoard,
   act: (intent: SeatIntent) => SeatIntentResult,
   pending: boolean,
+  bonuses: MarchRoll["bonuses"],
   onSubmit: () => void,
 ) {
   // 免询由座位交互层自动回复。在途也不创建本人的提醒、入口或倒计时。
@@ -157,7 +181,7 @@ function reactionPlay(
   const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
-  const notice = reactionAnnouncement(reaction, board);
+  const notice = reactionAnnouncement(reaction, board, bonuses);
   const locked = !canRespond || pending;
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
     if (locked) return;

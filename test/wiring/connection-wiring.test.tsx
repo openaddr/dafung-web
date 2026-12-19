@@ -2111,6 +2111,8 @@ it("拦检时展开行军，放行后原明细随离城和落点揭晓", async (
   expect(detail()).not.toContain(end.name);
   for (let step = 4; step <= 6; step++) await clock.advance(MARCH.maxSegMs);
   expect(detail()).toContain(`已行 6 格 · ${end.name}`);
+  const status = container.querySelector('[aria-label="事件播报"][role="status"]');
+  expect(status?.textContent).toContain(`到达${end.name}`);
 });
 
 it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本次行军", async () => {

@@ -101,6 +101,8 @@ export type MarchArrival = MarchActor & {
   tileIndex: number;
   cityName: string;
   interceptedBy?: { guohao: string; cardId: string };
+  /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
+  resumed?: true;
   capitalHalt: boolean;
   cards: number;
   /** 本席实际摸到，且这段行军经过己城时尚未响过。 */

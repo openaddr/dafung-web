@@ -206,8 +206,8 @@
   z-index: 2;
 }
 .bv-march-ring {
-  --ring-gap: calc(5px / var(--bv-world-scale));
-  --ring-outline: calc(4px / var(--bv-world-scale));
+  --ring-gap: calc(7px / var(--bv-world-scale));
+  --ring-outline: calc(6px / var(--bv-world-scale));
   --ring-open: 72 100;
   --ring-offset: -14;
   position: absolute;
@@ -216,7 +216,7 @@
   height: calc(100% + 2 * var(--ring-gap));
   fill: none;
   stroke: var(--color-gold-bright);
-  stroke-width: calc(2px / var(--bv-world-scale));
+  stroke-width: calc(3px / var(--bv-world-scale));
   stroke-linecap: round;
   rotate: -90deg;
   pointer-events: none;
@@ -230,12 +230,12 @@
   stroke-width: var(--ring-outline);
 }
 .bv-token[data-pawn-focused] .bv-march-ring {
-  --ring-gap: calc(16px + 5px / var(--bv-world-scale));
+  --ring-gap: calc(16px + 7px / var(--bv-world-scale));
 }
 .bv-token[data-pawn-together] .bv-march-ring {
-  --ring-gap: 7px;
-  --ring-outline: 9px;
-  stroke-width: 5px;
+  --ring-gap: max(7px, 4px / var(--bv-world-scale));
+  --ring-outline: max(9px, 4px / var(--bv-world-scale));
+  stroke-width: max(5px, 2px / var(--bv-world-scale));
 }
 .bv-token[data-march-stop="inspection"] .bv-march-ring circle {
   stroke-dasharray: var(--ring-open);

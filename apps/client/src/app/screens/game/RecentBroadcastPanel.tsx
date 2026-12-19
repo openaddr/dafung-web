@@ -60,7 +60,13 @@ function marchSummary(
   return {
     seat,
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
-    secondary: marchReceiptText(arrival, passedDraws, drawCount, supply, march),
+    secondary: marchReceiptText(
+      { ...arrival, totalSteps: march.totalSteps },
+      passedDraws,
+      drawCount,
+      supply === undefined ? undefined : `补给 +${supply}`,
+      march,
+    ),
     figure:
       march.totalSteps === null
         ? `${arrival.walked} 格`

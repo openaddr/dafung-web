@@ -781,13 +781,14 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: checkpoint.propertyId, level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: tradeCity.propertyId, level: 1 },
+    { kind: "armHeldSkill", seat: 1, skillId: "jixing" },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出", "横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
-    { kind: "pinDice", channel: "march", values: [6, 3] },
+    { kind: "pinDice", channel: "march", values: [6, 2] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
-  const die = () => rail.querySelector('[aria-label="掷骰 3 点"]');
+  const die = () => rail.querySelector('[aria-label="掷骰 2 点"]');
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
@@ -800,7 +801,8 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     totalSteps: 3,
     tileIndex: checkpoint.index,
   });
-  expect(die() === null).toBe(true);
+  const request = rail.querySelector(`[data-testid="${TESTIDS.reactionText}"]`)!;
+  expect(request.textContent).toMatch(/原骰 2 点.*疾行\+1.*2\/3/);
 
   click(TESTIDS.reactionMinimize);
   const inspection = liveBroadcast(rail);

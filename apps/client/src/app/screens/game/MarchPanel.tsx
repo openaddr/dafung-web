@@ -14,6 +14,7 @@ import {
   type ActionProgress,
   type ArrivalContext,
   type MarchArrival,
+  type MarchBonus,
   type MarchCityDraw,
   type MarchReadout,
   type MarchTrail,
@@ -24,6 +25,10 @@ import { MatchEventLine } from "./MatchPanel";
 import "./march-progress.css";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
+type MarchReceipt = MarchEnding &
+  Pick<MarchArrival, "walked"> & {
+    totalSteps: number | null;
+  };
 
 /** 出牌到掷骰之间只计本回合已经亮过的增步牌。技能到行军前实际触发时才列出。 */
 export function pendingMarchOrder(
@@ -57,6 +62,15 @@ export function marchInterceptionText({
   return `${interceptedBy.guohao} 打出「${interceptedBy.cardId}」`;
 }
 
+export function marchBonusText(bonuses: readonly MarchBonus[]): string {
+  return bonuses
+    .map((bonus) => {
+      const name = bonus.kind === "jinnang" ? bonus.cardId : skillById(bonus.skillId).name;
+      return `${name}+${bonus.steps}`;
+    })
+    .join(" ");
+}
+
 function passedDrawText(draws: readonly MarchCityDraw[]): string | null {
   if (draws.length === 0) return null;
   if (draws.length === 1) return `${draws[0].cityName} · 锦囊 +${draws[0].count}`;
@@ -65,20 +79,24 @@ function passedDrawText(draws: readonly MarchCityDraw[]): string | null {
 
 /** 行军状态、落地抉择和历史摘要共用逐城记录，落地摸牌或补给不覆盖路上的来源。 */
 export function marchReceiptText(
-  arrival: MarchEnding,
+  arrival: MarchReceipt,
   draws: readonly MarchCityDraw[],
   cards: number,
-  supply?: number,
+  supply?: string,
   receipt?: BroadcastMarch | null,
 ): string | null {
   const gains: string[] = [];
   const intercepted = marchInterceptionText(arrival);
   if (intercepted) gains.push(intercepted);
+  const { totalSteps, walked } = arrival;
+  if (totalSteps !== null && totalSteps > walked) gains.push(`余 ${totalSteps - walked} 步作废`);
+  if (receipt?.capitalRecovery !== undefined)
+    gains.push(`防御 +${receipt.capitalRecovery} · 伤害榜已清`);
   const passed = passedDrawText(draws);
   if (passed) gains.push(passed);
   if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
   if (receipt?.maxed) gains.push("满级己城，无须升级");
-  if (supply !== undefined) gains.push(`补给 +${supply}`);
+  if (supply !== undefined) gains.push(supply);
   if (receipt?.rollIncome) gains.push(receipt.rollIncome);
   return gains.length === 0 ? null : gains.join(" · ");
 }
@@ -118,16 +136,7 @@ export function MarchProgress({
           )}
         </span>
       </span>
-      {bonuses && (
-        <span className="march-bonuses">
-          {bonuses
-            .map((bonus) => {
-              const name = bonus.kind === "jinnang" ? bonus.cardId : skillById(bonus.skillId).name;
-              return `${name}+${bonus.steps}`;
-            })
-            .join(" ")}
-        </span>
-      )}
+      {bonuses && <span className="march-bonuses">{marchBonusText(bonuses)}</span>}
     </span>
   );
 }
@@ -142,11 +151,14 @@ function MarchStatus({
   receipt?: BroadcastMarch | null;
 }) {
   const { stage } = readout;
-  const supply = useFxStore(({ pendingSupplies }) =>
-    stage === "arrived" && readout.supply && !pendingSupplies.includes(readout.supply)
-      ? readout.supply.amount
-      : undefined,
-  );
+  const supply = useFxStore(({ pendingSupplies }) => {
+    if (stage !== "arrived" || !readout.supply) return undefined;
+    const { cashBefore, amount } = readout.supply;
+    const after = cashBefore + amount;
+    const reached = cashBefore < snapshot.targetNetWorth && after >= snapshot.targetNetWorth;
+    const label = pendingSupplies.includes(readout.supply) ? "补给在途" : "补给";
+    return `${label} +${amount} · ${cashBefore}→${after} 两${reached ? " · 达标" : ""}`;
+  });
   // 棋子仍在走前段时，城主可能已经放行。等候只认这次行军当前公开的拦检窗。
   const view = snapshot.pendingReaction?.view;
   const waiting =
@@ -171,7 +183,7 @@ function MarchStatus({
           : stage === "inspection"
             ? `暂停于${readout.cityName}`
             : readout.approach.length > 0
-              ? "继续行军"
+              ? "放行续走"
               : "正在行军"
       }
       secondary={detail}

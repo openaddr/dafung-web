@@ -11,6 +11,24 @@
   display: flex;
   align-items: baseline;
   column-gap: 0.28em;
+  font-size: 15px;
+}
+
+.broadcast-status .march-numbers {
+  font-size: 17px;
+}
+
+.reaction-response[data-inspection] .reaction-request .reaction-range {
+  font-size: 15px;
+  color: var(--color-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+@container match-panel (height < 360px) {
+  .reaction-response[data-inspection] .reaction-request .reaction-range {
+    font-size: 14px;
+    line-height: 1;
+  }
 }
 
 .march-numbers > :last-child {
@@ -32,13 +50,14 @@
 }
 
 .march-bonuses {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--color-gold-bright);
 }
 
-.broadcast-status:has(.march-bonuses) {
-  column-gap: 4px;
-  padding-block: 3px;
+.broadcast-status:has(.march-progress) .broadcast-secondary {
+  color: var(--color-paper);
+  font-size: 13px;
+  text-wrap: pretty;
 }
 
 /* 逐城回执在骰点下方独占一行，允许多笔自然折行。 */

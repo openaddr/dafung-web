@@ -845,6 +845,9 @@ export function extractBatchEvents(
             tileIndex: ev.tileIndex,
             cityName: board.at(ev.tileIndex).name,
             ...(interceptedBy !== undefined && { interceptedBy }),
+            ...(interceptedBy === undefined &&
+              cursors.marchInspection?.turn === ev.turn &&
+              cursors.marchInspection.seat === seat && { resumed: true }),
             capitalHalt,
             ownCapital,
             cards,
