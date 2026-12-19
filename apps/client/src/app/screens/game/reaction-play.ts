@@ -18,6 +18,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
 import { useLayoutEffect, useState } from "react";
 import { marchBonusText } from "./MarchPanel";
+import { explorationGap } from "./TreasureExploration";
 
 export function pindianAnnouncement(
   { preview, userSeat }: PindianReactionView,
@@ -26,11 +27,12 @@ export function pindianAnnouncement(
   const actor = seatLabel(userSeat);
   if (preview.kind === "treasure") {
     const { name, level } = preview.treasure;
+    const { roll } = preview.rolls[0];
     return {
       actor,
       subject: "探宝",
       text: `${actor} 探宝`,
-      range: `「${name}」${level} 级 · 原骰 ${preview.rolls[0].roll} 点`,
+      range: `「${name}」${level} 级\n原骰 ${roll} 点 · ${explorationGap(level, roll)}`,
     };
   }
   const subject = "决胜拼点";

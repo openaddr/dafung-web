@@ -8,10 +8,10 @@ import {
   type PointerEvent,
 } from "react";
 import { createStore } from "zustand/vanilla";
+import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 
 const DIRECTION_THRESHOLD = 5;
 const FLIP_DISTANCE = 24;
-const LONG_PRESS_MS = 500;
 
 export interface RackPreview {
   index: number | null;

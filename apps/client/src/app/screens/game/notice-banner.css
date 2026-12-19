@@ -108,8 +108,8 @@
   --public-card-panel-gap: 1px;
 }
 
-/* 旧牌还在时只留抬牌所需的高度，正文按整行手牌分配，余高给牌文。 */
-.match-panel:has(.match-panel-cards .public-card-table)
+/* 燃烧或亮牌与行军同屏时只留抬牌所需的高度，整行牌题停在页签上方。 */
+.match-panel:has(.match-panel-cards:not(:empty))
   .handzone
   .stacked-hand-cards:not([data-split], [data-grouped]) {
   --hand-rise: clamp(7px, calc(var(--resource-height) * 0.04), 14px);

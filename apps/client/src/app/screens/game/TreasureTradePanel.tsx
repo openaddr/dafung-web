@@ -7,6 +7,7 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
+import { recordTradePress } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
 import { sameMarchArrival, type ArrivalContext } from "@app/fx/presentation";
 import {
@@ -15,8 +16,7 @@ import {
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
-import { useLongPress } from "@app/hooks/use-long-press";
-import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
@@ -72,17 +72,17 @@ function TreasureTradeContent({
   onDecisionVisibilityChange,
 }: TreasureTradePanelProps) {
   const { decision, mode, selectedTreasure } = view;
-  const press = useLongPress();
   const [readingId, setReadingId] = useState<string | null>(null);
   const reading = decision.candidates.find(({ id }) => id === readingId);
   const closeReading = () => setReadingId(null);
-  const confirm = useTapOrLongPress({ onTap: () => onIntent({ type: "confirm" }) });
-  const skip = useTapOrLongPress({
-    onTap: () => onIntent({ type: "chooseTreasureMode", mode: "skip" }),
-  });
   const peek = useDialogPeekSurface(true);
   const visible = open && !peek.hidden;
   const enabled = visible && interactive;
+  const press = useButtonTouch(enabled, {
+    inspect: (target) => setReadingId(target.dataset.treasureId!),
+    observe: recordTradePress,
+  });
+  const choose = useButtonTouch(enabled);
   const headingId = useId();
   useDialogStackSlot(
     visible,
@@ -144,16 +144,8 @@ function TreasureTradeContent({
               aria-label={`${treasure.name}，${treasure.level} 级，${quantity} 件`}
               aria-description="点选一件，长按比较两种报价"
               data-testid={TESTIDS.treasureTradeItem(treasure.id)}
-              data-tap-target=""
-              onPointerDown={(event) => press.start(event, () => setReadingId(treasure.id))}
-              onPointerMove={press.move}
-              onPointerUp={press.end}
-              onPointerCancel={press.end}
-              onPointerLeave={press.end}
-              onContextMenu={(event) => event.preventDefault()}
-              onClick={(event) => {
-                if (press.consumeClick(event)) event.preventBaseUIHandler();
-              }}
+              data-treasure-id={treasure.id}
+              {...press}
             >
               <TreasureCardFace treasure={treasure} quantity={quantity} />
             </Toggle>
@@ -175,6 +167,7 @@ function TreasureTradeContent({
               option === "skip" ? null : (
                 <Toggle
                   key={option}
+                  {...choose}
                   value={option}
                   className="note-btn"
                   data-testid={TESTIDS.treasureTradeMode(option)}
@@ -219,7 +212,8 @@ function TreasureTradeContent({
               data-testid={TESTIDS.treasureTradeSkip}
               aria-description="保留珍宝，结束交涉"
               disabled={!enabled}
-              {...skip}
+              {...choose}
+              onClick={() => onIntent({ type: "chooseTreasureMode", mode: "skip" })}
             >
               不交易
             </Button>
@@ -229,7 +223,8 @@ function TreasureTradeContent({
             className="ink-btn"
             data-testid={TESTIDS.treasureTradeConfirm}
             disabled={!enabled || !view.canConfirm}
-            {...confirm}
+            {...choose}
+            onClick={() => onIntent({ type: "confirm" })}
           >
             成交
           </Button>

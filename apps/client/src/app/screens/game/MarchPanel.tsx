@@ -145,10 +145,12 @@ function MarchStatus({
   readout,
   snapshot,
   receipt,
+  refusedBy,
 }: {
   readout: MarchReadout;
   snapshot: GameSnapshot;
   receipt?: BroadcastMarch | null;
+  refusedBy?: string;
 }) {
   const { stage } = readout;
   const supply = useFxStore(({ pendingSupplies }) => {
@@ -186,7 +188,9 @@ function MarchStatus({
               ? "放行续走"
               : "正在行军"
       }
-      secondary={detail}
+      secondary={
+        [refusedBy && `城主${refusedBy}不交易 · 无收付`, detail].filter(Boolean).join(" · ") || null
+      }
       figure={<MarchProgress readout={readout} />}
     />
   );
@@ -196,13 +200,18 @@ interface MarchPanelProps {
   snapshot: GameSnapshot;
   board: Board;
   receipt?: BroadcastMarch | null;
+  refusedBy?: string;
   /** 同一行军的落地抉择保留一行上下文。 */
   arrival?: ArrivalContext;
 }
 
 /** 顶部状态沿行军演出更新，拦检也可由当前摘要恢复。 */
-export function MarchPanel({ snapshot, board, arrival, receipt }: MarchPanelProps) {
-  const readout = useFxStore((s) => (arrival === undefined ? s.marchReadout : s.marchArrival));
+export function MarchPanel({ snapshot, board, arrival, receipt, refusedBy }: MarchPanelProps) {
+  const readout = useFxStore((s) =>
+    arrival !== undefined || (refusedBy !== undefined && s.marchReadout === null)
+      ? s.marchArrival
+      : s.marchReadout,
+  );
   const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
   const approaching = useFxStore((s) => atInspection !== null && s.marching.has(atInspection.id));
@@ -228,7 +237,9 @@ export function MarchPanel({ snapshot, board, arrival, receipt }: MarchPanelProp
     (readout.stage !== "arrived" || inspection === null) &&
     (inspection === null || readout.turn === inspection.turn || approaching)
   )
-    return <MarchStatus readout={readout} snapshot={snapshot} receipt={receipt} />;
+    return (
+      <MarchStatus readout={readout} snapshot={snapshot} receipt={receipt} refusedBy={refusedBy} />
+    );
   if (inspection !== null && atInspection !== null && !approaching) {
     return (
       <MarchStatus

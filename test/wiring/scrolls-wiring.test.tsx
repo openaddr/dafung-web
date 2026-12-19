@@ -1649,6 +1649,79 @@ describe("右栏珍宝交易", () => {
     expect(receipt?.textContent).toContain(`${mover.guohao} −${SMALL_HU_PRICE}`);
   });
 
+  it("访客还在行军时城主拒售，换席后在锦囊页保留原行军和拒售，双方钱货不动", async () => {
+    const engine = seedEngine();
+    const [start, , city] = unownedRoute(engine, 3);
+    for (const op of [
+      { kind: "armPhase", activeIndex: 0, turnPhase: "Roll" },
+      { kind: "placePlayer", seat: 0, position: start.index },
+      { kind: "grantProperty", seat: 1, propertyId: city.propertyId, level: 1 },
+      { kind: "giveTreasure", seat: 1, treasures: [SMALL_HU] },
+      { kind: "pinDice", channel: "march", values: [2] },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    const controller = newWiringController(engine);
+    setController(controller);
+    act(() => controller.resync());
+    const el = mount();
+    click(q(el, TESTIDS.jinnangToggle)!);
+    const status = () => el.querySelector('[aria-label="事件播报"]')?.textContent;
+    const play = (cmd: GameCommand) =>
+      act(async () => {
+        engine.submitCommand(cmd);
+        controller.receiveEvents();
+      });
+    await play({ type: "rollAndMove" });
+    const [guest, owner] = controller.seatView.snapshot.players;
+    expect(status()).toContain("交易待");
+    await play({ type: "resolveTreasureOwner", action: { type: "skip" } });
+    expect(status()).not.toContain("交易待");
+    expect(status()).toContain("0/2");
+    await act(nextFrame);
+    await clock.advance(MARCH.maxSegMs);
+    await clock.advance(MARCH.maxSegMs);
+    expect(status()).toContain(`到达${city.name}`);
+    expect(status()).toContain(`城主${owner.guohao}不交易`);
+    for (const [seat, { cash, treasures }] of [guest, owner].entries())
+      expect(controller.seatView.snapshot.players[seat]).toMatchObject({ cash, treasures });
+  });
+
+  it("比价按原触点时长判定，长帧先派松手、移出和系统取消均不误选珍宝", async () => {
+    const handles = startGame();
+    plantTrade(handles);
+    const item = docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!;
+    using hit = spyOn(document, "elementFromPoint").mockReturnValue(item);
+    const reading = () => docQ(TESTIDS.treasureTradeReading);
+    for (const ms of [917, 500, 900, 1900, 1934]) {
+      point(item, "pointerdown");
+      // 同一帧收齐按下和松手，定时器还没机会运行。
+      const up = new PointerEvent("pointerup", { ...touch, clientX: 750, clientY: 54 });
+      Object.defineProperty(up, "timeStamp", { value: performance.now() + ms });
+      act(() => item.dispatchEvent(up));
+      point(item, "click");
+      expect(reading() !== null, `${ms}ms`).toBe(true);
+      click(q(reading()!, TESTIDS.modalClose)!);
+      await clock.advance(500);
+      expect(reading()).toBeNull();
+      expect(item.getAttribute("aria-pressed")).toBe("false");
+    }
+    for (const event of ["pointermove", "pointercancel", "lostpointercapture"]) {
+      point(item, "pointerdown");
+      if (event === "pointermove") hit.mockReturnValueOnce(document.body);
+      point(item, event, 748);
+      await clock.advance(917);
+      point(item, "pointerup");
+      point(item, "click");
+      expect(reading()).toBeNull();
+      expect(item.getAttribute("aria-pressed")).toBe("false");
+    }
+    point(item, "pointerdown");
+    await clock.advance(499);
+    point(item, "pointerup");
+    expect(item.getAttribute("aria-pressed")).toBe("true");
+    expect(reading()).toBeNull();
+  });
+
   it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
     using back = androidBack();
     const handles = startGame();

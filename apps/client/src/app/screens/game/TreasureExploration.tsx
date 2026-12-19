@@ -14,6 +14,10 @@ export function pindianPoints(die: number, bonus?: number): string {
   return bonus === undefined ? `${die} 点` : `${die} + ${bonus} = ${pindianValue(die, bonus)} 点`;
 }
 
+export function explorationGap(level: number, points: number) {
+  return points < level ? `还差 ${level - points} 点` : "已达标";
+}
+
 export function explorationSummary(
   event: TreasureExplorationEvent,
   step: ExplorationStep,
@@ -63,7 +67,7 @@ export function TreasureExploration({
               >
                 {event.guohao}
               </span>{" "}
-              寻宝
+              {outcome.kind === "waiting" ? outcome.treasure.name : "寻宝"}
             </p>
           ) : (
             <p>{event.cityName}</p>
@@ -76,6 +80,9 @@ export function TreasureExploration({
                 </span>
               )}
               原骰 {outcome.die} 点
+              {outcome.kind === "waiting" && (
+                <span>{explorationGap(outcome.treasure.level, outcome.die)}</span>
+              )}
             </p>
           )}
         </div>
@@ -84,6 +91,10 @@ export function TreasureExploration({
           <>
             <p className="text-paper-dim" aria-hidden={step === "die"}>
               {outcome.bonus === undefined ? "无加点" : `${PINDIAN_BONUS_CARD} +${outcome.bonus}`}
+              {" · "}
+              <span className="whitespace-nowrap">
+                {explorationGap(outcome.treasure.level, pindianValue(outcome.die, outcome.bonus))}
+              </span>
             </p>
             <p aria-hidden={step === "die"}>拼点值 {pindianPoints(outcome.die, outcome.bonus)}</p>
             <p

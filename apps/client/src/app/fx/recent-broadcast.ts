@@ -106,6 +106,7 @@ export interface BroadcastAction {
   };
   readonly strike?: { target: CityStrike; before: CitySettlementReadout; seq: number };
   readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout; seq: number };
+  readonly refusedBy?: string;
   readonly levy?: { first: GameEvent; before: CitySettlementReadout; seq: number };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
@@ -405,6 +406,9 @@ class BroadcastWindow {
         const first = playback && playback.cues[playback.starts[i]];
         this.update({
           ...action,
+          ...(event.kind === "treasureTradeSkipped" && {
+            refusedBy: state.players[eventSeat(state.players, event)].guohao,
+          }),
           ...(event.kind === "propertyBought" &&
             first?.kind === "sealStamped" && {
               purchase: first.purchase,

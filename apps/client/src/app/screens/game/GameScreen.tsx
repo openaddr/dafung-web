@@ -1150,6 +1150,19 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
+  // 城主早答时棋子仍在途，晚答时落点可能已退场。只把拒售接回访客的原回合。
+  const marchTurn = useFxStore(({ marchReadout, marchArrival }) =>
+    marchReadout !== null
+      ? marchReadout.turn
+      : marchArrival?.stage === "arrived"
+        ? marchArrival.turn
+        : undefined,
+  );
+  const marchActions = groups.find(
+    ({ kind, turn }) => kind === "turn" && turn === marchTurn,
+  )?.actions;
+  const marchReceipt = marchActions?.find(({ march }) => march !== null)?.march;
+  const refusedBy = marchActions?.find((action) => action.refusedBy !== undefined)?.refusedBy;
   // 拦检后的止步、续行落点和回都补给均保留到实际换骰或落点回执退场。
   const showingStop = useFxStore(
     ({ marchReadout, pendingSupplies }) =>
@@ -1162,6 +1175,7 @@ function GameScreenLive({
   const liveMarch =
     (snapshot.phase === "Playing" || victoryPrelude !== null) &&
     (inspectionMarch !== null ||
+      refusedBy !== undefined ||
       marchStage === "moving" ||
       marchStage === "inspection" ||
       showingStop);
@@ -1178,11 +1192,9 @@ function GameScreenLive({
       ? pendingMarchOrder(groups, progress, snapshot)
       : null;
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
-  const marchTurn = useFxStore((s) => s.marchReadout?.turn);
-  const marchReceipt = groups
-    .find(({ kind, turn }) => kind === "turn" && turn === marchTurn)
-    ?.actions.find(({ march }) => march !== null)?.march;
-  const marchPanel = <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} />;
+  const marchPanel = (
+    <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} refusedBy={refusedBy} />
+  );
   const waitingForTrade =
     (!progress || (progress.marching && progress.turn === snapshot.turnNumber)) &&
     waitingCity !== null &&
@@ -1258,7 +1270,7 @@ function GameScreenLive({
         <BroadcastStatus
           seat={seatBoard.seats[view.userSeat]}
           title={`${subject} · 等待响应`}
-          secondary={range}
+          secondary={<span className="whitespace-pre-line">{range}</span>}
           testId={TESTIDS.publicReactionStatus}
         />
       );
@@ -1787,6 +1799,10 @@ function GameScreenLive({
               key={responseKey}
               className="reaction-response"
               data-inspection={inspectionMarch !== null || undefined}
+              data-exploring={
+                (liveWindow?.kind === "pindian" && liveWindow.preview.kind === "treasure") ||
+                undefined
+              }
             >
               <ReactionAnnouncement
                 text={reaction.notice.text}

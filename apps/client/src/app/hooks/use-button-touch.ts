@@ -1,5 +1,5 @@
 import { useLayoutEffect, type MouseEvent, type PointerEvent, type TouchEvent } from "react";
-import { useLongPress } from "./use-long-press";
+import { useLongPress, type PressTrace } from "./use-long-press";
 
 function blocked(button: HTMLElement) {
   return button.closest("[inert], [hidden], :disabled, [aria-disabled=true]") !== null;
@@ -14,7 +14,10 @@ function inside({ currentTarget, clientX, clientY }: PointerEvent<HTMLElement>) 
 
 /** 安卓 WebView 在长帧后可能只派发 down/up。触屏松手时激活原生按钮，仍由 Base UI 处理 click。
  * 同一组按钮可共用。复用原节点时传入决策点或可操作状态，换窗即撤销按压。 */
-export function useButtonTouch(scope?: string | number | boolean | null) {
+export function useButtonTouch(
+  scope?: string | number | boolean | null,
+  hold?: { inspect(target: HTMLElement): void; observe?(trace: PressTrace): void },
+) {
   const press = useLongPress();
   const { release } = press;
   useLayoutEffect(() => {
@@ -35,18 +38,19 @@ export function useButtonTouch(scope?: string | number | boolean | null) {
         (event.pointerType === "touch" || event.pointerType === "pen") &&
         event.button === 0 &&
         !blocked(event.currentTarget)
-      )
-        press.start(event);
+      ) {
+        const target = event.currentTarget;
+        press.start(event, hold && (() => hold.inspect(target)), hold?.observe);
+      }
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
-      if (inside(event)) press.move(event);
-      else press.end(event);
+      press.move(event, inside(event));
     },
     onPointerCancel: press.end,
     onPointerLeave: press.end,
     onLostPointerCapture: press.end,
     onPointerUp(event: PointerEvent<HTMLElement>) {
-      if (press.end(event) && inside(event)) event.currentTarget.click();
+      if (press.end(event, inside(event))) event.currentTarget.click();
     },
     onTouchEnd: (event: TouchEvent) => event.preventDefault(),
     onClickCapture(event: MouseEvent<HTMLElement>) {

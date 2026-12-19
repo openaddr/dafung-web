@@ -14,6 +14,7 @@
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import { useFxStore } from "./fx/fxStore";
+import type { PressTrace } from "./hooks/use-long-press";
 
 type FrameWork =
   | "fold"
@@ -131,6 +132,8 @@ export interface FrameDiagDump {
   initialVisibility?: DocumentVisibilityState;
   visibility?: FrameVisibilityEvent[];
   marches?: MarchTrace[];
+  /** 最近的珍宝比价触点。原生时间戳和定时器回调与卡顿事件共用单调时基。 */
+  tradePresses?: PressTrace[];
   worstJank?: JankEvent | null;
   /** 首个有效前台窗、最长帧距所在窗，均含尚未封窗的样本。 */
   firstWindow?: FrameWindow | null;
@@ -215,6 +218,7 @@ interface DiagSession {
   initialVisibility: DocumentVisibilityState;
   visibility: FrameVisibilityEvent[];
   marches: MarchTrace[];
+  tradePresses: PressTrace[];
   windowStart: number;
   rafId: number | null;
   timer: ReturnType<typeof setInterval> | null;
@@ -351,6 +355,10 @@ export function recordMarch(
   return trace;
 }
 
+export function recordTradePress(trace: PressTrace): void {
+  if (session) appendRecent(session.tradePresses, trace, 32);
+}
+
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
 export function startFrameDiag(gameId?: string): {
   collect(): FrameDiagDump;
@@ -368,6 +376,7 @@ export function startFrameDiag(gameId?: string): {
     initialVisibility: document.visibilityState,
     visibility: [],
     marches: [],
+    tradePresses: [],
     windowStart: startedAt,
     rafId: null,
     timer: null,
@@ -518,6 +527,7 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     initialVisibility: s.initialVisibility,
     visibility: [...s.visibility],
     marches: s.marches.map((trace) => ({ ...trace })),
+    tradePresses: s.tradePresses.map((trace) => ({ ...trace })),
     omitted,
     windows,
     firstWindow: highlights.firstWindow,
