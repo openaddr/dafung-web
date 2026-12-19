@@ -12,6 +12,7 @@ import {
 } from "@dafung/core/protocol/seat-replica";
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { GameDiagnosticCapture } from "@app/game-diagnostic-record";
+import { recordFrameWork } from "@app/frameDiag";
 import { finishGameDiagnostics, observeGameDiagnosticState } from "@app/game-diagnostics";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
@@ -29,7 +30,6 @@ import type {
   ServerMsg,
   SnapshotMsg,
 } from "@dafung/core/protocol/wire";
-import { shallow } from "zustand/shallow";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 
 type DiagnosticCommand = PlayerCommand["type"];
@@ -187,11 +187,15 @@ export abstract class GameController {
     const before = this.replica.snapshot;
     const prePositions = before.players.map(({ position }) => position);
     const previousInspection = marchInspectionOf(before);
+    const foldStarted = performance.now();
     applySeatEventBatch(this.replica, msg);
+    recordFrameWork(before.gameId, "fold", foldStarted);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {
+      const stageStarted = performance.now();
       useNetStore.getState().pushEventBatch(msg.events);
       this.fx.play(prePositions, previousInspection, before.pendingReaction, before.players);
+      recordFrameWork(before.gameId, "stage", stageStarted);
     }
     this.alignForDecision(this.replica);
     this.checkRollSeal(true);
@@ -409,7 +413,8 @@ export abstract class GameController {
       return { board: this.map.board, gameId, players };
     },
     () => this.mySeat,
-    () => this.sync(),
+    // 全局队列排空只改变诊断时间线的忙闲读数，操作权由本席行军会话交接。
+    () => observeGameDiagnosticState(this),
   );
   /** 上一拍是否处于「我的 Roll 等待态」(起签印的转入沿检测基准)。 */
   private prevMyRollWait = false;
@@ -423,15 +428,16 @@ export abstract class GameController {
     this.watchMarching();
   }
 
-  /** 本座位演出落定 → 重评 canAct 的接线(#611 解锁拍):订阅 fxStore.marching,
-   *  会话集增删即重灌 store——解锁由会话收尾驱动,不再等全局队列排空的 onIdle。
-   *  protected 可覆写:策略探针(test/controller-policy)覆写为 no-op,不往公共
-   *  store 灌测试局面。 */
+  /** 只有本席启程或落定才会改变操作权。若正在折叠新一批，随该批的权限一起发布。 */
   protected watchMarching(): void {
     this.unsubMarching = useFxStore.subscribe(
       (s) => s.marching,
-      () => this.sync(),
-      { equalityFn: shallow },
+      (marching, previous) => {
+        const snapshot = this.seatSnapshot;
+        if (snapshot === null || snapshot !== useGameStore.getState().snapshot) return;
+        const id = snapshot.players[this.mySeat].id;
+        if (marching.has(id) !== previous.has(id)) this.sync();
+      },
     );
   }
 
@@ -583,6 +589,7 @@ export abstract class GameController {
       deadline.seq !== snapshot.pendingReaction?.seq
     )
       this.reactionDeadline = null;
+    const publishStarted = performance.now();
     const seatView = this.interaction.publish(
       {
         ...decision,
@@ -605,5 +612,6 @@ export abstract class GameController {
       selfPresenting: this.selfPresenting,
     });
     observeGameDiagnosticState(this);
+    recordFrameWork(snapshot.gameId, "publish", publishStarted);
   }
 }

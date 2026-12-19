@@ -103,7 +103,7 @@ export class SnapshotEffects {
   private publicCardsTiming = { readUntil: 0 };
   private cueGameId: string | null = null;
   private cursors = createExtractCursors();
-  /** 队列排空(忙→闲)回调:OnlineController 用来补一次 sync,放出被锁的 interactive。 */
+  /** 队列排空时记录诊断时间线的忙闲变化。 */
   private readonly onIdle: (() => void) | null;
 
   constructor(
@@ -442,10 +442,14 @@ export class SnapshotEffects {
     });
     const firstProgress = presentation.find((event) => event.progress)?.progress;
     if (this.playing || firstProgress) {
-      useFxStore.setState(({ progress, pendingSeatChanges }) => ({
-        ...(progress === null && firstProgress && { progress: firstProgress }),
-        pendingSeatChanges: pendingSeatChanges.concat(changes),
-      }));
+      const { progress, pendingSeatChanges } = useFxStore.getState();
+      const start = progress === null && firstProgress;
+      if (start || changes.length) {
+        useFxStore.setState({
+          ...(start && { progress: start }),
+          ...(changes.length > 0 && { pendingSeatChanges: pendingSeatChanges.concat(changes) }),
+        });
+      }
     }
     if (victory === undefined && presentation.length === 0)
       return reconcileMarchDraws(events, state.players);
@@ -500,7 +504,9 @@ export class SnapshotEffects {
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(completed ? finale.scroll() : null);
       if (!this.playing) {
-        useFxStore.setState({ progress: null, pendingSeatChanges: [] });
+        const { progress, pendingSeatChanges } = useFxStore.getState();
+        if (progress !== null || pendingSeatChanges.length > 0)
+          useFxStore.setState({ progress: null, pendingSeatChanges: [] });
         this.onIdle?.();
       }
     };

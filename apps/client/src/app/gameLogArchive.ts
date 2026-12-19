@@ -1,4 +1,5 @@
 import type { LogEvent } from "@dafung/core/engine/model";
+import { recordFrameWork } from "./frameDiag";
 import type {
   ArchivedGame,
   ArchivedGameSummary,
@@ -239,6 +240,7 @@ async function writeActivity(
     const playOrder = newest.result ? (newest.result.key as number) + 1 : 1;
     const previous = summaries.get(gameId);
     previous.onsuccess = () => {
+      const writeStarted = performance.now();
       const current = previous.result as SummaryRecord | undefined;
       const summary: SummaryRecord = {
         ...identity,
@@ -271,6 +273,7 @@ async function writeActivity(
       }
       summaries.put(summary, gameId);
       if (!current) cleanExpired(summaries, playedAt - LOG_TTL_MS);
+      recordFrameWork(gameId, "archive", writeStarted);
     };
   };
   try {

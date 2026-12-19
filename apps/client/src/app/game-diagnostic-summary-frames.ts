@@ -140,6 +140,7 @@ export function prepareDiagnosticFrames(
   }));
   const slow = perf.slowFrames.map((entry) => ({
     at: entry.t,
+    end: entry.t + entry.durMs,
     line: `${time(entry.t)} ${roundDiagnosticMs(entry.durMs)} ${roundDiagnosticMs(entry.scriptMs)} ${roundDiagnosticMs(entry.styleLayoutMs)}`,
   }));
   const visibilityRows =

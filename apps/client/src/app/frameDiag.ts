@@ -15,6 +15,9 @@
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import { useFxStore } from "./fx/fxStore";
 
+type FrameWork = "fold" | "stage" | "publish" | "archive";
+type LongestWork = Partial<Record<FrameWork, { startTime: number; duration: number }>>;
+
 interface FrameWindow {
   /** 单位为 performance.now 相对毫秒。新版记录实际起止，历史归档只有估算起点。 */
   t0: number;
@@ -38,6 +41,8 @@ interface FrameWindow {
   loafCount: number;
   loafScriptMs: number;
   loafStyleLayoutMs: number;
+  /** 各环节本窗内最长的一次同步执行。无该环节则不设值。 */
+  longestWork?: LongestWork;
   /** 演出上下文快照(fxStore 计数)。 */
   ctx: PerfCtx;
 }
@@ -58,12 +63,24 @@ interface JankEvent {
   ctx: PerfCtx;
 }
 
+/** 仅保留耗时最长的脚本入口。原生条目还包含窗口、源地址等，不直接归档。 */
+interface ScriptTiming {
+  startTime: number;
+  duration: number;
+  invokerType?: string;
+  sourceFunctionName?: string;
+  sourceCharPosition?: number;
+  forcedStyleAndLayoutDuration?: number;
+  pauseDuration?: number;
+}
+
 /** LoAF 慢帧个体(最差 50 条,导出后逐帧看拆分)。 */
 interface SlowFrame {
   t: number;
   durMs: number;
   scriptMs: number;
   styleLayoutMs: number;
+  longestScript?: ScriptTiming;
 }
 
 type FrameVisibilityEvent =
@@ -129,22 +146,39 @@ export function summarizeDeltas(
   };
 }
 
-/** LoAF 单条拆分(纯函数):script = 各 script 段之和;style/layout = 样式渲染起点差。 */
+/** LoAF 的样式布局从 styleAndLayoutStart 算到帧末。脚本内强制布局已计入脚本。 */
 export function splitLoaf(entry: {
+  startTime: number;
   duration: number;
-  renderStart?: number;
-  styleAndRenderStart?: number;
-  scripts?: { duration: number }[];
-}): { durMs: number; scriptMs: number; styleLayoutMs: number } {
-  const scriptMs = (entry.scripts ?? []).reduce((a, s) => a + s.duration, 0);
-  const styleLayoutMs =
-    entry.renderStart != null && entry.styleAndRenderStart != null
-      ? Math.max(0, entry.renderStart - entry.styleAndRenderStart)
-      : 0;
+  styleAndLayoutStart?: number;
+  scripts?: readonly ScriptTiming[];
+}): Omit<SlowFrame, "t"> {
+  let scriptMs = 0;
+  let longest: ScriptTiming | undefined;
+  if (entry.scripts) {
+    for (const script of entry.scripts) {
+      scriptMs += script.duration;
+      if (!longest || script.duration > longest.duration) longest = script;
+    }
+  }
+  const styleLayoutMs = entry.styleAndLayoutStart
+    ? Math.max(0, entry.startTime + entry.duration - entry.styleAndLayoutStart)
+    : 0;
   return {
     durMs: entry.duration,
     scriptMs: +scriptMs.toFixed(1),
     styleLayoutMs: +styleLayoutMs.toFixed(1),
+    ...(longest && {
+      longestScript: {
+        startTime: longest.startTime,
+        duration: longest.duration,
+        invokerType: longest.invokerType,
+        sourceFunctionName: longest.sourceFunctionName?.slice(0, 100),
+        sourceCharPosition: longest.sourceCharPosition,
+        forcedStyleAndLayoutDuration: longest.forcedStyleAndLayoutDuration,
+        pauseDuration: longest.pauseDuration,
+      },
+    }),
   };
 }
 
@@ -165,6 +199,8 @@ interface WindowHighlights {
 }
 
 interface DiagSession {
+  gameId?: string;
+  longestWork: LongestWork;
   startedAt: number;
   timeOrigin: number;
   foregroundSince: number | null;
@@ -223,6 +259,7 @@ function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlight
     loafCount: s.curLoaf.count,
     loafScriptMs: +s.curLoaf.scriptMs.toFixed(1),
     loafStyleLayoutMs: +s.curLoaf.styleLayoutMs.toFixed(1),
+    longestWork: { ...s.longestWork },
     ctx: snapCtx(),
   };
   if (stats.frames > 0) {
@@ -254,6 +291,17 @@ function sealWindow(s: DiagSession, t1: number): void {
   s.jankMs = 0;
   s.curLoaf = { count: 0, scriptMs: 0, styleLayoutMs: 0 };
   s.curLongTasks = { n: 0, ms: 0 };
+  s.longestWork = {};
+}
+
+/** 同局、同一前台段内计时。只包同步调用，不把排队、存储提交或演出等待计为脚本执行。 */
+export function recordFrameWork(gameId: string, work: FrameWork, startTime: number): void {
+  const s = session;
+  if (s === null || s.gameId !== gameId) return;
+  if (s.foregroundSince === null || startTime < s.foregroundSince) return;
+  const duration = performance.now() - startTime;
+  const previous = s.longestWork[work];
+  if (!previous || duration > previous.duration) s.longestWork[work] = { startTime, duration };
 }
 
 function observeForeground(
@@ -296,11 +344,16 @@ export function recordMarch(
 }
 
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
-export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagDump } {
+export function startFrameDiag(gameId?: string): {
+  collect(): FrameDiagDump;
+  stop(): FrameDiagDump;
+} {
   if (session != null) throw new Error("frameDiag:重复开采(挂载接线 bug)");
   const startedAt = performance.now();
   const entryTypes = globalThis.PerformanceObserver?.supportedEntryTypes;
   const s: DiagSession = {
+    gameId,
+    longestWork: {},
     startedAt,
     timeOrigin: performance.timeOrigin,
     foregroundSince: null,
@@ -440,7 +493,12 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
   const windows = [...s.windows];
   const omitted = { ...s.omitted };
   const highlights = { ...s.highlights };
-  if (s.deltas.length > 0 || s.curLoaf.count > 0 || s.curLongTasks.n > 0) {
+  if (
+    s.deltas.length > 0 ||
+    s.curLoaf.count > 0 ||
+    s.curLongTasks.n > 0 ||
+    Object.keys(s.longestWork).length > 0
+  ) {
     omitted.windows += appendRecent(windows, summarizeWindow(s, now, highlights), WINDOWS_CAP);
   }
   return {

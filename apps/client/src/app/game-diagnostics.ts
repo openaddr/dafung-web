@@ -257,7 +257,7 @@ export function mountGameDiagnostics(
     finish(active);
   }
   if (active === null) {
-    const frames = startFrameDiag();
+    const frames = startFrameDiag(gameId);
     const timeline = new GameDiagnosticTimeline({ ...scene.state, controls });
     let replayingAnchor = true;
     const unsubscribeController = controller.subscribeDiagnostics(

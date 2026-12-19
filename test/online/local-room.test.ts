@@ -15,6 +15,7 @@
 import { describe, it, expect, spyOn } from "bun:test";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { latestWorkerClock } from "@app/net/worker-clock";
+import { abandonMarch, beginMarch } from "@app/fx/useMarch";
 import { MAP } from "../../scripts/engine-helpers";
 import { LocalController } from "../../apps/client/src/app/controllers/local";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
@@ -47,6 +48,34 @@ function chooseCapital(c: LocalController): void {
 }
 
 describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
+  it("待出牌时他席行军不重复发布本席操作，本席行军状态仍即时交接", async () => {
+    const c = makeController();
+    try {
+      chooseCapital(c);
+      await sleep(0);
+      const { seatView } = useGameStore.getState();
+      expect(seatView?.jinnang?.canPass).toBe(true);
+      const [self, other] = c.seatSnapshot!.players;
+      const march = (id: string) =>
+        beginMarch(id, [{ from: 0, to: { tileIndex: 1 }, distance: 380 }], {
+          tileIndex: 0,
+          offset: { x: 0, y: 0 },
+        });
+      march(other.id);
+      expect(useGameStore.getState().seatView === seatView).toBe(true);
+      abandonMarch(other.id);
+      expect(useGameStore.getState().seatView === seatView).toBe(true);
+      march(self.id);
+      expect(useGameStore.getState().selfPresenting).toBe(true);
+      abandonMarch(self.id);
+      expect(useGameStore.getState().selfPresenting).toBe(false);
+      expect(c.dispatchIntent({ type: "pass" }).status).toBe("submitted");
+      expect(c.dispatchIntent({ type: "pass" }).status).toBe("unavailable");
+    } finally {
+      c.destroy();
+    }
+  });
+
   it("内存房间用编辑器传入的静态地图开局，首份摘要给出本席选都", () => {
     const c = makeController("");
     try {
