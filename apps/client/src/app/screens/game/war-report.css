@@ -14,6 +14,8 @@
 
 .war-item {
   display: grid;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1.5em;
   grid-template-columns: 4px 3.9em minmax(0, 1fr);
   gap: 8px;
   padding: 6px 0;
@@ -69,13 +71,24 @@
 .war-footer {
   display: flex;
   flex: none;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-top: 6px;
   border-top: 1px solid var(--hairline);
 }
 
-.war-footer > button {
+.war-footer [role="alert"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-danger);
+  font: 13px/1.3 var(--font-wenkai);
+}
+
+.war-footer button {
+  flex: none;
   min-height: var(--touch-target);
   padding-inline: 12px;
   border-radius: 4px;

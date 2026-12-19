@@ -3,6 +3,7 @@ import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { ReactionCountdown } from "./ReactionCountdown";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
@@ -99,13 +100,17 @@ export function ReactionAnnouncement({
   pending: boolean;
   onMinimize: () => void;
 }) {
+  const touch = useButtonTouch(pending);
   return (
     <div className="reaction-request">
       <div data-testid={TESTIDS.reactionText} role="status">
-        <div className="reaction-request-title">{text}</div>
+        <h2 className="reaction-request-title" tabIndex={-1}>
+          {text}
+        </h2>
         <div className="reaction-range">{range}</div>
       </div>
       <Button
+        {...touch}
         type="button"
         className="dialog-control reaction-minimize"
         data-testid={TESTIDS.reactionMinimize}
@@ -132,19 +137,21 @@ export function ReactionBanner({
   onMute,
 }: ReactionBannerProps) {
   const disabled = locked || expired;
+  const touch = useButtonTouch(disabled);
 
   return (
     <div className="reaction-action-bar" data-testid={TESTIDS.reactionBanner}>
       {pending ? (
         <span role="status">正在提交…</span>
-      ) : expired ? (
-        <span role="status">应答已截止，等待房间结算…</span>
       ) : error !== null ? (
         <span role="alert">{error}</span>
+      ) : expired ? (
+        <span role="status">应答已截止，等待房间结算…</span>
       ) : null}
       <div className="reaction-timing-row">
         <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />
         <TargetActionButton
+          {...touch}
           className="reaction-mute"
           data-testid={TESTIDS.reactionMute}
           disabled={disabled}
@@ -155,6 +162,7 @@ export function ReactionBanner({
       </div>
       <div className="match-card-action-buttons reaction-action-buttons">
         <TargetActionButton
+          {...touch}
           data-testid={TESTIDS.reactionDecline}
           disabled={disabled}
           onClick={onDecline}
@@ -162,6 +170,7 @@ export function ReactionBanner({
           不出
         </TargetActionButton>
         <TargetActionButton
+          {...touch}
           data-testid={TESTIDS.reactionConfirm}
           variant="commit"
           disabled={disabled || !confirmEnabled}

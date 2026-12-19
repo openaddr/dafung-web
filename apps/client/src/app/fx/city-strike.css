@@ -2,6 +2,25 @@
   stroke: var(--color-paper);
 }
 
+/* 火烧与到期燃烧的实扣随整笔回执收起，行军末格仍能逐城对照。 */
+.fx-city-delta[data-fire] {
+  animation: none;
+}
+
+.fx-city-delta[data-leader]::before {
+  content: "";
+  position: absolute;
+  left: var(--leader-left);
+  top: var(--leader-top);
+  width: var(--leader-length);
+  height: calc(2px / var(--bv-world-scale));
+  translate: 0 -50%;
+  rotate: var(--leader-angle);
+  transform-origin: left center;
+  background: var(--color-gold-bright);
+  box-shadow: 0 0 0 calc(1px / var(--bv-world-scale)) var(--color-bg-deep);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .fx-city-stone-shot {
     animation: city-shot linear both;

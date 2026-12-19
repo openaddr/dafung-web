@@ -10,13 +10,16 @@ import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { cardImpactMs, CITY_STRIKE, FX, MARCH, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
 import type {
+  ActionProgress,
   BankruptcyExitEvent,
+  CapitalFounding,
   CapitalSupply,
   DuelSignsEvent,
   MarchArrival,
   MarchReadout,
   MarchTrail,
   PassiveSkillCue,
+  SeatChange,
   SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
@@ -194,6 +197,17 @@ let handDrawGeneration = 0;
 type AlignedPayment = CityIncome | StrikeGroup | StrikeLoss | "cashTransfer";
 
 interface FxState {
+  progress: ActionProgress | null;
+  pendingSeatChanges: readonly SeatChange[];
+  /** 首批建都等可见棋盘翻签。其余各席沿用同一表现队列。 */
+  capitals: {
+    pending: readonly CapitalFounding[];
+    raising: boolean;
+    draw: { ready: Promise<void>; finish: () => void } | null;
+    stop: AbortController;
+  } | null;
+  queueCapitals(picks: CapitalFounding[], firstFrame: boolean): void;
+  alignCapitals(): void;
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   resetCashBaseline(): void;
@@ -322,6 +336,33 @@ export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): num
 
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
+    progress: null,
+    pendingSeatChanges: [],
+    capitals: null,
+    queueCapitals(picks, firstFrame) {
+      if (firstFrame && prefersReducedMotion()) return;
+      const current = get().capitals;
+      if (current) {
+        set({ capitals: { ...current, pending: current.pending.concat(picks) } });
+        return;
+      }
+      let draw = null;
+      if (firstFrame && typeof document !== "undefined") {
+        let finish!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        draw = { ready, finish };
+      }
+      set({ capitals: { pending: picks, raising: false, draw, stop: new AbortController() } });
+    },
+    alignCapitals() {
+      const { capitals, seals } = get();
+      if (!capitals) return;
+      capitals.draw?.finish();
+      capitals.stop.abort();
+      set({ capitals: null, seals: seals.filter((seal) => seal.char !== "筑") });
+    },
     cashBaselineId: 0,
     resetCashBaseline() {
       set({ cashBaselineId: nextId++ });
@@ -579,6 +620,7 @@ export const useFxStore = create<FxState>()(
         leaving: false,
         exitMs,
         aim: cue.aim,
+        verdict: cue.verdict,
         reading: cue.reading,
         strike: cue.strike,
       };
@@ -882,6 +924,7 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
+      get().alignCapitals();
       for (const timer of expiryTimers) clearTimeout(timer);
       expiryTimers.clear();
       get().bankruptcyExit?.finish();
@@ -890,6 +933,8 @@ export const useFxStore = create<FxState>()(
       citySettlementTimer = undefined;
       set({
         cashBaselineId: 0,
+        progress: null,
+        pendingSeatChanges: [],
         coinRains: [],
         seals: [],
         strike: { pending: [], frame: null },

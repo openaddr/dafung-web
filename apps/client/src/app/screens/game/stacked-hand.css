@@ -203,10 +203,12 @@
 }
 
 .match-target-card {
+  --match-card-detail-width: clamp(62px, 29cqw, 78px);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 8px;
+  padding-block-end: 10px;
 }
 
 .match-target-card > .match-card-frame {
@@ -214,9 +216,28 @@
 }
 
 .match-target-card-copy {
-  display: grid;
-  align-content: start;
-  gap: 4px;
+  display: contents;
+}
+
+.match-target-card .match-target-summary {
+  align-self: center;
+  row-gap: 4px;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单城先读国号与城名。火烧另有指定格时，受击清单仍跟在范围之后。 */
+.match-target-card .match-scope-objects:nth-child(2):has(> :only-child) {
+  order: -1;
+  flex-basis: 100%;
+  color: var(--color-paper);
+}
+
+.match-target-card .match-card-reading {
+  grid-column: 1 / -1;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--color-gold-wash);
+  touch-action: pan-y;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -53,7 +53,7 @@ interface NetStoreState extends NetRoomFields {
   eventBatchSeq: number;
 
   /** 入座成功(REST 回包)或收到广播后统一灌房间字段。 */
-  setRoom: (v: Partial<NetRoomFields> & { roomId: string }) => void;
+  setRoom: (v: NetRoomFields) => void;
   setMySeat: (seat: number) => void;
   setConnection: (status: NetConnection) => void;
   setConnectionFailure: (reason: string) => void;
@@ -73,6 +73,7 @@ const EMPTY: Pick<
   | "host"
   | "started"
   | "mapId"
+  | "customTarget"
   | "seats"
   | "mySeat"
   | "connection"
@@ -87,6 +88,7 @@ const EMPTY: Pick<
   host: -1,
   started: false,
   mapId: null,
+  customTarget: null,
   seats: [],
   mySeat: -1,
   connection: "idle",

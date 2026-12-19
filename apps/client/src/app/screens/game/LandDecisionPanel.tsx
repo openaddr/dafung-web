@@ -7,19 +7,74 @@ import {
   useDialogPeekSurface,
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
-import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
+import type { ActionProgress } from "@app/fx/presentation";
+import type { BroadcastGroup } from "@app/fx/recent-broadcast";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
-import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
+import { defenseAfterUpgrade, fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { DecisionOptions, LandDecisionCommand } from "@dafung/core/protocol/wire";
 import { AffordRow } from "./scroll/AffordRow";
+import { BroadcastStatus } from "./BroadcastLine";
 import { CityLevelsButton } from "./CityLevelsDialog";
 import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
-import { CityPortrait, TileThumb } from "./TileThumb";
+import { CityPortrait } from "./TileThumb";
 import "./land-decision-panel.css";
+
+/** 换席、摸牌及在别处出牌不撤回进驻结果。同城变化或下一次行军时交还上沿。 */
+export function landReceipt(
+  groups: readonly BroadcastGroup[],
+  progress: ActionProgress | null,
+  board: SeatBoard,
+) {
+  const changed = new Set<number>();
+  for (const group of groups) {
+    if (group.kind !== "turn") continue;
+    for (const action of group.actions) {
+      if (progress && action.id > progress.actionId) continue;
+      if (action.source.kind === "march" || action.source.kind === "trade") return null;
+      if (action.source.kind !== "settlement") {
+        for (const entry of action.receipts)
+          if (entry.kind === "city") changed.add(entry.tileIndex);
+        continue;
+      }
+      const { purchase } = action;
+      const row = action.receipts.find((entry) => entry.kind === "city");
+      if (!row) continue;
+      const { holding, tileIndex, previous } = row;
+      if (!holding || row.origin || changed.has(tileIndex)) return null;
+      const name = board.cities[tileIndex].tile.name;
+      const seat = board.seats[holding.seat];
+      if (previous) {
+        const before = `${previous.defense}/${fullDefenseOf(previous.level)}`;
+        const after = `${holding.defense}/${fullDefenseOf(holding.level)}`;
+        const shield = holding.shield === undefined ? 0 : holding.shield.points;
+        return (
+          <BroadcastStatus
+            seat={seat}
+            title={`${name} ${previous.level}→${holding.level} 级`}
+            figure="不恢复防御"
+            secondary={`防 ${before}→${after} · 盾 ${shield}→${shield}`}
+          />
+        );
+      }
+      if (!purchase) return null;
+      return (
+        <BroadcastStatus
+          seat={seat}
+          title={`购得${name} · ${holding.level} 级`}
+          figure={`−${formatMoney(purchase.price)}`}
+          figureColor="text-danger"
+          secondary={`防御 ${holding.defense} · 余银 ${formatMoney(purchase.cashBefore - purchase.price)}`}
+        />
+      );
+    }
+  }
+  return null;
+}
 
 interface LandDecisionPanelProps {
   point: string;
@@ -41,6 +96,7 @@ export function LandDecisionPanel(props: LandDecisionPanelProps) {
 }
 
 function LandDecisionContent({
+  point,
   decision: { landing, options },
   seatBoard,
   actor,
@@ -62,8 +118,7 @@ function LandDecisionContent({
   }
   const buying = landing.kind === "PropertyAvailable";
   const command = buying ? "buyProperty" : "upgradeProperty";
-  const confirmPress = useTapOrLongPress({ onTap: () => onChoose(command) });
-  const skipPress = useTapOrLongPress({ onTap: () => onChoose("endDecision") });
+  const touch = useButtonTouch(interactive && !peek.hidden ? point : null);
   const apply = options.find((option) => option.command === command);
   const skip = options.find((option) => option.command === "endDecision");
   if (apply === undefined || skip === undefined) throw new Error("城池抉择：缺少权威选项");
@@ -80,12 +135,17 @@ function LandDecisionContent({
       hidden={peek.hidden}
     >
       <header className="land-decision-heading">
-        {buying && <CityPortrait city={city} className="land-decision-city-icon" />}
+        <CityPortrait city={city} className="land-decision-city-icon" />
         <div>
+          <h2 id={headingId}>
+            {city.tile.name}
+            <small>{Theme.cityTierNames[city.property.tier]}</small>
+          </h2>
           <p>
-            {buying ? `${Theme.cityTierNames[city.property.tier]} · 无主` : "免费升级 · 不恢复防御"}
+            {buying
+              ? `购入 ${INITIAL_CITY_LEVEL} 级防 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
+              : "免费 · 不恢复防御"}
           </p>
-          <h2 id={headingId}>{city.tile.name}</h2>
         </div>
         <CityLevelsButton city={city} onInspect={onInspect} label="各级数据" />
       </header>
@@ -115,7 +175,8 @@ function LandDecisionContent({
           className="note-btn"
           data-testid={TESTIDS.actionButton("skip")}
           disabled={!interactive || !skip.available}
-          {...skipPress}
+          {...touch}
+          onClick={() => onChoose("endDecision")}
         >
           {skip.label}
         </Button>
@@ -124,7 +185,8 @@ function LandDecisionContent({
           className="ink-btn"
           data-testid={TESTIDS.actionButton(buying ? "buy" : "upgrade")}
           disabled={!interactive || !apply.available}
-          {...confirmPress}
+          {...touch}
+          onClick={() => onChoose(command)}
         >
           {apply.label}
         </Button>
@@ -145,22 +207,14 @@ function UpgradeComparison({
   const current = rows[index];
   const next = rows[index + 1];
   const { defense } = defenseAfterUpgrade(owner.defense, next.level);
+  const shield = owner.shield === undefined ? 0 : owner.shield.points;
   return (
     <table className="land-decision-comparison" aria-label={`${city.tile.name}升级前后`}>
       <thead>
         <tr>
           <th scope="col">等级</th>
-          <th scope="col">
-            <TileThumb city={city} className="land-decision-thumb" />
-            当前 {current.level} 级
-          </th>
-          <th scope="col">
-            <TileThumb
-              city={{ ...city, owner: { ...owner, level: next.level, defense, burning: null } }}
-              className="land-decision-thumb"
-            />
-            升至 {next.level} 级
-          </th>
+          <th scope="col">当前 {current.level} 级</th>
+          <th scope="col">升至 {next.level} 级</th>
         </tr>
       </thead>
       <tbody>
@@ -173,17 +227,10 @@ function UpgradeComparison({
             {defense}/{next.defense}
           </td>
         </tr>
-        {owner.shield !== undefined && (
-          <tr>
-            <th scope="row">护盾</th>
-            <td>{owner.shield.points}</td>
-            <td>{owner.shield.points}</td>
-          </tr>
-        )}
         <tr>
-          <th scope="row">交易加成</th>
-          <td>{current.trade}</td>
-          <td>{next.trade}</td>
+          <th scope="row">护盾</th>
+          <td>{shield}</td>
+          <td>{shield}</td>
         </tr>
         <tr>
           <th scope="row">守城收益</th>
@@ -194,6 +241,11 @@ function UpgradeComparison({
           <th scope="row">变卖价</th>
           <td>{formatMoney(current.sale)}</td>
           <td>{formatMoney(next.sale)}</td>
+        </tr>
+        <tr>
+          <th scope="row">交易加成</th>
+          <td>{current.trade}</td>
+          <td>{next.trade}</td>
         </tr>
       </tbody>
     </table>

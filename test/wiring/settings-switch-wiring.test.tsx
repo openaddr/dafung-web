@@ -3,6 +3,7 @@ import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { setSnapPin } from "@app/fx/catchup";
+import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
@@ -15,6 +16,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
+import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
@@ -53,10 +55,25 @@ function findSwitchLabel(element: HTMLElement): HTMLLabelElement {
   return label;
 }
 
-it("音效和托管整行独立切换，单机在同一个设置弹层收回操作", async () => {
+function point(target: Element, type: string) {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        detail: type === "click" ? 1 : 0,
+      }),
+    );
+  });
+}
+
+it("对局菜单首触打开，托管开关各生效一次，暂收恢复后可直接关闭", async () => {
   const { LocalController } = await import("@app/controllers/local");
   const { setController } = await import("@app/controllers/registry");
-  const { SettingsDialog } = await import("@app/screens/game/SettingsDialog");
+  const { GameScreen } = await import("@app/screens/game/GameScreen");
+  using back = androidBack();
   const clock = installControlledClock();
   const container = document.createElement("div");
   document.body.append(container);
@@ -84,21 +101,22 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
     await clock.settle();
     expect(controller.interactive).toBe(true);
 
-    const noop = () => {};
     await act(async () => {
       root.render(
         <AudioProvider>
-          <SettingsDialog
-            targetNetWorth={rawMap.targetNetWorth}
-            onClose={noop}
-            onOpenOverview={noop}
-            onOpenJinnangPiles={noop}
-            onOpenWarReport={noop}
-            onGoHome={noop}
-          />
+          <GameScreen />
         </AudioProvider>,
       );
     });
+    const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const menu = find(TESTIDS.settingsButton)!;
+    using hit = spyOn(document, "elementFromPoint").mockReturnValue(menu);
+    point(menu, "pointerdown");
+    await clock.advance(831, { stalled: true });
+    point(menu, "pointerup");
+    await clock.settle();
+    const settings = find(TESTIDS.settingsDialog);
+    expect(settings).not.toBeNull();
     const sfx = findSwitch(TESTIDS.settingsSfx);
     const autopilot = findSwitch(TESTIDS.settingsAutopilot);
     expect(sfx.getAttribute("aria-checked")).toBe("true");
@@ -108,19 +126,83 @@ it("音效和托管整行独立切换，单机在同一个设置弹层收回操�
     expect(sfx.getAttribute("aria-checked")).toBe("false");
     expect(autopilot.getAttribute("aria-checked")).toBe("false");
 
-    act(() => findSwitchLabel(autopilot).click());
+    const label = findSwitchLabel(autopilot);
+    hit.mockReturnValue(label);
+    point(label, "pointerdown");
+    point(label, "pointercancel");
+    point(label, "pointerup");
+    await clock.settle();
+    expect(controller.autoPilotOn).toBe(false);
+    point(label, "pointerdown");
+    act(() => controller.sync());
+    point(label, "pointerup");
     await clock.settle();
     expect(controller.autoPilotOn).toBe(true);
     expect(autopilot.getAttribute("aria-checked")).toBe("true");
     expect(controller.interactive).toBe(false);
     expect(controller.seatView.autopilotInteractive).toBe(true);
 
-    act(() => autopilot.click());
+    point(label, "click");
+    await clock.settle();
+    expect(controller.autoPilotOn).toBe(true);
+    hit.mockReturnValue(autopilot);
+    // 按住托管时密探盖住设置，系统返回只关密探，旧触点不能在设置重现时生效。
+    point(autopilot, "pointerdown");
+    act(() =>
+      useFxStore.getState().revealPeek({
+        viewerSeat: 0,
+        targetSeat: 1,
+        guohao: controller.seatView.snapshot.players[1].guohao,
+        cardId: "军情密探",
+        hand: [],
+      }),
+    );
+    await clock.settle();
+    expect(find(TESTIDS.peekModal)).not.toBeNull();
+    back.press();
+    await clock.settle();
+    expect(find(TESTIDS.peekModal) === null).toBe(true);
+    expect(find(TESTIDS.settingsDialog) === settings).toBe(true);
+    point(autopilot, "pointerup");
+    await clock.settle();
+    expect(controller.autoPilotOn).toBe(true);
+    point(autopilot, "pointerdown");
+    point(autopilot, "pointerup");
+    await clock.settle();
+    point(autopilot, "click");
     await clock.settle();
     expect(controller.autoPilotOn).toBe(false);
     expect(autopilot.getAttribute("aria-checked")).toBe("false");
     expect(controller.interactive).toBe(true);
     expect(sfx.getAttribute("aria-checked")).toBe("false");
+    const transfers = controller.seatView.snapshot.log
+      .filter((line) => line.detail.includes('"type":"autopilot"'))
+      .map((line) => JSON.parse(line.detail));
+    expect(transfers).toMatchObject([
+      { seat: 0, by: "self", on: true },
+      { seat: 0, by: "self", on: false },
+    ]);
+
+    const minimize = find(TESTIDS.modalMinimize)!;
+    hit.mockReturnValue(minimize);
+    point(minimize, "pointerdown");
+    point(minimize, "pointerup");
+    await clock.settle();
+    const restore = find(TESTIDS.modalRestore)!;
+    expect(document.activeElement === restore).toBe(true);
+    hit.mockReturnValue(restore);
+    point(restore, "pointerdown");
+    point(restore, "pointerup");
+    await clock.settle();
+    expect(settings!.closest("[hidden]") === null).toBe(true);
+    expect(document.activeElement === minimize).toBe(true);
+    const close = settings!.querySelector('[aria-label="关闭"]')!;
+    hit.mockReturnValue(close);
+    point(close, "pointerdown");
+    point(close, "pointerup");
+    await clock.settle();
+    expect(find(TESTIDS.settingsDialog) === null).toBe(true);
+    expect(document.activeElement === menu).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

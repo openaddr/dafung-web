@@ -122,7 +122,12 @@ try {
   if (dump == null) throw new Error("frameDiag 桥无读数(桥键未生效或采样器未挂)");
 
   // 段 4:判读表报告
-  const ws = dump.windows.filter((w) => w.frames > 0);
+  const ws = dump.windows.filter((w): w is typeof w & { p95: number } => {
+    if (w.frames === 0) return false;
+    if (w.p50 === null || w.p95 === null || w.max === null)
+      throw new Error(`帧窗 ${w.t0}ms 有样本但缺少分位或最大值`);
+    return true;
+  });
   const worst = [...ws].sort((a, b) => b.p95 - a.p95);
   const totalFrames = ws.reduce((a, w) => a + w.frames, 0);
   console.log("\n═══ 帧诊薄弱点报告 ═══");

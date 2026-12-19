@@ -8,10 +8,12 @@ import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
 import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
+import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
+import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
-import { TileThumb } from "./TileThumb";
+import { CityPortrait } from "./TileThumb";
 import { CityLevelsButton } from "./CityLevelsDialog";
 import { tradePremiumText } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
@@ -78,7 +80,7 @@ export function CityQuickLook({
   return (
     <article className="city-quick" data-testid={SCROLL_TESTIDS.tileDetailScroll}>
       <header className="city-quick-header">
-        <TileThumb city={city} className="city-quick-thumb" />
+        <CityPortrait city={city} className="city-quick-thumb" />
         <div>
           <h2 ref={titleRef} tabIndex={-1} data-testid={SCROLL_TESTIDS.scrollTitle}>
             {tile.name}
@@ -87,32 +89,63 @@ export function CityQuickLook({
             {Theme.cityTierNames[property.tier]} · {ownership}
           </p>
         </div>
+        <CityLevelsButton key={tile.index} city={city} label="详情" />
       </header>
-      <CityLevelsButton key={tile.index} city={city} />
-      {owner !== null && (
-        <dl className="city-quick-facts">
-          <div>
-            <dt>等级</dt>
-            <dd>{owner.level} 级</dd>
-          </div>
-          <div>
-            <dt>防御 / 上限</dt>
-            <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
-              {owner.defense}/{owner.fullDefense}
-            </dd>
-          </div>
-          <div className="city-quick-shield">
-            <dt>护盾</dt>
-            <dd>{shield === undefined ? 0 : shield.points}</dd>
-            {shield !== undefined && (
-              <dd className="city-quick-shield-expiry">
-                {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}轮到
-                {owner.guohao}时到期
+      <dl className="city-quick-facts">
+        <div>
+          <dt>购入价</dt>
+          <dd>{formatMoney(property.purchasePrice)}</dd>
+        </div>
+        <div>
+          <dt>{owner === null ? "购入后每轮收益" : isCapital ? "都城补给" : "每轮守城收益"}</dt>
+          <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
+        </div>
+        {owner === null ? (
+          <>
+            <div>
+              <dt>建城费</dt>
+              <dd>{formatMoney(property.buildCost)}</dd>
+            </div>
+            <div>
+              <dt>初始防御</dt>
+              <dd>{fullDefenseOf(INITIAL_CITY_LEVEL)}</dd>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <dt>等级</dt>
+              <dd>{owner.level} 级</dd>
+            </div>
+            <div>
+              <dt>防御 / 上限</dt>
+              <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
+                {owner.defense}/{owner.fullDefense}
               </dd>
+            </div>
+            <div className="city-quick-shield">
+              <dt>护盾</dt>
+              <dd>{shield === undefined ? 0 : shield.points}</dd>
+              {shield !== undefined && (
+                <dd className="city-quick-shield-expiry">
+                  {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}
+                  {owner.guohao}常规回合开始前到期
+                </dd>
+              )}
+            </div>
+            {!isCapital && (
+              <div>
+                <dt>变卖价</dt>
+                <dd>{formatMoney(owner.sellValue)}</dd>
+              </div>
             )}
-          </div>
-        </dl>
-      )}
+            <div>
+              <dt>交易加成</dt>
+              <dd>{tradePremiumText(owner.trade)}</dd>
+            </div>
+          </>
+        )}
+      </dl>
       {burning !== null && (
         <p className="city-quick-burning">
           {seats[burning.sourceSeat].guohao}施加燃烧，剩余 {burning.marks} 枚火焰标记，
@@ -123,28 +156,6 @@ export function CityQuickLook({
         <p className="city-quick-seats">同城 · {present.map(({ guohao }) => guohao).join("、")}</p>
       )}
       {owner !== null && <CityDamageRanking entries={owner.damageRanking} seats={seats} />}
-      <dl className="city-quick-facts">
-        <div>
-          <dt>购入价</dt>
-          <dd>{formatMoney(property.purchasePrice)}</dd>
-        </div>
-        <div>
-          <dt>{owner === null ? "购入后每轮收益" : isCapital ? "都城补给" : "每轮守城收益"}</dt>
-          <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
-        </div>
-        {owner !== null && !isCapital && (
-          <div>
-            <dt>变卖价</dt>
-            <dd>{formatMoney(owner.sellValue)}</dd>
-          </div>
-        )}
-        {owner !== null && (
-          <div>
-            <dt>交易加成</dt>
-            <dd>{tradePremiumText(owner.trade)}</dd>
-          </div>
-        )}
-      </dl>
     </article>
   );
 }

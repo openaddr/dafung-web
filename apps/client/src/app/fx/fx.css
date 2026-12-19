@@ -215,6 +215,7 @@
   stroke-width: var(--fx-jline-feather-stroke);
   stroke-miterlimit: var(--fx-line-miter-limit);
 }
+.fx-jline-preview line,
 .fx-jline-pending line {
   stroke-dasharray: 34 36;
 }
@@ -241,7 +242,8 @@
   opacity: 0.66;
 }
 /* 目标选择优先，原牌读数照常保留。 */
-.bv-stack:has([data-city-target], .bv-token-target) :is(.fx-jline, .fx-strike-ring) {
+.bv-stack:has([data-city-target], .bv-token-target)
+  :is(.fx-jline:not(.fx-jline-preview), .fx-strike-ring) {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -942,8 +944,7 @@
 /* ── 金钱飞行归账铜钱(#764):进账一枚「泉」字金币沿贝塞尔弧飞向收账席位格
    (铜钱雨同款素材语言,色吃 token;黑描边 rgba 同 .fx-svg-coin 规)。路径由
    FlyCoin 起飞拍经 offset-path 内联注入,时长 FX.cashFlyMs 同拍内联(keyframe
-   只管形不时刻度);offset-rotate 钉 0deg 保「泉」字可读,翻滚由独立 rotate 属性
-   承担(与 offset-distance 同 keyframe 双属性推进,fx-svg-coin-rain 同法)。
+   只管形不时刻度)。先沿弧定位，再以币心为轴自转。首帧即显示发生城。
    z-8:压席位格(4)/手牌区(5)/顶栏(6)/动作条与圆钮(7),让位决策卷轴(30);
    body portal 直挂,position:fixed 即视口坐标。减动时由 FxLayer 直接认领在途铜钱。 ── */
 .fx-cash-fly {
@@ -952,8 +953,9 @@
   top: 0;
   z-index: 8;
   pointer-events: none;
+  offset-anchor: center;
   offset-rotate: 0deg;
-  animation: fx-cash-fly-arc var(--ease-out);
+  animation: fx-cash-fly-arc var(--ease-sine) both;
 }
 /* 金辉烤形(#1140):circle 上 drop-shadow 随飞行逐帧重跑滤镜,烤成 coin-halo
    底圈(与铜钱雨共享同一对类);盒 24→28 容 halo 外沿(FxLayer 同步改)。 */
@@ -968,16 +970,11 @@
 @keyframes fx-cash-fly-arc {
   0% {
     offset-distance: 0%;
-    opacity: 0;
-    rotate: 0deg;
-  }
-  12% {
-    opacity: 1;
+    transform: rotate(0deg);
   }
   100% {
     offset-distance: 100%;
-    opacity: 1;
-    rotate: 360deg;
+    transform: rotate(360deg);
   }
 }
 

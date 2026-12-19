@@ -7,14 +7,14 @@ import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
-import { CanvasBoard } from "./CanvasBoard";
+import { CanvasBoard, SeatLocationOutline } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
-import { citySceneOf, type CityScene, type TileVisualState } from "./city-scene";
+import { citySceneOf, TILE_SCALE, type CityScene, type TileVisualState } from "./city-scene";
 import { TokenLayer, type PawnAction, type PawnTargets } from "./TokenLayer";
 import { CityGroupPicker } from "./CityGroupPicker";
-import { strikeFrames, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
+import { strikeFrames, strikePlaque, tokenAnchorOf, type StrikeFrame } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
-import { marchStartTile } from "@app/fx/useMarch";
+import { marchPos, useMarchSteps } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
 import "./board.css";
 
@@ -65,6 +65,8 @@ interface BoardViewProps {
   /** 公告中的锦囊目标城与拦检暂驻城。 */
   announcedCities?: Extract<JinnangReactionView["targets"], { kind: "city" }>;
   inspectionTile?: number;
+  /** 本席正在快查的城池，与拦检和草选分别标记。 */
+  quickLookTile?: number;
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
   activePlayerId?: string;
   className?: string;
@@ -107,22 +109,25 @@ export const BoardView = memo(function BoardView({
   fireWallResult,
   announcedCities,
   inspectionTile,
+  quickLookTile,
   activePlayerId,
   className,
 }: BoardViewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const locatedPlayer = locatedSeat === undefined ? undefined : seatBoard.seats[locatedSeat];
-  const locatedTile = useFxStore(({ marching, marchReadout }) => {
+  const locatedTile = useFxStore(({ marching }) => {
     if (!locatedPlayer || (isSetupPhase && locatedPlayer.capitalIndex < 0)) return undefined;
     if (!marching.has(locatedPlayer.id)) return locatedPlayer.position;
-    // 预锚期间仍在出发格。起步后随已走格数更新，不能提前标出副本里的终点。
-    const start = marchStartTile(locatedPlayer.id);
-    if (start !== undefined) return start;
-    if (marchReadout === null || marchReadout.seat !== locatedSeat) return undefined;
-    return marchReadout.stage === "moving"
-      ? board.at(marchReadout.origin + marchReadout.walked).index
-      : marchReadout.tileIndex;
+    return marchPos.get(locatedPlayer.id)!.tileIndex;
   });
+  const timeline = useFxStore(({ marchReadout, marching }) =>
+    locatedPlayer &&
+    marching.has(locatedPlayer.id) &&
+    marchReadout?.stage === "moving" &&
+    marchReadout.seat === locatedSeat
+      ? marchReadout.timeline
+      : undefined,
+  );
   const selectedPawns = pawnTargets?.selected ?? previewPawns;
   // 读屏与同城入口只列驻留棋子，行军中不提前读出副本终点。
   const stationed = useMemo(
@@ -195,6 +200,8 @@ export const BoardView = memo(function BoardView({
     () => computeBoardLayout(board, area && { mapId, ...area }),
     [board, mapId, area],
   );
+  const outline = useMarchSteps(timeline, layout.centers);
+  const cityLabel = useMarchSteps(timeline);
 
   // X4(#23) 候选序号表:滚出顺序 → 1 基序号(Tile 内读作 壹/贰/叁 印)。
   const candidateOrder = useMemo(() => {
@@ -246,7 +253,8 @@ export const BoardView = memo(function BoardView({
         isTaken: isSetupPhase && seatCity.capital !== null,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
-        showDefenseReadout: cityReadoutTiles?.has(tile.index) === true,
+        // 公开后各环沿用原计实际影响的城池，无主火源和免伤城只标范围。
+        showDefenseReadout: targeted || cityReadoutTiles?.has(tile.index) === true,
         isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
         occupants: occupants.map((player) => player.guohao).join("、"),
@@ -292,6 +300,17 @@ export const BoardView = memo(function BoardView({
   ]);
 
   const viewport = layout.projection?.viewport;
+  // 只在本席攻城草选时指向实际指定格。即便火烧范围全免伤，指定格也不变。
+  const draftLine =
+    cityPickedTileIndex != null && cityReadoutTiles !== undefined
+      ? {
+          from: tokenAnchorOf(
+            seatBoard.seats,
+            seatBoard.seats.findIndex(({ id }) => id === viewSeat),
+          ),
+          to: { tileIndex: cityPickedTileIndex },
+        }
+      : undefined;
   const pawnAction = useMemo<PawnAction | undefined>(
     () =>
       pawnTargets ??
@@ -316,8 +335,11 @@ export const BoardView = memo(function BoardView({
     <div className={`bv-stack ${className ?? ""}`} style={matrix} inert={inert}>
       <CanvasBoard
         svgRef={svgRef}
+        pixelRatio={area?.dpr}
         layout={layout}
         cities={cities}
+        movingLocation={timeline && locatedTile}
+        quickLookTile={quickLookTile}
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
       >
@@ -333,6 +355,15 @@ export const BoardView = memo(function BoardView({
             />
           ))}
       </CanvasBoard>
+      {timeline && (
+        <BoardHost id="bv-locate">
+          <span ref={outline} className="bv-march-location">
+            <svg width={140 * TILE_SCALE} height={100 * TILE_SCALE} viewBox="-70 -50 140 100">
+              <SeatLocationOutline />
+            </svg>
+          </span>
+        </BoardHost>
+      )}
       {/* 路迹落在棋子、起印和沿途摸牌下方。 */}
       <BoardHost id="bv-flow" />
       {/* 棋子 HTML 宿主与底板 viewBox 同拍，外层 transform 由行军逐段接管。 */}
@@ -352,7 +383,13 @@ export const BoardView = memo(function BoardView({
       {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
           世界坐标直铺,随宿主矩阵跟随。D1 注释沿革:曾直画进 SVG(坐标系与棋盘一致,
           恒总览取景不脱锚)——HTML 宿主矩阵同步承接同一保证。 */}
-      <BoardFxLayer board={board} layout={layout} cities={cities} fireTiles={fireTiles} />
+      <BoardFxLayer
+        board={board}
+        layout={layout}
+        cities={cities}
+        fireTiles={fireTiles}
+        draftLine={draftLine}
+      />
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
         centers={layout.centers}
@@ -368,7 +405,23 @@ export const BoardView = memo(function BoardView({
         data-map-id={mapId}
         role="status"
       >
-        {location}
+        {timeline ? (
+          <>
+            <span className="sr-only">{location}</span>
+            <span className="bv-location-window">
+              <span
+                ref={cityLabel}
+                aria-hidden="true"
+                className="march-step-strip"
+                data-steps={timeline.stops
+                  .map(({ tileIndex }) => `${locatedPlayer!.guohao} · ${board.at(tileIndex).name}`)
+                  .join("\n")}
+              />
+            </span>
+          </>
+        ) : (
+          location
+        )}
       </p>
     </div>
   );

@@ -3,6 +3,7 @@
 // ADR-0013 机制零改动:选项集≥2⇔弹层、choices 快照消费、命令路由全在原层,本件只换壳——
 // 深墨横幅带(漆木 #332a1e 系)+漆金描边+金印题(印章漆金化,#492 决议①)+正文井(纸色正文)。
 import type { ReactNode } from "react";
+import type { useButtonTouch } from "@app/hooks/use-button-touch";
 // #174:焦点陷阱收编为 shared/DialogFocusScope(2026-09-12 起为自研实现,无第三方依赖)
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 // #846 正文井内滚换 ui/scroll-area 底件(#708 现成件):keepMounted 漆金轨道 +
@@ -48,18 +49,21 @@ interface BannerShellProps {
 export function BannerButton({
   children,
   onClick,
+  touch,
   primary,
   testid,
   disabled,
 }: {
   children: ReactNode;
   onClick: () => void;
+  touch?: ReturnType<typeof useButtonTouch>;
   primary?: boolean;
   testid?: string;
   disabled?: boolean;
 }) {
   return (
     <Button
+      {...touch}
       type="button"
       data-testid={testid}
       onClick={onClick}

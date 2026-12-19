@@ -1,6 +1,7 @@
 .capital-pick-progress {
   margin-inline-start: auto;
-  white-space: nowrap;
+  text-align: end;
+  word-break: keep-all;
   color: var(--color-paper-dim);
   font: 12px/1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
@@ -37,14 +38,15 @@
   min-block-size: var(--touch-primary);
   min-inline-size: var(--touch-target);
   padding-inline: 1px;
-  white-space: nowrap;
-  flex: 1;
+  text-wrap: balance;
+  flex: 1 1 auto;
   color: var(--color-paper-dim);
   font: clamp(14px, 6.5cqi, 17px) / 1.1 var(--font-brush);
   touch-action: manipulation;
 }
 
 .capital-candidates span {
+  flex: none;
   padding: 1px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
@@ -52,7 +54,7 @@
   font: 12px / 1 var(--font-wenkai);
 }
 .capital-candidates [aria-pressed="true"] {
-  color: var(--color-gold);
+  color: var(--color-gold-bright);
   background: linear-gradient(
     color-mix(in srgb, var(--color-gold-wash) 15%, transparent),
     transparent
@@ -75,6 +77,7 @@
 }
 
 .capital-pick-order li {
+  position: relative;
   display: grid;
   min-inline-size: 0;
   block-size: 31px;
@@ -110,21 +113,8 @@
   box-shadow: inset 0 -3px var(--color-gold);
 }
 
-.capital-pick-order[data-drawing] li {
-  perspective: 250px;
-}
-
-.capital-pick-slip {
-  position: relative;
-  inline-size: 100%;
-  block-size: 100%;
-  transform-style: preserve-3d;
-  animation: capital-pick-flip var(--capital-draw-speed) var(--ease-sine) var(--capital-draw-delay)
-    both;
-}
-
-.capital-pick-back,
-.capital-pick-face {
+/* 签面始终在原位。只收窄签背，避免 WebView 同时剔除三维翻转的正反两面。 */
+.capital-pick-back {
   position: absolute;
   inset: 0;
   display: grid;
@@ -134,10 +124,8 @@
   box-shadow:
     inset 0 0 0 2px var(--color-lacquer),
     var(--ink-shadow-sm);
-  backface-visibility: hidden;
-}
-
-.capital-pick-back {
+  animation: capital-pick-flip var(--capital-draw-speed) var(--ease-sine) var(--capital-draw-delay)
+    both;
   background: repeating-linear-gradient(
     132deg,
     var(--color-panel-hi) 0 4px,
@@ -154,22 +142,15 @@
   background: var(--color-lacquer);
 }
 
-.capital-pick-face {
-  padding: 2px;
-  transform: rotateY(180deg);
-  background: var(--color-paper-dim);
-}
-
 @keyframes capital-pick-flip {
   to {
-    transform: rotateY(180deg);
+    transform: scaleX(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .capital-pick-slip {
-    animation: none;
-    transform: rotateY(180deg);
+  .capital-pick-back {
+    display: none;
   }
 }
 
@@ -180,6 +161,16 @@
   padding-block-start: 8px;
   color: var(--color-paper-dim);
   font-size: 13px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.capital-pick-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
 }
 
 .capital-pick-costs {
@@ -207,13 +198,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 候选、三笔金额和操作固定。可用高度不够时，只滚四级对照。 */
+/* 正常只滚表身。字号放大到放不下两行时，金额随预览上移，操作仍在底部。 */
 .capital-pick-body {
   flex: 1;
-  min-block-size: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  min-block-size: 3.5em;
+  overflow: auto;
   scrollbar-width: thin;
 }
 
@@ -229,6 +218,7 @@
 
 .capital-pick-body :is(th, td) {
   padding: 2px 0;
+  white-space: nowrap;
   font-weight: 400;
 }
 
@@ -237,6 +227,10 @@
 }
 
 .capital-pick-body thead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--color-panel);
+  box-shadow: 0 1px var(--color-gold-wash);
   font-size: clamp(12px, 5.5cqi, 13px);
 }
 
@@ -262,6 +256,7 @@
 
 .capital-pick-controls button {
   min-block-size: var(--touch-primary);
+  white-space: normal;
   padding-inline: 3px;
   border-radius: 4px;
   font: clamp(15px, 7cqi, 17px) / 1 var(--font-brush);
@@ -296,8 +291,27 @@
     min-block-size: var(--touch-target);
   }
 
-  .capital-pick-costs {
+  .match-panel-content:has(> .capital-pick-panel:not([hidden])) {
     padding-block: 2px;
+  }
+
+  .capital-pick-costs {
+    padding-block: 1px;
+    line-height: 1.1;
+  }
+
+  .capital-pick-costs dd {
+    font-size: 15px;
+  }
+
+  .capital-pick-costs dt,
+  .capital-pick-body thead {
+    font-size: 12px;
+  }
+
+  .capital-pick-body table {
+    font-size: 13px;
+    line-height: 1.1;
   }
 
   .capital-pick-body :is(th, td) {

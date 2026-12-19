@@ -27,6 +27,7 @@ export function seatReplicaForTest(engine: GameEngine, seat: number): SeatReplic
     host: 0,
     started: true,
     mapId: engine.mapId,
+    customTarget: null,
     seats: engine.players.map(({ guohao, isBot }, index) => ({
       seat: index,
       kind: isBot ? "bot" : "human",

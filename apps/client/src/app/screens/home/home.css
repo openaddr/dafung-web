@@ -39,7 +39,7 @@
       transparent 38%,
       color-mix(in srgb, var(--color-bg-deep) 75%, transparent) 97%
     ),
-    url(/assets/textures/texture-home-sand-table.webp) right center / cover no-repeat;
+    var(--home-art) right center / cover no-repeat;
 }
 
 .home-title {

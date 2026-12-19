@@ -15,7 +15,7 @@
 }
 
 .settings-panel-heading,
-[data-current-diagnostics] > [data-dialog-heading] {
+[data-current-diagnostics] [data-dialog-heading] {
   display: flex;
   flex: none;
   align-items: center;
@@ -25,7 +25,7 @@
 }
 
 .settings-panel-title,
-[data-current-diagnostics] > [data-dialog-heading] {
+[data-current-diagnostics] [data-dialog-heading] {
   color: var(--color-gold);
   font-size: 19px;
   line-height: 1.2;
@@ -111,8 +111,14 @@
   color: var(--color-paper-dim);
 }
 
+.settings-switch:has([data-pressing]),
 .settings-action:active {
   background: var(--color-panel-hi);
+}
+
+/* 切层前用底色回应点按，让整行和文字留在设置列表的原绘制层。 */
+button.settings-action:not(:disabled) {
+  scale: none;
 }
 
 .settings-summary {

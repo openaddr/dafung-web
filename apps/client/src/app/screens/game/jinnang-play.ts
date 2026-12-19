@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { defenseAfterRecovery, shieldAfterFortification } from "@dafung/core/engine/defense";
+import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { GameSnapshot } from "@app/store/gameStore";
@@ -32,6 +33,21 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
   if (isReactionCard(jinnangCardOf(option.id))) return "仅可在响应窗打出";
   if (option.reason === undefined) throw new Error(`锦囊选项 ${option.id} 缺少不可用原因`);
   return option.reason;
+}
+
+/** 牌文保留基础量，选城后另列这一城的预计变化。 */
+export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, round: number) {
+  const { effect } = jinnangCardOf(cardId);
+  if (effect.kind !== "cityDefenseRecovery" && effect.kind !== "fortify") return undefined;
+  if (owner === null) throw new Error(`${cardId}目标城池 ${tile.name} 缺少城主`);
+  const { defense, shield } = owner;
+  const points = shield === undefined ? 0 : shield.points;
+  if (effect.kind === "fortify") {
+    const after = shieldAfterFortification(shield, effect.amount, round);
+    return `预计盾 ${points}→${after.points} · 防 ${defense} 不变\n第${after.expiresRound}轮${owner.guohao}席到期`;
+  }
+  const after = defenseAfterRecovery(owner, effect.amount);
+  return `预计实补 ${after - defense} · 防 ${defense}→${after}/${owner.fullDefense}\n盾 ${points} 不变`;
 }
 
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
@@ -79,6 +95,11 @@ export function useJinnangPlay(
   if (readingOption !== undefined) detail = jinnangUnavailableReason(readingOption);
   else if (targets !== null) {
     const facts: string[] = detail === undefined ? [] : [detail];
+    if (pendingCard !== null && targets.domain === "city" && targets.selected.length > 0) {
+      const city = seatBoard.cities[targets.selected[0]];
+      const change = cityRecoveryPreview(pendingCard.cardId, city, snapshot.round);
+      if (change !== undefined) facts.push(change);
+    }
     const fire = preview.fireWallPreview;
     if (fire !== undefined) {
       const { owner } = seatBoard.cities[fire.sourceTileIndex];

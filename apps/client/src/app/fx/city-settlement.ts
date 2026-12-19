@@ -37,12 +37,18 @@ export function cityDamageComparison(
   return `${owner} ${ownerDamage}` + (sourceDamage === null ? "" : ` · ${source} ${sourceDamage}`);
 }
 
+export function cityDecisionReading(decision: CityDecision, owner: string, source: string | null) {
+  return `${owner}${decision.reason} · ${cityDamageComparison(decision, owner, source)}`;
+}
+
 export interface CitySettlementRow {
   readonly kind: "city";
   readonly arrival: ArrivalContext | null;
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
+  /** 多城摘要逐城标明这次实扣，降级或易主后不能用余防反推。 */
+  readonly damageLoss?: string;
   /** 升降级的前值来自本笔回执，升级截顶时无法从新值反推。 */
   readonly previous?: Pick<SeatHolding, "level" | "defense">;
   readonly conquest?: {
@@ -154,7 +160,7 @@ export function recordTreasureTrade(
   appendEntry(cursor, turn, { kind: "trade", arrival, buyerSeat, sellerSeat, treasure, price });
 }
 
-function damageChange(event: CityDamage): string {
+function damageChange(event: CityDamage, losses: string): string {
   const { impact } = event;
   const prefix =
     event.origin !== "burning"
@@ -162,7 +168,6 @@ function damageChange(event: CityDamage): string {
       : event.burning === null && (impact === "hit" || impact === null)
         ? "燃烧结束，"
         : "燃烧到期，";
-  const losses = formatCityDamageLoss(event);
   if (impact === "demolished")
     return `${prefix}${event.previousLevel} → ${event.level} 级 · ${losses}`;
   if (impact === "capitalBreached") return `${prefix}都城被攻陷 · ${losses}`;
@@ -258,9 +263,11 @@ export function collectCitySettlement(
       // 攻陷后的归属和防御由紧随扣防的易主事件报告。
       if (event.impact === "conquest") break;
       const { level, defense, burning, shield } = event;
+      const damageLoss = formatCityDamageLoss(event);
       addCity(event.propertyId, {
         actorSeat: event.sourceSeat,
-        change: damageChange(event),
+        change: damageChange(event, damageLoss),
+        damageLoss,
         ...(event.impact === "demolished" && {
           previous: { level: event.previousLevel, defense: event.previousDefense },
         }),
@@ -297,6 +304,7 @@ export function collectCitySettlement(
         addCity(event.propertyId, {
           actorSeat: previousEvent.sourceSeat,
           change: `${prefix}被攻陷，城池回到无主 · ${losses}`,
+          damageLoss: losses,
           conquest,
           holding: null,
           cash: [],
@@ -309,6 +317,7 @@ export function collectCitySettlement(
       addCity(event.propertyId, {
         actorSeat: previousEvent.sourceSeat,
         change: `${prefix}被攻陷，${ownerGuohao}成为新城主${decision ? "（" + decision.reason + "）" : ""} · ${losses}`,
+        damageLoss: losses,
         conquest,
         holding: { seat: toSeat, level, defense, burning },
         cash: [],

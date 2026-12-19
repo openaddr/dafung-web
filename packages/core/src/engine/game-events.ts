@@ -145,6 +145,8 @@ export interface CapitalHaltBody {
 /** 选都建城(开局三段式落子:建都即获城 Lv.1,扣建城费)。 */
 export interface CapitalSelectedBody {
   kind: "capitalSelected";
+  /** 本席已公开的候选顺序。合批时拍尾的候选可能已经属于另一席。 */
+  offeredCapitals: number[];
   tileIndex: number;
   propertyId: string;
   cost: number;

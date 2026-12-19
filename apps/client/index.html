@@ -12,25 +12,40 @@
     <!-- theme-color 随玄墨鎏金(#514):深底值镜像 core/theme.ts 的 bg(#1f1a13),系统栏同色不闪白 -->
     <meta name="theme-color" content="#1f1a13" />
     <title>群雄逐鹿 · 三国大富翁</title>
-    <!-- 古风字体(毛笔/宋体)已离线化(M-6):public/fonts/ 下本地 woff2 子集镜像,
-         font-family 名与原 Google Fonts 完全一致(样式零变化),Tauri APK 无网也能出水墨字体。 -->
-    <!-- #1273 出渲染阻塞:fonts.css(277KB/261 条 @font-face)曾作同步 stylesheet——
-         CSSOM 建完才允许首渲,低端 WebView 白付上百 ms。改 preload+onload 交换
-         (异步 CSS 正典形制):下载仍尽早并行发起,只是不再拦首渲;woff2 本体照旧
-         按 unicode-range 首现懒加载,font-display:swap 语义不变,字形就绪前回退
-         字体先显(换装窗略增,visual:compare 过目口径)。 -->
+    <!-- 分片声明与应用代码并行加载。准备提示不等样式表，题字与菜单等各自字形。 -->
     <link
+      id="font-faces"
       href="/fonts/fonts.css"
-      rel="preload"
-      as="style"
+      rel="stylesheet"
+      media="print"
+      fetchpriority="high"
       onload="
         this.onload = null;
-        this.rel = 'stylesheet';
+        this.media = 'all';
       "
+      onerror="this.dataset.failed = 'true'"
     />
+    <style>
+      #launch {
+        display: grid;
+        height: 100dvh;
+        place-items: center;
+        background: var(--color-bg);
+        color: var(--color-paper);
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="launch" role="status">正在准备…</div>
+      <img
+        id="home-art"
+        src="/assets/textures/texture-home-sand-table.webp"
+        fetchpriority="high"
+        alt=""
+        hidden
+      />
+    </div>
     <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>

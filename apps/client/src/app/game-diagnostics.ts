@@ -43,6 +43,7 @@ interface MountedDiagnostics extends DiagnosticScope {
   scene: DiagnosticScene;
   removeListeners: () => void;
   mounted: boolean;
+  restart: null | { flush(): void } | "stopped";
 }
 
 let active: MountedDiagnostics | null = null;
@@ -198,12 +199,33 @@ async function saveCapture(session: MountedDiagnostics, perf: FrameDiagDump): Pr
   });
 }
 
-/** 局中取用刷新同一局。历史或已离场的局直接读取归档。 */
-export async function checkpointGameDiagnostics(gameId: string): Promise<void> {
+/** 再战在等待归档前停采，重试沿用停采时的帧诊，避免离场再次覆盖已确认的现场。 */
+export async function checkpointGameDiagnostics(
+  gameId: string,
+  reason: "inspect" | "restart" = "inspect",
+): Promise<void> {
   const session = active;
   if (session?.identity.gameId !== gameId) return;
+  if (reason === "restart") {
+    // 让出这次触摸的分发任务。若先切后台，立即唤醒同一笔归档，不等后台计时器。
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, 0);
+      session.restart = {
+        flush() {
+          window.clearTimeout(timer);
+          resolve();
+        },
+      };
+    });
+    // 离场或换局已经由 finish 定格，迟到的任务不能覆盖旧档。
+    if (active !== session) return;
+    session.restart = "stopped";
+  }
   refreshScene(session);
-  await saveCapture(session, session.frames.collect());
+  await saveCapture(
+    session,
+    reason === "restart" ? session.frames.stop() : session.frames.collect(),
+  );
 }
 
 function reportCaptureFailure(error: unknown): void {
@@ -218,7 +240,10 @@ function finish(session: MountedDiagnostics, stopPresentation?: () => void): voi
     stopPresentation?.();
   } finally {
     session.removeListeners();
-    void saveCapture(session, session.frames.stop()).catch(reportCaptureFailure);
+    if (session.restart !== "stopped") {
+      session.restart?.flush();
+      void saveCapture(session, session.frames.stop()).catch(reportCaptureFailure);
+    }
   }
 }
 
@@ -257,7 +282,7 @@ export function mountGameDiagnostics(
     finish(active);
   }
   if (active === null) {
-    const frames = startFrameDiag();
+    const frames = startFrameDiag(gameId);
     const timeline = new GameDiagnosticTimeline({ ...scene.state, controls });
     let replayingAnchor = true;
     const unsubscribeController = controller.subscribeDiagnostics(
@@ -310,9 +335,9 @@ export function mountGameDiagnostics(
       if (document.visibilityState === "hidden") {
         // 音效宿主和对局屏同拍停播，全部监听器处理完才定格。
         queueMicrotask(() => {
-          if (active?.timeline === timeline) {
-            void checkpointGameDiagnostics(gameId).catch(reportCaptureFailure);
-          }
+          if (active?.timeline !== timeline || active.restart === "stopped") return;
+          if (active.restart !== null) active.restart.flush();
+          else void checkpointGameDiagnostics(gameId).catch(reportCaptureFailure);
         });
       }
     };
@@ -326,6 +351,7 @@ export function mountGameDiagnostics(
       timeline,
       scene,
       mounted: true,
+      restart: null,
       removeListeners: () => {
         unsubscribeController();
         unsubscribeAudio();

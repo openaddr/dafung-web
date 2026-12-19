@@ -45,6 +45,7 @@ export function roomFields(started: boolean, autoPilot = false, seatCount = 2): 
     roomId: "SAME",
     host: 0,
     mapId: "guanzhong",
+    customTarget: null,
     started,
     seats: Array.from({ length: seatCount }, (_, seat) => ({
       seat,

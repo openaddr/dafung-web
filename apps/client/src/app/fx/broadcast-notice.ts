@@ -2,6 +2,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
 import { activeSkillDefOf, eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
@@ -42,10 +43,26 @@ export function broadcastResponse(
 }
 
 export interface BroadcastNotice {
+  readonly seq?: number;
   readonly text: string;
   readonly seat: number | null;
   readonly title: string;
+  readonly prevented?: string;
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
+}
+
+/** 只说明本张原计免去的效果，避免用后来城况反推当时防值。 */
+function preventedEffect(cardId: string) {
+  switch (jinnangCardOf(cardId).effect.kind) {
+    case "levyAll":
+      return "无人扣款";
+    case "fireWall":
+      return "防、盾和火势不变";
+    case "cityDamage":
+      return "防、盾不变";
+    default:
+      return undefined;
+  }
 }
 
 /** 即时回执和近期播报共用公开事件的文案；摘要保留座位、金额与张数。 */
@@ -140,10 +157,10 @@ export function formatBroadcastNotice(
         return notice(`反识破，${name(event.result.userSeat)}的「${event.cardId}」作废`, seat);
       }
       const verdict = event.result.verdict === "voided" ? "作废" : "落空";
-      return notice(
-        `识破${name(event.result.userSeat)}的「${event.cardId}」，原计${verdict}`,
-        seat,
-      );
+      return {
+        ...notice(`识破${name(event.result.userSeat)}的「${event.cardId}」，原计${verdict}`, seat),
+        prevented: preventedEffect(event.cardId),
+      };
     }
     case "jinnangRestored": {
       const seat = actor();

@@ -84,23 +84,30 @@ interface BroadcastAnchor {
   gameId: string;
   turn: number;
   actionId: number;
-  /** 固定状态行变化时，锚点仍使用屏内的纵坐标。 */
-  top: number;
+  /** 相对吸顶回合题头下沿。负数表示已读到这条行动的中段。 */
+  offset: number;
 }
 
-function rowAnchor(row: HTMLElement): BroadcastAnchor {
+function readingBounds(viewport: HTMLElement) {
+  const { top, bottom } = viewport.getBoundingClientRect();
+  const heading = viewport.querySelector(".broadcast-turn-heading")!;
+  return { top: top + heading.getBoundingClientRect().height, bottom };
+}
+
+function rowAnchor(row: HTMLElement, top: number): BroadcastAnchor {
   const group = row.closest<HTMLElement>("[data-broadcast-turn]")!;
   return {
     gameId: group.dataset.broadcastGame!,
     turn: Number(group.dataset.broadcastTurn),
     actionId: Number(row.dataset.broadcastAction),
-    top: row.getBoundingClientRect().top,
+    offset: row.getBoundingClientRect().top - top,
   };
 }
 
-function firstVisibleRow(viewport: HTMLElement) {
-  const bounds = viewport.getBoundingClientRect();
+function firstVisibleAnchor(viewport: HTMLElement) {
   const rows = viewport.querySelectorAll<HTMLElement>("li[data-broadcast-action]");
+  if (!rows.length) return null;
+  const bounds = readingBounds(viewport);
   let start = 0;
   let end = rows.length;
   while (start < end) {
@@ -109,7 +116,7 @@ function firstVisibleRow(viewport: HTMLElement) {
     else end = mid;
   }
   const row = rows[start];
-  return row && row.getBoundingClientRect().top < bounds.bottom ? row : null;
+  return row && row.getBoundingClientRect().top < bounds.bottom ? rowAnchor(row, bounds.top) : null;
 }
 
 /** GameScreen 按局挂载，切出播报时保留正在看的动作。 */
@@ -122,7 +129,11 @@ export function useBroadcastReading(
   const { reading, history, beginReading, reset } = useBroadcastHistory(active, snapshot, board);
   const [expandedAction, setExpandedAction] = useState<number | null>(null);
   const anchor = useRef<BroadcastAnchor | null>(null);
-  const lastScrollTop = useRef(0);
+  const lastScrollTop = useRef<number | null>(0);
+  useLayoutEffect(() => {
+    // 应答和资源共用视口。切回时，它们留下的 scrollTop 与播报无关。
+    if (!active) lastScrollTop.current = null;
+  }, [active]);
   const getViewport = useCallback(() => {
     const viewport = viewportRef.current;
     if (viewport === null) throw new Error("播报阅读缺少右栏正文");
@@ -140,12 +151,12 @@ export function useBroadcastReading(
       reset();
       return;
     }
-    const row = firstVisibleRow(viewport);
-    if (row !== null) {
-      anchor.current = rowAnchor(row);
-      beginReading();
+    const visible = firstVisibleAnchor(viewport);
+    if (visible !== null) {
+      anchor.current = visible;
+      if (!reading) beginReading();
     }
-  }, [active, beginReading, expandedAction, getViewport, reset]);
+  }, [active, beginReading, expandedAction, getViewport, reading, reset]);
 
   const changeExpandedAction = (actionId: number, open: boolean) => {
     if (!active) return;
@@ -153,7 +164,7 @@ export function useBroadcastReading(
     const row = viewport.querySelector<HTMLElement>(`[data-broadcast-action="${actionId}"]`);
     if (row === null) throw new Error(`播报缺少动作 ${actionId}`);
     lastScrollTop.current = viewport.scrollTop;
-    anchor.current = rowAnchor(row);
+    anchor.current = rowAnchor(row, readingBounds(viewport).top);
     beginReading();
     setExpandedAction(open ? actionId : null);
   };
@@ -162,6 +173,8 @@ export function useBroadcastReading(
     const viewport = viewportRef.current;
     // 首次挂载时，播报正文的布局 effect 早于外层视口 ref，此时从顶部开始。
     if (!active || viewport === null || !viewport.hasAttribute("data-broadcast-scroll")) return;
+    // 安卓惯性滚动时布局通知可能先于 scroll，交给下一次 scroll 记录新位置。
+    if (lastScrollTop.current !== null && viewport.scrollTop !== lastScrollTop.current) return;
     const saved = anchor.current;
     if (saved === null) {
       if (viewport.scrollTop !== 0) viewport.scrollTop = 0;
@@ -172,17 +185,17 @@ export function useBroadcastReading(
       // 实时组刚移出、历史尚未接上时，继续保留原锚点，绝不改挂相邻行动。
       if (row !== null && saved.gameId === snapshot.gameId) {
         const scrollTop = viewport.scrollTop;
-        const bounds = viewport.getBoundingClientRect();
+        const bounds = readingBounds(viewport);
         const rect = row.getBoundingClientRect();
-        const desiredTop =
-          saved.top >= bounds.bottom || saved.top + rect.height <= bounds.top
-            ? bounds.top
-            : saved.top;
-        if (rect.top !== desiredTop) viewport.scrollTop = scrollTop + rect.top - desiredTop;
-        anchor.current = {
-          ...saved,
-          top: rect.top + scrollTop - viewport.scrollTop,
-        };
+        const offset = rect.top - bounds.top;
+        const desired =
+          saved.offset >= bounds.bottom - bounds.top || saved.offset + rect.height <= 0
+            ? 0
+            : saved.offset;
+        if (Math.abs(offset - desired) >= 1) {
+          viewport.scrollTop = scrollTop + offset - desired;
+          anchor.current = { ...saved, offset: offset + scrollTop - viewport.scrollTop };
+        }
       }
     }
     lastScrollTop.current = viewport.scrollTop;
@@ -201,6 +214,7 @@ export function useBroadcastReading(
 
   const returnToLatest = () => {
     anchor.current = null;
+    lastScrollTop.current = null;
     setExpandedAction(null);
     reset();
     restore();

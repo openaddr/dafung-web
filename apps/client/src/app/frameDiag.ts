@@ -9,24 +9,40 @@
 //      「无 LoAF 数据」≠「无卡顿」;
 //   ③ 演出上下文——每窗快照 fxStore 计数(行军会话/浮字/印章/铜钱飞行/指示线/金圈),
 //      卡顿事件与窗口按上下文聚簇,直接回答「卡的是哪种演出」。
-// 纪律(防「为测卡顿引入卡顿」):每帧成本 = 1 次数组 push;LoAF/longtask 只对慢帧
+// 纪律(防「为测卡顿引入卡顿」):每帧记一次帧距并更新最大值;LoAF/longtask 只对慢帧
 // 回调(天然稀疏);每个前台窗口和卡顿快照读 store(零 DOM 查询);缓冲全有界。
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import { useFxStore } from "./fx/fxStore";
+import type { PressTrace } from "./hooks/use-long-press";
+
+type FrameWork =
+  | "fold"
+  | "stage"
+  | "publish"
+  | "archive"
+  | "cardDecodeWait"
+  | "cardPaint"
+  | "detailCommitWait"
+  | "reportCommitWait";
+type LongestWork = Partial<Record<FrameWork, { startTime: number; duration: number }>>;
 
 interface FrameWindow {
   /** 单位为 performance.now 相对毫秒。新版记录实际起止，历史归档只有估算起点。 */
   t0: number;
   t1?: number;
+  visibility?: "visible";
   /** 用于计算分位数的完整帧距样本数。 */
   frames: number;
   /** 超出容量而未参与分位计算的帧距数。 */
   omittedFrames?: number;
-  /** 帧距分位(ms):p50/p95/max。 */
-  p50: number;
-  p95: number;
-  max: number;
+  /** 帧距分位与最大值(ms)，无样本时缺失。 */
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  /** 包括本窗已淘汰样本的超阈次数与完整帧距总和，无样本记 null。 */
+  jankCount?: number | null;
+  jankMs?: number | null;
   /** longtask 次数与总耗时(ms)。 */
   longTasks: number;
   longTaskMs: number;
@@ -34,6 +50,8 @@ interface FrameWindow {
   loafCount: number;
   loafScriptMs: number;
   loafStyleLayoutMs: number;
+  /** 各环节本窗最长耗时。Wait 为实际等待，其他项只计同步执行。 */
+  longestWork?: LongestWork;
   /** 演出上下文快照(fxStore 计数)。 */
   ctx: PerfCtx;
 }
@@ -54,23 +72,50 @@ interface JankEvent {
   ctx: PerfCtx;
 }
 
+/** 仅保留耗时最长的脚本入口。原生条目还包含窗口、源地址等，不直接归档。 */
+interface ScriptTiming {
+  startTime: number;
+  duration: number;
+  invokerType?: string;
+  sourceFunctionName?: string;
+  sourceCharPosition?: number;
+  forcedStyleAndLayoutDuration?: number;
+  pauseDuration?: number;
+}
+
 /** LoAF 慢帧个体(最差 50 条,导出后逐帧看拆分)。 */
 interface SlowFrame {
   t: number;
   durMs: number;
   scriptMs: number;
   styleLayoutMs: number;
+  longestScript?: ScriptTiming;
 }
 
 type FrameVisibilityEvent =
   | { type: DocumentVisibilityState; t: number }
   | { type: "first-frame"; t: number; waitMs: number };
 
+export type MarchReset = "reset" | "stalled" | "reconnect" | "victory" | "aborted" | "snap";
+export type MarchEnd = MarchReset | "complete" | "aligned" | "reduced" | "replaced" | "detached";
+
+/** 只在行军交接和首次采样时记录。时间与卡顿事件共用单调毫秒。 */
+export interface MarchTrace {
+  turn?: number;
+  from: number;
+  to: number;
+  receivedAt: number;
+  playback?: { readyAt: number; startTime: number; scale: number; stops: readonly number[] };
+  firstPosition?: { at: number; from: number; to: number; fraction: number };
+  end?: { at: number; reason: MarchEnd };
+}
+
 interface FrameDiagOmissions {
   windows: number;
   jank: number;
   slowFrames: number;
   visibility: number;
+  marches?: number;
 }
 
 export interface FrameDiagDump {
@@ -86,45 +131,65 @@ export interface FrameDiagDump {
   longTaskSupported?: boolean;
   initialVisibility?: DocumentVisibilityState;
   visibility?: FrameVisibilityEvent[];
+  marches?: MarchTrace[];
+  /** 最近的珍宝比价触点。原生时间戳和定时器回调与卡顿事件共用单调时基。 */
+  tradePresses?: PressTrace[];
   worstJank?: JankEvent | null;
-  /** 各明细数组未留存的条数。另存的 worstJank 也可能从 jank 数组淘汰。 */
+  /** 首个有效前台窗、最长帧距所在窗，均含尚未封窗的样本。 */
+  firstWindow?: FrameWindow | null;
+  worstWindow?: FrameWindow | null;
+  /** 各明细数组未留存的条数，包含另存的帧窗和卡顿。 */
   omitted?: FrameDiagOmissions;
 }
 
 /** 帧距直方窗摘要(纯函数,单测锚点):分位 = 升序截取。 */
-export function summarizeDeltas(deltas: number[]): {
-  frames: number;
-  p50: number;
-  p95: number;
-  max: number;
-} {
+export function summarizeDeltas(
+  deltas: number[],
+): Pick<FrameWindow, "frames" | "p50" | "p95" | "max"> {
+  if (deltas.length === 0) return { frames: 0, p50: null, p95: null, max: null };
   const sorted = [...deltas].sort((a, b) => a - b);
-  const pick = (q: number): number =>
-    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
+  const pick = (q: number): number => sorted[Math.floor(sorted.length * q)];
   return {
     frames: sorted.length,
     p50: +pick(0.5).toFixed(1),
     p95: +pick(0.95).toFixed(1),
-    max: +(sorted[sorted.length - 1] ?? 0).toFixed(1),
+    max: +sorted[sorted.length - 1].toFixed(1),
   };
 }
 
-/** LoAF 单条拆分(纯函数):script = 各 script 段之和;style/layout = 样式渲染起点差。 */
+/** LoAF 的样式布局从 styleAndLayoutStart 算到帧末。脚本内强制布局已计入脚本。 */
 export function splitLoaf(entry: {
+  startTime: number;
   duration: number;
-  renderStart?: number;
-  styleAndRenderStart?: number;
-  scripts?: { duration: number }[];
-}): { durMs: number; scriptMs: number; styleLayoutMs: number } {
-  const scriptMs = (entry.scripts ?? []).reduce((a, s) => a + s.duration, 0);
-  const styleLayoutMs =
-    entry.renderStart != null && entry.styleAndRenderStart != null
-      ? Math.max(0, entry.renderStart - entry.styleAndRenderStart)
-      : 0;
+  styleAndLayoutStart?: number;
+  scripts?: readonly ScriptTiming[];
+}): Omit<SlowFrame, "t"> {
+  let scriptMs = 0;
+  let longest: ScriptTiming | undefined;
+  if (entry.scripts) {
+    for (const script of entry.scripts) {
+      scriptMs += script.duration;
+      if (!longest || script.duration > longest.duration) longest = script;
+    }
+  }
+  const styleLayoutMs = entry.styleAndLayoutStart
+    ? Math.max(0, entry.startTime + entry.duration - entry.styleAndLayoutStart)
+    : 0;
   return {
     durMs: entry.duration,
     scriptMs: +scriptMs.toFixed(1),
     styleLayoutMs: +styleLayoutMs.toFixed(1),
+    ...(longest && {
+      longestScript: {
+        startTime: longest.startTime,
+        duration: longest.duration,
+        invokerType: longest.invokerType,
+        sourceFunctionName: longest.sourceFunctionName?.slice(0, 100),
+        sourceCharPosition: longest.sourceCharPosition,
+        forcedStyleAndLayoutDuration: longest.forcedStyleAndLayoutDuration,
+        pauseDuration: longest.pauseDuration,
+      },
+    }),
   };
 }
 
@@ -134,26 +199,40 @@ const WINDOWS_CAP = 60;
 const JANK_CAP = 500;
 const SLOW_CAP = 50;
 const VISIBILITY_CAP = 120;
+const MARCH_CAP = 120;
 /** 卡顿判定阈:帧距 >50ms(60fps 一帧 16.7ms,3 倍即体感一顿)。 */
 const JANK_MS = 50;
 
+interface WindowHighlights {
+  firstWindow: FrameWindow | null;
+  worstWindow: FrameWindow | null;
+  worstDelta: number;
+}
+
 interface DiagSession {
+  gameId?: string;
+  longestWork: LongestWork;
   startedAt: number;
   timeOrigin: number;
   foregroundSince: number | null;
   initialVisibility: DocumentVisibilityState;
   visibility: FrameVisibilityEvent[];
+  marches: MarchTrace[];
+  tradePresses: PressTrace[];
   windowStart: number;
   rafId: number | null;
   timer: ReturnType<typeof setInterval> | null;
   deltas: number[];
   omittedFrames: number;
-  omittedMax: number;
+  windowMax: number;
+  jankCount: number;
+  jankMs: number;
+  highlights: WindowHighlights;
   windows: FrameWindow[];
   jank: JankEvent[];
   worstJank: JankEvent | null;
   slowFrames: SlowFrame[];
-  omitted: FrameDiagOmissions;
+  omitted: Required<FrameDiagOmissions>;
   loafSupported: boolean;
   longTaskSupported: boolean;
   obs: { observer: PerformanceObserver; record(entries: PerformanceEntryList): void }[];
@@ -176,21 +255,34 @@ function snapCtx(): PerfCtx {
   };
 }
 
-function summarizeWindow(s: DiagSession, t1: number): FrameWindow {
+function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlights): FrameWindow {
   const stats = summarizeDeltas(s.deltas);
-  return {
+  const window: FrameWindow = {
     t0: s.windowStart,
     t1,
+    visibility: "visible",
     ...stats,
     omittedFrames: s.omittedFrames,
-    max: Math.max(stats.max, +s.omittedMax.toFixed(1)),
+    max: stats.frames === 0 ? null : +s.windowMax.toFixed(1),
+    jankCount: stats.frames === 0 ? null : s.jankCount,
+    jankMs: stats.frames === 0 ? null : +s.jankMs.toFixed(1),
     longTasks: s.curLongTasks.n,
     longTaskMs: +s.curLongTasks.ms.toFixed(1),
     loafCount: s.curLoaf.count,
     loafScriptMs: +s.curLoaf.scriptMs.toFixed(1),
     loafStyleLayoutMs: +s.curLoaf.styleLayoutMs.toFixed(1),
+    longestWork: { ...s.longestWork },
     ctx: snapCtx(),
   };
+  if (stats.frames > 0) {
+    if (highlights.firstWindow === null) highlights.firstWindow = window;
+    // 按原始帧距比较，避免四舍五入后并列的窗口和 worstJank 指向不同时间。
+    if (highlights.worstWindow === null || s.windowMax > highlights.worstDelta) {
+      highlights.worstWindow = window;
+      highlights.worstDelta = s.windowMax;
+    }
+  }
+  return window;
 }
 
 function appendRecent<T>(entries: T[], entry: T, cap: number): number {
@@ -202,13 +294,26 @@ function appendRecent<T>(entries: T[], entry: T, cap: number): number {
 
 function sealWindow(s: DiagSession, t1: number): void {
   flushObservers(s);
-  s.omitted.windows += appendRecent(s.windows, summarizeWindow(s, t1), WINDOWS_CAP);
+  s.omitted.windows += appendRecent(s.windows, summarizeWindow(s, t1, s.highlights), WINDOWS_CAP);
   s.windowStart = t1;
   s.deltas.length = 0;
   s.omittedFrames = 0;
-  s.omittedMax = 0;
+  s.windowMax = 0;
+  s.jankCount = 0;
+  s.jankMs = 0;
   s.curLoaf = { count: 0, scriptMs: 0, styleLayoutMs: 0 };
   s.curLongTasks = { n: 0, ms: 0 };
+  s.longestWork = {};
+}
+
+/** 同局、同一前台段内计时。解码就绪与视图提交的等待单列，不计为脚本执行。 */
+export function recordFrameWork(gameId: string, work: FrameWork, startTime: number): void {
+  const s = session;
+  if (s === null || s.gameId !== gameId) return;
+  if (s.foregroundSince === null || startTime < s.foregroundSince) return;
+  const duration = performance.now() - startTime;
+  const previous = s.longestWork[work];
+  if (!previous || duration > previous.duration) s.longestWork[work] = { startTime, duration };
 }
 
 function observeForeground(
@@ -239,28 +344,53 @@ function recordVisibility(s: DiagSession, event: FrameVisibilityEvent): void {
   s.omitted.visibility += appendRecent(s.visibility, event, VISIBILITY_CAP);
 }
 
+export function recordMarch(
+  turn: number | undefined,
+  from: number,
+  to: number,
+): MarchTrace | undefined {
+  if (!session) return;
+  const trace = { turn, from, to, receivedAt: performance.now() };
+  session.omitted.marches += appendRecent(session.marches, trace, MARCH_CAP);
+  return trace;
+}
+
+export function recordTradePress(trace: PressTrace): void {
+  if (session) appendRecent(session.tradePresses, trace, 32);
+}
+
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
-export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagDump } {
+export function startFrameDiag(gameId?: string): {
+  collect(): FrameDiagDump;
+  stop(): FrameDiagDump;
+} {
   if (session != null) throw new Error("frameDiag:重复开采(挂载接线 bug)");
   const startedAt = performance.now();
   const entryTypes = globalThis.PerformanceObserver?.supportedEntryTypes;
   const s: DiagSession = {
+    gameId,
+    longestWork: {},
     startedAt,
     timeOrigin: performance.timeOrigin,
     foregroundSince: null,
     initialVisibility: document.visibilityState,
     visibility: [],
+    marches: [],
+    tradePresses: [],
     windowStart: startedAt,
     rafId: null,
     timer: null,
     deltas: [],
     omittedFrames: 0,
-    omittedMax: 0,
+    windowMax: 0,
+    jankCount: 0,
+    jankMs: 0,
+    highlights: { firstWindow: null, worstWindow: null, worstDelta: 0 },
     windows: [],
     jank: [],
     worstJank: null,
     slowFrames: [],
-    omitted: { windows: 0, jank: 0, slowFrames: 0, visibility: 0 },
+    omitted: { windows: 0, jank: 0, slowFrames: 0, visibility: 0, marches: 0 },
     loafSupported: entryTypes?.includes("long-animation-frame") === true,
     longTaskSupported: entryTypes?.includes("longtask") === true,
     obs: [],
@@ -276,15 +406,17 @@ export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagD
     const now = performance.now();
     if (last !== null) {
       const delta = now - last;
+      s.windowMax = Math.max(s.windowMax, delta);
       if (s.deltas.length < RAW_CAP) {
         s.deltas.push(delta);
       } else {
         const index = s.omittedFrames % RAW_CAP;
-        s.omittedMax = Math.max(s.omittedMax, s.deltas[index]);
         s.deltas[index] = delta;
         s.omittedFrames++;
       }
       if (delta > JANK_MS) {
+        s.jankCount++;
+        s.jankMs += delta;
         const event = { t: now, deltaMs: +delta.toFixed(1), ctx: snapCtx() };
         s.omitted.jank += appendRecent(s.jank, event, JANK_CAP);
         if (delta > worstDelta) {
@@ -377,8 +509,14 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
   flushObservers(s);
   const windows = [...s.windows];
   const omitted = { ...s.omitted };
-  if (s.deltas.length > 0 || s.curLoaf.count > 0 || s.curLongTasks.n > 0) {
-    omitted.windows += appendRecent(windows, summarizeWindow(s, now), WINDOWS_CAP);
+  const highlights = { ...s.highlights };
+  if (
+    s.deltas.length > 0 ||
+    s.curLoaf.count > 0 ||
+    s.curLongTasks.n > 0 ||
+    Object.keys(s.longestWork).length > 0
+  ) {
+    omitted.windows += appendRecent(windows, summarizeWindow(s, now, highlights), WINDOWS_CAP);
   }
   return {
     startedAt: s.startedAt,
@@ -388,8 +526,12 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     timeOrigin: s.timeOrigin,
     initialVisibility: s.initialVisibility,
     visibility: [...s.visibility],
+    marches: s.marches.map((trace) => ({ ...trace })),
+    tradePresses: s.tradePresses.map((trace) => ({ ...trace })),
     omitted,
     windows,
+    firstWindow: highlights.firstWindow,
+    worstWindow: highlights.worstWindow,
     jank: [...s.jank],
     worstJank: s.worstJank,
     slowFrames: [...s.slowFrames],

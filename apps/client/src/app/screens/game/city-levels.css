@@ -43,13 +43,14 @@
 
 .city-levels-body [data-slot="scroll-area-viewport"] {
   overscroll-behavior: contain;
+  padding-inline-end: 6px;
 }
 
 .city-levels-comparison {
   display: grid;
   grid-template-columns: minmax(0, 23%) minmax(0, 1fr);
   column-gap: 2%;
-  padding: 7px 5px 7px 0;
+  padding-block: 7px;
   font-size: clamp(13px, 2.3cqi, 18px);
 }
 
@@ -113,7 +114,7 @@
 }
 
 .city-levels-comparison :is(th, td) {
-  padding: clamp(3px, 1.5dvh, 9px) 1px;
+  padding: clamp(3px, 1.35dvh, 9px) 1px;
   font-weight: 400;
 }
 
@@ -133,12 +134,15 @@
   width: 17%;
 }
 
-.city-levels-comparison thead,
-.city-levels-capital {
-  border-block-end: 1px solid var(--color-gold-wash);
+.city-levels-comparison thead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--color-paper-hi);
+  box-shadow: 0 1px var(--color-gold-wash);
 }
 
 .city-levels-capital {
+  border-block-end: 1px solid var(--color-gold-wash);
   border-block-start: 1px solid var(--color-gold-wash);
   background: color-mix(in srgb, var(--color-gold) 7%, transparent);
 }

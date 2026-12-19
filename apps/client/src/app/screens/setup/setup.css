@@ -50,6 +50,8 @@
 }
 
 .su-column {
+  --su-help-gap: 3px;
+  --su-help-line: 16px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -143,6 +145,8 @@
 .su-guohao-input {
   width: 56px;
   min-height: var(--touch-target);
+  /* 安全区更新时，输入框和它的校验行一起进入可视区。 */
+  scroll-margin-block-end: calc(var(--su-help-gap) + var(--su-help-line));
   border: 1px solid var(--hairline);
   border-radius: 3px;
   background: var(--color-bg);
@@ -157,10 +161,10 @@
 }
 
 .su-guohao-help {
-  margin-block-start: 3px;
+  margin-block-start: var(--su-help-gap);
   color: var(--color-paper-dim);
   font-size: 12px;
-  line-height: 16px;
+  line-height: var(--su-help-line);
 }
 
 .su-seat-heading {
@@ -238,21 +242,6 @@
 
 .su-start:disabled {
   opacity: 0.6;
-}
-
-/* 键盘展开后先压缩行间距，保留返回、国号和起兵的完整触区。 */
-@container (height < 180px) {
-  .su-wrap {
-    gap: 4px;
-  }
-
-  .su-column {
-    padding-block: 4px;
-  }
-
-  .su-actions {
-    padding-block: 2px;
-  }
 }
 
 .su-busy {
@@ -350,9 +339,10 @@
   }
 }
 
-/* 小屏弹出键盘后，把返回键移到侧边，给国号和固定的起兵区留出两行。 */
-@container (height < 144px) {
+/* 键盘挤压到页头、国号、校验和操作无法同时摆下时，让返回键移到侧边。 */
+@container (height < 180px) {
   .su-wrap {
+    gap: 4px;
     grid-template-columns: var(--touch-target) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
@@ -366,18 +356,32 @@
     position: absolute;
     clip-path: inset(50%);
   }
-}
 
-/* 两行完整触区也放不下时，手札和操作区一起滚动。 */
-@container (height < 100px) {
-  .su-card {
-    display: block;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
+  .su-column {
+    padding-block: 4px;
   }
 
-  .su-content,
-  .su-column {
-    overflow: visible;
+  .su-actions {
+    padding-block: 2px;
+  }
+}
+
+/* 更高的键盘下，起兵改靠右，给国号和校验行留出全部高度。 */
+@container (height < 120px) {
+  .su-card {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+  }
+
+  .su-actions {
+    display: flex;
+    align-items: center;
+    border-block-start: none;
+    border-inline-start: 1px solid var(--hairline);
+  }
+
+  .su-start {
+    width: auto;
+    min-width: var(--touch-primary);
+    white-space: nowrap;
   }
 }

@@ -189,10 +189,32 @@ body {
   outline-offset: 2px;
 }
 
-/* 避免安卓长按控件时弹出选字拖柄。子项文字随控件禁选，正文与输入框保留原生选择。 */
-:where(button, [role="button"], [role="radio"], [role="switch"], .settings-switch > label) {
+/* 安卓长按牌签时，旁边的字也不能唤起选区。只给输入和可复制的正文开放选字。 */
+:where(
+  body,
+  button,
+  [role="tab"],
+  [role="button"],
+  [role="radio"],
+  [role="switch"],
+  .settings-switch > label
+) {
   -webkit-user-select: none;
   user-select: none;
+}
+:where(
+  input,
+  textarea,
+  [contenteditable="true"],
+  .war-list,
+  .broadcast-detail,
+  .match-card-reading,
+  .dt-text,
+  .skill-card-details-copy > p,
+  [role="alert"]
+) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* 独立 scale 保留控件原有的位移。带手势判定的按钮在主指滑出时即撤下反馈。 */

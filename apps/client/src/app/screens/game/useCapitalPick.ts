@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CAPITAL_DRAW } from "@app/fx/timings";
+import { useFxStore } from "@app/fx/fxStore";
+import type { CapitalFounding } from "@app/fx/presentation";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import type {
@@ -14,6 +16,7 @@ export interface CapitalPickPresentation {
   draftIndex: number;
   activeSeat: number;
   drawing: boolean;
+  founding: CapitalFounding | null;
   decision: {
     point: string;
     view: CapitalInteractionView;
@@ -23,8 +26,39 @@ export interface CapitalPickPresentation {
   } | null;
 }
 
+/** 只退回尚未落印的席位。副本和本席已经开放的选择始终有效。 */
+export function useCapitalBoard({ snapshot, decisionPoint }: SeatInteractionView<GameSnapshot>) {
+  const capitals = useFxStore((s) => s.capitals);
+  const opening =
+    capitals !== null &&
+    (snapshot.phase === "Setup" || (snapshot.phase === "Playing" && decisionPoint === null));
+  const players = useMemo(() => {
+    if (!capitals) return snapshot.players;
+    const hidden = capitals.pending.slice(capitals.raising ? 1 : 0);
+    return snapshot.players.map((player, seat) => {
+      const pick = hidden.find((row) => row.seat === seat);
+      if (pick)
+        player = {
+          ...player,
+          capitalIndex: -1,
+          position: 0,
+          properties: [],
+          cash: pick.balance + pick.cost,
+        };
+      if (!opening || snapshot.phase === "Setup") return player;
+      return { ...player, jinnangHandCount: 0, jinnangHand: [], treasures: [] };
+    });
+  }, [capitals, snapshot.players, snapshot.phase, opening]);
+  return {
+    players,
+    capitals: opening ? capitals : null,
+    receipt: !opening && capitals?.raising ? capitals.pending[0] : null,
+  };
+}
+
 export function useCapitalPick({
   seatView,
+  capitals,
   readOnly,
   keepInspection,
   act,
@@ -32,6 +66,7 @@ export function useCapitalPick({
   interrupted,
 }: {
   seatView: SeatInteractionView<GameSnapshot>;
+  capitals: ReturnType<typeof useCapitalBoard>["capitals"];
   readOnly: boolean;
   keepInspection: boolean;
   act: (intent: SeatIntent) => SeatIntentResult;
@@ -44,14 +79,26 @@ export function useCapitalPick({
   );
   const [inspectionTile, setInspectionTile] = useState<number | null>(null);
   // 开板时在可见的首帧播放一次。已经就位的屏从当前局面继续。
-  const [drawn, setDrawn] = useState(!preparing);
+  const [drawn, setDrawn] = useState(
+    !preparing || (snapshot.currentDraftIndex !== 0 && !capitals?.draw),
+  );
   const reducedMotion = usePrefersReducedMotion();
-  const setup = snapshot.phase === "Setup" && snapshot.setupPhase === "PickCapital";
-  const draftIndex = setup ? snapshot.currentDraftIndex : null;
+  const setup =
+    capitals !== null || (snapshot.phase === "Setup" && snapshot.setupPhase === "PickCapital");
+  const pick = capitals === null ? null : capitals.pending[0];
+  const draftIndex = !setup
+    ? null
+    : pick === null || (capital !== null && !capitals?.draw)
+      ? snapshot.currentDraftIndex
+      : snapshot.draftOrder.indexOf(pick.seat);
   if (detail !== null && detail.draftIndex !== draftIndex) setDetail(null);
   const revealPending = setup && !preparing && !drawn;
   const drawing = revealPending && !reducedMotion && !interrupted && !readOnly;
   const seats = snapshot.draftOrder.length;
+
+  useEffect(() => {
+    if (!preparing && !drawing) useFxStore.getState().capitals?.draw?.finish();
+  }, [preparing, drawing, capitals]);
 
   useEffect(() => {
     if (!revealPending) return;
@@ -92,6 +139,7 @@ export function useCapitalPick({
       if (readOnly) {
         setInspectionTile(tileIndex);
       } else if (selectableTiles?.has(tileIndex)) {
+        setDrawn(true);
         setDetail(null);
         // 从快查点回原候选只关闭查阅。选都面板上再次点同一城才撤回草选。
         handleCapital(
@@ -116,27 +164,33 @@ export function useCapitalPick({
     ],
   );
 
-  const opening: CapitalPickPresentation | null = setup
-    ? {
-        draftOrder: snapshot.draftOrder,
-        draftIndex: snapshot.currentDraftIndex,
-        activeSeat: snapshot.currentSetupPlayerIndex,
-        drawing,
-        decision:
-          capital === null
-            ? null
-            : {
-                point: decisionPoint!,
-                view: capital,
-                interactive,
-                onCancel: () => handleCapital({ type: "cancel" }),
-                onConfirm: () => handleCapital({ type: "confirm" }),
-              },
-      }
-    : null;
+  const opening: CapitalPickPresentation | null =
+    draftIndex !== null
+      ? {
+          draftOrder: snapshot.draftOrder,
+          draftIndex,
+          activeSeat: snapshot.draftOrder[draftIndex],
+          drawing,
+          founding: capitals?.raising ? pick : null,
+          decision:
+            capital === null
+              ? null
+              : {
+                  point: decisionPoint!,
+                  view: capital,
+                  interactive,
+                  onCancel: () => handleCapital({ type: "cancel" }),
+                  onConfirm: () => handleCapital({ type: "confirm" }),
+                },
+        }
+      : null;
   return {
     opening,
-    offeredCapitals: setup ? snapshot.offeredCapitals : null,
+    offeredCapitals: !setup
+      ? null
+      : pick && capital === null
+        ? pick.candidates
+        : snapshot.offeredCapitals,
     selectableTiles,
     selectedCapitalTile: readOnly ? null : (capital?.selectedOption?.tileIndex ?? null),
     onTileClick,

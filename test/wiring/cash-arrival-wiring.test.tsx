@@ -783,24 +783,32 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
       { playerId: engine.players[seller].id, amount: 100, from: { tileIndex: city.index } },
     ]);
     const payment = cashFly(seller) as SVGSVGElement;
+    const svg = document.getElementById("board")!;
+    const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
+    const cash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seller)}"]`)!;
+    svg.getBoundingClientRect = () => new DOMRect(82, 32, 300, 298);
+    rail.getBoundingClientRect = () => new DOMRect(0, 32, 82, 298);
+    cash.getBoundingClientRect = () => new DOMRect(47, 84, 32, 12);
     view.moveCity(city.index);
     expect(cashFly(seller)).toBe(payment);
     expect(payment.style.offsetPath).toContain("M 120 310 ");
-    // 左右安全区换边不改沙盘宽高。席位条横滑则只移动收款端。
-    const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
-    const cash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seller)}"]`)!;
-    view.screen.e = -48;
-    cash.getBoundingClientRect = () => new DOMRect(184, 20, 32, 12);
+    // 系统栏换边，首席与发生城同时贴近安全区上沿。
+    view.screen.e = 238;
+    view.screen.f = -260;
+    cash.getBoundingClientRect = () => new DOMRect(47, 38, 32, 12);
     act(() => {
       window.dispatchEvent(new Event("dafung-safe-area"));
     });
-    expect(payment.style.offsetPath).toContain("M 72 310 ");
-    expect(payment.style.offsetPath).toContain(" 200 26");
-    cash.getBoundingClientRect = () => new DOMRect(114, 20, 32, 12);
+    const [x, y, cx, cy, endX, endY] = payment.style.offsetPath.match(/-?[\d.]+/g)!.map(Number);
+    expect([x, y]).toEqual([358, 50]);
+    // 14px 含外圈。整条弧不能侵入座次栏或 32px 的状态栏，包括弧中与收款拍。
+    expect(Math.min(x, cx, endX) - 14).toBeGreaterThanOrEqual(82);
+    expect(Math.min(y, cy, endY) - 14).toBeGreaterThanOrEqual(32);
+    cash.getBoundingClientRect = () => new DOMRect(47, 90, 32, 12);
     act(() => {
       rail.dispatchEvent(new Event("scroll"));
     });
-    expect(payment.style.offsetPath).toContain(" 130 26");
+    expect(payment.style.offsetPath).toContain(` ${endX} 96`);
     expect(cashFly(seller)).toBe(payment);
     finishCashFly(payment);
   }

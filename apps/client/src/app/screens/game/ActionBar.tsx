@@ -1,5 +1,6 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { useId } from "react";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
@@ -151,10 +152,12 @@ export function ReturnToDraft({
   tab: "jinnang" | "skills";
   onReturn: () => void;
 }) {
+  const touch = useButtonTouch(tab);
   return (
     <div className="match-card-actions">
       <div className="match-card-action-buttons">
         <TargetActionButton
+          {...touch}
           variant="primary"
           data-testid={TESTIDS.actionbarReturn}
           onClick={onReturn}
@@ -177,11 +180,13 @@ export function ActionBar({
   onPass,
   onCancel,
 }: ActionBarProps) {
+  const touch = useButtonTouch(primaryAction === null ? canPass : canConfirm);
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
       <div className="match-card-action-buttons">
         {cancelLabel !== undefined && (
           <TargetActionButton
+            {...touch}
             data-testid={TESTIDS.actionbarCancel}
             disabled={!canCancel}
             onClick={onCancel}
@@ -192,6 +197,7 @@ export function ActionBar({
         {primaryAction === null ? (
           <TargetActionButton
             key="pass"
+            {...touch}
             variant="commit"
             data-testid={TESTIDS.actionbarPass}
             disabled={!canPass}
@@ -201,6 +207,7 @@ export function ActionBar({
           </TargetActionButton>
         ) : (
           <TargetActionButton
+            {...touch}
             variant={primaryAction.variant}
             data-testid={targeting ? TESTIDS.actionbarTarget : TESTIDS.actionbarPlay}
             disabled={!canConfirm}

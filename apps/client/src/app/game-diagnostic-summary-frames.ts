@@ -52,10 +52,16 @@ function renderWindow(
   const end = t1 === undefined ? "?" : time(t1);
   const samples = `${frames}/${omittedFrames === undefined ? "?" : omittedFrames}`;
   const distribution = frames === 0 ? "? ? ?" : `${p50} ${p95} ${max}`;
+  const jank =
+    perf.firstWindow === undefined
+      ? ""
+      : window.jankCount == null || window.jankMs == null
+        ? " ?/?"
+        : ` ${window.jankCount}/${window.jankMs}`;
   return {
     at: t0,
     end: t1,
-    line: `${start} ${end} ${samples} ${distribution} ${long} ${loaf} ${context(window.ctx)}`,
+    line: `${start} ${end} ${samples} ${distribution} ${long} ${loaf} ${context(window.ctx)}${jank}`,
   };
 }
 
@@ -100,6 +106,20 @@ export function prepareDiagnosticFrames(
     omitted,
   } = perf;
   const windows = perf.windows.map((window) => renderWindow(window, time, perf));
+  const highlights = new Set<FrameRow>();
+  for (const [window, label] of [
+    [perf.firstWindow, "首窗"],
+    [perf.worstWindow, "最慢窗"],
+  ] as const) {
+    if (window == null) continue;
+    let row = windows.find(({ at, end }) => at === window.t0 && end === window.t1);
+    if (row === undefined) {
+      row = renderWindow(window, time, perf);
+      windows.unshift(row);
+    }
+    row.line += ` ${label}`;
+    highlights.add(row);
+  }
   const legacyWindows =
     perf.windows.some(({ t1 }) => t1 === undefined) ||
     (perf.windows.length === 0 && perf.timeOrigin === undefined);
@@ -120,6 +140,7 @@ export function prepareDiagnosticFrames(
   }));
   const slow = perf.slowFrames.map((entry) => ({
     at: entry.t,
+    end: entry.t + entry.durMs,
     line: `${time(entry.t)} ${roundDiagnosticMs(entry.durMs)} ${roundDiagnosticMs(entry.scriptMs)} ${roundDiagnosticMs(entry.styleLayoutMs)}`,
   }));
   const visibilityRows =
@@ -132,11 +153,14 @@ export function prepareDiagnosticFrames(
               ? `${time(entry.t)} 首帧 ${roundDiagnosticMs(entry.waitMs)}`
               : `${time(entry.t)} ${entry.type === "visible" ? "回前台" : "转后台"} ·`,
         }));
-  const frameIntervals = perf.windows.some((window) => window.frames > 0) || jank.length > 0;
+  const frameIntervals =
+    highlights.size > 0 || perf.windows.some((window) => window.frames > 0) || jank.length > 0;
   const tables: FrameTable[] = [
     {
       name: "前台帧窗",
-      columns: "起 止 帧距数/淘汰 p50 p95 最大 长任务数/耗时 LoAF数/脚本/样式布局 演出",
+      columns:
+        "起 止 帧距数/淘汰 p50 p95 最大 长任务数/耗时 LoAF数/脚本/样式布局 演出" +
+        (perf.firstWindow === undefined ? "" : " 超50ms次数/总时长 标记"),
       rows: windows,
       empty: "未采样到窗口",
       omitted: omitted?.windows,
@@ -204,7 +228,7 @@ export function prepareDiagnosticFrames(
     return {
       coverage,
       lines: [
-        windowBasis,
+        windowBasis + (perf.firstWindow === undefined ? " · 首窗、最慢窗未验" : ""),
         `帧诊单位 ms · 长任务 ${capability(longTaskSupported)} · LoAF ${capability(loafSupported)} · 初始${visibilityStart}${recovered}`,
         "演出 行军/铜钱雨/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",
         ...tables.flatMap((table) => renderTable(table, selected)),
@@ -212,5 +236,5 @@ export function prepareDiagnosticFrames(
     };
   }
 
-  return { render, worst, nearJank, recent };
+  return { render, worst, highlights, nearJank, recent };
 }

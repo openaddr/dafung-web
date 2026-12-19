@@ -44,12 +44,28 @@
 .treasure-exploration[data-outcome="waiting"] .treasure-exploration-heading {
   flex-direction: column;
   align-items: flex-start;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.reaction-response[data-exploring] .reaction-range {
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.treasure-exploration[data-outcome="waiting"] .treasure-exploration-roll > span:last-child {
+  color: var(--color-paper);
+}
+
+.exploration-slot .treasure-exploration-sign {
+  inline-size: 20px;
 }
 
 /* 探宝移入右翼时，牌面和原骰共用应答题头，双排手牌时也给暂收钮留足位置。 */
 .match-panel:has(.reaction-response) .match-panel-cards .exploration-slot {
   --match-card-width: min(
     var(--face-width),
+    calc(100cqw - var(--touch-dialog-control) - 128px),
     calc((var(--public-card-panel-height) - 4px) * (var(--match-card-aspect)))
   );
   display: grid;
@@ -65,7 +81,7 @@
 }
 
 .match-panel-cards .treasure-exploration-sign {
-  block-size: min(32px, calc(var(--public-card-panel-height) - 26px));
+  display: none;
 }
 
 .match-panel:has(.match-panel-cards .exploration-slot) .reaction-response {

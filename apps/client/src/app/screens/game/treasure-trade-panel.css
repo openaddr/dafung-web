@@ -33,6 +33,11 @@
   font: 13px / 1.2 var(--font-wenkai);
 }
 
+/* 上沿已按行军显示访客、城名和骰点，恢复局面没有行军读数时仍保留来访信息。 */
+.match-event-line + .match-panel-content .treasure-trade-location {
+  display: none;
+}
+
 .treasure-trade-seal {
   display: grid;
   flex: none;
@@ -218,4 +223,10 @@
     color-mix(in srgb, var(--color-danger) 54%, var(--color-bg-deep))
   );
   color: var(--color-paper);
+}
+.treasure-trade-debt {
+  display: grid;
+  gap: 1px;
+  color: var(--color-paper);
+  font-size: 14px;
 }

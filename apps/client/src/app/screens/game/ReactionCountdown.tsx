@@ -1,15 +1,12 @@
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { TESTIDS } from "./testids";
 import "./reaction-countdown.css";
 
 interface ReactionTiming {
   deadlineAt: number;
   durationMs: number;
-}
-
-function secondsLeft(deadlineAt: number) {
-  return Math.ceil(Math.max(0, deadlineAt - performance.now()) / 1000);
 }
 
 export function useReactionExpired(deadlineAt: number | null) {
@@ -40,7 +37,10 @@ export function ReactionCountdown({
   durationMs,
   id,
 }: ReactionTiming & { id?: string }) {
-  const [seconds, setSeconds] = useState(() => secondsLeft(deadlineAt));
+  // 计时器只负责唤醒。长帧或同窗校准后，直接按原截止读数。
+  const remaining = Math.max(0, deadlineAt - performance.now());
+  const seconds = Math.ceil(remaining / 1000);
+  const [, setSeconds] = useState(seconds);
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
     const beat = () => {
@@ -63,7 +63,7 @@ export function ReactionCountdown({
       id={id}
       className="reaction-countdown"
       data-urgent={seconds <= 5 || undefined}
-      style={{ "--reaction-left": Math.min(1, (seconds * 1000) / durationMs) } as CSSProperties}
+      style={{ "--reaction-left": Math.min(1, remaining / durationMs) } as CSSProperties}
     >
       <span className="reaction-countdown-track" aria-hidden="true" />
       <span className="reaction-countdown-time">
@@ -86,24 +86,33 @@ export function ReactionEntry({
   subject: string;
   expired: boolean;
   locked: boolean;
-  onPress: () => void;
+  onPress: (origin: Element | null) => void;
 }) {
+  const summary = useId();
   const countdown = useId();
+  const touch = useButtonTouch(locked);
+  const origin = useRef<Element | null>(null);
   return (
     <Button
+      {...touch}
       type="button"
       className="reaction-entry"
       data-testid={TESTIDS.reactionEntry}
-      aria-label={`${expired ? "应答已截止" : "打开响应窗"}，${actor}，${subject}`}
-      aria-describedby={countdown}
+      aria-label={expired ? "应答已截止" : "进入应答"}
+      aria-describedby={`${summary} ${countdown}`}
       disabled={locked}
-      onClick={onPress}
+      onFocus={({ relatedTarget }) => {
+        origin.current = relatedTarget;
+      }}
+      onClick={({ currentTarget }) =>
+        onPress(document.activeElement === currentTarget ? origin.current : document.activeElement)
+      }
     >
-      <span className="reaction-entry-actor">
-        {actor} · {expired ? "已截止" : "应答"}
-      </span>
-      <span className="reaction-entry-subject">{subject}</span>
+      <span className="reaction-entry-action">{expired ? "已截止" : "进入应答"}</span>
       <ReactionCountdown id={countdown} deadlineAt={deadlineAt} durationMs={durationMs} />
+      <span id={summary} className="reaction-entry-subject">
+        {actor} {subject}
+      </span>
     </Button>
   );
 }

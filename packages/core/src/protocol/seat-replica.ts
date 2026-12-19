@@ -19,6 +19,7 @@ class SeatReplica {
       host: _host,
       started: _started,
       mapId: _mapId,
+      customTarget: _customTarget,
       seats: _seats,
       decisionPoint: _point,
       decisionOptions: _options,

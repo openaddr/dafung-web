@@ -582,6 +582,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   {
     kind: "capitalSelected",
+    offeredCapitals: [2, 4, 7],
     tileIndex: 2,
     propertyId: "chengdu",
     cost: 1000,

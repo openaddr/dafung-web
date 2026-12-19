@@ -37,6 +37,7 @@ import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import {
+  isCustomTarget,
   LOBBY_VERSION_HEADER,
   LobbyVersionError,
   readSeatEntry,
@@ -429,9 +430,11 @@ async function handle(req: Request): Promise<Response> {
         .map((s) => parseInt(s, 10))
         .filter((n) => Number.isInteger(n) && n >= 0 && n < seatCount),
     );
+    if (obj.target !== undefined && !isCustomTarget(obj.target))
+      throw httpError(400, "目标身价须为正整数");
     const hostConfig: HostConfig = {
       seed: obj.seed != null ? intField(obj, "seed", 0) : undefined,
-      target: obj.target != null ? intField(obj, "target", 0) : undefined,
+      target: obj.target,
     };
     // 国号可选(R3-D1 #99):带上则作为 host(seat0)预设,开局时与房间内其它座位去重(对照 /room/join)
     const guohao = obj.guohao == null ? undefined : String(obj.guohao);

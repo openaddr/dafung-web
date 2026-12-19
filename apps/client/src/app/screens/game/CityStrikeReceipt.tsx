@@ -5,11 +5,40 @@ import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { cityPlacement } from "@app/fx/city-placement";
 import type { StrikeFrame } from "@app/fx/city-strike";
 
+function fireReceipt({ loss, group }: StrikeFrame) {
+  return (
+    loss?.origin === "fireBlast" ||
+    loss?.origin === "fireWall" ||
+    (group !== undefined && loss?.origin === "burning")
+  );
+}
+
 /** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */
 function moveMark(node: HTMLElement, host: BoardRect, spot: BoardRect | null) {
   node.style.visibility = spot ? "visible" : "hidden";
   if (spot)
     node.style.translate = `calc(${spot.left - host.left}px / var(--bv-world-scale)) calc(${spot.top - host.top}px / var(--bv-world-scale))`;
+}
+
+/** 从提示的最近边缘指向本城内侧。提示已经压在自己的屋面上时连线长度为零。 */
+function pointToCity(mark: HTMLElement, spot: BoardRect, city: BoardRect) {
+  const axis = (start: number, size: number, edge: number, span: number, end: number) => {
+    const anchor = Math.max(edge + span * 0.15, Math.min(start + size / 2, end));
+    const from = Math.max(0, Math.min(size, anchor - start));
+    return { from, distance: anchor - start - from };
+  };
+  const x = axis(spot.left, spot.width, city.left, city.width, city.left + city.width * 0.85);
+  // 下沿紧挨城匾读数，从下方指回只到格边。
+  const y = axis(spot.top, spot.height, city.top, city.height, city.top + city.height);
+  const length = Math.hypot(x.distance, y.distance);
+  mark.toggleAttribute("data-leader", length > 0);
+  if (length > 0) {
+    const pixels = (value: number) => `calc(${value}px / var(--bv-world-scale))`;
+    mark.style.setProperty("--leader-left", pixels(x.from));
+    mark.style.setProperty("--leader-top", pixels(y.from));
+    mark.style.setProperty("--leader-length", pixels(length));
+    mark.style.setProperty("--leader-angle", `${Math.atan2(y.distance, x.distance)}rad`);
+  }
 }
 
 /** 城格实扣、特写、整笔回执一次排完，避免逐城测量时互遮。 */
@@ -41,12 +70,24 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
   );
   if (closeup || deltas.length > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
-    for (const node of deltas)
-      moveMark(node, host, placement.deltas.get(Number(node.dataset.strikeTile)) ?? null);
+    for (const node of deltas) {
+      const tile = Number(node.dataset.strikeTile);
+      const spot = placement.deltas.get(tile);
+      moveMark(node, host, spot ?? null);
+      if (spot) pointToCity(node, spot, geometry.cities.get(tile)!);
+    }
     if (closeup) moveMark(closeup, host, placement.compact ? null : placement.closeup);
     if (compact) moveMark(compact, host, placement.compact ? placement.closeup : null);
   }
-  if (placement.receipt) {
+  // 单城锦囊的完整防盾对照始终在右栏，城边只留指回这座城的实扣。
+  const singleCard =
+    !frame.group &&
+    frame.strike.cardId !== null &&
+    frame.loss !== null &&
+    (frame.loss.origin === "fortify" ||
+      frame.loss.origin === "restore" ||
+      frame.loss.origin === "jinnang");
+  if (placement.receipt && !singleCard && !fireReceipt(frame)) {
     const { top, left } = placement.receipt;
     receipt.style.inset = `${top - geometry.bounds.top}px auto auto ${left - geometry.bounds.left}px`;
     return null;
@@ -116,7 +157,13 @@ export function CityStrikeReceipt({
       </div>
       {panel &&
         createPortal(
-          <div ref={panelReceipt} className="strike-receipt" role="status" data-stage={frame.stage}>
+          <div
+            ref={panelReceipt}
+            className="strike-receipt"
+            role="status"
+            data-stage={frame.stage}
+            data-fire={fireReceipt(frame) || undefined}
+          >
             {children}
           </div>,
           panel,

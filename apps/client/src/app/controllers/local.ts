@@ -99,15 +99,14 @@ export class LocalController extends GameController {
       created.token,
       new Set([config.mapId ?? ""]),
     );
-    // 开局:startGame 同步段建引擎(beginCapitalSelection)+ driveBots 驱动 bot 选都(配速 0 =
-    // 同步跑完到轮到人类;配速 >0 = 首步落子后链挂步进定时器)。同步段直抛 = 起兵
-    // 失败(App catch 显式报错);引擎未产出 = 同段异常,响亮炸出(零兜底)。
-    void this.registry.startGame(this.roomId, created.token, this.connections.broadcast, () => map);
-    // 内存连接同步交付首份摘要，构造返回前对局与座位状态均已就位。
+    // 先入座，才能像联机一样收到与首份摘要合批的首签建都事件。
     const pair = createMemorySocketPair(created.seat);
     this.sock = pair.client;
     pair.client.onMessage((data) => this.onMessage(JSON.parse(data) as ServerMsg));
     this.connections.connect(this.roomId, created.seat, created.token, pair.host);
+    void this.registry.startGame(this.roomId, created.token, this.connections.broadcast, () => map);
+    // 同步交付开局批与首份摘要。之后仍由房间按实际动作合批。
+    this.connections.forceSnapshot(created.room);
     this.requireSeatSnapshot();
     this.requireRoomSeat();
   }

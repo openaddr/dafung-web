@@ -279,6 +279,41 @@ it("先改尺寸再从 320 降到 160 dpi，像素比更新后仅重测一次滞
   }
 });
 
+it("降到 160 dpi 的重测中间帧不交接，右栏等完整窗口和可视视口同时恢复", async () => {
+  ensureHappyDom();
+  try {
+    let screen = landscape(2);
+    const host = webView(2, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    screen = landscape(1);
+    screen.generation = 27;
+    host.devicePixelRatio = 1;
+    host.innerWidth = host.visualViewport.width = 422;
+    host.innerHeight = host.visualViewport.height = 195;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(host.requests).toEqual([{ width, height, density: 1 }]);
+
+    // WebView 收回再放开一个物理像素。三键导航本身不改变内容宽度。
+    host.innerWidth = host.visualViewport.width = 843;
+    host.innerHeight = host.visualViewport.height = 390;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+
+    host.innerWidth = 844;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+    host.visualViewport.width = 844;
+    host.visualViewport.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([27]);
+    expect(document.documentElement.style.getPropertyValue("--safe-right")).toBe("48px");
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
 it("输入期间分屏缩窄要等新宽度，键盘压低视口不阻止提交也不打断输入", async () => {
   ensureHappyDom();
   try {
