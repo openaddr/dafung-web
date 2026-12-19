@@ -20,13 +20,15 @@
 
 .land-decision-city-icon {
   flex: none;
-  inline-size: clamp(42px, 21cqi, 52px);
-  block-size: auto;
+  inline-size: clamp(52px, 25cqi, 68px);
+  block-size: clamp(42px, 17cqb, 60px);
 }
 
 .land-decision-heading .city-levels-button {
   flex: none;
   margin-inline-start: auto;
+  inline-size: 46px;
+  white-space: normal;
 }
 
 .land-decision-heading h2 {
@@ -34,6 +36,12 @@
   color: var(--color-gold-bright);
   font: 19px / 1.2 var(--font-wenkai);
   overflow-wrap: anywhere;
+}
+
+.land-decision-heading small {
+  margin-inline-start: 4px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .land-decision-heading p {
@@ -120,8 +128,8 @@
   font-size: clamp(12px, 0.92em, 14px);
 }
 
-.land-decision-comparison thead th {
-  vertical-align: bottom;
+.land-decision-comparison thead th:not(:first-child) {
+  font-weight: 600;
 }
 
 .land-decision-comparison tbody tr {
@@ -134,15 +142,13 @@
   color: var(--color-gold-bright);
 }
 
-/* 先给五项读数和等级留位，矮屏收起两幅城楼。 */
-.land-decision-thumb {
-  inline-size: 100%;
-  block-size: min(66px, calc(100cqb - 128px));
-}
+@container land-decision (height < 120px) {
+  .land-decision-comparison {
+    font-size: 13px;
+  }
 
-@container land-decision (height < 160px) {
-  .land-decision-thumb {
-    display: none;
+  .land-decision-comparison :is(th, td) {
+    padding-block: 0;
   }
 }
 

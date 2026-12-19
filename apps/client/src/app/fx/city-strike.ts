@@ -6,7 +6,13 @@ import type { CityBurning, CityShield } from "@dafung/core/engine/model";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
-import type { CapitalSupply, CityDamageSound, LevyPayment, SellerCash } from "./presentation";
+import type {
+  CapitalSupply,
+  CityDamageSound,
+  CityPurchase,
+  LevyPayment,
+  SellerCash,
+} from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 
 type Tokens = readonly Pick<
@@ -714,7 +720,10 @@ export function pendingStrikeCash(
   { pending, frame, income, inspected }: StrikePlayback,
   seat: number,
   supply?: CapitalSupply,
+  purchase?: CityPurchase,
 ): number | null {
+  // 购地前仍可有攻城入账，购地后的燃烧与守城收益不能提前带出扣款。
+  const landing = supply && (!purchase || supply.turn < purchase.turn) ? supply : purchase;
   for (const item of pending) {
     const shown = (before: number) => {
       const amount = inspected?.get(item)?.get(seat);
@@ -722,13 +731,13 @@ export function pendingStrikeCash(
       return amount === undefined || before + amount < 0 ? before : before + amount;
     };
     if (
-      supply &&
-      (supply.turn < item.turn ||
-        (supply.turn === item.turn &&
+      landing &&
+      (landing.turn < item.turn ||
+        (landing.turn === item.turn &&
           (item.kind === "cityIncome" ||
             (item.kind === "strikeResult" && item.loss?.origin === "burning"))))
     )
-      return supply.cashBefore;
+      return landing.cashBefore;
     if (item.kind === "levy") {
       const before = item.balances.get(seat);
       if (before !== undefined) return shown(before);
@@ -766,7 +775,7 @@ export function pendingStrikeCash(
       if (reward) return shown(reward.cashBefore);
     }
   }
-  return supply ? supply.cashBefore : null;
+  return landing ? landing.cashBefore : null;
 }
 
 /** 余额相同也可能既有分奖又有都城失银。按原城序核对本席最后一笔，只合计本拍揭晓的收支。 */

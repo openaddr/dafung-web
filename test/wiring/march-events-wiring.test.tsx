@@ -590,6 +590,52 @@ it.each(["原牌库", "中途洗回"])(
   },
 );
 
+it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
+  const { controller, rail, time, plant } = await startTurn(50, 6);
+  const landing = map.board.at(13);
+  plant([
+    { kind: "placePlayer", seat: 0, position: 6 },
+    { kind: "setCash", seat: 0, cash: 1000 },
+    { kind: "placePlayer", seat: 1, position: 8 },
+    { kind: "setCash", seat: 1, cash: 3500 },
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    ...[2, 3, 4, 5].flatMap<PlantOp>((seat) => [
+      { kind: "giveJinnang", seat, cards: [] },
+      { kind: "placePlayer", seat, position: 10 },
+      { kind: "setCash", seat, cash: 1000 },
+    ]),
+    { kind: "setJinnangPiles", deck: Array(5).fill("识破诡计"), discard: [] },
+    { kind: "pinDice", channel: "march", values: [1, 5, 1, 1, 1, 1] },
+  ]);
+  setSnapPin(false);
+  if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
+  await time.settle();
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  const mover = controller.seatView.snapshot.players[1];
+  // 房间已推进到轮末，连购入后的守城收益都已送达。
+  expect(mover.cash).toBe(1754);
+  await act(nextFrame);
+  await time.advance(MARCH.maxSegMs);
+  await act(nextFrame);
+  for (let step = 1; step <= 4; step++) {
+    await time.advance(MARCH.maxSegMs);
+    expect(rail.textContent).toContain(`${step}/5`);
+  }
+  const assets = () => button(TESTIDS.seatLocate(1)).getAttribute("aria-label");
+  const city = () =>
+    host.querySelector(TESTIDS.city(landing.index))!.getAttribute("aria-description");
+  expect(assets()).toContain("现金 3500 两，城池 1 座");
+  expect(city()).toContain("无主");
+  await time.advance(MARCH.maxSegMs);
+  expect(assets()).toContain("现金 1700 两，城池 2 座");
+  expect(city()).toContain(`${mover.guohao}持有`);
+  for (let seat = 2; seat < 6; seat++) {
+    await act(nextFrame);
+    await time.advance(MARCH.maxSegMs);
+  }
+  expect(assets()).toContain("现金 1754 两，城池 2 座");
+});
+
 it("六步途中开启减动即交还队列，关掉后不补走，首次点按购地只付一次", async () => {
   const { controller, rail, time, landing, roll } = await startSixStepTurn();
   await roll([{ kind: "pinDice", channel: "march", values: [6] }], "normal");

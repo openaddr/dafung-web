@@ -241,6 +241,14 @@ export interface CashPresentationEvent {
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
 export type SealSound = "stamp" | "buy" | null;
 
+/** 购价和购前余额由同一次进驻确定，后续的守城收益另行揭晓。 */
+export interface CityPurchase {
+  turn: number;
+  propertyId: string;
+  cashBefore: number;
+  price: number;
+}
+
 /** 印面和城格一起交给宿主，建都旗与筑印共享同一次播放和清理。 */
 export interface SealEvent {
   kind: "sealStamped";
@@ -249,6 +257,7 @@ export interface SealEvent {
   /** 缺省朱砂深底，探宝「得」用漆金。 */
   tone?: "gold";
   sound?: SealSound;
+  purchase?: CityPurchase;
 }
 
 /** 确认出局前一刻的棋子和都城。只有先前已见过都城才有旧旗可倒。 */
@@ -294,6 +303,7 @@ export interface SeatChange {
   readonly seat: number;
   readonly hand: number;
   readonly cash: number;
+  readonly purchase?: CityPurchase;
 }
 
 /** 选都顺序与实扣定格在同一笔公开建都上，棋子、城契和旗随筑印一起交接。 */

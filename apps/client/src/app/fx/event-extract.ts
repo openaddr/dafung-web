@@ -877,8 +877,12 @@ export function extractBatchEvents(
       case "propertyBought": {
         // 购地把印章和铜钱入囊合在钤定拍，价款由右栏回执显示。
         const seat = eventSeat(state.players, ev);
+        const cashBefore = balancesBefore(state, events, i, [seat]).get(seat)!;
         events_.push(
-          sealEvent(tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
+          {
+            ...sealEvent(tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
+            purchase: { turn: ev.turn, propertyId: ev.propertyId, cashBefore, price: ev.price },
+          },
           propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
         );
         break;

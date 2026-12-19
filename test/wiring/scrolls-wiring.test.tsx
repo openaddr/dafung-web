@@ -928,13 +928,13 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(snapshot.players[0].properties).not.toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId }),
     );
-    const point = controller.seatView.decisionPoint;
+    const decisionPoint = controller.seatView.decisionPoint;
     click(q(decision, T.cityLevels(landing.index))!);
     expect(docQ(T.cityLevelsDialog)?.textContent).toContain(landing.name);
     back.press();
     expect(docQ(T.cityLevelsDialog)).toBeNull();
     expect(decision.hidden).toBe(false);
-    expect(controller.seatView.decisionPoint).toBe(point);
+    expect(controller.seatView.decisionPoint).toBe(decisionPoint);
     const mapCity = el.querySelector(TESTIDS.city(MAP.board.next(landing.index)))!;
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
@@ -944,10 +944,13 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(docQ(T.tileDetailScroll)).not.toBeNull();
     click(docQ(T.scrollClose)!);
     expect(decision.hidden).toBe(false);
-    expect(controller.seatView.decisionPoint).toBe(point);
+    expect(controller.seatView.decisionPoint).toBe(decisionPoint);
     const buy = q(decision, TESTIDS.actionButton("buy")) as HTMLButtonElement;
     const skip = q(decision, TESTIDS.actionButton("skip")) as HTMLButtonElement;
-    click(buy);
+    using _hit = spyOn(document, "elementFromPoint").mockReturnValue(buy);
+    point(buy, "pointerdown");
+    point(buy, "pointerup");
+    point(buy, "click");
     expect(buy.disabled && skip.disabled).toBe(true);
     await settle();
     const settled = controller.seatView.snapshot;
@@ -960,6 +963,9 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
     expect(q(sidebar, TESTIDS.pileTreasures)?.getAttribute("aria-selected")).toBe("true");
     expect(viewport.scrollTop).toBe(72);
+    const receipt = sidebar.querySelector('[aria-label="事件播报"]');
+    expect(receipt?.textContent).toContain(`购得${landing.name}`);
+    expect(receipt?.textContent).toContain(`余银 ${formatMoney(settled.players[0].cash)}`);
     click(q(sidebar, TESTIDS.pileBroadcast)!);
     expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1800 两");
   } finally {
@@ -969,6 +975,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
 
 it.each([
   [21, 20, "upgrade"],
+  [11, 11, "upgrade"],
   [11, 11, "skip"],
 ] as const)(
   "布防后到达受损己城，预览从 %i/30 升至 %i/20，查阅级表后选择 %s",
@@ -1019,6 +1026,12 @@ it.each([
       }),
     );
     expect(q(el, TESTIDS.landDecision)).toBeNull();
+    if (action === "upgrade") {
+      const receipt = el.querySelector('[aria-label="事件播报"]');
+      expect(receipt?.textContent).toContain(`${city.name} 2→3 级`);
+      expect(receipt?.textContent).toContain(`${defense}/30→${preview}/20`);
+      expect(receipt?.textContent).toContain(`盾 ${shield.points}`);
+    }
   },
 );
 

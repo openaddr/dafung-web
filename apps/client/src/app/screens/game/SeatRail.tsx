@@ -106,7 +106,13 @@ const SeatCell = memo(function SeatCell({
   );
   const held = useFxStore((s) => {
     const supply = s.pendingSupplies.find((entry) => entry.seat === seat);
-    return pendingStrikeCash(s.strike, seat, supply);
+    const progress = s.progress;
+    const purchase = progress
+      ? s.pendingSeatChanges.find(
+          (row) => row.seat === seat && row.purchase && row.seq > progress.seq,
+        )?.purchase
+      : undefined;
+    return pendingStrikeCash(s.strike, seat, supply, purchase);
   });
   const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
   const handDraw = useFxStore((s) => (self ? s.handDraw : null));

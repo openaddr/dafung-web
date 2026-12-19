@@ -74,7 +74,7 @@ import { BroadcastStatus } from "./BroadcastLine";
 import { useBroadcastReading } from "./broadcast-reading";
 import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
 import { RoundIncome } from "./CitySettlementPanel";
-import { LandDecisionPanel } from "./LandDecisionPanel";
+import { LandDecisionPanel, landReceipt } from "./LandDecisionPanel";
 import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
@@ -184,24 +184,46 @@ function GameScreenLive({
   const capitalBoard = useCapitalBoard(seatView);
   const players = useStablePlayers(capitalBoard.players);
   const seatBoard = useMemo(() => readSeatBoard(players, map), [players, map]);
+  const progress = useFxStore((s) => s.progress);
+  const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
+  // 决策始终用权威城况。落「据」印前，沙盘与名下城池仍按进驻前显示。
+  const visiblePlayers = useMemo(() => {
+    if (!progress) return players;
+    const purchases = pendingSeatChanges.flatMap(({ seq, seat, purchase }) =>
+      purchase && seq > progress.seq ? [{ seat, ...purchase }] : [],
+    );
+    if (!purchases.length) return players;
+    return players.map((player, seat) => {
+      const pending = purchases.filter((row) => row.seat === seat);
+      if (!pending.length) return player;
+      return {
+        ...player,
+        cash: pending[0].cashBefore,
+        properties: player.properties.filter(
+          (city) => !pending.some((row) => row.propertyId === city.propertyId),
+        ),
+      };
+    });
+  }, [players, progress, pendingSeatChanges]);
   const { board } = map;
   const inspectionMarch = marchInspectionOf(snapshot);
   const inspectionSeat = inspectionMarch?.seat;
   const inspectionTile = inspectionMarch?.tileIndex;
   const tokenBoard = useMemo(() => {
-    if (inspectionSeat === undefined || inspectionTile === undefined) return seatBoard;
+    const visible = visiblePlayers === players ? seatBoard : readSeatBoard(visiblePlayers, map);
+    if (inspectionSeat === undefined || inspectionTile === undefined) return visible;
     return {
-      ...seatBoard,
-      seats: seatBoard.seats.map((seat, index) =>
+      ...visible,
+      seats: visible.seats.map((seat, index) =>
         index === inspectionSeat ? { ...seat, position: inspectionTile } : seat,
       ),
     };
-  }, [seatBoard, inspectionSeat, inspectionTile]);
+  }, [seatBoard, visiblePlayers, players, map, inspectionSeat, inspectionTile]);
   // 挂载时已入座;座位缺位表示快照与座位表不一致,直取使接线错误暴露。
   const selfPlayer = players[selfSeat];
   const { warlords: publicSeats, hand } = useMemo(
-    () => readSeatDetails(players, selfSeat),
-    [players, selfSeat],
+    () => readSeatDetails(visiblePlayers, selfSeat),
+    [visiblePlayers, selfSeat],
   );
   const playback = useFxStore((s) => s.strike);
   const warlords = useMemo(
@@ -425,8 +447,6 @@ function GameScreenLive({
       ? entries.filter(({ offset }) => snapshot.log[offset].category !== "victory")
       : entries;
   }, [snapshot.log, snapshot.logCount, winnerPending]);
-  const progress = useFxStore((s) => s.progress);
-  const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
   // 权威手牌和决策始终取最新副本。席位格与读屏只提前交还需要即时操作的本席。
   const railPlayers = useMemo(() => {
     if (capitalBoard.capitals || !progress || !pendingSeatChanges.length) return warlords;
@@ -1165,6 +1185,10 @@ function GameScreenLive({
         ?.actions.flatMap((action) => visibleStrikeAction(action, playback).receipts)
         .find((row) => row.kind === "round")
     : undefined;
+  const landResult =
+    (broadcastVisible || resourceVisible) && !liveMarch && !showRoundWait && !liveWindow
+      ? landReceipt(groups, progress, seatBoard)
+      : null;
   const broadcastStatus = (() => {
     // 本席首动已可直接出牌。建都回执在手牌架上沿逐席交接。
     const receipt = capitalBoard.receipt;
@@ -1192,6 +1216,7 @@ function GameScreenLive({
           title={rolling ? `自动掷骰行军… · ${marchOrder}` : marchOrder}
         />
       );
+    if (landResult) return landResult;
     if (showMarchProgress) return marchPanel;
     if (!broadcastVisible && !showRoundWait && !(resourceVisible && rolling)) return null;
     const view = snapshot.pendingReaction?.view;
@@ -1340,7 +1365,11 @@ function GameScreenLive({
             }
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
             cityPickedTileIndex={
-              cityTargeting && !peeking ? (targets.selected[0] ?? null) : selectedCapitalTile
+              cityTargeting && !peeking
+                ? (targets.selected[0] ?? null)
+                : showLand
+                  ? landDecision.decision.landing.tileIndex
+                  : selectedCapitalTile
             }
             fireWallPreview={jinnangAction?.fireWallPreview}
             announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}
@@ -1480,6 +1509,7 @@ function GameScreenLive({
                 <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
               ) : broadcastVisible ||
                 (resourceVisible && capitalBoard.receipt !== null) ||
+                landResult !== null ||
                 marchOrder !== null ||
                 showMarchProgress ||
                 waitingForTrade ||

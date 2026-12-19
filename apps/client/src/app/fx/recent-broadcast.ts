@@ -25,6 +25,7 @@ import {
 import { explorationAt, treasureExplorationOf, treasureTransfers } from "./event-extract";
 import type {
   ActionProgress,
+  CityPurchase,
   MarchArrival,
   MarchCityDraw,
   PresentationEvent,
@@ -97,6 +98,7 @@ export interface BroadcastAction {
   readonly source: BroadcastActionSource;
   readonly targets?: string;
   readonly receipts: CitySettlementReadout;
+  readonly purchase?: CityPurchase;
   readonly verdict?: {
     event: NonNullable<PublicCardsCue["verdict"]>;
     before: CitySettlementReadout;
@@ -385,8 +387,13 @@ class BroadcastWindow {
         (receipts !== null && receipts !== this.action?.receipts)
       ) {
         const action = this.action ?? this.createAction({ kind: "settlement", seat: event.seat });
+        const first = playback && playback.cues[playback.starts[i]];
         this.update({
           ...action,
+          ...(event.kind === "propertyBought" &&
+            first?.kind === "sealStamped" && {
+              purchase: first.purchase,
+            }),
           ...(((event.kind === "jinnangVoided" && event.result.kind === "whole") ||
             event.kind === "jinnangRestored") && {
             verdict: {
@@ -427,7 +434,15 @@ class BroadcastWindow {
         const end = i + 1 === starts.length ? cues.length : starts[i + 1];
         for (let j = starts[i]; j < end; j++) {
           const cue = cues[j];
-          if (!revealCues.has(cue.kind)) continue;
+          if (cue.kind === "sealStamped" && cue.purchase) {
+            changes.push({
+              seq: this.seq,
+              seat: eventSeat(state.players, event),
+              purchase: cue.purchase,
+              hand: 0,
+              cash: 0,
+            });
+          } else if (!revealCues.has(cue.kind)) continue;
           const action = this.action;
           cue.progress = {
             gameId: state.gameId,
@@ -710,6 +725,7 @@ class BroadcastWindow {
           ...(prior.verdict && { verdict: prior.verdict }),
           ...(prior.levy && { levy: prior.levy }),
           ...(prior.trade && { trade: prior.trade }),
+          ...(prior.purchase && { purchase: prior.purchase }),
           ...(prior.exploration && { exploration: prior.exploration }),
           ...(prior.duel && { duel: prior.duel }),
         };
