@@ -361,7 +361,8 @@ it.each([6, 8])("%d 席换到末席才跟随，手动回看首席后到账和翻
   click(q(el, TESTIDS.pileTreasures)!);
   await settle();
   expect(rail.scrollTop).toBe(0);
-  rail.scrollTop = rail.scrollHeight - rail.clientHeight;
+  // 首席在手势回弹途中仍露出大半，切到它时也应带入完整一行。
+  rail.scrollTop = count === 8 ? 12 : rail.scrollHeight - rail.clientHeight;
   plant({ kind: "armPhase", activeIndex: 0 });
   expect(rail.scrollTop).toBe(0);
   await settle();

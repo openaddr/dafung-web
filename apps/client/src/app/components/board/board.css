@@ -351,7 +351,7 @@
   box-shadow: 0 0 0 4px var(--color-match-wood-shade);
 }
 .bv-token[data-pawn-together] .bv-pawn-disc:not([data-name-length]) {
-  font-size: calc(var(--pawn-diameter) * 0.81);
+  font-size: calc(var(--pawn-diameter) * 0.88);
 }
 .bv-token:is([data-pawn-active], [data-march-lifted], [data-march-stop="inspection"])
   .bv-pawn-disc {
@@ -428,35 +428,44 @@
 }
 .bv-pawn-picker-positioner {
   z-index: 12;
+  inline-size: calc(var(--available-width) - var(--safe-right) - 8px);
 }
-.bv-pawn-picker,
 .bv-pawn-choices {
   display: grid;
-  grid-template-columns: repeat(4, var(--touch-primary));
-  gap: 2px;
+  grid-template-columns: repeat(var(--pawn-columns), minmax(var(--touch-primary), 1fr));
+  gap: 4px;
   grid-column: 1 / -1;
-  justify-content: center;
 }
-.bv-pawn-picker {
-  max-height: min(var(--safe-height), var(--available-height));
+.bv-pawn-picker,
+.bv-city-picker {
+  display: grid;
+  gap: 4px;
+  max-height: min(var(--available-height), var(--safe-height) - 2 * var(--touch-primary));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 6px;
   background: var(--color-panel);
-  box-shadow: var(--ink-shadow-lg);
+  box-shadow: var(--ink-shadow-sm);
 }
 .bv-pawn-picker-button {
-  --pawn-diameter: 29px;
+  --pawn-diameter: 32px;
   display: grid;
   place-items: center;
-  width: var(--touch-primary);
-  height: var(--touch-primary);
+  min-height: var(--touch-primary);
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
   background: var(--color-panel-hi);
   touch-action: manipulation;
+}
+.bv-pawn-picker-button .bv-pawn-disc {
+  background: var(--pawn-fill);
+}
+.bv-pawn-picker-button[aria-current] {
+  border-color: var(--color-gold);
+  box-shadow: inset 0 0 0 1px var(--color-gold-wash);
 }
 .bv-pawn-picker-button[aria-pressed="true"] {
   border-color: var(--color-gold);
@@ -542,16 +551,7 @@
   box-shadow: inset 0 0 0 2px var(--color-gold);
 }
 .bv-city-picker {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(64px, 1fr));
-  max-height: min(60dvh, var(--available-height));
-  overflow-y: auto;
-  padding: 5px;
-  gap: 2px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 6px;
-  background: var(--color-panel);
-  box-shadow: var(--ink-shadow-lg);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .bv-city-picker > button {
   min-height: var(--touch-primary);

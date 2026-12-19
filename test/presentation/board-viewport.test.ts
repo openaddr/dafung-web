@@ -6,8 +6,29 @@ import { computeBoardLayout, fitBoardViewport } from "@app/components/board/boar
 import { cityBuildingBox } from "@app/components/board/city-art";
 import { CITY_PLAQUE, plaqueBottom } from "@app/components/board/city-plaque-geometry";
 import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
+import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
+
+it("矮屏同城棋面完整留在本城触区内，避开上一排和本城等级", () => {
+  for (const [mapId, data] of Object.entries({ guanzhong, zhongyuan })) {
+    const { board } = loadMap(data);
+    for (const width of [292, 480]) {
+      const { projection } = computeBoardLayout(board, { mapId, width, height: 288 });
+      const halfWidth = Math.min(...projection!.targets.map((box) => box.width)) / 2;
+      const halfHeight = Math.min(...projection!.targets.map((box) => box.height)) / 2;
+      for (const count of [1, 3, 6, 8]) {
+        const radius = pawnDiameter(count) / 2;
+        for (let index = 0; index < count; index++) {
+          const { x, y } = pawnSlot(index, count);
+          expect(Math.abs(x) + radius).toBeLessThanOrEqual(halfWidth);
+          expect(y - radius).toBeGreaterThanOrEqual(-halfHeight);
+          expect(y + radius).toBeLessThan(CITY_PLAQUE.y * TILE_SCALE);
+        }
+      }
+    }
+  }
+});
 
 it("两翼扣除后，各级都城旗在城楼右缘，倒旗支点和整旗都在城匾上方的图稿内", () => {
   const building = cityBuildingBox(0);

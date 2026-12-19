@@ -96,7 +96,7 @@ export const CapitalFlag = memo(function CapitalFlag({
   const cloth = useId();
   const foot = capitalFlagFoot(level);
   // 沿台基伸出旗杆，让开奇城双堡与同城圆棋。燕尾收在图稿右界内。
-  const poleX = occupantCount > 1 ? 52 : tier === "奇" ? 48 : foot.x;
+  const poleX = occupantCount > 6 ? 58 : occupantCount > 1 ? 54 : tier === "奇" ? 48 : foot.x;
   const narrow = poleX !== foot.x;
   const scaleX = (FLAG_VIEW.right - 2 - poleX) / 25;
   return (

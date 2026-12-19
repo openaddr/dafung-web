@@ -9,6 +9,7 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
@@ -20,7 +21,9 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
 import { BOARD_TOUCH_SIZE, type BoardLayout, type CityCenters } from "./board-viewport";
 import { BoardCapitalFlags } from "./CapitalFlag";
-import type { CityScene } from "./city-scene";
+import { CITY_PLAQUE } from "./city-plaque-geometry";
+import { TILE_SCALE, type CityScene } from "./city-scene";
+import { pawnColumns } from "./pawn-geometry";
 import { computeTokenSlots, pawnDiameter, type TokenSlot } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
 import "./pawn-action.css";
@@ -202,9 +205,10 @@ function pawnTouch(
   const minimum = BOARD_TOUCH_SIZE / projection.viewport.scale;
   const rx = Math.max(minimum, width) / 2;
   const ry = Math.max(minimum, height) / 2;
+  const plaqueTop = box.y + box.height / 2 + CITY_PLAQUE.y * TILE_SCALE;
   return {
     left: Math.max(box.x + rx, Math.min(x, box.x + box.width - rx)),
-    top: Math.max(box.y + ry, Math.min(y, box.y + box.height - ry)),
+    top: Math.max(box.y + ry, Math.min(y, plaqueTop - ry)),
   };
 }
 
@@ -307,7 +311,7 @@ const Token = memo(function Token({
           data-testid={TESTIDS.pawnTarget(player.id)}
           style={{ left: hit.left - x, top: hit.top - y }}
           disabled={targets.locked || !available}
-          aria-label={`指定 ${player.guohao} 为目标`}
+          aria-label={`${picked ? "取消指定" : "指定"} ${player.guohao} 为目标`}
           aria-pressed={picked}
           onClick={(event) => targets.onPick(pawnTargetOfClick(event, player.id))}
         />
@@ -329,19 +333,39 @@ export type PawnAction =
   | PawnTargets
   | { onBrowse: (player: BoardPlayer) => void; focusedId?: string };
 
+/** 以沙盘右缘为锚，将国号送进右翼。换向时随沙盘走，不翻回城格上方。 */
+export function BoardPicker({ children }: { children: ReactNode }) {
+  return (
+    <Popover.Portal>
+      <Popover.Positioner
+        className="bv-pawn-picker-positioner"
+        anchor={() => document.getElementById("board")!}
+        side="right"
+        sideOffset={8}
+        collisionPadding={0}
+        collisionAvoidance={{ side: "none", align: "none" }}
+      >
+        {children}
+      </Popover.Positioner>
+    </Popover.Portal>
+  );
+}
+
 /** 同城入口与极窄沙盘的合并入口共用国号按钮，均不拥有草选。 */
 export function PawnChoices({
   players,
   action,
+  activeId,
   onClose,
 }: {
   players: BoardPlayer[];
   action: PawnAction;
+  activeId?: string;
   onClose: () => void;
 }) {
   const targeting = "available" in action;
   const locked = targeting && action.locked;
-  return players.map((player) => {
+  const buttons = players.map((player) => {
     const selected = targeting ? action.selected.has(player.id) : action.focusedId === player.id;
     const disabled = targeting && !action.available.has(player.id);
     return (
@@ -350,10 +374,11 @@ export function PawnChoices({
         className="bv-pawn-picker-button"
         key={player.id}
         data-testid={targeting ? TESTIDS.pawnTarget(player.id) : undefined}
+        aria-current={player.id === activeId || undefined}
         aria-pressed={selected}
         aria-label={
           targeting
-            ? `指定 ${player.guohao} 为目标`
+            ? `${selected ? "取消指定" : "指定"} ${player.guohao} 为目标`
             : `${selected ? "查看玩家详情" : "沙盘定位"} · ${player.guohao}`
         }
         aria-haspopup={!targeting && selected ? "dialog" : undefined}
@@ -368,6 +393,14 @@ export function PawnChoices({
       </Button>
     );
   });
+  return (
+    <div
+      className="bv-pawn-choices"
+      style={{ "--pawn-columns": pawnColumns(players.length) } as CSSProperties}
+    >
+      {buttons}
+    </div>
+  );
 }
 
 function PawnGroup({
@@ -420,28 +453,31 @@ function PawnGroup({
           } as CSSProperties
         }
       />
-      <Popover.Portal>
-        <Popover.Positioner className="bv-pawn-picker-positioner" sideOffset={5}>
-          <Popover.Popup className="bv-pawn-picker" aria-label="同城玩家" initialFocus={false}>
-            <PawnChoices
-              players={slots.map((s) => s.player)}
-              action={action}
-              onClose={() => setOpen(false)}
-            />
-            {!targeting && onTileClick && (
-              <Button
-                className="bv-pawn-picker-city"
-                onClick={() => {
-                  setOpen(false);
-                  onTileClick(city.tile.index);
-                }}
-              >
-                {city.tile.name}
-              </Button>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
+      <BoardPicker>
+        <Popover.Popup
+          className="bv-pawn-picker"
+          aria-label="同城玩家"
+          aria-description={city.tile.name}
+        >
+          <PawnChoices
+            players={slots.map((s) => s.player)}
+            activeId={slots.find((s) => s.active)?.player.id}
+            action={action}
+            onClose={() => setOpen(false)}
+          />
+          {!targeting && onTileClick && (
+            <Button
+              className="bv-pawn-picker-city"
+              onClick={() => {
+                setOpen(false);
+                onTileClick(city.tile.index);
+              }}
+            >
+              {city.tile.name}
+            </Button>
+          )}
+        </Popover.Popup>
+      </BoardPicker>
     </Popover.Root>
   );
 }

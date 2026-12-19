@@ -4,7 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import type { CityTargetGroup } from "./board-viewport";
 import { cityAccessibleDescription, type CityScene } from "./city-scene";
-import { PawnChoices, type PawnAction } from "./TokenLayer";
+import { BoardPicker, PawnChoices, type PawnAction } from "./TokenLayer";
 import type { BoardPlayer } from "./BoardView";
 
 /** 只在极窄或极矮的沙盘合并相邻入口。仍由上层同一个点城意图决定查阅或草选。 */
@@ -38,30 +38,26 @@ export function CityGroupPicker({
           action && players.length ? players.map((p) => p.guohao).join("、") : undefined
         }
       />
-      <Popover.Portal>
-        <Popover.Positioner className="bv-pawn-picker-positioner" sideOffset={5}>
-          <Popover.Popup className="bv-city-picker" aria-label={label} initialFocus={false}>
-            {action && players.length > 0 && (
-              <div className="bv-pawn-choices">
-                <PawnChoices players={players} action={action} onClose={() => setOpen(false)} />
-              </div>
-            )}
-            {members.map((city) => (
-              <Button
-                key={city.tile.index}
-                aria-description={cityAccessibleDescription(city)}
-                aria-pressed={city.state.isCityTarget ? city.state.isCityPicked : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  onTileClick(city.tile.index);
-                }}
-              >
-                {city.tile.name}
-              </Button>
-            ))}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
+      <BoardPicker>
+        <Popover.Popup className="bv-city-picker" aria-label={label}>
+          {action && players.length > 0 && (
+            <PawnChoices players={players} action={action} onClose={() => setOpen(false)} />
+          )}
+          {members.map((city) => (
+            <Button
+              key={city.tile.index}
+              aria-description={cityAccessibleDescription(city)}
+              aria-pressed={city.state.isCityTarget ? city.state.isCityPicked : undefined}
+              onClick={() => {
+                setOpen(false);
+                onTileClick(city.tile.index);
+              }}
+            >
+              {city.tile.name}
+            </Button>
+          ))}
+        </Popover.Popup>
+      </BoardPicker>
     </Popover.Root>
   );
 }

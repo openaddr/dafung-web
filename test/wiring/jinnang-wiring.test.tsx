@@ -877,7 +877,12 @@ it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", a
   click(rail(7));
   const option = await openGroup();
   expect(option(7).getAttribute("aria-pressed")).toBe("true");
-  click(option(1));
+  expect(option(7).getAttribute("aria-label")).toContain("取消指定");
+  click(option(7));
+  expect(target()).toEqual([]);
+  click(rail(7));
+  const change = await openGroup();
+  click(change(1));
   expect(target()).toEqual([1]);
   click(rail(0));
   expect(target()).toEqual([1]);

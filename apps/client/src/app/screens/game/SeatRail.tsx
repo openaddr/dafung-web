@@ -409,10 +409,12 @@ export function SeatRail({
     const list = rail.current!;
     if (activeSeat === null || list.scrollHeight <= list.clientHeight) return;
     const height = list.scrollHeight / count;
-    const first = Math.round(list.scrollTop / height);
-    const visible = Math.round(list.clientHeight / height);
-    if (activeSeat < first) list.scrollTop = activeSeat * height;
-    else if (activeSeat >= first + visible) list.scrollTop = (activeSeat + 1 - visible) * height;
+    // 换席可能赶在手动滚动吸附前，按整行上下沿判断是否被裁掉。
+    const top = activeSeat * height;
+    const bottom = top + height;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight;
     updateSeatGauge(list, gauge.current!);
   }, [activeSeat, count]);
 

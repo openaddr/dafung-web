@@ -27,7 +27,7 @@ import {
   cityPlaqueSize,
   plaqueBottom,
 } from "@app/components/board/city-plaque-geometry";
-import { pawnDiameter } from "@app/components/board/pawn-geometry";
+import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import {
   cardAimOf,
@@ -290,7 +290,7 @@ const CITY_RING_RADIUS = 151;
 const RING_STROKE = 8;
 type ProjectedLine = Parameters<typeof jinnangEffectBox>[0];
 
-/** 只在城匾和读数处断笔，保持指示线的原始方向、端点与播放进度。 */
+/** 在棋面和城匾读数处断笔，保持指示线的原始方向、端点与播放进度。 */
 function lineClip({ centers, fit, projection }: BoardLayout, cities: readonly CityScene[]) {
   const rect = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}Z`;
   let path = rect(fit.x, fit.y, fit.w, fit.h);
@@ -300,6 +300,13 @@ function lineClip({ centers, fit, projection }: BoardLayout, cities: readonly Ci
   const pad = 2 * unit;
   for (const { tile, state } of cities) {
     const { x, y } = centers[tile.index];
+    // 横征等多目标线可能穿过第三枚棋。按实际驻留座次逐枚留空，棋缝仍可见线。
+    for (let index = 0; index < state.occupantCount; index++) {
+      const slot = pawnSlot(index, state.occupantCount);
+      const d = pawnDiameter(state.occupantCount);
+      const r = d / 2;
+      path += `M${x + slot.x - r} ${y + slot.y}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 ${-d} 0Z`;
+    }
     const owned = state.level !== null;
     const width = cityPlaqueSize(tile.name, plaque.width, owned).width * unit;
     const height = state.showDefenseReadout
