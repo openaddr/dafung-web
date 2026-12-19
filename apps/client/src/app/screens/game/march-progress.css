@@ -40,3 +40,20 @@
   column-gap: 4px;
   padding-block: 3px;
 }
+
+/* 逐城回执在骰点下方独占一行，允许多笔自然折行。 */
+.match-event-line:has(.march-receipt) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 4px;
+}
+.match-event-line:has(.march-receipt) > span:first-child {
+  max-inline-size: none;
+}
+.match-event-line:has(.march-receipt) > span:last-child {
+  display: contents;
+}
+.march-receipt {
+  grid-column: 1 / -1;
+  white-space: normal;
+}

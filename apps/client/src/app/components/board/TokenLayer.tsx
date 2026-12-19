@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
-import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { marchRoad } from "@app/fx/effect-viewport";
@@ -93,6 +93,46 @@ function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: strin
   return target;
 }
 
+/** 与棋子同一时间轴。即使主线程跨过多个城格，两城也分别在自己的离城拍亮牌背。 */
+function MarchDraw({
+  center,
+  count,
+  startTime,
+}: {
+  center: CityCenters[number];
+  count: number;
+  startTime?: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const animation = ref.current!.animate(
+      [
+        { opacity: 0, transform: "translateY(12%)", easing: Motion.ease.out },
+        { offset: 0.15, opacity: 1 },
+        { offset: 0.8, opacity: 1, easing: Motion.ease.out },
+        { opacity: 0, transform: "translateY(-19%)" },
+      ],
+      { duration: MARCH.drawMs, fill: "both" },
+    );
+    if (startTime !== undefined) animation.startTime = startTime;
+    return () => {
+      animation.finish();
+      animation.cancel();
+    };
+  }, [startTime]);
+  return (
+    <span
+      ref={ref}
+      className="bv-march-draw"
+      aria-hidden="true"
+      data-march-start={startTime}
+      style={{ left: center.x, top: center.y }}
+    >
+      +{count}
+    </span>
+  );
+}
+
 /** 沿途只在实际离城时露牌背，落定后只留起点与最后一段。 */
 function MarchMarks({ centers }: { centers: CityCenters }) {
   const readout = useFxStore((s) => s.marchReadout ?? s.marchArrival);
@@ -104,8 +144,9 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
       : readout.approach.map((to, index, points) =>
           marchRoad([index === 0 ? origin : centers[points[index - 1]], centers[to]]),
         );
+  const timeline = readout.stage === "moving" ? readout.timeline : undefined;
   const draw =
-    readout.stage === "moving"
+    readout.stage === "moving" && !timeline
       ? readout.departureDraw
       : readout.stage === "arrived" && readout.cards > 0 && !readout.aligned
         ? { at: readout.lastRoad[1], count: readout.cards }
@@ -129,19 +170,19 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
         style={{ left: origin.x, top: origin.y }}
         aria-hidden="true"
       />
+      {timeline &&
+        timeline.stops.map(({ at, tileIndex, draw }) =>
+          draw === undefined ? null : (
+            <MarchDraw
+              key={at}
+              center={centers[tileIndex]}
+              count={draw}
+              startTime={timeline.startTime + at}
+            />
+          ),
+        )}
       {draw !== undefined && (
-        <span
-          key={draw.at}
-          className="bv-march-draw"
-          aria-hidden="true"
-          style={{
-            left: centers[draw.at].x,
-            top: centers[draw.at].y,
-            animationDuration: `${MARCH.drawMs}ms`,
-          }}
-        >
-          +{draw.count}
-        </span>
+        <MarchDraw key={draw.at} center={centers[draw.at]} count={draw.count} />
       )}
     </>
   );

@@ -135,9 +135,10 @@ export type MarchReadout =
   | MarchArrival;
 
 export interface MarchTimeline {
-  /** 文档时间轴上的起步时刻。各到格时间相对起步计，首项为出发格 0。 */
+  /** 文档时间轴上的起步时刻。 */
   startTime: number;
-  stops: readonly number[];
+  /** 只含本段已确认的城格、相对起步的到格时间和离城实发张数。续行从拦检城开始。 */
+  stops: readonly { at: number; tileIndex: number; draw?: number }[];
 }
 
 export interface MarchCues {

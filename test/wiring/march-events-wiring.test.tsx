@@ -423,6 +423,125 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
   expect(location.textContent).toBe(`魏 · ${landing.name}`);
 });
 
+it("合成帧已过格而过城回调未到时，点左席或在途国号也按可见步定位并揭晓摸牌", async () => {
+  const { time, rail, capital, roll } = await startSixStepTurn();
+  const own = map.board.at(capital.index + 2);
+  await roll(
+    [
+      { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
+      { kind: "grantProperty", seat: 0, propertyId: own.propertyId, level: 1 },
+      { kind: "setJinnangPiles", deck: ["寻宝"], discard: [] },
+      { kind: "pinDice", channel: "march", values: [6] },
+    ],
+    "normal",
+  );
+  await act(nextFrame);
+  const pawn = host.querySelector<HTMLElement>(".bv-token-marching")!;
+  const [travel] = pawn.getAnimations();
+  const route = travel.effect as KeyframeEffect;
+  const { timeline } = document;
+  try {
+    for (const step of [2, 5]) {
+      const at = route.getKeyframes()[step].computedOffset * Number(route.getTiming().duration);
+      Object.defineProperty(timeline, "currentTime", {
+        configurable: true,
+        value: Number(travel.startTime) + at + 1,
+      });
+      if (step === 2) click(TESTIDS.seatLocate(0));
+      else act(() => pawn.querySelector("button")!.click());
+      const tile = map.board.at(capital.index + step);
+      const location = host.querySelector("#bv-seat-location")!;
+      expect(location.textContent).toBe(`魏 · ${tile.name}`);
+      // 松手后主线程还可能继续长停，定位框和城名的下一步必须已提交给棋子的合成时钟。
+      const name = location.querySelector("[aria-hidden]")?.getAnimations()[0];
+      const outline = host.querySelector(".bv-march-location")?.getAnimations()[0];
+      for (const marker of [name, outline]) {
+        expect(marker?.currentTime).toBe(travel.currentTime);
+        expect((marker!.effect as KeyframeEffect).getKeyframes()[step].computedOffset).toBe(
+          route.getKeyframes()[step].computedOffset,
+        );
+      }
+      expect(
+        host.querySelector(TESTIDS.city(tile.index))!.hasAttribute("data-city-seat-location"),
+      ).toBe(true);
+      expect(liveBroadcast(rail)?.textContent).toContain(`${step}/6`);
+      expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
+      click(TESTIDS.seatLocateCancel);
+    }
+  } finally {
+    Reflect.deleteProperty(timeline, "currentTime");
+  }
+  await time.advance(6 * MARCH.maxSegMs, { stalled: true });
+  expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
+});
+
+it("卧龙岗到长沙，合肥与吴郡离城各摸一张，落地仍能逐城核对", async () => {
+  const { time, rail, roll } = await startSixStepTurn();
+  await roll(
+    [
+      { kind: "placePlayer", seat: 0, position: 13 },
+      { kind: "grantProperty", seat: 0, propertyId: map.board.at(14).propertyId, level: 1 },
+      { kind: "grantProperty", seat: 0, propertyId: map.board.at(15).propertyId, level: 1 },
+      { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "布防", "急行令"] },
+      { kind: "setJinnangPiles", deck: ["寻宝"], discard: ["投石"] },
+      { kind: "pinDice", channel: "march", values: [6] },
+    ],
+    "normal",
+  );
+  await act(nextFrame);
+  const hand = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
+  expect(hand()).toContain("锦囊 3 张");
+  // 主线程可能在两次离城之间长停，牌背需在起步时就排到对应离城帧。
+  const [travel] = host.querySelector(".bv-token-marching")!.getAnimations();
+  const path = travel.effect as KeyframeEffect;
+  const draws = host.querySelectorAll(".bv-march-draw");
+  expect(draws).toHaveLength(2);
+  for (const [index, draw] of draws.entries()) {
+    const offset = path.getKeyframes()[index + 1].computedOffset;
+    expect(Number(draw.getAnimations()[0].startTime) - Number(travel.startTime)).toBeCloseTo(
+      offset * Number(path.getTiming().duration),
+    );
+  }
+  await time.advance(MARCH.maxSegMs);
+  expect(hand()).toContain("锦囊 4 张");
+  expect(liveBroadcast(rail)?.textContent).toContain("合肥");
+  expect(liveBroadcast(rail)?.textContent).not.toContain("吴郡");
+  await time.advance(MARCH.maxSegMs);
+  expect(hand()).toContain("锦囊 5 张");
+  expect(liveBroadcast(rail)?.textContent).toMatch(/合肥.*\+1.*吴郡.*\+1/);
+  await time.advance(4 * MARCH.maxSegMs, { stalled: true });
+  expect(rail.querySelector(".match-event-line")?.textContent).toMatch(
+    /到达长沙.*合肥.*\+1.*吴郡.*\+1/,
+  );
+  expect(hand()).toContain("锦囊 5 张");
+});
+
+it("手动开架后按本回合已公开的急行令累计加成，结束出牌接原骰和疾行", async () => {
+  const { rail, time, plant } = await startSixStepTurn();
+  plant([
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "armHeldSkill", seat: 0, skillId: "jixing" },
+    { kind: "giveJinnang", seat: 0, cards: ["急行令", "急行令", "寻宝"] },
+    { kind: "pinDice", channel: "march", values: [1] },
+  ]);
+  click(TESTIDS.pileBroadcast);
+  click(TESTIDS.jinnangToggle);
+  for (const count of [1, 2]) {
+    click(TESTIDS.jinnangCard("急行令"));
+    click(TESTIDS.actionbarPlay);
+    await time.settle();
+    expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
+  }
+  setSnapPin(false);
+  click(TESTIDS.actionbarPass);
+  await time.settle();
+  expect(liveBroadcast(rail)?.textContent).toContain("急行令+2");
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  await act(nextFrame);
+  expect(liveBroadcast(rail)?.textContent).toMatch(/骰 1.*0\/4.*急行令\+2.*疾行\+1/);
+});
+
 it.each(["原牌库", "中途洗回"])(
   "同一批途经两座己城，牌库余量与实际离城同步（%s）",
   async (source) => {

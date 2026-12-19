@@ -7,6 +7,7 @@
 //   - 边界(abandonMarch/abandonAllMarches/resetFx)按 id 作废会话。
 // React 只接管驻留棋子。起步至最后一格，由 HTML 宿主上的同一条位移动画连续
 // 插值，读数与摸牌在过格时更新。翻向只换坐标，沿用动画的时间轴（ADR-0045）。
+import { useLayoutEffect, useRef } from "react";
 import type { Board, BoardPos } from "@dafung/core/engine/board";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
@@ -22,7 +23,13 @@ import { recordMarch, type MarchEnd, type MarchReset, type MarchTrace } from "@a
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FX, getCatchupScale, holdReadout, MARCH, nextFrame, scStage } from "./timings";
-import type { MarchCues, MarchReadout, MarchSegmentFrames, MarchStart } from "./presentation";
+import type {
+  MarchCues,
+  MarchReadout,
+  MarchSegmentFrames,
+  MarchStart,
+  MarchTimeline,
+} from "./presentation";
 import { lastMarchRoad, marchInspectionOf, sameMarchArrival } from "./presentation";
 import { marchRoad } from "./effect-viewport";
 
@@ -127,7 +134,7 @@ interface MarchSession {
     animation: Animation;
     arrival: number;
   }[];
-  travel?: { animation: Animation; points: MarchPoint[] };
+  travel?: { animation: Animation; points: MarchPoint[]; sync?: () => void };
 }
 const sessions = new Map<string, MarchSession>();
 /** 持牌与牌库已揭晓的路段。终局重排仍使用原事件，沿途回执继续随棋子过格。 */
@@ -186,6 +193,12 @@ function clearMarch(moverId: string, reason: MarchEnd, throughTurn?: number): vo
  *  落定 = 播完/追帧放完/吸附或边界作废任一路径删会话后,即查即否。 */
 export function isMarching(playerId: string): boolean {
   return sessions.has(playerId);
+}
+
+/** 点在途国号和点左席共用同一过格入口。只推进到当前合成帧，不对齐终点。 */
+export function syncMarchPosition(playerId: string): void {
+  const travel = sessions.get(playerId)?.travel;
+  if (travel?.sync) travel.sync();
 }
 
 /** 查席位时只扣尚未揭晓的手牌，查牌库时合计各席。 */
@@ -392,6 +405,30 @@ function translation({ x, y }: BoardPos): string {
   return `translate(${x}px, ${y}px)`;
 }
 
+/** 城名和步数逐行切换，定位框逐城切换。中途定位、切页或重排都沿用棋子的起步时刻。 */
+export function useMarchSteps(timeline: MarchTimeline | undefined, centers?: CityCenters) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!timeline) return;
+    const { stops, startTime } = timeline;
+    const duration = stops.at(-1)!.at;
+    const animation = ref.current!.animate(
+      stops.map(({ at, tileIndex }, index) => ({
+        transform: centers ? translation(centers[tileIndex]) : `translateY(${-100 * index}%)`,
+        offset: at / duration,
+        easing: "step-end",
+      })),
+      { duration, fill: "both" },
+    );
+    animation.startTime = startTime;
+    return () => {
+      animation.finish();
+      animation.cancel();
+    };
+  }, [timeline, centers]);
+  return ref;
+}
+
 function positionRoad(
   svg: SVGSVGElement,
   { from, to }: MarchSegmentFrames,
@@ -540,9 +577,13 @@ export async function animateMove(
   }
   const startTime = animation.startTime;
   if (typeof startTime !== "number") throw new Error("行军棋子缺少起步时刻");
-  const stops = points.map(({ at }) => at);
   if (leg.trace) {
-    leg.trace.playback = { readyAt: performance.now(), startTime, scale, stops };
+    leg.trace.playback = {
+      readyAt: performance.now(),
+      startTime,
+      scale,
+      stops: points.map(({ at }) => at),
+    };
     sampleFirstPosition(leg.trace, animation, points);
   }
   const centers = tokenCenters.get(token)!;
@@ -561,30 +602,42 @@ export async function animateMove(
       );
     }
   }
-  cues?.start({ startTime, stops });
+  cues?.start({
+    startTime,
+    stops: points.map(({ at, anchor }, index) => ({
+      at,
+      tileIndex: anchor.tileIndex,
+      draw: index < keyframes.length ? keyframes[index].cityDraw?.count : undefined,
+    })),
+  });
 
-  for (const [index, seg] of keyframes.entries()) {
-    if (!alive()) return;
-    leaveCity(seg);
-    // 只在到格时唤醒。计时器可能早于合成帧，长帧则按同一个时刻依次补齐过城回调。
-    while (alive() && token.isConnected) {
-      const left = points[index + 1].at - Number(animation.currentTime);
-      if (left <= 0) break;
-      const wait = holdReadout(Math.ceil(left), session.playback.signal);
-      if (wait === undefined) break; // 减少动态效果
-      await wait;
+  // 合成帧可先于计时器过城。点按和定时唤醒只交付尚未经过的段，绝不重复离城。
+  let walked = 0;
+  const advance = (at: number) => {
+    while (alive() && walked < keyframes.length && points[walked + 1].at <= at) {
+      const index = walked++;
+      marchPos.set(moverId, keyframes[index].to);
+      if (flow) session.roads[index].svg.dataset.traversed = "";
+      if (index === 0) depart();
+      cues?.arrive(index);
+      if (walked < keyframes.length) leaveCity(keyframes[walked]);
     }
-    if (!alive() || !token.isConnected) {
-      endMarch(moverId, session, "detached");
-      return;
-    }
-    marchPos.set(moverId, seg.to);
-    if (flow) session.roads[index].svg.dataset.traversed = "";
-    if (index === 0) depart();
-    cues?.arrive(index);
+  };
+  session.travel.sync = () => advance(Number(animation.currentTime));
+  leaveCity(keyframes[0]);
+  while (alive() && token.isConnected && walked < keyframes.length) {
+    const at = Number(animation.currentTime);
+    advance(at);
+    if (walked === keyframes.length) break;
+    const wait = holdReadout(Math.ceil(points[walked + 1].at - at), session.playback.signal);
+    if (wait === undefined) advance(duration); // 减少动态效果
+    else await wait;
   }
 
-  if (!alive()) return;
+  if (!alive() || !token.isConnected) {
+    endMarch(moverId, session, "detached");
+    return;
+  }
   token.style.transform = translation(
     anchorPosition(tokenCenters.get(token)!, marchPos.get(moverId)!),
   );

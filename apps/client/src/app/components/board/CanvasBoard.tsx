@@ -58,7 +58,7 @@ function samePaintInput(a: CityScene, b: CityScene) {
 
 const SEAT_LOCATION_OUTLINE = "M-50 -43H-64V-16M50 -43H64V-16";
 
-function SeatLocationOutline() {
+export function SeatLocationOutline() {
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path
@@ -95,6 +95,7 @@ export function CanvasBoard({
   svgRef,
   layout,
   cities,
+  movingLocation,
   onTileClick,
   onFirstPaint,
   children,
@@ -102,6 +103,7 @@ export function CanvasBoard({
   svgRef: React.RefObject<SVGSVGElement | null>;
   layout: BoardLayout;
   cities: readonly CityScene[];
+  movingLocation?: number;
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
   children?: React.ReactNode;
@@ -299,7 +301,7 @@ export function CanvasBoard({
         </g>
         <g aria-hidden="true" pointerEvents="none">
           {paintedCities.map(({ tile, state }) =>
-            state.isSeatLocation ? (
+            state.isSeatLocation && tile.index !== movingLocation ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
                 <SeatLocationOutline />
               </g>

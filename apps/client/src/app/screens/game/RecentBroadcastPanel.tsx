@@ -24,7 +24,7 @@ import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
 import type { useBroadcastReading } from "./broadcast-reading";
 import { TESTIDS } from "./testids";
 import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
-import { arrivalGain, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
+import { marchReceiptText, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
 function groupLabel({ kind, round, turn }: BroadcastGroup) {
@@ -56,14 +56,10 @@ function marchSummary(
     };
   }
   const drawCount = arrivedDraws.reduce((count, draw) => count + draw.count, 0);
-  const passed = passedDraws.at(-1);
   return {
     seat,
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
-    secondary:
-      marchInterceptionText(arrival) ??
-      arrivalGain(drawCount, supply) ??
-      (passed === undefined ? undefined : `${passed.cityName} · 锦囊 +${passed.count}`),
+    secondary: marchReceiptText(arrival, passedDraws, drawCount, supply),
     figure:
       march.totalSteps === null
         ? `${arrival.walked} 格`

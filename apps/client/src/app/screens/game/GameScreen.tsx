@@ -31,7 +31,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { visibleWarReport } from "@app/fx/recent-broadcast";
 import { visibleTradePlayers } from "@app/fx/settlement-reading";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
-import { usePendingMarchDraws } from "@app/fx/useMarch";
+import { syncMarchPosition, usePendingMarchDraws } from "@app/fx/useMarch";
 import { marchInspectionOf, type ArrivalContext } from "@app/fx/presentation";
 import type { GameDiagnosticControl } from "@app/game-diagnostic-timeline";
 import {
@@ -54,7 +54,7 @@ import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./Rea
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import { MatchHeading } from "./MatchHeading";
 import { MatchPanel } from "./MatchPanel";
-import { MarchPanel } from "./MarchPanel";
+import { MarchPanel, pendingMarchOrder } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
@@ -339,8 +339,11 @@ function GameScreenLive({
   if (locatedSeat !== undefined && players[locatedSeat].isBankrupt) setLocatedSeat(undefined);
   const [roundInHeading, setRoundInHeading] = useState(false);
   const locateSeat = useCallback(
-    (seat: number) => setLocatedSeat((current) => (current === seat ? undefined : seat)),
-    [],
+    (seat: number) => {
+      syncMarchPosition(players[seat].id);
+      setLocatedSeat((current) => (current === seat ? undefined : seat));
+    },
+    [players],
   );
   const inspectWarlords = useCallback(
     (seat: number | null) => {
@@ -1110,6 +1113,10 @@ function GameScreenLive({
   const resourceVisible = resourceTab !== "broadcast" && !resourcePanelsHidden && !preparing;
   const resourceMarch = resourceVisible && showMarch;
   const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
+  const marchOrder =
+    !liveMarch && snapshot.phase === "Playing" && (broadcastVisible || resourceVisible)
+      ? pendingMarchOrder(groups, progress, snapshot)
+      : null;
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
   // 已确认的本席回到原资源页，等待其余席选定的回执仍留在上沿。
   const showRoundWait =
@@ -1131,6 +1138,13 @@ function GameScreenLive({
           visitor={visitor}
           landing={landing}
           settling={settlingTrade}
+        />
+      );
+    if (marchOrder !== null)
+      return (
+        <BroadcastStatus
+          seat={snapshot.players[snapshot.activeIndex]}
+          title={rolling ? `自动掷骰行军… · ${marchOrder}` : marchOrder}
         />
       );
     if (showMarchProgress) return <MarchPanel snapshot={snapshot} board={board} />;
@@ -1410,6 +1424,7 @@ function GameScreenLive({
               {(showLand || showOwnerTrade) && !showMarchProgress && landing !== null ? (
                 <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
               ) : broadcastVisible ||
+                marchOrder !== null ||
                 showMarchProgress ||
                 waitingForTrade ||
                 showRoundWait ||
