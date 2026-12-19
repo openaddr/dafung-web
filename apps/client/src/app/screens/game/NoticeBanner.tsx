@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
+import type { Board } from "@dafung/core/engine/board";
+import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import {
@@ -560,16 +562,34 @@ function StrikeFacts({
 }
 
 /** 短时牌面收起以后，手牌展开时也能读到最近一次实扣与归账。 */
-function StrikeReceipt({ table }: { table: PublicCardTable | null }) {
+function StrikeReceipt({
+  table,
+  board,
+  verdict,
+}: {
+  table: PublicCardTable | null;
+  board: Board;
+  verdict: BroadcastNotice | null;
+}) {
   const frame = useFxStore((s) => s.strike.frame);
   if (frame === null) return null;
   const { strike, loss, stage, group } = frame;
-  if (stage === "voided")
+  if (stage === "voided") {
+    if (!verdict || table?.kind !== "jinnang" || table.stage !== "voided") return null;
     return (
       <CityStrikeReceipt frame={frame}>
-        {strike.guohao} · {strike.cardId} · {strike.cityName} · 作废
+        <div>{verdict.text}</div>
+        <div>
+          目标{strike.cityName}
+          {table.targets.kind === "city" &&
+            table.targets.fireWall &&
+            ` · ${table.targets.ids.map((index) => board.at(index).name).join("、")}`}
+          {" · "}
+          {verdict.prevented}
+        </div>
       </CityStrikeReceipt>
     );
+  }
   if (loss === null) {
     if (stage !== "target" || confirmedFireWall(table)?.ids.length !== 0) return null;
     return (
@@ -597,6 +617,7 @@ function StrikeReceipt({ table }: { table: PublicCardTable | null }) {
             (!group || loss.origin !== "burning") &&
             `${strike.guohao}${lastHit ? "末击" : ""} · `}
           {label}
+          {table?.stage === "restored" && "恢复生效"}
           {fireSource ? (
             <>
               {` · 目标${fireSource.cityName}`}
@@ -625,10 +646,14 @@ export function NoticeBanner({
   table,
   frame,
   snapshot,
+  board,
+  verdict,
 }: {
   table: PublicCardTable | null;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
+  board: Board;
+  verdict: BroadcastNotice | null;
 }) {
   const cue = useFxStore((state) => state.treasureExploration);
   const exploration = publicExploration(snapshot, cue);
@@ -645,7 +670,9 @@ export function NoticeBanner({
     );
   return (
     <div className="notice-slot" data-testid={TESTIDS.noticeBanner}>
-      {snapshot.pendingReaction === null && <StrikeReceipt table={table} />}
+      {snapshot.pendingReaction === null && (
+        <StrikeReceipt table={table} board={board} verdict={verdict} />
+      )}
       {table !== null && (table.kind !== "inspection" || table.response !== null) && (
         <PublicCardsNotice
           key={

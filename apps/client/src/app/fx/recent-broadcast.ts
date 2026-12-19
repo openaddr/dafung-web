@@ -101,6 +101,7 @@ export interface BroadcastAction {
   readonly purchase?: CityPurchase;
   readonly verdict?: {
     event: NonNullable<PublicCardsCue["verdict"]>;
+    seq: number;
     before: CitySettlementReadout;
   };
   readonly strike?: { target: CityStrike; before: CitySettlementReadout; seq: number };
@@ -138,7 +139,11 @@ export function visibleWarReport(
     const action = groups
       .flatMap((group) => group.actions)
       .find((row) => row.id === progress.actionId);
-    const through = action ? Math.max(progress.seq, action.lastSeq) : progress.seq;
+    // 识破各环和原计共用行动号，终判前只交付已经入叠的公开行。
+    const through =
+      action && !(action.verdict && action.verdict.seq > progress.seq)
+        ? Math.max(progress.seq, action.lastSeq)
+        : progress.seq;
     entries = entries.filter(({ offset }) => {
       const { round, turn, broadcast } = log[offset];
       return (
@@ -262,7 +267,7 @@ export function visibleStrikeAction(
             : [];
         return { ...row, cash };
       })
-    : strike.before.filter((row) => row.kind === "notice" && row.response === undefined);
+    : strike.before.filter((row) => row.kind === "notice");
   return { ...action, receipts };
 }
 
@@ -343,9 +348,15 @@ class BroadcastWindow {
   ): void {
     const { trades } = treasureTransfers(events);
     let nextResult = 0;
+    let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       if (records === undefined) {
+        // 应答意图没有公开行号。入叠取收窗实扣，进度接随后那张牌的公开宣布。
+        if (playback && event.kind === "reactionAnswered" && event.spentCards?.length) {
+          const card = playback.cues[playback.starts[i]];
+          if (card?.kind === "publicCards" && card.table.kind === "jinnang") response = card;
+        }
         if (broadcastFact(event) === null) continue;
         this.seq++;
       } else {
@@ -367,7 +378,12 @@ class BroadcastWindow {
           ? null
           : formatBroadcastNotice(state, event);
       if (notice !== null)
-        recordMatchNotice(this.city, event.turn, notice, broadcastResponse(state, event));
+        recordMatchNotice(
+          this.city,
+          event.turn,
+          { ...notice, seq: this.seq },
+          broadcastResponse(state, event),
+        );
       let exploration: TreasureExplorationEvent | null = null;
       if (event.kind === "treasureExplored") {
         if (records === undefined) exploration = treasureExplorationOf(state, event, events, i);
@@ -398,8 +414,8 @@ class BroadcastWindow {
             event.kind === "jinnangRestored") && {
             verdict: {
               event,
-              // 合批时反识破判词已在回执里。原牌入叠时先保留原计与目标。
-              before: action.receipts.filter((row) => row.kind !== "notice" || !row.response),
+              seq: this.seq,
+              before: action.receipts,
             },
           }),
           ...(strike !== null && {
@@ -422,6 +438,27 @@ class BroadcastWindow {
       }
       if (playback) {
         const { cues, starts, changes } = playback;
+        const reveal = (cue: PresentationEvent) => {
+          const action = this.action;
+          cue.progress = {
+            gameId: state.gameId,
+            round: event.round,
+            turn: event.turn,
+            seat:
+              cue.kind === "strikeResult"
+                ? cue.strike.seat
+                : action
+                  ? action.source.seat
+                  : event.seat,
+            seq: this.seq,
+            actionId: action === null ? this.seq : action.id,
+            marching: action?.source.kind === "march",
+          };
+        };
+        if (response && event.kind === "jinnangAnnounced" && event.reaction) {
+          reveal(response);
+          response = undefined;
+        }
         const hand =
           event.kind === "jinnangDrawn" && event.reason === "turnStart"
             ? event.count
@@ -443,21 +480,7 @@ class BroadcastWindow {
               cash: 0,
             });
           } else if (!revealCues.has(cue.kind)) continue;
-          const action = this.action;
-          cue.progress = {
-            gameId: state.gameId,
-            round: event.round,
-            turn: event.turn,
-            seat:
-              cue.kind === "strikeResult"
-                ? cue.strike.seat
-                : action
-                  ? action.source.seat
-                  : event.seat,
-            seq: this.seq,
-            actionId: action === null ? this.seq : action.id,
-            marching: action?.source.kind === "march",
-          };
+          reveal(cue);
         }
       }
       if (event.kind === "duelResolved") this.closeAction();

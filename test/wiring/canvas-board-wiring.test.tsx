@@ -197,7 +197,13 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
             seatBoard={seatBoard}
             locatedSeat={locatedSeat}
           />
-          <NoticeBanner snapshot={snapshot} table={table} frame={null} />
+          <NoticeBanner
+            snapshot={snapshot}
+            table={table}
+            frame={null}
+            board={map.board}
+            verdict={null}
+          />
         </>,
       ),
     );
@@ -309,7 +315,13 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
       root.render(
         <>
           {board}
-          <NoticeBanner snapshot={snapshot} table={null} frame={null} />
+          <NoticeBanner
+            snapshot={snapshot}
+            table={null}
+            frame={null}
+            board={map.board}
+            verdict={null}
+          />
         </>,
       ),
     );

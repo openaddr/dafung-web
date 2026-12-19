@@ -501,6 +501,8 @@ export async function present(
           cardsAhead(i)
         )
           break;
+        // 整张作废没有实扣或到账接棒，给判词一段完整停留。新窗会撤销原计的停顿。
+        const readMs = ev.table.stage === "voided" ? PUBLIC_CARDS.holdMs : PUBLIC_CARDS.readMs;
         if (strike && ev.enter === "root") {
           useFxStore.getState().dismissPublicCards();
           await sink.showStrike(
@@ -532,7 +534,7 @@ export async function present(
             ev.table.kind === "jinnang" &&
             ev.table.responses.length > 0
           )
-            publicCardsTiming.readUntil = performance.now() + PUBLIC_CARDS.readMs;
+            publicCardsTiming.readUntil = performance.now() + readMs;
           if (ev.enter === "response") {
             await sink.showStrike(
               { strike, loss: null, stage: "target" },
@@ -560,7 +562,7 @@ export async function present(
         if (prefersReducedMotion()) break;
         publicCardsTiming.readUntil = performance.now();
         if (ev.enter !== null) publicCardsTiming.readUntil += PUBLIC_CARDS.enterMs;
-        if (ev.retire) publicCardsTiming.readUntil += PUBLIC_CARDS.readMs;
+        if (ev.retire) publicCardsTiming.readUntil += readMs;
         break;
       }
       case "cashDelta":

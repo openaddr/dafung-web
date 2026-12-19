@@ -620,6 +620,7 @@ export const useFxStore = create<FxState>()(
         leaving: false,
         exitMs,
         aim: cue.aim,
+        verdict: cue.verdict,
         reading: cue.reading,
         strike: cue.strike,
       };

@@ -17,7 +17,7 @@ import type {
   SeatChange,
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
-import type { StrikeAlignment } from "@app/fx/settlement-reading";
+import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { createCitySettlementCursor, type CitySettlementReadout } from "@app/fx/city-settlement";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
@@ -142,6 +142,31 @@ export class SnapshotEffects {
       if (payment === "cashTransfer") this.fxSink.playSound(payment);
       else this.fxSink.playCoin(payment);
     }
+  }
+
+  /** 新窗无需等旧链演完。只交还已收到终判的原计和它自己的实扣。 */
+  private finishCounters(): void {
+    const fx = useFxStore.getState();
+    const verdicts = fx.pendingPublicCards.filter((card) => card.verdict);
+    const current = fx.publicCards;
+    if (current?.verdict) {
+      current.reading!.abort();
+      this.publicCardsTiming.readUntil = 0;
+      fx.dismissPublicCards();
+    }
+    if (!verdicts.length) return;
+    for (const card of verdicts) card.reading!.abort();
+    for (const group of this.broadcasts.store.getState()) {
+      for (const action of group.actions) {
+        const { verdict } = action;
+        if (!verdict || !verdicts.some((card) => card.verdict === verdict.event)) continue;
+        const payments = inspectedPayments(action, useFxStore.getState().strike.pending);
+        if (payments.length) this.alignStrikes({ payments });
+      }
+    }
+    fx.settlePublicCards(
+      fx.pendingPublicCards.filter((card) => verdicts.some((end) => end.reading === card.reading)),
+    );
   }
 
   /** 上一席可能仍在行军。提前读过的判词与得印不能在队列轮到时再播。 */
@@ -490,6 +515,10 @@ export class SnapshotEffects {
     this.queued.add(chunk);
     const fx = useFxStore.getState();
     fx.queuePublicCards(chunk.publicCards);
+    const lastWindow = events
+      .filter((e) => e.kind === "reactionOpened" || (e.kind === "reactionAnswered" && e.spentCards))
+      .at(-1);
+    if (lastWindow?.kind === "reactionOpened") this.finishCounters();
     const settle = (completed: boolean) => {
       if (!this.queued.delete(chunk)) return;
       // 提前交还的攻城可能跳过了命中拍。

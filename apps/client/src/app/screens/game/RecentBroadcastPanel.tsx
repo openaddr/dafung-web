@@ -187,7 +187,11 @@ function actionSummary(
 
   const notices = receipts.filter((entry) => entry.kind === "notice");
   const response = notices
-    .filter(({ response }) => response?.kind === "restored" || response?.kind === "voided")
+    .filter(
+      ({ response }) =>
+        response?.kind === "restored" ||
+        (response?.kind === "voided" && response.result.kind === "whole"),
+    )
     .at(-1);
   const lead = response ?? notices[0];
   const cities = receipts.filter((entry) => entry.kind === "city");
@@ -265,7 +269,9 @@ function actionSummary(
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
   return {
     ...noticeSummary(lead, board),
-    secondary: action.targets && `目标 · ${action.targets}`,
+    secondary:
+      [lead.prevented, action.targets && `目标 · ${action.targets}`].filter(Boolean).join(" · ") ||
+      undefined,
   };
 }
 
@@ -451,7 +457,16 @@ export function RecentBroadcastPanel({
                 const reading = !action.strike && !action.levy ? card?.reading : undefined;
                 const visible =
                   card && !reading?.signal.aborted
-                    ? { ...action, receipts: verdict.before }
+                    ? {
+                        ...action,
+                        receipts: verdict.before.filter(
+                          (row) =>
+                            row.kind !== "notice" ||
+                            row.seq === undefined ||
+                            !progress ||
+                            row.seq <= progress.seq,
+                        ),
+                      }
                     : visibleStrikeAction(action, strike);
                 // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
                 if (

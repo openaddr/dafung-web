@@ -29,6 +29,7 @@ import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LiveDuel } from "./DuelReceipts";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import { formatBroadcastNotice } from "@app/fx/broadcast-notice";
 import { visibleStrikeAction, visibleWarReport } from "@app/fx/recent-broadcast";
 import { visibleTradePlayers } from "@app/fx/settlement-reading";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
@@ -991,6 +992,9 @@ function GameScreenLive({
     if (reducedMotion) controller.alignStrikes("reduce");
   }, [controller, reducedMotion, pendingStrikes, pendingCards]);
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  const verdict = publicFrame?.verdict
+    ? formatBroadcastNotice({ gameId: snapshot.gameId, board, players }, publicFrame.verdict)
+    : null;
   const fireWall = confirmedFireWall(publicTable);
   // 全范围免伤时没有城损回执。静摆原牌时沿用公告中的火源和空受击清单。
   const emptyFireWall = publicFrame?.enter === null && fireWall?.ids.length === 0;
@@ -1148,6 +1152,8 @@ function GameScreenLive({
     liveMarch ||
     (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll");
   const resourceVisible = resourceTab !== "broadcast" && !resourcePanelsHidden && !preparing;
+  const showVerdict =
+    verdict !== null && !publicFrame?.strike && (broadcastVisible || resourceVisible);
   const resourceMarch = resourceVisible && showMarch;
   const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
   const marchOrder =
@@ -1207,6 +1213,15 @@ function GameScreenLive({
           visitor={visitor}
           landing={landing}
           debt={snapshot.pendingDebt}
+        />
+      );
+    if (showVerdict)
+      return (
+        <BroadcastStatus
+          seat={seatBoard.seats[verdict.seat!]}
+          title={verdict.title}
+          secondary={verdict.prevented}
+          testId={TESTIDS.publicReactionStatus}
         />
       );
     if (marchOrder !== null)
@@ -1419,7 +1434,13 @@ function GameScreenLive({
             skipTokenIds={marching}
           />
           {opening === null && (
-            <NoticeBanner snapshot={snapshot} table={publicTable} frame={publicFrame} />
+            <NoticeBanner
+              snapshot={snapshot}
+              table={publicTable}
+              frame={publicFrame}
+              board={board}
+              verdict={verdict}
+            />
           )}
           {!responding && <HintBar hint={hint} level={hintLevel} overlayTopClass="top-2 z-10" />}
         </section>
@@ -1508,6 +1529,7 @@ function GameScreenLive({
               {(showLand || showOwnerTrade) && !showMarchProgress && landing !== null ? (
                 <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
               ) : broadcastVisible ||
+                showVerdict ||
                 (resourceVisible && capitalBoard.receipt !== null) ||
                 landResult !== null ||
                 marchOrder !== null ||
