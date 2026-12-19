@@ -1,6 +1,7 @@
 // 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
 // 左翼按座次展示国号、银两、城池和锦囊张数。
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -18,6 +19,10 @@ import { TESTIDS } from "./testids";
 import "./layout.css";
 import "./seat-target.css";
 
+function formatReceipt(amount: number) {
+  return (amount < 0 ? "−" : amount === 0 ? "±" : "+") + formatMoney(Math.abs(amount));
+}
+
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
   available: boolean;
@@ -34,6 +39,7 @@ interface SeatTargetSlot extends SeatTargetState {
 interface SeatCellProps {
   p: WarlordDetails;
   seat: number;
+  receiptEdge?: HTMLDivElement;
   self: boolean;
   active: boolean;
   winner: boolean;
@@ -56,6 +62,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
     a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
+    a.receiptEdge === b.receiptEdge &&
     a.self === b.self &&
     a.active === b.active &&
     a.winner === b.winner &&
@@ -77,6 +84,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
 const SeatCell = memo(function SeatCell({
   p,
   seat,
+  receiptEdge,
   self,
   active,
   winner,
@@ -155,6 +163,8 @@ const SeatCell = memo(function SeatCell({
     return receipt < 0 ? "都城失银" : "城池奖励";
   });
   const cashFloats = useDeltaFloat(staticReceipt ? null : cash, receipt, reduced);
+  // 屏外只转显席位已经揭晓的同一笔收支。查阅、减动和校准仍由原回执控制。
+  const delta = staticReceipt ? receipt : cashFloats[0]?.delta;
   const receiptDigits = staticReceipt
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
@@ -209,7 +219,7 @@ const SeatCell = memo(function SeatCell({
             </span>
           )}
         </span>
-        {/* 现金数字独立锚定飞钱和滚动补间。 */}
+        {/* 飞钱对齐本行高度，余额可独立滚动。 */}
         <span className="cash">
           <span data-testid={TESTIDS.seatCash(seat)}>{cash}</span>
         </span>
@@ -253,20 +263,25 @@ const SeatCell = memo(function SeatCell({
           </span>
         </div>
       </div>
+      {receiptEdge &&
+        delta !== undefined &&
+        createPortal(
+          <span data-testid={TESTIDS.seatEdgeReceipt(seat)} style={{ order: seat }}>
+            <span>{p.guohao}</span>
+            {formatReceipt(delta)}
+          </span>,
+          receiptEdge,
+        )}
       {staticReceipt ? (
         <span role="status" className="seat-income" data-loss={receipt < 0 || undefined}>
           <span className="sr-only">
             {p.guohao}
             {receiptLabel}
           </span>
-          {receipt < 0 ? "−" : receipt === 0 ? "±" : "+"}
-          {formatMoney(Math.abs(receipt))}
+          {formatReceipt(receipt)}
         </span>
       ) : (
-        <DeltaFloats
-          floats={cashFloats}
-          fmt={(d) => (d > 0 ? "+" : "−") + formatMoney(Math.abs(d))}
-        />
+        <DeltaFloats floats={cashFloats} fmt={formatReceipt} />
       )}
       {passive && !staticReceipt && (
         <div
@@ -382,7 +397,25 @@ export function SeatRail({
   const wing = useRef<HTMLElement>(null);
   const rail = useRef<HTMLOListElement>(null);
   const gauge = useRef<HTMLSpanElement>(null);
+  const above = useRef<HTMLDivElement>(null);
+  const below = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState<(HTMLDivElement | undefined)[]>([]);
   const count = warlords.length;
+  const updateSeatGauge = useCallback(
+    (list: HTMLElement) => {
+      const range = list.scrollHeight - list.clientHeight;
+      if (range > 0) gauge.current!.style.setProperty("--progress", String(list.scrollTop / range));
+      const height = list.scrollHeight / count;
+      // 按整行判断，覆盖收入副行已裁掉、现金仍露出的情况。滚动高度有 1px 取整差。
+      const next = Array.from({ length: count }, (_, seat) => {
+        if (seat * height < list.scrollTop - 1) return above.current!;
+        if ((seat + 1) * height > list.scrollTop + list.clientHeight + 1) return below.current!;
+        return undefined;
+      });
+      setEdges((old) => (next.every((edge, i) => edge === old[i]) ? old : next));
+    },
+    [count],
+  );
   useLayoutEffect(() => {
     const frame = wing.current!;
     const list = rail.current!;
@@ -400,15 +433,16 @@ export function SeatRail({
       if (rows < count) list.setAttribute("aria-description", `每屏 ${rows} 席，可上下滑动`);
       else list.removeAttribute("aria-description");
       progress.hidden = rows === count;
-      updateSeatGauge(list, progress);
+      updateSeatGauge(list);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
+    observer.observe(list);
     // 手势区高度变化时，安全高度与轮次占高可能同增同减，翼内正文高度不变。
     observer.observe(frame.parentElement!);
     return () => observer.disconnect();
-  }, [count, onRoundInHeadingChange]);
+  }, [count, onRoundInHeadingChange, updateSeatGauge]);
 
   // 只把新行动席带进可见范围。到账、翻页和定位都不改变手动阅读的位置。
   useLayoutEffect(() => {
@@ -421,8 +455,8 @@ export function SeatRail({
     if (top < list.scrollTop) list.scrollTop = top;
     else if (bottom > list.scrollTop + list.clientHeight)
       list.scrollTop = bottom - list.clientHeight;
-    updateSeatGauge(list, gauge.current!);
-  }, [activeSeat, count]);
+    updateSeatGauge(list);
+  }, [activeSeat, count, updateSeatGauge]);
 
   return (
     <aside
@@ -433,7 +467,7 @@ export function SeatRail({
     >
       <ol
         ref={rail}
-        onScroll={(event) => updateSeatGauge(event.currentTarget, gauge.current!)}
+        onScroll={(event) => updateSeatGauge(event.currentTarget)}
         data-testid={TESTIDS.seatRail}
         aria-label="玩家席位"
         className="seat-rail"
@@ -444,6 +478,7 @@ export function SeatRail({
             key={p.id}
             p={p}
             seat={seat}
+            receiptEdge={edges[seat]}
             self={seat === selfSeat}
             active={seat === activeSeat}
             winner={winner === p.id}
@@ -456,6 +491,8 @@ export function SeatRail({
           />
         ))}
       </ol>
+      <div className="seat-edge-receipts" ref={above} aria-hidden />
+      <div className="seat-edge-receipts below" ref={below} aria-hidden />
       <span className="seat-scroll-gauge" ref={gauge} aria-hidden hidden />
       {round !== null && (
         <div className="match-round">
@@ -464,9 +501,4 @@ export function SeatRail({
       )}
     </aside>
   );
-}
-
-function updateSeatGauge(rail: HTMLElement, gauge: HTMLElement) {
-  const range = rail.scrollHeight - rail.clientHeight;
-  if (range > 0) gauge.style.setProperty("--progress", String(rail.scrollTop / range));
 }

@@ -688,7 +688,7 @@ it("三城归账后切回播报，折叠行保留降级满防、末击与两座�
   expect(row).toContain("梁 +265 两");
 });
 
-it.each(["起初减动", "途中减动", "重连"] as const)(
+it.each(["起初减动", "途中减动", "重连", "末席屏外"] as const)(
   "单城分奖%s，按同一笔结算响一次，重连和迟到的抵达保持静默",
   async (mode) => {
     if (mode === "起初减动") changeMotion("reduce");
@@ -709,6 +709,22 @@ it.each(["起初减动", "途中减动", "重连"] as const)(
     const el = mount();
     const sounds = recordAudio();
     const coins = () => sounds.filter((sound) => sound === "coin");
+    const offscreen = mode === "末席屏外" || mode === "起初减动";
+    const rail = q(el, TESTIDS.seatRail)!;
+    const lastCash = q(el, TESTIDS.seatCash(3))!;
+    const edge = () => q(el, TESTIDS.seatEdgeReceipt(3));
+    const before = engine.players[3].cash;
+    if (offscreen) {
+      Object.defineProperties(rail, {
+        clientHeight: { value: 120 },
+        scrollHeight: { value: 160 },
+      });
+      rail.getBoundingClientRect = () => new DOMRect(0, 0, 82, 120);
+      lastCash.getBoundingClientRect = () => new DOMRect(40, 126 - rail.scrollTop, 32, 12);
+      act(() => {
+        rail.dispatchEvent(new Event("scroll"));
+      });
+    }
     const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
     await act(async () => controller.play(play, { ...play, targets: [index] }));
     if (mode !== "起初减动") {
@@ -727,16 +743,31 @@ it.each(["起初减动", "途中减动", "重连"] as const)(
           coin.dispatchEvent(new Event("animationend", { bubbles: true }));
         });
       };
+      expect(edge()).toBeNull();
       arrive(first);
       await settle();
-      expect(coins()).toHaveLength(0);
-      if (mode === "重连") act(() => controller.resync(undefined, true));
-      else changeMotion("reduce");
-      expect(coins()).toHaveLength(mode === "重连" ? 0 : 1);
-      changeMotion("no-preference");
-      arrive(last);
+      if (offscreen) expect(last).toBeNull();
+      else {
+        expect(coins()).toHaveLength(0);
+        if (mode === "重连") act(() => controller.resync(undefined, true));
+        else changeMotion("reduce");
+        expect(coins()).toHaveLength(mode === "重连" ? 0 : 1);
+        changeMotion("no-preference");
+        arrive(last);
+      }
     }
     await settle();
+    if (offscreen) {
+      const { guohao, cash } = engine.players[3];
+      expect(edge()?.textContent).toContain(guohao);
+      expect(edge()?.textContent).toContain(`+${cash - before} 两`);
+      expect(rail.scrollTop).toBe(0);
+      act(() => {
+        rail.scrollTop = 40;
+        rail.dispatchEvent(new Event("scroll"));
+      });
+      expect(edge() === null).toBe(true);
+    }
     for (const seat of [1, 3]) {
       expect(q(document, TESTIDS.cashFly(seat))).toBeNull();
       expect(q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label")).toContain(

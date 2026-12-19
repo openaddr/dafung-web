@@ -22,6 +22,7 @@
 .seat-wing {
   --round-space: calc(var(--seat-bottom) - var(--safe-bottom));
   position: relative;
+  z-index: 3;
   isolation: isolate;
   min-inline-size: 0;
   min-block-size: 0;
@@ -110,6 +111,32 @@
   inset: clamp(0%, calc(var(--progress) * 62%), 62%) 0 auto;
   height: 38%;
   background: var(--color-gold);
+}
+
+/* 屏外席的国号与实收贴沙盘上下沿，避开相邻席的余额。查城、滚动照常。 */
+.seat-edge-receipts {
+  position: absolute;
+  inset: 0 auto auto 100%;
+  display: flex;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(var(--safe-width) / 2);
+  pointer-events: none;
+}
+.seat-edge-receipts.below {
+  inset-block: auto 0;
+}
+.seat-edge-receipts > span {
+  padding-inline: 4px;
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 12px/16px var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.seat-edge-receipts > span > span {
+  margin-inline-end: 3px;
+  color: var(--color-gold-bright);
 }
 
 .game-layout .seat {

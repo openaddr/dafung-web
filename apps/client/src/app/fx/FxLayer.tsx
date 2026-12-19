@@ -761,10 +761,26 @@ function settleCashFly(id: number, visibleSeat?: number): void {
   arrived.onArrival?.();
 }
 
-/** 归账铜钱一枚(#764):起飞拍换算「来源格中心 → 席位现金数字中心」屏幕几何,
- *  沿上抛二次贝塞尔弧飞(FX.cashFlyMs 内联注入时长,DuelSignsOverlay 同法);
- *  抵达拍(animationend)席位现金数字 bump 一拍 + 自摘。渲染走 store→React,
- *  零直改 DOM(铜钱本体);bump 是对既有 testid span 的类挂摘,见 seat-cash.ts。 */
+const cashRadius = POINT_MOTION.coin.radius + POINT_MOTION.coin.haloStroke / 2;
+
+/** 中栏已扣安全区，左沿紧邻整列余额。起点、控制点、落点全在内缩矩形中，
+ *  二次贝塞尔整段也在其中。贴上沿时向下拱，避免弧顶被削平。 */
+function cashArc(from: { x: number; y: number }, board: DOMRect, cash: DOMRect) {
+  const left = board.left + cashRadius;
+  const top = board.top + cashRadius;
+  const withinX = (x: number) => Math.max(left, Math.min(x, board.right - cashRadius));
+  const withinY = (y: number) => Math.max(top, Math.min(y, board.bottom - cashRadius));
+  const x = withinX(from.x);
+  const y = withinY(from.y);
+  const endY = withinY(cash.top + cash.height / 2);
+  const midY = (y + endY) / 2;
+  const lift = Math.min(90, 24 + (x - left) * 0.18);
+  const cx = withinX((x + left) / 2 + Math.min(90, Math.abs(y - endY) * 0.35));
+  const cy = withinY(midY - top < lift ? midY + lift : midY - lift);
+  return `path('M ${x} ${y} Q ${cx} ${cy} ${left} ${endY}')`;
+}
+
+/** 从发生城飞到收款席旁。抵达时数字回弹，提前收起与重排沿用同一笔归账。 */
 function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   const snap = useGameStore((s) => s.snapshot);
   // 快照缺位 = 对局屏接线 bug(本件只在对局屏挂载),炸出不兜底(零兜底)。
@@ -784,25 +800,7 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
       const r = visibleSeatAnchor(rail, el);
       if (r === null) return settleCashFly(fly.id);
-      const from = boardToScreen(svg, x, y);
-      const x1 = r.left + r.width / 2;
-      const y1 = r.top + r.height / 2;
-      // 控制点 = 线段中点沿法线上抛:弧顶朝上(法线取 y 分量向上的一支),抬升量随
-      // 距离收窄(近飞浅弧、远飞高抛,上限 90px 不出屏)。棋盘格与席位格几何上恒不
-      // 重合,长度为零无防御分支(零兜底:真到了就是布局 bug,NaN 会当场炸出)。
-      const dx = x1 - from.x;
-      const dy = y1 - from.y;
-      const len = Math.hypot(dx, dy);
-      const lift = Math.min(90, 40 + len * 0.18);
-      let nx = -dy / len;
-      let ny = dx / len;
-      if (ny > 0) {
-        nx = -nx;
-        ny = -ny;
-      }
-      const cx = (from.x + x1) / 2 + nx * lift;
-      const cy = (from.y + y1) / 2 + ny * lift;
-      setPath(`path('M ${from.x} ${from.y} Q ${cx} ${cy} ${x1} ${y1}')`);
+      setPath(cashArc(boardToScreen(svg, x, y), svg.getBoundingClientRect(), r));
     };
     place();
     // 安全区换边和席位条滚动都可能只改变屏幕坐标。仍可见时只换弧线。
@@ -819,14 +817,13 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   }, [fly.id, fly.from, centers, seat]);
   if (!path) return null;
   return (
-    /* 盒 24→28(#1140):halo 底圈(烤形,同 Coin)外沿 r14 须在 viewBox 内 */
     <svg
       className="fx-cash-fly"
       data-fx-cash-fly=""
       data-testid={TESTIDS.cashFly(seat)}
-      viewBox="-14 -14 28 28"
-      width={28}
-      height={28}
+      viewBox={`-${cashRadius} -${cashRadius} ${cashRadius * 2} ${cashRadius * 2}`}
+      width={cashRadius * 2}
+      height={cashRadius * 2}
       aria-hidden="true"
       style={{
         ...COIN_STYLE,
