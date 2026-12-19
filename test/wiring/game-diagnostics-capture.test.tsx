@@ -44,6 +44,7 @@ const ROOM = {
   seatCount: 2,
   host: 0,
   mapId: "guanzhong",
+  customTarget: null,
   started: true,
   seats: [0, 1].map((seat) => ({
     seat,

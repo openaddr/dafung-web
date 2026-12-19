@@ -23,6 +23,7 @@ export interface DualClientObservation {
     | "host"
     | "started"
     | "mapId"
+    | "customTarget"
     | "seats"
     | "mySeat"
     | "connection"

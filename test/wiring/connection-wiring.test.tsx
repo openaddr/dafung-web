@@ -126,6 +126,7 @@ const ROOM = {
   roomId: "RETRY",
   host: 0,
   mapId: "guanzhong",
+  customTarget: null,
   started: false,
   seats: [0, 1].map((seat) => ({
     seat,
@@ -2452,11 +2453,37 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   expect(previousScreenCue.getAttribute("src")).toBeNull();
 });
 
+it("来宾从入座回包核对房间目标，离线期间换图后归座仍使用自定义目标", async () => {
+  const room = { ...ROOM, customTarget: 3900 };
+  await mountLobby((path) => {
+    if (path !== "/room/join") throw new Error(`意外请求 ${path}`);
+    return Response.json({ ...room, ok: true, seat: 1, seatToken: "guest-seat" });
+  });
+  await act(async () => {
+    await controller.joinRoom(ROOM.roomId);
+  });
+  expect(container.textContent).toContain("自定义目标 3900 两");
+  await act(async () => {
+    sockets[0].open();
+    sockets[0].lobby(room);
+    sockets[0].disconnect();
+  });
+  await click(TESTIDS.connectionRetry);
+  await act(async () => {
+    sockets[1].open();
+    sockets[1].lobby({ ...room, mapId: "zhongyuan" });
+  });
+  expect(control(LID.mapName).textContent).toBe("中原争霸");
+  expect(container.textContent).toContain("自定义目标 3900 两");
+  expect(container.querySelector(`[data-testid="${LID.selectMap}"]`)).toBeNull();
+});
+
 it("自定义目标随建房请求提交，换图期间可复制，广播后复用预览的地图并保留目标", async () => {
   const createRequests: unknown[] = [];
   const mapRequests: unknown[] = [];
   const mapReply = Promise.withResolvers<Response>();
-  const waitingRoom = { ...ROOM, mapId: null };
+  const room = { ...ROOM, customTarget: 25000 };
+  const waitingRoom = { ...room, mapId: null };
   await mountLobby((path, body) => {
     switch (path) {
       case "/room/new":
@@ -2488,7 +2515,7 @@ it("自定义目标随建房请求提交，换图期间可复制，广播后复�
   await click(LID.selectMap);
   await click(TID.mapItem("guanzhong"));
   await click(TID.mapConfirm);
-  await act(async () => sockets[0]!.lobby());
+  await act(async () => sockets[0]!.lobby(room));
   expect(control(LID.mapName).textContent).toBe("关中图");
 
   await click(LID.selectMap);
@@ -2514,7 +2541,7 @@ it("自定义目标随建房请求提交，换图期间可复制，广播后复�
   // 选图时已加载中原争霸。即便此时无法再取资源，广播也能直接切换棋盘。
   using _offline = spyOn(globalThis, "fetch").mockRejectedValue(new Error("地图资源不可用"));
   await act(async () => {
-    sockets[0]!.lobby({ ...ROOM, mapId: "zhongyuan" });
+    sockets[0]!.lobby({ ...room, mapId: "zhongyuan" });
     mapReply.resolve(Response.json({ ok: true }));
   });
   expect(controller.mapId).toBe("zhongyuan");

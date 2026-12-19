@@ -46,6 +46,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   const host = useNetStore((s) => s.host);
   const started = useNetStore((s) => s.started);
   const mapId = useNetStore((s) => s.mapId);
+  const customTarget = useNetStore((s) => s.customTarget);
   const seats = useNetStore((s) => s.seats);
   const dismissed = useNetStore((s) => s.dismissed);
   const ready = useNetStore((s) => s.connection === "open");
@@ -54,9 +55,6 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   const pushHint = useNetStore((s) => s.pushHint);
 
   const [lastRoom, setLastRoom] = useState(() => localStorage.getItem(LAST_ROOM_KEY));
-  const [createdRoom, setCreatedRoom] = useState<{ id: string; target: number | undefined } | null>(
-    null,
-  );
   const [progress, setProgress] = useState<string | null>(null);
   const busy = progress !== null;
   const requestInFlight = useRef(false);
@@ -90,7 +88,6 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
   if (showMapSelect && !canManage) setShowMapSelect(false);
   const start = useLobbyStart(isHost && roomId ? roomId : null);
   const takenCount = seats.filter((seat) => seat.taken).length;
-  const knownRoomTarget = createdRoom?.id === roomId && isHost ? createdRoom : null;
 
   // F4:hint 过期已下沉 netStore.pushHint(1.8s 统一口径),本屏不再挂定时器。
 
@@ -184,7 +181,6 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
                 guohao: localStorage.getItem(GUOHAO_PREF_KEY) ?? undefined,
               });
               if (getController() !== owner) return;
-              setCreatedRoom({ id: reply.roomId, target });
               rememberRoom(reply.roomId);
             });
           }}
@@ -195,7 +191,6 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
                 localStorage.getItem(GUOHAO_PREF_KEY) ?? undefined,
               );
               if (getController() !== owner) return;
-              setCreatedRoom(null);
               rememberRoom(reply.roomId);
             });
           }}
@@ -250,14 +245,13 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
             <span key={mapId} data-testid={LID.mapName} className="setup-readout ml-2 text-paper">
               {mapName ?? "未选择"}
             </span>
-            {/* 自定义目标只来自本座的建房请求。重进和来宾可读取地图预设。 */}
-            {knownRoomTarget?.target !== undefined ? (
-              <div className="text-xs">自定义目标 {formatMoney(knownRoomTarget.target)}</div>
+            {customTarget !== null ? (
+              <div className="text-xs">自定义目标 {formatMoney(customTarget)}</div>
             ) : selectedMap ? (
               <div className="text-xs">地图默认 {formatMoney(selectedMap.targetNetWorth)}</div>
-            ) : knownRoomTarget && !mapId ? (
+            ) : (
               <div className="text-xs">目标身价按地图默认</div>
-            ) : null}
+            )}
           </div>
         </header>
 

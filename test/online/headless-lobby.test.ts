@@ -71,6 +71,13 @@ test("房主调整指定电脑席位，来宾同步占席变化后可加入释�
   }
 });
 
+test("自定义目标无效时拒绝建房，不占用座位", async () => {
+  const api = new LobbyApi(() => serverBase, fetch, version);
+  const before = await (await fetch(serverBase + "/health")).json();
+  await expect(api.createRoom({ target: 3900.5 })).rejects.toMatchObject({ status: 400 });
+  expect(await (await fetch(serverBase + "/health")).json()).toMatchObject({ rooms: before.rooms });
+});
+
 test("服务端在建房前拒绝版本缺失或不同的客户端", async () => {
   const before = await (await fetch(serverBase + "/health")).json();
   const preflight = await fetch(serverBase + "/room/new", {
@@ -205,13 +212,22 @@ test("无界面与安卓经真实房间入座、开局，安卓主动离开后�
   let guest: HeadlessLobby | undefined;
   let android: DualClientProcess | undefined;
   try {
-    host = await HeadlessLobby.createRoom(serverBase, { seats: 3, seed: 4 });
+    host = await HeadlessLobby.createRoom(serverBase, { seats: 3, seed: 4, target: 4300 });
     const { roomId } = host.room;
+    await host.pickMap("zhongyuan");
     guest = await HeadlessLobby.joinRoom(serverBase, roomId.toLowerCase());
+    const mapId = "guanzhong";
+    await host.pickMap(mapId);
     android = new DualClientProcess("安卓来宾", serverBase, "held");
     const admitted = await android.request({ kind: "joinRoom", roomId });
     expect(host.room).toMatchObject({ seat: 0, host: 0, started: false, mapId: null });
-    expect(guest.room).toMatchObject({ roomId, seat: 1, host: 0 });
+    expect(guest.room).toMatchObject({
+      roomId,
+      seat: 1,
+      host: 0,
+      mapId: "zhongyuan",
+      customTarget: 4300,
+    });
     expect(admitted.net.mySeat).toBe(2);
     expect(admitted.credentials).toMatchObject({ roomId, seatToken: expect.any(String) });
     expect(
@@ -236,8 +252,6 @@ test("无界面与安卓经真实房间入座、开局，安卓主动离开后�
       message: "仅 host 可选图",
     });
 
-    const mapId = "guanzhong";
-    await host.pickMap(mapId);
     const mapVisible = (room: WireRoomFields) =>
       room.roomId === roomId &&
       room.mapId === mapId &&
@@ -245,10 +259,16 @@ test("无界面与安卓经真实房间入座、开局，安卓主动离开后�
       room.seats.length === 3 &&
       room.seats.every((seat) => seat.taken && seat.online);
     const seats = [host, guest];
-    await Promise.all([
-      ...seats.map((member) => member.waitForLobby(mapVisible, WAIT_MS)),
-      waitForAndroid(android, (view) => view.sessionReady && mapVisible(view.net), "大厅地图"),
-    ]);
+    const lobbies = await Promise.all(
+      seats.map((member) => member.waitForLobby(mapVisible, WAIT_MS)),
+    );
+    for (const room of lobbies) expect(room).toMatchObject({ customTarget: 4300 });
+    const ready = await waitForAndroid(
+      android,
+      (view) => view.sessionReady && mapVisible(view.net),
+      "大厅地图",
+    );
+    expect(ready.net.customTarget).toBe(4300);
     await expect(guest.startGame()).rejects.toMatchObject({
       status: 403,
       message: "仅 host 可开局",
@@ -261,7 +281,7 @@ test("无界面与安卓经真实房间入座、开局，安卓主动离开后�
       "开局摘要",
     );
     expect(opened.net).toMatchObject({ roomId, mapId, mySeat: 2 });
-    const setup = { phase: "Setup", setupPhase: "PickCapital" };
+    const setup = { phase: "Setup", setupPhase: "PickCapital", targetNetWorth: 4300 };
     expect(opened.game.snapshot).toMatchObject(setup);
     expect(opened.wire.receivedTypes).toContain("snapshot");
     const { gameId } = opened.game.snapshot!;

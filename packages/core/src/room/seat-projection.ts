@@ -77,6 +77,8 @@ export interface LobbyView {
   host: number;
   started: boolean;
   mapId: string | null;
+  /** 房间确认的自定义目标身价。null 表示按所选地图默认。 */
+  customTarget: number | null;
   seats: ReturnType<typeof seatMeta>;
 }
 
@@ -88,6 +90,7 @@ export function lobbyView(r: RoomSession, onlineSeats: Set<number>): LobbyView {
     host: r.hostSeat,
     started: r.engine != null,
     mapId: r.mapId,
+    customTarget: r.hostConfig.target === undefined ? null : r.hostConfig.target,
     seats: seatMeta(r, onlineSeats),
   };
 }

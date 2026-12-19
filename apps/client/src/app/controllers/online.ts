@@ -229,6 +229,7 @@ export class OnlineController extends GameController {
       host: r.host,
       started: r.started,
       mapId: r.mapId,
+      customTarget: r.customTarget,
       seats: r.seats,
     });
   }

@@ -106,6 +106,7 @@ function observe(): DualClientObservation {
       host: net.host,
       started: net.started,
       mapId: net.mapId,
+      customTarget: net.customTarget,
       seats: net.seats,
       mySeat: net.mySeat,
       connection: net.connection,

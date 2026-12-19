@@ -12,6 +12,10 @@ export interface RoomCreateOptions {
   guohao?: string;
 }
 
+export function isCustomTarget(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 /** 建房或加入后交付房间信息与本席凭证。 */
 export interface RoomJoinReply extends WireRoomFields {
   ok: true;
@@ -96,7 +100,7 @@ function isRoomSeat(row: unknown, index: number): row is WireRoomFields["seats"]
 /** 入座回包和下行校准帧都要给出完整的房间信息，包含接收方的座位。 */
 function isRoomFields(value: unknown, seat: number): value is WireRoomFields {
   if (!isObject(value)) return false;
-  const { roomId, host, started, mapId, seats } = value;
+  const { roomId, host, started, mapId, customTarget, seats } = value;
   return (
     typeof roomId === "string" &&
     roomId.length > 0 &&
@@ -110,6 +114,7 @@ function isRoomFields(value: unknown, seat: number): value is WireRoomFields {
     host >= 0 &&
     host < seats.length &&
     typeof started === "boolean" &&
+    (customTarget === null || isCustomTarget(customTarget)) &&
     (typeof mapId === "string" || mapId === null)
   );
 }
@@ -138,8 +143,8 @@ function readRoomReply(reply: Record<string, unknown>): RoomJoinReply {
   )
     throw new Error("服务器入座回包缺少有效的房间或座位凭证");
   if (!isRoomFields(reply, seat)) throw new Error("服务器入座回包的房间状态无效");
-  const { host, started, mapId, seats } = reply;
-  return { ok: true, roomId, seat, seatToken, host, started, mapId, seats };
+  const { host, started, mapId, customTarget, seats } = reply;
+  return { ok: true, roomId, seat, seatToken, host, started, mapId, customTarget, seats };
 }
 
 /** 安卓与无界面玩家共用的房间请求。房间变化及首份开局摘要从认证连接接收。 */
