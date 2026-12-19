@@ -155,16 +155,10 @@ interface HandRackProps {
   onInspect: (inspection: RackInspection) => void;
 }
 
-interface RackActions {
-  press: ReturnType<typeof useHandRackGesture>["press"];
-  read: (index: number) => void;
-}
-
 const RackButton = memo(function RackButton({
   cardId,
   handIndex,
   index,
-  first,
   state,
   disabled,
   selected,
@@ -172,12 +166,11 @@ const RackButton = memo(function RackButton({
   glow,
   reason,
   measured,
-  actions,
+  read,
 }: {
   cardId: string;
   handIndex: number;
   index: number;
-  first: number;
   state: CardState;
   disabled: boolean;
   selected?: boolean;
@@ -185,7 +178,7 @@ const RackButton = memo(function RackButton({
   glow: boolean;
   reason?: string;
   measured: boolean;
-  actions: RefObject<RackActions>;
+  read: RefObject<(index: number) => void>;
 }) {
   const action = selected
     ? "取消选择"
@@ -200,6 +193,7 @@ const RackButton = memo(function RackButton({
       disabled={disabled}
       data-testid={TESTIDS.jinnangCard(cardId)}
       data-hand-index={handIndex}
+      data-rack-index={index}
       data-tap-target=""
       data-card-state={state}
       data-raised={raised || undefined}
@@ -208,11 +202,10 @@ const RackButton = memo(function RackButton({
       aria-haspopup={selected === undefined ? "dialog" : undefined}
       aria-pressed={selected}
       className={"stacked-hand-card" + (glow ? " press-glow" : "")}
-      onPointerDown={(event) => actions.current.press(event, index, first)}
       onContextMenu={(event) => event.preventDefault()}
       onClick={(event) => {
         // 触屏在松手时完成。读屏激活没有触点，单独响应无触点点击。
-        if (event.detail === 0 && !cardBlocked(event.currentTarget)) actions.current.read(index);
+        if (event.detail === 0 && !cardBlocked(event.currentTarget)) read.current(index);
       }}
     >
       {measured && <RackFace cardId={cardId} />}
@@ -433,13 +426,10 @@ export const HandRack = memo(function HandRack({
     flip,
   );
   // 只有预览、草选或可用性变化的按钮需要更新。事件始终读取最近一次提交的牌序和授权。
-  const currentActions: RackActions = {
-    press: gesture.press,
-    read: (index) => activate(index, "read"),
-  };
-  const actions = useRef(currentActions);
+  const readCard = (index: number) => activate(index, "read");
+  const read = useRef(readCard);
   useLayoutEffect(() => {
-    actions.current = currentActions;
+    read.current = readCard;
   });
 
   return (
@@ -478,7 +468,6 @@ export const HandRack = memo(function HandRack({
                     cardId={card.cardId}
                     handIndex={card.handIndex}
                     index={index}
-                    first={first}
                     state={card.state}
                     disabled={playWindow !== undefined && !playWindow.canSelect}
                     selected={
@@ -488,7 +477,7 @@ export const HandRack = memo(function HandRack({
                     glow={(preview && gesture.charging) || detailKey === card.key}
                     reason={card.unavailableReason}
                     measured={size !== null}
-                    actions={actions}
+                    read={read}
                   />
                 );
               })}

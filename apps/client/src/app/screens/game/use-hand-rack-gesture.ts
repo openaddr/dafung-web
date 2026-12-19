@@ -23,18 +23,19 @@ interface RackContact {
 }
 
 interface HeldRow {
-  first: number;
   index: number;
-  band: ReturnType<typeof measureRow> | null;
+  band: ReturnType<typeof measureRow>;
   pressedAt: number;
   glow: number;
 }
 
-// 抬牌只沿竖轴位移，重排会撤销触点。首次横滑才读取并固定同排原左沿，轻触和翻组无需测量。
+// 按下时一次固定本排的陈列起点和边界，横滑不再读取预览抬牌后的布局。
 function measureRow(row: HTMLElement) {
+  const first = row.firstElementChild as HTMLButtonElement;
   const bounds = Array.from(row.children, (card) => card.getBoundingClientRect());
   const band = row.getBoundingClientRect();
   return {
+    first: Number(first.dataset.rackIndex),
     edges: bounds.map(({ left }) => left),
     right: bounds[bounds.length - 1].right,
     top: Math.min(band.top, ...bounds.map(({ top }) => top)),
@@ -81,8 +82,7 @@ export function useHandRackGesture(
     };
   }, [layoutKey, cancel]);
 
-  const start = (event: PointerEvent<HTMLElement>) => {
-    const origin = event.currentTarget;
+  const start = (event: PointerEvent<HTMLElement>, origin: HTMLElement) => {
     if (!event.isPrimary || event.button !== 0 || cardBlocked(origin)) return null;
     cancel();
     origin.setPointerCapture(event.pointerId);
@@ -99,14 +99,22 @@ export function useHandRackGesture(
     return contact;
   };
 
-  const press = (event: PointerEvent<HTMLButtonElement>, index: number, first: number) => {
-    const contact = start(event);
+  const press = (event: PointerEvent<HTMLDivElement>) => {
+    // 安卓可能把空白的按下派发到近旁按钮。按抬牌前的原触点找顶层牌，捕获也归它。
+    const rack = event.currentTarget;
+    const hit = rack.ownerDocument.elementFromPoint(event.clientX, event.clientY);
+    if (hit !== null && !rack.contains(hit)) return;
+    const card = hit && hit.closest<HTMLButtonElement>("button[data-rack-index]");
+    if (card === null) {
+      if (rack.hasAttribute("data-grouped")) start(event, rack);
+      return;
+    }
+    const contact = start(event, card);
     if (contact === null) return;
-    // 本体由实际按钮命中，抬牌盖住后张时仍能点到末字。横滑才改按原左沿寻牌。
+    const index = Number(card.dataset.rackIndex);
     contact.row = {
-      first,
       index,
-      band: null,
+      band: measureRow(card.parentElement!),
       pressedAt: event.nativeEvent.timeStamp,
       glow: window.setTimeout(() => setCharging(true), 300),
     };
@@ -128,10 +136,9 @@ export function useHandRackGesture(
       if (contact.axis === "vertical") setPreview(null);
     }
     if (contact.axis === "vertical" || contact.row === null) return;
-    if (contact.row.band === null) contact.row.band = measureRow(contact.origin.parentElement!);
-    const { edges, right, top, bottom } = contact.row.band;
+    const { first, edges, right, top, bottom } = contact.row.band;
     if (x < edges[0] || x > right || y < top || y > bottom) return cancel();
-    let index = contact.row.first;
+    let index = first;
     for (let i = 1; i < edges.length && edges[i] <= x; i++) index++;
     if (index !== contact.row.index) {
       contact.row.index = index;
@@ -164,16 +171,8 @@ export function useHandRackGesture(
   return {
     preview,
     charging,
-    press,
     events: {
-      onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
-        // 两排间隙和尾组留白只接竖翻，不给已抬起的牌留下原位热区。
-        if (
-          event.currentTarget.hasAttribute("data-grouped") &&
-          !(event.target as Element).closest("button")
-        )
-          start(event);
-      },
+      onPointerDown: press,
       onPointerMove: move,
       onPointerUp: release,
       onPointerCancel: interrupt,
