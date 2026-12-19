@@ -267,10 +267,33 @@ export interface TreasureExplorationEvent {
   gainSeal?: SealEvent;
 }
 
+/** 本次实际行动的公开进度。序号与公开日志一致，不含私有事件和未采用的应答。 */
+export interface ActionProgress {
+  readonly gameId: string;
+  readonly round: number;
+  readonly turn: number;
+  readonly seat: number | null;
+  readonly actionId: number;
+  readonly seq: number;
+  readonly marching: boolean;
+}
+
+/** 经过己城的摸牌由行军会话负责，这里只记录行动间的公开增减。 */
+export interface SeatChange {
+  readonly seq: number;
+  readonly seat: number;
+  readonly hand: number;
+  readonly cash: number;
+}
+
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
  *  调用收口;新增表现 = 加判别分支,而不是在控制器里另起内联链。 */
-export type PresentationEvent = PresentationCue & { strike?: CityStrike };
+export type PresentationEvent = PresentationCue & {
+  strike?: CityStrike;
+  progress?: ActionProgress;
+};
 type PresentationCue =
+  | { kind: "roundOpened" }
   | CityIncome
   | StrikeResult
   | {

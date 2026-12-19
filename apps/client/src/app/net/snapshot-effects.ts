@@ -14,6 +14,7 @@ import type {
   MarchInspection,
   MarchReadout,
   PresentationEvent,
+  SeatChange,
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import type { StrikeAlignment } from "@app/fx/settlement-reading";
@@ -41,7 +42,8 @@ function pendingHit(events: PresentationEvent[]) {
   const hit = events.filter((event) => event.kind !== "citySettlement").at(-1);
   if (hit?.kind !== "strikeResult" || hit.loss === null) return null;
   const { origin } = hit.loss;
-  if (origin !== "jinnang" && origin !== "fireBlast" && origin !== "fireWall") return null;
+  // 火烧连营须等逐城结论和合计奖励。单城命中后，易主和飞钱仍可伴随行军。
+  if (origin !== "jinnang" && origin !== "fireBlast") return null;
   let release!: () => void;
   const ready = new Promise<void>((resolve) => {
     release = resolve;
@@ -432,7 +434,19 @@ export class SnapshotEffects {
       }));
     }
     const results = received.filter((row) => row.kind === "strikeResult");
-    this.broadcasts.accept(state, events, results);
+    const changes: SeatChange[] = [];
+    this.broadcasts.accept(state, events, results, {
+      cues: extracted,
+      starts: this.cursors.cueStarts,
+      changes,
+    });
+    const firstProgress = presentation.find((event) => event.progress)?.progress;
+    if (this.playing || firstProgress) {
+      useFxStore.setState(({ progress, pendingSeatChanges }) => ({
+        ...(progress === null && firstProgress && { progress: firstProgress }),
+        pendingSeatChanges: pendingSeatChanges.concat(changes),
+      }));
+    }
     if (victory === undefined && presentation.length === 0)
       return reconcileMarchDraws(events, state.players);
     const finale = victory === undefined ? null : this.stageVictory(gameId, presentation);
@@ -485,7 +499,10 @@ export class SnapshotEffects {
         });
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(completed ? finale.scroll() : null);
-      if (!this.playing) this.onIdle?.();
+      if (!this.playing) {
+        useFxStore.setState({ progress: null, pendingSeatChanges: [] });
+        this.onIdle?.();
+      }
     };
     const prior = this.fxQueue;
     this.fxQueue = (overlap ? overlap.ready : prior)
@@ -596,6 +613,7 @@ export class SnapshotEffects {
     let cards: PublicCardsCue | null | undefined;
     let settlement: CitySettlementReadout | null = null;
     let keepStrike = false;
+    let upgrade = false;
     for (const chunk of backlog) {
       for (const event of chunk.events) {
         if (event.kind === "publicCards") {
@@ -610,7 +628,11 @@ export class SnapshotEffects {
           march = null;
           keepStrike = false;
         }
-        if (event.kind === "strikeResult") keepStrike = true;
+        if (event.kind === "strikeResult") {
+          keepStrike = true;
+          upgrade = event.loss?.origin === "upgrade";
+        }
+        if (event.kind === "roundOpened" && upgrade) keepStrike = false;
         if (event.kind === "marchReadout") march = event.readout;
         if (event.kind === "citySettlement") settlement = event.readout;
       }

@@ -85,6 +85,8 @@ type MarchDrawCue = NonNullable<MarchSegmentFrames["cityDraw"]>;
 
 /** 归账线索随同一次对局的演出消费跨批保存。 */
 interface ExtractCursors {
+  /** 本批各条权威事件对应的首个表现事件位置，供公开播报按原顺序交接。 */
+  cueStarts: number[];
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
   strike: CityStrike | null;
@@ -100,6 +102,7 @@ interface ExtractCursors {
 
 export function createExtractCursors(): ExtractCursors {
   return {
+    cueStarts: [],
     lastTurnStart: 0,
     strike: null,
     jinnang: null,
@@ -519,6 +522,7 @@ export function extractBatchEvents(
   pendingSellers: readonly SellerCash[] = [],
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
+  cursors.cueStarts = [];
   cursors.lastTurnStart = 0;
   let paidSkill: GameEvent | undefined;
   // 横征逐席扣款时先派发失银技能，最后一笔才是出牌席的汇总款。
@@ -684,6 +688,7 @@ export function extractBatchEvents(
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     const firstCue = events_.length;
+    cursors.cueStarts.push(firstCue);
     const previous = events[i - 1];
     const previousSettlement = cursors.citySettlement.readout;
     collectCitySettlement(cursors.citySettlement, state, ev, hasSettlementInBatch, previous);
@@ -757,6 +762,7 @@ export function extractBatchEvents(
     switch (ev.kind) {
       case "roundSkillDraftOpened":
       case "roundStarted":
+        events_.push({ kind: "roundOpened" });
         break;
       case "gameStarted":
         events_.push({ kind: "sound", event: "gameStart" });

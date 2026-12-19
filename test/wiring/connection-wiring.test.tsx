@@ -20,6 +20,7 @@ import {
   pinDice,
   placePlayer,
   setCash,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
@@ -39,11 +40,13 @@ import { setAudio } from "@app/fx/audio";
 import {
   cardImpactMs,
   CEREMONY,
+  CITY_STRIKE,
   DUEL,
   FX,
   LAG,
   MARCH,
   nextFrame,
+  PUBLIC_CARDS,
   setCatchupScale,
 } from "@app/fx/timings";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
@@ -172,15 +175,19 @@ beforeEach(() => {
   document.body.append(container);
 });
 
-function createController() {
-  return new OnlineController(loadMap(guanzhongData), "guanzhong", {
-    maxAttempts: 0,
-    socketFactory: () => {
-      const socket = new BoundarySocket();
-      sockets.push(socket);
-      return socket;
+function createController(mapId = "guanzhong") {
+  return new OnlineController(
+    loadMap(mapId === "zhongyuan" ? zhongyuanData : guanzhongData),
+    mapId,
+    {
+      maxAttempts: 0,
+      socketFactory: () => {
+        const socket = new BoundarySocket();
+        sockets.push(socket);
+        return socket;
+      },
     },
-  });
+  );
 }
 
 afterEach(async () => {
@@ -841,6 +848,7 @@ async function mountSettlement(authority: GameEngine) {
   const summary = (game = authority): Extract<ServerMsg, { type: "snapshot" }> => ({
     type: "snapshot",
     ...ROOM,
+    mapId: game.mapId,
     seatCount: game.players.length,
     seats: game.players.map((_, seat) => ({ ...ROOM.seats[0], seat })),
     ...projectSeatSummary(game, 1),
@@ -865,6 +873,111 @@ async function mountSettlement(authority: GameEngine) {
   };
   return { socket, sounds, summary, deliver, clock: connectionClock };
 }
+
+it.each(["合批", "跨批切页", "减动", "追平"])(
+  "第 41、42 回合火烧颍川与洛阳，%s题头与播报逐次揭晓，末笔才交魏摸牌",
+  async (mode) => {
+    controller = createController("zhongyuan");
+    setController(controller);
+    if (mode === "减动") device().prefersReducedMotion = "reduce";
+    const { board, catalog } = loadMap(zhongyuanData);
+    const game = new GameEngine(board, catalog, createDice(180), {
+      mapId: "zhongyuan",
+      seed: 180,
+      seats: ["魏", "秦", "衮", "宋", "益", "雍"].map((guohao) => ({
+        name: guohao,
+        guohao,
+        isBot: false,
+      })),
+      targetNetWorth: 30000,
+      startingCash: 10000,
+      startingTreasures: 0,
+    });
+    game.beginCapitalSelection();
+    while (game.phase === "Setup")
+      game.pickCapital(game.currentSetupPlayerIndex, game.offeredCapitals[0]);
+    for (let i = 0; i < 40; i++) {
+      game.endTurn();
+      if (game.pendingRoundSkillDraft !== null) answerRoundSkillDraft(game);
+    }
+    expect([game.round, game.turnNumber, game.activeIndex]).toEqual([7, 41, 4]);
+    grantProperty(game, 1, "prop-luoyang", 1);
+    for (const seat of game.players.keys()) {
+      giveJinnang(game, seat, seat >= 4 ? ["火烧连营"] : []);
+      setCash(game, seat, 10000);
+    }
+    setJinnangPiles(game, Array(12).fill("急行令"), []);
+    armPhase(game, { turnPhase: "AwaitingJinnang" });
+    const { deliver, clock, sounds } = await mountSettlement(game);
+    const cast = (tile: number) => {
+      const card = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
+      expect(game.submitCommand(card)).toBeUndefined();
+      const events = [...game.gameEvents];
+      expect(game.submitCommand({ ...card, targets: [tile] })).toBeUndefined();
+      events.push(...game.gameEvents);
+      beginGameEventBatch(game);
+      game.endTurn();
+      return events.concat(game.gameEvents);
+    };
+    if (mode === "跨批切页") {
+      await deliver(cast(3));
+      await click(TESTIDS.jinnangToggle);
+      await deliver(cast(0));
+      await click(TESTIDS.pileBroadcast);
+    } else {
+      setSnapPin(mode === "追平");
+      try {
+        await deliver([...cast(3), ...cast(0)]);
+      } finally {
+        setSnapPin(false);
+      }
+    }
+    const current = () => container.querySelector("[data-broadcast-turn]")!;
+    const instant = mode === "减动" || mode === "追平";
+    for (const [turn, seat, city] of [
+      [41, 4, "颍川"],
+      [42, 5, "洛阳"],
+    ] as const) {
+      if (instant) {
+        const history = container.querySelector(`[data-broadcast-turn="${turn}"]`)!;
+        expect(history.textContent).toContain(city);
+        expect(history.textContent).toContain("+45 两");
+        continue;
+      }
+      for (const ms of [
+        CITY_STRIKE.source(false),
+        CITY_STRIKE.card(false),
+        CITY_STRIKE.line(false),
+      ])
+        await clock.advance(ms);
+      const hit = useFxStore.getState().strike.frame!;
+      expect(hit.stage).toBe("defense");
+      expect(hit.strike.fireSource?.cityName).toBe(city);
+      expect(hit.group?.cities.map(({ loss }) => loss.defenseLoss)).toEqual([3, 3, 3]);
+      expect(control(TESTIDS.topbarOverview).textContent).toContain(game.players[seat].guohao);
+      expect(control(TESTIDS.seatLocate(seat)).getAttribute("aria-current")).toBe("true");
+      expect(current().getAttribute("data-broadcast-turn")).toBe(String(turn));
+      expect(current().textContent).toContain(city);
+      expect(current().textContent).not.toContain("+45 两");
+      expect(control(TESTIDS.seatCash(seat)).textContent).toBe("10000");
+      expect(control(TESTIDS.seatAttr(0, "hand")).textContent).toBe("0");
+      await clock.advance(CITY_STRIKE.breachMs);
+      expect(container.querySelector(`[data-broadcast-turn="${turn}"]`)!.textContent).toContain(
+        "+45 两",
+      );
+    }
+    expect(current().getAttribute("data-broadcast-turn")).toBe("43");
+    for (const seat of [4, 5]) {
+      expect(game.players[seat].cash).toBe(10045);
+      expect(control(TESTIDS.seatLocate(seat)).getAttribute("aria-label")).toContain(
+        "现金 10045 两",
+      );
+    }
+    expect(current().textContent).toContain("摸锦囊");
+    expect(control(TESTIDS.seatAttr(0, "hand")).textContent).toBe("1");
+    expect(sounds.filter((sound) => sound === "cityHit")).toHaveLength(instant ? 0 : 2);
+  },
+);
 
 it.each([0, 1])("查阅首张识破时整窗随同批到达，根据本席实扣位置 %i 恢复详情", async (handIndex) => {
   const authority = playingAuthority(2, ["甲", "乙"]);
@@ -1457,6 +1570,10 @@ it.each(["fair", "premium"] as const)(
     );
     await clock.advance(1);
     expect(cash()).toBe(mode === "fair" ? "4272" : "4354");
+    if (mode === "fair") {
+      expect(useFxStore.getState().strike.frame?.stage).not.toBe("upgrade");
+      expect(sounds.filter((sound) => sound === "upgrade")).toHaveLength(1);
+    }
     expect(control(TESTIDS.seatSelf).textContent).toContain(mode === "fair" ? "+72 两" : "+54 两");
     expect(payments()).toEqual(["cashTransfer", "coin"]);
   },
@@ -1547,15 +1664,15 @@ it.each([
       container.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button'),
     ).filter((entry) => entry.textContent.includes("横征暴敛"));
   if (mode === "合批展开中笔") {
-    const middle = rows()[1];
-    await act(async () => middle.click());
-    expect(balances()).toEqual([4120, 4080, 10]);
-    expect(payments()).toHaveLength(2);
+    expect(rows()).toHaveLength(1);
     await clock.advance(1);
     await arrive();
+    expect(rows()).toHaveLength(2);
+    await act(async () => rows()[0].click());
     expect(balances()).toEqual([4150, 4060, 0]);
     expect(payments()).toHaveLength(5);
-    await clock.advance(600);
+    await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
+    await clock.advance(cardImpactMs(false));
     await arrive();
     expect(balances()).toEqual([4170, 4040, 0]);
     expect(heard()).toHaveLength(2);
@@ -1605,7 +1722,7 @@ it.each([
   expect(heard()).toHaveLength(2);
 });
 
-it.each(["旁观", "已开战报", "旁观后续横征", "交割中展开后续横征", "访客查阅", "减少动态效果"])(
+it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征", "访客查阅", "减少动态效果"])(
   "坐地起价的卖家实收、交割摘要和交接声同步揭晓（%s）",
   async (mode) => {
     if (mode === "减少动态效果") device().prefersReducedMotion = "reduce";
@@ -1613,7 +1730,7 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割中展开后续�
     const seller = 0;
     const viewer = 1;
     const inspecting = mode === "访客查阅";
-    const levy = inspecting || mode === "旁观后续横征" || mode === "交割中展开后续横征";
+    const levy = inspecting || mode === "旁观后续横征" || mode === "交割后展开横征";
     const buyer = inspecting ? viewer : 2;
     const collector = buyer + 1;
     if (levy) {
@@ -1677,15 +1794,15 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割中展开后续�
       expect(report()).toContain("价款 200");
       return;
     }
-    if (mode === "交割中展开后续横征") {
+    if (mode === "交割后展开横征") {
       const history = container.querySelector('[aria-label="最近回合播报"]')!;
+      expect(history.textContent).not.toContain("横征暴敛");
+      await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+      expect(sale()).toMatchObject(after);
       const row = [...history.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
         (button) => button.textContent.includes("横征暴敛"),
       )!;
       await act(async () => row.click());
-      expect(coin.isConnected).toBe(true);
-      expect(sale()).toMatchObject({ cash: "10", announced: false, sounds: 0 });
-      await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
       expect(sale()).toMatchObject({ cash: "190", announced: true, sounds: 1 });
       await clock.advance(cardImpactMs(false));
       expect(useFxStore.getState().cashFlies).toHaveLength(0);

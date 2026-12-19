@@ -22,13 +22,34 @@ import {
 } from "./city-settlement";
 import { explorationAt, treasureExplorationOf, treasureTransfers } from "./event-extract";
 import type {
+  ActionProgress,
   MarchArrival,
   MarchCityDraw,
+  PresentationEvent,
+  SeatChange,
   TreasureDelivery,
   TreasureExplorationEvent,
 } from "./presentation";
 
 type GroupKind = "opening" | "turn" | "roundStart" | "roundEnd";
+
+interface BroadcastPlayback {
+  cues: PresentationEvent[];
+  starts: readonly number[];
+  changes: SeatChange[];
+}
+
+const revealCues = new Set<PresentationEvent["kind"]>([
+  "publicCards",
+  "diceRolled",
+  "tokenMoved",
+  "strikeResult",
+  "duelSigns",
+  "cashDelta",
+  "supplyRain",
+  "bankruptCeremony",
+  "treasureExploration",
+]);
 
 export interface BroadcastGroup {
   readonly id: string;
@@ -82,6 +103,19 @@ export interface BroadcastAction {
   readonly duel: ResolvedDuel | null;
 }
 
+/** 整批已收录，右栏只列队列已开始播放的行动。实扣与到账仍按各自回执分拍揭晓。 */
+export function visibleBroadcast(
+  groups: readonly BroadcastGroup[],
+  progress: ActionProgress | null,
+) {
+  if (!progress) return groups;
+  return groups.flatMap((group) => {
+    const actions = group.actions.filter((action) => action.id <= progress.actionId);
+    if (!actions.length) return [];
+    return actions.length === group.actions.length ? group : { ...group, actions };
+  });
+}
+
 /** 战报的一行有时同时交代扣防、攻陷和接手人，等该行涉及的城都揭晓。
  * 后续分奖简报可没有新的公开事件，沿同一行动等到实际归账。 */
 export function visibleWarReport(
@@ -89,7 +123,23 @@ export function visibleWarReport(
   log: SeatSnapshot["log"],
   groups: readonly BroadcastGroup[],
   playback: StrikePlayback,
+  progress: ActionProgress | null,
 ) {
+  if (progress) {
+    // 战报可在演出中保持打开。同行结论可能晚于首个公开事件，由下方逐城、逐笔控制。
+    const action = groups
+      .flatMap((group) => group.actions)
+      .find((row) => row.id === progress.actionId);
+    const through = action ? Math.max(progress.seq, action.lastSeq) : progress.seq;
+    entries = entries.filter(({ offset }) => {
+      const { round, turn, broadcast } = log[offset];
+      return (
+        round <= progress.round &&
+        turn <= progress.turn &&
+        (!broadcast || broadcast[0].seq <= through)
+      );
+    });
+  }
   if (!playback.pending.length) return entries;
   const hidden = new Set<number>();
   const revealedCities = new Set<number>();
@@ -277,6 +327,7 @@ class BroadcastWindow {
     events: readonly GameEvent[],
     results: readonly StrikeResult[] = [],
     records?: readonly BroadcastRecord[],
+    playback?: BroadcastPlayback,
   ): void {
     const { trades } = treasureTransfers(events);
     let nextResult = 0;
@@ -351,6 +402,38 @@ class BroadcastWindow {
           ...(exploration !== null && { exploration }),
           ...(duel !== null && { duel }),
         });
+      }
+      if (playback) {
+        const { cues, starts, changes } = playback;
+        const hand =
+          event.kind === "jinnangDrawn" && event.reason === "turnStart"
+            ? event.count
+            : event.kind === "jinnangAnnounced" && !event.reaction
+              ? -1
+              : 0;
+        const cash = event.kind === "cashChanged" && event.reason === "skill" ? event.delta : 0;
+        if (hand || cash)
+          changes.push({ seq: this.seq, seat: eventSeat(state.players, event), hand, cash });
+        const end = i + 1 === starts.length ? cues.length : starts[i + 1];
+        for (let j = starts[i]; j < end; j++) {
+          const cue = cues[j];
+          if (!revealCues.has(cue.kind)) continue;
+          const action = this.action;
+          cue.progress = {
+            gameId: state.gameId,
+            round: event.round,
+            turn: event.turn,
+            seat:
+              cue.kind === "strikeResult"
+                ? cue.strike.seat
+                : action
+                  ? action.source.seat
+                  : event.seat,
+            seq: this.seq,
+            actionId: action === null ? this.seq : action.id,
+            marching: action?.source.kind === "march",
+          };
+        }
       }
       if (event.kind === "duelResolved") this.closeAction();
     }
@@ -645,12 +728,13 @@ export class RecentBroadcast {
     state: SeatPresentationState,
     events: readonly GameEvent[],
     results: readonly StrikeResult[] = [],
+    playback?: BroadcastPlayback,
   ): void {
     if (this.gameId !== state.gameId) {
       this.gameId = state.gameId;
       this.window = new BroadcastWindow();
     }
-    this.window.fold(state, events, results);
+    this.window.fold(state, events, results, undefined, playback);
     this.window.trim();
     this.store.setState(this.window.groups, true);
   }

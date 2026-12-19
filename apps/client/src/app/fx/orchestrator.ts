@@ -47,6 +47,8 @@ export function dismissInFlightPresentation(snap?: {
 }): void {
   useFxStore.getState().bankruptcyExit?.finish();
   useFxStore.setState({
+    progress: null,
+    pendingSeatChanges: [],
     overlayActive: false,
     marchReadout: null,
     marchArrival: null,
@@ -210,11 +212,21 @@ export async function present(
       if (supply) await supply;
       if (!strikeCurrent()) continue;
     }
-    // 掷骰接在识破后时，读完终判才收牌。已吸附的行军直接让出旧牌面。
-    if (ev.kind === "diceRolled" && !(ev.march && alignedMarchTurns?.has(ev.march.turn))) {
+    // 读牌停顿归上一张。到真正亮牌、起步或命中的这一拍，才让题头和播报接手。
+    if (ev.kind === "publicCards" && forVictory) continue;
+    if (ev.kind === "duelSigns" && ev.forVictory !== undefined && !forVictory) continue;
+    if (
+      ev.kind === "publicCards" ||
+      ev.kind === "duelSigns" ||
+      (ev.kind === "diceRolled" && !(ev.march && alignedMarchTurns?.has(ev.march.turn)))
+    ) {
       const cardBeat = waitForCardBeat();
       if (cardBeat !== undefined) await cardBeat;
       if (!canPlay()) break;
+    }
+    if (ev.progress) {
+      const current = useFxStore.getState().progress;
+      if (!current || ev.progress.seq > current.seq) useFxStore.setState({ progress: ev.progress });
     }
     if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
     if (
@@ -236,6 +248,12 @@ export async function present(
       }
     }
     switch (ev.kind) {
+      case "roundOpened": {
+        const { strike } = useFxStore.getState();
+        if (strike.frame?.stage === "upgrade")
+          useFxStore.setState({ strike: { ...strike, frame: null } });
+        break;
+      }
       case "cityIncome":
         if (ev.complete && strikeCurrent()) {
           sink.settleIncome(ev);
@@ -468,9 +486,6 @@ export async function present(
         break;
       }
       case "publicCards": {
-        if (forVictory) break;
-        const cardBeat = waitForCardBeat();
-        if (cardBeat !== undefined) await cardBeat;
         if (
           !canPlay() ||
           local?.aborted ||
@@ -630,10 +645,6 @@ export async function present(
         // 拼点签面(#637,ADR-0030):全屏多签演出整场,await 到收口——串行编排
         // 签面收场后才推进后续账目并补发本批暂存的演出。
         // 决胜平局已开新窗时，上一轮加点由签下回执交代，新窗无需等待亮牌尾段。
-        if (ev.forVictory !== undefined && !forVictory) break;
-        const cardBeat = waitForCardBeat();
-        if (cardBeat !== undefined) await cardBeat;
-        if (!canPlay()) break;
         useFxStore.getState().setOverlayActive(true);
         try {
           await sink.showDuelSigns(ev);

@@ -10,6 +10,7 @@ import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { cardImpactMs, CITY_STRIKE, FX, MARCH, PUBLIC_CARDS } from "./timings";
 import type { CitySettlementReadout } from "./city-settlement";
 import type {
+  ActionProgress,
   BankruptcyExitEvent,
   CapitalSupply,
   DuelSignsEvent,
@@ -17,6 +18,7 @@ import type {
   MarchReadout,
   MarchTrail,
   PassiveSkillCue,
+  SeatChange,
   SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
@@ -194,6 +196,8 @@ let handDrawGeneration = 0;
 type AlignedPayment = CityIncome | StrikeGroup | StrikeLoss | "cashTransfer";
 
 interface FxState {
+  progress: ActionProgress | null;
+  pendingSeatChanges: readonly SeatChange[];
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   resetCashBaseline(): void;
@@ -322,6 +326,8 @@ export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): num
 
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
+    progress: null,
+    pendingSeatChanges: [],
     cashBaselineId: 0,
     resetCashBaseline() {
       set({ cashBaselineId: nextId++ });
@@ -890,6 +896,8 @@ export const useFxStore = create<FxState>()(
       citySettlementTimer = undefined;
       set({
         cashBaselineId: 0,
+        progress: null,
+        pendingSeatChanges: [],
         coinRains: [],
         seals: [],
         strike: { pending: [], frame: null },

@@ -400,10 +400,28 @@ function GameScreenLive({
       : entries;
   }, [snapshot.log, snapshot.logCount, winnerPending]);
   const playback = useFxStore((s) => s.strike);
+  const progress = useFxStore((s) => s.progress);
+  const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
+  // 权威手牌和决策始终取最新副本。席位格与读屏只提前交还需要即时操作的本席。
+  const railPlayers = useMemo(() => {
+    if (!progress || !pendingSeatChanges.length) return warlords;
+    return warlords.map((player, seat) => {
+      if (seat === selfSeat && (pendingDraws > 0 || (decisionPoint !== null && !autopilotOn)))
+        return player;
+      let { jinnangHandCount, cash } = player;
+      for (const change of pendingSeatChanges) {
+        if (change.seq <= progress.seq || change.seat !== seat) continue;
+        // 同席额外回合已交还旧摸牌，仍在途的行军会话只扣下一段未揭晓的牌。
+        if (!progress.marching || progress.seat !== seat) jinnangHandCount -= change.hand;
+        cash -= change.cash;
+      }
+      return { ...player, jinnangHandCount, cash };
+    });
+  }, [progress, pendingSeatChanges, warlords, selfSeat, decisionPoint, autopilotOn, pendingDraws]);
   const groups = useStore(controller.broadcasts);
   const warReport = useMemo(
-    () => visibleWarReport(reportEntries, snapshot.log, groups, playback),
-    [reportEntries, snapshot.log, groups, playback],
+    () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress),
+    [reportEntries, snapshot.log, groups, playback, progress],
   );
   const [warReadOffset, setWarReadOffset] = useState(-1);
   const warUnread = useMemo(() => {
@@ -1070,7 +1088,7 @@ function GameScreenLive({
     (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll");
   const resourceVisible = resourceTab !== "broadcast" && !resourcePanelsHidden && !preparing;
   const resourceMarch = resourceVisible && showMarch;
-  const rolling = snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
+  const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
   // 已确认的本席回到原资源页，等待其余席选定的回执仍留在上沿。
   const showRoundWait =
@@ -1078,6 +1096,7 @@ function GameScreenLive({
     seatView.roundSkillDraft !== null &&
     seatView.roundSkillDraft.confirmedSkillId !== null;
   const waitingForTrade =
+    (!progress || (progress.marching && progress.turn === snapshot.turnNumber)) &&
     waitingCity !== null &&
     visitor !== null &&
     landing !== null &&
@@ -1128,6 +1147,7 @@ function GameScreenLive({
       );
     }
     if (liveMarch) return <MarchPanel snapshot={snapshot} board={board} />;
+    if (progress !== null && !showRoundWait) return null;
     if (rolling)
       return (
         <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />
@@ -1151,7 +1171,17 @@ function GameScreenLive({
         ? null
         : selfSeat
       : snapshot.decisionOwner;
-  const activeSeat = snapshot.phase === "Playing" ? decisionSeat : null;
+  const presenting =
+    progress !== null &&
+    liveWindow === undefined &&
+    !waitingForTrade &&
+    (decisionPoint === null || autopilotOn);
+  const activeSeat = presenting
+    ? progress.seat
+    : snapshot.phase === "Playing"
+      ? decisionSeat
+      : null;
+  const visibleRound = presenting ? progress.round : snapshot.round;
   const actingSeat = opening === null ? activeSeat : opening.activeSeat;
   const headingSeat = visibleLocatedSeat ?? actingSeat ?? selfSeat;
   const headingPlayer = tokenBoard.seats[headingSeat];
@@ -1196,9 +1226,9 @@ function GameScreenLive({
       />
       <div className="game-layout" inert={connectionBlocked}>
         <SeatRail
-          round={roundInHeading ? null : snapshot.round}
+          round={roundInHeading ? null : visibleRound}
           onRoundInHeadingChange={setRoundInHeading}
-          warlords={warlords}
+          warlords={railPlayers}
           selfSeat={selfSeat}
           activeSeat={actingSeat}
           winner={snapshot.isOver && !winnerPending ? snapshot.winner : null}
@@ -1292,7 +1322,7 @@ function GameScreenLive({
         <MatchPanel
           heading={
             <MatchHeading
-              round={roundInHeading ? snapshot.round : null}
+              round={roundInHeading ? visibleRound : null}
               player={headingPlayer}
               decisionPlayer={headingDecision}
               location={headingLocation}

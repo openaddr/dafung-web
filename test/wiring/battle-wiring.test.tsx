@@ -567,7 +567,7 @@ it.each(["首城", "后城"])("连续投石只对齐快查的%s，另一城保�
 });
 
 it.each(["首击前", "首笔飞钱中"])(
-  "中间隔着另城投石，%s展开同城第二击同时对齐其前击，旧任务不能回滚城匾",
+  "中间隔着另城投石，%s展开当前一击后快查同城，旧任务不能回滚城匾",
   async (stage) => {
     const engine = seedPlayingEngine();
     applyPlant(engine, { kind: "armPhase", activeIndex: 1 });
@@ -597,16 +597,19 @@ it.each(["首击前", "首笔飞钱中"])(
     const flying = stage === "首笔飞钱中";
     if (flying) for (const ms of beats) await clock.advance(ms);
     const oldFlight = flying ? useFxStore.getState().cashFlies[0].onArrival : undefined;
-    const row = [
+    const rows = [
       ...el.querySelectorAll<HTMLButtonElement>(
         '[aria-label="最近回合播报"] button[aria-expanded]',
       ),
-    ].find((button) => button.textContent.includes("投石"))!;
-    await act(async () => row.click());
+    ].filter((button) => button.textContent.includes("投石"));
+    expect(rows).toHaveLength(1);
+    await act(async () => rows[0].click());
     expect(useFxStore.getState().cashFlies).toHaveLength(0);
     if (flying) await act(async () => oldFlight!());
     const defense = (tile: number) =>
       el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description");
+    expect(defense(same.index)).toContain("防御 37／40");
+    await act(async () => click(el.querySelector(TESTIDS.city(same.index))!));
     expect(defense(same.index)).toContain("防御 34／40");
     expect(defense(other.index)).toContain("防御 40／40");
     expect(q(el, TESTIDS.seatCash(1))!.textContent).toBe(String(shown));
@@ -1201,18 +1204,29 @@ it.each(["第一张", "第二张"])(
     ];
     const sounds = recordAudio();
     await act(async () => controller.play(...chain, ...chain));
-    const [second, first] = Array.from(
-      el.querySelectorAll('[aria-label="最近回合播报"] button[aria-expanded]'),
-    ).filter((entry) => entry.textContent?.includes("兵粮寸断"));
-    const [opened, other] = choice === "第一张" ? [first, second] : [second, first];
+    const rows = () =>
+      Array.from(el.querySelectorAll('[aria-label="最近回合播报"] button[aria-expanded]')).filter(
+        (entry) => entry.textContent?.includes("兵粮寸断"),
+      );
+    expect(rows()).toHaveLength(1);
+    const first = rows()[0];
+    if (choice === "第二张") {
+      await clock.advance(PUBLIC_CARDS.enterMs);
+      await clock.advance(PUBLIC_CARDS.enterMs);
+      await clock.advance(PUBLIC_CARDS.readMs);
+      expect(first.textContent).toContain("原计落空");
+      expect(rows()).toHaveLength(2);
+    }
+    const opened = rows()[0];
     expect(opened.textContent).not.toMatch(/失效|作废|落空/);
     click(opened);
     await settle();
     expect(opened.textContent).toContain("原计落空");
-    expect(other.textContent).not.toMatch(/失效|作废|落空/);
+    if (choice === "第一张") expect(rows()[0].textContent).not.toMatch(/失效|作废|落空/);
     await clock.advance(PUBLIC_CARDS.enterMs);
     await clock.advance(PUBLIC_CARDS.enterMs);
-    expect(other.textContent).toContain("原计落空");
+    expect(rows()).toHaveLength(2);
+    expect(rows().every((row) => row.textContent?.includes("原计落空"))).toBe(true);
     await clock.advance(PUBLIC_CARDS.readMs);
     expect(sounds.filter((event) => event === "jinnangCountered")).toHaveLength(1);
   },

@@ -8,7 +8,7 @@ import {
 import { useGameStore } from "@app/store/gameStore";
 import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
 import { hasMarchTurn, pendingMarchDraws } from "@app/fx/useMarch";
-import { visibleStrikeAction } from "@app/fx/recent-broadcast";
+import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { inspectedPayments } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import type { CitySettlementRow } from "@app/fx/city-settlement";
@@ -358,11 +358,12 @@ export function RecentBroadcastPanel({
   onLayout: () => void;
 }) {
   const groups = useStore(store);
+  const progress = useFxStore((s) => s.progress);
   const sections = useMemo(
-    () => turnSections(groups.concat(history.groups)),
-    [groups, history.groups],
+    () => turnSections(visibleBroadcast(groups.concat(history.groups), progress)),
+    [groups, history.groups, progress],
   );
-  const current = useGameStore((state) => state.snapshot?.turnNumber);
+  const current = useGameStore((state) => (progress ? progress.turn : state.snapshot?.turnNumber));
   const gameId = useGameStore((state) => state.snapshot?.gameId);
   const strike = useFxStore((s) => s.strike);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
@@ -374,6 +375,7 @@ export function RecentBroadcastPanel({
   const step = useFxStore((s) => s.explorationStep);
   useLayoutEffect(onLayout, [
     groups,
+    progress,
     history.groups,
     expandedAction,
     onLayout,
