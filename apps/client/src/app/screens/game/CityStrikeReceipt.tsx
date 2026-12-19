@@ -6,7 +6,11 @@ import { cityPlacement } from "@app/fx/city-placement";
 import type { StrikeFrame } from "@app/fx/city-strike";
 
 function fireReceipt({ loss, group }: StrikeFrame) {
-  return loss?.origin === "fireWall" || (group !== undefined && loss?.origin === "burning");
+  return (
+    loss?.origin === "fireBlast" ||
+    loss?.origin === "fireWall" ||
+    (group !== undefined && loss?.origin === "burning")
+  );
 }
 
 /** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */

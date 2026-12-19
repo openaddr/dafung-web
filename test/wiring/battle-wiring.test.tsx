@@ -418,6 +418,47 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   expect(cash()).toBe(paid);
 });
 
+it("八席火攻确认即亮来源，护盾全挡仍交代未扣防与零实收", async () => {
+  const engine = seedPlayingEngine([
+    SEATS[0],
+    ...Array.from({ length: 7 }, (_, i) => ({ name: `座 ${i + 2}`, isBot: true })),
+  ]);
+  const { index, propertyId } = engine.board.at(engine.players[1].capitalIndex);
+  applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  applyPlant(engine, { kind: "setDefense", seat: 1, propertyId, defense: 18 });
+  applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["布防", "布防", "识破诡计"] });
+  const shield = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  for (let i = 0; i < 2; i++) {
+    engine.submitCommand(shield);
+    engine.submitCommand({ ...shield, targets: [index] });
+  }
+  applyPlant(engine, { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  applyPlant(engine, { kind: "placePlayer", seat: 0, position: engine.board.at(index - 2).index });
+  engine.gainSkill(0, "huogong");
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  click(q(el, TESTIDS.pileSkills)!);
+  click(q(el, TESTIDS.skillCard("huogong"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(el.querySelector(TESTIDS.city(index))!);
+  const panel = el.querySelector('aside[aria-label="对局操作"]')!;
+  expect(panel.textContent).toContain("防御 18 · 护盾 12");
+  await act(async () =>
+    controller.play({ type: "useSkill", skillId: "huogong", targets: [index] }),
+  );
+  expect(engine.pendingReaction).toBeNull();
+  expect(useFxStore.getState().strike.frame?.stage).toBe("source");
+  await clock.advance(CITY_STRIKE.source(false));
+  await clock.advance(CITY_STRIKE.card(false));
+  await clock.advance(CITY_STRIKE.line(false));
+  const receipt = panel.querySelector('.strike-receipt[role="status"]')!.textContent;
+  expect(receipt).toContain("盾 12→2 防 18 不变");
+  expect(receipt).toContain("实收 0 两");
+  expect(q(document, TESTIDS.cashFly(0))).toBeNull();
+});
+
 it.each([
   { cash: 101, remaining: 51, loss: "−50 两", reward: "+55 两" },
   { cash: 1, remaining: 1, loss: "失银 0 两", reward: "+5 两" },

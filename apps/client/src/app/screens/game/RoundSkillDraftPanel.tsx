@@ -74,7 +74,7 @@ export function RoundSkillDraftPanel({
       aria-label="选择技能"
       hidden={peek.hidden}
     >
-      <ScrollArea className="round-skill-draft-body">
+      <ScrollArea className="round-skill-draft-body" role="group" aria-label="新技能">
         <div ref={body} className="round-skill-draft-copy">
           {status !== null && (
             <div role="status" aria-label="事件播报">

@@ -1,5 +1,5 @@
 // 组件收口：技能牌复用 SkillCardButton，查阅弹窗和返回钮走现成底件。
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { SkillCardButton } from "@app/components/card/SkillCardButton";
@@ -58,8 +58,9 @@ function activeSkillOffer(
 
 export function SkillReading({
   selected = false,
+  children,
   ...details
-}: SkillCardDetailsProps & { selected?: boolean }) {
+}: SkillCardDetailsProps & { selected?: boolean; children: ReactNode }) {
   const reading = useRef<HTMLDivElement>(null);
   const name = details.skill.name;
   useLayoutEffect(() => {
@@ -76,6 +77,7 @@ export function SkillReading({
       tabIndex={0}
     >
       <SkillCardDetails {...details} />
+      {children}
     </div>
   );
 }
@@ -200,8 +202,7 @@ export function SkillResourcePanel({
           })}
         </div>
         {reading !== undefined && (
-          <>
-            <SkillReading {...reading.card} unavailableReason={reading.offer?.unavailableReason} />
+          <SkillReading {...reading.card} unavailableReason={reading.offer?.unavailableReason}>
             <Button
               ref={backButton}
               type="button"
@@ -211,7 +212,7 @@ export function SkillResourcePanel({
             >
               返回技能
             </Button>
-          </>
+          </SkillReading>
         )}
       </section>
       {inspection !== null && inspected !== undefined && (

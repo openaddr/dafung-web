@@ -440,6 +440,7 @@ function StrikeValues({
       </span>
     );
   // 退盾和扣防分拍。全被护盾吸收时保留当时的防御值。
+  const singleAttack = loss.origin === "jinnang" || loss.origin === "fireBlast";
   const defense = stage !== "shield" && (loss.defenseLoss > 0 || loss.shieldLoss === 0);
   return (
     <>
@@ -448,8 +449,8 @@ function StrikeValues({
           盾 {loss.beforeShield}→{loss.shield}{" "}
         </span>
       )}
-      {loss.origin === "jinnang" && loss.shieldLoss === 0 && <span>盾 {loss.shield} · </span>}
-      {!defense && (fire || loss.origin === "jinnang") && (
+      {singleAttack && loss.shieldLoss === 0 && <span>盾 {loss.shield} · </span>}
+      {!defense && (fire || singleAttack) && (
         <span>
           防 {loss.beforeDefense}
           {loss.defenseLoss === 0 && " 不变"}
@@ -512,6 +513,9 @@ function StrikeFacts({
         </span>
       )}
       <StrikeValues loss={loss} stage={stage} grouped={grouped} />
+      {loss.origin === "fireBlast" &&
+        loss.burning &&
+        (stage !== "shield" || loss.defenseLoss === 0) && <span> · 燃烧</span>}
       {groupStage === "paid" &&
         loss.impact === "hit" &&
         loss.rewards.map(({ seat, amount }) => (
@@ -604,6 +608,9 @@ function StrikeReceipt({ table }: { table: PublicCardTable | null }) {
             ` · ${strike.cityName}`
           )}
         </span>
+        {loss.origin === "fireBlast" && loss.rewards.length === 0 && (
+          <span>实收 {formatMoney(0)}</span>
+        )}
         {stage === "paid" && <StrikeRewards rewards={group ? group.rewards : loss.rewards} />}
       </div>
       {cities.map((city) => (

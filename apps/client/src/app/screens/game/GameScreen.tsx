@@ -1052,7 +1052,7 @@ function GameScreenLive({
         </CityQuickLookBack>
       );
     }
-    if (jinnangAction === null) return null;
+    if (jinnangAction === null || jinnangAction.skillCard !== undefined) return null;
     const detail = jinnangAction.targetCard === undefined ? jinnangAction.detail : undefined;
     const { readingCardId } = jinnangAction;
     if (readingCardId === undefined && detail === undefined) return null;
@@ -1697,7 +1697,9 @@ function GameScreenLive({
                       snapshot.round,
                     )}
                     selected
-                  />
+                  >
+                    <ActionReading detail={jinnangAction.detail} scope={jinnangAction.scope} />
+                  </SkillReading>
                 )}
               </Tabs.Panel>
             )}
