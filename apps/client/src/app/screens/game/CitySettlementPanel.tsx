@@ -178,19 +178,25 @@ function BankruptcyReceipt({
   );
 }
 
-function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
+export function RoundIncome({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
   const income = new Map<number, number>();
   for (const { seat, amount } of round.cash) income.set(seat, (income.get(seat) ?? 0) + amount);
   return (
+    <span className="city-settlement-income">
+      {Array.from(income, ([seat, amount]) => (
+        <span key={seat} className="whitespace-nowrap">
+          {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
+  return (
     <div>
       <p>守城收益</p>
-      <ul className="broadcast-facts city-settlement-income">
-        {Array.from(income, ([seat, amount]) => (
-          <li key={seat}>
-            {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
-          </li>
-        ))}
-      </ul>
+      <RoundIncome round={round} board={board} />
       <ul className="broadcast-facts" aria-label="逐城收益">
         {round.cash.map(({ seat, tileIndex, amount }) => (
           <li key={tileIndex}>

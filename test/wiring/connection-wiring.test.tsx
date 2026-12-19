@@ -1269,7 +1269,7 @@ it.each(["reduce", "no-preference", "snap"])(
     expect(controller.seatView.snapshot.players[0].cash).toBe(10108);
     expect(balances()).toEqual([10000, 10000, 10000]);
     expect(control(TESTIDS.seatRail).textContent).not.toContain("+108");
-    expect(container.textContent).not.toContain("席守城收益");
+    expect(container.textContent).not.toContain("守城收益");
     expect(coins()).toHaveLength(0);
     await click(TESTIDS.jinnangToggle);
     await deliver(incomes.slice(2));
@@ -1293,6 +1293,8 @@ it.each(["reduce", "no-preference", "snap"])(
       container.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button'),
     ).find((entry) => entry.textContent.includes("第 1 轮结算"));
     if (!row) throw new Error("未收到首轮守城收益");
+    expect(row.textContent).toContain("+108 两");
+    expect(row.textContent).toContain("+90 两");
     act(() => row.click());
     const detail = document.getElementById(row.getAttribute("aria-controls")!);
     expect(detail?.textContent).toContain("+108 两");
@@ -1314,6 +1316,57 @@ async function deliverRoundDraft(authority: GameEngine, events: GameEvent[]) {
   );
   return draft;
 }
+
+it("跨环到满级己城后下一席也掷六，两笔掷金分别归入各自的行军", async () => {
+  const game = playingAuthority(49, ["甲", "乙", "丙", "丁", "戊", "己"]);
+  const owner = game.activeIndex;
+  const next = (owner + 1) % game.players.length;
+  game.gainSkill(owner, "zhijin");
+  for (const seat of game.players.keys()) giveJinnang(game, seat, []);
+  grantProperty(game, owner, "prop-xianyang", 4);
+  placePlayer(game, owner, 19);
+  placePlayer(game, next, 5);
+  pinDice(game, "march", [6, 6]);
+  armPhase(game, { turnPhase: "Roll" });
+  const { deliver } = await mountSettlement(game);
+  const events: GameEvent[] = [];
+  for (const seat of [owner, next]) {
+    expect(game.activeIndex).toBe(seat);
+    expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    events.push(...game.gameEvents);
+  }
+  setSnapPin(true);
+  try {
+    await deliver(events);
+  } finally {
+    setSnapPin(false);
+  }
+  const turn = (n: number) => container.querySelector(`[data-broadcast-turn="${n}"]`)!.textContent;
+  expect(turn(1)).toContain("满级己城");
+  expect(turn(1)).toContain("摸 1 张锦囊");
+  expect(turn(1)).toContain("宋掷 6 · 宋掷金 +20 两");
+  expect(turn(2)).toContain("青掷 6 · 宋掷金 +20 两");
+});
+
+it("六席跨轮等待选技时上轮末席已收尾，收齐后仅新轮首席标为当前回合", async () => {
+  const game = playingAuthority(7, ["甲", "乙", "丙", "丁", "戊", "己"]);
+  for (let i = 0; i < 5; i++) game.endTurn();
+  const { deliver } = await mountSettlement(game);
+  const history = () => container.querySelector('[aria-label="最近回合播报"]')!;
+  expect(history().textContent).toContain("当前回合");
+  beginGameEventBatch(game);
+  game.endTurn();
+  await deliverRoundDraft(game, game.gameEvents);
+  await click(TESTIDS.modalMinimize);
+  expect(history().textContent).not.toContain("当前回合");
+  expect(history().textContent).toContain("第 1 轮");
+  expect(control(TESTIDS.waitingBar).textContent).toContain("第 2 轮");
+  await deliver(answerRoundSkillDraft(game));
+  expect(history().querySelector('[data-broadcast-turn="7"]')!.textContent).toContain("当前回合");
+  expect(history().querySelector('[data-broadcast-turn="6"]')!.textContent).not.toContain(
+    "当前回合",
+  );
+});
 
 it("三席末席破产接轮首选技，无效输入不打断退场，首次有效草选立即收起且不补撒币", async () => {
   const authority = playingAuthority(2, ["甲", "乙", "丙"]);
@@ -1460,12 +1513,16 @@ it.each([
     expect(balances()).toEqual([5100, 4100]);
     const seat = control(mover === 1 ? TESTIDS.seatSelf : TESTIDS.seat(mover));
     expect(seat.textContent).toContain("+1000 两");
+    const choice = control(TESTIDS.roundSkillDraft);
+    expect(choice.textContent).not.toContain("+54 两");
     expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
     if (select === "补给后") await click(TESTIDS.skillCard(candidates[0].id));
     expect(controller.seatView.roundSkillDraft?.selectedSkillId).toBe(candidates[0].id);
     await clock.advance(Motion.dur.fast);
     expect(balances()).toEqual([5154, 4190]);
     expect(seat.textContent).toContain("+54 两");
+    expect(choice.textContent).toContain(`${authority.players[mover].guohao} +54 两`);
+    expect(choice.textContent).toContain(`${authority.players[other].guohao} +90 两`);
     expect(sounds.filter((sound) => sound === "coin")).toHaveLength(2);
   },
 );

@@ -3,7 +3,11 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
 import { useMarchSteps } from "@app/fx/useMarch";
-import { visibleBroadcast, type BroadcastGroup } from "@app/fx/recent-broadcast";
+import {
+  visibleBroadcast,
+  type BroadcastGroup,
+  type BroadcastMarch,
+} from "@app/fx/recent-broadcast";
 import {
   marchInspectionOf,
   sameMarchArrival,
@@ -65,6 +69,7 @@ export function marchReceiptText(
   draws: readonly MarchCityDraw[],
   cards: number,
   supply?: number,
+  receipt?: BroadcastMarch | null,
 ): string | null {
   const gains: string[] = [];
   const intercepted = marchInterceptionText(arrival);
@@ -72,7 +77,9 @@ export function marchReceiptText(
   const passed = passedDrawText(draws);
   if (passed) gains.push(passed);
   if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
+  if (receipt?.maxed) gains.push("满级己城，无须升级");
   if (supply !== undefined) gains.push(`补给 +${supply}`);
+  if (receipt?.rollIncome) gains.push(receipt.rollIncome);
   return gains.length === 0 ? null : gains.join(" · ");
 }
 
@@ -125,7 +132,15 @@ export function MarchProgress({
   );
 }
 
-function MarchStatus({ readout, snapshot }: { readout: MarchReadout; snapshot: GameSnapshot }) {
+function MarchStatus({
+  readout,
+  snapshot,
+  receipt,
+}: {
+  readout: MarchReadout;
+  snapshot: GameSnapshot;
+  receipt?: BroadcastMarch | null;
+}) {
   const { stage } = readout;
   const supply = useFxStore(({ pendingSupplies }) =>
     stage === "arrived" && readout.supply && !pendingSupplies.includes(readout.supply)
@@ -143,8 +158,10 @@ function MarchStatus({ readout, snapshot }: { readout: MarchReadout; snapshot: G
       : null;
   const detail =
     stage === "arrived"
-      ? marchReceiptText(readout, readout.passedDraws, readout.cards, supply)
-      : [waiting, passedDrawText(readout.passedDraws)].filter(Boolean).join(" · ") || null;
+      ? marchReceiptText(readout, readout.passedDraws, readout.cards, supply, receipt)
+      : [waiting, passedDrawText(readout.passedDraws), receipt?.rollIncome]
+          .filter(Boolean)
+          .join(" · ") || null;
   return (
     <BroadcastStatus
       seat={readout}
@@ -166,12 +183,13 @@ function MarchStatus({ readout, snapshot }: { readout: MarchReadout; snapshot: G
 interface MarchPanelProps {
   snapshot: GameSnapshot;
   board: Board;
+  receipt?: BroadcastMarch | null;
   /** 同一行军的落地抉择保留一行上下文。 */
   arrival?: ArrivalContext;
 }
 
 /** 顶部状态沿行军演出更新，拦检也可由当前摘要恢复。 */
-export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
+export function MarchPanel({ snapshot, board, arrival, receipt }: MarchPanelProps) {
   const readout = useFxStore((s) => (arrival === undefined ? s.marchReadout : s.marchArrival));
   const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
@@ -198,7 +216,7 @@ export function MarchPanel({ snapshot, board, arrival }: MarchPanelProps) {
     (readout.stage !== "arrived" || inspection === null) &&
     (inspection === null || readout.turn === inspection.turn || approaching)
   )
-    return <MarchStatus readout={readout} snapshot={snapshot} />;
+    return <MarchStatus readout={readout} snapshot={snapshot} receipt={receipt} />;
   if (inspection !== null && atInspection !== null && !approaching) {
     return (
       <MarchStatus

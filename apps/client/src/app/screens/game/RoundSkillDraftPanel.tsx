@@ -31,7 +31,7 @@ export function RoundSkillDraftPanel({
   view,
   round,
   heldSkills,
-  march,
+  status,
   interactive,
   pending,
   onIntent,
@@ -40,7 +40,7 @@ export function RoundSkillDraftPanel({
   view: RoundSkillDraftInteractionView;
   round: number;
   heldSkills: readonly HeldSkill[];
-  march: ReactNode;
+  status: ReactNode;
   interactive: boolean;
   pending: boolean;
   onIntent: (intent: SeatIntent) => void;
@@ -76,9 +76,9 @@ export function RoundSkillDraftPanel({
     >
       <ScrollArea className="round-skill-draft-body">
         <div ref={body} className="round-skill-draft-copy">
-          {march !== null && (
+          {status !== null && (
             <div role="status" aria-label="事件播报">
-              {march}
+              {status}
             </div>
           )}
           <SkillCandidateCards

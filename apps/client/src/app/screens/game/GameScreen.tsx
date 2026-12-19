@@ -29,7 +29,7 @@ import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LiveDuel } from "./DuelReceipts";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
-import { visibleWarReport } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction, visibleWarReport } from "@app/fx/recent-broadcast";
 import { visibleTradePlayers } from "@app/fx/settlement-reading";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
 import { syncMarchPosition, usePendingMarchDraws } from "@app/fx/useMarch";
@@ -73,6 +73,7 @@ import { CapitalPickPanel } from "./CapitalPickPanel";
 import { BroadcastStatus } from "./BroadcastLine";
 import { useBroadcastReading } from "./broadcast-reading";
 import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
+import { RoundIncome } from "./CitySettlementPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
 import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
@@ -1131,11 +1132,11 @@ function GameScreenLive({
       ? pendingMarchOrder(groups, progress, snapshot)
       : null;
   const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
-  // 已确认的本席回到原资源页，等待其余席选定的回执仍留在上沿。
-  const showRoundWait =
-    !resourcePanelsHidden &&
-    seatView.roundSkillDraft !== null &&
-    seatView.roundSkillDraft.confirmedSkillId !== null;
+  const marchTurn = useFxStore((s) => s.marchReadout?.turn);
+  const marchReceipt = groups
+    .find(({ kind, turn }) => kind === "turn" && turn === marchTurn)
+    ?.actions.find(({ march }) => march !== null)?.march;
+  const marchPanel = <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} />;
   const waitingForTrade =
     (!progress || (progress.marching && progress.turn === snapshot.turnNumber)) &&
     waitingCity !== null &&
@@ -1143,6 +1144,24 @@ function GameScreenLive({
     landing !== null &&
     !resourcePanelsHidden &&
     opening === null;
+  const presenting =
+    progress !== null &&
+    liveWindow === undefined &&
+    !waitingForTrade &&
+    (decisionPoint === null || autopilotOn);
+  const visibleRound = presenting ? progress.round : snapshot.round;
+  // 选择技能沿用上轮末席的回合号，收齐选择才真正开始新回合。
+  const choosingSkills =
+    snapshot.turnPhase === "AwaitingRoundSkillDraft" && visibleRound === snapshot.round;
+  const visibleTurn = choosingSkills ? null : presenting ? progress.turn : snapshot.turnNumber;
+  const showRoundWait = !resourcePanelsHidden && choosingSkills;
+  // 轮末守城收入等末笔一起揭晓，选技和回看共用已归账的逐城记录。
+  const previousIncome = choosingSkills
+    ? groups
+        .find(({ kind, round }) => kind === "roundEnd" && round === snapshot.round - 1)
+        ?.actions.flatMap((action) => visibleStrikeAction(action, playback).receipts)
+        .find((row) => row.kind === "round")
+    : undefined;
   const broadcastStatus = (() => {
     // 本席首动已可直接出牌。建都回执在手牌架上沿逐席交接。
     const receipt = capitalBoard.receipt;
@@ -1170,7 +1189,7 @@ function GameScreenLive({
           title={rolling ? `自动掷骰行军… · ${marchOrder}` : marchOrder}
         />
       );
-    if (showMarchProgress) return <MarchPanel snapshot={snapshot} board={board} />;
+    if (showMarchProgress) return marchPanel;
     if (!broadcastVisible && !showRoundWait && !(resourceVisible && rolling)) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
@@ -1204,7 +1223,7 @@ function GameScreenLive({
         />
       );
     }
-    if (liveMarch) return <MarchPanel snapshot={snapshot} board={board} />;
+    if (liveMarch) return marchPanel;
     if (progress !== null && !showRoundWait) return null;
     if (rolling)
       return (
@@ -1229,11 +1248,6 @@ function GameScreenLive({
         ? null
         : selfSeat
       : snapshot.decisionOwner;
-  const presenting =
-    progress !== null &&
-    liveWindow === undefined &&
-    !waitingForTrade &&
-    (decisionPoint === null || autopilotOn);
   const activeSeat =
     opening !== null
       ? null
@@ -1242,7 +1256,6 @@ function GameScreenLive({
         : snapshot.phase === "Playing"
           ? decisionSeat
           : null;
-  const visibleRound = presenting ? progress.round : snapshot.round;
   const actingSeat = opening === null ? activeSeat : opening.activeSeat;
   const headingSeat = visibleLocatedSeat ?? actingSeat ?? selfSeat;
   const headingPlayer = tokenBoard.seats[headingSeat];
@@ -1446,6 +1459,7 @@ function GameScreenLive({
                 <>
                   <h2>选择技能</h2>
                   <span className="round-skill-draft-count" role="status">
+                    {!roundInHeading && <span className="block">第 {visibleRound} 轮</span>}
                     {pending ? "提交中" : `${roundSkill.view.candidates.length} 选 1`}
                   </span>
                 </>
@@ -1518,6 +1532,8 @@ function GameScreenLive({
             <Tabs.Panel value="broadcast">
               <RecentBroadcastPanel
                 store={controller.broadcasts}
+                currentRound={visibleRound}
+                currentTurn={visibleTurn}
                 seatBoard={seatBoard}
                 expandedAction={broadcastReading.expandedAction}
                 onExpandedActionChange={(id, open, { march, payments, exploration: inspected }) => {
@@ -1575,7 +1591,17 @@ function GameScreenLive({
                 view={roundSkill.view}
                 round={snapshot.round}
                 heldSkills={selfPlayer.heldSkills}
-                march={showMarch ? <MarchPanel snapshot={snapshot} board={board} /> : null}
+                status={
+                  previousIncome?.complete ? (
+                    <BroadcastStatus
+                      seat="轮"
+                      title={`第 ${previousIncome.number} 轮 · 守城收益`}
+                      secondary={<RoundIncome round={previousIncome} board={seatBoard} />}
+                    />
+                  ) : showMarch ? (
+                    marchPanel
+                  ) : null
+                }
                 interactive={decisionScrollInteractive}
                 pending={pending}
                 onIntent={act}

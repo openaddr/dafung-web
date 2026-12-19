@@ -23,7 +23,7 @@ import { useStore, type StoreApi } from "zustand";
 import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
 import type { useBroadcastReading } from "./broadcast-reading";
 import { TESTIDS } from "./testids";
-import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
+import { CitySettlementPanel, RoundIncome, signedMoney } from "./CitySettlementPanel";
 import { marchReceiptText, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
@@ -52,6 +52,7 @@ function marchSummary(
     return {
       seat,
       title: die === null ? "途经己城" : "掷骰",
+      secondary: march.rollIncome,
       figure: die === null ? undefined : `${die} 点`,
     };
   }
@@ -59,7 +60,7 @@ function marchSummary(
   return {
     seat,
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
-    secondary: marchReceiptText(arrival, passedDraws, drawCount, supply),
+    secondary: marchReceiptText(arrival, passedDraws, drawCount, supply, march),
     figure:
       march.totalSteps === null
         ? `${arrival.walked} 格`
@@ -138,11 +139,10 @@ function actionSummary(
   }
   const round = receipts.find((entry) => entry.kind === "round");
   if (round !== undefined) {
-    const recipients = new Set(round.cash.map(({ seat }) => seat)).size;
     return {
       seat: "轮",
-      title: `第 ${round.number} 轮结算`,
-      secondary: recipients > 0 ? `${recipients} 席守城收益` : undefined,
+      title: `第 ${round.number} 轮结算 · 守城收益`,
+      secondary: <RoundIncome round={round} board={board} />,
     };
   }
   const clearance = receipts.find((entry) => entry.kind === "bankruptcy");
@@ -332,6 +332,8 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
 
 export function RecentBroadcastPanel({
   store,
+  currentRound,
+  currentTurn,
   history,
   seatBoard,
   expandedAction,
@@ -339,6 +341,8 @@ export function RecentBroadcastPanel({
   onLayout,
 }: {
   store: StoreApi<readonly BroadcastGroup[]>;
+  currentRound: number;
+  currentTurn: number | null;
   history: ReturnType<typeof useBroadcastReading>["history"];
   seatBoard: SeatBoard;
   expandedAction: number | null;
@@ -359,7 +363,6 @@ export function RecentBroadcastPanel({
     () => turnSections(visibleBroadcast(groups.concat(history.groups), progress)),
     [groups, history.groups, progress],
   );
-  const current = useGameStore((state) => (progress ? progress.turn : state.snapshot?.turnNumber));
   const gameId = useGameStore((state) => state.snapshot?.gameId);
   const strike = useFxStore((s) => s.strike);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
@@ -398,7 +401,11 @@ export function RecentBroadcastPanel({
               seat={owner?.seat === undefined ? undefined : seatBoard.seats[owner.seat]}
               title={turn === 0 ? "开局" : `第 ${rows[0].round} 轮`}
               figure={
-                owner?.extra ? "额外回合" : current === turn && turn > 0 ? "当前回合" : undefined
+                owner?.extra
+                  ? "额外回合"
+                  : owner?.round === currentRound && turn === currentTurn && turn > 0
+                    ? "当前回合"
+                    : undefined
               }
             />
           </div>

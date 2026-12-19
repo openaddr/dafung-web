@@ -47,10 +47,11 @@ function waitingText(
   if (snapshot.phase !== "Playing") return null;
   if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
     const draft = snapshot.roundSkillDraft;
-    if (draft === null) return "等待其他玩家选择技能…";
-    if (draft.confirmedSkillId === null) return null;
+    const round = `第 ${snapshot.round} 轮`;
+    if (draft === null) return `${round} · 等待其他玩家选择技能…`;
+    if (draft.confirmedSkillId === null) return `${round} · 选择技能`;
     const chosen = draft.candidates.find((option) => option.id === draft.confirmedSkillId)!;
-    return `已确认「${chosen.name}」，等待其他玩家选择技能…`;
+    return `${round} · 已确认「${chosen.name}」，等待其他玩家选择技能…`;
   }
   if (interactive) return null;
   if (snapshot.turnPhase === "Roll" || snapshot.pendingReaction?.view.kind === "march") return null;

@@ -1,6 +1,8 @@
 import type { Board } from "@dafung/core/engine/board";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import { formatMoney } from "@dafung/core/engine/money";
+import { skillById } from "@dafung/core/engine/skills";
 import { broadcastFact, type BroadcastRecord } from "@dafung/core/engine/broadcast-record";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
@@ -75,6 +77,8 @@ type BroadcastMarchArrival = Pick<
 
 export interface BroadcastMarch {
   readonly seat: number;
+  readonly rollIncome?: string;
+  readonly maxed?: true;
   readonly beforeMove: CitySettlementReadout;
   readonly die: number | null;
   readonly totalSteps: number | null;
@@ -276,7 +280,7 @@ class BroadcastWindow {
   private lastTurn: { turn: number; seat: number; round: number; extra?: true } | null = null;
   private preparingMarch = false;
   private city = createCitySettlementCursor();
-  private lastDamage: Extract<GameEvent, { kind: "propertyDamaged" }> | undefined;
+  private previousEvent: GameEvent | undefined;
 
   read(snapshot: SeatSnapshot, board: Board, through: number, first = firstBroadcastTurn(through)) {
     const { log, gameId, players } = snapshot;
@@ -345,8 +349,7 @@ class BroadcastWindow {
       }
       this.moveTo(event);
       this.routeAction(state, event);
-      collectCitySettlement(this.city, state, event, true, this.lastDamage);
-      this.lastDamage = event.kind === "propertyDamaged" ? event : undefined;
+      collectCitySettlement(this.city, state, event, true, this.previousEvent);
 
       if (event.kind === "treasureTraded") {
         const treasure = trades.get(event);
@@ -354,6 +357,7 @@ class BroadcastWindow {
         recordTreasureTrade(this.city, event, treasure);
       }
       const march = this.readMarch(state, event);
+      this.previousEvent = event;
       const notice =
         march !== null && (event.kind === "marchArrived" || event.kind === "jinnangDrawn")
           ? null
@@ -448,7 +452,7 @@ class BroadcastWindow {
     this.preparingMarch = false;
     this.city.readout = null;
     this.city.saleProceeds = 0;
-    this.lastDamage = undefined;
+    this.previousEvent = undefined;
   }
 
   private moveTo(event: GameEvent): void {
@@ -577,6 +581,27 @@ class BroadcastWindow {
   }
 
   private readMarch(state: SeatPresentationState, event: GameEvent): BroadcastMarch | null {
+    const current = this.action?.march;
+    if (current && event.kind === "propertyRejected" && event.reason === "maxed")
+      return { ...current, maxed: true };
+    // 掷骰后先派实收、再派触发。多个持有人各认自己的实收，共用当次掷骰者。
+    const paid = this.previousEvent;
+    if (
+      current &&
+      event.kind === "skillFired" &&
+      event.moment === "DieRolled" &&
+      paid?.kind === "cashChanged" &&
+      paid.reason === "skill" &&
+      paid.seat === event.seat &&
+      paid.delta > 0
+    ) {
+      const recipient = state.players[eventSeat(state.players, event)].guohao;
+      const reward = `${recipient}${skillById(event.skillId).name} +${formatMoney(paid.delta)}`;
+      const rollIncome = current.rollIncome
+        ? `${current.rollIncome}、${reward}`
+        : `${state.players[current.seat].guohao}掷 ${current.die} · ${reward}`;
+      return { ...current, rollIncome };
+    }
     if (
       event.kind !== "diceRolled" &&
       event.kind !== "marchArrived" &&
