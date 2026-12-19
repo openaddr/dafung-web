@@ -404,6 +404,8 @@ export class SnapshotEffects {
       ? this.retainVictoryTurn(victory.turn).concat(received).filter(keepForVictory)
       : received;
     const strikeSignal = useFxStore.getState().strikeAbort.signal;
+    const picks = presentation.filter((row) => row.kind === "capitalFounded");
+    if (picks.length) useFxStore.getState().queueCapitals(picks, previousPlayers === null);
     const supplies = presentation.flatMap((event) =>
       event.kind === "supplyRain" && event.sound && event.sound !== "pay" && event.sound.supply
         ? [event.sound.supply]
@@ -582,6 +584,7 @@ export class SnapshotEffects {
     if (decision.tier === "snap") return this.snapQueue();
     await present(chunk.events, this.fxSink, {
       isCurrent: () => this.queued.has(chunk),
+      queuedCapitals: true,
       supplyBeforeDuel: chunk.victoryWindowTurn,
       priorStrike: settlement,
       onEvent: (index) => {

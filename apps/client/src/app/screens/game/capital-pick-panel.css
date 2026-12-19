@@ -77,6 +77,7 @@
 }
 
 .capital-pick-order li {
+  position: relative;
   display: grid;
   min-inline-size: 0;
   block-size: 31px;
@@ -112,21 +113,8 @@
   box-shadow: inset 0 -3px var(--color-gold);
 }
 
-.capital-pick-order[data-drawing] li {
-  perspective: 250px;
-}
-
-.capital-pick-slip {
-  position: relative;
-  inline-size: 100%;
-  block-size: 100%;
-  transform-style: preserve-3d;
-  animation: capital-pick-flip var(--capital-draw-speed) var(--ease-sine) var(--capital-draw-delay)
-    both;
-}
-
-.capital-pick-back,
-.capital-pick-face {
+/* 签面始终在原位。只收窄签背，避免 WebView 同时剔除三维翻转的正反两面。 */
+.capital-pick-back {
   position: absolute;
   inset: 0;
   display: grid;
@@ -136,10 +124,8 @@
   box-shadow:
     inset 0 0 0 2px var(--color-lacquer),
     var(--ink-shadow-sm);
-  backface-visibility: hidden;
-}
-
-.capital-pick-back {
+  animation: capital-pick-flip var(--capital-draw-speed) var(--ease-sine) var(--capital-draw-delay)
+    both;
   background: repeating-linear-gradient(
     132deg,
     var(--color-panel-hi) 0 4px,
@@ -156,22 +142,15 @@
   background: var(--color-lacquer);
 }
 
-.capital-pick-face {
-  padding: 2px;
-  transform: rotateY(180deg);
-  background: var(--color-paper-dim);
-}
-
 @keyframes capital-pick-flip {
   to {
-    transform: rotateY(180deg);
+    transform: scaleX(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .capital-pick-slip {
-    animation: none;
-    transform: rotateY(180deg);
+  .capital-pick-back {
+    display: none;
   }
 }
 
@@ -182,6 +161,8 @@
   padding-block-start: 8px;
   color: var(--color-paper-dim);
   font-size: 13px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
 
 .capital-pick-preview {

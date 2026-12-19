@@ -1064,6 +1064,10 @@ it("决胜摇签中断线直达终榜，归座保留统计，解散后同进程�
     }
   });
   await waitForGameArchive(next.gameId);
+  for (const _seat of next.draftOrder) {
+    expect(sounds).not.toContain("gameStart");
+    await clock.advance(FX.capitalRaiseMs);
+  }
   expect(sounds.filter((sound) => sound === "gameStart")).toHaveLength(1);
 });
 

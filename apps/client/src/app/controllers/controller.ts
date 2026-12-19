@@ -113,6 +113,7 @@ export abstract class GameController {
 
   /** 接受草选、命令或主动查阅时交接。授权到达和无效输入均不打断演出。 */
   alignForInput(): void {
+    useFxStore.getState().alignCapitals();
     this.fx.dismissBankruptcyExits();
     if (this.replica?.decision.decisionOptions?.kind === "roundSkillDraft") {
       // 选技不使用余额。只交还本席本回合的棋子，补给与轮末结算按原次序归账。
@@ -205,6 +206,7 @@ export abstract class GameController {
   private alignForDecision({ snapshot, decision }: SeatReplica): void {
     if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
+    if (snapshot.pendingReaction !== null) useFxStore.getState().alignCapitals();
     // 决胜只需本轮原骰，开窗和应答都不打断末回合的回都、燃烧与归账。
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian" && view.preview.kind === "victory") return;

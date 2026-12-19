@@ -169,6 +169,7 @@ function pickCapitalInternal(
   g.takenCapitalIndices.add(tileIndex);
   emitGameEvent(g, playerIndex, {
     kind: "capitalSelected",
+    offeredCapitals: [...g.offeredCapitals],
     tileIndex,
     propertyId: def.id,
     cost: choice.cost,

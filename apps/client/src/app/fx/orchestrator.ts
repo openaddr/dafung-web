@@ -46,6 +46,7 @@ export function dismissInFlightPresentation(snap?: {
   keepVerdict: boolean;
 }): void {
   useFxStore.getState().bankruptcyExit?.finish();
+  useFxStore.getState().alignCapitals();
   useFxStore.setState({
     progress: null,
     pendingSeatChanges: [],
@@ -83,6 +84,7 @@ export async function present(
   sink: FxSink,
   {
     isCurrent = () => true,
+    queuedCapitals = false,
     onEvent,
     priorStrike,
     supplyBeforeDuel,
@@ -95,6 +97,7 @@ export async function present(
     forVictory = false,
   }: {
     isCurrent?: () => boolean;
+    queuedCapitals?: boolean;
     /** 串行队列用来辨别合批内是否已走到末回合。 */
     onEvent?: (index: number) => void;
     /** 上一批已命中的攻城，只有本段行军可以与它并行。 */
@@ -623,6 +626,29 @@ export async function present(
           flyPend.set(playerId, { from, amount: (pend?.amount ?? 0) + amount, cues });
         }
         if (supply || skill) flushFlies(deferSync);
+        break;
+      }
+      case "capitalFounded": {
+        const { capitals } = useFxStore.getState();
+        if (queuedCapitals && capitals?.pending[0] !== ev) break;
+        if (capitals?.draw) await capitals.draw.ready;
+        if (!canPlay() || capitals?.stop.signal.aborted) break;
+        if (capitals) {
+          useFxStore.getState().resetCashBaseline();
+          const current = useFxStore.getState().capitals!;
+          useFxStore.setState({ capitals: { ...current, draw: null, raising: true } });
+        }
+        sink.stampSeal(ev.seal);
+        sink.announceTileChange(ev.city);
+        if (capitals) {
+          await holdReadout(FX.capitalRaiseMs, capitals.stop.signal);
+          if (!canPlay() || capitals.stop.signal.aborted) break;
+          const current = useFxStore.getState().capitals!;
+          const pending = current.pending.slice(1);
+          useFxStore.setState({
+            capitals: pending.length ? { ...current, pending, raising: false } : null,
+          });
+        }
         break;
       }
       case "sealStamped": {

@@ -13,7 +13,7 @@ import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { setAudio } from "@app/fx/audio";
-import { E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
+import { CAPITAL_DRAW, E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { MANUAL_TID } from "@app/screens/manual/testids";
@@ -409,13 +409,16 @@ it.each(["no-preference", "reduce"] as const)(
       expect(title()).toBe(motion === "reduce" ? "选择都城" : "抽签");
       expect(shownOrder()).toEqual(order);
       expect(panel.querySelector('[aria-current="step"]')?.textContent).toBe(
-        order[snapshot.currentDraftIndex],
+        order[motion === "reduce" ? snapshot.currentDraftIndex : 0],
       );
       expect((q(panel, TESTIDS.confirmCapitalOk) as HTMLButtonElement | null)?.disabled).toBe(true);
 
       // 翻签尚未结束时，右栏和沙盘已可操作同一草选。
       click(q(panel, TESTIDS.capitalCandidate(option.tileIndex))!);
       expect(controller.seatView.capital?.selectedOption).toEqual(option);
+      expect(panel.querySelector('[aria-current="step"]')?.textContent).toBe(
+        order[snapshot.currentDraftIndex],
+      );
       expect(title()).toBe("选择都城");
       expect(city.getAttribute("aria-pressed")).toBe("true");
       expect(panel.textContent).toContain(formatMoney(option.cost));
@@ -509,6 +512,69 @@ it("建城费不足仍可从沙盘草选比较，右栏与城格同时选中，�
   }
 });
 
+it("电脑首选在棋盘首画后翻签和落印，第二签不能覆盖首签候选", async () => {
+  const seats = Array.from({ length: 6 }, (_, index) => ({
+    name: `座 ${index + 1}`,
+    isBot: index !== 0,
+    guohao: index === 0 ? "魏" : undefined,
+  }));
+  const controller = new LocalController(
+    MAP,
+    { seats, seed: 1, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
+    roomClock,
+  );
+  setController(controller);
+  const el = mount(true);
+  const { players, draftOrder, currentDraftIndex } = controller.seatView.snapshot;
+  expect(currentDraftIndex).toBe(1);
+  const [first, second] = draftOrder.map((seat) => players[seat]);
+  const active = () => el.querySelector('[aria-current="step"]')?.textContent;
+  const pawn = () => el.querySelector(`[data-token-player="${first.id}"]`);
+  await clock.advance(FX.capitalRaiseMs);
+  act(() => root!.render(<GameScreen preparing={false} />));
+  expect(active()).toBe(first.guohao);
+  expect(pawn()?.getAttribute("data-pawn-tile")).toBeNull();
+  for (const tile of [5, 20, 18]) expect(q(el, TESTIDS.capitalCandidate(tile)) !== null).toBe(true);
+  await clock.advance(CAPITAL_DRAW.flipMs + 5 * CAPITAL_DRAW.stepMs + CAPITAL_DRAW.holdMs);
+  expect(active()).toBe(first.guohao);
+  expect(pawn()?.getAttribute("data-pawn-tile")).toBe(String(first.capitalIndex));
+  expect(q(el, TESTIDS.fxSeal("筑")) !== null).toBe(true);
+  await clock.advance(FX.capitalRaiseMs);
+  expect(active()).toBe(second.guohao);
+});
+
+it("两席同批建都按次落印扣款，本席首动自动开架后手动切页不被抢回", async () => {
+  const controller = new LocalController(
+    MAP,
+    { seats: SEATS.slice(0, 2), seed: 1, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
+    roomClock,
+  );
+  setController(controller);
+  const el = mount();
+  const choice = controller.seatView.capital!.options[0];
+  click(q(el, TESTIDS.capitalCandidate(choice.tileIndex))!);
+  const confirm = q(el, TESTIDS.confirmCapitalOk)!;
+  click(confirm);
+  click(confirm);
+  await settle();
+  const [first, last] = controller.seatView.snapshot.players;
+  const position = () =>
+    el.querySelector(`[data-token-player="${last.id}"]`)?.getAttribute("data-pawn-tile");
+  const panel = el.querySelector('aside[aria-label="对局操作"]')!;
+  expect(first.cash).toBe(MAP.startingCash - choice.cost);
+  expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-selected")).toBe("true");
+  expect(position()).toBeNull();
+  expect(q(el, TESTIDS.seatCash(1))?.textContent).toBe(String(MAP.startingCash));
+  expect(panel.textContent).toContain(formatMoney(first.cash));
+  await clock.advance(FX.capitalRaiseMs);
+  expect(position()).toBe(String(last.capitalIndex));
+  expect(q(el, TESTIDS.seatCash(1))?.textContent).toBe(String(last.cash));
+  expect(panel.textContent).toContain(formatMoney(last.cash));
+  click(q(el, TESTIDS.pileTreasures)!);
+  await clock.advance(FX.capitalRaiseMs);
+  expect(q(el, TESTIDS.pileTreasures)?.getAttribute("aria-selected")).toBe("true");
+});
+
 it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八枚棋子各自入都", async () => {
   const map = loadMap(rawZhongyuanData);
   const seats = Array.from({ length: 8 }, (_, seat) => ({
@@ -525,6 +591,8 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
   const el = mount();
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
   const observing = controller.seatView.snapshot;
+  await settle();
+  await clock.advance(FX.capitalRaiseMs);
   const actor = observing.players[observing.currentSetupPlayerIndex];
   expect(observing.draftOrder.at(-1)).toBe(0);
   expect(panel.querySelector('header [role="status"]')?.textContent).toBe(
@@ -557,7 +625,12 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
     .getState()
     .seals.filter((seal) => seal.char === "筑" && capitals.includes(seal.tileIndex))
     .map((seal) => seal.tileIndex);
-  expect(stamps).toEqual(capitals);
+  expect(stamps).toEqual([option.tileIndex]);
+  expect(q(el, TESTIDS.pileBroadcast) === null).toBe(true);
+  expect(panel.textContent).toContain(formatMoney(option.cost));
+  expect(panel.textContent).toContain(formatMoney(map.startingCash - option.cost));
+  await clock.advance(FX.capitalRaiseMs);
+  expect(q(el, TESTIDS.pileBroadcast) !== null).toBe(true);
   expect(settled.players[0]).toMatchObject({
     capitalIndex: option.tileIndex,
     position: option.tileIndex,

@@ -860,10 +860,15 @@ export function extractBatchEvents(
         // 以公开建都事件为准，所有席位在实际都城落印升旗。
         const seat = eventSeat(state.players, ev);
         tokens[seat].position = ev.tileIndex;
-        events_.push(
-          sealEvent(ev.tileIndex, "筑", undefined, "stamp"),
-          propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
-        );
+        events_.push({
+          kind: "capitalFounded",
+          seat,
+          candidates: ev.offeredCapitals,
+          cost: ev.cost,
+          balance: balancesBefore(state, events, i, [seat]).get(seat)! - ev.cost,
+          seal: sealEvent(ev.tileIndex, "筑", undefined, "stamp"),
+          city: propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
+        });
         break;
       }
       case "propertyBought": {

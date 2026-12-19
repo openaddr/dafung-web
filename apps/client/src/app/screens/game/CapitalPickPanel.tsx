@@ -6,7 +6,7 @@ import { CAPITAL_DRAW } from "@app/fx/timings";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
-import { playerColor, playerSealText, rgba, Theme } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba, Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
 import { CityLevelsButton } from "./CityLevelsDialog";
@@ -32,7 +32,7 @@ export function CapitalPickPanel({
   onCandidate,
   onDecisionVisibilityChange,
 }: CapitalPickPanelProps) {
-  const { drawing, activeSeat, decision, draftOrder, draftIndex } = opening;
+  const { drawing, activeSeat, decision, draftOrder, draftIndex, founding } = opening;
   const actor = seatBoard.seats[activeSeat];
   const option = decision?.view.selectedOption ?? null;
   const confirm = useTapOrLongPress({ onTap: decision?.onConfirm });
@@ -57,32 +57,24 @@ export function CapitalPickPanel({
         >
           {draftOrder.map((seat, index) => {
             const { colorIndex, guohao } = seatBoard.seats[seat];
-            const seal = (
-              <span className="capital-pick-seal" data-long={guohao.length > 1 || undefined}>
-                {guohao}
-              </span>
-            );
+            const { fill, ink } = playerSealPaint(colorIndex);
             return (
               <li
                 key={seat}
                 aria-current={index === draftIndex ? "step" : undefined}
-                data-complete={index < draftIndex || undefined}
+                data-complete={index < draftIndex || founding?.seat === seat || undefined}
                 style={
                   {
-                    "--capital-seat": rgba(playerColor(colorIndex)),
-                    "--capital-seat-text": rgba(playerSealText(colorIndex)),
+                    "--capital-seat": rgba(fill),
+                    "--capital-seat-text": rgba(ink),
                     "--capital-draw-delay": `${index * CAPITAL_DRAW.stepMs}ms`,
                   } as CSSProperties
                 }
               >
-                {drawing ? (
-                  <span className="capital-pick-slip">
-                    <span className="capital-pick-back" aria-hidden="true" />
-                    <span className="capital-pick-face">{seal}</span>
-                  </span>
-                ) : (
-                  seal
-                )}
+                <span className="capital-pick-seal" data-long={guohao.length > 1 || undefined}>
+                  {guohao}
+                </span>
+                {drawing && <span className="capital-pick-back" aria-hidden="true" />}
               </li>
             );
           })}
@@ -116,6 +108,13 @@ export function CapitalPickPanel({
           option={option}
           cash={actor.cash}
         />
+      ) : founding !== null ? (
+        <p className="capital-pick-hint" role="status">
+          {seatBoard.seats[founding.seat].guohao} 定都{" "}
+          {seatBoard.cities[founding.seal.tileIndex].tile.name}
+          <br />
+          建城费 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
+        </p>
       ) : (
         <p className="capital-pick-hint" role="status">
           {decision === null

@@ -21,6 +21,7 @@ import {
 function sampleEvent(): GameEvent {
   return {
     kind: "capitalSelected",
+    offeredCapitals: [0, 1, 4],
     seat: 2,
     round: 0,
     turn: 0,

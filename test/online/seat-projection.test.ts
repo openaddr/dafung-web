@@ -86,6 +86,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "capitalHalt", tileIndex: 5, path: path(5) },
   {
     kind: "capitalSelected",
+    offeredCapitals: [2, 4, 7],
     tileIndex: 2,
     propertyId: "chengdu",
     cost: 1000,

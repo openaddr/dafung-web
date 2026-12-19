@@ -294,6 +294,17 @@ export interface SeatChange {
   readonly cash: number;
 }
 
+/** 选都顺序与实扣定格在同一笔公开建都上，棋子、城契和旗随筑印一起交接。 */
+export interface CapitalFounding {
+  kind: "capitalFounded";
+  seat: number;
+  candidates: readonly number[];
+  cost: number;
+  balance: number;
+  seal: SealEvent;
+  city: PropertyChangedEvent;
+}
+
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
  *  调用收口;新增表现 = 加判别分支,而不是在控制器里另起内联链。 */
 export type PresentationEvent = PresentationCue & {
@@ -302,6 +313,7 @@ export type PresentationEvent = PresentationCue & {
 };
 type PresentationCue =
   | { kind: "roundOpened" }
+  | CapitalFounding
   | CityIncome
   | StrikeResult
   | {

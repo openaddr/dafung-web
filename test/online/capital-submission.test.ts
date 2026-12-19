@@ -123,6 +123,7 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
           (event) => event.kind === "capitalSelected" && event.seat === seat,
         );
         expect(event).toMatchObject({
+          offeredCapitals: actor.offeredCapitals,
           tileIndex: candidate.tileIndex,
           cost: candidate.cost,
           holding: { propertyId: tile.propertyId, level: 1, defense: 40 },
