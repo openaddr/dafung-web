@@ -18,9 +18,10 @@ import {
   type CityCenters,
 } from "@app/components/board/board-viewport";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import { recordMarch, type MarchEnd, type MarchReset, type MarchTrace } from "@app/frameDiag";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
-import { FX, holdReadout, MARCH, nextFrame, scStage } from "./timings";
+import { FX, getCatchupScale, holdReadout, MARCH, nextFrame, scStage } from "./timings";
 import type { MarchCues, MarchReadout, MarchSegmentFrames, MarchStart } from "./presentation";
 import { lastMarchRoad, marchInspectionOf, sameMarchArrival } from "./presentation";
 import { marchRoad } from "./effect-viewport";
@@ -108,6 +109,7 @@ function visitorRoll(snapshot: SeatSnapshot, seat: number) {
 interface MarchLeg {
   start: MarchStart;
   keyframes: readonly MarchSegmentFrames[];
+  trace?: MarchTrace;
   pendingDraws: number;
   /** 其中来自当前牌库的张数上限。洗回时，旧牌库已经耗尽。 */
   currentDeck: number;
@@ -150,10 +152,28 @@ function releaseTravel(session: MarchSession): void {
   session.travel = undefined;
 }
 
+/** 首触和重连都能收回尚未就绪的动画，不能让后续演出等旧棋子的首帧。 */
+async function waitForTravel(animation: Animation, signal: AbortSignal): Promise<void> {
+  let cancel!: () => void;
+  const stopped = new Promise<void>((resolve) => {
+    cancel = resolve;
+  });
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await Promise.race([animation.ready, stopped]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 /** 行军交还、对齐或被顶替时，旧会话的在途笔画跟棋子同拍撤下。 */
-function clearMarch(moverId: string): void {
+function clearMarch(moverId: string, reason: MarchEnd, throughTurn?: number): void {
   const session = sessions.get(moverId);
   if (!session) return;
+  for (const { trace, start } of session.legs) {
+    if (throughTurn !== undefined && start.turn !== undefined && start.turn > throughTurn) continue;
+    if (trace) trace.end = { at: performance.now(), reason };
+  }
   session.playback.abort();
   releaseTravel(session);
   clearRoads(session);
@@ -282,7 +302,7 @@ useFxStore.subscribe(
   (s) => s.marching,
   (marching, prev) => {
     for (const id of prev) {
-      if (!marching.has(id)) clearMarch(id);
+      if (!marching.has(id)) clearMarch(id, "reset");
     }
   },
 );
@@ -300,6 +320,23 @@ function pathFrames(points: MarchPoint[], centers: CityCenters): Keyframe[] {
   }));
 }
 
+/** 只采一次合成动画的实际时间，不读布局。用已提交的线性关键帧标出所在驿道与进度。 */
+function sampleFirstPosition(trace: MarchTrace, animation: Animation, points: MarchPoint[]): void {
+  requestAnimationFrame(() => {
+    if (trace.end) return;
+    const at = Math.min(Number(animation.currentTime), points.at(-1)!.at);
+    const next = points.findIndex((point, index) => index > 0 && point.at >= at);
+    const from = points[next - 1];
+    const to = points[next];
+    trace.firstPosition = {
+      at: performance.now(),
+      from: from.anchor.tileIndex,
+      to: to.anchor.tileIndex,
+      fraction: (at - from.at) / (to.at - from.at),
+    };
+  });
+}
+
 /** 命令提交后、sync 渲染前调用(生产入口 = anchorMarches 经 sink.marchBegin):把
  *  mover 放进接管集并锚在提取时烤好的出发槽位。
  *  拦检续行和首尾相接的下一次行军跨批追加，保留在途的位置和未揭晓的摸牌。
@@ -311,7 +348,11 @@ export function beginMarch(
 ): void {
   const existing = sessions.get(moverId);
   const { pendingDraws = 0 } = start;
-  const leg = { start, keyframes, pendingDraws, currentDeck: pendingDraws };
+  const trace =
+    keyframes.length > 0
+      ? recordMarch(start.turn, start.tileIndex, keyframes.at(-1)!.to.tileIndex)
+      : undefined;
+  const leg = { start, keyframes, pendingDraws, currentDeck: pendingDraws, trace };
   if (
     existing &&
     (existing.batch === marchBatch ||
@@ -322,7 +363,7 @@ export function beginMarch(
     useFxStore.setState(({ marching }) => ({ marching: new Set(marching) }));
     return;
   }
-  if (existing) clearMarch(moverId);
+  if (existing) clearMarch(moverId, "replaced");
   anchorSession(moverId, [leg]);
 }
 
@@ -443,8 +484,9 @@ export async function animateMove(
     cues?.depart(segment);
   };
   /** 同席再走时，仍占本次落点。等下一次起步后再释放该格。 */
-  const finishLeg = (): void => {
-    if (session.legs.length === 1) return endMarch(moverId, session);
+  const finishLeg = (reason: "complete" | "reduced"): void => {
+    if (session.legs.length === 1) return endMarch(moverId, session, reason);
+    if (leg.trace) leg.trace.end = { at: performance.now(), reason };
     session.legs.shift();
     clearRoads(session);
     const { start } = session.legs[0];
@@ -465,17 +507,18 @@ export async function animateMove(
       leaveCity(segment);
       cues?.arrive(index);
     }
-    finishLeg();
+    finishLeg("reduced");
     return;
   }
   // 等 React 把「跳过声明式定位 + marchPos 起点」渲染出来,再拿节点开始动画。
   await nextFrame(session.playback.signal);
   const token = document.querySelector<HTMLElement>(`#bv-tokens [data-token-player="${moverId}"]`);
   if (!token || !token.isConnected || !alive()) {
-    endMarch(moverId, session); // 节点失联=无接管可交接,收会话;会话已死则幂等空转
+    endMarch(moverId, session, "detached");
     return;
   }
   const points: MarchPoint[] = [{ anchor: marchPos.get(moverId)!, at: 0 }];
+  const scale = getCatchupScale();
   let duration = 0;
   for (const { distance, to } of keyframes) {
     const ms = scStage((distance / MARCH.speed) * 1000);
@@ -483,16 +526,26 @@ export async function animateMove(
     points.push({ anchor: to, at: duration });
   }
   // 一个已确认路段只有一次起落，过城和转弯都不重启缓动。
-  const centers = tokenCenters.get(token)!;
-  const animation = token.animate(pathFrames(points, centers), {
+  const animation = token.animate(pathFrames(points, tokenCenters.get(token)!), {
     duration,
     fill: "both",
     easing: "linear",
   });
-  const startTime = document.timeline.currentTime;
-  if (typeof startTime !== "number") throw new Error("行军起步时文档时间轴未就绪");
-  animation.startTime = startTime;
   session.travel = { animation, points };
+  // 合成层准备好才有实际起步时刻。提前写 startTime 会把首次绘制前的长帧计入首段。
+  await waitForTravel(animation, session.playback.signal);
+  if (!alive() || !token.isConnected) {
+    endMarch(moverId, session, "detached");
+    return;
+  }
+  const startTime = animation.startTime;
+  if (typeof startTime !== "number") throw new Error("行军棋子缺少起步时刻");
+  const stops = points.map(({ at }) => at);
+  if (leg.trace) {
+    leg.trace.playback = { readyAt: performance.now(), startTime, scale, stops };
+    sampleFirstPosition(leg.trace, animation, points);
+  }
+  const centers = tokenCenters.get(token)!;
   const flow = document.getElementById("bv-flow");
   if (flow) {
     for (const [index, segment] of keyframes.entries()) {
@@ -508,7 +561,7 @@ export async function animateMove(
       );
     }
   }
-  cues?.start({ startTime, stops: points.map(({ at }) => at) });
+  cues?.start({ startTime, stops });
 
   for (const [index, seg] of keyframes.entries()) {
     if (!alive()) return;
@@ -522,7 +575,7 @@ export async function animateMove(
       await wait;
     }
     if (!alive() || !token.isConnected) {
-      endMarch(moverId, session);
+      endMarch(moverId, session, "detached");
       return;
     }
     marchPos.set(moverId, seg.to);
@@ -536,22 +589,22 @@ export async function animateMove(
     anchorPosition(tokenCenters.get(token)!, marchPos.get(moverId)!),
   );
   releaseTravel(session);
-  finishLeg();
+  finishLeg(prefersReducedMotion() ? "reduced" : "complete");
 }
 
 /** 结束接管:仅会话主人可收尾(顶替/作废后旧循环不得动新主的 marchPos/marching)。
  *  正常收尾(末段)/取消(C5)/边界作废统一走此——先注销会话再 removeMarching,
  *  订阅器对已删会话的派发为幂等空转。 */
-function endMarch(moverId: string, session: MarchSession): void {
+function endMarch(moverId: string, session: MarchSession, reason: MarchEnd): void {
   if (sessions.get(moverId) !== session) return;
-  clearMarch(moverId);
+  clearMarch(moverId, reason);
   useFxStore.getState().removeMarching(moverId);
 }
 
 /** 查某一回合时只交还到该次落点，保留已排队的后续行军。整席对齐则直接交还。 */
 export function abandonMarch(moverId: string, throughTurn?: number): void {
   const session = sessions.get(moverId);
-  clearMarch(moverId);
+  clearMarch(moverId, prefersReducedMotion() ? "reduced" : "aligned", throughTurn);
   if (session && throughTurn !== undefined) {
     const later = session.legs.filter(
       ({ start }) => start.turn !== undefined && start.turn > throughTurn,
@@ -564,7 +617,7 @@ export function abandonMarch(moverId: string, throughTurn?: number): void {
 /** 作废全部在途会话(断线重连边界:SnapshotEffects.resetEventFace/dropStalledBatch)
  *  ——「旧演出无因果意义」(ADR-0029 §2/③同族语义);与 #610 的清待播队列共用动作,
  *  本票只清会话,不动队列。 */
-export function abandonAllMarches(): void {
+export function abandonAllMarches(reason: MarchReset = "reset"): void {
   // 迭代中只删当前 key(Map 语义安全),无需快照数组
-  for (const id of sessions.keys()) abandonMarch(id);
+  for (const [id, session] of sessions) endMarch(id, session, reason);
 }

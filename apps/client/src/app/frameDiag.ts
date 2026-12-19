@@ -66,11 +66,26 @@ type FrameVisibilityEvent =
   | { type: DocumentVisibilityState; t: number }
   | { type: "first-frame"; t: number; waitMs: number };
 
+export type MarchReset = "reset" | "stalled" | "reconnect" | "victory" | "aborted" | "snap";
+export type MarchEnd = MarchReset | "complete" | "aligned" | "reduced" | "replaced" | "detached";
+
+/** 只在行军交接和首次采样时记录。时间与卡顿事件共用单调毫秒。 */
+export interface MarchTrace {
+  turn?: number;
+  from: number;
+  to: number;
+  receivedAt: number;
+  playback?: { readyAt: number; startTime: number; scale: number; stops: readonly number[] };
+  firstPosition?: { at: number; from: number; to: number; fraction: number };
+  end?: { at: number; reason: MarchEnd };
+}
+
 interface FrameDiagOmissions {
   windows: number;
   jank: number;
   slowFrames: number;
   visibility: number;
+  marches?: number;
 }
 
 export interface FrameDiagDump {
@@ -86,6 +101,7 @@ export interface FrameDiagDump {
   longTaskSupported?: boolean;
   initialVisibility?: DocumentVisibilityState;
   visibility?: FrameVisibilityEvent[];
+  marches?: MarchTrace[];
   worstJank?: JankEvent | null;
   /** 各明细数组未留存的条数。另存的 worstJank 也可能从 jank 数组淘汰。 */
   omitted?: FrameDiagOmissions;
@@ -134,6 +150,7 @@ const WINDOWS_CAP = 60;
 const JANK_CAP = 500;
 const SLOW_CAP = 50;
 const VISIBILITY_CAP = 120;
+const MARCH_CAP = 120;
 /** 卡顿判定阈:帧距 >50ms(60fps 一帧 16.7ms,3 倍即体感一顿)。 */
 const JANK_MS = 50;
 
@@ -143,6 +160,7 @@ interface DiagSession {
   foregroundSince: number | null;
   initialVisibility: DocumentVisibilityState;
   visibility: FrameVisibilityEvent[];
+  marches: MarchTrace[];
   windowStart: number;
   rafId: number | null;
   timer: ReturnType<typeof setInterval> | null;
@@ -153,7 +171,7 @@ interface DiagSession {
   jank: JankEvent[];
   worstJank: JankEvent | null;
   slowFrames: SlowFrame[];
-  omitted: FrameDiagOmissions;
+  omitted: Required<FrameDiagOmissions>;
   loafSupported: boolean;
   longTaskSupported: boolean;
   obs: { observer: PerformanceObserver; record(entries: PerformanceEntryList): void }[];
@@ -239,6 +257,17 @@ function recordVisibility(s: DiagSession, event: FrameVisibilityEvent): void {
   s.omitted.visibility += appendRecent(s.visibility, event, VISIBILITY_CAP);
 }
 
+export function recordMarch(
+  turn: number | undefined,
+  from: number,
+  to: number,
+): MarchTrace | undefined {
+  if (!session) return;
+  const trace = { turn, from, to, receivedAt: performance.now() };
+  session.omitted.marches += appendRecent(session.marches, trace, MARCH_CAP);
+  return trace;
+}
+
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
 export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagDump } {
   if (session != null) throw new Error("frameDiag:重复开采(挂载接线 bug)");
@@ -250,6 +279,7 @@ export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagD
     foregroundSince: null,
     initialVisibility: document.visibilityState,
     visibility: [],
+    marches: [],
     windowStart: startedAt,
     rafId: null,
     timer: null,
@@ -260,7 +290,7 @@ export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagD
     jank: [],
     worstJank: null,
     slowFrames: [],
-    omitted: { windows: 0, jank: 0, slowFrames: 0, visibility: 0 },
+    omitted: { windows: 0, jank: 0, slowFrames: 0, visibility: 0, marches: 0 },
     loafSupported: entryTypes?.includes("long-animation-frame") === true,
     longTaskSupported: entryTypes?.includes("longtask") === true,
     obs: [],
@@ -388,6 +418,7 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     timeOrigin: s.timeOrigin,
     initialVisibility: s.initialVisibility,
     visibility: [...s.visibility],
+    marches: s.marches.map((trace) => ({ ...trace })),
     omitted,
     windows,
     jank: [...s.jank],

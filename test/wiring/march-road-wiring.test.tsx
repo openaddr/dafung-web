@@ -9,6 +9,7 @@ import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { MARCH, nextFrame } from "@app/fx/timings";
+import { startFrameDiag } from "@app/frameDiag";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { MarchPanel } from "@app/screens/game/MarchPanel";
 import { useNetStore } from "@app/store/netStore";
@@ -66,6 +67,7 @@ function mountMarch(map: LoadedMap, engine: GameEngine) {
     clock,
     host,
     effects,
+    centers,
     async submit(command: GameCommand) {
       const from = replica.snapshot.players.map((player) => player.position);
       expect(engine.submitCommand(command)).toBeUndefined();
@@ -102,6 +104,90 @@ function guanzhong() {
   });
   return { map, engine };
 }
+
+function delayFirstPaint(view: ReturnType<typeof mountMarch>, playerId: string) {
+  view.relayout(view.centers);
+  const pawn = view.host.querySelector<HTMLElement>(`[data-token-player="${playerId}"]`)!;
+  // happy-dom 创建动画即开跑。让棋子的合成层晚一帧才给出实际起步时刻。
+  const frame = Promise.withResolvers<void>();
+  const animate = pawn.animate.bind(pawn);
+  pawn.animate = (...args) => {
+    const animation = animate(...args);
+    animation.pause();
+    Object.defineProperty(animation, "ready", {
+      value: frame.promise.then(() => {
+        if (animation.playState === "paused") animation.play();
+        return animation;
+      }),
+    });
+    return animation;
+  };
+  return { pawn, draw: () => act(async () => frame.resolve()) };
+}
+
+function captureFrames() {
+  const frames = startFrameDiag();
+  return { collect: frames.collect, [Symbol.dispose]: frames.stop };
+}
+
+it("单格行军等到棋子可绘制才起步，首帧前的长停不计入路迹和步数", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 11);
+  pinDice(engine, "march", [1]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const { pawn, draw } = delayFirstPaint(view, engine.players[0].id);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  await view.clock.advance(661, { stalled: true });
+  await draw();
+  const [travel] = pawn.getAnimations();
+  const duration = Number(travel.effect!.getTiming().duration);
+  const half = Math.floor(duration / 2);
+  await view.clock.advance(half);
+  await act(nextFrame);
+  expect(travel.currentTime).toBe(half);
+  const [road] = view.host.querySelector("#bv-flow svg")!.getAnimations();
+  const [counter] = view.host.querySelector(".march-step-strip")!.getAnimations();
+  expect(road.currentTime).toBe(half);
+  expect(counter.currentTime).toBe(half);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 0 });
+  await view.clock.advance(Math.ceil(duration) - half);
+  expect(pawn.dataset.pawnTile).toBe("12");
+  expect(pawn.getAnimations()).toHaveLength(0);
+  expect(frames.collect().marches).toMatchObject([
+    {
+      from: 11,
+      to: 12,
+      receivedAt: 0,
+      playback: { readyAt: 661, startTime: 661, scale: 1 },
+      firstPosition: { from: 11, to: 12 },
+      end: { reason: "complete" },
+    },
+  ]);
+});
+
+it("棋子首帧之前操作立即落位并交还队列，迟到的帧不能重开行军", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 11);
+  pinDice(engine, "march", [5]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const { pawn, draw } = delayFirstPaint(view, engine.players[0].id);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  act(() => view.effects.alignMarch(0));
+  await view.clock.settle();
+  expect(view.effects.playing).toBe(false);
+  expect(pawn.dataset.pawnTile).toBe("16");
+  await draw();
+  expect(pawn.getAnimations()).toHaveLength(0);
+  expect(view.host.querySelector("#bv-flow")!.children).toHaveLength(0);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "arrived", walked: 5 });
+  expect(frames.collect().marches).toMatchObject([{ end: { reason: "aligned" } }]);
+});
 
 it("临淄至汉中跨过长帧，读数跟棋子在下邳和长安同时换格，沿途摸牌各一次", async () => {
   const { map, engine } = guanzhong();
