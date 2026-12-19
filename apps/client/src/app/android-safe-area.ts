@@ -159,24 +159,14 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
       measuredDensity = density;
       if (resized) host.DafungSafeArea.remeasure(width, height, density);
     }
-    // 旧比例会让两个轴等比失配。键盘压缩高度时不能把正在输入的焦点移走。
-    const oldScale =
-      Math.abs(missingWidth) >= 1 &&
-      Math.abs(missingHeight) >= 1 &&
-      Math.abs(viewport.width * height - viewport.height * width) < Math.max(width, height);
-    // 窗口和页面可能先后改变，两个轴不一定等比。用 WebView 自身的矩形，
-    // 键盘仅能解释纵向差额，分屏、翻向和密度变化依然要等新宽度到位。
-    const bars = [screen.status, screen.navigation, screen.caption, screen.cutout].filter(
-      (bar) => bar.visible,
-    );
-    const inset = (edge: keyof Bounds) => Math.max(0, ...bars.map((bar) => bar[edge])) / density;
-    const staleLayout =
+    // 原生已经消费系统栏，三键导航不能解释重测期间少掉的 1px。
+    // 逻辑尺寸与可视视口可能分两次更新，交接前两者都要到位。键盘只改变可视高度。
+    const staleVisual =
       screen.generation !== projected &&
-      (missingWidth <= -1 ||
-        pageTooTall ||
-        missingWidth - inset("left") - inset("right") >= 1 ||
-        missingHeight - inset("top") - Math.max(inset("bottom"), imeHeight) >= 1);
-    const aligned = validSize && sameDensity && !oldScale && !staleLayout;
+      (Math.abs(viewport.visualWidth - viewport.width) >= 1 ||
+        viewport.visualHeight - viewport.height >= 1 ||
+        viewport.height - viewport.visualHeight - imeHeight >= 1);
+    const aligned = validSize && sameDensity && !resized && !staleVisual;
     const safe = projectInsets(screen, viewport);
     const snapshot = JSON.stringify({ screen, viewport, safe, aligned });
     if (previous === snapshot) return;

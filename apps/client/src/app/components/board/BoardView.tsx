@@ -331,6 +331,7 @@ export const BoardView = memo(function BoardView({
     <div className={`bv-stack ${className ?? ""}`} style={matrix} inert={inert}>
       <CanvasBoard
         svgRef={svgRef}
+        pixelRatio={area?.dpr}
         layout={layout}
         cities={cities}
         movingLocation={timeline && locatedTile}

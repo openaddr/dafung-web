@@ -714,6 +714,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={city} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={layout}
             cities={[initial]}
             onFirstPaint={reportFirstPaint}
@@ -730,6 +731,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={city} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={layout}
             cities={[shielded]}
             onFirstPaint={reportFirstPaint}
@@ -806,6 +808,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={thumbCity} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={projection}
             cities={[scene]}
             onFirstPaint={reportFirstPaint}
@@ -1057,6 +1060,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={upgraded} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={2}
             layout={nextLayout}
             cities={nextCities}
             onFirstPaint={reportFirstPaint}
@@ -1069,6 +1073,9 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       runFrames();
       await nextBoard.promise;
     });
+    // 320 dpi 测得的 495×390 中栏。即使窗口又换了密度，本次绘制仍须沿用测量时的比值。
+    const canvas = deck.querySelector("canvas")!;
+    expect([canvas.width, canvas.height]).toEqual([990, 780]);
     expect(paintedTiles).toHaveLength(nextCities.length);
     expect(paintedTiles[0] === paintedTiles[1]).toBe(true);
     expect(paintedTiles[0] === paintedTiles[2]).toBe(false);

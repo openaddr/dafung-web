@@ -114,6 +114,7 @@ interface PaintedBoard {
 
 export function CanvasBoard({
   svgRef,
+  pixelRatio,
   layout,
   cities,
   movingLocation,
@@ -122,6 +123,7 @@ export function CanvasBoard({
   children,
 }: {
   svgRef: React.RefObject<SVGSVGElement | null>;
+  pixelRatio: number | undefined;
   layout: BoardLayout;
   cities: readonly CityScene[];
   movingLocation?: number;
@@ -174,7 +176,9 @@ export function CanvasBoard({
   }, [paintCities]);
 
   useLayoutEffect(() => {
-    if (!layout.projection) return;
+    if (!layout.projection || pixelRatio === undefined) return;
+    // 取景、命中和画布尺寸共用中栏这次测量。异步绘制时窗口可能已经换了密度。
+    const dpr = pixelRatio;
     const { viewport } = layout.projection;
     const canvas = canvasRef.current!;
     let revision = 0;
@@ -190,7 +194,6 @@ export function CanvasBoard({
         : [];
 
     async function draw(ticket: number) {
-      const dpr = window.devicePixelRatio;
       if (canvasContext(canvas).isContextLost?.()) return;
       const width = Math.round(viewport.width * dpr);
       const height = Math.round(viewport.height * dpr);
@@ -328,7 +331,7 @@ export function CanvasBoard({
       canvas.removeEventListener("contextlost", loseContext);
       canvas.removeEventListener("contextrestored", restore);
     };
-  }, [layout, centers, paintCities, sameMap, art]);
+  }, [layout, pixelRatio, centers, paintCities, sameMap, art]);
 
   const ready = failure === undefined && sameMap;
   const paintedCities = !ready
