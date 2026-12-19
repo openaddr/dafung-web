@@ -47,6 +47,7 @@ export const SCROLL_TESTIDS = {
   victoryStatistics: "victory-statistics",
   victoryRestart: "victory-restart",
   statisticsDialog: "statistics-dialog",
+  statisticsDiagnostic: "statistics-diagnostic",
   statisticsBack: "statistics-back",
   statisticsChartSeat: (seat: number) => `statistics-chart-${seat}`,
   statisticsChooseSeat: (seat: number) => `statistics-seat-${seat}`,

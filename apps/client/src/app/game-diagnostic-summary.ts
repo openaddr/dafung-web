@@ -144,6 +144,7 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
   }
 
   const operation = timeline?.operation;
+  if (frames !== null) includeRows(frameRows, frames.highlights);
   if (operation != null) {
     const { anchors } = operation;
     if (!include(eventRows, anchors)) include(eventRows, anchors.slice(0, 2));

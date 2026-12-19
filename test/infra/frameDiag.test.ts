@@ -14,11 +14,8 @@ describe("frameDiag 窗口摘要", () => {
     expect(summarizeDeltas([16.66, 16.7, 16.68]).p50).toBeCloseTo(16.68, 1);
   });
 
-  it("空窗:全零不炸(停采瞬间清窗的边界)", () => {
-    const s = summarizeDeltas([]);
-    expect(s.frames).toBe(0);
-    expect(s.p50).toBe(0);
-    expect(s.max).toBe(0);
+  it("空窗没有帧距样本，分位与极值缺失", () => {
+    expect(summarizeDeltas([])).toEqual({ frames: 0, p50: null, p95: null, max: null });
   });
 });
 
@@ -263,6 +260,7 @@ it("缓冲淘汰仍能查到省略数和最重卡顿发生时的演出", () => {
       const dump = diag.stop();
       expect(dump).toMatchObject({
         worstJank: { t: 316, deltaMs: 200, ctx: { marching: fx.marching.size + 1 } },
+        worstWindow: { max: 200, omittedFrames: 81, jankCount: 81, jankMs: 5000 },
         omitted: { windows: 7, jank: 1, slowFrames: 1, visibility: 2 },
       });
       expect(dump.windows).toHaveLength(60);
@@ -274,4 +272,57 @@ it("缓冲淘汰仍能查到省略数和最重卡顿发生时的演出", () => {
     },
     ["long-animation-frame"],
   );
+});
+
+it("长局保留首个有效前台窗和最长帧距所在窗，临时取用不提前封窗", () => {
+  withFrameHost(({ diag, frame, tick, visibility }) => {
+    visibility(110, "hidden");
+    expect(diag.collect()).toMatchObject({
+      firstWindow: null,
+      worstWindow: null,
+      windows: [{ frames: 0, jankCount: null, jankMs: null }],
+    });
+    visibility(500, "visible");
+    frame(516);
+    frame(566);
+    tick(570);
+    frame(576);
+    frame(766);
+    expect(diag.collect().worstWindow).toMatchObject({ t1: 766, frames: 2, max: 190 });
+    frame(846);
+    tick(850);
+    for (let i = 1; i <= 60; i++) {
+      frame(846 + i * 16);
+      tick(850 + i * 16);
+    }
+    const dump = diag.stop();
+    expect(dump.windows).toHaveLength(60);
+    expect(dump.windows[0].t0).toBe(850);
+    expect(dump).toMatchObject({
+      omitted: { windows: 3 },
+      firstWindow: {
+        t0: 500,
+        t1: 570,
+        visibility: "visible",
+        frames: 1,
+        max: 50,
+        jankCount: 0,
+        jankMs: 0,
+      },
+      worstWindow: {
+        t0: 570,
+        t1: 850,
+        visibility: "visible",
+        frames: 3,
+        p50: 80,
+        p95: 190,
+        max: 190,
+        jankCount: 2,
+        jankMs: 270,
+        omittedFrames: 0,
+        ctx: { marching: 0 },
+      },
+      worstJank: { t: 766, deltaMs: 190 },
+    });
+  });
 });

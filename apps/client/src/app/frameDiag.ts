@@ -9,7 +9,7 @@
 //      「无 LoAF 数据」≠「无卡顿」;
 //   ③ 演出上下文——每窗快照 fxStore 计数(行军会话/浮字/印章/铜钱飞行/指示线/金圈),
 //      卡顿事件与窗口按上下文聚簇,直接回答「卡的是哪种演出」。
-// 纪律(防「为测卡顿引入卡顿」):每帧成本 = 1 次数组 push;LoAF/longtask 只对慢帧
+// 纪律(防「为测卡顿引入卡顿」):每帧记一次帧距并更新最大值;LoAF/longtask 只对慢帧
 // 回调(天然稀疏);每个前台窗口和卡顿快照读 store(零 DOM 查询);缓冲全有界。
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
@@ -19,14 +19,18 @@ interface FrameWindow {
   /** 单位为 performance.now 相对毫秒。新版记录实际起止，历史归档只有估算起点。 */
   t0: number;
   t1?: number;
+  visibility?: "visible";
   /** 用于计算分位数的完整帧距样本数。 */
   frames: number;
   /** 超出容量而未参与分位计算的帧距数。 */
   omittedFrames?: number;
-  /** 帧距分位(ms):p50/p95/max。 */
-  p50: number;
-  p95: number;
-  max: number;
+  /** 帧距分位与最大值(ms)，无样本时缺失。 */
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  /** 包括本窗已淘汰样本的超阈次数与完整帧距总和，无样本记 null。 */
+  jankCount?: number | null;
+  jankMs?: number | null;
   /** longtask 次数与总耗时(ms)。 */
   longTasks: number;
   longTaskMs: number;
@@ -103,25 +107,25 @@ export interface FrameDiagDump {
   visibility?: FrameVisibilityEvent[];
   marches?: MarchTrace[];
   worstJank?: JankEvent | null;
-  /** 各明细数组未留存的条数。另存的 worstJank 也可能从 jank 数组淘汰。 */
+  /** 首个有效前台窗、最长帧距所在窗，均含尚未封窗的样本。 */
+  firstWindow?: FrameWindow | null;
+  worstWindow?: FrameWindow | null;
+  /** 各明细数组未留存的条数，包含另存的帧窗和卡顿。 */
   omitted?: FrameDiagOmissions;
 }
 
 /** 帧距直方窗摘要(纯函数,单测锚点):分位 = 升序截取。 */
-export function summarizeDeltas(deltas: number[]): {
-  frames: number;
-  p50: number;
-  p95: number;
-  max: number;
-} {
+export function summarizeDeltas(
+  deltas: number[],
+): Pick<FrameWindow, "frames" | "p50" | "p95" | "max"> {
+  if (deltas.length === 0) return { frames: 0, p50: null, p95: null, max: null };
   const sorted = [...deltas].sort((a, b) => a - b);
-  const pick = (q: number): number =>
-    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
+  const pick = (q: number): number => sorted[Math.floor(sorted.length * q)];
   return {
     frames: sorted.length,
     p50: +pick(0.5).toFixed(1),
     p95: +pick(0.95).toFixed(1),
-    max: +(sorted[sorted.length - 1] ?? 0).toFixed(1),
+    max: +sorted[sorted.length - 1].toFixed(1),
   };
 }
 
@@ -154,6 +158,12 @@ const MARCH_CAP = 120;
 /** 卡顿判定阈:帧距 >50ms(60fps 一帧 16.7ms,3 倍即体感一顿)。 */
 const JANK_MS = 50;
 
+interface WindowHighlights {
+  firstWindow: FrameWindow | null;
+  worstWindow: FrameWindow | null;
+  worstDelta: number;
+}
+
 interface DiagSession {
   startedAt: number;
   timeOrigin: number;
@@ -166,7 +176,10 @@ interface DiagSession {
   timer: ReturnType<typeof setInterval> | null;
   deltas: number[];
   omittedFrames: number;
-  omittedMax: number;
+  windowMax: number;
+  jankCount: number;
+  jankMs: number;
+  highlights: WindowHighlights;
   windows: FrameWindow[];
   jank: JankEvent[];
   worstJank: JankEvent | null;
@@ -194,14 +207,17 @@ function snapCtx(): PerfCtx {
   };
 }
 
-function summarizeWindow(s: DiagSession, t1: number): FrameWindow {
+function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlights): FrameWindow {
   const stats = summarizeDeltas(s.deltas);
-  return {
+  const window: FrameWindow = {
     t0: s.windowStart,
     t1,
+    visibility: "visible",
     ...stats,
     omittedFrames: s.omittedFrames,
-    max: Math.max(stats.max, +s.omittedMax.toFixed(1)),
+    max: stats.frames === 0 ? null : +s.windowMax.toFixed(1),
+    jankCount: stats.frames === 0 ? null : s.jankCount,
+    jankMs: stats.frames === 0 ? null : +s.jankMs.toFixed(1),
     longTasks: s.curLongTasks.n,
     longTaskMs: +s.curLongTasks.ms.toFixed(1),
     loafCount: s.curLoaf.count,
@@ -209,6 +225,15 @@ function summarizeWindow(s: DiagSession, t1: number): FrameWindow {
     loafStyleLayoutMs: +s.curLoaf.styleLayoutMs.toFixed(1),
     ctx: snapCtx(),
   };
+  if (stats.frames > 0) {
+    if (highlights.firstWindow === null) highlights.firstWindow = window;
+    // 按原始帧距比较，避免四舍五入后并列的窗口和 worstJank 指向不同时间。
+    if (highlights.worstWindow === null || s.windowMax > highlights.worstDelta) {
+      highlights.worstWindow = window;
+      highlights.worstDelta = s.windowMax;
+    }
+  }
+  return window;
 }
 
 function appendRecent<T>(entries: T[], entry: T, cap: number): number {
@@ -220,11 +245,13 @@ function appendRecent<T>(entries: T[], entry: T, cap: number): number {
 
 function sealWindow(s: DiagSession, t1: number): void {
   flushObservers(s);
-  s.omitted.windows += appendRecent(s.windows, summarizeWindow(s, t1), WINDOWS_CAP);
+  s.omitted.windows += appendRecent(s.windows, summarizeWindow(s, t1, s.highlights), WINDOWS_CAP);
   s.windowStart = t1;
   s.deltas.length = 0;
   s.omittedFrames = 0;
-  s.omittedMax = 0;
+  s.windowMax = 0;
+  s.jankCount = 0;
+  s.jankMs = 0;
   s.curLoaf = { count: 0, scriptMs: 0, styleLayoutMs: 0 };
   s.curLongTasks = { n: 0, ms: 0 };
 }
@@ -285,7 +312,10 @@ export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagD
     timer: null,
     deltas: [],
     omittedFrames: 0,
-    omittedMax: 0,
+    windowMax: 0,
+    jankCount: 0,
+    jankMs: 0,
+    highlights: { firstWindow: null, worstWindow: null, worstDelta: 0 },
     windows: [],
     jank: [],
     worstJank: null,
@@ -306,15 +336,17 @@ export function startFrameDiag(): { collect(): FrameDiagDump; stop(): FrameDiagD
     const now = performance.now();
     if (last !== null) {
       const delta = now - last;
+      s.windowMax = Math.max(s.windowMax, delta);
       if (s.deltas.length < RAW_CAP) {
         s.deltas.push(delta);
       } else {
         const index = s.omittedFrames % RAW_CAP;
-        s.omittedMax = Math.max(s.omittedMax, s.deltas[index]);
         s.deltas[index] = delta;
         s.omittedFrames++;
       }
       if (delta > JANK_MS) {
+        s.jankCount++;
+        s.jankMs += delta;
         const event = { t: now, deltaMs: +delta.toFixed(1), ctx: snapCtx() };
         s.omitted.jank += appendRecent(s.jank, event, JANK_CAP);
         if (delta > worstDelta) {
@@ -407,8 +439,9 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
   flushObservers(s);
   const windows = [...s.windows];
   const omitted = { ...s.omitted };
+  const highlights = { ...s.highlights };
   if (s.deltas.length > 0 || s.curLoaf.count > 0 || s.curLongTasks.n > 0) {
-    omitted.windows += appendRecent(windows, summarizeWindow(s, now), WINDOWS_CAP);
+    omitted.windows += appendRecent(windows, summarizeWindow(s, now, highlights), WINDOWS_CAP);
   }
   return {
     startedAt: s.startedAt,
@@ -421,6 +454,8 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     marches: s.marches.map((trace) => ({ ...trace })),
     omitted,
     windows,
+    firstWindow: highlights.firstWindow,
+    worstWindow: highlights.worstWindow,
     jank: [...s.jank],
     worstJank: s.worstJank,
     slowFrames: [...s.slowFrames],

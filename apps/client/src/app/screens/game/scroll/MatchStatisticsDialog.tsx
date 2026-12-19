@@ -157,7 +157,11 @@ export function MatchStatisticsDialog({
             {seat === null ? "对局统计" : players[seat].guohao}
           </DialogTitle>
           {seat === null ? (
-            <Button className="note-btn" onClick={openDiagnostic}>
+            <Button
+              className="note-btn"
+              data-testid={T.statisticsDiagnostic}
+              onClick={openDiagnostic}
+            >
               对局诊断
             </Button>
           ) : (
@@ -265,6 +269,7 @@ export function MatchStatisticsDialog({
           current={diagnostic}
           onClose={() => setDiagnostic(null)}
           onBack={() => setDiagnostic(null)}
+          backLabel="返回统计"
         />
       )}
     </Dialog>

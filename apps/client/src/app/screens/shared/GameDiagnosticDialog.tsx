@@ -30,6 +30,7 @@ interface GameDiagnosticDialogProps {
   current?: CurrentDiagnosticGame;
   onClose: () => void;
   onBack?: () => void;
+  backLabel?: string;
 }
 
 type ActionState =
@@ -42,7 +43,12 @@ const playedAtFormat = new Intl.DateTimeFormat("zh-CN", {
   hour12: false,
 });
 
-export function GameDiagnosticDialog({ current, onClose, onBack }: GameDiagnosticDialogProps) {
+export function GameDiagnosticDialog({
+  current,
+  onClose,
+  onBack,
+  backLabel = "返回设置",
+}: GameDiagnosticDialogProps) {
   const [games, setGames] = useState<ArchivedGameSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
@@ -105,20 +111,19 @@ export function GameDiagnosticDialog({ current, onClose, onBack }: GameDiagnosti
   const saveFile = async (gameId: string): Promise<void> => {
     setAction({ phase: "saving" });
     try {
-      const result = await exportDiagnostics(gameId);
-      if (result === null) {
-        setAction({ phase: "idle" });
-      } else if (result.captureWarning === undefined) {
-        if (gameId === current?.gameId) setCaptureError(null);
-        setAction({ phase: "done", message: `已保存至 ${result.path}` });
-      } else {
-        setAction({
-          phase: "done",
-          message: `${result.captureWarning}。已将此前归档保存至 ${result.path}`,
-        });
-      }
+      const { saved, captureWarning } = await exportDiagnostics(gameId);
+      if (captureWarning === undefined && gameId === current?.gameId) setCaptureError(null);
+      const warning = captureWarning === undefined ? "" : `${captureWarning}。`;
+      const message =
+        saved === null
+          ? "已取消保存。"
+          : `已保存${captureWarning === undefined ? "" : "此前归档"}（${saved.bytes} 字节）至 ${saved.path}`;
+      setAction({ phase: "done", message: warning + message });
     } catch (error: unknown) {
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail =
+        typeof error === "object" && error !== null && "message" in error
+          ? String(error.message)
+          : String(error);
       setAction({ phase: "error", message: `保存失败：${detail}` });
     } finally {
       const failures = await waitForGameArchive(gameId);
@@ -237,7 +242,7 @@ export function GameDiagnosticDialog({ current, onClose, onBack }: GameDiagnosti
                 className="note-btn mr-auto min-h-10 rounded px-3 font-brush focus-visible:outline-gold"
                 onClick={onBack}
               >
-                返回设置
+                {backLabel}
               </Button>
             )}
             <Button
