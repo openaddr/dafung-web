@@ -21,6 +21,7 @@ import {
   pinDice,
   placePlayer,
   setCash,
+  setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
@@ -57,6 +58,7 @@ import { LID } from "@app/screens/lobby/testids";
 import { TID } from "@app/screens/setup/testids";
 import { grantIncomeCity, unownedRoute, unownedRouteTo } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
+import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -1105,14 +1107,92 @@ function broadcastTurns() {
   );
 }
 
+function burnedCities() {
+  const game = playingAuthority(14, ["甲", "乙", "丙", "丁", "戊", "己"]);
+  for (const seat of game.players.keys()) giveJinnang(game, seat, seat === 2 ? ["火烧连营"] : []);
+  setDefense(game, 0, "prop-youzhou", 37);
+  armPhase(game, { turnPhase: "AwaitingJinnang" });
+  const card = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
+  expect(game.submitCommand(card)).toBeUndefined();
+  expect(game.submitCommand({ ...card, targets: [3] })).toBeUndefined();
+  for (let turn = 1; turn <= 4; turn++) game.endTurn();
+  return game;
+}
+
+it("燃烧到期逐城列出实扣，展开原火烧连营仍是当时的防御和奖励", async () => {
+  await mountSettlement(burnedCities());
+  const tick = container.querySelector('[data-broadcast-turn="4"] button')!.textContent;
+  for (const name of ["幽州", "临淄", "辽东"]) expect(tick).toContain(`${name} · 扣防 1 点`);
+  expect(tick).toContain("+15 两");
+  const fire = container.querySelector<HTMLButtonElement>('[data-broadcast-turn="1"] button')!;
+  expect(fire.textContent).toContain("+45 两");
+  await act(async () => fire.click());
+  const details = document.getElementById(fire.getAttribute("aria-controls")!)!.textContent;
+  expect(details).toContain("幽州 · 防御 37 → 34");
+  for (const name of ["临淄", "辽东"]) expect(details).toContain(`${name} · 防御 40 → 37`);
+  expect(details.match(/\+15 两/g)).toHaveLength(3);
+});
+
+it("翻到幽州明细时被询问，暂收和答完都回到同一行内位置", async () => {
+  const game = burnedCities();
+  giveJinnang(game, 0, ["横征暴敛"]);
+  giveJinnang(game, 1, ["识破诡计"]);
+  const { socket, summary } = await mountSettlement(game);
+  const viewport = container.querySelector<HTMLElement>("[data-broadcast-scroll]")!;
+  using feed = measureBroadcast(viewport, () => (game.pendingReaction ? 139 : 0));
+  const fire = () => feed.rows().find((row) => row.textContent.includes("火烧连营"))!;
+  await act(async () => fire().querySelector("button")!.click());
+  feed.scroll(feed.offset(fire()) + 92);
+  const readYouzhou = () => {
+    expect(fire().textContent).toContain("幽州 · 防御 37 → 34");
+    expect(feed.offset(fire())).toBe(-92);
+  };
+  readYouzhou();
+  game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  const seq = game.pendingReaction!.seq;
+  await act(async () =>
+    socket.receive({
+      ...summary(),
+      decisionPoint: `反应/${seq}/1`,
+      decisionOptions: reactionChoicesForSeat(game, 1),
+      reactionTiming: { seq, remainingMs: 6000 },
+    }),
+  );
+  await click(TESTIDS.reactionMinimize);
+  readYouzhou();
+  await click(TESTIDS.reactionEntry);
+  await click(TESTIDS.jinnangCard("识破诡计"));
+  await click(TESTIDS.reactionConfirm);
+  const { cmd, submissionId } = socket.sent.at(-1)!.submission;
+  if (cmd.type !== "respondReaction") throw new Error("未提交识破应答");
+  expect(game.submitCommand(cmd)).toBeUndefined();
+  await act(async () => {
+    socket.receive(summary());
+    socket.receive({ type: "submissionResult", outcome: "accepted", submissionId });
+  });
+  readYouzhou();
+  expect(feed.rows().filter((row) => row.textContent.includes("原计作废"))).toHaveLength(1);
+});
+
 it("播报每次接上五个实际回合，尾页接至开局，回到最新收起明细与历史", async () => {
   await mountSettlement(elevenTurns());
+  using feed = measureBroadcast(container.querySelector<HTMLElement>("[data-broadcast-scroll]")!);
+  const anchor = feed.rows().at(-1)!;
+  feed.scroll(feed.offset(anchor) - 36);
   expect(broadcastTurns()).toEqual([11, 10, 9, 8, 7]);
   await click(TESTIDS.broadcastEarlier);
+  expect(feed.offset(anchor)).toBe(36);
   expect(broadcastTurns()).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
   await click(TESTIDS.broadcastEarlier);
+  expect(feed.offset(anchor)).toBe(36);
   expect(broadcastTurns()).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
   expect(container.querySelector(`[data-testid="${TESTIDS.broadcastEarlier}"]`)).toBeNull();
+  const capital = Array.from(
+    container.querySelectorAll('[data-broadcast-turn="0"] li[data-broadcast-action]'),
+  ).filter((row) => row.textContent.includes("建「幽州」"));
+  expect(capital).toHaveLength(1);
+  expect(capital[0].textContent.match(/900 两/g)).toHaveLength(1);
+  expect(capital[0].querySelector("button")).toBeNull();
   const row = container.querySelector<HTMLButtonElement>('[data-broadcast-turn="1"] button')!;
   await act(async () => row.click());
   expect(row.getAttribute("aria-expanded")).toBe("true");

@@ -1,5 +1,5 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
@@ -21,6 +21,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
+import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -105,40 +106,6 @@ function click(testId: string) {
 
 function liveBroadcast(scope: ParentNode): Element | null {
   return scope.querySelector('[aria-label="事件播报"][role="status"]');
-}
-
-function measureBroadcast(viewport: HTMLElement, rail?: HTMLElement) {
-  const rows = () =>
-    Array.from(viewport.querySelectorAll<HTMLElement>("li[data-broadcast-action]"));
-  const railTop = 82;
-  const bottom = railTop + 88;
-  const getRect = HTMLElement.prototype.getBoundingClientRect;
-  const measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      const statusHeight = rail !== undefined && liveBroadcast(rail)?.childElementCount ? 24 : 0;
-      const viewportTop = railTop + statusHeight;
-      if (this === viewport) return new DOMRect(0, viewportTop, 250, bottom - viewportTop);
-      if (viewport.contains(this) && this.matches("li[data-broadcast-action]")) {
-        let top = viewportTop - viewport.scrollTop;
-        for (const row of rows()) {
-          const height = row.querySelector('[aria-expanded="true"]') === null ? 40 : 120;
-          if (row === this) return new DOMRect(0, top, 250, height);
-          top += height;
-        }
-      }
-      return getRect.call(this);
-    },
-  );
-  return {
-    rows,
-    offset: (row: HTMLElement) => row.getBoundingClientRect().top - railTop,
-    scroll: (top: number) =>
-      act(() => {
-        viewport.scrollTop = top;
-        viewport.dispatchEvent(new Event("scroll"));
-      }),
-    [Symbol.dispose]: () => measure.mockRestore(),
-  };
 }
 
 function observeBroadcastResize(viewport: HTMLElement) {
@@ -1093,7 +1060,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   );
 
   click(TESTIDS.pileBroadcast);
-  using feed = measureBroadcast(viewport, rail);
+  using feed = measureBroadcast(viewport, () => (liveBroadcast(rail)?.childElementCount ? 24 : 0));
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
   expect(history?.textContent).not.toContain(`驻跸${home.name}`);
@@ -1144,6 +1111,11 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   resize.notify();
   expect(feed.offset(row)).toBe(48);
   expect(arrival.getAttribute("aria-expanded")).toBe("true");
+  // 惯性滑动已移动正文，布局通知先于本帧 scroll 到达，不能写回上次的阅读位置。
+  viewport.scrollTop += 60;
+  resize.notify();
+  expect(feed.offset(row)).toBe(-12);
+  act(() => viewport.dispatchEvent(new Event("scroll")));
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   expect(rail.textContent).toContain("正在行军");
 });

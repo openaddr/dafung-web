@@ -110,19 +110,19 @@ function cityRewards(cities: CitySettlementRow[], board: SeatBoard) {
 }
 
 /** 切页和追读只查当时的城况回执，后续持有期已重新累计伤害。 */
-function citySummary(row: CitySettlementRow, board: SeatBoard) {
+function cityOutcome(row: CitySettlementRow, board: SeatBoard) {
   const { tileIndex, actorSeat, conquest, previous, holding } = row;
-  const name = board.cities[tileIndex].tile.name;
   if (previous && holding && previous.level > holding.level)
-    return `${name} 降至${cityLevelReading(holding.level, holding.defense)}`;
-  if (!conquest) return name;
-  if (holding === undefined) throw new Error(`攻陷缺少归属回执：${name}`);
+    return ` 降至${cityLevelReading(holding.level, holding.defense)}`;
+  if (!conquest) return "";
+  if (holding === undefined)
+    throw new Error(`攻陷缺少归属回执：${board.cities[tileIndex].tile.name}`);
   const former = board.seats[conquest.formerOwner].guohao;
   const source = actorSeat === null ? null : board.seats[actorSeat].guohao;
   const hit = source === null ? "" : ` · ${source}末击`;
-  if (holding === null) return `${name} ${former}→无主${hit} · 无人符合接城条件`;
+  if (holding === null) return ` ${former}→无主${hit} · 无人符合接城条件`;
   const owner = board.seats[holding.seat].guohao;
-  const result = `${name} ${former}→${owner}${hit} · ${cityLevelReading(holding.level, holding.defense)}`;
+  const result = ` ${former}→${owner}${hit} · ${cityLevelReading(holding.level, holding.defense)}`;
   return conquest.decision
     ? `${result}\n${cityDecisionReading(conquest.decision, owner, source)}`
     : result;
@@ -197,8 +197,8 @@ function actionSummary(
   const cities = receipts.filter((entry) => entry.kind === "city");
   const firstCity = cities[0];
   if (firstCity !== undefined) {
-    const names = Array.from(new Set(cities.map((row) => citySummary(row, board))));
-    const [name] = names;
+    const name = board.cities[firstCity.tileIndex].tile.name;
+    const count = new Set(cities.map((row) => row.tileIndex)).size;
     const cityActor = firstCity.actorSeat === null ? actor : board.seats[firstCity.actorSeat];
     if (firstCity.origin === undefined && !firstCity.resumedPayment) {
       const purchase = firstCity.cash.find(({ kind }) => kind === "purchase");
@@ -222,7 +222,7 @@ function actionSummary(
             ? firstCity.change
             : noticeSummary(lead, board).title;
     const capitalLoss = firstCity.cash.find((payment) => payment.kind === "capitalLoss");
-    if (names.length === 1 && capitalLoss) {
+    if (count === 1 && capitalLoss) {
       return {
         seat: board.seats[capitalLoss.seat],
         title: `${name} · 都城被攻陷`,
@@ -241,19 +241,27 @@ function actionSummary(
       firstCity.cash[0].seat === firstCity.actorSeat
         ? firstCity.cash[0]
         : undefined;
-    const separate = cities.some(({ previous, conquest }) => previous || conquest);
+    const cause = count > 1 && firstCity.origin === "burning" ? "燃烧到期" : title;
+    const sharedActor = cities.every(({ actorSeat }) => actorSeat === firstCity.actorSeat);
     return {
-      seat: cityActor,
-      title: separate && names.length > 1 ? `${title} · ${names.length} 城受击` : title,
+      seat: sharedActor ? cityActor : undefined,
+      title: count > 1 ? `${cause} · ${count} 城受击` : title,
       secondary: (
         <>
-          <span className="whitespace-pre-line">{names.join(separate ? "\n" : "、")}</span>
+          {cities.map((city) => (
+            <span key={city.id} className="block whitespace-pre-line">
+              {!sharedActor &&
+                city.actorSeat !== null &&
+                `${board.seats[city.actorSeat].guohao} · `}
+              <span className="whitespace-nowrap">{board.cities[city.tileIndex].tile.name}</span>
+              {cityOutcome(city, board)}
+              {count > 1 && city.damageLoss && ` · ${city.damageLoss}`}
+            </span>
+          ))}
           {!payment && cityRewards(cities, board)}
         </>
       ),
-      ...(names.length > 1 && !separate
-        ? { figure: `${names.length} 城受击` }
-        : payment !== undefined && moneyFigure(payment.amount)),
+      ...(payment !== undefined && moneyFigure(payment.amount)),
     };
   }
   const cash = receipts.find((entry) => entry.kind === "landingCash");
@@ -267,11 +275,12 @@ function actionSummary(
   }
   if (!lead && source.kind === "jinnang") return { seat: actor, title: `打出「${source.cardId}」` };
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
+  const detail = [lead.prevented, action.targets && `目标 · ${action.targets}`]
+    .filter(Boolean)
+    .join(" · ");
   return {
     ...noticeSummary(lead, board),
-    secondary:
-      [lead.prevented, action.targets && `目标 · ${action.targets}`].filter(Boolean).join(" · ") ||
-      undefined,
+    secondary: detail ? <span className="break-keep">{detail}</span> : undefined,
   };
 }
 
@@ -339,7 +348,7 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
   const { march, exploration, duel, receipts } = action;
   return (
     <>
-      {action.targets && <p>目标 · {action.targets}</p>}
+      {action.targets && <p className="break-keep">目标 · {action.targets}</p>}
       {march !== null && <MarchReceipt march={march} />}
       {receipts.length > 0 && <CitySettlementPanel readout={receipts} seatBoard={board} />}
       {exploration !== null && <TreasureExploration event={exploration} />}
@@ -511,6 +520,15 @@ export function RecentBroadcastPanel({
                             ? step
                             : "result",
                         );
+                // 开局简报本身已含国号和实付金额，没有额外明细。
+                if (group.kind === "opening")
+                  return (
+                    <li key={action.id} data-broadcast-action={action.id}>
+                      <div className="broadcast-line">
+                        <BroadcastLineCopy title={summary.title} />
+                      </div>
+                    </li>
+                  );
                 return (
                   <li
                     key={action.id}

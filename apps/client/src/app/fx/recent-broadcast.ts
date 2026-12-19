@@ -304,7 +304,7 @@ class BroadcastWindow {
     const records: BroadcastRecord[] = [];
     const events: GameEvent[] = [];
     for (; index < log.length; index++) {
-      const { round, turn, category, player, brief, amount, broadcast } = log[index];
+      const { round, turn, category, player, brief, broadcast } = log[index];
       if (turn > through) break;
       if (category === "setup" && first === 1) {
         const seat = player === null ? null : players.findIndex(({ guohao }) => guohao === player);
@@ -318,7 +318,6 @@ class BroadcastWindow {
           title: brief,
           id: index,
           turn: 0,
-          ...(amount !== undefined && { figure: { kind: "money" as const, amount } }),
         } as const;
         this.update({
           ...this.createAction({ kind: "settlement", seat }),

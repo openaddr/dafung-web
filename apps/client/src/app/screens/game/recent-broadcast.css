@@ -25,8 +25,9 @@
     var(--color-match-wood-surface),
     var(--color-match-wood-shade)
   );
-  min-block-size: 30px;
+  min-block-size: var(--broadcast-heading-height);
   font: 15px/1 var(--font-deco);
+  white-space: nowrap;
 }
 
 .broadcast-turn:first-child .broadcast-turn-heading,
