@@ -43,8 +43,8 @@ interface JinnangCardFaceProps extends HTMLAttributes<HTMLDivElement> {
   cardId: string;
 }
 
-/** 手册牌面以笺头、标签章、金框画心和笺脚陈列，外层可挂入牌库张数。 */
-export function JinnangCardFace({ cardId, className, children, ...rest }: JinnangCardFaceProps) {
+/** 手册笺头并列完整牌名与标签章，笺脚分行显示摘要和目录总数。 */
+export function JinnangCardFace({ cardId, className, ...rest }: JinnangCardFaceProps) {
   const def = jinnangCardOf(cardId); // 未知 id 引擎抛错(目录外牌不允许存在),不兜底
   const fam = JINNANG_FAMILY[def.tags[0]];
   const classes = ["jinnang-card", fam.faceClass, className].filter(Boolean).join(" ");
@@ -54,20 +54,19 @@ export function JinnangCardFace({ cardId, className, children, ...rest }: Jinnan
         <span className="jie" />
         {/* 完整目录 id。长牌名降档，超出笺头文字区时折行。 */}
         <span className={def.id.length > 3 ? "ming long" : "ming"}>{def.id}</span>
-      </div>
-      {/* 次枚标签章按章数向上收叠，给画心留出空间。 */}
-      <div className="zhang" style={{ ["--zhang-n" as string]: def.tags.length }}>
-        {def.tags.map((t) => (
-          <span key={t} className="seal">
-            {JINNANG_FAMILY[t].label}
-          </span>
-        ))}
+        <div className="zhang">
+          {def.tags.map((t) => (
+            <span key={t} className="seal">
+              {JINNANG_FAMILY[t].label}
+            </span>
+          ))}
+        </div>
       </div>
       <div className="yang">
         <JinnangArt cardId={def.id} />
       </div>
       <div className="jiao">{def.text}</div>
-      {children}
+      <span className="jinnang-copies">目录共 {def.copies} 张</span>
     </div>
   );
 }
@@ -97,7 +96,7 @@ export function JinnangCardDetail({
           </span>
         ))}
         <span className="dt-meta">
-          {JINNANG_TARGET_LABEL[def.targetDomain]} · 牌库 {def.copies} 张
+          {JINNANG_TARGET_LABEL[def.targetDomain]} · 目录共 {def.copies} 张
         </span>
       </div>
       <div className="dt-body">

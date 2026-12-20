@@ -13,6 +13,7 @@ export const TESTIDS = {
   /** 对手席位格(seat=绝对座位号);自机格单挂 seatSelf。 */
   seat: (seat: number) => `seat-${seat}` as const,
   seatCash: (seat: number) => `seat-cash-${seat}` as const,
+  seatEdgeReceipt: (seat: number) => `seat-edge-receipt-${seat}` as const,
   cashFly: (seat: number) => `cash-fly-${seat}` as const,
   fxSeal: (char: string) => `fx-seal-${char}` as const,
   /** 属性计数(attr ∈ city|hand|gem|skill;值裸排,名词在 aria-label)。 */

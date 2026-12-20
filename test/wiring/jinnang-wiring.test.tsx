@@ -14,6 +14,7 @@ import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
+import { createRackPreview } from "@app/screens/game/use-hand-rack-gesture";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
@@ -457,6 +458,117 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
   expect(status()).toBe(resumed);
 });
 
+function repeatedLevy(e: GameEngine) {
+  for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
+  giveJinnang(e, 0, ["识破诡计", "识破诡计"]);
+  giveJinnang(e, 1, Array(3).fill("横征暴敛"));
+  armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+}
+
+it("手册进入应答，长帧后余 114.9 毫秒松手就交付识破，等待回执时不重复消耗", async () => {
+  clock = installControlledClock({ monotonic: true });
+  const { el, writeEngine, snap, completeCommand } = startGame(repeatedLevy, true);
+  click(q(el, TESTIDS.settingsButton)!);
+  await clock.settle();
+  click(q(document, TESTIDS.settingsManual)!);
+  await clock.settle();
+  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  const deadline = useGameStore.getState().reactionDeadlineAt!;
+  click(q(document, TESTIDS.reactionEntry)!);
+  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
+  const confirm = q(el, TESTIDS.reactionConfirm)!;
+  using _hit = spyOn(document, "elementFromPoint").mockReturnValue(confirm);
+  const touch = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 1 };
+  await clock.advance(deadline - performance.now() - 306.9);
+  act(() => confirm.dispatchEvent(new PointerEvent("pointerdown", touch)));
+  await clock.advance(192, { stalled: true });
+  expect(deadline - performance.now()).toBeCloseTo(114.9);
+  expect(useGameStore.getState().interactive).toBe(true);
+  act(() => confirm.dispatchEvent(new PointerEvent("pointerup", touch)));
+  expect(useGameStore.getState().interactive).toBe(false);
+  expect(snap().players[0].jinnangHand).toHaveLength(2);
+  act(() => confirm.dispatchEvent(new MouseEvent("click", { ...touch, detail: 1 })));
+  completeCommand();
+  expect(snap().players[0].jinnangHand).toEqual(["识破诡计"]);
+});
+
+it("回前台时同窗首帧保留原牌位并按原截止读秒，逾期立即撤权", () => {
+  let now = 0;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  const { el, writeEngine } = startGame(repeatedLevy);
+  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  click(q(el, TESTIDS.reactionHand)!.querySelector('[data-hand-index="1"]')!);
+  const deadline = useGameStore.getState().reactionDeadlineAt!;
+  for (const [left, shown] of [
+    [3000, "3"],
+    [1000, "1"],
+    [-1, "0"],
+  ] as const) {
+    now = deadline - left;
+    act(() => {
+      // 事件返回时就得可用，不能等下一拍定时器或 act 收尾才追上。
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(q(el, TESTIDS.reactionTimer)?.textContent).toBe(shown);
+      expect(q(el, TESTIDS.reactionConfirm)?.hasAttribute("disabled")).toBe(left < 0);
+      expect(useGameStore.getState().interactive).toBe(left > 0);
+    });
+    if (left > 0)
+      expect(useGameStore.getState().seatView?.reaction?.selectedCard?.handIndex).toBe(1);
+  }
+});
+
+it("主线程越过截止却尚未执行计时回调时，明确应答未提交，不能按主动不出处理", () => {
+  let now = 0;
+  using _clock = spyOn(performance, "now").mockImplementation(() => now);
+  const { el, writeEngine, snap } = startGame(repeatedLevy);
+  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
+  now = useGameStore.getState().reactionDeadlineAt! + 1;
+  click(q(el, TESTIDS.reactionConfirm)!);
+  expect(snap().pendingReaction?.answers).toEqual([]);
+  expect(snap().players[0].jinnangHand).toHaveLength(2);
+  expect(q(el, TESTIDS.reactionBanner)?.textContent).toContain("未提交");
+  expect(q(el, TESTIDS.reactionTimer)?.textContent).toBe("0");
+
+  // 原窗由房间代答，后续同名锦囊在提示过期前再次受询。
+  const seq = snap().pendingReaction!.seq;
+  writeEngine((e) => e.submitCommand({ type: "respondReaction", seat: 0, use: false }));
+  expect(q(el, TESTIDS.hint) === null).toBe(true);
+  writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  expect(snap().pendingReaction!.seq).toBeGreaterThan(seq);
+  expect(q(el, TESTIDS.reactionBanner)?.textContent).not.toContain("未提交");
+  expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(false);
+});
+
+it("本回合不再询问后，连续两窗自动不出在途也没有应答入口、计时或新提醒", async () => {
+  clock = installControlledClock({ monotonic: true });
+  using playback = recordMediaPlayback();
+  const { el, writeEngine, snap, completeCommand } = startGame(
+    repeatedLevy,
+    true,
+    <AudioProvider>
+      <GameScreen />
+    </AudioProvider>,
+  );
+  const ask = () => writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
+  ask();
+  click(q(el, TESTIDS.reactionMute)!);
+  completeCommand();
+  for (let i = 0; i < 2; i++) {
+    ask();
+    await clock.settle();
+    expect(useGameStore.getState().seatView!.reaction?.muted).toBe(true);
+    expect(q(el, TESTIDS.reactionTimer) === null).toBe(true);
+    expect(q(el, TESTIDS.reactionEntry) === null).toBe(true);
+    completeCommand();
+    expect(snap().pendingReaction).toBeNull();
+  }
+  expect(snap().players[0].jinnangHand).toHaveLength(2);
+  expect(
+    playback.sounds.filter((src) => src === soundClipUrl(SOUND_CLIPS.reactionOpen)),
+  ).toHaveLength(1);
+});
+
 it("挂载过程中越过截止时，倒计时归零同时锁住应答", async () => {
   const { ReactionBanner } = await import("@app/screens/game/ReactionBanner");
   const { useReactionExpired } = await import("@app/screens/game/ReactionCountdown");
@@ -466,12 +578,14 @@ it("挂载过程中越过截止时，倒计时归零同时锁住应答", async (
     throw new Error("应答已截止");
   };
   function ClosingReaction() {
+    const [preview] = useState(createRackPreview);
     const expired = useReactionExpired(10);
     useLayoutEffect(() => {
       now = 11;
     }, []);
     return (
       <ReactionBanner
+        preview={preview}
         deadlineAt={10}
         durationMs={10}
         expired={expired}
@@ -534,6 +648,7 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   expect(snap().pendingReaction).toMatchObject({ seq, answers: [{ seat: 0, use: false }] });
   expect(q(el, TESTIDS.reactionEntry) === null).toBe(true);
   expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
+  expect(q(el, TESTIDS.hint) === null).toBe(true);
 });
 
 /** 只提供测量边界。排法、牌位对应和翻组均走实际手牌架。 */
@@ -649,6 +764,75 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
       await room.close();
     });
   }
+});
+
+it("相邻锦囊按下和横滑时抬牌、牌文和目标同步，滑出还原，松手才草选", () => {
+  clock = installControlledClock({ monotonic: true });
+  const hand = ["识破诡计", "窃玉偷香", "军情密探"];
+  const { el, snap } = startGame((engine) => {
+    giveJinnang(engine, 0, hand);
+    giveTreasure(engine, 2, []);
+    giveTreasure(engine, 3, []);
+    armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  });
+  click(q(el, TESTIDS.jinnangToggle)!);
+  const card = (id: string) => q(el, TESTIDS.jinnangCard(id))!;
+  const spy = card("军情密探");
+  const thief = card("窃玉偷香");
+  const counter = card("识破诡计");
+  spy.getBoundingClientRect = () => new DOMRect(10, 20, 60, 80);
+  thief.getBoundingClientRect = () => new DOMRect(45, 20, 60, 80);
+  counter.getBoundingClientRect = () => new DOMRect(80, 20, 60, 80);
+  using _hit = spyOn(document, "elementFromPoint").mockReturnValue(thief);
+  const point = (type: string, clientX = 60) =>
+    act(() => {
+      thief.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerType: "touch",
+          pointerId: 5,
+          isPrimary: true,
+          clientX,
+          clientY: 60,
+        }),
+      );
+    });
+  const selected = () => useGameStore.getState().seatView!.jinnang!.selectedHandIndex;
+  const play = () => q(el, TESTIDS.actionbarPlay) as HTMLButtonElement;
+  const reading = (id: string, summary: string) => {
+    expect(card(id).hasAttribute("data-raised")).toBe(true);
+    const text = q(el, TESTIDS.selectedJinnangText)!;
+    expect(text.textContent).toBe(jinnangCardOf(id).text);
+    expect(text.parentElement!.textContent).toContain(summary);
+  };
+  click(spy);
+  reading("军情密探", "可选 3 人");
+  point("pointerdown");
+  reading("窃玉偷香", "可选 1 人");
+  expect(play().disabled).toBe(true);
+  play().click();
+  expect(selected()).toBe(2);
+  point("pointermove", 95);
+  reading("识破诡计", "仅可在响应窗打出");
+  expect(play().textContent).toBe("出牌");
+  expect(play().disabled).toBe(true);
+  point("pointermove", 170);
+  reading("军情密探", "可选 3 人");
+  expect(play().disabled).toBe(false);
+  point("pointerup");
+  expect(selected()).toBe(2);
+  point("pointerdown");
+  point("pointercancel");
+  reading("军情密探", "可选 3 人");
+  expect(selected()).toBe(2);
+  point("pointerdown");
+  point("pointerup");
+  expect(selected()).toBe(1);
+  reading("窃玉偷香", "可选 1 人");
+  expect(play().disabled).toBe(false);
+  expect(snap().players[0].jinnangHand).toEqual(hand);
+  click(play());
+  expect(useGameStore.getState().seatView!.jinnang!.pendingJinnang?.cardId).toBe("窃玉偷香");
 });
 
 it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦囊", () => {
@@ -800,7 +984,12 @@ it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", a
   click(rail(7));
   const option = await openGroup();
   expect(option(7).getAttribute("aria-pressed")).toBe("true");
-  click(option(1));
+  expect(option(7).getAttribute("aria-label")).toContain("取消指定");
+  click(option(7));
+  expect(target()).toEqual([]);
+  click(rail(7));
+  const change = await openGroup();
+  click(change(1));
   expect(target()).toEqual([1]);
   click(rail(0));
   expect(target()).toEqual([1]);
@@ -809,6 +998,36 @@ it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", a
   click(q(el, TESTIDS.actionbarCancel)!);
   expect(q(el, TESTIDS.seatTarget(1))).toBeNull();
   expect(snap().players[0].jinnangHand).toEqual(["军情密探"]);
+});
+
+it("投石出牌前可查城，等待目标回执时快点不误开快查，回执后只改选合法城", () => {
+  const { el, engine, completeCommand } = startGame((e) => {
+    // 三座敌都再加十四座普通敌城。
+    const free = e.board.tiles.filter((tile) => e.findOwner(tile.propertyId) === null);
+    for (const tile of free.slice(0, 14)) grantProperty(e, 1, tile.propertyId, 1);
+    giveJinnang(e, 0, ["投石"]);
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  }, true);
+  const tile = engine.players[1].capitalIndex;
+  const city = () => el.querySelector(TESTIDS.city(tile))!;
+  const cash = engine.players[0].cash;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  click(city());
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).not.toBeNull();
+  click(q(el, SCROLL_TESTIDS.scrollClose)!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(city());
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll) === null).toBe(true);
+  completeCommand();
+  expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(17);
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny) === null).toBe(true);
+  click(city());
+  expect(useGameStore.getState().seatView!.jinnang!.targets!.selected).toEqual([tile]);
+  click(q(el, TESTIDS.actionbarCancel)!);
+  completeCommand();
+  expect(engine.players[0].jinnangHand).toEqual(["投石"]);
+  expect(engine.players[0].cash).toBe(cash);
 });
 
 it("连续快查两座城，一次返回原锦囊和右栏滚动位置", () => {
@@ -1057,7 +1276,8 @@ async function mountOnlineJinnang(
   setController(controller);
   await controller.joinRoom(room.id);
   await waitForGameState("入座后的可操作局面", ready);
-  return mount();
+  // 清算卷轴首次挂载时，滚动区在微任务中提交测量。
+  return act(async () => mount());
 }
 
 it.each([

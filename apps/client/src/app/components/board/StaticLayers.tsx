@@ -1,42 +1,73 @@
+import { memo } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
-import type { CityCenters } from "./board-viewport";
+import { BOARD_ASPECT_RATIO, type CityCenters } from "./board-viewport";
+import { CITY_ART_BOX, cityOpacity, cityTransform, type CityScene } from "./city-scene";
 
-/** 地形铺满画布，驿道与城楼共用当前世界坐标投影。 */
-export function paintRoads(context: CanvasRenderingContext2D, centers: CityCenters) {
+const Roads = memo(function Roads({ centers }: { centers: CityCenters }) {
   const { roadEdge, road, roadArrow } = Theme.cityArt;
-  context.save();
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  context.beginPath();
-  context.moveTo(centers[0].x, centers[0].y);
-  for (let i = 1; i < centers.length; i++) context.lineTo(centers[i].x, centers[i].y);
-  context.closePath();
-  context.strokeStyle = rgba(roadEdge);
-  context.lineWidth = 34;
-  context.stroke();
-  context.strokeStyle = rgba(road);
-  context.lineWidth = 25;
-  context.stroke();
+  const points = centers.map(({ x, y }) => `${x},${y}`).join(" ");
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points={points} stroke={rgba(roadEdge)} strokeWidth={34} />
+      <polygon points={points} stroke={rgba(road)} strokeWidth={25} />
+      <g stroke={rgba(roadArrow)} strokeWidth={5}>
+        {centers.map((a, index) => {
+          const b = centers[(index + 1) % centers.length];
+          const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+          // 箭头指向下一城，环首段用双箭头。
+          return (
+            <path
+              key={index}
+              transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${angle})`}
+              d={index === 0 ? "M-12 -10L0 0L-12 10M1 -10L13 0L1 10" : "M-12 -10L0 0L-12 10"}
+            />
+          );
+        })}
+      </g>
+    </g>
+  );
+});
 
-  // 箭头指向下一城，环首段用双箭头。
-  context.beginPath();
-  for (const [index, a] of centers.entries()) {
-    const b = centers[(index + 1) % centers.length];
-    context.save();
-    context.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
-    context.rotate(Math.atan2(b.y - a.y, b.x - a.x));
-    arrow(0);
-    if (index === 0) arrow(13);
-    context.restore();
-  }
-  context.strokeStyle = rgba(roadArrow);
-  context.lineWidth = 5;
-  context.stroke();
-  context.restore();
-
-  function arrow(x: number) {
-    context.moveTo(x - 12, -10);
-    context.lineTo(x, 0);
-    context.lineTo(x - 12, 10);
-  }
-}
+// WebView 换窗时的软件快照会漏掉独立合成的画布。把已经解码的贴图与驿道留在
+// 同一张静态 SVG 里。读数、棋子和演出各有自己的图层，更新时不动底板。
+export const BoardBackdrop = memo(function BoardBackdrop({
+  viewBox,
+  centers,
+  cities,
+  sprites,
+}: {
+  viewBox: string;
+  centers: CityCenters;
+  cities: readonly CityScene[];
+  sprites: readonly (HTMLImageElement | null)[];
+}) {
+  const focused = cities.some(({ state }) => state.isCityTarget);
+  const { x, y, w, h } = CITY_ART_BOX;
+  return (
+    <svg
+      className="bv-city-backdrop"
+      aria-hidden="true"
+      viewBox={viewBox}
+      preserveAspectRatio={BOARD_ASPECT_RATIO}
+    >
+      <Roads centers={centers} />
+      {cities.map((city, index) => {
+        const sprite = sprites[index];
+        // 易主时新贴图未就绪的城由输入层同拍显示新图稿。
+        if (sprite === null) return null;
+        return (
+          <image
+            key={city.tile.index}
+            transform={cityTransform(centers[city.tile.index])}
+            x={x}
+            y={y}
+            width={w}
+            height={h}
+            opacity={cityOpacity(city, focused)}
+            href={sprite.src}
+          />
+        );
+      })}
+    </svg>
+  );
+});

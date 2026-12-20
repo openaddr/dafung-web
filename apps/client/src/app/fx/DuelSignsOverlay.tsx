@@ -1,5 +1,6 @@
 // 决胜签面与判词共用一面玄墨幕。每轮点数在提取时定格，胜负印、播报和声音同拍揭晓。
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { create } from "zustand";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
@@ -16,34 +17,34 @@ import {
   type DuelSignsEvent,
   type DuelSide,
 } from "./presentation";
-import { DUEL } from "./timings";
+import { DUEL, holdReadout, nextFrame } from "./timings";
 
 // 仅保留当前演出的幕与等待句柄。终局、离局和前后台切换立即撤销当前拍。
 interface DuelCurtain {
   overlay: HTMLDivElement;
+  table: HTMLDivElement;
   signs: SignHandle[];
-  cancelWait?: () => void;
+  playback: AbortController;
 }
 
-let active: DuelCurtain | null = null;
+const useCurtain = create<DuelCurtain | null>(() => null);
+
+/** 明细挂入正在演出的同一面幕，换签不重建，撤幕立即离场。 */
+export const useDuelOverlay = () => useCurtain((curtain) => curtain?.overlay);
 
 export function finishDuelSigns(): void {
-  active?.cancelWait?.();
+  const active = useCurtain.getState();
+  active?.playback.abort();
   active?.overlay.remove();
-  active = null;
+  useCurtain.setState(null, true);
 }
 
-function hold(curtain: DuelCurtain, ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      delete curtain.cancelWait;
-      resolve(active === curtain);
-    }, ms);
-    curtain.cancelWait = () => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-  });
+async function hold(curtain: DuelCurtain, ms: number, readable = false): Promise<boolean> {
+  const { signal } = curtain.playback;
+  // 定时器在两次绘制之间也会到期。原骰齐、加点、判词都先留一帧，再计各自的可读时间。
+  if (readable) await nextFrame(signal);
+  await holdReadout(ms, signal);
+  return !signal.aborted;
 }
 
 /** 单枚签面的 DOM 手柄:根签卡 + 签身字面(摇签轮换写面、落定写真面)。 */
@@ -223,7 +224,12 @@ function applyVerdict(
 }
 
 /** 只给重掷席换签。其余签保留最后一次公开的点数，不再参加起摇、判定和发声。 */
-function setRound(overlay: HTMLDivElement, sides: DuelSide[], prior: SignHandle[] = []) {
+function setRound(
+  overlay: HTMLDivElement,
+  sides: DuelSide[],
+  prior: SignHandle[],
+  table = overlay,
+) {
   const signs = sides.map(buildSign);
   const settled = prior.filter(({ side }) => !sides.some(({ seat }) => seat === side.seat));
   for (const { root } of settled) {
@@ -235,6 +241,7 @@ function setRound(overlay: HTMLDivElement, sides: DuelSide[], prior: SignHandle[
   overlay.className = "duel-overlay";
   if (all.length > 2) {
     overlay.classList.add("duel-multi");
+    if (all.length > 4) overlay.classList.add("duel-two-rows");
     const columns = all.length > 4 ? Math.ceil(all.length / 2) : all.length;
     overlay.style.setProperty("--duel-columns", String(columns));
   }
@@ -254,7 +261,7 @@ function setRound(overlay: HTMLDivElement, sides: DuelSide[], prior: SignHandle[
   status.setAttribute("role", "status");
   status.textContent = "拼点";
   row.append(...all.map(({ root }) => root));
-  overlay.replaceChildren(seal, row, status);
+  table.replaceChildren(seal, row, status);
   return { signs, all, seal, status };
 }
 
@@ -306,7 +313,7 @@ export function AwaitingDuel({
   return <div ref={host} />;
 }
 
-async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
+async function playDuelSigns(ev: DuelSignsEvent, host: HTMLDivElement): Promise<void> {
   // 后一轮活窗已占用沙盘时，前一轮直接留在签下。静态终榜直读回执。
   const { pendingDuels } = useFxStore.getState();
   if (ev.forVictory !== undefined && !pendingDuels.includes(ev)) return;
@@ -314,16 +321,21 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
     finishDuelSigns();
     return;
   }
-  const repeat = active !== null;
+  let curtain = useCurtain.getState();
+  const repeat = curtain !== null;
   const shown = ev.forVictory?.shown;
-  if (!active) {
+  if (!curtain) {
     const signs = shown ? previousSigns(shown) : [];
-    active = { overlay: document.createElement("div"), signs };
-    document.body.append(active.overlay);
+    const overlay = document.createElement("div");
+    const table = document.createElement("div");
+    table.className = "duel-table";
+    overlay.append(table);
+    host.append(overlay);
+    curtain = { overlay, table, signs, playback: new AbortController() };
+    useCurtain.setState(curtain, true);
   }
-  const curtain = active;
   const { overlay } = curtain;
-  const round = setRound(overlay, ev.sides, curtain.signs);
+  const round = setRound(overlay, ev.sides, curtain.signs, curtain.table);
   curtain.signs = round.all;
   const { signs } = round;
   // 已在响应窗亮过原骰，换幕首帧沿用公开读数，实际加点仍等落定拍。
@@ -335,9 +347,10 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
   try {
     if (!repeat && !(await hold(curtain, DUEL.curtainMs))) return;
     if (shakeMs > 0) {
+      const shift = round.all.length > 2 ? 3 : 8;
       for (const [i, sign] of signs.entries()) {
         const inward = i % 2 === 0 ? 1 : -1;
-        sign.root.style.setProperty("--windup-x", `${inward * 8}px`);
+        sign.root.style.setProperty("--windup-x", `${inward * shift}px`);
         sign.root.style.setProperty("--windup-rot", `${inward * 1.5}deg`);
         sign.root.classList.add("duel-sign-windup");
       }
@@ -355,13 +368,13 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
     // 原骰落定后才填加点。无加点时保留原来的判词节拍。
     const adjusted = signs.filter(({ side }) => side.bonus !== undefined);
     if (adjusted.length > 0) {
-      if (!(await hold(curtain, DUEL.landMs))) return;
+      if (!(await hold(curtain, DUEL.landMs, true))) return;
       adjusted.forEach(showBonus);
     }
     const untilVerdict = adjusted.length > 0 ? DUEL.verdictMs - DUEL.landMs : DUEL.verdictMs;
-    if (!(await hold(curtain, untilVerdict))) return;
+    if (!(await hold(curtain, untilVerdict, true))) return;
     applyVerdict(ev, round, overlay);
-    if (!(await hold(curtain, DUEL.holdMs))) return;
+    if (!(await hold(curtain, DUEL.holdMs, true))) return;
     if (ev.winnerSeat === null && useFxStore.getState().pendingDuels.length > 0) {
       keepCurtain = true;
       return;
@@ -371,7 +384,7 @@ async function playDuelSigns(ev: DuelSignsEvent): Promise<void> {
     await hold(curtain, DUEL.fadeOutMs);
   } finally {
     for (const stop of stopShakers) stop();
-    if (!keepCurtain && active === curtain) finishDuelSigns();
+    if (!keepCurtain && useCurtain.getState() === curtain) finishDuelSigns();
   }
 }
 
@@ -383,14 +396,15 @@ export const duelSignsApi: {
   play: () => Promise.resolve(),
 };
 
-/** 不渲染任何 DOM(签面 overlay 拼点时 append 到 body)。挂进 Game 屏一次即可。 */
+/** 幕的定位基准与沙盘重合，安全区和两翼由对局网格一次扣除。 */
 export function DuelSignsOverlay() {
-  useEffect(() => {
-    duelSignsApi.play = playDuelSigns;
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    duelSignsApi.play = (ev) => playDuelSigns(ev, host.current!);
     return () => {
       finishDuelSigns();
       duelSignsApi.play = () => Promise.resolve();
     };
   }, []);
-  return null;
+  return <div ref={host} />;
 }

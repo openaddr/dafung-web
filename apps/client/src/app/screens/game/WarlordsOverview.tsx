@@ -1,9 +1,12 @@
 // 组件收口:玩家详情共用 ui/dialog 和 ScrollArea，分类用 Base UI Tabs、切席用 Button。
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
-import { groupHeldTreasures } from "@app/components/card/treasure-catalog";
+import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import { recordFrameWork } from "@app/frameDiag";
+import { useGameStore } from "@app/store/gameStore";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
@@ -29,12 +32,65 @@ const CATEGORIES = [
 
 type Category = (typeof CATEGORIES)[number]["id"];
 
+function DetailCategories() {
+  const touch = useDialogButtonTouch();
+  return (
+    <Tabs.List className="zl-categories" aria-label="详情分类">
+      {CATEGORIES.map(({ id, title }) => (
+        <Tabs.Tab {...touch} key={id} value={id} className="zl-category">
+          <span>{title}</span>
+        </Tabs.Tab>
+      ))}
+    </Tabs.List>
+  );
+}
+
 function seatSealStyle(colorIndex: number): CSSProperties {
   const seal = playerSealPaint(colorIndex);
   return {
     ["--pc" as string]: rgba(seal.fill),
     ["--pc-seal" as string]: rgba(seal.ink),
   };
+}
+
+function SeatNavigation({
+  seat,
+  warlords,
+  navigate,
+}: {
+  seat: number | null;
+  warlords: readonly WarlordDetails[];
+  navigate: (seat: number | null) => void;
+}) {
+  const touch = useDialogButtonTouch(seat === null ? "overview" : String(seat));
+  return (
+    <footer className="zl-footer">
+      {seat !== null && (
+        <Button
+          {...touch}
+          type="button"
+          className="zl-overview-link note-btn"
+          onClick={() => navigate(null)}
+        >
+          总览
+        </Button>
+      )}
+      {warlords.map((entry, index) => (
+        <Button
+          {...touch}
+          key={entry.id}
+          type="button"
+          className="zl-seat"
+          aria-label={`查看${entry.guohao}的详情`}
+          aria-pressed={seat === index}
+          onClick={() => navigate(index)}
+          style={seatSealStyle(entry.colorIndex)}
+        >
+          <span className="zl-seal">{entry.guohao}</span>
+        </Button>
+      ))}
+    </footer>
+  );
 }
 
 function capitalName(player: WarlordDetails, board: SeatBoard) {
@@ -175,12 +231,14 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const [treasureLost, setTreasureLost] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string | null, number>());
+  const navigationStart = useRef<number | null>(null);
   const page = seat === null ? null : `${seat}:${category}`;
   const viewport = () =>
     scrollRoot.current!.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
 
   function navigate(nextSeat: number | null, nextCategory = category) {
     if (nextSeat === seat && nextCategory === category) return;
+    navigationStart.current = performance.now();
     if (nextSeat !== seat && !visitedOverview.current) onInspect(nextSeat);
     if (nextSeat === null) visitedOverview.current = true;
     positions.current.set(page, viewport().scrollTop);
@@ -191,11 +249,18 @@ export const WarlordsOverview = memo(function WarlordsOverview({
 
   useLayoutEffect(() => {
     if (scrollRoot.current !== null) viewport().scrollTop = positions.current.get(page) ?? 0;
+    const gameId = useGameStore.getState().snapshot?.gameId;
+    if (gameId !== undefined && navigationStart.current !== null)
+      recordFrameWork(gameId, "detailCommitWait", navigationStart.current);
+    navigationStart.current = null;
   }, [page]);
 
   const player = seat === null ? null : warlords[seat];
-  const treasureGroups =
-    player !== null && category === "treasure" ? groupHeldTreasures(player.treasures) : [];
+  // 切签、默认选中和改选共用同一次归组。
+  const treasureGroups = useMemo(
+    () => (player !== null && category === "treasure" ? groupHeldTreasures(player.treasures) : []),
+    [player, category],
+  );
 
   // 首次查看与失宝回退都选定首件，之后持有同款就继续保留。
   let nextChoices = treasureChoices;
@@ -203,6 +268,12 @@ export const WarlordsOverview = memo(function WarlordsOverview({
     const previousId = treasureChoices.get(seatIndex);
     const viewingTreasures = seatIndex === seat && category === "treasure";
     if (previousId === undefined && !viewingTreasures) continue;
+    // 其他已查阅席位只核对原选品是否仍在，失去最后一件才重排。
+    if (
+      !viewingTreasures &&
+      warlord.treasures.some(({ id }) => treasureCatalogEntryOf(id).id === previousId)
+    )
+      continue;
     const groups = viewingTreasures ? treasureGroups : groupHeldTreasures(warlord.treasures);
     const selected = groups.find(({ id }) => id === previousId) ?? groups[0];
     if (selected?.id === previousId) continue;
@@ -240,15 +311,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
             {player === null && (
               <span className="pile-price">目标身价 {formatMoney(targetNetWorth)}</span>
             )}
-            {player !== null && (
-              <Tabs.List className="zl-categories" aria-label="详情分类">
-                {CATEGORIES.map(({ id, title }) => (
-                  <Tabs.Tab key={id} value={id} className="zl-category">
-                    <span>{title}</span>
-                  </Tabs.Tab>
-                ))}
-              </Tabs.List>
-            )}
+            {player !== null && <DetailCategories />}
             {selectedTreasure !== undefined && (
               <span className="pile-price">
                 指导价 {formatMoney(guidePriceOf(selectedTreasure.treasure.level))}
@@ -302,30 +365,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
               </>
             )}
           </ScrollArea>
-          <footer className="zl-footer">
-            {seat !== null && (
-              <Button
-                type="button"
-                className="zl-overview-link note-btn"
-                onClick={() => navigate(null)}
-              >
-                总览
-              </Button>
-            )}
-            {warlords.map((entry, index) => (
-              <Button
-                key={entry.id}
-                type="button"
-                className="zl-seat"
-                aria-label={`查看${entry.guohao}的详情`}
-                aria-pressed={seat === index}
-                onClick={() => navigate(index)}
-                style={seatSealStyle(entry.colorIndex)}
-              >
-                <span className="zl-seal">{entry.guohao}</span>
-              </Button>
-            ))}
-          </footer>
+          <SeatNavigation seat={seat} warlords={warlords} navigate={navigate} />
         </Tabs.Root>
         {cityIndex !== null && (
           <CityQuickLookDialog

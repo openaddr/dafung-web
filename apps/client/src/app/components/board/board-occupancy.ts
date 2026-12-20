@@ -30,8 +30,7 @@ export function readBoardOccupancy(board: Element, self: Element): BoardOccupanc
   );
   for (const mark of marks) {
     if (mark === self) continue;
-    const start = mark.getAttribute("data-march-start");
-    if (start !== null && Number(document.timeline.currentTime) < Number(start)) continue;
+    if (mark.hasAttribute("data-march-pending")) continue;
     occupied.push(mark.getBoundingClientRect());
   }
   return { bounds: board.getBoundingClientRect(), cities, occupied };

@@ -1,9 +1,14 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { useId } from "react";
+import { useStore } from "zustand";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
+import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import type { JinnangScope } from "./jinnang-targets";
+import { heldCardAction } from "./jinnang-play";
+import type { RackPreviewStore } from "./use-hand-rack-gesture";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import "./hand-rack.css";
@@ -15,6 +20,7 @@ export interface PrimaryAction {
 }
 
 interface ActionBarProps {
+  preview: RackPreviewStore;
   targeting: boolean;
   primaryAction: PrimaryAction | null;
   cancelLabel?: string;
@@ -111,15 +117,36 @@ export function JinnangTargetReading({
   );
 }
 
-export function ActionReading({
-  detail,
-  readingCardId,
-  scope,
-}: {
+interface ReadingProps {
   detail?: string;
   readingCardId?: string;
   scope?: JinnangScope;
+}
+
+export function HandReading({
+  preview,
+  readCard,
+}: {
+  preview: RackPreviewStore;
+  readCard: (held: ChoiceOption | undefined) => (ReadingProps & { handIndex?: number }) | null;
 }) {
+  const held = useStore(preview, ({ card }) => card?.option);
+  const reading = readCard(held);
+  return reading === null ? null : <ActionReading key={reading.handIndex} {...reading} />;
+}
+
+export function ReactionReading({
+  preview,
+  selected,
+}: {
+  preview: RackPreviewStore;
+  selected: string | undefined;
+}) {
+  const cardId = useStore(preview, ({ card }) => (card === null ? selected : card.cardId));
+  return cardId === undefined ? null : <JinnangReading cardId={cardId} />;
+}
+
+export function ActionReading({ detail, readingCardId, scope }: ReadingProps) {
   const summaryId = useId();
   const facts = (
     <>
@@ -151,10 +178,12 @@ export function ReturnToDraft({
   tab: "jinnang" | "skills";
   onReturn: () => void;
 }) {
+  const touch = useButtonTouch(tab);
   return (
     <div className="match-card-actions">
       <div className="match-card-action-buttons">
         <TargetActionButton
+          {...touch}
           variant="primary"
           data-testid={TESTIDS.actionbarReturn}
           onClick={onReturn}
@@ -167,6 +196,7 @@ export function ReturnToDraft({
 }
 
 export function ActionBar({
+  preview,
   targeting,
   primaryAction,
   cancelLabel,
@@ -177,11 +207,20 @@ export function ActionBar({
   onPass,
   onCancel,
 }: ActionBarProps) {
+  const held = useStore(preview, ({ card }) => card?.option);
+  if (held !== undefined) {
+    primaryAction = heldCardAction(held);
+    cancelLabel = "取消";
+    canConfirm = false;
+    canCancel = false;
+  }
+  const touch = useButtonTouch(primaryAction === null ? canPass : canConfirm);
   return (
     <div data-testid={TESTIDS.actionbar} className="match-card-actions">
       <div className="match-card-action-buttons">
         {cancelLabel !== undefined && (
           <TargetActionButton
+            {...touch}
             data-testid={TESTIDS.actionbarCancel}
             disabled={!canCancel}
             onClick={onCancel}
@@ -192,6 +231,7 @@ export function ActionBar({
         {primaryAction === null ? (
           <TargetActionButton
             key="pass"
+            {...touch}
             variant="commit"
             data-testid={TESTIDS.actionbarPass}
             disabled={!canPass}
@@ -201,6 +241,7 @@ export function ActionBar({
           </TargetActionButton>
         ) : (
           <TargetActionButton
+            {...touch}
             variant={primaryAction.variant}
             data-testid={targeting ? TESTIDS.actionbarTarget : TESTIDS.actionbarPlay}
             disabled={!canConfirm}

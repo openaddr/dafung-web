@@ -12,7 +12,7 @@ import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { animateMove, beginMarch } from "./orchestrator";
-import { CEREMONY, FX, holdReadout } from "./timings";
+import { CEREMONY, FX, getCatchupScale, holdReadout } from "./timings";
 import type {
   BankruptcyExitEvent,
   CapitalSupply,
@@ -49,6 +49,11 @@ interface EngineSink extends FxSink {
   discardCashFlights(): void;
   discardSupplies(supplies: readonly CapitalSupply[]): void;
   discardBankruptcy(event: BankruptcyExitEvent): void;
+}
+
+/** 追帧时省去纯装饰，实际归账、逐格行军和易主仍按原事件交接。 */
+function showDecoration(): boolean {
+  return getCatchupScale() === 1 && !prefersReducedMotion();
 }
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
@@ -96,6 +101,7 @@ export function createEngineSink(): EngineSink {
     for (const [cue, play] of flight.cues) {
       if (arrived.has(cue)) continue;
       arrived.add(cue);
+      if (cue.gainSeal) useFxStore.getState().stampSeal(cue.gainSeal);
       if (cue.skill) useFxStore.getState().showPassiveSkill(cue.skill);
       if (cue.supply) {
         useFxStore.setState(({ pendingSupplies }) => ({
@@ -150,7 +156,7 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().setCitySettlement(readout);
     },
     spawnCoinRain(at) {
-      if (!prefersReducedMotion()) useFxStore.getState().spawnCoinRain(at);
+      if (showDecoration()) useFxStore.getState().spawnCoinRain(at);
     },
     stampSeal({ kind: _kind, sound, ...seal }) {
       const audio = getAudio();
@@ -166,7 +172,7 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().stampSeal({ ...seal, onLanding });
     },
     landPulse(at) {
-      if (!prefersReducedMotion()) useFxStore.getState().spawnPulse(at);
+      if (showDecoration()) useFxStore.getState().spawnPulse(at);
     },
     showDuelSigns(ev) {
       // 多签演出经模块桥直调，组件在整幕收口后返回。
@@ -224,7 +230,7 @@ export function createEngineSink(): EngineSink {
         .getState()
         .announceTileChange(ev.tileIndex, ev.levelChanged, ev.ownerChanged, ev.ownerColorIndex);
       // 易主流光(架构体检 B 批出底板):ownerChanged 一并下发流光件,fx 宿主渲染
-      if (ev.ownerChanged && !prefersReducedMotion())
+      if (ev.ownerChanged && showDecoration())
         useFxStore.getState().pushOwnFlash(ev.tileIndex, ev.ownerColorIndex);
     },
     showBurningPulse(tileIndex, actualDamage) {

@@ -33,6 +33,7 @@ import {
   armLanding,
   armPhase,
   giveJinnang,
+  giveTreasure,
   grantProperty,
   pinDice,
   placePlayer,
@@ -46,7 +47,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
-import { grantIncomeCity } from "../city-route";
+import { grantIncomeCity, unownedRoute } from "../city-route";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -231,9 +232,13 @@ function find<T extends Element = HTMLElement>(id: string, scope: ParentNode = h
 async function expectRestart(restart: HTMLButtonElement, back: ReturnType<typeof androidBack>) {
   using reload = spyOn(location, "reload").mockImplementation(() => {});
   expect(back.intercepted).toBe(true);
+  act(() => {
+    restart.click();
+    restart.click();
+  });
+  expect(restart.disabled).toBe(true);
+  await clock.settle();
   await act(async () => {
-    restart.click();
-    restart.click();
     await waitForGameArchive(mountedGameId);
     await Bun.sleep(0);
   });
@@ -304,6 +309,8 @@ it("全员实际定都后只播放一次起兵主题，校准与回前台不重�
       if (!result.ok) throw new Error(`选都失败 ${result.reason}`);
       controller.playCurrentBatch();
     });
+    expect(sounds).not.toContain("gameStart");
+    await clock.advance(FX.capitalRaiseMs);
     expect(sounds.filter((sound) => sound === "gameStart")).toHaveLength(
       picked === engine.players.length ? 1 : 0,
     );
@@ -417,6 +424,121 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   expect(sounds).toEqual(["victoryDrum"]);
 });
 
+it("归座终榜时带入末名的本人，翻回榜首查统计后保留位置", () => {
+  const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
+  setCash(engine, 0, 1);
+  setCash(engine, 1, engine.targetNetWorth);
+  const controller = mount(engine);
+  // 八席中只能放下五整行。这里只检验滚动位置，手势吸附在安卓上核对。
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  using _measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (!this.closest(`[data-testid="${T.victoryStandings}"]`)) return getRect.call(this);
+      return new DOMRect(0, 0, 280, this.matches("ol") ? 336 : 238);
+    },
+  );
+  act(() => {
+    engine.endTurn();
+    controller.resync(true);
+  });
+  const list = find(T.victoryStandings)!.querySelector("ol")!;
+  expect(list.lastElementChild!.textContent).toContain("魏");
+  const viewport = list.parentElement!;
+  expect(viewport.scrollTop).toBe(126);
+  viewport.scrollTop = 0;
+  press(T.victoryStatistics);
+  expect(find(T.statisticsDialog, document)).not.toBeNull();
+  press(T.statisticsBack);
+  expect(find(T.victoryStandings)!.querySelector("ol")!.parentElement!.scrollTop).toBe(0);
+});
+
+async function mountVictory() {
+  const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
+  setCash(engine, 0, engine.targetNetWorth);
+  const controller = mount(engine);
+  await act(async () => {
+    beginGameEventBatch(engine);
+    engine.endTurn();
+    controller.playCurrentBatch();
+  });
+  return engine;
+}
+
+function press(id: string, end: "pointerup" | "pointercancel" = "pointerup") {
+  const button = find<HTMLButtonElement>(id, document)!;
+  using _hit = spyOn(document, "elementFromPoint").mockReturnValue(button);
+  const touch = { bubbles: true, pointerType: "touch", pointerId: 7, isPrimary: true };
+  for (const type of ["pointerdown", end]) {
+    act(() => {
+      button.dispatchEvent(new PointerEvent(type, touch));
+    });
+  }
+  return button;
+}
+
+it("终榜首触无 click 可进退统计和再战，迟到点击不多退一层", async () => {
+  const engine = await mountVictory();
+  press(T.victoryStatistics);
+  expect(find(T.statisticsDialog, document)).not.toBeNull();
+  press(T.statisticsBack);
+  expect(find(T.statisticsDialog, document)).toBeNull();
+  press(T.victoryRankSeat(1));
+  expect(find(T.statisticsDetail, document)).not.toBeNull();
+  const back = press(T.statisticsBack);
+  act(() => {
+    back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  expect(find(T.statisticsMetric, document)).not.toBeNull();
+  press(T.statisticsBack);
+  press(T.victoryRestart);
+  await clock.settle();
+  await act(async () => {
+    await waitForGameArchive(engine.gameId);
+    await Bun.sleep(0);
+  });
+  expect(useGameStore.getState().screen).toBe("setup");
+});
+
+it("等待后首按再战遭安卓取消不离场，连续再战只归档一次终局现场", async () => {
+  using back = androidBack();
+  await mountVictory();
+  await clock.advance(36846);
+  using writes = spyOn(IDBObjectStore.prototype, "put");
+  const restart = press(T.victoryRestart, "pointercancel");
+  await clock.settle();
+  expect(restart.disabled).toBe(false);
+  expect(useGameStore.getState().screen).toBe("game");
+  expect(writes).not.toHaveBeenCalled();
+  await expectRestart(restart, back);
+  const captures = writes.mock.calls.filter(([record]) => record.client?.phase === "GameOver");
+  expect(captures).toHaveLength(1);
+  expect(captures[0][0].perf.stoppedAt).toBeNumber();
+});
+
+it("再战刚受理即切后台，后台保存与回首页共用同一次终局归档", async () => {
+  const engine = await mountVictory();
+  using writes = spyOn(IDBObjectStore.prototype, "put");
+  press(T.victoryRestart);
+  simulateBackgroundReturn();
+  await clock.settle();
+  await act(async () => {
+    await waitForGameArchive(engine.gameId);
+    await Bun.sleep(0);
+  });
+  expect(useGameStore.getState().screen).toBe("setup");
+  expect(writes.mock.calls.filter(([record]) => record.client?.phase === "GameOver")).toHaveLength(
+    1,
+  );
+});
+
+// 真面、加点和判词以可见帧起算。接线时钟只接管定时器，绘制仍走原生帧。
+async function readDuel(ms: number) {
+  await act(async () => nextFrame());
+  await clock.advance(ms);
+}
+
 it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
   const lastSeat = (engine.roundAnchor + 2) % engine.players.length;
@@ -464,14 +586,14 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
     await clock.advance(repeat ? DUEL.shakeMs / 2 : DUEL.shakeMs);
     for (let side = 1; side < sides; side++) await clock.advance(DUEL.clackGapMs);
     winnerRevealed(false);
-    await clock.advance(DUEL.verdictMs);
+    await readDuel(DUEL.verdictMs);
   }
   await reachVerdict(3);
   expect(ended).toContain("coin");
   expect(signTexts(0, 1, 2)).toEqual(["魏五", "蜀四", "吴五"]);
   expect(sounds).toEqual(["coin", "diceLand", "diceLand", "diceLand", "verdictChime"]);
   expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
-  await clock.advance(DUEL.holdMs);
+  await readDuel(DUEL.holdMs);
   expect(find(T.victoryScreen)).toBeNull();
   expect(signTexts(1)).toEqual(["蜀四"]);
   expect(find(TESTIDS.duelOverlay, document.body) === curtain).toBe(true);
@@ -485,7 +607,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
     expect(signTexts(1)).toEqual(["蜀四"]);
     expect(find(TESTIDS.duelVerdict, document.body)?.textContent).toBe("平");
     expect(sounds.filter((sound) => sound === "verdictChime")).toHaveLength(ties);
-    await clock.advance(DUEL.holdMs);
+    await readDuel(DUEL.holdMs);
     expect(find(T.victoryScreen)).toBeNull();
   }
 
@@ -493,8 +615,12 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   winnerRevealed(true);
   expect(signTexts(0, 2)).toEqual(["魏二", "吴五"]);
   expect(sounds.slice(-3)).toEqual(["diceLand", "diceLand", "verdictChimeLose"]);
-  await clock.advance(DUEL.holdMs);
+  await readDuel(DUEL.holdMs);
+  // 旧轮随玄墨幕一起渐出。幕外的判词会单独压在亮起的地图上。
+  const history = document.querySelector('[aria-label="决胜拼点记录"]')!;
+  expect(curtain!.contains(history)).toBe(true);
   await clock.advance(DUEL.fadeOutMs);
+  expect(history.isConnected).toBe(false);
   const rows = Array.from(find(T.victoryStandings)!.querySelectorAll("li"));
   expect(rows.filter((row) => row.textContent?.includes("胜者"))).toEqual([rows[0]]);
   expect(rows[0].textContent).toContain("吴");
@@ -538,7 +664,7 @@ it("决胜时点已定位席查看单席，判词仍在原拍揭晓", async () =
   await clock.advance(DUEL.shakeMs);
   await clock.advance(DUEL.clackGapMs);
   expect(winner()).not.toBe("吴 · 胜者");
-  await clock.advance(DUEL.verdictMs);
+  await readDuel(DUEL.verdictMs);
   expect(winner()).toBe("吴 · 胜者");
 });
 
@@ -569,7 +695,7 @@ it("旁观席留在战报时，已收到的胜者随签面判词揭晓", async (
   await clock.advance(DUEL.clackGapMs);
   expect(report()).not.toContain("称帝");
   expect(sounds).toEqual(["diceLand", "diceLand"]);
-  await clock.advance(DUEL.verdictMs);
+  await readDuel(DUEL.verdictMs);
   expect(report()).toContain("吴 称帝");
   expect(sounds.at(-1)).toBe("verdictChime");
 });
@@ -653,6 +779,40 @@ it("破产清算首帧早于归账时，两席余额从原值单向滚到实付�
     [debtor, creditor] = [paid, received];
   }
   expect(balances()).toEqual([0, before[1] + 120]);
+});
+
+it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和唯一实收", async () => {
+  const engine = seedEngine(["魏", "蜀"]);
+  const [start, city] = unownedRoute(engine, 2);
+  armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, start.index);
+  grantProperty(engine, 1, city.propertyId, 1);
+  giveTreasure(engine, 1, [{ id: "hat", name: "草帽", level: 1 }]);
+  setCash(engine, 0, 40);
+  setCash(engine, 1, 4100);
+  pinDice(engine, "march", [1]);
+  engine.submitCommand({ type: "rollAndMove" });
+  engine.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: "hat" },
+  });
+  expect(engine.turnPhase).toBe("AwaitingBankruptcySettle");
+  const controller = mount(engine);
+  await act(async () => {
+    engine.submitCommand({ type: "declareBankruptcy" });
+    controller.playDuelBatch(0);
+  });
+  const verdict = host.querySelector('[aria-label="事件播报"]')?.textContent;
+  expect(verdict).toContain("魏破产");
+  expect(verdict).toContain("蜀实收 40 两");
+  expect(verdict).toMatch(/草帽.*未成交.*归.*堆/);
+  expect(verdict).toContain(`${city.name}已升至 2 级`);
+  await clock.advance(CEREMONY.settleMs);
+  await act(async () => controller.resync(true));
+  expect(find(T.victoryScreen)?.textContent).toContain("蜀实收 40 两");
+  expect(find(T.victoryRankSeat(1))?.textContent).toContain("4140 两");
+  expect(find(T.victoryRankSeat(0))?.textContent).toContain("0 两");
+  expect(engine.treasureDeck.filter(({ id }) => id === "hat")).toHaveLength(1);
 });
 
 it("与债主同城破产时在原都城倒旗，回前台不补演或重复收款", async () => {
@@ -936,12 +1096,12 @@ it.each([
       controller.playDuelBatch(8000);
     });
     await act(async () => nextFrame());
-    await clock.advance(MARCH.maxSegMs);
+    await clock.frames(MARCH.maxSegMs);
     if (when === "行军中") await decline();
     expect(balances()).toEqual(before);
     for (let step = 1; step < 4; step++) {
       expect(host.textContent).not.toContain("驻跸");
-      await clock.advance(MARCH.maxSegMs);
+      await clock.frames(MARCH.maxSegMs);
     }
     const coin = find(TESTIDS.cashFly(0), document.body)!;
     if (when === "飞钱中") await decline();
@@ -961,7 +1121,7 @@ it.each([
     expect(sounds).toEqual(["diceLand", "jinnangDraw", "coin"]);
     await clock.advance(DUEL.curtainMs);
     expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
-    await clock.advance(DUEL.verdictMs);
+    await readDuel(DUEL.verdictMs);
     expect(sounds.at(-1)).toBe("verdictChimeWin");
   },
 );
@@ -985,12 +1145,12 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
   expect(defense()).toContain("防御 0／40");
   expect(balances()).toEqual([14000, 14946]);
   await act(async () => nextFrame());
-  await clock.advance(MARCH.maxSegMs);
+  await clock.frames(MARCH.maxSegMs);
   expect(controller.seatView.reaction!.deadlineAt).toBe(reaction.deadlineAt);
   await act(async () => find<HTMLButtonElement>(TESTIDS.reactionDecline)!.click());
   expect(engine.phase).toBe("GameOver");
   expect(defense()).toContain("防御 0／40");
-  for (let step = 1; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  for (let step = 1; step < 4; step++) await clock.frames(MARCH.maxSegMs);
   expect(defense()).toContain("防御 40／40");
   expect(balances()).toEqual([14000, 14946]);
   expect(host.textContent).not.toContain("补给 +1000");
@@ -1025,7 +1185,7 @@ it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给"
   expect(find(TESTIDS.seatCash(1))?.textContent).toBe("14946");
   expect(find(TESTIDS.seatCash(0))?.textContent).toBe("14000");
   await act(async () => nextFrame());
-  for (let step = 0; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  for (let step = 0; step < 4; step++) await clock.frames(MARCH.maxSegMs);
   expect(find(TESTIDS.cashFly(1), document.body)).toBeNull();
   expect(find(TESTIDS.cashFly(0), document.body)).not.toBeNull();
   expect(sounds.filter((sound) => sound === "diceLand")).toHaveLength(1);
@@ -1052,14 +1212,14 @@ it("停留在上一回合的行军明细时，末席回都后仍等决胜判词�
     controller.playDuelBatch(8000);
   });
   await act(async () => nextFrame());
-  await clock.advance(MARCH.maxSegMs);
+  await clock.frames(MARCH.maxSegMs);
   await act(async () => {
     engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
     controller.playDuelBatch(0);
   });
   const winner = () => find(TESTIDS.seatSelf)!.getAttribute("aria-label");
   expect(winner()).toBeNull();
-  for (let step = 1; step < 4; step++) await clock.advance(MARCH.maxSegMs);
+  for (let step = 1; step < 4; step++) await clock.frames(MARCH.maxSegMs);
   const coin = find(TESTIDS.cashFly(0), document.body)!;
   await act(async () => {
     coin.dispatchEvent(new Event("animationend", { bubbles: true }));
@@ -1067,7 +1227,7 @@ it("停留在上一回合的行军明细时，末席回都后仍等决胜判词�
   await clock.advance(DUEL.curtainMs);
   expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
   expect(winner()).toBeNull();
-  await clock.advance(DUEL.verdictMs);
+  await readDuel(DUEL.verdictMs);
   expect(winner()).toBe("魏 · 胜者");
 });
 
@@ -1129,18 +1289,18 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
   expect(sounds).not.toContain("diceLand");
   expect(face()).toBe("魏五");
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
-  await clock.advance(DUEL.landMs);
+  await readDuel(DUEL.landMs);
   expect(face()).toBe("魏五+1 = 6");
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
-  await clock.advance(DUEL.verdictMs - DUEL.landMs);
+  await readDuel(DUEL.verdictMs - DUEL.landMs);
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(true);
   expect(sounds.at(-1)).toBe("verdictChimeWin");
-  await clock.advance(DUEL.holdMs);
+  await readDuel(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
 });
 
-it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重掷席或胜者", async () => {
+async function closeThreeSeatDuel() {
   const engine = seedEngine(["魏", "青", "滇"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
   for (const seat of engine.players.keys()) {
@@ -1170,15 +1330,57 @@ it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重�
     });
     controller.playDuelBatch(0);
   });
+  return { reading, verdict, sounds };
+}
+
+it("决胜长帧期间原骰、加点和判词各自留到可读，切为减动直接查统计", async () => {
+  const { reading, verdict, sounds } = await closeThreeSeatDuel();
+  // #2076 首录两段长帧。定时器继续到期，但 WebView 暂无绘制机会。
+  let frameMs = 2703;
+  using _request = spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+    window.setTimeout(() => callback(performance.now()), frameMs),
+  );
+  using _cancel = spyOn(window, "cancelAnimationFrame").mockImplementation((id) =>
+    window.clearTimeout(id),
+  );
   await clock.advance(DUEL.curtainMs);
+  await clock.advance(2702.9);
   expect(reading(1)).toBe("青，原骰 4 点");
+  frameMs = 16;
+  await clock.advance(33);
   await clock.advance(DUEL.landMs);
-  expect(reading(1)).toBe("青，原骰 4 点，加 1，拼点值 5 点");
-  expect(verdict()).not.toContain("重掷");
+  expect(reading(1)).toContain("加 1，拼点值 5 点");
+  expect(sounds).not.toContain("verdictChime");
+  await clock.advance(32);
+  frameMs = 3523;
   await clock.advance(DUEL.verdictMs - DUEL.landMs);
   expect(verdict()).toContain("魏、青重掷");
+  await clock.advance(3522.1);
+  expect(verdict()).toContain("魏、青重掷");
+  expect(find(TESTIDS.seatSelf)!.getAttribute("aria-label")).toBeNull();
+  changeMotion("reduce");
+  await clock.settle();
+  expect(find(TESTIDS.duelOverlay, document)).toBeNull();
+  expect(find(T.victoryInfo)?.textContent).toContain("青 4 + 1 = 5 点，重掷");
+  expect(find(T.victoryInfo)?.textContent).toContain("滇 2 点");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 6 点，获胜");
+  expect(sounds).not.toContain("verdictChimeWin");
+  await act(async () => find<HTMLButtonElement>(T.victoryStatistics)!.click());
+  expect(find(T.statisticsChartSeat(0), document)).not.toBeNull();
+  await act(async () => find<HTMLButtonElement>(T.statisticsBack, document)!.click());
+});
+
+it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重掷席或胜者", async () => {
+  const { reading, verdict, sounds } = await closeThreeSeatDuel();
+  await clock.advance(DUEL.curtainMs);
+  expect(reading(1)).toBe("青，原骰 4 点");
+  await readDuel(DUEL.landMs);
+  expect(reading(1)).toBe("青，原骰 4 点，加 1，拼点值 5 点");
+  expect(verdict()).not.toContain("重掷");
+  await readDuel(DUEL.verdictMs - DUEL.landMs);
+  expect(verdict()).toContain("魏、青重掷");
   expect(sounds.at(-1)).toBe("verdictChime");
-  await clock.advance(DUEL.holdMs);
+  await readDuel(DUEL.holdMs);
   expect(reading(2)).toContain("滇，原骰 2 点");
   await clock.advance(DUEL.windupMs);
   await clock.advance(DUEL.rerollShakeMs / 2);
@@ -1189,7 +1391,7 @@ it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重�
   expect(verdict()).not.toMatch(/获胜|胜者/);
   expect(find(TESTIDS.seatSelf)!.getAttribute("aria-label")).toBeNull();
   expect(host.textContent).not.toContain("决胜拼点胜出");
-  await clock.advance(DUEL.verdictMs);
+  await readDuel(DUEL.verdictMs);
   expect(verdict()).toContain("魏获胜");
   expect(find(TESTIDS.seatSelf)!.getAttribute("aria-label")).toBe("魏 · 胜者");
   expect(host.textContent).toContain("决胜拼点胜出");
@@ -1322,17 +1524,21 @@ it.each([
       expect(status()).toContain("骰 3");
       expect(find(TESTIDS.jinnangRack)).not.toBeNull();
       await act(async () => nextFrame());
-      await clock.advance(MARCH.maxSegMs);
+      await clock.frames(MARCH.maxSegMs);
       expect(defense()).toContain("防御 0／40");
       expect(status()).toContain("1/3");
       act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
       expect(status()).toContain("1/3");
-      await clock.advance(MARCH.maxSegMs);
+      await clock.frames(MARCH.maxSegMs);
       expect(defense()).toContain("防御 40／40");
       expect(host.textContent).toContain("防 0→40 (+40)");
       expect(status()).toContain("2/3");
       expect(status()).toContain("驻跸");
       expect(status()).toContain("摸 1 张锦囊");
+      expect(status()).toContain("余 1 步作废");
+      expect(status()).toContain("防御 +40 · 伤害榜已清");
+      expect(status()).toContain("补给在途 +1000");
+      if (cash === 14000) expect(status()).toContain("14000→15000 两 · 达标");
       expect(sounds).toEqual(["diceLand", "jinnangDraw"]);
       const coin = find(TESTIDS.cashFly(seat), document.body)!;
       expect(coin).not.toBeNull();
@@ -1342,7 +1548,9 @@ it.each([
         coin.dispatchEvent(new Event("animationend", { bubbles: true }));
       });
       if (cash === 13000) {
-        expect(status()).toContain("自动掷骰行军");
+        expect(status()).toContain("补给 +1000");
+        expect(status()).not.toContain("在途");
+        expect(find(TESTIDS.seatCash(seat))?.textContent).toBe("14000");
         return;
       }
       expect(sounds.slice(-2)).toEqual(["coin", "victoryDrum"]);
@@ -1416,8 +1624,9 @@ it("减少动态效果时，作废面板立即开放独立的再战出口", asyn
   using _fail = spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new Error("对局归档写入失败");
   });
+  act(() => restart.click());
+  await clock.settle();
   await act(async () => {
-    restart.click();
     await waitForGameArchive(engine.gameId);
   });
   expect(find(T.confirmDialog, document)).not.toBeNull();

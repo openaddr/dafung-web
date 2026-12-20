@@ -5,6 +5,7 @@ type PendingSubmission = {
   id: string;
   frame: string;
   point: string;
+  command: PlayerCommand["type"];
   scope: SubmissionScope;
   requestId?: number;
 };
@@ -54,6 +55,7 @@ export class PlayerCommandOutbox {
       id: submissionId,
       frame,
       point: decisionPoint,
+      command: cmd.type,
       requestId,
       scope,
     } satisfies PendingSubmission;
@@ -73,11 +75,12 @@ export class PlayerCommandOutbox {
       if (entry.requestId === requestId) this.finish(entry, false);
   }
 
-  acknowledge(result: SubmissionResultMsg): boolean {
+  /** 按提交编号消费一次，交还发出时的命令和决策点。重复或已离局的回执不匹配。 */
+  acknowledge(result: SubmissionResultMsg): Pick<PendingSubmission, "command" | "point"> | null {
     const entry = this.pending.get(result.submissionId);
-    if (entry === undefined) return false;
+    if (entry === undefined) return null;
     this.finish(entry, result.outcome === "accepted");
-    return true;
+    return { command: entry.command, point: entry.point };
   }
 
   private finish(entry: PendingSubmission, accepted: boolean): void {

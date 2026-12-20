@@ -66,6 +66,12 @@
   background: transparent;
 }
 
+/* 暂收恢复后也只用右沿滚动条提示余量，保留两栏首末行的原色。 */
+.skill-swap-scroll .banner-body::before,
+.skill-swap-scroll .banner-body::after {
+  display: none;
+}
+
 .skill-swap-scroll [data-slot="scroll-area-viewport"] {
   overscroll-behavior: contain;
 }
@@ -76,7 +82,7 @@
 
 /* 两栏标题留在滚动区外。持有五项换行时，两侧牌文仍从同一行开始。 */
 .skill-swap-comparison {
-  --match-card-width: min(72px, 13.5dvw, 17dvh);
+  --match-card-width: clamp(var(--touch-target), min(13.5dvw, var(--safe-height) * 0.17), 72px);
   grid-template-rows: auto 1fr;
 }
 

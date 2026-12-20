@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { boardClearance } from "@app/components/board/board-occupancy";
 import { cityPlacement } from "@app/fx/city-placement";
 
 // 844×390 横屏的局部投影。目标城在最右一列，上方和左侧各有一座邻城。
@@ -12,6 +13,27 @@ const receipt = { width: 172, height: 40 };
 const delta = { width: 36, height: 16 };
 // 取景缩放后会有亚像素。不能因为浮点误差把恰好留边的特写送回右栏。
 const target = { tile: 5, delta, closeup: { width: 166.1, height: 22.2 } };
+
+it("洛阳有棋时布防增量让开函谷关城楼，四角都有城时回执移到右栏", () => {
+  const tile = (left: number, top: number) => ({ left, top, width: 66, height: 68 });
+  const neighbors = [
+    tile(84, 80),
+    tile(224, 80),
+    tile(0, 20),
+    tile(242, 20),
+    tile(0, 168),
+    tile(242, 168),
+  ];
+  const pawn = { left: 165, top: 65, width: 44, height: 48 };
+  const board = {
+    bounds: { left: 0, top: 0, width: 308, height: 236 },
+    cities: new Map([tile(154, 80), ...neighbors].map((city, i) => [i, city])),
+    occupied: [pawn],
+  };
+  const placement = cityPlacement(board, [{ tile: 0, delta }], receipt);
+  expect(boardClearance(placement.deltas.get(0)!, [...neighbors, pawn])).toBeGreaterThan(0);
+  expect(placement.receipt).toBeNull();
+});
 
 it("投石目标城的特写贴城朝内放，避开左邻城读数。左邻城也受击时原城保留实扣，对照交给右栏", () => {
   const board = {

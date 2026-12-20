@@ -161,7 +161,12 @@ export interface SeatProgress {
   currentDraftIndex: number;
   offeredCapitals: number[];
   pendingLand: PendingLand | null;
-  pendingDebt: { amount: number; creditor: string | null } | null;
+  pendingDebt: {
+    amount: number;
+    creditor: string | null;
+    /** 已公开离开卖家的托管物。普通欠款没有交易标的。 */
+    reservedTreasureId: string | null;
+  } | null;
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
   lastLandOutcome: LandOutcomeSnapshot | null;
 }

@@ -1,5 +1,6 @@
 import { act } from "react";
 import { withGlobal } from "@sinonjs/fake-timers";
+import { nextFrame } from "@app/fx/timings";
 
 /** 接线层的时间边界:ensureHappyDom 后、挂组件前安装;先卸组件再 restore。
  *  happy-dom 注册后 window === globalThis,两种 timeout 写法共用一个时钟。
@@ -27,6 +28,25 @@ export function installControlledClock({ monotonic = false } = {}) {
 
   return {
     advance,
+    /** 给中途揭晓的读数一次刷新，余下的停留仍计入同一段时间。 */
+    async advanceWithPaint(ms: number, paintAt: number) {
+      await advance(paintAt);
+      await act(async () => nextFrame());
+      await advance(ms - paintAt);
+    },
+    /** 按可绘制帧推进单调时钟。单次长停仍用 advance(ms, { stalled: true })。 */
+    async frames(ms: number) {
+      const paint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await act(async () => {
+        await paint();
+        while (ms > 0) {
+          const step = Math.min(32, ms);
+          clock.tick(step);
+          await paint();
+          ms -= step;
+        }
+      });
+    },
     /** 只让过当前拍的宏任务/零延迟任务,不跨越业务延时。 */
     settle: () => advance(0),
     /** 组件卸载已执行自身清理后还原原生计时器,不 runAll、不全局清空计时器。 */

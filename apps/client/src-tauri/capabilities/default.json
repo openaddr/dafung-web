@@ -9,8 +9,6 @@
     "client-update:allow-cancel",
     "client-update:allow-install",
     "clipboard-manager:allow-write-text",
-    "dialog:default",
-    "fs:default",
-    "fs:allow-write-text-file"
+    "diagnostic-save:allow-save"
   ]
 }

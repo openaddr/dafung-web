@@ -1,9 +1,13 @@
 // 战报条目和公开行号由座位查询提供，战报按最新优先呈现。
 // 用户离开列表顶部后保留浏览范围，新条目插在上方，旧条目沿公开行号保留身份。
 import { Button } from "@base-ui/react/button";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
-import type { WarReportEntry, WarlordDetails } from "@dafung/core/protocol/seat-queries";
+import {
+  readWarReport,
+  type WarReportEntry,
+  type WarlordDetails,
+} from "@dafung/core/protocol/seat-queries";
 import {
   Dialog,
   DialogClose,
@@ -12,6 +16,12 @@ import {
   useDialogMinimize,
 } from "@app/components/ui/dialog";
 import { RoundClose } from "@app/screens/shared/RoundClose";
+import { InkBreathe } from "@app/screens/shared/ArtifactEmpty";
+import { recordFrameWork } from "@app/frameDiag";
+import type { ActionProgress } from "@app/fx/presentation";
+import type { StrikePlayback } from "@app/fx/city-strike";
+import { visibleWarReport, type BroadcastGroup } from "@app/fx/recent-broadcast";
+import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
 import "./settings-dialog.css";
 import "./war-report.css";
@@ -33,8 +43,63 @@ function readingAnchor(list: HTMLUListElement) {
   return { list, row, inset: row.getBoundingClientRect().top - top };
 }
 
+/** 关闭战报后继续累计已揭晓的未读行，等公开日志追上播报才更新已读位置。 */
+export function useWarReport({
+  snapshot,
+  groups,
+  playback,
+  progress,
+  winnerPending,
+  open,
+}: {
+  snapshot: GameSnapshot;
+  groups: readonly BroadcastGroup[];
+  playback: StrikePlayback;
+  progress: ActionProgress | null;
+  winnerPending: boolean;
+  open: boolean;
+}) {
+  // 已打开的战报也等判词。保留公开行号，未读数和跟读位置随同一条目更新。
+  const reportEntries = useMemo(() => {
+    const entries = readWarReport(snapshot.log);
+    return winnerPending
+      ? entries.filter(({ offset }) => snapshot.log[offset].category !== "victory")
+      : entries;
+  }, [snapshot.log, snapshot.logCount, winnerPending]);
+  // 事件先到时，同一实际回合内也可能还有新的收付没有写到战报。
+  const reportWaiting = useMemo(() => {
+    if (!open) return false;
+    let seq = -1;
+    for (let i = snapshot.log.length - 1; i >= 0; --i) {
+      const records = snapshot.log[i].broadcast;
+      if (records !== undefined) {
+        seq = records.at(-1)!.seq;
+        break;
+      }
+    }
+    return groups.some((group) => group.actions.some((action) => action.lastSeq > seq));
+  }, [open, snapshot.log, snapshot.logCount, groups]);
+  const warReport = useMemo(
+    () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress),
+    [reportEntries, snapshot.log, groups, playback, progress],
+  );
+  const [warReadOffset, setWarReadOffset] = useState(-1);
+  const warUnread = useMemo(() => {
+    const readIndex = warReport.findIndex(({ offset }) => offset === warReadOffset);
+    return warReport.length - readIndex - 1;
+  }, [warReport, warReadOffset]);
+  return {
+    entries: warReport,
+    waiting: reportWaiting,
+    unread: warUnread,
+    onRead: setWarReadOffset,
+  };
+}
+
 interface WarReportBodyProps {
   report: readonly WarReportEntry[];
+  waiting: boolean;
+  failure: { message: string; retry: () => void } | null;
   warlords: readonly WarlordDetails[];
   onRead: (offset: number) => void;
 }
@@ -60,7 +125,8 @@ export const WarReportDrawer = memo(function WarReportDrawer({
   );
 });
 
-function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
+function WarReportBody({ report, warlords, onRead, waiting, failure }: WarReportBodyProps) {
+  const started = performance.now();
   const hidden = useDialogMinimize()!.hidden;
   const [windowSize, setWindowSize] = useState(WAR_WINDOW);
   const [readingStart, setReadingStart] = useState<number | null>(null);
@@ -70,17 +136,33 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
   const total = report.length;
   const windowStart = expandedAll ? 0 : Math.max(0, total - windowSize);
   const visibleStart = readingStart == null ? windowStart : Math.min(windowStart, readingStart);
-  const entries = report.slice(visibleStart).reverse();
-  // 暂收或被抉择接管时上方仍会插入条目。由战报自己复位，避免通用滚动恢复写回旧像素值。
-  const latest = entries[0]?.offset;
+  const entries = useMemo(() => report.slice(visibleStart).reverse(), [report, visibleStart]);
+  useLayoutEffect(() => {
+    const gameId = useGameStore.getState().snapshot?.gameId;
+    if (gameId !== undefined) recordFrameWork(gameId, "reportCommitWait", started);
+  });
+  // 暂收和应答期间仍会补入条目。逐城结算有时只补中间行，最新行号不变。
   useLayoutEffect(() => {
     if (hidden) return;
-    if (anchor.current !== null) {
-      const { list, row, inset } = anchor.current;
+    if (anchor.current === null) {
+      if (!waiting && failure === null && entries.length > 0) onRead(entries[0].offset);
+      return;
+    }
+    const { list, row, inset } = anchor.current;
+    const restore = () => {
       const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top - inset;
       if (delta !== 0) list.scrollTop += delta;
-    } else if (latest !== undefined) onRead(latest);
-  }, [hidden, latest, readingStart, onRead]);
+    };
+    // Base UI 重新挂入焦点栈时，Popup 可能还带着 hidden，此时行和视口的矩形都为零。
+    const popup = list.closest("[hidden]");
+    if (popup === null) return restore();
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      restore();
+    });
+    observer.observe(popup, { attributes: true, attributeFilter: ["hidden"] });
+    return () => observer.disconnect();
+  }, [hidden, entries, readingStart, onRead, waiting, failure]);
 
   // 行动方国号 → 玩家色(#495):国号局内唯一(setup-flow 非空校验),开局未定国号的
   // 空串不建键;查不到(无主行为 player=null)条目不出色条,不造假。
@@ -97,7 +179,7 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
 
   return (
     <>
-      {entries.length === 0 ? (
+      {entries.length === 0 && !waiting && failure === null && (
         // 空态(#768 空态器物化):空白笺+虚线格——「一行小字」退役,一张待墨的
         // 空笺(三道虚线空行)表达「尚无战况」;语义走 role=status,视觉零文字。
         <div className="war-blank" role="status" aria-label="战报尚无条目">
@@ -105,11 +187,12 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
           <i />
           <i />
         </div>
-      ) : (
+      )}
+      {entries.length > 0 && (
         <ul
           className="war-list"
           onScroll={(event) => {
-            if (hidden) return;
+            if (hidden || event.currentTarget.closest("[hidden]")) return;
             const reading = event.currentTarget.scrollTop > 0;
             anchor.current = reading ? readingAnchor(event.currentTarget) : null;
             setReadingStart((start) => (reading ? (start ?? visibleStart) : null));
@@ -131,6 +214,16 @@ function WarReportBody({ report, warlords, onRead }: WarReportBodyProps) {
         </ul>
       )}
       <footer className="war-footer">
+        {failure !== null ? (
+          <div role="alert">
+            {failure.message}
+            <Button className="note-btn" onClick={failure.retry}>
+              重试
+            </Button>
+          </div>
+        ) : (
+          waiting && <InkBreathe title="正在读取战报" />
+        )}
         {visibleStart > 0 && (
           <Button data-testid={TESTIDS.logEarlier} onClick={loadEarlier} className="note-btn">
             加载更早

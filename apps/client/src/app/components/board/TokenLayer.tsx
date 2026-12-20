@@ -9,18 +9,22 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type ReactNode,
 } from "react";
-import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { marchRoad } from "@app/fx/effect-viewport";
+import type { MarchTimeline } from "@app/fx/presentation";
 import { MARCH } from "@app/fx/timings";
-import { alignMarchLayout, marchStartTile } from "@app/fx/useMarch";
+import { alignMarchLayout, bindMarchAnimation, marchStartTile } from "@app/fx/useMarch";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
 import { BOARD_TOUCH_SIZE, type BoardLayout, type CityCenters } from "./board-viewport";
 import { BoardCapitalFlags } from "./CapitalFlag";
-import type { CityScene } from "./city-scene";
+import { CITY_PLAQUE } from "./city-plaque-geometry";
+import { TILE_SCALE, type CityScene } from "./city-scene";
+import { pawnColumns } from "./pawn-geometry";
 import { computeTokenSlots, pawnDiameter, type TokenSlot } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
 import "./pawn-action.css";
@@ -93,6 +97,48 @@ function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: strin
   return target;
 }
 
+/** 每城在自己的离城帧随棋子亮牌背，实际落地的摸牌单独起播。 */
+function MarchDraw({
+  center,
+  count,
+  timeline,
+  delay = 0,
+}: {
+  center: CityCenters[number];
+  count: number;
+  timeline?: MarchTimeline;
+  delay?: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const animation = ref.current!.animate(
+      [
+        { opacity: 0, transform: "translateY(12%)", easing: Motion.ease.out },
+        { offset: 0.15, opacity: 1 },
+        { offset: 0.8, opacity: 1, easing: Motion.ease.out },
+        { opacity: 0, transform: "translateY(-19%)" },
+      ],
+      { delay, duration: MARCH.drawMs, fill: "both" },
+    );
+    const detach = timeline && bindMarchAnimation(timeline, animation);
+    return () => {
+      if (detach) detach();
+      animation.finish();
+      animation.cancel();
+    };
+  }, [timeline, delay]);
+  return (
+    <span
+      ref={ref}
+      className="bv-march-draw"
+      aria-hidden="true"
+      style={{ left: center.x, top: center.y }}
+    >
+      +{count}
+    </span>
+  );
+}
+
 /** 沿途只在实际离城时露牌背，落定后只留起点与最后一段。 */
 function MarchMarks({ centers }: { centers: CityCenters }) {
   const readout = useFxStore((s) => s.marchReadout ?? s.marchArrival);
@@ -104,8 +150,9 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
       : readout.approach.map((to, index, points) =>
           marchRoad([index === 0 ? origin : centers[points[index - 1]], centers[to]]),
         );
+  const timeline = readout.stage === "moving" ? readout.timeline : undefined;
   const draw =
-    readout.stage === "moving"
+    readout.stage === "moving" && !timeline
       ? readout.departureDraw
       : readout.stage === "arrived" && readout.cards > 0 && !readout.aligned
         ? { at: readout.lastRoad[1], count: readout.cards }
@@ -129,19 +176,20 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
         style={{ left: origin.x, top: origin.y }}
         aria-hidden="true"
       />
+      {timeline &&
+        timeline.stops.map(({ at, tileIndex, draw }) =>
+          draw === undefined ? null : (
+            <MarchDraw
+              key={at}
+              center={centers[tileIndex]}
+              count={draw}
+              timeline={timeline}
+              delay={at}
+            />
+          ),
+        )}
       {draw !== undefined && (
-        <span
-          key={draw.at}
-          className="bv-march-draw"
-          aria-hidden="true"
-          style={{
-            left: centers[draw.at].x,
-            top: centers[draw.at].y,
-            animationDuration: `${MARCH.drawMs}ms`,
-          }}
-        >
-          +{draw.count}
-        </span>
+        <MarchDraw key={draw.at} center={centers[draw.at]} count={draw.count} />
       )}
     </>
   );
@@ -161,9 +209,10 @@ function pawnTouch(
   const minimum = BOARD_TOUCH_SIZE / projection.viewport.scale;
   const rx = Math.max(minimum, width) / 2;
   const ry = Math.max(minimum, height) / 2;
+  const plaqueTop = box.y + box.height / 2 + CITY_PLAQUE.y * TILE_SCALE;
   return {
     left: Math.max(box.x + rx, Math.min(x, box.x + box.width - rx)),
-    top: Math.max(box.y + ry, Math.min(y, box.y + box.height - ry)),
+    top: Math.max(box.y + ry, Math.min(y, plaqueTop - ry)),
   };
 }
 
@@ -200,11 +249,10 @@ const Token = memo(function Token({
   ring: "inspection" | "arrived" | "restored" | null;
 } & TokenSlot) {
   const token = useRef<HTMLDivElement>(null);
-  const transform = `translate(${x}px, ${y}px)`;
   useLayoutEffect(() => {
-    // 行军期间由会话接管 transform。交还时 React 必须重新写入槽位，即使绕一圈回到原点。
-    alignMarchLayout(player.id, token.current!, centers, marching ? transform : undefined);
-  }, [player.id, centers, marching, transform]);
+    // 交接不清空位移。即使绕一圈回到原点，交还时也要重新写入槽位。
+    alignMarchLayout(player.id, token.current!, centers, { x, y });
+  }, [player.id, centers, marching, x, y]);
   const available = targets?.available.has(player.id) === true;
   const diameter = pawnDiameter(lifted ? 1 : groupSize);
   // 在途棋的触区随国号位移。副本可能早已到达，不能按批末的城格边界夹住它。
@@ -237,7 +285,6 @@ const Token = memo(function Token({
           "--pawn-diameter": lifted
             ? `max(${diameter}px, calc(24px / var(--bv-world-scale)))`
             : `${diameter}px`,
-          transform: marching ? undefined : transform,
           opacity,
         } as CSSProperties
       }
@@ -266,7 +313,7 @@ const Token = memo(function Token({
           data-testid={TESTIDS.pawnTarget(player.id)}
           style={{ left: hit.left - x, top: hit.top - y }}
           disabled={targets.locked || !available}
-          aria-label={`指定 ${player.guohao} 为目标`}
+          aria-label={`${picked ? "取消指定" : "指定"} ${player.guohao} 为目标`}
           aria-pressed={picked}
           onClick={(event) => targets.onPick(pawnTargetOfClick(event, player.id))}
         />
@@ -288,19 +335,39 @@ export type PawnAction =
   | PawnTargets
   | { onBrowse: (player: BoardPlayer) => void; focusedId?: string };
 
+/** 以沙盘右缘为锚，将国号送进右翼。换向时随沙盘走，不翻回城格上方。 */
+export function BoardPicker({ children }: { children: ReactNode }) {
+  return (
+    <Popover.Portal>
+      <Popover.Positioner
+        className="bv-pawn-picker-positioner"
+        anchor={() => document.getElementById("board")!}
+        side="right"
+        sideOffset={8}
+        collisionPadding={0}
+        collisionAvoidance={{ side: "none", align: "none" }}
+      >
+        {children}
+      </Popover.Positioner>
+    </Popover.Portal>
+  );
+}
+
 /** 同城入口与极窄沙盘的合并入口共用国号按钮，均不拥有草选。 */
 export function PawnChoices({
   players,
   action,
+  activeId,
   onClose,
 }: {
   players: BoardPlayer[];
   action: PawnAction;
+  activeId?: string;
   onClose: () => void;
 }) {
   const targeting = "available" in action;
   const locked = targeting && action.locked;
-  return players.map((player) => {
+  const buttons = players.map((player) => {
     const selected = targeting ? action.selected.has(player.id) : action.focusedId === player.id;
     const disabled = targeting && !action.available.has(player.id);
     return (
@@ -309,10 +376,11 @@ export function PawnChoices({
         className="bv-pawn-picker-button"
         key={player.id}
         data-testid={targeting ? TESTIDS.pawnTarget(player.id) : undefined}
+        aria-current={player.id === activeId || undefined}
         aria-pressed={selected}
         aria-label={
           targeting
-            ? `指定 ${player.guohao} 为目标`
+            ? `${selected ? "取消指定" : "指定"} ${player.guohao} 为目标`
             : `${selected ? "查看玩家详情" : "沙盘定位"} · ${player.guohao}`
         }
         aria-haspopup={!targeting && selected ? "dialog" : undefined}
@@ -327,6 +395,14 @@ export function PawnChoices({
       </Button>
     );
   });
+  return (
+    <div
+      className="bv-pawn-choices"
+      style={{ "--pawn-columns": pawnColumns(players.length) } as CSSProperties}
+    >
+      {buttons}
+    </div>
+  );
 }
 
 function PawnGroup({
@@ -379,28 +455,31 @@ function PawnGroup({
           } as CSSProperties
         }
       />
-      <Popover.Portal>
-        <Popover.Positioner className="bv-pawn-picker-positioner" sideOffset={5}>
-          <Popover.Popup className="bv-pawn-picker" aria-label="同城玩家" initialFocus={false}>
-            <PawnChoices
-              players={slots.map((s) => s.player)}
-              action={action}
-              onClose={() => setOpen(false)}
-            />
-            {!targeting && onTileClick && (
-              <Button
-                className="bv-pawn-picker-city"
-                onClick={() => {
-                  setOpen(false);
-                  onTileClick(city.tile.index);
-                }}
-              >
-                {city.tile.name}
-              </Button>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
+      <BoardPicker>
+        <Popover.Popup
+          className="bv-pawn-picker"
+          aria-label="同城玩家"
+          aria-description={city.tile.name}
+        >
+          <PawnChoices
+            players={slots.map((s) => s.player)}
+            activeId={slots.find((s) => s.active)?.player.id}
+            action={action}
+            onClose={() => setOpen(false)}
+          />
+          {!targeting && onTileClick && (
+            <Button
+              className="bv-pawn-picker-city"
+              onClick={() => {
+                setOpen(false);
+                onTileClick(city.tile.index);
+              }}
+            >
+              {city.tile.name}
+            </Button>
+          )}
+        </Popover.Popup>
+      </BoardPicker>
     </Popover.Root>
   );
 }

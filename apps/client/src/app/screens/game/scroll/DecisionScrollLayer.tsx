@@ -10,6 +10,7 @@ import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
 import { useFxStore } from "@app/fx/fxStore";
+import type { BroadcastGroup } from "@app/fx/recent-broadcast";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { gameArchiveFailureText } from "@app/game-diagnostic-record";
 import { DialogPeekDecision } from "@app/hooks/dialog-stack";
@@ -25,6 +26,7 @@ interface DecisionScrollLayerProps {
   seatView: Pick<SeatInteractionView<GameSnapshot>, "snapshot" | "seat">;
   scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
+  turnGroup?: BroadcastGroup;
   players: GameSnapshot["players"];
   interactive: boolean;
   act: (intent: SeatIntent) => SeatIntentResult;
@@ -35,6 +37,7 @@ export function DecisionScrollLayer({
   seatView,
   scrollDecision,
   seatBoard,
+  turnGroup,
   players,
   interactive,
   act,
@@ -47,7 +50,7 @@ export function DecisionScrollLayer({
     ({ victoryPresentation }) =>
       victoryPresentation?.phase === "prelude" && victoryPresentation.gameId === snapshot.gameId,
   );
-  const [restartError, setRestartError] = useState<string | null>(null);
+  const [restart, setRestart] = useState<{ error: string | null } | null>(null);
   const { gameId } = snapshot;
   const leave = useCallback(() => {
     if (restarting.current !== "saving" || getController()?.seatSnapshot?.gameId !== gameId) return;
@@ -59,11 +62,12 @@ export function DecisionScrollLayer({
     const controller = getController();
     if (restarting.current !== "idle" || controller?.seatSnapshot?.gameId !== gameId) return;
     restarting.current = "saving";
+    setRestart({ error: null });
     // 落印可能还未结束。先撤旧局的演出队列、回调和余音，再等本局归档。
     controller.discardPresentation();
     useFxStore.getState().resetFx();
     void (async () => {
-      const captureFailure = await checkpointGameDiagnostics(gameId).then(
+      const captureFailure = await checkpointGameDiagnostics(gameId, "restart").then(
         () => null,
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
       );
@@ -74,14 +78,21 @@ export function DecisionScrollLayer({
         messages.push(gameArchiveFailureText({ kind: "capture", message: captureFailure }));
       }
       if (messages.length === 0) leave();
-      else setRestartError(messages.join("；"));
+      else setRestart({ error: messages.join("；") });
     })();
   }, [gameId, leave]);
 
   const child = (() => {
     if (snapshot.phase === "GameOver") {
       if (snapshot.winReason === "aborted") {
-        return <VictoryScreen key={snapshot.gameId} winReason="aborted" onRestart={restartGame} />;
+        return (
+          <VictoryScreen
+            key={gameId}
+            winReason="aborted"
+            restarting={restart !== null}
+            onRestart={restartGame}
+          />
+        );
       }
       if (victoryPreludePending) return null;
       const winner = players.find((p) => p.id === snapshot.winner);
@@ -96,10 +107,12 @@ export function DecisionScrollLayer({
           winner={winner}
           players={players}
           statistics={snapshot.statistics}
+          bankruptcy={turnGroup?.actions.find((action) => action.bankruptcy)?.bankruptcy}
           selfSeat={seat}
           round={snapshot.round}
           seatBoard={seatBoard}
           winReason={snapshot.winReason}
+          restarting={restart !== null}
           onRestart={restartGame}
         />
       );
@@ -116,7 +129,8 @@ export function DecisionScrollLayer({
           <BankruptcyScroll
             {...controls}
             debtor={players[seat]}
-            awaitingDelivery={snapshot.treasureVisitor !== null}
+            reservedTreasureId={snapshot.pendingDebt!.reservedTreasureId}
+            tradeUpgrade={turnGroup?.actions.find((action) => action.tradeUpgrade)?.tradeUpgrade}
             seatBoard={seatBoard}
             view={scrollDecision.view}
           />
@@ -142,15 +156,13 @@ export function DecisionScrollLayer({
   return (
     <>
       {child?.type === VictoryScreen ? (
-        <div className="contents" inert={restartError !== null}>
-          {child}
-        </div>
+        child
       ) : (
         <DialogPeekDecision.Provider key={scrollDecisionPoint} value={scrollDecisionPoint}>
           {child}
         </DialogPeekDecision.Provider>
       )}
-      {restartError !== null && (
+      {restart?.error != null && (
         <ConfirmDialog
           title="对局诊断保存失败"
           confirmLabel="继续再战"
@@ -159,10 +171,10 @@ export function DecisionScrollLayer({
           onConfirm={leave}
           onCancel={() => {
             restarting.current = "idle";
-            setRestartError(null);
+            setRestart(null);
           }}
         >
-          {restartError}
+          {restart.error}
         </ConfirmDialog>
       )}
     </>

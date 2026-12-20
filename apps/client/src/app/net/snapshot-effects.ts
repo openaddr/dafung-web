@@ -14,9 +14,10 @@ import type {
   MarchInspection,
   MarchReadout,
   PresentationEvent,
+  SeatChange,
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
-import type { StrikeAlignment } from "@app/fx/settlement-reading";
+import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { createCitySettlementCursor, type CitySettlementReadout } from "@app/fx/city-settlement";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
@@ -41,7 +42,8 @@ function pendingHit(events: PresentationEvent[]) {
   const hit = events.filter((event) => event.kind !== "citySettlement").at(-1);
   if (hit?.kind !== "strikeResult" || hit.loss === null) return null;
   const { origin } = hit.loss;
-  if (origin !== "jinnang" && origin !== "fireBlast" && origin !== "fireWall") return null;
+  // 火烧连营须等逐城结论和合计奖励。单城命中后，易主和飞钱仍可伴随行军。
+  if (origin !== "jinnang" && origin !== "fireBlast") return null;
   let release!: () => void;
   const ready = new Promise<void>((resolve) => {
     release = resolve;
@@ -101,7 +103,7 @@ export class SnapshotEffects {
   private publicCardsTiming = { readUntil: 0 };
   private cueGameId: string | null = null;
   private cursors = createExtractCursors();
-  /** 队列排空(忙→闲)回调:OnlineController 用来补一次 sync,放出被锁的 interactive。 */
+  /** 队列排空时记录诊断时间线的忙闲变化。 */
   private readonly onIdle: (() => void) | null;
 
   constructor(
@@ -142,21 +144,48 @@ export class SnapshotEffects {
     }
   }
 
+  /** 新窗无需等旧链演完。只交还已收到终判的原计和它自己的实扣。 */
+  private finishCounters(): void {
+    const fx = useFxStore.getState();
+    const verdicts = fx.pendingPublicCards.filter((card) => card.verdict);
+    const current = fx.publicCards;
+    if (current?.verdict) {
+      current.reading!.abort();
+      this.publicCardsTiming.readUntil = 0;
+      fx.dismissPublicCards();
+    }
+    if (!verdicts.length) return;
+    for (const card of verdicts) card.reading!.abort();
+    for (const group of this.broadcasts.store.getState()) {
+      for (const action of group.actions) {
+        const { verdict } = action;
+        if (!verdict || !verdicts.some((card) => card.verdict === verdict.event)) continue;
+        const payments = inspectedPayments(action, useFxStore.getState().strike.pending);
+        if (payments.length) this.alignStrikes({ payments });
+      }
+    }
+    fx.settlePublicCards(
+      fx.pendingPublicCards.filter((card) => verdicts.some((end) => end.reading === card.reading)),
+    );
+  }
+
   /** 上一席可能仍在行军。提前读过的判词与得印不能在队列轮到时再播。 */
   alignTreasureExploration(source: "event" | "snapshot"): void {
     const fx = useFxStore.getState();
-    let pending: TreasureExplorationEvent | undefined;
-    for (const row of fx.pendingExplorations) if (row.reveal) pending = row.event;
+    // 正在等上一张识破判词的探宝已过队列游标，但还没亮牌。连同已到位的连探一起交还。
+    let pending = fx.pendingExplorations.at(-1)?.event;
     for (const chunk of this.queued) {
       for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
         const event = chunk.events[i];
         if (event.kind === "publicCards") pending = undefined;
         if (event.kind !== "treasureExploration" || this.alignedExplorations.has(event)) continue;
-        this.alignedExplorations.add(event);
         pending = event;
       }
     }
-    if (fx.pendingExplorations.length > 0) useFxStore.setState({ pendingExplorations: [] });
+    if (fx.pendingExplorations.length > 0) {
+      for (const { event } of fx.pendingExplorations) this.alignedExplorations.add(event);
+      useFxStore.setState({ pendingExplorations: [] });
+    }
     if (source === "event" && pending && pending.outcome !== fx.treasureExploration?.outcome)
       fx.showTreasureExploration(pending, true);
     else fx.alignTreasureExploration(source);
@@ -241,8 +270,10 @@ export class SnapshotEffects {
   /** 断线、前后台切换和离局时对齐到达序，收回旧演出并重新观察积压。 */
   dropStalledBatch(): void {
     this.cancelQueuedPlayback();
+    // 窥探只授权本次事件，归座摘要和恢复前台都不能重新打开旧手牌。
+    useFxStore.getState().closePeek();
     useFxStore.getState().resetCashBaseline();
-    abandonAllMarches();
+    abandonAllMarches("stalled");
     this.enqueuedBatchSeq = useNetStore.getState().eventBatchSeq;
     this.calibrator.reset();
     setCatchupScale(1);
@@ -253,9 +284,9 @@ export class SnapshotEffects {
    *  不会因 seq 撞号被跳过或被当新批消费。在途行军会话与待播块一并作废(同
    *  dropStalledBatch)。状态唯一来源 = 紧随其后的整房摘要。
    *  与 dropStalledBatch(断线边界,游标对齐作废)成对使用:closed 时对齐、open 时归零。 */
-  resetEventFace(): void {
+  resetEventFace(reason: "reset" | "reconnect" = "reset"): void {
     this.cancelQueuedPlayback();
-    abandonAllMarches();
+    abandonAllMarches(reason);
     this.enqueuedBatchSeq = 0;
     this.calibrator.reset();
     setCatchupScale(1);
@@ -324,7 +355,7 @@ export class SnapshotEffects {
       });
     });
     this.cancelQueuedPlayback("fade");
-    abandonAllMarches();
+    abandonAllMarches("victory");
     return retained;
   }
 
@@ -374,7 +405,7 @@ export class SnapshotEffects {
     if (victory?.reason === "aborted") {
       this.cancelQueuedPlayback();
       finishPresentation();
-      abandonAllMarches();
+      abandonAllMarches("aborted");
       this.broadcasts.accept(state, events);
       return;
     }
@@ -402,6 +433,8 @@ export class SnapshotEffects {
       ? this.retainVictoryTurn(victory.turn).concat(received).filter(keepForVictory)
       : received;
     const strikeSignal = useFxStore.getState().strikeAbort.signal;
+    const picks = presentation.filter((row) => row.kind === "capitalFounded");
+    if (picks.length) useFxStore.getState().queueCapitals(picks, previousPlayers === null);
     const supplies = presentation.flatMap((event) =>
       event.kind === "supplyRain" && event.sound && event.sound !== "pay" && event.sound.supply
         ? [event.sound.supply]
@@ -432,7 +465,23 @@ export class SnapshotEffects {
       }));
     }
     const results = received.filter((row) => row.kind === "strikeResult");
-    this.broadcasts.accept(state, events, results);
+    const changes: SeatChange[] = [];
+    this.broadcasts.accept(state, events, results, {
+      cues: extracted,
+      starts: this.cursors.cueStarts,
+      changes,
+    });
+    const firstProgress = presentation.find((event) => event.progress)?.progress;
+    if (this.playing || firstProgress) {
+      const { progress, pendingSeatChanges } = useFxStore.getState();
+      const start = progress === null && firstProgress;
+      if (start || changes.length) {
+        useFxStore.setState({
+          ...(start && { progress: start }),
+          ...(changes.length > 0 && { pendingSeatChanges: pendingSeatChanges.concat(changes) }),
+        });
+      }
+    }
     if (victory === undefined && presentation.length === 0)
       return reconcileMarchDraws(events, state.players);
     const finale = victory === undefined ? null : this.stageVictory(gameId, presentation);
@@ -470,6 +519,10 @@ export class SnapshotEffects {
     this.queued.add(chunk);
     const fx = useFxStore.getState();
     fx.queuePublicCards(chunk.publicCards);
+    const lastWindow = events
+      .filter((e) => e.kind === "reactionOpened" || (e.kind === "reactionAnswered" && e.spentCards))
+      .at(-1);
+    if (lastWindow?.kind === "reactionOpened") this.finishCounters();
     const settle = (completed: boolean) => {
       if (!this.queued.delete(chunk)) return;
       // 提前交还的攻城可能跳过了命中拍。
@@ -485,7 +538,12 @@ export class SnapshotEffects {
         });
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(completed ? finale.scroll() : null);
-      if (!this.playing) this.onIdle?.();
+      if (!this.playing) {
+        const { progress, pendingSeatChanges } = useFxStore.getState();
+        if (progress !== null || pendingSeatChanges.length > 0)
+          useFxStore.setState({ progress: null, pendingSeatChanges: [] });
+        this.onIdle?.();
+      }
     };
     const prior = this.fxQueue;
     this.fxQueue = (overlap ? overlap.ready : prior)
@@ -499,7 +557,7 @@ export class SnapshotEffects {
           });
           if (isSnapPinned() || lag.tier === "snap") {
             this.cancelQueuedPlayback();
-            abandonAllMarches();
+            abandonAllMarches("snap");
             return;
           }
           // 前序按权威末笔合计归账，返回即接判胜，不等待数字滚动。
@@ -559,6 +617,7 @@ export class SnapshotEffects {
     if (decision.tier === "snap") return this.snapQueue();
     await present(chunk.events, this.fxSink, {
       isCurrent: () => this.queued.has(chunk),
+      queuedCapitals: true,
       supplyBeforeDuel: chunk.victoryWindowTurn,
       priorStrike: settlement,
       onEvent: (index) => {
@@ -588,7 +647,7 @@ export class SnapshotEffects {
     setCatchupScale(1);
     this.fxSink.discardCashFlights();
     getAudio().stop("presentation", "fade");
-    abandonAllMarches();
+    abandonAllMarches("snap");
     const fx = useFxStore.getState();
     fx.resetCashBaseline();
     let march: MarchReadout | null = null;
@@ -596,6 +655,8 @@ export class SnapshotEffects {
     let cards: PublicCardsCue | null | undefined;
     let settlement: CitySettlementReadout | null = null;
     let keepStrike = false;
+    let fireTurn = fx.strike.frame?.strike.fireSource?.turn;
+    let upgrade = false;
     for (const chunk of backlog) {
       for (const event of chunk.events) {
         if (event.kind === "publicCards") {
@@ -603,14 +664,22 @@ export class SnapshotEffects {
           if (event.enter === "root") {
             march = null;
             keepStrike = false;
+            fireTurn = undefined;
           }
         }
         if (event.kind === "diceRolled" || event.kind === "treasureExploration") {
           cards = null;
           march = null;
-          keepStrike = false;
+          keepStrike =
+            event.kind === "diceRolled" && fireTurn !== undefined && event.march?.turn === fireTurn;
+          fireTurn = undefined;
         }
-        if (event.kind === "strikeResult") keepStrike = true;
+        if (event.kind === "strikeResult") {
+          keepStrike = true;
+          fireTurn = event.strike.fireSource?.turn;
+          upgrade = event.loss?.origin === "upgrade";
+        }
+        if (event.kind === "roundOpened" && upgrade) keepStrike = false;
         if (event.kind === "marchReadout") march = event.readout;
         if (event.kind === "citySettlement") settlement = event.readout;
       }

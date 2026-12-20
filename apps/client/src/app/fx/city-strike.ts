@@ -6,7 +6,13 @@ import type { CityBurning, CityShield } from "@dafung/core/engine/model";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
-import type { CapitalSupply, CityDamageSound, LevyPayment, SellerCash } from "./presentation";
+import type {
+  CapitalSupply,
+  CityDamageSound,
+  CityPurchase,
+  LevyPayment,
+  SellerCash,
+} from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 
 type Tokens = readonly Pick<
@@ -67,7 +73,7 @@ export interface CityStrike {
   tileIndex: number;
   aim?: CardAim;
   /** 实际命中城与原牌公布的火源可以不同。 */
-  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim">;
+  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & { turn: number };
   from: BoardAnchor;
   nearby: boolean;
 }
@@ -101,7 +107,7 @@ interface StrikeChange {
   rewards: StrikeReward[];
 }
 
-/** 布防、到期和净化不改变防御值，沿用下一笔待播变化的前值或当前城匾。 */
+/** 布防、到期不改变防御值，回执保留本笔当时的读数。 */
 export type StrikeLoss = StrikeChange &
   (
     | {
@@ -113,7 +119,13 @@ export type StrikeLoss = StrikeChange &
         beforeDefense: number;
         defense: number;
       }
-    | { origin: "fortify" | "expired"; beforeLevel?: never; level?: never; beforeBurning?: never }
+    | {
+        origin: "fortify" | "expired";
+        defense: number;
+        beforeLevel?: never;
+        level?: never;
+        beforeBurning?: never;
+      }
     | { origin: "purify"; beforeLevel?: never; level?: never; beforeBurning: CityBurning }
   );
 
@@ -204,7 +216,7 @@ export function localStrike(state: SeatPresentationState, seat: number, property
   return cityAction(state, seat, tile, null);
 }
 
-/** 批首与此前逐笔回执提供已经从批末消失的盾到期点。 */
+/** 批首与此前逐笔回执提供当时的防御值和已经从批末消失的盾到期点。 */
 export function cityStatusBefore(
   previous: SeatPresentationState["players"] | null | undefined,
   events: readonly GameEvent[],
@@ -214,14 +226,44 @@ export function cityStatusBefore(
 ) {
   const city = previous?.[owner].properties.find((holding) => holding.propertyId === propertyId);
   let shield: CityShield | null | undefined = city?.shield;
+  let defense = city?.defense;
   for (let i = 0; i < index; i++) {
     const event = events[i];
+    if (
+      event.kind === "assetTransferred" &&
+      event.toSeat === owner &&
+      event.propertyId === propertyId
+    ) {
+      if (!event.holding) throw new Error(`接城缺少持有记录：${propertyId}`);
+      defense = event.holding.defense;
+      shield = event.holding.shield;
+    }
     if (event.seat !== owner || !("propertyId" in event) || event.propertyId !== propertyId)
       continue;
     if (event.kind === "propertyDamaged" || event.kind === "propertyShieldChanged")
       shield = event.shield;
+    if (event.kind === "propertyDamaged" || event.kind === "propertyDefenseRestored")
+      defense = event.defense;
+    if (
+      event.kind === "propertyUpgraded" ||
+      event.kind === "capitalSelected" ||
+      event.kind === "propertyBought"
+    )
+      defense = event.holding.defense;
   }
-  return { shield };
+  // 首份摘要没有批首资料。下一次改防的前值就是这笔布防时的值。
+  if (defense === undefined && events[index].kind === "propertyShieldChanged") {
+    for (let i = index + 1; i < events.length; i++) {
+      const event = events[i];
+      if (event.seat !== owner || !("propertyId" in event) || event.propertyId !== propertyId)
+        continue;
+      if (event.kind === "propertyDamaged") return { shield, defense: event.previousDefense };
+      if (event.kind === "propertyDefenseRestored")
+        return { shield, defense: event.defense - event.delta };
+      if (event.kind === "propertyUpgraded") return { shield, defense: event.previous.defense };
+    }
+  }
+  return { shield, defense };
 }
 
 export function cityStatusChange(
@@ -253,8 +295,15 @@ export function cityStatusChange(
     const { amount, reason } = event;
     const granted = reason === "granted";
     const points = granted ? event.shield.points : 0;
+    // 只有摘要且整批防御未变时，批末仍是同一个数值。
+    const defense =
+      before.defense === undefined
+        ? state.players[owner].properties.find((holding) => holding.propertyId === propertyId)
+            ?.defense
+        : before.defense;
     if (
       reason === "ownershipChanged" ||
+      defense === undefined ||
       (granted && strike.cardId !== "布防") ||
       strike.seat !== owner ||
       !Number.isSafeInteger(amount) ||
@@ -265,6 +314,7 @@ export function cityStatusChange(
       throw new Error(`护盾回执与原牌或读数不符：${propertyId}`);
     change = {
       origin: granted ? ("fortify" as const) : ("expired" as const),
+      defense,
       beforeShield: granted ? points - amount : amount,
       shield: points,
       shieldExpiresRound: granted ? event.shield.expiresRound : before.shield?.expiresRound,
@@ -670,7 +720,10 @@ export function pendingStrikeCash(
   { pending, frame, income, inspected }: StrikePlayback,
   seat: number,
   supply?: CapitalSupply,
+  purchase?: CityPurchase,
 ): number | null {
+  // 购地前仍可有攻城入账，购地后的燃烧与守城收益不能提前带出扣款。
+  const landing = supply && (!purchase || supply.turn < purchase.turn) ? supply : purchase;
   for (const item of pending) {
     const shown = (before: number) => {
       const amount = inspected?.get(item)?.get(seat);
@@ -678,19 +731,21 @@ export function pendingStrikeCash(
       return amount === undefined || before + amount < 0 ? before : before + amount;
     };
     if (
-      supply &&
-      (supply.turn < item.turn ||
-        (supply.turn === item.turn &&
+      landing &&
+      (landing.turn < item.turn ||
+        (landing.turn === item.turn &&
           (item.kind === "cityIncome" ||
             (item.kind === "strikeResult" && item.loss?.origin === "burning"))))
     )
-      return supply.cashBefore;
+      return landing.cashBefore;
     if (item.kind === "levy") {
       const before = item.balances.get(seat);
       if (before !== undefined) return shown(before);
       continue;
     }
     if (item.kind === "treasureTraded" || item.kind === "sellerChange") {
+      if (item.kind === "treasureTraded" && item.buyerSeat === seat)
+        return shown(item.buyerCashBefore);
       if (item.sellerSeat === seat)
         return shown(
           item.kind === "sellerChange" ? item.cashBefore : item.sellerCashAfter - item.price,
@@ -720,7 +775,7 @@ export function pendingStrikeCash(
       if (reward) return shown(reward.cashBefore);
     }
   }
-  return supply ? supply.cashBefore : null;
+  return landing ? landing.cashBefore : null;
 }
 
 /** 余额相同也可能既有分奖又有都城失银。按原城序核对本席最后一笔，只合计本拍揭晓的收支。 */

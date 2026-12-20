@@ -215,6 +215,7 @@
   stroke-width: var(--fx-jline-feather-stroke);
   stroke-miterlimit: var(--fx-line-miter-limit);
 }
+.fx-jline-preview line,
 .fx-jline-pending line {
   stroke-dasharray: 34 36;
 }
@@ -241,10 +242,11 @@
   opacity: 0.66;
 }
 /* 目标选择优先，原牌读数照常保留。 */
-.bv-stack:has([data-city-target], .bv-token-target) :is(.fx-jline, .fx-strike-ring) {
+.bv-stack:has([data-city-target], .bv-token-target)
+  :is(.fx-jline:not(.fx-jline-preview), .fx-strike-ring) {
   visibility: hidden;
 }
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .fx-jline-strike line {
     stroke-dasharray: 1;
     animation: fx-strike-grow var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;
@@ -338,42 +340,58 @@
   fill: var(--color-bg-deep);
 }
 
-/* ── 拼点签面(#637,ADR-0030):玩家对拼的全屏多签演出(掷骰签面的多签变体)──
+/* ── 拼点签面(#637,ADR-0030):玩家对拼的沙盘多签演出(掷骰签面的多签变体)──
    幕启(玄墨幕渐入+两签虚位+中缝「拼」印钤立)→ 并行起摇(虚影轮换,JS 按拍驱动)
    → 依座位序错拍落定(outBack 钤落)→ 判词(胜者金光圈+金描边 / 败者降饱和沉暗 /
    平局中缝钤金「平」)→ 停留渐出。节拍单源 fx/timings.ts DUEL;渐入/渐出时长由
    DuelSignsOverlay 经 style 内联注入(随 e2e 倍率同步),keyframe 只管形不时刻度。
    骨牌底材质字面量同 .dice-sign(「骰面」视觉身份的存续,非色板色),黑色阴影属
    投影保留字面量。签头沿用国号印的实色底与明暗字。 */
-.duel-overlay {
-  position: fixed;
+/* 活窗和判词都用安全区内的沙盘净格。绝对定位的网格子项要写明结束线，
+   否则铺到外框边缘，右签会钻到右翼下面。 */
+.duel-live,
+.duel-overlay:not(.duel-awaiting) {
+  position: absolute;
   inset: 0;
   z-index: 45;
+  display: flex;
+  flex-direction: column;
+  container: duel / size;
   pointer-events: none;
-  /* 玄墨幕:比掷骰签面遮罩更沉一档(整场多签全屏演出,压住棋盘保判词可读);
-     中心档 0.76(#746 条目 6 幕布穿缝:双签中缝下方出牌窗亮卡脸不再透出,外缘不动
-     保棋盘语境) */
+  color: var(--color-paper);
   background: radial-gradient(ellipse at center, rgba(24, 18, 9, 0.76), rgba(10, 7, 3, 0.84));
+}
+.duel-live {
+  grid-area: 1 / 2 / 2 / 3;
+  z-index: 4;
+}
+.duel-overlay:not(.duel-awaiting) {
   animation: fx-fade-in var(--dur-med) var(--ease-out);
 }
 .duel-overlay.duel-overlay-out {
   animation: fx-fade-out var(--dur-med) var(--ease-in) forwards;
 }
 
-/* 双签并排，留出中缝印位。多人拼点使用下方的紧凑布局。 */
-.duel-signs {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+/* 先给整行记录让位，再在剩余空间排印与签。 */
+.duel-table,
+.duel-awaiting {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: clamp(48px, 4vw, 110px);
-  width: max-content;
-  max-width: 100%;
-  pointer-events: none;
+  align-items: center;
+  gap: 20px;
+  padding-inline: clamp(12px, 4cqw, 20px);
+}
+.duel-signs {
+  --duel-sign-gap: clamp(66px, 24cqw, 100px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--duel-sign-gap);
+  width: min(100%, calc(300px + var(--duel-sign-gap)));
 }
 
 /* 单枚签卡:签头(玩家色底+国号)+ 签身(骨牌底毛笔大字)。
@@ -384,7 +402,7 @@
 .duel-sign {
   position: relative;
   isolation: isolate; /* 签后一笔夹在幕布与签面之间，随整签缩放。 */
-  min-width: 150px;
+  min-width: 0;
   text-align: center;
   pointer-events: none;
   transition:
@@ -424,9 +442,7 @@
 .duel-sign:is(.duel-sign-land, .duel-sign-open) .duel-sign-grain {
   background-color: transparent;
 }
-/* 蓄势(#746 条目 2):--windup-x/--windup-rot 由 DuelSignsOverlay 按排布位注入
-   (左签 +8px/+1.5°,右签 −8px/−1.5°,朝中缝轻推内倾);落定拍摘类,transition
-   80ms 回中与钤落弹跳叠合。 */
+/* 蓄势向中缝轻推，落定回中。多签间距窄，DuelSignsOverlay 同步收小位移。 */
 .duel-sign.duel-sign-windup {
   translate: var(--windup-x, 0px) 0;
   rotate: var(--windup-rot, 0deg);
@@ -448,9 +464,9 @@
 .duel-sign-face {
   position: relative;
   font-family: var(--font-brush);
-  font-size: 96px;
-  line-height: 1.25;
-  padding: 4px 26px 22px;
+  font-size: clamp(32px, min(22cqw, 32cqh), 90px);
+  line-height: 1.15;
+  padding: 4px 0 24px;
   color: var(--color-panel);
 }
 .duel-sign-bonus {
@@ -483,8 +499,8 @@
   position: absolute;
   left: 50%;
   top: calc(50% + 14px); /* 签身中点:整体中线右移半签头(签头 ~35px 高) */
-  width: 92px;
-  height: 92px;
+  width: min(92px, 70%);
+  height: 60%;
   translate: -50% -50%;
   opacity: 0;
   pointer-events: none;
@@ -512,7 +528,7 @@
 }
 @keyframes duel-sign-land {
   from {
-    transform: scale(1.5);
+    transform: scale(1.12);
   }
   to {
     transform: scale(1);
@@ -651,17 +667,20 @@
 /* 朱砂「拼」印随幕启钤立，同点时钤为金「平」。双签印位居中。 */
 .duel-seal {
   --duel-seal-rim: var(--color-paper);
+  --fx-seal-start-scale: 1.3;
+  --fx-seal-rest-angle: 0deg;
   top: 50%;
   position: absolute;
   left: 50%;
   z-index: 1;
-  width: 72px;
-  height: 72px;
+  width: clamp(36px, 13cqw, 60px);
+  aspect-ratio: 1;
+  flex: none;
   display: grid;
   place-items: center;
   border-radius: 8px;
   font-family: var(--font-title);
-  font-size: 44px;
+  font-size: clamp(22px, 8cqw, 36px);
   transform: translate(-50%, -50%) rotate(-8deg);
   color: var(--color-paper);
   background: linear-gradient(
@@ -684,46 +703,55 @@
     center / 100% 100% no-repeat;
 }
 
-/* 多席签面一至两排，印章在上方，点数留在签内。 */
-.duel-overlay.duel-multi {
-  --duel-sign-gap: clamp(8px, 3vmin, 16px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--duel-sign-gap);
-  padding: calc(var(--safe-top) + 8px) calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 8px)
-    calc(var(--safe-left) + 12px);
-}
+/* 多席印位独占上方。收窄蓄势与落签幅度，签头在动效峰值仍不碰印和邻签。 */
 .duel-multi .duel-signs {
-  position: static;
-  transform: none;
-  gap: var(--duel-sign-gap);
-  width: calc(var(--duel-columns) * 132px + (var(--duel-columns) - 1) * var(--duel-sign-gap));
-}
-.duel-multi .duel-sign {
-  flex: 0 0 calc((100% - (var(--duel-columns) - 1) * var(--duel-sign-gap)) / var(--duel-columns));
-  min-width: 0;
+  --duel-sign-gap: clamp(12px, 4cqw, 18px);
+  grid-template-columns: repeat(var(--duel-columns), minmax(0, 1fr));
+  width: min(
+    100%,
+    calc(var(--duel-columns) * 132px + (var(--duel-columns) - 1) * var(--duel-sign-gap))
+  );
 }
 .duel-multi .duel-sign-head {
-  font-size: clamp(16px, 5vh, 22px);
-  letter-spacing: 0.16em;
-  text-indent: 0.16em;
-  overflow-wrap: anywhere;
+  font-size: clamp(16px, 5cqw, 22px);
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  text-indent: 0.08em;
 }
 .duel-multi .duel-sign-face {
-  font-size: clamp(36px, 13vh, 60px);
+  font-size: clamp(30px, min(15cqw, 23cqh), 60px);
   line-height: 1;
-  padding: 3px 6px 24px;
+  padding: 3px 0 24px;
+}
+.duel-multi .duel-sign-bonus {
+  font-size: 12px;
+  inset-inline: 0;
+  padding-inline: 2px;
 }
 .duel-multi .duel-seal {
   top: auto;
   position: relative;
   left: auto;
   transform: rotate(-8deg);
-  width: 54px;
-  height: 54px;
-  font-size: 32px;
+  width: clamp(36px, 16cqh, 54px);
+  font-size: clamp(22px, 10cqh, 32px);
+}
+.duel-two-rows .duel-signs {
+  row-gap: 10px;
+}
+.duel-two-rows .duel-sign-head {
+  font-size: 14px;
+}
+.duel-two-rows .duel-sign-face {
+  font-size: clamp(22px, min(10cqw, 12cqh), 40px);
+  padding-bottom: 20px;
+}
+.duel-two-rows .duel-sign-bonus {
+  inset-block-end: 4px;
+}
+.duel-two-rows .duel-seal {
+  width: 30px;
+  font-size: 18px;
 }
 .duel-seal.duel-seal-slam {
   animation: fx-seal-slam 0.16s var(--ease-out) both;
@@ -781,55 +809,10 @@
     0 10px 26px rgba(0, 0, 0, 0.5);
 }
 
-/* 独占沙盘同一格，仍由沙盘的 inert 锁住底下棋子，拼点记录可独立触摸和查读。 */
-.duel-live {
-  position: absolute;
-  grid-area: 1 / 2;
-  inset: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--color-bg-deep) 84%, transparent);
-  color: var(--color-paper);
-}
-.duel-overlay.duel-awaiting {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  background: none;
-  padding: 6px;
-  animation: none;
-}
 .duel-sign.duel-sign-open,
 .duel-awaiting .duel-seal {
   opacity: 1;
   animation: none;
-}
-.duel-awaiting .duel-sign-head {
-  font-size: 16px;
-  line-height: 1.3;
-}
-.duel-awaiting .duel-sign-face {
-  font-size: clamp(28px, 8.5vh, 46px);
-  line-height: 1.1;
-  padding: 6px 4px;
-}
-.duel-awaiting .duel-sign-dim .duel-sign-face {
-  padding-bottom: 22px;
-}
-.duel-awaiting .duel-sign-bonus {
-  font-size: 12px;
-  inset-inline: 0;
-}
-.duel-awaiting .duel-seal {
-  width: 38px;
-  height: 38px;
-  font-size: 24px;
-}
-.duel-awaiting:not(.duel-multi) .duel-sign {
-  min-width: 94px;
 }
 .duel-receipts {
   flex: 1 0 100%;
@@ -844,26 +827,31 @@
   font: 14px / 1.4 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
-.duel-live .duel-receipts {
-  flex: 0 0 auto;
+/* 矮屏两行，宽裕时三行。长记录允许横向查读，纵向停靠整次拼点。 */
+:is(.duel-live, .duel-overlay) .duel-receipts {
+  --duel-line: 24px;
+  flex: none;
   width: auto;
-  margin: 0 8px 8px;
+  margin: 0 6px 6px;
+  max-block-size: calc(2 * var(--duel-line));
   pointer-events: auto;
   font-size: 12px;
+  touch-action: pan-x pan-y;
+  scroll-snap-type: y mandatory;
+  overflow-anchor: none;
 }
-.duel-history {
-  position: fixed;
-  inset: auto calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 6px)
-    calc(var(--safe-left) + 12px);
-  z-index: 46;
-  color: var(--color-paper);
+@container duel (height >= 330px) {
+  :is(.duel-live, .duel-overlay) .duel-receipts {
+    max-block-size: calc(3 * var(--duel-line));
+  }
 }
-.duel-history .duel-receipts {
-  max-block-size: min(12vh, 3.8em);
-  touch-action: pan-y;
-}
-.duel-history li {
+:is(.duel-live, .duel-overlay) .duel-receipts li {
+  block-size: var(--duel-line);
+  min-inline-size: 100%;
+  inline-size: max-content;
   justify-content: center;
+  flex-wrap: nowrap;
+  scroll-snap-align: start;
 }
 .duel-receipts li {
   display: flex;
@@ -917,7 +905,7 @@
 }
 
 /* 减少动态效果时隐去换字虚影和瞬态演出，判词直接呈现主金圈、沉暗与定格点数。 */
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .duel-sign.duel-sign-shaking .duel-sign-face {
     color: transparent;
   }
@@ -931,29 +919,23 @@
   .duel-overlay.duel-blowout .duel-sign.duel-sign-win .duel-sign-face {
     animation: none;
   }
-  .duel-self-win .duel-sign-dim .duel-sign-grain,
-  .duel-overlay.duel-self-win .duel-sign.duel-sign-dim,
-  .duel-overlay.duel-self-weighted .duel-sign {
-    transition-delay: 0ms;
-    transition-duration: 0.01ms;
-  }
 }
 
 /* ── 金钱飞行归账铜钱(#764):进账一枚「泉」字金币沿贝塞尔弧飞向收账席位格
    (铜钱雨同款素材语言,色吃 token;黑描边 rgba 同 .fx-svg-coin 规)。路径由
    FlyCoin 起飞拍经 offset-path 内联注入,时长 FX.cashFlyMs 同拍内联(keyframe
-   只管形不时刻度);offset-rotate 钉 0deg 保「泉」字可读,翻滚由独立 rotate 属性
-   承担(与 offset-distance 同 keyframe 双属性推进,fx-svg-coin-rain 同法)。
-   z-8:压席位格(4)/手牌区(5)/顶栏(6)/动作条与圆钮(7),让位决策卷轴(30);
+   只管形不时刻度)。先沿弧定位，再以币心为轴自转。首帧即显示发生城。
+   铜钱在沙盘上方，经过公开牌和城况回执时从知会横幅槽（.notice-slot，层级 2）下方穿过。
    body portal 直挂,position:fixed 即视口坐标。减动时由 FxLayer 直接认领在途铜钱。 ── */
 .fx-cash-fly {
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 8;
+  z-index: 1;
   pointer-events: none;
+  offset-anchor: center;
   offset-rotate: 0deg;
-  animation: fx-cash-fly-arc var(--ease-out);
+  animation: fx-cash-fly-arc var(--ease-sine) both;
 }
 /* 金辉烤形(#1140):circle 上 drop-shadow 随飞行逐帧重跑滤镜,烤成 coin-halo
    底圈(与铜钱雨共享同一对类);盒 24→28 容 halo 外沿(FxLayer 同步改)。 */
@@ -968,16 +950,11 @@
 @keyframes fx-cash-fly-arc {
   0% {
     offset-distance: 0%;
-    opacity: 0;
-    rotate: 0deg;
-  }
-  12% {
-    opacity: 1;
+    transform: rotate(0deg);
   }
   100% {
     offset-distance: 100%;
-    opacity: 1;
-    rotate: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -1006,7 +983,7 @@
   rotate: var(--fx-seal-rest-angle);
   scale: 1;
 }
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .bv-fx-svg .fx-svg-coin,
   .bv-fx-svg .fx-svg-pulse,
   .bv-fx-svg .fx-svg-inkblot {
@@ -1064,7 +1041,7 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .fx-city-vacated {
     animation: fx-city-vacate var(--ease-out) both;
   }

@@ -13,6 +13,8 @@ import {
   giveTreasure,
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { visibleWarReport } from "@app/fx/recent-broadcast";
 import { setSnapPin } from "@app/fx/catchup";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
@@ -116,6 +118,52 @@ it("识破先从拆牌人指回原席，再落废印，下一次行军收起整�
     await present([{ kind: "diceRolled", die: 1 }], sink);
     expect(useFxStore.getState().publicCards).toBeNull();
   } finally {
+    clock.uninstall();
+  }
+});
+
+it("横征与识破合批时，已打开的战报随入叠和终判分别揭晓", async () => {
+  const game = match();
+  giveJinnang(game, 0, ["横征暴敛"]);
+  giveJinnang(game, 1, ["识破诡计"]);
+  const fx = new SnapshotEffects(
+    () => game,
+    () => 0,
+  );
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+    const root = redactEvents(game.gameEvents, 0);
+    expect(
+      game.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" }),
+    ).toBeUndefined();
+    const { log } = projectSeatSummary(game, 0);
+    useNetStore.getState().pushEventBatch(root.concat(redactEvents(game.gameEvents, 0)));
+    fx.play(game.players.map(({ position }) => position));
+    const report = () => {
+      const { strike, progress } = useFxStore.getState();
+      return visibleWarReport(
+        readWarReport(log),
+        log,
+        fx.broadcasts.store.getState(),
+        strike,
+        progress,
+      )
+        .map((entry) => entry.brief)
+        .join("");
+    };
+    await clock.tickAsync(0);
+    expect(report()).not.toMatch(/识破|作废/);
+    await clock.tickAsync(PUBLIC_CARDS.enterMs);
+    expect(report()).toContain("识破诡计");
+    expect(report()).not.toContain("作废");
+    await clock.tickAsync(PUBLIC_CARDS.enterMs);
+    expect(report()).toContain("作废");
+    expect(game.players.map(({ cash }) => cash)).toEqual([10_000, 10_000]);
+  } finally {
+    fx.resetEventFace();
     clock.uninstall();
   }
 });
@@ -303,6 +351,67 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
     }),
   );
   expect(game.players[0].position).toBe(checkpoint.index);
+});
+
+it("旁观六张拆招后立即开拦检，原计已可回查整链终判，旧窗不回盖", async () => {
+  const game = match(false, true);
+  const [start, checkpoint, target] = unownedRoute(game, 3);
+  placePlayer(game, 0, start.index);
+  grantProperty(game, 2, checkpoint.propertyId, 1);
+  grantProperty(game, 1, target.propertyId, 1);
+  giveJinnang(game, 0, ["投石", "识破诡计", "识破诡计"]);
+  giveJinnang(game, 1, ["识破诡计", "识破诡计", "识破诡计"]);
+  giveJinnang(game, 2, ["半路杀出"]);
+  pinDice(game, "march", [2]);
+  const replica = seatReplicaForTest(game, 2);
+  const fx = new SnapshotEffects(
+    () => ({ ...replica.snapshot, board: map.board }),
+    () => 2,
+  );
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  const play = { type: "useJinnang", cardId: "投石" } as const;
+  try {
+    const before = replica.snapshot;
+    const commands: GameCommand[] = [
+      play,
+      { ...play, targets: [target.index] },
+      ...[1, 0, 1, 0, 1].map(
+        (seat) => ({ type: "respondReaction", seat, use: true, cardId: "识破诡计" }) as const,
+      ),
+      { type: "rollAndMove" },
+    ];
+    const batch = commands.flatMap((command) => {
+      expect(game.submitCommand(command)).toBeUndefined();
+      return [...game.gameEvents];
+    });
+    applySeatEventsForTest(replica, game, 2, batch);
+    useNetStore.getState().pushEventBatch(replica.snapshot.events);
+    fx.play(before.players.map(({ position }) => position));
+    const { publicCards, pendingPublicCards, strike } = useFxStore.getState();
+    expect(visiblePublicCards(replica.snapshot, publicCards).table).toMatchObject({
+      kind: "inspection",
+      tileIndex: checkpoint.index,
+    });
+    expect(pendingPublicCards.map((card) => card.table.stage)).toEqual([]);
+    expect(strike.pending).toEqual([]);
+    const original = fx.broadcasts.store.getState()[0].actions.find((row) => row.verdict)!;
+    expect(
+      original.receipts.flatMap((row) =>
+        row.kind === "notice" && row.response?.kind === "played" ? [row.response.seat] : [],
+      ),
+    ).toEqual([1, 0, 1, 0, 1]);
+    expect(original.receipts.at(-1)).toMatchObject({
+      response: { kind: "voided", seat: 1, cardId: "投石" },
+    });
+    fx.alignMarch(0);
+    await clock.tickAsync(0);
+    expect(useFxStore.getState().publicCards).toBeNull();
+  } finally {
+    fx.resetEventFace();
+    clock.uninstall();
+  }
 });
 
 it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废", async () => {

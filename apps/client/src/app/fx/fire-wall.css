@@ -1,4 +1,4 @@
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .fx-fire-road {
     stroke-dasharray: 1;
     animation: fx-strike-grow linear both;

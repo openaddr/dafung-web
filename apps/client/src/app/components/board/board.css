@@ -12,14 +12,15 @@
   position: absolute;
   inset: 0;
 }
-.bv-city-canvas,
+.bv-city-backdrop,
 .bv-city-input {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.bv-city-canvas {
+.bv-city-backdrop {
+  background: var(--match-board-art) center / 100% 100% no-repeat;
   pointer-events: none;
 }
 .bv-city-input {
@@ -68,6 +69,19 @@
 /* 关中图左下的成都贴近边缘，定位回执与公开牌共用上沿留位。 */
 .bv-seat-location[data-map-id="guanzhong"] {
   inset-block: 6px auto;
+}
+.bv-location-window {
+  display: block;
+  overflow: clip;
+}
+.bv-march-location {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% -50%;
+}
+.bv-march-location > svg {
+  display: block;
 }
 .bv-raster-error {
   position: absolute;
@@ -122,11 +136,12 @@
   stroke: var(--color-gold-deep);
 }
 
-/* 棋子外层的 transform 由声明式落位或行军接管，圆棋和环跟随同一锚点。 */
+/* 棋子外层只按行军会话移动。减动全局会设置极短过渡时长，交还槽位时也禁用过渡。 */
 .bv-token {
   position: absolute;
   left: 0;
   top: 0;
+  transition-property: none;
   pointer-events: none;
 }
 /* 只为行军保留合成层。驻留棋子换向即按新倍率排字，不放大旧图层。 */
@@ -193,8 +208,8 @@
   z-index: 2;
 }
 .bv-march-ring {
-  --ring-gap: calc(5px / var(--bv-world-scale));
-  --ring-outline: calc(4px / var(--bv-world-scale));
+  --ring-gap: calc(7px / var(--bv-world-scale));
+  --ring-outline: calc(6px / var(--bv-world-scale));
   --ring-open: 72 100;
   --ring-offset: -14;
   position: absolute;
@@ -203,7 +218,7 @@
   height: calc(100% + 2 * var(--ring-gap));
   fill: none;
   stroke: var(--color-gold-bright);
-  stroke-width: calc(2px / var(--bv-world-scale));
+  stroke-width: calc(3px / var(--bv-world-scale));
   stroke-linecap: round;
   rotate: -90deg;
   pointer-events: none;
@@ -217,12 +232,12 @@
   stroke-width: var(--ring-outline);
 }
 .bv-token[data-pawn-focused] .bv-march-ring {
-  --ring-gap: calc(16px + 5px / var(--bv-world-scale));
+  --ring-gap: calc(16px + 7px / var(--bv-world-scale));
 }
 .bv-token[data-pawn-together] .bv-march-ring {
-  --ring-gap: 7px;
-  --ring-outline: 9px;
-  stroke-width: 5px;
+  --ring-gap: max(7px, 4px / var(--bv-world-scale));
+  --ring-outline: max(9px, 4px / var(--bv-world-scale));
+  stroke-width: max(5px, 2px / var(--bv-world-scale));
 }
 .bv-token[data-march-stop="inspection"] .bv-march-ring circle {
   stroke-dasharray: var(--ring-open);
@@ -300,7 +315,6 @@
   color: var(--color-gold-bright);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-  animation: bv-march-draw var(--ease-out) both;
 }
 .bv-march-draw::before {
   content: "";
@@ -310,20 +324,6 @@
   border-radius: 0.1em;
   background: radial-gradient(circle, var(--color-gold) 24%, var(--color-seal-qing) 26%);
   box-shadow: inset 0 0 0 0.08em var(--color-lacquer);
-}
-@keyframes bv-march-draw {
-  from {
-    opacity: 0;
-    transform: translateY(12%);
-  }
-  15%,
-  80% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-19%);
-  }
 }
 .bv-pawn-disc {
   display: grid;
@@ -353,7 +353,7 @@
   box-shadow: 0 0 0 4px var(--color-match-wood-shade);
 }
 .bv-token[data-pawn-together] .bv-pawn-disc:not([data-name-length]) {
-  font-size: calc(var(--pawn-diameter) * 0.81);
+  font-size: calc(var(--pawn-diameter) * 0.88);
 }
 .bv-token:is([data-pawn-active], [data-march-lifted], [data-march-stop="inspection"])
   .bv-pawn-disc {
@@ -430,35 +430,44 @@
 }
 .bv-pawn-picker-positioner {
   z-index: 12;
+  inline-size: calc(var(--available-width) - var(--safe-right) - 8px);
 }
-.bv-pawn-picker,
 .bv-pawn-choices {
   display: grid;
-  grid-template-columns: repeat(4, var(--touch-primary));
-  gap: 2px;
+  grid-template-columns: repeat(var(--pawn-columns), minmax(var(--touch-primary), 1fr));
+  gap: 4px;
   grid-column: 1 / -1;
-  justify-content: center;
 }
-.bv-pawn-picker {
-  max-height: min(var(--safe-height), var(--available-height));
+.bv-pawn-picker,
+.bv-city-picker {
+  display: grid;
+  gap: 4px;
+  max-height: min(var(--available-height), var(--safe-height) - 2 * var(--touch-primary));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 6px;
   background: var(--color-panel);
-  box-shadow: var(--ink-shadow-lg);
+  box-shadow: var(--ink-shadow-sm);
 }
 .bv-pawn-picker-button {
-  --pawn-diameter: 29px;
+  --pawn-diameter: 32px;
   display: grid;
   place-items: center;
-  width: var(--touch-primary);
-  height: var(--touch-primary);
+  min-height: var(--touch-primary);
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
   background: var(--color-panel-hi);
   touch-action: manipulation;
+}
+.bv-pawn-picker-button .bv-pawn-disc {
+  background: var(--pawn-fill);
+}
+.bv-pawn-picker-button[aria-current] {
+  border-color: var(--color-gold);
+  box-shadow: inset 0 0 0 1px var(--color-gold-wash);
 }
 .bv-pawn-picker-button[aria-pressed="true"] {
   border-color: var(--color-gold);
@@ -518,12 +527,10 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bv-token.bv-token-marching,
+:where(html[data-reduced-motion]) {
   .bv-pawn {
     transition: none;
   }
-  .bv-march-draw,
   .bv-token[data-march-stop="arrived"] .bv-march-ring circle,
   .bv-capital-raise,
   .bv-capital-return,
@@ -545,16 +552,7 @@
   box-shadow: inset 0 0 0 2px var(--color-gold);
 }
 .bv-city-picker {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(64px, 1fr));
-  max-height: min(60dvh, var(--available-height));
-  overflow-y: auto;
-  padding: 5px;
-  gap: 2px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 6px;
-  background: var(--color-panel);
-  box-shadow: var(--ink-shadow-lg);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .bv-city-picker > button {
   min-height: var(--touch-primary);

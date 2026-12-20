@@ -31,6 +31,29 @@ export const POINT_MOTION = {
   seal: { side: 58, corner: 9, stroke: 3, fontSize: 32, baseline: 11 },
 } as const;
 
+export const cashRadius = POINT_MOTION.coin.radius + POINT_MOTION.coin.haloStroke / 2;
+
+/** 中栏已扣安全区，左沿紧邻整列余额。起点、控制点、落点全在内缩矩形中，
+ *  二次贝塞尔整段也在其中。贴上沿时向下拱，避免弧顶被削平。 */
+export function cashArc(
+  from: { x: number; y: number },
+  board: { left: number; top: number; right: number; bottom: number },
+  cashY: number,
+) {
+  const left = board.left + cashRadius;
+  const top = board.top + cashRadius;
+  const withinX = (x: number) => Math.max(left, Math.min(x, board.right - cashRadius));
+  const withinY = (y: number) => Math.max(top, Math.min(y, board.bottom - cashRadius));
+  const x = withinX(from.x);
+  const y = withinY(from.y);
+  const endY = withinY(cashY);
+  const midY = (y + endY) / 2;
+  const lift = Math.min(90, 24 + (x - left) * 0.18);
+  const cx = withinX((x + left) / 2 + Math.min(90, Math.abs(y - endY) * 0.35));
+  const cy = withinY(midY - top < lift ? midY + lift : midY - lift);
+  return { x, y, cx, cy, endX: left, endY };
+}
+
 /** 线状画笔与局部包络共用;不改端点、虚线节奏或生产行军轨迹。 */
 export const LINE_PAINT = {
   own: { halfLength: 46, y: -39, stroke: 8, dash: 30, gap: 138, dashEnd: -92 },

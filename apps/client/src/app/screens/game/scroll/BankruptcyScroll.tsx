@@ -14,6 +14,7 @@ import type { SeatBoard, WarlordDetails } from "@dafung/core/protocol/seat-queri
 import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decisions";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { CityLevelsButton } from "../CityLevelsDialog";
 import { CityPortrait } from "../TileThumb";
 import { TargetActionButton } from "../TargetActionButton";
@@ -24,7 +25,8 @@ import "./bankruptcy-scroll.css";
 
 interface BankruptcyScrollProps {
   debtor: Pick<WarlordDetails, "guohao" | "properties" | "treasures">;
-  awaitingDelivery: boolean;
+  reservedTreasureId: string | null;
+  tradeUpgrade?: string;
   seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
   interactive: boolean;
@@ -54,6 +56,7 @@ function SaleCard({
   selected,
   enough,
   interactive,
+  touch,
   seatBoard,
   onIntent,
 }: {
@@ -62,6 +65,7 @@ function SaleCard({
   selected: readonly BankruptcyAsset[];
   enough: boolean;
   interactive: boolean;
+  touch: ReturnType<typeof useButtonTouch>;
   seatBoard: SeatBoard;
   onIntent: BankruptcyScrollProps["onIntent"];
 }) {
@@ -88,6 +92,7 @@ function SaleCard({
   const price = formatMoney(option.price);
   const testid = T.bankruptcyAsset(option.kind, id);
   const toggle = {
+    ...touch,
     "data-testid": testid,
     "aria-label": `${option.name}，${option.level} 级，变卖 ${price}`,
     pressed: quantity > 0,
@@ -130,6 +135,7 @@ function SaleCard({
         className="bankruptcy-stepper"
       >
         <Button
+          {...touch}
           type="button"
           aria-label={`少卖一件${option.name}`}
           data-testid={T.bankruptcyDecrease(id)}
@@ -142,6 +148,7 @@ function SaleCard({
           <output data-testid={T.bankruptcyQuantity(id)}>{quantity}</output> / {stock}
         </span>
         <Button
+          {...touch}
           type="button"
           aria-label={`多卖一件${option.name}`}
           data-testid={T.bankruptcyIncrease(id)}
@@ -157,7 +164,8 @@ function SaleCard({
 
 export function BankruptcyScroll({
   debtor,
-  awaitingDelivery,
+  reservedTreasureId,
+  tradeUpgrade,
   seatBoard,
   view,
   interactive,
@@ -165,8 +173,11 @@ export function BankruptcyScroll({
 }: BankruptcyScrollProps) {
   const { decision, selected, selectedValue, canConfirm } = view;
   const { cash, debt, assets } = decision;
+  const creditor = debt.creditorSeat === null ? "银行" : seatBoard.seats[debt.creditorSeat].guohao;
+  const reserved = reservedTreasureId === null ? null : treasureCatalogEntryOf(reservedTreasureId);
   const [category, setCategory] = useState<BankruptcyAsset["kind"]>("property");
   const [confirmingBankruptcy, setConfirmingBankruptcy] = useState(false);
+  const touch = useButtonTouch(interactive && !confirmingBankruptcy ? category : null);
   const [invalidated, setInvalidated] = useState(0);
   const previous = useRef(view);
   useLayoutEffect(() => {
@@ -203,19 +214,27 @@ export function BankruptcyScroll({
             <div className="bankruptcy-summary">
               <Tabs.List aria-label="可变卖资产" className="bankruptcy-tabs">
                 {categories.map(({ kind, label }) => (
-                  <Tabs.Tab key={kind} value={kind}>
+                  <Tabs.Tab key={kind} value={kind} {...touch}>
                     {label}
                   </Tabs.Tab>
                 ))}
               </Tabs.List>
-              <div data-testid={T.bankruptcyDebt} className="bankruptcy-account">
-                <span>
-                  应付 <strong>{formatMoney(debt.amount)}</strong>
-                </span>
-                <span>
-                  现金 <strong>{formatMoney(cash)}</strong>
-                </span>
-              </div>
+              <span>可卖总额 {formatMoney(maximum)}</span>
+            </div>
+          }
+          summary={
+            <div data-testid={T.bankruptcyDebt} className="bankruptcy-account">
+              <span>
+                {debtor.guohao}应付{creditor} <strong>{formatMoney(debt.amount)}</strong>
+              </span>
+              {reserved && <span>{reserved.name}托管中</span>}
+              {tradeUpgrade && <span>{tradeUpgrade}</span>}
+              <span>
+                现银 <strong>{formatMoney(cash)}</strong>
+              </span>
+              <span>
+                缺口 <strong>{formatMoney(deficit)}</strong>
+              </span>
             </div>
           }
           footer={
@@ -223,12 +242,12 @@ export function BankruptcyScroll({
               <div data-testid={T.bankruptcyProgress} role="status" className="bankruptcy-totals">
                 <div className="bankruptcy-funds">
                   <span>
-                    已选 {selected.length} 项 · 估值 {formatMoney(selectedValue)}
+                    预选 {selected.length} 项 · {formatMoney(selectedValue)}
                   </span>
                   <span className="bankruptcy-gap" data-shortfall={gap > 0 || undefined}>
                     {gap === 0
                       ? "已凑足"
-                      : `${gap > 0 ? "还差" : "超出"} ${formatMoney(Math.abs(gap))}`}
+                      : `${gap > 0 ? "还差" : "清偿后余"} ${formatMoney(Math.abs(gap))}`}
                   </span>
                 </div>
                 <progress
@@ -237,20 +256,21 @@ export function BankruptcyScroll({
                   max={deficit}
                 />
                 {(shortfall > 0 || invalidated > 0) && (
-                  <small>
+                  <div className="bankruptcy-shortfall">
                     {shortfall > 0 && (
                       <span>
                         {assets.length === 0
                           ? "无可变卖资产"
-                          : `全部变卖仍差 ${formatMoney(shortfall)}`}
+                          : `全卖仍差 ${formatMoney(shortfall)}`}
                       </span>
                     )}
                     {invalidated > 0 && <span>已撤下 {invalidated} 项失效预选</span>}
-                  </small>
+                  </div>
                 )}
               </div>
               <div className="bankruptcy-actions match-card-action-buttons">
                 <TargetActionButton
+                  {...touch}
                   className="bankruptcy-declare"
                   data-testid={T.bankruptcyDeclare}
                   disabled={!interactive}
@@ -259,6 +279,7 @@ export function BankruptcyScroll({
                   宣告破产
                 </TargetActionButton>
                 <TargetActionButton
+                  {...touch}
                   variant="commit"
                   disabled={!interactive || !canConfirm}
                   data-testid={T.bankruptcyConfirm}
@@ -278,6 +299,8 @@ export function BankruptcyScroll({
                     {kind === "property" && debtor.properties.length > 0
                       ? "仅余都城，不可变卖。"
                       : `暂无可变卖${label}。`}
+                    {assets.length > 0 &&
+                      `可卖${kind === "property" ? "珍宝" : "城池"}合计 ${formatMoney(maximum)}。`}
                   </p>
                 ) : (
                   <div className={`bankruptcy-grid bankruptcy-${kind}-grid`}>
@@ -289,6 +312,7 @@ export function BankruptcyScroll({
                         selected={selected}
                         enough={gap <= 0}
                         interactive={interactive}
+                        touch={touch}
                         seatBoard={seatBoard}
                         onIntent={onIntent}
                       />
@@ -316,7 +340,8 @@ export function BankruptcyScroll({
           {debt.creditorSeat === null
             ? `余银 ${formatMoney(cash)}归银行，持有的 ${debtor.treasures.length} 件珍宝销毁。`
             : `余银 ${formatMoney(cash)}与持有的 ${debtor.treasures.length} 件珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
-          {awaitingDelivery && "交易未成交，托管珍宝回到牌堆。"}
+          {reserved && `「${reserved.name}」交易未成交，托管珍宝回到牌堆。`}
+          {tradeUpgrade && `${tradeUpgrade}，保留升级。`}
         </ConfirmDialog>
       )}
     </>

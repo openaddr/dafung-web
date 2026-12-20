@@ -7,7 +7,7 @@ import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import { eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
-import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { SeatSnapshot, SeatTreasure } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
@@ -101,6 +101,8 @@ export type MarchArrival = MarchActor & {
   tileIndex: number;
   cityName: string;
   interceptedBy?: { guohao: string; cardId: string };
+  /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
+  resumed?: true;
   capitalHalt: boolean;
   cards: number;
   /** 本席实际摸到，且这段行军经过己城时尚未响过。 */
@@ -135,9 +137,8 @@ export type MarchReadout =
   | MarchArrival;
 
 export interface MarchTimeline {
-  /** 文档时间轴上的起步时刻。各到格时间相对起步计，首项为出发格 0。 */
-  startTime: number;
-  stops: readonly number[];
+  /** 只含本段已确认的城格、相对行军首帧的到格时间和离城实发张数。续行从拦检城开始。 */
+  stops: readonly { at: number; tileIndex: number; draw?: number }[];
 }
 
 export interface MarchCues {
@@ -188,7 +189,12 @@ export interface LevyPayment {
 }
 
 export type SellerCash =
-  | TreasureDelivery
+  | (TreasureDelivery & {
+      /** 保留播报使用的原回执身份，付清前的公开读数只留在本次演出。 */
+      payment: TreasureDelivery;
+      buyerCashBefore: number;
+      treasure: SeatTreasure;
+    })
   | {
       kind: "sellerChange";
       turn: number;
@@ -210,6 +216,8 @@ export interface CashArrivalCue {
   readonly supply?: CapitalSupply;
   /** 交割和后续收支分拍揭晓。一次横征可以扣到多位刚成交的卖家。 */
   readonly sellerCash?: readonly SellerCash[];
+  /** 交易的得印与交接声由同一笔到账认领。 */
+  readonly gainSeal?: Omit<SealEvent, "kind" | "sound">;
   readonly levy?: LevyPayment;
   readonly skill?: PassiveSkillCue;
   readonly jinnang?: JinnangSettlement;
@@ -231,6 +239,14 @@ export interface CashPresentationEvent {
 /** 显式指定钤定拍的音效，null 表示只呈现印章。 */
 export type SealSound = "stamp" | "buy" | null;
 
+/** 购价和购前余额由同一次进驻确定，后续的守城收益另行揭晓。 */
+export interface CityPurchase {
+  turn: number;
+  propertyId: string;
+  cashBefore: number;
+  price: number;
+}
+
 /** 印面和城格一起交给宿主，建都旗与筑印共享同一次播放和清理。 */
 export interface SealEvent {
   kind: "sealStamped";
@@ -239,6 +255,7 @@ export interface SealEvent {
   /** 缺省朱砂深底，探宝「得」用漆金。 */
   tone?: "gold";
   sound?: SealSound;
+  purchase?: CityPurchase;
 }
 
 /** 确认出局前一刻的棋子和都城。只有先前已见过都城才有旧旗可倒。 */
@@ -267,10 +284,46 @@ export interface TreasureExplorationEvent {
   gainSeal?: SealEvent;
 }
 
+/** 本次实际行动的公开进度。序号与公开日志一致，不含私有事件和未采用的应答。 */
+export interface ActionProgress {
+  readonly gameId: string;
+  readonly round: number;
+  readonly turn: number;
+  readonly seat: number | null;
+  readonly actionId: number;
+  readonly seq: number;
+  readonly marching: boolean;
+}
+
+/** 经过己城的摸牌由行军会话负责，这里只记录行动间的公开增减。 */
+export interface SeatChange {
+  readonly seq: number;
+  readonly seat: number;
+  readonly hand: number;
+  readonly cash: number;
+  readonly purchase?: CityPurchase;
+}
+
+/** 选都顺序与实扣定格在同一笔公开建都上，棋子、城契和旗随筑印一起交接。 */
+export interface CapitalFounding {
+  kind: "capitalFounded";
+  seat: number;
+  candidates: readonly number[];
+  cost: number;
+  balance: number;
+  seal: SealEvent;
+  city: PropertyChangedEvent;
+}
+
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
  *  调用收口;新增表现 = 加判别分支,而不是在控制器里另起内联链。 */
-export type PresentationEvent = PresentationCue & { strike?: CityStrike };
+export type PresentationEvent = PresentationCue & {
+  strike?: CityStrike;
+  progress?: ActionProgress;
+};
 type PresentationCue =
+  | { kind: "roundOpened" }
+  | CapitalFounding
   | CityIncome
   | StrikeResult
   | {

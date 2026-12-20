@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { NativeSelect } from "@app/components/ui/native-select";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import {
   GameDiagnosticDialog,
   type CurrentDiagnosticGame,
@@ -52,14 +53,38 @@ function StatisticsSeal({ player }: { player: SnapshotPlayer }) {
   );
 }
 
+/** 终榜与全桌对照都按最高值等比绘制，全为零时只留底槽。 */
+export function StatisticsBar({
+  value,
+  maximum,
+  color,
+}: {
+  value: number;
+  maximum: number;
+  color?: string;
+}) {
+  return (
+    <span className="match-statistics-track" aria-hidden="true">
+      <span
+        style={{
+          backgroundColor: color,
+          transform: `scaleX(${maximum > 0 ? value / maximum : 0})`,
+        }}
+      />
+    </span>
+  );
+}
+
 function StatisticsComparison({
   players,
   statistics,
   category,
   metric,
   selfSeat,
+  touch,
   onSeat,
 }: Pick<MatchStatisticsDialogProps, "players" | "statistics" | "selfSeat"> & {
+  touch: ReturnType<typeof useButtonTouch>;
   category: StatisticsCategory;
   metric: StatisticsMetric;
   onSeat: (seat: number) => void;
@@ -78,6 +103,7 @@ function StatisticsComparison({
       {ranked.map(({ seat, value }) => (
         <li key={players[seat].id}>
           <Button
+            {...touch}
             data-testid={T.statisticsChartSeat(seat)}
             className="match-statistics-chart-row"
             data-self={seat === selfSeat || undefined}
@@ -85,9 +111,7 @@ function StatisticsComparison({
             onClick={() => onSeat(seat)}
           >
             <StatisticsSeal player={players[seat]} />
-            <span className="match-statistics-track" aria-hidden="true">
-              <span style={{ transform: `scaleX(${maximum > 0 ? value / maximum : 0})` }} />
-            </span>
+            <StatisticsBar value={value} maximum={maximum} />
             <span key={value} className="match-statistics-value">
               {value}
             </span>
@@ -110,6 +134,7 @@ export function MatchStatisticsDialog({
   const [detailCategory, setDetailCategory] = useState<StatisticsCategory | null>(null);
   const [metrics, setMetrics] = useState<Partial<Record<StatisticsCategory, string>>>({});
   const [diagnostic, setDiagnostic] = useState<CurrentDiagnosticGame | null>(null);
+  const touch = useButtonTouch(view === null || diagnostic !== null ? false : view.seat);
   if (view === null) return null;
   const { seat } = view;
   const setSeat = (index: number) => onViewChange({ seat: index });
@@ -150,14 +175,19 @@ export function MatchStatisticsDialog({
         aria-label="对局统计"
       >
         <header className="match-statistics-header">
-          <Button className="note-btn" data-testid={T.statisticsBack} onClick={back}>
+          <Button {...touch} className="note-btn" data-testid={T.statisticsBack} onClick={back}>
             {seat === null ? "终榜" : "全桌"}
           </Button>
           <DialogTitle className="match-statistics-title">
             {seat === null ? "对局统计" : players[seat].guohao}
           </DialogTitle>
           {seat === null ? (
-            <Button className="note-btn" onClick={openDiagnostic}>
+            <Button
+              {...touch}
+              className="note-btn"
+              data-testid={T.statisticsDiagnostic}
+              onClick={openDiagnostic}
+            >
               对局诊断
             </Button>
           ) : (
@@ -168,6 +198,7 @@ export function MatchStatisticsDialog({
           <div className="match-statistics-seats" role="group" aria-label="切换玩家">
             {players.map((player, index) => (
               <Button
+                {...touch}
                 key={player.id}
                 className="match-statistics-choice"
                 data-testid={T.statisticsChooseSeat(index)}
@@ -188,6 +219,7 @@ export function MatchStatisticsDialog({
           <Tabs.List className="match-statistics-categories" aria-label="统计维度">
             {categories.map(([id, entry]) => (
               <Tabs.Tab
+                {...touch}
                 className="match-statistics-choice"
                 value={id}
                 key={id}
@@ -229,6 +261,7 @@ export function MatchStatisticsDialog({
                     category={category}
                     metric={metric}
                     selfSeat={selfSeat}
+                    touch={touch}
                     onSeat={setSeat}
                   />
                 </ScrollArea>
@@ -265,6 +298,7 @@ export function MatchStatisticsDialog({
           current={diagnostic}
           onClose={() => setDiagnostic(null)}
           onBack={() => setDiagnostic(null)}
+          backLabel="返回统计"
         />
       )}
     </Dialog>

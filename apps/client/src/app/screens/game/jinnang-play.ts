@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { defenseAfterRecovery, shieldAfterFortification } from "@dafung/core/engine/defense";
+import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { GameSnapshot } from "@app/store/gameStore";
-import type {
-  SeatInteractionView,
-  SeatIntent,
-  SeatIntentResult,
+import {
+  jinnangCardAction,
+  type SeatInteractionView,
+  type SeatIntent,
+  type SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
 import { jinnangPreview } from "./jinnang-targets";
 
@@ -19,6 +21,10 @@ const PRIMARY_ACTION = {
   playCard: { label: "出牌", variant: "commit" },
   useSkill: { label: "发动", variant: "commit" },
 } as const;
+
+export function heldCardAction(option: ChoiceOption) {
+  return PRIMARY_ACTION[option.available ? jinnangCardAction(option.id) : "playCard"];
+}
 
 interface ReadingDraft {
   gameId: string;
@@ -34,11 +40,27 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
   return option.reason;
 }
 
+/** 牌文保留基础量，选城后另列这一城的预计变化。 */
+export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, round: number) {
+  const { effect } = jinnangCardOf(cardId);
+  if (effect.kind !== "cityDefenseRecovery" && effect.kind !== "fortify") return undefined;
+  if (owner === null) throw new Error(`${cardId}目标城池 ${tile.name} 缺少城主`);
+  const { defense, shield } = owner;
+  const points = shield === undefined ? 0 : shield.points;
+  if (effect.kind === "fortify") {
+    const after = shieldAfterFortification(shield, effect.amount, round);
+    return `预计盾 ${points}→${after.points} · 防 ${defense} 不变\n第${after.expiresRound}轮${owner.guohao}席到期`;
+  }
+  const after = defenseAfterRecovery(owner, effect.amount);
+  return `预计实补 ${after - defense} · 防 ${defense}→${after}/${owner.fullDefense}\n盾 ${points} 不变`;
+}
+
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
 export function useJinnangPlay(
   view: SeatInteractionView<GameSnapshot>,
   board: Board,
   seatBoard: SeatBoard,
+  visibleBoard: SeatBoard,
   act: (intent: SeatIntent) => SeatIntentResult,
 ) {
   const [reading, setReading] = useState<ReadingDraft | null>(null);
@@ -66,7 +88,6 @@ export function useJinnangPlay(
     (selected !== null && isSkillOption(selected) ? { skillId: selected.skillId } : undefined);
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
-  const readingCardId = selected !== null && !isSkillOption(selected) ? selected.id : undefined;
   const confirmAction = readingOption === undefined ? jinnang.confirmAction : "playCard";
   const cancel = () => {
     if (readingOption !== undefined) {
@@ -76,9 +97,13 @@ export function useJinnangPlay(
     return act({ type: "cancel" });
   };
   let detail = skillCard === undefined ? undefined : preview.scope?.summary;
-  if (readingOption !== undefined) detail = jinnangUnavailableReason(readingOption);
-  else if (targets !== null) {
+  if (targets !== null) {
     const facts: string[] = detail === undefined ? [] : [detail];
+    if (pendingCard !== null && targets.domain === "city" && targets.selected.length > 0) {
+      const city = seatBoard.cities[targets.selected[0]];
+      const change = cityRecoveryPreview(pendingCard.cardId, city, snapshot.round);
+      if (change !== undefined) facts.push(change);
+    }
     const fire = preview.fireWallPreview;
     if (fire !== undefined) {
       const { owner } = seatBoard.cities[fire.sourceTileIndex];
@@ -94,8 +119,6 @@ export function useJinnangPlay(
     }
     if (targets.unavailableReason !== undefined) facts.push(targets.unavailableReason);
     if (facts.length > 0) detail = facts.join(" · ");
-  } else if (selected?.levy !== undefined) {
-    detail = `对其余 ${selected.levy.affectedSeats.length} 位玩家各征至多 ${formatMoney(selected.levy.maxPerSeat)}`;
   }
   return {
     clearReading: () => setReading(null),
@@ -144,7 +167,33 @@ export function useJinnangPlay(
           ? undefined
           : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
       detail,
-      readingCardId,
+      // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
+      readCard(held: ChoiceOption | undefined) {
+        const card = held === undefined ? selected : held;
+        if (card === null || isSkillOption(card)) return null;
+        const name = { readingCardId: card.id, handIndex: card.handIndex };
+        if (!card.available) return { ...name, detail: jinnangUnavailableReason(card) };
+        const { levy } = card;
+        // 按住时用权威城况校验候选并计数。落印前，城名与国号跟随沙盘揭晓。
+        const scope =
+          card === selected ? preview.scope : jinnangPreview(view, board, seatBoard, card).scope;
+        return {
+          ...name,
+          detail:
+            levy === undefined
+              ? undefined
+              : `对其余 ${levy.affectedSeats.length} 位玩家各征至多 ${formatMoney(levy.maxPerSeat)}`,
+          scope:
+            scope && seatBoard !== visibleBoard
+              ? {
+                  ...scope,
+                  objects: scope.objects.filter(
+                    ({ id, city }) => city === undefined || visibleBoard.cities[id].owner !== null,
+                  ),
+                }
+              : scope,
+        };
+      },
       primaryAction: hasDraft ? PRIMARY_ACTION[confirmAction] : null,
       cancelLabel: hasDraft ? "取消" : undefined,
       canConfirm,

@@ -8,10 +8,14 @@ import {
 import { useGameStore } from "@app/store/gameStore";
 import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
 import { hasMarchTurn, pendingMarchDraws } from "@app/fx/useMarch";
-import { visibleStrikeAction } from "@app/fx/recent-broadcast";
+import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { inspectedPayments } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import type { CitySettlementRow } from "@app/fx/city-settlement";
+import {
+  cityDecisionReading,
+  cityLevelReading,
+  type CitySettlementRow,
+} from "@app/fx/city-settlement";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
 import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -23,8 +27,13 @@ import { useStore, type StoreApi } from "zustand";
 import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
 import type { useBroadcastReading } from "./broadcast-reading";
 import { TESTIDS } from "./testids";
-import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
-import { arrivalGain, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
+import {
+  CitySettlementPanel,
+  RoundIncome,
+  signedMoney,
+  upgradeSummary,
+} from "./CitySettlementPanel";
+import { marchReceiptText, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
 function groupLabel({ kind, round, turn }: BroadcastGroup) {
@@ -52,18 +61,21 @@ function marchSummary(
     return {
       seat,
       title: die === null ? "途经己城" : "掷骰",
+      secondary: march.rollIncome,
       figure: die === null ? undefined : `${die} 点`,
     };
   }
   const drawCount = arrivedDraws.reduce((count, draw) => count + draw.count, 0);
-  const passed = passedDraws.at(-1);
   return {
     seat,
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
-    secondary:
-      marchInterceptionText(arrival) ??
-      arrivalGain(drawCount, supply) ??
-      (passed === undefined ? undefined : `${passed.cityName} · 锦囊 +${passed.count}`),
+    secondary: marchReceiptText(
+      { ...arrival, totalSteps: march.totalSteps },
+      passedDraws,
+      drawCount,
+      supply === undefined ? undefined : `补给 +${supply}`,
+      march,
+    ),
     figure:
       march.totalSteps === null
         ? `${arrival.walked} 格`
@@ -102,6 +114,25 @@ function cityRewards(cities: CitySettlementRow[], board: SeatBoard) {
   );
 }
 
+/** 切页和追读只查当时的城况回执，后续持有期已重新累计伤害。 */
+function cityOutcome(row: CitySettlementRow, board: SeatBoard) {
+  const { tileIndex, actorSeat, conquest, previous, holding } = row;
+  if (previous && holding && previous.level > holding.level)
+    return ` 降至${cityLevelReading(holding.level, holding.defense)}`;
+  if (!conquest) return "";
+  if (holding === undefined)
+    throw new Error(`攻陷缺少归属回执：${board.cities[tileIndex].tile.name}`);
+  const former = board.seats[conquest.formerOwner].guohao;
+  const source = actorSeat === null ? null : board.seats[actorSeat].guohao;
+  const hit = source === null ? "" : ` · ${source}末击`;
+  if (holding === null) return ` ${former}→无主${hit} · 无人符合接城条件`;
+  const owner = board.seats[holding.seat].guohao;
+  const result = ` ${former}→${owner}${hit} · ${cityLevelReading(holding.level, holding.defense)}`;
+  return conquest.decision
+    ? `${result}\n${cityDecisionReading(conquest.decision, owner, source)}`
+    : result;
+}
+
 function actionSummary(
   action: BroadcastAction,
   board: SeatBoard,
@@ -110,6 +141,10 @@ function actionSummary(
 ): BroadcastLineSummary {
   const { source, receipts, march, exploration, duel } = action;
   const actor = source.seat === null ? undefined : board.seats[source.seat];
+  if (action.bankruptcy) {
+    const { seat, title, secondary } = action.bankruptcy;
+    return { seat: board.seats[seat], title, secondary };
+  }
   const trade = receipts.find((entry) => entry.kind === "trade");
   if (trade !== undefined) {
     const city = trade.arrival === null ? null : board.cities[trade.arrival.tileIndex].tile.name;
@@ -142,11 +177,10 @@ function actionSummary(
   }
   const round = receipts.find((entry) => entry.kind === "round");
   if (round !== undefined) {
-    const recipients = new Set(round.cash.map(({ seat }) => seat)).size;
     return {
       seat: "轮",
-      title: `第 ${round.number} 轮结算`,
-      secondary: recipients > 0 ? `${recipients} 席守城收益` : undefined,
+      title: `第 ${round.number} 轮结算 · 守城收益`,
+      secondary: <RoundIncome round={round} board={board} />,
     };
   }
   const clearance = receipts.find((entry) => entry.kind === "bankruptcy");
@@ -162,26 +196,22 @@ function actionSummary(
 
   const notices = receipts.filter((entry) => entry.kind === "notice");
   const response = notices
-    .filter(({ response }) => response?.kind === "restored" || response?.kind === "voided")
+    .filter(
+      ({ response }) =>
+        response?.kind === "restored" ||
+        (response?.kind === "voided" && response.result.kind === "whole"),
+    )
     .at(-1);
   const lead = response ?? notices[0];
   const cities = receipts.filter((entry) => entry.kind === "city");
   const firstCity = cities[0];
   if (firstCity !== undefined) {
-    // 这里只读已揭晓的城况回执。当前持有记录可能已是下一次易主后的结果。
-    const names = Array.from(
-      new Set(
-        cities.map(({ tileIndex, conquest, holding }) => {
-          const name = board.cities[tileIndex].tile.name;
-          if (!conquest) return name;
-          const owner = holding === null ? "无主" : board.seats[holding!.seat].guohao;
-          return `${name} ${board.seats[conquest.formerOwner].guohao}→${owner}`;
-        }),
-      ),
-    );
-    const [name] = names;
+    const name = board.cities[firstCity.tileIndex].tile.name;
+    const count = new Set(cities.map((row) => row.tileIndex)).size;
     const cityActor = firstCity.actorSeat === null ? actor : board.seats[firstCity.actorSeat];
     if (firstCity.origin === undefined && !firstCity.resumedPayment) {
+      const upgrade = source.kind === "settlement" && upgradeSummary(firstCity, board);
+      if (upgrade) return upgrade;
       const purchase = firstCity.cash.find(({ kind }) => kind === "purchase");
       const { holding } = firstCity;
       return {
@@ -203,7 +233,7 @@ function actionSummary(
             ? firstCity.change
             : noticeSummary(lead, board).title;
     const capitalLoss = firstCity.cash.find((payment) => payment.kind === "capitalLoss");
-    if (names.length === 1 && capitalLoss) {
+    if (count === 1 && capitalLoss) {
       return {
         seat: board.seats[capitalLoss.seat],
         title: `${name} · 都城被攻陷`,
@@ -222,18 +252,27 @@ function actionSummary(
       firstCity.cash[0].seat === firstCity.actorSeat
         ? firstCity.cash[0]
         : undefined;
+    const cause = count > 1 && firstCity.origin === "burning" ? "燃烧到期" : title;
+    const sharedActor = cities.every(({ actorSeat }) => actorSeat === firstCity.actorSeat);
     return {
-      seat: cityActor,
-      title,
+      seat: sharedActor ? cityActor : undefined,
+      title: count > 1 ? `${cause} · ${count} 城受击` : title,
       secondary: (
         <>
-          <span className="whitespace-normal">{names.join("、")}</span>
+          {cities.map((city) => (
+            <span key={city.id} className="block whitespace-pre-line">
+              {!sharedActor &&
+                city.actorSeat !== null &&
+                `${board.seats[city.actorSeat].guohao} · `}
+              <span className="whitespace-nowrap">{board.cities[city.tileIndex].tile.name}</span>
+              {cityOutcome(city, board)}
+              {count > 1 && city.damageLoss && ` · ${city.damageLoss}`}
+            </span>
+          ))}
           {!payment && cityRewards(cities, board)}
         </>
       ),
-      ...(names.length > 1
-        ? { figure: `${names.length} 城受击` }
-        : payment !== undefined && moneyFigure(payment.amount)),
+      ...(payment !== undefined && moneyFigure(payment.amount)),
     };
   }
   const cash = receipts.find((entry) => entry.kind === "landingCash");
@@ -247,9 +286,12 @@ function actionSummary(
   }
   if (!lead && source.kind === "jinnang") return { seat: actor, title: `打出「${source.cardId}」` };
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
+  const detail = [lead.prevented, action.targets && `目标 · ${action.targets}`]
+    .filter(Boolean)
+    .join(" · ");
   return {
     ...noticeSummary(lead, board),
-    secondary: action.targets && `目标 · ${action.targets}`,
+    secondary: detail ? <span className="break-keep">{detail}</span> : undefined,
   };
 }
 
@@ -317,7 +359,7 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
   const { march, exploration, duel, receipts } = action;
   return (
     <>
-      {action.targets && <p>目标 · {action.targets}</p>}
+      {action.targets && <p className="break-keep">目标 · {action.targets}</p>}
       {march !== null && <MarchReceipt march={march} />}
       {receipts.length > 0 && <CitySettlementPanel readout={receipts} seatBoard={board} />}
       {exploration !== null && <TreasureExploration event={exploration} />}
@@ -336,6 +378,8 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
 
 export function RecentBroadcastPanel({
   store,
+  currentRound,
+  currentTurn,
   history,
   seatBoard,
   expandedAction,
@@ -343,6 +387,8 @@ export function RecentBroadcastPanel({
   onLayout,
 }: {
   store: StoreApi<readonly BroadcastGroup[]>;
+  currentRound: number;
+  currentTurn: number | null;
   history: ReturnType<typeof useBroadcastReading>["history"];
   seatBoard: SeatBoard;
   expandedAction: number | null;
@@ -358,11 +404,11 @@ export function RecentBroadcastPanel({
   onLayout: () => void;
 }) {
   const groups = useStore(store);
+  const progress = useFxStore((s) => s.progress);
   const sections = useMemo(
-    () => turnSections(groups.concat(history.groups)),
-    [groups, history.groups],
+    () => turnSections(visibleBroadcast(groups.concat(history.groups), progress)),
+    [groups, history.groups, progress],
   );
-  const current = useGameStore((state) => state.snapshot?.turnNumber);
   const gameId = useGameStore((state) => state.snapshot?.gameId);
   const strike = useFxStore((s) => s.strike);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
@@ -374,6 +420,7 @@ export function RecentBroadcastPanel({
   const step = useFxStore((s) => s.explorationStep);
   useLayoutEffect(onLayout, [
     groups,
+    progress,
     history.groups,
     expandedAction,
     onLayout,
@@ -400,7 +447,11 @@ export function RecentBroadcastPanel({
               seat={owner?.seat === undefined ? undefined : seatBoard.seats[owner.seat]}
               title={turn === 0 ? "开局" : `第 ${rows[0].round} 轮`}
               figure={
-                owner?.extra ? "额外回合" : current === turn && turn > 0 ? "当前回合" : undefined
+                owner?.extra
+                  ? "额外回合"
+                  : owner?.round === currentRound && turn === currentTurn && turn > 0
+                    ? "当前回合"
+                    : undefined
               }
             />
           </div>
@@ -426,7 +477,16 @@ export function RecentBroadcastPanel({
                 const reading = !action.strike && !action.levy ? card?.reading : undefined;
                 const visible =
                   card && !reading?.signal.aborted
-                    ? { ...action, receipts: verdict.before }
+                    ? {
+                        ...action,
+                        receipts: verdict.before.filter(
+                          (row) =>
+                            row.kind !== "notice" ||
+                            row.seq === undefined ||
+                            !progress ||
+                            row.seq <= progress.seq,
+                        ),
+                      }
                     : visibleStrikeAction(action, strike);
                 // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
                 if (
@@ -471,6 +531,15 @@ export function RecentBroadcastPanel({
                             ? step
                             : "result",
                         );
+                // 开局简报本身已含国号和实付金额，没有额外明细。
+                if (group.kind === "opening")
+                  return (
+                    <li key={action.id} data-broadcast-action={action.id}>
+                      <div className="broadcast-line">
+                        <BroadcastLineCopy title={summary.title} />
+                      </div>
+                    </li>
+                  );
                 return (
                   <li
                     key={action.id}

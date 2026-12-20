@@ -33,6 +33,11 @@
   font: 13px / 1.2 var(--font-wenkai);
 }
 
+/* 上沿已按行军显示访客、城名和骰点，恢复局面没有行军读数时仍保留来访信息。 */
+.match-event-line + .match-panel-content .treasure-trade-location {
+  display: none;
+}
+
 .treasure-trade-seal {
   display: grid;
   flex: none;
@@ -91,7 +96,7 @@
   color: var(--card-ink);
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .treasure-trade-card {
     transition: none;
   }
@@ -218,4 +223,34 @@
     color-mix(in srgb, var(--color-danger) 54%, var(--color-bg-deep))
   );
   color: var(--color-paper);
+}
+.treasure-trade-debt {
+  display: grid;
+  gap: 1px;
+  color: var(--color-paper);
+  font-size: 14px;
+}
+
+/* 与下一笔行军、待答共用原先的 8 + 50px，手牌架起点不变。 */
+.match-panel .match-panel-broadcast-status:has(.treasure-trade-receipt) {
+  min-block-size: calc(var(--match-progress-height) + 8px);
+  padding-block-start: 2px;
+}
+
+.treasure-trade-receipt {
+  display: flex;
+  justify-content: space-between;
+  gap: 3px;
+  color: var(--color-gold-bright);
+  font: 13px / 18px var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.match-panel .match-panel-broadcast-status .treasure-trade-receipt + .broadcast-status {
+  min-block-size: calc(var(--match-progress-height) - 12px);
+  padding-block: 0;
+}
+
+.match-panel .treasure-trade-receipt + .broadcast-status .broadcast-secondary {
+  margin-block-start: 0;
 }

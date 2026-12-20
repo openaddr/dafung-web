@@ -12,7 +12,7 @@
   --public-card-limit: clamp(46px, calc(var(--safe-height) * 0.17), 66px);
   --public-card-trim: 12px;
   --public-card-panel-gap: 4px;
-  /* 整叠与应答公告互换等高的题头。手牌起点和暂收钮保持不动。 */
+  /* 换向时用整链的沙盘尺寸重新选位，右翼另按可用高度排布。 */
   --public-card-board-height: calc(
     var(--public-card-limit) / (var(--match-card-aspect)) + var(--public-card-trim)
   );
@@ -28,6 +28,8 @@
 
 .match-panel-cards {
   flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .public-card-slot {
@@ -49,9 +51,14 @@
 }
 
 /* 双排时两排牌面最多占牌区高度的 69.34%，抬升占 4%。先留手牌，再排公开牌与说明。 */
-.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped])),
-.match-panel:has(.match-panel-cards .public-card-table):has(
-    .handzone .stacked-hand-cards:is([data-split], [data-grouped])
+.match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped])):not(
+    :has(.match-panel-cards [data-chain])
+  ),
+.match-panel:has(.match-panel-cards .public-card-table:not([data-chain])):has(
+    .match-panel-content
+      > :not([hidden])
+      .handzone
+      .stacked-hand-cards:is([data-split], [data-grouped])
   ) {
   --public-card-panel-height: clamp(
     var(--touch-dialog-control),
@@ -59,12 +66,6 @@
     var(--public-card-board-height)
   );
   --public-card-panel-gap: 2px;
-}
-
-.match-panel:has(.match-panel-cards .public-card-table)
-  .match-panel-content:has(> :not([hidden]) .handzone) {
-  padding-block: 0;
-  flex: 1;
 }
 
 .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
@@ -79,8 +80,8 @@
   min-height: calc(2 * var(--match-card-height) + var(--hand-rise) + 10px);
 }
 
-/* 320 高再扣系统栏，优先收起排间留白。 */
-@container match-panel (height < 304px) {
+/* 矮屏优先收起排间留白，保留完整的关系首行。 */
+@container match-panel (height < 380px) {
   .match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
     .stacked-hand-cards:is([data-split], [data-grouped]) {
     --hand-rise: 5px;
@@ -90,25 +91,79 @@
   }
 }
 
-/* 应答时公开牌和目标共用题头。说明可以滚动，暂收钮、手牌和时限不跟着移动。 */
+/* 288 高时仍给整片可滚动正文留下 40px，牌宽和操作触区不缩小。 */
+@container match-panel (height < 310px) {
+  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped])) {
+    .match-panel-cards {
+      --public-card-panel-gap: 0px;
+    }
+
+    .reaction-response .stacked-hand-cards {
+      --hand-rise: 3px;
+      gap: 0;
+      padding-block: 4px 1px;
+      min-height: calc(2 * var(--match-card-height) + 5px);
+    }
+
+    .match-panel-footer {
+      padding-block-end: 0;
+    }
+  }
+}
+
+/* 右翼预留整链，暂收钮在牌旁。本环指向和原计范围在下方用整行。 */
 .match-panel {
   --public-card-available: calc(100cqw - 12px);
+}
+
+.match-panel-cards {
   --public-panel-limit: min(
     var(--public-card-limit),
     calc((var(--public-card-panel-height) - 3px) * (var(--match-card-aspect)))
   );
 }
 
-.match-panel:has(.reaction-response, .match-panel-cards .strike-receipt) {
+.match-panel:has(.match-panel-cards .strike-receipt) {
   --public-card-available: calc(100cqw - var(--touch-dialog-control) - 56px);
 }
 
-.match-panel-cards:has(.public-card-table) {
+.match-panel:has(.match-panel-cards [data-chain]) {
+  --public-card-available: calc(100cqw - var(--touch-dialog-control) - 10px);
+  --public-card-panel-height: clamp(60px, calc(var(--safe-height) * 0.2), 72px);
+  --public-card-panel-gap: 1px;
+}
+
+/* 两排应答先扣出牌架与底栏。牌距只跟张数走，选读不参与定宽定高。 */
+.match-panel:has(.match-panel-cards [data-chain]):has(
+    .match-panel-content > :not([hidden]) :is([data-split], [data-grouped])
+  ) {
+  --public-card-panel-height: clamp(60px, calc(var(--safe-height) * 0.18), 66px);
+}
+
+/* 回执和牌叠分别挂载。单张与回执共用第二行，已有应答时整叠独占第一行。 */
+.public-card-row {
+  grid-area: 2 / 1;
   position: relative;
   block-size: calc(var(--public-card-panel-height) + var(--public-card-panel-gap));
 }
 
-.match-panel-cards .public-card-slot:has(.public-card-table) {
+.public-card-row[data-stacked] {
+  grid-row: 1;
+}
+
+/* 新牌已选，还要容纳两排手牌或另一条回执时，旧链让位。播报仍可回查整链。 */
+.match-panel:has(.match-card-action-reading > .match-card-reading)
+  .match-panel-cards:has([data-chain]):is(
+    :has(~ .match-panel-content .handzone :is([data-split], [data-grouped])),
+    :has(+ .match-panel-broadcast-status:not(:empty)),
+    :has(.strike-receipt)
+  ) {
+  position: absolute;
+  inline-size: 100%;
+  clip-path: inset(50%);
+}
+
+.public-card-row > .public-card-slot {
   position: absolute;
   inset: 0 auto auto 0;
   padding-block-start: 1px;
@@ -127,7 +182,7 @@
   );
 }
 
-.reaction-response > .reaction-request {
+.reaction-reading > .reaction-request {
   flex: none;
 }
 
@@ -138,7 +193,7 @@
 /* 两排手牌在矮屏只留 48px。扣掉上下内边距，题头 16px 和两行 14px 正好放下。
    选牌后正文滚动条会再占 6px，仍让两字国号和识破牌名同排。 */
 @container match-panel (width < 240px) or (height < 360px) {
-  .reaction-response > .reaction-request {
+  .reaction-reading > .reaction-request {
     padding-inline-start: 3px;
   }
 
@@ -158,39 +213,64 @@
   position: static;
 }
 
-.match-panel:has(.match-panel-cards .public-card-table)
-  :is(.reaction-request, .match-panel-cards .strike-receipt) {
+.match-panel-cards:has(.public-card-row:not([data-stacked])) .strike-receipt {
   --public-width: min(
     var(--public-panel-limit),
     calc(var(--public-card-available) / var(--public-reserved))
   );
-  position: absolute;
-  inset: 0 0 auto calc(10px + var(--public-visible) * var(--public-width));
-}
-
-.match-panel-cards:has(.public-card-table) .strike-receipt {
   max-block-size: var(--public-card-panel-height);
-  margin: var(--public-card-panel-gap) 4px 0 0;
+  margin: var(--public-card-panel-gap) 4px 0
+    calc(10px + var(--public-visible) * var(--public-width));
   /* 与整叠并排时宽度变窄，最矮的题头仍能容纳三行。 */
   line-height: 16px;
 }
 
-.match-panel:has(.match-panel-cards .public-card-table) .reaction-request {
-  grid-template-rows: minmax(0, 1fr);
-  overflow: visible;
-  padding: 0;
-  border: 0;
-}
-
-.match-panel:has(.match-panel-cards .public-card-table) .reaction-request > [role="status"] {
-  max-block-size: 100%;
+/* 牌叠进右翼时，拆招与牌文共用牌架上方整片余高。先钉住本环，再读选中的牌和原计范围。
+   手势落在题行也能滚动全文。暂收钮仍相对整栏定位，牌架始终跟着操作条。 */
+.match-panel:has(.match-panel-cards .public-card-table) .reaction-reading {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-block-size: 0;
+  background: var(--color-panel);
+  font: 12px / 14px var(--font-wenkai);
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
-  scrollbar-width: none;
-}
+  touch-action: pan-y;
+  scrollbar-width: thin;
 
-.match-panel:has(.match-panel-cards .public-card-table) .reaction-minimize {
-  inset-block-start: 0;
+  .reaction-request,
+  .reaction-request > [role="status"],
+  .reaction-range {
+    display: contents;
+    font: inherit;
+  }
+
+  .reaction-range > span {
+    flex: none;
+  }
+
+  .reaction-range > span:first-child {
+    color: var(--color-gold-bright);
+  }
+
+  .reaction-range > span:first-child:not(:last-child) {
+    position: sticky;
+    inset-block-start: 0;
+    background: var(--color-panel);
+  }
+
+  .reaction-range > span + span {
+    order: 2;
+  }
+
+  .match-card-reading {
+    flex: none;
+    padding-inline: 0;
+    font: 12px / 13px var(--font-wenkai);
+    overflow: visible;
+  }
 }
 
 /* 牌上的国号和题名已给出来者。保留完整读屏名，把可见空间给目标与范围。 */
@@ -202,9 +282,23 @@
   overflow: hidden;
 }
 
-.match-panel:has(.match-panel-cards .public-card-table) .reaction-range {
-  font-size: 12px;
-  line-height: 1.2;
+/* 171px 净高时牌叠与暂收键共用 48px，双排约 62px，底栏 45px。
+   余下 16px 只够一行，拆招首行须和后文一起滚走。 */
+@container match-panel (height < 215px) {
+  .match-panel:has(.reaction-response :is([data-split], [data-grouped]))
+    .match-panel-cards:has([data-chain]) {
+    --public-card-panel-height: var(--touch-dialog-control);
+  }
+}
+
+@container match-panel (height < 288px) {
+  .match-panel:has(.match-panel-cards .public-card-table) .reaction-reading {
+    min-block-size: 1lh;
+
+    .reaction-range > span:first-child:not(:last-child) {
+      position: static;
+    }
+  }
 }
 
 .public-card-table {
@@ -254,6 +348,18 @@
   line-height: 1;
 }
 
+/* 最长的自用牌保持画下横题，分两行读完。 */
+.public-card-face:last-child .match-card-frame:has(.match-card-frame-name[data-long]) {
+  --card-legend: 25px;
+}
+
+.public-card-face:last-child .match-card-frame-name[data-long] {
+  font-size: 11px;
+  line-height: 12px;
+  white-space: normal;
+  text-wrap: balance;
+}
+
 :is(.public-card-face, .public-card-flight) .match-card-frame-corner {
   display: none;
 }
@@ -292,7 +398,7 @@
 }
 
 .match-panel-cards .public-card-face:has(.public-card-seat[data-long]) {
-  --public-title-start: calc(var(--match-card-width) * 0.45 + 1px);
+  --public-title-start: calc(var(--match-card-width) * 0.42 + 1px);
 }
 
 .match-panel-cards .public-card-seat {
@@ -329,6 +435,12 @@
   animation: public-card-land var(--ease-out) both;
 }
 
+.public-card-face > .public-card-flight {
+  position: absolute;
+  z-index: -1;
+  visibility: visible;
+}
+
 @keyframes public-card-land {
   from {
     opacity: 0.45;
@@ -355,7 +467,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .public-card-table[data-leaving="true"],
   .public-card-table[data-stage="restored"] [data-root] .match-card-frame {
     animation: none;
@@ -431,6 +543,8 @@
 
 /* 右翼两整行。单笔实收随出牌席与目标一同行，第二行给城况。多席合计换行，逐城明细可滚动。 */
 .match-panel-cards .strike-receipt {
+  grid-area: 2 / 1;
+  align-self: start;
   display: flex;
   flex-direction: column;
   margin: 4px var(--match-panel-control-inset) 0 6px;
@@ -458,6 +572,47 @@
 
 .match-panel-cards .strike-receipt [data-strike-focus] {
   order: -1;
+}
+
+/* 三城各占一行。题头和按席实收窄时可分两行，单城降级和易主也留足判词位置。 */
+.match-panel-cards .strike-receipt:is([data-fire], :has(.strike-takeover, .city-lowered)) {
+  max-block-size: 5lh;
+  line-height: 14px;
+  padding-inline: 3px;
+}
+
+/* 单张只与题头并排，下面三城仍用整行宽度。 */
+.match-panel:has(.match-panel-cards .strike-receipt[data-fire]) {
+  --public-card-panel-height: 60px;
+}
+
+.match-panel-cards:has(.public-card-row:not([data-stacked])) .strike-receipt[data-fire] {
+  margin-inline-start: 0;
+  max-block-size: calc(var(--public-card-panel-height) + 3lh);
+}
+
+.match-panel-cards:has(.public-card-row) .strike-receipt[data-fire] .strike-summary {
+  order: -2;
+}
+
+.match-panel-cards:has(.public-card-row:not([data-stacked]))
+  .strike-receipt[data-fire]
+  .strike-summary {
+  align-content: center;
+  min-block-size: var(--public-card-panel-height);
+  padding-inline-start: calc(10px + var(--public-visible) * var(--public-width));
+}
+
+.match-panel-cards:has(.public-card-row[data-stacked]) .strike-receipt {
+  margin: 0 4px 0 6px;
+  padding-inline: 3px;
+  line-height: 14px;
+  max-block-size: 5lh;
+}
+
+/* 多城同批易主时，末击与接城不同的城还要列出累计伤害和判据。 */
+.match-panel .match-panel-cards .strike-receipt[data-fire]:has(.strike-takeover ~ div) {
+  max-block-size: 9lh;
 }
 
 .strike-receipt[data-stage="upgrade"] {

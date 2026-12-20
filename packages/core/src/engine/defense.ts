@@ -73,6 +73,14 @@ export function createPropertyHolding(def: PropertyDef, level: number): Property
   };
 }
 
+/** 草选和实际恢复均以本级满防为限。 */
+export function defenseAfterRecovery(
+  { level, defense }: Pick<PropertyHolding, "level" | "defense">,
+  amount: number,
+): number {
+  return Math.min(fullDefenseOf(level), defense + amount);
+}
+
 /** 恢复以当前等级的满防为限，返回实际恢复量。 */
 export function restoreCityDefense(
   g: GameEngine,
@@ -84,7 +92,7 @@ export function restoreCityDefense(
     throw new Error(`restoreCityDefense:恢复量须为正整数(收到 ${amount})`);
   if (holding.defense === 0)
     throw new Error(`restoreCityDefense:零防御都城 ${holding.propertyId} 须由城主回城恢复`);
-  const defense = Math.min(fullDefenseOf(holding.level), holding.defense + amount);
+  const defense = defenseAfterRecovery(holding, amount);
   return applyDefenseRestoration(g, ownerSeat, holding, defense);
 }
 
@@ -129,18 +137,25 @@ export function setCityDamageBonus(g: GameEngine, bonus: number): void {
   emitGameEvent(g, g.activeIndex, { kind: "cityDamageBonusChanged", bonus });
 }
 
-/** 布防授予的护盾在当前持有记录上全量叠加。 */
+/** 布防授予的护盾在当前持有记录上全量叠加，共用下轮城主席位的到期点。 */
+export function shieldAfterFortification(
+  previous: CityShield | undefined,
+  amount: number,
+  round: number,
+): CityShield {
+  return {
+    points: previous === undefined ? amount : previous.points + amount,
+    expiresRound: round + 1,
+  };
+}
+
 export function grantCityShield(
   g: GameEngine,
   ownerSeat: number,
   holding: PropertyHolding,
   amount: number,
 ): CityShield {
-  const previous = holding.shield;
-  const shield = {
-    points: previous === undefined ? amount : previous.points + amount,
-    expiresRound: g.round + 1,
-  };
+  const shield = shieldAfterFortification(holding.shield, amount, g.round);
   holding.shield = shield;
   emitGameEvent(g, ownerSeat, {
     kind: "propertyShieldChanged",

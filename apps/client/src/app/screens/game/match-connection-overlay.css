@@ -30,7 +30,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .match-connection-spinner {
     animation: none;
   }

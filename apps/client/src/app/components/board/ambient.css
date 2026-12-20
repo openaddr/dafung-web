@@ -53,7 +53,7 @@
 }
 
 /* 减少动态效果时，光晕停在可辨的静态档。 */
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .bv-amb-mine-halo {
     animation: none;
     opacity: 0.6;

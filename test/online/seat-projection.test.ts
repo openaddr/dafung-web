@@ -86,6 +86,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
   { kind: "capitalHalt", tileIndex: 5, path: path(5) },
   {
     kind: "capitalSelected",
+    offeredCapitals: [2, 4, 7],
     tileIndex: 2,
     propertyId: "chengdu",
     cost: 1000,
@@ -191,7 +192,7 @@ const PASSTHROUGH_BODIES: GameEventBody[] = [
     },
   },
   { kind: "skillGained", skillId: "wusheng", replacedSkillId: null },
-  { kind: "playerBankrupt", creditorSeat: 1 },
+  { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40 },
   { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
   {
     kind: "skillActivated",

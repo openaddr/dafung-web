@@ -192,6 +192,10 @@ html[data-left-tools] .match-location {
 }
 
 .match-panel-content[data-broadcast-scroll] {
+  --broadcast-heading-height: 30px;
+  padding-block-start: 0;
+  scroll-padding-block-start: var(--broadcast-heading-height);
+  touch-action: pan-y;
   overflow-anchor: none;
 }
 
@@ -230,15 +234,27 @@ html[data-left-tools] .match-location {
   margin-inline-start: 4px;
 }
 
+/* 常规右翼扣边后至少 215px，菜单与详情 80、回到最新 56、出牌 74。 */
+.match-heading:has(.match-panel-latest) {
+  gap: 1px;
+  padding-inline: 0;
+}
+
+.match-heading:has(.match-panel-latest) .target-action-button:only-child {
+  min-inline-size: 74px;
+}
+
 .match-panel-latest {
-  flex: 0 1 auto;
+  flex: none;
   min-inline-size: var(--touch-target);
   min-block-size: var(--touch-primary);
   margin-inline-start: auto;
-  padding-inline: 4px;
+  padding-inline: 2px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--color-gold-wash);
   color: var(--color-gold-bright);
   font: 13px / 1.15 var(--font-wenkai);
-  text-wrap: balance;
+  white-space: nowrap;
   touch-action: manipulation;
 }
 
@@ -369,4 +385,57 @@ html[data-left-tools] .match-location {
 .pilebtns [role="tab"]:focus-visible {
   outline: 2px dashed var(--color-gold);
   outline-offset: -2px;
+}
+
+/* 缺口停靠时工具的定位参照仍是整屏。留在题头时按右翼实际净宽重排。 */
+html:not([data-left-tools]) .match-wing {
+  container: match-wing / inline-size;
+}
+
+@container match-wing (width < 215px) {
+  .match-heading {
+    gap: 1px;
+    padding-inline: 0;
+  }
+
+  .match-location {
+    display: none;
+  }
+
+  .match-panel-latest,
+  .match-heading .match-card-actions .target-action-button {
+    padding-inline: 0;
+    white-space: normal;
+    text-wrap: balance;
+    font-size: 14px;
+    line-height: 1.1;
+  }
+
+  .match-panel-latest {
+    inline-size: var(--touch-target);
+  }
+
+  .match-card-actions {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .match-heading .match-card-action-buttons {
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
+
+  .match-heading .match-card-action-buttons:has(> :nth-child(2)) {
+    grid-template-columns: var(--touch-target) minmax(0, 1fr);
+  }
+
+  .match-heading .match-card-actions .target-action-button[data-variant] {
+    min-inline-size: var(--touch-primary);
+  }
+}
+
+@container match-panel (width < 215px) {
+  .match-panel .pilebtns [role="tab"] {
+    flex-direction: column;
+  }
 }

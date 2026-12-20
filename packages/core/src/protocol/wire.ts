@@ -153,13 +153,7 @@ export interface GameLogMsg {
 
 /** lobby/snapshot 共带的房间字段(产出单源 seat-projection 的 clientView/lobbyView;
  *  客户端 netStore 的 NetRoomFields 从此别名投影,不再手抄同形接口)。 */
-export interface WireRoomFields {
-  roomId: string;
-  host: number;
-  started: boolean;
-  mapId: string | null;
-  seats: LobbyView["seats"];
-}
+export type WireRoomFields = Omit<LobbyView, "type" | "seatCount">;
 
 /** 开局摘要含房间字段和接收座位可见的局面。 */
 export type SnapshotMsg = {

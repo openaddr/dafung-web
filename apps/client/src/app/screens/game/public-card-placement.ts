@@ -2,6 +2,7 @@ import { JINNANG_CARDS } from "@dafung/core/engine/jinnang";
 import {
   boardClearance,
   boardObstacles,
+  boardReadouts,
   type BoardOccupancy,
   type BoardRect,
 } from "@app/components/board/board-occupancy";
@@ -74,7 +75,7 @@ export function publicCardPlacement(
   }
 
   const { bounds } = board;
-  const obstacles = boardObstacles(board, targets);
+  const obstacles = [...boardObstacles(board, targets), ...boardReadouts(board)];
   const center = (bounds.width - width) / 2;
   const gap = Math.min(4, center, (bounds.height - height) / 2);
   if (gap < 0) return null;

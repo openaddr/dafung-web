@@ -111,6 +111,29 @@ function webView(devicePixelRatio: number, current: () => string | null) {
   });
 }
 
+it("同一窗口升到 320 dpi 时，新密度完成排版后才交还触摸", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    screen.generation++;
+    screen.density = host.devicePixelRatio = 2;
+    screen.status.top = 48;
+    screen.gestures.right = screen.navigation.right = 96;
+    host.innerWidth = host.visualViewport.width = 422;
+    host.innerHeight = host.visualViewport.height = 195;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(host.projected).toEqual([]);
+    host.layout();
+
+    expect(host.projected).toEqual([1]);
+    expect(host.requests).toEqual([]);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
 it("改档时不把旧视口交给原生绘制，连续翻向只提交最后一次排版", async () => {
   ensureHappyDom();
   try {
@@ -145,6 +168,66 @@ it("改档时不把旧视口交给原生绘制，连续翻向只提交最后一�
     host.layout();
     expect(host.projected).toEqual([2]);
     expect(document.documentElement.style.getPropertyValue("--safe-left")).toBe("48px");
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("窗口排版期间可视宽度又改变，不能抢在迟到的 resize 通知前放行", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    screen.generation = 1;
+    screen.view.right = screen.root.right = host.innerWidth = host.visualViewport.width = 640;
+    screen.view.bottom = screen.root.bottom = host.innerHeight = host.visualViewport.height = 320;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+
+    host.visualViewport.width = 639;
+    host.layout();
+    expect(host.projected).toEqual([]);
+
+    host.visualViewport.width = 640;
+    host.visualViewport.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([1]);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("同尺寸回前台等页面可见后的排版再交还触屏，快速切回只提交最后一次", async () => {
+  ensureHappyDom();
+  try {
+    const screen = landscape(1);
+    const host = webView(1, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    const visibility = (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    visibility("hidden");
+    screen.generation++;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+    visibility("visible");
+    host.layout();
+    expect(host.projected).toEqual([1]);
+
+    // 先收到可见通知，原生随后才更新；新排版还没提交就又离开。
+    visibility("hidden");
+    visibility("visible");
+    screen.generation++;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    visibility("hidden");
+    host.layout();
+    expect(host.projected).toEqual([1]);
+    screen.generation++;
+    visibility("visible");
+    host.layout();
+    expect(host.projected).toEqual([1, 3]);
   } finally {
     await releaseHappyDom();
   }
@@ -274,6 +357,41 @@ it("先改尺寸再从 320 降到 160 dpi，像素比更新后仅重测一次滞
     screen = landscape(2);
     host.dispatchEvent(new Event("dafung-safe-area"));
     expect(host.requests).toHaveLength(1);
+  } finally {
+    await releaseHappyDom();
+  }
+});
+
+it("降到 160 dpi 的重测中间帧不交接，右栏等完整窗口和可视视口同时恢复", async () => {
+  ensureHappyDom();
+  try {
+    let screen = landscape(2);
+    const host = webView(2, () => JSON.stringify(screen));
+    await installAndroidSafeArea(host);
+    screen = landscape(1);
+    screen.generation = 27;
+    host.devicePixelRatio = 1;
+    host.innerWidth = host.visualViewport.width = 422;
+    host.innerHeight = host.visualViewport.height = 195;
+    host.dispatchEvent(new Event("dafung-safe-area"));
+    expect(host.requests).toEqual([{ width, height, density: 1 }]);
+
+    // WebView 收回再放开一个物理像素。三键导航本身不改变内容宽度。
+    host.innerWidth = host.visualViewport.width = 843;
+    host.innerHeight = host.visualViewport.height = 390;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+
+    host.innerWidth = 844;
+    host.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([]);
+    host.visualViewport.width = 844;
+    host.visualViewport.dispatchEvent(new Event("resize"));
+    host.layout();
+    expect(host.projected).toEqual([27]);
+    expect(document.documentElement.style.getPropertyValue("--safe-right")).toBe("48px");
   } finally {
     await releaseHappyDom();
   }

@@ -1,4 +1,6 @@
 import { expect, it } from "bun:test";
+import { matchWingWidths } from "@app/android-safe-area";
+import { cashArc, cashRadius } from "@app/fx/effect-viewport";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { capitalFlagBox, capitalFlagFoot } from "@app/components/board/CapitalFlag";
@@ -6,8 +8,48 @@ import { computeBoardLayout, fitBoardViewport } from "@app/components/board/boar
 import { cityBuildingBox } from "@app/components/board/city-art";
 import { CITY_PLAQUE, plaqueBottom } from "@app/components/board/city-plaque-geometry";
 import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
+import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
+
+it("374px 净宽的两翼容纳操作触区，沙盘保有至少三分之一净宽", () => {
+  const { rail, panel } = matchWingWidths(374);
+  expect(rail).toBeGreaterThanOrEqual(74);
+  expect(panel - 3 - 3).toBeGreaterThanOrEqual(3 * 40 + 44);
+  expect(374 - rail - panel).toBeGreaterThanOrEqual(374 / 3);
+});
+
+it("贴上沿的铜钱向下拱，含外圈的整段飞行留在沙盘内", () => {
+  const board = { left: 82, top: 32, right: 382, bottom: 330 };
+  const { x, y, cx, cy, endX, endY } = cashArc({ x: 358, y: 50 }, board, 44);
+  expect([x, y]).toEqual([358, 50]);
+  expect(cy).toBeGreaterThan(y);
+  expect(Math.min(x, cx, endX) - cashRadius).toBeGreaterThanOrEqual(board.left);
+  expect(Math.min(y, cy, endY) - cashRadius).toBeGreaterThanOrEqual(board.top);
+  expect(Math.max(x, cx, endX) + cashRadius).toBeLessThanOrEqual(board.right);
+  expect(Math.max(y, cy, endY) + cashRadius).toBeLessThanOrEqual(board.bottom);
+  expect(cashArc({ x: 120, y: 310 }, board, 96)).toMatchObject({ x: 120, y: 310, endY: 96 });
+});
+
+it("矮屏同城棋面完整留在本城触区内，避开上一排和本城等级", () => {
+  for (const [mapId, data] of Object.entries({ guanzhong, zhongyuan })) {
+    const { board } = loadMap(data);
+    for (const width of [292, 480]) {
+      const { projection } = computeBoardLayout(board, { mapId, width, height: 288 });
+      const halfWidth = Math.min(...projection!.targets.map((box) => box.width)) / 2;
+      const halfHeight = Math.min(...projection!.targets.map((box) => box.height)) / 2;
+      for (const count of [1, 3, 6, 8]) {
+        const radius = pawnDiameter(count) / 2;
+        for (let index = 0; index < count; index++) {
+          const { x, y } = pawnSlot(index, count);
+          expect(Math.abs(x) + radius).toBeLessThanOrEqual(halfWidth);
+          expect(y - radius).toBeGreaterThanOrEqual(-halfHeight);
+          expect(y + radius).toBeLessThan(CITY_PLAQUE.y * TILE_SCALE);
+        }
+      }
+    }
+  }
+});
 
 it("两翼扣除后，各级都城旗在城楼右缘，倒旗支点和整旗都在城匾上方的图稿内", () => {
   const building = cityBuildingBox(0);
@@ -130,7 +172,12 @@ it("缺口换边后两图各城可独立点按，首末城和三字城名落在�
             ).toEqual([i]);
         }
         const next = centers[(i + 1) % centers.length];
-        expect(tilesAt((center.x + next.x) / 2, (center.y + next.y) / 2)).toEqual([]);
+        // 驿道中点向任一城偏 1 个屏幕像素，依然是空白。
+        for (const offset of [-1, 0, 1]) {
+          const dx = (Math.sign(next.x - center.x) * offset) / viewport.scale;
+          const dy = (Math.sign(next.y - center.y) * offset) / viewport.scale;
+          expect(tilesAt((center.x + next.x) / 2 + dx, (center.y + next.y) / 2 + dy)).toEqual([]);
+        }
         for (const other of targets.slice(i + 1)) {
           expect(
             hit.x + hit.width < other.x ||

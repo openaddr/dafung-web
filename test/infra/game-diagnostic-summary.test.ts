@@ -91,6 +91,24 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
   const at = 10_000;
   const latestAt = 220_000;
   const worst = { t: at + 500, deltaMs: 1800.2, ctx: { ...ctx, marching: 1 } };
+  const firstWindow = {
+    t0: 1000,
+    t1: 6000,
+    visibility: "visible" as const,
+    frames: 250,
+    omittedFrames: 0,
+    p50: 20,
+    p95: 20,
+    max: 20,
+    jankCount: 0,
+    jankMs: 0,
+    longTasks: 0,
+    longTaskMs: 0,
+    loafCount: 0,
+    loafScriptMs: 0,
+    loafStyleLayoutMs: 0,
+    ctx,
+  };
   const events: GameDiagnosticTimelineEvent[] = [
     {
       kind: "state",
@@ -199,23 +217,19 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
         worstJank: worst,
         jank: [{ t: latestAt + 50, deltaMs: 71, ctx }],
         slowFrames: [],
-        windows: [
-          {
-            t0: 6000,
-            t1: at + 510,
-            frames: 88,
-            omittedFrames: 0,
-            p50: 17,
-            p95: 17.8,
-            max: worst.deltaMs,
-            longTasks: 0,
-            longTaskMs: 0,
-            loafCount: 0,
-            loafScriptMs: 0,
-            loafStyleLayoutMs: 0,
-            ctx,
-          },
-        ],
+        firstWindow,
+        worstWindow: {
+          ...firstWindow,
+          t0: 6000,
+          t1: at + 510,
+          frames: 88,
+          p50: 17,
+          p95: 17.8,
+          max: worst.deltaMs,
+          jankCount: 2,
+          jankMs: 1900.5,
+        },
+        windows: [{ ...firstWindow, t0: 200_000, t1: 205_000 }],
       },
     }),
   );
@@ -252,7 +266,8 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
   expect(summary).toContain("提交后未出现操作入口");
   expect(summary).toMatch(/9500 1800\.2 [^\n]*最重/u);
   expect(summary).toMatch(/9820 首帧 20/u);
-  expect(summary).toMatch(/5000 9510 88\/0 17 17\.8 1800\.2 0\/0 -/u);
+  expect(summary).toMatch(/^0 5000 250\/0 20 20 20 0\/0 - 0 0\/0 首窗$/mu);
+  expect(summary).toMatch(/^5000 9510 88\/0 17 17\.8 1800\.2 0\/0 - 0 2\/1900\.5 最慢窗$/mu);
   expect(summary).toContain("LoAF 未支持");
   const logRows = lines.filter((line) => line.includes("玩法条目"));
   expect(logRows.length).toBeGreaterThan(0);
@@ -399,6 +414,7 @@ test("旧帧窗标明滚动口径和缺失能力，只称留存的最大卡顿",
 
   expect(summary).toContain("客户端时间线未采样");
   expect(summary).toMatch(/帧窗口径 历史滚动[^\n]*止点未记/u);
+  expect(summary).toContain("首窗、最慢窗未验");
   expect(summary).toMatch(/长任务 能力未记录[^\n]*LoAF 未支持/u);
   expect(summary).toMatch(/^~100 \? 91\/\? 16\.7 19 93 \? - 0$/mu);
   expect(summary).toContain("3900 93 0 留存最重");

@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.Toast
@@ -12,6 +13,8 @@ import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private lateinit var frame: ResizeFrame
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // AndroidX 倒序分发。先于 Tauri 注册，只有页面和 WebView 都无处可退时才到这里。
     // 根任务退到后台，避免返回键触发 Activity 销毁时的 HWUI 崩溃。
@@ -42,7 +45,14 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    SafeArea(webView, this).attach()
+    webView.setBackgroundColor(getColor(R.color.launch_background))
+    MotionPreference(webView, this).attach()
+    frame = SafeArea(webView, this).apply { attach() }.frame
+  }
+
+  // Wry 在 onWebViewCreate 之后加载页面，再用相同的 WebView 设置内容视图。
+  override fun setContentView(view: View?) {
+    super.setContentView(if (::frame.isInitialized && view === frame.webView) frame else view)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

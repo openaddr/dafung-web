@@ -22,6 +22,8 @@ export function broadcastFact(event: GameEvent) {
       return publicJinnangFact(event);
     case "propertyBurningChanged":
       return event.burning === null ? event : null;
+    case "propertyRejected":
+      return event.reason === "maxed" ? event : null;
     case "landingResolved":
       return event.treasureVisitor === null ? null : event;
     case "assetTransferred":

@@ -2,25 +2,29 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, type BoardLayout } from "./board-viewport";
 import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
-import {
-  canvasContext,
-  decodeTerrain,
-  paintBoard,
-  loadBoardFonts,
-  buildingBitmap,
-  clearBuildingBitmaps,
-  rasterizeCity,
-} from "./board-raster";
+import { decodeTerrain, loadBoardFonts, buildingBitmap, rasterizeCity } from "./board-raster";
+import { BoardBackdrop } from "./StaticLayers";
 import { cityHighlight, Tile } from "./Tile";
-import { buildingAppearanceKey } from "./tile-building";
+import { buildingAppearanceKey, BuildingSource } from "./tile-building";
+import { CITY_ART_CELL, cityBuildingBox } from "./city-art";
+import { CityPlinth, CityPlinthBack } from "./CityPlinth";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 interface CitySprite {
   scale: number;
-  bitmap: Promise<HTMLCanvasElement>;
+  bitmap: Promise<HTMLImageElement>;
 }
 
-// 城名、读数和候选印在输入层。火烧等非选都目标仍按实际选中状态绘制台基。
+// 选城草选随输入层即时增撤，不能烧进异步底图。选都候选、已公布的城况仍照常绘制。
+function cityBackground(city: CityScene): CityScene {
+  const { state } = city;
+  if (!state.isCityTarget || state.capitalCandidateOrder !== null) return city;
+  return {
+    ...city,
+    state: { ...state, isCityTarget: false, isCityPicked: false, firePreview: null },
+  };
+}
+
 function cityArtKey({ tier, state }: CityScene) {
   return [
     buildingAppearanceKey({ tier, ownerColorIndex: state.ownerColorIndex }),
@@ -49,7 +53,7 @@ function samePaintInput(a: CityScene, b: CityScene) {
 
 const SEAT_LOCATION_OUTLINE = "M-50 -43H-64V-16M50 -43H64V-16";
 
-function SeatLocationOutline() {
+export function SeatLocationOutline() {
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path
@@ -64,6 +68,7 @@ function SeatLocationOutline() {
 
 interface RasterCache {
   sprites: Map<string, CitySprite>;
+  vacant: Map<string, { scale: number; bitmap: HTMLImageElement }>;
   scale: number;
   plinths: Map<string, Promise<HTMLCanvasElement>>;
   terrain: Promise<HTMLImageElement>;
@@ -73,46 +78,65 @@ interface RasterCache {
 interface BoardImage {
   cities: readonly CityScene[];
   scale: number;
-  terrain: HTMLImageElement;
-  sprites: HTMLCanvasElement[];
+  sprites: (HTMLImageElement | null)[];
 }
 
-interface PaintedBoard {
-  layout: BoardLayout;
-  image: BoardImage;
+// 归属或等级已交接时，贴图解码期间在原城心直接显示同一份图稿。城匾仍由触区层绘制。
+function PendingCity({ tier, state }: CityScene) {
+  const highlight = cityHighlight(state);
+  return (
+    <>
+      <CityPlinthBack state={state} highlight={highlight} />
+      <svg
+        {...cityBuildingBox(state.ownerColorIndex)}
+        viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
+      >
+        <BuildingSource tier={tier} ownerColorIndex={state.ownerColorIndex} />
+      </svg>
+      <CityPlinth state={state} highlight={highlight} />
+    </>
+  );
 }
 
 export function CanvasBoard({
   svgRef,
+  pixelRatio,
   layout,
   cities,
+  movingLocation,
+  quickLookTile,
   onTileClick,
   onFirstPaint,
   children,
 }: {
   svgRef: React.RefObject<SVGSVGElement | null>;
+  pixelRatio: number | undefined;
   layout: BoardLayout;
   cities: readonly CityScene[];
+  movingLocation?: number;
+  quickLookTile?: number;
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
   children?: React.ReactNode;
 }) {
   const { fit, centers } = layout;
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewBox = [fit.x, fit.y, fit.w, fit.h].join(" ");
   const artRef = useRef<SVGGElement>(null);
   const cache = useRef<RasterCache | null>(null);
-  const lastPaint = useRef<PaintedBoard | null>(null);
-  const [painted, setPainted] = useState<readonly CityScene[] | null>(null);
+  const lastPaint = useRef<BoardImage | null>(null);
+  const [image, setImage] = useState<BoardImage | null>(null);
+  const painted = image === null ? null : image.cities;
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
   const displayed = useRef({ artwork: painted, cities });
   const paintCities = useMemo(() => {
     // 仅底图变化才等待异步栅格化，纯读数和逐格定位可直接更新。
     const previous = previousPaintCities.current;
-    return previous.length === cities.length &&
-      previous.every((city, index) => samePaintInput(city, cities[index]))
+    const background = cities.map(cityBackground);
+    return previous.length === background.length &&
+      previous.every((city, index) => samePaintInput(city, background[index]))
       ? previous
-      : cities;
+      : background;
   }, [cities]);
   useLayoutEffect(() => {
     previousPaintCities.current = paintCities;
@@ -140,44 +164,56 @@ export function CanvasBoard({
   }, [paintCities]);
 
   useLayoutEffect(() => {
-    if (!layout.projection) return;
-    const { viewport } = layout.projection;
-    const canvas = canvasRef.current!;
-    let revision = 0;
+    if (!layout.projection || pixelRatio === undefined) return;
+    // 取景、命中和贴图分辨率共用中栏这次测量。异步绘制时窗口可能已经换了密度。
+    const scale = Math.ceil(layout.projection.viewport.scale * pixelRatio * TILE_SCALE);
+    const last = lastPaint.current;
     let disposed = false;
     let pending: number | null = null;
+    const changed =
+      sameMap && last !== null
+        ? last.cities.flatMap(({ state }, index) => {
+            const next = paintCities[index].state;
+            // 退色拍屋面已灰，转无主还要在揭晓拍撤下等级和空槽。
+            return state.ownerColorIndex !== next.ownerColorIndex || state.level !== next.level
+              ? [index]
+              : [];
+          })
+        : [];
 
-    async function draw(ticket: number) {
-      const dpr = window.devicePixelRatio;
-      if (canvasContext(canvas).isContextLost?.()) return;
-      const width = Math.round(viewport.width * dpr);
-      const height = Math.round(viewport.height * dpr);
-      // 按整倍像素密度缓存，放大超过当前分辨率时才重制贴图。
-      const scale = Math.ceil(viewport.scale * dpr * TILE_SCALE);
+    async function draw() {
       function present(image: BoardImage) {
-        paintBoard(
-          canvas,
-          viewport,
-          image.terrain,
-          width,
-          height,
-          centers,
-          image.cities,
-          image.sprites,
-        );
-        lastPaint.current = { layout, image };
-        setPainted(image.cities);
+        lastPaint.current = image;
+        setImage(image);
         setFailure(undefined);
       }
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
-      const last = lastPaint.current;
       if (sameMap && last) {
-        if (last.layout !== layout) present(last.image);
-        if (last.image.cities === paintCities && last.image.scale >= scale) return;
+        if (changed.length) {
+          // 只立即替换已交接的城，其余城况等待各自图稿。
+          const cities = [
+            ...(displayed.current.artwork === last.cities ? displayed.current.cities : last.cities),
+          ];
+          const sprites = [...last.sprites];
+          let complete = last.scale >= scale && !sprites.includes(null);
+          for (const index of changed) {
+            const city = paintCities[index];
+            cities[index] = city;
+            const ready = cache.current!.vacant.get(art.keys[index]);
+            if (ready === undefined || ready.scale < scale) complete = false;
+            sprites[index] = ready === undefined ? null : ready.bitmap;
+          }
+          const current = cities.every((city, index) => samePaintInput(city, paintCities[index]));
+          present({ ...last, cities: current ? paintCities : cities, sprites });
+          if (current && complete) return;
+        }
+        if (last.cities === paintCities && last.scale >= scale && !last.sprites.includes(null))
+          return;
       }
       if (cache.current === null)
         cache.current = {
           sprites: new Map(),
+          vacant: new Map(),
           scale,
           plinths: new Map(),
           terrain: decodeTerrain(),
@@ -207,54 +243,43 @@ export function CanvasBoard({
       // 只留本批在用的贴图，换主、升级和高亮不会积累旧版本。
       prepared.sprites = spritesByArt;
       const images = art.keys.map((key) => spritesByArt.get(key)!.bitmap);
-      const [terrain, sprites] = await Promise.all([
+      const [, sprites] = await Promise.all([
         prepared.terrain,
         Promise.all(images),
         prepared.fonts,
       ]);
       // 仅把最新一批完整画面提交到屏幕。
-      if (disposed || ticket !== revision || canvasContext(canvas).isContextLost?.()) return;
-      present({ terrain, sprites, scale, cities: paintCities });
+      if (disposed) return;
+      // 每档仅保留一份已完成的普通无主贴图，不为清算额外解码或延迟首画。
+      paintCities.forEach(({ state }, index) => {
+        if (
+          state.ownerColorIndex === null &&
+          !state.isActive &&
+          !state.isCityPicked &&
+          cityHighlight(state) === null
+        )
+          prepared.vacant.set(art.keys[index], { scale, bitmap: sprites[index] });
+      });
+      present({ sprites, scale, cities: paintCities });
     }
 
     function redraw() {
       pending = null;
-      const ticket = revision;
-      void draw(ticket).catch((error: unknown) => {
-        if (disposed || ticket !== revision) return;
+      void draw().catch((error: unknown) => {
+        if (disposed) return;
         cache.current = null;
         setFailure(error instanceof Error ? error.message : String(error));
       });
     }
 
-    function refresh() {
-      revision++;
-      if (pending === null) pending = requestAnimationFrame(redraw);
-    }
-
-    function loseContext() {
-      revision++;
-      lastPaint.current = null;
-      setPainted(null);
-    }
-
-    function restore() {
-      cache.current = null;
-      clearBuildingBitmaps();
-      refresh();
-    }
-
-    if (sameMap && lastPaint.current?.layout !== layout) redraw();
-    else refresh();
-    canvas.addEventListener("contextlost", loseContext);
-    canvas.addEventListener("contextrestored", restore);
+    // 同图放大超过当前分辨率时立刻准备高清贴图。
+    if (changed.length || (sameMap && last !== null && last.scale < scale)) redraw();
+    else pending = requestAnimationFrame(redraw);
     return () => {
       disposed = true;
       if (pending !== null) cancelAnimationFrame(pending);
-      canvas.removeEventListener("contextlost", loseContext);
-      canvas.removeEventListener("contextrestored", restore);
     };
-  }, [layout, centers, paintCities, sameMap, art]);
+  }, [layout, pixelRatio, paintCities, sameMap, art]);
 
   const ready = failure === undefined && sameMap;
   const paintedCities = !ready
@@ -276,11 +301,18 @@ export function CanvasBoard({
   }, [ready, failure, onFirstPaint]);
   return (
     <div className="bv-deck" aria-busy={!ready}>
-      <canvas className="bv-city-canvas" ref={canvasRef} aria-hidden="true" hidden={!ready} />
+      {ready && (
+        <BoardBackdrop
+          viewBox={viewBox}
+          centers={centers}
+          cities={image!.cities}
+          sprites={image!.sprites}
+        />
+      )}
       <svg
         id="board"
         ref={svgRef}
-        viewBox={[fit.x, fit.y, fit.w, fit.h].join(" ")}
+        viewBox={viewBox}
         preserveAspectRatio={BOARD_ASPECT_RATIO}
         className="bv-city-input"
       >
@@ -288,13 +320,28 @@ export function CanvasBoard({
           {art.vectors}
         </g>
         <g aria-hidden="true" pointerEvents="none">
-          {paintedCities.map(({ tile, state }) =>
-            state.isSeatLocation ? (
+          {paintedCities.map((city, index) => {
+            const { tile, state } = city;
+            const located = state.isSeatLocation && tile.index !== movingLocation;
+            const reading = tile.index === quickLookTile;
+            const loading = image!.sprites[index] === null;
+            return located || reading || loading ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
-                <SeatLocationOutline />
+                {loading && <PendingCity {...city} />}
+                {(located || reading) && <SeatLocationOutline />}
+                {reading && (
+                  <ellipse
+                    cy={10}
+                    rx={63}
+                    ry={19}
+                    fill={rgba(Theme.cityArt.focusedPlinth, 0.4)}
+                    stroke={rgba(Theme.cityArt.focusedPlinthEdge)}
+                    strokeWidth={5}
+                  />
+                )}
               </g>
-            ) : null,
-          )}
+            ) : null;
+          })}
         </g>
         <BoardCityTargets
           layout={layout}

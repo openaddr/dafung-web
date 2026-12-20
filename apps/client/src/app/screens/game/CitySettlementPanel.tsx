@@ -19,6 +19,22 @@ export function signedMoney(amount: number): string {
   return `${amount >= 0 ? "+" : "−"}${formatMoney(Math.abs(amount))}`;
 }
 
+/** 上沿和播报共用本笔的前后值，后续受击、护盾到期不改写旧回执。 */
+export function upgradeSummary(
+  { tileIndex, previous, holding }: CitySettlementRow,
+  board: SeatBoard,
+) {
+  if (!previous || !holding || previous.level >= holding.level) return null;
+  const before = `${previous.defense}/${fullDefenseOf(previous.level)}`;
+  const after = `${holding.defense}/${fullDefenseOf(holding.level)}`;
+  const shield = holding.shield === undefined ? 0 : holding.shield.points;
+  return {
+    seat: board.seats[holding.seat],
+    title: `${board.cities[tileIndex].tile.name} ${previous.level}→${holding.level} 级`,
+    secondary: `防 ${before}→${after} · 盾 ${shield}→${shield}`,
+  };
+}
+
 function ReceiptAmount({ amount }: { amount: number }) {
   return (
     <span className={amount < 0 ? "text-danger" : "text-attr-cash"}>{signedMoney(amount)}</span>
@@ -178,19 +194,25 @@ function BankruptcyReceipt({
   );
 }
 
-function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
+export function RoundIncome({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
   const income = new Map<number, number>();
   for (const { seat, amount } of round.cash) income.set(seat, (income.get(seat) ?? 0) + amount);
   return (
+    <span className="city-settlement-income">
+      {Array.from(income, ([seat, amount]) => (
+        <span key={seat} className="whitespace-nowrap">
+          {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoard }) {
+  return (
     <div>
       <p>守城收益</p>
-      <ul className="broadcast-facts city-settlement-income">
-        {Array.from(income, ([seat, amount]) => (
-          <li key={seat}>
-            {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
-          </li>
-        ))}
-      </ul>
+      <RoundIncome round={round} board={board} />
       <ul className="broadcast-facts" aria-label="逐城收益">
         {round.cash.map(({ seat, tileIndex, amount }) => (
           <li key={tileIndex}>

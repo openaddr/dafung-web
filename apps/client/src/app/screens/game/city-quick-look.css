@@ -7,15 +7,20 @@
 .city-quick-header {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
   padding-block-end: 3px;
   border-block-end: 1px solid var(--hairline);
 }
-.city-quick-thumb.city-quick-thumb {
-  width: 62px;
-  height: 62px;
+.city-quick-thumb {
+  width: clamp(42px, 21cqi, 56px);
+  height: auto;
   flex: none;
+}
+.city-quick-header .city-levels-button {
+  flex: none;
+  min-inline-size: var(--touch-target);
+  margin-inline-start: auto;
 }
 .city-quick-header h2 {
   margin: 0;
@@ -26,7 +31,7 @@
 .city-quick-header p {
   margin: 3px 0 0;
   color: var(--color-paper-dim);
-  font-size: 12px;
+  font: 12px/1.2 var(--font-wenkai);
 }
 .city-quick-facts {
   display: grid;
@@ -37,6 +42,8 @@
 .city-quick-facts > div {
   display: grid;
   gap: 2px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
   padding: 4px 5px;
   border: 1px solid var(--hairline);
   border-radius: 3px;
@@ -50,6 +57,21 @@
   margin: 0;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 三键矮屏的正文还要扣除四签和返回，给两行费用与收益留足空间。 */
+@container match-panel (height < 300px) {
+  .city-quick {
+    gap: 4px;
+  }
+  .city-quick-thumb {
+    width: 42px;
+    max-height: var(--touch-target);
+  }
+  .city-quick-facts > div {
+    padding-block: 2px;
+    line-height: 1.15;
+  }
 }
 .city-quick-facts > .city-quick-shield {
   grid-column: 1 / -1;

@@ -13,6 +13,21 @@ export type SnapshotPlayer = SeatPlayer;
 /** 单机和联机均由控制器发布观察座位的局面。 */
 export type GameSnapshot = Readonly<SeatSnapshot>;
 
+/** 提醒跟随权威窗号。已答或托管后撤下操作和本窗的错误，免询不创建提醒。 */
+export function reactionScopeOf({
+  snapshot,
+  seat,
+  reaction,
+  autopilotOn,
+}: SeatInteractionView<GameSnapshot>) {
+  const identity =
+    reaction?.asked && !reaction.muted
+      ? JSON.stringify([snapshot.gameId, seat, reaction.seq])
+      : null;
+  const scope = reaction !== null && !reaction.answered && !autopilotOn ? identity : null;
+  return { identity, scope };
+}
+
 // 唯一提示过期定时器,由 pushHint/reset 清理。
 let gameHintTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -39,6 +54,7 @@ interface GameStoreState {
   hint: string | null;
   /** 提示级别:error = 红底白字 chip;info = 灰面板样式。 */
   hintLevel: "error" | "info";
+  hintReaction: string | null;
 
   // ── actions ──
   /** 短暂提示,过期由 store 统一管理;重复 push 重新计时,level 决定样式。 */
@@ -58,12 +74,23 @@ export const useGameStore = create<GameStoreState>((set) => ({
   screen: "setup",
   hint: null,
   hintLevel: "error",
+  hintReaction: null,
 
   // 同时只保留最新提示的过期计时;重复 push 先取消旧定时器。
   pushHint: (hint, level = "error") => {
     if (gameHintTimer != null) clearTimeout(gameHintTimer);
-    gameHintTimer = hint === null ? null : setTimeout(() => set({ hint: null }), UI.hintTtlMs);
-    set({ hint, hintLevel: level });
+    gameHintTimer =
+      hint === null
+        ? null
+        : setTimeout(() => set({ hint: null, hintReaction: null }), UI.hintTtlMs);
+    set(({ seatView }) => ({
+      hint,
+      hintLevel: level,
+      hintReaction:
+        hint !== null && level === "error" && seatView !== null
+          ? reactionScopeOf(seatView).scope
+          : null,
+    }));
   },
   setScreen: (screen) => set({ screen }),
   reset: (screen = "setup") => {
@@ -79,6 +106,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       screen,
       hint: null,
       hintLevel: "error",
+      hintReaction: null,
     });
   },
 }));

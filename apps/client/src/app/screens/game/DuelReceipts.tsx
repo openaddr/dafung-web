@@ -1,5 +1,5 @@
 import { getController } from "@app/controllers/registry";
-import { AwaitingDuel } from "@app/fx/DuelSignsOverlay";
+import { AwaitingDuel, useDuelOverlay } from "@app/fx/DuelSignsOverlay";
 import { useFxStore } from "@app/fx/fxStore";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { pindianValue, type PindianRoll } from "@dafung/core/engine/pindian";
@@ -14,6 +14,7 @@ export function LiveDuel({ board, rolls }: { board: SeatBoard; rolls?: readonly 
   const controller = getController();
   if (controller === null) throw new Error("决胜拼点缺少当前对局");
   const groups = useStore(controller.broadcasts);
+  const overlay = useDuelOverlay();
   const pending = useFxStore((s) => s.pendingDuels);
   const ties = useMemo(() => {
     // 与播报按同一批原骰的身份揭晓，连平时不以点数猜测轮次。
@@ -25,14 +26,7 @@ export function LiveDuel({ board, rolls }: { board: SeatBoard; rolls?: readonly 
     return duels.reverse();
   }, [groups, pending]);
   if (rolls === undefined)
-    return ties.length > 0
-      ? createPortal(
-          <div className="duel-history">
-            <DuelReceipts board={board} duels={ties} />
-          </div>,
-          document.body,
-        )
-      : null;
+    return overlay && createPortal(<DuelReceipts board={board} duels={ties} />, overlay);
   return (
     <div className="duel-live">
       <AwaitingDuel rolls={rolls} board={board} ties={ties} />

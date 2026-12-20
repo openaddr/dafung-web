@@ -26,6 +26,7 @@ export function seatSummary(
     started: true,
     host: 0,
     mapId: authority.mapId === "" ? null : authority.mapId,
+    customTarget: null,
     seats: [],
     ...projectSeatSummary(authority, seat),
     ...decision,

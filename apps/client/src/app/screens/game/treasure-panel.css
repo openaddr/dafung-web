@@ -34,7 +34,7 @@
   color: color-mix(in srgb, var(--color-danger) 58%, var(--card-ink));
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-reduced-motion]) {
   .treasure-panel-card {
     transition: none;
   }

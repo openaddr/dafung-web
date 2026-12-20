@@ -9,6 +9,9 @@ import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { MARCH, nextFrame } from "@app/fx/timings";
+import { syncMarchPosition } from "@app/fx/useMarch";
+import { startFrameDiag } from "@app/frameDiag";
+import { installMotionPreference } from "@app/hooks/use-media-query";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { MarchPanel } from "@app/screens/game/MarchPanel";
 import { useNetStore } from "@app/store/netStore";
@@ -66,6 +69,7 @@ function mountMarch(map: LoadedMap, engine: GameEngine) {
     clock,
     host,
     effects,
+    centers,
     async submit(command: GameCommand) {
       const from = replica.snapshot.players.map((player) => player.position);
       expect(engine.submitCommand(command)).toBeUndefined();
@@ -103,7 +107,215 @@ function guanzhong() {
   return { map, engine };
 }
 
-it("临淄至汉中跨过长帧，读数跟棋子在下邳和长安同时换格，沿途摸牌各一次", async () => {
+function delayFirstPaint(view: ReturnType<typeof mountMarch>, playerId: string) {
+  view.relayout(view.centers);
+  const pawn = view.host.querySelector<HTMLElement>(`[data-token-player="${playerId}"]`)!;
+  // WebView 可能先开跑，主线程很晚才收到就绪通知。这里只延迟通知，不替棋子暂停。
+  const frame = Promise.withResolvers<void>();
+  const animate = pawn.animate.bind(pawn);
+  pawn.animate = (...args) => {
+    const animation = animate(...args);
+    Object.defineProperty(animation, "ready", { value: frame.promise.then(() => animation) });
+    return animation;
+  };
+  const draw = () => act(async () => frame.resolve());
+  // 冷启时就绪通知先到。绘制暂停期间计时器仍可唤醒，玩家也可能再次定位。
+  async function stallAfterReady(ms: number, locate?: () => void) {
+    const request = globalThis.requestAnimationFrame;
+    const pending: FrameRequestCallback[] = [];
+    globalThis.requestAnimationFrame = (callback) => pending.push(callback);
+    try {
+      await draw();
+      await view.clock.advance(ms, { stalled: true });
+      if (locate) act(locate);
+    } finally {
+      globalThis.requestAnimationFrame = request;
+      for (const callback of pending) request(callback);
+    }
+    await act(nextFrame);
+  }
+  return { pawn, draw, stallAfterReady };
+}
+
+function captureFrames() {
+  const frames = startFrameDiag();
+  return { collect: frames.collect, [Symbol.dispose]: frames.stop };
+}
+
+it("卧龙岗定位后，就绪至第一帧和下一帧各长停一次也不跳过首格", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 13);
+  grantProperty(engine, 0, map.board.at(14).propertyId, 1);
+  setJinnangPiles(engine, ["寻宝"], []);
+  pinDice(engine, "march", [6]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const mover = engine.players[0].id;
+  const { pawn, stallAfterReady } = delayFirstPaint(view, mover);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  act(() => syncMarchPosition(mover));
+  await stallAfterReady(6620, () => syncMarchPosition(mover));
+  expect(frames.collect().marches).toMatchObject([
+    { firstPosition: { from: 13, to: 14, fraction: 0 } },
+  ]);
+  const [travel] = pawn.getAnimations();
+  await view.clock.advance(1319, { stalled: true });
+  await act(nextFrame);
+  act(() => syncMarchPosition(mover));
+  expect(Number(travel.currentTime)).toBeGreaterThan(0);
+  expect(Number(travel.currentTime)).toBeLessThan(MARCH.maxSegMs);
+  for (const selector of ["#bv-flow svg", ".march-step-strip"]) {
+    const [animation] = view.host.querySelector(selector)!.getAnimations();
+    expect(animation.currentTime).toBe(travel.currentTime);
+  }
+  const [badge] = view.host.querySelector(".bv-march-draw")!.getAnimations();
+  expect(Number(badge.currentTime)).toBeLessThan(Number(badge.effect!.getTiming().delay));
+  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0, passedDraws: [] });
+  await view.clock.frames(MARCH.maxSegMs - Number(travel.currentTime));
+  expect(badge.currentTime).toBe(travel.currentTime);
+  expect(useFxStore.getState().marchReadout).toMatchObject({
+    walked: 1,
+    passedDraws: [{ tileIndex: 14 }],
+  });
+});
+
+it("减动从江州直达剑阁，行军交接期间棋子始终有位置", async () => {
+  using _preference = installMotionPreference({ current: () => true });
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 20);
+  pinDice(engine, "march", [2]);
+  using view = mountMarch(map, engine);
+  view.relayout(view.centers);
+  const pawn = view.host.querySelector<HTMLElement>(
+    `[data-token-player="${engine.players[0].id}"]`,
+  )!;
+  // 只看提交后的终点会漏掉交接时被清空的位移。减动下只允许出现起点和落点。
+  const origin = pawn.style.transform;
+  const positions = new Set<string>();
+  const style = document.createElement("div").style;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      style.cssText = record.oldValue!;
+      positions.add(style.transform);
+    }
+  });
+  observer.observe(pawn, { attributeFilter: ["style"], attributeOldValue: true });
+  await view.submit({ type: "rollAndMove" });
+  observer.disconnect();
+  positions.add(pawn.style.transform);
+  const { x, y } = view.centers[22];
+  const landing = `translate(${x + TOKEN_SLOT_OFFSETS[0].x}px, ${y + TOKEN_SLOT_OFFSETS[0].y}px)`;
+  expect(pawn.style.transform).toBe(landing);
+  expect([...positions]).toEqual([origin, landing]);
+});
+
+it("单格行军等到棋子可绘制才起步，就绪前后的长停都不计入路迹和步数", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 2);
+  pinDice(engine, "march", [1]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const { pawn, stallAfterReady } = delayFirstPaint(view, engine.players[0].id);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  await view.clock.advance(661, { stalled: true });
+  await stallAfterReady(1083);
+  const [travel] = pawn.getAnimations();
+  const duration = Number(travel.effect!.getTiming().duration);
+  const half = Math.floor(duration / 2);
+  await view.clock.frames(half);
+  await act(nextFrame);
+  expect(travel.currentTime).toBe(half);
+  const [road] = view.host.querySelector("#bv-flow svg")!.getAnimations();
+  const [counter] = view.host.querySelector(".march-step-strip")!.getAnimations();
+  expect(road.currentTime).toBe(half);
+  expect(counter.currentTime).toBe(half);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 0 });
+  const finished = Promise.all([travel.finished, road.finished, counter.finished]);
+  await view.clock.frames(Math.ceil(duration) - half);
+  await finished;
+  expect(pawn.dataset.pawnTile).toBe("3");
+  expect(pawn.getAnimations()).toHaveLength(0);
+  expect(frames.collect().marches).toMatchObject([
+    {
+      from: 2,
+      to: 3,
+      receivedAt: 0,
+      playback: { readyAt: 661, startTime: 1744, scale: 1 },
+      firstPosition: { from: 2, to: 3, fraction: 0 },
+      end: { reason: "complete" },
+    },
+  ]);
+});
+
+it("卧龙岗起步前定位本席，就绪通知和文档帧滞后时仍从首格走到合肥才摸牌", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 13);
+  grantProperty(engine, 0, map.board.at(14).propertyId, 1);
+  setJinnangPiles(engine, ["寻宝"], []);
+  pinDice(engine, "march", [6]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const mover = engine.players[0].id;
+  const { pawn, draw } = delayFirstPaint(view, mover);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  const [travel] = pawn.getAnimations();
+  act(() => syncMarchPosition(mover));
+  await view.clock.advance(1720, { stalled: true });
+  expect(travel.currentTime).toBe(0);
+  // 恢复时文档仍在上一帧。下一帧才追上单调时钟。
+  const { timeline } = document;
+  Object.defineProperty(timeline, "currentTime", { configurable: true, value: 1364 });
+  try {
+    await draw();
+    await act(nextFrame);
+  } finally {
+    Reflect.deleteProperty(timeline, "currentTime");
+  }
+  expect(frames.collect().marches).toMatchObject([
+    { firstPosition: { from: 13, to: 14, fraction: 0 } },
+  ]);
+  const [counter] = view.host.querySelector(".march-step-strip")!.getAnimations();
+  const half = MARCH.maxSegMs / 2;
+  await view.clock.frames(half);
+  expect(travel.currentTime).toBe(half);
+  expect(counter.currentTime).toBe(half);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0, passedDraws: [] });
+  await view.clock.frames(half);
+  expect(useFxStore.getState().marchReadout).toMatchObject({
+    walked: 1,
+    passedDraws: [{ tileIndex: 14 }],
+  });
+});
+
+it("棋子首帧之前操作立即落位并交还队列，迟到的帧不能重开行军", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 11);
+  pinDice(engine, "march", [5]);
+  using view = mountMarch(map, engine);
+  using frames = captureFrames();
+  const { pawn, draw } = delayFirstPaint(view, engine.players[0].id);
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  act(() => view.effects.alignMarch(0));
+  await view.clock.settle();
+  expect(view.effects.playing).toBe(false);
+  expect(pawn.dataset.pawnTile).toBe("16");
+  await draw();
+  expect(pawn.getAnimations()).toHaveLength(0);
+  expect(view.host.querySelector("#bv-flow")!.children).toHaveLength(0);
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "arrived", walked: 5 });
+  expect(frames.collect().marches).toMatchObject([{ end: { reason: "aligned" } }]);
+});
+
+it("临淄至汉中，读数跟棋子在下邳和长安同时换格，沿途摸牌各一次", async () => {
   const { map, engine } = guanzhong();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   placePlayer(engine, 0, 4);
@@ -121,17 +333,15 @@ it("临淄至汉中跨过长帧，读数跟棋子在下邳和长安同时换格�
   const [travel] = pawn.getAnimations();
   const route = travel.effect as KeyframeEffect;
   const label = view.host.querySelector('[aria-label="已走 0 格，计划 7 格"]')!;
-  // 定时器尚未执行，合成层已有与棋子共用时间轴的过格读数。
+  // 路迹和读数共用行军时钟。
   const [counter] = Array.from(label.querySelectorAll("*")).flatMap((node) => node.getAnimations());
   expect(counter).toBeDefined();
   const steps = counter.effect as KeyframeEffect;
-  expect(counter.startTime).toBe(travel.startTime);
   expect(steps.getTiming().duration).toBe(route.getTiming().duration);
   const flow = view.host.querySelector("#bv-flow")!;
   const toXuchang = flow.children[2];
   expect(toXuchang).toBeDefined();
   const [trace] = toXuchang.getAnimations();
-  expect(trace.startTime).toBe(travel.startTime);
   expect(trace.effect!.getTiming().delay).toBeCloseTo(
     route.getKeyframes()[2].computedOffset * Number(route.getTiming().duration),
   );
@@ -139,7 +349,7 @@ it("临淄至汉中跨过长帧，读数跟棋子在下邳和长安同时换格�
     [1000, 2],
     [1850, 6],
   ]) {
-    await view.clock.advance(ms, { stalled: true });
+    await view.clock.frames(ms);
     expect(counter.currentTime).toBe(travel.currentTime);
     const step = steps.getKeyframes()[walked];
     expect(step.computedOffset).toBe(route.getKeyframes()[walked].computedOffset);
@@ -153,7 +363,7 @@ it("临淄至汉中跨过长帧，读数跟棋子在下邳和长安同时换格�
     passedDraws: [{ tileIndex: 6 }, { tileIndex: 9 }],
   });
   expect(pawn.getAnimations()).toEqual([travel]);
-  await view.clock.advance(MARCH.maxSegMs);
+  await view.clock.frames(MARCH.maxSegMs);
   expect(pawn.dataset.pawnTile).toBe("11");
   expect(counter.playState).toBe("idle");
 });
@@ -183,7 +393,7 @@ it("同城出发途中改变城距，沿当前路迹续走，提前对齐只留�
   const effect = travel.effect as KeyframeEffect;
   const duration = effect.getKeyframes()[1].computedOffset * Number(effect.getTiming().duration);
   const half = Math.floor(duration / 2);
-  await clock.advance(half);
+  await clock.frames(half);
   expect(Number(travel.currentTime)).toBeGreaterThan(0);
   expect(Number(travel.currentTime)).toBeLessThan(duration);
   const { centers: shifted } = computeBoardLayout(board, {
@@ -212,12 +422,12 @@ it("同城出发途中改变城距，沿当前路迹续走，提前对齐只留�
     value: timeline.currentTime,
   });
   try {
-    await clock.advance(Math.ceil(duration) - half);
+    await clock.frames(Math.ceil(duration) - half);
     expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0 });
   } finally {
     Reflect.deleteProperty(timeline, "currentTime");
   }
-  await clock.advance(Math.ceil(duration) - half);
+  await clock.frames(Math.ceil(duration) - half);
   expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 1 });
   expect(readBoardOccupancy(flow, flow).occupied).toHaveLength(2);
   act(() => effects.alignMarch(0));
@@ -230,7 +440,7 @@ it("同城出发途中改变城距，沿当前路迹续走，提前对齐只留�
   const last = host.querySelectorAll<SVGSVGElement>("#bv-tokens .bv-march-road");
   expect(last).toHaveLength(1);
   expect(parseFloat(last[0].style.left)).toBeCloseTo(shifted[landing - 1].x);
-  await clock.advance(MARCH.maxSegMs);
+  await clock.frames(MARCH.maxSegMs);
   expect(flow.children).toHaveLength(0);
 });
 
@@ -252,7 +462,7 @@ it.each(["看完", "查上一回合"] as const)(
       `[data-token-player="${engine.players[0].id}"]`,
     )!;
     const [first] = pawn.getAnimations();
-    await view.clock.advance(MARCH.maxSegMs / 2);
+    await view.clock.frames(MARCH.maxSegMs / 2);
     await view.submit({ type: "useJinnang", cardId: null });
     await view.submit({ type: "rollAndMove" });
     expect(engine.activePlayer.position).toBe(14);
@@ -261,9 +471,9 @@ it.each(["看完", "查上一回合"] as const)(
       act(() => view.effects.alignMarch(0, firstTurn));
       await view.clock.settle();
     } else {
-      await view.clock.advance(MARCH.maxSegMs);
+      await view.clock.frames(MARCH.maxSegMs);
       expect(useFxStore.getState().marchReadout).toMatchObject({ turn: firstTurn, walked: 1 });
-      await view.clock.advance(MARCH.maxSegMs);
+      await view.clock.frames(MARCH.maxSegMs);
     }
     await act(nextFrame);
     const [next] = pawn.getAnimations();
@@ -272,11 +482,11 @@ it.each(["看完", "查上一回合"] as const)(
     const firstFrames = (first.effect as KeyframeEffect).getKeyframes();
     const secondFrames = (next.effect as KeyframeEffect).getKeyframes();
     expect(secondFrames[0].transform).toBe(firstFrames.at(-1)!.transform);
-    await view.clock.advance(MARCH.maxSegMs / 2);
+    await view.clock.frames(MARCH.maxSegMs / 2);
     expect(Number(next.currentTime)).toBeGreaterThan(0);
     expect(Number(next.currentTime)).toBeLessThan(Number(next.effect!.getTiming().duration));
     expect(pawn.dataset.pawnTile).toBeUndefined();
-    await view.clock.advance(MARCH.maxSegMs / 2);
+    await view.clock.frames(MARCH.maxSegMs / 2);
     expect(pawn.dataset.pawnTile).toBe("14");
     expect(pawn.getAnimations()).toHaveLength(0);
   },

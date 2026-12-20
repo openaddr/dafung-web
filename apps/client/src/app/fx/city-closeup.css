@@ -104,7 +104,7 @@
   outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .fx-city-delta[data-vacating] .font-brush,
   .fx-city-takeover[data-stage="vacated"] .city-ownership > .font-brush {
     animation: city-seal-withdraw var(--city-vacate) var(--ease-out) both;

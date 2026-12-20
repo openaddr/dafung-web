@@ -1,4 +1,4 @@
-// 使用真实棋盘接线，控制解码完成的先后次序。平台替身记录可见画布的提交和落位。
+// 使用真实棋盘接线，控制解码完成的先后次序。平台替身只控制解码与合成，直接核对可见的城池和驿道。
 import { expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -6,6 +6,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import {
+  armDebt,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -21,6 +22,7 @@ import {
   type BoardLayout,
 } from "@app/components/board/board-viewport";
 import { CITY_ART_CELL, CITY_ART_URLS } from "@app/components/board/city-art";
+import { prepareBoardArt } from "@app/components/board/board-raster";
 import {
   CITY_ART_BOX,
   TILE_SCALE,
@@ -195,7 +197,13 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
             seatBoard={seatBoard}
             locatedSeat={locatedSeat}
           />
-          <NoticeBanner snapshot={snapshot} table={table} frame={null} />
+          <NoticeBanner
+            snapshot={snapshot}
+            table={table}
+            frame={null}
+            board={map.board}
+            verdict={null}
+          />
         </>,
       ),
     );
@@ -307,7 +315,13 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
       root.render(
         <>
           {board}
-          <NoticeBanner snapshot={snapshot} table={null} frame={null} />
+          <NoticeBanner
+            snapshot={snapshot}
+            table={null}
+            frame={null}
+            board={map.board}
+            verdict={null}
+          />
         </>,
       ),
     );
@@ -583,19 +597,33 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   let terrainDecodes = 0;
   let buildingDecodes = 0;
   const plinthDecodes: string[] = [];
-  const paintedTiles: CanvasImageSource[] = [];
-  let visiblePaints = 0;
-  let visibleWorldTransform: number[] = [];
-  let paintedCenter: { x: number; y: number } | undefined;
-  let paintedRoad: { x: number; y: number }[] = [];
+  const rasters = new Map<string, HTMLCanvasElement>();
+  const decoded = new Set<string>();
+  const firstImage = Promise.withResolvers<void>();
+  const releaseFirstImage = Promise.withResolvers<void>();
+  using _encode = spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+    this: HTMLCanvasElement,
+    callback,
+    type,
+  ) {
+    const id = String(rasters.size);
+    rasters.set(`data:${type};base64,${btoa(id)}`, this);
+    callback(new Blob([id], { type }));
+  });
+  let onDecode: () => void;
+  function decodingImages(count = 1) {
+    return new Promise<void>((resolve) => {
+      onDecode = () => {
+        if (--count === 0) resolve();
+      };
+    });
+  }
   const firstPaintReports: (string | undefined)[] = [];
   const reportFirstPaint = (error?: string) => firstPaintReports.push(error);
   const blobs = new Map<string, Blob>();
   const cityDecodes: (() => void)[] = [];
   const queuedCities = Promise.withResolvers<void>();
-  const firstPaint = Promise.withResolvers<void>();
   let nextCityDecode: ((index: number) => void) | undefined;
-  let nextPaint: (() => void) | undefined;
 
   window.requestAnimationFrame = (callback) => {
     const id = ++nextFrame;
@@ -624,6 +652,15 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       terrainDecodes++;
       return;
     }
+    if (rasters.has(this.src)) {
+      if (decoded.size === 0) {
+        firstImage.resolve();
+        await releaseFirstImage.promise;
+      }
+      decoded.add(this.src);
+      onDecode();
+      return;
+    }
     const markup = await blobs.get(this.src)!.text();
     if (markup.includes("data-city-building")) {
       buildingDecodes++;
@@ -644,54 +681,16 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
   Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
     value(this: HTMLCanvasElement) {
-      const visible = container.contains(this);
-      let path: typeof paintedRoad = [];
       return {
-        beginPath() {
-          path = [];
-        },
-        moveTo(x: number, y: number) {
-          path.push({ x, y });
-        },
-        lineTo(x: number, y: number) {
-          path.push({ x, y });
-        },
-        closePath() {
-          if (visible) paintedRoad = path;
-        },
-        stroke() {},
-        translate() {},
-        rotate() {},
-        setTransform(...transform: number[]) {
-          if (visible) visibleWorldTransform = transform;
-        },
-        transform() {},
-        clearRect() {
-          if (visible) {
-            paintedTiles.length = 0;
-            visiblePaints++;
-            firstPaint.resolve();
-            nextPaint?.();
-          }
-        },
-        drawImage(_source: CanvasImageSource, x: number, y: number) {
+        setTransform() {},
+        drawImage(source: CanvasImageSource) {
           if (
-            _source instanceof HTMLCanvasElement &&
-            _source.width === CITY_ART_CELL.width &&
-            _source.height === CITY_ART_CELL.height
+            source instanceof HTMLCanvasElement &&
+            source.width === CITY_ART_CELL.width &&
+            source.height === CITY_ART_CELL.height
           )
-            boardStamp = _source;
-          if (visible && _source instanceof HTMLCanvasElement) paintedTiles.push(_source);
-          if (visible)
-            paintedCenter = {
-              x: x - CITY_ART_BOX.x * TILE_SCALE,
-              y: y - CITY_ART_BOX.y * TILE_SCALE,
-            };
+            boardStamp = source;
         },
-        save() {},
-        restore() {},
-        fillText() {},
-        strokeText() {},
       };
     },
   });
@@ -704,12 +703,15 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
   try {
     using thumbs = observeResize(".city-ledger-thumb");
+    // 准备页先解码底图，起兵时直接用这一张。
+    await prepareBoardArt(map.tiles);
     act(() =>
       root.render(
         <>
           <TileThumb city={city} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={layout}
             cities={[initial]}
             onFirstPaint={reportFirstPaint}
@@ -719,6 +721,19 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     );
     const deck = container.querySelector(".bv-deck")!;
     const svg = svgRef.current!;
+    const staticBoard = () => deck.querySelector(".bv-city-backdrop");
+    const roof = () => staticBoard()!.querySelector("image")?.getAttribute("href");
+    function expectAligned(points: typeof centers) {
+      const board = staticBoard()!;
+      expect(board.getAttribute("viewBox")).toBe(svg.getAttribute("viewBox"));
+      expect(board.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
+      expect(board.querySelector("image")!.getAttribute("transform")).toBe(
+        cityTransform(points[tile.index]),
+      );
+      expect(board.querySelector("polygon")!.getAttribute("points")).toBe(
+        points.map(({ x, y }) => `${x},${y}`).join(" "),
+      );
+    }
     act(runFrames);
     act(() =>
       root.render(
@@ -726,6 +741,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={city} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={layout}
             cities={[shielded]}
             onFirstPaint={reportFirstPaint}
@@ -739,11 +755,19 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
 
     expect(firstPaintReports).toStrictEqual([]);
-    expect(deck.querySelector("canvas")?.hidden).toBe(true);
+    expect(staticBoard()).toBeNull();
 
     await act(async () => {
       cityDecodes[1]();
-      await firstPaint.promise;
+      await firstImage.promise;
+    });
+    // 城楼、台基已经合成，成片还未解码，此时仍不应揭开首画。
+    expect(firstPaintReports).toStrictEqual([]);
+    expect(staticBoard()).toBeNull();
+    await act(async () => {
+      const paint = decodingImages();
+      releaseFirstImage.resolve();
+      await paint;
     });
     async function expectSharedRoof() {
       await act(async () => {
@@ -759,15 +783,14 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       );
     }
     await expectSharedRoof();
-    expect(visiblePaints).toBe(1);
-    // 400px 沙盘按 1/4 比例居中全览，亮牌不推移地形。
-    expect(visibleWorldTransform).toEqual([0.25, 0, 0, 0.25, 200, 193.75]);
+    const firstRoof = roof()!;
+    expect(decoded.has(firstRoof)).toBe(true);
+    expect(svg.getAttribute("viewBox")).toBe("-800 -750 1600 1550");
     expect(svg.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
     expect(deck.getAttribute("aria-busy")).toBe("false");
     const cityTarget = deck.querySelector(TESTIDS.city(tile.index))!;
-    expect(paintedCenter).toEqual(center);
+    expectAligned(centers);
     expect(cityTarget.getAttribute("transform")).toBe(cityTransform(center));
-    expect(paintedRoad).toEqual(centers);
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 6");
     const description = cityTarget.getAttribute("aria-description");
     expect(description).toContain(`第 ${city.owner!.shield!.expiresRound} 轮轮到燕时到期`);
@@ -776,10 +799,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(description).toContain("距下次燃烧结算 2 个实际回合");
 
     await act(async () => {
+      const stale = decodingImages();
       cityDecodes[0]();
-      await Bun.sleep(0);
+      await stale;
     });
-    expect(visiblePaints).toBe(1);
+    expect(roof()).toBe(firstRoof);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(2);
     // 无主变有主需要换屋面。同档分辨率下，相同台基背面只交给平台解码一次。
@@ -802,6 +826,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={thumbCity} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={1}
             layout={projection}
             cities={[scene]}
             onFirstPaint={reportFirstPaint}
@@ -810,14 +835,13 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       );
     async function commitCity(scene: typeof initial, thumbCity = city) {
       const decoding = Promise.withResolvers<number>();
-      const paint = Promise.withResolvers<void>();
+      const paint = decodingImages();
       nextCityDecode = decoding.resolve;
-      nextPaint = paint.resolve;
       act(() => renderBoard(scene, thumbCity));
       await act(async () => {
         runFrames();
         cityDecodes[await decoding.promise]();
-        await paint.promise;
+        await paint;
       });
     }
     // 攻城比较随本席草选立即出现和撤下，底板与触区保持原位。
@@ -833,7 +857,24 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(touchBounds()).toEqual(hit);
     act(() => renderBoard(shielded));
     expect(cityTarget.textContent).not.toContain("30");
-    expect(visiblePaints).toBe(1);
+    expect(roof()).toBe(firstRoof);
+    // 撤销目标时旧火烧框不能留在底图，连同防盾读数一起撤下，期间无需解码新贴图。
+    const beforeDraft = cityDecodes.length;
+    act(() =>
+      renderBoard({
+        ...exact,
+        state: { ...exact.state, isCityTarget: true, isCityPicked: true, firePreview: "own" },
+      }),
+    );
+    await act(async () => {
+      runFrames();
+      await Bun.sleep(0);
+    });
+    expect(cityTarget.textContent).toContain("30＋6");
+    act(() => renderBoard(shielded));
+    expect(cityTarget.hasAttribute("data-city-fire")).toBe(false);
+    expect(cityTarget.textContent).not.toContain("30");
+    expect(cityDecodes).toHaveLength(beforeDraft);
     // 只增减护盾时同步切换读数，不再栅格化整座城池。
     act(() => renderBoard(citySceneOf(beforeFortify), beforeFortify));
     await act(async () => {
@@ -842,7 +883,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
     expect(cityTarget.getAttribute("aria-description")).not.toContain("到期");
-    expect(visiblePaints).toBe(1);
+    expect(roof()).toBe(firstRoof);
     // 新台基尚未提交，城匾与读屏都应保留刚刚显示的无盾读数。
     act(() => renderBoard(highlighted));
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
@@ -852,7 +893,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);
     expect(cityTarget.hasAttribute("data-city-seat-holding")).toBe(true);
     expect(cityTarget.getAttribute("aria-description")).toContain("火烧连营待结算");
-    expect(visiblePaints).toBe(2);
+    const fireRoof = roof();
+    expect(fireRoof).not.toBe(firstRoof);
 
     // 火烧连营从公告切到实扣，同一片火烧高亮只改城匾和读屏。
     const announcedDecodes = cityDecodes.length;
@@ -861,22 +903,21 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     await act(async () => runFrames());
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
     expect(cityDecodes).toHaveLength(announcedDecodes);
-    expect(visiblePaints).toBe(2);
+    expect(roof()).toBe(fireRoof);
 
     const focused = { ...struck, state: { ...struck.state, firePreview: null } };
     await commitCity(focused);
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
     expect(new Set(plinthDecodes).size).toBe(3);
-    expect(visiblePaints).toBe(3);
+    const focusedRoof = roof();
+    expect(focusedRoof).not.toBe(fireRoof);
 
-    const paint = Promise.withResolvers<void>();
-    nextPaint = paint.resolve;
     act(() => renderBoard({ ...focused, state: { ...focused.state, isTaken: true } }));
     await act(async () => {
       runFrames();
-      await paint.promise;
     });
-    expect(visiblePaints).toBe(4);
+    expect(roof()).toBe(focusedRoof);
+    expect(staticBoard()!.querySelector("image")!.getAttribute("opacity")).toBe("0.72");
     expect(cityDecodes).toHaveLength(4);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(2);
@@ -888,9 +929,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(game.submitCommand(ram)).toBeUndefined();
     expect(game.submitCommand({ ...ram, targets: [tile.index] })).toBeUndefined();
     const conquered = readCity();
-    // 仍是燕的瓦色，城匾和读屏不抢先报魏。
+    // 新贴图尚未解码，接城首帧就要撤下燕的屋面，与读屏一起显示魏的满防。
+    const formerRoof = roof();
     act(() => renderBoard(citySceneOf(conquered), conquered));
-    expect(cityTarget.getAttribute("aria-description")).toContain("燕持有，1 级");
+    expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，1 级，防御 40／40");
+    expect(roof()).not.toBe(formerRoof);
     await commitCity(citySceneOf(conquered), conquered);
     await expectSharedRoof();
     expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，1 级");
@@ -903,7 +946,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(buildingDecodes).toBe(3);
 
     // 视口 resize 早于沙盘尺寸通知，不能先按旧城心多画一遍。
-    const beforeResize = visiblePaints;
+    const beforeResize = rasters.size;
     const decodes = cityDecodes.length;
     for (const width of [360, 320]) {
       act(() => {
@@ -913,20 +956,19 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       const shifted = [...centers];
       shifted[tile.index] = { x: width - 400, y: center.y };
       act(() => renderBoard(citySceneOf(upgraded), upgraded, measure(width, fit, shifted)));
-      expect(deck.querySelector("canvas")!.hidden).toBe(false);
+      expect(staticBoard()).not.toBeNull();
       expect(deck.getAttribute("aria-busy")).toBe("false");
-      expect(paintedCenter).toEqual(shifted[tile.index]);
-      expect(paintedRoad).toEqual(shifted);
+      expectAligned(shifted);
       expect(cityTarget.getAttribute("transform")).toBe(cityTransform(shifted[tile.index]));
     }
     await act(async () => {
       runFrames();
       await Bun.sleep(0);
     });
-    expect(visiblePaints).toBe(beforeResize + 2);
+    expect(rasters.size).toBe(beforeResize);
     expect(cityDecodes).toHaveLength(decodes);
     expect(terrainDecodes).toBe(1);
-    expect(visibleWorldTransform).toEqual([0.2, 0, 0, 0.2, 160, 195]);
+    expect(staticBoard()!.getAttribute("viewBox")).toBe("-800 -750 1600 1550");
 
     // 放大后等高清贴图时仍可点城。解码期间再次收窄，不能用放大时的投影盖掉触区。
     const enlarging = Promise.withResolvers<number>();
@@ -935,30 +977,58 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     const enlarged = measure(400, zoom);
     act(() => renderBoard(citySceneOf(upgraded), upgraded, enlarged));
     expect(deck.getAttribute("aria-busy")).toBe("false");
-    expect(visibleWorldTransform).toEqual([0.5, 0, 0, 0.5, 200, 250]);
-    const beforeDecode = visiblePaints;
+    expect(staticBoard()!.getAttribute("viewBox")).toBe("-400 -500 800 800");
+    const beforeDecode = roof();
     const index = await enlarging.promise;
     // 放大时普通台基也随城楼一起提高分辨率。
     expect(new Set(plinthDecodes).size).toBe(4);
     expect(plinthDecodes).toHaveLength(4);
     act(() => renderBoard(citySceneOf(upgraded), upgraded, measure(280, zoom)));
     await act(async () => {
+      const stale = decodingImages();
       cityDecodes[index]();
-      await Bun.sleep(0);
+      await stale;
     });
-    expect(visiblePaints).toBe(beforeDecode + 1);
+    expect(roof()).toBe(beforeDecode);
     await act(async () => {
       runFrames();
       await Bun.sleep(0);
     });
-    expect(visibleWorldTransform).toEqual([0.35, 0, 0, 0.35, 140, 235]);
-    expect(visiblePaints).toBe(beforeDecode + 1);
+    expectAligned(centers);
+    expect(roof()).toBe(beforeDecode);
+    // 清偿回执和左翼减城同拍，不等下一帧或下一次贴图解码。
+    const ownedRoof = roof();
+    armDebt(game, game.activePlayer.cash + 1, null);
+    game.submitCommand({
+      type: "confirmBankruptcySettle",
+      assets: [{ kind: "property", id: tile.propertyId }],
+    });
+    const sold = readCity();
+    expect(sold.owner).toBeNull();
+    const vacantDecode = Promise.withResolvers<number>();
+    const vacantPaint = decodingImages();
+    nextCityDecode = vacantDecode.resolve;
+    act(() => renderBoard(citySceneOf(sold), sold));
+    expect(cityTarget.getAttribute("aria-description")).toContain("无主");
+    expect(cityTarget.querySelector("[data-level]") === null).toBe(true);
+    expect(roof()).not.toBe(ownedRoof);
+    expect(
+      [...deck.querySelectorAll("[data-city-building]")].some(
+        (el) => !el.closest('[display="none"]'),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      cityDecodes[await vacantDecode.promise]();
+      await vacantPaint;
+    });
+    const vacantRoof = roof();
+    expect(vacantRoof).toBeDefined();
     // 同一候选城只变顺序和草选，读屏与选中环都不应等待新一轮贴图解码。
     const candidate = {
       ...initial,
       state: { ...initial.state, capitalCandidateOrder: 1, isCityTarget: true },
     };
-    await commitCity(candidate);
+    act(() => renderBoard(candidate));
     const readyDecodes = cityDecodes.length;
     act(() =>
       renderBoard({
@@ -973,6 +1043,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       await Bun.sleep(0);
     });
     expect(cityDecodes).toHaveLength(readyDecodes);
+    // 再次读到同档城回无主，已有无主图稿可立刻贴回。
+    await commitCity(citySceneOf(upgraded), upgraded);
+    expect(roof()).not.toBe(vacantRoof);
+    act(() => renderBoard(citySceneOf(sold), sold));
+    expect(roof()).toBe(vacantRoof);
     // 更换地图时不能把同序号的旧城贴到新地图。
     const nextMap = loadMap(guanzhong);
     const nextCities = nextMap.board.tiles.map((tile) =>
@@ -989,13 +1064,12 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       height: 390,
     });
     act(() => renderBoard(nextCities[0], upgraded, nextLayout));
-    expect(deck.querySelector("canvas")!.hidden).toBe(true);
+    expect(staticBoard()).toBeNull();
     expect(deck.getAttribute("aria-busy")).toBe("true");
 
     // 凉州和咸阳共用无主郡城贴图，晋阳另用县城。城名、读屏与点按仍各自独立。
     const openings: number[] = [];
-    const nextBoard = Promise.withResolvers<void>();
-    nextPaint = nextBoard.resolve;
+    const nextBoard = decodingImages(new Set(nextCities.map((city) => city.tier)).size);
     nextCityDecode = (index) => cityDecodes[index]();
     act(() =>
       root.render(
@@ -1003,6 +1077,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <TileThumb city={upgraded} />
           <CanvasBoard
             svgRef={svgRef}
+            pixelRatio={2}
             layout={nextLayout}
             cities={nextCities}
             onFirstPaint={reportFirstPaint}
@@ -1013,8 +1088,25 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     );
     await act(async () => {
       runFrames();
-      await nextBoard.promise;
+      await nextBoard;
     });
+    // #2093 WebView 软件快照漏掉独立合成的画布。切换密度时，驿道与每座城的完整贴图
+    // 都必须能从同一幅静态图层取得。实际像素另由 APK 缩屏原片验证。
+    const backdrop = deck.querySelector(".bv-city-backdrop")!;
+    expect(backdrop?.getAttribute("viewBox")).toBe(svg.getAttribute("viewBox"));
+    expect(backdrop.querySelector("polygon")?.getAttribute("points")).toBe(
+      nextLayout.centers.map(({ x, y }) => `${x},${y}`).join(" "),
+    );
+    expect(backdrop.querySelectorAll("image[href]")).toHaveLength(nextCities.length);
+    // 320 dpi 测得的 495×390 中栏。即使窗口又换了密度，本次绘制仍须沿用测量时的比值。
+    const paintedTiles = Array.from(backdrop.querySelectorAll("image"), (tile) =>
+      tile.getAttribute("href")!,
+    );
+    for (const src of new Set(paintedTiles)) {
+      expect(decoded.has(src)).toBe(true);
+      const tile = rasters.get(src)!;
+      expect([tile.width, tile.height]).toEqual([CITY_ART_BOX.w * 2, CITY_ART_BOX.h * 2]);
+    }
     expect(paintedTiles).toHaveLength(nextCities.length);
     expect(paintedTiles[0] === paintedTiles[1]).toBe(true);
     expect(paintedTiles[0] === paintedTiles[2]).toBe(false);
@@ -1024,6 +1116,26 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
     expect(openings).toEqual([1, 0]);
+    // 三键横屏实录的城格边界。即使 WebView 把空隙按下后的 click 派给邻城，也不能开快查。
+    const tap = (index: number, bounds: DOMRect, clientX: number, clientY: number) => {
+      const hit = deck.querySelector(TESTIDS.city(index))!.querySelector("rect")!;
+      using _bounds = spyOn(hit, "getBoundingClientRect").mockReturnValue(bounds);
+      const touch = { bubbles: true, pointerId: 1, isPrimary: true, clientX, clientY };
+      hit.dispatchEvent(new PointerEvent("pointerdown", touch));
+      hit.dispatchEvent(new PointerEvent("pointerup", touch));
+      hit.dispatchEvent(new MouseEvent("click", { ...touch, detail: 1 }));
+    };
+    const liangzhou = new DOMRect(111.15, 43.1, 65.73, 79.93);
+    const xianyang = new DOMRect(185.05, 43.1, 65.73, 79.93);
+    const wide = new DOMRect(187.32, 40.99, 66.58, 80.96);
+    tap(0, liangzhou, 180, 82);
+    tap(1, xianyang, 181, 82);
+    tap(1, wide, 183, 80);
+    tap(1, wide, 183, 118);
+    expect(openings).toEqual([1, 0]);
+    tap(0, liangzhou, 176, 82);
+    tap(1, xianyang, 186, 82);
+    expect(openings).toEqual([1, 0, 0, 1]);
     expect(firstPaintReports).toStrictEqual([undefined]);
   } finally {
     act(() => root.unmount());

@@ -7,7 +7,7 @@
   border-color: var(--color-gold-bright);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .bv-token[data-card-source] .bv-pawn {
     transform-origin: center;
     transform: scale(1.08);
@@ -20,17 +20,5 @@
     stroke-linecap: round;
     stroke-width: var(--fx-flow-halo-stroke);
     stroke-dasharray: 0.32 1;
-    animation: bv-march-order var(--ease-sine) both;
-    animation-duration: inherit;
-  }
-}
-
-@keyframes bv-march-order {
-  from {
-    stroke-dashoffset: 0.32;
-  }
-  to {
-    stroke-dashoffset: -0.68;
-    opacity: 0;
   }
 }
