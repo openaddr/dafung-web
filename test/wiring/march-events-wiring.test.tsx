@@ -279,7 +279,7 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   const vacated = performance.now();
   expect(useFxStore.getState().strike.frame?.stage).toBe("vacated");
   await time.advance(strikeAt + AUTO_ROLL_DELAY_MS + 1 - vacated);
-  expect(liveBroadcast(rail)?.textContent).toContain(`0/${steps}`);
+  expect(rail.textContent).toContain(`0/${steps}`);
   expect(sounds).toContain("diceLand");
   expect(cash()).toBe("1750");
   return { controller, rail, time, sounds, received, cash, vacated, first, second };
@@ -297,7 +297,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   ).toContain("魏持有");
   await act(async () => nextFrame());
   await time.frames(CITY_STRIKE.takeoverMs);
-  expect(rail.textContent).toContain(`到达${first.name}`);
+  expect(rail.textContent).toContain(first.name);
   expect(cash()).toBe("1750");
   const coin = document.querySelector(`[data-testid="${TESTIDS.cashFly(0)}"]`)!;
   act(() => {
@@ -362,7 +362,8 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
   const sounds = recordAudio();
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   const location = host.querySelector('#board-wrap [role="status"]')!;
-  expect(liveBroadcast(rail)?.textContent).toContain("0/6");
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+  expect(rail.querySelector('[aria-label="已走 0 格，计划 6 格"]')).not.toBeNull();
   expect(location.textContent).toBe(`魏 · ${capital.name}`);
   expect(sounds).toContain("diceLand");
   await act(async () => nextFrame());
@@ -433,7 +434,7 @@ it("长停后点左席或在途国号按可见步定位并揭晓摸牌", async (
     expect(
       host.querySelector(TESTIDS.city(tile.index))!.hasAttribute("data-city-seat-location"),
     ).toBe(true);
-    expect(liveBroadcast(rail)?.textContent).toContain(`${step}/6`);
+    expect(rail.textContent).toContain(`${step}/6`);
     expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
     click(TESTIDS.seatLocateCancel);
   }
@@ -441,7 +442,7 @@ it("长停后点左席或在途国号按可见步定位并揭晓摸牌", async (
   expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
 });
 
-it("卧龙岗到长沙，合肥与吴郡离城各摸一张，落地仍能逐城核对", async () => {
+it("卧龙岗到长沙，沿途摸牌跟随离城帧且不挤进购地面板", async () => {
   const { time, rail, roll } = await startSixStepTurn();
   await roll(
     [
@@ -470,15 +471,19 @@ it("卧龙岗到长沙，合肥与吴郡离城各摸一张，落地仍能逐城�
   }
   await time.frames(MARCH.maxSegMs);
   expect(hand()).toContain("锦囊 4 张");
-  expect(liveBroadcast(rail)?.textContent).toContain("合肥");
-  expect(liveBroadcast(rail)?.textContent).not.toContain("吴郡");
+  expect(rail.textContent).not.toContain("合肥");
   await time.frames(MARCH.maxSegMs);
   expect(hand()).toContain("锦囊 5 张");
-  expect(liveBroadcast(rail)?.textContent).toMatch(/合肥.*\+1.*吴郡.*\+1/);
+  expect(rail.textContent).not.toContain("吴郡");
   await time.frames(4 * MARCH.maxSegMs);
-  expect(rail.querySelector(".match-event-line")?.textContent).toMatch(
-    /到达长沙.*合肥.*\+1.*吴郡.*\+1/,
-  );
+  expect(rail.textContent).toContain("6/6");
+  expect(useFxStore.getState().marchArrival).toMatchObject({
+    stage: "arrived",
+    passedDraws: [
+      { cityName: "合肥", count: 1 },
+      { cityName: "吴郡", count: 1 },
+    ],
+  });
   expect(hand()).toContain("锦囊 5 张");
 });
 
@@ -496,16 +501,20 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
     click(TESTIDS.jinnangCard("急行令"));
     click(TESTIDS.actionbarPlay);
     await time.settle();
+    expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+    click(TESTIDS.pileBroadcast);
     expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
+    click(TESTIDS.jinnangToggle);
   }
   setSnapPin(false);
   click(TESTIDS.actionbarPass);
   await time.settle();
-  expect(liveBroadcast(rail)?.textContent).toContain("急行令+2");
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
   expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   await act(nextFrame);
-  expect(liveBroadcast(rail)?.textContent).toMatch(/骰 1.*0\/4.*急行令\+2.*疾行\+1/);
+  expect(rail.textContent).toMatch(/骰 1\+3.*0\/4/);
+  expect(rail.textContent).not.toContain("急行令+2");
 });
 
 it.each(["原牌库", "中途洗回"])(
@@ -585,7 +594,13 @@ it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", a
   await act(nextFrame);
   for (let step = 1; step <= 4; step++) {
     await time.frames(MARCH.maxSegMs);
-    expect(rail.textContent).toContain(`${step}/5`);
+    expect(rail.textContent).not.toContain("正在行军");
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      seat: 1,
+      stage: "moving",
+      walked: step,
+      totalSteps: 5,
+    });
   }
   const assets = () => button(TESTIDS.seatLocate(1)).getAttribute("aria-label");
   const city = () =>
@@ -644,7 +659,8 @@ it.each([
     await time.settle();
     await time.advance(AUTO_ROLL_DELAY_MS + 1);
     const status = () => liveBroadcast(rail)?.textContent;
-    expect(status()).toContain("0/5");
+    expect(status()).toBeUndefined();
+    expect(rail.textContent).toContain("0/5");
     if (!early) {
       await act(nextFrame);
       await time.frames(5 * MARCH.maxSegMs);
@@ -652,11 +668,16 @@ it.each([
     }
     click(TESTIDS.actionButton("upgrade"));
     await time.settle();
+    expect(button(tab).getAttribute("aria-selected")).toBe("true");
+    if (early) {
+      expect(status()).toBeUndefined();
+      expect(rail.textContent).not.toContain("汉中 2→3 级");
+      click(TESTIDS.pileBroadcast);
+    }
     expect(status()).toContain("0/6");
     expect(status()).toContain("汉中 2→3 级");
     await act(nextFrame);
     await time.frames(5 * MARCH.maxSegMs);
-    expect(button(tab).getAttribute("aria-selected")).toBe("true");
     expect(status()).toContain("5/6");
     expect(status()).toContain(`${defense}/30→${after}/20`);
     expect(status()).toContain(`盾 ${shield}→${shield}`);
@@ -676,7 +697,7 @@ it("六步途中开启减动即交还队列，关掉后不补走，首次点按�
   const pawn = host.querySelector(`[data-token-player="${mover().id}"]`)!;
   await act(async () => nextFrame());
   await time.frames(MARCH.maxSegMs);
-  expect(liveBroadcast(rail)?.textContent).toContain("1/6");
+  expect(rail.textContent).toContain("1/6");
   changeMotion("reduce");
   await time.settle();
   expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
@@ -711,14 +732,14 @@ it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位�
   const pawn = host.querySelector(`[data-token-player="${id}"]`)!;
   await act(async () => nextFrame());
   await time.frames(MARCH.maxSegMs);
-  expect(liveBroadcast(rail)?.textContent).toContain("1/6");
+  expect(rail.textContent).toContain("1/6");
   expect(pawn.getAttribute("data-pawn-tile")).toBeNull();
   const upgrade = TESTIDS.actionButton("upgrade");
   expect(button(upgrade).disabled).toBe(false);
   if (action === "查阅") {
     click(SCROLL_TESTIDS.cityLevels(landing.index));
     expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
-    expect(rail.textContent).toContain(`到达${landing.name}`);
+    expect(rail.textContent).toContain(landing.name);
     const dialog = `[data-testid="${SCROLL_TESTIDS.cityLevelsDialog}"]`;
     const close = document.querySelector<HTMLButtonElement>(`${dialog} button[aria-label="关闭"]`);
     if (close === null) throw new Error("城池详情缺少关闭按钮");
@@ -907,8 +928,8 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
 
   click(TESTIDS.pileTreasures);
   viewport.scrollTop = 123;
-  expect(liveBroadcast(rail)?.textContent).toContain("2/3");
-  expect(die()?.closest("[data-peek-scroll]")).toBeNull();
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+  expect(die()?.textContent).toBeUndefined();
 
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
@@ -925,8 +946,9 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   await time.settle();
   expect(controller.seatView.snapshot.players[1].position).toBe(tradeCity.index);
   expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
-  expect(rail.textContent).toContain(`${mover.guohao} 到达${tradeCity.name}`);
-  expect(rail.textContent).toContain(`${own.name} · 锦囊 +1`);
+  expect(rail.querySelector(`[aria-label="访客 ${mover.guohao}"]`)?.textContent).toBe(mover.guohao);
+  expect(rail.textContent).toContain(`至${tradeCity.name}`);
+  expect(rail.textContent).not.toContain(`${own.name} · 锦囊 +1`);
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
@@ -991,13 +1013,14 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
     activeIndex: 0,
     turnPhase: "AwaitingJinnang",
   });
-  expect(liveBroadcast(rail)?.textContent).toContain(mover.guohao);
-  expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
   expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   expect(viewport.querySelector('[aria-label$="第 36 张"]')).not.toBeNull();
   expect(viewport.contains(button(TESTIDS.actionbarPass))).toBe(false);
   expect(button(TESTIDS.actionbarPass).disabled).toBe(false);
   click(TESTIDS.pileBroadcast);
+  expect(liveBroadcast(rail)?.textContent).toContain(mover.guohao);
+  expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
 
   await act(async () => nextFrame());
   await time.frames(MARCH.maxSegMs);
@@ -1062,7 +1085,8 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
   click(TESTIDS.actionButton("skip"));
   await time.settle();
   await confirmRoundSkill(controller, time);
-  expect(liveBroadcast(rail)?.textContent).toContain("正在行军");
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+  expect(useFxStore.getState().marchReadout?.stage).toBe("moving");
   click(TESTIDS.jinnangCard("寻宝"));
   click(TESTIDS.actionbarPlay);
   await time.settle();
@@ -1111,7 +1135,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
 
   await act(async () => nextFrame());
   await time.frames(MARCH.maxSegMs);
-  expect(liveBroadcast(rail)?.textContent).toContain(`${own.name} · 锦囊 +1`);
+  expect(rail.textContent).not.toContain(`${own.name} · 锦囊 +1`);
   expect(useFxStore.getState().marchReadout).toMatchObject({ departureDraw: { count: 1 } });
   expect(sounds).not.toContain("jinnangDraw");
   expect(seatLabel()).toContain("锦囊 2 张");
@@ -1126,6 +1150,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   );
 
   click(TESTIDS.pileBroadcast);
+  expect(liveBroadcast(rail)?.textContent).toContain(`${own.name} · 锦囊 +1`);
   using feed = measureBroadcast(viewport, () => (liveBroadcast(rail)?.childElementCount ? 24 : 0));
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
@@ -1183,7 +1208,8 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(feed.offset(row)).toBe(-12);
   act(() => viewport.dispatchEvent(new Event("scroll")));
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
-  expect(rail.textContent).toContain("正在行军");
+  expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+  expect(rail.textContent).toContain("0/3");
 });
 
 it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回合", async () => {

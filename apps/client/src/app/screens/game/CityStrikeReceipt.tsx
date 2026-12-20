@@ -99,18 +99,21 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
 
 export function CityStrikeReceipt({
   frame,
+  broadcastVisible,
   children,
 }: {
+  broadcastVisible: boolean;
   frame: StrikeFrame;
   children: ReactNode;
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const panelReceipt = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Element | null>(null);
-  // 逐城查阅期间实收尚未揭晓。到账时只把这笔回执移回顶部，不动手牌或播报的阅读位置。
+  // 切页只撤下右翼的副本。沙盘仍要量取城格实扣和特写的位置。
+  const destination = broadcastVisible ? panel : null;
   useLayoutEffect(() => {
-    if (panel !== null && frame.stage === "paid") panelReceipt.current!.scrollTop = 0;
-  }, [panel, frame.stage, frame.strike]);
+    if (destination !== null && frame.stage === "paid") panelReceipt.current!.scrollTop = 0;
+  }, [destination, frame.stage, frame.strike]);
   useLayoutEffect(() => {
     const receipt = slot.current!;
     const board = receipt.closest(".board-area");
@@ -157,7 +160,7 @@ export function CityStrikeReceipt({
       >
         {children}
       </div>
-      {panel &&
+      {destination &&
         createPortal(
           <div
             ref={panelReceipt}
@@ -168,7 +171,7 @@ export function CityStrikeReceipt({
           >
             {children}
           </div>,
-          panel,
+          destination,
         )}
     </>
   );

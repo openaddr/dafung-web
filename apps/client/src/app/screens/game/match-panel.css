@@ -207,13 +207,7 @@ html[data-left-tools] .match-location {
   padding: 8px var(--match-panel-control-inset) 0 8px;
 }
 
-.match-panel-broadcast-status:not(:empty) + .match-panel-content,
-.match-event-line + .match-panel-content {
-  padding-block-start: 0;
-}
-
-/* 行军、途中摸牌和落位共用两行空间。副行跨到骰点下方，
-   出现或撤下时不顶动下方的手牌及购地正文。 */
+/* 播报页的行军、途中摸牌和落位共用两行空间。 */
 .match-panel .broadcast-status:has(.broadcast-edge) {
   min-block-size: var(--match-progress-height);
   padding-block: 3px;
@@ -261,33 +255,6 @@ html[data-left-tools] .match-location {
 .match-panel-latest:focus-visible {
   outline: 2px dashed var(--color-gold);
   outline-offset: -2px;
-}
-
-.match-event-line {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  min-inline-size: 0;
-  min-block-size: var(--match-progress-height);
-  margin: 8px 8px 0;
-  padding-inline-start: 6px;
-  border-inline-start: 2px solid var(--match-event-seat);
-  color: var(--color-paper-dim);
-  font: 12px / 1.4 var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
-}
-
-.match-event-line > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.match-event-line > span:first-child {
-  flex-shrink: 0;
-  max-inline-size: 62%;
-  color: var(--color-paper);
 }
 
 .match-panel-footer {

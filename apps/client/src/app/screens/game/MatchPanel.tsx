@@ -1,7 +1,6 @@
 // 组件收口：正文和底栏共用 Base UI Tabs，抉择临时接管正文。
 import { Tabs } from "@base-ui/react/tabs";
-import type { CSSProperties, ReactNode, Ref } from "react";
-import { playerColor, rgba } from "@dafung/core/engine/theme";
+import type { ReactNode, Ref } from "react";
 import type { ResourceTab } from "./PileButtons";
 import "./match-panel.css";
 
@@ -56,25 +55,5 @@ export function MatchPanel({
         {resources}
       </Tabs.Root>
     </aside>
-  );
-}
-
-export function MatchEventLine({
-  colorIndex,
-  title,
-  detail,
-}: {
-  colorIndex: number;
-  title: string;
-  detail?: ReactNode;
-}) {
-  return (
-    <div
-      className="match-event-line"
-      style={{ "--match-event-seat": rgba(playerColor(colorIndex)) } as CSSProperties}
-    >
-      <span role="status">{title}</span>
-      {detail != null && <span>{detail}</span>}
-    </div>
   );
 }

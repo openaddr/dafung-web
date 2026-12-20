@@ -21,7 +21,6 @@ import {
 } from "@app/fx/presentation";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
-import { MatchEventLine } from "./MatchPanel";
 import "./march-progress.css";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
@@ -77,7 +76,7 @@ function passedDrawText(draws: readonly MarchCityDraw[]): string | null {
   return `锦囊 ${draws.map(({ cityName, count }) => `${cityName}+${count}`).join(" · ")}`;
 }
 
-/** 行军状态、落地抉择和历史摘要共用逐城记录，落地摸牌或补给不覆盖路上的来源。 */
+/** 行军状态和历史摘要共用逐城记录，落地摸牌或补给不覆盖路上的来源。 */
 export function marchReceiptText(
   arrival: MarchReceipt,
   draws: readonly MarchCityDraw[],
@@ -103,7 +102,9 @@ export function marchReceiptText(
 
 export function MarchProgress({
   readout,
+  compact = false,
 }: {
+  compact?: boolean;
   readout: MarchReadout | NonNullable<MarchTrail["progress"]>;
 }) {
   const { die, walked, totalSteps, bonuses } = readout;
@@ -136,7 +137,7 @@ export function MarchProgress({
           )}
         </span>
       </span>
-      {bonuses && <span className="march-bonuses">{marchBonusText(bonuses)}</span>}
+      {!compact && bonuses && <span className="march-bonuses">{marchBonusText(bonuses)}</span>}
     </span>
   );
 }
@@ -195,41 +196,37 @@ function MarchStatus({
   );
 }
 
+/** 购地、升级只借题头显示本次骰点和步数，不从播报取上一笔回执。 */
+export function LandingProgress({ landing }: { landing: ArrivalContext }) {
+  const readout = useFxStore(({ marchReadout, marchArrival }) => {
+    if (
+      marchReadout?.stage === "moving" &&
+      marchReadout.seat === landing.seat &&
+      marchReadout.turn === landing.turn
+    )
+      return marchReadout;
+    return marchArrival?.stage === "arrived" && sameMarchArrival(marchArrival, landing)
+      ? marchArrival
+      : null;
+  });
+  return readout && <MarchProgress readout={readout} compact />;
+}
+
 interface MarchPanelProps {
   snapshot: GameSnapshot;
   board: Board;
   receipt?: BroadcastMarch | null;
   refusedBy?: string;
-  /** 同一行军的落地抉择保留一行上下文。 */
-  arrival?: ArrivalContext;
 }
 
-/** 顶部状态沿行军演出更新，拦检也可由当前摘要恢复。 */
-export function MarchPanel({ snapshot, board, arrival, receipt, refusedBy }: MarchPanelProps) {
+/** 播报页沿行军演出更新，拦检也可由当前摘要恢复。 */
+export function MarchPanel({ snapshot, board, receipt, refusedBy }: MarchPanelProps) {
   const readout = useFxStore((s) =>
-    arrival !== undefined || (refusedBy !== undefined && s.marchReadout === null)
-      ? s.marchArrival
-      : s.marchReadout,
+    refusedBy !== undefined && s.marchReadout === null ? s.marchArrival : s.marchReadout,
   );
-  const inspection = arrival === undefined ? marchInspectionOf(snapshot) : null;
+  const inspection = marchInspectionOf(snapshot);
   const atInspection = inspection === null ? null : snapshot.players[inspection.seat];
   const approaching = useFxStore((s) => atInspection !== null && s.marching.has(atInspection.id));
-  if (arrival !== undefined) {
-    if (readout?.stage !== "arrived" || !sameMarchArrival(readout, arrival)) return null;
-    const detail = marchReceiptText(readout, readout.passedDraws, readout.cards);
-    return (
-      <MatchEventLine
-        colorIndex={readout.colorIndex}
-        title={`${readout.guohao} ${marchArrivalVerb(readout)}${readout.cityName}`}
-        detail={
-          <>
-            <MarchProgress readout={readout} />
-            {detail !== null && <span className="march-receipt">{detail}</span>}
-          </>
-        }
-      />
-    );
-  }
   if (
     readout !== null &&
     readout.stage !== "restored" &&

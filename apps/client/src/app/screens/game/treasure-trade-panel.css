@@ -33,11 +33,6 @@
   font: 13px / 1.2 var(--font-wenkai);
 }
 
-/* 上沿已按行军显示访客、城名和骰点，恢复局面没有行军读数时仍保留来访信息。 */
-.match-event-line + .match-panel-content .treasure-trade-location {
-  display: none;
-}
-
 .treasure-trade-seal {
   display: grid;
   flex: none;
@@ -195,12 +190,6 @@
 }
 
 @container match-panel (height < 300px) {
-  /* 城主看到的是已抵达的读数，按骰点与加成的实际行高排版，不再预留途中播报的高度。 */
-  .match-event-line:has(+ .match-panel-content > .treasure-trade-panel:not([hidden])) {
-    min-block-size: 0;
-    margin-block-start: 2px;
-  }
-
   .treasure-trade-panel,
   .treasure-trade-footer {
     gap: 2px;
@@ -208,11 +197,6 @@
 
   .treasure-trade-quote {
     line-height: 1.2;
-  }
-
-  /* 行军上沿已展示访客与城名，矮屏只保留一处。 */
-  .match-event-line + .match-panel-content .treasure-trade-heading {
-    display: none;
   }
 }
 

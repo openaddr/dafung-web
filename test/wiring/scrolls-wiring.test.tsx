@@ -572,12 +572,15 @@ it("两席同批建都按次落印扣款，本席首动自动开架后手动切�
   expect(controller.seatView.jinnang!.selectedHandIndex).toBeNull();
   expect(position()).toBeNull();
   expect(q(el, TESTIDS.seatCash(1))?.textContent).toBe(String(MAP.startingCash));
-  expect(panel.textContent).toContain(formatMoney(first.cash));
+  expect(q(el, TESTIDS.seatCash(0))?.textContent).toBe(String(first.cash));
+  expect(panel.textContent).not.toContain("定都");
   await clock.advance(FX.capitalRaiseMs);
   expect(reading()).toContain(MAP.board.at(last.capitalIndex).name);
   point(stone, "pointercancel");
   expect(position()).toBe(String(last.capitalIndex));
   expect(q(el, TESTIDS.seatCash(1))?.textContent).toBe(String(last.cash));
+  expect(panel.textContent).not.toContain("定都");
+  click(q(el, TESTIDS.pileBroadcast)!);
   expect(panel.textContent).toContain(formatMoney(last.cash));
   click(q(el, TESTIDS.pileTreasures)!);
   await clock.advance(FX.capitalRaiseMs);
@@ -911,7 +914,8 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
       expect(pawn.getAttribute("data-pawn-tile")).not.toBe(String(landing.index));
       await clock.frames(MARCH.maxSegMs);
     }
-    expect(sidebar.textContent).toContain(`到达${landing.name}`);
+    expect(q(sidebar, TESTIDS.landDecision)?.textContent).toContain(landing.name);
+    expect(sidebar.textContent).not.toContain(`到达${landing.name}`);
     expect(sidebar.textContent).toContain("6/6");
     expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
     expect(decisionOptions).toMatchObject({
@@ -972,10 +976,11 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(q(sidebar, TESTIDS.landDecision)).toBeNull();
     expect(q(sidebar, TESTIDS.pileTreasures)?.getAttribute("aria-selected")).toBe("true");
     expect(viewport.scrollTop).toBe(72);
+    expect(sidebar.textContent).not.toContain(`购得${landing.name}`);
+    click(q(sidebar, TESTIDS.pileBroadcast)!);
     const receipt = sidebar.querySelector('[aria-label="事件播报"]');
     expect(receipt?.textContent).toContain(`购得${landing.name}`);
     expect(receipt?.textContent).toContain(`余银 ${formatMoney(settled.players[0].cash)}`);
-    click(q(sidebar, TESTIDS.pileBroadcast)!);
     expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1800 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
@@ -1688,9 +1693,10 @@ describe("右栏珍宝交易", () => {
     );
     expect(checkpoint.hasAttribute("data-city-reaction-target")).toBe(false);
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
-    const arrival = el.querySelector(".match-event-line");
-    expect(arrival?.textContent).toContain(`${mover.guohao} 止步${city.name}`);
-    expect(arrival?.textContent).toContain(`${owner.guohao} 打出「半路杀出」`);
+    const tradePanel = docQ(TESTIDS.treasureTrade)!;
+    expect(tradePanel.querySelector(`[aria-label="访客 ${mover.guohao}"]`)).not.toBeNull();
+    expect(tradePanel.textContent).toContain(`至${city.name}`);
+    expect(el.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
     expect(docQ(TESTIDS.treasureExploration)).toBeNull();
     click(el.querySelector(TESTIDS.city(10))!);
     expect(docQ(T.tileDetailScroll)).toBeNull();
@@ -1717,7 +1723,7 @@ describe("右栏珍宝交易", () => {
     expect(receipt?.textContent).toContain(`${mover.guohao} −${SMALL_HU_PRICE}`);
   });
 
-  it("城主提前拒售，换席后锦囊页等访客到达才揭晓拒售，双方钱货不动", async () => {
+  it("城主提前拒售，锦囊页不插入结果，切回播报等访客到达才揭晓拒售", async () => {
     const engine = seedEngine();
     const [start, , city] = unownedRoute(engine, 3);
     for (const op of [
@@ -1741,6 +1747,8 @@ describe("右栏珍宝交易", () => {
       });
     await play({ type: "rollAndMove" });
     const [guest, owner] = controller.seatView.snapshot.players;
+    expect(status()).toBeUndefined();
+    click(q(el, TESTIDS.pileBroadcast)!);
     expect(status()).toContain("交易待");
     await play({ type: "resolveTreasureOwner", action: { type: "skip" } });
     expect(status()).not.toContain("交易待");

@@ -582,12 +582,14 @@ function StrikeFacts({
   );
 }
 
-/** 短时牌面收起以后，手牌展开时也能读到最近一次实扣与归账。 */
+/** 城旁实扣跟随沙盘演出。需要占用右翼的文字回执只交给播报页。 */
 function StrikeReceipt({
   table,
   board,
   verdict,
+  broadcastVisible,
 }: {
+  broadcastVisible: boolean;
   table: PublicCardTable | null;
   board: Board;
   verdict: BroadcastNotice | null;
@@ -598,7 +600,7 @@ function StrikeReceipt({
   if (stage === "voided") {
     if (!verdict || table?.kind !== "jinnang" || table.stage !== "voided") return null;
     return (
-      <CityStrikeReceipt frame={frame}>
+      <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
         <div>{verdict.text}</div>
         <div>
           目标{strike.cityName}
@@ -614,7 +616,7 @@ function StrikeReceipt({
   if (loss === null) {
     if (stage !== "target" || confirmedFireWall(table)?.ids.length !== 0) return null;
     return (
-      <CityStrikeReceipt frame={frame}>
+      <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
         {strike.guohao} · {strike.cardId} · 目标{strike.cityName} · 无受击城
       </CityStrikeReceipt>
     );
@@ -631,7 +633,7 @@ function StrikeReceipt({
         : strike.cardId;
   const lastHit = !group && loss.takeover !== null && (stage === "taken" || stage === "paid");
   return (
-    <CityStrikeReceipt frame={frame}>
+    <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
       <div className="strike-summary">
         <span>
           {loss.sourceSeat !== null &&
@@ -662,14 +664,16 @@ function StrikeReceipt({
   );
 }
 
-/** 放到桌面的公开牌。行军和出牌结果在右栏读出。 */
+/** 放到桌面的公开牌，独立于播报页的文字记录。 */
 export function NoticeBanner({
   table,
   frame,
   snapshot,
   board,
   verdict,
+  broadcastVisible,
 }: {
+  broadcastVisible: boolean;
   table: PublicCardTable | null;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
@@ -702,7 +706,12 @@ export function NoticeBanner({
   return (
     <div className="notice-slot" data-testid={TESTIDS.noticeBanner}>
       {snapshot.pendingReaction === null && (
-        <StrikeReceipt table={table} board={board} verdict={verdict} />
+        <StrikeReceipt
+          table={table}
+          board={board}
+          verdict={verdict}
+          broadcastVisible={broadcastVisible}
+        />
       )}
       {table !== null && (table.kind !== "inspection" || table.response !== null) && (
         <PublicCardsNotice
