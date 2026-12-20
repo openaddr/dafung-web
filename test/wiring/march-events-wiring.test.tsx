@@ -1,10 +1,18 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { CITY_STRIKE, E2E_DEBUG_BRIDGE_KEY, FX, MARCH, nextFrame } from "@app/fx/timings";
+import {
+  cardImpactMs,
+  PUBLIC_CARDS,
+  CITY_STRIKE,
+  E2E_DEBUG_BRIDGE_KEY,
+  FX,
+  MARCH,
+  nextFrame,
+} from "@app/fx/timings";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -497,16 +505,31 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
   ]);
   click(TESTIDS.pileBroadcast);
   click(TESTIDS.jinnangToggle);
+  setSnapPin(false);
+  // 沙盘上下沿都排不下整张牌，亮牌需要借用右栏。
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  using _measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (this.matches(".public-card-slot")) return new DOMRect(0, 0, 60, 80);
+      return getRect.call(this);
+    },
+  );
+  const dockedCard = () => rail.querySelector(".public-card-table")?.getAttribute("aria-label");
   for (const count of [1, 2]) {
     click(TESTIDS.jinnangCard("急行令"));
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(liveBroadcast(rail)?.textContent).toBeUndefined();
+    expect(dockedCard()).toContain("急行令");
+    await time.advance(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
+    expect(dockedCard()).toBeUndefined();
+    click(TESTIDS.pileTreasures);
+    expect(dockedCard()).toBeUndefined();
     click(TESTIDS.pileBroadcast);
+    expect(dockedCard()).toContain("急行令");
     expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
     click(TESTIDS.jinnangToggle);
   }
-  setSnapPin(false);
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(liveBroadcast(rail)?.textContent).toBeUndefined();

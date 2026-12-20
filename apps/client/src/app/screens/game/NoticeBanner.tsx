@@ -286,13 +286,19 @@ function PublicCardsNotice({
   table,
   frame,
   snapshot,
+  broadcastVisible,
 }: {
+  broadcastVisible: boolean;
   table: PublicCardTable;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
 }) {
   const reducedMotion = usePrefersReducedMotion();
-  const { slot, position } = useCardPosition(table);
+  const { slot, position: placement } = useCardPosition(table);
+  // 席位牌落线后可在沙盘静留。借用右翼的旧牌只在播报保留，空框仍供换向时量位。
+  const settledSeatCard =
+    table.stage === "played" && frame?.enter === null && frame.aim !== undefined && !frame.strike;
+  const position = placement?.panel && settledSeatCard && !broadcastVisible ? null : placement;
   const queued = useFxStore(
     (state) =>
       frame === null &&
@@ -715,6 +721,7 @@ export function NoticeBanner({
       )}
       {table !== null && (table.kind !== "inspection" || table.response !== null) && (
         <PublicCardsNotice
+          broadcastVisible={broadcastVisible}
           key={
             table.kind === "jinnang" && table.rootSeq !== null
               ? `${snapshot.gameId}:${table.rootSeq}`
