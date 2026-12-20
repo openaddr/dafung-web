@@ -29,7 +29,7 @@ import {
   cityLevelReading,
 } from "@app/fx/city-settlement";
 import { CityStrikeReceipt } from "./CityStrikeReceipt";
-import { FX, PUBLIC_CARDS } from "@app/fx/timings";
+import { FX, holdReadout, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   confirmedFireWall,
   publicExploration,
@@ -297,8 +297,32 @@ function PublicCardsNotice({
   const { slot, position: placement } = useCardPosition(table);
   // 席位牌落线后可在沙盘静留。借用右翼的旧牌只在播报保留，空框仍供换向时量位。
   const settledSeatCard =
-    table.stage === "played" && frame?.enter === null && frame.aim !== undefined && !frame.strike;
-  const position = placement?.panel && settledSeatCard && !broadcastVisible ? null : placement;
+    placement !== null &&
+    table.stage === "played" &&
+    frame?.enter === null &&
+    frame.aim !== undefined &&
+    !frame.strike;
+  // 每次独立出牌按 frame.id 挂载。借位的牌先完整画出再计读牌时间，切回播报不重播。
+  const [firstRead, setFirstRead] = useState(table.stage === "played" && !broadcastVisible);
+  const borrowed = settledSeatCard && placement.panel !== null && !broadcastVisible;
+  const reading = borrowed && firstRead && !frame.aligned && !reducedMotion;
+  useLayoutEffect(() => {
+    if (!firstRead || !settledSeatCard) return;
+    if (!reading) {
+      setFirstRead(false);
+      return;
+    }
+    const timer = new AbortController();
+    const { signal } = timer;
+    async function readFace() {
+      await nextFrame(signal);
+      await holdReadout(PUBLIC_CARDS.readMs, signal);
+      if (!signal.aborted) setFirstRead(false);
+    }
+    void readFace();
+    return () => timer.abort();
+  }, [firstRead, settledSeatCard, reading]);
+  const position = borrowed && !reading ? null : placement;
   const queued = useFxStore(
     (state) =>
       frame === null &&
