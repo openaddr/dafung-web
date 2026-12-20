@@ -521,7 +521,15 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
     await time.settle();
     expect(liveBroadcast(rail)?.textContent).toBeUndefined();
     expect(dockedCard()).toContain("急行令");
-    await time.advance(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
+    // WebView 首帧迟到，落线计时已过。牌面仍应获得一次绘制和读牌时间。
+    await time.advance(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs, {
+      stalled: true,
+    });
+    expect(dockedCard()).toContain("急行令");
+    await act(nextFrame);
+    await time.advance(PUBLIC_CARDS.readMs - 1);
+    expect(dockedCard()).toContain("急行令");
+    await time.advance(1);
     expect(dockedCard()).toBeUndefined();
     click(TESTIDS.pileTreasures);
     expect(dockedCard()).toBeUndefined();
