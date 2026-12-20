@@ -1,6 +1,7 @@
 // 组件收口：右翼使用 Base UI Tabs，四签各自对应一页。
 import { Tabs } from "@base-ui/react/tabs";
 import { memo } from "react";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
@@ -9,7 +10,7 @@ export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 
 interface PileButtonsProps {
   inert: boolean;
-  player: SnapshotPlayer;
+  player: Pick<SnapshotPlayer, "treasures" | "heldSkills">;
   handCount: number;
   handReady: boolean;
   skillReady: boolean;
@@ -22,6 +23,7 @@ export const PileButtons = memo(function PileButtons({
   handReady,
   skillReady,
 }: PileButtonsProps) {
+  const touch = useButtonTouch(inert);
   const treasureCount = player.treasures.length;
   const skillCount = player.heldSkills.length;
   return (
@@ -32,6 +34,7 @@ export const PileButtons = memo(function PileButtons({
       inert={inert}
     >
       <Tabs.Tab
+        {...touch}
         value="jinnang"
         data-testid={TESTIDS.jinnangToggle}
         data-ready={handReady}
@@ -40,6 +43,7 @@ export const PileButtons = memo(function PileButtons({
         锦囊<span aria-hidden>{handCount}</span>
       </Tabs.Tab>
       <Tabs.Tab
+        {...touch}
         value="treasures"
         data-testid={TESTIDS.pileTreasures}
         aria-label={`珍宝，${treasureCount} 件`}
@@ -47,6 +51,7 @@ export const PileButtons = memo(function PileButtons({
         珍宝<span aria-hidden>{treasureCount}</span>
       </Tabs.Tab>
       <Tabs.Tab
+        {...touch}
         value="skills"
         data-testid={TESTIDS.pileSkills}
         data-ready={skillReady}
@@ -54,7 +59,7 @@ export const PileButtons = memo(function PileButtons({
       >
         技能<span aria-hidden>{skillCount}</span>
       </Tabs.Tab>
-      <Tabs.Tab value="broadcast" data-testid={TESTIDS.pileBroadcast}>
+      <Tabs.Tab {...touch} value="broadcast" data-testid={TESTIDS.pileBroadcast}>
         播报
       </Tabs.Tab>
     </Tabs.List>

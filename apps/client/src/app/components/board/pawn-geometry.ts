@@ -30,7 +30,25 @@ export function tokenSlotOffset(players: readonly SlotPlayer[], self: SlotPlayer
 export function pawnDiameter(count: number): number {
   if (count === 1) return 134;
   if (count === 2) return 104;
-  return count <= 6 ? 78 : 68;
+  if (count === 3) return 84;
+  return count <= 6 ? 80 : 72;
+}
+
+export function pawnColumns(count: number): number {
+  return count <= 3 ? count : Math.ceil(count / 2);
+}
+
+/** 两排绕单排中心展开。四列再向左让出旗杆，棋面不越过窄城格的边缘。 */
+export function pawnSlot(index: number, count: number): BoardPos {
+  if (count <= TOKEN_SLOT_OFFSETS.length) return TOKEN_SLOT_OFFSETS[index];
+  const columns = pawnColumns(count);
+  const pitch = pawnDiameter(count) + (columns === 4 ? 6 : 8);
+  const row = Math.floor(index / columns);
+  const inRow = Math.min(columns, count - row * columns);
+  return {
+    x: ((index % columns) - (inRow - 1) / 2) * pitch - (columns === 4 ? 8 : 0),
+    y: TOKEN_SLOT_OFFSETS[0].y + (count <= 3 ? 0 : (row - 0.5) * pitch),
+  };
 }
 
 export function pawnOffset(player: SlotPlayer, group: readonly string[] | undefined): BoardPos {
@@ -38,15 +56,5 @@ export function pawnOffset(player: SlotPlayer, group: readonly string[] | undefi
   if (group === undefined) throw new Error(`棋子 ${player.id} 缺少落格分组`);
   const index = group.indexOf(player.id);
   if (index < 0) throw new Error(`棋子 ${player.id} 缺少落格槽位`);
-  if (group.length <= TOKEN_SLOT_OFFSETS.length) return TOKEN_SLOT_OFFSETS[index];
-  const rows = group.length <= 3 ? 1 : 2;
-  const columns = Math.ceil(group.length / rows);
-  const pitch = pawnDiameter(group.length) + 8;
-  const row = Math.floor(index / columns);
-  const inRow = Math.min(columns, group.length - row * columns);
-  return {
-    // 四列向左收，给都城旗留出右沿。两排上缘固定，避开上排城匾与本城等级。
-    x: ((index % columns) - (inRow - 1) / 2) * pitch - (columns === 4 ? 28 : 0),
-    y: rows === 1 ? TOKEN_SLOT_OFFSETS[0].y : -184 + (row + 0.5) * pitch,
-  };
+  return pawnSlot(index, group.length);
 }

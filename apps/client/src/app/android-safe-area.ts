@@ -85,7 +85,7 @@ function projectInsets(screen: AndroidMeasurement, page: ReturnType<typeof pageV
   const left = margin("left", touch);
   const visibleBottom = margin("bottom", covered);
   const seatBottom = Math.max(bottom, visibleBottom + 28);
-  const rail = seatRailWidth(width - left - right);
+  const { rail, panel } = matchWingWidths(width - left - right);
 
   // 只在实测的单个左缺口上下停靠。横向先让出返回手势，再向席位借不足一枚按钮的宽度。
   const start = margin("left", [...bars, gestures]);
@@ -109,14 +109,27 @@ function projectInsets(screen: AndroidMeasurement, page: ReturnType<typeof pageV
     visibleBottom,
     seatBottom,
     rail,
+    panel,
     leftTools,
     toolsStart: start,
     toolsOverlap: leftTools ? overlap : 0,
   };
 }
 
-export function seatRailWidth(width: number) {
-  return Math.min(112, Math.max(82, width * 0.12));
+export function matchWingWidths(width: number) {
+  // 关中六列不足一指宽时两翼一起让宽。右翼留菜单、玩家、取消、主行动、
+  // 三道间隙和木边，四签也各有一指。查城与出牌始终沿用同一幅沙盘。
+  const scale = Math.min(1, width / (82 + 218 + 6 * 40));
+  return {
+    rail: Math.min(112, Math.max(74, 82 * scale, width * 0.12)),
+    panel: Math.min(276, Math.max(3 * 40 + 44 + 3 + 3, 218 * scale, width * 0.294)),
+  };
+}
+
+export function setMatchWingWidths({ rail, panel }: ReturnType<typeof matchWingWidths>) {
+  const style = document.documentElement.style;
+  style.setProperty("--seat-rail-width", `${rail}px`);
+  style.setProperty("--match-wing-width", `${panel}px`);
 }
 
 /** 首个可操作画面必须有原生读数。装好监听再取当前值，首次布局先后抵达都能接上。 */
@@ -132,6 +145,13 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
   let projected = 0;
   let layout: ResizeObserver | undefined;
   const sync = () => {
+    // 原生 onStart 和页面可见通知可能先后互换。隐藏时撤销旧观测，恢复时即使尺寸
+    // 没变也重读当前代，等对局在 visibilitychange 中同步提交后再交还触屏。
+    if (document.visibilityState === "hidden") {
+      layout?.disconnect();
+      previous = "";
+      return;
+    }
     const current = host.DafungSafeArea.current();
     if (current === null) return; // 首次布局尚未完成，原生端量完会发通知。
     const screen: AndroidMeasurement = JSON.parse(current);
@@ -159,24 +179,14 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
       measuredDensity = density;
       if (resized) host.DafungSafeArea.remeasure(width, height, density);
     }
-    // 旧比例会让两个轴等比失配。键盘压缩高度时不能把正在输入的焦点移走。
-    const oldScale =
-      Math.abs(missingWidth) >= 1 &&
-      Math.abs(missingHeight) >= 1 &&
-      Math.abs(viewport.width * height - viewport.height * width) < Math.max(width, height);
-    // 窗口和页面可能先后改变，两个轴不一定等比。用 WebView 自身的矩形，
-    // 键盘仅能解释纵向差额，分屏、翻向和密度变化依然要等新宽度到位。
-    const bars = [screen.status, screen.navigation, screen.caption, screen.cutout].filter(
-      (bar) => bar.visible,
-    );
-    const inset = (edge: keyof Bounds) => Math.max(0, ...bars.map((bar) => bar[edge])) / density;
-    const staleLayout =
+    // 原生已经消费系统栏，三键导航不能解释重测期间少掉的 1px。
+    // 逻辑尺寸与可视视口可能分两次更新，交接前两者都要到位。键盘只改变可视高度。
+    const staleVisual =
       screen.generation !== projected &&
-      (missingWidth <= -1 ||
-        pageTooTall ||
-        missingWidth - inset("left") - inset("right") >= 1 ||
-        missingHeight - inset("top") - Math.max(inset("bottom"), imeHeight) >= 1);
-    const aligned = validSize && sameDensity && !oldScale && !staleLayout;
+      (Math.abs(viewport.visualWidth - viewport.width) >= 1 ||
+        viewport.visualHeight - viewport.height >= 1 ||
+        viewport.height - viewport.visualHeight - imeHeight >= 1);
+    const aligned = validSize && sameDensity && !resized && !staleVisual;
     const safe = projectInsets(screen, viewport);
     const snapshot = JSON.stringify({ screen, viewport, safe, aligned });
     if (previous === snapshot) return;
@@ -194,7 +204,7 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
       style.setProperty(`--safe-${edge}`, `${safe[edge]}px`);
     style.setProperty("--visible-bottom", `${safe.visibleBottom}px`);
     style.setProperty("--seat-bottom", `${safe.seatBottom}px`);
-    style.setProperty("--seat-rail-width", `${safe.rail}px`);
+    setMatchWingWidths(safe);
     style.setProperty("--left-tools-start", `${safe.toolsStart}px`);
     style.setProperty("--left-tools-overlap", `${safe.toolsOverlap}px`);
     document.documentElement.toggleAttribute("data-left-tools", safe.leftTools);
@@ -211,6 +221,9 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
       // 此时只写了样式。等本轮布局及沙盘的 ResizeObserver 同步重排后再交给 WebView。
       layout = new host.ResizeObserver((_, observer) => {
         observer.disconnect();
+        // 换窗时视口读数可能先于 resize 事件改变。复核本次排版使用的原生和页面读数。
+        sync();
+        if (previous !== snapshot) return;
         projected = screen.generation;
         host.DafungSafeArea.projected(projected);
       });

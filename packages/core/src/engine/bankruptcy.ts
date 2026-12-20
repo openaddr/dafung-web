@@ -147,7 +147,12 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
 
 /** 破产善后清除持技，都城身份结束，锦囊手牌放入弃牌堆。
  *  PlayerBankrupt 携带债主座位，无债主时为 null。 */
-function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): void {
+function finalizeBankruptcy(
+  g: GameEngine,
+  p: Player,
+  creditor: Player | null,
+  sweptCash: number,
+): void {
   p.heldSkills = [];
   p.skipNextDraw = false;
   if (p.jinnangHand.length > 0) {
@@ -160,6 +165,7 @@ function finalizeBankruptcy(g: GameEngine, p: Player, creditor: Player | null): 
   g.dispatchMoment("PlayerBankrupt", {
     subject: g.players.indexOf(p),
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
+    amount: sweptCash,
   }); // 时机·PlayerBankrupt：破产出局善后完成
 }
 
@@ -326,7 +332,7 @@ export function declareBankruptcy(g: GameEngine): void {
   const swept = p.cash;
   const escrow = g.escrowTreasure; // 先于退宝捕获(有债主必在托管:玩家间债唯一入口=resolveTreasureOwner 挂起)
   const { properties, treasures } = seizeBankruptAssetsTraced(g, p, creditor);
-  finalizeBankruptcy(g, p, creditor);
+  finalizeBankruptcy(g, p, creditor, swept);
   returnEscrowToDeck(g);
   const cityIds = properties.map(({ propertyId }) => propertyId);
   const treasureIds = treasures.map(({ id }) => id);

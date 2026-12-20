@@ -6,6 +6,10 @@ import { Theme, Motion } from "@dafung/core/engine/theme";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(__dirname, "../apps/client/src/app/styles/tokens.css");
+const LAUNCH = resolve(
+  __dirname,
+  "../apps/client/src-tauri/gen/android/app/src/main/res/values/launch.xml",
+);
 
 const toHex = ({ r, g, b }: { r: number; g: number; b: number }) =>
   `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
@@ -56,3 +60,15 @@ lines.push(
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, lines.join("\n") + "\n", "utf8");
 console.log(`[gen:theme] ${OUT} 已生成(${lines.length - 3} 个 token)`);
+
+// 系统启动窗和 WebView 在页面样式载入前也要沿用首页底色。
+writeFileSync(
+  LAUNCH,
+  `<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 bun run gen:theme 从 Theme.bg 生成 -->
+<resources>
+    <color name="launch_background">${toHex(Theme.bg)}</color>
+</resources>
+`,
+);
+console.log(`[gen:theme] ${LAUNCH} 已生成`);

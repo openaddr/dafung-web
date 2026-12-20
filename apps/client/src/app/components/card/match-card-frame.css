@@ -57,6 +57,11 @@
   white-space: nowrap;
 }
 
+/* 顺叠处只加深后牌左侧墨边。横题始终按整张牌居中，自然遮字，抬起露全。 */
+.stacked-hand-card + .stacked-hand-card:not([data-raised]) > .match-card-frame {
+  border-inline-start-color: var(--card-ink);
+}
+
 /* 「挟天子以令诸侯」保留完整横题，字面略收窄，避免过度降低字高。 */
 .stacked-hand-card .match-card-frame-name[data-long] > span {
   font-size: calc(var(--match-card-width) * 1.16 / var(--characters));

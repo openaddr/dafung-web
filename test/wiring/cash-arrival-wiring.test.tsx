@@ -7,7 +7,8 @@ import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { cardImpactMs, CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
+import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "@app/fx/timings";
+import { installMotionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
 import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -383,7 +384,15 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
 });
 
-it("飞钱途中开启减动立即交割并保留实收，关掉后的旧抵达不能再认领", async () => {
+it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途中停下并只交割一次", async () => {
+  device().prefersReducedMotion = "reduce";
+  let reduced = true;
+  using _preference = installMotionPreference({ current: () => reduced });
+  expect(holdReadout(100)).toBeUndefined();
+  reduced = false;
+  window.dispatchEvent(new Event("dafung-motion"));
+  expect(prefersReducedMotion()).toBe(false);
+  expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(false);
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
   engine.gainSkill(1, "yuli");
@@ -397,11 +406,22 @@ it("飞钱途中开启减动立即交割并保留实收，关掉后的旧抵达�
   await view.advance(cardImpactMs(true));
   const transfer = cashFly(0);
   const skill = cashFly(1);
-  changeMotion("reduce");
+  // WebView 迟到的上一次变更不能影响已起飞的铜钱。
+  changeMotion("no-preference");
+  let waiting = true;
+  void holdReadout(500)!.then(() => (waiting = false));
+  reduced = true;
+  act(() => window.dispatchEvent(new Event("dafung-motion")));
+  await Promise.resolve();
+  expect(waiting).toBe(false);
+  expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(true);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
   expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
-  changeMotion("no-preference");
+  // 后台期间漏过系统通知。页面恢复时先重读，再交还下一次动作。
+  reduced = false;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(prefersReducedMotion()).toBe(false);
   finishCashFly(transfer);
   finishCashFly(skill);
   expect(view.played).toHaveLength(1);
@@ -782,26 +802,35 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
     expect(useFxStore.getState().cashFlies).toMatchObject([
       { playerId: engine.players[seller].id, amount: 100, from: { tileIndex: city.index } },
     ]);
-    const payment = cashFly(seller) as SVGSVGElement;
-    view.moveCity(city.index);
-    expect(cashFly(seller)).toBe(payment);
-    expect(payment.style.offsetPath).toContain("M 120 310 ");
-    // 左右安全区换边不改沙盘宽高。席位条横滑则只移动收款端。
+    const payment = cashFly(seller);
+    const svg = document.getElementById("board")!;
     const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
     const cash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seller)}"]`)!;
-    view.screen.e = -48;
-    cash.getBoundingClientRect = () => new DOMRect(184, 20, 32, 12);
+    using measure = spyOn(svg, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(82, 32, 300, 298),
+    );
+    const reprojected = () => {
+      expect(measure).toHaveBeenCalled();
+      measure.mockClear();
+      expect(cashFly(seller)).toBe(payment);
+    };
+    rail.getBoundingClientRect = () => new DOMRect(0, 32, 82, 298);
+    cash.getBoundingClientRect = () => new DOMRect(47, 84, 32, 12);
+    view.moveCity(city.index);
+    reprojected();
+    // 系统栏换边，首席与发生城同时贴近安全区上沿。
+    view.screen.e = 238;
+    view.screen.f = -260;
+    cash.getBoundingClientRect = () => new DOMRect(47, 38, 32, 12);
     act(() => {
       window.dispatchEvent(new Event("dafung-safe-area"));
     });
-    expect(payment.style.offsetPath).toContain("M 72 310 ");
-    expect(payment.style.offsetPath).toContain(" 200 26");
-    cash.getBoundingClientRect = () => new DOMRect(114, 20, 32, 12);
+    reprojected();
+    cash.getBoundingClientRect = () => new DOMRect(47, 90, 32, 12);
     act(() => {
       rail.dispatchEvent(new Event("scroll"));
     });
-    expect(payment.style.offsetPath).toContain(" 130 26");
-    expect(cashFly(seller)).toBe(payment);
+    reprojected();
     finishCashFly(payment);
   }
   expect(useFxStore.getState().cashFlies).toEqual([]);

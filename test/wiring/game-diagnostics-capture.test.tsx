@@ -13,6 +13,7 @@ import { loadArchivedGame } from "@app/gameLogArchive";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
 import { TESTIDS } from "@app/screens/game/testids";
+import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -43,6 +44,7 @@ const ROOM = {
   seatCount: 2,
   host: 0,
   mapId: "guanzhong",
+  customTarget: null,
   started: true,
   seats: [0, 1].map((seat) => ({
     seat,
@@ -409,7 +411,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   const decline = () =>
     document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.reactionDecline}"]`);
   expect(decline()?.disabled).toBe(false);
-  await checkpointGameDiagnostics(authority.gameId);
+  await act(async () => checkpointGameDiagnostics(authority.gameId));
   const client = (await loadArchivedGame(authority.gameId))?.capture?.client;
   expect(client).toMatchObject({
     turnPhase: "AwaitingReaction",
@@ -430,8 +432,8 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   act(() => {
     socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
   });
-  act(() => clickTestId(TESTIDS.reactionMute));
-  expect(decline()?.disabled).toBe(true);
+  await act(async () => clickTestId(TESTIDS.reactionMute));
+  expect(decline()).toBeNull();
   await checkpointGameDiagnostics(authority.gameId);
   const capture = (await loadArchivedGame(authority.gameId))?.capture;
   expect(capture?.client).toMatchObject({
@@ -461,7 +463,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   expect(reactionControls.filter((state, index) => state !== reactionControls[index - 1])).toEqual([
     "hidden",
     "available",
-    "locked",
+    "hidden",
   ]);
 });
 
@@ -502,10 +504,10 @@ async function openDiagnostics(gameId: string) {
 async function saveDiagnosticFile(target: string): Promise<unknown> {
   const saved = Promise.withResolvers<unknown>();
   mockIPC((command, payload) => {
-    if (command === "plugin:dialog|save") return target;
-    if (command === "plugin:fs|write_text_file") {
-      saved.resolve(JSON.parse(new TextDecoder().decode(payload as Uint8Array)) as unknown);
-      return;
+    if (command === "plugin:diagnostic-save|save") {
+      const { content } = payload as { content: string };
+      saved.resolve(JSON.parse(content) as unknown);
+      return { path: target, bytes: Buffer.byteLength(content) };
     }
     throw new Error(`未预期的原生命令 ${command}`);
   });
@@ -518,6 +520,61 @@ async function saveDiagnosticFile(target: string): Promise<unknown> {
     clearMocks();
   }
 }
+
+it("终榜归座后保留本局诊断，等待保存确认，区分取消与失败并允许重试", async () => {
+  const game = startAuthority();
+  while (game.phase === "Setup") {
+    expect(game.pickCapital(game.currentSetupPlayerIndex, game.offeredCapitals[0]).ok).toBe(true);
+  }
+  setCash(game, 1, MAP.targetNetWorth + 1);
+  armPhase(game, { activeIndex: 1, turnPhase: "EndTurn" });
+  game.endTurn();
+  const { controller, sockets } = await join();
+  sockets[0]!.receive(snapshotOf(game));
+  mountGame();
+  act(() => clickTestId(SCROLL_TESTIDS.victoryStatistics));
+  await act(async () => clickTestId(SCROLL_TESTIDS.statisticsDiagnostic));
+  await act(async () => loadArchivedGame(game.gameId));
+  act(() => {
+    sockets[0]!.disconnect();
+    controller.reconnect();
+    sockets[1]!.open();
+    sockets[1]!.receive(snapshotOf(game));
+  });
+
+  const dialog = document.querySelector(`[data-testid="${GAME_DIAG_TID.dialog}"]`)!;
+  const button = dialog.querySelector<HTMLButtonElement>(`[data-testid="${GAME_DIAG_TID.save}"]`)!;
+  for (const failure of [false, true]) {
+    const requested = Promise.withResolvers<void>();
+    const saving = Promise.withResolvers<null>();
+    mockIPC(() => {
+      requested.resolve();
+      return saving.promise;
+    });
+    try {
+      await act(async () => {
+        button.click();
+        await requested.promise;
+      });
+      expect(button.disabled).toBe(true);
+      expect(dialog.textContent).not.toContain("已保存");
+      await act(async () => {
+        if (failure) saving.reject({ message: "写入失败，空间不足" });
+        else saving.resolve(null);
+      });
+      expect(button.disabled).toBe(false);
+      expect(dialog.textContent).toContain(failure ? "空间不足" : "已取消保存");
+    } finally {
+      clearMocks();
+    }
+  }
+  const target = "content://diagnostics/final.json";
+  expect(await saveDiagnosticFile(target)).toMatchObject({
+    gameId: game.gameId,
+    statistics: snapshotOf(game).statistics,
+  });
+  expect(dialog.textContent).toContain(target);
+});
 
 it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   const authority = startAuthority();
@@ -591,11 +648,18 @@ it("未决提交遇到连接错误，导出的诊断隐去当前授权及迟到�
       new ErrorEvent("error", { message: `旧连接 connectionToken=${previous}` }),
     );
   });
+  // 连接失败时须先从遮罩归座，才可打开设置中的对局诊断。
+  act(() => {
+    clickTestId(TESTIDS.connectionRetry);
+    sockets[1]!.open();
+    sockets[1]!.receive(snapshotOf(authority));
+  });
   await openDiagnostics(authority.gameId);
   const text = JSON.stringify(await saveDiagnosticFile("content://diagnostics/connection.json"));
   expect(text).toContain("连接失败");
   expect(text).toContain("旧连接");
   expect(text.includes(socket.connectionToken)).toBe(false);
+  expect(text.includes(sockets[1]!.connectionToken)).toBe(false);
   expect(text.includes(previous)).toBe(false);
 });
 

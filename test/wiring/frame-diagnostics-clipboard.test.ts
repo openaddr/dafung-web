@@ -12,9 +12,25 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { seatSummary } from "./seat-summary";
 
 const file = "content://diagnostics/old-game.json";
-const writeNative = mock((cmd: string, _payload?: unknown) =>
-  cmd === "plugin:dialog|save" ? file : undefined,
-);
+const writeNative = mock((cmd: string, payload?: unknown) => {
+  if (cmd === "plugin:clipboard-manager|write_text") return;
+  if (cmd !== "plugin:diagnostic-save|save") throw new Error(`未预期的原生命令 ${cmd}`);
+  return {
+    path: file,
+    bytes: new TextEncoder().encode((payload as { content: string }).content).length,
+  };
+});
+
+async function saveBundle(gameId: string) {
+  const { saved } = await exportDiagnostics(gameId);
+  const { fileName, content } = writeNative.mock.calls.at(-1)![1] as {
+    fileName: string;
+    content: string;
+  };
+  expect(fileName).toContain(gameId);
+  expect(saved).toEqual({ path: file, bytes: Buffer.byteLength(content) });
+  return JSON.parse(content);
+}
 const indexedDb = new IDBFactory();
 let originalIndexedDb: PropertyDescriptor | undefined;
 
@@ -65,10 +81,7 @@ test("旧局只有对局日志时，APK 仍可通过原生命令复制所选局�
   expect(text).not.toMatch(/new-game|另一局的日志/u);
   expect(writeWeb).not.toHaveBeenCalled();
 
-  expect(await exportDiagnostics("old-game")).toEqual({ path: file });
-  const write = writeNative.mock.calls.find(([cmd]) => cmd === "plugin:fs|write_text_file");
-  if (write === undefined) throw new Error("未写入诊断文件");
-  const bundle = JSON.parse(new TextDecoder().decode(write[1] as Uint8Array));
+  const bundle = await saveBundle("old-game");
   expect(bundle).toMatchObject({
     gameId: "old-game",
     statistics: null,
@@ -108,12 +121,7 @@ test("保存诊断时直接交付终局行统计", async () => {
   const { gameId, log, statistics } = seatSummary(game, 0);
   expect(statistics?.seats[1].city).toMatchObject({ blocked: 3, taken: 0 });
   await archiveGameLog({ gameId, mode: "online", mapId: "guanzhong" }, log, Date.now());
-  expect(await exportDiagnostics(gameId)).toEqual({ path: file });
-  const write = writeNative.mock.calls
-    .filter(([cmd]) => cmd === "plugin:fs|write_text_file")
-    .at(-1);
-  if (write === undefined) throw new Error("未写入诊断文件");
-  const bundle = JSON.parse(new TextDecoder().decode(write[1] as Uint8Array));
+  const bundle = await saveBundle(gameId);
   expect(bundle.statistics).toEqual(statistics);
   expect(bundle.missing.statistics).toBeUndefined();
 });

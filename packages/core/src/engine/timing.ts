@@ -81,7 +81,7 @@ export type GameMoment =
   /** 失去银子：商市下跌、交涉付款、都城攻陷等被动减少银两。subject = 失银者。 */
   | "CashLost"
   // ── 破产与终局结算 ──
-  /** 诸侯破产善后完成。subject = 破产者。 */
+  /** 破产善后完成。subject = 破产者，ctx.amount = 实际移交的余银。 */
   | "PlayerBankrupt"
   /** 有债主时，破产扫账统一派发一次。subject 与 ctx.creditorSeat 均为债主。
    *  ctx.treasureCount = 收到的珍宝件数。 */

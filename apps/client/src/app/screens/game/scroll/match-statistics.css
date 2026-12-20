@@ -128,13 +128,18 @@
 
 .match-statistics-chart-row {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  /* 国号与读数留定宽，同值等长，换指标时不让位数改变整列的刻度。 */
+  grid-template-columns: 2.75em minmax(0, 1fr) 6ch;
   align-items: center;
   gap: 7px;
   inline-size: 100%;
   padding-inline: 7px;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.match-statistics-value {
+  text-align: end;
 }
 
 .match-statistics-seal {
@@ -167,8 +172,8 @@
   transform-origin: left;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .match-statistics-track > span {
+:where(html:not([data-reduced-motion])) {
+  .match-statistics-chart .match-statistics-track > span {
     transition: transform var(--dur-fast) var(--ease-out);
   }
 

@@ -6,7 +6,7 @@ import { CAPITAL_DRAW } from "@app/fx/timings";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba, Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
 import { CityLevelsButton } from "./CityLevelsDialog";
@@ -32,7 +32,7 @@ export function CapitalPickPanel({
   onCandidate,
   onDecisionVisibilityChange,
 }: CapitalPickPanelProps) {
-  const { drawing, activeSeat, decision, draftOrder, draftIndex } = opening;
+  const { drawing, activeSeat, decision, draftOrder, draftIndex, founding } = opening;
   const actor = seatBoard.seats[activeSeat];
   const option = decision?.view.selectedOption ?? null;
   const confirm = useTapOrLongPress({ onTap: decision?.onConfirm });
@@ -43,7 +43,7 @@ export function CapitalPickPanel({
 
   return (
     <section className="capital-pick-panel" aria-label="选择都城" hidden={hidden}>
-      <div className="capital-pick-opening">
+      <div className="capital-pick-opening" data-peek-scroll="">
         <ol
           className="capital-pick-order"
           aria-label="选都顺序"
@@ -57,39 +57,32 @@ export function CapitalPickPanel({
         >
           {draftOrder.map((seat, index) => {
             const { colorIndex, guohao } = seatBoard.seats[seat];
-            const seal = (
-              <span className="capital-pick-seal" data-long={guohao.length > 1 || undefined}>
-                {guohao}
-              </span>
-            );
+            const { fill, ink } = playerSealPaint(colorIndex);
             return (
               <li
                 key={seat}
                 aria-current={index === draftIndex ? "step" : undefined}
-                data-complete={index < draftIndex || undefined}
+                data-complete={index < draftIndex || founding?.seat === seat || undefined}
                 style={
                   {
-                    "--capital-seat": rgba(playerColor(colorIndex)),
-                    "--capital-seat-text": rgba(playerSealText(colorIndex)),
+                    "--capital-seat": rgba(fill),
+                    "--capital-seat-text": rgba(ink),
                     "--capital-draw-delay": `${index * CAPITAL_DRAW.stepMs}ms`,
                   } as CSSProperties
                 }
               >
-                {drawing ? (
-                  <span className="capital-pick-slip">
-                    <span className="capital-pick-back" aria-hidden="true" />
-                    <span className="capital-pick-face">{seal}</span>
-                  </span>
-                ) : (
-                  seal
-                )}
+                <span className="capital-pick-seal" data-long={guohao.length > 1 || undefined}>
+                  {guohao}
+                </span>
+                {drawing && <span className="capital-pick-back" aria-hidden="true" />}
               </li>
             );
           })}
         </ol>
         <div className="capital-candidates" role="group" aria-label="候选都城">
           {candidates.map((tile, index) => {
-            const name = seatBoard.cities[tile].tile.name;
+            const city = seatBoard.cities[tile];
+            const name = city.tile.name;
             const selected = option?.tileIndex === tile;
             const action = decision === null ? "查看" : selected ? "取消选择" : "选择";
             return (
@@ -97,7 +90,7 @@ export function CapitalPickPanel({
                 key={tile}
                 type="button"
                 data-testid={TESTIDS.capitalCandidate(tile)}
-                aria-label={`${action}第${index + 1}座候选城${name}`}
+                aria-label={`${action}第${index + 1}座候选城${name}，${Theme.cityTierNames[city.property.tier]}`}
                 aria-pressed={decision === null ? undefined : selected}
                 disabled={decision !== null && !decision.interactive}
                 onClick={() => onCandidate(tile)}
@@ -108,22 +101,29 @@ export function CapitalPickPanel({
             );
           })}
         </div>
+        {option !== null ? (
+          <CapitalPreview
+            city={seatBoard.cities[option.tileIndex]}
+            option={option}
+            cash={actor.cash}
+          />
+        ) : founding !== null ? (
+          <p className="capital-pick-hint" role="status">
+            {seatBoard.seats[founding.seat].guohao} 定都{" "}
+            {seatBoard.cities[founding.seal.tileIndex].tile.name}
+            <br />
+            建城费 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
+          </p>
+        ) : (
+          <p className="capital-pick-hint" role="status">
+            {decision === null
+              ? `等待${actor.guohao}选择都城`
+              : decision.interactive
+                ? "请选择候选城池"
+                : "正在确认建城…"}
+          </p>
+        )}
       </div>
-      {option !== null ? (
-        <CapitalPreview
-          city={seatBoard.cities[option.tileIndex]}
-          option={option}
-          cash={actor.cash}
-        />
-      ) : (
-        <p className="capital-pick-hint" role="status">
-          {decision === null
-            ? `等待${actor.guohao}选择都城`
-            : decision.interactive
-              ? "请选择候选城池"
-              : "正在确认建城…"}
-        </p>
-      )}
       {decision !== null && (
         <div className="capital-pick-controls">
           <CityLevelsButton
@@ -158,7 +158,7 @@ function CapitalPreview({
   const balance = cash - option.cost;
   const rows = cityLevelsOf(city.property);
   return (
-    <>
+    <div className="capital-pick-preview">
       <dl className="capital-pick-costs" aria-live="polite" aria-atomic="true">
         <div>
           <dt>
@@ -207,6 +207,6 @@ function CapitalPreview({
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }

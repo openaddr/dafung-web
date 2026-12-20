@@ -1,19 +1,18 @@
 /* 手册竖笺与锦囊详情。宣纸画材和竖笺基座见 card-face.css。 */
 @import "./card-face.css";
 
-/* 手册竖笺以字号为基准，成品为 120×160。 */
+/* 手册竖笺常态 120×160。放大文字时由笺头和笺脚撑高。 */
 .jinnang-card {
   font-size: 8px;
-  padding: 1em;
+  padding: 0.75em 1em;
 }
 
 /* ── 笺头：族色界格线与牌名。长牌名降档，超出预留宽度时折行。 ── */
 .jinnang-card .tou {
   display: flex;
   align-items: stretch;
-  gap: 0.7em;
+  gap: 0.5em;
   min-height: 3.4em;
-  margin-right: 3.8em; /* 让位右上标签章 */
 }
 .jinnang-card .jie {
   flex: 0 0 0.32em;
@@ -22,7 +21,7 @@
   border-radius: 0.16em;
 }
 .jinnang-card .ming {
-  font-family: var(--font-title);
+  font-family: var(--font-wenkai);
   font-size: 2em;
   line-height: 1.15;
   letter-spacing: 0.06em;
@@ -36,23 +35,17 @@
   letter-spacing: 0.04em;
 }
 
-/* 朱砂标签章在右上竖排。次枚缩小后压住首枚下缘，给画心留出空间。 */
+/* 单章、双章都按实际印文占位，长题名只在左栏折行。 */
 .jinnang-card .zhang {
-  --zhang-n: 1;
-  position: absolute;
-  top: calc(0.9em - (var(--zhang-n) - 1) * 0.3em); /* 多章整列微上提让出下挂位 */
-  right: 0.9em;
+  flex: none;
+  margin-inline-start: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.5em;
-  z-index: 2;
+  gap: 2px;
 }
-.jinnang-card .zhang .seal + .seal {
-  /* 次枚缩档:章盒 2.3em×次枚字基(1.22em)≈22px@8基(首枚 27.6px);margin-top
-     的 em 随次枚字基解析(-1.5em≈-14.6px@8基),与 gap 合成压叠 = 印章簇 */
-  font-size: 1.22em;
-  margin-top: calc((var(--zhang-n) - 1) * -1.5em);
-  transform: rotate(-4deg); /* 反向微旋:双章错落(首枚 2.5deg) */
+.jinnang-card .seal:not(:only-child) {
+  min-width: 1.6em;
+  height: 1.6em;
 }
 .jinnang-card .seal,
 .jinnang-detail .seal {
@@ -80,7 +73,7 @@
 .jinnang-card .yang {
   position: relative;
   flex: 1;
-  margin: 0.9em 0;
+  margin: 0.5em 0;
   border: 0.16em solid color-mix(in srgb, var(--color-lacquer-gold) 62%, transparent);
   border-radius: 0.5em;
   background:
@@ -104,7 +97,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  min-height: 4.5em; /* 4.5em(#556):为笺脚 1.32em 字级让位(原 6em) */
+  min-height: 4.5em;
 }
 .jinnang-card .yang > canvas,
 .jinnang-detail .dt-art > canvas {
@@ -123,14 +116,24 @@
 
 /* 笺脚最多展示两行效果正文。 */
 .jinnang-card .jiao {
-  font-size: 1.32em;
-  line-height: 1.62;
+  font: 1.375em / 1.4 var(--font-wenkai);
   color: var(--card-ink); /* 纸上墨字(可读性红线:#511 文字恒在纸底) */
   font-variant-numeric: tabular-nums;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.jinnang-card .jinnang-copies {
+  align-self: flex-end;
+  margin-top: 2px;
+  padding-inline: 0.35em;
+  border-radius: 2px;
+  background: var(--card-xin);
+  color: var(--card-ink-dim);
+  font: 1.375em / 1.35 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 笺头界格线使用首个标签的族色，与 JINNANG_FAMILY 对应。 */
@@ -154,22 +157,27 @@
 .jinnang-detail {
   width: 560px;
   max-width: 100%;
+  margin-inline: auto;
   box-sizing: border-box;
   background: linear-gradient(180deg, var(--color-paper-hi), var(--color-paper-lo));
   border: 1px solid color-mix(in srgb, var(--color-lacquer-gold) 30%, transparent);
   border-radius: 6px;
-  padding: 22px 24px;
+  padding: 16px 24px 20px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
   color: var(--color-paper);
   font-family: var(--font-wenkai);
 }
+.jinnang-detail .dt-ming,
+.jinnang-detail-sheet > .game-dialog-title-row > [data-slot="dialog-title"] {
+  font: 24px / 1.4 var(--font-wenkai);
+}
 .jinnang-detail .dt-ming {
-  font-family: var(--font-title);
-  font-size: 26px;
+  padding-block-start: 6px;
   margin-bottom: 6px;
 }
 .jinnang-detail .dt-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   margin-bottom: 14px;
@@ -192,6 +200,7 @@
   grid-template-columns: min(36%, 180px) minmax(0, 1fr);
   align-items: start;
   gap: 16px;
+  overflow-wrap: anywhere;
 }
 .jinnang-detail .dt-body:has(> .match-card-frame) {
   grid-template-columns: auto minmax(0, 1fr);

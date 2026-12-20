@@ -131,6 +131,7 @@ export function projectBoard(
   const desired = nameSize / (CITY_PLAQUE.nameFontSize * unit);
   const widthWithEdge = (CITY_PLAQUE.width + 5) * desired * TILE_SCALE;
   const readoutBottom = plaqueBottom(desired) * TILE_SCALE;
+  const gap = 4 / scale;
   const targets = centers.map((center) => {
     let width = Math.max(BOARD_TOUCH_SIZE / scale, 130 * TILE_SCALE, widthWithEdge);
     const screenY = viewport.y + center.y * scale;
@@ -144,8 +145,8 @@ export function projectBoard(
       if (other === center) continue;
       const x = Math.abs(center.x - other.x),
         y = Math.abs(center.y - other.y);
-      if (x >= y) width = Math.min(width, x - 1 / scale);
-      else height = Math.min(height, y - 1 / scale);
+      if (x >= y) width = Math.min(width, x - gap);
+      else height = Math.min(height, y - gap);
     }
     return { x: center.x - width / 2, y: center.y - height / 2, width, height };
   });

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 bun run gen:theme 从 Theme.bg 生成 -->
+<resources>
+    <color name="launch_background">#1f1a13</color>
+</resources>

@@ -1,6 +1,6 @@
 // 媒体查询 hook(M-1 窄屏布局基础设施):matchMedia + change 监听,
 // 视口跨越断点时驱动重渲染(本项目纯 CSR,无 SSR 顾虑)。
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** 任意媒体查询是否命中;query 变更时重挂监听,卸载时移除(cleanup 齐全)。 */
 function useMediaQuery(query: string): boolean {
@@ -32,9 +32,58 @@ const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px)"
 /** 矮横屏档:见 SHORT_LANDSCAPE_QUERY。 */
 export const useIsShortLandscape = () => useMediaQuery(SHORT_LANDSCAPE_QUERY);
 
-/** 演出开始、途中和 React 组件共用系统偏好。无界面的表现测试没有媒体查询。 */
+declare global {
+  interface Window {
+    readonly DafungMotion: { current(media: boolean): boolean };
+  }
+}
+
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+type MotionPreference = EventTarget & { readonly matches: boolean };
+let preference: MotionPreference | null = null;
+
+/** 整个页面共用同一份读数，换局、重连和重挂组件都不重置。 */
+export function installMotionPreference(android: Window["DafungMotion"] | null) {
+  const media = window.matchMedia(REDUCED_MOTION);
+  const motion = Object.assign(new EventTarget(), { matches: false });
+  const sync = () => {
+    // WebView 可能从冷启起一直报告相同值。安卓每次都以原生读数为准。
+    const reduced = android === null ? media.matches : android.current(media.matches);
+    document.documentElement.toggleAttribute("data-reduced-motion", reduced);
+    if (motion.matches === reduced) return;
+    motion.matches = reduced;
+    motion.dispatchEvent(new Event("change"));
+  };
+  // WebView 的可见事件可能先于 Activity 的恢复通知。先于对局监听安装，首个新动作即生效。
+  const resume = () => {
+    if (!document.hidden) sync();
+  };
+  media.addEventListener("change", sync);
+  if (android !== null) window.addEventListener("dafung-motion", sync);
+  document.addEventListener("visibilitychange", resume);
+  preference = motion;
+  sync();
+  return {
+    [Symbol.dispose]() {
+      media.removeEventListener("change", sync);
+      if (android !== null) window.removeEventListener("dafung-motion", sync);
+      document.removeEventListener("visibilitychange", resume);
+      document.documentElement.removeAttribute("data-reduced-motion");
+      preference = null;
+    },
+  };
+}
+
+/** 无界面的表现测试没有媒体查询，独立挂载组件时直接读宿主媒体查询。 */
 export const motionPreference = () =>
-  typeof window === "undefined" ? null : window.matchMedia(REDUCED_MOTION);
+  typeof window === "undefined" ? null : (preference ?? window.matchMedia(REDUCED_MOTION));
 export const prefersReducedMotion = () => motionPreference()?.matches === true;
-export const usePrefersReducedMotion = () => useMediaQuery(REDUCED_MOTION);
+
+function subscribeMotion(notify: () => void) {
+  const motion = motionPreference()!;
+  motion.addEventListener("change", notify);
+  return () => motion.removeEventListener("change", notify);
+}
+
+export const usePrefersReducedMotion = () =>
+  useSyncExternalStore(subscribeMotion, prefersReducedMotion);

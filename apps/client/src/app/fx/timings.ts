@@ -56,6 +56,9 @@ const S = (() => {
 // 合成在 scStage:两通道语义正交(整局时间轴缩放 vs 应急速播),除法天然同向可组合。
 let catchupScale = 1;
 
+/** 行军帧诊与本次路程定时取同一追帧倍率。 */
+export const getCatchupScale = (): number => catchupScale;
+
 /** 设置追帧运行时速度倍率(唯一生产调用口 = SnapshotEffects 判档路径):非法值当场炸
  *  (零兜底)——倍率是确定事实,静默夹取会掩盖判档 bug;<1 = 减速,与「追帧」相反,同炸。 */
 export const setCatchupScale = (scale: number): void => {
@@ -187,6 +190,10 @@ export const MARCH = {
   },
   get maxSegMs() {
     return scStage(460);
+  },
+  /** 常速行军遇长停时一帧最多推进的毫秒数。短路还受半格时长约束。 */
+  get maxFrameMs() {
+    return scStage(100);
   },
   /** 像素/秒:距离 ÷ speed = 段时长(旧实现 dist / 720,单位 px/s) */
   speed: 720,
@@ -378,10 +385,10 @@ export const CEREMONY = {
 } as const;
 
 /** 只等演出。首触交还或取消会话时，同拍释放队列，不等下一格或下一帧。 */
-function waitForPlayback(
+export function waitForPlayback(
   schedule: (finish: () => void) => () => void,
   signal?: AbortSignal,
-  motion?: MediaQueryList | null,
+  motion?: EventTarget | null,
 ): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {

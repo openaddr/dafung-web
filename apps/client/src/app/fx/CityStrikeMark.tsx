@@ -184,6 +184,7 @@ export function CityStrikeMark({
         key={takeover || retained ? "owner" : "change"}
         className="fx-city-delta"
         data-aligned={still || undefined}
+        data-fire={loss.origin === "fireWall" || loss.origin === "burning" || undefined}
         data-strike-tile={strike.tileIndex}
         data-vacating={stage === "vacated" || undefined}
         style={style}

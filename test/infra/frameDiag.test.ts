@@ -1,6 +1,6 @@
 // 帧诊（ADR-0047）。直接推进平台时钟与帧回调，验证取用的诊断证据。
 import { describe, it, expect } from "bun:test";
-import { startFrameDiag, summarizeDeltas, splitLoaf } from "@app/frameDiag";
+import { recordFrameWork, startFrameDiag, summarizeDeltas, splitLoaf } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
 
 describe("frameDiag 窗口摘要", () => {
@@ -14,32 +14,49 @@ describe("frameDiag 窗口摘要", () => {
     expect(summarizeDeltas([16.66, 16.7, 16.68]).p50).toBeCloseTo(16.68, 1);
   });
 
-  it("空窗:全零不炸(停采瞬间清窗的边界)", () => {
-    const s = summarizeDeltas([]);
-    expect(s.frames).toBe(0);
-    expect(s.p50).toBe(0);
-    expect(s.max).toBe(0);
+  it("空窗没有帧距样本，分位与极值缺失", () => {
+    expect(summarizeDeltas([])).toEqual({ frames: 0, p50: null, p95: null, max: null });
   });
 });
 
 describe("frameDiag LoAF 拆分", () => {
-  it("script 段求和 + style/layout = renderStart 与样式起点的差", () => {
+  it("按 WebView 的样式布局起点读到帧末，并区分脚本中的强制布局与主动暂停", () => {
     const r = splitLoaf({
+      startTime: 1000,
       duration: 120,
-      renderStart: 90,
-      styleAndRenderStart: 60,
-      scripts: [{ duration: 40 }, { duration: 25.5 }],
+      styleAndLayoutStart: 1090,
+      scripts: [
+        { startTime: 1000, duration: 25.5 },
+        {
+          startTime: 1030,
+          duration: 40,
+          invokerType: "event-listener",
+          sourceFunctionName: "receive",
+          sourceCharPosition: 13,
+          forcedStyleAndLayoutDuration: 6,
+          pauseDuration: 4,
+        },
+      ],
     });
     expect(r.durMs).toBe(120);
     expect(r.scriptMs).toBeCloseTo(65.5, 1);
     expect(r.styleLayoutMs).toBeCloseTo(30, 1);
+    expect(r.longestScript).toMatchObject({
+      startTime: 1030,
+      duration: 40,
+      invokerType: "event-listener",
+      sourceFunctionName: "receive",
+      sourceCharPosition: 13,
+      forcedStyleAndLayoutDuration: 6,
+      pauseDuration: 4,
+    });
   });
 
-  it("字段缺失(老 WebView 形态):拆分落 0 不负值", () => {
-    const r = splitLoaf({ duration: 80 });
+  it("无渲染和低精度时间导致的起点倒挂都不计入布局耗时", () => {
+    const r = splitLoaf({ startTime: 100, duration: 80, styleAndLayoutStart: 0 });
     expect(r.scriptMs).toBe(0);
     expect(r.styleLayoutMs).toBe(0);
-    const neg = splitLoaf({ duration: 10, renderStart: 5, styleAndRenderStart: 9 });
+    const neg = splitLoaf({ startTime: 100, duration: 10, styleAndLayoutStart: 110.2 });
     expect(neg.styleLayoutMs).toBe(0); // 起点倒挂夹到 0
   });
 });
@@ -111,7 +128,7 @@ function withFrameHost(run: (host: FrameHost) => void, entryTypes: string[] = []
   });
   let diag: ReturnType<typeof startFrameDiag> | undefined;
   try {
-    diag = startFrameDiag();
+    diag = startFrameDiag("game");
     run({
       diag,
       frame(at) {
@@ -188,6 +205,9 @@ it("后台封窗，首帧等待单列，连同迟到的后台观测均从前台�
       frame(120);
       frame(140);
       advance(215);
+      recordFrameWork("game", "fold", 155);
+      recordFrameWork("game", "fold", 210);
+      recordFrameWork("previous", "archive", 100);
       observe("longtask", { startTime: 155, duration: 60 }, true);
       advance(230);
       observe("long-animation-frame", { startTime: 165, duration: 65 }, true);
@@ -197,11 +217,13 @@ it("后台封窗，首帧等待单列，连同迟到的后台观测均从前台�
       ]);
 
       advance(2000);
+      recordFrameWork("game", "archive", 1600);
       observe("longtask", { startTime: 1000, duration: 100 });
       tick(7000);
       expect(diag.collect().windows).toHaveLength(1);
       visibility(8050, "visible");
       advance(8100);
+      recordFrameWork("game", "archive", 8070);
       observe("long-animation-frame", { startTime: 7970, duration: 125 });
       observe("longtask", { startTime: 7980, duration: 110 });
       advance(8290);
@@ -210,7 +232,12 @@ it("后台封窗，首帧等待单列，连同迟到的后台观测均从前台�
       frame(8460);
       advance(8480);
 
-      expect(diag.stop()).toMatchObject({
+      const dump = diag.stop();
+      expect(dump.windows.map((w) => w.longestWork)).toEqual([
+        { fold: { startTime: 155, duration: 60 } },
+        { archive: { startTime: 8070, duration: 30 } },
+      ]);
+      expect(dump).toMatchObject({
         timeOrigin: 1760000000000,
         initialVisibility: "visible",
         loafSupported: true,
@@ -263,6 +290,7 @@ it("缓冲淘汰仍能查到省略数和最重卡顿发生时的演出", () => {
       const dump = diag.stop();
       expect(dump).toMatchObject({
         worstJank: { t: 316, deltaMs: 200, ctx: { marching: fx.marching.size + 1 } },
+        worstWindow: { max: 200, omittedFrames: 81, jankCount: 81, jankMs: 5000 },
         omitted: { windows: 7, jank: 1, slowFrames: 1, visibility: 2 },
       });
       expect(dump.windows).toHaveLength(60);
@@ -274,4 +302,57 @@ it("缓冲淘汰仍能查到省略数和最重卡顿发生时的演出", () => {
     },
     ["long-animation-frame"],
   );
+});
+
+it("长局保留首个有效前台窗和最长帧距所在窗，临时取用不提前封窗", () => {
+  withFrameHost(({ diag, frame, tick, visibility }) => {
+    visibility(110, "hidden");
+    expect(diag.collect()).toMatchObject({
+      firstWindow: null,
+      worstWindow: null,
+      windows: [{ frames: 0, jankCount: null, jankMs: null }],
+    });
+    visibility(500, "visible");
+    frame(516);
+    frame(566);
+    tick(570);
+    frame(576);
+    frame(766);
+    expect(diag.collect().worstWindow).toMatchObject({ t1: 766, frames: 2, max: 190 });
+    frame(846);
+    tick(850);
+    for (let i = 1; i <= 60; i++) {
+      frame(846 + i * 16);
+      tick(850 + i * 16);
+    }
+    const dump = diag.stop();
+    expect(dump.windows).toHaveLength(60);
+    expect(dump.windows[0].t0).toBe(850);
+    expect(dump).toMatchObject({
+      omitted: { windows: 3 },
+      firstWindow: {
+        t0: 500,
+        t1: 570,
+        visibility: "visible",
+        frames: 1,
+        max: 50,
+        jankCount: 0,
+        jankMs: 0,
+      },
+      worstWindow: {
+        t0: 570,
+        t1: 850,
+        visibility: "visible",
+        frames: 3,
+        p50: 80,
+        p95: 190,
+        max: 190,
+        jankCount: 2,
+        jankMs: 270,
+        omittedFrames: 0,
+        ctx: { marching: 0 },
+      },
+      worstJank: { t: 766, deltaMs: 190 },
+    });
+  });
 });

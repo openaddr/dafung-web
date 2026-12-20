@@ -1,5 +1,5 @@
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { loadArchivedGame } from "./gameLogArchive";
 import type { ArchivedGame } from "./game-diagnostic-record";
 import { formatGameDiagnosticSummary } from "./game-diagnostic-summary";
@@ -16,13 +16,25 @@ function buildDiagBundle(
       ? null
       : ((JSON.parse(final.detail) as { statistics?: MatchStatistics }).statistics ?? null);
   const missing: Partial<
-    Record<"mapId" | "appVersion" | "capture" | "log" | "perf" | "timeline" | "statistics", string>
+    Record<
+      | "mapId"
+      | "appVersion"
+      | "capture"
+      | "log"
+      | "perf"
+      | "frameWindows"
+      | "timeline"
+      | "statistics",
+      string
+    >
   > = {};
   if (mapId === null) missing.mapId = "该局未记录地图。";
   if (appVersion === null) missing.appVersion = "该局未记录版本。";
   if (capture === null) missing.capture = "该局未采集客户端现场与运行环境。";
   if (log === null) missing.log = "本机未保存该局的对局日志。";
   if (capture?.perf == null) missing.perf = "本机未保存该局的帧诊。";
+  else if (capture.perf.firstWindow === undefined || capture.perf.worstWindow === undefined)
+    missing.frameWindows = "旧归档未单存帧窗，首窗、最慢窗未验。";
   if (timeline === null) missing.timeline = "该局未采集客户端时间线。";
   if (statistics === null) missing.statistics = "该局未归档对局统计。";
   return {
@@ -82,10 +94,8 @@ export async function copyDiagnosticSummary(gameId: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
-/** Tauri 的系统对话框可返回 content URI；取消返回 null。 */
-export async function exportDiagnostics(
-  gameId: string,
-): Promise<{ path: string; captureWarning?: string } | null> {
+/** 仅系统选择器取消返回 null。原生端关闭输出流并校验文件后才回传位置和字节数。 */
+export async function exportDiagnostics(gameId: string) {
   let captureWarning: string | undefined;
   try {
     await checkpointGameDiagnostics(gameId);
@@ -95,18 +105,13 @@ export async function exportDiagnostics(
   const record = await requireArchivedGame(gameId, captureWarning);
   const version = record.appVersion === null ? "" : `-v${record.appVersion}`;
   const fileName = `dafung-diag-${gameId}${version}.json`;
-  const [{ save }, { writeTextFile }] = await Promise.all([
-    import("@tauri-apps/plugin-dialog"),
-    import("@tauri-apps/plugin-fs"),
-  ]);
-  const path = await save({
-    defaultPath: fileName,
-    filters: [{ name: "JSON", extensions: ["json"] }],
-  });
-  if (path === null) {
-    if (captureWarning !== undefined) throw new Error(captureWarning);
-    return null;
-  }
-  await writeTextFile(path, JSON.stringify(buildDiagBundle(record, captureWarning), null, 2));
-  return captureWarning === undefined ? { path } : { path, captureWarning };
+  const content = JSON.stringify(buildDiagBundle(record, captureWarning));
+  const saved = await invoke<{ path: string; bytes: number } | null>(
+    "plugin:diagnostic-save|save",
+    {
+      fileName,
+      content,
+    },
+  );
+  return { saved, captureWarning };
 }

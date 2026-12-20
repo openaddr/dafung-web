@@ -2,6 +2,7 @@
 import { Button } from "@base-ui/react/button";
 import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
+import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
 import { Slider } from "@app/components/ui/slider";
 import { Switch } from "@app/components/ui/switch";
 import { ManualModal } from "@app/screens/manual/ManualModal";
@@ -31,27 +32,50 @@ interface SettingsDialogProps {
   onCaptureDiagnostic?: (gameId: string) => Promise<void>;
 }
 
+// 滑杆捕获的抬手也可能在落点产生 click。操作行只接受本行有效按抬和无障碍激活。
+function SettingsAction({ children, leave, ...props }: Button.Props & { leave?: boolean }) {
+  const touch = useDialogButtonTouch();
+  return (
+    <Button
+      {...touch}
+      {...props}
+      className={`settings-row settings-control settings-action${leave ? " settings-leave" : ""}`}
+    >
+      {children}
+      <Sym
+        name="expand"
+        size={13}
+        className={leave ? "rotate-[-90deg]" : "rotate-[-90deg] text-gold"}
+      />
+    </Button>
+  );
+}
+
 function SettingsSwitchRow({
   label,
   testid,
   checked,
   disabled,
+  decisionPoint,
   onCheckedChange,
 }: {
   label: string;
   testid: string;
   checked: boolean;
   disabled?: boolean;
+  decisionPoint?: string;
   onCheckedChange: (checked: boolean) => void;
 }) {
   const controlId = useId();
   const labelId = `${controlId}-label`;
+  const touch = useDialogButtonTouch(disabled ? null : (decisionPoint ?? checked));
   return (
     <div className="settings-row settings-control settings-switch">
-      <label id={labelId} htmlFor={controlId}>
+      <label {...touch} id={labelId} htmlFor={controlId} aria-disabled={disabled}>
         {label}
       </label>
       <Switch
+        {...touch}
         id={controlId}
         aria-labelledby={labelId}
         className="z-1"
@@ -101,16 +125,14 @@ export const SettingsDialog = memo(function SettingsDialog({
           <DialogTitle className="settings-panel-title">对局设置</DialogTitle>
         </header>
         <div className="settings-options" data-peek-scroll>
-          <Button
+          <SettingsAction
             data-testid={TESTIDS.settingsOverview}
-            className="settings-row settings-control settings-action"
             aria-haspopup="dialog"
             onClick={onOpenOverview}
           >
             玩家详情
             <span className="settings-summary">目标身价 {formatMoney(targetNetWorth)}</span>
-            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
-          </Button>
+          </SettingsAction>
           {audio && (
             <SettingsSwitchRow
               label="音效"
@@ -146,38 +168,26 @@ export const SettingsDialog = memo(function SettingsDialog({
               testid={TESTIDS.settingsAutopilot}
               checked={autopilot.on}
               disabled={!canChangeAutopilot}
+              decisionPoint={autopilot.decisionPoint}
               onCheckedChange={(next) => controller.setAutoPilot(next, autopilot.decisionPoint)}
             />
           )}
-          <Button
+          <SettingsAction
             data-testid={TESTIDS.settingsJinnangPiles}
-            className="settings-row settings-control settings-action"
             aria-haspopup="dialog"
             onClick={onOpenJinnangPiles}
           >
             牌库与弃牌
-            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
-          </Button>
-          <Button
-            data-testid={TESTIDS.settingsWarReport}
-            className="settings-row settings-control settings-action"
-            onClick={onOpenWarReport}
-          >
+          </SettingsAction>
+          <SettingsAction data-testid={TESTIDS.settingsWarReport} onClick={onOpenWarReport}>
             战报
-            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
-          </Button>
-          <Button
-            data-testid={TESTIDS.settingsManual}
-            className="settings-row settings-control settings-action"
-            onClick={() => setManualOpen(true)}
-          >
+          </SettingsAction>
+          <SettingsAction data-testid={TESTIDS.settingsManual} onClick={() => setManualOpen(true)}>
             手册
-            <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
-          </Button>
+          </SettingsAction>
           {gameId !== undefined && onCaptureDiagnostic !== undefined && (
-            <Button
+            <SettingsAction
               data-testid={TESTIDS.settingsDiagnostic}
-              className="settings-row settings-control settings-action"
               onClick={() => {
                 // 从点击拍发起一次采集，诊断面板等它完成再读摘要。
                 const captureError = Promise.resolve()
@@ -190,17 +200,11 @@ export const SettingsDialog = memo(function SettingsDialog({
               }}
             >
               对局诊断
-              <Sym name="expand" size={13} className="rotate-[-90deg] text-gold" />
-            </Button>
+            </SettingsAction>
           )}
-          <Button
-            data-testid={TESTIDS.settingsHome}
-            className="settings-row settings-control settings-action settings-leave"
-            onClick={onGoHome}
-          >
+          <SettingsAction data-testid={TESTIDS.settingsHome} onClick={onGoHome} leave>
             回到主页
-            <Sym name="expand" size={13} className="rotate-[-90deg]" />
-          </Button>
+          </SettingsAction>
           <div className="settings-row settings-version">
             <span>版本</span>
             <span>{VERSION}</span>

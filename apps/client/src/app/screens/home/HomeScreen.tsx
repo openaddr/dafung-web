@@ -1,10 +1,9 @@
 // 组件收口:模式、地图、手册、试听、诊断与更新入口沿用 Base UI Button。
 import { Button } from "@base-ui/react/button";
 import { isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import { getMapSource } from "@app/map-sources";
-import { startWarmup } from "@app/warmup";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
 import { ManualModal } from "@app/screens/manual/ManualModal";
 import { MapSelectPanel } from "@app/screens/setup/MapSelectPanel";
@@ -49,10 +48,6 @@ export function HomeScreen({
   const [manualOpen, setManualOpen] = useState(false);
   const isShortLandscape = useIsShortLandscape();
   const mapName = useMapName(mapSource, selectedMapId);
-
-  useEffect(() => {
-    startWarmup();
-  }, []);
 
   const pickMap = (mapId: string) => {
     setPickedMap(mapId);

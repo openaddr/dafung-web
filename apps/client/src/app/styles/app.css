@@ -189,10 +189,32 @@ body {
   outline-offset: 2px;
 }
 
-/* 避免安卓长按控件时弹出选字拖柄。子项文字随控件禁选，正文与输入框保留原生选择。 */
-:where(button, [role="button"], [role="radio"], [role="switch"], .settings-switch > label) {
+/* 安卓长按牌签时，旁边的字也不能唤起选区。只给输入和可复制的正文开放选字。 */
+:where(
+  body,
+  button,
+  [role="tab"],
+  [role="button"],
+  [role="radio"],
+  [role="switch"],
+  .settings-switch > label
+) {
   -webkit-user-select: none;
   user-select: none;
+}
+:where(
+  input,
+  textarea,
+  [contenteditable="true"],
+  .war-list,
+  .broadcast-detail,
+  .match-card-reading,
+  .dt-text,
+  .skill-card-details-copy > p,
+  [role="alert"]
+) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* 独立 scale 保留控件原有的位移。带手势判定的按钮在主指滑出时即撤下反馈。 */
@@ -205,16 +227,16 @@ button:not(:disabled):where(:active:not([data-tap-target]), [data-pressing]) {
   scale: 0.98;
 }
 
-/* 减动时伪元素也立即到位，清掉错拍延时。真实倒计时由响应窗按权威截止更新。 */
-@media (prefers-reduced-motion: reduce) {
+/* 减动时直接关闭过渡。全局设正时长会激活默认的 transition-property: all，
+   让棋盘和实扣文字逐层过渡继承的 visibility。具名动画保留一次 animationend。 */
+:where(html[data-reduced-motion]) {
   *,
   *::before,
   *::after {
     animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-delay: 0ms !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 

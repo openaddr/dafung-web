@@ -181,7 +181,12 @@ function confirmAction(
     if (!isActiveSkill(skill)) throw new Error(`出牌选项【${skill.name}】不是主动技`);
     return "selectTargets";
   }
-  return JINNANG_TARGET_SELECTIONS[jinnangCardOf(selected.id).targetDomain] === null
+  return jinnangCardAction(selected.id);
+}
+
+/** 指下预览和松手后的草选使用同一张牌的目标规则。 */
+export function jinnangCardAction(cardId: string) {
+  return JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain] === null
     ? "playCard"
     : "selectTargets";
 }

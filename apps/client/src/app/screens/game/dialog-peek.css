@@ -18,15 +18,17 @@
 .game-dialog-title-row {
   display: flex;
   min-width: 0;
-  flex: none;
   align-items: center;
   gap: 8px;
+}
+
+.game-dialog-title-row > [data-slot="dialog-title"] {
+  flex: none;
 }
 
 .game-dialog-accessory {
   display: inline-flex;
   min-width: 0;
-  flex: none;
 }
 
 .game-dialog-accessory:empty {
@@ -44,9 +46,16 @@
 }
 
 .jinnang-detail-sheet > .game-dialog-title-row,
-.city-quick-dialog > .game-dialog-title-row {
+.city-quick-dialog > .game-dialog-title-row,
+.banner-shell > .game-dialog-title-row {
   position: relative;
   z-index: 3;
+  flex: none;
+  padding-inline-end: var(--touch-dialog-control);
+}
+
+[data-peek-available] > .game-dialog-title-row {
+  flex: none;
   padding-inline-end: calc(2 * var(--touch-dialog-control));
 }
 
@@ -54,7 +63,9 @@
   display: none;
 }
 
-.banner-heading:has(.game-dialog-accessory) {
+.banner-heading:has(.game-dialog-accessory),
+.banner-shell > .game-dialog-title-row,
+.zl-head:has(.game-dialog-accessory) {
   flex-wrap: wrap;
 }
 
@@ -85,7 +96,7 @@
   padding-inline-end: calc(2 * var(--touch-dialog-control));
 }
 
-.banner-shell[data-peek-available] > [data-slot="dialog-title"] {
+.banner-shell[data-peek-available] .contents > [data-slot="dialog-title"] {
   min-height: var(--touch-dialog-control);
   align-content: center;
   padding-inline: var(--touch-dialog-control);

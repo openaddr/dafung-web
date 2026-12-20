@@ -6,7 +6,7 @@ import type {
   PindianReactionView,
   ReactionView,
 } from "@dafung/core/engine/reaction-window";
-import type { GameSnapshot } from "@app/store/gameStore";
+import { reactionScopeOf, useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import type {
   SeatIntent,
   SeatIntentResult,
@@ -14,7 +14,11 @@ import type {
 } from "@dafung/core/protocol/seat-interaction";
 import type { GameDiagnosticDecisions } from "@app/game-diagnostic-record";
 import { getAudio } from "@app/fx/audio";
+import { useFxStore } from "@app/fx/fxStore";
+import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
 import { useLayoutEffect, useState } from "react";
+import { marchBonusText } from "./MarchPanel";
+import { explorationGap } from "./TreasureExploration";
 
 export function pindianAnnouncement(
   { preview, userSeat }: PindianReactionView,
@@ -23,11 +27,12 @@ export function pindianAnnouncement(
   const actor = seatLabel(userSeat);
   if (preview.kind === "treasure") {
     const { name, level } = preview.treasure;
+    const { roll } = preview.rolls[0];
     return {
       actor,
       subject: "探宝",
       text: `${actor} 探宝`,
-      range: `「${name}」${level} 级 · 原骰 ${preview.rolls[0].roll} 点`,
+      range: `「${name}」${level} 级\n原骰 ${roll} 点 · ${explorationGap(level, roll)}`,
     };
   }
   const subject = "决胜拼点";
@@ -59,22 +64,41 @@ function jinnangRange(
   return `目标城 ${tile.name} · 城主 ${owner.guohao}`;
 }
 
-function reactionAnnouncement(view: ReactionView, board: SeatBoard) {
+/** 查阅题头只报当前牌指向谁。火烧指向火源，识破指向被拆牌的出牌席。 */
+function entryTarget({ targets, counter }: JinnangReactionView, board: SeatBoard) {
+  if (counter !== undefined) {
+    const last = counter.previous.at(-1);
+    return board.seats[last === undefined ? counter.rootUserSeat : last.seat].guohao;
+  }
+  const { ids } = targets;
+  if (targets.kind === "seat")
+    return ids.length === 1 ? board.seats[ids[0]].guohao : `其余${ids.length}席`;
+  const index = targets.fireWall === undefined ? ids[0] : targets.fireWall.sourceTileIndex;
+  return board.cities[index].tile.name;
+}
+
+function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: MarchRoll["bonuses"]) {
   const seatLabel = (seat: number) => board.seats[seat].guohao;
   if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
   const user = seatLabel(view.userSeat);
   if (view.kind === "march") {
     const city = board.cities[view.tileIndex].tile.name;
+    const { die, totalSteps, path } = view;
+    const bonus = bonuses
+      ? marchBonusText(bonuses)
+      : totalSteps > die
+        ? `+${totalSteps - die}`
+        : "";
     return {
       actor: user,
       subject: `途经${city}`,
-      text: `${user} 途经${city}`,
-      range: `城主 ${seatLabel(view.ownerSeat)} · 原骰 ${view.die} 点`,
+      text: `${user} 途经${city} · 城主 ${seatLabel(view.ownerSeat)}`,
+      range: `原骰 ${die} 点${bonus && ` ${bonus}`} · ${path.traversed.length}/${totalSteps}`,
     };
   }
   const announcement = {
     actor: user,
-    subject: view.cardId,
+    subject: `${view.cardId}→${entryTarget(view, board)}`,
     text: `${user} 用「${view.cardId}」`,
   };
   const range = jinnangRange(view, board, seatLabel);
@@ -86,11 +110,11 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard) {
   const relation =
     last === undefined
       ? `将${verdict}${root}的「${rootCardId}」`
-      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」 · 若生效，${verdict} ${root} 的「${rootCardId}」`;
+      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」\n若生效，${verdict} ${root} 的「${rootCardId}」`;
   return {
     ...announcement,
-    // 响应窗首屏始终从原计的对象读起，后续识破只追加本环指向和待定结果。
-    range: `${range}\n${relation}`,
+    // 先读本环拆谁与可能的结果，再列原计影响的城池或席位。
+    range: `${relation}\n${range}`,
   };
 }
 
@@ -131,7 +155,21 @@ export function useReactionPlay(
     if (!awaitingReceipt) setSubmitted(null);
   }, [awaitingReceipt]);
 
-  const play = reactionPlay(seatView, board, act, pending, () => {
+  // 应答始终取当前窗的实走路径。仅同一次行军、同一暂驻城可以补上来源名。
+  const { pendingReaction, turnNumber } = seatView.snapshot;
+  const bonuses = useFxStore(({ marchReadout }) => {
+    const view = pendingReaction?.view;
+    return view?.kind === "march" &&
+      marchReadout?.stage === "inspection" &&
+      sameMarchArrival(marchReadout, {
+        seat: view.userSeat,
+        turn: turnNumber,
+        tileIndex: view.tileIndex,
+      })
+      ? marchReadout.bonuses
+      : undefined;
+  });
+  const play = reactionPlay(seatView, board, act, pending, bonuses, () => {
     if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
       setSubmitted(decisionPoint);
   });
@@ -139,29 +177,36 @@ export function useReactionPlay(
 }
 
 function reactionPlay(
-  { snapshot, seat, autopilotOn, reaction: choices }: SeatInteractionView<GameSnapshot>,
+  seatView: SeatInteractionView<GameSnapshot>,
   board: SeatBoard,
   act: (intent: SeatIntent) => SeatIntentResult,
   pending: boolean,
+  bonuses: MarchRoll["bonuses"],
   onSubmit: () => void,
 ) {
-  const seq = choices?.asked ? choices.seq : null;
-  // 已答仍是同一权威窗。提醒的身份跟窗号走，可操作范围另看是否已答。
-  const identity = seq !== null ? JSON.stringify([snapshot.gameId, seat, seq]) : null;
-  const scope = choices != null && !choices.answered && !autopilotOn ? identity : null;
-  if (seq === null || scope === null || choices === null || (choices.muted && !pending))
-    return { identity, scope, window: null };
+  const { snapshot, reaction: choices } = seatView;
+  const { identity, scope } = reactionScopeOf(seatView);
+  if (scope === null || choices === null) return { identity, scope, window: null };
+  const { seq } = choices;
   const { pendingReaction } = snapshot;
   if (pendingReaction === null) throw new Error(`响应窗 ${seq} 缺少公告`);
   const { view: reaction } = pendingReaction;
   const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
-  const notice = reactionAnnouncement(reaction, board);
-  const canAnswer = () => canRespond && !pending && performance.now() < deadlineAt;
+  const notice = reactionAnnouncement(reaction, board, bonuses);
+  const locked = !canRespond || pending;
   const submit = (type: "confirm" | "pass" | "muteReactions") => {
-    if (!canAnswer()) return;
-    if (act({ type }).status === "submitted") {
+    if (locked) return;
+    // 长帧后可能先派发松手，截止计时器尚未锁住按钮。
+    if (performance.now() >= deadlineAt) {
+      useGameStore.getState().pushHint("应答已截止，本次未提交");
+      return;
+    }
+    const result = act({ type });
+    if (result.status === "unavailable") {
+      useGameStore.getState().pushHint(`应答未提交，${result.reason}`);
+    } else if (result.status === "submitted") {
       getAudio().stop("reaction", "fade");
       onSubmit();
     }
@@ -179,13 +224,13 @@ function reactionPlay(
         seq,
         selection: selectedCard,
         onSelect(handIndex: number) {
-          if (!canAnswer()) return;
+          if (locked || performance.now() >= deadlineAt) return;
           act({ type: "selectCard", handIndex });
         },
       },
       action: {
         confirmEnabled: canConfirm,
-        locked: !canRespond || pending,
+        locked,
         pending,
         onConfirm: () => submit("confirm"),
         onDecline: () => submit("pass"),

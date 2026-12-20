@@ -36,18 +36,23 @@
 }
 
 .reaction-entry {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  min-width: 0;
+  width: 154px;
   min-height: var(--touch-target);
   max-width: 100%;
   align-items: center;
-  gap: 6px;
-  padding-inline: 8px;
+  gap: 2px 6px;
+  padding: 2px 6px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 5px;
   background: var(--color-panel-hi);
   box-shadow: var(--ink-shadow-sm);
   color: var(--color-paper);
   font: 13px / 1.15 var(--font-wenkai);
+  text-align: start;
   touch-action: manipulation;
 }
 
@@ -64,33 +69,27 @@
   border-color: var(--color-danger);
 }
 
-.reaction-entry .reaction-countdown-track {
-  display: none;
+.reaction-entry .reaction-countdown {
+  gap: 4px;
 }
 
-.reaction-entry-actor {
+.reaction-entry-action {
   color: var(--color-gold-bright);
+  font-family: var(--font-brush);
 }
 
 .reaction-entry-subject {
-  white-space: nowrap;
+  grid-column: 1 / -1;
+  text-wrap: balance;
 }
 
 .match-heading .reaction-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
-  gap: 2px 4px;
-  min-width: 0;
+  flex: 1;
   min-height: var(--touch-primary);
   margin-inline-start: auto;
-  padding-inline: 5px;
+  padding-inline: 3px;
 }
 
 .match-heading .reaction-entry-subject {
-  grid-area: 2 / 1;
-}
-
-.match-heading .reaction-entry .reaction-countdown {
-  grid-area: 1 / 2 / 3;
+  font-size: 12px;
 }

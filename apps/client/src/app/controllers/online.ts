@@ -39,7 +39,7 @@ export type { RoomJoinReply };
 
 interface GameLogPrefix {
   identity: GameArchiveIdentity;
-  missing: boolean;
+  failure: { message: string; retry: () => void } | null;
 }
 
 interface ReceivedMessage<T extends ServerMsg = ServerMsg> {
@@ -69,6 +69,9 @@ export class OnlineController extends GameController {
   private reconnectId: string | null = null;
   /** 战报与归档共用座位副本中的公开日志前缀。 */
   private gameLog: GameLogPrefix | null = null;
+  get publicLogFailure() {
+    return this.gameLog === null ? null : this.gameLog.failure;
+  }
   seat = -1;
   protected override get mySeat(): number {
     return this.seat;
@@ -229,6 +232,7 @@ export class OnlineController extends GameController {
       host: r.host,
       started: r.started,
       mapId: r.mapId,
+      customTarget: r.customTarget,
       seats: r.seats,
     });
   }
@@ -270,7 +274,7 @@ export class OnlineController extends GameController {
       this.#connectionToken = null;
       this.mapLoad = null;
       if (s === "open") {
-        this.fx.resetEventFace();
+        this.fx.resetEventFace(this.seatSnapshot === null ? "reset" : "reconnect");
       } else {
         this.suspendSession();
       }
@@ -350,11 +354,7 @@ export class OnlineController extends GameController {
       return;
     }
     if (msg.type === "submissionResult") {
-      if (!this.outbox.acknowledge(msg)) return;
-      this.observeCommandResult(msg, receivedAtMonotonic);
-      if (msg.outcome === "rejected") useGameStore.getState().pushHint(msg.reason);
-      this.syncPending();
-      this.sync();
+      this.acceptSubmissionResult(msg, receivedAtMonotonic);
       return;
     }
     const load = this.mapLoad;
@@ -400,8 +400,8 @@ export class OnlineController extends GameController {
       this.disconnectedMarch = null;
       const retries = recovering ? this.outbox.unacknowledged : [];
       this.syncPending();
-      this.completeCalibration(recovering);
       this.anchorGameLog(msg, receivedAt, receivedAtMonotonic);
+      this.completeCalibration(recovering);
       if (retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
         for (const retry of retries) this.sock.send(retry);
@@ -463,7 +463,7 @@ export class OnlineController extends GameController {
     const identity: GameArchiveIdentity = { gameId: msg.gameId, mode: "online", mapId: msg.mapId };
     this.gameLog = {
       identity,
-      missing: false,
+      failure: null,
     };
     this.observeAuthorityLog({
       gameId: msg.gameId,
@@ -487,13 +487,21 @@ export class OnlineController extends GameController {
       this.reportLogError("收到未校准或非本局的日志增量");
       return;
     }
-    if (prefix.missing) return;
+    if (prefix.failure !== null) return;
     let added: ReturnType<typeof appendSeatReplicaLog>;
     try {
       added = appendSeatReplicaLog(replica, msg);
     } catch (error) {
-      prefix.missing = true;
-      this.reportLogError((error as Error).message);
+      const message = error instanceof Error ? error.message : String(error);
+      this.reportLogError(message);
+      // 日志断档不阻断本席操作。播报与战报共用一次原座校准，旧页重试不能重拨新连接。
+      prefix.failure = {
+        message: "公开日志断档，重试将重新连接本席",
+        retry: () => {
+          if (this.gameLog === prefix && this.sessionReady) this.connect();
+        },
+      };
+      this.sync();
       return;
     }
     if (added === null) return;
@@ -542,7 +550,7 @@ export class OnlineController extends GameController {
     if (this.mapLoad !== load) return;
     this.mapLoad = null;
     // 换图收回旧几何上的在途演出，保持事件到达序连续。
-    abandonAllMarches();
+    abandonAllMarches("reset");
     this.fx.voidQueuedForBoardSwap();
     this.loadedMapId = mapId;
     this.map = map;

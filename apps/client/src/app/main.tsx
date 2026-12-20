@@ -3,36 +3,73 @@ import { StrictMode } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
-import { installAndroidSafeArea, seatRailWidth } from "./android-safe-area";
+import { installAndroidSafeArea, matchWingWidths, setMatchWingWidths } from "./android-safe-area";
+import { installMotionPreference } from "./hooks/use-media-query";
 import { CITY_ART_URLS } from "./components/board/city-art";
 import { App } from "./App";
 import { installDebugHooks } from "./controllers/registry";
 import { loadInstalledExtensionPackages } from "./extensions/loader";
+import { prepareManualCover } from "./warmup";
 import "./styles/app.css";
 // 纯 opacity 演出原语(fx-fade-in/out、fx-breathe)单源,全屏共用一次导入
 import "./styles/motion.css";
 
 // 纸纹已覆盖全窗。沙盘和左右翼可将材质铺到屏边，正文和触区仍按安全矩形布置。
 const rootStyle = document.documentElement.style;
+const homeArt = document.querySelector<HTMLImageElement>("#home-art")!;
+rootStyle.setProperty("--home-art", `url("${homeArt.src}")`);
 rootStyle.setProperty("--match-board-art", `url("${CITY_ART_URLS.terrain}")`);
 rootStyle.setProperty("--match-table-art", `url("${CITY_ART_URLS.table}")`);
 
-if (isTauri()) {
-  await installAndroidSafeArea(window);
-} else {
+async function prepareViewport() {
+  installMotionPreference(isTauri() ? window.DafungMotion : null);
+  if (isTauri()) {
+    await installAndroidSafeArea(window);
+    return;
+  }
   // 开发页沿用环境安全区，左右翼与 APK 共用同一宽度规则。
-  const sizeRail = () =>
-    rootStyle.setProperty("--seat-rail-width", `${seatRailWidth(window.innerWidth)}px`);
-  sizeRail();
-  window.addEventListener("resize", sizeRail);
+  const sizeWings = () => setMatchWingWidths(matchWingWidths(window.innerWidth));
+  sizeWings();
+  window.addEventListener("resize", sizeWings);
 }
 
-// window.__dafung 单次辅助调试桥。
-installDebugHooks();
+async function prepareHomeFonts() {
+  const link = document.querySelector<HTMLLinkElement>("#font-faces")!;
+  if (!link.sheet) throw new Error("无法加载离线字体声明");
+  // 只请求首页题字和操作用字命中的分片，避免整条字族栈都进入启动队列。
+  const style = getComputedStyle(document.documentElement);
+  async function load(token: string, text: string) {
+    const family = style.getPropertyValue(token).split(",")[0].trim();
+    if (!family) throw new Error(`缺少首页字族 ${token}`);
+    const faces = await document.fonts.load("20px " + family, text);
+    if (!faces.length) throw new Error(`首页字族未登记 ${family}`);
+  }
+  await Promise.all([
+    load("--font-title", "群雄逐鹿"),
+    load("--font-brush", "魏蜀吴单机模式联机手册选择地图音效试听对局诊断检查更新"),
+  ]);
+}
 
-// 扩展包装载(#378,ADR-0022):先于首帧——单机/联机同一路径,任何引擎构造前
-// 全场技能池在开局前即包含已启用的扩展;零包环境为空表,行为与无扩展完全一致。
-await loadInstalledExtensionPackages();
+// 扩展注册（ADR-0022）、安全区与字画互相独立。地图与对局资源不阻塞首页。
+void prepareManualCover().catch((error: unknown) => {
+  console.warn("手册首图预热失败", error);
+});
+try {
+  await Promise.all([
+    prepareViewport(),
+    loadInstalledExtensionPackages(),
+    prepareHomeFonts(),
+    homeArt.decode(),
+  ]);
+  performance.measure("df.home.prepare", { start: 0 });
+} catch (error) {
+  const status = document.getElementById("launch")!;
+  status.setAttribute("role", "alert");
+  status.textContent = "启动失败。" + (error instanceof Error ? error.message : String(error));
+  throw error;
+}
+
+installDebugHooks();
 
 const rootEl = document.getElementById("app");
 if (!rootEl) throw new Error("#app 根元素缺失");

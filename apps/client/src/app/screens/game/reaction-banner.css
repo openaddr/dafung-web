@@ -16,6 +16,35 @@
   flex: none;
 }
 
+.reaction-reading {
+  display: contents;
+}
+
+/* 剩余空间留上次结论。新窗的说明、牌架和底部操作不随旧牌进退移动。 */
+.counter-receipt {
+  min-block-size: 0;
+  max-block-size: 3.25lh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-block-start: 1px solid var(--hairline);
+  color: var(--color-paper-dim);
+  font: 12px/15px var(--font-wenkai);
+}
+
+.counter-receipt > :first-child {
+  color: var(--color-paper);
+}
+
+.reaction-reading > .counter-receipt {
+  order: 3;
+  margin-block-start: auto;
+}
+
+.match-panel > .counter-receipt {
+  margin-inline: 8px;
+}
+
 .reaction-request {
   display: grid;
   block-size: var(--public-card-panel-height);
@@ -52,11 +81,6 @@
 
 .reaction-minimize:disabled {
   opacity: 0.5;
-}
-
-.reaction-response > .match-card-reading {
-  flex: none;
-  margin-block-start: 4px;
 }
 
 .reaction-action-bar {

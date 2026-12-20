@@ -67,3 +67,12 @@ it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链让到
   board.cities.set(5, { left: 364, top: 244, width: 50, height: 68 });
   expect(publicCardPlacement(shot, stack, board)?.edge).toBe("top");
 });
+
+it("上下沿仅剩非目标城匾时，原牌就留在右翼，不能等识破入叠再让位", () => {
+  const crowded = new Map(cities);
+  crowded.set(1, { left: 72, top: 56, width: 55, height: 57 });
+  crowded.set(2, { left: 312, top: 56, width: 55, height: 57 });
+  crowded.set(3, { left: 312, top: 311, width: 55, height: 57 });
+  const stack = { width: publicCardStack(table, 1).width * 54, height: 84 };
+  expect(publicCardPlacement(table, stack, { bounds, cities: crowded, occupied: [] })).toBeNull();
+});

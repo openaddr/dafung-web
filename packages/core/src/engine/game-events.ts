@@ -145,6 +145,8 @@ export interface CapitalHaltBody {
 /** 选都建城(开局三段式落子:建都即获城 Lv.1,扣建城费)。 */
 export interface CapitalSelectedBody {
   kind: "capitalSelected";
+  /** 本席已公开的候选顺序。合批时拍尾的候选可能已经属于另一席。 */
+  offeredCapitals: number[];
   tileIndex: number;
   propertyId: string;
   cost: number;
@@ -348,6 +350,8 @@ export interface SkillGainedBody {
 export interface PlayerBankruptBody {
   kind: "playerBankrupt";
   creditorSeat: number | null;
+  /** 破产前实际扫走的余银，含零。仅作退场回执，余额已由 bankruptcySwept 交接。 */
+  sweptCash: number;
 }
 /** 被动技击发(#384):时机技能经 scope/冷却/条件过滤后效果落账成功的瞬间;
  *  seat=技属主,技参数(步数/金额等)由技表 skills.ts 按 skillId 现查,不入事件。 */
@@ -701,6 +705,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
   PlayerBankrupt: (_g, ctx) => ({
     kind: "playerBankrupt",
     creditorSeat: requireMomentField(ctx.creditorSeat, "PlayerBankrupt.creditorSeat"),
+    sweptCash: requireMomentField(ctx.amount, "PlayerBankrupt.amount"),
   }),
   JinnangAnnounced: (_g, ctx) => ({
     kind: "jinnangAnnounced",

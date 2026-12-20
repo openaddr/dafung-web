@@ -10,9 +10,141 @@
   font: 13px / 1.4 var(--font-wenkai);
 }
 
+/* 选牌前后共用同一内宽。滚动条只占牌文自己的空间，牌架和倒计时留在原位。 */
+.match-panel-content:has(> .reaction-response)::-webkit-scrollbar {
+  width: 0;
+}
+
+.reaction-reading > .match-card-reading {
+  order: 1;
+  flex: 1 1 0;
+  min-block-size: 1lh;
+  margin-block: 0;
+  padding-block: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+}
+
+/* 双排和分组的尾页都保留说明。三个操作并排，倒计时通常独占上行。 */
+.reaction-response:has(.stacked-hand-cards:is([data-split], [data-grouped])) .match-card-reading {
+  font-size: 12px;
+  line-height: 14px;
+}
+
+@container match-panel (width >= 215px) {
+  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+    .reaction-action-bar {
+    grid-template-columns: 1fr 1fr;
+    gap: 1px 4px;
+    padding-block-start: 0;
+  }
+
+  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+    .reaction-timing-row {
+    display: contents;
+  }
+
+  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+    .reaction-action-bar
+    :is(.reaction-countdown, [role="status"], [role="alert"]) {
+    grid-column: 1 / -1;
+  }
+
+  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+    .reaction-action-buttons {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* 右翼还要摆整叠时，倒计时和三个操作同排，给本环拆牌关系让出一行。 */
+  .match-panel:has(.match-panel-cards [data-chain]):has(
+      .reaction-response :is([data-split], [data-grouped])
+    )
+    .reaction-action-bar {
+    grid-template-columns: minmax(0, 1fr) 52px 90px;
+  }
+
+  .match-panel:has(.match-panel-cards [data-chain])
+    .reaction-action-bar
+    .reaction-timing-row
+    .reaction-countdown {
+    grid-column: auto;
+    gap: 2px;
+  }
+
+  .match-panel:has(.match-panel-cards [data-chain]):has(
+      .reaction-response :is([data-split], [data-grouped])
+    )
+    .reaction-mute {
+    padding-inline: 1px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+}
+
+/* 167px 的窄栏扣两边各 2px、两道 1px 间距、40px 免询和 90px 出牌区，
+   读秒独占 31px。数字、秒和时间条上下排，不借用按钮触区。 */
+@container match-panel (width < 215px) {
+  .match-panel-footer:has(.reaction-timing-row) {
+    padding-inline: 2px;
+
+    .reaction-action-bar {
+      grid-template-columns: minmax(0, 1fr) var(--touch-target) calc(2 * var(--touch-primary) + 2px);
+      gap: 1px;
+      padding-block-start: 0;
+    }
+
+    .reaction-timing-row {
+      display: contents;
+    }
+
+    .reaction-action-bar > :is([role="status"], [role="alert"]) {
+      grid-column: 1 / -1;
+    }
+
+    .reaction-action-buttons {
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+    }
+
+    .reaction-mute {
+      padding-inline: 1px;
+      white-space: normal;
+      text-wrap: balance;
+    }
+
+    .reaction-countdown {
+      gap: 2px;
+      flex-direction: column-reverse;
+      justify-content: center;
+    }
+
+    .reaction-countdown-time {
+      text-align: center;
+      line-height: 1.1;
+    }
+
+    .reaction-countdown-time > span {
+      display: block;
+    }
+
+    .reaction-countdown-track {
+      flex: none;
+      inline-size: 100%;
+    }
+  }
+}
+
 .jinnang-detail-sheet .jinnang-detail-scroll {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* 限时应答入口出现时，题头接替正文内的吸顶牌名。两者都给首行留净区。 */
+.jinnang-detail-sheet > .game-dialog-title-row {
+  flex-wrap: wrap;
+  min-height: var(--touch-dialog-control);
 }
 
 .jinnang-detail-sheet .dt-ming {

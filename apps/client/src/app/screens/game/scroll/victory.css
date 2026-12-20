@@ -15,10 +15,10 @@
 
 .victory-fireworks {
   position: absolute;
-  inset: 0;
+  /* 粒子只在城楼背后绽放，避开下沿城名、国号与账目。 */
+  inset: 0 0 27px;
   overflow: hidden;
   pointer-events: none;
-  z-index: 1;
 }
 
 /* ── 烟花粒子:沿 --dx/--dy 飞散并消隐(对照旧 firework-burst)。
@@ -89,6 +89,7 @@
   color: var(--color-paper);
 }
 .victory-body {
+  container: victory / size;
   display: grid;
   grid-template-columns: minmax(0, 1.21fr) minmax(0, 0.91fr);
   gap: 16px;
@@ -151,13 +152,15 @@
   box-shadow: var(--ink-shadow-sm);
   font-size: 24px;
 }
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .victory-body[data-celebrating] .victory-stamp-seal {
     animation: victory-stamp-in var(--dur-fast) var(--ease-out-back)
       calc(var(--dur-reveal) - var(--dur-fast)) backwards;
   }
 }
 .victory-art {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: end;
@@ -168,6 +171,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .victory-capital {
+  z-index: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   place-items: center;
@@ -195,9 +199,10 @@ p.victory-capital {
   color: var(--victory-paper-ink);
 }
 .victory-skills {
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  align-content: end;
+  align-content: safe end;
   gap: 4px 6px;
   max-block-size: 100%;
   overflow-y: auto;
@@ -210,6 +215,7 @@ p.victory-capital {
   padding: 2px 5px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
+  background: var(--victory-paper);
   font-family: var(--font-wenkai);
   font-size: 13px;
   line-height: 1.35;
@@ -238,12 +244,26 @@ p.victory-capital {
 .victory-balance span {
   font-size: clamp(17px, 2.7vw, 22px);
 }
+.victory-facts > span {
+  flex-basis: 100%;
+  max-block-size: 2lh;
+  overflow-y: auto;
+}
+.victory-facts .duel-receipts {
+  --duel-line: calc(1lh + 7px);
+  max-block-size: calc(3 * var(--duel-line));
+  scroll-snap-type: y mandatory;
+}
+.victory-facts .duel-receipts li {
+  min-block-size: var(--duel-line);
+  scroll-snap-align: start;
+}
 .victory-standings {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: 3px;
   min-height: 0;
-  padding: 10px 11px 8px;
+  padding: 5px 9px;
   border: 1px solid color-mix(in srgb, var(--color-gold-wash) 55%, transparent);
   border-radius: 4px;
   background: linear-gradient(
@@ -254,7 +274,7 @@ p.victory-capital {
 }
 .victory-standings h2 {
   margin: 0;
-  padding-bottom: 6px;
+  padding-bottom: 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--color-gold) 36%, transparent);
   color: var(--color-gold-bright);
   font-family: var(--font-brush);
@@ -262,24 +282,35 @@ p.victory-capital {
   line-height: 1;
   letter-spacing: 0.08em;
 }
+.victory-rank-space {
+  min-block-size: 0;
+}
+.victory-rank-viewport {
+  max-block-size: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  overflow-anchor: none;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
 .victory-ranks {
   display: grid;
-  grid-auto-rows: minmax(var(--touch-target), auto);
-  align-content: start;
-  gap: 3px;
-  min-height: 0;
+  grid-auto-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold-wash) transparent;
   list-style: none;
   font-variant-numeric: tabular-nums;
 }
+.victory-ranks > li {
+  display: grid;
+  padding-block: 1px;
+  scroll-snap-align: start;
+}
 .victory-rank {
   display: grid;
-  grid-template-columns: 1.35em max-content minmax(0, 1fr) max-content;
+  grid-template-columns: 1.2em 34px minmax(0, 1fr) 6.25em;
   align-items: center;
   column-gap: 7px;
   inline-size: 100%;
@@ -290,6 +321,10 @@ p.victory-capital {
   background: color-mix(in srgb, var(--color-gold-wash) 10%, transparent);
   font-size: clamp(12px, 1.6vw, 15px);
   line-height: 1.2;
+}
+.victory-rank[data-self] .victory-seal {
+  outline: 1px solid var(--color-gold-bright);
+  outline-offset: 1px;
 }
 .victory-rank[data-winner="true"] {
   border-color: var(--color-gold-deep);
@@ -319,6 +354,8 @@ p.victory-capital {
   text-align: center;
 }
 .victory-rank-status {
+  display: grid;
+  gap: 3px;
   white-space: nowrap;
 }
 .victory-rank-money {
@@ -390,8 +427,27 @@ p.victory-capital {
   .victory-rank {
     gap: 6px;
   }
-  .victory-standings {
-    gap: 5px;
-    padding: 9px;
+}
+
+@container victory (height < 260px) {
+  .victory-scroll {
+    gap: 3px;
+    padding-block: 5px;
+  }
+  .victory-heading {
+    font-size: 25px;
+  }
+  .victory-stamp-seal {
+    block-size: 34px;
+    font-size: 22px;
+  }
+  .victory-capital figcaption {
+    padding-block: 2px;
+  }
+  .victory-facts {
+    padding-block-start: 3px;
+  }
+  .victory-facts .duel-receipts {
+    max-block-size: calc(2 * var(--duel-line));
   }
 }

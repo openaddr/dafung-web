@@ -671,16 +671,18 @@ describe("事件→动效映射表(合成批)", () => {
       {
         playerId: e.players[1].id,
         amount: 120,
-        sound: { event: "cashTransfer" },
+        sound: {
+          event: "cashTransfer",
+          gainSeal: { tileIndex: e.players[0].position, char: "得" },
+        },
       },
     ]);
-    expect(delivery.find((event) => event.kind === "sealStamped")).toMatchObject({
-      char: "得",
-      sound: null,
-    });
+    expect(kinds(delivery)).not.toContain("sealStamped");
     // 破产(S7):仪式事件(三拍 sink 编排,extract 侧不再直出 bankrupt 音)
     expect(
-      synth(e, [{ kind: "playerBankrupt", seat: 1, round: 1, turn: 1, creditorSeat: null }]),
+      synth(e, [
+        { kind: "playerBankrupt", seat: 1, round: 1, turn: 1, creditorSeat: null, sweptCash: 0 },
+      ]),
     ).toEqual([
       {
         kind: "bankruptCeremony",

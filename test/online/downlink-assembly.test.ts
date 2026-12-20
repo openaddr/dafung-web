@@ -582,6 +582,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   },
   {
     kind: "capitalSelected",
+    offeredCapitals: [2, 4, 7],
     tileIndex: 2,
     propertyId: "chengdu",
     cost: 1000,
@@ -719,7 +720,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     },
   },
   { kind: "skillGained", skillId: "huogong", replacedSkillId: null },
-  { kind: "playerBankrupt", creditorSeat: 1 },
+  { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40 },
   { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
   {
     kind: "skillActivated",

@@ -1,30 +1,39 @@
 package com.dafung.web
 
-import android.app.Activity
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewTreeObserver
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
 import androidx.annotation.Keep
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** 以窗口左上角为原点，向页面提供同一次测量的安全区和 WebView 边界（物理像素）。 */
-internal class SafeArea(private val webView: WebView, private val activity: Activity) {
+internal class SafeArea(private val webView: WebView, private val activity: ComponentActivity) {
   // JS 接口在 WebView 的桥接线程读取，所有窗口测量和通知都在主线程完成。
   @Volatile private var bounds: String? = null
   private var geometry: Geometry? = null
+  private var displayed: Geometry? = null
+  val frame = ResizeFrame(webView, ::publish, ::applicationDisplay)
+  private val resumeCover = ColorDrawable(activity.getColor(R.color.launch_background))
+  private var stopped = false
   private var generation = 0
   private var waitingForFrame = false
   private var committedAt = 0L
@@ -52,6 +61,10 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
       webView.postVisualStateCallback(generation.toLong(), object : WebView.VisualStateCallback() {
         override fun onComplete(requestId: Long) {
           if (generation != this@SafeArea.generation) return
+          // 下一次绘制已包含本代完整排版。撤下旧图后，等这一帧真正提交再接收触摸。
+          // 提交前又换窗时还要用上次完整图，此处只移出绘制。
+          frame.reveal()
+          if (webView.foreground === resumeCover) webView.foreground = null
           val observer = webView.viewTreeObserver
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && webView.isHardwareAccelerated) {
             observer.registerFrameCommitCallback { commit(generation, "swap") }
@@ -76,12 +89,14 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
   private fun commit(id: Int, stage: String) {
     if (!waitingForFrame || id != generation) return
     committedAt = SystemClock.uptimeMillis()
+    frame.release()
+    displayed = geometry
     waitingForFrame = false
     firstTouch = true
     Log.i("DafungFrame", "generation=$id $stage=$committedAt")
   }
 
-  private fun beginResize() {
+  private fun beginFrame() {
     generation++
     waitingForFrame = true
     // 已经交给 WebView 的手势也不能在新坐标松开或触发长按。
@@ -136,12 +151,29 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
   fun attach() {
     webView.addJavascriptInterface(this, "DafungSafeArea")
     webView.setOnTouchListener { _, event -> interceptTouch(event) }
+    activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+      override fun onStart(owner: LifecycleOwner) {
+        if (stopped) {
+          stopped = false
+          publish()
+        }
+        OneShotPreDrawListener.add(webView) { if (!waitingForFrame) displayed = geometry }
+      }
+
+      override fun onStop(owner: LifecycleOwner) {
+        // 同尺寸热返也可能复用旧局面。保持 WebView 可绘制，用原生底色盖到新一帧就绪。
+        stopped = true
+        beginFrame()
+        displayed = null
+        frame.release()
+        webView.foreground = resumeCover
+      }
+    })
     ViewCompat.setOnApplyWindowInsetsListener(webView) { _, _ ->
       publish()
       // 系统栏和输入法统一交给页面布局，WebView 不再单独缩小可视区。
       WindowInsetsCompat.CONSUMED
     }
-    webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publish() }
   }
 
   private class Geometry(
@@ -149,7 +181,20 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
     val root: Rect,
     val view: Rect,
     val imeBottom: Int,
+    insets: WindowInsetsCompat,
   ) {
+    // 与页面相同的可操作矩形，此处保留相对 WebView 的物理像素。
+    val content = insets.getInsets(
+      Type.systemBars() or Type.systemGestures() or Type.displayCutout() or Type.ime(),
+    ).let {
+      Rect(
+        maxOf(view.left, root.left + it.left) - view.left,
+        maxOf(view.top, root.top + it.top) - view.top,
+        minOf(view.right, root.right - it.right) - view.left,
+        minOf(view.bottom, root.bottom - it.bottom) - view.top,
+      )
+    }
+
     fun needsFrame(previous: Geometry): Boolean {
       // MainActivity 在 Android 11 起使用 adjustNothing，旧系统的 adjustResize 才会移动下沿。
       val shift = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) 0 else previous.imeBottom - imeBottom
@@ -161,7 +206,8 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
   }
 
   private fun publish() {
-    if (webView.width == 0 || webView.height == 0) return // 首次布局前，等布局回调测量。
+    if (stopped) return
+    if (frame.width == 0 || frame.height == 0) return // 首次布局前，等布局回调测量。
     // 父视图可能已裁剪发给子视图的边界，所有遮挡统一相对根窗口测量。
     val insets = ViewCompat.getRootWindowInsets(webView)
     if (insets == null) {
@@ -175,8 +221,6 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
       for (r in cutout.boundingRects) rects.put(rect(r.left, r.top, r.right, r.bottom))
     }
     val fontScale = webView.resources.configuration.fontScale
-    val zoom = (fontScale * 100).roundToInt()
-    if (webView.settings.textZoom != zoom) webView.settings.textZoom = zoom
     val measurement = JSONObject()
       .put("display", displayBounds())
       .put("density", webView.resources.displayMetrics.density.toDouble())
@@ -191,11 +235,19 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
     val current = Geometry(
       measurement.toString(),
       boundsOf(webView.rootView),
-      boundsOf(webView),
+      boundsOf(frame),
       insets.getInsets(Type.ime()).bottom,
+      insets,
     )
     val previous = geometry
-    if (previous != null && current.needsFrame(previous)) beginResize()
+    if (previous != null && current.needsFrame(previous)) {
+      beginFrame()
+      val last = displayed
+      if (last != null && webView.isShown) frame.hold(last.content, generation)
+    }
+    frame.fit(current.content)
+    val zoom = (fontScale * 100).roundToInt()
+    if (webView.settings.textZoom != zoom) webView.settings.textZoom = zoom
     geometry = current
     val next = measurement
       .put("root", current.root.toJson())
@@ -205,14 +257,21 @@ internal class SafeArea(private val webView: WebView, private val activity: Acti
       .toString()
     if (next == bounds) return
     bounds = next
+    if (!waitingForFrame) OneShotPreDrawListener.add(webView) {
+      if (!waitingForFrame) displayed = geometry
+    }
     webView.invalidate()
     webView.evaluateJavascript("window.dispatchEvent(new Event('dafung-safe-area'))", null)
   }
 
+  private fun applicationDisplay(): Display {
+    val manager = checkNotNull(activity.applicationContext.getSystemService(DisplayManager::class.java))
+    return checkNotNull(manager.getDisplay(checkNotNull(webView.display).displayId))
+  }
+
   // 全屏 Activity 也可能被系统限制在横向小窗。按所在屏幕的自然宽高和实际旋转取方向。
   private fun displayBounds(): JSONObject {
-    val manager = checkNotNull(activity.applicationContext.getSystemService(DisplayManager::class.java))
-    val display = checkNotNull(manager.getDisplay(checkNotNull(webView.display).displayId))
+    val display = applicationDisplay()
     val rotation = display.rotation
     val turned = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
     val mode = display.mode

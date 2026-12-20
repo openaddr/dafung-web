@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { useGameStore } from "@app/store/gameStore";
+import { recordFrameWork } from "@app/frameDiag";
 import { cardImage } from "./card-image";
 
 type CardArtProps = {
@@ -35,6 +36,7 @@ export function CardArt({ src, alt, label, className, column, row }: CardArtProp
   const attach = useCallback(
     (canvas: HTMLCanvasElement | null) => {
       if (canvas === null) return;
+      const gameId = useGameStore.getState().snapshot?.gameId;
       let active = true;
       function fail(error: unknown) {
         if (!active) return;
@@ -43,17 +45,22 @@ export function CardArt({ src, alt, label, className, column, row }: CardArtProp
         setFailed(src);
         useGameStore.getState().pushHint(message, "error");
       }
-      const draw = (image: HTMLImageElement) => {
+      const draw = (image: HTMLImageElement, waitingSince?: number) => {
         if (!active) return;
         try {
+          if (gameId !== undefined && waitingSince !== undefined)
+            recordFrameWork(gameId, "cardDecodeWait", waitingSince);
+          const started = performance.now();
           paint(canvas, image, column, row);
+          if (gameId !== undefined) recordFrameWork(gameId, "cardPaint", started);
         } catch (error) {
           fail(error);
         }
       };
       const refresh = () => {
+        const started = performance.now();
         const image = cardImage(src);
-        if (image instanceof Promise) void image.then(draw, fail);
+        if (image instanceof Promise) void image.then((ready) => draw(ready, started), fail);
         else draw(image);
       };
       refresh();

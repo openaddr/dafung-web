@@ -61,6 +61,10 @@
 }
 
 /* 按下前后只由牌架预留抬牌空间，选读时余高全部给说明。 */
+.match-panel-footer:empty {
+  display: none;
+}
+
 .match-panel-content:has(> :not([hidden]) .handzone) {
   padding-block: 0;
 }
@@ -95,20 +99,56 @@
   background: var(--color-gold-bright);
 }
 
-/* 单排留出预览高度。两排和应答优先留足牌下的说明。 */
+/* 从四签上方留出同一段牌文位置。单排牌高不超过可用高度的 35%，
+   再给驻跸的三行回执和抬牌留位置。回执出现、撤下时只消耗牌上方的留白。 */
+.match-panel {
+  --single-reading-space: clamp(
+    45px,
+    calc((100cqh - var(--touch-primary) - 1px) * 0.65 - 84px),
+    108px
+  );
+}
+
+.match-panel-content:has(
+  > :not([hidden]) .handzone .stacked-hand-cards:not([data-split], [data-grouped])
+) {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe end;
+
+  > :not([hidden]) {
+    flex: none;
+  }
+
+  &:not(:has(+ .match-panel-footer:not(:empty)))::after {
+    content: "";
+    flex: 0 1 var(--single-reading-space);
+  }
+
+  &:has(+ .match-panel-footer > .match-card-action-reading) {
+    flex: 1 0 auto;
+  }
+
+  + .match-panel-footer:has(> .match-card-action-reading > .match-card-reading) {
+    flex: 0 1 var(--single-reading-space);
+    min-block-size: 45px;
+  }
+}
+
 .handzone .stacked-hand-cards:not([data-split], [data-grouped]) {
   --hand-rise: clamp(
     16px,
     calc(var(--resource-height) - 101px - var(--match-card-height)),
     calc(var(--match-card-width) * 0.83)
   );
-  justify-content: flex-end;
-  min-height: clamp(
-    calc(var(--match-card-width) * 2 + 6px),
-    calc(var(--resource-height) - 86px),
-    calc((var(--resource-height) + var(--match-card-height)) / 2 + 9px)
-  );
-  padding-block-end: 9px;
+  padding-block-end: 3px;
+}
+
+.match-panel:has(.match-panel-cards:not(:empty), .match-panel-broadcast-status:not(:empty))
+  .handzone
+  .stacked-hand-cards:not([data-split], [data-grouped]) {
+  --hand-rise: clamp(5px, calc(var(--resource-height) * 0.04), 14px);
+  --hand-start: calc(var(--hand-rise) + 2px);
 }
 
 .stacked-hand-row {
@@ -203,10 +243,12 @@
 }
 
 .match-target-card {
+  --match-card-detail-width: clamp(62px, 29cqw, 78px);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 8px;
+  padding-block-end: 10px;
 }
 
 .match-target-card > .match-card-frame {
@@ -214,12 +256,31 @@
 }
 
 .match-target-card-copy {
-  display: grid;
-  align-content: start;
-  gap: 4px;
+  display: contents;
 }
 
-@media (prefers-reduced-motion: reduce) {
+.match-target-card .match-target-summary {
+  align-self: center;
+  row-gap: 4px;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单城先读国号与城名。火烧另有指定格时，受击清单仍跟在范围之后。 */
+.match-target-card .match-scope-objects:nth-child(2):has(> :only-child) {
+  order: -1;
+  flex-basis: 100%;
+  color: var(--color-paper);
+}
+
+.match-target-card .match-card-reading {
+  grid-column: 1 / -1;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--color-gold-wash);
+  touch-action: pan-y;
+}
+
+:where(html[data-reduced-motion]) {
   .stacked-hand-card > .match-card-frame {
     transition: none;
   }

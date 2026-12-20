@@ -7,6 +7,10 @@ fn main() {
             "client-update",
             tauri_build::InlinedPlugin::new().commands(&["check", "download", "cancel", "install"]),
         )
+        .plugin(
+            "diagnostic-save",
+            tauri_build::InlinedPlugin::new().commands(&["save"]),
+        )
         .codegen(tauri_build::CodegenContext::new());
     tauri_build::try_build(attributes).expect("生成 Tauri 应用上下文失败");
 }

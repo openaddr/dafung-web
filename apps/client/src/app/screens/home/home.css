@@ -39,7 +39,7 @@
       transparent 38%,
       color-mix(in srgb, var(--color-bg-deep) 75%, transparent) 97%
     ),
-    url(/assets/textures/texture-home-sand-table.webp) right center / cover no-repeat;
+    var(--home-art) right center / cover no-repeat;
 }
 
 .home-title {
@@ -225,7 +225,7 @@
 }
 
 /* 墨晕限定在画心内，题字与晕边同拍。菜单保持在最终位置。 */
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .home-cover[data-intro] {
     --home-intro: calc(var(--dur-med) + var(--dur-instant));
   }
@@ -287,7 +287,7 @@
   transform-origin: left center;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+:where(html:not([data-reduced-motion])) {
   .home-btn-brush::after {
     transition: transform var(--dur-fast) var(--ease-out);
   }

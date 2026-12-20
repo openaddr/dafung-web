@@ -9,7 +9,7 @@ const highlightEdges = {
   focus: Theme.cityArt.focusedPlinth,
   affected: Theme.cityArt.firePlinthHalo,
   own: Theme.cityArt.firePlinthHalo,
-  range: null,
+  range: Theme.cityArt.firePlinthEdge,
 };
 
 /** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
@@ -43,9 +43,32 @@ export function CityNamePlaque({
   const highlightEdge = highlight === null ? null : highlightEdges[highlight];
   const accent = isCityPicked ? Theme.goldBright : highlightEdge;
   const paper = state.isCityTarget ? Theme.seatCandidateSurface : colors.neutralFill;
+  const stripes = useId();
   return (
     <g textAnchor="middle">
-      {accent !== null && <rect {...frame} fill="none" stroke={rgba(accent)} strokeWidth={5} />}
+      {highlight === "own" && (
+        <defs>
+          <pattern
+            id={stripes}
+            width={12}
+            height={12}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(35)"
+          >
+            <rect width={12} height={12} fill={rgba(Theme.cityArt.friendlyFireLight)} />
+            <rect width={6} height={12} fill={rgba(Theme.cityArt.friendlyFireDark)} />
+          </pattern>
+        </defs>
+      )}
+      {accent !== null && (
+        <rect
+          {...frame}
+          fill="none"
+          stroke={highlight === "own" ? `url(#${stripes})` : rgba(accent)}
+          strokeWidth={highlight === "own" || highlight === "affected" ? 8 : 5}
+          strokeDasharray={highlight === "range" ? "7 5" : undefined}
+        />
+      )}
       <rect {...frame} fill={rgba(owned ? colors.frame : colors.neutralFrame)} />
       <rect
         x={frame.x + 1.5}
@@ -237,26 +260,27 @@ function CityDefenseReadout({
   width: number;
 }) {
   const digits =
-    String(defense).length * 12 + (shieldPoints > 0 ? 16 + String(shieldPoints).length * 12 : 0);
+    String(defense).length * 15 + (shieldPoints > 0 ? 18 + String(shieldPoints).length * 15 : 0);
   return (
     <text
       y={CITY_PLAQUE.readoutY}
       dominantBaseline="central"
       fontFamily="monospace"
       fontSize={CITY_PLAQUE.readoutSize}
-      textLength={digits > width - 4 ? width - 4 : undefined}
+      fontWeight={700}
+      textLength={Math.min(digits, width - 4)}
       lengthAdjust="spacingAndGlyphs"
       fill={rgba(colors.ink)}
-      stroke={rgba(colors.readoutStroke, 0.9)}
-      strokeWidth={2}
+      stroke={rgba(colors.readoutStroke)}
+      strokeWidth={4}
       strokeLinejoin="round"
       paintOrder="stroke"
     >
       {defense}
       {shieldPoints > 0 && (
         <>
-          <tspan fontSize={16}>＋</tspan>
-          <tspan fontSize={19}>{shieldPoints}</tspan>
+          <tspan fontSize={18}>＋</tspan>
+          {shieldPoints}
         </>
       )}
     </text>

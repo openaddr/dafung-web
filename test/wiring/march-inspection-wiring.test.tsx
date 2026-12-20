@@ -111,7 +111,7 @@ function march(viewer: number) {
     },
     async step() {
       await act(nextFrame);
-      await clock.advance(MARCH.maxSegMs);
+      await clock.frames(MARCH.maxSegMs);
     },
     [Symbol.dispose]() {
       act(() => root.unmount());

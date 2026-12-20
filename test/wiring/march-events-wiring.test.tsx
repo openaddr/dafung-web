@@ -1,5 +1,5 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
@@ -14,13 +14,14 @@ import { useNetStore } from "@app/store/netStore";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { skillOptionId } from "@dafung/core/engine/choices";
 import type { PlantOp } from "@dafung/core/engine/planter";
-import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
+import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
+import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -107,40 +108,6 @@ function liveBroadcast(scope: ParentNode): Element | null {
   return scope.querySelector('[aria-label="事件播报"][role="status"]');
 }
 
-function measureBroadcast(viewport: HTMLElement, rail?: HTMLElement) {
-  const rows = () =>
-    Array.from(viewport.querySelectorAll<HTMLElement>("li[data-broadcast-action]"));
-  const railTop = 82;
-  const bottom = railTop + 88;
-  const getRect = HTMLElement.prototype.getBoundingClientRect;
-  const measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      const statusHeight = rail !== undefined && liveBroadcast(rail)?.childElementCount ? 24 : 0;
-      const viewportTop = railTop + statusHeight;
-      if (this === viewport) return new DOMRect(0, viewportTop, 250, bottom - viewportTop);
-      if (viewport.contains(this) && this.matches("li[data-broadcast-action]")) {
-        let top = viewportTop - viewport.scrollTop;
-        for (const row of rows()) {
-          const height = row.querySelector('[aria-expanded="true"]') === null ? 40 : 120;
-          if (row === this) return new DOMRect(0, top, 250, height);
-          top += height;
-        }
-      }
-      return getRect.call(this);
-    },
-  );
-  return {
-    rows,
-    offset: (row: HTMLElement) => row.getBoundingClientRect().top - railTop,
-    scroll: (top: number) =>
-      act(() => {
-        viewport.scrollTop = top;
-        viewport.dispatchEvent(new Event("scroll"));
-      }),
-    [Symbol.dispose]: () => measure.mockRestore(),
-  };
-}
-
 function observeBroadcastResize(viewport: HTMLElement) {
   const NativeObserver = globalThis.ResizeObserver;
   const callbacks = new Map<ResizeObserver, ResizeObserverCallback>();
@@ -166,7 +133,7 @@ function observeBroadcastResize(viewport: HTMLElement) {
   };
 }
 
-async function startTurn(seed: number, seats: number) {
+async function startTurn(seed: number, seats: number, capitalId?: string, botStepMs = 0) {
   const time = installControlledClock({ monotonic: true });
   clock = time;
   setSnapPin(true);
@@ -180,7 +147,7 @@ async function startTurn(seed: number, seats: number) {
       ],
       seed,
       mapId: "guanzhong",
-      botStepMs: 0,
+      botStepMs,
     },
     roomClock,
   );
@@ -193,7 +160,9 @@ async function startTurn(seed: number, seats: number) {
   const rail = host.querySelector<HTMLElement>('aside[aria-label="对局操作"]');
   const viewport = rail?.querySelector<HTMLElement>("[data-peek-scroll]");
   const { tileIndex: capitalIndex } = controller.seatView.capital!.options.find(
-    ({ available, propertyId }) => available && map.catalog.get(propertyId)!.tier === "县",
+    ({ available, propertyId }) =>
+      available &&
+      (capitalId ? propertyId === capitalId : map.catalog.get(propertyId)!.tier === "县"),
   )!;
   const capital = host.querySelector(TESTIDS.city(capitalIndex));
   if (!rail || !viewport || !capital) throw new Error("缺少右栏或选都场景");
@@ -201,6 +170,9 @@ async function startTurn(seed: number, seats: number) {
   act(() => capital.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   click(TESTIDS.confirmCapitalOk);
   await time.settle();
+  if (botStepMs > 0) {
+    for (let i = 1; i < seats; i++) await time.advance(botStepMs);
+  }
   const plant = (ops: readonly PlantOp[]) =>
     act(() => {
       for (const op of ops) controller.plantForDebug(op);
@@ -324,7 +296,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     host.querySelector(TESTIDS.city(second.index))!.getAttribute("aria-description"),
   ).toContain("魏持有");
   await act(async () => nextFrame());
-  await time.advance(CITY_STRIKE.takeoverMs);
+  await time.frames(CITY_STRIKE.takeoverMs);
   expect(rail.textContent).toContain(`到达${first.name}`);
   expect(cash()).toBe("1750");
   const coin = document.querySelector(`[data-testid="${TESTIDS.cashFly(0)}"]`)!;
@@ -395,7 +367,7 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
   expect(sounds).toContain("diceLand");
   await act(async () => nextFrame());
   for (const step of [1, 2, 3, 4, 5, 6]) {
-    await time.advance(MARCH.maxSegMs);
+    await time.frames(MARCH.maxSegMs);
     expect(rail.textContent).toContain(`${step}/6`);
     if (step === 1) {
       expect(location.textContent).toBe(`魏 · ${first.name}`);
@@ -421,6 +393,119 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
     }
   }
   expect(location.textContent).toBe(`魏 · ${landing.name}`);
+});
+
+it("长停后点左席或在途国号按可见步定位并揭晓摸牌", async () => {
+  const { time, rail, capital, roll } = await startSixStepTurn();
+  const own = map.board.at(capital.index + 2);
+  await roll(
+    [
+      { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
+      { kind: "grantProperty", seat: 0, propertyId: own.propertyId, level: 1 },
+      { kind: "setJinnangPiles", deck: ["寻宝"], discard: [] },
+      { kind: "pinDice", channel: "march", values: [6] },
+    ],
+    "normal",
+  );
+  await act(nextFrame);
+  const pawn = host.querySelector<HTMLElement>(".bv-token-marching")!;
+  const [travel] = pawn.getAnimations();
+  const route = travel.effect as KeyframeEffect;
+  for (const step of [2, 5]) {
+    const at = route.getKeyframes()[step].computedOffset * Number(route.getTiming().duration);
+    await time.frames(Math.ceil(at) - Number(travel.currentTime));
+    await time.advance(1319, { stalled: true });
+    await act(nextFrame);
+    if (step === 2) click(TESTIDS.seatLocate(0));
+    else act(() => pawn.querySelector("button")!.click());
+    const tile = map.board.at(capital.index + step);
+    const location = host.querySelector("#bv-seat-location")!;
+    expect(location.textContent).toBe(`魏 · ${tile.name}`);
+    // 临时打开的定位框和城名直接接上棋子的当前帧。
+    const name = location.querySelector("[aria-hidden]")?.getAnimations()[0];
+    const outline = host.querySelector(".bv-march-location")?.getAnimations()[0];
+    for (const marker of [name, outline]) {
+      expect(marker?.currentTime).toBe(travel.currentTime);
+      expect((marker!.effect as KeyframeEffect).getKeyframes()[step].computedOffset).toBe(
+        route.getKeyframes()[step].computedOffset,
+      );
+    }
+    expect(
+      host.querySelector(TESTIDS.city(tile.index))!.hasAttribute("data-city-seat-location"),
+    ).toBe(true);
+    expect(liveBroadcast(rail)?.textContent).toContain(`${step}/6`);
+    expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
+    click(TESTIDS.seatLocateCancel);
+  }
+  await time.frames(6 * MARCH.maxSegMs);
+  expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
+});
+
+it("卧龙岗到长沙，合肥与吴郡离城各摸一张，落地仍能逐城核对", async () => {
+  const { time, rail, roll } = await startSixStepTurn();
+  await roll(
+    [
+      { kind: "placePlayer", seat: 0, position: 13 },
+      { kind: "grantProperty", seat: 0, propertyId: map.board.at(14).propertyId, level: 1 },
+      { kind: "grantProperty", seat: 0, propertyId: map.board.at(15).propertyId, level: 1 },
+      { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "布防", "急行令"] },
+      { kind: "setJinnangPiles", deck: ["寻宝"], discard: ["投石"] },
+      { kind: "pinDice", channel: "march", values: [6] },
+    ],
+    "normal",
+  );
+  await act(nextFrame);
+  const hand = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
+  expect(hand()).toContain("锦囊 3 张");
+  // 牌背需在起步时就排到对应离城帧。
+  const [travel] = host.querySelector(".bv-token-marching")!.getAnimations();
+  const path = travel.effect as KeyframeEffect;
+  const draws = host.querySelectorAll(".bv-march-draw");
+  expect(draws).toHaveLength(2);
+  for (const [index, draw] of draws.entries()) {
+    const offset = path.getKeyframes()[index + 1].computedOffset;
+    expect(draw.getAnimations()[0].effect!.getTiming().delay).toBeCloseTo(
+      offset * Number(path.getTiming().duration),
+    );
+  }
+  await time.frames(MARCH.maxSegMs);
+  expect(hand()).toContain("锦囊 4 张");
+  expect(liveBroadcast(rail)?.textContent).toContain("合肥");
+  expect(liveBroadcast(rail)?.textContent).not.toContain("吴郡");
+  await time.frames(MARCH.maxSegMs);
+  expect(hand()).toContain("锦囊 5 张");
+  expect(liveBroadcast(rail)?.textContent).toMatch(/合肥.*\+1.*吴郡.*\+1/);
+  await time.frames(4 * MARCH.maxSegMs);
+  expect(rail.querySelector(".match-event-line")?.textContent).toMatch(
+    /到达长沙.*合肥.*\+1.*吴郡.*\+1/,
+  );
+  expect(hand()).toContain("锦囊 5 张");
+});
+
+it("手动开架后按本回合已公开的急行令累计加成，结束出牌接原骰和疾行", async () => {
+  const { rail, time, plant } = await startSixStepTurn();
+  plant([
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "armHeldSkill", seat: 0, skillId: "jixing" },
+    { kind: "giveJinnang", seat: 0, cards: ["急行令", "急行令", "寻宝"] },
+    { kind: "pinDice", channel: "march", values: [1] },
+  ]);
+  click(TESTIDS.pileBroadcast);
+  click(TESTIDS.jinnangToggle);
+  for (const count of [1, 2]) {
+    click(TESTIDS.jinnangCard("急行令"));
+    click(TESTIDS.actionbarPlay);
+    await time.settle();
+    expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
+  }
+  setSnapPin(false);
+  click(TESTIDS.actionbarPass);
+  await time.settle();
+  expect(liveBroadcast(rail)?.textContent).toContain("急行令+2");
+  expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  await act(nextFrame);
+  expect(liveBroadcast(rail)?.textContent).toMatch(/骰 1.*0\/4.*急行令\+2.*疾行\+1/);
 });
 
 it.each(["原牌库", "中途洗回"])(
@@ -463,11 +548,124 @@ it.each(["原牌库", "中途洗回"])(
     const piles = document.querySelector(`[data-testid="${TESTIDS.jinnangPiles}"]`)!;
     expect(piles.textContent).toContain(`牌库余 ${reshuffled ? 1 : 2} 张`);
     expect(piles.textContent).not.toMatch(/急行令|寻宝/);
-    await time.advance(MARCH.maxSegMs);
+    await time.frames(MARCH.maxSegMs);
     expect(piles.textContent).toContain("牌库余 1 张");
-    await time.advance(MARCH.maxSegMs);
-    await time.advance(MARCH.maxSegMs);
+    await time.frames(MARCH.maxSegMs);
+    await time.frames(MARCH.maxSegMs);
     expect(piles.textContent).toContain("牌库余 0 张");
+  },
+);
+
+it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
+  const { controller, rail, time, plant } = await startTurn(50, 6);
+  const landing = map.board.at(13);
+  plant([
+    { kind: "placePlayer", seat: 0, position: 6 },
+    { kind: "setCash", seat: 0, cash: 1000 },
+    { kind: "placePlayer", seat: 1, position: 8 },
+    { kind: "setCash", seat: 1, cash: 3500 },
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    ...[2, 3, 4, 5].flatMap<PlantOp>((seat) => [
+      { kind: "giveJinnang", seat, cards: [] },
+      { kind: "placePlayer", seat, position: 10 },
+      { kind: "setCash", seat, cash: 1000 },
+    ]),
+    { kind: "setJinnangPiles", deck: Array(5).fill("识破诡计"), discard: [] },
+    { kind: "pinDice", channel: "march", values: [1, 5, 1, 1, 1, 1] },
+  ]);
+  setSnapPin(false);
+  if (controller.seatView.snapshot.turnPhase === "AwaitingJinnang") click(TESTIDS.actionbarPass);
+  await time.settle();
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  const mover = controller.seatView.snapshot.players[1];
+  // 房间已推进到轮末，连购入后的守城收益都已送达。
+  expect(mover.cash).toBe(1754);
+  await act(nextFrame);
+  await time.frames(MARCH.maxSegMs);
+  await act(nextFrame);
+  for (let step = 1; step <= 4; step++) {
+    await time.frames(MARCH.maxSegMs);
+    expect(rail.textContent).toContain(`${step}/5`);
+  }
+  const assets = () => button(TESTIDS.seatLocate(1)).getAttribute("aria-label");
+  const city = () =>
+    host.querySelector(TESTIDS.city(landing.index))!.getAttribute("aria-description");
+  expect(assets()).toContain("现金 3500 两，城池 1 座");
+  expect(city()).toContain("无主");
+  await time.frames(MARCH.maxSegMs);
+  expect(assets()).toContain("现金 1700 两，城池 2 座");
+  expect(city()).toContain(`${mover.guohao}持有`);
+  for (let seat = 2; seat < 6; seat++) {
+    await act(nextFrame);
+    await time.frames(MARCH.maxSegMs);
+  }
+  expect(assets()).toContain("现金 1754 两，城池 2 座");
+});
+
+it.each([
+  ["锦囊页提前", 11, 11, 0],
+  ["播报页到达后", 21, 20, 6],
+] as const)(
+  "%s升级汉中，下一席行军期间仍可对照防御和护盾",
+  async (mode, defense, after, shield) => {
+    const early = mode === "锦囊页提前";
+    const { controller, rail, time, plant, viewport } = await startTurn(
+      38,
+      6,
+      "prop-xianyang",
+      BOT_STEP_MS,
+    );
+    plant([
+      { kind: "placePlayer", seat: 0, position: 6 },
+      { kind: "grantProperty", seat: 0, propertyId: "prop-hanzhong", level: 2 },
+      { kind: "setDefense", seat: 0, propertyId: "prop-hanzhong", defense },
+      { kind: "giveJinnang", seat: 0, cards: ["冲车", "投石", "布防"] },
+      { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+      { kind: "giveJinnang", seat: 1, cards: [] },
+      { kind: "setJinnangPiles", deck: ["识破诡计", "识破诡计"], discard: [] },
+      { kind: "pinDice", channel: "march", values: [5, 6] },
+    ]);
+    click(TESTIDS.pileBroadcast);
+    click(TESTIDS.jinnangToggle);
+    if (shield > 0) {
+      click(TESTIDS.jinnangCard("布防"));
+      click(TESTIDS.actionbarPlay);
+      await time.settle();
+      act(() => {
+        controller.dispatchIntent({ type: "toggleTarget", id: 11 });
+        controller.dispatchIntent({ type: "confirm" });
+      });
+      await time.settle();
+    }
+    const tab = early ? TESTIDS.jinnangToggle : TESTIDS.pileBroadcast;
+    if (!early) click(tab);
+    setSnapPin(false);
+    click(TESTIDS.actionbarPass);
+    await time.settle();
+    await time.advance(AUTO_ROLL_DELAY_MS + 1);
+    const status = () => liveBroadcast(rail)?.textContent;
+    expect(status()).toContain("0/5");
+    if (!early) {
+      await act(nextFrame);
+      await time.frames(5 * MARCH.maxSegMs);
+      expect(rail.textContent).toContain("5/5");
+    }
+    click(TESTIDS.actionButton("upgrade"));
+    await time.settle();
+    expect(status()).toContain("0/6");
+    expect(status()).toContain("汉中 2→3 级");
+    await act(nextFrame);
+    await time.frames(5 * MARCH.maxSegMs);
+    expect(button(tab).getAttribute("aria-selected")).toBe("true");
+    expect(status()).toContain("5/6");
+    expect(status()).toContain(`${defense}/30→${after}/20`);
+    expect(status()).toContain(`盾 ${shield}→${shield}`);
+    await time.frames(MARCH.maxSegMs);
+    expect(status()).not.toContain("汉中 2→3 级");
+    if (!early) {
+      expect(viewport.textContent).toContain("21/30→20/20");
+      expect(viewport.textContent).toContain("盾 6→6");
+    }
   },
 );
 
@@ -477,7 +675,7 @@ it("六步途中开启减动即交还队列，关掉后不补走，首次点按�
   const mover = () => controller.seatView.snapshot.players[0];
   const pawn = host.querySelector(`[data-token-player="${mover().id}"]`)!;
   await act(async () => nextFrame());
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(liveBroadcast(rail)?.textContent).toContain("1/6");
   changeMotion("reduce");
   await time.settle();
@@ -492,7 +690,7 @@ it("六步途中开启减动即交还队列，关掉后不补走，首次点按�
   });
   click(TESTIDS.actionButton("buy"));
   await time.settle();
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(accepted).toEqual(["buyProperty"]);
   expect(
     mover().properties.filter(({ propertyId }) => propertyId === landing.propertyId),
@@ -512,7 +710,7 @@ it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位�
   const id = controller.seatView.snapshot.players[0].id;
   const pawn = host.querySelector(`[data-token-player="${id}"]`)!;
   await act(async () => nextFrame());
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(liveBroadcast(rail)?.textContent).toContain("1/6");
   expect(pawn.getAttribute("data-pawn-tile")).toBeNull();
   const upgrade = TESTIDS.actionButton("upgrade");
@@ -530,7 +728,7 @@ it.each(["升级", "查阅"] as const)("行军途中首次点按%s立即落位�
   click(upgrade);
   expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
   await time.settle();
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(controller.seatView.snapshot.players[0].properties).toContainEqual(
     expect.objectContaining({ propertyId: landing.propertyId, level: 2 }),
   );
@@ -630,7 +828,7 @@ it.each(["回都", "成交"])("%s接额外回合，提前选牌即落位，铜�
   await time.settle();
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   await act(nextFrame);
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 1, stage: "moving" });
   const received = controller.seatView.snapshot.players[seat].cash;
   expect(received).toBeGreaterThan(players[seat].cash);
@@ -662,13 +860,14 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: checkpoint.propertyId, level: 1 },
     { kind: "grantProperty", seat: 0, propertyId: tradeCity.propertyId, level: 1 },
+    { kind: "armHeldSkill", seat: 1, skillId: "jixing" },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出", "横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
-    { kind: "pinDice", channel: "march", values: [6, 3] },
+    { kind: "pinDice", channel: "march", values: [6, 2] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
-  const die = () => rail.querySelector('[aria-label="掷骰 3 点"]');
+  const die = () => rail.querySelector('[aria-label="掷骰 2 点"]');
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
@@ -681,7 +880,8 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     totalSteps: 3,
     tileIndex: checkpoint.index,
   });
-  expect(die() === null).toBe(true);
+  const request = rail.querySelector(`[data-testid="${TESTIDS.reactionText}"]`)!;
+  expect(request.textContent).toMatch(/原骰 2 点.*疾行\+1.*2\/3/);
 
   click(TESTIDS.reactionMinimize);
   const inspection = liveBroadcast(rail);
@@ -800,7 +1000,7 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   click(TESTIDS.pileBroadcast);
 
   await act(async () => nextFrame());
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(viewport.querySelector('[aria-label="最近回合播报"]')?.textContent).toContain(
     `到达${cityToVisit.name}`,
   );
@@ -871,7 +1071,7 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
   expect(notice()).toContain("获得珍宝");
   click(TESTIDS.jinnangCard("急行令"));
   await act(async () => nextFrame());
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(controller.fxBusy).toBe(false);
   expect(notice()).toContain("获得珍宝");
   expect(document.querySelector(`[data-testid="${TESTIDS.treasureFlight(0)}"]`) !== null).toBe(
@@ -910,7 +1110,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(sounds).toContain("diceLand");
 
   await act(async () => nextFrame());
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(liveBroadcast(rail)?.textContent).toContain(`${own.name} · 锦囊 +1`);
   expect(useFxStore.getState().marchReadout).toMatchObject({ departureDraw: { count: 1 } });
   expect(sounds).not.toContain("jinnangDraw");
@@ -926,11 +1126,11 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   );
 
   click(TESTIDS.pileBroadcast);
-  using feed = measureBroadcast(viewport, rail);
+  using feed = measureBroadcast(viewport, () => (liveBroadcast(rail)?.childElementCount ? 24 : 0));
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
   expect(history?.textContent).not.toContain(`驻跸${home.name}`);
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   const arrival = Array.from(history?.querySelectorAll("button") ?? []).find((row) =>
     row.textContent.includes(`驻跸${home.name}`),
   );
@@ -957,7 +1157,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   act(() => arrival.click());
   expect(feed.offset(row)).toBe(48);
 
-  await time.advance(MARCH.maxSegMs);
+  await time.frames(MARCH.maxSegMs);
   expect(liveBroadcast(rail)?.textContent).toBe("");
   resize.notify();
   expect(feed.offset(row)).toBe(48);
@@ -977,6 +1177,11 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   resize.notify();
   expect(feed.offset(row)).toBe(48);
   expect(arrival.getAttribute("aria-expanded")).toBe("true");
+  // 惯性滑动已移动正文，布局通知先于本帧 scroll 到达，不能写回上次的阅读位置。
+  viewport.scrollTop += 60;
+  resize.notify();
+  expect(feed.offset(row)).toBe(-12);
+  act(() => viewport.dispatchEvent(new Event("scroll")));
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   expect(rail.textContent).toContain("正在行军");
 });

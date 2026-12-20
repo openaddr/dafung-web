@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef, type MouseEvent, type PointerEvent } from "react";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
@@ -7,6 +7,7 @@ import { TILE_SCALE, cityAccessibleDescription, cityTransform, type CityScene } 
 import { BoardCityBurning } from "./CityBurningBadge";
 import { CapitalCandidate, cityHighlight } from "./Tile";
 import { CityNamePlaque } from "./CityNamePlaque";
+import { CityPlinth } from "./CityPlinth";
 import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 import "./board-city-targets.css";
 
@@ -56,18 +57,28 @@ const CityReadout = memo(function CityReadout({
           capitalCandidateOrder: null,
           isCityPicked: state.isCityPicked,
           isCityTarget: state.isCityTarget,
+          firePreview: state.firePreview,
           showDefenseReadout: state.showDefenseReadout,
         };
   return (
-    <g transform={plaqueTransform(projection.scale)}>
-      <CityNamePlaque
-        name={tile.name}
-        state={plaque}
-        highlight={cityHighlight(plaque)}
-        maxWidth={projection.width}
-      />
-      <BoardCityBurning tileIndex={tile.index} width={projection.width} marks={plaque.fireMarks} />
-    </g>
+    <>
+      {state.isCityTarget && state.firePreview !== null && (
+        <CityPlinth state={plaque} highlight={state.firePreview} />
+      )}
+      <g transform={plaqueTransform(projection.scale)}>
+        <CityNamePlaque
+          name={tile.name}
+          state={plaque}
+          highlight={cityHighlight(plaque)}
+          maxWidth={projection.width}
+        />
+        <BoardCityBurning
+          tileIndex={tile.index}
+          width={projection.width}
+          marks={plaque.fireMarks}
+        />
+      </g>
+    </>
   );
 });
 
@@ -86,6 +97,30 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   const press = useTapOrLongPress<SVGGElement>({
     onTap: (city) => onTileClick?.(Number(city.dataset.tile)),
   });
+  // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
+  const down = useRef<{ city: SVGGElement; action: typeof onTileClick } | null>(null);
+  const cityPress = {
+    ...press,
+    onPointerDown(event: PointerEvent<SVGGElement>) {
+      if (!event.isPrimary) return;
+      const { currentTarget: city, clientX: x, clientY: y } = event;
+      const box = city.querySelector(".bv-city-press")!.getBoundingClientRect();
+      down.current = null;
+      if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return;
+      down.current = { city, action: onTileClick };
+      press.onPointerDown(event);
+    },
+    onClick(event: MouseEvent<SVGGElement>) {
+      const start = down.current;
+      down.current = null;
+      // 读屏直接激活，没有前置手势。
+      if (
+        event.detail === 0 ||
+        (start?.city === event.currentTarget && start.action === onTileClick)
+      )
+        press.onClick(event);
+    },
+  };
   return (
     <g id="bv-tiles">
       {cities.map((city, index) => {
@@ -115,7 +150,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={click ? 0 : undefined}
-            {...(click && press)}
+            {...(click && cityPress)}
             transform={cityTransform(centers[tile.index])}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
@@ -137,8 +172,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             )}
             {state.isCityTarget &&
               state.capitalCandidateOrder === null &&
-              state.firePreview === null &&
-              !state.isCityPicked && (
+              state.firePreview === null && (
                 <ellipse
                   className="bv-city-choice-edge"
                   cy={16}
