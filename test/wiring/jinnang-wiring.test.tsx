@@ -190,7 +190,7 @@ function recordMediaPlayback() {
   return { sounds, [Symbol.dispose]: () => play.mockRestore() };
 }
 
-it("右栏四签只在播报列出事件，重按当前页保留资源及行军进度", () => {
+it("右栏四签只在播报列出事件和掷骰状态，重按资源签保留阅读位置", () => {
   const { el } = startGame((e) => {
     giveJinnang(e, 0, ["急行令"]);
     armPhase(e, { activeIndex: 0, turnPhase: "Roll" });
@@ -223,8 +223,9 @@ it("右栏四签只在播报列出事件，重按当前页保留资源及行军�
   expect(selected()).toBe(TESTIDS.pileSkills);
   expect(viewport.scrollTop).toBe(25);
   expect(history()).toBeNull();
-  expect(el.textContent).toContain("自动掷骰行军");
+  expect(el.textContent).not.toContain("自动掷骰行军");
   click(broadcast);
+  expect(el.textContent).toContain("自动掷骰行军");
   expect(selected()).toBe(TESTIDS.pileBroadcast);
   expect(history()).not.toBeNull();
   click(skills);
@@ -2645,6 +2646,8 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     click(modalQ(TESTIDS.settingsDialog)!.querySelector('button[aria-label="关闭"]')!);
     await settle();
     expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-selected")).toBe("true");
+    expect(q(el, TESTIDS.waitingBar)?.textContent).toBeUndefined();
+    click(q(el, TESTIDS.pileBroadcast)!);
     expect(q(el, TESTIDS.waitingBar)?.textContent).toContain(
       `已确认「${chosen.name}」，等待其他玩家选择技能`,
     );

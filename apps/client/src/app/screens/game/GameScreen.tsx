@@ -25,7 +25,6 @@ import { LiveDuel } from "./DuelReceipts";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { formatBroadcastNotice } from "@app/fx/broadcast-notice";
-import { visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { useMatchSeats } from "./match-seats";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
 import { syncMarchPosition } from "@app/fx/useMarch";
@@ -58,7 +57,7 @@ import {
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import { MatchHeading } from "./MatchHeading";
 import { MatchPanel } from "./MatchPanel";
-import { MarchPanel, pendingMarchOrder } from "./MarchPanel";
+import { LandingProgress, MarchPanel, pendingMarchOrder } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
@@ -77,7 +76,6 @@ import { CapitalPickPanel } from "./CapitalPickPanel";
 import { BroadcastStatus } from "./BroadcastLine";
 import { useBroadcastReading } from "./broadcast-reading";
 import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
-import { RoundIncome } from "./CitySettlementPanel";
 import { LandDecisionPanel, landReceipt } from "./LandDecisionPanel";
 import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { tradeReceipt, TreasureTradePanel, TreasureTradeWaiting } from "./TreasureTradePanel";
@@ -446,15 +444,6 @@ function GameScreenLive({
   });
   const quickLook = inspection ?? tileDetail;
   const resourcePanelsHidden = panelOccupied || quickLook !== null;
-  const exiting = useFxStore((s) => s.bankruptcyExit?.event.playerId);
-  // 同一席只出局一次。下一席可能已经来访，退场时仍读这一席的原交易。
-  const exitReceipt =
-    exiting === undefined || resourcePanelsHidden || liveWindow
-      ? undefined
-      : groups
-          .flatMap((group) => group.actions)
-          .find(({ bankruptcy }) => bankruptcy && players[bankruptcy.seat].id === exiting)
-          ?.bankruptcy;
   const broadcastVisible =
     resourceTab === "broadcast" && !resourcePanelsHidden && opening === null && !preparing;
   const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
@@ -982,7 +971,6 @@ function GameScreenLive({
     snapshot.gameId,
     snapshot.turnNumber,
   ]);
-  // 城主早答时棋子仍在途，晚答时落点可能已退场。只把拒售接回访客的原回合。
   const marchTurn = useFxStore(({ marchReadout, marchArrival }) =>
     marchReadout !== null
       ? marchReadout.turn
@@ -990,11 +978,6 @@ function GameScreenLive({
         ? marchArrival.turn
         : undefined,
   );
-  const marchActions = groups.find(
-    ({ kind, turn }) => kind === "turn" && turn === marchTurn,
-  )?.actions;
-  const marchReceipt = marchActions?.find(({ march }) => march !== null)?.march;
-  const refusedBy = marchActions?.find((action) => action.refusedBy !== undefined)?.refusedBy;
   // 拦检后的止步、续行落点和回都补给均保留到实际换骰或落点回执退场。
   const showingStop = useFxStore(
     ({ marchReadout, pendingSupplies }) =>
@@ -1003,33 +986,6 @@ function GameScreenLive({
         marchReadout.resumed === true ||
         (marchReadout.ownCapital && snapshot.turnPhase === "Roll") ||
         (marchReadout.supply !== undefined && pendingSupplies.includes(marchReadout.supply))),
-  );
-  const liveMarch =
-    (snapshot.phase === "Playing" || victoryPrelude !== null) &&
-    (inspectionMarch !== null ||
-      refusedBy !== undefined ||
-      marchStage === "moving" ||
-      marchStage === "inspection" ||
-      showingStop);
-  const showMarch =
-    liveMarch ||
-    (snapshot.phase === "Playing" && marchStage === "arrived" && snapshot.turnPhase !== "Roll");
-  const resourceVisible = resourceTab !== "broadcast" && !resourcePanelsHidden && !preparing;
-  const priorCounter =
-    liveWindow && (liveWindow.kind !== "pindian" || liveWindow.preview.kind === "treasure")
-      ? previousCounterReceipt(groups, snapshot.turnNumber, seatBoard)
-      : null;
-  const showVerdict =
-    verdict !== null && !publicFrame?.strike && (broadcastVisible || resourceVisible);
-  const resourceMarch = resourceVisible && showMarch;
-  const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
-  const marchOrder =
-    !liveMarch && snapshot.phase === "Playing" && (broadcastVisible || resourceVisible)
-      ? pendingMarchOrder(groups, progress, snapshot)
-      : null;
-  const showMarchProgress = resourceMarch || (showLand && marching.has(selfPlayer.id));
-  const marchPanel = (
-    <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} refusedBy={refusedBy} />
   );
   const waitingForTrade =
     (!progress || (progress.marching && progress.turn === snapshot.turnNumber)) &&
@@ -1048,49 +1004,81 @@ function GameScreenLive({
   const choosingSkills =
     snapshot.turnPhase === "AwaitingRoundSkillDraft" && visibleRound === snapshot.round;
   const visibleTurn = choosingSkills ? null : presenting ? progress.turn : snapshot.turnNumber;
-  const showRoundWait = !resourcePanelsHidden && choosingSkills;
-  // 轮末守城收入等末笔一起揭晓，选技和回看共用已归账的逐城记录。
-  const previousIncome = choosingSkills
-    ? groups
-        .find(({ kind, round }) => kind === "roundEnd" && round === snapshot.round - 1)
-        ?.actions.flatMap((action) => visibleStrikeAction(action, playback).receipts)
-        .find((row) => row.kind === "round")
-    : undefined;
-  const movingTurn = marchStage === "moving" ? marchTurn : undefined;
-  const landResult =
-    (broadcastVisible || resourceVisible) &&
-    (!liveMarch || movingTurn !== undefined) &&
-    !showRoundWait &&
-    !liveWindow &&
-    !peeking &&
-    !turnAction?.primaryAction
-      ? landReceipt(groups, progress, seatBoard, movingTurn)
-      : null;
-  const paidTrade =
-    (resourceVisible || broadcastVisible) &&
-    !liveWindow &&
-    visibleTurn !== null &&
-    !peeking &&
-    !exitReceipt
-      ? tradeReceipt(
-          groups,
-          progress,
-          playback,
-          seatBoard.seats,
-          visibleTurn,
-          waitingForTrade && !settlingTrade ? visibleTurn : movingTurn,
-        )
-      : null;
-  const broadcastStatus = (() => {
-    if (exitReceipt)
-      return (
-        <BroadcastStatus
-          seat={seatBoard.seats[exitReceipt.seat]}
-          title={exitReceipt.title}
-          secondary={exitReceipt.secondary}
-        />
-      );
-    // 本席首动已可直接出牌。建都回执在手牌架上沿逐席交接。
+  const exiting = useFxStore((s) => s.bankruptcyExit?.event.playerId);
+
+  // 与最近回合列表共用同一个挂载条件，其他页面没有事件文字插槽。
+  function broadcastHeader() {
+    // 同一席只出局一次。下一席可能已经来访，退场时仍读这一席的原交易。
+    const exitReceipt =
+      exiting === undefined || liveWindow
+        ? undefined
+        : groups
+            .flatMap((group) => group.actions)
+            .find(({ bankruptcy }) => bankruptcy && players[bankruptcy.seat].id === exiting)
+            ?.bankruptcy;
+    const movingTurn = marchStage === "moving" ? marchTurn : undefined;
+    const paidTrade =
+      !liveWindow && visibleTurn !== null && !peeking && !exitReceipt
+        ? tradeReceipt(
+            groups,
+            progress,
+            playback,
+            seatBoard.seats,
+            visibleTurn,
+            waitingForTrade && !settlingTrade ? visibleTurn : movingTurn,
+          )
+        : null;
+    return (
+      <>
+        <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
+          {paidTrade}
+          {exitReceipt ? (
+            <BroadcastStatus
+              seat={seatBoard.seats[exitReceipt.seat]}
+              title={exitReceipt.title}
+              secondary={exitReceipt.secondary}
+            />
+          ) : (
+            broadcastStatus(movingTurn)
+          )}
+        </div>
+        {liveWindow && (liveWindow.kind !== "pindian" || liveWindow.preview.kind === "treasure")
+          ? previousCounterReceipt(groups, snapshot.turnNumber, seatBoard)
+          : null}
+      </>
+    );
+  }
+
+  function broadcastStatus(movingTurn: number | undefined) {
+    // 城主早答时棋子仍在途，晚答时落点可能已退场。只把拒售接回访客的原回合。
+    const marchActions = groups.find(
+      ({ kind, turn }) => kind === "turn" && turn === marchTurn,
+    )?.actions;
+    const marchReceipt = marchActions?.find(({ march }) => march !== null)?.march;
+    const refusedBy = marchActions?.find((action) => action.refusedBy !== undefined)?.refusedBy;
+    const liveMarch =
+      (snapshot.phase === "Playing" || victoryPrelude !== null) &&
+      (inspectionMarch !== null ||
+        refusedBy !== undefined ||
+        marchStage === "moving" ||
+        marchStage === "inspection" ||
+        showingStop);
+    const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
+    const marchOrder =
+      !liveMarch && snapshot.phase === "Playing"
+        ? pendingMarchOrder(groups, progress, snapshot)
+        : null;
+    const marchPanel = (
+      <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} refusedBy={refusedBy} />
+    );
+    const landResult =
+      (!liveMarch || movingTurn !== undefined) &&
+      !choosingSkills &&
+      !liveWindow &&
+      !peeking &&
+      !turnAction?.primaryAction
+        ? landReceipt(groups, progress, seatBoard, movingTurn)
+        : null;
     const receipt = capitalBoard.receipt;
     if (receipt)
       return (
@@ -1109,7 +1097,7 @@ function GameScreenLive({
           debt={snapshot.pendingDebt}
         />
       );
-    if (showVerdict)
+    if (verdict !== null && !publicFrame?.strike)
       return (
         <BroadcastStatus
           seat={seatBoard.seats[verdict.seat!]}
@@ -1134,8 +1122,6 @@ function GameScreenLive({
       ) : (
         landResult
       );
-    if (showMarchProgress) return marchPanel;
-    if (!broadcastVisible && !showRoundWait && !(resourceVisible && rolling)) return null;
     const view = snapshot.pendingReaction?.view;
     if (view?.kind === "pindian") {
       const { subject, range } = pindianAnnouncement(view, (seat) => seatBoard.seats[seat].guohao);
@@ -1169,7 +1155,7 @@ function GameScreenLive({
       );
     }
     if (liveMarch) return marchPanel;
-    if (progress !== null && !showRoundWait) return null;
+    if (progress !== null && !choosingSkills) return null;
     if (rolling)
       return (
         <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />
@@ -1183,7 +1169,7 @@ function GameScreenLive({
         online={online}
       />
     );
-  })();
+  }
 
   // 同步选择技能时回合仍停在上轮末席。只标本席尚有选择的决策点，
   // 等待其他席时没有唯一行动席。行军者仍由行军会话独立标明。
@@ -1216,6 +1202,7 @@ function GameScreenLive({
   const headingLocation =
     opening !== null ||
     quickLookVisible ||
+    showLand ||
     showRoundSkill ||
     showOwnerTrade ||
     marching.has(headingPlayer.id) ||
@@ -1337,6 +1324,7 @@ function GameScreenLive({
           />
           {opening === null && (
             <NoticeBanner
+              broadcastVisible={broadcastVisible}
               snapshot={snapshot}
               table={publicTable}
               frame={publicFrame}
@@ -1418,6 +1406,8 @@ function GameScreenLive({
                     {pending ? "提交中" : `${roundSkill.view.candidates.length} 选 1`}
                   </span>
                 </>
+              ) : showLand && landing !== null ? (
+                <LandingProgress landing={landing} />
               ) : showOwnerTrade ? (
                 <h2>城主</h2>
               ) : (
@@ -1428,23 +1418,8 @@ function GameScreenLive({
           context={
             <>
               <div className="match-panel-cards" />
-              {(showLand || showOwnerTrade) && !showMarchProgress && landing !== null ? (
-                <MarchPanel snapshot={snapshot} board={board} arrival={landing} />
-              ) : exitReceipt ||
-                broadcastVisible ||
-                showVerdict ||
-                (resourceVisible && capitalBoard.receipt !== null) ||
-                paidTrade !== null ||
-                landResult !== null ||
-                marchOrder !== null ||
-                showMarchProgress ||
-                waitingForTrade ||
-                showRoundWait ||
-                (resourceVisible && rolling) ? (
-                <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
-                  {paidTrade}
-                  {broadcastStatus}
-                </div>
+              {broadcastVisible ? (
+                broadcastHeader()
               ) : peekPlayer !== null ? (
                 <div className="match-panel-broadcast-status" role="status" aria-label="查图摘要">
                   <BroadcastStatus
@@ -1454,7 +1429,6 @@ function GameScreenLive({
                   />
                 </div>
               ) : null}
-              {(broadcastVisible || resourceVisible) && priorCounter}
             </>
           }
           contentRef={panelContent}
@@ -1562,20 +1536,6 @@ function GameScreenLive({
                 view={roundSkill.view}
                 round={snapshot.round}
                 heldSkills={selfPlayer.heldSkills}
-                status={
-                  previousIncome?.complete && (!showMarch || marchStage === "arrived") ? (
-                    <>
-                      {showMarch && marchPanel}
-                      <BroadcastStatus
-                        seat="轮"
-                        title={`第 ${previousIncome.number} 轮 · 守城收益`}
-                        secondary={<RoundIncome round={previousIncome} board={seatBoard} />}
-                      />
-                    </>
-                  ) : showMarch ? (
-                    marchPanel
-                  ) : null
-                }
                 interactive={decisionScrollInteractive}
                 pending={pending}
                 onIntent={act}
@@ -1697,7 +1657,6 @@ function GameScreenLive({
                   preview={responseRack.preview}
                   selected={reaction.hand.selection?.cardId}
                 />
-                {priorCounter}
               </div>
               <fieldset
                 className="m-0 min-w-0 border-0 p-0"

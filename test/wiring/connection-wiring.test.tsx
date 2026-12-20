@@ -1671,18 +1671,20 @@ it.each([0, 3, 6])("末席行军第 %i 步在右栏首次草选即落位，确�
   const first = control(TESTIDS.skillCard(candidates[0].id));
   expect(panel.contains(first)).toBe(true);
   expect(first.disabled).toBe(false);
-  expect(panel.textContent).toContain("0/6");
+  const choice = control(TESTIDS.roundSkillDraft);
+  const skillContent = choice.textContent;
+  expect(skillContent).not.toContain("正在行军");
   if (steps > 0) await act(async () => nextFrame());
   for (let step = 1; step <= steps; step++) {
     await clock.frames(MARCH.maxSegMs);
-    expect(panel.textContent).toContain(`${step}/6`);
+    expect(choice.textContent).toBe(skillContent);
   }
   await act(async () => first.click());
   expect(controller.seatView.roundSkillDraft!.selectedSkillId).toBe(candidates[0].id);
   const id = authority.players[seat].id;
   const pawn = container.querySelector(`[data-token-player="${id}"]`)!;
   expect(pawn.getAttribute("data-pawn-tile")).toBe(String(landing.index));
-  expect(panel.textContent).toContain(`到达${landing.name}`);
+  expect(panel.textContent).not.toContain(`到达${landing.name}`);
   const second = candidates[1].id;
   await click(TESTIDS.skillCard(second));
   expect(controller.seatView.roundSkillDraft!.selectedSkillId).toBe(second);
@@ -1783,8 +1785,9 @@ it.each([
     await clock.advance(Motion.dur.fast);
     expect(balances()).toEqual([5154, 4190]);
     expect(seat.textContent).toContain("+54 两");
-    expect(choice.textContent).toContain(`${authority.players[mover].guohao} +54 两`);
-    expect(choice.textContent).toContain(`${authority.players[other].guohao} +90 两`);
+    expect(choice.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
+    expect(choice.textContent).not.toContain("守城收益");
+    expect(control(TESTIDS.skillCard(candidates[0].id)).getAttribute("aria-pressed")).toBe("true");
     expect(sounds.filter((sound) => sound === "coin")).toHaveLength(2);
   },
 );
@@ -2092,11 +2095,12 @@ it("访客在途收到公道买卖，双方收付和新宝等落地后的同一�
     changes: ["+100 两", "−100 两"],
     count: "珍宝，1 件",
     received: true,
-    announced: true,
+    announced: false,
     stamped: true,
     sounds: 1,
   });
   await click(TESTIDS.pileBroadcast);
+  expect(shown().announced).toBe(true);
   expect(container.textContent).toContain("珍宝成交");
 });
 
@@ -2141,20 +2145,25 @@ async function settleSealBeforeNextVisit() {
   return { game, nextOwner, buyer, seller, seal, deliver, clock, status };
 }
 
-it("锦囊页清偿玉玺的收付与归属保留至下一笔答复，拒售后撤下", async () => {
+it("锦囊页不插入清偿玉玺的收付，播报页保留至下一笔答复", async () => {
   const { game, nextOwner, buyer, seller, seal, deliver, clock, status } =
     await settleSealBeforeNextVisit();
   await act(async () =>
     control(TESTIDS.cashFly(2)).dispatchEvent(new Event("animationend", { bubbles: true })),
   );
   expect([1, 2].map((seat) => control(TESTIDS.seatCash(seat)).textContent)).toEqual(["60", "7870"]);
+  expect(control(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
+  expect(status()).toBeUndefined();
+  await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
   expect(status()).toContain(`${seller.guohao}收2600 两`);
   await act(async () => nextFrame());
   await clock.frames(MARCH.maxSegMs);
   expect(status()).toContain(seal.name);
-  expect(control(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
+  await click(TESTIDS.jinnangToggle);
+  expect(status()).toBeUndefined();
+  await click(TESTIDS.pileBroadcast);
   await clock.frames(5 * MARCH.maxSegMs);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain("6/6");
   expect(status()).toContain(seal.name);
@@ -2171,6 +2180,9 @@ it("飞钱途中开启减动，清偿玉玺与下一笔待答同显，成交时�
   await clock.settle();
   expect(coin.isConnected).toBe(false);
   await clock.advance(FX.marchArrivalMs);
+  expect(control(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
+  expect(status()).toBeUndefined();
+  await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
   expect(status()).toContain(`${seller.guohao}收2600 两`);
@@ -2466,7 +2478,7 @@ it("拦检时展开行军，放行后原明细随离城和落点揭晓", async (
   expect(status?.textContent).toContain(`到达${end.name}`);
 });
 
-it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本次行军", async () => {
+it("访客手动翻查三类资源时不插入交易或行军播报，回播报继续显示当前进度", async () => {
   const authority = playingAuthority(2, ["甲", "乙", "丙"]);
   const visitor = 1;
   const owner = authority.players[0];
@@ -2480,17 +2492,23 @@ it("访客等待城主决定期间，手牌、珍宝与播报上沿都跟随本�
   authority.submitCommand({ type: "rollAndMove" });
   await deliver(authority.gameEvents);
   const waiting = () => control(TESTIDS.treasureTradeWaiting).textContent;
-  expect(waiting()).toContain("0/6");
+  await act(async () => nextFrame());
+  for (const tab of [TESTIDS.jinnangToggle, TESTIDS.pileTreasures, TESTIDS.pileSkills]) {
+    await click(tab);
+    await clock.frames(MARCH.maxSegMs);
+    expect(control(tab).getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
+    expect(container.querySelector('[aria-label="最近回合播报"]')?.textContent).toBeUndefined();
+    expect(container.textContent).not.toContain("交易待");
+  }
+  await click(TESTIDS.pileBroadcast);
+  expect(waiting()).toContain("3/6");
   expect(waiting()).toContain("骰 5+1");
   expect(waiting()).toContain(owner.guohao);
   expect(waiting()).toContain(`前往${capital.name}`);
-  expect(control(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
-  await act(async () => nextFrame());
-  for (let step = 1; step <= 6; step++) {
+  for (let step = 4; step <= 6; step++) {
     await clock.frames(MARCH.maxSegMs);
     expect(waiting()).toContain(`${step}/6`);
-    if (step === 1) await click(TESTIDS.pileTreasures);
-    if (step === 4) await click(TESTIDS.pileBroadcast);
   }
   await clock.advance(FX.marchArrivalMs);
   expect(waiting()).toContain(`到达${capital.name}`);

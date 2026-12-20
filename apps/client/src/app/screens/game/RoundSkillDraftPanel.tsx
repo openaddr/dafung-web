@@ -1,5 +1,5 @@
 // 组件收口：右栏操作复用 Base UI 按钮和最小化栈，持有查阅复用 Dialog 与技能页。
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import {
   captureSkillCardReadingOrigin,
@@ -31,7 +31,6 @@ export function RoundSkillDraftPanel({
   view,
   round,
   heldSkills,
-  status,
   interactive,
   pending,
   onIntent,
@@ -40,7 +39,6 @@ export function RoundSkillDraftPanel({
   view: RoundSkillDraftInteractionView;
   round: number;
   heldSkills: readonly HeldSkill[];
-  status: ReactNode;
   interactive: boolean;
   pending: boolean;
   onIntent: (intent: SeatIntent) => void;
@@ -75,12 +73,7 @@ export function RoundSkillDraftPanel({
       hidden={peek.hidden}
     >
       <ScrollArea className="round-skill-draft-body" role="group" aria-label="新技能">
-        <div ref={body} className="round-skill-draft-copy">
-          {status !== null && (
-            <div role="status" aria-label="事件播报">
-              {status}
-            </div>
-          )}
+        <div ref={body}>
           <SkillCandidateCards
             cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
             selectedSkillId={selectedSkillId}

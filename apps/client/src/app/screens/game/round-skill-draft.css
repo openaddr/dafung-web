@@ -21,21 +21,7 @@
   padding-block: 0 4px;
 }
 
-/* 轮末燃烧借用操作条前的空间，回执到达或退场都不推移技能候选。 */
-.match-panel:has(.round-skill-draft-panel:not([hidden])):has(.match-panel-cards .strike-receipt) {
-  .match-panel-cards {
-    order: 1;
-    margin-block-end: calc(var(--touch-dialog-control) + 8px);
-  }
-
-  .round-skill-draft-actions {
-    position: absolute;
-    inset: auto 8px 4px;
-  }
-}
-
 .round-skill-draft-body {
-  --match-progress-height: 28px;
   min-block-size: 0;
   container-type: inline-size;
 }
@@ -45,44 +31,14 @@
   overflow-anchor: none;
 }
 
-/* 行军只在候选与牌文之间占位。收起进度时，候选和底部操作仍在原处。 */
-.round-skill-draft-copy {
-  display: flex;
-  flex-direction: column;
-}
-
 .round-skill-draft-body .skill-candidate-cards {
   --match-card-width: min(84px, 27cqi, 23cqb);
-  order: -1;
   padding-block: clamp(10px, 100cqb - 302px, 34px) 4px;
   gap: clamp(5px, 4cqi, 12px);
 }
 
 .round-skill-draft-body .skill-candidate-reading {
   padding: clamp(6px, 100cqb - 308px, 24px) 8px 2px 3px;
-}
-
-.round-skill-draft-copy:has(.broadcast-status) .skill-candidate-reading {
-  padding-block: 2px 0;
-}
-
-/* 末席抵达后，守城收益紧跟行军读数。按席折行，候选与确认钮原位保留。 */
-.round-skill-draft-copy .broadcast-status + .broadcast-status {
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 4px;
-  min-block-size: 0;
-  padding-block: 2px;
-  font-size: 12px;
-}
-
-.round-skill-draft-copy
-  .broadcast-status
-  + .broadcast-status
-  :is(.broadcast-copy, .city-settlement-income) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
 }
 
 .round-skill-draft-actions.match-card-action-buttons {

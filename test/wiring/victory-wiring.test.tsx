@@ -1519,15 +1519,15 @@ it.each([
       const status = () =>
         host.querySelector('[aria-label="事件播报"][role="status"]')?.textContent;
       expect(defense()).toContain("防御 0／40");
-      expect(status()).toContain("0/3");
-      expect(status()).toContain("魏");
-      expect(status()).toContain("骰 3");
+      expect(status()).toBeUndefined();
       expect(find(TESTIDS.jinnangRack)).not.toBeNull();
       await act(async () => nextFrame());
       await clock.frames(MARCH.maxSegMs);
       expect(defense()).toContain("防御 0／40");
-      expect(status()).toContain("1/3");
+      expect(status()).toBeUndefined();
       act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
+      expect(status()).toContain("魏");
+      expect(status()).toContain("骰 3");
       expect(status()).toContain("1/3");
       await clock.frames(MARCH.maxSegMs);
       expect(defense()).toContain("防御 40／40");

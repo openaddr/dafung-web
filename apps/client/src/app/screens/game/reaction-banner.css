@@ -20,7 +20,7 @@
   display: contents;
 }
 
-/* 剩余空间留上次结论。新窗的说明、牌架和底部操作不随旧牌进退移动。 */
+/* 当前播报与行动列表之间保留上一件行动的终判。 */
 .counter-receipt {
   min-block-size: 0;
   max-block-size: 3.25lh;
@@ -34,11 +34,6 @@
 
 .counter-receipt > :first-child {
   color: var(--color-paper);
-}
-
-.reaction-reading > .counter-receipt {
-  order: 3;
-  margin-block-start: auto;
 }
 
 .match-panel > .counter-receipt {

@@ -453,9 +453,15 @@ it("八席火攻确认即亮来源，护盾全挡仍交代未扣防与零实收"
   await clock.advance(CITY_STRIKE.source(false));
   await clock.advance(CITY_STRIKE.card(false));
   await clock.advance(CITY_STRIKE.line(false));
-  const receipt = panel.querySelector('.strike-receipt[role="status"]')!.textContent;
+  const currentReceipt = () => panel.querySelector('.strike-receipt[role="status"]')?.textContent;
+  expect(currentReceipt()).toBeUndefined();
+  expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-selected")).toBe("true");
+  click(q(el, TESTIDS.pileBroadcast)!);
+  const receipt = currentReceipt();
   expect(receipt).toContain("盾 12→2 防 18 不变");
   expect(receipt).toContain("实收 0 两");
+  click(q(el, TESTIDS.pileSkills)!);
+  expect(currentReceipt()).toBeUndefined();
   expect(q(document, TESTIDS.cashFly(0))).toBeNull();
 });
 
@@ -463,7 +469,7 @@ it.each([
   { cash: 101, remaining: 51, loss: "−50 两", reward: "+55 两" },
   { cash: 1, remaining: 1, loss: "失银 0 两", reward: "+5 两" },
 ])(
-  "手牌展开并减动，静态回执区分都城原主实扣与攻城者实收（原有 $cash 两）",
+  "手牌展开并减动，回播报核对都城原主实扣与攻城者实收（原有 $cash 两）",
   async ({ cash, remaining, loss, reward }) => {
     (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion = "reduce";
     const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
@@ -488,6 +494,8 @@ it.each([
       "蜀都城，1 级，防御 0／40",
     );
     expect(q(el, TESTIDS.seatCash(1))!.textContent).toBe(String(remaining));
+    expect(el.querySelector("aside .strike-receipt")?.textContent).toBeUndefined();
+    click(q(el, TESTIDS.pileBroadcast)!);
     const receipt = el.querySelector(
       '.strike-receipt[role="status"]:not([aria-hidden="true"])',
     )!.textContent!;
@@ -1039,13 +1047,15 @@ it.each(["减动分批", "吸附合批"])(
       }
     }
     expect(useFxStore.getState().marchArrival).toMatchObject({ stage: "arrived", walked: 1 });
+    expect(q(el, TESTIDS.jinnangToggle)!.getAttribute("aria-selected")).toBe("true");
+    expect(el.querySelector("aside .strike-receipt")?.textContent).toBeUndefined();
+    click(q(el, TESTIDS.pileBroadcast)!);
     const receipt = el.querySelector('aside[aria-label="对局操作"] .strike-receipt')?.textContent;
     expect(receipt).toBeDefined();
     expect(receipt).toContain("目标长沙免伤");
     expect(receipt).toContain("己城成都 防 −3（8→5）");
     expect(receipt).toContain("江州 盾 6→3 防 40");
     expect(receipt).not.toContain("两");
-    expect(q(el, TESTIDS.jinnangToggle)!.getAttribute("aria-selected")).toBe("true");
   },
 );
 
@@ -1269,6 +1279,8 @@ it("三城受击后对齐实收，右翼从本次按席合计读起，逐城实�
     await clock.advance(ms);
   const receipt = () =>
     el.querySelector<HTMLElement>('aside[aria-label="对局操作"] .strike-receipt[role="status"]')!;
+  expect(receipt()?.textContent).toBeUndefined();
+  click(q(el, TESTIDS.pileBroadcast)!);
   expect(receipt().textContent).toContain(`${source.name} 防 −3`);
   expect(receipt().textContent).not.toContain("+224 两");
   receipt().scrollTop = 20;
@@ -1280,6 +1292,8 @@ it("三城受击后对齐实收，右翼从本次按席合计读起，逐城实�
   expect(text).toContain(`${source.name} 防 −3`);
   expect(text).toContain(`${first.name} 防 −1 · 梁接城 · 累计伤害最高`);
   expect(text).toContain(`${second.name} 防 −2 · 梁接城 · 累计伤害最高`);
+  click(q(el, TESTIDS.jinnangToggle)!);
+  expect(receipt()?.textContent).toBeUndefined();
   expect(q(el, TESTIDS.jinnangToggle)!.getAttribute("aria-selected")).toBe("true");
 });
 
@@ -1414,7 +1428,10 @@ it("识破判词停留时草选下一张牌，立即静读已确认的寻宝且�
   });
   await clock.advance(PUBLIC_CARDS.enterMs);
   await clock.advance(PUBLIC_CARDS.enterMs);
+  expect(q(el, TESTIDS.publicReactionStatus)?.textContent).toBeUndefined();
+  click(q(el, TESTIDS.pileBroadcast)!);
   expect(q(el, TESTIDS.publicReactionStatus)?.textContent).toContain("无人扣款");
+  click(q(el, TESTIDS.jinnangToggle)!);
   click(q(el, TESTIDS.jinnangCard("急行令"))!);
   expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
   expect(q(el, TESTIDS.treasureExploration)?.textContent).toContain("获得珍宝");
@@ -1474,7 +1491,7 @@ it.each(["第一张", "第二张"])(
   },
 );
 
-it("旁观六张拆招途中开拦检，完整识破顺序和终判随新窗可读，首触可答", async () => {
+it("旁观六张拆招途中开拦检，旧判词仅在收起应答回播报后可读", async () => {
   const engine = seedPlayingEngine([
     SEATS[0],
     { name: "座 2", guohao: "青", isBot: false },
@@ -1510,15 +1527,16 @@ it("旁观六张拆招途中开拦检，完整识破顺序和终判随新窗可�
   await act(async () => controller.play({ type: "rollAndMove" }));
   expect(q(el, TESTIDS.reactionText)?.textContent).toContain(`青 途经${checkpoint.name}`);
   const prior = () => el.querySelector('[aria-label="上次识破结果"]')?.textContent;
-  expect(prior()).toContain("衮 识破青的「冲车」，原计作废");
-  expect(prior()).toContain(`${target.name} · 防、盾不变`);
-  expect(prior()).toContain("衮→青→衮→青→衮");
+  expect(prior()).toBeUndefined();
   const deadline = useGameStore.getState().reactionDeadlineAt;
   click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("半路杀出"))!);
   expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
   click(q(el, TESTIDS.reactionMinimize)!);
-  expect(prior()).toContain("原计作废");
+  expect(prior()).toContain("衮 识破青的「冲车」，原计作废");
+  expect(prior()).toContain(`${target.name} · 防、盾不变`);
+  expect(prior()).toContain("衮→青→衮→青→衮");
   click(q(el, TESTIDS.reactionEntry)!);
+  expect(prior()).toBeUndefined();
   expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
   click(q(el, TESTIDS.reactionConfirm)!);
   expect(engine.players[1].position).toBe(checkpoint.index);
