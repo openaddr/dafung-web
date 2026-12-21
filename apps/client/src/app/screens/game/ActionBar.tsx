@@ -14,7 +14,7 @@ import { TESTIDS } from "./testids";
 import "./hand-rack.css";
 import "./stacked-hand.css";
 
-export interface PrimaryAction {
+interface PrimaryAction {
   label: string;
   variant: "commit" | "primary";
 }
@@ -33,7 +33,7 @@ interface ActionBarProps {
 }
 
 /** 选牌、选目标和应答共用的锦囊全文。 */
-export function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?: string }) {
+function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?: string }) {
   const card = jinnangCardOf(cardId);
   return (
     <div
