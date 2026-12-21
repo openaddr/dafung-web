@@ -6,7 +6,6 @@ import { MatchCardFrame } from "./MatchCardFrame";
 import { treasureCardArt } from "./treasure-art";
 import { TreasureArt } from "./TreasureArt";
 import { treasureCatalogEntryOf } from "./treasure-catalog";
-import "./treasure-card-face.css";
 
 function TreasureIllustration({ treasure }: { treasure: TreasureDef }) {
   const art = treasureCardArt(treasureCatalogEntryOf(treasure.id));

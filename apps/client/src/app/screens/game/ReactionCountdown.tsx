@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@base-ui/react/button";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { TESTIDS } from "./testids";
-import "./reaction-countdown.css";
 
 interface ReactionTiming {
   deadlineAt: number;

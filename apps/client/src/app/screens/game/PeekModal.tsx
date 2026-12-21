@@ -9,7 +9,6 @@ import { useFxStore, type PeekFx } from "@app/fx/fxStore";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { TESTIDS } from "./testids";
-import "./peek-modal.css";
 
 // 同一份演出重挂时也只响一次，关闭后记录随演出回收。
 

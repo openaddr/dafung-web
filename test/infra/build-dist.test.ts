@@ -39,7 +39,7 @@ function fixture(): string {
   const root = mkdtempSync(join(ROOT, "tmp/build-dist-"));
   roots.push(root);
   for (const dir of [
-    join(CLIENT, "src"),
+    join(CLIENT, "src/app/screens/game"),
     join(CLIENT, "public"),
     join(CORE, "maps/boards"),
     join(CORE, "extensions"),
@@ -79,8 +79,11 @@ function fixture(): string {
   );
   writeFileSync(
     join(root, CLIENT, "src/entry.ts"),
-    'import { value } from "../../../packages/core/src/engine/bundled"; console.log(value);',
+    'import "./home.css"; import { value } from "../../../packages/core/src/engine/bundled"; console.log(value);',
   );
+  writeFileSync(join(root, CLIENT, "src/css.d.ts"), 'declare module "*.css";');
+  writeFileSync(join(root, CLIENT, "src/home.css"), ".home { display: flex }");
+  writeFileSync(join(root, CLIENT, "src/app/screens/game/match.css"), ".match { display: grid }");
   writeFileSync(join(root, CORE, "src/engine/bundled.ts"), 'export const value: string = "first";');
   writeFileSync(join(root, CORE, "maps/index.json"), catalog);
   writeFileSync(join(root, CORE, "maps/extra.json"), "{}");
@@ -121,6 +124,12 @@ testBuild(
     const first = run(root, "build:client");
     expect(first.code, first.output).toBe(0);
     expect(first.output).toContain(`[result] build · 产物 ${join(root, DIST)}`);
+    const html = readFileSync(join(root, DIST, "index.html"), "utf8");
+    const [, home] = html.match(/href="\/(bundles\/[^"]+\.css)"/)!;
+    expect(readFileSync(join(root, DIST, home), "utf8")).toContain(".home");
+    expect(html).not.toContain("match.css");
+    expect(readFileSync(join(root, DIST, "match.css"), "utf8")).toContain(".match");
+    expect(readdirSync(join(root, DIST, "bundles")).filter((f) => f.endsWith(".map"))).toEqual([]);
     expect(readFileSync(join(root, DIST, "maps/index.json"), "utf8")).toBe(catalog);
     expect(readdirSync(join(root, DIST, "maps")).sort()).toEqual(["boards", "index.json"]);
     expect(readFileSync(join(root, DIST, "maps/boards/map.json"), "utf8")).toBe(

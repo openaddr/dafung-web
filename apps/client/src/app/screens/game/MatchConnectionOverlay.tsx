@@ -3,7 +3,6 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { useNetStore } from "@app/store/netStore";
 import { TESTIDS } from "./testids";
-import "./match-connection-overlay.css";
 
 function keepConnectionOpen() {}
 

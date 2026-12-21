@@ -22,7 +22,6 @@ import {
   type StatisticsMetric,
 } from "./match-statistics-metrics";
 import { SCROLL_TESTIDS as T } from "./testids";
-import "./match-statistics.css";
 
 export type StatisticsView = { seat: number | null } | null;
 

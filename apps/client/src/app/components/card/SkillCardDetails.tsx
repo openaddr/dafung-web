@@ -1,7 +1,6 @@
 import { MatchSkillCardFace, type SkillCardProps } from "./MatchSkillCardFace";
 import { SkillCooldown } from "./SkillCooldown";
 import { skillCategoryLabel } from "./skill-category-label";
-import "./skill-card-details.css";
 
 export interface SkillCardDetailsProps extends SkillCardProps {
   unavailableReason?: string;

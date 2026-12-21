@@ -7,7 +7,7 @@
 //   FRAME_PROBE_MS     采样窗(默认 20000;GameScreen 挂载起采,含开局前奏)
 //   FRAME_PROBE_SEED   对局种子(默认 7,固定种子便于改码前后 A/B)
 //   FRAME_PROBE_PORT   preview 端口(默认 4330,撞车换口)
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 import { previewCurrent } from "./client-preview";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 

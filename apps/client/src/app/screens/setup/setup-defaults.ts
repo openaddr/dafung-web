@@ -1,9 +1,9 @@
-// 设置屏缺省单源(#1211 QC 抽取):SoloSetupScreen(旅程)与 registry.seedSolo(调试桥
-// 快路径)共用同一组缺省——防两路开出不同的缺省局(字面量第二配置,#1201 同族陷阱)。
-// 纯常量与纯函数,零 React 依赖,桥可安全引用。
+// 单机准备、大厅和调试桥共用开局配置与偏好键。
 import type { SeatConfig } from "@dafung/core/engine/authority";
 import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 
+export const MAP_PREF_KEY = "dafung.mapId";
+export const GUOHAO_PREF_KEY = "dafung.guohao";
 export const DEFAULT_TARGET_NET_WORTH = 15000;
 export const TARGET_OPTIONS = [
   { value: 10000, label: "快速局" },

@@ -11,8 +11,6 @@ import { heldCardAction } from "./jinnang-play";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
-import "./hand-rack.css";
-import "./stacked-hand.css";
 
 interface PrimaryAction {
   label: string;

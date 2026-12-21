@@ -8,12 +8,14 @@ export function inspectTestBoundaries(root: string): string[] {
   const issues: string[] = [];
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   for (const field of ["dependencies", "devDependencies"]) {
-    if (field in pkg && "@playwright/test" in pkg[field])
-      issues.push("package.json: 常驻浏览器测试依赖 @playwright/test 已退役");
+    if (!(field in pkg)) continue;
+    for (const name of ["@playwright/test", "playwright"])
+      if (name in pkg[field])
+        issues.push(`package.json: 浏览器辅助只需 playwright-core，移除 ${name}`);
   }
   if ("scripts" in pkg)
     for (const [name, command] of Object.entries(pkg.scripts))
-      if (name.startsWith("test:e2e") || /playwright\s+test/.test(String(command)))
+      if (name.startsWith("test:e2e") || /playwright(?:-core)?\s+test/.test(String(command)))
         issues.push(`package.json: 浏览器回归入口 ${name} 已退役`);
   for (const name of readdirSync(root))
     if (/^playwright\.config\.[cm]?[jt]s$/.test(name)) issues.push(`${name}: 浏览器测试配置已退役`);
@@ -24,7 +26,7 @@ export function inspectTestBoundaries(root: string): string[] {
     issues.push("e2e/: 常驻浏览器用例目录已退役");
 
   const browserPackage =
-    /@playwright\/test|playwright|puppeteer(?:-core)?|selenium-webdriver|webdriverio/;
+    /@playwright\/test|playwright(?:-core)?|puppeteer(?:-core)?|selenium-webdriver|webdriverio/;
   const browserModule = new RegExp(`^(?:${browserPackage.source})(?:/|$)`);
   const auxiliary = new Set([
     "scripts/shot.mjs",
@@ -49,7 +51,7 @@ export function inspectTestBoundaries(root: string): string[] {
         module &&
         ts.isStringLiteralLike(module) &&
         browserModule.test(module.text) &&
-        !(module.text === "playwright" && auxiliary.has(path))
+        !(module.text === "playwright-core" && auxiliary.has(path))
       )
         issues.push(`${path}: 仅既有单次辅助工具可导入浏览器 ${module.text}`);
       ts.forEachChild(node, visit);

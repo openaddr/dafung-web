@@ -44,7 +44,6 @@ import type { GameSnapshot } from "@app/store/gameStore";
 import { publicCardPlacement, publicCardStack } from "./public-card-placement";
 import { TESTIDS } from "./testids";
 import { TreasureExploration } from "./TreasureExploration";
-import "./notice-banner.css";
 
 /** 公开出牌从国号飞入，探宝成功沿相同锚点反向交给得宝席。 */
 function cardFlight(target: Element | null, seat: number, duration: number, rail = seatRail()) {

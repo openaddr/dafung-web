@@ -9,8 +9,7 @@ import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { UI } from "@app/fx/timings";
 import type { OnlineController } from "@app/controllers/online";
 import { MapSelectPanel } from "@app/screens/setup/MapSelectPanel";
-// #28:国号预设 key 与 SoloSetup 同源(起兵时写入,此处读出自动带入)
-import { GUOHAO_PREF_KEY } from "@app/screens/setup/SoloSetupScreen";
+import { GUOHAO_PREF_KEY } from "@app/screens/setup/setup-defaults";
 import { HintBar } from "@app/screens/shared/HintBar";
 import {
   ConnectionBanner,
@@ -26,7 +25,6 @@ import { LobbyRoomSeats } from "./LobbyRoomSeats";
 import { LobbyStartActions } from "./LobbyStartActions";
 import { LID } from "./testids";
 import { useLobbyStart } from "./use-lobby-start";
-import "./lobby.css";
 
 interface LobbyScreenProps {
   /** 退出联机回设置屏(接线方负责销毁 controller 与清 store)。 */

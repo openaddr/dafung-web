@@ -11,7 +11,6 @@ import {
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
 import { TESTIDS } from "../testids";
-import "./skill-candidate-cards.css";
 
 interface SkillCandidateCardsProps {
   cards: readonly SkillCardDetailsProps[];

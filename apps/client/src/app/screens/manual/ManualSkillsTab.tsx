@@ -10,7 +10,6 @@ import { skillCategoryLabel } from "@app/components/card/skill-category-label";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { SKILLS, isActiveSkill, type SkillDef } from "@dafung/core/engine/skills";
 import { MANUAL_TID } from "./testids";
-import "./manual-skills.css";
 
 export default function ManualSkillsTab() {
   const [reading, setReading] = useState<{

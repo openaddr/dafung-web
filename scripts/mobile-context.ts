@@ -1,4 +1,4 @@
-import type { BrowserContextOptions } from "playwright";
+import type { BrowserContextOptions } from "playwright-core";
 
 export const MOBILE_VIEWPORTS = {
   standard: { width: 844, height: 390 },

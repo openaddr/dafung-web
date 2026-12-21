@@ -15,13 +15,13 @@ for (const file of readPackagedMaps(maps).files) {
 }
 
 const { metafile } = await Bun.build({
-  entrypoints: [entry],
+  entrypoints: [entry, join(CLIENT_DIR, "src/app/screens/game/match.css")],
   root: process.cwd(),
   outdir,
   target: "browser",
   minify: true,
   splitting: true,
-  sourcemap: "linked",
+  minChunkSize: 16384,
   metafile: true,
   publicPath: "/",
   external: ["./assets/*", "./fonts/*", "/assets/*", "/fonts/*"],
@@ -40,21 +40,4 @@ const { metafile } = await Bun.build({
 for (const path of Object.keys(metafile!.inputs)) {
   if (/^(?:\.\/)?(apps\/server|scripts)\//.test(path.replaceAll("\\", "/")))
     throw new Error(`客户端构建引入宿主或仓库工具代码:${path}`);
-}
-
-// Bun 1.5 将懒加载屏的样式并入入口，同时另写一份未引用的副本。只移除逐字相同的副本。
-const outputs = Object.entries(metafile!.outputs);
-const entryCss = outputs.find(
-  ([, info]) => info.entryPoint?.endsWith("index.html") && info.cssBundle,
-)?.[1].cssBundle;
-if (entryCss) {
-  const main = await Bun.file(join(outdir, entryCss)).text();
-  for (const [name] of outputs) {
-    if (name === entryCss || !name.endsWith(".css")) continue;
-    const path = join(outdir, name);
-    const css = (await Bun.file(path).text()).split("/*# sourceMappingURL")[0].trim();
-    if (!main.includes(css)) throw new Error(`入口样式缺少 ${name}`);
-    rmSync(path);
-    rmSync(path + ".map");
-  }
 }

@@ -2,7 +2,6 @@
 import { Tabs } from "@base-ui/react/tabs";
 import type { ReactNode, Ref } from "react";
 import type { ResourceTab } from "./PileButtons";
-import "./match-panel.css";
 
 interface MatchPanelProps {
   heading: ReactNode;

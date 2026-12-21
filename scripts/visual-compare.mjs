@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "bun";
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 import { previewClient } from "./client-preview.ts";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 

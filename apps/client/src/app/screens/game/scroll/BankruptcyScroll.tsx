@@ -21,7 +21,6 @@ import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
-import "./bankruptcy-scroll.css";
 
 interface BankruptcyScrollProps {
   debtor: Pick<WarlordDetails, "guohao" | "properties" | "treasures">;

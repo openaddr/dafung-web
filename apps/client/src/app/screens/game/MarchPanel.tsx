@@ -21,7 +21,6 @@ import {
 } from "@app/fx/presentation";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
-import "./march-progress.css";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
 type MarchReceipt = MarchEnding &

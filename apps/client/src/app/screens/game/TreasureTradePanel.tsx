@@ -32,7 +32,6 @@ import { tradePremiumText } from "./city-levels";
 import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
-import "./treasure-trade-panel.css";
 
 type TradeView = NonNullable<SeatInteractionView<SeatSnapshot>["treasure"]>;
 type TradeMode = NonNullable<TradeView["mode"]>;

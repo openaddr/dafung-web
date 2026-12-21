@@ -1,5 +1,3 @@
-import "./skill-cooldown.css";
-
 /** 冷却周期来自技能定义，剩余轮数来自该玩家的持技状态。 */
 export function SkillCooldown({
   period,

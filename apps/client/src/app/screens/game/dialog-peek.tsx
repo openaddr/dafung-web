@@ -4,7 +4,6 @@ import { useGameDialogOpen, type DialogPeekSurface } from "@app/hooks/dialog-sta
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import { TESTIDS } from "./testids";
-import "./dialog-peek.css";
 
 const scrollViewport = '[data-slot="scroll-area-viewport"], [data-peek-scroll]';
 

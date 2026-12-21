@@ -3,7 +3,6 @@ import type { TreasureDef } from "@dafung/core/engine/treasures";
 import { cn } from "@app/utils/cn";
 import { CardArt } from "./CardArt";
 import { treasureCatalogEntryOf } from "./treasure-catalog";
-import "./treasure-art.css";
 
 export function TreasureArt({
   treasure,

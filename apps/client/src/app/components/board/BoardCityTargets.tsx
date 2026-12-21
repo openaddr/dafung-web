@@ -9,7 +9,6 @@ import { CapitalCandidate, cityHighlight } from "./Tile";
 import { CityNamePlaque } from "./CityNamePlaque";
 import { CityPlinth } from "./CityPlinth";
 import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
-import "./board-city-targets.css";
 
 const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
   const change = useFxStore((state) => state.announces.get(tileIndex)?.level);

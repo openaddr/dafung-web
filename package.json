@@ -71,7 +71,7 @@
     "bun-plugin-tailwind": "0.1.2",
     "fake-indexeddb": "^6.2.8",
     "happy-dom": "^21.0.4",
-    "playwright": "1.66.1",
+    "playwright-core": "1.66.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "typescript": "^5.7.0",

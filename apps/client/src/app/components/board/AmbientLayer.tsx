@@ -14,7 +14,6 @@ import { useFxStore } from "@app/fx/fxStore";
 import type { CityCenters } from "./board-viewport";
 import { pawnDiameter, computeTokenSlots } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
-import "./ambient.css";
 
 /** 将棋子光晕定位到世界坐标。 */
 function AmbAnchor({

@@ -16,7 +16,6 @@ import { strikeFrames, strikePlaque, tokenAnchorOf, type StrikeFrame } from "@ap
 import { useFxStore } from "@app/fx/fxStore";
 import { marchPos, useMarchSteps } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
-import "./board.css";
 
 export type BoardPlayer = BoardSeat;
 

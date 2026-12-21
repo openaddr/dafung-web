@@ -6,6 +6,17 @@ import { JINNANG_ART_URLS } from "@app/components/card/jinnang-art";
 import { SKILL_ART_URLS, skillCardArt } from "@app/components/card/skill-card-art";
 import { TREASURE_ART_URLS, TREASURE_CATALOG_ART_URLS } from "@app/components/card/treasure-art";
 
+// 预热和起兵复用同一个 Promise，避免点按后再次等待动态导入的调度。
+function preload<T>(load: () => Promise<T>) {
+  let pending: Promise<T>;
+  return () => (pending ??= load());
+}
+
+export const loadLocalController = preload(() => import("@app/controllers/local"));
+export const loadGameScreen = preload(async () => ({
+  default: (await import("@app/screens/game/GameScreen")).GameScreen,
+}));
+
 const MAX_IMAGES = 4;
 // 共用图集随锦囊准备。地形和城楼由准备页按真实棋盘所需的格式加载。
 const OTHER_CARD_URLS = [...SKILL_ART_URLS, ...TREASURE_ART_URLS].filter(
@@ -50,10 +61,7 @@ async function warmup() {
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
-  await Promise.all([
-    nextIdle().then(() => import("@app/screens/game/GameScreen")),
-    warmupCardImages(),
-  ]);
+  await Promise.all([nextIdle().then(loadGameScreen), warmupCardImages()]);
   await decodeWhenIdle(TEXTURE_URLS, async (url) => {
     const image = new Image();
     image.src = url;

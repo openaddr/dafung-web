@@ -9,7 +9,6 @@ import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { JinnangDetailSheet } from "./HandRack";
 import { TESTIDS } from "./testids";
-import "./settings-dialog.css";
 
 /** 只取座位副本提供的余量和弃牌。弃牌按入堆顺序追加，洗回后撤销原牌位。 */
 export function JinnangPilesDialog({

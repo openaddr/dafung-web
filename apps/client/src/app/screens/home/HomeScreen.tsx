@@ -16,7 +16,6 @@ import { HOME_TID } from "./testids";
 import { MapStrip } from "./MapStrip";
 import { ClientUpdate } from "./ClientUpdate";
 import { VERSION } from "../../../version";
-import "./home.css";
 
 interface HomeScreenProps {
   intro?: boolean;

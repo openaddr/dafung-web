@@ -21,13 +21,13 @@ import { GuohaoPicker } from "./GuohaoPicker";
 import { MapSelectPanel } from "./MapSelectPanel";
 import {
   DEFAULT_GUOHAO,
+  GUOHAO_PREF_KEY,
   DEFAULT_TARGET_NET_WORTH,
   TARGET_OPTIONS,
   defaultSetupSeats,
 } from "./setup-defaults";
 import { TID } from "./testids";
 import { useMapName } from "./useMapName";
-import "./setup.css";
 
 export interface SetupConfig {
   seats: SeatConfig[];
@@ -45,9 +45,6 @@ interface SoloSetupScreenProps {
   /** 确认换图后回传地图 id，由接线方记忆。 */
   onMapChange?: (mapId: string) => void;
 }
-
-/** 单机起兵后记录的国号，也是联机预设。 */
-export const GUOHAO_PREF_KEY = "dafung.guohao";
 
 export function SoloSetupScreen({
   onStart,

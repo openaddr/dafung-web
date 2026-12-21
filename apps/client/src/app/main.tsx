@@ -1,4 +1,3 @@
-// React 层入口(react-rewrite 分支)。
 import { StrictMode } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -7,9 +6,10 @@ import { installAndroidSafeArea, matchWingWidths, setMatchWingWidths } from "./a
 import { installMotionPreference } from "./hooks/use-media-query";
 import { CITY_ART_URLS } from "./components/board/city-art";
 import { App } from "./App";
-import { installDebugHooks } from "./controllers/registry";
+import { E2E_DEBUG_BRIDGE_KEY } from "./fx/timings";
 import { loadInstalledExtensionPackages } from "./extensions/loader";
 import { prepareManualCover } from "./warmup";
+import "./styles/entry.css";
 import "./styles/app.css";
 // 纯 opacity 演出原语(fx-fade-in/out、fx-breathe)单源,全屏共用一次导入
 import "./styles/motion.css";
@@ -55,6 +55,8 @@ void prepareManualCover().catch((error: unknown) => {
 try {
   await Promise.all([
     prepareViewport(),
+    (import.meta.env.DEV || localStorage.getItem(E2E_DEBUG_BRIDGE_KEY) !== null) &&
+      import("./controllers/debug-bridge").then(({ installDebugHooks }) => installDebugHooks()),
     loadInstalledExtensionPackages(),
     prepareHomeFonts(),
     homeArt.decode(),
@@ -66,8 +68,6 @@ try {
   status.textContent = "启动失败。" + (error instanceof Error ? error.message : String(error));
   throw error;
 }
-
-installDebugHooks();
 
 const rootEl = document.getElementById("app");
 if (!rootEl) throw new Error("#app 根元素缺失");

@@ -1,8 +1,4 @@
-// 根组件:按 store.screen 路由(setup 首页 / solo-setup 单机配置 / lobby / game)。
-// 正式开局流程:首页「单机模式」→ SoloSetupScreen.onStart → loadMapById → LocalController → GameScreen。
-// 联机流程(阶段 8):首页「联机模式」→ 占位图 + OnlineController
-// → LobbyScreen(建房/加入);开局由服务器首帧 snapshot
-// 驱动 online.ts 切 GameScreen(对照旧 main.ts enterOnline)。
+// 首页进入单机准备或大厅，单机起兵或收到联机首份摘要后进入对局。
 import {
   lazy,
   Suspense,
@@ -15,9 +11,7 @@ import {
 import { Button } from "@base-ui/react/button";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import { getDefaultMapId, getMapSource } from "@app/map-sources";
-import { startWarmup } from "@app/warmup";
-import { LocalController } from "@app/controllers/local";
-import { OnlineController } from "@app/controllers/online";
+import { loadGameScreen, loadLocalController, startWarmup } from "@app/warmup";
 import { setController } from "@app/controllers/registry";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
@@ -30,20 +24,15 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { LobbyScreen } from "@app/screens/lobby/LobbyScreen";
 import { HomeScreen } from "@app/screens/home/HomeScreen";
+import { MAP_PREF_KEY } from "@app/screens/setup/setup-defaults";
 import { SoloSetupScreen, type SetupConfig } from "@app/screens/setup/SoloSetupScreen";
 import { SoundBoardPage } from "@app/screens/sound/SoundBoard";
 import { ConnectionFailureSound } from "@app/screens/shared/ConnectionBanner";
 import { HintBar } from "@app/screens/shared/HintBar";
 
-// 应用首画后，空闲时预热同一个懒加载模块。
-const GameScreen = lazy(() =>
-  import("@app/screens/game/GameScreen").then((m) => ({ default: m.GameScreen })),
-);
+const GameScreen = lazy(loadGameScreen);
 
-/** 旧 main.ts 记忆的 localStorage 键(选中地图)。 */
-const MAP_PREF_KEY = "dafung.mapId";
-
-/** ?seed= 复现参数(与旧 main.ts 同口径;设置屏不感知 URL,由接线方解析注入)。 */
+/** 复现用的种子只在入口读取。 */
 function urlSeed(): number | undefined {
   const raw = new URLSearchParams(location.search).get("seed");
   const n = raw === null ? NaN : Number(raw);
@@ -109,7 +98,10 @@ export function App() {
   const handleStart = useCallback(
     async (config: SetupConfig) => {
       try {
-        const map = await loadMapById(getMapSource(), config.mapId);
+        const [map, { LocalController }] = await Promise.all([
+          loadMapById(getMapSource(), config.mapId),
+          loadLocalController(),
+        ]);
         const controller = new LocalController(map, {
           seats: config.seats,
           targetNetWorth: config.targetNetWorth,
@@ -137,7 +129,10 @@ export function App() {
     async function openLobby() {
       try {
         const mapId = await getDefaultMapId();
-        const map = await loadMapById(getMapSource(), mapId);
+        const [map, { OnlineController }] = await Promise.all([
+          loadMapById(getMapSource(), mapId),
+          import("@app/controllers/online"),
+        ]);
         if (!active) return;
         setController(new OnlineController(map, mapId));
         setScreen("lobby");
@@ -152,9 +147,6 @@ export function App() {
       active = false;
     };
   }, [openingLobby, pushHint, setScreen]);
-
-  // 退出联机回设置屏:销毁 controller(关 WS)+ 清房间态,避免残留泄漏到单机局
-  const handleExitLobby = returnHome;
 
   const handleMapChange = useCallback((mapId: string) => {
     localStorage.setItem(MAP_PREF_KEY, mapId);
@@ -180,16 +172,18 @@ export function App() {
   const selectedMapId = screen === "lobby" ? roomMapId : initialMapId;
   useEffect(() => {
     if (selectedMapId === null || (screen !== "solo-setup" && screen !== "lobby")) return;
-    void getMapSource()
-      .loadMapData(selectedMapId)
-      .then(async ({ tiles }) => {
-        if (navigator.webdriver) return;
-        const { prepareBoardArt } = await import("@app/components/board/board-raster");
-        await prepareBoardArt(tiles);
-      })
-      .catch((error: Error) => {
-        console.warn("地图预热失败", error);
-      });
+    // 连续点按时首页可能还没等到空闲，进准备页就并行加载本模式的代码和地图。
+    void Promise.all([
+      loadGameScreen(),
+      screen === "solo-setup" && loadLocalController(),
+      getMapSource()
+        .loadMapData(selectedMapId)
+        .then(async ({ tiles }) => {
+          if (navigator.webdriver) return;
+          const { prepareBoardArt } = await import("@app/components/board/board-raster");
+          await prepareBoardArt(tiles);
+        }),
+    ]).catch((error: unknown) => console.warn("开局预热失败", error));
   }, [screen, selectedMapId]);
 
   // ?dev=sound 音效试听台:dev 工具直达,压过一切 store 路由(不进 screen 状态机);
@@ -199,7 +193,7 @@ export function App() {
   if (devSound) return <SoundBoardPage />;
 
   if (shownScreen === "lobby") {
-    content = <LobbyScreen onExit={handleExitLobby} />;
+    content = <LobbyScreen onExit={returnHome} />;
   } else if (shownScreen === "solo-setup") {
     // 冷启动时先开放设置，地图清单只影响选图和起兵。
     content = (

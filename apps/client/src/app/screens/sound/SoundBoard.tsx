@@ -11,7 +11,6 @@ import { soundGroups, type SoundRow } from "./sound-catalog";
 import { SoundCandidatesDialog } from "./SoundCandidatesDialog";
 import { SOUND_TID } from "./testids";
 import { useSoundAudition } from "./use-sound-audition";
-import "./sound-board.css";
 
 function SoundBoard() {
   const id = useId();

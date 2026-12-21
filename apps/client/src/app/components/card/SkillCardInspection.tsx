@@ -5,7 +5,6 @@ import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { SkillCardDetails, type SkillCardDetailsProps } from "./SkillCardDetails";
 import type { SkillCardReadingOrigin } from "./skill-card-reading-origin";
-import "./skill-card-inspection.css";
 
 interface SkillCardInspectionProps extends SkillCardDetailsProps {
   open: boolean;

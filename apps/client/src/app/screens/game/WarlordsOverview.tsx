@@ -22,7 +22,6 @@ import { CityQuickLookDialog } from "./CityQuickLook";
 import { CityLedger } from "./CityLedgerModal";
 import { SeatSkills, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
-import "./warlords-overview.css";
 
 const CATEGORIES = [
   { id: "city", title: "城池" },

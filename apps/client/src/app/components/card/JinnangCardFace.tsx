@@ -5,7 +5,6 @@ import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
 import { JINNANG_STORY_ART } from "./jinnang-art";
 import { MatchCardFrame } from "./MatchCardFrame";
 import { CardArt } from "./CardArt";
-import "./jinnang-card.css";
 
 /** 牌面和详情按同一目录 id 取画心，画框裁切由各处样式负责。 */
 function JinnangArt({ cardId }: { cardId: string }) {

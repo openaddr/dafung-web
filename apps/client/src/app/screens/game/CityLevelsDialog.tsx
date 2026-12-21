@@ -10,7 +10,6 @@ import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import { CityPortrait } from "./TileThumb";
 import { cityLevelsOf } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
-import "./city-levels.css";
 
 export function CityLevelsButton({
   city,

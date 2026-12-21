@@ -11,7 +11,6 @@ import { ReactionCountdown } from "./ReactionCountdown";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
-import "./reaction-banner.css";
 
 interface ReactionBannerProps {
   preview: RackPreviewStore;

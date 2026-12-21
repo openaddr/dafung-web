@@ -17,7 +17,6 @@ import { TILE_SCALE, cityTransform, type CityScene } from "@app/components/board
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FxViewport } from "./FxViewport";
-import "./bankruptcy-exit.css";
 
 function FallingFlag({
   capital,

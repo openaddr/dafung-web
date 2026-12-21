@@ -11,7 +11,6 @@ import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 // data-overflow-y-* 门控(壳只管结构,滚动提示观感单源在 css)。
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { Button } from "@base-ui/react/button";
-import "./banner.css";
 import { OVERLAY_TINT, OVERLAY_TINT_STACKED } from "@app/hooks/use-dialog-drag";
 // 叠层开栈(#767):同帧多弹层时上层遮罩减淡,计数器单源在 hook 文件
 import { useDialogPeekSurface, useDialogStackSlot } from "@app/hooks/dialog-stack";
