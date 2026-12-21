@@ -744,7 +744,7 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
     }),
   );
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionBanner}"]`)).toBeNull();
-  expect(control(TESTIDS.warlordsOverview)).toBe(overview);
+  expect(control<HTMLElement>(TESTIDS.warlordsOverview)).toBe(overview);
   expect(overview.closest("[hidden]")).toBeNull();
   expect(viewport.scrollTop).toBe(29);
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionEntry}"]`)).toBeNull();

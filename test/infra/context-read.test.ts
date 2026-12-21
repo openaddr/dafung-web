@@ -42,7 +42,7 @@ test("文件每次重新读取,同会话只省略未变化页,新会话与显式
   writeFileSync(file, "changed content\n");
   expect((await readContext(args)).content).toBe("changed content\n");
   unlinkSync(file);
-  expect(readContext(args)).rejects.toThrow("ENOENT");
+  await expect(readContext(args)).rejects.toThrow("ENOENT");
 });
 
 test("文件行段按字符连续分页,长行与非 BMP 字符不丢失,省略页仍给续页", async () => {
@@ -61,7 +61,7 @@ test("文件行段按字符连续分页,长行与非 BMP 字符不丢失,省略�
     next: null,
   });
   expect(await readContext(args)).toMatchObject({ omitted: true, next: first.next });
-  expect(readContext([...args, "--page", "3"])).rejects.toThrow("--page");
+  await expect(readContext([...args, "--page", "3"])).rejects.toThrow("--page");
 });
 
 test("Issue 默认仅元信息,首次正文不被误记已读,评论和子票按需且错误不走旧摘要", async () => {
@@ -114,7 +114,7 @@ test("Issue 默认仅元信息,首次正文不被误记已读,评论和子票按
   expect(children.content).toContain("child");
   expect(children.content).not.toContain("child secret");
   unavailable = true;
-  expect(readContext(args, github)).rejects.toThrow("GitHub unavailable");
+  await expect(readContext(args, github)).rejects.toThrow("GitHub unavailable");
 });
 
 test("CLI 帮助无需会话,默认取 CODEX_THREAD_ID,缺少会话或显式仓库时非零退出", () => {

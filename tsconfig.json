@@ -19,9 +19,8 @@
     "verbatimModuleSyntax": false,
     "types": ["node", "bun"],
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
-      "@app/*": ["apps/client/src/app/*"]
+      "@app/*": ["./apps/client/src/app/*"]
     }
   },
   "include": [

@@ -101,8 +101,7 @@ export function cleanupMerged(bookmark: string, jj: (...args: string[]) => strin
         stdout: "pipe",
         stderr: "pipe",
       });
-    const out = (p: { exitCode: number; stdout: Uint8Array }) =>
-      new TextDecoder().decode(p.stdout).trim();
+    const out = (p: { stdout: Uint8Array }) => new TextDecoder().decode(p.stdout).trim();
     const at = probe("@", 'if(empty, "EMPTY", "OCCUPIED")');
     const masterId = probe("master", "change_id.short()");
     if (at.exitCode !== 0 || masterId.exitCode !== 0) {

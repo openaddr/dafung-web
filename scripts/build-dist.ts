@@ -41,7 +41,7 @@ const { freshness, inputs } = (() => {
   }
 })();
 if (args.includes("--typecheck")) {
-  await run("类型检查", ["run", "--bun", "tsc", "--noEmit", "-p", `${CLIENT_DIR}/tsconfig.json`]);
+  await run("类型检查", ["check", "-p", `${CLIENT_DIR}/tsconfig.json`]);
 }
 if (freshness.fresh) {
   completeDistBuild(inputs, freshness.receipt.output);
