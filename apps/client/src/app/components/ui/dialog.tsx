@@ -111,7 +111,8 @@ function DialogContent({
   finalFocus,
   render,
   ...props
-}: Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, "style"> & {
+}: Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, "style" | "className"> & {
+  className?: string;
   style?: React.CSSProperties;
   /** 透传给内部遮罩(DialogOverlay)。非模态弹层(modal="trap-focus")需要遮罩
    *  pointer-events 放行底层交互——必须走内联 style:banner.css 等未分层规则里的
@@ -143,10 +144,7 @@ function DialogContent({
   const panel = {
     "data-slot": "dialog-content",
     "data-peek-available": showMinimize || undefined,
-    className: cn(
-      "paper-skin fixed top-(--safe-center-y) left-(--safe-center-x) z-50 flex max-h-[min(86dvh,var(--safe-height))] max-w-(--safe-width) translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))] flex-col rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo px-6 py-5 text-paper shadow-[var(--ink-shadow-sm)]",
-      className,
-    ),
+    className: cn("paper-skin", className),
     ...props,
     ref: setPanel,
     inert: hidden || !frontmost || props.inert,
@@ -190,16 +188,11 @@ function DialogContent({
   );
 }
 
-function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
+function DialogTitle(props: React.ComponentProps<typeof DialogPrimitive.Title>) {
   const attachAccessory = React.useContext(DialogAccessoryContext);
   const inGame = useDialogMinimize()?.inGame;
   const title = (
-    <DialogPrimitive.Title
-      data-slot="dialog-title"
-      tabIndex={inGame ? -1 : undefined}
-      className={cn("m-0 font-title text-[22px] tracking-[3px] text-paper", className)}
-      {...props}
-    />
+    <DialogPrimitive.Title data-slot="dialog-title" tabIndex={inGame ? -1 : undefined} {...props} />
   );
   if (!inGame) return title;
   // 入口随响应窗进出，读屏所在的题名始终保留原节点。
@@ -211,17 +204,8 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   );
 }
 
-function DialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
-    <DialogPrimitive.Description
-      data-slot="dialog-description"
-      className={cn("text-sm text-paper-dim", className)}
-      {...props}
-    />
-  );
+function DialogDescription(props: React.ComponentProps<typeof DialogPrimitive.Description>) {
+  return <DialogPrimitive.Description data-slot="dialog-description" {...props} />;
 }
 
 export {

@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import type { MapSource } from "@dafung/core/engine/map-source";
+import { GUOHAO_PREF_KEY, MAP_PREF_KEY } from "@app/screens/setup/setup-defaults";
 import type { SetupConfig } from "@app/screens/setup/SoloSetupScreen";
 import { HOME_TID } from "@app/screens/home/testids";
 import { setController } from "@app/controllers/registry";
@@ -40,7 +41,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  localStorage.removeItem(setup.GUOHAO_PREF_KEY);
+  localStorage.removeItem(GUOHAO_PREF_KEY);
 });
 
 afterAll(async () => {
@@ -80,7 +81,7 @@ it("冷启动首帧能进入单机，清单到达才开放起兵并保留刚输�
     throw new Error(`未布置的请求 ${url}`);
   });
   Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
-  localStorage.removeItem("dafung.mapId");
+  localStorage.removeItem(MAP_PREF_KEY);
   useGameStore.getState().reset();
   try {
     act(() => root.render(<App />));
@@ -134,7 +135,7 @@ it("快速切图只显示最后选中的预览，取消仍保留原地图", asyn
 });
 
 it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", async () => {
-  const { SoloSetupScreen, GUOHAO_PREF_KEY } = setup;
+  const { SoloSetupScreen } = setup;
   const onStart = mock(async (_config: SetupConfig) => true).mockResolvedValueOnce(false);
   const render = () => (
     <SoloSetupScreen mapId="guanzhong" mapSource={mapSource} onStart={onStart} onBack={() => {}} />

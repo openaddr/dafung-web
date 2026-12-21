@@ -28,7 +28,6 @@ import { TileThumb } from "../TileThumb";
 import { BannerButton } from "./BannerShell";
 import { MatchStatisticsDialog, StatisticsBar, type StatisticsView } from "./MatchStatisticsDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
-import "./victory.css";
 
 type VictoryResult = {
   gameId: string;

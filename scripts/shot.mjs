@@ -26,7 +26,7 @@
 // 比实拍元素级截图快一个量级;实拍留给最终自证。
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 import { previewClient } from "./client-preview.ts";
 import { MOBILE_CONTEXT_OPTIONS, requireMobileViewport } from "./mobile-context.ts";
 

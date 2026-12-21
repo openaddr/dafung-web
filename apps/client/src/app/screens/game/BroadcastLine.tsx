@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
-import "./recent-broadcast.css";
 
 export interface BroadcastLineSummary {
   seat?: Pick<BoardSeat, "guohao" | "colorIndex"> | "轮";

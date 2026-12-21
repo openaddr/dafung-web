@@ -8,7 +8,6 @@ import { pindianValue } from "@dafung/core/engine/pindian";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BroadcastLineSummary } from "./BroadcastLine";
 import { TESTIDS } from "./testids";
-import "./treasure-exploration.css";
 
 export function pindianPoints(die: number, bonus?: number): string {
   return bonus === undefined ? `${die} 点` : `${die} + ${bonus} = ${pindianValue(die, bonus)} 点`;

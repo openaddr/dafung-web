@@ -1,5 +1,4 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
-import "./match-card-frame.css";
 
 interface MatchCardFrameProps extends HTMLAttributes<HTMLDivElement> {
   name: string;

@@ -13,7 +13,6 @@ import { CityLevelsButton } from "./CityLevelsDialog";
 import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
 import type { CapitalPickPresentation } from "./useCapitalPick";
-import "./capital-pick-panel.css";
 
 interface CapitalPickPanelProps {
   opening: CapitalPickPresentation;

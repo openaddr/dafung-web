@@ -19,7 +19,6 @@ import { CityImpact } from "./CityStrikeMotion";
 import { FireEmbers } from "./FireWall";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
-import "./city-strike.css";
 
 const HALF_WIDTH = 52;
 

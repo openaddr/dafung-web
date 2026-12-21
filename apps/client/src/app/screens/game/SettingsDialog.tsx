@@ -18,7 +18,6 @@ import { Sym } from "@app/screens/shared/Sym";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { VERSION } from "../../../version";
 import { TESTIDS } from "./testids";
-import "./settings-dialog.css";
 
 interface SettingsDialogProps {
   targetNetWorth: number;

@@ -104,7 +104,19 @@ import { HintBar } from "@app/screens/shared/HintBar";
 import { useConnDown } from "@app/screens/shared/ConnectionBanner";
 import { MatchConnectionOverlay } from "./MatchConnectionOverlay";
 import { TESTIDS } from "./testids";
-import "./layout.css";
+
+// 开发服经 Bun 热更新。生产包在首次加载对局模块时挂接独立样式，预热和直接进局都等它就绪。
+if (import.meta.env.DEV) await import("./match-styles");
+if (import.meta.env.PROD) {
+  const sheet = document.createElement("link");
+  sheet.rel = "stylesheet";
+  sheet.href = "/match.css";
+  await new Promise<void>((resolve, reject) => {
+    sheet.onload = () => resolve();
+    sheet.onerror = () => reject(new Error("对局样式加载失败"));
+    document.head.append(sheet);
+  });
+}
 
 function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";

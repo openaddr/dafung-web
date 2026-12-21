@@ -16,7 +16,7 @@
 // 随 #1303 退役,全仓非常规通道只剩 plant(场景字段种植)+ callEngine(公共方法
 // 直呼)两条。
 // 生产零 import 本文件不受限(与 testing.ts「仅 test/ 可 import」的区别):桥
-// (src/app/controllers/registry.ts)必须转发到与单测相同的实现,这是三层共用契约
+// (src/app/controllers/debug-bridge.ts)必须转发到与单测相同的实现,这是三层共用契约
 // 本身;测试专用属性由双门禁桥闸守住,不靠 import 规则。
 //
 // 形制纪律(#1295):每族一个种植件,形制写死在实现(不设运行时开关);被测环永不

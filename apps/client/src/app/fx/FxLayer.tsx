@@ -58,7 +58,6 @@ import {
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
 import { bumpSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
 import { CITY_STRIKE, FX } from "./timings";
-import "./fx.css";
 
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
 const COIN_BURST_MAX = 12;

@@ -24,7 +24,6 @@ import { TESTIDS } from "../game/testids";
 // 空态器物件(#768):清单加载=墨滴呼吸三点 / 清单空=斜放朱印+短注(制式单源 shared)
 import { InkBreathe, SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 // #832:矮横屏档密度收放(清单 34vh/预览段 8px),本面板专属不进共享文件。
-import "./MapSelectPanel.css";
 
 interface MapSelectPanelProps {
   /** 地图源(默认进程级复合源;测试可注入内存实现)。 */

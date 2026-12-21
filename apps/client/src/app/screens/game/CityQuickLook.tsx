@@ -17,7 +17,6 @@ import { CityPortrait } from "./TileThumb";
 import { CityLevelsButton } from "./CityLevelsDialog";
 import { tradePremiumText } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
-import "./city-quick-look.css";
 
 function CityDamageRanking({
   entries,

@@ -427,6 +427,22 @@ body[data-screen="game"] #app::after {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
+/* 弹窗基础样式放在 components 层。手册、选图和确认框用 utilities 覆盖尺寸、间距和字号。 */
+@layer components {
+  [data-slot="dialog-content"] {
+    @apply fixed top-(--safe-center-y) left-(--safe-center-x) z-50;
+    @apply translate-x-[calc(-50%_+_var(--drag-x,0px))] translate-y-[calc(-50%_+_var(--drag-y,0px))];
+    @apply flex max-h-[min(86dvh,var(--safe-height))] max-w-(--safe-width) flex-col px-6 py-5;
+    @apply rounded-[3px] border border-gold/30 bg-gradient-to-b from-paper-hi to-paper-lo text-paper shadow-[var(--ink-shadow-sm)];
+  }
+  [data-slot="dialog-title"] {
+    @apply m-0 font-title text-[22px] tracking-[3px] text-paper;
+  }
+  [data-slot="dialog-description"] {
+    @apply text-sm text-paper-dim;
+  }
+}
+
 /* ── .paper-skin(#845 UI 二轮 14,审计 P1-A4):Portal 弹层族自挂纸面材质。
    纸纹/晕影原是 #app::before/::after 两层全局膜,弹层走 Base UI Portal 挂到 body,
    罩不到这层膜——战报抽屉/确认框读作无材质网页面板。本类把同一套双层材质收口成

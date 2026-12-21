@@ -27,7 +27,6 @@ import { TILE_SCALE, type CityScene } from "./city-scene";
 import { pawnColumns } from "./pawn-geometry";
 import { computeTokenSlots, pawnDiameter, type TokenSlot } from "./tokenSlots";
 import type { BoardPlayer } from "./BoardView";
-import "./pawn-action.css";
 
 export interface PawnTargets {
   scope: string;

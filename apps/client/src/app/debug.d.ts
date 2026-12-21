@@ -1,4 +1,4 @@
-// window.__dafung 调试桥声明;实现在 controllers/registry.ts 的 installDebugHooks。
+// window.__dafung 调试桥声明;实现在 controllers/debug-bridge.ts 的 installDebugHooks。
 // 仅 dev 构建或显式预置 E2E_DEBUG_BRIDGE_KEY 时挂载;单次辅助边界见 ADR-0065。
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import type { PlantOp } from "@dafung/core/engine/planter";
@@ -26,7 +26,7 @@ declare global {
        *  默认值与单机准备共用，显式 seats 须为合法对局人数。 */
       seedSolo: (opts?: { seed?: number; mapId?: string; seats?: number }) => Promise<void>;
       /** seedSolo 开局后经玩家入口和房间时钟推进到目标回合的稳定停靠态。
-       *  afterFirstRoll 要求首掷已发生;应答/停靠规则见 registry.ts answerAtHumanStop/driveToRound。
+       *  afterFirstRoll 要求首掷已发生;应答/停靠规则见 debug-bridge.ts answerAtHumanStop/driveToRound。
        *  演出排空由调用方等待。 */
       seedSoloToRound: (opts: {
         seed?: number;

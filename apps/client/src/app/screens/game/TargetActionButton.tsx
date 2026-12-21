@@ -1,7 +1,6 @@
 // 组件收口：对局动作按钮复用 Base UI Button。
 import { Button } from "@base-ui/react/button";
 import type { ComponentProps } from "react";
-import "./match-actions.css";
 
 export function TargetActionButton({
   variant,

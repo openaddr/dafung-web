@@ -9,7 +9,6 @@ import { TreasureArt } from "@app/components/card/TreasureArt";
 import { TREASURE_CATALOG } from "@app/components/card/treasure-catalog";
 import { PileShell } from "@app/screens/game/PileModal";
 import { MANUAL_TID } from "./testids";
-import "./treasure-rows.css";
 
 /** 珍宝大档详情体:画心大图(金框双线语义=漆金描边衬纸)+ 右列品级角标/指导价/描述。 */
 function TreasureDetailBody({ treasure }: { treasure: TreasureDef }) {

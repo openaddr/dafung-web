@@ -19,7 +19,6 @@ import type { HeldSkill } from "@dafung/core/engine/held-skills";
 import { isActiveSkill, type SkillDef } from "@dafung/core/engine/skills";
 import { JINNANG_WRONG_PHASE } from "./jinnang-play";
 import { TESTIDS } from "./testids";
-import "./skill-resource-panel.css";
 
 interface SkillPlayControls {
   options: readonly ChoiceOption[];

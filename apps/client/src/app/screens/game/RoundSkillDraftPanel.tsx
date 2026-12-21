@@ -25,7 +25,6 @@ import { SkillResourcePanel } from "./SkillResourcePanel";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import { SkillCandidateCards } from "./scroll/SkillCandidateCards";
-import "./round-skill-draft.css";
 
 export function RoundSkillDraftPanel({
   view,

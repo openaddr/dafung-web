@@ -1,5 +1,4 @@
 // 共用空态器物(#768)：斜放朱印搭配短注，加载中呈现墨滴呼吸三点。
-import "./artifact-empty.css";
 
 /** 斜放朱印空态:印文 char(单字)+ 短注 note;title 为可达名(视觉即器物,语义走它)。 */
 export function SealEmpty({ char, note, title }: { char: string; note: string; title: string }) {

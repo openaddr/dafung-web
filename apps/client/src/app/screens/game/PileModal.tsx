@@ -5,7 +5,6 @@ import { RoundClose } from "@app/screens/shared/RoundClose";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { TESTIDS } from "./testids";
-import "./pile-modal.css";
 
 interface PileShellProps {
   title: string;

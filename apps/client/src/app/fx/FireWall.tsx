@@ -9,7 +9,6 @@ import type { StrikeFrame } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
-import "./fire-wall.css";
 
 const EDGE = 18;
 const HALF = 142;

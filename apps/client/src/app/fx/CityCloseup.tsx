@@ -5,7 +5,6 @@ import { CityPlinth } from "@app/components/board/CityPlinth";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
-import "./city-closeup.css";
 
 type Stage = StrikeFrame["stage"];
 

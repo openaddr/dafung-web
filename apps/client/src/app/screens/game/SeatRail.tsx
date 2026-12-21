@@ -16,8 +16,6 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
-import "./layout.css";
-import "./seat-target.css";
 
 function formatReceipt(amount: number) {
   return (amount < 0 ? "−" : amount === 0 ? "±" : "+") + formatMoney(Math.abs(amount));

@@ -5,7 +5,6 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { groupHeldTreasures } from "@app/components/card/treasure-catalog";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf, type TreasureDef } from "@dafung/core/engine/treasures";
-import "./treasure-panel.css";
 
 interface TreasurePanelProps {
   treasures: readonly TreasureDef[];

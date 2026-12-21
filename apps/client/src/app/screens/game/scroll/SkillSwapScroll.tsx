@@ -11,7 +11,6 @@ import type {
 import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
 import { SkillCandidateCards } from "./SkillCandidateCards";
-import "./skill-swap-scroll.css";
 
 export function SkillSwapScroll({
   view,

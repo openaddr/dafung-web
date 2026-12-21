@@ -1,0 +1,18 @@
+/* 首页、准备页、大厅和对局共用组件。对局专用样式由 screens/game/match.css 引入。 */
+@import "../components/card/match-card-frame.css";
+@import "../components/card/treasure-art.css";
+@import "../components/card/jinnang-card.css";
+@import "../components/card/match-skill-card.css";
+@import "../components/card/skill-cooldown.css";
+@import "../components/card/skill-card-details.css";
+@import "../components/card/skill-card-inspection.css";
+@import "../screens/shared/artifact-empty.css";
+@import "../screens/manual/manual-skills.css";
+@import "../screens/game/pile-modal.css";
+@import "../screens/manual/treasure-rows.css";
+@import "../screens/game/scroll/banner.css";
+@import "../screens/setup/MapSelectPanel.css";
+@import "../screens/setup/setup.css";
+@import "../screens/lobby/lobby.css";
+@import "../screens/sound/sound-board.css";
+@import "../screens/home/home.css";

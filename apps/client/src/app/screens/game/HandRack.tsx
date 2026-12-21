@@ -30,8 +30,6 @@ import { JINNANG_WRONG_PHASE, jinnangUnavailableReason } from "./jinnang-play";
 import { handRackGroups } from "./hand-rack-rows";
 import { cardBlocked, useHandRackGesture, type RackPreviewStore } from "./use-hand-rack-gesture";
 import { TESTIDS } from "./testids";
-import "./hand-rack.css";
-import "./stacked-hand.css";
 
 const HAND_TAG_ORDER: Record<JinnangTag, number> = { 谋: 0, 攻: 1, 守: 2, 援: 3, 即时: 4 };
 const RackFace = memo(MatchJinnangCardFace);

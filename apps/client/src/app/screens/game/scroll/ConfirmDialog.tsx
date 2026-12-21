@@ -10,7 +10,6 @@
 // 可点,玩家点另一座候选城即可换选择,弹窗内容跟随不关(旧版确认框同体验)。
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
-import "./banner.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@app/components/ui/dialog";
 import { BannerButton } from "./BannerShell";
 import { SCROLL_TESTIDS as T } from "./testids";

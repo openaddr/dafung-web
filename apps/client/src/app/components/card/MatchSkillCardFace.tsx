@@ -4,7 +4,6 @@ import { CardArt } from "./CardArt";
 import { MatchCardFrame } from "./MatchCardFrame";
 import { skillCardArt } from "./skill-card-art";
 import { skillCategoryLabel } from "./skill-category-label";
-import "./match-skill-card.css";
 
 export interface SkillCardProps {
   skill: SkillDef;

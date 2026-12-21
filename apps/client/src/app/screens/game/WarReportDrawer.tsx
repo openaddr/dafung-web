@@ -23,8 +23,6 @@ import type { StrikePlayback } from "@app/fx/city-strike";
 import { visibleWarReport, type BroadcastGroup } from "@app/fx/recent-broadcast";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
-import "./settings-dialog.css";
-import "./war-report.css";
 
 /** 战报每次加载的条数。 */
 const WAR_WINDOW = 100;

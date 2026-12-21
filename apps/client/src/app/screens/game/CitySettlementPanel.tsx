@@ -13,7 +13,6 @@ import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { TESTIDS } from "./testids";
 import { TileThumb } from "./TileThumb";
-import "./city-settlement-panel.css";
 
 export function signedMoney(amount: number): string {
   return `${amount >= 0 ? "+" : "−"}${formatMoney(Math.abs(amount))}`;

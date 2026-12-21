@@ -23,7 +23,6 @@ import { upgradeSummary } from "./CitySettlementPanel";
 import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
 import { CityPortrait } from "./TileThumb";
-import "./land-decision-panel.css";
 
 /** 换席和起步不撤回进驻结果。同城变化或下一次实际落地时交还上沿。 */
 export function landReceipt(

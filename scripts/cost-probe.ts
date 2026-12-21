@@ -3,9 +3,10 @@
 // 显式设置调试桥和演出倍率,结果不代表产品默认时间或 APK 真机性能。
 // 用法:bun run probe:cost [--seed 1101] [--runs 1] [--json]
 // --json 附加完整逐次数据;COST_PROBE_PORT 可覆盖 preview 端口。
+import { MAP_PREF_KEY } from "@app/screens/setup/setup-defaults";
 import { basename } from "node:path";
-import { chromium } from "playwright";
-import type { BrowserContext, Page } from "playwright";
+import { chromium } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
 import { staticPreviewPort } from "./dev-ports.ts";
 import { previewCurrent } from "./client-preview";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
@@ -87,14 +88,14 @@ async function newColdContext(
     ...MOBILE_CONTEXT_OPTIONS,
     deviceScaleFactor: 3,
   });
-  // 键名对应 timings.ts/App.tsx;探针倍率和配速仅供测量。
-  await ctx.addInitScript(() => {
+  // 键名对应 timings.ts;探针倍率和配速仅供测量。
+  await ctx.addInitScript((mapKey) => {
     localStorage.setItem("dafung-e2e-debug-bridge", "1"); // 双门禁桥键(E2E_DEBUG_BRIDGE_KEY)
     localStorage.setItem("dafung-e2e-time-scale", "0.25"); // E2E_TIME_SCALE_KEY
     localStorage.setItem("dafung-e2e-reaction-ms", "5000"); // E2E_REACTION_MS_KEY
     localStorage.setItem("dafung-e2e-bot-step-ms", "0"); // E2E_BOT_STEP_MS_KEY(关配速)
-    localStorage.setItem("dafung.mapId", "guanzhong"); // MAP_PREF_KEY
-  });
+    localStorage.setItem(mapKey, "guanzhong");
+  }, MAP_PREF_KEY);
   return ctx;
 }
 
@@ -168,7 +169,7 @@ async function measureOnce(
       return p ? Math.round(p.startTime) : -1;
     });
 
-    // 亚段打点回读(df.* 前缀;实体见 registry.ts seedSolo / map-sources.ts)。
+    // 亚段打点回读(df.* 前缀;实体见 debug-bridge.ts seedSolo / map-sources.ts)。
     const measures = (await page.evaluate(() =>
       performance
         .getEntriesByType("measure")
