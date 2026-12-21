@@ -11,7 +11,7 @@ import { motionPreference } from "@app/hooks/use-media-query";
 
 /** 调试时间倍率:按需辅助在模块加载前写入 localStorage;未注入时 S===1,
  *  sc 直通(不落地板——80ms 级短拍必须保持原值)。 */
-export const E2E_TIME_SCALE_KEY = "dafung-e2e-time-scale";
+const E2E_TIME_SCALE_KEY = "dafung-e2e-time-scale";
 /** 调试桥门禁键:installDebugHooks 仅在 dev 构建或 localStorage 预置本键时
  *  注册 __dafung。按需辅助在页面初始化前注入;正式构建未注入时不挂载调试桥。 */
 export const E2E_DEBUG_BRIDGE_KEY = "dafung-e2e-debug-bridge";
@@ -19,7 +19,7 @@ export const E2E_DEBUG_BRIDGE_KEY = "dafung-e2e-debug-bridge";
  *  注入 registry(#284);单机进程内房间(LocalController)经本键走同一 registry
  *  选项。按需辅助在页面加载前写入本键;未注入时不覆盖,走 core
  *  REACTION_WINDOW_MS 常量表——配置缺席不是兜底,与 server.ts 同模式。 */
-export const E2E_REACTION_MS_KEY = "dafung-e2e-reaction-ms";
+const E2E_REACTION_MS_KEY = "dafung-e2e-reaction-ms";
 /** 读反应窗覆盖(0 = 不覆盖):无 localStorage 环境(bun 单测跑 app 模块)按未注入。 */
 export const e2eReactionWindowMs = (): number => {
   if (typeof localStorage === "undefined") return 0;
@@ -29,7 +29,7 @@ export const e2eReactionWindowMs = (): number => {
  *  E2E_BOT_STEP_MS 注入 registry;单机进程内房间(LocalController)经本键走同一
  *  registry 选项 botStepMs。null = 键缺席(生产/真人局/bun 单测),生产装配层走
  *  core BOT_STEP_MS;显式 "0" = 关配速(e2e 提速通道)。 */
-export const E2E_BOT_STEP_MS_KEY = "dafung-e2e-bot-step-ms";
+const E2E_BOT_STEP_MS_KEY = "dafung-e2e-bot-step-ms";
 /** 读 bot 步进配速覆盖(null = 未注入):键值非法(负数/非数)按未注入。 */
 export const e2eBotStepMs = (): number | null => {
   if (typeof localStorage === "undefined") return null;

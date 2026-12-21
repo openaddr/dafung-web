@@ -11,7 +11,7 @@ const groups = [
 
 type Group = (typeof groups)[number][0];
 
-export interface SoundRecording {
+interface SoundRecording {
   readonly label: string;
   readonly file: string;
   /** 原录音的绝对试听音量，按最响的 100 ms 与对局成品配平。 */

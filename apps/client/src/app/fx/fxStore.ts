@@ -103,7 +103,7 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 }
 
 /** 金圈一拍(#850 技能施展定音;S7 落格定音原产者已随 #826 退役,通道转正给施法):一拍即散。 */
-export interface PulseFx {
+interface PulseFx {
   id: number;
   at: BoardAnchor;
 }
@@ -115,14 +115,14 @@ interface PassiveSkillFx extends PassiveSkillCue {
 }
 
 /** 铭牌墨渍(S7 破产仪式第二拍):径向晕开即散。 */
-export interface InkBlotFx {
+interface InkBlotFx {
   id: number;
   at: BoardAnchor;
 }
 
 /** 铜钱撒落(S7 破产仪式第三拍):count 枚一次性径向抛撒(≠补给铜钱雨的定数 6)。
  *  scatter = 每枚落点(spawn 拍烤死,归产线固定，避免重绘抽新落点)。 */
-export interface CoinBurstFx {
+interface CoinBurstFx {
   id: number;
   at: BoardAnchor;
   count: number;
@@ -150,7 +150,7 @@ type VictoryPresentation =
 
 /** 出牌指示线(#281 P2-E):「使用者 token → 目标 token」水墨墨线的两个端点
  *  (城格与槽位偏移在提取时按当时牌局状态定格)。 */
-export interface JinnangLineFx extends CardLine {
+interface JinnangLineFx extends CardLine {
   id: number;
 }
 
@@ -181,7 +181,7 @@ export interface TileAnnounce {
 
 /** 易主流光件(架构体检 B 批出底板):铭牌顶缘横穿流光,世界坐标在 FxLayer 按
  *  显示城心查表落位(tileIndex 单源,流光几何走 fx.css 类,stroke 色随件内联)。 */
-export interface OwnFlashFx {
+interface OwnFlashFx {
   id: number;
   tileIndex: number;
   /** 新归属座位色(null=回无主,流光转金色)。 */
