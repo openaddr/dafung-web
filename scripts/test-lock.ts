@@ -3,7 +3,7 @@
 // 持锁者已死时仍检查实际 bun test 子进程,避免偷走孤儿尚在执行的锁。
 // DAFUNG_TEST_LOCK_WAIT 可显式设置等待预算;缺省撞锁立即报告。
 // DAFUNG_TEST_LOCK_PATH 供临时夹具使用,不接触其他会话的实际锁。
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,13 +17,8 @@ const entry = entryFlag >= 0 ? argv[entryFlag + 1] : undefined;
 const cmd = entryFlag >= 0 ? argv.filter((_, i) => i !== entryFlag && i !== entryFlag + 1) : argv;
 // package 放行入口不接收追加参数,防止 --only/-t/--grep/--list/路径把全套缩成子集。
 // 裸 bun test 的定向诊断不经过本包装。
-const releaseCommands: Record<string, string[]> = {
-  test: ["bun", "scripts/bun-release.ts"],
-  "test:slow": ["bun", "scripts/bun-release.ts"],
-};
-if (entry !== undefined && Object.hasOwn(releaseCommands, entry)) {
-  const full = releaseCommands[entry]!;
-  if (cmd.length !== full.length || cmd.some((arg, index) => arg !== full[index])) {
+if (entry === "test" || entry === "test:slow") {
+  if (cmd.length !== 2 || cmd[0] !== "bun" || cmd[1] !== "scripts/bun-release.ts") {
     console.error(`[test-lock] ${entry} 完整放行不接受追加参数;定向诊断请用裸 bun test <文件>。`);
     process.exit(2);
   }
@@ -35,12 +30,11 @@ if (cmd.length === 0) {
   process.exit(2);
 }
 
-/** 锁文件四元组。 */
 interface LockBody {
   pid: number;
   command: string;
   /** 外层 package.json 入口名(--entry 传入;直调=“(直调)”),消歧内层命令串。 */
-  entry?: string;
+  entry: string;
   startedAt: string;
   cwd: string;
 }
@@ -48,9 +42,10 @@ interface LockBody {
 function readLock(): LockBody | null {
   try {
     return JSON.parse(readFileSync(LOCK_PATH, "utf8")) as LockBody;
-  } catch {
-    // EEXIST 后读不到 = 持锁者恰在两步之间跑完释放(竞态窗口),锁文件已不在
-    return null;
+  } catch (error) {
+    // 只有持锁者恰在两步之间释放时才重试。损坏或不可读的锁必须报错。
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -82,29 +77,20 @@ function testProcsAlive(): boolean | null {
 }
 
 function tryAcquire(): boolean {
-  let fd: number;
+  const owner: LockBody = {
+    pid: process.pid,
+    command: cmd.join(" "),
+    entry: entry ?? "(直调)",
+    startedAt: new Date().toISOString(),
+    cwd: process.cwd(),
+  };
   try {
-    fd = openSync(LOCK_PATH, "wx"); // 独占创建:已存在即抛 EEXIST,无检查-再建竞态窗口
+    writeFileSync(LOCK_PATH, JSON.stringify(owner), { flag: "wx" });
+    return true;
   } catch (e) {
     if ((e as { code?: string }).code === "EEXIST") return false;
     throw e;
   }
-  writeSync(
-    fd,
-    JSON.stringify({
-      pid: process.pid,
-      command: cmd.join(" "),
-      entry: entry ?? "(直调)",
-      startedAt: new Date().toISOString(),
-      cwd: process.cwd(),
-    }),
-  );
-  closeSync(fd);
-  return true;
-}
-
-async function sleep(ms: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** 撞锁处置:验活三态(alive→等或报错 / orphan→报错带取证 / dead→接管重抢)。 */
@@ -139,7 +125,7 @@ async function acquireOrWait(): Promise<void> {
             `(剩 ${leftS}s,每 ${POLL_MS / 1000}s 重探)…`,
         );
       }
-      await sleep(POLL_MS);
+      await Bun.sleep(POLL_MS);
       continue;
     }
     // pid 死:验孤儿。探针没跑成(null)= 未知,按孤儿处理——宁可人审,不冒险偷锁
@@ -158,25 +144,10 @@ async function acquireOrWait(): Promise<void> {
   }
 }
 
-function release(): void {
-  rmSync(LOCK_PATH, { force: true });
-}
-
-process.on("SIGINT", () => {
-  release();
-  process.exit(130);
-});
-process.on("SIGTERM", () => {
-  release();
-  process.exit(143);
-});
-
 await acquireOrWait();
+// 只有拿到锁的进程负责释放，包含信号退出、子进程启动失败和正常结束。
+process.once("exit", () => rmSync(LOCK_PATH));
+process.once("SIGINT", () => process.exit(130));
+process.once("SIGTERM", () => process.exit(143));
 const proc = Bun.spawn(cmd, { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-let code: number;
-try {
-  code = await proc.exited;
-} finally {
-  release();
-}
-process.exit(code);
+process.exit(await proc.exited);

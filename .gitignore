@@ -5,6 +5,7 @@ dist-server/
 
 # ===== 测试诊断与单次辅助产物(可再生,统一在 tmp/)=====
 tmp/
+/test-results/
 *.log
 # dogfood 截图仅本地保留;单次辅助产物统一放 tmp/
 docs/dogfood/screenshots/

@@ -79,6 +79,7 @@ if (check === "build:bundle" && process.env.ADVANCE_BASE) {
   );
   for (const file of [
     "bun-release.ts",
+    "test-source-scan.ts",
     "command-log.ts",
     "pr-merge.ts",
     "pr-merge-checks.ts",

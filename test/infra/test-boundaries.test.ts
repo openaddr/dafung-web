@@ -41,6 +41,11 @@ test("浏览器回归依赖、配置、目录与测试内浏览器导入均被�
   mkdirSync(join(root, "e2e"));
   writeFileSync(join(root, "e2e/flow.spec.ts"), "// 常驻浏览器回归");
   writeFileSync(join(root, "test/browser.test.ts"), 'import { chromium } from "playwright";');
+  writeFileSync(join(root, "test/types.ts"), 'import type { Page } from "playwright";');
+  writeFileSync(join(root, "test/reexport.ts"), 'export * from "puppeteer-core";');
+  writeFileSync(join(root, "test/escaped.cjs"), 'require("playwri\\x67ht");');
+  writeFileSync(join(root, "test/identity.cjs"), 'require("play\\wright");');
+  writeFileSync(join(root, "test/literal.ts"), "await import(`playwright`);");
   mkdirSync(join(root, "scripts"));
   writeFileSync(
     join(root, "scripts/browser-regression.ts"),
@@ -53,6 +58,11 @@ test("浏览器回归依赖、配置、目录与测试内浏览器导入均被�
     "playwright.config.ts",
     "e2e/",
     "test/browser.test.ts",
+    "test/types.ts",
+    "test/reexport.ts",
+    "test/escaped.cjs",
+    "test/identity.cjs",
+    "test/literal.ts",
     "scripts/browser-regression.ts",
   ])
     expect(issues).toContain(marker);
