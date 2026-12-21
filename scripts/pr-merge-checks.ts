@@ -81,7 +81,7 @@ const rules: Array<[RegExp, string[]]> = [
     /^(?:scripts\/(?:build-dist|dist-freshness|packaged-maps)\.ts$|apps\/client\/vite\.config\.[cm]?[jt]s$)/,
     ["test:build"],
   ],
-  [/^scripts\/(?:bun-release|test-lock)\.ts$/, ["test:release-guard"]],
+  [/^scripts\/(?:bun-release|test-lock|test-source-scan)\.ts$/, ["test:release-guard"]],
   [
     /^scripts\/(?:pr-merge(?:-cleanup|-checks|-receipts)?|change-classification)\.ts$/,
     ["test:merge"],

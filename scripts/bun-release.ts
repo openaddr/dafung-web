@@ -1,12 +1,12 @@
 // Bun 放行守门(#1438/#1439):完整入口禁筛选,选检仅接受显式 --files 精确文件。
 // 裸 bun test 仍可定向诊断,package 的 test/test:slow 才声明完整放行。
-import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
 import ts from "typescript";
 import { readLogTail, reportCommandResult, runLoggedCommand } from "./command-log";
+import { testSources } from "./test-source-scan";
 
 const args = process.argv.slice(2).map((arg) => arg.replaceAll("\\", "/"));
 const files = args[0] === "--files" ? args.slice(1) : [];
@@ -22,13 +22,7 @@ if (
   process.exit(2);
 }
 
-function checkFocus(path: string): void {
-  const source = ts.createSourceFile(
-    path,
-    readFileSync(path, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+function checkFocus(source: ts.SourceFile): void {
   const bindings = new Set<string>();
   const namespaces = new Set<string>();
   for (const statement of source.statements) {
@@ -94,25 +88,18 @@ function checkFocus(path: string): void {
         node.name.text === "only" &&
         isTest(node.expression)) ||
       (ts.isElementAccessExpression(node) &&
-        ts.isStringLiteral(node.argumentExpression) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
         node.argumentExpression.text === "only" &&
         isTest(node.expression))
     ) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      throw new Error(`[bun-release] 拒绝聚焦标记:${path}:${line + 1}`);
+      throw new Error(`[bun-release] 拒绝聚焦标记:${source.fileName}:${line + 1}`);
     }
     ts.forEachChild(node, visit);
   }
   visit(source);
 }
 
-function checkDirectory(dir: string): void {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) checkDirectory(path);
-    else if (/\.[cm]?[jt]sx?$/.test(entry.name)) checkFocus(path);
-  }
-}
 async function firstTestFailure(path: string): Promise<string> {
   const input = createReadStream(path);
   const lines = createInterface({ input, crlfDelay: Infinity });
@@ -157,7 +144,7 @@ async function firstTestFailure(path: string): Promise<string> {
 }
 
 try {
-  checkDirectory("test");
+  for (const source of testSources(process.cwd(), "test", /\bonly\b/)) checkFocus(source);
   // 默认池按文件隔离并行，文件内仍串行。专项与慢池保持原有的进程和端口时序。
   const parallel = files.length === 0 && !process.env.DAFUNG_SLOW;
   const { code, elapsedMs, failedToStart, log } = await runLoggedCommand([

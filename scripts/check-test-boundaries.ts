@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { testSources } from "./test-source-scan";
 
 export function inspectTestBoundaries(root: string): string[] {
   const issues: string[] = [];
@@ -22,8 +23,9 @@ export function inspectTestBoundaries(root: string): string[] {
   )
     issues.push("e2e/: 常驻浏览器用例目录已退役");
 
-  const browserModule =
-    /^(?:@playwright\/test|playwright|puppeteer(?:-core)?|selenium-webdriver|webdriverio)(?:\/|$)/;
+  const browserPackage =
+    /@playwright\/test|playwright|puppeteer(?:-core)?|selenium-webdriver|webdriverio/;
+  const browserModule = new RegExp(`^(?:${browserPackage.source})(?:/|$)`);
   const auxiliary = new Set([
     "scripts/shot.mjs",
     "scripts/frame-probe.ts",
@@ -31,39 +33,28 @@ export function inspectTestBoundaries(root: string): string[] {
     "scripts/visual-compare.mjs",
     "scripts/mobile-context.ts",
   ]);
-  function scan(relative: string): void {
-    for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
-      const path = `${relative}/${entry.name}`;
-      if (entry.isDirectory()) scan(path);
-      else if (/\.[cm]?[jt]sx?$/.test(entry.name)) {
-        const source = ts.createSourceFile(
-          path,
-          readFileSync(join(root, path), "utf8"),
-          ts.ScriptTarget.Latest,
-          true,
-        );
-        const visit = (node: ts.Node): void => {
-          let module: ts.Expression | undefined;
-          if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
-            module = node.moduleSpecifier;
-          else if (
-            ts.isCallExpression(node) &&
-            (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-              (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-          )
-            module = node.arguments[0];
-          if (
-            module &&
-            ts.isStringLiteral(module) &&
-            browserModule.test(module.text) &&
-            !(module.text === "playwright" && auxiliary.has(path))
-          )
-            issues.push(`${path}: 仅既有单次辅助工具可导入浏览器 ${module.text}`);
-          ts.forEachChild(node, visit);
-        };
-        visit(source);
-      }
-    }
+  function scan(source: ts.SourceFile): void {
+    const path = source.fileName;
+    const visit = (node: ts.Node): void => {
+      let module: ts.Expression | undefined;
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+        module = node.moduleSpecifier;
+      else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      )
+        module = node.arguments[0];
+      if (
+        module &&
+        ts.isStringLiteralLike(module) &&
+        browserModule.test(module.text) &&
+        !(module.text === "playwright" && auxiliary.has(path))
+      )
+        issues.push(`${path}: 仅既有单次辅助工具可导入浏览器 ${module.text}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
   for (const dir of [
     "apps/client/src",
@@ -72,8 +63,10 @@ export function inspectTestBoundaries(root: string): string[] {
     "packages/core/extensions",
     "scripts",
     "test",
-  ])
-    if (existsSync(join(root, dir))) scan(dir);
+  ]) {
+    if (!existsSync(join(root, dir))) continue;
+    for (const source of testSources(root, dir, browserPackage)) scan(source);
+  }
   return issues;
 }
 

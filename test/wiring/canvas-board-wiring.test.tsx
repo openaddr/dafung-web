@@ -1,5 +1,5 @@
 // 使用真实棋盘接线，控制解码完成的先后次序。平台替身只控制解码与合成，直接核对可见的城池和驿道。
-import { expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -37,6 +37,9 @@ import mapData from "../../packages/core/maps/zhongyuan.json";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
+beforeEach(ensureHappyDom);
+afterEach(releaseHappyDom);
+
 function setSvgSize(width: number, height: number) {
   Object.defineProperties(SVGSVGElement.prototype, {
     clientWidth: { get: () => width, configurable: true },
@@ -46,7 +49,6 @@ function setSvgSize(width: number, height: number) {
 }
 
 it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后撤下", async () => {
-  ensureHappyDom();
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   setSvgSize(844, 390);
@@ -122,7 +124,6 @@ it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后�
   } finally {
     act(() => root.unmount());
     container.remove();
-    await releaseHappyDom();
   }
 });
 
@@ -152,7 +153,6 @@ function observeResize(selector: string) {
 }
 
 it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位的城格", async () => {
-  ensureHappyDom();
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   const { NoticeBanner } = await import("@app/screens/game/NoticeBanner");
@@ -256,12 +256,10 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
   } finally {
     act(() => root.unmount());
     layout.remove();
-    await releaseHappyDom();
   }
 });
 
 it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才从右翼移回", async () => {
-  ensureHappyDom();
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   const { NoticeBanner } = await import("@app/screens/game/NoticeBanner");
@@ -340,12 +338,10 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
   } finally {
     act(() => root.unmount());
     layout.remove();
-    await releaseHappyDom();
   }
 });
 
 it("关中图可用宽高变化后，城格触区、同城选人入口和草选棋子跟随都城旗", async () => {
-  ensureHappyDom();
   resetFxOrchestration();
   setSvgSize(0, 0);
   const { BoardView } = await import("@app/components/board/BoardView");
@@ -513,12 +509,10 @@ it("关中图可用宽高变化后，城格触区、同城选人入口和草选�
   } finally {
     act(() => root.unmount());
     host.remove();
-    await releaseHappyDom();
   }
 });
 
 it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡显示同一城况", async () => {
-  ensureHappyDom();
   const { CanvasBoard } = await import("@app/components/board/CanvasBoard");
   const { createRoot } = await import("react-dom/client");
   const map = loadMap(mapData);
@@ -1149,6 +1143,5 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     URL.createObjectURL = oldCreateURL;
     URL.revokeObjectURL = oldRevokeURL;
     container.remove();
-    await releaseHappyDom();
   }
 });

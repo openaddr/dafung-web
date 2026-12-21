@@ -1,7 +1,15 @@
-// #1438:守 CLI 的放行判决,不镜像配置。临时 Bun/PW 用例不启动浏览器。
+// #1438:守 CLI 的放行判决和同机测试锁。只在临时目录运行 Bun。
 // CLI 子进程例仅修改放行入口时定向执行;默认池跳过。
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -31,6 +39,37 @@ function run(root: string, entry: string, args: string[] = []) {
   return { code: child.exitCode, output: child.stdout.toString() + child.stderr.toString() };
 }
 
+testRelease("取消等待中的测试进程不会释放另一进程持有的锁", async () => {
+  const root = fixture();
+  const lock = join(root, "test.lock");
+  const owner = JSON.stringify({ pid: process.pid, cwd: root });
+  writeFileSync(lock, owner);
+  const waiter = Bun.spawn(
+    [process.execPath, "scripts/test-lock.ts", process.execPath, "--version"],
+    {
+      cwd: root,
+      env: { ...process.env, DAFUNG_TEST_LOCK_PATH: lock, DAFUNG_TEST_LOCK_WAIT: "10" },
+      stderr: "pipe",
+    },
+  );
+  const { value } = await waiter.stderr.getReader().read();
+  expect(new TextDecoder().decode(value)).toContain(`[test-lock] 持锁者存活(pid ${process.pid},`);
+  waiter.kill("SIGTERM");
+  await waiter.exited;
+  expect(readFileSync(lock, "utf8")).toBe(owner);
+});
+
+testRelease("拿锁后命令启动失败也会释放测试锁", () => {
+  const root = fixture();
+  const lock = join(root, "test.lock");
+  const child = Bun.spawnSync([process.execPath, "scripts/test-lock.ts", join(root, "missing")], {
+    cwd: root,
+    env: { ...process.env, DAFUNG_TEST_LOCK_PATH: lock },
+  });
+  expect(child.exitCode).not.toBe(0);
+  expect(existsSync(lock)).toBe(false);
+});
+
 testRelease(
   "Bun 放行拒绝聚焦与筛选参数,稳定通过与文本中的 only 不误拒绝",
   () => {
@@ -46,6 +85,8 @@ testRelease(
     writeFileSync(file, stable + '\ntest.only("聚焦", () => {});');
     const focused = run(root, "test");
     expect(focused.code, focused.output).not.toBe(0);
+    writeFileSync(file, stable + '\ntest[`on\\x6cy`]("转义键聚焦", () => {});');
+    expect(run(root, "test").output).toContain("拒绝聚焦标记");
     for (const binding of ["const alias = test;", "const alias = test.skipIf(false);"]) {
       writeFileSync(file, stable + `\n${binding}\nalias.only("别名聚焦", () => {});`);
       const aliased = run(root, "test");
