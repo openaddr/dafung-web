@@ -617,7 +617,7 @@ it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", a
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   const mover = controller.seatView.snapshot.players[1];
   // 房间已推进到轮末，连购入后的守城收益都已送达。
-  expect(mover.cash).toBe(1754);
+  expect(mover.cash).toBe(1790);
   await act(nextFrame);
   await time.frames(MARCH.maxSegMs);
   await act(nextFrame);
@@ -643,7 +643,7 @@ it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", a
     await act(nextFrame);
     await time.frames(MARCH.maxSegMs);
   }
-  expect(assets()).toContain("现金 1754 两，城池 2 座");
+  expect(assets()).toContain("现金 1790 两，城池 2 座");
 });
 
 it.each([
@@ -1199,7 +1199,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
-  expect(received).toBe(5244);
+  expect(received).toBe(5340);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("5100");
   await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(

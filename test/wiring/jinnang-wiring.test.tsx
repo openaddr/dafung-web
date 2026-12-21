@@ -1483,7 +1483,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       tile: { name: target.name },
       property: { id: target.propertyId, purchasePrice: 3000 },
       owner: null,
-      income: 90,
+      income: 150,
     });
 
     const state = () => useGameStore.getState();
@@ -1563,8 +1563,8 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       sellValue: 1500,
       trade: { multiplier: 2, addition: 0 },
     });
-    // 同批进入下一轮，新购奇城随即入账 90 两持城收益。
-    expect(purchased.seats[0].cash).toBe(cashBefore - 3000 + 90);
+    // 同批进入下一轮，新购奇城随即入账 150 两守城收益。
+    expect(purchased.seats[0].cash).toBe(cashBefore - 3000 + 150);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(cityTarget().getAttribute("aria-description")).toContain(
       `防御 ${city.owner!.defense}／${city.owner!.fullDefense}`,

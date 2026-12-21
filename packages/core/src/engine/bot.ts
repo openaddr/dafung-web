@@ -23,6 +23,7 @@ import {
   skillOptionId,
 } from "./choices";
 import { netWorth } from "./networth";
+import { findHolding } from "./player";
 import { guidePriceOf } from "./treasures";
 import { beginGameEventBatch } from "./game-events";
 import { INITIAL_CITY_LEVEL } from "./constants";
@@ -451,11 +452,8 @@ export function botAct(engine: GameEngine): void {
       break;
     }
     case "AwaitingTreasureOwner": {
-      // bot 城主:公道买卖(指导价)/坐地起价(加价)/跳过——高等级珍宝(≥6)溢价卖,
-      // 低等级公道卖,偶尔(20%)跳过。交涉上下文非空是该相位的引擎不变量(#615:
-      // 曾有「?? 0」把不变量破坏兜成座位 0,把相位覆写 bug 掩盖到 treasure-flow 空引用
-      // 才崩——删除,不变量破坏就该在读取点当场炸)。
-      const owner = engine.players[engine.treasureVisitor!.ownerIdx];
+      const { ownerIdx, def } = engine.treasureVisitor!;
+      const owner = engine.players[ownerIdx];
       const treasures = owner.treasures;
       if (treasures.length === 0) {
         engine.resolveTreasureOwner({ type: "skip" });
@@ -466,8 +464,9 @@ export function botAct(engine: GameEngine): void {
         engine.resolveTreasureOwner({ type: "skip" });
         break;
       }
-      const mode = pick.level >= 6 ? "premium" : "fair";
-      engine.resolveTreasureOwner({ type: mode, treasureId: pick.id });
+      const isCapital = def.id === engine.board.at(owner.capitalIndex).propertyId;
+      const premium = pick.level >= 6 || (!isCapital && findHolding(owner, def.id)!.level >= 3);
+      engine.resolveTreasureOwner({ type: premium ? "premium" : "fair", treasureId: pick.id });
       break;
     }
 

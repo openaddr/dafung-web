@@ -932,7 +932,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
     expect(decision.textContent).toContain(formatMoney(1800));
     expect(decision.textContent).toContain(formatMoney(snapshot.players[0].cash - 1800));
-    expect(decision.textContent).toContain(formatMoney(54));
+    expect(decision.textContent).toContain(formatMoney(90));
     expect(snapshot.players[0].properties).not.toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId }),
     );

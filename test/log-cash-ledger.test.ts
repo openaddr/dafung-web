@@ -2,7 +2,7 @@
 // 现金变动当且仅当恰有带 amount 的日志行对应;非现金事件(得宝估价/escrow 资产交割)
 // 与零实收行 amount 必须缺省。脚本化一段三人对局,覆盖得宝、直付成交(fair+premium)、
 // 清算成交、破产成交、清算失败破产扫账五条路径,断言逐玩家 Σamount == 引擎观测的现金
-// 净变动，包含途经轮末时发放的持城收益。另以独立用例构造现金 0 破产成交，锁定实收=0 不挂。
+// 净变动，包含途经轮末时发放的守城收益。另以独立用例构造现金 0 破产成交，锁定实收=0 不挂。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -113,9 +113,9 @@ describe("对局日志现金对账(#617)", () => {
     expect(gain.detail.endsWith(`value=${TREASURE_PRICE[1]}`)).toBe(true); // 指导价降为 detail 估价
     wei.treasures = []; // 拼点所得与后续路径无关,摘除以免沦为 S7 破产判定的可变卖资产
 
-    // S2(蜀回):蜀向魏公道买卖 t1(Lv1,价 100)——直付 fair
+    // S2 蜀向魏公道买卖 t1，直付 100 两。选县城晋阳，使魏在轮末领银后仍需清算。
     wei.treasures.push(tr("t1", 1));
-    forceVisit(e, "prop-luoyang", 0);
+    forceVisit(e, "prop-jinyang", 0);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t1" });
     passJinnang(e); // → 吴
     expect(rowOf(e, "treasureFair", "treasure=t1").amount).toBe(100); // 卖家实收 +
@@ -160,14 +160,14 @@ describe("对局日志现金对账(#617)", () => {
     expect(rowOf(e, `treasureBuy buyer=${shu.id}`, "treasure=t5", mark5).amount).toBe(-600);
 
     // S6(吴回):不交易，结束当轮
-    forceVisit(e, "prop-luoyang", 0);
+    forceVisit(e, "prop-jinyang", 0);
     e.resolveTreasureOwner({ type: "skip" });
     passJinnang(e); // → 魏
     expect(rowOf(e, "treasureSkip", `owner=${wei.id}`).amount).toBeUndefined();
 
     // S7(魏回):魏无可变卖资产，公道买卖购蜀 t7(Lv7,价 1200)后认破产。
-    // 余现金（含持城收益）全部扫给卖家，托管 t7 回到牌堆。
-    // (无可变卖资产在 #619 前由「holding 恒空」隐含成立;现白盒种植过 洛阳/成都,显式摘除)
+    // 余现金（含守城收益）全部扫给卖家，托管 t7 回到牌堆。
+    // (无可变卖资产在 #619 前由「holding 恒空」隐含成立;现白盒种植过 晋阳/成都,显式摘除)
     wei.properties = [];
     shu.treasures.push(tr("t7", 7));
     forceVisit(e, "prop-chengdu", 1);
@@ -188,7 +188,7 @@ describe("对局日志现金对账(#617)", () => {
     expect(wei.cash).toBe(0);
 
     // S8(吴回):持 t2 的吴因购买另一件珍宝认破产，余现金整扫给蜀。
-    forceVisit(e, "prop-luoyang", 2); // 蜀回按兵不动让过，洛阳归吴
+    forceVisit(e, "prop-jinyang", 2); // 蜀回按兵不动让过，晋阳归吴
     e.resolveTreasureOwner({ type: "skip" });
     passJinnang(e); // → 吴
     const mark8 = e.log.length;
