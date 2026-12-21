@@ -1,6 +1,6 @@
 # dafung-web — 群雄逐鹿(三国大富翁)
 
-TypeScript + Vite + React 三国大富翁：公共逻辑在 `packages/core/`，联机服务器在 `apps/server/`，安卓客户端在 `apps/client/`。支持单机人机对战与 WebSocket 联机。玩家端正式交付为 Tauri 安卓 APK，按[移动端形态](./docs/design/DESIGN.md#47-移动端形态)验收。网页只作开发及明确请求的单次排查。**不考虑前后兼容，需要重构直接改。**
+TypeScript + Bun + React 三国大富翁：公共逻辑在 `packages/core/`，联机服务器在 `apps/server/`，安卓客户端在 `apps/client/`。支持单机人机对战与 WebSocket 联机。玩家端正式交付为 Tauri 安卓 APK，按[移动端形态](./docs/design/DESIGN.md#47-移动端形态)验收。网页只作开发及明确请求的单次排查。**不考虑前后兼容，需要重构直接改。**
 
 **产品只面向移动端**：只设计、实现和验证安卓触屏所需功能；PC 专属快捷键、鼠标交互、布局和兼容问题不保留、不新增、不投入排查。移动端软键盘、系统返回、无障碍与不同尺寸的安卓屏幕仍须支持；电脑上的构建、服务端和开发工具照常保留。
 

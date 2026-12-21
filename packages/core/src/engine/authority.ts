@@ -1,9 +1,5 @@
 // 权威引擎壳保留状态、命令路由、快照和战报。各机制的结算由对应领域模块处理（ADR-0019）。
-import {
-  chooseRoundSkill,
-  type ChooseRoundSkill,
-  type PendingRoundSkillDraft,
-} from "./round-skill-draft";
+import type { ChooseRoundSkill, PendingRoundSkillDraft } from "./round-skill-draft";
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
@@ -14,7 +10,7 @@ import type { GameMoment, MomentCtx } from "./timing";
 import { dispatchMoment } from "./moment-stages";
 import { grantSkillCash, type EffectCtx } from "./effects";
 import { computeChoices, type ChoiceOption } from "./choices";
-import { endTurn } from "./turn-end";
+import { chooseRoundSkill, endTurn } from "./turn-end";
 import { appendLogLine } from "./broadcast-record";
 import { createMatchStatistics, type MatchStatisticsState } from "./match-statistics";
 import { createPlayer, findHolding } from "./player";
@@ -23,11 +19,15 @@ import { SKILLS } from "./skills";
 import { serializeGame, restoreGameSnapshot, type GameSnapshot } from "./snapshot";
 import type { MapCatalog } from "./board-loader";
 import { jinnangCardOf } from "./jinnang";
-// 反应窗域(#318,ADR-0019):开窗/应答/结算逻辑在 reaction-window.ts,壳内薄委托转发。
-// bot 即席应答策略(botReactionDecision)由域模块直接消费——bot 对 game 仅 type 依赖,无运行时环。
-// (#323:域外挂点 openReactionWindow 的私有壳委托随移动结算域迁出而删——调用点
-// marchTraverse 进了 movement-flow.ts,改直调已导出的自由函数,壳内只留 respondReaction。)
-import { respondReaction, type PendingReaction, type ReactionAnswer } from "./reaction-window";
+
+import type { Pindian } from "./pindian";
+import { settlePindian } from "./pindian-settlement";
+import {
+  respondReaction,
+  type PendingReaction,
+  type ReactionAnswer,
+  type ReactionCardSpend,
+} from "./reaction-window";
 // 锦囊+主动技+效果执行域(#319,ADR-0019):出牌阶段决策/出牌/效果结算在 jinnang-execution.ts,
 // 壳内同名公共方法薄委托转发;reaction-window 续结算经壳上 executeJinnang/settleJinnangExit 回调;
 // 载荷类型(PendingJinnang/PendingActiveSkill)随域走(#326,ADR-0019)。
@@ -455,16 +455,14 @@ export class GameEngine {
     settleMarchLanding(this, mover, landIndex, interceptedBy);
   }
 
-  // ──────────────────────────── 反应窗(#281,ADR-0017)────────────────────────────
-  // 域逻辑在 reaction-window.ts(ADR-0019 委托式拆分,#318):开窗/应答/识破窗结算/
-  // 拦检窗结算/拦停止步/续走均为自由函数,首参接引擎实例。壳内仅留:
-  //  - 公共方法 respondReaction 薄委托(外部 importer 无感);
-  //  - 域外挂点 openReactionWindow 私有薄委托已随 #323 移动结算域迁出而删:唯一调用点
-  //    marchTraverse 进了 movement-flow.ts,与锦囊执行(#319)同款改直调已导出的自由函数。
-
   /** 反应窗应答(#281 公共入口,UI/bot 驱动器/联机/超时代发同走):薄委托。 */
   respondReaction(seat: number, use: boolean, cardId?: string, handIndex?: number): string | void {
     return respondReaction(this, seat, use, cardId, handIndex);
+  }
+
+  /** 响应牌扣除后回到探宝或胜负拼点，平局可再次开窗。 */
+  settlePindian(pindian: Pindian, spentCards: ReactionCardSpend[]): void {
+    settlePindian(this, pindian, spentCards);
   }
 
   /** 待决策落格的地产定义(价格/等级口径单一出处):薄委托 → movement-flow.pendingLandDef

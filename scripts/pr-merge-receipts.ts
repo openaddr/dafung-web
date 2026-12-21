@@ -53,7 +53,6 @@ function installedDependencies(cache: DependencyCache) {
     followSymlinks: false,
   });
   for (const file of [...entries].sort()) {
-    if (/^node_modules\/\.vite(?:-temp)?(?:\/|$)/.test(file)) continue;
     const stat = lstatSync(file);
     hash.update(JSON.stringify([file, stat.mode]));
     // 工作区软链指向的源码由 Git 树覆盖。

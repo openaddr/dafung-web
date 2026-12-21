@@ -17,7 +17,7 @@ import { pendingRoundSkillSeats } from "../engine/round-skill-draft";
 import { AUTO_ROLL_DELAY_MS } from "../engine/timings";
 import type { RoomClock, RoomEvent, RoomSession } from "./room";
 import { reactionTimingOf } from "./reaction-deadline";
-import { seatControlled } from "./seat-projection";
+import { seatControlled } from "./player-submissions";
 
 type UpdateFn = (room: RoomSession) => void;
 

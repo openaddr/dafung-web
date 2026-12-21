@@ -15,10 +15,9 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-export interface ApkConfig {
+interface ApkConfig {
   buildRoot: string;
   bun: string;
-  nodeDir: string;
   cargoDir: string;
   javaHome: string;
   androidHome: string;
@@ -42,7 +41,6 @@ function readApkConfig(file: string): ApkConfig {
   const fields = [
     "buildRoot",
     "bun",
-    "nodeDir",
     "cargoDir",
     "javaHome",
     "androidHome",
@@ -66,7 +64,6 @@ function readApkConfig(file: string): ApkConfig {
   for (const field of [
     "buildRoot",
     "bun",
-    "nodeDir",
     "cargoDir",
     "javaHome",
     "androidHome",
@@ -301,7 +298,6 @@ export function buildApk(
     PATH: [
       config.cargoDir,
       dirname(config.bun),
-      config.nodeDir,
       join(config.javaHome, "bin"),
       join(config.androidHome, "platform-tools"),
       process.env.PATH,
@@ -324,6 +320,7 @@ export function buildApk(
     "run",
     "--cwd",
     CLIENT_DIR,
+    "--bun",
     "tauri",
     "android",
     "build",

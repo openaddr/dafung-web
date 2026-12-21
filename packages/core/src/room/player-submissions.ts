@@ -2,7 +2,7 @@ import { roundSkillAnswerError } from "../engine/round-skill-draft";
 import { roundSkillDecisionPointOf } from "./round-skill-decisions";
 import { GameEngine, type TurnPhase } from "../engine/authority";
 import { checkpointDicePins } from "../engine/dice";
-import { isLogWarning } from "../engine/model";
+import { isLogWarning, publicLogWarningReason } from "../engine/model";
 import { reactionAnswerError, reactionQueriedOf } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import type { GameSnapshot } from "../engine/snapshot";
@@ -16,7 +16,6 @@ import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
 import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
 import type { RoomSession } from "./room";
-import { publicLogWarningReason, seatControlled } from "./seat-projection";
 import { treasureDecisionOf } from "./treasure-decisions";
 
 export interface RoomSubmissions {
@@ -27,6 +26,11 @@ export interface RoomSubmissions {
     payload: string;
     result: PlayerSubmissionResult;
   }[];
+}
+
+/** 该座位当前是否由服务器驱动(原生 bot,或托管中——ADR-0028 单一开关,含看门狗代开)。 */
+export function seatControlled(r: RoomSession, seat: number): boolean {
+  return r.engine != null && (r.engine.players[seat]?.isBot || r.autoPilot.has(seat));
 }
 
 function capitalDecisionPoint(e: GameEngine): string | null {

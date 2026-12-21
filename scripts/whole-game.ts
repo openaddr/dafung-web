@@ -40,7 +40,7 @@ interface LogChainState {
   count: number;
 }
 
-export interface DriveOptions {
+interface DriveOptions {
   /** 报错语境(如 `seed 3000 @ zhongyuan`)。 */
   label: string;
   /** 回合上限(单玩家回合数;触顶 = 未终局,正常返回不作错误——上限是测量口径,
@@ -52,7 +52,7 @@ export interface DriveOptions {
   stopAfterDigests?: number;
 }
 
-export interface DriveResult {
+interface DriveResult {
   /** 逐回合摘要序列(边界序,末笔 = 收尾摘要)。 */
   digests: TurnDigest[];
   finished: boolean;

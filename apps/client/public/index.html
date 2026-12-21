@@ -13,7 +13,7 @@
     <meta name="theme-color" content="#1f1a13" />
     <title>群雄逐鹿 · 三国大富翁</title>
     <!-- 字族须在入口模块执行前生效。WebView 切换打印样式时，load 早于字族登记。 -->
-    <link id="font-faces" href="/fonts/fonts.css" rel="stylesheet" fetchpriority="high" />
+    <link href="./fonts/fonts.css" rel="stylesheet" fetchpriority="high" />
     <style>
       #launch {
         display: grid;
@@ -29,12 +29,12 @@
       <div id="launch" role="status">正在准备…</div>
       <img
         id="home-art"
-        src="/assets/textures/texture-home-sand-table.webp"
+        src="./assets/textures/texture-home-sand-table.webp"
         fetchpriority="high"
         alt=""
         hidden
       />
     </div>
-    <script type="module" src="/src/app/main.tsx"></script>
+    <script type="module" src="../src/app/main.tsx"></script>
   </body>
 </html>

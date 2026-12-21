@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
 function checkServerBase(production: boolean, assertions: string): void {
-  // Bun 给源码注入与 Vite 相同的构建常量。子进程持有自己的原生标记和地址存储。
+  // 显式区分开发和生产构建。子进程持有自己的原生标记和地址存储。
   const code = `
     import assert from "node:assert/strict";
     import { getServerBase, setServerBase } from "./apps/client/src/app/net/server-base";

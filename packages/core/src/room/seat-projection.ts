@@ -3,7 +3,7 @@ import { roundSkillDecisionOf } from "./round-skill-decisions";
 // (模块治理 10/11 #327,纯搬不改),#431 起兼营下行装配与校准触发登记。
 // 大厅/快照视图 + 锦囊暗牌 per-seat 裁剪 + 单拍下行装配(assembleDownlinkShot:
 // 两个传输面共用的唯一装配口,redaction 必经)+ 关键节点校准触发(CALIBRATION_*,
-// 类型化 + 档位表覆盖对账)+ 服务器驱动判定 + 廉价进展指纹。
+// 类型化 + 档位表覆盖对账)+ 廉价进展指纹。
 // 纯函数,零 WS/HTTP/fs 依赖;room.ts 持会话模型,server.ts(传输层)与测试直接消费。
 //
 // 座位摘要和大厅消息共用房间字段，客户端从任一消息都能读取完整房间信息。
@@ -12,7 +12,7 @@ import { capitalChoiceOf } from "../engine/setup-flow";
 import { SKILL_SWAP_CARD } from "../engine/jinnang";
 import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
-  COMMAND_WARNING_REASONS,
+  publicLogWarningReason,
   isLogWarning,
   isPrivateLogLine,
   LOG_WARNING_PREFIX,
@@ -180,15 +180,6 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
       return { type: "unknown" };
     }
   }
-}
-
-/** 回执和座位日志只取显式公开的告警分类。 */
-export function publicLogWarningReason({ warning }: LogEvent): string {
-  if (warning?.kind === "phaseMismatch") {
-    return `阶段不符（需要 ${warning.expected}，当前 ${warning.actual}）`;
-  }
-  if (warning?.kind === "commandGuard") return COMMAND_WARNING_REASONS[warning.code];
-  return "对局产生警告";
 }
 
 /** 座位摘要、日志尾段和回执共用公开日志行序。 */
@@ -748,12 +739,6 @@ export const CALIBRATION_COVERAGE = {
     K in EventKind as (typeof EVENT_TIERS)[K]["fold"] extends "calibration-only" ? K : never
   ]: string;
 };
-
-// ──────────────────────────── 驱动/看门狗共用的座位判定 ────────────────────────────
-/** 该座位当前是否由服务器驱动(原生 bot,或托管中——ADR-0028 单一开关,含看门狗代开)。 */
-export function seatControlled(r: RoomSession, seat: number): boolean {
-  return r.engine != null && (r.engine.players[seat]?.isBot || r.autoPilot.has(seat));
-}
 
 /** 廉价状态指纹:任何真实进展都会改变它(防 botAct 空转死循环)。
  *  位置移动和回合推进也计入指纹，供驱动器辨识无资源变化的进展。 */

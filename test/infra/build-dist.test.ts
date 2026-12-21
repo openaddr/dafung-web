@@ -1,5 +1,5 @@
-// #1434:CLI 与产物新鲜度接缝。真实小型 Vite 项目守成功复用/输入失效/失败退出,
-// 不镜像标记内部结构。真实类型检查、Vite 与进程中断按进程类判据入慢池;
+// #1434:CLI 与产物新鲜度接缝。真实小型 Bun 项目守成功复用/输入失效/失败退出,
+// 不镜像标记内部结构。真实类型检查、打包与进程中断按进程类判据入慢池;
 // 默认池不启动打包夹具,修改本文件时由慢池 canary 定向守住。
 import { afterEach, expect, test } from "bun:test";
 import {
@@ -50,6 +50,7 @@ function fixture(): string {
   }
   for (const script of [
     "build-dist.ts",
+    "bundle-client.ts",
     "command-log.ts",
     "dist-freshness.ts",
     "packaged-maps.ts",
@@ -73,8 +74,8 @@ function fixture(): string {
     writeFileSync(join(root, pkg, "package.json"), '{"type":"module"}');
   }
   writeFileSync(
-    join(root, CLIENT, "index.html"),
-    '<script type="module" src="/src/entry.ts"></script>',
+    join(root, CLIENT, "public/index.html"),
+    '<script type="module" src="../src/entry.ts"></script>',
   );
   writeFileSync(
     join(root, CLIENT, "src/entry.ts"),
@@ -86,7 +87,7 @@ function fixture(): string {
   writeFileSync(join(root, CORE, "maps/boards/map.json"), '{"name":"内置地图"}');
   writeFileSync(join(root, CORE, "extensions/manifest.json"), "{}");
   writeFileSync(join(root, CLIENT, "public/message.txt"), "resource");
-  cpSync(join(ROOT, CLIENT, "vite.config.ts"), join(root, CLIENT, "vite.config.ts"));
+  cpSync(join(ROOT, "bunfig.toml"), join(root, "bunfig.toml"));
   writeFileSync(
     join(root, "tsconfig.json"),
     JSON.stringify({
@@ -113,19 +114,6 @@ function fresh(root: string): boolean {
   return child.stdout.toString().trim() === "true";
 }
 
-testBuild("Node 能加载客户端的 Vite 开发配置", () => {
-  const command = `
-    import { loadConfigFromFile } from "vite";
-    const config = await loadConfigFromFile(
-      { command: "serve", mode: "development" },
-      "apps/client/vite.config.ts",
-    );
-    if (!config) throw new Error("客户端 Vite 配置未加载");
-  `;
-  const child = Bun.spawnSync(["node", "--input-type=module", "--eval", command], { cwd: ROOT });
-  expect(child.exitCode, child.stderr.toString()).toBe(0);
-});
-
 testBuild(
   "build:client 产出 WebView 资源和内置地图,再次构建仍过类型门而免打包",
   () => {
@@ -133,7 +121,6 @@ testBuild(
     const first = run(root, "build:client");
     expect(first.code, first.output).toBe(0);
     expect(first.output).toContain(`[result] build · 产物 ${join(root, DIST)}`);
-    expect(first.output).not.toContain("modules transformed");
     expect(readFileSync(join(root, DIST, "maps/index.json"), "utf8")).toBe(catalog);
     expect(readdirSync(join(root, DIST, "maps")).sort()).toEqual(["boards", "index.json"]);
     expect(readFileSync(join(root, DIST, "maps/boards/map.json"), "utf8")).toBe(
@@ -145,6 +132,12 @@ testBuild(
     expect(second.code, second.output).toBe(0);
     expect(second.output).toContain("bun check -p apps/client/tsconfig.json");
     expect(second.output).toContain("dist 新鲜,跳过打包");
+    writeFileSync(join(root, "apps/server/transport.ts"), 'console.log("host");');
+    writeFileSync(join(root, CLIENT, "src/entry.ts"), 'import "../../server/transport";');
+    const leaked = run(root, "build:bundle");
+    expect(leaked.code).not.toBe(0);
+    expect(leaked.output).toContain("客户端构建引入宿主或仓库工具代码");
+    expect(fresh(root)).toBe(false);
     expect(fresh(fixture())).toBe(false); // 另一个 workspace/项目不能继承这份产物。
   },
   20_000,
@@ -161,7 +154,7 @@ testBuild(
         'import { value } from "../../../packages/core/src/engine/bundled"; console.log("changed", value);',
       ],
       [join(CLIENT, "public/message.txt"), "changed resource"],
-      [join(CLIENT, "vite.config.ts"), "export default { build: { sourcemap: false } };"],
+      ["bunfig.toml", "[serve.static]"],
       [join(CLIENT, "package.json"), '{"type":"module","private":true}'],
       ["package.json", readFileSync(join(root, "package.json"), "utf8") + "\n"],
       ["scripts/packaged-maps.ts", "// 构建工具变更"],
@@ -187,7 +180,7 @@ testBuild(
     expect(rebuilt.output).toContain("执行打包");
     expect(fresh(root)).toBe(true);
     const bundles = join(root, DIST, "bundles");
-    const asset = readdirSync(bundles).find((name) => /^core-.*\.js$/.test(name))!;
+    const asset = readdirSync(bundles).find((name) => name.endsWith(".js"))!;
     expect(readFileSync(join(bundles, asset), "utf8")).toContain("second");
     rmSync(join(bundles, asset));
     expect(fresh(root)).toBe(false);
@@ -209,17 +202,14 @@ testBuild(
     writeFileSync(entryPath, entry);
     expect(fresh(root)).toBe(false); // 恢复原输入也不能让失败前的旧产物复活。
 
-    const configPath = join(root, CLIENT, "vite.config.ts");
+    const configPath = join(root, "scripts/bundle-client.ts");
     const config = readFileSync(configPath, "utf8");
     for (const [action, code] of [
       ["process.exit(23)", 23],
       ['process.kill(process.pid, "SIGTERM")', null],
     ] as const) {
       expect(run(root, "build:bundle").code).toBe(0);
-      writeFileSync(
-        configPath,
-        `export default { plugins: [{ name: "intentional-stop", buildStart() { ${action}; } }] };`,
-      );
+      writeFileSync(configPath, action);
       const stopped = run(root, "build:bundle");
       if (code === null) expect(stopped.code, stopped.output).not.toBe(0);
       else expect(stopped.code, stopped.output).toBe(code);

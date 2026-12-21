@@ -10,7 +10,8 @@ import type { GameCommand } from "@dafung/core/engine/authority";
 import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
-import { fingerprint, publicLogWarningReason } from "@dafung/core/room/seat-projection";
+import { fingerprint } from "@dafung/core/room/seat-projection";
+import { publicLogWarningReason } from "@dafung/core/engine/model";
 import { roundSkillDecisionOf } from "@dafung/core/room/round-skill-decisions";
 import { skillSwapDecisionOf } from "@dafung/core/room/skill-swap-decisions";
 import {

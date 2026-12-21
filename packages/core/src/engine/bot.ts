@@ -6,8 +6,13 @@ import type { GameEngine, TurnPhase } from "./authority";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
 import { cityDamageLoss } from "./defense";
 import type { Player } from "./model";
-import { REACTION_EXPECT, type JinnangReactionView, type ReactionAnswer } from "./reaction-window";
-import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, type JinnangEffect } from "./jinnang";
+import type { JinnangReactionView, ReactionAnswer } from "./reaction-window";
+import {
+  REACTION_EXPECT,
+  JINNANG_TARGET_SELECTIONS,
+  jinnangCardOf,
+  type JinnangEffect,
+} from "./jinnang";
 import {
   activeSkillOf,
   fireWallCenterTargets,

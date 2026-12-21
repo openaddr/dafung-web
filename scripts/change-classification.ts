@@ -1,7 +1,7 @@
 // 固定版本内容的 TS/JS 语法分类;不读取工作副本,也不把删注释后的文本当作语法。
 import ts from "typescript";
 
-export type ChangeClassification = "comment-only" | "substantive";
+type ChangeClassification = "comment-only" | "substantive";
 
 interface Directive {
   readonly range: ts.TextRange;

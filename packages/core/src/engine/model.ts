@@ -130,3 +130,12 @@ export function isPrivateLogLine(line: LogEvent) {
       line.detail.startsWith("reactionCounterReturn "))
   );
 }
+
+/** 回执和座位日志只取显式公开的告警分类。 */
+export function publicLogWarningReason({ warning }: LogEvent): string {
+  if (warning?.kind === "phaseMismatch") {
+    return `阶段不符（需要 ${warning.expected}，当前 ${warning.actual}）`;
+  }
+  if (warning?.kind === "commandGuard") return COMMAND_WARNING_REASONS[warning.code];
+  return "对局产生警告";
+}

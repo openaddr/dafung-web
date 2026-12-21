@@ -15,7 +15,7 @@ test("启动入口首次应用屏幕样式时，题字、按钮、正文和城�
   });
   try {
     // 只解析真实入口的初始样式，不执行 onload，也不以 happy-dom 代测 WebView 字形。
-    win.document.write(await Bun.file(new URL("index.html", client)).text());
+    win.document.write(await Bun.file(new URL("public/index.html", client)).text());
     await win.happyDOM.waitUntilComplete();
     const families = new Set<string>();
     for (const link of win.document.querySelectorAll("link")) {

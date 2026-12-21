@@ -109,7 +109,6 @@ beforeAll(async () => {
     get: () => 390,
     configurable: true,
   });
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   originalFetch = globalThis.fetch;

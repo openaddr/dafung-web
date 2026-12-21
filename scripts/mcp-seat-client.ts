@@ -61,7 +61,7 @@ type EventGap = {
   resumedAtCursor: string;
 };
 
-export type SeatObservation = ObservationPage & { eventGap: EventGap | null };
+type SeatObservation = ObservationPage & { eventGap: EventGap | null };
 
 type SubmittedIntent = {
   status: "submitted";

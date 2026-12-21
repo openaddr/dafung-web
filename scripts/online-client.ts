@@ -24,7 +24,7 @@ import { SEAT_REPLACED, submissionMsg } from "@dafung/core/protocol/wire";
 import { matchesSeatRoom, readConnectionAuthorization } from "@dafung/core/protocol/lobby-api";
 
 /** 连接关闭信息(等待者与诊断用)。 */
-export interface CloseInfo {
+interface CloseInfo {
   code: number;
   reason: string;
 }
@@ -38,7 +38,7 @@ interface Waiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-export interface OnlineClientOptions {
+interface OnlineClientOptions {
   /** 建连超时(ms);超时当场抛。缺省 5000(本机回环,常规裕量)。 */
   openTimeoutMs?: number;
   /** 帧抵达本机的单调时钟；用于把房间公布的剩余时间换算为本机截止时刻。 */

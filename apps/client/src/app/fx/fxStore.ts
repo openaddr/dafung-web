@@ -170,7 +170,7 @@ export interface PeekFx {
 }
 
 /** 城池宣告记录（ADR-0015）。按城格独立累计等级和归属变化，0 表示从未宣告。 */
-export interface TileAnnounce {
+interface TileAnnounce {
   /** BoardCityTargets 用此计数作为等级闪的 React key。 */
   level: number;
   /** 易主宣告 nonce:易主流光以其为 key。 */

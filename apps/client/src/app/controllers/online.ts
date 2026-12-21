@@ -35,8 +35,6 @@ import { abandonAllMarches } from "@app/fx/useMarch";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
 import { GameController } from "./controller";
 
-export type { RoomJoinReply };
-
 interface GameLogPrefix {
   identity: GameArchiveIdentity;
   failure: { message: string; retry: () => void } | null;

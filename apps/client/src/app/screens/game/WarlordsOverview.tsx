@@ -37,7 +37,7 @@ function DetailCategories() {
   return (
     <Tabs.List className="zl-categories" aria-label="详情分类">
       {CATEGORIES.map(({ id, title }) => (
-        <Tabs.Tab {...touch} key={id} value={id} className="zl-category">
+        <Tabs.Tab key={id} {...touch} value={id} className="zl-category">
           <span>{title}</span>
         </Tabs.Tab>
       ))}
@@ -77,8 +77,8 @@ function SeatNavigation({
       )}
       {warlords.map((entry, index) => (
         <Button
-          {...touch}
           key={entry.id}
+          {...touch}
           type="button"
           className="zl-seat"
           aria-label={`查看${entry.guohao}的详情`}

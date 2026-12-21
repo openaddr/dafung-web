@@ -10,7 +10,6 @@ import { HOME_TID } from "@app/screens/home/testids";
 import { setController } from "@app/controllers/registry";
 import { TID } from "@app/screens/setup/testids";
 import { useGameStore } from "@app/store/gameStore";
-import { version } from "../../package.json";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import maps from "../../packages/core/maps/index.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
@@ -73,7 +72,6 @@ async function typeGuohao(value: string): Promise<void> {
 }
 
 it("冷启动首帧能进入单机，清单到达才开放起兵并保留刚输入的国号", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = version;
   const { App } = await import("@app/App");
   const fetchHost: Pick<Window, "fetch"> = globalThis;
   using _maps = spyOn(fetchHost, "fetch").mockImplementation(async (url) => {

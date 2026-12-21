@@ -14,9 +14,9 @@ import { capitalSupplyAmountOf } from "./city-income";
 import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
-import { jinnangCardOf } from "./jinnang";
+import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
 import { drawJinnangTraced } from "./jinnang-execution";
-import { openReactionWindow, REACTION_EXPECT } from "./reaction-window";
+import { openReactionWindow } from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
 import {
   emitGameEvent,

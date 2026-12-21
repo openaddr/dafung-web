@@ -22,12 +22,12 @@ import {
   autopilotDecisionOf,
   INITIAL_GAME_LOG_CURSOR,
   projectGameLog,
-  seatControlled,
   type GameLogCursor,
 } from "./seat-projection";
 import type { PlayerSubmission, PlayerSubmissionResult } from "../protocol/wire";
 import { isUuid } from "../protocol/lobby-api";
 import {
+  seatControlled,
   stageEngineChange,
   stagePlayerSubmission,
   submissionPayload,

@@ -19,7 +19,7 @@ import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { serializeGame, restoreGameSnapshot } from "@dafung/core/engine/snapshot";
 import { STALL_ABORT_MS } from "@dafung/core/engine/timings";
 import { RoomRegistry } from "@dafung/core/room/room";
-import { seatControlled } from "@dafung/core/room/seat-projection";
+import { seatControlled } from "@dafung/core/room/player-submissions";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../scripts/engine-helpers";
 import { LocalController } from "../apps/client/src/app/controllers/local";

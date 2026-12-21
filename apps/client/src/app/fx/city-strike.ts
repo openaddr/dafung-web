@@ -129,7 +129,7 @@ export type StrikeLoss = StrikeChange &
     | { origin: "purify"; beforeLevel?: never; level?: never; beforeBurning: CityBurning }
   );
 
-export interface StrikeCity {
+interface StrikeCity {
   strike: CityStrike;
   loss: StrikeLoss;
 }

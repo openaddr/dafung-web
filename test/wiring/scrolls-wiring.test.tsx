@@ -4,9 +4,6 @@ import { seatEventBatch, seatSummary } from "./seat-summary";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as tauriApp from "@tauri-apps/api/app";
 import * as tauriCore from "@tauri-apps/api/core";
-// bun 测试进程无 Vite define:GameScreen 全图经 SettingsDialog 触达 version.ts,其
-// 模块求值读构建期注入的 __APP_VERSION__——按生产同一值源(package.json CalVer)先行
-// 注入,晚绑 import 前生效(模板同款,#1297 波评审备案:留置不还原,无害)。
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { beginMarch } from "@app/fx/useMarch";
@@ -40,14 +37,12 @@ import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import rawZhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
-(globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
 
 /** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
  *  求值面零触碰,不破晚绑)。 */

@@ -1,7 +1,6 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
 import { HELD_SKILL_LIMIT } from "./held-skills";
-import { resumeAfterRoundSkillDraft } from "./turn-end";
 
 interface RoundSkillOffer {
   seat: number;
@@ -44,7 +43,7 @@ export function openRoundSkillDraft(g: GameEngine): boolean {
   return false;
 }
 
-function grantRoundSkills(g: GameEngine, offers: readonly RoundSkillOffer[]): void {
+export function grantRoundSkills(g: GameEngine, offers: readonly RoundSkillOffer[]): void {
   for (const { seat, confirmedSkillId } of offers) {
     if (confirmedSkillId === null) throw new Error("结算轮首选技时仍有席位未确认");
     g.gainSkill(seat, confirmedSkillId);
@@ -56,19 +55,6 @@ export function roundSkillAnswerError(g: GameEngine, seat: number, skillId: stri
   const offer = g.pendingRoundSkillDraft!.offers.find((entry) => entry.seat === seat);
   if (!offer || offer.confirmedSkillId !== null) return "本席没有待确认的轮首技能";
   return offer.candidates.includes(skillId) ? null : "本轮本席没有此候选技能";
-}
-
-export function chooseRoundSkill(g: GameEngine, seat: number, skillId: string): string | void {
-  const reason = roundSkillAnswerError(g, seat, skillId);
-  if (reason !== null) return reason;
-  const draft = g.pendingRoundSkillDraft!;
-  const offer = draft.offers.find((entry) => entry.seat === seat)!;
-  offer.confirmedSkillId = skillId;
-  if (draft.offers.some((entry) => entry.confirmedSkillId === null)) return;
-  grantRoundSkills(g, draft.offers);
-  g.pendingRoundSkillDraft = null;
-  g.turnPhase = "EndTurn";
-  resumeAfterRoundSkillDraft(g);
 }
 
 /** bot 使用本席已抽出的第一项；回答顺序不会消耗对局骰源。 */

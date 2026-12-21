@@ -536,7 +536,6 @@ function startAuthority(seed = 2, names = ["甲", "乙"]): GameEngine {
 }
 
 it("选都时循环对局配乐，全员定都后继续播放同一曲目", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { AudioProvider } = await import("@app/fx/AudioProvider");
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
@@ -588,7 +587,6 @@ it("选都时循环对局配乐，全员定都后继续播放同一曲目", asyn
 });
 
 it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，最后回到原查阅", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
   while (authority.phase === "Setup") {
@@ -830,7 +828,6 @@ it("归座后上一窗识破的拒绝只记原笔，下一窗仍可抬牌、提�
 });
 
 it("受理回执先于拦检结算时，原查阅在接续本席交易前保持收起", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
   while (authority.phase === "Setup") {
@@ -924,7 +921,6 @@ function playingAuthority(seed: number, names: string[]) {
 }
 
 async function mountSettlement(authority: GameEngine) {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   setupGameArchive(authority.gameId);
   await controller.joinRoom(ROOM.roomId);
@@ -2594,7 +2590,6 @@ it.each(["合批", "途中报价"])("第三席看完访客行军，归座留住�
 });
 
 it("提交后断线和校准期间保留清算正文与草选，拒绝回执后恢复操作", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
   while (authority.phase === "Setup") {
@@ -2677,7 +2672,6 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
 });
 
 it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换牌后撤下旧详情与草选", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
   while (authority.phase === "Setup") {
@@ -2844,7 +2838,6 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
 });
 
 it("入房校准后播放房间配乐，断线停音乐并提示重连失败", async () => {
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   const { App } = await import("@app/App");
   const played: Array<{ element: HTMLMediaElement; src: string | null }> = [];
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
