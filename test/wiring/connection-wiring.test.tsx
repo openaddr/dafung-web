@@ -1524,39 +1524,39 @@ it.each(["reduce", "no-preference", "snap"])(
     } finally {
       setSnapPin(false);
     }
-    expect(controller.seatView.snapshot.players[0].cash).toBe(10108);
+    expect(controller.seatView.snapshot.players[0].cash).toBe(10180);
     expect(balances()).toEqual([10000, 10000, 10000]);
-    expect(control(TESTIDS.seatRail).textContent).not.toContain("+108");
+    expect(control(TESTIDS.seatRail).textContent).not.toContain("+180");
     expect(container.textContent).not.toContain("守城收益");
     expect(coins()).toHaveLength(0);
     await click(TESTIDS.jinnangToggle);
     await deliver(incomes.slice(2));
-    expect(balances()).toEqual([10108, 10090, 10000]);
+    expect(balances()).toEqual([10180, 10150, 10000]);
     expect(control(TESTIDS.jinnangRack).isConnected).toBe(true);
     expect(useFxStore.getState().cashFlies).toEqual([]);
     expect(coins()).toHaveLength(1);
     // 减动保留静态读数，越过普通浮字的寿命仍可核对。
     if (motion === "reduce") await advance(Motion.dur.fx);
-    expect(control(TESTIDS.seat(0)).textContent).toContain("+108 两");
-    expect(control(TESTIDS.seatSelf).textContent).toContain("+90 两");
+    expect(control(TESTIDS.seat(0)).textContent).toContain("+180 两");
+    expect(control(TESTIDS.seatSelf).textContent).toContain("+150 两");
     expect(control(TESTIDS.seat(2)).textContent).not.toContain("+");
     grantProperty(authority, 1, prefecture, 2);
     await deliver(closeRound());
-    expect(balances()).toEqual([10216, 10210, 10000]);
-    expect(control(TESTIDS.seatSelf).textContent).toContain("+120 两");
-    expect(control(TESTIDS.seatSelf).textContent).not.toContain("+90 两");
+    expect(balances()).toEqual([10360, 10360, 10000]);
+    expect(control(TESTIDS.seatSelf).textContent).toContain("+210 两");
+    expect(control(TESTIDS.seatSelf).textContent).not.toContain("+150 两");
     expect(coins()).toHaveLength(2);
     await click(TESTIDS.pileBroadcast);
     const row = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button'),
     ).find((entry) => entry.textContent.includes("第 1 轮结算"));
     if (!row) throw new Error("未收到首轮守城收益");
-    expect(row.textContent).toContain("+108 两");
-    expect(row.textContent).toContain("+90 两");
+    expect(row.textContent).toContain("+180 两");
+    expect(row.textContent).toContain("+150 两");
     act(() => row.click());
     const detail = document.getElementById(row.getAttribute("aria-controls")!);
-    expect(detail?.textContent).toContain("+108 两");
-    expect(detail?.textContent).toContain("+90 两");
+    expect(detail?.textContent).toContain("+180 两");
+    expect(detail?.textContent).toContain("+150 两");
   },
 );
 
@@ -1774,13 +1774,13 @@ it.each([
     const seat = control(mover === 1 ? TESTIDS.seatSelf : TESTIDS.seat(mover));
     expect(seat.textContent).toContain("+1000 两");
     const choice = control(TESTIDS.roundSkillDraft);
-    expect(choice.textContent).not.toContain("+54 两");
+    expect(choice.textContent).not.toContain("+90 两");
     expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
     if (select === "补给后") await click(TESTIDS.skillCard(candidates[0].id));
     expect(controller.seatView.roundSkillDraft?.selectedSkillId).toBe(candidates[0].id);
     await clock.advance(Motion.dur.fast);
-    expect(balances()).toEqual([5154, 4190]);
-    expect(seat.textContent).toContain("+54 两");
+    expect(balances()).toEqual([5190, 4250]);
+    expect(seat.textContent).toContain("+90 两");
     expect(choice.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
     expect(choice.textContent).not.toContain("守城收益");
     expect(control(TESTIDS.skillCard(candidates[0].id)).getAttribute("aria-pressed")).toBe("true");
@@ -1795,15 +1795,15 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
   await deliver(incomes.slice(0, 1));
   expect(balances()).toEqual([10000, 10000, 10000]);
   await click(TESTIDS.topbarOverview);
-  expect(control(TESTIDS.warlordsCash(0)).textContent).toBe("10054");
-  expect(balances()).toEqual([10054, 10000, 10000]);
+  expect(control(TESTIDS.warlordsCash(0)).textContent).toBe("10090");
+  expect(balances()).toEqual([10090, 10000, 10000]);
   await click(TESTIDS.modalClose);
   await deliver(incomes.slice(1, 2));
-  expect(balances()).toEqual([10054, 10000, 10000]);
+  expect(balances()).toEqual([10090, 10000, 10000]);
   expect(coins()).toHaveLength(0);
 
   const draft = await deliverRoundDraft(authority, []);
-  expect(balances()).toEqual([10108, 10000, 10000]);
+  expect(balances()).toEqual([10180, 10000, 10000]);
   expect(coins()).toHaveLength(0);
   await click(TESTIDS.skillCard(draft.candidates[0].id));
   expect(controller.seatView.roundSkillDraft?.selectedSkillId).toBe(draft.candidates[0].id);
@@ -1813,8 +1813,8 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
     )!;
   viewport().scrollTop = 32;
   await deliverRoundDraft(authority, incomes.slice(2));
-  expect(balances()).toEqual([10108, 10090, 10000]);
-  expect(control(TESTIDS.seat(0)).textContent).toContain("+108 两");
+  expect(balances()).toEqual([10180, 10150, 10000]);
+  expect(control(TESTIDS.seat(0)).textContent).toContain("+180 两");
   expect(coins()).toHaveLength(1);
   act(() => sockets[0].disconnect());
   await act(async () => {
@@ -1831,7 +1831,7 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
     "true",
   );
   expect(control(TESTIDS.roundSkillConfirm).disabled).toBe(false);
-  expect(balances()).toEqual([10108, 10090, 10000]);
+  expect(balances()).toEqual([10180, 10150, 10000]);
   expect(control(TESTIDS.seatRail).textContent).not.toContain("+");
   expect(coins()).toHaveLength(1);
 });
@@ -1893,12 +1893,12 @@ it.each(["fair", "premium"] as const)(
       mode === "fair" ? "+100 两" : "+200 两",
     );
     await clock.advance(1);
-    expect(cash()).toBe(mode === "fair" ? "4272" : "4354");
+    expect(cash()).toBe(mode === "fair" ? "4326" : "4390");
     if (mode === "fair") {
       expect(useFxStore.getState().strike.frame?.stage).not.toBe("upgrade");
       expect(sounds.filter((sound) => sound === "upgrade")).toHaveLength(1);
     }
-    expect(control(TESTIDS.seatSelf).textContent).toContain(mode === "fair" ? "+72 两" : "+54 两");
+    expect(control(TESTIDS.seatSelf).textContent).toContain(mode === "fair" ? "+126 两" : "+90 两");
     expect(payments()).toEqual(["cashTransfer", "coin"]);
   },
 );

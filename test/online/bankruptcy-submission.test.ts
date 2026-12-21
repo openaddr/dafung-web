@@ -272,8 +272,8 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       );
       const [buyer, seller] = warlords;
       expect(buyer.cash).toBe(100);
-      // 清偿款到账后，债主再领 2 级奇城的 120 两守城收益。
-      expect(seller.cash).toBe(5420);
+      // 清偿款到账后，债主再领 2 级奇城的 210 两守城收益。
+      expect(seller.cash).toBe(5510);
       expect(buyer.isBankrupt).toBe(false);
       expect(buyer.properties.map(({ propertyId }) => propertyId)).toEqual([capital.propertyId]);
       expect(buyer.treasures.map(({ id }) => id)).toEqual(["seal-1"]);
@@ -384,8 +384,8 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
         properties: [],
         treasures: [],
       });
-      // 4100 现钱 + 100 扫账 + 2 级奇城的 120 两守城收益。
-      expect(seller.cash).toBe(4320);
+      // 4100 现钱 + 100 扫账 + 2 级奇城的 210 两守城收益。
+      expect(seller.cash).toBe(4410);
       expect(seller.heldSkills.map(({ skillId }) => skillId)).not.toContain("huogong");
       for (const id of [capital.propertyId, sale.propertyId]) {
         expect(

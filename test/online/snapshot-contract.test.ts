@@ -26,10 +26,10 @@ const BOT_SEATS: SeatConfig[] = [
   { name: "C", isBot: true, guohao: "吴" },
 ];
 
-function makeEngine(seed: number): GameEngine {
+function makeEngine(seed: number, targetNetWorth = 30000): GameEngine {
   const cfg: EngineConfig = {
     seats: BOT_SEATS,
-    targetNetWorth: 30000,
+    targetNetWorth,
     startingCash: 10000,
     startingTreasures: 0,
   };
@@ -117,19 +117,20 @@ describe("权威快照契约", () => {
   // 固定步窗覆盖购地、扩军、锦囊和交涉，每步恢复的成本受快照日志长度影响(#830)。
   const ROUND_TRIP_WINDOW = 300;
   it("每步恢复后的权威快照逐字段一致", () => {
-    const a = makeEngine(7);
+    // 守城收入提高后，原目标会在第 281 步达成。只提高本例的目标，保留完整恢复窗口。
+    const targetNetWorth = 60000;
+    const a = makeEngine(7, targetNetWorth);
     finishSetup(a);
     let steps = 0;
     let guard = 0;
     while (!a.isOver && steps < ROUND_TRIP_WINDOW && guard++ < 30000) {
       if (stepPlaying(a)) {
         steps++;
-        const mirror = makeEngine(7); // 种子无关紧要:恢复会覆盖 rngState
+        const mirror = makeEngine(7, targetNetWorth); // 种子无关紧要:恢复会覆盖 rngState
         mirror.restoreFromSnapshot(a.snapshot());
         expect(JSON.stringify(mirror.snapshot())).toBe(JSON.stringify(a.snapshot()));
       }
     }
-    // 窗口必须跑满(seed 7 整局步数 ≫ 窗口,提前终局=对局时长口径漂移,当场炸出)
     expect(steps).toBe(ROUND_TRIP_WINDOW);
   });
 

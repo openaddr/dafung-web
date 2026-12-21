@@ -544,9 +544,9 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
   grantIncomeCity(engine, 0, "县");
   grantIncomeCity(engine, 1, "郡");
-  // 县城和郡城分别到账 54、90 两，到账后方三家并列。
-  setCash(engine, 0, engine.targetNetWorth - 54);
-  setCash(engine, 1, engine.targetNetWorth - 90);
+  // 县城和郡城分别到账 90、150 两，到账后方三家并列。
+  setCash(engine, 0, engine.targetNetWorth - 90);
+  setCash(engine, 1, engine.targetNetWorth - 150);
   pinDice(engine, "duel", [5, 4, 5, 6, 6, 6, 6, 2, 5]);
   const controller = mount(engine);
   const sounds = observeSounds();
@@ -712,7 +712,7 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
     engine.submitCommand({ type: "endDecision" });
   }
   for (const seat of engine.players.keys()) giveJinnang(engine, seat, []);
-  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 0, engine.targetNetWorth - 90);
   setCash(engine, 1, engine.targetNetWorth - 5);
   pinDice(engine, "duel", [5, 4]);
   armPhase(engine, { turnPhase: "AwaitingDecision" });
@@ -728,7 +728,7 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
   await clock.advance(CITY_STRIKE.stoneMs);
   const balance = (seat: number) => Number(find(TESTIDS.seatCash(seat))?.textContent);
   const curtain = () => find(TESTIDS.duelOverlay, document.body);
-  expect([balance(0), balance(1)]).toEqual([14946, 14995]);
+  expect([balance(0), balance(1)]).toEqual([14910, 14995]);
   expect(curtain()).toBeNull();
   const coin = find(TESTIDS.cashFly(1), document.body)!;
   await act(async () => {
@@ -739,7 +739,7 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
   expect(sounds).toEqual(["cityBreach", "coin"]);
   simulateBackgroundReturn();
   expect(curtain()).toBeNull();
-  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +54 两");
+  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +90 两");
   expect(find(T.victoryRankSeat(1))?.textContent).toContain("燃烧 +5 两");
   expect(find(T.victoryInfo)?.textContent).toContain("决胜拼点获胜");
   finishVictorySeal();
@@ -961,7 +961,7 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   const engine = seedEngine(["魏", "蜀"]);
   armPhase(engine, { activeIndex: 1 - engine.roundAnchor, turnPhase: "EndTurn" });
   grantProperty(engine, 0, "prop-youzhou", 1);
-  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 0, engine.targetNetWorth - 90);
   setCash(engine, 1, engine.targetNetWorth);
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);
@@ -979,7 +979,7 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
   const sounds = observeSounds();
   mount(restored);
-  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +54 两");
+  expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +90 两");
   expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 1 = 5");
   expect(find(T.victoryInfo)?.textContent).toContain("魏 6 点");
   expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
@@ -1035,7 +1035,7 @@ it("两席先后横征回到守城后的余额，浮标只报最后一笔横征"
     controller.playDuelBatch(0);
   });
   const balance = engine.players[0].cash;
-  expect(float()).toBe("+54 两");
+  expect(float()).toBe("+90 两");
   for (const seat of [1, 0]) {
     armPhase(engine, { activeIndex: seat, turnPhase: "AwaitingJinnang" });
     await act(async () => {
@@ -1064,14 +1064,14 @@ function capitalDuel(activeIndex: number, guarding: boolean) {
   setJinnangPiles(engine, Array(8).fill("横征暴敛"), []);
   if (guarding) grantProperty(engine, 1, "prop-youzhou", 1);
   setCash(engine, 0, 14000);
-  setCash(engine, 1, guarding ? 14946 : 15000);
+  setCash(engine, 1, guarding ? 14910 : 15000);
   return engine;
 }
 
 it.each([
-  { when: "行军中", income: 54 },
-  { when: "飞钱中", income: 54 },
-  { when: "到账后", income: 54 },
+  { when: "行军中", income: 90 },
+  { when: "飞钱中", income: 90 },
+  { when: "到账后", income: 90 },
   { when: "飞钱中", income: 0 },
 ])(
   "末席回都并列，$when 收到决胜结果仍按序归账一次（守城 $income 两）",
@@ -1141,7 +1141,7 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
   const reaction = controller.seatView.reaction!;
   expect(reaction.canRespond).toBe(true);
   expect(defense()).toContain("防御 0／40");
-  expect(balances()).toEqual([14000, 14946]);
+  expect(balances()).toEqual([14000, 14910]);
   await act(async () => nextFrame());
   await clock.frames(MARCH.maxSegMs);
   expect(controller.seatView.reaction!.deadlineAt).toBe(reaction.deadlineAt);
@@ -1150,7 +1150,7 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
   expect(defense()).toContain("防御 0／40");
   for (let step = 1; step < 4; step++) await clock.frames(MARCH.maxSegMs);
   expect(defense()).toContain("防御 40／40");
-  expect(balances()).toEqual([14000, 14946]);
+  expect(balances()).toEqual([14000, 14910]);
   expect(host.textContent).not.toContain("补给 +1000");
   // 决胜开窗与掷骰同拍，二者都先于回都摸牌。
   expect(sounds.slice(0, 2).sort()).toEqual(["diceLand", "reactionOpen"]);
@@ -1166,7 +1166,7 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
 
 it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给", async () => {
   const engine = capitalDuel(1, true);
-  setCash(engine, 1, 13946);
+  setCash(engine, 1, 13910);
   const controller = mount(engine);
   const sounds = observeSounds();
   await act(async () => {
@@ -1180,7 +1180,7 @@ it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给"
     controller.playDuelBatch(0);
   });
   expect(engine.phase).toBe("GameOver");
-  expect(find(TESTIDS.seatCash(1))?.textContent).toBe("14946");
+  expect(find(TESTIDS.seatCash(1))?.textContent).toBe("14910");
   expect(find(TESTIDS.seatCash(0))?.textContent).toBe("14000");
   await act(async () => nextFrame());
   for (let step = 0; step < 4; step++) await clock.frames(MARCH.maxSegMs);
@@ -1191,7 +1191,7 @@ it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给"
 
 it("停留在上一回合的行军明细时，末席回都后仍等决胜判词才标出胜者", async () => {
   const engine = capitalDuel(1, true);
-  setCash(engine, 1, 13946);
+  setCash(engine, 1, 13910);
   const controller = mount(engine);
   await act(async () => {
     engine.submitCommand({ type: "rollAndMove" });
@@ -1235,7 +1235,7 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
   armPhase(engine, { activeIndex: last, turnPhase: "AwaitingDecision" });
   armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
   grantProperty(engine, 0, "prop-youzhou", 1);
-  setCash(engine, 0, engine.targetNetWorth - 54);
+  setCash(engine, 0, engine.targetNetWorth - 90);
   setCash(engine, 1, engine.targetNetWorth);
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);

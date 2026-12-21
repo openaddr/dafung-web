@@ -6,10 +6,10 @@ import type { PropertyDef } from "./economy";
 
 /** 从 1 级起，分别折算地图购入价和基础补给。 */
 const CITY_INCOME_BY_LEVEL = [
-  { incomePercent: 3, supplyPercent: 100 },
-  { incomePercent: 4, supplyPercent: 120 },
-  { incomePercent: 5, supplyPercent: 140 },
-  { incomePercent: 6, supplyPercent: 160 },
+  { incomePercent: 5, supplyPercent: 100 },
+  { incomePercent: 7, supplyPercent: 120 },
+  { incomePercent: 10, supplyPercent: 140 },
+  { incomePercent: 15, supplyPercent: 160 },
 ] as const;
 
 function cityIncomeRatesOf(level: number) {

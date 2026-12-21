@@ -22,7 +22,7 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replic
 
 const MAP = loadMap(guanzhong);
 const { board, catalog } = MAP;
-const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 90 两
+const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 150 两
 const roundBonus: TriggerSkill = {
   id: "test-round-end-bonus",
   name: "轮末测试技",
@@ -66,7 +66,7 @@ const highPriceMap = loadMap({
   ...guanzhong,
   targetNetWorth: Number.MAX_VALUE,
   tiles: guanzhong.tiles.map((tile) =>
-    tile.id === contestedCity ? { ...tile, price: 4e307 } : tile,
+    tile.id === contestedCity ? { ...tile, price: 5e307 } : tile,
   ),
 });
 
@@ -80,9 +80,9 @@ it("轮末按大额购入价发放 4 级非都城的守城收益", () => {
   expect(e.gameEvents.find((event) => event.kind === "cashChanged")).toMatchObject({
     seat: 0,
     reason: "city-income",
-    delta: 2.4e306,
+    delta: 7.5e306,
   });
-  expect(e.players[0].cash).toBe(2.4e306);
+  expect(e.players[0].cash).toBe(7.5e306);
 });
 
 it("轮末现金加上守城收益超出有限范围时，到账前报告", () => {
@@ -104,8 +104,8 @@ it("轮末现金加上守城收益超出有限范围时，到账前报告", () =
 it("轮末按易主后归属及降级后等级逐城发银，最高现金并列拼点", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
-  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 3000 两，降为 2 级后领 120 两
-  grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1800 两，降为 1 级后领 54 两
+  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 3000 两，降为 2 级后领 210 两
+  grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1800 两，降为 1 级后领 90 两
   giveJinnang(e, 2, ["投石", "投石"]);
   for (const propertyId of ["prop-xiapi", "prop-youzhou"]) {
     setDefense(e, 3, propertyId, 1);
@@ -135,8 +135,8 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
 
   const target = e.targetNetWorth;
   setCash(e, 0, target);
-  setCash(e, 2, target - 60);
-  setCash(e, 3, target - 144);
+  setCash(e, 2, target - 120);
+  setCash(e, 3, target - 270);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, 2);
@@ -155,20 +155,20 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
     expect(
       readOwnedCities(queried, 3).map(({ tile, owner }) => [tile.propertyId, owner.currentIncome]),
     ).toEqual([
-      ["prop-youzhou", 54],
-      ["prop-xiapi", 120],
+      ["prop-youzhou", 90],
+      ["prop-xiapi", 210],
     ]);
     expect(queried.cities[tileIndexOfProperty(board, "prop-kuiji")]).toMatchObject({
       owner: null,
-      income: 90,
+      income: 150,
     });
   }
   expect(
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),
   ).toMatchObject([
-    { seat: 2, delta: 90 },
-    { seat: 3, delta: 120 },
-    { seat: 3, delta: 54 },
+    { seat: 2, delta: 150 },
+    { seat: 3, delta: 210 },
+    { seat: 3, delta: 90 },
   ]);
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([
     "turnEnded",
@@ -197,7 +197,7 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
     .filter((id) => e.findOwner(id) === null && e.catalog.get(id)!.tier === "县");
   expect(eligibleCities.length).toBeGreaterThanOrEqual(2);
   grantProperty(e, anchor, eligibleCities[0], 1);
-  grantProperty(e, later, eligibleCities[1], 1);
+  grantProperty(e, later, eligibleCities[1], 3);
   const cashBefore = e.players.map(({ cash }) => cash);
   for (const [seat] of e.players.entries()) giveJinnang(e, seat, []);
   setJinnangPiles(e, ["横征暴敛"], []);
@@ -207,8 +207,8 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   const replica = seatReplicaForTest(e, anchor);
   submit(e, { type: "endDecision" });
   applySeatEventsForTest(replica, e, anchor);
-  expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 64);
-  expect(e.players[later].cash).toBe(cashBefore[later] + 54);
+  expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 100);
+  expect(e.players[later].cash).toBe(cashBefore[later] + 180);
   expect(e.round).toBe(2);
   const settlement = extractBatchEvents({ board, ...replica.snapshot }, replica.snapshot.events)
     .filter((event) => event.kind === "citySettlement")
@@ -219,8 +219,8 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
     number: 1,
     complete: true,
     cash: [
-      { seat: anchor, amount: 54, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) },
-      { seat: later, amount: 54, tileIndex: tileIndexOfProperty(board, eligibleCities[1]) },
+      { seat: anchor, amount: 90, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) },
+      { seat: later, amount: 180, tileIndex: tileIndexOfProperty(board, eligibleCities[1]) },
     ],
   });
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([

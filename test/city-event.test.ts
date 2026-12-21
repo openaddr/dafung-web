@@ -85,6 +85,30 @@ describe("关中图城池落格", () => {
     expect(e.activePlayer).toBe(owner);
   });
 
+  it.each([
+    { city: "卧龙岗", level: 2, treasure: "hat", price: 100 },
+    { city: "卧龙岗", level: 3, treasure: "hat", price: 500 },
+    { city: "卧龙岗", level: 2, treasure: "edict", price: 1000 },
+    { city: "都城", level: 3, treasure: "hat", price: 100 },
+  ])(
+    "电脑城主在 $level 级 $city 出售 $treasure 时收 $price 两",
+    ({ city, level, treasure, price }) => {
+      const e = startGame();
+      const ownerSeat = 1 - e.activeIndex;
+      const tile = city === "都城" ? e.board.at(e.players[ownerSeat].capitalIndex) : wolong;
+      grantProperty(e, ownerSeat, tile.propertyId, level);
+      giveTreasure(e, ownerSeat, [TREASURES.find(({ id }) => id === treasure)!]);
+
+      march(e, tile.index - 1, 1);
+      botAct(e);
+
+      expect(e.gameEvents.find((event) => event.kind === "treasureTraded")).toMatchObject({
+        sellerSeat: ownerSeat,
+        price,
+      });
+    },
+  );
+
   it.each([1, 2])("距己都一格掷 %i 步均在该城补给一次并换席", (steps) => {
     const e = startGame();
     const mover = e.activePlayer;

@@ -381,8 +381,8 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
       damageRanking: [{ seat: 0, damage: 4 }],
       burning: null,
     });
-    expect(state.players[0].cash).toBe(30064);
-    expect(state.players[3].cash).toBe(30067);
+    expect(state.players[0].cash).toBe(30100);
+    expect(state.players[3].cash).toBe(30127);
     expect(state.winner).toBe(state.players[3].id);
   }
   expect(burnPayments(events)).toMatchObject([

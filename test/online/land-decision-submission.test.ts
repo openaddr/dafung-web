@@ -173,8 +173,8 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(bought.outcome).toBe("accepted");
     await observeNextTurn(room, players, 2, 1);
     for (const player of players) {
-      // 买地恰逢轮末，扣 1800 后收回一轮 54 两。
-      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 4754 });
+      // 买地恰逢轮末，扣 1800 后收回一轮 90 两。
+      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 4790 });
       expect(player.view.snapshot.players[0].properties).toContainEqual(
         expect.objectContaining({ propertyId: buy.propertyId, level: 1, defense: 40 }),
       );
@@ -191,7 +191,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
-    expect(buyer.view.snapshot.players[0].cash).toBe(4754);
+    expect(buyer.view.snapshot.players[0].cash).toBe(4790);
 
     await march(room, players, general, generalFrom.index, [passed.index, own.index]);
     expect(general.view.decisionOptions).toEqual({
