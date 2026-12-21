@@ -1,5 +1,5 @@
 // #1434:CLI 与产物新鲜度接缝。真实小型 Vite 项目守成功复用/输入失效/失败退出,
-// 不镜像标记内部结构。真实 tsc/Vite/中断场景约 19s,按进程类判据入慢池;
+// 不镜像标记内部结构。真实类型检查、Vite 与进程中断按进程类判据入慢池;
 // 默认池不启动打包夹具,修改本文件时由慢池 canary 定向守住。
 import { afterEach, expect, test } from "bun:test";
 import {
@@ -41,7 +41,6 @@ function fixture(): string {
   for (const dir of [
     join(CLIENT, "src"),
     join(CLIENT, "public"),
-    join(CORE, "src/engine"),
     join(CORE, "maps/boards"),
     join(CORE, "extensions"),
     "apps/server",
@@ -57,7 +56,7 @@ function fixture(): string {
   ]) {
     cpSync(join(ROOT, "scripts", script), join(root, "scripts", script));
   }
-  cpSync(join(ROOT, CORE, "src/engine"), join(root, CORE, "src/engine"), { recursive: true });
+  cpSync(join(ROOT, CORE, "src"), join(root, CORE, "src"), { recursive: true });
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({
@@ -144,7 +143,7 @@ testBuild(
     expect(fresh(root)).toBe(true);
     const second = run(root, "build:client");
     expect(second.code, second.output).toBe(0);
-    expect(second.output).toContain("tsc --noEmit");
+    expect(second.output).toContain("bun check -p apps/client/tsconfig.json");
     expect(second.output).toContain("dist 新鲜,跳过打包");
     expect(fresh(fixture())).toBe(false); // 另一个 workspace/项目不能继承这份产物。
   },
@@ -205,7 +204,8 @@ testBuild(
     const entry = readFileSync(entryPath, "utf8");
     writeFileSync(entryPath, entry + '\nconst broken: number = "wrong";');
     const typeFailure = run(root, "build:client");
-    expect(typeFailure.code, typeFailure.output).toBe(2);
+    expect(typeFailure.code, typeFailure.output).toBe(1);
+    expect(typeFailure.output).toContain("TS2322");
     writeFileSync(entryPath, entry);
     expect(fresh(root)).toBe(false); // 恢复原输入也不能让失败前的旧产物复活。
 

@@ -1,6 +1,7 @@
 // Bun 放行守门(#1438/#1439):完整入口禁筛选,选检仅接受显式 --files 精确文件。
 // 裸 bun test 仍可定向诊断,package 的 test/test:slow 才声明完整放行。
 import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
@@ -157,9 +158,12 @@ async function firstTestFailure(path: string): Promise<string> {
 
 try {
   checkDirectory("test");
+  // 默认池按文件隔离并行，文件内仍串行。专项与慢池保持原有的进程和端口时序。
+  const parallel = files.length === 0 && !process.env.DAFUNG_SLOW;
   const { code, elapsedMs, failedToStart, log } = await runLoggedCommand([
     process.execPath,
     "test",
+    ...(parallel ? [`--parallel=${Math.min(8, availableParallelism())}`] : []),
     ...files,
   ]);
   if (code !== 0) {

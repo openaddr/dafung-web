@@ -25,6 +25,8 @@
 // 继续监听——断线重连场景客户端原 URL 直连即可拿到全新上游。
 import type { ServerWebSocket } from "bun";
 
+type RelayFrame = string | Uint8Array<ArrayBuffer>;
+
 /** 帧方向:toServer = 客户端侧 → 真实服务器(上行);toClient = 反向(下行)。 */
 export type FaultDirection = "toServer" | "toClient";
 
@@ -200,7 +202,9 @@ export class FaultProxy {
     };
     this.pairs.set(clientWs, pair);
     this.stats.pairs += 1;
-    upstream.addEventListener("message", (ev) => this.forward(pair, "toClient", frameOf(ev)));
+    upstream.addEventListener("message", (ev) =>
+      this.forward(pair, "toClient", normalizeFrame(ev.data)),
+    );
     upstream.addEventListener("close", () => this.closePair(clientWs, "upstream"));
     upstream.addEventListener("error", () => this.closePair(clientWs, "upstream"));
     this.onNotice({ kind: "pair-open", connection: pair.connection });
@@ -214,7 +218,7 @@ export class FaultProxy {
   }
 
   /** 转发内核(两方向共用):序号计数 → 丢帧判定 → 入同方向转发链(串行保序)。 */
-  private forward(pair: Pair, direction: FaultDirection, frame: string | Uint8Array): void {
+  private forward(pair: Pair, direction: FaultDirection, frame: RelayFrame): void {
     const st = pair.dirs[direction];
     st.ordinal += 1;
     const everyN = this.dropEveryN[direction];
@@ -271,15 +275,10 @@ export class FaultProxy {
 // ──────────────────────────── 帧形状(哑管道只搬字节,不认语义)────────────────────────────
 /** 帧形状归一:string 原样;二进制归一 Uint8Array;其余(Blob 等)炸出——本仓协议
  *  全文本 JSON,二进制通路只是哑管道的通用能力,不应出现非预期载荷形状。 */
-function normalizeFrame(frame: unknown): string | Uint8Array {
+function normalizeFrame(frame: unknown): RelayFrame {
   if (typeof frame === "string") return frame;
-  if (frame instanceof ArrayBuffer) return new Uint8Array(frame);
-  if (frame instanceof Uint8Array) return frame;
+  if (frame instanceof ArrayBuffer || frame instanceof Uint8Array) return new Uint8Array(frame);
   throw new Error(`故障代理收到不可转发的帧形状:${String(frame)}`);
-}
-
-function frameOf(ev: MessageEvent): string | Uint8Array {
-  return normalizeFrame(ev.data);
 }
 
 function tryCloseClient(ws: ServerWebSocket<{ path: string }>): void {
