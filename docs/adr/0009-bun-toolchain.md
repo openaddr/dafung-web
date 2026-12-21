@@ -22,7 +22,9 @@ React 渲染层重构闭环后,项目仍是 npm/scripts-via-node 工具链:tsx �
 
 **为何**:Bun 内置 WS 免一个依赖且是官方推荐路径;重写风险被"room 模块零改动 + 联机双端 e2e 全绿"对冲。
 
-### 4. Playwright 锁 1.55.0 并改用系统 Edge
+### 4. Playwright 锁 1.55.0 并改用系统 Edge（已替代）
+
+2026-12-21 修订。按 [ADR-0065](0065-test-economics-browser-retirement.md) 退役常驻浏览器回归后，四个单次辅助工具已在 Bun 1.5 和 Playwright 1.66.1 配套 Chromium 上实测通过。现用仓库锁定的 Playwright 与配套浏览器，安装方法见[开发与测试](../how-to/开发与测试.md)。以下为当时决策。
 
 Bun 重解析 `^1.55.0` 时把 Playwright 拉到 1.61,引入系统性 e2e 失败(教训:**换包管理器=锁文件重开**,宽松 semver 会静默漂移大版本)。处置:锁死 `1.55.0`;浏览器改 `channel: "msedge"` 用系统 Edge,免下载自带 Chromium。
 

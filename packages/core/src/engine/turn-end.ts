@@ -3,7 +3,7 @@ import { settleCityBurning } from "./city-burning";
 import { awardCityIncome, planCityIncome } from "./city-income";
 import { expireCityShields, setCityDamageBonus } from "./defense";
 import { beginTurnJinnang } from "./jinnang-execution";
-import { openRoundSkillDraft } from "./round-skill-draft";
+import { grantRoundSkills, openRoundSkillDraft, roundSkillAnswerError } from "./round-skill-draft";
 import { declareVictory } from "./victory";
 
 export function endTurn(g: GameEngine): void {
@@ -45,7 +45,20 @@ export function endTurn(g: GameEngine): void {
   if (!openRoundSkillDraft(g)) resumeAfterRoundSkillDraft(g);
 }
 
-export function resumeAfterRoundSkillDraft(g: GameEngine): void {
+export function chooseRoundSkill(g: GameEngine, seat: number, skillId: string): string | void {
+  const reason = roundSkillAnswerError(g, seat, skillId);
+  if (reason !== null) return reason;
+  const draft = g.pendingRoundSkillDraft!;
+  const offer = draft.offers.find((entry) => entry.seat === seat)!;
+  offer.confirmedSkillId = skillId;
+  if (draft.offers.some((entry) => entry.confirmedSkillId === null)) return;
+  grantRoundSkills(g, draft.offers);
+  g.pendingRoundSkillDraft = null;
+  g.turnPhase = "EndTurn";
+  resumeAfterRoundSkillDraft(g);
+}
+
+function resumeAfterRoundSkillDraft(g: GameEngine): void {
   selectFirstRoundSeat(g);
   g.dispatchMoment("RoundStart", { subject: g.roundAnchor });
   selectFirstRoundSeat(g);

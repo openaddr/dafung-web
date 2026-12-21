@@ -24,7 +24,7 @@ export interface JinnangPublicCards {
   stage: "waiting" | "settling" | "played" | "voided" | "failed" | "restored";
 }
 
-export interface InspectionPublicCards {
+interface InspectionPublicCards {
   kind: "inspection";
   moverSeat: number;
   sourceTileIndex: number;

@@ -20,7 +20,7 @@ import { GameController } from "./controller";
 /** 单机开局配置(房间通路):与联机 createRoom/hostConfig 同构。座位表只取
  *  isBot 布点与首座(=房主真人)的预设国号——名字/起手银两不进房间通路
  *  (引擎座位名恒「座 N」;起手现金/目标线地图顶层必配,room.startGame 解析,单源 map)。 */
-export interface SoloRoomConfig {
+interface SoloRoomConfig {
   seats: SeatConfig[];
   targetNetWorth?: number;
   /** 骰子种子(?seed= 复现;缺省引擎自由掷)。 */

@@ -64,10 +64,6 @@ if (check === process.env.FAIL_ONCE && !existsSync("tmp/failed-once")) {
   writeFileSync("tmp/failed-once", check);
   process.exit(23);
 }
-if (check === "build:bundle" && process.env.BUILD_VITE_CACHE) {
-  mkdirSync("node_modules/.vite-temp", { recursive: true });
-  writeFileSync("node_modules/.vite-temp/config.mjs", "export default {};");
-}
 if (check === "build:bundle" && process.env.EXPECT_NOTE && readFileSync("docs/note.md", "utf8").trim() !== process.env.EXPECT_NOTE) process.exit(12);
 if (check === "build:bundle" && process.env.ADVANCE_BASE) {
   const base = process.env.ADVANCE_BASE;
@@ -308,7 +304,6 @@ testMerge(
 
     const env = {
       FAIL_ONCE: "test",
-      BUILD_VITE_CACHE: "1",
       WSL_INTEROP: "/run/WSL/123_interop",
       CODEX_TOOL_CALL_ID: "merge",
     };
@@ -328,9 +323,6 @@ testMerge(
     const resume = merge(root, env, [ranges]);
     expect(resume.code, resume.output).toBe(0);
     expect(resume.output).toContain("复用 check:fmt");
-    expect(readFileSync(join(root, "node_modules/.vite-temp/config.mjs"), "utf8")).toBe(
-      "export default {};",
-    );
 
     setRange(2);
     const dataOnly = merge(root, env, [ranges]);

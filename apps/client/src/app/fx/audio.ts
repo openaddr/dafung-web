@@ -2,7 +2,7 @@ import { SOUND_CLIPS, soundClipGain, soundClipUrl, type SoundEvent } from "./sou
 
 export type { SoundEvent } from "./sound-clips";
 
-export type AudioPlaybackEndReason =
+type AudioPlaybackEndReason =
   | "natural"
   | "beatFade"
   | "replaced"
@@ -53,7 +53,7 @@ type ActivePlayback = {
   release?: GainRamp & { reason: FadeReason };
 };
 
-export interface AudioPlayer {
+interface AudioPlayer {
   /** 可选的交棒时限从开播拍起算。主线程恢复后，已响的声音继续渐出。 */
   play(event: SoundEvent, endWithinMs?: number): void;
   /** 捕获当前演出。作废或静音后，延迟发声失效。 */

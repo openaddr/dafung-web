@@ -192,7 +192,7 @@
    分片 woff2 自托管:npm 包 lxgw-wenkai-webfont@1.7.0(GitHub chawyehsu/lxgw-wenkai-webfont,
    打包 MIT,字体本体 OFL-1.1)。只取正文 Regular 一档;font-weight 与分片 unicode-range
    与官方 style.css 一致。分片按需加载:仅当页面文本命中该 range 才下载对应 woff2。
-   分片集合按「本项目实际渲染文本语料」(src/**/*.ts(x) + maps/*.json + index.html)筛选,
+   分片集合按「本项目实际渲染文本语料」(客户端源码 + 地图 + index.html)筛选,
    共 59 片 ~2.8MB(≤3MB 预算);Light 未取(正文只用 Regular,预算让给覆盖度)。
    语料外新字符回退到字栈中的 KaiTi/STKaiti(同为楷体,视觉一致)。── */
 @font-face{font-family:'LXGW WenKai';font-style:normal;font-weight:400;font-display:swap;src:url('/fonts/wenkai/24.woff2') format('woff2');unicode-range:U+9a5f, U+9a62, U+9a65, U+9a69, U+9a6b, U+9a6e, U+9a75, U+9a77-9a7a, U+9a7d, U+9a80, U+9a83, U+9a85, U+9a87-9a8a, U+9a8d-9a8e, U+9a90, U+9a92-9a93, U+9a95-9a96, U+9a98-9a99, U+9a9b-9aa2, U+9aa5, U+9aa7, U+9aaf-9ab1, U+9ab5-9ab6, U+9ab9-9aba, U+9abc, U+9ac0-9ac4, U+9ac8, U+9acb-9acc, U+9ace-9acf, U+9ad1-9ad2, U+9ad9, U+9adf, U+9ae1, U+9ae3, U+9aea-9aeb, U+9aed-9aef, U+9af4, U+9af9, U+9afb, U+9b03-9b04, U+9b06, U+9b08, U+9b0d, U+9b0f-9b10, U+9b13, U+9b18, U+9b1a, U+9b1f, U+9b22-9b23, U+9b25, U+9b27-9b28, U+9b2a, U+9b2f, U+9b31-9b32, U+9b3b, U+9b43, U+9b46-9b49, U+9b4d-9b4e, U+9b51, U+9b56, U+9b58, U+9b5a, U+9b5c, U+9b5f, U+9b61-9b62, U+9b6f, U+9b77, U+9b80, U+9b88, U+9b8b, U+9b8e, U+9b91, U+9b9f-9ba0, U+9ba8, U+9baa-9bab, U+9bad-9bae, U+9bb0-9bb1, U+9bb8, U+9bc9-9bca, U+9bd3, U+9bd6, U+9bdb, U+9be8, U+9bf0-9bf1, U+9c02, U+9c10, U+9c15, U+9c24, U+9c2d, U+9c32, U+9c39

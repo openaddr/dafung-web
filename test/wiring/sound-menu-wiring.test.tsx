@@ -14,7 +14,6 @@ import { SOUND_TID } from "@app/screens/sound/testids";
 import { useGameStore } from "@app/store/gameStore";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import maps from "../../packages/core/maps/index.json";
-import pkg from "../../package.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 const mapSource: MapSource = {
@@ -29,7 +28,6 @@ let originalIndexedDb: PropertyDescriptor | undefined;
 
 beforeAll(async () => {
   ensureHappyDom();
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   ({ HomeScreen } = await import("@app/screens/home/HomeScreen"));
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });

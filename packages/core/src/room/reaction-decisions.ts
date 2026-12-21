@@ -1,6 +1,5 @@
 import type { GameEngine } from "../engine/authority";
-import { jinnangCardOf } from "../engine/jinnang";
-import { REACTION_EXPECT } from "../engine/reaction-window";
+import { jinnangCardOf, REACTION_EXPECT } from "../engine/jinnang";
 import type { ReactionDecision } from "../protocol/reaction-choices";
 
 /** 房间只给持有决策点的受询席投影可打的手牌位置。 */

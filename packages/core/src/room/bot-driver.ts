@@ -11,7 +11,8 @@ import { reactionQueriedOf } from "../engine/reaction-window";
 import { AUTOPILOT_STEP_MS } from "../engine/timings";
 import type { RoomClock, RoomBotStopReason, RoomEvent, RoomSession } from "./room";
 import { reactionTimingOf } from "./reaction-deadline";
-import { fingerprint, seatControlled } from "./seat-projection";
+import { fingerprint } from "./seat-projection";
+import { seatControlled } from "./player-submissions";
 import type { Watchdogs } from "./watchdogs";
 
 type UpdateFn = (room: RoomSession) => void;

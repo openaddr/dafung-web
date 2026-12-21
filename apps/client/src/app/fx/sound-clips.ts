@@ -1,5 +1,5 @@
 // 对局音效的素材、响度与收尾。裁剪和混制在打包前生成，播放侧直接读成品。
-export type SoundClip =
+type SoundClip =
   | {
       kind: "recording";
       file: string;

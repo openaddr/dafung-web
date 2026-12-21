@@ -1,8 +1,7 @@
 // 明确请求页面观察、截图对比或浏览器复现时的一次性辅助(ADR-0065),不接入验证门槛。
 // 比较指定 tag 与当前工作树。每个场景保留 844×390 横屏原图与上下对照图。
 // 用法:bun run visual:compare [--tag vX.Y.Z];缺省取最新 v* tag。
-// tag 侧在独立 git worktree 构建并以 :4330 预览,当前侧构建后以 :4331 预览。
-// Node 运行 Playwright,Vite preview JS API 管理静态服务;端口占用直接失败。
+// tag 侧在工作区 tmp 快照中构建并以 :4330 预览,当前侧构建后以 :4331 预览。
 //
 // 场景:主页、单机设置、对局静帧、终局。对局经 UI 开局,parkMyTurn 停靠后冻结时钟;
 // 冻结不拦同步命令链,因此须复核停靠态。终局经 armGameOver 布置暂停的客户端副本,
@@ -12,13 +11,12 @@
 // 上为 tag、下为工作树，差异由人工判读。
 // 产出:tmp/visual-compare/<tag>/NN-<场景名>.png 与控制台 sha256。
 // 退出码:0=四场景齐,3=终局造态失败,1=硬失败。
-// tag worktree(<主树>-wt-visreg)与 dist 保留供重跑;按需 git worktree remove --force 清理。
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { $ } from "bun";
 import { chromium } from "playwright";
-import { previewClient } from "../apps/client/src/vite-preview.mjs";
+import { previewClient } from "./client-preview.ts";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 
 const PORT_TRUTH = 4330;
@@ -48,198 +46,138 @@ const tagArg = (() => {
   return null;
 })();
 
-function run(cmd, args, cwd, opts = {}) {
-  // shell:true + 命令串(node 数组+shell 会报 DEP0190;本机 bun 常为无扩展名 sh shim,
-  // 不带 shell 直呼 ENOENT,cmd shell 才落到 bun.cmd);参数均为无空格字面量,拼接安全。
-  const r = spawnSync([cmd, ...args].join(" "), { cwd, stdio: "inherit", shell: true, ...opts });
-  if (r.status !== 0)
-    throw new Error(
-      `${cmd} ${args.join(" ")}(cwd=${cwd})退出码 ${r.status}${r.error ? ` err=${r.error}` : ""}`,
-    );
-}
-
-/** 定位 git 目录与主树根:主树(.git 目录)直用;jj workspace 经 .jj/repo 指针文件
- *  (内容形如 ../../dafung-web/.jj/repo)回溯主树。 */
-function findRepo() {
-  let dir = resolve(process.cwd());
-  for (;;) {
-    if (existsSync(join(dir, ".git"))) return { gitDir: join(dir, ".git"), mainRoot: dir };
-    const jjRepo = join(dir, ".jj", "repo");
-    if (existsSync(jjRepo)) {
-      // 指针内容相对 .jj/ 目录(如 ../../dafung-web/.jj/repo)→ <主树>/.jj/repo
-      const real = resolve(join(dir, ".jj"), readFileSync(jjRepo, "utf8").trim());
-      const mainRoot = dirname(dirname(real));
-      return { gitDir: join(mainRoot, ".git"), mainRoot };
-    }
-    const up = dirname(dir);
-    if (up === dir) throw new Error("visual-compare:未找到 .git 或 .jj/repo——须在仓库检出内运行");
-    dir = up;
-  }
-}
-
-function git(args, cwd) {
-  const r = spawnSync("git", args, { cwd, stdio: "pipe", shell: false, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")} 失败:\n${r.stderr}`);
-  return r.stdout.trim();
-}
-
-const repo = findRepo();
 const cwd = process.cwd();
-
-const tag =
-  tagArg ?? git(["--git-dir", repo.gitDir, "tag", "-l", "v*", "--sort=-v:refname"]).split("\n")[0];
-if (!tag) throw new Error("visual-compare:仓库无 v* tag,缺省取「最新 v*」失败——用 --tag 显式指定");
-
-// 真值侧 worktree(逃生舱通道):不存在则建,存在则对齐到 tag(脏工作区响亮失败——
-// 工具自用目录不该有别人的活)。
-const wt = `${repo.mainRoot}-wt-visreg`;
-if (!existsSync(join(wt, ".git"))) {
-  console.log(`[visual-compare] worktree 不存在,新建:${wt} @ ${tag}`);
-  git(["--git-dir", repo.gitDir, "worktree", "add", "--detach", wt, tag]);
-} else {
-  const head = git(["-C", wt, "rev-parse", "HEAD"]);
-  const want = git(["--git-dir", repo.gitDir, "rev-parse", tag]);
-  if (head !== want) {
-    console.log(`[visual-compare] worktree HEAD 对齐到 ${tag}(原 ${head.slice(0, 9)})`);
-    git(["-C", wt, "checkout", "--detach", tag]);
-  }
-}
-// bun 调用走 run(shell 通道,见 run 内注记);git 是真 .exe,另走无 shell 直呼。
-const bun = (args, dir) => run("bun", args, dir);
-
-bun(["install", "--frozen-lockfile"], wt);
-mkdirSync(join(wt, "tmp"), { recursive: true });
-
-console.log("[visual-compare] 构建真值侧(tag)…");
-bun(["run", "build"], wt);
-console.log("[visual-compare] 构建当前侧(工作树)…");
-bun(["run", "build"], cwd);
-
+const tag = tagArg ?? (await $`git tag -l 'v*' --sort=-v:refname`.text()).split("\n")[0];
+if (!/^v\d+\.\d+\.\d+(?:-android)?$/.test(tag)) throw new Error(`发版标签无效 ${tag}`);
 const outDir = join(cwd, "tmp", "visual-compare", tag);
 mkdirSync(outDir, { recursive: true });
-
-console.log(`[visual-compare] 起服:真值 :${PORT_TRUTH} / 当前 :${PORT_CURRENT}`);
-const serverTruth = await previewClient(wt, PORT_TRUTH);
-const serverCurrent = await previewClient(cwd, PORT_CURRENT);
-
-const browser = await chromium.launch({
-  ...(process.platform === "win32" && { channel: "msedge" }),
-  args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"],
-});
-
-/** 读当前 store 的全量快照。 */
-const snap = (page) => page.evaluate(() => window.__dafung.snapshot());
-const waitFxIdle = (page) =>
-  page.waitForFunction(
-    () => {
-      const fx = window.__dafung.controller()?.fx;
-      return fx == null || !fx.playing;
-    },
-    undefined,
-    { timeout: 20_000, polling: 100 },
-  );
-const fontsReady = (page) => page.evaluate(() => document.fonts.ready);
-/** 双 rAF:等布局与绘制沉降(确定性闸,非盲睡)。 */
-const twoFrames = (page) =>
-  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-async function shot(page, path) {
-  await fontsReady(page);
-  await twoFrames(page);
-  await page.screenshot({ path, animations: "disabled", scale: "css" });
-  console.log("shot ->", path);
+const wt = mkdtempSync(join(outDir, "source-"));
+try {
+  await $`git archive ${"refs/tags/" + tag} | tar -xf - -C ${wt}`;
+  await $`bun install --frozen-lockfile`.cwd(wt);
+  await $`bun run build`.cwd(wt);
+  await $`bun run build`;
+  using serverTruth = previewClient(wt, PORT_TRUTH);
+  using serverCurrent = previewClient(cwd, PORT_CURRENT);
+  await using browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  await compare(browser, serverTruth.url.href, serverCurrent.url.href);
+} finally {
+  rmSync(wt, { recursive: true });
 }
 
-const park = (s) =>
-  s.phase === "Playing" &&
-  s.activeIndex === 0 &&
-  s.decisionOwner === 0 &&
-  s.turnPhase.startsWith("Awaiting");
+async function compare(browser, truthUrl, currentUrl) {
+  /** 读当前 store 的全量快照。 */
+  const snap = (page) => page.evaluate(() => window.__dafung.snapshot());
+  const waitFxIdle = (page) =>
+    page.waitForFunction(
+      () => {
+        const fx = window.__dafung.controller()?.fx;
+        return fx == null || !fx.playing;
+      },
+      undefined,
+      { timeout: 20_000, polling: 100 },
+    );
+  const fontsReady = (page) => page.evaluate(() => document.fonts.ready);
+  /** 双 rAF:等布局与绘制沉降(确定性闸,非盲睡)。 */
+  const twoFrames = (page) =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  async function shot(page, path) {
+    await fontsReady(page);
+    await twoFrames(page);
+    await page.screenshot({ path, animations: "disabled", scale: "css" });
+    console.log("shot ->", path);
+  }
 
-/** 人类自身回合 Awaiting 停靠后冻结时钟:
- *  轮询体内代发「暂不交易/不用」两类 bot 回合询问窗,停靠即冻结后复核——冻结 gap 内被
- *  同步链推走则解冻续等下一拍。锦囊「不出」不放行(AwaitingJinnang 本身是合法停靠)。 */
-async function parkMyTurn(page, timeoutMs = 90_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (Date.now() > deadline)
-      throw new Error(`parkMyTurn:${timeoutMs}ms 内未停到人类自身回合 Awaiting 态`);
-    for (const tid of [TID.treasureSkip, TID.reactionDecline]) {
-      const el = page.getByTestId(tid);
-      if (await el.isVisible().catch(() => false)) {
-        await el.click({ timeout: 2_000 }).catch(() => {});
+  const park = (s) =>
+    s.phase === "Playing" &&
+    s.activeIndex === 0 &&
+    s.decisionOwner === 0 &&
+    s.turnPhase.startsWith("Awaiting");
+
+  /** 人类自身回合 Awaiting 停靠后冻结时钟:
+   *  轮询体内代发「暂不交易/不用」两类 bot 回合询问窗,停靠即冻结后复核——冻结 gap 内被
+   *  同步链推走则解冻续等下一拍。锦囊「不出」不放行(AwaitingJinnang 本身是合法停靠)。 */
+  async function parkMyTurn(page, timeoutMs = 90_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (Date.now() > deadline)
+        throw new Error(`parkMyTurn:${timeoutMs}ms 内未停到人类自身回合 Awaiting 态`);
+      for (const tid of [TID.treasureSkip, TID.reactionDecline]) {
+        const el = page.getByTestId(tid);
+        if (await el.isVisible()) {
+          await el.tap({ timeout: 2_000 });
+        }
       }
+      if (park(await snap(page))) {
+        await page.evaluate(() => window.__dafung.clockPause());
+        if (park(await snap(page))) return;
+        await page.evaluate(() => window.__dafung.clockResume());
+      }
+      await page.waitForTimeout(150);
     }
-    if (park(await snap(page))) {
-      await page.evaluate(() => window.__dafung.clockPause());
-      if (park(await snap(page))) return;
-      await page.evaluate(() => window.__dafung.clockResume());
-    }
-    await page.waitForTimeout(150);
   }
-}
 
-/** 一侧四场景采集,返回 { gameoverError } —— 终局屏造态失败不炸整轮(降级三场景)。 */
-async function captureSide(port, sideDir) {
-  mkdirSync(sideDir, { recursive: true });
-  const ctx = await browser.newContext({
-    ...MOBILE_CONTEXT_OPTIONS,
-    deviceScaleFactor: 2,
-    reducedMotion: "reduce", // M-9 静态口径,常驻氛围动画钉死(见头注确定性段)
-  });
-  const page = await ctx.newPage();
-  // 演出加速 + 调试桥门禁键(单源 src/app/fx/timings.ts;字面量
-  // 随 shot.mjs 注记同步)。
-  await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25"));
-  await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
-  const url = `http://localhost:${port}/`;
-
-  // ① 主页
-  await page.goto(`${url}?seed=${SEED}`);
-  await page.getByTestId(TID.homeScreen).waitFor({ timeout: 15_000 });
-  await page.waitForLoadState("networkidle");
-  await shot(page, join(sideDir, "01-home.png"));
-
-  // ② 单机设置屏
-  await page.getByTestId(TID.homeSolo).click();
-  await page.getByTestId(TID.setupScreen).waitFor({ timeout: 15_000 });
-  await page.waitForLoadState("networkidle");
-  await shot(page, join(sideDir, "02-setup.png"));
-
-  // ③ 对局静帧:UI 旅程开局(同 shot.mjs enterGame 三步)→ 停靠冻结
-  await page.getByTestId(TID.startGame).click();
-  await page.locator(".bv-tile.bv-selectable").first().waitFor({ timeout: 30_000 });
-  await page.locator(".bv-tile.bv-selectable").first().click();
-  await page.getByTestId(TID.confirmCapitalOk).waitFor({ timeout: 15_000 });
-  await page.getByTestId(TID.confirmCapitalOk).click();
-  await parkMyTurn(page);
-  await waitFxIdle(page);
-  await shot(page, join(sideDir, "03-game.png"));
-
-  // ④ 终局屏：在暂停的客户端副本种植富甲天下胜局，供截图对照。
-  let gameoverError = null;
-  try {
-    await waitFxIdle(page);
-    await page.evaluate(() => {
-      const bridge = window.__dafung;
-      bridge.plant({ kind: "armGameOver", winnerSeat: 0, reason: "TargetNetWorth" });
-      bridge.controller().sync();
+  /** 一侧四场景采集,返回 { gameoverError } —— 终局屏造态失败不炸整轮(降级三场景)。 */
+  async function captureSide(url, sideDir) {
+    mkdirSync(sideDir, { recursive: true });
+    const ctx = await browser.newContext({
+      ...MOBILE_CONTEXT_OPTIONS,
+      deviceScaleFactor: 2,
+      reducedMotion: "reduce", // M-9 静态口径,常驻氛围动画钉死(见头注确定性段)
     });
-    await page.getByTestId(TID.victoryScreen).waitFor({ timeout: 15_000 });
-    await waitFxIdle(page);
-    await shot(page, join(sideDir, "04-gameover.png"));
-  } catch (e) {
-    gameoverError = String(e).slice(0, 500);
-  }
-  await ctx.close();
-  return { gameoverError };
-}
+    const page = await ctx.newPage();
+    // 演出加速 + 调试桥门禁键(单源 src/app/fx/timings.ts;字面量
+    // 随 shot.mjs 注记同步)。
+    await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25"));
+    await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
 
-/** 在移动视口中滚读两个画面。图片路径相对 outDir。 */
-async function compose(sceneName, truthRel, currentRel, outPng) {
-  const htmlPath = join(outDir, "_compose.html");
-  writeFileSync(
-    htmlPath,
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+    // ① 主页
+    await page.goto(`${url}?seed=${SEED}`);
+    await page.getByTestId(TID.homeScreen).waitFor({ timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
+    await shot(page, join(sideDir, "01-home.png"));
+
+    // ② 单机设置屏
+    await page.getByTestId(TID.homeSolo).tap();
+    await page.getByTestId(TID.setupScreen).waitFor({ timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
+    await shot(page, join(sideDir, "02-setup.png"));
+
+    // ③ 对局静帧:UI 旅程开局(同 shot.mjs enterGame 三步)→ 停靠冻结
+    await page.getByTestId(TID.startGame).tap();
+    await page.locator(".bv-tile.bv-selectable").first().waitFor({ timeout: 30_000 });
+    await page.locator(".bv-tile.bv-selectable").first().tap();
+    await page.getByTestId(TID.confirmCapitalOk).waitFor({ timeout: 15_000 });
+    await page.getByTestId(TID.confirmCapitalOk).tap();
+    await parkMyTurn(page);
+    await waitFxIdle(page);
+    await shot(page, join(sideDir, "03-game.png"));
+
+    // ④ 终局屏：在暂停的客户端副本种植富甲天下胜局，供截图对照。
+    let gameoverError = null;
+    try {
+      await waitFxIdle(page);
+      await page.evaluate(() => {
+        const bridge = window.__dafung;
+        bridge.plant({ kind: "armGameOver", winnerSeat: 0, reason: "TargetNetWorth" });
+        bridge.controller().sync();
+      });
+      await page.getByTestId(TID.victoryScreen).waitFor({ timeout: 15_000 });
+      await waitFxIdle(page);
+      await shot(page, join(sideDir, "04-gameover.png"));
+    } catch (e) {
+      gameoverError = String(e).slice(0, 500);
+    }
+    await ctx.close();
+    return { gameoverError };
+  }
+
+  /** 在移动视口中滚读两个画面。图片路径相对 outDir。 */
+  async function compose(sceneName, truthRel, currentRel, outPng) {
+    const htmlPath = join(outDir, "_compose.html");
+    writeFileSync(
+      htmlPath,
+      `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   body { margin:0; background:#1c1a17; color:#e8dfcf; font:16px/1.4 system-ui,sans-serif; }
@@ -259,23 +197,22 @@ async function compose(sceneName, truthRel, currentRel, outPng) {
   <img width="${VIEWPORT.width}" height="${VIEWPORT.height}" src="./${currentRel}" alt="当前版画面">
 </figure>
 </body>`,
-  );
-  const ctx = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
-  const page = await ctx.newPage();
-  await page.goto(`file:///${htmlPath.replace(/\\/g, "/")}`);
-  await page.waitForFunction(() =>
-    [...document.images].every((i) => i.complete && i.naturalWidth > 0),
-  );
-  await page.screenshot({ path: outPng, fullPage: true, animations: "disabled", scale: "css" });
-  await ctx.close();
-  rmSync(htmlPath);
-}
+    );
+    const ctx = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
+    const page = await ctx.newPage();
+    await page.goto(`file:///${htmlPath.replace(/\\/g, "/")}`);
+    await page.waitForFunction(() =>
+      [...document.images].every((i) => i.complete && i.naturalWidth > 0),
+    );
+    await page.screenshot({ path: outPng, fullPage: true, animations: "disabled", scale: "css" });
+    await ctx.close();
+    rmSync(htmlPath);
+  }
 
-try {
   console.log(`[visual-compare] 采集真值侧(${tag})…`);
-  const truth = await captureSide(PORT_TRUTH, join(outDir, "side-truth"));
+  const truth = await captureSide(truthUrl, join(outDir, "side-truth"));
   console.log("[visual-compare] 采集当前侧(工作树)…");
-  const current = await captureSide(PORT_CURRENT, join(outDir, "side-current"));
+  const current = await captureSide(currentUrl, join(outDir, "side-current"));
 
   const scenes = [
     ["01-home", "主页"],
@@ -284,7 +221,7 @@ try {
     ["04-gameover", "终局屏（客户端副本种植）"],
   ];
   const report = [];
-  let degraded = truth.gameoverError != null || current.gameoverError != null;
+  const degraded = truth.gameoverError != null || current.gameoverError != null;
   for (const [id, label] of scenes) {
     if (id === "04-gameover" && degraded) continue;
     const outPng = join(outDir, `${id}.png`);
@@ -307,8 +244,4 @@ try {
   } else {
     console.log(`\n[visual-compare] 完成:四场景移动端对照图已落盘 ${outDir}`);
   }
-} finally {
-  await browser.close();
-  await serverTruth.close();
-  await serverCurrent.close();
 }

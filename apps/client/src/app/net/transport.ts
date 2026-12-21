@@ -20,7 +20,7 @@ export interface SeatTransport {
 }
 
 /** 内存连接的宿主侧，按到达顺序转交上行与断开事件。 */
-export interface MemoryHostEnd extends SeatEndpoint {
+interface MemoryHostEnd extends SeatEndpoint {
   readonly seat: number;
   send(data: string, kind?: SeatMessageKind, accepted?: () => void): void;
   /** 客户端上行消息(原始字符串,到达序 = 发送序)。 */

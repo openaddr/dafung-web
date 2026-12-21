@@ -17,7 +17,7 @@ interface BuildReceipt {
   output: string;
 }
 
-export type DistFreshness =
+type DistFreshness =
   | { fresh: true; reason: ""; receipt: BuildReceipt }
   | { fresh: false; reason: string };
 
@@ -40,14 +40,13 @@ function fingerprint(paths: string[]): string {
 
 /** 客户端源码包含 Tailwind 的扫描范围，公共包包含打包取用的地图和扩展。 */
 export function distInputFingerprint(): string {
-  const envFiles = readdirSync(".").filter((name) => /^\.env(?:\.|$)/.test(name));
-  const files = fingerprint([
+  return fingerprint([
     join(CLIENT_DIR, "src"),
     join(CLIENT_DIR, "public"),
-    join(CLIENT_DIR, "index.html"),
     join(CLIENT_DIR, "package.json"),
     join(CLIENT_DIR, "tsconfig.json"),
-    join(CLIENT_DIR, "vite.config.ts"),
+    "scripts/bundle-client.ts",
+    "bunfig.toml",
     join(CORE_DIR, "src"),
     join(CORE_DIR, "maps"),
     join(CORE_DIR, "extensions"),
@@ -58,12 +57,7 @@ export function distInputFingerprint(): string {
     "package.json",
     "bun.lock",
     "tsconfig.json",
-    ...envFiles,
   ]);
-  const environment = Object.entries(process.env)
-    .filter(([name]) => name.startsWith("VITE_") || name === "NODE_ENV")
-    .sort(([a], [b]) => a.localeCompare(b));
-  return createHash("sha256").update(files).update(JSON.stringify(environment)).digest("hex");
 }
 
 /** 存疑即明确判旧;调用方负责日志与重建,不静默使用旧产物。 */

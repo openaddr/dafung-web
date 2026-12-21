@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import type { MapEntry, MapSource } from "@dafung/core/engine/map-source";
 
-export interface MapCatalog {
+interface MapCatalog {
   /** 清单(null=加载中);空数组是正常业务态(空清单直陈)。 */
   entries: MapEntry[] | null;
   /** 拉取失败消息(消费面显式呈现,配 reload 重试)。 */

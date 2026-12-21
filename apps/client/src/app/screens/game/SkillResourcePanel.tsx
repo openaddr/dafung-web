@@ -171,8 +171,8 @@ export function SkillResourcePanel({
                   };
                   return (
                     <SkillCardButton
-                      {...card}
                       key={skill.id}
+                      {...card}
                       className="skill-resource-card"
                       data-ready={offer?.select !== undefined}
                       data-testid={TESTIDS.skillCard(skill.id)}

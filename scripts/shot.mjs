@@ -10,7 +10,7 @@
 //   await s.shot("tmp/ui-shots/x/full.png");                     // 整页
 //   await s.shot("tmp/ui-shots/x/scroll.png", '[data-testid="scroll-jinnang"]'); // 元素级
 //   await s.close();
-// 跑法:先 `flock tmp/build.lock bun run build`(preview 服务 dist),再 `node tmp/<场景>.mjs`。
+// 跑法:先 `flock tmp/build.lock bun run build`(preview 服务 dist),再 `bun tmp/<场景>.mjs`。
 // 干净静帧配方(2026-10-24 实锤:单 clockPause 冻不住在途演出,行军落格照样触发
 // 购地卷轴糊进截图;#700 托管钮退役后 autopilot-button 通道失效,2026-10-27 注):
 // 页面内清场(等 fx 排空→actIfCan 清决策→循环收敛;settleForTap 原判词出自
@@ -27,7 +27,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { chromium } from "playwright";
-import { previewClient } from "../apps/client/src/vite-preview.mjs";
+import { previewClient } from "./client-preview.ts";
 import { MOBILE_CONTEXT_OPTIONS, requireMobileViewport } from "./mobile-context.ts";
 
 export async function openShotSession({
@@ -38,63 +38,62 @@ export async function openShotSession({
   waitScroll = null,
 } = {}) {
   requireMobileViewport(viewport);
-  // 起服走 vite JS API(preview 在本进程内跑,close() 随调用收干净——旧
-  // spawn(bun x vite) 通道杀 wrapper 留 node 孤儿占口,三代会话受害
-  // (#510/#583 实测击杀、2026-10-18 retro 立项根治);strictPort 口被占当场炸。
-  //   node tmp/<场景>.mjs
-  const server = await previewClient(process.cwd(), port);
-  const url = `http://localhost:${port}/`;
+  const server = previewClient(process.cwd(), port);
+  const url = server.url.href;
+  let browser;
+  try {
+    browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+    const ctx = await browser.newContext({
+      ...MOBILE_CONTEXT_OPTIONS,
+      viewport,
+      deviceScaleFactor,
+    });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => console.log("[pageerror]", String(e).slice(0, 300)));
+    await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25")); // 演出加速,同 e2e
+    // 调试桥门禁键(单源 src/app/fx/timings.ts E2E_DEBUG_BRIDGE_KEY;字面量随其注记同步):
+    // preview 服务的是生产构建,无此键 window.__dafung 不注册,plant/seedSolo 依赖的钩子全哑。
+    await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
 
-  const browser = await chromium.launch({
-    // Windows 走系统 Edge 通道(免下载自带浏览器),沿用系统 Edge 通道;
-    // 其他平台回退 playwright 自带 chromium。
-    ...(process.platform === "win32" && { channel: "msedge" }),
-    args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"],
-  });
-  const ctx = await browser.newContext({ ...MOBILE_CONTEXT_OPTIONS, viewport, deviceScaleFactor });
-  const page = await ctx.newPage();
-  page.on("pageerror", (e) => console.log("[pageerror]", String(e).slice(0, 300)));
-  await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25")); // 演出加速,同 e2e
-  // 调试桥门禁键(单源 src/app/fx/timings.ts E2E_DEBUG_BRIDGE_KEY;.mjs 无法 import TS,字面量随其注记同步):
-  // preview 服务的是生产构建,无此键 window.__dafung 不注册,plant/seedSolo 依赖的钩子全哑。
-  await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
-
-  return {
-    page,
-    /** 整页或元素级截图(path 目录自动建;locator 给 CSS 选择器串)。 */
-    async shot(path, locator = null) {
-      requireMobileViewport(page.viewportSize());
-      mkdirSync(dirname(path), { recursive: true });
-      if (locator) await page.locator(locator).screenshot({ path, scale: "css" });
-      else await page.screenshot({ path, scale: "css" });
-      console.log("shot ->", path);
-    },
-    /** 走到对局中:选都确认落定(可再等首个决策卷轴)。 */
-    async enterGame(seed = 49) {
-      await page.goto(seed != null ? `${url}?seed=${seed}` : url);
-      await page.getByTestId("home-screen").waitFor();
-      await page.getByTestId("home-solo").click();
-      await page.getByTestId("start-game").click();
-      await page.locator(".bv-tile.bv-selectable").first().waitFor({ timeout: 30000 });
-      await page.locator(".bv-tile.bv-selectable").first().click();
-      await page.getByTestId("confirm-capital-ok").waitFor({ timeout: 15000 });
-      await page.getByTestId("confirm-capital-ok").click();
-      if (waitScroll) await page.getByTestId(waitScroll).waitFor({ timeout: 15000 });
-      await page.evaluate(() => document.fonts.ready);
-    },
-    /** 种植件改局(同步灌回 UI,#1303 起唯一改局通路):op=可序列化种植指令
-     *  (族 kind+参数,联合单源 src/core/planter.ts,判词单源=各族头注;桥 plant
-     *  转发到与单测同一份实现)。缺能力=补 kind,不手写引擎直写脚本。 */
-    async plant(op) {
-      await page.evaluate((o) => {
-        const d = window.__dafung;
-        d.plant(o);
-        d.controller().sync();
-      }, op);
-    },
-    async close() {
-      await browser.close();
-      await server.close();
-    },
-  };
+    return {
+      page,
+      /** 整页或元素级截图(path 目录自动建;locator 给 CSS 选择器串)。 */
+      async shot(path, locator = null) {
+        requireMobileViewport(page.viewportSize());
+        mkdirSync(dirname(path), { recursive: true });
+        if (locator) await page.locator(locator).screenshot({ path, scale: "css" });
+        else await page.screenshot({ path, scale: "css" });
+        console.log("shot ->", path);
+      },
+      /** 走到对局中:选都确认落定(可再等首个决策卷轴)。 */
+      async enterGame(seed = 49) {
+        await page.goto(seed != null ? `${url}?seed=${seed}` : url);
+        await page.getByTestId("home-screen").waitFor();
+        await page.getByTestId("home-solo").tap();
+        await page.getByTestId("start-game").tap();
+        await page.locator(".bv-tile.bv-selectable").first().waitFor({ timeout: 30000 });
+        await page.locator(".bv-tile.bv-selectable").first().tap();
+        await page.getByTestId("confirm-capital-ok").waitFor({ timeout: 15000 });
+        await page.getByTestId("confirm-capital-ok").tap();
+        if (waitScroll) await page.getByTestId(waitScroll).waitFor({ timeout: 15000 });
+        await page.evaluate(() => document.fonts.ready);
+      },
+      /** 种植件改局(同步灌回 UI,#1303 起唯一改局通路):op=可序列化种植指令
+       *  (族 kind+参数,联合单源 src/core/planter.ts,判词单源=各族头注;桥 plant
+       *  转发到与单测同一份实现)。缺能力=补 kind,不手写引擎直写脚本。 */
+      async plant(op) {
+        await page.evaluate((o) => {
+          const d = window.__dafung;
+          d.plant(o);
+          d.controller().sync();
+        }, op);
+      },
+      async close() {
+        await Promise.all([browser.close(), server.stop(true)]);
+      },
+    };
+  } catch (error) {
+    await Promise.all([browser?.close(), server.stop(true)]);
+    throw error;
+  }
 }

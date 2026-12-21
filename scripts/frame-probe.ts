@@ -3,43 +3,17 @@
 // 干什么:自动开一局真机档(844×390 DPR3)单机托管对局,吃游戏内置帧诊采样器
 // (frameDiag.ts,GameScreen 挂载即采),到点经 window.__dafung.frameDiag() 读数,
 // 按判读表输出薄弱点报告,不进门禁;栅格侧仍以真机 JSON 为准。
-// 用法:node scripts/frame-probe.ts   (bun 跑 playwright 有超时前科,恒 node 直跑 TS)
+// 用法:bun run probe:frames
 //   FRAME_PROBE_MS     采样窗(默认 20000;GameScreen 挂载起采,含开局前奏)
 //   FRAME_PROBE_SEED   对局种子(默认 7,固定种子便于改码前后 A/B)
 //   FRAME_PROBE_PORT   preview 端口(默认 4330,撞车换口)
-import { spawn, spawnSync } from "node:child_process";
 import { chromium } from "playwright";
-import { distFreshness } from "./dist-freshness.ts";
+import { previewCurrent } from "./client-preview";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 
 const MS = Number(process.env.FRAME_PROBE_MS ?? 20000);
 const SEED = process.env.FRAME_PROBE_SEED ?? "7";
 const PORT = Number(process.env.FRAME_PROBE_PORT ?? 4330);
-const URL = `http://localhost:${PORT}/?seed=${SEED}`;
-const win = process.platform === "win32";
-const sh = (cmd: string, args: string[]) => spawn(cmd, args, { shell: win, stdio: "inherit" });
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function waitServer(url: string, timeoutMs = 30000): Promise<void> {
-  const t0 = Date.now();
-  for (;;) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      /* 未就绪,继续轮询 */
-    }
-    if (Date.now() - t0 > timeoutMs) throw new Error(`preview 服务器 ${timeoutMs}ms 未就绪`);
-    await sleep(300);
-  }
-}
-
-function killTree(pid: number): void {
-  if (win) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
-  else spawnSync("kill", ["-TERM", "--", "-" + String(pid)], { stdio: "ignore" });
-}
-
 // ── 报告排版助手 ──
 interface Ctx {
   marching: number;
@@ -58,30 +32,10 @@ const ctxStr = (c: Ctx): string => {
 const bar = (n: number, w = 34): string =>
   "█".repeat(Math.min(w, Math.round((n / 200) * w))) || "·";
 
-const server = sh("bun", [
-  "run",
-  "--bun",
-  "vite",
-  "preview",
-  "--port",
-  String(PORT),
-  "--strictPort",
-]);
-let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
 try {
-  // 段 1:dist 新鲜即跳(#986 同款判新,存疑必 build)
-  const fresh = distFreshness();
-  if (!fresh.fresh) {
-    console.log(`[probe] dist 陈旧(${fresh.reason}),build…`);
-    const build = spawnSync("bun", ["run", "build"], { shell: win, stdio: "inherit" });
-    if (build.error) throw build.error;
-    if (build.status !== 0)
-      throw new Error(`build 失败(exit ${build.status},signal ${build.signal})`);
-  }
-  await waitServer(URL);
-
-  // 段 2:真机档开一局托管对局(autopilot 前置=无人值守,diag spec 同款)
-  browser = await chromium.launch({ channel: "msedge" });
+  using server = previewCurrent(PORT);
+  const URL = `${server.url.href}?seed=${SEED}`;
+  await using browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
   const ctx = await browser.newContext({
     ...MOBILE_CONTEXT_OPTIONS,
     deviceScaleFactor: 3,
@@ -91,25 +45,23 @@ try {
   });
   const page = await ctx.newPage();
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.getByTestId("home-solo").click({ timeout: 15000 });
-  await page.getByTestId("start-game").click({ timeout: 15000 });
-  await page.locator(".bv-tile.bv-selectable").nth(0).click({ timeout: 20000 });
-  await page.getByTestId("confirm-capital-ok").click({ timeout: 15000 });
+  await page.getByTestId("home-solo").tap({ timeout: 15000 });
+  await page.getByTestId("start-game").tap({ timeout: 15000 });
+  await page.locator(".bv-tile.bv-selectable").nth(0).tap({ timeout: 20000 });
+  await page.getByTestId("confirm-capital-ok").tap({ timeout: 15000 });
   const pass = page.getByTestId("actionbar-pass");
-  if (await pass.isVisible().catch(() => false))
-    await pass.click({ timeout: 5000 }).catch(() => {});
+  if (await pass.isVisible()) await pass.tap({ timeout: 5000 });
   // 开托管(#1097 通路:设置弹层「托管」开关;设置钮 DOM 直派防遮罩吞点击,
   // diag spec 同款前置)
   await page.getByTestId("settings-button").dispatchEvent("click");
   const sw = page.getByTestId("settings-autopilot");
   await sw.waitFor({ timeout: 5000 });
-  await sw.click();
-  await page.keyboard.press("Escape");
+  await sw.tap();
+  await page.getByTestId("settings-dialog").getByRole("button", { name: "关闭" }).tap();
 
   // 段 3:采样窗(帧诊自 GameScreen 挂载起采,窗口 5s 一档)
   console.log(`[probe] 采样 ${MS}ms(种子 ${SEED},托管无人值守)…`);
-  await page.waitForTimeout(2000);
-  await page.waitForTimeout(MS);
+  await page.waitForTimeout(MS + 2000);
   // scripts 侧无 debug.d.ts 全局面:桥形状本地最小声明(与 src/app/debug.d.ts 同形)
   const dump = (await page.evaluate(() => {
     const bridge = (
@@ -172,7 +124,4 @@ try {
 } catch (err) {
   console.error("[FAIL]", err instanceof Error ? err.message.split("\n")[0] : String(err));
   process.exitCode = 1;
-} finally {
-  await browser?.close().catch(() => {});
-  killTree(server.pid!);
 }

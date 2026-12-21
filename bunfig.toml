@@ -1,3 +1,6 @@
 # Bun 测试统一住 test/,不启动真实浏览器。
 [test]
 root = "test"
+
+[serve.static]
+plugins = ["bun-plugin-tailwind", "./scripts/dev-assets.ts"]

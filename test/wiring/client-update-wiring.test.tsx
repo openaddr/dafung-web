@@ -4,14 +4,12 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { HOME_TID } from "@app/screens/home/testids";
-import { version } from "../../package.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 let ClientUpdate: (typeof import("@app/screens/home/ClientUpdate"))["ClientUpdate"];
 
 beforeAll(async () => {
   ensureHappyDom();
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = version;
   ({ ClientUpdate } = await import("@app/screens/home/ClientUpdate"));
 });
 afterAll(releaseHappyDom);

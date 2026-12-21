@@ -15,7 +15,7 @@ import { PHASE_CHOICES } from "@dafung/core/engine/choices";
 import { BroadcastStatus } from "./BroadcastLine";
 import { TESTIDS } from "./testids";
 
-export interface WaitingBarProps {
+interface WaitingBarProps {
   /** 当前对局快照(读 phase/turnPhase/decisionOwner/players)。 */
   snapshot: GameSnapshot;
   /** 此刻本地玩家能否操作(false = 本地在等别人)。 */

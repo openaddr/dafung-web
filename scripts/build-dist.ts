@@ -48,7 +48,7 @@ if (freshness.fresh) {
   console.log("[build] dist 新鲜,跳过打包");
 } else {
   console.log(`[build] ${freshness.reason},执行打包…`);
-  await run("客户端打包", ["run", "--bun", "vite", "build", CLIENT_DIR]);
+  await run("客户端打包", ["scripts/bundle-client.ts"]);
   completeDistBuild(inputs, null);
 }
 reportCommandResult(

@@ -41,8 +41,8 @@ export function SkillCandidateCards({
       <div className="skill-candidate-cards">
         {cards.map((card) => (
           <SkillCardButton
-            {...card}
             key={card.skill.id}
+            {...card}
             data-testid={TESTIDS.skillCard(card.skill.id)}
             className="skill-candidate-card"
             aria-pressed={card.skill.id === selectedSkillId}

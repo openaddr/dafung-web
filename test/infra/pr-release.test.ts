@@ -39,7 +39,6 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
         JSON.stringify({
           buildRoot: join(temp, "build"),
           bun: process.execPath,
-          nodeDir: bin,
           cargoDir: bin,
           javaHome: bin,
           androidHome: bin,

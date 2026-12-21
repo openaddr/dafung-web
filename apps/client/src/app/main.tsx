@@ -34,8 +34,6 @@ async function prepareViewport() {
 }
 
 async function prepareHomeFonts() {
-  const link = document.querySelector<HTMLLinkElement>("#font-faces")!;
-  if (!link.sheet) throw new Error("无法加载离线字体声明");
   // 只请求首页题字和操作用字命中的分片，避免整条字族栈都进入启动队列。
   const style = getComputedStyle(document.documentElement);
   async function load(token: string, text: string) {

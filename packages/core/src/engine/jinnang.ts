@@ -1,4 +1,5 @@
 // 锦囊目录与牌库构建。牌面和效果共用数值。
+import type { ReactionView } from "./reaction-window";
 import { SKILL_CANDIDATE_LIMIT } from "./constants";
 
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
@@ -69,6 +70,13 @@ const CITY_MEND_DEFENSE = 9;
 const CITY_MEND_RANGE = 2;
 const REINFORCE_DEFENSE = 3;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
+
+/** 各窗允许的锦囊效果，供引擎应答校验和座位选牌共用。 */
+export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]> = {
+  jinnang: "counter",
+  march: "ambush",
+  pindian: "pindianBonus",
+};
 const PINDIAN_BONUS = 1;
 
 /** 在库锦囊，按 copies 展开。 */

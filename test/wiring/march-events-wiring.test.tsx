@@ -27,7 +27,6 @@ import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
@@ -66,7 +65,6 @@ beforeAll(async () => {
     configurable: true,
     get: () => 390,
   });
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   ({ GameScreen } = await import("@app/screens/game/GameScreen"));
   ({ setController } = await import("@app/controllers/registry"));
   ({ LocalController } = await import("@app/controllers/local"));

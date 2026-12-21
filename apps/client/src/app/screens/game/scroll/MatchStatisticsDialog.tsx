@@ -198,8 +198,8 @@ export function MatchStatisticsDialog({
           <div className="match-statistics-seats" role="group" aria-label="切换玩家">
             {players.map((player, index) => (
               <Button
-                {...touch}
                 key={player.id}
+                {...touch}
                 className="match-statistics-choice"
                 data-testid={T.statisticsChooseSeat(index)}
                 aria-pressed={seat === index}
@@ -219,10 +219,10 @@ export function MatchStatisticsDialog({
           <Tabs.List className="match-statistics-categories" aria-label="统计维度">
             {categories.map(([id, entry]) => (
               <Tabs.Tab
+                key={id}
                 {...touch}
                 className="match-statistics-choice"
                 value={id}
-                key={id}
                 data-testid={T.statisticsCategory(id)}
               >
                 {entry.label}

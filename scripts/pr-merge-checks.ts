@@ -21,11 +21,11 @@ const rules: Array<[RegExp, string[]]> = [
   [/^test\/goldens\/bench-ranges\.json$/, ["check:sim-bench"]],
   [/^test\/goldens\/(?!bench-ranges\.json$).+\.json$/, ["check:goldens"]],
   [
-    /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/src-tauri\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|knip\.json|components\.json)$)/,
+    /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/src-tauri\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.fallowrc\.json|components\.json)$)/,
     [],
   ],
   [/^scripts\/.+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
-  [/^scripts\/sim-options\.ts$/, []],
+  [/^scripts\/(?:client-preview|dev-assets|sim-options)\.ts$/, []],
   [/^scripts\/headless-(?:lobby|player)\.ts$/, ["test:protocol"]],
   [
     /^scripts\/mcp-(?:player(?:-http|-tools)?|test-room|test-rooms|seat-(?:client|decision|wait))\.ts$/,
@@ -75,10 +75,10 @@ const rules: Array<[RegExp, string[]]> = [
     /^(?:apps\/client\/src\/app\/components\/board\/|packages\/core\/src\/engine\/(?:geometry|theme)\.ts$)|\.css$/,
     ["check:board"],
   ],
-  [/^apps\/client\/(?:src\/|public\/|index\.html$)/, []],
+  [/^apps\/client\/(?:src\/|public\/)/, []],
   [/^AGENTS\.md$/, ["check:agents-budget"]],
   [
-    /^(?:scripts\/(?:build-dist|dist-freshness|packaged-maps)\.ts$|apps\/client\/vite\.config\.[cm]?[jt]s$)/,
+    /^(?:scripts\/(?:build-dist|bundle-client|dist-freshness|packaged-maps)\.ts$|bunfig\.toml$)/,
     ["test:build"],
   ],
   [/^scripts\/(?:bun-release|test-lock|test-source-scan)\.ts$/, ["test:release-guard"]],

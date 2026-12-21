@@ -4,11 +4,10 @@
 // 用法:bun run probe:cost [--seed 1101] [--runs 1] [--json]
 // --json 附加完整逐次数据;COST_PROBE_PORT 可覆盖 preview 端口。
 import { basename } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
 import { chromium } from "playwright";
 import type { BrowserContext, Page } from "playwright";
 import { staticPreviewPort } from "./dev-ports.ts";
-import { distFreshness } from "./dist-freshness.ts";
+import { previewCurrent } from "./client-preview";
 import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
 
 // ── 参数面 ──
@@ -24,43 +23,18 @@ if (!Number.isInteger(RUNS) || RUNS < 1)
   throw new Error(`--runs 须为 ≥1 整数,收到:${process.argv.join(" ")}`);
 const PORT =
   Number(process.env.COST_PROBE_PORT) || staticPreviewPort(`${basename(process.cwd())}-cost-probe`);
-const URL = `http://localhost:${PORT}/`;
-const win = process.platform === "win32";
-// win 侧使用 shell:true 启动 bun(frame-probe.ts 同款)——
-// node spawn 无 shell 解析不到 PATH 上的 bun(ENOENT 实测);代价是 DEP0190 一行
-// 弃用警告,认了(杀树走 taskkill /T,壳 pid 照样全灭)。
-const sh = (cmd: string, args: string[]) => spawn(cmd, args, { shell: win, stdio: "inherit" });
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function waitServer(url: string, timeoutMs = 30000): Promise<void> {
-  const t0 = Date.now();
-  for (;;) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      /* 未就绪,继续轮询 */
-    }
-    if (Date.now() - t0 > timeoutMs)
-      throw new Error(`preview 服务器 ${timeoutMs}ms 未就绪(端口 ${PORT})`);
-    await sleep(300);
-  }
-}
-
-function killTree(pid: number): void {
-  if (win) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
-  else spawnSync("kill", ["-TERM", "--", "-" + String(pid)], { stdio: "ignore" });
-}
-
 /** 工具级看门狗:段级等待自带超时,evaluate 类无内建——挂死取数器是最坏结局,
  *  到点响亮报错(Ctrl+C 之外的兜住方式),不吞不改。 */
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return Promise.race([
-    p,
-    sleep(ms).then(() => {
-      throw new Error(`${label} 超过 ${ms}ms 未完成(疑似挂死,现场另取证)`);
-    }),
-  ]);
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} 超过 ${ms}ms 未完成`)), ms);
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    clearTimeout(timer!);
+  }
 }
 
 // ── waitMyRollDone/waitSettled(react-helpers.ts 同逻辑,本地复刻)──
@@ -72,7 +46,7 @@ async function waitMyRollDone(page: Page, timeoutMs = 30000): Promise<number> {
   const t0 = Date.now();
   for (;;) {
     const jp = page.getByTestId(TID_PASS);
-    if (await jp.isVisible().catch(() => false)) await jp.click({ timeout: 5000 }).catch(() => {});
+    if (await jp.isVisible()) await jp.tap({ timeout: 5000 });
     const s = (await page.evaluate(() => (window as any).__dafung.snapshot())) as {
       phase: string;
       decisionOwner: number;
@@ -85,7 +59,7 @@ async function waitMyRollDone(page: Page, timeoutMs = 30000): Promise<number> {
     if (done) return Date.now() - t0;
     if (Date.now() - t0 > timeoutMs)
       throw new Error(`waitMyRollDone ${timeoutMs}ms 未走完(phase=${s.phase}/${s.turnPhase})`);
-    await sleep(200);
+    await Bun.sleep(200);
   }
 }
 
@@ -202,8 +176,8 @@ async function measureOnce(
         .map((m) => ({ name: m.name, ms: Math.round(m.duration * 10) / 10 })),
     )) as MeasureRow[];
 
-    // 浏览器侧只取原始字节(evaluate 回调是序列化后执行的,Node 侧助手够不着),
-    // KB 换算回 Node 做。
+    // 浏览器侧只取原始字节(evaluate 回调是序列化后执行的,脚本侧助手够不着),
+    // KB 换算回脚本 做。
     const rawResources = (await page.evaluate(() =>
       performance.getEntriesByType("resource").map((e) => {
         const r = e as PerformanceResourceTiming;
@@ -232,7 +206,7 @@ async function measureOnce(
       resources,
     };
   } finally {
-    await ctx.close().catch(() => {});
+    await ctx.close();
   }
 }
 
@@ -289,30 +263,10 @@ const aggregateResources = (runs: RunResult[]): ResourceAgg[] => {
 
 const kb = (b: number) => Math.round(b / 102.4) / 10;
 
-let server: ReturnType<typeof sh> | null = null;
-let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+using server = previewCurrent(PORT);
+const URL = server.url.href;
 try {
-  // 段 1:dist 新鲜即跳(frame-probe 同款判新;陈旧 dist 量出来的是旧世界的成本)。
-  // 先 build 后起服——vite preview 对空 dist 直接退,起早了白起。
-  const fresh = distFreshness();
-  if (!fresh.fresh) {
-    console.log(`[probe] dist 陈旧(${fresh.reason}),build…`);
-    const build = spawnSync("bun", ["run", "build"], { shell: win, stdio: "inherit" });
-    if (build.error) throw build.error;
-    if (build.status !== 0)
-      throw new Error(`build 失败(exit ${build.status},signal ${build.signal})`);
-  }
-  server = sh("bun", ["run", "--bun", "vite", "preview", "--port", String(PORT), "--strictPort"]);
-  await waitServer(URL);
-
-  // 段 2:N 遍冷 context 测量。桥键 = 生产构建双门禁(timings.ts E2E_DEBUG_BRIDGE_KEY
-  // 单源字面);种局走 seedSolo 快路径,seed 经
-  // evaluate 参数传入。
-  browser = await chromium.launch({
-    ...(win && { channel: "msedge" }),
-    headless: true,
-    args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"],
-  });
+  await using browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
   const runs: RunResult[] = [];
   for (let i = 1; i <= RUNS; i++) {
     const r = await measureOnce(browser, i);
@@ -400,7 +354,4 @@ try {
 } catch (err) {
   console.error("[FAIL]", err instanceof Error ? err.message.split("\n")[0] : String(err));
   process.exitCode = 1;
-} finally {
-  await browser?.close().catch(() => {});
-  if (server?.pid != null) killTree(server.pid);
 }

@@ -14,7 +14,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
@@ -29,7 +28,6 @@ beforeAll(() => {
   ensureHappyDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
 });
 
 afterAll(async () => {

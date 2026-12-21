@@ -3,10 +3,10 @@
 import type { MovePath } from "./board";
 import type { GameEngine } from "./authority";
 import { botReactionDecision } from "./bot";
-import { jinnangCardOf, type JinnangEffect } from "./jinnang";
+import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
 import { emitGameEvent } from "./game-events";
 import { REACTION_WINDOW_MS } from "./constants";
-import { settlePindian, type Pindian, type PindianPreview } from "./pindian";
+import type { Pindian, PindianPreview } from "./pindian";
 
 // ── 响应窗类型(#281,ADR-0017;#326 types.ts 解散,ADR-0019 类型随域走)────────
 export interface JinnangCounterView {
@@ -183,13 +183,6 @@ export interface PendingReaction {
 
 // ──────────────────────────── 响应窗(#281,ADR-0017)────────────────────────────
 
-/** 各窗允许的锦囊效果，供引擎应答校验和座位选牌共用。 */
-export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]> = {
-  jinnang: "counter",
-  march: "ambush",
-  pindian: "pindianBonus",
-};
-
 /** 只询问此牌针对的、仍在场并持有识破的其他玩家。 */
 export function counterResponders(
   g: GameEngine,
@@ -315,7 +308,7 @@ function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAns
     g.pendingReaction = null; // 续结算可在同一转移中开下一窗。
     for (const play of spentCards) consumeReactionCard(g, play);
     if (pr.payload.kind === "pindian") {
-      settlePindian(g, pr.payload.pindian, spentCards);
+      g.settlePindian(pr.payload.pindian, spentCards);
     } else {
       resolveReactionWindow(g, pr, spentCards[0]);
     }

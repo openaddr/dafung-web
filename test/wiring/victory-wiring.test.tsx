@@ -45,7 +45,6 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import pkg from "../../package.json";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { grantIncomeCity, unownedRoute } from "../city-route";
 import { androidBack } from "./android-back";
@@ -77,7 +76,7 @@ beforeAll(async () => {
   dom = (window as unknown as HappyDomWindow).happyDOM;
   // 给根相对资源一个有效基址，happy-dom 禁用图像下载，只核对实际资源路径。
   dom.setURL("https://dafung.test");
-  // 给无排版的 happy-dom 提供棋盘挂载尺寸，版本取 Vite 注入同源值。
+  // 给无排版的 happy-dom 提供棋盘挂载尺寸。
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     get: () => 844,
     configurable: true,
@@ -88,7 +87,6 @@ beforeAll(async () => {
   });
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
-  (globalThis as Record<string, unknown>).__APP_VERSION__ = pkg.version;
   ({ GameScreen } = await import("@app/screens/game/GameScreen"));
   ({ getController, setController } = await import("@app/controllers/registry"));
   const { GameController } = await import("@app/controllers/controller");
