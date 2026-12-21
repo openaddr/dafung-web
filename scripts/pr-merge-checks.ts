@@ -56,11 +56,11 @@ const rules: Array<[RegExp, string[]]> = [
     ["check:core"],
   ],
   [
-    /^(?:packages\/core\/src\/engine\/(?!timings\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|state-digest|test-corpus|engine-helpers)\.ts$)/,
+    /^(?:packages\/core\/src\/engine\/(?!timings\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|state-digest|test-corpus|engine-helpers|check-goldens|sim-aot)\.ts$)/,
     ["check:goldens"],
   ],
   [
-    /^(?:packages\/core\/src\/engine\/(?!(?:theme|geometry|timings|planter|testing|game-events|event-tiers|guohao|model|snapshot|extension-contract)\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|engine-helpers|sim-bench)\.ts$)/,
+    /^(?:packages\/core\/src\/engine\/(?!(?:theme|geometry|timings|planter|testing|game-events|event-tiers|guohao|model|snapshot|extension-contract)\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|engine-helpers|sim-bench|sim-aot)\.ts$)/,
     ["check:sim-bench"],
   ],
   [

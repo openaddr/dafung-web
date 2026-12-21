@@ -40,6 +40,7 @@
     "check:map-docs": "bun scripts/check-map-docs.ts",
     "test": "bun scripts/test-lock.ts --entry test bun scripts/bun-release.ts",
     "test:slow": "DAFUNG_SLOW=1 bun scripts/test-lock.ts --entry test:slow bun scripts/bun-release.ts",
+    "test:whole-game": "DAFUNG_SLOW=1 bun scripts/bun-release.ts --files test/whole-game/headless-whole-game.test.ts",
     "mcp:player": "bun scripts/mcp-player.ts",
     "mcp:player:http": "bun scripts/mcp-player-http.ts",
     "serve": "bun apps/server/src/server.ts",

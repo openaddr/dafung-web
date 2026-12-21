@@ -30,6 +30,7 @@ import { resolve } from "node:path";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import { netWorth } from "@dafung/core/engine/networth";
 import { runWholeGame } from "./whole-game";
+import { runSimulationAot } from "./sim-aot";
 import { CORPUS_MAPS, botSeats } from "./test-corpus";
 
 // 固定席位档复跑历史性能与平衡基线。
@@ -51,6 +52,8 @@ const verbose = argv.includes("--verbose");
 const mode = argv.filter((arg) => arg !== "--verbose");
 if (argv.length - mode.length > 1 || mode.length > 1 || (mode.length === 1 && mode[0] !== "update"))
   throw new Error(`用法:bun scripts/sim-bench.ts [update] [--verbose](收到:${argv.join(" ")})`);
+
+runSimulationAot();
 
 interface RangeEntry {
   /** 局长中位数历史区间 [lo, hi](轮,整数)。 */
