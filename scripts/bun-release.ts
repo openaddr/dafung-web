@@ -147,10 +147,15 @@ try {
   for (const source of testSources(process.cwd(), "test", /\bonly\b/)) checkFocus(source);
   // 默认池按文件隔离并行，文件内仍串行。专项与慢池保持原有的进程和端口时序。
   const parallel = files.length === 0 && !process.env.DAFUNG_SLOW;
+  const wholeGame =
+    process.env.DAFUNG_SLOW &&
+    files.length === 1 &&
+    files[0] === "test/whole-game/headless-whole-game.test.ts";
   const { code, elapsedMs, failedToStart, log } = await runLoggedCommand([
     process.execPath,
     "test",
     ...(parallel ? [`--parallel=${Math.min(8, availableParallelism())}`] : []),
+    ...(wholeGame ? ["--aot"] : []),
     ...files,
   ]);
   if (code !== 0) {

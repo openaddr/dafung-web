@@ -24,10 +24,8 @@ import { driveToEnd, wholeGameConfig } from "./whole-game";
 import { netWorth } from "@dafung/core/engine/networth";
 import { formatMoney } from "@dafung/core/engine/money";
 import { autoSetup, createEngine } from "./engine-helpers";
+import { runSimulationAot } from "./sim-aot";
 import { parseBatchOptions } from "./sim-options";
-
-// 扩展包装载(#412,与 cli.ts/server.ts 同口径):坏包当场炸;空目录 = 合法零包。
-await loadExtensionPackages(resolve(process.env.EXTENSIONS_DIR ?? "./packages/core/extensions"));
 
 const {
   gameCount: N,
@@ -39,6 +37,13 @@ const {
   seats,
   verbose,
 } = parseBatchOptions(process.argv.slice(2));
+
+// 编译约需 1.5 秒。默认批量或按局数、席数、地图格数估算的大批次才值得编译。
+if (N >= 50 || N * seats.length * map.board.count >= 1_000)
+  runSimulationAot("--aot-allow-code-from-disk");
+
+// 只在实际跑局的进程装载一次扩展包，坏包当场报错。
+await loadExtensionPackages(resolve(process.env.EXTENSIONS_DIR ?? "./packages/core/extensions"));
 
 /** 回合上限，按全桌回合编号。触顶时报未终局。 */
 const TURN_CAP = 3000;

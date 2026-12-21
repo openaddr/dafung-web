@@ -28,7 +28,10 @@ import type { SeatConfig } from "@dafung/core/engine/authority";
 import { canonicalize } from "./state-digest";
 import type { TurnDigest } from "./state-digest";
 import { runWholeGame } from "./whole-game";
+import { runSimulationAot } from "./sim-aot";
 import { CORPUS_MAPS, GOLDEN_SEEDS, botSeats } from "./test-corpus";
+
+runSimulationAot();
 
 const GOLDENS_DIR = resolve(import.meta.dir, "../test/goldens");
 const LEDGER_FORMAT = 1;
