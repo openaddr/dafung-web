@@ -207,7 +207,7 @@ export function installDebugHooks(): void {
     },
     // 落后即校准诊断只读快照(ADR-0029;实体见 fx/catchup.ts)。
     fxCatchup: () => ({ ...catchupCounters }),
-    // scripts/frame-probe.ts 经此读取活动帧诊/lastDump;只读,不启停采样(ADR-0047)。
+    // scripts/browser/frame-probe.ts 经此读取活动帧诊/lastDump;只读,不启停采样(ADR-0047)。
     frameDiag: () => collectFrameDiag(),
   };
 }

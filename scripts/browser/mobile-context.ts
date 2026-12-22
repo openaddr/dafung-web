@@ -1,11 +1,5 @@
 import type { BrowserContextOptions } from "playwright-core";
-
-export const MOBILE_VIEWPORTS = {
-  standard: { width: 844, height: 390 },
-  compact: { width: 667, height: 375 },
-  wide: { width: 932, height: 430 },
-  portraitPrompt: { width: 390, height: 844 },
-} as const;
+import { MOBILE_VIEWPORTS } from "../mobile-viewports";
 
 /** 用户明确要求的单次截图/排查工具默认环境(DESIGN §4.7)。 */
 export const MOBILE_CONTEXT_OPTIONS = {

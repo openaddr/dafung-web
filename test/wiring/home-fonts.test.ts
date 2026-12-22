@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { MOBILE_VIEWPORTS } from "../../scripts/mobile-context";
+import { MOBILE_VIEWPORTS } from "../../scripts/mobile-viewports";
 
 test("启动入口首次应用屏幕样式时，题字、按钮、正文和城名的离线字族已经登记", async () => {
   const url = "http://tauri.localhost";

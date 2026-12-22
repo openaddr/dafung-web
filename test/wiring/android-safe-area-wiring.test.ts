@@ -1,7 +1,7 @@
 // 验证 Android 窗口读数到 CSS 的投影和重测请求。系统实际遮挡和触区在 APK 核对。
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { installAndroidSafeArea } from "@app/android-safe-area";
-import { MOBILE_VIEWPORTS } from "../../scripts/mobile-context";
+import { MOBILE_VIEWPORTS } from "../../scripts/mobile-viewports";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 beforeEach(ensureHappyDom);

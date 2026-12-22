@@ -5,7 +5,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { readFileSync } from "node:fs";
-import { MOBILE_VIEWPORTS } from "../../scripts/mobile-context";
+import { MOBILE_VIEWPORTS } from "../../scripts/mobile-viewports";
 
 const fxStyles = readFileSync(
   new URL("../../apps/client/src/app/fx/fx.css", import.meta.url),

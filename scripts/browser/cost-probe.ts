@@ -5,11 +5,10 @@
 // --json 附加完整逐次数据;COST_PROBE_PORT 可覆盖 preview 端口。
 import { MAP_PREF_KEY } from "@app/screens/setup/setup-defaults";
 import { basename } from "node:path";
-import { chromium } from "playwright-core";
-import type { BrowserContext, Page } from "playwright-core";
-import { staticPreviewPort } from "./dev-ports.ts";
-import { previewCurrent } from "./client-preview";
-import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { staticPreviewPort } from "../dev-ports";
+import { previewCurrent } from "../client-preview";
+import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context";
 
 // ── 参数面 ──
 let SEED = 1101;
@@ -48,11 +47,7 @@ async function waitMyRollDone(page: Page, timeoutMs = 30000): Promise<number> {
   for (;;) {
     const jp = page.getByTestId(TID_PASS);
     if (await jp.isVisible()) await jp.tap({ timeout: 5000 });
-    const s = (await page.evaluate(() => (window as any).__dafung.snapshot())) as {
-      phase: string;
-      decisionOwner: number;
-      turnPhase: string;
-    };
+    const s = await page.evaluate(() => window.__dafung!.snapshot()!);
     const done =
       s.phase === "GameOver" ||
       (s.phase === "Playing" &&
@@ -69,7 +64,7 @@ async function waitSettled(page: Page, timeoutMs = 30000): Promise<number> {
   const t0 = Date.now();
   await page.waitForFunction(
     async () => {
-      const read = () => JSON.stringify((window as any).__dafung.snapshot());
+      const read = () => JSON.stringify(window.__dafung!.snapshot());
       const a = read();
       await new Promise((r) => setTimeout(r, 300));
       return a === read();
@@ -81,9 +76,7 @@ async function waitSettled(page: Page, timeoutMs = 30000): Promise<number> {
 }
 
 /** 每次测量新建冷 context 并注入调试设置。 */
-async function newColdContext(
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
-): Promise<BrowserContext> {
+async function newColdContext(browser: Browser): Promise<BrowserContext> {
   const ctx = await browser.newContext({
     ...MOBILE_CONTEXT_OPTIONS,
     deviceScaleFactor: 3,
@@ -120,22 +113,19 @@ interface RunResult {
   resources: ResourceRow[];
 }
 
-async function measureOnce(
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
-  run: number,
-): Promise<RunResult> {
+async function measureOnce(browser: Browser, run: number): Promise<RunResult> {
   const ctx = await newColdContext(browser);
   try {
     const page = await ctx.newPage();
 
     const mountT0 = performance.now();
     await page.goto(URL, { waitUntil: "load", timeout: 30000 });
-    await page.waitForFunction(() => (window as any).__dafung != null, undefined, {
+    await page.waitForFunction(() => window.__dafung != null, undefined, {
       polling: 25,
       timeout: 30000,
     });
     const mountMs = Math.round(performance.now() - mountT0);
-    const nav = (await page.evaluate(() => {
+    const nav = await page.evaluate(() => {
       const n = performance.getEntriesByType("navigation")[0] as
         | PerformanceNavigationTiming
         | undefined;
@@ -144,13 +134,13 @@ async function measureOnce(
         htmlFetch: Math.round(n.responseEnd - n.requestStart),
         dcl: Math.round(n.domContentLoadedEventEnd),
       };
-    })) as { htmlFetch: number; dcl: number } | null;
+    });
 
     const seedSoloMs = Math.round(
       await withTimeout(
         page.evaluate(async (seed) => {
           const t0 = performance.now();
-          await (window as any).__dafung.seedSolo({ seed });
+          await window.__dafung!.seedSolo({ seed });
           return performance.now() - t0;
         }, SEED),
         60000,
@@ -170,16 +160,16 @@ async function measureOnce(
     });
 
     // 亚段打点回读(df.* 前缀;实体见 debug-bridge.ts seedSolo / map-sources.ts)。
-    const measures = (await page.evaluate(() =>
+    const measures = await page.evaluate(() =>
       performance
         .getEntriesByType("measure")
         .filter((m) => m.name.startsWith("df."))
         .map((m) => ({ name: m.name, ms: Math.round(m.duration * 10) / 10 })),
-    )) as MeasureRow[];
+    );
 
     // 浏览器侧只取原始字节(evaluate 回调是序列化后执行的,脚本侧助手够不着),
     // KB 换算回脚本 做。
-    const rawResources = (await page.evaluate(() =>
+    const rawResources = await page.evaluate(() =>
       performance.getEntriesByType("resource").map((e) => {
         const r = e as PerformanceResourceTiming;
         return {
@@ -189,7 +179,7 @@ async function measureOnce(
           ms: Math.round(r.duration),
         };
       }),
-    )) as { name: string; transfer: number; decoded: number; ms: number }[];
+    );
     const resources: ResourceRow[] = rawResources.map((r) => ({
       name: r.name,
       transferKB: kb(r.transfer),

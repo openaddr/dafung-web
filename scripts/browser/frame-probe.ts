@@ -7,22 +7,16 @@
 //   FRAME_PROBE_MS     采样窗(默认 20000;GameScreen 挂载起采,含开局前奏)
 //   FRAME_PROBE_SEED   对局种子(默认 7,固定种子便于改码前后 A/B)
 //   FRAME_PROBE_PORT   preview 端口(默认 4330,撞车换口)
+import type { FrameDiagDump } from "@app/frameDiag";
 import { chromium } from "playwright-core";
-import { previewCurrent } from "./client-preview";
-import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
+import { previewCurrent } from "../client-preview";
+import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context";
 
 const MS = Number(process.env.FRAME_PROBE_MS ?? 20000);
 const SEED = process.env.FRAME_PROBE_SEED ?? "7";
 const PORT = Number(process.env.FRAME_PROBE_PORT ?? 4330);
 // ── 报告排版助手 ──
-interface Ctx {
-  marching: number;
-  coinRains: number;
-  seals: number;
-  cashFlies: number;
-  jinnangLines: number;
-  pulses: number;
-}
+type Ctx = FrameDiagDump["windows"][number]["ctx"];
 const ctxStr = (c: Ctx): string => {
   const on = Object.entries(c)
     .filter(([, v]) => v > 0)
@@ -62,15 +56,7 @@ try {
   // 段 3:采样窗(帧诊自 GameScreen 挂载起采,窗口 5s 一档)
   console.log(`[probe] 采样 ${MS}ms(种子 ${SEED},托管无人值守)…`);
   await page.waitForTimeout(MS + 2000);
-  // scripts 侧无 debug.d.ts 全局面:桥形状本地最小声明(与 src/app/debug.d.ts 同形)
-  const dump = (await page.evaluate(() => {
-    const bridge = (
-      window as unknown as {
-        __dafung?: { frameDiag?: () => unknown };
-      }
-    ).__dafung;
-    return bridge?.frameDiag?.() ?? null;
-  })) as import("../apps/client/src/app/frameDiag.ts").FrameDiagDump | null;
+  const dump = await page.evaluate(() => window.__dafung!.frameDiag());
   if (dump == null) throw new Error("frameDiag 桥无读数(桥键未生效或采样器未挂)");
 
   // 段 4:判读表报告
