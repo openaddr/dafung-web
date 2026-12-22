@@ -93,14 +93,8 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
             {Theme.cityTierNames[property.tier]} · {ownership}
           </p>
           <dl>
-            <div>
-              <dt>建城费</dt>
-              <dd>{property.buildCost}</dd>
-            </div>
-            <div>
-              <dt>购入价</dt>
-              <dd>{property.purchasePrice}</dd>
-            </div>
+            <dt>城价</dt>
+            <dd>{property.purchasePrice}</dd>
           </dl>
         </section>
         <table aria-label={`${tile.name}各级城防、交易与收入，金额单位为两`}>

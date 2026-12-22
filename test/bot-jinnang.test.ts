@@ -282,7 +282,7 @@ describe("锦囊 bot 策略(#148)", () => {
     e.activePlayer.jinnangHand = ["军情密探", "随机应变"];
     e.activePlayer.jinnangHandCount = 2;
     expect(jinnangIntent(e, "军情密探").use).toBe(true); // 手牌 2
-    // 钉死并列:现金最高者不随选都建城费(都城候选池扩容后座位间差值漂移)漂移
+    // 固定并列最高现金，避免各席选都后余银不同影响结果。
     e.players[1].cash = 1000;
     e.players[2].cash = 1000;
     expect(jinnangIntent(e, "军情密探").targets![0]).toBe(1); // 并列取座位序小

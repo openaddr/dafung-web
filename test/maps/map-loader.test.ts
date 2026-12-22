@@ -8,7 +8,7 @@ describe("地图加载器(合法)", () => {
     expect(m.board.count).toBe(m.tiles.length);
     expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
     expect(m.startingCash).toBe(5000);
-    expect(m.catalog.get("prop-changan")?.purchasePrice).toBe(4800); // ADR-0041 回调:长安=名城 48 档
+    expect(m.catalog.get("prop-changan")?.purchasePrice).toBe(2800);
     expect(m.catalog.get("prop-changan")?.tier).toBe("名"); // ADR-0042:tier 显式注入 PropertyDef
   });
 
@@ -102,11 +102,6 @@ describe("地图校验(非法应抛可读错误)", () => {
     const d = base();
     delete d.tiles[0].price;
     expect(() => loadMap(d)).toThrow(/price/);
-  });
-  it("城缺 buildCost(建城费必配,不再默认 0)", () => {
-    const d = base();
-    delete d.tiles[0].buildCost;
-    expect(() => loadMap(d)).toThrow(/buildCost/);
   });
   it("城缺 group(区域分组必配,不再默认 z)", () => {
     const d = base();

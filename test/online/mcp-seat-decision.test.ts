@@ -323,7 +323,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 87, target: 3_900 },
+      hostConfig: { seed: 87, target: 3_100 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();

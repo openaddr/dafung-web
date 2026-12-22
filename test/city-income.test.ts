@@ -22,7 +22,7 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replic
 
 const MAP = loadMap(guanzhong);
 const { board, catalog } = MAP;
-const contestedCity = "prop-wujun"; // 吴郡 3000 两，轮末收入 150 两
+const contestedCity = "prop-wujun"; // 吴郡 2300 两，轮末收入 115 两
 const roundBonus: TriggerSkill = {
   id: "test-round-end-bonus",
   name: "轮末测试技",
@@ -104,7 +104,7 @@ it("轮末现金加上守城收益超出有限范围时，到账前报告", () =
 it("轮末按易主后归属及降级后等级逐城发银，最高现金并列拼点", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
-  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 3000 两，降为 2 级后领 210 两
+  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 2300 两，降为 2 级后领 161 两
   grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1800 两，降为 1 级后领 90 两
   giveJinnang(e, 2, ["投石", "投石"]);
   for (const propertyId of ["prop-xiapi", "prop-youzhou"]) {
@@ -135,8 +135,8 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
 
   const target = e.targetNetWorth;
   setCash(e, 0, target);
-  setCash(e, 2, target - 120);
-  setCash(e, 3, target - 270);
+  setCash(e, 2, target - 85);
+  setCash(e, 3, target - 221);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, 2);
@@ -156,18 +156,18 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
       readOwnedCities(queried, 3).map(({ tile, owner }) => [tile.propertyId, owner.currentIncome]),
     ).toEqual([
       ["prop-youzhou", 90],
-      ["prop-xiapi", 210],
+      ["prop-xiapi", 161],
     ]);
     expect(queried.cities[tileIndexOfProperty(board, "prop-kuiji")]).toMatchObject({
       owner: null,
-      income: 150,
+      income: 115,
     });
   }
   expect(
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),
   ).toMatchObject([
-    { seat: 2, delta: 150 },
-    { seat: 3, delta: 210 },
+    { seat: 2, delta: 115 },
+    { seat: 3, delta: 161 },
     { seat: 3, delta: 90 },
   ]);
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([

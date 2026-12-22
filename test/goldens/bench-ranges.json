@@ -15,18 +15,18 @@
     "format": 1
   },
   "zhongyuan#4": {
-    "medianRounds": [14, 23],
+    "medianRounds": [14, 24],
     "bankruptRate": [0, 0],
     "format": 1
   },
   "yanzhou#2": {
-    "medianRounds": [18, 30],
+    "medianRounds": [19, 31],
     "bankruptRate": [0, 0],
     "format": 1
   },
   "yanzhou#4": {
-    "medianRounds": [17, 28],
-    "bankruptRate": [0.02, 0.03],
+    "medianRounds": [17, 29],
+    "bankruptRate": [0, 0],
     "format": 1
   }
 }

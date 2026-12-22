@@ -544,9 +544,9 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
   grantIncomeCity(engine, 0, "县");
   grantIncomeCity(engine, 1, "郡");
-  // 县城和郡城分别到账 90、150 两，到账后方三家并列。
+  // 县城和郡城分别到账 90、115 两，到账后方三家并列。
   setCash(engine, 0, engine.targetNetWorth - 90);
-  setCash(engine, 1, engine.targetNetWorth - 150);
+  setCash(engine, 1, engine.targetNetWorth - 115);
   pinDice(engine, "duel", [5, 4, 5, 6, 6, 6, 6, 2, 5]);
   const controller = mount(engine);
   const sounds = observeSounds();

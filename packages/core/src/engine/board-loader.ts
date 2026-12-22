@@ -33,8 +33,7 @@ export interface MapTile {
   /** 城池档位(县/郡/奇/名,单字中文,ADR-0034 四档城制;ADR-0042 决策 3 数据面显式化):
    *  城池格必配,loadMap 白名单校验;两字显示名见 Theme.cityTierNames。 */
   tier: CityTier;
-  price: number; // 购价(两):有限非负数,免费城显式写 0
-  buildCost: number; // 建城费(两):有限非负数
+  price: number; // 选都和购地的城价(两):有限非负数,免费城显式写 0
   /** 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，按 1..maxLevel 顺序。 */
   valueByLevel?: number[];
   /** 坐地起价加价值(per-level,两):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */
@@ -164,9 +163,6 @@ export function loadMap(data: unknown): LoadedMap {
     if (!Number.isFinite(t.price) || t.price < 0) {
       fail(`第 ${i + 1} 城 price 必配且须为有限非负数(免费城显式写 0)`);
     }
-    if (!Number.isFinite(t.buildCost) || t.buildCost < 0) {
-      fail(`第 ${i + 1} 城 buildCost 必配且须为有限非负数`);
-    }
     if (!t.group) {
       fail(`第 ${i + 1} 城 group 必配(区域分组字母,Theme.groupNames a–h)`);
     }
@@ -182,7 +178,6 @@ export function loadMap(data: unknown): LoadedMap {
       purchasePrice: t.price,
       maxLevel,
       valueByLevel: values,
-      buildCost: t.buildCost,
       resupply,
       tradeAdd: t.tradeAdd,
       tradeMult: t.tradeMult,

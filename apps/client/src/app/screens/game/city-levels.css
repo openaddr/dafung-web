@@ -90,9 +90,6 @@
   margin: 5px 8% 0;
   padding-block-start: 3px;
   border-top: 1px solid var(--hairline);
-}
-
-.city-levels-city dl div {
   display: flex;
   justify-content: space-between;
   gap: 4px;
@@ -176,6 +173,8 @@
   }
 
   .city-levels-city dl {
+    align-self: center;
+    padding: 0;
     margin: 0 0 0 auto;
     border: none;
   }

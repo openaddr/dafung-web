@@ -92,7 +92,7 @@ export function CityQuickLook({
       </header>
       <dl className="city-quick-facts">
         <div>
-          <dt>购入价</dt>
+          <dt>城价</dt>
           <dd>{formatMoney(property.purchasePrice)}</dd>
         </div>
         <div>
@@ -100,16 +100,10 @@ export function CityQuickLook({
           <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
         </div>
         {owner === null ? (
-          <>
-            <div>
-              <dt>建城费</dt>
-              <dd>{formatMoney(property.buildCost)}</dd>
-            </div>
-            <div>
-              <dt>初始防御</dt>
-              <dd>{fullDefenseOf(INITIAL_CITY_LEVEL)}</dd>
-            </div>
-          </>
+          <div className="city-quick-initial-defense">
+            <dt>初始防御</dt>
+            <dd>{fullDefenseOf(INITIAL_CITY_LEVEL)}</dd>
+          </div>
         ) : (
           <>
             <div>

@@ -11,7 +11,7 @@ import { MAP } from "../../scripts/engine-helpers";
 
 it("认证内存房只接收本席有效候选，两席共同观察扣款，恢复后原提交只结算一次", async () => {
   const dir = mkdtempSync(join(tmpdir(), "dafung-capital-"));
-  const map = { ...MAP, startingCash: 1000 };
+  const map = { ...MAP, startingCash: 1800 };
   const persistence = new FileRoomPersistence(dir);
   const makeRegistry = () =>
     new RoomRegistry(persistence, undefined, undefined, {
@@ -68,7 +68,7 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
       const tile = MAP.board.at(candidate.tileIndex);
       expect(candidate).toMatchObject({
         propertyId: tile.propertyId,
-        cost: MAP.catalog.get(tile.propertyId)!.buildCost,
+        cost: MAP.catalog.get(tile.propertyId)!.purchasePrice,
         available: true,
       });
       const request: PlayerSubmission = {
@@ -90,7 +90,7 @@ it("认证内存房只接收本席有效候选，两席共同观察扣款，恢�
         const unavailable = actor.decisionOptions.options.find((option) => !option.available)!;
         expect(unavailable).toMatchObject({
           reasonCode: "insufficientFunds",
-          reason: "建城费不足",
+          reason: "银两不足",
         });
         expect(
           await submit(seat, {

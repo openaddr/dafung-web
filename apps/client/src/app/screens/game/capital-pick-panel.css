@@ -25,7 +25,6 @@
 
 .capital-pick-order,
 .capital-candidates,
-.capital-pick-costs,
 .capital-pick-controls {
   flex: none;
 }
@@ -170,86 +169,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.capital-pick-preview {
-  display: flex;
-  flex-direction: column;
+.capital-pick-costs {
+  display: grid;
+  align-content: safe center;
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
+  margin: 0;
+  line-height: 1.2;
 }
 
-.capital-pick-costs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  padding-block: 5px;
-  border-block-end: 1px solid var(--color-gold-wash);
-  text-align: center;
-  line-height: 1.15;
+.capital-pick-costs > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: clamp(6px, 4cqi, 12px) 6%;
 }
 
 .capital-pick-costs > div + div {
-  border-inline-start: 1px solid var(--hairline);
+  border-block-start: 1px solid var(--hairline);
 }
 
 .capital-pick-costs dt {
   color: var(--color-paper-dim);
-  font-size: clamp(12px, 5.5cqi, 14px);
+  font-size: clamp(14px, 6.5cqi, 17px);
 }
 
 .capital-pick-costs dd {
-  margin: 1px 0 0;
-  font-size: clamp(15px, 7cqi, 18px);
+  margin: 0;
+  font-size: clamp(17px, 8cqi, 21px);
   font-variant-numeric: tabular-nums;
-}
-
-/* 正常只滚表身。字号放大到放不下两行时，金额随预览上移，操作仍在底部。 */
-.capital-pick-body {
-  flex: 1;
-  min-block-size: 3.5em;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.capital-pick-body table {
-  width: 100%;
-  height: 100%;
-  border-collapse: collapse;
-  text-align: center;
-  font-size: clamp(13px, 6.4cqi, 16px);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-
-.capital-pick-body :is(th, td) {
-  padding: 2px 0;
-  white-space: nowrap;
-  font-weight: 400;
-}
-
-.capital-pick-body th {
-  color: var(--color-paper-dim);
-}
-
-.capital-pick-body thead {
-  position: sticky;
-  inset-block-start: 0;
-  background: var(--color-panel);
-  box-shadow: 0 1px var(--color-gold-wash);
-  font-size: clamp(12px, 5.5cqi, 13px);
-}
-
-.capital-pick-body tbody tr + tr {
-  border-block-start: 1px solid var(--hairline);
-}
-
-.capital-pick-body tbody tr:first-child {
-  background: color-mix(in srgb, var(--color-gold) 10%, transparent);
-}
-
-.capital-pick-body tbody tr:first-child > *,
-.capital-pick-body td:nth-child(3) {
-  color: var(--color-gold-bright);
+  overflow-wrap: anywhere;
 }
 
 .capital-pick-controls {
@@ -301,26 +253,28 @@
   }
 
   .capital-pick-costs {
-    padding-block: 1px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    text-align: center;
     line-height: 1.1;
   }
 
-  .capital-pick-costs dd {
-    font-size: 15px;
+  .capital-pick-costs > div {
+    display: block;
+    padding: 2px 0;
   }
 
-  .capital-pick-costs dt,
-  .capital-pick-body thead {
+  .capital-pick-costs > div + div {
+    border-block-start: none;
+    border-inline-start: 1px solid var(--hairline);
+  }
+
+  .capital-pick-costs dt {
     font-size: 12px;
   }
 
-  .capital-pick-body table {
-    font-size: 13px;
-    line-height: 1.1;
-  }
-
-  .capital-pick-body :is(th, td) {
-    padding-block: 1px;
+  .capital-pick-costs dd {
+    margin-block-start: 1px;
+    font-size: 15px;
   }
 
   .capital-pick-controls {
@@ -366,22 +320,6 @@
     word-spacing: -0.15em;
   }
 
-  .capital-pick-body thead th {
-    white-space: normal;
-    text-wrap: balance;
-  }
-
-  /* 防御只需两字宽，余宽按数据分配。名城加成可在倍率和加额之间折行。 */
-  .capital-pick-body thead th:nth-child(2) {
-    width: 2.2em;
-  }
-
-  .capital-pick-body td:nth-child(3) {
-    padding-inline: 2px;
-    white-space: normal;
-    word-break: keep-all;
-  }
-
   .capital-pick-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -393,7 +331,7 @@
 }
 
 /* 171px 净高扣题头与底部操作，正文仅余 77px。候选与金额在前，
-   座次和等级表接在其后，整段只滚一次。 */
+   座次接在其后，整段只滚一次。 */
 @container match-panel (height < 215px) {
   .capital-pick-opening {
     display: flex;
@@ -409,25 +347,14 @@
     order: -2;
   }
 
-  .capital-pick-preview {
-    display: contents;
-  }
-
   .capital-pick-costs {
     order: -1;
   }
 
   .capital-pick-hint,
-  .capital-pick-body {
+  .capital-pick-costs {
     flex: none;
     min-block-size: auto;
     overflow: visible;
-  }
-}
-
-/* 窄栏放大字号后，四行表头会占满滚动区。 */
-@container match-panel (width < 215px) and (height < 215px) {
-  .capital-pick-body thead {
-    position: static;
   }
 }

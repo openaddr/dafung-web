@@ -76,12 +76,12 @@ describe("开局三段式", () => {
     expect(e.players.every((p) => p.capitalIndex >= 0)).toBe(true);
   });
 
-  it("选都扣建城费,玩家站在自己都城", () => {
+  it("选都扣城价,玩家站在自己都城", () => {
     const e = makeEngine(1);
     finishSetup(e);
     for (const p of e.players) {
       const def = e.catalog.get(e.board.at(p.capitalIndex).propertyId)!;
-      expect(p.cash).toBe(10000 - def.buildCost); // 经济 v2 起手 10000
+      expect(p.cash).toBe(10000 - def.purchasePrice); // 经济 v2 起手 10000
       expect(p.position).toBe(p.capitalIndex);
     }
   });
