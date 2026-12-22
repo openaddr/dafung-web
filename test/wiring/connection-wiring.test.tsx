@@ -2111,7 +2111,7 @@ async function settleSealBeforeNextVisit() {
   grantProperty(game, 2, "prop-changan", 1);
   grantProperty(game, 1, "prop-hanzhong", 2);
   setCash(game, 2, 5270);
-  setCash(game, 1, 950);
+  setCash(game, 1, 1410);
   armPhase(game, { activeIndex: 1, turnPhase: "Roll" });
   placePlayer(game, 1, game.tileIndexOfProperty("prop-changan") - 4);
   placePlayer(game, 2, nextOwner.capitalIndex - 6);

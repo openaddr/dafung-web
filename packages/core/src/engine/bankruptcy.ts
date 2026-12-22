@@ -203,8 +203,7 @@ function liquidateProperty(g: GameEngine, propId: string): void {
   const idx = p.properties.findIndex((h) => h.propertyId === propId);
   const h = p.properties.splice(idx, 1)[0];
   clearCityShield(g, g.activeIndex, h, "ownershipChanged");
-  // 变卖价 = 该等级的变卖价(地图 json valueByLevel 显式定义,#671 正名,旧称城池价值),非购入价
-  const gain = sellValueOf(g.catalog.get(propId)!, h.level);
+  const gain = sellValueOf(g.catalog.get(propId)!);
   p.cash += gain;
   const tileIndex = g.tileIndexOfProperty(propId);
   g.logEvent(
@@ -254,8 +253,8 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
         g.warnCommand("settlementCityUnavailable", `清偿:城 ${asset.id} 不在手中或重复选择`);
         return;
       }
-      const holding = properties.splice(index, 1)[0];
-      proceeds += sellValueOf(g.catalog.get(holding.propertyId)!, holding.level);
+      properties.splice(index, 1);
+      proceeds += sellValueOf(g.catalog.get(asset.id)!);
     } else {
       g.warnCommand("settlementInvalidAsset", "清偿:仅可变卖珍宝与非都城城池");
       return;

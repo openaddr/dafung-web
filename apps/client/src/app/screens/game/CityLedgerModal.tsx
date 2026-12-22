@@ -43,12 +43,6 @@ export function CityLedger({
                     <small>{isCapital ? "都城补给" : "每轮守城收益"}</small>
                     <strong>{formatMoney(owner.currentIncome)}</strong>
                   </span>
-                  {!isCapital && (
-                    <span>
-                      <small>变卖价</small>
-                      <strong>{formatMoney(owner.sellValue)}</strong>
-                    </span>
-                  )}
                 </span>
               </Button>
             );

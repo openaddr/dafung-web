@@ -133,21 +133,15 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
           </tbody>
           <tbody>
             <tr>
-              <th scope="rowgroup" rowSpan={2}>
-                普通城
-              </th>
+              <th scope="rowgroup">普通城</th>
               <th scope="row">守城收益</th>
               {values("income")}
-            </tr>
-            <tr>
-              <th scope="row">变卖价</th>
-              {values("sale")}
             </tr>
           </tbody>
         </table>
       </div>
       <footer className="city-levels-note">
-        <p>回到都城时领取补给，都城不可变卖。只有普通城在轮末发放守城收益。</p>
+        <p>回到都城时领取补给，普通城在轮末发放守城收益。</p>
         <p>坐地起价按指导价先乘后加。公道买卖成交后，未满级的城池升一级。</p>
       </footer>
     </>

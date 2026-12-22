@@ -5,7 +5,6 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import type { Player } from "@dafung/core/engine/model";
-import { sellValueOf } from "@dafung/core/engine/economy";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
 import {
   giveJinnang,
@@ -55,12 +54,12 @@ function finishSetup(e: GameEngine) {
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
 }
 
-/** 给玩家塞一座非都城的可变卖城(catalog 里 valueByLevel 齐全的普通城),返回其 Lv.1 变卖价。 */
-function giveSellableCity(e: GameEngine, p: Player): { propId: string; levelOneValue: number } {
+/** 给玩家一座可变卖的非都城。 */
+function giveSellableCity(e: GameEngine, p: Player) {
   const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) === null)!;
   const def = e.catalog.get(tile.propertyId!)!;
   grantProperty(e, e.players.indexOf(p), def.id, 1);
-  return { propId: def.id, levelOneValue: def.valueByLevel[0] };
+  return def;
 }
 
 describe("破产清算", () => {
@@ -194,8 +193,8 @@ describe("破产清算", () => {
     const foreign = e.board.at(e.players.find((q) => q !== p)!.capitalIndex).propertyId!;
     const wine = { kind: "treasure" as const, id: "zhuojiu-14" };
     const otherWine = { kind: "treasure" as const, id: "zhuojiu-15" };
-    const property = { kind: "property" as const, id: city.propId };
-    const debt = 20 + 200 + city.levelOneValue;
+    const property = { kind: "property" as const, id: city.id };
+    const debt = 20 + 200 + city.purchasePrice / 2;
     e.payOrLiquidate(p, null, debt);
     const holdings = structuredClone(p.properties);
     for (const assets of [
@@ -204,7 +203,7 @@ describe("破产清算", () => {
       [wine, { kind: "property" as const, id: capital }],
       [wine, { kind: "property" as const, id: foreign }],
       [wine, property, property],
-      [wine, otherWine, { kind: "unknown", id: city.propId } as unknown as BankruptcyAsset],
+      [wine, otherWine, { kind: "unknown", id: city.id } as unknown as BankruptcyAsset],
       [wine, otherWine, property, { kind: "treasure" as const, id: "kept" }],
     ]) {
       e.submitCommand({ type: "confirmBankruptcySettle", assets });
@@ -217,7 +216,7 @@ describe("破产清算", () => {
     e.submitCommand({ type: "confirmBankruptcySettle", assets: [wine, otherWine, property] });
     expect(p.cash).toBe(0);
     expect(p.treasures.map((t) => t.id)).toEqual(["kept"]);
-    expect(p.properties.some((h) => h.propertyId === city.propId)).toBe(false);
+    expect(p.properties.some((h) => h.propertyId === city.id)).toBe(false);
     expect(e.pendingDebt).toBeNull();
   });
 
@@ -267,7 +266,7 @@ describe("破产清算", () => {
     const debtorSeat = e.activeIndex;
     const nextSeat = (debtorSeat + 1) % e.players.length;
     const capital = e.board.at(debtor.capitalIndex);
-    const { propId } = giveSellableCity(e, debtor);
+    const { id: propId } = giveSellableCity(e, debtor);
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["横征暴敛"], []);
     e.gainSkill(debtorSeat, "huogong");
@@ -296,23 +295,18 @@ describe("破产清算", () => {
   });
 });
 
-describe("变卖金额口径(#60:展示价 === 实际入账)", () => {
-  it("卖一座城恰好清债:按展示价(Lv.1 变卖价)入账后尚欠归零,免破产", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const p = e.activePlayer;
-    const city = giveSellableCity(e, p);
-    const price = sellValueOf(e.catalog.get(city.propId)!, 1); // 与卷轴展示同一函数
-    p.cash = 0; // 现金归零:欠恰一座 Lv.1 城的变卖价(仅城可卖 → 仍进清算)
-    e.payOrLiquidate(p, null, price);
-    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
-    // 尚欠(卷轴口径)= max(0, debt − cash)
-    expect(Math.max(0, e.pendingDebt!.amount - p.cash)).toBe(price);
-    e.confirmBankruptcySettle([{ kind: "property", id: city.propId }]);
-    expect(p.cash).toBe(0); // 恰好清偿,无隐藏扣减
-    expect(p.isBankrupt).toBe(false);
-    expect(e.pendingDebt).toBeNull();
-  });
+it("卖一座城恰好清债，按城价的一半入账", () => {
+  const e = makeEngine();
+  finishSetup(e);
+  const p = e.activePlayer;
+  const city = giveSellableCity(e, p);
+  setCash(e, e.activeIndex, 0);
+  e.payOrLiquidate(p, null, city.purchasePrice / 2);
+  expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
+  e.confirmBankruptcySettle([{ kind: "property", id: city.id }]);
+  expect(p.cash).toBe(0);
+  expect(p.isBankrupt).toBe(false);
+  expect(e.pendingDebt).toBeNull();
 });
 
 describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现金派发,实付 0 不派发", () => {

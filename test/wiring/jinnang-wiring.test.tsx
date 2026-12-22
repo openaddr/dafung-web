@@ -1560,7 +1560,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       level: 1,
       defense: 40,
       fullDefense: 40,
-      sellValue: 1150,
+      currentIncome: 115,
       trade: { multiplier: 2, addition: 0 },
     });
     // 同批进入下一轮，新购奇城随即入账 115 两守城收益。
@@ -1582,7 +1582,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     click(q(document, TESTIDS.warlordsOverview)!.querySelector('[aria-label="查看蜀的详情"]')!);
     const ledger = q(document, TESTIDS.cityLedgerRow(city.property.id))!;
     expect(ledger.textContent).toContain(`${city.owner!.level} 级`);
-    expect(ledger.textContent).toContain(`${city.owner!.sellValue} 两`);
+    expect(ledger.textContent).toContain(`${city.owner!.currentIncome} 两`);
 
     await connectObserver();
     expect(board()).toEqual(purchased);

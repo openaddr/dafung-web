@@ -1,4 +1,4 @@
-// 内置图按城档核对统一城价、交易加成和变卖价，同时锁定城池数量与开局参数。
+// 内置图按城档核对统一城价和交易加成，同时锁定城池数量与开局参数。
 import { describe, it, expect } from "bun:test";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import type { CityTier } from "@dafung/core/engine/economy";
@@ -6,39 +6,33 @@ import { TREASURE_PRICE } from "@dafung/core/engine/treasures";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
-/** 变卖价依次为购入价的 50%、70%、90%、110%。 */
 const STANDARD: Record<
   CityTier,
   {
     price: number;
     tradeMult: number[];
     tradeAdd: number[];
-    valueByLevel: number[];
   }
 > = {
   县: {
     price: 1800,
     tradeMult: [1, 1, 1, 1],
     tradeAdd: [100, 200, 400, 800],
-    valueByLevel: [900, 1260, 1620, 1980],
   },
   郡: {
     price: 2300,
     tradeMult: [1, 1, 1, 1],
     tradeAdd: [200, 400, 800, 1600],
-    valueByLevel: [1150, 1610, 2070, 2530],
   },
   奇: {
     price: 2300,
     tradeMult: [2, 3, 4, 7],
     tradeAdd: [0, 0, 0, 0],
-    valueByLevel: [1150, 1610, 2070, 2530],
   },
   名: {
     price: 2800,
     tradeMult: [2, 3, 4, 5],
     tradeAdd: [200, 400, 600, 1200],
-    valueByLevel: [1400, 1960, 2520, 3080],
   },
 };
 
@@ -61,7 +55,6 @@ function checkMap(name: string, data: unknown, counts: Record<CityTier, number>)
       expect(p.purchasePrice, `${p.id} price(tier=${p.tier})`).toBe(std.price);
       expect(p.tradeAdd, `${p.id} tradeAdd(tier=${p.tier})`).toEqual(std.tradeAdd);
       expect(p.tradeMult, `${p.id} tradeMult(tier=${p.tier})`).toEqual(std.tradeMult);
-      expect(p.valueByLevel, `${p.id} valueByLevel(tier=${p.tier})`).toEqual(std.valueByLevel);
       seen[p.tier] += 1;
     }
     expect(seen, `${name} 各档数量盘子`).toEqual(counts);
@@ -84,7 +77,6 @@ describe("经济数值守卫(四档城制,ADR-0034;两图同表,ADR-0041;tier �
       maxLevel,
       tiles: map.tiles.map((tile) => ({
         ...tile,
-        valueByLevel: tile.valueByLevel.slice(0, maxLevel),
         tradeAdd: tile.tradeAdd.slice(0, maxLevel),
         tradeMult: tile.tradeMult.slice(0, maxLevel),
       })),

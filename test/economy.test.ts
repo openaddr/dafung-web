@@ -53,15 +53,9 @@ describe("地产交易", () => {
     upgrade(p, changan); // Lv4
     expect(upgrade(p, changan).status).toBe("AlreadyMaxLevel");
     expect(p.properties[0].level).toBe(4);
-    expect(changan.valueByLevel).toHaveLength(4);
   });
 
-  it("变卖价 = valueByLevel 逐档显式定义(#671 正名,旧称城池价值)", () => {
-    const p = mk(100000);
-    buy(p, changan);
-    expect(sellValueOf(changan, 1)).toBe(1400);
-    expect(sellValueOf(changan, 2)).toBe(1960);
-    expect(sellValueOf(changan, 3)).toBe(2520);
-    expect(sellValueOf(changan, 4)).toBe(3080);
+  it("自制地图的奇数城价折半后四舍五入到整两", () => {
+    expect(sellValueOf({ purchasePrice: 1801 })).toBe(901);
   });
 });

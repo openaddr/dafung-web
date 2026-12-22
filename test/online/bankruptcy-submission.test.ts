@@ -51,7 +51,7 @@ async function withBankruptcyRoom(
     placePlayer(engine, 0, start.index);
     setCash(engine, 1, 4100);
     setCash(engine, 0, 100);
-    grantProperty(engine, 0, sale.propertyId, 1);
+    grantProperty(engine, 0, sale.propertyId, 4);
     setDefense(engine, 0, sale.propertyId, 7);
     const deck = createTreasureDeck();
     giveTreasure(
@@ -152,7 +152,7 @@ async function observeContinuedTurn(
   return batches;
 }
 
-it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒绝，重发只清偿一次", async () => {
+it("满级县城按半价与珍宝整批清偿，非法资产及数量原样拒绝，重发只清偿一次", async () => {
   await withBankruptcyRoom(async (room, debtor, creditor, debtorSocket, creditorSocket) => {
     const { capital, sale, visit } = room.scenario!;
     expect(debtor.view.decisionOptions).toMatchObject({
@@ -162,7 +162,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       assets: [
         { kind: "treasure", id: "hat-8", price: 100 },
         { kind: "treasure", id: "hu-5", price: 200 },
-        { kind: "property", id: sale.propertyId, price: 900, level: 1 },
+        { kind: "property", id: sale.propertyId, price: 900, level: 4 },
       ],
     });
     const decision = (player: HeadlessPlayer) =>
@@ -182,7 +182,7 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
       expect(warlords[0].cash).toBe(100);
       expect(
         board.cities.find(({ property }) => property.id === sale.propertyId)?.owner,
-      ).toMatchObject({ seat: 0, level: 1, defense: 7 });
+      ).toMatchObject({ seat: 0, level: 4, defense: 7 });
       expect(warlords.flatMap(({ treasures }) => treasures.map(({ id }) => id))).not.toContain(
         "seal-1",
       );

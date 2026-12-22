@@ -73,7 +73,7 @@
     line-height: 1.15;
   }
 }
-.city-quick-facts > :is(.city-quick-shield, .city-quick-initial-defense) {
+.city-quick-facts > :is(.city-quick-shield, .city-quick-shield + div, .city-quick-initial-defense) {
   grid-column: 1 / -1;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;

@@ -124,7 +124,7 @@ function bankruptcyChoices(e: GameEngine): ChoiceOption[] {
     p.treasures.reduce((sum, t) => sum + guidePriceOf(t.level), 0) +
     p.properties
       .filter((h) => h.propertyId !== capProp)
-      .reduce((sum, h) => sum + sellValueOf(e.catalog.get(h.propertyId)!, h.level), 0);
+      .reduce((sum, h) => sum + sellValueOf(e.catalog.get(h.propertyId)!), 0);
   return [
     {
       id: "settle",

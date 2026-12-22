@@ -3,7 +3,7 @@ import type { LoadedMap } from "../engine/board-loader";
 import { capitalSupplyAmountOf, cityIncomeOf } from "../engine/city-income";
 import { INITIAL_CITY_LEVEL } from "../engine/constants";
 import { fullDefenseOf } from "../engine/defense";
-import { cityTradeTermsOf, sellValueOf, type PropertyDef } from "../engine/economy";
+import { cityTradeTermsOf, type PropertyDef } from "../engine/economy";
 import type { GameEvent } from "../engine/game-events";
 import type { LogEvent } from "../engine/model";
 import type { HoldingRecord } from "../engine/player-record";
@@ -74,7 +74,6 @@ type CitySeat = Pick<BoardSeat, "guohao" | "colorIndex"> & { readonly seat: numb
 type CityOwner = CitySeat &
   Readonly<Pick<HoldingRecord, "level" | "defense" | "shield" | "burning" | "damageRanking">> & {
     readonly fullDefense: number;
-    readonly sellValue: number;
     readonly trade: ReturnType<typeof cityTradeTermsOf>;
     /** 按当前等级结算的每轮守城收益或每次都城补给。 */
     readonly currentIncome: number;
@@ -144,7 +143,6 @@ export function readSeatBoard(
           capital?.seat === holder.seat
             ? capitalSupplyAmountOf(property, level)
             : cityIncomeOf(property, level),
-        sellValue: sellValueOf(property, level),
         trade: cityTradeTermsOf(property, level),
       },
     };

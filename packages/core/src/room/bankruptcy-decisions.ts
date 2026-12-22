@@ -51,7 +51,7 @@ export function bankruptcyDecisionOf(engine: GameEngine): BankruptcyDecision {
       id: propertyId,
       name: engine.board.at(tileIndex).name,
       level,
-      price: sellValueOf(definition, level),
+      price: sellValueOf(definition),
     });
   }
   const creditorSeat =

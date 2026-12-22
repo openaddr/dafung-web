@@ -34,8 +34,6 @@ export interface MapTile {
    *  城池格必配,loadMap 白名单校验;两字显示名见 Theme.cityTierNames。 */
   tier: CityTier;
   price: number; // 选都和购地的城价(两):有限非负数,免费城显式写 0
-  /** 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，按 1..maxLevel 顺序。 */
-  valueByLevel?: number[];
   /** 坐地起价加价值(per-level,两):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */
   tradeAdd: number[];
   /** 坐地起价乘数(per-level):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */
@@ -150,10 +148,6 @@ export function loadMap(data: unknown): LoadedMap {
   // 每格都是城池，全部入册。
   const properties: PropertyDef[] = [];
   d.tiles.forEach((t, i) => {
-    const values = t.valueByLevel;
-    if (!Array.isArray(values) || values.length !== maxLevel) {
-      fail(`第 ${i + 1} 城 valueByLevel 长度必须等于等级数 ${maxLevel}(Lv1..Lv${maxLevel})`);
-    }
     if (!Array.isArray(t.tradeAdd) || t.tradeAdd.length !== maxLevel) {
       fail(`第 ${i + 1} 城 tradeAdd 必配且长度必须等于等级数 ${maxLevel}(Lv1..Lv${maxLevel})`);
     }
@@ -177,7 +171,6 @@ export function loadMap(data: unknown): LoadedMap {
       tier: t.tier,
       purchasePrice: t.price,
       maxLevel,
-      valueByLevel: values,
       resupply,
       tradeAdd: t.tradeAdd,
       tradeMult: t.tradeMult,
