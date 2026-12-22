@@ -1978,7 +1978,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
       { kind: "giveTreasure", seat: 1, treasures: [seal] },
       { kind: "grantProperty", seat: 0, propertyId, level: 2 },
-      { kind: "setCash", seat: 0, cash: 950 },
+      { kind: "setCash", seat: 0, cash: 1410 },
       { kind: "giveTreasure", seat: 0, treasures: [first, second] },
       { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
@@ -1992,14 +1992,14 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     );
     const checkDebt = (label: string) => {
       const text = docQ(label)?.textContent;
-      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "950", "1650"])
+      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "1410", "1190"])
         expect(text).toContain(value);
     };
     checkDebt(T.bankruptcyDebt);
     const progress = () => docQ(T.bankruptcyProgress)!.textContent;
     const confirm = () => docQ(T.bankruptcyConfirm) as HTMLButtonElement;
     click(docQ(T.bankruptcyAsset("property", propertyId))!);
-    expect(progress()).toContain("1610 两");
+    expect(progress()).toContain("1150 两");
     expect(progress()).toContain("还差 40 两");
     click(assetTab("珍宝"));
     click(docQ(T.bankruptcyIncrease("hubing"))!);
@@ -2016,7 +2016,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(confirm().disabled).toBe(true);
     expect(progress()).toContain("失效");
     expect(progress()).toContain("还差 40 两");
-    expect(snap().players[0].cash).toBe(950);
+    expect(snap().players[0].cash).toBe(1410);
     click(docQ(T.bankruptcyAsset("treasure", "hubing"))!);
     expect(progress()).not.toContain("失效");
     const submit = confirm();

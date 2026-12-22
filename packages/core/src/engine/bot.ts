@@ -156,6 +156,8 @@ type ReactionDecision = Omit<ReactionAnswer, "seat">;
 /** 识破的牌值底价按轻度失银估算，跳过整个回合按一次都城补给的下沿估算。 */
 const EST_COUNTER_CARD_VALUE = 100;
 const EST_SKIP_TURN_LOSS = 200;
+// 识破时沿用城价两成估算降一级的损失，变卖价不随等级变化。
+const EST_CITY_DOWNGRADE_RATE = 0.2;
 
 /** 护己取己城总损失，救己计扣去会误伤的己城。单城攻击按实际可扣防和是否破防估值。 */
 function cityAttackCounterValue(
@@ -181,10 +183,10 @@ function cityAttackCounterValue(
       defenseLoss < defense
         ? 0
         : level > INITIAL_CITY_LEVEL
-          ? sellValueOf(city, level) - sellValueOf(city, level - 1)
+          ? Math.round(city.purchasePrice * EST_CITY_DOWNGRADE_RATE)
           : tileIndex === owner.capitalIndex
             ? 0
-            : sellValueOf(city, level);
+            : sellValueOf(city);
     const value = breachValue + defenseLoss * CITY_IMMEDIATE_REWARD_PER_POINT;
     total += restoring && owner === player ? -value : value;
   }
@@ -486,7 +488,7 @@ export function botAct(engine: GameEngine): void {
         if (proceeds >= debt.amount) break;
         if (holding.propertyId === cap) continue;
         assets.push({ kind: "property", id: holding.propertyId });
-        proceeds += sellValueOf(engine.catalog.get(holding.propertyId)!, holding.level);
+        proceeds += sellValueOf(engine.catalog.get(holding.propertyId)!);
       }
       if (proceeds >= debt.amount) engine.confirmBankruptcySettle(assets);
       else engine.declareBankruptcy();

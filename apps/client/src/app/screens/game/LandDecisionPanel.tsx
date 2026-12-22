@@ -232,11 +232,6 @@ function UpgradeComparison({
           <td>{formatMoney(next.income)}</td>
         </tr>
         <tr>
-          <th scope="row">变卖价</th>
-          <td>{formatMoney(current.sale)}</td>
-          <td>{formatMoney(next.sale)}</td>
-        </tr>
-        <tr>
           <th scope="row">交易加成</th>
           <td>{current.trade}</td>
           <td>{next.trade}</td>

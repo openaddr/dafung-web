@@ -14,8 +14,7 @@
       "tier": "郡",
       "price": 1800,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [200, 400, 600, 1200],
-      "valueByLevel": [900, 1260, 1620, 1980]
+      "tradeAdd": [200, 400, 600, 1200]
     },
     {
       "id": "prop-puyang",
@@ -25,8 +24,7 @@
       "tier": "县",
       "price": 800,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [400, 560, 720, 880]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-juancheng",
@@ -36,8 +34,7 @@
       "tier": "县",
       "price": 600,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [300, 420, 540, 660]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-fanxian",
@@ -47,8 +44,7 @@
       "tier": "县",
       "price": 700,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [350, 490, 630, 770]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-donge",
@@ -58,8 +54,7 @@
       "tier": "县",
       "price": 600,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [300, 420, 540, 660]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-rencheng",
@@ -69,8 +64,7 @@
       "tier": "郡",
       "price": 1800,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [200, 400, 600, 1200],
-      "valueByLevel": [900, 1260, 1620, 1980]
+      "tradeAdd": [200, 400, 600, 1200]
     },
     {
       "id": "prop-shanyang",
@@ -80,8 +74,7 @@
       "tier": "郡",
       "price": 1500,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [200, 400, 600, 1200],
-      "valueByLevel": [750, 1050, 1350, 1650]
+      "tradeAdd": [200, 400, 600, 1200]
     },
     {
       "id": "prop-gaoping",
@@ -91,8 +84,7 @@
       "tier": "县",
       "price": 800,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [400, 560, 720, 880]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-juye",
@@ -102,8 +94,7 @@
       "tier": "县",
       "price": 600,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [300, 420, 540, 660]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-linqiu",
@@ -113,8 +104,7 @@
       "tier": "县",
       "price": 700,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [350, 490, 630, 770]
+      "tradeAdd": [100, 200, 300, 400]
     },
     {
       "id": "prop-baima",
@@ -124,8 +114,7 @@
       "tier": "郡",
       "price": 1500,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [200, 400, 600, 1200],
-      "valueByLevel": [750, 1050, 1350, 1650]
+      "tradeAdd": [200, 400, 600, 1200]
     },
     {
       "id": "prop-yanxian",
@@ -135,8 +124,7 @@
       "tier": "县",
       "price": 800,
       "tradeMult": [2, 3, 4, 5],
-      "tradeAdd": [100, 200, 300, 400],
-      "valueByLevel": [400, 560, 720, 880]
+      "tradeAdd": [100, 200, 300, 400]
     }
   ]
 }

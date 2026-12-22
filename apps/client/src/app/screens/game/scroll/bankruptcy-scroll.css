@@ -132,8 +132,13 @@
   touch-action: pan-y;
 }
 
+.bankruptcy-city .bankruptcy-card {
+  grid-template-rows: auto;
+  min-height: var(--touch-target);
+}
+
 .bankruptcy-card > :first-child {
-  grid-row: 1 / 3;
+  grid-row: 1 / -1;
 }
 
 .bankruptcy-card:disabled,

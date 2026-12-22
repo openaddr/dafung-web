@@ -116,7 +116,7 @@ export function CityQuickLook({
                 {owner.defense}/{owner.fullDefense}
               </dd>
             </div>
-            <div className="city-quick-shield">
+            <div className={shield === undefined ? undefined : "city-quick-shield"}>
               <dt>护盾</dt>
               <dd>{shield === undefined ? 0 : shield.points}</dd>
               {shield !== undefined && (
@@ -126,12 +126,6 @@ export function CityQuickLook({
                 </dd>
               )}
             </div>
-            {!isCapital && (
-              <div>
-                <dt>变卖价</dt>
-                <dd>{formatMoney(owner.sellValue)}</dd>
-              </div>
-            )}
             <div>
               <dt>交易加成</dt>
               <dd>{tradePremiumText(owner.trade)}</dd>

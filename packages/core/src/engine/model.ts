@@ -22,7 +22,7 @@ export interface CityShield {
 }
 
 /** 玩家持有的地产。等级 1..maxLevel(购入、建都从 1 级起);升级免费(到达触发)。
- *  不存购入价:身价=仅现金、变卖走 def.valueByLevel,持有价零玩法消费(已删)。 */
+ *  身价只计现金，变卖按目录城价折半，持有记录无需保存价格。 */
 export interface PropertyHolding {
   propertyId: string;
   group: string;

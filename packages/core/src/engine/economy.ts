@@ -21,7 +21,6 @@ export interface PropertyDef {
   tier: CityTier; // 城池档位(县/郡/奇/名):逐城必配,loadMap 校验;购价与坐地起价曲线形状随档走
   purchasePrice: number; // 选都和购地共用城价
   maxLevel: number; // 最高等级(地图逐图必配,loadMap 校验;持有等级 1..maxLevel,购入/建都即 Lv.1)
-  valueByLevel: number[]; // 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，从 1 级起按等级排
   resupply: number; // 地图基础补给（两/次），实际银两按都城等级折算
   /** 坐地起价加价值(per-level,两;按 1..maxLevel 顺序):premiumPriceOf = 指导价×乘数 + 加值。地图逐城必配,长度由 loadMap 校验。 */
   tradeAdd: number[];
@@ -72,9 +71,9 @@ export function tryUpgradeHolding(h: PropertyHolding): BeforeUpgrade | null {
   return previous;
 }
 
-/** 变卖价由地图的 valueByLevel 按 1..maxLevel 逐级定义。 */
-export function sellValueOf(def: Pick<PropertyDef, "valueByLevel">, level: number): number {
-  return def.valueByLevel[level - INITIAL_CITY_LEVEL];
+/** 破产清算时，非都城统一按城价的一半变卖，四舍五入到整两。 */
+export function sellValueOf(def: Pick<PropertyDef, "purchasePrice">): number {
+  return Math.round(def.purchasePrice / 2);
 }
 
 /** 城池当前等级的珍宝议价乘数与加值。 */

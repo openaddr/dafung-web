@@ -1,7 +1,7 @@
 import { capitalSupplyAmountOf, cityIncomeOf } from "@dafung/core/engine/city-income";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { cityTradeTermsOf, sellValueOf, type PropertyDef } from "@dafung/core/engine/economy";
+import { cityTradeTermsOf, type PropertyDef } from "@dafung/core/engine/economy";
 
 /** 坐地起价相对指导价的变动，表格金额统一为两。 */
 export function tradePremiumText({ multiplier, addition }: ReturnType<typeof cityTradeTermsOf>) {
@@ -18,7 +18,6 @@ export function cityLevelsOf(property: PropertyDef) {
       trade: tradePremiumText(cityTradeTermsOf(property, level)),
       supply: capitalSupplyAmountOf(property, level),
       income: cityIncomeOf(property, level),
-      sale: sellValueOf(property, level),
     };
   });
 }

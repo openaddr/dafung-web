@@ -88,12 +88,10 @@ function SaleCard({
     if (asset === undefined) throw new Error(`清算草选缺少资产 ${id}`);
     onIntent({ type: "removeBankruptcyAsset", asset });
   };
-  const price = formatMoney(option.price);
   const testid = T.bankruptcyAsset(option.kind, id);
   const toggle = {
     ...touch,
     "data-testid": testid,
-    "aria-label": `${option.name}，${option.level} 级，变卖 ${price}`,
     pressed: quantity > 0,
     disabled: !interactive || (enough && quantity === 0),
     onPressedChange: (pressed: boolean) => (pressed ? add() : decrease()),
@@ -108,16 +106,21 @@ function SaleCard({
           <span>
             {option.name} {option.level} 级
           </span>
-          <span className="bankruptcy-price">+{price}</span>
         </Toggle>
         <CityLevelsButton city={city} label="各级" />
       </div>
     );
   }
+  const price = formatMoney(option.price);
   const face = <TreasureCardFace treasure={option} />;
   if (stock === 1) {
     return (
-      <Toggle type="button" className="bankruptcy-card" {...toggle}>
+      <Toggle
+        type="button"
+        className="bankruptcy-card"
+        {...toggle}
+        aria-label={`${option.name}，${option.level} 级，变卖 ${price}`}
+      >
         {face}
         <span>{option.name}</span>
         <span className="bankruptcy-price">+{price}</span>

@@ -90,7 +90,7 @@ it("清偿变卖清除护盾，再次提交仍只按实付和实扫金额累计"
     targets: [tileIndexOfProperty(game.board, city)],
   });
   const [payer] = game.players;
-  const proceeds = game.catalog.get(city)!.valueByLevel[0];
+  const proceeds = game.catalog.get(city)!.purchasePrice / 2;
   const debt = payer.cash + 5;
   game.payOrLiquidate(payer, null, debt);
   const settle: GameCommand = {
