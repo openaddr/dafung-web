@@ -4,13 +4,13 @@ import { Button } from "@base-ui/react/button";
 import { capitalSeal } from "@app/components/board/Tile";
 import { CAPITAL_DRAW } from "@app/fx/timings";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
+import { capitalSupplyAmountOf } from "@dafung/core/engine/city-income";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba, Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
 import { CityLevelsButton } from "./CityLevelsDialog";
-import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
 import type { CapitalPickPresentation } from "./useCapitalPick";
 
@@ -111,7 +111,7 @@ export function CapitalPickPanel({
             {seatBoard.seats[founding.seat].guohao} 定都{" "}
             {seatBoard.cities[founding.seal.tileIndex].tile.name}
             <br />
-            建城费 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
+            城价 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
           </p>
         ) : (
           <p className="capital-pick-hint" role="status">
@@ -155,57 +155,32 @@ function CapitalPreview({
   cash: number;
 }) {
   const balance = cash - option.cost;
-  const rows = cityLevelsOf(city.property);
   return (
-    <div className="capital-pick-preview">
-      <dl className="capital-pick-costs" aria-live="polite" aria-atomic="true">
-        <div>
-          <dt>
-            <span className="sr-only">{city.tile.name}</span>建城费
-          </dt>
-          <dd>{formatMoney(option.cost)}</dd>
-        </div>
-        <div>
-          <dt>
-            {option.available ? (
-              "余银"
-            ) : (
-              <>
-                <span className="sr-only">{option.reason}</span>还差
-              </>
-            )}
-          </dt>
-          <dd className={option.available ? "text-attr-cash" : "text-danger"}>
-            {formatMoney(option.available ? balance : -balance)}
-          </dd>
-        </div>
-        <div>
-          <dt>{INITIAL_CITY_LEVEL} 级补给</dt>
-          <dd>{formatMoney(rows[0].supply)}</dd>
-        </div>
-      </dl>
-      <div className="capital-pick-body" data-peek-scroll="">
-        <table aria-label={`${city.tile.name}建为都城后的各级数据，金额单位为两`}>
-          <thead>
-            <tr>
-              <th scope="col">等级</th>
-              <th scope="col">防御上限</th>
-              <th scope="col">交易加成</th>
-              <th scope="col">回都补给</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ level, defense, trade, supply }) => (
-              <tr key={level}>
-                <th scope="row">{level}</th>
-                <td>{defense}</td>
-                <td>{trade}</td>
-                <td>{supply}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <dl className="capital-pick-costs" data-peek-scroll="" aria-live="polite" aria-atomic="true">
+      <div>
+        <dt>
+          <span className="sr-only">{city.tile.name}</span>城价
+        </dt>
+        <dd>{formatMoney(option.cost)}</dd>
       </div>
-    </div>
+      <div>
+        <dt>
+          {option.available ? (
+            "余银"
+          ) : (
+            <>
+              <span className="sr-only">{option.reason}</span>还差
+            </>
+          )}
+        </dt>
+        <dd className={option.available ? "text-attr-cash" : "text-danger"}>
+          {formatMoney(option.available ? balance : -balance)}
+        </dd>
+      </div>
+      <div>
+        <dt>补给</dt>
+        <dd>{formatMoney(capitalSupplyAmountOf(city.property, INITIAL_CITY_LEVEL))}</dd>
+      </div>
+    </dl>
   );
 }

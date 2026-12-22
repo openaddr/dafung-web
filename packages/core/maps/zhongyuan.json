@@ -15,8 +15,7 @@
       ],
       "group": "a",
       "tier": "名",
-      "price": 4800,
-      "buildCost": 2400,
+      "price": 2800,
       "tradeMult": [
         2,
         3,
@@ -30,10 +29,10 @@
         1200
       ],
       "valueByLevel": [
-        2400,
-        3360,
-        4320,
-        5280
+        1400,
+        1960,
+        2520,
+        3080
       ]
     },
     {
@@ -45,13 +44,12 @@
       ],
       "group": "b",
       "tier": "奇",
-      "price": 3000,
-      "buildCost": 1500,
+      "price": 2300,
       "valueByLevel": [
-        1500,
-        2100,
-        2700,
-        3300
+        1150,
+        1610,
+        2070,
+        2530
       ],
       "tradeAdd": [
         0,
@@ -75,13 +73,12 @@
       ],
       "group": "b",
       "tier": "郡",
-      "price": 3000,
-      "buildCost": 1500,
+      "price": 2300,
       "valueByLevel": [
-        1500,
-        2100,
-        2700,
-        3300
+        1150,
+        1610,
+        2070,
+        2530
       ],
       "tradeAdd": [
         200,
@@ -106,7 +103,6 @@
       "group": "c",
       "tier": "县",
       "price": 1800,
-      "buildCost": 900,
       "valueByLevel": [
         900,
         1260,
@@ -135,13 +131,12 @@
       ],
       "group": "c",
       "tier": "奇",
-      "price": 3000,
-      "buildCost": 1500,
+      "price": 2300,
       "valueByLevel": [
-        1500,
-        2100,
-        2700,
-        3300
+        1150,
+        1610,
+        2070,
+        2530
       ],
       "tradeAdd": [
         0,
@@ -166,7 +161,6 @@
       "group": "d",
       "tier": "县",
       "price": 1800,
-      "buildCost": 900,
       "valueByLevel": [
         900,
         1260,
@@ -196,7 +190,6 @@
       "group": "d",
       "tier": "县",
       "price": 1800,
-      "buildCost": 900,
       "valueByLevel": [
         900,
         1260,
@@ -225,8 +218,7 @@
       ],
       "group": "a",
       "tier": "郡",
-      "price": 3000,
-      "buildCost": 1500,
+      "price": 2300,
       "tradeMult": [
         1,
         1,
@@ -240,10 +232,10 @@
         1600
       ],
       "valueByLevel": [
-        1500,
-        2100,
-        2700,
-        3300
+        1150,
+        1610,
+        2070,
+        2530
       ]
     }
   ]

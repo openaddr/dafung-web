@@ -19,10 +19,9 @@ export interface PropertyDef {
   id: string;
   group: string; // 'a'..'h'
   tier: CityTier; // 城池档位(县/郡/奇/名):逐城必配,loadMap 校验;购价与坐地起价曲线形状随档走
-  purchasePrice: number;
+  purchasePrice: number; // 选都和购地共用城价
   maxLevel: number; // 最高等级(地图逐图必配,loadMap 校验;持有等级 1..maxLevel,购入/建都即 Lv.1)
   valueByLevel: number[]; // 各等级变卖价(#671 正名,旧称「城池价值」),长度 = maxLevel，从 1 级起按等级排
-  buildCost: number;
   resupply: number; // 地图基础补给（两/次），实际银两按都城等级折算
   /** 坐地起价加价值(per-level,两;按 1..maxLevel 顺序):premiumPriceOf = 指导价×乘数 + 加值。地图逐城必配,长度由 loadMap 校验。 */
   tradeAdd: number[];

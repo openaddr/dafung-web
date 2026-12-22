@@ -1481,9 +1481,9 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(cityTarget().getAttribute("aria-label")).toBe(target.name);
     expect(board().cities[target.index]).toMatchObject({
       tile: { name: target.name },
-      property: { id: target.propertyId, purchasePrice: 3000 },
+      property: { id: target.propertyId, purchasePrice: 2300 },
       owner: null,
-      income: 150,
+      income: 115,
     });
 
     const state = () => useGameStore.getState();
@@ -1560,11 +1560,11 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       level: 1,
       defense: 40,
       fullDefense: 40,
-      sellValue: 1500,
+      sellValue: 1150,
       trade: { multiplier: 2, addition: 0 },
     });
-    // 同批进入下一轮，新购奇城随即入账 150 两守城收益。
-    expect(purchased.seats[0].cash).toBe(cashBefore - 3000 + 150);
+    // 同批进入下一轮，新购奇城随即入账 115 两守城收益。
+    expect(purchased.seats[0].cash).toBe(cashBefore - 2300 + 115);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(cityTarget().getAttribute("aria-description")).toContain(
       `防御 ${city.owner!.defense}／${city.owner!.fullDefense}`,
@@ -1576,7 +1576,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(q(detail, SCROLL_TESTIDS.tileDetailDefense)?.textContent).toBe(
       `${city.owner!.defense}/${city.owner!.fullDefense}`,
     );
-    expect(detail.textContent).toMatch(new RegExp(`购入价\\s*${city.property.purchasePrice} 两`));
+    expect(detail.textContent).toMatch(new RegExp(`城价\\s*${city.property.purchasePrice} 两`));
     click(q(el, SCROLL_TESTIDS.scrollClose)!);
     click(q(el, TESTIDS.topbarOverview)!);
     click(q(document, TESTIDS.warlordsOverview)!.querySelector('[aria-label="查看蜀的详情"]')!);

@@ -65,7 +65,7 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     }>("create_room", {
       seats: 2,
       seed: 107_571,
-      target: 3900,
+      target: 3100,
     });
     const { roomId } = hostCredentials;
     const { credentials: guestCredentials } = await guestClient.call<{

@@ -287,12 +287,12 @@ describe("RoomRegistry · 房间生命周期", () => {
 });
 
 describe("RoomRegistry · 真人选都提交", () => {
-  it("候选内落子:扣建城费/定都/推进下一位(候选滚换)", async () => {
+  it("候选内落子:扣城价/定都/推进下一位(候选滚换)", async () => {
     const { reg, roomId } = await startRoom({ seats: 3, bot: [2] });
     const e = reg.get(roomId)!.engine!;
     const cur = e.currentSetupPlayerIndex;
     const tileIdx = e.offeredCapitals[0];
-    const buildCost = e.catalog.get(e.board.at(tileIdx).propertyId)!.buildCost;
+    const purchasePrice = e.catalog.get(e.board.at(tileIdx).propertyId)!.purchasePrice;
     const cashBefore = e.players[cur].cash;
     let calls = 0;
     await submitCapitalForSetup(reg, roomId, cur, tileIdx, () => {
@@ -300,7 +300,7 @@ describe("RoomRegistry · 真人选都提交", () => {
     });
     expect(calls).toBeGreaterThanOrEqual(1); // onUpdate 直播保留
     expect(e.players[cur].capitalIndex).toBe(tileIdx);
-    expect(e.players[cur].cash).toBe(cashBefore - buildCost);
+    expect(e.players[cur].cash).toBe(cashBefore - purchasePrice);
     expect(e.currentDraftIndex).toBeGreaterThan(0);
   });
 

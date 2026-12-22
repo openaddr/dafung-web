@@ -477,7 +477,7 @@ it.each(["no-preference", "reduce"] as const)(
   },
 );
 
-it("建城费不足仍可从沙盘草选比较，右栏与城格同时选中，确认不可用", () => {
+it("银两不足仍可从沙盘草选比较，右栏与城格同时选中，确认不可用", () => {
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
     const controller = new LocalController(
@@ -1978,7 +1978,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
       { kind: "giveTreasure", seat: 1, treasures: [seal] },
       { kind: "grantProperty", seat: 0, propertyId, level: 2 },
-      { kind: "setCash", seat: 0, cash: 460 },
+      { kind: "setCash", seat: 0, cash: 950 },
       { kind: "giveTreasure", seat: 0, treasures: [first, second] },
       { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
@@ -1992,14 +1992,14 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     );
     const checkDebt = (label: string) => {
       const text = docQ(label)?.textContent;
-      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "460", "2140"])
+      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "950", "1650"])
         expect(text).toContain(value);
     };
     checkDebt(T.bankruptcyDebt);
     const progress = () => docQ(T.bankruptcyProgress)!.textContent;
     const confirm = () => docQ(T.bankruptcyConfirm) as HTMLButtonElement;
     click(docQ(T.bankruptcyAsset("property", propertyId))!);
-    expect(progress()).toContain("2100 两");
+    expect(progress()).toContain("1610 两");
     expect(progress()).toContain("还差 40 两");
     click(assetTab("珍宝"));
     click(docQ(T.bankruptcyIncrease("hubing"))!);
@@ -2016,7 +2016,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(confirm().disabled).toBe(true);
     expect(progress()).toContain("失效");
     expect(progress()).toContain("还差 40 两");
-    expect(snap().players[0].cash).toBe(460);
+    expect(snap().players[0].cash).toBe(950);
     click(docQ(T.bankruptcyAsset("treasure", "hubing"))!);
     expect(progress()).not.toContain("失效");
     const submit = confirm();
@@ -2178,7 +2178,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     plant({ kind: "armPhase", activeIndex: 0 });
     const { id, position } = engine.activePlayer;
     act(() => beginMarch(id, [], { tileIndex: position, offset: { x: 0, y: 0 } }));
-    plant({ kind: "armDebt", amount: 1800, creditor: null });
+    plant({ kind: "armDebt", amount: 1450, creditor: null });
     const commandCount = engine.log.filter((line) => line.category === "cmd").length;
     const cityCard = () => docQ(T.bankruptcyAsset("property", propertyId))!;
     expect(cityCard()).not.toBeNull();
@@ -2252,8 +2252,8 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     const clearance = broadcastTrigger(el, "清偿完成");
     click(clearance);
     const detail = document.getElementById(clearance.getAttribute("aria-controls")!);
-    expect(detail?.textContent).toContain("清偿 1800 两");
-    expect(detail?.textContent).toContain("变卖所得 1800 两");
+    expect(detail?.textContent).toContain("清偿 1450 两");
+    expect(detail?.textContent).toContain("变卖所得 1450 两");
     expect(detail?.textContent).toContain("清偿后余银 100 两");
   });
 });

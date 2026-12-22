@@ -18,7 +18,7 @@ import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
-const CITY = "prop-wujun"; // 购入价 3000，两项攻陷奖励各按此计价。
+const CITY = "prop-wujun"; // 购入价 2300，两项攻陷奖励各按此计价。
 const TILE = tileIndexOfProperty(MAP.board, CITY);
 
 function makeEngine(): GameEngine {
@@ -204,14 +204,14 @@ it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励�
     expect(state.players[1].properties).toEqual([
       expect.objectContaining({ propertyId: CITY, level: 1, defense: 40, damageRanking: [] }),
     ]);
-    expect(state.players.map((player) => player.cash)).toEqual([10120, 10120, 10000, 10215, 10000]);
+    expect(state.players.map((player) => player.cash)).toEqual([10092, 10092, 10000, 10166, 10000]);
   }
   expect(e.gameEvents.filter((event) => event.kind === "cashChanged")).toMatchObject([
     { seat: 3, reason: "city-damage", delta: 5 },
-    { seat: 3, reason: "city-conquest", delta: 150 },
-    { seat: 3, reason: "city-conquest-pool", delta: 60 },
-    { seat: 0, reason: "city-conquest-pool", delta: 120 },
-    { seat: 1, reason: "city-conquest-pool", delta: 120 },
+    { seat: 3, reason: "city-conquest", delta: 115 },
+    { seat: 3, reason: "city-conquest-pool", delta: 46 },
+    { seat: 0, reason: "city-conquest-pool", delta: 92 },
+    { seat: 1, reason: "city-conquest-pool", delta: 92 },
   ]);
 });
 
@@ -234,7 +234,7 @@ it("火烧连营误伤己城，无合格接城者时回到无主且无人领赏"
   expect(players[2].properties).toEqual([]);
 });
 
-it("己方火烧攻陷时按存活敌方的既有伤害接城，从当前席依次分满 300 两", () => {
+it("己方火烧攻陷时按存活敌方的既有伤害接城，从当前席依次分满 230 两", () => {
   const e = makeEngine();
   grantProperty(e, 2, CITY, 1);
   setDefense(e, 2, CITY, 8);
@@ -246,11 +246,11 @@ it("己方火烧攻陷时按存活敌方的既有伤害接城，从当前席依�
 
   expect(e.findOwner(CITY)).toBe(e.players[3]);
   expect(e.gameEvents.filter((event) => event.kind === "cashChanged")).toMatchObject([
-    { seat: 3, reason: "city-conquest-pool", delta: 129 },
-    { seat: 0, reason: "city-conquest-pool", delta: 86 },
-    { seat: 1, reason: "city-conquest-pool", delta: 85 },
+    { seat: 3, reason: "city-conquest-pool", delta: 99 },
+    { seat: 0, reason: "city-conquest-pool", delta: 66 },
+    { seat: 1, reason: "city-conquest-pool", delta: 65 },
   ]);
-  expect(e.players.map((player) => player.cash)).toEqual([10086, 10085, 10000, 10129, 10000]);
+  expect(e.players.map((player) => player.cash)).toEqual([10066, 10065, 10000, 10099, 10000]);
 });
 
 it("燃烧攻陷时从当前行动席位起发攻陷奖金和分池", () => {
@@ -272,8 +272,8 @@ it("燃烧攻陷时从当前行动席位起发攻陷奖金和分池", () => {
       (event.reason === "city-conquest" || event.reason === "city-conquest-pool"),
   );
   expect(rewards).toMatchObject([
-    { seat: 0, reason: "city-conquest-pool", delta: 60 },
-    { seat: 1, reason: "city-conquest", delta: 150 },
-    { seat: 1, reason: "city-conquest-pool", delta: 240 },
+    { seat: 0, reason: "city-conquest-pool", delta: 46 },
+    { seat: 1, reason: "city-conquest", delta: 115 },
+    { seat: 1, reason: "city-conquest-pool", delta: 184 },
   ]);
 });

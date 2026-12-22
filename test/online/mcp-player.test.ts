@@ -113,7 +113,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     const { credentials: host, clockToken } = await call<{
       credentials: RoomSeatCredentials;
       clockToken: string;
-    }>("create_room", { seats: 2, seed: 761, target: 3900 });
+    }>("create_room", { seats: 2, seed: 761, target: 3100 });
     const { roomId } = host;
     const { credentials: guest } = await call<{ credentials: RoomSeatCredentials }>("join_room", {
       roomId,
@@ -286,7 +286,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     expect(landing.decisionOptions).toMatchObject({
       kind: "landDecision",
       options: expect.arrayContaining([
-        { command: "buyProperty", label: expect.any(String), cost: 3000, available: true },
+        { command: "buyProperty", label: expect.any(String), cost: 2300, available: true },
       ]),
     });
     expect(await observe(guest, beforeMarch.eventCursor)).toMatchObject({ events, eventCursor });
@@ -307,7 +307,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         winner: "p0",
         winReason: "TargetNetWorth",
       });
-      expect(end.view.snapshot.players[0].netWorth).toBe(4080);
+      expect(end.view.snapshot.players[0].netWorth).toBe(3180);
       expect(end.events.find(({ kind }) => kind === "gameOver")).toMatchObject({
         seat: 0,
         reason: "TargetNetWorth",

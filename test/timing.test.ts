@@ -256,12 +256,12 @@ describe("时机框架:派发点位", () => {
     grantSkills(e, 0, firstIds);
     grantSkills(e, 1, secondIds);
     finishSetup(e);
-    // 开局首回合只触发首位玩家(= roundAnchor)的技能:现金 = 10000 - 建城费 + 100
+    // 开局首回合只触发首位玩家(= roundAnchor)的技能:现金 = 10000 - 城价 + 100
     const first = e.roundAnchor;
     expect(fireCount(e, `ts-${first}`)).toBe(1);
     expect(fireCount(e, `ts-${1 - first}`)).toBe(0);
     const capDef = e.catalog.get(e.board.at(e.players[first].capitalIndex).propertyId!)!;
-    expect(e.players[first].cash).toBe(10000 - capDef.buildCost + 100);
+    expect(e.players[first].cash).toBe(10000 - capDef.purchasePrice + 100);
     // 打满一整轮:TurnStart 计数 = 首动者 2 次(开局首回合 + 新轮首回合)、另一人 1 次
     playFullRound(e);
     expect(fireCount(e, `ts-${first}`)).toBe(2);

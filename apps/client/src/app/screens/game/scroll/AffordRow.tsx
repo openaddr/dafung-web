@@ -5,7 +5,7 @@ export function AffordRow({ cash, cost, income }: { cash: number; cost: number; 
   return (
     <dl className="land-decision-numbers">
       <div>
-        <dt>购价</dt>
+        <dt>城价</dt>
         <dd>{formatMoney(cost)}</dd>
       </div>
       <div>

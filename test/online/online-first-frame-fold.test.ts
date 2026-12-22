@@ -99,7 +99,7 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
     expect(controller.seatSnapshot?.players[seat]).toMatchObject({
       capitalIndex: tileIndex,
       position: tileIndex,
-      cash: cash - authority.catalog.get(propertyId)!.buildCost,
+      cash: cash - authority.catalog.get(propertyId)!.purchasePrice,
       properties: [{ propertyId, level: 1, defense: 40 }],
     });
   });

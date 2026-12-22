@@ -13,7 +13,6 @@
       "group": "a",
       "tier": "郡",
       "price": 1800,
-      "buildCost": 900,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [200, 400, 600, 1200],
       "valueByLevel": [900, 1260, 1620, 1980]
@@ -25,7 +24,6 @@
       "group": "a",
       "tier": "县",
       "price": 800,
-      "buildCost": 400,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [400, 560, 720, 880]
@@ -37,7 +35,6 @@
       "group": "a",
       "tier": "县",
       "price": 600,
-      "buildCost": 300,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [300, 420, 540, 660]
@@ -49,7 +46,6 @@
       "group": "b",
       "tier": "县",
       "price": 700,
-      "buildCost": 350,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [350, 490, 630, 770]
@@ -61,7 +57,6 @@
       "group": "b",
       "tier": "县",
       "price": 600,
-      "buildCost": 300,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [300, 420, 540, 660]
@@ -73,7 +68,6 @@
       "group": "b",
       "tier": "郡",
       "price": 1800,
-      "buildCost": 900,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [200, 400, 600, 1200],
       "valueByLevel": [900, 1260, 1620, 1980]
@@ -85,7 +79,6 @@
       "group": "c",
       "tier": "郡",
       "price": 1500,
-      "buildCost": 750,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [200, 400, 600, 1200],
       "valueByLevel": [750, 1050, 1350, 1650]
@@ -97,7 +90,6 @@
       "group": "c",
       "tier": "县",
       "price": 800,
-      "buildCost": 400,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [400, 560, 720, 880]
@@ -109,7 +101,6 @@
       "group": "c",
       "tier": "县",
       "price": 600,
-      "buildCost": 300,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [300, 420, 540, 660]
@@ -121,7 +112,6 @@
       "group": "d",
       "tier": "县",
       "price": 700,
-      "buildCost": 350,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [350, 490, 630, 770]
@@ -133,7 +123,6 @@
       "group": "d",
       "tier": "郡",
       "price": 1500,
-      "buildCost": 750,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [200, 400, 600, 1200],
       "valueByLevel": [750, 1050, 1350, 1650]
@@ -145,7 +134,6 @@
       "group": "d",
       "tier": "县",
       "price": 800,
-      "buildCost": 400,
       "tradeMult": [2, 3, 4, 5],
       "tradeAdd": [100, 200, 300, 400],
       "valueByLevel": [400, 560, 720, 880]

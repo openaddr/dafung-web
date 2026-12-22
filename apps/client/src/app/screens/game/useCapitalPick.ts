@@ -118,7 +118,7 @@ export function useCapitalPick({
 
   // 首画已包含这一拍的候选和触区。绘制时由来源屏隔开，翻签不锁操作。
   const localCapital = setup && !readOnly && interactive ? capital : null;
-  // 费用只限制确认，沙盘和右栏都能草选任一候选，比较建城费和差额。
+  // 费用只限制确认，沙盘和右栏都能草选任一候选，比较城价和差额。
   const candidateKey = localCapital?.options.map(({ tileIndex }) => tileIndex).join(",");
   const selectableTiles = useMemo(
     () => (candidateKey ? new Set(candidateKey.split(",").map(Number)) : undefined),

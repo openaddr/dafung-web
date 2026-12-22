@@ -30,9 +30,9 @@ describe("身价计算", () => {
       isBot: false,
       startingCash: 10000,
     });
-    buy(p, changan); // -4800(名城 48 档)
+    buy(p, changan); // -2800
     upgrade(p, changan); // 免费(到达升级,无升级费)
-    expect(netWorth(p)).toBe(5200);
+    expect(netWorth(p)).toBe(7200);
   });
 
   it("都城建成后不计账面", () => {
@@ -44,7 +44,7 @@ describe("身价计算", () => {
       isBot: false,
       startingCash: 10000,
     });
-    p.cash -= changan.buildCost;
+    p.cash -= changan.purchasePrice;
     p.properties.push({
       burning: null,
       damageRanking: [],
@@ -54,6 +54,6 @@ describe("身价计算", () => {
       maxLevel: changan.maxLevel,
       defense: 30,
     });
-    expect(netWorth(p)).toBe(7600); // 仅剩现金(建城费 2400)
+    expect(netWorth(p)).toBe(7200); // 仅剩现金(城价 2800)
   });
 });

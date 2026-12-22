@@ -70,7 +70,7 @@ export function aiSetupStepFor(g: GameEngine, idx: number): boolean {
   if (tileIdx >= 0) {
     const r = pickCapitalInternal(g, idx, tileIdx, false);
     if (!r.ok) {
-      // 极端地图(buildCost 全 > 现金):pickCapital 失败,推进 draft 防死循环
+      // 极端地图(城价全 > 现金):pickCapital 失败,推进 draft 防死循环
       g.warn(`AI 选都失败(${r.reason ?? "未知"}),跳过`);
       skipCurrentDraftPick(g);
     }
@@ -88,7 +88,7 @@ function aiChooseCapital(g: GameEngine): number {
   if (candidates.length === 0) return -1;
   const score = (t: TileDef): number => {
     const def = g.catalog.get(t.propertyId)!;
-    let value = (def.resupply * 8.0) / def.buildCost; // 都城价值=补给性价比(补给全图同值,分母只剩建城费——便宜城占优)
+    let value = (def.resupply * 8.0) / def.purchasePrice; // 都城价值=补给性价比(补给全图同值,分母只剩城价——便宜城占优)
     value += g.dice.nextFloat() * 0.3; // 小扰动防同分死板
     return value;
   };
@@ -120,10 +120,10 @@ export function capitalChoiceOf(
     return { available: false, reasonCode: "invalidCandidate", reason: "非本轮候选城" };
   const def = g.catalog.get(tile.propertyId);
   if (def === null) throw new Error(`选都候选 ${tile.name} 缺少地产定义`);
-  const option = { tileIndex, propertyId: def.id, cost: def.buildCost };
+  const option = { tileIndex, propertyId: def.id, cost: def.purchasePrice };
   return g.players[playerIndex].cash >= option.cost
     ? { ...option, available: true }
-    : { ...option, available: false, reasonCode: "insufficientFunds", reason: "建城费不足" };
+    : { ...option, available: false, reasonCode: "insufficientFunds", reason: "银两不足" };
 }
 
 /** 公共选都入口:房间提交与规则工具共用，记 cmd 行(ADR-0014 命令流,
@@ -179,7 +179,7 @@ function pickCapitalInternal(
     "setup",
     player.guohao,
     `${player.guohao} 以 ${formatMoney(choice.cost)} 建「${tile.name}」为都城`,
-    `pickCapital player=${player.id} tile=${tileIndex}(${tile.name}) buildCost=${choice.cost} cashLeft=${player.cash}`,
+    `pickCapital player=${player.id} tile=${tileIndex}(${tile.name}) price=${choice.cost} cashLeft=${player.cash}`,
     -choice.cost,
   );
   g.currentDraftIndex++;
@@ -197,7 +197,7 @@ function skipCurrentDraftPick(g: GameEngine): void {
   else rollOfferedCapitals(g);
 }
 
-/** 三选一候选生成:剩余可选城(未选都、未进过任何候选集)按建价分低/中/高三档,
+/** 三选一候选生成:剩余可选城(未选都、未进过任何候选集)按城价分低/中/高三档,
  *  每档各取一城(廉价/中档/高价拉开经济路线);档内地理分布用最远点采样——
  *  首城档内随机,后两城取「与已选候选的最小欧氏距离」最大者前 3 名中随机(避免确定性感)。
  *  退化:候选不足 3 时档位合并跨档补;剩余(排除历史候选)不足 3 时放行复用未中选的历史候选
@@ -208,7 +208,7 @@ function rollOfferedCapitals(g: GameEngine): void {
   const fresh = remaining.filter((t) => !g.offeredCapitalHistory.has(t.index));
   const pool = fresh.length >= 3 ? fresh : remaining;
   const priced = pool
-    .map((t) => ({ tile: t, cost: g.catalog.get(t.propertyId)!.buildCost }))
+    .map((t) => ({ tile: t, cost: g.catalog.get(t.propertyId)!.purchasePrice }))
     .sort((a, b) => a.cost - b.cost);
   const tiers: { tile: TileDef; cost: number }[][] = [[], [], []];
   priced.forEach((x, i) =>

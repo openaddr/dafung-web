@@ -47,16 +47,16 @@ describe("选都三选一:候选生成", () => {
     }
   });
 
-  it("价格三档各一(剩余充足时:候选按建价排序分别落在低/中/高三分位)", () => {
+  it("价格三档各一(剩余充足时:候选按城价排序分别落在低/中/高三分位)", () => {
     for (const seed of [1, 3, 5, 9, 11, 13]) {
       const e = makeEngine(seed, humans(2));
       e.beginCapitalSelection();
-      // 首轮候选:三座建价应分别来自低/中/高三档(档边界:剩余城按建价三分)
+      // 首轮候选:三座城价应分别来自低/中/高三档(档边界:剩余城按城价三分)
       const costs = e.offeredCapitals
-        .map((i) => e.catalog.get(e.board.at(i).propertyId)!.buildCost)
+        .map((i) => e.catalog.get(e.board.at(i).propertyId)!.purchasePrice)
         .sort((a, b) => a - b);
       const allCosts = e.board.tiles
-        .map((t) => e.catalog.get(t.propertyId)!.buildCost)
+        .map((t) => e.catalog.get(t.propertyId)!.purchasePrice)
         .sort((a, b) => a - b);
       const cut1 = allCosts[Math.floor(allCosts.length / 3)];
       const cut2 = allCosts[Math.floor((allCosts.length * 2) / 3)];
@@ -185,8 +185,8 @@ describe("选都三选一:快照与极端地图", () => {
   });
 });
 
-describe("选都落账守卫(#226):建城费与都城持仓双写一致", () => {
-  it("2-8 座位全座位选都后:每座位 capitalIndex 指向的城都在 properties 中且为 1 级满防、现金=起手−建城费", () => {
+describe("选都落账守卫(#226):城价与都城持仓双写一致", () => {
+  it("2-8 座位全座位选都后:每座位 capitalIndex 指向的城都在 properties 中且为 1 级满防、现金=起手−城价", () => {
     for (let n = 2; n <= 8; n++) {
       for (const seed of [3, 42]) {
         const e = makeEngine(
@@ -207,7 +207,7 @@ describe("选都落账守卫(#226):建城费与都城持仓双写一致", () => 
             `${p.id}(${p.guohao}) seed=${seed} n=${n}:都城持仓缺失(#226)`,
           ).toBeDefined();
           expect(holding).toMatchObject({ level: 1, defense: 40 });
-          expect(p.cash).toBe(e.startingCash - def.buildCost); // 钱账一致:恰好扣一次建城费
+          expect(p.cash).toBe(e.startingCash - def.purchasePrice); // 钱账一致:恰好扣一次城价
         }
       }
     }

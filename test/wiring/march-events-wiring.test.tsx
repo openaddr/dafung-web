@@ -1199,8 +1199,8 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
-  expect(received).toBe(5340);
-  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("5100");
+  expect(received).toBe(4340);
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4200");
   await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
     String(received),

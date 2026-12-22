@@ -19,7 +19,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { startProductionRoomServer } from "./headless-player-room";
 
-const opening = { seats: 2, seed: 761, target: 3900 };
+const opening = { seats: 2, seed: 761, target: 3100 };
 const mapId = "guanzhong";
 const timeoutMs = 3_000;
 
@@ -255,7 +255,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   const land = actor.view.decisionOptions;
   if (land?.kind !== "landDecision") throw new Error("行军后首动席缺少购城选项");
   expect(land.options.find(({ command }) => command === "buyProperty")).toMatchObject({
-    cost: 3000,
+    cost: 2300,
     available: true,
   });
   expect(players[0].view.decisionOptions).toBeUndefined();
@@ -274,7 +274,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     expect(end.events.find((event) => event.kind === "propertyBought")).toMatchObject({
       seat: 1,
       propertyId: destination.propertyId,
-      price: 3000,
+      price: 2300,
     });
     expect(end.events.find((event) => event.kind === "gameOver")).toMatchObject({
       seat: 0,
@@ -286,8 +286,8 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
       winner: "p0",
       winReason: "TargetNetWorth",
     });
-    expect(player.view.snapshot.players[0].netWorth).toBe(4080);
-    expect(player.queries.warlords[1].cash).toBe(buyerCash - 3000);
+    expect(player.view.snapshot.players[0].netWorth).toBe(3180);
+    expect(player.queries.warlords[1].cash).toBe(buyerCash - 2300);
     expect(player.queries.board.cities[destination.index].owner).toMatchObject({
       seat: 1,
       level: 1,

@@ -1018,7 +1018,7 @@ describe("OnlineController 原座恢复", () => {
     }
     expect(
       controller.seatView.capital?.options.find((option) => option.tileIndex === tileIndex),
-    ).toMatchObject({ available: false, reason: "建城费不足" });
+    ).toMatchObject({ available: false, reason: "银两不足" });
     expect(openings).toMatchObject([{ selectedOption: null, canConfirm: false }]);
     expect(third.sent).toEqual([]);
   });
