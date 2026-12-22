@@ -126,8 +126,11 @@ export function runPrChecks(
         ]),
       ]),
     );
-    // 构建入口还要核对 dist 实际存在且内容匹配，由它自己的产物回执决定能否复用。
-    const receipt = check.name === "build:bundle" ? undefined : join(RECEIPTS, key + ".json");
+    // 构建自行核对 dist。浏览器工具按独立锁文件安装，依赖不在根目录的摘要中。
+    const receipt =
+      check.name === "build:bundle" || check.name === "typecheck:browser"
+        ? undefined
+        : join(RECEIPTS, key + ".json");
     if (receipt && existsSync(receipt)) {
       const previous = JSON.parse(readFileSync(receipt, "utf8")) as {
         key: string;

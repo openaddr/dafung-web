@@ -12,7 +12,7 @@ declare global {
     __dafung?: {
       /** 表现态构造:原样转发产品 present + createEngineSink。 */
       playPresentation: (events: PresentationEvent[]) => Promise<void>;
-      /** 帧诊读取口(ADR-0047 消费面;scripts/frame-probe.ts 消费,只读不启停)。 */
+      /** 帧诊读取口(ADR-0047 消费面;scripts/browser/frame-probe.ts 消费,只读不启停)。 */
       frameDiag: () => FrameDiagDump | null;
       /** 当前座位水合的局面。 */
       snapshot: () => GameSnapshot | null;

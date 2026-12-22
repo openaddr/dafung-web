@@ -7,7 +7,7 @@ const files = new Bun.Glob("**/*");
 
 export function* testSources(root: string, dir: string, marker: RegExp): Generator<ts.SourceFile> {
   for (const file of files.scanSync({ cwd: join(root, dir), dot: true, onlyFiles: true })) {
-    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    if (!/\.[cm]?[jt]sx?$/.test(file) || /(^|[\\/])node_modules[\\/]/.test(file)) continue;
     const path = `${dir}/${file.replaceAll("\\", "/")}`;
     const text = readFileSync(join(root, path), "utf8");
     // 数值转义与续行直接交给解析器。普通转义去掉反斜杠再筛，避免漏掉 "play\wright"。

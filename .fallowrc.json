@@ -13,7 +13,7 @@
     "scripts/pr-merge.ts",
     "scripts/procs.ts",
     "scripts/release.ts",
-    "scripts/shot.mjs",
+    "scripts/browser/shot.ts",
     "scripts/sim-batch.ts",
     "scripts/sim-jinnang.ts",
     "scripts/ws-new.ts",

@@ -6,19 +6,28 @@ import { testSources } from "./test-source-scan";
 
 export function inspectTestBoundaries(root: string): string[] {
   const issues: string[] = [];
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  for (const field of ["dependencies", "devDependencies"]) {
-    if (!(field in pkg)) continue;
-    for (const name of ["@playwright/test", "playwright"])
-      if (name in pkg[field])
-        issues.push(`package.json: 浏览器辅助只需 playwright-core，移除 ${name}`);
+  const browser = "scripts/browser";
+  for (const dir of ["", browser]) {
+    const manifest = join(dir, "package.json");
+    const pkg = JSON.parse(readFileSync(join(root, manifest), "utf8"));
+    for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      if (!(field in pkg)) continue;
+      for (const name of ["@playwright/test", "playwright", "playwright-core"]) {
+        if (dir === browser && name === "playwright-core" && field === "devDependencies") continue;
+        if (name in pkg[field])
+          issues.push(
+            `${manifest}: 仅浏览器辅助包的开发依赖允许使用 playwright-core，请移除 ${name}`,
+          );
+      }
+    }
+    if ("scripts" in pkg)
+      for (const [name, command] of Object.entries(pkg.scripts))
+        if (name.startsWith("test:e2e") || /playwright(?:-core)?\s+test/.test(String(command)))
+          issues.push(`${manifest}: 浏览器回归入口 ${name} 已退役`);
+    for (const name of readdirSync(join(root, dir)))
+      if (/^playwright\.config\.[cm]?[jt]s$/.test(name))
+        issues.push(`${join(dir, name)}: 浏览器测试配置已退役`);
   }
-  if ("scripts" in pkg)
-    for (const [name, command] of Object.entries(pkg.scripts))
-      if (name.startsWith("test:e2e") || /playwright(?:-core)?\s+test/.test(String(command)))
-        issues.push(`package.json: 浏览器回归入口 ${name} 已退役`);
-  for (const name of readdirSync(root))
-    if (/^playwright\.config\.[cm]?[jt]s$/.test(name)) issues.push(`${name}: 浏览器测试配置已退役`);
   if (
     existsSync(join(root, "e2e")) &&
     [...new Bun.Glob("**/*").scanSync({ cwd: join(root, "e2e"), onlyFiles: true })].length > 0
@@ -29,11 +38,11 @@ export function inspectTestBoundaries(root: string): string[] {
     /@playwright\/test|playwright(?:-core)?|puppeteer(?:-core)?|selenium-webdriver|webdriverio/;
   const browserModule = new RegExp(`^(?:${browserPackage.source})(?:/|$)`);
   const auxiliary = new Set([
-    "scripts/shot.mjs",
-    "scripts/frame-probe.ts",
-    "scripts/cost-probe.ts",
-    "scripts/visual-compare.mjs",
-    "scripts/mobile-context.ts",
+    "scripts/browser/shot.ts",
+    "scripts/browser/frame-probe.ts",
+    "scripts/browser/cost-probe.ts",
+    "scripts/browser/visual-compare.ts",
+    "scripts/browser/mobile-context.ts",
   ]);
   function scan(source: ts.SourceFile): void {
     const path = source.fileName;

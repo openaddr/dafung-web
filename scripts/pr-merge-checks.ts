@@ -24,8 +24,12 @@ const rules: Array<[RegExp, string[]]> = [
     /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/src-tauri\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.fallowrc\.json|components\.json)$)/,
     [],
   ],
-  [/^scripts\/.+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
-  [/^scripts\/(?:client-preview|sim-options)\.ts$/, []],
+  [/^scripts\/(?!browser\/).+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
+  [
+    /^scripts\/browser\/(?:[^/]+\.ts|package\.json|bun\.lock|tsconfig\.json)$/,
+    ["typecheck:browser"],
+  ],
+  [/^scripts\/(?:client-preview|mobile-viewports|sim-options)\.ts$/, []],
   [/^scripts\/headless-(?:lobby|player)\.ts$/, ["test:protocol"]],
   [/^scripts\/mcp-seat-client\.ts$/, []],
   [

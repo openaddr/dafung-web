@@ -15,9 +15,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "bun";
-import { chromium } from "playwright-core";
-import { previewClient } from "./client-preview.ts";
-import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context.ts";
+import type { GameSnapshot } from "@app/store/gameStore";
+import { type Browser, type Page, chromium } from "playwright-core";
+import { previewClient } from "../client-preview";
+import { MOBILE_CONTEXT_OPTIONS } from "./mobile-context";
 
 const PORT_TRUTH = 4330;
 const PORT_CURRENT = 4331;
@@ -65,30 +66,26 @@ try {
   rmSync(wt, { recursive: true });
 }
 
-async function compare(browser, truthUrl, currentUrl) {
+async function compare(browser: Browser, truthUrl: string, currentUrl: string) {
   /** 读当前 store 的全量快照。 */
-  const snap = (page) => page.evaluate(() => window.__dafung.snapshot());
-  const waitFxIdle = (page) =>
-    page.waitForFunction(
-      () => {
-        const fx = window.__dafung.controller()?.fx;
-        return fx == null || !fx.playing;
-      },
-      undefined,
-      { timeout: 20_000, polling: 100 },
-    );
-  const fontsReady = (page) => page.evaluate(() => document.fonts.ready);
+  const snap = (page: Page) => page.evaluate(() => window.__dafung!.snapshot()!);
+  const waitFxIdle = (page: Page) =>
+    page.waitForFunction(() => !window.__dafung!.controller()!.fxBusy, undefined, {
+      timeout: 20_000,
+      polling: 100,
+    });
+  const fontsReady = (page: Page) => page.evaluate(() => document.fonts.ready);
   /** 双 rAF:等布局与绘制沉降(确定性闸,非盲睡)。 */
-  const twoFrames = (page) =>
+  const twoFrames = (page: Page) =>
     page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  async function shot(page, path) {
+  async function shot(page: Page, path: string) {
     await fontsReady(page);
     await twoFrames(page);
     await page.screenshot({ path, animations: "disabled", scale: "css" });
     console.log("shot ->", path);
   }
 
-  const park = (s) =>
+  const park = (s: GameSnapshot) =>
     s.phase === "Playing" &&
     s.activeIndex === 0 &&
     s.decisionOwner === 0 &&
@@ -97,7 +94,7 @@ async function compare(browser, truthUrl, currentUrl) {
   /** 人类自身回合 Awaiting 停靠后冻结时钟:
    *  轮询体内代发「暂不交易/不用」两类 bot 回合询问窗,停靠即冻结后复核——冻结 gap 内被
    *  同步链推走则解冻续等下一拍。锦囊「不出」不放行(AwaitingJinnang 本身是合法停靠)。 */
-  async function parkMyTurn(page, timeoutMs = 90_000) {
+  async function parkMyTurn(page: Page, timeoutMs = 90_000) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       if (Date.now() > deadline)
@@ -109,16 +106,16 @@ async function compare(browser, truthUrl, currentUrl) {
         }
       }
       if (park(await snap(page))) {
-        await page.evaluate(() => window.__dafung.clockPause());
+        await page.evaluate(() => window.__dafung!.clockPause());
         if (park(await snap(page))) return;
-        await page.evaluate(() => window.__dafung.clockResume());
+        await page.evaluate(() => window.__dafung!.clockResume());
       }
       await page.waitForTimeout(150);
     }
   }
 
   /** 一侧四场景采集,返回 { gameoverError } —— 终局屏造态失败不炸整轮(降级三场景)。 */
-  async function captureSide(url, sideDir) {
+  async function captureSide(url: string, sideDir: string) {
     mkdirSync(sideDir, { recursive: true });
     const ctx = await browser.newContext({
       ...MOBILE_CONTEXT_OPTIONS,
@@ -127,7 +124,7 @@ async function compare(browser, truthUrl, currentUrl) {
     });
     const page = await ctx.newPage();
     // 演出加速 + 调试桥门禁键(单源 src/app/fx/timings.ts;字面量
-    // 随 shot.mjs 注记同步)。
+    // 随 shot.ts 注记同步)。
     await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25"));
     await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
 
@@ -143,7 +140,7 @@ async function compare(browser, truthUrl, currentUrl) {
     await page.waitForLoadState("networkidle");
     await shot(page, join(sideDir, "02-setup.png"));
 
-    // ③ 对局静帧:UI 旅程开局(同 shot.mjs enterGame 三步)→ 停靠冻结
+    // ③ 对局静帧:UI 旅程开局(同 shot.ts enterGame 三步)→ 停靠冻结
     await page.getByTestId(TID.startGame).tap();
     await page.locator(".bv-tile.bv-selectable").first().waitFor({ timeout: 30_000 });
     await page.locator(".bv-tile.bv-selectable").first().tap();
@@ -158,9 +155,9 @@ async function compare(browser, truthUrl, currentUrl) {
     try {
       await waitFxIdle(page);
       await page.evaluate(() => {
-        const bridge = window.__dafung;
+        const bridge = window.__dafung!;
         bridge.plant({ kind: "armGameOver", winnerSeat: 0, reason: "TargetNetWorth" });
-        bridge.controller().sync();
+        bridge.sync();
       });
       await page.getByTestId(TID.victoryScreen).waitFor({ timeout: 15_000 });
       await waitFxIdle(page);
@@ -173,7 +170,7 @@ async function compare(browser, truthUrl, currentUrl) {
   }
 
   /** 在移动视口中滚读两个画面。图片路径相对 outDir。 */
-  async function compose(sceneName, truthRel, currentRel, outPng) {
+  async function compose(sceneName: string, truthRel: string, currentRel: string, outPng: string) {
     const htmlPath = join(outDir, "_compose.html");
     writeFileSync(
       htmlPath,
