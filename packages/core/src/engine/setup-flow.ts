@@ -9,7 +9,7 @@ import { beginTurnJinnang } from "./jinnang-execution";
 import { createTreasureDeck } from "./treasures";
 import { formatMoney } from "./money";
 import { beginGameEventBatch, emitGameEvent } from "./game-events";
-import { seatHoldingOf } from "../protocol/seat-record";
+import { holdingRecordOf } from "./player-record";
 import { createPropertyHolding } from "./defense";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import type { TileDef } from "./board";
@@ -173,7 +173,7 @@ function pickCapitalInternal(
     tileIndex,
     propertyId: def.id,
     cost: choice.cost,
-    holding: seatHoldingOf(holding),
+    holding: holdingRecordOf(holding),
   }); // 事件流(#375):选都建城
   g.logEvent(
     "setup",

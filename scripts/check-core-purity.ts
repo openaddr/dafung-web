@@ -214,6 +214,20 @@ for (const path of publicSources.scanSync({ cwd: ROOT })) {
   }
   checkGlobals(source);
   if (!path.startsWith("src/engine/")) continue;
+  // 引擎只定义游戏事实。房间编排和按席传输单向依赖引擎，类型引用也遵守此边界。
+  for (const ref of [...refs.importedFiles, ...refs.referencedFiles]) {
+    const target = ref.fileName.replace(/^@dafung\/core\//, `${ROOT}/src/`);
+    const module = relative(ROOT, resolve(dirname(full), target)).replaceAll("\\", "/");
+    if (/^src\/(?:protocol|room)\//.test(module)) {
+      violations.push({
+        rule: "engine-import",
+        rel,
+        line: source.getLineAndCharacterOfPosition(ref.pos).line + 1,
+        text: ref.fileName,
+        message: "引擎引入房间或协议层",
+      });
+    }
+  }
   // 剥注释后扫描引擎的 player-agnostic 与确定性规则。
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const lines = code.split("\n");

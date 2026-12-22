@@ -14,18 +14,13 @@ import type { RoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { createClock } from "@sinonjs/fake-timers";
-import { createMemorySocketPair } from "../apps/client/src/app/net/transport";
-import { HeadlessPlayer } from "./headless-player";
-import type { McpSeatDecision } from "./mcp-seat-decision";
-import { McpSeatWait } from "./mcp-seat-wait";
-import { OnlineClient } from "./online-client";
+import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
+import { HeadlessPlayer } from "../headless-player";
+import { projectMcpSeatView, type McpSeatDecision, type McpSeatNotice } from "./seat-decision";
+import { McpSeatWait } from "./seat-wait";
+import { OnlineClient } from "../online-client";
 
 type Reply = SubmissionResultMsg | Extract<ServerMsg, { type: "error" }>;
-export type McpSeatNotice = Extract<
-  GameEvent,
-  { kind: "peekApplied" | "treasureTraded" | "bankruptcySettled" | "bankruptcySwept" }
->;
-
 const EVENT_PAGE_SIZE = 32;
 const RETAINED_EVENT_COUNT = 256;
 
@@ -93,46 +88,6 @@ function eventPage(
     eventFromCursor: encode(from),
     eventCursor: encode(next),
     hasMoreEvents: next < count,
-  };
-}
-
-/** 决策、回合与公开余额供每次观察读取。较大的沙盘、资产与对局日志各有查询入口。 */
-function decisionView({ snapshot, decisionOptions, ...interaction }: HeadlessPlayer["view"]) {
-  return {
-    ...interaction,
-    // 其余候选由对应的交互视图交付。
-    decisionOptions: decisionOptions?.kind === "landDecision" ? decisionOptions : undefined,
-    snapshot: {
-      gameId: snapshot.gameId,
-      phase: snapshot.phase,
-      setupPhase: snapshot.setupPhase,
-      turnPhase: snapshot.turnPhase,
-      turnNumber: snapshot.turnNumber,
-      round: snapshot.round,
-      activeIndex: snapshot.activeIndex,
-      decisionOwner: snapshot.decisionOwner,
-      currentSetupPlayerIndex: snapshot.currentSetupPlayerIndex,
-      offeredCapitals: snapshot.offeredCapitals,
-      pendingLand: snapshot.pendingLand,
-      pendingDebt: snapshot.pendingDebt,
-      lastLandOutcome: snapshot.lastLandOutcome,
-      reaction: snapshot.pendingReaction === null ? null : snapshot.pendingReaction.view,
-      targetNetWorth: snapshot.targetNetWorth,
-      isOver: snapshot.isOver,
-      winner: snapshot.winner,
-      winReason: snapshot.winReason,
-      logCount: snapshot.logCount,
-      players: snapshot.players.map((player) => ({
-        id: player.id,
-        guohao: player.guohao,
-        position: player.position,
-        capitalIndex: player.capitalIndex,
-        cash: player.cash,
-        netWorth: player.netWorth,
-        isBankrupt: player.isBankrupt,
-        jinnangHandCount: player.jinnangHandCount,
-      })),
-    },
   };
 }
 
@@ -212,11 +167,11 @@ export class McpTestRoom {
       wait: new McpSeatWait(),
       sent: null,
     };
-    pair.host.onClientMessage((raw) => {
+    pair.host.onMessage((raw) => {
       connection.sent = JSON.parse(raw) as InboundMsg;
     });
     this.connections.connect(roomId, seat, seatToken, pair.host);
-    pair.host.onClientClose(() => {
+    pair.host.onClose(() => {
       if (this.sessions.get(seat) === connection) this.sessions.delete(seat);
     });
     this.players.set(seat, player);
@@ -244,7 +199,7 @@ export class McpTestRoom {
     if (session === undefined) throw new Error("已认证座位缺少房间");
     const room = lobbyView(session, this.connections.onlineSeats(session));
     const nowMs = this.now();
-    const view = room.started ? decisionView(this.playingSeat(connection).view) : null;
+    const view = room.started ? projectMcpSeatView(this.playingSeat(connection).view) : null;
     return { room, nowMs, view, ...eventPage(connection, eventCursor, untilEventCursor) };
   }
 

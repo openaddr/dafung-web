@@ -18,14 +18,11 @@ import { JINNANG_ATTACK_LIMIT_PER_TURN } from "./jinnang";
 import type { PendingReaction } from "./reaction-window";
 import {
   publicPlayerRecordOf,
-  seatHoldingOf,
-  seatTreasureOf,
+  holdingRecordOf,
+  treasureRecordOf,
   type PublicPlayerRecord,
-  type SeatTreasure,
-} from "../protocol/seat-record";
-
-/** 珍宝存档保留展示字段与实例标识。 */
-export type TreasureRow = SeatTreasure;
+  type TreasureRecord,
+} from "./player-record";
 
 /** 存档记录每个座位的完整手牌。 */
 export interface SnapshotPlayer extends PublicPlayerRecord {
@@ -66,12 +63,12 @@ export interface GameSnapshot {
   // 已选国号(联机 Setup 阶段同步,防止重复国号)
   usedGuohao: string[];
   // 剩余珍宝牌堆(联机端需复现同一抽牌序列;抽牌结果由 server nextFloat 决定,牌堆内容对齐是必要的)
-  treasureDeck: TreasureRow[];
+  treasureDeck: TreasureRecord[];
   treasureVisitor: { propertyId: string; ownerIdx: number } | null;
   pendingDebt: { amount: number; creditor: string | null } | null;
   // 珍宝交涉交割托管(买家付清价款前珍宝暂存;恢复后可继续清算/交割)
   escrowTreasure: {
-    treasure: TreasureRow;
+    treasure: TreasureRecord;
     buyerIdx: number;
     sellerIdx: number;
     price: number;
@@ -429,9 +426,9 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
   {
     // 权威恢复保留牌堆顺序及每件珍宝的实例编号。
     key: "treasureDeck",
-    read: (e) => e.treasureDeck.map(seatTreasureOf),
+    read: (e) => e.treasureDeck.map(treasureRecordOf),
     write: (e, s) => {
-      e.treasureDeck = s.treasureDeck.map(seatTreasureOf);
+      e.treasureDeck = s.treasureDeck.map(treasureRecordOf);
     },
   },
   {
@@ -474,7 +471,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) =>
       e.escrowTreasure
         ? {
-            treasure: seatTreasureOf(e.escrowTreasure.treasure),
+            treasure: treasureRecordOf(e.escrowTreasure.treasure),
             buyerIdx: e.escrowTreasure.buyerIdx,
             sellerIdx: e.escrowTreasure.sellerIdx,
             price: e.escrowTreasure.price,
@@ -484,7 +481,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       const esc = s.escrowTreasure;
       e.escrowTreasure = esc
         ? {
-            treasure: seatTreasureOf(esc.treasure),
+            treasure: treasureRecordOf(esc.treasure),
             buyerIdx: esc.buyerIdx,
             sellerIdx: esc.sellerIdx,
             price: esc.price,
@@ -546,12 +543,12 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         p.learnedSkillIds = [...ps.learnedSkillIds];
         p.jinnangHand = [...ps.jinnangHand];
         p.jinnangHandCount = ps.jinnangHandCount;
-        p.treasures = ps.treasures.map(seatTreasureOf);
+        p.treasures = ps.treasures.map(treasureRecordOf);
         // 持有上限从对应城池定义读取。
         p.properties = ps.properties.map((h) => {
           const def = e.catalog.get(h.propertyId);
           if (def === null) throw new Error(`恢复快照:未知城池 ${h.propertyId}`);
-          return { ...seatHoldingOf(h), group: def.group, maxLevel: def.maxLevel };
+          return { ...holdingRecordOf(h), group: def.group, maxLevel: def.maxLevel };
         });
       });
     },

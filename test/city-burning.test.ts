@@ -16,7 +16,7 @@ import {
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 
 import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import { seatHoldingOf } from "@dafung/core/protocol/seat-record";
+import { holdingRecordOf } from "@dafung/core/engine/player-record";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const MAP = loadMap(guanzhongData);
@@ -191,7 +191,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
     burning: null,
   });
   expect(replica.snapshot.players[1].properties).toEqual(
-    authority.players[1].properties.map(seatHoldingOf),
+    authority.players[1].properties.map(holdingRecordOf),
   );
   expect(findHolding(authority.players[2], MAP.board.at(TILE + 1).propertyId)).toMatchObject({
     defense: 40,

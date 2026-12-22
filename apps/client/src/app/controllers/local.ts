@@ -8,7 +8,7 @@ import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx/timings";
-import { createMemorySocketPair, type SeatTransport } from "@app/net/transport";
+import { createMemorySocketPair, type SeatTransport } from "@dafung/core/room/memory-transport";
 import { createWorkerClock, type WorkerClock } from "@app/net/worker-clock";
 import { BOT_STEP_MS, STALL_ABORT_MS } from "@dafung/core/engine/timings";
 import { RoomRegistry } from "@dafung/core/room/room";

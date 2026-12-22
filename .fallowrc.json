@@ -3,7 +3,7 @@
   "ignoreBinaries": ["check", "jj"],
   "entry": [
     "scripts/bundle-client.ts",
-    "scripts/dev-assets.ts",
+    "apps/client/asset-plugin.ts",
     "apps/client/public/index.html",
     "apps/server/src/server.ts",
     "scripts/build-sound-clips.ts",

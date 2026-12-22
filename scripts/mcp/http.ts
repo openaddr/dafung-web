@@ -7,8 +7,8 @@ import {
   originValidationResponse,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
-import { createMcpPlayerServer } from "./mcp-player-tools";
-import { McpTestRooms } from "./mcp-test-rooms";
+import { createMcpPlayerServer } from "./player-tools";
+import { McpTestRooms } from "./test-rooms";
 
 const PORT = 4380;
 const MCP_PATH = "/mcp";

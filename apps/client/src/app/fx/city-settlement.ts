@@ -3,11 +3,8 @@ import { eventSeat } from "@dafung/core/engine/event-tiers";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import type {
-  SeatHolding,
-  SeatPresentationState,
-  SeatTreasure,
-} from "@dafung/core/protocol/seat-record";
+import type { HoldingRecord, TreasureRecord } from "@dafung/core/engine/player-record";
+import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
 import { cityTakeover, type CityDecision } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
@@ -21,7 +18,7 @@ type CityRewardKind = "damage" | "conquest" | "pool";
 type CityPayment = CityCash &
   ({ kind: "purchase" | CityRewardKind } | { kind: "capitalLoss"; toTreasury: boolean });
 
-interface SettledHolding extends Pick<SeatHolding, "level" | "defense" | "burning" | "shield"> {
+interface SettledHolding extends Pick<HoldingRecord, "level" | "defense" | "burning" | "shield"> {
   seat: number;
 }
 
@@ -50,7 +47,7 @@ export interface CitySettlementRow {
   /** 多城摘要逐城标明这次实扣，降级或易主后不能用余防反推。 */
   readonly damageLoss?: string;
   /** 升降级的前值来自本笔回执，升级截顶时无法从新值反推。 */
-  readonly previous?: Pick<SeatHolding, "level" | "defense">;
+  readonly previous?: Pick<HoldingRecord, "level" | "defense">;
   readonly conquest?: {
     formerOwner: number;
     previousDefense: number;
@@ -81,7 +78,7 @@ export interface TreasureTradeSettlement {
   readonly arrival: ArrivalContext | null;
   readonly buyerSeat: number;
   readonly sellerSeat: number;
-  readonly treasure: SeatTreasure;
+  readonly treasure: TreasureRecord;
   readonly price: number;
 }
 
@@ -147,7 +144,7 @@ export function recordMatchNotice(
 export function recordTreasureTrade(
   cursor: CitySettlementCursor,
   { buyerSeat, sellerSeat, turn, price }: TreasureTrade,
-  treasure: SeatTreasure,
+  treasure: TreasureRecord,
 ): void {
   const { visit } = cursor;
   const arrival =

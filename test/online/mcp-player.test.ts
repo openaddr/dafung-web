@@ -11,10 +11,10 @@ import type { PlayerSubmission, SubmissionResultMsg } from "@dafung/core/protoco
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { createMcpPlayerServer } from "../../scripts/mcp-player-tools";
+import { createMcpPlayerServer } from "../../scripts/mcp/player-tools";
 import { McpSeatClient, McpToolError, readMcpToolResult } from "../../scripts/mcp-seat-client";
-import type { McpTestRoom } from "../../scripts/mcp-test-room";
-import { McpTestRooms } from "../../scripts/mcp-test-rooms";
+import type { McpTestRoom } from "../../scripts/mcp/test-room";
+import { McpTestRooms } from "../../scripts/mcp/test-rooms";
 
 type Observation = ReturnType<McpTestRoom["observe"]>;
 const timeout = { timeout: 3_000 };
@@ -31,7 +31,7 @@ function stdioPlayer() {
   const mcp = new Client({ name: "dafung-player-test", version: "1.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [join(root, "scripts", "mcp-player.ts")],
+    args: [join(root, "scripts/mcp/stdio.ts")],
     cwd: root,
     env: { TMPDIR: temporary, TMP: temporary, TEMP: temporary },
   });

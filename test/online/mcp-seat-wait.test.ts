@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
-import { McpSeatWait, type McpSeatWaitPage } from "../../scripts/mcp-seat-wait";
+import { McpSeatWait, type McpSeatWaitPage } from "../../scripts/mcp/seat-wait";
 
 const immediate = { timeoutMs: 0, signal: new AbortController().signal };
 

@@ -14,6 +14,7 @@
 //      断言「按序收到下行/没有错误回报/逐帧形状合规」。
 // 等待语义:waitFor 按 FIFO 扫描缓冲,命中即取出;不命中的帧**保留在缓冲**(滤过式,
 // 照 test/online/server-cmd-error.test.ts 的 nextMessageOfType 先例),等待者先到先得。
+import type { SeatTransport } from "@dafung/core/room/memory-transport";
 import type {
   EventBatchMsg,
   PlayerSubmission,
@@ -45,14 +46,6 @@ interface OnlineClientOptions {
   now?: () => number;
 }
 
-interface OpenSeatTransport {
-  readonly open: boolean;
-  send(raw: string): void;
-  close(): void;
-  onMessage(receive: (raw: string) => void): void;
-  onClose(closed: () => void): void;
-}
-
 export class OnlineClient {
   /** 最近一份 snapshot 下行(首连/重连整房摘要都会更新;重连校准锚的读取口)。 */
   snapshot: SnapshotMsg | null = null;
@@ -77,7 +70,7 @@ export class OnlineClient {
   private resolveClosed: (info: CloseInfo) => void = () => {};
 
   private constructor(
-    private readonly transport: Pick<OpenSeatTransport, "send" | "close">,
+    private readonly transport: Pick<SeatTransport, "send" | "close">,
     readonly url: string,
     private readonly now: () => number,
   ) {
@@ -132,7 +125,7 @@ export class OnlineClient {
   /** 已建立的内存座位连接也经过相同的 JSON 归档与下行等待。 */
   static attach(
     url: string,
-    transport: OpenSeatTransport,
+    transport: SeatTransport,
     now: () => number = () => performance.now(),
   ): OnlineClient {
     if (!transport.open) throw new Error("座位传输端点已关闭");

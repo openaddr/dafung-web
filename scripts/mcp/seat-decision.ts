@@ -3,10 +3,75 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
 import type { JinnangInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { TargetSelection, TargetStep } from "@dafung/core/protocol/target-selection";
-import type { McpTestRoom } from "./mcp-test-room";
+import type { GameEvent } from "@dafung/core/engine/game-events";
+import type { HeadlessPlayer } from "../headless-player";
 
-type Observation = ReturnType<McpTestRoom["observe"]>;
-type SeatView = NonNullable<Observation["view"]>;
+export type McpSeatNotice = Extract<
+  GameEvent,
+  { kind: "peekApplied" | "treasureTraded" | "bankruptcySettled" | "bankruptcySwept" }
+>;
+
+export function seatNotices(events: readonly GameEvent[], seat: number): McpSeatNotice[] {
+  return events.filter((event): event is McpSeatNotice => {
+    switch (event.kind) {
+      case "peekApplied":
+        return event.viewerSeat === seat;
+      case "treasureTraded":
+        return event.buyerSeat === seat || event.sellerSeat === seat;
+      case "bankruptcySettled":
+      case "bankruptcySwept":
+        return event.seat === seat || event.creditor?.seat === seat;
+      default:
+        return false;
+    }
+  });
+}
+
+/** 决策、回合与公开余额供每次观察读取。较大的沙盘、资产与对局日志各有查询入口。 */
+export function projectMcpSeatView({
+  snapshot,
+  decisionOptions,
+  ...interaction
+}: HeadlessPlayer["view"]) {
+  return {
+    ...interaction,
+    // 其余候选由对应的交互视图交付。
+    decisionOptions: decisionOptions?.kind === "landDecision" ? decisionOptions : undefined,
+    snapshot: {
+      gameId: snapshot.gameId,
+      phase: snapshot.phase,
+      setupPhase: snapshot.setupPhase,
+      turnPhase: snapshot.turnPhase,
+      turnNumber: snapshot.turnNumber,
+      round: snapshot.round,
+      activeIndex: snapshot.activeIndex,
+      decisionOwner: snapshot.decisionOwner,
+      currentSetupPlayerIndex: snapshot.currentSetupPlayerIndex,
+      offeredCapitals: snapshot.offeredCapitals,
+      pendingLand: snapshot.pendingLand,
+      pendingDebt: snapshot.pendingDebt,
+      lastLandOutcome: snapshot.lastLandOutcome,
+      reaction: snapshot.pendingReaction === null ? null : snapshot.pendingReaction.view,
+      targetNetWorth: snapshot.targetNetWorth,
+      isOver: snapshot.isOver,
+      winner: snapshot.winner,
+      winReason: snapshot.winReason,
+      logCount: snapshot.logCount,
+      players: snapshot.players.map((player) => ({
+        id: player.id,
+        guohao: player.guohao,
+        position: player.position,
+        capitalIndex: player.capitalIndex,
+        cash: player.cash,
+        netWorth: player.netWorth,
+        isBankrupt: player.isBankrupt,
+        jinnangHandCount: player.jinnangHandCount,
+      })),
+    },
+  };
+}
+
+type SeatView = ReturnType<typeof projectMcpSeatView>;
 type Snapshot = SeatView["snapshot"];
 
 type Progress = Pick<Snapshot, "turnPhase" | "turnNumber" | "activeIndex"> & { seat: number };
@@ -191,7 +256,7 @@ function currentDecision(view: SeatView) {
 }
 
 /** 只从本席已认证的投影提取当前抉择，房间与事件游标由调用方处理。 */
-export function projectMcpSeatDecision({ view }: Observation): McpSeatDecision {
+export function projectMcpSeatDecision({ view }: { view: SeatView | null }): McpSeatDecision {
   if (view === null) return { status: "waiting", phase: "Lobby", decisionPoint: null };
   const { snapshot, seat, decisionPoint, interactive, reaction, autopilot, autopilotInteractive } =
     view;

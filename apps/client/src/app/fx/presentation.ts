@@ -7,7 +7,8 @@ import type { PropertyChangeTrace } from "@dafung/core/engine/authority";
 import { eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
-import type { SeatSnapshot, SeatTreasure } from "@dafung/core/protocol/seat-record";
+import type { TreasureRecord } from "@dafung/core/engine/player-record";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
 import type { CitySettlementReadout } from "./city-settlement";
@@ -193,7 +194,7 @@ export type SellerCash =
       /** 保留播报使用的原回执身份，付清前的公开读数只留在本次演出。 */
       payment: TreasureDelivery;
       buyerCashBefore: number;
-      treasure: SeatTreasure;
+      treasure: TreasureRecord;
     })
   | {
       kind: "sellerChange";

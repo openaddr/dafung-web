@@ -51,6 +51,7 @@ function fixture() {
 
 test("切换固定源码清掉退役文件,保留未变文件时间和构建缓存;内容漂移直接拒绝", () => {
   const f = fixture();
+  writeFileSync(join(f.repo, "bun.lock"), "first");
   writeFileSync(join(f.repo, "kept.ts"), "export const kept = 1;\n");
   writeFileSync(join(f.repo, "retired.ts"), "old\n");
   const first = f.commit();
@@ -58,10 +59,16 @@ test("切换固定源码清掉退役文件,保留未变文件时间和构建缓�
   utimesSync(join(f.cache, "kept.ts"), 1000, 1000);
   mkdirSync(join(f.cache, "apps/client/src-tauri/target"), { recursive: true });
   writeFileSync(join(f.cache, "apps/client/src-tauri/target/artifact"), "compiled");
+  const deps = ["node_modules", "apps/client/node_modules"];
+  for (const dir of deps) mkdirSync(join(f.cache, dir), { recursive: true });
+  syncApkSource(first, f.cache, f.repo);
+  for (const dir of deps) expect(existsSync(join(f.cache, dir))).toBe(true);
+  writeFileSync(join(f.repo, "bun.lock"), "next");
   rmSync(join(f.repo, "retired.ts"));
   writeFileSync(join(f.repo, "added.ts"), "new\n");
   const next = f.commit();
   syncApkSource(next, f.cache, f.repo);
+  for (const dir of deps) expect(existsSync(join(f.cache, dir))).toBe(false);
   expect(existsSync(join(f.cache, "retired.ts"))).toBe(false);
   expect(readFileSync(join(f.cache, "added.ts"), "utf8")).toBe("new\n");
   expect(statSync(join(f.cache, "kept.ts")).mtimeMs).toBe(1000000);

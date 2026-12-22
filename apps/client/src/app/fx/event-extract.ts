@@ -14,11 +14,8 @@ import type { CityDamageImpact, CityRewardReceipt } from "@dafung/core/engine/ci
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/engine/event-tiers";
-import type {
-  SeatReaction,
-  SeatPresentationState,
-  SeatTreasure,
-} from "@dafung/core/protocol/seat-record";
+import type { TreasureRecord } from "@dafung/core/engine/player-record";
+import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import { formatBroadcastNotice } from "./broadcast-notice";
 import {
@@ -262,7 +259,7 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
 export function treasureTransfers(events: readonly GameEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
   const transferredGains = new Map<GameEvent, "treasureStolen" | "treasureTraded">();
-  const trades = new Map<GameEvent, SeatTreasure>();
+  const trades = new Map<GameEvent, TreasureRecord>();
   for (const event of events) {
     if (event.kind === "treasureGained") {
       latestGains.set(treasureGainKey(event, event.seat, event.treasureId), event);

@@ -1,7 +1,7 @@
 import type { GameCommand, GameEngine } from "../engine/authority";
 import { canUpgrade } from "../engine/economy";
 import { findHolding } from "../engine/player";
-import type { TreasureRow } from "../engine/snapshot";
+import type { TreasureRecord } from "../engine/player-record";
 import { guidePriceOf, premiumPriceOf } from "../engine/treasures";
 
 export type TreasureOwnerCommand = Extract<GameCommand, { type: "resolveTreasureOwner" }>;
@@ -10,7 +10,7 @@ export type TreasureTradeIntent =
   | { type: "chooseTreasureMode"; mode: TreasureTradeMode }
   | { type: "selectTreasure"; treasureId: string };
 
-export interface TreasureTradeCandidate extends TreasureRow {
+export interface TreasureTradeCandidate extends TreasureRecord {
   guidePrice: number;
   premiumPrice: number;
 }

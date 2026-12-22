@@ -4,7 +4,7 @@ import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { MAP } from "../../scripts/engine-helpers";
-import { serveMcpPlayerHttp } from "../../scripts/mcp-player-http";
+import { serveMcpPlayerHttp } from "../../scripts/mcp/http";
 import {
   McpSeatClient,
   readMcpToolResult,

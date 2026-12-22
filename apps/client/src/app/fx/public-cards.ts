@@ -2,7 +2,8 @@ import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { JinnangReactionView, MarchReactionView } from "@dafung/core/engine/reaction-window";
-import type { SeatSnapshot, SeatReaction, SeatTreasure } from "@dafung/core/protocol/seat-record";
+import type { TreasureRecord } from "@dafung/core/engine/player-record";
+import type { SeatSnapshot, SeatReaction } from "@dafung/core/protocol/seat-record";
 import type { CardAim, CityStrike } from "./city-strike";
 import type { TreasureExplorationEvent } from "./presentation";
 
@@ -68,7 +69,7 @@ export interface PublicExploration {
   colorIndex: number;
   treasureCount: number;
   outcome:
-    | { kind: "waiting"; treasure: SeatTreasure; die: number }
+    | { kind: "waiting"; treasure: TreasureRecord; die: number }
     | NonNullable<SeatSnapshot["lastExploration"]>["outcome"];
 }
 

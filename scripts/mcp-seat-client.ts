@@ -4,8 +4,8 @@ import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-in
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { PlayerSubmission, SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import type { CallToolRequestOptions, CallToolResult, Client } from "@modelcontextprotocol/client";
-import type { McpSeatDecisionReply } from "./mcp-player-tools";
-import type { McpTestRoom } from "./mcp-test-room";
+import type { McpSeatDecisionReply } from "./mcp/player-tools";
+import type { McpTestRoom } from "./mcp/test-room";
 
 export class McpToolError extends Error {
   constructor(
@@ -218,23 +218,15 @@ export class McpSeatClient {
     );
   }
 
-  readLog(offset: number, options: LogOptions = {}): Promise<LogPage> {
-    return this.#run(() => this.#readLog(offset, options));
-  }
-
   readReceiptLog(
     submissionId: string,
-    { limit = RECEIPT_LOG_LIMIT, format }: LogOptions = {},
+    { limit = RECEIPT_LOG_LIMIT, format = "brief" }: LogOptions = {},
   ): Promise<LogPage> {
     return this.#run(() => {
       const { receipt } = this.#knownSubmission(submissionId);
       if (!("logOffset" in receipt)) throw new Error(`提交 ${submissionId} 的回执无日志行号`);
-      return this.#readLog(receipt.logOffset, { limit, format });
+      return this.#call<LogPage>("read_log", { offset: receipt.logOffset, limit, format });
     });
-  }
-
-  #readLog(offset: number, { limit, format = "brief" }: LogOptions): Promise<LogPage> {
-    return this.#call("read_log", { offset, limit, format });
   }
 
   #knownSubmission(submissionId: string): SubmittedIntent {
