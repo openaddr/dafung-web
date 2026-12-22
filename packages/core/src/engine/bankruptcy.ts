@@ -8,7 +8,7 @@ import { guidePriceOf } from "./treasures";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
 import { recordMatchCash } from "./match-statistics";
-import { seatTreasureOf } from "../protocol/seat-record";
+import { treasureRecordOf } from "./player-record";
 import type { Player } from "./model";
 
 /** 交割托管:买家付清价款 → 珍宝交货给买家。买家得宝(TreasureGained)/卖家售出(TreasureSold)/
@@ -62,7 +62,7 @@ function returnEscrowToDeck(g: GameEngine): void {
   g.treasureDeck.push(e.treasure);
   emitGameEvent(g, e.sellerIdx, {
     kind: "treasureReturnedToDeck",
-    treasure: seatTreasureOf(e.treasure),
+    treasure: treasureRecordOf(e.treasure),
   });
   g.logEvent(
     "trade",
@@ -118,7 +118,7 @@ function seizeBankruptAssetsTraced(g: GameEngine, player: Player, creditor: Play
       : {
           seat: g.players.indexOf(creditor),
           cashAfter: creditor.cash,
-          treasures: treasures.map(seatTreasureOf),
+          treasures: treasures.map(treasureRecordOf),
         };
   const creditorSeat = creditorAssets === null ? null : creditorAssets.seat;
   recordMatchCash(g, fromSeat, -sweptCash);

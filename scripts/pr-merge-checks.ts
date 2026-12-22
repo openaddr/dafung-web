@@ -25,10 +25,11 @@ const rules: Array<[RegExp, string[]]> = [
     [],
   ],
   [/^scripts\/.+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
-  [/^scripts\/(?:client-preview|dev-assets|sim-options)\.ts$/, []],
+  [/^scripts\/(?:client-preview|sim-options)\.ts$/, []],
   [/^scripts\/headless-(?:lobby|player)\.ts$/, ["test:protocol"]],
+  [/^scripts\/mcp-seat-client\.ts$/, []],
   [
-    /^scripts\/mcp-(?:player(?:-http|-tools)?|test-room|test-rooms|seat-(?:client|decision|wait))\.ts$/,
+    /^scripts\/mcp\/(?:(?:stdio|http|player-tools|test-rooms?|seat-decision|seat-wait)\.ts|package\.json)$/,
     [],
   ],
   [/^scripts\/rule-docs\.ts$/, ["check:rule-docs"]],
@@ -78,7 +79,7 @@ const rules: Array<[RegExp, string[]]> = [
   [/^apps\/client\/(?:src\/|public\/)/, []],
   [/^AGENTS\.md$/, ["check:agents-budget"]],
   [
-    /^(?:scripts\/(?:build-dist|bundle-client|dist-freshness|packaged-maps)\.ts$|bunfig\.toml$)/,
+    /^(?:scripts\/(?:build-dist|bundle-client|dist-freshness|packaged-maps)\.ts$|apps\/client\/asset-plugin\.ts$|bunfig\.toml$)/,
     ["test:build"],
   ],
   [/^scripts\/(?:bun-release|test-lock|test-source-scan)\.ts$/, ["test:release-guard"]],

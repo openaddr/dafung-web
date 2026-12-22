@@ -2,7 +2,7 @@
 // (曾并列的 WsSeatTransport 真承载段随实现删除——联机侧不经本接口,OnlineController
 // 直用 ReconnectingSocket,其建连/断线语义由 reconnecting-socket.test 守。)
 import { describe, it, expect } from "bun:test";
-import { createMemorySocketPair } from "../../apps/client/src/app/net/transport";
+import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 
 describe("MemorySocket(内存双工,#397)", () => {
   it("收发序:双向各自保序,载荷字符串原样透传(JSON 契约)", () => {
@@ -10,7 +10,7 @@ describe("MemorySocket(内存双工,#397)", () => {
     const clientSeen: string[] = [];
     const hostSeen: string[] = [];
     client.onMessage((d) => clientSeen.push(d));
-    host.onClientMessage((d) => hostSeen.push(d));
+    host.onMessage((d) => hostSeen.push(d));
 
     // 交错发送:上行下行各自保序,互不串扰
     client.send('{"a":1}');
@@ -34,7 +34,7 @@ describe("MemorySocket(内存双工,#397)", () => {
   it("断线语义:客户端 close → 对端收 onClose 恰一次,两端 open 翻 false,再 send 抛错", () => {
     const { client, host } = createMemorySocketPair(0);
     let hostClosed = 0;
-    host.onClientClose(() => hostClosed++);
+    host.onClose(() => hostClosed++);
     client.close();
     expect(hostClosed).toBe(1);
     expect(client.open).toBe(false);

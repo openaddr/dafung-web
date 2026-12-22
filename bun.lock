@@ -10,20 +10,18 @@
       "devDependencies": {
         "@happy-dom/global-registrator": "^21.0.4",
         "@modelcontextprotocol/client": "2.4.0",
-        "@modelcontextprotocol/server": "2.4.0",
-        "@sinonjs/fake-timers": "^15.4.0",
-        "@tauri-apps/api": "2.12.4",
-        "@types/bun": "1.5.0",
-        "@types/react": "^19.2.18",
-        "@types/react-dom": "^19.2.4",
-        "bun-plugin-tailwind": "0.1.2",
+        "@modelcontextprotocol/server": "catalog:",
+        "@sinonjs/fake-timers": "catalog:",
+        "@tauri-apps/api": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
         "fake-indexeddb": "^6.2.8",
         "happy-dom": "^21.0.4",
         "playwright-core": "1.66.1",
-        "react": "^19.2.8",
-        "react-dom": "^19.2.8",
+        "react": "catalog:",
+        "react-dom": "catalog:",
         "typescript": "^5.7.0",
-        "zod": "4.6.5",
       },
     },
     "apps/client": {
@@ -31,16 +29,18 @@
       "dependencies": {
         "@base-ui/react": "^1.8.0",
         "@dafung/core": "workspace:*",
-        "@tauri-apps/api": "2.12.4",
+        "@tauri-apps/api": "catalog:",
         "@tauri-apps/plugin-clipboard-manager": "2.4.0",
-        "react": "^19.2.8",
-        "react-dom": "^19.2.8",
+        "react": "catalog:",
+        "react-dom": "catalog:",
         "zustand": "^5.0.15",
       },
       "devDependencies": {
         "@tauri-apps/cli": "^2.11.4",
-        "@types/react": "^19.2.18",
-        "@types/react-dom": "^19.2.4",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "bun-plugin-tailwind": "0.1.2",
         "tailwindcss": "^4.3.3",
       },
     },
@@ -53,6 +53,27 @@
     "packages/core": {
       "name": "@dafung/core",
     },
+    "scripts/mcp": {
+      "name": "@dafung/mcp",
+      "dependencies": {
+        "@dafung/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@modelcontextprotocol/server": "catalog:",
+        "@sinonjs/fake-timers": "catalog:",
+        "zod": "4.6.5",
+      },
+    },
+  },
+  "catalog": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@sinonjs/fake-timers": "^15.4.0",
+    "@tauri-apps/api": "2.12.4",
+    "@types/bun": "1.5.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
   },
   "packages": {
     "@babel/runtime": ["@babel/runtime@7.29.7", "", {}, "sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw=="],
@@ -64,6 +85,8 @@
     "@dafung/client": ["@dafung/client@workspace:apps/client"],
 
     "@dafung/core": ["@dafung/core@workspace:packages/core"],
+
+    "@dafung/mcp": ["@dafung/mcp@workspace:scripts/mcp"],
 
     "@dafung/server": ["@dafung/server@workspace:apps/server"],
 

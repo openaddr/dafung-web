@@ -43,6 +43,7 @@ export function distInputFingerprint(): string {
   return fingerprint([
     join(CLIENT_DIR, "src"),
     join(CLIENT_DIR, "public"),
+    join(CLIENT_DIR, "asset-plugin.ts"),
     join(CLIENT_DIR, "package.json"),
     join(CLIENT_DIR, "tsconfig.json"),
     "scripts/bundle-client.ts",

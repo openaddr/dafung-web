@@ -3,4 +3,4 @@
 root = "test"
 
 [serve.static]
-plugins = ["bun-plugin-tailwind", "./scripts/dev-assets.ts"]
+plugins = ["./apps/client/asset-plugin.ts"]

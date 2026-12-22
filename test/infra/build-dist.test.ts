@@ -57,6 +57,7 @@ function fixture(): string {
   ]) {
     cpSync(join(ROOT, "scripts", script), join(root, "scripts", script));
   }
+  cpSync(join(ROOT, CLIENT, "asset-plugin.ts"), join(root, CLIENT, "asset-plugin.ts"));
   cpSync(join(ROOT, CORE, "src"), join(root, CORE, "src"), { recursive: true });
   writeFileSync(
     join(root, "package.json"),
@@ -164,6 +165,7 @@ testBuild(
       ],
       [join(CLIENT, "public/message.txt"), "changed resource"],
       ["bunfig.toml", "[serve.static]"],
+      [join(CLIENT, "asset-plugin.ts"), "// 资源打包策略变更"],
       [join(CLIENT, "package.json"), '{"type":"module","private":true}'],
       ["package.json", readFileSync(join(root, "package.json"), "utf8") + "\n"],
       ["scripts/packaged-maps.ts", "// 构建工具变更"],

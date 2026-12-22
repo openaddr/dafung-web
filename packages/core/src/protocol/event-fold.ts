@@ -4,17 +4,13 @@ import {
   eventSeatPlayer,
   type FoldHandledKind,
 } from "../engine/event-tiers";
-import type { GameEvent, GameEventBody } from "../engine/game-events";
+import { nextExploration, type GameEvent, type GameEventBody } from "../engine/game-events";
 import { netWorth } from "../engine/networth";
 import { applySkillGain, heldSkillOf } from "../engine/held-skills";
-import {
-  nextExploration,
-  type SeatHolding,
-  type SeatPlayer,
-  type SeatSnapshot,
-} from "./seat-record";
+import type { HoldingRecord } from "../engine/player-record";
+import type { SeatPlayer, SeatSnapshot } from "./seat-record";
 
-function holdingOf(player: SeatPlayer, propertyId: string): SeatHolding {
+function holdingOf(player: SeatPlayer, propertyId: string): HoldingRecord {
   const holding = player.properties.find((city) => city.propertyId === propertyId);
   if (holding === undefined) throw new Error(`事件消费:${propertyId} 不在 ${player.guohao} 名下`);
   return holding;

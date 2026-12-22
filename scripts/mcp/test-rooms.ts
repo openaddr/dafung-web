@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { entryFromFile, type MapEntry } from "@dafung/core/engine/map-source";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import { RoomError, type CreateRoomConfig } from "@dafung/core/room/room";
-import { createBuiltinMapLoader, readMapCatalog } from "../apps/server/src/map-files";
-import { FileRoomPersistence } from "../apps/server/src/room-persistence";
-import { McpTestRoom } from "./mcp-test-room";
+import { createBuiltinMapLoader, readMapCatalog } from "../../apps/server/src/map-files";
+import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
+import { McpTestRoom } from "./test-room";
 
 /** 一份宿主持有多间测试房，供各 MCP 会话共用。 */
 export class McpTestRooms {

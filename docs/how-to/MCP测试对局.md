@@ -2,15 +2,17 @@
 
 ## 启动与入座
 
-在装好依赖的工作区运行 `bun run mcp:player:http`。让每个 Agent 的 MCP 客户端都使用 Streamable HTTP，连接 `http://127.0.0.1:4380/mcp`。可用 `bun run mcp:player:http --port 0` 让系统分配端口，客户端填启动时打印的地址。房间由这个测试进程持有。[默认端口 `PORT`](../../scripts/mcp-player-http.ts)
+只运行测试房时，可以在全新工作区执行 `bun install --frozen-lockfile --filter @dafung/mcp`。参与开发和运行仓库测试时用完整的 `bun install`。
 
-原有标准输入输出方式可用 `bun run mcp:player`。在 MCP 客户端中，命令填 `bun`，参数填该工作区 `scripts/mcp-player.ts` 的绝对路径。同一进程里的工具调用共用测试房间。
+运行 `bun run mcp:player:http`。让每个 Agent 的 MCP 客户端都使用 Streamable HTTP，连接 `http://127.0.0.1:4380/mcp`。可用 `bun run mcp:player:http --port 0` 让系统分配端口，客户端填启动时打印的地址。房间由这个测试进程持有。[默认端口 `PORT`](../../scripts/mcp/http.ts)
+
+原有标准输入输出方式可用 `bun run mcp:player`。在 MCP 客户端中，命令填 `bun`，参数填该工作区 `scripts/mcp/stdio.ts` 的绝对路径。同一进程里的工具调用共用测试房间。
 
 房主调用 `create_room` 并分享房间码。其他玩家用房间码调用 `join_room`，各自保存返回的 `roomId`、`seat`、`seatToken`。这些字段平铺在座位工具输入中。负责推进测试时钟的协调者保存建房返回的 `clockToken`。
 
 ## Agent 的抉择循环
 
-调用 `wait_for_decision` 等本席抉择。等待由服务端续读本席事件，其他席可以继续提交。默认最长等待 25 秒，`timeoutMs: 0` 会即时检查。[等待时限 `MAX_MCP_SEAT_WAIT_MS`](../../scripts/mcp-seat-wait.ts)
+调用 `wait_for_decision` 等本席抉择。等待由服务端续读本席事件，其他席可以继续提交。默认最长等待 25 秒，`timeoutMs: 0` 会即时检查。[等待时限 `MAX_MCP_SEAT_WAIT_MS`](../../scripts/mcp/seat-wait.ts)
 
 - `decision` 带当前候选、阶段、已选步骤和应答期限。取回复中的 `decision.decisionPoint` 作为 `act_as_seat` 的 `observedPoint`。本席在别人的回合也可能收到响应窗询问。
 - 轮首时，每席用自己的决策点发 `selectRoundSkill` 草选 `skillId`，再发 `confirm`。先确认的席位可在本席视图看到等待状态，其他席位仍可用原决策点应答。「随机应变」用 `selectSkillSwapCandidate` 选择新技、`selectSkillToReplace` 选择旧技，再发 `confirm`；发 `keepSkills` 可保留原技能。
@@ -28,26 +30,26 @@
 
 ## 观察、回执与恢复
 
-- `observe_seat` 返回当前局面摘要、本席抉择、可用候选、已选步骤、期限以及本席可见的事件。省略游标时，返回最近一页，最多 32 条事件。每席保存返回的 `eventCursor`，下次观察用该游标读取之后的事件。若 `hasMoreEvents` 为真，继续分页。重放某页时，把该页的 `eventFromCursor` 和 `eventCursor` 分别作为 `eventCursor` 和 `untilEventCursor` 传入。每席连接的游标回读窗口为最近 256 条事件。收到 `eventCursorExpired` 时，省略游标重新请求摘要和游标。[事件上限 `EVENT_PAGE_SIZE` 和 `RETAINED_EVENT_COUNT`](../../scripts/mcp-test-room.ts)
-- `read_board` 查询完整沙盘，也可传 `tileIndices` 查询指定城格。`read_seat_details` 可传 `targetSeat` 读取指定座位的公开资料，本席手牌随本席查询交付。SDK 的 `readMap()` 缓存固定地图数据，城主与城况由 `readBoard()` 按需读取。[按需查询入口](../../scripts/mcp-player-tools.ts)
-- `read_log` 按公开行号读取对局日志，包括命令行 `cmd` 和终局行 `final`。例如传入 `{"offset":0,"limit":25,"format":"brief"}` 和座位凭证。`brief` 返回简报，`structured` 带机读字段。每页默认 32 行，最多 100 行。用 `nextOffset` 续页。回执的 `logOffset` 使用相同的零起始行号。SDK 的 `readReceiptLog(id)` 默认从回执处读 8 行简报。[对局日志](../reference/对局日志.md) · [日志分页 `DEFAULT_LOG_PAGE_SIZE` 和 `MAX_LOG_PAGE_SIZE`](../../scripts/mcp-player-tools.ts) · [按回执读日志 `RECEIPT_LOG_LIMIT`](../../scripts/mcp-seat-client.ts)
+- `observe_seat` 返回当前局面摘要、本席抉择、可用候选、已选步骤、期限以及本席可见的事件。省略游标时，返回最近一页，最多 32 条事件。每席保存返回的 `eventCursor`，下次观察用该游标读取之后的事件。若 `hasMoreEvents` 为真，继续分页。重放某页时，把该页的 `eventFromCursor` 和 `eventCursor` 分别作为 `eventCursor` 和 `untilEventCursor` 传入。每席连接的游标回读窗口为最近 256 条事件。收到 `eventCursorExpired` 时，省略游标重新请求摘要和游标。[事件上限 `EVENT_PAGE_SIZE` 和 `RETAINED_EVENT_COUNT`](../../scripts/mcp/test-room.ts)
+- `read_board` 查询完整沙盘，也可传 `tileIndices` 查询指定城格。`read_seat_details` 可传 `targetSeat` 读取指定座位的公开资料，本席手牌随本席查询交付。SDK 的 `readMap()` 缓存固定地图数据，城主与城况由 `readBoard()` 按需读取。[按需查询入口](../../scripts/mcp/player-tools.ts)
+- `read_log` 按公开行号读取对局日志，包括命令行 `cmd` 和终局行 `final`。例如传入 `{"offset":0,"limit":25,"format":"brief"}` 和座位凭证。`brief` 返回简报，`structured` 带机读字段。每页默认 32 行，最多 100 行。用 `nextOffset` 续页。回执的 `logOffset` 使用相同的零起始行号。SDK 的 `readReceiptLog(id)` 默认从回执处读 8 行简报。[对局日志](../reference/对局日志.md) · [日志分页 `DEFAULT_LOG_PAGE_SIZE` 和 `MAX_LOG_PAGE_SIZE`](../../scripts/mcp/player-tools.ts) · [按回执读日志 `RECEIPT_LOG_LIMIT`](../../scripts/mcp-seat-client.ts)
 - `act_as_seat` 可附本席当前的 `observedPoint`。草选返回 `draft`，当前不可操作返回 `unavailable` 和原因。发出提交时返回 `submission` 和 `receipt`。用 `submit_as_seat` 重发原提交可查回原回执。拒绝原因见 `reasonCode` 和 `reason`。
 - HTTP 客户端发送 MCP 会话终止请求（`DELETE`）后，该会话建房、入座或重连时建立且仍有效的席位连接会断开。其他席位可以继续对局，另一会话已重连的席位保持在线。也可调用 `disconnect_seat` 断开单席。用原凭证调用 `reconnect_seat` 后，省略游标观察本席，从当前摘要重新续读。房主可调用 `dismiss_room` 解散测试房。
 
 ## 复跑验收
 
-快速验证运行 `bun test test/online/mcp-player.test.ts test/online/mcp-player-http.test.ts test/online/mcp-seat-agent-http.test.ts`。关中长局与逐席现金对账使用以下定向慢测。
+快速验证运行 `bun test test/online/mcp-player.test.ts test/online/mcp-player-http.test.ts test/online/mcp-seat-agent-http.test.ts`。
 
-```bash
-DAFUNG_SLOW=1 bun scripts/bun-release.ts --files \
-  test/online/mcp-player-long-http.test.ts test/online/mcp-player-ledger.test.ts
-```
+[清偿与破产](../../test/online/bankruptcy-submission.test.ts)从相同的欠款局面出发，分别确认出售资产和宣告破产，核对决策权限、双方通知、回执与交割。[现金账本](../../test/log-cash-ledger.test.ts)核对清偿、破产和零现金等路径的收支。定向运行 `bun test test/online/bankruptcy-submission.test.ts test/log-cash-ledger.test.ts`。
 
-[四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":1662,"target":10000}`。幽、赵、魏、滇各用一个 HTTP 客户端入座。幽、魏、滇先开启托管，首个选都的赵最后开启。除以下操作外，全程由托管推进。
+[四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":1662,"target":10000}`。幽、赵、魏、滇各用一个 HTTP 客户端入座。幽、魏、滇先开启托管，首个选都的赵最后开启。
 
 1. 第 49 回合，滇收回托管。幽行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
-2. 第 104 回合，滇欠幽 2,400 两，手头仅有 2,117 两。滇在清算时收回托管。仅选算筹不足以清偿，再选下邳后可确认变卖。按回执的日志行号核对双方收支，确认「带血的诏书」已交割，再开启托管。
-3. 第 126 回合，四席均看到魏获胜。核对四席现金和终局日志。[现金账本](../../test/online/mcp-player-ledger.test.ts)从同一个清算局面分别走变卖清偿和宣告破产两条路径，按日志逐席回算终局现金。
+2. 对局自然结束后比对四席的胜者、终局回合与资产。从局头起分页读取全部结构化日志，按每笔收支回算各席现金，与终局余额核对。
+
+```bash
+DAFUNG_SLOW=1 bun scripts/bun-release.ts --files test/online/mcp-player-long-http.test.ts
+```
 
 ### 长局负载样本
 

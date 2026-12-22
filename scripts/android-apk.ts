@@ -108,6 +108,14 @@ export async function withApkBuildLock<T>(
   }
 }
 
+const DEPENDENCY_DIRS = [
+  "node_modules",
+  "apps/client/node_modules",
+  "apps/server/node_modules",
+  "packages/core/node_modules",
+  "scripts/mcp/node_modules",
+];
+
 interface SourceFile {
   path: string;
   oid: string;
@@ -145,10 +153,7 @@ export function assertApkSource(commit: string, root: string, repo = process.cwd
   // 已有缓存可能仍保留迁移前的原生生成件。按同一清单精确识别这两处生成路径。
   const nativeDirs = [TAURI_DIR, "src-tauri"];
   const generated = [
-    "node_modules",
-    "apps/client/node_modules",
-    "apps/server/node_modules",
-    "packages/core/node_modules",
+    ...DEPENDENCY_DIRS,
     "dist",
     "apps/client/dist",
     "tmp",
@@ -246,6 +251,11 @@ export function syncApkSource(commit: string, root: string, repo = process.cwd()
     const bytes = blobs.subarray(end + 1, end + 1 + size);
     const file = join(root, entry.path);
     if (!existsSync(file) || !readFileSync(file).equals(bytes)) {
+      // Bun 按工作区安装会留下旧依赖。切换锁文件时只重建 JS 依赖，保留原生编译缓存。
+      if (entry.path === "bun.lock") {
+        for (const dir of DEPENDENCY_DIRS)
+          rmSync(join(root, dir), { recursive: true, force: true });
+      }
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, bytes);
     }
@@ -314,7 +324,15 @@ export function buildApk(
     if (result.exitCode !== 0) throw new Error(`${label} 失败:${result.exitCode}`);
     if (output) writeFileSync(join(root, output), result.stdout!);
   };
-  command("安装依赖", [config.bun, "install", "--frozen-lockfile"]);
+  command("安装客户端和服务端构建依赖", [
+    config.bun,
+    "install",
+    "--frozen-lockfile",
+    "--filter",
+    "@dafung/client",
+    "--filter",
+    "@dafung/server",
+  ]);
   command("构建 APK", [
     config.bun,
     "run",

@@ -6,7 +6,8 @@ import { fullDefenseOf } from "../engine/defense";
 import { cityTradeTermsOf, sellValueOf, type PropertyDef } from "../engine/economy";
 import type { GameEvent } from "../engine/game-events";
 import type { LogEvent } from "../engine/model";
-import type { SeatHolding, SeatPlayer } from "./seat-record";
+import type { HoldingRecord } from "../engine/player-record";
+import type { SeatPlayer } from "./seat-record";
 
 export type WarlordDetails = Readonly<
   Pick<
@@ -71,7 +72,7 @@ export type BoardSeat = Readonly<
 type CitySeat = Pick<BoardSeat, "guohao" | "colorIndex"> & { readonly seat: number };
 
 type CityOwner = CitySeat &
-  Readonly<Pick<SeatHolding, "level" | "defense" | "shield" | "burning" | "damageRanking">> & {
+  Readonly<Pick<HoldingRecord, "level" | "defense" | "shield" | "burning" | "damageRanking">> & {
     readonly fullDefense: number;
     readonly sellValue: number;
     readonly trade: ReturnType<typeof cityTradeTermsOf>;
@@ -102,7 +103,7 @@ export function readSeatBoard(
   { board, catalog }: SeatBoardMap,
 ): SeatBoard {
   const capitals = new Map<number, CitySeat>();
-  const holdings = new Map<string, { holder: CitySeat; holding: SeatHolding }>();
+  const holdings = new Map<string, { holder: CitySeat; holding: HoldingRecord }>();
   const seats = players.map(
     ({ id, guohao, colorIndex, position, capitalIndex, isBankrupt, cash, properties }, seat) => {
       const holder = { seat, guohao, colorIndex };

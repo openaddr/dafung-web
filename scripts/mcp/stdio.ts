@@ -1,6 +1,6 @@
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { createMcpPlayerServer } from "./mcp-player-tools";
-import { McpTestRooms } from "./mcp-test-rooms";
+import { createMcpPlayerServer } from "./player-tools";
+import { McpTestRooms } from "./test-rooms";
 
 const rooms = new McpTestRooms();
 const transport = new StdioServerTransport();

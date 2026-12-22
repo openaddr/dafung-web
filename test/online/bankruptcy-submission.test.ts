@@ -18,6 +18,11 @@ import {
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
+import {
+  projectMcpSeatDecision,
+  projectMcpSeatView,
+  seatNotices,
+} from "../../scripts/mcp/seat-decision";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRouteTo } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
@@ -160,6 +165,13 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
         { kind: "property", id: sale.propertyId, price: 900, level: 1 },
       ],
     });
+    const decision = (player: HeadlessPlayer) =>
+      projectMcpSeatDecision({ view: projectMcpSeatView(player.view) });
+    expect(decision(creditor)).not.toHaveProperty("decision");
+    expect(decision(debtor)).toMatchObject({
+      own: { cash: 100 },
+      decision: { kind: "bankruptcy", debt: { amount: 1200, creditorSeat: 1 }, canConfirm: false },
+    });
     const decisionPoint = debtor.view.decisionPoint;
     if (decisionPoint === null) throw new Error("清算缺少债务人的决策点");
     expect(creditor.view.decisionPoint).toBeNull();
@@ -223,12 +235,13 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
 
     expect(debtor.act({ type: "addBankruptcyAsset", asset: hat })).toEqual({ status: "draft" });
     expect(debtor.act({ type: "addBankruptcyAsset", asset: city })).toEqual({ status: "draft" });
+    expect(decision(debtor)).toMatchObject({
+      decision: { selectedValue: 1000, canConfirm: false },
+    });
     expect(debtor.act({ type: "confirm" })).toMatchObject({ status: "unavailable" });
     expect(debtor.act({ type: "addBankruptcyAsset", asset: hu })).toEqual({ status: "draft" });
-    expect(debtor.view.bankruptcy).toMatchObject({
-      selected: assets,
-      selectedValue: 1200,
-      canConfirm: true,
+    expect(decision(debtor)).toMatchObject({
+      decision: { selected: assets, selectedValue: 1200, canConfirm: true },
     });
     expect(debtor.view.snapshot.players[0]).toMatchObject({ cash: 100, isBankrupt: false });
 
@@ -238,6 +251,13 @@ it("欠款席草选城池和珍宝整批清偿，非法资产及数量原样拒�
     const players = [debtor, creditor];
     const batches = await observeContinuedTurn(room, players);
     for (const [index, { events }] of batches.entries()) {
+      expect(seatNotices(events, index)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "treasureTraded", treasureId: "seal-1" }),
+          expect.objectContaining({ kind: "bankruptcySettled", seat: 0 }),
+        ]),
+      );
+      expect(seatNotices(events, 2)).toEqual([]);
       expect(
         events.filter((event) => event.kind === "assetLiquidated").map((event) => event.asset),
       ).toEqual(assets);
@@ -314,6 +334,7 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
     const players = [debtor, creditor];
     const batches = await observeContinuedTurn(room, players);
     for (const [index, { events }] of batches.entries()) {
+      expect(seatNotices(events, index)).toMatchObject([{ kind: "bankruptcySwept", seat: 0 }]);
       expect(events).toContainEqual(
         expect.objectContaining({ kind: "playerBankrupt", seat: 0, creditorSeat: 1 }),
       );

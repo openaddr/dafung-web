@@ -4,9 +4,9 @@ import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import { MAP } from "../../scripts/engine-helpers";
-import { projectMcpSeatDecision } from "../../scripts/mcp-seat-decision";
-import type { McpTestRoom } from "../../scripts/mcp-test-room";
-import { McpTestRooms } from "../../scripts/mcp-test-rooms";
+import { projectMcpSeatDecision } from "../../scripts/mcp/seat-decision";
+import type { McpTestRoom } from "../../scripts/mcp/test-room";
+import { McpTestRooms } from "../../scripts/mcp/test-rooms";
 
 async function pickCapitals(
   room: McpTestRoom,

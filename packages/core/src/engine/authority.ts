@@ -77,6 +77,7 @@ import {
   abortGame,
   CMD_BRIEF,
   type GameEvent,
+  type LastExploration,
   type MarchArrivedBody,
 } from "./game-events";
 import { resolveSkillSwap, type PendingSkillSwap, type SkillSwapAnswer } from "./skill-swap";
@@ -266,7 +267,7 @@ export class GameEngine {
   // 最近一次行军的骰点和路线供快照、座位摘要及行军事件使用。
   lastRoll: DiceRoll | null = null;
   lastMove: MovePath | null = null;
-  lastExploration: Extract<GameEvent, { kind: "treasureExplored" }> | null = null;
+  lastExploration: LastExploration = null;
   // 最近一次落格的公开结果，随快照和座位摘要交付。
   lastLandOutcome: LandOutcome | null = null;
 

@@ -1,6 +1,6 @@
 import { cpSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import tailwind from "bun-plugin-tailwind";
+import clientAssets from "../apps/client/asset-plugin";
 import { CLIENT_DIR } from "./dist-freshness";
 import { readPackagedMaps } from "./packaged-maps";
 
@@ -24,7 +24,7 @@ const { metafile } = await Bun.build({
   minChunkSize: 16384,
   metafile: true,
   publicPath: "/",
-  external: ["./assets/*", "./fonts/*", "/assets/*", "/fonts/*"],
+  external: ["./assets/*", "./fonts/*"],
   naming: {
     entry: "[name].[ext]",
     chunk: "bundles/[name]-[hash].[ext]",
@@ -35,7 +35,7 @@ const { metafile } = await Bun.build({
     "import.meta.env.PROD": "true",
     "process.env.NODE_ENV": '"production"',
   },
-  plugins: [tailwind],
+  plugins: [clientAssets],
 });
 for (const path of Object.keys(metafile!.inputs)) {
   if (/^(?:\.\/)?(apps\/server|scripts)\//.test(path.replaceAll("\\", "/")))

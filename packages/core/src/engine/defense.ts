@@ -15,7 +15,7 @@ import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL } from "./constants";
 import type { PropertyDef } from "./economy";
 import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
 import { recordMatchCityAttack, recordMatchCityBlock } from "./match-statistics";
-import { seatHoldingOf } from "../protocol/seat-record";
+import { holdingRecordOf } from "./player-record";
 import { findHolding } from "./player";
 import type { CityBurning, CityShield, Player, PropertyHolding } from "./model";
 
@@ -445,7 +445,7 @@ function settleCityDamage(
       kind: "assetTransferred",
       propertyId,
       toSeat: conquest.toSeat,
-      holding: newOwner === null ? null : seatHoldingOf(h),
+      holding: newOwner === null ? null : holdingRecordOf(h),
       conquest: damageSource.kind,
       succession: conquest.succession,
     });

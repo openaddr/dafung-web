@@ -1,0 +1,13 @@
+{
+  "name": "@dafung/mcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@dafung/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "catalog:",
+    "@sinonjs/fake-timers": "catalog:",
+    "zod": "4.6.5"
+  }
+}

@@ -39,7 +39,7 @@ import { computeBoardLayout } from "@app/components/board/board-viewport";
 import { foldEventBatch } from "@dafung/core/protocol/event-fold";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import { seatHoldingOf } from "@dafung/core/protocol/seat-record";
+import { holdingRecordOf } from "@dafung/core/engine/player-record";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
 
@@ -1431,7 +1431,7 @@ describe("折叠投影器 · 城池族", () => {
       },
     ]);
     expect(players.map(({ properties }) => properties)).toEqual(
-      e.players.map(({ properties }) => properties.map(seatHoldingOf)),
+      e.players.map(({ properties }) => properties.map(holdingRecordOf)),
     );
   });
 
@@ -1493,7 +1493,7 @@ describe("折叠投影器 · 城池族", () => {
       },
     ]);
     expect(replica.snapshot.players[1].properties).toEqual(
-      e.players[1].properties.map(seatHoldingOf),
+      e.players[1].properties.map(holdingRecordOf),
     );
     expect(
       dispatchMoment.mock.calls.filter(([moment]) => moment === "CashGained").map(([, ctx]) => ctx),

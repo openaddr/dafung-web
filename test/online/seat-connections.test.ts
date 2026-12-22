@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { createMemorySocketPair } from "@app/net/transport";
+import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";

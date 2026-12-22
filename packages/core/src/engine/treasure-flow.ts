@@ -9,7 +9,7 @@ import { emitGameEvent } from "./game-events";
 import { openPindianWindow, pindianValue, type Pindian, type PindianRoll } from "./pindian";
 import { skillDieFaces } from "./skills";
 import type { Player } from "./model";
-import { seatTreasureOf } from "../protocol/seat-record";
+import { treasureRecordOf } from "./player-record";
 
 /** 抽珍宝并拼点，回合由触发方推进。牌堆为空时公开提示。 */
 export function drawTreasureAt(
@@ -82,7 +82,7 @@ export function finishTreasureExploration(
     tileIndex,
     outcome: {
       kind: gained ? "gained" : "missed",
-      treasure: seatTreasureOf(treasure),
+      treasure: treasureRecordOf(treasure),
       die,
       ...(bonus === undefined ? {} : { bonus }),
     },

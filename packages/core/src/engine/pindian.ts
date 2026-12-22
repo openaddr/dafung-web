@@ -4,7 +4,7 @@ import { PINDIAN_BONUS_CARD } from "./jinnang";
 import { openReactionWindow } from "./reaction-window";
 import { skillDieFaces } from "./skills";
 import type { TreasureDef } from "./treasures";
-import { seatTreasureOf, type SeatTreasure } from "../protocol/seat-record";
+import { treasureRecordOf, type TreasureRecord } from "./player-record";
 
 export interface PindianRoll {
   seat: number;
@@ -25,7 +25,7 @@ export type Pindian = { rolls: PindianRoll[] } & (
 
 export type PindianPreview = { rolls: PindianRoll[] } & (
   | { kind: "victory" }
-  | { kind: "treasure"; tileIndex: number; treasure: SeatTreasure }
+  | { kind: "treasure"; tileIndex: number; treasure: TreasureRecord }
 );
 
 export function pindianValue(roll: number, bonus = 0): number {
@@ -44,7 +44,7 @@ export function openPindianWindow(g: GameEngine, pindian: Pindian): boolean {
   if (queriedBySeat.length === 0) return false;
   const preview: PindianPreview =
     kind === "treasure"
-      ? { kind, rolls, tileIndex: pindian.tileIndex, treasure: seatTreasureOf(pindian.treasure) }
+      ? { kind, rolls, tileIndex: pindian.tileIndex, treasure: treasureRecordOf(pindian.treasure) }
       : { kind, rolls };
   const userSeat = kind === "treasure" ? rolls[0].seat : g.activeIndex;
   openReactionWindow(

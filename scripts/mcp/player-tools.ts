@@ -1,15 +1,19 @@
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "@dafung/core/engine/constants";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerSubmission } from "@dafung/core/protocol/wire";
 import { RoomError } from "@dafung/core/room/room";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { projectMcpSeatDecision, type McpSeatDecision } from "./mcp-seat-decision";
-import { MAX_MCP_SEAT_WAIT_MS, type McpSeatWaitResult } from "./mcp-seat-wait";
-import { EventCursorExpired, type McpSeatNotice } from "./mcp-test-room";
-import type { McpTestRooms } from "./mcp-test-rooms";
+import {
+  projectMcpSeatDecision,
+  seatNotices,
+  type McpSeatDecision,
+  type McpSeatNotice,
+} from "./seat-decision";
+import { MAX_MCP_SEAT_WAIT_MS, type McpSeatWaitResult } from "./seat-wait";
+import { EventCursorExpired } from "./test-room";
+import type { McpTestRooms } from "./test-rooms";
 
 const DEFAULT_LOG_PAGE_SIZE = 32;
 const MAX_LOG_PAGE_SIZE = 100;
@@ -97,22 +101,6 @@ async function reply(action: () => object | Promise<object>): Promise<CallToolRe
 }
 
 export type McpSeatDecisionReply = McpSeatWaitResult<McpSeatDecision, McpSeatNotice>;
-
-function seatNotices(events: readonly GameEvent[], seat: number): McpSeatNotice[] {
-  return events.filter((event): event is McpSeatNotice => {
-    switch (event.kind) {
-      case "peekApplied":
-        return event.viewerSeat === seat;
-      case "treasureTraded":
-        return event.buyerSeat === seat || event.sellerSeat === seat;
-      case "bankruptcySettled":
-      case "bankruptcySwept":
-        return event.seat === seat || event.creditor?.seat === seat;
-      default:
-        return false;
-    }
-  });
-}
 
 interface McpPlayerSession {
   assertOpen(): void;

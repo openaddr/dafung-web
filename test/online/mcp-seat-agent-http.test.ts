@@ -1,9 +1,9 @@
 import { expect, it } from "bun:test";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { serveMcpPlayerHttp } from "../../scripts/mcp-player-http";
+import { serveMcpPlayerHttp } from "../../scripts/mcp/http";
 import { McpSeatClient, McpToolError, readMcpToolResult } from "../../scripts/mcp-seat-client";
-import type { McpTestRoom } from "../../scripts/mcp-test-room";
+import type { McpTestRoom } from "../../scripts/mcp/test-room";
 
 function agent(url: URL, name: string) {
   const client = new Client({ name, version: "1.0.0" });
