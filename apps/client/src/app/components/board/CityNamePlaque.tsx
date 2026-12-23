@@ -84,23 +84,24 @@ export function CityNamePlaque({
             x={frame.x + 1}
             y={y + 1}
             width={gradeWidth - 1}
-            height={height - 2}
+            height={frame.height - 2}
             rx={1.5}
             fill={rgba(Theme.bg)}
           />
           <text
             x={frame.x + gradeWidth / 2 + 0.5}
-            y={nameY}
+            y={frame.y + frame.height / 2}
             dominantBaseline="central"
             fontFamily="system-ui, sans-serif"
-            fontSize={21}
-            fontWeight={600}
+            fontSize={(gradeWidth * 4) / 3}
+            fontWeight={700}
             fill={rgba(Theme.goldBright)}
           >
             {level}
           </text>
           <CityDefensePaint
-            width={width}
+            left={frame.x + gradeWidth}
+            width={width - gradeWidth}
             transition={transition}
             defense={defense}
             level={level}
@@ -129,12 +130,14 @@ export function CityNamePlaque({
 }
 
 function CityDefensePaint({
+  left,
   width,
   defense,
   level,
   shieldPoints,
   transition,
 }: {
+  left: number;
   width: number;
   defense: number;
   level: number;
@@ -143,7 +146,7 @@ function CityDefensePaint({
 }) {
   const clipId = useId();
   const fill = {
-    x: -width / 2 + 1.5,
+    x: left + 1.5,
     y: CITY_PLAQUE.y + CITY_PLAQUE.height,
     width: width - 3,
     height: CITY_PLAQUE.barHeight - 1.5,

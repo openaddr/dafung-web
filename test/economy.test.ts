@@ -24,15 +24,15 @@ describe("地产交易", () => {
     const p = mk();
     const r = buy(p, changan);
     expect(r.status).toBe("Ok");
-    expect(p.cash).toBe(7200);
+    expect(p.cash).toBe(7700);
     expect(p.properties).toHaveLength(1);
     expect(p.properties[0].level).toBe(1);
   });
 
   it("现金不足拒绝购买", () => {
-    const p = mk(2799);
+    const p = mk(2299);
     expect(buy(p, changan).status).toBe("InsufficientFunds");
-    expect(p.cash).toBe(2799);
+    expect(p.cash).toBe(2299);
     expect(p.properties).toHaveLength(0);
   });
 
@@ -42,7 +42,7 @@ describe("地产交易", () => {
     const r = upgrade(p, changan);
     expect(r.status).toBe("Ok");
     if (r.status === "Ok") expect(r.newLevel).toBe(2); // 判别联合:Ok 恒带 newLevel
-    expect(p.cash).toBe(7200); // 升级免费,现金不变
+    expect(p.cash).toBe(7700); // 升级免费,现金不变
   });
 
   it("满级拒绝升级(已达 4 级)", () => {

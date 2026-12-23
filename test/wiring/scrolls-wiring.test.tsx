@@ -529,7 +529,7 @@ it("电脑首选在棋盘首画后翻签和落印，第二签不能覆盖首签�
   act(() => root!.render(<GameScreen preparing={false} />));
   expect(active()).toBe(first.guohao);
   expect(pawn()?.getAttribute("data-pawn-tile")).toBeNull();
-  for (const tile of [5, 20, 18]) expect(q(el, TESTIDS.capitalCandidate(tile)) !== null).toBe(true);
+  for (const tile of [5, 20, 14]) expect(q(el, TESTIDS.capitalCandidate(tile)) !== null).toBe(true);
   await clock.advance(CAPITAL_DRAW.flipMs + 5 * CAPITAL_DRAW.stepMs + CAPITAL_DRAW.holdMs);
   expect(active()).toBe(first.guohao);
   expect(pawn()?.getAttribute("data-pawn-tile")).toBe(String(first.capitalIndex));
@@ -1978,7 +1978,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
       { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
       { kind: "giveTreasure", seat: 1, treasures: [seal] },
       { kind: "grantProperty", seat: 0, propertyId, level: 2 },
-      { kind: "setCash", seat: 0, cash: 1410 },
+      { kind: "setCash", seat: 0, cash: 1210 },
       { kind: "giveTreasure", seat: 0, treasures: [first, second] },
       { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
@@ -1992,7 +1992,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     );
     const checkDebt = (label: string) => {
       const text = docQ(label)?.textContent;
-      for (const value of ["魏", snap().players[1].guohao, seal.name, "2600", "1410", "1190"])
+      for (const value of ["魏", snap().players[1].guohao, seal.name, "2400", "1210", "1190"])
         expect(text).toContain(value);
     };
     checkDebt(T.bankruptcyDebt);
@@ -2016,7 +2016,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(confirm().disabled).toBe(true);
     expect(progress()).toContain("失效");
     expect(progress()).toContain("还差 40 两");
-    expect(snap().players[0].cash).toBe(1410);
+    expect(snap().players[0].cash).toBe(1210);
     click(docQ(T.bankruptcyAsset("treasure", "hubing"))!);
     expect(progress()).not.toContain("失效");
     const submit = confirm();
@@ -2033,7 +2033,7 @@ describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
     expect(engine.gameEvents.filter(({ kind }) => kind === "treasureTraded")).toHaveLength(1);
     expect(engine.gameEvents.filter(({ kind }) => kind === "bankruptcySettled")).toHaveLength(1);
     expect(snap().players[0]).toMatchObject({ cash: 60, treasures: [{ id: seal.id }] });
-    expect(snap().players[1].cash).toBe(creditorCash + 2600);
+    expect(snap().players[1].cash).toBe(creditorCash + 2400);
   });
 
   it("从认破产确认框最小化整栈，恢复确认；新债务换掉已失效的抉择", async () => {

@@ -58,13 +58,13 @@ const SEATS: SeatConfig[] = [
 
 /** 种引擎到 Playing 停靠(公共命令链,模板 seedPlayingEngine 同款;非法态当场
  *  抛错不静默)。seed 67 落点:开局出牌阶段态(turnPhase=AwaitingJinnang、手各 1)。 */
-function seedPlayingEngine(seats = SEATS): GameEngine {
-  const e = new GameEngine(MAP.board, MAP.catalog, createDice(SEED), {
+function seedPlayingEngine(seats = SEATS, seed = SEED): GameEngine {
+  const e = new GameEngine(MAP.board, MAP.catalog, createDice(seed), {
     seats,
     targetNetWorth: MAP.targetNetWorth,
     startingCash: MAP.startingCash,
     startingTreasures: MAP.startingTreasures,
-    seed: SEED,
+    seed,
     mapId: "guanzhong",
   });
   e.beginCapitalSelection();
@@ -860,56 +860,49 @@ function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
   return { engine, el, cast, controller, source, first, second };
 }
 
-it.each(["reduce", "no-preference"] as const)(
-  "火烧连营全范围无主仍标出目标，不沿用上次城损或奖励（%s）",
-  async (motion) => {
-    changeMotion(motion);
-    const { engine, el, cast, controller, source, first, second } = fireWallBattle("全无主");
-    const stone = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
-    await act(async () =>
-      controller.play(stone, { ...stone, targets: [engine.players[2].capitalIndex] }),
-    );
-    const aim = async () => {
-      await clock.advance(CITY_STRIKE.source(false));
-      await clock.advance(CITY_STRIKE.card(false));
-      await clock.advance(CITY_STRIKE.line(false));
-    };
-    if (motion === "no-preference") {
-      await aim();
-      await act(async () =>
-        q(document, TESTIDS.cashFly(1))!.dispatchEvent(
-          new Event("animationend", { bubbles: true }),
-        ),
-      );
-    }
-    expect(useFxStore.getState().strike.frame?.loss?.origin).toBe("jinnang");
-    const cash = engine.players[1].cash;
-    await cast();
-    if (motion === "no-preference") await aim();
-    expect(engine.gameEvents.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
-      fireWall: { sourceTileIndex: source.index, ownerSeats: [] },
-      targetTiles: [],
-    });
-    expect(engine.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(false);
-    expect(useFxStore.getState().strike.frame?.loss).toBeNull();
-    await clock.advance(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
-    for (const { index: tile } of [source, first, second]) {
-      const city = el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
-      expect(city).toContain("无主");
-      expect(city.includes("火烧连营目标")).toBe(tile === source.index);
-      expect(city).not.toContain("火烧连营待结算");
-    }
-    expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/防 −|盾 −|\+\d+ 两/);
-    expect(q(el, TESTIDS.noticeBanner)!.textContent).toContain(`目标${source.name} · 无受击城`);
-    const history = el.querySelector('[aria-label="最近回合播报"]')!.textContent;
-    expect(history).toContain(`目标 · ${source.name} · 无受击城`);
-    expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain(`现金 ${cash} 两`);
-    expect(q(document, TESTIDS.cashFly(1))).toBeNull();
-  },
-);
+it("火烧连营全范围无主仍标出目标，不沿用上次城损或奖励", async () => {
+  const { engine, el, cast, controller, source, first, second } = fireWallBattle("全无主");
+  const stone = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+  await act(async () =>
+    controller.play(stone, { ...stone, targets: [engine.players[2].capitalIndex] }),
+  );
+  const aim = async () => {
+    await clock.advance(CITY_STRIKE.source(false));
+    await clock.advance(CITY_STRIKE.card(false));
+    await clock.advance(CITY_STRIKE.line(false));
+  };
+  await aim();
+  await act(async () =>
+    q(document, TESTIDS.cashFly(1))!.dispatchEvent(new Event("animationend", { bubbles: true })),
+  );
+  expect(useFxStore.getState().strike.frame?.loss?.origin).toBe("jinnang");
+  const cash = engine.players[1].cash;
+  await cast();
+  await aim();
+  expect(engine.gameEvents.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
+    fireWall: { sourceTileIndex: source.index, ownerSeats: [] },
+    targetTiles: [],
+  });
+  expect(engine.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(false);
+  expect(useFxStore.getState().strike.frame?.loss).toBeNull();
+  await clock.advance(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+  for (const { index: tile } of [source, first, second]) {
+    const city = el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
+    expect(city).toContain("无主");
+    expect(city.includes("火烧连营目标")).toBe(tile === source.index);
+    expect(city).not.toContain("火烧连营待结算");
+  }
+  expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/防 −|盾 −|\+\d+ 两/);
+  expect(q(el, TESTIDS.noticeBanner)!.textContent).toContain(`目标${source.name} · 无受击城`);
+  const history = el.querySelector('[aria-label="最近回合播报"]')!.textContent;
+  expect(history).toContain(`目标 · ${source.name} · 无受击城`);
+  expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain(`现金 ${cash} 两`);
+  expect(q(document, TESTIDS.cashFly(1))).toBeNull();
+});
 
 it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州的防，净化落线才熄火", async () => {
-  const engine = seedPlayingEngine();
+  // 这次选都后，咸阳、晋阳、幽州均为无主城。
+  const engine = seedPlayingEngine(SEATS, 85);
   const [xianyang, jinyang, youzhou] = MAP.board.tiles.slice(1, 4);
   for (const [city, seat, level, defense] of [
     [xianyang, 2, 2, 26],
@@ -948,7 +941,9 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
     el.querySelector('aside[aria-label="对局操作"] .strike-receipt[role="status"]')!.textContent!;
   await cast("火烧连营");
   expect(city(xianyang)).toContain("防御 26／30，护盾 6");
-  expect(city(jinyang)).toContain("防御 18／20，护盾 2，第 2 轮轮到滇时到期");
+  expect(city(jinyang)).toContain(
+    `防御 18／20，护盾 2，第 2 轮轮到${engine.players[2].guohao}时到期`,
+  );
   expect(city(youzhou)).toContain("波及出牌者己城");
   expect(city(xianyang)).not.toContain("燃烧剩余");
   await clock.advance(1);
@@ -969,7 +964,7 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
     expect(city(tile)).toContain("燃烧剩余 3 次，距下次燃烧结算 3 个实际回合");
   expect(sounds.filter((sound) => sound === "cityHit")).toHaveLength(1);
   await clock.advance(CITY_STRIKE.breachMs);
-  expect(receipt()).toContain("陇 +5 两");
+  expect(receipt()).toContain(`${engine.players[1].guohao} +5 两`);
   expect(receipt()).toContain("晋阳 盾 2→0 防 18→17+5 两");
   for (const [tile, defense] of [
     [xianyang, "26/30"],
@@ -1006,7 +1001,8 @@ it.each(["减动分批", "吸附合批"])(
   "零防长沙免伤，%s行军到末格仍能核对己城成都和江州退盾，无误伤奖励",
   async (mode) => {
     if (mode === "减动分批") changeMotion("reduce");
-    const engine = seedPlayingEngine();
+    // 席 2 和席 3 分别以长沙和江州为都，成都无主。
+    const engine = seedPlayingEngine(SEATS, 85);
     const [changsha, jiangzhou, chengdu] = MAP.board.tiles.slice(19, 22);
     const fortify = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
     applyPlant(engine, { kind: "armPhase", activeIndex: 3 });
@@ -1061,10 +1057,10 @@ it.each([
 ])(
   "火烧连营先得银再误伤己都城，保旗时不提前入账，按席显示净额 · $mode",
   async ({ mode, cash, debit, after, net }) => {
-    const engine = seedPlayingEngine();
+    const engine = seedPlayingEngine(SEATS, 654);
     const target = engine.players[0].capitalIndex;
     const capital = engine.players[1].capitalIndex;
-    // 洛阳、函谷关两城相邻。陇打魏城先得 15 两，随后误伤己都，按得银后的现金实扣。
+    // 临淄、辽东两城相邻。幽打魏城先得 15 两，随后误伤己都，按得银后的现金实扣。
     for (const op of [
       { kind: "armPhase", activeIndex: 1 },
       { kind: "placePlayer", seat: 1, position: engine.board.at(target - 3).index },

@@ -188,7 +188,7 @@ async function startTurn(seed: number, seats: number, capitalId?: string, botSte
 
 /** 前三席行动后，挑一段仍无主的路线，第一、二步都是县城。 */
 async function startLastSeat() {
-  const turn = await startTurn(67, 4);
+  const turn = await startTurn(136, 4);
   const owned = new Set(
     turn.controller.seatView.snapshot.players.flatMap((p) => p.properties.map((h) => h.propertyId)),
   );
@@ -1199,7 +1199,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
-  expect(received).toBe(4340);
+  expect(received).toBe(4315);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4200");
   await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(

@@ -8,7 +8,7 @@ describe("地图加载器(合法)", () => {
     expect(m.board.count).toBe(m.tiles.length);
     expect(m.targetNetWorth).toBe(guanzhongData.targetNetWorth);
     expect(m.startingCash).toBe(5000);
-    expect(m.catalog.get("prop-changan")?.purchasePrice).toBe(2800);
+    expect(m.catalog.get("prop-changan")?.purchasePrice).toBe(2300);
     expect(m.catalog.get("prop-changan")?.tier).toBe("名"); // ADR-0042:tier 显式注入 PropertyDef
   });
 
@@ -113,9 +113,9 @@ describe("地图校验(非法应抛可读错误)", () => {
     delete d.tiles[0].tier;
     expect(() => loadMap(d)).toThrow(/tier/);
   });
-  it("城 tier 非法值(白名单县/郡/奇/名,不按数值形状反推档位)", () => {
+  it("拒绝已取消的奇城档位，不按交易数值反推档位", () => {
     const d = base();
-    d.tiles[0].tier = "都";
+    d.tiles[0].tier = "奇";
     expect(() => loadMap(d)).toThrow(/tier/);
   });
 });

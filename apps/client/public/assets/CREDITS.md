@@ -93,8 +93,10 @@
 
 - **texture:match-board-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的沙盘地形 — 20152B (1180×590，WebP 原字节) — 2026-11-29 · [入库图](textures/match-board-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
 - **texture:match-table-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的案几木纹 — 12572B (530×707，WebP 原字节) — 2026-11-29 · [入库图](textures/match-table-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
-- **texture:match-cities-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四档城楼 — 139280B (480×352，WebP 原字节) — 2026-11-29 · [入库图](textures/match-cities-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
-- **texture:match-cities-roof-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四张屋顶蒙版，Alpha 原像素无损拼合 — 2140B (480×352，WebP) — 2026-11-29 · [入库图](textures/match-cities-roof-v27.webp) · [原型定位](textures/README.md#v27-对局素材)
+- **texture:match-cities-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四档城楼 — 139280B (480×352，WebP 原字节) — 2026-11-29 · 已退役（保留名城裁片）
+- **texture:match-cities-three** — 项目素材，随本项目使用 / ImageGen 单门楼、双楼城关与 V27 名城原图 — 89362B (720×176，WebP 无损) — 2026-12-23 · [入库图](textures/match-cities-three.webp) · [制作方法](textures/README.md#三档城楼)
+- **texture:match-cities-roof-v27** — 项目原型素材，随本项目使用 / 对局 UI V27 的四张屋顶蒙版，Alpha 原像素无损拼合 — 2140B (480×352，WebP) — 2026-11-29 · 已退役（保留名城裁片）
+- **texture:match-cities-roof-three** — 项目素材，随本项目使用 / 县城和郡城依瓦面轮廓制蒙版，名城沿用 V27 原蒙版 — 926B (720×176，WebP 无损) — 2026-12-23 · [入库图](textures/match-cities-roof-three.webp) · [制作方法](textures/README.md#三档城楼)
 
 
 - **jinnang:v27-card-art-atlas** — 项目原型素材，随本项目使用 / V27 卡牌画心图集 — 563640B（原型第 343 行的六格画心，原像素无损重封装） — [入库图](jinnang/v27-card-art-atlas.webp) · [原型定位](textures/README.md#v27-对局素材)

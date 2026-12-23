@@ -105,11 +105,11 @@ describe("珍宝系统", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const def = e.catalog.get("prop-jieting")!;
-    expect(def.tradeMult).toEqual([2, 3, 4, 7]); // 奇城逐级(Lv1–4; #827 再平衡 Lv3 5→4),首项为 1 级
+    expect(def.tradeMult).toEqual([2, 3, 4, 5]);
     const { owner, mover, guide } = setupOwnerChoice(e, "prop-jieting");
     const moverCash0 = mover.cash;
     const ownerCash0 = owner.cash;
-    const price = guide * 2; // Lv1 tradeMult=2(奇城)
+    const price = guide * 2; // Lv1 tradeMult=2(名城)
     e.resolveTreasureOwner({ type: "premium", treasureId: TID });
     expect(mover.treasures.length).toBe(1);
     expect(owner.treasures.length).toBe(0);
@@ -122,11 +122,11 @@ describe("珍宝系统", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const def = e.catalog.get("prop-xiangyang")!;
-    expect(def.tradeAdd).toEqual([200, 400, 800, 1600]); // 郡城加值逐级(Lv1–4),首项为 1 级
+    expect(def.tradeAdd).toEqual([150, 300, 450, 600]); // 郡城加值逐级(Lv1–4),首项为 1 级
     expect(def.tradeMult).toEqual([1, 1, 1, 1]); // 纯加城倍率恒 1
     const { mover, guide } = setupOwnerChoice(e, "prop-xiangyang");
     const moverCash0 = mover.cash;
-    const price = guide + 200; // Lv1 = 指导价×tradeMult[0](1) + tradeAdd[0](200),先乘再加
+    const price = guide + 150;
     e.resolveTreasureOwner({ type: "premium", treasureId: TID });
     expect(mover.treasures.length).toBe(1);
     expect(mover.cash).toBe(moverCash0 - price);
@@ -138,11 +138,10 @@ describe("珍宝系统", () => {
     finishSetup(e);
     const def = e.catalog.get("prop-jieting")!;
     const guide = TREASURE_PRICE[TLEVEL];
-    // Lv1 vs Lv4:奇城 tradeMult=[2,3,4,7](等级 1..4)
     const priceL1 = premiumPriceOf(guide, def, 1);
     const priceL4 = premiumPriceOf(guide, def, 4);
     expect(priceL1).toBe(guide * 2);
-    expect(priceL4).toBe(guide * 7);
+    expect(priceL4).toBe(guide * 5);
     expect(priceL4).toBeGreaterThan(priceL1);
   });
 
@@ -217,7 +216,7 @@ describe("珍宝系统", () => {
     finishSetup(e);
     const { owner, mover, guide } = setupOwnerChoice(e, "prop-jieting");
     const ownerCash0 = owner.cash;
-    const price = guide * 2; // Lv1 奇城 tradeMult=2
+    const price = guide * 2; // Lv1 名城 tradeMult=2
     mover.cash = price - 1;
     mover.treasures.push({ id: "other-treasure", name: "旧藏", level: 2, count: 1, desc: "" }); // 有资产可清算
     e.resolveTreasureOwner({ type: "premium", treasureId: TID });

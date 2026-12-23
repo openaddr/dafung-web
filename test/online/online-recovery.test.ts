@@ -401,7 +401,7 @@ describe("OnlineController 原座恢复", () => {
       const engine = authority(3);
       finishOpening(engine);
       const [sale] = unownedRouteTo(engine, 1, "县");
-      const [start, visit] = unownedRouteTo(engine, 2, "奇");
+      const [start, visit] = unownedRouteTo(engine, 2, "名");
       const treasure = createTreasureDeck().find(({ id }) => id === "seal-1");
       if (treasure === undefined) throw new Error("公道买卖缺少传国玉玺");
       armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });

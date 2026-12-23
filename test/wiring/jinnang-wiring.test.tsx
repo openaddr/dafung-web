@@ -1452,7 +1452,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     route = unownedRoute(
       engine,
       3,
-      ([, , city]) => engine.catalog.get(city.propertyId)!.tier === "奇",
+      ([, , city]) => engine.catalog.get(city.propertyId)!.tier === "名",
     );
     placePlayer(engine, 0, route[0].index);
     pinDice(engine, "march", [2]);
@@ -1563,7 +1563,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       currentIncome: 115,
       trade: { multiplier: 2, addition: 0 },
     });
-    // 同批进入下一轮，新购奇城随即入账 115 两守城收益。
+    // 同批进入下一轮，新购名城随即入账 115 两守城收益。
     expect(purchased.seats[0].cash).toBe(cashBefore - 2300 + 115);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(cityTarget().getAttribute("aria-description")).toContain(
