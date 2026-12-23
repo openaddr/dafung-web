@@ -4,14 +4,14 @@ import { Theme, rgba } from "@dafung/core/engine/theme";
 import { CapitalFlag } from "./CapitalFlag";
 import { CityBurningBadge } from "./CityBurningBadge";
 import { CityNamePlaque } from "./CityNamePlaque";
-import { CityPlinth, CityPlinthBack } from "./CityPlinth";
+import { CityGround } from "./CityGround";
 import {
   CITY_PLAQUE,
   cityPlaqueSize,
   plaqueTransform,
   type PlaqueProjection,
 } from "./city-plaque-geometry";
-import type { CityHighlight, CityScene } from "./city-scene";
+import { cityHighlight, type CityScene } from "./city-scene";
 import { Building, BuildingSource } from "./tile-building";
 
 const CANDIDATE_SEAL_CHARS = ["", "壹", "贰", "叁"] as const;
@@ -87,13 +87,6 @@ export function CapitalCandidate({
   );
 }
 
-export function cityHighlight(state: CityScene["state"]): CityHighlight {
-  const focus = state.isSeatHolding || state.reactionTarget !== null;
-  return (
-    state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null)
-  );
-}
-
 export const Tile = memo(function Tile({
   tile,
   tier,
@@ -102,32 +95,14 @@ export const Tile = memo(function Tile({
 }: CityScene & { rasterSource?: boolean }) {
   const highlight = cityHighlight(state);
   const Facade = rasterSource ? BuildingSource : Building;
-  const outlined =
-    (highlight === null && state.isActive) ||
-    ((highlight === null || highlight === "focus") &&
-      state.isCityPicked &&
-      state.capitalCandidateOrder === null);
   return (
     <g
       data-city-art={rasterSource ? tile.index : undefined}
       data-name={tile.name}
       data-level={rasterSource || state.level === null ? undefined : state.level}
     >
-      <g data-city-plinth-back>
-        <CityPlinthBack highlight={highlight} />
-      </g>
+      <CityGround tier={tier} state={state} />
       <Facade tier={tier} ownerColorIndex={state.ownerColorIndex} />
-      {outlined ? (
-        <ellipse
-          cy={16}
-          rx={61}
-          ry={15}
-          fill="none"
-          stroke={rgba(Theme.goldBright)}
-          strokeWidth={state.isCityPicked ? 5 : 2.5}
-        />
-      ) : null}
-      <CityPlinth highlight={highlight} picked={state.isCityPicked} />
       {!rasterSource &&
         (state.capitalCandidateOrder === null ? (
           <CityNamePlaque name={tile.name} state={state} highlight={highlight} />

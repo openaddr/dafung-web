@@ -47,13 +47,6 @@
   transition-duration: var(--dur-instant);
   stroke-opacity: 1;
 }
-.bv-city-choice-edge {
-  fill: none;
-  stroke: var(--color-gold-bright);
-  stroke-width: 2.5;
-  stroke-opacity: 0.65;
-  stroke-dasharray: 5 3;
-}
 .bv-seat-location {
   position: absolute;
   inset: auto auto 6px 8px;

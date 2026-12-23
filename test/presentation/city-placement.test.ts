@@ -49,7 +49,7 @@ it("投石目标城的特写贴城朝内放，避开左邻城读数。左邻城�
   expect(closeup!.left + closeup!.width).toBeLessThan(479);
   expect(closeup!.top + closeup!.height).toBeLessThan(214);
 
-  // 左边再出现一枚棋子时，撤下重复台基仍能在目标城旁读到原值与新等级。
+  // 左边再出现一枚棋子时，切换紧凑特写仍能在目标城旁读到原值与新等级。
   board.occupied.push({ left: 324, top: 182, width: 28, height: 28 });
   const compact = { width: 124, height: 18 };
   const tight = cityPlacement(board, [{ ...target, compact }], receipt);

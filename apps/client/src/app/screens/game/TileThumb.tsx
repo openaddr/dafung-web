@@ -13,7 +13,10 @@ interface CityArtProps {
 /** 城名与级别单列时只取城楼，屋面沿用沙盘席色与裁片。 */
 export function CityPortrait({ city, className }: CityArtProps) {
   const colorIndex = city.owner === null ? null : city.owner.colorIndex;
-  const { x, y, width, height } = cityBuildingBox(colorIndex);
+  const { x, y, width, height } = cityBuildingBox({
+    tier: city.property.tier,
+    ownerColorIndex: colorIndex,
+  });
   return (
     <svg className={className} aria-hidden="true" viewBox={[x, y, width, height].join(" ")}>
       <Building tier={city.property.tier} ownerColorIndex={colorIndex} />

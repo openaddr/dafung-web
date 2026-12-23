@@ -4,7 +4,7 @@ export const CITY_PLAQUE = {
   nameFontSize: 22,
   height: 25,
   nameY: 24.5,
-  barHeight: 14,
+  barHeight: 11.5,
   readoutY: 61,
   readoutSize: 20,
 };
@@ -33,7 +33,7 @@ export function cityPlaqueSize(name: string, maxWidth: number, owned: boolean) {
   };
 }
 
-/** 城名与攻城确数按屏幕字级缩放。上沿贴着台基，换向和显数都不挪楼。 */
+/** 城名与攻城确数按屏幕字级缩放。上沿与城墙底边的距离跟随图稿，换向和显数都不挪楼。 */
 export function plaqueTransform(scale: number) {
   return `translate(0 ${CITY_PLAQUE.y * (1 - scale)}) scale(${scale})`;
 }

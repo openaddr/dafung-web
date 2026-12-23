@@ -51,7 +51,7 @@ it("矮屏同城棋面完整留在本城触区内，避开上一排和本城等�
 });
 
 it("两翼扣除后，都城旗在城楼右缘，倒旗支点和整旗都在城匾上方的图稿内", () => {
-  const building = cityBuildingBox(0);
+  const building = cityBuildingBox({ tier: "名", ownerColorIndex: 0 });
   expect(CAPITAL_FLAG_FOOT.x).toBeGreaterThan(building.width / 4);
   expect(CAPITAL_FLAG_FOOT.y).toBeLessThan(CITY_PLAQUE.y);
   // 592×288 的可用区域减去左翼 82 与右翼 218。

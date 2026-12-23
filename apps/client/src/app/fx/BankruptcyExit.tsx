@@ -35,7 +35,7 @@ function FallingFlag({
   const foot = CAPITAL_FLAG_FOOT;
   const x = capital.x + foot.x * TILE_SCALE;
   const y = capital.y + foot.y * TILE_SCALE;
-  // 绕台基上的旗脚向宽的一侧倒下。按旗脚到上下沿的净距限制旋转时的放大。
+  // 绕城墙旁的旗脚向宽的一侧倒下。按旗脚到上下沿的净距限制旋转时的放大。
   const radius = Math.hypot(box.width, box.height);
   const room = Math.min(y - view.y, view.y + view.h - y);
   return (

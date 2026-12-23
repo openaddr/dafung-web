@@ -6,10 +6,10 @@ import type { CityHighlight, TileVisualState } from "./city-scene";
 
 const colors = Theme.cityArt.nameplate;
 const highlightEdges = {
-  focus: Theme.cityArt.focusedPlinth,
-  affected: Theme.cityArt.firePlinthHalo,
-  own: Theme.cityArt.firePlinthHalo,
-  range: Theme.cityArt.firePlinthEdge,
+  focus: Theme.cityArt.focusLight,
+  affected: Theme.cityArt.fireHalo,
+  own: Theme.cityArt.fireHalo,
+  range: Theme.cityArt.fireEdge,
 };
 
 /** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
