@@ -296,7 +296,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     await rollAfterConquest("冲车", 1);
   const turn = controller.seatView.snapshot.turnNumber;
   expect(button(TESTIDS.actionButton("buy")).disabled).toBe(false);
-  expect(rail.textContent).toContain(`${received} → ${received - 1800} 两`);
+  expect(rail.textContent).toContain(`购后余银${received - 1800} 两`);
   await time.advance(vacated + CITY_STRIKE.vacateMs - performance.now());
   expect(
     host.querySelector(TESTIDS.city(second.index))!.getAttribute("aria-description"),

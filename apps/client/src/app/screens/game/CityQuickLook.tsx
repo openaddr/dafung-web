@@ -1,6 +1,6 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
 import type { ReactNode, Ref } from "react";
-import { Button } from "@base-ui/react/button";
+import { TargetActionButton } from "./TargetActionButton";
 import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
@@ -14,7 +14,7 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { CityPortrait } from "./TileThumb";
-import { CityLevelsButton } from "./CityLevelsDialog";
+import { CityName } from "./CityLevelsDialog";
 import { tradePremiumText } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
 
@@ -78,29 +78,28 @@ export function CityQuickLook({
   const ownership = owner === null ? "无主" : `${owner.guohao}${isCapital ? "都城" : "持有"}`;
   return (
     <article className="city-quick" data-testid={SCROLL_TESTIDS.tileDetailScroll}>
-      <header className="city-quick-header">
-        <CityPortrait city={city} className="city-quick-thumb" />
+      <header className="city-decision-portrait city-quick-header">
+        <CityPortrait city={city} />
         <div>
           <h2 ref={titleRef} tabIndex={-1} data-testid={SCROLL_TESTIDS.scrollTitle}>
-            {tile.name}
+            <CityName key={tile.index} city={city} />
           </h2>
           <p>
             {Theme.cityTierNames[property.tier]} · {ownership}
           </p>
         </div>
-        <CityLevelsButton key={tile.index} city={city} label="详情" />
       </header>
-      <dl className="city-quick-facts">
+      <dl className={owner === null ? "city-quick-start" : "city-quick-facts"}>
         <div>
           <dt>城价</dt>
           <dd>{formatMoney(property.purchasePrice)}</dd>
         </div>
         <div>
-          <dt>{owner === null ? "购入后每轮收益" : isCapital ? "都城补给" : "每轮守城收益"}</dt>
+          <dt>{owner === null ? "每轮收益" : isCapital ? "都城补给" : "每轮守城收益"}</dt>
           <dd>{formatMoney(owner === null ? city.income : owner.currentIncome)}</dd>
         </div>
         {owner === null ? (
-          <div className="city-quick-initial-defense">
+          <div>
             <dt>初始防御</dt>
             <dd>{fullDefenseOf(INITIAL_CITY_LEVEL)}</dd>
           </div>
@@ -155,15 +154,17 @@ export function CityQuickLookBack({
   children: ReactNode;
 }) {
   return (
-    <Button
-      type="button"
-      className="city-quick-back note-btn"
-      data-testid={SCROLL_TESTIDS.scrollClose}
-      onClick={onBack}
-    >
-      <Sym name="back" size={17} />
-      {children}
-    </Button>
+    <div className="match-card-action-buttons">
+      <TargetActionButton
+        variant="primary"
+        className="city-quick-back"
+        data-testid={SCROLL_TESTIDS.scrollClose}
+        onClick={onBack}
+      >
+        <Sym name="back" size={17} />
+        {children}
+      </TargetActionButton>
+    </div>
   );
 }
 

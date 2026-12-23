@@ -196,8 +196,8 @@
   flex: none;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  align-items: end;
-  gap: 5px;
+  align-items: stretch;
+  gap: 6px;
 }
 
 .match-card-action-buttons .target-action-button {
@@ -205,7 +205,9 @@
   min-block-size: var(--touch-primary);
   padding-inline: 5px;
   isolation: isolate;
-  font: 15px / 1.2 var(--font-brush);
+  font: clamp(14px, 7cqi, 17px) / 1.15 var(--font-brush);
+  white-space: normal;
+  text-wrap: balance;
   color: var(--color-paper);
   touch-action: manipulation;
 }
@@ -217,7 +219,7 @@
   inset: 3px 0;
   border: 1px solid var(--color-gold-wash);
   border-radius: 4px;
-  background: linear-gradient(var(--color-panel-hi), var(--color-lacquer));
+  background: linear-gradient(var(--color-paper-hi), var(--color-paper-lo));
   box-shadow:
     inset 0 0 0 2px var(--color-lacquer),
     inset 0 0 0 3px var(--hairline);
@@ -229,17 +231,34 @@
   color: var(--color-lacquer-gold);
 }
 
-.match-card-action-buttons .target-action-button[data-variant]::after {
+.match-card-action-buttons .target-action-button:is([data-variant], [data-pressed])::after {
   border-color: var(--color-gold);
   background: linear-gradient(
-    color-mix(in srgb, var(--color-gold-wash) 42%, var(--color-lacquer)),
-    var(--color-panel)
+    color-mix(in srgb, var(--color-gold-wash) 40%, var(--color-paper-lo)),
+    var(--color-paper-lo)
   );
+}
+
+/* 交易、购地、升级、选技和应答固定在同一基线。单项确认铺满整行。 */
+.match-decision-actions:has(> :nth-child(2)) {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+}
+
+@container match-panel (width < 215px) {
+  .match-decision-actions:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
 }
 
 .match-heading .match-card-action-buttons {
   grid-auto-columns: max-content;
   align-items: center;
+}
+
+.match-heading .target-action-button {
+  white-space: nowrap;
+  font-size: 15px;
 }
 
 .match-heading .target-action-button[data-variant] {

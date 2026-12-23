@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Button } from "@base-ui/react/button";
+import { TargetActionButton } from "./TargetActionButton";
 import { useGameDialogOpen, type DialogPeekSurface } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
@@ -72,6 +72,7 @@ export function useGameDialogPeek({
   const afterRestore = useRef<(() => void) | null>(null);
   const restoreReading = useRef<Reading | null>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
+  const decisionMinimize = useRef<HTMLButtonElement>(null);
   const register = useCallback((surface: DialogPeekSurface) => {
     surfaces.current.set(surface.id, surface);
     return () => {
@@ -183,6 +184,15 @@ export function useGameDialogPeek({
     readingSuspended: reading !== null,
     priorityReady: priority === null || reading !== null,
     restoreButton,
+    decisionMinimize,
+    minimizeDecision: () => {
+      // 题头属于整栏，查图仍由当前决策点的正文保存报价、牌架位置和焦点。
+      const surface = Array.from(surfaces.current.values()).find(
+        (entry) => entry.decision === priority && !entry.inspection,
+      );
+      if (surface === undefined || priority === null) throw new Error("右栏缺少当前抉择");
+      minimize(surface.id);
+    },
     suspendReading,
     restore: () => {
       if (restoredDialogs === null || session === null) return;
@@ -195,6 +205,7 @@ export function useGameDialogPeek({
       afterRestore.current = () => {
         restoreDialogs(restoredDialogs);
         if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
+        else if (priority !== null) decisionMinimize.current?.focus({ preventScroll: true });
       };
       const remaining = new Map(session);
       for (const id of restoredDialogs.keys()) remaining.delete(id);
@@ -217,17 +228,20 @@ export function RestoreGameDialog({
   const dialogOpen = useGameDialogOpen();
   const touch = useButtonTouch(locked || dialogOpen ? null : decision);
   return (
-    <Button
-      {...touch}
-      ref={buttonRef}
-      className="game-dialog-restore"
-      data-testid={TESTIDS.modalRestore}
-      disabled={locked}
-      focusableWhenDisabled
-      onClick={onRestore}
-    >
-      <Sym name="back" size={17} />
-      {decision ? "返回抉择" : "返回弹窗"}
-    </Button>
+    <div className="match-card-action-buttons">
+      <TargetActionButton
+        {...touch}
+        ref={buttonRef}
+        variant="primary"
+        className="gap-1"
+        data-testid={TESTIDS.modalRestore}
+        disabled={locked}
+        focusableWhenDisabled
+        onClick={onRestore}
+      >
+        <Sym name="back" size={17} />
+        {decision ? "返回抉择" : "返回弹窗"}
+      </TargetActionButton>
+    </div>
   );
 }

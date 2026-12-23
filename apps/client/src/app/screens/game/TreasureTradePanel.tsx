@@ -1,11 +1,10 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，操作区沿用对局最小化与按钮。
-import { useId, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
-import { Button } from "@base-ui/react/button";
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
+import { TargetActionButton } from "./TargetActionButton";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
-import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { recordTradePress } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
@@ -27,7 +26,7 @@ import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { TreasureTradeIntent } from "@dafung/core/room/treasure-decisions";
 import { BroadcastStatus } from "./BroadcastLine";
-import { CityLevelsButton } from "./CityLevelsDialog";
+import { CityName } from "./CityLevelsDialog";
 import { tradePremiumText } from "./city-levels";
 import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
 import { PileShell } from "./PileModal";
@@ -84,7 +83,6 @@ function TreasureTradeContent({
     observe: recordTradePress,
   });
   const choose = useButtonTouch(enabled);
-  const headingId = useId();
   useDialogStackSlot(
     visible,
     false,
@@ -119,11 +117,12 @@ function TreasureTradeContent({
     <section
       ref={peek.element}
       className="treasure-trade-panel"
-      aria-labelledby={headingId}
+      data-peek-scroll=""
+      aria-label="珍宝交易"
       data-testid={TESTIDS.treasureTrade}
       hidden={!visible}
     >
-      <TradeHeading id={headingId} cityName={tile.name} visitor={visitor} />
+      <TradeLocation city={city} visitor={visitor} current={current} />
       <ScrollArea className="treasure-trade-shelf">
         <ToggleGroup
           className="treasure-trade-cards"
@@ -154,62 +153,42 @@ function TreasureTradeContent({
         </ToggleGroup>
       </ScrollArea>
       <footer className="treasure-trade-footer">
-        <div className="treasure-trade-pricing">
-          <ToggleGroup<TradeMode>
-            className="treasure-trade-modes"
-            aria-label="交易方式"
-            value={mode === null ? [] : [mode]}
-            disabled={!enabled}
-            onValueChange={([next]) => {
-              if (next !== undefined) onIntent({ type: "chooseTreasureMode", mode: next });
-            }}
-          >
-            {decision.modes.map((option) =>
-              option === "skip" ? null : (
-                <Toggle
-                  key={option}
-                  {...choose}
-                  value={option}
-                  className="note-btn"
-                  data-testid={TESTIDS.treasureTradeMode(option)}
-                >
-                  {MODE_LABEL[option]}
-                </Toggle>
-              ),
-            )}
-          </ToggleGroup>
-          <CityLevelsButton city={city} label="各级" />
-        </div>
+        <ToggleGroup<TradeMode>
+          className="match-card-action-buttons treasure-trade-modes"
+          aria-label="交易方式"
+          value={mode === null ? [] : [mode]}
+          disabled={!enabled}
+          onValueChange={([next]) => {
+            if (next !== undefined) onIntent({ type: "chooseTreasureMode", mode: next });
+          }}
+        >
+          {decision.modes.map((option) =>
+            option === "skip" ? null : (
+              <Toggle
+                key={option}
+                {...choose}
+                value={option}
+                className="target-action-button"
+                data-testid={TESTIDS.treasureTradeMode(option)}
+              >
+                {MODE_LABEL[option]}
+              </Toggle>
+            ),
+          )}
+        </ToggleGroup>
         <output className="treasure-trade-quote" aria-live="polite">
           <span>
-            {current}
-            <span>
-              {mode === "fair" ? fairResult : mode === "premium" ? "不升级" : "长按珍宝比较报价"}
-            </span>
+            {mode === "fair" ? fairResult : mode === "premium" ? "不升级" : "长按珍宝比较报价"}
           </span>
           {price !== null && (
-            <span className="treasure-trade-income">
-              预计收入
-              <strong>+{formatMoney(price)}</strong>
-            </span>
+            <strong>
+              <span className="sr-only">预计收入</span>+{formatMoney(price)}
+            </strong>
           )}
         </output>
-        <div className="treasure-trade-actions">
-          {peek.minimize !== undefined && (
-            <Button
-              type="button"
-              className="dialog-control treasure-trade-minimize"
-              aria-label="最小化珍宝交易"
-              data-testid={TESTIDS.modalMinimize}
-              onClick={peek.minimize}
-            >
-              <DialogControlIcon name="minus" />
-            </Button>
-          )}
+        <div className="match-card-action-buttons match-decision-actions">
           {decision.modes.includes("skip") && (
-            <Button
-              type="button"
-              className="note-btn"
+            <TargetActionButton
               data-testid={TESTIDS.treasureTradeSkip}
               aria-description="保留珍宝，结束交涉"
               disabled={!enabled}
@@ -217,18 +196,17 @@ function TreasureTradeContent({
               onClick={() => onIntent({ type: "chooseTreasureMode", mode: "skip" })}
             >
               不交易
-            </Button>
+            </TargetActionButton>
           )}
-          <Button
-            type="button"
-            className="ink-btn"
+          <TargetActionButton
+            variant="commit"
             data-testid={TESTIDS.treasureTradeConfirm}
             disabled={!enabled || !view.canConfirm}
             {...choose}
             onClick={() => onIntent({ type: "confirm" })}
           >
             成交
-          </Button>
+          </TargetActionButton>
         </div>
       </footer>
       {reading !== undefined && (
@@ -356,22 +334,21 @@ export function TreasureTradeWaiting({
   );
 }
 
-function TradeHeading({
-  id,
-  cityName,
+function TradeLocation({
+  city,
   visitor,
+  current,
 }: {
-  id: string;
-  cityName: string;
+  city: SeatCity;
   visitor: TradeVisitor;
+  current: string;
 }) {
   const sealColors = {
     "--trade-seat": rgba(playerColor(visitor.colorIndex)),
     "--trade-seat-text": rgba(playerSealText(visitor.colorIndex)),
   } as CSSProperties;
   return (
-    <header className="treasure-trade-heading">
-      <h2 id={id}>珍宝交易</h2>
+    <div className="treasure-trade-context">
       <span className="treasure-trade-location">
         <span
           className="treasure-trade-seal"
@@ -380,8 +357,9 @@ function TradeHeading({
         >
           {visitor.guohao}
         </span>
-        至{cityName}
+        至<CityName city={city} />
       </span>
-    </header>
+      <span>{current}</span>
+    </div>
   );
 }

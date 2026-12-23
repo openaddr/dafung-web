@@ -59,10 +59,3 @@
   font-size: 13px;
   text-wrap: pretty;
 }
-
-.match-heading > .march-progress {
-  margin-inline-start: auto;
-  padding-inline-end: 4px;
-  color: var(--color-paper);
-  font-variant-numeric: tabular-nums;
-}

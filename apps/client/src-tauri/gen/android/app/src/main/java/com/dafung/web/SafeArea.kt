@@ -17,6 +17,8 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.Keep
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -34,6 +36,7 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
   val frame = ResizeFrame(webView, ::publish, ::applicationDisplay)
   private val resumeCover = ColorDrawable(activity.getColor(R.color.launch_background))
   private var stopped = false
+  private var immersive = false
   private var generation = 0
   private var waitingForFrame = false
   private var committedAt = 0L
@@ -43,6 +46,29 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
   @Keep
   @JavascriptInterface
   fun current(): String? = bounds
+
+  @Keep
+  @JavascriptInterface
+  fun setMatchImmersive(active: Boolean) {
+    webView.post {
+      if (immersive == active) return@post
+      immersive = active
+      applySystemBars()
+    }
+  }
+
+  private fun applySystemBars() {
+    val controller = WindowCompat.getInsetsController(activity.window, webView)
+    val bars = Type.statusBars() or Type.navigationBars()
+    if (immersive) {
+      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(bars)
+    } else {
+      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+      controller.show(bars)
+    }
+    webView.requestApplyInsets()
+  }
 
   // 发布包不转发 WebView console。页面只写同一次窗口测量和投影，不记录输入内容。
   @Keep
@@ -160,6 +186,10 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
         OneShotPreDrawListener.add(webView) { if (!waitingForFrame) displayed = geometry }
       }
 
+      override fun onResume(owner: LifecycleOwner) {
+        if (immersive) applySystemBars()
+      }
+
       override fun onStop(owner: LifecycleOwner) {
         // 同尺寸热返也可能复用旧局面。保持 WebView 可绘制，用原生底色盖到新一帧就绪。
         stopped = true
@@ -182,16 +212,25 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
     val view: Rect,
     val imeBottom: Int,
     insets: WindowInsetsCompat,
+    immersive: Boolean,
   ) {
     // 与页面相同的可操作矩形，此处保留相对 WebView 的物理像素。
-    val content = insets.getInsets(
-      Type.systemBars() or Type.systemGestures() or Type.displayCutout() or Type.ime(),
-    ).let {
-      Rect(
-        maxOf(view.left, root.left + it.left) - view.left,
-        maxOf(view.top, root.top + it.top) - view.top,
-        minOf(view.right, root.right - it.right) - view.left,
-        minOf(view.bottom, root.bottom - it.bottom) - view.top,
+    val content: Rect
+
+    init {
+      val visible = insets.getInsets(Type.systemBars() or Type.displayCutout() or Type.ime())
+      val gestures = insets.getInsets(Type.systemGestures())
+      val tappable = insets.getInsets(Type.tappableElement())
+      val navigationHidden = !insets.isVisible(Type.navigationBars())
+      // 与页面 touchMargin 同步，隐藏三键后的占位不再压缩换窗图。
+      fun edge(covered: Int, gesture: Int, keys: Int) =
+        if (immersive && navigationHidden && keys > 0 && keys == gesture) covered else maxOf(covered, gesture)
+      val top = if (immersive) visible.top else maxOf(visible.top, gestures.top)
+      content = Rect(
+        maxOf(view.left, root.left + edge(visible.left, gestures.left, tappable.left)) - view.left,
+        maxOf(view.top, root.top + top) - view.top,
+        minOf(view.right, root.right - edge(visible.right, gestures.right, tappable.right)) - view.left,
+        minOf(view.bottom, root.bottom - edge(visible.bottom, gestures.bottom, tappable.bottom)) - view.top,
       )
     }
 
@@ -223,12 +262,14 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
     val fontScale = webView.resources.configuration.fontScale
     val measurement = JSONObject()
       .put("display", displayBounds())
+      .put("immersive", immersive)
       .put("density", webView.resources.displayMetrics.density.toDouble())
       .put("fontScale", fontScale.toDouble())
       .put("status", insets.source(Type.statusBars()))
       .put("navigation", insets.source(Type.navigationBars()))
       .put("caption", insets.source(Type.captionBar()))
       .put("gestures", insets.source(Type.systemGestures()))
+      .put("tappable", insets.source(Type.tappableElement()))
       .put("cutout", insets.source(Type.displayCutout())
         .put("rects", rects)
         .put("waterfallLeft", if (cutout == null) 0 else cutout.waterfallInsets.left))
@@ -238,6 +279,7 @@ internal class SafeArea(private val webView: WebView, private val activity: Comp
       boundsOf(frame),
       insets.getInsets(Type.ime()).bottom,
       insets,
+      immersive,
     )
     val previous = geometry
     if (previous != null && current.needsFrame(previous)) {

@@ -20,7 +20,8 @@
 
 .land-decision-panel {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 5px;
   block-size: 100%;
   min-block-size: 0;
   color: var(--color-paper);
@@ -31,115 +32,29 @@
   display: none;
 }
 
-.land-decision-heading {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding-block-end: 3px;
-}
-
-.land-decision-city-icon {
-  flex: none;
-  inline-size: clamp(52px, 25cqi, 68px);
-  block-size: clamp(42px, 17cqb, 60px);
-}
-
-.land-decision-heading .city-levels-button {
-  flex: none;
-  margin-inline-start: auto;
-  inline-size: 46px;
-  white-space: normal;
-}
-
-.land-decision-heading h2 {
-  margin: 0;
-  color: var(--color-gold-bright);
-  font: 19px / 1.2 var(--font-wenkai);
-  overflow-wrap: anywhere;
-}
-
-.land-decision-heading small {
-  margin-inline-start: 4px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.land-decision-heading p {
-  margin: 0;
-  color: var(--color-paper-dim);
-  font: 12px / 1.2 var(--font-wenkai);
-}
-
 .land-decision-body {
-  container: land-decision / size;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-block-size: 0;
-  padding-block: 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-.land-decision-numbers {
-  display: grid;
-  gap: clamp(3px, 4cqb, 8px);
-  min-block-size: 100%;
-  margin: 0;
-}
-
-.land-decision-numbers > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  column-gap: 6px;
-  align-content: center;
-  padding: 2px 6px;
-  border: 1px solid var(--color-match-wood-rim);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--color-bg-deep) 64%, transparent);
-}
-
-.land-decision-numbers dt {
-  color: var(--color-paper-dim);
-  font-size: 13px;
-}
-
-.land-decision-numbers dd {
-  margin: 0 0 0 auto;
-  font: clamp(15px, 7.3cqi, 18px) / 1.2 var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.land-decision-numbers > div:nth-child(2) {
-  border-color: var(--color-gold-wash);
-  background: linear-gradient(
-    var(--color-paper),
-    color-mix(in srgb, var(--color-paper) 64%, var(--color-gold-wash))
-  );
-  color: var(--color-panel);
-}
-
-.land-decision-numbers > div:nth-child(2) :is(dt, dd) {
-  color: inherit;
-}
-
-.land-decision-numbers > div:nth-child(2) dd.text-danger {
-  color: color-mix(in srgb, var(--color-danger) 50%, var(--color-bg-deep));
-}
-
 .land-decision-comparison {
   inline-size: 100%;
-  block-size: 100%;
+  flex: none;
   border-collapse: collapse;
+  border-block: 1px solid var(--color-gold-wash);
   text-align: center;
-  font: clamp(13px, min(6.5cqi, 12cqb), 16px) / 1.15 var(--font-wenkai);
+  font: clamp(13px, min(6.5cqi, 5cqb), 16px) / 1.22 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
 
 .land-decision-comparison :is(th, td) {
   font-weight: 400;
-  padding: 1px 0;
+  padding: clamp(2px, 1cqb, 5px) 0;
 }
 
 .land-decision-comparison th:first-child {
@@ -149,7 +64,7 @@
 }
 
 .land-decision-comparison thead th:not(:first-child) {
-  font-family: var(--font-deco);
+  font-family: var(--font-wenkai);
 }
 
 .land-decision-comparison tbody tr {
@@ -162,7 +77,7 @@
   color: var(--color-gold-bright);
 }
 
-@container land-decision (height < 120px) {
+@container match-panel (height < 239px) {
   .land-decision-comparison {
     font-size: 13px;
   }
@@ -176,40 +91,4 @@
   margin: 6px 0;
   color: var(--color-danger);
   font-size: 13px;
-}
-
-.land-decision-controls {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding-block-start: 3px;
-  border-block-start: 1px solid var(--color-gold-wash);
-}
-
-.land-decision-controls .land-decision-minimize {
-  position: static;
-  flex: none;
-}
-
-.land-decision-controls :is(.note-btn, .ink-btn) {
-  flex: 1;
-  min-inline-size: var(--touch-target);
-  min-block-size: var(--touch-dialog-control);
-  padding-inline: 3px;
-  border-radius: 5px;
-  font: clamp(15px, 7cqi, 17px) / 1.2 var(--font-brush);
-  white-space: nowrap;
-  touch-action: manipulation;
-}
-
-.land-decision-controls .ink-btn {
-  border-color: color-mix(in srgb, var(--color-lacquer-gold) 68%, transparent);
-  background: linear-gradient(
-    color-mix(in srgb, var(--color-match-wood-rim) 42%, var(--color-lacquer)),
-    var(--color-lacquer)
-  );
-}
-
-.land-decision-controls button:disabled {
-  opacity: 0.55;
 }

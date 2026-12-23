@@ -6,9 +6,9 @@ export function handRackRows(count: number, width: number, cardWidth: number) {
   if (count === 0) return [];
   if (count === 1) return [{ first: 0, count, pitch: 0 }];
 
-  const exposed = Math.min(cardWidth, (width - cardWidth) / (count - 1));
+  const exposed = (width - cardWidth) / (count - 1);
   if (exposed >= 40 && exposed >= cardWidth * 0.6) {
-    return [{ first: 0, count, pitch: Math.min(exposed, cardWidth * 0.82) }];
+    return [{ first: 0, count, pitch: Math.min(exposed, cardWidth + 5) }];
   }
 
   const upper = Math.ceil(count / 2);

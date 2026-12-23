@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { Button } from "@base-ui/react/button";
 import { useStore } from "zustand";
 import { Tabs } from "@base-ui/react/tabs";
+import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { BoardView } from "@app/components/board/BoardView";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
@@ -397,7 +398,16 @@ function GameScreenLive({
   const draftReady =
     roundSkill !== null && !preparing && !waitForReaction && dialogPeek.priorityReady;
   const showRoundSkill = draftReady && !parkedDecision;
-  const showPanelDecision = showOwnerTrade || showLand || showRoundSkill;
+  const decisionTitle = showOwnerTrade
+    ? "珍宝交易"
+    : showRoundSkill
+      ? "选择技能"
+      : showLand
+        ? landDecision.decision.landing.kind === "PropertyAvailable"
+          ? "购置城池"
+          : "城防升级"
+        : null;
+  const showPanelDecision = decisionTitle !== null;
   const panelOccupied = waitForReaction || showPanelDecision;
   // 菜单内的查阅窗口沿用同一层设置。
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1410,18 +1420,28 @@ function GameScreenLive({
                     {opening.draftIndex + 1}/{opening.draftOrder.length}
                   </span>
                 </>
-              ) : showRoundSkill ? (
+              ) : decisionTitle !== null ? (
                 <>
-                  <h2>选择技能</h2>
-                  <span className="round-skill-draft-count" role="status">
-                    {!roundInHeading && <span className="block">第 {visibleRound} 轮</span>}
-                    {pending ? "提交中" : `${roundSkill.view.candidates.length} 选 1`}
-                  </span>
+                  <div className="match-decision-copy">
+                    <h2>{decisionTitle}</h2>
+                    {showRoundSkill && (
+                      <span className="round-skill-draft-count" role="status">
+                        {pending ? "提交中" : `${roundSkill.view.candidates.length}选1`}
+                      </span>
+                    )}
+                    {showLand && landing !== null && <LandingProgress landing={landing} />}
+                  </div>
+                  <Button
+                    type="button"
+                    ref={dialogPeek.decisionMinimize}
+                    className="dialog-control match-minimize"
+                    aria-label={`最小化${decisionTitle}`}
+                    data-testid={TESTIDS.modalMinimize}
+                    onClick={dialogPeek.minimizeDecision}
+                  >
+                    <DialogControlIcon name="minus" />
+                  </Button>
                 </>
-              ) : showLand && landing !== null ? (
-                <LandingProgress landing={landing} />
-              ) : showOwnerTrade ? (
-                <h2>城主</h2>
               ) : (
                 playActions
               )}
@@ -1463,7 +1483,7 @@ function GameScreenLive({
           resources={
             opening === null &&
             !gameOver && (
-              <div hidden={panelOccupied}>
+              <div hidden={panelOccupied || peeking || quickLook !== null}>
                 <PileButtons
                   inert={peeking || quickLook !== null}
                   player={warlords[selfSeat]}

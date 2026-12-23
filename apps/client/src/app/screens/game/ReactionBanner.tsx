@@ -203,7 +203,7 @@ export function ReactionBanner({
           本回合不再询问
         </TargetActionButton>
       </div>
-      <div className="match-card-action-buttons reaction-action-buttons">
+      <div className="match-card-action-buttons match-decision-actions reaction-action-buttons">
         <TargetActionButton
           {...touch}
           data-testid={TESTIDS.reactionDecline}

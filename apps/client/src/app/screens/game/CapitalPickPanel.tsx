@@ -10,7 +10,9 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba, Theme } from "@dafung/core/engine/theme";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CapitalOption } from "@dafung/core/protocol/wire";
-import { CityLevelsButton } from "./CityLevelsDialog";
+import { CityPortrait } from "./TileThumb";
+import { TargetActionButton } from "./TargetActionButton";
+import { CityName } from "./CityLevelsDialog";
 import { TESTIDS } from "./testids";
 import type { CapitalPickPresentation } from "./useCapitalPick";
 
@@ -124,22 +126,16 @@ export function CapitalPickPanel({
         )}
       </div>
       {decision !== null && (
-        <div className="capital-pick-controls">
-          <CityLevelsButton
-            key={option?.tileIndex}
-            city={option === null ? null : seatBoard.cities[option.tileIndex]}
-            candidate
-          />
-          <Button
-            type="button"
-            className="ink-btn capital-pick-confirm"
+        <footer className="match-card-action-buttons">
+          <TargetActionButton
+            variant="commit"
             data-testid={TESTIDS.confirmCapitalOk}
             disabled={!decision.view.canConfirm}
             {...confirm}
           >
             确认建城
-          </Button>
-        </div>
+          </TargetActionButton>
+        </footer>
       )}
     </section>
   );
@@ -156,31 +152,39 @@ function CapitalPreview({
 }) {
   const balance = cash - option.cost;
   return (
-    <dl className="capital-pick-costs" data-peek-scroll="" aria-live="polite" aria-atomic="true">
-      <div>
-        <dt>
-          <span className="sr-only">{city.tile.name}</span>城价
-        </dt>
-        <dd>{formatMoney(option.cost)}</dd>
+    <div className="capital-preview" data-peek-scroll="">
+      <div className="city-decision-portrait">
+        <CityPortrait city={city} />
+        <h2>
+          <CityName key={city.tile.index} city={city} candidate />
+        </h2>
       </div>
-      <div>
-        <dt>
-          {option.available ? (
-            "余银"
-          ) : (
-            <>
-              <span className="sr-only">{option.reason}</span>还差
-            </>
-          )}
-        </dt>
-        <dd className={option.available ? "text-attr-cash" : "text-danger"}>
-          {formatMoney(option.available ? balance : -balance)}
-        </dd>
-      </div>
-      <div>
-        <dt>补给</dt>
-        <dd>{formatMoney(capitalSupplyAmountOf(city.property, INITIAL_CITY_LEVEL))}</dd>
-      </div>
-    </dl>
+      <dl className="capital-pick-costs" aria-live="polite" aria-atomic="true">
+        <div>
+          <dt>
+            <span className="sr-only">{city.tile.name}</span>城价
+          </dt>
+          <dd>{formatMoney(option.cost)}</dd>
+        </div>
+        <div>
+          <dt>
+            {option.available ? (
+              "余银"
+            ) : (
+              <>
+                <span className="sr-only">{option.reason}</span>还差
+              </>
+            )}
+          </dt>
+          <dd className={option.available ? "text-attr-cash" : "text-danger"}>
+            {formatMoney(option.available ? balance : -balance)}
+          </dd>
+        </div>
+        <div>
+          <dt>补给</dt>
+          <dd>{formatMoney(capitalSupplyAmountOf(city.property, INITIAL_CITY_LEVEL))}</dd>
+        </div>
+      </dl>
+    </div>
   );
 }

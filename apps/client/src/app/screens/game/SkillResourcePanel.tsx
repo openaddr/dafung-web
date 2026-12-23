@@ -1,6 +1,6 @@
 // 组件收口：技能牌复用 SkillCardButton，查阅弹窗和返回钮走现成底件。
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "@base-ui/react/button";
+import { TargetActionButton } from "./TargetActionButton";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { SkillCardButton } from "@app/components/card/SkillCardButton";
 import {
@@ -202,15 +202,14 @@ export function SkillResourcePanel({
         </div>
         {reading !== undefined && (
           <SkillReading {...reading.card} unavailableReason={reading.offer?.unavailableReason}>
-            <Button
+            <TargetActionButton
               ref={backButton}
-              type="button"
-              className="note-btn skill-back"
+              className="skill-back"
               data-testid={TESTIDS.skillReadingBack}
               onClick={back}
             >
               返回技能
-            </Button>
+            </TargetActionButton>
           </SkillReading>
         )}
       </section>

@@ -1,13 +1,11 @@
 // 组件收口：右栏操作复用 Base UI 按钮和最小化栈，持有查阅复用 Dialog 与技能页。
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button } from "@base-ui/react/button";
 import {
   captureSkillCardReadingOrigin,
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import {
   DialogPeekInspection,
   useDialogPeekSurface,
@@ -81,18 +79,7 @@ export function RoundSkillDraftPanel({
           />
         </div>
       </ScrollArea>
-      <footer className="round-skill-draft-actions match-card-action-buttons">
-        {peek.minimize !== undefined && (
-          <Button
-            type="button"
-            className="dialog-control"
-            data-testid={TESTIDS.modalMinimize}
-            aria-label="最小化选择技能"
-            onClick={peek.minimize}
-          >
-            <DialogControlIcon name="minus" />
-          </Button>
-        )}
+      <footer className="match-card-action-buttons match-decision-actions">
         <TargetActionButton
           className="round-skill-draft-held"
           data-testid={TESTIDS.roundSkillHeld}
@@ -104,8 +91,8 @@ export function RoundSkillDraftPanel({
             )
           }
         >
-          已有技能{" "}
-          <span className="round-skill-draft-held-count">
+          已有技能
+          <span>
             {heldSkills.length}/{HELD_SKILL_LIMIT}
           </span>
         </TargetActionButton>

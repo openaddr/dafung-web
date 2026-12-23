@@ -2620,7 +2620,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     await settle();
     expect(viewport.scrollTop).toBe(32);
     expect(document.activeElement).toBe(heldEntry);
-    click(q(shell, TESTIDS.modalMinimize)!);
+    click(q(el, TESTIDS.modalMinimize)!);
     await settle();
     viewport.scrollTop = 0;
     click(q(el, TESTIDS.modalRestore)!);

@@ -1,7 +1,6 @@
 // 组件收口：右栏原位抉择，复用 Base UI 按钮、城池详情和对局弹层返回栈。
 import { useId, useLayoutEffect } from "react";
-import { Button } from "@base-ui/react/button";
-import { DialogControlIcon } from "@app/components/ui/dialog-controls";
+import { TargetActionButton } from "./TargetActionButton";
 import {
   DialogPeekDecision,
   useDialogPeekSurface,
@@ -18,7 +17,7 @@ import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { DecisionOptions, LandDecisionCommand } from "@dafung/core/protocol/wire";
 import { AffordRow } from "./scroll/AffordRow";
 import { BroadcastStatus } from "./BroadcastLine";
-import { CityLevelsButton } from "./CityLevelsDialog";
+import { CityName } from "./CityLevelsDialog";
 import { upgradeSummary } from "./CitySettlementPanel";
 import { cityLevelsOf } from "./city-levels";
 import { TESTIDS } from "./testids";
@@ -128,22 +127,21 @@ function LandDecisionContent({
       aria-labelledby={headingId}
       hidden={peek.hidden}
     >
-      <header className="land-decision-heading">
-        <CityPortrait city={city} className="land-decision-city-icon" />
-        <div>
-          <h2 id={headingId}>
-            {city.tile.name}
-            <small>{Theme.cityTierNames[city.property.tier]}</small>
-          </h2>
-          <p>
-            {buying
-              ? `购入 ${INITIAL_CITY_LEVEL} 级防 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
-              : "免费 · 不恢复防御"}
-          </p>
-        </div>
-        <CityLevelsButton city={city} onInspect={onInspect} label="各级数据" />
-      </header>
       <div className="land-decision-body" data-peek-scroll="">
+        <header className="city-decision-portrait">
+          <CityPortrait city={city} />
+          <div>
+            <p>{Theme.cityTierNames[city.property.tier]}</p>
+            <h2 id={headingId}>
+              <CityName city={city} onInspect={onInspect} />
+            </h2>
+            <p>
+              {buying
+                ? `购入 ${INITIAL_CITY_LEVEL} 级防 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
+                : "免费 · 不恢复防御"}
+            </p>
+          </div>
+        </header>
         {buying ? (
           <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
         ) : (
@@ -152,38 +150,24 @@ function LandDecisionContent({
         )}
         {!apply.available && <p className="land-decision-rejection">{apply.reason}</p>}
       </div>
-      <footer className="land-decision-controls">
-        {peek.minimize !== undefined && (
-          <Button
-            type="button"
-            className="dialog-control land-decision-minimize"
-            aria-label={`最小化${apply.label}`}
-            data-testid={TESTIDS.modalMinimize}
-            onClick={peek.minimize}
-          >
-            <DialogControlIcon name="minus" />
-          </Button>
-        )}
-        <Button
-          type="button"
-          className="note-btn"
+      <footer className="match-card-action-buttons match-decision-actions">
+        <TargetActionButton
           data-testid={TESTIDS.actionButton("skip")}
           disabled={!interactive || !skip.available}
           {...touch}
           onClick={() => onChoose("endDecision")}
         >
           {skip.label}
-        </Button>
-        <Button
-          type="button"
-          className="ink-btn"
+        </TargetActionButton>
+        <TargetActionButton
+          variant="commit"
           data-testid={TESTIDS.actionButton(buying ? "buy" : "upgrade")}
           disabled={!interactive || !apply.available}
           {...touch}
           onClick={() => onChoose(command)}
         >
           {apply.label}
-        </Button>
+        </TargetActionButton>
       </footer>
     </section>
   );
@@ -221,11 +205,13 @@ function UpgradeComparison({
             {defense}/{next.defense}
           </td>
         </tr>
-        <tr>
-          <th scope="row">护盾</th>
-          <td>{shield}</td>
-          <td>{shield}</td>
-        </tr>
+        {shield > 0 && (
+          <tr>
+            <th scope="row">护盾</th>
+            <td>{shield}</td>
+            <td>{shield}</td>
+          </tr>
+        )}
         <tr>
           <th scope="row">守城收益</th>
           <td>{formatMoney(current.income)}</td>

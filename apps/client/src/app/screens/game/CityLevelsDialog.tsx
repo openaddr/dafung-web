@@ -4,6 +4,7 @@ import { Button } from "@base-ui/react/button";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
+import { Sym } from "@app/screens/shared/Sym";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
@@ -11,15 +12,13 @@ import { CityPortrait } from "./TileThumb";
 import { cityLevelsOf } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
 
-export function CityLevelsButton({
+export function CityName({
   city,
   candidate = false,
-  label = "城池详情",
   onInspect,
 }: {
-  city: SeatCity | null;
+  city: SeatCity;
   candidate?: boolean;
-  label?: string;
   onInspect?: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,19 +29,19 @@ export function CityLevelsButton({
       <Button
         ref={trigger}
         type="button"
-        className="note-btn city-levels-button"
-        disabled={city === null}
-        data-testid={city === null ? undefined : SCROLL_TESTIDS.cityLevels(city.tile.index)}
+        className="city-name-link"
+        data-testid={SCROLL_TESTIDS.cityLevels(city.tile.index)}
         aria-haspopup="dialog"
-        aria-label={city === null ? label : `查看${city.tile.name}${label}`}
+        aria-label={`查看${city.tile.name}城池详情`}
         onClick={() => {
           onInspect?.();
           setOpen(true);
         }}
       >
-        {label}
+        {city.tile.name}
+        <Sym name="expand" size={14} />
       </Button>
-      {open && city !== null && (
+      {open && (
         <DialogPeekInspection.Provider value={close}>
           <Dialog open onOpenChange={setOpen}>
             <DialogContent
