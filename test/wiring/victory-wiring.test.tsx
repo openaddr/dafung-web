@@ -724,8 +724,8 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
   });
   expect(sounds).toEqual(["cityBreach"]);
   await clock.advance(CITY_STRIKE.breachMs);
-  await clock.advance(CITY_STRIKE.stoneMs);
-  await clock.advance(CITY_STRIKE.stoneMs);
+  await clock.advance(CITY_STRIKE.levelMs);
+  await clock.advance(CITY_STRIKE.levelMs);
   const balance = (seat: number) => Number(find(TESTIDS.seatCash(seat))?.textContent);
   const curtain = () => find(TESTIDS.duelOverlay, document.body);
   expect([balance(0), balance(1)]).toEqual([14910, 14995]);
@@ -834,7 +834,7 @@ it("与债主同城破产时在原都城倒旗，回前台不补演或重复收�
   expect(useFxStore.getState().bankruptcyExit?.event).toMatchObject({
     playerId: debtor.id,
     pawn: { tileIndex: visit.index, offset: TOKEN_SLOT_OFFSETS[0] },
-    capital: { tileIndex: capital.index, level: 3 },
+    capitalIndex: capital.index,
   });
   expect(useGameStore.getState().snapshot!.players[0].properties).toEqual([]);
   expect(find(TESTIDS.seatCash(0))?.textContent).toBe("0");

@@ -358,13 +358,13 @@ export async function present(
           if (loss.impact === "demolished") {
             await sink.showStrike(
               { strike, loss, group, stage: "lowered" },
-              CITY_STRIKE.stoneMs,
+              CITY_STRIKE.levelMs,
               strikeSignal,
             );
             if (!strikeCurrent()) break;
             await sink.showStrike(
               { strike, loss, group, stage: "rebuilt" },
-              CITY_STRIKE.stoneMs,
+              CITY_STRIKE.levelMs,
               strikeSignal,
             );
             if (!strikeCurrent()) break;

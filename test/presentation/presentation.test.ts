@@ -478,7 +478,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       playerId: p.id,
       guohao: p.guohao,
       colorIndex: p.colorIndex,
-      capital: { tileIndex: capTile.index, level: 1 },
+      capitalIndex: capTile.index,
       pawn: { tileIndex: p.position, offset: TOKEN_SLOT_OFFSETS[0] },
     });
   });
@@ -689,7 +689,7 @@ describe("事件→动效映射表(合成批)", () => {
         playerId: e.players[1].id,
         guohao: "蜀",
         colorIndex: e.players[1].colorIndex,
-        capital: null,
+        capitalIndex: null,
         pawn: { tileIndex: e.players[1].position, offset: TOKEN_SLOT_OFFSETS[1] },
       },
     ]);
@@ -1421,7 +1421,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
           guohao: "魏",
           colorIndex: 0,
           pawn: { tileIndex: 4, offset: TOKEN_SLOT_OFFSETS[0] },
-          capital: null,
+          capitalIndex: null,
         },
       ],
       sink,
@@ -1434,7 +1434,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         guohao: "魏",
         colorIndex: 0,
         pawn: { tileIndex: 4, offset: TOKEN_SLOT_OFFSETS[0] },
-        capital: null,
+        capitalIndex: null,
       },
     ]);
   });
