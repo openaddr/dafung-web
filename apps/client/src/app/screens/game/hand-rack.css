@@ -52,17 +52,16 @@
     grid-column: 1 / -1;
   }
 
-  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
-    .reaction-action-buttons {
-    grid-template-columns: 1fr 1fr;
-  }
-
   /* 右翼还要摆整叠时，倒计时和三个操作同排，给本环拆牌关系让出一行。 */
   .match-panel:has(.match-panel-cards [data-chain]):has(
       .reaction-response :is([data-split], [data-grouped])
     )
     .reaction-action-bar {
-    grid-template-columns: minmax(0, 1fr) 52px 90px;
+    grid-template-columns: minmax(0, 1fr) 52px calc(2 * var(--touch-primary) + 2px);
+
+    .reaction-action-buttons {
+      gap: 2px;
+    }
   }
 
   .match-panel:has(.match-panel-cards [data-chain])
@@ -83,8 +82,7 @@
   }
 }
 
-/* 167px 的窄栏扣两边各 2px、两道 1px 间距、40px 免询和 90px 出牌区，
-   读秒独占 31px。数字、秒和时间条上下排，不借用按钮触区。 */
+/* 窄栏读秒的数字、秒和时间条上下排，不借用按钮触区。 */
 @container match-panel (width < 215px) {
   .match-panel-footer:has(.reaction-timing-row) {
     padding-inline: 2px;
@@ -104,7 +102,6 @@
     }
 
     .reaction-action-buttons {
-      grid-template-columns: 1fr 1fr;
       gap: 2px;
     }
 

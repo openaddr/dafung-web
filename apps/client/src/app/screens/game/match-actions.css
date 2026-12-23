@@ -191,6 +191,14 @@
   }
 }
 
+/* 不足两行时连同题名一起滚，避免说明被挤到零高。 */
+@container hand-reading (height < 32px) {
+  .match-card-action-reading:has(> .match-card-reading) {
+    display: block;
+  }
+}
+
+/* 同组操作等分可用宽度，单个操作自然占满。主次只用金边和字色区分。 */
 .match-card-action-buttons {
   display: grid;
   flex: none;
@@ -201,7 +209,7 @@
 }
 
 .match-card-action-buttons .target-action-button {
-  min-inline-size: var(--touch-target);
+  min-inline-size: var(--touch-primary);
   min-block-size: var(--touch-primary);
   padding-inline: 5px;
   isolation: isolate;
@@ -227,7 +235,6 @@
 }
 
 .match-card-action-buttons .target-action-button[data-variant] {
-  min-inline-size: var(--touch-primary);
   color: var(--color-lacquer-gold);
 }
 
@@ -239,31 +246,20 @@
   );
 }
 
-/* 交易、购地、升级、选技和应答固定在同一基线。单项确认铺满整行。 */
-.match-decision-actions:has(> :nth-child(2)) {
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-}
-
 @container match-panel (width < 215px) {
-  .match-decision-actions:has(> :nth-child(2)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .match-card-action-buttons {
     gap: 4px;
   }
 }
 
-.match-heading .match-card-action-buttons {
-  grid-auto-columns: max-content;
-  align-items: center;
+.match-card-actions:has(.match-card-action-buttons > :nth-child(2)) {
+  flex: 1;
+  min-inline-size: calc(2 * var(--touch-primary) + 1px);
 }
 
-.match-heading .target-action-button {
-  white-space: nowrap;
-  font-size: 15px;
-}
-
-.match-heading .target-action-button[data-variant] {
-  min-inline-size: 74px;
-  min-block-size: var(--touch-primary);
+.match-heading .target-action-button:not(:only-child) {
+  padding-inline: 1px;
+  font-size: clamp(14px, 6.5cqi, 15px);
 }
 
 .match-heading .target-action-button:only-child {

@@ -11,10 +11,11 @@ import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
 
-it("374px 净宽的两翼容纳操作触区，沙盘保有至少三分之一净宽", () => {
+it("374px 净宽下，题头两个等宽操作各留 44px，沙盘保有至少三分之一净宽", () => {
   const { rail, panel } = matchWingWidths(374);
   expect(rail).toBeGreaterThanOrEqual(74);
-  expect(panel - 3 - 3).toBeGreaterThanOrEqual(3 * 40 + 44);
+  const pairSpace = panel - 3 - 3 - 2 * 40;
+  expect(pairSpace / 2).toBeGreaterThanOrEqual(44);
   expect(374 - rail - panel).toBeGreaterThanOrEqual(374 / 3);
 });
 

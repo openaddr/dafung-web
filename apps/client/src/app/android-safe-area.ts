@@ -127,12 +127,12 @@ function projectInsets(screen: AndroidMeasurement, page: ReturnType<typeof pageV
 }
 
 export function matchWingWidths(width: number) {
-  // 关中六列不足一指宽时两翼一起让宽。右翼留菜单、玩家、取消、主行动、
+  // 关中六列不足一指宽时两翼一起让宽。右翼留菜单、玩家、两个等宽行动、
   // 三道间隙和木边，四签也各有一指。查城与出牌始终沿用同一幅沙盘。
   const scale = Math.min(1, width / (82 + 218 + 6 * 40));
   return {
     rail: Math.min(112, Math.max(74, 82 * scale, width * 0.12)),
-    panel: Math.min(276, Math.max(3 * 40 + 44 + 3 + 3, 218 * scale, width * 0.294)),
+    panel: Math.min(276, Math.max(2 * 40 + 2 * 44 + 3 + 3, 218 * scale, width * 0.294)),
   };
 }
 
