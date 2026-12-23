@@ -50,7 +50,7 @@
   margin-block-start: var(--public-card-panel-gap);
 }
 
-/* 双排时两排牌面最多占牌区高度的 69.34%，抬升占 4%。先留手牌，再排公开牌与说明。 */
+/* 双排时先给两排手牌和选中描边留位，再排公开牌与说明。 */
 .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped])):not(
     :has(.match-panel-cards [data-chain])
   ),
@@ -76,15 +76,15 @@
 .match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
   .stacked-hand-cards:is([data-split], [data-grouped]) {
   gap: 5px;
-  padding-block: calc(var(--hand-rise) + 2px) 3px;
-  min-height: calc(2 * var(--match-card-height) + var(--hand-rise) + 10px);
+  padding-block: calc(var(--card-lift) + 2px) 3px;
+  min-height: calc(2 * var(--match-card-height) + var(--card-lift) + 10px);
 }
 
 /* 矮屏优先收起排间留白，保留完整的关系首行。 */
 @container match-panel (height < 380px) {
   .match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
     .stacked-hand-cards:is([data-split], [data-grouped]) {
-    --hand-rise: 5px;
+    --card-lift-limit: 4px;
     gap: 2px;
     padding-block: 6px 2px;
     min-height: calc(2 * var(--match-card-height) + 10px);
@@ -99,7 +99,7 @@
     }
 
     .reaction-response .stacked-hand-cards {
-      --hand-rise: 3px;
+      --card-lift-limit: 2px;
       gap: 0;
       padding-block: 4px 1px;
       min-height: calc(2 * var(--match-card-height) + 5px);
