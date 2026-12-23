@@ -4,12 +4,13 @@ import { Theme, rgba } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { FxViewport } from "@app/fx/FxViewport";
 import { MARCH } from "@app/fx/timings";
+import { CITY_GROUND_Y } from "./city-art";
 import type { CityCenters } from "./board-viewport";
 import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 
 const colors = Theme.cityArt.capitalFlag;
 const FLAG_TOP = -54;
-const FLAG_VIEW = { left: 31, top: FLAG_TOP - 7, right: 70, bottom: 5 };
+const FLAG_VIEW = { left: 32, top: FLAG_TOP - 7, right: 70, bottom: CITY_GROUND_Y + 3 };
 
 /** 常驻旗和退场旗共用图稿盒与旗脚。 */
 export function capitalFlagBox({ x, y }: BoardPos) {
@@ -21,8 +22,8 @@ export function capitalFlagBox({ x, y }: BoardPos) {
   };
 }
 
-/** 金旗固定在台基右侧。建都、回都与倒旗都绕同一旗脚，原点相对局部 SVG 左上角。 */
-export const CAPITAL_FLAG_FOOT = { x: 35, y: 1.5 } as const;
+/** 金旗立在城墙右侧的地面。建都、回都与倒旗都绕同一旗脚，原点相对局部 SVG 左上角。 */
+export const CAPITAL_FLAG_FOOT = { x: 38, y: CITY_GROUND_Y } as const;
 export const CAPITAL_FLAG_ORIGIN = `${(CAPITAL_FLAG_FOOT.x - FLAG_VIEW.left) * TILE_SCALE}px ${(CAPITAL_FLAG_FOOT.y - FLAG_VIEW.top) * TILE_SCALE}px`;
 
 function FlagTimber({ d, width }: { d: string; width: number }) {
@@ -83,8 +84,8 @@ export const CapitalFlag = memo(function CapitalFlag({
 }) {
   const cloth = useId();
   const foot = CAPITAL_FLAG_FOOT;
-  // 沿台基伸出旗杆，让开郡城双楼与同城圆棋。燕尾收在图稿右界内。
-  const poleX = occupantCount > 6 ? 58 : occupantCount > 1 ? 54 : tier === "郡" ? 48 : foot.x;
+  // 沿城墙底边伸出旗杆，让开郡城双楼与同城圆棋。燕尾收在图稿右界内。
+  const poleX = occupantCount > 6 ? 58 : occupantCount > 1 ? 54 : tier === "郡" ? 53 : foot.x;
   const narrow = poleX !== foot.x;
   const scaleX = (FLAG_VIEW.right - 2 - poleX) / 25;
   return (

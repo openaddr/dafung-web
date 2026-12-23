@@ -1,7 +1,7 @@
 import { useId, useRef, useLayoutEffect } from "react";
-import type { CityTier } from "@dafung/core/engine/economy";
 import { Theme } from "@dafung/core/engine/theme";
 import {
+  type BuildingAppearance,
   CITY_ART_ATLAS,
   CITY_ART_CELL,
   CITY_ART_URLS,
@@ -17,11 +17,6 @@ const LUMINANCE = [
   "0.2126 0.7152 0.0722 0 0",
   "0 0 0 1 0",
 ].join(" ");
-
-interface BuildingAppearance {
-  tier: CityTier;
-  ownerColorIndex: number | null;
-}
 
 export function buildingAppearanceKey({ tier, ownerColorIndex }: BuildingAppearance): string {
   return tier + ":" + ownerColorIndex;
@@ -111,7 +106,7 @@ export function Building(appearance: BuildingAppearance) {
   return (
     <svg
       ref={root}
-      {...cityBuildingBox(appearance.ownerColorIndex)}
+      {...cityBuildingBox(appearance)}
       viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
     >
       <defs>

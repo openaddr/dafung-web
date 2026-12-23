@@ -3,11 +3,17 @@ import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
 import type { BoardLayout } from "./board-viewport";
-import { TILE_SCALE, cityAccessibleDescription, cityTransform, type CityScene } from "./city-scene";
+import {
+  TILE_SCALE,
+  cityAccessibleDescription,
+  cityHighlight,
+  cityTransform,
+  type CityScene,
+} from "./city-scene";
 import { BoardCityBurning } from "./CityBurningBadge";
-import { CapitalCandidate, cityHighlight } from "./Tile";
+import { CapitalCandidate } from "./Tile";
 import { CityNamePlaque } from "./CityNamePlaque";
-import { CityPlinth } from "./CityPlinth";
+import { CityOutline } from "./CityGround";
 import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 
 const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
@@ -61,9 +67,7 @@ const CityReadout = memo(function CityReadout({
         };
   return (
     <>
-      {state.isCityTarget && state.firePreview !== null && (
-        <CityPlinth highlight={state.firePreview} picked={state.isCityPicked} />
-      )}
+      {state.isCityTarget && <CityOutline tier={painted.tier} state={plaque} />}
       <g transform={plaqueTransform(projection.scale)}>
         <CityNamePlaque
           name={tile.name}
@@ -169,18 +173,6 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                 stroke={rgba(Theme.goldBright)}
               />
             )}
-            {state.isCityTarget &&
-              state.capitalCandidateOrder === null &&
-              state.firePreview === null && (
-                <ellipse
-                  className="bv-city-choice-edge"
-                  cy={16}
-                  rx={61}
-                  ry={15}
-                  aria-hidden="true"
-                  pointerEvents="none"
-                />
-              )}
             {painted && projection ? (
               <g
                 aria-hidden="true"

@@ -36,7 +36,7 @@ export function readBoardOccupancy(board: Element, self: Element): BoardOccupanc
   return { bounds: board.getBoundingClientRect(), cities, occupied };
 }
 
-/** 台基、城匾、火焰和确数都在城格下半部。普通城楼上半部留给就近的单行读数。 */
+/** 城匾、火焰和确数都在城格下半部。普通城楼上半部留给就近的单行读数。 */
 export function boardReadouts({ cities }: BoardOccupancy): BoardRect[] {
   return Array.from(cities.values(), ({ left, top, width, height }) => ({
     left,

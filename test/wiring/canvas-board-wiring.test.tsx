@@ -592,7 +592,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   let nextURL = 0;
   let terrainDecodes = 0;
   let buildingDecodes = 0;
-  const plinthDecodes: string[] = [];
   const rasters = new Map<string, HTMLCanvasElement>();
   const decoded = new Set<string>();
   const firstImage = Promise.withResolvers<void>();
@@ -662,10 +661,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       buildingDecodes++;
       if (markup.includes(CITY_ART_URLS.buildings) || markup.includes(CITY_ART_URLS.roof))
         throw new Error("城楼贴图需要内嵌素材");
-      return;
-    }
-    if (markup.includes("data-city-plinth-back")) {
-      plinthDecodes.push(markup);
       return;
     }
     const decoding = Promise.withResolvers<void>();
@@ -757,7 +752,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       cityDecodes[1]();
       await firstImage.promise;
     });
-    // 城楼、台基已经合成，成片还未解码，此时仍不应揭开首画。
+    // 城楼、落影已经合成，成片还未解码，此时仍不应揭开首画。
     expect(firstPaintReports).toStrictEqual([]);
     expect(staticBoard()).toBeNull();
     await act(async () => {
@@ -802,8 +797,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(roof()).toBe(firstRoof);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(2);
-    // 无主变有主需要换屋面。同档分辨率下，相同台基背面只交给平台解码一次。
-    expect(plinthDecodes).toHaveLength(1);
     expect(firstPaintReports).toStrictEqual([undefined]);
     const highlighted = {
       ...shielded,
@@ -880,7 +873,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
     expect(cityTarget.getAttribute("aria-description")).not.toContain("到期");
     expect(roof()).toBe(firstRoof);
-    // 新台基尚未提交，城匾与读屏都应保留刚刚显示的无盾读数。
+    // 新轮廓尚未提交，城匾与读屏都应保留刚刚显示的无盾读数。
     act(() => renderBoard(highlighted));
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
     expect(cityTarget.textContent).not.toContain("＋6");
@@ -904,7 +897,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     const focused = { ...struck, state: { ...struck.state, firePreview: null } };
     await commitCity(focused);
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
-    expect(new Set(plinthDecodes).size).toBe(3);
     const focusedRoof = roof();
     expect(focusedRoof).not.toBe(fireRoof);
 
@@ -937,7 +929,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
     grantProperty(game, 0, tile.propertyId, 2);
     const upgraded = readCity();
-    // 升级只更新城匾和读屏，沿用刚刚解码的城楼与台基。
+    // 升级只更新城匾和读屏，沿用刚刚解码的城楼与落影。
     const ownedSprite = roof();
     act(() => renderBoard(citySceneOf(upgraded), upgraded));
     expect(roof()).toBe(ownedSprite);
@@ -979,9 +971,6 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(staticBoard()!.getAttribute("viewBox")).toBe("-400 -500 800 800");
     const beforeDecode = roof();
     const index = await enlarging.promise;
-    // 放大时普通台基也随城楼一起提高分辨率。
-    expect(new Set(plinthDecodes).size).toBe(4);
-    expect(plinthDecodes).toHaveLength(4);
     act(() => renderBoard(citySceneOf(upgraded), upgraded, measure(280, zoom)));
     await act(async () => {
       const stale = decodingImages();

@@ -15,7 +15,7 @@ const HALF = 142;
 const TOP = -54;
 const BOTTOM = 30;
 const RISE = 64;
-const { firePlinth, firePlinthEdge, burning } = Theme.cityArt;
+const { fireLight, fireEdge, burning } = Theme.cityArt;
 // 二次曲线的最外点在中段，恰好落在 ±HALF。下方开口让出城匾。
 const ARCS = [-1, 1]
   .map((side) => {
@@ -62,7 +62,7 @@ export function FireWall({
     const hit = hits.find(({ strike }) => strike.tileIndex === tile);
     const impact = hit && !hit.aligned && hit.stage !== "paid";
     const affected = state.firePreview === "affected" || state.firePreview === "own";
-    const rim = impact ? Theme.danger : pending || i === 0 ? Theme.goldBright : firePlinth;
+    const rim = impact ? Theme.danger : pending || i === 0 ? Theme.goldBright : fireLight;
     return (
       <Fragment key={tile}>
         {road && road[0].inset + road[1].inset < 1 && (
@@ -82,7 +82,7 @@ export function FireWall({
                   x2={road[1].x}
                   y2={road[1].y}
                   strokeWidth={width}
-                  stroke={rgba(width === EDGE ? firePlinthEdge : firePlinth)}
+                  stroke={rgba(width === EDGE ? fireEdge : fireLight)}
                   pathLength={1}
                   strokeLinecap="round"
                 />

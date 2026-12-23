@@ -34,6 +34,13 @@ export interface TileVisualState {
 
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
 
+export function cityHighlight(state: TileVisualState): CityHighlight {
+  const focus = state.isSeatHolding || state.reactionTarget !== null;
+  return (
+    state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null)
+  );
+}
+
 export interface CityScene {
   tile: TileDef;
   tier: CityTier;

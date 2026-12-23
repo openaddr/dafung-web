@@ -1,4 +1,4 @@
-import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox } from "./city-art";
+import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox, type BuildingAppearance } from "./city-art";
 import { CITY_ART_BOX, type CityScene } from "./city-scene";
 import type { ViewBox } from "./board-viewport";
 
@@ -151,9 +151,8 @@ export async function prepareBoardArt(tiles: readonly { name: string }[]) {
 export async function rasterizeCity(
   source: SVGGElement,
   building: Promise<HTMLCanvasElement>,
-  ownerColorIndex: number | null,
+  appearance: BuildingAppearance,
   scale: number,
-  plinths: Map<string, Promise<HTMLCanvasElement>>,
 ) {
   const box = CITY_ART_BOX;
   const width = Math.ceil(box.w * scale);
@@ -161,23 +160,10 @@ export async function rasterizeCity(
   const svg = pictureDocument(box, width, height);
   const city = source.cloneNode(true) as SVGGElement;
   city.querySelectorAll("[data-city-building]").forEach((node) => node.remove());
-  const back = city.querySelector<SVGGElement>("[data-city-plinth-back]");
-  if (back === null || back.children.length === 0) throw new Error("城池贴图缺少台基背层");
-  const underlay = pictureDocument(box, width, height);
-  underlay.append(back);
   svg.append(city);
-  // 背层不含城号、城名和渐变 ID，整份图稿即为同尺度的外观键。
-  const serializer = new XMLSerializer();
-  const background = serializer.serializeToString(underlay);
-  let plinth = plinths.get(background);
-  if (!plinth) {
-    plinth = rasterize(background, width, height);
-    plinths.set(background, plinth);
-  }
-  const [bitmap, facade, plinthBack] = await Promise.all([
-    rasterize(serializer.serializeToString(svg), width, height),
+  const [bitmap, facade] = await Promise.all([
+    rasterize(new XMLSerializer().serializeToString(svg), width, height),
     building,
-    plinth,
   ]);
   const context = canvasContext(bitmap);
   context.setTransform(
@@ -188,12 +174,9 @@ export async function rasterizeCity(
     (-box.x * width) / box.w,
     (-box.y * height) / box.h,
   );
-  const placement = cityBuildingBox(ownerColorIndex);
-  // 正面城池图稿、城楼和台基背面依次向后合成。
-  context.globalCompositeOperation = "destination-over";
+  // 与城池卡共用图册落点，先铺落影和描边，再盖上城楼。
+  const placement = cityBuildingBox(appearance);
   context.drawImage(facade, placement.x, placement.y, placement.width, placement.height);
-  context.drawImage(plinthBack, box.x, box.y, box.w, box.h);
-  context.globalCompositeOperation = "source-over";
   // 每种外观只编码一次小贴图。保留已解码的图片，重排直接调整位置，无须读回整盘像素。
   const blob = await new Promise<Blob>((resolve, reject) =>
     bitmap.toBlob((data) => {

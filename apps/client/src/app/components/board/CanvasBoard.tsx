@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, type BoardLayout } from "./board-viewport";
-import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
+import { TILE_SCALE, cityHighlight, cityTransform, type CityScene } from "./city-scene";
 import { decodeTerrain, loadBoardFonts, buildingBitmap, rasterizeCity } from "./board-raster";
 import { BoardBackdrop } from "./StaticLayers";
-import { cityHighlight, Tile } from "./Tile";
+import { Tile } from "./Tile";
 import { buildingAppearanceKey, BuildingSource } from "./tile-building";
 import { CITY_ART_CELL, cityBuildingBox } from "./city-art";
-import { CityPlinth, CityPlinthBack } from "./CityPlinth";
+import { CityGround } from "./CityGround";
 import { BoardCityTargets } from "./BoardCityTargets";
 
 interface CitySprite {
@@ -44,7 +44,7 @@ function samePaintInput(a: CityScene, b: CityScene) {
     left.isCityTarget === right.isCityTarget &&
     left.isTaken === right.isTaken &&
     (left.capitalCandidateOrder === null) === (right.capitalCandidateOrder === null) &&
-    // 台基高亮相同时，是否在火烧范围内仍影响整城的透明度。
+    // 城楼轮廓相同时，是否在火烧范围内仍影响整城的透明度。
     (left.firePreview === null) === (right.firePreview === null) &&
     cityArtKey(a) === cityArtKey(b)
   );
@@ -55,11 +55,7 @@ const SEAT_LOCATION_OUTLINE = "M-50 -43H-64V-16M50 -43H64V-16";
 export function SeatLocationOutline() {
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <path
-        d={SEAT_LOCATION_OUTLINE}
-        stroke={rgba(Theme.cityArt.focusedPlinthEdge)}
-        strokeWidth={7}
-      />
+      <path d={SEAT_LOCATION_OUTLINE} stroke={rgba(Theme.cityArt.focusEdge)} strokeWidth={7} />
       <path d={SEAT_LOCATION_OUTLINE} stroke={rgba(Theme.cityArt.focusedPlaque)} strokeWidth={3} />
     </g>
   );
@@ -68,8 +64,6 @@ export function SeatLocationOutline() {
 interface RasterCache {
   sprites: Map<string, CitySprite>;
   vacant: Map<string, { scale: number; bitmap: HTMLImageElement }>;
-  scale: number;
-  plinths: Map<string, Promise<HTMLCanvasElement>>;
   terrain: Promise<HTMLImageElement>;
   fonts: Promise<void>;
 }
@@ -82,17 +76,15 @@ interface BoardImage {
 
 // 归属已交接时，贴图解码期间在原城心直接显示同一份图稿。城匾仍由触区层绘制。
 function PendingCity({ tier, state }: CityScene) {
-  const highlight = cityHighlight(state);
   return (
     <>
-      <CityPlinthBack highlight={highlight} />
+      <CityGround tier={tier} state={state} />
       <svg
-        {...cityBuildingBox(state.ownerColorIndex)}
+        {...cityBuildingBox({ tier, ownerColorIndex: state.ownerColorIndex })}
         viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
       >
         <BuildingSource tier={tier} ownerColorIndex={state.ownerColorIndex} />
       </svg>
-      <CityPlinth highlight={highlight} picked={state.isCityPicked} />
     </>
   );
 }
@@ -214,16 +206,10 @@ export function CanvasBoard({
         cache.current = {
           sprites: new Map(),
           vacant: new Map(),
-          scale,
-          plinths: new Map(),
           terrain: decodeTerrain(),
           fonts: loadBoardFonts(paintCities),
         };
       const prepared = cache.current;
-      if (prepared.scale !== scale) {
-        prepared.scale = scale;
-        prepared.plinths.clear();
-      }
       const spritesByArt = new Map<string, CitySprite>();
       art.entries.forEach(([key, city], index) => {
         const previous = prepared.sprites.get(key);
@@ -234,10 +220,9 @@ export function CanvasBoard({
         const source = artRef.current!.children[index] as SVGGElement;
         if (source.getAttribute("data-city-art") !== String(city.tile.index))
           throw new Error("城池贴图与盘面状态顺序不一致");
-        const { ownerColorIndex } = city.state;
-        const buildingKey = buildingAppearanceKey({ tier: city.tier, ownerColorIndex });
-        const building = buildingBitmap(buildingKey, source);
-        const bitmap = rasterizeCity(source, building, ownerColorIndex, scale, prepared.plinths);
+        const appearance = { tier: city.tier, ownerColorIndex: city.state.ownerColorIndex };
+        const building = buildingBitmap(buildingAppearanceKey(appearance), source);
+        const bitmap = rasterizeCity(source, building, appearance, scale);
         spritesByArt.set(key, { scale, bitmap });
       });
       // 只留本批在用的贴图，换主和高亮不会积累旧版本。
@@ -334,8 +319,8 @@ export function CanvasBoard({
                     cy={10}
                     rx={63}
                     ry={19}
-                    fill={rgba(Theme.cityArt.focusedPlinth, 0.4)}
-                    stroke={rgba(Theme.cityArt.focusedPlinthEdge)}
+                    fill={rgba(Theme.cityArt.focusLight, 0.4)}
+                    stroke={rgba(Theme.cityArt.focusEdge)}
                     strokeWidth={5}
                   />
                 )}

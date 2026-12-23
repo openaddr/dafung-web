@@ -115,7 +115,7 @@ export function CityStrikeMark({
           }}
         />
       )}
-      {/* 保旗时沿用台基上的旗脚，金旗移到同城圆棋前。 */}
+      {/* 保旗时沿用城墙旁的旗脚，金旗移到同城圆棋前。 */}
       {capital && shade && stage === "retained" && (
         <FxViewport box={capitalFlagBox(center)} className="fx-capital-retained" style={style}>
           <g transform={cityTransform(center)}>

@@ -19,7 +19,7 @@ export function CityBurningBadge({ width }: { width: number }) {
       />
       <path
         d="M12 10C12 17 5 18 7 24C10 30 20 25 17 18L14 21Q16 15 12 10Z"
-        fill={rgba(Theme.cityArt.firePlinth)}
+        fill={rgba(Theme.cityArt.fireLight)}
       />
     </g>
   );
