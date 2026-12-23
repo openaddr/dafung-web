@@ -79,7 +79,7 @@
 }
 
 .treasure-trade-card:is([data-pressing], [data-pressed]) {
-  transform: translateY(-5px);
+  transform: translateY(calc(-1 * var(--card-lift)));
 }
 
 .treasure-trade-card[data-pressed] {

@@ -25,7 +25,7 @@
 }
 
 .treasure-panel-card[aria-pressed="true"] {
-  transform: translateY(-7px);
+  transform: translateY(calc(-1 * var(--card-lift)));
   outline: 2px solid var(--color-gold-bright);
 }
 

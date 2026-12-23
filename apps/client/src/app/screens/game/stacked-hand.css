@@ -37,9 +37,17 @@
   flex: none;
 }
 
+/* 3∶4 牌的宽度取 8% 即牌高的 6%。在牌架上定距离，预留空间和触区共用。 */
+.stacked-hand-cards,
+.treasure-panel-grid,
+.treasure-trade-cards,
+.skill-candidate-cards {
+  --card-lift-limit: 6px;
+  --card-lift: min(var(--card-lift-limit), var(--match-card-width) * 0.08);
+}
+
 .stacked-hand-cards {
-  --hand-rise: clamp(7px, calc(var(--resource-height) * 0.04), 14px);
-  --hand-start: calc(var(--hand-rise) + 3px);
+  --hand-start: calc(var(--card-lift) + 3px);
   --hand-end: 5px;
   --hand-gap: 7px;
   position: relative;
@@ -75,11 +83,10 @@
   flex: 0 1 auto;
 }
 
-/* 288 高的安全区扣除题头与四签后，两排牌外留 16px，余下约 45px 可读三行。 */
+/* 矮屏把两行牌之间的空隙收紧，选中牌仍有描边和抬起的空间。 */
 @container match-panel (height < 300px) {
   .handzone .stacked-hand-cards:is([data-split], [data-grouped]) {
-    --hand-rise: 7px;
-    --hand-start: calc(var(--hand-rise) + 2px);
+    --hand-start: calc(var(--card-lift) + 2px);
     --hand-gap: 3px;
     --hand-end: 4px;
   }
@@ -140,27 +147,7 @@
 }
 
 .handzone .stacked-hand-cards:not([data-split], [data-grouped]) {
-  --hand-rise: clamp(
-    16px,
-    calc(var(--resource-height) - 101px - var(--match-card-height)),
-    calc(var(--match-card-width) * 0.83)
-  );
   padding-block-end: 3px;
-}
-
-/* 极矮分屏收短抬牌距离，给可滚动的牌文和底部四签留位。 */
-@container match-panel (height < 165px) {
-  .handzone .stacked-hand-cards:not([data-split], [data-grouped]) {
-    --hand-rise: 5px;
-    --hand-start: calc(var(--hand-rise) + 2px);
-  }
-}
-
-.match-panel:has(.match-panel-cards:not(:empty), .match-panel-broadcast-status:not(:empty))
-  .handzone
-  .stacked-hand-cards:not([data-split], [data-grouped]) {
-  --hand-rise: clamp(5px, calc(var(--resource-height) * 0.04), 14px);
-  --hand-start: calc(var(--hand-rise) + 2px);
 }
 
 .stacked-hand-row {
@@ -192,7 +179,7 @@
 /* 牌面与触区一起就位。交替点按下沿时，位移过渡会让两张牌同时离开触点。 */
 .stacked-hand-card[data-raised] {
   z-index: 2;
-  transform: translateY(calc(-1 * var(--hand-rise)));
+  transform: translateY(calc(-1 * var(--card-lift)));
 }
 
 .stacked-hand-card:focus-visible:not([data-raised]) {
@@ -236,7 +223,7 @@
 .stacked-hand-card[data-raised] > .match-card-frame {
   outline: 2px solid var(--color-gold-bright);
   border-color: var(--card-xin);
-  box-shadow: 0 6px 9px var(--color-bg-deep);
+  box-shadow: 0 3px 5px var(--color-bg-deep);
   transition-duration: var(--dur-hand-raise);
 }
 

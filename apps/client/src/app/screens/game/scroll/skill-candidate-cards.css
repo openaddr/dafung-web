@@ -17,7 +17,7 @@
 }
 
 .skill-candidate-card[aria-pressed="true"] {
-  translate: 0 -5px;
+  translate: 0 calc(-1 * var(--card-lift));
 }
 
 .skill-candidate-card[aria-pressed="true"] > .match-card-frame {
