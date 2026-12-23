@@ -27,7 +27,7 @@ export function buildingAppearanceKey({ tier, ownerColorIndex }: BuildingAppeara
   return tier + ":" + ownerColorIndex;
 }
 
-/** V27 的本色城墙留在底片，仅按原蒙版给瓦面、飞檐或双堡垛口着色。 */
+/** 有主城只按蒙版给瓦面和飞檐着色，保留城墙本色。 */
 export function BuildingSource({ tier, ownerColorIndex }: BuildingAppearance) {
   const filterId = useId();
   const cell = cityArtCell(tier);

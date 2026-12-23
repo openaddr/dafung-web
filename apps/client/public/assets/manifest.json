@@ -538,6 +538,17 @@
     "license": "项目原型素材，随本项目使用",
     "author": "对局 UI V27 原型（WebP 原字节）",
     "fetched_at": "2026-11-29",
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-23",
+    "retired_reason": "三档城楼图册保留名城原图和屋面蒙版"
+  },
+  "texture:match-cities-three": {
+    "path": "assets/textures/match-cities-three.webp",
+    "source": "textures/README.md#三档城楼",
+    "license": "项目素材，随本项目使用",
+    "author": "ImageGen 单门楼、双楼城关与 V27 名城原图",
+    "fetched_at": "2026-12-23",
     "review_required": false
   },
   "texture:match-cities-roof-v27": {
@@ -546,6 +557,17 @@
     "license": "项目原型素材，随本项目使用",
     "author": "对局 UI V27 原型（屋顶 PNG 蒙版的 Alpha 无损合图）",
     "fetched_at": "2026-11-29",
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-23",
+    "retired_reason": "三档城楼图册保留名城原图和屋面蒙版"
+  },
+  "texture:match-cities-roof-three": {
+    "path": "assets/textures/match-cities-roof-three.webp",
+    "source": "textures/README.md#三档城楼",
+    "license": "项目素材，随本项目使用",
+    "author": "县城和郡城依瓦面轮廓制蒙版，名城沿用 V27 原蒙版",
+    "fetched_at": "2026-12-23",
     "review_required": false
   },
   "jinnang:v27-card-art-atlas": {

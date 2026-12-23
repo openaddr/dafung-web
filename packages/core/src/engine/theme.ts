@@ -80,9 +80,8 @@ export const Theme = {
   cityTierNames: {
     县: "县城",
     郡: "郡城",
-    奇: "奇城",
     名: "名城",
-  } as Record<CityTier, string>,
+  } satisfies Record<CityTier, string>,
 
   // ── 属性色变体(#253 布局骨架)──
   // 一属性一色;每属性两档:无后缀 = 墨面档(#509 换血后宣纸面已是深底,此档按

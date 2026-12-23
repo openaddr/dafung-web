@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { botAct } from "@dafung/core/engine/bot";
+import { CITY_TIERS } from "@dafung/core/engine/economy";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   giveJinnang,
@@ -87,8 +88,8 @@ describe("关中图城池落格", () => {
 
   it.each([
     { city: "卧龙岗", level: 2, treasure: "hat", price: 100 },
-    { city: "卧龙岗", level: 3, treasure: "hat", price: 500 },
-    { city: "卧龙岗", level: 2, treasure: "edict", price: 1000 },
+    { city: "卧龙岗", level: 3, treasure: "hat", price: 250 },
+    { city: "卧龙岗", level: 2, treasure: "edict", price: 900 },
     { city: "都城", level: 3, treasure: "hat", price: 100 },
   ])(
     "电脑城主在 $level 级 $city 出售 $treasure 时收 $price 两",
@@ -140,7 +141,7 @@ describe("关中图城池落格", () => {
     expect(e.activeIndex).toBe(ownerSeat);
   });
 
-  it.each(["县", "郡", "奇", "名"])("到达无主%s城可购地，不触发探宝", (tier) => {
+  it.each([...CITY_TIERS])("到达无主%s城可购地，不触发探宝", (tier) => {
     const e = startGame();
     const [city] = unownedRoute(e, 1, ([tile]) => e.catalog.get(tile.propertyId)!.tier === tier);
     const propertyId = city.propertyId;

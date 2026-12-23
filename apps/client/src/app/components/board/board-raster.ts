@@ -92,7 +92,7 @@ export function decodeTerrain() {
   return loading;
 }
 
-// 四档和各席色最多 36 种，与城名、等级、取景和设备像素比无关。
+// 三档城楼含无主和八种席色，最多 27 种，与城名、等级、取景和设备像素比无关。
 const buildings = new Map<string, Promise<HTMLCanvasElement>>();
 const stamps = new WeakMap<HTMLCanvasElement, string>();
 

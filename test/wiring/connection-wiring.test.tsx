@@ -983,7 +983,7 @@ it.each(["合批", "跨批切页", "减动", "追平"])(
       if (game.pendingRoundSkillDraft !== null) answerRoundSkillDraft(game);
     }
     expect([game.round, game.turnNumber, game.activeIndex]).toEqual([7, 41, 4]);
-    grantProperty(game, 1, "prop-luoyang", 1);
+    grantProperty(game, 1, "prop-wancheng", 1);
     for (const seat of game.players.keys()) {
       giveJinnang(game, seat, seat >= 4 ? ["火烧连营"] : []);
       setCash(game, seat, 10000);
@@ -1854,7 +1854,7 @@ it.each(["fair", "premium"] as const)(
     authority.submitCommand({ type: "resolveTreasureOwner", action: { type: mode, treasureId } });
     const draft = await deliverRoundDraft(authority, authority.gameEvents);
     const { players } = controller.seatView.snapshot;
-    expect(players[buyer].cash).toBe(mode === "fair" ? 3100 : 3000);
+    expect(players[buyer].cash).toBe(mode === "fair" ? 3100 : 3050);
     expect(players[buyer].treasures.map(({ id }) => id)).toContain(treasureId);
     expect(players[seller].treasures.map(({ id }) => id)).not.toContain(treasureId);
     const cash = () => control(TESTIDS.seatCash(seller)).textContent;
@@ -1888,12 +1888,12 @@ it.each(["fair", "premium"] as const)(
     }
     expect(payments()).toEqual(["cashTransfer"]);
     expect(container.textContent).toContain("珍宝成交");
-    expect(cash()).toBe(mode === "fair" ? "3300" : "3400");
+    expect(cash()).toBe(mode === "fair" ? "3300" : "3350");
     expect(control(TESTIDS.seatSelf).textContent).toContain(
-      mode === "fair" ? "+100 两" : "+200 两",
+      mode === "fair" ? "+100 两" : "+150 两",
     );
     await clock.advance(1);
-    expect(cash()).toBe(mode === "fair" ? "3426" : "3490");
+    expect(cash()).toBe(mode === "fair" ? "3426" : "3440");
     if (mode === "fair") {
       expect(useFxStore.getState().strike.frame?.stage).not.toBe("upgrade");
       expect(sounds.filter((sound) => sound === "upgrade")).toHaveLength(1);
@@ -2111,7 +2111,7 @@ async function settleSealBeforeNextVisit() {
   grantProperty(game, 2, "prop-changan", 1);
   grantProperty(game, 1, "prop-hanzhong", 2);
   setCash(game, 2, 5270);
-  setCash(game, 1, 1410);
+  setCash(game, 1, 1210);
   armPhase(game, { activeIndex: 1, turnPhase: "Roll" });
   placePlayer(game, 1, game.tileIndexOfProperty("prop-changan") - 4);
   placePlayer(game, 2, nextOwner.capitalIndex - 6);
@@ -2147,13 +2147,13 @@ it("锦囊页不插入清偿玉玺的收付，播报页保留至下一笔答复"
   await act(async () =>
     control(TESTIDS.cashFly(2)).dispatchEvent(new Event("animationend", { bubbles: true })),
   );
-  expect([1, 2].map((seat) => control(TESTIDS.seatCash(seat)).textContent)).toEqual(["60", "7870"]);
+  expect([1, 2].map((seat) => control(TESTIDS.seatCash(seat)).textContent)).toEqual(["60", "7670"]);
   expect(control(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   expect(status()).toBeUndefined();
   await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
-  expect(status()).toContain(`${seller.guohao}收2600 两`);
+  expect(status()).toContain(`${seller.guohao}收2400 两`);
   await act(async () => nextFrame());
   await clock.frames(MARCH.maxSegMs);
   expect(status()).toContain(seal.name);
@@ -2181,7 +2181,7 @@ it("飞钱途中开启减动，清偿玉玺与下一笔待答同显，成交时�
   await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
-  expect(status()).toContain(`${seller.guohao}收2600 两`);
+  expect(status()).toContain(`${seller.guohao}收2400 两`);
   const next = nextOwner.treasures[0];
   game.submitCommand({
     type: "resolveTreasureOwner",
@@ -2199,7 +2199,7 @@ it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达�
   const other = authority.players[0].treasures[0];
   giveTreasure(authority, 0, [seal, other]);
   setCash(authority, 0, 5270);
-  setCash(authority, 1, 1510);
+  setCash(authority, 1, 1310);
   grantProperty(authority, 0, "prop-changan", 1);
   grantProperty(authority, 1, "prop-xiapi", 1);
   armPhase(authority, { activeIndex: 1, turnPhase: "Roll" });
@@ -2220,7 +2220,7 @@ it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达�
   });
   await deliver(authority.gameEvents);
   const balances = () => [1, 0].map((seat) => control(TESTIDS.warlordsCash(seat)).textContent);
-  expect(balances()).toEqual(["2660", "5270"]);
+  expect(balances()).toEqual(["2460", "5270"]);
   authority.submitCommand({ type: "useJinnang", cardId: null });
   const events = [...authority.gameEvents];
   authority.submitCommand({ type: "rollAndMove" });
@@ -2231,24 +2231,24 @@ it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达�
   });
   await deliver([...events, ...authority.gameEvents]);
   const deals = () => container.textContent.match(/珍宝成交/g)?.length;
-  expect(balances()).toEqual(["2660", "5270"]);
+  expect(balances()).toEqual(["2460", "5270"]);
   expect(control(TESTIDS.warlordsGems(0)).textContent).toBe("1");
   expect(container.textContent).not.toContain("珍宝成交");
   const arrive = () =>
     act(async () =>
       control(TESTIDS.cashFly(0)).dispatchEvent(new Event("animationend", { bubbles: true })),
     );
-  const first = useFxStore.getState().cashFlies.find((fly) => fly.amount === 2600)!.onArrival!;
+  const first = useFxStore.getState().cashFlies.find((fly) => fly.amount === 2400)!.onArrival!;
   await arrive();
-  expect(balances()).toEqual(["60", "7870"]);
+  expect(balances()).toEqual(["60", "7670"]);
   expect(deals()).toBe(1);
   expect(container.textContent).toContain(seal.name);
   await act(async () => nextFrame());
   await clock.frames(MARCH.maxSegMs);
   await act(async () => first());
-  expect(balances()).toEqual(["60", "7870"]);
+  expect(balances()).toEqual(["60", "7670"]);
   await arrive();
-  expect(balances()).toEqual(["60", "7970"]);
+  expect(balances()).toEqual(["60", "7770"]);
   expect(deals()).toBe(2);
   expect(sounds.filter((sound) => sound === "cashTransfer")).toHaveLength(2);
 });
@@ -2281,7 +2281,7 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
     }
     const sale = () => ({
       cash: control(TESTIDS.seatCash(seller)).textContent,
-      gain: control(TESTIDS.seat(seller)).textContent.includes("+200 两"),
+      gain: control(TESTIDS.seat(seller)).textContent.includes("+150 两"),
       announced: container.textContent.includes("珍宝成交"),
       sounds: sounds.filter((sound) => sound === "cashTransfer").length,
     });
@@ -2293,18 +2293,18 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
     });
     const events = [...authority.gameEvents];
     if (levy) {
-      // 卖家原有 10 两，收 200 后被下一席收走 20。批末 190 两不能倒推为交割前 −10 两。
+      // 卖家原有 10 两，收 150 后被下一席收走 20。批末 140 两不能倒推为交割前 −10 两。
       expect(authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
       events.push(...authority.gameEvents);
     }
     await deliver(events);
     const { players } = controller.seatView.snapshot;
-    expect(players[buyer].cash).toBe(levy ? 2980 : 3000);
+    expect(players[buyer].cash).toBe(levy ? 3030 : 3050);
     expect(players[buyer].treasures.map(({ id }) => id)).toContain(treasure.id);
-    expect(players[seller].cash).toBe(levy ? 190 : 3400);
+    expect(players[seller].cash).toBe(levy ? 140 : 3350);
     const after = inspecting
-      ? { cash: "190", announced: true, sounds: 0 }
-      : { cash: levy ? "210" : "3400", gain: true, announced: true, sounds: 1 };
+      ? { cash: "140", announced: true, sounds: 0 }
+      : { cash: levy ? "160" : "3350", gain: true, announced: true, sounds: 1 };
     if (mode === "减少动态效果") {
       expect(document.querySelector(`[data-testid="${TESTIDS.cashFly(seller)}"]`)).toBeNull();
       expect(sale()).toMatchObject(after);
@@ -2317,12 +2317,12 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
       const report = () => control(TESTIDS.logDrawer).textContent;
       expect(report()).toContain("可公道买卖/坐地起价");
       expect(report()).not.toContain("售价");
-      expect(report()).not.toContain("付 200");
-      expect(report()).not.toContain("价款 200");
+      expect(report()).not.toContain("付 150");
+      expect(report()).not.toContain("价款 150");
       await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
-      expect(report()).toContain("售价 200");
-      expect(report()).toContain("付 200");
-      expect(report()).toContain("价款 200");
+      expect(report()).toContain("售价 150");
+      expect(report()).toContain("付 150");
+      expect(report()).toContain("价款 150");
       return;
     }
     if (mode === "交割后展开横征") {
@@ -2334,14 +2334,14 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
         (button) => button.textContent.includes("横征暴敛"),
       )!;
       await act(async () => row.click());
-      expect(sale()).toMatchObject({ cash: "190", announced: true, sounds: 1 });
+      expect(sale()).toMatchObject({ cash: "140", announced: true, sounds: 1 });
       await clock.advance(cardImpactMs(false));
       expect(useFxStore.getState().cashFlies).toHaveLength(0);
       return;
     }
     if (inspecting) {
       await click(TESTIDS.topbarOverview);
-      expect(control(TESTIDS.warlordsCash(seller)).textContent).toBe("190");
+      expect(control(TESTIDS.warlordsCash(seller)).textContent).toBe("140");
       expect(sale()).toMatchObject(after);
       expect(coin.isConnected).toBe(false);
     }
@@ -2351,7 +2351,7 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
       await clock.advance(cardImpactMs(false));
       const collection = control(TESTIDS.cashFly(collector));
       await act(async () => collection.dispatchEvent(new Event("animationend", { bubbles: true })));
-      expect(sale()).toEqual({ cash: "190", gain: false, announced: true, sounds: 2 });
+      expect(sale()).toEqual({ cash: "140", gain: false, announced: true, sounds: 2 });
       expect(control(TESTIDS.seat(seller)).textContent).toContain("−20 两");
     }
   },

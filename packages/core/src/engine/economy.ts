@@ -4,13 +4,9 @@ import { createPropertyHolding, defenseAfterUpgrade } from "./defense";
 import { findHolding } from "./player";
 import { INITIAL_CITY_LEVEL } from "./constants";
 
-/** 城池档位(ADR-0034 四档城制;ADR-0042 决策 3 数据面显式化):单字中文口径,
- *  地图 JSON 逐城必配(`"tier": "名"`),loadMap 白名单校验,零兜底。
- *  两字显示名(县城/郡城/奇城/名城)唯一源 = theme.ts cityTierNames。 */
-export type CityTier = "县" | "郡" | "奇" | "名";
-
-/** CityTier 全集(loadMap 合法值白名单的唯一事实源)。 */
-export const CITY_TIERS = ["县", "郡", "奇", "名"] as const;
+/** 地图档位和城楼图册共用此顺序，显示名见 Theme.cityTierNames。 */
+export const CITY_TIERS = ["县", "郡", "名"] as const;
+export type CityTier = (typeof CITY_TIERS)[number];
 
 /** 地产定义。
  *  本作无过路费/升级费:自己到达己城可选免费扩军;他人落城不升级,
@@ -18,7 +14,7 @@ export const CITY_TIERS = ["县", "郡", "奇", "名"] as const;
 export interface PropertyDef {
   id: string;
   group: string; // 'a'..'h'
-  tier: CityTier; // 城池档位(县/郡/奇/名):逐城必配,loadMap 校验;购价与坐地起价曲线形状随档走
+  tier: CityTier; // 城池档位(县/郡/名):逐城必配,loadMap 校验;购价与坐地起价曲线形状随档走
   purchasePrice: number; // 选都和购地共用城价
   maxLevel: number; // 最高等级(地图逐图必配,loadMap 校验;持有等级 1..maxLevel,购入/建都即 Lv.1)
   resupply: number; // 地图基础补给（两/次），实际银两按都城等级折算

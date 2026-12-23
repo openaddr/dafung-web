@@ -34,7 +34,7 @@ function prepareMarches(engine: GameEngine, cash: number, level: number) {
   const [generalFrom, passed, own] = unownedRoute(
     engine,
     3,
-    ([, , tile]) => engine.catalog.get(tile.propertyId)!.tier === "奇",
+    ([, , tile]) => engine.catalog.get(tile.propertyId)!.tier === "名",
   );
   grantProperty(engine, 1, own.propertyId, level);
   setDefense(engine, 1, own.propertyId, 7);

@@ -30,8 +30,7 @@ export interface MapTile {
   pos: number[]; // [x, y]，均须为有限数
   type?: "Property"; // 可省略。配置时唯一合法格型为 "Property"。
   group?: string; // 区域分组字母(Theme.groupNames a–h):城池格必配,loadMap 校验
-  /** 城池档位(县/郡/奇/名,单字中文,ADR-0034 四档城制;ADR-0042 决策 3 数据面显式化):
-   *  城池格必配,loadMap 白名单校验;两字显示名见 Theme.cityTierNames。 */
+  /** 地图逐城指定档位，loadMap 依据 CITY_TIERS 校验。 */
   tier: CityTier;
   price: number; // 选都和购地的城价(两):有限非负数,免费城显式写 0
   /** 坐地起价加价值(per-level,两):与 PropertyDef 同义。城池格必配,长度 = maxLevel。 */

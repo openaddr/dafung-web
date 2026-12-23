@@ -17,28 +17,22 @@ const STANDARD: Record<
   县: {
     price: 1800,
     tradeMult: [1, 1, 1, 1],
-    tradeAdd: [100, 200, 400, 800],
+    tradeAdd: [50, 100, 150, 200],
   },
   郡: {
     price: 2300,
     tradeMult: [1, 1, 1, 1],
-    tradeAdd: [200, 400, 800, 1600],
-  },
-  奇: {
-    price: 2300,
-    tradeMult: [2, 3, 4, 7],
-    tradeAdd: [0, 0, 0, 0],
+    tradeAdd: [150, 300, 450, 600],
   },
   名: {
-    price: 2800,
+    price: 2300,
     tradeMult: [2, 3, 4, 5],
-    tradeAdd: [200, 400, 600, 1200],
+    tradeAdd: [0, 0, 0, 0],
   },
 };
 
-/** 各图四档城池数量见 ADR-0034 和 ADR-0084。 */
-const GUANZHONG_COUNTS: Record<CityTier, number> = { 县: 10, 郡: 8, 奇: 3, 名: 3 };
-const ZY_COUNTS: Record<CityTier, number> = { 县: 3, 郡: 2, 奇: 2, 名: 1 };
+const GUANZHONG_COUNTS: Record<CityTier, number> = { 县: 10, 郡: 8, 名: 6 };
+const ZY_COUNTS: Record<CityTier, number> = { 县: 3, 郡: 2, 名: 3 };
 
 function checkMap(name: string, data: unknown, counts: Record<CityTier, number>) {
   const m = loadMap(data);
@@ -49,7 +43,7 @@ function checkMap(name: string, data: unknown, counts: Record<CityTier, number>)
   });
   it(`${name}:逐城 tier 声明与该档标准曲线对账`, () => {
     expect(m.properties.length).toBe(Object.values(counts).reduce((a, b) => a + b, 0)); // 无城遗漏/多城
-    const seen: Record<CityTier, number> = { 县: 0, 郡: 0, 奇: 0, 名: 0 };
+    const seen: Record<CityTier, number> = { 县: 0, 郡: 0, 名: 0 };
     for (const p of m.properties) {
       const std = STANDARD[p.tier];
       expect(p.purchasePrice, `${p.id} price(tier=${p.tier})`).toBe(std.price);
@@ -61,7 +55,7 @@ function checkMap(name: string, data: unknown, counts: Record<CityTier, number>)
   });
 }
 
-describe("经济数值守卫(四档城制,ADR-0034;两图同表,ADR-0041;tier 显式对账,ADR-0042)", () => {
+describe("两张内置地图共用三档城价与交易加成", () => {
   checkMap("guanzhong", guanzhongData, GUANZHONG_COUNTS);
   checkMap("zhongyuan", zhongyuanData, ZY_COUNTS);
 

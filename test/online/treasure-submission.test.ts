@@ -120,8 +120,8 @@ async function verifyOwnerAccess({
     modes: ["skip", "fair", "premium"],
     fairUpgradesCity: true,
     candidates: [
-      { id: "hat-0", guidePrice: 100, premiumPrice: 300 },
-      { id: "edict-0", guidePrice: 800, premiumPrice: 1000 },
+      { id: "hat-0", guidePrice: 100, premiumPrice: 250 },
+      { id: "edict-0", guidePrice: 800, premiumPrice: 950 },
     ],
   });
   for (const landing of landings.slice(1)) {
@@ -171,7 +171,7 @@ async function verifyOwnerAccess({
 
 it.each([
   ["公道买卖", "fair", 800, 2, 7],
-  ["坐地起价", "premium", 1000, 1, 7],
+  ["坐地起价", "premium", 950, 1, 7],
   ["不交易", "skip", 0, 1, 7],
 ] as const)(
   "%s由城主提交，访客从事件看到结算与换席",
@@ -312,7 +312,7 @@ it("县城正常开放珍宝交易，同一笔成交重发只交割一次", asyn
       await owner.connect(returningSocket);
       expect(owner.view.treasure).toMatchObject({
         mode: "premium",
-        selectedTreasure: { id: "edict-0", premiumPrice: 900 },
+        selectedTreasure: { id: "edict-0", premiumPrice: 850 },
         canConfirm: true,
       });
       expect(owner.act({ type: "chooseTreasureMode", mode: "fair" })).toEqual({ status: "draft" });

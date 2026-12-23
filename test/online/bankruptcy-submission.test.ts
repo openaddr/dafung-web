@@ -47,7 +47,7 @@ async function withBankruptcyRoom(
   const room = await openHeadlessTestRoom([], (engine) => {
     const capital = engine.board.at(engine.players[0].capitalIndex);
     const [sale] = unownedRouteTo(engine, 1, "县");
-    const [start, visit] = unownedRouteTo(engine, 2, "奇");
+    const [start, visit] = unownedRouteTo(engine, 2, "名");
     placePlayer(engine, 0, start.index);
     setCash(engine, 1, 4100);
     setCash(engine, 0, 100);
@@ -292,7 +292,7 @@ it("满级县城按半价与珍宝整批清偿，非法资产及数量原样拒�
       );
       const [buyer, seller] = warlords;
       expect(buyer.cash).toBe(100);
-      // 清偿款到账后，债主再领 2 级奇城的 161 两守城收益。
+      // 清偿款到账后，债主再领 2 级名城的 161 两守城收益。
       expect(seller.cash).toBe(5461);
       expect(buyer.isBankrupt).toBe(false);
       expect(buyer.properties.map(({ propertyId }) => propertyId)).toEqual([capital.propertyId]);
@@ -405,7 +405,7 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
         properties: [],
         treasures: [],
       });
-      // 4100 现钱 + 100 扫账 + 2 级奇城的 161 两守城收益。
+      // 4100 现钱 + 100 扫账 + 2 级名城的 161 两守城收益。
       expect(seller.cash).toBe(4361);
       expect(seller.heldSkills.map(({ skillId }) => skillId)).not.toContain("huogong");
       for (const id of [capital.propertyId, sale.propertyId]) {

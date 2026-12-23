@@ -6,7 +6,7 @@ import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 const catalog = loadMap(guanzhongData).catalog;
 
-const changan = catalog.get("prop-changan")!; // 经济 v3 购入 4,800 两(名城 48 档),升级免费
+const changan = catalog.get("prop-changan")!;
 
 describe("身价计算", () => {
   it("纯现金身价", () => {
@@ -30,9 +30,9 @@ describe("身价计算", () => {
       isBot: false,
       startingCash: 10000,
     });
-    buy(p, changan); // -2800
+    buy(p, changan); // -2300
     upgrade(p, changan); // 免费(到达升级,无升级费)
-    expect(netWorth(p)).toBe(7200);
+    expect(netWorth(p)).toBe(7700);
   });
 
   it("都城建成后不计账面", () => {
@@ -54,6 +54,6 @@ describe("身价计算", () => {
       maxLevel: changan.maxLevel,
       defense: 30,
     });
-    expect(netWorth(p)).toBe(7200); // 仅剩现金(城价 2800)
+    expect(netWorth(p)).toBe(7700); // 仅剩现金(城价 2300)
   });
 });
