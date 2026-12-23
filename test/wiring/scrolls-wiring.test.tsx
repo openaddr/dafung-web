@@ -946,7 +946,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     const mapCity = el.querySelector(TESTIDS.city(MAP.board.next(landing.index)))!;
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
-    click(q(decision, TESTIDS.modalMinimize)!);
+    click(q(sidebar, TESTIDS.modalMinimize)!);
     expect(decision.hidden).toBe(true);
     click(mapCity);
     expect(docQ(T.tileDetailScroll)).not.toBeNull();

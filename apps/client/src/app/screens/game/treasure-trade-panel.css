@@ -11,26 +11,27 @@
   display: none;
 }
 
-.treasure-trade-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.treasure-trade-heading h2 {
-  margin: 0;
-  flex-shrink: 0;
-  color: var(--color-gold-bright);
-  font: 17px / 1.2 var(--font-wenkai);
-}
-
+.treasure-trade-context,
 .treasure-trade-location {
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: var(--color-paper-dim);
   font: 13px / 1.2 var(--font-wenkai);
+}
+
+.treasure-trade-context {
+  flex-wrap: wrap;
+  gap: 0 4px;
+  justify-content: space-between;
+  color: var(--color-paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.treasure-trade-location {
+  gap: 3px;
+}
+
+.treasure-trade-location .city-name-link {
+  font-size: 17px;
 }
 
 .treasure-trade-seal {
@@ -103,111 +104,70 @@
   gap: 4px;
 }
 
-.treasure-trade-pricing {
-  display: flex;
-  gap: 5px;
+.treasure-trade-modes .target-action-button {
+  font-size: clamp(14px, 6.4cqi, 16px);
+  color: var(--color-paper-dim);
 }
 
-.treasure-trade-modes {
-  display: flex;
-  flex: 1;
-  gap: 5px;
+.treasure-trade-modes .target-action-button[data-pressed] {
+  color: var(--color-gold-bright);
 }
 
-.treasure-trade-modes button,
-.treasure-trade-actions :is(.note-btn, .ink-btn) {
-  flex: 1;
-  min-inline-size: var(--touch-target);
-  min-block-size: var(--touch-target);
-  padding-inline: 2px;
-  border-radius: 5px;
-  font: 14px / 1.2 var(--font-wenkai);
-  white-space: nowrap;
-  touch-action: manipulation;
-}
-
-.treasure-trade-panel .note-btn {
-  border-color: var(--color-match-wood-rim);
-  background: var(--color-match-wood-surface);
-}
-
-.treasure-trade-modes button[data-pressed] {
+.treasure-trade-modes .target-action-button[data-pressed]::after {
   border-color: var(--color-gold-bright);
-  background: linear-gradient(
-    color-mix(in srgb, var(--color-paper) 55%, var(--color-gold-bright)),
-    var(--color-gold-bright)
-  );
-  color: var(--color-bg-deep);
-}
-
-.treasure-trade-panel button:focus-visible {
-  outline: 2px dashed var(--color-gold-bright);
-  outline-offset: 1px;
+  box-shadow: inset 0 0 0 1px var(--color-gold);
 }
 
 .treasure-trade-quote {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
+  gap: 2px 4px;
+  min-block-size: 1.5em;
   color: var(--color-paper-dim);
-  font: 12px / 1.3 var(--font-wenkai);
+  font: clamp(13px, 5.8cqi, 15px)/1.3 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
 
-.treasure-trade-quote > span > span {
-  display: block;
-  color: var(--color-paper);
-}
-
-.treasure-trade-income {
-  text-align: end;
-}
-
-.treasure-trade-income strong {
-  display: block;
+.treasure-trade-quote strong {
   color: var(--color-gold-bright);
-  font-size: clamp(14px, 6.4cqi, 16px);
-  line-height: 1;
+  font-size: 1.15em;
   font-weight: inherit;
   white-space: nowrap;
 }
 
-.treasure-trade-actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+@container match-panel (width < 215px) {
+  .treasure-trade-context,
+  .treasure-trade-location {
+    font-size: 12px;
+  }
 }
 
-.treasure-trade-actions .treasure-trade-minimize {
-  position: static;
-  flex: none;
-}
-
-.treasure-trade-actions :is(.note-btn, .ink-btn) {
-  min-block-size: var(--touch-dialog-control);
-  font: 17px / 1 var(--font-brush);
-}
-
-@container match-panel (height < 300px) {
+@container match-panel (height < 255px) {
   .treasure-trade-panel,
   .treasure-trade-footer {
-    gap: 2px;
-  }
-
-  .treasure-trade-quote {
-    line-height: 1.2;
+    gap: 0;
   }
 }
 
-.treasure-trade-actions .ink-btn:enabled {
-  border-color: color-mix(in srgb, var(--color-danger) 60%, var(--color-gold-wash));
-  background: linear-gradient(
-    color-mix(in srgb, var(--color-danger) 68%, var(--color-bg-deep)),
-    color-mix(in srgb, var(--color-danger) 54%, var(--color-bg-deep))
-  );
-  color: var(--color-paper);
+/* 最矮分屏里选宝、报价一起滚动，成交与退出始终在安全区内。 */
+@container match-panel (height < 220px) {
+  .treasure-trade-panel {
+    grid-template-rows: auto 100px auto auto auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .treasure-trade-footer {
+    display: contents;
+  }
+  .treasure-trade-panel .match-decision-actions {
+    position: sticky;
+    inset-block-end: 0;
+    background: var(--color-match-wood-shade);
+  }
 }
+
 .treasure-trade-debt {
   display: grid;
   gap: 1px;

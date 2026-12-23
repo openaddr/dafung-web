@@ -15,7 +15,7 @@ import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decision
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
-import { CityLevelsButton } from "../CityLevelsDialog";
+import { CityName } from "../CityLevelsDialog";
 import { CityPortrait } from "../TileThumb";
 import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
@@ -101,13 +101,16 @@ function SaleCard({
     if (city === undefined || city.owner === null) throw new Error(`清算城池 ${id} 缺少持有信息`);
     return (
       <div className="bankruptcy-city">
-        <Toggle type="button" className="bankruptcy-card" {...toggle}>
+        <Toggle
+          type="button"
+          className="bankruptcy-card"
+          aria-label={`变卖${option.name} ${option.level} 级`}
+          {...toggle}
+        >
           <CityPortrait city={city} className="bankruptcy-city-art" />
-          <span>
-            {option.name} {option.level} 级
-          </span>
+          <span>{option.level} 级</span>
         </Toggle>
-        <CityLevelsButton city={city} label="各级" />
+        <CityName city={city} />
       </div>
     );
   }

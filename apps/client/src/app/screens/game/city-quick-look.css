@@ -1,38 +1,29 @@
+.match-panel-content > :not([hidden]):has(> .city-quick) {
+  display: flex;
+  min-block-size: 100%;
+}
+
 .city-quick {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-inline-size: 0;
   color: var(--color-paper);
 }
-.city-quick-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding-block-end: 3px;
-  border-block-end: 1px solid var(--hairline);
-}
-.city-quick-thumb {
-  width: clamp(42px, 21cqi, 56px);
-  height: auto;
-  flex: none;
-}
-.city-quick-header .city-levels-button {
-  flex: none;
-  min-inline-size: var(--touch-target);
-  margin-inline-start: auto;
-}
+
 .city-quick-header h2 {
-  margin: 0;
-  color: var(--color-gold-bright);
-  font: 19px/1.2 var(--font-title);
-  overflow-wrap: anywhere;
+  font-size: clamp(19px, 9cqi, 24px);
 }
+
 .city-quick-header p {
-  margin: 3px 0 0;
-  color: var(--color-paper-dim);
-  font: 12px/1.2 var(--font-wenkai);
+  text-wrap: balance;
 }
+
+.city-quick-header > svg {
+  max-inline-size: 34%;
+}
+
 .city-quick-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -44,14 +35,12 @@
   gap: 2px;
   line-height: 1.2;
   overflow-wrap: anywhere;
-  padding: 4px 5px;
-  border: 1px solid var(--hairline);
-  border-radius: 3px;
-  background: var(--color-panel);
+  padding: 5px;
+  border-block-end: 1px solid var(--hairline);
 }
 .city-quick-facts dt {
   color: var(--color-paper-dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 .city-quick-facts dd {
   margin: 0;
@@ -59,21 +48,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 三键矮屏的正文还要扣除四签和返回，给两行费用与收益留足空间。 */
 @container match-panel (height < 300px) {
   .city-quick {
-    gap: 4px;
+    gap: 3px;
   }
-  .city-quick-thumb {
-    width: 42px;
-    max-height: var(--touch-target);
+  .city-quick-header > svg {
+    max-inline-size: 24%;
   }
   .city-quick-facts > div {
     padding-block: 2px;
     line-height: 1.15;
   }
 }
-.city-quick-facts > :is(.city-quick-shield, .city-quick-shield + div, .city-quick-initial-defense) {
+.city-quick-facts > :is(.city-quick-shield, .city-quick-shield + div) {
   grid-column: 1 / -1;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
@@ -130,18 +117,7 @@
 }
 
 .city-quick-back {
-  display: inline-flex;
-  min-height: var(--touch-target);
-  align-items: center;
-  justify-content: center;
   gap: 5px;
-  padding-inline: 10px;
-  border-radius: 4px;
-  font: 15px/1.2 var(--font-brush);
-}
-.city-quick-back:focus-visible {
-  outline: 2px solid var(--color-gold);
-  outline-offset: -2px;
 }
 
 .city-quick-dialog.city-quick-dialog {

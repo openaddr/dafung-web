@@ -2,6 +2,7 @@ declare global {
   interface Window {
     readonly DafungSafeArea: {
       current(): string | null;
+      setMatchImmersive(active: boolean): void;
       record(snapshot: string): void;
       projected(generation: number): void;
       remeasure(width: number, height: number, density: number): void;
@@ -13,6 +14,7 @@ type Bounds = Pick<DOMRect, "top" | "right" | "bottom" | "left">;
 type Insets = Bounds & { visible: boolean };
 interface AndroidMeasurement {
   generation: number;
+  immersive: boolean;
   display: { width: number; height: number; rotation: number; multiWindow: boolean };
   density: number;
   fontScale: number;
@@ -22,6 +24,7 @@ interface AndroidMeasurement {
   navigation: Insets;
   caption: Insets;
   gestures: Insets;
+  tappable: Insets;
   ime: Insets;
   cutout: Insets & { rects: Bounds[]; waterfallLeft: number };
 }
@@ -31,10 +34,9 @@ type AndroidWindow = EventTarget & {
   visualViewport:
     | (EventTarget & Pick<VisualViewport, "width" | "height" | "offsetLeft" | "offsetTop">)
     | null;
-} & Pick<
-    Window,
-    "DafungSafeArea" | "devicePixelRatio" | "matchMedia" | "innerWidth" | "innerHeight"
-  >;
+} & Pick<Window, "devicePixelRatio" | "matchMedia" | "innerWidth" | "innerHeight"> & {
+    DafungSafeArea: Omit<Window["DafungSafeArea"], "setMatchImmersive">;
+  };
 
 function pageViewport(host: AndroidWindow, visual: NonNullable<AndroidWindow["visualViewport"]>) {
   return {
@@ -78,17 +80,25 @@ function projectInsets(screen: AndroidMeasurement, page: ReturnType<typeof pageV
     );
     return Math.max(clipped[edge], (occupied - outside[edge]) / density);
   }
-  const touch = [...covered, gestures];
-  const top = margin("top", touch);
-  const right = margin("right", touch);
-  const bottom = margin("bottom", touch);
-  const left = margin("left", touch);
+  // 沉浸时系统仍可能上报隐藏的三键导航和顶部下拉区。真正的返回、上滑手势仍要避让。
+  function touchMargin(edge: keyof Bounds, sources = covered) {
+    const hiddenKeys =
+      !navigation.visible && screen.tappable[edge] > 0 && screen.tappable[edge] === gestures[edge];
+    return margin(
+      edge,
+      screen.immersive && (edge === "top" || hiddenKeys) ? sources : [...sources, gestures],
+    );
+  }
+  const top = touchMargin("top");
+  const right = touchMargin("right");
+  const bottom = touchMargin("bottom");
+  const left = touchMargin("left");
   const visibleBottom = margin("bottom", covered);
   const seatBottom = Math.max(bottom, visibleBottom + 28);
   const { rail, panel } = matchWingWidths(width - left - right);
 
   // 只在实测的单个左缺口上下停靠。横向先让出返回手势，再向席位借不足一枚按钮的宽度。
-  const start = margin("left", [...bars, gestures]);
+  const start = touchMargin("left", bars);
   const overlap = Math.max(0, start + 40 - left);
   const hole = cutout.rects[0];
   const leftTools =

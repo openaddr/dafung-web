@@ -8,6 +8,14 @@ it("锦囊露出恰好 40 像素或六成牌宽仍为单排，任一不足即分
   expect(handRackRows(5, 237.9, 70).map((row) => row.count)).toEqual([3, 2]);
 });
 
+it("有足够横向空间时两三张锦囊均露出完整牌名", () => {
+  for (const count of [2, 3]) {
+    const [row] = handRackRows(count, 215, 63);
+    expect(row.pitch).toBeGreaterThanOrEqual(63);
+    expect(row.pitch * (count - 1) + 63).toBeLessThanOrEqual(215);
+  }
+});
+
 it("空架不占排，独张独占一排，窄栏十一张在第七张处接排", () => {
   expect(handRackRows(0, 202, 58.58)).toEqual([]);
   expect(handRackRows(1, 202, 58.58)).toEqual([{ first: 0, count: 1, pitch: 0 }]);

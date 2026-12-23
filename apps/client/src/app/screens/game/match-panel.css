@@ -39,8 +39,9 @@
   flex: none;
   gap: 2px;
   padding-inline: 2px 4px;
-  box-shadow: inset 0 -1px var(--hairline);
-  color: var(--color-gold);
+  background: linear-gradient(90deg, var(--color-gold-wash), var(--hairline)) center bottom /
+    calc(100% - 16px) 1px no-repeat;
+  color: var(--color-gold-bright);
 }
 
 .match-heading h2 {
@@ -51,6 +52,85 @@
   margin: 0;
   font: 17px/1.15 var(--font-wenkai);
   text-wrap: balance;
+}
+
+/* 题名、行军读数和收起键共用一条横栏。只根据扣除菜单与国号后的净宽折排。 */
+.match-decision-copy {
+  container: decision-copy / inline-size;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.match-decision-copy h2 {
+  min-block-size: 0;
+  text-wrap: balance;
+}
+
+.match-decision-copy .march-progress {
+  color: var(--color-paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.match-decision-copy .march-numbers {
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 13px;
+}
+
+@container decision-copy (width < 145px) {
+  .match-decision-copy h2 {
+    font-size: 15px;
+    padding: 0;
+  }
+
+  .match-decision-copy .march-progress {
+    margin-inline: auto;
+  }
+}
+
+@container decision-copy (width < 94px) {
+  .match-decision-copy :is(h2, .march-progress, .round-skill-draft-count) {
+    inline-size: 100%;
+    justify-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+}
+
+@container decision-copy (width < 60px) {
+  .match-decision-copy h2:has(+ *) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .match-decision-copy .march-numbers {
+    font-size: 12px;
+  }
+
+  .match-decision-copy .march-numbers > :last-child {
+    padding: 0;
+    border: 0;
+  }
+}
+
+.match-heading .match-minimize {
+  position: static;
+  flex: none;
+  touch-action: manipulation;
+}
+
+.match-wing .dialog-control > span {
+  border-radius: 4px;
+  border-color: var(--color-gold-wash);
+  background: linear-gradient(var(--color-paper-hi), var(--color-paper-lo));
+  box-shadow: inset 0 0 0 2px var(--color-lacquer);
 }
 
 .match-tools,
@@ -115,7 +195,7 @@
 html[data-left-tools] .match-decision-seat {
   display: block;
 }
-.match-decision-seat[data-separate] + h2 {
+.match-decision-seat[data-separate] + .match-decision-copy h2 {
   padding-inline-start: 0;
   font-size: 16px;
 }
@@ -247,7 +327,7 @@ html[data-left-tools] .match-location {
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px var(--color-gold-wash);
   color: var(--color-gold-bright);
-  font: 13px / 1.15 var(--font-wenkai);
+  font: 14px / 1.15 var(--font-brush);
   white-space: nowrap;
   touch-action: manipulation;
 }
@@ -267,6 +347,30 @@ html[data-left-tools] .match-location {
   padding-block-end: 6px;
 }
 
+.match-panel-content:has(
+  > :is(
+      .land-decision-panel,
+      .round-skill-draft-panel,
+      .capital-pick-panel,
+      .treasure-trade-panel
+    ):not([hidden])
+) {
+  padding-block: 3px 4px;
+}
+
+@container match-panel (width < 215px) {
+  .match-panel-content:has(
+    > :is(
+        .land-decision-panel,
+        .round-skill-draft-panel,
+        .capital-pick-panel,
+        .treasure-trade-panel
+      ):not([hidden])
+  ) {
+    padding-inline: 3px;
+  }
+}
+
 .match-panel-content:has(> .reaction-response) {
   padding-block: 0;
 }
@@ -281,17 +385,6 @@ html[data-left-tools] .match-location {
   flex: 0 1 auto;
   min-block-size: calc(var(--match-panel-control-inset) + 32px);
   max-block-size: 35%;
-}
-
-.match-panel .game-dialog-restore {
-  position: relative;
-  inset: auto;
-  width: 100%;
-  justify-content: center;
-}
-
-.match-panel .game-dialog-restore::before {
-  inset: 0;
 }
 
 /* 题头 44，四签 44 加一线，320 高的安全区留给正文 231。 */

@@ -96,19 +96,11 @@
 
 .reaction-action-bar .reaction-mute {
   padding-inline: 5px;
-  font: 12px / 1.2 var(--font-wenkai);
+  font: 13px / 1.15 var(--font-brush);
 }
 
 .reaction-action-bar [role="alert"] {
   color: var(--color-danger);
-}
-
-.reaction-action-buttons {
-  grid-template-columns: 1fr 2fr;
-}
-
-.reaction-action-buttons .target-action-button:disabled {
-  filter: grayscale(1);
 }
 
 @container match-panel (height < 360px) {

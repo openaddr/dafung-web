@@ -19,6 +19,7 @@ function landscape(density: number) {
   const hidden = { visible: false, top: 0, right: 0, bottom: 0, left: 0 };
   return {
     generation: 0,
+    immersive: false,
     density,
     display: { width: right, height: bottom, rotation: 0, multiWindow: false },
     fontScale: 1,
@@ -26,6 +27,7 @@ function landscape(density: number) {
     status: { ...hidden, visible: true, top: 24 * density },
     navigation: { ...hidden, visible: true, right: 48 * density },
     caption: hidden,
+    tappable: hidden,
     gestures: { ...hidden, visible: true, right: 48 * density },
     cutout: {
       ...hidden,
@@ -61,6 +63,47 @@ it("横屏两种密度下手势区只留一次，隐藏的系统栏不继续占�
     expect(margins()).toEqual(["0px", "18px", "30px", "18px"]);
     expect(document.documentElement.style.getPropertyValue("--visible-bottom")).toBe("0px");
   }
+});
+
+it("对局隐藏状态栏后收回顶部下拉手势的空带，仍保留真实挖孔、窗口标题和下沿手势", async () => {
+  const screen = landscape(2);
+  screen.immersive = true;
+  screen.status.visible = false;
+  screen.gestures.top = 82;
+  screen.gestures.bottom = 48;
+  const host = webView(2, () => JSON.stringify(screen));
+  await installAndroidSafeArea(host);
+  const edge = (name: string) => document.documentElement.style.getPropertyValue("--safe-" + name);
+  expect(edge("top")).toBe("0px");
+  expect(edge("bottom")).toBe("24px");
+  screen.cutout.visible = true;
+  screen.cutout.top = 32;
+  host.dispatchEvent(new Event("dafung-safe-area"));
+  expect(edge("top")).toBe("16px");
+  screen.caption = { ...screen.caption, visible: true, top: 52 };
+  host.dispatchEvent(new Event("dafung-safe-area"));
+  expect(edge("top")).toBe("26px");
+  screen.immersive = false;
+  host.dispatchEvent(new Event("dafung-safe-area"));
+  expect(edge("top")).toBe("41px");
+});
+
+it("三键导航隐藏后同侧虚拟按键不再占栏宽，切回边缘手势仍需避让", async () => {
+  const screen = landscape(1.5);
+  screen.immersive = true;
+  screen.tappable = { ...screen.navigation };
+  screen.navigation.visible = false;
+  const host = webView(1.5, () => JSON.stringify(screen));
+  await installAndroidSafeArea(host);
+  const right = () => document.documentElement.style.getPropertyValue("--safe-right");
+  expect(right()).toBe("0px");
+  screen.tappable.right = 0;
+  screen.gestures.right = 27;
+  host.dispatchEvent(new Event("dafung-safe-area"));
+  expect(right()).toBe("18px");
+  screen.navigation.visible = true;
+  host.dispatchEvent(new Event("dafung-safe-area"));
+  expect(right()).toBe("48px");
 });
 
 function webView(devicePixelRatio: number, current: () => string | null) {

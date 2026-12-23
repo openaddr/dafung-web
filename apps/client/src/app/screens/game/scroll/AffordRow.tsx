@@ -9,13 +9,13 @@ export function AffordRow({ cash, cost, income }: { cash: number; cost: number; 
         <dd>{formatMoney(cost)}</dd>
       </div>
       <div>
-        <dt>{after >= 0 ? "买后现金" : "还差"}</dt>
+        <dt>{after >= 0 ? "购后余银" : "还差"}</dt>
         <dd className={after >= 0 ? "text-attr-cash" : "text-danger"}>
-          {after >= 0 ? `${cash} → ${formatMoney(after)}` : formatMoney(-after)}
+          {formatMoney(Math.abs(after))}
         </dd>
       </div>
       <div>
-        <dt>每轮守城收益</dt>
+        <dt>每轮收益</dt>
         <dd className="text-attr-cash">+{formatMoney(income)}</dd>
       </div>
     </dl>

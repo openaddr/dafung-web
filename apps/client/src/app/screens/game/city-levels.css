@@ -1,10 +1,109 @@
-.city-levels-button.note-btn {
+.city-name-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--touch-target);
   min-block-size: var(--touch-target);
-  padding-inline: 6px;
-  border-radius: 4px;
-  font: 15px / 1.1 var(--font-brush);
+  color: var(--color-gold-bright);
+  font: inherit;
+  font-family: var(--font-brush);
   white-space: nowrap;
   touch-action: manipulation;
+}
+
+.city-name-link svg {
+  flex: none;
+  color: var(--color-gold);
+}
+
+.city-name-link:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -2px;
+}
+
+/* 在同一块木面上衬亮城楼，城名本身打开等级表。 */
+.city-decision-portrait {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 4cqi, 12px);
+  padding-block: 4px;
+  background: radial-gradient(
+    ellipse at 40% 58%,
+    color-mix(in srgb, var(--color-gold-wash) 28%, transparent),
+    transparent 72%
+  );
+}
+
+.city-decision-portrait > svg {
+  flex: none;
+  inline-size: clamp(48px, min(38cqi, 31cqb), 100px);
+  filter: drop-shadow(0 4px 3px var(--color-bg-deep));
+}
+
+.city-decision-portrait h2 {
+  margin: 0;
+  font: clamp(20px, 10cqi, 26px)/1.15 var(--font-brush);
+}
+
+.city-decision-portrait p {
+  margin: 0;
+  color: var(--color-paper-dim);
+  font: 13px / 1.25 var(--font-wenkai);
+}
+
+.city-decision-portrait p:first-child {
+  color: var(--color-gold);
+}
+
+/* 选都、购城与无主城快查共用三栏钱数和城防读数。 */
+.city-quick-start,
+.land-decision-numbers,
+.capital-pick-costs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding-block: clamp(5px, 3cqb, 12px);
+  border-block: 1px solid var(--color-gold-wash);
+  font: 12px / 1.2 var(--font-wenkai);
+  text-align: center;
+  color: var(--color-paper-dim);
+}
+
+:is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) > div + div {
+  border-inline-start: 1px solid var(--color-gold-wash);
+}
+
+:is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) dd {
+  margin: 3px 0 0;
+  font-size: clamp(14px, 7cqi, 18px);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-paper);
+  overflow-wrap: anywhere;
+}
+
+:is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) .text-attr-cash {
+  color: var(--color-money);
+}
+
+:is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) .text-danger {
+  color: var(--color-danger);
+}
+
+@container match-panel (width < 215px) {
+  .city-decision-portrait h2 {
+    font-size: 19px;
+  }
+
+  .city-decision-portrait p {
+    font-size: 12px;
+  }
+
+  :is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) dd {
+    word-spacing: -0.18em;
+  }
 }
 
 .city-levels-dialog {

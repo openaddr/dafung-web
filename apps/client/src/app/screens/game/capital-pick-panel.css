@@ -24,8 +24,7 @@
 }
 
 .capital-pick-order,
-.capital-candidates,
-.capital-pick-controls {
+.capital-candidates {
   flex: none;
 }
 
@@ -43,7 +42,7 @@
   min-inline-size: var(--touch-target);
   padding-inline: 1px;
   text-wrap: balance;
-  flex: 1 1 auto;
+  flex: 1;
   color: var(--color-paper-dim);
   font: clamp(14px, 6.5cqi, 17px) / 1.1 var(--font-brush);
   touch-action: manipulation;
@@ -158,77 +157,29 @@
   }
 }
 
-.capital-pick-hint {
-  flex: 1;
-  min-block-size: 0;
-  margin: 0;
-  padding-block-start: 8px;
-  color: var(--color-paper-dim);
-  font-size: 13px;
-  line-height: 1.6;
-  font-variant-numeric: tabular-nums;
-}
-
-.capital-pick-costs {
-  display: grid;
-  align-content: safe center;
+.capital-pick-hint,
+.capital-preview {
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.capital-pick-hint {
+  align-content: safe center;
+  text-align: center;
   margin: 0;
-  line-height: 1.2;
-}
-
-.capital-pick-costs > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  padding: clamp(6px, 4cqi, 12px) 6%;
-}
-
-.capital-pick-costs > div + div {
-  border-block-start: 1px solid var(--hairline);
-}
-
-.capital-pick-costs dt {
   color: var(--color-paper-dim);
-  font-size: clamp(14px, 6.5cqi, 17px);
-}
-
-.capital-pick-costs dd {
-  margin: 0;
-  font-size: clamp(17px, 8cqi, 21px);
+  font: 14px/1.6 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 
-.capital-pick-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 6px;
-  padding-block-start: 6px;
-}
-
-.capital-pick-controls button {
-  min-block-size: var(--touch-primary);
-  white-space: normal;
-  padding-inline: 3px;
-  border-radius: 4px;
-  font: clamp(15px, 7cqi, 17px) / 1 var(--font-brush);
-  touch-action: manipulation;
-}
-
-.capital-pick-controls button:disabled {
-  opacity: 0.55;
-}
-
-.capital-pick-controls .capital-pick-confirm:enabled {
-  border-color: var(--color-gold);
-  box-shadow:
-    inset 0 0 0 2px var(--color-lacquer),
-    inset 0 0 0 3px var(--color-gold-wash);
+.capital-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 5px;
 }
 
 @container match-panel (height < 300px) {
@@ -248,37 +199,16 @@
     min-block-size: var(--touch-target);
   }
 
-  .match-panel-content:has(> .capital-pick-panel:not([hidden])) {
-    padding-block: 2px;
+  .capital-preview .city-decision-portrait {
+    padding: 0;
+  }
+
+  .capital-preview .city-decision-portrait > svg {
+    inline-size: clamp(40px, 100cqb - 198px, 76px);
   }
 
   .capital-pick-costs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    text-align: center;
-    line-height: 1.1;
-  }
-
-  .capital-pick-costs > div {
-    display: block;
-    padding: 2px 0;
-  }
-
-  .capital-pick-costs > div + div {
-    border-block-start: none;
-    border-inline-start: 1px solid var(--hairline);
-  }
-
-  .capital-pick-costs dt {
-    font-size: 12px;
-  }
-
-  .capital-pick-costs dd {
-    margin-block-start: 1px;
-    font-size: 15px;
-  }
-
-  .capital-pick-controls {
-    padding-block-start: 2px;
+    padding-block: 3px;
   }
 }
 
@@ -306,33 +236,14 @@
 }
 
 @container match-panel (width < 215px) {
-  .match-panel-content:has(> .capital-pick-panel:not([hidden])) {
-    padding-inline: 2px;
-  }
-
   .capital-candidates button {
-    flex: 1;
     flex-direction: column;
-  }
-
-  .capital-pick-costs dd {
-    font-size: 14px;
-    word-spacing: -0.15em;
-  }
-
-  .capital-pick-controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .capital-pick-controls .city-levels-button {
-    white-space: normal;
-    padding-inline: 2px;
+    font-size: 13px;
   }
 }
 
-/* 171px 净高扣题头与底部操作，正文仅余 77px。候选与金额在前，
-   座次接在其后，整段只滚一次。 */
-@container match-panel (height < 215px) {
+/* 矮屏先选城和核对金额，城名和座次签仍在同一滚动区内。 */
+@container match-panel (height < 222px) {
   .capital-pick-opening {
     display: flex;
     flex-direction: column;
@@ -347,12 +258,17 @@
     order: -2;
   }
 
-  .capital-pick-costs {
+  .capital-preview {
     order: -1;
   }
 
-  .capital-pick-hint,
   .capital-pick-costs {
+    order: -1;
+    border-block-start: none;
+  }
+
+  .capital-pick-hint,
+  .capital-preview {
     flex: none;
     min-block-size: auto;
     overflow: visible;

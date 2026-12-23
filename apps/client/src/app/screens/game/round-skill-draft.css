@@ -17,10 +17,6 @@
   font: 12px / 1.2 var(--font-wenkai);
 }
 
-.match-panel-content:has(> .round-skill-draft-panel:not([hidden])) {
-  padding-block: 0 4px;
-}
-
 .round-skill-draft-body {
   min-block-size: 0;
   container-type: inline-size;
@@ -41,28 +37,13 @@
   padding: clamp(6px, 100cqb - 308px, 24px) 8px 2px 3px;
 }
 
-.round-skill-draft-actions.match-card-action-buttons {
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
-  align-items: center;
-  gap: 3px;
-}
-
-.round-skill-draft-actions .dialog-control {
-  position: static;
-}
-
-.round-skill-draft-actions .target-action-button {
-  min-block-size: var(--touch-dialog-control);
-  padding-inline: 2px;
-  font-size: clamp(14px, 7cqi, 17px);
-}
-
-.round-skill-draft-actions .round-skill-draft-held {
+.match-decision-actions .round-skill-draft-held {
   flex-direction: column;
-  font-size: clamp(13px, 6.6cqi, 16px);
+  padding-inline: 2px;
 }
 
-.round-skill-draft-held-count {
+.round-skill-draft-held span {
+  color: var(--color-paper-dim);
   font: 12px / 1.1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
