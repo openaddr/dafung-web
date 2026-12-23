@@ -124,7 +124,7 @@ export const CITY_STRIKE = {
   get retainedMs() {
     return scStage(930);
   },
-  get stoneMs() {
+  get levelMs() {
     return scStage(180);
   },
 };

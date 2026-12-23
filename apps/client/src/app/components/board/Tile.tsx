@@ -111,10 +111,10 @@ export const Tile = memo(function Tile({
     <g
       data-city-art={rasterSource ? tile.index : undefined}
       data-name={tile.name}
-      data-level={state.level === null ? undefined : state.level}
+      data-level={rasterSource || state.level === null ? undefined : state.level}
     >
       <g data-city-plinth-back>
-        <CityPlinthBack state={state} highlight={highlight} />
+        <CityPlinthBack highlight={highlight} />
       </g>
       <Facade tier={tier} ownerColorIndex={state.ownerColorIndex} />
       {outlined ? (
@@ -127,7 +127,7 @@ export const Tile = memo(function Tile({
           strokeWidth={state.isCityPicked ? 5 : 2.5}
         />
       ) : null}
-      <CityPlinth state={state} highlight={highlight} />
+      <CityPlinth highlight={highlight} picked={state.isCityPicked} />
       {!rasterSource &&
         (state.capitalCandidateOrder === null ? (
           <CityNamePlaque name={tile.name} state={state} highlight={highlight} />
@@ -139,7 +139,7 @@ export const Tile = memo(function Tile({
           />
         ))}
       {!rasterSource && state.isCapital && (
-        <CapitalFlag level={state.level} tier={tier} occupantCount={state.occupantCount} />
+        <CapitalFlag tier={tier} occupantCount={state.occupantCount} />
       )}
       {!rasterSource && state.fireMarks > 0 ? <CityBurningBadge width={CITY_PLAQUE.width} /> : null}
     </g>

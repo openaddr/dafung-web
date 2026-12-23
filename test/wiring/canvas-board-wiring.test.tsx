@@ -937,7 +937,10 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
     grantProperty(game, 0, tile.propertyId, 2);
     const upgraded = readCity();
-    await commitCity(citySceneOf(upgraded), upgraded);
+    // 升级只更新城匾和读屏，沿用刚刚解码的城楼与台基。
+    const ownedSprite = roof();
+    act(() => renderBoard(citySceneOf(upgraded), upgraded));
+    expect(roof()).toBe(ownedSprite);
     expect(cityTarget.getAttribute("aria-description")).toContain("魏持有，2 级");
     expect(buildingDecodes).toBe(3);
 

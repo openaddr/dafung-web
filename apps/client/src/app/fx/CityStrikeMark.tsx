@@ -10,7 +10,6 @@ import {
   type CityScene,
 } from "@app/components/board/city-scene";
 import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/CityNamePlaque";
-import { CityPlinth } from "@app/components/board/CityPlinth";
 import { Building } from "@app/components/board/tile-building";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
@@ -80,7 +79,7 @@ export function CityStrikeMark({
       level: loss.beforeLevel,
       defense: loss.beforeDefense,
       shield: loss.beforeShield,
-      duration: CITY_STRIKE.stoneMs,
+      duration: CITY_STRIKE.levelMs,
     };
   } else if (stage === "fortify" || stage === "expired" || stage === "shield") {
     transition = {
@@ -116,15 +115,11 @@ export function CityStrikeMark({
           }}
         />
       )}
-      {/* 与立石上的原旗同图同锚，保旗拍提到同城圆棋前，旗脚不动。 */}
+      {/* 保旗时沿用台基上的旗脚，金旗移到同城圆棋前。 */}
       {capital && shade && stage === "retained" && (
         <FxViewport box={capitalFlagBox(center)} className="fx-capital-retained" style={style}>
           <g transform={cityTransform(center)}>
-            <CapitalFlag
-              level={loss.level}
-              tier={city.tier}
-              occupantCount={city.state.occupantCount}
-            />
+            <CapitalFlag tier={city.tier} occupantCount={city.state.occupantCount} />
           </g>
         </FxViewport>
       )}
@@ -156,10 +151,7 @@ export function CityStrikeMark({
             height: (plaqueBottom(plaque.scale) + 3) * scale,
           }}
         >
-          <g transform={`translate(${x} ${y}) scale(${scale})`} data-stage={stage}>
-            {(stage === "upgrade" || stage === "lowered") && (
-              <CityPlinth state={city.state} highlight={null} />
-            )}
+          <g transform={`translate(${x} ${y}) scale(${scale})`}>
             <g transform={plaqueTransform(plaque.scale)}>
               <CityNamePlaque
                 state={city.state}

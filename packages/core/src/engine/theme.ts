@@ -153,13 +153,6 @@ export const Theme = {
       upperRim: hex("ac906a"),
       lowerRim: hex("3a2f25"),
     },
-    levelStone: {
-      recess: hex("332920"),
-      top: hex("faf0dc"),
-      side: hex("a59072"),
-      faceTop: hex("f5ecd9"),
-      faceBottom: hex("e3d2ad"),
-    },
     capitalFlag: {
       socket: hex("55402d"),
       timberDark: hex("493125"),

@@ -3,8 +3,8 @@ import type { BoardPos } from "@dafung/core/engine/board";
 import {
   CapitalFlag,
   capitalFlagBox,
-  capitalFlagFoot,
-  capitalFlagOrigin,
+  CAPITAL_FLAG_FOOT,
+  CAPITAL_FLAG_ORIGIN,
 } from "@app/components/board/CapitalFlag";
 import { PawnFace } from "@app/components/board/TokenLayer";
 import {
@@ -25,17 +25,17 @@ function FallingFlag({
   fallMs,
   view,
 }: {
-  capital: BoardPos & { level: number };
+  capital: BoardPos;
   city: CityScene;
   departingHere: boolean;
   fallMs: number;
   view: ViewBox;
 }) {
   const box = capitalFlagBox(capital);
-  const foot = capitalFlagFoot(capital.level);
+  const foot = CAPITAL_FLAG_FOOT;
   const x = capital.x + foot.x * TILE_SCALE;
   const y = capital.y + foot.y * TILE_SCALE;
-  // 绕原立石向宽的一侧倒下。按旗脚到上下沿的净距限制旋转时的放大。
+  // 绕台基上的旗脚向宽的一侧倒下。按旗脚到上下沿的净距限制旋转时的放大。
   const radius = Math.hypot(box.width, box.height);
   const room = Math.min(y - view.y, view.y + view.h - y);
   return (
@@ -43,7 +43,7 @@ function FallingFlag({
       box={box}
       className="fx-falling-flag"
       style={{
-        transformOrigin: capitalFlagOrigin(capital.level),
+        transformOrigin: CAPITAL_FLAG_ORIGIN,
         animationDuration: `${fallMs}ms`,
         ["--fall-direction" as string]: x > view.x + view.w / 2 ? -1 : 1,
         ["--fall-scale" as string]: Math.min(1.35, room / radius),
@@ -51,7 +51,6 @@ function FallingFlag({
     >
       <g transform={cityTransform(capital)}>
         <CapitalFlag
-          level={capital.level}
           tier={city.tier}
           occupantCount={city.state.occupantCount + (departingHere ? 1 : 0)}
         />
@@ -60,7 +59,7 @@ function FallingFlag({
   );
 }
 
-/** 出局者已交还槽位。原旗从旧立石倒下，棋子从旧槽退向盘内，不参与同城选席。 */
+/** 出局者已交还槽位。金旗在原都城倒下，棋子从旧槽退向盘内，不参与同城选席。 */
 export function BankruptcyExit({
   layout,
   cities,
@@ -126,11 +125,11 @@ export function BankruptcyExit({
           <span className="fx-bankruptcy-verdict">破产</span>
         </div>
       </div>
-      {event.capital !== null && (
+      {event.capitalIndex !== null && (
         <FallingFlag
-          capital={{ ...centers[event.capital.tileIndex], level: event.capital.level }}
-          city={cities[event.capital.tileIndex]}
-          departingHere={event.pawn.tileIndex === event.capital.tileIndex}
+          capital={centers[event.capitalIndex]}
+          city={cities[event.capitalIndex]}
+          departingHere={event.pawn.tileIndex === event.capitalIndex}
           fallMs={fallMs}
           view={view}
         />

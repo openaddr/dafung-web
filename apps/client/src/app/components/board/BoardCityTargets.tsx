@@ -62,7 +62,7 @@ const CityReadout = memo(function CityReadout({
   return (
     <>
       {state.isCityTarget && state.firePreview !== null && (
-        <CityPlinth state={plaque} highlight={state.firePreview} />
+        <CityPlinth highlight={state.firePreview} picked={state.isCityPicked} />
       )}
       <g transform={plaqueTransform(projection.scale)}>
         <CityNamePlaque

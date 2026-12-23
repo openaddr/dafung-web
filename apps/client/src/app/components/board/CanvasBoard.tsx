@@ -25,12 +25,11 @@ function cityBackground(city: CityScene): CityScene {
   };
 }
 
+// 等级和都城旗由城匾与棋子层绘制，同一座城升降级时复用底图。
 function cityArtKey({ tier, state }: CityScene) {
   return [
     buildingAppearanceKey({ tier, ownerColorIndex: state.ownerColorIndex }),
     state.isActive,
-    state.isCapital,
-    state.level,
     state.capitalCandidateOrder === null && state.isCityPicked,
     cityHighlight(state),
   ].join("/");
@@ -81,19 +80,19 @@ interface BoardImage {
   sprites: (HTMLImageElement | null)[];
 }
 
-// 归属或等级已交接时，贴图解码期间在原城心直接显示同一份图稿。城匾仍由触区层绘制。
+// 归属已交接时，贴图解码期间在原城心直接显示同一份图稿。城匾仍由触区层绘制。
 function PendingCity({ tier, state }: CityScene) {
   const highlight = cityHighlight(state);
   return (
     <>
-      <CityPlinthBack state={state} highlight={highlight} />
+      <CityPlinthBack highlight={highlight} />
       <svg
         {...cityBuildingBox(state.ownerColorIndex)}
         viewBox={`0 0 ${CITY_ART_CELL.width} ${CITY_ART_CELL.height}`}
       >
         <BuildingSource tier={tier} ownerColorIndex={state.ownerColorIndex} />
       </svg>
-      <CityPlinth state={state} highlight={highlight} />
+      <CityPlinth highlight={highlight} picked={state.isCityPicked} />
     </>
   );
 }
@@ -175,7 +174,8 @@ export function CanvasBoard({
         ? last.cities.flatMap(({ state }, index) => {
             const next = paintCities[index].state;
             // 退色拍屋面已灰，转无主还要在揭晓拍撤下等级和空槽。
-            return state.ownerColorIndex !== next.ownerColorIndex || state.level !== next.level
+            return state.ownerColorIndex !== next.ownerColorIndex ||
+              (state.level === null) !== (next.level === null)
               ? [index]
               : [];
           })
@@ -240,7 +240,7 @@ export function CanvasBoard({
         const bitmap = rasterizeCity(source, building, ownerColorIndex, scale, prepared.plinths);
         spritesByArt.set(key, { scale, bitmap });
       });
-      // 只留本批在用的贴图，换主、升级和高亮不会积累旧版本。
+      // 只留本批在用的贴图，换主和高亮不会积累旧版本。
       prepared.sprites = spritesByArt;
       const images = art.keys.map((key) => spritesByArt.get(key)!.bitmap);
       const [, sprites] = await Promise.all([

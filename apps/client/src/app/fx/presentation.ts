@@ -266,7 +266,7 @@ export interface BankruptcyExitEvent {
   guohao: string;
   colorIndex: number;
   pawn: BoardAnchor;
-  capital: { tileIndex: number; level: number } | null;
+  capitalIndex: number | null;
 }
 
 export interface TreasureExplorationEvent {

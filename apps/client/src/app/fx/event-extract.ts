@@ -48,7 +48,6 @@ import { remainingMarchPath } from "./orchestrator";
 import { duelSide, settledDuelSides, lastMarchRoad, sameMarchArrival } from "./presentation";
 import type { SoundEvent } from "./sound-clips";
 import type {
-  BankruptcyExitEvent,
   CashArrivalCue,
   CashPresentationEvent,
   CityDamageSound,
@@ -482,38 +481,26 @@ function levyPayment(
   return { kind: "levy", turn: first.turn, first, balances, changes: amounts, aim, sellerChanges };
 }
 
-function departingCapital(
+function departingCapitalIndex(
   { board, previousPlayers }: BatchState,
   seat: number,
   preceding: readonly GameEvent[],
-): BankruptcyExitEvent["capital"] {
-  let capital: { propertyId: string; level: number } | null = null;
+): number | null {
+  let index: number | null = null;
   if (previousPlayers != null) {
     const { capitalIndex, properties } = previousPlayers[seat];
     if (capitalIndex >= 0) {
       const { propertyId } = board.at(capitalIndex);
-      const holding = properties.find((row) => row.propertyId === propertyId);
-      if (!holding) throw new Error(`出局席 ${seat} 缺少原都城 ${propertyId} 的持有记录`);
-      capital = { propertyId, level: holding.level };
+      if (!properties.some((row) => row.propertyId === propertyId))
+        throw new Error(`出局席 ${seat} 缺少原都城 ${propertyId} 的持有记录`);
+      index = capitalIndex;
     }
   }
-  // 合批时只认出局前已发生的建都、升级和降级。
+  // 合批时也可能在本批前段才建都，倒旗只取出局前的城格。
   for (const event of preceding) {
-    if (event.seat !== seat) continue;
-    if (event.kind === "capitalSelected")
-      capital = { propertyId: event.propertyId, level: event.holding.level };
-    if (
-      capital !== null &&
-      (event.kind === "propertyUpgraded" || event.kind === "propertyDamaged") &&
-      event.propertyId === capital.propertyId
-    )
-      capital.level = event.kind === "propertyUpgraded" ? event.holding.level : event.level;
+    if (event.seat === seat && event.kind === "capitalSelected") index = event.tileIndex;
   }
-  if (capital === null) return null;
-  return {
-    tileIndex: tileIndexOfProperty(board, capital.propertyId),
-    level: capital.level,
-  };
+  return index;
 }
 
 // ─────────────────────── 主提取 ───────────────────────
@@ -1184,7 +1171,7 @@ export function extractBatchEvents(
           playerId: id,
           guohao,
           colorIndex,
-          capital: departingCapital(state, seat, events.slice(0, i)),
+          capitalIndex: departingCapitalIndex(state, seat, events.slice(0, i)),
           pawn: tokenAnchor(seat),
         });
         tokens[seat].isBankrupt = true;

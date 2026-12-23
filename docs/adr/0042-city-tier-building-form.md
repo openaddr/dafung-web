@@ -2,7 +2,7 @@
 
 日期:2026-11-01;票:[#916](https://github.com/openaddr/dafung-web/issues/916);补全 [ADR-0034](./0034-four-tier-city-economy.md)(四档城制的经济面,本篇定其视觉面)。
 
-本文保留当时的档位形制与等级表现决策。现行城楼、席色和立石见[棋盘设计](../design/DESIGN.md#52-棋盘)。
+本文保留当时的档位形制与等级表现决策。现行城楼、席色和城匾见[棋盘设计](../design/DESIGN.md#52-棋盘)。
 
 ## 背景与问题
 

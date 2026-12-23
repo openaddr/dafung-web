@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
-import { CityPlinth } from "@app/components/board/CityPlinth";
-import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
+import type { CityScene } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 
@@ -34,7 +33,7 @@ function CitySeal({ guohao, color }: { guohao: string; color: number }) {
   );
 }
 
-/** 城旁和右栏按同一拍揭晓，先见底，再换立石，最后亮新一级的满值。 */
+/** 城旁和右栏按同一拍揭晓，先见底，再换等级，最后亮新一级的满值。 */
 export function CityLevelChange({
   stage,
   loss,
@@ -79,7 +78,7 @@ export function CityCloseup({
   style: CSSProperties;
 }) {
   if (loss.beforeLevel === undefined) return null;
-  const { state, tile } = city;
+  const { tile } = city;
   const former = <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />;
   if (loss.impact === "capitalBreached") {
     return (["full", "compact"] as const).map((size) => (
@@ -147,15 +146,11 @@ export function CityCloseup({
     ));
   }
   if (loss.impact !== "demolished") return null;
-  const scale = TILE_SCALE * 1.36;
   return (
     <>
       <div className="fx-city-closeup" data-strike-tile={tile.index} style={style}>
         {former}
         <span>{tile.name}</span>
-        <svg width={100 * scale} height={18 * scale} viewBox="-50 -1 100 18" aria-hidden>
-          <CityPlinth state={state} highlight={null} />
-        </svg>
         <CityLevelChange stage={stage} loss={loss} />
       </div>
       <div className="fx-city-closeup" data-compact="" data-strike-tile={tile.index} style={style}>

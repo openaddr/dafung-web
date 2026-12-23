@@ -6,11 +6,9 @@ import { FxViewport } from "@app/fx/FxViewport";
 import { MARCH } from "@app/fx/timings";
 import type { CityCenters } from "./board-viewport";
 import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
-import { levelStoneCenter } from "./CityPlinth";
 
 const colors = Theme.cityArt.capitalFlag;
 const FLAG_TOP = -54;
-const FLAG_FOOT = 1.5;
 const FLAG_VIEW = { left: 31, top: FLAG_TOP - 7, right: 70, bottom: 5 };
 
 /** 常驻旗和退场旗共用图稿盒与旗脚。 */
@@ -23,16 +21,9 @@ export function capitalFlagBox({ x, y }: BoardPos) {
   };
 }
 
-export function capitalFlagFoot(level: number | null) {
-  if (level === null) throw new Error("都城缺少城池等级");
-  return { x: levelStoneCenter(level, level - 1, true) + 2, y: FLAG_FOOT };
-}
-
-/** 建都、回都与倒旗均绕同一块立石，原点相对局部 SVG 的左上角。 */
-export function capitalFlagOrigin(level: number | null) {
-  const foot = capitalFlagFoot(level);
-  return `${(foot.x - FLAG_VIEW.left) * TILE_SCALE}px ${(foot.y - FLAG_VIEW.top) * TILE_SCALE}px`;
-}
+/** 金旗固定在台基右侧。建都、回都与倒旗都绕同一旗脚，原点相对局部 SVG 左上角。 */
+export const CAPITAL_FLAG_FOOT = { x: 35, y: 1.5 } as const;
+export const CAPITAL_FLAG_ORIGIN = `${(CAPITAL_FLAG_FOOT.x - FLAG_VIEW.left) * TILE_SCALE}px ${(CAPITAL_FLAG_FOOT.y - FLAG_VIEW.top) * TILE_SCALE}px`;
 
 function FlagTimber({ d, width }: { d: string; width: number }) {
   return (
@@ -71,30 +62,27 @@ export function BoardCapitalFlags({
         }
         box={capitalFlagBox(center)}
         style={{
-          transformOrigin: capitalFlagOrigin(state.level),
+          transformOrigin: CAPITAL_FLAG_ORIGIN,
           animationDuration: `${founding ? founding.lingerMs : MARCH.flagMs}ms`,
         }}
       >
         <g transform={cityTransform(center)}>
-          <CapitalFlag level={state.level} tier={tier} occupantCount={state.occupantCount} />
+          <CapitalFlag tier={tier} occupantCount={state.occupantCount} />
         </g>
       </FxViewport>
     );
   });
 }
 
-/** 金色燕尾旗插在最右一块立石的顶面。 */
 export const CapitalFlag = memo(function CapitalFlag({
-  level,
   tier,
   occupantCount,
 }: {
-  level: number | null;
   tier: CityScene["tier"];
   occupantCount: number;
 }) {
   const cloth = useId();
-  const foot = capitalFlagFoot(level);
+  const foot = CAPITAL_FLAG_FOOT;
   // 沿台基伸出旗杆，让开郡城双楼与同城圆棋。燕尾收在图稿右界内。
   const poleX = occupantCount > 6 ? 58 : occupantCount > 1 ? 54 : tier === "郡" ? 48 : foot.x;
   const narrow = poleX !== foot.x;
