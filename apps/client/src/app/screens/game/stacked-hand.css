@@ -11,7 +11,7 @@
   :is(.stacked-hand, .treasure-panel, [role="tabpanel"] > .skill-resource-panel) {
   container-type: inline-size;
   --resource-height: calc(100cqh - var(--touch-primary) - 1px);
-  --match-card-width: min(74px, 29cqw, calc(var(--resource-height) * 0.26));
+  --match-card-width: clamp(var(--touch-target), min(29cqw, var(--resource-height) * 0.26), 74px);
   --match-card-height: calc(var(--match-card-width) / (var(--match-card-aspect)));
   margin-inline: -1px 0;
   padding-inline: 0;
@@ -132,6 +132,10 @@
   + .match-panel-footer:has(> .match-card-action-reading > .match-card-reading) {
     flex: 0 1 var(--single-reading-space);
     min-block-size: 45px;
+
+    @container match-panel (height < 165px) {
+      min-block-size: 17px;
+    }
   }
 }
 
@@ -142,6 +146,14 @@
     calc(var(--match-card-width) * 0.83)
   );
   padding-block-end: 3px;
+}
+
+/* 极矮分屏收短抬牌距离，给可滚动的牌文和底部四签留位。 */
+@container match-panel (height < 165px) {
+  .handzone .stacked-hand-cards:not([data-split], [data-grouped]) {
+    --hand-rise: 5px;
+    --hand-start: calc(var(--hand-rise) + 2px);
+  }
 }
 
 .match-panel:has(.match-panel-cards:not(:empty), .match-panel-broadcast-status:not(:empty))

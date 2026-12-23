@@ -104,7 +104,8 @@
 }
 
 .skill-swap-actions.match-card-action-buttons {
-  grid-template-columns: minmax(0, 1.8fr) 1fr 1.45fr;
+  /* 首列显示替换预览，余下两个操作沿用动作栏的等宽列。 */
+  grid-template-columns: minmax(0, 1.5fr);
   align-items: center;
   gap: 8px;
 }

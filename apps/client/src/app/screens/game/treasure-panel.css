@@ -78,3 +78,14 @@
   color: var(--color-paper);
   font-size: 14px;
 }
+
+/* 题头以下放不下四签、一排完整牌和指导价时，价格随牌架滚动。 */
+@container match-panel (height < 200px) {
+  .treasure-panel-grid {
+    min-block-size: 0;
+  }
+
+  .treasure-panel-price {
+    position: static;
+  }
+}

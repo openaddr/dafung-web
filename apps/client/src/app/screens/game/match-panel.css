@@ -481,16 +481,11 @@ html:not([data-left-tools]) .match-wing {
   }
 
   .match-heading .match-card-action-buttons {
-    grid-auto-columns: minmax(0, 1fr);
     gap: 1px;
   }
 
-  .match-heading .match-card-action-buttons:has(> :nth-child(2)) {
-    grid-template-columns: var(--touch-target) minmax(0, 1fr);
-  }
-
-  .match-heading .match-card-actions .target-action-button[data-variant] {
-    min-inline-size: var(--touch-primary);
+  .match-heading .target-action-button:not(:only-child)::after {
+    inset-block: 3px;
   }
 }
 
