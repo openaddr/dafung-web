@@ -6,7 +6,7 @@ import { AudioProvider } from "@app/fx/AudioProvider";
 import { skillCardArt } from "@app/components/card/skill-card-art";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { useFxStore } from "@app/fx/fxStore";
-import { FX, PUBLIC_CARDS } from "@app/fx/timings";
+import { cardMotionMs, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -52,7 +52,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "../online/headless-player-room";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
 
@@ -1344,10 +1344,18 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
     const el = await mountOnlineJinnang(room);
     click(q(el, TESTIDS.jinnangToggle)!);
     const state = () => useGameStore.getState();
-    const openSwap = async () => {
+    const openSwap = async (motion: "中途减动" | "已减动") => {
       click(q(el, TESTIDS.jinnangCard("随机应变"))!);
       click(q(el, TESTIDS.actionbarPlay)!);
       await waitForGameState("换技选项", (s) => s.seatView?.skillSwap != null && s.interactive);
+      const fan = () => el.querySelector('[data-card-motion="skillSwap"]');
+      if (motion === "中途减动") {
+        expect(fan()).not.toBeNull();
+        expect(modalQ(SCROLL_TESTIDS.scrollShell)).toBeNull();
+        changeMotion("reduce");
+        await settle();
+      }
+      expect(fan()).toBeNull();
       return q(document, SCROLL_TESTIDS.scrollShell)!;
     };
     const button = (scope: Element, text: string) =>
@@ -1357,7 +1365,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
       scope.querySelector(`[aria-label="${name}牌文"]`)?.textContent;
     const heldSkills = () => state().snapshot!.players[0].heldSkills;
     const before = heldSkills();
-    const compare = await openSwap();
+    const compare = await openSwap("中途减动");
     const candidates = state().seatView!.skillSwap!.candidates;
     const fire = candidates.find(({ id }) => id === "huogong")!;
     const other = candidates.find(({ id }) => id === "yingzi")!;
@@ -1390,7 +1398,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
     await waitForGameState("保留后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
     expect(heldSkills()).toEqual(before);
 
-    const swap = await openSwap();
+    const swap = await openSwap("已减动");
     click(card(swap, other.id));
     click(card(swap, "yuli"));
     const offered = state().seatView!.skillSwap!.candidates;
@@ -1416,7 +1424,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
     const after = [...before.slice(0, -1), { skillId: fire.id, lastFiredRound: null }];
     expect(heldSkills()).toEqual(after);
 
-    const single = await openSwap();
+    const single = await openSwap("已减动");
     expect(state().seatView!.skillSwap!.candidates.map(({ id }) => id)).toEqual([other.id]);
     click(card(single, other.id));
     click(button(single, "不替换"));
@@ -2198,6 +2206,7 @@ afterEach(() => {
   useFxStore.getState().resetFx();
   container?.remove();
   container = null;
+  changeMotion("no-preference");
   clock?.restore();
   clock = null;
 });
@@ -2423,6 +2432,7 @@ it.each([
 
 describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批T1)", () => {
   it("军情密探只向窥方打开本次牌列和单张锦囊，返回保留牌列", async () => {
+    clock = installControlledClock({ monotonic: true });
     using media = recordMediaPlayback();
     const { el, engine, writeEngine } = startGame(
       (e) => {
@@ -2443,7 +2453,7 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     });
     media.sounds.length = 0;
     await presentCommandFx(engine);
-    await settle();
+    await clock.settle();
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
     expect(media.sounds).toEqual([]);
 
@@ -2456,7 +2466,11 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     click(q(document, TESTIDS.actionbarTarget)!);
     media.sounds.length = 0;
     await presentCommandFx(engine);
-    await settle();
+    expect(el.querySelector('[data-card-motion="peek"]')).not.toBeNull();
+    await clock.advanceWithPaint(cardMotionMs() - 1, 0);
+    expect(q(el, TESTIDS.jinnangToggle)!.closest("[inert]")).not.toBeNull();
+    expect(modalQ(TESTIDS.peekModal)).toBeNull();
+    await clock.advance(1);
     // 弹层出现:目标牌名可见(PileShell 壳 Portal 在 body,竖笺牌面横排)
     const modal = modalQ(TESTIDS.peekModal);
     if (modal == null) throw new Error("接线测试:窥探弹层未挂载(peekApplied 表现链断)");
@@ -2470,22 +2484,23 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
     const list = modal.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
     list.scrollTop = 44;
     click(q(modal, TESTIDS.peekCard("火烧连营"))!);
-    await settle();
+    await clock.settle();
     const reading = modalQ(TESTIDS.jinnangDetail);
     expect(reading?.textContent).toContain(jinnangCardOf("火烧连营").text);
     expect(modal.contains(reading)).toBe(true);
     expect(q(modal, TESTIDS.peekCard("火烧连营"))).toBeNull();
     click(q(modal, TESTIDS.peekReadingBack)!);
-    await settle();
+    await clock.settle();
     expect(modalQ(TESTIDS.jinnangDetail)).toBeNull();
     expect(modalQ(TESTIDS.peekModal)).toBe(modal);
     expect(list.scrollTop).toBe(44);
     expect(document.activeElement).toBe(q(modal, TESTIDS.peekCard("火烧连营")));
     click(q(modal, TESTIDS.modalClose)!);
-    await settle();
+    await clock.settle();
     // 无残留:关闭即清,零复现(窥探无任何客户端状态,引擎零账本)
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
     expect(modalQ(TESTIDS.peekCard("火烧连营"))).toBeNull();
+    expect(q(el, TESTIDS.jinnangToggle)!.closest("[inert]")).toBeNull();
     expect(media.sounds).toEqual([]);
   });
 });

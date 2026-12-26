@@ -707,7 +707,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
         />
       ))}
       <AmbushMotion centers={centers} />
-      {current && <PawnCardMotion key={`motion-${current.id}`} card={current} centers={centers} />}
+      {current && <PawnCardMotion key={`motion-${current.id}`} card={current} layout={layout} />}
       {frame &&
         hits.map((city) => {
           const { tileIndex } = city.strike;
