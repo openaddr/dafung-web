@@ -4,6 +4,7 @@ import type { GameController } from "@app/controllers/controller";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import type { GameSnapshot } from "@app/store/gameStore";
+import type { useResourcePages } from "./resource-pages";
 import type { useCapitalPick } from "./useCapitalPick";
 
 /** 查城前记住原视图，连查多城也只在退出时交还滚动位置和焦点。 */
@@ -11,20 +12,12 @@ export function useCityInspection(
   controller: GameController,
   phase: GameSnapshot["phase"],
   tokenBoard: SeatBoard,
-  { selectableTiles, onTileClick }: ReturnType<typeof useCapitalPick>,
+  { selectableTiles, onTileClick, quickLook }: ReturnType<typeof useCapitalPick>,
   panelContent: RefObject<HTMLDivElement | null>,
-  {
-    quickTileIndex,
-    peeking,
-    broadcastVisible,
-    rememberBroadcastScroll,
-  }: {
-    quickTileIndex: number | null;
-    peeking: boolean;
-    broadcastVisible: boolean;
-    rememberBroadcastScroll: () => void;
-  },
+  { broadcastVisible, broadcastReading: { rememberScroll } }: ReturnType<typeof useResourcePages>,
+  peeking: boolean,
 ) {
+  const quickTileIndex = quickLook === null ? null : quickLook.tileIndex;
   const quickTitle = useRef<HTMLHeadingElement>(null);
   const quickOrigin = useRef<HTMLElement | SVGElement | null>(null);
   const resourceScroll = useRef<number | null>(null);
@@ -70,7 +63,7 @@ export function useCityInspection(
           quickOrigin.current = source;
       }
       if (quickTileIndex === null && (peeking || phase === "Playing")) {
-        if (broadcastVisible) rememberBroadcastScroll();
+        if (broadcastVisible) rememberScroll();
         else {
           const viewport = panelContent.current;
           if (viewport === null) throw new Error("城池快查缺少右栏正文");
@@ -88,7 +81,7 @@ export function useCityInspection(
       quickTileIndex,
       panelContent,
       broadcastVisible,
-      rememberBroadcastScroll,
+      rememberScroll,
       onTileClick,
     ],
   );

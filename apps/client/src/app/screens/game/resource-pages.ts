@@ -60,7 +60,8 @@ export function useResourcePages(
   const restoreScroll = useCallback(() => {
     if (resourceView === "broadcast") return;
     const viewport = panelContent.current;
-    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
+    if (viewport === null) throw new Error("资源页恢复缺少右栏正文");
+    viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
   }, [resourceView, panelContent]);
 
   const skillPlay: HandPlayWindow | undefined =

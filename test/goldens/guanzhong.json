@@ -2815,7 +2815,7 @@
           "rngState": 1218216541,
           "logHash": "9c1231c7adcaef3e687ea8a8c85d09bbd64e5d957e5766674ed294f40962368d",
           "logCount": 1297,
-          "stateHash": "41ecdbf30ac2195acc565c4867556a23d6ab7fb05a0dd4974bd08126bc7bd6b6",
+          "stateHash": "abfccb8c8a7d5fa233a32738c8d22f492d947afc6ec88e9bd7ace7471c133419",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -3160,7 +3160,7 @@
           "rngState": 3489794433,
           "logHash": "a9807286a00cb9730ecc1bc7900973a403d3066fb1f8b523d8424b65896d44ec",
           "logCount": 1489,
-          "stateHash": "16ddb8dc18901caf7064c50aa641bc23487323d779bb724c224439285495a62e",
+          "stateHash": "c42b5a1b7812f94b2f000ed4e3407cd3c5f829d485edd01a23be2ef5557e51f7",
           "kinds": [
             "jinnangAnnounced",
             "treasureExplored",
@@ -3605,7 +3605,7 @@
           "rngState": 3098570951,
           "logHash": "6654bb83670c656e79a648f02ee6afe15ae38500120f91e2cfc567efef7ecc92",
           "logCount": 1713,
-          "stateHash": "50a902359f6e44c9e69af39d9b3418a34e11833932d2c8aa578aff0f59c4c898",
+          "stateHash": "b38f1be06aca09e1f742fb030f6b3bca5932fa7012f5b4f9f50843b625e13c47",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -5653,7 +5653,7 @@
           "rngState": 3594947927,
           "logHash": "98da9f76fb3f3f0eff8c427b63db5d32c905f41e9f3b240fc77984143cbdcf83",
           "logCount": 2836,
-          "stateHash": "c11a829306c743b0275aea808ecbe6a75f04abed7b509f7b8ae9afe2410d4f5d",
+          "stateHash": "09f3b1240d996f0d4aa761d6bff84f0e2a8031174f7c9ab36c9952d86dbe035b",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -7520,7 +7520,7 @@
           "rngState": 1161851645,
           "logHash": "a7aa79cd1bc490323198cc8a1ac663867cc4146030a668f85731a5f80f09df19",
           "logCount": 415,
-          "stateHash": "e7726c081cb7e822aecd98d00246294d0023db9eacccbef387ebc9ff4cb92332",
+          "stateHash": "811991eea03c168edf7d476e86e14cbe600d9f72bc7d73c4f0895b9ee136414d",
           "kinds": [
             "jinnangAnnounced",
             "treasureExplored",
@@ -9141,7 +9141,7 @@
           "rngState": 586380872,
           "logHash": "02d9a8439a8f639565735270c15f311f8b177d66c91e8b669199c2ab8a14451d",
           "logCount": 1165,
-          "stateHash": "214739e6029989e8200168dee98a4f7ebcf588d849dbe60b3134cf1959183704",
+          "stateHash": "e9cd3942f64b448bdd873d6671931d1d33687f2b2bab7172026ff83325fde7a0",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -10007,7 +10007,7 @@
           "rngState": 3602524228,
           "logHash": "8d92829bed92ec532a2e2fb4f90814942648f256bb60725a5e47910a60612812",
           "logCount": 1586,
-          "stateHash": "f8a863c5a44a6f3b75822f3c516e360d17a9d5809522a142ba6073e6b90677ce",
+          "stateHash": "c29d8fbf9940de09cef6e349e34bed6596209304d31efa2049a81e46b7a05d92",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -12980,7 +12980,7 @@
           "rngState": 3753135523,
           "logHash": "4b2c74fd6dc9822746856c23ed99bc96b27ebf2973147640c67a8d84b9b11c53",
           "logCount": 353,
-          "stateHash": "6530da81ffb20e3c40dc31f7ed03d086c84f70469715848d8e1ce9ffeb454e13",
+          "stateHash": "d9837674283f4b7a0a02b79d443ff3efe6da1e6a5b79d8d5426d340631e7e424",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -14716,7 +14716,7 @@
           "rngState": 3681618026,
           "logHash": "eb7993fafcff1db6f9e63d880ac4fd919a6fae00fdf50691a47caaa02c10e3f9",
           "logCount": 1157,
-          "stateHash": "feaf819a93d7b43344811e40a5b053ecdcba2ebd91e7e609eaa9540f1f5c46fd",
+          "stateHash": "d214f446c042a45e69dcab2b25172f8e1765e5ce5f0b8b06ee815850548f73dd",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -17421,7 +17421,7 @@
           "rngState": 4162842402,
           "logHash": "45fdd6df7379777736750a69cb8294f093b5a4e43670f9841f38f63d6e295094",
           "logCount": 2487,
-          "stateHash": "6d43a0a2cfa6a7907f45c457e2df61641287181a183de08b1989f3cd38b44067",
+          "stateHash": "f5ca83544826ae5f287830a9771b1435e976383e8e6233a7b8cdfc1ef5f36550",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -18918,7 +18918,7 @@
           "rngState": 2553405381,
           "logHash": "7e10c952189a0077c38479250444b692895604d349a2d8ff25714126a396c544",
           "logCount": 351,
-          "stateHash": "57229d0c8317c87b828531e3af26084de7bfc8a6e5c36430a647a74207e61333",
+          "stateHash": "db5d9ed9db9664643ed3f2e071d5a19f8b69a3220521cd84fe75b9df24902b77",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -19916,7 +19916,7 @@
           "rngState": 2233699396,
           "logHash": "a4e1aba52743f563b56c0c61917b147e6025fe4d0958ad8a4683bfb219489c9d",
           "logCount": 816,
-          "stateHash": "d78a8dc36ac3ef5356c05738f4edee0acdb744c8901e3bcdb5aa0188fd65f0e7",
+          "stateHash": "ffba79a03f733b31c037e77c08858ef1065a9d696993e5bfbbb5dfb3ee9389c5",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -22236,7 +22236,7 @@
           "rngState": 1834899614,
           "logHash": "b7900cb071ca6998566aade47fcbb70b80bb2c1f84b932c78b5987434db5c693",
           "logCount": 2018,
-          "stateHash": "b4a210d2392222a2688dbcee116b442273d1686a666b132a0cb7e5af01276636",
+          "stateHash": "98eb38ed48ae1369459ee4416a865591d0bd8188eef6715bbb0ed30042bbb3bc",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -24319,7 +24319,7 @@
           "rngState": 4034960009,
           "logHash": "b1b8b5cf54be84ca008bdcc2dd5a43603c1e2570eb6e909af09581729819ba85",
           "logCount": 3155,
-          "stateHash": "c0d739af72d344a37bca6e52855708fc03bd364005a2025a76675fd7f9fab900",
+          "stateHash": "ca04818ff6d390e9045a1bd8c58e2a959dfdf10a1b4c812ec22599edcd33943b",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -25171,7 +25171,7 @@
           "rngState": 3753135525,
           "logHash": "87f544fa61779f68fd45f51ef4ca6f2e0a97d80bb84a63c4bdfbeb098a1762a5",
           "logCount": 299,
-          "stateHash": "623c553eb54b85798756b470dfbd8467df32a43e650c637664b22561f02106d3",
+          "stateHash": "3bc39461122f4a1f65feb64f868afbf98a65b1aeafb660b36d17308dd399c73c",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -26138,7 +26138,7 @@
           "rngState": 2737652673,
           "logHash": "3e3268af69aad158b613417ad0e0b5c536ca45ea932c70f45dcd7c965cd06e76",
           "logCount": 753,
-          "stateHash": "5377fdf5138e6c0e4d3bc9467033d26537801d0c90cbdd0260f96835f702e689",
+          "stateHash": "101800dbe6cca0a126427220fa588e37cf12a96fc267bcd6af64b07c37276995",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -27740,7 +27740,7 @@
           "rngState": 3162512152,
           "logHash": "061e59e240f93767b56b63f02c7198683196465a6e238f7370107a477f153efc",
           "logCount": 1579,
-          "stateHash": "bf0a9961177e890cf9314c474a691ee4c78d108069f8a36b6a8db8e779baa3b9",
+          "stateHash": "dd068fdd6db51d85c887f0c46046ce730790bd4831c7cc9fd94024afbf9a92e0",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -30446,7 +30446,7 @@
           "rngState": 1425192737,
           "logHash": "dbc117210803fce53e47712906545340faafaed9b3cd6c5c72bb6962e6ecb5db",
           "logCount": 86,
-          "stateHash": "7e0b1e396c771366a56216a97cb9db8f1171ae487439471e3aed08ebd395f652",
+          "stateHash": "6ce50cb50a5d92c4115dd3b1172eb6bacf27189e331911f5dfb7c03e097ad7e2",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -32966,7 +32966,7 @@
           "rngState": 3617676832,
           "logHash": "1bebc87eb1237438bc5d03ecf552f5cf4bba8898d3803fdc22f9c7d8a85b7cc6",
           "logCount": 1194,
-          "stateHash": "4d615ce5370b2e08bccd86493cecc23f349b15b16d943e1b55df1b1002d337ee",
+          "stateHash": "0950bb35503a67995bb4608928b684b64a56d3b76b5623590792e5ed018a957e",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -33742,7 +33742,7 @@
           "rngState": 3666465429,
           "logHash": "6fad8919a1934d7b0b341bc9dac44ec751f537aeec3bacd3801e1dc68f5d6519",
           "logCount": 1579,
-          "stateHash": "55102342dba8192d9e23bbb18b176fab95ad6574af6b570fb2b4248b632c60fd",
+          "stateHash": "95855569c07b67c7683510cc2b63a5efc925de88546be0ea83b18d37271bb5f8",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -34101,7 +34101,7 @@
           "rngState": 3538583035,
           "logHash": "37e212d35598611c7a7cd4547d80c899f13bc53135e9694032c616376cc061b4",
           "logCount": 1742,
-          "stateHash": "a594e9532e3a210351c8c60dfde0c6ca4d8207fdb0873decb9e7270a8aa5b23f",
+          "stateHash": "76df8df152279d39f1afae1eca684d1fdbdf110fca84fb3d94ea37f3c4981fd4",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -37435,7 +37435,7 @@
           "rngState": 274251192,
           "logHash": "599aa9ad93fd594fe003836606a3e4e77135dca3eac5149685ce3590fae2d586",
           "logCount": 970,
-          "stateHash": "55fd9d9e872571e3f9409982a41e788353c97f328b17f649871bd0057f255a56",
+          "stateHash": "af4c53b96ed4d9db71e08bf7c33dfd428c9dd2a4f66a662b11fda06f6612b5d4",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -38232,7 +38232,7 @@
           "rngState": 586380877,
           "logHash": "da54055bda2e32d40170b2199066e471091adf8b4883dde887eeb23b67b49af2",
           "logCount": 1381,
-          "stateHash": "945b4811e095070f8af09f55f8de6574da734d09f0cbc4d9c57f71eec5797ca6",
+          "stateHash": "1879ab07d5efa87780ef9f90abdea576d8eed6205a5ae38ac81c4601d4627d85",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -40318,7 +40318,7 @@
           "rngState": 2083088105,
           "logHash": "bb0bdb6934f72b333a96c98e45ab2b9d3ba027173d93b7f7f49e23005efba8eb",
           "logCount": 2491,
-          "stateHash": "a4b63dd81c97e20dc76754c6634baa481ed963db22568c0ed08f97a72ce20b24",
+          "stateHash": "6aa7c9297761752413faa47bd2380a20842d3f6de80e178fbac04f60518ee367",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -40515,7 +40515,7 @@
           "rngState": 755475568,
           "logHash": "165218784a32104cc7f81715830747ead281cd7462708890dcfbba27490bbed0",
           "logCount": 2608,
-          "stateHash": "8a7341f82392b098e0ad1b18e17dfa245a645d3b6a67339a0b6b98abb13b4c4f",
+          "stateHash": "ffaa58f9e95301cc4325c226ac8096446f5cbaf1e5566134e375e1d3a13d3165",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -41049,7 +41049,7 @@
           "rngState": 800933369,
           "logHash": "e3abb0c08015db146f6229bba2039020562546005e191f5d110ffce35f31c65f",
           "logCount": 33,
-          "stateHash": "3a8710ae9a8892605fa2955a85a39502598be7b95527ae6ea4a7ec849a570a87",
+          "stateHash": "4c298e1797ca1e9c33653308a2cf401028b0cd85ab9e82c4d087f44b0e6d79ac",
           "kinds": [
             "jinnangAnnounced",
             "cityDamageBonusChanged",
@@ -43454,7 +43454,7 @@
           "rngState": 1913993415,
           "logHash": "0fac2b4cda3242ac1e9860ffb18205fa6038ff7a484de54bb3fbe5f88362296e",
           "logCount": 1209,
-          "stateHash": "9aac2008545274045095adf2a00dd54d512e2723d396a3920e6381ca44f145b7",
+          "stateHash": "56623529f1014955b04279cb6b829c7c17d8a2f7f5c07d3a38441a3d9f434dad",
           "kinds": [
             "jinnangAnnounced",
             "treasureExplored",
@@ -45017,7 +45017,7 @@
           "rngState": 2842806170,
           "logHash": "19af8bc353161629826f564bdb3c0380cc3a7b4889e0b2f3366524388eb61312",
           "logCount": 2043,
-          "stateHash": "e10084956ae79d51c30f6c01ee68fd037c1242062613b62c056bec1166bc8c5b",
+          "stateHash": "4ac96b99500e3ff4d4f63359864449a707047523b8987098b0dbad6e172db5c5",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -49294,7 +49294,7 @@
           "rngState": 1410040140,
           "logHash": "21a5842bb878b440a36dea1bc1939411bc290d2557e065746532148edbdae855",
           "logCount": 1121,
-          "stateHash": "89903af0e76c32fae21569d0c5b3ea1a4bbba0d5089e67f0b823b50f2bb46d27",
+          "stateHash": "1bf8ba89af2531a7f2e75dd47f31b7b4ea5ff99450cd5c531d1aebbaf31b265d",
           "kinds": [
             "jinnangAnnounced",
             "reactionOpened",
@@ -50366,7 +50366,7 @@
           "rngState": 2226123101,
           "logHash": "1454c67202eac2bda15574ab879e0802e1862d23143f5dfa4d61519e6757664e",
           "logCount": 1687,
-          "stateHash": "ba5c7ac816a1f83b8a614ca9220c25f854cab53fb54de7116a4766ef47cc4a27",
+          "stateHash": "527c551fa86e9a54b45e9f8475cece073a685314c2cc7a23f478bee720e7befe",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -51939,7 +51939,7 @@
           "rngState": 3282818250,
           "logHash": "f33dc0b9b7d17b903ce84d3a595971c06f6a195804f5fb9151499caf3447f35f",
           "logCount": 2516,
-          "stateHash": "6c340451d476e747e4eae3f301de6df339d5f40dd7ea75e126328e88213704ad",
+          "stateHash": "317ae30fad305c103a793f8192740982b100a18c6f8f6ba8b28918ffe56eccc1",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -52117,7 +52117,7 @@
           "rngState": 3218877053,
           "logHash": "71399f5c5b6be95d066643abaecec246f7e76de9ad19ab54252d4865154357bd",
           "logCount": 2613,
-          "stateHash": "4c5e8ca3bb90aae9ca8834fc884c8aa2025a644bc2ecdfd06acfa44cc2f89f7e",
+          "stateHash": "1f82134ae73f280aa47bc85760a2c26aef7fefa0b0f31abd5ddb2e55ee3c7636",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -53808,7 +53808,7 @@
           "rngState": 3753135530,
           "logHash": "f277434e50fb0fb9361af4d21b91729442ce161a50e0106a7c30645d9307d18b",
           "logCount": 268,
-          "stateHash": "0ec2ac12a08c0d188f642fa3d553402e7aae05d6f29f7366beca4c276389ee6e",
+          "stateHash": "cd774e1ca3ff79efc54be1caef4ee3d5c6836bcc3aaf77873e39aee8c5d599a3",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -54364,7 +54364,7 @@
           "rngState": 466074786,
           "logHash": "a4f5fde40ea8d70726f4102a210fe2bd0d28983db3da09fef554b2ce33fa3594",
           "logCount": 516,
-          "stateHash": "1fe95e5e84431f0e26f87eb046bb94626979b7aa68923e78cc9f6629b936fb6d",
+          "stateHash": "b1a3f13665b0cd7c0a2885ea41810f698109cfc9fd8395829c8d180f4702c37f",
           "kinds": [
             "jinnangTargetStepChanged",
             "jinnangAnnounced",
@@ -56717,7 +56717,7 @@
           "rngState": 2402794093,
           "logHash": "a99ee783b34c34d0e5ab7b039abbfdd076fb4e321e61983aa7f75de544d4343b",
           "logCount": 1590,
-          "stateHash": "5f9fcda09908579c01c84ebc4344ce59e6a4bd22dfa7db3cf6b407576ac85c1f",
+          "stateHash": "1bd2c3bc63c052f1202eb2cfc993b32d51bef70dfee26efd54ff963b55d6e670",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",
@@ -57000,7 +57000,7 @@
           "rngState": 2906747369,
           "logHash": "ad480969d6cddc1056c458ed83850f1ab9ab477e959e70ed79425fa76d6a4ebf",
           "logCount": 1732,
-          "stateHash": "0cffa74d3245246d461535de6e70761c4808947e013bf90e8f8fc811c30c790c",
+          "stateHash": "cb58ec192ede70a48d3f2c88e60ca560141feb9a7c77b6cbc0a342bc74d971a6",
           "kinds": [
             "jinnangAnnounced",
             "treasureGained",

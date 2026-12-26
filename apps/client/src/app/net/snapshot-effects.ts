@@ -498,12 +498,10 @@ export class SnapshotEffects {
       chunk.impact?.release();
       const fx = useFxStore.getState();
       fx.settlePublicCards(chunk.publicCards);
-      // 已由后续亮牌接管的探宝不再上桌，播报仍保留实际判词。
+      // 只清退本批原行，连探中延后揭晓的回执已换成带 reveal 的新行。
       if (explorations.length && fx.pendingExplorations.length)
         useFxStore.setState({
-          pendingExplorations: fx.pendingExplorations.filter(
-            ({ event, reveal }) => reveal || !explorations.some((row) => row.event === event),
-          ),
+          pendingExplorations: fx.pendingExplorations.filter((row) => !explorations.includes(row)),
         });
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(completed ? finale.scroll() : null);

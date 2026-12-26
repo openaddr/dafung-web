@@ -561,7 +561,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     actualDamage: 2,
     shieldLoss: 0,
   },
-  { kind: "treasureExplored", tileIndex: 17, outcome: { kind: "empty" } },
+  { kind: "treasureExplored", tileIndex: 17, treasureCount: 1, outcome: { kind: "empty" } },
   { kind: "treasureTradeSkipped", propertyId: "prop-hanzhong" },
   { kind: "treasureReserved", treasureId: "golden-seal-1" },
   { kind: "jinnangTargetStepChanged", pendingJinnang: null, choices: [] },

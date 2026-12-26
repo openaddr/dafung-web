@@ -189,14 +189,12 @@ export function useCapitalPick({
     selectableTiles,
     selectedCapitalTile: readOnly ? null : (capital?.selectedOption?.tileIndex ?? null),
     onTileClick,
-    tileDetail:
-      detail !== null && (setup || snapshot.phase === "Playing")
-        ? { tileIndex: detail.tileIndex, onClose: () => setDetail(null) }
-        : null,
-    inspection:
+    quickLook:
       (readOnly || keepInspection) && inspectionTile !== null
         ? { tileIndex: inspectionTile, onClose: closeInspection }
-        : null,
+        : detail !== null && (setup || snapshot.phase === "Playing")
+          ? { tileIndex: detail.tileIndex, onClose: () => setDetail(null) }
+          : null,
     closeInspection,
   };
 }

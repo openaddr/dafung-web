@@ -12,29 +12,28 @@ export function seatTargetViews(
 ) {
   if (targets === null || targets.domain !== "seat")
     return { seatTargets: undefined, pawnTargets: undefined };
+  if (decisionPoint === null) throw new Error("选席目标缺少决策点");
+  const locked = !interactive;
   const seatTargets = seats.map((_, seat) => {
     const candidate = targets.candidates.find((choice) => choice.id === seat);
     return {
       available: candidate?.available === true,
       selected: targets.selected.includes(seat),
       reason: candidate === undefined ? "不在本次影响范围" : candidate.reason,
-      locked: !interactive,
+      locked,
       onPick: pickTarget,
     };
   });
-  const pawnTargets: PawnTargets | undefined =
-    decisionPoint !== null
-      ? {
-          scope: decisionPoint,
-          available: new Set(targets.available.map((option) => seats[option.id].id)),
-          selected: new Set(targets.selected.map((seat) => seats[seat].id)),
-          locked: !interactive,
-          onPick: (id) => {
-            const seat = seats.findIndex((player) => player.id === id);
-            if (seat < 0) throw new Error(`找不到棋子 ${id} 的座位`);
-            pickTarget(seat);
-          },
-        }
-      : undefined;
+  const pawnTargets: PawnTargets = {
+    scope: decisionPoint,
+    available: new Set(targets.available.map((option) => seats[option.id].id)),
+    selected: new Set(targets.selected.map((seat) => seats[seat].id)),
+    locked,
+    onPick: (id) => {
+      const seat = seats.findIndex((player) => player.id === id);
+      if (seat < 0) throw new Error(`找不到棋子 ${id} 的座位`);
+      pickTarget(seat);
+    },
+  };
   return { seatTargets, pawnTargets };
 }

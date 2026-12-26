@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
+import { publicExploration } from "@app/fx/public-cards";
 import { createMemorySink } from "@app/fx/sinks";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -114,6 +115,7 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   applySeatEventsForTest(observer, engine, 1);
   expect(observer.snapshot.lastExploration).toMatchObject({
     seat: 0,
+    treasureCount: 1,
     outcome: { kind: "gained", die: 6, bonus: 1, treasure: { level: 7 } },
   });
   const resumed = seatReplicaForTest(engine, 1);
@@ -123,15 +125,16 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   // 私下进入目标段不撤下公开判词，旁观席不能靠重连得知这次选牌。
   engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", handIndex: 1 });
   expect(redactEvents(engine.gameEvents, 1)).toEqual([]);
+  // 改变当前持有，恢复判词和历史播报仍应保留当次件数。
+  giveTreasure(engine, 0, []);
   const restored = makeEngine();
   restored.restoreFromSnapshot(JSON.parse(JSON.stringify(engine.snapshot())));
-  expect(seatReplicaForTest(restored, 1).snapshot.lastExploration).toEqual(
-    resumed.snapshot.lastExploration,
-  );
+  const snapshot = seatReplicaForTest(restored, 1).snapshot;
+  expect(snapshot.lastExploration).toEqual(resumed.snapshot.lastExploration);
+  expect(publicExploration(snapshot, null)?.treasureCount).toBe(1);
   engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", handIndex: 1, targets: [1] });
   applySeatEventsForTest(resumed, engine, 1);
   expect(resumed.snapshot.lastExploration).toBeNull();
-  giveTreasure(engine, 0, []);
   const history = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, MAP.board);
   const explorations = history.groups
     .flatMap((group) => group.actions)

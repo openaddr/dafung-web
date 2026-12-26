@@ -71,10 +71,7 @@ type FactBody<T> = T extends GameEventBase ? Omit<T, "round" | "turn"> : never;
 export type BroadcastRecord = {
   /** 全局公开序号，不含权威行号、私选和未采用答复。 */
   seq: number;
-} & (
-  | FactBody<Exclude<NonNullable<ReturnType<typeof broadcastFact>>, { kind: "treasureExplored" }>>
-  | (FactBody<Extract<GameEvent, { kind: "treasureExplored" }>> & { treasureCount: number })
-);
+} & FactBody<NonNullable<ReturnType<typeof broadcastFact>>>;
 
 /** 一次同步转移独占一个事件数组。只合并本次尚未交付的相邻公开行，换批、恢复后绝不改旧行。 */
 const currentLine = new WeakMap<GameEvent[], LogEvent>();
@@ -119,9 +116,5 @@ export function recordBroadcast(game: GameEngine, event: GameEvent) {
     game.logEvent("broadcast", null, `第 ${round} 轮 · 第 ${turn} 回合播报`, fact.kind);
     line = game.log[game.log.length - 1];
   }
-  const record: BroadcastRecord =
-    body.kind === "treasureExplored"
-      ? { seq, ...body, treasureCount: game.players[body.seat!].treasures.length }
-      : { seq, ...body };
-  (line.broadcast ??= []).push(record);
+  (line.broadcast ??= []).push({ seq, ...body });
 }
