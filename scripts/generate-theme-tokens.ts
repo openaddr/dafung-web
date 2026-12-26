@@ -22,7 +22,7 @@ const lines: string[] = [
 ];
 
 for (const [key, value] of Object.entries(Theme)) {
-  if (typeof value !== "object" || value === null || !("r" in (value as object))) continue; // 跳过 groupNames 等非颜色
+  if (typeof value !== "object" || value === null || !("r" in (value as object))) continue;
   lines.push(`  --color-${kebab(key)}: ${toHex(value as { r: number; g: number; b: number })};`);
 }
 

@@ -167,7 +167,6 @@ export function DecisionScrollLayer({
           title="对局诊断保存失败"
           confirmLabel="继续再战"
           cancelLabel="返回终局"
-          danger
           onConfirm={leave}
           onCancel={() => {
             restarting.current = "idle";

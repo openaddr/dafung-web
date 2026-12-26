@@ -181,12 +181,7 @@ function CityDefensePaint({
     } as CSSProperties);
   const ticks = Math.floor(Math.max(before ? before.value : defense, defense) / 5);
   return (
-    <g
-      data-city-defense-bar
-      data-defense={defense}
-      data-rescale={rescale || undefined}
-      pointerEvents="none"
-    >
+    <g data-city-defense-bar data-rescale={rescale || undefined} pointerEvents="none">
       <defs>
         <clipPath id={clipId}>
           <rect {...fill} rx={2} />

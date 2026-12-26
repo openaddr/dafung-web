@@ -98,7 +98,6 @@ export const Tile = memo(function Tile({
   return (
     <g
       data-city-art={rasterSource ? tile.index : undefined}
-      data-name={tile.name}
       data-level={rasterSource || state.level === null ? undefined : state.level}
     >
       <CityGround tier={tier} state={state} />

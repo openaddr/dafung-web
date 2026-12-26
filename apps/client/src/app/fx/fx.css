@@ -57,7 +57,6 @@
    旧等级印重钤已退役，现行棋盘等级闪由 BoardCityTargets 承接。 */
 .fx-svg-seal,
 .duel-seal,
-.pick-seal-gold,
 .public-card-table [data-root]::after,
 .fx-seal-measure {
   /* 共享落章弧参数单源:棋盘局部包络只在字形挂载测量拍读取最大尺度。 */

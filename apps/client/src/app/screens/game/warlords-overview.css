@@ -242,14 +242,6 @@
   border-color: var(--color-gold);
   background: var(--color-panel-hi);
 }
-.zl-treasure-effect {
-  margin: 0 4px 5px 0;
-  padding: 6px 7px;
-  border: 1px solid var(--hairline);
-  border-radius: 4px;
-  background: var(--color-panel);
-  font-size: 13px;
-}
 .zl-treasure {
   position: relative;
   padding: 2px;

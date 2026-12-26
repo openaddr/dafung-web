@@ -11,7 +11,6 @@ import {
 } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
-import { getMapSource } from "@app/map-sources";
 import { useScreenBack } from "@app/hooks/dialog-stack";
 import { SegmentedSelect } from "@app/screens/shared/SegmentedSelect";
 import { Stepper } from "@app/screens/shared/Stepper";
@@ -41,7 +40,7 @@ interface SoloSetupScreenProps {
   onStart: (config: SetupConfig) => Promise<boolean>;
   onBack: () => void;
   mapId: string | null;
-  mapSource?: MapSource;
+  mapSource: MapSource;
   /** 确认换图后回传地图 id，由接线方记忆。 */
   onMapChange?: (mapId: string) => void;
 }
@@ -50,7 +49,7 @@ export function SoloSetupScreen({
   onStart,
   onBack,
   mapId,
-  mapSource = getMapSource(),
+  mapSource,
   onMapChange,
 }: SoloSetupScreenProps) {
   const [seatCount, setSeatCount] = useState(STANDARD_SEAT_COUNT);

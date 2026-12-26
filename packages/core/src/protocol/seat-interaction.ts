@@ -129,7 +129,6 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
   readonly roundSkillDraft: RoundSkillDraftInteractionView | null;
   readonly skillSwap: SkillSwapInteractionView | null;
   readonly bankruptcy: BankruptcyInteractionView | null;
-  readonly ownsJinnangPhase: boolean;
   readonly jinnang: JinnangInteractionView | null;
   readonly reaction: ReactionInteractionView | null;
 }
@@ -416,7 +415,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       bankruptcy,
       skillSwap,
       roundSkillDraft,
-      ownsJinnangPhase,
       jinnang,
       reaction,
     };

@@ -115,3 +115,10 @@ export const soundGroups = groups.map(([key, label]) => ({
   label,
   rows: entries.filter(([, row]) => row.group === key),
 }));
+
+/** 客户端随包提供的试听原录音。 */
+export function auditionRecordingFiles() {
+  return entries.flatMap(([, { recordings }]) =>
+    recordings ? recordings.map(({ file }) => file) : [],
+  );
+}

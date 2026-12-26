@@ -57,7 +57,15 @@ function fixture(): string {
   ]) {
     cpSync(join(ROOT, "scripts", script), join(root, "scripts", script));
   }
-  cpSync(join(ROOT, CLIENT, "asset-plugin.ts"), join(root, CLIENT, "asset-plugin.ts"));
+  for (const path of [
+    "asset-plugin.ts",
+    "src/app/fx/sound-clips.ts",
+    "src/app/screens/sound/sound-catalog.ts",
+    "public/assets/audio",
+  ]) {
+    cpSync(join(ROOT, CLIENT, path), join(root, CLIENT, path), { recursive: true });
+  }
+  writeFileSync(join(root, CLIENT, "public/assets/audio/source-only.ogg"), "source");
   cpSync(join(ROOT, CORE, "src"), join(root, CORE, "src"), { recursive: true });
   writeFileSync(
     join(root, "package.json"),
@@ -101,7 +109,7 @@ function fixture(): string {
   );
   writeFileSync(
     join(root, CLIENT, "tsconfig.json"),
-    '{"extends":"../../tsconfig.json","include":["src"]}',
+    '{"extends":"../../tsconfig.json","compilerOptions":{"paths":{"@app/*":["./src/app/*"]}},"include":["src"]}',
   );
   return root;
 }
@@ -137,6 +145,10 @@ testBuild(
       '{"name":"内置地图"}',
     );
     expect(readFileSync(join(root, DIST, "message.txt"), "utf8")).toBe("resource");
+    const audio = join(root, DIST, "assets/audio");
+    expect(readdirSync(audio)).not.toContain("source-only.ogg");
+    expect(readdirSync(audio)).toContain("scroll-unroll.ogg");
+    expect(readdirSync(join(audio, "playback"))).toContain("coin-drop.ogg");
     expect(fresh(root)).toBe(true);
     const second = run(root, "build:client");
     expect(second.code, second.output).toBe(0);

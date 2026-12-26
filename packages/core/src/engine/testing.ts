@@ -49,11 +49,6 @@ class TestEngine {
     this.placeActive(tile);
     this.land();
   }
-
-  /** 对局日志扁平文本。 */
-  logText(): string {
-    return this.engine.log.map((l) => `${l.brief} ${l.detail}`).join("\n");
-  }
 }
 
 /** 测试场景工厂:组合引擎前置态与落格步骤(test/ 专用)。 */

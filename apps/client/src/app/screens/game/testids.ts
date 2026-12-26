@@ -85,7 +85,7 @@ export const TESTIDS = {
   modalMinimize: "modal-minimize",
   modalBackdrop: "modal-backdrop",
   modalRestore: "modal-restore",
-  /** 题名拖动把手,ui/dialog 与 BannerShell 共用;叠层时按容器作用域区分。 */
+  /** 题名拖动把手，叠层时按容器作用域区分。 */
   modalDragHandle: "modal-drag-handle",
   /** 详情正文滚动容器。 */
   modalScrollBody: "modal-scroll-body",
@@ -145,8 +145,6 @@ export const TESTIDS = {
   // ── 手牌架 ──
   /** 己方手牌行,有牌才挂载;牌架本体另挂 jinnangRack。 */
   jinnangHand: "jinnang-hand",
-  /** 全展时承载原牌行的局部横向浏览视口。 */
-  jinnangViewport: "jinnang-viewport",
   jinnangCard: (cardId: string) => `jinnang-card-${cardId}` as const,
   /** 手牌架容器,承载牌行或空态。 */
   jinnangRack: "jinnang-rack",
@@ -154,8 +152,6 @@ export const TESTIDS = {
   jinnangDetail: "jinnang-detail",
   selectedJinnangText: "selected-jinnang-text",
   jinnangTargetCard: "jinnang-target-card",
-  /** 架尾计数章:.many 压缩态显示,点按切换持续全展;计数含锦囊与技能。 */
-  jinnangSpreadBadge: "jinnang-spread-badge",
   /** 决策卷轴内的操作按钮。 */
   actionButton: (action: string) => `action-${action}` as const, // action-buy / action-skip / …
 

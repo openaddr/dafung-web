@@ -2,7 +2,6 @@
    手册锦囊使用竖笺基座，尺寸和内衬由卡面样式控制。 */
 
 .jinnang-card,
-.hface,
 .match-card-frame {
   --card-paper: #ece1c6; /* #556 双亮区降半档:纸底亮端 #f1e7d0→#ece1c6 */
   --card-paper-deep: #e3d4b2;
@@ -11,8 +10,7 @@
   --card-ink-dim: #6b5c40;
 }
 
-.jinnang-card,
-.hface {
+.jinnang-card {
   position: relative;
   isolation: isolate;
   width: 15em;

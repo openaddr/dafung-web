@@ -401,7 +401,7 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
 
   return (
     <>
-      <DialogFocusScope asChild active={available}>
+      <DialogFocusScope active={available}>
         <div
           data-testid={T.victoryScreen}
           role="dialog"

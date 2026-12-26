@@ -228,7 +228,6 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
           title="离开房间？"
           confirmLabel="确认离开"
           cancelLabel="留在房间"
-          danger
           onConfirm={onExit}
           onCancel={() => setLeavingRoom(null)}
         >

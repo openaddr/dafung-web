@@ -1,5 +1,7 @@
 import { cpSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
+import { SOUND_CLIPS, soundClipUrl, soundAssetUrl } from "../apps/client/src/app/fx/sound-clips";
+import { auditionRecordingFiles } from "../apps/client/src/app/screens/sound/sound-catalog";
 import clientAssets from "../apps/client/asset-plugin";
 import { CLIENT_DIR } from "./dist-freshness";
 import { readPackagedMaps } from "./packaged-maps";
@@ -8,7 +10,18 @@ const assets = resolve(CLIENT_DIR, "public");
 const entry = join(assets, "index.html");
 const outdir = resolve(CLIENT_DIR, "dist");
 rmSync(outdir, { recursive: true, force: true });
-cpSync(assets, outdir, { recursive: true, filter: (path) => path !== entry });
+// Ogg 按对局和试听目录复制，混音用的原始录音只留在仓库。
+const audio = join(assets, "assets/audio") + sep;
+cpSync(assets, outdir, {
+  recursive: true,
+  filter: (path) => path !== entry && !(path.startsWith(audio) && path.endsWith(".ogg")),
+});
+const sounds = new Set([
+  ...Object.values(SOUND_CLIPS).map(soundClipUrl),
+  ...auditionRecordingFiles().map(soundAssetUrl),
+]);
+for (const url of sounds) cpSync(join(assets, url), join(outdir, url));
+
 const maps = resolve("packages/core/maps");
 for (const file of readPackagedMaps(maps).files) {
   await Bun.write(join(outdir, "maps", file), Bun.file(join(maps, file)));

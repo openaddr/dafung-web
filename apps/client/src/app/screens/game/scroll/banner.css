@@ -59,27 +59,3 @@
 .banner-shell .banner-body:has([data-overflow-y-end])::after {
   opacity: 1;
 }
-
-/* 次级按钮用提亮的衬底与细金边，和深墨面板区分。 */
-.banner-shell .note-btn {
-  background: var(--color-panel-hi);
-  border-color: rgba(217, 185, 92, 0.38);
-}
-
-/* ── 印面漆金化(#492 决议①;#509 残留①「印面白字 on danger ≈2.9:1」壳内收口):
-   笺头单字印(.note-head > i,制式在 app.css)在横幅域内转金印——漆金底 + 漆字
-   ≥5:1,朱砂保留给危险/破产语义与按钮;全局制式归口 app.css(S8 收口时对齐)。 ── */
-.banner-shell .note-head > i {
-  color: var(--color-lacquer);
-  background: linear-gradient(180deg, var(--color-gold-bright), var(--color-gold-deep));
-}
-
-/* ── 短横屏遮罩升格(#239 T4 收口,沿旧 scroll-anim-overlay 同款):板区被手牌架
-   压到 ~240px 时 absolute 遮罩随板区裁切,决策瞬间模态优先级高于牌架,升格 fixed
-   盖全屏;高视口/竖屏维持 absolute 随板区居中。无层级规则天然压过 Tailwind utilities ── */
-/* 断点串 JS 侧单源:src/app/hooks/use-media-query.ts SHORT_LANDSCAPE_QUERY */
-@media (orientation: landscape) and (max-height: 500px) {
-  .banner-overlay {
-    position: fixed;
-  }
-}

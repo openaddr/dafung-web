@@ -1812,7 +1812,6 @@ function GameScreenLive({
           title="离开对局？"
           confirmLabel="确认离开"
           cancelLabel="继续对局"
-          danger
           onConfirm={returnHome}
           onCancel={() => setConfirmHome(false)}
         >

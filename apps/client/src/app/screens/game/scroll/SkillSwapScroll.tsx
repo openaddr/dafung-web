@@ -57,7 +57,6 @@ export function SkillSwapScroll({
   return (
     <BannerShell
       title="随机应变"
-      fullHeight
       onBack={interactive && (heldId !== null || newSkillId !== null) ? back : undefined}
       className="skill-swap-scroll"
       headingAside={<span className="skill-swap-cost">锦囊已消耗</span>}

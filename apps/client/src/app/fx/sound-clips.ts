@@ -56,7 +56,11 @@ export function soundClipGain(clip: SoundClip): number {
   return clip.kind === "recording" ? (clip.volume ?? 0.3) : 1;
 }
 
+export function soundAssetUrl(file: string): string {
+  return `/assets/audio/${file}`;
+}
+
 export function soundClipUrl(clip: SoundClip): string {
   const directory = clip.kind !== "recording" || clip.trim ? "playback/" : "";
-  return `/assets/audio/${directory}${clip.file}`;
+  return soundAssetUrl(directory + clip.file);
 }

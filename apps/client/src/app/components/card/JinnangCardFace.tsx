@@ -1,5 +1,5 @@
 // 手册竖笺、对局锦囊和详情共用目录与画心。牌面为纯展示，点选和查阅由外层控件负责。
-import type { ComponentProps, HTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
 import { JINNANG_STORY_ART } from "./jinnang-art";
@@ -38,17 +38,12 @@ export function MatchJinnangCardFace({ cardId, ...props }: MatchJinnangCardFaceP
   );
 }
 
-interface JinnangCardFaceProps extends HTMLAttributes<HTMLDivElement> {
-  cardId: string;
-}
-
 /** 手册笺头并列完整牌名与标签章，笺脚分行显示摘要和目录总数。 */
-export function JinnangCardFace({ cardId, className, ...rest }: JinnangCardFaceProps) {
+export function JinnangCardFace({ cardId }: { cardId: string }) {
   const def = jinnangCardOf(cardId); // 未知 id 引擎抛错(目录外牌不允许存在),不兜底
   const fam = JINNANG_FAMILY[def.tags[0]];
-  const classes = ["jinnang-card", fam.faceClass, className].filter(Boolean).join(" ");
   return (
-    <div className={classes} {...rest}>
+    <div className={`jinnang-card ${fam.faceClass}`}>
       <div className="tou">
         <span className="jie" />
         {/* 完整目录 id。长牌名降档，超出笺头文字区时折行。 */}
@@ -73,7 +68,6 @@ export function JinnangCardFace({ cardId, className, ...rest }: JinnangCardFaceP
 interface JinnangCardDetailProps {
   cardId: string;
   presentation?: "catalog" | "match";
-  className?: string;
   unavailableReason?: string;
 }
 
@@ -81,12 +75,11 @@ interface JinnangCardDetailProps {
 export function JinnangCardDetail({
   cardId,
   presentation = "catalog",
-  className,
   unavailableReason,
 }: JinnangCardDetailProps) {
   const def = jinnangCardOf(cardId);
   return (
-    <div className={["jinnang-detail", className ?? ""].filter(Boolean).join(" ")}>
+    <div className="jinnang-detail">
       <div className="dt-ming">{def.id}</div>
       <div className="dt-row">
         {def.tags.map((t) => (
