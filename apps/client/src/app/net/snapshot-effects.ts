@@ -10,7 +10,9 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import type {
+  CapitalFounding,
   CapitalSupply,
+  DuelSignsEvent,
   MarchInspection,
   MarchReadout,
   PresentationEvent,
@@ -18,7 +20,7 @@ import type {
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
-import type { StrikePlayback } from "@app/fx/city-strike";
+import type { PendingPayment, StrikeResult } from "@app/fx/city-strike";
 import { createCitySettlementCursor, type CitySettlementReadout } from "@app/fx/city-settlement";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { useFxStore } from "@app/fx/fxStore";
@@ -38,8 +40,7 @@ import { isSnapPinned, LagCalibrator } from "@app/fx/catchup";
 import { useNetStore } from "@app/store/netStore";
 
 /** 攻城末牌在命中后可以与同回合的自动掷骰交叠。 */
-function pendingHit(events: PresentationEvent[]) {
-  const hit = events.filter((event) => event.kind !== "citySettlement").at(-1);
+function pendingHit(hit: PresentationEvent | undefined) {
   if (hit?.kind !== "strikeResult" || hit.loss === null) return null;
   const { origin } = hit.loss;
   // 火烧连营须等逐城结论和合计奖励。单城命中后，易主和飞钱仍可伴随行军。
@@ -79,6 +80,69 @@ function keepForVictory(event: PresentationEvent): boolean {
     event.loss.origin === "burning" ||
     (event.loss.origin === "restore" && event.loss.rankingCleared)
   );
+}
+
+/** 按实际入队顺序收集回执。公开牌和决胜签面留给各自的登记时机。 */
+function queuePendingReceipts(presentation: readonly PresentationEvent[], firstFrame: boolean) {
+  const capitals: CapitalFounding[] = [];
+  const supplies: CapitalSupply[] = [];
+  const explorations: { event: TreasureExplorationEvent }[] = [];
+  const payments: PendingPayment[] = [];
+  const publicCards: PublicCardsCue[] = [];
+  const strikes: StrikeResult[] = [];
+  const victoryDuels: DuelSignsEvent[] = [];
+  let first: PresentationEvent | undefined;
+  let last: PresentationEvent | undefined;
+  for (const event of presentation) {
+    // 城况读数不隔断同一回合的攻城和掷骰。
+    if (event.kind === "citySettlement") continue;
+    if (!first) first = event;
+    last = event;
+    switch (event.kind) {
+      case "capitalFounded":
+        capitals.push(event);
+        break;
+      case "supplyRain":
+        if (event.sound && event.sound !== "pay" && event.sound.supply)
+          supplies.push(event.sound.supply);
+        break;
+      case "treasureExploration":
+        explorations.push({ event });
+        break;
+      case "cityIncome":
+      case "strikeResult":
+        payments.push(event);
+        if (event.kind === "strikeResult") strikes.push(event);
+        break;
+      case "cashDelta":
+        if (event.sound && event.sound !== "pay") {
+          if (event.sound.sellerCash) payments.push(...event.sound.sellerCash);
+          if (event.sound.levy) payments.push(event.sound.levy);
+        }
+        break;
+      case "publicCards":
+        publicCards.push(event);
+        break;
+      case "duelSigns":
+        if (event.forVictory !== undefined) victoryDuels.push(event);
+        break;
+    }
+  }
+
+  if (capitals.length) useFxStore.getState().queueCapitals(capitals, firstFrame);
+  if (supplies.length)
+    useFxStore.setState(({ pendingSupplies }) => ({
+      pendingSupplies: pendingSupplies.concat(supplies),
+    }));
+  if (explorations.length)
+    useFxStore.setState(({ pendingExplorations }) => ({
+      pendingExplorations: pendingExplorations.concat(explorations),
+    }));
+  if (payments.length)
+    useFxStore.setState(({ strike }) => ({
+      strike: { ...strike, pending: strike.pending.concat(payments) },
+    }));
+  return { explorations, publicCards, strikes, victoryDuels, first, last };
 }
 
 export class SnapshotEffects {
@@ -359,10 +423,11 @@ export class SnapshotEffects {
     return retained;
   }
 
-  private stageVictory(gameId: string, presentation: PresentationEvent[]) {
-    const pendingDuels = presentation.flatMap((ev) =>
-      ev.kind === "duelSigns" && ev.forVictory !== undefined ? [ev] : [],
-    );
+  private stageVictory(
+    gameId: string,
+    presentation: PresentationEvent[],
+    pendingDuels: readonly DuelSignsEvent[],
+  ) {
     const pending = { phase: "prelude", gameId, hasDuel: pendingDuels.length > 0 } as const;
     const scroll = () => {
       // 先收回上一拍的余音和未触发的回调，再为画卷登记一次鼓声和落印短号。
@@ -433,44 +498,18 @@ export class SnapshotEffects {
       ? this.retainVictoryTurn(victory.turn).concat(received).filter(keepForVictory)
       : received;
     const strikeSignal = useFxStore.getState().strikeAbort.signal;
-    const picks = presentation.filter((row) => row.kind === "capitalFounded");
-    if (picks.length) useFxStore.getState().queueCapitals(picks, previousPlayers === null);
-    const supplies = presentation.flatMap((event) =>
-      event.kind === "supplyRain" && event.sound && event.sound !== "pay" && event.sound.supply
-        ? [event.sound.supply]
-        : [],
-    );
-    if (supplies.length > 0) {
-      useFxStore.setState(({ pendingSupplies }) => ({
-        pendingSupplies: [...pendingSupplies, ...supplies],
-      }));
-    }
-    const pending: StrikePlayback["pending"][number][] = [];
-    const explorations: TreasureExplorationEvent[] = [];
-    for (const row of presentation) {
-      if (row.kind === "treasureExploration") explorations.push(row);
-      if (row.kind === "cityIncome" || row.kind === "strikeResult") pending.push(row);
-      if (row.kind === "cashDelta" && row.sound && row.sound !== "pay") {
-        if (row.sound.sellerCash) pending.push(...row.sound.sellerCash);
-        if (row.sound.levy) pending.push(row.sound.levy);
-      }
-    }
-    if (explorations.length > 0)
-      useFxStore.setState(({ pendingExplorations }) => ({
-        pendingExplorations: [...pendingExplorations, ...explorations.map((event) => ({ event }))],
-      }));
-    if (pending.length > 0) {
-      useFxStore.setState(({ strike }) => ({
-        strike: { ...strike, pending: [...strike.pending, ...pending] },
-      }));
-    }
-    const results = received.filter((row) => row.kind === "strikeResult");
+    const receipts = queuePendingReceipts(presentation, previousPlayers === null);
+    // 普通批原样入队，终局播报只取本批末回合的攻城，不能带入旧批或漏掉被裁的回执。
+    const results = victory
+      ? received.filter((row) => row.kind === "strikeResult")
+      : receipts.strikes;
     const changes: SeatChange[] = [];
     this.broadcasts.accept(state, events, results, {
       cues: extracted,
       starts: this.cursors.cueStarts,
       changes,
     });
+    // 播报按整批下标写回进度后，再查实际入队的首拍。
     const firstProgress = presentation.find((event) => event.progress)?.progress;
     if (this.playing || firstProgress) {
       const { progress, pendingSeatChanges } = useFxStore.getState();
@@ -484,9 +523,9 @@ export class SnapshotEffects {
     }
     if (victory === undefined && presentation.length === 0)
       return reconcileMarchDraws(events, state.players);
-    const finale = victory === undefined ? null : this.stageVictory(gameId, presentation);
+    const { first, last, explorations } = receipts;
+    const finale = victory ? this.stageVictory(gameId, presentation, receipts.victoryDuels) : null;
     const previous = Array.from(this.queued).at(-1);
-    const first = presentation.find((event) => event.kind !== "citySettlement");
     // 只与紧邻的同席同回合掷骰交叠，不能越过尚在排队的亮牌、应答或结算。
     const overlap =
       finale === null &&
@@ -512,9 +551,8 @@ export class SnapshotEffects {
       nextEvent: 0,
       alignedMarchTurns: new Set(),
       strikeSignal,
-      impact: pendingHit(presentation),
-      publicCards:
-        finale === null ? presentation.filter((event) => event.kind === "publicCards") : [],
+      impact: pendingHit(last),
+      publicCards: finale === null ? receipts.publicCards : [],
     };
     this.queued.add(chunk);
     const fx = useFxStore.getState();
@@ -533,7 +571,7 @@ export class SnapshotEffects {
       if (explorations.length && fx.pendingExplorations.length)
         useFxStore.setState({
           pendingExplorations: fx.pendingExplorations.filter(
-            ({ event, reveal }) => reveal || !explorations.includes(event),
+            ({ event, reveal }) => reveal || !explorations.some((row) => row.event === event),
           ),
         });
       if (finale !== null && fx.victoryPresentation === finale.pending)

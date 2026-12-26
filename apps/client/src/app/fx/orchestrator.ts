@@ -811,7 +811,7 @@ export async function present(
 /** 反应窗续结算的余段行军路径(#281 拦停/续走):拦检窗挂起时视觉棋子停在
  *  拦检城格,续结算(拦停/放行)后事件内路径自原起点重算——直接
  *  播会把棋子拽回起点重走全程。本函数把事件路径截短为「挂起点 → 落点」余段,
- *  event-extract.marchEvent 据此产出余段 tokenMoved(路径随表现事件直传 sink,
+ *  march-extract.marchEvent 据此产出余段 tokenMoved(路径随表现事件直传 sink,
  *  #385 起不再注入引擎 lastMove),复用既有 beginMarch/animateMove 通道平滑补走。
  *  fromPos 不在路径上且非起点 = 状态 bug,抛错;无余段(挂起点即落点)返回 null。 */
 export function remainingMarchPath(
