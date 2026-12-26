@@ -184,6 +184,23 @@ const RackButton = memo(function RackButton({
     card === null ? selected === true : card.index === index,
   );
   const charging = useStore(preview, (held) => held.card?.index === index && held.charging);
+  // 等待点选沙盘时沿用原来的排与牌位，整架只读，读屏只保留打出的这一张。
+  if (state === "target") {
+    return (
+      <div
+        className="stacked-hand-card"
+        data-card-state={state}
+        data-raised={selected || undefined}
+        data-hand-index={handIndex}
+        data-testid={selected ? TESTIDS.jinnangTargetCard : undefined}
+        role={selected ? "group" : undefined}
+        aria-label={selected ? cardId : undefined}
+        aria-hidden={!selected}
+      >
+        {measured && <RackFace cardId={cardId} />}
+      </div>
+    );
+  }
   const action = selected
     ? "取消选择"
     : reason !== undefined
@@ -360,7 +377,7 @@ export const HandRack = memo(function HandRack({
     selectedHandIndex != null || memory === undefined ? null : memory.current,
   );
   const index =
-    position?.key === positionKey && hand.length > 0
+    !targeting && position?.key === positionKey && hand.length > 0
       ? Math.min(position.index, hand.length - 1)
       : selectedHandIndex != null
         ? displayedCards.findIndex(({ selected }) => selected)
@@ -455,13 +472,13 @@ export const HandRack = memo(function HandRack({
         <div
           key={rackKey}
           ref={cardListRef}
-          {...gesture.events}
+          {...(targeting ? {} : gesture.events)}
           data-testid={TESTIDS.jinnangHand}
           className="stacked-hand-cards"
           data-split={rows.length === 2 || undefined}
           data-grouped={groups.length > 1 || undefined}
         >
-          {group > 0 && (
+          {!targeting && group > 0 && (
             <Button className="sr-only" onClick={() => flip(-1)}>
               上一组锦囊
             </Button>
@@ -481,7 +498,9 @@ export const HandRack = memo(function HandRack({
                   state={card.state}
                   disabled={playWindow !== undefined && !playWindow.canSelect}
                   selected={
-                    card.option !== undefined || card.canRespond ? card.selected : undefined
+                    targeting || card.option !== undefined || card.canRespond
+                      ? card.selected
+                      : undefined
                   }
                   preview={preview}
                   glow={detailKey === card.key}
@@ -492,7 +511,7 @@ export const HandRack = memo(function HandRack({
               ))}
             </div>
           ))}
-          {groups.length > 1 && (
+          {!targeting && groups.length > 1 && (
             <div className="hand-group-position" role="status">
               <span className="sr-only">
                 锦囊第 {group + 1} 组，共 {groups.length} 组
@@ -506,7 +525,7 @@ export const HandRack = memo(function HandRack({
               />
             </div>
           )}
-          {group + 1 < groups.length && (
+          {!targeting && group + 1 < groups.length && (
             <Button className="sr-only" onClick={() => flip(1)}>
               下一组锦囊
             </Button>

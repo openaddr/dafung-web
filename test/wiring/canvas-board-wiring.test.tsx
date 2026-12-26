@@ -847,6 +847,22 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     act(() => renderBoard(shielded));
     expect(cityTarget.textContent).not.toContain("30");
     expect(roof()).toBe(firstRoof);
+    // 行动席切换后，下一张城楼贴图还未就绪也要立刻跟随本席的布防草选。
+    act(() =>
+      renderBoard({
+        ...shielded,
+        state: {
+          ...shielded.state,
+          isActive: !shielded.state.isActive,
+          isCityTarget: true,
+          isCityPicked: true,
+          recoveryPreview: "6→12",
+        },
+      }),
+    );
+    expect(cityTarget.textContent).toContain("6→12");
+    act(() => renderBoard(shielded));
+    expect(cityTarget.textContent).not.toContain("6→12");
     // 撤销目标时旧火烧框不能留在底图，连同防盾读数一起撤下，期间无需解码新贴图。
     const beforeDraft = cityDecodes.length;
     act(() =>

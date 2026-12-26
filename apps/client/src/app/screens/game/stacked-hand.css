@@ -1,7 +1,6 @@
 /* 竖滚条不能在说明展开、应答接管或切页时挤窄牌架。 */
 .match-panel-content:has(
-  > :not([hidden])
-    :is(.stacked-hand, .match-target-card, .treasure-panel, .skill-resource-panel):not([hidden])
+  > :not([hidden]) :is(.stacked-hand, .treasure-panel, .skill-resource-panel):not([hidden])
 ) {
   scrollbar-width: none;
   padding-block: 0;
@@ -10,12 +9,7 @@
 /* 右翼已扣题头。内宽由各牌架提供，稳定的牌区高再扣四签。
    说明、进度行与临时应答内容均不参与定宽。 */
 .match-panel-content
-  :is(
-    .stacked-hand,
-    .match-target-card,
-    .treasure-panel,
-    [role="tabpanel"] > .skill-resource-panel
-  ) {
+  :is(.stacked-hand, .treasure-panel, [role="tabpanel"] > .skill-resource-panel) {
   container-type: inline-size;
   --resource-height: calc(100cqh - var(--touch-primary) - 1px);
   --rack-inset: clamp(0px, (var(--resource-height) - 200px) * 0.16, 22px);
@@ -28,12 +22,7 @@
 /* 最窄的右翼在 3px 木边内留出 6 / 7px，分排各借 4px 后仍能画全描边。 */
 @container match-panel (width < 220px) {
   .match-panel-content
-    :is(
-      .stacked-hand,
-      .match-target-card,
-      .treasure-panel,
-      [role="tabpanel"] > .skill-resource-panel
-    ) {
+    :is(.stacked-hand, .treasure-panel, [role="tabpanel"] > .skill-resource-panel) {
     margin-inline: -2px -1px;
   }
 }
@@ -52,7 +41,6 @@
 
 /* 3∶4 牌的宽度取 8% 即牌高的 6%。在牌架上定距离，预留空间和触区共用。 */
 .stacked-hand-cards,
-.match-target-card,
 .treasure-panel-grid,
 .match-panel-content [role="tabpanel"] > .skill-resource-panel .skill-cards,
 .treasure-trade-cards,
@@ -176,11 +164,9 @@
   outline: 1px solid var(--color-gold);
 }
 
-.stacked-hand-card:is(
-    [data-card-state="unavailable"],
-    [data-card-state="inspect"],
-    [data-card-state="target"]
-  ):not([data-raised])
+.stacked-hand-card:is([data-card-state="unavailable"], [data-card-state="inspect"]):not(
+    [data-raised]
+  )
   > .match-card-frame {
   filter: saturate(55%) brightness(83%);
 }
@@ -207,7 +193,6 @@
 
 :is(
     .stacked-hand-card[data-raised],
-    .match-target-card,
     .treasure-panel-card[aria-pressed="true"],
     .treasure-trade-card[data-pressed]
   )
@@ -221,32 +206,9 @@
   outline-offset: 0;
 }
 
-.match-target-card {
-  padding-block: calc(var(--rack-inset) + 3px) 8px;
-}
-
-.match-target-card > .match-card-frame {
-  margin-inline: auto;
-  margin-block-end: calc(var(--card-lift) + 8px);
-  outline: 2px solid var(--color-gold-bright);
-  border-color: var(--card-xin);
-}
-
-.match-target-card .match-target-summary {
-  border-block-start: 1px solid var(--color-gold-wash);
-  padding: 5px 5px 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.match-target-summary .match-target-detail {
-  flex-basis: 100%;
-  white-space: pre-line;
-  text-wrap: balance;
-  color: var(--color-gold-bright);
-}
-
-.match-target-card .match-card-reading {
-  touch-action: pan-y;
+/* 目标步骤沿用相同牌位，邻牌退暗，不再接受翻组和选牌。 */
+.stacked-hand-card[data-card-state="target"]:not([data-raised]) > .match-card-frame {
+  filter: saturate(45%) brightness(60%);
 }
 
 :where(html[data-reduced-motion]) {

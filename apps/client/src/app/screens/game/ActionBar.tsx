@@ -4,8 +4,6 @@ import { useStore } from "zustand";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
-import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import type { JinnangScope } from "./jinnang-targets";
 import { heldCardAction } from "./jinnang-play";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
@@ -48,67 +46,6 @@ function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?:
   );
 }
 
-function ActionDetail({ detail }: { detail: string }) {
-  return (
-    <div className="match-action-copy" role="status">
-      <span>{detail}</span>
-    </div>
-  );
-}
-
-function ScopeObjects({ scope }: { scope: JinnangScope }) {
-  if (scope.objects.length === 0) return null;
-  return (
-    <div className="match-scope-objects" role="group" aria-label={scope.label}>
-      {scope.objects.map(({ id, player, city }) => {
-        const color = playerSealPaint(player.colorIndex);
-        return (
-          <span key={id}>
-            <span
-              className="match-actor"
-              style={{ backgroundColor: rgba(color.fill), color: rgba(color.ink) }}
-            >
-              {player.guohao}
-            </span>
-            {city}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-export function JinnangTargetReading({
-  cardId,
-  handIndex,
-  detail,
-  scope,
-}: {
-  cardId: string;
-  handIndex: number;
-  detail?: string;
-  scope?: JinnangScope;
-}) {
-  return (
-    <div className="match-target-card">
-      <MatchJinnangCardFace
-        cardId={cardId}
-        data-testid={TESTIDS.jinnangTargetCard}
-        data-hand-index={handIndex}
-        role="group"
-        aria-label={cardId}
-      />
-      <div role="status" className="match-target-summary">
-        {detail !== undefined && <span className="match-target-detail">{detail}</span>}
-        {scope?.summary !== undefined &&
-          scope.summary.split("\n").map((fact) => <span key={fact}>{fact}</span>)}
-        {scope && <ScopeObjects scope={scope} />}
-      </div>
-      <JinnangReading cardId={cardId} />
-    </div>
-  );
-}
-
 interface ReadingProps {
   detail?: string;
   readingCardId?: string;
@@ -140,24 +77,28 @@ export function ReactionReading({
 
 export function ActionReading({ detail, readingCardId, scope }: ReadingProps) {
   const summaryId = useId();
-  const facts = (
-    <>
-      {detail !== undefined && <ActionDetail detail={detail} />}
-      {scope && <ScopeObjects scope={scope} />}
-    </>
-  );
-  if (readingCardId === undefined) return <div className="match-card-action-reading">{facts}</div>;
   return (
     <div className="match-card-action-reading">
-      <div className="match-card-subject" id={summaryId}>
-        <span aria-hidden="true">{readingCardId}</span>
-        {scope?.summary !== undefined && <span>{scope.summary}</span>}
-        {facts}
+      {readingCardId !== undefined && (
+        <JinnangReading
+          cardId={readingCardId}
+          describedBy={detail !== undefined || scope !== undefined ? summaryId : undefined}
+        />
+      )}
+      <div id={summaryId} role="status" aria-atomic="true">
+        {detail !== undefined && <div className="match-action-copy">{detail}</div>}
+        {/* 沙盘高亮与攻防读数已经给出目标。读屏仍能随草选听到对应的对象。 */}
+        {scope && (
+          <div className="sr-only">
+            {scope.summary}
+            {scope.objects.length > 0 && (
+              <span role="group" aria-label={scope.label}>
+                {scope.objects.map(({ player, city }) => player.guohao + (city ?? "")).join("、")}
+              </span>
+            )}
+          </div>
+        )}
       </div>
-      <JinnangReading
-        cardId={readingCardId}
-        describedBy={detail !== undefined || scope !== undefined ? summaryId : undefined}
-      />
     </div>
   );
 }

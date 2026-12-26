@@ -31,7 +31,7 @@ function selectingCity(state: CityScene["state"]) {
   );
 }
 
-/** 逐笔换读数，只有此局部视口在白、蓝段退让期间更新。 */
+/** 逐笔换读数，只有此局部视口在护盾与防御扣减期间更新。 */
 export function CityStrikeMark({
   frame,
   loss,

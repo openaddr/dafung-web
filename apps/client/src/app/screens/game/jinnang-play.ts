@@ -40,19 +40,17 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
   return option.reason;
 }
 
-/** 牌文保留基础量，选城后另列这一城的预计变化。 */
+/** 牌文保持不变，只在目标城匾下预览实际会变化的数值。 */
 export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, round: number) {
   const { effect } = jinnangCardOf(cardId);
   if (effect.kind !== "cityDefenseRecovery" && effect.kind !== "fortify") return undefined;
   if (owner === null) throw new Error(`${cardId}目标城池 ${tile.name} 缺少城主`);
   const { defense, shield } = owner;
-  const points = shield === undefined ? 0 : shield.points;
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, round);
-    return `护盾 ${points}→${after.points} · 防御 ${defense} 不变\n第${after.expiresRound}轮${owner.guohao}席到期`;
+    return `${shield === undefined ? 0 : shield.points}→${after.points}`;
   }
-  const after = defenseAfterRecovery(owner, effect.amount);
-  return `预计实补 ${after - defense} · 防 ${defense}→${after}/${owner.fullDefense}\n盾 ${points} 不变`;
+  return `${defense}→${defenseAfterRecovery(owner, effect.amount)}`;
 }
 
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
@@ -96,30 +94,14 @@ export function useJinnangPlay(
     }
     return act({ type: "cancel" });
   };
-  let detail = skillCard === undefined ? undefined : preview.scope?.summary;
-  if (targets !== null) {
-    const facts: string[] = detail === undefined ? [] : [detail];
-    if (pendingCard !== null && targets.domain === "city" && targets.selected.length > 0) {
-      const city = seatBoard.cities[targets.selected[0]];
-      const change = cityRecoveryPreview(pendingCard.cardId, city, snapshot.round);
-      if (change !== undefined) facts.push(change);
-    }
-    const fire = preview.fireWallPreview;
-    if (fire !== undefined) {
-      const { owner } = seatBoard.cities[fire.sourceTileIndex];
-      const name = targets.selectedLabels[0];
-      const target =
-        owner === null
-          ? name
-          : `${owner.guohao} ${name}${fire.affected.has(fire.sourceTileIndex) ? "" : "（本城免伤）"}`;
-      facts.push(`目标 · ${target}`);
-    } else if (preview.scope === undefined) {
-      facts.push(...targets.selectedLabels);
-      if (targets.selected.length < targets.min) facts.push("请选择目标");
-    }
-    if (targets.unavailableReason !== undefined) facts.push(targets.unavailableReason);
-    if (facts.length > 0) detail = facts.join(" · ");
-  }
+  const recoveryPreview =
+    pendingCard !== null && targets?.domain === "city" && targets.selected.length > 0
+      ? cityRecoveryPreview(
+          pendingCard.cardId,
+          seatBoard.cities[targets.selected[0]],
+          snapshot.round,
+        )
+      : undefined;
   return {
     skillReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
     hand: {
@@ -165,9 +147,18 @@ export function useJinnangPlay(
         pendingCard === null
           ? undefined
           : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
-      detail,
+      recoveryPreview,
+      detail: targets?.unavailableReason,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
       readCard(held: ChoiceOption | undefined) {
+        if (pendingCard !== null) {
+          return {
+            readingCardId: pendingCard.cardId,
+            handIndex: pendingCard.handIndex,
+            detail: targets?.unavailableReason,
+            scope: preview.scope,
+          };
+        }
         const card = held === undefined ? selected : held;
         if (card === null || isSkillOption(card)) return null;
         const name = { readingCardId: card.id, handIndex: card.handIndex };

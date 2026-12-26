@@ -14,11 +14,11 @@ import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameSnapshot } from "@app/store/gameStore";
 
-/** 右栏小范围逐个列国号。选定后保留当前对象，沙盘仍可比较其余候选。 */
+/** 为沙盘上的高亮提供读屏说明。选定后只读当前对象。 */
 export interface JinnangScope {
   label: string;
   summary?: string;
-  objects: { id: number; player: Pick<BoardSeat, "guohao" | "colorIndex">; city?: string }[];
+  objects: { id: number; player: Pick<BoardSeat, "guohao">; city?: string }[];
 }
 
 interface JinnangPreview {
@@ -54,25 +54,11 @@ export function jinnangPreview(
     if (owner === null) throw new Error(`候选城池 ${tile.name} 缺少城主`);
     return { id, player: owner, city: tile.name };
   };
-  const attackSummary = (id: number, count: number, action: string) => {
-    const { owner } = seatBoard.cities[id];
-    const distance = board.distance(snapshot.players[seat].position, id);
-    const facts = [`距离 ${distance} 格`, `${action} ${count} 城`];
-    if (owner !== null) {
-      const shield = owner.shield === undefined ? 0 : owner.shield.points;
-      facts.push(`防御 ${owner.defense} · 护盾 ${shield}`);
-    }
-    return facts.join("\n");
-  };
   const cityPreview = (ids: readonly number[], attack: boolean): JinnangPreview => ({
     cityReadoutTiles: attack ? new Set(ids) : undefined,
     scope: {
       label: chosen ? "目标城池" : attack ? "可攻击城池" : "可选城池",
-      summary: chosen
-        ? attack
-          ? `目标 · ${attackSummary(picked[0], ids.length, "可攻击")}`
-          : "目标"
-        : `${attack ? "可攻击" : "可选"} ${ids.length} 城`,
+      summary: chosen ? "目标" : `${attack ? "可攻击" : "可选"} ${ids.length} 城`,
       objects: listed(ids).map(cityObject),
     },
   });
@@ -121,7 +107,7 @@ export function jinnangPreview(
       fireWallPreview: { sourceTileIndex, own, affected },
       scope: {
         label: "受击城池",
-        summary: `${attackSummary(sourceTileIndex, available.length, "可选")}\n${result}`,
+        summary: `目标 ${seatBoard.cities[sourceTileIndex].tile.name}，${result}`,
         objects: Array.from(affected, cityObject),
       },
     };
