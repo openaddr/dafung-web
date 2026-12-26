@@ -42,8 +42,6 @@
   block-size: 20px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
-  background: var(--trade-seat);
-  color: var(--trade-seat-text);
   font: 13px / 1 var(--font-brush);
 }
 
@@ -85,11 +83,6 @@
 .treasure-trade-card[data-pressed] {
   outline: 2px solid var(--color-gold-bright);
   outline-offset: 1px;
-}
-
-.treasure-trade-card[data-pressed] .match-card-frame-name {
-  background: var(--color-gold);
-  color: var(--card-ink);
 }
 
 :where(html[data-reduced-motion]) {

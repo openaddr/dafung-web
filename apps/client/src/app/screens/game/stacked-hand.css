@@ -1,16 +1,24 @@
 /* 竖滚条不能在说明展开、应答接管或切页时挤窄牌架。 */
 .match-panel-content:has(
-  > :not([hidden]) :is(.stacked-hand, .treasure-panel, .skill-resource-panel):not([hidden])
+  > :not([hidden])
+    :is(.stacked-hand, .match-target-card, .treasure-panel, .skill-resource-panel):not([hidden])
 ) {
   scrollbar-width: none;
+  padding-block: 0;
 }
 
 /* 右翼已扣题头。内宽由各牌架提供，稳定的牌区高再扣四签。
    说明、进度行与临时应答内容均不参与定宽。 */
 .match-panel-content
-  :is(.stacked-hand, .treasure-panel, [role="tabpanel"] > .skill-resource-panel) {
+  :is(
+    .stacked-hand,
+    .match-target-card,
+    .treasure-panel,
+    [role="tabpanel"] > .skill-resource-panel
+  ) {
   container-type: inline-size;
   --resource-height: calc(100cqh - var(--touch-primary) - 1px);
+  --rack-inset: clamp(0px, (var(--resource-height) - 200px) * 0.16, 22px);
   --match-card-width: clamp(var(--touch-target), min(29cqw, var(--resource-height) * 0.26), 74px);
   --match-card-height: calc(var(--match-card-width) / (var(--match-card-aspect)));
   margin-inline: -1px 0;
@@ -20,7 +28,12 @@
 /* 最窄的右翼在 3px 木边内留出 6 / 7px，分排各借 4px 后仍能画全描边。 */
 @container match-panel (width < 220px) {
   .match-panel-content
-    :is(.stacked-hand, .treasure-panel, [role="tabpanel"] > .skill-resource-panel) {
+    :is(
+      .stacked-hand,
+      .match-target-card,
+      .treasure-panel,
+      [role="tabpanel"] > .skill-resource-panel
+    ) {
     margin-inline: -2px -1px;
   }
 }
@@ -39,7 +52,9 @@
 
 /* 3∶4 牌的宽度取 8% 即牌高的 6%。在牌架上定距离，预留空间和触区共用。 */
 .stacked-hand-cards,
+.match-target-card,
 .treasure-panel-grid,
+.match-panel-content [role="tabpanel"] > .skill-resource-panel .skill-cards,
 .treasure-trade-cards,
 .skill-candidate-cards {
   --card-lift-limit: 6px;
@@ -73,10 +88,6 @@
   display: none;
 }
 
-.match-panel-content:has(> :not([hidden]) .handzone) {
-  padding-block: 0;
-}
-
 .match-panel-content:has(> :not([hidden]) .handzone):has(
     + .match-panel-footer > .match-card-action-reading
   ) {
@@ -106,48 +117,11 @@
   background: var(--color-gold-bright);
 }
 
-/* 从四签上方留出同一段牌文位置。单排牌高不超过可用高度的 35%，
-   再给驻跸的三行回执和抬牌留位置。回执出现、撤下时只消耗牌上方的留白。 */
-.match-panel {
-  --single-reading-space: clamp(
-    45px,
-    calc((100cqh - var(--touch-primary) - 1px) * 0.65 - 84px),
-    108px
-  );
-}
-
-.match-panel-content:has(
-  > :not([hidden]) .handzone .stacked-hand-cards:not([data-split], [data-grouped])
-) {
-  display: flex;
-  flex-direction: column;
-  justify-content: safe end;
-
-  > :not([hidden]) {
-    flex: none;
-  }
-
-  &:not(:has(+ .match-panel-footer:not(:empty)))::after {
-    content: "";
-    flex: 0 1 var(--single-reading-space);
-  }
-
-  &:has(+ .match-panel-footer > .match-card-action-reading) {
-    flex: 1 0 auto;
-  }
-
-  + .match-panel-footer:has(> .match-card-action-reading > .match-card-reading) {
-    flex: 0 1 var(--single-reading-space);
-    min-block-size: 45px;
-
-    @container match-panel (height < 165px) {
-      min-block-size: 17px;
-    }
-  }
-}
-
-.handzone .stacked-hand-cards:not([data-split], [data-grouped]) {
-  padding-block-end: 3px;
+/* 单排按牌架上沿定位。选读只分配牌下余高，不推移牌架。双排沿用紧凑留边。 */
+.handzone .stacked-hand-cards:not([data-split], [data-grouped]),
+.treasure-panel-grid,
+.match-panel-content [role="tabpanel"] > .skill-resource-panel .skill-cards {
+  padding-block: calc(var(--rack-inset) + var(--card-lift) + 3px) 8px;
 }
 
 .stacked-hand-row {
@@ -231,9 +205,15 @@
   box-shadow: 0 0 10px var(--color-gold);
 }
 
-.stacked-hand-card[data-raised] .match-card-frame-name {
+:is(
+    .stacked-hand-card[data-raised],
+    .match-target-card,
+    .treasure-panel-card[aria-pressed="true"],
+    .treasure-trade-card[data-pressed]
+  )
+  .match-card-frame-name {
   background: var(--color-gold);
-  color: color-mix(in srgb, var(--color-danger) 58%, var(--card-ink));
+  color: var(--card-ink);
 }
 
 .stacked-hand-card:focus-visible > .match-card-frame {
@@ -242,40 +222,30 @@
 }
 
 .match-target-card {
-  --match-card-detail-width: clamp(62px, 29cqw, 78px);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  padding-block-end: 10px;
+  padding-block: calc(var(--rack-inset) + 3px) 8px;
 }
 
 .match-target-card > .match-card-frame {
-  outline: 1px solid var(--color-gold-bright);
-}
-
-.match-target-card-copy {
-  display: contents;
+  margin-inline: auto;
+  margin-block-end: calc(var(--card-lift) + 8px);
+  outline: 2px solid var(--color-gold-bright);
+  border-color: var(--card-xin);
 }
 
 .match-target-card .match-target-summary {
-  align-self: center;
-  row-gap: 4px;
-  white-space: pre-line;
+  border-block-start: 1px solid var(--color-gold-wash);
+  padding: 5px 5px 2px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 单城先读国号与城名。火烧另有指定格时，受击清单仍跟在范围之后。 */
-.match-target-card .match-scope-objects:nth-child(2):has(> :only-child) {
-  order: -1;
+.match-target-summary .match-target-detail {
   flex-basis: 100%;
-  color: var(--color-paper);
+  white-space: pre-line;
+  text-wrap: balance;
+  color: var(--color-gold-bright);
 }
 
 .match-target-card .match-card-reading {
-  grid-column: 1 / -1;
-  padding: 4px 0 0;
-  border-top: 1px solid var(--color-gold-wash);
   touch-action: pan-y;
 }
 

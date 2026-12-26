@@ -197,6 +197,17 @@ function CityDefensePaint({
       </defs>
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
+        {/* 先画盾的外沿，白段盖住内侧，蓝防盖住左沿。只在盾与空槽之间留细线。 */}
+        <rect
+          {...fill}
+          style={before && slide(fill.x + before.blue, before.white, shieldPoints * before.unit)}
+          x={fill.x + blue}
+          width={white}
+          stroke={rgba(colors.frame)}
+          strokeWidth={3}
+          paintOrder="stroke"
+          fill={rgba(colors.shield)}
+        />
         <g clipPath={`url(#${clipId}-blue)`}>
           <rect {...fill} fill={rgba(colors.defense)} />
           {Array.from({ length: ticks }, (_, i) => {
@@ -209,7 +220,7 @@ function CityDefensePaint({
                 y={fill.y}
                 width={1.5}
                 height={fill.height * (value % 10 === 0 ? 0.61 : 0.29)}
-                fill={rgba(colors.ink, 0.8)}
+                fill={rgba(colors.shield)}
                 style={before && slide(x(before.unit), 1.5)}
               />
             );
@@ -231,13 +242,6 @@ function CityDefensePaint({
             />
           </g>
         )}
-        <rect
-          {...fill}
-          style={before && slide(fill.x + before.blue, before.white, shieldPoints * before.unit)}
-          x={fill.x + blue}
-          width={white}
-          fill={rgba(colors.shield)}
-        />
       </g>
       {repaired && (
         <g

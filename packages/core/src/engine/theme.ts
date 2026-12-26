@@ -154,7 +154,7 @@ export const Theme = {
     },
     nameplate: {
       ink: hex("222c35"),
-      defense: hex("82abc6"),
+      defense: hex("2f5b78"), // 靛蓝与暖灰空槽 3.49∶1，浅色刻线与蓝段 6.38∶1
       shield: hex("f3f0e8"),
       empty: hex("b4b4ad"),
       frame: hex("5c5953"),

@@ -1,11 +1,11 @@
 import { expect, it } from "bun:test";
 import { handRackGroups, handRackRows } from "@app/screens/game/hand-rack-rows";
 
-it("锦囊露出恰好 40 像素或六成牌宽仍为单排，任一不足即分排", () => {
-  expect(handRackRows(5, 220, 60)).toEqual([{ first: 0, count: 5, pitch: 40 }]);
-  expect(handRackRows(5, 219.9, 60).map((row) => row.count)).toEqual([3, 2]);
-  expect(handRackRows(5, 238, 70)).toEqual([{ first: 0, count: 5, pitch: 42 }]);
-  expect(handRackRows(5, 237.9, 70).map((row) => row.count)).toEqual([3, 2]);
+it("单排至少露出 40 像素且不小于四分之三牌宽，任一不足即均分两排", () => {
+  expect(handRackRows(5, 212, 52)).toEqual([{ first: 0, count: 5, pitch: 40 }]);
+  expect(handRackRows(5, 211.9, 52).map((row) => row.count)).toEqual([3, 2]);
+  expect(handRackRows(5, 256, 64)).toEqual([{ first: 0, count: 5, pitch: 48 }]);
+  expect(handRackRows(5, 255.9, 64).map((row) => row.count)).toEqual([3, 2]);
 });
 
 it("有足够横向空间时两三张锦囊均露出完整牌名", () => {
