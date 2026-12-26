@@ -636,7 +636,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   expect(sounds.slice(-2)).toEqual(["victoryDrum", "victory"]);
 });
 
-it("决胜时点已定位席查看单席，判词仍在原拍揭晓", async () => {
+it("决胜时长按已定位席查看单席，判词仍在原拍揭晓", async () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
   for (const seat of [1, 2]) {
@@ -645,21 +645,23 @@ it("决胜时点已定位席查看单席，判词仍在原拍揭晓", async () =
   }
   pinDice(engine, "duel", [2, 5]);
   const controller = mount(engine);
-  const inspect = () => find<HTMLButtonElement>(TESTIDS.seatLocate(2))!.click();
-  await act(async () => inspect());
+  const seat = find<HTMLButtonElement>(TESTIDS.seatLocate(2))!;
+  await act(async () => seat.click());
   await act(async () => {
     beginGameEventBatch(engine);
     engine.endTurn();
     controller.playCurrentBatch();
   });
-  await act(async () => inspect());
+  const touch = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
+  act(() => seat.dispatchEvent(new PointerEvent("pointerdown", touch)));
   const winner = () => find(TESTIDS.seat(2))?.getAttribute("aria-label");
   expect(winner()).not.toBe("吴 · 胜者");
   expect(find(TESTIDS.duelVerdict, document)?.dataset.verdict).toBe("pending");
-  expect(find(TESTIDS.warlordsOverview, document)).not.toBeNull();
   await clock.advance(DUEL.curtainMs);
   await clock.advance(DUEL.windupMs);
   await clock.advance(DUEL.shakeMs);
+  act(() => seat.dispatchEvent(new PointerEvent("pointerup", touch)));
+  expect(find(TESTIDS.warlordsOverview, document)).not.toBeNull();
   await clock.advance(DUEL.clackGapMs);
   expect(winner()).not.toBe("吴 · 胜者");
   await readDuel(DUEL.verdictMs);

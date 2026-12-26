@@ -337,6 +337,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  localStorage.removeItem("dafung.warlordCategory");
   await settle(); // 原生异步测量余拍也包进 act,再卸组件执行各自的定时器清理
   if (root != null) {
     act(() => root!.unmount());
@@ -2275,11 +2276,7 @@ it("玩家详情保留仍持有的珍宝选择，失去最后一件后重获也�
   await settle();
   const overview = docQ(TESTIDS.warlordsOverview)!;
   click(overview.querySelector(`[aria-label="查看${snap().players[0].guohao}的详情"]`)!);
-  click(
-    Array.from(overview.querySelectorAll('[role="tab"]')).find(
-      (tab) => tab.textContent === "珍宝",
-    )!,
-  );
+  click(docQ(TESTIDS.warlordTab("treasure"))!);
   const selected = () =>
     q(overview, TESTIDS.seatGemModal)
       ?.querySelector('button[aria-pressed="true"]')
@@ -2332,6 +2329,7 @@ it("设置上的战报最小化后，可逐层关闭诸侯分项和名录并恢�
   const overview = docQ(TESTIDS.warlordsOverview)!;
   const seat = snap().players[0];
   click(overview.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
+  click(docQ(TESTIDS.warlordTab("city"))!);
   click(q(overview, TESTIDS.cityLedgerRow(capital.propertyId))!);
   await settle();
   const supply = Array.from(docQ(T.tileDetailScroll)!.querySelectorAll("dt")).find(
@@ -2382,6 +2380,7 @@ it("菜单查单席和城池后逐层返回，保留原设置位置与未读战�
   await settle();
   const overview = docQ(TESTIDS.warlordsOverview)!;
   click(overview.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
+  click(docQ(TESTIDS.warlordTab("city"))!);
   click(q(overview, TESTIDS.cityLedgerRow(city))!);
   await settle();
   expect(docQ(T.tileDetailScroll) !== null).toBe(true);
@@ -2479,6 +2478,7 @@ it("从玩家详情的城池等级表应答不出，回到原题名和原行，�
   click(q(el, TESTIDS.topbarOverview)!);
   await settle();
   click(docQ(TESTIDS.warlordsOverview)!.querySelector(`[aria-label="查看${seat.guohao}的详情"]`)!);
+  click(docQ(TESTIDS.warlordTab("city"))!);
   click(docQ(TESTIDS.cityLedgerRow(capital.propertyId))!);
   click(docQ(T.cityLevels(capital.index))!);
   await settle();

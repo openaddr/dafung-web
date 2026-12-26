@@ -20,8 +20,21 @@
   pointer-events: none;
 }
 
-.game-layout .seat-target:active {
+.game-layout .seat-target[data-pressing] {
+  scale: 1;
   box-shadow: inset 0 0 0 2px var(--color-gold);
+}
+
+.seat-rail[data-inspectable] .seat-target[data-pressing] {
+  animation: seat-inspect var(--seat-hold) var(--ease-in) both;
+}
+
+@keyframes seat-inspect {
+  to {
+    box-shadow:
+      inset 0 0 0 2px var(--color-gold-bright),
+      inset 0 0 12px var(--color-gold);
+  }
 }
 
 .game-layout .seat:is(.candidate, .picked),

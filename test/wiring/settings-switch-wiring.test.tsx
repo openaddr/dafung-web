@@ -194,17 +194,15 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
     const overview = find(TESTIDS.warlordsOverview)!;
     const seat = overview.querySelector<HTMLButtonElement>('[aria-label="查看魏的详情"]')!;
     tap(seat);
-    expect(find(TESTIDS.cityLedger)).not.toBeNull();
-    const skill = [...overview.querySelectorAll('[role="tab"]')].find(
-      (tab) => tab.textContent === "技能",
-    )!;
-    hit.mockReturnValue(skill);
-    point(skill, "pointerdown", 169, 73);
-    await clock.advance(1425, { stalled: true });
-    point(skill, "pointerup", 169, 73);
     expect(find(TESTIDS.seatSkills)).not.toBeNull();
+    const city = find(TESTIDS.warlordTab("city"))!;
+    hit.mockReturnValue(city);
+    point(city, "pointerdown", 169, 73);
+    await clock.advance(1425, { stalled: true });
+    point(city, "pointerup", 169, 73);
+    expect(find(TESTIDS.cityLedger)).not.toBeNull();
     back.press();
-    expect(find(TESTIDS.seatSkills)).toBeNull();
+    expect(find(TESTIDS.cityLedger)).toBeNull();
     back.press();
     await clock.settle();
     point(details, "click");
@@ -232,6 +230,7 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
     expect(find(TESTIDS.settingsDialog) === null).toBe(true);
     expect(document.activeElement === menu).toBe(true);
   } finally {
+    localStorage.removeItem("dafung.warlordCategory");
     await act(async () => root.unmount());
     container.remove();
     const gameId = useGameStore.getState().snapshot?.gameId;

@@ -24,19 +24,34 @@ import { SeatSkills, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
 
 const CATEGORIES = [
-  { id: "city", title: "城池" },
   { id: "skill", title: "技能" },
+  { id: "city", title: "城池" },
   { id: "treasure", title: "珍宝" },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number]["id"];
+const CATEGORY_KEY = "dafung.warlordCategory";
+
+function readCategory(): Category {
+  const saved = localStorage.getItem(CATEGORY_KEY);
+  if (saved === null) return CATEGORIES[0].id;
+  const category = CATEGORIES.find(({ id }) => id === saved);
+  if (!category) throw new Error(`未知的玩家详情分类：${saved}`);
+  return category.id;
+}
 
 function DetailCategories() {
   const touch = useDialogButtonTouch();
   return (
     <Tabs.List className="zl-categories" aria-label="详情分类">
       {CATEGORIES.map(({ id, title }) => (
-        <Tabs.Tab key={id} {...touch} value={id} className="zl-category">
+        <Tabs.Tab
+          key={id}
+          {...touch}
+          value={id}
+          data-testid={TESTIDS.warlordTab(id)}
+          className="zl-category"
+        >
           <span>{title}</span>
         </Tabs.Tab>
       ))}
@@ -224,7 +239,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
 }) {
   const [seat, setSeat] = useState(initialSeat);
   const visitedOverview = useRef(initialSeat === null);
-  const [category, setCategory] = useState<Category>("city");
+  const [category, setCategory] = useState(readCategory);
   const [cityIndex, setCityIndex] = useState<number | null>(null);
   const [treasureChoices, setTreasureChoices] = useState(() => new Map<number, string>());
   const [treasureLost, setTreasureLost] = useState(false);
@@ -243,7 +258,10 @@ export const WarlordsOverview = memo(function WarlordsOverview({
     positions.current.set(page, viewport().scrollTop);
     setTreasureLost(false);
     setSeat(nextSeat);
-    setCategory(nextCategory);
+    if (nextCategory !== category) {
+      localStorage.setItem(CATEGORY_KEY, nextCategory);
+      setCategory(nextCategory);
+    }
   }
 
   useLayoutEffect(() => {
@@ -336,17 +354,17 @@ export const WarlordsOverview = memo(function WarlordsOverview({
               />
             ) : (
               <>
+                <Tabs.Panel value="skill" keepMounted>
+                  {category === "skill" && (
+                    <SeatSkills key={seat} heldSkills={player.heldSkills} round={round} />
+                  )}
+                </Tabs.Panel>
                 <Tabs.Panel value="city" keepMounted>
                   {category === "city" && (
                     <CityLedger
                       rows={readOwnedCities(seatBoard, seat)}
                       onInspectCity={setCityIndex}
                     />
-                  )}
-                </Tabs.Panel>
-                <Tabs.Panel value="skill" keepMounted>
-                  {category === "skill" && (
-                    <SeatSkills key={seat} heldSkills={player.heldSkills} round={round} />
                   )}
                 </Tabs.Panel>
                 <Tabs.Panel value="treasure" keepMounted>

@@ -1266,6 +1266,13 @@ function GameScreenLive({
           locatedSeat={locatedSeat}
           onLocateSeat={locateSeat}
           onInspectSeat={responding ? undefined : openWarlords}
+          pressScope={JSON.stringify([
+            gameDialogOpen || connectionBlocked || cardDialogMotion !== null,
+            responding,
+            peeking,
+            seatTargets && decisionPoint,
+            seatTargets?.locked,
+          ])}
           targets={seatTargets}
           announcedSeats={
             announcedTargets?.kind === "seat"
