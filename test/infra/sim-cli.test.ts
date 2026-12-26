@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { armPhase, giveJinnang, grantProperty, placePlayer } from "@dafung/core/engine/planter";
@@ -43,6 +43,7 @@ function createCliGame() {
   autoSetup(engine);
   return {
     engine,
+    state,
     save: () => saveEngineAt(state, engine, config),
     run(...args: string[]) {
       const result = Bun.spawnSync(
@@ -58,6 +59,34 @@ function createCliGame() {
     [Symbol.dispose]: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
+
+test("本地 CLI 开局允许第 0 席为电脑，非法参数不覆盖原局面", () => {
+  using game = createCliGame();
+  const start = (...args: string[]) => game.run("new", "--seats", "2", ...args);
+  expect(start("--bot", "0", "--seed", "0")).toMatchObject({
+    players: [{ isBot: true }, { isBot: false }],
+  });
+  const saved = readFileSync(game.state, "utf8");
+  expect(JSON.parse(saved).config.seed).toBe(0);
+  function reject(message: string, ...args: string[]) {
+    expect(() => start(...args), args.join(" ")).toThrow(message);
+    expect(readFileSync(game.state, "utf8")).toBe(saved);
+  }
+  reject("重复旗标 --seed", "--seed", "bad", "--seed", "1");
+  reject("重复旗标 --bot", "--bot", "99", "--bot", "1");
+  reject("多余的位置参数 99", "--bot", "1", "99");
+  reject("旗标 --bot 缺值", "--bot");
+  for (const [flag, value] of [
+    ["--seed", "9007199254740992"],
+    ["--bot", "1x"],
+    ["--bot", "0,,1"],
+    ["--bot", "2"],
+    ["--target", "0"],
+    ["--starting-cash", "-1"],
+    ["--reaction-window-ms", "-1"],
+  ])
+    reject(flag, flag, value);
+});
 
 test("本地 CLI 在选技时让电脑先作答，真人按本席候选确认并继续对局", () => {
   using game = createCliGame();

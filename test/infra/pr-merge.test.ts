@@ -1,5 +1,5 @@
 // 真实 CLI + 临时 jj 仓验证单次检查与收口;远端操作在系统边界替换。
-// 每例运行多个 jj/Bun 进程,仅本能力改动时定向执行,默认池跳过。
+// CLI 用例启动多个 jj/Bun 进程，仅本能力改动时定向执行。默认池只验证专项选择。
 import { afterEach, expect, test } from "bun:test";
 import {
   cpSync,
@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { checksFor } from "../../scripts/pr-merge-checks";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const roots: string[] = [];
@@ -464,6 +465,23 @@ testMerge(
   30_000,
 );
 
+test("座位连接、座位下行和真实联机传输分别触发协议预检", () => {
+  for (const file of [
+    "packages/core/src/room/seat-connections.ts",
+    "packages/core/src/room/seat-downlink.ts",
+    "packages/core/src/room/player-submissions.ts",
+    "packages/core/src/protocol/lobby-api.ts",
+    "packages/core/src/protocol/room-creation.ts",
+    "test/online/production-server.ts",
+  ]) {
+    const checks = checksFor("base", "target", [file], () => "", true);
+    expect(
+      checks.map((check) => check.name),
+      file,
+    ).toContain("test:protocol");
+  }
+});
+
 testMerge(
   "生产协议变化会选慢例,相关测试同时修改也不重复执行",
   () => {
@@ -498,13 +516,15 @@ testMerge(
 );
 
 testMerge(
-  "反应窗截止逻辑由默认池覆盖,不额外跑无关故障慢例",
+  "响应窗截止变更追加重启恢复慢例，不跑协议故障和整局恢复",
   () => {
     const makeTest = (name: string) =>
       `import { test } from "bun:test"; import { appendFileSync } from "node:fs"; test("${name}", () => appendFileSync("tmp/checks.log", "${name}\\n"));`;
     const { root } = fixture({
       "test/online/protocol-online.test.ts": makeTest("protocol"),
       "test/online/server-cmd-error.test.ts": makeTest("command-error"),
+      "test/online/room-recovery.test.ts": makeTest("recovery"),
+      "test/online/reaction-deadline-recovery.test.ts": makeTest("deadline-recovery"),
     });
     const deadline = "packages/core/src/room/reaction-deadline.ts";
     jj(root, "edit", "codex/fixture");
@@ -516,11 +536,33 @@ testMerge(
     const checks = readFileSync(join(root, "tmp/checks.log"), "utf8").trim().split("\n");
     expect(checks).toContain("test");
     expect(checks).toContain("typecheck:scripts");
+    expect(checks).toContain("deadline-recovery");
+    expect(checks).not.toContain("recovery");
     expect(checks).not.toContain("protocol");
     expect(checks).not.toContain("command-error");
   },
   30_000,
 );
+
+test("响应窗截止的写入与恢复触发重启预检，慢例同改也只执行一次", () => {
+  const recovery = "test/online/reaction-deadline-recovery.test.ts";
+  for (const paths of [
+    ["packages/core/src/room/room.ts"],
+    ["packages/core/src/room/room-record.ts"],
+    ["packages/core/src/room/watchdogs.ts"],
+    ["packages/core/src/room/player-submissions.ts"],
+    ["apps/server/src/room-persistence.ts"],
+    ["apps/server/src/server.ts"],
+    ["packages/core/src/room/reaction-deadline.ts", recovery],
+  ]) {
+    const checks = checksFor("base", "target", paths, () => "", true);
+    const args = checks.flatMap((check) => check.command);
+    expect(
+      args.filter((arg) => arg === recovery),
+      paths.join(", "),
+    ).toHaveLength(1);
+  }
+});
 
 testMerge(
   "行为改动选专项,仅注释改动不重复运行专项",

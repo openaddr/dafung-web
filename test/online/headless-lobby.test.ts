@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { LobbyApi } from "@dafung/core/protocol/lobby-api";
+import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
 import type { WireRoomFields } from "@dafung/core/protocol/wire";
 import { version } from "../../package.json";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import type { DualClientObservation } from "./dual-client-observation";
 import { DualClientProcess } from "./dual-client-process";
-import { startProductionRoomServer } from "./headless-player-room";
+import { startProductionRoomServer } from "./production-server";
 
 const WAIT_MS = 5_000;
 let server: Awaited<ReturnType<typeof startProductionRoomServer>>;
@@ -42,7 +42,7 @@ test("房主调整指定电脑席位，来宾同步占席变化后可加入释�
     (url, init) => fetch(url, init),
     version,
   );
-  const host = await HeadlessLobby.createRoom(serverBase, { seats: 4, seed: 4 });
+  const host = await HeadlessLobby.createRoom(serverBase, { seats: 4, seed: 0, bot: "" });
   let guest: HeadlessLobby | undefined;
   try {
     const { roomId } = host.room;
@@ -71,11 +71,43 @@ test("房主调整指定电脑席位，来宾同步占席变化后可加入释�
   }
 });
 
-test("自定义目标无效时拒绝建房，不占用座位", async () => {
-  const api = new LobbyApi(() => serverBase, fetch, version);
+function postRoom(body: string) {
+  return fetch(serverBase + "/room/new", {
+    method: "POST",
+    headers: { "content-type": "application/json", [LOBBY_VERSION_HEADER]: version },
+    body,
+  });
+}
+
+test("建房参数无效时指出字段，不创建房间", async () => {
   const before = await (await fetch(serverBase + "/health")).json();
-  await expect(api.createRoom({ target: 3900.5 })).rejects.toMatchObject({ status: 400 });
+  async function reject(field: string, body: string) {
+    const response = await postRoom(body);
+    expect(response.status, body).toBe(400);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(field),
+    });
+  }
+  // 直接发数字原文。先转成 JS number 会提前舍入或下溢，掩盖非法输入。
+  await reject("seed", '{"seed":4503599627370496.5}');
+  await reject("seed", '{"seed":1e-400}');
+  await reject("seats", '{"seats":2.0000000000000001}');
+  await reject("target", '{"target":3900.0000000000001}');
+  for (const [field, values] of Object.entries({
+    seed: [1.5, "12", "12abc", null, Number.MAX_SAFE_INTEGER + 1],
+    bot: ["1x", "1.5", "1,,2", "1,", "-1", "0", "1,3", [1], null],
+    target: [3900.5],
+  })) {
+    for (const value of values) await reject(field, JSON.stringify({ seats: 3, [field]: value }));
+  }
   expect(await (await fetch(serverBase + "/health")).json()).toMatchObject({ rooms: before.rooms });
+});
+
+test("建房允许小数点和指数写法表示的安全整数", async () => {
+  const response = await postRoom('{"seats":3.0,"seed":-120E-1,"target":3.9e3}');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ ok: true, seatCount: 3 });
 });
 
 test("服务端在建房前拒绝版本缺失或不同的客户端", async () => {

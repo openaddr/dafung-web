@@ -1,5 +1,5 @@
 import { submitCapitalForSetup } from "./room-capitals";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
@@ -15,66 +15,6 @@ import { lobbyView } from "@dafung/core/room/seat-projection";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import { OnlineClient } from "../../scripts/online-client";
-
-/** 独立进程加载生产服务，使用临时端口和专用数据目录。 */
-export async function startProductionRoomServer(options?: { botStepMs: number }) {
-  const root = join(import.meta.dir, "..", "..");
-  const work = mkdtempSync(join(tmpdir(), "dafung-production-room-"));
-  const roomsDir = join(work, "rooms");
-  const extensions = join(work, "extensions");
-  mkdirSync(extensions);
-  const listening = Promise.withResolvers<number>();
-  const server = Bun.spawn(
-    [
-      process.execPath,
-      "--eval",
-      `import { engineServer } from "./apps/server/src/server";
-       process.on("disconnect", () => process.exit(0));
-       process.send(engineServer.port);`,
-    ],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        HOST: "127.0.0.1",
-        PORT: "0",
-        ROOMS_DIR: roomsDir,
-        LOGS_DIR: join(work, "logs"),
-        EXTENSIONS_DIR: extensions,
-        MAPS_DIR: join(root, "packages", "core", "maps"),
-        DECISION_TIMEOUT_MS: "0",
-        RETENTION_WINDOW_MS: "0",
-        ...(options === undefined ? {} : { E2E_BOT_STEP_MS: String(options.botStepMs) }),
-      },
-      stdout: "ignore",
-      stderr: "pipe",
-      ipc: (port: number) => listening.resolve(port),
-    },
-  );
-  const stderr = new Response(server.stderr).text();
-  const close = async () => {
-    if (server.exitCode === null) server.kill();
-    await Promise.all([server.exited, stderr]);
-    rmSync(work, { recursive: true, force: true });
-  };
-  const timeout = Promise.withResolvers<never>();
-  const timer = setTimeout(() => timeout.reject(new Error("测试服务未在 5 秒内就绪")), 5_000);
-  try {
-    const port = await Promise.race([
-      listening.promise,
-      server.exited.then(async (code) => {
-        throw new Error(`测试服务提前退出(${code})\n${await stderr}`);
-      }),
-      timeout.promise,
-    ]);
-    return { base: `http://127.0.0.1:${port}`, roomsDir, close };
-  } catch (error) {
-    await close();
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
 export async function openHeadlessTestRoom<Scenario = void>(

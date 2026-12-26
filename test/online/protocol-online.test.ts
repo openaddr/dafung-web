@@ -3,10 +3,7 @@
 import { version } from "../../package.json";
 import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { protocolTestPort } from "../../scripts/dev-ports";
+import { startProductionRoomServer } from "./production-server";
 import { FaultProxy, type FaultProxyNotice, type FaultProxyStats } from "../../scripts/fault-proxy";
 import { OnlineClient } from "../../scripts/online-client";
 import type { SnapshotMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
@@ -14,36 +11,8 @@ import type { SnapshotMsg, SubmissionResultMsg } from "@dafung/core/protocol/wir
 // 慢例池开关:describe 级 skip 连钩子一起跳(默认池不白起服务器);DAFUNG_SLOW=1 才跑,判据见文件头注。
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
 
-// spawn 端口按 workspace 名派生(#1181,单源 scripts/dev-ports.ts,基址 4281 与
-// server-cmd-error 的 4280 保持历史 1 间隔——同 workspace 两测试同跑各占一口):
-// 并行 workspace 同跑慢池不撞口;显式 env DAFUNG_PROTOCOL_PORT 最高优先可覆盖
-// (空串兜派生默认,`||` 与服务端端口参数同口径)。
-const PORT =
-  process.env.DAFUNG_PROTOCOL_PORT ||
-  String(protocolTestPort(basename(join(import.meta.dir, "..", ".."))));
-const BASE = `http://127.0.0.1:${PORT}`;
-const lobby = new LobbyApi(() => BASE, fetch, version);
-const WS_ORIGIN = `ws://127.0.0.1:${PORT}`;
-const REPO_ROOT = join(import.meta.dir, "..", "..");
-
-let proc: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
-let TMP_DIR: string;
-let serverStderr: { text: () => string };
-
-/** spawn 后轮询 /health 就绪(超时抛,附服务器 stderr 取证)。 */
-async function waitHealthy(timeoutMs = 15000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${BASE}/health`);
-      if (res.ok) return;
-    } catch {
-      /* 未起监听,继续轮询 */
-    }
-    await Bun.sleep(100);
-  }
-  throw new Error(`服务器 ${timeoutMs}ms 内未就绪;stderr:${serverStderr.text()}`);
-}
+let server: Awaited<ReturnType<typeof startProductionRoomServer>>;
+const lobby = new LobbyApi(() => server.base, fetch, version);
 
 /** 两种故障均在房主开启托管后注入，重拨时沿用开局的归座身份。 */
 async function startAutopilotRoom(proxyPort: number, seed: number) {
@@ -63,71 +32,19 @@ async function startAutopilotRoom(proxyPort: number, seed: number) {
 
 describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客户端", () => {
   beforeAll(async () => {
-    // describe 级 skip 连钩子一起跳(server-cmd-error 探针先例):进到这里=慢池已开。
-    TMP_DIR = mkdtempSync(join(tmpdir(), "dafung-1164-"));
-    // spawn 前预检端口无残孤占位(server-cmd-error 同款,#594 实锤:残孤占口 → 健康
-    // 检查打旧进程、新进程 EADDRINUSE 暴毙 → 假失败)。
-    let stale = false;
-    try {
-      stale = (await fetch(`${BASE}/health`)).ok;
-    } catch {
-      /* 连接失败 = 端口空闲,正常路径 */
-    }
-    if (stale) {
-      throw new Error(
-        `端口 ${PORT} 已有 /health 应答:疑似残孤测试服占位。` +
-          `处置:netstat -ano | grep :${PORT} 查 PID → tasklist 验名为 bun.exe → taskkill //PID <pid> //F`,
-      );
-    }
-    // spawn 用 process.execPath(当前运行时 bun 的真实可执行文件绝对路径),禁用 PATH
-    // 上的 "bun":本机实证(WinGet/nvm 双装)PATH 解析走启动器,落成两进程对——被跟踪
-    // 的 PID 一 kill 就退,真服务器进程逍遥法外,泄漏成下一轮的「残孤占口」(2026-11-07
-    // 实锤:spawn pid 退出 143 而监听口的真身另坐 PID)。execPath 单进程直起,kill 即杀。
-    proc = Bun.spawn([process.execPath, "apps/server/src/server.ts"], {
-      cwd: REPO_ROOT,
-      env: {
-        ...process.env,
-        PORT,
-        HOST: "127.0.0.1",
-        ROOMS_DIR: TMP_DIR,
-        LOGS_DIR: TMP_DIR, // 对局日志/房间落盘一并进临时目录,不污染仓库 data/
-        // 取消电脑席步进等待，托管席仍按正常节拍推进。
-        E2E_BOT_STEP_MS: "0",
-        // 看门狗全关:停摆不代打、断线不保留、决策不接管——一切停滞=测试超时响亮暴露
-        DECISION_TIMEOUT_MS: "0",
-        RETENTION_WINDOW_MS: "0",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
+    server = await startProductionRoomServer({
+      port: process.env.DAFUNG_PROTOCOL_PORT,
+      // 取消电脑席步进等待，托管席仍按正常节拍推进。
+      botStepMs: 0,
     });
-    serverStderr = captureStream(proc.stderr);
-    void captureStream(proc.stdout); // 启动横幅只作诊断,不消费断言
-    await waitHealthy();
   });
 
   afterAll(async () => {
-    // describe 级 skip 连钩子一起跳:进到这里 beforeAll 必已跑过,TMP_DIR 必已建。
-    // 进程句柄是自己 spawn 的,直接 kill(execPath 直起,单进程即杀);杀后验死——
-    // /health 不再应答才删临时目录。验死不验就删 = 泄漏服务器下一个事件写盘 ENOENT
-    // 崩溃(上一轮实测);继续应答 = 上一位测试的 server 没死干净,当场响亮暴露。
-    proc?.kill();
-    await proc?.exited;
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      const alive = await fetch(`${BASE}/health`)
-        .then((r) => r.ok)
-        .catch(() => false);
-      if (!alive) break;
-      if (Date.now() > deadline) {
-        throw new Error("服务器 kill 后 5s 仍应答 /health:进程未死干净,拒绝删除临时目录");
-      }
-      await Bun.sleep(100);
-    }
-    rmSync(TMP_DIR, { recursive: true, force: true });
+    await server?.close();
   });
 
   it("场景二 断线重连:代理硬断两侧→持 token 重连收整房摘要校准→续局不炸", async () => {
-    const proxy = FaultProxy.start({ targetOrigin: WS_ORIGIN });
+    const proxy = FaultProxy.start({ targetOrigin: server.wsOrigin });
     try {
       const { roomId, seatToken, client: a, resume } = await startAutopilotRoom(proxy.port, 2);
       await waitTurnStarted(a, 2, 45000, "推进 2 回合");
@@ -139,7 +56,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       expect(closeInfo.code).not.toBe(0); // close 事件已到达(等死不靠猜)
 
       // 服务器侧:座位离线但不炸,托管+bot 继续代打(进程存活 = /health 仍应答)
-      const health = await fetch(`${BASE}/health`);
+      const health = await fetch(`${server.base}/health`);
       expect(health.ok).toBe(true);
 
       // 原座重连的首帧为整房摘要，断线期间事件不补发。
@@ -168,7 +85,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
     // 计数持续增长正着证,不需要第二目击者。
     const notices: FaultProxyNotice[] = [];
     const proxy = FaultProxy.start({
-      targetOrigin: WS_ORIGIN,
+      targetOrigin: server.wsOrigin,
       onNotice: (n) => notices.push(n),
     });
     try {
@@ -373,27 +290,4 @@ async function waitStats(
     }
     await Bun.sleep(50);
   }
-}
-
-/** 诊断流收集(spawn 进程 stderr/stdout):截断累积,流中断(进程终止的伴随现象)
- *  记入缓冲显式回报,不静默吞。 */
-function captureStream(stream: ReadableStream<Uint8Array>): { text: () => string } {
-  const dec = new TextDecoder();
-  let buf = "";
-  let done = false;
-  void (async () => {
-    const reader = stream.getReader();
-    for (;;) {
-      try {
-        const { done: finished, value } = await reader.read();
-        if (finished) break;
-        if (buf.length < 16384) buf += dec.decode(value, { stream: true });
-      } catch (err) {
-        buf += `\n[诊断流中断(进程终止的伴随现象):${(err as Error).message}]`;
-        break;
-      }
-    }
-    done = true;
-  })();
-  return { text: () => buf + (done ? "" : "…") };
 }

@@ -1,5 +1,6 @@
 import type { SeatConfig } from "@dafung/core/engine/authority";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
+import { isSeatCount, parseDecimalInteger } from "@dafung/core/protocol/room-creation";
 import { builtinMapCatalog, loadBuiltinMapById } from "./engine-helpers";
 
 function parseSimArgs(
@@ -33,18 +34,15 @@ function parseSimArgs(
   return { positionals, flags };
 }
 
-function intValue(raw: string, label: string): number {
-  if (!/^-?\d+$/.test(raw)) throw new Error(`${label} 必须为整数，收到 ${raw}`);
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value)) throw new Error(`${label} 超出安全整数范围，收到 ${raw}`);
-  return value;
+export function parseSeatCountFlag(raw: string | undefined): number {
+  const seatCount = raw === undefined ? STANDARD_SEAT_COUNT : parseDecimalInteger(raw, "--seats");
+  if (!isSeatCount(seatCount))
+    throw new Error(`--seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，收到 ${seatCount}`);
+  return seatCount;
 }
 
 function mapAndSeats(flags: ReadonlyMap<string, string>) {
-  const seatsRaw = flags.get("--seats");
-  const seatCount = seatsRaw === undefined ? STANDARD_SEAT_COUNT : intValue(seatsRaw, "--seats");
-  if (seatCount < MIN_SEAT_COUNT || seatCount > MAX_SEAT_COUNT)
-    throw new Error(`--seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，收到 ${seatCount}`);
+  const seatCount = parseSeatCountFlag(flags.get("--seats"));
   const catalog = builtinMapCatalog();
   const requestedMap = flags.get("--map");
   const entry =
@@ -61,9 +59,10 @@ function mapAndSeats(flags: ReadonlyMap<string, string>) {
 export function parseBatchOptions(argv: readonly string[]) {
   const { positionals, flags } = parseSimArgs(argv, "--verbose", 2);
   const [countRaw, startSeedRaw] = positionals;
-  const gameCount = countRaw === undefined ? 50 : intValue(countRaw, "局数");
+  const gameCount = countRaw === undefined ? 50 : parseDecimalInteger(countRaw, "局数");
   if (gameCount <= 0) throw new Error(`局数必须为正整数，收到 ${gameCount}`);
-  const startSeed = startSeedRaw === undefined ? 1000 : intValue(startSeedRaw, "起始 seed");
+  const startSeed =
+    startSeedRaw === undefined ? 1000 : parseDecimalInteger(startSeedRaw, "起始 seed");
   const lastSeed = startSeed + (gameCount - 1);
   if (!Number.isSafeInteger(lastSeed)) throw new Error("批量种子范围超出安全整数范围");
   return { ...mapAndSeats(flags), gameCount, startSeed, lastSeed, verbose: flags.has("--verbose") };
@@ -76,6 +75,6 @@ export function parseDigestOptions(argv: readonly string[]) {
     throw new Error(
       "用法:bun scripts/sim-digest.ts <seed> [--map <id>] [--seats <人数>] [--json <path>]",
     );
-  const seed = intValue(seedRaw, "seed");
+  const seed = parseDecimalInteger(seedRaw, "seed");
   return { ...mapAndSeats(flags), seed, jsonOut: flags.get("--json") };
 }

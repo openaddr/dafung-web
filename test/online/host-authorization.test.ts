@@ -5,7 +5,7 @@ import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api"
 import { SEAT_REPLACED } from "@dafung/core/protocol/wire";
 import { version } from "../../package.json";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
-import { startProductionRoomServer } from "./headless-player-room";
+import { startProductionRoomServer } from "./production-server";
 
 test("同席归座后，旧房主端的在途请求和座位令牌不能借当前连接管理房间", async () => {
   const server = await startProductionRoomServer();

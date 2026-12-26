@@ -45,7 +45,7 @@ import { E2E_DEBUG_BRIDGE_KEY } from "../../apps/client/src/app/fx/timings";
 import { waitForGameArchive } from "../../apps/client/src/app/gameLogArchive";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
 import { useNetStore } from "../../apps/client/src/app/store/netStore";
-import { startProductionRoomServer } from "./headless-player-room";
+import { startProductionRoomServer } from "./production-server";
 
 // 下行合并拍的宏任务屏障;只等已排定的 0ms flush,不等待演出或业务窗口。
 const downlinkTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

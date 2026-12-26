@@ -1,23 +1,13 @@
 // 真实 HTTP/WS 经 wire 分发、房间校验和权威引擎，验证原座提交回执及协议错误通道。
 // 另守住权威日志与事件批、校准摘要的下行次序和重连接续。
-// spawn 前预检端口无残孤占位(#594 同主题的 bun:test 版,2026-10-19 实锤:
-// 残孤占 4280 → 健康检查打旧进程、新进程 EADDRINUSE 暴毙 → exitCode 假失败)。
-// 慢例池(测试管线提速批):真进程真 WS 整例实测 3.4s(2026-10-30)——按「单例实测 ≥3s」
-// 判据入慢例池(口径见 docs/how-to/开发与测试.md「把测试跑起来」),DAFUNG_SLOW=1 才跑
-// (bun run test:slow),默认池 skip(skip 行可见)。用 describe 级 skipIf:探针实测
-// bun:test 下 it 全跳时文件级 beforeAll 照跑(白起一次服务器),describe 级才连钩子
-// 一起跳;房间临时目录随之挪进 beforeAll(全跳时不再创建,不泄漏),清理在 afterAll 配对。
-// spawn 端口按 workspace 名派生(#1181,单源 scripts/dev-ports.ts,基址 4280 与
-// protocol-online 的 4281 保持历史 1 间隔——同 workspace 两测试同跑各占一口):
-// 并行 workspace 同跑慢池不撞口;显式 env DAFUNG_CMD_ERROR_PORT 最高优先可覆盖。
+// 仅 DAFUNG_SLOW=1 定向执行，describe 级跳过才会同时跳过启停服务的钩子。
 import { version } from "../../package.json";
 import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { startThreeSeatRoom } from "./room-capitals";
 import { describe, it, expect, afterAll, beforeAll, spyOn } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { cmdErrorTestPort } from "../../scripts/dev-ports";
+import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { startSeededRoomServer } from "./production-server";
 import { OnlineClient } from "../../scripts/online-client";
 import { FaultProxy } from "../../scripts/fault-proxy";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
@@ -32,16 +22,9 @@ import {
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 
-// 慢例池开关:describe 级 skip 连钩子一起跳(默认池不白起服务器);DAFUNG_SLOW=1 才跑,判据见文件头注。
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
-
-// 派生端口(#1181):workspace 身份 = 仓库根目录名(test/ 的上级);空串 env 兜派生
-// 默认(`||` 同 playwright.config #807 口径)。
-const PORT =
-  process.env.DAFUNG_CMD_ERROR_PORT ||
-  String(cmdErrorTestPort(basename(join(import.meta.dir, "..", ".."))));
-const BASE = `http://127.0.0.1:${PORT}`;
-const lobby = new LobbyApi(() => BASE, fetch, version);
+let server: Awaited<ReturnType<typeof startServer>>;
+const lobby = new LobbyApi(() => server.base, fetch, version);
 const skillOutOfPhase = {
   type: "useSkill",
   skillId: "huogong",
@@ -84,15 +67,7 @@ async function confirmCapital(peers: OnlineClient[], publicProgress: SnapshotMsg
   ).toMatchObject({ outcome: "accepted" });
 }
 
-let proc: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
-// 房间临时目录在 beforeAll 里创建(describe 级 skip 时钩子不跑,模块级 mkdtemp 会
-// 每轮默认池白漏一个临时目录);清理在 describe 内 afterAll 配对。
-let ROOMS_DIR: string;
-
-let live: Awaited<ReturnType<typeof recoveryFixture>>;
-let expired: Awaited<ReturnType<typeof recoveryFixture>>;
-
-async function recoveryFixture(roomsDir: string, pendingAutoPilot = false) {
+async function recoveryFixture(roomsDir: string, logsDir: string, pendingAutoPilot = false) {
   const persistence = new FileRoomPersistence(roomsDir);
   const registry = new RoomRegistry(persistence, undefined, undefined, {
     clock: { setTimeout: () => 1, clearTimeout: () => {} },
@@ -123,50 +98,34 @@ async function recoveryFixture(roomsDir: string, pendingAutoPilot = false) {
   }
   const point = seatDecisionPointOf(room, 2);
   const log = engine.log.map((line) => JSON.stringify(line));
-  const archive = join(roomsDir, `${engine.gameId}.jsonl`);
+  const archive = join(logsDir, `${engine.gameId}.jsonl`);
   return { roomId, tokens, point, log, archive };
 }
 
-async function waitHealthy(
-  server: Bun.Subprocess<"ignore", "pipe", "pipe">,
-  timeoutMs = 15000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${BASE}/health`);
-      if (res.ok) return;
-    } catch {
-      /* 未起监听,继续轮询 */
-    }
-    await Bun.sleep(100);
-  }
-  throw new Error(
-    `服务器 ${timeoutMs}ms 内未就绪;stderr:${await new Response(server.stderr).text()}`,
+function startServer() {
+  return startSeededRoomServer(
+    async ({ roomsDir, logsDir }) => {
+      const live = await recoveryFixture(roomsDir, logsDir, true);
+      writeFileSync(live.archive, live.log.slice(0, -1).join("\n") + "\n");
+      const oldTime = Date.now() - 31 * 86_400_000;
+      const age = spyOn(Date, "now").mockReturnValue(oldTime);
+      let expired: Awaited<ReturnType<typeof recoveryFixture>>;
+      try {
+        expired = await recoveryFixture(roomsDir, logsDir);
+      } finally {
+        age.mockRestore();
+      }
+      writeFileSync(expired.archive, expired.log.join("\n") + "\n");
+      const oldDate = new Date(oldTime);
+      utimesSync(expired.archive, oldDate, oldDate);
+      return { live, expired };
+    },
+    { port: process.env.DAFUNG_CMD_ERROR_PORT, logTtlDays: 30 },
   );
 }
 
-async function startServer(): Promise<void> {
-  proc = Bun.spawn([process.execPath, "apps/server/src/server.ts"], {
-    cwd: join(import.meta.dir, "..", ".."),
-    env: {
-      ...process.env,
-      PORT,
-      HOST: "127.0.0.1",
-      ROOMS_DIR,
-      LOGS_DIR: ROOMS_DIR, // 对局日志一并落临时目录,不污染仓库 data/
-      LOG_TTL_DAYS: "30",
-      DECISION_TIMEOUT_MS: "0",
-      RETENTION_WINDOW_MS: "0",
-    },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  await waitHealthy(proc);
-}
-
 function post(path: string, body: unknown): Promise<Record<string, unknown>> {
-  return fetch(`${BASE}${path}`, {
+  return fetch(`${server.base}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
     body: JSON.stringify(body),
@@ -175,40 +134,11 @@ function post(path: string, body: unknown): Promise<Record<string, unknown>> {
 
 describeSlow("server WS 命令回报与对局日志", () => {
   beforeAll(async () => {
-    ROOMS_DIR = mkdtempSync(join(tmpdir(), "dafung-428-"));
-    let stale = false;
-    try {
-      stale = (await fetch(`${BASE}/health`)).ok;
-    } catch {
-      /* 连接失败 = 端口空闲,正常路径 */
-    }
-    if (stale) {
-      throw new Error(
-        `端口 ${PORT} 已有 /health 应答:疑似残孤测试服占位(新进程将 EADDRINUSE 假失败)。` +
-          `处置:netstat -ano | grep :${PORT} 查 PID → tasklist 验名为 bun.exe → taskkill //PID <pid> //F`,
-      );
-    }
-    live = await recoveryFixture(ROOMS_DIR, true);
-    writeFileSync(live.archive, live.log.slice(0, -1).join("\n") + "\n");
-    const oldTime = Date.now() - 31 * 86_400_000;
-    const age = spyOn(Date, "now").mockReturnValue(oldTime);
-    try {
-      expired = await recoveryFixture(ROOMS_DIR);
-    } finally {
-      age.mockRestore();
-    }
-    writeFileSync(expired.archive, expired.log.join("\n") + "\n");
-    const oldDate = new Date(oldTime);
-    utimesSync(expired.archive, oldDate, oldDate);
-    await startServer();
+    server = await startServer();
   });
 
-  afterAll(() => {
-    // proc 可能未 spawn(beforeAll 残孤预检已显式抛出完整处置诊断)——此处只清理
-    // 已存在的资源;旧写法 proc.kill() 炸 TypeError 反把预检诊断埋成两团噪音,
-    // 且抛点在 rmSync 之前,每次预检失败还泄漏一个 tmp 房间目录(#632 实锤)。
-    proc?.kill();
-    rmSync(ROOMS_DIR, { recursive: true, force: true });
+  afterAll(async () => {
+    await server?.close();
   });
 
   it("省略建房人数时创建六席房间", async () => {
@@ -219,7 +149,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("显式传入非法建房人数时返回 400", async () => {
     for (const seats of [null, 2.5, "2 seats", [2]]) {
-      const response = await fetch(`${BASE}/room/new`, {
+      const response = await fetch(`${server.base}/room/new`, {
         method: "POST",
         headers: { "Content-Type": "application/json", [LOBBY_VERSION_HEADER]: version },
         body: JSON.stringify({ seats }),
@@ -324,15 +254,16 @@ describeSlow("server WS 命令回报与对局日志", () => {
       });
 
       await Bun.sleep(300); // 给潜在异步崩溃留出暴露时间
-      const health = await fetch(`${BASE}/health`);
+      const health = await fetch(`${server.base}/health`);
       expect(health.ok).toBe(true);
-      expect(proc!.exitCode).toBeNull();
+      expect(server.exitCode).toBeNull();
     } finally {
       ws.close();
     }
   });
 
   it("启动清扫保持过期日志删除，活局的已保存缺行照常补写", async () => {
+    const { live, expired } = server.fixture;
     expect(existsSync(expired.archive)).toBe(false);
     const restored = readFileSync(live.archive, "utf8").trimEnd().split("\n");
     expect(restored.slice(0, live.log.length)).toEqual(live.log);
@@ -349,7 +280,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
   });
 
   it("恢复时在原窗内接续托管，未答原座沿用授权并追加归档", async () => {
-    const persistence = new FileRoomPersistence(ROOMS_DIR);
+    const { live } = server.fixture;
+    const persistence = new FileRoomPersistence(server.roomsDir);
     const pending = () => persistence.load(live.roomId)?.snapshot?.pendingReaction;
     const end = performance.now() + 2000;
     while (pending()?.answers.length === 0 && performance.now() < end) await Bun.sleep(10);
@@ -423,14 +355,14 @@ describeSlow("server WS 命令回报与对局日志", () => {
       markDrop = resolve;
     });
     const proxy = FaultProxy.start({
-      targetOrigin: `ws://127.0.0.1:${PORT}`,
+      targetOrigin: server.wsOrigin,
       onNotice: (notice) => {
         if (notice.kind === "dropped" && notice.direction === "toClient") markDrop();
       },
     });
+    const proxyLobby = new LobbyApi(() => `http://127.0.0.1:${proxy.port}`, fetch, version);
     const connect = async (seat: number) => {
-      const port = seat === 2 ? proxy.port : PORT;
-      const api = new LobbyApi(() => `http://127.0.0.1:${port}`, fetch, version);
+      const api = seat === 2 ? proxyLobby : lobby;
       const peer = await OnlineClient.connect(api.wsUrl({ roomId, seatToken: tokens[seat] }, seat));
       peers.push(peer);
       return peer;
@@ -462,7 +394,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const remainingHand = openingHand.slice(1);
       const observerStart = observer.frames.indexOf(publicAnchor) + 1;
       const readDebug = async () => {
-        const response = await fetch(`${BASE}/room/debug?room=${roomId}`);
+        const response = await fetch(`${server.base}/room/debug?room=${roomId}`);
         expect(response.ok).toBe(true);
         return (await response.json()) as { events: unknown[] };
       };
@@ -570,10 +502,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         actor.frames.some((m) => m.type === "submissionResult" && m.submissionId === "出牌"),
       ).toBe(false);
 
-      const previousProcess = proc!;
-      previousProcess.kill();
-      await previousProcess.exited;
-      await startServer();
+      await server.restart();
       proxy.setDropEveryN("toClient", null);
       const recoveredActor = await connect(2);
       const afterRestart = await recoveredActor.waitSnapshot(null, "重启后的原座摘要", 2000);
@@ -587,7 +516,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         submissionId: "出牌",
         logOffset: resumeAnchor.log.length,
       });
-      const saved = new FileRoomPersistence(ROOMS_DIR).load(roomId)!.snapshot!;
+      const saved = new FileRoomPersistence(server.roomsDir).load(roomId)!.snapshot!;
       expect(saved.players[2].jinnangHand).toEqual(remainingHand);
       expect(saved.jinnangDiscard.filter((cardId) => cardId === "兵粮寸断")).toHaveLength(1);
     } finally {
