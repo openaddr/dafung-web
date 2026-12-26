@@ -55,7 +55,7 @@
   outline: 1px solid var(--color-gold);
 }
 
-/* 画心旁放冷却和目标，查阅时同一位置放返回。下方整行留给牌文。 */
+/* 画心旁放冷却，查阅时同一位置放返回。下方整行留给牌文。 */
 .skill-resource-reading {
   --match-card-detail-width: clamp(54px, 23cqb, 72px);
   display: grid;
@@ -88,10 +88,6 @@
 .skill-resource-reading .match-action-copy {
   white-space: pre-line;
   font-variant-numeric: tabular-nums;
-}
-
-.skill-resource-reading .match-card-action-reading > .match-scope-objects {
-  padding: 2px 0 0;
 }
 
 .skill-resource-reading .skill-card-details-copy > p {

@@ -745,6 +745,9 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
     click(cards()[11]);
     await target();
     click(el.querySelector(TESTIDS.cityTarget(player().capitalIndex))!);
+    expect(
+      el.querySelector(TESTIDS.city(player().capitalIndex))!.getAttribute("aria-description"),
+    ).toContain("0→6");
     click(q(el, TESTIDS.actionbarTarget)!);
     await waitForGameState(
       "布防归账",
@@ -1649,7 +1652,7 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
       "进入兵粮寸断目标段",
       (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
     );
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
     expect(face()?.getAttribute("data-hand-index")).toBe("2");
     expect(face()?.getAttribute("aria-label")).toBe("兵粮寸断");
     expect(confirm().textContent).toBe("确定");
@@ -1659,7 +1662,7 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     expect(face()).toBeNull();
     expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
     click(toggle());
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
     expect(face()?.getAttribute("data-hand-index")).toBe("2");
     using _wuHit = spyOn(pawn(1)!, "getBoundingClientRect").mockReturnValue(
       new DOMRect(90, 90, 40, 40),
@@ -1687,7 +1690,7 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     expect(face()).toBeNull();
     expect(toggle().getAttribute("aria-selected")).toBe("false");
     click(toggle());
-    expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
     expect(face()?.getAttribute("data-hand-index")).toBe("2");
     expect(seat(1).getAttribute("aria-pressed")).toBe("true");
     expect(seat(2).getAttribute("aria-pressed")).toBe("false");
@@ -1888,14 +1891,20 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
   const viewport = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
   click(q(el, TESTIDS.jinnangToggle)!);
   click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
+  const cardText = q(el, TESTIDS.selectedJinnangText)!;
+  const rack = q(el, TESTIDS.jinnangRack)!;
   viewport.scrollTop = 72;
   click(q(el, TESTIDS.actionbarPlay)!);
-  expect(q(el, TESTIDS.jinnangRack)).toBeNull();
+  expect(q(el, TESTIDS.jinnangRack) === rack).toBe(true);
+  expect(rack.querySelector("button")).toBeNull();
+  expect(q(el, TESTIDS.selectedJinnangText) === cardText).toBe(true);
   const unowned = engine.board.tiles.find(
     (tile) => tile.propertyId != null && engine.findOwner(tile.propertyId) == null,
   )!;
   click(el.querySelector(TESTIDS.cityTarget(unowned.index))!);
-  expect(viewport.textContent).toContain(`${unowned.name}（无主，可作目标，本城免伤）`);
+  expect(q(el, TESTIDS.selectedJinnangText) === cardText).toBe(true);
+  const described = cardText.getAttribute("aria-describedby")!;
+  expect(document.getElementById(described)!.textContent).toContain(unowned.name);
   const ownedSource = snap().players[0].capitalIndex;
   const source = el.querySelector(TESTIDS.cityTarget(ownedSource))!;
   const defenseBefore = snap().players[0].properties.map(({ defense }) => defense);
@@ -1910,7 +1919,8 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
   expect(source.hasAttribute("data-city-fire")).toBe(false);
   expect(confirm().hasAttribute("disabled")).toBe(true);
   click(el.querySelector(TESTIDS.cityTarget(city))!);
-  expect(viewport.scrollTop).toBe(0);
+  expect(viewport.scrollTop).toBe(72);
+  expect(q(el, TESTIDS.selectedJinnangText) === cardText).toBe(true);
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
   expect(confirm().hasAttribute("disabled")).toBe(false);
   viewport.scrollTop = 31;
@@ -1920,7 +1930,7 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
   expect(q(el, TESTIDS.actionbarPass)).toBeNull();
   expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
   click(q(el, TESTIDS.jinnangToggle)!);
-  expect(q(el, TESTIDS.jinnangRack) === null).toBe(true);
+  expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
   expect(viewport.scrollTop).toBe(31);
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
   expect(confirm().hasAttribute("disabled")).toBe(false);

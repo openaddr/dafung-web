@@ -128,9 +128,10 @@ export const Theme = {
     },
     nameplate: {
       ink: hex("222c35"),
-      defense: hex("2f5b78"), // 靛蓝与暖灰空槽 3.49∶1，浅色刻线与蓝段 6.38∶1
+      defense: hex("43b84b"), // 绿段与墨色空槽 5.98∶1
+      defenseLight: hex("89db6c"),
       shield: hex("f3f0e8"),
-      empty: hex("b4b4ad"),
+      empty: hex("20271e"),
       frame: hex("5c5953"),
       neutralFrame: hex("604b37"),
       neutralFill: hex("efe2c8"),

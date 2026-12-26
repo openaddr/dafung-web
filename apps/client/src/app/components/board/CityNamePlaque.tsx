@@ -107,9 +107,11 @@ export function CityNamePlaque({
             level={level}
             shieldPoints={shieldPoints}
           />
-          {state.showDefenseReadout && (
-            <CityDefenseReadout width={width} defense={defense} shieldPoints={shieldPoints} />
-          )}
+          {state.recoveryPreview !== undefined ? (
+            <CityDefenseReadout width={width} value={state.recoveryPreview} />
+          ) : state.showDefenseReadout ? (
+            <CityDefenseReadout width={width} value={defense} shieldPoints={shieldPoints} />
+          ) : null}
         </>
       )}
       <text
@@ -153,9 +155,9 @@ function CityDefensePaint({
   };
   const measure = (value: number, shield: number, grade: number) => {
     const unit = fill.width / Math.max(fullDefenseOf(grade), value + shield);
-    return { value, unit, blue: value * unit, white: shield * unit };
+    return { value, unit, defenseWidth: value * unit, shieldWidth: shield * unit };
   };
-  const { blue, white, unit } = measure(defense, shieldPoints, level);
+  const { defenseWidth, shieldWidth, unit } = measure(defense, shieldPoints, level);
   const before =
     transition &&
     measure(
@@ -169,7 +171,7 @@ function CityDefensePaint({
     (transition.kind === "upgrade" || (transition.kind === "shield" && before.unit < unit));
   const repaired =
     before && defense > before.value && transition?.kind === "mend"
-      ? { x: fill.x + before.blue, width: blue - before.blue }
+      ? { x: fill.x + before.defenseWidth, width: defenseWidth - before.defenseWidth }
       : null;
   const slide = (x: number, width: number, endWidth = width) =>
     transition &&
@@ -186,25 +188,19 @@ function CityDefensePaint({
         <clipPath id={clipId}>
           <rect {...fill} rx={2} />
         </clipPath>
-        <clipPath id={clipId + "-blue"}>
-          <rect {...fill} width={blue} style={before && slide(fill.x, before.blue)} />
+        <clipPath id={clipId + "-defense"}>
+          <rect
+            {...fill}
+            width={defenseWidth}
+            style={before && slide(fill.x, before.defenseWidth)}
+          />
         </clipPath>
       </defs>
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
-        {/* 先画盾的外沿，白段盖住内侧，蓝防盖住左沿。只在盾与空槽之间留细线。 */}
-        <rect
-          {...fill}
-          style={before && slide(fill.x + before.blue, before.white, shieldPoints * before.unit)}
-          x={fill.x + blue}
-          width={white}
-          stroke={rgba(colors.frame)}
-          strokeWidth={3}
-          paintOrder="stroke"
-          fill={rgba(colors.shield)}
-        />
-        <g clipPath={`url(#${clipId}-blue)`}>
+        <g clipPath={`url(#${clipId}-defense)`}>
           <rect {...fill} fill={rgba(colors.defense)} />
+          <rect {...fill} height={1.5} fill={rgba(colors.defenseLight)} />
           {Array.from({ length: ticks }, (_, i) => {
             const value = (i + 1) * 5;
             const x = (step: number) => fill.x + value * step - 1.5;
@@ -214,13 +210,27 @@ function CityDefensePaint({
                 x={x(unit)}
                 y={fill.y}
                 width={1.5}
-                height={fill.height * (value % 10 === 0 ? 0.61 : 0.29)}
-                fill={rgba(colors.shield)}
+                height={fill.height * (value % 10 === 0 ? 0.74 : 0.4)}
+                fill={rgba(colors.empty)}
                 style={before && slide(x(before.unit), 1.5)}
               />
             );
           })}
         </g>
+        {/* 白盾只在与绿段相接处留下暗边，盾耗尽时随宽度一同消失。 */}
+        <rect
+          {...fill}
+          style={
+            before &&
+            slide(fill.x + before.defenseWidth, before.shieldWidth, shieldPoints * before.unit)
+          }
+          x={fill.x + defenseWidth}
+          width={shieldWidth}
+          stroke={rgba(colors.empty)}
+          strokeWidth={2}
+          paintOrder="stroke"
+          fill={rgba(colors.shield)}
+        />
         {repaired && (
           <g className="fx-city-repair">
             <rect
@@ -253,16 +263,17 @@ function CityDefensePaint({
 }
 
 function CityDefenseReadout({
-  defense,
+  value,
   shieldPoints,
   width,
 }: {
-  defense: number;
-  shieldPoints: number;
+  value: number | string;
+  shieldPoints?: number;
   width: number;
 }) {
   const digits =
-    String(defense).length * 15 + (shieldPoints > 0 ? 18 + String(shieldPoints).length * 15 : 0);
+    String(value).length * 15 +
+    (shieldPoints !== undefined && shieldPoints > 0 ? 18 + String(shieldPoints).length * 15 : 0);
   return (
     <text
       y={CITY_PLAQUE.readoutY}
@@ -278,8 +289,8 @@ function CityDefenseReadout({
       strokeLinejoin="round"
       paintOrder="stroke"
     >
-      {defense}
-      {shieldPoints > 0 && (
+      {value}
+      {shieldPoints !== undefined && shieldPoints > 0 && (
         <>
           <tspan fontSize={18}>＋</tspan>
           {shieldPoints}

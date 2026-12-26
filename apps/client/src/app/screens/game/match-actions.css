@@ -65,134 +65,33 @@
 }
 
 .match-action-copy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  margin: 0;
-  color: var(--color-paper-dim);
+  padding: 2px 5px;
+  color: var(--color-gold-bright);
   font: 13px / 1.35 var(--font-wenkai);
   overflow-wrap: anywhere;
 }
 
-.match-action-copy strong {
-  color: var(--color-paper);
-}
-
-.match-card-subject,
-.match-target-summary,
-.match-scope-objects,
-.match-scope-objects > span {
-  display: flex;
-  align-items: center;
-  gap: 3px 7px;
-  flex-wrap: wrap;
-  color: var(--color-paper-dim);
-  font: 13px / 1.3 var(--font-wenkai);
-}
-
-.match-card-subject {
-  flex: none;
-  justify-content: space-between;
-  padding-inline: 5px;
-}
-
-.match-card-subject .match-scope-objects {
-  flex-basis: 100%;
-  column-gap: 5px;
-}
-
-.match-card-subject > :first-child {
-  color: var(--color-gold);
-  font: 16px / 1.15 var(--font-deco);
-}
-
-.match-target-summary {
-  color: var(--color-lacquer-gold);
-}
-
-.match-scope-objects > span {
-  gap: 3px;
-  flex-wrap: nowrap;
-}
-
-.match-scope-objects .match-actor {
-  inline-size: auto;
-  min-inline-size: 17px;
-  block-size: 18px;
-  padding-inline: 2px;
-  font-size: 13px;
-  border-radius: 2px;
-}
-
-.match-card-action-reading > .match-scope-objects {
-  padding: 2px 5px;
-}
-
-/* 横征暴敛的摘要已列明人数与每人上限，先省去附加的国号列表。 */
-@container hand-reading (height < 110px) {
-  .match-card-subject:has(.match-action-copy) .match-scope-objects {
-    display: none;
-  }
-}
-
-/* 留出两行可滚动的牌文。单一候选与摘要并排，成组对象在空间充足时另起一行。 */
+/* 选目标时只变沙盘，留给牌文的高度与选牌时一致。 */
 @container hand-reading (height < 90px) {
   .match-card-action-reading:has(> .match-card-reading) {
     padding-block: 1px;
   }
 
-  .match-card-subject,
-  .match-card-subject :is(.match-action-copy, .match-scope-objects, .match-scope-objects > span),
+  .match-action-copy,
   .match-card-action-reading > .match-card-reading {
     font-size: 12px;
     line-height: 15px;
   }
-
-  .match-card-subject > :first-child {
-    font-size: 14px;
-    line-height: 15px;
-  }
-
-  .match-card-subject .match-scope-objects:has(> :only-child) {
-    flex-basis: auto;
-  }
-
-  .match-card-subject .match-actor {
-    block-size: 15px;
-    font-size: 12px;
-  }
 }
 
 @container hand-reading (height < 70px) {
-  .match-card-subject {
-    flex-wrap: nowrap;
-    column-gap: 4px;
-    padding-inline: 0;
-  }
-
-  .match-card-subject > :first-child {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .match-card-subject .match-action-copy {
-    flex: none;
-    max-inline-size: 100%;
-  }
-
-  .match-card-subject .match-scope-objects:has(> :nth-child(2)) {
-    display: none;
-  }
-
   .match-card-action-reading > .match-card-reading {
     padding: 0;
     line-height: 14px;
   }
 }
 
-/* 不足两行时连同题名一起滚，避免说明被挤到零高。 */
+/* 余高不足两行时，牌文和使用限制一起滚动。 */
 @container hand-reading (height < 32px) {
   .match-card-action-reading:has(> .match-card-reading) {
     display: block;

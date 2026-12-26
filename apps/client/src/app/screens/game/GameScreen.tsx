@@ -66,14 +66,7 @@ import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons, type ResourceTab } from "./PileButtons";
 import { SettingsDialog } from "./SettingsDialog";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
-import {
-  ActionBar,
-  ActionReading,
-  HandReading,
-  ReactionReading,
-  JinnangTargetReading,
-  ReturnToDraft,
-} from "./ActionBar";
+import { ActionBar, ActionReading, HandReading, ReactionReading, ReturnToDraft } from "./ActionBar";
 import { CapitalPickPanel } from "./CapitalPickPanel";
 import { BroadcastStatus } from "./BroadcastLine";
 import { useBroadcastReading } from "./broadcast-reading";
@@ -933,7 +926,7 @@ function GameScreenLive({
         </CityQuickLookBack>
       );
     }
-    if (jinnangAction === null || resourceView !== "jinnang") return null;
+    if (jinnangAction === null || resourceTab !== "jinnang") return null;
     return <HandReading preview={handPreview} readCard={jinnangAction.readCard} />;
   })();
 
@@ -950,7 +943,7 @@ function GameScreenLive({
             const viewport = panelContent.current;
             if (viewport === null) throw new Error("锦囊目标段缺少右栏正文");
             resourceOffsets.current.set("jinnang", viewport.scrollTop);
-            resourceOffsets.current.delete("jinnang-target");
+            resourceOffsets.current.set("jinnang-target", viewport.scrollTop);
           }
           jinnangAction.onPlay();
         }}
@@ -959,7 +952,7 @@ function GameScreenLive({
     )
   );
 
-  const showHandRack = opening === null && !gameOver && resourceView === "jinnang";
+  const showHandRack = opening === null && !gameOver && resourceTab === "jinnang";
   const canRestoreHandFocus =
     showHandRack &&
     !resourcePanelsHidden &&
@@ -1299,6 +1292,7 @@ function GameScreenLive({
                 : selectableTiles
             }
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
+            recoveryPreview={jinnangAction?.recoveryPreview}
             cityPickedTileIndex={
               cityTargeting && !peeking
                 ? (targets.selected[0] ?? null)
@@ -1646,13 +1640,6 @@ function GameScreenLive({
               </Tabs.Panel>
             )}
             <Tabs.Panel value="jinnang">
-              {jinnangAction?.targetCard !== undefined && (
-                <JinnangTargetReading
-                  {...jinnangAction.targetCard}
-                  detail={jinnangAction.detail}
-                  scope={jinnangAction.scope}
-                />
-              )}
               {showHandRack && (
                 <HandZone inert={peeking}>
                   <HandRack

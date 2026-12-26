@@ -64,6 +64,7 @@ const CityReadout = memo(function CityReadout({
           isCityTarget: state.isCityTarget,
           firePreview: state.firePreview,
           showDefenseReadout: state.showDefenseReadout,
+          recoveryPreview: state.recoveryPreview,
         };
   return (
     <>

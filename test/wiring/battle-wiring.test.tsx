@@ -435,7 +435,9 @@ it("八席火攻确认即亮来源，护盾全挡仍交代未扣防与零实收"
   click(q(el, TESTIDS.actionbarPlay)!);
   click(el.querySelector(TESTIDS.city(index))!);
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
-  expect(panel.textContent).toContain("防御 18 · 护盾 12");
+  const target = el.querySelector(TESTIDS.cityTargetPicked(index))!;
+  expect(target.hasAttribute("data-city-readout")).toBe(true);
+  expect(target.getAttribute("aria-description")).toMatch(/防御 18／\d+，护盾 12/);
   await act(async () =>
     controller.play({ type: "useSkill", skillId: "huogong", targets: [index] }),
   );
