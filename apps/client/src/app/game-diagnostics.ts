@@ -12,24 +12,17 @@ import {
   type GameDiagnosticTimelineState,
 } from "./game-diagnostic-timeline";
 import { archiveGameCapture } from "./gameLogArchive";
-import { useGameStore, type GameSnapshot } from "./store/gameStore";
+import { useGameStore } from "./store/gameStore";
 import { useNetStore } from "./store/netStore";
 import type { HintState } from "./store/hint";
 
 const MAX_ERRORS = 20;
 const MAX_ERROR_LENGTH = 256;
 
-type ReadDecisions = (
-  snapshot: GameSnapshot,
-  seat: number,
-  interactive: boolean,
-) => GameDiagnosticDecisions;
-
 interface DiagnosticScope {
   controller: GameController;
   identity: GameArchiveIdentity;
   roomId: string;
-  readDecisions: ReadDecisions;
 }
 
 interface DiagnosticScene {
@@ -87,12 +80,23 @@ export function recordGameDiagnosticError(
   }
 }
 
-function readScene({
-  controller,
-  identity,
-  roomId,
-  readDecisions,
-}: DiagnosticScope): DiagnosticScene | null {
+function reactionDiagnostics(
+  choices: GameController["seatView"]["reaction"],
+): GameDiagnosticDecisions["reaction"] {
+  if (choices === null) return null;
+  const { kind, asked, answered, muted, playable } = choices;
+  const canDecline = choices.canRespond && !muted;
+  return {
+    kind,
+    asked,
+    answered,
+    muted,
+    canDecline,
+    playable: canDecline ? playable.map(({ cardId }) => cardId) : [],
+  };
+}
+
+function readScene({ controller, identity, roomId }: DiagnosticScope): DiagnosticScene | null {
   const { snapshot, interactive, selfPresenting, reactionDeadlineAt } = useGameStore.getState();
   const net = useNetStore.getState();
   if (
@@ -118,7 +122,11 @@ function readScene({
   const choices = ownsDecision
     ? snapshot.choices.map(({ id, available }) => ({ id, available }))
     : [];
-  const decisions = readDecisions(snapshot, interaction.seat, interactive);
+  const { capital, reaction } = controller.seatView;
+  const decisions = {
+    capitalChoices: capital?.options.map((option) => option.tileIndex) ?? null,
+    reaction: reactionDiagnostics(reaction),
+  };
   const connection =
     roomId === ""
       ? null
@@ -261,7 +269,6 @@ export function mountGameDiagnostics(
   controller: GameController,
   gameId: string,
   appVersion: string,
-  readDecisions: ReadDecisions,
   controls: GameDiagnosticControls,
 ): () => void {
   const net = useNetStore.getState();
@@ -270,7 +277,7 @@ export function mountGameDiagnostics(
     roomId === ""
       ? { gameId, mode: "solo", mapId: controller.mapId }
       : { gameId, mode: "online", mapId: net.mapId };
-  const scope = { controller, identity, roomId, readDecisions };
+  const scope = { controller, identity, roomId };
   const scene = readScene(scope);
   // 联机换局时，React 可能提交已被新局替换的屏幕。
   if (scene === null) return () => {};
@@ -362,7 +369,6 @@ export function mountGameDiagnostics(
     };
   }
   const session = active;
-  session.readDecisions = readDecisions;
   session.mounted = true;
   session.scene = scene;
   session.timeline.observe({ ...scene.state, controls });

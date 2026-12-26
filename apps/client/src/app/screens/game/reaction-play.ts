@@ -12,7 +12,6 @@ import type {
   SeatIntentResult,
   SeatInteractionView,
 } from "@dafung/core/protocol/seat-interaction";
-import type { GameDiagnosticDecisions } from "@app/game-diagnostic-record";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
@@ -115,23 +114,6 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: Mar
     ...announcement,
     // 先读本环拆谁与可能的结果，再列原计影响的城池或席位。
     range: `${relation}\n${range}`,
-  };
-}
-
-export function reactionDiagnostics(
-  choices: SeatInteractionView<GameSnapshot>["reaction"],
-  canAct: boolean,
-): GameDiagnosticDecisions["reaction"] {
-  if (choices === null) return null;
-  const { kind, asked, answered, muted, playable } = choices;
-  const canDecline = asked && !answered && !muted && canAct;
-  return {
-    kind,
-    asked,
-    answered,
-    muted,
-    canDecline,
-    playable: canDecline ? playable.map(({ cardId }) => cardId) : [],
   };
 }
 

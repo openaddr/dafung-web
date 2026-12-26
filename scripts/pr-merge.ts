@@ -9,20 +9,22 @@ import { cleanupMerged } from "./pr-merge-cleanup";
 import { checksFor } from "./pr-merge-checks";
 import { runPrChecks } from "./pr-merge-receipts";
 
-function jjOutput(...args: string[]): string {
-  const proc = Bun.spawnSync(["jj", ...args], { stdout: "pipe", stderr: "pipe" });
+const repoFlag = ["-R", "openaddr/dafung-web"];
+
+function rawOutput(tool: "jj" | "gh", args: string[]): string {
+  const command = tool === "gh" ? [tool, ...repoFlag, ...args] : [tool, ...args];
+  const proc = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
+  const decoder = new TextDecoder();
   if (proc.exitCode !== 0) {
-    console.error(
-      `[pr-merge] jj ${args.join(" ")} 失败:${new TextDecoder().decode(proc.stderr).trim()}`,
-    );
+    const error = decoder.decode(proc.stderr).trim();
+    console.error(`[pr-merge] ${tool} ${args.join(" ")} 失败:${error}`);
     process.exit(1);
   }
-  return new TextDecoder().decode(proc.stdout);
+  return decoder.decode(proc.stdout);
 }
 
-function jj(...args: string[]): string {
-  return jjOutput(...args).trim();
-}
+const jj = (...args: string[]) => rawOutput("jj", args).trim();
+const gh = (...args: string[]) => rawOutput("gh", args).trim();
 
 function changedPaths(output: string): string[] {
   return output
@@ -42,19 +44,6 @@ function comparePaths(actual: string[], declared: string[]) {
 }
 
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-const repoFlag = ["-R", "openaddr/dafung-web"];
-
-function gh(...args: string[]): string {
-  const proc = Bun.spawnSync(["gh", ...repoFlag, ...args], { stdout: "pipe", stderr: "pipe" });
-  if (proc.exitCode !== 0) {
-    console.error(
-      `[pr-merge] gh ${args.join(" ")} 失败:${new TextDecoder().decode(proc.stderr).trim()}`,
-    );
-    process.exit(1);
-  }
-  return new TextDecoder().decode(proc.stdout).trim();
-}
 
 const usage =
   "用法: bun scripts/pr-merge.ts <书签名> [--title 标题] [--body-file 路径] [--preflight | --create-only | --release] --expect 路径 [--expect 路径 ...]";
@@ -338,7 +327,7 @@ if (!prNumber) {
   };
   assertUnchanged();
   try {
-    const checks = checksFor(base, target, paths, jjOutput, preflight);
+    const checks = checksFor(base, target, paths, (...args) => rawOutput("jj", args), preflight);
     console.log("[pr-merge] 检查：" + checks.map(({ name }) => name).join(", "));
     runPrChecks(checks, base, target, jj("git", "root"), assertUnchanged);
   } catch (error) {

@@ -61,6 +61,16 @@ export function ensureHappyDom(): void {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 }
 
+/** happy-dom 不排版，对局接线用标准横屏尺寸同步棋盘宿主矩阵。 */
+export function ensureGameDom(): void {
+  ensureHappyDom();
+  const { width, height } = MOBILE_VIEWPORTS.standard;
+  Object.defineProperties(SVGSVGElement.prototype, {
+    clientWidth: { get: () => width, configurable: true },
+    clientHeight: { get: () => height, configurable: true },
+  });
+}
+
 /** 还原全局(在 afterAll 调):window 关闭、document 等还原缺席,后续测试文件
  *  回到 bun 原生无 DOM 形态。 */
 export async function releaseHappyDom(): Promise<void> {

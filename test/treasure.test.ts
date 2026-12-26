@@ -17,13 +17,7 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import { makeEngine, finishSetup } from "./guanzhong-opening";
-
-/** 放行出牌阶段(开局发牌后入相位;endTurn 后下家停在 AwaitingJinnang,已 Roll 时零操作)。 */
-function passJinnang(e: GameEngine): GameEngine {
-  while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
-}
+import { makeEngine, finishSetup, passJinnang } from "./guanzhong-opening";
 
 const TID = "test-treasure";
 const TLEVEL = 1; // 指导价 100,交易不会触发破产

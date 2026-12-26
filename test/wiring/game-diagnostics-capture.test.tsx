@@ -10,8 +10,7 @@ import {
   type AudioPlaybackEvent,
 } from "@app/fx/audio";
 import { loadArchivedGame } from "@app/gameLogArchive";
-import type { WebSocketLike } from "@app/net/reconnecting-socket";
-import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
+import { BoundarySocket } from "./boundary-socket";
 import { TESTIDS } from "@app/screens/game/testids";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
@@ -26,17 +25,12 @@ import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { assembleGameLogDelta, projectSeatSummary } from "@dafung/core/room/seat-projection";
-import {
-  encodeDownlink,
-  type InboundMsg,
-  type ReactionTiming,
-  type ServerMsg,
-} from "@dafung/core/protocol/wire";
+import { encodeDownlink, type ReactionTiming, type ServerMsg } from "@dafung/core/protocol/wire";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
-import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 
 const MAP = loadMap(rawGuanzhongData);
 const ROOM = {
@@ -66,49 +60,8 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let controlledClock: ReturnType<typeof installControlledClock> | null = null;
 
-class BoundarySocket implements WebSocketLike {
-  readonly connectionToken = crypto.randomUUID();
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  sent: string | null = null;
-
-  send(frame: string): void {
-    this.sent = frame;
-  }
-
-  close(): void {
-    this.readyState = 3;
-  }
-
-  open(): void {
-    this.readyState = 1;
-    this.onopen!();
-    this.onmessage!({ data: connectionAuthorizationMsg(this.connectionToken) });
-  }
-
-  disconnect(): void {
-    this.readyState = 3;
-    this.onclose!();
-  }
-
-  receive(message: ServerMsg): void {
-    this.onmessage!({ data: encodeDownlink(message) });
-  }
-}
-
 beforeAll(async () => {
-  ensureHappyDom();
-  Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
-    get: () => 844,
-    configurable: true,
-  });
-  Object.defineProperty(SVGSVGElement.prototype, "clientHeight", {
-    get: () => 390,
-    configurable: true,
-  });
+  ensureGameDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   originalFetch = globalThis.fetch;
@@ -636,8 +589,8 @@ it("未决提交遇到连接错误，导出的诊断隐去当前授权及迟到�
   act(() => {
     controller.dispatchIntent({ type: "selectCapital", tileIndex: authority.offeredCapitals[0] });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
-    const frame = JSON.parse(socket.sent!) as InboundMsg;
-    if (frame.type !== "submit") throw new Error("选都缺少座位提交");
+    const frame = socket.sent.at(-1);
+    if (frame === undefined || frame.type !== "submit") throw new Error("选都缺少座位提交");
     socket.receive({
       type: "error",
       requestId: frame.requestId,
@@ -759,9 +712,8 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
       optionId: skillOptionId("huogong"),
     });
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
-    if (socket.sent === null) throw new Error("主动技未发送");
-    const frame = JSON.parse(socket.sent) as InboundMsg;
-    if (frame.type !== "submit") throw new Error("主动技缺少座位提交");
+    const frame = socket.sent.at(-1);
+    if (frame === undefined || frame.type !== "submit") throw new Error("主动技缺少座位提交");
     socket.receive({
       type: "submissionResult",
       requestId: frame.requestId,

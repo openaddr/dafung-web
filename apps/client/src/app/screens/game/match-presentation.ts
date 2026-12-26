@@ -26,21 +26,12 @@ export function useVictoryPrelude(snapshot: GameSnapshot) {
   return { victoryPrelude, duelPrelude, winnerPending, gameOver };
 }
 
-export function useBoardMotion() {
-  // 行军接管的棋子:fxStore.marching → BoardView.skipTokenIds,
-  // 行军期间 React 声明式定位让位给 useMarch 的逐段命令式动画。
-  const marching = useFxStore((s) => s.marching);
-  const exploration = useFxStore((s) => s.treasureExploration);
-  return { marching, exploration };
-}
-
 /** 只在打开查阅或让出操作权的那一拍收束演出。减动时持续对齐新收到的事件。 */
 export function useMatchPresentation(
   controller: GameController,
   seatView: SeatInteractionView<GameSnapshot>,
   board: Board,
   { players, playback }: Pick<ReturnType<typeof useMatchSeats>, "players" | "playback">,
-  { marching, exploration }: ReturnType<typeof useBoardMotion>,
   {
     gameDialogOpen,
     duelPrelude,
@@ -57,6 +48,10 @@ export function useMatchPresentation(
 ) {
   const { snapshot, decisionPoint, autopilotOn, seat: selfSeat } = seatView;
   const liveWindow = snapshot.pendingReaction?.view;
+  // 行军接管的棋子:fxStore.marching → BoardView.skipTokenIds,
+  // 行军期间 React 声明式定位让位给 useMarch 的逐段命令式动画。
+  const marching = useFxStore((s) => s.marching);
+  const exploration = useFxStore((s) => s.treasureExploration);
   const playedCards = useFxStore((s) => s.publicCards);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
   const { pending: pendingStrikes, frame: strikeFrame } = playback;
@@ -130,6 +125,8 @@ export function useMatchPresentation(
       ? publicTable.tileIndex
       : undefined;
   return {
+    marching,
+    exploration,
     publicTable,
     publicFrame,
     cardDialogMotion,

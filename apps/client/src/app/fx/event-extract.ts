@@ -14,7 +14,7 @@ import {
   type CashCursors,
   type BatchState,
 } from "./cash-extract";
-import { treasureExplorationOf, treasureTransfers } from "./treasure-receipts";
+import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
 import {
   collectCitySettlement,
   createCitySettlementCursor,
@@ -25,6 +25,7 @@ import {
   addReward,
   cardAimOf,
   type CardAim,
+  type PendingPayment,
   type StrikeResult,
   cityImprovement,
   cityStatusChange,
@@ -48,7 +49,6 @@ import type {
   PropertyChangedEvent,
   SealEvent,
   SealSound,
-  SellerCash,
 } from "./presentation";
 
 export { anchorMarches } from "./march-extract";
@@ -57,6 +57,7 @@ export { anchorMarches } from "./march-extract";
 interface ExtractCursors extends MarchCursors, CashCursors {
   /** 本批各条权威事件对应的首个表现事件位置，供公开播报按原顺序交接。 */
   cueStarts: number[];
+  trades: TreasureTrades;
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
   strike: CityStrike | null;
@@ -67,6 +68,7 @@ interface ExtractCursors extends MarchCursors, CashCursors {
 export function createExtractCursors(): ExtractCursors {
   return {
     cueStarts: [],
+    trades: new Map(),
     lastTurnStart: 0,
     strike: null,
     jinnang: null,
@@ -159,12 +161,13 @@ export function extractBatchEvents(
   cursors = createExtractCursors(),
   previousInspection: MarchInspection | null = null,
   previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
-  pendingSellers: readonly SellerCash[] = [],
+  pendingPayments: readonly PendingPayment[] = [],
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
   cursors.cueStarts = [];
   cursors.lastTurnStart = 0;
   const transfers = treasureTransfers(events);
+  cursors.trades = transfers.trades;
   const march = createMarchExtractor(
     state,
     events,
@@ -174,7 +177,7 @@ export function extractBatchEvents(
     previousInspection,
   );
   const { tokens, tokenAnchor } = march;
-  const cash = createCashExtractor(state, events, cursors, march, pendingSellers);
+  const cash = createCashExtractor(state, events, cursors, march, pendingPayments);
   const board = state.board;
   const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
   let duelShown =
@@ -182,6 +185,7 @@ export function extractBatchEvents(
   let hasSettlementInBatch = false;
   let gainSeal: SealEvent | undefined;
   let fireSource: CityStrike["fireSource"];
+  let burningTurn: number | undefined;
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
   const appendCity = (key: string, result: StrikeResult & { loss: StrikeLoss }) => {
     const first = groups.get(key);
@@ -441,7 +445,7 @@ export function extractBatchEvents(
         break;
       }
       case "treasureTraded": {
-        const treasure = transfers.treasureFor(ev);
+        const treasure = transfers.trades.get(ev)!;
         const payment = cash.trade(ev, i, treasure);
         recordTreasureTrade(cursors.citySettlement, ev, treasure);
         events_.push(payment);
@@ -468,12 +472,16 @@ export function extractBatchEvents(
         break;
       }
       case "propertyBurningTicked": {
-        if (ev.actualDamage > 0) {
-          const first = groups.get(`burning/${ev.turn}`);
-          events_.splice(first ? events_.indexOf(first) : events_.length, 0, {
+        // 首城一次排入本回合的火焰，后续战果与收支的播报起点不再挪动。
+        if (burningTurn === ev.turn) break;
+        burningTurn = ev.turn;
+        for (let j = i; j < events.length && events[j].turn === ev.turn; j++) {
+          const tick = events[j];
+          if (tick.kind !== "propertyBurningTicked" || tick.actualDamage === 0) continue;
+          events_.push({
             kind: "cityBurned",
-            tileIndex: tileOfProperty(state, ev.propertyId),
-            actualDamage: ev.actualDamage,
+            tileIndex: tileOfProperty(state, tick.propertyId),
+            actualDamage: tick.actualDamage,
           });
         }
         break;

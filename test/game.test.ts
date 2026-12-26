@@ -12,15 +12,11 @@ import {
   pinDice,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
-/** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
- *  pass 不掷骰,骰流与断言不受扰。 */
-function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
-  e: T,
-): T {
-  while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
-}
+import {
+  makeEngine,
+  finishSetupWithoutJinnang as finishSetup,
+  passJinnang,
+} from "./guanzhong-opening";
 
 describe("开局三段式", () => {
   it("六席在分配国号后按种子随机排列一次", () => {

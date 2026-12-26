@@ -28,12 +28,8 @@ interface SeatTargetState {
   available: boolean;
   selected: boolean;
   reason?: string;
-}
-
-interface SeatTargetSlot extends SeatTargetState {
-  locked?: boolean;
+  locked: boolean;
   onPick: (seat: number) => void;
-  onUnavailable: (seat: number, reason: string) => void;
 }
 
 interface SeatCellProps {
@@ -47,7 +43,7 @@ interface SeatCellProps {
   located: boolean;
   reactionTarget: boolean;
   pressScope: string;
-  target?: SeatTargetSlot;
+  target?: SeatTargetState;
   onLocateSeat?: (seat: number) => void;
   onInspectSeat?: (seat: number) => void;
 }
@@ -78,8 +74,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.target?.selected === b.target?.selected &&
     a.target?.reason === b.target?.reason &&
     a.target?.locked === b.target?.locked &&
-    a.target?.onPick === b.target?.onPick &&
-    a.target?.onUnavailable === b.target?.onUnavailable
+    a.target?.onPick === b.target?.onPick
   );
 }
 
@@ -363,10 +358,7 @@ const SeatCell = memo(function SeatCell({
               : `查看 ${seatLabel} · ${target.reason}，${assets}`
           }
           aria-description={description || undefined}
-          onClick={() => {
-            if (target.available) target.onPick(seat);
-            else target.onUnavailable(seat, target.reason!);
-          }}
+          onClick={() => target.onPick(seat)}
         />
       )}
     </li>
@@ -386,12 +378,7 @@ interface SeatRailProps {
   announcedSeats?: readonly number[];
   onLocateSeat: (seat: number) => void;
   onInspectSeat?: (seat: number) => void;
-  targets?: {
-    bySeat: Map<number, SeatTargetState>;
-    locked?: boolean;
-    onPick: (seat: number) => void;
-    onUnavailable: (seat: number, reason: string) => void;
-  };
+  targets?: readonly SeatTargetState[];
 }
 
 export function SeatRail({
@@ -415,17 +402,7 @@ export function SeatRail({
   const hosted = (seat: number): boolean =>
     seat === selfSeat ? selfHosted : netSeats != null ? netSeats[seat].autoPilot : false;
 
-  const targetSlot = (seat: number): SeatTargetSlot | undefined => {
-    if (targets == null) return undefined;
-    const t = targets.bySeat.get(seat);
-    if (t == null) throw new Error(`选席时缺少席位 ${seat} 的状态`);
-    return {
-      ...t,
-      locked: targets.locked,
-      onPick: targets.onPick,
-      onUnavailable: targets.onUnavailable,
-    };
-  };
+  if (targets && targets.length !== warlords.length) throw new Error("选席状态与席位数不符");
 
   const wing = useRef<HTMLElement>(null);
   const rail = useRef<HTMLOListElement>(null);
@@ -523,7 +500,7 @@ export function SeatRail({
             hosted={hosted(seat)}
             located={locatedSeat === seat}
             reactionTarget={announcedSeats?.includes(seat) === true}
-            target={targetSlot(seat)}
+            target={targets?.[seat]}
             onLocateSeat={targets == null ? onLocateSeat : undefined}
             onInspectSeat={onInspectSeat}
           />

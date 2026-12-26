@@ -40,10 +40,16 @@ export function finishSetup(game: GameEngine): void {
   autoSetup(game);
 }
 
+/** 只让过出牌阶段，保留轮首选技和掷骰给用例自行推进。 */
+export function passJinnang(game: GameEngine): GameEngine {
+  while (game.turnPhase === "AwaitingJinnang") game.resolveJinnang(null);
+  return game;
+}
+
 export function finishSetupWithoutJinnang(game: GameEngine): void {
   finishSetup(game);
   game.players.forEach((_, seat) => giveJinnang(game, seat, []));
-  if (game.turnPhase === "AwaitingJinnang") game.resolveJinnang(null);
+  passJinnang(game);
 }
 
 export function prepareEmptyHands(seed = 42, seats?: SeatConfig[]) {
@@ -55,8 +61,7 @@ export function prepareEmptyHands(seed = 42, seats?: SeatConfig[]) {
 export function prepareBotGame(seed?: number, seats?: SeatConfig[]) {
   const game = makeBotGame(seed, seats);
   finishSetup(game);
-  if (game.turnPhase === "AwaitingJinnang") game.resolveJinnang(null);
-  return game;
+  return passJinnang(game);
 }
 
 export function makeThreeSeatGame(names: [string, string, string] = ["A", "B", "C"]) {

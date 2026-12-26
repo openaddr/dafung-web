@@ -7,7 +7,6 @@ import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction
 import { VERSION } from "../../../version";
 import type { useJinnangPlay } from "./jinnang-play";
 import type { useReactionResponse } from "./reaction-response";
-import { reactionDiagnostics } from "./reaction-play";
 
 function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";
@@ -40,14 +39,6 @@ export function useMatchDiagnostics(
     target,
   }: MatchControls,
 ) {
-  const readDiagnosticDecisions = useCallback(
-    (_state: GameSnapshot, _seat: number, canAct: boolean) => ({
-      capitalChoices:
-        controller.seatView.capital?.options.map((option) => option.tileIndex) ?? null,
-      reaction: reactionDiagnostics(controller.seatView.reaction, canAct),
-    }),
-    [controller],
-  );
   const diagnosticCapital = diagnosticControl(
     !preparing && !peeking && capitalOffered,
     capitalAvailable,
@@ -69,7 +60,7 @@ export function useMatchDiagnostics(
   const diagnosticTarget = preparing || peeking ? null : target;
   useLayoutEffect(
     () =>
-      mountGameDiagnostics(controller, snapshot.gameId, VERSION, readDiagnosticDecisions, {
+      mountGameDiagnostics(controller, snapshot.gameId, VERSION, {
         capital: diagnosticCapital,
         jinnang: diagnosticJinnang,
         reaction: diagnosticReaction,
@@ -81,7 +72,6 @@ export function useMatchDiagnostics(
     [
       controller,
       snapshot.gameId,
-      readDiagnosticDecisions,
       diagnosticCapital,
       diagnosticJinnang,
       diagnosticReaction,

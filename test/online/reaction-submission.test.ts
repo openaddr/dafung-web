@@ -9,22 +9,25 @@ import {
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
   submissionMsg,
-  type EventBatchMsg,
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom, eventFrame, isReceipt } from "./headless-player-room";
 
-const openRooms: Awaited<ReturnType<typeof openHeadlessTestRoom>>[] = [];
+const openRooms: TestRoom[] = [];
 afterEach(async () => {
   for (const room of openRooms.splice(0)) await room.close();
 });
 
-function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
-  return (message: ServerMsg): message is EventBatchMsg =>
-    message.type === "events" && message.events.some((event) => event.kind === kind);
+async function connectThreeSeats(room: TestRoom) {
+  const shu = new HeadlessPlayer(room.id, 0);
+  const wu = new HeadlessPlayer(room.id, 1);
+  const wei = new HeadlessPlayer(room.id, 2);
+  const weiWire = await room.connect(wei);
+  await Promise.all([shu, wu].map(room.connect));
+  return { shu, wu, wei, weiWire };
 }
 
 const answered = eventFrame("reactionAnswered");
@@ -44,15 +47,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
     giveJinnang(game, 2, twoCounters);
   });
   openRooms.push(room);
-  const shu = new HeadlessPlayer(room.id, 0);
-  const wu = new HeadlessPlayer(room.id, 1);
-  const wei = new HeadlessPlayer(room.id, 2);
-  const weiWire = await room.socket(2);
-  await Promise.all([
-    shu.connect(await room.socket(0)),
-    wu.connect(await room.socket(1)),
-    wei.connect(weiWire),
-  ]);
+  const { shu, wu, wei, weiWire } = await connectThreeSeats(room);
 
   await playLevy(shu, wu, wei);
   expect(shu.view.reaction).toMatchObject({ playable: [], canRespond: false });
@@ -123,7 +118,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(twoCounters);
 
   await room.advance(125);
-  await wu.connect(await room.socket(1));
+  await room.connect(wu);
   expect(wu.view.reaction?.deadlineAt).toBe(rootDeadline);
   expect(wu.view.snapshot.pendingReaction?.answers).toEqual([]);
   expect(JSON.stringify(wu.view.snapshot.log)).not.toMatch(
@@ -199,7 +194,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
       ),
     ),
   );
-  await wei.connect(await room.socket(2));
+  await room.connect(wei);
   const [shuRulings, wuRulings, weiRulings] = [shu, wu, wei].map((peer) =>
     peer.queries.warReport.filter(({ brief }) => brief.includes("恢复生效")),
   );
@@ -252,7 +247,7 @@ it.each([
   const shu = new HeadlessPlayer(room.id, 0);
   const wu = new HeadlessPlayer(room.id, 1);
   const peers = [shu, wu];
-  await Promise.all(peers.map(async (peer) => peer.connect(await room.socket(peer.seat))));
+  await Promise.all(peers.map(room.connect));
   const holdings = (peer: HeadlessPlayer) =>
     [source, middle, own].map(({ propertyId: id }) => {
       const holding = peer.view.snapshot.players
@@ -281,7 +276,7 @@ it.each([
   );
   expect(shu.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });
   const wei = new HeadlessPlayer(room.id, 2);
-  await wei.connect(await room.socket(2));
+  await room.connect(wei);
   peers.push(wei);
   expect(wei.view.snapshot.pendingJinnang).toBeNull();
   expect(wei.view.snapshot.pendingReaction).toBeNull();
@@ -311,7 +306,7 @@ it.each([
       userSeat: 1,
       counter: { rootCardId: "火烧连营", rootUserSeat: 0, negatesRoot: true },
     });
-    await wei.connect(await room.socket(2));
+    await room.connect(wei);
     for (const peer of peers)
       expect(peer.view.snapshot.pendingReaction?.view).toMatchObject({
         targets,
@@ -376,7 +371,7 @@ it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   openRooms.push(room);
   const shu = new HeadlessPlayer(room.id, 0);
   const wu = new HeadlessPlayer(room.id, 1);
-  await Promise.all([shu, wu].map(async (peer) => peer.connect(await room.socket(peer.seat))));
+  await Promise.all([shu, wu].map(room.connect));
 
   expect(shu.act({ type: "pass" })).toEqual({ status: "submitted" });
   await shu.readUntil(eventFrame("jinnangPhaseResumed"), "蜀结束出牌");
@@ -411,21 +406,12 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
     pinDice(game, "march", [1]);
   });
   openRooms.push(room);
-  const shu = new HeadlessPlayer(room.id, 0);
-  const wu = new HeadlessPlayer(room.id, 1);
-  const wei = new HeadlessPlayer(room.id, 2);
-  const weiWire = await room.socket(2);
-  await Promise.all([
-    shu.connect(await room.socket(0)),
-    wu.connect(await room.socket(1)),
-    wei.connect(weiWire),
-  ]);
-  const receipt = (message: ServerMsg) => message.type === "submissionResult";
+  const { shu, wu, wei, weiWire } = await connectThreeSeats(room);
 
   await playLevy(shu, wu, wei);
   expect(wei.act({ type: "muteReactions" })).toEqual({ status: "submitted" });
   const firstReceipt = await weiWire.waitFor<SubmissionResultMsg>(
-    receipt,
+    isReceipt,
     "首窗普通不出回执",
     5000,
   );
@@ -439,7 +425,7 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
 
   await playLevy(shu, wu, wei);
   const secondReceipt = await weiWire.waitFor<SubmissionResultMsg>(
-    receipt,
+    isReceipt,
     "后续窗普通不出回执",
     5000,
   );
@@ -453,7 +439,7 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
   await Promise.all([shu, wei].map((peer) => peer.readUntil(answered, "两席应答结束，蜀起摇")));
   expect(firstReceipt).toMatchObject({ outcome: "accepted" });
   expect(secondReceipt).toMatchObject({ outcome: "accepted" });
-  expect(weiWire.frames.filter(receipt)).toEqual([firstReceipt, secondReceipt]);
+  expect(weiWire.frames.filter(isReceipt)).toEqual([firstReceipt, secondReceipt]);
   await room.advance(AUTO_ROLL_DELAY_MS);
   await shu.readUntil(eventFrame("marchArrived"), "蜀行军到达街亭");
   expect(shu.act({ type: "chooseLand", command: "endDecision" })).toEqual({ status: "submitted" });
@@ -465,7 +451,7 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
     const first = peer.view.roundSkillDraft!.candidates[0];
     peer.act({ type: "selectRoundSkill", skillId: first.id });
     peer.act({ type: "confirm" });
-    expect(await peer.readUntil(receipt, "轮首选技")).toMatchObject({ outcome: "accepted" });
+    expect(await peer.readUntil(isReceipt, "轮首选技")).toMatchObject({ outcome: "accepted" });
   }
   await wu.readUntil(eventFrame("turnStarted"), "轮到吴行动");
 

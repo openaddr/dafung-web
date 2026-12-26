@@ -8,7 +8,7 @@ import { ReactionReading } from "./ActionBar";
 import type { useGameDialogPeek } from "./dialog-peek";
 import { HandRack, JinnangDetailSheet } from "./HandRack";
 import type { useMatchSeats } from "./match-seats";
-import { ReactionAnnouncement, ReactionBanner } from "./ReactionBanner";
+import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./ReactionBanner";
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import type { useReactionPlay } from "./reaction-play";
 import { useReactionRack } from "./reaction-rack";
@@ -16,6 +16,7 @@ import { useReactionRack } from "./reaction-rack";
 /** 应答牌架与暂收入口共用同一窗号。提交后继续占用右栏直到回执与局面相符。 */
 export function useReactionResponse(
   {
+    identity,
     scope: reactionScope,
     window: reaction,
     awaitingReceipt: awaitingReactionReceipt,
@@ -41,6 +42,7 @@ export function useReactionResponse(
   const waitForReaction = responding || awaitingReactionReceipt;
   const reactionVisible = reaction !== null && !connDown && !preparing;
   const reactionDeadline = reaction === null ? null : reaction.deadlineAt;
+  useReactionReminder(identity, interactive && reactionVisible ? reaction.deadlineAt : null);
   const reactionExpired = useReactionExpired(reactionDeadline);
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
   const { responseInspection, setResponseInspection, saveResponse, onResponseFocus, responseRack } =
@@ -168,7 +170,6 @@ export function useReactionResponse(
     reactionVisible,
     reactionLocked,
     showReactionEntry,
-    reminderDeadline: interactive && reactionVisible ? reaction.deadlineAt : null,
     hint: !responding && <HintBar hint={hint} level={hintLevel} overlayTopClass="top-2 z-10" />,
     actions: actionBar(),
     panel,

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
-import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import type { EventBatchMsg, ServerMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
 import { version } from "../../package.json";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
@@ -14,7 +14,19 @@ import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
+import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
+
+export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
+
+export function isReceipt(message: ServerMsg): message is SubmissionResultMsg {
+  return message.type === "submissionResult";
+}
+
+export function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
+  return (message: ServerMsg): message is EventBatchMsg =>
+    message.type === "events" && message.events.some((event) => event.kind === kind);
+}
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
 export async function openHeadlessTestRoom<Scenario = void>(
@@ -124,6 +136,7 @@ export async function openHeadlessTestRoom<Scenario = void>(
     reconnectIds.set(seat, claim);
     return api.wsUrl(credentials, seat, { claim });
   };
+  const socket = (seat: number) => OnlineClient.connect(wsUrl(seat), { now });
   return {
     id,
     scenario,
@@ -136,7 +149,12 @@ export async function openHeadlessTestRoom<Scenario = void>(
       seatToken: tokens[seat],
     }),
     advance: (ms: number) => time.tickAsync(ms),
-    socket: (seat: number) => OnlineClient.connect(wsUrl(seat), { now }),
+    socket,
+    async connect(player: HeadlessPlayer) {
+      const wire = await socket(player.seat);
+      await player.connect(wire);
+      return wire;
+    },
     failNextSave() {
       failSave = true;
     },

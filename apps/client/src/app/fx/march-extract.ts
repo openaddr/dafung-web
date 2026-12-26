@@ -8,7 +8,6 @@ import type { SeatPresentationState, SeatReaction } from "@dafung/core/protocol/
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import { recordMatchNotice, type createCitySettlementCursor } from "./city-settlement";
 import { tokenAnchorOf } from "./city-strike";
-import { remainingMarchPath } from "./orchestrator";
 import { lastMarchRoad, sameMarchArrival } from "./presentation";
 import type {
   CapitalSupply,
@@ -49,19 +48,21 @@ export function createMarchCursors(): MarchCursors {
 /** 逐帧坐标在提取拍定格，末格用棋子层同一套槽位公式。 */
 function bakeMarchKeyframes(
   board: SeatPresentationState["board"],
-  remainder: MovePath,
+  traversed: readonly number[],
+  walked: number,
   start: MarchStart,
   slot: BoardPos,
   draws: readonly MarchDrawCue[],
 ): MarchSegmentFrames[] {
   const segments: MarchSegmentFrames[] = [];
-  let prev = remainder.from;
-  for (const [index, tile] of remainder.traversed.entries()) {
-    const isLast = index === remainder.traversed.length - 1;
+  let prev = start.tileIndex;
+  for (let index = walked; index < traversed.length; index++) {
+    const tile = traversed[index];
+    const isLast = index === traversed.length - 1;
     const a = board.positionOf(prev);
     const b = board.positionOf(tile);
-    const dx = b.x - a.x + (isLast ? slot.x : 0) - (index === 0 ? start.offset.x : 0);
-    const dy = b.y - a.y + (isLast ? slot.y : 0) - (index === 0 ? start.offset.y : 0);
+    const dx = b.x - a.x + (isLast ? slot.x : 0) - (index === walked ? start.offset.x : 0);
+    const dy = b.y - a.y + (isLast ? slot.y : 0) - (index === walked ? start.offset.y : 0);
     const cityDraw = draws.find(({ tileIndex }) => tileIndex === prev);
     segments.push({
       from: prev,
@@ -72,37 +73,6 @@ function bakeMarchKeyframes(
     prev = tile;
   }
   return segments;
-}
-
-/** 按事件自带的 MovePath 逐段生成行军关键帧，合并批内的各段独立定位。
- *  拦检后只播从暂驻城到落点的余段。批首位置未知或已经到达时跳过。 */
-function marchEvent(
-  state: SeatPresentationState,
-  seat: number,
-  ev: { tileIndex: number; path: MovePath },
-  start: MarchStart | null,
-  slot: BoardPos,
-  draws: readonly MarchDrawCue[],
-  moving: MarchMoving | undefined,
-): PresentationEvent | null {
-  const player = state.players[seat];
-  const path = ev.path;
-  if (path.landIndex !== ev.tileIndex)
-    throw new Error(`行军路径终点 #${path.landIndex} 与事件落点 #${ev.tileIndex} 不一致`);
-  // 同一批可能有多次移动，批尾棋子位置不能代表中途落点。
-  if (start === null) return null;
-  const remainder = remainingMarchPath(path, start.tileIndex, ev.tileIndex);
-  if (remainder == null) return null; // 挂起点即落点:无余段可播
-  const keyframes = bakeMarchKeyframes(state.board, remainder, start, slot, draws);
-  if (moving?.walked === 0 && moving.bonuses?.some(({ kind }) => kind === "jinnang"))
-    keyframes[0].marchOrder = true;
-  return {
-    kind: "tokenMoved",
-    playerId: player.id,
-    start: moving === undefined ? start : { ...start, turn: moving.turn },
-    keyframes,
-    ...(moving === undefined ? {} : { march: moving }),
-  };
 }
 
 /** 棋子位置只随本批事件推进。选都、出局、公开牌和铜钱都取同一刻的槽位。 */
@@ -191,41 +161,49 @@ export function createMarchExtractor(
   };
   const moveToken = (
     seat: number,
-    ev: { tileIndex: number; path: MovePath },
-    turn: number,
+    { tileIndex, path }: { tileIndex: number; path: MovePath },
+    roll: ExtractedMarch | null,
     arrivalCards = 0,
   ) => {
+    const { from, traversed, landIndex } = path;
+    if (landIndex !== tileIndex)
+      throw new Error(`行军路径终点 #${landIndex} 与事件落点 #${tileIndex} 不一致`);
+    // 每次拦检只公布到暂驻城的路径。已走前缀留作路迹，余段从上次暂驻城起步。
     const start = marchStart(seat);
-    tokens[seat].position = ev.tileIndex;
+    let walked = 0;
+    if (start !== null && start.tileIndex !== from) {
+      walked = traversed.indexOf(start.tileIndex) + 1;
+      if (walked === 0) throw new Error(`行军挂起点 #${start.tileIndex} 不在重算路径上`);
+    }
+    tokens[seat].position = tileIndex;
     const draws = passedCityDraws.splice(0);
     const cues = draws.map(({ cue }) => cue);
-    if (start !== null)
-      start.pendingDraws = cues.reduce((sum, draw) => sum + draw.count, arrivalCards);
     arrivalDrawCovered = cues.some(({ audible }) => audible);
-    const roll = rollFor(seat, turn);
-    const walked =
-      start === null || start.tileIndex === ev.path.from
-        ? 0
-        : ev.path.traversed.indexOf(start.tileIndex) + 1;
-    const march = marchEvent(
-      state,
-      seat,
-      ev,
-      start,
-      tokenSlotOffset(tokens, tokens[seat]),
-      cues,
-      roll === null ? undefined : moving(roll, ev.path.traversed.slice(0, walked)),
-    );
+    const moves = start !== null && walked < traversed.length;
+    if (moves) {
+      start.pendingDraws = cues.reduce((sum, draw) => sum + draw.count, arrivalCards);
+      if (roll) start.turn = roll.turn;
+      const slot = tokenSlotOffset(tokens, tokens[seat]);
+      const keyframes = bakeMarchKeyframes(board, traversed, walked, start, slot, cues);
+      if (walked === 0 && roll?.bonuses?.some(({ kind }) => kind === "jinnang"))
+        keyframes[0].marchOrder = true;
+      output.push({
+        kind: "tokenMoved",
+        playerId: tokens[seat].id,
+        start,
+        keyframes,
+        ...(roll && { march: moving(roll, traversed.slice(0, walked)) }),
+      });
+    }
     // 移动时在离城拍揭示摸牌。暂停和到达读数包含已结算的全段结果，也供吸附或无余段时读取。
-    if (roll !== null && cues.length > 0) {
+    if (roll === null) return showUnpairedDraws(draws, !moves);
+    if (cues.length > 0) {
       roll.passedDraws = [
         ...roll.passedDraws,
         ...cues.map(({ audible: _audible, ...draw }) => draw),
       ];
     }
-    if (march !== null) output.push(march);
-    if (roll === null) showUnpairedDraws(draws, march === null);
-    else if (march === null && arrivalDrawCovered) output.push(drawSound);
+    if (!moves && arrivalDrawCovered) output.push(drawSound);
   };
 
   function rollDice(ev: Extract<GameEvent, { kind: "diceRolled" }>) {
@@ -285,7 +263,7 @@ export function createMarchExtractor(
       )
         cards += result.count;
     }
-    moveToken(seat, ev, ev.turn, cards);
+    moveToken(seat, ev, roll, cards);
     if (roll !== null) {
       arrivalReport = {
         ...marchActor(roll, ev.path.traversed.length),
@@ -312,7 +290,7 @@ export function createMarchExtractor(
   function inspect(turn: number, view: Extract<SeatReaction["view"], { kind: "march" }>) {
     const { userSeat: seat, tileIndex, path } = view;
     const roll = rollFor(seat, turn);
-    moveToken(seat, { path, tileIndex }, turn);
+    moveToken(seat, view, roll);
     cursors.marchInspection = { seat, turn, tileIndex };
     if (roll !== null)
       output.push({

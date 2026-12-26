@@ -10,6 +10,7 @@ import {
   recordCapitalLoss,
   type CardAim,
   type CityIncome,
+  type PendingPayment,
   type StrikeLoss,
 } from "./city-strike";
 import type { createMarchExtractor } from "./march-extract";
@@ -204,7 +205,7 @@ export function createCashExtractor(
     readonly marchRoll: MarchRoll | null;
   },
   march: Pick<ReturnType<typeof createMarchExtractor>, "tokens" | "tokenAnchor" | "recordSupply">,
-  pendingSellers: readonly SellerCash[],
+  pendingPayments: readonly PendingPayment[],
 ) {
   const { tokens, tokenAnchor } = march;
   const hits = new Map<string, StrikeLoss>();
@@ -213,9 +214,10 @@ export function createCashExtractor(
   let levyCollector: number | undefined;
   let levyBonus: { cash: CashPresentationEvent; skill: PassiveSkillCue } | undefined;
   // 只续记交割仍在途的卖家。横征逐席实扣与收款席的汇总铜钱同拍揭晓。
-  const sellerBalances = new Map(
-    pendingSellers.map((row) => [row.sellerSeat, row.sellerCashAfter]),
-  );
+  const sellerBalances = new Map<number, number>();
+  for (const row of pendingPayments)
+    if (row.kind === "treasureTraded" || row.kind === "sellerChange")
+      sellerBalances.set(row.sellerSeat, row.sellerCashAfter);
   let levyPayments: SellerCash[] = [];
   let levyStart: number | undefined;
   function levyReceipt(end: number, skill?: PassiveSkillCue): CashArrivalCue {

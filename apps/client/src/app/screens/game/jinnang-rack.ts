@@ -17,8 +17,6 @@ export function useJinnangRack(
   const [handPreview] = useState(createRackPreview);
   const handPosition = useRef<HandRackPosition | null>(null);
   const [jinnangCancelReturn, setJinnangCancelReturn] = useState<{
-    gameId: string;
-    seat: number;
     turn: number;
     point: string;
     hand: readonly string[];
@@ -31,8 +29,6 @@ export function useJinnangRack(
     if (targetCard === undefined || result?.status !== "submitted") return;
     if (decisionPoint === null) throw new Error("取消锦囊目标段缺少决策点");
     setJinnangCancelReturn({
-      gameId: snapshot.gameId,
-      seat: selfSeat,
       turn: snapshot.turnNumber,
       point: decisionPoint,
       hand,
@@ -45,10 +41,8 @@ export function useJinnangRack(
   const restoreHandFocus = useCallback(
     (canRestoreHandFocus: boolean) => {
       if (jinnangCancelReturn === null) return;
-      const { gameId, seat, turn, point, hand: originalHand, handIndex } = jinnangCancelReturn;
+      const { turn, point, hand: originalHand, handIndex } = jinnangCancelReturn;
       if (
-        gameId !== snapshot.gameId ||
-        seat !== selfSeat ||
         turn !== snapshot.turnNumber ||
         !myTurnUp ||
         hand.length !== originalHand.length ||
@@ -65,16 +59,7 @@ export function useJinnangRack(
       rack.focusCard(handIndex);
       setJinnangCancelReturn(null);
     },
-    [
-      cancelReceipt,
-      decisionPoint,
-      hand,
-      jinnangCancelReturn,
-      myTurnUp,
-      selfSeat,
-      snapshot.gameId,
-      snapshot.turnNumber,
-    ],
+    [cancelReceipt, decisionPoint, hand, jinnangCancelReturn, myTurnUp, snapshot.turnNumber],
   );
   return {
     cancelJinnang,
