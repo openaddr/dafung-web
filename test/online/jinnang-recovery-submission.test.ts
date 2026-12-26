@@ -3,12 +3,7 @@ import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/cor
 import type { EventBatchMsg, ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
-
-function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
-  return (message: ServerMsg): message is EventBatchMsg =>
-    message.type === "events" && message.events.some((event) => event.kind === kind);
-}
+import { openHeadlessTestRoom, eventFrame } from "./headless-player-room";
 
 function playFirstCard(player: HeadlessPlayer): void {
   expect(player.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
@@ -34,8 +29,8 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    await actor.connect(await room.socket(0));
-    await peer.connect(await room.socket(1));
+    await room.connect(actor);
+    await room.connect(peer);
 
     for (const restore of [false, true]) {
       playFirstCard(actor);

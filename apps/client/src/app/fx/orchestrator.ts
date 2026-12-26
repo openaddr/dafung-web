@@ -2,7 +2,6 @@
 // 掷骰、行军和落地读数在右栏依次更新。地图保留棋子移动、指示线和图形标记。
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
-import type { MovePath } from "@dafung/core/engine/board";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { finalStrikeFrame } from "./city-strike";
 import { finishDuelSigns } from "./DuelSignsOverlay";
@@ -806,35 +805,6 @@ export async function present(
   }
   if (canPlay()) flushFlies(false); // 批尾冲账:纯进账批的合并枚在此起飞
   return priorStrike;
-}
-
-/** 反应窗续结算的余段行军路径(#281 拦停/续走):拦检窗挂起时视觉棋子停在
- *  拦检城格,续结算(拦停/放行)后事件内路径自原起点重算——直接
- *  播会把棋子拽回起点重走全程。本函数把事件路径截短为「挂起点 → 落点」余段,
- *  march-extract.marchEvent 据此产出余段 tokenMoved(路径随表现事件直传 sink,
- *  #385 起不再注入引擎 lastMove),复用既有 beginMarch/animateMove 通道平滑补走。
- *  fromPos 不在路径上且非起点 = 状态 bug,抛错;无余段(挂起点即落点)返回 null。 */
-export function remainingMarchPath(
-  path: MovePath,
-  fromPos: number,
-  landIndex: number,
-): MovePath | null {
-  const i = fromPos === path.from ? -1 : path.traversed.indexOf(fromPos);
-  if (i < 0 && path.from !== fromPos)
-    throw new Error(`remainingMarchPath:挂起点 #${fromPos} 不在重算路径上(状态机 bug)`);
-  if (i >= 0 && fromPos === landIndex) return null; // 拦检止步后已经站在落点
-  const rest = path.traversed.slice(i + 1);
-  const stop = rest.indexOf(landIndex); // 链式窗(下一城再挂起)时截到本次落点为止
-  const traversed = stop >= 0 ? rest.slice(0, stop + 1) : rest;
-  if (traversed.length === 0) return null;
-  return {
-    from: fromPos,
-    traversed,
-    landIndex,
-    passedCapital: false,
-    capitalIndex: -1,
-    waypoints: [],
-  };
 }
 
 /** 离局时清除封场、私有窥探和计时器。同进程进入下一局时可以重新播放。 */

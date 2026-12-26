@@ -13,16 +13,10 @@ import {
   submissionMsg,
   type EventBatchMsg,
   type PlayerSubmission,
-  type ServerMsg,
-  type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
-
-type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
+import { openHeadlessTestRoom, type TestRoom, isReceipt } from "./headless-player-room";
 
 function prepareMarches(engine: GameEngine, cash: number, level: number) {
   // 所有席位已满五技，跨轮时能直接观察地产落格后的交接。
@@ -50,12 +44,6 @@ function prepareMarches(engine: GameEngine, cash: number, level: number) {
   setJinnangPiles(engine, [], []);
   pinDice(engine, "march", [1, 2, 3]);
   return { buyerFrom, buy, generalFrom, passed, own, nextFrom, first, second, skip };
-}
-
-async function connect(room: TestRoom, player: HeadlessPlayer) {
-  const socket = await room.socket(player.seat);
-  await player.connect(socket);
-  return socket;
 }
 
 async function march(
@@ -126,9 +114,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
   const next = new HeadlessPlayer(room.id, 2);
   const players = [buyer, general, next];
   try {
-    const [buyerSocket, guestSocket] = await Promise.all(
-      players.map((player) => connect(room, player)),
-    );
+    const [buyerSocket, guestSocket] = await Promise.all(players.map(room.connect));
     await march(room, players, buyer, buyerFrom.index, [buy.index]);
     expect(buyer.view.decisionOptions).toEqual({
       kind: "landDecision",
@@ -181,7 +167,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     }
     buyer.close();
     await buyerSocket.waitClosed(1000);
-    const recoveredSocket = await connect(room, buyer);
+    const recoveredSocket = await room.connect(buyer);
     recoveredSocket.sendRaw(
       submissionMsg({ ...purchase, submissionId: bought.submissionId }, bought.requestId),
     );
@@ -249,7 +235,7 @@ it("银两不足自动不取，己城满级自动结束，均直接换席", asyn
   const general = new HeadlessPlayer(room.id, 1);
   const players = [buyer, general];
   try {
-    await Promise.all(players.map((player) => connect(room, player)));
+    await Promise.all(players.map(room.connect));
     const withoutCash = await march(room, players, buyer, buyerFrom.index, [buy.index]);
     for (const [index, batch] of withoutCash.entries()) {
       expect(batch.events).toContainEqual(

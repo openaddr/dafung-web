@@ -19,15 +19,11 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { armJinnang } from "./jinnang-hand";
-import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
-/** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
- *  pass 不掷骰,骰流与断言不受扰。 */
-function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
-  e: T,
-): T {
-  while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
-}
+import {
+  makeEngine,
+  finishSetupWithoutJinnang as finishSetup,
+  passJinnang,
+} from "./guanzhong-opening";
 
 /** 驱动当前玩家完成回合(默认抉择),直到进入下一玩家 Roll 或 GameOver。 */
 function autoResolve(e: GameEngine) {

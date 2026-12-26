@@ -22,7 +22,12 @@ import {
   recordTreasureTrade,
   type CitySettlementReadout,
 } from "./city-settlement";
-import { explorationAt, treasureExplorationOf, treasureTransfers } from "./treasure-receipts";
+import {
+  explorationAt,
+  treasureExplorationOf,
+  treasureTransfers,
+  type TreasureTrades,
+} from "./treasure-receipts";
 import type {
   ActionProgress,
   CityPurchase,
@@ -39,6 +44,7 @@ type GroupKind = "opening" | "turn" | "roundStart" | "roundEnd";
 interface BroadcastPlayback {
   cues: PresentationEvent[];
   starts: readonly number[];
+  trades: TreasureTrades;
   changes: SeatChange[];
 }
 
@@ -349,16 +355,17 @@ class BroadcastWindow {
     records?: readonly BroadcastRecord[],
     playback?: BroadcastPlayback,
   ): void {
-    const transfers = treasureTransfers(events);
+    // 实时播报复用整批提取结果。历史和中止没有演出，按公开事件配对。
+    const trades = playback ? playback.trades : treasureTransfers(events).trades;
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
+      const first = playback && playback.cues[playback.starts[i]];
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       if (records === undefined) {
         // 应答意图没有公开行号。入叠取收窗实扣，进度接随后那张牌的公开宣布。
-        if (playback && event.kind === "reactionAnswered" && event.spentCards?.length) {
-          const card = playback.cues[playback.starts[i]];
-          if (card?.kind === "publicCards" && card.table.kind === "jinnang") response = card;
+        if (event.kind === "reactionAnswered" && event.spentCards?.length) {
+          if (first?.kind === "publicCards" && first.table.kind === "jinnang") response = first;
         }
         if (broadcastFact(event) === null) continue;
         this.seq++;
@@ -370,7 +377,7 @@ class BroadcastWindow {
       collectCitySettlement(this.city, state, event, true, this.previousEvent);
 
       if (event.kind === "treasureTraded")
-        recordTreasureTrade(this.city, event, transfers.treasureFor(event));
+        recordTreasureTrade(this.city, event, trades.get(event)!);
       const march = this.readMarch(state, event);
       this.previousEvent = event;
       const notice =
@@ -386,7 +393,11 @@ class BroadcastWindow {
         );
       let exploration: TreasureExplorationEvent | null = null;
       if (event.kind === "treasureExplored") {
-        if (records === undefined) exploration = treasureExplorationOf(state, event, events, i);
+        if (playback) {
+          if (first?.kind !== "treasureExploration") throw new Error("探宝播报缺少当次判词");
+          exploration = first;
+        } else if (records === undefined)
+          exploration = treasureExplorationOf(state, event, events, i);
         else {
           const fact = records[i];
           if (fact.kind !== "treasureExplored") throw new Error("探宝播报缺少当次持有件数");
@@ -403,7 +414,6 @@ class BroadcastWindow {
         (receipts !== null && receipts !== this.action?.receipts)
       ) {
         const action = this.action ?? this.createAction({ kind: "settlement", seat: event.seat });
-        const first = playback && playback.cues[playback.starts[i]];
         this.update({
           ...action,
           ...(event.kind === "treasureTradeSkipped" && {

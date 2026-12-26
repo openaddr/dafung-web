@@ -1,20 +1,26 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
+import type { Board } from "@dafung/core/engine/board";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import { hasOpenGameDialog } from "@app/hooks/dialog-stack";
 import type { GameSnapshot } from "@app/store/gameStore";
-import type { useBroadcastReading } from "./broadcast-reading";
+import { useBroadcastReading } from "./broadcast-reading";
 import type { useGameDialogPeek } from "./dialog-peek";
 import type { HandPlayWindow } from "./HandRack";
 import type { useJinnangPlay } from "./jinnang-play";
 import type { ResourceTab } from "./PileButtons";
 
-type Play = ReturnType<typeof useJinnangPlay>;
-
 /** 每个页签记住自己的阅读位置。目标段和技能草选分别保存，取消后回到原牌架。 */
 export function useResourcePages(
   seatView: SeatInteractionView<GameSnapshot>,
-  jinnang: Play,
+  board: Board,
+  jinnang: ReturnType<typeof useJinnangPlay>,
   panelContent: RefObject<HTMLDivElement | null>,
+  { peeking, readingSuspended }: ReturnType<typeof useGameDialogPeek>,
+  {
+    connDown,
+    gameDialogOpen,
+    canBroadcast,
+  }: { connDown: boolean; gameDialogOpen: boolean; canBroadcast: boolean },
 ) {
   const { snapshot } = seatView;
   // 手动切页保持到下次选择。仅自动打开的锦囊页随本次掷骰退回播报。
@@ -30,16 +36,33 @@ export function useResourcePages(
         ? "jinnang"
         : "broadcast";
   const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target" | "skill-draft", number>());
-  const draftTab: "jinnang" | "skills" =
-    jinnang?.action.skillCard === undefined ? "jinnang" : "skills";
-  const targetingJinnang = jinnang?.action.targetCard !== undefined;
+  const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "skills";
   const resourceView =
-    targetingJinnang && resourceTab === "jinnang"
+    resourceTab === "jinnang" && jinnang?.action.targetCard !== undefined
       ? "jinnang-target"
-      : resourceTab === "skills" && jinnang?.action.skillCard !== undefined
+      : resourceTab === "skills" && draftTab === "skills"
         ? "skill-draft"
         : resourceTab;
   const draftTargets = resourceTab === draftTab ? (jinnang?.targetStep ?? null) : null;
+  const broadcastVisible = canBroadcast && resourceTab === "broadcast";
+  const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
+  const broadcastReading = useBroadcastReading(panelContent, broadcastActive, snapshot, board);
+
+  function scrollTop(source: string) {
+    const viewport = panelContent.current;
+    if (viewport === null) throw new Error(`${source}缺少右栏正文`);
+    return viewport.scrollTop;
+  }
+  function changeResourceTab(tab: ResourceTab) {
+    if (resourceView === "broadcast") broadcastReading.rememberScroll();
+    else resourceOffsets.current.set(resourceView, scrollTop("资源入口"));
+    setResource(tab);
+  }
+  const restoreScroll = useCallback(() => {
+    if (resourceView === "broadcast") return;
+    const viewport = panelContent.current;
+    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
+  }, [resourceView, panelContent]);
 
   const skillPlay: HandPlayWindow | undefined =
     jinnang === null
@@ -47,9 +70,7 @@ export function useResourcePages(
       : {
           ...jinnang.hand,
           onSelect: (option) => {
-            const viewport = panelContent.current;
-            if (viewport === null) throw new Error("技能牌架缺少右栏正文");
-            resourceOffsets.current.set("skills", viewport.scrollTop);
+            resourceOffsets.current.set("skills", scrollTop("技能牌架"));
             resourceOffsets.current.delete("skill-draft");
             jinnang.hand.onSelect(option);
           },
@@ -61,63 +82,21 @@ export function useResourcePages(
           ...jinnang.action,
           onPlay() {
             if (resourceView === "jinnang" && seatView.jinnang?.confirmAction === "selectTargets") {
-              const viewport = panelContent.current;
-              if (viewport === null) throw new Error("锦囊目标段缺少右栏正文");
-              resourceOffsets.current.set("jinnang", viewport.scrollTop);
-              resourceOffsets.current.set("jinnang-target", viewport.scrollTop);
+              const top = scrollTop("锦囊目标段");
+              resourceOffsets.current.set("jinnang", top);
+              resourceOffsets.current.set("jinnang-target", top);
             }
             jinnang.action.onPlay();
           },
         };
-  return {
-    resourceTab,
-    draftTab,
-    draftTargets,
-    skillPlay,
-    action,
-    navigation: { panelContent, resourceView, resourceOffsets, setResource },
-  } as const;
-}
 
-/** 播报与查阅完成恢复后再判断是否自动开架，每个实际回合只判断一次。 */
-export function useResourceNavigation(
-  {
-    panelContent,
-    resourceView,
-    resourceOffsets,
-    setResource,
-  }: ReturnType<typeof useResourcePages>["navigation"],
-  snapshot: GameSnapshot,
-  jinnang: Play,
-  broadcastReading: ReturnType<typeof useBroadcastReading>,
-  { peeking, readingSuspended }: ReturnType<typeof useGameDialogPeek>,
-  {
-    connDown,
-    gameDialogOpen,
-    broadcastActive,
-  }: { connDown: boolean; gameDialogOpen: boolean; broadcastActive: boolean },
-) {
-  const rememberBroadcastScroll = broadcastReading.rememberScroll;
-  const changeResourceTab = (tab: ResourceTab) => {
-    const viewport = panelContent.current;
-    if (viewport === null) throw new Error("资源入口缺少右栏正文");
-    if (resourceView === "broadcast") rememberBroadcastScroll();
-    else resourceOffsets.current.set(resourceView, viewport.scrollTop);
-    setResource(tab);
-  };
-  useLayoutEffect(() => {
-    if (resourceView === "broadcast") return;
-    const viewport = panelContent.current;
-    if (viewport !== null) viewport.scrollTop = resourceOffsets.current.get(resourceView) ?? 0;
-  }, [resourceView, panelContent, resourceOffsets]);
-  const usableCard =
-    jinnang?.hand.options.some((option) => option.handIndex !== undefined && option.available) ===
-    true;
-  const handReady = jinnang?.hand.canSelect === true && usableCard;
+  const handReady =
+    jinnang?.hand.canSelect === true &&
+    jinnang.hand.options.some((option) => option.handIndex !== undefined && option.available);
   // 首次挂载已在出牌阶段时沿用恢复的视图，不重放本回合开场。
   const evaluatedTurn = useRef(snapshot.phase === "Playing" ? snapshot.turnNumber : null);
   const wasDisconnected = useRef(connDown);
-  useLayoutEffect(() => {
+  function openHandOnTurnStart() {
     // 校准摘要可能在撤下遮罩的同一拍交付断线期间开始的新回合。
     if (connDown || wasDisconnected.current) {
       wasDisconnected.current = connDown;
@@ -132,27 +111,26 @@ export function useResourceNavigation(
       !broadcastActive ||
       broadcastReading.reading ||
       peeking ||
-      !usableCard ||
+      !handReady ||
       jinnang.hand.selected !== null
     )
       return;
-    rememberBroadcastScroll();
+    broadcastReading.rememberScroll();
     setResource({ turn: snapshot.turnNumber });
-  }, [
-    connDown,
-    snapshot.phase,
-    snapshot.turnNumber,
-    jinnang?.hand.canSelect,
-    jinnang?.hand.selected,
-    readingSuspended,
-    gameDialogOpen,
-    broadcastActive,
-    broadcastReading.reading,
-    peeking,
-    usableCard,
-    rememberBroadcastScroll,
-    setResource,
-  ]);
+  }
 
-  return { changeResourceTab, handReady };
+  return {
+    resourceTab,
+    changeResourceTab,
+    restoreScroll,
+    openHandOnTurnStart,
+    broadcastVisible,
+    broadcastActive,
+    broadcastReading,
+    draftTab,
+    draftTargets,
+    handReady,
+    skillPlay,
+    action,
+  } as const;
 }

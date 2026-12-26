@@ -5,6 +5,8 @@ import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import type { BatchState } from "./cash-extract";
 import type { TreasureDelivery, TreasureExplorationEvent } from "./presentation";
 
+export type TreasureTrades = ReadonlyMap<TreasureDelivery, TreasureRecord>;
+
 function treasureGainKey(event: GameEvent, seat: number | null, treasureId: string): string {
   return `${event.round}/${event.turn}/${seat}/${treasureId}`;
 }
@@ -14,34 +16,32 @@ export function treasureTransfers(events: readonly GameEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
   const transferredGains = new Map<GameEvent, "treasureStolen" | "treasureTraded">();
   const trades = new Map<TreasureDelivery, TreasureRecord>();
-  const deliveries: TreasureDelivery[] = [];
   for (const event of events) {
     if (event.kind === "treasureGained") {
       latestGains.set(treasureGainKey(event, event.seat, event.treasureId), event);
       continue;
     }
     if (event.kind !== "treasureStolen" && event.kind !== "treasureTraded") continue;
-    if (event.kind === "treasureTraded") deliveries.push(event);
     const seat = event.kind === "treasureStolen" ? event.seat : event.buyerSeat;
     const key = treasureGainKey(event, seat, event.treasureId);
     const gain = latestGains.get(key);
+    if (event.kind === "treasureTraded") {
+      if (!gain) throw new Error(`珍宝交割缺少得宝回执：${event.treasureId}`);
+      trades.set(event, gain.treasure);
+    }
     if (gain !== undefined) {
-      if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
       transferredGains.set(gain, event.kind);
       latestGains.delete(key);
     }
   }
   return {
+    trades,
     transferredGains,
-    treasureFor(delivery: TreasureDelivery): TreasureRecord {
-      const treasure = trades.get(delivery);
-      if (treasure === undefined) throw new Error(`珍宝交割缺少得宝回执：${delivery.treasureId}`);
-      return treasure;
-    },
     isDeliveryTurn(event: GameEvent, seat: number) {
-      return deliveries.some(
-        (deal) => deal.buyerSeat === seat && deal.turn === event.turn && deal.round === event.round,
-      );
+      for (const deal of trades.keys())
+        if (deal.buyerSeat === seat && deal.turn === event.turn && deal.round === event.round)
+          return true;
+      return false;
     },
   };
 }

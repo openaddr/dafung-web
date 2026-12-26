@@ -75,18 +75,19 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
     { result: "出牌止步", use: true },
     { result: "不出续走", use: false },
-  ])("途经己城后暂驻敌城，拦检 $result 时只走实际余段", async (scene) => {
+  ])("途经己城后连续拦检，第二城 $result 时只走实际余段", async (scene) => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
     const owner = 1 - mover;
-    const [start, passed, checkpoint, end] = unownedRoute(e, 4);
-    const destination = scene.use ? checkpoint : end;
+    const [start, passed, checkpoint, next, end] = unownedRoute(e, 5);
+    const destination = scene.use ? next : end;
     grantProperty(e, mover, passed.propertyId, 1);
     grantProperty(e, owner, checkpoint.propertyId, 1);
+    grantProperty(e, owner, next.propertyId, 1);
     giveJinnang(e, owner, ["半路杀出"]);
     placePlayer(e, mover, start.index);
-    pinDice(e, "march", [3]);
+    pinDice(e, "march", [4]);
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
       const pre = e.players.map(({ position }) => position);
@@ -116,12 +117,18 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       cityName: checkpoint.name,
       walked: 2,
       seat: mover,
-      die: 3,
+      die: 4,
       passedDraws,
     });
     expect(noticeTexts(opening)).not.toContainEqual(
       expect.stringMatching(new RegExp(`${passed.name}.*锦囊`)),
     );
+
+    const continued = step({ type: "respondReaction", seat: owner, use: false });
+    expect(roadEnds(continued)).toEqual([next.index]);
+    anchorMarches(continued, engineSink);
+    await present(continued, sink);
+    expect(marchReadouts().at(-1)).toMatchObject({ stage: "inspection", walked: 3, passedDraws });
 
     const resolution = step({
       type: "respondReaction",
@@ -939,27 +946,19 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     expect(marches[1].keyframes.at(-1)!.to.tileIndex).toBe(path1.landIndex);
   });
 
-  it("反应窗余段截短逻辑保持:事件内路径 + 挂起点前置位置 → 余段 tokenMoved", () => {
+  it("批首已暂驻第 5 格时，只从该格续行到第 7 格", () => {
     const e = E();
-    const mover = e.players[0];
-    const from = mover.position;
-    const path = e.board.computePath(from, 4, mover.capitalIndex);
-    const ambushTile = path.traversed[1]; // 挂起点:途经第 2 格
-    testEngine(e).place(0, path.landIndex); // 快照终态:已落格
+    const path = e.board.computePath(3, 4, e.players[0].capitalIndex);
+    placePlayer(e, 0, path.landIndex);
     const out = extractBatchEvents(
       e,
       [{ kind: "marchArrived", seat: 0, round: 1, turn: 1, tileIndex: path.landIndex, path }],
-      [ambushTile].concat(e.players.slice(1).map(() => 0)), // 转移前位置=挂起点(拦检止步处)
+      [5],
     );
-    const march = out.find(
-      (ev): ev is Extract<PresentationEvent, { kind: "tokenMoved" }> => ev.kind === "tokenMoved",
-    );
-    expect(march).toBeDefined();
-    if (march != null) {
-      // 不拽回起点:首帧=挂起点中心续走;段数=余段格数(路径截短,#281)
-      expect(march.keyframes[0].from).toBe(ambushTile);
-      expect(march.keyframes.length).toBe(path.traversed.slice(2).length);
-    }
+    expect(out.find((ev) => ev.kind === "tokenMoved")?.keyframes).toMatchObject([
+      { from: 5, to: { tileIndex: 6 } },
+      { from: 6, to: { tileIndex: 7 } },
+    ]);
   });
 });
 
@@ -1756,50 +1755,6 @@ describe("fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)", () =>
     });
     useFxStore.getState().resetFx();
     expect(useFxStore.getState().announces.get(5)).toBeUndefined();
-  });
-});
-
-// ─────────────── remainingMarchPath(反应窗余段行军截短,#281 拦停/续走)───────────────
-import { remainingMarchPath } from "../../apps/client/src/app/fx/orchestrator";
-import type { MovePath } from "@dafung/core/engine/board";
-
-describe("remainingMarchPath(反应窗余段行军截短,#281 拦停/续走)", () => {
-  const fullPath: MovePath = {
-    from: 3,
-    traversed: [4, 5, 6, 7],
-    landIndex: 7,
-    passedCapital: false,
-    capitalIndex: -1,
-    waypoints: [],
-  };
-
-  it("拦停(挂起点=途格 #5):余段只含挂起点之后到落点(#7)", () => {
-    const short = remainingMarchPath(fullPath, 5, 7);
-    expect(short).toEqual({
-      from: 5,
-      traversed: [6, 7],
-      landIndex: 7,
-      passedCapital: false,
-      capitalIndex: -1,
-      waypoints: [],
-    });
-  });
-
-  it("挂起点=起点(from 格,traversed 不含起点):余段=全途格", () => {
-    const short = remainingMarchPath(fullPath, 3, 7);
-    expect(short?.traversed).toEqual([4, 5, 6, 7]);
-    expect(short?.from).toBe(3);
-  });
-
-  it("链式窗(本次落点=途格 #6):截到本次落点为止", () => {
-    const short = remainingMarchPath(fullPath, 4, 6);
-    expect(short?.traversed).toEqual([5, 6]);
-    expect(short?.landIndex).toBe(6);
-  });
-
-  it("无余段(挂起点即落点)返回 null;挂起点不在路径上=状态 bug 抛错", () => {
-    expect(remainingMarchPath(fullPath, 7, 7)).toBeNull();
-    expect(() => remainingMarchPath(fullPath, 99, 7)).toThrow();
   });
 });
 

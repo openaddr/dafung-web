@@ -6,7 +6,6 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { connectionAuthorizationMsg } from "@dafung/core/protocol/lobby-api";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -54,7 +53,7 @@ import {
   PUBLIC_CARDS,
   setCatchupScale,
 } from "@app/fx/timings";
-import type { WebSocketLike } from "@app/net/reconnecting-socket";
+import { BoundarySocket } from "./boundary-socket";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { LID } from "@app/screens/lobby/testids";
@@ -64,7 +63,7 @@ import { answerRoundSkillDraft } from "../round-skill-answers";
 import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
-import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
 import pkg from "../../package.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
@@ -75,7 +74,7 @@ import {
   projectSeatSummary,
   seatProgressOf,
 } from "@dafung/core/room/seat-projection";
-import { encodeDownlink, type InboundMsg, type ServerMsg } from "@dafung/core/protocol/wire";
+import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
 
 type BannerModule = typeof import("@app/screens/shared/ConnectionBanner");
 type OnlineModule = typeof import("@app/controllers/online");
@@ -96,37 +95,6 @@ let connectionClock: ReturnType<typeof installControlledClock> | undefined;
 let closeGameArchive: (() => Promise<void>) | undefined;
 const device = () => (window as unknown as HappyDomWindow).happyDOM.settings.device;
 
-class BoundarySocket implements WebSocketLike {
-  readonly connectionToken = crypto.randomUUID();
-  readonly sent: InboundMsg[] = [];
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  send(data: string): void {
-    this.sent.push(JSON.parse(data) as InboundMsg);
-  }
-  close(): void {
-    this.readyState = 3;
-  }
-  open(): void {
-    this.readyState = 1;
-    this.onopen!();
-    this.onmessage!({ data: connectionAuthorizationMsg(this.connectionToken) });
-  }
-  disconnect(): void {
-    this.readyState = 3;
-    this.onclose!();
-  }
-  lobby(fields: NetRoomFields = ROOM): void {
-    this.receive({ type: "lobby", seatCount: fields.seats.length, ...fields });
-  }
-  receive(message: ServerMsg): void {
-    this.onmessage!({ data: encodeDownlink(message) });
-  }
-}
-
 const ROOM = {
   roomId: "RETRY",
   host: 0,
@@ -144,15 +112,7 @@ const ROOM = {
 } satisfies NetRoomFields;
 
 beforeAll(async () => {
-  ensureHappyDom();
-  Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
-    get: () => 844,
-    configurable: true,
-  });
-  Object.defineProperty(SVGSVGElement.prototype, "clientHeight", {
-    get: () => 390,
-    configurable: true,
-  });
+  ensureGameDom();
   // Base UI 必须在 DOM 注册后求值。
   ({ ConnectionBanner, ConnectionFailureSound } =
     await import("@app/screens/shared/ConnectionBanner"));
@@ -223,7 +183,7 @@ afterAll(async () => {
 it("耗尽后恢复入口与校准忙碌", async () => {
   await controller.joinRoom(ROOM.roomId);
   sockets[0]!.open();
-  sockets[0]!.lobby();
+  sockets[0]!.lobby(ROOM);
   expect(controller.sessionReady).toBe(true);
   sockets[0]!.disconnect();
   expect(useNetStore.getState().connection).toBe("gaveUp");
@@ -247,7 +207,7 @@ it("耗尽后恢复入口与校准忙碌", async () => {
   expect(controller.sessionReady).toBe(false);
   expect(banner()!.textContent).toContain("校准");
   expect(retry!.disabled).toBe(true);
-  act(() => sockets[1]!.lobby());
+  act(() => sockets[1]!.lobby(ROOM));
   expect(controller.sessionReady).toBe(true);
   expect(banner()).toBeNull();
 });
@@ -256,7 +216,7 @@ it("恢复失败可重试与返回首页", async () => {
   const sounds = recordAudio();
   await controller.joinRoom(ROOM.roomId);
   sockets[0]!.open();
-  sockets[0]!.lobby();
+  sockets[0]!.lobby(ROOM);
   sockets[0]!.disconnect();
   useGameStore.getState().setScreen("game");
   act(() => {
@@ -370,7 +330,7 @@ it.each(["联机入口", "房间内"])("安卓从%s返回首页，已入房先�
     await click(LID.create);
     act(() => {
       sockets[0].open();
-      sockets[0].lobby();
+      sockets[0].lobby(ROOM);
     });
   }
   back.press();
@@ -2796,7 +2756,7 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(createRequests).toEqual([{ seats: 2 }]);
   expect(container.textContent).toContain("目标身价按地图默认");
   await act(async () => sockets[0]!.open());
-  await act(async () => sockets[0]!.lobby());
+  await act(async () => sockets[0]!.lobby(ROOM));
   expect(container.textContent).toContain(`地图默认 ${guanzhongData.targetNetWorth} 两`);
 
   await click(LID.start);
@@ -2876,8 +2836,8 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   await click(LID.join);
   await act(async () => sockets[0]!.open());
   expect(played).toHaveLength(0);
-  await act(async () => sockets[0]!.lobby());
-  await act(async () => sockets[0]!.lobby());
+  await act(async () => sockets[0]!.lobby(ROOM));
+  await act(async () => sockets[0]!.lobby(ROOM));
   expect(container.textContent).not.toContain("房间未找到");
   expect(played.map(({ src }) => src)).toEqual([BACKGROUND_MUSIC_TRACKS.room]);
   const roomMusic = played[0].element;

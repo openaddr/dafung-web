@@ -485,11 +485,7 @@ export class SnapshotEffects {
       this.cursors,
       previousInspection,
       previousReaction,
-      useFxStore
-        .getState()
-        .strike.pending.filter(
-          (row) => row.kind === "treasureTraded" || row.kind === "sellerChange",
-        ),
+      useFxStore.getState().strike.pending,
     );
     // 终局只是同一实际回合的下一批。保留已入队的行军和归账，画卷挂载时再封场。
     const backlog = this.queued.size + 1;
@@ -507,6 +503,7 @@ export class SnapshotEffects {
     this.broadcasts.accept(state, events, results, {
       cues: extracted,
       starts: this.cursors.cueStarts,
+      trades: this.cursors.trades,
       changes,
     });
     // 播报按整批下标写回进度后，再查实际入队的首拍。

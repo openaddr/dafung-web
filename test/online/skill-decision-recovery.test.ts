@@ -1,29 +1,13 @@
 import { expect, it } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armHeldSkill, armLanding, armPhase, giveJinnang } from "@dafung/core/engine/planter";
-import {
-  submissionMsg,
-  type EventBatchMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom, eventFrame, isReceipt } from "./headless-player-room";
 
-const receipt = (frame: ServerMsg): frame is SubmissionResultMsg =>
-  frame.type === "submissionResult";
-const roundStarted = (frame: ServerMsg): frame is EventBatchMsg =>
-  frame.type === "events" && frame.events.some((event) => event.kind === "roundStarted");
-
-type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
-
-async function connect(room: TestRoom, player: HeadlessPlayer) {
-  const socket = await room.socket(player.seat);
-  await player.connect(socket);
-  return socket;
-}
+const roundStarted = eventFrame("roundStarted");
 
 async function loseAcceptedReceipt(
   room: TestRoom,
@@ -62,7 +46,7 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
     const room = await openHeadlessTestRoom([], prepareLastLanding, { decisionTimeoutMs: 1000 });
     const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
     try {
-      const wires = await Promise.all(players.map((p) => connect(room, p)));
+      const wires = await Promise.all(players.map(room.connect));
       const [first, last, witness] = players;
       const { activeIndex, roundAnchor, turnNumber } = first.view.snapshot;
       expect(players[activeIndex].act({ type: "chooseLand", command: "endDecision" })).toEqual({
@@ -96,8 +80,8 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
       const saved = await loseAcceptedReceipt(room, wires, () => first.act({ type: "confirm" }));
 
       if (mode !== "原房停摆") room.restart();
-      const restored = await Promise.all(players.map((p) => connect(room, p)));
-      expect(await first.readUntil(receipt, "同编号重发")).toEqual(saved);
+      const restored = await Promise.all(players.map(room.connect));
+      expect(await first.readUntil(isReceipt, "同编号重发")).toEqual(saved);
       expect(first.view.decisionPoint).toBeNull();
       expect(first.view.roundSkillDraft).toMatchObject({
         candidates: offers[0],
@@ -116,7 +100,7 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
           );
 
       await room.advance(599);
-      restored[1] = await connect(room, last);
+      restored[1] = await room.connect(last);
       expect(last.view.decisionPoint).toBe(lastPoint);
       const manual = mode === "重启手答";
       const lastSkill = offers[1][manual ? 1 : 0].id;
@@ -126,8 +110,8 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
           last.act({ type: "confirm" }, lastPoint),
         );
         room.restart();
-        await Promise.all(players.map((p) => connect(room, p)));
-        expect(await last.readUntil(receipt, "收齐后的原回执")).toEqual(finalReceipt);
+        await Promise.all(players.map(room.connect));
+        expect(await last.readUntil(isReceipt, "收齐后的原回执")).toEqual(finalReceipt);
       } else {
         await room.advance(1);
         const published = await witness.readUntil(roundStarted, "未答席停摆到期后开轮", 1000);
@@ -138,7 +122,7 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
           [1, lastSkill],
         ]);
         expect(published.events.filter((e) => e.kind === "roundStarted")).toHaveLength(1);
-        await Promise.all([connect(room, first), connect(room, last)]);
+        await Promise.all([room.connect(first), room.connect(last)]);
       }
       expect(witness.view.snapshot).toMatchObject({
         activeIndex: roundAnchor,
@@ -162,11 +146,11 @@ it("掉线保留窗到期的两席在轮首托管，代答间重启仍补上未�
   );
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   try {
-    await Promise.all(players.map((p) => connect(room, p)));
+    await Promise.all(players.map(room.connect));
     const witness = players[players[0].view.snapshot.activeIndex];
     const controlled = players.filter((p) => p !== witness);
     // 归座摘要先确认三席在线，避免另两席同拍上线又离线被合并成无变化。
-    await connect(room, witness);
+    await room.connect(witness);
     for (const p of controlled) p.close();
     await witness.readUntil(
       (frame) =>
@@ -182,16 +166,16 @@ it("掉线保留窗到期的两席在轮首托管，代答间重启仍补上未�
         controlled.every((p) => frame.seats[p.seat].autoPilot),
       "保留窗到期接管两席",
     );
-    await Promise.all(controlled.map((p) => connect(room, p)));
+    await Promise.all(controlled.map(room.connect));
     expect(witness.act({ type: "chooseLand", command: "endDecision" })).toEqual({
       status: "submitted",
     });
-    expect(await witness.readUntil(receipt, "收尾落格")).toMatchObject({ outcome: "accepted" });
-    await Promise.all(controlled.map((p) => connect(room, p)));
+    expect(await witness.readUntil(isReceipt, "收尾落格")).toMatchObject({ outcome: "accepted" });
+    await Promise.all(controlled.map(room.connect));
     const offers = controlled.map((p) => p.view.roundSkillDraft!);
     expect(offers.map((o) => o.confirmedSkillId)).toEqual([offers[0].candidates[0].id, null]);
     room.restart();
-    await connect(room, witness);
+    await room.connect(witness);
     await room.advance(0);
     const frame = await witness.readUntil(roundStarted, "恢复后剩余托管席代答", 1000);
     expect(
@@ -216,18 +200,18 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
     const actor = new HeadlessPlayer(room.id, 0);
     const peer = new HeadlessPlayer(room.id, 1);
     try {
-      const initial = await Promise.all([connect(room, actor), connect(room, peer)]);
+      const initial = await Promise.all([room.connect(actor), room.connect(peer)]);
       const { turnNumber } = actor.view.snapshot;
       const cardPoint = actor.view.decisionPoint!;
       actor.act({ type: "selectCard", handIndex: 0 });
       const played = await loseAcceptedReceipt(room, initial, () => actor.act({ type: "confirm" }));
-      const [, rejoinedPeer] = await Promise.all([connect(room, actor), connect(room, peer)]);
-      expect(await actor.readUntil(receipt, "原出牌回执")).toEqual(played);
+      const [, rejoinedPeer] = await Promise.all([room.connect(actor), room.connect(peer)]);
+      expect(await actor.readUntil(isReceipt, "原出牌回执")).toEqual(played);
       const candidates = actor.view.skillSwap!.candidates;
       const point = actor.view.decisionPoint;
       await room.advance(400);
       room.restart();
-      const restored = await Promise.all([connect(room, actor), connect(room, peer)]);
+      const restored = await Promise.all([room.connect(actor), room.connect(peer)]);
       expect(actor.view.skillSwap!.candidates).toEqual(candidates);
       expect(actor.view.decisionPoint).toBe(point);
       expect(peer.view.skillSwap).toBeNull();
@@ -242,7 +226,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
           cmd: { type: "resolveSkillSwap", action: "keep" },
         }),
       );
-      expect(await actor.readUntil(receipt, "过期出牌点")).toMatchObject({
+      expect(await actor.readUntil(isReceipt, "过期出牌点")).toMatchObject({
         outcome: "rejected",
         reasonCode: "staleDecisionPoint",
       });
@@ -253,7 +237,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
       let expectedSkill = "jixing";
       if (answer === "停摆代换") {
         await room.advance(599);
-        await connect(room, actor);
+        await room.connect(actor);
         expect(actor.view.decisionPoint).toBe(point);
         await room.advance(1);
         await peer.readUntil(
@@ -273,8 +257,8 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
           actor.act({ type: answer === "本人换技" ? "confirm" : "keepSkills" }),
         );
         room.restart();
-        await Promise.all([connect(room, actor), connect(room, peer)]);
-        expect(await actor.readUntil(receipt, "原换技回执")).toEqual(saved);
+        await Promise.all([room.connect(actor), room.connect(peer)]);
+        expect(await actor.readUntil(isReceipt, "原换技回执")).toEqual(saved);
       }
       for (const p of [actor, peer]) {
         expect(p.view.snapshot).toMatchObject({

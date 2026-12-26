@@ -5,19 +5,12 @@ import { grantProperty, placePlayer, setCash } from "@dafung/core/engine/planter
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
 
-type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type ActiveSkillCommand = Extract<GameCommand, { type: "useSkill" }>;
 
 const fire = { type: "useSkill", skillId: "huogong" } as const;
 const fireOption = skillOptionId(fire.skillId);
-
-async function connect(room: TestRoom, player: HeadlessPlayer) {
-  const socket = await room.socket(player.seat);
-  await player.connect(socket);
-  return socket;
-}
 
 function skillSubmission(
   room: TestRoom,
@@ -60,10 +53,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    const [actorSocket, peerSocket] = await Promise.all([
-      connect(room, actor),
-      connect(room, peer),
-    ]);
+    const [actorSocket, peerSocket] = await Promise.all([room.connect(actor), room.connect(peer)]);
     const handPoint = actor.view.decisionPoint!;
     expect(actor.view.jinnang?.options.find(({ id }) => id === fireOption)).toMatchObject({
       skillId: "huogong",
@@ -125,7 +115,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(actor.act({ type: "toggleTarget", id: alternative.index })).toEqual({ status: "draft" });
     actorSocket.close();
     await actorSocket.waitClosed(1000);
-    const resumedSocket = await connect(room, actor);
+    const resumedSocket = await room.connect(actor);
     expect(actor.view.decisionPoint).toBe(targetPoint);
     expect(actor.view.jinnang).toMatchObject({
       pendingSkill: { skillId: "huogong" },
@@ -227,7 +217,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
 
     room.restart();
     await resumedSocket.waitClosed(1000);
-    const reconnected = await connect(room, actor);
+    const reconnected = await room.connect(actor);
     reconnected.sendRaw(
       skillSubmission(room, 0, targetPoint, accepted.submissionId, confirm, accepted.requestId),
     );

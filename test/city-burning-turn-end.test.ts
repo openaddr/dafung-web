@@ -3,6 +3,7 @@ import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
+import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { createMemorySink } from "@app/fx/sinks";
 import {
   applySeatEventBatch,
@@ -116,6 +117,34 @@ function playJinnang(g: GameEngine, cardId: string, target: number): void {
   submit(g, { type: "useJinnang", cardId });
   submit(g, { type: "useJinnang", cardId, targets: [target] });
 }
+
+it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进度", () => {
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 0 });
+  grantProperty(g, 0, CITY, 1);
+  grantProperty(g, 1, LATER_CITY, 1);
+  grantProperty(g, 2, last.propertyId, 1);
+  playJinnang(g, "火烧连营", TILE);
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  armPhase(g, { turnPhase: "AwaitingDecision" });
+  submit(g, { type: "endDecision" });
+
+  const { events } = seatEventBatch(g, 1);
+  const cursors = createExtractCursors();
+  const cues = extractBatchEvents(g, events, undefined, 1, cursors);
+  const results = cues.filter((cue) => cue.kind === "strikeResult");
+  const { cueStarts: starts, trades } = cursors;
+  new RecentBroadcast().accept(g, events, results, { cues, starts, trades, changes: [] });
+  expect(cues.slice(0, 4)).toMatchObject([
+    { kind: "cityBurned", tileIndex: TILE },
+    { kind: "cityBurned", tileIndex: later.index },
+    { kind: "cityBurned", tileIndex: last.index },
+    { kind: "strikeResult" },
+  ]);
+  expect(results[0].group?.cities).toHaveLength(3);
+  // 公开序号 0 是回合结束，1 是晋阳扣防。
+  expect(results[0].progress).toMatchObject({ seq: 1, seat: 0 });
+});
 
 it("火烧连营同拍标出各城实扣，降级、接城后按席归账", async () => {
   const g = makeEngine();

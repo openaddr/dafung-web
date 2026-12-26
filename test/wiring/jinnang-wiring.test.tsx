@@ -5,19 +5,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { skillCardArt } from "@app/components/card/skill-card-art";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
-import { useFxStore } from "@app/fx/fxStore";
 import { cardMotionMs, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import type { WebSocketLike } from "@app/net/reconnecting-socket";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { createRackPreview } from "@app/screens/game/use-hand-rack-gesture";
-import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
+import type { GameEngine, GameCommand, SeatConfig } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty, type TileDef } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { JINNANG_DECK_LIST, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   armBankrupt,
@@ -45,26 +42,25 @@ import { redactEvents } from "@dafung/core/room/seat-projection";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { IDBFactory } from "fake-indexeddb";
 import { act, useLayoutEffect, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import pkg from "../../package.json";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
+import { MAP } from "../../scripts/engine-helpers";
+import { click, docQ as modalQ, matchScreenHost, q, seedPlayingEngine } from "./match-screen";
+import { setController } from "@app/controllers/registry";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "../online/headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "../online/headless-player-room";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
-type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
 type ExtractModule = typeof import("@app/fx/event-extract");
 type OrchestratorModule = typeof import("@app/fx/orchestrator");
 type SinksModule = typeof import("@app/fx/sinks");
 let GameScreen: GameScreenModule["GameScreen"];
-let setController: RegistryModule["setController"];
 let OnlineController: (typeof import("@app/controllers/online"))["OnlineController"];
 let extractBatchEvents: ExtractModule["extractBatchEvents"];
 let present: OrchestratorModule["present"];
@@ -77,99 +73,26 @@ type WiringController = GameControllerClass & {
 };
 let newWiringController: (e: GameEngine, deferCommands: boolean) => WiringController;
 
-const MAP = loadMap(guanzhongData);
-const SEED = 67;
 const NativeWebSocket = WebSocket; // happy-dom 注册前保留 Bun 的真实传输。
 
-/** 首座为本席。 */
-const SEATS: SeatConfig[] = [
-  { name: "座 1", isBot: false, guohao: "魏" },
-  { name: "座 2", isBot: true },
-  { name: "座 3", isBot: true },
-  { name: "座 4", isBot: true },
-];
-
-/** 通过公共命令开局。各用例自行种植所需手牌与相位。 */
-function seedPlayingEngine(seats = SEATS): GameEngine {
-  const e = new GameEngine(MAP.board, MAP.catalog, createDice(SEED), {
-    seats,
-    targetNetWorth: MAP.targetNetWorth,
-    startingCash: MAP.startingCash,
-    startingTreasures: MAP.startingTreasures,
-    seed: SEED,
-    mapId: "guanzhong",
-  });
-  e.beginCapitalSelection();
-  while (e.phase === "Setup") {
-    if (!e.aiSetupStep()) {
-      const r = e.pickCapital(e.currentSetupPlayerIndex, Math.min(...e.offeredCapitals));
-      if (!r.ok) throw new Error(`种局:选都被拒(${r.reason ?? "未知"})`);
-    }
-  }
-  if (e.phase !== "Playing") throw new Error(`种局:选都链后非 Playing(phase=${e.phase})`);
-  return e;
-}
-
-let container: HTMLElement | null = null;
-let root: Root | null = null;
+const screen = matchScreenHost();
+let online: { room: TestRoom; previousServer: string } | null = null;
 let clock: ReturnType<typeof installControlledClock> | null = null;
 let originalIndexedDb: PropertyDescriptor | undefined;
 
-/** act() 内挂 GameScreen;卸载统一走 afterEach。 */
-function mount(content = <GameScreen />): HTMLElement {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  act(() => {
-    root = createRoot(container!);
-    root.render(content);
-  });
-  return container;
-}
-
-/** 布置局面后挂载。每次 writeEngine 执行完毕都重新同步本席。 */
 function startGame(
   plant: (e: GameEngine) => void,
   deferCommands = false,
-  content?: React.ReactElement,
+  content = <GameScreen />,
   seats?: SeatConfig[],
-): {
-  el: HTMLElement;
-  engine: GameEngine;
-  writeEngine: (write: (e: GameEngine) => void) => void;
-  snap: () => GameSnapshot;
-  completeCommand: (rejection?: string) => void;
-} {
-  const e = seedPlayingEngine(seats);
-  plant(e);
-  const c = newWiringController(e, deferCommands);
-  setController(c);
-  act(() => {
-    c.resync();
-  });
-  const el = mount(content);
+) {
+  const engine = seedPlayingEngine(seats);
+  plant(engine);
+  const controller = newWiringController(engine, deferCommands);
   return {
-    el,
-    engine: e,
-    writeEngine: (write) => {
-      write(e);
-      act(() => {
-        c.resync();
-      });
-    },
-    snap: () => useGameStore.getState().snapshot!,
-    completeCommand: (rejection) => act(() => c.completeCommand(rejection)),
+    ...screen.mountPlaying(engine, controller, content),
+    completeCommand: (rejection?: string) => act(() => controller.completeCommand(rejection)),
   };
-}
-
-function q(scope: ParentNode, id: string): Element | null {
-  return scope.querySelector(`[data-testid="${id}"]`);
-}
-
-/** 在 act 内派发冒泡点击，走 React 事件处理。 */
-function click(el: Element): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
 }
 
 function recordMediaPlayback() {
@@ -594,7 +517,7 @@ it("挂载过程中越过截止时，倒计时归零同时锁住应答", async (
     );
   }
 
-  const el = mount(<ClosingReaction />);
+  const el = screen.mount(<ClosingReaction />);
   expect(q(el, TESTIDS.reactionTimer)?.textContent).toBe("0");
   expect(q(el, TESTIDS.reactionDecline)?.hasAttribute("disabled")).toBe(true);
   expect(q(el, TESTIDS.reactionConfirm)?.hasAttribute("disabled")).toBe(true);
@@ -675,92 +598,80 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
     "布防",
     ...Array(6).fill("急行令"),
   ];
-  const previousServer = getServerBase();
-  const room = await openHeadlessTestRoom([], (game) => giveJinnang(game, 0, hand));
-  try {
-    const el = await mountOnlineJinnang(room);
-    const player = () => useGameStore.getState().snapshot!.players[0];
-    const cards = () =>
-      Array.from(
-        q(el, TESTIDS.jinnangHand)!.querySelectorAll<HTMLButtonElement>("[data-hand-index]"),
-      );
-    const slots = () => {
-      const visible = cards();
-      for (const button of visible) {
-        click(button);
-        expect(button.getAttribute("aria-pressed")).toBe("true");
-        expect(q(el, TESTIDS.selectedJinnangText)).not.toBeNull();
-      }
-      click(visible[visible.length - 1]);
-      return visible.map((button) => Number(button.dataset.handIndex));
-    };
-    const flip = (target: Element) => {
-      const touch = { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true };
-      act(() => {
-        target.dispatchEvent(new PointerEvent("pointerdown", { ...touch, clientY: 75 }));
-        target.dispatchEvent(new PointerEvent("pointermove", { ...touch, clientY: 65 }));
-        target.dispatchEvent(new PointerEvent("pointerup", { ...touch, clientX: 44, clientY: 31 }));
-      });
-    };
-    click(q(el, TESTIDS.jinnangToggle)!);
-    expect(slots()).toEqual([30, 31, 32, 33, 34, 35, 1, 2, 3, 4, 5, 6]);
-    flip(cards()[0]);
-    click(q(el, TESTIDS.pileBroadcast)!);
-    click(q(el, TESTIDS.jinnangToggle)!);
-    expect(slots()).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
-    flip(q(el, TESTIDS.jinnangHand)!);
-    expect(slots()).toEqual([19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 29]);
-    // 从尾组用读屏入口往返，逐张可辨，翻组只移动焦点。
-    const names = new Set<string>();
-    for (const label of ["上一组锦囊", "上一组锦囊", "下一组锦囊", "下一组锦囊"]) {
-      const buttons = q(el, TESTIDS.jinnangHand)!.querySelectorAll("button");
-      click(Array.from(buttons).find((button) => button.textContent === label)!);
-      expect(document.activeElement === cards()[0]).toBe(true);
-      for (const card of cards()) {
-        const name = card.getAttribute("aria-label");
-        if (name && !card.closest('[hidden], [inert], [aria-hidden="true"]')) names.add(name);
-      }
+  const room = await openJinnangRoom([], (game) => giveJinnang(game, 0, hand));
+  const el = await mountOnlineJinnang(room);
+  const player = () => useGameStore.getState().snapshot!.players[0];
+  const cards = () =>
+    Array.from(
+      q(el, TESTIDS.jinnangHand)!.querySelectorAll<HTMLButtonElement>("[data-hand-index]"),
+    );
+  const slots = () => {
+    const visible = cards();
+    for (const button of visible) {
+      click(button);
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(q(el, TESTIDS.selectedJinnangText)).not.toBeNull();
     }
-    expect(names.size).toBe(hand.length);
-    expect(useGameStore.getState().seatView!.jinnang!.selectedOption).toBeNull();
-    click(cards()[11]);
-    click(q(el, TESTIDS.pileBroadcast)!);
-    click(q(el, TESTIDS.actionbarReturn)!);
-    expect(cards()[11].getAttribute("aria-pressed")).toBe("true");
-    const target = async () => {
-      click(q(el, TESTIDS.actionbarPlay)!);
-      await waitForGameState(
-        "布防选城",
-        (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
-      );
-    };
-    await target();
-    click(q(el, TESTIDS.actionbarCancel)!);
-    await waitForGameState(
-      "撤回布防",
-      (s) => s.interactive && s.seatView?.jinnang?.stage === "hand",
-    );
-    expect(document.activeElement === cards()[11]).toBe(true);
-    expect(player().jinnangHand).toEqual(hand);
-    click(cards()[11]);
-    await target();
-    click(el.querySelector(TESTIDS.cityTarget(player().capitalIndex))!);
-    expect(
-      el.querySelector(TESTIDS.city(player().capitalIndex))!.getAttribute("aria-description"),
-    ).toContain("0→6");
-    click(q(el, TESTIDS.actionbarTarget)!);
-    await waitForGameState(
-      "布防归账",
-      (s) => s.interactive && s.snapshot?.jinnangDiscard.includes("布防") === true,
-    );
-    expect(player().jinnangHand).toEqual([...hand.slice(0, 29), ...hand.slice(30)]);
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
+    click(visible[visible.length - 1]);
+    return visible.map((button) => Number(button.dataset.handIndex));
+  };
+  const flip = (target: Element) => {
+    const touch = { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true };
+    act(() => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { ...touch, clientY: 75 }));
+      target.dispatchEvent(new PointerEvent("pointermove", { ...touch, clientY: 65 }));
+      target.dispatchEvent(new PointerEvent("pointerup", { ...touch, clientX: 44, clientY: 31 }));
     });
+  };
+  click(q(el, TESTIDS.jinnangToggle)!);
+  expect(slots()).toEqual([30, 31, 32, 33, 34, 35, 1, 2, 3, 4, 5, 6]);
+  flip(cards()[0]);
+  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.jinnangToggle)!);
+  expect(slots()).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+  flip(q(el, TESTIDS.jinnangHand)!);
+  expect(slots()).toEqual([19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 29]);
+  // 从尾组用读屏入口往返，逐张可辨，翻组只移动焦点。
+  const names = new Set<string>();
+  for (const label of ["上一组锦囊", "上一组锦囊", "下一组锦囊", "下一组锦囊"]) {
+    const buttons = q(el, TESTIDS.jinnangHand)!.querySelectorAll("button");
+    click(Array.from(buttons).find((button) => button.textContent === label)!);
+    expect(document.activeElement === cards()[0]).toBe(true);
+    for (const card of cards()) {
+      const name = card.getAttribute("aria-label");
+      if (name && !card.closest('[hidden], [inert], [aria-hidden="true"]')) names.add(name);
+    }
   }
+  expect(names.size).toBe(hand.length);
+  expect(useGameStore.getState().seatView!.jinnang!.selectedOption).toBeNull();
+  click(cards()[11]);
+  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.actionbarReturn)!);
+  expect(cards()[11].getAttribute("aria-pressed")).toBe("true");
+  const target = async () => {
+    click(q(el, TESTIDS.actionbarPlay)!);
+    await waitForGameState(
+      "布防选城",
+      (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
+    );
+  };
+  await target();
+  click(q(el, TESTIDS.actionbarCancel)!);
+  await waitForGameState("撤回布防", (s) => s.interactive && s.seatView?.jinnang?.stage === "hand");
+  expect(document.activeElement === cards()[11]).toBe(true);
+  expect(player().jinnangHand).toEqual(hand);
+  click(cards()[11]);
+  await target();
+  click(el.querySelector(TESTIDS.cityTarget(player().capitalIndex))!);
+  expect(
+    el.querySelector(TESTIDS.city(player().capitalIndex))!.getAttribute("aria-description"),
+  ).toContain("0→6");
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await waitForGameState(
+    "布防归账",
+    (s) => s.interactive && s.snapshot?.jinnangDiscard.includes("布防") === true,
+  );
+  expect(player().jinnangHand).toEqual([...hand.slice(0, 29), ...hand.slice(30)]);
 });
 
 it("相邻锦囊按下和横滑时抬牌、牌文和目标同步，滑出还原，松手才草选", () => {
@@ -1055,47 +966,35 @@ it("连续快查两座城，一次返回原锦囊和右栏滚动位置", () => {
 });
 
 it("从最小化抉择快查城池，一次返回保存的清算选择与滚动位置", async () => {
-  const previousServer = getServerBase();
-  const room = await openHeadlessTestRoom([], (e) => {
+  const room = await openJinnangRoom([], (e) => {
     setCash(e, 0, 0);
     giveTreasure(e, 0, [e.treasureDeck.find(({ name }) => name === "小斛")!]);
     armDebt(e, 1000, null);
   });
-  try {
-    const el = await mountOnlineJinnang(
-      room,
-      (s) => s.interactive && s.seatView?.bankruptcy != null,
-    );
-    const decision = () => q(el, SCROLL_TESTIDS.bankruptcyScroll)!;
-    const tab = [...decision().querySelectorAll('[role="tab"]')].find(
-      (button) => button.textContent === "珍宝",
-    );
-    if (tab === undefined) throw new Error("清算缺少珍宝分类");
-    click(tab);
-    const asset = q(decision(), SCROLL_TESTIDS.bankruptcyAsset("treasure", "hu"))!;
-    const viewport = asset.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-    click(asset);
-    viewport.scrollTop = 52;
-    click(q(decision(), TESTIDS.modalMinimize)!);
-    await settle();
-    expect(decision().closest("[hidden]")).not.toBeNull();
-    click(el.querySelector(TESTIDS.city(1))!);
-    click(el.querySelector(TESTIDS.city(3))!);
-    const right = el.querySelector("[data-peek-scroll]")!;
-    const detail = q(right, SCROLL_TESTIDS.tileDetailScroll);
-    expect(detail).not.toBeNull();
-    click(q(el, SCROLL_TESTIDS.scrollClose)!);
-    await settle();
-    expect(decision().closest("[hidden]")).toBeNull();
-    expect(asset.getAttribute("aria-pressed")).toBe("true");
-    expect(viewport.scrollTop).toBe(52);
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
-  }
+  const el = await mountOnlineJinnang(room, (s) => s.interactive && s.seatView?.bankruptcy != null);
+  const decision = () => q(el, SCROLL_TESTIDS.bankruptcyScroll)!;
+  const tab = [...decision().querySelectorAll('[role="tab"]')].find(
+    (button) => button.textContent === "珍宝",
+  );
+  if (tab === undefined) throw new Error("清算缺少珍宝分类");
+  click(tab);
+  const asset = q(decision(), SCROLL_TESTIDS.bankruptcyAsset("treasure", "hu"))!;
+  const viewport = asset.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  click(asset);
+  viewport.scrollTop = 52;
+  click(q(decision(), TESTIDS.modalMinimize)!);
+  await settle();
+  expect(decision().closest("[hidden]")).not.toBeNull();
+  click(el.querySelector(TESTIDS.city(1))!);
+  click(el.querySelector(TESTIDS.city(3))!);
+  const right = el.querySelector("[data-peek-scroll]")!;
+  const detail = q(right, SCROLL_TESTIDS.tileDetailScroll);
+  expect(detail).not.toBeNull();
+  click(q(el, SCROLL_TESTIDS.scrollClose)!);
+  await settle();
+  expect(decision().closest("[hidden]")).toBeNull();
+  expect(asset.getAttribute("aria-pressed")).toBe("true");
+  expect(viewport.scrollTop).toBe(52);
 });
 
 function seatPointer(button: Element, type: string, clientY = 0) {
@@ -1317,8 +1216,14 @@ async function waitForGameState(
   });
 }
 
+async function openJinnangRoom(hand: string[], prepare: (game: GameEngine) => void) {
+  const room = await openHeadlessTestRoom(hand, prepare);
+  online = { room, previousServer: getServerBase() };
+  return room;
+}
+
 async function mountOnlineJinnang(
-  room: Awaited<ReturnType<typeof openHeadlessTestRoom>>,
+  room: TestRoom,
   ready: (state: ReturnType<typeof useGameStore.getState>) => boolean = (s) =>
     s.interactive && s.seatView?.jinnang?.stage === "hand",
   seat = 0,
@@ -1345,7 +1250,7 @@ async function mountOnlineJinnang(
   await controller.joinRoom(room.id);
   await waitForGameState("入座后的可操作局面", ready);
   // 清算卷轴首次挂载时，滚动区在微任务中提交测量。
-  return act(async () => mount());
+  return act(async () => screen.mount(<GameScreen />));
 }
 
 it.each([
@@ -1354,35 +1259,26 @@ it.each([
 ] as const)(
   "草选急行令切到%s时不能误结束，返回取消后可从该页结束出牌",
   async (_resource, resourceTab) => {
-    const previousServer = getServerBase();
-    const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, ["急行令"]));
-    try {
-      const el = await mountOnlineJinnang(room);
-      const card = () => q(el, TESTIDS.jinnangCard("急行令"))!;
-      const switchResource = () => click(q(el, resourceTab)!);
-      const pass = () => q(el, TESTIDS.actionbarPass) as HTMLButtonElement | null;
+    const room = await openJinnangRoom([], (engine) => giveJinnang(engine, 0, ["急行令"]));
+    const el = await mountOnlineJinnang(room);
+    const card = () => q(el, TESTIDS.jinnangCard("急行令"))!;
+    const switchResource = () => click(q(el, resourceTab)!);
+    const pass = () => q(el, TESTIDS.actionbarPass) as HTMLButtonElement | null;
 
-      click(q(el, TESTIDS.jinnangToggle)!);
-      click(card());
-      switchResource();
-      expect(pass() === null).toBe(true);
-      expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
-      click(q(el, TESTIDS.actionbarReturn)!);
-      expect(card().getAttribute("aria-pressed")).toBe("true");
-      expect(q(el, TESTIDS.actionbarPlay)?.hasAttribute("disabled")).toBe(false);
-      click(q(el, TESTIDS.actionbarCancel)!);
-      switchResource();
-      expect(pass()?.disabled).toBe(false);
-      click(pass()!);
-      await waitForGameState("房间结束出牌", (s) => s.snapshot?.turnPhase === "Roll");
-      expect(useGameStore.getState().snapshot!.players[0].jinnangHand).toEqual(["急行令"]);
-    } finally {
-      setServerBase(previousServer);
-      await act(async () => {
-        setController(null);
-        await room.close();
-      });
-    }
+    click(q(el, TESTIDS.jinnangToggle)!);
+    click(card());
+    switchResource();
+    expect(pass() === null).toBe(true);
+    expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
+    click(q(el, TESTIDS.actionbarReturn)!);
+    expect(card().getAttribute("aria-pressed")).toBe("true");
+    expect(q(el, TESTIDS.actionbarPlay)?.hasAttribute("disabled")).toBe(false);
+    click(q(el, TESTIDS.actionbarCancel)!);
+    switchResource();
+    expect(pass()?.disabled).toBe(false);
+    click(pass()!);
+    await waitForGameState("房间结束出牌", (s) => s.snapshot?.turnPhase === "Roll");
+    expect(useGameStore.getState().snapshot!.players[0].jinnangHand).toEqual(["急行令"]);
   },
 );
 
@@ -1396,8 +1292,7 @@ function leaveCooldownCandidates(game: GameEngine, seat: number) {
 
 it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，确认后才替换或保留", async () => {
   using back = androidBack();
-  const previousServer = getServerBase();
-  const room = await openHeadlessTestRoom([], (engine) => {
+  const room = await openJinnangRoom([], (engine) => {
     armHeldSkill(engine, 0, "yuli", { lastFiredRound: engine.round });
     armHeldSkill(engine, 0, "zhijin", { lastFiredRound: null });
     engine.gainSkill(0, "delongwangshu");
@@ -1411,117 +1306,108 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
     for (let i = 1; i < history.length; i++) engine.replaceSkill(0, history[i - 1], history[i]);
     giveJinnang(engine, 0, ["随机应变", "随机应变", "随机应变", "横征暴敛"]);
   });
-  try {
-    const el = await mountOnlineJinnang(room);
-    click(q(el, TESTIDS.jinnangToggle)!);
-    const state = () => useGameStore.getState();
-    const openSwap = async (motion: "中途减动" | "已减动") => {
-      click(q(el, TESTIDS.jinnangCard("随机应变"))!);
-      click(q(el, TESTIDS.actionbarPlay)!);
-      await waitForGameState("换技选项", (s) => s.seatView?.skillSwap != null && s.interactive);
-      const fan = () => el.querySelector('[data-card-motion="skillSwap"]');
-      if (motion === "中途减动") {
-        expect(fan()).not.toBeNull();
-        expect(modalQ(SCROLL_TESTIDS.scrollShell)).toBeNull();
-        changeMotion("reduce");
-        await settle();
-      }
-      expect(fan()).toBeNull();
-      return q(document, SCROLL_TESTIDS.scrollShell)!;
-    };
-    const button = (scope: Element, text: string) =>
-      [...scope.querySelectorAll("button")].find((entry) => entry.textContent === text)!;
-    const card = (scope: Element, id: string) => q(scope, TESTIDS.skillCard(id))!;
-    const reading = (scope: Element, name: string) =>
-      scope.querySelector(`[aria-label="${name}牌文"]`)?.textContent;
-    const heldSkills = () => state().snapshot!.players[0].heldSkills;
-    const before = heldSkills();
-    const compare = await openSwap("中途减动");
-    const candidates = state().seatView!.skillSwap!.candidates;
-    const fire = candidates.find(({ id }) => id === "huogong")!;
-    const other = candidates.find(({ id }) => id === "yingzi")!;
-    for (const { skillId } of before) expect(card(compare, skillId)).not.toBeNull();
-    click(card(compare, "yuli"));
-    expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
-    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: null, oldSkillId: null });
-    expect(button(compare, "确认替换").disabled).toBe(true);
-    click(card(compare, other.id));
-    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: "yuli" });
-    click(card(compare, fire.id));
-    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: "yuli" });
-    expect(button(compare, "确认替换").disabled).toBe(false);
-    expect(reading(compare, fire.name)).toContain(fire.desc);
-    expect(reading(compare, fire.name)).toContain("冷却周期 5 轮");
-    expect(card(compare, "yuli").textContent).toContain("冷却剩 1 轮");
-    click(card(compare, fire.id));
-    expect(button(compare, "确认替换").disabled).toBe(true);
-    expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
-    expect(card(compare, "yuli").getAttribute("aria-label")).toContain("冷却剩 1 轮");
-    click(card(compare, other.id));
-    back.press();
-    expect(card(compare, other.id).getAttribute("aria-pressed")).toBe("false");
-    expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
-    click(card(compare, fire.id));
-    click(card(compare, "yuli"));
-    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: null });
-    expect(button(compare, "确认替换").disabled).toBe(true);
-    click(button(compare, "不替换"));
-    await waitForGameState("保留后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
-    expect(heldSkills()).toEqual(before);
+  const el = await mountOnlineJinnang(room);
+  click(q(el, TESTIDS.jinnangToggle)!);
+  const state = () => useGameStore.getState();
+  const openSwap = async (motion: "中途减动" | "已减动") => {
+    click(q(el, TESTIDS.jinnangCard("随机应变"))!);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    await waitForGameState("换技选项", (s) => s.seatView?.skillSwap != null && s.interactive);
+    const fan = () => el.querySelector('[data-card-motion="skillSwap"]');
+    if (motion === "中途减动") {
+      expect(fan()).not.toBeNull();
+      expect(modalQ(SCROLL_TESTIDS.scrollShell)).toBeNull();
+      changeMotion("reduce");
+      await settle();
+    }
+    expect(fan()).toBeNull();
+    return q(document, SCROLL_TESTIDS.scrollShell)!;
+  };
+  const button = (scope: Element, text: string) =>
+    [...scope.querySelectorAll("button")].find((entry) => entry.textContent === text)!;
+  const card = (scope: Element, id: string) => q(scope, TESTIDS.skillCard(id))!;
+  const reading = (scope: Element, name: string) =>
+    scope.querySelector(`[aria-label="${name}牌文"]`)?.textContent;
+  const heldSkills = () => state().snapshot!.players[0].heldSkills;
+  const before = heldSkills();
+  const compare = await openSwap("中途减动");
+  const candidates = state().seatView!.skillSwap!.candidates;
+  const fire = candidates.find(({ id }) => id === "huogong")!;
+  const other = candidates.find(({ id }) => id === "yingzi")!;
+  for (const { skillId } of before) expect(card(compare, skillId)).not.toBeNull();
+  click(card(compare, "yuli"));
+  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: null, oldSkillId: null });
+  expect(button(compare, "确认替换").disabled).toBe(true);
+  click(card(compare, other.id));
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: "yuli" });
+  click(card(compare, fire.id));
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: "yuli" });
+  expect(button(compare, "确认替换").disabled).toBe(false);
+  expect(reading(compare, fire.name)).toContain(fire.desc);
+  expect(reading(compare, fire.name)).toContain("冷却周期 5 轮");
+  expect(card(compare, "yuli").textContent).toContain("冷却剩 1 轮");
+  click(card(compare, fire.id));
+  expect(button(compare, "确认替换").disabled).toBe(true);
+  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
+  expect(card(compare, "yuli").getAttribute("aria-label")).toContain("冷却剩 1 轮");
+  click(card(compare, other.id));
+  back.press();
+  expect(card(compare, other.id).getAttribute("aria-pressed")).toBe("false");
+  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
+  click(card(compare, fire.id));
+  click(card(compare, "yuli"));
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: null });
+  expect(button(compare, "确认替换").disabled).toBe(true);
+  click(button(compare, "不替换"));
+  await waitForGameState("保留后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
+  expect(heldSkills()).toEqual(before);
 
-    const swap = await openSwap("已减动");
-    click(card(swap, other.id));
-    click(card(swap, "yuli"));
-    const offered = state().seatView!.skillSwap!.candidates;
-    back.press();
-    expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: null });
-    back.press();
-    expect(state().seatView!.skillSwap).toMatchObject({
-      newSkillId: null,
-      oldSkillId: null,
-      candidates: offered,
-    });
-    expect(card(swap, other.id).getAttribute("aria-pressed")).toBe("false");
-    click(card(swap, fire.id));
-    const confirm = button(swap, "确认替换");
-    expect(confirm.disabled).toBe(true);
-    click(card(swap, "yuli"));
-    click(card(swap, "jixing"));
-    expect(swap.querySelector('[role="status"]')!.textContent).toBe("疾行 → 火攻");
-    expect(heldSkills()).toEqual(before);
-    expect(confirm.disabled).toBe(false);
-    click(confirm);
-    await waitForGameState("换技后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
-    const after = [...before.slice(0, -1), { skillId: fire.id, lastFiredRound: null }];
-    expect(heldSkills()).toEqual(after);
+  const swap = await openSwap("已减动");
+  click(card(swap, other.id));
+  click(card(swap, "yuli"));
+  const offered = state().seatView!.skillSwap!.candidates;
+  back.press();
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: null });
+  back.press();
+  expect(state().seatView!.skillSwap).toMatchObject({
+    newSkillId: null,
+    oldSkillId: null,
+    candidates: offered,
+  });
+  expect(card(swap, other.id).getAttribute("aria-pressed")).toBe("false");
+  click(card(swap, fire.id));
+  const confirm = button(swap, "确认替换");
+  expect(confirm.disabled).toBe(true);
+  click(card(swap, "yuli"));
+  click(card(swap, "jixing"));
+  expect(swap.querySelector('[role="status"]')!.textContent).toBe("疾行 → 火攻");
+  expect(heldSkills()).toEqual(before);
+  expect(confirm.disabled).toBe(false);
+  click(confirm);
+  await waitForGameState("换技后继续出牌", (s) => s.seatView?.jinnang?.canPass === true);
+  const after = [...before.slice(0, -1), { skillId: fire.id, lastFiredRound: null }];
+  expect(heldSkills()).toEqual(after);
 
-    const single = await openSwap("已减动");
-    expect(state().seatView!.skillSwap!.candidates.map(({ id }) => id)).toEqual([other.id]);
-    click(card(single, other.id));
-    click(button(single, "不替换"));
-    await waitForGameState(
-      "只剩一项候选时保留后继续出牌",
-      (s) => s.seatView?.jinnang?.canPass === true,
-    );
-    expect(heldSkills()).toEqual(after);
-    const { jinnangDiscard, log } = state().snapshot!;
-    expect(jinnangDiscard).toEqual(["随机应变", "随机应变", "随机应变"]);
-    expect(log.filter(({ brief }) => brief === "蜀 保留原有技能")).toHaveLength(2);
-    expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【疾行】");
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
-  }
+  const single = await openSwap("已减动");
+  expect(state().seatView!.skillSwap!.candidates.map(({ id }) => id)).toEqual([other.id]);
+  click(card(single, other.id));
+  click(button(single, "不替换"));
+  await waitForGameState(
+    "只剩一项候选时保留后继续出牌",
+    (s) => s.seatView?.jinnang?.canPass === true,
+  );
+  expect(heldSkills()).toEqual(after);
+  const { jinnangDiscard, log } = state().snapshot!;
+  expect(jinnangDiscard).toEqual(["随机应变", "随机应变", "随机应变"]);
+  expect(log.filter(({ brief }) => brief === "蜀 保留原有技能")).toHaveLength(2);
+  expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【疾行】");
 });
 
 it("安卓结束出牌后与同房无界面座位观察同一次行军落格、购城及原座恢复", async () => {
-  const previousServer = getServerBase();
   let route!: TileDef[];
   let capitals!: number[];
-  const room = await openHeadlessTestRoom([], (engine) => {
+  const room = await openJinnangRoom([], (engine) => {
     // 购城会进入下一轮。让各席已满额，本例聚焦城池结算及查阅。
     for (const [seat] of engine.players.entries())
       for (const skillId of ["yingzi", "shengougolei", "delongwangshu", "zhijin", "chubianbujing"])
@@ -1540,12 +1426,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
   });
   const [start, via, target] = route;
   const observer = new HeadlessPlayer(room.id, 1);
-  const connectObserver = () =>
-    act(async () => {
-      const wire = await room.socket(1);
-      await observer.connect(wire);
-      return wire;
-    });
+  const connectObserver = () => act(() => room.connect(observer));
   try {
     const el = await mountOnlineJinnang(room);
     const wire = await connectObserver();
@@ -1669,16 +1550,10 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(observer.marches).toEqual([]);
   } finally {
     observer.close();
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
   }
 });
 
 it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一张", async () => {
-  const previousServer = getServerBase();
   const hand = [
     "兵粮寸断",
     "火烧连营",
@@ -1690,226 +1565,200 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
     "布防",
     "横征暴敛",
   ];
-  const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, hand));
-  try {
-    const el = await mountOnlineJinnang(room);
-    const confirm = () => q(el, TESTIDS.actionbarTarget)!;
-    const seat = (index: number) => q(el, TESTIDS.seatTarget(index))!;
-    const pawn = (index: number) => q(el, TESTIDS.pawnTarget(snap().players[index].id));
-    const face = () => q(el, TESTIDS.jinnangTargetCard);
-    const toggle = () => q(el, TESTIDS.jinnangToggle)!;
-    const twins = () => [
-      ...el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("兵粮寸断")}"]`),
-    ];
-    const snap = () => useGameStore.getState().snapshot!;
+  const room = await openJinnangRoom([], (engine) => giveJinnang(engine, 0, hand));
+  const el = await mountOnlineJinnang(room);
+  const confirm = () => q(el, TESTIDS.actionbarTarget)!;
+  const seat = (index: number) => q(el, TESTIDS.seatTarget(index))!;
+  const pawn = (index: number) => q(el, TESTIDS.pawnTarget(snap().players[index].id));
+  const face = () => q(el, TESTIDS.jinnangTargetCard);
+  const toggle = () => q(el, TESTIDS.jinnangToggle)!;
+  const twins = () => [
+    ...el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("兵粮寸断")}"]`),
+  ];
+  const snap = () => useGameStore.getState().snapshot!;
 
-    const displayedSlots = () =>
-      Array.from(q(el, TESTIDS.jinnangHand)!.querySelectorAll("[data-hand-index]"), (card) =>
-        card.getAttribute("data-hand-index"),
-      );
+  const displayedSlots = () =>
+    Array.from(q(el, TESTIDS.jinnangHand)!.querySelectorAll("[data-hand-index]"), (card) =>
+      card.getAttribute("data-hand-index"),
+    );
 
-    click(toggle());
-    expect(displayedSlots()).toEqual(["3", "0", "2", "8", "1", "7", "5", "4", "6"]);
-    expect(twins().map((card) => card.getAttribute("aria-label"))).toEqual([
-      "兵粮寸断，第 2 张",
-      "兵粮寸断，第 3 张",
-    ]);
-    click(twins()[0]);
-    expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
-    click(twins()[1]);
-    expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
-    expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选择目标");
-    click(q(el, TESTIDS.actionbarPlay)!);
-    await waitForGameState(
-      "进入兵粮寸断目标段",
-      (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
+  click(toggle());
+  expect(displayedSlots()).toEqual(["3", "0", "2", "8", "1", "7", "5", "4", "6"]);
+  expect(twins().map((card) => card.getAttribute("aria-label"))).toEqual([
+    "兵粮寸断，第 2 张",
+    "兵粮寸断，第 3 张",
+  ]);
+  click(twins()[0]);
+  expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  click(twins()[1]);
+  expect(twins().map((card) => card.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+  expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选择目标");
+  click(q(el, TESTIDS.actionbarPlay)!);
+  await waitForGameState(
+    "进入兵粮寸断目标段",
+    (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
+  );
+  expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
+  expect(face()?.getAttribute("data-hand-index")).toBe("2");
+  expect(face()?.getAttribute("aria-label")).toBe("兵粮寸断");
+  expect(confirm().textContent).toBe("确定");
+  expect(confirm().hasAttribute("disabled")).toBe(true);
+  expect(toggle().getAttribute("aria-selected")).toBe("true");
+  click(q(el, TESTIDS.pileBroadcast)!);
+  expect(face()).toBeNull();
+  expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
+  click(toggle());
+  expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
+  expect(face()?.getAttribute("data-hand-index")).toBe("2");
+  using _wuHit = spyOn(pawn(1)!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(90, 90, 40, 40),
+  );
+  using _weiHit = spyOn(pawn(2)!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(100, 90, 40, 40),
+  );
+  click(pawn(2)!);
+  expect(seat(2).getAttribute("aria-pressed")).toBe("true");
+  expect(confirm().hasAttribute("disabled")).toBe(false);
+  click(seat(2));
+  expect(pawn(2)!.getAttribute("aria-pressed")).toBe("false");
+  click(pawn(2)!);
+  act(() => {
+    // 吴的棋子中心落在魏的触区内时，触点仍选择最近的吴。
+    pawn(2)!.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 1, clientX: 110, clientY: 110 }),
     );
-    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
-    expect(face()?.getAttribute("data-hand-index")).toBe("2");
-    expect(face()?.getAttribute("aria-label")).toBe("兵粮寸断");
-    expect(confirm().textContent).toBe("确定");
-    expect(confirm().hasAttribute("disabled")).toBe(true);
-    expect(toggle().getAttribute("aria-selected")).toBe("true");
-    click(q(el, TESTIDS.pileBroadcast)!);
-    expect(face()).toBeNull();
-    expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
-    click(toggle());
-    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
-    expect(face()?.getAttribute("data-hand-index")).toBe("2");
-    using _wuHit = spyOn(pawn(1)!, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(90, 90, 40, 40),
-    );
-    using _weiHit = spyOn(pawn(2)!, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(100, 90, 40, 40),
-    );
-    click(pawn(2)!);
-    expect(seat(2).getAttribute("aria-pressed")).toBe("true");
-    expect(confirm().hasAttribute("disabled")).toBe(false);
-    click(seat(2));
-    expect(pawn(2)!.getAttribute("aria-pressed")).toBe("false");
-    click(pawn(2)!);
-    act(() => {
-      // 吴的棋子中心落在魏的触区内时，触点仍选择最近的吴。
-      pawn(2)!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, detail: 1, clientX: 110, clientY: 110 }),
-      );
-    });
-    expect(seat(1).getAttribute("aria-pressed")).toBe("true");
-    expect(seat(2).getAttribute("aria-pressed")).toBe("false");
-    expect(confirm().hasAttribute("disabled")).toBe(false);
-    expect(snap().players[0].jinnangHand).toEqual(hand);
-    click(q(el, TESTIDS.pileTreasures)!);
-    expect(face()).toBeNull();
-    expect(toggle().getAttribute("aria-selected")).toBe("false");
-    click(toggle());
-    expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
-    expect(face()?.getAttribute("data-hand-index")).toBe("2");
-    expect(seat(1).getAttribute("aria-pressed")).toBe("true");
-    expect(seat(2).getAttribute("aria-pressed")).toBe("false");
-    click(confirm());
-    expect(confirm().hasAttribute("disabled")).toBe(true);
-    await waitForGameState(
-      "兵粮寸断结算后恢复牌架",
-      (s) =>
-        s.interactive &&
-        s.seatView?.jinnang?.stage === "hand" &&
-        s.snapshot?.jinnangDiscard.includes("兵粮寸断") === true,
-    );
-    expect(snap().players[0].jinnangHand).toEqual([
-      "兵粮寸断",
-      "火烧连营",
-      "军情密探",
-      "识破诡计",
-      "随机应变",
-      "半路杀出",
-      "布防",
-      "横征暴敛",
-    ]);
-    expect(displayedSlots()).toEqual(["2", "0", "7", "1", "6", "4", "3", "5"]);
-    expect(
-      useNetStore.getState().lastEvents?.filter((event) => event.kind === "jinnangInflicted"),
-    ).toHaveLength(1);
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
-  }
+  });
+  expect(seat(1).getAttribute("aria-pressed")).toBe("true");
+  expect(seat(2).getAttribute("aria-pressed")).toBe("false");
+  expect(confirm().hasAttribute("disabled")).toBe(false);
+  expect(snap().players[0].jinnangHand).toEqual(hand);
+  click(q(el, TESTIDS.pileTreasures)!);
+  expect(face()).toBeNull();
+  expect(toggle().getAttribute("aria-selected")).toBe("false");
+  click(toggle());
+  expect(q(el, TESTIDS.jinnangRack)!.querySelector("button")).toBeNull();
+  expect(face()?.getAttribute("data-hand-index")).toBe("2");
+  expect(seat(1).getAttribute("aria-pressed")).toBe("true");
+  expect(seat(2).getAttribute("aria-pressed")).toBe("false");
+  click(confirm());
+  expect(confirm().hasAttribute("disabled")).toBe(true);
+  await waitForGameState(
+    "兵粮寸断结算后恢复牌架",
+    (s) =>
+      s.interactive &&
+      s.seatView?.jinnang?.stage === "hand" &&
+      s.snapshot?.jinnangDiscard.includes("兵粮寸断") === true,
+  );
+  expect(snap().players[0].jinnangHand).toEqual([
+    "兵粮寸断",
+    "火烧连营",
+    "军情密探",
+    "识破诡计",
+    "随机应变",
+    "半路杀出",
+    "布防",
+    "横征暴敛",
+  ]);
+  expect(displayedSlots()).toEqual(["2", "0", "7", "1", "6", "4", "3", "5"]);
+  expect(
+    useNetStore.getState().lastEvents?.filter((event) => event.kind === "jinnangInflicted"),
+  ).toHaveLength(1);
 });
 
 it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
-  const previousServer = getServerBase();
   const hand = ["识破诡计", "火烧连营", "识破诡计", "半路杀出", "兵粮寸断"];
-  const room = await openHeadlessTestRoom(hand, (engine) => giveJinnang(engine, 0, ["横征暴敛"]));
+  const room = await openJinnangRoom(hand, (engine) => giveJinnang(engine, 0, ["横征暴敛"]));
   const caster = new HeadlessPlayer(room.id, 0);
-  try {
-    await caster.connect(await room.socket(0));
-    expect(caster.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
-    expect(caster.act({ type: "confirm" }).status).toBe("submitted");
-    await caster.readUntil(
-      (frame) =>
-        frame.type === "events" && frame.events.some(({ kind }) => kind === "reactionOpened"),
-      "横征暴敛开窗",
-    );
-    const el = await mountOnlineJinnang(room, (s) => s.seatView?.reaction?.canRespond === true, 1);
-    const rack = q(el, TESTIDS.reactionHand)!;
-    const cards = Array.from(rack.querySelectorAll("[data-hand-index]"));
-    const handIndex = (card: Element) => card.getAttribute("data-hand-index");
-    expect(cards.map(handIndex)).toEqual(["4", "1", "0", "2", "3"]);
-    expect(cards.filter((card) => card.hasAttribute("aria-pressed")).map(handIndex)).toEqual([
-      "0",
-      "2",
-    ]);
-    const counters = rack.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
-    expect(Array.from(counters, (card) => card.getAttribute("aria-label"))).toEqual([
-      "识破诡计，第 3 张",
-      "识破诡计，第 4 张",
-    ]);
-    click(counters[0]);
-    expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
-      handIndex: 0,
-    });
-    click(counters[1]);
-    expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
-      handIndex: 2,
-    });
+  await room.connect(caster);
+  expect(caster.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+  expect(caster.act({ type: "confirm" }).status).toBe("submitted");
+  await caster.readUntil(
+    (frame) =>
+      frame.type === "events" && frame.events.some(({ kind }) => kind === "reactionOpened"),
+    "横征暴敛开窗",
+  );
+  const el = await mountOnlineJinnang(room, (s) => s.seatView?.reaction?.canRespond === true, 1);
+  const rack = q(el, TESTIDS.reactionHand)!;
+  const cards = Array.from(rack.querySelectorAll("[data-hand-index]"));
+  const handIndex = (card: Element) => card.getAttribute("data-hand-index");
+  expect(cards.map(handIndex)).toEqual(["4", "1", "0", "2", "3"]);
+  expect(cards.filter((card) => card.hasAttribute("aria-pressed")).map(handIndex)).toEqual([
+    "0",
+    "2",
+  ]);
+  const counters = rack.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("识破诡计")}"]`);
+  expect(Array.from(counters, (card) => card.getAttribute("aria-label"))).toEqual([
+    "识破诡计，第 3 张",
+    "识破诡计，第 4 张",
+  ]);
+  click(counters[0]);
+  expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
+    handIndex: 0,
+  });
+  click(counters[1]);
+  expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
+    handIndex: 2,
+  });
 
-    click(q(el, TESTIDS.reactionConfirm)!);
-    await waitForGameState("识破用牌结算", (s) => s.snapshot?.pendingReaction === null);
-    expect(useGameStore.getState().snapshot?.players[1].jinnangHand).toEqual([
-      "识破诡计",
-      "火烧连营",
-      "半路杀出",
-      "兵粮寸断",
-    ]);
-    expect(useNetStore.getState().lastEvents).toContainEqual(
-      expect.objectContaining({ kind: "reactionAnswered", handIndex: 2 }),
-    );
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
-  }
+  click(q(el, TESTIDS.reactionConfirm)!);
+  await waitForGameState("识破用牌结算", (s) => s.snapshot?.pendingReaction === null);
+  expect(useGameStore.getState().snapshot?.players[1].jinnangHand).toEqual([
+    "识破诡计",
+    "火烧连营",
+    "半路杀出",
+    "兵粮寸断",
+  ]);
+  expect(useNetStore.getState().lastEvents).toContainEqual(
+    expect.objectContaining({ kind: "reactionAnswered", handIndex: 2 }),
+  );
 });
 
 it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦原牌位", async () => {
   using back = androidBack();
-  const previousServer = getServerBase();
   const hand = ["火烧连营", "兵粮寸断", "火烧连营"];
-  const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, hand));
+  const room = await openJinnangRoom([], (engine) => giveJinnang(engine, 0, hand));
   using sends = spyOn(NativeWebSocket.prototype, "send");
-  try {
-    const el = await mountOnlineJinnang(room);
-    const state = () => useGameStore.getState();
-    const lastFrame = () => JSON.parse(String(sends.mock.calls.at(-1)![0]));
-    const card = { type: "useJinnang", cardId: "火烧连营", handIndex: 2 };
-    const fireWallCards = () =>
-      el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard(card.cardId)}"]`);
-    const handPoint = state().seatView!.decisionPoint;
-    click(q(el, TESTIDS.jinnangToggle)!);
-    click(fireWallCards()[1]);
-    back.press();
-    expect(state().seatView!.jinnang!.selectedOption).toBeNull();
-    expect(state().seatView!.decisionPoint).toBe(handPoint);
-    click(fireWallCards()[1]);
-    click(q(el, TESTIDS.actionbarPlay)!);
-    expect(lastFrame()).toMatchObject({
-      type: "submit",
-      submission: { decisionPoint: handPoint, cmd: card },
-    });
-    await waitForGameState(
-      "房间火源选项",
-      (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
-    );
-    const targetPoint = state().seatView!.decisionPoint;
-    expect(targetPoint).not.toBe(handPoint);
-    click(el.querySelector(TESTIDS.cityTarget(12))!);
-    const hanzhong = 13;
-    click(el.querySelector(TESTIDS.cityTarget(hanzhong))!);
-    expect(state().seatView?.jinnang?.targets?.selected).toEqual([hanzhong]);
-    expect(q(el, TESTIDS.actionbarTarget)?.hasAttribute("disabled")).toBe(false);
-    back.press();
-    expect(lastFrame()).toMatchObject({
-      type: "submit",
-      submission: { decisionPoint: targetPoint, cmd: { ...card, cancel: true } },
-    });
-    await waitForGameState(
-      "房间取消火源选择",
-      (s) => s.interactive && s.seatView?.jinnang?.stage === "hand",
-    );
-    expect(state().seatView!.decisionPoint).not.toBe(targetPoint);
-    expect(state().snapshot?.players[0].jinnangHand).toEqual(hand);
-    expect(document.activeElement === fireWallCards()[1]).toBe(true);
-  } finally {
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
-  }
+  const el = await mountOnlineJinnang(room);
+  const state = () => useGameStore.getState();
+  const lastFrame = () => JSON.parse(String(sends.mock.calls.at(-1)![0]));
+  const card = { type: "useJinnang", cardId: "火烧连营", handIndex: 2 };
+  const fireWallCards = () =>
+    el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard(card.cardId)}"]`);
+  const handPoint = state().seatView!.decisionPoint;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(fireWallCards()[1]);
+  back.press();
+  expect(state().seatView!.jinnang!.selectedOption).toBeNull();
+  expect(state().seatView!.decisionPoint).toBe(handPoint);
+  click(fireWallCards()[1]);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  expect(lastFrame()).toMatchObject({
+    type: "submit",
+    submission: { decisionPoint: handPoint, cmd: card },
+  });
+  await waitForGameState(
+    "房间火源选项",
+    (s) => s.interactive && s.seatView?.jinnang?.stage === "target",
+  );
+  const targetPoint = state().seatView!.decisionPoint;
+  expect(targetPoint).not.toBe(handPoint);
+  click(el.querySelector(TESTIDS.cityTarget(12))!);
+  const hanzhong = 13;
+  click(el.querySelector(TESTIDS.cityTarget(hanzhong))!);
+  expect(state().seatView?.jinnang?.targets?.selected).toEqual([hanzhong]);
+  expect(q(el, TESTIDS.actionbarTarget)?.hasAttribute("disabled")).toBe(false);
+  back.press();
+  expect(lastFrame()).toMatchObject({
+    type: "submit",
+    submission: { decisionPoint: targetPoint, cmd: { ...card, cancel: true } },
+  });
+  await waitForGameState(
+    "房间取消火源选择",
+    (s) => s.interactive && s.seatView?.jinnang?.stage === "hand",
+  );
+  expect(state().seatView!.decisionPoint).not.toBe(targetPoint);
+  expect(state().snapshot?.players[0].jinnangHand).toEqual(hand);
+  expect(document.activeElement === fireWallCards()[1]).toBe(true);
 });
 
 it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受击时也保留指定城", async () => {
@@ -2091,9 +1940,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** 弹层查询口:详情/窥探弹层经 Portal 渲染在 body,一律 document 级。 */
-const modalQ = (id: string): Element | null => q(document, id);
-
 it("长按另一张候选技能牌保留草选，关闭后恢复滚动和焦点", async () => {
   const [{ SkillCandidateCards }, { ScrollArea }] = await Promise.all([
     import("@app/screens/game/scroll/SkillCandidateCards"),
@@ -2120,7 +1966,7 @@ it("长按另一张候选技能牌保留草选，关闭后恢复滚动和焦点"
   }
 
   clock = installControlledClock();
-  const el = mount(<Draft />);
+  const el = screen.mount(<Draft />);
   const viewport = el.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   const card = q(el, TESTIDS.skillCard(marked.id))!;
   viewport.scrollTop = 32;
@@ -2166,31 +2012,20 @@ async function presentCommandFx(engine: GameEngine): Promise<void> {
 }
 
 beforeAll(async () => {
-  ensureHappyDom();
+  ensureGameDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   // 根相对资源需要有效基址。happy-dom 仍关闭图片下载。
   (window as unknown as HappyDomWindow).happyDOM.setURL("https://dafung.test");
-  // happy-dom 不排版，提供标准横屏尺寸以同步棋盘宿主矩阵。
-  Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
-    get: () => 844,
-    configurable: true,
-  });
-  Object.defineProperty(SVGSVGElement.prototype, "clientHeight", {
-    get: () => 390,
-    configurable: true,
-  });
   // 安装 document 后再加载 Base UI 消费链、controller 图
   // 与 fx 表现链。
   const screenMod = await import("@app/screens/game/GameScreen");
-  const registryMod = await import("@app/controllers/registry");
   const ctrlMod = await import("@app/controllers/controller");
   const extractMod = await import("@app/fx/event-extract");
   const orchMod = await import("@app/fx/orchestrator");
   const sinksMod = await import("@app/fx/sinks");
   GameScreen = screenMod.GameScreen;
   ({ OnlineController } = await import("@app/controllers/online"));
-  setController = registryMod.setController;
   extractBatchEvents = extractMod.extractBatchEvents;
   present = orchMod.present;
   createEngineSink = sinksMod.createEngineSink;
@@ -2267,27 +2102,19 @@ beforeAll(async () => {
   newWiringController = (e, deferCommands) => new WiringControllerImpl(e, deferCommands);
 });
 
-beforeEach(() => {
-  useGameStore.getState().reset();
-  useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
-});
+beforeEach(screen.resetStores);
 
-afterEach(() => {
+afterEach(async () => {
   localStorage.removeItem("dafung.warlordCategory");
-  if (root != null) {
-    act(() => root!.unmount());
-    root = null;
-  }
-  setController(null); // registry 换局销毁契约:控制器随例释放,不留活口
-  useGameStore.getState().reset();
-  useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
-  container?.remove();
-  container = null;
+  screen.cleanup();
   changeMotion("no-preference");
   clock?.restore();
   clock = null;
+  if (online) {
+    setServerBase(online.previousServer);
+    await online.room.close();
+    online = null;
+  }
 });
 
 afterAll(async () => {
@@ -2614,9 +2441,8 @@ describe("锦囊可见性", () => {
 
 it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等待其他席", async () => {
   using back = androidBack();
-  const previousServer = getServerBase();
   const reader = 2;
-  const room = await openHeadlessTestRoom(["急行令"], (game) => {
+  const room = await openJinnangRoom(["急行令"], (game) => {
     leaveCooldownCandidates(game, reader);
     // 座位 0 是固定座次的末席，结束城防抉择后直接结算轮末。
     armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
@@ -2636,7 +2462,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
       reader,
     );
     await act(async () => {
-      for (const peer of [mover, next]) await peer.connect(await room.socket(peer.seat));
+      for (const peer of [mover, next]) await room.connect(peer);
     });
     click(q(el, TESTIDS.pileSkills)!);
     click(q(el, TESTIDS.settingsButton)!);
@@ -2746,7 +2572,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
       expect(peer.act({ type: "selectRoundSkill", skillId })).toEqual({ status: "draft" });
       expect(peer.act({ type: "confirm" })).toEqual({ status: "submitted" });
       expect(
-        await peer.readUntil((m) => m.type === "submissionResult", "各席确认选技"),
+        await act(() => peer.readUntil((m) => m.type === "submissionResult", "各席确认选技")),
       ).toMatchObject({ outcome: "accepted" });
     }
     await waitForGameState(
@@ -2762,10 +2588,5 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
   } finally {
     next.close();
     mover.close();
-    setServerBase(previousServer);
-    await act(async () => {
-      setController(null);
-      await room.close();
-    });
   }
 });

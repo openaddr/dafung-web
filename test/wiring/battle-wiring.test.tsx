@@ -14,28 +14,24 @@ import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { targetCandidates } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "@app/screens/game/testids";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
-import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
+import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import { GameEngine, type GameCommand, type SeatConfig } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { createDice } from "@dafung/core/engine/dice";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
+import { MAP } from "../../scripts/engine-helpers";
+import { click, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-screen";
 import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
-import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
-type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
 let GameScreen: GameScreenModule["GameScreen"];
-let setController: RegistryModule["setController"];
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
 type WiringController = GameControllerClass & {
@@ -44,95 +40,19 @@ type WiringController = GameControllerClass & {
 };
 let newWiringController: (e: GameEngine) => WiringController;
 
-const MAP = loadMap(rawGuanzhongData);
-const SEED = 67;
-
-/** 首座为本席。 */
-const SEATS: SeatConfig[] = [
-  { name: "座 1", isBot: false, guohao: "魏" },
-  { name: "座 2", isBot: true },
-  { name: "座 3", isBot: true },
-  { name: "座 4", isBot: true },
-];
-
-/** 用公共选都命令推进至 Playing。人类席选候选中格号最小的城。 */
-function seedPlayingEngine(seats = SEATS, seed = SEED): GameEngine {
-  const e = new GameEngine(MAP.board, MAP.catalog, createDice(seed), {
-    seats,
-    targetNetWorth: MAP.targetNetWorth,
-    startingCash: MAP.startingCash,
-    startingTreasures: MAP.startingTreasures,
-    seed,
-    mapId: "guanzhong",
-  });
-  e.beginCapitalSelection();
-  while (e.phase === "Setup") {
-    if (!e.aiSetupStep()) {
-      const r = e.pickCapital(e.currentSetupPlayerIndex, Math.min(...e.offeredCapitals));
-      if (!r.ok) throw new Error(`种局:选都被拒(${r.reason ?? "未知"})`);
-    }
-  }
-  if (e.phase !== "Playing") throw new Error(`种局:选都链后非 Playing(phase=${e.phase})`);
-  return e;
-}
-
-let container: HTMLElement | null = null;
-let root: Root | null = null;
+const screen = matchScreenHost();
 let clock: ReturnType<typeof installControlledClock>;
 const indexedDb = new IDBFactory();
 let originalIndexedDb: PropertyDescriptor | undefined;
 
-/** act() 内挂 GameScreen;卸载统一走 afterEach。 */
-function mount(): HTMLElement {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  act(() => {
-    root = createRoot(container!);
-    root.render(<GameScreen />);
-  });
-  return container;
+function mountBattle(engine: GameEngine) {
+  return screen.mountPlaying(engine, newWiringController(engine), <GameScreen />);
 }
 
-/** 按序应用 PlantOp 后注册控制器，同步本席视图并挂载。 */
-function startGame(
-  ops: PlantOp[] = [],
-  seats = SEATS,
-): {
-  el: HTMLElement;
-  engine: GameEngine;
-  plant: (op: PlantOp, remainingMs?: number) => void;
-  snap: () => GameSnapshot;
-} {
-  const e = seedPlayingEngine(seats);
-  for (const op of ops) applyPlant(e, op);
-  const c = newWiringController(e);
-  setController(c);
-  act(() => {
-    c.resync();
-  });
-  const el = mount();
-  return {
-    el,
-    engine: e,
-    plant: (op, remainingMs) => {
-      applyPlant(e, op);
-      act(() => {
-        c.resync(remainingMs);
-      });
-    },
-    snap: () => useGameStore.getState().snapshot!,
-  };
-}
-
-function q(scope: ParentNode, id: string): Element | null {
-  return scope.querySelector(`[data-testid="${id}"]`);
-}
-
-/** 在 act 内派发冒泡点击，走 React 事件处理。 */
-function click(el: Element): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
+function startGame(ops: PlantOp[] = [], seats = SEATS) {
+  const engine = seedPlayingEngine(seats);
+  for (const op of ops) applyPlant(engine, op);
+  return mountBattle(engine);
 }
 
 /** 异步更新:弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
@@ -188,24 +108,13 @@ function plantableCityTile(
 }
 
 beforeAll(async () => {
-  ensureHappyDom();
+  ensureGameDom();
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
-  // happy-dom 不排版，提供标准横屏尺寸以同步棋盘宿主矩阵。
-  Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
-    get: () => 844,
-    configurable: true,
-  });
-  Object.defineProperty(SVGSVGElement.prototype, "clientHeight", {
-    get: () => 390,
-    configurable: true,
-  });
   // 安装 document 后再加载 Base UI 消费链与 controller 图。
   const screenMod = await import("@app/screens/game/GameScreen");
-  const registryMod = await import("@app/controllers/registry");
   const ctrlMod = await import("@app/controllers/controller");
   GameScreen = screenMod.GameScreen;
-  setController = registryMod.setController;
   // 接线测试通过进程内引擎执行命令，再同步本席视图。
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
@@ -289,9 +198,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  useGameStore.getState().reset();
-  useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
+  screen.resetStores();
   // 离开己城时按棋子动画的实际进度揭牌，文档时间线要和定时器一起推进。
   clock = installControlledClock({ monotonic: true });
 });
@@ -301,17 +208,8 @@ afterEach(async () => {
   (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion =
     "no-preference";
   const gameId = useGameStore.getState().snapshot?.gameId;
-  if (root != null) {
-    act(() => root!.unmount());
-    root = null;
-  }
-  if (container != null) container.remove();
-  container = null;
-  setController(null); // registry 换局销毁契约:控制器随例释放,不留活口
+  screen.cleanup();
   setAudio(null);
-  useGameStore.getState().reset();
-  useNetStore.getState().reset();
-  useFxStore.getState().resetFx();
   clock.restore();
   if (gameId !== undefined) await waitForGameArchive(gameId);
 });
@@ -375,10 +273,7 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
     { kind: "setDefense", seat: 1, propertyId: target.propertyId, defense: 1 },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   click(q(el, TESTIDS.jinnangToggle)!);
   const cash = () => q(el, TESTIDS.seatCash(0))!.textContent;
   const city = () => el.querySelector(TESTIDS.city(target.index))!.getAttribute("aria-description");
@@ -426,10 +321,7 @@ it("八席火攻确认即亮来源，护盾全挡仍交代未扣防与零实收"
   applyPlant(engine, { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   applyPlant(engine, { kind: "placePlayer", seat: 0, position: engine.board.at(index - 2).index });
   engine.gainSkill(0, "huogong");
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   click(q(el, TESTIDS.pileSkills)!);
   click(q(el, TESTIDS.skillCard("huogong"))!);
   click(q(el, TESTIDS.actionbarPlay)!);
@@ -476,10 +368,7 @@ it.each([
       { kind: "setDefense", seat: 1, propertyId: engine.board.at(tile).propertyId, defense: 1 },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
     const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
     await act(async () => controller.play(play, { ...play, targets: [tile] }));
@@ -514,10 +403,7 @@ function openRoundWithIncome() {
     { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingDecision" },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const sounds = recordAudio();
   act(() => controller.play({ type: "endDecision" }));
   return { controller, el, sounds, target };
@@ -577,10 +463,7 @@ it.each(["首城", "后城"])("连续投石只对齐快查的%s，另一城保�
   const [first, second] = unownedRoute(engine, 2);
   for (const { propertyId } of [first, second])
     applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const sounds = recordAudio();
   const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
   const cash = () => engine.players[1].cash;
@@ -624,10 +507,7 @@ it.each(["首击前", "首笔飞钱中"])(
     const [same, other] = unownedRoute(engine, 2);
     for (const { propertyId } of [same, other])
       applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     const sounds = recordAudio();
     const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
     const cash = () => engine.players[1].cash;
@@ -678,10 +558,7 @@ it("留在战报时收到投石，原页随接城揭晓新主", async () => {
   const [{ index, propertyId }] = unownedRoute(engine, 1);
   applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
   applyPlant(engine, { kind: "setDefense", seat: 2, propertyId, defense: 1 });
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  mount();
+  const { controller } = mountBattle(engine);
   click(q(document, TESTIDS.settingsButton)!);
   click(q(document, TESTIDS.settingsWarReport)!);
   const report = () => q(document, TESTIDS.logDrawer)!.textContent;
@@ -745,10 +622,7 @@ it.each(["起初减动", "途中减动", "重连", "末席屏外"] as const)(
     );
     applyPlant(engine, { kind: "grantProperty", seat: 2, propertyId, level: 1 });
     applyCityDamage(engine, engine.players[2], propertyId, 38, engine.players[3]);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     const sounds = recordAudio();
     const coins = () => sounds.filter((sound) => sound === "coin");
     const offscreen = mode === "末席屏外" || mode === "起初减动";
@@ -845,10 +719,7 @@ function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
       applyCityDamage(engine, engine.players[2], propertyId, 18, engine.players[1]);
     } else applyCityDamage(engine, engine.players[2], propertyId, 40 - defense, engine.players[3]);
   }
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const play = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
   const cast = () =>
     act(async () => {
@@ -922,10 +793,7 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
   applyCityDamage(engine, engine.players[2], jinyang.propertyId, 4, null);
   applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
   applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["火烧连营", "净化"] });
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const sounds = recordAudio();
   const city = (tile: typeof jinyang) =>
     el.querySelector(TESTIDS.city(tile.index))!.getAttribute("aria-description")!;
@@ -1017,10 +885,7 @@ it.each(["减动分批", "吸附合批"])(
       { kind: "pinDice", channel: "march", values: [1] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
     const play = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
     const target = { ...play, targets: [changsha.index] };
@@ -1069,10 +934,7 @@ it.each([
       { kind: "setCash", seat: 1, cash },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     const sounds = recordAudio();
     const balance = () => q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label");
     const receipt = () => q(el, TESTIDS.noticeBanner)!.textContent;
@@ -1306,10 +1168,7 @@ it.each(["开启减动", "展开本次播报", "展开反识破播报"])(
       { kind: "giveJinnang", seat: 3, cards: [] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     const history = () => el.querySelector('[aria-label="最近回合播报"]')!.textContent;
     await act(async () => {
       const chain: GameCommand[] = [
@@ -1353,10 +1212,7 @@ it("横征作废后寻宝，前台长帧跨过整段亮牌仍先读到得宝和�
     applyPlant(engine, op);
   engine.dice.setRngState(45);
   const fortify = { type: "useJinnang", cardId: "布防" } as const;
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   await act(async () => controller.play({ type: "useJinnang", cardId: "横征暴敛" }));
   await clock.advance(PUBLIC_CARDS.enterMs);
   expect(q(el, TESTIDS.reactionText)?.textContent).toContain("横征暴敛");
@@ -1404,10 +1260,7 @@ it("识破判词停留时草选下一张牌，立即静读已确认的寻宝且�
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   engine.dice.setRngState(45);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   click(q(el, TESTIDS.jinnangToggle)!);
   await act(async () => {
     controller.play(
@@ -1442,10 +1295,7 @@ it("断粮等拆招终判才落在目标棋上，切换减动不会补演", asyn
     { kind: "giveJinnang", seat: 3, cards: [] },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const motion = () => el.querySelector('[data-card-motion="skipDraw"]');
   const play = { type: "useJinnang", cardId: "兵粮寸断" } as const;
   await act(async () => controller.play(play, { ...play, targets: [2] }));
@@ -1476,10 +1326,7 @@ it.each(["第一张", "第二张"])(
       { kind: "giveJinnang", seat: 2, cards: ["识破诡计", "识破诡计"] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     const play = { type: "useJinnang", cardId: "兵粮寸断", handIndex: 0 } as const;
     const chain: GameCommand[] = [
       play,
@@ -1534,10 +1381,7 @@ it("旁观六张拆招途中开拦检，旧判词仅在收起应答回播报后�
     { kind: "pinDice", channel: "march", values: [2] },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const play = { type: "useJinnang", cardId: "冲车" } as const;
   await act(async () => {
     controller.play(
@@ -1593,10 +1437,7 @@ it.each(["减动分批", "减动合批", "轮末吸附"])(
         seat,
         cards: seat === actor ? ["冲车"] : seat === 2 ? ["识破诡计"] : [],
       });
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
     const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
     const chain: GameCommand[] = [
@@ -1644,10 +1485,7 @@ it.each(["no-preference", "reduce"] as const)(
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝"] });
     applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
     engine.dice.setRngState(45);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
     await act(async () => {
       controller.play(
@@ -1677,10 +1515,7 @@ it.each(["合批", "分批"])(
     applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
     engine.dice.setRngState(28);
-    const controller = newWiringController(engine);
-    setController(controller);
-    act(() => controller.resync());
-    const el = mount();
+    const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
     const sounds = recordAudio();
     const land = () =>
@@ -1741,10 +1576,7 @@ it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
   expect(engine.submitCommand(play)).toBeUndefined();
   expect(engine.submitCommand({ ...play, targets: [tileIndex] })).toBeUndefined();
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { el } = mountBattle(engine);
   const cityName = engine.board.at(tileIndex).name;
   const marked = el.querySelector(`[data-tile="${tileIndex}"]`);
   expect(marked!.getAttribute("aria-description")).toContain("锦囊目标城，待结算");
@@ -1777,10 +1609,7 @@ it("连续识破冲车，选牌和同窗重开先读本环指向与判词，保�
   expect(engine.submitCommand({ ...play, targets: [target.index] })).toBeUndefined();
   for (const seat of [1, 0, 1])
     expect(engine.respondReaction(seat, true, "识破诡计", 0)).toBeUndefined();
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { el } = mountBattle(engine);
   const card = () => q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("识破诡计"))!;
   const check = () => {
     expect(card().getAttribute("aria-pressed")).toBe("true");
@@ -1814,10 +1643,7 @@ it("合批追上额外回合，已打出的旧摸牌不再倒扣，新一段仍�
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   expect(engine.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" })).toBeUndefined();
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   const roll = { type: "rollAndMove" } as const;
   const play = { type: "useJinnang", cardId: "急行令", handIndex: 0 } as const;
   await act(async () => controller.play(roll, play, play, roll));
@@ -1857,10 +1683,7 @@ function mountMarchCounter(engine: GameEngine, seat: number) {
     applyPlant(engine, op);
   for (const index of engine.players.keys())
     applyPlant(engine, { kind: "giveJinnang", seat: index, cards: [] });
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  return { controller, el: mount(), start };
+  return { ...mountBattle(engine), start };
 }
 
 it("前一段行军未走完，首张新摸的识破在开窗时即可选，答完不再倒扣", async () => {
@@ -1917,10 +1740,7 @@ it("本席展开手牌架行军，离开己城前不显示已收到的锦囊", a
     { kind: "pinDice", channel: "march", values: [3] },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   click(q(el, TESTIDS.jinnangToggle)!);
   await act(async () => controller.play({ type: "rollAndMove" }));
   expect(controller.seatView.snapshot.players[0].jinnangHand).toEqual(["横征暴敛"]);
@@ -1947,10 +1767,7 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   engine.submitCommand({ type: "rollAndMove" });
-  const controller = newWiringController(engine);
-  setController(controller);
-  act(() => controller.resync());
-  const el = mount();
+  const { controller, el } = mountBattle(engine);
   click(q(el, TESTIDS.reactionMinimize)!);
   const panel = el.querySelector('aside[aria-label="对局操作"]')!;
   const current = panel.querySelector('[aria-label="事件播报"][role="status"]');

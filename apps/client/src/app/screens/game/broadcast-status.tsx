@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
@@ -16,6 +15,7 @@ import { previousCounterReceipt } from "./ReactionBanner";
 import { pindianAnnouncement } from "./reaction-play";
 import { TESTIDS } from "./testids";
 import { tradeReceipt, TreasureTradeWaiting } from "./TreasureTradePanel";
+import { WaitingBar } from "./WaitingBar";
 
 interface WaitingTrade {
   city: SeatCity;
@@ -26,7 +26,7 @@ interface WaitingTrade {
 
 /** 题头、席位条与播报按同一份公开进度取轮次。待应答或轮到本席操作时回到当前局面。 */
 export function useBroadcastStatus(
-  { snapshot, decisionPoint, autopilotOn }: SeatInteractionView<GameSnapshot>,
+  seatView: SeatInteractionView<GameSnapshot>,
   board: Board,
   {
     progress,
@@ -50,17 +50,20 @@ export function useBroadcastStatus(
     "publicTable" | "publicFrame" | "verdict" | "showingTargets"
   >,
   {
+    online,
     peeking,
     hasDraft,
     victoryPrelude,
     waitingTrade,
   }: {
+    online: boolean;
     peeking: boolean;
     hasDraft: boolean;
     victoryPrelude: boolean;
     waitingTrade: WaitingTrade | null;
   },
 ) {
+  const { snapshot, decisionPoint, autopilotOn } = seatView;
   const liveWindow = snapshot.pendingReaction?.view;
   const marchStage = useFxStore((s) => s.marchReadout?.stage);
   const marchTurn = useFxStore(({ marchReadout, marchArrival }) =>
@@ -93,7 +96,7 @@ export function useBroadcastStatus(
   const exiting = useFxStore((s) => s.bankruptcyExit?.event.playerId);
 
   // 与最近回合列表共用同一个挂载条件，其他页面没有事件文字插槽。
-  function broadcastHeader(waiting: ReactNode) {
+  function broadcastHeader() {
     // 同一席只出局一次。下一席可能已经来访，退场时仍读这一席的原交易。
     const exitReceipt =
       exiting === undefined || liveWindow
@@ -125,7 +128,7 @@ export function useBroadcastStatus(
               secondary={exitReceipt.secondary}
             />
           ) : (
-            broadcastStatus(movingTurn, waiting)
+            broadcastStatus(movingTurn)
           )}
         </div>
         {liveWindow && (liveWindow.kind !== "pindian" || liveWindow.preview.kind === "treasure")
@@ -135,7 +138,7 @@ export function useBroadcastStatus(
     );
   }
 
-  function broadcastStatus(movingTurn: number | undefined, waiting: ReactNode) {
+  function broadcastStatus(movingTurn: number | undefined) {
     // 城主早答时棋子仍在途，晚答时落点可能已退场。只把拒售接回访客的原回合。
     const marchActions = groups.find(
       ({ kind, turn }) => kind === "turn" && turn === marchTurn,
@@ -208,12 +211,14 @@ export function useBroadcastStatus(
       ) : (
         landResult
       );
-    const view = snapshot.pendingReaction?.view;
-    if (view?.kind === "pindian") {
-      const { subject, range } = pindianAnnouncement(view, (seat) => seatBoard.seats[seat].guohao);
+    if (liveWindow?.kind === "pindian") {
+      const { subject, range } = pindianAnnouncement(
+        liveWindow,
+        (seat) => seatBoard.seats[seat].guohao,
+      );
       return (
         <BroadcastStatus
-          seat={seatBoard.seats[view.userSeat]}
+          seat={seatBoard.seats[liveWindow.userSeat]}
           title={`${subject} · 等待响应`}
           secondary={<span className="whitespace-pre-line">{range}</span>}
           testId={TESTIDS.publicReactionStatus}
@@ -246,7 +251,7 @@ export function useBroadcastStatus(
       return (
         <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />
       );
-    return waiting;
+    return <WaitingBar seatView={seatView} online={online} />;
   }
 
   return {
