@@ -1,47 +1,13 @@
 // 落格时只剩跳过就自动结束回合。清偿不可用时，玩家仍须确认破产（ADR-0013）。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
-import { armDebt, giveTreasure, setCash } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
+import { grantProperty, armDebt, giveTreasure, setCash } from "@dafung/core/engine/planter";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { freeProperty } from "./city-route";
 import { botAct } from "@dafung/core/engine/bot";
 import { testEngine } from "@dafung/core/engine/testing";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[], target = 30000) {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: target,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-}
+import { makeEngine, finishSetup } from "./guanzhong-opening";
 
 const opt = (opts: ChoiceOption[], id: string): ChoiceOption | undefined =>
   opts.find((o) => o.id === id);
@@ -49,12 +15,6 @@ const opt = (opts: ChoiceOption[], id: string): ChoiceOption | undefined =>
 /** 通过 pendingLand 设置购地或城防升级的上下文。 */
 function armDecision(e: GameEngine, kind: "PropertyAvailable" | "OwnProperty", propId: string) {
   testEngine(e).armDecision(kind, propId);
-}
-
-/** 找一座无主普通城(规避 finishSetup 选都占位的不确定性)。 */
-function freeProperty(e: GameEngine) {
-  const tile = e.board.tiles.find((t) => t.propertyId && e.findOwner(t.propertyId) == null)!;
-  return { tile, def: e.catalog.get(tile.propertyId)! };
 }
 
 // ─────────────────────── 注册表:各相位选项集 ───────────────────────
@@ -89,15 +49,7 @@ describe("选项集注册表(choices.ts)", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const { def } = freeProperty(e);
-    p.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    grantProperty(e, e.activeIndex, def.id, 1);
     armDecision(e, "OwnProperty", def.id);
     expect(opt(e.choicesFor(), "upgrade")!.available).toBe(true);
     // 满级
@@ -168,21 +120,8 @@ describe("落格抉择与默认行为", () => {
   it("满级己城自动结束，战报和事件写明城池已满级", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    const me = e.activePlayer;
-    const capDef = e.catalog.get(e.board.at(me.capitalIndex).propertyId)!;
-    const tile = e.board.tiles.find(
-      (t) => t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    me.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: def.maxLevel,
-      maxLevel: def.maxLevel,
-      defense: fullDefenseOf(def.maxLevel),
-    });
+    const { tile, def } = freeProperty(e);
+    grantProperty(e, e.activeIndex, def.id, def.maxLevel);
     const turn0 = e.turnNumber;
     testEngine(e).landActiveAt(tile.index);
     expect(e.turnPhase).not.toBe("AwaitingDecision");
@@ -210,21 +149,8 @@ describe("落格抉择与默认行为", () => {
   it("未满级己城进入城防升级抉择", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    const me = e.activePlayer;
-    const capDef = e.catalog.get(e.board.at(me.capitalIndex).propertyId)!;
-    const tile = e.board.tiles.find(
-      (t) => t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    me.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { tile, def } = freeProperty(e);
+    grantProperty(e, e.activeIndex, def.id, 1);
     testEngine(e).landActiveAt(tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
   });
@@ -254,20 +180,8 @@ describe("bot 对齐:决策经选项集过滤后行为不回归", () => {
     const e = makeEngine(5, botSeats, 30000);
     finishSetup(e);
     const p = e.activePlayer;
-    const capDef = e.catalog.get(e.board.at(p.capitalIndex).propertyId)!;
-    const tile = e.board.tiles.find(
-      (t) => t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    p.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { def } = freeProperty(e);
+    grantProperty(e, e.activeIndex, def.id, 1);
     armDecision(e, "OwnProperty", def.id);
     botAct(e);
     expect(e.turnPhase).not.toBe("AwaitingDecision");

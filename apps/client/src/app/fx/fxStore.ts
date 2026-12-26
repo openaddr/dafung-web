@@ -335,10 +335,45 @@ export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): num
   return null;
 }
 
-export const useFxStore = create<FxState>()(
-  subscribeWithSelector((set, get) => ({
+/** 开局和清场都重新分配队列、映射和取消信号。建都与破产退场各自完成收尾。 */
+function emptyFx() {
+  return {
     progress: null,
     pendingSeatChanges: [],
+    cashBaselineId: 0,
+    coinRains: [],
+    seals: [],
+    strike: { pending: [], frame: null },
+    strikeAbort: new AbortController(),
+    publicCards: null,
+    pendingPublicCards: [],
+    treasureExploration: null,
+    explorationStep: "result",
+    pendingExplorations: [],
+    jinnangLines: [],
+    peek: null,
+    marching: new Set<string>(),
+    marchReadout: null,
+    marchArrival: null,
+    pendingSupplies: [],
+    handDraw: null,
+    citySettlement: null,
+    announces: new Map<number, TileAnnounce>(),
+    burningPulses: new Map(),
+    ownFlashes: [],
+    pulses: [],
+    passiveSkills: new Map(),
+    inkBlots: [],
+    coinBursts: [],
+    cashFlies: [],
+    victoryPresentation: null,
+    pendingDuels: [],
+  } satisfies Partial<FxState>;
+}
+
+export const useFxStore = create<FxState>()(
+  subscribeWithSelector((set, get) => ({
+    ...emptyFx(),
     capitals: null,
     queueCapitals(picks, firstFrame) {
       if (firstFrame && prefersReducedMotion()) return;
@@ -364,38 +399,10 @@ export const useFxStore = create<FxState>()(
       capitals.stop.abort();
       set({ capitals: null, seals: seals.filter((seal) => seal.char !== "筑") });
     },
-    cashBaselineId: 0,
     resetCashBaseline() {
       set({ cashBaselineId: nextId++ });
     },
-    coinRains: [],
-    seals: [],
-    strike: { pending: [], frame: null },
-    strikeAbort: new AbortController(),
-    publicCards: null,
-    pendingPublicCards: [],
-    treasureExploration: null,
-    explorationStep: "result",
-    pendingExplorations: [],
-    jinnangLines: [],
-    peek: null,
-    marching: new Set<string>(),
-    marchReadout: null,
-    marchArrival: null,
-    pendingSupplies: [],
-    handDraw: null,
-    citySettlement: null,
-    announces: new Map<number, TileAnnounce>(),
-    burningPulses: new Map(),
-    ownFlashes: [],
-    pulses: [],
-    passiveSkills: new Map(),
     bankruptcyExit: null,
-    inkBlots: [],
-    coinBursts: [],
-    cashFlies: [],
-    victoryPresentation: null,
-    pendingDuels: [],
 
     cueHandDraw(play, coinPlayed) {
       const generation = handDrawGeneration;
@@ -940,38 +947,7 @@ export const useFxStore = create<FxState>()(
       get().strikeAbort.abort();
       clearTimeout(citySettlementTimer);
       citySettlementTimer = undefined;
-      set({
-        cashBaselineId: 0,
-        progress: null,
-        pendingSeatChanges: [],
-        coinRains: [],
-        seals: [],
-        strike: { pending: [], frame: null },
-        strikeAbort: new AbortController(),
-        publicCards: null,
-        pendingPublicCards: [],
-        treasureExploration: null,
-        explorationStep: "result",
-        pendingExplorations: [],
-        jinnangLines: [],
-        peek: null,
-        marching: new Set<string>(),
-        marchReadout: null,
-        marchArrival: null,
-        pendingSupplies: [],
-        handDraw: null,
-        citySettlement: null,
-        announces: new Map(),
-        burningPulses: new Map(),
-        ownFlashes: [],
-        pulses: [],
-        passiveSkills: new Map(),
-        inkBlots: [],
-        coinBursts: [],
-        cashFlies: [],
-        victoryPresentation: null,
-        pendingDuels: [],
-      });
+      set(emptyFx());
     },
   })),
 );

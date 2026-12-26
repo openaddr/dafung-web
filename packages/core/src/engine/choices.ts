@@ -233,20 +233,23 @@ export interface FireWallCenterTarget {
   level: number | null; // null=无主(城池等级只在持有态上)
 }
 
+function fireWallCity(e: GameEngine, tile: TileDef) {
+  const owner = e.findOwner(tile.propertyId);
+  const holding = owner === null ? null : findHolding(owner, tile.propertyId);
+  if (owner !== null && holding == null)
+    throw new Error(`fireWallCity:城 ${tile.propertyId} 城主与持有失配(状态机 bug)`);
+  const target: FireWallCenterTarget = {
+    propertyId: tile.propertyId,
+    tileIndex: tile.index,
+    name: tile.name,
+    ownerSeat: owner === null ? null : e.players.indexOf(owner),
+    level: holding == null ? null : holding.level,
+  };
+  return { target, owner, holding };
+}
+
 export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
-  return e.board.tiles.map((tile) => {
-    const owner = e.findOwner(tile.propertyId);
-    const holding = owner == null ? null : findHolding(owner, tile.propertyId);
-    if (owner != null && holding == null)
-      throw new Error(`fireWallCenterTargets:城 ${tile.propertyId} 城主与持有失配(状态机 bug)`); // 零兜底
-    return {
-      propertyId: tile.propertyId,
-      tileIndex: tile.index,
-      name: tile.name,
-      ownerSeat: owner == null ? null : e.players.indexOf(owner),
-      level: holding == null ? null : holding.level,
-    };
-  });
+  return e.board.tiles.map((tile) => fireWallCity(e, tile).target);
 }
 
 interface OwnedJinnangCityTarget extends Pick<PropertyHolding, "shield"> {
@@ -330,13 +333,8 @@ function jinnangCityTargets(e: GameEngine, userSeat: number, effect: JinnangEffe
  *  immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
  *  (defense.applyCityDamage 吸收),仍在溅射面内
  *  (挨了打只是被吸收,果分战报照记)。按距火源的顺序处理。 */
-export interface FireWallBurnCity {
-  tileIndex: number;
-  propertyId: string;
-  name: string;
-  ownerSeat: number | null; // null=无主:不受火焰伤害(不调结算单点,溅射锚/占位照记)
-  level: number | null; // 与 ownerSeat 同步为 null(无主无持有态)
-  defense: number | null; // 同上
+export interface FireWallBurnCity extends FireWallCenterTarget {
+  defense: number | null; // 无主城没有持有态
   immune: boolean; // 有主打空都城:伤害被吸收(1 级都城打空即停免疫,#1386)
 }
 
@@ -354,26 +352,18 @@ export function isFireWallCityImmune(level: number, defense: number, isCapital: 
 
 export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): FireWallBurnCity[] {
   return fireWallSplashTiles(e.board, centerTileIndex).map((tile) => {
-    const owner = e.findOwner(tile.propertyId);
-    const holding = owner == null ? null : findHolding(owner, tile.propertyId);
-    if (owner != null && holding == null)
-      throw new Error(`fireWallSplashCities:城 ${tile.propertyId} 城主与持有失配(状态机 bug)`); // 零兜底
-    const ownerSeat = owner == null ? null : e.players.indexOf(owner);
-    const immune =
-      holding != null &&
-      isFireWallCityImmune(
-        holding.level,
-        holding.defense,
-        tile.propertyId === e.board.at(owner!.capitalIndex).propertyId,
-      );
+    const { target, owner, holding } = fireWallCity(e, tile);
     return {
-      tileIndex: tile.index,
-      propertyId: tile.propertyId,
-      name: tile.name,
-      ownerSeat,
-      level: holding == null ? null : holding.level,
+      ...target,
       defense: holding == null ? null : holding.defense,
-      immune,
+      immune:
+        owner !== null &&
+        holding != null &&
+        isFireWallCityImmune(
+          holding.level,
+          holding.defense,
+          tile.propertyId === e.board.at(owner.capitalIndex).propertyId,
+        ),
     };
   });
 }

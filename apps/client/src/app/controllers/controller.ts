@@ -11,7 +11,8 @@ import {
   type SeatReplica,
 } from "@dafung/core/protocol/seat-replica";
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
-import type { GameDiagnosticCapture } from "@app/game-diagnostic-record";
+import type { GameArchiveIdentity, GameDiagnosticCapture } from "@app/game-diagnostic-record";
+import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { recordFrameWork } from "@app/frameDiag";
 import { finishGameDiagnostics, observeGameDiagnosticState } from "@app/game-diagnostics";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
@@ -24,6 +25,7 @@ import { useNetStore } from "@app/store/netStore";
 import { isMarching, restoreMarch } from "@app/fx/useMarch";
 import type {
   EventBatchMsg,
+  GameLogMsg,
   PlayerCommand,
   ReactionTiming,
   SeatDecision,
@@ -32,6 +34,10 @@ import type {
   SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
+export interface MessageReceiptTime {
+  receivedAt: number;
+  receivedAtMonotonic: number;
+}
 
 type DiagnosticCommand = PlayerCommand["type"];
 type DiagnosticRequest = { gameId: string; id: number; command: DiagnosticCommand };
@@ -106,6 +112,16 @@ export abstract class GameController {
 
   protected outbox = new PlayerCommandOutbox();
 
+  protected syncPending(): void {
+    this.pending = this.outbox.waitingFor(this.decisionPoint);
+  }
+
+  protected receiveSeatEvents(msg: EventBatchMsg, at: number): void {
+    this.acceptSeatEvents(msg, at);
+    this.syncPending();
+    this.sync();
+  }
+
   /** 迟到的应答拒绝仍记入原笔诊断，只有原窗能显示原因和重试。 */
   protected acceptSubmissionResult(msg: SubmissionResultMsg, at: number): void {
     const submission = this.outbox.acknowledge(msg);
@@ -117,13 +133,18 @@ export abstract class GameController {
     ) {
       useGameStore.getState().pushHint(msg.reason);
     }
-    this.pending = this.outbox.waitingFor(this.decisionPoint);
+    this.syncPending();
     this.sync();
   }
 
   private readonly submitIntent = (command: PlayerCommand, point: string) => {
     // 命令可能直接推进下一回合，必须在提交前交还当前演出。
     if (command.type !== "setAutoPilot") this.alignForInput();
+    const reason = this.commandBlockReason(command);
+    if (reason !== null) {
+      this.observeBlockedCommand(command.type, reason);
+      return;
+    }
     this.submitCommand(command, point);
   };
   private interaction = new SeatInteraction<GameSnapshot>(this.submitIntent);
@@ -344,18 +365,44 @@ export abstract class GameController {
     return () => this.diagnosticListeners.delete(listener);
   }
 
-  protected observeAuthorityLog(observation: Omit<AuthorityLogObservation, "kind">): void {
-    const event: AuthorityLogObservation = { kind: "authorityLog", ...observation };
-    if (event.source === "snapshot") this.authorityLogAnchor = event;
+  /** 诊断用单调时钟，归档用接收时的日历时间。增量只记录副本实际接纳的部分。 */
+  protected recordSeatLog(
+    identity: GameArchiveIdentity,
+    entry: SnapshotMsg | Pick<GameLogMsg, "offset" | "lines"> | null,
+    { receivedAt, receivedAtMonotonic: at }: MessageReceiptTime,
+  ): void {
+    if (entry === null) return;
+    const snapshot = "log" in entry;
+    const lines = snapshot ? entry.log : entry.lines;
+    const offset = snapshot ? 0 : entry.offset;
+    const event: AuthorityLogObservation = {
+      kind: "authorityLog",
+      gameId: identity.gameId,
+      at,
+      source: snapshot ? "snapshot" : "tail",
+      offset,
+      count: lines.length,
+    };
+    if (snapshot) this.authorityLogAnchor = event;
     this.publishDiagnostic(event);
+    const writing = snapshot
+      ? archiveGameLog(identity, lines, receivedAt)
+      : archiveGameLogTail(identity, offset, lines, receivedAt);
+    void writing.catch((error: unknown) => {
+      console.error(
+        `[logArchive] ${identity.mode === "solo" ? "单机" : "联机"}日志归档失败:`,
+        error,
+      );
+    });
+    if (!snapshot) this.sync();
+  }
+
+  private diagnosticRequest(command: DiagnosticCommand): DiagnosticRequest {
+    return { gameId: this.requireSeatSnapshot().gameId, command, id: ++this.nextRequestId };
   }
 
   protected observeBlockedCommand(command: DiagnosticCommand, reason: string): void {
-    const request = {
-      gameId: this.requireSeatSnapshot().gameId,
-      command,
-      id: ++this.nextRequestId,
-    };
+    const request = this.diagnosticRequest(command);
     this.publishDiagnostic({
       kind: "command",
       stage: "blocked",
@@ -365,19 +412,22 @@ export abstract class GameController {
     });
   }
 
-  protected sendObservedCommand(command: DiagnosticCommand, send: (id: number) => void): void {
-    const request = {
-      gameId: this.requireSeatSnapshot().gameId,
-      command,
-      id: ++this.nextRequestId,
-    };
+  protected sendSeatCommand(
+    command: PlayerCommand,
+    decisionPoint: string,
+    roomId: string,
+    socket: { send(data: string): void },
+  ): void {
+    if (command.type !== "setAutoPilot") this.pending = true;
+    const request = this.diagnosticRequest(command.type);
     const at = performance.now();
-    send(request.id);
+    socket.send(this.outbox.encode(command, roomId, this.mySeat, decisionPoint, request.id));
     if (this.commandRequests.size === MAX_COMMAND_REQUESTS) {
       this.commandRequests.delete(this.commandRequests.keys().next().value!);
     }
     this.commandRequests.set(request.id, request);
     this.publishDiagnostic({ kind: "command", stage: "sent", at, ...request });
+    this.sync();
   }
 
   /** 原座重发时保留待确认提交的诊断配对，其余记录随连接结束。 */

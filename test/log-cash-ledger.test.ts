@@ -9,13 +9,12 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { TREASURE_PRICE } from "@dafung/core/engine/treasures";
 import type { TreasureDef } from "@dafung/core/engine/treasures";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { giveTreasure } from "@dafung/core/engine/planter";
+import { finishSetup } from "./guanzhong-opening";
+import { MAP } from "./../scripts/engine-helpers";
 
-const MAP = loadMap(guanzhongData);
 const START_CASH = 300; // 压低起手金:让清算/破产路径在无直写 cash 的情况下自然触发
 
 function makeEngine(): GameEngine {
@@ -31,20 +30,6 @@ function makeEngine(): GameEngine {
     targetNetWorth: 30000,
   };
   return new GameEngine(MAP.board, MAP.catalog, createDice(7), cfg);
-}
-
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-      continue;
-    }
-    e.pickCapital(idx, e.offeredCapitals[0]!);
-  }
 }
 
 /** 跨轮时确认各席真实候选，然后让过下家的出牌阶段。 */

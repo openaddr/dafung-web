@@ -1,8 +1,6 @@
 // 城池持有、升级、受击与快照恢复时的防御值。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { applyCityDamage, fullDefenseOf, resetToFull } from "@dafung/core/engine/defense";
 import { buy } from "@dafung/core/engine/economy";
 import { findHolding } from "@dafung/core/engine/player";
@@ -19,34 +17,12 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 7, seats?: SeatConfig[]): GameEngine {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
+import { makeEngine, finishSetup as pickCapitals } from "./guanzhong-opening";
+import { MAP } from "./../scripts/engine-helpers";
 
 /** 驱动选都到入局(人类选三候选首项,bot 自动);放行开局发牌相位。 */
 function finishSetup(e: GameEngine): void {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) e.aiSetupStep();
-    else e.pickCapital(idx, e.offeredCapitals[0]!); // 候选外落子会被引擎拒绝
-  }
+  pickCapitals(e);
   while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
 }
 
@@ -87,7 +63,7 @@ describe("1–4 级满防", () => {
 
 describe("城池初始防御与升级", () => {
   it("购入从 1 级满防起步", () => {
-    const p = makeEngine().players[0];
+    const p = makeEngine(7).players[0];
     const changan = MAP.catalog.get("prop-changan")!;
     buy(p, changan);
     expect(p.properties[0]).toMatchObject({ level: 1, defense: 40 });
@@ -97,7 +73,7 @@ describe("城池初始防御与升级", () => {
     [21, 20],
     [11, 11],
   ])("城防升级从 2 级的 %i/30 变为 3 级的 %i/20", (before, after) => {
-    const e = makeEngine();
+    const e = makeEngine(7);
     finishSetup(e);
     const city = freeCity(e);
     const seat = e.activeIndex;

@@ -1,14 +1,18 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { netWorth } from "@dafung/core/engine/networth";
 import { botAct } from "@dafung/core/engine/bot";
 import { testEngine } from "@dafung/core/engine/testing";
-import { pinDice, setJinnangPiles } from "@dafung/core/engine/planter";
+import { freeProperty } from "./city-route";
+import {
+  armPhase,
+  armVisitor,
+  grantProperty,
+  pinDice,
+  setJinnangPiles,
+} from "@dafung/core/engine/planter";
+import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
  *  pass 不掷骰,骰流与断言不受扰。 */
 function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
@@ -16,43 +20,6 @@ function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: strin
 ): T {
   while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
   return e;
-}
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[], target = 30000) {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: target,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  }); // 锦囊相位 inert(#122):本文件不测锦囊
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
 }
 
 describe("开局三段式", () => {
@@ -330,30 +297,24 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
-    const def = e.catalog.get(tile.propertyId)!;
+    const { tile, def } = freeProperty(e);
     testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     e.buyProperty();
     expect(mover.properties.find((x) => x.propertyId === def.id)!.level).toBe(1);
   });
 
-  it("到达他人城池:不升级(无珍宝 → 无事发生,双方现金不变)", () => {
+  function gameWithOpponentCity() {
     const e = makeEngine(5);
     finishSetup(e);
-    const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
-    const def = e.catalog.get(tile.propertyId)!;
-    const owner = e.players.find((p) => p !== mover)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { tile, def } = freeProperty(e);
+    const ownerSeat = 1 - e.activeIndex;
+    grantProperty(e, ownerSeat, def.id, 1);
+    return { e, mover: e.activePlayer, owner: e.players[ownerSeat], tile, def };
+  }
+
+  it("到达他人城池:不升级(无珍宝 → 无事发生,双方现金不变)", () => {
+    const { e, mover, owner, tile, def } = gameWithOpponentCity();
     const cash0 = mover.cash;
     testEngine(e).landActiveAt(tile.index);
     // 城主无珍宝 → 无事发生;等级不变(升级只挂在公道买卖成交上)
@@ -363,27 +324,12 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
   });
 
   it("公道买卖成交:城池 +1 级;坐地起价/不交易不升级", () => {
-    const e = makeEngine(5);
-    finishSetup(e);
-    const mover = e.activePlayer;
-    const tile = e.board.tiles.find((t) => e.findOwner(t.propertyId!) == null)!;
-    const def = e.catalog.get(tile.propertyId)!;
-    const owner = e.players.find((p) => p !== mover)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { e, mover, owner, def } = gameWithOpponentCity();
     const holding = () => owner.properties.find((x) => x.propertyId === def.id)!;
     /** 手工置 AwaitingTreasureOwner(endTurn 会推进 activeIndex,每步拨回访客)。 */
     const armTrade = (treasureId: string) => {
-      e.activeIndex = e.players.indexOf(mover);
-      e.treasureVisitor = { def, ownerIdx: e.players.indexOf(owner) };
-      testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
+      armPhase(e, { activeIndex: e.players.indexOf(mover), turnPhase: "AwaitingTreasureOwner" });
+      armVisitor(e, def.id, e.players.indexOf(owner));
       owner.treasures.push({ id: treasureId, name: "测试珍宝", level: 1, count: 1, desc: "" });
     };
 
@@ -408,20 +354,8 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const e = makeEngine(5);
     finishSetup(e);
     const me = e.activePlayer;
-    const capDef = e.catalog.get(e.board.at(me.capitalIndex).propertyId)!;
-    const tile = e.board.tiles.find(
-      (t) => t.propertyId !== capDef.id && e.findOwner(t.propertyId!) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    me.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { tile, def } = freeProperty(e);
+    grantProperty(e, e.activeIndex, def.id, 1);
     testEngine(e).landActiveAt(tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     const cash0 = me.cash;

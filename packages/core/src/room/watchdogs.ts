@@ -66,16 +66,17 @@ export interface Watchdogs {
  *  工厂已删本火表项,守卫不满足自行静默退出(触发动作归各组,工厂不代劳)。 */
 interface WatchdogSpec {
   window(r: RoomSession, seat: number): { tag: number | string; delayMs: number } | undefined;
-  fire(r: RoomSession, seat: number, onUpdate?: UpdateFn): Promise<void> | void;
+  fire(r: RoomSession, e: GameEngine, seat: number, onUpdate?: UpdateFn): Promise<void> | void;
 }
 
 /** 通用工厂:roomId → (座位 → {timer, seq}) 表 + clear/arm/disarm/fire 四件套。
  *  arm:同 tag 跳过(不重置倒计时),tag 变撤旧起新;unref 不拖延进程退出。
  *  disarm:按座位撤单表(#380 重连撤保留窗;不触碰同房其他座位的计时)。
  *  fire:先核对本火仍属当前表项(seq 不同=已被重武装,本火过期,不动新表),删本火
- *  表项(房间表空则整行撤)后交 spec.fire 重校验+动作——清理时机与拆分前逐一相同。
+ *  表项后确认仍是当前房间的未终局对局。具体动作另行核对相位和席位。
  *  定时全经注入时钟(#399):服务器=全局 setTimeout,单机=Worker 时钟(失焦照跑)。 */
-function createWatchdog(spec: WatchdogSpec, clock: RoomClock): Watchdog {
+function createWatchdog(spec: WatchdogSpec, host: WatchdogHost): Watchdog {
+  const { clock } = host;
   const table = new Map<string, Map<number, { timer: unknown; seq: number | string }>>();
   const clear = (roomId: string): void => {
     const slots = table.get(roomId);
@@ -102,7 +103,9 @@ function createWatchdog(spec: WatchdogSpec, clock: RoomClock): Watchdog {
     if (cur == null || cur.seq !== armedTag) return; // 表项已换窗:本火过期,不动新表(#284)
     slots!.delete(seat);
     if (slots!.size === 0) table.delete(r.roomId);
-    await spec.fire(r, seat, onUpdate);
+    const engine = r.engine;
+    if (!host.isCurrentRoom(r) || !engine || engine.isOver) return;
+    await spec.fire(r, engine, seat, onUpdate);
   };
   const arm = (r: RoomSession, seat: number, onUpdate?: UpdateFn): void => {
     const win = spec.window(r, seat);
@@ -140,9 +143,8 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         const { seq, remainingMs } = reactionTimingOf(r);
         return { tag: seq, delayMs: remainingMs };
       },
-      fire: async (r, seat, onUpdate) => {
-        const e = r.engine;
-        if (!host.isCurrentRoom(r) || !e || e.isOver || e.phase !== "Playing") return;
+      fire: async (r, e, seat, onUpdate) => {
+        if (e.phase !== "Playing") return;
         if (e.turnPhase !== "AwaitingReaction" || e.pendingReaction == null) return;
         const pr = e.pendingReaction;
         if (!reactionQueriedOf(pr.view).includes(seat)) return;
@@ -155,7 +157,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         await host.applyCommand(r.roomId, { type: "respondReaction", seat, use: false }, onUpdate);
       },
     },
-    host.clock,
+    host,
   );
   return {
     reactionWait,
@@ -195,9 +197,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         },
         /** 超时触发:重校验(房间还在/对局未终/仍停在该座位/该座位仍未被托管)后
          *  代开托管并续推连锁。玩家重连后可点「收回」拿回控制(ADR-0028)。 */
-        fire: async (r, seat, onUpdate) => {
-          const e = r.engine;
-          if (!host.isCurrentRoom(r) || !e || e.isOver) return;
+        fire: async (r, e, seat, onUpdate) => {
           if (seatControlled(r, seat) || !stallDecisionSeats(e).includes(seat)) return;
           await host.openAutopilot(
             r,
@@ -207,7 +207,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
           );
         },
       },
-      host.clock,
+      host,
     ),
     // ──────────────────── 驱动链停摆作废(#642,出口②)────────────────────
     // 武装:bot-driver 链以 no-progress 断链(出口②)且决策座位属服务器驱动(bot/托管)
@@ -218,9 +218,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
     stallAbort: createWatchdog(
       {
         window: () => ({ tag: ++armSeq, delayMs: host.stallAbortMs }),
-        fire: (r, seat, onUpdate) => {
-          const e = r.engine;
-          if (!host.isCurrentRoom(r) || !e || e.isOver) return;
+        fire: (r, e, seat, onUpdate) => {
           if (decisionSeatOf(e) !== seat || !seatControlled(r, seat)) return;
           host.abortGame(
             r,
@@ -229,7 +227,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
           );
         },
       },
-      host.clock,
+      host,
     ),
     // ──────────────────── 行军自动化(#188 第 1 步)────────────────────
     // 武装:AUTO_ROLL_DELAY_MS 后若仍停在同一未被托管的真人座位的 Roll 相位 → 服务器代发
@@ -242,16 +240,15 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         window: () => ({ tag: ++armSeq, delayMs: AUTO_ROLL_DELAY_MS }),
         /** 到点触发:重校验(房间还在/对局未终/仍停在该座位的 Roll/该座位仍未被托管——
          *  托管后 Roll 归 botAct 驱动,不重复代发)后经 applyCommand 起摇。 */
-        fire: async (r, seat, onUpdate) => {
-          const e = r.engine;
-          if (!host.isCurrentRoom(r) || !e || e.isOver || e.phase !== "Playing") return;
+        fire: async (r, e, seat, onUpdate) => {
+          if (e.phase !== "Playing") return;
           if (e.turnPhase !== "Roll" || decisionSeatOf(e) !== seat || seatControlled(r, seat))
             return;
           host.observe(r, { ev: "auto-roll", seat });
           await host.applyCommand(r.roomId, { type: "rollAndMove" }, onUpdate);
         },
       },
-      host.clock,
+      host,
     ),
     // ──────────────────── 掉线座位保留窗(#380,ADR-0002/0005)────────────────────
     // 武装:markSeatOffline(对局中 WS 断开)时按座位挂保留窗——retentionWindowMs 内
@@ -274,9 +271,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
         },
         /** 到点触发:重校验(房间还在/对局未终/仍为人类座位/仍未被托管——窗口内已
          *  托管则不动)后代开托管并续推连锁。 */
-        fire: async (r, seat, onUpdate) => {
-          const e = r.engine;
-          if (!host.isCurrentRoom(r) || !e || e.isOver) return;
+        fire: async (r, e, seat, onUpdate) => {
           if (r.seats[seat].kind !== "human" || seatControlled(r, seat)) return;
           await host.openAutopilot(
             r,
@@ -286,7 +281,7 @@ export function createWatchdogs(host: WatchdogHost): Watchdogs {
           );
         },
       },
-      host.clock,
+      host,
     ),
   };
 }

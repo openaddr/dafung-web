@@ -2,9 +2,8 @@
 // 拦停与放行/bot 即席代答口径/越权拒绝/快照往返/出牌指示线留痕。
 // 缝约定同 test/jinnang.test.ts:只测引擎公共面(构造/公共方法/snapshot/log/presentation)。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
@@ -23,12 +22,9 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 
 import { unownedRoute } from "./city-route";
-
-const MAP = loadMap(guanzhongData);
+import { makeEngine, finishSetup } from "./guanzhong-opening";
 
 const SEATS2: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
@@ -40,30 +36,8 @@ const SEATS3: SeatConfig[] = [
   { name: "C", isBot: false, guohao: "吴" },
 ];
 
-function makeEngine(seed = 42, seats: SeatConfig[] = SEATS2): GameEngine {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)= finishSetup 真实路径。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) e.aiSetupStep();
-    else e.pickCapital(idx, e.firstAvailableCapitalIndex());
-  }
-}
-
 /** 开好局并清掉开局锦囊卷轴,返回可测态。 */
-function prepared(seed?: number, seats?: SeatConfig[]) {
+function prepared(seed = 42, seats?: SeatConfig[]) {
   const e = makeEngine(seed, seats);
   finishSetup(e);
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
@@ -325,7 +299,7 @@ describe("拼点响应窗", () => {
         treasure: { id: "seal-1", level: 7 },
       },
     });
-    const restored = makeEngine();
+    const restored = makeEngine(42);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
     restored.submitCommand({
       type: "respondReaction",

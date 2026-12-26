@@ -37,6 +37,7 @@ const rules: Array<[RegExp, string[]]> = [
     [],
   ],
   [/^scripts\/rule-docs\.ts$/, ["check:rule-docs"]],
+  [/^scripts\/tracked-files\.ts$/, ["check:retired", "check:fake-bold"]],
   [/\.md$|^scripts\/check-retired-phrases\.ts$/, ["check:retired"]],
   [
     /^(?:packages\/core\/maps\/|docs\/reference\/rules\/|GLOSSARY\.md$|scripts\/check-map-docs\.ts$)/,
@@ -65,7 +66,7 @@ const rules: Array<[RegExp, string[]]> = [
     ["check:goldens"],
   ],
   [
-    /^(?:packages\/core\/src\/engine\/(?!(?:theme|geometry|timings|planter|testing|game-events|event-tiers|guohao|model|snapshot|extension-contract)\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|engine-helpers|sim-bench|sim-aot)\.ts$)/,
+    /^(?:packages\/core\/src\/engine\/(?!(?:theme|geometry|timings|planter|testing|game-events|event-tiers|guohao|model|snapshot|extension-contract)\.ts$)|packages\/core\/extensions\/(?!.*\.md$)|packages\/core\/maps\/|scripts\/(?:whole-game|engine-helpers|sim-bench|sim-statistics|sim-aot)\.ts$)/,
     ["check:sim-bench"],
   ],
   [

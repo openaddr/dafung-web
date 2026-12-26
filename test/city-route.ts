@@ -20,6 +20,11 @@ export function unownedRoute(
   throw new Error(`当前棋盘找不到符合条件的连续 ${length} 座无主城`);
 }
 
+export function freeProperty(engine: GameEngine) {
+  const [tile] = unownedRoute(engine, 1);
+  return { tile, def: engine.catalog.get(tile.propertyId)! };
+}
+
 /** 按落点的城池档位选路，单城时直接取该档无主城。 */
 export function unownedRouteTo(engine: GameEngine, length: number, tier: CityTier) {
   return unownedRoute(

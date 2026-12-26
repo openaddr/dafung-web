@@ -1,0 +1,61 @@
+import type { GameEngine, VictoryReason } from "./authority";
+import { finalizeMatchStatistics, type MatchStatistics } from "./match-statistics";
+import type { Player } from "./model";
+import { formatMoney } from "./money";
+import { netWorth } from "./networth";
+
+type MatchResult =
+  | { reason: Exclude<VictoryReason, "None" | "aborted">; winner: Player }
+  | { reason: "aborted"; winner: null; abortReason: string };
+
+/** 胜负已定或对局作废时，统一封盘并写入机读终态面板（ADR-0014）。 */
+export function finishMatch(g: GameEngine, result: MatchResult): void {
+  const { reason, winner } = result;
+  g.isOver = true;
+  g.winner = winner;
+  g.winReason = reason;
+  g.phase = "GameOver";
+  g.turnPhase = "GameOver";
+
+  let summary: string;
+  let detail: { statistics: MatchStatistics } | { abortReason: string };
+  if (reason === "aborted") {
+    summary = `对局作废(异常终局):${result.abortReason}`;
+    detail = { abortReason: result.abortReason };
+  } else {
+    detail = { statistics: finalizeMatchStatistics(g) };
+    const worth = netWorth(winner);
+    g.logEvent(
+      "victory",
+      winner.guohao,
+      `「天下归一」${winner.guohao} 称帝!身价 ${formatMoney(worth)}`,
+      `victory winner=${winner.id} reason=${reason} netWorth=${worth}`,
+    );
+    g.dispatchMoment("GameOver", { subject: g.players.indexOf(winner) });
+    summary = `终局:${winner.guohao} 称帝(${reason === "LastStanding" ? "群雄尽灭" : "富甲天下"}),历 ${g.round} 轮 ${g.turnNumber} 回合`;
+  }
+  g.logEvent(
+    "final",
+    winner === null ? null : winner.guohao,
+    summary,
+    JSON.stringify({
+      type: "final",
+      round: g.round,
+      turnNumber: g.turnNumber,
+      winner: winner === null ? null : winner.id,
+      winReason: reason,
+      ...detail,
+      players: g.players.map((p) => ({
+        id: p.id,
+        guohao: p.guohao,
+        isBot: p.isBot,
+        isBankrupt: p.isBankrupt,
+        cash: p.cash,
+        netWorth: netWorth(p),
+        position: p.position,
+      })),
+    }),
+  );
+  // 作废先落首因再派发。此时没有胜者，由当前行动席作为派发主体。
+  if (reason === "aborted") g.dispatchMoment("GameOver", { subject: g.activeIndex });
+}

@@ -31,7 +31,7 @@ import type {
 } from "./city-damage";
 import type { CityBurning, CityShield } from "./model";
 import { findHolding } from "./player";
-import { netWorth } from "./networth";
+import { finishMatch } from "./match-result";
 import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
 import {
   holdingRecordOf,
@@ -749,41 +749,9 @@ export function noteMomentEvent(g: GameEngine, moment: GameMoment, ctx: MomentCt
  *  (category final,机读面板含 abortReason 摘要与全体玩家终态)与 GameOver 时机
  *  (gameOver 事件 reason="aborted" 判别,subject=activeIndex)照常产出,经编排侧
  *  persist/广播走常规下行通路。幂等:已终局(正常或已作废)再调用直接返回——多出口
- *  并发时首因优先,次因不覆盖已落账的终局行。
- *  域本体放本模块的理由:批界(beginGameEventBatch)/事件词汇(gameOver)/终局行三通道
- *  都在这里,且壳行数锁下 authority.ts 只留薄委托。调用方=房间编排三出口(room.abortGame
- *  经 ops 注入 bot-driver/watchdogs,单机 LocalController 时钟 fatal 同口)。 */
+ *  并发时首因优先,次因不覆盖已落账的终局行。 */
 export function abortGame(g: GameEngine, reason: string): void {
   if (g.isOver) return; // 幂等(非兜底:重复出口以首因为准)
   beginGameEventBatch(g); // 编排级转移(#375 批界):abort 由脚本直呼(不经 submitCommand/botAct),自行开批
-  g.isOver = true;
-  g.winner = null;
-  g.winReason = "aborted";
-  g.phase = "GameOver";
-  g.turnPhase = "GameOver";
-  g.logEvent(
-    "final",
-    null,
-    `对局作废(异常终局):${reason}`,
-    JSON.stringify({
-      type: "final",
-      round: g.round,
-      turnNumber: g.turnNumber,
-      winner: null,
-      winReason: "aborted",
-      abortReason: reason,
-      players: g.players.map((p) => ({
-        id: p.id,
-        guohao: p.guohao,
-        isBot: p.isBot,
-        isBankrupt: p.isBankrupt,
-        cash: p.cash,
-        netWorth: netWorth(p),
-        position: p.position,
-      })),
-    }),
-  );
-  // 时机·GameOver 照常派发:subject=activeIndex 是派发主体、非胜者(消费方以
-  // reason="aborted" 判别;当前无 GameOver 时机监听技,事件面照常齐全)
-  g.dispatchMoment("GameOver", { subject: g.activeIndex });
+  finishMatch(g, { reason: "aborted", winner: null, abortReason: reason });
 }

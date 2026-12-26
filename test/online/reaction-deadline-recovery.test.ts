@@ -13,9 +13,8 @@ import {
 } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
-import { MAP } from "../../scripts/engine-helpers";
 import { OnlineClient } from "../../scripts/online-client";
-import { submitCapitalForSetup } from "./room-capitals";
+import { startThreeSeatRoom } from "./room-capitals";
 
 const WINDOW_MS = 60_000;
 const WAIT_MS = 2_000;
@@ -88,23 +87,7 @@ async function seedPlayingRoom(persistence: FileRoomPersistence) {
   const registry = new RoomRegistry(persistence, undefined, undefined, {
     clock: { setTimeout: () => 1, clearTimeout: () => {} },
   });
-  const { room, token } = registry.createRoom({
-    seatCount: 3,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-  });
-  const { roomId } = room;
-  const tokens = [token, registry.joinSeat(roomId).token, registry.joinSeat(roomId).token];
-  registry.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
-  await registry.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const { engine, roomId, tokens } = await startThreeSeatRoom(registry);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(engine, 0, ["横征暴敛", "识破诡计"]);
   giveJinnang(engine, 1, ["识破诡计", "火烧连营", "识破诡计"]);

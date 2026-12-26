@@ -1,7 +1,4 @@
 import { expect, it } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { upgrade } from "@dafung/core/engine/economy";
 import { findHolding } from "@dafung/core/engine/player";
 import {
@@ -11,24 +8,10 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { MAP } from "../scripts/engine-helpers";
+import { makeThreeSeatGame as makeEngine } from "./guanzhong-opening";
 
 import { unownedRoute } from "./city-route";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(): GameEngine {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(7), {
-    seats: [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-      { name: "C", isBot: false, guohao: "吴" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
 
 it("火攻即时发银，同一城主升降级后保留伤害，相同点数按达到顺序排列", () => {
   const e = makeEngine();

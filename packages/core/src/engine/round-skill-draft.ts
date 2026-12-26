@@ -50,17 +50,28 @@ export function grantRoundSkills(g: GameEngine, offers: readonly RoundSkillOffer
   }
 }
 
+/** 确认后的候选仍可供本席查看，直到全桌选完。 */
+export function roundSkillOfferOf(g: GameEngine, seat: number): RoundSkillOffer | undefined {
+  if (g.turnPhase !== "AwaitingRoundSkillDraft") return undefined;
+  return g.pendingRoundSkillDraft!.offers.find((entry) => entry.seat === seat);
+}
+
+export function pendingRoundSkillOffer(g: GameEngine, seat: number): RoundSkillOffer | undefined {
+  const offer = roundSkillOfferOf(g, seat);
+  return offer && offer.confirmedSkillId === null ? offer : undefined;
+}
+
 export function roundSkillAnswerError(g: GameEngine, seat: number, skillId: string): string | null {
   if (g.turnPhase !== "AwaitingRoundSkillDraft") return "本轮选择技能的时机已过";
-  const offer = g.pendingRoundSkillDraft!.offers.find((entry) => entry.seat === seat);
-  if (!offer || offer.confirmedSkillId !== null) return "本席没有待确认的轮首技能";
+  const offer = pendingRoundSkillOffer(g, seat);
+  if (!offer) return "本席没有待确认的轮首技能";
   return offer.candidates.includes(skillId) ? null : "本轮本席没有此候选技能";
 }
 
 /** bot 使用本席已抽出的第一项；回答顺序不会消耗对局骰源。 */
 export function botRoundSkillCommand(g: GameEngine, seat: number): ChooseRoundSkill {
-  const offer = g.pendingRoundSkillDraft!.offers.find((entry) => entry.seat === seat);
-  if (!offer || offer.confirmedSkillId !== null) throw new Error(`座位 ${seat} 没有待选技能`);
+  const offer = pendingRoundSkillOffer(g, seat);
+  if (!offer) throw new Error(`座位 ${seat} 没有待选技能`);
   return { type: "chooseRoundSkill", seat, skillId: offer.candidates[0] };
 }
 

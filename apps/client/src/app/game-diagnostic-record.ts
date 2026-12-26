@@ -68,6 +68,14 @@ export interface GameArchiveFailure {
   message: string;
 }
 
+/** 打开诊断与重开对局都要把本次采集的失败原因交给界面。 */
+export function captureFailureMessage(capture: Promise<void>): Promise<string | null> {
+  return capture.then(
+    () => null,
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+}
+
 export function gameArchiveFailureText({ kind, message }: GameArchiveFailure): string {
   return `${kind === "log" ? "对局日志" : "客户端现场"}归档失败：${message}`;
 }

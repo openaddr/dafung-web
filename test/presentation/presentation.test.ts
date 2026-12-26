@@ -2,15 +2,17 @@
 // 驻跸和补给音效另走生产 sink。
 import { describe, it, expect, beforeEach } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
+import {
+  makePresentationEngine as makeEngine,
+  finishSetupWithoutJinnang as finishSetup,
+} from "../guanzhong-opening";
+import { MAP } from "../../scripts/engine-helpers";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { createDice } from "@dafung/core/engine/dice";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { unownedRoute } from "../city-route";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import {
   anchorMarches,
   createExtractCursors,
@@ -47,40 +49,6 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[], targetNetWorth = 8000): GameEngine {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动;照 game.test.ts 的构造方式)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((_, seat) => giveJinnang(e, seat, []));
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
-}
 
 /** 事件批直译的调用形态:推进前捕获锚定基准,run() 推进后直译引擎当前批。 */
 function stepEvents(e: GameEngine, run: () => void): PresentationEvent[] {

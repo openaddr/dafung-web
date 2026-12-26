@@ -14,6 +14,7 @@ import {
 import { archiveGameCapture } from "./gameLogArchive";
 import { useGameStore, type GameSnapshot } from "./store/gameStore";
 import { useNetStore } from "./store/netStore";
+import type { HintState } from "./store/hint";
 
 const MAX_ERRORS = 20;
 const MAX_ERROR_LENGTH = 256;
@@ -301,14 +302,16 @@ export function mountGameDiagnostics(
       else timeline.record({ ...event, stage: "end", reason: playback.reason });
     });
     const addError = (message: string) => recordGameDiagnosticError(controller, gameId, message);
-    const unsubscribeGame = useGameStore.subscribe((state, previous) => {
+    const recordErrorHint = (state: HintState, previous: HintState) => {
       if (
-        state.snapshot?.gameId === gameId &&
         state.hintLevel === "error" &&
         state.hint !== null &&
         (state.hint !== previous.hint || previous.hintLevel !== "error")
       )
         addError(state.hint);
+    };
+    const unsubscribeGame = useGameStore.subscribe((state, previous) => {
+      if (state.snapshot?.gameId === gameId) recordErrorHint(state, previous);
     });
     const unsubscribeNet = useNetStore.subscribe((state, previous) => {
       if (roomId === "" || state.roomId !== roomId) return;
@@ -318,12 +321,7 @@ export function mountGameDiagnostics(
       ) {
         addError(state.connectionFailure);
       }
-      if (
-        state.hintLevel === "error" &&
-        state.hint !== null &&
-        (state.hint !== previous.hint || previous.hintLevel !== "error")
-      )
-        addError(state.hint);
+      recordErrorHint(state, previous);
     });
     const onError = (event: ErrorEvent) => addError(event.message);
     const onRejection = ({ reason }: PromiseRejectionEvent) => {

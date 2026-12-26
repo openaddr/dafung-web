@@ -15,6 +15,7 @@ import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/se
 import { RoomRegistry } from "@dafung/core/room/room";
 import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
+import { sampleEvent as ev, publicEventBodies } from "./public-event-samples";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import {
   appendSeatReplicaLog,
@@ -42,11 +43,6 @@ import {
   type SnapshotMsg,
   type ServerMsg,
 } from "@dafung/core/protocol/wire";
-
-/** 事件首部三件套(同 seat-projection.test 口径)。 */
-function ev<B extends GameEventBody>(seat: number | null, body: B): GameEvent {
-  return { ...body, seat, round: 1, turn: 1 } as GameEvent;
-}
 
 const VALID_MAP_IDS = new Set(["guanzhong"]);
 const testMapProvider = (_id: string): LoadedMap => MAP;
@@ -532,114 +528,10 @@ describe("assembleDownlinkShot · redaction 必经步(#431)", () => {
 
 // ──────────────────────────── ③ 全 kind 普查(底册=#430 档位表)────────────────────────────
 
-/** 全 kind 最小事件体(透传同 seat-projection.test 口径 + reactionOpened 双窗)。 */
+/** 在公开样本上补齐其余事件，包括两类响应窗。 */
 const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "gameStarted", jinnangDeckCount: 20, openingAssets: [] },
-  { kind: "setupCompleted" },
-  { kind: "turnEnded" },
-  { kind: "turnStarted" },
-  { kind: "roundEnded" },
-  { kind: "roundSkillDraftOpened" },
-  { kind: "roundStarted", activeIndex: 0 },
-  { kind: "gameOver", reason: "aborted", statistics: null },
-  { kind: "diceRolled", die: 3, totalSteps: 3 },
-  {
-    kind: "landingResolved",
-    turnPhase: "AwaitingDecision",
-    pendingLand: { kind: "PropertyAvailable", propertyId: "prop-changan" },
-    treasureVisitor: null,
-    outcome: {
-      kind: "PropertyAvailable",
-      propertyId: "prop-changan",
-      ownerSeat: null,
-      amount: null,
-      resupply: null,
-    },
-  },
-  {
-    kind: "marchArrived",
-    tileIndex: 7,
-    path: {
-      from: 0,
-      traversed: [],
-      landIndex: 7,
-      passedCapital: false,
-      capitalIndex: -1,
-      waypoints: [],
-    },
-  },
-  {
-    kind: "capitalHalt",
-    tileIndex: 5,
-    path: {
-      from: 0,
-      traversed: [],
-      landIndex: 5,
-      passedCapital: false,
-      capitalIndex: -1,
-      waypoints: [],
-    },
-  },
-  {
-    kind: "capitalSelected",
-    offeredCapitals: [2, 4, 7],
-    tileIndex: 2,
-    propertyId: "chengdu",
-    cost: 1000,
-    holding: {
-      propertyId: "chengdu",
-      group: "a",
-      level: 1,
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  {
-    kind: "propertyBought",
-    propertyId: "changan",
-    price: 4000,
-    holding: {
-      propertyId: "changan",
-      level: 1,
-      group: "a",
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  {
-    kind: "propertyUpgraded",
-    previous: { level: 1, defense: 40, burning: null },
-    propertyId: "luoyang",
-    newLevel: 2,
-    holding: {
-      propertyId: "luoyang",
-      level: 2,
-      group: "a",
-      defense: 30,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  { kind: "propertyRejected", propertyId: "xuchang", reason: "insufficient-cash" },
-  {
-    kind: "propertyDamaged",
-    sourceSeat: 1,
-    previousBurning: null,
-    propertyId: "xuchang",
-    previousLevel: 1,
-    previousDefense: 40,
-    level: 1,
-    defense: 40,
-    defenseLoss: 0,
-    shieldLoss: 3,
-    shield: { points: 3, expiresRound: 2 },
-    impact: null,
-    origin: "jinnang",
-    burning: null,
-    damageRanking: [{ seat: 1, damage: 3 }],
-  },
+  ...publicEventBodies("huogong"),
   {
     kind: "propertyDefenseRestored",
     level: 1,
@@ -649,7 +541,6 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     defense: 33,
     delta: 1,
   },
-  { kind: "fireWallImpact", castSeq: 1, propertyId: "xuchang", impact: "conquest" },
   {
     kind: "propertyBurningChanged",
     propertyId: "xuchang",
@@ -670,89 +561,13 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     actualDamage: 2,
     shieldLoss: 0,
   },
-  { kind: "cashChanged", delta: -200, reason: "stock", counterpartSeat: 1 },
   { kind: "treasureExplored", tileIndex: 17, outcome: { kind: "empty" } },
-  {
-    kind: "treasureGained",
-    treasureId: "golden-seal-1",
-    treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 },
-  },
-  { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
   { kind: "treasureTradeSkipped", propertyId: "prop-hanzhong" },
   { kind: "treasureReserved", treasureId: "golden-seal-1" },
-  { kind: "treasureReturnedToDeck", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
-  {
-    kind: "treasureTraded",
-    buyerSeat: 0,
-    sellerSeat: 1,
-    treasureId: "golden-seal-1",
-    price: 900,
-    sellerCashAfter: 1200,
-    fromReserve: false,
-  },
-  { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },
-  { kind: "assetLiquidated", asset: { kind: "treasure", id: "golden-seal-1" }, amount: 800 },
-  {
-    kind: "bankruptcySettled",
-    amountPaid: 900,
-    cashAfter: 300,
-    creditor: { seat: 1, cashAfter: 1200 },
-  },
-  {
-    kind: "bankruptcySwept",
-    creditor: {
-      seat: 1,
-      cashAfter: 1200,
-      treasures: [{ id: "golden-seal-1", name: "传国玉玺", level: 1 }],
-    },
-  },
-  {
-    kind: "assetTransferred",
-    propertyId: "changan",
-    toSeat: 2,
-    holding: {
-      propertyId: "changan",
-      level: 1,
-      group: "a",
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  { kind: "skillGained", skillId: "huogong", replacedSkillId: null },
-  { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40 },
-  { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
-  {
-    kind: "skillActivated",
-    skillId: "huogong",
-    skillKind: "fireBlast",
-    targetPropertyId: "changan",
-    targetTileIndex: 0,
-  },
-  { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
-  { kind: "jinnangReshuffled", count: 3 },
-  { kind: "jinnangExhausted" },
   { kind: "jinnangTargetStepChanged", pendingJinnang: null, choices: [] },
-  { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
   { kind: "skillSwapOpened" },
   { kind: "reactionAnswered", use: false, spentCards: [] },
-  {
-    kind: "duelResolved",
-    sides: [
-      { seat: 0, roll: 6 },
-      { seat: 1, roll: 2 },
-    ],
-    winnerSeat: 0,
-  },
-  {
-    kind: "jinnangVoided",
-    cardId: "横征暴敛",
-    result: { kind: "whole", userSeat: 1, verdict: "voided" },
-  },
-  { kind: "jinnangRestored", cardId: "横征暴敛" },
-  { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
-  { kind: "turnDrawSkipped" },
   { kind: "peekApplied", viewerSeat: 0, targetSeat: 1, cardId: "军情密探", hand: ["兵粮寸断"] },
   {
     kind: "reactionOpened",

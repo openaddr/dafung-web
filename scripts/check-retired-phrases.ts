@@ -5,19 +5,11 @@
 // 退出码:0=全绿;1=有残留;2=自身运行出错
 
 import { readFileSync } from "node:fs";
+import { trackedFiles } from "./tracked-files";
 
 if (process.argv.length > 2) {
   console.error("[retired] 不接受参数;用法:bun scripts/check-retired-phrases.ts");
   process.exit(2);
-}
-
-function jj(...jjArgs: string[]): string {
-  const proc = Bun.spawnSync(["jj", ...jjArgs], { stdout: "pipe", stderr: "pipe" });
-  if (proc.exitCode !== 0) {
-    console.error(`[retired] jj ${jjArgs.join(" ")} 失败:\n${proc.stderr.toString()}`);
-    process.exit(2);
-  }
-  return proc.stdout.toString();
 }
 
 const RETIRED: { phrase: string; note: string }[] = [
@@ -120,11 +112,7 @@ const RETIRED: { phrase: string; note: string }[] = [
 // 行内翻面标记:命中即视为历史叙事/退役记录,合法保留
 const RETIRE_MARK = /(退役|收窄|取代|已废|翻面|实锤)/;
 
-const mdFiles = jj("file", "list")
-  .split("\n")
-  .filter(Boolean)
-  .map((p) => p.replace(/\\/g, "/"))
-  .filter((f) => f.toLowerCase().endsWith(".md"));
+const mdFiles = trackedFiles("retired").filter((f) => f.toLowerCase().endsWith(".md"));
 
 type Hit = { file: string; line: number; phrase: string; note: string; text: string };
 const hits: Hit[] = [];

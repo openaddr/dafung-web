@@ -5,11 +5,9 @@
 // (makeEngine/finishSetup/armJinnang 模式复制,不 import 测试文件;只测引擎公共面
 // + bot 纯决策入口 jinnangIntent)。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice, type Dice } from "@dafung/core/engine/dice";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
+import { type Dice } from "@dafung/core/engine/dice";
 import { botAct, jinnangIntent } from "@dafung/core/engine/bot";
 import {
   armPhase,
@@ -18,68 +16,20 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
+import { armUnopposedJinnang as armJinnang } from "./jinnang-hand";
+import { makeBotGame as makeEngine, prepareBotGame } from "./guanzhong-opening";
 
-const MAP = loadMap(guanzhongData);
-
-const SEATS2: SeatConfig[] = [
-  { name: "A", isBot: false, guohao: "魏" },
-  { name: "B", isBot: true },
-];
 const SEATS3: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
   { name: "B", isBot: true },
   { name: "C", isBot: true },
 ];
 
-function makeEngine(seed = 42, seats: SeatConfig[] = SEATS2) {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)= finishSetup 真实路径。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-}
-
 /** 完成开局，将待测的出牌者置于座位 0。 */
 function prepared(seed?: number, seats?: SeatConfig[]) {
-  const e = makeEngine(seed, seats);
-  finishSetup(e);
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
+  const e = prepareBotGame(seed, seats);
   armPhase(e, { activeIndex: 0 });
   return e;
-}
-
-/** 把引擎摆到「当前玩家持 cards、停在锦囊相位」的测试态(同 test/jinnang.test.ts 口径,
- *  含 #281 反应窗隔离:清走他座反应牌,反应窗回路在 reaction-window.test 专项布置)。 */
-function armJinnang(e: GameEngine, cards: string[]) {
-  const p = e.activePlayer;
-  p.jinnangHand = [...cards];
-  p.jinnangHandCount = cards.length;
-  e.turnPhase = "AwaitingJinnang";
-  for (const other of e.players) {
-    if (other === p) continue;
-    other.jinnangHand = other.jinnangHand.filter((id) => id !== "识破诡计" && id !== "半路杀出");
-    other.jinnangHandCount = other.jinnangHand.length;
-  }
-  return p;
 }
 
 /** 骰子替身:nextFloat 恒返回 float 并计数(dice 字段 readonly 只挡编译,测试注入走断言)。 */

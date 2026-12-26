@@ -3,7 +3,7 @@ import {
   type RoomCreateOptions,
   type RoomJoinReply,
   type RoomSeatCredentials,
-  type RoomManagementCredentials,
+  RoomManagement,
 } from "@dafung/core/protocol/lobby-api";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
 import type { LobbyView } from "@dafung/core/room/seat-projection";
@@ -21,13 +21,21 @@ function createLobbyApi(serverBase: string): LobbyApi {
 }
 
 /** 占用一个真实房间的座位。`connection` 可直接交给 HeadlessPlayer.connect。 */
-export class HeadlessLobby<Admission extends RoomSeatCredentials = RoomSeatCredentials> {
+export class HeadlessLobby<
+  Admission extends RoomSeatCredentials = RoomSeatCredentials,
+> extends RoomManagement {
   private constructor(
-    private readonly api: LobbyApi,
+    api: LobbyApi,
     /** 首次入座的回包或原座凭证。当前房间状态由认证连接下发。 */
     readonly room: Readonly<Admission>,
     readonly connection: OnlineClient,
-  ) {}
+  ) {
+    super(api, () => ({
+      roomId: room.roomId,
+      seatToken: room.seatToken,
+      connectionToken: connection.connectionToken,
+    }));
+  }
 
   static async createRoom(
     serverBase: string,
@@ -54,27 +62,6 @@ export class HeadlessLobby<Admission extends RoomSeatCredentials = RoomSeatCrede
     const api = createLobbyApi(serverBase);
     await api.checkVersion();
     return this.connect(api, { roomId, seat, seatToken });
-  }
-
-  private managementCredentials(): RoomManagementCredentials {
-    const { roomId, seatToken } = this.room;
-    return { roomId, seatToken, connectionToken: this.connection.connectionToken };
-  }
-
-  async pickMap(mapId: string): Promise<void> {
-    await this.api.pickMap(this.managementCredentials(), mapId);
-  }
-
-  async setBotSeat(seat: number, bot: boolean): Promise<void> {
-    await this.api.setBotSeat(this.managementCredentials(), seat, bot);
-  }
-
-  async startGame(): Promise<void> {
-    await this.api.startGame(this.managementCredentials());
-  }
-
-  async dismissRoom(): Promise<void> {
-    await this.api.dismissRoom(this.managementCredentials());
   }
 
   /** 大厅等待只消费大厅帧，开局摘要留在同一连接上供局内接管。 */

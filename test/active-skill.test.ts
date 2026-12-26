@@ -3,9 +3,8 @@ import { answerRoundSkillDraft } from "./round-skill-answers";
 // 技能结算、快照往返、bot 决策(策略/看门狗/托管)。缝约定同 test/bot-jinnang.test.ts
 // (makeEngine/finishSetup/armJinnang 模式复制,不 import 测试文件;只测引擎公共面)。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
 import { isActiveSkill, skillById } from "@dafung/core/engine/skills";
 import { SKILLS } from "@dafung/core/engine/skills";
 import { skillOptionId } from "@dafung/core/engine/choices";
@@ -18,50 +17,7 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
-
-const MAP = loadMap(guanzhongData);
-
-const SEATS2: SeatConfig[] = [
-  { name: "A", isBot: false, guohao: "魏" },
-  { name: "B", isBot: true },
-];
-
-function makeEngine(seed = 42, seats: SeatConfig[] = SEATS2): GameEngine {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)= finishSetup 真实路径。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-}
-
-/** 开好局并清掉开局锦囊卷轴(seed 42 开局必弹),当前玩家处可测态。 */
-function prepared(seed?: number, seats?: SeatConfig[]) {
-  const e = makeEngine(seed, seats);
-  finishSetup(e);
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
-}
+import { makeBotGame as makeEngine, prepareBotGame as prepared } from "./guanzhong-opening";
 
 /** 单独保留受试技能，停在本席出牌阶段。 */
 function armSkill(e: GameEngine, skillId: string) {

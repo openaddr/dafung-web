@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import type { GameController } from "@app/controllers/controller";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { useGameStore } from "@app/store/gameStore";
-// #117 收编:提示 TTL 统一收口 fx/timings.ts(与 gameStore 同一常量 UI.hintTtlMs)。
+import { HintTimer, type HintState } from "./hint";
 import { UI } from "@app/fx/timings";
 import type { WireRoomFields } from "@dafung/core/protocol/wire";
 // #494 重连进度形状单源(传输层产出,本 store 只透传暂存)。
@@ -29,7 +29,7 @@ export type NetConnection =
   | "gaveUp"
   | "failed";
 
-interface NetStoreState extends NetRoomFields {
+interface NetStoreState extends NetRoomFields, HintState {
   /** 本端座位(-1 = 未入座)。 */
   mySeat: number;
   /** calibrating 表示已建连，open 表示已完成校准。 */
@@ -42,11 +42,6 @@ interface NetStoreState extends NetRoomFields {
   reconnect: ReconnectProgress | null;
   /** 房主已解散(大厅/对局都该退出)。 */
   dismissed: boolean;
-  /** 操作提示(加入失败/开局失败等;F4 起过期逻辑下沉到本 store,#494 起分级 TTL:
-   *  error 5s / info 1.8s)。 */
-  hint: string | null;
-  /** 提示级别(error = 红底白字 chip;info = 灰字面板)。 */
-  hintLevel: "error" | "info";
   /** 供 SnapshotEffects 提取演出的最新座位事件批。 */
   lastEvents: GameEvent[] | null;
   /** 与 SnapshotEffects 的入队游标配对，避免同一批重复播放。 */
@@ -60,7 +55,6 @@ interface NetStoreState extends NetRoomFields {
   /** #494:重连进度入 store(透传,不加工)。 */
   setReconnect: (p: ReconnectProgress | null) => void;
   setDismissed: () => void;
-  pushHint: (hint: string | null, level?: "error" | "info") => void;
   pushEventBatch: (events: GameEvent[]) => void;
   /** 重连后在座位摘要水合前清空，同时重置 SnapshotEffects 的入队游标。 */
   resetEventFace: () => void;
@@ -101,15 +95,8 @@ const EMPTY: Pick<
   eventBatchSeq: 0,
 };
 
-// F4:hint 过期定时器归 store 持有(TTL 基准 = fx/timings.ts UI.hintTtlMs,#117 收编)。
-// 原三处渲染点各自 setTimeout(game 1.5s / lobby 1.8s / App+solo-setup 永不过期——
-// 评审 F4 的三套口径问题);下沉后重复 push 先清旧定时器,无论哪个屏触发、是否切屏,
-// 过期时长都一致。
-let netHintTimer: ReturnType<typeof setTimeout> | null = null;
-
-// #494 错误/信息分级 TTL:失败类提示照抄 info 的 1.8s 一闪而过读不完,
-// error 延长到 5s(票面口径「≥5s 或不自动过期」,取自动过期——红字常驻反成噪音);
-// info 维持 UI.hintTtlMs。常量落使用处:本票文件所有权不含 fx/timings.ts,收编归口后移。
+const netHintTimer = new HintTimer();
+// 大厅连接和入座失败的原因通常较长，多留一些阅读时间。
 const HINT_ERROR_TTL_MS = 5000;
 
 export const useNetStore = create<NetStoreState>((set) => ({
@@ -119,10 +106,7 @@ export const useNetStore = create<NetStoreState>((set) => ({
   // "请先选择地图"等开局失败提示若不清,切屏(进对局)后屏上定时器已卸载,
   // 会一直留在 store,下次回大厅屏重闪(TODO #5 残留路径)。开局即视作时序已过。
   setRoom: (v) => {
-    if (v.started && netHintTimer != null) {
-      clearTimeout(netHintTimer);
-      netHintTimer = null;
-    }
+    if (v.started) netHintTimer.clear();
     set(v.started ? { ...v, hint: null } : v);
   },
   setMySeat: (mySeat) => set({ mySeat }),
@@ -143,22 +127,13 @@ export const useNetStore = create<NetStoreState>((set) => ({
   resetEventFace: () => set({ lastEvents: null, eventBatchSeq: 0 }),
   setDismissed: () => set({ dismissed: true }),
   pushHint: (hint, level = "error") => {
-    if (netHintTimer != null) clearTimeout(netHintTimer); // 重复 push 先清旧定时器
-    // #494 分级 TTL:error 5s / info 1.8s(见 HINT_ERROR_TTL_MS 注)。
-    netHintTimer =
-      hint === null
-        ? null
-        : setTimeout(
-            () => set({ hint: null }),
-            level === "error" ? HINT_ERROR_TTL_MS : UI.hintTtlMs,
-          );
+    netHintTimer.replace(hint, level === "error" ? HINT_ERROR_TTL_MS : UI.hintTtlMs, () =>
+      set({ hint: null }),
+    );
     set({ hint, hintLevel: level });
   },
   reset: () => {
-    if (netHintTimer != null) {
-      clearTimeout(netHintTimer);
-      netHintTimer = null;
-    }
+    netHintTimer.clear();
     set({ roomId: "", ...EMPTY });
   },
 }));

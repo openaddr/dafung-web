@@ -113,8 +113,16 @@ function parseArgs(): Args {
   };
 }
 
-/** 带退避的 GET JSON:429 / 网络错 → 重试(Wikimedia 对突发请求限流)。 */
-async function getJson(url: string): Promise<any> {
+/** 元数据和原件共用限流退避，响应体解码异常也计入本次重试。 */
+async function fetchWithBackoff<T>(
+  url: string,
+  kind: "json" | "file",
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const { delayMs, statusLabel, exhausted } =
+    kind === "json"
+      ? { delayMs: 1000, statusLabel: "HTTP", exhausted: "请求失败:" }
+      : { delayMs: 1500, statusLabel: "下载失败", exhausted: "下载失败(重试用尽): " };
   let lastErr: unknown;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
@@ -123,39 +131,25 @@ async function getJson(url: string): Promise<any> {
         await sleep(1500 * (attempt + 1));
         continue;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
-      return await res.json();
+      if (!res.ok) throw new Error(`${statusLabel} ${res.status}: ${url}`);
+      return await read(res);
     } catch (e) {
       lastErr = e;
-      await sleep(1000 * (attempt + 1));
+      await sleep(delayMs * (attempt + 1));
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error("请求失败:" + url);
+  if (lastErr instanceof Error) throw lastErr;
+  throw new Error(exhausted + url);
 }
 
-/** 下载并返回原始 Buffer(先校验后落盘:预算/签名检查不通过就不写文件)。
- *  与 getJson 同口径:429 / 网络错(连接重置等)→ 退避重试。 */
-async function fetchBuffer(url: string): Promise<Buffer> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      const res = await fetch(url, { headers: { "User-Agent": UA } });
-      if (res.status === 429) {
-        await sleep(1500 * (attempt + 1));
-        continue;
-      }
-      if (!res.ok) throw new Error(`下载失败 ${res.status}: ${url}`);
-      return Buffer.from(await res.arrayBuffer());
-    } catch (e) {
-      lastErr = e;
-      await sleep(1500 * (attempt + 1));
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(`下载失败(重试用尽): ${url}`);
+function getJson(url: string): Promise<any> {
+  return fetchWithBackoff(url, "json", (response) => response.json());
 }
 
-function writeDest(buf: Buffer, dest: string): void {
-  writeFileSync(dest, buf);
+function fetchBuffer(url: string): Promise<Buffer> {
+  return fetchWithBackoff(url, "file", async (response) =>
+    Buffer.from(await response.arrayBuffer()),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -335,8 +329,10 @@ async function pickAudioCandidate(
   return null;
 }
 
-function slugify(id: string): string {
-  return id.replace(/[:/]/g, "-");
+function assetDestination({ category, id }: Args) {
+  const catDir = join(ASSETS, category);
+  mkdirSync(catDir, { recursive: true });
+  return { catDir, slug: id.replace(/[:/]/g, "-") };
 }
 
 function upsertManifest(id: string, entry: Record<string, unknown>): void {
@@ -387,19 +383,14 @@ function nonameBackgroundUrl(base: string): string {
 
 async function mainNonameBackground(args: Args): Promise<void> {
   const url = nonameBackgroundUrl(args.noname!);
-  const catDir = join(ASSETS, args.category);
-  mkdirSync(catDir, { recursive: true });
-  const slug = slugify(args.id);
+  const { catDir, slug } = assetDestination(args);
 
   const buf = await fetchBuffer(url);
   const srcExt = ".jpg";
   const srcPath = join(catDir, `${slug}${srcExt}`);
   removeStaleFiles(catDir, slug);
-  writeDest(buf, srcPath);
-  const conv = finishImageConvert(catDir, args.category, slug, srcExt, {
-    webp: args.webp,
-    maxHeight: args.maxHeight,
-  });
+  writeFileSync(srcPath, buf);
+  const conv = finishImageConvert(catDir, args.category, slug, srcExt, args);
   const finalPath = conv.webpPath || `assets/${args.category}/${slug}${srcExt}`;
   const today = new Date().toISOString().slice(0, 10);
   upsertManifest(args.id, {
@@ -421,16 +412,14 @@ async function mainNonameBackground(args: Args): Promise<void> {
 async function mainLocal(args: Args): Promise<void> {
   const src = resolve(args.local!);
   if (!existsSync(src)) throw new Error(`本地文件不存在:${src}`);
-  const catDir = join(ASSETS, args.category);
-  mkdirSync(catDir, { recursive: true });
-  const slug = slugify(args.id);
+  const { catDir, slug } = assetDestination(args);
   const srcExt = extname(src).toLowerCase();
   if (![".png", ".jpg", ".jpeg", ".webp"].includes(srcExt))
     throw new Error(`本地图片只收 png/jpg/webp:${src}`);
 
   removeStaleFiles(catDir, slug);
   const stagingName = `${slug}${srcExt}`;
-  copyFileSyncLocal(src, join(catDir, stagingName));
+  writeFileSync(join(catDir, stagingName), readFileSync(src));
   const conv = finishImageConvert(catDir, args.category, slug, srcExt, {
     webp: args.webp ?? 82,
     maxHeight: args.maxHeight,
@@ -447,19 +436,11 @@ async function mainLocal(args: Args): Promise<void> {
     review_required: true, // 本地来源无法自动验授权:一律人工复核
   });
   appendCredit(
-    `- **${args.id}** — ${license} / 本地图片 ${src} — ${conv.bytes || statSize(join(catDir, stagingName))}B (${conv.dims || "原始文件"}) — ${today} ⚠️ review_required`,
+    `- **${args.id}** — ${license} / 本地图片 ${src} — ${conv.bytes || statSync(join(catDir, stagingName)).size}B (${conv.dims || "原始文件"}) — ${today} ⚠️ review_required`,
   );
   console.log(
     `✓ ${args.id} → ${finalPath} (${conv.bytes || "?"}B, ${conv.dims || "原始文件"} ⚠️ review_required)\n  local:${src}`,
   );
-}
-
-// 本地文件辅助(readFile→writeFile 组合;大小用 statSync)
-function copyFileSyncLocal(src: string, dest: string): void {
-  writeDest(readFileSync(src), dest);
-}
-function statSize(p: string): number {
-  return statSync(p).size;
 }
 
 // ---------------------------------------------------------------------------
@@ -494,9 +475,7 @@ async function mainFreesound(args: Args): Promise<void> {
   const pageUrl = /^\d+$/.test(raw)
     ? `https://freesound.org/s/${raw}/`
     : (normalizeFreesoundUrl(raw) ?? throwBadFreesoundUrl(raw));
-  const catDir = join(ASSETS, args.category);
-  mkdirSync(catDir, { recursive: true });
-  const slug = slugify(args.id);
+  const { catDir, slug } = assetDestination(args);
 
   const res = await fetchPageWithBackoff(pageUrl);
   const parsed = parseFreesoundPage(res);
@@ -514,7 +493,7 @@ async function mainFreesound(args: Args): Promise<void> {
   const relPath = `assets/${args.category}/${filename}`;
   const dest = join(catDir, filename);
   removeStaleFiles(catDir, slug);
-  writeDest(buf, dest);
+  writeFileSync(dest, buf);
 
   const soundId = parsed.oggUrl.match(/previews\/\d+\/(\d+)_/)?.[1] ?? "unknown";
   const source = `https://freesound.org/s/${soundId}/`;
@@ -543,7 +522,7 @@ function throwBadFreesoundUrl(raw: string): never {
   throw new Error(`不是合法 Freesound 音效页 URL(要 /s/<id>/ 或 /people/<u>/sounds/<id>/):${raw}`);
 }
 
-/** Freesound 站点对突发请求 403/429:退避重试(指数 + 抖动)。 */
+/** Freesound 站点对突发请求 403/429:按尝试次数的平方退避。 */
 async function fetchPageWithBackoff(url: string): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const res = await fetch(url, {
@@ -564,9 +543,7 @@ async function fetchPageWithBackoff(url: string): Promise<string> {
 /** Commons 图入库公共尾段(搜索模式与 --commons-file 直取共用):下载(预算内)→
  *  可选 --webp 走 Pillow 转换(中间原件不落地)→ manifest + CREDITS 登记。 */
 async function ingestCommonsImage(args: Args, info: ImgInfo, title: string): Promise<void> {
-  const catDir = join(ASSETS, args.category);
-  mkdirSync(catDir, { recursive: true });
-  const slug = slugify(args.id);
+  const { catDir, slug } = assetDestination(args);
   const filename = `${slug}${info.ext}`;
   const dest = join(catDir, filename);
   removeStaleFiles(catDir, slug);
@@ -575,11 +552,8 @@ async function ingestCommonsImage(args: Args, info: ImgInfo, title: string): Pro
     throw new Error(
       `原件 ${buf.length}B 超出 --max-bytes ${args.maxBytes}B(不裁剪,换更短素材):${info.thumburl}`,
     );
-  writeDest(buf, dest);
-  const conv = finishImageConvert(catDir, args.category, slug, info.ext, {
-    webp: args.webp,
-    maxHeight: args.maxHeight,
-  });
+  writeFileSync(dest, buf);
+  const conv = finishImageConvert(catDir, args.category, slug, info.ext, args);
   const relPath = conv.webpPath || `assets/${args.category}/${filename}`;
   const licenseClear = /\b(CC0|CC[\s-]?BY|Public domain|GFDL|PD)\b/i.test(info.license);
   const today = new Date().toISOString().slice(0, 10);

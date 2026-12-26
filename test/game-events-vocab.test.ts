@@ -1,9 +1,6 @@
 // 核对技能、锦囊、破产和落地等事件的字段与顺序，定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import {
@@ -16,47 +13,11 @@ import {
   setCash,
 } from "@dafung/core/engine/planter";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[]) {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
+import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
+import { MAP } from "./../scripts/engine-helpers";
 
 /** 事件 kind 序列速读。 */
 const kinds = (events: GameEvent[]) => events.map((ev) => ev.kind);
-
-/** 驱动选都到完成并清手牌(与 game-events.test.ts 同款垫子)。 */
-function finishSetup(e: GameEngine): void {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      if (!e.aiSetupStep()) break;
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  });
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-}
 
 describe("事件流(#384):诸侯被动技击发 skillFired", () => {
   it("疾行:rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {

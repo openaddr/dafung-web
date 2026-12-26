@@ -10,11 +10,9 @@ import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { setAudio } from "@app/fx/audio";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
   armLanding,
@@ -30,27 +28,21 @@ import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
-import guanzhong from "../../packages/core/maps/guanzhong.json";
+import { MAP } from "../../scripts/engine-helpers";
+import { makeThreeSeatGame } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { recordAudio } from "../wiring/record-audio";
 
 afterEach(resetFxOrchestration);
 
-const { board, catalog } = loadMap(guanzhong);
+const { board, catalog } = MAP;
 const JINYANG = "prop-jinyang";
 const jinyangIndex = tileIndexOfProperty(board, JINYANG);
 const neighbor = board.at(jinyangIndex + 1);
 const citySounds = new Set(["cityHit", "cityBreach", "cityConquest"]);
 
-function makeEngine(): GameEngine {
-  return new GameEngine(board, catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
+const makeEngine = () => makeThreeSeatGame(["魏", "蜀", "吴"]);
 
 async function play(engine: GameEngine) {
   const sink = createMemorySink();

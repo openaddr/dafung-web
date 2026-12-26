@@ -1,12 +1,8 @@
 // 按积压批数与等待时长验证正常、追帧和吸附三档。同步入队构造积压，
 // 从行军状态和右栏回执核对吸附或重置后，旧批次不会补播。
 import { describe, it, expect, beforeEach } from "bun:test";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { GameEngine } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { LAG, setCatchupScale } from "../../apps/client/src/app/fx/timings";
 import { catchupCounters, LagCalibrator } from "../../apps/client/src/app/fx/catchup";
@@ -15,43 +11,10 @@ import { useFxStore } from "../../apps/client/src/app/fx/fxStore";
 import { useNetStore } from "../../apps/client/src/app/store/netStore";
 import { resetFxOrchestration } from "../../apps/client/src/app/fx/orchestrator";
 import { createEngineSink } from "@app/fx/sinks";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[]): GameEngine {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 8000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(照 presentation.test.ts 的构造方式)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  });
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-}
+import {
+  makePresentationEngine as makeEngine,
+  finishSetupWithoutJinnang as finishSetup,
+} from "../guanzhong-opening";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
