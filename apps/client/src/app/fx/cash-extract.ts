@@ -31,13 +31,6 @@ export interface CashCursors {
   cityRewards: Map<string, CashArrivalCue>;
 }
 
-export function createCashCursors(): CashCursors {
-  return {
-    cityIncome: null,
-    cityRewards: new Map(),
-  };
-}
-
 export type BatchState = SeatPresentationState & {
   /** 有批首公开局面时顺推余额和持有，首份摘要只有批尾局面。 */
   previousPlayers?: SeatPresentationState["players"] | null;
@@ -255,7 +248,6 @@ export function createCashExtractor(
   function changed(
     ev: Extract<GameEvent, { kind: "cashChanged" }>,
     i: number,
-    note: () => void,
   ): CashPresentationEvent | CityIncome | undefined {
     const seat = eventSeat(state.players, ev);
     const cashBefore = sellerBalances.get(seat);
@@ -297,7 +289,6 @@ export function createCashExtractor(
         levyBonus.cash.amount += ev.delta;
         levyBonus.cash.sound = levyReceipt(i, levyBonus.skill);
         levyBonus = undefined;
-        note();
         return;
       }
     }
@@ -347,7 +338,6 @@ export function createCashExtractor(
       const supply = cash.sound && cash.sound !== "pay" ? cash.sound.supply : undefined;
       march.recordSupply(ev.turn, seat, supply);
     }
-    note();
     return cash;
   }
 

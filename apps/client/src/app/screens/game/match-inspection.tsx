@@ -1,12 +1,11 @@
 import { useCallback, useState } from "react";
 import { useStore } from "zustand";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { GameController } from "@app/controllers/controller";
 import { OnlineController } from "@app/controllers/online";
 import { syncMarchPosition } from "@app/fx/useMarch";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { DialogPeekInspection, DialogPeekMenu } from "@app/hooks/dialog-stack";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatView } from "@app/store/gameStore";
 import { JinnangPilesDialog } from "./JinnangPilesDialog";
 import type { useMatchSeats } from "./match-seats";
 import { SettingsDialog } from "./SettingsDialog";
@@ -16,7 +15,7 @@ import { useWarReport, WarReportDrawer } from "./WarReportDrawer";
 /** 定位跟随在途棋子。查单席才对齐该席，打开总览则对齐全桌。 */
 export function useMatchInspection(
   controller: GameController,
-  { snapshot, seat: selfSeat }: SeatInteractionView<GameSnapshot>,
+  { snapshot, seat: selfSeat }: SeatView,
   { players, tokenBoard, warlords, playback, progress }: ReturnType<typeof useMatchSeats>,
   resumeMenu: () => void,
   {

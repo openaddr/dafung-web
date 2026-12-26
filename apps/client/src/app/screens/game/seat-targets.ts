@@ -1,15 +1,12 @@
-import type {
-  JinnangInteractionView,
-  SeatInteractionView,
-} from "@dafung/core/protocol/seat-interaction";
+import type { JinnangInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { PawnTargets } from "@app/components/board/TokenLayer";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatView } from "@app/store/gameStore";
 import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
 
 /** 席位格按座次、圆棋按棋子 ID 标记同一批候选，点按都提交对应座位。 */
 export function seatTargetViews(
   targets: JinnangInteractionView["targets"],
-  { decisionPoint, interactive }: SeatInteractionView<GameSnapshot>,
+  { decisionPoint, interactive }: SeatView,
   seats: readonly BoardSeat[],
   pickTarget: (seat: number) => void,
 ) {

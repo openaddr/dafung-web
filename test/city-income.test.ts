@@ -1,5 +1,5 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { extractBatchEvents } from "@app/fx/event-extract";
+import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
@@ -210,10 +210,13 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 100);
   expect(e.players[later].cash).toBe(cashBefore[later] + 180);
   expect(e.round).toBe(2);
-  const settlement = extractBatchEvents({ board, ...replica.snapshot }, replica.snapshot.events)
-    .filter((event) => event.kind === "citySettlement")
-    .at(-1)
-    ?.readout?.find((entry) => entry.kind === "round");
+  const broadcast = new RecentBroadcast();
+  broadcast.accept({ board, ...replica.snapshot }, replica.snapshot.events);
+  const settlement = broadcast.store
+    .getState()
+    .find(({ kind }) => kind === "roundEnd")
+    ?.actions.flatMap(({ receipts }) => receipts)
+    .find((entry) => entry.kind === "round");
   expect(settlement).toMatchObject({
     kind: "round",
     number: 1,

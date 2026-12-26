@@ -6,12 +6,12 @@ import type {
   PindianReactionView,
   ReactionView,
 } from "@dafung/core/engine/reaction-window";
-import { reactionScopeOf, useGameStore, type GameSnapshot } from "@app/store/gameStore";
-import type {
-  SeatIntent,
-  SeatIntentResult,
-  SeatInteractionView,
-} from "@dafung/core/protocol/seat-interaction";
+import {
+  reactionScopeOf,
+  useGameStore,
+  type SeatAction,
+  type SeatView,
+} from "@app/store/gameStore";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
@@ -118,18 +118,18 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: Mar
 }
 
 export function useReactionPlay(
-  seatView: SeatInteractionView<GameSnapshot>,
+  seatView: SeatView,
   board: SeatBoard,
-  act: (intent: SeatIntent) => SeatIntentResult,
+  act: SeatAction,
   controller: GameController,
   pending: boolean,
 ) {
   const [submitted, setSubmitted] = useState<string | null>(null);
-  const { decisionPoint } = seatView;
+  const { decisionPoint, snapshot, reaction: choices } = seatView;
   const receipt = submitted === null ? null : controller.decisionReceiptAt(submitted);
   // 回执先到则等原窗推进。事件先到只保留提交提示，新授权随到随用。
   const awaitingReceipt =
-    seatView.snapshot.phase === "Playing" &&
+    snapshot.phase === "Playing" &&
     !seatView.autopilotOn &&
     (decisionPoint === null || decisionPoint === submitted) &&
     (receipt === "pending" || (receipt === "accepted" && decisionPoint === submitted));
@@ -138,7 +138,7 @@ export function useReactionPlay(
   }, [awaitingReceipt]);
 
   // 应答始终取当前窗的实走路径。仅同一次行军、同一暂驻城可以补上来源名。
-  const { pendingReaction, turnNumber } = seatView.snapshot;
+  const { pendingReaction, turnNumber } = snapshot;
   const bonuses = useFxStore(({ marchReadout }) => {
     const view = pendingReaction?.view;
     return view?.kind === "march" &&
@@ -151,29 +151,11 @@ export function useReactionPlay(
       ? marchReadout.bonuses
       : undefined;
   });
-  const play = reactionPlay(seatView, board, act, pending, bonuses, () => {
-    if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
-      setSubmitted(decisionPoint);
-  });
-  return { ...play, awaitingReceipt };
-}
-
-function reactionPlay(
-  seatView: SeatInteractionView<GameSnapshot>,
-  board: SeatBoard,
-  act: (intent: SeatIntent) => SeatIntentResult,
-  pending: boolean,
-  bonuses: MarchRoll["bonuses"],
-  onSubmit: () => void,
-) {
-  const { snapshot, reaction: choices } = seatView;
   const { identity, scope } = reactionScopeOf(seatView);
-  if (scope === null || choices === null) return { identity, scope, window: null };
-  const { seq } = choices;
-  const { pendingReaction } = snapshot;
+  if (scope === null || choices === null) return { identity, scope, awaitingReceipt, window: null };
+  const { seq, deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (pendingReaction === null) throw new Error(`响应窗 ${seq} 缺少公告`);
   const { view: reaction } = pendingReaction;
-  const { deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
   const notice = reactionAnnouncement(reaction, board, bonuses);
@@ -190,13 +172,15 @@ function reactionPlay(
       useGameStore.getState().pushHint(`应答未提交，${result.reason}`);
     } else if (result.status === "submitted") {
       getAudio().stop("reaction", "fade");
-      onSubmit();
+      if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
+        setSubmitted(decisionPoint);
     }
   };
 
   return {
     identity,
     scope,
+    awaitingReceipt,
     window: {
       deadlineAt,
       durationMs: reaction.windowMs,

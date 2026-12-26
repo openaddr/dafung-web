@@ -1,8 +1,7 @@
 // 组件收口:保留现实现(语义达标,动到时才评估收口)(细则 docs/design/组件收口.md)
 // 在右栏播报中说明正在等待哪一席。交涉时按快照的 decisionOwner 显示城主。
 import { useEffect, useState } from "react";
-import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
+import { useGameStore, type SeatView } from "@app/store/gameStore";
 import { PHASE_CHOICES } from "@dafung/core/engine/choices";
 import { BroadcastStatus } from "./BroadcastLine";
 import { TESTIDS } from "./testids";
@@ -12,7 +11,7 @@ const WAIT_ANNOUNCE_S = 8;
 
 /** 推导等待文案。无须显示时返回 null。 */
 function waitingText(
-  { snapshot, interactive, seat: viewSeat }: SeatInteractionView<GameSnapshot>,
+  { snapshot, interactive, seat: viewSeat }: SeatView,
   selfPresenting: boolean,
   online: boolean,
 ): string | null {
@@ -42,13 +41,7 @@ function waitingText(
   return selfPresenting && snapshot.decisionOwner === viewSeat ? "处理中" : null;
 }
 
-export function WaitingBar({
-  seatView,
-  online,
-}: {
-  seatView: SeatInteractionView<GameSnapshot>;
-  online: boolean;
-}) {
+export function WaitingBar({ seatView, online }: { seatView: SeatView; online: boolean }) {
   const selfPresenting = useGameStore((s) => s.selfPresenting);
   const text = waitingText(seatView, selfPresenting, online);
   // 已候秒数:按连续等待会话计时,text 变化(等待对象换了)即归零重计;条卸载即清表。

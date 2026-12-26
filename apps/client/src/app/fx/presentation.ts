@@ -11,7 +11,6 @@ import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
-import type { CitySettlementReadout } from "./city-settlement";
 import type { PublicCardsCue } from "./public-cards";
 import type {
   CardAim,
@@ -342,7 +341,6 @@ type PresentationCue =
       march?: MarchMoving;
     }
   | { kind: "marchReadout"; readout: MarchReadout }
-  | { kind: "citySettlement"; readout: CitySettlementReadout | null }
   | PublicCardsCue
   | PassiveSkillCue
   | CashPresentationEvent
@@ -477,7 +475,6 @@ export interface FxSink {
     cues: MarchCues,
   ): Promise<void>;
   setMarchReadout(readout: MarchReadout): void;
-  setCitySettlement(readout: CitySettlementReadout | null): void;
   /** 沙盘显示补给铜钱，金额在右栏读出。 */
   spawnCoinRain(at: BoardAnchor): void;
   /** 朱砂印章(默认立即播放印声);城格在提取时定格（起签在到达同步点定格）。

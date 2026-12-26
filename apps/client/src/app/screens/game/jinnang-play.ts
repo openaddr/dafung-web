@@ -5,13 +5,8 @@ import { defenseAfterRecovery, shieldAfterFortification } from "@dafung/core/eng
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
-import type { GameSnapshot } from "@app/store/gameStore";
-import {
-  jinnangCardAction,
-  type SeatInteractionView,
-  type SeatIntent,
-  type SeatIntentResult,
-} from "@dafung/core/protocol/seat-interaction";
+import type { SeatAction, SeatView } from "@app/store/gameStore";
+import { jinnangCardAction } from "@dafung/core/protocol/seat-interaction";
 import { jinnangPreview } from "./jinnang-targets";
 
 export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
@@ -27,8 +22,6 @@ export function heldCardAction(option: ChoiceOption) {
 }
 
 interface ReadingDraft {
-  gameId: string;
-  seat: number;
   decisionPoint: string;
   cardId: string;
   handIndex: number;
@@ -55,23 +48,19 @@ export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, r
 
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
 export function useJinnangPlay(
-  view: SeatInteractionView<GameSnapshot>,
+  view: SeatView,
   board: Board,
   seatBoard: SeatBoard,
   visibleBoard: SeatBoard,
-  act: (intent: SeatIntent) => SeatIntentResult,
+  act: SeatAction,
 ) {
   const [reading, setReading] = useState<ReadingDraft | null>(null);
-  const { jinnang, interactive, seat, decisionPoint, snapshot } = view;
+  const { jinnang, interactive, decisionPoint, snapshot } = view;
   const preview = useMemo(() => jinnangPreview(view, board, seatBoard), [view, board, seatBoard]);
   if (jinnang === null) return null;
   const { options, selectedOption, targets, canConfirm } = jinnang;
   const readingOption =
-    reading !== null &&
-    reading.gameId === snapshot.gameId &&
-    reading.seat === seat &&
-    reading.decisionPoint === decisionPoint &&
-    selectedOption === null
+    reading !== null && reading.decisionPoint === decisionPoint && selectedOption === null
       ? options.find(
           (option) =>
             !option.available &&
@@ -130,8 +119,6 @@ export function useJinnangPlay(
         }
         if (selectedOption !== null && act({ type: "cancel" }).status !== "draft") return;
         setReading({
-          gameId: snapshot.gameId,
-          seat,
           decisionPoint,
           cardId: option.id,
           handIndex: option.handIndex,

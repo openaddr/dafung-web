@@ -188,8 +188,8 @@ export const EVENT_TIERS = {
   },
   treasureTradeSkipped: {
     fold: "declarative",
-    fx: "presented",
-    why: "城主已确认不交易，公开城池与决定，交涉随回合结束收起",
+    fx: "silent",
+    why: "播报列出城池和城主不交易的决定，交涉随回合结束收起",
   },
   treasureReserved: {
     fold: "must-fold",
@@ -198,8 +198,8 @@ export const EVENT_TIERS = {
   },
   treasureReturnedToDeck: {
     fold: "declarative",
-    fx: "presented",
-    why: "卖家已随 treasureReserved 离手，权威将该珍宝归入牌堆，右栏公示处置结果",
+    fx: "silent",
+    why: "珍宝已随 treasureReserved 离开卖家库存，播报列出归还牌堆的珍宝",
   },
   treasureTraded: {
     fold: "must-fold",
@@ -209,13 +209,13 @@ export const EVENT_TIERS = {
   treasureStolen: {
     fold: "fold+calibration",
     fx: "presented",
-    why: "从失主库存移出一件珍宝，窃方由得宝事件入册；右栏公示窃得的珍宝",
+    why: "从失主库存移出一件珍宝，窃方由得宝事件入册，对应的得宝印静音",
   },
   // ── 玩家技能 ──
   skillGained: {
     fold: "must-fold",
-    fx: "presented",
-    why: "更新玩家持技，向全席宣告习得的技能",
+    fx: "silent",
+    why: "更新玩家持技，播报列出习得的技能",
   },
   playerBankrupt: {
     fold: "fold+calibration",
@@ -230,7 +230,7 @@ export const EVENT_TIERS = {
   skillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "折叠发动者的技能冷却，沙盘与右栏公示目标城池。城损随 propertyDamaged 折叠",
+    why: "折叠发动者的技能冷却，沙盘亮牌并指向目标城池。城损随 propertyDamaged 折叠",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {
@@ -245,8 +245,8 @@ export const EVENT_TIERS = {
   },
   jinnangExhausted: {
     fold: "declarative",
-    fx: "presented",
-    why: "牌库与弃堆双空落空宣告(#588):零状态转移(无牌可抽即无转移,#384 口径);右栏提示锦囊已空",
+    fx: "silent",
+    why: "牌库和弃牌堆都已空，未摸到牌，播报提示锦囊已空",
   },
   jinnangTargetStepChanged: {
     fold: "must-fold",
@@ -296,8 +296,8 @@ export const EVENT_TIERS = {
   },
   jinnangInflicted: {
     fold: "must-fold",
-    fx: "presented",
-    why: "为兵粮寸断的目标登记跳过下次摸牌，右栏公示中招",
+    fx: "silent",
+    why: "为兵粮寸断的目标登记跳过下次摸牌，播报列出中招的玩家",
   },
   peekApplied: {
     fold: "declarative",
@@ -306,8 +306,8 @@ export const EVENT_TIERS = {
   },
   turnDrawSkipped: {
     fold: "must-fold",
-    fx: "presented",
-    why: "清除兵粮寸断的待消费状态，右栏公示跳过摸牌",
+    fx: "silent",
+    why: "清除兵粮寸断的待消费状态，播报提示跳过摸牌",
   },
   // ── 破产族 ──
   assetLiquidated: {

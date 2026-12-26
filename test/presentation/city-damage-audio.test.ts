@@ -1,7 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { pendingStrikeCash, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
-import { RecentBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
+import {
+  RecentBroadcast,
+  readBroadcastHistory,
+  visibleStrikeAction,
+} from "@app/fx/recent-broadcast";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { useNetStore } from "@app/store/netStore";
@@ -29,6 +33,7 @@ import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { MAP } from "../../scripts/engine-helpers";
+import { broadcastReceipts, recentReceipts } from "../broadcast-receipts";
 import { makeThreeSeatGame } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "../round-skill-answers";
@@ -43,6 +48,10 @@ const neighbor = board.at(jinyangIndex + 1);
 const citySounds = new Set(["cityHit", "cityBreach", "cityConquest"]);
 
 const makeEngine = () => makeThreeSeatGame(["魏", "蜀", "吴"]);
+
+function cityReceipts(engine: GameEngine) {
+  return recentReceipts(engine).filter((row) => row.kind === "city");
+}
 
 async function play(engine: GameEngine) {
   const sink = createMemorySink();
@@ -302,23 +311,26 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
   if (message === null) throw new Error("火烧连营缺少公开战报");
   appendSeatReplicaLog(replica, JSON.parse(encodeDownlink(message)));
 
-  const calls = await play(engine);
-  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
-  const row = readout?.find((entry) => entry.kind === "city" && entry.tileIndex === capitalIndex);
-  expect(row).toMatchObject({
-    origin: "fireWall",
-    holding: { seat: owner, defense: 0 },
-    cash: [
-      { seat: owner, amount: -5, kind: "capitalLoss" },
-      { seat: 0, amount: 15, kind: "damage" },
-      { seat: 0, amount: 3, kind: "pool" },
-      { seat: 2, amount: 2, kind: "pool" },
-    ],
-  });
+  const row = cityReceipts(engine).find((entry) => entry.tileIndex === capitalIndex);
   const online = extractBatchEvents({ ...replica.snapshot, board }, replica.snapshot.events);
-  expect(online.filter((event) => event.kind === "citySettlement").at(-1)?.readout).toEqual(
-    readout,
+  const history = readBroadcastHistory(replica.snapshot, board);
+  const restored = broadcastReceipts(history.groups).find(
+    (entry) =>
+      entry.kind === "city" && entry.origin === "fireWall" && entry.tileIndex === capitalIndex,
   );
+  for (const receipt of [row, restored]) {
+    expect(receipt).toMatchObject({
+      tileIndex: capitalIndex,
+      origin: "fireWall",
+      holding: { seat: owner, defense: 0 },
+      cash: [
+        { seat: owner, amount: -5, kind: "capitalLoss" },
+        { seat: 0, amount: 15, kind: "damage" },
+        { seat: 0, amount: 3, kind: "pool" },
+        { seat: 2, amount: 2, kind: "pool" },
+      ],
+    });
+  }
   const { sounds, frames } = await strikeTimeline(online);
   const pending = online.filter((event) => event.kind === "strikeResult");
   const breach = frames.find(({ frame }) => frame.stage === "capitalBreach")!;
@@ -522,10 +534,10 @@ it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回
     { type: "upgradeProperty" },
     ...(defense === 11 ? [repair, { ...repair, targets: [jinyangIndex] }] : []),
   );
+  const broadcast = new RecentBroadcast();
+  const pending = events.filter((event) => event.kind === "strikeResult");
+  broadcast.accept({ ...replica.snapshot, board }, replica.snapshot.events, pending);
   if (defense === 11) {
-    const broadcast = new RecentBroadcast();
-    const pending = events.filter((event) => event.kind === "strikeResult");
-    broadcast.accept({ ...replica.snapshot, board }, replica.snapshot.events, pending);
     const action = broadcast.store.getState()[0].actions[0];
     expect(action.receipts.at(-1)).toMatchObject({
       kind: "notice",
@@ -536,8 +548,10 @@ it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回
     );
   }
   await present(events, sink);
-  const receipt = sink.calls.filter((call) => call.op === "citySettlement").at(0)?.readout;
-  expect(receipt?.find((entry) => entry.kind === "city")).toMatchObject({
+  const upgrade = broadcastReceipts(broadcast.store.getState()).find(
+    (entry) => entry.kind === "city",
+  );
+  expect(upgrade).toMatchObject({
     previous: { level: 2, defense },
     holding: { level: 3, defense: defense === 21 ? 20 : 11 },
   });
@@ -605,9 +619,8 @@ it.each([
       },
     ]);
   }
-  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
   const loss = `扣盾 ${hit.shieldLoss} 点，扣防 ${hit.defenseLoss} 点`;
-  expect(readout?.filter((entry) => entry.kind === "city")).toMatchObject([
+  expect(cityReceipts(engine)).toMatchObject([
     {
       tileIndex: jinyangIndex,
       change: expect.stringContaining(loss),
@@ -897,9 +910,11 @@ it.each([
   giveJinnang(engine, 1, ["识破诡计"]);
 
   const cursors = createExtractCursors();
+  const broadcast = new RecentBroadcast();
   function submit(command: GameCommand) {
     const reaction = engine.pendingReaction;
     expect(engine.submitCommand(command)).toBeUndefined();
+    broadcast.accept(engine, engine.gameEvents);
     return extractBatchEvents(engine, engine.gameEvents, undefined, null, cursors, null, reaction);
   }
   submit({ type: "useJinnang", cardId: "冲车", handIndex: 0 });
@@ -930,18 +945,19 @@ it.each([
     reaction,
   );
   for (const events of [settled, resumed]) {
-    const readout = events.filter((event) => event.kind === "citySettlement").at(-1)?.readout;
-    const receipt = readout
-      ?.filter((entry) => entry.kind === "city")
-      .find((entry) => entry.tileIndex === jinyangIndex);
-    const actor = receipt?.actorSeat == null ? null : engine.players[receipt.actorSeat].guohao;
-    expect({ actor, receipt }).toMatchObject({
-      actor: "魏",
-      receipt: {
-        origin: "jinnang",
-        change: "防御 40 → 31 · 扣防 9 点",
-        cash: [{ seat: 0, amount: 45, kind: "damage" }],
-      },
+    expect(events.find((event) => event.kind === "strikeResult")?.strike).toMatchObject({
+      seat: 0,
+      tileIndex: jinyangIndex,
+    });
+  }
+  const history = readBroadcastHistory(seatReplicaForTest(engine, 2).snapshot, board);
+  for (const groups of [broadcast.store.getState(), history.groups]) {
+    expect(groups[0].actions[0].receipts.find((row) => row.kind === "city")).toMatchObject({
+      actorSeat: 0,
+      tileIndex: jinyangIndex,
+      origin: "jinnang",
+      change: "防御 40 → 31 · 扣防 9 点",
+      cash: [{ seat: 0, amount: 45, kind: "damage" }],
     });
   }
 });
@@ -979,14 +995,13 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   finishTurn();
 
   const calls = await play(engine);
-  const readout = calls.filter((call) => call.op === "citySettlement").at(-1)?.readout;
   expect({
     ticks: engine.gameEvents.filter((event) => event.kind === "propertyBurningTicked"),
     damage: engine.gameEvents.filter((event) => event.kind === "propertyDamaged"),
     effects: calls.filter(
       (call) => call.op === "burningPulse" || (call.op === "sound" && citySounds.has(call.event)),
     ),
-    cities: readout?.filter((entry) => entry.kind === "city"),
+    cities: cityReceipts(engine),
   }).toMatchObject({
     ticks: [
       { propertyId: JINYANG, actualDamage: 2, shieldLoss: 0 },
@@ -1030,7 +1045,6 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
 
   finishTurn();
   const expired = await play(engine);
-  const expiry = expired.filter((call) => call.op === "citySettlement").at(-1);
   expect(
     expired.filter(
       (call) => call.op === "siege" || (call.op === "sound" && citySounds.has(call.event)),
@@ -1055,9 +1069,6 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
       },
     },
   ]);
-  expect(expiry?.readout).toContainEqual(
-    expect.objectContaining({ kind: "notice", text: `「${neighbor.name}」护盾到期，清除 10 点` }),
-  );
   expect(engine.log.find((row) => row.detail.includes("reason=expired amount=10"))).toMatchObject({
     brief: expect.stringContaining(`「${neighbor.name}」护盾到期，清除 10 点`),
   });
@@ -1071,11 +1082,6 @@ it("破产使城池回到无主并播放倒旗演出", async () => {
   giveJinnang(engine, 0, ["布防"]);
   engine.submitCommand({ type: "useJinnang", cardId: "布防" });
   engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [jinyangIndex] });
-  const granted = (await play(engine)).filter((call) => call.op === "citySettlement").at(-1);
-  expect(granted?.readout).toContainEqual(
-    expect.objectContaining({ kind: "notice", text: "「晋阳」获得 6 点护盾，现有 6 点" }),
-  );
-
   armDebt(engine, 20000, 1);
   engine.submitCommand({ type: "declareBankruptcy" });
 
@@ -1098,9 +1104,6 @@ it("破产使城池回到无主并播放倒旗演出", async () => {
     },
     { op: "bankruptCeremony", playerId: engine.players[0].id },
   ]);
-  expect(calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
-    expect.objectContaining({ kind: "notice", text: "「晋阳」归属变更，清除 6 点护盾" }),
-  );
   expect(
     engine.log.find((row) => row.detail.includes("reason=ownershipChanged amount=6")),
   ).toMatchObject({ brief: expect.stringContaining("「晋阳」归属变更，清除 6 点护盾") });

@@ -190,7 +190,6 @@ export function collectCitySettlement(
   cursor: CitySettlementCursor,
   state: SeatPresentationState,
   event: GameEvent,
-  hasResultInBatch: boolean,
   previousEvent: GameEvent | undefined,
 ): void {
   const readout = cursor.readout ?? [];
@@ -210,11 +209,6 @@ export function collectCitySettlement(
     add({ kind: "city", tileIndex, arrival, ...row });
   };
   switch (event.kind) {
-    case "diceRolled":
-    case "jinnangAnnounced":
-    case "skillActivated":
-      if (!hasResultInBatch) cursor.readout = null;
-      break;
     case "marchArrived":
     case "capitalHalt":
       cursor.arrival = { seat: seat(), turn: event.turn, tileIndex: event.tileIndex };

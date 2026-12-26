@@ -216,8 +216,6 @@ export const FX = {
   get treasureExplorationMs() {
     return scStage(1000);
   },
-  /** 右栏逐城结算的阅读时间。 */
-  citySettlementMs: 7200,
   /** 朱砂/漆金印落章弧钤定段(#849 棒3):fx.css fx-seal-slam 时长经本值由 FxLayer
    *  消费点内联注入(keyframe 只管形不时刻度,随 e2e/追帧通道缩放)。 */
   get sealSlamMs() {

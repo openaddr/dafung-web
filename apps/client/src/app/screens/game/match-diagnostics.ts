@@ -2,11 +2,10 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import type { GameController } from "@app/controllers/controller";
 import type { GameDiagnosticControl, GameDiagnosticControls } from "@app/game-diagnostic-timeline";
 import { mountGameDiagnostics, observeGameDiagnosticControls } from "@app/game-diagnostics";
-import type { GameSnapshot } from "@app/store/gameStore";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
+import type { SeatView } from "@app/store/gameStore";
 import { VERSION } from "../../../version";
-import type { useJinnangPlay } from "./jinnang-play";
 import type { useReactionResponse } from "./reaction-response";
+import type { useResourcePages } from "./resource-pages";
 
 function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";
@@ -17,18 +16,15 @@ interface MatchControls {
   peeking: boolean;
   capitalOffered: boolean;
   capitalAvailable: boolean;
-  jinnangAction: Pick<
-    NonNullable<ReturnType<typeof useJinnangPlay>>["action"],
-    "primaryAction" | "canPass"
-  > | null;
-  response: Pick<ReturnType<typeof useReactionResponse>, "reactionVisible" | "reactionLocked">;
+  jinnangAction: ReturnType<typeof useResourcePages>["action"];
+  response: ReturnType<typeof useReactionResponse>;
   target: GameDiagnosticControls["target"];
 }
 
 /** 跟随屏幕实际开放的入口采集。抉择面板各自报告显隐，采集时再读最新座位选择。 */
 export function useMatchDiagnostics(
   controller: GameController,
-  { snapshot, interactive }: SeatInteractionView<GameSnapshot>,
+  { snapshot, interactive }: SeatView,
   {
     preparing,
     peeking,

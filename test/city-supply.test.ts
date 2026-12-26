@@ -10,6 +10,7 @@ import {
   pinDice,
   placePlayer,
 } from "@dafung/core/engine/planter";
+import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -70,7 +71,8 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
     { seat, count: 1, reason: "cityArrived", tileIndex: arrival.index },
   ]);
   applySeatEventsForTest(replica, e, observer);
-  const fx = extractBatchEvents({ ...replica.snapshot, board: MAP.board }, events, prePositions);
+  const state = { ...replica.snapshot, board: MAP.board };
+  const fx = extractBatchEvents(state, events, prePositions);
   const march = fx.find((event) => event.kind === "tokenMoved");
   expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([
     undefined,
@@ -82,10 +84,17 @@ it("从己城出发，实际经过两座己城、到达另一座己城各摸一�
     tileIndex: arrival.index,
     cards: 1,
   });
-  const receipt = fx.filter((event) => event.kind === "citySettlement").at(-1)?.readout ?? [];
-  expect(receipt).not.toContainEqual(
-    expect.objectContaining({ text: expect.stringMatching(new RegExp(`${arrival.name}.*摸`)) }),
-  );
+  const broadcast = new RecentBroadcast();
+  broadcast.accept(state, events);
+  const action = broadcast.store.getState()[0].actions[0];
+  expect(action.march).toMatchObject({
+    passedDraws: [
+      { tileIndex: first.index, count: 1 },
+      { tileIndex: second.index, count: 1 },
+    ],
+    arrivedDraws: [{ tileIndex: arrival.index, count: 1 }],
+  });
+  expect(action.receipts).toEqual([]);
   expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: before.length + 3,

@@ -7,20 +7,8 @@ import type { CityDamageImpact } from "@dafung/core/engine/city-damage";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/engine/event-tiers";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
-import { formatBroadcastNotice } from "./broadcast-notice";
-import {
-  createCashExtractor,
-  createCashCursors,
-  type CashCursors,
-  type BatchState,
-} from "./cash-extract";
+import { createCashExtractor, type CashCursors, type BatchState } from "./cash-extract";
 import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
-import {
-  collectCitySettlement,
-  createCitySettlementCursor,
-  recordMatchNotice,
-  recordTreasureTrade,
-} from "./city-settlement";
 import {
   addReward,
   cardAimOf,
@@ -37,12 +25,13 @@ import {
   type StrikeLoss,
 } from "./city-strike";
 import { createPublicCardReader } from "./public-cards";
-import { createMarchExtractor, createMarchCursors, type MarchCursors } from "./march-extract";
+import { createMarchExtractor, type MarchCursors } from "./march-extract";
+import { openMarchBatch } from "./useMarch";
 import { duelSide, settledDuelSides } from "./presentation";
-import type { SoundEvent } from "./sound-clips";
 import type {
   CityDamageSound,
   DuelSide,
+  FxSink,
   JinnangSettlement,
   MarchInspection,
   PresentationEvent,
@@ -51,7 +40,16 @@ import type {
   SealSound,
 } from "./presentation";
 
-export { anchorMarches } from "./march-extract";
+/** 行军锚定(present 前、sync 渲染前调用):把 tokenMoved 烤好的 keyframes 直传
+ *  sink 锚定 marchBegin(不变量①:出发槽位和逐帧坐标随表现事件走,播放期
+ *  零引擎读取;合并批多段行军各持各的序列)。每轮调用开启一个锚定批。批内同一棋子
+ *  各段追加到同一会话。跨批的拦检续行和下一回合行军只要首尾相接就依次播放。 */
+export function anchorMarches(events: PresentationEvent[], sink: FxSink): void {
+  openMarchBatch();
+  for (const ev of events) {
+    if (ev.kind === "tokenMoved") sink.marchBegin(ev.playerId, ev.keyframes, ev.start);
+  }
+}
 
 /** 同一局的行军、亮牌与归账游标跨批保留。 */
 interface ExtractCursors extends MarchCursors, CashCursors {
@@ -62,7 +60,6 @@ interface ExtractCursors extends MarchCursors, CashCursors {
   lastTurnStart: number;
   strike: CityStrike | null;
   jinnang: (JinnangSettlement & { aim: CardAim; reading?: AbortController }) | null;
-  citySettlement: ReturnType<typeof createCitySettlementCursor>;
 }
 
 export function createExtractCursors(): ExtractCursors {
@@ -72,9 +69,11 @@ export function createExtractCursors(): ExtractCursors {
     lastTurnStart: 0,
     strike: null,
     jinnang: null,
-    ...createMarchCursors(),
-    ...createCashCursors(),
-    citySettlement: createCitySettlementCursor(),
+    marchRoll: null,
+    marchBonuses: null,
+    marchInspection: null,
+    cityIncome: null,
+    cityRewards: new Map(),
   };
 }
 
@@ -85,11 +84,6 @@ const CITY_DAMAGE_SOUND: Record<CityDamageImpact, CityDamageSound> = {
   conquest: "cityConquest",
 };
 
-/** 按地产 ID 查找棋盘格，地图缺少该地产时直接报错。 */
-function tileOfProperty(state: SeatPresentationState, propertyId: string): number {
-  return tileIndexOfProperty(state.board, propertyId);
-}
-
 /** 归属与等级取本次城契，避免购地时提前显示同批后续的公道买卖升级。 */
 function propertyChangedEvent(
   state: SeatPresentationState,
@@ -99,7 +93,7 @@ function propertyChangedEvent(
 ): PropertyChangedEvent {
   return {
     kind: "propertyChanged",
-    tileIndex: tileOfProperty(state, propertyId),
+    tileIndex: tileIndexOfProperty(state.board, propertyId),
     level,
     ownerColorIndex: ownerSeat === null ? null : state.players[ownerSeat].colorIndex,
     levelChanged: false,
@@ -182,7 +176,6 @@ export function extractBatchEvents(
   const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
   let duelShown =
     previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind === "victory";
-  let hasSettlementInBatch = false;
   let gainSeal: SealEvent | undefined;
   let fireSource: CityStrike["fireSource"];
   let burningTurn: number | undefined;
@@ -201,14 +194,6 @@ export function extractBatchEvents(
     const ev = events[i];
     const firstCue = events_.length;
     cursors.cueStarts.push(firstCue);
-    const previous = events[i - 1];
-    const previousSettlement = cursors.citySettlement.readout;
-    collectCitySettlement(cursors.citySettlement, state, ev, hasSettlementInBatch, previous);
-    const note = (sound?: SoundEvent) => {
-      const notice = formatBroadcastNotice(state, ev);
-      if (notice !== null) recordMatchNotice(cursors.citySettlement, ev.turn, notice);
-      if (sound !== undefined) events_.push({ kind: "sound", event: sound });
-    };
     const cardCue = readPublicCard(i);
     if (cardCue !== undefined && ev.kind !== "duelResolved") {
       const { table, enter } = cardCue;
@@ -289,7 +274,7 @@ export function extractBatchEvents(
         break;
       case "marchArrived":
       case "capitalHalt":
-        march.arrive(ev, i, note);
+        march.arrive(ev, i);
         break;
       case "capitalSelected": {
         // 以公开建都事件为准，所有席位在实际都城落印升旗。
@@ -310,12 +295,13 @@ export function extractBatchEvents(
         // 购地把印章和铜钱入囊合在钤定拍，价款由右栏回执显示。
         const seat = eventSeat(state.players, ev);
         const cashBefore = cash.balanceBefore(i, seat);
+        const city = propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level);
         events_.push(
           {
-            ...sealEvent(tileOfProperty(state, ev.propertyId), "据", undefined, "buy"),
+            ...sealEvent(city.tileIndex, "据", undefined, "buy"),
             purchase: { turn: ev.turn, propertyId: ev.propertyId, cashBefore, price: ev.price },
           },
-          propertyChangedEvent(state, ev.propertyId, seat, ev.holding.level),
+          city,
         );
         break;
       }
@@ -324,7 +310,7 @@ export function extractBatchEvents(
         events_.push({
           strike: result.strike,
           kind: "propertyChanged",
-          tileIndex: tileOfProperty(state, ev.propertyId),
+          tileIndex: result.strike.tileIndex,
           level: ev.holding.level,
           ownerColorIndex: state.players[eventSeat(state.players, ev)].colorIndex,
           levelChanged: true,
@@ -387,7 +373,6 @@ export function extractBatchEvents(
       case "propertyDefenseRestored":
         events_.push(cityImprovement(state, ev, i, strike));
         cursors.strike = null;
-        note();
         break;
       case "propertyBurningChanged":
       case "propertyShieldChanged": {
@@ -408,13 +393,12 @@ export function extractBatchEvents(
             cursors.strike = null;
           }
         }
-        note();
         break;
       }
       case "fireWallImpact": {
         // 一张牌只奏一次重音，绑定实际命中它的城。整组读数独立于声音。
         const first = groups.get(`fireWall/${ev.castSeq}`);
-        const tile = tileOfProperty(state, ev.propertyId);
+        const tile = tileIndexOfProperty(board, ev.propertyId);
         const city = first?.group
           ? first.group.cities.find((hit) => hit.strike.tileIndex === tile)
           : first;
@@ -424,7 +408,7 @@ export function extractBatchEvents(
         break;
       }
       case "cashChanged": {
-        const receipt = cash.changed(ev, i, note);
+        const receipt = cash.changed(ev, i);
         if (receipt) events_.push(receipt);
         break;
       }
@@ -446,20 +430,12 @@ export function extractBatchEvents(
       }
       case "treasureTraded": {
         const treasure = transfers.trades.get(ev)!;
-        const payment = cash.trade(ev, i, treasure);
-        recordTreasureTrade(cursors.citySettlement, ev, treasure);
-        events_.push(payment);
+        events_.push(cash.trade(ev, i, treasure));
         break;
       }
-      case "treasureTradeSkipped":
-      case "treasureReturnedToDeck":
-      case "treasureStolen":
-        note();
-        break;
       case "assetLiquidated": {
         // 逐件显示变卖所得及城池易主，集中在整批清偿时发声。
         const seat = eventSeat(state.players, ev);
-        note();
         events_.push(cash.liquidation(seat, ev.amount));
         if (ev.asset.kind === "property")
           events_.push(propertyChangedEvent(state, ev.asset.id, null, null));
@@ -480,7 +456,7 @@ export function extractBatchEvents(
           if (tick.kind !== "propertyBurningTicked" || tick.actualDamage === 0) continue;
           events_.push({
             kind: "cityBurned",
-            tileIndex: tileOfProperty(state, tick.propertyId),
+            tileIndex: tileIndexOfProperty(board, tick.propertyId),
             actualDamage: tick.actualDamage,
           });
         }
@@ -527,7 +503,6 @@ export function extractBatchEvents(
             cardId: ev.cardId,
             lines: cardCue.aim.lines,
           });
-        note();
         break;
       }
       case "skillFired": {
@@ -536,13 +511,8 @@ export function extractBatchEvents(
           if (!march.collectSkillBonus(ev, seat))
             events_.push({ kind: "passiveSkill", seat, skillId: ev.skillId });
         }
-        note();
         break;
       }
-      case "skillActivated":
-      case "skillGained":
-        note();
-        break;
       case "jinnangVoided": {
         const seat = eventSeat(state.players, ev);
         const { cardId, result } = ev;
@@ -561,14 +531,10 @@ export function extractBatchEvents(
           cursors.strike = null;
           events_.push({ kind: "strikeResult", turn: ev.turn, strike, eventIndex: i, loss: null });
         }
-        note();
         break;
       }
       case "jinnangRestored":
-        note("jinnangRestored");
-        break;
-      case "jinnangInflicted":
-        note();
+        events_.push({ kind: "sound", event: "jinnangRestored" });
         break;
       case "peekApplied": {
         // 窥探弹层(#575,军情密探即时窥探):viewer-only 演出——座位契约校验后按事件
@@ -592,8 +558,6 @@ export function extractBatchEvents(
         events_.push({ kind: "reactionOpened" });
         break;
       }
-      case "reactionAnswered":
-        break;
       case "duelResolved": {
         // 点数、胜者来自权威事件；呈现时签面按座位号依序落定。
         if (ev.sides.length < 2) throw new Error("事件消费:duelResolved 至少需要两席");
@@ -627,11 +591,12 @@ export function extractBatchEvents(
         break;
       }
       case "jinnangDrawn":
-        march.draw(ev, selfSeat, note);
+        march.draw(ev, selfSeat);
         break;
-      case "jinnangExhausted":
-      case "turnDrawSkipped":
-        note();
+      // 公开牌已处理应答扣牌和主动技亮牌，夺宝在同批 treasureGained 中静音盖印。
+      case "reactionAnswered":
+      case "skillActivated":
+      case "treasureStolen":
         break;
       case "turnStarted":
         cursors.lastTurnStart = firstCue;
@@ -648,15 +613,6 @@ export function extractBatchEvents(
     if (strike !== null) {
       for (let j = firstCue; j < events_.length; j++) events_[j].strike = strike;
     }
-    const readout = cursors.citySettlement.readout;
-    if (readout === previousSettlement) continue;
-    hasSettlementInBatch = readout !== null;
-    const receipt = {
-      kind: "citySettlement",
-      readout,
-      ...(strike !== null && { strike }),
-    } as const;
-    events_.push(receipt);
   }
   march.finish();
   for (const { group } of groups.values()) {

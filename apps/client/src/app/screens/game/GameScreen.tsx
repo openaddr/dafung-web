@@ -7,13 +7,12 @@ import { Tabs } from "@base-ui/react/tabs";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { BoardView } from "@app/components/board/BoardView";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
-import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
+import { useGameStore, type SeatAction, type SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { getController, getControllerContext } from "@app/controllers/registry";
 import type { GameController } from "@app/controllers/controller";
 import { returnHome } from "@app/screens/shared/return-home";
 import { OnlineController } from "@app/controllers/online";
-import type { SeatIntent, SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { heldSkillOf } from "@dafung/core/engine/held-skills";
@@ -31,7 +30,7 @@ import { HandRack, JinnangDetailSheet } from "./HandRack";
 import { useJinnangRack } from "./jinnang-rack";
 import { useResourcePages } from "./resource-pages";
 import { useRackInspection } from "./hand-rack-inspection";
-import { useReactionResponse, useReactionEntry } from "./reaction-response";
+import { useReactionResponse } from "./reaction-response";
 import { HandZone } from "./HandZone";
 import { SkillReading, SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
@@ -52,7 +51,6 @@ import { LandDecisionPanel } from "./LandDecisionPanel";
 import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { TreasureTradePanel } from "./TreasureTradePanel";
 import { useJinnangPlay } from "./jinnang-play";
-import { useReactionPlay } from "./reaction-play";
 import { NoticeBanner } from "./NoticeBanner";
 import { PeekModal } from "./PeekModal";
 import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
@@ -61,6 +59,7 @@ import { decisionScrollOf } from "./scroll/scroll-decision";
 import {
   DialogPeekContext,
   DialogPeekDecision,
+  hasOpenGameDialog,
   useDialogStackSlot,
   useGameDialogOpen,
   useScreenBack,
@@ -134,7 +133,7 @@ function GameScreenLive({
   preparing,
   onFirstPaint,
 }: GameEntryProps & {
-  seatView: SeatInteractionView<GameSnapshot>;
+  seatView: SeatView;
   map: SeatBoardMap;
   controller: GameController;
 }) {
@@ -171,8 +170,8 @@ function GameScreenLive({
     treasure !== null || landOptions !== null || roundSkill !== null
       ? decisionPoint
       : (scrollDecision?.decisionPoint ?? null);
-  const act = useCallback(
-    (intent: SeatIntent) => {
+  const act = useCallback<SeatAction>(
+    (intent) => {
       const result = controller.dispatchIntent(intent, decisionPoint);
       if (
         result.status === "draft" &&
@@ -195,25 +194,28 @@ function GameScreenLive({
     act,
   );
   const { pending } = controller.diagnosticInteraction;
-  const play = useReactionPlay(seatView, seatBoard, answer, controller, pending);
   const panelContent = useRef<HTMLDivElement>(null);
-  const response = useReactionResponse(play, seatView, seats, act, panelContent, {
+  const gameDialogOpen = useGameDialogOpen();
+  const [roundInHeading, setRoundInHeading] = useState(false);
+  const response = useReactionResponse(controller, seatView, seats, answer, panelContent, {
     connDown,
     preparing,
+    pending,
+    gameDialogOpen,
+    roundInHeading,
+    suspendReading,
   });
   const { responding, waitForReaction } = response;
-  const gameDialogOpen = useGameDialogOpen();
   // 本席的必答决策点优先于查阅，轮首选技时多席同时持有各自的决策点。
   const priority = !waitForReaction && !autopilotOn ? decisionKey : null;
   const dialogPeek = useGameDialogPeek({
     enabled: !gameOver || responding,
     priority,
     responding: waitForReaction,
-    accessory: response.showReactionEntry,
+    accessory: response.entry !== null,
     panelRef: panelContent,
   });
   const { peeking, minimized } = dialogPeek;
-  const [roundInHeading, setRoundInHeading] = useState(false);
   const parkedDecision = priority !== null && peeking;
   const settlingTrade =
     snapshot.turnPhase === "AwaitingBankruptcySettle" && snapshot.treasureVisitor !== null;
@@ -230,29 +232,25 @@ function GameScreenLive({
   if (snapshot.turnPhase === "AwaitingTreasureOwner" && visit === null)
     throw new Error("珍宝交易缺少落格城池及城主");
   const visitor = visit === null ? null : seatBoard.seats[snapshot.activeIndex];
-  const tradeReady = !preparing && (!peeking || settlingTrade) && visitor !== null;
+  const panelReady = !preparing && !waitForReaction;
+  const decisionReady = panelReady && dialogPeek.priorityReady;
+  const tradeReady = (!peeking || settlingTrade) && visitor !== null;
   const ownerTrade = treasure !== null && decisionPoint !== null && !autopilotOn;
-  const showOwnerTrade = !waitForReaction && tradeReady && ownerTrade && dialogPeek.priorityReady;
+  const showOwnerTrade = decisionReady && tradeReady && ownerTrade;
   const waitingCity =
+    panelReady &&
     tradeReady &&
     !ownerTrade &&
-    !waitForReaction &&
     visitTileIndex !== null &&
     (!settlingTrade || selfSeat !== snapshot.activeIndex || peeking)
       ? seatBoard.cities[visitTileIndex]
       : null;
   const landDecision =
-    !preparing &&
-    !autopilotOn &&
-    !waitForReaction &&
-    dialogPeek.priorityReady &&
-    decisionPoint !== null &&
-    landOptions !== null
+    decisionReady && !autopilotOn && decisionPoint !== null && landOptions !== null
       ? { point: decisionPoint, decision: landOptions }
       : null;
   const showLand = landDecision !== null && !parkedDecision;
-  const draftReady =
-    roundSkill !== null && !preparing && !waitForReaction && dialogPeek.priorityReady;
+  const draftReady = decisionReady && roundSkill !== null;
   const showRoundSkill = draftReady && !parkedDecision;
   const decisionTitle = showOwnerTrade
     ? "珍宝交易"
@@ -273,12 +271,6 @@ function GameScreenLive({
   });
   const { locatedSeat, locateSeat, openWarlords, closeWarlordsInspection, groups, logFailure } =
     inspection;
-  const { rack, restoreHandFocus, cancelJinnang } = useJinnangRack(
-    controller,
-    seatView,
-    hand,
-    jinnang,
-  );
   const capital = useCapitalPick({
     seatView,
     capitals: capitalBoard.capitals,
@@ -312,13 +304,20 @@ function GameScreenLive({
       rememberBroadcastScroll,
     },
   );
-  const { openReaction, reactionEntry } = useReactionEntry(
-    response.entry,
-    controller,
-    dialogPeek,
-    gameDialogOpen,
-    rememberBroadcastScroll,
-  );
+  function suspendReading(origin?: Element | null) {
+    rememberBroadcastScroll();
+    dialogPeek.suspendReading(origin);
+  }
+  useLayoutEffect(() => {
+    // 快查还焦后按提交后的弹窗栈决定是否进入应答，再恢复资源页。
+    if (
+      response.autoOpen &&
+      !dialogPeek.readingSuspended &&
+      !gameDialogOpen &&
+      !hasOpenGameDialog()
+    )
+      response.openReaction();
+  });
   const closeQuickLook = () => {
     if (quickLook === null) return;
     quickLook.onClose();
@@ -380,25 +379,6 @@ function GameScreenLive({
     snapshot.decisionOwner === selfSeat &&
     !interactive;
 
-  useScreenBack(() => {
-    if (preparing || gameOver || pending) return;
-    if (response.reactionVisible) {
-      openReaction();
-    } else if (peeking) {
-      if (!restoreLocked) dialogPeek.restore();
-    } else if (pages.broadcastActive && broadcastReading.expandedAction !== null) {
-      broadcastReading.changeExpandedAction(broadcastReading.expandedAction, false);
-    } else if (opening?.decision?.view.selectedOption != null) {
-      opening.decision.onCancel();
-    } else if (jinnang?.action.canCancel) {
-      cancelJinnang();
-    } else if (locatedSeat !== undefined) {
-      inspection.cancelLocation();
-    } else {
-      requestLeave();
-    }
-  });
-
   const { seatTargets, pawnTargets } = seatTargetViews(
     peeking ? null : targets,
     seatView,
@@ -414,6 +394,36 @@ function GameScreenLive({
   });
   const { cardDialogMotion, announcedTargets, marching, exploration } = publicCards;
   const strikeFrame = seats.playback.frame;
+  const showResources = opening === null && !gameOver;
+  const showHandRack = showResources && resourceTab === "jinnang";
+  const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
+  // 取消目标后的手牌还焦排在演出对齐之后。
+  const { rack, cancelJinnang } = useJinnangRack(
+    controller,
+    seatView,
+    hand,
+    jinnang,
+    showHandRack && !handSuspended,
+  );
+  useScreenBack(() => {
+    if (preparing || gameOver || pending) return;
+    if (response.reactionVisible) {
+      response.openReaction();
+    } else if (peeking) {
+      if (!restoreLocked) dialogPeek.restore();
+    } else if (pages.broadcastActive && broadcastReading.expandedAction !== null) {
+      broadcastReading.changeExpandedAction(broadcastReading.expandedAction, false);
+    } else if (opening?.decision?.view.selectedOption != null) {
+      opening.decision.onCancel();
+    } else if (jinnang?.action.canCancel) {
+      cancelJinnang();
+    } else if (locatedSeat !== undefined) {
+      inspection.cancelLocation();
+    } else {
+      requestLeave();
+    }
+  });
+
   const panelActions = (() => {
     if (waitForReaction) return response.actions;
     if (quickLook !== null) {
@@ -452,15 +462,6 @@ function GameScreenLive({
     )
   );
 
-  const showResources = opening === null && !gameOver;
-  const showHandRack = showResources && resourceTab === "jinnang";
-  const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
-  const canRestoreHandFocus = showHandRack && !handSuspended && jinnang?.hand.canSelect === true;
-  // 还焦排在演出对齐之后。
-  useLayoutEffect(
-    () => restoreHandFocus(canRestoreHandFocus),
-    [restoreHandFocus, canRestoreHandFocus],
-  );
   const waitingTrade =
     (!seats.progress || (seats.progress.marching && seats.progress.turn === snapshot.turnNumber)) &&
     waitingCity !== null &&
@@ -653,7 +654,7 @@ function GameScreenLive({
               onCancelLocation={
                 visibleLocatedSeat === undefined ? undefined : inspection.cancelLocation
               }
-              reactionEntry={reactionEntry}
+              reactionEntry={response.entry}
             >
               {quickLookVisible ? (
                 <h2>城池快查</h2>
@@ -793,7 +794,7 @@ function GameScreenLive({
               city={seatBoard.cities[treasure.decision.tileIndex]}
               visitor={seatBoard.seats[treasure.decision.visitorSeat]}
               view={treasure}
-              open={!responding && showOwnerTrade}
+              open={showOwnerTrade}
               interactive={interactive}
               onIntent={act}
               onDecisionVisibilityChange={onDecisionVisibilityChange}
@@ -897,10 +898,10 @@ function GameScreenLive({
               )}
             </Tabs.Panel>
           </div>
-          {response.panel(roundInHeading, gameDialogOpen)}
+          {response.panel}
         </MatchPanel>
         <div id="scroll-layer" className="pointer-events-none absolute inset-0">
-          {!preparing && !waitForReaction && dialogPeek.priorityReady && (
+          {decisionReady && (
             <DecisionScrollLayer
               seatView={seatView}
               turnGroup={groups.find(

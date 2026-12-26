@@ -10,9 +10,8 @@ import {
 } from "@dafung/core/engine/choices";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { activeSkillById } from "@dafung/core/engine/skills";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatView } from "@app/store/gameStore";
 
 /** 为沙盘上的高亮提供读屏说明。选定后只读当前对象。 */
 export interface JinnangScope {
@@ -36,7 +35,7 @@ const LIST_LIMIT = 3;
 
 /** 选牌时仅以本席可用选项和公开城况查询。进入目标段后直接用房间交付的候选。 */
 export function jinnangPreview(
-  { jinnang, snapshot, seat }: SeatInteractionView<GameSnapshot>,
+  { jinnang, snapshot, seat }: SeatView,
   board: Board,
   seatBoard: SeatBoard,
   held?: ChoiceOption,

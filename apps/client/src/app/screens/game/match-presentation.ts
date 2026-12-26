@@ -1,6 +1,5 @@
 import { useLayoutEffect } from "react";
 import type { Board } from "@dafung/core/engine/board";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import { alignOnInput, type GameController } from "@app/controllers/controller";
 import { formatBroadcastNotice } from "@app/fx/broadcast-notice";
 import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
@@ -8,7 +7,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { useCardDialogMotion } from "@app/fx/JinnangMotion";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { GameSnapshot, SeatView } from "@app/store/gameStore";
 import type { useMatchSeats } from "./match-seats";
 
 export function useVictoryPrelude(snapshot: GameSnapshot) {
@@ -29,9 +28,9 @@ export function useVictoryPrelude(snapshot: GameSnapshot) {
 /** 只在打开查阅或让出操作权的那一拍收束演出。减动时持续对齐新收到的事件。 */
 export function useMatchPresentation(
   controller: GameController,
-  seatView: SeatInteractionView<GameSnapshot>,
+  seatView: SeatView,
   board: Board,
-  { players, playback }: Pick<ReturnType<typeof useMatchSeats>, "players" | "playback">,
+  { players, playback }: ReturnType<typeof useMatchSeats>,
   {
     gameDialogOpen,
     duelPrelude,

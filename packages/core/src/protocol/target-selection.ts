@@ -43,7 +43,6 @@ export interface TargetDraft {
 export interface TargetSelection {
   readonly available: readonly TargetCandidate[];
   readonly selected: readonly number[];
-  readonly selectedLabels: readonly string[];
   readonly canConfirm: boolean;
   readonly unavailableReason?: string;
 }
@@ -54,7 +53,6 @@ export function targetSelection(step: TargetStep, draft: TargetDraft | null): Ta
   return {
     available,
     selected: picked === undefined ? [] : [picked.id],
-    selectedLabels: picked === undefined ? [] : [picked.label],
     canConfirm: picked !== undefined,
     unavailableReason: draft?.unavailableReason,
   };

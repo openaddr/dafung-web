@@ -1,21 +1,16 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
-import type {
-  SeatIntent,
-  SeatIntentResult,
-  SeatInteractionView,
-} from "@dafung/core/protocol/seat-interaction";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatAction, SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { HandPlayWindow, RackInspection } from "./HandRack";
 
 /** 查阅绑定原牌位。记录应答提交，核对事件批或重连摘要里的实扣。 */
 export function useRackInspection(
-  seatView: SeatInteractionView<GameSnapshot>,
+  seatView: SeatView,
   hand: readonly string[],
   visibleHand: readonly string[],
   playWindow: HandPlayWindow | undefined,
-  act: (intent: SeatIntent) => SeatIntentResult,
+  act: SeatAction,
 ) {
   const { snapshot, seat: selfSeat, decisionPoint } = seatView;
   const [savedRack, setSavedRack] = useState<{
@@ -24,7 +19,7 @@ export function useRackInspection(
     hand: readonly string[];
     submitted?: number;
   } | null>(null);
-  const answer = (intent: SeatIntent) => {
+  const answer: SeatAction = (intent) => {
     const result = act(intent);
     const selected = seatView.reaction?.selectedCard;
     if (savedRack && intent.type === "confirm" && selected && result.status === "submitted")
@@ -35,8 +30,6 @@ export function useRackInspection(
   // 被消耗不影响当前详情。旁观查牌不绑定临时响应窗。
   const rackScope = ({ cardId, handIndex }: RackInspection) =>
     JSON.stringify([
-      snapshot.gameId,
-      selfSeat,
       visibleHand.slice(0, handIndex + 1),
       playWindow === undefined
         ? null

@@ -8,7 +8,7 @@ import { finishDuelSigns } from "./DuelSignsOverlay";
 import { settlementSignal } from "./settlement-reading";
 import { useFxStore } from "./fxStore";
 import { directLevy } from "./public-cards";
-import { abandonMarch, animateMove, beginMarch } from "./useMarch";
+import { abandonMarch } from "./useMarch";
 import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "./timings";
 import type {
   CapitalSupply,
@@ -59,7 +59,6 @@ export function dismissInFlightPresentation(snap?: {
     coinRains: [],
     seals: [],
   });
-  useFxStore.getState().setCitySettlement(null);
   useFxStore.getState().alignStrikes(snap ?? "clear");
   if (!snap?.keepVerdict) useFxStore.getState().dismissPublicCards();
   finishDuelSigns();
@@ -199,8 +198,7 @@ export async function present(
     // ③ 本事件的同步件是否延后:overlay 事件本身也按真计——紧随其开幕的冲账飞行
     // 会整段画在幕下,一并延后到收场。
     const deferSync = ev.kind === "duelSigns" || overlayAheadFrom(i);
-    if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain" && ev.kind !== "citySettlement")
-      flushFlies(deferSync);
+    if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain") flushFlies(deferSync);
     const { strike } = ev;
     const local = settlementSignal(ev);
     if (local?.aborted) continue;
@@ -480,9 +478,6 @@ export async function present(
         });
         break;
       }
-      case "citySettlement":
-        sink.setCitySettlement(ev.readout);
-        break;
       case "marchReadout": {
         const { readout } = ev;
         const aligned = alignedMarchTurns?.has(readout.turn);
@@ -813,5 +808,3 @@ export function resetFxOrchestration(): void {
   dismissInFlightPresentation();
   useFxStore.getState().resetFx();
 }
-
-export { beginMarch, animateMove };
