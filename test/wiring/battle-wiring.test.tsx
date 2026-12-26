@@ -427,32 +427,25 @@ it.each(["正常出队", "立即草选", "减少动态效果"])(
     }
     // 出牌入口随收批同步开放，先让这一拍的表现队列出队，再推进计时器。
     await act(() => Promise.resolve());
-    if (motion === "reduce") {
-      expect(sounds).toEqual(["coin", "jinnangDraw"]);
-      expect(useFxStore.getState().handDraw).toBeNull();
-    } else {
-      expect(sounds).toEqual(["coin"]);
-      expect(useFxStore.getState().handDraw).not.toBeNull();
-    }
-    await clock.advance(MARCH.drawMs / 2);
+    expect(sounds).toEqual(motion === "reduce" ? ["coin", "jinnangDraw"] : ["coin"]);
+    await clock.advance(FX.drawAfterCoinMs);
     expect(sounds).toEqual(["coin", "jinnangDraw"]);
   },
 );
 
-it.each(["摸牌尚未出队", "牌数已亮"])(
+it.each(["摸牌尚未出队", "纸声等待中"])(
   "%s时冲车触发其他席的响应窗，立即撤回旧提示",
   async (stage) => {
     const { controller, sounds, target } = openRoundWithIncome();
-    if (stage === "牌数已亮") {
+    if (stage === "纸声等待中") {
       await act(() => Promise.resolve());
       await clock.advance(50);
-      expect(useFxStore.getState().handDraw).not.toBeNull();
+      expect(sounds).toEqual(["coin"]);
     }
     const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
     await act(async () => controller.play(play, { ...play, targets: [target.index] }));
     expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingReaction");
-    expect(useFxStore.getState().handDraw).toBeNull();
-    await clock.advance(MARCH.drawMs / 2);
+    await clock.advance(FX.drawAfterCoinMs);
     expect(sounds).toEqual(["coin"]);
   },
 );
@@ -1631,7 +1624,7 @@ it("连续识破冲车，选牌和同窗重开先读本环指向与判词，保�
   check();
 });
 
-it("合批追上额外回合，已打出的旧摸牌不再倒扣，新一段仍在离城时揭牌", async () => {
+it("合批收到额外回合摸牌并连续打出，手牌和牌库立即显示实际余量", async () => {
   const engine = seedPlayingEngine();
   const [start, first, next, , landing] = unownedRoute(engine, 5);
   for (const op of [
@@ -1650,7 +1643,7 @@ it("合批追上额外回合，已打出的旧摸牌不再倒扣，新一段仍�
   const play = { type: "useJinnang", cardId: "急行令", handIndex: 0 } as const;
   await act(async () => controller.play(roll, play, play, roll));
   expect(engine.activePlayer.position).toBe(landing.index);
-  expect(controller.seatView.snapshot.players[0].jinnangHand).toEqual(["寻宝"]);
+  expect(controller.seatView.snapshot.players[0].jinnangHand).toEqual([]);
   const count = () => q(el, TESTIDS.seatLocate(0))!.getAttribute("aria-label");
   expect(count()).toContain("锦囊 0 张");
   expect(marchStartTile(engine.players[0].id)).toBe(start.index);
@@ -1660,18 +1653,9 @@ it("合批追上额外回合，已打出的旧摸牌不再倒扣，新一段仍�
   await settle();
   const piles = q(document, TESTIDS.jinnangPiles)!;
   expect(piles.textContent).toContain("牌库余 1 张");
-  await act(nextFrame);
-  await clock.frames(MARCH.maxSegMs);
-  expect(count()).toContain("锦囊 0 张");
-  await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
-  await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
-  await act(nextFrame);
-  await clock.frames(MARCH.maxSegMs);
-  expect(count()).toContain("锦囊 1 张");
-  expect(piles.textContent).toContain("牌库余 0 张");
 });
 
-/** 行军者落在满级己城摸识破，下席立即摸到横征。 */
+/** 行军者带着识破落在满级己城，下席立即摸到横征。 */
 function mountMarchCounter(engine: GameEngine, seat: number) {
   const [start, own] = unownedRoute(engine, 2);
   for (const op of [
@@ -1679,22 +1663,26 @@ function mountMarchCounter(engine: GameEngine, seat: number) {
     { kind: "placePlayer", seat, position: start.index },
     { kind: "grantProperty", seat, propertyId: own.propertyId, level: 4 },
     { kind: "setBot", seat, bot: false },
-    { kind: "setJinnangPiles", deck: ["横征暴敛", "识破诡计"], discard: [] },
+    { kind: "setJinnangPiles", deck: ["急行令", "横征暴敛"], discard: [] },
     { kind: "pinDice", channel: "march", values: [1] },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   for (const index of engine.players.keys())
-    applyPlant(engine, { kind: "giveJinnang", seat: index, cards: [] });
+    applyPlant(engine, {
+      kind: "giveJinnang",
+      seat: index,
+      cards: index === seat ? ["识破诡计"] : [],
+    });
   return { ...mountBattle(engine), start };
 }
 
-it("前一段行军未走完，首张新摸的识破在开窗时即可选，答完不再倒扣", async () => {
+it("前一段行军未走完，仍可用手中的识破应答下席的横征", async () => {
   const engine = seedPlayingEngine(SEATS.slice(0, 2));
   const { controller, el, start } = mountMarchCounter(engine, 0);
   click(q(el, TESTIDS.jinnangToggle)!);
   await act(async () => controller.play({ type: "rollAndMove" }));
   const count = () => q(el, TESTIDS.seatLocate(0))!.getAttribute("aria-label");
-  expect(count()).toContain("锦囊 0 张");
+  expect(count()).toContain("锦囊 1 张");
   await act(async () => controller.play({ type: "useJinnang", cardId: "横征暴敛" }));
   const reply = q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("识破诡计"))!;
   expect(reply.getAttribute("data-hand-index")).toBe("0");
@@ -1708,11 +1696,11 @@ it("前一段行军未走完，首张新摸的识破在开窗时即可选，答�
   expect(marchStartTile(engine.players[0].id)).toBe(start.index);
 });
 
-it("旁观席只收到匿名收窗和实际扣牌，刚摸到的识破离手不倒扣", async () => {
+it("旁观席只收到匿名收窗和实际扣牌，行军中的席位只扣一次识破", async () => {
   const { controller, el } = mountMarchCounter(seedPlayingEngine(), 1);
+  await act(async () => controller.play({ type: "rollAndMove" }));
   await act(async () =>
     controller.play(
-      { type: "rollAndMove" },
       { type: "useJinnang", cardId: "横征暴敛" },
       { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计", handIndex: 0 },
     ),
@@ -1724,36 +1712,20 @@ it("旁观席只收到匿名收窗和实际扣牌，刚摸到的识破离手不�
       spentCards: [{ seat: 1, cardId: "识破诡计" }],
     }),
   );
-  expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain("锦囊 0 张");
-});
-
-it("本席展开手牌架行军，离开己城前不显示已收到的锦囊", async () => {
-  const engine = seedPlayingEngine();
-  const [start, own, checkpoint] = unownedRoute(engine, 4);
-  for (const op of [
-    { kind: "armPhase", activeIndex: 0, turnPhase: "Roll" },
-    { kind: "placePlayer", seat: 0, position: start.index },
-    { kind: "grantProperty", seat: 0, propertyId: own.propertyId, level: 1 },
-    { kind: "grantProperty", seat: 1, propertyId: checkpoint.propertyId, level: 1 },
-    { kind: "setBot", seat: 1, bot: false },
-    { kind: "giveJinnang", seat: 0, cards: [] },
-    { kind: "giveJinnang", seat: 1, cards: ["半路杀出"] },
-    { kind: "setJinnangPiles", deck: ["横征暴敛"], discard: [] },
-    { kind: "pinDice", channel: "march", values: [3] },
-  ] satisfies PlantOp[])
-    applyPlant(engine, op);
-  const { controller, el } = mountBattle(engine);
-  click(q(el, TESTIDS.jinnangToggle)!);
-  await act(async () => controller.play({ type: "rollAndMove" }));
-  expect(controller.seatView.snapshot.players[0].jinnangHand).toEqual(["横征暴敛"]);
-  const count = () => q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-label");
-  const card = () => q(el, TESTIDS.jinnangCard("横征暴敛"));
-  expect(count()).toContain("0 张");
-  expect(card() === null).toBe(true);
-  await act(async () => nextFrame());
+  const count = (seat: number) => q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
+  expect(count(1)).toContain("锦囊 1 张");
+  expect(count(2)).toContain("锦囊 0 张");
+  await act(nextFrame);
   await clock.frames(MARCH.maxSegMs);
-  expect(count()).toContain("1 张");
-  expect(card()).not.toBeNull();
+  expect(count(2)).toContain("锦囊 2 张");
+  await clock.advance(FX.handDrawMs);
+  expect(useFxStore.getState().publicCards?.table).toMatchObject({
+    root: { seat: 2, cardId: "横征暴敛" },
+  });
+  expect(count(2)).toContain("锦囊 1 张");
+  expect(count(1)).toContain("锦囊 1 张");
+  await clock.advance(PUBLIC_CARDS.enterMs);
+  expect(count(1)).toContain("锦囊 0 张");
 });
 
 it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走余段", async () => {

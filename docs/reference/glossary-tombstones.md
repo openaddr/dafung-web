@@ -12,6 +12,7 @@
 **默认行为(Default action)**(词条现役,墓碑行移此):_Avoid_: fallback choice(已废)
 **定制问询(Custom Inquiry,#424,ADR-0022)**(#1065 整线退役):_Avoid_: 定制问询、Custom Inquiry、自定义问询、自定义弹窗(已废)
 **命令流重放(Command Replay)**(已随 ADR-0021 退役,术语仅存档):_Avoid_: 读叙述推理(已废)
+**己城摸牌**（[#2213](https://github.com/openaddr/dafung-web/issues/2213) 退役）。经过或到达自己的城池不再发牌。见[摸牌规则](./rules/06-锦囊.md#摸牌)。
 **都城补给(Resupply)**(词条现役,墓碑行移此):_Avoid_: 驻跸费、补给系数、沃野、边陲(已废)
 **珍宝城与商市城**（随城池落格事件退役）：_Avoid_: 珍宝城、商市城、宝物城、宝物商店、探宝格、宝物格、商市格（已废）
 **随机事件格**(随辅路机制整体移除,ADR-0023):_Avoid_: 随机事件格、锦囊事件(已废)

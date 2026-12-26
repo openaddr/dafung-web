@@ -303,19 +303,6 @@
   writing-mode: vertical-rl;
 }
 
-:where(html:not([data-reduced-motion])) {
-  .game-layout .seat .ai[data-drawing] {
-    animation: seat-hand-draw var(--ease-sine);
-  }
-}
-
-@keyframes seat-hand-draw {
-  50% {
-    box-shadow: 0 0 0 1px var(--color-gold-deep);
-    text-shadow: 0 0 5px var(--color-gold);
-  }
-}
-
 .game-layout :is(.seat-income, .game-cash-float) {
   grid-area: 2 / 1;
   border-radius: 2px;

@@ -229,6 +229,19 @@ describe("反应窗与出牌宣布的联机契约", () => {
     expect(events).toContainEqual(
       expect.objectContaining({ kind: "jinnangAnnounced", handIndex: 2, targetSeats: [2] }),
     );
+    const left = { ...right, handIndex: 0 };
+    apply(authority, replica, left);
+    expect(replica.snapshot.choices.filter((o) => o.targetSeat !== undefined)).toMatchObject([
+      { targetSeat: 0, available: true },
+      { targetSeat: 1, available: false, reason: "不能指定自己" },
+      { targetSeat: 2, available: false, reason: "已中「兵粮寸断」" },
+    ]);
+    authority.submitCommand({ ...left, targets: [2] });
+    expect(authority.log.at(-1)?.warning).toEqual({
+      kind: "commandGuard",
+      code: "targetUnavailable",
+    });
+    expect(authority.players[1].jinnangHand).toEqual(["兵粮寸断", "火烧连营"]);
   });
 
   it("火烧连营指向无主火源，两座受击城只亮一次城主，整张识破指向原用计者", () => {
@@ -340,7 +353,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const authority = makeEngine(7, seats);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(authority, 0, ["兵粮寸断", "识破诡计"]);
+    giveJinnang(authority, 0, ["兵粮寸断", "识破诡计", "兵粮寸断"]);
     giveJinnang(authority, 1, ["识破诡计"]);
     placePlayer(authority, 0, 4);
     placePlayer(authority, 1, 9);
@@ -380,6 +393,10 @@ describe("反应窗与出牌宣布的联机契约", () => {
         result: { kind: "whole", userSeat: 0, verdict: "failed" },
       }),
     );
+    expect(live.snapshot.players[1].skipNextDraw).toBe(false);
+    submit(use);
+    submit({ ...use, targets: [1] });
+    expect(live.snapshot.players[1].skipNextDraw).toBe(true);
 
     authority.restoreFromSnapshot(pending);
     const resumed = seatReplicaForTest(authority, 1);
@@ -622,7 +639,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
     const cardId = "军情密探";
     giveJinnang(authority, active, [cardId, "横征暴敛"]);
     giveJinnang(authority, responder, ["识破诡计"]);
-    setJinnangPiles(authority, ["半路杀出"], []);
+    setJinnangPiles(authority, ["半路杀出", "略胜一筹"], []);
     placePlayer(authority, active, start.index);
     pinDice(authority, "march", [1]);
     armPhase(authority, { turnPhase: "AwaitingJinnang" });
@@ -660,6 +677,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
       turnNumber: 2,
       turnPhase: "Roll",
     });
+    expect(replica.snapshot.players[responder].jinnangHandCount).toBe(2);
   });
 
   it("反识破之后还有可应答者时，存档续答在链终才公布恢复并发银", () => {
@@ -802,12 +820,12 @@ describe("座位副本从权威事件推进抉择与资产", () => {
             event.seat === owner &&
             (event.kind === arrival ||
               event.kind === "propertyDefenseRestored" ||
-              (event.kind === "jinnangDrawn" && event.reason === "cityArrived") ||
+              event.kind === "jinnangDrawn" ||
               (event.kind === "cashChanged" && event.reason === "supply") ||
               event.kind === "turnEnded"),
         )
         .map(({ kind }) => kind),
-    ).toEqual([arrival, "propertyDefenseRestored", "jinnangDrawn", "cashChanged", "turnEnded"]);
+    ).toEqual([arrival, "propertyDefenseRestored", "cashChanged", "turnEnded"]);
     for (const { snapshot } of replicas) {
       expect(snapshot.players[owner].position).toBe(capitalIndex);
     }
@@ -881,22 +899,23 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     expect(restored.snapshot().lastLandOutcome).toEqual(outcome);
   });
 
-  it("银行债清偿后推进回合，事件使持牌者收下反应锦囊，其余座位只见张数", () => {
+  it("银行债清偿后轮到下一席，摸两张途中洗回弃牌，其他座位只见张数", () => {
     const e = makeEngine();
     finishSetupLeavingCitiesUnowned(e, "prop-jinyang");
     const debtor = e.activeIndex;
     const nextSeat = 1 - debtor;
     giveJinnang(e, nextSeat, []);
-    setJinnangPiles(e, ["半路杀出"], []);
+    setJinnangPiles(e, ["半路杀出"], ["识破诡计"]);
     grantProperty(e, debtor, "prop-jinyang", 1); // 关中晋阳 1 级变卖价 900
     setCash(e, debtor, 50);
     e.payOrLiquidate(e.activePlayer, null, 400);
     const replica = seatReplicaForTest(e, nextSeat);
     const otherReplica = seatReplicaForTest(e, debtor);
-    e.submitCommand({
+    const command: GameCommand = {
       type: "confirmBankruptcySettle",
       assets: [{ kind: "property", id: "prop-jinyang" }],
-    });
+    };
+    expect(e.submitCommand(JSON.parse(JSON.stringify(command)))).toBeUndefined();
     for (const [viewer, copy] of [
       [nextSeat, replica],
       [debtor, otherReplica],
@@ -912,28 +931,32 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     expect(replica.snapshot.activeIndex).toBe(nextSeat);
     expect(e.turnPhase).toBe("Roll");
     expect(replica.snapshot.turnPhase).toBe("Roll");
-    expect(replica.snapshot.players[nextSeat]).toMatchObject({
-      jinnangHand: ["半路杀出"],
-      jinnangHandCount: 1,
-    });
+    for (const state of [e, replica.snapshot]) {
+      expect(state.players[nextSeat]).toMatchObject({
+        jinnangHand: ["半路杀出", "识破诡计"],
+        jinnangHandCount: 2,
+      });
+      expect(state.jinnangDeckCount).toBe(0);
+      expect(state.jinnangDiscard).toEqual([]);
+    }
     expect(otherReplica.snapshot.players[nextSeat]).toMatchObject({
       jinnangHand: [],
-      jinnangHandCount: 1,
+      jinnangHandCount: 2,
     });
-    expect(replica.snapshot.jinnangDeckCount).toBe(0);
+    expect(otherReplica.snapshot.jinnangDeckCount).toBe(0);
+    expect(otherReplica.snapshot.jinnangDiscard).toEqual([]);
     expect(otherReplica.snapshot.turnNumber).toBe(e.turnNumber);
     const recovered = seatReplicaForTest(e, debtor);
-    expect(otherReplica.snapshot.events).toContainEqual({
-      kind: "jinnangDrawn",
-      count: 1,
-      reason: "turnStart",
-      seat: nextSeat,
-      round: e.round,
-      turn: e.turnNumber,
-    });
+    const base = { seat: nextSeat, round: e.round, turn: e.turnNumber };
+    expect(
+      otherReplica.snapshot.events.filter((event) => event.kind.startsWith("jinnang")),
+    ).toEqual([
+      { kind: "jinnangReshuffled", count: 1, ...base },
+      { kind: "jinnangDrawn", count: 2, ...base },
+    ]);
     expect(recovered.snapshot.players[nextSeat]).toMatchObject({
       jinnangHand: [],
-      jinnangHandCount: 1,
+      jinnangHandCount: 2,
     });
   });
 
@@ -946,7 +969,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     const target = 1 - active;
     giveJinnang(e, active, ["兵粮寸断"]);
     giveJinnang(e, target, ["急行令"]);
-    setJinnangPiles(e, ["临阵磨枪", "横征暴敛"], []);
+    setJinnangPiles(e, ["临阵磨枪", "横征暴敛", "兵粮寸断", "半路杀出"], []);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     const replica = seatReplicaForTest(e, active);
     submitAndFold(e, replica, active, { type: "useJinnang", cardId: "兵粮寸断" });
@@ -975,7 +998,8 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       skipNextDraw: false,
       jinnangHandCount: 1,
     });
-    expect(replica.snapshot.jinnangDeckCount).toBe(2);
+    expect(replica.snapshot.jinnangDeckCount).toBe(4);
+    expect(restored.matchStatistics.seats[target].cards).toMatchObject({ missedDraw: 1, drawn: 0 });
     expect(replica.snapshot.activeIndex).toBe(target);
     expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
 
@@ -983,16 +1007,19 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     answerRoundSkillDraft(restored, (cmd) => {
       submitAndFold(restored, replica, active, cmd);
     });
+    submitAndFold(restored, replica, active, { type: "useJinnang", cardId: "兵粮寸断" });
+    expect(replica.snapshot.choices.find((o) => o.targetSeat === target)?.available).toBe(true);
+    submitAndFold(restored, replica, active, { type: "useJinnang", cardId: null });
     const second = finishTurn();
     expect(second).toContainEqual(
       expect.objectContaining({
         kind: "jinnangDrawn",
         seat: target,
-        reason: "turnStart",
-        count: 1,
+        count: 2,
       }),
     );
-    expect(replica.snapshot.players[target].jinnangHandCount).toBe(2);
+    expect(replica.snapshot.players[target].jinnangHandCount).toBe(3);
+    expect(restored.matchStatistics.seats[target].cards).toMatchObject({ missedDraw: 1, drawn: 2 });
   });
 
   it("批量清偿出售同款珍宝，事件只移出实际变卖的实例", () => {
@@ -1264,7 +1291,7 @@ describe("折叠投影器 · 城池族", () => {
     giveJinnang(e, 0, ["布防"]);
     giveJinnang(e, 1, ["投石", "投石"]);
     giveJinnang(e, 2, ["冲车"]);
-    setJinnangPiles(e, ["识破诡计", "半路杀出"], []);
+    setJinnangPiles(e, ["识破诡计", "略胜一筹", "半路杀出", "半路杀出"], []);
     placePlayer(e, 2, attacker.index);
     const replica = seatReplicaForTest(e, 2);
     const submit = (command: GameCommand) => submitAndFold(e, replica, 2, command);

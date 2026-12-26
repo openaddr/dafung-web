@@ -15,7 +15,6 @@ import {
   type ArrivalContext,
   type MarchArrival,
   type MarchBonus,
-  type MarchCityDraw,
   type MarchReadout,
   type MarchTrail,
 } from "@app/fx/presentation";
@@ -69,17 +68,9 @@ export function marchBonusText(bonuses: readonly MarchBonus[]): string {
     .join(" ");
 }
 
-function passedDrawText(draws: readonly MarchCityDraw[]): string | null {
-  if (draws.length === 0) return null;
-  if (draws.length === 1) return `${draws[0].cityName} · 锦囊 +${draws[0].count}`;
-  return `锦囊 ${draws.map(({ cityName, count }) => `${cityName}+${count}`).join(" · ")}`;
-}
-
-/** 行军状态和历史摘要共用逐城记录，落地摸牌或补给不覆盖路上的来源。 */
+/** 行军状态和历史摘要共用落点、拦停和实际补给。 */
 export function marchReceiptText(
   arrival: MarchReceipt,
-  draws: readonly MarchCityDraw[],
-  cards: number,
   supply?: string,
   receipt?: BroadcastMarch | null,
 ): string | null {
@@ -90,9 +81,6 @@ export function marchReceiptText(
   if (totalSteps !== null && totalSteps > walked) gains.push(`余 ${totalSteps - walked} 步作废`);
   if (receipt?.capitalRecovery !== undefined)
     gains.push(`防御 +${receipt.capitalRecovery} · 伤害榜已清空`);
-  const passed = passedDrawText(draws);
-  if (passed) gains.push(passed);
-  if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
   if (receipt?.maxed) gains.push("己方城池已满级");
   if (supply !== undefined) gains.push(supply);
   if (receipt?.rollIncome) gains.push(receipt.rollIncome);
@@ -172,10 +160,8 @@ function MarchStatus({
       : null;
   const detail =
     stage === "arrived"
-      ? marchReceiptText(readout, readout.passedDraws, readout.cards, supply, receipt)
-      : [waiting, passedDrawText(readout.passedDraws), receipt?.rollIncome]
-          .filter(Boolean)
-          .join(" · ") || null;
+      ? marchReceiptText(readout, supply, receipt)
+      : [waiting, receipt?.rollIncome].filter(Boolean).join(" · ") || null;
   const refusal = stage === "arrived" && refusedBy ? `城主${refusedBy}不交易` : null;
   return (
     <BroadcastStatus
@@ -244,7 +230,6 @@ export function MarchPanel({ snapshot, board, receipt, refusedBy }: MarchPanelPr
           origin: atInspection.position,
           guohao: atInspection.guohao,
           colorIndex: atInspection.colorIndex,
-          passedDraws: [],
           stage: "inspection",
           cityName: board.at(inspection.tileIndex).name,
         }}

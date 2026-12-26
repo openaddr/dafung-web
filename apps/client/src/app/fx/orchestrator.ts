@@ -9,7 +9,14 @@ import { settlementSignal } from "./settlement-reading";
 import { useFxStore } from "./fxStore";
 import { directLevy } from "./public-cards";
 import { abandonMarch } from "./useMarch";
-import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "./timings";
+import {
+  cardImpactMs,
+  CITY_STRIKE,
+  FX,
+  getCatchupScale,
+  holdReadout,
+  PUBLIC_CARDS,
+} from "./timings";
 import type {
   CapitalSupply,
   CashArrivalCue,
@@ -160,10 +167,6 @@ export async function present(
   const ahead = (i: number, matches: (event: PresentationEvent) => boolean) =>
     events.some((next, index) => index > i && matches(next)) || queuedAfter?.(matches) === true;
   const opensWindow = (event: PresentationEvent) => event.kind === "reactionOpened";
-  // 同段行军只提示首次实际摸牌，后续批开窗则撤回旧提示。
-  const playMarchDraw = () => {
-    if (!queuedAfter?.(opensWindow)) sink.playSound("jinnangDraw");
-  };
   const cardsAhead = (i: number) => {
     if (!queueSignal.aborted) return false;
     const { publicCards } = useFxStore.getState();
@@ -243,8 +246,15 @@ export async function present(
       if (!canPlay()) break;
     }
     if (ev.progress) {
-      const current = useFxStore.getState().progress;
-      if (!current || ev.progress.seq > current.seq) useFxStore.setState({ progress: ev.progress });
+      // 入队会先定位首个公开行动。席位读数等播放器真的走到这一拍才揭晓。
+      const { progress, pendingSeatChanges } = useFxStore.getState();
+      const { seq } = ev.progress;
+      const reveal = pendingSeatChanges.length > 0 && pendingSeatChanges[0].seq <= seq;
+      if (!progress || seq > progress.seq || (seq === progress.seq && reveal))
+        useFxStore.setState({
+          progress: ev.progress,
+          ...(reveal && { pendingSeatChanges: pendingSeatChanges.filter((row) => row.seq > seq) }),
+        });
     }
     if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
     // 本回合火烧的逐城读数随行军留到落位。下一次出牌或另一回合掷骰照常收回。
@@ -444,12 +454,7 @@ export async function present(
       case "tokenMoved": {
         // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
         let readout = ev.march;
-        if (readout && alignedMarchTurns?.has(readout.turn)) {
-          // 减动时棋子已落位，不再经过离城回调。
-          if (prefersReducedMotion() && ev.keyframes.some(({ cityDraw }) => cityDraw?.audible))
-            playMarchDraw();
-          break;
-        }
+        if (readout && alignedMarchTurns?.has(readout.turn)) break;
         if (readout !== undefined) sink.setMarchReadout(readout);
         await sink.marchToken(ev.playerId, ev.keyframes, {
           start(timeline) {
@@ -457,21 +462,9 @@ export async function present(
             readout = { ...readout, timeline };
             sink.setMarchReadout(readout);
           },
-          depart({ cityDraw, from }) {
-            if (cityDraw === undefined || !canPlay()) return;
-            const { audible, ...draw } = cityDraw;
-            if (audible) playMarchDraw();
-            if (readout === undefined) return;
-            readout = {
-              ...readout,
-              passedDraws: [...readout.passedDraws, draw],
-              departureDraw: { at: from, count: draw.count },
-            };
-            sink.setMarchReadout(readout);
-          },
           arrive() {
             if (readout === undefined || !canPlay()) return;
-            readout = { ...readout, departureDraw: undefined, walked: readout.walked + 1 };
+            readout = { ...readout, walked: readout.walked + 1 };
             sink.setMarchReadout(readout);
           },
         });
@@ -493,16 +486,6 @@ export async function present(
         )
           break;
         if (!aligned) sink.setMarchReadout(readout);
-        // 减动直接提示实际摸牌，查阅对齐不补响。同批决胜仍可立即应答。
-        if (
-          readout.stage === "arrived" &&
-          readout.audibleDraw &&
-          (!aligned || prefersReducedMotion()) &&
-          (forVictory ||
-            readout.turn === supplyBeforeDuel ||
-            !events.slice(i + 1).some(opensWindow))
-        )
-          playMarchDraw();
         break;
       }
       case "publicCards": {
@@ -714,6 +697,27 @@ export async function present(
         // 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币，锣声和撒币声贴拍),await 到收口。
         await sink.bankruptCeremony(ev);
         break;
+      case "drawStatus":
+        // 施加和跳过已经随本次公开进度交给席位条。
+        break;
+      case "handDraw": {
+        if (forVictory) break;
+        if (!prefersReducedMotion()) sink.showHandDraw(ev);
+        // 新窗可能已随本批或后续批到达，保留新窗的应答提示音。
+        if (ev.self && !ahead(i, opensWindow)) sink.playSound("jinnangDraw");
+        // 同批或已排队的下一拍会直接扣掉刚摸到的张数时，先让旁观席看完这次放大。
+        if (ev.self || getCatchupScale() > 1) break;
+        const [next] = useFxStore.getState().pendingSeatChanges;
+        if (
+          next?.seat === ev.seat &&
+          next.hand?.change.kind === "spend" &&
+          !ahead(i, (cue) => !!cue.progress && cue.progress.seq < next.seq)
+        ) {
+          const beat = holdReadout(FX.handDrawMs, queueSignal);
+          if (beat) await beat;
+        }
+        break;
+      }
       case "sound":
         // 查过的终判可能仍排在前一张牌后面，到它时只交接静态牌面。
         if (
@@ -721,8 +725,6 @@ export async function present(
           useFxStore.getState().publicCards?.reading?.signal.aborted
         )
           break;
-        // 摸牌尚未播出时，响应窗可能已随本批或后续批到达。窗后的新摸牌照常提示。
-        if (ev.event === "jinnangDraw" && ahead(i, opensWindow)) break;
         sink.playSound(ev.event);
         break;
       case "reactionOpened":

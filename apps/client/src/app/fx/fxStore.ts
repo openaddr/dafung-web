@@ -2,18 +2,11 @@
 // 表现事件保留提取时的城格与偏移，屏幕投影随沙盘城心变化。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { HandDraws } from "./hand-draw";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
-import {
-  cardImpactMs,
-  CITY_STRIKE,
-  FX,
-  getCatchupScale,
-  MARCH,
-  nextFrame,
-  PUBLIC_CARDS,
-} from "./timings";
+import { cardImpactMs, CITY_STRIKE, FX, getCatchupScale, nextFrame, PUBLIC_CARDS } from "./timings";
 import type {
   ActionProgress,
   BankruptcyExitEvent,
@@ -169,6 +162,7 @@ function spawnTimed<K extends keyof TimedFx>(
 interface FxState extends TimedQueues {
   progress: ActionProgress | null;
   pendingSeatChanges: readonly SeatChange[];
+  handDraws: HandDraws;
   /** 首批建都等可见棋盘翻签。其余各席沿用同一表现队列。 */
   capitals: {
     pending: readonly CapitalFounding[];
@@ -180,7 +174,6 @@ interface FxState extends TimedQueues {
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   resetCashBaseline(): void;
-  handDraw: { id: number; durationMs: number } | null;
   cueHandDraw(play: () => void, coinPlayed: () => boolean): void;
   cancelHandDraw(): void;
   strike: StrikePlayback;
@@ -346,6 +339,7 @@ function emptyFx() {
   return {
     progress: null,
     pendingSeatChanges: [],
+    handDraws: new HandDraws(),
     cashBaselineId: 0,
     coinRains: [],
     seals: [],
@@ -362,7 +356,6 @@ function emptyFx() {
     marchReadout: null,
     marchArrival: null,
     pendingSupplies: [],
-    handDraw: null,
     levelChanges: new Map<number, number>(),
     burningPulses: new Map(),
     ownFlashes: [],
@@ -397,15 +390,10 @@ export const useFxStore = create<FxState>()(
       const reveal = () => {
         if (generation !== handDrawGeneration) return;
         if (!coinPlayed()) return play();
-        const draw = { id: nextId++, durationMs: MARCH.drawMs };
-        set({ handDraw: draw });
-        // 牌数亮到最强时响纸声，控制器和手牌触区不等待。
+        // 同拍已有铜钱声时错开纸声，控制器和手牌触区不等待。
         expireAfter(() => {
           if (generation === handDrawGeneration) play();
-        }, draw.durationMs / 2);
-        expireAfter(() => {
-          if (get().handDraw === draw) set({ handDraw: null });
-        }, draw.durationMs);
+        }, FX.drawAfterCoinMs);
       };
       // 末笔守城收入已入队时，在本拍末核对铜钱声。回都补给仍待飞抵时，守城归账还在下一拍。
       const { strike, pendingSupplies } = get();
@@ -424,7 +412,6 @@ export const useFxStore = create<FxState>()(
 
     cancelHandDraw() {
       handDrawGeneration++;
-      if (get().handDraw !== null) set({ handDraw: null });
     },
 
     showStrike(frame) {
@@ -483,7 +470,10 @@ export const useFxStore = create<FxState>()(
       const { strike, strikeAbort, pendingPublicCards, publicCards } = get();
       const clear = mode === "clear";
       const snap = typeof mode === "object";
-      if (clear || snap || mode === "reduce") get().cancelHandDraw();
+      if (clear || snap || mode === "reduce") {
+        get().cancelHandDraw();
+        get().handDraws.clear();
+      }
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
       const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
       const trading = strike.pending.some(

@@ -49,7 +49,8 @@ const downlinkTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0)
 const stateFrameTypes = (messages: readonly ServerMsg[]) =>
   messages.filter(({ type }) => type !== "gameLog").map(({ type }) => type);
 
-const levyOpening = { seed: 2068, mapId: "guanzhong", guohao: "魏" };
+// 电脑先手打出横征暴敛。本席用第一张起手牌识破，下一回合摸到的两张牌均非识破。
+const levyOpening = { seed: 37_733, mapId: "guanzhong", guohao: "魏" };
 type LevySeat = Pick<HeadlessPlayer, "view" | "act">;
 
 function chooseFirstCapital(player: LevySeat): number {
@@ -92,7 +93,34 @@ function answerLevy(player: LevySeat) {
   return { ...levySeatState(view), decisionOptions };
 }
 
+/** 两个单机用例都走真实归档队列，销毁控制器后等本局写完再还原宿主。 */
+function prepareLocalGame() {
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  const indexedDb = new IDBFactory();
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
+  return async (controller: LocalController | undefined) => {
+    const gameId = controller?.seatSnapshot?.gameId;
+    try {
+      controller?.destroy();
+      useGameStore.getState().reset();
+      if (gameId !== undefined) await waitForGameArchive(gameId);
+    } finally {
+      if (previousIndexedDb) Object.defineProperty(globalThis, "indexedDB", previousIndexedDb);
+      else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+    for (const { name } of await indexedDb.databases()) {
+      if (name === undefined) throw new Error("测试归档库无名称");
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDb.deleteDatabase(name);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    }
+  };
+}
+
 async function localLevy() {
+  const closeGame = prepareLocalGame();
   const initialSeats: number[] = [];
   const unsubscribe = useGameStore.subscribe((state, previous) => {
     if (state.snapshot !== previous.snapshot && state.snapshot) initialSeats.push(state.viewSeat);
@@ -133,8 +161,7 @@ async function localLevy() {
     await downlinkTurn();
     return { capital, opened, settled: levySeatState(player.view) };
   } finally {
-    controller.destroy();
-    useGameStore.getState().reset();
+    await closeGame(controller);
   }
 }
 
@@ -347,15 +374,15 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
     );
   try {
     await submit();
-    expect(candidates()).toEqual([0, 1, 2, 3]);
+    expect(candidates()).toEqual([1, 2, 3]);
     await submit({ cancel: true });
     expect(replica().snapshot.pendingJinnang).toBeNull();
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
     expect(replica().snapshot.players[0].jinnangHand).toEqual(["兵粮寸断"]);
     await submit();
-    for (const targets of [[], [1, 1], [99]]) {
+    for (const targets of [[], [0], [1, 1], [99]]) {
       await submit({ targets }, false);
-      expect(candidates()).toEqual([0, 1, 2, 3]);
+      expect(candidates()).toEqual([1, 2, 3]);
     }
     expect(replica().snapshot.players[0].jinnangHand).toEqual(["兵粮寸断"]);
     expect(replica().snapshot.turnPhase).toBe("AwaitingJinnang");
@@ -375,37 +402,22 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
 
 it("单机投石攻陷都城后保留城况和银两，并进入下一处购地抉择", async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  const indexedDb = new IDBFactory();
+  const closeGame = prepareLocalGame();
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: { getItem: (key: string) => (key === E2E_DEBUG_BRIDGE_KEY ? "1" : null) },
   });
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   const clock = createClock();
   const previousSnapPin = isSnapPinned();
   let controller: LocalController | undefined;
 
   async function restoreTestEnvironment() {
-    const gameId = controller?.seatSnapshot?.gameId;
     try {
-      controller?.destroy();
-      useGameStore.getState().reset();
-      if (gameId !== undefined) await waitForGameArchive(gameId);
+      await closeGame(controller);
     } finally {
       setSnapPin(previousSnapPin);
       if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
       else Reflect.deleteProperty(globalThis, "localStorage");
-      if (previousIndexedDb) Object.defineProperty(globalThis, "indexedDB", previousIndexedDb);
-      else Reflect.deleteProperty(globalThis, "indexedDB");
-    }
-    for (const { name } of await indexedDb.databases()) {
-      if (name === undefined) throw new Error("测试归档库无名称");
-      await new Promise<void>((resolve, reject) => {
-        const request = indexedDb.deleteDatabase(name);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
     }
   }
 

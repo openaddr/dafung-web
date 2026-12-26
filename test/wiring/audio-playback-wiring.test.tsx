@@ -20,7 +20,7 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
 
-const draw = { kind: "sound", event: "jinnangDraw" } as const;
+const draw = { kind: "handDraw", seat: 0, count: 2, self: true } as const;
 const income = () => ({
   kind: "cityIncome" as const,
   turn: 2,
@@ -68,7 +68,7 @@ it("轮末归账不等摸牌，纸声随本席入手落定，单独摸牌仍在�
   await clock.settle();
   expect(heard.at(-1)).toEqual(["jinnangDraw", 475]);
 
-  // 上一批先到己城摸牌，下一批的末笔守城收益已入队，仍在本拍交接。
+  // 摸牌演出先出队、末笔守城收益已入队时，仍在本拍交接。
   await clock.advance(300);
   const payment = income();
   useFxStore.setState({ strike: { pending: [payment], frame: null } });
@@ -81,24 +81,20 @@ it("轮末归账不等摸牌，纸声随本席入手落定，单独摸牌仍在�
   ]);
 });
 
-it.each(["新响应窗", "吸附", "减少动态效果"])(
-  "%s 立即撤下待落的纸声和牌数高光",
-  async (boundary) => {
-    using audio = listenForDraw();
-    const { sink, clock, heard } = audio;
-    await present([income(), draw], sink);
-    await clock.advance(80);
-    if (boundary === "新响应窗") await present([{ kind: "reactionOpened" }], sink);
-    else if (boundary === "减少动态效果") useFxStore.getState().alignStrikes("reduce");
-    else {
-      sink.discardCashFlights();
-      getAudio().stop("presentation", "fade");
-    }
-    expect(useFxStore.getState().handDraw).toBeNull();
-    await clock.advance(120);
-    expect(heard).toEqual([["coin", 0]]);
-  },
-);
+it.each(["新响应窗", "吸附", "减少动态效果"])("%s 立即撤下待落的纸声", async (boundary) => {
+  using audio = listenForDraw();
+  const { sink, clock, heard } = audio;
+  await present([income(), draw], sink);
+  await clock.advance(80);
+  if (boundary === "新响应窗") await present([{ kind: "reactionOpened" }], sink);
+  else if (boundary === "减少动态效果") useFxStore.getState().alignStrikes("reduce");
+  else {
+    sink.discardCashFlights();
+    getAudio().stop("presentation", "fade");
+  }
+  await clock.advance(120);
+  expect(heard).toEqual([["coin", 0]]);
+});
 
 it("重叠开播和自然结束按实例配对，试听不入诊断", async () => {
   const played: HTMLMediaElement[] = [];

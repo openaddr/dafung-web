@@ -235,7 +235,7 @@ export const EVENT_TIERS = {
   jinnangDrawn: {
     fold: "must-fold",
     fx: "presented",
-    why: "更新手牌和牌库张数，手牌内容按座位裁剪。行军显示额外摸牌，本席保留摸牌声",
+    why: "更新锦囊手牌和牌库张数，牌面按座位裁剪。本席飞入新牌并响一次纸声，其他席只提示张数",
   },
   jinnangReshuffled: {
     fold: "must-fold",
@@ -295,8 +295,8 @@ export const EVENT_TIERS = {
   },
   jinnangInflicted: {
     fold: "must-fold",
-    fx: "silent",
-    why: "为兵粮寸断的目标登记跳过下次摸牌，播报列出中招的玩家",
+    fx: "presented",
+    why: "为兵粮寸断的目标登记跳过下次摸牌，席位标记随生效播报揭晓",
   },
   peekApplied: {
     fold: "declarative",
@@ -305,8 +305,8 @@ export const EVENT_TIERS = {
   },
   turnDrawSkipped: {
     fold: "must-fold",
-    fx: "silent",
-    why: "清除兵粮寸断的待消费状态，播报提示跳过摸牌",
+    fx: "presented",
+    why: "清除兵粮寸断的待消费状态，跳过摸牌的播报与席位标记一同更新",
   },
   // ── 破产族 ──
   assetLiquidated: {

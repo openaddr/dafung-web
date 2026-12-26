@@ -183,13 +183,8 @@ export function formatBroadcastNotice(
       return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
     case "jinnangDrawn": {
       const seat = actor();
-      const cityPrefix = event.reason === "turnStart" ? "" : `${board.at(event.tileIndex).name} · `;
       return {
-        ...notice(
-          `${cityPrefix}摸锦囊`,
-          seat,
-          `${cityPrefix}${name(seat)} 摸 ${event.count} 张锦囊`,
-        ),
+        ...notice("摸锦囊", seat, `${name(seat)} 摸 ${event.count} 张锦囊`),
         figure: { kind: "cards", count: event.count },
       };
     }

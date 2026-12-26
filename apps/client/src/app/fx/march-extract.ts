@@ -7,12 +7,11 @@ import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState, SeatReaction } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import { tokenAnchorOf } from "./city-strike";
-import { lastMarchRoad, sameMarchArrival } from "./presentation";
+import { lastMarchRoad } from "./presentation";
 import type {
   CapitalSupply,
   MarchArrival,
   MarchBonus,
-  MarchCityDraw,
   MarchInspection,
   MarchMoving,
   MarchRoll,
@@ -23,10 +22,7 @@ import type {
 
 interface ExtractedMarch extends MarchRoll {
   from: number;
-  passedDraws: readonly MarchCityDraw[];
 }
-
-type MarchDrawCue = NonNullable<MarchSegmentFrames["cityDraw"]>;
 
 export interface MarchCursors {
   marchRoll: ExtractedMarch | null;
@@ -61,7 +57,6 @@ function bakeMarchKeyframes(
   walked: number,
   start: MarchStart,
   slot: BoardPos,
-  draws: readonly MarchDrawCue[],
 ): MarchSegmentFrames[] {
   const segments: MarchSegmentFrames[] = [];
   let prev = start.tileIndex;
@@ -72,12 +67,10 @@ function bakeMarchKeyframes(
     const b = board.positionOf(tile);
     const dx = b.x - a.x + (isLast ? slot.x : 0) - (index === walked ? start.offset.x : 0);
     const dy = b.y - a.y + (isLast ? slot.y : 0) - (index === walked ? start.offset.y : 0);
-    const cityDraw = draws.find(({ tileIndex }) => tileIndex === prev);
     segments.push({
       from: prev,
       distance: Math.hypot(dx, dy),
       to: isLast ? { tileIndex: tile, offset: slot } : { tileIndex: tile },
-      ...(cityDraw === undefined ? {} : { cityDraw }),
     });
     prev = tile;
   }
@@ -93,9 +86,6 @@ export function createMarchExtractor(
   prePositions: ReadonlyArray<number | null> | undefined,
   previousInspection: MarchInspection | null,
 ) {
-  const passedCityDraws: MarchDrawCue[] = [];
-  const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
-  let arrivalDrawCovered = false;
   let arrivalReport: MarchArrival | null = null;
   const pre = (seat: number): number | null => prePositions?.[seat] ?? null;
   if (previousInspection !== null) {
@@ -104,7 +94,7 @@ export function createMarchExtractor(
     if (from === null) throw new Error("拦检摘要缺少本次行军起点");
     cursors.marchInspection = { seat, turn, tileIndex };
     if (cursors.marchRoll?.seat !== seat || cursors.marchRoll.turn !== turn) {
-      cursors.marchRoll = { seat, turn, die, totalSteps, from, passedDraws: [] };
+      cursors.marchRoll = { seat, turn, die, totalSteps, from };
     }
   }
   const tokens = state.players.map(({ id, position, isBankrupt }, seat) => ({
@@ -148,7 +138,6 @@ export function createMarchExtractor(
     seat: number,
     { tileIndex, path }: { tileIndex: number; path: MovePath },
     roll: ExtractedMarch | null,
-    arrivalCards = 0,
   ) => {
     const { from, traversed, landIndex } = path;
     if (landIndex !== tileIndex)
@@ -161,14 +150,10 @@ export function createMarchExtractor(
       if (walked === 0) throw new Error(`行军挂起点 #${start.tileIndex} 不在重算路径上`);
     }
     tokens[seat].position = tileIndex;
-    const cues = passedCityDraws.splice(0);
-    arrivalDrawCovered = cues.some(({ audible }) => audible);
-    const moves = start !== null && walked < traversed.length;
-    if (moves) {
-      start.pendingDraws = cues.reduce((sum, draw) => sum + draw.count, arrivalCards);
+    if (start !== null && walked < traversed.length) {
       if (roll) start.turn = roll.turn;
       const slot = tokenSlotOffset(tokens, tokens[seat]);
-      const keyframes = bakeMarchKeyframes(board, traversed, walked, start, slot, cues);
+      const keyframes = bakeMarchKeyframes(board, traversed, walked, start, slot);
       if (walked === 0 && roll?.bonuses?.some(({ kind }) => kind === "jinnang"))
         keyframes[0].marchOrder = true;
       output.push({
@@ -179,14 +164,6 @@ export function createMarchExtractor(
         ...(roll && { march: moving(roll, traversed.slice(0, walked)) }),
       });
     }
-    // 移动时在离城拍揭示摸牌。暂停和到达读数包含已结算的全段结果，也供吸附或无余段时读取。
-    if (roll && cues.length > 0) {
-      roll.passedDraws = [
-        ...roll.passedDraws,
-        ...cues.map(({ audible: _audible, ...draw }) => draw),
-      ];
-    }
-    if (!moves && arrivalDrawCovered) output.push(drawSound);
   };
 
   function rollDice(ev: Extract<GameEvent, { kind: "diceRolled" }>) {
@@ -201,7 +178,6 @@ export function createMarchExtractor(
       totalSteps: ev.totalSteps,
       ...(bonuses.length > 0 && { bonuses }),
       from: tokens[seat].position,
-      passedDraws: [],
     };
     cursors.marchRoll = roll;
     output.push({ kind: "diceRolled", die: ev.die, march: moving(roll, []) });
@@ -212,7 +188,7 @@ export function createMarchExtractor(
     }
   }
 
-  function arrive(ev: ArrivalEvent, i: number) {
+  function arrive(ev: ArrivalEvent) {
     const seat = eventSeat(state.players, ev);
     const { arrival, interception } = marchLanding(state, ev);
     if (interception !== undefined) {
@@ -225,19 +201,7 @@ export function createMarchExtractor(
     }
     const ownCapital = arrival.capitalHalt || ev.tileIndex === ev.path.capitalIndex;
     const roll = rollFor(seat, ev.turn);
-    let cards = 0;
-    for (let j = i + 1; j < events.length; j++) {
-      const result = events[j];
-      if (result.turn !== ev.turn || result.kind === "turnEnded") break;
-      if (
-        result.seat === seat &&
-        result.kind === "jinnangDrawn" &&
-        result.reason === "cityArrived" &&
-        result.tileIndex === ev.tileIndex
-      )
-        cards += result.count;
-    }
-    moveToken(seat, ev, roll, cards);
+    moveToken(seat, ev, roll);
     if (roll !== null) {
       arrivalReport = {
         ...marchActor(roll),
@@ -248,7 +212,6 @@ export function createMarchExtractor(
           cursors.marchInspection?.turn === ev.turn &&
           cursors.marchInspection.seat === seat && { resumed: true }),
         ownCapital,
-        cards,
       };
       output.push({ kind: "marchReadout", readout: arrivalReport });
     }
@@ -275,30 +238,6 @@ export function createMarchExtractor(
           cityName: board.at(tileIndex).name,
         },
       });
-  }
-
-  function draw(ev: Extract<GameEvent, { kind: "jinnangDrawn" }>, selfSeat: number | null) {
-    const seat = eventSeat(state.players, ev);
-    const ownDraw = seat === selfSeat;
-    if (ev.reason === "turnStart") {
-      if (ownDraw) output.push(drawSound);
-    } else if (ev.reason === "cityPassed") {
-      passedCityDraws.push({
-        tileIndex: ev.tileIndex,
-        cityName: board.at(ev.tileIndex).name,
-        count: ev.count,
-        audible: ownDraw && !passedCityDraws.some(({ audible }) => audible),
-      });
-    } else if (ownDraw && !arrivalDrawCovered) {
-      // 驻跸时随落位发声。其他己城或未收到本次行军读数时直接响摸牌声。
-      if (
-        arrivalReport?.ownCapital &&
-        arrivalReport.cards > 0 &&
-        sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex })
-      )
-        arrivalReport.audibleDraw = true;
-      else output.push(drawSound);
-    }
   }
 
   function announce(ev: Extract<GameEvent, { kind: "jinnangAnnounced" }>) {
@@ -334,16 +273,12 @@ export function createMarchExtractor(
     rollDice,
     arrive,
     inspect,
-    draw,
     announce,
     collectSkillBonus,
     startTurn() {
       cursors.marchBonuses = null;
       cursors.marchInspection = null;
       cursors.marchRoll = null;
-    },
-    finish() {
-      if (passedCityDraws.some(({ audible }) => audible)) output.push(drawSound);
     },
   };
 }

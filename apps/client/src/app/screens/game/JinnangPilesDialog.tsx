@@ -4,7 +4,6 @@ import { Button } from "@base-ui/react/button";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { JinnangDetailSheet } from "./HandRack";
@@ -26,7 +25,6 @@ export function JinnangPilesDialog({
     null,
   );
   const card = reading === "expired" ? null : reading;
-  const pending = usePendingMarchDraws();
   if (card !== null && discard[card.index] !== card.cardId) setReading("expired");
   const empty = setup ? "全员定都后发牌" : "弃牌堆暂无锦囊";
   return (
@@ -40,7 +38,7 @@ export function JinnangPilesDialog({
           <DialogTitle className="settings-panel-title">牌库与弃牌</DialogTitle>
           {!setup && (
             <span className="settings-summary">
-              牌库余 {deckCount + pending} 张 · 弃牌 {discard.length} 张
+              牌库余 {deckCount} 张 · 弃牌 {discard.length} 张
             </span>
           )}
         </header>

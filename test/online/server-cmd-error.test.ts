@@ -340,7 +340,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
   });
 
   it("兵粮寸断私有步骤不外发，公开出牌在丢回执重启后只结算一次", async () => {
-    const created = await post("/room/new", { seats: 3, seed: 1488 });
+    // 2 号席先手，第一张牌是兵粮寸断，0 号席持识破诡计。
+    const created = await post("/room/new", { seats: 3, seed: 1043 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const tokens = [created.seatToken as string];
@@ -474,7 +475,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
           detail: expect.stringContaining("reactionWindow kind=jinnang card=兵粮寸断"),
         }),
       ]);
-      expect(opened.players[2].jinnangHandCount).toBe(1);
+      expect(opened.players[2].jinnangHandCount).toBe(3);
       if (opened.decisionPoint === null) throw new Error("缺少手答决策点");
       resumed.sendRaw(
         submissionMsg({
@@ -506,6 +507,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       proxy.setDropEveryN("toClient", null);
       const recoveredActor = await connect(2);
       const afterRestart = await recoveredActor.waitSnapshot(null, "重启后的原座摘要", 2000);
+      expect(afterRestart.players[0].skipNextDraw).toBe(true);
       expect(afterRestart.players[2].jinnangHand).toEqual(remainingHand);
       expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "兵粮寸断")).toHaveLength(1);
       recoveredActor.sendRaw(finalPlay);
@@ -527,7 +529,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("联机日志从校准锚连续下行，重连归座后继续交付至解散", async () => {
     // 客席首动，持横征暴敛并有后续可用选项，结束出牌后落在无主城。
-    const created = await post("/room/new", { seats: 2, seed: 87 });
+    const created = await post("/room/new", { seats: 2, seed: 3079 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostToken = created.seatToken as string;
@@ -598,7 +600,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const played = (s: SnapshotMsg) => s.jinnangDiscard.includes("横征暴敛");
       const guestAfter = await guest.waitSnapshot(played, "新出牌选项", 2000);
       anchor = await host.waitSnapshot(played, "出牌校准", 2000);
-      expect(guestAfter.players[1].jinnangHand).toEqual(["窃玉偷香"]);
+      expect(guestAfter.players[1].jinnangHand).toEqual(["窃玉偷香", "布防", "火烧连营"]);
       await submit("结束出牌", guestAfter.decisionPoint, { type: "useJinnang", cardId: null });
       const passed = await guest.waitFor(
         (m) =>

@@ -28,6 +28,7 @@ import type { ArrivalContext } from "@app/fx/presentation";
 import { diagnosticControl, useMatchDiagnostics } from "./match-diagnostics";
 import { HandRack, JinnangDetailSheet } from "./HandRack";
 import { useJinnangRack } from "./jinnang-rack";
+import { useHandDraws } from "./use-hand-draws";
 import { useResourcePages } from "./resource-pages";
 import { useRackInspection } from "./hand-rack-inspection";
 import { useReactionResponse } from "./reaction-response";
@@ -150,7 +151,7 @@ function GameScreenLive({
   const connDown = useConnDown();
   const { board } = map;
   const seats = useMatchSeats(seatView, map);
-  const { capitalBoard, seatBoard, tokenBoard, selfPlayer, hand, visibleHand, warlords } = seats;
+  const { capitalBoard, seatBoard, tokenBoard, selfPlayer, hand, warlords } = seats;
   const liveWindow = snapshot.pendingReaction?.view;
   const { victoryPrelude, duelPrelude, winnerPending, gameOver } = useVictoryPrelude(snapshot);
   // 终局已交付，查看统计和再战都在本机完成，无需等待房间重新连通。
@@ -189,7 +190,6 @@ function GameScreenLive({
   const { answer, rackInspection, inspectRack, closeRackInspection } = useRackInspection(
     seatView,
     hand,
-    visibleHand,
     jinnang?.hand,
     act,
   );
@@ -401,6 +401,7 @@ function GameScreenLive({
   const { cardDialogMotion, announcedTargets, marching, exploration } = publicCards;
   const strikeFrame = seats.playback.frame;
   const showResources = opening === null && !gameOver;
+  const handEntry = useHandDraws(selfSeat, panelContent, showResources);
   const showHandRack = showResources && resourceTab === "jinnang";
   const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
   // 取消目标后的手牌还焦排在演出对齐之后。
@@ -749,9 +750,10 @@ function GameScreenLive({
             showResources && (
               <div hidden={resourcePanelsHidden || peeking}>
                 <PileButtons
+                  handEntry={handEntry}
                   inert={peeking || quickLook !== null}
                   player={warlords[selfSeat]}
-                  handCount={visibleHand.length}
+                  handCount={hand.length}
                   handReady={pages.handReady}
                   skillReady={jinnang?.skillReady === true}
                 />
@@ -893,7 +895,7 @@ function GameScreenLive({
                     {...rack}
                     suspended={handSuspended}
                     key={`${selfSeat}:${selfPlayer.id}`}
-                    hand={visibleHand}
+                    hand={hand}
                     detailKey={rackInspection?.key ?? null}
                     skillSwapUnavailable={snapshot.skillSwapUnavailable}
                     onInspect={inspectRack}

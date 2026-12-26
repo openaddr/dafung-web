@@ -33,14 +33,6 @@ export interface MarchSegmentFrames {
   distance: number;
   /** 已打出急行令，只有当次行军真正起步的第一格带流光。 */
   marchOrder?: true;
-  /** 本段从己城继续前进时，该城实际摸到的牌。 */
-  cityDraw?: MarchCityDraw & { audible: boolean };
-}
-
-export interface MarchCityDraw {
-  tileIndex: number;
-  cityName: string;
-  count: number;
 }
 
 export type MarchBonus =
@@ -83,7 +75,6 @@ type MarchActor = MarchRoll & {
   guohao: string;
   colorIndex: number;
   walked: number;
-  passedDraws: readonly MarchCityDraw[];
 };
 
 export type MarchMoving = MarchActor & {
@@ -92,7 +83,6 @@ export type MarchMoving = MarchActor & {
   approach: readonly number[];
   /** 只有在途读数跟随棋子的本次播放。暂停、静态对齐和恢复均不沿用。 */
   timeline?: MarchTimeline;
-  departureDraw?: { at: number; count: number };
 };
 
 export type MarchArrival = MarchActor & {
@@ -104,12 +94,9 @@ export type MarchArrival = MarchActor & {
   /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
   resumed?: true;
   capitalHalt: boolean;
-  cards: number;
-  /** 本席实际摸到，且这段行军经过己城时尚未响过。 */
-  audibleDraw?: true;
   ownCapital: boolean;
   supply?: CapitalSupply;
-  /** 已追平或主动查阅，保留轮廓，不再起旗、摸牌。 */
+  /** 已追平或主动查阅，保留轮廓，不再起旗。 */
   aligned?: boolean;
 };
 
@@ -137,13 +124,12 @@ export type MarchReadout =
   | MarchArrival;
 
 export interface MarchTimeline {
-  /** 只含本段已确认的城格、相对行军首帧的到格时间和离城实发张数。续行从拦检城开始。 */
-  stops: readonly { at: number; tileIndex: number; draw?: number }[];
+  /** 只含本段已确认的城格、相对行军首帧的到格时间。续行从拦检城开始。 */
+  stops: readonly { at: number; tileIndex: number }[];
 }
 
 export interface MarchCues {
   start(timeline: MarchTimeline): void;
-  depart(segment: MarchSegmentFrames): void;
   arrive(segmentIndex: number): void;
 }
 
@@ -151,8 +137,6 @@ export interface MarchCues {
 export interface MarchStart {
   tileIndex: number;
   offset: BoardPos;
-  /** 当前行军段已发到副本、尚未在相应城池亮出的张数。 */
-  pendingDraws?: number;
   /** 拦检余段与启程段沿用同一实际回合的行军读数。 */
   turn?: number;
 }
@@ -294,12 +278,27 @@ export interface ActionProgress {
   readonly marching: boolean;
 }
 
-/** 经过己城的摸牌由行军会话负责，这里只记录行动间的公开增减。 */
+/** 本席按实扣牌位跟踪新牌，旁观席只接收实际张数。 */
+export interface HandDrawEvent {
+  readonly kind: "handDraw";
+  readonly seat: number;
+  readonly count: number;
+  readonly self: boolean;
+}
+
+/** 席位锦囊手牌、现金和购地按公开行动进度揭晓。 */
 export interface SeatChange {
   readonly seq: number;
   readonly seat: number;
-  readonly hand: number;
   readonly cash: number;
+  readonly hand?: {
+    count: number;
+    skipNextDraw: boolean;
+    change:
+      | HandDrawEvent
+      | { kind: "spend"; handIndex?: number }
+      | { kind: "clear" | "drawStatus" };
+  };
   readonly purchase?: CityPurchase;
 }
 
@@ -331,6 +330,8 @@ export type PresentationEvent = PresentationCue & {
 };
 type PresentationCue =
   | { kind: "roundOpened" }
+  | HandDrawEvent
+  | { kind: "drawStatus"; seat: number; skipNextDraw: boolean }
   | CapitalFounding
   | CityIncome
   | StrikeResult
@@ -444,6 +445,7 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
 export interface FxSink {
   /** 播放独立音效。带声音的演出由各自的播放方法发声。 */
   playSound(event: SoundEvent): void;
+  showHandDraw(event: HandDrawEvent): void;
   /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
   playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;
   /** 发奖时预备一声，所有收款席同时揭晓时调用。静音或切后台后失效。 */

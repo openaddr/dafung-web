@@ -24,7 +24,6 @@ function emptySeatStatistics() {
     },
     cards: {
       drawn: 0,
-      cityDraws: 0,
       played: 0,
       voided: 0,
       countered: 0,
@@ -190,12 +189,9 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
     case "propertyDefenseRestored":
       seatStatistics(game, seat).city.repaired += event.delta;
       break;
-    case "jinnangDrawn": {
-      const { cards } = seatStatistics(game, seat);
-      cards.drawn += event.count;
-      if (event.reason !== "turnStart") cards.cityDraws += event.count;
+    case "jinnangDrawn":
+      seatStatistics(game, seat).cards.drawn += event.count;
       break;
-    }
     case "jinnangAnnounced":
       if (event.reaction !== true) seatStatistics(game, seat).cards.played += 1;
       break;

@@ -93,7 +93,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋", "攻"],
     targetDomain: "one",
-    text: "指定一名玩家，该玩家跳过下一次实际回合的例行摸牌。",
+    text: "指定一名对手，令其跳过下一次实际回合的摸牌阶段。跳过前不能再对其使用此计。",
     effect: { kind: "skipDraw" },
   },
   {
@@ -246,8 +246,8 @@ export function isReactionCard(def: JinnangCardDef): boolean {
 }
 
 /** 起手发牌张数:进 Playing 前座位序各发。 */
-export const JINNANG_STARTING_HAND = 1;
-export const JINNANG_TURN_DRAW = 1;
+export const JINNANG_STARTING_HAND = 2;
+export const JINNANG_TURN_DRAW = 2;
 export const JINNANG_ATTACK_LIMIT_PER_TURN = 3;
 
 /** 牌库构成由锦囊目录的 copies 展平。 */

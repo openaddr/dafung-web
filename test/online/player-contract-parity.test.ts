@@ -19,7 +19,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { startProductionRoomServer } from "./production-server";
 
-const opening = { seats: 2, seed: 761, target: 3100 };
+const opening = { seats: 2, seed: 25_058, target: 3100 };
 const mapId = "guanzhong";
 const timeoutMs = 3_000;
 
@@ -169,7 +169,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   }
 
   const actor = players[1];
-  // 种子 761 首动席从所选都城走五步，终点须是可购的郡城。
+  // 首动席从所选都城走五步，终点须是可购的郡城。
   const { cities, seats } = actor.queries.board;
   const from = seats[1].capitalIndex;
   const { tile: destination, owner, property } = cities[(from + 5) % cities.length];
@@ -177,15 +177,18 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   expect(property.tier).toBe("郡");
   expect(players[0].view.snapshot.players[1]).toMatchObject({
     jinnangHand: [],
-    jinnangHandCount: 2,
+    jinnangHandCount: 4,
   });
-  expect(actor.view.snapshot.players[1].jinnangHand).toEqual(["横征暴敛", "投石"]);
+  expect(actor.view.snapshot.players[1].jinnangHand).toEqual(["横征暴敛", "投石", "投石", "寻宝"]);
   expect(actor.act({ type: "selectCard", handIndex: 1 })).toEqual({ status: "draft" });
   for (const type of ["confirm", "cancel"] as const) {
     expect(actor.act({ type })).toEqual({ status: "submitted" });
     const receipt = await accepted(1, "投石目标段回执");
     await sockets[1].waitFor(eventsWith("jinnangTargetStepChanged"), "投石目标段", timeoutMs);
     expect(actor.view.jinnang?.stage).toBe(type === "confirm" ? "target" : "hand");
+    expect(actor.view.snapshot.pendingJinnang).toEqual(
+      type === "confirm" ? { cardId: "投石", handIndex: 1 } : null,
+    );
     expect(players[0].view.snapshot.pendingJinnang).toBeNull();
     record(`投石目标段 ${type}`, receipt);
   }

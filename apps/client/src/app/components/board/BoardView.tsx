@@ -368,7 +368,7 @@ export const BoardView = memo(function BoardView({
           </span>
         </BoardHost>
       )}
-      {/* 路迹落在棋子、起印和沿途摸牌下方。 */}
+      {/* 路迹落在棋子和起印下方。 */}
       <BoardHost id="bv-flow" />
       {/* 棋子 HTML 宿主与底板 viewBox 同拍，外层 transform 由行军逐段接管。 */}
       <TokenLayer

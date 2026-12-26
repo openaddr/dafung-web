@@ -36,7 +36,7 @@ async function seedRoom(persistence: FileRoomPersistence) {
   const { room, token } = registry.createRoom({
     seatCount: 2,
     botIdx: new Set(),
-    hostConfig: { seed: 1 },
+    hostConfig: { seed: 2 },
     guohao: "蜀",
   });
   const { roomId } = room;
@@ -51,30 +51,33 @@ async function seedRoom(persistence: FileRoomPersistence) {
       engine.currentSetupPlayerIndex,
       engine.offeredCapitals[0],
     );
-  // 续局行军五步，第三步经过己城并摸一张锦囊。
+  // 续局行军五步，第三步经过己城，停在无珍宝的对手城池后换席摸牌。
   const [start, , , passed, , end] = unownedRoute(engine, 6);
   placePlayer(engine, 0, start.index);
   grantProperty(engine, 0, passed.propertyId, 2);
+  grantProperty(engine, 1, end.propertyId, 1);
   setDefense(engine, 0, passed.propertyId, 23);
   setCash(engine, 0, 4160);
   giveTreasure(engine, 0, [
     { ...TREASURES.find(({ id }) => id === "suanchou")!, id: "suanchou-18" },
     { ...TREASURES.find(({ id }) => id === "qingmei")!, id: "qingmei-25" },
   ]);
+  giveTreasure(engine, 1, []);
   engine.gainSkill(0, "yingzi");
   engine.gainSkill(1, "yingzi");
   engine.replaceSkill(1, "yingzi", "huogong");
   giveJinnang(engine, 0, ["横征暴敛"]);
   giveJinnang(engine, 1, ["识破诡计"]);
-  setJinnangPiles(engine, ["随机应变"], []);
-  armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+  setJinnangPiles(engine, ["兵粮寸断", "随机应变"], []);
+  expect(engine.activeIndex).toBe(0);
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
   // 续局首摇在七面骰上得五，六面骰只得四。
   engine.dice.setRngState(1);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
   return { registry, roomId, tokens, start, passed, end };
 }
 
-it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原座重连接回同一战报行号", async () => {
+it("两席从真实首连、换席摸牌和日志尾段读到各自视图，原座重连接回同一战报行号", async () => {
   const server = await startSeededRoomServer(({ roomsDir }) =>
     seedRoom(new FileRoomPersistence(roomsDir)),
   );
@@ -118,20 +121,19 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     for (const row of initialWarlords) expect(row).not.toHaveProperty("jinnangHand");
     expect(players[0].act({ type: "pass" })).toEqual({ status: "submitted" });
 
-    const tails = await Promise.all(
+    const updates = await Promise.all(
       players.map((player) =>
         player.readUntil(
-          (message): message is GameLogMsg =>
-            message.type === "gameLog" &&
-            message.lines.some((line) => line.detail.startsWith("jinnangDraw ")),
-          "行军摸牌的普通日志尾段",
+          (message): message is SnapshotMsg =>
+            message.type === "snapshot" && message.activeIndex === 1,
+          "换席摸牌后的座位摘要",
           WAIT_MS,
         ),
       ),
     );
     for (const [seat, socket] of first.entries()) {
-      const tail = tails[seat];
-      const seen = socket.frames.slice(0, socket.frames.indexOf(tail));
+      const updated = updates[seat];
+      const seen = socket.frames.slice(0, socket.frames.indexOf(updated));
       const anchor = seen
         .filter((message): message is SnapshotMsg => message.type === "snapshot")
         .at(-1)!;
@@ -142,30 +144,38 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
           : [],
       );
       expect(draws).toHaveLength(1);
-      expect(draws[0]).toMatchObject({ count: 1, reason: "cityPassed", tileIndex: passed.index });
-      if (seat === 0) expect(draws[0]).toHaveProperty("cardIds", ["随机应变"]);
+      expect(draws[0]).toMatchObject({ count: 2, seat: 1 });
+      if (seat === 1) expect(draws[0]).toHaveProperty("cardIds", ["随机应变", "兵粮寸断"]);
       else expect(draws[0]).not.toHaveProperty("cardIds");
       const deliveredLog = [...anchor.log];
-      for (const message of [...afterAnchor, tail]) {
+      for (const message of afterAnchor) {
         if (message.type !== "gameLog") continue;
         expect(message.offset).toBe(deliveredLog.length);
         expect(JSON.stringify(message)).not.toContain("随机应变");
         for (const line of message.lines) deliveredLog.push(line);
       }
-      expect(players[seat].view.snapshot.log).toEqual(deliveredLog);
-      const drawIndex = tail.lines.findIndex(({ detail }) => detail.startsWith("jinnangDraw "));
+      expect(deliveredLog.at(-1)?.detail).toBe("jinnangPass player=p0");
+      expect(updated.log.slice(0, deliveredLog.length)).toEqual(deliveredLog);
+      expect(JSON.stringify(updated.log)).not.toContain("随机应变");
+      expect(players[seat].view.snapshot.log).toEqual(updated.log);
+      const drawIndex = updated.log.findIndex(
+        ({ detail }, i) => i >= deliveredLog.length && detail.startsWith("jinnangDraw "),
+      );
       const { queries } = players[seat];
       expect(queries.warlords[0]).toMatchObject({
         position: end.index,
         cash: 4160,
-        jinnangHandCount: 2,
+        jinnangHandCount: 1,
       });
-      expect(queries.hand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : ["识破诡计"]);
+      expect(queries.warlords[1].jinnangHandCount).toBe(3);
+      expect(queries.hand).toEqual(
+        seat === 0 ? ["横征暴敛"] : ["识破诡计", "随机应变", "兵粮寸断"],
+      );
       expect(queries.warReport).toContainEqual({
-        offset: tail.offset + drawIndex,
+        offset: drawIndex,
         round: 1,
-        player: "蜀",
-        brief: "蜀 抽了一张锦囊(手牌 2)",
+        player: "吴",
+        brief: "吴 抽了一张锦囊(手牌 2)",
       });
     }
 
@@ -179,12 +189,13 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     const reconnected = await Promise.all(players.map(({ seat }) => connect(seat)));
     for (const [seat, socket] of reconnected.entries()) {
       const snapshot = socket.snapshot!;
-      const { offset, lines } = tails[seat];
-      expect(snapshot.log.slice(offset, offset + lines.length)).toEqual(lines);
+      expect(snapshot.log.slice(0, updates[seat].log.length)).toEqual(updates[seat].log);
       expect(players[seat].queries).toEqual(beforeReconnect[seat]);
-      expect(snapshot.players[0]).toMatchObject({ position: end.index, jinnangHandCount: 2 });
-      expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛", "随机应变"] : []);
-      expect(snapshot.players[1].jinnangHand).toEqual(seat === 1 ? ["识破诡计"] : []);
+      expect(snapshot.players[0]).toMatchObject({ position: end.index, jinnangHandCount: 1 });
+      expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛"] : []);
+      expect(snapshot.players[1].jinnangHand).toEqual(
+        seat === 1 ? ["识破诡计", "随机应变", "兵粮寸断"] : [],
+      );
     }
   } finally {
     for (const socket of sockets) socket.close();

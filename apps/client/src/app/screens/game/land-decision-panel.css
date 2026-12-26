@@ -1,4 +1,4 @@
-/* 回执两行与行军一行共用原有高度。长城名、加步和途经摸牌可多占一行。 */
+/* 回执两行与行军一行共用原有高度。长城名和加步可多占一行。 */
 .match-panel .match-panel-broadcast-status:has(.land-march-status) {
   padding-block-start: 1px;
 }

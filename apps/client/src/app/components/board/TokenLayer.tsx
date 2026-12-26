@@ -11,13 +11,12 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { marchRoad } from "@app/fx/effect-viewport";
-import type { MarchTimeline } from "@app/fx/presentation";
 import { MARCH } from "@app/fx/timings";
-import { alignMarchLayout, bindMarchAnimation, marchStartTile } from "@app/fx/useMarch";
+import { alignMarchLayout, marchStartTile } from "@app/fx/useMarch";
 import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
 import { BOARD_TOUCH_SIZE, type BoardLayout, type CityCenters } from "./board-viewport";
@@ -96,49 +95,7 @@ function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: strin
   return target;
 }
 
-/** 每城在自己的离城帧随棋子亮牌背，实际落地的摸牌单独起播。 */
-function MarchDraw({
-  center,
-  count,
-  timeline,
-  delay = 0,
-}: {
-  center: CityCenters[number];
-  count: number;
-  timeline?: MarchTimeline;
-  delay?: number;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const animation = ref.current!.animate(
-      [
-        { opacity: 0, transform: "translateY(12%)", easing: Motion.ease.out },
-        { offset: 0.15, opacity: 1 },
-        { offset: 0.8, opacity: 1, easing: Motion.ease.out },
-        { opacity: 0, transform: "translateY(-19%)" },
-      ],
-      { delay, duration: MARCH.drawMs, fill: "both" },
-    );
-    const detach = timeline && bindMarchAnimation(timeline, animation);
-    return () => {
-      if (detach) detach();
-      animation.finish();
-      animation.cancel();
-    };
-  }, [timeline, delay]);
-  return (
-    <span
-      ref={ref}
-      className="bv-march-draw"
-      aria-hidden="true"
-      style={{ left: center.x, top: center.y }}
-    >
-      +{count}
-    </span>
-  );
-}
-
-/** 沿途只在实际离城时露牌背，落定后只留起点与最后一段。 */
+/** 落定后只留起点与最后一段。 */
 function MarchMarks({ centers }: { centers: CityCenters }) {
   const readout = useFxStore((s) => s.marchReadout ?? s.marchArrival);
   if (readout === null) return null;
@@ -149,13 +106,6 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
       : readout.approach.map((to, index, points) =>
           marchRoad([index === 0 ? origin : centers[points[index - 1]], centers[to]]),
         );
-  const timeline = readout.stage === "moving" ? readout.timeline : undefined;
-  const draw =
-    readout.stage === "moving" && !timeline
-      ? readout.departureDraw
-      : readout.stage === "arrived" && readout.cards > 0 && !readout.aligned
-        ? { at: readout.lastRoad[1], count: readout.cards }
-        : undefined;
   return (
     <>
       {roads.map(({ d, style }, index) => (
@@ -175,21 +125,6 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
         style={{ left: origin.x, top: origin.y }}
         aria-hidden="true"
       />
-      {timeline &&
-        timeline.stops.map(({ at, tileIndex, draw }) =>
-          draw === undefined ? null : (
-            <MarchDraw
-              key={at}
-              center={centers[tileIndex]}
-              count={draw}
-              timeline={timeline}
-              delay={at}
-            />
-          ),
-        )}
-      {draw !== undefined && (
-        <MarchDraw key={draw.at} center={centers[draw.at]} count={draw.count} />
-      )}
     </>
   );
 }

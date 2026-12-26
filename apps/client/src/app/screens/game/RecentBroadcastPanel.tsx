@@ -7,7 +7,7 @@ import {
 } from "@app/components/ui/collapsible";
 import { useGameStore } from "@app/store/gameStore";
 import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
-import { hasMarchTurn, pendingMarchDraws } from "@app/fx/useMarch";
+import { hasMarchTurn } from "@app/fx/useMarch";
 import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { inspectedPayments } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
@@ -55,24 +55,21 @@ function marchSummary(
   board: SeatBoard,
   supply?: number,
 ): BroadcastLineSummary {
-  const { arrival, die, passedDraws, arrivedDraws } = march;
+  const { arrival, die } = march;
   const seat = board.seats[march.seat];
   if (arrival === null) {
     return {
       seat,
-      title: die === null ? "途经己方城池" : "掷骰",
+      title: die === null ? "行军" : "掷骰",
       secondary: march.rollIncome,
       figure: die === null ? undefined : `${die} 点`,
     };
   }
-  const drawCount = arrivedDraws.reduce((count, draw) => count + draw.count, 0);
   return {
     seat,
     title: `${marchArrivalVerb(arrival)}${arrival.cityName}`,
     secondary: marchReceiptText(
       { ...arrival, totalSteps: march.totalSteps },
-      passedDraws,
-      drawCount,
       supply === undefined ? undefined : `补给 +${supply}`,
       march,
     ),
@@ -295,21 +292,8 @@ function actionSummary(
   };
 }
 
-/** 保留已揭晓的途经摸牌，收到拦检续段时原地展开的明细也随棋子前进。 */
-function movingMarch(march: BroadcastMarch, playerId: string, turn: number): BroadcastMarch {
-  let hidden = pendingMarchDraws(playerId, turn);
-  for (const draw of march.arrivedDraws) hidden -= draw.count;
-  const passedDraws = march.passedDraws.slice();
-  while (hidden > 0) {
-    const draw = passedDraws.pop();
-    if (!draw) throw new Error("行军待揭晓摸牌与公开记录不符");
-    hidden -= draw.count;
-  }
-  return { ...march, arrival: null, arrivedDraws: [], passedDraws };
-}
-
 function MarchReceipt({ march }: { march: BroadcastMarch }) {
-  const { arrival, die, passedDraws, arrivedDraws } = march;
+  const { arrival, die } = march;
   const intercepted = arrival === null ? null : marchInterceptionText(arrival);
   return (
     <ul className="broadcast-facts">
@@ -318,11 +302,6 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
           主骰 · {die} 点 · 计划 {march.totalSteps} 格
         </li>
       )}
-      {passedDraws.map(({ tileIndex, cityName, count }, index) => (
-        <li key={`passed-${tileIndex}-${index}`}>
-          {cityName} · 途经己方城池 · 锦囊 +{count}
-        </li>
-      ))}
       {intercepted !== null && <li>{intercepted}</li>}
       {arrival !== null && (
         <li>
@@ -330,11 +309,6 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
           {arrival.capitalHalt && " · 都城必停"}
         </li>
       )}
-      {arrivedDraws.map(({ tileIndex, cityName, count }) => (
-        <li key={`arrived-${tileIndex}`}>
-          {cityName} · 摸 {count} 张锦囊
-        </li>
-      ))}
     </ul>
   );
 }
@@ -504,7 +478,7 @@ export function RecentBroadcastPanel({
                     : moving
                       ? {
                           ...visible,
-                          march: movingMarch(march, seatBoard.seats[march.seat].id, group.turn),
+                          march: { ...march, arrival: null },
                           receipts: march.beforeMove,
                         }
                       : supplyPending

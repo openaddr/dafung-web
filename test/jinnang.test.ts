@@ -69,7 +69,7 @@ describe("锦囊目录(数据校验)", () => {
 });
 
 describe("锦囊发牌(引擎缝)", () => {
-  it("每人发 1 张起手锦囊，首个回合在出牌前再摸 1 张", () => {
+  it("每人发 2 张起手锦囊，首个实际回合在出牌前再摸 2 张", () => {
     const e = makeEngine(42, [
       { name: "A", isBot: false, guohao: "魏" },
       { name: "B", isBot: true },
@@ -77,14 +77,20 @@ describe("锦囊发牌(引擎缝)", () => {
     ]);
     finishSetup(e);
     expect(e.phase).toBe("Playing");
-    expect(e.activePlayer.jinnangHandCount).toBe(2);
+    expect(e.activePlayer.jinnangHandCount).toBe(4);
     expect(e.players.filter((p) => p !== e.activePlayer).map((p) => p.jinnangHandCount)).toEqual([
-      1, 1,
+      2, 2,
     ]);
-    expect(e.jinnangDeckCount).toBe(JINNANG_DECK_LIST.length - 4);
+    expect(e.jinnangDeckCount).toBe(JINNANG_DECK_LIST.length - 8);
     expect(e.gameEvents.filter((event) => event.kind === "jinnangDrawn")).toEqual([
-      expect.objectContaining({ seat: e.activeIndex, turn: 1, count: 1, reason: "turnStart" }),
+      expect.objectContaining({
+        seat: e.activeIndex,
+        turn: 1,
+        count: 2,
+        cardIds: e.activePlayer.jinnangHand.slice(2),
+      }),
     ]);
+    expect(e.matchStatistics.seats[e.activeIndex].cards.drawn).toBe(2);
   });
 
   it("同 seed 同发牌(牌序确定性贯穿到手上)", () => {
@@ -105,30 +111,43 @@ describe("锦囊发牌(引擎缝)", () => {
     finishSetup(e);
     const p = e.players[0];
     // 把对手起手牌收回牌库，供同一人抽完整副。
-    const other = e.players[1];
-    e.jinnangDeck.unshift(...other.jinnangHand.splice(0));
-    other.jinnangHandCount = 0;
-    e.jinnangDeckCount = e.jinnangDeck.length;
-    e.drawJinnang(0, e.jinnangDeckCount + 1); // 多摸一张，覆盖牌库抽空
+    setJinnangPiles(e, [...e.players[1].jinnangHand, ...e.jinnangDeck], []);
+    giveJinnang(e, 1, []);
+    e.drawJinnang(0, e.jinnangDeckCount);
     expect(p.jinnangHand.length).toBe(JINNANG_DECK_LIST.length);
     expect(p.jinnangHandCount).toBe(JINNANG_DECK_LIST.length);
     expect(e.jinnangDeck).toEqual([]);
     expect(e.jinnangDeckCount).toBe(0);
     expect(e.jinnangDiscard).toEqual([]); // 无作废:满手作废已废除
-    // 落空宣告走事件面(#588):一次调用至多一条(既有「至多提示一次」语义不变)
-    expect(e.snapshot().events.filter((x) => x.kind === "jinnangExhausted").length).toBe(1);
   });
 
   it("牌库和弃牌都空时保留原手牌，发出 jinnangExhausted", () => {
     const e = makeEngine(3);
     finishSetup(e);
-    e.jinnangDeck = [];
+    setJinnangPiles(e, [], []);
     const handBefore = e.players[0].jinnangHand.length;
     e.drawJinnang(0, 2);
     expect(e.players[0].jinnangHand.length).toBe(handBefore);
     expect(e.jinnangDiscard.length).toBe(0);
-    const ev = e.snapshot().events.find((x) => x.kind === "jinnangExhausted");
-    expect(ev).toMatchObject({ kind: "jinnangExhausted", seat: 0 });
+    expect(e.snapshot().events.filter((x) => x.kind === "jinnangExhausted")).toMatchObject([
+      { seat: 0 },
+    ]);
+  });
+
+  it("摸牌阶段只剩一张时按实得结算，不误报牌库已空", () => {
+    const e = makeEngine();
+    finishSetup(e);
+    const next = 1 - e.activeIndex;
+    giveJinnang(e, next, ["急行令"]);
+    setJinnangPiles(e, ["识破诡计"], []);
+    armPhase(e, { turnPhase: "AwaitingDecision" });
+    e.submitCommand({ type: "endDecision" });
+
+    expect(
+      e.gameEvents.filter(({ kind }) => kind === "jinnangDrawn" || kind === "jinnangExhausted"),
+    ).toMatchObject([{ kind: "jinnangDrawn", seat: next, cardIds: ["识破诡计"], count: 1 }]);
+    expect(e.activePlayer.jinnangHand).toEqual(["急行令", "识破诡计"]);
+    expect(e.matchStatistics.seats[next].cards.drawn).toBe(1);
   });
 
   it("公开计数(引擎态)随抽牌维护:手牌数/牌库余数与内容一致,随快照往返", () => {
@@ -429,26 +448,36 @@ describe("锦囊目标段(T3)", () => {
     expect(e.players[0].jinnangHand).toEqual([]);
   });
 
-  it("兵粮寸断可指定一名在场玩家，作罢保留牌，生效后登记跳过摸牌", () => {
+  it("兵粮寸断不能指定自己，作罢保留牌，唯一对手中计后同名牌不可用", () => {
     const e = makeEngine(42);
     finishSetup(e);
-    e.resolveJinnang(null); // 清开局相位
-    armJinnang(e, ["兵粮寸断"]);
+    const target = 1 - e.activeIndex;
+    armJinnang(e, ["兵粮寸断", "兵粮寸断", "急行令"]);
     e.resolveJinnang("兵粮寸断"); // 选牌 → 入目标段
     expect(e.turnPhase).toBe("AwaitingJinnang");
     expect(e.pendingJinnang).toMatchObject({ cardId: "兵粮寸断" });
     const targets = e.choicesFor().filter((o) => o.targetSeat != null);
-    expect(targets.filter((o) => o.available).map((o) => o.targetSeat)).toEqual([0, 1]);
+    expect(targets.filter((o) => o.available).map((o) => o.targetSeat)).toEqual([target]);
+    e.resolveJinnang("兵粮寸断", [e.activeIndex]);
+    expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "targetUnavailable" });
     // 作罢:牌保留,回卡牌段(牌仍可用 → 停留相位)
     e.resolveJinnang("兵粮寸断", undefined, true);
     expect(e.pendingJinnang).toBeNull();
     expect(e.activePlayer.jinnangHand).toContain("兵粮寸断");
     expect(e.turnPhase).toBe("AwaitingJinnang");
     e.resolveJinnang("兵粮寸断");
-    e.resolveJinnang("兵粮寸断", [1]);
-    expect(e.players[1].skipNextDraw).toBe(true);
+    e.resolveJinnang("兵粮寸断", [target]);
+    expect(e.players[target].skipNextDraw).toBe(true);
+    expect(e.choicesFor().find((o) => o.id === "兵粮寸断")).toMatchObject({
+      available: false,
+      reason: "没有可指定的对手",
+    });
+    e.resolveJinnang("兵粮寸断");
+    expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "jinnangUnavailable" });
+    expect(e.pendingJinnang).toBeNull();
+    e.resolveJinnang("急行令");
     expect(e.turnPhase).toBe("Roll");
-    expect(e.activePlayer.jinnangHand).toEqual([]);
+    expect(e.activePlayer.jinnangHand).toEqual(["兵粮寸断"]);
   });
 
   it("窃玉偷香:无珍宝灰置;有珍宝 → 随机夺一张(骰驱)", () => {

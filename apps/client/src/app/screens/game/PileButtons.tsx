@@ -1,6 +1,6 @@
 // 组件收口：右翼使用 Base UI Tabs，四签各自对应一页。
 import { Tabs } from "@base-ui/react/tabs";
-import { memo } from "react";
+import { memo, type Ref } from "react";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import type { SnapshotPlayer } from "@app/store/gameStore";
@@ -9,6 +9,7 @@ import { TESTIDS } from "./testids";
 export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 
 interface PileButtonsProps {
+  handEntry: Ref<HTMLButtonElement>;
   inert: boolean;
   player: Pick<SnapshotPlayer, "treasures" | "heldSkills">;
   handCount: number;
@@ -17,6 +18,7 @@ interface PileButtonsProps {
 }
 
 export const PileButtons = memo(function PileButtons({
+  handEntry,
   inert,
   player,
   handCount,
@@ -35,6 +37,7 @@ export const PileButtons = memo(function PileButtons({
     >
       <Tabs.Tab
         {...touch}
+        ref={handEntry}
         value="jinnang"
         data-testid={TESTIDS.jinnangToggle}
         data-ready={handReady}

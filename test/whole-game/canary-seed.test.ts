@@ -17,7 +17,7 @@ describe("六人标准局开局种子哨兵", () => {
     expect(e.players).toHaveLength(6);
     expect(e.activeIndex).toBe(0);
     expect(e.board.at(e.players[0].capitalIndex).name).toBe("长沙");
-    expect(e.players[0].jinnangHand).toEqual(["布防", "半路杀出"]);
+    expect(e.players[0].jinnangHand).toEqual(["布防", "投石", "火烧连营", "投石"]);
     expect(e.turnPhase).toBe("AwaitingJinnang");
     e.submitCommand({ type: "useJinnang", cardId: null });
     expect(e.turnPhase).toBe("Roll");

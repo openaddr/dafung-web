@@ -58,7 +58,7 @@ async function roomAtPlaying(seatCount = 2) {
   const e = reg.get(roomId)!.engine!;
   for (let i = 0; i < 20 && e.phase === "Setup"; i++)
     await submitCapitalForSetup(reg, roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]);
-  // 保证 host 手牌有内容可断言(起手 1 张之外再补)
+  // 房主再摸两张，核对手牌内容和公开张数的座位投影。
   e.drawJinnang(0, 2);
   const online = new Set(created.room.seats.map((_, seat) => seat));
   const summary = (seat: number): SnapshotMsg =>

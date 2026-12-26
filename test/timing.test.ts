@@ -585,11 +585,11 @@ describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
       "JinnangGained",
     ]);
     expect(entries[0].ctx.subject).toBe(lastPicker); // SetupComplete:最后一位选都落子者
-    expect(entries[1].ctx).toEqual({ subject: 0, count: 1 }); // JinnangGained:起手发牌(座位序)
-    expect(entries[2].ctx).toEqual({ subject: 1, count: 1 });
+    expect(entries[1].ctx).toEqual({ subject: 0, count: 2 }); // JinnangGained:起手发牌(座位序)
+    expect(entries[2].ctx).toEqual({ subject: 1, count: 2 });
     expect(entries[3].ctx.subject).toBe(e.roundAnchor); // GameStart:对局开始,主体=首动者
     expect(entries[4].ctx.subject).toBe(e.roundAnchor); // TurnStart:开局首回合
-    expect(entries[5].ctx).toEqual({ subject: e.roundAnchor, count: 1 }); // 首回合摸牌
+    expect(entries[5].ctx).toEqual({ subject: e.roundAnchor, count: 2 }); // 首回合摸牌
     expect(fireCount(e, "gs")).toBe(1); // 开局时触发选都前授予的技能
   });
 
@@ -929,8 +929,8 @@ describe("时机框架:事件化第二批(#456)", () => {
     const entries = recordMomentCtx(e);
     finishSetup(e);
     expect(entries.filter((x) => x.moment === "JinnangGained").map((x) => x.ctx)).toEqual([
-      ...e.players.map((_, seat) => ({ subject: seat, count: 1 })),
-      { subject: e.activeIndex, count: 1 },
+      ...e.players.map((_, seat) => ({ subject: seat, count: 2 })),
+      { subject: e.activeIndex, count: 2 },
     ]);
   });
 

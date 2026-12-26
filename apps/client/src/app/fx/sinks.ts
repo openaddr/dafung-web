@@ -11,6 +11,7 @@ import { CashArrivalSound, CashWave } from "./cash-arrival";
 import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
+import { refreshHandDraws } from "./hand-draw";
 import { CEREMONY, FX, getCatchupScale, holdReadout } from "./timings";
 import { animateMove, beginMarch } from "./useMarch";
 import type {
@@ -20,6 +21,7 @@ import type {
   CashFlyEvent,
   DuelSide,
   FxSink,
+  HandDrawEvent,
   MarchCues,
   MarchReadout,
   MarchSegmentFrames,
@@ -125,6 +127,10 @@ export function createEngineSink(): EngineSink {
     return sounds;
   };
   return {
+    showHandDraw(event) {
+      useFxStore.getState().handDraws.show(event);
+      refreshHandDraws();
+    },
     playSound(event: SoundEvent) {
       const audio = getAudio();
       if (event !== "jinnangDraw" || prefersReducedMotion()) return audio.play(event);
@@ -334,6 +340,7 @@ export function createEngineSink(): EngineSink {
 
 /** memorySink 录制的调用记录(op + 参数):测试断言的就是这个序列。 */
 type FxSinkCall =
+  | ({ op: "handDraw" } & Omit<HandDrawEvent, "kind">)
   | { op: "siege"; frame: StrikeFrame }
   | { op: "income"; income: CityIncome }
   | { op: "sound"; event: SoundEvent }
@@ -364,6 +371,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
   const calls: FxSinkCall[] = [];
   return {
     calls,
+    showHandDraw({ seat, count, self }) {
+      calls.push({ op: "handDraw", seat, count, self });
+    },
     playSound(event) {
       calls.push({ op: "sound", event });
     },
@@ -378,10 +388,7 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     async marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[], cues: MarchCues) {
       calls.push({ op: "march", playerId, keyframes: [...keyframes] });
-      for (const [index, segment] of keyframes.entries()) {
-        cues.depart(segment);
-        cues.arrive(index);
-      }
+      for (const index of keyframes.keys()) cues.arrive(index);
     },
     setMarchReadout(readout) {
       calls.push({ op: "marchReadout", readout });

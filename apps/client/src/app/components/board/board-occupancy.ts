@@ -26,7 +26,7 @@ export function readBoardOccupancy(board: Element, self: Element): BoardOccupanc
     if (tile.matches(`${cityFocus}, [data-pressing]`)) occupied.push(box);
   }
   const marks = board.querySelectorAll(
-    `${boardControls}, .bv-pawn, .bv-march-ring, .bv-march-origin, .bv-march-draw, .bv-march-road, .public-card-slot`,
+    `${boardControls}, .bv-pawn, .bv-march-ring, .bv-march-origin, .bv-march-road, .public-card-slot`,
   );
   for (const mark of marks) {
     if (mark === self) continue;

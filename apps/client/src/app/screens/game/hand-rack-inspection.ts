@@ -8,7 +8,6 @@ import type { HandPlayWindow, RackInspection } from "./HandRack";
 export function useRackInspection(
   seatView: SeatView,
   hand: readonly string[],
-  visibleHand: readonly string[],
   playWindow: HandPlayWindow | undefined,
   act: SeatAction,
 ) {
@@ -30,7 +29,7 @@ export function useRackInspection(
   // 被消耗不影响当前详情。旁观查牌不绑定临时响应窗。
   const rackScope = ({ cardId, handIndex }: RackInspection) =>
     JSON.stringify([
-      visibleHand.slice(0, handIndex + 1),
+      hand.slice(0, handIndex + 1),
       playWindow === undefined
         ? null
         : [

@@ -24,7 +24,6 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
-  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
@@ -146,8 +145,6 @@ it("卧龙岗定位后，就绪至第一帧和下一帧各长停一次也不跳�
   const { map, engine } = guanzhong();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
   placePlayer(engine, 0, 13);
-  grantProperty(engine, 0, map.board.at(14).propertyId, 1);
-  setJinnangPiles(engine, ["寻宝"], []);
   pinDice(engine, "march", [6]);
   using view = mountMarch(map, engine);
   using frames = captureFrames();
@@ -170,14 +167,10 @@ it("卧龙岗定位后，就绪至第一帧和下一帧各长停一次也不跳�
     const [animation] = view.host.querySelector(selector)!.getAnimations();
     expect(animation.currentTime).toBe(travel.currentTime);
   }
-  const [badge] = view.host.querySelector(".bv-march-draw")!.getAnimations();
-  expect(Number(badge.currentTime)).toBeLessThan(Number(badge.effect!.getTiming().delay));
-  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0, passedDraws: [] });
+  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0 });
   await view.clock.frames(MARCH.maxSegMs - Number(travel.currentTime));
-  expect(badge.currentTime).toBe(travel.currentTime);
   expect(useFxStore.getState().marchReadout).toMatchObject({
     walked: 1,
-    passedDraws: [{ tileIndex: 14 }],
   });
 });
 
@@ -252,12 +245,10 @@ it("单格行军等到棋子可绘制才起步，就绪前后的长停都不计�
   ]);
 });
 
-it("卧龙岗起步前定位本席，就绪通知和文档帧滞后时仍从首格走到合肥才摸牌", async () => {
+it("卧龙岗起步前定位本席，就绪通知和文档帧滞后时仍从首格走到合肥", async () => {
   const { map, engine } = guanzhong();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
   placePlayer(engine, 0, 13);
-  grantProperty(engine, 0, map.board.at(14).propertyId, 1);
-  setJinnangPiles(engine, ["寻宝"], []);
   pinDice(engine, "march", [6]);
   using view = mountMarch(map, engine);
   using frames = captureFrames();
@@ -286,11 +277,10 @@ it("卧龙岗起步前定位本席，就绪通知和文档帧滞后时仍从首�
   await view.clock.frames(half);
   expect(travel.currentTime).toBe(half);
   expect(counter.currentTime).toBe(half);
-  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0, passedDraws: [] });
+  expect(useFxStore.getState().marchReadout).toMatchObject({ walked: 0 });
   await view.clock.frames(half);
   expect(useFxStore.getState().marchReadout).toMatchObject({
     walked: 1,
-    passedDraws: [{ tileIndex: 14 }],
   });
 });
 
@@ -315,13 +305,11 @@ it("棋子首帧之前操作立即落位并交还队列，迟到的帧不能重�
   expect(frames.collect().marches).toMatchObject([{ end: { reason: "aligned" } }]);
 });
 
-it("临淄至汉中，读数跟棋子在下邳和长安同时换格，沿途摸牌各一次", async () => {
+it("临淄至汉中，读数跟棋子在下邳和长安同时换格", async () => {
   const { map, engine } = guanzhong();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   placePlayer(engine, 0, 4);
   giveJinnang(engine, 0, ["急行令"]);
-  setJinnangPiles(engine, ["寻宝", "投石"], []);
-  for (const tile of [6, 9]) grantProperty(engine, 0, map.board.at(tile).propertyId, 1);
   pinDice(engine, "march", [6]);
   expect(
     engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 }),
@@ -360,7 +348,6 @@ it("临淄至汉中，读数跟棋子在下邳和长安同时换格，沿途摸�
   }
   expect(useFxStore.getState().marchReadout).toMatchObject({
     stage: "moving",
-    passedDraws: [{ tileIndex: 6 }, { tileIndex: 9 }],
   });
   expect(pawn.getAnimations()).toEqual([travel]);
   await view.clock.frames(MARCH.maxSegMs);

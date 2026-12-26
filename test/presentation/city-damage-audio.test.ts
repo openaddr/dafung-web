@@ -225,7 +225,7 @@ it.each([
       properties: [{ propertyId, defense: 40, damageRanking: [] }],
     });
     expect(arrival.find((event) => event.kind === "marchReadout")).toMatchObject({
-      readout: { tileIndex: capital, cards: 1, capitalHalt: true },
+      readout: { tileIndex: capital, capitalHalt: true },
     });
     const state = { ...returning.replica.snapshot, board };
     const idle = Promise.withResolvers<void>();

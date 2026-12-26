@@ -120,13 +120,13 @@ it("两席轮首同时获得选项，先确认的席位等待且另一席可持�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 30 },
+      hostConfig: { seed: 82 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    // 首动席持冲车。两都相距超过两格时，没有可用目标，直接进入行军。
+    // 首动席四张牌都是冲车。两都相距超过两格时，没有可用目标，直接进入行军。
     await pickCapitals(
       room,
       [host, guest],
@@ -215,7 +215,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     expect(other.warlords).toHaveLength(1);
     expect(other.warlords[0]).not.toHaveProperty("jinnangHand");
     expect(other.hand).toEqual([]);
-    expect(self.hand).toEqual(["冲车", "窃玉偷香"]);
+    expect(self.hand).toEqual(["窃玉偷香", "投石", "投石", "布防"]);
     expect(() => room.readSeatDetails(host, -1)).toThrow("座位");
     expect(() => room.readSeatDetails(host, 2)).toThrow("座位");
     expect(() => room.readSeatDetails({ ...host, seatToken: guest.seatToken }, guest.seat)).toThrow(
@@ -232,7 +232,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 3,
       botIdx: new Set(),
-      hostConfig: { seed: 1321 },
+      hostConfig: { seed: 410_967 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -268,7 +268,10 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
         min: 1,
         max: 1,
         selected: [1],
-        candidates: expect.arrayContaining([expect.objectContaining({ id: 2, available: true })]),
+        candidates: expect.arrayContaining([
+          expect.objectContaining({ id: 0, available: false }),
+          expect.objectContaining({ id: 2, available: true }),
+        ]),
       },
       canConfirm: true,
     });
@@ -323,7 +326,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 87, target: 3_100 },
+      hostConfig: { seed: 1238, target: 3_100 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();

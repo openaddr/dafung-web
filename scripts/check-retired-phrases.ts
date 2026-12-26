@@ -36,7 +36,7 @@ const RETIRED: { phrase: string; note: string }[] = [
     note: "#818 术语收官:「技能卡」正典(GLOSSARY Avoid 登记; Avoid 行本身带已废标记豁免)",
   },
   { phrase: "锦囊格", note: "#1595 固定抽牌城退役，按普通城结算" },
-  { phrase: "锦囊城", note: "#1595 己城按实际经过或到达补给锦囊" },
+  { phrase: "锦囊城", note: "#1595 固定抽牌城退役，按普通城结算" },
   {
     phrase: "宝物城",
     note: "#825 引入的探宝城池随 ADR-0037 退役",

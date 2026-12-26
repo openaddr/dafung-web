@@ -16,6 +16,7 @@ import { JinnangCardDetail, MatchJinnangCardFace } from "@app/components/card/Ji
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
+import { refreshHandDraws } from "@app/fx/hand-draw";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import {
@@ -379,6 +380,9 @@ export const HandRack = memo(function HandRack({
           : 0;
   if (index < 0) throw new Error(`手牌架找不到原牌位 ${selectedHandIndex}`);
   const { cardListRef, groups, group, rows, size } = useHandRows(hand.length, rackKey, index);
+  useLayoutEffect(() => {
+    if (!suspended && size !== null) refreshHandDraws();
+  }, [rows, size, suspended]);
   const focus = useRef<number | null>(null);
   const touched = useRef<number | null>(null);
   const locate = (index: number) => {

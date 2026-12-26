@@ -293,30 +293,6 @@
   background: var(--color-bg-deep);
   opacity: 0.5;
 }
-.bv-march-draw {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 0.22em;
-  translate: -14% -138%;
-  padding: 0.18em 0.3em;
-  border-radius: 0.28em;
-  background: var(--color-bg-deep);
-  font: max(58px, calc(12px / var(--bv-world-scale))) / 1.15 var(--font-wenkai);
-  color: var(--color-gold-bright);
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.bv-march-draw::before {
-  content: "";
-  width: 0.76em;
-  aspect-ratio: 3 / 4;
-  border: 0.09em solid var(--color-gold-bright);
-  border-radius: 0.1em;
-  background: radial-gradient(circle, var(--color-gold) 24%, var(--color-seal-qing) 26%);
-  box-shadow: inset 0 0 0 0.08em var(--color-lacquer);
-}
 .bv-pawn-disc {
   display: grid;
   place-items: center;
