@@ -23,6 +23,7 @@ import type {
   MarchCues,
   MarchReadout,
   MarchSegmentFrames,
+  PeekRevealed,
   PropertyChangedEvent,
   SealEvent,
   TreasureExplorationEvent,
@@ -345,14 +346,7 @@ type FxSinkCall =
   | { op: "duelSigns"; sides: DuelSide[]; winnerSeat: number | null }
   | ({ op: "bankruptCeremony" } & Omit<BankruptcyExitEvent, "kind">)
   | ({ op: "jinnangLine" } & CardLine)
-  | {
-      op: "peekRevealed";
-      viewerSeat: number;
-      targetSeat: number;
-      cardId: string;
-      guohao: string;
-      hand: string[];
-    }
+  | { op: "peekRevealed"; event: PeekRevealed }
   | {
       op: "announceTile";
       tileIndex: number;
@@ -413,15 +407,8 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     spawnJinnangLine(line) {
       calls.push({ op: "jinnangLine", ...line });
     },
-    revealPeek(ev) {
-      calls.push({
-        op: "peekRevealed",
-        viewerSeat: ev.viewerSeat,
-        targetSeat: ev.targetSeat,
-        cardId: ev.cardId,
-        guohao: ev.guohao,
-        hand: [...ev.hand],
-      });
+    revealPeek(event) {
+      calls.push({ op: "peekRevealed", event });
     },
     announceTileChange(ev) {
       calls.push({

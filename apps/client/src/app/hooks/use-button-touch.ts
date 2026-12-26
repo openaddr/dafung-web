@@ -1,4 +1,4 @@
-import { useLayoutEffect, type MouseEvent, type PointerEvent, type TouchEvent } from "react";
+import type { MouseEvent, PointerEvent, TouchEvent } from "react";
 import { useLongPress, type PressTrace } from "./use-long-press";
 
 function blocked(button: HTMLElement) {
@@ -18,19 +18,7 @@ export function useButtonTouch(
   scope?: string | number | boolean | null,
   hold?: { inspect(target: HTMLElement): void; observe?(trace: PressTrace): void },
 ) {
-  const press = useLongPress();
-  const { release } = press;
-  useLayoutEffect(() => {
-    window.addEventListener("blur", release);
-    window.addEventListener("resize", release);
-    document.addEventListener("visibilitychange", release);
-    return () => {
-      window.removeEventListener("blur", release);
-      window.removeEventListener("resize", release);
-      document.removeEventListener("visibilitychange", release);
-      release();
-    };
-  }, [release, scope]);
+  const press = useLongPress(scope);
   return {
     "data-tap-target": "",
     onPointerDown(event: PointerEvent<HTMLElement>) {

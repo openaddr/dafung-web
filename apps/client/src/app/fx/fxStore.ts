@@ -24,6 +24,7 @@ import type {
   MarchReadout,
   MarchTrail,
   PassiveSkillCue,
+  PeekRevealed,
   PresentationEvent,
   SeatChange,
   SealEvent,
@@ -135,20 +136,8 @@ type VictoryPresentation =
   | { phase: "scroll"; gameId: string; playDrum: () => void; playTheme: () => void }
   | { phase: "celebrating"; gameId: string; playTheme: (() => void) | null };
 
-/** 窥探弹层(#575,军情密探即时窥探):viewer-only 一次性演出的开关态——被窥者
- *  锦囊手牌陈列,关闭即清(无持续窗口、无自动过期:关闭动作归玩家);viewerSeat
- *  供弹层组件按本座自门(仅 viewer=本座渲染,他座客户端持有记录但零渲染)。 */
-export interface PeekFx {
-  id: number;
-  viewerSeat: number;
-  targetSeat: number;
-  /** 所因锦囊 id(弹层题名按锦囊目录回查——UI 不硬编码牌名,#1067)。 */
-  cardId: string;
-  /** 被窥者国号(弹层副题「窥 {国号} 营锦囊」)。 */
-  guohao: string;
-  /** 被窥者锦囊手牌内容(viewer 之外恒空——redactEvents 逐座位裁,ADR-0016)。 */
-  hand: string[];
-}
+/** 连续窥探时用新 id 重挂弹层，清除上次查阅位置。 */
+export type PeekFx = PeekRevealed & { readonly id: number };
 
 const expiryTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -248,9 +237,7 @@ interface FxState extends TimedQueues {
   spawnCoinRain(at: BoardAnchor): void;
   stampSeal(seal: Omit<SealFx, "id" | "lingerMs" | "aligned">): void;
   spawnJinnangLine(line: CardLine): void;
-  /** 窥探弹层(#575):置开关态(同拍再窥=替换,id 单调供弹层重挂重播入场)。
-   *  入参=表现事件减 id(整件透传,含 cardId 题名锚,#1067)。 */
-  revealPeek(ev: Omit<PeekFx, "id">): void;
+  revealPeek(ev: PeekRevealed): void;
   /** 关闭窥探弹层(#575):关闭即清,无任何残留。 */
   closePeek(): void;
   showTreasureExploration(event: TreasureExplorationEvent, aligned?: boolean): void;
@@ -815,7 +802,7 @@ export const useFxStore = create<FxState>()(
     },
 
     revealPeek(ev) {
-      set({ peek: { id: nextId++, ...ev, hand: [...ev.hand] } });
+      set({ peek: { ...ev, id: nextId++ } });
     },
 
     closePeek() {

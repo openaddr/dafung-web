@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLocalApkConfig } from "./android-apk";
 import type { PublicServerVerification } from "./deploy-vps";
+import { mainWorkspace, workspaceStatus } from "./pr-merge-cleanup";
 
 function output(cwd: string, argv: string[]): string {
   const result = Bun.spawnSync(argv, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -18,19 +19,9 @@ function run(cwd: string, argv: string[]): void {
 export function preparePrRelease(): (feature: string) => void {
   const cwd = process.cwd();
   const jj = (...args: string[]) => output(cwd, ["jj", ...args]).trim();
-  const main = jj("workspace", "root", "--name", "default");
+  const main = mainWorkspace();
   if (main === cwd) throw new Error("请从交付工作区运行 --release");
-  if (
-    output(main, [
-      "jj",
-      "log",
-      "-r",
-      "@",
-      "--no-graph",
-      "-T",
-      'if(empty, "empty", "dirty")',
-    ]).trim() !== "empty"
-  ) {
+  if (workspaceStatus(main).state !== "EMPTY") {
     throw new Error("主树有未交付改动，发版需要主树空停靠");
   }
   const { buildRoot } = readLocalApkConfig();
@@ -74,22 +65,24 @@ export function preparePrRelease(): (feature: string) => void {
       if (output(cwd, ["git", "ls-remote", "origin", `refs/tags/v${version}`]).trim()) {
         throw new Error(`远端标签 v${version} 已存在，请核对版本号`);
       }
-      const current = rev("@");
-      const empty = jj("log", "-r", "@", "--no-graph", "-T", 'if(empty, "yes", "no")') === "yes";
+      const { at: current, state } = workspaceStatus(cwd);
+      if (state === "DESCRIBED") throw new Error("交付工作区已有描述，保留原位");
       if (localBump) {
         if (current !== localBump && rev("@-") !== localBump) {
-          if (!empty) throw new Error("交付工作区有其他改动，版本 PR 已保留");
-          jj("new", localBump);
+          if (state !== "EMPTY") throw new Error("交付工作区有其他改动，版本 PR 已保留");
+          jj("new", `${localBump} | exactly(@ ~ ${current}, 0)`);
         }
       } else {
-        if (empty) {
-          if (rev("@-") !== feature) throw new Error("交付工作区尚未停靠到功能合入提交");
+        if (state === "EMPTY") {
+          if (rev(`(@ & ${current})-`) !== feature)
+            throw new Error("交付工作区尚未停靠到功能合入提交");
           writeFileSync(join(cwd, "package.json"), updatedPackage);
           jj("st");
           console.log(jj("diff", "--stat"));
         }
-        assertBump(rev("@"));
-        jj("describe", "-m", `chore(release): 定档 ${version}`);
+        const bump = rev("@");
+        assertBump(bump);
+        jj("describe", `exactly(@ & ${bump}, 1)`, "-m", `chore(release): 定档 ${version}`);
         jj("bookmark", "create", bookmark);
       }
     }

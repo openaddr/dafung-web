@@ -8,7 +8,7 @@ import {
 } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
-import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
+import { LONG_PRESS_MS, onPressInterrupted } from "@app/hooks/use-long-press";
 
 const DIRECTION_THRESHOLD = 5;
 const FLIP_DISTANCE = 24;
@@ -32,6 +32,7 @@ export function createRackPreview(): RackPreviewStore {
 }
 
 interface RackContact {
+  detach: () => void;
   origin: HTMLElement;
   pointerId: number;
   pointerType: string;
@@ -84,27 +85,19 @@ export function useHandRackGesture(
     const contact = active.current;
     if (contact === null) return;
     active.current = null;
+    contact.detach();
     stopGlow(contact);
     preview.setState(IDLE, true);
   }, [preview]);
 
-  useLayoutEffect(() => {
-    window.addEventListener("blur", cancel);
-    window.addEventListener("resize", cancel);
-    document.addEventListener("visibilitychange", cancel);
-    return () => {
-      window.removeEventListener("blur", cancel);
-      window.removeEventListener("resize", cancel);
-      document.removeEventListener("visibilitychange", cancel);
-      cancel();
-    };
-  }, [layoutKey, cancel]);
+  useLayoutEffect(() => cancel, [layoutKey, cancel]);
 
   const start = (event: PointerEvent<HTMLElement>, origin: HTMLElement) => {
     if (!event.isPrimary || event.button !== 0 || cardBlocked(origin)) return null;
     cancel();
     origin.setPointerCapture(event.pointerId);
     const contact: RackContact = {
+      detach: onPressInterrupted(cancel),
       origin,
       pointerId: event.pointerId,
       pointerType: event.pointerType,

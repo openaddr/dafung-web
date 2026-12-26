@@ -17,26 +17,24 @@ import {
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { useFxStore } from "@app/fx/fxStore";
 import { readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import { FakeSocket, installSeatServer, roomFields } from "./online-seat-socket";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { useGameStore } from "@app/store/gameStore";
 import { getController, setController } from "@app/controllers/registry";
 import { returnHome } from "@app/screens/shared/return-home";
 import { useNetStore } from "@app/store/netStore";
-import { eventsMsg, type DecisionOptions, type InboundMsg } from "@dafung/core/protocol/wire";
+import type { EventBatchMsg, InboundMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
+import type { RoomSession } from "@dafung/core/room/room";
 import {
-  redactEvents,
-  projectSeatSummary,
-  seatProgressOf,
-} from "@dafung/core/room/seat-projection";
+  deriveReactionDeadline,
+  installReactionDeadline,
+} from "@dafung/core/room/reaction-deadline";
+import { assembleDownlinkShot, lobbyView, seatProgressOf } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type: "json" };
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
@@ -102,59 +100,46 @@ function authority(seatCount = 2): GameEngine {
   return engine;
 }
 
-function hydrate(
-  socket: FakeSocket,
+interface RecoveryStep {
+  autoPilot?: boolean;
+  autopilotRevision?: number;
+  decisionRevision?: number;
+}
+
+/** 只提供测试房身份、托管状态与固定时钟，决策授权和可见内容交给真实下行装配。 */
+function recoveryRoom(
   engine: GameEngine,
-  autoPilot = false,
-  controlRevision = autoPilot ? 1 : 0,
-): void {
-  const selectingCapital =
-    engine.phase === "Setup" && engine.currentSetupPlayerIndex === controller.seat;
-  const playingJinnang =
-    !autoPilot &&
-    engine.phase === "Playing" &&
-    engine.turnPhase === "AwaitingJinnang" &&
-    engine.decisionOwner === controller.seat;
-  const reaction = engine.pendingReaction;
-  const answeringReaction =
-    !autoPilot && reaction !== null && reactionQueriesSeat(reaction.view, controller.seat);
-  const decisionOptions: DecisionOptions | undefined = selectingCapital
-    ? {
-        kind: "pickCapital",
-        options: engine.offeredCapitals.map((tileIndex) => {
-          const option = capitalChoiceOf(engine, controller.seat, tileIndex);
-          if (!("tileIndex" in option)) throw new Error(option.reason);
-          return option;
-        }),
-      }
-    : playingJinnang
-      ? {
-          kind: "playJinnang",
-          choices: engine.choicesFor(),
-          pendingJinnang: engine.pendingJinnang,
-          pendingSkill: engine.pendingSkill,
-        }
-      : answeringReaction
-        ? reactionChoicesForSeat(engine, controller.seat)
-        : undefined;
-  socket.receive({
-    type: "snapshot",
-    ...roomFields(true, autoPilot, engine.players.length),
+  { autoPilot = false, autopilotRevision = 0, decisionRevision = 0 }: RecoveryStep = {},
+) {
+  const { roomId, host, mapId, seats } = roomFields(true, false, engine.players.length);
+  const room: RoomSession = {
+    roomId,
+    hostSeat: host,
+    hostConfig: {},
+    mapId,
+    engine,
     seatCount: engine.players.length,
-    ...projectSeatSummary(engine, controller.seat),
-    decisionPoint: selectingCapital
-      ? "capital-step"
-      : playingJinnang
-        ? "jinnang-step"
-        : answeringReaction
-          ? `reaction-${reaction.seq}`
-          : null,
-    decisionOptions,
-    autopilot: {
-      on: autoPilot,
-      decisionPoint: `autopilot-${controlRevision}`,
-    },
-  });
+    seats: seats.map(({ kind, guohao, seat }) => ({
+      kind,
+      guohao,
+      token: `seat-${seat}`,
+      reconnectId: null,
+    })),
+    autoPilot: new Set(autoPilot ? [controller.seat] : []),
+    autopilotRevisions: seats.map(({ seat }) => (seat === controller.seat ? autopilotRevision : 0)),
+    submissions: { decisionRevision, entries: [] },
+  };
+  const now = () => 0;
+  installReactionDeadline(room, deriveReactionDeadline(room, engine, now), now);
+  return { room, online: new Set(seats.map(({ seat }) => seat)) };
+}
+
+function hydrate(socket: FakeSocket, engine: GameEngine, step?: RecoveryStep) {
+  const { room, online } = recoveryRoom(engine, step);
+  const shot = assembleDownlinkShot(room, online, controller.seat, [], true);
+  const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
+  socket.receive(snapshot);
+  return { snapshot, ...shot.decisionCursor };
 }
 
 function finishOpening(engine: GameEngine, ...unowned: string[]) {
@@ -168,9 +153,13 @@ function finishOpening(engine: GameEngine, ...unowned: string[]) {
 }
 
 function deliverEvents(socket: FakeSocket, engine: GameEngine) {
-  socket.receive(
-    JSON.parse(eventsMsg(redactEvents(engine.gameEvents, controller.seat), seatProgressOf(engine))),
-  );
+  const { room, online } = recoveryRoom(engine);
+  const { decisionPoint, autopilot } = controller.seatView;
+  const { events } = assembleDownlinkShot(room, online, controller.seat, engine.gameEvents, false, {
+    decisionPoint,
+    autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
+  });
+  if (events !== null) socket.receive(JSON.parse(events));
 }
 
 function chooseCapital(tileIndex: number) {
@@ -511,6 +500,11 @@ describe("OnlineController 原座恢复", () => {
     ]);
     endTurn();
     expect(engine.turnPhase).toBe("AwaitingRoundSkillDraft");
+    const { decisionPoint, decisionOptions, snapshot } = controller.seatView;
+    expect(decisionPoint).toBeString();
+    if (decisionOptions?.kind !== "roundSkillDraft") throw new Error("缺少轮首选技候选");
+    expect(snapshot.roundSkillDraft).toEqual(decisionOptions);
+    expect(snapshot.nextSkillDraftRound).toBeGreaterThan(engine.round);
     expect(groups()).toEqual([
       ["roundEnd", 1, 3],
       ["turn", 1, 3],
@@ -780,7 +774,7 @@ describe("OnlineController 原座恢复", () => {
     first.open();
     // 旧实现把 open 当完成:此处先红,不靠 reconnect 方法缺席证明回归。
     expect(useNetStore.getState().connection).toBe("calibrating");
-    hydrate(first, engine);
+    const opening = hydrate(first, engine);
     expect(controller.sessionReady).toBe(true);
     chooseCapital(engine.offeredCapitals[0]);
     expect(first.sent).toHaveLength(1);
@@ -791,7 +785,7 @@ describe("OnlineController 原座恢复", () => {
         roomId: "SAME",
         seat: 1,
         submissionId: expect.any(String),
-        decisionPoint: "capital-step",
+        decisionPoint: opening.decisionPoint,
         cmd: { type: "pickCapital", tileIndex: engine.offeredCapitals[0]! },
       },
       requestId: expect.any(Number),
@@ -866,7 +860,7 @@ describe("OnlineController 原座恢复", () => {
     expect(controller.dispatchIntent({ type: "pass" }).status).toBe("unavailable");
     controller.setAutoPilot(false);
     expect(third.sent).toEqual([]);
-    hydrate(third, engine, true);
+    const managed = hydrate(third, engine, { autoPilot: true, autopilotRevision: 1 });
     expect(controller.sessionReady).toBe(true);
     expect(controller.autoPilotOn).toBe(true);
     expect(controller.interactive).toBe(false);
@@ -877,7 +871,7 @@ describe("OnlineController 原座恢复", () => {
       submission: {
         roomId: "SAME",
         seat: 1,
-        decisionPoint: "autopilot-1",
+        decisionPoint: managed.autopilotDecisionPoint,
         cmd: { type: "setAutoPilot", on: false },
       },
     });
@@ -891,7 +885,7 @@ describe("OnlineController 原座恢复", () => {
       submissionId: reclaim.submission.submissionId,
     });
     expect(controller.seatView.autopilotInteractive).toBe(false);
-    hydrate(third, engine, false, 2);
+    const manual = hydrate(third, engine, { autopilotRevision: 2 });
     expect(controller.seatView.autopilotInteractive).toBe(true);
     expect(controller.dispatchIntent({ type: "pass" })).toEqual({ status: "submitted" });
     expect(JSON.parse(third.sent[1]!)).toMatchObject({
@@ -899,7 +893,7 @@ describe("OnlineController 原座恢复", () => {
       submission: {
         roomId: "SAME",
         seat: controller.seat,
-        decisionPoint: "jinnang-step",
+        decisionPoint: manual.decisionPoint,
         submissionId: expect.any(String),
         cmd: { type: "useJinnang", cardId: null },
       },
@@ -1033,29 +1027,24 @@ describe("OnlineController 原座恢复", () => {
     await controller.joinRoom("SAME");
     const socket = sockets[0]!;
     socket.open();
-    socket.receive({
-      type: "snapshot",
-      ...managed,
-      seatCount: engine.players.length,
-      ...projectSeatSummary(engine, 1),
-      decisionPoint: null,
+    const previous = hydrate(socket, engine, { autoPilot: true, autopilotRevision: 1 });
+    expect(useGameStore.getState().interactive).toBe(false);
+    const { room, online } = recoveryRoom(engine, { autopilotRevision: 2 });
+    const shot = assembleDownlinkShot(room, online, controller.seat, [], false, previous);
+    if (shot.events === null) throw new Error("收回托管后缺少授权更新");
+    const update: EventBatchMsg = JSON.parse(shot.events);
+    expect(update.events).toEqual([]);
+    expect(update.reactionTiming).toEqual({
+      seq: engine.pendingReaction!.seq,
+      remainingMs: engine.pendingReaction!.view.windowMs,
     });
-    expect(useGameStore.getState().interactive).toBe(false);
-    const point = "原反应窗";
-    const seq = engine.pendingReaction!.seq;
-    socket.receive(
-      JSON.parse(
-        eventsMsg(
-          [],
-          seatProgressOf(engine),
-          { seq, remainingMs: 8000 },
-          point,
-          reactionChoicesForSeat(engine, 1),
-        ),
-      ),
-    );
-    expect(useGameStore.getState().interactive).toBe(false);
-    socket.receive({ type: "lobby", seatCount: 3, ...roomFields(true, false, 3) });
+    const point = update.decisionPoint;
+    if (point === null) throw new Error("收回托管后缺少应答决策点");
+    // 房间先送按席授权，再送大厅元数据。本席收到空批即可手答。
+    expect(update.autopilot).toMatchObject({ on: false });
+    socket.receive(update);
+    expect(useGameStore.getState().interactive).toBe(true);
+    socket.receive(lobbyView(room, online));
     expect(controller.seatView).toMatchObject({ decisionPoint: point, interactive: true });
     expect(controller.dispatchIntent({ type: "pass" })).toEqual({
       status: "submitted",
@@ -1064,11 +1053,7 @@ describe("OnlineController 原座恢复", () => {
     expect(sent.submission.decisionPoint).toBe(point);
     if (sent.submission.cmd.type !== "respondReaction") throw new Error("缺少反应应答提交");
     engine.submitCommand(sent.submission.cmd);
-    socket.receive(
-      JSON.parse(
-        eventsMsg(redactEvents(engine.gameEvents, 1), seatProgressOf(engine), undefined, null),
-      ),
-    );
+    deliverEvents(socket, engine);
     expect(controller.seatView).toMatchObject({
       decisionPoint: null,
       interactive: false,
@@ -1130,9 +1115,7 @@ describe("OnlineController 原座恢复", () => {
     const logOffset = engine.log.length;
     if (accepted.submission.cmd.type !== "respondReaction") throw new Error("缺少反应应答提交");
     engine.submitCommand(accepted.submission.cmd);
-    socket.receive(
-      JSON.parse(eventsMsg(redactEvents(engine.gameEvents, 1), seatProgressOf(engine))),
-    );
+    deliverEvents(socket, engine);
     expect(controller.seatView.snapshot.pendingReaction).toBeNull();
     expect(controller.seatSnapshot!.players[1].jinnangHand).toEqual([]);
     expect(outcomes()).toHaveLength(1);
@@ -1157,22 +1140,7 @@ describe("OnlineController 原座恢复", () => {
     await controller.joinRoom("SAME");
     const first = sockets[0]!;
     first.open();
-    const snapshot = {
-      type: "snapshot" as const,
-      ...roomFields(true, false, engine.players.length),
-      seatCount: engine.players.length,
-      ...projectSeatSummary(engine, 1),
-    };
-    first.receive({
-      ...snapshot,
-      decisionPoint: "first",
-      decisionOptions: {
-        kind: "playJinnang",
-        choices: engine.choicesFor(),
-        pendingJinnang: null,
-        pendingSkill: null,
-      },
-    });
+    const opening = hydrate(first, engine);
     expect(controller.dispatchIntent({ type: "selectCard", handIndex: 2 }).status).toBe("draft");
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     const sent = JSON.parse(first.sent[0]!) as Extract<InboundMsg, { type: "submit" }>;
@@ -1185,7 +1153,7 @@ describe("OnlineController 原座恢复", () => {
       submission: {
         roomId: "SAME",
         seat: 1,
-        decisionPoint: "first",
+        decisionPoint: opening.decisionPoint,
       },
     });
     expect(typeof sent.submission.submissionId).toBe("string");
@@ -1208,11 +1176,11 @@ describe("OnlineController 原座恢复", () => {
     const current = sockets[1]!;
     current.open();
     expect(current.sent).toHaveLength(0);
-    const next = { ...snapshot, decisionPoint: "next" };
-    current.receive(next);
-    current.receive(next);
+    const next = hydrate(current, engine, { decisionRevision: 1 });
+    expect(next.decisionPoint).not.toBe(opening.decisionPoint);
+    current.receive(next.snapshot);
     expect(current.sent).toEqual(first.sent);
-    expect(controller.seatView.decisionPoint).toBe("next");
+    expect(controller.seatView.decisionPoint).toBe(next.decisionPoint);
     current.receive({
       type: "submissionResult",
       submissionId: sent.submission.submissionId,
@@ -1225,7 +1193,7 @@ describe("OnlineController 原座恢复", () => {
     current.disconnect();
     controller.reconnect();
     sockets[2]!.open();
-    sockets[2]!.receive(next);
+    sockets[2]!.receive(next.snapshot);
     expect(sockets[2]!.sent).toHaveLength(0);
   });
 

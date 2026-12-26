@@ -1,10 +1,4 @@
-import {
-  dismissedMsg,
-  dispatchInbound,
-  encodeDownlink,
-  errorMsg,
-  type PlayerSubmission,
-} from "../protocol/wire";
+import { dispatchInbound, encodeDownlink, type PlayerSubmission } from "../protocol/wire";
 import type { RoomManagementCredentials, SeatEntry } from "../protocol/lobby-api";
 import { RoomError, type RoomRegistry, type RoomSession } from "./room";
 import { SeatDownlink, type DownlinkKind } from "./seat-downlink";
@@ -98,7 +92,7 @@ export class SeatConnections {
 
   dismissRoom(roomId: string, hostToken: string): RoomSession {
     const room = this.rooms.dismissRoom(roomId, hostToken);
-    this.release(room, dismissedMsg(roomId));
+    this.release(room, encodeDownlink({ type: "dismissed", roomId }));
     return room;
   }
 
@@ -208,7 +202,11 @@ export class SeatConnections {
         );
         if (result.ok || !endpoint.open || !isCurrent()) return;
         endpoint.send(
-          errorMsg(result.message, "requestId" in result ? result.requestId : undefined),
+          encodeDownlink({
+            type: "error",
+            error: result.message,
+            requestId: result.reason === "rejected" ? result.requestId : undefined,
+          }),
           "error",
         );
       },

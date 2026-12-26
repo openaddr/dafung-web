@@ -119,8 +119,8 @@ export function RoundSkillDraftPanel({
               initialFocus={false}
               finalFocus={() => heldOrigin.trigger}
             >
-              <header className="round-skill-held-heading">
-                <DialogTitle className="round-skill-held-title">已有技能</DialogTitle>
+              <header className="skill-card-inspection-heading">
+                <DialogTitle className="skill-card-inspection-title">已有技能</DialogTitle>
                 <RoundClose testid={TESTIDS.modalClose} />
               </header>
               <ScrollArea className="round-skill-held-body">

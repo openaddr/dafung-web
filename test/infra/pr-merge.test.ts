@@ -31,7 +31,29 @@ function jj(root: string, ...args: string[]): string {
   return result.output.trim();
 }
 
-function fixture(extraFiles: Record<string, string> = {}) {
+function addMain(root: string, base: string) {
+  const main = join(root, "tmp/main");
+  jj(root, "workspace", "rename", "delivery");
+  // 主树只需验证停靠位，避免子目录中的另一份测试被 Bun 重复发现。
+  jj(
+    root,
+    "workspace",
+    "add",
+    "--name",
+    "default",
+    "--revision",
+    base,
+    "--sparse-patterns",
+    "empty",
+    main,
+  );
+  return main;
+}
+
+function fixture(
+  extraFiles: Record<string, string> = {},
+  workspace: "delivery" | "default" = "delivery",
+) {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   const root = mkdtempSync(join(ROOT, "tmp/pr-merge-"));
   roots.push(root);
@@ -120,6 +142,7 @@ if (check === "build:bundle" && process.env.ADVANCE_BASE) {
     join(root, "tmp/remote-boundary.ts"),
     `import { appendFileSync, writeFileSync } from "node:fs";
 const spawn = Bun.spawnSync;
+const pr = { number: 42, url: "https://github.com/openaddr/dafung-web/pull/42", baseRefName: "master", headRefOid: process.env.FIXTURE_RECOVERY };
 let fetchCount = 0;
 let swapped = false;
 Bun.spawnSync = (args, options) => {
@@ -147,9 +170,9 @@ Bun.spawnSync = (args, options) => {
   if (args[0] === "jj" && process.env.FIXTURE_REAL_PUSH) return spawn(args, options);
   let output = "";
   if (args[0] === "gh") {
-    if (args.includes("list") && args.includes("open")) output = process.env.FIXTURE_OPEN_PR ? JSON.stringify([{url:"https://github.com/fixture/repo/pull/43"}]) : "[]";
-    else if (args.includes("list")) output = process.env.FIXTURE_EMPTY_GH ? "" : process.env.FIXTURE_RECOVERY ? JSON.stringify([{url:"https://github.com/fixture/repo/pull/42", mergedAt:new Date().toISOString()}]) : "[]";
-    else if (args.includes("create")) output = "https://github.com/fixture/repo/pull/42";
+    if (args.includes("list") && args.includes("open")) output = process.env.FIXTURE_OPEN_PR ? JSON.stringify([{url:"https://github.com/openaddr/dafung-web/pull/43"}]) : "[]";
+    else if (args.includes("list")) output = process.env.FIXTURE_EMPTY_GH ? "" : process.env.FIXTURE_RECOVERY ? JSON.stringify([{...pr, mergedAt:new Date().toISOString()}]) : "[]";
+    else if (args.includes("create")) output = pr.url;
     else if (args.includes("view") && args.includes("baseRefName,baseRefOid")) {
       const base = spawn(["jj", "log", "-r", "master@origin", "--no-graph", "-T", "commit_id"], { stdout: "pipe", stderr: "pipe" });
       if (base.exitCode !== 0) throw new Error(base.stderr.toString());
@@ -158,12 +181,21 @@ Bun.spawnSync = (args, options) => {
     else if (process.env.FIXTURE_COMPLETE && args.includes("merge")) {
       const target = spawn(["jj", "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id"], { stdout: "pipe", stderr: "pipe" });
       if (target.exitCode !== 0 || args[args.indexOf("--match-head-commit") + 1] !== target.stdout.toString().trim()) throw new Error("合并未绑定已检查的目标提交");
+      pr.headRefOid = process.env.FIXTURE_BAD_HEAD ? "f".repeat(40) : target.stdout.toString().trim();
+      if (process.env.FIXTURE_MOVED_HEAD) {
+        const moved = spawn(["jj", "bookmark", "move", "codex/fixture", "--to", "master", "--allow-backwards"]);
+        if (moved.exitCode !== 0) throw new Error(moved.stderr.toString());
+      }
+      if (process.env.FIXTURE_MERGE_ERROR) return { stdout: Buffer.alloc(0), stderr: Buffer.from("HTTP 502: Bad Gateway"), exitCode: 1 };
       output = "";
     }
-    else if (args.includes("view") && args.includes("state,mergedAt,mergeCommit,url") && (process.env.FIXTURE_COMPLETE || process.env.FIXTURE_RECOVERY)) {
-      output = JSON.stringify({ state: "MERGED", mergedAt: "2026-11-06T10:12:34Z", mergeCommit: { oid: "a".repeat(40) }, url: "https://github.com/fixture/repo/pull/42" });
+    else if (args.includes("view") && (process.env.FIXTURE_COMPLETE || process.env.FIXTURE_RECOVERY)) {
+      const fields = args[args.indexOf("--json") + 1].split(",");
+      const receipt = process.env.FIXTURE_STILL_OPEN
+        ? { ...pr, state: "OPEN", mergedAt: null, mergeCommit: null }
+        : { ...pr, state: "MERGED", mergedAt: "2026-11-06T10:12:34Z", mergeCommit: { oid: "a".repeat(40) } };
+      output = JSON.stringify(receipt, [...fields, "oid"]);
     }
-    else if (process.env.FIXTURE_COMPLETE && args.includes("view")) output = "MERGED";
     else throw new Error("本测试不允许实际合并: " + JSON.stringify(args));
   }
   return { stdout: Buffer.from(output), stderr: Buffer.alloc(0), exitCode: 0 };
@@ -191,7 +223,8 @@ Bun.spawnSync = (args, options) => {
   );
   jj(root, "bookmark", "set", "codex/fixture");
   jj(root, "new");
-  return { root, base, middle, remote };
+  const main = workspace === "default" ? root : addMain(root, base);
+  return { root, base, middle, remote, main };
 }
 
 function merge(
@@ -356,7 +389,7 @@ testMerge(
   "已安装的依赖文件原地变化时重跑类型检查",
   () => {
     const dependency = "node_modules/fixture/lib/index.d.ts";
-    const { root } = fixture({ [dependency]: "export type T = string;\n" });
+    const { root } = fixture({ [dependency]: "export type T = string;\n" }, "default");
     const file = join(root, dependency);
     const timestamp = new Date("2026-12-01T00:00:00Z");
     utimesSync(file, timestamp, timestamp);
@@ -692,6 +725,67 @@ testMerge(
   20_000,
 );
 
+// 仅记录交给发版流程的提交。版本 PR 和发布由 pr-release.test.ts 单独验证。
+const releaseProbe = {
+  "scripts/pr-release.ts":
+    'export const preparePrRelease = () => (commit: string) => console.log("fixture release " + commit);',
+};
+
+function mergeAfter502(env: Record<string, string> = {}) {
+  const { root, remote } = fixture(releaseProbe);
+  const result = merge(
+    root,
+    { FIXTURE_COMPLETE: "1", FIXTURE_MERGE_ERROR: "1", FIXTURE_REAL_PUSH: "1", ...env },
+    [],
+    "--release",
+  );
+  expect(result.output).toContain("HTTP 502: Bad Gateway");
+  const log = readFileSync(join(root, "tmp/remote.log"), "utf8");
+  expect(log.match(/"merge"/g)).toHaveLength(1);
+  expect(log).toMatch(/"merge","42".*\n.*"view","42".*mergeCommit/);
+  expect(log).not.toContain('"close"');
+  return { root, remote, result, log };
+}
+
+testMerge(
+  "合入命令报错后查询本次 PR 回执，已合入则收账并按请求发版",
+  () => {
+    const { root, result } = mergeAfter502();
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain("[result] merge · PR #42 · 合入于 2026-11-06T10:12:34Z");
+    expect(result.output).toContain("fixture release " + "a".repeat(40));
+    expect(jj(root, "bookmark", "list")).not.toContain("codex/fixture");
+  },
+  30_000,
+);
+
+testMerge(
+  "合入命令报错后回执不符、仍开放或书签被移动，保留分支和书签且不发版",
+  () => {
+    for (const failure of ["FIXTURE_BAD_HEAD", "FIXTURE_STILL_OPEN", "FIXTURE_MOVED_HEAD"]) {
+      const { root, remote, result, log } = mergeAfter502({ [failure]: "1" });
+      expect(result.code, result.output).not.toBe(0);
+      expect(result.output).toContain("保留");
+      expect(result.output).not.toContain("fixture release");
+      if (failure === "FIXTURE_STILL_OPEN") expect(log.match(/mergeCommit/g)).toHaveLength(5);
+      const ref = "refs/heads/codex/fixture";
+      const branch = command(root, ["git", "--git-dir", remote, "rev-parse", ref]);
+      expect(branch.code, branch.output).toBe(0);
+      if (failure === "FIXTURE_MOVED_HEAD") {
+        expect(log.match(/"push"/g)).toHaveLength(1);
+        expect(
+          jj(root, "log", "-r", "codex/fixture & master", "--no-graph", "-T", "commit_id"),
+        ).not.toBe("");
+        continue;
+      }
+      expect(branch.output.trim()).toBe(
+        jj(root, "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id"),
+      );
+    }
+  },
+  60_000,
+);
+
 testMerge(
   "自动归拢收口保留旧链上其他工作区与书签",
   () => {
@@ -724,9 +818,25 @@ testMerge(
 );
 
 testMerge(
-  "同树工作区安全起空层并保留原提交",
+  "同树时保留主树和在途改动，只允许独立交付区起空层及归拢",
   () => {
-    const { root } = fixture();
+    const { root, base } = fixture({}, "default");
+    const refuse = () => {
+      const before = jj(root, "log", "-r", "@", "--no-graph", "-T", "commit_id");
+      const result = merge(root);
+      expect(result.code, result.output).not.toBe(0);
+      expect(jj(root, "log", "-r", "@", "--no-graph", "-T", "commit_id")).toBe(before);
+      expect(() => readFileSync(join(root, "tmp/checks.log"))).toThrow();
+    };
+    refuse();
+    jj(root, "edit", "codex/fixture");
+    refuse();
+    addMain(root, base);
+    jj(root, "new", "-m", "在途任务");
+    refuse();
+    jj(root, "new", base, "-m", "独立同树改动");
+    jj(root, "restore", "--from", "codex/fixture");
+    refuse();
     jj(root, "edit", "codex/fixture");
     const before = jj(root, "log", "-r", "@", "--no-graph", "-T", "commit_id");
     const result = merge(root);
@@ -740,7 +850,7 @@ testMerge(
 testMerge(
   "不同树时拒绝收口,切到目标树后才检查",
   () => {
-    const { root, base } = fixture();
+    const { root, base } = fixture({}, "default");
     jj(root, "new", base, "-m", "单提交");
     writeFileSync(join(root, "docs/note.md"), "目标树\n");
     jj(root, "bookmark", "move", "codex/fixture", "--to", "@", "--allow-backwards");
@@ -770,10 +880,7 @@ testMerge(
   "收账前置失败时不假报已停靠新基线",
   () => {
     for (const failure of ["fetch", "move"]) {
-      const { root, base } = fixture();
-      const main = join(root, "tmp/main-workspace");
-      jj(root, "workspace", "rename", "integration");
-      jj(root, "workspace", "add", "--name", "default", "--revision", base, main);
+      const { root, main } = fixture();
       const mainBefore = jj(main, "log", "-r", "@", "--no-graph", "-T", "commit_id");
       const result = command(
         root,
@@ -806,8 +913,10 @@ testMerge(
   "同名未合 PR 存在时不进入恢复清理",
   () => {
     const { root } = fixture();
-    const result = merge(root, { FIXTURE_RECOVERY: "1", FIXTURE_OPEN_PR: "1" });
+    const head = jj(root, "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id");
+    const result = merge(root, { FIXTURE_RECOVERY: head, FIXTURE_OPEN_PR: "1" });
     expect(result.code, result.output).not.toBe(0);
+    expect(result.output).toContain("仍有未合 PR");
     const writes = readFileSync(join(root, "tmp/remote.log"), "utf8");
     expect(writes).not.toContain('"push"');
     expect(jj(root, "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id")).toMatch(
@@ -908,10 +1017,40 @@ testMerge(
 );
 
 testMerge(
+  "恢复时旧回执不能删除同名新书签或新远端分支，也不发版",
+  () => {
+    const { root, remote, base } = fixture(releaseProbe);
+    const local = () => jj(root, "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id");
+    const head = local();
+    const recovery = { FIXTURE_RECOVERY: head, FIXTURE_REAL_PUSH: "1" };
+    jj(root, "git", "push", "--allow-empty-description", "--bookmark", "codex/fixture");
+    const ref = "refs/heads/codex/fixture";
+    for (const [bookmark, branch] of [
+      [base, head],
+      [head, base],
+    ]) {
+      jj(root, "bookmark", "move", "codex/fixture", "--to", bookmark, "--allow-backwards");
+      expect(command(root, ["git", "--git-dir", remote, "update-ref", ref, branch]).code).toBe(0);
+      const result = merge(root, recovery, [], "--release");
+      expect(result.code, result.output).not.toBe(0);
+      expect(result.output).not.toContain("fixture release");
+      expect(readFileSync(join(root, "tmp/remote.log"), "utf8")).not.toMatch(
+        /"push"|"merge"|"close"/,
+      );
+      expect(local()).toBe(bookmark);
+      const origin = command(root, ["git", "--git-dir", remote, "rev-parse", ref]);
+      expect(origin.output.trim()).toBe(branch);
+    }
+  },
+  30_000,
+);
+
+testMerge(
   "合入后及中断恢复仅删除本票远端书签,其他待删除书签不受影响",
   () => {
     for (const alreadyDeleted of [false, true]) {
       const { root, remote } = fixture();
+      const head = jj(root, "log", "-r", "codex/fixture", "--no-graph", "-T", "commit_id");
       jj(root, "bookmark", "set", "codex/other", "-r", "codex/fixture");
       jj(
         root,
@@ -926,8 +1065,13 @@ testMerge(
       jj(root, "bookmark", "delete", "codex/other");
       if (alreadyDeleted) jj(root, "bookmark", "delete", "codex/fixture");
 
-      const recovered = merge(root, { FIXTURE_RECOVERY: "1", FIXTURE_REAL_PUSH: "1" });
+      const recovery = { FIXTURE_RECOVERY: head, FIXTURE_REAL_PUSH: "1" };
+      const recovered = merge(root, recovery);
       expect(recovered.code, recovered.output).toBe(0);
+      if (alreadyDeleted) {
+        const retry = merge(root, recovery);
+        expect(retry.code, retry.output).toBe(0);
+      }
       expect(() => readFileSync(join(root, "tmp/checks.log"), "utf8")).toThrow();
       const refs = command(root, [
         "git",

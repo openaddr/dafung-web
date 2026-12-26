@@ -286,7 +286,6 @@ export interface TreasureExplorationEvent {
 
 /** 本次实际行动的公开进度。序号与公开日志一致，不含私有事件和未采用的应答。 */
 export interface ActionProgress {
-  readonly gameId: string;
   readonly round: number;
   readonly turn: number;
   readonly seat: number | null;
@@ -313,6 +312,15 @@ export interface CapitalFounding {
   balance: number;
   seal: SealEvent;
   city: PropertyChangedEvent;
+}
+
+/** 军情密探按席交付（ADR-0016）。仅窥方打开牌列，关闭即清。 */
+export interface PeekRevealed {
+  readonly kind: "peekRevealed";
+  readonly viewerSeat: number;
+  readonly cardId: string;
+  readonly guohao: string;
+  readonly hand: readonly string[];
 }
 
 /** 表现事件:数组顺序 = 播放顺序(present 串行 await)。宁可少而精,按两侧现有
@@ -366,21 +374,7 @@ type PresentationCue =
     }
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened" }
-  /** 军情密探的 peekApplied 事件提供实际锦囊手牌。联机按座位裁剪（ADR-0016），
-   *  只有 viewerSeat 对应的客户端打开牌列。牌列关闭即逝，事件不占演出锁。 */
-  | {
-      kind: "peekRevealed";
-      /** 窥方座位(仅此座位的客户端渲染弹层)。 */
-      viewerSeat: number;
-      /** 被窥者座位。 */
-      targetSeat: number;
-      /** 所因锦囊 id(提取期透传,弹层题名按目录回查——UI 不硬编码牌名,#1067)。 */
-      cardId: string;
-      /** 被窥者国号，供牌列副题显示。 */
-      guohao: string;
-      /** 被窥者锦囊手牌内容(非 viewer 座位恒空——redactEvents 逐座位裁,ADR-0016)。 */
-      hand: string[];
-    }
+  | PeekRevealed
   /** 不绑定视觉效果的独立音效。 */
   | { kind: "sound"; event: SoundEvent }
   | { kind: "cityBurned"; tileIndex: number; actualDamage: number }
@@ -415,38 +409,26 @@ export interface DuelSignsEvent {
   };
 }
 
-type DuelSeats = readonly Pick<SeatSnapshot["players"][number], "id" | "colorIndex" | "guohao">[];
+type DuelSeat = Pick<SeatSnapshot["players"][number], "colorIndex" | "guohao">;
 
-export function duelSide(roll: PindianRoll, seats: DuelSeats): DuelSide {
-  const { id, colorIndex, guohao } = eventSeatPlayer(seats, roll.seat, "duelResolved.sides.seat");
-  return { ...roll, playerId: id, colorIndex, guohao };
+/** 签面在提取时定格该席的国号、席色与本次拼点掷点。 */
+export type DuelSide = PindianRoll & DuelSeat;
+
+export function duelSide(roll: PindianRoll, seats: readonly DuelSeat[]): DuelSide {
+  const { colorIndex, guohao } = eventSeatPlayer(seats, roll.seat, "duelResolved.sides.seat");
+  return { ...roll, colorIndex, guohao };
 }
 
 /** 重掷沿用此前退出拼点的签面。活窗和收窗都只保留每席最后一次公开的点数。 */
 export function settledDuelSides(
   rolls: readonly PindianRoll[],
   ties: MatchStatistics["duels"],
-  seats: DuelSeats,
+  seats: readonly DuelSeat[],
 ) {
   const previous = new Map<number, PindianRoll>();
   for (const { sides } of ties) for (const side of sides) previous.set(side.seat, side);
   for (const { seat } of rolls) previous.delete(seat);
   return Array.from(previous.values(), (roll) => duelSide(roll, seats));
-}
-
-/** 单枚签面(拼点一方):座位身份元数据 + 掷点,提取期按引擎态解析齐。 */
-export interface DuelSide {
-  /** 绝对座位号(testid/判词定位)。 */
-  seat: number;
-  /** 玩家 id(语义信息,演出不消费)。 */
-  playerId: string;
-  /** 国号(签头文字)。 */
-  guohao: string;
-  /** 签头底色对应的玩家配色下标。 */
-  colorIndex: number;
-  /** 拼点掷点（签身骨牌大字一至七）。 */
-  roll: number;
-  bonus?: number;
 }
 
 /** 签面大胜只看前两名的实际拼点值之差。 */
@@ -489,9 +471,8 @@ export interface FxSink {
   bankruptCeremony(ev: BankruptcyExitEvent): Promise<void>;
   /** 下发使用者和目标的城格与槽位偏移，在沙盘上绘制出牌指示线。 */
   spawnJinnangLine(line: CardLine): void;
-  /** 窥探弹层(#575):viewer-only 一次性演出开关态下发(fxStore.peek,关闭即清);
-   *  同步、无编排时长,非 viewer 座位由弹层组件自门。 */
-  revealPeek(ev: Extract<PresentationEvent, { kind: "peekRevealed" }>): void;
+  /** 窥探弹层同步打开，不占演出时长。 */
+  revealPeek(ev: PeekRevealed): void;
   /** 城防升级或易主时通知沙盘播放本次城池变化。 */
   announceTileChange(ev: PropertyChangedEvent): void;
   showBurningPulse(tileIndex: number, actualDamage: number): void;

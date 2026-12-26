@@ -49,7 +49,6 @@ import type {
 // (wire 对本模块/room 的引用全是 type 导入,构建期擦除,无运行时环。)
 import {
   encodeDownlink,
-  eventsMsg,
   type AutopilotDecision,
   type DecisionOptions,
   type GameLogMsg,
@@ -276,7 +275,7 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
   };
 }
 
-function seatDecisionDetailsOf(
+export function seatDecisionDetailsOf(
   e: GameEngine,
   seat: number,
   decision?: DecisionOptions,
@@ -288,7 +287,8 @@ function seatDecisionDetailsOf(
       : undefined;
   const hand = reason === undefined ? {} : { skillSwapUnavailable: reason };
   const skills = {
-    roundSkillDraft: roundSkillDecisionOf(e, seat),
+    roundSkillDraft:
+      decision?.kind === "roundSkillDraft" ? decision : roundSkillDecisionOf(e, seat),
     nextSkillDraftRound: nextSkillDraftRound(e, seat),
   };
   if (e.turnPhase === "AwaitingRoundSkillDraft" || seat !== e.decisionOwner)
@@ -301,13 +301,8 @@ function seatDecisionDetailsOf(
 }
 
 /** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
-export function projectSeatSummary(
-  e: GameEngine,
-  seat: number,
-  progress?: SeatProgress,
-  details?: SeatDecisionDetails,
-): SeatSummary {
-  return projectSeatSummaryWithLog(e, seat, projectGameLog(e.log), progress, details);
+export function projectSeatSummary(e: GameEngine, seat: number): SeatSummary {
+  return projectSeatSummaryWithLog(e, seat, projectGameLog(e.log));
 }
 
 function projectSeatSummaryWithLog(
@@ -358,14 +353,8 @@ function projectSeatSummaryWithLog(
 }
 
 /** 大厅返回房间字段，开局后同时附上接收座位可见的局面。 */
-export function clientView(
-  r: RoomSession,
-  onlineSeats: Set<number>,
-  seat: number,
-  progress?: SeatProgress,
-  details?: SeatDecisionDetails,
-) {
-  return prepareClientView(r, onlineSeats).viewForSeat(seat, progress, details);
+export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: number) {
+  return prepareClientView(r, onlineSeats).viewForSeat(seat);
 }
 
 /** 同拍的座位摘要共用公开战报与行号锚。手牌、反应窗和抉择仍逐席投影。 */
@@ -636,17 +625,16 @@ function assembleSeatDownlinkShot(
       decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
   const hasEvents = visibleEvents.length > 0 || decisionChanged;
   if (hasEvents && progress === undefined) throw new Error("未开始的房间不能发送对局事件");
+  const decision = { reactionTiming, decisionPoint, decisionOptions, autopilot };
   const events =
     progress !== undefined && hasEvents
-      ? eventsMsg(
-          visibleEvents,
+      ? encodeDownlink({
+          type: "events",
+          events: visibleEvents,
           progress,
-          reactionTiming,
-          decisionPoint,
-          decisionOptions,
-          autopilot,
-          details,
-        )
+          decisionDetails: details,
+          ...decision,
+        })
       : null;
   if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
   const snapshot = summary.viewForSeat(viewerSeat, progress, details);
@@ -654,9 +642,7 @@ function assembleSeatDownlinkShot(
     events,
     decisionCursor,
     snapshot: encodeDownlink(
-      snapshot.type === "snapshot"
-        ? { ...snapshot, reactionTiming, decisionPoint, decisionOptions, autopilot }
-        : snapshot,
+      snapshot.type === "snapshot" ? { ...snapshot, ...decision } : snapshot,
     ),
     logCursor: summary.logCursor,
   };

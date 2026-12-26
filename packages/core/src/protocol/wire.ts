@@ -96,7 +96,7 @@ export function submissionMsg(submission: PlayerSubmission, requestId?: number):
   return JSON.stringify({ type: "submit", submission, requestId });
 }
 
-// ──────────────────────────── 下行:union + 构造 ────────────────────────────
+// ──────────────────────────── 下行:union + 编码 ────────────────────────────
 export type JinnangDecisionOptions = {
   kind: "playJinnang";
   choices: readonly ChoiceOption[];
@@ -177,37 +177,7 @@ export type ServerMsg =
   | { type: "dismissed"; roomId: string }
   | { type: "error"; error: string; requestId?: number };
 
-/** 事件批消息构造(flush 下行;per-seat 脱敏在装配单口 assembleDownlinkShot 内部
- *  完成——#431 起 redaction 是装配必经步,本构造函数只管已装配批的封装)。 */
-export function eventsMsg(
-  events: GameEvent[],
-  progress: SeatProgress,
-  reactionTiming?: ReactionTiming,
-  decisionPoint: string | null = null,
-  decisionOptions?: DecisionOptions,
-  autopilot?: AutopilotDecision,
-  decisionDetails?: SeatDecisionDetails,
-): string {
-  return encodeDownlink({
-    type: "events",
-    events,
-    progress,
-    decisionDetails,
-    reactionTiming,
-    decisionPoint,
-    decisionOptions,
-    autopilot,
-  });
-}
-/** 错误回报可按请求号配对。玩家提交的权威结果由 submissionResult 确认。 */
-export function errorMsg(error: string, requestId?: number): string {
-  return encodeDownlink({ type: "error", error, requestId });
-}
-/** 房间解散消息构造。 */
-export function dismissedMsg(roomId: string): string {
-  return JSON.stringify({ type: "dismissed" as const, roomId });
-}
-/** 下行封装单口:lobby/snapshot 等已成形的 union 成员原样序列化。 */
+/** 座位投影和连接通知都在这里将已装配的消息编码为 JSON。 */
 export function encodeDownlink(msg: ServerMsg): string {
   return JSON.stringify(msg);
 }

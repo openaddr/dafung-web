@@ -27,7 +27,6 @@ export interface JinnangPublicCards {
 
 interface InspectionPublicCards {
   kind: "inspection";
-  moverSeat: number;
   sourceTileIndex: number;
   tileIndex: number;
   response: PublicCard | null;
@@ -167,12 +166,11 @@ function publicJinnangCardsOf(
 }
 
 function publicInspectionOf(
-  { userSeat, ownerSeat, cardId, tileIndex }: MarchReactionView,
+  { ownerSeat, cardId, tileIndex }: MarchReactionView,
   tokens: PublicTokens,
 ): InspectionPublicCards {
   return {
     kind: "inspection",
-    moverSeat: userSeat,
     sourceTileIndex: eventSeatPlayer(tokens, ownerSeat, cardId).position,
     tileIndex,
     response: null,

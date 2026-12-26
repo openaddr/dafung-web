@@ -48,7 +48,7 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
           certificateSha256: "f".repeat(64),
         }),
       );
-      for (const file of ["pr-release.ts", "release.ts", "command-log.ts"])
+      for (const file of ["pr-release.ts", "pr-merge-cleanup.ts", "release.ts", "command-log.ts"])
         cpSync(join(ROOT, "scripts", file), join(main, "scripts", file));
       const deployModule = JSON.stringify(join(ROOT, "scripts/deploy-vps.ts"));
       writeFileSync(
@@ -222,6 +222,13 @@ if (endpoint === releases && method === "GET") {
         "-e",
         `import { preparePrRelease } from "./scripts/pr-release"; preparePrRelease()("${feature}");`,
       ];
+      run(delivery, "jj", "describe", "-m", "在途任务");
+      const occupied = rev(delivery, "@");
+      const refused = spawn(delivery, ...flow);
+      expect(refused.exitCode).not.toBe(0);
+      expect(rev(delivery, "@")).toBe(occupied);
+      expect(refused.stderr.toString()).toContain("交付工作区");
+      run(delivery, "jj", "new", feature);
       const interrupted = spawn(delivery, ...flow);
       expect(interrupted.exitCode).not.toBe(0);
       expect(interrupted.stderr.toString()).toContain("模拟服务端包上传中断");

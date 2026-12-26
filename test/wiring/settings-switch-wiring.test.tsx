@@ -155,8 +155,8 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
     point(autopilot, "pointerdown");
     act(() =>
       useFxStore.getState().revealPeek({
+        kind: "peekRevealed",
         viewerSeat: 0,
-        targetSeat: 1,
         guohao: controller.seatView.snapshot.players[1].guohao,
         cardId: "军情密探",
         hand: [],

@@ -1,54 +1,16 @@
 // 核对下行帧结构和上行分发的错误分类。发送失败由传输层处理。
 import { describe, it, expect } from "bun:test";
-import type { SeatProgress } from "@dafung/core/protocol/seat-record";
-import type { GameEvent } from "@dafung/core/engine/game-events";
+import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
+import { RoomRegistry } from "@dafung/core/room/room";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import {
   dispatchInbound,
-  dismissedMsg,
-  encodeDownlink,
-  errorMsg,
-  eventsMsg,
   submissionMsg,
   type InboundOps,
   type PlayerSubmission,
   type ServerMsg,
 } from "@dafung/core/protocol/wire";
-
-/** 任意合法形状事件(事件载荷透传,编解码不关心词汇表——core GameEvent 为准)。 */
-function sampleEvent(): GameEvent {
-  return {
-    kind: "capitalSelected",
-    offeredCapitals: [0, 1, 4],
-    seat: 2,
-    round: 0,
-    turn: 0,
-    tileIndex: 0,
-    propertyId: "prop-changan",
-    cost: 2000,
-    holding: {
-      propertyId: "prop-changan",
-      group: "a",
-      level: 1,
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  };
-}
-
-const progress: SeatProgress = {
-  phase: "Setup",
-  setupPhase: "PickCapital",
-  turnPhase: "Roll",
-  decisionOwner: 0,
-  currentSetupPlayerIndex: 1,
-  currentDraftIndex: 1,
-  offeredCapitals: [2, 3],
-  pendingLand: null,
-  pendingDebt: null,
-  treasureVisitor: null,
-  lastLandOutcome: null,
-};
 
 const noCallOps: InboundOps = {
   submit: () => {
@@ -61,33 +23,7 @@ const noReply = {
   },
 };
 
-describe("wire 下行构造(#429 形状单源)", () => {
-  it("events/error/dismissed 三构造:JSON 文本解出即线上形状", () => {
-    const ev = sampleEvent();
-    expect(JSON.parse(eventsMsg([ev], progress))).toEqual({
-      type: "events",
-      events: [ev],
-      progress,
-      decisionPoint: null,
-    });
-    expect(JSON.parse(errorMsg("非法命令"))).toEqual({ type: "error", error: "非法命令" });
-    expect(JSON.parse(dismissedMsg("ABCD"))).toEqual({ type: "dismissed", roomId: "ABCD" });
-  });
-
-  it("encodeDownlink:任意 ServerMsg 成员原样序列化(lobby/snapshot 由 seat-projection 产出,编解码只管封装)", () => {
-    const msg: ServerMsg = { type: "dismissed", roomId: "XYZ" };
-    expect(JSON.parse(encodeDownlink(msg))).toEqual({ type: "dismissed", roomId: "XYZ" });
-    const batch: ServerMsg = {
-      type: "events",
-      events: [sampleEvent()],
-      progress,
-      decisionPoint: null,
-    };
-    expect(JSON.parse(encodeDownlink(batch))).toEqual(batch);
-  });
-});
-
-describe("wire 上行 dispatch(#429 错误回报=返回值)", () => {
+describe("座位提交与下行回执", () => {
   const submission: PlayerSubmission = {
     roomId: "ABCD",
     seat: 0,
@@ -149,19 +85,25 @@ describe("wire 上行 dispatch(#429 错误回报=返回值)", () => {
     ).rejects.toBe(failure);
   });
 
-  it("托管提交保存失败保留诊断请求号", async () => {
-    expect(
-      await dispatchInbound(
-        submissionMsg(autopilot, 9),
-        { submit: () => Promise.reject(new Error("房间保存失败")) },
-        noReply,
-      ),
-    ).toEqual({
-      ok: false,
-      reason: "rejected",
-      message: "房间保存失败",
-      requestId: 9,
-    });
+  it("保存失败的错误帧保留托管提交的请求号，解散通知标明原房间", async () => {
+    const persistence = new MemoryRoomPersistence();
+    const rooms = new RoomRegistry(persistence);
+    const seats = new SeatConnections(rooms);
+    const { room, token } = rooms.createRoom({ seatCount: 2, botIdx: new Set(), hostConfig: {} });
+    const { roomId } = room;
+    const { host, client } = createMemorySocketPair(0);
+    const connection = seats.connect(roomId, 0, token, host);
+    const frames: ServerMsg[] = [];
+    client.onMessage((frame) => frames.push(JSON.parse(frame)));
+    persistence.save = () => {
+      throw new Error("房间保存失败");
+    };
+    await connection.receive(submissionMsg({ ...autopilot, roomId }, 9));
+    seats.dismissRoom(roomId, token);
+    expect(frames).toEqual([
+      { type: "error", error: "房间保存失败", requestId: 9 },
+      { type: "dismissed", roomId },
+    ]);
   });
 
   it("badJson:JSON 解析失败归 badJson,ops 不被触达", async () => {

@@ -458,7 +458,6 @@ class BroadcastWindow {
         const reveal = (cue: PresentationEvent) => {
           const action = this.action;
           cue.progress = {
-            gameId: state.gameId,
             round: event.round,
             turn: event.turn,
             seat:

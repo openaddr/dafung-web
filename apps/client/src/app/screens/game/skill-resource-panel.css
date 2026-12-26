@@ -45,15 +45,6 @@
   gap: 8px;
 }
 
-.skill-resource-card {
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  touch-action: pan-y;
-  user-select: none;
-}
-
 .skill-resource-card[data-ready="true"] > .match-card-frame,
 .skill-resource-reading[data-selected] .match-card-frame {
   outline: 1px solid var(--color-gold);
