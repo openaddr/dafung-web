@@ -1,3 +1,4 @@
+import { isCustomTarget } from "./room-creation";
 import type { WireRoomFields } from "./wire";
 
 export const LOBBY_VERSION_HEADER = "x-dafung-version";
@@ -5,15 +6,11 @@ const BOT_SEAT_REQUEST_TIMEOUT_MS = 5_000;
 
 export interface RoomCreateOptions {
   seats?: number;
-  /** 逗号分隔的零基 bot 座位号。 */
+  /** 电脑座位号用英文逗号分隔。第 0 席留给房主，空串表示全真人。 */
   bot?: string;
   seed?: number;
   target?: number;
   guohao?: string;
-}
-
-export function isCustomTarget(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 /** 建房或加入后交付房间信息与本席凭证。 */

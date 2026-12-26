@@ -8,6 +8,7 @@ type Jj = (...args: string[]) => string;
 const slow: Record<string, string[]> = {
   "test:protocol": ["test/online/protocol-online.test.ts", "test/online/server-cmd-error.test.ts"],
   "test:recovery": ["test/online/room-recovery.test.ts"],
+  "test:reaction-deadline-recovery": ["test/online/reaction-deadline-recovery.test.ts"],
   "test:build": ["test/infra/build-dist.test.ts"],
   "test:release-guard": ["test/infra/test-release.test.ts"],
   "test:merge": ["test/infra/pr-merge.test.ts", "test/infra/pr-release.test.ts"],
@@ -70,12 +71,24 @@ const rules: Array<[RegExp, string[]]> = [
     ["check:sim-bench"],
   ],
   [
-    /^(?:packages\/core\/src\/(?:room|protocol)\/(?:wire|room|seat-projection|event-batch|room-record|watchdogs|bot-driver)\.ts$|scripts\/(?:online-client|fault-proxy)\.ts$|packages\/core\/src\/engine\/(?:authority|model|snapshot|game-events|event-tiers)\.ts$)/,
+    /^packages\/core\/src\/room\/(?:room|seat-connections|seat-downlink|seat-projection|event-batch|player-submissions|room-record|watchdogs|bot-driver)\.ts$/,
+    ["test:protocol"],
+  ],
+  [
+    /^(?:packages\/core\/src\/protocol\/(?:wire|lobby-api|room-creation)|scripts\/(?:online-client|fault-proxy)|test\/online\/production-server)\.ts$/,
+    ["test:protocol"],
+  ],
+  [
+    /^packages\/core\/src\/engine\/(?:authority|model|snapshot|game-events|event-tiers)\.ts$/,
     ["test:protocol"],
   ],
   [
     /^(?:packages\/core\/src\/room\/(?:room|room-record|room-persistence)\.ts$|apps\/server\/src\/room-persistence\.ts$|packages\/core\/src\/engine\/snapshot\.ts$)/,
-    ["test:recovery"],
+    ["test:recovery", "test:reaction-deadline-recovery"],
+  ],
+  [
+    /^(?:packages\/core\/src\/room\/(?:reaction-deadline|watchdogs|player-submissions)|apps\/server\/src\/server)\.ts$/,
+    ["test:reaction-deadline-recovery"],
   ],
   [
     /^(?:apps\/client\/src\/app\/components\/board\/|packages\/core\/src\/engine\/(?:geometry|theme)\.ts$)|\.css$/,

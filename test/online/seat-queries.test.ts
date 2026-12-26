@@ -3,7 +3,7 @@ import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { recordingSeat } from "./recording-seat";
 import { version } from "../../package.json";
 import { expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,6 +25,7 @@ import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { submitCapitalForSetup } from "./room-capitals";
+import { startSeededRoomServer } from "./production-server";
 
 const WAIT_MS = 4_000;
 
@@ -74,50 +75,14 @@ async function seedRoom(persistence: FileRoomPersistence) {
 }
 
 it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原座重连接回同一战报行号", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "dafung-seat-queries-"));
+  const server = await startSeededRoomServer(({ roomsDir }) =>
+    seedRoom(new FileRoomPersistence(roomsDir)),
+  );
   const sockets: OnlineClient[] = [];
-  let server: ReturnType<typeof Bun.spawn> | undefined;
   try {
-    const rooms = join(directory, "rooms");
-    const logs = join(directory, "logs");
-    const extensions = join(directory, "extensions");
-    mkdirSync(extensions);
-    const { roomId, tokens, start, passed, end } = await seedRoom(new FileRoomPersistence(rooms));
-    const port = Promise.withResolvers<number>();
-    server = Bun.spawn(
-      [
-        process.execPath,
-        "--eval",
-        'const { engineServer } = await import("./apps/server/src/server.ts"); process.send(engineServer.port);',
-      ],
-      {
-        cwd: join(import.meta.dir, "..", ".."),
-        env: {
-          ...process.env,
-          PORT: "0",
-          HOST: "127.0.0.1",
-          ROOMS_DIR: rooms,
-          LOGS_DIR: logs,
-          EXTENSIONS_DIR: extensions,
-          DECISION_TIMEOUT_MS: "0",
-          RETENTION_WINDOW_MS: "0",
-        },
-        stdout: "ignore",
-        stderr: "inherit",
-        ipc: port.resolve,
-      },
-    );
-    const listenPort = await Promise.race([
-      port.promise,
-      server.exited.then((code) => {
-        throw new Error(`座位查询测试服务提前退出 (${code})`);
-      }),
-      Bun.sleep(WAIT_MS).then(() => {
-        throw new Error("等待座位查询测试服务启动超时");
-      }),
-    ]);
+    const { roomId, tokens, start, passed, end } = server.fixture;
     const players = [new HeadlessPlayer(roomId, 0), new HeadlessPlayer(roomId, 1)];
-    const lobby = new LobbyApi(() => `http://127.0.0.1:${listenPort}`, fetch, version);
+    const lobby = new LobbyApi(() => server.base, fetch, version);
     const connect = async (seat: number) => {
       const socket = await OnlineClient.connect(
         lobby.wsUrl({ roomId, seatToken: tokens[seat] }, seat),
@@ -223,9 +188,7 @@ it("两席从真实首连、行军摸牌和日志尾段读到各自视图，原�
     }
   } finally {
     for (const socket of sockets) socket.close();
-    if (server?.exitCode === null) server.kill();
-    await server?.exited;
-    rmSync(directory, { recursive: true, force: true });
+    await server.close();
   }
 }, 10_000);
 

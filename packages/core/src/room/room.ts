@@ -151,6 +151,10 @@ function advancedDecisionRevision(room: RoomSession, change?: StagedEngineChange
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ"; // 去掉易混 I/L/O
 const CODE_LEN = 4;
 
+export function isRoomCode(value: string): boolean {
+  return value.length === CODE_LEN && [...value].every((letter) => CODE_ALPHABET.includes(letter));
+}
+
 // ──────────────────────────── RoomRegistry:深模块 ────────────────────────────
 export interface CreateRoomConfig {
   seatCount: number;

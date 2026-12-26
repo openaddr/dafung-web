@@ -6,6 +6,11 @@ import type { GameEngine, SeatConfig, GameCommand } from "@dafung/core/engine/au
 import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
+import {
+  isCustomTarget,
+  parseDecimalInteger,
+  readBotSeats,
+} from "@dafung/core/protocol/room-creation";
 import { fingerprint } from "@dafung/core/room/seat-projection";
 import { publicLogWarningReason } from "@dafung/core/engine/model";
 import { roundSkillDecisionOf } from "@dafung/core/room/round-skill-decisions";
@@ -22,6 +27,7 @@ import {
   type GameConfig,
 } from "./engine-helpers";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
+import { parseSeatCountFlag } from "./sim-options";
 
 // ──────────────────────────── 扩展包装载(#412,与 server.ts 同口径)────────────────────────────
 // 每命令一进程:启动即装载 extensions/(技能/效果注册进引擎注册面,CLI 对局与
@@ -57,14 +63,12 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else if (a.startsWith("--")) {
       const key = a.slice(2);
       if (!CLI_FLAGS.has(key)) throw new Error(`未知旗标 ${a}`);
+      if (Object.hasOwn(flags, key)) throw new Error(`重复旗标 ${a}`);
       const next = argv[i + 1];
-      // 布尔短形(--flag)后跟另一个 -- 视为真;否则取下一个值
-      if (next === undefined || next.startsWith("--")) {
-        flags[key] = "true";
-      } else {
-        flags[key] = next;
-        i++;
-      }
+      if (next === undefined || next.startsWith("--") || (next === "" && key !== "bot"))
+        throw new Error(`旗标 ${a} 缺值`);
+      flags[key] = next;
+      i++;
     } else {
       positionals.push(a);
     }
@@ -79,29 +83,24 @@ function statePath(flags: Record<string, string>): string {
 }
 
 // ──────────────────────────── new 参数解析 ────────────────────────────
-/** 整数 flag:缺失 undefined,非整数(含「12abc」类 parseInt 截断)显式抛——
- *  截断 seed 或 starting-cash 等参数会改变开局配置和局头记录。 */
 function intFlag(flags: Record<string, string>, key: string): number | undefined {
   if (flags[key] === undefined) return undefined;
-  if (!/^-?\d+$/.test(flags[key])) throw new Error(`--${key} 必须为整数,收到:${flags[key]}`);
-  return parseInt(flags[key], 10);
+  return parseDecimalInteger(flags[key], `--${key}`);
 }
 
 function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: GameConfig } {
-  const seatsNum = intFlag(flags, "seats") ?? STANDARD_SEAT_COUNT;
-  if (seatsNum < MIN_SEAT_COUNT || seatsNum > MAX_SEAT_COUNT)
-    throw new Error(`--seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，收到 ${seatsNum}`);
-  const botIdx = new Set(
-    (flags.bot ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => parseInt(s, 10)),
-  );
+  const seatsNum = parseSeatCountFlag(flags.seats);
+  const botIdx = readBotSeats(flags.bot, seatsNum, 0);
+  if (botIdx === null) throw new Error(`--bot 须为逗号分隔的座位号，范围 0–${seatsNum - 1}`);
   const target = intFlag(flags, "target");
+  if (target !== undefined && !isCustomTarget(target)) throw new Error("--target 须为正整数");
   const seed = intFlag(flags, "seed");
   const startingCash = intFlag(flags, "starting-cash");
+  if (startingCash !== undefined && startingCash < 0)
+    throw new Error("--starting-cash 须为非负整数");
   const reactionWindowMs = intFlag(flags, "reaction-window-ms");
+  if (reactionWindowMs !== undefined && reactionWindowMs < 0)
+    throw new Error("--reaction-window-ms 须为非负整数");
   // 地图:--map <id>,缺省 = 内置清单首项;未知 id 由 loadBuiltinMapById 抛错
   const mapId = flags.map ?? builtinMapCatalog()[0].id;
   const map = loadBuiltinMapById(mapId);
@@ -198,7 +197,7 @@ function main(): void {
           {
             commands: {
               "new [--seats N] [--bot 0,1] [--seed S] [--target T]":
-                "开新局;参数面:--map <id>(缺省=内置清单首项)/ --starting-cash N/ --reaction-window-ms N",
+                "开新局。仅接受带值的选项，每项限一次。自定义数值须为十进制安全整数，参数无效时保留原局面。",
               "auto-setup": "自动跑选都到 Playing",
               auto: "连续驱动 bot 决策,直到轮到人类(stoppedBy=human)/终局(over)/无进展(idle)",
               "run-to-end": "全 bot 局一键跑完到终局(任一座位非 bot 即抛错)",
@@ -214,7 +213,16 @@ function main(): void {
               board: "棋盘 tile 列表(owner/level)",
               full: "完整 snapshot",
             },
-            options: { "--state path": "状态文件路径(默认 data/cli-state.json,相对 cwd)" },
+            options: {
+              "--state path": "状态文件路径(默认 data/cli-state.json,相对 cwd)",
+              "--map id": "地图编号，默认用内置清单首项",
+              "--seats N": `玩家人数 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT}，默认 ${STANDARD_SEAT_COUNT}`,
+              "--bot 0,1": "用英文逗号分隔 0 到 N−1 的电脑座位号，省略或空串表示全真人",
+              "--seed S": "骰子种子，可以为 0",
+              "--target T": "目标身价须为正数，默认按地图设置",
+              "--starting-cash N": "起手现金须为非负数，默认按地图设置",
+              "--reaction-window-ms N": "响应窗时长须为非负数，0 表示沿用各类响应窗的默认时长",
+            },
             注: "快捷命令(roll/buy/…/cmd)ok:false = 命令被引擎拒绝,reason 给原因(如相位不符)",
             "cmd JSON 示例(按相位)": {
               AwaitingJinnang:
@@ -235,6 +243,9 @@ function main(): void {
     }
 
     if (command === "new") {
+      if (positionals.length > 1)
+        throw new Error(`多余的位置参数 ${positionals.slice(1).join(" ")}`);
+      if (flags.seat !== undefined) throw new Error("new 不接受 --seat，请用 --seats 指定人数");
       const { engine, config } = cmdNew(flags);
       saveEngineAt(path, engine, config);
       console.log(JSON.stringify({ ok: true, command: "new", ...statusOf(engine) }, null, 2));

@@ -23,26 +23,18 @@
 // 设计见 docs/explanation/联机架构.md + docs/adr/0001..0007。
 //
 // 运行时:Bun 原生(Bun.serve + 内置 WebSocket,2026-08 自 node:http+ws 迁移,行为语义不变)。
-import {
-  appendFileSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
-import { BOT_STEP_MS } from "@dafung/core/engine/timings";
+import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import {
-  isCustomTarget,
   LOBBY_VERSION_HEADER,
   LobbyVersionError,
   readSeatEntry,
   type RoomJoinReply,
 } from "@dafung/core/protocol/lobby-api";
+import { isCustomTarget, isSeatCount, readBotSeats } from "@dafung/core/protocol/room-creation";
 import { seatEndpoint, type WsSeat } from "./seat-endpoint";
 import {
   RoomRegistry,
@@ -54,8 +46,10 @@ import {
 import { isPrivateJinnangStepBatch, lobbyView, seatMeta } from "@dafung/core/room/seat-projection";
 import type { HostConfig } from "@dafung/core/room/room-record";
 import { loadExtensionPackages } from "./extension-loader";
+import { cleanOldLogs } from "./log-retention";
 import { createBuiltinMapLoader, readMapCatalog } from "./map-files";
 import { FileRoomPersistence } from "./room-persistence";
+import { DAY_MS, readServerConfig } from "./server-config";
 
 // 发布包的发版元数据、地图和扩展与入口同目录。开发服读取仓库发版号。
 declare const DAFUNG_SERVER_ARTIFACT: true | undefined;
@@ -71,49 +65,27 @@ if (typeof version !== "string" || version.length === 0)
   throw new Error(`缺少发版号：${versionFile}`);
 const RELEASE_VERSION = version;
 
-const PORT = parseInt(process.env.PORT ?? "3000", 10);
-const HOST = process.env.HOST ?? "0.0.0.0"; // 默认监听所有网卡:局域网设备(手机)可访问
-const ROOMS_DIR = resolve(process.env.ROOMS_DIR ?? "./data/rooms");
-const MAPS_DIR = resolve(process.env.MAPS_DIR ?? join(CONTENT_DIR, "maps"));
+const config = readServerConfig(process.env, CONTENT_DIR);
+const {
+  HOST,
+  PORT,
+  ROOMS_DIR,
+  LOGS_DIR,
+  MAPS_DIR,
+  EXTENSIONS_DIR,
+  LOG_TTL_DAYS,
+  DECISION_TIMEOUT_MS,
+  RETENTION_WINDOW_MS,
+  E2E_REACTION_MS,
+  E2E_BOT_STEP_MS,
+} = config;
 const startedAt = Date.now();
-
-// 决策停摆看门狗(#118):等待某真人座位决策超过该毫秒 → 看门狗代开托管(ADR-0028,
-// 重连不清,本人点「收回」拿回)。0 = 关闭。默认 120s:正常思考远够用,真停摆(页面
-// 卡死/断连)不再永久拖死全局。
-const DECISION_TIMEOUT_MS = Math.max(
-  0,
-  parseInt(process.env.DECISION_TIMEOUT_MS ?? "120000", 10) || 0,
-);
-
-// E2E_REACTION_MS 可为协议测试指定响应窗时长。取 0 时使用引擎默认值。
-const REACTION_WINDOW_MS_OVERRIDE = Math.max(
-  0,
-  parseInt(process.env.E2E_REACTION_MS ?? "0", 10) || 0,
-);
-
-// 联机与单机共用 BOT_STEP_MS。协议测试可通过 E2E_BOT_STEP_MS 显式设为 0 以取消步进等待。
-const BOT_STEP_MS_OVERRIDE: number | null =
-  process.env.E2E_BOT_STEP_MS == null
-    ? null
-    : Math.max(0, parseInt(process.env.E2E_BOT_STEP_MS, 10) || 0);
-const BOT_STEP_MS_EFFECTIVE = BOT_STEP_MS_OVERRIDE ?? BOT_STEP_MS;
-
-// 掉线座位保留窗口(#380):对局中断线的座位保留该毫秒——窗口内持 seatToken 重连无缝
-// 归座;到期看门狗代开托管(ADR-0028,重连不清托管,原玩家点「收回」拿回)。0 = 关闭
-// (恢复纯冻结 + #118 停摆看门狗的旧语义)。默认 600000(10 分钟):手机闪断/电梯断网
-// 远够用,真离场不再永久拖死全局。token 是座位归属唯一凭证(ADR-0005),有效期=房间
-// 生命周期,不因保留窗到期失效。
-const RETENTION_WINDOW_MS = Math.max(
-  0,
-  parseInt(process.env.RETENTION_WINDOW_MS ?? "600000", 10) || 0,
-);
 
 // ──────────────────────────── 扩展包装载(#378,ADR-0022 权威侧)────────────────────────────
 // 启动时扫描 extensions/ 目录装载已安装包:技能、效果注册进引擎(全房间生效,
 // 与单机本地引擎装同一份包、语义一致)。零兜底:目录缺失/包格式坏/入口加载失败 =
 // 服务启动当场失败(不静默跳过坏包);目录为空 = 合法零包环境,行为与无扩展一致。
 // 独立小节纪律:本段只做装载与打印,不触碰 broadcast/flush/重连任何逻辑。
-const EXTENSIONS_DIR = resolve(process.env.EXTENSIONS_DIR ?? join(CONTENT_DIR, "extensions"));
 const EXTENSION_PACKAGES = await loadExtensionPackages(EXTENSIONS_DIR);
 console.log(
   `[server] 扩展包(#378):${EXTENSION_PACKAGES.length > 0 ? EXTENSION_PACKAGES.map((m) => `${m.id}@${m.version}`).join(", ") : "无"}(目录:${EXTENSIONS_DIR})`,
@@ -131,9 +103,7 @@ const persistence = new FileRoomPersistence(ROOMS_DIR);
 // ──────────────────────────── 对局日志落盘(ADR-0014:data/logs/<gameId>.jsonl)────────────────────────────
 // 增量追加:RoomRegistry 每次 persist(每手快照)后经 logSink 通知,把 engine.log 新增行
 // 追加写文件。终局行(final)由引擎在胜负判定时写入 engine.log,随最后一次 flush 自然落盘。
-const LOGS_DIR = resolve(process.env.LOGS_DIR ?? "./data/logs");
-const LOG_TTL_DAYS = parseInt(process.env.LOG_TTL_DAYS ?? "30", 10);
-const logCutoffAtStartup = Date.now() - LOG_TTL_DAYS * 86_400_000;
+const logCutoffAtStartup = Date.now() - LOG_TTL_DAYS * DAY_MS;
 mkdirSync(LOGS_DIR, { recursive: true });
 
 /** 已写行数。发现归档与权威记录分歧时标记为 null，保留现有文件供排查。 */
@@ -192,21 +162,6 @@ function restoreGameLog(room: RoomSession): void {
   }
 }
 
-/** 启动清扫(ADR-0014 30 天保底清理):删 mtime 超过 LOG_TTL_DAYS 天的日志文件。 */
-function cleanOldLogs(): number {
-  let removed = 0;
-  for (const f of readdirSync(LOGS_DIR)) {
-    if (!f.endsWith(".jsonl")) continue;
-    const p = join(LOGS_DIR, f);
-    if (statSync(p).mtimeMs < logCutoffAtStartup) {
-      unlinkSync(p);
-      removed++;
-    }
-  }
-  return removed;
-}
-const removedOldLogs = cleanOldLogs();
-
 // ──────────────────────────── 可观测性:房间事件流水(JSONL)────────────────────────────
 // 目标:联机卡死类问题可事后归因。每房间两个落点:
 //   data/rooms/<code>.events.jsonl  —— 全量事件流(命令/bot 步进/停因/ws 连断,带时间戳)
@@ -243,9 +198,9 @@ function recordObservedRoomEvent(roomId: string, event: RoomEvent): void {
 
 const registry = new RoomRegistry(persistence, recordObservedRoomEvent, flushGameLog, {
   decisionTimeoutMs: DECISION_TIMEOUT_MS,
-  reactionWindowMs: REACTION_WINDOW_MS_OVERRIDE,
+  reactionWindowMs: E2E_REACTION_MS,
   retentionWindowMs: RETENTION_WINDOW_MS,
-  botStepMs: BOT_STEP_MS_EFFECTIVE,
+  botStepMs: E2E_BOT_STEP_MS,
 });
 const connections = new SeatConnections(registry, (roomId, seat, submission) => {
   recordEvent(roomId, {
@@ -294,12 +249,25 @@ function rejectVersion(clientVersion: string | null): Response | null {
     error: new LobbyVersionError(clientVersion, RELEASE_VERSION).message,
   });
 }
-async function readBody(req: Request): Promise<unknown> {
+/** Bun 为 JSON 数字提供原文。用指数移动小数点后，小数位非零就交给字段校验拒绝，
+ *  即使解析出的 number 已被舍入到整数或下溢到 0。 */
+function reviveRoomInteger(key: string, value: unknown, context?: { source: string }): unknown {
+  if (typeof value !== "number" || (key !== "seed" && key !== "seats" && key !== "target"))
+    return value;
+  const [mantissa, exponent = "0"] = context!.source.split(/[eE]/);
+  const [whole, fraction = ""] = mantissa.split(".");
+  const places = fraction.length - Number(exponent);
+  if (places > 0 && /[1-9]/.test((whole + fraction).slice(-places))) return NaN;
+  return value;
+}
+
+async function readBody(req: Request, path: string): Promise<unknown> {
   const text = await req.text();
   if (text.trim() === "") return undefined;
   try {
-    return JSON.parse(text);
-  } catch {
+    return JSON.parse(text, path === "/room/new" ? reviveRoomInteger : undefined);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     throw httpError(400, "请求体不是合法 JSON");
   }
 }
@@ -308,13 +276,6 @@ function asObject(body: unknown): Record<string, unknown> {
     throw httpError(400, "请求体应为 JSON 对象");
   }
   return body as Record<string, unknown>;
-}
-function intField(body: Record<string, unknown>, key: string, fallback: number): number {
-  const v = body[key];
-  if (v == null) return fallback;
-  const n = typeof v === "number" ? v : parseInt(String(v), 10);
-  if (!Number.isFinite(n)) throw httpError(400, `${key} 不是整数`);
-  return n;
 }
 
 // ──────────────────────────── HTTP 路由 ────────────────────────────
@@ -325,7 +286,9 @@ const HELP = {
   endpoints: {
     "GET /health": "存活 + 发版号 + 运行时长 + 房间数",
     "GET /help": "本接口列表",
-    "POST /room/new": `建房 body:{seats?,bot?,seed?,target?,guohao?} → {seat:0,seatToken,...lobby}(seats 默认 ${STANDARD_SEAT_COUNT};mapId=null;guohao=host 预设国号)`,
+    "POST /room/new":
+      `建房 body:{seats?,bot?,seed?,target?,guohao?} → {seat:0,seatToken,...lobby}。seats 为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数，默认 ${STANDARD_SEAT_COUNT}。` +
+      "seed 为安全整数，target 为正安全整数，均传 JSON 数字。bot 用英文逗号分隔 1 到 seats−1 的座位号，省略或空串表示全真人。第 0 席为房主，guohao 为房主预设国号，建房时 mapId=null。",
     "POST /room/join":
       "入座 body:{roomId,guohao?} → {seat,seatToken,...lobby}(guohao=预设国号,重名开局时加方位前缀)",
     "POST /room/map": "房主开局前选图 body:{roomId,seatToken,connectionToken,mapId} → {...lobby}",
@@ -348,19 +311,7 @@ const HELP = {
     tileCount: e.tileCount,
     targetNetWorth: e.targetNetWorth,
   })),
-  env: {
-    PORT,
-    HOST,
-    ROOMS_DIR,
-    LOGS_DIR,
-    MAPS_DIR,
-    EXTENSIONS_DIR,
-    LOG_TTL_DAYS,
-    DECISION_TIMEOUT_MS,
-    E2E_REACTION_MS: REACTION_WINDOW_MS_OVERRIDE,
-    E2E_BOT_STEP_MS: BOT_STEP_MS_EFFECTIVE,
-    RETENTION_WINDOW_MS,
-  },
+  env: config,
 };
 
 function admissionResponse({ room, seat, token }: RoomAdmission): Response {
@@ -429,25 +380,23 @@ async function handle(req: Request): Promise<Response> {
 
   const rejection = rejectVersion(req.headers.get(LOBBY_VERSION_HEADER));
   if (rejection !== null) return rejection;
-  const obj = asObject(await readBody(req));
+  const obj = asObject(await readBody(req, path));
 
   if (path === "/room/new") {
-    const seatCount = Object.hasOwn(obj, "seats") ? obj.seats : STANDARD_SEAT_COUNT;
-    if (typeof seatCount !== "number") throw httpError(400, "seats 不是整数");
-    const botIdx = new Set(
-      String(obj.bot ?? "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((s) => parseInt(s, 10))
-        .filter((n) => Number.isInteger(n) && n >= 0 && n < seatCount),
-    );
-    if (obj.target !== undefined && !isCustomTarget(obj.target))
-      throw httpError(400, "目标身价须为正整数");
-    const hostConfig: HostConfig = {
-      seed: obj.seed != null ? intField(obj, "seed", 0) : undefined,
-      target: obj.target,
-    };
+    const { seats: seatCount = STANDARD_SEAT_COUNT, seed, target } = obj;
+    if (!isSeatCount(seatCount))
+      throw httpError(400, `seats 须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数`);
+    if (seed !== undefined && (typeof seed !== "number" || !Number.isSafeInteger(seed)))
+      throw httpError(400, "seed 须为安全整数");
+    if (target !== undefined && !isCustomTarget(target))
+      throw httpError(400, "target 目标身价须为正整数");
+    const botIdx = readBotSeats(obj.bot, seatCount, 1);
+    if (botIdx === null)
+      throw httpError(
+        400,
+        `bot 须为逗号分隔的座位号字符串，范围 1–${seatCount - 1}，房主必须为真人`,
+      );
+    const hostConfig: HostConfig = { seed, target };
     // 国号可选(R3-D1 #99):带上则作为 host(seat0)预设,开局时与房间内其它座位去重(对照 /room/join)
     const guohao = obj.guohao == null ? undefined : String(obj.guohao);
     const admission = registry.createRoom({ seatCount, botIdx, hostConfig, guohao });
@@ -506,15 +455,6 @@ async function handle(req: Request): Promise<Response> {
   throw httpError(404, `未知路由:${path}`);
 }
 
-const restored = registry.restoreAll(
-  loadBuiltinMapById,
-  (room) => {
-    restoreGameLog(room);
-    connections.restore(room);
-  },
-  connections.broadcast,
-);
-
 // ──────────────────────────── WebSocket(升级在 fetch 里做,生命周期在 handlers)────────────────────────────
 // 编程内起缝(#1283 双端对跑层):导出 Bun.serve 句柄本身,不另设装配函数。判词:本文件
 // 的全部装配(房间/座位连接/落盘目录)是**进程单例长驻设计**——模块作用域
@@ -524,10 +464,12 @@ const restored = registry.restoreAll(
 // 实际口),ROOMS_DIR/LOGS_DIR/MAPS_DIR/EXTENSIONS_DIR 本就可注入——测试在
 // import 前设 env 即完成隔离,生产启动路径(`bun run serve`)零变化。约定:import 本模块即
 // 起服(单例,进程内重复 import 走模块缓存;不要在未设 env 时于测试内 import)。
+let ready = false;
 export const engineServer = Bun.serve<WsSeat>({
   port: PORT,
   hostname: HOST,
   fetch(req, srv) {
+    if (!ready) return sendJson(503, { ok: false, error: "服务器启动中" });
     const url = new URL(req.url);
     if (url.pathname !== "/ws") {
       // 普通路由;错误统一映射为 JSON(语义同旧 handle().catch)
@@ -572,16 +514,35 @@ export const engineServer = Bun.serve<WsSeat>({
   },
 } satisfies import("bun").ServeOptions<WsSeat> | undefined);
 
+// 实际监听成功后才允许清扫。清扫和恢复完成前，HTTP 和 WS 均不进入房间逻辑。
+let removedOldLogs: number;
+let restored: number;
+try {
+  removedOldLogs = await cleanOldLogs(config, logCutoffAtStartup);
+  restored = registry.restoreAll(
+    loadBuiltinMapById,
+    (room) => {
+      restoreGameLog(room);
+      connections.restore(room);
+    },
+    connections.broadcast,
+  );
+  ready = true;
+} catch (error) {
+  await engineServer.stop(true);
+  throw error;
+}
+
 // 0.0.0.0 是监听地址(所有网卡),不是可访问 URL——打印时换成本机可点的形式
 console.log(
   `[server] 群雄逐鹿引擎服务已启动 → http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${engineServer.port}`,
 );
 console.log(`[server] 房间目录:${ROOMS_DIR}(已恢复 ${restored} 局)`);
 console.log(
-  `[server] 对局日志:${LOGS_DIR}(TTL ${LOG_TTL_DAYS} 天,启动清扫删除 ${removedOldLogs} 个过期文件)`,
+  `[server] 对局日志目录 ${LOGS_DIR}，保留 ${LOG_TTL_DAYS} 天，启动时共清理 ${removedOldLogs} 份过期对局归档和房间事件流水`,
 );
 console.log(
-  `[server] 停摆看门狗(#118):${DECISION_TIMEOUT_MS > 0 ? `${DECISION_TIMEOUT_MS}ms` : "关"};反应窗(#284):${REACTION_WINDOW_MS_OVERRIDE > 0 ? `覆盖 ${REACTION_WINDOW_MS_OVERRIDE}ms` : "常量表默认"};掉线保留窗(#380):${RETENTION_WINDOW_MS > 0 ? `${RETENTION_WINDOW_MS / 1000} 秒` : "关"};bot 配速(#730):${BOT_STEP_MS_EFFECTIVE > 0 ? `${BOT_STEP_MS_EFFECTIVE}ms/步` : "关"}`,
+  `[server] 停摆看门狗(#118):${DECISION_TIMEOUT_MS > 0 ? `${DECISION_TIMEOUT_MS}ms` : "关"};反应窗(#284):${E2E_REACTION_MS > 0 ? `覆盖 ${E2E_REACTION_MS}ms` : "常量表默认"};掉线保留窗(#380):${RETENTION_WINDOW_MS > 0 ? `${RETENTION_WINDOW_MS / 1000} 秒` : "关"};bot 配速(#730):${E2E_BOT_STEP_MS > 0 ? `${E2E_BOT_STEP_MS}ms/步` : "关"}`,
 );
 console.log(
   "[server] 大厅 /room/new|join|start|dismiss;掉线冻结+房主解散出口(ADR-0002/0028);WS /ws",

@@ -17,7 +17,7 @@ import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
-import { startProductionRoomServer } from "./headless-player-room";
+import { startProductionRoomServer } from "./production-server";
 
 const opening = { seats: 2, seed: 761, target: 3100 };
 const mapId = "guanzhong";
