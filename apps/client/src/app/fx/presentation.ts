@@ -158,7 +158,7 @@ export interface MarchStart {
   turn?: number;
 }
 
-/** 行军、顶栏和归账声音引用同一笔实收。 */
+/** 行军、席位栏和归账声音引用同一笔实收。 */
 export interface CapitalSupply {
   seat: number;
   turn: number;
@@ -383,7 +383,7 @@ type PresentationCue =
       /** 被窥者锦囊手牌内容(非 viewer 座位恒空——redactEvents 逐座位裁,ADR-0016)。 */
       hand: string[];
     }
-  /** 语义音效(得宝/破产/扩军/买入等):不绑定视觉的纯声音事件。 */
+  /** 不绑定视觉效果的独立音效。 */
   | { kind: "sound"; event: SoundEvent }
   | { kind: "cityBurned"; tileIndex: number; actualDamage: number }
   /** 根据城池结算事件与座位视图提取等级和归属变化，驱动沙盘城池演出。 */
@@ -444,7 +444,7 @@ export interface DuelSide {
   playerId: string;
   /** 国号(签头文字)。 */
   guohao: string;
-  /** 玩家色下标(签头色底,组件经 core/theme 换算)。 */
+  /** 签头底色对应的玩家配色下标。 */
   colorIndex: number;
   /** 拼点掷点（签身骨牌大字一至七）。 */
   roll: number;
@@ -462,7 +462,7 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
  * 生产实现见 sinks.ts createEngineSink;测试实现见 createMemorySink。
  */
 export interface FxSink {
-  /** 播一条语义音效(带声音的事件本身如骰子/印章/横幅由对应方法内发声)。 */
+  /** 播放独立音效。带声音的演出由各自的播放方法发声。 */
   playSound(event: SoundEvent): void;
   /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
   playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;
@@ -485,20 +485,17 @@ export interface FxSink {
   stampSeal(event: SealEvent): void;
   /** 落格金圈一拍(#850 技能施展定音):同步下发 CSS 自走（锚点随事件定格）。 */
   landPulse(at: BoardAnchor): void;
-  /** 拼点签面(#637,ADR-0030):全屏多签演出整场(幕启→摇→落→判词→渐出),
-   *  await 到整幕收口——串行编排保证签面收场后棋盘后效才登场。 */
+  /** 在沙盘播放拼点，等本轮签面收场后再推进后续演出。 */
   showDuelSigns(ev: DuelSignsEvent): Promise<void>;
   showTreasureExploration(ev: TreasureExplorationEvent): void;
   /** 破产仪式(S7):三拍串行编排(倒旗→墨渍→撒币),await 到仪式收口。 */
   bankruptCeremony(ev: BankruptcyExitEvent): Promise<void>;
-  /** 出牌指示线(#281 P2-E):一段「使用者→目标」墨线端点(城格与槽位偏移),
-   *  同步下发、CSS 三段自走(生产实现经 fxStore,渲染归 BoardFxLayer 的 #bv-fx 层)。 */
+  /** 下发使用者和目标的城格与槽位偏移，在沙盘上绘制出牌指示线。 */
   spawnJinnangLine(line: CardLine): void;
   /** 窥探弹层(#575):viewer-only 一次性演出开关态下发(fxStore.peek,关闭即清);
    *  同步、无编排时长,非 viewer 座位由弹层组件自门。 */
   revealPeek(ev: Extract<PresentationEvent, { kind: "peekRevealed" }>): void;
-  /** 城池宣告(ADR-0015):扩军/易主时驱动 Tile 重播宣告动画。生产实现经 fxStore
-   *  下发 nonce(Tile 订阅,nonce 变化即重挂重播);测试实现录制供断言序列。 */
+  /** 城防升级或易主时通知沙盘播放本次城池变化。 */
   announceTileChange(ev: PropertyChangedEvent): void;
   showBurningPulse(tileIndex: number, actualDamage: number): void;
   /** 从实际来源飞到收款席。传入 signal 时等本枚抵达或撤回。

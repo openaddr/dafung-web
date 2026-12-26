@@ -92,20 +92,8 @@ const detViolations: Violation[] = []; // 确定性闸违规:硬红不进 baseli
 const detHits = new Set<string>(); // 已命中的 "rel:label"(含冻结放行),stale 检查原料
 let files = 0;
 
-// ── 壳纪律(#325,ADR-0019 定形):src/core/authority.ts 是引擎权威壳(原 game.ts),
-// 与上面逐行红线同场执行的三条结构断言,违规即退出 1:
-//  1. shell-line-cap:行数上限锁。#325 定形时壳实为 1349 行(超原目标 900),按票面口径
-//     取「当前行数向上取整到 50」= 1350 锁死;后续治理票只减不增,逐票把实际行数压回
-//     900 内后再把锁同步收紧。本条是三条中唯一有「存量」形态的:文件可能早已超锁
-//     (#858 治理台账),故走基线数值(.core-purity-baseline.json 的 shellLineCapOver
-//     字段)——红只对「比已登记存量更肥」的新增;压回锁内后跑 baseline:update 清条目。
-//  2. shell-single-class:壳只许 export class GameEngine 一个类声明——防新机制域长回
-//     壳里自成一类(域逻辑的去处是独立域模块,ADR-0019 委托式拆分)。不走 baseline——
-//     布尔型结构违规是「现在坏了」,没有存量可登记。
-//  3. shell-no-free-fn:自由函数定义只许来自 import——壳内不得落地 function 声明
-//     (含 export function/async function);数据常量(CMD_BRIEF 等)与 interface/type
-//     不受限(#326 types 解散另管)。#325 已把壳内最后一个自由函数 newGameId 内联进构造器。
-//     同 2,不走 baseline。
+// ADR-0019 规定引擎壳只能声明 GameEngine 一个类，禁止在壳内声明自由函数。
+// 行数超限只允许基线已登记的存量，类与函数声明违规直接报错。
 const SHELL_REL = "packages/core/src/engine/authority.ts";
 const SHELL_LINE_CAP = 1350; // #325 定形锁(1349 → ceil50);只减不增,压回 900 后同步收紧
 

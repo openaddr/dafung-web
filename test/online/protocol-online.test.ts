@@ -84,15 +84,14 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
     // 的 PID 一 kill 就退,真服务器进程逍遥法外,泄漏成下一轮的「残孤占口」(2026-11-07
     // 实锤:spawn pid 退出 143 而监听口的真身另坐 PID)。execPath 单进程直起,kill 即杀。
     proc = Bun.spawn([process.execPath, "apps/server/src/server.ts"], {
-      cwd: REPO_ROOT, // 仓库根:地图清单 ./public/maps 相对 cwd 解析(缺失即抛)
+      cwd: REPO_ROOT,
       env: {
         ...process.env,
         PORT,
         HOST: "127.0.0.1",
         ROOMS_DIR: TMP_DIR,
         LOGS_DIR: TMP_DIR, // 对局日志/房间落盘一并进临时目录,不污染仓库 data/
-        // bot 配速关(bot 座位即时步进;托管人类座位的 2s/拍单节拍不受此 env 影响,
-        // core/timings 单源,统一原则无分档)——本测试墙钟主项见文件头注
+        // 取消电脑席步进等待，托管席仍按正常节拍推进。
         E2E_BOT_STEP_MS: "0",
         // 看门狗全关:停摆不代打、断线不保留、决策不接管——一切停滞=测试超时响亮暴露
         DECISION_TIMEOUT_MS: "0",
@@ -375,10 +374,6 @@ async function waitStats(
     await Bun.sleep(50);
   }
 }
-
-// ──────────────────────────── 下行形状审计(校准快照判定,react-online-cutover 镜像)────────────────────────────
-
-// ──────────────────────────── 保密口径断言(react-online-secrecy 镜像)────────────────────────────
 
 /** 诊断流收集(spawn 进程 stderr/stdout):截断累积,流中断(进程终止的伴随现象)
  *  记入缓冲显式回报,不静默吞。 */

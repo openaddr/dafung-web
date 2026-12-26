@@ -166,7 +166,7 @@ export type SnapshotMsg = {
 
 export const SEAT_REPLACED = "其他设备已接替本席";
 
-/** 下行消息 union(线上形状单源;客户端 online.ts/local.ts 从此 import)。 */
+/** 单机和联机共用的房间下行消息。 */
 export type ServerMsg =
   | LobbyView
   | SnapshotMsg

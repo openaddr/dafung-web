@@ -20,17 +20,14 @@ import { turnDigestOf, type TurnDigest } from "./state-digest";
  *  当场炸。实测正常局每回合都有事件(掷骰/移动/结算必有产出),20 只是护栏不是常态。 */
 const IDLE_TURN_LIMIT = 20;
 
-/** 驱动钩子。onHumanDecision = 人类座 choice-index 回放接口位(票一预留,完整重放
- *  随协议票落地):决策归属人类座(含反应窗人类被询问)时被调,实现方可代打
- *  (如 botAct(e))或按录得的 choice-index 重放命令;引擎批界纪律适用——命令须走
- *  submitCommand/respondReaction 批界入口,直调裸方法会把旧批事件混进本步。全 bot
- *  语料不传 = 遇人类决策/反应窗当场炸(配置错误,不静默代打)。 */
+/** 决策落到人类座位时，由 onHumanDecision 提交命令或响应，缺少回调就报错。
+ *  回调应走 submitCommand、respondReaction 等开启事件批的入口，避免混入上一步事件。 */
 interface DriveHooks {
-  /** 每个 botAct 步后回调(批界 #375:入参即本步事件批 e.gameEvents)。 */
+  /** 每步决策后交付本步的事件批。 */
   onStep?(events: GameEvent[]): void;
   /** 回合边界摘要(含终局/触上限收尾摘要)。 */
   onDigest?(digest: TurnDigest): void;
-  /** 人类座决策缝(见上)。 */
+  /** 处理人类座位的抉择或应答。 */
   onHumanDecision?(e: GameEngine): void;
 }
 
@@ -131,7 +128,7 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
       if (e.players[seat].isBot) {
         botAct(e);
       } else if (opts.hooks?.onHumanDecision) {
-        opts.hooks.onHumanDecision(e); // 人类座缝:代打或按 choice-index 重放
+        opts.hooks.onHumanDecision(e);
       } else {
         throw new Error(
           `${opts.label}:决策点归属人类座 ${seat} 且未传 onHumanDecision——全 bot 语料别带人类座`,
@@ -186,7 +183,7 @@ export function wholeGameConfig(opts: WholeGameOptions): GameConfig {
     seats: opts.seats,
     targetNetWorth: opts.map.targetNetWorth,
     startingCash: opts.map.startingCash,
-    // 起手珍宝随地图(单源 public/maps;硬编码 0 会造成无头跑 0 件、产品跑 2 件的静默第二配置,#1201 连带笔误正)
+    // 用地图声明的起手珍宝数量，保持与房间开局一致。
     startingTreasures: opts.map.startingTreasures,
     seed: opts.seed,
     mapId: opts.mapId,

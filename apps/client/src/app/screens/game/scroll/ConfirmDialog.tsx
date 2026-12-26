@@ -1,13 +1,5 @@
 // 组件收口:已收口——确认框走 ui/ 底件惯用法(细则 docs/design/组件收口.md)
-// 通用确认弹层:对照旧 createConfirm(选都确认等场景)。
-// 不走 BannerShell 的完整横幅,用小卡片形态(标题 + 正文 + 两按钮),材质同横幅制式
-// (banner-card:漆底+漆金描边)。
-// #153 收口到 ui/dialog(Base UI 水墨底件):role=dialog/aria-labelledby/aria-describedby、
-// 焦点陷阱、Esc 关闭、关闭还焦与初始聚焦由底件提供。
-// 模态口径(#155/#158 结论):backdropBlocks=true → modal=true(全模态:焦点陷阱 +
-// 锁滚 + 内部底衬拦棋盘,编辑器重置/导入失败同旧遮罩拦截体验);backdropBlocks=false
-// → modal="trap-focus"(只陷阱焦点,不锁滚、不拦外部指针)——选都确认态下棋盘保持
-// 可点,玩家点另一座候选城即可换选择,弹窗内容跟随不关(旧版确认框同体验)。
+// 离房、离局、认破产等操作共用。标题、正文关联与模态行为由 ui/dialog 提供。
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@base-ui/react/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@app/components/ui/dialog";
@@ -21,10 +13,9 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
-  /** 遮罩是否拦截棋盘点击(默认拦截)。选都确认传 true 之外的 false:
-   *  弹窗不关的前提下直接点其它可选城即可切换目标(弹窗内容跟随),旧版确认框同体验。 */
+  /** 默认使用遮罩拦截弹层外的点击。 */
   backdropBlocks?: boolean;
-  /** 容器 testid 覆盖(默认 scroll-confirm;选都确认框传专用 testid 便于 e2e 定位)。 */
+  /** 可为这次确认单独指定容器和按钮的定位前缀。 */
   testid?: string;
   /** 危险确认变体(#836,DESIGN §4.2「朱=权险」):confirm 钮转破产卷轴「认破产」
    *  同款朱砂描边警示钮,主行动墨钮让位给 cancel 侧(「继续对局」这类安全动作)——
@@ -44,10 +35,7 @@ export function ConfirmDialog({
   danger,
 }: ConfirmDialogProps) {
   const popupRef = useRef<HTMLDivElement>(null);
-  // 关闭还焦(硬卸载路径的兜底):本组件由调用方条件挂载、按钮点击后整树卸载,
-  // 不走 Base UI open→false 的收起流程(其 returnFocus 挂在关闭事件上)。若焦点
-  // 随弹层消失落到 body,则还焦给打开前聚焦的元素(如编辑器的「重置地图」钮);
-  // Base UI 已自行还焦时 activeElement 非 body,本兜底自动让位。
+  // 调用方可能直接卸载确认框。焦点落到 body 时才还给打开前的元素。
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     return () => {
@@ -57,16 +45,8 @@ export function ConfirmDialog({
     };
   }, []);
 
-  // 全模态焦点补拍(旧 G-4 窗口级陷阱的同口径接替):旧口径点遮罩不关闭,mousedown
-  // 会让焦点掉到 body(Chrome 此时不派发 focusin,且 Base UI 对 pointerdown-outside
-  // 会抑制自身的 restoreFocus,必须自己接);Base UI 的陷阱守卫只拦「穿过弹层边界」
-  // 的 Tab,焦点已在外时首个 Tab 会走入弹层外 DOM。模态下外部被内部底衬拦住、没有
-  // 合法的焦点外落目标,故双钩子拉回:
-  //   1) 弹层内焦点 focusout 且去处不在弹层内 → 帧末拉回确认钮(覆盖点遮罩掉焦);
-  //   2) Tab 按下时焦点不在弹层内 → 拦下并聚焦确认钮(覆盖任意游离态,同旧实现)。
-  // 监听挂 document、popup 在事件时经 ref 实时解析——Base UI Portal 两段式挂载,
-  // effect 首跑时弹层尚未进 DOM,挂弹层元素上会扑空。非模态(trap-focus)不补拍:
-  // 点城换选择时焦点移出弹层是合法流程(#155)。
+  // 全模态下，点遮罩可能让焦点落到 body。焦点离开或在外部按 Tab 时将它拉回。
+  // Portal 延迟挂载，监听挂在 document 上，事件触发时再通过 ref 取弹层。
   useEffect(() => {
     if (!backdropBlocks) return;
     const focusFirst = () =>
@@ -100,11 +80,9 @@ export function ConfirmDialog({
   return (
     <Dialog
       open
-      // #155:非模态用 "trap-focus"——焦点仍陷阱在两按钮间(旧 G-4 口径),但文档
-      // 不锁滚、外部指针交互放行(棋盘点城可达),棋盘在选都确认态保持可点。
+      // trap-focus 保持焦点边界，允许外部指针操作。
       modal={backdropBlocks ? true : "trap-focus"}
-      // 旧口径:点遮罩空白不关闭(出口只有 Esc 与两按钮);disablePointerDismissal
-      // 在非模态下同时关掉「焦点移出即关」——点城换选择时焦点必然移出弹层。
+      // 点遮罩不关闭确认框。
       disablePointerDismissal
       onOpenChange={(next) => {
         if (!next) onCancel();
@@ -126,17 +104,12 @@ export function ConfirmDialog({
           {title}
         </DialogTitle>
         <div className="flex min-h-0 flex-col">
-          {/* W2 包E(审计 A5):正文是动态 children(地图名/城名等),字族迁 wenkai 不落小薇。
-              底件 DialogTitle/DialogDescription 白拿 aria-labelledby/aria-describedby 口径。 */}
+          {/* 动态正文用文楷，DialogDescription 将说明关联到弹窗。 */}
           <DialogDescription className="mb-3.5 min-h-0 overflow-y-auto overscroll-contain font-wenkai text-[17px] wrap-anywhere text-paper">
             {children}
           </DialogDescription>
           <div className="flex shrink-0 flex-wrap justify-center gap-3">
-            {/* 传了专用 testid 时按钮随容器命名(<tid>-ok / <tid>-cancel),
-                e2e 无需知道通用/专用两套名字。danger 变体(#836):confirm 转
-                「认破产」同款朱砂警示钮(BankruptcyScroll footer 破产拍正例,
-                border-danger/70 + 透明底),cancel 升墨钮主行动——
-                权重对调但 DOM 序与 testid 不动。 */}
+            {/* 危险操作强调取消按钮，保持按钮顺序和定位前缀。 */}
             {danger ? (
               <>
                 <Button

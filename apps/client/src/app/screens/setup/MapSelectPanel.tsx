@@ -1,15 +1,6 @@
 // 组件收口:已收口(细则 docs/design/组件收口.md)
-// 地图选择面板(首页内嵌二级屏):列出全部可选地图(内置图,PR+JSON 扩展),
-// 点击条目展开简化 SVG 预览(主路双层描折线 + 城池方形小印),确认后回传 mapId。
-// 对照旧实现 src/render/ui.ts createMapSelectionScreen;预览不复用重型 createBoardSvg,
-// 而是直接基于 MapData 的 pos 坐标画简版(延迟加载:点选时才 loadMapData)。
-// #173:弹层壳(遮罩/居中/焦点陷阱/Esc/点外关/还焦手柄)收口到 ui/dialog
-// (Base UI 底件),面板本体(内容/testid/水墨皮)原样保留。
-// #832:矮横屏(844×390)首帧可视两刀——①确认/取消行 sticky 钉弹层可视底
-// (配方抄 setup.css .su-actions:sticky+渐隐墨底,负 margin 出血到弹层左右缘,
-// 高视口档无外滚时自然收尾不表态),②预览收幅 40vh→20vh;MiniMap 换玄墨制式
-// (深纹底+主路双层描+城点方形小印,质感对齐 DESIGN §5.4 印盘/界格语言)。
-// 矮档密度收放(清单/预览段间距)单源 ./MapSelectPanel.css。
+// 首页、单机准备页和大厅共用选图弹窗。选中后按地图坐标绘制简版 SVG 预览，
+// 确认时回传 mapId。矮横屏的间距和预览尺寸见 MapSelectPanel.css。
 import { useEffect, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import type { MapSource } from "@dafung/core/engine/map-source";
@@ -26,7 +17,7 @@ import { InkBreathe, SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 // #832:矮横屏档密度收放(清单 34vh/预览段 8px),本面板专属不进共享文件。
 
 interface MapSelectPanelProps {
-  /** 地图源(默认进程级复合源;测试可注入内存实现)。 */
+  /** 默认使用 getMapSource()，测试可注入内存实现。 */
   mapSource?: MapSource;
   /** 进来时已选中的地图 id;null = 房间尚未选图,无预选(不兜底选第一张)。 */
   currentMapId: string | null;
@@ -34,9 +25,7 @@ interface MapSelectPanelProps {
   onCancel: () => void;
 }
 
-/** 预览画布归一目标(数据较大的一维映射到该值;画布紧贴数据外沿,#832)。
- *  旧固定 800×600 画布在非 4:3 地图上两侧吃死留白,同一收幅内路网渲染缩水;
- *  改贴外沿后 viewBox 纵横比随地图,20vh 条幅内画得更大。留白 PAD 同旧档。 */
+/** 将地图长边归一到 NORM_MAX，按实际宽高比和 PAD 确定 viewBox。 */
 const NORM_MAX = 720;
 const PAD = 40;
 
@@ -96,10 +85,7 @@ function MiniMap({ data }: { data: MapData }) {
       {/* 深纹底:越界大矩形铺满元素视口(letterbox 区同底色) */}
       <rect x={-200000} y={-200000} width={400000} height={400000} fill="var(--color-bg-deep)" />
       <rect x={-200000} y={-200000} width={400000} height={400000} fill="url(#msp-weave)" />
-      {/* 主路双层描:底层晕宽墨带 + 面层提亮主描。strokeWidth 走 CSS px
-          (non-scaling-stroke,#832):画布单位随地图纵横伸缩,固定单位描边在
-          环游图(≈0.18 缩放)上细若发丝、小图上更细——双描制式必须屏尺寸恒定
-          才在任何地图上可读。 */}
+      {/* 主路双层描边用 non-scaling-stroke，保持不同地图上的线宽一致。 */}
       <path
         d={path}
         fill="none"

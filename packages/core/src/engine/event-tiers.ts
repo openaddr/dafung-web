@@ -1,11 +1,7 @@
-// 事件消费档位表(#430,ADR-0020 事件流):每个事件 kind 的消费档位登记——判定决策
-// 从注释散文(net/event-fold.ts 文件头判定表、fx/event-extract.ts 尾注)升为机器可查
-// 数据,折叠面与表现面两消费器对表穷尽(缺档位=编译期红);同表单源双消费器共享的
-// 批上下文取数(宣布游标型 + 技能目录回查 + 座位契约校验,原 fold/extract
-// 成对 helper 的单源化,错误文案不再分叉)。
+// 每种事件分别登记座位副本的折叠方式和客户端的表现方式（ADR-0020）。
 //
 // ── 消费档位词汇(#430 票面五档的坐标化:fold 面 × fx 面两格)──
-//   fold 面(net/event-fold.ts 消费):
+//   fold 面(protocol/event-fold.ts 消费):
 //     must-fold        精确折:折叠落账即精确,无已知漂移;
 //     fold+calibration 折+校准双覆盖:折叠落账,已知漂移窗由快照校准纠正(#384 判定表
 //                      「事件+校准」双覆盖档);
@@ -29,7 +25,7 @@ import type { GameEvent, GameEventBody } from "./game-events";
 import { activeSkillById, type ActiveSkillDef } from "./skills";
 
 // ─────────────────────── 档位与条目型 ───────────────────────
-/** 折叠面档位(net/event-fold.ts 对表消费)。 */
+/** 折叠面档位(protocol/event-fold.ts 对表消费)。 */
 type EventFoldTier = "must-fold" | "fold+calibration" | "declarative" | "calibration-only";
 
 /** 表现面档位(fx/event-extract.ts 对表消费)。 */

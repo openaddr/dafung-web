@@ -337,7 +337,7 @@ const SeatCell = memo(function SeatCell({
   );
 }, seatCellEqual);
 
-/** 全员按座序显示。selfSeat 是屏前身份，热座也独立于当前回合和决策视角。 */
+/** 全员按座序显示。selfSeat 标识本席，与当前行动席和决策归属分开。 */
 interface SeatRailProps {
   round: number | null;
   onRoundInHeadingChange: (inHeading: boolean) => void;
@@ -370,10 +370,7 @@ export function SeatRail({
   onInspectSeat,
   targets,
 }: SeatRailProps) {
-  // 托管常驻微标(#770)每席位取值,与 useAutopilotOn 同一双源分式:
-  // 联机 = 座位广播全席位回读(seat-projection autoPilot,ADR-0028 单一开关——
-  // 大厅座位列表同源),本座走 selfHosted 同值;单机 = 控制器本地标记(热座唯一
-  // 真人座=自机,bot 非托管恒 false)。seats 直取不设兜底:联机在座席查无 = 接线 bug。
+  // 本席通过控制器读取托管状态。联机时其他席位的状态来自房间广播。
   const controller = getController();
   const selfHosted = useAutopilotOn(controller);
   const netSeats = useNetStore((s) => (s.roomId !== "" ? s.seats : null));

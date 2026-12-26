@@ -1,14 +1,8 @@
-// 组件收口:保留现实现——决策/详情卷轴壳,#729 钉底收口:题行钉顶+正文井内滚+拍板钮 footer 钉底,固定抉择钮组恒在场不随内容滚走(细则 docs/design/组件收口.md)
-// 全屏宣告横幅壳(S9 #515:卷轴壳退役后的决策弹层制式,#492 决议②「漆金横幅+朱印题」)。
-// ADR-0013 机制零改动:选项集≥2⇔弹层、choices 快照消费、命令路由全在原层,本件只换壳——
-// 深墨横幅带(漆木 #332a1e 系)+漆金描边+金印题(印章漆金化,#492 决议①)+正文井(纸色正文)。
+// 组件收口:换技和破产清算共用 DialogFocusScope、ScrollArea 和 Base UI 按钮。
+// 题行与操作区固定，正文独立滚动。见 docs/design/组件收口.md。
 import type { ReactNode } from "react";
 import type { useButtonTouch } from "@app/hooks/use-button-touch";
-// #174:焦点陷阱收编为 shared/DialogFocusScope(2026-09-12 起为自研实现,无第三方依赖)
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
-// #846 正文井内滚换 ui/scroll-area 底件(#708 现成件):keepMounted 漆金轨道 +
-// 溢出门控常显,与 PileShell 同语言;渐隐带在 banner.css 沿底件下发的
-// data-overflow-y-* 门控(壳只管结构,滚动提示观感单源在 css)。
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { Button } from "@base-ui/react/button";
 import { OVERLAY_TINT, OVERLAY_TINT_STACKED } from "@app/hooks/use-dialog-drag";
@@ -21,10 +15,7 @@ import { TESTIDS } from "../testids";
 interface BannerShellProps {
   title: string;
   children: ReactNode;
-  /** #729 footer 槽:三段式的钉底段(题行钉顶 + 正文井内滚 + 拍板钮钉底)。
-   *  摆固定抉择钮组(购地/扩军/选都)或破产结算行——正文内滚合法(浏览内容),
-   *  拍板钮恒在场、永不滚出视口。传了才渲染:不可决断的弹层(详情等
-   *  钮即内容或无可拍板)不传,槽不占位、零余白。 */
+  /** 固定操作区，不随正文滚动。未提供时不占空间。 */
   footer?: ReactNode;
   /** 决策所需的读数，固定在滚动井上方。 */
   summary?: ReactNode;
@@ -34,7 +25,7 @@ interface BannerShellProps {
   onClose?: () => void;
   /** 有可撤销的步骤时，先退一步，保留卷轴。 */
   onBack?: () => void;
-  /** 外层容器上的 data-testid(各决策弹层用自己的 id;e2e 契约:scroll-* 前缀保留)。 */
+  /** 外层容器的 data-testid。 */
   testid?: string;
   /** 全高抉择固定居中，系统返回时最小化。 */
   fullHeight?: boolean;
@@ -116,7 +107,7 @@ export function BannerShell({
         data-peek-close={peek.minimize !== undefined && onClose !== undefined ? true : undefined}
         className="banner-heading relative mb-1 flex shrink-0 items-center justify-center gap-2.5 border-b border-[rgba(217,185,92,0.35)] px-1 pb-2 pt-0.5"
       >
-        {/* 题印投影 rgba(43,35,23,·) 为裸色:墨影族阴影豁免,登记本体见同域 banner.css 头注 */}
+        {/* 题印的 rgba(43,35,23,0.5) 属墨影，作为阴影保留字面量。 */}
         <span
           aria-hidden="true"
           className="flex h-[24px] w-[24px] flex-none rotate-[-4deg] items-center justify-center rounded-[3px] bg-gradient-to-b from-gold-bright to-gold-deep font-title text-[15px] leading-none text-lacquer shadow-[0_1px_3px_rgba(43,35,23,0.5)]"

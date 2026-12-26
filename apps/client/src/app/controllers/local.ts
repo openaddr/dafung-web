@@ -25,10 +25,9 @@ interface SoloRoomConfig {
   targetNetWorth?: number;
   /** 骰子种子(?seed= 复现;缺省引擎自由掷)。 */
   seed?: number;
-  /** 地图 id(ADR-0014 局头要素;编辑器试玩不经图库,如实空串)。 */
+  /** 写入对局日志局头的地图 ID。 */
   mapId?: string;
-  /** bot 步进配速覆盖(#730,ADR-0034):生产缺省链 = e2e localStorage 键 → core
-   *  BOT_STEP_MS;bun 单测直接构造时显式传 0(测试预算按 0ms bot 连锁书写)。 */
+  /** 测试可显式指定电脑步进间隔。默认值见 BOT_STEP_MS 和 ADR-0061。 */
   botStepMs?: number;
 }
 
@@ -36,7 +35,7 @@ export class LocalController extends GameController {
   /** 房间编排注册表(进程内单实例,随控制器生灭;联机同构的引擎侧宿主)。 */
   private readonly registry: RoomRegistry;
   private readonly connections: SeatConnections;
-  /** Worker 时钟(#399):看门狗/托管节拍挂 Worker,失焦照跑(后台节流免疫)。 */
+  /** 单机房间使用 Worker 调度看门狗与托管步进。 */
   private readonly clock: WorkerClock;
   private readonly roomId: string;
   private readonly seatToken: string;
@@ -55,15 +54,13 @@ export class LocalController extends GameController {
     super(map, config.mapId || null);
     const guohao = config.seats[0]?.guohao;
     const botIdx = new Set(config.seats.flatMap((s, i) => (s.isBot ? [i] : [])));
-    // Worker 时钟(#399):编排节拍(看门狗/托管步进)不随页面可见性漂移。
-    // clockOverride:测试注入缝(#642 出口③假 clock),生产缺省自建真实 Worker 时钟。
+    // 测试可经 clockOverride 注入可控时钟。
     this.clock = clockOverride ?? createWorkerClock();
     // #284 反应窗时长覆盖(单机形态):联机经 server env E2E_REACTION_MS → registry,
     // 单机经 e2e 注入的 localStorage 键(E2E_REACTION_MS_KEY)→ 同一 registry 选项。
     // 0/未注入 = 走 core REACTION_WINDOW_MS 常量表(配置缺席不是兜底,server.ts 同模式)。
     const reactionWindowMs = e2eReactionWindowMs();
-    // #730 bot 步进配速(单机形态):解析链 = 显式注入(config.botStepMs,bun 单测
-    // 传 0)→ e2e localStorage 键 → core BOT_STEP_MS(ADR-0061 产出端配速)。
+    // 显式配置优先于调试桥设置，正常对局使用权威节拍。
     const botStepMs = config.botStepMs ?? e2eBotStepMs() ?? BOT_STEP_MS;
     this.registry = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, {
       clock: this.clock,
@@ -92,7 +89,7 @@ export class LocalController extends GameController {
     });
     this.roomId = created.room.roomId;
     this.seatToken = created.token;
-    // 选图+开局:单机地图已在手,合法集就是它自己;mapId 缺省(编辑器试玩)如实空串。
+    // 单机已经加载指定地图，房间只接受这张图。
     this.registry.setMap(
       this.roomId,
       config.mapId ?? "",

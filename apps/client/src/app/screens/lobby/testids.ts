@@ -1,4 +1,4 @@
-// 大厅屏 data-testid 常量集中导出:e2e 选择器唯一来源(同 setup/game 屏约定)。
+// 大厅屏的 data-testid 集中在此定义。
 export const LID = {
   screen: "lobby-screen",
   // 连接区(未入座时)
@@ -20,7 +20,7 @@ export const LID = {
   roomCode: "room-code",
   seatRow: (n: number) => `lobby-seat-${n}` as const,
   botSeat: (n: number) => `lobby-seat-${n}-bot` as const,
-  // S7:在线点文字化后,e2e 用它断言在线/离线标签(不只靠颜色)
+  // 座位的在线状态。
   seatOnline: (n: number) => `lobby-seat-online-${n}` as const,
   // E7(#19):座位行国号单字方章 + 重名冲突预告行(有预告 = 开局将被前缀改名)
   seatGuohao: (n: number) => `lobby-seat-${n}-guohao` as const,

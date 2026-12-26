@@ -1,4 +1,4 @@
-// 动效 token 锁定(C8 #107 批次 1):--dur-* / --ease-* 的唯一源是 core/theme.ts Motion,
+// 动效 token 锁定(C8 #107 批次 1):--dur-* / --ease-* 的唯一源是 packages/core/src/engine/theme.ts 的 Motion,
 // tokens.css 由 gen:theme(scripts/generate-theme-tokens.ts)遍历 Motion 序列化生成。
 // 本测试双向钉死 Motion 与 tokens.css 的同步契约:
 //   正向 — Motion.dur/ease 每个键都能在 tokens.css 找到逐字一致的声明;
@@ -17,7 +17,7 @@ const css = readFileSync(
 // 与生成器同一条命名规则:camelCase 键转 kebab-case token 后缀(outBack → out-back)。
 const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 
-describe("动效 token 唯一源(core/theme.ts Motion 与 tokens.css 同步)", () => {
+describe("动效 token 唯一源(packages/core/src/engine/theme.ts 的 Motion 与 tokens.css 同步)", () => {
   it("Motion.dur 每个键都有 --dur-<key>: <N>ms,值逐字一致", () => {
     for (const [key, ms] of Object.entries(Motion.dur)) {
       expect(css).toContain(`--dur-${kebab(key)}: ${ms}ms;`);

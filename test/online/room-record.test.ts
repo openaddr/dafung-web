@@ -1,8 +1,5 @@
-// room-record 单测(#427 单源):水合纯逻辑唯一实现 scripts/room-record.ts 的行为钉子。
-// ①记录损坏(快照在而缺 mapId/加载器)当场抛——零兜底口径,恢复期由 restoreAll 跳过并移除;
-// ②Lobby 记录(无快照)→ null;③真实落盘记录恢复保真 + reactionWindowMs 覆盖透传(#284);
-// ④模块源零 node 导入(浏览器可 import 的架构属性,本模块存在的理由)。
-// registry 级恢复语义(restoreAll 三形态/#388 播种)归 room-recovery.test.ts,此处不复制。
+// 验证 packages/core/src/room/room-record.ts 的存档水合和模块纯度。
+// 房间批量恢复见 room-recovery.test.ts。
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

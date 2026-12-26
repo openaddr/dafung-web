@@ -42,7 +42,7 @@ export function statusOf(e: GameEngine) {
       activePlayer?.isBot,
       // 城主视角(AwaitingTreasureOwner):提示该谁抉择
       s.turnPhase === "AwaitingTreasureOwner" ? decisionOwnerGuohao(e) : undefined,
-      // 出牌阶段(AwaitingJinnang):技能目标段残留时一并提示 useSkill(实例定位对,#817)
+      // 等待技能目标时提示待发动的技能 ID。
       e.pendingSkill,
     ),
   };

@@ -78,17 +78,13 @@ const DECISION_TIMEOUT_MS = Math.max(
   parseInt(process.env.DECISION_TIMEOUT_MS ?? "120000", 10) || 0,
 );
 
-// 反应窗时长覆盖(#284):env E2E_REACTION_MS 注入定长窗(e2e 与产品默认窗长解耦;
-// 两端同长自动成立——时长随快照 view.windowMs 下发)。0 = 不覆盖,走 core
-// REACTION_WINDOW_MS 常量表(缺省查表,数值以常量表为准);缺省走常量表是配置不是兜底。
+// E2E_REACTION_MS 可为协议测试指定响应窗时长。取 0 时使用引擎默认值。
 const REACTION_WINDOW_MS_OVERRIDE = Math.max(
   0,
   parseInt(process.env.E2E_REACTION_MS ?? "0", 10) || 0,
 );
 
-// bot 步进配速(#730,ADR-0061):bot 座位产出端配速,bot 连锁逐拍下行,与客户端
-// 实速串行的演出队列同量级,普通对局不再积压进追帧/吸附档。未注入 = core BOT_STEP_MS
-// (生产缺省,单机/联机同值);显式 "0" = 关配速(联机 e2e 提速通道)。
+// 联机与单机共用 BOT_STEP_MS。协议测试可通过 E2E_BOT_STEP_MS 显式设为 0 以取消步进等待。
 const BOT_STEP_MS_OVERRIDE: number | null =
   process.env.E2E_BOT_STEP_MS == null
     ? null

@@ -379,9 +379,7 @@ export const BoardView = memo(function BoardView({
         activeId={activePlayerId}
         onTileClick={onTileClick}
       />
-      {/* 特效层挂点(HTML 宿主,ADR-0042):浮字/印章/铜钱各自 mini-svg,置于棋子上;
-          世界坐标直铺,随宿主矩阵跟随。D1 注释沿革:曾直画进 SVG(坐标系与棋盘一致,
-          恒总览取景不脱锚)——HTML 宿主矩阵同步承接同一保证。 */}
+      {/* 印章、铜钱雨和指示线位于棋子上方，随沙盘投影更新。 */}
       <BoardFxLayer
         board={board}
         layout={layout}

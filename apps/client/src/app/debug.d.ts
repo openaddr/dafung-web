@@ -22,7 +22,7 @@ declare global {
       plant: (op: PlantOp) => void;
       /** 当前控制器(交互入口)。 */
       controller: () => GameController | null;
-      /** 加载地图、创建 LocalController、注册并切屏,再经 setupPickCapital 选都。
+      /** 加载地图并创建单机对局，通过座位意图选定并确认棋盘序首个可用候选。
        *  默认值与单机准备共用，显式 seats 须为合法对局人数。 */
       seedSolo: (opts?: { seed?: number; mapId?: string; seats?: number }) => Promise<void>;
       /** seedSolo 开局后经玩家入口和房间时钟推进到目标回合的稳定停靠态。

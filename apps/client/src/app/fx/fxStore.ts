@@ -1,6 +1,4 @@
-// 瞬时表现的事件队列(zustand):浮动金额 / 驻跸知会 / 朱砂印章 / 行军接管集。
-// 设计:与 gameStore 分开——gameStore 是引擎快照真源,本 store 只装"一次性、
-// 自动过期"的表现事件(带自增 id + 超时自清),FxLayer 订阅渲染。
+// 瞬时表现与对局快照分开保存。各组件订阅亮牌、行军、归账和拼点等演出状态。
 // 表现事件保留提取时的城格与偏移，屏幕投影随沙盘城心变化。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
@@ -102,7 +100,7 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   exitMs: number;
 }
 
-/** 金圈一拍(#850 技能施展定音;S7 落格定音原产者已随 #826 退役,通道转正给施法):一拍即散。 */
+/** 技能施展时短暂显示的金圈。 */
 interface PulseFx {
   id: number;
   at: BoardAnchor;
@@ -285,7 +283,7 @@ interface FxState {
   overlayActive: boolean;
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
-  /** 实时终局尚未宣判的各轮签面，签面、顶栏和播报共用。 */
+  /** 实时终局尚未宣判的各轮签面，签面、席位栏和播报共用。 */
   pendingDuels: readonly DuelSignsEvent[];
 
   spawnCoinRain(at: BoardAnchor): void;
@@ -309,8 +307,7 @@ interface FxState {
   spawnCashFly(playerId: string, amount: number, from: BoardAnchor, onArrival?: () => void): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
-  /** 全屏签面 overlay 活动标志(#849 棒2):present 在两张签面 overlay 的挂→摘区间
-   *  调用(挂 true / 摘 false),resetFx 一并复位。 */
+  /** 标记沙盘当前是否在播放拼点，resetFx 时清除。 */
   setOverlayActive(on: boolean): void;
   setVictoryPresentation(presentation: VictoryPresentation | null): void;
   addMarching(id: string): void;

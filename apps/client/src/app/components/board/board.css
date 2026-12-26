@@ -1,5 +1,4 @@
-/* 棋盘组件专属样式(与 tokens.css 同级;移植自 src/render/style.css 的棋盘段落)。
-   Tailwind 类无法表达的部分(keyframes / SVG 子选择器 / 伪动画)集中在此。 */
+/* 棋盘的关键帧、SVG 子选择器和伪元素样式。 */
 
 .bv-stack {
   position: relative;
@@ -94,7 +93,7 @@
   transform-origin: 0 0;
 }
 /* #1013 fx/flow 宿主提升(ADR-0045 修订段):特效逐帧失效源(驿道路迹/
-   印章/浮字/墨渍,SVG 子元素永不为合成层动画)各自重栅时只落在宿主自身小层,
+   印章/铜钱雨/墨渍,SVG 子元素永不为合成层动画)各自重栅时只落在宿主自身小层,
    不再连底板城池一起重画。tokens 宿主不提升:其内容是逐个自提升的棋子包装
    (board.css .bv-token-marching will-change),宿主自身零直接绘制,提升=白费一层;
    氛围层子件动画只许 transform/opacity(ambient.css 铁律),Blink 对活跃

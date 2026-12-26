@@ -1,19 +1,6 @@
-// 无头联机客户端(#1164 棒一):bun 原生 WebSocket 包一层协议方——connect/收下行
-// 缓冲/按谓词等帧/经 wire.ts 编码上行/关连。协议级联机 e2e(棒二故障矩阵与 spec 迁移)
-// 的客户端原语,替代「开浏览器才能联机」的旧通路。
-//
-// 与真客户端(src/app/controllers/online.ts)的边界:本客户端**不持有引擎状态裁决**
-// ——权威在服务器(红线 2/3),这里没有引擎镜像、不折事件(event-fold 是应用层投影,
-// 不属协议方职责);它只做三件事:
-//   ① 缓冲下行帧并提供「等某类下行到达(带显式超时,超时当场抛)」的确定性等待原语
-//      ——测试时序竞速零容忍,任何等待必须带明确超时与失败语义,禁裸等;
-//   ② 上行只经 wire.ts 的编码单源(submissionMsg),禁手拼
-//      JSON 字面量绕过协议单源(wire.ts 头注契约);
-//   ③ 观测面:最近一份 snapshot(重连摘要校准锚)、按到达序收集的 events 批、
-//      error 下行文本、以及全量下行帧归档(frames;spec 迁移的逐帧审计用)——供测试
-//      断言「按序收到下行/没有错误回报/逐帧形状合规」。
-// 等待语义:waitFor 按 FIFO 扫描缓冲,命中即取出;不命中的帧**保留在缓冲**(滤过式,
-// 照 test/online/server-cmd-error.test.ts 的 nextMessageOfType 先例),等待者先到先得。
+// 无头联机协议客户端。通过 wire.ts 编码上行，按到达顺序收集服务器下行。
+// waitFor 在超时前取出首个命中的帧，保留其余帧供后续断言。
+// 客户端只记录摘要、事件与错误，不在本地裁决或折叠事件。
 import type { SeatTransport } from "@dafung/core/room/memory-transport";
 import type {
   EventBatchMsg,

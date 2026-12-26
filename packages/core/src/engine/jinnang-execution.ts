@@ -1,9 +1,4 @@
-// 锦囊+主动技+效果执行域(#122/#188 档 3,ADR-0019 委托式拆分 #319):出牌阶段
-// (AwaitingJinnang)抽牌/用牌决策、出牌宣布与反应窗挂点、锦囊效果执行、玩家主动技
-// 结算。域逻辑=自由函数,首参接 GameEngine 直接
-// 读写引擎状态;与数据表 jinnang.ts/skills.ts 分层(执行≠数据)。GameEngine 侧保留同名
-// 公共方法薄委托(authority.ts);反应窗域(reaction-window.ts)续结算经 g.executeJinnang/
-// g.settleJinnangExit 壳上委托回调,本域开窗/留痕/拼点则直调 reaction-window 自由函数。
+// 锦囊摸牌、出牌和主动技结算。需要应答的锦囊由 reaction-window.ts 续接。
 import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
 import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
@@ -47,7 +42,7 @@ import {
 import { findHolding } from "./player";
 import type { Player } from "./model";
 
-// ── 锦囊/出牌阶段引擎态载荷(#122/#188 档 3;#326 types.ts 解散,ADR-0019 类型随域走)──
+// 出牌阶段的待决载荷
 /** 锦囊目标段保留已选牌位。目标由操作席草选，确认时整组提交。 */
 export interface PendingJinnang {
   cardId: string;
@@ -63,10 +58,7 @@ export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
   return drawJinnangCards(g, seat, count).length;
 }
 
-/** 从牌库堆顶抽 count 张入手。手牌无上限(#250);
- *  牌库空而弃牌非空 → 弃牌堆骰序洗回牌库(正式机制,逐张检查,洗回后继续抽满 count)
- *  再抽;双空(牌库与弃堆皆空)→ 落空宣告(jinnangExhausted 事件,每次调用至多一次;
- *  「锦囊已空」浮字由 fx 面消费派生,#588 迁事件面)。
+/** 从牌库抽牌。牌库空时洗回弃牌，两堆都空则每次调用至多发一次 jinnangExhausted。
  *  对局日志只记张数。JinnangGained 时机每次入手派发一次，只携实际张数。 */
 function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
   const p = g.players[seat];
@@ -79,7 +71,7 @@ function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] 
         reshuffleDiscardIntoDeck(g, seat); // 洗回后落到下方堆顶抽取,本迭代照常入手
       } else {
         if (!emptyNotified) {
-          emitGameEvent(g, seat, { kind: "jinnangExhausted" }); // 落空宣告走事件面(#588):零转移纯宣告,浮字归 fx
+          emitGameEvent(g, seat, { kind: "jinnangExhausted" });
           emptyNotified = true;
         }
         continue;
@@ -167,7 +159,7 @@ function emitJinnangTargetStep(g: GameEngine): void {
 
 /** 用锦囊(#122/T2):cardId=null=今不用(收卷进 Roll);否则校验持有/时机/效果条件。
  *  结算后重算选项集，仍有可用项则留在出牌阶段，否则进 Roll。
- *  用牌是公开事件(战报+宣布事件,浮字由 fx 面派生),暗的只有持有(ADR-0016)。
+ *  出牌后公开宣布，持有期间牌面保密（ADR-0016）。
  *  #188 档 3:出牌阶段内与技能目标段(pendingSkill)共存——cardId=null 时若停在技能目标段,
  *  代为作罢该技(驱动方兜子状态安全),其余锦囊命令属跨子状态误用,警告拒绝。 */
 export function resolveJinnang(
@@ -313,11 +305,8 @@ function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex:
   g.jinnangDiscard.push(cardId);
 }
 
-/** 锦囊宣布与反应窗挂点(#281):出牌扣账 → 公开事件(jinnangAnnounced 事件浮字+出牌指示线,fx 面派生)→
- *  JinnangAnnounced 时机 → 仅向持识破且受此牌影响的其他玩家开窗;无有效识破则照常执行。
- *  主动技不经此口(fireActiveSkill 直结算,#229 口径:主动技不可被识破);反应牌不经
- *  出牌阶段「唯反应」灰置,根窗永不挂反应牌——识破自身的反制走 reaction-window
- *  链环窗(payload.counter,反识破,#571 ADR-0060)。 */
+/** 扣除锦囊并公开宣布后，派发 JinnangAnnounced，再向符合条件的其他席询问识破。
+ *  主动技直接结算。反识破由 reaction-window.ts 在同一条链上继续处理。 */
 function settleJinnangPlay(
   g: GameEngine,
   user: Player,
@@ -369,7 +358,7 @@ function settleJinnangPlay(
     reactionTargets = { kind: "seat", ids: announcedSeats };
     responseTargetSeats = announcedSeats;
   }
-  // 出牌宣告走 JinnangAnnounced 时机产事件:fx 面=出牌指示线+文案浮字(#719 死写删除)
+  // 客户端从宣布事件提取亮牌、指示线和播报。
   g.dispatchMoment("JinnangAnnounced", {
     subject: userSeat,
     cardId: def.id,
@@ -563,7 +552,7 @@ export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void
 
 /** 锦囊效果执行(#122):牌已在手牌段扣账(消耗/弃堆/名额);此处只做结算。
  *  targets:one=被指定座位;one-city(#1389)=[中心城 tileIndex];all-others=空(自行遍历)。
- *  出牌公开事件(浮字/指示线,fx 面按 jinnangAnnounced 事件派生)已在宣布点(settleJinnangPlay)落账。 */
+ *  settleJinnangPlay 已发出公开的 jinnangAnnounced 事件。 */
 export function executeJinnang(
   g: GameEngine,
   user: Player,
@@ -774,8 +763,7 @@ export function executeJinnang(
         hand: [...g.players[target].jinnangHand],
       });
       g.dispatchMoment("PeekApplied", { subject: userSeat, targetSeat: target }); // 时机·PeekApplied:军情密探窥探生效(#456)
-      // 窥探专属文案浮字不另发(#719 死写删除):出牌宣布(通用浮字+指向线)已公开
-      // 「谁窥了谁」,窥得内容=peekApplied 弹层仅窥方可见
+      // 窥探双方公开，peekApplied 中的牌面仅窥探者可见。
       g.logEvent(
         "system",
         user.guohao,

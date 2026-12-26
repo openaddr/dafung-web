@@ -42,8 +42,7 @@ export interface DriveBotsHost {
   /** #642 驱动链停摆作废窗口(ms);0 = 关闭。联机随 decisionTimeoutMs 同窗,单机
    *  LocalController 显式传 STALL_ABORT_MS(core/timings 单源)。 */
   readonly stallAbortMs: number;
-  /** #730 bot 座位步进配速(ms;0 = 无配速,测试缺省)。生产装配层传 core
-   *  BOT_STEP_MS;e2e 经注册表选项显式注入(含 0=关)。 */
+  /** 电脑步进间隔（毫秒）。生产使用 BOT_STEP_MS，测试可设为 0。 */
   readonly botStepMs: number;
   /** #642 响亮终局房间入口:引擎 abortGame + persist + 常规下行广播(三出口共用)。 */
   abortGame(r: RoomSession, reason: string, onUpdate?: UpdateFn): void;

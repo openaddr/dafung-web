@@ -25,8 +25,7 @@ export const JINNANG_TARGET_SELECTIONS: Readonly<
   reaction: null,
 };
 
-/** 效果数据(T1 只携带不执行;执行在 T2 自身域/T3 指向他人/T4 拼点窥探逐票落地;
- *  #281 反应牌(counter/ambush)在响应窗结算,不经 executeJinnang 常规通道)。 */
+/** 锦囊效果数据。识破诡计和半路杀出在响应窗结算。 */
 export type JinnangEffect =
   | { kind: "counter" } // 识破诡计使被公告的整张锦囊失效，也可被反识破。
   | { kind: "ambush" } // 半路杀出(反应):他人行军途经己城时直接拦停

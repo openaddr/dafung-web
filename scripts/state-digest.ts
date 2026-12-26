@@ -41,13 +41,8 @@ export function hashCanonical(value: unknown): string {
   return hasher.digest("hex");
 }
 
-/** 链式战报哈希:折入上一链值 + 本批新增战报行(内容剥离,见下)。续跑端以边界摘要的
- *  {logHash, logCount} 作链种子续折,与对照跑逐位一致。
- *  剥离两处非「发生什么」的字段(vera20k elevation 排除条款同构:折入必产跨跑无意义
- *  失配;其余六键 round/turn/player/brief/detail/category 全折入,内容漂移照抓):
- *  - 每行 ts(墙钟出生时间,epoch ms @ Date.now)——「何时发生」非引擎内容;
- *  - header 类行整行——局头 detail 内嵌 gameId(实例身份)与 startedAt(墙钟),
- *    且局头全是重放要素(=语料定义本身,已由 stateHash 的对应字段钉住)。 */
+/** 将上次摘要与新增战报行串联。过滤含每局 ID 和启动时间的局头，
+ *  其余行仅剔除墙钟时间 ts，保留包括金额在内的全部内容。 */
 function chainLogHash(prevHash: string, newLines: unknown[]): string {
   const content = newLines
     .filter((line) => (line as Record<string, unknown>).category !== "header")
@@ -71,7 +66,7 @@ export interface TurnDigest {
   /** 骰流游标(vera20k rng_index 条款:RNG 光标入摘要——可观测状态碰巧一致而
    *  掷骰次数分叉的漂移,只有游标抓得住)。 */
   rngState: number;
-  /** 链式战报哈希(折入至本边界止的全部 log 行)。 */
+  /** 截至本边界、按 chainLogHash 规则计算的战报哈希。 */
   logHash: string;
   logCount: number;
   /** 状态指纹:SNAPSHOT_FIELDS 全量(除 HASH_EXCLUDED)+ 本回合事件批,规范化 sha256。 */

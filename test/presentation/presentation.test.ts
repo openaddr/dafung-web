@@ -1,8 +1,5 @@
-// 事件批直译单测(#385,ADR-0020 折叠切换③):extractBatchEvents 把引擎事件批
-// (core/game-events.ts 词汇)直译为表现事件;提取与播放分离——播放器 present 经
-// memorySink 断言顺序，驻跸和补给音效另走生产 sink。
-// ADR-0015 城池宣告同管道可断言;映射缺口(无事件可表达的演出)在用例里钉 contract,
-// 主线补事件后此处应随行改写。
+// extractBatchEvents 将引擎事件批转换为表现事件，memorySink 记录播放顺序。
+// 驻跸和补给音效另走生产 sink。
 import { describe, it, expect, beforeEach } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -206,7 +203,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(await heardAfterMarch(1 - seat)).toEqual(["march"]);
   });
 
-  it("rollAndMove:掷骰事件带头(die=引擎 lastRoll),行军紧随;事件顺序=骰子→行军→浮字", () => {
+  it("掷骰事件使用实际点数，发生行军时紧接移动事件", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -433,7 +430,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(kinds(events)).not.toContain("sealStamped");
   });
 
-  it("破产清算:批量售出带所得浮字;认破产逐城易主并播出局仪式", () => {
+  it("破产清算记录变卖所得，宣告破产后逐城易主并播放出局仪式", () => {
     const rescued = makeEngine(1);
     finishSetup(rescued);
     const rescuedPlayer = rescued.activePlayer;
@@ -816,7 +813,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     ).toEqual([]);
   });
 
-  it("jinnangExhausted:双空落空宣告 → 「锦囊已空」文案浮字(#588 迁 fx 面)", () => {
+  it("牌库和弃牌都空时，播报显示「锦囊已空」", () => {
     const e = E();
     const out = synth(e, [{ kind: "jinnangExhausted", seat: 0, round: 1, turn: 1 }]);
     expect(noticeTexts(out)).toEqual(["锦囊已空"]);
@@ -872,7 +869,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     else throw new Error("assetTransferred 应产易主宣告");
   });
 
-  it("jinnangInflicted / treasureStolen:文案浮字按事件字段直读(缺口 5/6)", () => {
+  it("兵粮寸断和窃取珍宝的播报取自事件字段", () => {
     const e = E();
     const out = synth(e, [
       { kind: "jinnangInflicted", seat: 0, round: 1, turn: 1, cardId: "兵粮寸断", targetSeat: 1 },
@@ -892,7 +889,7 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     ]);
   });
 
-  it("cashChanged(reason=skill):被动技得银按既有金额浮字口径播出(缺口 5)", () => {
+  it("技能得银同时产生余额变化、音效和播报", () => {
     const e = E();
     const out = synth(e, [
       { kind: "cashChanged", seat: 0, round: 1, turn: 1, delta: 50, reason: "skill" },
@@ -1209,7 +1206,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     expect(e.players[1].skipNextDraw).toBe(links === 2);
   });
 
-  it("全体域出牌:每名其他存活者一段线,端点=使用者/目标棋盘坐标;线先于文案浮字", () => {
+  it("全体目标锦囊为每名其他存活玩家生成指示线，先连线再播报", () => {
     const { e, events } = extractLevyStep();
     const plays = events.filter((ev) => ev.kind === "jinnangPlayed");
     expect(plays.length).toBe(1);
@@ -1280,7 +1277,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
 
 // ─────────────── 播放器 present + memorySink(顺序=事件数组顺序)───────────────
 describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
-  it("串行播放:骰子 → 行军 → 浮字,顺序与事件数组一致", async () => {
+  it("按事件顺序播放落骰音、行军和付款音", async () => {
     const sink = createMemorySink();
     await present(
       [
@@ -1505,7 +1502,6 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     expect(sink.calls).toEqual([]);
   });
 
-  // ── overlay 互斥与横幅错位(#849 棒2):同步件(jline/floater/cashFly)的下发时序 ──
   it("拦检结算先画出牌线，再显示行军余段", async () => {
     const e = makeEngine(7, undefined, 999999);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
@@ -1629,7 +1625,7 @@ import { useNetStore } from "../../apps/client/src/app/store/netStore";
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
-  /** 计数 sink:只统计浮字落店(fxStore),不触音频/DOM。 */
+  /** 当前展示的城池结算回执条数。 */
   function receiptCount(): number {
     return useFxStore.getState().citySettlement?.length ?? 0;
   }
@@ -1751,7 +1747,7 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
 
 // ─────────────── fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)───────────────
 describe("fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)", () => {
-  it("扩军只推进 level 维,易主只推进 owner 维并携带新归属;他城互不干扰;resetFx 清空", () => {
+  it("城防升级只推进 level 维,易主只推进 owner 维并携带新归属;他城互不干扰;resetFx 清空", () => {
     useFxStore.getState().resetFx();
     expect(useFxStore.getState().announces.get(5)).toBeUndefined();
     useFxStore.getState().announceTileChange(5, true, false, 0);

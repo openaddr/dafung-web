@@ -206,7 +206,9 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(general.act({ type: "chooseLand", command: "upgradeProperty" })).toEqual({
       status: "submitted",
     });
-    expect(await general.readUntil(isReceipt, "扩军回执")).toMatchObject({ outcome: "accepted" });
+    expect(await general.readUntil(isReceipt, "城防升级回执")).toMatchObject({
+      outcome: "accepted",
+    });
     await observeNextTurn(room, players, 3, 2);
     for (const player of players) {
       expect(player.view.snapshot.players[1]).toMatchObject({

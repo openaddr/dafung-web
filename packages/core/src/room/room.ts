@@ -173,13 +173,9 @@ export interface CreateRoomConfig {
  *  retentionWindowMs(#380):掉线座位保留窗口——对局中断线座位保留该毫秒,窗口内持
  *  token 重连无缝归座,到期看门狗代开托管(ADR-0028;重连不清托管)。0 = 关闭
  *  (缺省关,单机/测试;server.ts 默认 600000=10 分钟,env RETENTION_WINDOW_MS 可调)。
- *  botStepMs(#730,ADR-0061):bot 座位步进配速(ms)——产出端配速,bot 连锁逐拍
- *  下行,与客户端演出队列同量级,普通对局不再积压进追帧/吸附档。0 = 无配速(缺席同,
- *  测试缺省);生产装配层(local.ts/server.ts)显式传 core BOT_STEP_MS,e2e 经各自
- *  通道显式注入(含 0=关)。
- *  clock(#399 Worker 时钟):编排定时原语(看门狗/托管步进)。缺省 = 宿主全局
- *  setTimeout(服务器语义);浏览器进程内单机通路注入 Worker 时钟(后台节流免疫,
- *  见 apps/client/src/net/worker-clock.ts)——「失焦照跑」,单机与联机同构的最后一环。 */
+ *  botStepMs 为电脑每步的决策间隔，省略或为 0 时关闭配速。单机和联机默认传 BOT_STEP_MS。
+ *  clock 控制看门狗和托管步进。服务端使用宿主定时器，单机注入
+ *  apps/client/src/app/net/worker-clock.ts 的 Worker 时钟。 */
 export interface RoomRegistryOptions {
   decisionTimeoutMs?: number;
   stallAbortMs?: number;
@@ -811,13 +807,8 @@ export class RoomRegistry {
     onUpdate?.(room);
   }
 
-  /** WS close 时调用:host 掉线 → transferHost;之后 driveBots(托管座位的连锁)。
-   *  seat:刚断开的座位(传输层应已从 stillOnlineSeats 中移除,此处仅作文档/防御)。
-   *  stillOnlineSeats:传输层算好后传入(只有传输层知道谁还连着 WS)。
-   *  onUpdate:每次可见状态变化后调。异步(连锁可能含托管步进)。
-   *  #380:对局中断线 → 座位保留窗武装(retentionWindowMs>0 时):窗口内持 token 重连
-   *  无缝归座(attachSeat 撤表),到期看门狗代开托管(ADR-0028);大厅/已终局/已服务
-   *  器驱动的座位由看门狗 window 判定不武装。 */
+  /** 连接层移除断线座位后传入仍在线的座位。必要时移交房主，保存离线状态，
+   *  按保留窗口规则安排托管，再继续驱动电脑和已托管的座位。 */
   async markSeatOffline(
     roomId: string,
     seat: number,

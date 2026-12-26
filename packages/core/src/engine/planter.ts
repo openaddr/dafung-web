@@ -1,27 +1,6 @@
-// ──────────────────────────── 种植件 planter(#1295/#1298)────────────────────────────
-// 三层共用的场景构造能力单源:单测/无头层直接 import 本模块函数;e2e 经调试桥
-// `window.__dafung.plant(op)`(#1298 新增分发口,双门禁)转发到**同一份实现**——
-// 桥只出机制+分发,op 为可序列化指令联合(族 kind+参数),字段写错在 e2e 侧编译期红。
-//
-// 【判词(本件一处,判词归一 #1295)】giveJinnang=裸写形:生产发牌只有牌堆顶随机抽
-// (drawJinnang),无「给指定牌」流程——直写是唯一通路;种的是手牌**终态**(cards 即
-// 手牌全集,非追加),写后重灌派生量 jinnangHandCount(公开信息字段,模型注释单源)。
-// 数值族判词在各自函数头注(giveTreasure/setCash,#1299)。
-// 布景族判词在各自函数头注(placePlayer/
-// grantProperty/giveTreasureFromDeck 各一处),
-// #1300。执行态族三件判词:armPhase 一处、破产终局族(armBankrupt/armDebt/
-// armGameOver)共一处、armReaction 一处,#1301。确定性族两件判词:pinDice(测试
-// 替身)一处、injectWarLog 一处,#1302。其余判词随 armLanding、armVisitor、setBot
-// 与 setJinnangPiles。#1303 起 force 逃生口
-// 随 #1303 退役,全仓非常规通道只剩 plant(场景字段种植)+ callEngine(公共方法
-// 直呼)两条。
-// 生产零 import 本文件不受限(与 testing.ts「仅 test/ 可 import」的区别):桥
-// (src/app/controllers/debug-bridge.ts)必须转发到与单测相同的实现,这是三层共用契约
-// 本身;测试专用属性由双门禁桥闸守住,不靠 import 规则。
-//
-// 形制纪律(#1295):每族一个种植件,形制写死在实现(不设运行时开关);被测环永不
-// 种植件——种植只负责被测环之前的布置。再缺能力=补种植件(op 联合加 kind),force
-// 不复活(#1303 收口退役)。
+// 测试可直接调用具名种植件。单次辅助通过 window.__dafung.plant(op) 将
+// 可序列化的 PlantOp 交给单机房间，复用同一套实现。
+// 只种植被测步骤的前态，被测操作走引擎公共命令。每类场景的构造方式见函数注释。
 import type { EnginePhase, GameEngine, TurnPhase, VictoryReason } from "./authority";
 import { pinDiceValues, type DiceChannel } from "./dice";
 import { createPropertyHolding, resetToFull } from "./defense";
@@ -46,9 +25,7 @@ export interface SetJinnangPilesOp {
   discard: string[];
 }
 
-/** 塞指定珍宝指令(裸写形):把 seat 的珍宝位直写为 treasures 终态(全集替换,非追加;
- *  保起始珍宝的追加语义由测试侧读现值拼全集——snap 通路,形制仍一处)。
- *  珍宝对象不校验目录(与 giveJinnang 相反,判词见头注)。 */
+/** 整组替换指定座位的珍宝，不校验目录。追加时应同时传入原有珍宝。 */
 export interface GiveTreasureOp {
   kind: "giveTreasure";
   seat: number;
@@ -198,8 +175,7 @@ export interface SetBotOp {
   bot: boolean;
 }
 
-/** 种植指令联合(可序列化,#1298 giveJinnang 族首发;其余族按迁移票逐族扩展
- *  kind,#1299-#1303——联合即扩展位,桥分发 switch 穷尽校验)。 */
+/** 单机调试桥可提交的种植指令，由 applyPlant 按 kind 分发。 */
 export type PlantOp =
   | GiveJinnangOp
   | SetJinnangPilesOp
@@ -221,8 +197,7 @@ export type PlantOp =
   | ArmVisitorOp
   | SetBotOp;
 
-/** 塞指定锦囊(判词见文件头注):手牌终态=cards,派生量 jinnangHandCount 同步重灌。
- *  目录外牌/越界座位当场炸(零兜底:种错的场要响)。 */
+/** 直接设置整手锦囊，跳过随机摸牌。逐张校验目录并同步手牌张数。 */
 export function giveJinnang(e: GameEngine, seat: number, cards: string[]): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`giveJinnang:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
@@ -239,40 +214,21 @@ export function setJinnangPiles(e: GameEngine, deck: string[], discard: string[]
   e.jinnangDiscard = [...discard];
 }
 
-/** 【判词(giveTreasure 一处,#1299)】塞指定珍宝=裸写形:生产珍宝入手可经探宝、
- *  交易/变卖结算,无「给指定珍宝」流程(落点与时机不可控)——直写是唯一通路。语义=
- *  **终态替换**(与 giveJinnang 同款,站点多数派):关中谱起手珍宝 2 件/人,「保起始
- *  珍宝再添几件」的站点(scrolls 交涉/变卖)由测试侧读现值拼全集,形制仍一处。
- *  **不校验目录**(与 giveJinnang 相反):站点素材含目录外虚构珍宝(gem-1 类,只进
- *  计数位被测面——席位格珍宝计数/总览槽位,不回查目录);错 id 流入装裱卡渲染路径
- *  (交涉/变卖清单)时由 #521 的实例 id 回查目录抛错——炸点在被测面自身,种植件
- *  不加防(零兜底:不替测试作者拦「理论上渲染不到」的素材)。越界座位当场炸。 */
+/** 直接替换持有的珍宝，不查目录。需要真实牌堆实例时用 giveTreasureFromDeck。 */
 export function giveTreasure(e: GameEngine, seat: number, treasures: TreasureDef[]): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`giveTreasure:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   p.treasures = [...treasures];
 }
 
-/** 【判词(setCash 一处,#1299)】改现金=裸写形:走结算通道都有种植段不要的副作用——
- *  grantSkillCash 是效果注册表内部通道(#188 口径「UI/bot 不得使用」),直调会派发
- *  「技能得银」假战报污染日志断言面;payOrLiquidate 在现金不足时当场引爆清算弹窗/
- *  自救支线。种植段要的是**终态**,直写字段是唯一通路。派生量零重灌:身价=现金+地产
- *  活算(无存储字段),直写后无需重灌。越界座位当场炸;数值不校验
- *  (负现金/巨款是测试作者的场景决定,不加防)。 */
+/** 直接设置现金，避免触发技能、清算和收支日志。身价按当前现金计算。 */
 export function setCash(e: GameEngine, seat: number, cash: number): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`setCash:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   p.cash = cash;
 }
 
-/** 【判词(placePlayer 一处,#1300)】摆位布防=裸写形:行军命令只归活跃座位自身回合,
- *  「把任意座位挪到指定格」无公共命令,真实走位到断言前提位(拦检窗开窗前提=行人贴
- *  都城前一格之类)不可控——直写是唯一通路。**落格结算不发火正是种植段语义**:摆位
- *  是被测环(落格结算/开窗/呈现)的前一拍布置,结算归被测环的真命令链。驱动形(被测
- *  环=落格结算本身)不另设摆位件——钉骰(#1302 钉骰族)+行军公共口(rollAndMove)
- *  组合即达,头注在此立据。终态摆位=position 绝对格位;「都城前一格」等算式由测试侧
- *  读现值拼(读 capitalIndex/board.count,react-scrolls「读现值拼全集」同款)。出盘面
- *  格位与越界座位当场炸(零兜底:种错的场要响)。 */
+/** 移至指定格位，不触发行军、拦检和落格结算。测落格时可先摆位，再钉骰并调用 rollAndMove。 */
 export function placePlayer(e: GameEngine, seat: number, position: number): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`placePlayer:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
@@ -281,15 +237,8 @@ export function placePlayer(e: GameEngine, seat: number, position: number): void
   p.position = position;
 }
 
-/** 【判词(grantProperty 一处,#1300)】授房产/等级=裸写形:生产授产只经购买(购地
- *  命令,落点受行军路线+现金约束)与升级(到达己城触发,且扩军命令只作用于活跃座位
- *  自身待决决策)结算,无「授指定城/指定等级」流程——直写是唯一通路。持有行按
- *  propertyId **upsert**:已持有=改等级、未持有=入册——「seat 名下这块地,等级=
- *  level」的同一终态语义两面(授城/拉级/满级三形一体)。行形状单源 PropertyHolding,
- *  group 与 maxLevel 自城目录(catalog PropertyDef)派生:loadMap 校验 group 必配、
- *  maxLevel 地图级必配,无兜底可加;旧站点手写行的 purchasePrice:1000 是已删字段的
- *  死重量(持有价零玩法消费,模型注释单源),随收编退役。目录外地块与越界座位当场
- *  炸；等级必须在本图上限内。等级写定即回满防御，可用 setDefense 叠加受损态。 */
+/** 指定城池与等级的终态，跳过购地、交易和攻陷的收支与归属结算。
+ *  已持有时改等级，未持有时按目录建档。先回满防御，再用 setDefense 构造受损态。 */
 export function grantProperty(
   e: GameEngine,
   seat: number,
@@ -333,14 +282,7 @@ export function armHeldSkill(
   if (state !== undefined) Object.assign(heldSkillOf(e.players[seat], skillId), state);
 }
 
-/** 【判词(giveTreasureFromDeck 一处,#1300)】牌堆源珍宝=裸写形,与 giveTreasure
- *  (测试侧供 def)互补的一件:素材=**真牌堆实例**(e.treasureDeck 前 count 件),
- *  保 UI 按 def 现算的渲染面(交涉价签/变卖清单的档位价/名/描述)字段全真实——
- *  虚构 def 在这些面会画错,giveTreasure 的「不校验目录」判词只覆盖计数位被测面。
- *  语义=**终态替换**(与 giveTreasure 同款,三站点多数派;「保起始珍宝再添」的追加
- *  形由测试侧读现值拼全集,同 giveTreasure 判词口径)。牌堆**只读不收缩**(slice 非
- *  splice):抽走实例会改变后续探宝抽取顺序,种植件不碰对局随机面。count 超牌堆
- *  深度与越界座位当场炸(零兜底:静默短发是掩盖)。 */
+/** 用牌堆前 count 件真实珍宝替换持有清单。保留牌堆和骰流，避免改变后续探宝。 */
 export function giveTreasureFromDeck(e: GameEngine, seat: number, count: number): void {
   const p = e.players[seat];
   if (p == null)
@@ -390,13 +332,7 @@ function assertSeat(who: string, e: GameEngine, seat: number): void {
     throw new Error(`${who}:座位 ${seat} 越界(共 ${e.players.length} 席)`);
 }
 
-/** 【判词(armPhase 一处,执行态族 #1301)】改相位/活跃方=裸写形:相位迁移是回合
- *  引擎状态机的内部结算产物(行军落格/出牌/反应窗各相位各有其到达命令链),「把
- *  对局钉到任意相位/任意活跃方」无单步公共命令,绕行命令链=假场景——直写+控制器
- *  sync 重灌派生量(interactive/viewSeat)是唯一通路(单测白盒 forceTurnPhase 同款
- *  先例)。三字段(phase/turnPhase/activeIndex)一个 kind 归一,按需选填(站点字段
- *  集不同在调用侧表达,不拆 kind);全空补丁当场炸(空种植=种了个寂寞,响)。
- *  turnPhase/phase 按运行时全集校验(未知相位当场炸),activeIndex 越界当场炸。 */
+/** 只设置给出的相位和行动席，跳过中间步骤。至少指定一个字段。 */
 export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
   const fields = Object.keys(patch).filter((k) => patch[k as keyof ArmPhasePatch] !== undefined);
   if (fields.length === 0) throw new Error("armPhase:空补丁(至少指定一个相位字段)");
@@ -454,15 +390,8 @@ export function armGameOver(
   finalizeMatchStatistics(e);
 }
 
-/** 【判词(armReaction 一处,执行态族 #1301)】挂反应载荷=裸写形:反应窗由持牌+
- *  时机判定产生(引擎只在对方真实打出反应牌时经 openReactionWindow 挂窗,挂点散在
- *  结算中段),「凭空开一道窗」无公共命令——直种 pendingReaction 挂起态是窗态唯一
- *  种植口。字段与 openReactionWindow 产物一一同构:seq=jinnangSeq 自增取号同款、
- *  answers 恒空、turnPhase=AwaitingReaction 同拍(拆开即窗悬相位不自洽);view/
- *  payload 由种植者给形(windowMs 显式给值=免与默认展示档赛跑的站点惯例)。bot 即席
- *  代答**不模拟**(种的是挂起态,应答归被测环真命令链 respondReaction)。view 公开面
- *  座位和城格越界当场炸;payload 续结算
- *  载荷不校验(消费面=被测环的续结算,引擎自有断言)。 */
+/** 直接构造待应答的响应窗，递增窗号并清空应答。跳过电脑即席代答，
+ *  由测试提交实际应答。这里检查公开座位与城格，续结算载荷交给引擎校验。 */
 export function armReaction(e: GameEngine, view: ReactionView, payload: ReactionPayload): void {
   const seats = (s: number[]) => s.forEach((x) => assertSeat("armReaction", e, x));
   assertSeat("armReaction", e, view.userSeat);
@@ -487,48 +416,22 @@ export function armReaction(e: GameEngine, view: ReactionView, payload: Reaction
   e.turnPhase = "AwaitingReaction";
 }
 
-/** 【判词(pinDice 一处,确定性族 #1302;#1390 契约扩七)】钉骰子=**测试替身**(非场景字段):
- *  骰值单源=种子 rng 全局流(Dice 构造注入,唯一旋钮 seed,局中无「钉骰」公共
- *  命令),「接下来 N 次掷依序取定值」只能替换骰口——测试替身是唯一通路(先例
- *  react-reaction marchQueue/diceQueue 局部形态,#303 立配方,本件收编归一)。语义
- *  三件套:①按值序替换骰口(每次掷取队列下一值);②**耗尽自还原**(只钉接下来
- *  N 次掷=局部确定性,不钉死后续世界);③**种子 rng 不消耗**(替身命中不触摸
- *  mulberry32,还原后种子流无缝续走——同种子未钉对照引擎逐位一致)。行程/拼点
- *  **分属两个注入口互不串队**(既有事实,#303 实锤:行程骰=dice.roll 属性,由
- *  rollAndMove 消费;拼点骰=dice.rollDie,由拼点结算消费;探宝拼点走 nextFloat
- *  第三口,两队列都不吃)——钉 march 不改 duel 骰流,反之亦然。种的是运行时替身
- *  非引擎字段:快照/重灌不动它,对局继续即按值消费。空值队列(钉零骰=种了个寂寞)
- *  与非 1..7 整数(骰面契约,越界值会静默扭曲行军算术)当场炸。**钉值>面数=消费点
- *  响亮炸点名**(#1390):替身消费时按引擎传入的本次掷骰面数(单源 skills.skillDieFaces)
- *  复核,7 仅持英姿(第七面)可达——无英姿者消费 7 即炸,凭空 7 不静默落账。 */
+/** 钉住接下来几次行军骰或决胜拼点骰，两条队列互相独立。
+ *  用钉值时不推进骰流，耗尽后继续用原骰流。探宝用 nextFloat，不消耗钉值。
+ *  pinDiceValues 在登记时检查取值范围，在消费时按本次实际面数复核。 */
 export function pinDice(e: GameEngine, channel: PinDiceChannel, values: number[]): void {
   pinDiceValues(e.dice, channel, values);
 }
 
-/** 【判词(injectWarLog 一处,确定性族 #1302)】战报注入=合成行直种:对局日志是
- *  结算产物流(引擎只按真实对局事件落行),「指定内容的任意时刻行」无生产流程
- *  (开局存量约一窗,凑任意行需数百真实回合不可达)——直种是唯一通路(先例
- *  react-war-report 的 e.log.push 合成行;行形状单源 LogEvent)。写口走引擎唯一
- *  落行通道 logEvent:ts/round/turn 派生戳与真行**同源保真**(planter 模块自身禁读
- *  墙钟——ADR-0057 确定性源码闸冻结清单,ts 唯一合法来源=引擎写口内部),行本体
- *  字段(category/player/brief/detail/amount)由种植者给形。category 按运行时全集
- *  校验(未知类当场炸——渲染端按类白名单消费战报,种错类即假场景);文本字段不
- *  校验(合成行是测试作者的素材,同 giveTreasure 口径)。 */
+/** 经 logEvent 写入指定战报，沿用引擎的时间、轮次和回合编号（ADR-0057）。 */
 export function injectWarLog(e: GameEngine, line: Omit<InjectWarLogOp, "kind">): void {
   if (!LOG_CATEGORIES.has(line.category))
     throw new Error(`injectWarLog:未知日志类别 ${String(line.category)}`);
   e.logEvent(line.category, line.player, line.brief, line.detail, line.amount);
 }
 
-/** 【判词(armLanding,#1303)】落格投影=裸写形:pendingLand(决策上下文)与
- *  lastLandOutcome(表现投影)由落格结算一并置值(movement-flow 落格分流同拍双写),
- *  「指定投影形态」无生产流程(行军落点
- *  由骰流驱动,推演到指定落格不可控)——直写是唯一通路。armLanding 两字段**一体置值/
- *  一体清**(拆开即表现与决策不自洽,react-solo 购地例布场注同判词);停车坪清投影
- *  (landing=null)=「决策卷轴不遮顶栏」的空闲态形(rack/narrow/layout/float-skeleton
- *  八站多数派)。propertyId 是唯一句柄(与 pendingLand 同模式),def 目录现查(目录外
- *  当场炸);形制与归属矛盾当场炸(PropertyAvailable 须无主/OwnProperty 须有主——
- *  owner 按持有关系解析,与生产 settleMarchLanding 同源,不另设座位参数)。 */
+/** 按目录和持有关系同时设置落格抉择与表现，传 null 时同时清除。
+ *  可购城须无主，己城的城主由持有记录确定。 */
 export function armLanding(e: GameEngine, landing: ArmLandingOp["landing"]): void {
   if (landing == null) {
     e.lastLandOutcome = null;
@@ -560,10 +463,7 @@ export function armVisitor(e: GameEngine, propertyId: string, ownerSeat: number)
   e.treasureVisitor = { def, ownerIdx: ownerSeat };
 }
 
-/** 【判词(setBot 一处,#1303)】座位旗标=裸写形:bot 归属由房间座位构造决定
- *  (EngineConfig seats.isBot,开局后无改动命令),单机内「改座位归属」无玩家级
- *  命令——直写是唯一通路(先例 react-jinnang-peek 翻人:bot 即席代答按 isBot 判定
- *  (reaction-window,ADR-0017),翻人让窗挂起到应答拍)。越界座位当场炸。 */
+/** 改变测试座位的电脑标记，用于控制开窗时是否即席代答（ADR-0017）。 */
 export function setBot(e: GameEngine, seat: number, bot: boolean): void {
   assertSeat("setBot", e, seat);
   e.players[seat].isBot = bot;

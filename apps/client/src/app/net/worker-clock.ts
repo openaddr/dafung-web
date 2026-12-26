@@ -1,15 +1,6 @@
-// Worker 时钟(#399 单机统一 C):进程内房间编排的节拍不随页面可见性漂移。
-// 浏览器对后台标签页的主线程定时器层层节流(≥1s 粒度 → 长期后台深度节流至分钟级),
-// 看门狗(#188 自动起摇/#281 反应窗/#118 停摆)与托管步进挂在主线程即被卡死——
-// 联机的节拍住在常驻前台的服务器,单机「服务器住在本进程」后同构的最后一环就是
-// 把定时原语搬进 Web Worker:Worker 事件循环不受页面节流,到点 postMessage 唤醒
-// 主线程。单机通过 RoomRegistryOptions.clock 注入 RoomClock，服务器默认使用宿主定时器。
-//
-// 暂停闸(#421 调试观测面):pause() 后到点的回调挂起不执行,resume() 按到点序补放
-// (冻结期被 clearTimeout 的回调丢弃)。仅经 window.__dafung.clockPause/clockResume
-// 调试面触达——产品路径从不暂停,不暂停时投递路径只多一次布尔判断,行为零变化。
-// 用途:e2e 把对局钉在任意停靠态做「种植→点击→断言」手术,根除与自动推进的竞速;
-// 冻结后断言仍失败 = 真 bug,上报而不是加更长的睡(零兜底)。
+// 单机通过 RoomRegistryOptions.clock 注入房间时钟。定时器在 Worker 中运行，
+// 到点后用 postMessage 通知主线程执行回调。应用挂起期间不能保证准时投递。
+// 调试桥可暂停执行并按到点顺序恢复，暂停期间已清除的回调不会执行。
 import type { RoomClock } from "@dafung/core/room/room";
 
 /** 带生命周期与暂停闸的房间时钟:RoomClock + dispose(控制器销毁时停 Worker,

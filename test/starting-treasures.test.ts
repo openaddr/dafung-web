@@ -80,7 +80,7 @@ describe("起手珍宝发放(finishSetup 锦囊发牌之后)", () => {
     for (const t of e.treasureDeck) expect(granted).not.toContain(t.id);
   });
 
-  it("同 seed 构造两次引擎,逐人所得一致(联机恢复/重放依赖)", () => {
+  it("同一种子开局两次，各席获得的起始珍宝一致", () => {
     const a = runSetup(makeEngine(2026, 4, 2));
     const b = runSetup(makeEngine(2026, 4, 2));
     expect(a.players.map((p) => p.treasures.map((t) => t.id))).toEqual(

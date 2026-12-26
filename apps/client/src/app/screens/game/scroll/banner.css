@@ -1,14 +1,7 @@
-/* 全屏宣告横幅(S9 #515,#492 决议②「漆金横幅+朱印题」,卷轴壳退役)。
-   决策弹层制式:深墨横幅带(漆木系)+漆金描边+金印题+正文井(纸色正文)。
-   色一律 var(--color-*) 或既有 token 的 rgba alpha/color-mix 写法;动效时长/缓动走
-   --dur-* 与 --ease-*(tokens.css 单源,core/theme.ts 配色/动效双单源)。
+/* 换技和破产清算共用的弹层。遮罩颜色取自 use-dialog-drag。
+   边框与内阴影的 rgba(217,185,92,·) 使用主题 gold 的 RGB 通道。 */
 
-   裸色豁免登记(沿 reaction-banner.css 同款口径):rgba(43,35,23,·)=墨影族(阴影,
-   非描边)，rgba(217,185,92,·) 是 --color-lacquer-gold/--color-gold 通道。
-   遮罩沿用 hooks/use-dialog-drag 的常态及叠层色。 */
-
-/* ── 遮罩:沿用旧 #scroll-layer 定位栈语义(挂载容器 pointer-events-none,
-   遮罩自身必须显式开启,否则点击穿透到棋盘);#239 T4 窄短横屏升格 fixed 口径保留 ── */
+/* 遮罩需要显式接收指针事件，避免点击穿透到棋盘。 */
 .banner-overlay {
   pointer-events: auto;
 }
@@ -39,12 +32,7 @@
   border-radius: 4px;
 }
 
-/* ── 滚动提示渐隐带(#846,抄 pile-modal 渐隐带口径——同族两壳同语言):井上缘
-   18px / 井底 24px 墨罩渐隐,替代「内容被井缘硬切」的断头观感(城池详情价值表、
-   破产城/贤两段)。各边只在还有同向内容时浮现:溢出侧状态由
-   scroll-area viewport 的 data-overflow-y-* 下发,:has() 沿井本体查询,滚到头即收
-   (井底墨罩滚到底自动撤)。带色 = 井底色(bg-deep),与井实底无缝衔接;井本体
-   position:relative 由底件 Root 自带,伪元素钉井盒不随内容滚动。 ── */
+/* 依据 ScrollArea 视口的 data-overflow-y-* 标记，仅在还有内容的方向显示渐隐带。 */
 .banner-shell .banner-body::before,
 .banner-shell .banner-body::after {
   content: "";
@@ -72,9 +60,7 @@
   opacity: 1;
 }
 
-/* ── 次级笺钮在横幅上的收口:note-btn 的墨发丝边(rgba(43,35,23,·))在深墨带上
-   隐形,panel 底与带底也几乎同值——统一收口为 panel-hi 衬底 + 漆金发丝边
-   (同 reaction-btn 语言:次级=同底漆钮)。仅作用域 .banner-shell,不跨件复用。 ── */
+/* 次级按钮用提亮的衬底与细金边，和深墨面板区分。 */
 .banner-shell .note-btn {
   background: var(--color-panel-hi);
   border-color: rgba(217, 185, 92, 0.38);

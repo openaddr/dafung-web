@@ -1,8 +1,6 @@
-// 纯 CLI 对局 + LLM 演练线:每命令一进程,引擎状态持久到 state 文件(默认 data/cli-state.json,--state path 覆盖)。
-// LLM 演练线:new 全参数面开局 → auto-setup → auto(stoppedBy=human 停等)→ 人类按
-// status.prompt / choices / reaction 发命令推进,循环到终局;全 bot 局可 run-to-end 一步跑完。
-// 共享层(地图/序列化/状态摘要)在 ./engine-helpers,与 server.ts 复用;
-// bot 驱动的相位以 BOT_ATTENDED_PHASES 为准。
+// 每次 CLI 命令从状态文件接续对局。默认路径 data/cli-state.json，可用 --state 指定。
+// new 开局后用 auto-setup 完成选都，auto 推进到人类抉择，再按 status 给出的选项提交命令。
+// 全电脑局可用 run-to-end 直接跑到终局。地图与状态文件读写见 engine-helpers.ts。
 import { resolve } from "node:path";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatConfig } from "@dafung/core/engine/authority";
@@ -84,7 +82,7 @@ function statePath(flags: Record<string, string>): string {
 
 // ──────────────────────────── new 参数解析 ────────────────────────────
 /** 整数 flag:缺失 undefined,非整数(含「12abc」类 parseInt 截断)显式抛——
- *  seed/starting-cash 等是重放要素,静默截断 = 污染局头。 */
+ *  截断 seed 或 starting-cash 等参数会改变开局配置和局头记录。 */
 function intFlag(flags: Record<string, string>, key: string): number | undefined {
   if (flags[key] === undefined) return undefined;
   if (!/^-?\d+$/.test(flags[key])) throw new Error(`--${key} 必须为整数,收到:${flags[key]}`);
@@ -208,7 +206,7 @@ function main(): void {
               "run-to-end": "全 bot 局一键跑完到终局(任一座位非 bot 即抛错)",
               "pick-capital <tileIndex>": "当前玩家选都",
               roll: "行军(rollAndMove)",
-              "buy | upgrade | skip": "购地/扩军/跳过(AwaitingDecision)",
+              "buy | upgrade | skip": "购地/城防升级/跳过(AwaitingDecision)",
               "fair <id> | premium <id> | tskip": "公道买卖/坐地起价/跳过(AwaitingTreasureOwner)",
               "cmd <json> 清算示例":
                 '{"type":"confirmBankruptcySettle","assets":[{"kind":"treasure","id":"<id>"}]} / {"type":"declareBankruptcy"}',

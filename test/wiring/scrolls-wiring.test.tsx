@@ -44,8 +44,7 @@ import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
 
-/** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
- *  求值面零触碰,不破晚绑)。 */
+// 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
 type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
@@ -65,9 +64,9 @@ const MAP = loadMap(rawGuanzhongData);
 const TREASURE_DECK = createTreasureDeck();
 const SMALL_HU = TREASURE_DECK.find(({ name }) => name === "小斛")!;
 const SMALL_HU_PRICE = formatMoney(guidePriceOf(SMALL_HU.level));
-const SEED = 1486; // 模板既定锚(e2e 卷轴族谱内种子)
+const SEED = 1486;
 
-/** 座位表:与模板同(solo 口径 seat 0 = 自机)。 */
+/** 首座为本席。 */
 const SEATS: SeatConfig[] = [
   { name: "座 1", isBot: false, guohao: "魏" },
   { name: "座 2", isBot: true },
@@ -121,9 +120,7 @@ function mount(preparing?: boolean): HTMLElement {
   return container;
 }
 
-/** 种局→种植→注册控制器→基类 sync 灌 store→挂屏(每例开头同款一条龙)。
- *  ops = 初始布场指令(PlantOp 单源逐条落种,判词见头注「种植单源形」);
- *  writeEngine = 进程内引擎公共方法直呼缝 + 重灌 store(e2e callEngine #1302 同语义)。 */
+/** 按序应用 PlantOp，注册控制器并挂载。writeEngine 每次操作后重新同步本席。 */
 function startGame(ops: PlantOp[] = []): {
   el: HTMLElement;
   engine: GameEngine;
@@ -162,7 +159,7 @@ function q(scope: ParentNode, id: string): Element | null {
   return scope.querySelector(`[data-testid="${id}"]`);
 }
 
-/** 真点击(React 合成事件走冒泡;act 内派发,模板同款)。 */
+/** 在 act 内派发冒泡点击，走 React 事件处理。 */
 function click(el: Element): void {
   act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -187,16 +184,10 @@ async function finishExit(query: () => Element | null, label: string): Promise<v
   expect(query() === null, label).toBe(true);
 }
 
-/** 弹层/卷轴查询口:选宝弹层/技能全览经 Portal 在 body;卷轴族在 GameScreen 卷轴层
- *  内——一律 document 级查询,不受挂载点漂移影响。 */
+/** 查询范围覆盖 GameScreen 和挂到 body 的弹窗。 */
 const docQ = (id: string): Element | null => q(document, id);
 
-/** 交涉现场种植(react-scrolls plantTrade 的接线层直译,城主=人类 0,访客=bot 1):
- *  城主持宝(giveTreasure 终态替换保起手全集,判词单源 planter)+ 访客垫足现金
- *  (setCash,防 payOrLiquidate 清算自救支线劫持交涉结算)+ 被访城授产(grantProperty,
- *  #413 判词:必须无人持有,定都产出会撞车)+ 交涉挂起载荷(armVisitor)+ 停交涉相位
- *  (armPhase,decisionOwner=城主天然成立)。返回被访城 propertyId 与种子城 def 供价签
- *  期望核算。 */
+/** 首座为持宝城主，第二席为访客。给访客备足现金以隔离清算分支，返回被访城的地产 ID。 */
 function plantTrade(handles: ReturnType<typeof startGame>, level: number | "max" = 1): string {
   const { engine, plant, snap } = handles;
   plant({
@@ -238,15 +229,14 @@ beforeAll(async () => {
     get: () => 390,
     configurable: true,
   });
-  // 晚绑红线(头注第 0 步):document 在场后再求值 Base UI 消费链与 controller 图。
+  // 安装 document 后再加载 Base UI 消费链与 controller 图。
   const screenMod = await import("@app/screens/game/GameScreen");
   const registryMod = await import("@app/controllers/registry");
   const ctrlMod = await import("@app/controllers/controller");
   ({ LocalController } = await import("@app/controllers/local"));
   GameScreen = screenMod.GameScreen;
   setController = registryMod.setController;
-  // WiringController:生产基类最小子型——submitCommand 命令腿
-  // + 基类 sync 状态桥(模板同款;房间编排/传输/看门狗是层③领域不进来)。
+  // 接线测试通过进程内引擎执行命令，再同步本席视图。
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
     constructor(private readonly e: GameEngine) {
@@ -364,7 +354,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  // 排干 React 调度器余拍(模板同款):release 后再触发会在无 window 环境抛
+  // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await new Promise((r) => setTimeout(r, 0));
   if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
@@ -1923,7 +1913,7 @@ describe("右栏珍宝交易", () => {
   });
 });
 
-describe("破产清算卷轴(自 react-scrolls 迁入,#1317 批T3)", () => {
+describe("破产清算卷轴", () => {
   const assetTab = (label: "城池" | "珍宝") => {
     const tab = [...docQ(T.bankruptcyScroll)!.querySelectorAll('[role="tab"]')].find(
       (element) => element.textContent === label,

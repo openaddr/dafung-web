@@ -14,8 +14,7 @@ docs/dogfood/screenshots/
 # CLI 每命令一进程的引擎持久化
 state.json
 state.*.json
-# 房间落盘 + 对局日志(ADR-0014),归拢在 data/:默认 ./data/rooms、./data/logs;
-# e2e 用 ./tmp/e2e-rooms,dev 用 ./tmp/dev-rooms(与生产互不踩)
+# 房间存档与对局日志默认写入 data/rooms 和 data/logs。
 data/
 
 # ===== 本机环境与密钥 =====
@@ -34,7 +33,7 @@ data/
 .scratch/
 .migration/
 
-# ===== UI 参考图库:白名单反选(口径单源见 docs/design/ui-reference/README.md) =====
+# ===== UI 参考图库 =====
 # 仅 README / research-*.md / manifest.jsonl / current-ui/ 入库;网图与第三方素材仅本地参考
 docs/design/ui-reference/*
 !docs/design/ui-reference/README.md

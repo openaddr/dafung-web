@@ -314,7 +314,7 @@ export function openMarchBatch(): void {
 // C5 取消通道:fxStore.marching 是行军接管的对外投影,投影收缩(resetFx 清场 /
 // removeMarching)时按被移除的 id 派发取消——会话作废 + marchPos 清除,在途循环在
 // 下个段边界因身份比对失败自终止。selector 订阅:marching 集按身份变更才触发,
-// 不随浮字/印章等每次 set 空转。endMarch/顶替/abandon 已先行删除会话,此处对已删
+// 不随铜钱雨/印章等每次 set 空转。endMarch/顶替/abandon 已先行删除会话,此处对已删
 // id 的派发为幂等空转(marching 集是投影,簿记跟随投影对齐,非容错)。
 useFxStore.subscribe(
   (s) => s.marching,

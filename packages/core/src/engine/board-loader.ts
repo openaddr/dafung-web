@@ -1,7 +1,5 @@
 // 地图加载器:把 MapData(JSON)校验并构建为运行时对象(Board + catalog + 属性)。
 // 主路 = tiles 数组顺序闭合环。校验失败抛可读错误。
-// 地图 schema 类型随域走(#326 types.ts 解散,ADR-0019):地图 JSON 契约由本文件拥有
-// (loadMap 是它唯一的解释者)。
 import { createBoard } from "./board";
 import type { Board, BoardPos, TileDef } from "./board";
 import { capitalSupplyAmountOf } from "./city-income";
@@ -60,13 +58,7 @@ function fail(msg: string): never {
   throw new Error(`地图校验失败:${msg}`);
 }
 
-/**
- * 把已解析的地图 JSON 校验并构建为运行时对象。
- * 入参用 unknown:JSON import 推断的字面量类型(如 consequence.kind: string)
- * 与判别联合不兼容,内部统一 cast 成 MapData 再校验。
- * (曾设 opts.lenient 宽松档与 migrate() 版本迁移脚手架,均服务已退役的编辑器/
- * 自建地图通路,零生产消费随裁决删除;将来真出 v2 schema 时再在此加转换。)
- */
+/** 校验已解析的地图 JSON，按 tiles 的顺序构建棋盘和城池目录。 */
 export function loadMap(data: unknown): LoadedMap {
   const d = data as MapData;
   if (d.version !== SUPPORTED_VERSION) {

@@ -1,8 +1,6 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
-// 事件序列测试(#375,测试缝 2):对已知状态转移断言引擎产出的事件序列——
-// 词汇表见 src/core/game-events.ts,快照经 `events` 字段透出当前批。批界 = 编排
-// 入口开批(submitCommand/botAct/开局驱动);测试对白盒触达的转移用 beginGameEventBatch
-// 显式开批(与编排入口同纪律),逐转移断言本批 kind 序列与关键字段。
+// 逐次核对事件批的顺序和字段。直接驱动转移时用 beginGameEventBatch 显式开批。
+// 事件定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -318,7 +316,7 @@ describe("事件流(#375):回合推进与轮次", () => {
   it("普通回合收尾产出 [turnEnded, turnStarted]", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    e.turnPhase = "AwaitingDecision"; // 按兵不动白盒摆位
+    e.turnPhase = "AwaitingDecision"; // 设置可结束落地抉择的相位
     beginGameEventBatch(e);
     e.endDecision();
     expect(kinds(e.snapshot().events).slice(0, 3)).toEqual([

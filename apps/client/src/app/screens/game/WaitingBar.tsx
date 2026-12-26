@@ -1,13 +1,5 @@
 // 组件收口:保留现实现(语义达标,动到时才评估收口)(细则 docs/design/组件收口.md)
-// G-3/16/21 统一等待状态条:本地玩家非交互时,按「谁在拖节奏」给出过程反馈。
-//   - 联机等远端人类操作 →「静候『魏』落子…」
-//   - 决策类相位(Awaiting* 系)轮到非本地玩家 →「『魏』正在抉择…」;
-//     破产清算相位 →「『魏』正在变卖家产…」(G-21 债权人可见对方变卖抵债)
-// X7 #26:同一等待超过 8 秒追加「(已候 N 秒)」——静态省略号在联机长等待下等于没反馈。
-// X8 #27 交接:文案主体按决策归属座位取——快照直排 decisionOwner(engine.decisionOwner
-// 的透出:珍宝交涉=城主,其余=activeIndex;spec #107 C1 单源化,UI 不再手抄推导)——
-// 访客关闭交涉卷轴后等待条接管「等待城主抉择」的反馈。
-// 远端等待在右栏显示。
+// 在右栏播报中说明正在等待哪一席。交涉时按快照的 decisionOwner 显示城主。
 import { useEffect, useState } from "react";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type { TurnPhase } from "@dafung/core/engine/authority";
@@ -22,7 +14,7 @@ interface WaitingBarProps {
   interactive: boolean;
   /** 本席提交的动作在途。行军由右栏提示。 */
   selfPresenting: boolean;
-  /** 本地视角座位(联机=自己分到的座位;单机=当前活跃人类座位)。 */
+  /** 本地视角座位，单机固定为首座。 */
   viewSeat: number;
   /** 是否联机对局(单机时除本地外只有 bot,不出现「静候远端人类」分支)。 */
   online: boolean;

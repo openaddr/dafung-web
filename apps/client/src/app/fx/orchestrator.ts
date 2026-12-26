@@ -1,5 +1,4 @@
-// 动画/音效编排器(ADR-0006 预留的"共享动画编排器",Wave1 改造为事件驱动):
-//   提取器(event-extract.ts,#385 起事件批直译)→ PresentationEvent[] → present()(how to play)→ FxSink。
+// present 按顺序将表现事件交给 FxSink 播放。
 // 掷骰、行军和落地读数在右栏依次更新。地图保留棋子移动、指示线和图形标记。
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
@@ -148,12 +147,7 @@ export async function present(
     const signal = reading ? AbortSignal.any([queueSignal, reading.signal]) : queueSignal;
     return holdReadout(publicCardsTiming.readUntil - performance.now(), signal);
   };
-  // ③ overlay 互斥补发账本(#849 棒2):指示线与飞钱是即发即忘的短命演出。
-  // 同批内随后开场全屏拼点时,其残余寿命整个画在
-  // z-45 幕下不可见——暂存于此,overlay 收场按入队序补发。批内仍将开场 overlay 时
-  // (overlayAheadFrom)才入账,补发拍 = 最后一场 overlay 收场(中途场不冲账,防
-  // 补发件落进下一场的幕下);批尾账本恒空:入账前提是批内确有 overlay 事件,而
-  // overlay case 收场即冲账——封场(sealed)提前收队时账本随队一并弃,同 flyPend。
+  // 同批后面还有拼点时，暂存可能被遮住的短演出，等最后一轮拼点结束再按序补发。
   const deferred: (() => void | Promise<void>)[] = [];
   const flushDeferred = async () => {
     for (const fn of deferred) {
@@ -163,8 +157,7 @@ export async function present(
     }
     deferred.length = 0;
   };
-  /** 批内位次 i 之后是否还有全屏 overlay 事件(同步件延后判据;播放期零引擎读取,
-   *  前视的是已提取的表现事件数组,ADR-0029 不变量①同域)。 */
+  /** 只前看已提取的事件，播放期间不读取引擎。 */
   const overlayAheadFrom = (i: number) => events.slice(i + 1).some((e) => e.kind === "duelSigns");
   // 城况对齐可能提前显示掷骰后的牌或回都恢复，分别用其事件身份核对先后。
   const ahead = (i: number, matches: (event: PresentationEvent) => boolean) =>
@@ -698,11 +691,10 @@ export async function present(
         useFxStore.getState().showPassiveSkill(ev);
         break;
       case "landPulse":
-        // 落格定音(S7):金圈一拍,同步下发 CSS 自走(坐标提取烤好)。
+        // 技能施展时，在提取阶段定格的位置显示金圈。
         sink.landPulse(ev.at);
         break;
       case "duelSigns": {
-        // 拼点签面(#637,ADR-0030):全屏多签演出整场,await 到收口——串行编排
         // 签面收场后才推进后续账目并补发本批暂存的演出。
         // 决胜平局已开新窗时，上一轮加点由签下回执交代，新窗无需等待亮牌尾段。
         useFxStore.getState().setOverlayActive(true);

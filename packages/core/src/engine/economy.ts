@@ -8,9 +8,7 @@ import { INITIAL_CITY_LEVEL } from "./constants";
 export const CITY_TIERS = ["县", "郡", "名"] as const;
 export type CityTier = (typeof CITY_TIERS)[number];
 
-/** 地产定义。
- *  本作无过路费/升级费:自己到达己城可选免费扩军;他人落城不升级,
- *  仅当城主对该访客的珍宝交涉选择公道买卖且成交时 +1 级(满级封顶)。 */
+/** 地图中的城池定义。非都城可在城主到达时免费升级，公道买卖成交也能升级。 */
 export interface PropertyDef {
   id: string;
   group: string; // 'a'..'h'

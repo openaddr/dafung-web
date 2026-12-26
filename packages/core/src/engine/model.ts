@@ -1,4 +1,4 @@
-// 核心领域模型(#326 types.ts 解散,ADR-0019 类型随域走):跨域共用的基础数据形状。
+// 引擎各机制共用的领域模型（ADR-0019）。
 // 判定标准:谁拥有概念,类型住谁的文件;唯有多域共用、不属于任何单一机制域的
 // 基础记录(Player/PropertyHolding/LogEvent)集中于此。纯数据,无 DOM 依赖。
 import type { TurnPhase } from "./authority";
@@ -37,11 +37,11 @@ export interface PropertyHolding {
   damageRanking: readonly CityDamageEntry[];
 }
 
-/** 玩家。CapitalIndex=-1 表示尚未选都。 */
+/** 玩家。capitalIndex 为 -1 时没有都城。 */
 export interface Player {
   id: string;
   name: string;
-  guohao: string; // 国号(单汉字,装饰)
+  guohao: string; // 国号，开局重名时可带方位前缀
   colorIndex: number;
   isBot: boolean;
   cash: number;

@@ -1,10 +1,8 @@
-// 手册 data-testid 单源(#1070,spec #1069 T1 一次定全):弹层壳 + 分类 + 卡片/
-// 详情参数化工厂。T2/T3 填肉与 T4 e2e 只消费不新增,缺了回 #1070 补;命名约定同其余
-// testids:kebab-case,前缀 manual- 防串扰(弹层经 Portal 挂 body,作用域靠前缀)。
+// 手册通过 Portal 挂载，统一用 manual- 前缀区分弹层、分类、卡片和详情。
 export const MANUAL_TID = {
-  /** 手册全区锚(弹层内容包络,包题名行/分类行/体部;T4 断言手册在场的定位口)。 */
+  /** 手册题名、分类与正文的共同容器。 */
   screen: "manual-screen",
-  /** 弹层容器(ui/dialog 底件,题名可拖;顶带 ≥44px 让位,ADR-0049)。 */
+  /** 手册弹窗容器。 */
   modal: "manual-modal",
   /** 右上 X 关闭钮。 */
   close: "manual-close",

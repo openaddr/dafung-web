@@ -59,7 +59,7 @@ export function registerExtensionAuthorityModule(mod: ExtensionAuthorityModule):
     if (isTriggerSkill(s)) {
       if (!MOMENTS.includes(s.when))
         throw new Error(
-          `扩展注册:${manifest.id} 技能「${s.id}」挂了未登记时机「${s.when}」(查 core/timing.ts MOMENTS)`,
+          `扩展注册:${manifest.id} 技能「${s.id}」挂了未登记时机「${s.when}」（见 packages/core/src/engine/timing.ts 的 MOMENTS）`,
         );
       if (!MOMENT_STAGES.includes(s.stage))
         throw new Error(`扩展注册:${manifest.id} 技能「${s.id}」挂了未登记时机阶段「${s.stage}」`);
@@ -70,8 +70,6 @@ export function registerExtensionAuthorityModule(mod: ExtensionAuthorityModule):
     }
     if (s.desc == null || s.desc.length === 0)
       throw new Error(`扩展注册:${manifest.id} 技能「${s.id}」缺技效描述(desc)`);
-    // 主动技的 kind 结算案穷尽由 core/jinnang-execution.ts 的 never 守卫在编译期/结算期逼出,
-    // 此处不重复登记第二份 kind 清单(单一事实源纪律)。
   }
   SKILLS.push(...skills);
   Object.assign(EFFECTS, effects);

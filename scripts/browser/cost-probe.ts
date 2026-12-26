@@ -37,7 +37,7 @@ async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise
   }
 }
 
-// ── waitMyRollDone/waitSettled(react-helpers.ts 同逻辑,本地复刻)──
+// 等待单机行动与演出收尾。
 const TID_PASS = "actionbar-pass"; // 各屏 testids.ts 单源的现役挂点;scripts 侧不进 testids 闸
 
 /** 等人类当前一手自动走完(#188 行军自动化;seat=0 单机人类):逐拍放行出牌阶段,

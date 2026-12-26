@@ -1,8 +1,4 @@
-// 事件词汇补全测试(#384,折叠切换②):新增六类事件的序列断言——诸侯被动技击发
-// (skillFired)/主动技发动(skillActivated)/抽锦囊进手(jinnangDrawn)，以及
-// playerBankrupt 的债主座位字段;尾部为 #385 缺口闭合的演出映射事件(六处缺口)。
-// 词汇表与产出两口见 src/core/game-events.ts;
-// 批界与折叠口径同 game-events.test.ts(白盒触达的转移用 beginGameEventBatch 显式开批)。
+// 核对技能、锦囊、破产和落地等事件的字段与顺序，定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
@@ -168,7 +164,7 @@ describe("事件流(#384):破产债主 creditorSeat", () => {
 });
 
 // ─────────────── #385 缺口闭合:演出映射事件(六处缺口的事件侧) ───────────────
-describe("事件流(#385 缺口 1):购地被拒/按兵不动 propertyRejected", () => {
+describe("无法购地或升级时的 propertyRejected 事件", () => {
   it("银两不足:无主城自动不取,产出 [propertyRejected(insufficient-cash), turnEnded, turnStarted]", () => {
     const e = makeEngine(1);
     finishSetup(e);
@@ -191,7 +187,7 @@ describe("事件流(#385 缺口 1):购地被拒/按兵不动 propertyRejected", 
     });
   });
 
-  it("城已满级:己城扩军不可行,reason=maxed(按兵不动)", () => {
+  it("己城满级时无法升级，reason 为 maxed", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const t = testEngine(e);
@@ -205,7 +201,7 @@ describe("事件流(#385 缺口 1):购地被拒/按兵不动 propertyRejected", 
       damageRanking: [],
       propertyId: def.id,
       group: "g",
-      level: def.maxLevel, // 已满级 → 扩军不可用,仅剩按兵不动假选择
+      level: def.maxLevel, // 已满级，无需再询问是否升级。
       maxLevel: def.maxLevel,
       defense: fullDefenseOf(def.maxLevel),
     });

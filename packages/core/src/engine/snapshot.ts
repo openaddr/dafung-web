@@ -221,7 +221,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.pendingExtraTurn = s.pendingExtraTurn;
     },
   },
-  // public:供 snapshot/联机序列化(内部由 advanceToNextActive 维护)
   {
     key: "activeIndex",
     read: (e) => e.activeIndex,
@@ -401,7 +400,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   {
-    // 反应窗挂起态(#281):公告/应答/续结算载荷全量随快照走(ADR-0017 重放=普通命令流)
+    // 响应窗的公告、应答与续结算载荷一并入档，恢复后继续原窗口。
     key: "pendingReaction",
     read: (e) => clonePendingReaction(e.pendingReaction),
     write: (e, s) => {

@@ -1,14 +1,7 @@
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { recordingSeat } from "./recording-seat";
 import { TREASURES } from "@dafung/core/engine/treasures";
-// Room 模块单测(ADR-0007):房间逻辑首次可不开 socket / 不碰磁盘单测。
-// 覆盖 ADR-0002 掉线/解散与 ADR-0028 托管(接管即自动托管)语义 —— 这些 e2e 不覆盖
-// (e2e 只走建房/加入/开局/掷骰)。用 InMemory 持久化注入 RoomRegistry,零 fs / 零 WS。
-// 慢例池(测试管线提速批):五条整局托管骑局例按「单例实测 ≥3s」判据入慢例池
-// (口径见 docs/how-to/开发与测试.md「把测试跑起来」),DAFUNG_SLOW=1 才跑
-// (bun run test:slow),默认池 skip(skip 行可见)——托管全程骑局到终局 7.5s /
-// 观测事件开局托管 7.4s / 托管可撤销 7.3s / 托管单节拍不瞬通 7.2s / 托管单节拍节奏
-// 3.0s(实测 2026-10-30);其余 68 例轻,常驻默认池。
+// 用内存持久化直接验证房间占座、掉线、解散与托管。
 import { submitAutopilot } from "./room-autopilot";
 import { submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
@@ -45,7 +38,7 @@ import { MAP } from "../../scripts/engine-helpers";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 
-// 慢例池开关:DAFUNG_SLOW=1(bun run test:slow)才跑,默认池 skip(skip 行可见);判据与实测耗时见文件头注。
+// 完整托管场景按需用 DAFUNG_SLOW=1 定向运行。
 const itSlow = it.skipIf(!process.env.DAFUNG_SLOW);
 
 /** 宏任务让位:等待真实 setTimeout(0),保证链的全部 microtask 延续(含嵌套 await)
@@ -196,9 +189,7 @@ describe("RoomRegistry · 房间生命周期", () => {
     await expectRoomError(() => reg.joinSeat(room.roomId), 409); // seat1 已占,无空 human 座
   });
 
-  it("REST 占座契约(e2e 下沉 #306):建房 lobby 形状 → join 次座 → 满员 409", async () => {
-    // 原 e2e 走 HTTP 断言 /room/new·join 响应体;两响应 = { ok, seat, seatToken,
-    // ...lobbyView } —— lobbyView 即响应体本体,零 WS 等价平移,逐字段对照不弱化。
+  it("房间占座，房主首席、加入者次席、满员返回 409", async () => {
     const reg = new RoomRegistry(new MemoryRoomPersistence());
     const { room, seat, token } = reg.createRoom({
       seatCount: 3,
@@ -213,7 +204,7 @@ describe("RoomRegistry · 房间生命周期", () => {
     expect(lobby.seats[0].taken).toBe(true); // host 已占
     expect(lobby.seats[2].kind).toBe("bot");
 
-    // /room/join:凭码占第一个空 human 座,响应体同形
+    // 加入者占用第一个空人类座位。
     const joined = reg.joinSeat(room.roomId);
     expect(joined.seat).toBe(1);
     expect(joined.token).toBeTruthy();
@@ -834,7 +825,7 @@ describe("RoomRegistry · 自助托管", () => {
     expect(
       roomRows().some((l) => l.detail.includes('"type":"start"') && l.brief.includes("房间开局")),
     ).toBe(true);
-    // 托管开关行(开 → 关,机读 type=autopilot 供重放调整驱动座位集)
+    // 核对开启和关闭托管时的机读日志。
     await submitAutopilot(reg, created.room.roomId, 0, true);
     expect(
       roomRows().some(
@@ -1276,7 +1267,7 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
   // 手泵两座托管到终局，核对事件批收敛和重连摘要的终局结果（#580、ADR-0020）。
 
   itSlow(
-    "托管全程骑局到终局:事件批自足收敛,双端 gameOver、胜者一致(#580 托管 cutover e2e 终局覆盖下沉)",
+    "托管全程骑局到终局:事件批自足收敛,双端 gameOver、胜者一致",
     async () => {
       // 整局实骑 ~50s 量级:#789 数值平衡后该种子局时长贴近 bun 默认 60s 预算,冷跑偶发超时——
       // 预算放宽到 120s(非慢化,只给满载首跑留余量)。

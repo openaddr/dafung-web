@@ -1,6 +1,6 @@
 // 本屏 data-testid 常量集中导出:测试选择器唯一来源,避免散落字符串拼写漂移。
 // 命名约定:kebab-case,语义 = 区块 + 用途;带参数的用工厂函数。
-// screen = 单机配置页(信息架构重构后由原 SetupScreen 迁来;首页 testids 见 home/)。
+// screen 指单机准备页。首页的定位标识见 home/testids.ts。
 export const TID = {
   screen: "solo-setup-screen",
   backTop: "setup-back-top",

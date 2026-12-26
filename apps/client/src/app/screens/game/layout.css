@@ -365,9 +365,7 @@
   touch-action: pan-y;
 }
 
-/* ── G-3/16/21 等待状态条(WaitingBar.tsx)的 waiting-dots:原宿主 panels.css 随侧栏
-   退役组件(#255)删除,仍在消费的省略号呼吸迁入本文件;活跃卡呼吸(active-card-breath)
-   唯一消费方 StatusBar 同批退役,不迁。 ── */
+/* 播报中的等待提示。 */
 .waiting-dots::after {
   content: "···";
   margin-left: 2px;

@@ -117,7 +117,7 @@ describe("扩展注册面(#378)", () => {
     expectTypeOf<ReturnType<ExtensionEffect>>().toEqualTypeOf<boolean>();
   });
 
-  it("技缺描述 / 主动技缺描述 → 炸(#604:浮字/卡面数据依赖,装载点提前暴露)", () => {
+  it("技能或主动技缺少效果描述时拒绝注册", () => {
     expect(() =>
       registerExtensionAuthorityModule(
         makeModule({
