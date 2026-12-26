@@ -25,7 +25,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { useMatchInspection } from "./match-inspection";
 import { useMatchSeats } from "./match-seats";
 import type { ArrivalContext } from "@app/fx/presentation";
-import { useMatchDiagnostics } from "./match-diagnostics";
+import { diagnosticControl, useMatchDiagnostics } from "./match-diagnostics";
 import { HandRack, JinnangDetailSheet } from "./HandRack";
 import { useJinnangRack } from "./jinnang-rack";
 import { useResourcePages } from "./resource-pages";
@@ -280,9 +280,14 @@ function GameScreenLive({
     preparing,
     interrupted: connDown || gameDialogOpen,
   });
-  const { opening, offeredCapitals, selectableTiles, selectedCapitalTile, closeInspection } =
-    capital;
-  const quickLook = capital.inspection ?? capital.tileDetail;
+  const {
+    opening,
+    offeredCapitals,
+    selectableTiles,
+    selectedCapitalTile,
+    closeInspection,
+    quickLook,
+  } = capital;
   const resourcePanelsHidden = panelOccupied || quickLook !== null;
   const pages = useResourcePages(seatView, board, jinnang, panelContent, dialogPeek, {
     connDown,
@@ -290,22 +295,17 @@ function GameScreenLive({
     canBroadcast: !resourcePanelsHidden && opening === null && !preparing,
   });
   const { resourceTab, draftTab, broadcastVisible, broadcastReading } = pages;
-  const rememberBroadcastScroll = broadcastReading.rememberScroll;
   const { quickTitle, inspectTile } = useCityInspection(
     controller,
     snapshot.phase,
     tokenBoard,
     capital,
     panelContent,
-    {
-      quickTileIndex: quickLook?.tileIndex ?? null,
-      peeking,
-      broadcastVisible,
-      rememberBroadcastScroll,
-    },
+    pages,
+    peeking,
   );
   function suspendReading(origin?: Element | null) {
-    rememberBroadcastScroll();
+    broadcastReading.rememberScroll();
     dialogPeek.suspendReading(origin);
   }
   useLayoutEffect(() => {
@@ -335,6 +335,7 @@ function GameScreenLive({
   const targets = waitForReaction ? null : pages.draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const cityTargeting = targets?.domain === "city";
+  const pickingCity = cityTargeting && !peeking;
   // 已提交选目标，等权威候选到达再接受新的城格手势，期间不切入快查。
   const awaitingTargets = pending && seatView.jinnang?.confirmAction === "selectTargets";
   const seatTargeting = targets?.domain === "seat";
@@ -342,7 +343,7 @@ function GameScreenLive({
   // 城格按抬要核对同一回调。选择与查阅任一入口换代都撤掉旧手势。
   const handleTileClick = useCallback(
     (tileIndex: number) => {
-      if (cityTargeting && !peeking) pickTarget(tileIndex);
+      if (pickingCity) pickTarget(tileIndex);
       else inspectTile(tileIndex);
     },
     [cityTargeting, peeking, pickTarget, inspectTile],
@@ -363,14 +364,19 @@ function GameScreenLive({
   const awayFromDraft = turnAction?.primaryAction != null && resourceTab !== draftTab;
   const jinnangAction = awayFromDraft ? null : turnAction;
   const decisionScrollInteractive = interactive && !connDown && !peeking && !responding;
-  const onDecisionVisibilityChange = useMatchDiagnostics(controller, seatView, {
-    preparing,
+  const onDecisionVisibilityChange = useMatchDiagnostics(controller, snapshot.gameId, {
+    preparing: preparing === true,
     peeking,
-    capitalOffered: selectableTiles !== undefined,
-    capitalAvailable: !connDown && !autopilotOn && !pending,
-    jinnangAction,
-    response,
-    target: targets === null ? null : targets.domain,
+    capital: diagnosticControl(
+      !preparing && !peeking && selectableTiles !== undefined,
+      !connDown && !autopilotOn && !pending,
+    ),
+    jinnang: diagnosticControl(
+      !preparing && jinnangAction !== null,
+      jinnangAction?.primaryAction === null ? jinnangAction.canPass : interactive,
+    ),
+    reaction: diagnosticControl(response.reactionVisible, !response.reactionLocked),
+    target: preparing || peeking || targets === null ? null : targets.domain,
   });
 
   const restoreLocked =
@@ -564,19 +570,15 @@ function GameScreenLive({
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
-              !awaitingTargets && (!panelOccupied || (cityTargeting && !peeking))
-                ? handleTileClick
-                : undefined
+              !awaitingTargets && (!panelOccupied || pickingCity) ? handleTileClick : undefined
             }
             cityTargetTiles={
-              cityTargeting && !peeking
-                ? new Set(targets.available.map((option) => option.id))
-                : selectableTiles
+              pickingCity ? new Set(targets.available.map((option) => option.id)) : selectableTiles
             }
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
             recoveryPreview={jinnangAction?.recoveryPreview}
             cityPickedTileIndex={
-              cityTargeting && !peeking
+              pickingCity
                 ? (targets.selected[0] ?? null)
                 : showLand
                   ? landDecision.decision.landing.tileIndex
@@ -727,7 +729,7 @@ function GameScreenLive({
           contentRef={panelContent}
           resourceTab={resourceTab}
           onResourceTabChange={pages.changeResourceTab}
-          onBroadcastScroll={broadcastVisible ? rememberBroadcastScroll : undefined}
+          onBroadcastScroll={broadcastVisible ? broadcastReading.rememberScroll : undefined}
           actions={
             !showPanelDecision && (opening === null || quickLook !== null) ? panelActions : null
           }

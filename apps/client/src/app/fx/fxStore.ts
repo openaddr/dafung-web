@@ -68,7 +68,7 @@ interface TimedFx {
   pulses: { at: BoardAnchor };
   inkBlots: { at: BoardAnchor };
   coinRains: { at: BoardAnchor; coinScatter: CoinScatter };
-  coinBursts: { at: BoardAnchor; count: number; scatter: CoinScatter };
+  coinBursts: { at: BoardAnchor; scatter: CoinScatter };
   jinnangLines: CardLine;
   /** 易主流光，回到无主时用金色。 */
   ownFlashes: { tileIndex: number; colorIndex: number | null };
@@ -160,7 +160,6 @@ interface TileAnnounce {
   ownerColorIndex: number | null;
 }
 
-// 仅负责自清的过期任务。城池结算另有提前结束的通路。
 const expiryTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function expireAfter(clear: () => void, ms: number) {
@@ -809,12 +808,7 @@ export const useFxStore = create<FxState>()(
     spawnCoinRain: (at) =>
       spawnTimed(set, "coinRains", { at, coinScatter: supplyCoinScatter() }, FX.coinRainMs),
     spawnCoinBurst: (at, count) =>
-      spawnTimed(
-        set,
-        "coinBursts",
-        { at, count, scatter: burstCoinScatter(count) },
-        FX.coinBurstMs,
-      ),
+      spawnTimed(set, "coinBursts", { at, scatter: burstCoinScatter(count) }, FX.coinBurstMs),
     spawnJinnangLine: (line) => spawnTimed(set, "jinnangLines", line, FX.jinnangLineMs),
     pushOwnFlash: (tileIndex, colorIndex) =>
       spawnTimed(set, "ownFlashes", { tileIndex, colorIndex }, FX.ownFlashMs),

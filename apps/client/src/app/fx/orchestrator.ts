@@ -154,8 +154,8 @@ export async function present(
     }
     deferred.length = 0;
   };
-  /** 只前看已提取的事件，播放期间不读取引擎。 */
-  const overlayAheadFrom = (i: number) => events.slice(i + 1).some((e) => e.kind === "duelSigns");
+  let lastDuelIndex = events.length - 1;
+  while (lastDuelIndex >= 0 && events[lastDuelIndex].kind !== "duelSigns") lastDuelIndex--;
   // 城况对齐可能提前显示掷骰后的牌或回都恢复，分别用其事件身份核对先后。
   const ahead = (i: number, matches: (event: PresentationEvent) => boolean) =>
     events.some((next, index) => index > i && matches(next)) || queuedAfter?.(matches) === true;
@@ -195,9 +195,8 @@ export async function present(
       }
       return; // 终局封场收队:待飞账本/补发账本一并弃(对局已结束,无演出可言)
     }
-    // ③ 本事件的同步件是否延后:overlay 事件本身也按真计——紧随其开幕的冲账飞行
-    // 会整段画在幕下,一并延后到收场。
-    const deferSync = ev.kind === "duelSigns" || overlayAheadFrom(i);
+    // 末轮签面开幕时冲账的飞行也要等到收场。
+    const deferSync = i <= lastDuelIndex;
     if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain") flushFlies(deferSync);
     const { strike } = ev;
     const local = settlementSignal(ev);
@@ -691,7 +690,7 @@ export async function present(
         // 签面收场后才推进后续账目并补发本批暂存的演出。
         // 决胜平局已开新窗时，上一轮加点由签下回执交代，新窗无需等待亮牌尾段。
         await sink.showDuelSigns(ev);
-        if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
+        if (canPlay() && i === lastDuelIndex) await flushDeferred();
         break;
       }
       case "treasureExploration": {

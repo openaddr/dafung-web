@@ -23,12 +23,7 @@ import {
   recordTreasureTrade,
   type CitySettlementReadout,
 } from "./city-settlement";
-import {
-  explorationAt,
-  treasureExplorationOf,
-  treasureTransfers,
-  type TreasureTrades,
-} from "./treasure-receipts";
+import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
 import type {
   ActionProgress,
   CityPurchase,
@@ -397,13 +392,7 @@ class BroadcastWindow {
         if (playback) {
           if (first?.kind !== "treasureExploration") throw new Error("探宝播报缺少当次判词");
           exploration = first;
-        } else if (records === undefined)
-          exploration = treasureExplorationOf(state, event, events, i);
-        else {
-          const fact = records[i];
-          if (fact.kind !== "treasureExplored") throw new Error("探宝播报缺少当次持有件数");
-          exploration = explorationAt(state, event, fact.treasureCount);
-        }
+        } else exploration = treasureExplorationOf(state, event);
       }
       const duel =
         event.kind === "duelResolved" ? { sides: event.sides, winnerSeat: event.winnerSeat } : null;

@@ -85,35 +85,29 @@ export function publicExploration(
     !(snapshot.phase === "GameOver" && live && cue.turn === snapshot.turnNumber)
   )
     return null;
-  const readout = (
-    seat: number,
-    tileIndex: number,
-    outcome: PublicExploration["outcome"],
-  ): PublicExploration => {
-    const { guohao, colorIndex, treasures } = snapshot.players[seat];
+  const view = snapshot.pendingReaction?.view;
+  if (view?.kind === "pindian" && view.preview.kind === "treasure") {
+    const { treasure, tileIndex, rolls } = view.preview;
+    const { guohao, colorIndex, treasures } = snapshot.players[view.userSeat];
     return {
       kind: "treasure",
       guohao,
       colorIndex,
       tileIndex,
-      outcome,
+      outcome: { kind: "waiting", treasure, die: rolls[0].roll },
       treasureCount: treasures.length,
     };
-  };
-  const view = snapshot.pendingReaction?.view;
-  if (view?.kind === "pindian" && view.preview.kind === "treasure") {
-    const { treasure, tileIndex, rolls } = view.preview;
-    return readout(view.userSeat, tileIndex, { kind: "waiting", treasure, die: rolls[0].roll });
   }
   if (view) return null;
   // 合批时后续行军已经清掉摘要读数，当前亮牌仍用事件自带的探宝城和回执。
-  if (live) {
-    const { guohao, colorIndex, tileIndex, outcome, treasureCount } = cue;
-    return { kind: "treasure", guohao, colorIndex, tileIndex, outcome, treasureCount };
-  }
-  const event = snapshot.lastExploration;
-  if (event === null || event.turn !== snapshot.turnNumber) return null;
-  return readout(eventSeat(snapshot.players, event), event.tileIndex, event.outcome);
+  const event = live ? cue : snapshot.lastExploration;
+  if (event === null || (!live && event.turn !== snapshot.turnNumber)) return null;
+  const { guohao, colorIndex } =
+    event.kind === "treasureExploration"
+      ? event
+      : snapshot.players[eventSeat(snapshot.players, event)];
+  const { tileIndex, outcome, treasureCount } = event;
+  return { kind: "treasure", guohao, colorIndex, tileIndex, outcome, treasureCount };
 }
 
 export interface PublicCardsCue {

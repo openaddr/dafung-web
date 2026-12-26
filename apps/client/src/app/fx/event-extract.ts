@@ -413,7 +413,7 @@ export function extractBatchEvents(
         break;
       }
       case "treasureExplored": {
-        const exploration = treasureExplorationOf(state, ev, events, i);
+        const exploration = treasureExplorationOf(state, ev);
         if (ev.outcome.kind === "gained") exploration.gainSeal = gainSeal;
         events_.push(exploration);
         gainSeal = undefined;

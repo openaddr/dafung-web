@@ -262,6 +262,8 @@ export interface CashChangedBody {
 export interface TreasureExploredBody {
   kind: "treasureExplored";
   tileIndex: number;
+  /** 探宝者在本次结算后的持有件数，含本次获得的珍宝。 */
+  treasureCount: number;
   outcome:
     | { kind: "empty" }
     | { kind: "gained" | "missed"; treasure: TreasureRecord; die: number; bonus?: number };

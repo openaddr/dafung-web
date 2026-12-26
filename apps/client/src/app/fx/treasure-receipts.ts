@@ -2,7 +2,6 @@ import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
-import type { BatchState } from "./cash-extract";
 import type { TreasureDelivery, TreasureExplorationEvent } from "./presentation";
 
 export type TreasureTrades = ReadonlyMap<TreasureDelivery, TreasureRecord>;
@@ -46,42 +45,8 @@ export function treasureTransfers(events: readonly GameEvent[]) {
 }
 
 export function treasureExplorationOf(
-  state: BatchState,
-  event: Extract<GameEvent, { kind: "treasureExplored" }>,
-  events: readonly GameEvent[],
-  index: number,
-): TreasureExplorationEvent {
-  const seat = eventSeat(state.players, event);
-  // 事件批从批首顺推。首份摘要和播报只有批末持有记录，扣回本次判词之后的转手。
-  const before = state.previousPlayers;
-  let treasureCount = (before == null ? state.players : before)[seat].treasures.length;
-  const step = before == null ? -1 : 1;
-  for (let i = before == null ? events.length - 1 : 0; i !== index; i += step) {
-    const change = events[i];
-    if (change.kind === "gameStarted") treasureCount = change.openingAssets[seat].treasures.length;
-    if (change.kind === "treasureGained" && change.seat === seat) treasureCount += step;
-    if (
-      (change.kind === "treasureReserved" && change.seat === seat) ||
-      (change.kind === "treasureTraded" && !change.fromReserve && change.sellerSeat === seat) ||
-      (change.kind === "treasureStolen" && change.victimSeat === seat) ||
-      (change.kind === "assetLiquidated" &&
-        change.asset.kind === "treasure" &&
-        change.seat === seat)
-    )
-      treasureCount -= step;
-    if (change.kind === "bankruptcySwept" && change.creditor !== null) {
-      if (change.creditor.seat === seat) treasureCount += step * change.creditor.treasures.length;
-      if (change.seat === seat) treasureCount -= step * change.creditor.treasures.length;
-    }
-  }
-  return explorationAt(state, event, treasureCount);
-}
-
-/** 探宝后的持有数由结算当时的公开记录或当批事件提供。 */
-export function explorationAt(
   state: SeatPresentationState,
   event: Extract<GameEvent, { kind: "treasureExplored" }>,
-  treasureCount: number,
 ): TreasureExplorationEvent {
   const seat = eventSeat(state.players, event);
   const { guohao, colorIndex } = state.players[seat];
@@ -95,6 +60,6 @@ export function explorationAt(
     colorIndex,
     cityName: state.board.at(event.tileIndex).name,
     outcome: event.outcome,
-    treasureCount,
+    treasureCount: event.treasureCount,
   };
 }

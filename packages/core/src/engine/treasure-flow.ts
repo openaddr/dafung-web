@@ -22,7 +22,12 @@ export function drawTreasureAt(
   const seat = g.players.indexOf(mover);
   const tileIndex = mover.position;
   if (g.treasureDeck.length === 0) {
-    emitGameEvent(g, seat, { kind: "treasureExplored", tileIndex, outcome: { kind: "empty" } });
+    emitGameEvent(g, seat, {
+      kind: "treasureExplored",
+      tileIndex,
+      treasureCount: mover.treasures.length,
+      outcome: { kind: "empty" },
+    });
     g.logEvent(
       "system",
       mover.guohao,
@@ -81,6 +86,7 @@ export function finishTreasureExploration(
   emitGameEvent(g, seat, {
     kind: "treasureExplored",
     tileIndex,
+    treasureCount: mover.treasures.length,
     outcome: {
       kind: gained ? "gained" : "missed",
       treasure: treasureRecordOf(treasure),

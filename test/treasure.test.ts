@@ -291,11 +291,16 @@ it("访客到达零防御都城时跳过珍宝交涉", () => {
 it("珍宝牌堆为空时公开探宝结果", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang" });
+  giveTreasure(e, e.activeIndex, [TREASURES[0]]);
 
   e.drawTreasureAt(e.activePlayer, "探宝测试");
 
   expect(e.gameEvents).toContainEqual(
-    expect.objectContaining({ kind: "treasureExplored", outcome: { kind: "empty" } }),
+    expect.objectContaining({
+      kind: "treasureExplored",
+      treasureCount: 1,
+      outcome: { kind: "empty" },
+    }),
   );
-  expect(e.activePlayer.treasures).toEqual([]);
+  expect(e.activePlayer.treasures).toEqual([TREASURES[0]]);
 });
