@@ -2,6 +2,21 @@ import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { checksFor } from "../../scripts/pr-merge-checks";
+
+test("清理脚本单改或与测试同改时追加一次清理慢例，其他合入与发版脚本不追加", () => {
+  const script = "scripts/pr-merge-cleanup.ts";
+  const cleanup = "test/infra/pr-merge-cleanup.test.ts";
+  const merge = ["test/infra/pr-merge.test.ts", "test/infra/pr-release.test.ts"];
+  const slowFiles = (...paths: string[]) =>
+    checksFor("base", "target", paths, () => "", true)
+      .flatMap(({ command }) => command)
+      .filter((arg) => arg.startsWith("test/"))
+      .sort();
+  expect(slowFiles(script)).toEqual([cleanup, ...merge]);
+  expect(slowFiles(script, cleanup)).toEqual([cleanup, ...merge]);
+  expect(slowFiles("scripts/pr-merge.ts", "scripts/release.ts")).toEqual(merge);
+});
 
 function testDock(name: string, run: () => void) {
   test.skipIf(!process.env.DAFUNG_SLOW)(name, run, 30_000);
@@ -62,12 +77,12 @@ exec "${Bun.which("jj")}" "$@"
     jj(cwd, "bookmark", "set", "topic", "-r", target);
     const script = resolve(import.meta.dir, "../../scripts/pr-merge-cleanup.ts");
     const run = `import { cleanupMerged } from ${JSON.stringify(script)};
-      cleanupMerged("exact:topic", "${rev(cwd, target)}");`;
+      cleanupMerged("exact:topic", "${rev(cwd, target)}", false);`;
     const result = Bun.spawnSync([process.execPath, "-e", run], {
       cwd,
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, DOCK_FAIL: fail },
     });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.exitCode, result.stderr.toString()).toBe(fail ? 1 : 0);
     return result.stderr.toString();
   }
   return { main, work, master, cleanup };
@@ -84,11 +99,11 @@ testDock("主树和交付区空但有描述时保留在途工作", () => {
 testDock("停靠命令执行前新增的描述和文件修改都留在原工作区", () => {
   const { main, work, cleanup } = fixture();
   const parents = [rev(main, "@-"), rev(work, "@-")];
-  const warning = cleanup({ fail: "changed" });
-  expect([rev(main, "@-"), rev(work, "@-")], warning).toEqual(parents);
+  expect(cleanup({ fail: "changed" })).toContain("主树停靠失败");
+  expect(cleanup({ fail: "changed" })).toContain("交付区停靠失败");
+  expect([rev(main, "@-"), rev(work, "@-")]).toEqual(parents);
   expect(jj(main, "log", "-r", "@", "--no-graph", "-T", "description")).toBe("在途任务");
   expect(jj(work, "diff", "--name-only")).toBe("file");
-  expect(warning).toContain("停靠失败");
 });
 
 testDock("含空格的工作区从同一变更的旧提交前移，已停靠时重试不重建", () => {

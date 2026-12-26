@@ -87,7 +87,12 @@ export function preparePrRelease(): (feature: string) => void {
       }
     }
 
-    if (master === feature || localBump) {
+    // 删除本地书签后，向 origin 传播删除仍可能失败。任一端有残留都须复核版本 PR 的合入回执。
+    if (
+      master === feature ||
+      localBump ||
+      output(cwd, ["git", "ls-remote", "--refs", "origin", `refs/heads/${bookmark}`]).trim()
+    ) {
       run(cwd, [process.execPath, "scripts/pr-merge.ts", bookmark, "--expect", "package.json"]);
       master = rev("master@origin");
       assertBump(master);

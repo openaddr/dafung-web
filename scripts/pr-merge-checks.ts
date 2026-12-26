@@ -12,6 +12,7 @@ const slow: Record<string, string[]> = {
   "test:build": ["test/infra/build-dist.test.ts"],
   "test:release-guard": ["test/infra/test-release.test.ts"],
   "test:merge": ["test/infra/pr-merge.test.ts", "test/infra/pr-release.test.ts"],
+  "test:merge-cleanup": ["test/infra/pr-merge-cleanup.test.ts"],
 };
 
 const BENCH_RANGES = "test/goldens/bench-ranges.json";
@@ -105,6 +106,7 @@ const rules: Array<[RegExp, string[]]> = [
     /^scripts\/(?:pr-merge(?:-cleanup|-checks|-receipts)?|change-classification)\.ts$/,
     ["test:merge"],
   ],
+  [/^scripts\/pr-merge-cleanup\.ts$/, ["test:merge-cleanup"]],
   [/^scripts\/(?:pr-release|release|android-apk)\.ts$/, ["test:merge"]],
 ];
 
