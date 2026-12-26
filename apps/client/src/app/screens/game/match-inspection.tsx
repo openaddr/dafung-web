@@ -1,11 +1,11 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useState } from "react";
 import { useStore } from "zustand";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { GameController } from "@app/controllers/controller";
 import { OnlineController } from "@app/controllers/online";
 import { syncMarchPosition } from "@app/fx/useMarch";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
-import { DialogPeekInspection } from "@app/hooks/dialog-stack";
+import { DialogPeekInspection, DialogPeekMenu } from "@app/hooks/dialog-stack";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { JinnangPilesDialog } from "./JinnangPilesDialog";
 import type { useMatchSeats } from "./match-seats";
@@ -24,7 +24,10 @@ export function useSeatInspection(
   }: Pick<ReturnType<typeof useMatchSeats>, "players" | "tokenBoard" | "warlords">,
   peeking: boolean,
 ) {
-  const [warlordsOpen, setWarlordsOpen] = useState<{ initialSeat: number | null } | null>(null);
+  const [warlordsOpen, setWarlordsOpen] = useState<{
+    initialSeat: number | null;
+    request: number;
+  } | null>(null);
   const [warlordsInspection, setWarlordsInspection] = useState<{
     initialSeat: number | null;
   } | null>(null);
@@ -49,8 +52,15 @@ export function useSeatInspection(
   const openWarlords = useCallback(
     (initialSeat: number | null) => {
       inspectWarlords(initialSeat);
-      if (peeking) setWarlordsInspection({ initialSeat });
-      else setWarlordsOpen({ initialSeat });
+      if (peeking) {
+        setWarlordsInspection({ initialSeat });
+        return;
+      }
+      // 抉择可能暂停了上次打开的详情。再次点名要从指定席位进入，不能沿用旧窗的页内导航。
+      setWarlordsOpen((previous) => ({
+        initialSeat,
+        request: previous === null ? 0 : previous.request + 1,
+      }));
     },
     [inspectWarlords, peeking],
   );
@@ -58,9 +68,15 @@ export function useSeatInspection(
   const openOverview = useCallback(() => openWarlords(null), [openWarlords]);
   const closeWarlordsInspection = useCallback(() => setWarlordsInspection(null), []);
 
-  function details(initialSeat: number | null, activeSeat: number | null, onClose: () => void) {
+  function details(
+    initialSeat: number | null,
+    activeSeat: number | null,
+    onClose: () => void,
+    request?: number,
+  ) {
     return (
       <WarlordsOverview
+        key={request}
         initialSeat={initialSeat}
         onInspect={inspectWarlords}
         warlords={warlords}
@@ -79,12 +95,14 @@ export function useSeatInspection(
     locateSeat,
     cancelLocation: () => setLocatedSeat(undefined),
     openWarlords,
-    closeWarlords,
+    inspectWarlords,
+    details,
     openOverview,
     closeWarlordsInspection,
     overviewOpen: (peeking ? warlordsInspection : warlordsOpen) !== null,
     overview: (activeSeat: number | null) =>
-      warlordsOpen !== null && details(warlordsOpen.initialSeat, activeSeat, closeWarlords),
+      warlordsOpen !== null &&
+      details(warlordsOpen.initialSeat, activeSeat, closeWarlords, warlordsOpen.request),
     peekOverview: (activeSeat: number | null) =>
       warlordsInspection && (
         <DialogPeekInspection.Provider value={closeWarlordsInspection}>
@@ -103,7 +121,8 @@ export function useMatchMenu(
     progress,
     warlords,
   }: Pick<ReturnType<typeof useMatchSeats>, "playback" | "progress" | "warlords">,
-  { openOverview, closeWarlords }: ReturnType<typeof useSeatInspection>,
+  { inspectWarlords, details }: ReturnType<typeof useSeatInspection>,
+  resumeMenu: () => void,
   {
     connDown,
     peeking,
@@ -111,8 +130,8 @@ export function useMatchMenu(
     winnerPending,
   }: { connDown: boolean; peeking: boolean; responding: boolean; winnerPending: boolean },
 ) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [query, setQuery] = useState<"report" | "piles" | null>(null);
+  const [query, setQuery] = useState<"settings" | "report" | "piles" | "players" | null>(null);
+  const settingsOpen = query !== null;
   const groups = useStore(controller.broadcasts);
   const logFailure = controller instanceof OnlineController ? controller.publicLogFailure : null;
   const report = useWarReport({
@@ -125,14 +144,16 @@ export function useMatchMenu(
   });
   // 保持回调引用稳定，设置沿用原有的 memo 边界。
   const openSettings = useCallback(() => {
-    if (!peeking && !responding) setSettingsOpen(true);
-  }, [peeking, responding]);
-  const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
-    setQuery(null);
-    closeWarlords();
-  }, [closeWarlords]);
-  const closeQuery = useCallback(() => setQuery(null), []);
+    if (peeking || responding) return;
+    if (settingsOpen) resumeMenu();
+    else setQuery("settings");
+  }, [peeking, responding, settingsOpen, resumeMenu]);
+  const closeSettings = useCallback(() => setQuery(null), []);
+  const openOverview = useCallback(() => {
+    inspectWarlords(null);
+    setQuery("players");
+  }, [inspectWarlords]);
+  const closeQuery = useCallback(() => setQuery("settings"), []);
   const openJinnangPiles = useCallback(() => setQuery("piles"), []);
   const openWarReport = useCallback(() => {
     controller.alignMarches();
@@ -141,8 +162,8 @@ export function useMatchMenu(
     setQuery("report");
   }, [controller]);
 
-  function menu(setup: boolean, requestLeave: () => void, overview: ReactNode) {
-    return (
+  function menu(setup: boolean, requestLeave: () => void, activeSeat: number | null) {
+    const settings = (
       <SettingsDialog
         targetNetWorth={snapshot.targetNetWorth}
         onClose={closeSettings}
@@ -168,11 +189,12 @@ export function useMatchMenu(
             discard={snapshot.jinnangDiscard}
             onClose={closeQuery}
           />
-        ) : (
-          overview
-        )}
+        ) : query === "players" ? (
+          details(null, activeSeat, closeQuery)
+        ) : null}
       </SettingsDialog>
     );
+    return <DialogPeekMenu.Provider value={true}>{settings}</DialogPeekMenu.Provider>;
   }
 
   return { groups, logFailure, settingsOpen, openSettings, warUnread: report.unread, menu };

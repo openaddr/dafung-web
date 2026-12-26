@@ -739,6 +739,72 @@ function point(at: Element, type: string, clientX = 750, clientY = 54) {
   });
 }
 
+it.each(["设置", "玩家详情", "战报"])(
+  "购地收起%s后首触可开菜单，返回仍由本席决定是否购地",
+  async (previous) => {
+    using back = androidBack();
+    const { el, engine, plant, writeEngine, snap } = startGame([
+      { kind: "armPhase", activeIndex: 0, turnPhase: "Roll" },
+      { kind: "pinDice", channel: "march", values: [1] },
+    ]);
+    const [start, landing] = unownedRoute(engine, 2);
+    plant({ kind: "placePlayer", seat: 0, position: start.index });
+    const menu = () => q(el, TESTIDS.settingsButton)!;
+    click(previous === "玩家详情" ? q(el, TESTIDS.topbarOverview)! : menu());
+    await settle();
+    if (previous === "战报") {
+      click(docQ(TESTIDS.settingsWarReport)!);
+      await settle();
+    }
+    const original = docQ(
+      previous === "玩家详情"
+        ? TESTIDS.warlordsOverview
+        : previous === "战报"
+          ? TESTIDS.logDrawer
+          : TESTIDS.settingsDialog,
+    )!;
+    expect(original.closest("[hidden], [inert]")).toBeNull();
+    writeEngine((e) => e.submitCommand({ type: "rollAndMove" }));
+    await settle();
+    expect(original.closest("[hidden]") !== null).toBe(true);
+    const buy = docQ(TESTIDS.actionButton("buy"))!;
+    using hit = spyOn(document, "elementFromPoint").mockReturnValue(menu());
+    point(menu(), "pointerdown");
+    point(menu(), "pointerup");
+    await settle();
+    if (previous === "战报") {
+      expect(docQ(TESTIDS.logDrawer) === original).toBe(true);
+      expect(original.closest("[hidden], [inert]") === null).toBe(true);
+      back.press();
+      await settle();
+    }
+    const settings = docQ(TESTIDS.settingsDialog)!;
+    if (previous === "设置") expect(settings === original).toBe(true);
+    expect(settings.closest("[hidden], [inert]") === null).toBe(true);
+    back.press();
+    await settle();
+    expect(docQ(TESTIDS.settingsDialog) === null).toBe(true);
+    if (previous === "玩家详情") {
+      const seat = q(el, TESTIDS.seatLocate(2))!;
+      hit.mockReturnValue(seat);
+      point(seat, "pointerdown");
+      await clock.advance(500);
+      point(seat, "pointerup");
+      const visible = docQ(TESTIDS.warlordsOverview)!;
+      expect(visible.closest("[hidden], [inert]") === null).toBe(true);
+      expect(visible.querySelector('[aria-pressed="true"]')?.getAttribute("aria-label")).toBe(
+        `查看${snap().players[2].guohao}的详情`,
+      );
+      back.press();
+      await settle();
+    }
+    expect(docQ(TESTIDS.actionButton("buy")) === buy).toBe(true);
+    expect(engine.findOwner(landing.propertyId)).toBeNull();
+    click(buy);
+    expect(engine.findOwner(landing.propertyId)?.id).toBe(engine.players[0].id);
+  },
+);
+
 it("关中首按结束出牌和不取，WebView 未派发 click 也各只发一笔命令", async () => {
   const { engine, plant, writeEngine } = startGame([
     { kind: "giveJinnang", seat: 0, cards: ["急行令"] },

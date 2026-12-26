@@ -194,6 +194,7 @@ export interface DialogPeekSurface {
   decision: string | null;
   element: RefObject<HTMLElement | null>;
   inspection: boolean;
+  menu: boolean;
 }
 
 export const DialogPeekContext = createContext<{
@@ -204,12 +205,14 @@ export const DialogPeekContext = createContext<{
   minimize: (id: string) => void;
 } | null>(null);
 
+export const DialogPeekMenu = createContext(false);
 export const DialogPeekDecision = createContext<string | null>(null);
 export const DialogPeekInspection = createContext<(() => void) | null>(null);
 
 export function useDialogPeekSurface(active: boolean) {
   const context = useContext(DialogPeekContext);
   const decision = useContext(DialogPeekDecision);
+  const menu = useContext(DialogPeekMenu);
   const dismissInspection = useContext(DialogPeekInspection);
   const id = useId();
   const element = useRef<HTMLElement | null>(null);
@@ -218,8 +221,8 @@ export function useDialogPeekSurface(active: boolean) {
   const inspection = dismissInspection !== null;
   useLayoutEffect(() => {
     if (!enabled || register == null) return;
-    return register({ id, decision, element, inspection });
-  }, [enabled, inspection, register, id, decision]);
+    return register({ id, decision, element, inspection, menu });
+  }, [enabled, inspection, register, id, decision, menu]);
 
   return {
     element,

@@ -161,20 +161,61 @@ export function useGameDialogPeek({
     return decisions.size === 0 ? null : decisions;
   }, [priority, session]);
   const peeking = enabled && restoredDialogs !== null && !responding;
-  useLayoutEffect(() => {
-    if (peeking) {
-      restoreButton.current?.focus({ preventScroll: true });
-    } else {
-      afterRestore.current?.();
-      afterRestore.current = null;
-    }
-  }, [peeking]);
   const hidden = useMemo(() => {
     if (reading === null) return session;
     return new Map([...reading.dialogs, ...(session ?? [])]);
   }, [reading, session]);
+  useLayoutEffect(() => {
+    if (peeking) restoreButton.current?.focus({ preventScroll: true });
+  }, [peeking]);
+  useLayoutEffect(() => {
+    if (peeking) return;
+    afterRestore.current?.();
+    afterRestore.current = null;
+  }, [peeking, hidden]);
+
+  // 手动暂收与抉择打断都保留原窗口。只恢复本次点名的窗口，其他查阅仍等原有的返回时机。
+  const reveal = useCallback(
+    (dialogs: Dialogs, returnToDecision: boolean) => {
+      const remaining = new Map(session);
+      let focusTarget: HTMLElement | undefined;
+      for (const id of dialogs.keys()) {
+        remaining.delete(id);
+        const target = returnFocus.current.get(id);
+        if (target !== undefined) focusTarget = target;
+        returnFocus.current.delete(id);
+      }
+      if (session !== null) setSession(remaining.size === 0 ? null : remaining);
+      if (reading !== null) {
+        const suspended = new Map(reading.dialogs);
+        let focus = reading.focus;
+        for (const [id, dialog] of dialogs) {
+          if (suspended.delete(id) && focus && dialog.element.current?.contains(focus)) {
+            focusTarget = focus;
+            focus = null;
+          }
+        }
+        // 必答抉择仍在，保留右栏阅读位置，避免再次暂停刚恢复的弹窗。
+        if (suspended.size !== reading.dialogs.size)
+          setReading({ ...reading, dialogs: suspended, focus });
+      }
+      afterRestore.current = () => {
+        restoreDialogs(dialogs);
+        if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
+        else if (returnToDecision) decisionMinimize.current?.focus({ preventScroll: true });
+      };
+    },
+    [session, reading],
+  );
+
+  const resumeMenu = useCallback(() => {
+    if (hidden === null) return;
+    const menu = new Map(Array.from(hidden).filter(([, dialog]) => dialog.menu));
+    if (menu.size > 0) reveal(menu, false);
+  }, [hidden, reveal]);
 
   return {
+    resumeMenu,
     context: useMemo(
       () => ({ enabled, hidden, accessory, register, minimize }),
       [enabled, hidden, accessory, register, minimize],
@@ -195,21 +236,7 @@ export function useGameDialogPeek({
     },
     suspendReading,
     restore: () => {
-      if (restoredDialogs === null || session === null) return;
-      let focusTarget: HTMLElement | undefined;
-      for (const id of restoredDialogs.keys()) {
-        const target = returnFocus.current.get(id);
-        if (target !== undefined) focusTarget = target;
-        returnFocus.current.delete(id);
-      }
-      afterRestore.current = () => {
-        restoreDialogs(restoredDialogs);
-        if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
-        else if (priority !== null) decisionMinimize.current?.focus({ preventScroll: true });
-      };
-      const remaining = new Map(session);
-      for (const id of restoredDialogs.keys()) remaining.delete(id);
-      setSession(remaining.size === 0 ? null : remaining);
+      if (restoredDialogs !== null) reveal(restoredDialogs, priority !== null);
     },
   };
 }
