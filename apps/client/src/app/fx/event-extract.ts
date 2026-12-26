@@ -274,7 +274,7 @@ export function extractBatchEvents(
         break;
       case "marchArrived":
       case "capitalHalt":
-        march.arrive(ev, i);
+        march.arrive(ev);
         break;
       case "capitalSelected": {
         // 以公开建都事件为准，所有席位在实际都城落印升旗。
@@ -586,8 +586,20 @@ export function extractBatchEvents(
         if (cardCue !== undefined) events_.push(cardCue);
         break;
       }
-      case "jinnangDrawn":
-        march.draw(ev, selfSeat);
+      case "jinnangDrawn": {
+        const seat = eventSeat(state.players, ev);
+        events_.push({ kind: "handDraw", seat, count: ev.count, self: seat === selfSeat });
+        break;
+      }
+      case "jinnangInflicted":
+        events_.push({ kind: "drawStatus", seat: ev.targetSeat, skipNextDraw: true });
+        break;
+      case "turnDrawSkipped":
+        events_.push({
+          kind: "drawStatus",
+          seat: eventSeat(state.players, ev),
+          skipNextDraw: false,
+        });
         break;
       // 公开牌已处理应答扣牌和主动技亮牌，夺宝在同批 treasureGained 中静音盖印。
       case "reactionAnswered":
@@ -610,7 +622,6 @@ export function extractBatchEvents(
       for (let j = firstCue; j < events_.length; j++) events_[j].strike = strike;
     }
   }
-  march.finish();
   for (const { group } of groups.values()) {
     if (group)
       for (const { loss } of group.cities)

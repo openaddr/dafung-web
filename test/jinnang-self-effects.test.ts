@@ -58,7 +58,7 @@ it("未行军的急行令随实际回合结清，额外回合按新骰点行军"
   const engine = prepareHand(["急行令", "挟天子以令诸侯"]);
   const seat = engine.activeIndex;
   const turn = engine.turnNumber;
-  setJinnangPiles(engine, ["识破诡计"], []);
+  setJinnangPiles(engine, ["识破诡计", "识破诡计"], []);
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
   engine.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯", handIndex: 0 });
 

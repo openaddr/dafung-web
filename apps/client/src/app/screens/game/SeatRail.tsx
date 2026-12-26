@@ -11,7 +11,6 @@ import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { pendingStrikeCash, strikeCashDelta, visibleCityCount } from "@app/fx/city-strike";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useSeatCash } from "@app/fx/seat-cash";
-import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
@@ -35,6 +34,7 @@ interface SeatTargetState {
 interface SeatCellProps {
   p: WarlordDetails;
   seat: number;
+  skipNextDraw: boolean;
   receiptEdge?: HTMLDivElement;
   self: boolean;
   active: boolean;
@@ -57,6 +57,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.cash === b.p.cash &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
+    a.skipNextDraw === b.skipNextDraw &&
     a.p.treasures.length === b.p.treasures.length &&
     a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
@@ -82,6 +83,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
 const SeatCell = memo(function SeatCell({
   p,
   seat,
+  skipNextDraw,
   receiptEdge,
   self,
   active,
@@ -118,17 +120,13 @@ const SeatCell = memo(function SeatCell({
   );
   const held = useFxStore((s) => {
     const supply = s.pendingSupplies.find((entry) => entry.seat === seat);
-    const progress = s.progress;
-    const purchase = progress
-      ? s.pendingSeatChanges.find(
-          (row) => row.seat === seat && row.purchase && row.seq > progress.seq,
-        )?.purchase
-      : undefined;
+    const purchase = s.pendingSeatChanges.find(
+      (row) => row.seat === seat && row.purchase,
+    )?.purchase;
     return pendingStrikeCash(s.strike, seat, supply, purchase);
   });
-  const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
+  const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
-  const handDraw = useFxStore((s) => (self ? s.handDraw : null));
   const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
   const source = useFxStore((state) => cardSourceSeat(state) === seat);
   const passive = useFxStore((s) => s.passiveSkills.get(seat));
@@ -136,7 +134,8 @@ const SeatCell = memo(function SeatCell({
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
   const cash = held === null ? p.cash : held;
-  const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张，珍宝 ${treasureCount} 件`;
+  const drawStatus = skipNextDraw ? "，兵粮寸断，跳过下次摸牌" : "";
+  const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张${drawStatus}，珍宝 ${treasureCount} 件`;
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
@@ -251,13 +250,8 @@ const SeatCell = memo(function SeatCell({
             {cityCount}
           </span>
           <span
-            key={handDraw?.id}
             className="ai"
             data-testid={TESTIDS.seatAttr(seat, "hand")}
-            data-drawing={handDraw !== null || undefined}
-            style={
-              handDraw === null ? undefined : { animationDuration: `${handDraw.durationMs}ms` }
-            }
             aria-label={`锦囊手牌 ${handCount}`}
           >
             <svg
@@ -268,8 +262,16 @@ const SeatCell = memo(function SeatCell({
               strokeWidth="1.4"
             >
               <path d="m4 12-2-1.5V2h8v1M6 4l8 1.5-1.5 9-8-1.5zM7 7l5 1m-5 1.5 4 1" />
+              {skipNextDraw && (
+                <path
+                  d="M2 14 14 2"
+                  stroke="var(--color-danger)"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              )}
             </svg>
-            {handCount}
+            <span data-hand-count-seat={seat}>{handCount}</span>
           </span>
           <span
             className="ai"
@@ -370,7 +372,7 @@ interface SeatRailProps {
   pressScope: string;
   round: number | null;
   onRoundInHeadingChange: (inHeading: boolean) => void;
-  warlords: readonly WarlordDetails[];
+  warlords: readonly (WarlordDetails & { skipNextDraw: boolean })[];
   selfSeat: number;
   activeSeat: number | null;
   winner: string | null;
@@ -493,6 +495,7 @@ export function SeatRail({
             pressScope={pressScope}
             p={p}
             seat={seat}
+            skipNextDraw={p.skipNextDraw}
             receiptEdge={edges[seat]}
             self={seat === selfSeat}
             active={seat === activeSeat}

@@ -65,7 +65,6 @@ export const STATISTICS_CATEGORIES = {
         label: "摸牌与出牌",
         metrics: [
           ["drawn", "摸取锦囊", "张"],
-          ["cityDraws", "己方城池摸牌", "张"],
           ["played", "打出锦囊", "张"],
           ["voided", "出牌被识破", "张"],
         ],

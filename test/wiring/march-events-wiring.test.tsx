@@ -384,7 +384,6 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
       click(TESTIDS.seatLocate(1));
     }
     if (step === 2) {
-      expect(sounds).not.toContain("jinnangDraw");
       click(TESTIDS.seatLocateCancel);
       expect(location.textContent).toBe("");
     }
@@ -396,20 +395,19 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
       if (!pawn) throw new Error("购地抉择期间在途棋子缺少定位入口");
       act(() => pawn.click());
       expect(location.textContent).toBe(`魏 · ${own.name}`);
-      expect(sounds).toContain("jinnangDraw");
     }
   }
   expect(location.textContent).toBe(`魏 · ${landing.name}`);
+  expect(sounds).not.toContain("jinnangDraw");
 });
 
-it("长停后点左席或在途国号按可见步定位并揭晓摸牌", async () => {
+it("长停后点左席或在途国号按可见步定位", async () => {
   const { time, rail, capital, roll } = await startSixStepTurn();
   const own = map.board.at(capital.index + 2);
   await roll(
     [
       { kind: "giveJinnang", seat: 0, cards: ["识破诡计"] },
       { kind: "grantProperty", seat: 0, propertyId: own.propertyId, level: 1 },
-      { kind: "setJinnangPiles", deck: ["寻宝"], discard: [] },
       { kind: "pinDice", channel: "march", values: [6] },
     ],
     "normal",
@@ -441,56 +439,10 @@ it("长停后点左席或在途国号按可见步定位并揭晓摸牌", async (
       host.querySelector(TESTIDS.city(tile.index))!.hasAttribute("data-city-seat-location"),
     ).toBe(true);
     expect(rail.textContent).toContain(`${step}/6`);
-    expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
     click(TESTIDS.seatLocateCancel);
   }
   await time.frames(6 * MARCH.maxSegMs);
-  expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 2 张");
-});
-
-it("卧龙岗到长沙，沿途摸牌跟随离城帧且不挤进购地面板", async () => {
-  const { time, rail, roll } = await startSixStepTurn();
-  await roll(
-    [
-      { kind: "placePlayer", seat: 0, position: 13 },
-      { kind: "grantProperty", seat: 0, propertyId: map.board.at(14).propertyId, level: 1 },
-      { kind: "grantProperty", seat: 0, propertyId: map.board.at(15).propertyId, level: 1 },
-      { kind: "giveJinnang", seat: 0, cards: ["识破诡计", "布防", "急行令"] },
-      { kind: "setJinnangPiles", deck: ["寻宝"], discard: ["投石"] },
-      { kind: "pinDice", channel: "march", values: [6] },
-    ],
-    "normal",
-  );
-  await act(nextFrame);
-  const hand = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
-  expect(hand()).toContain("锦囊 3 张");
-  // 牌背需在起步时就排到对应离城帧。
-  const [travel] = host.querySelector(".bv-token-marching")!.getAnimations();
-  const path = travel.effect as KeyframeEffect;
-  const draws = host.querySelectorAll(".bv-march-draw");
-  expect(draws).toHaveLength(2);
-  for (const [index, draw] of draws.entries()) {
-    const offset = path.getKeyframes()[index + 1].computedOffset;
-    expect(draw.getAnimations()[0].effect!.getTiming().delay).toBeCloseTo(
-      offset * Number(path.getTiming().duration),
-    );
-  }
-  await time.frames(MARCH.maxSegMs);
-  expect(hand()).toContain("锦囊 4 张");
-  expect(rail.textContent).not.toContain("合肥");
-  await time.frames(MARCH.maxSegMs);
-  expect(hand()).toContain("锦囊 5 张");
-  expect(rail.textContent).not.toContain("吴郡");
-  await time.frames(4 * MARCH.maxSegMs);
-  expect(rail.textContent).toContain("6/6");
-  expect(useFxStore.getState().marchArrival).toMatchObject({
-    stage: "arrived",
-    passedDraws: [
-      { cityName: "合肥", count: 1 },
-      { cityName: "吴郡", count: 1 },
-    ],
-  });
-  expect(hand()).toContain("锦囊 5 张");
+  expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 1 张");
 });
 
 it("手动开架后按本回合已公开的急行令累计加成，结束出牌接原骰和疾行", async () => {
@@ -545,54 +497,6 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
   expect(rail.textContent).toMatch(/骰 1\+3.*0\/4/);
   expect(rail.textContent).not.toContain("急行令+2");
 });
-
-it.each(["原牌库", "中途洗回"])(
-  "同一批途经两座己城，牌库余量与实际离城同步（%s）",
-  async (source) => {
-    const { time, roll, capital } = await startSixStepTurn();
-    const reshuffled = source === "中途洗回";
-    await roll(
-      [
-        {
-          kind: "grantProperty",
-          seat: 0,
-          propertyId: map.board.at(capital.index + 1).propertyId,
-          level: 1,
-        },
-        {
-          kind: "grantProperty",
-          seat: 0,
-          propertyId: map.board.at(capital.index + 3).propertyId,
-          level: 1,
-        },
-        {
-          kind: "setJinnangPiles",
-          deck: reshuffled ? ["急行令"] : ["寻宝", "急行令"],
-          discard: reshuffled ? ["寻宝"] : [],
-        },
-        { kind: "pinDice", channel: "march", values: [6] },
-      ],
-      "normal",
-    );
-    await act(nextFrame);
-    click(TESTIDS.settingsButton);
-    await time.settle();
-    act(() =>
-      document
-        .querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.settingsJinnangPiles}"]`)!
-        .click(),
-    );
-    await time.settle();
-    const piles = document.querySelector(`[data-testid="${TESTIDS.jinnangPiles}"]`)!;
-    expect(piles.textContent).toContain(`牌库余 ${reshuffled ? 1 : 2} 张`);
-    expect(piles.textContent).not.toMatch(/急行令|寻宝/);
-    await time.frames(MARCH.maxSegMs);
-    expect(piles.textContent).toContain("牌库余 1 张");
-    await time.frames(MARCH.maxSegMs);
-    await time.frames(MARCH.maxSegMs);
-    expect(piles.textContent).toContain("牌库余 0 张");
-  },
-);
 
 it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
   const { controller, rail, time, plant } = await startTurn(50, 6);
@@ -824,7 +728,7 @@ for (const motion of ["no-preference", "reduce"]) {
         .querySelector(`[data-token-player="${snapshot.players[0].id}"]`)
         ?.getAttribute("data-pawn-tile");
     expect(pawnTile()).toBe(motion === "reduce" ? String(second.index) : null);
-    // 途经己城摸到寻宝，额外回合再摸横征暴敛。手牌架和席位条立即开放完整手牌。
+    // 额外回合一次摸到寻宝和横征暴敛。手牌架和席位条立即开放完整手牌。
     expect(button(TESTIDS.jinnangCard("横征暴敛")).getAttribute("data-hand-index")).toBe("2");
     expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 3 张");
     const accepted: string[] = [];
@@ -914,7 +818,11 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     { kind: "armHeldSkill", seat: 1, skillId: "jixing" },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出", "横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
+    {
+      kind: "setJinnangPiles",
+      deck: ["横征暴敛", "随机应变", "略胜一筹", "识破诡计"],
+      discard: [],
+    },
     { kind: "pinDice", channel: "march", values: [6, 2] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
@@ -938,8 +846,8 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   const inspection = liveBroadcast(rail);
   expect(inspection?.textContent).toContain(mover.guohao);
   expect(inspection?.textContent).toContain(`暂停于${checkpoint.name}`);
-  expect(inspection?.textContent).toContain(`等待「魏」决定是否拦停 · ${own.name} · 锦囊 +1`);
-  expect(rail.textContent).not.toContain("随机应变");
+  expect(inspection?.textContent).toContain("等待「魏」决定是否拦停");
+  expect(rail.textContent).not.toContain("略胜一筹");
   expect(die()?.closest("[data-peek-scroll]")).toBeNull();
   const tile = host.querySelector(TESTIDS.city(checkpoint.index))!;
   act(() => tile.dispatchEvent(new MouseEvent("click", { bubbles: true })));
@@ -968,7 +876,6 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     stage: "inspection",
     origin: start.index,
     tileIndex: checkpoint.index,
-    passedDraws: [{ tileIndex: own.index, count: 1 }],
   });
   click(TESTIDS.reactionEntry);
   expect(viewport.scrollTop).toBe(0);
@@ -978,7 +885,6 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
   expect(rail.querySelector(`[aria-label="访客 ${mover.guohao}"]`)?.textContent).toBe(mover.guohao);
   expect(rail.textContent).toContain(`至${tradeCity.name}`);
-  expect(rail.textContent).not.toContain(`${own.name} · 锦囊 +1`);
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
@@ -1134,7 +1040,7 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
   expect(document.querySelector(`[data-testid="${TESTIDS.fxSeal("得")}"]`) !== null).toBe(false);
 });
 
-it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，退场后可查阅回执", async () => {
+it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查阅回执", async () => {
   const { controller, rail, viewport, time, home, roll } = await startSixStepTurn();
   const own = map.board.at(home.index - 1);
   await roll([
@@ -1142,7 +1048,11 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
     { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
+    {
+      kind: "setJinnangPiles",
+      deck: ["横征暴敛", "随机应变", "略胜一筹", "识破诡计"],
+      discard: [],
+    },
     { kind: "pinDice", channel: "march", values: [6, 3, 2] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
@@ -1160,15 +1070,13 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(pass.disabled).toBe(false);
   const seatLabel = () => button(TESTIDS.seatLocate(1)).getAttribute("aria-label");
   expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
-  expect(seatLabel()).toContain("锦囊 1 张");
+  expect(seatLabel()).toContain("锦囊 2 张");
   expect(sounds).toContain("diceLand");
 
   await act(async () => nextFrame());
   await time.frames(MARCH.maxSegMs);
-  expect(rail.textContent).not.toContain(`${own.name} · 锦囊 +1`);
-  expect(useFxStore.getState().marchReadout).toMatchObject({ departureDraw: { count: 1 } });
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 1 });
   expect(sounds).not.toContain("jinnangDraw");
-  expect(seatLabel()).toContain("锦囊 2 张");
 
   const pawn = host.querySelector<HTMLButtonElement>(
     `[data-token-player="${mover.id}"] button[aria-label="沙盘定位 · ${mover.guohao}"]`,
@@ -1180,7 +1088,6 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   );
 
   click(TESTIDS.pileBroadcast);
-  expect(liveBroadcast(rail)?.textContent).toContain(`${own.name} · 锦囊 +1`);
   using feed = measureBroadcast(viewport, () => (liveBroadcast(rail)?.childElementCount ? 24 : 0));
   using resize = observeBroadcastResize(viewport);
   const history = viewport.querySelector('[aria-label="最近回合播报"]');
@@ -1192,7 +1099,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   if (arrival === undefined) throw new Error("播报缺少可展开的驻跸回执");
   expect(arrival.textContent).toContain(mover.guohao);
   expect(arrival.textContent).toContain("2/3");
-  expect(seatLabel()).toContain("锦囊 3 张");
+  expect(seatLabel()).toContain("锦囊 2 张");
   expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
   const supply = document.querySelector(`[data-testid="${TESTIDS.cashFly(1)}"]`);
   if (supply === null) throw new Error("回都缺少补给铜钱");
@@ -1219,7 +1126,6 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(pass.disabled).toBe(false);
   const receipt = document.getElementById(arrival.getAttribute("aria-controls")!);
   expect(receipt?.textContent).toContain("主骰 · 3 点");
-  expect(receipt?.textContent).toContain(`${own.name} · 途经己方城池 · 锦囊 +1`);
   expect(receipt?.textContent).toContain("都城补给");
 
   await time.advance(FX.marchArrivalMs + 1);

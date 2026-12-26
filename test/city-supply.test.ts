@@ -2,7 +2,6 @@ import { expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
   armPhase,
   giveJinnang,
@@ -10,9 +9,6 @@ import {
   pinDice,
   placePlayer,
 } from "@dafung/core/engine/planter";
-import { RecentBroadcast } from "@app/fx/recent-broadcast";
-import { extractBatchEvents } from "@app/fx/event-extract";
-import { redactEvents } from "@dafung/core/room/seat-projection";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 
 import { unownedRoute } from "./city-route";
@@ -46,67 +42,36 @@ function submit(e: GameEngine, command: GameCommand): void {
   e.submitCommand(command);
 }
 
-it("从己城出发，实际经过两座己城、到达另一座己城各摸一张", () => {
+it("从己城出发，经过两座己城、到达另一座己城均不摸牌，仍可城防升级", () => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const route = unownedRoute(e, 4);
-  const [start, first, second, arrival] = route;
+  const [start, , , arrival] = route;
   for (const { propertyId } of route) grantProperty(e, seat, propertyId, 1);
   placePlayer(e, seat, start.index);
   pinDice(e, "march", [3]);
   const before = [...mover.jinnangHand];
-  const drawn = e.jinnangDeck.slice(-3).reverse();
   const observer = 1 - seat;
   const replica = seatReplicaForTest(e, observer);
-  const prePositions = replica.snapshot.players.map((player) => player.position);
 
   submit(e, { type: "rollAndMove" });
 
-  expect(mover.jinnangHand).toEqual([...before, ...drawn]);
-  const events: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, observer)));
-  expect(events.filter((event) => event.kind === "jinnangDrawn")).toMatchObject([
-    { seat, count: 1, reason: "cityPassed", tileIndex: first.index },
-    { seat, count: 1, reason: "cityPassed", tileIndex: second.index },
-    { seat, count: 1, reason: "cityArrived", tileIndex: arrival.index },
-  ]);
+  expect(mover.jinnangHand).toEqual(before);
+  expect(e.gameEvents.some((event) => event.kind === "jinnangDrawn")).toBe(false);
   applySeatEventsForTest(replica, e, observer);
-  const state = { ...replica.snapshot, board: MAP.board };
-  const fx = extractBatchEvents(state, events, prePositions);
-  const march = fx.find((event) => event.kind === "tokenMoved");
-  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([
-    undefined,
-    first.index,
-    second.index,
-  ]);
-  expect(fx.find((event) => event.kind === "marchReadout")?.readout).toMatchObject({
-    stage: "arrived",
-    tileIndex: arrival.index,
-    cards: 1,
-  });
-  const broadcast = new RecentBroadcast();
-  broadcast.accept(state, events);
-  const action = broadcast.store.getState()[0].actions[0];
-  expect(action.march).toMatchObject({
-    passedDraws: [
-      { tileIndex: first.index, count: 1 },
-      { tileIndex: second.index, count: 1 },
-    ],
-    arrivedDraws: [{ tileIndex: arrival.index, count: 1 }],
-  });
-  expect(action.receipts).toEqual([]);
   expect(replica.snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
-    jinnangHandCount: before.length + 3,
+    jinnangHandCount: before.length,
   });
   expect(mover.position).toBe(arrival.index);
   expect(e.pendingLand).toMatchObject({ kind: "OwnProperty", propertyId: arrival.propertyId });
 });
 
 it.each([
-  { mode: "止步", use: true, drawn: 1 },
-  { mode: "续走", use: false, drawn: 3 },
-])("拦检重连后 $mode 按实际路线结算且已摸的牌只发一次", ({ use, drawn }) => {
+  { mode: "止步", use: true },
+  { mode: "续走", use: false },
+])("拦检重连后 $mode 按实际路线结算，行军者不摸牌", ({ use }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const owner = 1 - seat;
@@ -118,32 +83,15 @@ it.each([
   placePlayer(e, seat, start.index);
   pinDice(e, "march", [5]);
   const before = [...e.activePlayer.jinnangHand];
-  const cards = e.jinnangDeck.slice(-3).reverse();
-  const beforeMarch = seatReplicaForTest(e, owner);
-  const prePositions = beforeMarch.snapshot.players.map((player) => player.position);
 
   submit(e, { type: "rollAndMove" });
 
   expect(e.turnPhase).toBe("AwaitingReaction");
   expect(e.pendingReaction?.view).toMatchObject({ kind: "march", tileIndex: checkpoint.index });
-  const opening: GameEvent[] = JSON.parse(JSON.stringify(redactEvents(e.gameEvents, owner)));
-  applySeatEventsForTest(beforeMarch, e, owner);
-  const march = extractBatchEvents(
-    { ...beforeMarch.snapshot, board: MAP.board },
-    opening,
-    prePositions,
-  ).find((event) => event.kind === "tokenMoved");
-  expect(march?.keyframes.map((road) => road.cityDraw?.tileIndex)).toEqual([
-    undefined,
-    first.index,
-  ]);
-  expect(seatReplicaForTest(e, seat).snapshot.players[seat].jinnangHand).toEqual([
-    ...before,
-    cards[0],
-  ]);
+  expect(seatReplicaForTest(e, seat).snapshot.players[seat].jinnangHand).toEqual(before);
   expect(seatReplicaForTest(e, owner).snapshot.players[seat]).toMatchObject({
     jinnangHand: [],
-    jinnangHandCount: before.length + 1,
+    jinnangHandCount: before.length,
   });
   const resumed = makeEngine();
   resumed.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
@@ -164,15 +112,15 @@ it.each([
     applySeatEventsForTest(replica, resumed, owner);
   }
 
-  expect(resumed.players[seat].jinnangHand).toEqual([...before, ...cards.slice(0, drawn)]);
+  expect(resumed.players[seat].jinnangHand).toEqual(before);
   expect(replica.snapshot.players[seat]).toMatchObject({
     position: landing.index,
     jinnangHand: [],
-    jinnangHandCount: before.length + drawn,
+    jinnangHandCount: before.length,
   });
 });
 
-it("购入无主县城，本次到达不摸牌，下次到达己城摸一张", () => {
+it("购入无主县城，本次到达和下次到达均不摸牌", () => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
@@ -196,13 +144,13 @@ it("购入无主县城，本次到达不摸牌，下次到达己城摸一张", (
   submit(e, { type: "rollAndMove" });
 
   expect(e.pendingLand).toEqual({ kind: "OwnProperty", propertyId: city.propertyId });
-  expect(mover.jinnangHandCount).toBe(handSize + 1);
+  expect(mover.jinnangHandCount).toBe(handSize);
 });
 
 it.each([
   { mode: "正落", steps: 1, level: 1, supply: 1000 },
   { mode: "必停", steps: 2, level: 3, supply: 1400 },
-])("己都城 $mode 摸牌并按城级领银后直接换回合", ({ steps, level, supply }) => {
+])("己都城 $mode 不摸牌，按城级领银后直接换回合", ({ steps, level, supply }) => {
   const e = prepared();
   const seat = e.activeIndex;
   const mover = e.activePlayer;
@@ -222,17 +170,17 @@ it.each([
   expect(mover).toMatchObject({
     position: capital,
     cash: cash + supply,
-    jinnangHandCount: handSize + 1,
+    jinnangHandCount: handSize,
   });
   expect(replica.snapshot.players[seat]).toMatchObject({
     position: capital,
     cash: cash + supply,
-    jinnangHandCount: handSize + 1,
+    jinnangHandCount: handSize,
     jinnangHand: [],
   });
   expect(
     e.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
-  ).toMatchObject([{ count: 1, reason: "cityArrived" }]);
+  ).toEqual([]);
   expect(e.activeIndex).toBe(observer);
   expect(replica.snapshot.activeIndex).toBe(e.activeIndex);
   expect(replica.snapshot.turnPhase).toBe(e.turnPhase);

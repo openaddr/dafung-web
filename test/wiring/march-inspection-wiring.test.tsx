@@ -20,7 +20,6 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
-  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import mapData from "../../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
@@ -49,7 +48,6 @@ function march(viewer: number) {
   grantProperty(engine, 2, second.propertyId, 1);
   giveJinnang(engine, 1, ["半路杀出"]);
   giveJinnang(engine, 2, ["半路杀出"]);
-  setJinnangPiles(engine, ["投石"], []);
   pinDice(engine, "march", [6]);
 
   resetFxOrchestration();
@@ -172,11 +170,10 @@ it("走完一格收到半路杀出，旁观席看完到首座拦检城的四格�
     walked: 4,
     tileIndex: run.route[4].index,
     interceptedBy: { guohao: "蜀", cardId: "半路杀出" },
-    passedDraws: [{ tileIndex: run.route[3].index, count: 1 }],
   });
 });
 
-it("起步即获放行，行军者离开己城才摸牌，只在仍待应答的第二座城暂驻", async () => {
+it("起步即获放行，只在仍待应答的第二座城暂驻", async () => {
   using run = march(0);
   await run.submit({ type: "rollAndMove" });
   expect(run.status).toContain("蜀");
@@ -196,7 +193,6 @@ it("起步即获放行，行军者离开己城才摸牌，只在仍待应答的�
       expect(useFxStore.getState().marchReadout).toMatchObject({
         stage: "moving",
         walked,
-        passedDraws: walked < 3 ? [] : [{ tileIndex: run.route[3].index, count: 1 }],
       });
       await run.step();
     }
@@ -220,7 +216,6 @@ it("起步即获放行，行军者离开己城才摸牌，只在仍待应答的�
       stage: "arrived",
       walked: 6,
       tileIndex: run.route[6].index,
-      passedDraws: [{ tileIndex: run.route[3].index, count: 1 }],
     });
   } finally {
     unsubscribe();

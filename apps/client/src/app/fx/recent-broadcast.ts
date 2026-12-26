@@ -4,7 +4,11 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
 import { broadcastFact, type BroadcastRecord } from "@dafung/core/engine/broadcast-record";
-import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type {
+  SeatPlayer,
+  SeatPresentationState,
+  SeatSnapshot,
+} from "@dafung/core/protocol/seat-record";
 import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
 import { createStore } from "zustand/vanilla";
 import {
@@ -14,6 +18,7 @@ import {
   type StrikePlayback,
 } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
+import { recordHandChanges } from "./hand-draw";
 import { marchLanding } from "./march-extract";
 import type { PublicCardsCue } from "./public-cards";
 import {
@@ -28,7 +33,6 @@ import type {
   ActionProgress,
   CityPurchase,
   MarchArrival,
-  MarchCityDraw,
   PresentationEvent,
   SeatChange,
   TreasureDelivery,
@@ -42,9 +46,12 @@ interface BroadcastPlayback {
   starts: readonly number[];
   trades: TreasureTrades;
   changes: SeatChange[];
+  previousPlayers?: readonly SeatPlayer[] | null;
 }
 
 const revealCues = new Set<PresentationEvent["kind"]>([
+  "handDraw",
+  "drawStatus",
   "publicCards",
   "diceRolled",
   "tokenMoved",
@@ -88,8 +95,6 @@ export interface BroadcastMarch {
   readonly die: number | null;
   readonly totalSteps: number | null;
   readonly arrival: BroadcastMarchArrival | null;
-  readonly passedDraws: readonly MarchCityDraw[];
-  readonly arrivedDraws: readonly MarchCityDraw[];
 }
 
 type ResolvedDuel = Pick<Extract<GameEvent, { kind: "duelResolved" }>, "sides" | "winnerSeat">;
@@ -353,16 +358,22 @@ class BroadcastWindow {
   ): void {
     // 实时播报复用整批提取结果。历史和中止没有演出，按公开事件配对。
     const trades = playback ? playback.trades : treasureTransfers(events).trades;
+    const recordHand = playback && recordHandChanges(playback.previousPlayers, playback.changes);
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
       const first = playback && playback.cues[playback.starts[i]];
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       if (records === undefined) {
-        // 应答意图没有公开行号。入叠取收窗实扣，进度接随后那张牌的公开宣布。
-        if (event.kind === "reactionAnswered" && event.spentCards?.length) {
-          if (first?.kind === "publicCards" && first.table.kind === "jinnang") response = first;
-        }
+        // 应答意图没有公开行号。收窗的每张实扣接下一项公开事实，拦检接行军落点。
+        if (recordHand) recordHand(event, this.seq + 1, first);
+        if (
+          event.kind === "reactionAnswered" &&
+          event.spentCards?.length &&
+          first?.kind === "publicCards" &&
+          first.enter === "response"
+        )
+          response = first;
         if (broadcastFact(event) === null) continue;
         this.seq++;
       } else {
@@ -377,7 +388,7 @@ class BroadcastWindow {
       const march = this.readMarch(state, event);
       this.previousEvent = event;
       const notice =
-        march !== null && (event.kind === "marchArrived" || event.kind === "jinnangDrawn")
+        march !== null && event.kind === "marchArrived"
           ? null
           : formatBroadcastNotice(state, event);
       if (notice !== null)
@@ -471,19 +482,15 @@ class BroadcastWindow {
             marching: action?.source.kind === "march",
           };
         };
-        if (response && event.kind === "jinnangAnnounced" && event.reaction) {
+        if (
+          response &&
+          (event.kind === "marchArrived" || (event.kind === "jinnangAnnounced" && event.reaction))
+        ) {
           reveal(response);
           response = undefined;
         }
-        const hand =
-          event.kind === "jinnangDrawn" && event.reason === "turnStart"
-            ? event.count
-            : event.kind === "jinnangAnnounced" && !event.reaction
-              ? -1
-              : 0;
-        const cash = event.kind === "cashChanged" && event.reason === "skill" ? event.delta : 0;
-        if (hand || cash)
-          changes.push({ seq: this.seq, seat: eventSeat(state.players, event), hand, cash });
+        if (event.kind === "cashChanged" && event.reason === "skill")
+          changes.push({ seq: this.seq, seat: eventSeat(state.players, event), cash: event.delta });
         const end = i + 1 === starts.length ? cues.length : starts[i + 1];
         for (let j = starts[i]; j < end; j++) {
           const cue = cues[j];
@@ -492,7 +499,6 @@ class BroadcastWindow {
               seq: this.seq,
               seat: eventSeat(state.players, event),
               purchase: cue.purchase,
-              hand: 0,
               cash: 0,
             });
           } else if (!revealCues.has(cue.kind)) continue;
@@ -590,7 +596,7 @@ class BroadcastWindow {
         }
         break;
       case "jinnangDrawn":
-        if (event.reason === "turnStart") this.openAction({ kind: "settlement", seat: seat() });
+        this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "skillActivated":
         this.openAction({ kind: "skill", seat: seat(), skillId: event.skillId });
@@ -672,8 +678,7 @@ class BroadcastWindow {
     if (
       event.kind !== "diceRolled" &&
       event.kind !== "marchArrived" &&
-      event.kind !== "capitalHalt" &&
-      (event.kind !== "jinnangDrawn" || event.reason === "turnStart")
+      event.kind !== "capitalHalt"
     )
       return null;
     if (this.action?.source.kind !== "march") return null;
@@ -684,8 +689,6 @@ class BroadcastWindow {
       die: null,
       totalSteps: null,
       arrival: null,
-      passedDraws: [],
-      arrivedDraws: [],
     };
     switch (event.kind) {
       case "diceRolled":
@@ -693,13 +696,6 @@ class BroadcastWindow {
       case "marchArrived":
       case "capitalHalt":
         return { ...march, arrival: marchLanding(state, event).arrival };
-      case "jinnangDrawn": {
-        const { tileIndex, count } = event;
-        const draw = { tileIndex, cityName: state.board.at(tileIndex).name, count };
-        return event.reason === "cityPassed"
-          ? { ...march, passedDraws: [...march.passedDraws, draw] }
-          : { ...march, arrivedDraws: [...march.arrivedDraws, draw] };
-      }
     }
   }
 

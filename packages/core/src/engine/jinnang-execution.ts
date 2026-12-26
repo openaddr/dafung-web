@@ -29,7 +29,7 @@ import {
   type ReactionPayload,
   type ReactionViewSeed,
 } from "./reaction-window";
-import { emitGameEvent, type JinnangDrawSource } from "./game-events";
+import { emitGameEvent } from "./game-events";
 import {
   applyCityDamage,
   applyDirectFireDamage,
@@ -58,24 +58,19 @@ export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
   return drawJinnangCards(g, seat, count).length;
 }
 
-/** 从牌库抽牌。牌库空时洗回弃牌，两堆都空则每次调用至多发一次 jinnangExhausted。
+/** 从牌库抽牌。牌库空时洗回弃牌，两堆都空且一张也没有摸到才发 jinnangExhausted。
  *  对局日志只记张数。JinnangGained 时机每次入手派发一次，只携实际张数。 */
 function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
   const p = g.players[seat];
   if (!p || p.isBankrupt) return [];
-  let emptyNotified = false;
   const cards: string[] = [];
   for (let k = 0; k < count; k++) {
     if (g.jinnangDeck.length === 0) {
-      if (g.jinnangDiscard.length > 0) {
-        reshuffleDiscardIntoDeck(g, seat); // 洗回后落到下方堆顶抽取,本迭代照常入手
-      } else {
-        if (!emptyNotified) {
-          emitGameEvent(g, seat, { kind: "jinnangExhausted" });
-          emptyNotified = true;
-        }
-        continue;
+      if (g.jinnangDiscard.length === 0) {
+        if (cards.length === 0) emitGameEvent(g, seat, { kind: "jinnangExhausted" });
+        break;
       }
+      reshuffleDiscardIntoDeck(g, seat);
     }
     const id = g.jinnangDeck.pop()!;
     g.jinnangDeckCount = g.jinnangDeck.length;
@@ -113,19 +108,6 @@ function reshuffleDiscardIntoDeck(g: GameEngine, seat: number): void {
   emitGameEvent(g, seat, { kind: "jinnangReshuffled", count: deck.length });
 }
 
-/** 游戏中摸牌走同一牌堆与结算，再发实际张数及仅持牌者可见的牌面。起手随开局事件交付。 */
-export function drawJinnangTraced(
-  g: GameEngine,
-  seat: number,
-  count: number,
-  source: JinnangDrawSource,
-): number {
-  const cardIds = drawJinnangCards(g, seat, count);
-  if (cardIds.length > 0)
-    emitGameEvent(g, seat, { kind: "jinnangDrawn", count: cardIds.length, ...source, cardIds });
-  return cardIds.length;
-}
-
 /** 实际回合开始先摸锦囊，再按摸牌后的可用选项决定是否进入出牌阶段。 */
 export function beginTurnJinnang(g: GameEngine): void {
   g.attackJinnangPlayed = 0;
@@ -140,7 +122,9 @@ export function beginTurnJinnang(g: GameEngine): void {
       `turnDrawSkipped player=${player.id}`,
     );
   } else {
-    drawJinnangTraced(g, g.activeIndex, JINNANG_TURN_DRAW, { reason: "turnStart" });
+    const cardIds = drawJinnangCards(g, g.activeIndex, JINNANG_TURN_DRAW);
+    if (cardIds.length > 0)
+      emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count: cardIds.length, cardIds });
   }
   if (hasUsableJinnang(g)) {
     g.turnPhase = "AwaitingJinnang";

@@ -101,26 +101,22 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const engineSink = createEngineSink();
     anchorMarches(opening, engineSink);
     const sink = createMemorySink();
-    const passedDraws = [{ tileIndex: passed.index, cityName: passed.name, count: 1 }];
     const marchReadouts = () =>
       sink.calls.flatMap((call) => (call.op === "marchReadout" ? [call.readout] : []));
     await present(opening, sink);
-    expect(
-      marchReadouts().filter((readout) => readout.stage === "moving" && readout.walked === 1),
-    ).toMatchObject([{ passedDraws: [] }, { passedDraws }]);
+    expect(marchReadouts()).toContainEqual(expect.objectContaining({ stage: "moving", walked: 1 }));
     expect(marchReadouts().at(-1)).toMatchObject({
       stage: "inspection",
       cityName: checkpoint.name,
       walked: 2,
       seat: mover,
       die: 4,
-      passedDraws,
     });
     const continued = step({ type: "respondReaction", seat: owner, use: false });
     expect(roadEnds(continued)).toEqual([next.index]);
     anchorMarches(continued, engineSink);
     await present(continued, sink);
-    expect(marchReadouts().at(-1)).toMatchObject({ stage: "inspection", walked: 3, passedDraws });
+    expect(marchReadouts().at(-1)).toMatchObject({ stage: "inspection", walked: 3 });
 
     const resolution = step({
       type: "respondReaction",
@@ -137,7 +133,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(marchReadouts().at(-1)).toMatchObject({
       stage: "arrived",
       cityName: destination.name,
-      passedDraws,
     });
     const arrival = marchReadouts().at(-1);
     expect(arrival?.stage === "arrived" ? arrival.interceptedBy : undefined).toEqual(
@@ -146,7 +141,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
   });
 
-  it("本座连续经过与到达己城摸牌合响一次，其他席也能看见对应城格提示", async () => {
+  it("连续经过和到达己城，本席与旁观席都只听到骰落声", async () => {
     const e = makeEngine(42);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -156,18 +151,13 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     pinDice(e, "march", [3]);
     const pre = e.players.map((p) => p.position);
     e.submitCommand({ type: "rollAndMove" });
-    expect(e.gameEvents.filter((ev) => ev.kind === "jinnangDrawn")).toHaveLength(3);
-
-    const heardAfterMarch = async (selfSeat: number) => {
+    for (const viewer of [seat, 1 - seat]) {
       const sink = createMemorySink();
-      await present(extractBatchEvents(e, e.gameEvents, pre, selfSeat), sink);
-      return sink.calls.flatMap((c) => {
-        if (c.op === "march") return ["march"];
-        return c.op === "sound" && c.event === "jinnangDraw" ? [c.event] : [];
-      });
-    };
-    expect(await heardAfterMarch(seat)).toEqual(["march", "jinnangDraw"]);
-    expect(await heardAfterMarch(1 - seat)).toEqual(["march"]);
+      await present(extractBatchEvents(e, e.gameEvents, pre, viewer), sink);
+      expect(sink.calls.filter((call) => call.op === "sound")).toEqual([
+        { op: "sound", event: "diceLand" },
+      ]);
+    }
   });
 
   it("掷骰事件使用实际点数，发生行军时紧接移动事件", () => {
@@ -196,7 +186,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
     { route: "恰落", die: 1, capitalHalt: false },
     { route: "必停", die: 3, capitalHalt: true },
-  ])("己都城 $route 按实际结算报告摸牌和补给", ({ die, capitalHalt }) => {
+  ])("己都城 $route 按实际结算报告落点和补给", ({ die, capitalHalt }) => {
     const e = makeEngine(7, undefined, 999999);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -212,7 +202,6 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
         cityName: e.board.at(capitalIndex).name,
         capitalHalt,
         walked: 1,
-        cards: 1,
         die,
         seat,
       },
@@ -698,11 +687,11 @@ describe("事件→动效映射表(合成批)", () => {
     expect(cursors.marchRoll).toBeNull();
   });
 
-  it("习得技能和跳过摸牌只入播报，演出只播本席例行摸牌声", () => {
+  it.each([1, 2])("摸到 %i 张锦囊只响一次，旁观席收到实发张数，跳过或摸空无声", async (count) => {
     const e = E();
     const events: GameEvent[] = [
-      { kind: "jinnangReshuffled", seat: 0, round: 1, turn: 1, count: 3 },
-      { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count: 1, reason: "turnStart" },
+      { kind: "jinnangReshuffled", seat: 0, round: 1, turn: 1, count },
+      { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count },
       {
         kind: "skillGained",
         seat: 0,
@@ -712,19 +701,26 @@ describe("事件→动效映射表(合成批)", () => {
         replacedSkillId: null,
       },
       { kind: "turnDrawSkipped", seat: 1, round: 1, turn: 2 },
+      { kind: "jinnangExhausted", seat: 0, round: 2, turn: 3 },
     ];
-    const out = extractBatchEvents(e, events, undefined, 0);
-    expect(out).toEqual([{ kind: "sound", event: "jinnangDraw" }]);
-    const observer = new SnapshotEffects(
-      () => e,
-      () => 1,
-    );
-    useNetStore.getState().pushEventBatch(events);
-    observer.play(e.players.map(({ position }) => position));
-    expect(observer.playing).toBe(false);
-    const [current, prior] = observer.broadcasts.store.getState();
+    const self = createMemorySink();
+    await present(extractBatchEvents(e, events, undefined, 0), self);
+    expect(self.calls).toEqual([
+      { op: "handDraw", seat: 0, count, self: true },
+      { op: "sound", event: "jinnangDraw" },
+    ]);
+    const observer = createMemorySink();
+    await present(extractBatchEvents(e, events, undefined, 1), observer);
+    expect(observer.calls).toEqual([{ op: "handDraw", seat: 0, count, self: false }]);
+    const broadcast = new RecentBroadcast();
+    broadcast.accept(e, events);
+    const [empty, current, prior] = broadcast.store.getState();
+    expect(empty.actions[0].receipts).toMatchObject([{ title: "锦囊已空" }]);
     expect(current.actions[0].receipts).toMatchObject([{ seat: 1, title: "跳过摸牌阶段" }]);
     expect(prior.actions[0].source).toMatchObject({ kind: "skill", seat: 0, skillId: "jixing" });
+    expect(prior.actions[1].receipts).toMatchObject([
+      { seat: 0, figure: { kind: "cards", count } },
+    ]);
   });
 
   it("军情密探弹层沿用提取时的锦囊手牌，连续窥探和关闭后重开只显示本次结果", async () => {

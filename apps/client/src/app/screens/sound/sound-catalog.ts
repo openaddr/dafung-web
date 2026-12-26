@@ -92,7 +92,7 @@ const rows: Record<SoundEvent, SoundRow> = {
   jinnangDraw: {
     group: "cards",
     label: "锦囊入手",
-    when: "你摸到锦囊时，同一段行军只响一次",
+    when: "你的回合开始时摸到锦囊，一次摸牌只响一声",
     recordings: [{ label: "卷纸录音", file: "scroll-unroll.ogg", volume: 1 }],
   },
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },

@@ -15,7 +15,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand, SeatConfig } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty, type TileDef } from "@dafung/core/engine/board";
-import { JINNANG_DECK_LIST, jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   armBankrupt,
   armHeldSkill,
@@ -1663,6 +1663,8 @@ it("联机兵粮寸断经右栏选择单个目标，确定后只扣指定的一�
   expect(
     useNetStore.getState().lastEvents?.filter((event) => event.kind === "jinnangInflicted"),
   ).toHaveLength(1);
+  expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain("跳过下次摸牌");
+  expect(q(el, TESTIDS.seatLocate(2))!.getAttribute("aria-label")).not.toContain("跳过下次摸牌");
 });
 
 it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
@@ -2414,17 +2416,13 @@ describe("军情密探即时窥探弹层", () => {
 });
 
 describe("锦囊可见性", () => {
-  // 先核对引擎的实际发牌数，再检查屏幕上是否泄露了其他席位的手牌。
+  // 按引擎实际发牌数检查屏幕上是否泄露了其他席位的手牌。
   it("起手与首回合摸牌后，架中只见自己牌面，其他席位显示张数", () => {
     const { el, engine, snap } = startGame((e) => {
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     });
-    expect(engine.jinnangDeck.length).toBe(JINNANG_DECK_LIST.length - 5);
-    expect(
-      engine.players.reduce((a, p) => a + p.jinnangHand.length, 0) + engine.jinnangDiscard.length,
-    ).toBe(5);
-    const ownCount = engine.roundAnchor === 0 ? 2 : 1;
-    const otherCount = engine.roundAnchor === 1 ? 2 : 1;
+    const ownCount = engine.players[0].jinnangHand.length;
+    const otherCount = engine.players[1].jinnangHand.length;
     click(q(el, TESTIDS.jinnangToggle)!);
     expect(q(el, TESTIDS.handZone)).not.toBeNull();
     expect(

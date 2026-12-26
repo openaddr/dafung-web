@@ -114,11 +114,12 @@ function bankruptcyChoices(e: GameEngine): ChoiceOption[] {
   ];
 }
 
-/** 席位目标须在场。兵粮寸断可指定自己，其余牌按牌面校验对手。 */
+/** 席位目标须是在场对手。卡牌可用性、目标段及提交复验共用此判定。 */
 export function jinnangTargetOk(
   e: {
     readonly players: readonly {
       readonly isBankrupt: boolean;
+      readonly skipNextDraw: boolean;
       readonly treasures: readonly unknown[];
     }[];
   },
@@ -127,9 +128,12 @@ export function jinnangTargetOk(
   effect: JinnangEffect,
 ): { ok: boolean; reason?: string } {
   const t = e.players[target];
-  if (target === user && effect.kind !== "skipDraw") return { ok: false, reason: "不能指定自己" };
+  if (target === user) return { ok: false, reason: "不能指定自己" };
   if (t.isBankrupt) return { ok: false, reason: "已出局" };
   switch (effect.kind) {
+    case "skipDraw":
+      if (t.skipNextDraw) return { ok: false, reason: "已中「兵粮寸断」" };
+      break;
     case "stealTreasure":
       if (t.treasures.length === 0) return { ok: false, reason: "无珍宝" };
       break;
@@ -417,7 +421,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
         ? "无可指向之城"
         : def.effect.kind === "stealTreasure"
           ? "无珍宝"
-          : "对手不足";
+          : "没有可指定的对手";
     if (reactionOnly) reason = "仅可在应答时打出";
     else if (attackLimitReached && def.tags.includes("攻"))
       reason = `本回合已打出 ${JINNANG_ATTACK_LIMIT_PER_TURN} 张「攻」锦囊`;

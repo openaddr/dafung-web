@@ -82,6 +82,8 @@ function autoResolve(e: GameEngine) {
     if (e.turnPhase === "AwaitingDecision") e.endDecision();
     else if (e.turnPhase === "AwaitingTreasureOwner") e.resolveTreasureOwner({ type: "skip" });
     else if (e.turnPhase === "AwaitingBankruptcySettle") e.declareBankruptcy();
+    else if (e.pendingReaction?.view.kind === "march")
+      e.respondReaction(e.pendingReaction.view.ownerSeat, false);
     else break;
   }
 }

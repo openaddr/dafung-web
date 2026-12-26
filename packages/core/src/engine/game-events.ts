@@ -369,27 +369,20 @@ export interface SkillActivatedBody {
   targetPropertyId: string;
   targetTileIndex: number;
 }
-/** 城池摸牌锚定实际离开或停下的城格。 */
-export type JinnangDrawSource =
-  | { reason: "turnStart" }
-  | { reason: "cityPassed" | "cityArrived"; tileIndex: number };
-
-/** 游戏中摸锦囊入手。座位、张数和来源公开，牌面只投影给该座位。起手另随开局交付。 */
-export type JinnangDrawnBody = JinnangDrawSource & {
+/** 摸牌阶段实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
+export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
   count: number;
   cardIds?: string[];
-};
+}
 /** 弃牌堆洗回牌库:抽牌遇牌库空且弃牌非空,弃牌堆骰序洗成新牌库(正式机制,非防御
  *  逻辑)。count=洗回张数(=洗回前弃堆全量);洗后牌序是暗信息,严禁携带牌 id
- *  (ADR-0016)。牌库与弃堆双空不产本事件
- *  (落空=无转移,#384 口径),改产 jinnangExhausted 落空宣告。 */
+ *  (ADR-0016)。牌库与弃堆双空不产本事件。 */
 export interface JinnangReshuffledBody {
   kind: "jinnangReshuffled";
   count: number;
 }
-/** 牌库已空(#588):抽牌遇牌库与弃堆双空,落空宣告——零状态转移(无牌可抽即无转移,
- *  #384 口径)。右栏提示「锦囊已空」，每次 drawJinnang 调用至多宣告一次。 */
+/** 牌库与弃牌堆都空，本次未摸到任何锦囊。摸到部分时只交付实得张数。 */
 export interface JinnangExhaustedBody {
   kind: "jinnangExhausted";
 }

@@ -7,7 +7,11 @@
 // abandonAllMarches 清会话,棋子由声明式终态落位)。观感全静默,诊断面 =
 // console.debug + __dafung.fxCatchup。
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type {
+  SeatPlayer,
+  SeatReaction,
+  SeatPresentationState,
+} from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
 import type {
   CapitalSupply,
@@ -22,15 +26,10 @@ import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-read
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
 import type { PublicCardsCue } from "@app/fx/public-cards";
+import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { createEngineSink } from "@app/fx/sinks";
 import { anchorMarches, createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import {
-  abandonAllMarches,
-  abandonMarch,
-  hasMarchTurn,
-  isMarching,
-  reconcileMarchDraws,
-} from "@app/fx/useMarch";
+import { abandonAllMarches, abandonMarch, hasMarchTurn, isMarching } from "@app/fx/useMarch";
 import { dismissInFlightPresentation, finishPresentation, present } from "@app/fx/orchestrator";
 import { setCatchupScale } from "@app/fx/timings";
 import { isSnapPinned, LagCalibrator } from "@app/fx/catchup";
@@ -384,7 +383,7 @@ export class SnapshotEffects {
     prePositions: ReadonlyArray<number | null>,
     previousInspection: MarchInspection | null = null,
     previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
-    previousPlayers: SeatPresentationState["players"] | null = null,
+    previousPlayers: readonly SeatPlayer[] | null = null,
   ): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
@@ -396,7 +395,7 @@ export class SnapshotEffects {
       this.cursors = createExtractCursors();
     }
     const events: GameEvent[] = net.lastEvents;
-    // 亮牌与连线可能仍在排队。任一席开窗时立即撤下旧摸牌，批内先后仍由 present 处理。
+    // 亮牌与连线可能仍在排队。任一席开窗时立即撤下待播的摸牌声，批内先后仍由 present 处理。
     if (events.some(({ kind }) => kind === "reactionOpened"))
       useFxStore.getState().cancelHandDraw();
     const victory = events.find((event) => event.kind === "gameOver");
@@ -410,11 +409,12 @@ export class SnapshotEffects {
     // 提取与行军锚定同步完成(anchorMarches 须先于 React 渲染终态,否则棋子闪现终点
     // 再被拽回);行军 keyframes 随表现事件直传 sink(不变量①提取即定格,播放零引擎
     // 读取)——后续座位局面变化也不影响在途序列,合并批多段行军各播各段。
+    const selfSeat = this.getSelfSeat();
     const extracted = extractBatchEvents(
       { gameId, board: state.board, players: state.players, previousPlayers },
       events,
       prePositions,
-      this.getSelfSeat(),
+      selfSeat,
       this.cursors,
       previousInspection,
       previousReaction,
@@ -438,7 +438,12 @@ export class SnapshotEffects {
       starts: this.cursors.cueStarts,
       trades: this.cursors.trades,
       changes,
+      previousPlayers,
     });
+    // 合批时按实扣同步校准未查看牌位。入手提示和纸声由播放器交接。
+    const { handDraws } = useFxStore.getState();
+    if (victory) handDraws.clear();
+    else if (selfSeat !== null && !prefersReducedMotion()) handDraws.prepare(selfSeat, changes);
     // 播报按整批下标写回进度后，再查实际入队的首拍。
     const firstProgress = presentation.find((event) => event.progress)?.progress;
     if (this.playing || firstProgress) {
@@ -451,8 +456,7 @@ export class SnapshotEffects {
         });
       }
     }
-    if (victory === undefined && presentation.length === 0)
-      return reconcileMarchDraws(events, state.players);
+    if (victory === undefined && presentation.length === 0) return;
     const { explorations } = receipts;
     const first = presentation[0];
     const finale = victory ? this.stageVictory(gameId, presentation, receipts.victoryDuels) : null;
@@ -563,7 +567,6 @@ export class SnapshotEffects {
       );
     // 行军锚定可同步触发局面发布，先登记同批探宝。
     anchorMarches(presentation, this.fxSink);
-    reconcileMarchDraws(events, state.players);
   }
 
   /** 出队点判档(#610 落地挂点,present 前):瞬空钉住(#1254)一律走吸附档;其余按

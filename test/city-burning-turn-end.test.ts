@@ -591,7 +591,7 @@ it("燃烧攻陷都城的扣款和奖励分别派发时机，之后才进入轮�
   expect(replica.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
 });
 
-it("兵粮寸断在同轮额外回合只消耗摸牌，下一席照常摸牌", () => {
+it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两张并重置「攻」次数", () => {
   const g = makeEngine();
   g.beginCapitalSelection();
   while (g.phase === "Setup")
@@ -600,37 +600,21 @@ it("兵粮寸断在同轮额外回合只消耗摸牌，下一席照常摸牌", (
   const next = (active + 1) % g.players.length;
   const extraTurnCard = "挟天子以令诸侯";
   for (const seat of g.players.keys()) giveJinnang(g, seat, []);
-  giveJinnang(g, active, ["兵粮寸断", extraTurnCard]);
-  setJinnangPiles(g, ["半路杀出"], []);
+  giveJinnang(g, active, ["兵粮寸断"]);
+  const hand = ["横征暴敛", "横征暴敛", "兵粮寸断", "火烧连营", extraTurnCard];
+  giveJinnang(g, next, hand);
+  setJinnangPiles(g, ["半路杀出", "略胜一筹"], []);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
-  const replica = replicaOf(g, active);
-  const fold = () => receive(g, replica, active);
+  const replica = replicaOf(g, next);
+  const fold = () => receive(g, replica, next);
+  const play = (cardId: string, targets?: number[]) => {
+    submit(g, { type: "useJinnang", cardId, targets });
+    fold();
+  };
 
-  submit(g, { type: "useJinnang", cardId: "兵粮寸断" });
-  fold();
-  submit(g, { type: "useJinnang", cardId: "兵粮寸断", targets: [active] });
-  fold();
-  expect(replica.snapshot.players[active].skipNextDraw).toBe(true);
-  submit(g, { type: "useJinnang", cardId: extraTurnCard });
-  fold();
-  expect(replica.snapshot.turnPhase).toBe("Roll");
-
-  const extraTurn = finishTurn(g, fold);
-  expect(
-    extraTurn.filter(({ kind }) =>
-      ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
-    ),
-  ).toMatchObject([
-    { kind: "turnStarted", seat: active, round: 1, turn: 2 },
-    { kind: "turnDrawSkipped", seat: active, round: 1, turn: 2 },
-  ]);
-  expect(replica.snapshot).toMatchObject({
-    activeIndex: active,
-    round: 1,
-    turnNumber: 2,
-    turnPhase: "Roll",
-  });
-  expect(replica.snapshot.players[active]).toMatchObject({ skipNextDraw: false, jinnangHand: [] });
+  play("兵粮寸断");
+  play("兵粮寸断", [next]);
+  expect(replica.snapshot.players[next].skipNextDraw).toBe(true);
 
   const scheduledTurn = finishTurn(g, fold);
   expect(
@@ -638,11 +622,37 @@ it("兵粮寸断在同轮额外回合只消耗摸牌，下一席照常摸牌", (
       ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
     ),
   ).toMatchObject([
+    { kind: "turnStarted", seat: next, round: 1, turn: 2 },
+    { kind: "turnDrawSkipped", seat: next, round: 1, turn: 2 },
+  ]);
+  expect(replica.snapshot).toMatchObject({
+    activeIndex: next,
+    round: 1,
+    turnNumber: 2,
+    turnPhase: "AwaitingJinnang",
+  });
+  expect(replica.snapshot.players[next]).toMatchObject({ skipNextDraw: false, jinnangHand: hand });
+
+  play("横征暴敛");
+  play("横征暴敛");
+  play("兵粮寸断");
+  play("兵粮寸断", [active]);
+  const canAttack = () => g.choicesFor().find(({ id }) => id === "火烧连营")?.available;
+  expect(canAttack()).toBe(false);
+  play(extraTurnCard);
+  expect(replica.snapshot.turnPhase).toBe("Roll");
+  const extraTurn = finishTurn(g, fold);
+  expect(
+    extraTurn.filter(({ kind }) =>
+      ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
+    ),
+  ).toMatchObject([
     { kind: "turnStarted", seat: next, round: 1, turn: 3 },
-    { kind: "jinnangDrawn", seat: next, reason: "turnStart", count: 1 },
+    { kind: "jinnangDrawn", seat: next, count: 2 },
   ]);
   expect(replica.snapshot).toMatchObject({ activeIndex: next, round: 1, turnNumber: 3 });
-  expect(replica.snapshot.players[next].jinnangHandCount).toBe(1);
+  expect(replica.snapshot.players[next].jinnangHand).toEqual(["火烧连营", "略胜一筹", "半路杀出"]);
+  expect(canAttack()).toBe(true);
 });
 
 it("待接续的额外回合先结算燃烧，若随即满足胜利条件则直接终局", () => {

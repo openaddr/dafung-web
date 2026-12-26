@@ -1121,7 +1121,7 @@ describe("座位摘要的锦囊暗牌投影", () => {
   async function roomWithHands() {
     const r = await setupStartedRoom({ seats: 3, bot: [2] });
     const e = r.reg.get(r.roomId)!.engine!;
-    // 保证 seat0/seat1 都有牌可断言(起手 1 张 + 各补 2 张)
+    // 前两席各再摸两张，核对手牌内容和公开张数的座位投影。
     e.drawJinnang(0, 2);
     e.drawJinnang(1, 2);
     return r;

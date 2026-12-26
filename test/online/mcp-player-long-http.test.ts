@@ -200,16 +200,17 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         await toggleAutopilot(seat, true, await seat.observe());
       await toggleAutopilot(firstCapitalSeat, true, await firstCapitalSeat.observe());
 
-      const turn49 = await advanceUntil(
+      const marchTurn = 16;
+      const beforeMarch = await advanceUntil(
         beforeDisconnect,
         advance,
         2_000,
         150,
-        "第 49 回合",
-        ({ view }) => view.snapshot.turnNumber >= 49,
+        `第 ${marchTurn} 回合`,
+        ({ view }) => view.snapshot.turnNumber >= marchTurn,
       );
-      expect(turn49.view.snapshot.turnNumber).toBe(49);
-      await toggleAutopilot(beforeDisconnect, false, turn49);
+      expect(beforeMarch.view.snapshot.turnNumber).toBe(marchTurn);
+      await toggleAutopilot(beforeDisconnect, false, beforeMarch);
       const march = await advanceUntil(
         beforeDisconnect,
         advance,
@@ -220,7 +221,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       );
       const { reaction, decisionPoint } = march.view;
       assert.ok(reaction && reaction.deadlineAt !== null && decisionPoint !== null);
-      expect(march.view.snapshot).toMatchObject({ turnNumber: 49, activeIndex: 0 });
+      expect(march.view.snapshot).toMatchObject({ turnNumber: marchTurn, activeIndex: 0 });
       expect(reaction.playable).toEqual([expect.objectContaining({ cardId: "半路杀出" })]);
       expect(reaction.deadlineAt).toBeGreaterThan(march.nowMs);
 
@@ -272,7 +273,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const answered = await dian.observe(resumed.eventCursor);
       expect(
         answered.events.filter((event) => event.kind === "reactionAnswered" && event.seat === 3),
-      ).toMatchObject([{ turn: 49, use: false }]);
+      ).toMatchObject([{ turn: marchTurn, use: false }]);
       expect(await dian.seat.retrySubmission(pass.submission.submissionId)).toEqual(
         receiptForRetry(pass.receipt),
       );

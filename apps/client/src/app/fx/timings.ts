@@ -188,9 +188,6 @@ export const MARCH = {
   get flagMs() {
     return scStage(Motion.dur.slow);
   },
-  get drawMs() {
-    return scStage(350);
-  },
   get minSegMs() {
     return scStage(80);
   },
@@ -208,6 +205,14 @@ export const MARCH = {
 /** 瞬时特效的编排时长。组件把缩放后的时长传给 CSS 动画，
  *  清理计时从同一个动画时长加上余量得出。 */
 export const FX = {
+  /** 摸牌飞入和旁观席张数放大共用这一拍。 */
+  get handDrawMs() {
+    return scStage(Motion.dur.med);
+  },
+  /** 同拍归账时，摸牌声与铜钱声的间隔。 */
+  get drawAfterCoinMs() {
+    return scStage(175);
+  },
   /** 右栏的行军落点停留时间。 */
   get marchArrivalMs() {
     return scStage(3200);

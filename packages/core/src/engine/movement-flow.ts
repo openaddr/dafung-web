@@ -1,6 +1,5 @@
 // 行军、途经拦检、落格与都城补给。购地和城防升级通过引擎公共命令结算。
-// 抽牌经 drawJinnangTraced、开拦检窗经
-// openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
+// 拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
 import { capitalSupplyAmountOf } from "./city-income";
@@ -8,7 +7,6 @@ import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
 import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
-import { drawJinnangTraced } from "./jinnang-execution";
 import { openReactionWindow } from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
 import {
@@ -160,7 +158,7 @@ export function marchTraverse(
         subject: moverSeat,
         tileIndex: mover.capitalIndex,
       }); // 时机·CapitalHalt:必停都城(AfterMarch 后、落格结算处)
-      settleOwnCityArrival(g, mover, tIdx);
+      restoreBreachedCapitalOnArrival(g, mover);
       finishCapitalArrival(g, mover, "halt");
       return "halted";
     }
@@ -215,37 +213,30 @@ function settlePassedCity(
 ): void {
   const { propertyId } = g.board.at(tileIndex);
   const owner = g.findOwner(propertyId);
-  if (owner == null || owner.isBankrupt) return;
-  if (owner === mover) {
-    drawJinnangTraced(g, moverSeat, 1, { reason: "cityPassed", tileIndex });
-  } else {
-    g.dispatchMoment("MarchPassedCity", {
-      subject: moverSeat,
-      ownerSeat: g.players.indexOf(owner),
-      tileIndex,
-    });
-  }
+  if (owner == null || owner.isBankrupt || owner === mover) return;
+  g.dispatchMoment("MarchPassedCity", {
+    subject: moverSeat,
+    ownerSeat: g.players.indexOf(owner),
+    tileIndex,
+  });
 }
 
-function settleOwnCityArrival(g: GameEngine, mover: Player, tileIndex: number): void {
-  const tile = g.board.at(tileIndex);
-  const holding = findHolding(mover, tile.propertyId);
-  if (holding === null) return;
-  const seat = g.players.indexOf(mover);
+function restoreBreachedCapitalOnArrival(g: GameEngine, mover: Player): void {
+  if (mover.position !== mover.capitalIndex) return;
+  const tile = g.board.at(mover.capitalIndex);
+  const holding = findHolding(mover, tile.propertyId)!;
   if (
-    tileIndex === mover.capitalIndex &&
-    holding.defense === 0 &&
-    requireMovePath(g, "settleOwnCityArrival").traversed.length > 0
-  ) {
-    const restored = restoreCapitalDefense(g, seat, holding);
-    g.logEvent(
-      "system",
-      mover.guohao,
-      `${mover.guohao} 回到都城「${tile.name}」，恢复 ${restored} 点防御值，清空伤害排行榜`,
-      `capitalDefenseRestored player=${mover.id} prop=${tile.propertyId} defense=${holding.defense}`,
-    );
-  }
-  drawJinnangTraced(g, seat, 1, { reason: "cityArrived", tileIndex });
+    holding.defense > 0 ||
+    requireMovePath(g, "restoreBreachedCapitalOnArrival").traversed.length === 0
+  )
+    return;
+  const restored = restoreCapitalDefense(g, g.players.indexOf(mover), holding);
+  g.logEvent(
+    "system",
+    mover.guohao,
+    `${mover.guohao} 回到都城「${tile.name}」，恢复 ${restored} 点防御值，清空伤害排行榜`,
+    `capitalDefenseRestored player=${mover.id} prop=${tile.propertyId} defense=${holding.defense}`,
+  );
 }
 
 /** 到达己都城：补给后结束回合。 */
@@ -256,7 +247,7 @@ function finishCapitalArrival(g: GameEngine, mover: Player, cause: "land" | "hal
   g.endTurn();
 }
 
-/** 掷骰落点和拦停止步共用落格收尾：落位、到达摸牌和城池结算。 */
+/** 掷骰落点和拦停止步共用落格收尾：落位、都城回防和城池结算。 */
 export function settleMarchLanding(
   g: GameEngine,
   mover: Player,
@@ -270,7 +261,7 @@ export function settleMarchLanding(
     path: requireMovePath(g, "marchArrived"), // #385:路径随事件走(合并批多段行军各播各段)
     ...(interceptedBy !== undefined && { interceptedBy }),
   }); // 事件流(#375):行军落格
-  settleOwnCityArrival(g, mover, landIndex);
+  restoreBreachedCapitalOnArrival(g, mover);
   g.dispatchMoment("AfterMarch", { subject: g.players.indexOf(mover) }); // 时机·AfterMarch:移动完成(落位)、落格结算(resolveLanding)前
   g.turnPhase = "Land";
   resolveLanding(g);

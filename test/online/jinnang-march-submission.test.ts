@@ -1,11 +1,5 @@
 import { expect, it } from "bun:test";
-import {
-  giveJinnang,
-  grantProperty,
-  pinDice,
-  placePlayer,
-  setJinnangPiles,
-} from "@dafung/core/engine/planter";
+import { giveJinnang, grantProperty, pinDice, placePlayer } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
   submissionMsg,
@@ -21,10 +15,9 @@ import { openHeadlessTestRoom } from "./headless-player-room";
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
 
-it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行军和途经补给", async () => {
+it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城不摸牌", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["横征暴敛", "识破诡计", "横征暴敛"]);
-    setJinnangPiles(engine, ["随机应变", "兵粮寸断"], []);
     const [start, first, second, end] = unownedRoute(engine, 4);
     placePlayer(engine, 0, start.index);
     grantProperty(engine, 0, first.propertyId, 1);
@@ -134,14 +127,8 @@ it("按张提交无目标锦囊与结束出牌，两席按权威事件观察行�
           path: expect.objectContaining({ traversed: [first.index, second.index, end.index] }),
         }),
       );
-      const supply = batch.events.filter((event) => event.kind === "jinnangDrawn");
-      expect(supply).toMatchObject([
-        { reason: "cityPassed", seat: 0, tileIndex: first.index, count: 1 },
-        { reason: "cityPassed", seat: 0, tileIndex: second.index, count: 1 },
-      ]);
-      expect(supply.map((event) => event.cardIds)).toEqual(
-        player === actor ? [["兵粮寸断"], ["随机应变"]] : [undefined, undefined],
-      );
+      expect(batch.events.some((event) => event.kind === "jinnangDrawn")).toBe(false);
+      expect(player.view.snapshot.players[0].jinnangHandCount).toBe(2);
       expect(player.view.snapshot.players[0].position).toBe(end.index);
       expect(player.view.snapshot.turnPhase).toBe("AwaitingDecision");
     }

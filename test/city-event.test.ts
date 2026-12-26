@@ -45,7 +45,7 @@ function march(e: GameEngine, from: number, steps: number): void {
 }
 
 describe("关中图城池落格", () => {
-  it("托管诸侯到达自己的卧龙岗时摸牌并免费升级", () => {
+  it("托管玩家到达自己的卧龙岗时不摸牌，仍可免费升级", () => {
     const e = startGame();
     const mover = e.activePlayer;
     const { cash, jinnangHandCount } = mover;
@@ -55,7 +55,7 @@ describe("关中图城池落格", () => {
     expect(e.pendingLand).toEqual({ kind: "OwnProperty", propertyId: wolong.propertyId });
     botAct(e);
 
-    expect(mover).toMatchObject({ cash, jinnangHandCount: jinnangHandCount + 1 });
+    expect(mover).toMatchObject({ cash, jinnangHandCount });
     expect(mover.properties).toContainEqual(
       expect.objectContaining({ propertyId: wolong.propertyId, level: 2, defense: 30 }),
     );
@@ -121,7 +121,7 @@ describe("关中图城池落格", () => {
     expect(mover).toMatchObject({
       position: capital,
       cash: cash + 1000,
-      jinnangHandCount: jinnangHandCount + 1,
+      jinnangHandCount,
     });
     expect(e.activePlayer).not.toBe(mover);
   });

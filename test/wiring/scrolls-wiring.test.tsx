@@ -1135,7 +1135,7 @@ it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完�
       text: "支付了三十五两。",
       figure: { kind: "money", amount: -35 },
     },
-    { seat: 1, title: "摸锦囊", text: "三张新锦囊已经入手。", figure: { kind: "cards", count: 3 } },
+    { seat: 1, title: "摸锦囊", text: "两张新锦囊已经入手。", figure: { kind: "cards", count: 2 } },
   ] as const;
   act(() =>
     controller.broadcasts.setState(
@@ -1168,7 +1168,7 @@ it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完�
   expect(loss.querySelector(".broadcast-edge .text-danger")?.textContent).toBe("−35 两");
   const draw = broadcastTrigger(el, "摸锦囊");
   expect(draw.querySelector(".broadcast-seat")?.textContent).toBe(engine.players[1].guohao);
-  expect(draw.querySelector(".broadcast-edge")?.textContent).toBe("3 张");
+  expect(draw.querySelector(".broadcast-edge")?.textContent).toBe("2 张");
 
   click(loss);
   expect(document.getElementById(loss.getAttribute("aria-controls")!)?.textContent).toContain(

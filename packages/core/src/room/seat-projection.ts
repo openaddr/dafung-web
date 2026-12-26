@@ -397,7 +397,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *      jinnangVoided/jinnangRestored/jinnangInflicted/
  *      duelResolved(#636/ADR-0030:拼点本就公开信息,座位/点数/胜者全员同见);
  *  - 裁剪:
- *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位、张数和来源（含城格）公开。
+ *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位和张数公开。
  *    · jinnangTargetStepChanged 仅交付操作座位。
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
  *    · reactionAnswered 提交只发本人，收窗时全席可见实际出牌，牌位仅本人可见。

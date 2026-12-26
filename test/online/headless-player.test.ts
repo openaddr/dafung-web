@@ -86,7 +86,7 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   expect(shu.view.jinnang).toMatchObject({ selectedHandIndex: 2, canConfirm: true });
   expectPrivateStep(shu, wu);
   await submitStep(shu, wu, { type: "confirm" }, "target");
-  expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([0, 1, 2]);
+  expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([1, 2]);
   expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
   expect(shu.view.jinnang!.targets!.selected).toEqual([1]);
   expect(shu.view.jinnang?.canConfirm).toBe(true);
@@ -129,7 +129,7 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
       reason: expect.stringContaining(reason),
     });
     expect(shu.view.decisionPoint).toBe(point);
-    expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([0, 1, 2]);
+    expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([1, 2]);
     expect(shu.view.jinnang).toMatchObject({ stage: "target", selectedHandIndex: 2 });
     expectPrivateStep(shu, wu);
     return rejected;

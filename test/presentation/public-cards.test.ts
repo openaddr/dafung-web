@@ -11,6 +11,7 @@ import {
   pinDice,
   placePlayer,
   giveTreasure,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
@@ -178,6 +179,8 @@ it.each(["合批", "分批"])(
     grantProperty(game, 0, target.propertyId, 1);
     giveJinnang(game, 0, ["横征暴敛", "识破诡计"]);
     giveJinnang(game, 1, ["识破诡计", "投石"]);
+    // 下一席正常摸两张，避免洗回刚打出的识破诡计再开反识破窗。
+    setJinnangPiles(game, ["急行令", "临阵磨枪"], []);
     pinDice(game, "march", [2]);
     const replica = seatReplicaForTest(game, 2);
     const play = { type: "useJinnang", cardId: "投石" } as const;

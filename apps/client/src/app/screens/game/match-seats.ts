@@ -8,7 +8,6 @@ import { useStablePlayers, type SeatView } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { visibleTradePlayers } from "@app/fx/settlement-reading";
-import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { useCapitalBoard } from "./useCapitalPick";
 
 /** 决策看本席副本，沙盘、席位格和查阅按同一批演出进度揭晓。 */
@@ -27,9 +26,8 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
   const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
   // 决策始终用权威城况。落「据」印前，沙盘与名下城池仍按进驻前显示。
   const visiblePlayers = useMemo(() => {
-    if (!progress) return players;
-    const purchases = pendingSeatChanges.flatMap(({ seq, seat, purchase }) =>
-      purchase && seq > progress.seq ? [{ seat, ...purchase }] : [],
+    const purchases = pendingSeatChanges.flatMap(({ seat, purchase }) =>
+      purchase ? [{ seat, ...purchase }] : [],
     );
     if (!purchases.length) return players;
     return players.map((player, seat) => {
@@ -43,7 +41,7 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
         ),
       };
     });
-  }, [players, progress, pendingSeatChanges]);
+  }, [players, pendingSeatChanges]);
   const inspectionMarch = marchInspectionOf(snapshot);
   const inspectionSeat = inspectionMarch?.seat;
   const inspectionTile = inspectionMarch?.tileIndex;
@@ -68,35 +66,30 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     () => visibleTradePlayers(publicSeats, playback),
     [publicSeats, playback],
   );
-  const pendingDraws = usePendingMarchDraws(selfPlayer.id);
-  const visibleHand = useMemo(
-    () => (pendingDraws === 0 ? hand : hand.slice(0, -pendingDraws)),
-    [hand, pendingDraws],
-  );
-  // 权威手牌和决策始终取最新副本。席位格与读屏只提前交还需要即时操作的本席。
+  // 本席手牌立即可用。其他席的摸牌与出牌随公开播报揭晓，读屏沿用同一读数。
   const railPlayers = useMemo(() => {
-    if (capitalBoard.capitals || !progress || !pendingSeatChanges.length) return warlords;
     return warlords.map((player, seat) => {
-      if (seat === selfSeat && (pendingDraws > 0 || (decisionPoint !== null && !autopilotOn)))
-        return player;
+      let { skipNextDraw } = players[seat];
       let { jinnangHandCount, cash } = player;
-      for (const change of pendingSeatChanges) {
-        if (change.seq <= progress.seq || change.seat !== seat) continue;
-        // 同席额外回合已交还旧摸牌，仍在途的行军会话只扣下一段未揭晓的牌。
-        if (!progress.marching || progress.seat !== seat) jinnangHandCount -= change.hand;
-        cash -= change.cash;
+      if (!capitalBoard.capitals) {
+        const prior = pendingSeatChanges.find((row) => row.seat === seat && row.hand)?.hand;
+        if (prior) {
+          if (seat !== selfSeat) jinnangHandCount = prior.count;
+          skipNextDraw = prior.skipNextDraw;
+        }
+        if (seat !== selfSeat || decisionPoint === null || autopilotOn)
+          for (const change of pendingSeatChanges) if (change.seat === seat) cash -= change.cash;
       }
-      return { ...player, jinnangHandCount, cash };
+      return { ...player, jinnangHandCount, skipNextDraw, cash };
     });
   }, [
     capitalBoard.capitals,
-    progress,
     pendingSeatChanges,
     warlords,
+    players,
     selfSeat,
     decisionPoint,
     autopilotOn,
-    pendingDraws,
   ]);
   return {
     capitalBoard,
@@ -107,7 +100,6 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     inspectionMarch,
     selfPlayer,
     hand,
-    visibleHand,
     warlords,
     railPlayers,
     playback,

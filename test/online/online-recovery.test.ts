@@ -310,7 +310,6 @@ describe("OnlineController 原座恢复", () => {
     for (const city of [early, late, end]) grantProperty(engine, 0, city.propertyId, 1);
     giveJinnang(engine, 1, ["半路杀出"]);
     giveJinnang(engine, 2, ["半路杀出"]);
-    setJinnangPiles(engine, ["识破诡计", "识破诡计", "识破诡计"], []);
     pinDice(engine, "march", [5]);
 
     serveRoom(roomFields(true, false, 3), 2);
@@ -319,6 +318,7 @@ describe("OnlineController 原座恢复", () => {
     socket.open();
     hydrate(socket, engine);
     const turn = engine.turnNumber;
+    const handCount = controller.seatSnapshot!.players[0].jinnangHandCount;
     const marches = () =>
       controller.broadcasts
         .getState()
@@ -351,6 +351,7 @@ describe("OnlineController 原座恢复", () => {
       },
     });
     expect(controller.seatSnapshot!.pendingReaction?.seq).not.toBe(first?.seq);
+    expect(controller.seatSnapshot!.players[0].jinnangHandCount).toBe(handCount);
     expect(useFxStore.getState().marchReadout).toMatchObject({
       stage: "inspection",
       tileIndex: secondStop.index,
@@ -365,17 +366,13 @@ describe("OnlineController 原座恢复", () => {
 
     expect(engine.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
     deliverEvents(recovered, engine);
+    expect(controller.seatSnapshot!.players[0].jinnangHandCount).toBe(handCount);
     expect(marches()).toMatchObject([
       {
         id: original?.id,
         march: {
           die: 5,
           arrival: { tileIndex: end.index, walked: 5 },
-          passedDraws: [
-            { tileIndex: early.index, count: 1 },
-            { tileIndex: late.index, count: 1 },
-          ],
-          arrivedDraws: [{ tileIndex: end.index, count: 1 }],
         },
       },
     ]);

@@ -300,7 +300,7 @@ html[data-left-tools] .match-location {
   padding: 8px var(--match-panel-control-inset) 0 8px;
 }
 
-/* 播报页的行军、途中摸牌和落位共用两行空间。 */
+/* 播报页的行军和落位共用两行空间。 */
 .match-panel .broadcast-status:has(.broadcast-edge) {
   min-block-size: var(--match-progress-height);
   padding-block: 3px;

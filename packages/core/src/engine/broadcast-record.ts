@@ -2,7 +2,7 @@ import { isPrivateLogLine, type LogEvent } from "./model";
 import type { GameEngine } from "./authority";
 import type { GameEvent, GameEventBase } from "./game-events";
 
-/** 公开日志与非持有席只看摸牌数量、来源和已宣布的牌，不交付暗牌或实际牌位。 */
+/** 公开日志与非持有席只看摸牌数量和已宣布的牌，不交付暗牌或实际牌位。 */
 export function publicJinnangFact(
   event: Extract<GameEvent, { kind: "jinnangDrawn" | "jinnangAnnounced" }>,
 ) {

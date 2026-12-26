@@ -541,7 +541,10 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
   const lastSeat = (engine.roundAnchor + 2) % engine.players.length;
   armPhase(engine, { activeIndex: lastSeat, phase: "Playing", turnPhase: "EndTurn" });
-  for (const seat of [0, 1, 2]) setCash(engine, seat, engine.targetNetWorth);
+  for (const seat of [0, 1, 2]) {
+    setCash(engine, seat, engine.targetNetWorth);
+    giveJinnang(engine, seat, []);
+  }
   grantIncomeCity(engine, 0, "县");
   grantIncomeCity(engine, 1, "郡");
   // 县城和郡城分别到账 90、115 两，到账后方三家并列。
@@ -1110,7 +1113,7 @@ it.each([
     expect(host.textContent).toContain("驻跸");
     expect(host.textContent).toContain("4/5");
     expect(host.textContent).not.toContain("补给 +1000");
-    expect(sounds).toEqual(["diceLand", "jinnangDraw"]);
+    expect(sounds).toEqual(["diceLand"]);
     await act(async () => {
       coin.dispatchEvent(new Event("animationend", { bubbles: true }));
     });
@@ -1118,7 +1121,7 @@ it.each([
     expect(balances()).toEqual([15000, 15000]);
     expect(host.textContent).toContain("补给 +1000");
     // 补给与守城分账，后者在补给抵达同拍揭晓，两笔普通收入合响一次。
-    expect(sounds).toEqual(["diceLand", "jinnangDraw", "coin"]);
+    expect(sounds).toEqual(["diceLand", "coin"]);
     await clock.advance(DUEL.curtainMs);
     expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
     await readDuel(DUEL.verdictMs);
@@ -1154,16 +1157,15 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
   expect(defense()).toContain("防御 40／40");
   expect(balances()).toEqual([14000, 14910]);
   expect(host.textContent).not.toContain("补给 +1000");
-  // 决胜开窗与掷骰同拍，二者都先于回都摸牌。
-  expect(sounds.slice(0, 2).sort()).toEqual(["diceLand", "reactionOpen"]);
-  expect(sounds.slice(2)).toEqual(["jinnangDraw"]);
+  // 决胜开窗与掷骰同拍，补给抵达再响铜钱声。
+  expect([...sounds].sort()).toEqual(["diceLand", "reactionOpen"]);
   const coin = find(TESTIDS.cashFly(0), document.body)!;
   await act(async () => {
     coin.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   expect(balances()).toEqual([15000, 15000]);
   expect(host.textContent).toContain("补给 +1000");
-  expect(sounds.slice(2)).toEqual(["jinnangDraw", "coin"]);
+  expect(sounds.slice(2)).toEqual(["coin"]);
 });
 
 it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给", async () => {
@@ -1534,12 +1536,11 @@ it.each([
       expect(host.textContent).toContain("防 0→40 (+40)");
       expect(status()).toContain("2/3");
       expect(status()).toContain("驻跸");
-      expect(status()).toContain("摸 1 张锦囊");
       expect(status()).toContain("余 1 步作废");
       expect(status()).toContain("防御 +40 · 伤害榜已清空");
       expect(status()).toContain("补给在途 +1000");
       if (cash === 14000) expect(status()).toContain("14000→15000 两 · 达标");
-      expect(sounds).toEqual(["diceLand", "jinnangDraw"]);
+      expect(sounds).toEqual(["diceLand"]);
       const coin = find(TESTIDS.cashFly(seat), document.body)!;
       expect(coin).not.toBeNull();
       expect(find(T.victoryScreen) === null).toBe(true);
@@ -1555,10 +1556,7 @@ it.each([
       }
       expect(sounds.slice(-2)).toEqual(["coin", "victoryDrum"]);
     } else {
-      expect(
-        engine.gameEvents.filter((event) => event.kind === "jinnangDrawn" && event.seat === seat),
-      ).toHaveLength(route === "经过己城" ? 2 : 1);
-      expect(sounds.filter((sound) => sound === "jinnangDraw")).toHaveLength(1);
+      expect(sounds).not.toContain("jinnangDraw");
       if (cash === 13000) return;
     }
     const result = find(T.victoryRankSeat(seat))?.textContent;

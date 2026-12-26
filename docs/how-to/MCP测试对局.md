@@ -23,10 +23,11 @@
 
 ## 从开局到终局
 
-1. 房主调用 `create_room`，传入 `{"seats":2,"seed":761,"target":3900}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
-2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席先选长沙，房主再选幽州。
-3. 客席从本席选项找「横征暴敛」的 `handIndex`，依次发 `selectCard`、`confirm` 和 `pass`。协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
-4. 客席从长沙走五步到凉州，发 `{"type":"chooseLand","command":"buyProperty"}`。两席查询后可看到终局。房主 `p0` 以 4,080 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
+1. 房主调用 `create_room`，传入 `{"seats":2,"seed":25058,"target":3100}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
+2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席 `p1`（陇）先选长沙（19），房主 `p0`（楚）再选辽东（5）。两席各付 1,800 两，余 3,200 两。
+3. 第 1 回合，客席的锦囊依次是「横征暴敛」「投石」「投石」「寻宝」。客席发 `{"type":"selectCard","handIndex":0}`，再发 `{"type":"confirm"}`。房主付 20 两，客席收 20 两。剩下两张「投石」和一张「寻宝」都可用，客席发 `{"type":"pass"}` 结束出牌。
+4. 协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
+5. 客席从长沙走五步到凉州（0），发 `{"type":"chooseLand","command":"buyProperty"}`，付 2,300 两，余 920 两。第 1 回合结束时两席均可查到终局，房主 `p0` 以 3,180 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
 
 ## 观察、回执与恢复
 
@@ -44,7 +45,7 @@
 
 [四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":2366,"target":10000}`。赵、吴、宋、滇各用一个 HTTP 客户端依次入座。赵、宋、滇先开启托管，首个选择都城的吴最后开启。
 
-1. 第 49 回合，滇收回托管。赵行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
+1. 第 16 回合，滇收回托管。赵行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
 2. 对局自然结束后比对四席的胜者、终局回合与资产。从局头起分页读取全部结构化日志，按每笔收支回算各席现金，与终局余额核对。
 
 ```bash
