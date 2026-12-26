@@ -1536,7 +1536,7 @@ it.each([
       expect(status()).toContain("驻跸");
       expect(status()).toContain("摸 1 张锦囊");
       expect(status()).toContain("余 1 步作废");
-      expect(status()).toContain("防御 +40 · 伤害榜已清");
+      expect(status()).toContain("防御 +40 · 伤害榜已清空");
       expect(status()).toContain("补给在途 +1000");
       if (cash === 14000) expect(status()).toContain("14000→15000 两 · 达标");
       expect(sounds).toEqual(["diceLand", "jinnangDraw"]);

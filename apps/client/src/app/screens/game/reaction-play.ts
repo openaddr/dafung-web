@@ -56,11 +56,11 @@ function jinnangRange(
   if (targets.fireWall !== undefined) {
     const { sourceTileIndex, ownerSeats } = targets.fireWall;
     const cities = ids.map((index) => board.cities[index].tile.name).join("、");
-    return `目标 ${board.cities[sourceTileIndex].tile.name} · 受击城 ${cities} · 城主 ${ownerSeats.map(seatLabel).join("、")}`;
+    return `目标 ${board.cities[sourceTileIndex].tile.name} · 受击城池 ${cities} · 城主 ${ownerSeats.map(seatLabel).join("、")}`;
   }
   const { tile, owner } = board.cities[ids[0]];
   if (owner === null) throw new Error(`响应窗缺少目标城 ${tile.name} 的城主`);
-  return `目标城 ${tile.name} · 城主 ${owner.guohao}`;
+  return `目标城池 ${tile.name} · 城主 ${owner.guohao}`;
 }
 
 /** 查阅题头只报当前牌指向谁。火烧指向火源，识破指向被拆牌的出牌席。 */

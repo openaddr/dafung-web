@@ -113,10 +113,10 @@ export function cityAccessibleDescription(
   if (firePreview !== null && isCityPicked) parts.push("火烧连营目标");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
   if (firePreview === "affected") parts.push("火焰影响范围");
-  if (firePreview === "own") parts.push("波及出牌者己城");
+  if (firePreview === "own") parts.push("波及出牌者的城池");
   if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
-  if (reactionTarget === "march") parts.push("行军暂驻，等待拦检");
+  if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
   if (state.level === null) return [...parts, "无主"].join("，");
   parts.push(
     state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",

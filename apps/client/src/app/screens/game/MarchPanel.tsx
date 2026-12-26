@@ -89,11 +89,11 @@ export function marchReceiptText(
   const { totalSteps, walked } = arrival;
   if (totalSteps !== null && totalSteps > walked) gains.push(`余 ${totalSteps - walked} 步作废`);
   if (receipt?.capitalRecovery !== undefined)
-    gains.push(`防御 +${receipt.capitalRecovery} · 伤害榜已清`);
+    gains.push(`防御 +${receipt.capitalRecovery} · 伤害榜已清空`);
   const passed = passedDrawText(draws);
   if (passed) gains.push(passed);
   if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
-  if (receipt?.maxed) gains.push("满级己城");
+  if (receipt?.maxed) gains.push("己方城池已满级");
   if (supply !== undefined) gains.push(supply);
   if (receipt?.rollIncome) gains.push(receipt.rollIncome);
   return gains.length === 0 ? null : gains.join(" · ");
@@ -168,7 +168,7 @@ function MarchStatus({
     view.userSeat === readout.seat &&
     snapshot.turnNumber === readout.turn &&
     (stage === "moving" || (stage === "inspection" && view.tileIndex === readout.tileIndex))
-      ? `拦检待「${snapshot.players[view.ownerSeat].guohao}」答复`
+      ? `等待「${snapshot.players[view.ownerSeat].guohao}」决定是否拦停`
       : null;
   const detail =
     stage === "arrived"
@@ -186,7 +186,7 @@ function MarchStatus({
           : stage === "inspection"
             ? `暂停于${readout.cityName}`
             : readout.approach.length > 0
-              ? "放行续走"
+              ? "放行后继续行军"
               : "正在行军"
       }
       secondary={[refusal, detail].filter(Boolean).join(" · ") || null}

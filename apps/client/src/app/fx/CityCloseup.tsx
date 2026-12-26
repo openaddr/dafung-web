@@ -12,7 +12,7 @@ export function CapitalLoss({ stage, loss }: { stage: Stage; loss: StrikeLoss })
   if (loss.impact !== "capitalBreached" || (stage !== "retained" && stage !== "paid")) return null;
   const payment = loss.capitalLoss;
   return payment === null ? (
-    <span className="text-paper-dim">失银 {formatMoney(0)}</span>
+    <span className="text-paper-dim">失去 {formatMoney(0)}</span>
   ) : (
     <span className="text-danger">
       −{formatMoney(payment.amount)}

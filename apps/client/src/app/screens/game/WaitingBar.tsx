@@ -19,7 +19,7 @@ function waitingText(
   if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
     const draft = snapshot.roundSkillDraft;
     const round = `第 ${snapshot.round} 轮`;
-    if (draft === null) return `${round} · 等待他人选技`;
+    if (draft === null) return `${round} · 等待其他玩家选择技能`;
     if (draft.confirmedSkillId === null) return `${round} · 选择技能`;
     const chosen = draft.candidates.find((option) => option.id === draft.confirmedSkillId)!;
     return `${round} · 已选「${chosen.name}」· 等待他人`;

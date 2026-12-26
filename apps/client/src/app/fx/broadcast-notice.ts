@@ -8,6 +8,12 @@ import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 
+export const JINNANG_VERDICT = {
+  voided: "原来的锦囊失效",
+  failed: "原来的锦囊落空",
+  restored: "原来的锦囊恢复生效",
+};
+
 export type BroadcastResponse =
   | { kind: "played" | "restored"; seat: number; cardId: string }
   | {
@@ -57,9 +63,9 @@ function preventedEffect(cardId: string) {
     case "levyAll":
       return "无人扣款";
     case "fireWall":
-      return "防、盾和火势不变";
+      return "防御、护盾和火势不变";
     case "cityDamage":
-      return "防、盾不变";
+      return "防御和护盾不变";
     default:
       return undefined;
   }
@@ -162,9 +168,9 @@ export function formatBroadcastNotice(
       if (event.result.kind === "counter") {
         return notice(`反识破，${name(event.result.userSeat)}的「${event.cardId}」作废`, seat);
       }
-      const verdict = event.result.verdict === "voided" ? "作废" : "落空";
+      const verdict = JINNANG_VERDICT[event.result.verdict];
       return {
-        ...notice(`识破${name(event.result.userSeat)}的「${event.cardId}」，原计${verdict}`, seat),
+        ...notice(`识破${name(event.result.userSeat)}的「${event.cardId}」，${verdict}`, seat),
         prevented: preventedEffect(event.cardId),
       };
     }

@@ -49,8 +49,12 @@ export function applySeatEventsForTest(
   batch: readonly GameEvent[] = engine.gameEvents,
 ): void {
   const progress = seatProgressOf(engine);
-  const { choices, roundSkillDraft } = projectSeatSummary(engine, seat, progress);
-  const decisionDetails = { choices, roundSkillDraft };
+  const { choices, roundSkillDraft, nextSkillDraftRound } = projectSeatSummary(
+    engine,
+    seat,
+    progress,
+  );
+  const decisionDetails = { choices, roundSkillDraft, nextSkillDraftRound };
   const frame = eventsMsg(
     redactEvents(batch, seat),
     progress,

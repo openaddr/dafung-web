@@ -96,7 +96,7 @@ it("持有技能的长按尚未完成就切页，旧触点不能打开查阅", a
   const { SkillResourcePanel } = await import("@app/screens/game/SkillResourcePanel");
   const game = playingGame();
   game.gainSkill(0, "yingzi");
-  const { players, round } = seatReplicaForTest(game, 0).snapshot;
+  const { players, round, nextSkillDraftRound } = seatReplicaForTest(game, 0).snapshot;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const clock = installControlledClock();
@@ -104,7 +104,12 @@ it("持有技能的长按尚未完成就切页，旧触点不能打开查阅", a
     act(() => {
       root.render(
         <div data-peek-scroll="">
-          <SkillResourcePanel heldSkills={players[0].heldSkills} round={round} hidden={hidden} />
+          <SkillResourcePanel
+            heldSkills={players[0].heldSkills}
+            round={round}
+            nextDraftRound={nextSkillDraftRound}
+            hidden={hidden}
+          />
         </div>,
       );
     });

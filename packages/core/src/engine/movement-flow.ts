@@ -391,7 +391,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
       g.logEvent(
         "upgrade",
         mover.guohao,
-        `${mover.guohao}到达己城「${tile.name}」，可免费升一级`,
+        `${mover.guohao}到达自己的城池「${tile.name}」，可免费升一级`,
         `own player=${mover.id} prop=${def.id}`,
       );
     }
@@ -469,7 +469,7 @@ function enterDecisionPhase(g: GameEngine): boolean {
     g.logEvent(
       "upgrade",
       p.guohao,
-      `${p.guohao} 到达己城「${tile.name}」，城池已满级`,
+      `${p.guohao} 到达自己的城池「${tile.name}」，城池已满级`,
       `skipMaxed player=${p.id} prop=${def.id} cash=${p.cash}`,
     );
   } else {

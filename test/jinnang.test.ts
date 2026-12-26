@@ -267,7 +267,7 @@ describe("锦囊使用回路(T2)", () => {
     const p = armJinnang(e, ["识破诡计"]);
     const opt = e.choicesFor().find((o) => o.id === "识破诡计");
     expect(opt?.available).toBe(false);
-    expect(opt?.reason).toBe("唯反应(响应窗打出)");
+    expect(opt?.reason).toBe("仅可在应答时打出");
     e.resolveJinnang("识破诡计"); // 硬闯:引擎按选项集拒绝(牌未消耗)
     expect(p.jinnangHand).toEqual(["识破诡计"]);
     expect(p.jinnangHandCount).toBe(1);

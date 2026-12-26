@@ -235,10 +235,10 @@ export function openReactionWindow(
   const brief =
     view.kind === "jinnang"
       ? payload.kind === "counter"
-        ? `${user.guohao} 打出【${view.cardId}】(反识破),响应窗开启`
-        : `${user.guohao} 使用锦囊【${view.cardId}】,响应窗开启`
+        ? `${user.guohao} 打出【${view.cardId}】（反识破），等待其他玩家应答`
+        : `${user.guohao} 使用锦囊【${view.cardId}】，等待其他玩家应答`
       : view.kind === "march"
-        ? `${user.guohao} 行军途经 ${g.players[view.ownerSeat].guohao} 的城池,可【${view.cardId}】拦检`
+        ? `${user.guohao} 行军途经 ${g.players[view.ownerSeat].guohao} 的城池，城主可打出【${view.cardId}】将其拦停`
         : "拼点骰点已亮出，等待加点应答";
   g.logEvent(
     "system",

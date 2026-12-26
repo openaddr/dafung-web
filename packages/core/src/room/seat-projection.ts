@@ -10,6 +10,7 @@ import { roundSkillDecisionOf } from "./round-skill-decisions";
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import { SKILL_SWAP_CARD } from "../engine/jinnang";
+import { nextSkillDraftRound } from "../engine/round-skill-draft";
 import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
   publicLogWarningReason,
@@ -286,12 +287,15 @@ function seatDecisionDetailsOf(
       ? skillSwapUnavailable(e, seat)
       : undefined;
   const hand = reason === undefined ? {} : { skillSwapUnavailable: reason };
-  const roundSkillDraft = roundSkillDecisionOf(e, seat);
+  const skills = {
+    roundSkillDraft: roundSkillDecisionOf(e, seat),
+    nextSkillDraftRound: nextSkillDraftRound(e, seat),
+  };
   if (e.turnPhase === "AwaitingRoundSkillDraft" || seat !== e.decisionOwner)
-    return { ...hand, roundSkillDraft, choices: [] };
+    return { ...hand, ...skills, choices: [] };
   return {
     ...hand,
-    roundSkillDraft,
+    ...skills,
     choices: decision?.kind === "playJinnang" ? [...decision.choices] : e.choicesFor(),
   };
 }

@@ -170,7 +170,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       // 原生回调仍在 40 秒之后。先把权威时钟拨到原截止，验证首次到达的应答。
       await setTime(openedAt + WINDOW_MS);
       const rejected = await submit(stillWaiting.peer, late);
-      expect(rejected).toMatchObject({ outcome: "rejected", reason: "原响应窗已结束" });
+      expect(rejected).toMatchObject({ outcome: "rejected", reason: "本次应答已结束" });
       expect(await submit(alreadyAnswered.peer, counter)).toEqual(receipt);
 
       await restart(openedAt + WINDOW_MS + 5_000);

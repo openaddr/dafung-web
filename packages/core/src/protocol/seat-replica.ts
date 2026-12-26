@@ -52,6 +52,8 @@ class SeatReplica {
       ...next,
       ...progress,
       roundSkillDraft: decisionDetails === undefined ? null : decisionDetails.roundSkillDraft,
+      nextSkillDraftRound:
+        decisionDetails === undefined ? null : decisionDetails.nextSkillDraftRound,
       choices: decisionDetails === undefined ? [] : decisionDetails.choices,
       pendingJinnang: play === null ? null : play.pendingJinnang,
       pendingSkill: play === null ? null : play.pendingSkill,

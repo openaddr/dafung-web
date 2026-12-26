@@ -15,7 +15,7 @@
 调用 `wait_for_decision` 等本席抉择。等待由服务端续读本席事件，其他席可以继续提交。默认最长等待 25 秒，`timeoutMs: 0` 会即时检查。[等待时限 `MAX_MCP_SEAT_WAIT_MS`](../../scripts/mcp/seat-wait.ts)
 
 - `decision` 带当前候选、阶段、已选步骤和应答期限。取回复中的 `decision.decisionPoint` 作为 `act_as_seat` 的 `observedPoint`。本席在别人的回合也可能收到响应窗询问。
-- 轮首时，每席用自己的决策点发 `selectRoundSkill` 草选 `skillId`，再发 `confirm`。先确认的席位可在本席视图看到等待状态，其他席位仍可用原决策点应答。「随机应变」用 `selectSkillSwapCandidate` 选择新技、`selectSkillToReplace` 选择旧技，再发 `confirm`；发 `keepSkills` 可保留原技能。
+- 在[选择技能的轮次](../reference/rules/08-玩家技能.md#选择技能)开始时，待选席位各用自己的决策点发 `selectRoundSkill` 草选 `skillId`，再发 `confirm`。先确认的席位可在本席视图看到等待状态，其他席位仍可用原决策点应答。「随机应变」用 `selectSkillSwapCandidate` 选择新技能、`selectSkillToReplace` 选择旧技能，再发 `confirm`。发 `keepSkills` 可保留原技能。
 - `notice` 交付本席可见的相关事件，例如窥牌或珍宝交割。本席抉择失效或等待期间托管权限变化时，`permissions` 交付当前权限。`permissions.decisionPoint` 为 `null` 时丢弃旧抉择，`permissions.autopilot` 为 `{ on, decisionPoint }` 时可提交托管切换，为 `null` 时本席无此权限。
 - `eventGap: true` 表示游标过期后已重新锚定，旧事件存在缺口。`gameOver` 交付胜者和判胜原因。到时返回 `waiting`，程序可继续等待。
 - 测试房时钟由持凭证的协调者推进。座位的等待请求可以取消。
@@ -42,9 +42,9 @@
 
 [清偿与破产](../../test/online/bankruptcy-submission.test.ts)从相同的欠款局面出发，分别确认出售资产和宣告破产，核对决策权限、双方通知、回执与交割。[现金账本](../../test/log-cash-ledger.test.ts)核对清偿、破产和零现金等路径的收支。定向运行 `bun test test/online/bankruptcy-submission.test.ts test/log-cash-ledger.test.ts`。
 
-[四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":1662,"target":10000}`。幽、赵、魏、滇各用一个 HTTP 客户端入座。幽、魏、滇先开启托管，首个选都的赵最后开启。
+[四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":2366,"target":10000}`。赵、吴、宋、滇各用一个 HTTP 客户端依次入座。赵、宋、滇先开启托管，首个选择都城的吴最后开启。
 
-1. 第 49 回合，滇收回托管。幽行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
+1. 第 49 回合，滇收回托管。赵行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
 2. 对局自然结束后比对四席的胜者、终局回合与资产。从局头起分页读取全部结构化日志，按每笔收支回算各席现金，与终局余额核对。
 
 ```bash

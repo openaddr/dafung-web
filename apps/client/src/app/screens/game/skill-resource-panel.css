@@ -11,10 +11,18 @@
   display: none;
 }
 
-.skill-resource-empty {
+.skill-resource-note {
   margin: 0;
   color: var(--color-paper-dim);
   font: 13px / 1.5 var(--font-wenkai);
+}
+
+.skill-cards > .skill-resource-note {
+  text-align: center;
+}
+
+.skill-resource-note[aria-hidden="true"] {
+  visibility: hidden;
 }
 
 .skill-resource-lost {

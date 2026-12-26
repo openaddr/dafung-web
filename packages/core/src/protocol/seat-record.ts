@@ -35,6 +35,8 @@ export interface SeatReaction {
 /** 权威提供的逐席决策与诊断选项。 */
 export interface SeatDecisionDetails {
   roundSkillDraft: RoundSkillDecision | null;
+  /** 本席下次需要自己选择技能的轮次。 */
+  nextSkillDraftRound: number | null;
   /** 本席持有随机应变且缺少旧技或新候选时，离开出牌阶段后仍可查原因。 */
   skillSwapUnavailable?: string;
   choices: ChoiceOption[];

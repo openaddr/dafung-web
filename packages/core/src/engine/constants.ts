@@ -3,6 +3,8 @@
 export const MIN_SEAT_COUNT = 2;
 export const MAX_SEAT_COUNT = 8;
 export const STANDARD_SEAT_COUNT = 6;
+/** 所有符合条件的玩家同时选择技能的轮次。 */
+export const ROUND_SKILL_DRAFT_ROUNDS: readonly number[] = [2, 4, 7, 11, 16];
 /** 轮首选技与换技每次最多提供的候选数。 */
 export const SKILL_CANDIDATE_LIMIT = 3;
 

@@ -125,7 +125,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 5,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在响应窗打出，使整张锦囊失效。也可反识破针对你的识破。",
+    text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在应答时打出，使整张锦囊失效。也可反识破针对你的识破。",
     effect: { kind: "counter" },
   },
   {

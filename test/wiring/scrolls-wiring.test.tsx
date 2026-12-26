@@ -287,7 +287,7 @@ it.each(["no-preference", "reduce"] as const)(
       const title = () => panel.querySelector("h2")?.textContent;
       const shownOrder = () =>
         Array.from(
-          panel.querySelectorAll('ol[aria-label="选都顺序"] > li'),
+          panel.querySelectorAll('ol[aria-label="选择都城的顺序"] > li'),
           (entry) => entry.textContent,
         );
       const order = snapshot.draftOrder.map((seat) => snapshot.players[seat].guohao);
@@ -1683,9 +1683,9 @@ describe("右栏珍宝交易", () => {
     const [guest, owner] = controller.seatView.snapshot.players;
     expect(status()).toBeUndefined();
     click(q(el, TESTIDS.pileBroadcast)!);
-    expect(status()).toContain("交易待");
+    expect(status()).toContain("决定是否交易");
     await play({ type: "resolveTreasureOwner", action: { type: "skip" } });
-    expect(status()).not.toContain("交易待");
+    expect(status()).not.toContain("决定是否交易");
     expect(status()).toContain("0/2");
     expect(status()).not.toContain("不交易");
     await act(nextFrame);
