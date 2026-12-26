@@ -16,8 +16,9 @@ export const TESTIDS = {
   seatEdgeReceipt: (seat: number) => `seat-edge-receipt-${seat}` as const,
   cashFly: (seat: number) => `cash-fly-${seat}` as const,
   fxSeal: (char: string) => `fx-seal-${char}` as const,
-  /** 属性计数(attr ∈ city|hand|gem|skill;值裸排,名词在 aria-label)。 */
-  seatAttr: (seat: number, attr: string) => `seat-attr-${attr}-${seat}` as const,
+  /** 席位计数，图标旁只显示数字。 */
+  seatAttr: (seat: number, attr: "city" | "hand" | "treasure") =>
+    `seat-attr-${attr}-${seat}` as const,
   /** 托管席位的常驻展示标记;开关入口为设置弹层 settingsAutopilot(ADR-0028)。 */
   seatHosted: (seat: number) => `seat-hosted-${seat}` as const,
   /** 自机格根;只在目标段挂候选点击层。 */

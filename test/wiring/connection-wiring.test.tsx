@@ -2061,6 +2061,7 @@ it("访客在途收到公道买卖，双方收付和新宝等落地后的同一�
   await click(TESTIDS.pileTreasures);
   const shown = () => ({
     cash: [1, 0].map((seat) => control(TESTIDS.seatCash(seat)).textContent),
+    treasures: [1, 0].map((seat) => control(TESTIDS.seatAttr(seat, "treasure")).textContent),
     changes: [...container.querySelectorAll(".game-cash-float")].map((row) => row.textContent),
     count: control(TESTIDS.pileTreasures).getAttribute("aria-label"),
     received: container.querySelector('[aria-label="珍宝"]')!.textContent.includes(treasure.name),
@@ -2071,6 +2072,7 @@ it("访客在途收到公道买卖，双方收付和新宝等落地后的同一�
     sounds: sounds.filter((sound) => sound === "cashTransfer").length,
   });
   const before = shown();
+  expect(before.treasures).toEqual(["0", "2"]);
   authority.submitCommand({ type: "rollAndMove" });
   const march = [...authority.gameEvents];
   authority.submitCommand({
@@ -2089,6 +2091,7 @@ it("访客在途收到公道买卖，双方收付和新宝等落地后的同一�
   await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
   expect(shown()).toEqual({
     cash: ["5170", "6480"],
+    treasures: ["1", "1"],
     changes: ["+100 两", "−100 两"],
     count: "珍宝，1 件",
     received: true,

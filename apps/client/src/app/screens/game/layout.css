@@ -141,7 +141,7 @@
 
 .game-layout .seat {
   position: relative;
-  container-type: inline-size;
+  container-type: size;
   display: grid;
   align-content: center;
   justify-items: stretch;
@@ -182,17 +182,18 @@
 }
 
 .game-layout .seat-readout {
-  --seal-width: clamp(22px, 28cqi, 32px);
-  --tally-gap: clamp(3px, 7cqi, 8px);
+  --seal-width: clamp(22px, 25cqi, 26px);
+  --seal-height: min(var(--seal-width), 100cqh - 18px);
+  --tally-gap: clamp(3px, 5cqi, 6px);
+  --tally-inset: clamp(6px, 9cqi, 10px);
   grid-area: 1 / 1;
   display: grid;
   grid-template:
     "seal cash" auto
-    "seal counts" auto / var(--seal-width) minmax(0, max-content);
+    "counts counts" auto / var(--seal-width) minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: 2px var(--tally-gap);
-  padding-inline: 4px;
+  gap: 3px var(--tally-gap);
+  padding-inline: var(--tally-inset);
   font-variant-numeric: tabular-nums;
 }
 
@@ -202,7 +203,7 @@
   display: grid;
   place-items: center;
   width: var(--seal-width);
-  height: calc(var(--seal-width) + 2px);
+  height: var(--seal-height);
   border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--pc) 68%, var(--color-paper));
   background:
@@ -212,7 +213,7 @@
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--color-paper) 22%, transparent),
     var(--ink-shadow-sm);
-  font: clamp(16px, 21cqi, 21px) / 1 var(--font-brush);
+  font: min(19px, 20cqi, var(--seal-height) - 2px) / 1 var(--font-brush);
 }
 
 .game-layout .seat.self .pseal {
@@ -248,7 +249,10 @@
   text-overflow: ellipsis;
   font-size: clamp(
     11px,
-    calc((100cqi - 8px - var(--seal-width) - var(--tally-gap)) / (0.62 * var(--cash-digits))),
+    calc(
+      (100cqi - 2 * var(--tally-inset) - var(--seal-width) - var(--tally-gap)) /
+        (0.62 * var(--cash-digits))
+    ),
     15px
   );
 }
@@ -256,7 +260,7 @@
 .game-layout .seat .seat-counts {
   grid-area: counts;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   justify-content: space-between;
   color: var(--color-paper-dim);
 }
@@ -264,6 +268,7 @@
 .game-layout .seat .ai {
   display: inline-flex;
   align-items: center;
+  min-inline-size: 0;
   gap: 1px;
   white-space: nowrap;
   font: 400 11px / 1 system-ui;
@@ -271,45 +276,31 @@
 }
 
 .game-layout .seat .ai svg {
-  width: clamp(9px, 11cqi, 11px);
+  min-inline-size: 0;
+  width: clamp(10px, 12cqi, 12px);
   height: 11px;
 }
 
-@container (width < 84px) {
-  .game-layout .seat-readout {
-    --seal-width: 22px;
-    --tally-gap: 3px;
-    padding-inline: 3px;
-  }
-  .game-layout .seat .seat-counts {
-    gap: 1px;
-  }
+@container (width < 86px) {
   .game-layout .seat .ai {
     gap: 0;
   }
 }
 
-/* 现金与城牌都保留，短时增量占独立一行。 */
+/* 额外收支占 12px，短席只收紧印高和行距，三项计数仍在同一行。 */
 .game-layout .seat:has(.seat-income, .game-cash-float, .seat-passive) .seat-readout {
+  --seal-height: clamp(14px, 100cqh - 26px, var(--seal-width));
   row-gap: 1px;
-}
-.game-layout
-  .seat:has(.seat-income, .game-cash-float, .seat-passive)
-  .seat-readout:not([data-long-cash])
-  .cash {
-  font-size: 12px;
-}
-.game-layout .seat:has(.seat-income, .game-cash-float, .seat-passive) .pseal {
-  height: 23px;
-  font-size: 16px;
 }
 
 /* 联机重名带方位前缀，保留两个字的完整印文。 */
 .game-layout .seat .seat-readout .pseal[data-long],
 .game-layout .match-actor[data-long] {
-  writing-mode: vertical-rl;
   font-size: 10px;
   white-space: nowrap;
+}
+.game-layout .match-actor[data-long] {
+  writing-mode: vertical-rl;
 }
 
 :where(html:not([data-reduced-motion])) {
