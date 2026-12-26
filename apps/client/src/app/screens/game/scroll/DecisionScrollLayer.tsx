@@ -12,7 +12,7 @@ import { getController } from "@app/controllers/registry";
 import { useFxStore } from "@app/fx/fxStore";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
-import { gameArchiveFailureText } from "@app/game-diagnostic-record";
+import { captureFailureMessage, gameArchiveFailureText } from "@app/game-diagnostic-record";
 import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { returnHome } from "@app/screens/shared/return-home";
@@ -67,9 +67,8 @@ export function DecisionScrollLayer({
     controller.discardPresentation();
     useFxStore.getState().resetFx();
     void (async () => {
-      const captureFailure = await checkpointGameDiagnostics(gameId, "restart").then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      const captureFailure = await captureFailureMessage(
+        checkpointGameDiagnostics(gameId, "restart"),
       );
       const failures = await waitForGameArchive(gameId);
       if (getController() !== controller || controller.seatSnapshot?.gameId !== gameId) return;

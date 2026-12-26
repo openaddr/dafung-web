@@ -11,19 +11,11 @@
 // 退出码:0=全绿;1=有残留;2=自身运行出错
 
 import { readFileSync } from "node:fs";
+import { trackedFiles } from "./tracked-files";
 
 if (process.argv.length > 2) {
   console.error("[fake-bold] 不接受参数;用法:bun scripts/check-fake-bold.ts");
   process.exit(2);
-}
-
-function jj(...jjArgs: string[]): string {
-  const proc = Bun.spawnSync(["jj", ...jjArgs], { stdout: "pipe", stderr: "pipe" });
-  if (proc.exitCode !== 0) {
-    console.error(`[fake-bold] jj ${jjArgs.join(" ")} 失败:\n${proc.stderr.toString()}`);
-    process.exit(2);
-  }
-  return proc.stdout.toString();
 }
 
 const PATTERNS: { re: RegExp; note: string }[] = [
@@ -54,11 +46,9 @@ function fontShorthandWeightLines(source: string): Set<number> {
 // 行内清理叙事标记:命中即视为历史叙事,合法保留(同 check-retired 约定)
 const EXEMPT = /(退役|拔除|清尾|规约|实锤|翻面)/;
 
-const files = jj("file", "list")
-  .split("\n")
-  .filter(Boolean)
-  .map((p) => p.replace(/\\/g, "/"))
-  .filter((f) => /^apps\/client\/src\/.+\.(ts|tsx|css)$/.test(f));
+const files = trackedFiles("fake-bold").filter((f) =>
+  /^apps\/client\/src\/.+\.(ts|tsx|css)$/.test(f),
+);
 if (files.length === 0) throw new Error("[fake-bold] 未找到客户端源文件，请检查扫描路径");
 
 type Hit = { file: string; line: number; note: string; text: string };

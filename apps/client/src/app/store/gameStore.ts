@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { create } from "zustand";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { SeatPlayer, SeatSnapshot } from "@dafung/core/protocol/seat-record";
-// 提示 TTL 与 netStore 共用 timings.UI.hintTtlMs。
+import { HintTimer, type HintState } from "./hint";
 import { UI } from "@app/fx/timings";
 
 /** core 玩家快照行,heldSkills 记录当前技能、冷却与标记。 */
@@ -28,13 +28,12 @@ export function reactionScopeOf({
   return { identity, scope };
 }
 
-// 唯一提示过期定时器,由 pushHint/reset 清理。
-let gameHintTimer: ReturnType<typeof setTimeout> | null = null;
+const gameHintTimer = new HintTimer();
 
 /** 应用当前屏(setup = 首页;solo-setup = 单机配置页;lobby = 联机大厅;game = 对局)。 */
 type Screen = "setup" | "solo-setup" | "lobby" | "game";
 
-interface GameStoreState {
+interface GameStoreState extends HintState {
   // ── 座位局面(null = 尚未开局)──
   snapshot: GameSnapshot | null;
   seatView: SeatInteractionView<GameSnapshot> | null;
@@ -50,39 +49,32 @@ interface GameStoreState {
 
   // ── UI 态 ──
   screen: Screen;
-  /** 提示文案(null = 不显示)。 */
-  hint: string | null;
-  /** 提示级别:error = 红底白字 chip;info = 灰面板样式。 */
-  hintLevel: "error" | "info";
   hintReaction: string | null;
 
   // ── actions ──
-  /** 短暂提示,过期由 store 统一管理;重复 push 重新计时,level 决定样式。 */
-  pushHint: (hint: string | null, level?: "error" | "info") => void;
   setScreen: (screen: Screen) => void;
   /** 离局时清空本席局面、操作权和提示，同时切换到首页或解散面板。 */
   reset: (screen?: "setup" | "lobby") => void;
 }
 
-export const useGameStore = create<GameStoreState>((set) => ({
+const EMPTY_GAME = {
   snapshot: null,
   seatView: null,
   reactionDeadlineAt: null,
   viewSeat: -1,
   interactive: false,
   selfPresenting: false,
-  screen: "setup",
   hint: null,
   hintLevel: "error",
   hintReaction: null,
+} as const;
 
-  // 同时只保留最新提示的过期计时;重复 push 先取消旧定时器。
+export const useGameStore = create<GameStoreState>((set) => ({
+  ...EMPTY_GAME,
+  screen: "setup",
+
   pushHint: (hint, level = "error") => {
-    if (gameHintTimer != null) clearTimeout(gameHintTimer);
-    gameHintTimer =
-      hint === null
-        ? null
-        : setTimeout(() => set({ hint: null, hintReaction: null }), UI.hintTtlMs);
+    gameHintTimer.replace(hint, UI.hintTtlMs, () => set({ hint: null, hintReaction: null }));
     set(({ seatView }) => ({
       hint,
       hintLevel: level,
@@ -94,20 +86,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
   },
   setScreen: (screen) => set({ screen }),
   reset: (screen = "setup") => {
-    if (gameHintTimer != null) clearTimeout(gameHintTimer);
-    gameHintTimer = null;
-    set({
-      snapshot: null,
-      seatView: null,
-      reactionDeadlineAt: null,
-      viewSeat: -1,
-      interactive: false,
-      selfPresenting: false,
-      screen,
-      hint: null,
-      hintLevel: "error",
-      hintReaction: null,
-    });
+    gameHintTimer.clear();
+    set({ ...EMPTY_GAME, screen });
   },
 }));
 

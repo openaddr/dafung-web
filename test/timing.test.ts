@@ -2,8 +2,8 @@
 // 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 现役时机的派发节点
 // (18 个新时机的场景构造:peekDie 预读骰面 + landActiveOn 恰落目标格)。
 import { describe, it, expect, afterEach } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
@@ -11,9 +11,15 @@ import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
 import { testEngine } from "@dafung/core/engine/testing";
-import { giveTreasure, placePlayer, setCash, setDefense } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import {
+  grantProperty,
+  giveTreasure,
+  placePlayer,
+  setCash,
+  setDefense,
+} from "@dafung/core/engine/planter";
+import { armJinnang } from "./jinnang-hand";
+import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
 /** 锦囊门垫(#122/T2):回合开始可能停在锦囊卷轴相位,直调 rollAndMove 的测试先「今不用」。
  *  pass 不掷骰,骰流与断言不受扰。 */
 function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: string | null): void }>(
@@ -21,42 +27,6 @@ function passJinnang<T extends { turnPhase: string; resolveJinnang(cardId: strin
 ): T {
   while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
   return e;
-}
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[]): GameEngine {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) e.aiSetupStep();
-    else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  }); // 锦囊相位 inert(#122)
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
 }
 
 /** 驱动当前玩家完成回合(默认抉择),直到进入下一玩家 Roll 或 GameOver。 */
@@ -194,6 +164,18 @@ function freePropertyTile(e: GameEngine) {
       e.capitalOwnerOf(t.index) == null &&
       landPathClear(e, t.index),
   )!;
+}
+
+/** 双人局中让当前行动席有一座可直达的他人城，是否携宝由各时机用例决定。 */
+function visitorAndCityOwner() {
+  const e = makeEngine(1);
+  finishSetup(e);
+  const visitorSeat = e.activeIndex;
+  const ownerSeat = 1 - visitorSeat;
+  const tile = freePropertyTile(e);
+  const def = e.catalog.get(tile.propertyId)!;
+  grantProperty(e, ownerSeat, def.id, 1);
+  return { e, visitorSeat, ownerSeat, tile, def };
 }
 
 describe("时机框架:派发点位", () => {
@@ -766,21 +748,7 @@ describe("时机框架:落格与路径(CapitalHalt/LandedOnProperty/PassedPlayer
   });
 
   it("LandedOnProperty:落他人城派发(subject=访客,ctx.ownerSeat/propertyId/tileIndex),城主无珍宝也触发", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const visitorSeat = e.activeIndex;
-    const ownerSeat = 1 - visitorSeat;
-    const tile = freePropertyTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.players[ownerSeat].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { e, visitorSeat, ownerSeat, tile, def } = visitorAndCityOwner();
     const entries = recordMomentCtx(e);
     landActiveOn(e, tile.index);
     autoResolve(e);
@@ -842,15 +810,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     const mover = e.activePlayer;
     const tile = freePropertyTile(e);
     const def = e.catalog.get(tile.propertyId!)!;
-    mover.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    grantProperty(e, e.activeIndex, def.id, 1);
     const entries = recordMomentCtx(e);
     landActiveOn(e, tile.index); // 落己城 → 城防升级抉择
     expect(e.turnPhase).toBe("AwaitingDecision");
@@ -891,21 +851,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
   });
 
   it("公道买卖成交(买家付清):交割点四时机 + 成交升级,ctx 逐字段(主体/买家/卖家/金额)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const visitorSeat = e.activeIndex;
-    const ownerSeat = 1 - visitorSeat;
-    const tile = freePropertyTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.players[ownerSeat].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { e, visitorSeat, ownerSeat, tile, def } = visitorAndCityOwner();
     e.players[ownerSeat].treasures.push({ id: "trade-t", name: "交割测试宝", level: 1 });
     const price = 100; // guidePriceOf(1) = 100 分
     const entries = recordMomentCtx(e);
@@ -940,21 +886,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
   });
 
   it("买家破产后珍宝归堆，未触发交割时机，最后存活者获胜", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const visitorSeat = e.activeIndex;
-    const ownerSeat = 1 - visitorSeat;
-    const tile = freePropertyTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.players[ownerSeat].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { e, visitorSeat, ownerSeat, tile } = visitorAndCityOwner();
     e.players[ownerSeat].treasures.push({ id: "trade-t", name: "退宝测试宝", level: 1 });
     e.players[visitorSeat].cash = 0; // 买家无现金且无可变卖资产(仅都城)→ 清算确认
     const entries = recordMomentCtx(e);
@@ -976,21 +908,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
   });
 
   it("买家清算自救后交割(escrow 路):卖家收款 CashGained 恰一派(收款派发下沉 #455,交割点不补派)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const visitorSeat = e.activeIndex;
-    const ownerSeat = 1 - visitorSeat;
-    const tile = freePropertyTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.players[ownerSeat].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    const { e, visitorSeat, ownerSeat, tile } = visitorAndCityOwner();
     e.players[ownerSeat].treasures.push({ id: "escrow-t", name: "托管测试宝", level: 3 }); // 指导价=交涉价
     e.players[visitorSeat].cash = 10; // 付不起 → 变卖自救
     e.players[visitorSeat].treasures.push({ id: "self-t", name: "自救宝", level: 5 }); // 指导价 600
@@ -1022,16 +940,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     const skillOwnerSeat = (visitorSeat + 2) % 3;
     e.gainSkill(skillOwnerSeat, "yuli"); // 渔利:他人实际失去银子 → +20
     const tile = freePropertyTile(e);
-    const def = e.catalog.get(tile.propertyId!)!;
-    e.players[ownerSeat].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
+    grantProperty(e, ownerSeat, tile.propertyId, 1);
     e.players[ownerSeat].treasures.push({ id: "trade-t", name: "联动测试宝", level: 1 }); // 指导价 100
     const price = guidePriceOf(1);
     const visitorCash0 = e.players[visitorSeat].cash;
@@ -1090,15 +999,7 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
     const extraDef = e.catalog.get(extra.propertyId!)!;
     mover.cash = 50; // 欠 200 → 差 150,进清算
     mover.treasures.push({ id: "bk-t", name: "自救宝", level: 1 }); // 变卖得 100,仍差 50
-    mover.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: extraDef.id,
-      group: extraDef.group,
-      level: 1,
-      maxLevel: extraDef.maxLevel,
-      defense: 40,
-    });
+    grantProperty(e, e.activeIndex, extraDef.id, 1);
     const entries = recordMomentCtx(e);
     e.pendingDebt = { amount: 200, creditor: null };
     testEngine(e).forceTurnPhase("AwaitingBankruptcySettle");
@@ -1122,15 +1023,6 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
 
 // ──────────────────── 事件化第二批(#456):牌流时机 ────────────────────
 describe("时机框架:事件化第二批(#456)", () => {
-  /** 摆出牌阶段测试态(同 test/bot-jinnang.test.ts armJinnang 口径)。 */
-  function armJinnang(e: GameEngine, cards: string[]) {
-    const p = e.activePlayer;
-    p.jinnangHand = [...cards];
-    p.jinnangHandCount = cards.length;
-    e.turnPhase = "AwaitingJinnang";
-    return p;
-  }
-
   it("JinnangGained 对起手、首回合摸牌分别派发实际入手张数", () => {
     const e = makeEngine(1);
     const entries = recordMomentCtx(e);
@@ -1158,15 +1050,6 @@ describe("时机框架:事件化第二批(#456)", () => {
 
 // ──────────────────── 事件化第二批·资产域(#457):四新时机 + 留痕补齐 ────────────────────
 describe("时机框架:事件化第二批·资产域(#457)", () => {
-  /** 摆出牌阶段测试态(同 #456 块 armJinnang 口径)。 */
-  function armJinnang(e: GameEngine, cards: string[]) {
-    const p = e.activePlayer;
-    p.jinnangHand = [...cards];
-    p.jinnangHandCount = cards.length;
-    e.turnPhase = "AwaitingJinnang";
-    return p;
-  }
-
   /** 给 victim 一座指定等级的非都城(火烧场景用)。 */
   function giveCity(
     e: GameEngine,
@@ -1175,15 +1058,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
   ): { propertyId: string; tileIndex: number } {
     const tile = freePropertyTile(e);
     const def = e.catalog.get(tile.propertyId!)!;
-    e.players[owner].properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: def.group,
-      level,
-      maxLevel: def.maxLevel,
-      defense: fullDefenseOf(level),
-    });
+    grantProperty(e, owner, def.id, level);
     return { propertyId: def.id, tileIndex: tile.index };
   }
 

@@ -3,7 +3,6 @@ import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { loadMapById, type MapSource } from "@dafung/core/engine/map-source";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
 import { recordGameDiagnosticError } from "@app/game-diagnostics";
-import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { getMapSource } from "@app/map-sources";
 import { useGameStore } from "@app/store/gameStore";
 import {
@@ -16,6 +15,7 @@ import { LobbyApi, LobbyVersionError, type RoomJoinReply } from "@app/net/lobby-
 import {
   matchesSeatRoom,
   readConnectionAuthorization,
+  RoomManagement,
   type RoomManagementCredentials,
 } from "@dafung/core/protocol/lobby-api";
 import { ReconnectingSocket, type ReconnectingSocketOptions } from "@app/net/reconnecting-socket";
@@ -33,17 +33,15 @@ import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import type { MarchReadout } from "@app/fx/presentation";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
-import { GameController } from "./controller";
+import { GameController, type MessageReceiptTime } from "./controller";
 
 interface GameLogPrefix {
   identity: GameArchiveIdentity;
   failure: { message: string; retry: () => void } | null;
 }
 
-interface ReceivedMessage<T extends ServerMsg = ServerMsg> {
+interface ReceivedMessage<T extends ServerMsg = ServerMsg> extends MessageReceiptTime {
   msg: T;
-  receivedAt: number;
-  receivedAtMonotonic: number;
 }
 
 interface MapLoad {
@@ -53,7 +51,8 @@ interface MapLoad {
 }
 
 export class OnlineController extends GameController {
-  private readonly api: LobbyApi;
+  private readonly api = new LobbyApi();
+  private readonly management = new RoomManagement(this.api, () => this.managementCredentials());
   private sock: ReconnectingSocket | null = null;
   /** 实例权威状态,netStore.connection 只是供 UI 订阅的投影。 */
   private connectionStatus: NetConnection = "idle";
@@ -83,8 +82,6 @@ export class OnlineController extends GameController {
     private readonly mapSource: MapSource = getMapSource(),
   ) {
     super(map, mapId ?? null);
-    // LobbyApi 自取 server-base 单源(#279):地址在调用时读取,大厅改址即时生效
-    this.api = new LobbyApi();
     this.sync();
   }
 
@@ -122,9 +119,6 @@ export class OnlineController extends GameController {
     useNetStore.getState().setConnection("open");
   }
 
-  private syncPending(): void {
-    this.pending = this.outbox.waitingFor(this.decisionPoint);
-  }
   /** 我的座位托管中(netStore seats 广播回读,公式单源 myAutoPilotOn)。 */
   get autoPilotOn(): boolean {
     return this.autopilot === undefined ? myAutoPilotOn(useNetStore.getState()) : this.autopilot.on;
@@ -132,11 +126,6 @@ export class OnlineController extends GameController {
 
   // 命令经当前座位连接提交，按回执与最新决策点更新操作状态。
   protected override submitCommand(cmd: PlayerCommand, decisionPoint: string): void {
-    const reason = this.commandBlockReason(cmd);
-    if (reason !== null) {
-      this.observeBlockedCommand(cmd.type, reason);
-      return;
-    }
     const sock = this.sock;
     if (!sock?.isOpen) {
       this.observeBlockedCommand(cmd.type, "连接未就绪");
@@ -145,11 +134,7 @@ export class OnlineController extends GameController {
     }
     const roomId = this.roomId;
     if (roomId === null) throw new Error("已连接的玩家缺少房间号");
-    if (cmd.type !== "setAutoPilot") this.pending = true;
-    this.sendObservedCommand(cmd.type, (id) => {
-      sock.send(this.outbox.encode(cmd, roomId, this.seat, decisionPoint, id));
-    });
-    this.sync(); // 刷新 interactive(pending 期间锁操作)
+    this.sendSeatCommand(cmd, decisionPoint, roomId, sock);
   }
 
   // ─── REST(建房/加入/选图/开局;协议与旧 network-client 一致)──
@@ -186,23 +171,10 @@ export class OnlineController extends GameController {
     };
   }
 
-  /** 房主选图:只发请求;本地换图由 lobby 广播单路径驱动(房主/非房主同路)。 */
-  async pickMap(mapId: string): Promise<void> {
-    await this.api.pickMap(this.managementCredentials(), mapId);
-  }
-
-  async setBotSeat(seat: number, bot: boolean): Promise<void> {
-    await this.api.setBotSeat(this.managementCredentials(), seat, bot);
-  }
-
-  /** 房主开局:引擎在服务器侧构造,本端只等首帧 snapshot 广播。 */
-  async startGame(): Promise<void> {
-    await this.api.startGame(this.managementCredentials());
-  }
-
-  async dismissRoom(): Promise<void> {
-    await this.api.dismissRoom(this.managementCredentials());
-  }
+  readonly pickMap = this.management.pickMap;
+  readonly setBotSeat = this.management.setBotSeat;
+  readonly startGame = this.management.startGame;
+  readonly dismissRoom = this.management.dismissRoom;
 
   /** 从已收窄的入座回包取凭证并建立 WS;房间字段灌 netStore(大厅屏初渲染)。 */
   private adoptRoom(reply: RoomJoinReply): void {
@@ -398,7 +370,7 @@ export class OnlineController extends GameController {
       this.disconnectedMarch = null;
       const retries = recovering ? this.outbox.unacknowledged : [];
       this.syncPending();
-      this.anchorGameLog(msg, receivedAt, receivedAtMonotonic);
+      this.anchorGameLog(msg, { receivedAt, receivedAtMonotonic });
       this.completeCalibration(recovering);
       if (retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
@@ -408,15 +380,13 @@ export class OnlineController extends GameController {
       return;
     }
     if (msg.type === "gameLog") {
-      this.appendGameLog(msg, receivedAt, receivedAtMonotonic);
+      this.appendGameLog(msg, { receivedAt, receivedAtMonotonic });
       return;
     }
     if (msg.type === "events") {
       // 等待重连摘要的旧批不进入本次校准。
       if (!this.sessionReady) return;
-      this.acceptSeatEvents(msg, receivedAtMonotonic);
-      this.syncPending();
-      this.sync();
+      this.receiveSeatEvents(msg, receivedAtMonotonic);
       return;
     }
     if (msg.type === "dismissed") {
@@ -457,23 +427,13 @@ export class OnlineController extends GameController {
     this.sync();
   }
 
-  private anchorGameLog(msg: SnapshotMsg, receivedAt: number, receivedAtMonotonic: number): void {
+  private anchorGameLog(msg: SnapshotMsg, time: MessageReceiptTime): void {
     const identity: GameArchiveIdentity = { gameId: msg.gameId, mode: "online", mapId: msg.mapId };
-    this.gameLog = {
-      identity,
-      failure: null,
-    };
-    this.observeAuthorityLog({
-      gameId: msg.gameId,
-      at: receivedAtMonotonic,
-      source: "snapshot",
-      offset: 0,
-      count: msg.log.length,
-    });
-    void archiveGameLog(identity, msg.log, receivedAt).catch(this.reportArchiveFailure);
+    this.gameLog = { identity, failure: null };
+    this.recordSeatLog(identity, msg, time);
   }
 
-  private appendGameLog(msg: GameLogMsg, receivedAt: number, receivedAtMonotonic: number): void {
+  private appendGameLog(msg: GameLogMsg, time: MessageReceiptTime): void {
     const prefix = this.gameLog;
     const replica = this.replica;
     if (
@@ -502,29 +462,13 @@ export class OnlineController extends GameController {
       this.sync();
       return;
     }
-    if (added === null) return;
-    const { offset, lines } = added;
-    this.observeAuthorityLog({
-      gameId: msg.gameId,
-      at: receivedAtMonotonic,
-      source: "tail",
-      offset,
-      count: lines.length,
-    });
-    void archiveGameLogTail(prefix.identity, offset, lines, receivedAt).catch(
-      this.reportArchiveFailure,
-    );
-    this.sync();
+    this.recordSeatLog(prefix.identity, added, time);
   }
 
   private reportLogError(message: string): void {
     const snapshot = this.seatSnapshot;
     if (snapshot !== null) recordGameDiagnosticError(this, snapshot.gameId, message);
     console.error(`[logArchive] ${message}`);
-  }
-
-  private reportArchiveFailure(error: unknown): void {
-    console.error("[logArchive] 联机日志归档失败:", error);
   }
 
   /** 地图就位后恢复座位摘要，再按原顺序处理随后到达的下行。 */

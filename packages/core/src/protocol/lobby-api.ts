@@ -270,3 +270,17 @@ export class LobbyApi {
     return reply;
   }
 }
+
+/** 房间操作只发请求，换图和开局由连接下行驱动。重连会换发令牌，须在每次请求时取凭证。 */
+export class RoomManagement {
+  constructor(
+    private readonly api: LobbyApi,
+    private readonly credentials: () => RoomManagementCredentials,
+  ) {}
+
+  readonly pickMap = async (mapId: string) => this.api.pickMap(this.credentials(), mapId);
+  readonly setBotSeat = async (seat: number, bot: boolean) =>
+    this.api.setBotSeat(this.credentials(), seat, bot);
+  readonly startGame = async () => this.api.startGame(this.credentials());
+  readonly dismissRoom = async () => this.api.dismissRoom(this.credentials());
+}

@@ -1,5 +1,6 @@
 // 设置使用 ui/dialog、ui/switch 和 ui/slider。托管开关取本席权限及权威回读。
 import { Button } from "@base-ui/react/button";
+import { captureFailureMessage } from "@app/game-diagnostic-record";
 import { memo, useId, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
@@ -189,12 +190,9 @@ export const SettingsDialog = memo(function SettingsDialog({
               data-testid={TESTIDS.settingsDiagnostic}
               onClick={() => {
                 // 从点击拍发起一次采集，诊断面板等它完成再读摘要。
-                const captureError = Promise.resolve()
-                  .then(() => onCaptureDiagnostic(gameId))
-                  .then(
-                    () => null,
-                    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-                  );
+                const captureError = captureFailureMessage(
+                  Promise.resolve().then(() => onCaptureDiagnostic(gameId)),
+                );
                 setDiagnostic({ gameId, captureError });
               }}
             >

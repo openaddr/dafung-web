@@ -1,8 +1,6 @@
 import { expect, it } from "bun:test";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { findHolding } from "@dafung/core/engine/player";
 import {
   armDebt,
@@ -13,29 +11,16 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { MAP } from "../scripts/engine-helpers";
+import { makeThreeSeatGame as makeEngine } from "./guanzhong-opening";
 
 import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { holdingRecordOf } from "@dafung/core/engine/player-record";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
-const MAP = loadMap(guanzhongData);
 const CITY = "prop-jinyang";
 const TILE = tileIndexOfProperty(MAP.board, CITY);
 const VIEW_SEAT = 2;
-
-function makeEngine(): GameEngine {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(7), {
-    seats: [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-      { name: "C", isBot: false, guohao: "吴" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
 
 function json<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;

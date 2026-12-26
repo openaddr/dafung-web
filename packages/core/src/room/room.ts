@@ -159,6 +159,23 @@ export interface CreateRoomConfig {
   guohao?: string; // host 预设国号(R3-D1 #99):写入 seat0,语义与 joinSeat 一致(校验/trim/可空)
 }
 
+export interface RoomAdmission {
+  room: RoomSession;
+  seat: number;
+  token: string;
+}
+
+function presetGuohao(guohao: string | undefined): string | null {
+  if (guohao == null) return null;
+  const name = guohao.trim();
+  if (!isSingleCjk(name)) throw new RoomError(400, "国号需为单个汉字");
+  return name;
+}
+
+function requireHost(room: RoomSession, token: string, reason: string): void {
+  if (token !== room.seats[room.hostSeat].token) throw new RoomError(403, reason);
+}
+
 /** Registry 注入项(server.ts 构造时传;ADR-0007:fs 读取归传输层,room.ts 只消费结果)。
  *  decisionTimeoutMs(#118):决策停摆看门狗——引擎停在未被托管的真人座位的决策点超过
  *  该毫秒,看门狗代开该座位托管(ADR-0028;重连不清,本人点「收回」拿回)。0 = 关闭
@@ -417,6 +434,18 @@ export class RoomRegistry {
     return this.rooms.get(roomId);
   }
 
+  private requireRoom(roomId: string): RoomSession {
+    const room = this.get(roomId);
+    if (!room) throw new RoomError(404, "房间不存在");
+    return room;
+  }
+
+  private requireLobby(roomId: string, startedReason: string): RoomSession {
+    const room = this.requireRoom(roomId);
+    if (room.engine) throw new RoomError(409, startedReason);
+    return room;
+  }
+
   size(): number {
     return this.rooms.size;
   }
@@ -439,12 +468,12 @@ export class RoomRegistry {
   /** 建房:Seat0=host(human,已领 token);其它座位按 botIdx 标记。返回 {room,seat,token}。
    *  R3-D1(#99):guohao=host 预设国号,写入 seat0;校验/trim 与 joinSeat 逐字同语义,
    *  重名前缀不在此时处理——开局 startGame 统一走 resolveGuohaoClash 演算。 */
-  createRoom(config: CreateRoomConfig): { room: RoomSession; seat: number; token: string } {
+  createRoom(config: CreateRoomConfig): RoomAdmission {
     const { seatCount, botIdx, hostConfig, guohao } = config;
     if (!Number.isInteger(seatCount) || seatCount < MIN_SEAT_COUNT || seatCount > MAX_SEAT_COUNT)
       throw new RoomError(400, `seats 必须为 ${MIN_SEAT_COUNT}–${MAX_SEAT_COUNT} 的整数`);
     if (botIdx.has(0)) throw new RoomError(400, "host(Seat 0)必须是真人");
-    if (guohao != null && !isSingleCjk(guohao.trim())) throw new RoomError(400, "国号需为单个汉字");
+    const preset = presetGuohao(guohao);
     const roomId = this.newRoomId();
     const seats: SeatState[] = Array.from({ length: seatCount }, (_, i) => ({
       kind: botIdx.has(i) ? "bot" : "human",
@@ -454,7 +483,7 @@ export class RoomRegistry {
     }));
     const token = this.newToken();
     seats[0].token = token;
-    seats[0].guohao = guohao != null ? guohao.trim() : null;
+    seats[0].guohao = preset;
     const room: RoomSession = {
       roomId,
       seatCount,
@@ -474,27 +503,22 @@ export class RoomRegistry {
 
   /** 凭 roomId 加入第一个空 human 座位(FCFS)。guohao=加入者预设国号(单汉字,可空)。
    *  重名不在加入时处理:开局(startGame)统一做前缀分配,快照里的国号即最终国号。 */
-  joinSeat(roomId: string, guohao?: string): { room: RoomSession; seat: number; token: string } {
-    const room = this.rooms.get(roomId);
-    if (!room) throw new RoomError(404, "房间不存在");
-    if (room.engine) throw new RoomError(409, "对局已开始,不可加入");
-    if (guohao != null && !isSingleCjk(guohao.trim())) throw new RoomError(400, "国号需为单个汉字");
+  joinSeat(roomId: string, guohao?: string): RoomAdmission {
+    const room = this.requireLobby(roomId, "对局已开始,不可加入");
+    const preset = presetGuohao(guohao);
     const idx = room.seats.findIndex((s) => s.kind === "human" && s.token == null);
     if (idx < 0) throw new RoomError(409, "房间已满(无空座位)");
     const token = this.newToken();
     room.seats[idx].token = token;
-    room.seats[idx].guohao = guohao != null ? guohao.trim() : null;
+    room.seats[idx].guohao = preset;
     this.persist(room);
     return { room, seat: idx, token };
   }
 
   /** 房主在开局前设置指定座位是否由电脑占用。 */
   setBotSeat(roomId: string, hostToken: string, seat: number, bot: boolean): RoomSession {
-    const room = this.rooms.get(roomId);
-    if (!room) throw new RoomError(404, "房间不存在");
-    if (room.engine) throw new RoomError(409, "对局已开始，无法调整电脑座位");
-    if (hostToken !== room.seats[room.hostSeat].token)
-      throw new RoomError(403, "仅房主可以调整电脑座位");
+    const room = this.requireLobby(roomId, "对局已开始，无法调整电脑座位");
+    requireHost(room, hostToken, "仅房主可以调整电脑座位");
     if (!Number.isInteger(seat) || seat < 0 || seat >= room.seatCount)
       throw new RoomError(400, "座位号无效");
     const current = room.seats[seat];
@@ -518,11 +542,8 @@ export class RoomRegistry {
     callerSeatToken: string,
     validMapIds: Set<string>,
   ): RoomSession {
-    const room = this.rooms.get(roomId);
-    if (!room) throw new RoomError(404, "房间不存在");
-    if (room.engine) throw new RoomError(409, "对局已开始,不可改图");
-    if (callerSeatToken !== room.seats[room.hostSeat].token)
-      throw new RoomError(403, "仅 host 可选图");
+    const room = this.requireLobby(roomId, "对局已开始,不可改图");
+    requireHost(room, callerSeatToken, "仅 host 可选图");
     if (typeof mapId !== "string" || !validMapIds.has(mapId)) throw new RoomError(400, "未知地图");
     room.mapId = mapId;
     this.observe(room, { ev: "map", mapId });
@@ -542,10 +563,8 @@ export class RoomRegistry {
     onUpdate?: (room: RoomSession) => void,
     mapProvider?: (mapId: string) => LoadedMap,
   ): Promise<RoomSession> {
-    const room = this.rooms.get(roomId);
-    if (!room) throw new RoomError(404, "房间不存在");
-    if (room.engine) throw new RoomError(409, "对局已开始");
-    if (hostToken !== room.seats[room.hostSeat].token) throw new RoomError(403, "仅 host 可开局");
+    const room = this.requireLobby(roomId, "对局已开始");
+    requireHost(room, hostToken, "仅 host 可开局");
     if (room.mapId == null) throw new RoomError(400, "请先选择地图");
     if (!mapProvider) throw new RoomError(500, "服务器未提供地图加载器");
     const map = mapProvider(room.mapId);
@@ -641,9 +660,8 @@ export class RoomRegistry {
 
   /** 删除存档成功后撤销看门狗。返回原房间供连接交付日志尾段。 */
   dismissRoom(roomId: string, hostToken: string): RoomSession {
-    const room = this.rooms.get(roomId);
-    if (!room) throw new RoomError(404, "房间不存在");
-    if (hostToken !== room.seats[room.hostSeat].token) throw new RoomError(403, "仅 host 可解散");
+    const room = this.requireRoom(roomId);
+    requireHost(room, hostToken, "仅 host 可解散");
     const id = room.roomId;
     this.persistence.remove(id);
     // 房间删除后直接归档最后一行，并清理运行态。

@@ -1,8 +1,7 @@
 // 技能扩展包现役技能、效果注册与引擎结算。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { SeatConfig } from "@dafung/core/engine/authority";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
@@ -18,61 +17,17 @@ import {
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { projectGameLog } from "@dafung/core/room/seat-projection";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { loadMap } from "@dafung/core/engine/board-loader";
 
 import { unownedRoute } from "./city-route";
+import { prepareEmptyHands as prepared } from "./guanzhong-opening";
+import { MAP } from "./../scripts/engine-helpers";
 
-const MAP = loadMap(guanzhongData);
-
-const SEATS2: SeatConfig[] = [
-  { name: "A", isBot: false, guohao: "魏" },
-  { name: "B", isBot: false, guohao: "蜀" },
-];
 const SEATS3: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
   { name: "B", isBot: false, guohao: "蜀" },
   { name: "C", isBot: false, guohao: "吴" },
 ];
-
-function makeEngine(seed = 42, seats: SeatConfig[] = SEATS2): GameEngine {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城)= finishSetup 真实路径;全员手牌清空(锦囊相位
- *  inert, reaction 窗不被暗牌误开)。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) e.aiSetupStep();
-    else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  });
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-}
-
-function prepared(seed?: number, seats?: SeatConfig[]) {
-  const e = makeEngine(seed, seats);
-  finishSetup(e);
-  return e;
-}
 
 /** 扩展包现役技能。 */
 const NEW_IDS = ["delongwangshu", "shengougolei", "chubianbujing", "suifeng"] as const;

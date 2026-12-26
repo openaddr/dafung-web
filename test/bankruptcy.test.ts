@@ -1,8 +1,6 @@
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import type { BankruptcyAsset } from "@dafung/core/engine/bankruptcy";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import type { Player } from "@dafung/core/engine/model";
 import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
@@ -15,44 +13,7 @@ import {
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[]): GameEngine {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-      continue;
-    }
-    const capIdx = e.firstAvailableCapitalIndex();
-    if (capIdx < 0) break;
-    e.pickCapital(idx, capIdx);
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  }); // 锦囊相位 inert(#122)
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null); // 发牌时已入相位的话放行
-}
+import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
 
 /** 给玩家一座可变卖的非都城。 */
 function giveSellableCity(e: GameEngine, p: Player) {

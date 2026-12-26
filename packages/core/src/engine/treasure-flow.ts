@@ -1,5 +1,6 @@
 // 抽宝拼点与城主交涉。珍宝交割和清偿共用 bankruptcy.ts 的结算。
 import type { GameEngine } from "./authority";
+import { logTreasureProceeds } from "./bankruptcy";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
 import { findHolding } from "./player";
 import { formatMoney } from "./money";
@@ -150,12 +151,13 @@ export function resolveTreasureOwner(
   // 先付款后交货:珍宝进交割托管区,买家付清价款(可能经破产清算变卖其他资产自救)后才交割。
   // 托管中的珍宝不在买家 treasures 里 → 不可纳入批量清偿的可变卖资产(封堵套利);
   // 买家最终破产时，托管珍宝回到牌堆。
-  g.escrowTreasure = {
+  const escrow = {
     treasure,
     buyerIdx: g.players.indexOf(mover),
     sellerIdx: tv.ownerIdx,
     price,
   };
+  g.escrowTreasure = escrow;
   const r = g.payOrLiquidate(mover, owner, price);
   if (r === "liquidating") {
     emitGameEvent(g, tv.ownerIdx, { kind: "treasureReserved", treasureId: treasure.id });
@@ -170,16 +172,7 @@ export function resolveTreasureOwner(
     amount: price,
   };
   // 直付双向记账(#617):卖家 +price,买家 -price;清算挂起的交割或退宝由清算域记账。
-  const kindKey = action.type === "fair" ? "treasureFair" : "treasurePremium";
-  const verb = action.type === "fair" ? "公道买卖" : "坐地起价";
-  // 实收为 0 不挂 amount,不写 0/-0。
-  g.logEvent(
-    "trade",
-    owner.guohao,
-    `${owner.guohao} ${verb}「${treasure.name}」给 ${mover.guohao},售价 ${formatMoney(price)}`,
-    `${kindKey} owner=${owner.id} visitor=${mover.id} treasure=${treasure.id} level=${treasure.level} price=${price} bankrupt=false`,
-    price > 0 ? price : undefined,
-  );
+  logTreasureProceeds(g, escrow, { kind: "direct", action: action.type });
   g.logEvent(
     "trade",
     mover.guohao,

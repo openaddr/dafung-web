@@ -12,7 +12,7 @@
 // 并行 workspace 同跑慢池不撞口;显式 env DAFUNG_CMD_ERROR_PORT 最高优先可覆盖。
 import { version } from "../../package.json";
 import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
-import { submitCapitalForSetup } from "./room-capitals";
+import { startThreeSeatRoom } from "./room-capitals";
 import { describe, it, expect, afterAll, beforeAll, spyOn } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +20,6 @@ import { basename, join } from "node:path";
 import { cmdErrorTestPort } from "../../scripts/dev-ports";
 import { OnlineClient } from "../../scripts/online-client";
 import { FaultProxy } from "../../scripts/fault-proxy";
-import { MAP } from "../../scripts/engine-helpers";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
 import { RoomRegistry } from "@dafung/core/room/room";
@@ -99,23 +98,7 @@ async function recoveryFixture(roomsDir: string, pendingAutoPilot = false) {
     clock: { setTimeout: () => 1, clearTimeout: () => {} },
     reactionWindowMs: 60_000,
   });
-  const { room, token } = registry.createRoom({
-    seatCount: 3,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-  });
-  const { roomId } = room;
-  const tokens = [token, registry.joinSeat(roomId).token, registry.joinSeat(roomId).token];
-  registry.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
-  await registry.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const { room, engine, roomId, tokens } = await startThreeSeatRoom(registry);
   if (pendingAutoPilot) {
     armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
     const center = engine.board.tiles.find(({ index }) =>

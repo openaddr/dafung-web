@@ -21,12 +21,8 @@ import {
   type EventBatchMsg,
   type SnapshotMsg,
 } from "@dafung/core/protocol/wire";
-import {
-  beginGameEventBatch,
-  type GameEvent,
-  type GameEventBody,
-} from "@dafung/core/engine/game-events";
-import type { MovePath } from "@dafung/core/engine/board";
+import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
+import { sampleEvent as ev, samplePath, publicEventBodies } from "./public-event-samples";
 import { createDice } from "@dafung/core/engine/dice";
 import {
   armDebt,
@@ -42,190 +38,9 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixtu
 
 // ──────────────────────────── ① redactEvents 隐私档位 ────────────────────────────
 
-/** 事件首部三件套(同 event-fold.test 口径)。 */
-function ev<B extends GameEventBody>(seat: number | null, body: B): GameEvent {
-  return { ...body, seat, round: 1, turn: 1 } as GameEvent;
-}
-
-/** 最小 MovePath 形状(透传普查只需字段随类型契约在场)。 */
-function path(landIndex: number): MovePath {
-  return {
-    from: 0,
-    traversed: [],
-    landIndex,
-    passedCapital: false,
-    capitalIndex: -1,
-    waypoints: [],
-  };
-}
-
-/** 每个透传 kind 的最小事件体(每种一条;redactEvents 只认 kind,字段面不审计)。 */
-const PASSTHROUGH_BODIES: GameEventBody[] = [
-  { kind: "setupCompleted" },
-  { kind: "turnEnded" },
-  { kind: "turnStarted" },
-  { kind: "roundEnded" },
-  { kind: "roundSkillDraftOpened" },
-  { kind: "roundStarted", activeIndex: 0 },
-  { kind: "gameOver", reason: "aborted", statistics: null },
-  { kind: "diceRolled", die: 3, totalSteps: 3 },
-  { kind: "marchArrived", tileIndex: 7, path: path(7) },
-  {
-    kind: "landingResolved",
-    turnPhase: "AwaitingDecision",
-    pendingLand: { kind: "PropertyAvailable", propertyId: "prop-changan" },
-    treasureVisitor: null,
-    outcome: {
-      kind: "PropertyAvailable",
-      propertyId: "prop-changan",
-      ownerSeat: null,
-      amount: null,
-      resupply: null,
-    },
-  },
-  { kind: "capitalHalt", tileIndex: 5, path: path(5) },
-  {
-    kind: "capitalSelected",
-    offeredCapitals: [2, 4, 7],
-    tileIndex: 2,
-    propertyId: "chengdu",
-    cost: 1000,
-    holding: {
-      propertyId: "chengdu",
-      group: "a",
-      level: 1,
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  {
-    kind: "propertyBought",
-    propertyId: "changan",
-    price: 4000,
-    holding: {
-      propertyId: "changan",
-      level: 1,
-      group: "a",
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  {
-    kind: "propertyUpgraded",
-    previous: { level: 1, defense: 40, burning: null },
-    propertyId: "luoyang",
-    newLevel: 2,
-    holding: {
-      propertyId: "luoyang",
-      level: 2,
-      group: "a",
-      defense: 30,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  { kind: "propertyRejected", propertyId: "xuchang", reason: "insufficient-cash" },
-  {
-    kind: "propertyDamaged",
-    sourceSeat: 1,
-    previousBurning: null,
-    propertyId: "xuchang",
-    previousLevel: 1,
-    previousDefense: 40,
-    level: 1,
-    defense: 40,
-    defenseLoss: 0,
-    shieldLoss: 3,
-    shield: { points: 3, expiresRound: 2 },
-    impact: null,
-    origin: "jinnang",
-    burning: null,
-    damageRanking: [{ seat: 1, damage: 3 }],
-  },
-  { kind: "fireWallImpact", castSeq: 1, propertyId: "xuchang", impact: "conquest" },
-  { kind: "cashChanged", delta: -200, reason: "stock", counterpartSeat: 1 },
-  {
-    kind: "treasureGained",
-    treasureId: "golden-seal-1",
-    treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 },
-  },
-  { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
-  { kind: "treasureReturnedToDeck", treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 } },
-  {
-    kind: "treasureTraded",
-    buyerSeat: 0,
-    sellerSeat: 1,
-    treasureId: "golden-seal-1",
-    price: 900,
-    sellerCashAfter: 1200,
-    fromReserve: false,
-  },
-  { kind: "treasureStolen", victimSeat: 1, treasureId: "golden-seal-1", treasureName: "传国玉玺" },
-  { kind: "assetLiquidated", asset: { kind: "treasure", id: "golden-seal-1" }, amount: 800 },
-  {
-    kind: "bankruptcySettled",
-    amountPaid: 900,
-    cashAfter: 300,
-    creditor: { seat: 1, cashAfter: 1200 },
-  },
-  {
-    kind: "bankruptcySwept",
-    creditor: {
-      seat: 1,
-      cashAfter: 1200,
-      treasures: [{ id: "golden-seal-1", name: "传国玉玺", level: 1 }],
-    },
-  },
-  {
-    kind: "assetTransferred",
-    propertyId: "changan",
-    toSeat: 2,
-    holding: {
-      propertyId: "changan",
-      level: 1,
-      group: "a",
-      defense: 40,
-      burning: null,
-      damageRanking: [],
-    },
-  },
-  { kind: "skillGained", skillId: "wusheng", replacedSkillId: null },
-  { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40 },
-  { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
-  {
-    kind: "skillActivated",
-    skillId: "huogong",
-    skillKind: "fireBlast",
-    targetPropertyId: "changan",
-    targetTileIndex: 0,
-  },
-  { kind: "jinnangDrawn", count: 1, reason: "turnStart" },
-  { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
-  {
-    kind: "duelResolved",
-    sides: [
-      { seat: 0, roll: 6 },
-      { seat: 1, roll: 2 },
-    ],
-    winnerSeat: 0,
-  },
-  {
-    kind: "jinnangVoided",
-    cardId: "横征暴敛",
-    result: { kind: "whole", userSeat: 1, verdict: "voided" },
-  },
-  { kind: "jinnangRestored", cardId: "横征暴敛" },
-  { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
-  { kind: "turnDrawSkipped" },
-  { kind: "jinnangReshuffled", count: 3 },
-  { kind: "jinnangExhausted" },
-];
-
 describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
   it("透传 kind:任意座位视角逐字相等(全桌公开面零裁剪)", () => {
-    const god = PASSTHROUGH_BODIES.map((b, i) => ev(i % 3, b));
+    const god = publicEventBodies("wusheng").map((b, i) => ev(i % 3, b));
     for (const seat of [0, 1, 2]) {
       expect(JSON.stringify(redactEvents(god, seat))).toBe(JSON.stringify(god));
     }
@@ -289,7 +104,7 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
         tileIndex: 11,
         die: 3,
         totalSteps: 3,
-        path: path(11),
+        path: samplePath(11),
         windowMs: 15000,
       },
     });

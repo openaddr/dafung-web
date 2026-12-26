@@ -19,28 +19,14 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path/posix";
+import { trackedFiles } from "./tracked-files";
 
 if (process.argv.length > 2) {
   console.error("[doc-links] 不接受参数;用法:bun scripts/check-doc-links.ts");
   process.exit(2);
 }
 
-function jj(...jjArgs: string[]): string {
-  const proc = Bun.spawnSync(["jj", ...jjArgs], { stdout: "pipe", stderr: "pipe" });
-  if (proc.exitCode !== 0) {
-    console.error(`[doc-links] jj ${jjArgs.join(" ")} 失败:\n${proc.stderr.toString()}`);
-    process.exit(2);
-  }
-  return proc.stdout.toString();
-}
-
-// jj file list:每行一个仓库相对路径,UTF-8 原样输出(无 git quotePath 的八进制转义,
-// 旧版 -z NUL 解析随之退役);Windows 上分隔符是反斜杠,归一成 / 与下方 posix 链接
-// 解析对齐(本仓文件名不含字面反斜杠,归一零风险)
-const allTracked = jj("file", "list")
-  .split("\n")
-  .filter(Boolean)
-  .map((p) => p.replace(/\\/g, "/"));
+const allTracked = trackedFiles("doc-links");
 const tracked = new Set(allTracked);
 const mdFiles = allTracked.filter((f) => f.toLowerCase().endsWith(".md"));
 const trackedDirs = new Set<string>();

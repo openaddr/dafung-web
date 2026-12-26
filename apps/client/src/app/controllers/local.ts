@@ -5,7 +5,6 @@ import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { useGameStore } from "@app/store/gameStore";
 import type { NetSeatMeta } from "@app/store/netStore";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
-import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx/timings";
 import { createMemorySocketPair, type SeatTransport } from "@dafung/core/room/memory-transport";
@@ -137,16 +136,7 @@ export class LocalController extends GameController {
 
   // ─── 命令入口(上行经内存双工,与联机 WS 同一条 wire 编码)───
   protected override submitCommand(cmd: PlayerCommand, decisionPoint: string): void {
-    const reason = this.commandBlockReason(cmd);
-    if (reason !== null) {
-      this.observeBlockedCommand(cmd.type, reason);
-      return;
-    }
-    if (cmd.type !== "setAutoPilot") this.pending = true;
-    this.sendObservedCommand(cmd.type, (id) => {
-      this.sock.send(this.outbox.encode(cmd, this.roomId, this.seat, decisionPoint, id));
-    });
-    this.sync(); // 刷新 interactive(pending 期间锁操作)
+    this.sendSeatCommand(cmd, decisionPoint, this.roomId, this.sock);
   }
 
   /** 销毁 = 进程内房间解散(看门狗/传输面残表随 dismissRoom 一并清)+ 端点关闭
@@ -167,11 +157,7 @@ export class LocalController extends GameController {
     return { gameId: this.requireSeatSnapshot().gameId, mode: "solo", mapId: this.mapId };
   }
 
-  private reportArchiveFailure(error: unknown): void {
-    console.error("[logArchive] 单机日志归档失败:", error);
-  }
-
-  // ─── 下行消费(events 先行、整房摘要随后;与联机 OnlineController 同形,#1241)───
+  // 单机房间同步投递座位摘要、事件、日志与回执。
   private onMessage(msg: ServerMsg): void {
     const receivedAtMonotonic = performance.now();
     if (msg.type === "lobby") {
@@ -183,22 +169,13 @@ export class LocalController extends GameController {
     if (msg.type === "snapshot") {
       this.applyRoomFields(msg.seats);
       this.acceptSeatSummary(msg, receivedAtMonotonic);
-      this.observeAuthorityLog({
-        gameId: msg.gameId,
-        at: receivedAtMonotonic,
-        source: "snapshot",
-        offset: 0,
-        count: msg.logCount,
-      });
-      void archiveGameLog(this.logIdentity(), msg.log, Date.now()).catch(this.reportArchiveFailure);
-      this.pending = this.outbox.waitingFor(this.decisionPoint);
+      this.recordSeatLog(this.logIdentity(), msg, { receivedAt: Date.now(), receivedAtMonotonic });
+      this.syncPending();
       this.sync();
       return;
     }
     if (msg.type === "events") {
-      this.acceptSeatEvents(msg, receivedAtMonotonic);
-      this.pending = this.outbox.waitingFor(this.decisionPoint);
-      this.sync();
+      this.receiveSeatEvents(msg, receivedAtMonotonic);
       return;
     }
     if (msg.type === "dismissed" || msg.type === "replaced") return; // 房间端已结束本连接。
@@ -206,19 +183,10 @@ export class LocalController extends GameController {
       const replica = this.replica;
       if (replica === null) throw new Error("单机收到未校准的日志增量");
       const added = appendSeatReplicaLog(replica, msg);
-      if (added === null) return;
-      const { offset, lines } = added;
-      this.observeAuthorityLog({
-        gameId: msg.gameId,
-        at: receivedAtMonotonic,
-        source: "tail",
-        offset,
-        count: lines.length,
+      this.recordSeatLog(this.logIdentity(), added, {
+        receivedAt: Date.now(),
+        receivedAtMonotonic,
       });
-      void archiveGameLogTail(this.logIdentity(), offset, lines, Date.now()).catch(
-        this.reportArchiveFailure,
-      );
-      this.sync();
       return;
     }
     if (msg.type === "submissionResult") {
@@ -228,7 +196,7 @@ export class LocalController extends GameController {
     this.observeCommandResult(msg, receivedAtMonotonic);
     this.outbox.discardFailed(msg.requestId);
     useGameStore.getState().pushHint(msg.error);
-    this.pending = this.outbox.waitingFor(this.decisionPoint);
+    this.syncPending();
     this.sync();
   }
 

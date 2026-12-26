@@ -1,9 +1,7 @@
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { expect, it } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { findHolding } from "@dafung/core/engine/player";
 import {
   armLanding,
@@ -12,20 +10,14 @@ import {
   grantProperty,
   placePlayer,
 } from "@dafung/core/engine/planter";
-import guanzhong from "../packages/core/maps/guanzhong.json";
+import { MAP } from "../scripts/engine-helpers";
+import { makeThreeSeatGame } from "./guanzhong-opening";
 
-const { board, catalog } = loadMap(guanzhong);
+const { board } = MAP;
 const CITY = "prop-jinyang";
 const TILE = tileIndexOfProperty(board, CITY);
 
-function makeEngine(): GameEngine {
-  return new GameEngine(board, catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
+const makeEngine = () => makeThreeSeatGame(["魏", "蜀", "吴"]);
 
 function play(g: GameEngine, cardId: string, tileIndex?: number): void {
   g.submitCommand({ type: "useJinnang", cardId });

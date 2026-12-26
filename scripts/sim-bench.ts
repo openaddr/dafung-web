@@ -19,7 +19,7 @@
 //   bun scripts/sim-bench.ts [update] [--verbose]  # --verbose 显示逐局进度
 //
 // 语料口径：关中、中原内置地图与兖州夹具。不装扩展包，区间只依赖仓内内容。seed 段 4001-4050 与票一/二语料
-// 3001-3010 分开,两门互不踩。统计口径沿 sim-batch 先例:分位数 q(arr,p) =
+// 3001-3010 分开,两门互不踩。统计口径沿 sim-batch 先例:分位数 quantile(arr,p) =
 // arr[floor(p·(n-1))],破产率 = 局均破产人次(isBankrupt 旗为单源)。
 // 带宽口径:首跑中位 ±25%;轮数(整数量纲)四舍五入取整,破产率(小数量纲)保留
 // 两位小数——取整会把低速率带宽压成 [0,0] 伪门(判词见 ADR-0054)。
@@ -32,6 +32,15 @@ import { netWorth } from "@dafung/core/engine/networth";
 import { runWholeGame } from "./whole-game";
 import { runSimulationAot } from "./sim-aot";
 import { CORPUS_MAPS, botSeats } from "./test-corpus";
+import type { VictoryReason } from "@dafung/core/engine/authority";
+import {
+  ascending,
+  formatValue,
+  formatWinReasons,
+  quantile,
+  gameOutcome,
+  type GameOutcome,
+} from "./sim-statistics";
 
 // 固定席位档复跑历史性能与平衡基线。
 const MAPS = CORPUS_MAPS;
@@ -119,15 +128,6 @@ function bandOf(v: number, round: (x: number) => number): [number, number] {
 }
 
 // ── 单局:跑整局 + 逐局断言(发现即炸)──
-interface GameOutcome {
-  finished: boolean;
-  rounds: number;
-  winReason: string;
-  /** 胜者终局身价(未终局 = null;finished 而 null 会在断言处炸)。 */
-  winnerNetWorth: number | null;
-  bankrupts: number;
-}
-
 function runGame(map: LoadedMap, mapId: string, seats: number, seed: number): GameOutcome {
   const where = `seed ${seed} @ ${mapId}/${seats}席`;
   const bankruptEventSeats = new Set<number>();
@@ -169,13 +169,7 @@ function runGame(map: LoadedMap, mapId: string, seats: number, seed: number): Ga
   }
   if (result.finished && e.winner == null)
     throw new Error(`${where}:终局而无胜者(winReason=${e.winReason})——异常终局泄漏进基准`);
-  return {
-    finished: result.finished,
-    rounds: e.round,
-    winReason: e.winReason,
-    winnerNetWorth: e.winner != null ? netWorth(e.winner) : null,
-    bankrupts: e.players.filter((p) => p.isBankrupt).length,
-  };
+  return gameOutcome(result);
 }
 
 // ── 单元格(mapId × seats):跑满 50 seed,聚合统计 ──
@@ -187,7 +181,7 @@ interface CellStat {
   unfinishedSeeds: number[];
   /** 终局局轮数(未终局局的轮数不计入分布——该格已红,统计仅供报告参考)。 */
   finishedRounds: number[];
-  winReasons: Map<string, number>;
+  winReasons: Map<VictoryReason, number>;
   winnerNetWorths: number[];
   bankruptsTotal: number;
 }
@@ -230,48 +224,48 @@ function runCell(map: LoadedMap, mapId: string, seats: number): CellStat {
   return stat;
 }
 
-/** 分位数(sim-batch 同款口径):arr[floor(p·(n-1))],须已升序。 */
-function q(sorted: number[], p: number): number {
-  return sorted[Math.floor(p * (sorted.length - 1))];
+function* benchmarkCells() {
+  for (const m of MAPS) {
+    const map = loadMap(m.data);
+    for (const seats of SEATS_OPTIONS) {
+      const cell = runCell(map, m.id, seats);
+      const metrics = cellMetrics(cell);
+      printCellReport(cell, metrics);
+      yield { key: cellKey(m.id, seats), cell, ...metrics };
+    }
+  }
 }
-const asc = (arr: number[]): number[] => [...arr].sort((a, b) => a - b);
-const num = (v: number): string => v.toLocaleString("en-US");
-const REASON_ZH: Record<string, string> = {
-  TargetNetWorth: "身价达标",
-  LastStanding: "群雄尽灭",
-  None: "无",
-  aborted: "异常作废",
-};
+
+function cellMetrics(cell: CellStat) {
+  const rounds = ascending(cell.finishedRounds);
+  return {
+    rounds,
+    medianRounds: rounds.length === 0 ? null : quantile(rounds, 0.5),
+    bankruptRate: cell.bankruptsTotal / cell.games,
+  };
+}
 
 // ── 校验模式:矩阵全跑 + 断言 + 区间对账,越界/未终局即红(exit 1)──
 function checkAll(): void {
   const ranges = parseRanges();
   const t0 = performance.now();
   const violations: string[] = [];
-  for (const m of MAPS) {
-    const map = loadMap(m.data);
-    for (const seats of SEATS_OPTIONS) {
-      const cell = runCell(map, m.id, seats);
-      printCellReport(cell);
-      const key = cellKey(m.id, seats);
-      if (cell.unfinishedSeeds.length > 0) {
-        violations.push(
-          `${key}:终局未达成(${cell.unfinishedSeeds.length} 局:seeds ${cell.unfinishedSeeds.join(",")})——触回合上限 = 平衡发现,处置 = 调语料或 ADR-0054 记判读`,
-        );
-        continue;
-      }
-      const r = ranges[key];
-      const med = q(asc(cell.finishedRounds), 0.5);
-      const rate = cell.bankruptsTotal / cell.games;
-      if (med < r.medianRounds[0] || med > r.medianRounds[1])
-        violations.push(
-          `${key}:轮中位 ${med} 越历史区间 [${r.medianRounds[0]}, ${r.medianRounds[1]}]`,
-        );
-      if (rate < r.bankruptRate[0] || rate > r.bankruptRate[1])
-        violations.push(
-          `${key}:破产率 ${rate.toFixed(2)} 越历史区间 [${r.bankruptRate[0].toFixed(2)}, ${r.bankruptRate[1].toFixed(2)}]`,
-        );
+  for (const { key, cell, medianRounds: med, bankruptRate: rate } of benchmarkCells()) {
+    if (cell.unfinishedSeeds.length > 0 || med === null) {
+      violations.push(
+        `${key}:终局未达成(${cell.unfinishedSeeds.length} 局:seeds ${cell.unfinishedSeeds.join(",")})——触回合上限 = 平衡发现,处置 = 调语料或 ADR-0054 记判读`,
+      );
+      continue;
     }
+    const r = ranges[key];
+    if (med < r.medianRounds[0] || med > r.medianRounds[1])
+      violations.push(
+        `${key}:轮中位 ${med} 越历史区间 [${r.medianRounds[0]}, ${r.medianRounds[1]}]`,
+      );
+    if (rate < r.bankruptRate[0] || rate > r.bankruptRate[1])
+      violations.push(
+        `${key}:破产率 ${rate.toFixed(2)} 越历史区间 [${r.bankruptRate[0].toFixed(2)}, ${r.bankruptRate[1].toFixed(2)}]`,
+      );
   }
   if (violations.length > 0) {
     console.error(`\nbot 基准红:${violations.length} 项越界/未达成`);
@@ -284,25 +278,23 @@ function checkAll(): void {
   );
 }
 
-function printCellReport(cell: CellStat): void {
+function printCellReport(
+  cell: CellStat,
+  { rounds, medianRounds, bankruptRate }: ReturnType<typeof cellMetrics>,
+): void {
   const lines: string[] = [];
   lines.push(`\n── ${cell.mapId} · ${cell.seats} 席 ──`);
   lines.push(`终局率:${cell.finished}/${cell.games}`);
-  if (cell.finishedRounds.length > 0) {
-    const rounds = asc(cell.finishedRounds);
+  if (medianRounds !== null) {
     lines.push(
-      `轮数分布:min ${rounds[0]} / p50 ${q(rounds, 0.5)} / p90 ${q(rounds, 0.9)} / max ${rounds[rounds.length - 1]}(轮)`,
+      `轮数分布:min ${rounds[0]} / p50 ${medianRounds} / p90 ${quantile(rounds, 0.9)} / max ${rounds[rounds.length - 1]}(轮)`,
     );
-    const byReason = [...cell.winReasons.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([r, n]) => `${REASON_ZH[r] ?? r} ×${n}`)
-      .join(" · ");
-    lines.push(`终局方式:${byReason}`);
-    const winners = asc(cell.winnerNetWorths);
-    lines.push(`胜者身价:中位 ${num(q(winners, 0.5))}`);
+    const byReason = [...cell.winReasons].sort((a, b) => b[1] - a[1]);
+    lines.push(`终局方式:${formatWinReasons(byReason)}`);
+    const winners = ascending(cell.winnerNetWorths);
+    lines.push(`胜者身价:中位 ${formatValue(quantile(winners, 0.5))}`);
   }
-  const rate = cell.bankruptsTotal / cell.games;
-  lines.push(`破产率:${rate.toFixed(2)}(局均破产人次,旗单源)`);
+  lines.push(`破产率:${bankruptRate.toFixed(2)}(局均破产人次,旗单源)`);
   if (cell.unfinishedSeeds.length > 0)
     lines.push(`未终局 seeds:${cell.unfinishedSeeds.join(", ")}(触回合上限,平衡发现)`);
   console.log(lines.join("\n"));
@@ -313,22 +305,16 @@ function updateAll(): void {
   const t0 = performance.now();
   const oldFile: RangeFile | null = existsSync(RANGES_PATH) ? parseRanges() : null;
   const fresh: RangeFile = {};
-  for (const m of MAPS) {
-    const map = loadMap(m.data);
-    for (const seats of SEATS_OPTIONS) {
-      const cell = runCell(map, m.id, seats);
-      printCellReport(cell);
-      if (cell.unfinishedSeeds.length > 0)
-        throw new Error(
-          `${cellKey(m.id, seats)}:终局未达成(seeds ${cell.unfinishedSeeds.join(",")})——未终局的区间不可信,先调语料或按 ADR-0054 记判读`,
-        );
-      const key = cellKey(m.id, seats);
-      fresh[key] = {
-        medianRounds: bandOf(q(asc(cell.finishedRounds), 0.5), (x) => Math.round(x)),
-        bankruptRate: bandOf(cell.bankruptsTotal / cell.games, (x) => Math.round(x * 100) / 100),
-        format: RANGE_FORMAT,
-      };
-    }
+  for (const { key, cell, medianRounds, bankruptRate } of benchmarkCells()) {
+    if (cell.unfinishedSeeds.length > 0 || medianRounds === null)
+      throw new Error(
+        `${key}:终局未达成(seeds ${cell.unfinishedSeeds.join(",")})——未终局的区间不可信,先调语料或按 ADR-0054 记判读`,
+      );
+    fresh[key] = {
+      medianRounds: bandOf(medianRounds, (x) => Math.round(x)),
+      bankruptRate: bandOf(bankruptRate, (x) => Math.round(x * 100) / 100),
+      format: RANGE_FORMAT,
+    };
   }
   for (const key of ALL_KEYS) {
     const nw = fresh[key];

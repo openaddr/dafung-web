@@ -2,9 +2,7 @@
 // new 开局后用 auto-setup 完成选都，auto 推进到人类抉择，再按 status 给出的选项提交命令。
 // 全电脑局可用 run-to-end 直接跑到终局。地图与状态文件读写见 engine-helpers.ts。
 import { resolve } from "node:path";
-import type { GameEngine } from "@dafung/core/engine/authority";
-import type { SeatConfig } from "@dafung/core/engine/authority";
-import type { GameCommand } from "@dafung/core/engine/authority";
+import type { GameEngine, SeatConfig, GameCommand } from "@dafung/core/engine/authority";
 import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
@@ -243,8 +241,12 @@ function main(): void {
       return;
     }
 
-    // 其他命令都需要加载引擎(状态文件 → 按 config.mapId 重建;查询命令也写回,以防 rngState/log 变化)
+    // 读取命令只查当前局面，操作类命令在回报前写回状态。
     const { engine, config } = loadEngineAt(path);
+    function reportMove({ ok, reason }: ReturnType<typeof submitCmd>, cmd?: GameCommand): void {
+      saveEngineAt(path, engine, config);
+      console.log(JSON.stringify({ ok, reason, command, cmd, ...statusOf(engine) }, null, 2));
+    }
 
     switch (command) {
       case "auto-setup": {
@@ -298,125 +300,36 @@ function main(): void {
         if (!Number.isFinite(tileIndex)) throw new Error("用法:pick-capital <tileIndex>");
         const idx = engine.currentSetupPlayerIndex;
         if (idx < 0) throw new Error("非选都阶段");
-        const r = engine.pickCapital(idx, tileIndex);
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "pick-capital", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
+        return reportMove(engine.pickCapital(idx, tileIndex));
       }
-      case "roll": {
-        const r = submitCmd(engine, { type: "rollAndMove" });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "roll", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      case "buy": {
-        const r = submitCmd(engine, { type: "buyProperty" });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "buy", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      case "upgrade": {
-        const r = submitCmd(engine, { type: "upgradeProperty" });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "upgrade", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      case "skip": {
-        const r = submitCmd(engine, { type: "endDecision" });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "skip", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      case "fair": {
-        const treasureId = positionals[1];
-        if (!treasureId) throw new Error("用法:fair <treasureId>");
-        const r = submitCmd(engine, {
-          type: "resolveTreasureOwner",
-          action: { type: "fair", treasureId },
-        });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "fair", ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
+      case "roll":
+        return reportMove(submitCmd(engine, { type: "rollAndMove" }));
+      case "buy":
+        return reportMove(submitCmd(engine, { type: "buyProperty" }));
+      case "upgrade":
+        return reportMove(submitCmd(engine, { type: "upgradeProperty" }));
+      case "skip":
+        return reportMove(submitCmd(engine, { type: "endDecision" }));
+      case "fair":
       case "premium": {
         const treasureId = positionals[1];
-        if (!treasureId) throw new Error("用法:premium <treasureId>");
-        const r = submitCmd(engine, {
-          type: "resolveTreasureOwner",
-          action: { type: "premium", treasureId },
-        });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "premium", ...statusOf(engine) },
-            null,
-            2,
-          ),
+        if (!treasureId) throw new Error(`用法:${command} <treasureId>`);
+        return reportMove(
+          submitCmd(engine, {
+            type: "resolveTreasureOwner",
+            action: { type: command, treasureId },
+          }),
         );
-        return;
       }
-      case "tskip": {
-        const r = submitCmd(engine, { type: "resolveTreasureOwner", action: { type: "skip" } });
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "tskip", ...statusOf(engine) },
-            null,
-            2,
-          ),
+      case "tskip":
+        return reportMove(
+          submitCmd(engine, { type: "resolveTreasureOwner", action: { type: "skip" } }),
         );
-        return;
-      }
       case "cmd": {
         const jsonStr = positionals[1];
         if (!jsonStr) throw new Error("用法:cmd <json>(GameCommand JSON 字符串)");
         const cmd = JSON.parse(jsonStr) as GameCommand;
-        const r = submitCmd(engine, cmd);
-        saveEngineAt(path, engine, config);
-        console.log(
-          JSON.stringify(
-            { ok: r.ok, reason: r.reason, command: "cmd", cmd, ...statusOf(engine) },
-            null,
-            2,
-          ),
-        );
-        return;
+        return reportMove(submitCmd(engine, cmd), cmd);
       }
       case "status": {
         const seat = intFlag(flags, "seat");

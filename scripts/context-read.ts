@@ -90,36 +90,29 @@ function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+async function readCommand(source: string, args: string[], cwd?: string): Promise<string> {
+  const child = Bun.spawn(args, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0) throw new Error(`${source} 读取失败(exit ${code}): ${stderr}`);
+  return stdout;
+}
+
 async function githubJson(endpoint: string, paginate: boolean): Promise<unknown> {
   const args = ["gh", "api", endpoint];
   if (paginate) args.push("--paginate", "--slurp");
-  const child = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`GitHub 读取失败(exit ${code}): ${stderr}`);
-  return JSON.parse(stdout);
+  return JSON.parse(await readCommand("GitHub", args));
 }
 
-async function jjRead(repository: string, args: string[]): Promise<string> {
-  const child = Bun.spawn(
+function jjRead(repository: string, args: string[]): Promise<string> {
+  return readCommand(
+    "jj",
     ["jj", "--repository", repository, "--no-pager", "--color=never", ...args],
-    {
-      cwd: repository,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+    repository,
   );
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`jj 读取失败(exit ${code}): ${stderr}`);
-  return stdout;
 }
 
 async function jjCommit(repository: string, revision: string): Promise<string> {

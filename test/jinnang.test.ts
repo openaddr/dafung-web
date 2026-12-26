@@ -1,50 +1,17 @@
 // 锦囊系统单测(#122/T1):目录数据校验 + 引擎缝(发牌/无上限抽干/抽空/快照往返/日志不泄牌)。
 // 缝约定:只测引擎公共面(构造/公共方法/snapshot/log),不碰私有中间态。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import { makeEngine, finishSetup } from "./guanzhong-opening";
+import { armUnopposedJinnang as armJinnang } from "./jinnang-hand";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import {
   JINNANG_CARDS,
   JINNANG_DECK_LIST,
   buildJinnangDeck,
   jinnangCardOf,
 } from "@dafung/core/engine/jinnang";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[]) {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(人类选第一个空城,bot 自动)= finishSetup 真实路径。 */
-function finishSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-}
 
 describe("锦囊目录(数据校验)", () => {
   it("锦囊 id 唯一且文案非空", () => {
@@ -277,22 +244,6 @@ describe("锦囊快照往返(恢复/联机一致性)", () => {
 // ──────────────────────────── 使用回路(T2)────────────────────────────
 import { botAct } from "@dafung/core/engine/bot";
 import { JINNANG_LIVE_EFFECTS, hasUsableJinnang } from "@dafung/core/engine/choices";
-
-/** 把引擎摆到「当前玩家持 cards、停在锦囊相位」的测试态(相位为公开字段,直设同
- *  testEngine 落格后门口径)。同时清走他座的反应牌(#281)——常规锦囊回路不掺杂响应窗,
- *  响应窗全回路在 reaction-window.test 专项布置。 */
-function armJinnang(e: GameEngine, cards: string[]) {
-  const p = e.activePlayer;
-  p.jinnangHand = [...cards];
-  p.jinnangHandCount = cards.length;
-  e.turnPhase = "AwaitingJinnang";
-  for (const other of e.players) {
-    if (other === p) continue;
-    other.jinnangHand = other.jinnangHand.filter((id) => id !== "识破诡计" && id !== "半路杀出");
-    other.jinnangHandCount = other.jinnangHand.length;
-  }
-  return p;
-}
 
 describe("锦囊使用回路(T2)", () => {
   it("回合开始有可用牌 → 相位入 AwaitingJinnang;今不用 → Roll", () => {

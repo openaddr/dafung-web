@@ -11,17 +11,60 @@ import { recordMatchCash } from "./match-statistics";
 import { treasureRecordOf } from "./player-record";
 import type { Player } from "./model";
 
+type Escrow = NonNullable<GameEngine["escrowTreasure"]>;
+
+function takeEscrow(g: GameEngine) {
+  const escrow = g.escrowTreasure;
+  if (escrow === null) return null;
+  g.escrowTreasure = null;
+  return { escrow, buyer: g.players[escrow.buyerIdx], seller: g.players[escrow.sellerIdx] };
+}
+
+/** 直付按城主选择记账。清算时托管记录只留价款，按指导价区分公道与溢价。 */
+export function logTreasureProceeds(
+  g: GameEngine,
+  { treasure, price, buyerIdx, sellerIdx }: Escrow,
+  payment:
+    | { kind: "direct"; action: "fair" | "premium" }
+    | { kind: "settled" }
+    | { kind: "bankrupt"; received: number },
+): void {
+  const seller = g.players[sellerIdx];
+  const buyer = g.players[buyerIdx];
+  const fair =
+    payment.kind === "direct" ? payment.action === "fair" : price === guidePriceOf(treasure.level);
+  const verb = fair ? "公道买卖" : "坐地起价";
+  const entry = `${fair ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${buyer.id} treasure=${treasure.id} level=${treasure.level} price=${price}`;
+  if (payment.kind === "bankrupt") {
+    g.logEvent(
+      "trade",
+      seller.guohao,
+      `${seller.guohao} 从 ${buyer.guohao} 的破产清算中实收 ${formatMoney(payment.received)}，「${treasure.name}」交易未成交`,
+      `${entry} bankrupt=true status=notSettled received=${payment.received}`,
+      payment.received,
+    );
+    return;
+  }
+  g.logEvent(
+    "trade",
+    seller.guohao,
+    payment.kind === "direct"
+      ? `${seller.guohao} ${verb}「${treasure.name}」给 ${buyer.guohao},售价 ${formatMoney(price)}`
+      : `${seller.guohao} ${verb}「${treasure.name}」，实收 ${buyer.guohao} 支付的 ${formatMoney(price)}`,
+    `${entry} bankrupt=false`,
+    price > 0 ? price : undefined,
+  );
+}
+
 /** 交割托管:买家付清价款 → 珍宝交货给买家。买家得宝(TreasureGained)/卖家售出(TreasureSold)/
  *  交易成局(TradeSettled)三个时机在此派发——无论直接付清还是清算变卖自救后付清,走到这里 =
  *  交割完成(此时卖家两路都已被付款);买家破产走退宝路径,不触发。
  *  卖家收款 CashGained 不在此派(#455 A3+A5 收款派发下沉):挂在 payOrLiquidate 直付收款点
  *  与 confirm 清偿收款点(creditor 视角),此处派会与通道派发双计。 */
 export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
-  const e = g.escrowTreasure;
-  if (!e) return;
-  g.escrowTreasure = null;
-  const buyer = g.players[e.buyerIdx];
-  const seller = g.players[e.sellerIdx];
+  const trade = takeEscrow(g);
+  if (trade === null) return;
+  const { escrow: e, buyer, seller } = trade;
   buyer.treasures.push(e.treasure);
   g.logEvent(
     "trade",
@@ -54,11 +97,9 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
 
 /** 买家破产时，原托管珍宝回到牌堆。 */
 function returnEscrowToDeck(g: GameEngine): void {
-  const e = g.escrowTreasure;
-  if (!e) return;
-  g.escrowTreasure = null;
-  const buyer = g.players[e.buyerIdx];
-  const seller = g.players[e.sellerIdx];
+  const trade = takeEscrow(g);
+  if (trade === null) return;
+  const { escrow: e, buyer, seller } = trade;
   g.treasureDeck.push(e.treasure);
   emitGameEvent(g, e.sellerIdx, {
     kind: "treasureReturnedToDeck",
@@ -293,20 +334,7 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
     `bkConfirm player=${p.id} paid=${debt.amount} creditor=${creditor ? creditor.id : "bank"}`,
     -debt.amount,
   );
-  if (escrow) {
-    // #617 清算成交补卖家收款行(与直付成交卖家行同形,amount=+price)。fair/premium 以
-    // 价款对指导价判定:escrow 只存价款,premium 恒溢价(坐地起价无平价参数),公平——
-    // 若未来地图配出平价 premium,此处标签失真属配置边角,价格数字仍准。
-    const seller = g.players[escrow.sellerIdx];
-    const fair = escrow.price === guidePriceOf(escrow.treasure.level);
-    g.logEvent(
-      "trade",
-      seller.guohao,
-      `${seller.guohao} ${fair ? "公道买卖" : "坐地起价"}「${escrow.treasure.name}」，实收 ${p.guohao} 支付的 ${formatMoney(escrow.price)}`,
-      `treasure${fair ? "Fair" : "Premium"} owner=${seller.id} visitor=${p.id} treasure=${escrow.treasure.id} level=${escrow.treasure.level} price=${escrow.price} bankrupt=false`,
-      escrow.price,
-    );
-  }
+  if (escrow) logTreasureProceeds(g, escrow, { kind: "settled" });
 
   emitGameEvent(g, g.activeIndex, {
     kind: "bankruptcySettled",
@@ -356,17 +384,7 @@ export function declareBankruptcy(g: GameEngine): void {
     `bkBankrupt player=${p.id} debt=${debt.amount} swept=${swept} creditor=${creditor ? creditor.id : "bank"} cities=${JSON.stringify(cityIds)} treasures=${JSON.stringify(treasureIds)}`,
     swept > 0 ? -swept : undefined,
   );
-  if (escrow && swept > 0) {
-    const seller = g.players[escrow.sellerIdx];
-    const fair = escrow.price === guidePriceOf(escrow.treasure.level);
-    g.logEvent(
-      "trade",
-      seller.guohao,
-      `${seller.guohao} 从 ${p.guohao} 的破产清算中实收 ${formatMoney(swept)}，「${escrow.treasure.name}」交易未成交`,
-      `${fair ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${p.id} treasure=${escrow.treasure.id} level=${escrow.treasure.level} price=${escrow.price} bankrupt=true status=notSettled received=${swept}`,
-      swept,
-    );
-  }
+  if (escrow && swept > 0) logTreasureProceeds(g, escrow, { kind: "bankrupt", received: swept });
   g.turnPhase = "Land";
   g.endTurn();
 }

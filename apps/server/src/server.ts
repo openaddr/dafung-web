@@ -41,9 +41,16 @@ import {
   LOBBY_VERSION_HEADER,
   LobbyVersionError,
   readSeatEntry,
+  type RoomJoinReply,
 } from "@dafung/core/protocol/lobby-api";
 import { seatEndpoint, type WsSeat } from "./seat-endpoint";
-import { RoomRegistry, RoomError, type RoomEvent, type RoomSession } from "@dafung/core/room/room";
+import {
+  RoomRegistry,
+  RoomError,
+  type RoomAdmission,
+  type RoomEvent,
+  type RoomSession,
+} from "@dafung/core/room/room";
 import { isPrivateJinnangStepBatch, lobbyView, seatMeta } from "@dafung/core/room/seat-projection";
 import type { HostConfig } from "@dafung/core/room/room-record";
 import { loadExtensionPackages } from "./extension-loader";
@@ -356,6 +363,15 @@ const HELP = {
   },
 };
 
+function admissionResponse({ room, seat, token }: RoomAdmission): Response {
+  return sendJson(200, {
+    ok: true,
+    seat,
+    seatToken: token,
+    ...lobbyView(room, connections.onlineSeats(room)),
+  } satisfies RoomJoinReply);
+}
+
 function requireCurrentSeat(obj: Record<string, unknown>) {
   const { roomId, seatToken, connectionToken } = obj;
   if (
@@ -434,35 +450,25 @@ async function handle(req: Request): Promise<Response> {
     };
     // 国号可选(R3-D1 #99):带上则作为 host(seat0)预设,开局时与房间内其它座位去重(对照 /room/join)
     const guohao = obj.guohao == null ? undefined : String(obj.guohao);
-    const { room, seat, token } = registry.createRoom({ seatCount, botIdx, hostConfig, guohao });
-    recordEvent(room.roomId, {
+    const admission = registry.createRoom({ seatCount, botIdx, hostConfig, guohao });
+    recordEvent(admission.room.roomId, {
       ev: "room-new",
       seatCount,
       bot: [...botIdx],
       guohao: guohao ?? null,
     });
     // 建房时不设图(房间无地图);Host 须在大厅选图后再开局。startGame 会校验"已选图"。
-    return sendJson(200, {
-      ok: true,
-      seat,
-      seatToken: token,
-      ...lobbyView(room, connections.onlineSeats(room)),
-    });
+    return admissionResponse(admission);
   }
 
   if (path === "/room/join") {
     const roomId = String(obj.roomId ?? "");
     // 国号可选:带上则作为预设,开局时与房间内其它座位去重(重名加方位前缀)
     const guohao = obj.guohao == null ? undefined : String(obj.guohao);
-    const { room, seat, token } = registry.joinSeat(roomId, guohao);
-    recordEvent(roomId, { ev: "room-join", seat, guohao: guohao ?? null });
-    connections.broadcast(room); // 通知其它人:有人加入
-    return sendJson(200, {
-      ok: true,
-      seat,
-      seatToken: token,
-      ...lobbyView(room, connections.onlineSeats(room)),
-    });
+    const admission = registry.joinSeat(roomId, guohao);
+    recordEvent(roomId, { ev: "room-join", seat: admission.seat, guohao: guohao ?? null });
+    connections.broadcast(admission.room);
+    return admissionResponse(admission);
   }
 
   if (path === "/room/map") {

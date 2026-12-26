@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { NativeSelect } from "@app/components/ui/native-select";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
+import { captureFailureMessage } from "@app/game-diagnostic-record";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import {
   GameDiagnosticDialog,
@@ -150,10 +151,7 @@ export function MatchStatisticsDialog({
     onViewChange(seat === null ? null : { seat: null });
   };
   const openDiagnostic = () => {
-    const captureError = checkpointGameDiagnostics(gameId).then(
-      () => null,
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    );
+    const captureError = captureFailureMessage(checkpointGameDiagnostics(gameId));
     setDiagnostic({ gameId, captureError });
   };
   return (

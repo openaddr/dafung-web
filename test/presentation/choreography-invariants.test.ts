@@ -11,13 +11,10 @@ import {
   setCatchupScale,
 } from "../../apps/client/src/app/fx/timings";
 import { AUTOPILOT_STEP_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, GameCommand } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import type { GameCommand } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { testEngine } from "@dafung/core/engine/testing";
 import { anchorMarches, extractBatchEvents } from "../../apps/client/src/app/fx/event-extract";
 import { present, resetFxOrchestration } from "../../apps/client/src/app/fx/orchestrator";
@@ -44,6 +41,10 @@ import type {
   MarchSegmentFrames,
   PresentationEvent,
 } from "../../apps/client/src/app/fx/presentation";
+import {
+  makePresentationEngine as choreoEngine,
+  finishSetupWithoutJinnang as choreoSetup,
+} from "../guanzhong-opening";
 
 describe("演出时长与清理时机", () => {
   it("破产仪式三拍时间轴递增(S7):墨渍拍 < 撒币拍 < 收口,倒旗全长落在收口窗内", () => {
@@ -102,42 +103,6 @@ describe("演出时长与清理时机", () => {
 });
 
 // ─────────────── 不变量①提取即定格(ADR-0029,#608)───────────────
-const CHOREO_MAP = loadMap(guanzhongData);
-
-function choreoEngine(seed = 7): GameEngine {
-  const cfg: EngineConfig = {
-    seats: [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 8000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(CHOREO_MAP.board, CHOREO_MAP.catalog, createDice(seed), cfg);
-}
-
-/** 选都到完成(照 presentation.test 的构造:人类选第一个空城,bot 自动)。 */
-function choreoSetup(e: GameEngine) {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-  }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  });
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-}
 
 /** 定格场景(合成批,无掷骰随机性):座 1 行军 4 格,座 0 先占其落格——mover 在
  *  同格分组中排第 2,槽位偏移取 TOKEN_SLOT_OFFSETS[1] 而非 [0],规格断言才有区分度。 */
@@ -168,7 +133,7 @@ function frozenMarchScene(seed = 7): {
 
 describe("不变量①提取即定格(ADR-0029 #608)", () => {
   it("兵粮寸断双方随后行军，合批、分批与活窗恢复的亮牌仍避让宣布时的出手城和目标城", () => {
-    const game = choreoEngine();
+    const game = choreoEngine(7);
     const use = { type: "useJinnang", cardId: "兵粮寸断" } as const;
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
     for (const seat of [0, 1]) setCash(game, seat, 5000);

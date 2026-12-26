@@ -20,12 +20,20 @@
 import { resolve } from "node:path";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
 import { SKILLS, isTriggerSkill, isStaticSkill } from "@dafung/core/engine/skills";
-import { driveToEnd, wholeGameConfig } from "./whole-game";
+import { runWholeGame } from "./whole-game";
 import { netWorth } from "@dafung/core/engine/networth";
 import { formatMoney } from "@dafung/core/engine/money";
-import { autoSetup, createEngine } from "./engine-helpers";
 import { runSimulationAot } from "./sim-aot";
 import { parseBatchOptions } from "./sim-options";
+import type { VictoryReason } from "@dafung/core/engine/authority";
+import {
+  ascending,
+  formatValue,
+  formatWinReasons,
+  quantile,
+  gameOutcome,
+  type GameOutcome,
+} from "./sim-statistics";
 
 const {
   gameCount: N,
@@ -49,16 +57,10 @@ await loadExtensionPackages(resolve(process.env.EXTENSIONS_DIR ?? "./packages/co
 const TURN_CAP = 3000;
 
 // ── 单局统计载体 ──
-interface GameStat {
+interface GameStat extends GameOutcome {
   seed: number;
-  finished: boolean;
-  rounds: number;
-  winReason: string;
   /** 全座位终局身价(下标 = 座位)。 */
   netWorths: number[];
-  /** 胜者终局身价(未终局 = null)。 */
-  winnerNetWorth: number | null;
-  bankrupts: number;
   /** skillId → 被动技击发次数。 */
   skillFires: Map<string, number>;
   /** skillId → 主动技发动次数。 */
@@ -74,59 +76,52 @@ interface GameStat {
 /** 跑一局到终局(或回合上限)。引擎抛错原样上抛 = 发现 bug,由批循环逐 seed 收账;
  *  相位守卫/无进展/僵死巡检在 driveToEnd 内(整局循环单源,#1161)。 */
 function runOne(seed: number): GameStat {
-  const e = createEngine(wholeGameConfig({ map, mapId, seed, seats }), true, map);
-  autoSetup(e);
-  const stat: GameStat = {
-    seed,
-    finished: false,
-    rounds: 0,
-    winReason: "None",
-    netWorths: [],
-    winnerNetWorth: null,
-    bankrupts: 0,
-    skillFires: new Map(),
-    activeFires: new Map(),
-    grants: new Map(),
-    builds: [],
+  const counters = {
+    skillFires: new Map<string, number>(),
+    activeFires: new Map<string, number>(),
+    grants: new Map<string, number>(),
     econ: { bought: 0, upgraded: 0, traded: 0 },
   };
-  const result = driveToEnd(e, {
-    label: `seed ${seed}`,
+  const result = runWholeGame({
+    seed,
+    seats,
+    map,
+    mapId,
     turnCap: TURN_CAP,
     hooks: {
       onStep: (events) => {
         for (const ev of events) {
           if (ev.kind === "skillFired") {
-            stat.skillFires.set(ev.skillId, (stat.skillFires.get(ev.skillId) ?? 0) + 1);
+            counters.skillFires.set(ev.skillId, (counters.skillFires.get(ev.skillId) ?? 0) + 1);
           } else if (ev.kind === "skillActivated") {
-            stat.activeFires.set(ev.skillId, (stat.activeFires.get(ev.skillId) ?? 0) + 1);
+            counters.activeFires.set(ev.skillId, (counters.activeFires.get(ev.skillId) ?? 0) + 1);
           } else if (ev.kind === "skillGained") {
-            stat.grants.set(ev.skillId, (stat.grants.get(ev.skillId) ?? 0) + 1);
+            counters.grants.set(ev.skillId, (counters.grants.get(ev.skillId) ?? 0) + 1);
           } else if (ev.kind === "propertyBought") {
-            stat.econ.bought += 1;
+            counters.econ.bought += 1;
           } else if (ev.kind === "propertyUpgraded") {
-            stat.econ.upgraded += 1;
+            counters.econ.upgraded += 1;
           } else if (ev.kind === "treasureTraded") {
-            stat.econ.traded += 1;
+            counters.econ.traded += 1;
           }
         }
       },
     },
   });
-  stat.finished = result.finished;
-  stat.rounds = e.round;
-  stat.winReason = e.winReason;
-  stat.netWorths = e.players.map((p) => netWorth(p));
-  stat.winnerNetWorth = e.winner ? netWorth(e.winner) : null;
-  stat.bankrupts = e.players.filter((p) => p.isBankrupt).length;
-  stat.builds = e.players.map(
-    (p) =>
-      p.heldSkills
-        .map(({ skillId }) => skillId)
-        .sort()
-        .join("+") || "空",
-  );
-  return stat;
+  const { engine } = result;
+  return {
+    seed,
+    ...gameOutcome(result),
+    ...counters,
+    netWorths: engine.players.map((p) => netWorth(p)),
+    builds: engine.players.map(
+      (p) =>
+        p.heldSkills
+          .map(({ skillId }) => skillId)
+          .sort()
+          .join("+") || "空",
+    ),
+  };
 }
 
 // ── 跑批 ──
@@ -149,18 +144,9 @@ for (let i = 0; i < N; i++) {
 }
 
 // ── 汇总 ──
-const REASON_ZH: Record<string, string> = {
-  TargetNetWorth: "身价达标",
-  LastStanding: "群雄尽灭",
-  None: "无",
-  aborted: "异常作废",
-};
 const fin = stats.filter((s) => s.finished);
 const unfin = stats.filter((s) => !s.finished);
-const asc = (arr: number[]) => [...arr].sort((a, b) => a - b);
-const q = (arr: number[], p: number) => arr[Math.floor(p * (arr.length - 1))];
 const avg = (arr: number[]) => (arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
-const num = (v: number) => v.toLocaleString("en-US");
 
 console.log(`═══ sim-batch:${N} 局全 bot 自对弈 ═══`);
 console.log(
@@ -173,22 +159,22 @@ console.log(`座位:${seats.length} bot · 种子:${SEED0}–${lastSeed}`);
 console.log(`\n── 对局面 ──`);
 console.log(`终局率:${fin.length}/${N}(未终局 = ${TURN_CAP} 回合上限仍未分胜负)`);
 if (fin.length > 0) {
-  const rounds = asc(fin.map((s) => s.rounds));
+  const rounds = ascending(fin.map((s) => s.rounds));
   console.log(
-    `局长(轮):中位 ${q(rounds, 0.5)} / p90 ${q(rounds, 0.9)} / min ${rounds[0]} / max ${rounds[rounds.length - 1]}`,
+    `局长(轮):中位 ${quantile(rounds, 0.5)} / p90 ${quantile(rounds, 0.9)} / min ${rounds[0]} / max ${rounds[rounds.length - 1]}`,
   );
-  const byReason = new Map<string, number>();
+  const byReason = new Map<VictoryReason, number>();
   for (const s of fin) byReason.set(s.winReason, (byReason.get(s.winReason) ?? 0) + 1);
-  console.log(
-    `终局方式:${[...byReason.entries()].map(([r, n]) => `${REASON_ZH[r] ?? r} ×${n}`).join(" · ")}`,
-  );
-  const allNW = asc(fin.flatMap((s) => s.netWorths));
-  const winnerNW = asc(fin.map((s) => s.winnerNetWorth).filter((v): v is number => v != null));
-  console.log(
-    `最终身价(终局局 · 全座位):中位 ${num(q(allNW, 0.5))} / p90 ${num(q(allNW, 0.9))} / min ${num(allNW[0])} / max ${num(allNW[allNW.length - 1])}`,
+  console.log(`终局方式:${formatWinReasons([...byReason])}`);
+  const allNW = ascending(fin.flatMap((s) => s.netWorths));
+  const winnerNW = ascending(
+    fin.map((s) => s.winnerNetWorth).filter((v): v is number => v != null),
   );
   console.log(
-    `胜者身价:中位 ${num(q(winnerNW, 0.5))} / min ${num(winnerNW[0])} / max ${num(winnerNW[winnerNW.length - 1])}(目标 ${num(map.targetNetWorth)})`,
+    `最终身价(终局局 · 全座位):中位 ${formatValue(quantile(allNW, 0.5))} / p90 ${formatValue(quantile(allNW, 0.9))} / min ${formatValue(allNW[0])} / max ${formatValue(allNW[allNW.length - 1])}`,
+  );
+  console.log(
+    `胜者身价:中位 ${formatValue(quantile(winnerNW, 0.5))} / min ${formatValue(winnerNW[0])} / max ${formatValue(winnerNW[winnerNW.length - 1])}(目标 ${formatValue(map.targetNetWorth)})`,
   );
   const bankrupts = fin.reduce((a, s) => a + s.bankrupts, 0);
   console.log(`破产人次:${bankrupts}(局均 ${avg(fin.map((s) => s.bankrupts)).toFixed(2)})`);
