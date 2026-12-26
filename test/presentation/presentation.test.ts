@@ -868,25 +868,37 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
 
   it("落格定音(S7 #513→#826):全城池制下落格不拍 landPulse(据章即定音;生产点随功能格退役而删)", () => {
     const e = E();
-    const city = e.board.tiles[0];
+    const path = e.board.computePath(e.players[0].position, 1, e.players[0].capitalIndex);
     // 城池格:落格不拍(购地据章/宣告承担定音)
-    testEngine(e).place(0, city.index);
+    placePlayer(e, 0, path.landIndex);
     const atCity = extractBatchEvents(
       e,
-      [
-        {
-          kind: "marchArrived",
-          seat: 0,
-          round: 1,
-          turn: 1,
-          tileIndex: city.index,
-          path: e.board.computePath(e.players[0].position, 1, e.players[0].capitalIndex),
-        },
-      ],
-      [e.players[0].position],
+      [{ kind: "marchArrived", seat: 0, round: 1, turn: 1, tileIndex: path.landIndex, path }],
+      [path.from],
     );
     expect(atCity.some((ev) => ev.kind === "landPulse")).toBe(false);
   });
+
+  it.each([
+    { start: 0, tileIndex: 2, error: /落点/ },
+    { start: 2, tileIndex: 1, error: /不在重算路径/ },
+  ])(
+    "行军路径 0 → 1 与起点 $start 或落点 $tileIndex 矛盾时拒绝提取",
+    ({ start, tileIndex, error }) => {
+      const e = E();
+      const path = e.board.computePath(0, 1, e.players[0].capitalIndex);
+      placePlayer(e, 0, tileIndex);
+      const event: GameEvent = {
+        kind: "marchArrived",
+        seat: 0,
+        round: 1,
+        turn: 1,
+        tileIndex,
+        path,
+      };
+      expect(() => extractBatchEvents(e, [event], [start])).toThrow(error);
+    },
+  );
 
   it("合并批多段行军(缺口 3):各 marchArrived 自带路径,两段各播各段", () => {
     const e = E();

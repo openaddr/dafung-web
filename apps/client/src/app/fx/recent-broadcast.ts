@@ -22,7 +22,7 @@ import {
   recordTreasureTrade,
   type CitySettlementReadout,
 } from "./city-settlement";
-import { explorationAt, treasureExplorationOf, treasureTransfers } from "./event-extract";
+import { explorationAt, treasureExplorationOf, treasureTransfers } from "./treasure-receipts";
 import type {
   ActionProgress,
   CityPurchase,
@@ -349,7 +349,7 @@ class BroadcastWindow {
     records?: readonly BroadcastRecord[],
     playback?: BroadcastPlayback,
   ): void {
-    const { trades } = treasureTransfers(events);
+    const transfers = treasureTransfers(events);
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
@@ -369,11 +369,8 @@ class BroadcastWindow {
       this.routeAction(state, event);
       collectCitySettlement(this.city, state, event, true, this.previousEvent);
 
-      if (event.kind === "treasureTraded") {
-        const treasure = trades.get(event);
-        if (treasure === undefined) throw new Error(`珍宝交割缺少得宝回执：${event.treasureId}`);
-        recordTreasureTrade(this.city, event, treasure);
-      }
+      if (event.kind === "treasureTraded")
+        recordTreasureTrade(this.city, event, transfers.treasureFor(event));
       const march = this.readMarch(state, event);
       this.previousEvent = event;
       const notice =
