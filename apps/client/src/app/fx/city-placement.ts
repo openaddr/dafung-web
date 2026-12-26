@@ -59,6 +59,8 @@ function beside(
   if (y < bounds.top + bounds.height / 2) across.reverse();
   const spots: [number, number][] = [];
   if (allowRoof) {
+    // 能让出整座城楼时，把增减量放在上方，拥挤时照常按本格择空。
+    spots.push([center, city.top - height - GAP]);
     spots.push([center, city.top - height / 2], [center, (city.top + roof) / 2], [center, roof]);
     // 棋子压住正中时，先试棋子与上一排城匾之间的空隙，再试本城屋面两侧。
     for (const box of obstacles) {
@@ -66,6 +68,7 @@ function beside(
       for (const top of [box.top - height - GAP, box.top + box.height + GAP])
         if (top >= city.top - height - GAP && top <= roof) spots.push([center, top]);
     }
+    spots.sort((a, b) => a[1] - b[1]);
     for (const left of [city.left, city.left + city.width - width])
       spots.push([left, city.top], [left, roof]);
   }

@@ -71,6 +71,7 @@
 .fx-svg-seal,
 .duel-seal,
 .pick-seal-gold,
+.public-card-table [data-root]::after,
 .fx-seal-measure {
   /* 共享落章弧参数单源:棋盘局部包络只在字形挂载测量拍读取最大尺度。 */
   --fx-seal-start-scale: 2.2;
@@ -197,6 +198,8 @@
 /* 原牌用墨底托出亮金，端点让开国号。未决只保留空心范围与断线，最后一环结算才恢复实线。 */
 .fx-jline {
   pointer-events: none;
+  /* 整盘避让路径由多条线共用。只让 WebView 栅格化本线的笔画、圆帽和箭羽包络。 */
+  overflow: hidden;
 }
 .fx-jline line,
 .fx-svg-jline-feather {

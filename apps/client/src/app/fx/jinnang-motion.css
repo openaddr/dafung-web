@@ -1,0 +1,315 @@
+/* 生效时才挂载。子动作和器物的起落共用同一拍，末帧全隐，结果仍由原读数承接。 */
+:where(html:not([data-reduced-motion])) {
+  .fx-jade-flight,
+  .fx-card-motion,
+  .fx-card-motion [class] {
+    animation-duration: var(--card-beat);
+    animation-delay: var(--card-delay);
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
+  .fx-card-motion {
+    animation-name: card-arrive;
+  }
+  .fx-spy-eye {
+    animation-name: spy-open;
+  }
+  .fx-spy-pupil {
+    animation-name: spy-search;
+  }
+  .fx-grain-top {
+    animation-name: grain-torn;
+  }
+  .fx-grain-base {
+    animation-name: grain-fall;
+  }
+  .fx-grain-scatter {
+    animation-name: grain-scatter;
+  }
+  .fx-grain-cut {
+    animation-name: grain-cut;
+  }
+  .fx-jade-flight {
+    animation-name: jade-return;
+    animation-timing-function: var(--ease-sine);
+  }
+  .fx-block-blade {
+    animation-name: blade-block;
+  }
+  .fx-card-glint {
+    animation-name: card-glint;
+  }
+  .fx-skill-choice {
+    animation-name: skill-fan;
+  }
+  .fx-extra-turn {
+    animation-name: seal-return;
+  }
+  .fx-speed-order {
+    animation-name: order-dash;
+  }
+  .fx-hone {
+    animation-name: hone-blade;
+  }
+  .fx-fortify {
+    animation-name: shield-rise;
+  }
+  .fx-repair-hammer {
+    animation-name: hammer-down;
+  }
+  .fx-aid-flag {
+    animation-name: aid-plant;
+  }
+  .fx-doused {
+    animation-name: flame-douse;
+  }
+  .fx-quench {
+    animation-name: water-sweep;
+  }
+}
+
+@keyframes card-arrive {
+  from {
+    opacity: 0;
+    scale: 0.52;
+  }
+  18% {
+    opacity: 1;
+    scale: 1;
+  }
+  72% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -23px;
+    scale: 0.88;
+  }
+}
+
+@keyframes spy-open {
+  from,
+  to {
+    scale: 1 0.05;
+  }
+  26%,
+  72% {
+    scale: 1;
+  }
+}
+
+@keyframes spy-search {
+  24% {
+    translate: -26px 0;
+  }
+  60% {
+    translate: 26px 0;
+  }
+  76% {
+    translate: 0 0;
+  }
+}
+
+@keyframes grain-torn {
+  36% {
+    translate: 0 0;
+  }
+  to {
+    translate: -26px -35px;
+    rotate: -18deg;
+  }
+}
+
+@keyframes grain-fall {
+  36% {
+    translate: 0 0;
+  }
+  to {
+    translate: 20px 39px;
+    rotate: 14deg;
+  }
+}
+
+@keyframes grain-scatter {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  49% {
+    opacity: 1;
+  }
+  to {
+    scale: 1.45;
+    translate: 0 64px;
+  }
+}
+
+@keyframes grain-cut {
+  0%,
+  24% {
+    scale: 0;
+    translate: 73px -36px;
+  }
+  42% {
+    scale: 1;
+    translate: 0 0;
+    opacity: 1;
+  }
+  70%,
+  to {
+    translate: -34px 17px;
+    opacity: 0;
+  }
+}
+
+@keyframes jade-return {
+  0%,
+  20% {
+    translate: 0 0;
+  }
+  90%,
+  to {
+    translate: var(--return-to);
+  }
+}
+
+@keyframes blade-block {
+  from {
+    rotate: -42deg;
+    translate: 68px -22px;
+  }
+  36% {
+    rotate: 47deg;
+    translate: 0 0;
+  }
+  50%,
+  to {
+    rotate: 39deg;
+  }
+}
+
+@keyframes card-glint {
+  0%,
+  34%,
+  84%,
+  to {
+    scale: 0;
+  }
+  46% {
+    scale: 1.15;
+  }
+}
+
+@keyframes skill-fan {
+  from {
+    translate: 0 0;
+  }
+  42%,
+  to {
+    translate: 42px 0;
+    rotate: 13deg;
+  }
+}
+
+@keyframes seal-return {
+  from {
+    rotate: -235deg;
+  }
+  68%,
+  to {
+    rotate: 0deg;
+  }
+}
+
+@keyframes order-dash {
+  from {
+    translate: -65px 0;
+  }
+  30% {
+    translate: -2px 0;
+  }
+  68% {
+    translate: 12px 0;
+  }
+  to {
+    translate: 65px 0;
+  }
+}
+
+@keyframes hone-blade {
+  34% {
+    translate: 0 -10px;
+  }
+  80% {
+    translate: 0 -102px;
+  }
+}
+
+@keyframes shield-rise {
+  from {
+    translate: 0 31px;
+    scale: 0.1 0.85;
+  }
+  35% {
+    translate: 0 -6px;
+    scale: 1.06;
+  }
+  50% {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes hammer-down {
+  0%,
+  14% {
+    rotate: -14deg;
+  }
+  43% {
+    rotate: -87deg;
+  }
+  63%,
+  to {
+    rotate: -56deg;
+  }
+}
+
+@keyframes aid-plant {
+  from {
+    translate: 0 -42px;
+  }
+  31% {
+    translate: 0 9px;
+  }
+  45%,
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes flame-douse {
+  30% {
+    scale: 1;
+  }
+  56%,
+  to {
+    scale: 0;
+    translate: 0 24px;
+  }
+}
+
+@keyframes water-sweep {
+  from {
+    scale: 0.2;
+    translate: -88px 27px;
+  }
+  51% {
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    scale: 0.57;
+    translate: 64px -26px;
+  }
+}

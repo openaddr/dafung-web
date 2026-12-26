@@ -8,6 +8,7 @@ import type { BoardLayout } from "@app/components/board/board-viewport";
 import type { StrikeFrame } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
+import { FireFront, RoofFlames } from "./FireSweep";
 import { CITY_STRIKE } from "./timings";
 
 const EDGE = 18;
@@ -50,9 +51,14 @@ export function FireWall({
   spreadMs: number;
 }) {
   const { centers, projection } = layout;
+  const reduced = usePrefersReducedMotion();
   if (!projection) return null;
   const readout = plaqueBottom(projection.plaque.scale) * TILE_SCALE + EDGE / 2;
   const step = spreadMs / (tiles.length - 1);
+  // 同批各城同时扣值。火头按驿道顺序经过，退盾、扣防、交割时保持同一簇火。
+  const sweep = hits.length > 0 && !reduced;
+  const travel = CITY_STRIKE.fireSweepMs * 0.45;
+  const leg = travel / (tiles.length - 1);
   return tiles.map((tile, i) => {
     const { state } = cities[tile];
     const position = centers[tile];
@@ -113,8 +119,11 @@ export function FireWall({
             </g>
           </FxViewport>
         )}
-        {impact && (hit.stage === "shield" || hit.stage === "defense") && (
-          <FireEmbers {...position} />
+        {sweep && road && road[0].inset + road[1].inset < 1 && (
+          <FireFront from={road[0]} to={road[1]} delay={(i - 1) * leg} duration={leg} />
+        )}
+        {sweep && hit?.loss && (hit.loss.shieldLoss > 0 || hit.loss.defenseLoss > 0) && (
+          <RoofFlames at={position} delay={leg * i} duration={CITY_STRIKE.fireSweepMs - travel} />
         )}
       </Fragment>
     );

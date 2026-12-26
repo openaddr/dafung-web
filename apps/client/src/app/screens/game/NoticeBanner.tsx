@@ -355,6 +355,7 @@ function PublicCardsNotice({
     ...position?.style,
     "--stack-width": layout.width,
     "--stack-pitch": layout.pitch,
+    "--verdict-ms": FX.sealSlamMs,
     "--stamp-space": layout.stamp,
   };
   const label = cards

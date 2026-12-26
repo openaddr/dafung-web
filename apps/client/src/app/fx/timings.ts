@@ -105,6 +105,10 @@ export const CITY_STRIKE = {
   get embersMs() {
     return scStage(160);
   },
+  /** 沿驿道过火与各城余焰同拍展开，不占用下一步操作。 */
+  get fireSweepMs() {
+    return scStage(Motion.dur.reveal);
+  },
   improve: (cardId: string | null) =>
     scStage(cardId === "增援" ? Motion.dur.fast : Motion.dur.slow),
   get feedbackMs() {
@@ -132,6 +136,9 @@ export const CITY_STRIKE = {
 /** 座位目标的原牌入叠到落线，总时长与沙盘指向动画一致。 */
 export const cardImpactMs = (nearby: boolean) =>
   CITY_STRIKE.source(nearby) + CITY_STRIKE.card(nearby) + CITY_STRIKE.line(nearby);
+
+/** 锦囊生效时的器物动作，跟随演出倍率，不另设读牌等待。 */
+export const cardMotionMs = () => scStage(Motion.dur.slow);
 
 /** 公开牌面的席位飞入、读牌停留和退场，共用演出时钟。 */
 export const PUBLIC_CARDS = {

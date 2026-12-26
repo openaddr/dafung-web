@@ -524,6 +524,12 @@
   content: "空";
 }
 
+:where(html:not([data-reduced-motion]))
+  .public-card-table:is([data-stage="voided"], [data-stage="failed"]):not([data-aligned])
+  [data-root]::after {
+  animation: fx-seal-slam calc(var(--verdict-ms) * 1ms) var(--ease-out) both;
+}
+
 .strike-receipt {
   padding: 3px 6px;
   border-inline-start: 2px solid var(--color-danger);

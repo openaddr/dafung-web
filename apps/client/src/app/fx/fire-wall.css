@@ -23,3 +23,86 @@
     opacity: 0;
   }
 }
+
+:where(html:not([data-reduced-motion])) {
+  .fx-fire-front {
+    animation: fx-fire-run linear both;
+  }
+  .fx-roof-flames {
+    animation: fx-fire-rise var(--fire-life) var(--fire-delay) linear both;
+  }
+  .fx-fire-heart {
+    animation: fx-fire-curl var(--fire-life) var(--fire-delay) linear both;
+  }
+  .fx-fire-sparks {
+    animation: fx-fire-sparks var(--fire-life) var(--fire-delay) var(--ease-out) both;
+  }
+}
+
+@keyframes fx-fire-run {
+  from {
+    translate: 0 0;
+    opacity: 0;
+    scale: 0 0.5;
+  }
+  28%,
+  76% {
+    opacity: 1;
+  }
+  56% {
+    scale: 0.56 1;
+  }
+  to {
+    translate: var(--fire-run) 0;
+    opacity: 0;
+    scale: 0.65 0.7;
+  }
+}
+
+@keyframes fx-fire-rise {
+  from {
+    transform: scale(0.3, 0.08);
+    opacity: 0;
+  }
+  18% {
+    transform: skewX(-9deg) scale(0.95, 0.8);
+    opacity: 1;
+  }
+  38% {
+    transform: skewX(7deg) scale(1, 1.04);
+  }
+  60% {
+    transform: skewX(-5deg) scale(0.9, 0.8);
+    opacity: 0.96;
+  }
+  to {
+    transform: translateY(-58px) scale(0.65, 0.42);
+    opacity: 0;
+  }
+}
+
+@keyframes fx-fire-curl {
+  from,
+  65% {
+    transform: skewX(14deg) scaleY(1.24);
+  }
+  34%,
+  to {
+    transform: skewX(-10deg) scaleY(0.85);
+  }
+}
+
+@keyframes fx-fire-sparks {
+  from {
+    translate: 0 42px;
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
+  }
+  to {
+    translate: 0 -82px;
+    scale: 1.18 1;
+    opacity: 0;
+  }
+}

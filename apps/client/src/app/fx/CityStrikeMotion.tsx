@@ -4,23 +4,22 @@ import { anchorPosition, type CityCenters } from "@app/components/board/board-vi
 import type { CityStrike } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
+import { BatteringRam } from "./BatteringRam";
 import { CITY_STRIKE } from "./timings";
 
 // 只画最后一段。起势和城门受力共用宣布时的方向，同城出手也保留真实棋子偏移。
 function gateOf(strike: CityStrike, centers: CityCenters) {
   const from = anchorPosition(centers, strike.from);
   const to = centers[strike.tileIndex];
-  const gate = { x: to.x, y: to.y - 22 };
+  const gate = { x: to.x, y: to.y - 60 };
   const dx = gate.x - from.x;
   const dy = gate.y - from.y;
   const distance = Math.hypot(dx, dy);
   return { gate, dx: dx / distance, dy: dy / distance, distance };
 }
 
-const SHOT_RADIUS = 24;
+const SHOT_RADIUS = 39;
 const STROKE = 7;
-const RAM_LENGTH = 116;
-const RAM_HALF = 23;
 
 /** 只在已生效的实线拍入场。飞石沿短抛物线落下，冲车沿出手方向径直撞向城门。 */
 export function CityStrikeApproach({
@@ -32,54 +31,18 @@ export function CityStrikeApproach({
 }) {
   const reduced = usePrefersReducedMotion();
   if (reduced || (strike.cardId !== "投石" && strike.cardId !== "冲车")) return null;
-  const { gate, dx, dy, distance } = gateOf(strike, centers);
+  const approach = gateOf(strike, centers);
+  if (strike.cardId === "冲车")
+    return <BatteringRam {...approach} nearby={strike.nearby} impact={false} />;
+  const { gate, dx, dy, distance } = approach;
   const duration = `${CITY_STRIKE.line(strike.nearby)}ms`;
   const at = (back: number, side = 0) => ({
     x: gate.x - back * dx - side * dy,
     y: gate.y - back * dy + side * dx,
   });
-  if (strike.cardId === "冲车") {
-    const run = Math.min(distance * 0.6, 138);
-    const corners = [0, run + RAM_LENGTH].flatMap((back) => [
-      at(back, -RAM_HALF),
-      at(back, RAM_HALF),
-    ]);
-    return (
-      <FxViewport box={pathEffectBox(corners, STROKE / 2)}>
-        <g
-          transform={`translate(${gate.x} ${gate.y}) rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`}
-        >
-          <g
-            className="fx-city-ram"
-            style={{ "--run": `${-run}px`, animationDuration: duration } as CSSProperties}
-          >
-            <rect
-              x={-RAM_LENGTH}
-              y={-16}
-              width={RAM_LENGTH - 14}
-              height={32}
-              rx={7}
-              fill="var(--color-match-wood-rim)"
-              stroke="var(--color-bg-deep)"
-              strokeWidth={STROKE}
-            />
-            <path d="M-106 -6H-28" stroke="var(--color-gold-bright)" strokeWidth={6} />
-            <path d="M-91 -17V17M-53 -17V17" stroke="var(--color-bg-deep)" strokeWidth={11} />
-            <path
-              d={`M0 0L-14 -${RAM_HALF}H-34V${RAM_HALF}H-14Z`}
-              strokeLinejoin="round"
-              fill="var(--color-gold-bright)"
-              stroke="var(--color-bg-deep)"
-              strokeWidth={STROKE}
-            />
-          </g>
-        </g>
-      </FxViewport>
-    );
-  }
   const run = Math.min(distance * 0.8, 224);
   const bend = dy * 56;
-  const lift = 96;
+  const lift = 115;
   const arc = [0, 0.25, 0.5, 0.75, 1].map((t) => {
     const { x, y } = at(run * (1 - t));
     const height = 4 * t * (1 - t);
@@ -106,14 +69,17 @@ export function CityStrikeApproach({
       />
       <g transform={`translate(${gate.x} ${gate.y})`}>
         <g className="fx-city-stone-shot" style={style}>
-          <circle
-            r={SHOT_RADIUS}
-            fill="var(--color-paper-dim)"
-            stroke="var(--color-bg-deep)"
-            strokeWidth={STROKE}
-          />
-          <path d="M-17 3L-8 -15L7 -17L-2 -7Z" fill="var(--color-paper)" />
-          <path d="M-7 16L12 5L17 -5L15 10L6 17Z" fill="var(--color-panel)" />
+          <g className="fx-tumbling-stone" style={{ animationDuration: duration }}>
+            <path
+              d="M-36 6L-25 -27L5 -37L34 -16L32 15L9 36L-24 28Z"
+              fill="var(--color-match-wood-rim)"
+              stroke="var(--color-bg-deep)"
+              strokeWidth={STROKE}
+              strokeLinejoin="round"
+            />
+            <path d="M-31 2L-22 -24L5 -32L24 -18L-5 -10L-13 9Z" fill="var(--color-paper-dim)" />
+            <path d="M-19 24L9 6L26 -14L28 12L8 30Z" fill="var(--color-panel)" />
+          </g>
         </g>
       </g>
     </FxViewport>
@@ -123,7 +89,8 @@ export function CityStrikeApproach({
 /** 退盾和扣防之间保持同一件，整次命中只落一次。 */
 export function CityImpact({ strike, centers }: { strike: CityStrike; centers: CityCenters }) {
   if (strike.cardId !== "投石" && strike.cardId !== "冲车") return null;
-  const { gate, dx, dy } = gateOf(strike, centers);
+  const approach = gateOf(strike, centers);
+  const { gate, dx, dy } = approach;
   const duration = `${CITY_STRIKE.breachMs}ms`;
   if (strike.cardId === "冲车") {
     const shift = 25;
@@ -137,24 +104,28 @@ export function CityImpact({ strike, centers }: { strike: CityStrike; centers: C
     ];
     const displaced = gateBox.map(({ x, y }) => ({ x: x + dx * shift, y: y + dy * shift }));
     return (
-      <FxViewport box={pathEffectBox([...gateBox, ...displaced], STROKE)}>
-        <g transform={`translate(${gate.x} ${gate.y})`}>
-          <g className="fx-city-gate" style={style}>
-            <path
-              d="M-44 28V-17Q-44 -57 0 -57T44 -17V28Z"
-              strokeLinejoin="round"
-              fill="var(--color-match-wood-surface)"
-              stroke="var(--color-danger)"
-              strokeWidth={STROKE * 2}
-            />
-            <path
-              d="M0 -52V27M-35 -13H35M-35 10H35"
-              stroke="var(--color-gold-bright)"
-              strokeWidth={STROKE}
-            />
+      <>
+        <FxViewport box={pathEffectBox([...gateBox, ...displaced], STROKE)}>
+          <g transform={`translate(${gate.x} ${gate.y})`}>
+            <g className="fx-city-gate" style={style}>
+              <path
+                d="M-44 28V-17Q-44 -57 0 -57T44 -17V28Z"
+                strokeLinejoin="round"
+                fill="var(--color-match-wood-surface)"
+                stroke="var(--color-danger)"
+                strokeWidth={STROKE * 2}
+              />
+              <path
+                d="M0 -52V27M-35 -13H35M-35 10H35"
+                stroke="var(--color-gold-bright)"
+                strokeWidth={STROKE}
+              />
+            </g>
           </g>
-        </g>
-      </FxViewport>
+        </FxViewport>
+        <BatteringRam {...approach} nearby={strike.nearby} impact />
+        <ImpactFlash {...gate} duration={duration} />
+      </>
     );
   }
   const shards = [
@@ -164,20 +135,45 @@ export function CityImpact({ strike, centers }: { strike: CityStrike; centers: C
   ];
   const ends = shards.map(({ x, y }) => ({ x: gate.x + x, y: gate.y + y }));
   return (
-    <FxViewport box={pathEffectBox([gate, ...ends], 14 + STROKE / 2)}>
-      <g transform={`translate(${gate.x} ${gate.y})`}>
-        {shards.map(({ x, y }) => (
+    <>
+      <ImpactFlash {...gate} duration={duration} />
+      <FxViewport box={pathEffectBox([gate, ...ends], 14 + STROKE / 2)}>
+        <g transform={`translate(${gate.x} ${gate.y})`}>
+          {shards.map(({ x, y }) => (
+            <path
+              key={x}
+              className="fx-city-shard"
+              d="M-14 7L-6 -13L14 -4L9 11Z"
+              style={{ "--cast": `${x}px ${y}px`, animationDuration: duration } as CSSProperties}
+              fill="var(--color-paper-dim)"
+              stroke="var(--color-bg-deep)"
+              strokeWidth={STROKE}
+              strokeLinejoin="round"
+            />
+          ))}
+        </g>
+      </FxViewport>
+    </>
+  );
+}
+
+function ImpactFlash({ x, y, duration }: { x: number; y: number; duration: string }) {
+  return (
+    <FxViewport box={pathEffectBox([{ x, y }], 132)}>
+      <g transform={`translate(${x} ${y})`}>
+        <g className="fx-impact-flash" style={{ animationDuration: duration }}>
           <path
-            key={x}
-            className="fx-city-shard"
-            d="M-14 7L-6 -13L14 -4L9 11Z"
-            style={{ "--cast": `${x}px ${y}px`, animationDuration: duration } as CSSProperties}
-            fill="var(--color-paper-dim)"
-            stroke="var(--color-bg-deep)"
-            strokeWidth={STROKE}
+            d="M-106 -37L-33 -31L-59 -109L-5 -46L27 -91L23 -29L98 -62L48 -7L116 24L32 19L53 58L0 32L-47 64L-35 13L-108 20L-54 -7Z"
+            fill="var(--color-gold-bright)"
+            stroke="var(--color-danger)"
+            strokeWidth={7}
             strokeLinejoin="round"
           />
-        ))}
+          <path
+            d="M-64 -20L-12 -14L-30 -59L12 -16L49 -31L26 0L67 13L9 11L-2 26L-13 7L-51 8L-25 -2Z"
+            fill="var(--color-paper)"
+          />
+        </g>
       </g>
     </FxViewport>
   );
