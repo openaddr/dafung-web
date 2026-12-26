@@ -7,7 +7,8 @@ export function handRackRows(count: number, width: number, cardWidth: number) {
   if (count === 1) return [{ first: 0, count, pitch: 0 }];
 
   const exposed = (width - cardWidth) / (count - 1);
-  if (exposed >= 40 && exposed >= cardWidth * 0.6) {
+  // 单排至多压住四分之一张牌。牌名随整张牌叠放，不参与分排。
+  if (exposed >= 40 && exposed >= cardWidth * 0.75) {
     return [{ first: 0, count, pitch: Math.min(exposed, cardWidth + 5) }];
   }
 

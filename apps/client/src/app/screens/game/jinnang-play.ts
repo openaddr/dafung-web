@@ -49,7 +49,7 @@ export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, r
   const points = shield === undefined ? 0 : shield.points;
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, round);
-    return `预计盾 ${points}→${after.points} · 防 ${defense} 不变\n第${after.expiresRound}轮${owner.guohao}席到期`;
+    return `护盾 ${points}→${after.points} · 防御 ${defense} 不变\n第${after.expiresRound}轮${owner.guohao}席到期`;
   }
   const after = defenseAfterRecovery(owner, effect.amount);
   return `预计实补 ${after - defense} · 防 ${defense}→${after}/${owner.fullDefense}\n盾 ${points} 不变`;

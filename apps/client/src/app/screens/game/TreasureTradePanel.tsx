@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，操作区沿用对局最小化与按钮。
-import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { TargetActionButton } from "./TargetActionButton";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -20,7 +20,7 @@ import {
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
@@ -343,16 +343,13 @@ function TradeLocation({
   visitor: TradeVisitor;
   current: string;
 }) {
-  const sealColors = {
-    "--trade-seat": rgba(playerColor(visitor.colorIndex)),
-    "--trade-seat-text": rgba(playerSealText(visitor.colorIndex)),
-  } as CSSProperties;
+  const { fill, ink } = playerSealPaint(visitor.colorIndex);
   return (
     <div className="treasure-trade-context">
       <span className="treasure-trade-location">
         <span
           className="treasure-trade-seal"
-          style={sealColors}
+          style={{ backgroundColor: rgba(fill), color: rgba(ink) }}
           aria-label={`访客 ${visitor.guohao}`}
         >
           {visitor.guohao}

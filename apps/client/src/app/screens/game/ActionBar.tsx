@@ -93,24 +93,18 @@ export function JinnangTargetReading({
     <div className="match-target-card">
       <MatchJinnangCardFace
         cardId={cardId}
-        size="detail"
         data-testid={TESTIDS.jinnangTargetCard}
         data-hand-index={handIndex}
         role="group"
         aria-label={cardId}
       />
-      <div className="match-target-card-copy">
-        <div role="status" className="match-target-summary">
-          {detail !== undefined && <span>{detail}</span>}
-          {scope && (
-            <>
-              <span>{scope.summary}</span>
-              <ScopeObjects scope={scope} />
-            </>
-          )}
-        </div>
-        <JinnangReading cardId={cardId} />
+      <div role="status" className="match-target-summary">
+        {detail !== undefined && <span className="match-target-detail">{detail}</span>}
+        {scope?.summary !== undefined &&
+          scope.summary.split("\n").map((fact) => <span key={fact}>{fact}</span>)}
+        {scope && <ScopeObjects scope={scope} />}
       </div>
+      <JinnangReading cardId={cardId} />
     </div>
   );
 }

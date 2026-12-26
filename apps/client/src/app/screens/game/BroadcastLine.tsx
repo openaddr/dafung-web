@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
 
 export interface BroadcastLineSummary {
@@ -18,13 +18,14 @@ export function BroadcastLineCopy({
   figureColor,
   expandable,
 }: BroadcastLineSummary & { expandable?: boolean }) {
-  const colors =
-    seat !== undefined && seat !== "轮"
-      ? ({
-          "--broadcast-seat": rgba(playerColor(seat.colorIndex)),
-          "--broadcast-seat-text": rgba(playerSealText(seat.colorIndex)),
-        } as CSSProperties)
-      : undefined;
+  let colors: CSSProperties | undefined;
+  if (seat !== undefined && seat !== "轮") {
+    const { fill, ink } = playerSealPaint(seat.colorIndex);
+    colors = {
+      "--broadcast-seat": rgba(fill),
+      "--broadcast-seat-text": rgba(ink),
+    } as CSSProperties;
+  }
   return (
     <>
       <span className="broadcast-seat" style={colors}>
