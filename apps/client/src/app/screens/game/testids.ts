@@ -126,7 +126,7 @@ export const TESTIDS = {
   /** 目标段「取消」或「作罢」。 */
   actionbarCancel: "actionbar-cancel",
   actionbarReturn: "actionbar-return",
-  /** 席位格定位，再点进入该席详情。 */
+  /** 轻点切换定位，长按查阅该席。 */
   seatLocate: (seat: number) => `seat-locate-${seat}` as const,
   /** 定位期间题头国号印取消定位。 */
   seatLocateCancel: "seat-locate-cancel",
@@ -210,6 +210,7 @@ export const TESTIDS = {
   // ── 玩家详情总览 ──
   /** 玩家详情查阅窗。 */
   warlordsOverview: "warlords-overview",
+  warlordTab: (category: "skill" | "city" | "treasure") => `warlord-tab-${category}` as const,
   /** 总览行，按座次一席一行。 */
   warlordsRow: (seat: number) => `warlords-row-${seat}` as const,
   /** 行内现金与锦囊张数，仅含数值文本。 */

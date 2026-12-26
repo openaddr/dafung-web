@@ -12,6 +12,8 @@ import { pendingStrikeCash, strikeCashDelta, visibleCityCount } from "@app/fx/ci
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useSeatCash } from "@app/fx/seat-cash";
 import { usePendingMarchDraws } from "@app/fx/useMarch";
+import { useButtonTouch } from "@app/hooks/use-button-touch";
+import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
@@ -44,6 +46,7 @@ interface SeatCellProps {
   hosted: boolean;
   located: boolean;
   reactionTarget: boolean;
+  pressScope: string;
   target?: SeatTargetSlot;
   onLocateSeat?: (seat: number) => void;
   onInspectSeat?: (seat: number) => void;
@@ -68,6 +71,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.hosted === b.hosted &&
     a.located === b.located &&
     a.reactionTarget === b.reactionTarget &&
+    a.pressScope === b.pressScope &&
     a.onLocateSeat === b.onLocateSeat &&
     a.onInspectSeat === b.onInspectSeat &&
     a.target?.available === b.target?.available &&
@@ -90,6 +94,7 @@ const SeatCell = memo(function SeatCell({
   hosted,
   located,
   reactionTarget,
+  pressScope,
   target,
   onLocateSeat,
   onInspectSeat,
@@ -105,7 +110,12 @@ const SeatCell = memo(function SeatCell({
   ]
     .filter(Boolean)
     .join(" · ");
-  const reactionDescription = reactionTarget ? "本次锦囊的公开目标，待结算" : undefined;
+  const description = [
+    reactionTarget && "本次锦囊的公开目标，待结算",
+    onInspectSeat && (!p.isBankrupt || target) && "长按查看玩家详情",
+  ]
+    .filter(Boolean)
+    .join("。");
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
   const moving = useFxStore(
@@ -169,9 +179,14 @@ const SeatCell = memo(function SeatCell({
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
   const seal = playerSealPaint(p.colorIndex);
-  // 出局席已无棋可定位。限时应答展开期间照常暂停查人。
-  const inspect = p.isBankrupt || (located && onInspectSeat !== undefined);
-  const onPress = inspect ? onInspectSeat : onLocateSeat;
+  // 长按只查阅，不改变定位或出牌目标。出局席已无棋可定位，保留轻点查阅。
+  const onPress = p.isBankrupt ? onInspectSeat : onLocateSeat;
+  const touch = useButtonTouch(
+    pressScope,
+    onInspectSeat && {
+      inspect: () => onInspectSeat(seat),
+    },
+  );
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
@@ -321,20 +336,22 @@ const SeatCell = memo(function SeatCell({
       )}
       {onLocateSeat && (
         <Button
+          {...touch}
           type="button"
           data-testid={TESTIDS.seatLocate(seat)}
           className="seat-target"
           aria-current={active || undefined}
           disabled={onPress === undefined}
           aria-pressed={p.isBankrupt ? undefined : located}
-          aria-label={`${inspect ? "查看玩家详情" : located ? "取消定位" : "沙盘定位"} · ${seatLabel}，${assets}`}
-          aria-haspopup={inspect ? "dialog" : undefined}
-          aria-description={reactionDescription}
+          aria-label={`${p.isBankrupt ? "查看玩家详情" : located ? "取消定位" : "沙盘定位"} · ${seatLabel}，${assets}`}
+          aria-haspopup={p.isBankrupt ? "dialog" : undefined}
+          aria-description={description || undefined}
           onClick={onPress && (() => onPress(seat))}
         />
       )}
       {target && (
         <Button
+          {...touch}
           type="button"
           data-testid={TESTIDS.seatTarget(seat)}
           className="seat-target"
@@ -345,7 +362,7 @@ const SeatCell = memo(function SeatCell({
               ? `${target.selected ? "取消指定" : "指定"} ${seatLabel} 为目标，${assets}`
               : `查看 ${seatLabel} · ${target.reason}，${assets}`
           }
-          aria-description={reactionDescription}
+          aria-description={description || undefined}
           onClick={() => {
             if (target.available) target.onPick(seat);
             else target.onUnavailable(seat, target.reason!);
@@ -358,6 +375,7 @@ const SeatCell = memo(function SeatCell({
 
 /** 全员按座序显示。selfSeat 标识本席，与当前行动席和决策归属分开。 */
 interface SeatRailProps {
+  pressScope: string;
   round: number | null;
   onRoundInHeadingChange: (inHeading: boolean) => void;
   warlords: readonly WarlordDetails[];
@@ -377,6 +395,7 @@ interface SeatRailProps {
 }
 
 export function SeatRail({
+  pressScope,
   round,
   onRoundInHeadingChange,
   warlords,
@@ -483,13 +502,18 @@ export function SeatRail({
         ref={rail}
         onScroll={(event) => updateSeatGauge(event.currentTarget)}
         data-testid={TESTIDS.seatRail}
+        data-inspectable={onInspectSeat !== undefined || undefined}
         aria-label="玩家席位"
         className="seat-rail"
-        style={{ ["--seat-count" as string]: count }}
+        style={{
+          ["--seat-count" as string]: count,
+          ["--seat-hold" as string]: `${LONG_PRESS_MS}ms`,
+        }}
       >
         {warlords.map((p, seat) => (
           <SeatCell
             key={p.id}
+            pressScope={pressScope}
             p={p}
             seat={seat}
             receiptEdge={edges[seat]}

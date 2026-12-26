@@ -1098,7 +1098,65 @@ it("从最小化抉择快查城池，一次返回保存的清算选择与滚动�
   }
 });
 
-it("左翼再点直达单席，返回逐层收起详情与定位，总览切席和分类后恢复正文位置", async () => {
+function seatPointer(button: Element, type: string, clientY = 0) {
+  act(() => {
+    button.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        clientY,
+        detail: type === "click" ? 1 : 0,
+      }),
+    );
+  });
+}
+
+it("席位轻点切换定位，滑动不查人，长按半秒直达单席且跨席重开记住上次分类", async () => {
+  using back = androidBack();
+  clock = installControlledClock();
+  const { el, snap } = startGame((e) => armPhase(e, { activeIndex: 0, turnPhase: "Roll" }));
+  const seat = (index: number) => q(el, TESTIDS.seatLocate(index))!;
+  const overview = () => q(document, TESTIDS.warlordsOverview);
+  using hit = spyOn(document, "elementFromPoint").mockReturnValue(seat(1));
+  for (const located of ["true", "false"]) {
+    seatPointer(seat(1), "pointerdown");
+    seatPointer(seat(1), "pointerup");
+    seatPointer(seat(1), "click");
+    expect(seat(1).getAttribute("aria-pressed")).toBe(located);
+    expect(overview()).toBeNull();
+  }
+  seatPointer(seat(1), "pointerdown");
+  seatPointer(seat(1), "pointermove", 30);
+  await clock.advance(600);
+  seatPointer(seat(1), "pointerup", 30);
+  expect(overview()).toBeNull();
+  expect(seat(1).getAttribute("aria-pressed")).toBe("false");
+
+  seatPointer(seat(1), "pointerdown");
+  await clock.advance(499);
+  expect(overview()).toBeNull();
+  await clock.advance(1);
+  expect(q(document, TESTIDS.seatSkills)).not.toBeNull();
+  seatPointer(seat(1), "pointerup");
+  seatPointer(seat(1), "click");
+  expect(seat(1).getAttribute("aria-pressed")).toBe("false");
+  expect(overview()!.querySelector('[aria-pressed="true"]')?.getAttribute("aria-label")).toBe(
+    `查看${snap().players[1].guohao}的详情`,
+  );
+  click(q(overview()!, TESTIDS.warlordTab("treasure"))!);
+  back.press();
+  await clock.advance(0);
+  expect(overview()).toBeNull();
+  hit.mockReturnValue(seat(0));
+  seatPointer(seat(0), "pointerdown");
+  await clock.advance(500);
+  seatPointer(seat(0), "pointerup");
+  expect(q(document, TESTIDS.seatGemModal)).not.toBeNull();
+});
+
+it("长按已定位席直达单席，返回保留定位和分类位置，选人时查阅不改目标", async () => {
   using back = androidBack();
   clock = installControlledClock();
   const { el, snap, engine } = startGame((e) => {
@@ -1131,7 +1189,12 @@ it("左翼再点直达单席，返回逐层收起详情与定位，总览切席�
     el.querySelector(TESTIDS.city(player.capitalIndex))?.hasAttribute("data-city-seat-holding"),
   ).toBe(true);
   (locate as HTMLButtonElement).focus();
-  click(locate);
+  using hit = spyOn(document, "elementFromPoint").mockReturnValue(locate);
+  seatPointer(locate, "pointerdown");
+  await clock.advance(500);
+  seatPointer(locate, "pointerup");
+  expect(q(document, TESTIDS.seatSkills)).not.toBeNull();
+  click(q(document, TESTIDS.warlordTab("city"))!);
   expect(q(document, TESTIDS.cityLedgerRow(player.properties[0].propertyId))).not.toBeNull();
   back.press();
   await clock.advance(0);
@@ -1152,12 +1215,10 @@ it("左翼再点直达单席，返回逐层收起详情与定位，总览切席�
   viewport.scrollTop = 72;
   const nation = (seat: number) =>
     parent.querySelector(`[aria-label="查看${snap().players[seat].guohao}的详情"]`)!;
-  const tab = (name: string) =>
-    [...parent.querySelectorAll('[role="tab"]')].find((button) => button.textContent === name)!;
   click(nation(2));
   expect(q(parent, TESTIDS.cityLedger)).not.toBeNull();
   viewport.scrollTop = 44;
-  click(tab("技能"));
+  click(q(parent, TESTIDS.warlordTab("skill"))!);
   const seatSkills = q(parent, TESTIDS.seatSkills)!;
   const fire = q(seatSkills, TESTIDS.skillCard("huogong"))!;
   viewport.scrollTop = 36;
@@ -1175,7 +1236,7 @@ it("左翼再点直达单席，返回逐层收起详情与定位，总览切席�
   expect(q(parent, TESTIDS.skillCard("zhijin"))!.getAttribute("aria-label")).not.toContain("标记");
   click(nation(2));
   expect(viewport.scrollTop).toBe(36);
-  click(tab("城池"));
+  click(q(parent, TESTIDS.warlordTab("city"))!);
   expect(viewport.scrollTop).toBe(44);
 
   const city = snap().players[2].properties[0].propertyId;
@@ -1197,6 +1258,15 @@ it("左翼再点直达单席，返回逐层收起详情与定位，总览切席�
   const target = q(el, TESTIDS.seatTarget(1))!;
   click(target);
   expect(target.getAttribute("aria-pressed")).toBe("true");
+  hit.mockReturnValue(target);
+  seatPointer(target, "pointerdown");
+  await clock.advance(500);
+  seatPointer(target, "pointerup");
+  seatPointer(target, "click");
+  expect(q(document, TESTIDS.cityLedger)).not.toBeNull();
+  back.press();
+  await clock.advance(0);
+  expect(q(el, TESTIDS.seatTarget(1))!.getAttribute("aria-pressed")).toBe("true");
   expect(overview()).toBeNull();
 });
 
@@ -1207,6 +1277,7 @@ it("安卓系统返回从城池退到城池分类、玩家详情总览，最后�
   click(q(el, TESTIDS.topbarOverview)!);
   const overview = () => q(document, TESTIDS.warlordsOverview);
   click(overview()!.querySelector(`[aria-label="查看${snap().players[0].guohao}的详情"]`)!);
+  click(q(overview()!, TESTIDS.warlordTab("city"))!);
   const city = snap().players[0].properties[0].propertyId;
   click(q(overview()!, TESTIDS.cityLedgerRow(city))!);
 
@@ -1588,6 +1659,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     click(q(el, SCROLL_TESTIDS.scrollClose)!);
     click(q(el, TESTIDS.topbarOverview)!);
     click(q(document, TESTIDS.warlordsOverview)!.querySelector('[aria-label="查看蜀的详情"]')!);
+    click(q(document, TESTIDS.warlordTab("city"))!);
     const ledger = q(document, TESTIDS.cityLedgerRow(city.property.id))!;
     expect(ledger.textContent).toContain(`${city.owner!.level} 级`);
     expect(ledger.textContent).toContain(`${city.owner!.currentIncome} 两`);
@@ -2202,6 +2274,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.removeItem("dafung.warlordCategory");
   if (root != null) {
     act(() => root!.unmount());
     root = null;
