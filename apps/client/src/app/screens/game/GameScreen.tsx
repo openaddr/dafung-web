@@ -25,6 +25,7 @@ import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { LiveDuel } from "./DuelReceipts";
 import { pendingCities } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import { useCardDialogMotion } from "@app/fx/JinnangMotion";
 import { formatBroadcastNotice } from "@app/fx/broadcast-notice";
 import { useMatchSeats } from "./match-seats";
 import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
@@ -860,6 +861,13 @@ function GameScreenLive({
     if (reducedMotion) controller.alignStrikes("reduce");
   }, [controller, reducedMotion, pendingStrikes, pendingCards]);
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  const cardDialogMotion = useCardDialogMotion(
+    publicFrame,
+    pendingCards,
+    snapshot.gameId,
+    selfSeat,
+    scrollDecision?.kind === "skillSwap" ? scrollDecision.decisionPoint : null,
+  );
   const verdict = publicFrame?.verdict
     ? formatBroadcastNotice({ gameId: snapshot.gameId, board, players }, publicFrame.verdict)
     : null;
@@ -1253,7 +1261,8 @@ function GameScreenLive({
         scene="match"
         active={!preparing && !connDown && (opening !== null || snapshot.phase === "Playing")}
       />
-      <div className="game-layout" inert={connectionBlocked}>
+      {/* 窗口已经接管操作。露出沙盘的这一拍内，连点不能落到下方的新手牌。 */}
+      <div className="game-layout" inert={connectionBlocked || cardDialogMotion !== null}>
         <SeatRail
           round={roundInHeading ? null : visibleRound}
           onRoundInHeadingChange={setRoundInHeading}
@@ -1712,7 +1721,7 @@ function GameScreenLive({
               turnGroup={groups.find(
                 ({ kind, turn }) => kind === "turn" && turn === snapshot.turnNumber,
               )}
-              scrollDecision={scrollDecision}
+              scrollDecision={cardDialogMotion === "skillSwap" ? null : scrollDecision}
               seatBoard={seatBoard}
               players={players}
               interactive={decisionScrollInteractive}
@@ -1786,7 +1795,9 @@ function GameScreenLive({
             )}
           </SettingsDialog>
         )}
-        {!preparing && !gameOver && <PeekModal selfSeat={selfSeat} />}
+        {!preparing && !gameOver && cardDialogMotion !== "peek" && (
+          <PeekModal selfSeat={selfSeat} />
+        )}
       </div>
       {connectionBlocked && !confirmHome && (
         <MatchConnectionOverlay onReconnect={reconnect} onExit={requestLeave} />
