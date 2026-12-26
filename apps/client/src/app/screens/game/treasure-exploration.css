@@ -168,8 +168,17 @@
   margin: 0;
 }
 
+/* 同一行先显示拼点差额，再揭晓得失。 */
+.treasure-exploration-verdict {
+  display: grid;
+}
+
+.treasure-exploration-verdict > p {
+  grid-area: 1 / 1;
+}
+
 /* 以最终尺寸做亮牌避让，揭晓时不挪动牌面和飞牌起点。 */
-.treasure-exploration-reading > p[aria-hidden="true"] {
+.treasure-exploration-reading p[aria-hidden="true"] {
   visibility: hidden;
 }
 

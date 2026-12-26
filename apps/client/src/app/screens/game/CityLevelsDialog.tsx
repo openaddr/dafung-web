@@ -74,7 +74,7 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
       ? candidate
         ? "候选都城"
         : "无主"
-      : `${owner.guohao}${capital?.seat === owner.seat ? "都城" : "持有"} · ${owner.level} 级`;
+      : `${owner.guohao}${capital?.seat === owner.seat ? "都城" : "持有"}`;
   const values = (field: Exclude<keyof (typeof rows)[number], "level">) =>
     rows.map((row) => (
       <td key={row.level} data-current={owner?.level === row.level || undefined}>
@@ -103,7 +103,12 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
                 城池等级
               </th>
               {rows.map(({ level }) => (
-                <th scope="col" key={level} data-current={owner?.level === level || undefined}>
+                <th
+                  scope="col"
+                  key={level}
+                  aria-current={owner?.level === level ? "true" : undefined}
+                  data-current={owner?.level === level || undefined}
+                >
                   {level} 级
                 </th>
               ))}
@@ -133,14 +138,13 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
           <tbody>
             <tr>
               <th scope="rowgroup">普通城</th>
-              <th scope="row">守城收益</th>
+              <th scope="row">轮末收益</th>
               {values("income")}
             </tr>
           </tbody>
         </table>
       </div>
       <footer className="city-levels-note">
-        <p>回到都城时领取补给，普通城在轮末发放守城收益。</p>
         <p>坐地起价按指导价先乘后加。公道买卖成交后，未满级的城池升一级。</p>
       </footer>
     </>

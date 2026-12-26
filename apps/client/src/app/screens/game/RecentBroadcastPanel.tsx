@@ -439,6 +439,9 @@ export function RecentBroadcastPanel({
         <section
           className="broadcast-turn"
           key={turn}
+          aria-current={
+            owner?.round === currentRound && turn === currentTurn && turn > 0 ? "step" : undefined
+          }
           data-broadcast-turn={turn}
           data-broadcast-game={gameId}
         >
@@ -446,13 +449,7 @@ export function RecentBroadcastPanel({
             <BroadcastLineCopy
               seat={owner?.seat === undefined ? undefined : seatBoard.seats[owner.seat]}
               title={turn === 0 ? "开局" : `第 ${rows[0].round} 轮`}
-              figure={
-                owner?.extra
-                  ? "额外回合"
-                  : owner?.round === currentRound && turn === currentTurn && turn > 0
-                    ? "当前回合"
-                    : undefined
-              }
+              figure={owner?.extra ? "额外回合" : undefined}
             />
           </div>
           {rows.map((group) => (

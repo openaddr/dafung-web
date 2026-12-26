@@ -80,17 +80,21 @@ export function JinnangCardDetail({
   const def = jinnangCardOf(cardId);
   return (
     <div className="jinnang-detail">
-      <div className="dt-ming">{def.id}</div>
-      <div className="dt-row">
-        {def.tags.map((t) => (
-          <span key={t} className="seal">
-            {JINNANG_FAMILY[t].label}
-          </span>
-        ))}
-        <span className="dt-meta">
-          {JINNANG_TARGET_LABEL[def.targetDomain]} · 目录共 {def.copies} 张
-        </span>
-      </div>
+      {presentation === "catalog" && (
+        <>
+          <div className="dt-ming">{def.id}</div>
+          <div className="dt-row">
+            {def.tags.map((t) => (
+              <span key={t} className="seal">
+                {JINNANG_FAMILY[t].label}
+              </span>
+            ))}
+            <span className="dt-meta">
+              {JINNANG_TARGET_LABEL[def.targetDomain]} · 目录共 {def.copies} 张
+            </span>
+          </div>
+        </>
+      )}
       <div className="dt-body">
         {presentation === "match" ? (
           <MatchJinnangCardFace cardId={def.id} size="detail" />

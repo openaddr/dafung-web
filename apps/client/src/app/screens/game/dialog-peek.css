@@ -59,10 +59,6 @@
   padding-inline-end: calc(2 * var(--touch-dialog-control));
 }
 
-.jinnang-detail-sheet:has(.game-dialog-title-row) .dt-ming {
-  display: none;
-}
-
 .banner-heading:has(.game-dialog-accessory),
 .banner-shell > .game-dialog-title-row,
 .zl-head:has(.game-dialog-accessory) {

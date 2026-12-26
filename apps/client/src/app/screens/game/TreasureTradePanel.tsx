@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，操作区沿用对局最小化与按钮。
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { TargetActionButton } from "./TargetActionButton";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -97,12 +97,13 @@ function TreasureTradeContent({
   const groups = useMemo(() => groupHeldTreasures(decision.candidates), [decision.candidates]);
   const selectedGroup =
     selectedTreasure === null ? null : treasureCatalogEntryOf(selectedTreasure.id).id;
-  const price =
-    selectedTreasure === null || mode === null
+  const quotes =
+    selectedTreasure === null
       ? null
-      : mode === "fair"
-        ? selectedTreasure.guidePrice
-        : selectedTreasure.premiumPrice;
+      : {
+          fair: selectedTreasure.guidePrice,
+          premium: selectedTreasure.premiumPrice,
+        };
   const owner = tradeOwner(city);
   const { tile } = city;
   const nextLevel = owner.level + 1;
@@ -122,7 +123,30 @@ function TreasureTradeContent({
       data-testid={TESTIDS.treasureTrade}
       hidden={!visible}
     >
-      <TradeLocation city={city} visitor={visitor} current={current} />
+      <TradeLocation city={city} visitor={visitor}>
+        <output className="treasure-trade-quote" aria-live="polite" aria-atomic="true">
+          <span>
+            {owner.level}
+            {mode === "fair" && upgrade !== null && <strong>→{nextLevel}</strong>} 级
+            {upgrade === null ? " · 已满级" : mode === "premium" && " · 不升级"}
+          </span>
+          <span className="treasure-trade-defense">
+            <span>
+              防<span className="sr-only">御</span> {owner.defense}/{owner.fullDefense}
+            </span>
+            {upgrade !== null && (
+              <strong aria-hidden={mode !== "fair"}>
+                →{upgrade.defense}/{upgrade.fullDefense}
+              </strong>
+            )}
+          </span>
+          {quotes !== null && mode !== null && (
+            <span className="sr-only">
+              {MODE_LABEL[mode]}，预计收入 +{formatMoney(quotes[mode])}
+            </span>
+          )}
+        </output>
+      </TradeLocation>
       <ScrollArea className="treasure-trade-shelf">
         <ToggleGroup
           className="treasure-trade-cards"
@@ -172,20 +196,11 @@ function TreasureTradeContent({
                 data-testid={TESTIDS.treasureTradeMode(option)}
               >
                 {MODE_LABEL[option]}
+                {quotes !== null && <span>+{formatMoney(quotes[option])}</span>}
               </Toggle>
             ),
           )}
         </ToggleGroup>
-        <output className="treasure-trade-quote" aria-live="polite">
-          <span>
-            {mode === "fair" ? fairResult : mode === "premium" ? "不升级" : "长按珍宝比较报价"}
-          </span>
-          {price !== null && (
-            <strong>
-              <span className="sr-only">预计收入</span>+{formatMoney(price)}
-            </strong>
-          )}
-        </output>
         <div className="match-card-action-buttons match-decision-actions">
           {decision.modes.includes("skip") && (
             <TargetActionButton
@@ -337,11 +352,11 @@ export function TreasureTradeWaiting({
 function TradeLocation({
   city,
   visitor,
-  current,
+  children,
 }: {
   city: SeatCity;
   visitor: TradeVisitor;
-  current: string;
+  children: ReactNode;
 }) {
   const { fill, ink } = playerSealPaint(visitor.colorIndex);
   return (
@@ -356,7 +371,7 @@ function TradeLocation({
         </span>
         至<CityName city={city} />
       </span>
-      <span>{current}</span>
+      {children}
     </div>
   );
 }

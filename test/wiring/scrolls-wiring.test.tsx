@@ -398,6 +398,11 @@ it.each(["no-preference", "reduce"] as const)(
       );
       expect((q(panel, TESTIDS.confirmCapitalOk) as HTMLButtonElement | null)?.disabled).toBe(true);
 
+      for (const { tileIndex, cost } of capital!.options) {
+        expect(q(panel, TESTIDS.capitalCandidate(tileIndex))!.textContent).toContain(
+          formatMoney(cost),
+        );
+      }
       // 翻签尚未结束时，右栏和沙盘已可操作同一草选。
       click(q(panel, TESTIDS.capitalCandidate(option.tileIndex))!);
       expect(controller.seatView.capital?.selectedOption).toEqual(option);
@@ -1005,7 +1010,7 @@ it.each([
     const rows = Array.from(decision.querySelectorAll("tr"), (row) =>
       Array.from(row.cells, (cell) => cell.textContent),
     );
-    expect(rows).toContainEqual(["护盾", String(shield.points), String(shield.points)]);
+    expect(rows).toContainEqual(["护盾", String(shield.points)]);
     expect(rows).toContainEqual(["防御", `${defense}/30`, `${preview}/20`]);
     click(q(decision, T.cityLevels(city.index))!);
     expect(docQ(T.cityLevelsDialog)?.textContent).toContain(city.name);
@@ -1357,7 +1362,8 @@ describe("右栏珍宝交易", () => {
     expect(result()).not.toMatch(/略胜一筹|拼点值|获得|未得|持有/);
 
     click(q(el, TESTIDS.reactionDecline)!);
-    expect(result()).toContain("拼点值 6 点");
+    expect(result()).toContain("原骰 6 点");
+    expect(result()).not.toContain("略胜一筹");
     expect(result()).toContain("放回牌堆底");
     expect(result()).toContain(`共 ${before.length} 件`);
     expect(snap().players[0].treasures).toEqual(before);
@@ -1459,15 +1465,15 @@ describe("右栏珍宝交易", () => {
       if (roll) expect(sounds).toContain("diceLand");
       expect(feed()).not.toContain("蓑衣");
       expect(edict().textContent).toContain("原骰 6 点");
-      expect(feed()).not.toContain("探宝得宝");
+      expect(feed()).not.toContain("探宝成功");
       await clock.advance(FX.sealSlamMs);
       expect(edict().textContent).toContain("拼点值 6 点");
-      expect(feed()).not.toContain("探宝得宝");
+      expect(feed()).not.toContain("探宝成功");
       if (mode === "中途减动") {
         try {
           changeMotion("reduce");
-          expect(edict().textContent).toContain("探宝得宝");
-          expect(broadcastTrigger(el, "蓑衣").textContent).toContain("探宝得宝");
+          expect(edict().textContent).toContain("探宝成功");
+          expect(broadcastTrigger(el, "蓑衣").textContent).toContain("探宝成功");
           expect(docQ(TESTIDS.treasureExploration)?.textContent).toContain("持有珍宝共 4 件");
         } finally {
           changeMotion("no-preference");
@@ -1487,7 +1493,7 @@ describe("右栏珍宝交易", () => {
         expect(sounds).not.toContain("stamp");
       } else {
         await clock.advance(FX.sealSlamMs);
-        expect(edict().textContent).toContain("探宝得宝");
+        expect(edict().textContent).toContain("探宝成功");
         expect(feed()).not.toContain("蓑衣");
         await act(async () => nextFrame());
         await clock.advance(FX.treasureExplorationMs - 2 * FX.sealSlamMs);
@@ -1495,7 +1501,7 @@ describe("右栏珍宝交易", () => {
       expect(broadcastTrigger(el, "蓑衣").textContent).toContain("原骰 3 点");
       expect(docQ(TESTIDS.treasureFlight(1)) !== null).toBe(true);
       await clock.advance(2 * FX.sealSlamMs);
-      expect(broadcastTrigger(el, "蓑衣").textContent).toContain("探宝得宝");
+      expect(broadcastTrigger(el, "蓑衣").textContent).toContain("探宝成功");
       if (mode === "查首笔") {
         const seal = docQ(TESTIDS.fxSeal("得"))!;
         const land = () =>
@@ -1745,7 +1751,7 @@ describe("右栏珍宝交易", () => {
     expect(status()).not.toContain("不交易");
     await clock.frames(MARCH.maxSegMs);
     expect(status()).toContain(`到达${city.name}`);
-    expect(status()).toContain(`城主${owner.guohao}不交易 · 无收付`);
+    expect(status()).toContain(`城主${owner.guohao}不交易`);
     for (const [seat, { cash, treasures }] of [guest, owner].entries())
       expect(controller.seatView.snapshot.players[seat]).toMatchObject({ cash, treasures });
   });
@@ -1800,11 +1806,21 @@ describe("右栏珍宝交易", () => {
     expect(confirm.hasAttribute("disabled")).toBe(true);
     click(item);
     expect(confirm.hasAttribute("disabled")).toBe(true);
-    click(docQ(TESTIDS.treasureTradeMode("premium"))!);
-    expect(quote.textContent).not.toContain("升至");
-    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    const fair = docQ(TESTIDS.treasureTradeMode("fair"))!;
+    const premium = docQ(TESTIDS.treasureTradeMode("premium"))!;
+    const offer = useGameStore.getState().seatView!.treasure!.selectedTreasure!;
+    expect(fair.textContent).toContain(`+${SMALL_HU_PRICE}`);
+    expect(premium.textContent).toContain(`+${formatMoney(offer.premiumPrice)}`);
+    click(premium);
+    const upgradedDefense = quote.querySelector(".treasure-trade-defense strong")!;
+    expect(upgradedDefense.getAttribute("aria-hidden")).toBe("true");
+    expect(quote.textContent).toContain("不升级");
+    expect(quote.textContent).toContain(`+${formatMoney(offer.premiumPrice)}`);
+    click(fair);
     expect(item.getAttribute("aria-pressed")).toBe("true");
-    expect(quote.textContent).toContain("升至 3 级 · 防御 11/20");
+    expect(upgradedDefense.getAttribute("aria-hidden")).toBe("false");
+    expect(quote.textContent).toContain("2→3 级");
+    expect(quote.textContent).toContain("11/30→11/20");
     expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
@@ -1896,7 +1912,8 @@ describe("右栏珍宝交易", () => {
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     const quote = docQ(TESTIDS.treasureTrade)!.querySelector("output")!;
     expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
-    expect(quote.textContent).not.toContain("升至");
+    expect(quote.textContent).toContain("已满级");
+    expect(quote.textContent).not.toContain("→");
 
     const logLenBefore = engine.log.length;
     click(docQ(TESTIDS.treasureTradeConfirm)!);

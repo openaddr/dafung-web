@@ -93,7 +93,7 @@ export function marchReceiptText(
   const passed = passedDrawText(draws);
   if (passed) gains.push(passed);
   if (cards > 0) gains.push(`摸 ${cards} 张锦囊`);
-  if (receipt?.maxed) gains.push("满级己城，无须升级");
+  if (receipt?.maxed) gains.push("满级己城");
   if (supply !== undefined) gains.push(supply);
   if (receipt?.rollIncome) gains.push(receipt.rollIncome);
   return gains.length === 0 ? null : gains.join(" · ");
@@ -176,7 +176,7 @@ function MarchStatus({
       : [waiting, passedDrawText(readout.passedDraws), receipt?.rollIncome]
           .filter(Boolean)
           .join(" · ") || null;
-  const refusal = stage === "arrived" && refusedBy ? `城主${refusedBy}不交易 · 无收付` : null;
+  const refusal = stage === "arrived" && refusedBy ? `城主${refusedBy}不交易` : null;
   return (
     <BroadcastStatus
       seat={readout}

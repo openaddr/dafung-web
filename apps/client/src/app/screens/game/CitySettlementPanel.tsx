@@ -26,11 +26,11 @@ export function upgradeSummary(
   if (!previous || !holding || previous.level >= holding.level) return null;
   const before = `${previous.defense}/${fullDefenseOf(previous.level)}`;
   const after = `${holding.defense}/${fullDefenseOf(holding.level)}`;
-  const shield = holding.shield === undefined ? 0 : holding.shield.points;
+  const shield = holding.shield === undefined ? "" : ` · 护盾 ${holding.shield.points}`;
   return {
     seat: board.seats[holding.seat],
     title: `${board.cities[tileIndex].tile.name} ${previous.level}→${holding.level} 级`,
-    secondary: `防 ${before}→${after} · 盾 ${shield}→${shield}`,
+    secondary: `防 ${before}→${after}${shield}`,
   };
 }
 

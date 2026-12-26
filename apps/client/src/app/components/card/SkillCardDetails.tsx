@@ -1,6 +1,4 @@
 import { MatchSkillCardFace, type SkillCardProps } from "./MatchSkillCardFace";
-import { SkillCooldown } from "./SkillCooldown";
-import { skillCategoryLabel } from "./skill-category-label";
 
 export interface SkillCardDetailsProps extends SkillCardProps {
   unavailableReason?: string;
@@ -18,10 +16,9 @@ export function SkillCardDetails({
     <div className="skill-card-details" data-text-only={textOnly || undefined}>
       {!textOnly && <MatchSkillCardFace skill={skill} size="detail" cooldownLeft={cooldownLeft} />}
       <div className="skill-card-details-copy">
-        <div className="skill-card-details-attributes">
-          {skillCategoryLabel(skill)}
-          <SkillCooldown period={period} remaining={cooldownLeft} />
-        </div>
+        {period !== undefined && period > 0 && (
+          <span className="skill-card-period">冷却周期 {period} 轮</span>
+        )}
         {unavailableReason !== undefined && (
           <p className="skill-card-details-unavailable">{unavailableReason}</p>
         )}

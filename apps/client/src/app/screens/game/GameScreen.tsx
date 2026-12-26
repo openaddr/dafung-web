@@ -1415,11 +1415,13 @@ function GameScreenLive({
                         : "选择都城"}
                   </h2>
                   <span className="capital-pick-progress" role="status">
-                    {selectedCapitalTile === null
-                      ? seatBoard.seats[opening.activeSeat].guohao
-                      : Theme.cityTierNames[
-                          seatBoard.cities[selectedCapitalTile].property.tier
-                        ]}{" "}
+                    {selectedCapitalTile !== null ? (
+                      Theme.cityTierNames[seatBoard.cities[selectedCapitalTile].property.tier]
+                    ) : (
+                      <span className={headingSeat === opening.activeSeat ? "sr-only" : undefined}>
+                        {seatBoard.seats[opening.activeSeat].guohao}
+                      </span>
+                    )}{" "}
                     {opening.draftIndex + 1}/{opening.draftOrder.length}
                   </span>
                 </>
@@ -1428,7 +1430,10 @@ function GameScreenLive({
                   <div className="match-decision-copy">
                     <h2>{decisionTitle}</h2>
                     {showRoundSkill && (
-                      <span className="round-skill-draft-count" role="status">
+                      <span
+                        className={pending ? "round-skill-draft-count" : "sr-only"}
+                        role="status"
+                      >
                         {pending ? "提交中" : `${roundSkill.view.candidates.length}选1`}
                       </span>
                     )}

@@ -36,6 +36,7 @@ export function CapitalPickPanel({
   const { drawing, activeSeat, decision, draftOrder, draftIndex, founding } = opening;
   const actor = seatBoard.seats[activeSeat];
   const option = decision?.view.selectedOption ?? null;
+  const comparing = option === null && founding === null;
   const confirm = useTapOrLongPress({ onTap: decision?.onConfirm });
   const previewVisible = !hidden && option !== null;
   useLayoutEffect(() => {
@@ -92,12 +93,29 @@ export function CapitalPickPanel({
                 type="button"
                 data-testid={TESTIDS.capitalCandidate(tile)}
                 aria-label={`${action}第${index + 1}座候选城${name}，${Theme.cityTierNames[city.property.tier]}`}
+                aria-description={
+                  comparing ? `城价 ${formatMoney(city.property.purchasePrice)}` : undefined
+                }
                 aria-pressed={decision === null ? undefined : selected}
                 disabled={decision !== null && !decision.interactive}
                 onClick={() => onCandidate(tile)}
               >
-                <span>{capitalSeal(index + 1)}</span>
-                {name}
+                <span className="capital-candidate-name">
+                  <span>{capitalSeal(index + 1)}</span>
+                  {name}
+                </span>
+                {comparing && (
+                  <span className="capital-candidate-price" aria-hidden="true">
+                    <CityPortrait city={city} />
+                    <span
+                      className={
+                        actor.cash < city.property.purchasePrice ? "text-danger" : undefined
+                      }
+                    >
+                      {formatMoney(city.property.purchasePrice)}
+                    </span>
+                  </span>
+                )}
               </Button>
             );
           })}
@@ -116,13 +134,9 @@ export function CapitalPickPanel({
             城价 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
           </p>
         ) : (
-          <p className="capital-pick-hint" role="status">
-            {decision === null
-              ? `等待${actor.guohao}选择都城`
-              : decision.interactive
-                ? "请选择候选城池"
-                : "正在确认建城…"}
-          </p>
+          <span className="sr-only" role="status">
+            {decision === null ? `等待${actor.guohao}选择都城` : "请选择候选城池"}
+          </span>
         )}
       </div>
       {decision !== null && (
@@ -133,7 +147,7 @@ export function CapitalPickPanel({
             disabled={!decision.view.canConfirm}
             {...confirm}
           >
-            确认建城
+            {decision.interactive ? "确认建城" : "确认中…"}
           </TargetActionButton>
         </footer>
       )}

@@ -77,14 +77,9 @@ export function JinnangDetailSheet({
         {/* × 关闭钮(#530):弹层内唯一可见出口;制式单源 shared/RoundClose(C8)。
             z-10 恒在拖动把手条之上,热区不受遮。 */}
         <RoundClose />
-        {/* 可达名:牌名即标题(sr-only,视觉由 JinnangCardDetail 的 dt-ming 承担) */}
+        {/* 牌名和类别留在牌面。限时应答入口展开时，题头仍能说明当前查阅对象。 */}
         <DialogTitle className="sr-only">{def.id}</DialogTitle>
         {isNarrow && <div aria-hidden="true" className="jinnang-detail-grab" />}
-        {/* 居中面板题名区拖动把手(#674):透明条覆盖牌名行一带(22px 内衬 + 26px
-            牌名),允许触屏拖动——题名在 JinnangCardDetail 的
-            dt-ming(card/ 目录只读消费,无法摊其上),以覆盖条代替;窄屏贴底抽屉
-            形态不渲染把手 = 禁用拖动(断点单源 useIsNarrow/IS_NARROW_QUERY)。
-            #708:z-2 恒在钉住牌名带(z-1)之上,牌名钉住后把手热区不受遮。 */}
         {!isNarrow && (
           <DialogDragHandle
             aria-hidden="true"
@@ -92,8 +87,6 @@ export function JinnangDetailSheet({
             testid={TESTIDS.modalDragHandle}
           />
         )}
-        {/* 体部内滚(#708):滚动归 scroll-area 视口;牌名行 sticky 钉住机制在
-            hand-rack.css,面板内衬/底色不动 */}
         <ScrollArea className="jinnang-detail-scroll">
           <JinnangCardDetail
             cardId={cardId}

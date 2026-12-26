@@ -9,7 +9,7 @@
   scrollbar-width: thin;
 }
 
-.match-panel .land-march-status .broadcast-status:has(.broadcast-edge) {
+.match-panel .land-march-status > .broadcast-status:first-child {
   min-block-size: 0;
   padding-block: 0;
 }
@@ -63,15 +63,21 @@
   font-size: clamp(12px, 0.92em, 14px);
 }
 
-.land-decision-comparison thead th:not(:first-child) {
-  font-family: var(--font-wenkai);
+.land-decision-comparison thead th:last-child {
+  position: relative;
+}
+
+.land-upgrade-arrow {
+  position: absolute;
+  inset-inline-start: 0;
+  translate: -50%;
 }
 
 .land-decision-comparison tbody tr {
   border-block-start: 1px solid var(--hairline);
 }
 
-.land-decision-comparison tr > :last-child {
+.land-decision-comparison tr > :last-child:not([colspan]) {
   width: 36%;
   background: color-mix(in srgb, var(--color-gold) 10%, transparent);
   color: var(--color-gold-bright);

@@ -51,7 +51,7 @@ export function landReceipt(
       const { holding, tileIndex } = row;
       if (!holding || row.origin || changed.has(tileIndex)) return null;
       const upgrade = upgradeSummary(row, board);
-      if (upgrade) return <BroadcastStatus {...upgrade} figure="不恢复防御" />;
+      if (upgrade) return <BroadcastStatus {...upgrade} />;
       if (!purchase) return null;
       const name = board.cities[tileIndex].tile.name;
       const seat = board.seats[holding.seat];
@@ -116,6 +116,7 @@ function LandDecisionContent({
   const skip = options.find((option) => option.command === "endDecision");
   if (apply === undefined || skip === undefined) throw new Error("城池抉择：缺少权威选项");
   if (buying && city.owner !== null) throw new Error("购地抉择：落点已有城主");
+  const cash = seatBoard.seats[actor].cash;
   const upgradeOwner = buying ? null : city.owner;
   if (!buying && upgradeOwner?.seat !== actor) throw new Error("城防升级：城主与抉择席不一致");
 
@@ -137,18 +138,20 @@ function LandDecisionContent({
             </h2>
             <p>
               {buying
-                ? `购入 ${INITIAL_CITY_LEVEL} 级防 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
+                ? `${INITIAL_CITY_LEVEL} 级 · 防御 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
                 : "免费 · 不恢复防御"}
             </p>
           </div>
         </header>
         {buying ? (
-          <AffordRow cash={seatBoard.seats[actor].cash} cost={apply.cost} income={city.income} />
+          <AffordRow cash={cash} cost={apply.cost} income={city.income} />
         ) : (
           upgradeOwner !== null &&
           apply.available && <UpgradeComparison city={city} owner={upgradeOwner} />
         )}
-        {!apply.available && <p className="land-decision-rejection">{apply.reason}</p>}
+        {!apply.available && (!buying || cash >= apply.cost) && (
+          <p className="land-decision-rejection">{apply.reason}</p>
+        )}
       </div>
       <footer className="match-card-action-buttons match-decision-actions">
         <TargetActionButton
@@ -162,6 +165,7 @@ function LandDecisionContent({
         <TargetActionButton
           variant="commit"
           data-testid={TESTIDS.actionButton(buying ? "buy" : "upgrade")}
+          aria-description={apply.available ? undefined : apply.reason}
           disabled={!interactive || !apply.available}
           {...touch}
           onClick={() => onChoose(command)}
@@ -191,8 +195,17 @@ function UpgradeComparison({
       <thead>
         <tr>
           <th scope="col">等级</th>
-          <th scope="col">当前 {current.level} 级</th>
-          <th scope="col">升至 {next.level} 级</th>
+          <th scope="col">
+            <span className="sr-only">当前</span>
+            {current.level} 级
+          </th>
+          <th scope="col">
+            <span className="land-upgrade-arrow" aria-hidden="true">
+              →
+            </span>
+            <span className="sr-only">升至</span>
+            {next.level} 级
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -208,8 +221,7 @@ function UpgradeComparison({
         {shield > 0 && (
           <tr>
             <th scope="row">护盾</th>
-            <td>{shield}</td>
-            <td>{shield}</td>
+            <td colSpan={2}>{shield}</td>
           </tr>
         )}
         <tr>
@@ -219,8 +231,14 @@ function UpgradeComparison({
         </tr>
         <tr>
           <th scope="row">交易加成</th>
-          <td>{current.trade}</td>
-          <td>{next.trade}</td>
+          {current.trade === next.trade ? (
+            <td colSpan={2}>{current.trade}</td>
+          ) : (
+            <>
+              <td>{current.trade}</td>
+              <td>{next.trade}</td>
+            </>
+          )}
         </tr>
       </tbody>
     </table>

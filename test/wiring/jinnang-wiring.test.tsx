@@ -1381,7 +1381,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
     expect(button(compare, "确认替换").disabled).toBe(false);
     expect(reading(compare, fire.name)).toContain(fire.desc);
     expect(reading(compare, fire.name)).toContain("冷却周期 5 轮");
-    expect(reading(compare, "渔利")).toContain("冷却剩 1 轮");
+    expect(card(compare, "yuli").textContent).toContain("冷却剩 1 轮");
     click(card(compare, fire.id));
     expect(button(compare, "确认替换").disabled).toBe(true);
     expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
@@ -2248,13 +2248,15 @@ describe("手牌架内容与临时显隐", () => {
     click(q(el, TESTIDS.reactionConfirm)!);
     await presentCommandFx(engine);
     await clock.advance(700);
-    expect(notice()).toContain("6 + 1 = 7");
+    expect(notice()).toContain("原骰 6 点");
+    expect(notice()).toContain("略胜一筹 +1 → 7 点");
     expect(notice()).toContain("获得");
     expect(flying()).toBe(true);
     expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-selected")).toBe("true");
     click(q(el, TESTIDS.jinnangCard("急行令"))!);
     expect(flying()).toBe(false);
-    expect(notice()).toContain("6 + 1 = 7");
+    expect(notice()).toContain("原骰 6 点");
+    expect(notice()).toContain("略胜一筹 +1 → 7 点");
     play();
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(notice()).not.toContain("传国玉玺");
@@ -2660,9 +2662,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-selected")).toBe("true");
     expect(q(el, TESTIDS.waitingBar)?.textContent).toBeUndefined();
     click(q(el, TESTIDS.pileBroadcast)!);
-    expect(q(el, TESTIDS.waitingBar)?.textContent).toContain(
-      `已确认「${chosen.name}」，等待其他玩家选择技能`,
-    );
+    expect(q(el, TESTIDS.waitingBar)?.textContent).toContain(`已选「${chosen.name}」· 等待他人`);
     expect(q(el, TESTIDS.seatRail)!.querySelector("[aria-current]")).toBeNull();
     expect(actingPawn()).toBeUndefined();
     expect(state().snapshot!.players[reader].heldSkills.map(({ skillId }) => skillId)).toEqual([

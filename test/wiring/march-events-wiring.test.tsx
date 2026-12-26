@@ -709,12 +709,13 @@ it.each([
     await time.frames(5 * MARCH.maxSegMs);
     expect(status()).toContain("5/6");
     expect(status()).toContain(`${defense}/30→${after}/20`);
-    expect(status()).toContain(`盾 ${shield}→${shield}`);
+    if (shield > 0) expect(status()).toContain(`护盾 ${shield}`);
+    else expect(status()).not.toContain("盾");
     await time.frames(MARCH.maxSegMs);
     expect(status()).not.toContain("汉中 2→3 级");
     if (!early) {
       expect(viewport.textContent).toContain("21/30→20/20");
-      expect(viewport.textContent).toContain("盾 6→6");
+      expect(viewport.textContent).toContain("护盾 6");
     }
   },
 );

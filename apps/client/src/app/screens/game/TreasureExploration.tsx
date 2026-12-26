@@ -26,7 +26,7 @@ export function explorationSummary(
     return { seat: event, title: "探宝 · 已无珍宝", secondary: cityName };
   return {
     seat: event,
-    title: step !== "result" ? "探宝" : outcome.kind === "gained" ? "探宝得宝" : "探宝未得宝",
+    title: step !== "result" ? "探宝" : outcome.kind === "gained" ? "探宝成功" : "探宝未中",
     secondary: `${cityName} · ${outcome.treasure.name}`,
     figure:
       step === "die"
@@ -66,7 +66,7 @@ export function TreasureExploration({
               >
                 {event.guohao}
               </span>{" "}
-              {outcome.kind === "waiting" ? outcome.treasure.name : "寻宝"}
+              寻宝
             </p>
           ) : (
             <p>{event.cityName}</p>
@@ -88,20 +88,23 @@ export function TreasureExploration({
         {outcome.kind === "empty" && <p>珍宝牌堆已空</p>}
         {(outcome.kind === "gained" || outcome.kind === "missed") && (
           <>
-            <p className="text-paper-dim" aria-hidden={step === "die"}>
-              {outcome.bonus === undefined ? "无加点" : `${PINDIAN_BONUS_CARD} +${outcome.bonus}`}
-              {" · "}
-              <span className="whitespace-nowrap">
+            {outcome.bonus !== undefined && (
+              <p aria-hidden={step === "die"}>
+                {PINDIAN_BONUS_CARD} +{outcome.bonus} → {pindianValue(outcome.die, outcome.bonus)}{" "}
+                点
+              </p>
+            )}
+            <div className="treasure-exploration-verdict">
+              <p className="text-paper-dim" aria-hidden={step !== "points"}>
                 {explorationGap(outcome.treasure.level, pindianValue(outcome.die, outcome.bonus))}
-              </span>
-            </p>
-            <p aria-hidden={step === "die"}>拼点值 {pindianPoints(outcome.die, outcome.bonus)}</p>
-            <p
-              aria-hidden={step !== "result"}
-              className={outcome.kind === "gained" ? "text-gold-bright" : "text-paper-dim"}
-            >
-              {outcome.kind === "gained" ? "获得珍宝" : "未得 · 放回牌堆底"}
-            </p>
+              </p>
+              <p
+                aria-hidden={step !== "result"}
+                className={outcome.kind === "gained" ? "text-gold-bright" : "text-paper-dim"}
+              >
+                {outcome.kind === "gained" ? "获得珍宝" : "未得 · 放回牌堆底"}
+              </p>
+            </div>
           </>
         )}
         {outcome.kind !== "waiting" && (
