@@ -14,7 +14,6 @@ import {
   nextFrame,
   PUBLIC_CARDS,
 } from "./timings";
-import type { CitySettlementReadout } from "./city-settlement";
 import type {
   ActionProgress,
   BankruptcyExitEvent,
@@ -25,6 +24,7 @@ import type {
   MarchReadout,
   MarchTrail,
   PassiveSkillCue,
+  PresentationEvent,
   SeatChange,
   SealEvent,
   TreasureExplorationEvent,
@@ -33,9 +33,11 @@ import {
   finalStrikeFrame,
   type CardLine,
   type CityIncome,
+  type PendingPayment,
   type StrikeGroup,
   type StrikeLoss,
   type StrikePlayback,
+  type StrikeResult,
   type StrikeFrame,
 } from "./city-strike";
 import { confirmedFireWall, directLevy, type PublicCardsCue } from "./public-cards";
@@ -170,7 +172,6 @@ function expireAfter(clear: () => void, ms: number) {
 }
 
 let nextId = 1;
-let citySettlementTimer: ReturnType<typeof setTimeout> | undefined;
 let handDrawGeneration = 0;
 type AlignedPayment = CityIncome | StrikeGroup | StrikeLoss | "cashTransfer";
 
@@ -197,7 +198,6 @@ interface FxState extends TimedQueues {
     draw: { ready: Promise<void>; finish: () => void } | null;
     stop: AbortController;
   } | null;
-  queueCapitals(picks: CapitalFounding[], firstFrame: boolean): void;
   alignCapitals(): void;
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
@@ -237,7 +237,6 @@ interface FxState extends TimedQueues {
   /** 落地抉择可读取本次到达，即使正文演出已经退场。 */
   marchArrival: MarchArrival | MarchTrail | null;
   pendingSupplies: readonly CapitalSupply[];
-  citySettlement: CitySettlementReadout | null;
   /** 城池宣告记录(ADR-0015),key = tileIndex。 */
   announces: ReadonlyMap<number, TileAnnounce>;
   /** 到期拍短暂显示实际扣防，按城池格记录。 */
@@ -282,7 +281,6 @@ interface FxState extends TimedQueues {
   addMarching(id: string): void;
   removeMarching(id: string): void;
   setMarchReadout(readout: MarchReadout | null): void;
-  setCitySettlement(readout: CitySettlementReadout | null): void;
   /** 城池宣告(ADR-0015):由 FxSink.announceTileChange 调用(触发源是播放器/sink,
    *  不是 Tile 自身 diff)。levelChanged/ownerChanged 各自推进对应维度的 nonce。 */
   announceTileChange(
@@ -308,6 +306,72 @@ export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): num
   return null;
 }
 
+/** 按实际入队顺序收集回执。公开牌和决胜签面留给各自的登记时机。 */
+export function queuePendingReceipts(events: readonly PresentationEvent[], firstFrame: boolean) {
+  const picks: CapitalFounding[] = [];
+  const supplies: CapitalSupply[] = [];
+  const explorations: PendingExploration[] = [];
+  const payments: PendingPayment[] = [];
+  const publicCards: PublicCardsCue[] = [];
+  const strikes: StrikeResult[] = [];
+  const victoryDuels: DuelSignsEvent[] = [];
+  for (const event of events) {
+    switch (event.kind) {
+      case "capitalFounded":
+        picks.push(event);
+        break;
+      case "supplyRain":
+        if (event.sound && event.sound !== "pay" && event.sound.supply)
+          supplies.push(event.sound.supply);
+        break;
+      case "treasureExploration":
+        explorations.push({ event });
+        break;
+      case "cityIncome":
+      case "strikeResult":
+        payments.push(event);
+        if (event.kind === "strikeResult") strikes.push(event);
+        break;
+      case "cashDelta":
+        if (event.sound && event.sound !== "pay") {
+          if (event.sound.sellerCash) payments.push(...event.sound.sellerCash);
+          if (event.sound.levy) payments.push(event.sound.levy);
+        }
+        break;
+      case "publicCards":
+        publicCards.push(event);
+        break;
+      case "duelSigns":
+        if (event.forVictory !== undefined) victoryDuels.push(event);
+        break;
+    }
+  }
+
+  const fx = useFxStore.getState();
+  const update: Partial<FxState> = {};
+  if (picks.length && !(firstFrame && prefersReducedMotion())) {
+    const current = fx.capitals;
+    if (current) update.capitals = { ...current, pending: current.pending.concat(picks) };
+    else {
+      let draw = null;
+      if (firstFrame && typeof document !== "undefined") {
+        let finish!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        draw = { ready, finish };
+      }
+      update.capitals = { pending: picks, raising: false, draw, stop: new AbortController() };
+    }
+  }
+  if (supplies.length) update.pendingSupplies = fx.pendingSupplies.concat(supplies);
+  if (explorations.length) update.pendingExplorations = fx.pendingExplorations.concat(explorations);
+  if (payments.length)
+    update.strike = { ...fx.strike, pending: fx.strike.pending.concat(payments) };
+  if (Object.keys(update).length) useFxStore.setState(update);
+  return { explorations, publicCards, strikes, victoryDuels };
+}
+
 /** 开局和清场都重新分配队列、映射和取消信号。建都与破产退场各自完成收尾。 */
 function emptyFx() {
   return {
@@ -330,7 +394,6 @@ function emptyFx() {
     marchArrival: null,
     pendingSupplies: [],
     handDraw: null,
-    citySettlement: null,
     announces: new Map<number, TileAnnounce>(),
     burningPulses: new Map(),
     ownFlashes: [],
@@ -348,23 +411,6 @@ export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
     ...emptyFx(),
     capitals: null,
-    queueCapitals(picks, firstFrame) {
-      if (firstFrame && prefersReducedMotion()) return;
-      const current = get().capitals;
-      if (current) {
-        set({ capitals: { ...current, pending: current.pending.concat(picks) } });
-        return;
-      }
-      let draw = null;
-      if (firstFrame && typeof document !== "undefined") {
-        let finish!: () => void;
-        const ready = new Promise<void>((resolve) => {
-          finish = resolve;
-        });
-        draw = { ready, finish };
-      }
-      set({ capitals: { pending: picks, raising: false, draw, stop: new AbortController() } });
-    },
     alignCapitals() {
       const { capitals, seals } = get();
       if (!capitals) return;
@@ -800,12 +846,8 @@ export const useFxStore = create<FxState>()(
     },
 
     addMarching(id) {
-      set((s) => {
-        if (s.marching.has(id)) return {};
-        const next = new Set(s.marching);
-        next.add(id);
-        return { marching: next };
-      });
+      // 同一棋子换了行军会话也要通知订阅者重新读取锚点。
+      set(({ marching }) => ({ marching: new Set(marching).add(id) }));
     },
 
     removeMarching(id) {
@@ -828,18 +870,6 @@ export const useFxStore = create<FxState>()(
       expireAfter(() => {
         if (get().marchReadout === arrival) set({ marchReadout: null });
       }, FX.marchArrivalMs);
-    },
-
-    setCitySettlement(readout) {
-      clearTimeout(citySettlementTimer);
-      citySettlementTimer =
-        readout === null
-          ? undefined
-          : setTimeout(() => {
-              citySettlementTimer = undefined;
-              set({ citySettlement: null });
-            }, FX.citySettlementMs);
-      set({ citySettlement: readout });
     },
 
     announceTileChange(tileIndex, levelChanged, ownerChanged, ownerColorIndex) {
@@ -877,8 +907,6 @@ export const useFxStore = create<FxState>()(
       expiryTimers.clear();
       get().bankruptcyExit?.finish();
       get().strikeAbort.abort();
-      clearTimeout(citySettlementTimer);
-      citySettlementTimer = undefined;
       set(emptyFx());
     },
   })),

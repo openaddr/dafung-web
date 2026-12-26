@@ -144,36 +144,38 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   ]);
 });
 
-it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
+function theftScene() {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   const treasure = TREASURES.find(({ id }) => id === "qingnang")!;
+  const play = { type: "useJinnang", cardId: "窃玉偷香" } as const;
   engine.gainSkill(0, "delongwangshu");
-  giveJinnang(engine, 0, ["窃玉偷香"]);
+  giveJinnang(engine, 0, [play.cardId]);
   giveTreasure(engine, 1, [treasure]);
+  return { engine, treasure, play };
+}
 
-  expect(await playCommand(engine, { type: "useJinnang", cardId: "窃玉偷香" })).toEqual([]);
-  const calls = await playCommand(engine, {
-    type: "useJinnang",
-    cardId: "窃玉偷香",
-    targets: [1],
-  });
+it("窃玉偷香同批缺少得宝回执时拒绝提取", () => {
+  const { engine, treasure, play } = theftScene();
+  engine.submitCommand(play);
+  engine.submitCommand({ ...play, targets: [1] });
+  const events = redactEvents(engine.gameEvents, 1).filter(({ kind }) => kind !== "treasureGained");
+  expect(() => extractBatchEvents(engine, events)).toThrow(`夺宝缺少得宝回执：${treasure.id}`);
+});
+
+it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
+  const { engine, treasure, play } = theftScene();
+  expect(await playCommand(engine, play)).toEqual([]);
+  const calls = await playCommand(engine, { ...play, targets: [1] });
 
   expect(engine.players[0].treasures).toEqual([treasure]);
+  const { groups } = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, MAP.board);
+  expect(groups[0].actions[0].receipts).toContainEqual(
+    expect.objectContaining({ kind: "notice", text: `魏 窃得蜀的「${treasure.name}」` }),
+  );
   expect(calls.filter((call) => call.op === "seal")).toMatchObject([{ char: "得", sound: null }]);
   expect(calls.filter((call) => call.op === "cashFly")).toMatchObject([
     { arrivalCues: [{ event: "coin" }] },
   ]);
   expect(calls.filter((call) => call.op === "sound")).toEqual([]);
-});
-
-it("习得技能时仅公开宣告", async () => {
-  const engine = makeEngine();
-  engine.gainSkill(0, "huogong");
-  const sink = createMemorySink();
-  await present(extractBatchEvents(engine, engine.gameEvents), sink);
-  expect(sink.calls.filter(({ op }) => op === "sound")).toEqual([]);
-  expect(sink.calls.filter((call) => call.op === "citySettlement").at(-1)?.readout).toContainEqual(
-    expect.objectContaining({ kind: "notice", text: "魏 习得「火攻」" }),
-  );
 });

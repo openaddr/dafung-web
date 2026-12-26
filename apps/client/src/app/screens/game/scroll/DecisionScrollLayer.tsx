@@ -1,13 +1,9 @@
 // 抉择卷轴沿用对局屏这一拍的座位视图和玩家意图入口。
 // 挂载于 GameScreen #scroll-layer(absolute 覆盖,pointer-events 由各弹层自身开启)。
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type {
-  SeatIntent,
-  SeatIntentResult,
-  SeatInteractionView,
-} from "@dafung/core/protocol/seat-interaction";
+import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { GameSnapshot, SeatAction, SeatView } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
 import { useFxStore } from "@app/fx/fxStore";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
@@ -23,13 +19,13 @@ import { VictoryScreen } from "./VictoryScreen";
 import type { ScrollDecision } from "./scroll-decision";
 
 interface DecisionScrollLayerProps {
-  seatView: Pick<SeatInteractionView<GameSnapshot>, "snapshot" | "seat">;
+  seatView: SeatView;
   scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
   turnGroup?: BroadcastGroup;
   players: GameSnapshot["players"];
   interactive: boolean;
-  act: (intent: SeatIntent) => SeatIntentResult;
+  act: SeatAction;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
 

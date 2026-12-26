@@ -1,11 +1,10 @@
 import { useMemo } from "react";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import {
   readSeatBoard,
   readSeatDetails,
   type SeatBoardMap,
 } from "@dafung/core/protocol/seat-queries";
-import { useStablePlayers, type GameSnapshot } from "@app/store/gameStore";
+import { useStablePlayers, type SeatView } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { visibleTradePlayers } from "@app/fx/settlement-reading";
@@ -13,7 +12,7 @@ import { usePendingMarchDraws } from "@app/fx/useMarch";
 import { useCapitalBoard } from "./useCapitalPick";
 
 /** 决策看本席副本，沙盘、席位格和查阅按同一批演出进度揭晓。 */
-export function useMatchSeats(seatView: SeatInteractionView<GameSnapshot>, map: SeatBoardMap) {
+export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
   const { snapshot, seat: selfSeat, decisionPoint, autopilotOn } = seatView;
   // 内容不变时复用座位状态和查询结果，供沙盘和查阅弹层共用。
   const capitalBoard = useCapitalBoard(seatView);

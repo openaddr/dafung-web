@@ -3,13 +3,8 @@ import { CAPITAL_DRAW } from "@app/fx/timings";
 import { useFxStore } from "@app/fx/fxStore";
 import type { CapitalFounding } from "@app/fx/presentation";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
-import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
-import type {
-  CapitalInteractionView,
-  SeatIntent,
-  SeatIntentResult,
-  SeatInteractionView,
-} from "@dafung/core/protocol/seat-interaction";
+import { useGameStore, type SeatAction, type SeatView } from "@app/store/gameStore";
+import type { CapitalInteractionView, SeatIntent } from "@dafung/core/protocol/seat-interaction";
 
 export interface CapitalPickPresentation {
   draftOrder: readonly number[];
@@ -27,7 +22,7 @@ export interface CapitalPickPresentation {
 }
 
 /** 只退回尚未落印的席位。副本和本席已经开放的选择始终有效。 */
-export function useCapitalBoard({ snapshot, decisionPoint }: SeatInteractionView<GameSnapshot>) {
+export function useCapitalBoard({ snapshot, decisionPoint }: SeatView) {
   const capitals = useFxStore((s) => s.capitals);
   const opening =
     capitals !== null &&
@@ -65,11 +60,11 @@ export function useCapitalPick({
   preparing,
   interrupted,
 }: {
-  seatView: SeatInteractionView<GameSnapshot>;
+  seatView: SeatView;
   capitals: ReturnType<typeof useCapitalBoard>["capitals"];
   readOnly: boolean;
   keepInspection: boolean;
-  act: (intent: SeatIntent) => SeatIntentResult;
+  act: SeatAction;
   preparing?: boolean;
   interrupted: boolean;
 }) {

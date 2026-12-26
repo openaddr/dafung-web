@@ -14,6 +14,7 @@ import {
   type StrikePlayback,
 } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
+import { marchLanding } from "./march-extract";
 import type { PublicCardsCue } from "./public-cards";
 import {
   collectCitySettlement,
@@ -374,7 +375,7 @@ class BroadcastWindow {
       }
       this.moveTo(event);
       this.routeAction(state, event);
-      collectCitySettlement(this.city, state, event, true, this.previousEvent);
+      collectCitySettlement(this.city, state, event, this.previousEvent);
 
       if (event.kind === "treasureTraded")
         recordTreasureTrade(this.city, event, trades.get(event)!);
@@ -702,24 +703,8 @@ class BroadcastWindow {
       case "diceRolled":
         return { ...march, die: event.die, totalSteps: event.totalSteps };
       case "marchArrived":
-      case "capitalHalt": {
-        const { tileIndex } = event;
-        const interception = event.kind === "marchArrived" ? event.interceptedBy : undefined;
-        const interceptedBy =
-          interception === undefined
-            ? undefined
-            : { guohao: state.players[interception.seat].guohao, cardId: interception.cardId };
-        return {
-          ...march,
-          arrival: {
-            tileIndex,
-            cityName: state.board.at(tileIndex).name,
-            walked: event.path.traversed.length,
-            capitalHalt: event.kind === "capitalHalt",
-            ...(interceptedBy !== undefined && { interceptedBy }),
-          },
-        };
-      }
+      case "capitalHalt":
+        return { ...march, arrival: marchLanding(state, event).arrival };
       case "jinnangDrawn": {
         const { tileIndex, count } = event;
         const draw = { tileIndex, cityName: state.board.at(tileIndex).name, count };

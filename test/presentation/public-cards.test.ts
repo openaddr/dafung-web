@@ -14,7 +14,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
-import { visibleWarReport } from "@app/fx/recent-broadcast";
+import { RecentBroadcast, visibleWarReport } from "@app/fx/recent-broadcast";
 import { setSnapPin } from "@app/fx/catchup";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
@@ -319,9 +319,10 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
     game.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "半路杀出" }),
   ).toBeUndefined();
 
+  const batch = redactEvents(game.gameEvents, 0);
   const events = extractBatchEvents(
     game,
-    redactEvents(game.gameEvents, 0),
+    batch,
     before.players.map(({ position }) => position),
     0,
     undefined,
@@ -339,17 +340,16 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
     },
   });
   expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
-  expect(sink.calls).toContainEqual(
-    expect.objectContaining({
-      op: "citySettlement",
-      readout: expect.arrayContaining([
-        expect.objectContaining({
-          kind: "notice",
-          text: `吴 打出半路杀出，魏 止步${checkpoint.name}`,
-        }),
-      ]),
-    }),
-  );
+  const broadcast = new RecentBroadcast();
+  broadcast.accept(game, batch);
+  const march = broadcast.store
+    .getState()
+    .flatMap(({ actions }) => actions)
+    .find((action) => action.march)?.march;
+  expect(march?.arrival).toMatchObject({
+    tileIndex: checkpoint.index,
+    interceptedBy: { guohao: "吴", cardId: "半路杀出" },
+  });
   expect(game.players[0].position).toBe(checkpoint.index);
 });
 

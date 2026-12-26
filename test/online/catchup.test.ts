@@ -1,6 +1,8 @@
 // 按积压批数与等待时长验证正常、追帧和吸附三档。同步入队构造积压，
-// 从行军状态和右栏回执核对吸附或重置后，旧批次不会补播。
-import { describe, it, expect, beforeEach } from "bun:test";
+// 播报在入队时已收到，播放与取消由实际付款声和铜钱核对。
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { setAudio } from "@app/fx/audio";
+import { recordAudio } from "../wiring/record-audio";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { testEngine } from "@dafung/core/engine/testing";
@@ -124,7 +126,6 @@ function presentableBatch(
     testEngine(e).place(seat, path.landIndex);
     events.push({ kind: "marchArrived", seat, round: 1, turn: 1, tileIndex: path.landIndex, path });
   }
-  // 每批附一笔独立的技能支出，用右栏回执核对。
   events.push({ kind: "cashChanged", seat, round: 1, turn: 1, delta, reason: "skill" });
   return { events, pre };
 }
@@ -148,16 +149,11 @@ async function drain(fx: SnapshotEffects) {
   await tick();
 }
 
-function receiptAmounts(): number[] {
-  return (useFxStore.getState().citySettlement ?? []).flatMap((entry) => {
-    if (entry.kind !== "notice") return [];
-    const match = /([+−][\d,]+) 两$/.exec(entry.text);
-    return match === null ? [] : [Number(match[1].replace("−", "-").replaceAll(",", ""))];
-  });
-}
-
 describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () => {
+  let sounds: ReturnType<typeof recordAudio>;
+  afterEach(() => setAudio(null));
   beforeEach(() => {
+    sounds = recordAudio();
     resetFxOrchestration();
     useFxStore.getState().resetFx();
     useNetStore.getState().resetEventFace();
@@ -211,7 +207,13 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     expect(useFxStore.getState().marching.size).toBeGreaterThan(0); // 锚定先行(play 拍)
     await drain(fx);
     expect(useFxStore.getState().marching.size).toBe(0);
-    expect(receiptAmounts()).toEqual(amounts);
+    const receipts = fx.broadcasts.store.getState()[0].actions[0].receipts;
+    expect(
+      receipts.flatMap((row) =>
+        row.kind === "notice" && row.figure?.kind === "money" ? [row.figure.amount] : [],
+      ),
+    ).toEqual(amounts);
+    expect(sounds.filter((sound) => sound === "pay")).toHaveLength(LAG.consecutiveForSnap - 1);
     expect(useFxStore.getState().cashFlies).toEqual([]);
     // 诊断桥计数随判定推进(端到端:出队点判档真发生)
     expect(catchupCounters.snapBatches).toBe(countersBefore.snapBatches + 1);
@@ -233,7 +235,7 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     const countersBefore = { ...catchupCounters };
     enqueueBatches(fx, [presentableBatch(e, 0, -1, true)]); // 单批:gap=1 在线下
     await drain(fx);
-    expect(receiptAmounts()).toEqual([-1]);
+    expect(sounds).toContain("pay");
     expect(useFxStore.getState().marching.size).toBe(0); // 正常收尾(播完即收,非作废)
     expect(catchupCounters.snapBatches).toBe(countersBefore.snapBatches);
     expect(catchupCounters.laggyBatches).toBe(countersBefore.laggyBatches);
@@ -249,10 +251,10 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     enqueueBatches(fx, [presentableBatch(e, 0, -1, true), presentableBatch(e, 1, -2, false)]);
     fx.dropStalledBatch(); // 断线边界:同步打作废标记(先于任何出队微任务)
     await drain(fx);
-    expect(receiptAmounts()).toEqual([]); // 两块都未开播,整队作废
+    expect(sounds).toEqual([]); // 两块都未开播,整队作废
     enqueueBatches(fx, [presentableBatch(e, 0, -3, false)]); // 游标已对齐:新批正常消费
     await drain(fx);
-    expect(receiptAmounts()).toEqual([-3]);
+    expect(sounds).toEqual(["pay"]);
   });
 
   it("resetEventFace 同款作废:事件面归零后新批(seq 撞号也不误判)照常消费", async () => {
@@ -265,9 +267,9 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     enqueueBatches(fx, [presentableBatch(e, 0, -1, false)]);
     fx.resetEventFace(); // 重连边界:netStore 归零 + 本器游标归零 + 待播块作废
     await drain(fx);
-    expect(receiptAmounts()).toEqual([]);
+    expect(sounds).toEqual([]);
     enqueueBatches(fx, [presentableBatch(e, 1, -2, false)]); // seq 从 1 重新计:不得被去重误跳
     await drain(fx);
-    expect(receiptAmounts()).toEqual([-2]);
+    expect(sounds).toEqual(["pay"]);
   });
 });

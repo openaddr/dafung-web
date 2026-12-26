@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { Board } from "@dafung/core/engine/board";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import { hasOpenGameDialog } from "@app/hooks/dialog-stack";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatView } from "@app/store/gameStore";
 import { useBroadcastReading } from "./broadcast-reading";
 import type { useGameDialogPeek } from "./dialog-peek";
 import type { HandPlayWindow } from "./HandRack";
@@ -11,7 +10,7 @@ import type { ResourceTab } from "./PileButtons";
 
 /** 每个页签记住自己的阅读位置。目标段和技能草选分别保存，取消后回到原牌架。 */
 export function useResourcePages(
-  seatView: SeatInteractionView<GameSnapshot>,
+  seatView: SeatView,
   board: Board,
   jinnang: ReturnType<typeof useJinnangPlay>,
   panelContent: RefObject<HTMLDivElement | null>,

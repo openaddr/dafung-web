@@ -6,12 +6,10 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState, SeatReaction } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
-import { recordMatchNotice, type createCitySettlementCursor } from "./city-settlement";
 import { tokenAnchorOf } from "./city-strike";
 import { lastMarchRoad, sameMarchArrival } from "./presentation";
 import type {
   CapitalSupply,
-  FxSink,
   MarchArrival,
   MarchBonus,
   MarchCityDraw,
@@ -22,7 +20,6 @@ import type {
   MarchStart,
   PresentationEvent,
 } from "./presentation";
-import { openMarchBatch } from "./useMarch";
 
 interface ExtractedMarch extends MarchRoll {
   from: number;
@@ -37,11 +34,23 @@ export interface MarchCursors {
   marchInspection: { seat: number; turn: number; tileIndex: number } | null;
 }
 
-export function createMarchCursors(): MarchCursors {
+type ArrivalEvent = Extract<GameEvent, { kind: "marchArrived" | "capitalHalt" }>;
+
+/** 实时读数和历史播报共用落点，只有出牌连线需要拦停者的棋子和座位。 */
+export function marchLanding({ board, players }: SeatPresentationState, event: ArrivalEvent) {
+  const { tileIndex } = event;
+  const arrival = {
+    tileIndex,
+    cityName: board.at(tileIndex).name,
+    walked: event.path.traversed.length,
+    capitalHalt: event.kind === "capitalHalt",
+  };
+  if (event.kind === "capitalHalt" || event.interceptedBy === undefined) return { arrival };
+  const { seat, cardId } = event.interceptedBy;
+  const { id, guohao } = eventSeatPlayer(players, seat, event.kind);
   return {
-    marchRoll: null,
-    marchBonuses: null,
-    marchInspection: null,
+    arrival: { ...arrival, interceptedBy: { guohao, cardId } },
+    interception: { seat, playerId: id, cardId },
   };
 }
 
@@ -79,12 +88,12 @@ function bakeMarchKeyframes(
 export function createMarchExtractor(
   state: SeatPresentationState,
   events: readonly GameEvent[],
-  cursors: MarchCursors & { citySettlement: ReturnType<typeof createCitySettlementCursor> },
+  cursors: MarchCursors,
   output: PresentationEvent[],
   prePositions: ReadonlyArray<number | null> | undefined,
   previousInspection: MarchInspection | null,
 ) {
-  const passedCityDraws: { seat: number; turn: number; cue: MarchDrawCue }[] = [];
+  const passedCityDraws: MarchDrawCue[] = [];
   const drawSound = { kind: "sound", event: "jinnangDraw" } as const;
   let arrivalDrawCovered = false;
   let arrivalReport: MarchArrival | null = null;
@@ -125,40 +134,16 @@ export function createMarchExtractor(
     if (cursors.marchBonuses?.turn !== turn) cursors.marchBonuses = { turn, sources: [] };
     return cursors.marchBonuses.sources;
   };
-  const marchActor = (
-    { seat, turn, die, totalSteps, bonuses, from, passedDraws }: ExtractedMarch,
-    walked: number,
-  ) => {
-    const { guohao, colorIndex } = state.players[seat];
-    return {
-      seat,
-      turn,
-      die,
-      totalSteps,
-      ...(bonuses && { bonuses }),
-      guohao,
-      colorIndex,
-      walked,
-      passedDraws,
-      origin: from,
-    };
+  const marchActor = ({ from, ...roll }: ExtractedMarch) => {
+    const { guohao, colorIndex } = state.players[roll.seat];
+    return { ...roll, guohao, colorIndex, origin: from };
   };
   const moving = (roll: ExtractedMarch, approach: readonly number[]): MarchMoving => ({
-    ...marchActor(roll, approach.length),
+    ...marchActor(roll),
     stage: "moving",
+    walked: approach.length,
     approach,
   });
-  const showUnpairedDraws = (draws: typeof passedCityDraws, playSound: boolean) => {
-    for (const { seat, turn, cue } of draws) {
-      if (playSound && cue.audible) output.push(drawSound);
-      recordMatchNotice(cursors.citySettlement, turn, {
-        text: `${state.players[seat].guohao} · ${cue.cityName} · 锦囊 +${cue.count}`,
-        seat,
-        title: `${cue.cityName} · 摸锦囊`,
-        figure: { kind: "cards", count: cue.count },
-      });
-    }
-  };
   const moveToken = (
     seat: number,
     { tileIndex, path }: { tileIndex: number; path: MovePath },
@@ -176,8 +161,7 @@ export function createMarchExtractor(
       if (walked === 0) throw new Error(`行军挂起点 #${start.tileIndex} 不在重算路径上`);
     }
     tokens[seat].position = tileIndex;
-    const draws = passedCityDraws.splice(0);
-    const cues = draws.map(({ cue }) => cue);
+    const cues = passedCityDraws.splice(0);
     arrivalDrawCovered = cues.some(({ audible }) => audible);
     const moves = start !== null && walked < traversed.length;
     if (moves) {
@@ -196,8 +180,7 @@ export function createMarchExtractor(
       });
     }
     // 移动时在离城拍揭示摸牌。暂停和到达读数包含已结算的全段结果，也供吸附或无余段时读取。
-    if (roll === null) return showUnpairedDraws(draws, !moves);
-    if (cues.length > 0) {
+    if (roll && cues.length > 0) {
       roll.passedDraws = [
         ...roll.passedDraws,
         ...cues.map(({ audible: _audible, ...draw }) => draw),
@@ -229,27 +212,18 @@ export function createMarchExtractor(
     }
   }
 
-  function arrive(
-    ev: Extract<GameEvent, { kind: "marchArrived" | "capitalHalt" }>,
-    i: number,
-    note: () => void,
-  ) {
+  function arrive(ev: ArrivalEvent, i: number) {
     const seat = eventSeat(state.players, ev);
-    const interception = ev.kind === "marchArrived" ? ev.interceptedBy : undefined;
-    let interceptedBy: MarchArrival["interceptedBy"];
+    const { arrival, interception } = marchLanding(state, ev);
     if (interception !== undefined) {
-      const owner = eventSeatPlayer(state.players, interception.seat, ev.kind);
-      interceptedBy = { guohao: owner.guohao, cardId: interception.cardId };
       output.push({
         kind: "jinnangPlayed",
-        playerId: owner.id,
+        playerId: interception.playerId,
         cardId: interception.cardId,
         lines: [{ from: tokenAnchor(interception.seat), to: tokenAnchor(seat) }],
       });
-      note();
     }
-    const capitalHalt = ev.kind === "capitalHalt";
-    const ownCapital = capitalHalt || ev.tileIndex === ev.path.capitalIndex;
+    const ownCapital = arrival.capitalHalt || ev.tileIndex === ev.path.capitalIndex;
     const roll = rollFor(seat, ev.turn);
     let cards = 0;
     for (let j = i + 1; j < events.length; j++) {
@@ -266,16 +240,13 @@ export function createMarchExtractor(
     moveToken(seat, ev, roll, cards);
     if (roll !== null) {
       arrivalReport = {
-        ...marchActor(roll, ev.path.traversed.length),
+        ...marchActor(roll),
+        ...arrival,
         stage: "arrived",
         lastRoad: lastMarchRoad(ev.path),
-        tileIndex: ev.tileIndex,
-        cityName: board.at(ev.tileIndex).name,
-        ...(interceptedBy !== undefined && { interceptedBy }),
-        ...(interceptedBy === undefined &&
+        ...(interception === undefined &&
           cursors.marchInspection?.turn === ev.turn &&
           cursors.marchInspection.seat === seat && { resumed: true }),
-        capitalHalt,
         ownCapital,
         cards,
       };
@@ -296,8 +267,9 @@ export function createMarchExtractor(
       output.push({
         kind: "marchReadout",
         readout: {
-          ...marchActor(roll, path.traversed.length),
+          ...marchActor(roll),
           stage: "inspection",
+          walked: path.traversed.length,
           approach: path.traversed.slice(),
           tileIndex,
           cityName: board.at(tileIndex).name,
@@ -305,39 +277,27 @@ export function createMarchExtractor(
       });
   }
 
-  function draw(
-    ev: Extract<GameEvent, { kind: "jinnangDrawn" }>,
-    selfSeat: number | null,
-    note: () => void,
-  ) {
+  function draw(ev: Extract<GameEvent, { kind: "jinnangDrawn" }>, selfSeat: number | null) {
     const seat = eventSeat(state.players, ev);
     const ownDraw = seat === selfSeat;
     if (ev.reason === "turnStart") {
       if (ownDraw) output.push(drawSound);
     } else if (ev.reason === "cityPassed") {
       passedCityDraws.push({
-        seat,
-        turn: ev.turn,
-        cue: {
-          tileIndex: ev.tileIndex,
-          cityName: board.at(ev.tileIndex).name,
-          count: ev.count,
-          audible: ownDraw && !passedCityDraws.some(({ cue }) => cue.audible),
-        },
+        tileIndex: ev.tileIndex,
+        cityName: board.at(ev.tileIndex).name,
+        count: ev.count,
+        audible: ownDraw && !passedCityDraws.some(({ audible }) => audible),
       });
-    } else {
-      // 到达己城仍沿用行军摸牌声。行军未在此批报告实际摸牌时，沿用城格反馈。
-      const arrival =
-        arrivalReport !== null &&
-        sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex }) &&
-        arrivalReport.cards > 0
-          ? arrivalReport
-          : null;
-      if (ownDraw && !arrivalDrawCovered) {
-        if (arrival?.ownCapital) arrival.audibleDraw = true;
-        else output.push(drawSound);
-      }
-      if (!arrival) note();
+    } else if (ownDraw && !arrivalDrawCovered) {
+      // 驻跸时随落位发声。其他己城或未收到本次行军读数时直接响摸牌声。
+      if (
+        arrivalReport?.ownCapital &&
+        arrivalReport.cards > 0 &&
+        sameMarchArrival(arrivalReport, { seat, turn: ev.turn, tileIndex: ev.tileIndex })
+      )
+        arrivalReport.audibleDraw = true;
+      else output.push(drawSound);
     }
   }
 
@@ -383,21 +343,7 @@ export function createMarchExtractor(
       cursors.marchRoll = null;
     },
     finish() {
-      if (passedCityDraws.length > 0) {
-        showUnpairedDraws(passedCityDraws, true);
-        output.push({ kind: "citySettlement", readout: cursors.citySettlement.readout });
-      }
+      if (passedCityDraws.some(({ audible }) => audible)) output.push(drawSound);
     },
   };
-}
-
-/** 行军锚定(present 前、sync 渲染前调用):把 tokenMoved 烤好的 keyframes 直传
- *  sink 锚定 marchBegin(不变量①:出发槽位和逐帧坐标随表现事件走,播放期
- *  零引擎读取;合并批多段行军各持各的序列)。每轮调用开启一个锚定批。批内同一棋子
- *  各段追加到同一会话。跨批的拦检续行和下一回合行军只要首尾相接就依次播放。 */
-export function anchorMarches(events: PresentationEvent[], sink: FxSink): void {
-  openMarchBatch();
-  for (const ev of events) {
-    if (ev.kind === "tokenMoved") sink.marchBegin(ev.playerId, ev.keyframes, ev.start);
-  }
 }

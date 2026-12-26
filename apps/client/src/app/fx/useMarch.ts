@@ -426,7 +426,7 @@ function anchorSession(moverId: string, legs: MarchLeg[]): void {
     if (token)
       token.style.transform = translation(anchorPosition(tokenCenters.get(token)!, anchor));
   }
-  useFxStore.setState(({ marching }) => ({ marching: new Set(marching).add(moverId) }));
+  useFxStore.getState().addMarching(moverId);
 }
 
 function translation({ x, y }: BoardPos): string {

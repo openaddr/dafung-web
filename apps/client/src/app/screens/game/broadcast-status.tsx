@@ -1,11 +1,10 @@
 import type { Board } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import type { ArrivalContext } from "@app/fx/presentation";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatView } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
 import { landReceipt } from "./LandDecisionPanel";
 import { MarchPanel, pendingMarchOrder } from "./MarchPanel";
@@ -26,7 +25,7 @@ interface WaitingTrade {
 
 /** 题头、席位条与播报按同一份公开进度取轮次。待应答或轮到本席操作时回到当前局面。 */
 export function useBroadcastStatus(
-  seatView: SeatInteractionView<GameSnapshot>,
+  seatView: SeatView,
   board: Board,
   {
     progress,
@@ -35,20 +34,9 @@ export function useBroadcastStatus(
     seatBoard,
     inspectionMarch,
     capitalBoard,
-  }: Pick<
-    ReturnType<typeof useMatchSeats>,
-    "progress" | "playback" | "players" | "seatBoard" | "inspectionMarch" | "capitalBoard"
-  >,
+  }: ReturnType<typeof useMatchSeats>,
   groups: readonly BroadcastGroup[],
-  {
-    publicTable,
-    publicFrame,
-    verdict,
-    showingTargets,
-  }: Pick<
-    ReturnType<typeof useMatchPresentation>,
-    "publicTable" | "publicFrame" | "verdict" | "showingTargets"
-  >,
+  { publicTable, publicFrame, verdict, showingTargets }: ReturnType<typeof useMatchPresentation>,
   {
     online,
     peeking,

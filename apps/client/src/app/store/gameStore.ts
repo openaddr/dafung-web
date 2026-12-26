@@ -2,7 +2,11 @@
 // 同时持有屏幕、交互门与提示等 UI 态。
 import { useMemo, useRef } from "react";
 import { create } from "zustand";
-import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
+import type {
+  SeatIntent,
+  SeatIntentResult,
+  SeatInteractionView,
+} from "@dafung/core/protocol/seat-interaction";
 import type { SeatPlayer, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { HintTimer, type HintState } from "./hint";
 import { UI } from "@app/fx/timings";
@@ -12,14 +16,11 @@ export type SnapshotPlayer = SeatPlayer;
 
 /** 单机和联机均由控制器发布观察座位的局面。 */
 export type GameSnapshot = Readonly<SeatSnapshot>;
+export type SeatView = SeatInteractionView<GameSnapshot>;
+export type SeatAction = (intent: SeatIntent) => SeatIntentResult;
 
 /** 提醒跟随权威窗号。已答或托管后撤下操作和本窗的错误，免询不创建提醒。 */
-export function reactionScopeOf({
-  snapshot,
-  seat,
-  reaction,
-  autopilotOn,
-}: SeatInteractionView<GameSnapshot>) {
+export function reactionScopeOf({ snapshot, seat, reaction, autopilotOn }: SeatView) {
   const identity =
     reaction?.asked && !reaction.muted
       ? JSON.stringify([snapshot.gameId, seat, reaction.seq])
@@ -36,7 +37,7 @@ type Screen = "setup" | "solo-setup" | "lobby" | "game";
 interface GameStoreState extends HintState {
   // ── 座位局面(null = 尚未开局)──
   snapshot: GameSnapshot | null;
-  seatView: SeatInteractionView<GameSnapshot> | null;
+  seatView: SeatView | null;
   /** 当前快照的反应窗在本机单调时钟上的截止时刻。 */
   reactionDeadlineAt: number | null;
   /** 房间分配的真人座位。-1 表示尚未入座。 */

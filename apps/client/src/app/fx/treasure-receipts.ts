@@ -25,14 +25,13 @@ export function treasureTransfers(events: readonly GameEvent[]) {
     const seat = event.kind === "treasureStolen" ? event.seat : event.buyerSeat;
     const key = treasureGainKey(event, seat, event.treasureId);
     const gain = latestGains.get(key);
-    if (event.kind === "treasureTraded") {
-      if (!gain) throw new Error(`珍宝交割缺少得宝回执：${event.treasureId}`);
-      trades.set(event, gain.treasure);
+    if (gain === undefined) {
+      const action = event.kind === "treasureStolen" ? "夺宝" : "珍宝交割";
+      throw new Error(`${action}缺少得宝回执：${event.treasureId}`);
     }
-    if (gain !== undefined) {
-      transferredGains.set(gain, event.kind);
-      latestGains.delete(key);
-    }
+    if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
+    transferredGains.set(gain, event.kind);
+    latestGains.delete(key);
   }
   return {
     trades,

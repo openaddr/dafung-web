@@ -11,10 +11,7 @@ export function useCityInspection(
   controller: GameController,
   phase: GameSnapshot["phase"],
   tokenBoard: SeatBoard,
-  {
-    selectableTiles,
-    onTileClick,
-  }: Pick<ReturnType<typeof useCapitalPick>, "selectableTiles" | "onTileClick">,
+  { selectableTiles, onTileClick }: ReturnType<typeof useCapitalPick>,
   panelContent: RefObject<HTMLDivElement | null>,
   {
     quickTileIndex,
