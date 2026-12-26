@@ -10,12 +10,7 @@ import {
   readWarReport,
 } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import {
-  appendSeatReplicaLog,
-  applySeatEventBatch,
-  hydrateSeatReplica,
-  type SeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SEAT_REPLACED, type ServerMsg } from "@dafung/core/protocol/wire";
 import { createBuiltinMapLoader } from "../apps/server/src/map-files";
 import type { OnlineClient } from "./online-client";
@@ -161,7 +156,7 @@ export class HeadlessPlayer {
       if (message.roomId !== this.roomId) throw new Error("座位摘要与入座房间不符");
       if (message.mapId === null) throw new Error("座位摘要缺少地图");
       this.map = loadMap(message.mapId);
-      this.replica = hydrateSeatReplica(message);
+      this.replica = new SeatReplica(message);
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       const reconnect = !this.ready;
       this.ready = true;
@@ -171,13 +166,13 @@ export class HeadlessPlayer {
         for (const retry of this.outbox.unacknowledged) this.socket!.sendRaw(retry);
     } else if (message.type === "events" && this.ready) {
       if (this.replica === null) throw new Error("收到未校准的座位事件");
-      applySeatEventBatch(this.replica, message);
+      this.replica.apply(message);
       this.latestRoutes = readMarchRoutes(message.events);
       this.updateDeadline(this.replica, receivedAt);
       this.publish();
     } else if (message.type === "gameLog") {
       if (this.replica === null || !this.ready) throw new Error("收到未校准的日志增量");
-      if (appendSeatReplicaLog(this.replica, message) !== null) this.publish();
+      if (this.replica.appendLog(message) !== null) this.publish();
     } else if (message.type === "lobby") {
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       this.publish();

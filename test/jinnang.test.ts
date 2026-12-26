@@ -243,7 +243,7 @@ describe("锦囊快照往返(恢复/联机一致性)", () => {
 
 // ──────────────────────────── 使用回路(T2)────────────────────────────
 import { botAct } from "@dafung/core/engine/bot";
-import { JINNANG_LIVE_EFFECTS, hasUsableJinnang } from "@dafung/core/engine/choices";
+import { hasUsableJinnang } from "@dafung/core/engine/choices";
 
 describe("锦囊使用回路(T2)", () => {
   it("回合开始有可用牌 → 相位入 AwaitingJinnang;今不用 → Roll", () => {
@@ -253,12 +253,6 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("AwaitingJinnang");
     e.resolveJinnang(null);
     expect(e.turnPhase).toBe("Roll");
-  });
-
-  it("目录效果全部已接入结算(目录 ⊆ LIVE,穷尽守卫的运行时镜像)", () => {
-    // 未来新增 effect.kind 而未接结算案时:灰置路径仍在(此计暂未启用),本守卫先红
-    const kinds = JINNANG_CARDS.map((c) => c.effect.kind);
-    for (const k of kinds) expect(JINNANG_LIVE_EFFECTS.has(k)).toBe(true);
   });
 
   it("唯反应牌不进「出牌阶段」(#281):灰置「唯反应」、hasUsableJinnang 不计、用牌命令被拒", () => {

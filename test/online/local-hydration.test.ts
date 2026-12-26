@@ -18,12 +18,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
-import {
-  applySeatEventBatch,
-  appendSeatReplicaLog,
-  hydrateSeatReplica,
-  type SeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
@@ -280,9 +275,9 @@ async function playingRoom(
         // 新旧端共用观察数组，旧端收到的替换通知不属于新端的水合序列。
         if (seat !== observeSeat || message.type === "replaced") return;
         messages.push(message);
-        if (message.type === "snapshot") replicaState = hydrateSeatReplica(message);
-        if (message.type === "events") applySeatEventBatch(replica(), message);
-        if (message.type === "gameLog") appendSeatReplicaLog(replica(), message);
+        if (message.type === "snapshot") replicaState = new SeatReplica(message);
+        if (message.type === "events") replica().apply(message);
+        if (message.type === "gameLog") replica().appendLog(message);
       }),
     );
   const active = tokens.map((_, seat) => attach(seat));

@@ -7,7 +7,7 @@ import { dismissInFlightPresentation, present, resetFxOrchestration } from "@app
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { CEREMONY, setCatchupScale } from "@app/fx/timings";
-import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -52,12 +52,12 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
   setCash(engine, seat, 0);
   armDebt(engine, 1000, null);
 
-  const replica = hydrateSeatReplica(seatSummary(engine, 1 - seat));
+  const replica = new SeatReplica(seatSummary(engine, 1 - seat));
   const playCommand = async (command: GameCommand) => {
     const positions = replica.snapshot.players.map((player) => player.position);
     engine.submitCommand(command);
     const batch = seatEventBatch(engine, 1 - seat);
-    applySeatEventBatch(replica, batch);
+    replica.apply(batch);
     const sink = createMemorySink();
     await present(
       extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions),
@@ -98,11 +98,11 @@ function declareExit() {
   const observer = (seat + 1) % engine.players.length;
   setCash(engine, seat, 0);
   armDebt(engine, 1000, null);
-  const replica = hydrateSeatReplica(seatSummary(engine, observer));
+  const replica = new SeatReplica(seatSummary(engine, observer));
   const positions = replica.snapshot.players.map((player) => player.position);
   engine.submitCommand({ type: "declareBankruptcy" });
   const batch = seatEventBatch(engine, observer);
-  applySeatEventBatch(replica, batch);
+  replica.apply(batch);
   expect(replica.snapshot.phase).toBe("Playing");
   expect(replica.snapshot.players[seat].isBankrupt).toBe(true);
   return extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions);

@@ -1,102 +1,104 @@
 // 游戏时机总线:集中定义所有时机点(GameMoment)。效果通道现仅技能挂用
 // (TriggerSkill.when);珍宝/地块/全局规则暂无时机挂点——宣称以实况为准。
-// 新增时机先在 GameMoment 与 MOMENTS 登记，再在对应的结算点用 dispatchMoment 派发。
+// 新增时机先在 MOMENTS 登记，再在对应的结算点用 dispatchMoment 派发。
 import type { FireWallRange } from "./reaction-window";
 
 /** 时机类型。各条注释说明派发点、主体座位和额外上下文。 */
-export type GameMoment =
+export const MOMENTS = [
   // ── 生命周期 ──
   /** 对局开始:finishSetup 进入 Playing 处、首个 TurnStart 之前。subject = roundAnchor(首动者)。 */
-  | "GameStart"
+  "GameStart",
   /** 选都完成:最后一位 pickCapital 成功后、finishSetup 收尾前。subject = 该落子者。 */
-  | "SetupComplete"
+  "SetupComplete",
   /** 终局:endTurn 胜负判定确定 isOver 处（身价达标或仅一人存活）。subject = 胜者。 */
-  | "GameOver"
+  "GameOver",
   // ── 回合与轮 ──
   /** 轮次递增后，本轮消费跳过次数及开始实际回合前。subject = roundAnchor。 */
-  | "RoundStart"
+  "RoundStart",
   /** 本轮各席位的行动或跳过处理完毕后、持城收益发放前。subject = roundAnchor。 */
-  | "RoundEnd"
+  "RoundEnd",
   /** 回合开始:新 activeIndex 确定后(含开局首个回合进 Playing 时)。subject = 新活跃玩家。 */
-  | "TurnStart"
+  "TurnStart",
   /** 回合结束:endTurn() 入口(胜负判定/推进之前)。subject = 即将结束回合的玩家。 */
-  | "TurnEnd"
+  "TurnEnd",
   // ── 掷骰与行军 ──
   /** 行军前:rollAndMove 入口、掷骰之前(可累计行军加成,如 moveBonus)。subject = 行军玩家。
    *  与 BeforeRoll 的区分:BeforeMarch 改步数(行军系);BeforeRoll 挂骰子机制(见下)。 */
-  | "BeforeMarch"
+  "BeforeMarch",
   /** 掷骰前:rollAndMove 内 BeforeMarch 之后、dice.roll 之前。subject = 掷骰者。
    *  骰子机制系技能(「重掷」「骰运」类)的挂点:效果只能读状态/置标记,不能直接改骰面——
    *  联机确定性靠引擎 rng(重掷=吃一次 rng 消耗),效果层不允许旁路随机源。 */
-  | "BeforeRoll"
+  "BeforeRoll",
   /** 骰子掷出后(细粒度):die 已定、行军尚未计算。ctx.die = 骰面。subject = 掷骰者。 */
-  | "DieRolled"
+  "DieRolled",
   /** 行军后:移动执行完(位置/lastMove 就绪)、落格结算(驻跸必停/resolveLanding)之前。subject = 行军玩家。 */
-  | "AfterMarch"
+  "AfterMarch",
   // ── 落格与路径 ──
   /** 驻跸:经过自己都城必停,applyResupply(cause="halt") 结算处(AfterMarch 之后)。
    *  ctx.tileIndex = 都城。subject = 驻跸者。 */
-  | "CapitalHalt"
+  "CapitalHalt",
   /** 落他人城:resolveProperty 城池有主且非本人(无论是否触发珍宝交涉)。回合外玩家高频触发点。
    *  ctx.ownerSeat = 城主,ctx.propertyId/ctx.tileIndex = 该城。subject = 访客。 */
-  | "LandedOnProperty"
+  "LandedOnProperty",
   /** 途经他人棋子:rollAndMove path 计算后,遍历 traversed(不含起点,含落点)上非破产他人逐个派发。
    *  ctx.passedSeat = 被途经者,ctx.tileIndex = 途经格。subject = 行军者。 */
-  | "PassedPlayer"
+  "PassedPlayer",
   // ── 资产与交易 ──
   /** 购城后:buyProperty 成功尾。ctx.propertyId = 购入城。subject = 买家。 */
-  | "PropertyBought"
+  "PropertyBought",
   /** 城池升级后:城防升级 upgradeProperty 成功 + 公道买卖成交升级,两处(满级不触发)。
    *  ctx.propertyId = 升级城。subject = 城主。 */
-  | "PropertyUpgraded"
+  "PropertyUpgraded",
   /** 城池受损在城池实际降级后派发。
    *  ctx.propertyId/ctx.tileIndex = 涉事城。subject = 城主。 */
-  | "PropertyDemolished"
+  "PropertyDemolished",
   /** 失城在非都城被攻陷后派发。
    *  ctx.propertyId/ctx.tileIndex = 被攻陷的城。subject = 原城主。 */
-  | "PropertyLost"
+  "PropertyLost",
   /** 得宝后：探宝、交易交割或窃玉偷香。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
-  | "TreasureGained"
+  "TreasureGained",
   /** 售宝后:交涉成交(escrow 交割,卖家视角;买家破产退宝不触发)+ 破产变卖珍宝,两处。
    *  ctx.treasureId/ctx.amount = 售价。subject = 卖家。 */
-  | "TreasureSold"
+  "TreasureSold",
   /** 窃玉偷香使珍宝易主后派发。ctx.treasureId = 失窃珍宝。subject = 失宝者。 */
-  | "TreasureLost"
+  "TreasureLost",
   /** 交涉成交:escrow 买家付清价款、交割完成(fair/premium 同;买家破产退宝不触发)。
    *  ctx.buyerSeat/ctx.sellerSeat/ctx.amount = 成交价。subject = 城主(= 卖家)。 */
-  | "TradeSettled"
+  "TradeSettled",
   /** 得锦囊进手(#456):drawJinnang 物理单点内部派发(每张入手后按次数派一次),
    *  起手发牌、回合摸牌和己城补给共用此口。
    *  ctx.count = 本次实际入手张数(牌库空落空不派,与 jinnangDrawn 事件「无转移不产」同口径)。
    *  暗牌不带牌 id(ADR-0016 保密口径)。subject = 得牌者。 */
-  | "JinnangGained"
+  "JinnangGained",
   /** 窥探生效(#456):军情密探真生效时(#575 即时一次性,同址产出 peekApplied 事件)。
    *  ctx.targetSeat = 被窥者。subject = 使用者(窥方)。被识破不派(窥探从未发生)。 */
-  | "PeekApplied"
+  "PeekApplied",
   // ── 玩家状态 ──
   /** 被动得银:都城补给、商市上涨、锦囊折现、玩家间收款、城池奖励与持城收益。
    *  ctx.amount = 得银额。subject = 得银者。
    *  **防连锁**:仅经济结算点派发——效果层收益(grantSkillCash)不触发 CashGained,技能链不递归放大。 */
-  | "CashGained"
+  "CashGained",
   /** 失去银子：商市下跌、交涉付款、都城攻陷等被动减少银两。subject = 失银者。 */
-  | "CashLost"
+  "CashLost",
   // ── 破产与终局结算 ──
   /** 破产善后完成。subject = 破产者，ctx.amount = 实际移交的余银。 */
-  | "PlayerBankrupt"
+  "PlayerBankrupt",
   /** 有债主时，破产扫账统一派发一次。subject 与 ctx.creditorSeat 均为债主。
    *  ctx.treasureCount = 收到的珍宝件数。 */
-  | "AssetsSeized"
+  "AssetsSeized",
   /** 破产每笔变卖后:变卖珍宝/变卖城池两个命令成功尾(变卖自救进行中,结局未定)。
    *  ctx.amount = 变卖所得。subject = 变卖者。 */
-  | "BankruptcySettle"
+  "BankruptcySettle",
   // ── 反应窗挂点(#281,ADR-0017)──
   /** 锦囊宣布:任何锦囊选定目标、结算前(识破诡计的反应窗挂点)。ctx.cardId = 牌 id,
    *  ctx.targetSeats = 目标座位集(全体域=受影响全员;自身域=[使用者])。subject = 使用者。 */
-  | "JinnangAnnounced"
+  "JinnangAnnounced",
   /** 途经他人城池：行军者进入该城后继续前进并实际离开时派发。
    *  拦检窗在进入途中城池时询问，拦停止步按到达结算。
    *  ctx.ownerSeat = 城主，ctx.tileIndex = 涉事格。subject = 行军者。 */
-  | "MarchPassedCity";
+  "MarchPassedCity",
+] as const;
+export type GameMoment = (typeof MOMENTS)[number];
 
 /** 每个时机依次完成前、时、后三个阶段。 */
 export const MOMENT_STAGES = ["before", "during", "after"] as const;
@@ -149,46 +151,3 @@ export interface MomentCtx {
   /** 被收走的珍宝件数(AssetsSeized)。 */
   treasureCount?: number;
 }
-
-/** 时机集中注册表(单一事实源)。新增时机必须在此登记——派发器与文档据此校验完备性。 */
-export const MOMENTS: readonly GameMoment[] = [
-  // 生命周期
-  "GameStart",
-  "SetupComplete",
-  "GameOver",
-  // 回合与轮
-  "RoundStart",
-  "RoundEnd",
-  "TurnStart",
-  "TurnEnd",
-  // 掷骰与行军
-  "BeforeMarch",
-  "BeforeRoll",
-  "DieRolled",
-  "AfterMarch",
-  // 落格与路径
-  "CapitalHalt",
-  "LandedOnProperty",
-  "PassedPlayer",
-  // 资产与交易
-  "PropertyBought",
-  "PropertyUpgraded",
-  "PropertyDemolished",
-  "PropertyLost",
-  "TreasureGained",
-  "TreasureSold",
-  "TreasureLost",
-  "TradeSettled",
-  "JinnangGained",
-  "PeekApplied",
-  // 玩家状态
-  "CashGained",
-  "CashLost",
-  // 破产与终局结算
-  "PlayerBankrupt",
-  "AssetsSeized",
-  "BankruptcySettle",
-  // 反应窗挂点(#281)
-  "JinnangAnnounced",
-  "MarchPassedCity",
-] as const;

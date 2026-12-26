@@ -26,11 +26,7 @@ import {
   grantProperty,
   setDefense,
 } from "@dafung/core/engine/planter";
-import {
-  appendSeatReplicaLog,
-  applySeatEventBatch,
-  hydrateSeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { ManualRoomClock } from "../infra/manual-room-clock";
 import type { ServerMsg } from "@dafung/core/protocol/wire";
@@ -1348,11 +1344,11 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
         const first = f.msgs[0];
         if (first?.type !== "snapshot") throw new Error("端点缺少首连快照");
-        let replica = hydrateSeatReplica(first);
+        let replica = new SeatReplica(first);
         for (const message of f.msgs.slice(1)) {
-          if (message.type === "snapshot") replica = hydrateSeatReplica(message);
-          else if (message.type === "events") applySeatEventBatch(replica, message);
-          else if (message.type === "gameLog") appendSeatReplicaLog(replica, message);
+          if (message.type === "snapshot") replica = new SeatReplica(message);
+          else if (message.type === "events") replica.apply(message);
+          else if (message.type === "gameLog") replica.appendLog(message);
         }
         expect(replica.snapshot.isOver).toBe(true);
         expect(replica.snapshot.phase).toBe("GameOver");

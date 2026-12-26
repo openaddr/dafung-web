@@ -2,7 +2,12 @@
 // new 开局后用 auto-setup 完成选都，auto 推进到人类抉择，再按 status 给出的选项提交命令。
 // 全电脑局可用 run-to-end 直接跑到终局。地图与状态文件读写见 engine-helpers.ts。
 import { resolve } from "node:path";
-import type { GameEngine, SeatConfig, GameCommand } from "@dafung/core/engine/authority";
+import type {
+  GameEngine,
+  EngineConfig,
+  SeatConfig,
+  GameCommand,
+} from "@dafung/core/engine/authority";
 import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
@@ -24,7 +29,6 @@ import {
   boardOf,
   builtinMapCatalog,
   loadBuiltinMapById,
-  type GameConfig,
 } from "./engine-helpers";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
 import { parseSeatCountFlag } from "./sim-options";
@@ -88,7 +92,7 @@ function intFlag(flags: Record<string, string>, key: string): number | undefined
   return parseDecimalInteger(flags[key], `--${key}`);
 }
 
-function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: GameConfig } {
+function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: EngineConfig } {
   const seatsNum = parseSeatCountFlag(flags.seats);
   const botIdx = readBotSeats(flags.bot, seatsNum, 0);
   if (botIdx === null) throw new Error(`--bot 须为逗号分隔的座位号，范围 0–${seatsNum - 1}`);
@@ -116,7 +120,7 @@ function cmdNew(flags: Record<string, string>): { engine: GameEngine; config: Ga
   // config 落盘构造参数包含地图 id。显式覆盖响应窗时长时一并保存，缺省读 core 常量表。
   // 目标线/起手现金无旗标时按地图顶层解析落盘——ADR-0041 起引擎无缺省,地图必配;
   // 起手珍宝无旗标,恒随地图顶层(#1100))
-  const config: GameConfig = {
+  const config: EngineConfig = {
     seats,
     targetNetWorth: target ?? map.targetNetWorth,
     ...(seed !== undefined && { seed }),

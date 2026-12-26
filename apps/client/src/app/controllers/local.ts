@@ -5,7 +5,6 @@ import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { useGameStore } from "@app/store/gameStore";
 import type { NetSeatMeta } from "@app/store/netStore";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
-import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx/timings";
 import { createMemorySocketPair, type SeatTransport } from "@dafung/core/room/memory-transport";
 import { createWorkerClock, type WorkerClock } from "@app/net/worker-clock";
@@ -182,7 +181,7 @@ export class LocalController extends GameController {
     if (msg.type === "gameLog") {
       const replica = this.replica;
       if (replica === null) throw new Error("单机收到未校准的日志增量");
-      const added = appendSeatReplicaLog(replica, msg);
+      const added = replica.appendLog(msg);
       this.recordSeatLog(this.logIdentity(), added, {
         receivedAt: Date.now(),
         receivedAtMonotonic,

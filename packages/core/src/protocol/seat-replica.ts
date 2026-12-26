@@ -6,7 +6,7 @@ function decisionOf({ decisionPoint, decisionOptions, autopilot }: SeatDecision)
   return { decisionPoint, decisionOptions, autopilot };
 }
 
-class SeatReplica {
+export class SeatReplica {
   private state: SeatSnapshot;
   private authorization: SeatDecision;
   private timing: ReactionTiming | undefined;
@@ -79,24 +79,4 @@ class SeatReplica {
     };
     return { offset: expected, lines: added };
   }
-}
-
-export type { SeatReplica };
-
-/** 首连、重连与校准都从同一座位摘要恢复。 */
-export function hydrateSeatReplica(summary: SnapshotMsg): SeatReplica {
-  return new SeatReplica(summary);
-}
-
-/** 局面和授权在同一事件拍一起推进。 */
-export function applySeatEventBatch(replica: SeatReplica, frame: EventBatchMsg): void {
-  replica.apply(frame);
-}
-
-/** 尾段按已投影的日志行号续接。重复交付的行只保留一次。 */
-export function appendSeatReplicaLog(
-  replica: SeatReplica,
-  frame: GameLogMsg,
-): Pick<GameLogMsg, "offset" | "lines"> | null {
-  return replica.appendLog(frame);
 }

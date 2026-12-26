@@ -29,7 +29,6 @@ import {
   type SnapshotMsg,
 } from "@dafung/core/protocol/wire";
 import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-interaction";
-import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import type { MarchReadout } from "@app/fx/presentation";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
@@ -446,9 +445,9 @@ export class OnlineController extends GameController {
       return;
     }
     if (prefix.failure !== null) return;
-    let added: ReturnType<typeof appendSeatReplicaLog>;
+    let added: ReturnType<typeof replica.appendLog>;
     try {
-      added = appendSeatReplicaLog(replica, msg);
+      added = replica.appendLog(msg);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.reportLogError(message);

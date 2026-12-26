@@ -78,18 +78,17 @@ export interface GiveTreasureFromDeckOp {
   count: number;
 }
 
-/** 相位/活跃方补丁(#1301):三字段按需选填,只写给出的字段。 */
+/** 只设置场景需要的相位、回合编号和行动席。 */
 export interface ArmPhasePatch {
   /** 对局大相位(Setup/Playing/GameOver)。 */
   phase?: EnginePhase;
   /** 回合状态机相位(权威 TurnPhase 全集)。 */
   turnPhase?: TurnPhase;
+  turnNumber?: number;
   /** 活跃座位(0 基,越界炸)。 */
   activeIndex?: number;
 }
 
-/** 改相位/活跃方指令(裸写形):把对局钉到指定相位/回合相位/活跃方(#1301,
- *  判词见 armPhase 函数头注)。 */
 export interface ArmPhaseOp extends ArmPhasePatch {
   kind: "armPhase";
 }
@@ -332,7 +331,7 @@ function assertSeat(who: string, e: GameEngine, seat: number): void {
     throw new Error(`${who}:座位 ${seat} 越界(共 ${e.players.length} 席)`);
 }
 
-/** 只设置给出的相位和行动席，跳过中间步骤。至少指定一个字段。 */
+/** 跳过中间步骤，直接构造指定回合的前态。 */
 export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
   const fields = Object.keys(patch).filter((k) => patch[k as keyof ArmPhasePatch] !== undefined);
   if (fields.length === 0) throw new Error("armPhase:空补丁(至少指定一个相位字段)");
@@ -344,6 +343,11 @@ export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
     if (!TURN_PHASES.has(patch.turnPhase))
       throw new Error(`armPhase:未知回合相位 ${patch.turnPhase}`);
     e.turnPhase = patch.turnPhase;
+  }
+  if (patch.turnNumber !== undefined) {
+    if (!Number.isSafeInteger(patch.turnNumber) || patch.turnNumber < 0)
+      throw new Error(`armPhase:无效回合编号 ${patch.turnNumber}`);
+    e.turnNumber = patch.turnNumber;
   }
   if (patch.activeIndex != null) {
     assertSeat("armPhase", e, patch.activeIndex);

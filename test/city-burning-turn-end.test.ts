@@ -6,11 +6,7 @@ import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract"
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { createMemorySink } from "@app/fx/sinks";
-import {
-  applySeatEventBatch,
-  hydrateSeatReplica,
-  type SeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -71,12 +67,12 @@ function json<T>(data: T): T {
 }
 
 function replicaOf(g: GameEngine, seat: number): SeatReplica {
-  return hydrateSeatReplica(json(seatSummary(g, seat)));
+  return new SeatReplica(json(seatSummary(g, seat)));
 }
 
 function receive(g: GameEngine, replica: SeatReplica, seat: number): GameEvent[] {
   const frame = seatEventBatch(g, seat);
-  applySeatEventBatch(replica, frame);
+  replica.apply(frame);
   return frame.events;
 }
 

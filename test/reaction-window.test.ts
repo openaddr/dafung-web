@@ -23,13 +23,10 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 
+import { armJinnang } from "./jinnang-hand";
 import { unownedRoute } from "./city-route";
 import { makeEngine, finishSetup } from "./guanzhong-opening";
 
-const SEATS2: SeatConfig[] = [
-  { name: "A", isBot: false, guohao: "魏" },
-  { name: "B", isBot: false, guohao: "蜀" },
-];
 const SEATS3: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
   { name: "B", isBot: false, guohao: "蜀" },
@@ -44,16 +41,14 @@ function prepared(seed = 42, seats?: SeatConfig[]) {
   return e;
 }
 
-function setHand(e: GameEngine, seat: number, cards: string[]) {
-  const p = e.players[seat];
-  p.jinnangHand = [...cards];
-  p.jinnangHandCount = cards.length;
-}
-
-/** 给活跃座位发牌并摆进锦囊相位(resolveJinnang 的前置态;同 jinnang.test armJinnang 口径)。 */
-function armUser(e: GameEngine, seat: number, cards: string[]) {
-  setHand(e, seat, cards);
-  e.turnPhase = "AwaitingJinnang";
+/** 固定开局中目标都城前两格均无主，火烧连营只波及该都城。 */
+function prepareCapitalFire(e = prepared()) {
+  const userSeat = e.activeIndex;
+  const victimSeat = userSeat === 0 ? 1 : 0;
+  const victim = e.players[victimSeat];
+  const capTile = victim.capitalIndex;
+  grantProperty(e, victimSeat, e.board.at(capTile).propertyId!, 3);
+  return { e, user: e.activePlayer, userSeat, victimSeat, victim, capTile };
 }
 
 /** 拼点结算事件速读(#636):当前批内 duelResolved(断言前自行 beginGameEventBatch 划批)。 */
@@ -156,39 +151,13 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
     expect(e.players[2].jinnangHand).toEqual(["识破诡计"]);
   });
 
-  /** 火烧连营打向 victim 都城的布场(#1389 城指向):都城 Lv3(满防 20),前方 1、2 格
-   *  清成无主，实际受击范围仅都城。 */
-  function burnCapitalUp(seats = SEATS2) {
-    const e = prepared(42, seats);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    const victimSeat = userSeat === 0 ? 1 : 0;
-    const victim = e.players[victimSeat];
-    const capId = e.board.at(victim.capitalIndex)?.propertyId;
-    victim.properties = [
-      {
-        burning: null,
-        damageRanking: [],
-        propertyId: capId!,
-        group: "a",
-        level: 3,
-        maxLevel: 4,
-        defense: 20,
-      },
-    ];
-    for (const off of [1, 2]) {
-      const t = e.board.at((victim.capitalIndex + off) % e.board.count);
-      for (const p of e.players)
-        p.properties = p.properties.filter((h) => h.propertyId !== t.propertyId);
-    }
-    return { e, user, userSeat, victimSeat, victim, capTile: victim.capitalIndex };
-  }
-
   it("火烧连营被识破后城防不变，两张已打出的锦囊都扣除", () => {
-    const { e, user, userSeat, victimSeat, victim, capTile } = burnCapitalUp(SEATS3);
+    const { e, user, userSeat, victimSeat, victim, capTile } = prepareCapitalFire(
+      prepared(42, SEATS3),
+    );
     const observerSeat = e.players.findIndex((_, seat) => seat !== userSeat && seat !== victimSeat);
-    armUser(e, userSeat, ["火烧连营"]);
-    setHand(e, victimSeat, ["识破诡计"]);
+    armJinnang(e, ["火烧连营"]);
+    giveJinnang(e, victimSeat, ["识破诡计"]);
     giveJinnang(e, observerSeat, ["识破诡计"]);
     e.resolveJinnang("火烧连营"); // 入目标段
     e.resolveJinnang("火烧连营", [capTile]); // 城指向:提交目标城 tileIndex(#1389)
@@ -223,9 +192,9 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
   });
 
   it("不用/无人识破:锦囊照常结算(火焰伤害扣防,等级不动)", () => {
-    const { e, victimSeat, victim, capTile } = burnCapitalUp();
-    armUser(e, e.players.indexOf(e.activePlayer), ["火烧连营"]);
-    setHand(e, victimSeat, ["识破诡计"]);
+    const { e, victimSeat, victim, capTile } = prepareCapitalFire();
+    armJinnang(e, ["火烧连营"]);
+    giveJinnang(e, victimSeat, ["识破诡计"]);
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [capTile]);
     e.respondReaction(victimSeat, false); // 不用(超时代发的同款命令)
@@ -240,10 +209,10 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
-    armUser(e, userSeat, ["横征暴敛"]);
+    armJinnang(e, ["横征暴敛"]);
     const [responder, observer] = others;
-    setHand(e, responder, ["识破诡计"]);
-    setHand(e, observer, []);
+    giveJinnang(e, responder, ["识破诡计"]);
+    giveJinnang(e, observer, []);
     for (const seat of others) e.players[seat].cash = 500;
     e.resolveJinnang("横征暴敛"); // 全体域:宣布即入窗
     expect(e.turnPhase).toBe("AwaitingReaction");
@@ -262,9 +231,9 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
     const [low, high] = others; // 座位序 low < high
-    armUser(e, userSeat, ["横征暴敛"]);
-    setHand(e, low, ["识破诡计"]);
-    setHand(e, high, ["识破诡计"]);
+    armJinnang(e, ["横征暴敛"]);
+    giveJinnang(e, low, ["识破诡计"]);
+    giveJinnang(e, high, ["识破诡计"]);
     e.players[low].cash = 500;
     e.players[high].cash = 500;
     e.resolveJinnang("横征暴敛");
@@ -500,8 +469,8 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const botSeat = userSeat === 0 ? 1 : 0;
-    armUser(e, userSeat, ["窃玉偷香"]);
-    setHand(e, botSeat, ["识破诡计"]);
+    armJinnang(e, ["窃玉偷香"]);
+    giveJinnang(e, botSeat, ["识破诡计"]);
     const seal = TREASURES.find(({ id }) => id === "seal")!;
     giveTreasure(e, botSeat, [seal]);
     e.resolveJinnang("窃玉偷香");
@@ -519,32 +488,14 @@ describe("bot 即席代答(ADR-0017 §3:bot 持牌即时代答不等满)", () =>
       { name: "B", isBot: false, guohao: "蜀" },
       { name: "C", isBot: true, guohao: "吴" },
     ]);
-    const victimSeat = 1;
     const botSeat = 2;
     armPhase(e, { activeIndex: 0 });
-    armUser(e, 0, ["火烧连营"]);
-    setHand(e, botSeat, ["识破诡计"]);
-    setHand(e, victimSeat, []);
-    const victim = e.players[victimSeat];
-    const capId = e.board.at(victim.capitalIndex)?.propertyId;
-    victim.properties = [
-      {
-        burning: null,
-        damageRanking: [],
-        propertyId: capId!,
-        group: "a",
-        level: 3,
-        maxLevel: 4,
-        defense: 20,
-      },
-    ];
-    for (const off of [1, 2]) {
-      const t = e.board.at((victim.capitalIndex + off) % e.board.count);
-      for (const p of e.players)
-        p.properties = p.properties.filter((h) => h.propertyId !== t.propertyId);
-    }
+    const { victimSeat, victim, capTile } = prepareCapitalFire(e);
+    armJinnang(e, ["火烧连营"]);
+    giveJinnang(e, botSeat, ["识破诡计"]);
+    giveJinnang(e, victimSeat, []);
     e.resolveJinnang("火烧连营");
-    e.resolveJinnang("火烧连营", [victim.capitalIndex]); // 城指向:中心=受害者都城(#1389)
+    e.resolveJinnang("火烧连营", [capTile]);
     // bot 即席「不用」:窗收掉,火烧照常结算(份=受害者都城,与 bot 无涉)
     expect(e.pendingReaction).toBeNull();
     expect(victim.properties[0].defense).toBe(17);
@@ -578,20 +529,9 @@ describe("主动技不可被识破(#229/#281 口径)", () => {
     const userSeat = e.players.indexOf(user);
     const victimSeat = userSeat === 0 ? 1 : 0;
     const victim = e.players[victimSeat];
-    setHand(e, userSeat, []); // 使用者清手:技后收卷不被 dealt 牌拽回出牌阶段
-    setHand(e, victimSeat, ["识破诡计"]);
-    const capId = e.board.at(victim.capitalIndex)?.propertyId;
-    victim.properties = [
-      {
-        burning: null,
-        damageRanking: [],
-        propertyId: capId!,
-        group: "a",
-        level: 3,
-        maxLevel: 4,
-        defense: 20,
-      },
-    ];
+    giveJinnang(e, userSeat, []); // 使用者清手:技后收卷不被 dealt 牌拽回出牌阶段
+    giveJinnang(e, victimSeat, ["识破诡计"]);
+    grantProperty(e, victimSeat, e.board.at(victim.capitalIndex).propertyId!, 3);
     e.gainSkill(userSeat, "huogong");
     placePlayer(e, userSeat, victim.capitalIndex); // 布距离(#1388 城目标域):站上都城格(distance 0 ≤ 5)
     e.turnPhase = "AwaitingJinnang";
@@ -616,8 +556,8 @@ describe("响应窗实例号(#284)", () => {
     const user = e.activePlayer;
     const userSeat = e.players.indexOf(user);
     const victimSeat = userSeat === 0 ? 1 : 0;
-    armUser(e, userSeat, ["横征暴敛"]);
-    setHand(e, victimSeat, ["识破诡计"]);
+    armJinnang(e, ["横征暴敛"]);
+    giveJinnang(e, victimSeat, ["识破诡计"]);
     e.resolveJinnang("横征暴敛"); // 开窗取号(唯一取号口)
     const windowSeq = e.pendingReaction!.seq;
     expect(windowSeq).toBeGreaterThan(0);
@@ -660,7 +600,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
     const tile2 = e2.board.at(2).propertyId!;
     for (const p of e2.players) p.properties = p.properties.filter((h) => h.propertyId !== tile2);
     grantProperty(e2, 2, tile2, 2); // 受击城归 seat2
-    setHand(e2, 1, ["识破诡计"]);
+    giveJinnang(e2, 1, ["识破诡计"]);
     expect(botReactionDecision(e2, 1)).toEqual({ use: false });
     const freeTile = e2.board.tiles.find(
       (t) => t.propertyId && t.index !== 2 && e2.findOwner(t.propertyId) == null,
@@ -675,7 +615,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
     });
     grantProperty(e3, 1, freeTile.propertyId!, 3);
     setDefense(e3, 1, freeTile.propertyId!, 3);
-    setHand(e3, 1, ["识破诡计"]);
+    giveJinnang(e3, 1, ["识破诡计"]);
     expect(botReactionDecision(e3, 1)).toEqual({
       use: true,
       cardId: "识破诡计",
@@ -689,7 +629,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
       userSeat: 0,
       targets: { kind: "seat", ids: [1] },
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
@@ -722,7 +662,7 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
         steps: 2,
       },
     };
-    setHand(e, 1, ["半路杀出"]);
+    giveJinnang(e, 1, ["半路杀出"]);
     e.players[2].cash = 20000; // 行人第一
     e.players[1].cash = 10000;
     e.players[0].cash = 10000;
@@ -735,35 +675,15 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
 // ── 反识破链(识破可被识破,#571/ADR-0060)───────────────────────────────────
 describe("反识破链(#571/ADR-0060)", () => {
   /** 火烧连营被城主识破后进入反识破窗,返回引擎与座位。 */
-  function burnWithCounter(seed = 42) {
-    const e = prepared(seed);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
-    const victimSeat = userSeat === 0 ? 1 : 0;
-    const victim = e.players[victimSeat];
-    armUser(e, userSeat, ["火烧连营", "识破诡计"]); // 使用者持第二张识破(救计)
-    setHand(e, victimSeat, ["识破诡计"]);
-    const capId = e.board.at(victim.capitalIndex)?.propertyId;
-    victim.properties = [
-      {
-        burning: null,
-        damageRanking: [],
-        propertyId: capId!,
-        group: "a",
-        level: 3,
-        maxLevel: 4,
-        defense: 20,
-      },
-    ];
-    for (const off of [1, 2]) {
-      const t = e.board.at((victim.capitalIndex + off) % e.board.count);
-      for (const p of e.players)
-        p.properties = p.properties.filter((h) => h.propertyId !== t.propertyId);
-    }
+  function burnWithCounter() {
+    const scene = prepareCapitalFire();
+    const { e, victimSeat, capTile } = scene;
+    armJinnang(e, ["火烧连营", "识破诡计"]);
+    giveJinnang(e, victimSeat, ["识破诡计"]);
     e.resolveJinnang("火烧连营");
-    e.resolveJinnang("火烧连营", [victim.capitalIndex]); // 城指向:中心=都城(#1389),根窗挂起
-    e.respondReaction(victimSeat, true, "识破诡计"); // victim 拆 → 链环窗挂起
-    return { e, userSeat, victimSeat, victim, capTile: victim.capitalIndex };
+    e.resolveJinnang("火烧连营", [capTile]);
+    e.respondReaction(victimSeat, true, "识破诡计");
+    return scene;
   }
 
   it("救计:原使用者反识破→计恢复照常结算,三牌皆耗、被反识破不回手", () => {
@@ -799,9 +719,9 @@ describe("反识破链(#571/ADR-0060)", () => {
     const userSeat = e.players.indexOf(user);
     const others = [0, 1, 2].filter((i) => i !== userSeat);
     const [x, y] = others;
-    armUser(e, userSeat, ["横征暴敛"]);
-    setHand(e, x, ["识破诡计"]);
-    setHand(e, y, ["识破诡计"]);
+    armJinnang(e, ["横征暴敛"]);
+    giveJinnang(e, x, ["识破诡计"]);
+    giveJinnang(e, y, ["识破诡计"]);
     e.players[x].cash = 500;
     e.players[y].cash = 500;
     const userCashBefore = user.cash;
@@ -880,7 +800,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
       targetSeats: [0, 2, 3, 4, 5, 6],
       negatesRoot: true,
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     e.players[0].cash = 60;
     e.players[2].cash = 60;
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
@@ -893,7 +813,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
       targetSeats: [1, 2],
       negatesRoot: true,
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
@@ -904,7 +824,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
       targetSeats: [1],
       negatesRoot: false,
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     giveTreasure(e, 1, [TREASURES.find(({ id }) => id === "seal")!]);
     expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "识破诡计", handIndex: 0 });
   });
@@ -916,7 +836,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
       targetSeats: [2],
       negatesRoot: false,
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     expect(botReactionDecision(e, 1)).toEqual({ use: false });
   });
 
@@ -927,7 +847,7 @@ describe("botReactionDecision 链环口径(#571)", () => {
       targetSeats: [0, 2],
       negatesRoot: true,
     });
-    setHand(e, 1, ["识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     e.players[0].cash = 20;
     e.players[2].cash = 50;
     expect(botReactionDecision(e, 1)).toEqual({ use: false });

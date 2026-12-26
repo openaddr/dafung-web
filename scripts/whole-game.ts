@@ -6,18 +6,20 @@
 // 本驱动器的一切输出都以 (map, seed, seats) 全给定为准,缺一当场抛(零兜底)。
 // 摘要生产在引擎之外(vera20k ParityDigestSink 条款:sink 归驱动器所有,启用测量
 // 不得扰动被测的跑法)——引擎对摘要一事全然不知。
-import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
-import { GAME_EVENT_KINDS, type GameEvent } from "@dafung/core/engine/game-events";
+import type { GameEngine, EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
+import { EVENT_TIERS } from "@dafung/core/engine/event-tiers";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { BOT_ATTENDED_PHASES, botAct, botDecisionSeatOf } from "@dafung/core/engine/bot";
 import { netWorth } from "@dafung/core/engine/networth";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
-import { autoSetup, createEngine, type GameConfig } from "./engine-helpers";
+import { autoSetup, createEngine } from "./engine-helpers";
 import { fingerprint } from "@dafung/core/room/seat-projection";
 import { turnDigestOf, type TurnDigest } from "./state-digest";
 
-/** 无僵死窗(任务口径「连续 N 回合无事件」):连续 N 个回合边界事件批全空 = 僵死,
- *  当场炸。实测正常局每回合都有事件(掷骰/移动/结算必有产出),20 只是护栏不是常态。 */
+/** 全桌回合编号触顶时，仍记最后一笔摘要。 */
+export const TURN_CAP = 3000;
+/** 连续多个回合边界的事件批为空时，判定对局无法推进并报错。 */
 const IDLE_TURN_LIMIT = 20;
 
 /** 决策落到人类座位时，由 onHumanDecision 提交命令或响应，缺少回调就报错。
@@ -25,8 +27,6 @@ const IDLE_TURN_LIMIT = 20;
 interface DriveHooks {
   /** 每步决策后交付本步的事件批。 */
   onStep?(events: GameEvent[]): void;
-  /** 回合边界摘要(含终局/触上限收尾摘要)。 */
-  onDigest?(digest: TurnDigest): void;
   /** 处理人类座位的抉择或应答。 */
   onHumanDecision?(e: GameEngine): void;
 }
@@ -40,9 +40,6 @@ interface LogChainState {
 interface DriveOptions {
   /** 报错语境(如 `seed 3000 @ zhongyuan`)。 */
   label: string;
-  /** 回合上限(单玩家回合数;触顶 = 未终局,正常返回不作错误——上限是测量口径,
-   *  是否算平衡发现由消费方判读,口径同 sim-batch)。 */
-  turnCap: number;
   hooks?: DriveHooks;
   logChain?: LogChainState;
   /** 截断驱动:产出 N 笔边界摘要即停(快照往返门的截断跑用;不产收尾摘要)。 */
@@ -55,8 +52,6 @@ interface DriveResult {
   finished: boolean;
   rounds: number;
 }
-
-const KIND_SET: ReadonlySet<string> = new Set(GAME_EVENT_KINDS);
 
 /** 逐座不变量巡检(廉价,每回合边界跑):现金/身价必须是有限整数(NaN/泄漏当场炸;
  *  变卖自救中的过渡负现金合法,不硬断言非负——口径见 ADR-0052)。 */
@@ -72,7 +67,7 @@ function assertEconomySane(e: GameEngine, label: string): void {
 /** 事件词表合法不变量:批内出现词表外 kind = 数据损坏,当场炸。 */
 function assertVocabulary(events: GameEvent[], label: string): void {
   for (const ev of events) {
-    if (!KIND_SET.has(ev.kind))
+    if (!Object.hasOwn(EVENT_TIERS, ev.kind))
       throw new Error(`${label}:事件词表外 kind「${String(ev.kind)}」——词表漏登记或数据损坏`);
   }
 }
@@ -92,17 +87,14 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
   let turnEvents: GameEvent[] = [];
   let idleTurns = 0;
 
-  const emitDigest = (): TurnDigest => {
+  const emitDigest = () => {
     const d = turnDigestOf(e, turnEvents, logChain);
     digests.push(d);
-    opts.hooks?.onDigest?.(d);
     logChain = { hash: d.logHash, count: d.logCount };
     turnEvents = [];
-    return d;
   };
 
-  while (!e.isOver) {
-    if (e.turnNumber >= opts.turnCap) break; // 触上限:未终局,收尾摘要后返回
+  while (!e.isOver && e.turnNumber < TURN_CAP) {
     const before = fingerprint(e);
     if (e.turnPhase === "AwaitingReaction") {
       // 反应窗(#281):bot 座位已由引擎开窗即席代答(ADR-0017),窗还挂着 = 有人类座
@@ -158,8 +150,8 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
         return { digests, finished: false, rounds: e.round };
     }
   }
-  // 收尾摘要(终局或触上限):把最后一个未满回合的事件批折入
-  emitDigest();
+  // 推进到上限时已在回合边界记账。终局或起步即触顶时才需补记。
+  if (e.isOver || digests.length === 0) emitDigest();
   return { digests, finished: e.isOver, rounds: e.round };
 }
 
@@ -171,14 +163,13 @@ export interface WholeGameOptions {
   mapId: string;
   seed: number;
   seats: SeatConfig[];
-  turnCap?: number;
   hooks?: DriveHooks;
   /** 截断驱动(快照往返门用;语义见 DriveOptions)。 */
   stopAfterDigests?: number;
 }
 
 /** 整局构造参数(单源:runWholeGame 与快照往返门的重建端共用,保证同 config 重建)。 */
-export function wholeGameConfig(opts: WholeGameOptions): GameConfig {
+export function wholeGameConfig(opts: WholeGameOptions): EngineConfig {
   return {
     seats: opts.seats,
     targetNetWorth: opts.map.targetNetWorth,
@@ -195,7 +186,6 @@ export function runWholeGame(opts: WholeGameOptions): DriveResult & { engine: Ga
   autoSetup(engine);
   const result = driveToEnd(engine, {
     label: `seed ${opts.seed} @ ${opts.mapId}`,
-    turnCap: opts.turnCap ?? 3000,
     hooks: opts.hooks,
     stopAfterDigests: opts.stopAfterDigests,
   });

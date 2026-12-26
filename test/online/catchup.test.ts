@@ -160,7 +160,7 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     setCatchupScale(1);
   });
 
-  it("追帧时易主立即宣告，只省略流光，追平后新易主恢复流光", () => {
+  it("追帧时省略易主流光，追平后新易主恢复流光", () => {
     const sink = createEngineSink();
     const changeOwner = (tileIndex: number) =>
       sink.announceTileChange({
@@ -175,13 +175,13 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     try {
       changeOwner(3);
       const fx = useFxStore.getState();
-      expect(fx.announces.get(3)?.ownerColorIndex).toBe(1);
+      expect(fx.levelChanges.has(3)).toBe(false);
       expect(fx.ownFlashes).toEqual([]);
     } finally {
       setCatchupScale(1);
     }
     changeOwner(4);
-    expect(useFxStore.getState().ownFlashes.map((flash) => flash.tileIndex)).toEqual([4]);
+    expect(useFxStore.getState().ownFlashes).toMatchObject([{ tileIndex: 4, colorIndex: 1 }]);
   });
 
   it("连续积压触发吸附，收回行军会话并保留右栏回执", async () => {

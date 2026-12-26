@@ -32,7 +32,7 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
-import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
 
@@ -203,8 +203,9 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     const engine = room.engine!;
     const seats = new Set([0, 1]);
     try {
-      const replicas = [...seats].map((seat) =>
-        hydrateSeatReplica(JSON.parse(assembleDownlinkShot(room, seats, seat, [], true).snapshot)),
+      const replicas = [...seats].map(
+        (seat) =>
+          new SeatReplica(JSON.parse(assembleDownlinkShot(room, seats, seat, [], true).snapshot)),
       );
       beginGameEventBatch(engine);
       engine.gainSkill(0, "yingzi");
@@ -217,9 +218,9 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       for (const [seat, replica] of replicas.entries()) {
         const shot = assembleDownlinkShot(room, seats, seat, engine.gameEvents, true);
         if (shot.events === null) throw new Error("持技变动没有下发事件");
-        applySeatEventBatch(replica, JSON.parse(shot.events));
+        replica.apply(JSON.parse(shot.events));
         expect(replica.snapshot.players.map((p) => p.heldSkills)).toEqual(expected);
-        const reconnected = hydrateSeatReplica(JSON.parse(shot.snapshot));
+        const reconnected = new SeatReplica(JSON.parse(shot.snapshot));
         expect(reconnected.snapshot.players.map((p) => p.heldSkills)).toEqual(expected);
         expect(reconnected.snapshot).not.toHaveProperty("rngState");
         expect(reconnected.snapshot.players[1 - seat]).not.toHaveProperty("learnedSkillIds");
@@ -453,7 +454,7 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
       (option) => option.handIndex === 2 || option.id === "pass",
     );
     const decisionOptions = { ...incoming.decisionOptions, choices };
-    const replica = hydrateSeatReplica({ ...incoming, choices, decisionOptions });
+    const replica = new SeatReplica({ ...incoming, choices, decisionOptions });
     const peek = ev(0, {
       kind: "peekApplied",
       viewerSeat: 0,
@@ -474,7 +475,7 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
       events: [peek],
     };
     expect(replica.snapshot.choices).toEqual(choices);
-    applySeatEventBatch(replica, frame);
+    replica.apply(frame);
 
     expect(replica.snapshot.choices).toEqual(choices);
     expect(replica.decision.decisionOptions).toEqual(decisionOptions);

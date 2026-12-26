@@ -1,10 +1,10 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
-import { activeSkillDefOf, eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
+import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
-import { skillById } from "@dafung/core/engine/skills";
+import { activeSkillById, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 
@@ -152,7 +152,7 @@ export function formatBroadcastNotice(
     case "jinnangAnnounced":
       return notice(`打出「${event.cardId}」`, actor());
     case "skillActivated":
-      return notice(`发动「${activeSkillDefOf(event.skillId).name}」`, actor());
+      return notice(`发动「${activeSkillById(event.skillId).name}」`, actor());
     case "skillFired":
       return notice(`触发「${skillById(event.skillId).name}」`, actor());
     case "skillGained": {

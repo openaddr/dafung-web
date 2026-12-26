@@ -22,7 +22,6 @@
 //   3. 折叠器不折清单与 server 侧校准集合的「同决策对账」(#431 下行装配票)以本表为
 //      对账底册:calibration-only 与 fold+calibration 的漂移窗即校准集合的消费面。
 import type { GameEvent, GameEventBody } from "./game-events";
-import { activeSkillById, type ActiveSkillDef } from "./skills";
 
 // ─────────────────────── 档位与条目型 ───────────────────────
 /** 折叠面档位(protocol/event-fold.ts 对表消费)。 */
@@ -358,9 +357,4 @@ export function eventSeatPlayer<P>(players: readonly P[], seat: number, label: s
   const p = players[seat];
   if (p == null) throw new Error(`事件消费:${label} 目标座位越界 seat=${seat}(契约违反)`);
   return p;
-}
-
-/** 主动技静态回查(技表 skills.ts SKILLS;skillId 同时是冷却键)。查无=数据 bug,炸出。 */
-export function activeSkillDefOf(skillId: string): ActiveSkillDef {
-  return activeSkillById(skillId);
 }
