@@ -65,7 +65,6 @@ export type CardAim = ReturnType<typeof cardAimOf>;
 
 /** 同局每张原牌一个对象。应答、恢复与实扣沿用原牌，连发同名牌重新分配。 */
 export interface CityStrike {
-  gameId: string;
   seat: number;
   cardId: string | null;
   guohao: string;
@@ -200,7 +199,6 @@ function cityAction(
   aim?: CardAim,
 ): CityStrike {
   return {
-    gameId: state.gameId,
     seat,
     cardId,
     tileIndex,

@@ -18,6 +18,7 @@ interface SkillCardButtonProps
   extends SkillCardProps, Omit<ComponentPropsWithoutRef<typeof Button>, "children" | "onClick"> {
   onTap: CardPress;
   onLongPress?: CardPress;
+  pressScope?: boolean;
   unavailableReason?: string;
 }
 
@@ -26,10 +27,12 @@ export function SkillCardButton({
   cooldownLeft,
   onTap,
   onLongPress = onTap,
+  pressScope,
   unavailableReason,
   ...props
 }: SkillCardButtonProps) {
   const press = useTapOrLongPress({
+    scope: pressScope,
     onTap: whenVisible(onTap),
     onLongPress: whenVisible(onLongPress),
   });

@@ -3,6 +3,7 @@
 import { describe, it, expect } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { makeEngine, finishSetup } from "./guanzhong-opening";
+import { recordMomentCtx } from "./moment-trace";
 import { armUnopposedJinnang as armJinnang } from "./jinnang-hand";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
@@ -561,15 +562,7 @@ describe("锦囊目标段(T3)", () => {
     grantProperty(e, victimSeat, loseTile.propertyId!, 1); // 1 级满防 40
     setDefense(e, victimSeat, loseTile.propertyId!, 1);
     armJinnang(e, ["火烧连营"]);
-    const entries: { moment: string; ctx: unknown }[] = [];
-    const orig = e.dispatchMoment.bind(e);
-    (e as { dispatchMoment: (m: string, ctx: unknown) => void }).dispatchMoment = (
-      m: string,
-      ctx: unknown,
-    ) => {
-      entries.push({ moment: m, ctx });
-      return orig(m as never, ctx as never);
-    };
+    const entries = recordMomentCtx(e);
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [victim.capitalIndex]);
     const attacker = e.activePlayer;
@@ -624,15 +617,7 @@ describe("锦囊目标段(T3)", () => {
     for (const p of e.players)
       p.properties = p.properties.filter((h) => h.propertyId !== ownTile.propertyId);
     grantProperty(e, userSeat, ownTile.propertyId!, 2); // 满防 30
-    const entries: { moment: string; ctx: unknown }[] = [];
-    const orig = e.dispatchMoment.bind(e);
-    (e as { dispatchMoment: (m: string, ctx: unknown) => void }).dispatchMoment = (
-      m: string,
-      ctx: unknown,
-    ) => {
-      entries.push({ moment: m, ctx });
-      return orig(m as never, ctx as never);
-    };
+    const entries = recordMomentCtx(e);
     armJinnang(e, ["火烧连营"]);
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [victim.capitalIndex]);
@@ -815,15 +800,7 @@ describe("军情密探·窥探(#575 即时一次性)", () => {
     finishSetup(e);
     e.resolveJinnang(null);
     armJinnang(e, ["军情密探"]);
-    const entries: { moment: string; ctx: unknown }[] = [];
-    const orig = e.dispatchMoment.bind(e);
-    (e as { dispatchMoment: (m: string, ctx: unknown) => void }).dispatchMoment = (
-      m: string,
-      ctx: unknown,
-    ) => {
-      entries.push({ moment: m, ctx });
-      return orig(m as never, ctx as never);
-    };
+    const entries = recordMomentCtx(e);
     e.resolveJinnang("军情密探");
     e.resolveJinnang("军情密探", [1]);
     expect(entries.filter((x) => x.moment === "PeekApplied").map((x) => x.ctx)).toEqual([

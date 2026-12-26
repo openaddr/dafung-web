@@ -1,27 +1,12 @@
-/* 空态器物件(#768)制式:斜放朱印 + 短注 / 墨滴呼吸三点。
-   沉朱印的纸字色与朱砂渐变沿用 app.css note-head 同款手筋(印面制式单源在彼,
-   此处只放大尺度、加深斜度)。动效时长/缓动走 --dur-* 与 --ease-* token
-   (tokens.css 单源,reduced-motion 由 app.css M-4 全局兜层瞬时化)。
-
-   裸色豁免:#ffead9(沉朱印纸字,note-head 同款);
-   rgba(0,0,0,·) 印面落影(中性黑影,非墨影语义)。 */
-
-/* ── 斜放朱印空态:印 30px 方章斜放 + 文楷短注 ── */
-.seal-empty {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
+/* 笺头与空态共用沉朱印。放在这里可避免 Tailwind 编译渐变时用 :is() 提高空态的优先级。 */
+.note-head > i,
 .seal-empty-mark {
   font-style: normal;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
   flex: none;
   font-family: var(--font-title);
-  font-size: 17px;
   line-height: 1;
   color: #ffead9;
   background: linear-gradient(
@@ -29,9 +14,20 @@
     color-mix(in srgb, var(--color-danger) 82%, black),
     color-mix(in srgb, var(--color-danger) 55%, black)
   );
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.seal-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.seal-empty-mark {
+  width: 30px;
+  height: 30px;
+  font-size: 17px;
   border-radius: 3px;
   rotate: -8deg;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 .seal-empty-note {
   font-family: var(--font-wenkai);

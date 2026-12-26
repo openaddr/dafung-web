@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, type PointerEvent } from "react";
 
 const PRESS_MOVE_SLOP_PX = 10;
 export const LONG_PRESS_MS = 500;
@@ -11,31 +11,44 @@ export interface PressTrace {
   result?: "timer" | "release" | "tap" | "move" | "cancel";
 }
 
+/** 只在触点存续期间监听，松手、取消和卸载都由该触点解除监听。 */
+export function onPressInterrupted(cancel: () => void) {
+  window.addEventListener("blur", cancel);
+  window.addEventListener("resize", cancel);
+  document.addEventListener("visibilitychange", cancel);
+  return () => {
+    window.removeEventListener("blur", cancel);
+    window.removeEventListener("resize", cancel);
+    document.removeEventListener("visibilitychange", cancel);
+  };
+}
+
 interface Contact {
+  detach: () => void;
   target: Element;
   pointerId: number;
   x: number;
   y: number;
-  hold?: { trace: PressTrace; fire: () => void };
+  hold?: { trace: PressTrace; fire: () => void; timer: ReturnType<typeof setTimeout> };
 }
 
-/** 主指起按给即时反馈。长按、滑动和取消只吞本次手势的尾随点击。 */
-export function useLongPress() {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+/** 主指起按给即时反馈。仅在原触点有效抬手且未达长按时返回轻触。 */
+export function useLongPress(scope?: string | number | boolean | null) {
   const contact = useRef<Contact | null>(null);
-  const consumed = useRef<Contact | null>(null);
+  const fired = useRef<{ pointerId: number; trace: PressTrace } | null>(null);
 
   const release = useCallback(() => {
     const down = contact.current;
-    if (down?.hold && !down.hold.trace.result) down.hold.trace.result = "cancel";
-    down?.target.removeAttribute("data-pressing");
+    if (down === null) return;
     contact.current = null;
-    if (timer.current !== null) {
-      clearTimeout(timer.current);
-      timer.current = null;
+    down.detach();
+    down.target.removeAttribute("data-pressing");
+    if (down.hold) {
+      clearTimeout(down.hold.timer);
+      if (!down.hold.trace.result) down.hold.trace.result = "cancel";
     }
   }, []);
-  useEffect(() => release, [release]);
+  useLayoutEffect(() => release, [release, scope]);
 
   const move = (e: PointerEvent, inside = true) => {
     const down = contact.current;
@@ -45,18 +58,17 @@ export function useLongPress() {
         down.hold.trace.endedAt = e.nativeEvent.timeStamp;
         down.hold.trace.result = "move";
       }
-      consumed.current = down;
       release();
     }
   };
 
   return {
-    release,
     start(e: PointerEvent, onFire?: () => void, observe?: (trace: PressTrace) => void) {
       if (!e.isPrimary) return;
       release();
-      consumed.current = null;
+      fired.current = null;
       const down: Contact = {
+        detach: onPressInterrupted(release),
         target: e.currentTarget,
         pointerId: e.pointerId,
         x: e.clientX,
@@ -73,29 +85,26 @@ export function useLongPress() {
         const fire = () => {
           trace.result = trace.endedAt === undefined ? "timer" : "release";
           trace.firedAt = performance.now();
-          consumed.current = down;
+          if (trace.result === "timer") fired.current = { pointerId: down.pointerId, trace };
           release();
           onFire();
         };
-        down.hold = { trace, fire };
-        timer.current = setTimeout(fire, LONG_PRESS_MS);
+        down.hold = { trace, fire, timer: setTimeout(fire, LONG_PRESS_MS) };
       }
     },
     move,
     end(e: PointerEvent, inside = true) {
       const down = contact.current;
       if (down === null || e.pointerId !== down.pointerId) {
-        const fired = consumed.current;
-        if (
-          e.type === "pointerup" &&
-          fired?.pointerId === e.pointerId &&
-          fired.hold?.trace.result === "timer"
-        )
-          fired.hold.trace.endedAt = e.nativeEvent.timeStamp;
+        if (e.type === "pointerup" && fired.current?.pointerId === e.pointerId) {
+          fired.current.trace.endedAt = e.nativeEvent.timeStamp;
+          fired.current = null;
+        }
         return false;
       }
       if (down.hold) down.hold.trace.endedAt = e.nativeEvent.timeStamp;
-      if (e.type === "pointerup" && e.currentTarget === down.target) {
+      const tap = e.type === "pointerup" && e.currentTarget === down.target;
+      if (tap) {
         move(e, inside);
         if (contact.current === null) return false;
         // WebView 长帧后可能先派松手，再跑到期的定时器。两个入口只消费这一次按压。
@@ -106,17 +115,9 @@ export function useLongPress() {
           }
           down.hold.trace.result = "tap";
         }
-      } else consumed.current = down;
+      }
       release();
-      return consumed.current !== down;
-    },
-    consumeClick(e: MouseEvent) {
-      const down = consumed.current;
-      // 无障碍激活没有前置 pointerdown，也不属于之前的指针手势。
-      if (down === null || e.detail === 0 || e.currentTarget !== down.target) return false;
-      if ("pointerId" in e.nativeEvent && e.nativeEvent.pointerId !== down.pointerId) return false;
-      consumed.current = null;
-      return true;
+      return tap;
     },
   };
 }

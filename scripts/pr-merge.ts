@@ -5,13 +5,33 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { reportCommandResult } from "./command-log";
-import { cleanupMerged } from "./pr-merge-cleanup";
+import { cleanupMerged, mainWorkspace, workspaceStatus } from "./pr-merge-cleanup";
 import { checksFor } from "./pr-merge-checks";
 import { runPrChecks } from "./pr-merge-receipts";
 
-const repoFlag = ["-R", "openaddr/dafung-web"];
+const repo = "openaddr/dafung-web";
+const repoFlag = ["-R", repo];
+const pullPrefix = `https://github.com/${repo}/pull/`;
 
-function rawOutput(tool: "jj" | "gh", args: string[]): string {
+function pullNumber(url: string): string {
+  const number = url.slice(pullPrefix.length);
+  if (!url.startsWith(pullPrefix) || !/^[1-9]\d*$/.test(number)) {
+    console.error(`[pr-merge] 无法确认本仓 PR 链接：${url}`);
+    process.exit(1);
+  }
+  return number;
+}
+
+// Date.parse 会接受单个数字，也会将不存在的日期滚到下个月。只认往返一致的 UTC 时间。
+function mergedTime(value: string | null): number {
+  if (typeof value !== "string") return NaN;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return NaN;
+  const utc = new Date(time).toISOString();
+  return value === utc || value === utc.replace(".000Z", "Z") ? time : NaN;
+}
+
+function rawOutput(tool: "jj" | "gh" | "git", args: string[]): string {
   const command = tool === "gh" ? [tool, ...repoFlag, ...args] : [tool, ...args];
   const proc = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
   const decoder = new TextDecoder();
@@ -75,6 +95,15 @@ if (!bookmark || parsed.positionals.length !== 1) {
   console.error(`[pr-merge] 请指定唯一书签。${usage}`);
   process.exit(2);
 }
+const exactBookmark = `exact:${JSON.stringify(bookmark)}`;
+const localBookmark = `bookmarks(${exactBookmark})`;
+const bookmarkHead = () => jj("log", "-r", localBookmark, "--no-graph", "-T", "commit_id");
+function parkOnBookmark(target: string) {
+  jj("new", `@ & ${localBookmark} & ${target}`);
+  const { at, state } = workspaceStatus(process.cwd());
+  if (state !== "EMPTY") throw new Error("停靠期间工作区已被占用，停止收口");
+  return at;
+}
 if (realpathSync(path.dirname(import.meta.dir)) !== realpathSync(process.cwd())) {
   console.error("[pr-merge] 请从当前工作区根目录运行该工作区的收口脚本。");
   process.exit(1);
@@ -121,7 +150,7 @@ const mergedMatches = (() => {
       "--state",
       "merged",
       "--json",
-      "url,mergedAt",
+      "url,mergedAt,headRefOid",
     ],
     { stdout: "pipe", stderr: "pipe" },
   );
@@ -137,7 +166,7 @@ const mergedMatches = (() => {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(probe.stdout));
     if (!Array.isArray(parsed)) throw new Error("非数组");
-    return parsed as Array<{ url: string; mergedAt: string }>;
+    return parsed as Array<{ url: string; mergedAt: string; headRefOid: string }>;
   } catch (err) {
     console.error(
       `[pr-merge] 恢复预检返回解析失败——停,稍后重跑:${err instanceof Error ? err.message : String(err)}`,
@@ -151,10 +180,11 @@ if (mergedMatches.length > 1) {
   );
   process.exit(1);
 }
-let mergedPrUrl = "";
+let prNumber: string;
+let expectedHead: string;
 if (mergedMatches.length === 1) {
   const only = mergedMatches[0]!;
-  const ageMs = Date.now() - Date.parse(only.mergedAt);
+  const ageMs = Date.now() - mergedTime(only.mergedAt);
   if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > RECOVERY_MAX_AGE_MS) {
     console.error(
       `[pr-merge] 恢复预检命中陈旧已合 PR:${only.url}(合入于 ${only.mergedAt})——疑与历史分支撞名(#594 实锤),不进恢复模式。换名书签重开(惯例 <票号>-<名>);确属本票恢复态走手动清理+收账链(how-to「版本协作」)。`,
@@ -169,20 +199,10 @@ if (mergedMatches.length === 1) {
     console.error(`[pr-merge] 书签 ${bookmark} 仍有未合 PR,停止恢复清理以保留其分支。`);
     process.exit(1);
   }
-  mergedPrUrl = only.url;
-}
-
-let prNumber = "";
-if (mergedPrUrl) {
-  prNumber = mergedPrUrl.match(/\/pull\/(\d+)/)?.[1] ?? "";
-  if (!prNumber) {
-    console.error(`[pr-merge] 从已合入 PR URL 提取号失败:${mergedPrUrl}`);
-    process.exit(1);
-  }
-  console.log(`[pr-merge] PR #${prNumber} 已 MERGED——恢复模式:跳过 push/合并,直达清理+收账。`);
-}
-
-if (!prNumber) {
+  expectedHead = only.headRefOid;
+  prNumber = pullNumber(only.url);
+  console.log(`[pr-merge] PR #${prNumber} 恢复模式，跳过推送和合入，复核回执。`);
+} else {
   if (expectPaths.length === 0 || expectPaths.some((p) => !p)) {
     console.error("[pr-merge] 缺少 --expect 路径,请先声明预期文件集。");
     process.exit(2);
@@ -203,8 +223,8 @@ if (!prNumber) {
     process.exit(2);
   }
 
-  const startup = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
-  const originalTarget = jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id");
+  const { at: startup, state } = workspaceStatus(process.cwd());
+  const originalTarget = bookmarkHead();
   if (jj("diff", "--from", startup, "--to", originalTarget, "--name-only") !== "") {
     console.error(
       "[pr-merge] 工作区与目标书签内容不同,请先在自己的空工作区 jj new 目标书签再运行。",
@@ -215,7 +235,7 @@ if (!prNumber) {
   const base = jj("log", "-r", "master@origin", "--no-graph", "-T", "commit_id");
   if (
     jj("log", "-r", "@", "--no-graph", "-T", "commit_id") !== startup ||
-    jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id") !== originalTarget
+    bookmarkHead() !== originalTarget
   ) {
     console.error("[pr-merge] 工作区或目标书签在预检期间变化,停止收口。");
     process.exit(1);
@@ -224,13 +244,15 @@ if (!prNumber) {
     console.error("[pr-merge] 书签不在最新 master@origin 之上,先重定基。");
     process.exit(1);
   }
-  // 同树交付在合入时留一个空的工作层，供收账安全前移。预检保留当前工作层。
-  if (
-    !preflight &&
-    jj("log", "-r", "@", "--no-graph", "-T", 'if(empty, "EMPTY", "OCCUPIED")') === "OCCUPIED"
-  ) {
-    jj("new", originalTarget);
-    console.log("[pr-merge] 工作副本与目标书签同树，已起空停靠。");
+  const onMain = !preflight && mainWorkspace() === realpathSync(process.cwd());
+  let working = startup;
+  if (!preflight && state !== "EMPTY") {
+    if (onMain || state !== "CHANGED" || startup !== originalTarget) {
+      console.error("[pr-merge] 工作区 @ 有活，保留原位。请从自己的空工作区收口。");
+      process.exit(1);
+    }
+    working = parkOnBookmark(originalTarget);
+    console.log("[pr-merge] 交付区 @ 为目标书签提交，已起空停靠。");
   }
 
   // 1) 书签在本地且已描述(空描述=未交付,红)
@@ -254,6 +276,10 @@ if (!prNumber) {
     .filter(Boolean);
   const needsSquash = commits.length > 1;
   if (needsSquash) {
+    if (onMain) {
+      console.error("[pr-merge] 主树不归拢多提交链，请从交付工作区收口。");
+      process.exit(1);
+    }
     const rootParents = jj(
       "log",
       "-r",
@@ -308,7 +334,6 @@ if (!prNumber) {
     console.log(`[pr-merge] 文件集对账通过(声明 ${declared.length} = 实际 ${actual.length} 个)`);
   }
 
-  let working = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
   if (jj("diff", "--from", "@", "--to", originalTarget, "--name-only") !== "") {
     console.error("[pr-merge] 工作区与目标书签内容不同,停止收口。");
     process.exit(1);
@@ -318,7 +343,7 @@ if (!prNumber) {
   const assertUnchanged = () => {
     if (
       jj("log", "-r", "@", "--no-graph", "-T", "commit_id") !== working ||
-      jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id") !== target ||
+      bookmarkHead() !== target ||
       jj("log", "-r", "master@origin", "--no-graph", "-T", "commit_id") !== base
     ) {
       console.error("[pr-merge] 检查期间代码、书签或基线发生变化,停止收口。");
@@ -344,21 +369,29 @@ if (!prNumber) {
   // 检查通过后才归拢并移动交付书签，失败时可在原线续作。
   if (needsSquash) {
     const fullDescription = jj("log", "-r", originalTarget, "--no-graph", "-T", "description");
-    jj("new", base, "-m", fullDescription);
-    jj("restore", "--from", originalTarget);
+    jj("new", `(master@origin & ${base}) | exactly(@ ~ ${working}, 0)`, "-m", fullDescription);
+    jj("restore", "--from", originalTarget, "--into", `@ & empty() & ${base}+`);
     const squashed = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
     if (
-      jj("log", "-r", bookmark, "--no-graph", "-T", "commit_id") !== originalTarget ||
+      bookmarkHead() !== originalTarget ||
       jj("log", "-r", "master@origin", "--no-graph", "-T", "commit_id") !== base ||
       jj("diff", "--from", originalTarget, "--to", squashed, "--name-only") !== ""
     ) {
       console.error("[pr-merge] 归拢期间目标、基线或树内容变化，停止收口。");
       process.exit(1);
     }
-    jj("bookmark", "move", bookmark, "--to", squashed, "--allow-backwards");
-    jj("new", squashed);
+    jj(
+      "bookmark",
+      "move",
+      exactBookmark,
+      "--from",
+      originalTarget,
+      "--to",
+      `@ & ${squashed}`,
+      "--allow-backwards",
+    );
     target = squashed;
-    working = jj("log", "-r", "@", "--no-graph", "-T", "commit_id");
+    working = parkOnBookmark(target);
     assertUnchanged();
     console.log("[pr-merge] 已将 " + commits.length + " 个提交归拢为同树单提交。");
   }
@@ -367,7 +400,7 @@ if (!prNumber) {
   //      后本地书签与远端旧链尖必然 divergence,此时验新鲜度=「落后自己的 upstream」
   //      假红,红文案还误导成 master 被推进;先推平再验,红就只剩真并行推进一种)。
   //      推了才发现红=远端留一条待重定基的分支,无实害,下次收口自然覆盖。
-  jj("git", "push", "--bookmark", `exact:${bookmark}`);
+  jj("git", "push", "--bookmark", exactBookmark);
   console.log(`[pr-merge] 书签已推:${bookmark}`);
 
   // 1.6) 新鲜度门(2026-10-18 retro:并行落票期 DIRTY 拖到合并才被 GitHub 告知,
@@ -420,11 +453,7 @@ if (!prNumber) {
     url = existing;
     console.log("[pr-merge] PR 已存在,复用。");
   }
-  prNumber = url.match(/\/pull\/(\d+)/)?.[1] ?? "";
-  if (!prNumber) {
-    console.error(`[pr-merge] 从 URL 提取 PR 号失败:${url}`);
-    process.exit(1);
-  }
+  prNumber = pullNumber(url);
   console.log(`[pr-merge] PR #${prNumber}:${url}`);
 
   const prBase = JSON.parse(gh("pr", "view", prNumber, "--json", "baseRefName,baseRefOid")) as {
@@ -442,45 +471,88 @@ if (!prNumber) {
     process.exit(0);
   }
 
-  // 4) 带号合并 + 验证 MERGED(gh 输出会说谎——usage 报错时可能已合入;以 state 为准)
-  gh("pr", "merge", prNumber, "--squash", "--match-head-commit", target);
-  let merged = false;
-  for (let i = 0; i < 5; i++) {
-    const state = gh("pr", "view", prNumber, "--json", "state", "-q", ".state");
-    if (state === "MERGED") {
-      merged = true;
-      break;
-    }
-    sleepSync(1000);
-  }
-  if (!merged) {
-    console.error(`[pr-merge] PR #${prNumber} 合并后 state 未到 MERGED——远端分支保留,人工处置。`);
-    process.exit(1);
+  // 4) GitHub 可能已合入但响应丢失。只发一次请求，保留原始错误，再只读核对回执。
+  expectedHead = target;
+  const request = Bun.spawnSync(
+    ["gh", ...repoFlag, "pr", "merge", prNumber, "--squash", "--match-head-commit", target],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  if (request.exitCode !== 0) {
+    console.error(`[pr-merge] gh pr merge #${prNumber} 退出码 ${request.exitCode}，继续查询回执。`);
+    process.stdout.write(request.stdout);
+    console.error(request.stderr.toString().trimEnd());
   }
 }
 
-const merged = JSON.parse(
-  gh("pr", "view", prNumber, "--json", "state,mergedAt,mergeCommit,url"),
-) as {
-  state: string;
-  mergedAt: string;
-  mergeCommit?: { oid: string };
-  url: string;
-};
-if (
-  merged.state !== "MERGED" ||
-  !Number.isFinite(Date.parse(merged.mergedAt)) ||
-  !merged.mergeCommit ||
-  !/^[a-f0-9]{40}$/.test(merged.mergeCommit.oid) ||
-  !merged.url
-) {
-  console.error("[pr-merge] 合入回执缺少已合入状态、时间或提交，保留分支后重试。");
+function rejectReceipt(reason: string): never {
+  console.error(
+    `[pr-merge] PR #${prNumber} 合入回执${reason}，保留远端分支和本地书签，请人工核对。`,
+  );
   process.exit(1);
 }
+
+function readReceipt() {
+  const fields = "number,baseRefName,headRefOid,state,mergedAt,mergeCommit,url";
+  const view = Bun.spawnSync(["gh", ...repoFlag, "pr", "view", prNumber, "--json", fields]);
+  if (view.exitCode !== 0) rejectReceipt("查询失败：" + view.stderr.toString().trim());
+  let receipt: {
+    number: number;
+    baseRefName: string;
+    headRefOid: string;
+    state: string;
+    mergedAt: string | null;
+    mergeCommit: { oid: string } | null;
+    url: string;
+  };
+  try {
+    receipt = JSON.parse(view.stdout.toString());
+  } catch (error) {
+    rejectReceipt("解析失败：" + String(error));
+  }
+  if (
+    !receipt ||
+    receipt.number !== Number(prNumber) ||
+    receipt.url !== pullPrefix + prNumber ||
+    receipt.baseRefName !== "master" ||
+    !/^[a-f0-9]{40}$/.test(expectedHead) ||
+    receipt.headRefOid !== expectedHead
+  ) {
+    rejectReceipt("的编号、链接、目标分支或头提交不符");
+  }
+  return receipt;
+}
+
+let merged = readReceipt();
+for (let i = 1; i < 5 && merged.state === "OPEN"; i++) {
+  sleepSync(1000);
+  merged = readReceipt();
+}
+if (merged.state !== "MERGED") rejectReceipt(`状态为 ${merged.state}，未确认合入`);
+if (
+  !Number.isFinite(mergedTime(merged.mergedAt)) ||
+  !merged.mergeCommit ||
+  typeof merged.mergeCommit.oid !== "string" ||
+  !/^[a-f0-9]{40}$/.test(merged.mergeCommit.oid)
+) {
+  rejectReceipt("缺少有效合入时间或提交");
+}
+// GitHub 可在合入后自动删除分支，恢复时本地书签也可能已删。仍存在的目标都须属于本次交付。
+const ref = `refs/heads/${bookmark}`;
+const remote = rawOutput("git", [
+  "--git-dir",
+  jj("git", "root"),
+  "ls-remote",
+  "--refs",
+  "origin",
+  ref,
+]).trim();
+if (remote && remote !== `${expectedHead}\t${ref}`) rejectReceipt("与远端分支不符");
+const local = bookmarkHead();
+if (local && local !== expectedHead) rejectReceipt("与本地书签不符");
 reportCommandResult(
   "merge · PR #" + prNumber + " · 合入于 " + merged.mergedAt + " · " + merged.url,
 );
-cleanupMerged(bookmark, jj);
+cleanupMerged(exactBookmark, expectedHead);
 if (releasePlan) {
   try {
     releasePlan(merged.mergeCommit.oid);

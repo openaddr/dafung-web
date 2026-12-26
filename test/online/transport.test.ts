@@ -1,6 +1,7 @@
 // 传输原语单测(#397 单机统一 A):MemorySocket(内存双工)收发序/断线语义。
 import { describe, it, expect } from "bun:test";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
+import { OnlineClient } from "../../scripts/online-client";
 
 describe("MemorySocket(内存双工,#397)", () => {
   it("收发序:双向各自保序,载荷字符串原样透传(JSON 契约)", () => {
@@ -44,14 +45,18 @@ describe("MemorySocket(内存双工,#397)", () => {
     expect(hostClosed).toBe(1);
   });
 
-  it("断线语义:宿主 close → 客户端收 onClose,对称同构", () => {
+  it("宿主关闭后客户端先读已收帧，缓冲耗尽即报告关闭", async () => {
     const { client, host } = createMemorySocketPair(0);
+    const wire = OnlineClient.attach("memory", client);
     let clientClosed = 0;
     client.onClose(() => clientClosed++);
+    host.send('{"type":"dismissed","roomId":"SAME"}');
     host.close();
     expect(clientClosed).toBe(1);
     expect(client.open).toBe(false);
     expect(host.open).toBe(false);
     expect(() => host.send("x")).toThrow(/宿主端点已关闭/);
+    expect(await wire.next(100)).toEqual({ type: "dismissed", roomId: "SAME" });
+    await expect(wire.next(100)).rejects.toThrow(/连接已关闭/);
   });
 });

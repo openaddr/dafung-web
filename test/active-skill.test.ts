@@ -18,6 +18,7 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { makeBotGame as makeEngine, prepareBotGame as prepared } from "./guanzhong-opening";
+import { momentSequence, recordMomentCtx } from "./moment-trace";
 
 /** 单独保留受试技能，停在本席出牌阶段。 */
 function armSkill(e: GameEngine, skillId: string) {
@@ -54,17 +55,6 @@ function grantCityNear(
     throw new Error(`测试布场:锚点 ${anchorTileIndex} ${maxDist} 格内无空闲普通城`);
   grantProperty(e, seat, tile.propertyId, level);
   return { propertyId: tile.propertyId, tileIndex: tile.index };
-}
-
-/** 派发时机记录(同 test/timing.test.ts recordMomentCtx 缝约定):spy 不改行为只记账。 */
-function recordMomentKinds(e: GameEngine): string[] {
-  const kinds: string[] = [];
-  const orig = e.dispatchMoment.bind(e);
-  e.dispatchMoment = (...args) => {
-    kinds.push(args[0]);
-    return orig(...args);
-  };
-  return kinds;
 }
 
 describe("主动技结算(#188 档 3)", () => {
@@ -181,7 +171,7 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const foeSeat = 1 - me;
     const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 1, user.position);
     placePlayer(e, me, tileIndex);
-    const dispatched = recordMomentKinds(e);
+    const entries = recordMomentCtx(e);
     const skill = skillById("huogong");
     if (!isActiveSkill(skill)) throw new Error("火攻必须是主动技");
     const victim = e.players[foeSeat];
@@ -223,9 +213,9 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
       (l) => l.detail.includes(`prop=${propertyId}`) && l.detail.includes("outcome=lost"),
     );
     expect(line?.brief).toContain(`城归${user.guohao}`);
-    expect(dispatched.filter((m) => m === "PropertyDemolished" || m === "PropertyLost")).toEqual([
-      "PropertyLost",
-    ]);
+    expect(
+      momentSequence(entries).filter((m) => m === "PropertyDemolished" || m === "PropertyLost"),
+    ).toEqual(["PropertyLost"]);
   });
 
   it("1 级都城:火攻打空防御仍保留城池", () => {
@@ -290,7 +280,7 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 3, e.players[me].position);
     setDefense(e, foeSeat, propertyId, 1); // 3 级城防御压到 1:一烧归零
     placePlayer(e, me, tileIndex);
-    const dispatched = recordMomentKinds(e);
+    const entries = recordMomentCtx(e);
     e.resolveSkill("huogong");
     e.resolveSkill("huogong", [tileIndex]);
     const h = e.players[foeSeat].properties.find((x) => x.propertyId === propertyId)!;
@@ -298,9 +288,9 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     expect(h.defense).toBe(fullDefenseOf(2)); // 回满新等级满值
     const line = e.log.find((l) => l.detail.includes("skillFireCity"));
     expect(line?.brief).toContain("城防降为 2 级");
-    expect(dispatched.filter((m) => m === "PropertyDemolished" || m === "PropertyLost")).toEqual([
-      "PropertyDemolished",
-    ]);
+    expect(
+      momentSequence(entries).filter((m) => m === "PropertyDemolished" || m === "PropertyLost"),
+    ).toEqual(["PropertyDemolished"]);
   });
 
   it("activeSkillIntent 打分链(统一原则):等级最高→购价最高→tileIndex 小;无合法城不出技", () => {

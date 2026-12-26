@@ -3,7 +3,6 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import type { BankruptcyAsset } from "@dafung/core/engine/bankruptcy";
 import { botAct } from "@dafung/core/engine/bot";
 import type { Player } from "@dafung/core/engine/model";
-import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
 import {
   giveJinnang,
   giveTreasure,
@@ -14,6 +13,7 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
+import { recordMomentCtx } from "./moment-trace";
 
 /** 给玩家一座可变卖的非都城。 */
 function giveSellableCity(e: GameEngine, p: Player) {
@@ -291,20 +291,6 @@ describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现�
 
 // ──────────────────── 收款派发下沉(#455 A3+A5):玩家间每次收款恰一派 ────────────────────
 describe("收款派发下沉(#455 A3+A5):直付/清偿收款点派 CashGained(收款方视角),恰一派", () => {
-  /** 包一层 dispatchMoment,记录派发的时机 + 完整 ctx(同 timing.test 口径)。 */
-  function recordCashMoments(e: GameEngine): { moment: GameMoment; ctx: MomentCtx }[] {
-    const entries: { moment: GameMoment; ctx: MomentCtx }[] = [];
-    const orig = e.dispatchMoment.bind(e);
-    (e as unknown as { dispatchMoment: (m: GameMoment, ctx: MomentCtx) => void }).dispatchMoment = (
-      m,
-      ctx,
-    ) => {
-      entries.push({ moment: m, ctx: { ...ctx } });
-      return orig(m, ctx);
-    };
-    return entries;
-  }
-
   it("直付路:payOrLiquidate ok 派 CashGained(subject=收款债主,amount=实收);creditor=null(归银行)不派", () => {
     const e = makeEngine(1);
     finishSetup(e);
@@ -312,7 +298,7 @@ describe("收款派发下沉(#455 A3+A5):直付/清偿收款点派 CashGained(�
     const creditor = e.players.find((q) => q !== payer)!;
     const payerCash0 = payer.cash;
     const creditorCash0 = creditor.cash;
-    const entries = recordCashMoments(e);
+    const entries = recordMomentCtx(e);
     const r = e.payOrLiquidate(payer, creditor, 150);
     expect(r).toBe("ok");
     expect(payer.cash).toBe(payerCash0 - 150); // 付款方实付
@@ -323,9 +309,9 @@ describe("收款派发下沉(#455 A3+A5):直付/清偿收款点派 CashGained(�
     expect(entries.filter((x) => x.moment === "CashLost")).toHaveLength(0); // 本窄面只测收款半边(付款侧 CashLost 由调用域派发)
 
     // creditor=null(税/行情等归银行):无玩家收款,不派发
-    const entries2 = recordCashMoments(e);
+    entries.length = 0;
     expect(e.payOrLiquidate(payer, null, 100)).toBe("ok");
-    expect(entries2.filter((x) => x.moment === "CashGained")).toHaveLength(0);
+    expect(entries.filter((x) => x.moment === "CashGained")).toHaveLength(0);
   });
 
   it("清偿路:confirm 清偿成功收款点派 CashGained(subject=债主),与付款方 CashLost(#452)成对且各恰一次", () => {
@@ -336,7 +322,7 @@ describe("收款派发下沉(#455 A3+A5):直付/清偿收款点派 CashGained(�
     p.cash = 100;
     p.treasures.push({ id: "t1", name: "宝", level: 5, count: 1, desc: "" }); // 指导价 600
     const creditorCash0 = creditor.cash;
-    const entries = recordCashMoments(e);
+    const entries = recordMomentCtx(e);
     expect(e.payOrLiquidate(p, creditor, 200)).toBe("liquidating");
     e.confirmBankruptcySettle([{ kind: "treasure", id: "t1" }]); // 实付 200 清偿 → 债主收款
     expect(p.cash).toBe(500);

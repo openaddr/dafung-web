@@ -17,6 +17,10 @@ interface CloseInfo {
   reason: string;
 }
 
+function closedWhileWaiting(desc: string, { code, reason }: CloseInfo): Error {
+  return new Error(`连接已关闭,等待落空(${desc};close code=${code}, reason=${reason})`);
+}
+
 /** 等待者登记:谓词 + resolve/reject + 超时句柄(超时当场抛,绝不裸等)。 */
 interface Waiter {
   pred: (m: ServerMsg) => boolean;
@@ -49,24 +53,16 @@ export class OnlineClient {
   private readonly arrivals = new WeakMap<ServerMsg, number>();
   private readonly waiters: Waiter[] = [];
   #connectionToken: string | null = null;
-  private openFlag = false;
-  private closedFlag = false;
-  private readonly closedInternal: Promise<CloseInfo>;
-  private closedInfo: CloseInfo = { code: 0, reason: "" };
-  /** onClose 里 resolve(close 事件必达,该 promise 永不 reject)。 */
-  private resolveClosed: (info: CloseInfo) => void = () => {};
+  // 主动关闭时立即停止上行，收到关闭事件后才能读到关闭信息。
+  private openFlag = true;
+  private closedInfo: CloseInfo | null = null;
+  private readonly closed = Promise.withResolvers<CloseInfo>();
 
   private constructor(
     private readonly transport: Pick<SeatTransport, "send" | "close">,
     readonly url: string,
     private readonly now: () => number,
-  ) {
-    this.openFlag = true;
-    this.closedInternal = new Promise<CloseInfo>((resolve) => {
-      // onClose 里 resolve;此处永不 reject(close 事件必达,bun WS 生命周期保证)。
-      this.resolveClosed = resolve;
-    });
-  }
+  ) {}
 
   /** 等待私有握手与首次归座消息，首份大厅或摘要仍留给调用方读取。 */
   static connect(url: string, options: OnlineClientOptions = {}): Promise<OnlineClient> {
@@ -138,7 +134,7 @@ export class OnlineClient {
   }
 
   get isClosed(): boolean {
-    return this.closedFlag;
+    return this.closedInfo !== null;
   }
 
   get replaced(): boolean {
@@ -159,20 +155,18 @@ export class OnlineClient {
 
   /** 等连接关闭(代理硬断/服务器解散后归零;超时当场抛)。 */
   async waitClosed(timeoutMs: number): Promise<CloseInfo> {
-    if (this.closedFlag) return this.closedInfo;
-    return await Promise.race([
-      this.closedInternal,
-      Bun.sleep(timeoutMs).then((): CloseInfo => {
-        throw new Error(`等待连接关闭超时(${timeoutMs}ms)`);
-      }),
-    ]);
+    if (this.closedInfo !== null) return this.closedInfo;
+    const timeout = Promise.withResolvers<void>();
+    const timer = setTimeout(timeout.resolve, timeoutMs);
+    const info = await Promise.race([this.closed.promise, timeout.promise]);
+    clearTimeout(timer);
+    if (info === undefined) throw new Error(`等待连接关闭超时(${timeoutMs}ms)`);
+    return info;
   }
 
   /** 收下一帧(缓冲优先;无帧则等,超时当场抛)。 */
-  async next(timeoutMs: number, desc = "下一帧下行"): Promise<ServerMsg> {
-    const buffered = this.buffer.shift();
-    if (buffered != null) return buffered;
-    return await this.waitFor(() => true, desc, timeoutMs);
+  next(timeoutMs: number, desc = "下一帧下行"): Promise<ServerMsg> {
+    return this.waitFor(() => true, desc, timeoutMs);
   }
 
   /** 等首个匹配谓词的下行帧(缓冲 FIFO 扫描,命中取出;不命中帧保留;等待者先到
@@ -185,6 +179,7 @@ export class OnlineClient {
     const hit = this.buffer.findIndex(pred);
     if (hit >= 0) return this.buffer.splice(hit, 1)[0]! as T;
     if (this.replaced) throw new Error(SEAT_REPLACED);
+    if (this.closedInfo !== null) throw closedWhileWaiting(desc, this.closedInfo);
     return await new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         const i = this.waiters.findIndex((w) => w.timer === timer);
@@ -292,18 +287,13 @@ export class OnlineClient {
    *  到超时只会掩盖断连事实)。 */
   private onClose({ code, reason }: CloseInfo): void {
     this.#connectionToken = null;
-    this.closedFlag = true;
     this.openFlag = false;
     this.closedInfo = { code, reason };
-    this.resolveClosed(this.closedInfo);
-    const waiters = [...this.waiters];
-    this.waiters.length = 0;
-    for (const w of waiters) {
+    this.closed.resolve(this.closedInfo);
+    for (const w of this.waiters.splice(0)) {
       clearTimeout(w.timer);
       w.reject(
-        new Error(
-          this.replaced ? SEAT_REPLACED : `连接已关闭,等待落空(${w.desc};close code=${code})`,
-        ),
+        this.replaced ? new Error(SEAT_REPLACED) : closedWhileWaiting(w.desc, this.closedInfo),
       );
     }
   }

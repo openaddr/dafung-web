@@ -172,6 +172,7 @@ export function SkillResourcePanel({
                   return (
                     <SkillCardButton
                       key={skill.id}
+                      pressScope={visible && !showingReading}
                       {...card}
                       className="skill-resource-card"
                       data-ready={offer?.select !== undefined}

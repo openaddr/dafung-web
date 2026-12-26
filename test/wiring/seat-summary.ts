@@ -1,6 +1,7 @@
 import type { GameEngine } from "@dafung/core/engine/authority";
+import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
-  eventsMsg,
+  encodeDownlink,
   type EventBatchMsg,
   type ReactionTiming,
   type SeatDecision,
@@ -9,6 +10,7 @@ import {
 import {
   projectSeatSummary,
   redactEvents,
+  seatDecisionDetailsOf,
   seatProgressOf,
 } from "@dafung/core/room/seat-projection";
 
@@ -34,8 +36,18 @@ export function seatSummary(
   };
 }
 
-export function seatEventBatch(authority: GameEngine, seat: number): EventBatchMsg {
+export function seatEventBatch(
+  authority: GameEngine,
+  seat: number,
+  batch: readonly GameEvent[] = authority.gameEvents,
+): EventBatchMsg {
   return JSON.parse(
-    eventsMsg(redactEvents(authority.gameEvents, seat), seatProgressOf(authority)),
+    encodeDownlink({
+      type: "events",
+      events: redactEvents(batch, seat),
+      progress: seatProgressOf(authority),
+      decisionPoint: null,
+      decisionDetails: seatDecisionDetailsOf(authority, seat),
+    }),
   ) as EventBatchMsg;
 }

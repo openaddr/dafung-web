@@ -390,12 +390,7 @@ body[data-screen="game"] .paper-skin::after {
   box-shadow: var(--ink-shadow-sm);
 }
 
-/* 笺头:单字朱印 + 标签 + 尾随发丝线。
-   结构:<header class="note-head"><i>印</i><span>标签</span></header>,
-   印章方块由组件内 <i> 提供字,这里给制式(朱砂底/纸字/方角/微旋转)。
-   字体刻意落文楷而不是小薇:ZCOOL XiaoWei 的离线镜像存在「空芯字形」
-   (声明的码位在 woff2 里是实心方块,实测 回/薇 坏)——新增文案不可裸排小薇,
-   见 DESIGN.md §4.3;<i> 印文是马善政(实测覆盖正常)。 */
+/* 笺头用文楷排标签，尾随发丝线。朱印与空态共用 artifact-empty.css 的印面。 */
 .note-head {
   display: flex;
   align-items: center;
@@ -409,26 +404,11 @@ body[data-screen="game"] .paper-skin::after {
   background: var(--hairline);
 }
 .note-head > i {
-  font-style: normal;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 22px;
   height: 22px;
-  flex: none;
-  font-family: var(--font-title);
   font-size: 14px;
-  line-height: 1;
-  /* 沉朱印:danger 亮朱向黑压一档衬近白字(深底对比;同 .cinnabar-btn 手筋) */
-  color: #ffead9;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-danger) 82%, black),
-    color-mix(in srgb, var(--color-danger) 55%, black)
-  );
   border-radius: 2px;
   rotate: -4deg;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 /* 弹窗基础样式放在 components 层。手册、选图和确认框用 utilities 覆盖尺寸、间距和字号。 */

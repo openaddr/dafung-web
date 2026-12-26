@@ -9,7 +9,7 @@ import { EFFECTS } from "@dafung/core/engine/effects";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import type { GameMoment, MomentCtx } from "@dafung/core/engine/timing";
+import type { GameMoment } from "@dafung/core/engine/timing";
 import { testEngine } from "@dafung/core/engine/testing";
 import {
   grantProperty,
@@ -24,6 +24,7 @@ import {
   finishSetupWithoutJinnang as finishSetup,
   passJinnang,
 } from "./guanzhong-opening";
+import { momentSequence, recordMomentCtx } from "./moment-trace";
 
 /** 驱动当前玩家完成回合(默认抉择),直到进入下一玩家 Roll 或 GameOver。 */
 function autoResolve(e: GameEngine) {
@@ -96,31 +97,6 @@ const fireCount = (e: GameEngine, skillId: string) =>
   e.log.filter((l) => l.detail.startsWith("skillFire ") && l.detail.includes(`skill=${skillId} `))
     .length;
 
-/** 包一层 dispatchMoment,记录派发的时机序列(仅测试观察用)。 */
-function recordMoments(e: GameEngine): string[] {
-  const calls: string[] = [];
-  const orig = e.dispatchMoment.bind(e);
-  (e as { dispatchMoment: (m: GameMoment, ctx: { subject: number }) => void }).dispatchMoment = (
-    m,
-    ctx,
-  ) => {
-    calls.push(m);
-    return orig(m, ctx);
-  };
-  return calls;
-}
-
-/** 包一层 dispatchMoment,记录派发的时机 + 完整 ctx(新时机 ctx 字段断言用)。 */
-function recordMomentCtx(e: GameEngine): { moment: GameMoment; ctx: MomentCtx }[] {
-  const entries: { moment: GameMoment; ctx: MomentCtx }[] = [];
-  const orig = e.dispatchMoment.bind(e);
-  (e as { dispatchMoment: (m: GameMoment, ctx: MomentCtx) => void }).dispatchMoment = (m, ctx) => {
-    entries.push({ moment: m, ctx: { ...ctx } });
-    return orig(m, ctx);
-  };
-  return entries;
-}
-
 /** 预读下一次骰面:牺牲骰复制引擎 rng 状态掷一次,不动引擎 rng(联机确定性同款保证)。 */
 function peekDie(e: GameEngine): number {
   const probe = createDice(0);
@@ -177,10 +153,10 @@ function visitorAndCityOwner() {
 describe("时机框架:派发点位", () => {
   it("开局时机序列:SetupComplete(最后落子者)→ GameStart(roundAnchor)→ TurnStart(首回合)", () => {
     const e = makeEngine(1);
-    const calls = recordMoments(e);
+    const entries = recordMomentCtx(e);
     finishSetup(e);
     // #456:起手发牌经 drawJinnang 单点派 JinnangGained(每座位一派,拍定要派),夹在 SetupComplete 与 GameStart 之间
-    expect(calls).toEqual([
+    expect(momentSequence(entries)).toEqual([
       "SetupComplete",
       "JinnangGained",
       "JinnangGained",
@@ -192,7 +168,7 @@ describe("时机框架:派发点位", () => {
 
   it("一回合的时机序列:BeforeMarch→BeforeRoll→DieRolled→AfterMarch→TurnEnd→(回合切换)TurnStart;回锚点时 TurnEnd→RoundEnd→RoundStart→TurnStart", () => {
     const e = makeEngine(1);
-    const calls = recordMoments(e);
+    const entries = recordMomentCtx(e);
     finishSetup(e);
     landActiveOn(e, freePropertyTile(e).index);
     autoResolve(e); // 第一位玩家完整回合
@@ -201,7 +177,7 @@ describe("时机框架:派发点位", () => {
     expect(e.round).toBe(2);
     // 行军路径和固定城池效果另有用例，这里只核对公共时机顺序。
     const routeMoments = new Set(["PassedPlayer", "MarchPassedCity", "TreasureGained"]);
-    expect(calls.filter((moment) => !routeMoments.has(moment))).toEqual([
+    expect(momentSequence(entries).filter((moment) => !routeMoments.has(moment))).toEqual([
       "SetupComplete",
       "JinnangGained", // #456:起手发牌每座位一派(drawJinnang 单点)
       "JinnangGained",
@@ -600,7 +576,7 @@ describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
     grantSkills(e, 0, ids);
     finishSetup(e);
     const lastPicker = e.draftOrder[e.draftOrder.length - 1];
-    expect(entries.map((x) => x.moment)).toEqual([
+    expect(momentSequence(entries)).toEqual([
       "SetupComplete",
       "JinnangGained",
       "JinnangGained",

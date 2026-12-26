@@ -727,6 +727,34 @@ describe("事件→动效映射表(合成批)", () => {
     expect(prior.actions[0].source).toMatchObject({ kind: "skill", seat: 0, skillId: "jixing" });
   });
 
+  it("军情密探弹层沿用提取时的锦囊手牌，连续窥探和关闭后重开只显示本次结果", async () => {
+    const e = E();
+    const sink = createEngineSink();
+    const peek = () => useFxStore.getState().peek;
+    const event: GameEvent = {
+      kind: "peekApplied",
+      seat: 0,
+      round: 1,
+      turn: 1,
+      viewerSeat: 0,
+      targetSeat: 1,
+      cardId: "军情密探",
+      hand: ["急行令"],
+    };
+    const first = synth(e, [event]);
+    event.hand.length = 0;
+    await present(first, sink);
+    expect(peek()?.hand).toEqual(["急行令"]);
+    expect(peek()?.hand).toBe(first.find((cue) => cue.kind === "peekRevealed")!.hand);
+
+    await present(synth(e, [event]), sink);
+    expect(peek()?.hand).toEqual([]);
+    useFxStore.getState().closePeek();
+    expect(peek()).toBeNull();
+    await present(synth(e, [{ ...event, hand: ["冲车"] }]), sink);
+    expect(peek()?.hand).toEqual(["冲车"]);
+  });
+
   it("座位契约校验:座位型事件缺有效座位当场炸出(零兜底)", () => {
     const e = E();
     expect(() =>
@@ -918,8 +946,8 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
       {
         kind: "duelSigns",
         sides: [
-          { seat: 0, playerId: e.players[0].id, guohao: "魏", colorIndex: 0, roll: 6 },
-          { seat: 1, playerId: e.players[1].id, guohao: "蜀", colorIndex: 1, roll: 1 },
+          { seat: 0, guohao: "魏", colorIndex: 0, roll: 6 },
+          { seat: 1, guohao: "蜀", colorIndex: 1, roll: 1 },
         ],
         winnerSeat: 0,
       },
@@ -1344,8 +1372,8 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         {
           kind: "duelSigns",
           sides: [
-            { seat: 0, playerId: "p0", guohao: "魏", colorIndex: 0, roll: 6 },
-            { seat: 1, playerId: "p1", guohao: "蜀", colorIndex: 1, roll: 1 },
+            { seat: 0, guohao: "魏", colorIndex: 0, roll: 6 },
+            { seat: 1, guohao: "蜀", colorIndex: 1, roll: 1 },
           ],
           winnerSeat: 0,
         },
@@ -1357,8 +1385,8 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
       {
         op: "duelSigns",
         sides: [
-          { seat: 0, playerId: "p0", guohao: "魏", colorIndex: 0, roll: 6 },
-          { seat: 1, playerId: "p1", guohao: "蜀", colorIndex: 1, roll: 1 },
+          { seat: 0, guohao: "魏", colorIndex: 0, roll: 6 },
+          { seat: 1, guohao: "蜀", colorIndex: 1, roll: 1 },
         ],
         winnerSeat: 0,
       },

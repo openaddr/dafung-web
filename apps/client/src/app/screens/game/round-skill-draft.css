@@ -58,20 +58,6 @@
   padding: 0 12px 8px;
 }
 
-.round-skill-held-heading {
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-height: calc(var(--touch-dialog-control) + 4px);
-  padding-inline-end: var(--touch-dialog-control);
-  border-block-end: 1px solid var(--hairline);
-}
-
-.round-skill-held-title {
-  color: var(--color-gold);
-  font: 19px / 1.2 var(--font-wenkai);
-}
-
 .round-skill-held-body {
   min-height: 0;
   padding: 6px 0;

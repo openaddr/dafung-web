@@ -311,7 +311,7 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const before = projectSeatSummary(game, 0);
   expect(publicCardsForSnapshot(before)).toMatchObject({
-    moverSeat: 0,
+    kind: "inspection",
     tileIndex: checkpoint.index,
     response: null,
   });
