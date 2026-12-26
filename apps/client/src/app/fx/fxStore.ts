@@ -279,8 +279,6 @@ interface FxState {
   coinBursts: CoinBurstFx[];
   /** 金钱飞行归账(#764):在途铜钱集(进账方向,present 合帧后单枚下发)。 */
   cashFlies: CashFlyFx[];
-  /** 拼点签面在场。编排器在关幕后补发遮挡期间的同步演出。 */
-  overlayActive: boolean;
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
   /** 实时终局尚未宣判的各轮签面，签面、席位栏和播报共用。 */
@@ -307,8 +305,6 @@ interface FxState {
   spawnCashFly(playerId: string, amount: number, from: BoardAnchor, onArrival?: () => void): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
-  /** 标记沙盘当前是否在播放拼点，resetFx 时清除。 */
-  setOverlayActive(on: boolean): void;
   setVictoryPresentation(presentation: VictoryPresentation | null): void;
   addMarching(id: string): void;
   removeMarching(id: string): void;
@@ -398,7 +394,6 @@ export const useFxStore = create<FxState>()(
     inkBlots: [],
     coinBursts: [],
     cashFlies: [],
-    overlayActive: false,
     victoryPresentation: null,
     pendingDuels: [],
 
@@ -835,10 +830,6 @@ export const useFxStore = create<FxState>()(
       return fly;
     },
 
-    setOverlayActive(on) {
-      set({ overlayActive: on });
-    },
-
     setVictoryPresentation(presentation) {
       set({ victoryPresentation: presentation, pendingDuels: [] });
     },
@@ -978,7 +969,6 @@ export const useFxStore = create<FxState>()(
         inkBlots: [],
         coinBursts: [],
         cashFlies: [],
-        overlayActive: false,
         victoryPresentation: null,
         pendingDuels: [],
       });

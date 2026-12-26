@@ -49,7 +49,6 @@ export function dismissInFlightPresentation(snap?: {
   useFxStore.setState({
     progress: null,
     pendingSeatChanges: [],
-    overlayActive: false,
     marchReadout: null,
     marchArrival: null,
     pulses: [],
@@ -697,12 +696,7 @@ export async function present(
       case "duelSigns": {
         // 签面收场后才推进后续账目并补发本批暂存的演出。
         // 决胜平局已开新窗时，上一轮加点由签下回执交代，新窗无需等待亮牌尾段。
-        useFxStore.getState().setOverlayActive(true);
-        try {
-          await sink.showDuelSigns(ev);
-        } finally {
-          if (isCurrent()) useFxStore.getState().setOverlayActive(false);
-        }
+        await sink.showDuelSigns(ev);
         if (canPlay() && !overlayAheadFrom(i)) await flushDeferred();
         break;
       }

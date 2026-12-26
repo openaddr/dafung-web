@@ -3,7 +3,6 @@ import { Button } from "@base-ui/react/button";
 import { isTauri } from "@tauri-apps/api/core";
 import { useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
-import { getMapSource } from "@app/map-sources";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
 import { ManualModal } from "@app/screens/manual/ManualModal";
 import { MapSelectPanel } from "@app/screens/setup/MapSelectPanel";
@@ -27,7 +26,7 @@ interface HomeScreenProps {
   initialMapId: string | null;
   /** 接线方将选中地图持久化至 localStorage。 */
   onMapChange?: (mapId: string) => void;
-  mapSource?: MapSource;
+  mapSource: MapSource;
 }
 
 export function HomeScreen({
@@ -38,7 +37,7 @@ export function HomeScreen({
   onSoundOpenChange,
   initialMapId,
   onMapChange,
-  mapSource = getMapSource(),
+  mapSource,
 }: HomeScreenProps) {
   const [pickedMap, setPickedMap] = useState<string | null>(null);
   const selectedMapId = pickedMap === null ? initialMapId : pickedMap;

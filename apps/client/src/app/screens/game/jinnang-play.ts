@@ -121,7 +121,6 @@ export function useJinnangPlay(
     if (facts.length > 0) detail = facts.join(" · ");
   }
   return {
-    clearReading: () => setReading(null),
     skillReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
     hand: {
       options,

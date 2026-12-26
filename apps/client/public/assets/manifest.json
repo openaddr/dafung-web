@@ -229,6 +229,7 @@
     "author": "nanoPlink (Freesound,「hunting-horn-bass.wav」lq ogg 预览直链)",
     "fetched_at": "2026-10-29",
     "review_required": false,
+    "retired": true,
     "retired_at": "2026-11-26",
     "retired_reason": "#1633 由项目合成的短木闩接替驻跸长号角"
   },
@@ -257,7 +258,10 @@
     "license": "Public domain",
     "author": "龚贤(Gong Xian,清);Commons 全卷扫描 35195×1987 中段裁带 x8700-24300(弃左题跋尾、纵向弃底部印区)→ 2880×359 webp q80",
     "fetched_at": "2026-10-31",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "界面已无显示位置，移除空闲预热"
   },
   "jinnang:delay": {
     "path": "assets/jinnang/delay.webp",
@@ -265,7 +269,10 @@
     "license": "项目生成素材，随本项目使用",
     "author": "ImageGen（#1410 完整小场景）",
     "fetched_at": "2026-11-20",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "#1736 改用 v27-delay"
   },
   "jinnang:jade": {
     "path": "assets/jinnang/jade.webp",
@@ -273,7 +280,10 @@
     "license": "项目生成素材，随本项目使用",
     "author": "ImageGen（#1410 完整小场景）",
     "fetched_at": "2026-11-20",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "#1736 改用 v27-steal"
   },
   "jinnang:fire": {
     "path": "assets/jinnang/fire.webp",
@@ -281,7 +291,10 @@
     "license": "项目生成素材，随本项目使用",
     "author": "ImageGen（#1410 完整小场景）",
     "fetched_at": "2026-11-20",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "#1736 改用 V27 共用图集"
   },
   "jinnang:counter": {
     "path": "assets/jinnang/counter.webp",
@@ -297,7 +310,10 @@
     "license": "项目生成素材，随本项目使用",
     "author": "ImageGen（#1410 完整小场景）",
     "fetched_at": "2026-11-20",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "#1736 改用 v27-ambush"
   },
   "treasure:hat-photo-retired": {
     "path": "assets/treasures/treasure-hat.webp",
@@ -482,7 +498,10 @@
     "license": "CC0",
     "author": "IndigoRay (Freesound,「Belt Buckle」lq ogg 预览直链)",
     "fetched_at": "2026-11-26",
-    "review_required": false
+    "review_required": false,
+    "retired": true,
+    "retired_at": "2026-12-26",
+    "retired_reason": "#1823 移除使用这段录音的混音，试听目录也未使用"
   },
   "audio:bass-drum": {
     "path": "assets/audio/audio-bass-drum.ogg",

@@ -139,7 +139,6 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             }
             key={tile.index}
             data-tile={tile.index}
-            data-name={tile.name}
             data-city-target={state.isCityTarget || undefined}
             data-city-readout={state.showDefenseReadout || undefined}
             data-city-target-selected={(state.isCityTarget && state.isCityPicked) || undefined}

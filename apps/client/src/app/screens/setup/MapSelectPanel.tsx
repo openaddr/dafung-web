@@ -6,7 +6,6 @@ import { Button } from "@base-ui/react/button";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import { formatMoney } from "@dafung/core/engine/money";
-import { getMapSource } from "@app/map-sources";
 import { useMapCatalog } from "./useMapCatalog";
 import { Dialog, DialogContent } from "@app/components/ui/dialog";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
@@ -17,8 +16,7 @@ import { InkBreathe, SealEmpty } from "@app/screens/shared/ArtifactEmpty";
 // #832:矮横屏档密度收放(清单 34vh/预览段 8px),本面板专属不进共享文件。
 
 interface MapSelectPanelProps {
-  /** 默认使用 getMapSource()，测试可注入内存实现。 */
-  mapSource?: MapSource;
+  mapSource: MapSource;
   /** 进来时已选中的地图 id;null = 房间尚未选图,无预选(不兜底选第一张)。 */
   currentMapId: string | null;
   onConfirm: (mapId: string) => void;
@@ -178,7 +176,7 @@ function MapPreview({ mapSource, mapId }: { mapSource: MapSource; mapId: string 
 }
 
 export function MapSelectPanel({
-  mapSource = getMapSource(),
+  mapSource,
   currentMapId,
   onConfirm,
   onCancel,

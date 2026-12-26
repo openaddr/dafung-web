@@ -56,17 +56,6 @@ export const Theme = {
   // 暗金饰线
   goldWash: hex("9c8a5e"),
 
-  groupNames: {
-    a: "中原",
-    b: "荆楚",
-    c: "岭南",
-    d: "巴蜀",
-    e: "西凉",
-    f: "幽燕",
-    g: "青徐",
-    h: "江东",
-  } as Record<string, string>,
-
   // 城池档位两字名(ADR-0042 决策 6/7:读数场合缀「名城」式两字名,板上不立文字牌)。
   // 单字 tier 唯一源 = economy.CityTier;上游 UI 直接取用,不各写各的对照。
   cityTierNames: {
@@ -75,17 +64,10 @@ export const Theme = {
     名: "名城",
   } satisfies Record<CityTier, string>,
 
-  // ── 属性色变体(#253 布局骨架)──
-  // 一属性一色;每属性两档:无后缀 = 墨面档(#509 换血后宣纸面已是深底,此档按
-  // panel/panelHi 深底调亮,小字 ≥4.5:1),Bright = 漆木深底(仪表条)亮变体(值沿用)。
-  // 徽章/数值一律吃 --color-attr-* token,组件零硬编码色值。
-  // 生成器(gen:theme)只认顶层 Rgb，属性色平铺为 attr* 键。
+  // 诸侯总览与牌面使用的属性色，由 gen:theme 生成 --color-attr-*。
   attrCash: hex("7cab66"), // 现金 = 青绿(重要数字最高优先,brush 加大)
-  attrCashBright: hex("8fbf77"), // 现金·漆底亮档
   attrCity: hex("76aaa5"), // 城池 = 黛青(同 sealQing)
-  attrCityBright: hex("7fb0ad"), // 城池·漆底亮档(黛青提亮,原型无此件,按同族推导)
   attrGem: hex("d89a55"), // 珍宝 = 橙金
-  attrGemBright: hex("e09a52"), // 珍宝·漆底亮档
   attrSkillBright: hex("e07a6a"), // 玩家持技·漆底亮档
 
   // V27 高区分八色，始终按房间 colorIndex 取色。第八席深梅紫。
@@ -153,7 +135,6 @@ export const Theme = {
       neutralFrame: hex("604b37"),
       neutralFill: hex("efe2c8"),
       readoutStroke: hex("f1e3c7"),
-      divider: hex("565b60"),
     },
     burning: {
       flame: hex("8c3624"),
@@ -188,7 +169,6 @@ export const Motion = {
     reveal: 600,
     /** 铜钱雨与余额变化提示共用的时长，对应 --dur-fx。 */
     fx: 1300,
-    banner: 1800,
     /** 常驻呼吸基准(2600ms):旌旗摇曳/光晕脉动等 infinite 呼吸统一挂此,个体允许整数倍/半频。 */
     ambient: 2600,
   },

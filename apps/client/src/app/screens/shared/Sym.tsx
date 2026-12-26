@@ -57,13 +57,11 @@ export function Sym({
   name,
   size = 14,
   className,
-  strokeWidth = 1.6,
 }: {
   name: SymName;
   /** 渲染高度（px），宽度按 22×16 的 viewBox 等比缩放。 */
   size?: number;
   className?: string;
-  strokeWidth?: number;
 }) {
   return (
     <svg
@@ -76,7 +74,7 @@ export function Sym({
     >
       <g
         stroke="currentColor"
-        strokeWidth={strokeWidth}
+        strokeWidth={1.6}
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="currentColor"

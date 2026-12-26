@@ -7,11 +7,10 @@
 // 3. 关闭还焦:卸载时把焦点还给挂载前的元素(元素已离 DOM 则放弃,不猜转移目标)。
 import {
   cloneElement,
-  isValidElement,
   useEffect,
   useLayoutEffect,
   useRef,
-  type ReactNode,
+  type ReactElement,
   type Ref,
 } from "react";
 
@@ -32,19 +31,15 @@ function focusableIn(container: HTMLElement): HTMLElement[] {
 }
 
 interface DialogFocusScopeProps {
-  /** 把陷阱行为合并到子元素上(BannerShell/VictoryScreen 均以此挂壳,不引入额外 DOM 节点;
-   *  子元素自带 ref 时与其组合,不覆盖)。 */
-  asChild?: boolean;
-  /** 当前是否拥有焦点；临时让出时保留内容树和滚动。 */
-  active?: boolean;
+  /** 当前是否拥有焦点。临时让出时保留内容树和滚动。 */
+  active: boolean;
   /** 被上层覆盖或收为看局面时，焦点由当前界面管理。 */
   restoreOnClose?: boolean;
-  children: ReactNode;
+  children: ReactElement<{ ref?: Ref<HTMLElement> }>;
 }
 
 export function DialogFocusScope({
-  asChild,
-  active = true,
+  active,
   restoreOnClose = true,
   children,
 }: DialogFocusScopeProps) {
@@ -158,18 +153,10 @@ export function DialogFocusScope({
     [],
   );
 
-  if (!asChild || !isValidElement(children)) {
-    return (
-      <div ref={containerRef as Ref<HTMLDivElement>} style={{ display: "contents" }}>
-        {children}
-      </div>
-    );
-  }
-  const child = children as React.ReactElement<{ ref?: Ref<HTMLElement> }>;
-  return cloneElement(child, {
+  return cloneElement(children, {
     ref: (node: HTMLElement | null) => {
       containerRef.current = node;
-      const childRef = child.props.ref;
+      const childRef = children.props.ref;
       if (typeof childRef === "function") childRef(node);
       else if (childRef && typeof childRef === "object") childRef.current = node;
     },

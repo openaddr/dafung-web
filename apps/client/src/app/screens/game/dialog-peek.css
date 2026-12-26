@@ -74,16 +74,12 @@
   padding-inline: var(--touch-dialog-control);
 }
 
-[data-banner-heading][data-peek-close] {
-  padding-inline: calc(2 * var(--touch-dialog-control));
-}
-
 [data-banner-heading] > .dialog-control {
   inset-block-start: 50%;
   translate: 0 -50%;
 }
 
-[data-banner-heading]:not([data-peek-close]) > .dialog-minimize,
+[data-banner-heading] > .dialog-minimize,
 .banner-shell > .dialog-minimize {
   inset-inline-end: 2px;
 }

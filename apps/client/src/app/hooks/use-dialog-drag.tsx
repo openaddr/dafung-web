@@ -1,19 +1,14 @@
-// 弹窗题名拖动共享原语(#674):全部居中弹窗的题名行拖拽,两条壳(ui/dialog 底件系
-// 与 BannerShell 横幅系)共用同一份逻辑,单源在此。口径(规格逐条落死):
+// ui/dialog 的题名行拖动。对局中由 DialogDragProvider 禁用把手。
 //   - 模态语义零改动:遮罩仍拦指针、焦点陷阱/Esc/点遮罩关闭照旧,本原语只动位移。
 //   - 手势 = 仅题名行:pointerdown 命中题名行才启动,起点在 button 上(X/决策钮)豁免;
 //     位移 <10px 松手不算拖,原点击语义保留。通过 pointer events 处理触屏手势,
 //     题名行 touch-action:none 防触屏滚动劫持(内容区滚动不受影响——手势只属题名行)。
-//   - 位移 = --drag-x/--drag-y CSS 变量,setProperty 命令式更新,不进 React state/
-//     渲染路径;消费方在本体 transform/translate 上组合变量(各壳自定,见 dialog.tsx /
-//     BannerShell / ConfirmDialog)。React 重渲染安全:变量键不在任何 React 管理的
-//     style 里,重渲染只 diff 它自己的键,命令式写入不会被抹。
+//   - 在弹层本体写入 --drag-x/--drag-y，拖动期间无需更新 React 状态。
 //     #1140 渲染税:两变量经 app.css @property 注册 inherits:false——普通继承式
 //     custom property 每 pointermove 写入都会把弹层全部后代的 computed style 打脏
 //     (拖一下 = 大子树逐帧 style recalc);非继承后写入只脏本体一个元素,位移消费
 //     又全在本体根元素上,行为零改动。
-//   - 位置零记忆:每次打开回中心。底件系弹层关闭即整树卸载,变量随元素离场;同实例
-//     内容更替(BannerShell 题名 A→B,#90 同身份协议)走 resetKey 复位。
+//   - 弹层卸载时清除位移，重新打开时居中。
 //   - clamp(#845 视口钳制,取代 #674 的「题名行不出视口」):锚 = 弹层本体盒(拖动
 //     起点测一次,全程用这份测量,不逐帧读 DOM)。× 关钮居弹层右上(top/right 12px),
 //     钳制保证 × 所在的右/顶带恒在屏内:
@@ -24,12 +19,10 @@
 //     取 max(0, ·)。模态语义零变化(ADR-0031:遮罩拦指针/焦点陷阱/Esc/点外关闭)。
 //   - 吸附与遮罩联动:落点在默认中心 ±SNAP_RADIUS_PX 内松手 → 吸附回正(变量归零)+
 //     遮罩复原;非零位移且超出吸附半径 → dimmed=true,遮罩减淡至 OVERLAY_TINT_DIMMED。
-//     两档色值单源 = 下面两个常量,ui/dialog 遮罩与 banner-overlay 都从这里取色。
 import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -78,9 +71,6 @@ interface DragSession {
 interface DialogDragOptions {
   /** 弹窗本体元素:CSS 变量的宿主(本体 transform/translate 消费变量,写与读同件)。 */
   popupRef: RefObject<HTMLElement | null>;
-  /** 复位键:变化即归零(BannerShell 题名更替 = 内容换新,位置回中心;底件系关闭即
-   *  卸载,不需要)。 */
-  resetKey?: string;
 }
 
 /** 一次拖拽原语会话暴露给壳的完整状态(handleProps 摊题名行、dimmed 联动遮罩)。
@@ -100,7 +90,7 @@ interface DialogDragState {
   dimmed: boolean;
 }
 
-export function useDialogDrag({ popupRef, resetKey }: DialogDragOptions): DialogDragState {
+export function useDialogDrag({ popupRef }: DialogDragOptions): DialogDragState {
   const handleRef = useRef<HTMLElement | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
   /** 当前偏移(会话之间存续;写变量与吸附判定都从这里出发)。 */
@@ -116,18 +106,6 @@ export function useDialogDrag({ popupRef, resetKey }: DialogDragOptions): Dialog
     },
     [popupRef],
   );
-
-  // 内容更替即新开:复位键变化 → 变量归零 + 减淡清零。挂载首跑不复位(新挂元素本无
-  // 变量,键也未变);复位时弹窗元素必在树内(键变化只发生在存活实例上),ref 空即
-  // 接线 bug,writeVars 里炸出来(零兜底)。
-  const prevResetKey = useRef(resetKey);
-  useEffect(() => {
-    if (prevResetKey.current === resetKey) return;
-    prevResetKey.current = resetKey;
-    offsetRef.current = { x: 0, y: 0 };
-    writeVars(offsetRef.current);
-    setDimmed(false);
-  }, [resetKey, writeVars]);
 
   const apply = useCallback(
     (s: DragSession, client: DragPoint) => {
@@ -241,10 +219,7 @@ function useDialogDragContext() {
   return handle;
 }
 
-/** 题名行把手节点(ui/dialog 底件系):消费所在 DialogContent 的拖拽原语,自身渲染
- *  为题名行元素并挂上 handleProps(ref + pointer 事件 + 触屏隔离)。必须
- *  渲染在 DialogContent 子树内(provider 下游);元素类型随壳自选(题名行 = div/
- *  span/h3)。BannerShell 不走 Portal、不进本 context,直接调 useDialogDrag。 */
+/** 题名行在 DialogContent 内挂上拖动手势。 */
 export function DialogDragHandle({
   as = "div",
   className,
@@ -253,7 +228,7 @@ export function DialogDragHandle({
   ...rest
 }: {
   /** 把手元素类型(题名行所在标签,各壳自选)。 */
-  as?: "div" | "span" | "h3";
+  as?: "div" | "h3";
   className?: string;
   /** data-testid(调用方传 testids 单源的 modalDragHandle,本件不写死)。 */
   testid?: string;

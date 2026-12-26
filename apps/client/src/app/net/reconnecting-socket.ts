@@ -38,9 +38,7 @@ export interface ReconnectingSocketOptions {
   timer?: TimerLike;
   /** 抖动随机源(测试注入常量使退避序列确定)。 */
   random?: () => number;
-  /** 退避参数(默认照搬拆分前常量;暴露成选项仅为测试可断言,生产不覆写)。 */
-  baseMs?: number;
-  maxMs?: number;
+  /** 测试可降低重试上限以验证重连耗尽。 */
   maxAttempts?: number;
 }
 
@@ -51,8 +49,6 @@ export class ReconnectingSocket {
   private readonly socketFactory: (url: string) => WebSocketLike;
   private readonly timer: TimerLike;
   private readonly random: () => number;
-  private readonly baseMs: number;
-  private readonly maxMs: number;
   private readonly maxAttempts: number;
 
   private ws: WebSocketLike | null = null;
@@ -81,8 +77,6 @@ export class ReconnectingSocket {
       clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
     };
     this.random = opts.random ?? Math.random;
-    this.baseMs = opts.baseMs ?? 1000;
-    this.maxMs = opts.maxMs ?? 30000;
     this.maxAttempts = opts.maxAttempts ?? 10;
   }
 
@@ -158,14 +152,14 @@ export class ReconnectingSocket {
     return () => this.errorCbs.delete(cb);
   }
 
-  /** 指数退避重连调度(参数语义照搬:base×2^n 封顶 max,×(0.7+rand×0.6) 抖动)。 */
+  /** 从 1 秒起指数退避，封顶 30 秒后再加抖动。 */
   private scheduleReconnect(): void {
     if (this.closedByUs || this.ws || this.reconnectTimer != null) return;
     if (this.reconnectAttempts >= this.maxAttempts) {
       this.statusCbs.forEach((cb) => cb("gaveUp"));
       return;
     }
-    const backoff = Math.min(this.baseMs * 2 ** this.reconnectAttempts, this.maxMs);
+    const backoff = Math.min(1000 * 2 ** this.reconnectAttempts, 30000);
     const delayMs = backoff * (0.7 + this.random() * 0.6); // ±30% 抖动
     this.reconnectAttempts++;
     this.progressCbs.forEach((cb) =>

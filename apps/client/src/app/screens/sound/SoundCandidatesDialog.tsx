@@ -3,7 +3,7 @@ import { Button } from "@base-ui/react/button";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import type { SoundEvent } from "@app/fx/sound-clips";
+import { soundAssetUrl, type SoundEvent } from "@app/fx/sound-clips";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
@@ -77,7 +77,7 @@ export function SoundCandidatesDialog({
     ...(row.recordings ?? []).map(({ file, label, volume }) => ({
       key: file,
       label,
-      source: { media: "/assets/audio/" + file, volume },
+      source: { media: soundAssetUrl(file), volume },
     })),
     ...local.map((file) => ({ key: "file-" + file.id, label: file.name, source: file })),
   ];

@@ -76,13 +76,13 @@ function Coin({
   y,
   dx,
   dy,
-  delayMs = 0,
+  delayMs,
 }: {
   x: number;
   y: number;
   dx: number;
   dy: number;
-  delayMs?: number;
+  delayMs: number;
 }) {
   return (
     <g transform={`translate(${x} ${y})`}>
@@ -799,7 +799,6 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   return (
     <svg
       className="fx-cash-fly"
-      data-fx-cash-fly=""
       data-testid={TESTIDS.cashFly(seat)}
       viewBox={`-${cashRadius} -${cashRadius} ${cashRadius * 2} ${cashRadius * 2}`}
       width={cashRadius * 2}

@@ -212,7 +212,6 @@ export function BankruptcyScroll({
         <BannerShell
           title="破产清算"
           testid={T.bankruptcyScroll}
-          fullHeight
           bodyKey={category}
           className="bankruptcy-shell"
           headingAside={
@@ -330,7 +329,6 @@ export function BankruptcyScroll({
       </Tabs.Root>
       {confirmingBankruptcy && (
         <ConfirmDialog
-          danger
           title="宣告破产"
           confirmLabel="确认破产"
           cancelLabel="返回清算"

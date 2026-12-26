@@ -26,7 +26,6 @@ const TEXTURE_URLS = [
   CITY_ART_URLS.table,
   ...TREASURE_CATALOG_ART_URLS,
   "/assets/textures/texture-zhulin.webp",
-  "/assets/textures/texture-gongxian-shanshui.webp",
 ];
 
 function nextIdle(): Promise<void> {

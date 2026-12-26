@@ -27,7 +27,7 @@ export interface MapTile {
   name: string;
   pos: number[]; // [x, y]，均须为有限数
   type?: "Property"; // 可省略。配置时唯一合法格型为 "Property"。
-  group?: string; // 区域分组字母(Theme.groupNames a–h):城池格必配,loadMap 校验
+  group?: string; // 地图内的区域分组，loadMap 校验必填。
   /** 地图逐城指定档位，loadMap 依据 CITY_TIERS 校验。 */
   tier: CityTier;
   price: number; // 选都和购地的城价(两):有限非负数,免费城显式写 0
@@ -41,7 +41,6 @@ const SUPPORTED_VERSION = 1;
 
 export interface MapCatalog {
   get(id: string | null): PropertyDef | null;
-  groupMembers(group: string): string[];
 }
 
 export interface LoadedMap {
@@ -149,7 +148,7 @@ export function loadMap(data: unknown): LoadedMap {
       fail(`第 ${i + 1} 城 price 必配且须为有限非负数(免费城显式写 0)`);
     }
     if (!t.group) {
-      fail(`第 ${i + 1} 城 group 必配(区域分组字母,Theme.groupNames a–h)`);
+      fail(`第 ${i + 1} 城 group 必配(区域分组字母)`);
     }
     // 城池档位(ADR-0042 决策 3):逐城必配 + 白名单校验,零兜底——
     // 配置即唯一事实源,不搞「按数值形状反推档位」的分类函数(第二事实源)。
@@ -168,20 +167,10 @@ export function loadMap(data: unknown): LoadedMap {
     });
   });
 
-  // catalog(按 id / 按 group 查询)
   const byId = new Map(properties.map((p) => [p.id, p]));
-  const byGroup = properties.reduce<Map<string, string[]>>((m, p) => {
-    const arr = m.get(p.group) ?? [];
-    arr.push(p.id);
-    m.set(p.group, arr);
-    return m;
-  }, new Map());
   const catalog: MapCatalog = {
     get(id) {
       return id ? (byId.get(id) ?? null) : null;
-    },
-    groupMembers(group) {
-      return byGroup.get(group) ?? [];
     },
   };
 

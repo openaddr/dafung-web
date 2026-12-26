@@ -3,13 +3,8 @@
 // 由 components.json + `bunx shadcn add dialog` 的拷贝管线维护(已按水墨主题改皮,
 // 后续 CLI 更新组件时 diff 这里的改皮差异)。部件映射:Overlay→Backdrop、
 // Content→Popup,导出名与 data-slot 沿用 shadcn 惯例不变。
-// 简单确认框/纯表单弹层直接用本文件;器物级自定义皮肤(如游戏横幅 BannerShell)
-// 直接用 @base-ui/react 的 Dialog 原语自行组皮,行为口径(焦点陷阱/aria-modal/
-// Esc/点外关闭)与本底件保持一致。
-// 题名拖动(#674):底件系弹窗出厂即带——本体外挂 --drag-x/--drag-y 变量消费位,
-// 拖拽逻辑单源在 hooks/use-dialog-drag;shell 经 <DialogDragHandle> 组件把手摊在
-// 题名行上(PileShell/ConfirmDialog/MapSelectPanel/JinnangDetailSheet 宽裕屏形态),
-// 业务弹窗(children)零改动。遮罩随拖离中心减淡,色值单源在 hook 文件。
+// 确认框和表单弹层共用本底件。对局外的弹层可在题名行挂 DialogDragHandle，
+// 位移和遮罩减淡由 useDialogDrag 控制。
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "@app/utils/cn";
@@ -105,7 +100,6 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
-  overlayProps,
   ref: contentRef,
   initialFocus,
   finalFocus,
@@ -114,10 +108,6 @@ function DialogContent({
 }: Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, "style" | "className"> & {
   className?: string;
   style?: React.CSSProperties;
-  /** 透传给内部遮罩(DialogOverlay)。非模态弹层(modal="trap-focus")需要遮罩
-   *  pointer-events 放行底层交互——必须走内联 style:banner.css 等未分层规则里的
-   *  pointer-events:auto 恒压过 utilities 层的 pointer-events-none 类。 */
-  overlayProps?: React.ComponentProps<typeof DialogPrimitive.Backdrop>;
 }) {
   const peek = useDialogMinimize();
   const hidden = peek?.hidden === true;
@@ -165,7 +155,6 @@ function DialogContent({
   return (
     <DialogPrimitive.Portal keepMounted={hidden || minimize !== undefined} hidden={hidden}>
       <DialogOverlay
-        {...overlayProps}
         data-testid={minimize !== undefined ? TESTIDS.modalBackdrop : undefined}
         dimmed={drag.dimmed}
         stacked={stacked}
