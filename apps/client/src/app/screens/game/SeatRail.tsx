@@ -1,5 +1,5 @@
 // 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
-// 左翼按座次展示国号、银两、城池和锦囊张数。
+// 左翼按座次展示国号、银两、城池数、锦囊张数和珍宝件数。
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@base-ui/react/button";
@@ -58,6 +58,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.cash === b.p.cash &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
+    a.p.treasures.length === b.p.treasures.length &&
     a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
     a.receiptEdge === b.receiptEdge &&
@@ -121,6 +122,7 @@ const SeatCell = memo(function SeatCell({
     return pendingStrikeCash(s.strike, seat, supply, purchase);
   });
   const handCount = p.jinnangHandCount - usePendingMarchDraws(p.id);
+  const treasureCount = p.treasures.length;
   const handDraw = useFxStore((s) => (self ? s.handDraw : null));
   const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
   const source = useFxStore((state) => cardSourceSeat(state) === seat);
@@ -129,7 +131,7 @@ const SeatCell = memo(function SeatCell({
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
   const cash = held === null ? p.cash : held;
-  const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张`;
+  const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张，珍宝 ${treasureCount} 件`;
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
@@ -258,6 +260,23 @@ const SeatCell = memo(function SeatCell({
               <path d="m4 12-2-1.5V2h8v1M6 4l8 1.5-1.5 9-8-1.5zM7 7l5 1m-5 1.5 4 1" />
             </svg>
             {handCount}
+          </span>
+          <span
+            className="ai"
+            data-testid={TESTIDS.seatAttr(seat, "treasure")}
+            aria-label={`珍宝 ${treasureCount}`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            >
+              <path d="M1 6 4 2h8l3 4-7 8zM1 6h14M5 6l3 8 3-8" />
+            </svg>
+            {treasureCount}
           </span>
         </div>
       </div>
