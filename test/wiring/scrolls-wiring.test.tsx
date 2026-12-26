@@ -90,6 +90,11 @@ function startGame(ops: PlantOp[] = []) {
   return mountScrolls(engine);
 }
 
+function expectActiveDialog(panel: Element) {
+  expect(panel.closest("[hidden], [inert]") === null).toBe(true);
+  expect(panel.closest('[aria-hidden="true"]') === null).toBe(true);
+}
+
 function broadcastTrigger(scope: ParentNode, title: string): HTMLButtonElement {
   const row = Array.from(
     scope.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button[aria-expanded]'),
@@ -661,7 +666,7 @@ it.each(["设置", "玩家详情", "战报"])(
           ? TESTIDS.logDrawer
           : TESTIDS.settingsDialog,
     )!;
-    expect(original.closest("[hidden], [inert]")).toBeNull();
+    expectActiveDialog(original);
     writeEngine((e) => e.submitCommand({ type: "rollAndMove" }));
     await settle();
     expect(original.closest("[hidden]") !== null).toBe(true);
@@ -672,13 +677,13 @@ it.each(["设置", "玩家详情", "战报"])(
     await settle();
     if (previous === "战报") {
       expect(docQ(TESTIDS.logDrawer) === original).toBe(true);
-      expect(original.closest("[hidden], [inert]") === null).toBe(true);
+      expectActiveDialog(original);
       back.press();
       await settle();
     }
     const settings = docQ(TESTIDS.settingsDialog)!;
     if (previous === "设置") expect(settings === original).toBe(true);
-    expect(settings.closest("[hidden], [inert]") === null).toBe(true);
+    expectActiveDialog(settings);
     back.press();
     await settle();
     expect(docQ(TESTIDS.settingsDialog) === null).toBe(true);
@@ -689,7 +694,7 @@ it.each(["设置", "玩家详情", "战报"])(
       await clock.advance(500);
       point(seat, "pointerup");
       const visible = docQ(TESTIDS.warlordsOverview)!;
-      expect(visible.closest("[hidden], [inert]") === null).toBe(true);
+      expectActiveDialog(visible);
       expect(visible.querySelector('[aria-pressed="true"]')?.getAttribute("aria-label")).toBe(
         `查看${snap().players[2].guohao}的详情`,
       );
@@ -2364,9 +2369,17 @@ it("菜单只公开牌库余量和实际弃牌，单张返回后仍在原牌位�
   second.focus();
   click(second);
   await settle();
-  expect(docQ(TESTIDS.jinnangDetail)?.textContent).toContain("急行令");
+  const detail = docQ(TESTIDS.jinnangDetail)!;
+  expect(detail.textContent).toContain("急行令");
+  click(q(detail, TESTIDS.modalMinimize)!);
+  await settle();
+  click(docQ(TESTIDS.modalRestore)!);
+  await settle();
+  expect(docQ(TESTIDS.jinnangDetail) === detail).toBe(true);
+  expectActiveDialog(detail);
   back.press();
   await settle();
+  expectActiveDialog(piles);
   expect(document.activeElement === second).toBe(true);
   expect(viewport.scrollTop).toBe(48);
   click(second);

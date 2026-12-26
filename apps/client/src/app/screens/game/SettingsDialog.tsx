@@ -208,16 +208,17 @@ export const SettingsDialog = memo(function SettingsDialog({
           </div>
         </div>
         <RoundClose />
+        {/* 子窗跟随设置的 Portal，整组恢复时读屏仍可进入最上层。 */}
+        {children}
+        <ManualModal open={manualOpen} onClose={() => setManualOpen(false)} />
+        {diagnostic !== null && diagnostic.gameId === gameId && (
+          <GameDiagnosticDialog
+            current={diagnostic}
+            onClose={closeDiagnostic}
+            onBack={closeDiagnostic}
+          />
+        )}
       </DialogContent>
-      {children}
-      <ManualModal open={manualOpen} onClose={() => setManualOpen(false)} />
-      {diagnostic !== null && diagnostic.gameId === gameId && (
-        <GameDiagnosticDialog
-          current={diagnostic}
-          onClose={closeDiagnostic}
-          onBack={closeDiagnostic}
-        />
-      )}
     </Dialog>
   );
 });
