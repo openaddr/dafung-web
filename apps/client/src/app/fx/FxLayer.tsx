@@ -38,6 +38,7 @@ import {
 import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikeApproach } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
+import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
 import { samePublicWindow, visiblePublicCards } from "./public-cards";
 import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
@@ -666,7 +667,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           cities={cities}
           tiles={fireTiles}
           pending={pending}
-          hits={frame?.loss?.origin === "fireWall" ? hits : []}
+          hits={frame?.loss?.origin === "fireWall" && !frame.aligned ? hits : []}
           spreadMs={spreadMs}
         />
       )}
@@ -705,6 +706,8 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           growMs={FX.jinnangLineMs}
         />
       ))}
+      <AmbushMotion centers={centers} />
+      {current && <PawnCardMotion key={`motion-${current.id}`} card={current} centers={centers} />}
       {frame &&
         hits.map((city) => {
           const { tileIndex } = city.strike;

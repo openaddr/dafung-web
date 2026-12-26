@@ -14,6 +14,21 @@ const delta = { width: 36, height: 16 };
 // 取景缩放后会有亚像素。不能因为浮点误差把恰好留边的特写送回右栏。
 const target = { tile: 5, delta, closeup: { width: 166.1, height: 22.2 } };
 
+it("火烧转过街角时，实扣有空间就放在对应城楼上方，让出三处火焰", () => {
+  const cities = new Map([
+    [14, { left: 130, top: 100, width: 60, height: 60 }],
+    [15, { left: 208, top: 100, width: 60, height: 60 }],
+    [16, { left: 208, top: 190, width: 60, height: 60 }],
+  ]);
+  const marks = [...cities.keys()].map((tile) => ({ tile, delta }));
+  const { deltas } = cityPlacement({ bounds, cities, occupied: [] }, marks, receipt, 14);
+  for (const [tile, city] of cities) {
+    const spot = deltas.get(tile)!;
+    expect(spot.top + spot.height).toBeLessThan(city.top);
+    expect(spot.left + spot.width / 2).toBe(city.left + city.width / 2);
+  }
+});
+
 it("洛阳有棋时布防增量让开函谷关城楼，四角都有城时回执移到右栏", () => {
   const tile = (left: number, top: number) => ({ left, top, width: 66, height: 68 });
   const neighbors = [

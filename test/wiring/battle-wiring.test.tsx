@@ -977,6 +977,7 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
   }
   click(q(el, SCROLL_TESTIDS.scrollClose)!);
   await cast("净化");
+  expect(el.querySelectorAll("[data-fx-jinnang-line]")).toHaveLength(1);
   expect(city(xianyang)).toContain("燃烧剩余 3 次");
   await clock.advance(1);
   expect(city(xianyang)).toContain("防御 26／30，护盾 3");
@@ -1429,6 +1430,41 @@ it("识破判词停留时草选下一张牌，立即静读已确认的寻宝且�
   await clock.advance(PUBLIC_CARDS.holdMs);
   expect(q(document, TESTIDS.treasureFlight(0)) === null).toBe(true);
   expect(q(document, TESTIDS.fxSeal("得")) === null).toBe(true);
+});
+
+it("断粮等拆招终判才落在目标棋上，切换减动不会补演", async () => {
+  const engine = seedPlayingEngine();
+  for (const op of [
+    { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
+    { kind: "setBot", seat: 1, bot: false },
+    { kind: "setBot", seat: 2, bot: false },
+    { kind: "giveJinnang", seat: 0, cards: [] },
+    { kind: "giveJinnang", seat: 1, cards: ["兵粮寸断", "识破诡计", "急行令"] },
+    { kind: "giveJinnang", seat: 2, cards: ["识破诡计"] },
+    { kind: "giveJinnang", seat: 3, cards: [] },
+  ] satisfies PlantOp[])
+    applyPlant(engine, op);
+  const controller = newWiringController(engine);
+  setController(controller);
+  act(() => controller.resync());
+  const el = mount();
+  const motion = () => el.querySelector('[data-card-motion="skipDraw"]');
+  const play = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+  await act(async () => controller.play(play, { ...play, targets: [2] }));
+  expect(motion()).toBeNull();
+  const counter = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
+  await act(async () => controller.play({ ...counter, seat: 2 }));
+  expect(motion()).toBeNull();
+  await act(async () => controller.play({ ...counter, seat: 1 }));
+  for (let i = 0; i < 4; i++) await clock.advance(PUBLIC_CARDS.enterMs);
+  expect(useFxStore.getState().publicCards?.table.stage).toBe("restored");
+  expect(motion()?.getAttribute("data-tile")).toBe(String(engine.players[2].position));
+  changeMotion("reduce");
+  await settle();
+  expect(motion()).toBeNull();
+  changeMotion("no-preference");
+  await settle();
+  expect(motion()).toBeNull();
 });
 
 it.each(["第一张", "第二张"])(

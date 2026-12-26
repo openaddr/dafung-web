@@ -16,6 +16,7 @@ import type { StrikeFrame, StrikeLoss } from "./city-strike";
 import { CapitalLoss, CityCloseup, CityLevelChange } from "./CityCloseup";
 import { CityImpact } from "./CityStrikeMotion";
 import { FireEmbers } from "./FireWall";
+import { CityAidMotion } from "./JinnangMotion";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 
@@ -164,6 +165,7 @@ export function CityStrikeMark({
           </g>
         </FxViewport>
       )}
+      {!still && <CityAidMotion frame={frame} center={center} />}
       {!still &&
         (stage === "shield" || stage === "defense") &&
         (loss.origin === "fireBlast" ? (

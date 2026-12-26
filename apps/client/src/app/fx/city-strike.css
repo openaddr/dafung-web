@@ -25,8 +25,27 @@
   .fx-city-stone-shot {
     animation: city-shot linear both;
   }
-  .fx-city-ram {
-    animation: city-ram var(--ease-in) both;
+  .fx-tumbling-stone {
+    animation: city-tumble linear both;
+  }
+  .fx-city-ram,
+  .fx-ram-wheel {
+    animation: city-ram var(--ram-beat) var(--ease-in) both;
+  }
+  .fx-ram-wheel {
+    animation-name: city-wheel;
+  }
+  .fx-city-ram[data-impact] {
+    animation: city-kick var(--ram-beat) linear both;
+  }
+  .fx-city-ram[data-impact] .fx-ram-wheel {
+    animation-direction: reverse;
+  }
+  .fx-city-ram[data-impact] .fx-ram-beam {
+    animation: city-log var(--ram-beat) linear both;
+  }
+  .fx-impact-flash {
+    animation: city-flash linear both;
   }
   .fx-city-gate {
     animation: city-force var(--ease-out) both;
@@ -66,12 +85,64 @@
   }
 }
 
+@keyframes city-tumble {
+  to {
+    rotate: 270deg;
+  }
+}
+
+@keyframes city-wheel {
+  from {
+    rotate: var(--ram-spin);
+  }
+  to {
+    rotate: 0deg;
+  }
+}
+
 @keyframes city-ram {
   from {
-    translate: var(--run) 0;
+    translate: var(--ram-distance) 0;
   }
   to {
     translate: 0 0;
+  }
+}
+
+@keyframes city-kick {
+  from {
+    translate: 0 0;
+  }
+  35% {
+    translate: 0 -6px;
+    opacity: 1;
+  }
+  to {
+    translate: var(--ram-distance) 0;
+    opacity: 0;
+  }
+}
+
+@keyframes city-log {
+  24% {
+    translate: -24px 0;
+  }
+  66% {
+    translate: 0 0;
+  }
+}
+
+@keyframes city-flash {
+  from {
+    scale: 0.28;
+  }
+  32% {
+    scale: 0.94;
+    opacity: 1;
+  }
+  to {
+    scale: 1.1;
+    opacity: 0;
   }
 }
 
