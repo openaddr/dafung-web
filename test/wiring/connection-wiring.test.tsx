@@ -1611,19 +1611,20 @@ it("六席跨轮等待选技时上轮末席已收尾，收齐后仅新轮首席�
   for (let i = 0; i < 5; i++) game.endTurn();
   const { deliver } = await mountSettlement(game);
   const history = () => container.querySelector('[aria-label="最近回合播报"]')!;
-  expect(history().textContent).toContain("当前回合");
+  const currentTurns = () =>
+    Array.from(history().querySelectorAll('[data-broadcast-turn][aria-current="step"]'), (turn) =>
+      turn.getAttribute("data-broadcast-turn"),
+    );
+  expect(currentTurns()).toEqual(["6"]);
   beginGameEventBatch(game);
   game.endTurn();
   await deliverRoundDraft(game, game.gameEvents);
   await click(TESTIDS.modalMinimize);
-  expect(history().textContent).not.toContain("当前回合");
+  expect(currentTurns()).toEqual([]);
   expect(history().textContent).toContain("第 1 轮");
   expect(control(TESTIDS.waitingBar).textContent).toContain("第 2 轮");
   await deliver(answerRoundSkillDraft(game));
-  expect(history().querySelector('[data-broadcast-turn="7"]')!.textContent).toContain("当前回合");
-  expect(history().querySelector('[data-broadcast-turn="6"]')!.textContent).not.toContain(
-    "当前回合",
-  );
+  expect(currentTurns()).toEqual(["7"]);
 });
 
 it("三席末席破产接轮首选技，无效输入不打断退场，首次有效草选立即收起且不补撒币", async () => {

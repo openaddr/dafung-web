@@ -40,10 +40,10 @@ function waitingText(
   if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
     const draft = snapshot.roundSkillDraft;
     const round = `第 ${snapshot.round} 轮`;
-    if (draft === null) return `${round} · 等待其他玩家选择技能…`;
+    if (draft === null) return `${round} · 等待他人选技`;
     if (draft.confirmedSkillId === null) return `${round} · 选择技能`;
     const chosen = draft.candidates.find((option) => option.id === draft.confirmedSkillId)!;
-    return `${round} · 已确认「${chosen.name}」，等待其他玩家选择技能…`;
+    return `${round} · 已选「${chosen.name}」· 等待他人`;
   }
   if (interactive) return null;
   if (snapshot.turnPhase === "Roll" || snapshot.pendingReaction?.view.kind === "march") return null;
@@ -55,11 +55,11 @@ function waitingText(
   if (online && snapshot.decisionOwner !== viewSeat) {
     const name = `「${owner.guohao}」`;
     // 决策相位显示具体等待对象，破产清算单列。
-    if (snapshot.turnPhase === "AwaitingBankruptcySettle") return `${name}正在变卖家产…`;
-    if (DECISION_PHASES.has(snapshot.turnPhase)) return `${name}正在抉择…`;
-    return `静候${name}落子…`;
+    if (snapshot.turnPhase === "AwaitingBankruptcySettle") return `${name}正在变卖家产`;
+    if (DECISION_PHASES.has(snapshot.turnPhase)) return `${name}正在抉择`;
+    return `静候${name}落子`;
   }
-  return selfPresenting && snapshot.decisionOwner === viewSeat ? "处理中…" : null;
+  return selfPresenting && snapshot.decisionOwner === viewSeat ? "处理中" : null;
 }
 
 export function WaitingBar({
@@ -85,7 +85,7 @@ export function WaitingBar({
       title={
         <span data-testid={TESTIDS.thinking}>
           {text}
-          {elapsed > WAIT_ANNOUNCE_S && `(已候 ${elapsed} 秒)`}
+          {elapsed > WAIT_ANNOUNCE_S && ` ${elapsed} 秒`}
           <span className="waiting-dots" aria-hidden />
         </span>
       }

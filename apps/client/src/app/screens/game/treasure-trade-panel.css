@@ -20,7 +20,7 @@
 
 .treasure-trade-context {
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 0 2px;
   justify-content: space-between;
   color: var(--color-paper-dim);
   font-variant-numeric: tabular-nums;
@@ -98,8 +98,15 @@
 }
 
 .treasure-trade-modes .target-action-button {
+  flex-direction: column;
   font-size: clamp(14px, 6.4cqi, 16px);
-  color: var(--color-paper-dim);
+  color: var(--color-paper);
+}
+
+.treasure-trade-modes .target-action-button > span {
+  font: 14px/1.1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .treasure-trade-modes .target-action-button[data-pressed] {
@@ -112,22 +119,27 @@
 }
 
 .treasure-trade-quote {
+  display: grid;
+  gap: 2px;
+  margin-inline-start: auto;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* 留出升后防御的实宽，切换方式不改变题头行数和牌架位置。 */
+.treasure-trade-defense {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 4px;
-  min-block-size: 1.5em;
-  color: var(--color-paper-dim);
-  font: clamp(13px, 5.8cqi, 15px)/1.3 var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
+  justify-content: end;
+}
+
+.treasure-trade-defense strong[aria-hidden="true"] {
+  order: -1;
+  visibility: hidden;
 }
 
 .treasure-trade-quote strong {
   color: var(--color-gold-bright);
-  font-size: 1.15em;
   font-weight: inherit;
-  white-space: nowrap;
 }
 
 @container match-panel (width < 215px) {
@@ -147,7 +159,7 @@
 /* 最矮分屏里选宝、报价一起滚动，成交与退出始终在安全区内。 */
 @container match-panel (height < 220px) {
   .treasure-trade-panel {
-    grid-template-rows: auto 100px auto auto auto;
+    grid-template-rows: auto 100px auto auto;
     overflow-y: auto;
     overscroll-behavior: contain;
   }

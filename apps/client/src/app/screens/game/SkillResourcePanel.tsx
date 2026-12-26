@@ -1,5 +1,6 @@
 // 组件收口：技能牌复用 SkillCardButton，查阅弹窗和返回钮走现成底件。
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Sym } from "@app/screens/shared/Sym";
 import { TargetActionButton } from "./TargetActionButton";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { SkillCardButton } from "@app/components/card/SkillCardButton";
@@ -148,10 +149,9 @@ export function SkillResourcePanel({
           </p>
         )}
         {heldSkills.length === 0 && (
-          <div className="skill-resource-empty">
-            <p>暂无技能</p>
-            {!readOnly && round === 1 && <p>第 2 轮开始时选择第一项技能</p>}
-          </div>
+          <p className="skill-resource-empty">
+            {!readOnly && round === 1 ? "第 2 轮开始时选技" : "暂无技能"}
+          </p>
         )}
         <div className="skill-cards" data-testid={TESTIDS.heldSkills} hidden={showingReading}>
           {[activeCards, passiveCards].map((group) => {
@@ -205,10 +205,11 @@ export function SkillResourcePanel({
             <TargetActionButton
               ref={backButton}
               className="skill-back"
+              aria-label="返回技能"
               data-testid={TESTIDS.skillReadingBack}
               onClick={back}
             >
-              返回技能
+              <Sym name="back" size={22} />
             </TargetActionButton>
           </SkillReading>
         )}

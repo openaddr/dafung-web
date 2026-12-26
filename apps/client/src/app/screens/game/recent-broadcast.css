@@ -30,12 +30,13 @@
   white-space: nowrap;
 }
 
-.broadcast-turn:first-child .broadcast-turn-heading,
-.broadcast-turn-heading .broadcast-edge {
-  color: var(--color-gold);
+.broadcast-turn[aria-current="step"] .broadcast-turn-heading {
+  color: var(--color-gold-bright);
+  box-shadow: inset 2px 0 var(--color-gold-bright);
 }
 
 .broadcast-turn-heading .broadcast-edge {
+  color: var(--color-gold);
   font: 12px/1 var(--font-wenkai);
 }
 

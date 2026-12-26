@@ -11,7 +11,7 @@
   display: block;
   padding: 0;
   border-radius: 4px;
-  scroll-margin-block: 10px 58px;
+  scroll-margin-block: 10px 38px;
   touch-action: pan-y;
   transition: transform var(--dur-fast) var(--ease-out);
 }
@@ -47,26 +47,21 @@
   position: sticky;
   inset-block-end: 0;
   z-index: 1;
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  justify-content: center;
   align-items: baseline;
-  gap: 2px 6px;
-  padding: 5px 6px;
+  gap: 0.6em;
+  padding: 4px 6px;
   border-block-start: 1px solid var(--color-gold-wash);
   background: var(--color-lacquer);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.treasure-panel-name {
-  color: var(--color-gold);
+.treasure-panel-price strong {
+  color: var(--color-gold-bright);
   font-size: 16px;
-}
-
-.treasure-panel-price span:last-child {
-  grid-column: 1 / -1;
-  color: var(--color-paper);
-  font-size: 14px;
+  font-weight: inherit;
 }
 
 /* 题头以下放不下四签、一排完整牌和指导价时，价格随牌架滚动。 */

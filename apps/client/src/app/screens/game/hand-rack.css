@@ -138,20 +138,10 @@
   min-height: 0;
 }
 
-/* 限时应答入口出现时，题头接替正文内的吸顶牌名。两者都给首行留净区。 */
+/* 限时应答入口与关闭钮保留独立触区。 */
 .jinnang-detail-sheet > .game-dialog-title-row {
   flex-wrap: wrap;
   min-height: var(--touch-dialog-control);
-}
-
-.jinnang-detail-sheet .dt-ming {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin-bottom: 0;
-  padding-bottom: 6px;
-  background: var(--color-paper-hi);
-  box-shadow: 0 8px 10px -9px rgba(0, 0, 0, 0.5);
 }
 
 .jinnang-detail-grab {

@@ -83,6 +83,7 @@ export function CityQuickLook({
         <div>
           <h2 ref={titleRef} tabIndex={-1} data-testid={SCROLL_TESTIDS.scrollTitle}>
             <CityName key={tile.index} city={city} />
+            {owner !== null && <span className="city-quick-level">{owner.level} 级</span>}
           </h2>
           <p>
             {Theme.cityTierNames[property.tier]} · {ownership}
@@ -106,29 +107,27 @@ export function CityQuickLook({
         ) : (
           <>
             <div>
-              <dt>等级</dt>
-              <dd>{owner.level} 级</dd>
-            </div>
-            <div>
-              <dt>防御 / 上限</dt>
+              <dt>
+                防御<span className="sr-only"> / 上限</span>
+              </dt>
               <dd data-testid={SCROLL_TESTIDS.tileDetailDefense}>
                 {owner.defense}/{owner.fullDefense}
               </dd>
-            </div>
-            <div className={shield === undefined ? undefined : "city-quick-shield"}>
-              <dt>护盾</dt>
-              <dd>{shield === undefined ? 0 : shield.points}</dd>
-              {shield !== undefined && (
-                <dd className="city-quick-shield-expiry">
-                  {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}
-                  {owner.guohao}常规回合开始前到期
-                </dd>
-              )}
             </div>
             <div>
               <dt>交易加成</dt>
               <dd>{tradePremiumText(owner.trade)}</dd>
             </div>
+            {shield !== undefined && (
+              <div className="city-quick-shield">
+                <dt>护盾</dt>
+                <dd>{shield.points}</dd>
+                <dd className="city-quick-shield-expiry">
+                  {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}
+                  {owner.guohao}常规回合开始前到期
+                </dd>
+              </div>
+            )}
           </>
         )}
       </dl>

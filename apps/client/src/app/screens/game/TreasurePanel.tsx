@@ -49,11 +49,8 @@ export const TreasurePanel = memo(function TreasurePanel({
       )}
       {selected !== undefined && (
         <p className="treasure-panel-price" role="status">
-          <span className="treasure-panel-name">{selected.treasure.name}</span>
-          <span>
-            {selected.treasure.level} 级 · {selected.quantity} 件
-          </span>
-          <span>指导价 {formatMoney(guidePriceOf(selected.treasure.level))}</span>
+          <span>指导价</span>
+          <strong>{formatMoney(guidePriceOf(selected.treasure.level))}</strong>
         </p>
       )}
     </section>

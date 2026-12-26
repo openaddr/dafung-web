@@ -20,11 +20,8 @@
   margin: 0;
 }
 
-.skill-card-details-attributes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 5px;
+.skill-card-period {
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
   color: var(--color-gold);
 }
