@@ -19,8 +19,7 @@ export function MatchConnectionOverlay({
   useDialogStackSlot(true, true, keepConnectionOpen);
 
   if (connection === "failed" && failure === null) throw new Error("连接失败缺少原因");
-  const message =
-    connection === "failed" ? failure : retryable ? "自动重连已耗尽" : "正在重新连接…";
+  const message = connection === "failed" ? failure : retryable ? "自动重连失败" : "正在重新连接…";
 
   return (
     <Dialog.Root open disablePointerDismissal onOpenChange={(_, details) => details.cancel()}>

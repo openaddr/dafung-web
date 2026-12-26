@@ -227,7 +227,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(rejected).toMatchObject({
         submissionId: "旧识破",
         outcome: "rejected",
-        reason: expect.stringContaining("原响应窗已结束"),
+        reason: expect.stringContaining("本次应答已结束"),
       });
       ws.sendSubmission(late, 10);
       expect(await receipt("迟到操作回执")).toEqual({

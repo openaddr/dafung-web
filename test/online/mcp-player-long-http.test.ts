@@ -173,7 +173,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const { credentials: owner, clockToken } = await hostClient.call<{
         credentials: RoomSeatCredentials;
         clockToken: string;
-      }>("create_room", { seats: 4, seed: 1662, target: 10_000 });
+      }>("create_room", { seats: 4, seed: 2366, target: 10_000 });
       const { roomId } = owner;
       const credentials = [owner];
       for (const client of clients.slice(1)) {
@@ -193,7 +193,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       await host.call("pick_map", { mapId: "guanzhong" });
       await host.call("start_game");
       const { view } = await host.observe();
-      expect(view.snapshot.players.map(({ guohao }) => guohao)).toEqual(["幽", "赵", "魏", "滇"]);
+      expect(view.snapshot.players.map(({ guohao }) => guohao)).toEqual(["赵", "吴", "宋", "滇"]);
       const firstCapitalSeat = seats[view.snapshot.currentSetupPlayerIndex];
       // 齐备后再让首个选都席启用托管，以固定开局节拍。
       for (const seat of seats.filter((seat) => seat !== firstCapitalSeat))

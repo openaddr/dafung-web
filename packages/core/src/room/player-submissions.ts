@@ -125,9 +125,9 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
   if (cmd.type === "pickCapital") {
     const e = room.engine;
     if (e === null || decisionPoint !== capitalDecisionPoint(e))
-      return { reasonCode: "staleDecisionPoint", reason: "原选都步骤已结束" };
+      return { reasonCode: "staleDecisionPoint", reason: "这一步已经结束，无法再选择都城" };
     if (seat !== e.currentSetupPlayerIndex || seatControlled(room, seat))
-      return { reasonCode: "wrongSeat", reason: "本席当前无权选都" };
+      return { reasonCode: "wrongSeat", reason: "你现在不能选择都城" };
     const choice = capitalChoiceOf(e, seat, cmd.tileIndex);
     return choice.available ? null : { reasonCode: choice.reasonCode, reason: choice.reason };
   }
@@ -142,9 +142,9 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
   if (cmd.type === "respondReaction") {
     if (cmd.seat !== seat) return { reasonCode: "wrongSeat", reason: "不能替其他座位应答" };
     if (decisionPoint !== seatDecisionPointOf(room, seat))
-      return { reasonCode: "staleDecisionPoint", reason: "原响应窗已结束或本席已应答" };
+      return { reasonCode: "staleDecisionPoint", reason: "本次应答已结束或你已应答" };
     if (e?.turnPhase !== "AwaitingReaction" || reactionTimingOf(room).remainingMs === 0)
-      return { reasonCode: "staleDecisionPoint", reason: "原响应窗已结束" };
+      return { reasonCode: "staleDecisionPoint", reason: "本次应答已结束" };
     const reason = reactionAnswerError(e, e.pendingReaction!, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }

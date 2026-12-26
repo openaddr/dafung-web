@@ -211,7 +211,7 @@ export function CityStrikeMark({
           )}
         <CapitalLoss stage={stage} loss={loss} />
         {loss.restored > 0 && <span className="text-money">防 +{loss.restored}</span>}
-        {loss.rankingCleared && <span className="text-paper">伤害榜已清</span>}
+        {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}
         {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
       </div>
       {focus && !still && stage !== "shield" && stage !== "paid" && (

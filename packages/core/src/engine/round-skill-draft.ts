@@ -1,6 +1,7 @@
 import type { GameEngine } from "./authority";
+import { ROUND_SKILL_DRAFT_ROUNDS } from "./constants";
 import { emitGameEvent } from "./game-events";
-import { HELD_SKILL_LIMIT } from "./held-skills";
+import { availableSkillIds, HELD_SKILL_LIMIT } from "./held-skills";
 
 interface RoundSkillOffer {
   seat: number;
@@ -19,8 +20,22 @@ export interface ChooseRoundSkill {
   skillId: string;
 }
 
+/** 只预告需要本席选择的轮次。仅剩一项时会自动选定，不提前抽取候选。 */
+export function nextSkillDraftRound(g: GameEngine, seat: number): number | null {
+  const player = g.players[seat];
+  if (g.isOver || player.isBankrupt) return null;
+  const round = ROUND_SKILL_DRAFT_ROUNDS.find((candidate) => candidate > g.round);
+  if (round === undefined) return null;
+  // 本轮已发候选的玩家要等全桌确认才会习得，预告时先计入这一项。
+  const pendingGain = roundSkillOfferOf(g, seat) === undefined ? 0 : 1;
+  if (player.heldSkills.length + pendingGain >= HELD_SKILL_LIMIT) return null;
+  if (availableSkillIds(g, seat).length - pendingGain < 2) return null;
+  return round;
+}
+
 /** 所有候选先按座位序抽完。只有一项候选的席位与全桌同时习得。 */
 export function openRoundSkillDraft(g: GameEngine): boolean {
+  if (!ROUND_SKILL_DRAFT_ROUNDS.includes(g.round)) return false;
   const offers: RoundSkillOffer[] = [];
   for (const [seat, player] of g.players.entries()) {
     if (player.isBankrupt || player.heldSkills.length >= HELD_SKILL_LIMIT) continue;
@@ -64,7 +79,7 @@ export function pendingRoundSkillOffer(g: GameEngine, seat: number): RoundSkillO
 export function roundSkillAnswerError(g: GameEngine, seat: number, skillId: string): string | null {
   if (g.turnPhase !== "AwaitingRoundSkillDraft") return "本轮选择技能的时机已过";
   const offer = pendingRoundSkillOffer(g, seat);
-  if (!offer) return "本席没有待确认的轮首技能";
+  if (!offer) return "你没有需要确认的技能";
   return offer.candidates.includes(skillId) ? null : "本轮本席没有此候选技能";
 }
 

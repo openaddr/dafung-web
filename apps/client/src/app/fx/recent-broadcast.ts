@@ -581,7 +581,7 @@ class BroadcastWindow {
               : event.targetTiles.map((index) => state.board.at(index).name);
           if (event.fireWall) {
             const target = state.board.at(event.fireWall.sourceTileIndex).name;
-            const range = targets.length === 0 ? "无受击城" : `受击范围 ${targets.join("、")}`;
+            const range = targets.length === 0 ? "没有城池受击" : `受击范围 ${targets.join("、")}`;
             this.action = { ...this.action!, targets: `${target} · ${range}` };
           } else if (targets.length > 0)
             this.action = { ...this.action!, targets: targets.join("、") };

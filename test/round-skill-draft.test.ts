@@ -3,8 +3,15 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
-import { armBankrupt, giveJinnang, setJinnangPiles, armPhase } from "@dafung/core/engine/planter";
+import {
+  armBankrupt,
+  armGameOver,
+  giveJinnang,
+  setJinnangPiles,
+  armPhase,
+} from "@dafung/core/engine/planter";
 import guanzhong from "../packages/core/maps/guanzhong.json";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 const { board, catalog } = loadMap(guanzhong);
 
@@ -30,36 +37,44 @@ function endLastTurn(game: GameEngine) {
   game.submitCommand({ type: "endDecision" });
 }
 
-it("六席和八席均在第 2 至 6 轮等齐所有选择后同时习得，第 7 轮满额直接开轮", () => {
+it("六席和八席仅在指定的五轮等齐所有选择后同时习得，其他轮直接开始首个回合", () => {
   for (const seats of [6, 8]) {
     const game = makeGame(seats);
     expect(game.round).toBe(1);
     expect(game.players.every((player) => player.heldSkills.length === 0)).toBe(true);
-    for (let round = 2; round <= 6; round++) {
+    for (let round = 2; round <= 17; round++) {
+      const rngState = game.snapshot().rngState;
       endLastTurn(game);
-      expect(game.turnPhase).toBe("AwaitingRoundSkillDraft");
       expect(game.round).toBe(round);
-      const offers = game.snapshot().pendingRoundSkillDraft!.offers;
+      const snapshot = game.snapshot();
+      const draftIndex = [2, 4, 7, 11, 16].indexOf(round);
+      if (draftIndex === -1) {
+        expect(snapshot.pendingRoundSkillDraft, `第 ${round} 轮`).toBeNull();
+        expect(snapshot.rngState).toBe(rngState);
+        expect(
+          game.gameEvents.filter(({ kind }) => kind === "roundStarted" || kind === "turnStarted"),
+        ).toMatchObject([
+          { kind: "roundStarted", round },
+          { kind: "turnStarted", round, seat: game.roundAnchor },
+        ]);
+        continue;
+      }
+      expect(game.turnPhase).toBe("AwaitingRoundSkillDraft");
+      const offers = snapshot.pendingRoundSkillDraft!.offers;
       expect(offers).toHaveLength(seats);
       for (const { seat, candidates } of offers.reverse()) {
         expect(game.players.map((player) => player.heldSkills.length)).toEqual(
-          Array(seats).fill(round - 2),
+          Array(seats).fill(draftIndex),
         );
         expect(
           game.submitCommand({ type: "chooseRoundSkill", seat, skillId: candidates[0] }),
         ).toBeUndefined();
       }
       expect(game.players.map((player) => player.heldSkills.length)).toEqual(
-        Array(seats).fill(round - 1),
+        Array(seats).fill(draftIndex + 1),
       );
       expect(game.snapshot().pendingRoundSkillDraft).toBeNull();
     }
-    endLastTurn(game);
-    expect(game.round).toBe(7);
-    expect(game.snapshot().pendingRoundSkillDraft).toBeNull();
-    expect(game.gameEvents.some((event) => event.kind === "turnStarted" && event.round === 7)).toBe(
-      true,
-    );
   }
 });
 
@@ -72,6 +87,53 @@ function leaveCandidates(game: GameEngine, seat: number, remaining: string[]) {
   game.gainSkill(seat, learned[0]);
   for (let i = 1; i < learned.length; i++) game.replaceSkill(seat, learned[i - 1], learned[i]);
 }
+
+it("随机应变后只剩自动选定或无候选，本席不再预告下次选择技能", () => {
+  const game = makeGame(3);
+  armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
+  leaveCandidates(game, 1, []);
+  giveJinnang(game, 0, ["随机应变"]);
+  const replica = seatReplicaForTest(game, 0);
+  expect(replica.snapshot.nextSkillDraftRound).toBe(2);
+  expect(seatReplicaForTest(game, 1).snapshot.nextSkillDraftRound).toBeNull();
+
+  game.submitCommand({ type: "useJinnang", cardId: "随机应变", handIndex: 0 });
+  applySeatEventsForTest(replica, game, 0);
+  expect(replica.snapshot.nextSkillDraftRound).toBe(2);
+  game.submitCommand({
+    type: "resolveSkillSwap",
+    action: "replace",
+    oldSkillId: "jixing",
+    newSkillId: "suifeng",
+  });
+  applySeatEventsForTest(replica, game, 0);
+  expect(replica.snapshot.nextSkillDraftRound).toBeNull();
+  expect(seatReplicaForTest(game, 2).snapshot.nextSkillDraftRound).toBe(2);
+});
+
+it("确认后等待其他玩家时，预告已计入本轮待习得的技能", () => {
+  const game = makeGame(3);
+  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
+  for (const id of ["jixing", "yuli", "zhijin", "delongwangshu"]) game.gainSkill(1, id);
+  endLastTurn(game);
+  for (const seat of [0, 1]) {
+    const skillId = seatReplicaForTest(game, seat).snapshot.roundSkillDraft!.candidates[0].id;
+    game.submitCommand({ type: "chooseRoundSkill", seat, skillId });
+    expect(seatReplicaForTest(game, seat).snapshot.nextSkillDraftRound).toBeNull();
+  }
+  expect(seatReplicaForTest(game, 2).snapshot.nextSkillDraftRound).toBe(4);
+});
+
+it("破产只取消本席的技能预告，对局结束则胜者也没有下一次选择", () => {
+  const game = makeGame(3);
+  armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
+  armBankrupt(game, 0);
+  expect(seatReplicaForTest(game, 0).snapshot.nextSkillDraftRound).toBeNull();
+  expect(seatReplicaForTest(game, 1).snapshot.nextSkillDraftRound).toBe(2);
+  armGameOver(game, 1, "TargetNetWorth");
+  expect(seatReplicaForTest(game, 1).snapshot.nextSkillDraftRound).toBeNull();
+});
 
 it("额外回合仍属原轮，自动选定席等齐二选一后共同习得，空池与离场席略过", () => {
   const game = makeGame(6);

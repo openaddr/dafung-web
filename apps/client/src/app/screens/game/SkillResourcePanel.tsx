@@ -50,7 +50,7 @@ function activeSkillOffer(
     if (option.skillCooldownLeft !== undefined && option.skillCooldownLeft > 0) return null;
     return { unavailableReason: option.reason };
   }
-  if (!play.canSelect) return { unavailableReason: "本座此刻不能操作" };
+  if (!play.canSelect) return { unavailableReason: "现在不能操作" };
   return {
     select: () => play.onSelect(option),
   };
@@ -85,6 +85,7 @@ export function SkillReading({
 export function SkillResourcePanel({
   heldSkills,
   round,
+  nextDraftRound,
   readOnly = false,
   play,
   hidden,
@@ -92,11 +93,13 @@ export function SkillResourcePanel({
 }: {
   heldSkills: readonly HeldSkill[];
   round: number;
-  readOnly?: boolean;
   play?: SkillPlayControls;
   hidden?: boolean;
   inert?: boolean;
-}) {
+} & (
+  | { readOnly: true; nextDraftRound?: never }
+  | { readOnly?: false; nextDraftRound: number | null }
+)) {
   const visible = !hidden && !inert;
   const [readingId, setReadingId] = useState<string>();
   const [readingLost, setReadingLost] = useState(false);
@@ -148,10 +151,8 @@ export function SkillResourcePanel({
             已不再持有原先查阅的技能
           </p>
         )}
-        {heldSkills.length === 0 && (
-          <p className="skill-resource-empty">
-            {!readOnly && round === 1 ? "第 2 轮开始时选技" : "暂无技能"}
-          </p>
+        {heldSkills.length === 0 && nextDraftRound == null && (
+          <p className="skill-resource-note">暂无技能</p>
         )}
         <div className="skill-cards" data-testid={TESTIDS.heldSkills} hidden={showingReading}>
           {[activeCards, passiveCards].map((group) => {
@@ -199,6 +200,11 @@ export function SkillResourcePanel({
               </section>
             );
           })}
+          {visible && !showingReading && nextDraftRound != null && (
+            <p className="skill-resource-note" aria-hidden={inspection !== null}>
+              下次选择技能 · 第 {nextDraftRound} 轮
+            </p>
+          )}
         </div>
         {reading !== undefined && (
           <SkillReading {...reading.card} unavailableReason={reading.offer?.unavailableReason}>

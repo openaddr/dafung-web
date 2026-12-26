@@ -341,7 +341,7 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
   const rival = before.players[1].guohao;
   const first = `魏打出横征暴敛，${rival}打出识破诡计，魏打出识破诡计`;
   expect(spoken()).toEqual([first]);
-  expect(status()).toContain("原计恢复");
+  expect(status()).toContain("原来的锦囊恢复生效");
 
   writeEngine((game) => {
     expect(game.submitCommand({ ...reply, seat: 1 })).toBeUndefined();
@@ -361,7 +361,7 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
   expect(spoken()).toEqual([announced]);
   const resumed = status();
   expect(resumed).toContain("反识破");
-  expect(resumed).toContain("原计作废");
+  expect(resumed).toContain("原来的锦囊失效");
   const events = extractBatchEvents(
     engine,
     redactEvents(engine.gameEvents, 0),
@@ -721,7 +721,7 @@ it("相邻锦囊按下和横滑时抬牌、牌文和目标同步，滑出还原�
   play().click();
   expect(selected()).toBe(2);
   point("pointermove", 95);
-  reading("识破诡计", "仅可在响应窗打出");
+  reading("识破诡计", "仅可在应答时打出");
   expect(play().textContent).toBe("出牌");
   expect(play().disabled).toBe(true);
   point("pointermove", 170);
@@ -832,7 +832,7 @@ it("选牌先比较可攻击城，冲车仅含驿道两格内敌城，切页和�
   expect(comparison.textContent).not.toContain(far.name);
   select("识破诡计");
   expect(attackPreviews(el)).toEqual([]);
-  expect(readingContext().textContent).toContain("仅可在响应窗打出");
+  expect(readingContext().textContent).toContain("仅可在应答时打出");
   select("冲车");
   click(q(el, TESTIDS.pileTreasures)!);
   expect(attackPreviews(el)).toEqual([]);

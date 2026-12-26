@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { Board } from "@dafung/core/engine/board";
-import type { BroadcastNotice } from "@app/fx/broadcast-notice";
+import { JINNANG_VERDICT, type BroadcastNotice } from "@app/fx/broadcast-notice";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import {
@@ -365,10 +365,10 @@ function PublicCardsNotice({
       return snapshot.players[card.seat].guohao + action;
     })
     .join("，");
-  const verdict = { voided: "原计作废", failed: "原计落空", restored: "原计恢复" };
+
   const result =
     table.stage === "voided" || table.stage === "failed" || table.stage === "restored"
-      ? "，" + verdict[table.stage]
+      ? "，" + JINNANG_VERDICT[table.stage]
       : "";
   // 连线接手时原牌已经落定。不能等 WebView 补发 animationend，让旧尺寸的飞牌盖住城况。
   const landed = useFxStore(
@@ -482,7 +482,7 @@ function StrikeValues({
       <span className="text-money">
         防 {loss.beforeDefense}→{loss.defense} (+{loss.restored})
         {!loss.rankingCleared && ` · 盾 ${loss.shield} 不变`}
-        {loss.rankingCleared && " · 伤害榜已清"}
+        {loss.rankingCleared && " · 伤害榜已清空"}
       </span>
     );
   const fire = loss.origin === "fireWall" || (grouped && loss.origin === "burning");
@@ -552,7 +552,7 @@ function StrikeFacts({
       : stage !== "shield" && stage !== "defense" && stage !== "paid");
   return (
     <div className="tabular-nums" data-strike-focus={focus || undefined}>
-      {ownFire(frame) && <span className="text-gold-bright">己城</span>}
+      {ownFire(frame) && <span className="text-gold-bright">己方城池</span>}
       {(grouped || strike.fireSource) && (
         <>
           {strike.cityName}
@@ -587,7 +587,7 @@ function StrikeFacts({
           <span className="strike-takeover text-gold-bright">
             {" · "}
             {grouped && takeover.decision
-              ? `${takeover.ownerGuohao}接城`
+              ? `${takeover.ownerGuohao}接管`
               : `${loss.ownerGuohao}→${takeover.toSeat === null ? "无主" : takeover.ownerGuohao}`}
           </span>
           {grouped && takeover.decision && ` · ${takeover.decision.reason}`}
@@ -598,7 +598,7 @@ function StrikeFacts({
           {takeover.level !== null && ` · ${cityLevelReading(takeover.level, takeover.defense)}`}
           {takeover.decision && (
             <div className="text-paper-dim">
-              {grouped && loss.sourceSeat !== null && `${strike.guohao}末击 · `}
+              {grouped && loss.sourceSeat !== null && `${strike.guohao}最后一击 · `}
               {(grouped ? cityDamageComparison : cityDecisionReading)(
                 takeover.decision,
                 takeover.ownerGuohao,
@@ -647,7 +647,7 @@ function StrikeReceipt({
     if (stage !== "target" || confirmedFireWall(table)?.ids.length !== 0) return null;
     return (
       <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
-        {strike.guohao} · {strike.cardId} · 目标{strike.cityName} · 无受击城
+        {strike.guohao} · {strike.cardId} · 目标{strike.cityName} · 没有城池受击
       </CityStrikeReceipt>
     );
   }
@@ -668,7 +668,7 @@ function StrikeReceipt({
         <span>
           {loss.sourceSeat !== null &&
             (!group || loss.origin !== "burning") &&
-            `${strike.guohao}${lastHit ? "末击" : ""} · `}
+            `${strike.guohao}${lastHit ? "最后一击" : ""} · `}
           {label}
           {table?.stage === "restored" && "恢复生效"}
           {fireSource ? (

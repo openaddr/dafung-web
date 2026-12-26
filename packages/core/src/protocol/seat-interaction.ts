@@ -603,7 +603,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
             ...selectedCard,
           });
         default:
-          return unavailable("当前处于响应窗");
+          return unavailable("现在需要应答");
       }
     }
     if (intent.type === "selectCapital") {
@@ -614,7 +614,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       return { status: "draft" };
     }
     if (capital !== null) {
-      if (intent.type !== "confirm") return unavailable("当前处于选都步骤");
+      if (intent.type !== "confirm") return unavailable("现在需要选择都城");
       const option = capital.selectedOption;
       if (option === null) return unavailable("请先选择都城");
       if (!option.available) return unavailable(option.reason);

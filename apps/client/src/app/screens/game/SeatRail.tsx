@@ -165,7 +165,7 @@ const SeatCell = memo(function SeatCell({
     if (!staticReceipt) return null;
     if (income) return "守城收益";
     if (frame?.group) return "城池收支合计";
-    return receipt < 0 ? "都城失银" : "城池奖励";
+    return receipt < 0 ? "都城失守扣款" : "城池奖励";
   });
   const cashFloats = useDeltaFloat(staticReceipt ? null : cash, receipt, reduced);
   // 屏外只转显席位已经揭晓的同一笔收支。查阅、减动和校准仍由原回执控制。

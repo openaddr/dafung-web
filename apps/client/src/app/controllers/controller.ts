@@ -543,11 +543,17 @@ export abstract class GameController {
     return this.commandBlockReason() === null;
   }
 
+  private manualControlBlockReason(): string | null {
+    if (this.pending) return "正在处理上一次操作";
+    if (this.autoPilotOn) return "正在托管";
+    return null;
+  }
+
   protected commandBlockReason(command?: PlayerCommand): string | null {
     if (command?.type === "setAutoPilot") {
-      if (this.autopilot === undefined) return "本席当前不能切换托管";
+      if (this.autopilot === undefined) return "现在不能切换托管";
       return this.outbox.waitingFor(this.autopilot.decisionPoint, "autopilot")
-        ? "已有托管提交等待回执或局面更新"
+        ? "等待确认托管设置"
         : null;
     }
     const snapshot = this.seatSnapshot;
@@ -557,46 +563,44 @@ export abstract class GameController {
         this.replica?.decision.decisionOptions?.kind !== "pickCapital" ||
         this.decisionPoint === null
       )
-        return "未轮到本座选都";
-      if (this.pending) return "已有命令在途";
-      if (this.autoPilotOn) return "本座托管中";
-      return null;
+        return "还没轮到你选择都城";
+      return this.manualControlBlockReason();
     }
     if (snapshot.phase !== "Playing") return "对局未处于进行阶段";
     if (snapshot.turnPhase === "AwaitingReaction") {
       const pr = snapshot.pendingReaction;
-      if (pr === null) return "当前响应窗缺失";
+      if (pr === null) return "当前没有应答窗口";
       if (this.mySeat < 0) return "尚未入座";
-      if (this.pending) return "已有命令在途";
-      if (this.autoPilotOn) return "本座托管中";
-      if (!reactionQueriesSeat(pr.view, this.mySeat)) return "本座未受询";
-      if (pr.answers.some((answer) => answer.seat === this.mySeat)) return "本座已应答";
+      const blocked = this.manualControlBlockReason();
+      if (blocked !== null) return blocked;
+      if (!reactionQueriesSeat(pr.view, this.mySeat)) return "这次不需要你应答";
+      if (pr.answers.some((answer) => answer.seat === this.mySeat)) return "你已应答";
       if (this.reactionDeadline && performance.now() >= this.reactionDeadline.deadlineAt)
         return "应答已截止";
-      return this.decisionPoint === null ? "当前响应窗无可用应答" : null;
+      return this.decisionPoint === null ? "现在无法应答" : null;
     }
     if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
-      if (this.pending) return "已有命令在途";
-      if (this.autoPilotOn) return "本座托管中";
+      const blocked = this.manualControlBlockReason();
+      if (blocked !== null) return blocked;
       if (
         this.decisionPoint === null ||
         this.replica?.decision.decisionOptions?.kind !== "roundSkillDraft"
       )
-        return "本席当前没有待选技能";
+        return "你现在不需要选择技能";
       if (
         command !== undefined &&
         (command.type !== "chooseRoundSkill" || command.seat !== this.mySeat)
       )
-        return "本席只能确认自己的轮首技能";
+        return "你只能确认自己本轮选择的技能";
       return null;
     }
-    if (snapshot.decisionOwner !== this.mySeat) return "未轮到本座决策";
+    if (snapshot.decisionOwner !== this.mySeat) return "还没轮到你操作";
     const player = snapshot.players[this.mySeat];
     if (player === undefined) throw new Error(`本座位 ${this.mySeat} 不在摘要座位表`);
-    if (player.isBot) return "当前由 bot 决策";
-    if (this.pending) return "已有命令在途";
-    if (this.autoPilotOn) return "本座托管中";
-    if (this.fxPlaying && !this.canActDuringMarch) return "本座行军仍在演出";
+    if (player.isBot) return "现在由电脑决定";
+    const blocked = this.manualControlBlockReason();
+    if (blocked !== null) return blocked;
+    if (this.fxPlaying && !this.canActDuringMarch) return "你还在行军";
     return null;
   }
 

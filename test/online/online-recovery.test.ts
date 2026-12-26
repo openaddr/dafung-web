@@ -370,7 +370,7 @@ describe("OnlineController 原座恢复", () => {
     });
     expect(
       readWarReport(controller.seatSnapshot!.log).some(({ brief }) =>
-        brief.includes(`${engine.players[2].guohao} 的城池,可【半路杀出】拦检`),
+        brief.includes(`${engine.players[2].guohao} 的城池，城主可打出【半路杀出】将其拦停`),
       ),
     ).toBe(true);
 
@@ -562,8 +562,7 @@ describe("OnlineController 原座恢复", () => {
       extra: true,
     });
     endTurn();
-    answerRoundSkillDraft(engine, submit);
-    expect(engine.turnNumber).toBe(6);
+    expect(engine).toMatchObject({ round: 3, turnNumber: 6 });
     const live = controller.broadcasts.getState();
     expect(live.filter((group) => group.kind === "turn").map((group) => group.turn)).toEqual([
       6, 5, 4, 3, 2,
@@ -937,7 +936,7 @@ describe("OnlineController 原座恢复", () => {
       reasonCode: "staleDecisionPoint",
       reason: "旧局选都已结束",
     });
-    expect(useGameStore.getState().hint).toContain("换局");
+    expect(useGameStore.getState().hint).toContain("上一局的操作已失效");
     expect(controller.interactive).toBe(false);
     expect(current.sent).toHaveLength(1);
   });

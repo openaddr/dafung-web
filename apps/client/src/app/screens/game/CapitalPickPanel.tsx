@@ -48,7 +48,7 @@ export function CapitalPickPanel({
       <div className="capital-pick-opening" data-peek-scroll="">
         <ol
           className="capital-pick-order"
-          aria-label="选都顺序"
+          aria-label="选择都城的顺序"
           data-drawing={drawing || undefined}
           style={
             {

@@ -47,14 +47,14 @@ export function ConnectionBanner({ onReconnect, onExit }: ConnectionBannerProps)
   const retryable = needsConnectionAction(connection);
   const message =
     connection === "calibrating"
-      ? "连接已建立，正在校准局面…"
+      ? "连接成功，正在同步…"
       : connection === "connecting"
         ? "正在建立连接…"
         : connection === "failed"
           ? failure
           : gaveUp
-            ? "自动重连已耗尽"
-            : `连接中断，自动重连中…${reconnect ? `（第 ${reconnect.attempt}/${reconnect.max} 次）` : ""}`;
+            ? "自动重连失败"
+            : `连接中断，正在重连…${reconnect ? `（第 ${reconnect.attempt}/${reconnect.max} 次）` : ""}`;
   return (
     <div
       data-testid={TESTIDS.connectionBanner}

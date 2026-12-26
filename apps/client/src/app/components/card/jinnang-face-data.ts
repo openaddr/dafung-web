@@ -19,5 +19,5 @@ export const JINNANG_TARGET_LABEL: Record<JinnangTargetDomain, string> = {
   one: "单人目标",
   "all-others": "其余所有玩家",
   "one-city": "指定一座城池",
-  reaction: "响应窗打出",
+  reaction: "应答时打出",
 };

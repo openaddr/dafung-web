@@ -1,6 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
+import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { useFxStore } from "@app/fx/fxStore";
 import type { ArrivalContext } from "@app/fx/presentation";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
@@ -227,7 +228,9 @@ export function useBroadcastStatus(
                 : "反识破"
           }
           secondary={
-            response === undefined ? undefined : `站住则${negatesRoot ? "原计作废" : "原计恢复"}`
+            response === undefined
+              ? undefined
+              : `若识破成功，${negatesRoot ? JINNANG_VERDICT.voided : JINNANG_VERDICT.restored}`
           }
           testId={TESTIDS.publicReactionStatus}
         />

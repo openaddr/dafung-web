@@ -345,7 +345,7 @@ it("权威时钟到期但回调未执行时拒绝首次应答，原回执不变�
   for (const cmd of [latePass, lateUse]) {
     expect(await registry.submitFromSeat(roomId, 2, cmd)).toMatchObject({
       outcome: "rejected",
-      reason: expect.stringContaining("原响应窗已结束"),
+      reason: expect.stringContaining("本次应答已结束"),
     });
   }
   expect(engine.pendingReaction?.answers).toEqual([{ seat: 1, use: false }]);
@@ -598,7 +598,7 @@ it("各受问席独立作答，另一张锦囊开窗后迟到的原应答保留�
   expect(next.decisionPoint).not.toBe(late.decisionPoint);
   expect(await registry.submitFromSeat(roomId, 2, late)).toMatchObject({
     outcome: "rejected",
-    reason: expect.stringContaining("原响应窗已结束"),
+    reason: expect.stringContaining("本次应答已结束"),
   });
   expect(engine.players[2].jinnangHand).toEqual(["识破诡计"]);
   expect(seatDecisionPointOf(room, 2)).toBe(next.decisionPoint);

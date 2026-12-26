@@ -938,7 +938,7 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   const inspection = liveBroadcast(rail);
   expect(inspection?.textContent).toContain(mover.guohao);
   expect(inspection?.textContent).toContain(`暂停于${checkpoint.name}`);
-  expect(inspection?.textContent).toContain(`拦检待「魏」答复 · ${own.name} · 锦囊 +1`);
+  expect(inspection?.textContent).toContain(`等待「魏」决定是否拦停 · ${own.name} · 锦囊 +1`);
   expect(rail.textContent).not.toContain("随机应变");
   expect(die()?.closest("[data-peek-scroll]")).toBeNull();
   const tile = host.querySelector(TESTIDS.city(checkpoint.index))!;
@@ -1219,7 +1219,7 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
   expect(pass.disabled).toBe(false);
   const receipt = document.getElementById(arrival.getAttribute("aria-controls")!);
   expect(receipt?.textContent).toContain("主骰 · 3 点");
-  expect(receipt?.textContent).toContain(`${own.name} · 途经己城 · 锦囊 +1`);
+  expect(receipt?.textContent).toContain(`${own.name} · 途经己方城池 · 锦囊 +1`);
   expect(receipt?.textContent).toContain("都城补给");
 
   await time.advance(FX.marchArrivalMs + 1);
@@ -1243,33 +1243,29 @@ it("定位本席时，前一席途经摸牌和驻跸仍按行军进度揭晓，�
 });
 
 it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回合", async () => {
-  const { controller, viewport, time, home, landing, roll } = await startSixStepTurn();
-  await roll([
-    { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
-    {
-      kind: "grantProperty",
-      seat: 1,
-      propertyId: map.board.at(home.index - 1).propertyId,
-      level: 1,
-    },
-    { kind: "setCash", seat: 0, cash: 6000 },
-    { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
+  // 首轮先由两席电脑行军。本席和末席各走一步到无主城，随后进入第 2 轮选技。
+  const { controller, viewport, time, plant } = await startTurn(5, 4);
+  plant([
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "setJinnangPiles", deck: ["识破诡计", "随机应变", "识破诡计"], discard: [] },
-    // 第二轮双方各走一步到无主城，避免访客交易截断轮末选技。
-    { kind: "pinDice", channel: "march", values: [6, 3, 1, 1] },
+    { kind: "setJinnangPiles", deck: ["识破诡计"], discard: [] },
+    { kind: "pinDice", channel: "march", values: [1, 1] },
   ]);
-  click(TESTIDS.actionButton("skip"));
-  await time.settle();
-  await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot.turnNumber).toBe(3);
+  const { players, roundAnchor } = controller.seatView.snapshot;
+  const landing = map.board.at(players[roundAnchor].position);
   click(TESTIDS.pileBroadcast);
   using feed = measureBroadcast(viewport);
-  const expiring = feed.rows().find((row) => row.textContent.includes(`到达${landing.name}`));
+  const expiring = feed
+    .rows()
+    .find(
+      (row) =>
+        row.closest('[data-broadcast-turn="1"]') && row.textContent.includes(`到达${landing.name}`),
+    );
   const expand = expiring?.querySelector("button");
   if (expiring === undefined || expand == null) throw new Error("播报缺少跨回合的可读行军");
   const selectedId = expiring.getAttribute("data-broadcast-action");
   feed.scroll(feed.offset(expiring) - 58);
+  expect(viewport.scrollTop).toBeGreaterThan(0);
   act(() => expand.click());
   expect(expand.getAttribute("aria-expanded")).toBe("true");
   expect(feed.offset(expiring)).toBe(58);
@@ -1281,8 +1277,11 @@ it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回�
   expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingDecision");
   click(TESTIDS.actionButton("skip"));
   await time.settle();
-  expect(controller.seatView.snapshot.turnNumber).toBe(4);
-  expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingRoundSkillDraft");
+  expect(controller.seatView.snapshot).toMatchObject({
+    turnNumber: 4,
+    round: 2,
+    turnPhase: "AwaitingRoundSkillDraft",
+  });
   click(TESTIDS.modalMinimize);
   await time.settle();
   const retained = feed

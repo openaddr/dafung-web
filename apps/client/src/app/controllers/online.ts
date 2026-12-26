@@ -362,7 +362,7 @@ export class OnlineController extends GameController {
       const firstSummary = this.seatSnapshot === null;
       if (!firstSummary && this.seatSnapshot?.gameId !== msg.gameId) {
         this.finishMatch();
-        useGameStore.getState().pushHint("房间已换局，原局操作已失效", "info");
+        useGameStore.getState().pushHint("房间已开始新一局，上一局的操作已失效", "info");
       }
       this.applyRoomFields(msg);
       const recovering = this.connectionStatus === "calibrating";

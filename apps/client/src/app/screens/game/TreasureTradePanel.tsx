@@ -330,7 +330,7 @@ export function TreasureTradeWaiting({
       title={`${verb}${city.tile.name}`}
       secondary={
         debt === null ? (
-          `交易待「${owner.guohao}」答复`
+          `等待「${owner.guohao}」决定是否交易`
         ) : (
           <span className="treasure-trade-debt">
             <span>

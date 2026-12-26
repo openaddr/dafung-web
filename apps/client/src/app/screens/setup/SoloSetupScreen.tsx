@@ -199,7 +199,7 @@ export function SoloSetupScreen({
                     国号需为单个汉字
                   </span>
                 ) : (
-                  "起兵后记住国号，联机同用"
+                  "起兵后保存国号，联机时沿用"
                 )}
               </p>
 

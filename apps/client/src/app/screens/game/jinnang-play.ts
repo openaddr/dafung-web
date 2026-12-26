@@ -28,7 +28,7 @@ interface ReadingDraft {
 }
 
 export function jinnangUnavailableReason(option: ChoiceOption): string {
-  if (isReactionCard(jinnangCardOf(option.id))) return "仅可在响应窗打出";
+  if (isReactionCard(jinnangCardOf(option.id))) return "仅可在应答时打出";
   if (option.reason === undefined) throw new Error(`锦囊选项 ${option.id} 缺少不可用原因`);
   return option.reason;
 }

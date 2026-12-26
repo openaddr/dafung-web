@@ -43,8 +43,8 @@ export const STATISTICS_CATEGORIES = {
           ["dealt", "造成城防伤害", "点"],
           ["downgraded", "造成降级", "次"],
           ["breached", "打出攻陷一击", "次"],
-          ["captured", "攻陷后接城", "座"],
-          ["bought", "购城", "座"],
+          ["captured", "接管城池", "座"],
+          ["bought", "购入城池", "座"],
         ],
       },
       {
@@ -53,7 +53,7 @@ export const STATISTICS_CATEGORIES = {
           ["taken", "承受城防伤害", "点"],
           ["repaired", "修复城防", "点"],
           ["blocked", "护盾吸收", "点"],
-          ["lost", "失城", "座"],
+          ["lost", "失去城池", "座"],
         ],
       },
     ],
@@ -65,7 +65,7 @@ export const STATISTICS_CATEGORIES = {
         label: "摸牌与出牌",
         metrics: [
           ["drawn", "摸取锦囊", "张"],
-          ["cityDraws", "己城摸牌", "张"],
+          ["cityDraws", "己方城池摸牌", "张"],
           ["played", "打出锦囊", "张"],
           ["voided", "出牌被识破", "张"],
         ],
@@ -75,7 +75,7 @@ export const STATISTICS_CATEGORIES = {
         metrics: [
           ["countered", "成功识破", "次"],
           ["intercepted", "拦停对手", "次"],
-          ["missedDraw", "被跳过摸牌", "次"],
+          ["missedDraw", "跳过摸牌", "次"],
         ],
       },
     ],

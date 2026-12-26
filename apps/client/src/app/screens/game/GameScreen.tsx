@@ -446,7 +446,7 @@ function GameScreenLive({
               ? "返回抉择"
               : "返回弹窗"
             : opening !== null
-              ? "返回选都"
+              ? "返回选择都城"
               : backLabel}
         </CityQuickLookBack>
       );
@@ -689,7 +689,9 @@ function GameScreenLive({
                         className={pending ? "round-skill-draft-count" : "sr-only"}
                         role="status"
                       >
-                        {pending ? "提交中" : `${roundSkill.view.candidates.length}选1`}
+                        {pending
+                          ? "提交中"
+                          : `从 ${roundSkill.view.candidates.length} 项技能中选择 1 项`}
                       </span>
                     )}
                     {showLand && landing !== null && <LandingProgress landing={landing} />}
@@ -862,6 +864,7 @@ function GameScreenLive({
                 <SkillResourcePanel
                   heldSkills={selfPlayer.heldSkills}
                   round={snapshot.round}
+                  nextDraftRound={snapshot.nextSkillDraftRound}
                   play={pages.skillPlay}
                   hidden={
                     resourceTab !== "skills" ||

@@ -11,8 +11,8 @@ type SceneField = [key: string, value: string];
 type TimelineEvent = GameDiagnosticTimelineEvent;
 
 const CONNECTION = {
-  idle: "未建连",
-  connecting: "建连中",
+  idle: "未连接",
+  connecting: "正在连接",
   calibrating: "校准中",
   open: "已连接",
   closed: "已断开",
@@ -35,7 +35,7 @@ const COMMAND_RESULT = {
   unprocessed: "未处理",
   rejected: "被拒绝",
 };
-const COMMAND = { ...CMD_BRIEF, pickCapital: "选都", setAutoPilot: "托管" };
+const COMMAND = { ...CMD_BRIEF, pickCapital: "选择都城", setAutoPilot: "托管" };
 const JANK_NEAR_MS = 1500;
 
 function sceneValue(value: string, limit: number): string {
@@ -64,7 +64,7 @@ function decisionFields(
   const { pendingLand, choices, capitalChoices, reaction } = decision;
   const fields: string[] = [];
   if (pendingLand !== null) fields.push(`落格 ${pendingLand.kind}/${pendingLand.propertyId}`);
-  if (capitalChoices !== null) fields.push(`选都 ${capitalChoices.join("/")}`);
+  if (capitalChoices !== null) fields.push(`选择都城 ${capitalChoices.join("/")}`);
   if (choices.length > 0) {
     const shown = choices.slice(0, 4).map(({ id, available }) => (available ? id : `${id}（锁）`));
     if (choices.length > shown.length) shown.push(`余${choices.length - shown.length}项省略`);
@@ -107,7 +107,7 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
     pending.push(`交涉 ${treasureVisitor.propertyId}/座${treasureVisitor.ownerIdx}`);
   if (pendingJinnang !== null)
     pending.push(`锦囊 ${pendingJinnang.cardId}，手牌第 ${pendingJinnang.handIndex + 1} 张`);
-  if (pendingSkill !== null) pending.push(`出技 ${pendingSkill.skillId}`);
+  if (pendingSkill !== null) pending.push(`发动技能 ${pendingSkill.skillId}`);
   if (decision.reactionSeq !== null) pending.push(`响应窗编号 #${decision.reactionSeq}`);
   if (decision.reactionDeadlineAt !== null)
     pending.push(`响应窗锁定时刻 ${time(decision.reactionDeadlineAt)}`);
@@ -117,7 +117,7 @@ function sceneFields(state: GameDiagnosticTimelineState, time: Time): SceneField
     ["待操作", pending.length > 0 ? pending.join("、") : "无挂起选项"],
     ["连接", describeConnection(connection)],
     ...interactionFields(interaction),
-    ["选都入口", CONTROL[controls.capital]],
+    ["选择都城入口", CONTROL[controls.capital]],
     ["锦囊入口", CONTROL[controls.jinnang]],
     ["响应窗入口", CONTROL[controls.reaction]],
     ["抉择卷轴", CONTROL[controls.decisionScroll]],

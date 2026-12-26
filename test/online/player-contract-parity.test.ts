@@ -156,7 +156,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
         requestId: 101,
         outcome: "rejected",
         reasonCode: "staleDecisionPoint",
-        reason: "原选都步骤已结束",
+        reason: "这一步已经结束，无法再选择都城",
       });
       const nextPoint = observer.view.decisionPoint;
       expect(nextPoint).not.toBeNull();

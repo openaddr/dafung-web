@@ -144,7 +144,7 @@ function CreateRoomForm({ busy, onCreate }: Pick<LobbyEntryProps, "busy" | "onCr
               ) : custom ? (
                 `填正整数，可参考${targetExamples}。`
               ) : (
-                "进房后选图，内置地图默认采用标准局目标。"
+                "进入房间后选择地图，内置地图默认采用标准局目标。"
               )}
             </div>
           </div>
@@ -217,7 +217,7 @@ function JoinRoomForm({
           <span className="text-left font-wenkai text-paper-dim">
             上次房间 <span className="tabular-nums tracking-widest text-paper">{lastRoom}</span>
           </span>
-          <span className="shrink-0">重进</span>
+          <span className="shrink-0">重新加入</span>
         </Button>
       )}
     </section>

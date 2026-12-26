@@ -113,7 +113,7 @@ it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后�
     expectMarkedCities(0, "火烧连营目标", []);
     expectMarkedCities(0, pendingFire, []);
 
-    const pendingInspection = "行军暂驻，等待拦检";
+    const pendingInspection = "暂停行军，等待城主决定是否拦停";
     giveJinnang(game, 1, ["半路杀出"]);
     placePlayer(game, 0, 0);
     pinDice(game, "march", [2]);

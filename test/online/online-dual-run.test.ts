@@ -853,7 +853,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
         "同窗重复应答收到生产 error",
         (current) => current[0].wire.errors.length === 1,
       );
-      expect(views[0].wire.errors).toEqual(["原响应窗已结束或本席已应答"]);
+      expect(views[0].wire.errors).toEqual(["本次应答已结束或你已应答"]);
       expect(views[1].game.hint).toBe(guestHintBefore);
       expect(views[1].wire.errors).toEqual([]);
       assertLocalSeats(views);
@@ -911,7 +911,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
           ...drawnAfterWindow,
         ]);
       }
-      expect(views[0].wire.errors).toEqual(Array(2).fill("原响应窗已结束或本席已应答"));
+      expect(views[0].wire.errors).toEqual(Array(2).fill("本次应答已结束或你已应答"));
       expect(views[1].wire.errors).toEqual([]);
       // 权威持久化是本例独立的最终账,真实手答已经由上面的事件屏障证明。
       const recordLog = (): string[] => {

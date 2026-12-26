@@ -466,7 +466,11 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
       progress: seatProgressOf(authority),
       decisionPoint: incoming.decisionPoint,
       decisionOptions,
-      decisionDetails: { choices, roundSkillDraft: null },
+      decisionDetails: {
+        choices,
+        roundSkillDraft: null,
+        nextSkillDraftRound: incoming.nextSkillDraftRound,
+      },
       events: [peek],
     };
     expect(replica.snapshot.choices).toEqual(choices);

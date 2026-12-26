@@ -131,7 +131,7 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
           <tbody className="city-levels-capital">
             <tr>
               <th scope="rowgroup">都城</th>
-              <th scope="row">回都补给</th>
+              <th scope="row">都城补给</th>
               {values("supply")}
             </tr>
           </tbody>

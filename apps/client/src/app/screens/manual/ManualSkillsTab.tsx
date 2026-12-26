@@ -7,6 +7,7 @@ import {
   type SkillCardReadingOrigin,
 } from "@app/components/card/skill-card-reading-origin";
 import { skillCategoryLabel } from "@app/components/card/skill-category-label";
+import { ROUND_SKILL_DRAFT_ROUNDS } from "@dafung/core/engine/constants";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
 import { SKILLS, isActiveSkill, type SkillDef } from "@dafung/core/engine/skills";
 import { MANUAL_TID } from "./testids";
@@ -22,8 +23,8 @@ export default function ManualSkillsTab() {
     <>
       <div className="mx-auto flex w-[min(720px,94%)] flex-col gap-3 pb-2">
         <p className="m-0 text-[14px] text-paper-dim">
-          从第 2 轮起，每轮开始时同时选择技能，每名玩家最多持有 {HELD_SKILL_LIMIT} 项。
-          点牌查看完整效果与冷却周期。额外回合不减少冷却轮数。
+          第 {ROUND_SKILL_DRAFT_ROUNDS.join("、")} 轮开始时，玩家同时选择技能。每名玩家最多持有{" "}
+          {HELD_SKILL_LIMIT} 项技能。点牌查看完整效果与冷却周期。额外回合不减少冷却轮数。
         </p>
         {groups
           .filter((skills) => skills.length > 0)

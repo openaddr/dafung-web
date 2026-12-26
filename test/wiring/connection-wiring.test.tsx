@@ -6,6 +6,7 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
+import { nextSkillDraftRound } from "@dafung/core/engine/round-skill-draft";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -205,7 +206,7 @@ it("耗尽后恢复入口与校准忙碌", async () => {
   act(() => sockets[1]!.open());
   expect(useNetStore.getState().connection).toBe("calibrating");
   expect(controller.sessionReady).toBe(false);
-  expect(banner()!.textContent).toContain("校准");
+  expect(banner()!.textContent).toContain("正在同步");
   expect(retry!.disabled).toBe(true);
   act(() => sockets[1]!.lobby(ROOM));
   expect(controller.sessionReady).toBe(true);
@@ -248,7 +249,7 @@ it("恢复失败可重试与返回首页", async () => {
   expect(retry().disabled).toBe(false);
   clickRetry();
   act(() => sockets[2]!.disconnect());
-  expect(container.textContent).toContain("自动重连已耗尽");
+  expect(container.textContent).toContain("自动重连失败");
   expect(sounds).toEqual(["reconnectFailure", "reconnectFailure", "reconnectFailure"]);
   expect(retry().disabled).toBe(false);
   clickRetry();
@@ -750,7 +751,7 @@ it("归座后上一窗识破的拒绝只记原笔，下一窗仍可抬牌、提�
     requestId: original.requestId,
     outcome: "rejected",
     reasonCode: "staleDecisionPoint",
-    reason: "原响应窗已结束或本席已应答",
+    reason: "本次应答已结束或你已应答",
   } as const;
   await act(async () => resumed.receive(late));
   const alert = () => control(TESTIDS.reactionBanner).querySelector('[role="alert"]');
@@ -1213,7 +1214,7 @@ it("翻到幽州明细时跨回合被询问，暂收和答完都回到同一行�
     socket.receive({ type: "submissionResult", outcome: "accepted", submissionId });
   });
   readYouzhou();
-  expect(feed.rows().filter((row) => row.textContent.includes("原计作废"))).toHaveLength(1);
+  expect(feed.rows().filter((row) => row.textContent.includes("原来的锦囊失效"))).toHaveLength(1);
 });
 
 it("播报每次接上五个实际回合，尾页接至开局，回到最新收起明细与历史", async () => {
@@ -1264,7 +1265,6 @@ it("实时新回合把明细移入历史，切页与短断校准后保留原行�
   await click(TESTIDS.pileTreasures);
   act(() => socket.disconnect());
   authority.endTurn();
-  answerRoundSkillDraft(authority);
   await click(TESTIDS.connectionRetry);
   await act(async () => {
     sockets[1].open();
@@ -1528,7 +1528,11 @@ async function deliverRoundDraft(authority: GameEngine, events: GameEvent[]) {
       progress: seatProgressOf(authority),
       decisionPoint: roundSkillDecisionPointOf(authority, 1),
       decisionOptions: draft,
-      decisionDetails: { roundSkillDraft: draft, choices: [] },
+      decisionDetails: {
+        roundSkillDraft: draft,
+        nextSkillDraftRound: nextSkillDraftRound(authority, 1),
+        choices: [],
+      },
       events: redactEvents(events, 1),
     }),
   );
@@ -1560,7 +1564,7 @@ it("跨环到满级己城后下一席也掷六，两笔掷金分别归入各自�
     setSnapPin(false);
   }
   const turn = (n: number) => container.querySelector(`[data-broadcast-turn="${n}"]`)!.textContent;
-  expect(turn(1)).toContain("满级己城");
+  expect(turn(1)).toContain("己方城池已满级");
   expect(turn(1)).toContain("摸 1 张锦囊");
   expect(turn(1)).toContain("宋掷 6 · 宋掷金 +20 两");
   expect(turn(2)).toContain("青掷 6 · 宋掷金 +20 两");
@@ -2459,7 +2463,7 @@ it("访客手动翻查三类资源时不插入交易或行军播报，回播报�
     expect(control(tab).getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
     expect(container.querySelector('[aria-label="最近回合播报"]')?.textContent).toBeUndefined();
-    expect(container.textContent).not.toContain("交易待");
+    expect(container.textContent).not.toContain("决定是否交易");
   }
   await click(TESTIDS.pileBroadcast);
   expect(waiting()).toContain("3/6");
@@ -2773,7 +2777,7 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(useGameStore.getState().screen).toBe("lobby");
 
   act(() => sockets[0]!.disconnect());
-  expect(container.textContent).toContain("自动重连已耗尽");
+  expect(container.textContent).toContain("自动重连失败");
   expect(container.textContent).not.toContain("正在同步棋局…");
 
   await click(TESTIDS.connectionExit);
@@ -2845,7 +2849,7 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   using pauseRoomMusic = spyOn(roomMusic, "pause");
 
   act(() => sockets[0]!.disconnect());
-  expect(container.textContent).toContain("自动重连已耗尽");
+  expect(container.textContent).toContain("自动重连失败");
   expect(pauseRoomMusic).toHaveBeenCalledTimes(1);
   expect(played.map(({ src }) => src)).toEqual([
     BACKGROUND_MUSIC_TRACKS.room,

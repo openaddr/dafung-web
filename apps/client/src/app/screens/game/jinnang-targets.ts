@@ -99,8 +99,8 @@ export function jinnangPreview(
     }
     const result =
       affected.size === 0
-        ? "范围内无受击城池"
-        : `${affected.size} 城受击${own.size > 0 ? " · 波及己城" : ""}`;
+        ? "范围内没有城池受击"
+        : `${affected.size} 城受击${own.size > 0 ? " · 波及己方城池" : ""}`;
     return {
       cityReadoutTiles: affected,
       fireWallPreview: { sourceTileIndex, own, affected },

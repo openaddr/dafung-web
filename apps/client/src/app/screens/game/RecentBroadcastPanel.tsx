@@ -60,7 +60,7 @@ function marchSummary(
   if (arrival === null) {
     return {
       seat,
-      title: die === null ? "途经己城" : "掷骰",
+      title: die === null ? "途经己方城池" : "掷骰",
       secondary: march.rollIncome,
       figure: die === null ? undefined : `${die} 点`,
     };
@@ -124,8 +124,8 @@ function cityOutcome(row: CitySettlementRow, board: SeatBoard) {
     throw new Error(`攻陷缺少归属回执：${board.cities[tileIndex].tile.name}`);
   const former = board.seats[conquest.formerOwner].guohao;
   const source = actorSeat === null ? null : board.seats[actorSeat].guohao;
-  const hit = source === null ? "" : ` · ${source}末击`;
-  if (holding === null) return ` ${former}→无主${hit} · 无人符合接城条件`;
+  const hit = source === null ? "" : ` · ${source}最后一击`;
+  if (holding === null) return ` ${former}→无主${hit} · 无人符合接管条件`;
   const owner = board.seats[holding.seat].guohao;
   const result = ` ${former}→${owner}${hit} · ${cityLevelReading(holding.level, holding.defense)}`;
   return conquest.decision
@@ -320,7 +320,7 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
       )}
       {passedDraws.map(({ tileIndex, cityName, count }, index) => (
         <li key={`passed-${tileIndex}-${index}`}>
-          {cityName} · 途经己城 · 锦囊 +{count}
+          {cityName} · 途经己方城池 · 锦囊 +{count}
         </li>
       ))}
       {intercepted !== null && <li>{intercepted}</li>}

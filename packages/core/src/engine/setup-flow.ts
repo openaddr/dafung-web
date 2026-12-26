@@ -41,7 +41,7 @@ export function beginCapitalSelection(g: GameEngine): void {
   g.logEvent(
     "setup",
     null,
-    "选都顺序:" + g.draftOrder.map((seat) => g.players[seat].guohao).join("→"),
+    "选择都城的顺序为 " + g.draftOrder.map((seat) => g.players[seat].guohao).join(" → "),
     `draftOrder=${JSON.stringify(g.draftOrder)}`,
   );
   g.setupPhase = "PickCapital";
@@ -140,7 +140,7 @@ function pickCapitalInternal(
   tileIndex: number,
   logCmd: boolean,
 ): { ok: boolean; reason?: string } {
-  if (g.setupPhase !== "PickCapital") return { ok: false, reason: "非选都阶段" };
+  if (g.setupPhase !== "PickCapital") return { ok: false, reason: "现在不是选择都城的阶段" };
   if (g.draftOrder[g.currentDraftIndex] !== playerIndex)
     return { ok: false, reason: "未轮到该玩家" };
   const choice = capitalChoiceOf(g, playerIndex, tileIndex);
@@ -231,13 +231,12 @@ function rollOfferedCapitals(g: GameEngine): void {
   g.offeredCapitals = chosen.map((t) => t.index);
   for (const i of g.offeredCapitals) g.offeredCapitalHistory.add(i);
   // 记录本次随机抽取的候选城，便于核对选都顺序和结果。
-  const pickerIdx = g.currentSetupPlayerIndex;
-  const picker = pickerIdx >= 0 ? g.players[pickerIdx] : null;
+  const picker = g.players[g.currentSetupPlayerIndex];
   g.logEvent(
     "setup",
-    picker?.guohao ?? null,
-    `${picker?.guohao ?? "待定"} 选都候选:${chosen.map((t) => `「${t.name}」`).join("")}`,
-    `offerCapitals player=${picker?.id ?? "-"} tiles=[${g.offeredCapitals.join(",")}] names=${chosen.map((t) => t.name).join("|")}`,
+    picker.guohao,
+    `${picker.guohao} 可从${chosen.map((t) => `「${t.name}」`).join("、")}中选择都城`,
+    `offerCapitals player=${picker.id} tiles=[${g.offeredCapitals.join(",")}] names=${chosen.map((t) => t.name).join("|")}`,
   );
 }
 
