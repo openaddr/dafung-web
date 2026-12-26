@@ -26,10 +26,6 @@
   box-shadow: 0 4px 6px var(--color-bg-deep);
 }
 
-.skill-candidate-card[aria-pressed="true"] .match-card-frame-name {
-  color: color-mix(in srgb, var(--color-danger) 60%, var(--color-bg-deep));
-}
-
 .skill-candidate-card:focus-visible {
   outline: 1px dashed var(--color-gold-bright);
   outline-offset: 4px;

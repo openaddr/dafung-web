@@ -204,6 +204,13 @@
 }
 .jinnang-detail .dt-body:has(> .match-card-frame) {
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.jinnang-detail .dt-body:has(> .match-card-frame) .dt-text {
+  font-size: 16px;
+  line-height: 1.6;
+  text-wrap: balance;
 }
 .jinnang-detail .dt-art {
   position: relative;

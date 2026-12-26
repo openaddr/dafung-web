@@ -12,9 +12,9 @@
   background:
     linear-gradient(
       90deg,
-      color-mix(in srgb, var(--color-match-wood-shade) 53%, transparent),
-      color-mix(in srgb, var(--color-match-wood-shade) 67%, transparent) 82%,
-      color-mix(in srgb, var(--color-match-wood-shade) 72%, transparent)
+      color-mix(in srgb, var(--color-bg-deep) 74%, transparent),
+      color-mix(in srgb, var(--color-panel) 65%, transparent) 44%,
+      color-mix(in srgb, var(--color-bg-deep) 76%, transparent)
     ),
     var(--match-table-art) center / cover,
     var(--color-match-wood-shade);
@@ -33,14 +33,25 @@
   min-block-size: 0;
 }
 
+/* 木纹亮处也要看清收支和城损。只提亮读数，保留牌印、倒计时和席色。 */
+.match-panel :is(.text-attr-cash, .text-money) {
+  color: color-mix(in srgb, var(--color-money) 76%, var(--color-paper));
+}
+
+.match-panel .text-danger {
+  color: color-mix(in srgb, var(--color-danger) 72%, var(--color-paper));
+}
+
 .match-heading {
   display: flex;
   align-items: center;
   flex: none;
   gap: 2px;
   padding-inline: 2px 4px;
-  background: linear-gradient(90deg, var(--color-gold-wash), var(--hairline)) center bottom /
-    calc(100% - 16px) 1px no-repeat;
+  background:
+    linear-gradient(90deg, var(--hairline), var(--color-gold-wash), var(--hairline)) center bottom /
+      calc(100% - 16px) 1px no-repeat,
+    linear-gradient(color-mix(in srgb, var(--color-bg-deep) 48%, transparent), transparent);
   color: var(--color-gold-bright);
 }
 
@@ -126,7 +137,8 @@
   touch-action: manipulation;
 }
 
-.match-wing .dialog-control > span {
+.match-wing .dialog-control > span,
+.match-menu::before {
   border-radius: 4px;
   border-color: var(--color-gold-wash);
   background: linear-gradient(var(--color-paper-hi), var(--color-paper-lo));
@@ -159,16 +171,17 @@
 
 .match-menu {
   flex: none;
+  isolation: isolate;
   color: var(--color-gold);
 }
 
 .match-menu::before {
   position: absolute;
+  z-index: -1;
   content: "";
   inset: 6px 4px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 2px var(--color-lacquer);
+  border-width: 1px;
+  border-style: solid;
   pointer-events: none;
 }
 
@@ -250,14 +263,14 @@ html[data-left-tools] .match-location {
 
 .match-menu .war-unread-dot {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 8px;
-  height: 8px;
+  top: 4px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--color-gold);
   box-shadow:
-    0 0 0 1px var(--color-lacquer-gold),
+    0 0 0 1px var(--color-bg-deep),
     0 0 4px color-mix(in srgb, var(--color-gold) 60%, transparent);
 }
 
@@ -393,7 +406,7 @@ html[data-left-tools] .match-location {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   flex: none;
   border-block-start: 1px solid var(--color-match-wood-rim);
-  background: linear-gradient(var(--color-match-wood-shade), var(--color-bg-deep));
+  background: linear-gradient(var(--color-panel), var(--color-bg-deep));
 }
 
 .match-panel .pilebtns [role="tab"] {
@@ -416,18 +429,18 @@ html[data-left-tools] .match-location {
   position: absolute;
   inset: 28% auto 28% 0;
   inline-size: 1px;
-  background: var(--color-gold-wash);
+  background: var(--hairline);
 }
 
 .pilebtns [role="tab"] span {
-  font: 12px / 1 system-ui;
+  font: 13px / 1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
 }
 
 .match-panel .pilebtns [aria-selected="true"] {
   color: var(--color-gold-bright);
   box-shadow: inset 0 2px var(--color-gold);
-  background: linear-gradient(color-mix(in srgb, var(--color-gold) 16%, transparent), transparent);
+  background: linear-gradient(color-mix(in srgb, var(--color-gold) 24%, transparent), transparent);
 }
 
 /* 可用项用下沿金点，选中项用上沿金线，两种状态可同时出现。 */

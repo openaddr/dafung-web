@@ -28,13 +28,15 @@
 }
 
 .round-skill-draft-body .skill-candidate-cards {
-  --match-card-width: min(84px, 27cqi, 23cqb);
-  padding-block: clamp(10px, 100cqb - 302px, 34px) 4px;
-  gap: clamp(5px, 4cqi, 12px);
+  --match-card-width: clamp(var(--touch-target), min(29cqi, 23cqb), 74px);
+  padding-block: clamp(10px, 100cqb - 312px, 24px) clamp(5px, 3cqb, 12px);
+  gap: clamp(5px, 3cqi, 10px);
 }
 
 .round-skill-draft-body .skill-candidate-reading {
-  padding: clamp(6px, 100cqb - 308px, 24px) 8px 2px 3px;
+  padding: clamp(5px, 3cqb, 12px) 5px 2px;
+  border-block-start: 1px solid var(--color-gold-wash);
+  text-wrap: balance;
 }
 
 .match-decision-actions .round-skill-draft-held {

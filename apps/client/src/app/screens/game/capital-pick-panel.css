@@ -15,10 +15,6 @@
   font-family: var(--font-wenkai);
 }
 
-.capital-pick-panel > footer {
-  margin-block-start: auto;
-}
-
 .capital-pick-panel[hidden] {
   display: none;
 }
@@ -70,8 +66,9 @@
 }
 
 .capital-candidate-price svg {
-  inline-size: 92%;
+  inline-size: 100%;
   block-size: clamp(32px, 16cqb, 60px);
+  filter: drop-shadow(0 3px 2px var(--color-bg-deep));
 }
 
 .capital-candidate-name > span {
@@ -79,9 +76,54 @@
   padding: 1px;
   border: 1px solid var(--color-gold-wash);
   border-radius: 3px;
-  color: var(--color-gold);
+  background: var(--color-lacquer);
+  color: var(--color-gold-bright);
   font: 12px / 1 var(--font-wenkai);
 }
+
+/* 比价时三座城平分座次签与确认之间的空间，每一列都是完整触区。 */
+.capital-candidates:has(.capital-candidate-price) {
+  flex: 1 0 auto;
+}
+
+.capital-candidates:has(.capital-candidate-price) button {
+  position: relative;
+  justify-content: center;
+  background: radial-gradient(
+    ellipse 72% 34%,
+    color-mix(in srgb, var(--color-gold-wash) 24%, transparent),
+    transparent
+  );
+}
+
+.capital-candidates:has(.capital-candidate-price) button + button::before {
+  content: "";
+  position: absolute;
+  inset: 8% auto 8% 0;
+  inline-size: 1px;
+  background: linear-gradient(transparent, var(--color-gold-wash), transparent);
+}
+
+@container match-panel (height >= 264px) {
+  .capital-candidates:has(.capital-candidate-price) .capital-candidate-name {
+    flex-direction: column;
+    gap: clamp(6px, 3cqb, 12px);
+    color: var(--color-paper);
+    font-size: clamp(15px, 8cqi, 20px);
+  }
+
+  .capital-candidate-name:has(+ .capital-candidate-price) > span {
+    padding: 3px;
+    border-color: var(--color-gold);
+    font-size: 14px;
+  }
+
+  .capital-candidate-price {
+    padding-block: 0;
+    gap: clamp(8px, 4cqb, 16px);
+  }
+}
+
 .capital-candidates [aria-pressed="true"] {
   color: var(--color-gold-bright);
   background: linear-gradient(
@@ -91,8 +133,8 @@
   box-shadow: inset 0 -2px var(--color-gold);
 }
 .capital-candidates [aria-pressed="true"] .capital-candidate-name > span {
-  background: var(--color-gold);
-  color: var(--color-panel);
+  background: var(--color-gold-bright);
+  color: var(--color-lacquer);
 }
 
 .capital-pick-order {
@@ -100,6 +142,8 @@
   grid-template-columns: repeat(var(--capital-draw-places), minmax(0, 1fr));
   gap: 4px;
   max-inline-size: 248px;
+  inline-size: 100%;
+  align-self: center;
   margin: 0;
   padding: 4px 2px;
   list-style: none;

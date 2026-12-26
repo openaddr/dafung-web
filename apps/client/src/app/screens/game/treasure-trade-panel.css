@@ -104,18 +104,19 @@
 }
 
 .treasure-trade-modes .target-action-button > span {
+  color: var(--color-gold-bright);
   font: 14px/1.1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.treasure-trade-modes .target-action-button[data-pressed] {
-  color: var(--color-gold-bright);
-}
-
 .treasure-trade-modes .target-action-button[data-pressed]::after {
   border-color: var(--color-gold-bright);
   box-shadow: inset 0 0 0 1px var(--color-gold);
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-gold) 26%, var(--color-panel)),
+    var(--color-panel-hi)
+  );
 }
 
 .treasure-trade-quote {

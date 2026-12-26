@@ -193,6 +193,7 @@
 
 :is(
     .stacked-hand-card[data-raised],
+    .skill-candidate-card[aria-pressed="true"],
     .treasure-panel-card[aria-pressed="true"],
     .treasure-trade-card[data-pressed]
   )
