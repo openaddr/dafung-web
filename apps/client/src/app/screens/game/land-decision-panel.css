@@ -1,15 +1,16 @@
-/* 进驻两行和下一席行军一行共用原先的 8 + 50px。多笔途经摸牌在上沿内滚动。 */
+/* 回执两行与行军一行共用原有高度。长城名、加步和途经摸牌可多占一行。 */
 .match-panel .match-panel-broadcast-status:has(.land-march-status) {
   padding-block-start: 1px;
 }
 
 .land-march-status {
-  block-size: calc(var(--match-progress-height) + 7px);
+  min-block-size: calc(var(--match-progress-height) + 7px);
+  max-block-size: min(28cqb, 96px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
-.match-panel .land-march-status > .broadcast-status:first-child {
+.match-panel .land-march-status > .broadcast-status {
   min-block-size: 0;
   padding-block: 0;
 }
